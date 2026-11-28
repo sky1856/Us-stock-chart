@@ -5118,6 +5118,7 @@ html[data-theme="light"] .wf-tb td:first-child{ color:#1E293B }
 .hq-msg{font-size:12px;margin-top:8px;min-height:16px;color:var(--txt3);line-height:1.45}
 .hq-msg.ok{color:#6EE7B7}
 .hq-msg.err{color:#FDA4AF}
+.hq-msg.warn{color:#FCD34D}
 .hq-h{font-size:12.5px;font-weight:600;color:var(--txt2);margin-bottom:8px;display:flex;align-items:center;gap:6px}
 .hq-h em{font-style:normal;font-size:11px;color:var(--txt3);border:1px solid var(--line);border-radius:99px;padding:0 5px}
 .hq-hold,.hq-fills{display:flex;flex-direction:column;gap:6px;max-height:290px;overflow:auto}

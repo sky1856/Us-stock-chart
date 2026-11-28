@@ -215,6 +215,23 @@ def main():
     check('모바일 성적표 가로 스크롤 힌트', 'id="wfHint"' in tpl and 'wfHint' in ui and "classList.toggle('over', over)" in ui)
     check('스트레스 버튼 옆 1줄 설명', 'id="acStressHint"' in tpl and 'acStressHint' in ui and '악조건 버팀 시험' in tpl)
 
+    # ---------- 9. 회의실 지갑 회계 — P0-1 · P0-2 · P1-7 (2026-11-29) ----------
+    hqp = os.path.join(ROOT, 'hq', 'index.html')
+    hqs = read(hqp) if os.path.exists(hqp) else ''
+    check('P0-1 검색기 현금식 = 회의실 shopCashRaw',
+          '+ (Number(o.earn) || 0)' in ui and 'HQ_BASE + shopPnl() + hqNum(SHOP.earn) - hqNum(SHOP.spent)' in hqs,
+          'earn(퀴즈·일급·예금이자)이 빠지면 두 화면이 같은 지갑을 다른 잔액으로 덮어쓴다')
+    check('P0-2 매도 원금 하한', 'Math.max(0, spent0 - basis)' in ui and 'Math.min(basis, Math.max(0, spent0))' in ui,
+          '되돌릴 원금은 min(원금, spent) 까지 — 현금 변화 = 되돌린 원금 + 실현손익')
+    check('P0-2 초기화·파산 가드', 'function hqGuard()' in ui and 'spent + Math.max(1, basis * 0.01) < basis' in ui
+          and "['resetAt', 'reset']" in ui and "['bankruptAt', 'bankrupt']" in ui,
+          'spent < 원금 또는 resetAt/bankruptAt/bankrupts 증가면 보유 정산')
+    check('P0-2 가드 호출 지점', ui.count('hqGuard()') >= 4,
+          '부팅·storage·매매 직전·그리기 직전에서 불러야 한다 (현재 %d곳)' % ui.count('hqGuard()'))
+    check('P1-7 invest_val 동기화', 'hqWalletInvestSync' in ui and 'invest_val' in ui
+          and "query: '?select=*&order=balance.desc&limit=50'" in ui,
+          'select=* 로 컬럼 유무를 확인해 없는 컬럼을 select/POST 해 400 이 나지 않게 한다')
+
     if not quiet:
         for n, d in PASS:
             print('  ok   %s' % n)

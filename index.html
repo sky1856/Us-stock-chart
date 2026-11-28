@@ -5136,6 +5136,7 @@ html[data-theme="light"] .wf-tb td:first-child{ color:#1E293B }
 .hq-msg{font-size:12px;margin-top:8px;min-height:16px;color:var(--txt3);line-height:1.45}
 .hq-msg.ok{color:#6EE7B7}
 .hq-msg.err{color:#FDA4AF}
+.hq-msg.warn{color:#FCD34D}
 .hq-h{font-size:12.5px;font-weight:600;color:var(--txt2);margin-bottom:8px;display:flex;align-items:center;gap:6px}
 .hq-h em{font-style:normal;font-size:11px;color:var(--txt3);border:1px solid var(--line);border-radius:99px;padding:0 5px}
 .hq-hold,.hq-fills{display:flex;flex-direction:column;gap:6px;max-height:290px;overflow:auto}
@@ -18214,11 +18215,16 @@ var EDUFIG = (function () {
        (같은 오리진이라 검색기와 /hq/ 가 같은 키를 본다) + Supabase hq_wallets.
      · '🧪 모의투자'(apex.paper.v1)는 1바이트도 건드리지 않는다 — 완전 분리.
      · 회계 — 회의실 코드를 고치지 않고도 잔액이 정확히 맞는 방식:
-         회의실 현금 = $10,000 + (prize − pnlCut) − spent + bonus + cashAdj + bank.cash
+         회의실 현금 = $10,000 + (prize − pnlCut) + earn − spent + bonus + cashAdj + bank.cash
          매수: spent += 원금      → 쓸 수 있는 현금이 원금만큼 줄어든다
          매도: spent −= 원금, prize += 실현손익 → 원금은 돌아오고 손익만 총수익금에 더해진다
          ∴ 잔액 변화 = 실현손익. 회의실 실시간 자산 순위(balance)·직급·창업 자금이 이 값을 읽는다.
      · 보유·체결 내역은 'ckq.hq.invest.v1' 에 닉네임과 함께 저장한다.
+     · P0-2(2026-11-29): 회의실에서 캐릭터 삭제·파산·잔액 리셋으로 spent 가 0 이 되면
+       이미 산 주식의 원금이 장부에서 사라진다 — 그 상태로 매도하면 없던 원금이 현금으로
+       되살아나므로, hqGuard() 가 보유 포지션을 함께 정산하고 매도에도 원금 하한을 건다.
+     · P1-7(2026-11-29): 보유 평가액(invest_val)을 지갑과 hq_wallets 에 함께 적는다
+       (서버 컬럼이 아직 없으면 400 없이 로컬 값만 유지).
      ============================================================ */
   var HQW_KEY = 'ckq.hq.wallet.v1';       /* 회의실 상점 지갑 (읽기·쓰기 공용) */
   var HQI_KEY = 'ckq.hq.invest.v1';       /* 이 카드의 보유·체결 기록 */
@@ -18226,9 +18232,12 @@ var EDUFIG = (function () {
   var HQ_SB_URL = 'https://ysetufmhcimqtpwvewmw.supabase.co';
   var HQ_SB_KEY = 'sb_publishable_eQ0nKLJQIjJ2ZKNukvex3A_uMWUDADA';
   var HQ_TABLE = 'hq_wallets';
-  var hq = { name: '', side: 'buy', rows: [], busy: false, at: 0, verified: false, gateKind: '', gateName: '' };
+  var hq = { name: '', side: 'buy', rows: [], busy: false, at: 0, verified: false, gateKind: '', gateName: '',
+             colInvest: null, colDenied: false };   /* colInvest — hq_wallets 에 invest_val 컬럼이 있는지(null=모름) */
   var hqWallet = null;
-  var hqInv = { v: 1, name: '', realized: 0, positions: {}, fills: [] };
+  var hqInv = { v: 1, name: '', realized: 0, positions: {}, fills: [],
+                guardAt: '', bankrupts: 0, wiped: 0, resets: [] };
+  var hqGuardNote = '';           /* 지갑 초기화 정산 안내 — 한 번 띄우고 지운다 */
 
   function hqR2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
   function hqQ(v) {
@@ -18239,13 +18248,17 @@ var EDUFIG = (function () {
   function hqKr(n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); }
 
   function hqInvLoad() {
-    hqInv = { v: 1, name: '', realized: 0, positions: {}, fills: [] };
+    hqInv = { v: 1, name: '', realized: 0, positions: {}, fills: [], guardAt: '', bankrupts: 0, wiped: 0, resets: [] };
     try {
       var o = JSON.parse(localStorage.getItem(HQI_KEY) || 'null');
       if (!o || typeof o !== 'object') return;
       hqInv.name = typeof o.name === 'string' ? o.name.slice(0, 14) : '';
       hqInv.realized = hqR2(o.realized);
       hqInv.fills = Array.isArray(o.fills) ? o.fills.filter(function (f) { return f && f.t && f.side && f.q > 0; }).slice(-300) : [];
+      hqInv.guardAt = typeof o.guardAt === 'string' ? o.guardAt : '';
+      hqInv.bankrupts = Number(o.bankrupts) || 0;
+      hqInv.wiped = Number(o.wiped) || 0;
+      hqInv.resets = Array.isArray(o.resets) ? o.resets.slice(-10) : [];
       var p = (o.positions && typeof o.positions === 'object') ? o.positions : {};
       Object.keys(p).forEach(function (t) {
         var v = p[t] || {}, q = Number(v.q), av = Number(v.avg);
@@ -18268,18 +18281,102 @@ var EDUFIG = (function () {
     hqWallet.at = new Date().toISOString();
     try { localStorage.setItem(HQW_KEY, JSON.stringify(hqWallet)); } catch (e) {}
   }
-  /* 회의실 현금식 그대로 */
+  /* 회의실 현금식 그대로 — shopCashRaw() 와 100% 같아야 한다(2026-11-29 P0-1)
+     10,000 + (prize − pnlCut) + earn − spent + bonus + cashAdj + bank.cash
+     · earn = 현금성 수입(퀴즈 상금 · 직급 일급 · 예금 이자) — 이 항이 빠져 있으면
+       회의실에서 번 현금이 검색기에서만 사라진 것처럼 보이고, 두 화면이 같은 지갑을
+       서로 다른 잔액으로 덮어쓴다. */
   function hqCash(o) {
     if (!o) return 0;
     var bank = (o.bank && typeof o.bank === 'object') ? o.bank : {};
-    return hqR2(HQ_BASE + (Number(o.prize) || 0) - (Number(o.pnlCut) || 0) - (Number(o.spent) || 0)
-      + (Number(o.bonus) || 0) + (Number(o.cashAdj) || 0) + (Number(bank.cash) || 0));
+    return hqR2(HQ_BASE + (Number(o.prize) || 0) - (Number(o.pnlCut) || 0) + (Number(o.earn) || 0)
+      - (Number(o.spent) || 0) + (Number(o.bonus) || 0) + (Number(o.cashAdj) || 0)
+      + (Number(bank.cash) || 0));
   }
   function hqPnl(o) { return o ? hqR2((Number(o.prize) || 0) - (Number(o.pnlCut) || 0)) : 0; }
   function hqPrice(t) {
     var a = A[t];
     if (!a || !a.close || !a.close.length) return null;
     return a.close[a.close.length - 1];
+  }
+  /* ── 보유 원금 합계 · 평가액 · 초기화 가드 (P0-2 · P1-7, 2026-11-29) ──────────
+     회의실에서 캐릭터 삭제(shopDelete) · 파산 선고(bankDeclare) · 관리자 잔액 리셋은
+     spent 를 0 으로 만든다. 그런데 이 카드가 산 주식의 원금은 spent 안에 들어 있으므로,
+     초기화 뒤에 그 포지션을 매도하면 '이미 사라진 원금'이 현금으로 다시 생긴다(돈 복제).
+     → ① spent 가 보유 원금 합계보다 명백히 작거나 ② resetAt/bankruptAt 타임스탬프나
+         bankrupts 증가가 보이면 보유 포지션을 함께 정산(초기화)하고,
+       ③ 매도 경로에서도 되돌릴 수 있는 원금을 min(원금, spent) 로 제한해 하한을 건다. */
+  function hqBasisSum() {
+    var s = 0;
+    Object.keys(hqInv.positions).forEach(function (t) {
+      var p = hqInv.positions[t] || {};
+      s += (Number(p.q) || 0) * (Number(p.avg) || 0);
+    });
+    return hqR2(s);
+  }
+  /* 주식·BTC 보유 평가액 합계 — 회의실 팀이 hq_wallets.invest_val 로 총자산을 읽는다 */
+  function hqInvestVal() {
+    var mv = 0;
+    Object.keys(hqInv.positions).forEach(function (t) {
+      var p = hqInv.positions[t] || {}, px = hqPrice(t);
+      if (px == null) px = Number(p.avg) || 0;      /* 시세가 없으면 평단으로 표시(0 으로 날리지 않는다) */
+      mv += (Number(p.q) || 0) * px;
+    });
+    return hqR2(mv);
+  }
+  /* 보유 평가액을 'ckq.hq.wallet.v1' 에 함께 적는다 — 회의실은 모르는 칸을 그대로 보존한다.
+     · 변화가 1센트 미만이면 쓰지 않는다(다른 탭 storage 이벤트로 화면을 계속 다시 그리지 않도록) */
+  function hqWalletInvestSync(force) {
+    if (!hqWallet) return 0;
+    var v = hqInvestVal();
+    var had = hqWallet.invest_val != null;
+    var prev = Number(hqWallet.invest_val) || 0;
+    hqWallet.invest_val = v;
+    if ((!had || Math.abs(prev - v) >= 0.005) && force !== false) {
+      try { localStorage.setItem(HQW_KEY, JSON.stringify(hqWallet)); } catch (e) {}
+    }
+    return v;
+  }
+  function hqTs(v) { var n = Date.parse(String(v || '')); return isFinite(n) ? n : 0; }
+  /* 지갑 초기화·파산 감지 → 보유 포지션 정산. 화면 그리기 전에 여러 번 호출해도 같은 결과다. */
+  function hqGuard() {
+    var out = { reset: false, kind: '', basis: 0, spent: 0, n: 0 };
+    if (!hqWallet) return out;
+    var nPos = Object.keys(hqInv.positions).length;
+    var spent = Number(hqWallet.spent) || 0;
+    var basis = hqBasisSum();
+    var bankrupts = Number(hqWallet.bankrupts) || 0;
+    var seen = hqTs(hqInv.guardAt);
+    var stamp = 0, kind = '';
+    [['resetAt', 'reset'], ['bankruptAt', 'bankrupt']].forEach(function (kv) {
+      var tv = hqTs(hqWallet[kv[0]]);
+      if (tv && tv > Math.max(seen, stamp)) { stamp = tv; kind = kv[1]; }
+    });
+    if (!kind && bankrupts > (Number(hqInv.bankrupts) || 0)) kind = 'bankrupt';
+    /* spent 에는 상점 구매·AI 팀원 같은 다른 지출도 함께 들어가므로 정상 상태는 항상 spent ≥ 원금이다.
+       여유는 1달러 또는 원금의 1%(평단·수량 4자리 반올림 오차 — BTC 소량 보유는 오차가 커진다). */
+    if (!kind && nPos > 0 && spent + Math.max(1, basis * 0.01) < basis) kind = 'reset';
+    out.basis = basis; out.spent = spent; out.n = nPos;
+    var changed = bankrupts !== (Number(hqInv.bankrupts) || 0) || !hqInv.guardAt;
+    hqInv.bankrupts = bankrupts;
+    hqInv.guardAt = new Date().toISOString();
+    if (!kind || !nPos) { if (changed) hqInvSave(); return out; }
+    var snap = {};
+    Object.keys(hqInv.positions).forEach(function (t) {
+      var p = hqInv.positions[t];
+      snap[t] = { q: p.q, avg: p.avg };
+    });
+    hqInv.positions = {};
+    hqInv.wiped = (Number(hqInv.wiped) || 0) + 1;
+    hqInv.resets = (Array.isArray(hqInv.resets) ? hqInv.resets : []).concat([{
+      at: new Date().toISOString(), kind: kind, basis: basis, spent: spent, pos: snap
+    }]).slice(-10);
+    hqInvSave();
+    out.reset = true; out.kind = kind;
+    hqGuardNote = (kind === 'bankrupt' ? '💀 파산 청산 감지' : '🗑️ 회의실 지갑 초기화 감지') +
+      ' — 보유 ' + nPos + '종목(원금 ' + usd(basis) + ')을 함께 정산했습니다 ·' +
+      ' 되살아난 원금으로 다시 사지 못하도록 매도 대금은 실현손익만 반영합니다';
+    return out;
   }
   function hqBook() {
     var cash = hqCash(hqWallet), mv = 0, cost = 0, rows = [];
@@ -18324,16 +18421,35 @@ var EDUFIG = (function () {
   function hqPush() {
     if (!hq.verified || !hq.name || !hqWallet) return;
     var b = hqBook();
+    var mv = hqWalletInvestSync(true);                 /* 로컬 지갑에도 평가액을 적어 둔다(P1-7) */
     var body = { name: hq.name, balance: b.cash, pnl: b.pnl, updated_at: new Date().toISOString() };
+    /* invest_val — 회의실 팀이 추가한 컬럼. 있는 것이 확인됐을 때만 본문에 넣는다
+       (없는 컬럼을 보내면 42703 400 이 나 서버 반영이 통째로 실패한다). */
+    var withVal = hq.colInvest === true;
+    if (withVal) body.invest_val = mv;
     var row = null;
     (hq.rows || []).forEach(function (r) { if (String(r.name) === hq.name) row = r; });
     ['outfits_count', 'staff_count', 'company', 'office', 'look'].forEach(function (k) {
       if (row && row[k] != null) body[k] = row[k];
     });
+    var post = function (payload) {
+      return hqSrv({ query: '?on_conflict=name', body: payload });
+    };
     try {
-      hqSrv({ query: '?on_conflict=name', body: body }).then(function (r) {
-        if (r && r.ok) { hqStatus(hqStatusHtml('서버 반영 완료')); hqPull(); }
-        else hqStatus(hqStatusHtml('서버 반영 실패'));
+      post(body).then(function (r) {
+        if (r && r.ok) { hqStatus(hqStatusHtml('서버 반영 완료')); hqPull(); return; }
+        /* 컬럼이 막 사라졌거나 판단이 틀렸으면 invest_val 을 뺀 본문으로 한 번만 다시 보낸다 */
+        if (withVal && r && r.status === 400) {
+          hq.colInvest = false; hq.colDenied = true;   /* 이 세션에서는 다시 시도하지 않는다 */
+          var b2 = {};
+          Object.keys(body).forEach(function (k) { if (k !== 'invest_val') b2[k] = body[k]; });
+          post(b2).then(function (r2) {
+            if (r2 && r2.ok) { hqStatus(hqStatusHtml('서버 반영 완료 · 평가액 로컬만')); hqPull(); }
+            else hqStatus(hqStatusHtml('서버 반영 실패'));
+          }).catch(function () { hqStatus(hqStatusHtml('로컬 저장됨 · 서버 연결 실패')); });
+          return;
+        }
+        hqStatus(hqStatusHtml('서버 반영 실패'));
       }).catch(function () { hqStatus(hqStatusHtml('로컬 저장됨 · 서버 연결 실패')); });
     } catch (e) { hqStatus(hqStatusHtml('로컬 저장됨 · 서버 연결 실패')); }
   }
@@ -18382,11 +18498,13 @@ var EDUFIG = (function () {
     var b = hqBook(), mine = null;
     (hq.rows || []).forEach(function (r, i) { if (String(r.name) === hq.name) mine = { r: r, i: i }; });
     var s = '🏢 회의실 지갑 연결됨 · 현금 <b>' + usd(b.cash) + '</b>';
+    if (b.rows.length) s += ' · 보유 평가 <b>' + usd(b.mv) + '</b> · 총 자산 <b>' + usd(b.total) + '</b>';
     if (mine) s += ' · 서버 잔액 <b>' + usd(mine.r.balance) + '</b> · 순위 <b>' + (mine.i + 1) + '위</b>';
-    /* 회의실에서 캐릭터를 삭제·잔액 리셋하면 spent 가 0 이 되어 보유 원금이 지갑에서 사라진다 — 자동 수정하지 않고 알린다 */
+    /* 초기화·파산은 hqGuard() 가 보유 포지션을 정산하며 내는 안내로 알린다 (여기는 마지막 안전망) */
     if (hqWallet && b.cost > 0.01 && (Number(hqWallet.spent) || 0) + 1 < b.cost) {
       s += ' · <b class="hq-warn">⚠ 회의실 지갑 초기화 감지 — 보유 원금 ' + usd(b.cost) + ' 반영 안 됨</b>';
     }
+    if (hqGuardNote) s += ' · <b class="hq-warn">' + hqGuardNote + '</b>';
     s += (note ? ' · ' + note : '');
     return s;
   }
@@ -18394,11 +18512,19 @@ var EDUFIG = (function () {
     if (hq.busy) { if (cb) cb(); return; }
     hq.busy = true;
     try {
-      hqSrv({ query: '?select=name,balance,pnl,outfits_count,staff_count,company,office,look&order=balance.desc&limit=50' })
+      /* select=* 로 읽는 이유(P1-7) — hq_wallets 에 invest_val 컬럼이 있는지 '있는 컬럼만 골라 읽기'로는
+         알 수 없다. 없는 컬럼을 select 하면 400(42703)이 나고 순위판이 통째로 죽으므로,
+         전부 읽어 행의 키로 컬럼 유무를 판단한다(400 요청 자체를 만들지 않는다). */
+      hqSrv({ query: '?select=*&order=balance.desc&limit=50' })
         .then(function (r) { hq.busy = false; return r && r.ok ? r.json() : null; })
         .then(function (rows) {
           if (Array.isArray(rows)) {
             hq.rows = rows; hq.at = Date.now();
+            if (rows.length) {
+              if (!hq.colDenied) hq.colInvest = rows.some(function (x) {
+                return x && Object.prototype.hasOwnProperty.call(x, 'invest_val');
+              });
+            }
             hqStatus(hqStatusHtml(''));
             hqRankLine();
           }
@@ -18518,6 +18644,7 @@ var EDUFIG = (function () {
   function hqBoot() {
     hqWallet = hqWalletLoad();
     if (!hqWallet) { hq.verified = false; hq.gateKind = 'nowallet'; hqRender(); hqPull(); return; }
+    hqGuard();                         /* 새로고침 첫 판단 — spent·bankrupts·resetAt 대조 */
     var nm = hqOwnName();
     /* 순위 목록을 먼저 읽는다 — 이름 표기가 바뀌었을 때 같은 사람 행을 찾는 데 쓴다 */
     hqPull(function () {
@@ -18531,6 +18658,9 @@ var EDUFIG = (function () {
   /* ── 매수 · 매도 ── */
   function hqTrade(side) {
     if (!hq.verified || !hq.name || !hqWallet) return hqMsg('이 브라우저에 등록된 내 회의실 지갑으로만 매매할 수 있습니다 — 아래 안내대로 회의실에서 내 캐릭터로 먼저 입장(등록)해 주세요', 'err');
+    /* 매매 직전 가드 — 초기화된 지갑으로 옛 보유를 매도해 원금을 되살리는 길을 먼저 막는다 */
+    var gd = hqGuard();
+    if (gd.reset) { hqRender(); return hqMsg(hqGuardNote + ' — 다시 눌러 주세요', 'warn'); }
     var t = String((($('#hqOrderSym') || {}).value || '')).trim().toUpperCase();
     if (!t) t = state.cur;
     var a = A[t];
@@ -18552,8 +18682,15 @@ var EDUFIG = (function () {
     } else {
       if (qty > pos.q + 1e-9) return hqMsg('보유 수량이 부족합니다 (' + hqQ(pos.q) + ')', 'err');
       var basis = hqR2(pos.avg * qty);
-      realized = hqR2(amt - basis);
-      hqWallet.spent = hqR2((Number(hqWallet.spent) || 0) - basis);
+      realized = hqR2(amt - basis);                                  /* 실제 실현손익 */
+      var spent0 = Number(hqWallet.spent) || 0;
+      /* 매도 대금은 '원금이 돌아오는 만큼'만 현금으로 늘어난다:
+           현금 변화 = 되돌린 원금 + 실현손익 = min(원금, spent) + (매도금액 − 원금) ≤ 매도금액
+         지갑이 초기화돼 spent 가 모자라면 그만큼은 돌려줄 원금이 없다 — 하한(Math.max(0, spent−basis))을
+         걸어 '이미 사라진 원금'을 현금으로 다시 만들지 않는다. */
+      var refund = hqR2(Math.min(basis, Math.max(0, spent0)));
+      var clamped = refund + 0.01 < basis;
+      hqWallet.spent = hqR2(Math.max(0, spent0 - basis));
       hqWallet.prize = hqR2((Number(hqWallet.prize) || 0) + realized);
       hqInv.realized = hqR2(hqInv.realized + realized);
       var rem = Math.round((pos.q - qty) * 10000) / 10000;
@@ -18564,9 +18701,11 @@ var EDUFIG = (function () {
       amt: amt, rz: realized, d: M.asOf, at: new Date().toISOString() });
     if (hqInv.fills.length > 300) hqInv.fills = hqInv.fills.slice(-300);
     hqWalletSave(); hqInvSave();
+    hqWalletInvestSync(true);                       /* 지갑의 invest_val = 새 보유 평가액(P1-7) */
     hqMsg((side === 'buy' ? '매수 체결 · ' : '매도 체결 · ') + t + ' ' + hqQ(qty) + ' @ ' + usd(px) +
-      (side === 'sell' ? ' · 실현 ' + hqSgn(realized) + ' → 회의실 총수익금에 반영' : ' · 지갑에서 ' + usd(amt) + ' 차감'),
-      'ok');
+      (side === 'sell' ? ' · 실현 ' + hqSgn(realized) + ' → 회의실 총수익금에 반영' : ' · 지갑에서 ' + usd(amt) + ' 차감') +
+      (clamped ? ' · ⚠ 지갑에 원금이 남아 있지 않아 되돌릴 원금만큼은 입금되지 않습니다(실현손익만 반영)' : ''),
+      clamped ? 'warn' : 'ok');
     hqRender();
     hqPush();
   }
@@ -18574,6 +18713,7 @@ var EDUFIG = (function () {
   /* ── 화면 ── */
   function hqRender() {
     if (!$('#hqSum')) return;
+    var g = hqGuard();                 /* 초기화·파산 감지 → 보유 정산 (그리기 전에) */
     var b = hqBook();
     var cell2 = function (k, v, s, c) {
       return '<div class="c"><div class="k">' + k + '</div><div class="v ' + (c || '') + '">' + v +
@@ -18632,6 +18772,8 @@ var EDUFIG = (function () {
     }).join('') : '<div class="hq-empty">체결 내역이 없습니다.</div>';
 
     hqEst();
+    if (hqWallet) hqWalletInvestSync(true);     /* 지갑 invest_val = 지금 평가액 */
+    if (g.reset) hqMsg(hqGuardNote, 'warn');
     var sub = $('#hqSubmit');
     if (sub) { sub.textContent = hq.side === 'buy' ? '매수' : '매도'; sub.className = 'hq-submit ' + hq.side; sub.disabled = !con; }
     $$('#hqSide button').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-side') === hq.side); });
@@ -18719,6 +18861,7 @@ var EDUFIG = (function () {
       var w = hqWalletLoad();
       if (!w) { hqWallet = null; hq.verified = false; hq.gateKind = 'nowallet'; hqRender(); return; }
       hqWallet = w;
+      hqGuard();                       /* 회의실 탭에서 초기화·파산이 일어났으면 이 자리에서 정산 */
       if (hq.verified) hqRender(); else hqBoot();
     });
     hqBoot();
