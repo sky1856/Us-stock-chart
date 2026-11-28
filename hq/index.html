@@ -2069,6 +2069,22 @@ body.office-alt .hq-return{display:inline-flex}
 .ms-picks em{font-style:normal; font-size:10px; color:#8FA8C4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .ms-pick-none{color:#6C8099}
 .ms-foot{display:flex; justify-content:space-between; font-size:9.5px; color:#6C8099; letter-spacing:.03em; margin-top:auto}
+/* 📺 AI 브리핑 슬라이드 — hq-ai v11 의 title · subtitle · bullets 를 스크린에 그대로 그린다 */
+.ms.pm-ai{gap:12px; min-width:0}
+.ai-h{display:grid; gap:5px; min-width:0}
+.ai-h b{font-size:clamp(15px,2.3vw,22px); font-weight:800; color:#EAF7FF; letter-spacing:-.01em; line-height:1.28;
+  overflow-wrap:anywhere}
+.ai-h em{font-style:normal; font-size:clamp(10px,1.3vw,12.5px); font-weight:700; color:#9FD9FF; line-height:1.45;
+  overflow-wrap:anywhere}
+.ai-bul{display:grid; gap:7px; margin:0; padding:0; list-style:none; min-width:0}
+.ai-bul li{display:grid; grid-template-columns:24px minmax(0,1fr); gap:9px; align-items:start;
+  padding:9px 12px; border-radius:11px; border:1px solid rgba(146,190,255,.16);
+  background:linear-gradient(160deg, rgba(14,32,54,.62), rgba(6,15,28,.52))}
+.ai-bul i{font-style:normal; font-size:9.2px; font-weight:900; color:#8FDEFB; letter-spacing:.06em;
+  padding-top:2px; font-variant-numeric:tabular-nums}
+.ai-bul span{font-size:clamp(10.2px,1.3vw,12.8px); line-height:1.5; color:#DCEBF8; overflow-wrap:anywhere}
+.ai-note{margin-top:auto; font-size:9.4px; line-height:1.5; color:#8FA6C0; overflow-wrap:anywhere}
+.ai-note b{color:#CFE0F0; font-weight:800}
 .ms-empty{display:grid; place-content:center; gap:6px; text-align:center; padding:40px; color:#8FA8C4}
 .ms-empty b{color:#DCEBF8; font-size:14px}
 @media (max-width:760px){
@@ -2414,11 +2430,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
          drop-shadow(0 0 28px rgba(60,150,255,.32)) saturate(.96) brightness(1.05);
   animation:hsFloat 6.5s ease-in-out infinite alternate}
 .holo-stage .hs-figure .hs-body{display:block; height:100%; width:auto; max-width:none}
-/* 🙂 얼굴 스타일 오버레이 — 전신 컷의 머리(목·턱선)에 맞춰 자연스럽게 얹는다 */
-.holo-stage .hs-face{position:absolute; left:50%; transform:translateX(-50%); height:auto; z-index:3; pointer-events:none;
-  -webkit-mask-image:radial-gradient(64% 68% at 50% 50%, #000 62%, rgba(0,0,0,.62) 82%, rgba(0,0,0,0) 100%);
-  mask-image:radial-gradient(64% 68% at 50% 50%, #000 62%, rgba(0,0,0,.62) 82%, rgba(0,0,0,0) 100%);
-  filter:saturate(.94) brightness(1.03) contrast(1.02) drop-shadow(0 2px 3px rgba(0,0,0,.45))}
+/* (2026-11-29) 전신 컷 위 얼굴 오버레이는 제거 — 얼굴 스타일은 프로필 초상화·좌석 아바타에만 쓴다 */
 /* 🕶️ 액세서리 오버레이 — 눈·머리 좌표에 정확히 */
 .holo-stage .hs-acc{position:absolute; left:50%; transform:translateX(-50%); height:auto; z-index:4; pointer-events:none;
   filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
@@ -2551,10 +2563,33 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
 .sc-nm{display:grid; gap:1px; min-width:0}
 .sc-nm b{font-size:10px; color:#EAF4FF}
 .sc-nm i{font-style:normal; font-size:8.2px; color:#9FBAD6}
-.sc-pnl{display:grid; gap:1px; margin-left:auto; text-align:right}
-.sc-pnl em{font-style:normal; font-size:7.6px; color:#8FA6C0}
-.sc-pnl b{font-size:9.4px; color:#7BE7B0}
+.sc-pnl{display:grid; gap:1px; margin-left:auto; text-align:right; min-width:88px}
+.sc-pnl em{font-style:normal; font-size:7.6px; color:#8FA6C0; white-space:nowrap}
+.sc-pnl b{font-size:9.4px; font-weight:800; color:#7BE7B0; font-variant-numeric:tabular-nums}
+.sc-pnl b.dn{color:#FF9BB0} .sc-pnl b.zero{color:#CFE0F0}
 .sc-pnl i{font-style:normal; font-size:8.6px; color:#7E93AA}
+/* 🧡 스카우트 창 — 팀원별 실제 누적 수익 · 충성심 게이지/배지 (hq_wallets.crew_stats) */
+.sc-loy{display:flex; align-items:center; gap:5px; margin-left:8px; min-width:104px; flex:0 0 auto}
+.sc-loy em{font-style:normal; font-size:7.4px; color:#8FA6C0; display:flex; align-items:center; gap:3px; white-space:nowrap}
+.sc-loy b{font-size:9.6px; font-weight:800; color:#EAF4FF; font-variant-numeric:tabular-nums; white-space:nowrap}
+.sc-loy-g{flex:1 1 34px; min-width:22px; height:4px; border-radius:999px; background:rgba(255,255,255,.10); overflow:hidden}
+.sc-loy-g i{display:block; height:100%; border-radius:999px; background:linear-gradient(90deg,#FF6E88,#FFB06A)}
+.sc-loy.mid .sc-loy-g i{background:linear-gradient(90deg,#F6CD7A,#C7E06A)}
+.sc-loy.cool .sc-loy-g i{background:linear-gradient(90deg,#43E08B,#7BE7B0)}
+.sc-fire{display:inline-block; font-size:7.2px; font-weight:900; color:#1B0A06; border-radius:999px;
+  padding:1px 5px; background:linear-gradient(168deg,#FFC29A,#FF6E88); white-space:nowrap}
+/* 모바일: [사진 | 이름 | 누적 수익] / [사진 | 충성심 게이지 | 제안] 2줄 고정 */
+@media (max-width:760px){
+  .sc-row{display:grid; grid-template-columns:42px minmax(0,1fr) auto; align-items:center;
+    column-gap:8px; row-gap:6px; grid-template-areas:"ph nm pnl" "ph loy btn"}
+  .sc-ph{grid-area:ph; align-self:start; margin-top:2px}
+  .sc-nm{grid-area:nm}
+  .sc-pnl{grid-area:pnl; margin-left:0; min-width:74px}
+  .sc-loy{grid-area:loy; margin-left:0; min-width:0}
+  .sc-loy em{font-size:7.2px}
+  .sc-loy-g{flex:1 1 auto; min-width:40px}
+  .sc-b{grid-area:btn; justify-self:end}
+}
 .sc-offer{font:inherit; font-size:8.6px; font-weight:800; color:#1B1204; cursor:pointer;
   background:linear-gradient(168deg,#FFE9B4,#E8B44F); border:0; border-radius:8px; padding:6px 9px; white-space:nowrap}
 .sc-sal{display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:7px 9px; margin-bottom:7px; border-radius:10px;
@@ -2963,7 +2998,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
       <button type="button" class="ch" data-acc="headset">🎧 헤드셋</button>
       <button type="button" class="ch" data-acc="crown">👑 왕관</button>
     </div>
-    <div class="gs-sec">🙂 얼굴 스타일</div>
+    <div class="gs-sec">🙂 얼굴 스타일 <em>· 프로필 초상화·좌석 아바타에 반영</em></div>
     <div class="gs-chips" id="gface" role="group" aria-label="얼굴 스타일">
       <button type="button" class="ch on" data-face="1" aria-pressed="true">스타일 1</button>
       <button type="button" class="ch" data-face="2" aria-pressed="false">스타일 2</button>
@@ -3014,7 +3049,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
         <div class="lg-fields">
           <input id="lname" maxlength="14" placeholder="이름 (예: 송정우)" autocomplete="off">
         </div>
-        <div class="gs-sec">🙂 얼굴 스타일</div>
+        <div class="gs-sec">🙂 얼굴 스타일 <em>· 프로필 초상화·좌석 아바타에 반영</em></div>
         <div class="gs-chips" id="lface" role="group" aria-label="얼굴 스타일">
           <button type="button" class="ch on" data-face="1" aria-pressed="true">스타일 1</button>
           <button type="button" class="ch" data-face="2" aria-pressed="false">스타일 2</button>
@@ -3103,7 +3138,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
             <button type="button" class="sx on" data-sex="m" aria-pressed="true"><b>👨 남성</b></button>
             <button type="button" class="sx" data-sex="f" aria-pressed="false"><b>👩 여성</b></button>
           </div>
-          <div class="hq-sec sub">🙂 얼굴 스타일</div>
+          <div class="hq-sec sub">🙂 얼굴 스타일 <em>전신 홀로그램은 그대로 · 프로필 초상화·좌석 아바타에 반영</em></div>
           <div class="gs-chips" id="grFace" role="group" aria-label="얼굴 스타일">
           <button type="button" class="ch on" data-face="1" aria-pressed="true">스타일 1</button>
           <button type="button" class="ch" data-face="2" aria-pressed="false">스타일 2</button>
@@ -4059,9 +4094,21 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
   }
 
   /* ── 📺 직원·고문의 브리핑 지시 → 프론트 브리핑 스크린 자동 오픈 ─────────
-     slide 0 = 오늘의 시황, 1 = 실시간 리그 결산 · note = 화면 아래 설명 한 줄 */
+     · hq-ai v11 이 screen:{open,title,subtitle,bullets,note} 를 내리면 →
+       AI 가 검색·정리한 제목·부제·핵심 불릿을 'AI 브리핑' 슬라이드(맨 앞)로 그린다.
+     · title·bullets 가 없는 옛 응답은 기존대로 slide(0=시황, 1=리그) + note 만 쓴다. */
   function aiShowScreen(spec) {
     if (typeof openScreen !== 'function') return;
+    var b = aiBriefOf(spec);
+    if (b) {
+      AI_BRIEF = b;
+      try {
+        openScreen();
+        pmIdx = 0;
+        renderScreen();
+      } catch (e) {}
+      return;
+    }
     var i = Number(spec && spec.slide);
     if (!isFinite(i) || i < 0) i = 0;
     try {
@@ -4075,6 +4122,17 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
         if (meta) meta.textContent = '대회의실 프레젠테이션 · ' + oneLine(note, 120);
       }
     } catch (e) {}
+  }
+  /* hq-ai screen → 슬라이드 객체 (제목·불릿이 하나도 없으면 null) */
+  function aiBriefOf(spec) {
+    var clean = function (v, n) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n); };
+    var title = clean(spec && spec.title, 48);
+    var sub = clean(spec && spec.subtitle, 90);
+    var bullets = (spec && Array.isArray(spec.bullets) ? spec.bullets : [])
+      .map(function (x) { return clean(x, 150); }).filter(Boolean).slice(0, 5);
+    var note = clean(spec && spec.note, 200);
+    if (!title && !bullets.length) return null;
+    return { k: 'ai', title: title, sub: sub, bullets: bullets, note: note, t: nowLabel() };
   }
 
   sendBtn.addEventListener('click', function () { send(input.value); });
@@ -4385,14 +4443,14 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
     var bg = ASSETS.GUEST_STAGE || '';
     var sexF = !!(g && (g.sex === 'f' || g.img === 'guestF'));
     var hp = HEAD_POS[sexF ? 'f' : 'm'];
-    var fk = faceStyleKey(g);
-    var face = fk && ASSETS[fk] ? '<img class="hs-face" src="' + ASSETS[fk] + '" alt="" style="top:' + hp.faceTop + ';width:' + hp.faceW + '">' : '';
+    /* 2026-11-29 — 전신 사진 위에 얼굴 누끼를 덧씌우면 목·턱이 2중으로 겹쳐 보여서 제거했다.
+       '얼굴 스타일'은 프로필 원형 초상화(gavHTML)와 대회의실 좌석 아바타에만 반영한다. */
     return '<div class="holo-stage' + (opt.mini ? ' mini' : '') + '">'
       + '<img class="hs-bg" src="' + bg + '" alt="" aria-hidden="true">'
       + '<span class="hs-glow" aria-hidden="true"></span>'
       + '<span class="hs-figure">'
       + (src ? '<img class="hs-body" src="' + src + '" alt="' + escAttr(opt.alt || '전신 홀로그램 아바타') + '">' : '')
-      + face + accArtHTML(g)
+      + accArtHTML(g)
       + '</span>'
       + '<span class="hs-tag">' + esc(opt.tag || 'HOLO STAGE · GUEST LOUNGE') + '</span>'
       + '<span class="hs-plate">ChoKo QUANT</span>'
@@ -4995,27 +5053,39 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
       company: '초코퀀트', office: 'default', play: '공격·스윙 (RSI2 반등 · MA20 익절)',
       staff: ['추세 애널리스트', '실적·밸류 리서처', '스윙 스카우터', '리스크 가드', '일목균형표 마스터'],
       furn: ['황금 황소 트로피', 'VIP 가죽 소파', '6모니터 트레이딩 데스크'],
-      note: '매매 +$268 · 일급 없음(대표 고정) · AI 팀원 −$6,285 (하락장 방어 35%·성과급 구조)' },
+      note: '매매 +$268 · 일급 없음(대표 고정) · AI 팀원 −$6,285 (하락장 방어 35%·성과급 구조)',
+      /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
+      crew_stats: { analyst:{nm:'추세 애널리스트',pnl:-712.7,loyal:41,lv:1,sal:10,days:63,word:'불만'}, value:{nm:'실적·밸류 리서처',pnl:-857,loyal:42,lv:1,sal:12.5,days:63,word:'불만'}, scout:{nm:'스윙 스카우터',pnl:-1503.7,loyal:38,lv:2,sal:17.5,days:63,word:'이직 희망'}, guard:{nm:'리스크 가드',pnl:-1674.2,loyal:42,lv:1,sal:25,days:63,word:'불만'}, ichimoku:{nm:'일목균형표 마스터',pnl:-1537.2,loyal:41,lv:1,sal:21.25,days:63,word:'불만'} } },
     { name: '수석 고문', balance: 8195, pnl: -1806, outfits: 3, look: 'gm-tux',
       company: '월가 오션 캐피털', office: 'sky', play: '공격·추세 (MA60 눌림 · 20일 돌파)',
       staff: ['모멘텀 트레이더'], furn: ['6모니터 트레이딩 데스크', '황금 황소 트로피'],
-      note: '매매 +$70 · AI 팀원 −$1,875 · 스카이 라운지·모멘텀 유지' },
+      note: '매매 +$70 · AI 팀원 −$1,875 · 스카이 라운지·모멘텀 유지',
+      /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
+      crew_stats: { momentum:{nm:'모멘텀 트레이더',pnl:-1875.1,loyal:39,lv:2,sal:22.5,days:63,word:'이직 희망'} } },
     { name: '운영팀장', balance: 6841, pnl: -3406, outfits: 3, look: 'gm-beige',
       company: '그린 오퍼레이션 파트너스', office: 'garage', play: '균형 (MA50 추세 · 3종목 분산)',
       staff: ['실적·밸류 리서처', '리스크 가드'], furn: ['6모니터 트레이딩 데스크', '에스프레소 머신'],
-      note: '매매 −$879 · AI 팀원 −$2,526 · 예금 이자 +$246' },
+      note: '매매 −$879 · AI 팀원 −$2,526 · 예금 이자 +$246',
+      /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
+      crew_stats: { value:{nm:'실적·밸류 리서처',pnl:-855,loyal:40,lv:1,sal:12.5,days:63,word:'불만'}, guard:{nm:'리스크 가드',pnl:-1671.4,loyal:40,lv:1,sal:25,days:63,word:'불만'} } },
     { name: '개발팀장', balance: 8411, pnl: -1961, outfits: 3, look: 'gm-black',
       company: '코드 알파 테크', office: 'garage', play: '균형 (MA50 추세 · 60% 예금)',
       staff: ['추세 애널리스트', '실적·밸류 리서처'], furn: ['6모니터 트레이딩 데스크', '에스프레소 머신'],
-      note: '매매 −$395 · AI 팀원 −$1,565 · 예금 이자 +$372' },
+      note: '매매 −$395 · AI 팀원 −$1,565 · 예금 이자 +$372',
+      /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
+      crew_stats: { analyst:{nm:'추세 애널리스트',pnl:-710.4,loyal:39,lv:1,sal:10,days:63,word:'이직 희망'}, value:{nm:'실적·밸류 리서처',pnl:-855,loyal:40,lv:1,sal:12.5,days:63,word:'불만'} } },
     { name: '디자이너', balance: 13923, pnl: 59, outfits: 3, look: 'gf-beige',
       company: '', office: 'default', play: '보수 (RSI2 저점 · 6% 익절)',
       staff: [], furn: [],
-      note: '매매 +$59 · 일급 +$3,150 · 예금 이자 +$714 (미창업 직원)' },
+      note: '매매 +$59 · 일급 +$3,150 · 예금 이자 +$714 (미창업 직원)',
+      /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
+      crew_stats: {} },
     { name: 'QA 팀장', balance: 13921, pnl: -92, outfits: 3, look: 'gf-black',
       company: '', office: 'default', play: '보수·초보 (RSI2 저점 · 4일 만기)',
       staff: [], furn: [],
-      note: '매매 −$92 · 일급 +$3,150 · 예금 이자 +$863 (미창업 직원)' }
+      note: '매매 −$92 · 일급 +$3,150 · 예금 이자 +$863 (미창업 직원)',
+      /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
+      crew_stats: {} }
   ];
   function hqStaffOf(nm) {
     for (var i = 0; i < HQ_STAFF.length; i++) if (HQ_STAFF[i].name === nm) return HQ_STAFF[i];
@@ -5025,7 +5095,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
     return { name: s.name, balance: s.balance, pnl: s.pnl, outfits_count: s.outfits,
       staff_count: (s.staff || []).length, company: s.company || '', office: s.office || 'default',
       look: s.look || '', furniture: (s.furn || []).join('|'), crew_names: (s.staff || []).join('|'),
-      note: s.note || '', seeded: 1 };
+      note: s.note || '', crew_stats: s.crew_stats || {}, seeded: 1 };
   }
   function lbMergeStaff(rows) {
     var have = {}, out = (rows || []).slice();
@@ -5067,6 +5137,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
           outfits_count: Object.keys(SHOP.owned || {}).length,
           staff_count: (SHOP.crew || []).length, company: SHOP.company || '',
           office: SHOP.office || 'default', look: myLookKey(),
+          crew_names: crewNamesStr(), crew_stats: hqCrewStats(),
           updated_at: new Date().toISOString()
         })
       }).then(function (r) {
@@ -5164,7 +5235,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
     LB.busy = true;
     try {
       fetch(SB_URL + '/rest/v1/' + LB_TABLE +
-        '?select=name,balance,pnl,outfits_count,staff_count,company,office,look,furniture,crew_names,note,updated_at&order=balance.desc&limit=40', {
+        '?select=name,balance,pnl,outfits_count,staff_count,company,office,look,furniture,crew_names,note,crew_stats,updated_at&order=balance.desc&limit=40', {
         headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }
       }).then(function (r) {
         if (r && r.ok) return r.json();
@@ -5499,6 +5570,36 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
     var sum = 0;
     (SHOP.crew || []).forEach(function (k) { sum += crewSalary(k); });
     return sum;
+  }
+  /* ══ 🧡 내 AI 팀원 실적·충성심 → hq_wallets.crew_stats (jsonb) ══════════════
+     채용 · 성과금 · 격려 · 연봉 삭감(면담) · 일일 정산 때마다 lbPush 가 이 값을 함께 올린다.
+     스카우트 창은 상대 회사 것도 이 컬럼을 그대로 읽어 '누적 수익 / 충성심 %' 로 보여 준다.
+       { analyst: { nm, pnl, loyal, lv, sal, days, word } } */
+  function hqCrewStats() {
+    var out = {};
+    (SHOP.crew || []).forEach(function (k) {
+      var c = crewInfo(k);
+      if (!c) return;
+      var loy = Math.round(crewLoyal(k));
+      out[k] = {
+        nm: c.nm,
+        pnl: Math.round(hqNum((SHOP.crewPnl || {})[k]) * 100) / 100,
+        loyal: loy, lv: crewLevel(k), sal: Math.round(crewSalary(k) * 100) / 100,
+        word: loyalWord(loy)
+      };
+    });
+    return out;
+  }
+  /* 내가 고용한 팀원 이름을 '|' 로 — 상대 스카우트 창이 명단을 그릴 때 쓴다 */
+  function crewNamesStr() {
+    return (SHOP.crew || []).map(function (k) { var c = crewInfo(k); return c ? c.nm : ''; })
+      .filter(Boolean).join('|');
+  }
+  /* 상대 회사 행에서 팀원 한 명의 실적·충성심 (서버 crew_stats 우선 · 시드 폴백) */
+  function crewStatOf(r, k) {
+    var cs = (r && r.crew_stats) || null;
+    if (cs && typeof cs === 'object' && cs[k]) return cs[k];
+    return null;
   }
   function crewDaily() {          /* 하루 손익 합계(시장 연동 · 음수 가능 · 가드 헷지 반영) */
     var chg = marketChg(), sum = 0;
@@ -6950,7 +7051,8 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
     var sub = document.getElementById('scSub');
     if (title) title.textContent = nm + ' 님의 AI 팀원';
     if (sub) sub.textContent = (list.length ? list.length + '명 고용 중' : '고용 중인 팀원 없음')
-      + ' · ' + (String(r.office || 'default') === 'garage' ? '단칸방' : officeOf(String(r.office || 'default')).nm);
+      + ' · ' + (String(r.office || 'default') === 'garage' ? '단칸방' : officeOf(String(r.office || 'default')).nm)
+      + (list.length && !mine ? ' · 누적 수익 63거래일(8/31~11/27)' : '');
     var body = document.getElementById('scBody');
     if (!body) return;
     if (!list.length) {
@@ -6964,15 +7066,25 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
           + '</select><em>이적료 = 몸값 × 배율 · 충성도가 낮을수록 성사</em></div>' : '')
         + '<div class="sc-list">' + list.map(function (k) {
           var c = crewInfo(k) || { k: k, nm: k, em: '🤖', skill: '', price: 0, pay: 0 };
-          var pnl = hqNum((SHOP.crewPnl || {})[k]);
-          var pnlTxt = mine ? hqSigned(pnl) : '<i>비공개</i>';
-          var sal = mine ? crewSalary(k) : Math.round(c.pay * 0.8);
+          /* 내 팀원 = 내 지갑 실적 · 남의 회사 = hq_wallets.crew_stats (서버에 저장된 63일 실적) */
+          var st = mine ? null : crewStatOf(r, k);
+          var pnl = mine ? hqNum((SHOP.crewPnl || {})[k]) : (st ? hqNum(st.pnl) : 0);
+          var loy = mine ? Math.round(crewLoyal(k)) : (st ? Math.round(hqNum(st.loyal)) : 80);
+          var lv = mine ? crewLevel(k) : (st ? Math.max(1, hqNum(st.lv) || 1) : 1);
+          var sal = mine ? crewSalary(k) : (st && st.sal != null ? hqNum(st.sal) : Math.round(c.pay * CREW_PAY_BASE));
+          var known = mine || !!st;
+          var cls = pnl > 0 ? 'up' : (pnl < 0 ? 'dn' : 'zero');
+          var lcls = loy < 40 ? '' : (loy < 60 ? 'mid' : 'cool');
+          var fire = loy < 40 ? '<span class="sc-fire">🔥 이직 유력</span>' : '';
           return '<div class="sc-row">'
             + '<span class="sc-ph">' + (crewFace(c.k, 0) ? '<img alt="" src="' + crewFace(c.k, 0) + '">' : c.em) + '</span>'
-            + '<span class="sc-nm"><b>' + c.em + ' ' + c.nm + '</b>'
+            + '<span class="sc-nm"><b>' + c.em + ' ' + c.nm + (lv > 1 ? ' <i class="sc-lv">Lv.' + lv + '</i>' : '') + '</b>'
             + '<i>🎯 ' + (c.skill || '전문 기법 미공개') + '</i>'
             + '<i>몸값 ' + hqUSD(mine ? crewValue(k) : c.price) + ' · 연봉 ' + hqUSD(sal) + '/일</i></span>'
-            + '<span class="sc-pnl"><em>누적 수익</em><b>' + pnlTxt + '</b></span>'
+            + '<span class="sc-pnl"><em>누적 수익</em>'
+            + '<b class="' + cls + '">' + (known ? hqSigned(pnl) : '<i>집계 전</i>') + '</b></span>'
+            + '<span class="sc-loy ' + lcls + '"><em>충성심 ' + fire + '</em><b>' + loy + '%</b>'
+            + '<span class="sc-loy-g"><i style="width:' + Math.max(2, Math.min(100, loy)) + '%"></i></span></span>'
             + (can ? '<span class="sc-b"><button type="button" class="sc-offer" data-scout="' + c.k + '" data-mult="1.5">💌 스카웃 제의</button></span>' : '')
             + '</div>';
         }).join('') + '</div>';
@@ -7059,11 +7171,13 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
       shopSave();
       ok = true;
       setLoyal(k, -8);
+      shopSave(); try { lbPush(true); } catch (e) {}
       line = '[' + '면담 · ' + me + '] 💬 ' + c.nm + ': "이번 기간 손익 ' + hqSigned(pnl)
         + '이라 할 말이 없네요. 일급 ' + hqUSD(cur) + ' → ' + hqUSD(cut) + ' 삭감 받아들이겠습니다. 다음엔 만회하죠."';
       hqToast('💬 면담 성사 — ' + c.nm + ' 일급 ' + hqUSD(cur) + ' → ' + hqUSD(cut) + ' (20% 삭감)', 'ok');
     } else {
       setLoyal(k, -25);
+      shopSave(); try { lbPush(true); } catch (e) {}
       var up = Math.round(crewValue(k) * 1.1);
       line = '[' + '면담 · ' + me + '] 💬 ' + c.nm + ': "대표님, 저 지금 누적 ' + hqSigned(pnl)
         + ' 벌어다 주고 있는데 삭감은 좀… 몸값도 ' + hqUSD(up) + '는 됩니다. 재고해 주세요."';
@@ -7253,7 +7367,9 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
     var theirGrade = OFFICE_GRADE[String(their.office || 'default')] || 2;
     var sel = document.getElementById('vstSal');
     var mySal = sel ? hqNum(sel.value) : 100;
-    var theirLoyal = 80;   /* 상대 팀원 충성도는 공개되지 않아 기본값 가정 */
+    var theirSt = crewStatOf(their, k);
+    /* 이제 충성심은 서버(crew_stats)에 저장돼 있다 — 없으면 예전처럼 80% 가정 */
+    var theirLoyal = theirSt ? Math.max(0, Math.min(100, hqNum(theirSt.loyal))) : 80;
     var score = (mult - 1) * 100 + tierIdx(myPnl) * 6 + myOfficeGrade() * 6
       - tierIdx(theirPnl) * 6 - theirGrade * 6 + (myPnl > theirPnl ? 12 : -12)
       + ((mySal - 70) / 50) * 8 + (80 - theirLoyal) * 0.6;
@@ -9029,11 +9145,28 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
       + '<div class="ms-foot"><span>대회의실 브리핑 스크린</span><span>출처 · ChoKo QUANT 차트분석기 실시간 데이터</span></div>'
       + '</div>';
   }
+  var AI_BRIEF = null;      /* hq-ai 가 마지막으로 내린 브리핑(title·subtitle·bullets) */
   function screenSlides() {
-    var list = [{ k: 'market' }, { k: 'league' }];
+    var list = [];
+    if (AI_BRIEF) list.push(AI_BRIEF);
+    list.push({ k: 'market' }, { k: 'league' });
     Object.keys(BRIEFS).forEach(function (k) { list.push(BRIEFS[k]); });
     SHOTS.forEach(function (s, i) { list.push({ k: 'img', s: s, i: i }); });
     return list;
+  }
+  /* AI 브리핑 슬라이드 — 제목·부제·핵심 불릿·한 줄 설명 */
+  function aiSlideHTML(b) {
+    var bl = (b.bullets || []).map(function (x, i) {
+      return '<li><i>' + (i < 9 ? '0' : '') + (i + 1) + '</i><span>' + esc(x) + '</span></li>';
+    }).join('');
+    return '<div class="ms pm-ai">'
+      + '<div class="ms-top"><span class="ms-k">CHO KO QUANT · AI BRIEFING</span>'
+      + '<span class="ms-date">' + esc(b.t || '') + '</span></div>'
+      + '<div class="ai-h"><b>' + esc(b.title || 'AI 브리핑') + '</b>'
+      + (b.sub ? '<em>' + esc(b.sub) + '</em>' : '') + '</div>'
+      + (bl ? '<ul class="ai-bul">' + bl + '</ul>' : '')
+      + '<div class="ai-note"><b>대회의실 브리핑 스크린</b>' + (b.note ? ' · ' + esc(b.note) : '') + '</div>'
+      + '</div>';
   }
   /* 직원·게스트 설명용 기본 슬라이드 — 최근 발언을 큼직하게 띄운다 */
   var BRIEFS = {};
@@ -9059,7 +9192,11 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
     if (pmIdx >= list.length) pmIdx = list.length - 1;
     if (pmIdx < 0) pmIdx = 0;
     var it = list[pmIdx];
-    if (it.k === 'market') {
+    if (it.k === 'ai') {
+      pmScreenEl.innerHTML = aiSlideHTML(it);
+      document.getElementById('pmCap').textContent = '📺 AI 브리핑 · ' + oneLine(it.title || '검색 정리', 28);
+      document.getElementById('pmMeta').textContent = '대회의실 프레젠테이션 · AI 브리핑' + (it.sub ? ' · ' + it.sub : '');
+    } else if (it.k === 'market') {
       pmScreenEl.innerHTML = marketSlide();
       document.getElementById('pmCap').textContent = '오늘의 시황 요약';
       document.getElementById('pmMeta').textContent = '대회의실 프레젠테이션 · 시황';
