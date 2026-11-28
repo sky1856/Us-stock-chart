@@ -6501,8 +6501,12 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
     if (!crewCount()) return;
     var g = myOfficeGrade(), d = g >= 7 ? 5 : (g >= 5 ? 4 : (g >= 4 ? 3 : (g <= 1 ? -2 : 0)));
     d += Math.round(furnLoyal() / 10);          /* 인테리어 가구 충성도 보너스(최대 +7/일) */
-    if (!d) return;
-    CREW.forEach(function (c) { if (crewHave(c.k) > 0) setLoyal(c.k, d); });
+    /* 💞 부서 인연도 충성분 — 커플/황금 콤비는 하루 소폭(+1~2)만 쌓는다(폭주 방지) */
+    crewPeople().forEach(function (p) {
+      var dp = deptOfPerson(p), chem = dp ? deptChem(dp.id) : null;
+      var add = d + (chem ? Math.min(2, Math.ceil(hqNum(chem.loyal) / 2)) : 0);
+      if (add) setPersonLoyal(p, add);
+    });
     shopSave();
   }
   /* 충성도 40% 미만 — 다른 대표들에게 이력서 투척(하루 1회) */
@@ -9546,6 +9550,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
       hqToast('🎒 교본+보조템은 팀원 1명당 최대 ' + EQUIP_MAX + '개입니다 — ✕로 하나를 해제하세요 (장착 ' + equipSlotText(p) + ')', 'warn'); return;
     }
     p.items = personItems(p).concat([k]);
+    if (hqNum(it.loyal) > 0) setPersonLoyal(p, hqNum(it.loyal));   /* 방어형은 충성도도 함께 오른다 */
     shopSave(); afterBookChange(pid);
     hqToast(it.em + ' ' + it.nm + ' → ' + personName(p) + ' 장착 (' + equipSlotText(p) + ') · ' + it.note, 'ok');
   }
