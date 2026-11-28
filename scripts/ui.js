@@ -7940,7 +7940,7 @@
   var hqWallet = null;
   var hqInv = { v: 1, name: '', realized: 0, positions: {}, fills: [],
                 guardAt: '', bankrupts: 0, wiped: 0, resets: [] };
-  var hqGuardNote = '';           /* 지갑 초기화 정산 안내 — 한 번 띄우고 지운다 */
+  var hqGuardNote = '';           /* 지갑 초기화 정산 안내 — 상태줄에 남겨 새로고침 전까지 보여준다 */
 
   function hqR2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
   function hqQ(v) {
@@ -8078,7 +8078,7 @@
     out.reset = true; out.kind = kind;
     hqGuardNote = (kind === 'bankrupt' ? '💀 파산 청산 감지' : '🗑️ 회의실 지갑 초기화 감지') +
       ' — 보유 ' + nPos + '종목(원금 ' + usd(basis) + ')을 함께 정산했습니다 ·' +
-      ' 되살아난 원금으로 다시 사지 못하도록 매도 대금은 실현손익만 반영합니다';
+      ' 초기화로 되살아난 원금을 매도로 한 번 더 받지 않도록 매도 대금은 실현손익만 반영합니다';
     return out;
   }
   function hqBook() {
