@@ -8296,7 +8296,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
     if (officeHave(k)) { applyOffice(k); return; }
     if (!conf && (SHOP.company || adminMode()) && !adminMode()) {
       var bp = o.price, bb = shopBalance();
-      ckConfirm('🏛️ <b>' + esc(o.nm) + '</b>으로 이사하시겠습니까?<br>비용 <b>' + hqUSD(bp) + '</b> · 이사 후 잔액 <b>'
+      ckConfirm('🏛️ <b>' + esc(o.nm) + '</b>' + (josa(o.nm) === '을' ? '으로' : '로') + ' 이사하시겠습니까?<br>비용 <b>' + hqUSD(bp) + '</b> · 이사 후 잔액 <b>'
         + hqUSD(Math.max(0, bb - bp)) + '</b><br>정원 ' + (CREW_CAP[k] === Infinity ? '무제한' : CREW_CAP[k] + '명')
         + ' · ' + esc(o.loc || ''), function () { officeBuy(k, true); }, { ok: '이사' });
       return;
