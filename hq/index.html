@@ -8438,6 +8438,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       pay: hqNum((SHOP.morning || {}).pay) };
     shopSave();
     loyalOfficeTick(); resumeTick();
+    try { staffLoyalTick(); } catch (e) {}        /* ❤️ 12차 — 비서·고문 하루 충성심 정산 */
     setTimeout(function () {
       try { paintShop(); lbPush(true); } catch (e) {}
       var cutTxt = (base - pay) > 0.5 ? ' · 급여 감면 −' + hqUSD(base - pay) : '';
@@ -10653,8 +10654,6 @@ body{overscroll-behavior:none; touch-action:manipulation}
           var sal = mine ? crewSalary(k) : (st && st.sal != null ? hqNum(st.sal) : Math.round(c.pay * CREW_PAY_BASE));
           var known = mine || !!st;
           var cls = pnl > 0 ? 'up' : (pnl < 0 ? 'dn' : 'zero');
-          var lcls = loy < 40 ? '' : (loy < 60 ? 'mid' : 'cool');
-          var fire = loy < 40 ? '<span class="sc-fire">🔥 이직 유력</span>' : '';
           return '<div class="sc-row">'
             + personPhotoHTML('crew', c.nm, (row.nm || ''),
                 { src: crewPhotoOf(c.k, row.nm, mine ? row.pid : ''),
@@ -10677,8 +10676,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
                     : '최고 — · 평균 — · 최하 —')) + '</i></span>'
             + '<span class="sc-pnl"><em>누적 수익</em>'
             + '<b class="' + cls + '">' + (known ? hqSigned(pnl) : '<i>집계 전</i>') + '</b></span>'
-            + '<span class="sc-loy ' + lcls + '"><em>충성심 ' + fire + '</em><b>' + loy + '%</b>'
-            + '<span class="sc-loy-g"><i style="width:' + Math.max(2, Math.min(100, loy)) + '%"></i></span></span>'
+            + scLoyCellHTML(loy)
             + (can ? '<span class="sc-b"><button type="button" class="sc-offer" data-scout="' + c.k + '" data-mult="1.5">💌 스카웃 제의</button></span>' : '')
             + '</div>';
           }).join('');
@@ -10689,14 +10687,28 @@ body{overscroll-behavior:none; touch-action:manipulation}
     m.setAttribute('aria-hidden', 'false');
   }
 
-  /* 💼 전담 비서 · 🎯 전략 고문 섹션 — 스카우트 창 안에서 팀원과 같은 창에서 제의한다(9차-c) */
+  /* 💼 전담 비서 · 🎯 전략 고문 섹션 — 스카우트 창 안에서 팀원과 같은 창에서 제의한다(9차-c)
+     ❤️ 12차 — AI 팀원과 **같은 충성심 게이지**(40% 이하 🔥 이직 유력)를 달고,
+     충성심이 낮을수록 이적료가 싸고 스카우트 성사율이 올라간다(crew_stats._sec / _adv 공개값). */
+  function scLoyCellHTML(loy) {
+    var l = staffLoyClamp(loy);
+    var cls = staffLoyFire(l) ? '' : (l < 60 ? 'mid' : 'cool');
+    var fire = staffLoyFire(l) ? '<span class="sc-fire">🔥 이직 유력</span>' : '';
+    return '<span class="sc-loy ' + cls + '"><em>충성심 ' + fire + '</em><b>' + l + '%</b>'
+      + '<span class="sc-loy-g"><i style="width:' + Math.max(2, Math.min(100, l)) + '%"></i></span></span>';
+  }
   function scoutStaffHTML(nm, mine) {
     if (!hasCompanyRow(nm)) return '';       /* 미창업 — 비서·고문 섹션 없음 */
     var ok = canScoutNow(), out = '';
-    var sec = secOfCompany(nm);
-    out += '<div class="sc-sec-h">💼 전담 비서 <i>회사당 1명</i></div>';
+    var hit0 = rankOf(nm), r0 = hit0 ? hit0.r : (hqStaffOf(nm) ? hqStaffRow(hqStaffOf(nm)) : null);
+    var sec = mine ? mySec() : secOfCompany(nm);
+    var advs = mine ? advHired() : advOfCompany(nm);
+    out += '<div class="sc-sec-h">💼 전담 비서 <i>회사당 1명 · ❤️ 충성심</i></div>';
     if (sec) {
       var mysec = mySec();
+      var sLoy = mine ? secLoyal() : pubSecLoyal(r0, sec);
+      var sMul = staffScoutFeeMul(1.5, sLoy);
+      var sFee = Math.round(sec.price * sMul);
       out += '<div class="sc-row sc-row-staff">'
         + personPhotoHTML('sec', sec.id, '', { cls: 'sc-ph sc-ph-staff', alt: sec.nm + ' 실사',
             title: sec.nm + ' 전신 사진 · 등급 · 상세 보기', fallback: '<span class="sc-ph sc-ph-staff">💼</span>' })
@@ -10705,16 +10717,21 @@ body{overscroll-behavior:none; touch-action:manipulation}
         + '<i>🎀 ' + esc(sec.taste) + ' · ' + esc(sec.abil) + '</i>'
         + '<span class="hs-buff">' + esc(secBuffText(sec)) + '</span>'
         + '<i>고용가 ' + hqUSD(sec.price) + ' · 급여/일 ' + hqUSD(sec.pay) + '</i></span>'
-        + '<span class="sc-pnl"><em>이적료</em><b>' + hqUSD(Math.round(sec.price * 1.5)) + '</b></span>'
+        + '<span class="sc-pnl"><em>이적료</em><b>' + hqUSD(sFee) + '</b><i>×' + sMul.toFixed(2) + '</i></span>'
+        + scLoyCellHTML(sLoy)
         + '<span class="sc-b">' + (mine || !ok
             ? '<button type="button" class="sc-offer ghost" disabled>' + (mine ? '내 비서' : '🔒 잠금') + '</button>'
             : '<button type="button" class="sc-offer" data-scout-sec="' + esc(nm) + '">💌 스카우트</button>') + '</span>'
         + '</div>';
+    } else {
+      out += '<div class="sc-empty">전담 비서가 없습니다.</div>';
     }
-    var advs = advOfCompany(nm);
-    out += '<div class="sc-sec-h">🎯 전략 고문 <i>' + advs.length + '명 전원</i></div>';
+    out += '<div class="sc-sec-h">🎯 전략 고문 <i>' + advs.length + '명 전원 · ❤️ 충성심</i></div>';
+    if (!advs.length) out += '<div class="sc-empty">모신 전략 고문이 없습니다.</div>';
     advs.forEach(function (a) {
       var hired = advState().list.indexOf(a.id) >= 0;
+      var aLoy = mine ? advLoyal(a.id) : pubAdvLoyal(r0, a);
+      var aMul = staffScoutFeeMul(1.3, aLoy);
       out += '<div class="sc-row sc-row-staff">'
         + personPhotoHTML('adv', a.id, '', { cls: 'sc-ph sc-ph-staff', alt: a.nm + ' 실사',
             title: a.nm + ' 전신 사진 · 등급 · 상세 보기', fallback: '<span class="sc-ph sc-ph-staff">🎯</span>' })
@@ -10722,7 +10739,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
         + '<i>' + esc(a.role) + ' · ' + esc(a.field) + '</i>'
         + '<i>🎀 ' + esc(a.taste) + ' · ' + esc(a.pers) + '</i>'
         + '<span class="hs-buff">' + esc(advBuffText(a)) + '</span></span>'
-        + '<span class="sc-pnl"><em>이적료</em><b>' + hqUSD(Math.round(a.price * 1.3)) + '</b></span>'
+        + '<span class="sc-pnl"><em>이적료</em><b>' + hqUSD(Math.round(a.price * aMul)) + '</b><i>×' + aMul.toFixed(2) + '</i></span>'
+        + scLoyCellHTML(aLoy)
         + '<span class="sc-b">' + (hired || !ok
             ? '<button type="button" class="sc-offer ghost" disabled>' + (hired ? '재임 중' : '🔒 잠금') + '</button>'
             : '<button type="button" class="sc-offer" data-scout-adv="' + esc(nm) + ':' + esc(a.id) + '">💌 스카우트</button>') + '</span>'
@@ -15725,7 +15743,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
       note = '김서연 PB 친분도 +' + add + ' → ' + pbRelName() + ' (' + Math.round(pbRel()) + '/100)';
     } else if (type === 'sec') {
       var o = secState(); o.rel = Math.min(100, hqNum(o.rel) + (match ? 15 : 4)); o.gifts = hqNum(o.gifts) + 1;
-      shopSave(); note = '비서 친분도 +' + (match ? 15 : 4) + ' → ' + Math.round(o.rel) + '/100';
+      var lgS = setSecLoyal(match ? 15 : 6);        /* ❤️ 12차 — 선물 = 충성심 일반 +6 · 취향 +15 */
+      shopSave(); note = '비서 친분도 +' + (match ? 15 : 4) + ' → ' + Math.round(o.rel) + '/100 · 충성심 → ' + lgS + '%';
       try { paintSecRoom(); } catch (e) {}
     } else if (type === 'dealer') {
       var mo = motorsState();
@@ -15737,7 +15756,10 @@ body{overscroll-behavior:none; touch-action:manipulation}
     } else if (type === 'adv') {
       var a = advState(); a.rel = a.rel || {};
       a.rel[nm] = Math.min(100, hqNum(a.rel[nm]) + (match ? 15 : 4));
-      shopSave(); note = nm + ' 고문 친분도 +' + (match ? 15 : 4) + ' → ' + Math.round(a.rel[nm]) + '/100';
+      var aid = (ADV.filter(function (x) { return x.nm === nm; })[0] || {}).id;
+      var lgA = aid ? setAdvLoyal(aid, match ? 15 : 6) : null;   /* ❤️ 12차 — 고문도 선물로 충성심 */
+      shopSave(); note = nm + ' 고문 친분도 +' + (match ? 15 : 4) + ' → ' + Math.round(a.rel[nm]) + '/100'
+        + (lgA != null ? ' · 충성심 → ' + lgA + '%' : '');
       try { paintAdvRoom(); } catch (e) {}
     } else if (type === 'crew') {
       var p = personById(nm);
@@ -15745,7 +15767,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     }
     shopSave();
     closeGift();
-    hqToast((match ? '💖 ' + g.nm + ' — 취향 저격! ' + (type === 'crew' ? '충성도' : '친분도') + '가 크게 올랐습니다'
+    hqToast((match ? '💖 ' + g.nm + ' — 취향 저격! ' + ((type === 'crew' || type === 'sec' || type === 'adv') ? '충성도' : '친분도') + '가 크게 올랐습니다'
       : '🎁 ' + g.nm + ' 전달 완료') + ' · ' + note, 'ok');
     try { paintBank(); } catch (e) {}
     try { paintVip(); } catch (e) {}
@@ -15923,6 +15945,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (!adminMode()) SHOP.spent = ck4Round(hqNum(SHOP.spent) + cost);
     var st = secState();
     st.emp = id; st.hired = ck4Today(); st.rel = Math.max(st.rel, 10);
+    st.loyal = STAFF_LOY0;                       /* ❤️ 12차 — 새 비서는 충성심 75% 에서 출발 */
+    st.care = {};
     shopSave();
     try { paintShop(); } catch (e) {}
     try { paintSecRoom(); } catch (e) {}
@@ -15934,6 +15958,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (!s) return;
     ckConfirm('💼 <b>' + s.nm + '</b> 님과의 전담 비서 계약을 종료할까요?<br>업그레이드·친분도가 초기화됩니다.', function () {
       var st = secState(); st.emp = ''; st.up = {}; st.rel = 0; st.gifts = 0;
+      st.loyal = 0; st.care = {}; st.badDays = 0; st.lDay = '';
       shopSave();
       try { paintSecRoom(); } catch (e) {}
       try { paintShop(); } catch (e) {}
@@ -16017,11 +16042,14 @@ body{overscroll-behavior:none; touch-action:manipulation}
       '<div class="secroom-bg" style="background-image:url(\'' + SEC_IMG + 'sec-office-bg.webp\')">'
       + '<div class="secroom-stage"><img alt="' + esc(s.nm) + ' 전신" data-ck5zoom="sec:' + s.id + '" src="' + secFull(s.id) + '"></div>'
       + '<div class="secroom-plate"><b>' + esc(s.nm) + ' ' + gradeBadge(secGrade(s)) + '</b><span>' + esc(s.role) + ' · 성격 ' + esc(s.pers) + '</span>'
+      + '<span style="color:#FFB0C0">❤️ 충성심 ' + secLoyal() + '% ' + loyalWord(secLoyal()) + (staffLoyFire(secLoyal()) ? ' · 🔥 이직 유력' : '') + '</span>'
       + (s.buff ? '<span style="color:#FFD98A">🌟 고유 버프 ' + esc(secBuffText(s)) + '</span>' : '')
       + '<p>' + esc(secLine()) + '</p></div></div>'
       + '<div class="pb-rel" style="margin-top:8px"><b>💼 친분도 ' + Math.round(st.rel) + '/100</b>'
       + '<span class="pb-rel-g"><i style="width:' + Math.max(2, st.rel) + '%"></i></span>'
       + '<span>' + esc(s.abil) + ' · 취향 ' + esc(s.taste) + '</span></div>'
+      + loyBarHTML(secLoyal(), { label: '❤️ 충성심', note: '선물·격려·성과금으로 관리' })
+      + loyalManageHTML('sec', s.id, s.taste)
       + '<div class="m5-style" style="margin-top:6px">' + ck5StyleChips('mall') + '</div>'
       + ck5OwnStripHTML(['mall'], '👗 보유 의상·소품')
       + '<p class="m5-note" data-ck5-buff>📈 비서 · 아이템 버프 — 수익 +' + ck5Profit() + '% · 충성 +' + ck5Loyal() + '%</p>'
@@ -16062,6 +16090,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
       .then(function (t) { paintPbLogInto(log, label, t ? esc(t) : secAnswer(q), false); });
     pbAddRel(0);
     if (s) { var st = secState(); st.rel = Math.min(100, hqNum(st.rel) + 1); shopSave(); }
+    staffCare('sec', '', 1);                       /* ❤️ 12차 — 대화/지시 = 충성심 +1 (하루 2%까지) */
+    try { paintSecRoom(); } catch (e) {}
   }
   function secFreeAsk() {
     var inp = document.getElementById('secQIn');
@@ -16143,8 +16173,165 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var o = ck4Obj('adv');
     ck4Arr(o, 'list');
     if (!o.rel || typeof o.rel !== 'object') o.rel = {};
+    if (!o.loyals || typeof o.loyals !== 'object') o.loyals = {};   /* ❤️ 12차 — 고문별 충성심 */
     o.list = o.list.filter(function (id) { return !!advInfo(id); }).slice(0, 6);
     return o;
+  }
+
+  /* ══ ❤️ 12차 (2026-11-29) — 💼 전담 비서 · 🎯 전략 고문에게도 AI 팀원과 **같은 충성심 %** ══
+     · 고용/영입 시 75% 에서 시작 · 0~100% · **40% 이하 = 🔥 이직 유력**
+     · 저장: 비서 secState().loyal / 고문 advState().loyals[id] (각자 따로)
+     · 상승: 🎁 선물(일반 +6 · 취향 일치 +15) · 격려/상담/대화(+1~2, 하루 2%까지) · 성과금(금액에 비례) · 높은 대우
+     · 하락: 회사 실적 연속 부진(-2%/일) · 일일 급여 미지급·부채 구간(-2%/일) · 낮은 대우(단칸방 -1%/일)
+     · 스카우트 창은 hq_wallets.crew_stats 의 _sec / _adv 를 그대로 읽는다 — 공개 전 구데이터는 65~75% 로 보인다 */
+  var STAFF_LOY0 = 75, STAFF_LOY_FIRE = 40;
+  function staffLoyClamp(v) { return Math.max(0, Math.min(100, Math.round(hqNum(v)))); }
+  function secLoyal() {
+    var st = secState();
+    if (!st.emp) return 0;
+    return staffLoyClamp(st.loyal == null ? STAFF_LOY0 : st.loyal);
+  }
+  function setSecLoyal(d) {
+    var st = secState();
+    if (!st.emp) return 0;
+    st.loyal = staffLoyClamp((st.loyal == null ? STAFF_LOY0 : st.loyal) + hqNum(d));
+    shopSave();
+    try { if (typeof lbPush === 'function') lbPush(false); } catch (e) {}
+    return st.loyal;
+  }
+  function advLoyal(id) {
+    var o = advState();
+    var v = (o.loyals || {})[id];
+    return staffLoyClamp(v == null ? STAFF_LOY0 : v);
+  }
+  function setAdvLoyal(id, d) {
+    var o = advState();
+    if (!advInfo(id)) return 0;
+    o.loyals = o.loyals || {};
+    o.loyals[id] = staffLoyClamp(advLoyal(id) + hqNum(d));
+    shopSave();
+    try { if (typeof lbPush === 'function') lbPush(false); } catch (e) {}
+    return o.loyals[id];
+  }
+  function staffLoyFire(v) { return hqNum(v) <= STAFF_LOY_FIRE; }
+  /* 스카우트 연동 — 충성심이 낮을수록 이적료 배율은 내려가고 성사 확률은 올라간다
+     · 배율: 75% 기준값(비서 1.5 · 고문 1.3)에서 10%p 낮아질 때마다 −0.08, 높아지면 +0.08 (0.9~1.8)
+     · 확률: 기본 40% + 배율 프리미엄 + (75 − 충성)/200 · 충성 85% 이상은 −25%p (잔류) */
+  function staffScoutFeeMul(base, loy) {
+    var d = (STAFF_LOY0 - hqNum(loy)) / 10;
+    return Math.max(0.9, Math.min(1.8, Math.round((hqNum(base) + d * 0.08) * 100) / 100));
+  }
+  function staffScoutChance(mul, loy, bonus) {
+    var c = 0.40 + 0.35 * Math.max(0, hqNum(mul) - 1) + (STAFF_LOY0 - hqNum(loy)) / 200 + hqNum(bonus);
+    if (hqNum(loy) >= 85) c -= 0.25;
+    return Math.max(0.05, Math.min(0.98, c));
+  }
+  function staffLoyClass(v) { return staffLoyFire(v) ? 'hot' : (hqNum(v) < 60 ? 'mid' : 'cool'); }
+  /* 이름 해시로 만드는 공개 전 기본값 — 같은 회사·같은 사람은 항상 같은 값(65~75%) */
+  function staffLoySeed(s, lo, hi) {
+    var h = 0, str = String(s || '');
+    lo = (lo == null) ? 65 : lo; hi = (hi == null) ? 75 : hi;
+    for (var i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) % 100000;
+    return lo + (h % (hi - lo + 1));
+  }
+  /* 남의 회사 행(r)에서 비서·고문 충성심 — 서버 공개값(_sec/_adv) 우선, 없으면 65~75% */
+  function pubSecLoyal(r, sec) {
+    var cs = (r && r.crew_stats) || null;
+    if (cs && cs._sec && cs._sec.loyal != null) return staffLoyClamp(cs._sec.loyal);
+    return staffLoySeed(((r && r.name) || '') + '|sec|' + (sec ? sec.id : ''));
+  }
+  function pubAdvLoyal(r, a) {
+    var cs = (r && r.crew_stats) || null;
+    var x = cs && cs._adv && a ? cs._adv[a.id] : null;
+    if (x && x.loyal != null) return staffLoyClamp(x.loyal);
+    return staffLoySeed(((r && r.name) || '') + '|adv|' + (a ? a.id : ''));
+  }
+  /* ❤️ 게이지 한 벌 — 비서실·전략실·스카우트·상세 팝업이 모두 이 함수를 쓴다 */
+  function loyBarHTML(v, o) {
+    o = o || {};
+    var loy = staffLoyClamp(v);
+    var fire = staffLoyFire(loy) ? '<span class="loy-fire">🔥 이직 유력</span>' : '';
+    return '<div class="loy-bar ' + staffLoyClass(loy) + (o.cls ? ' ' + o.cls : '') + '">'
+      + '<b>' + (o.label || '❤️ 충성심') + ' <em>' + loy + '%</em>' + fire + '</b>'
+      + '<span class="loy-g"><i style="width:' + Math.max(2, Math.min(100, loy)) + '%"></i></span>'
+      + (o.note ? '<span>' + o.note + '</span>' : '')
+      + '</div>';
+  }
+  /* 🧡 즉시 관리 — 선물 · 격려 · 성과금 (비서실·전략실 카드 아래) */
+  function loyalManageHTML(kind, id, tastes) {
+    var sec = (kind === 'sec');
+    var nm = sec ? (mySec() ? mySec().nm : '') : (advInfo(id) ? advInfo(id).nm : '');
+    if (!nm) return '';
+    var today = quizToday(), log = sec ? secState() : advState();
+    var rec = (log.care || {})[kind + ':' + (sec ? 'me' : id)];
+    var left = (rec && rec.d === today) ? Math.max(0, 2 - hqNum(rec.n)) : 2;
+    return '<div class="loy-mg">'
+      + '<button type="button" data-gift-open="' + kind + ':' + esc(nm) + ':' + esc(tastes || '') + '">🎁 선물 (충성 +6 · 취향 +15)</button>'
+      + '<button type="button" data-loyal-care="' + kind + '" data-loyal-id="' + (sec ? '' : esc(id)) + '"' + (left > 0 ? '' : ' disabled') + '>💐 격려 +2%' + (left > 0 ? '' : ' · 오늘 완료') + '</button>'
+      + '<input type="number" min="10" step="10" inputmode="numeric" placeholder="성과금 $" data-loyal-pay-in="' + kind + '" aria-label="' + esc(nm) + ' 성과금 금액">'
+      + '<button type="button" data-loyal-pay="' + kind + '" data-loyal-id="' + (sec ? '' : esc(id)) + '">💰 성과금</button>'
+      + '</div>';
+  }
+  /* 💐 격려/대화 — 하루 2%까지만 (무한 파밍 방지) */
+  function staffCare(kind, id, amt) {
+    var today = quizToday(), sec = (kind === 'sec');
+    if (sec && !mySec()) return 0;
+    if (!sec && advState().list.indexOf(id) < 0) return 0;
+    var log = sec ? secState() : advState();
+    var key = kind + ':' + (sec ? 'me' : id);
+    log.care = (log.care && typeof log.care === 'object') ? log.care : {};
+    var rec = log.care[key];
+    if (!rec || rec.d !== today) rec = { d: today, n: 0 };
+    var room = Math.max(0, 2 - hqNum(rec.n));
+    var add = Math.max(0, Math.min(hqNum(amt), room));
+    log.care[key] = rec;
+    if (!add) { shopSave(); return 0; }
+    rec.n = hqNum(rec.n) + add;
+    if (sec) setSecLoyal(add); else setAdvLoyal(id, add);
+    shopSave();
+    return add;
+  }
+  /* 💰 성과금 — 금액에 비례해 충성심 상승 (팀원과 같은 루트 곡선) */
+  function staffPayBonus(kind, id, amount) {
+    var sec = (kind === 'sec');
+    var nm = sec ? (mySec() ? mySec().nm : '') : (advInfo(id) ? advInfo(id).nm : '');
+    if (!nm) return 0;
+    var a = Math.round(hqNum(amount));
+    if (!(a > 0)) { hqToast('💰 성과금 금액을 입력해 주세요', 'warn'); return 0; }
+    var cost = adminMode() ? 0 : a;
+    if (cost > shopBalance() + 1e-9) {
+      hqToast('💰 잔액이 부족합니다 — 필요 ' + hqUSD(cost) + ' · 보유 ' + hqUSD(shopBalance()), 'warn');
+      return 0;
+    }
+    SHOP.spent = ck4Round(hqNum(SHOP.spent) + cost);
+    var gain = bonusLoyalty(a);
+    var now = sec ? setSecLoyal(gain) : setAdvLoyal(id, gain);
+    shopSave();
+    try { if (typeof lbPush === 'function') lbPush(false); } catch (e) {}
+    try { if (sec) paintSecRoom(); else paintAdvRoom(); } catch (e) {}
+    hqToast('💰 ' + nm + '에게 성과금 ' + hqUSD(cost) + ' — 충성심 +' + gain + '% → ' + now + '%', 'ok');
+    return cost;
+  }
+  /* 하루 1회 — 회사 실적·급여·대우로 비서·고문 충성심이 오르내린다 */
+  function staffLoyalTick() {
+    var st = secState(), a = advState(), today = quizToday();
+    if (!st.emp && !(a.list || []).length) return 0;
+    if (st.lDay === today) return 0;
+    st.lDay = today;
+    var day = hqNum(crewDaily());                       /* 오늘 팀 운용 손익 */
+    st.badDays = (day < 0) ? hqNum(st.badDays) + 1 : 0;
+    var b = bank(), pay = crewPayToday();
+    var d = 0, why = [];
+    if (st.badDays >= 2) { d -= 2; why.push('실적 연속 부진'); }
+    if (b.loan > 0 && shopBalance() < pay) { d -= 2; why.push('급여 미지급·부채'); }
+    var g = myOfficeGrade();
+    if (g >= 5) { d += 2; why.push('높은 대우'); }
+    else if (g >= 3) { d += 1; }
+    else if (g <= 1) { d -= 1; why.push('단칸방'); }
+    if (st.emp) setSecLoyal(d);
+    (a.list || []).forEach(function (id) { setAdvLoyal(id, d); });
+    shopSave();
+    return d;
   }
   function advCap() {
     var k = String(SHOP.office || 'default');
@@ -16194,6 +16381,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (!adminMode() && cost > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + hqUSD(cost), 'warn'); return; }
     if (!adminMode()) SHOP.spent = ck4Round(hqNum(SHOP.spent) + cost);
     advState().list.push(id);
+    advState().loyals[id] = STAFF_LOY0;           /* ❤️ 12차 — 새 고문은 충성심 75% 에서 출발 */
     shopSave();
     try { paintShop(); } catch (e) {}
     try { paintAdvRoom(); } catch (e) {}
@@ -16270,7 +16458,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
     host.innerHTML =
       '<div class="advroom-bg" style="background-image:url(\'' + ADV_IMG + 'adv-room-bg.webp\')"><div class="adv-stage">' + figs + '</div>'
       + '<div class="secroom-plate"><b>' + esc(a.nm) + ' ' + gradeBadge(advGrade(a)) + '</b><span>' + esc(a.role) + ' · ' + esc(a.field) + ' · ' + esc(a.pers) + '</span>'
-      + '<p>고유 버프 ' + esc(advBuffText(a)) + ' · 친분도 ' + Math.round(rel) + '/100 · 취향 ' + esc(a.taste) + '</p></div></div>'
+      + '<p>고유 버프 ' + esc(advBuffText(a)) + ' · 친분도 ' + Math.round(rel) + '/100 · ❤️ 충성심 ' + advLoyal(a.id) + '% ' + loyalWord(advLoyal(a.id)) + (staffLoyFire(advLoyal(a.id)) ? ' · 🔥 이직 유력' : '') + ' · 취향 ' + esc(a.taste) + '</p></div></div>'
+      + loyBarHTML(advLoyal(a.id), { label: '❤️ 충성심', note: '선물·격려·성과금으로 관리' })
+      + loyalManageHTML('adv', a.id, a.taste)
       + '<div class="quote-b"><button type="button" class="alt" data-ck5zoom="adv:' + a.id + '">🔍 전신 · 상세</button>'
       + '<button type="button" class="alt" data-gift-open="adv:' + esc(a.nm) + ':' + esc(a.taste) + '">🎁 선물</button>'
       + '<button type="button" class="alt" data-fit-open="advroom:' + (ROOM_ADV[0] ? ROOM_ADV[0].k : '') + '">👗 소품 피팅</button>'
@@ -16420,6 +16610,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
               rank: '고문', ctx: ctx, q: label }).then(function (t) {
       paintPbLogInto(log, label, t ? esc(t) : advAnswer(q), false);
     });
+    if (a) { staffCare('adv', a.id, 1); try { paintAdvRoom(); } catch (e) {} }   /* ❤️ 자문 = 충성심 +1 */
   }
   function advFreeAsk() {
     var inp = document.getElementById('advQIn');
@@ -16456,6 +16647,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     p.then(function (txt) {
       paintPbLogInto(log, q, txt ? esc(txt) : advAnswer(q === 'hr' ? 'hr' : 'team'), false);
     });
+    if (a) staffCare('adv', a.id, 1);              /* ❤️ 12차 — 자문 대화 = 충성심 +1 (하루 2%까지) */
   }
 
   /* ══ ⑦ 🪴 비서실·전략실 인테리어 소품 ═══════════════════════════════════ */
@@ -16654,6 +16846,19 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var o = ck4Obj('poachIn');
     if ((o.log || []).length) out._poach = o.log.slice(-8);
     try { out._garage = garagePub(); } catch (e) {}   /* 5차 — 회사 방문 게스트가 대표 차고를 구경 */
+    /* ❤️ 12차 — 전담 비서·전략 고문의 충성심도 공개한다.
+       스카우트 창은 이 값을 그대로 읽어 게이지·이직 유력 배지·이적료·성사율을 계산한다. */
+    try {
+      var ms = mySec();
+      if (ms) out._sec = { id: ms.id, nm: ms.nm, grade: secGrade(ms), loyal: secLoyal(), word: loyalWord(secLoyal()) };
+      var ad = {}, any = 0;
+      advHired().forEach(function (a) {
+        var lv = advLoyal(a.id);
+        ad[a.id] = { nm: a.nm, grade: advGrade(a), loyal: lv, word: loyalWord(lv) };
+        any = 1;
+      });
+      if (any) out._adv = ad;
+    } catch (e) {}
     /* 🧥 2026-11-29 — 지금 입은 옷(성별·의상·액세서리·얼굴)을 함께 공개 →
        다른 사람이 내 회사를 방문했을 때 히어로 전신이 최신 착장으로 서 있다 */
     try { out._outfit = modelAvatar(meModel); } catch (e) {}
@@ -16738,30 +16943,36 @@ body{overscroll-behavior:none; touch-action:manipulation}
   }
   function scoutSec(victim, conf) {
     var sec = secOfCompany(victim), my = mySec();
+    var hitS = rankOf(victim), rrowS = hitS ? hitS.r : (hqStaffOf(victim) ? hqStaffRow(hqStaffOf(victim)) : null);
+    var loy = pubSecLoyal(rrowS, sec);                 /* ❤️ 12차 — 상대 비서의 공개 충성심 */
+    var mul = staffScoutFeeMul(1.5, loy);              /* 충성심 낮을수록 이적료↓ */
     var chaD = (typeof charismaBonus === 'function') ? charismaBonus().disc : 0;   /* ✨ 매력 — 이적료 협상 */
-    var fee = Math.round(sec.price * 1.5 * (1 - chaD)), sal = sec.pay;
+    var fee = Math.round(sec.price * mul * (1 - chaD)), sal = sec.pay;
     var bal = shopBalance();
     if (scoutBlocked()) return;
     if (my && my.id === sec.id) { hqToast('💼 이미 내 전담 비서입니다', 'warn'); return; }
     if (!conf) {
       ckConfirm('💌 <b>' + esc(victim) + '</b> 님의 전담 비서 <b>' + sec.nm + '</b> 님을 스카우트하시겠습니까?<br>'
-        + '이적료 <b>' + hqUSD(fee) + '</b> (몸값 × 1.5) · 급여/일 <b>' + hqUSD(sal) + '</b><br>'
-        + '성격 ' + sec.pers + ' · 능력 ' + sec.abil + (my ? '<br>⚠ 기존 비서 ' + my.nm + ' 님은 계약 종료' : ''),
+        + '이적료 <b>' + hqUSD(fee) + '</b> (몸값 × ' + mul.toFixed(2) + ') · 급여/일 <b>' + hqUSD(sal) + '</b><br>'
+        + '❤️ 현재 충성심 <b>' + loy + '%</b> ' + loyalWord(loy) + (staffLoyFire(loy) ? ' · 🔥 이직 유력' : '')
+        + '<br>성격 ' + sec.pers + ' · 능력 ' + sec.abil + (my ? '<br>⚠ 기존 비서 ' + my.nm + ' 님은 계약 종료' : ''),
         function () { scoutSec(victim, true); }, { ok: '스카우트' });
       return;
     }
     if (fee > bal + 1e-9) { hqToast('이적료가 부족합니다 — ' + hqUSD(fee) + ' 필요 · 보유 ' + hqUSD(bal), 'warn'); return; }
-    /* 친분도·연봉 협상 — 이적료 배율이 높을수록 수락 (1.5× 기본, 2.0×면 확정) */
-    var chance = Math.min(1, 0.45 + 0.35 * (fee / Math.max(1, sec.price) - 1) + pbRel() / 400
-      + ((typeof charismaBonus === 'function') ? charismaBonus().sec / 100 : 0));   /* ✨ 매력 — 성공률 */
+    /* 친분도·연봉 협상 — 이적료 배율이 높을수록 수락 (충성심이 낮으면 확률↑ · 이적료↓) */
+    var chance = staffScoutChance(mul, loy,
+      pbRel() / 400 + ((typeof charismaBonus === 'function') ? charismaBonus().sec / 100 : 0));   /* ✨ 매력 — 성공률 */
     var ok = Math.random() < chance;
     if (!ok) {
-      hqToast('🙅 ' + sec.nm + ' 님이 정중히 거절했습니다 — 이적료를 더 얹으면 다시 생각한다고 합니다', 'warn');
+      hqToast('🙅 ' + sec.nm + ' 님이 정중히 거절했습니다 (충성심 ' + loy + '% · 성사율 ' + Math.round(chance * 100)
+        + '%) — 이적료를 더 얹으면 다시 생각한다고 합니다', 'warn');
       return;
     }
     SHOP.spent = ck4Round(hqNum(SHOP.spent) + fee);
     var st = secState();
     st.emp = sec.id; st.hired = ck4Today(); st.rel = Math.max(st.rel, 30);
+    st.loyal = STAFF_LOY0; st.care = {}; st.badDays = 0;   /* 스카우트해 온 비서도 75% 에서 출발 */
     shopSave();
     try { paintShop(); } catch (e) {}
     try { paintSecRoom(); } catch (e) {}
@@ -16783,15 +16994,29 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (advState().list.indexOf(a.id) >= 0) { hqToast('🎯 이미 모신 고문입니다', 'warn'); return; }
     if (advHired().length >= advCap()) { hqToast('🎯 전략실 정원이 가득 찼습니다 (' + advCap() + '명)', 'warn'); return; }
     var fee = Math.round(a.price * 1.3 * (1 - ((typeof charismaBonus === 'function') ? charismaBonus().disc : 0))), bal = shopBalance();
+    /* ❤️ 12차 — 고문도 충성심이 낮으면 이적료가 싸고 성사 확률이 높다 */
+    var hitA = rankOf(victim), rrowA = hitA ? hitA.r : (hqStaffOf(victim) ? hqStaffRow(hqStaffOf(victim)) : null);
+    var loyA = pubAdvLoyal(rrowA, a);
+    var mulA = staffScoutFeeMul(1.3, loyA);
+    fee = Math.round(a.price * mulA * (1 - ((typeof charismaBonus === 'function') ? charismaBonus().disc : 0)));
     if (!conf) {
       ckConfirm('💌 <b>' + esc(victim) + '</b> 님의 전략 고문 <b>' + a.nm + '</b> 님을 스카우트하시겠습니까?<br>'
-        + '이적료 <b>' + hqUSD(fee) + '</b> (영입가 × 1.3) · ' + esc(a.field) + ' · ' + esc(advBuffText(a)),
+        + '이적료 <b>' + hqUSD(fee) + '</b> (영입가 × ' + mulA.toFixed(2) + ') · ' + esc(a.field) + ' · ' + esc(advBuffText(a))
+        + '<br>❤️ 현재 충성심 <b>' + loyA + '%</b> ' + loyalWord(loyA) + (staffLoyFire(loyA) ? ' · 🔥 이직 유력' : ''),
         function () { scoutAdv(spec, true); }, { ok: '스카우트' });
       return;
     }
     if (fee > bal + 1e-9) { hqToast('이적료가 부족합니다 — ' + hqUSD(fee) + ' 필요', 'warn'); return; }
+    var chA = staffScoutChance(mulA, loyA,
+      0.12 + ((typeof charismaBonus === 'function') ? charismaBonus().sec / 200 : 0));
+    if (Math.random() >= chA) {
+      hqToast('🙅 ' + a.nm + ' 고문이 재임을 택했습니다 (충성심 ' + loyA + '% · 성사율 '
+        + Math.round(chA * 100) + '%) — 이적료를 더 얹으면 다시 생각한다고 합니다', 'warn');
+      return;
+    }
     SHOP.spent = ck4Round(hqNum(SHOP.spent) + fee);
     advState().list.push(a.id);
+    advState().loyals[a.id] = STAFF_LOY0;          /* 스카우트해 온 고문도 75% 에서 출발 */
     shopSave();
     try { paintShop(); } catch (e) {}
     try { paintAdvRoom(); } catch (e) {}
@@ -16852,6 +17077,25 @@ body{overscroll-behavior:none; touch-action:manipulation}
       return;
     }
     if ((el = t.closest('[data-advhire]'))) { e.preventDefault(); advHire(el.getAttribute('data-advhire')); return; }
+    /* ❤️ 12차 — 비서·고문 충성심 즉시 관리 (격려 · 성과금) */
+    if ((el = t.closest('[data-loyal-care]'))) {
+      e.preventDefault();
+      var lk = el.getAttribute('data-loyal-care'), lid = el.getAttribute('data-loyal-id') || '';
+      var add = staffCare(lk, lid, 2);
+      if (lk === 'sec') { try { paintSecRoom(); } catch (e1) {} } else { try { paintAdvRoom(); } catch (e2) {} }
+      hqToast(add > 0
+        ? '💐 격려 완료 — 충성심 +' + add + '% → ' + (lk === 'sec' ? secLoyal() : advLoyal(lid)) + '% (오늘 격려는 여기까지)'
+        : '💐 오늘 격려는 이미 2% 채웠습니다 — 성과금이나 선물로 더 올릴 수 있습니다', add > 0 ? 'ok' : 'warn');
+      return;
+    }
+    if ((el = t.closest('[data-loyal-pay]'))) {
+      e.preventDefault();
+      var pk2 = el.getAttribute('data-loyal-pay'), pid2 = el.getAttribute('data-loyal-id') || '';
+      var pin2 = document.querySelector('[data-loyal-pay-in="' + pk2 + '"]');
+      staffPayBonus(pk2, pid2, pin2 ? pin2.value : 0);
+      if (pin2) pin2.value = '';
+      return;
+    }
     if ((el = t.closest('[data-adv-fire]'))) { e.preventDefault(); advFire(el.getAttribute('data-adv-fire')); return; }
     if ((el = t.closest('[data-adv-fig]'))) {
       e.preventDefault();
@@ -16918,6 +17162,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (hqTotalNet() < 0) risk.push('총순자산 ' + hqSigned(hqTotalNet()));
     var low = crewPeople().filter(function (p) { return Math.round(personLoyal(p)) < 40; });
     if (low.length) risk.push('충성 40% 미만 ' + low.length + '명');
+    if (staffLoyFire(secLoyal())) risk.push('비서 ' + s.nm + ' 충성 ' + secLoyal() + '% · 🔥 이직 유력');
+    var lowA = advHired().filter(function (a) { return staffLoyFire(advLoyal(a.id)); });
+    if (lowA.length) risk.push('고문 충성 40% 이하 ' + lowA.length + '명');
     if (bank().loan > 0 && shopBalance() < ck4Round(bank().loan * bankLoanRateNow()) * 3) risk.push('대출 이자 여유 부족');
     if (insAct().some(function (a) { return ck4Left(a.e) <= 1; })) risk.push('보험 만기 임박');
     if (!risk.length) return;
@@ -17649,6 +17896,14 @@ body{overscroll-behavior:none; touch-action:manipulation}
       body = '고용가 <span class="czv">' + hqUSD(s.price) + '</span> · 급여/일 <span class="czv">' + hqUSD(s.pay) + '</span>/일<br>'
         + '🎯 능력 <span class="czv">' + esc(s.abil) + '</span>' + (s.buff ? '<br>🌟 고유 버프 <span class="czv">' + esc(secBuffText(s)) + '</span>' : '')
         + '<br>🎀 취향 ' + esc(s.taste) + ' — 같은 취향 선물은 친분도 +15'
+        + (function () {                          /* ❤️ 12차 — 상세 팝업에 현재 충성심 */
+            var lv = null, who = '';
+            if (mySec() && mySec().id === s.id) { lv = secLoyal(); who = '내 전담 비서'; }
+            else { var cs = window.__vstCtx; if (cs && cs.row) { lv = pubSecLoyal(cs.row, s); who = (cs.nm || '') + ' 회사'; } }
+            if (lv == null) return '';
+            return '<br>❤️ 충성심 <span class="czv">' + lv + '% · ' + loyalWord(lv) + '</span>'
+              + (who ? ' · ' + esc(who) : '') + (staffLoyFire(lv) ? ' <span class="loy-fire">🔥 이직 유력</span>' : '');
+          })()
         + (mySec() && mySec().id === s.id ? '<br>💼 현재 <span class="czv">내 전담 비서</span> · 친분도 ' + Math.round(secState().rel) + '/100' : '');
     } else {
       var a = advInfo(id);
@@ -17657,7 +17912,15 @@ body{overscroll-behavior:none; touch-action:manipulation}
       body = '영입가 <span class="czv">' + hqUSD(a.price) + '</span> · 주력 <span class="czv">' + esc(a.field) + '</span><br>'
         + '🌟 고유 버프 <span class="czv">' + esc(advBuffText(a)) + '</span><br>🎀 취향 ' + esc(a.taste)
         + (a.say ? '<br><em style="color:#A8C2D8">“' + esc(a.say) + '”</em>' : '')
-        + ((advState().list || []).indexOf(a.id) >= 0 ? '<br>🎯 현재 <span class="czv">모신 고문</span>' : '');
+        + ((advState().list || []).indexOf(a.id) >= 0 ? '<br>🎯 현재 <span class="czv">모신 고문</span>' : '')
+        + (function () {                          /* ❤️ 12차 — 상세 팝업에 현재 충성심 */
+            var lv = null, who = '';
+            if ((advState().list || []).indexOf(a.id) >= 0) { lv = advLoyal(a.id); who = '내 회사'; }
+            else { var cs2 = window.__vstCtx; if (cs2 && cs2.row) { lv = pubAdvLoyal(cs2.row, a); who = (cs2.nm || '') + ' 회사'; } }
+            if (lv == null) return '';
+            return '<br>❤️ 충성심 <span class="czv">' + lv + '% · ' + loyalWord(lv) + '</span>'
+              + (who ? ' · ' + esc(who) : '') + (staffLoyFire(lv) ? ' <span class="loy-fire">🔥 이직 유력</span>' : '');
+          })();
     }
     if (!src) return;
     if (sheet) sheet.classList.add('full');
@@ -20031,6 +20294,24 @@ body{overscroll-behavior:none; touch-action:manipulation}
 .pb-rel b{color:#FFD98A;font-size:11px}
 .pb-rel .pb-rel-g{flex:1 1 90px;min-width:70px;height:7px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden}
 .pb-rel .pb-rel-g i{display:block;height:100%;background:linear-gradient(90deg,#FFD98A,#FF9E6B);border-radius:999px}
+/* ── ❤️ 12차 — 전담 비서 · 전략 고문 '충성심 %' 게이지 (AI 팀원과 같은 규칙: 40% 이하 🔥 이직 유력) ── */
+.loy-bar{display:flex;align-items:center;gap:7px;margin:6px 0;flex-wrap:wrap;font-size:10px;color:#BBD6EA}
+.loy-bar b{color:#FFD98A;font-size:11px;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.loy-bar em{font-style:normal;font-weight:900;color:#EAF4FF;font-variant-numeric:tabular-nums}
+.loy-bar .loy-g{flex:1 1 90px;min-width:64px;height:7px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden}
+.loy-bar .loy-g i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#43E08B,#7BE7B0)}
+.loy-bar.mid .loy-g i{background:linear-gradient(90deg,#F6CD7A,#C7E06A)}
+.loy-bar.hot .loy-g i{background:linear-gradient(90deg,#FF6E88,#FFB06A)}
+.loy-bar>span{font-size:9.4px;color:#9FBAD6}
+.loy-fire{display:inline-block;font-size:9px;font-weight:900;color:#1B0A06;border-radius:999px;
+  padding:1px 7px;background:linear-gradient(168deg,#FFC29A,#FF6E88);white-space:nowrap}
+.loy-mg{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:7px 0}
+.loy-mg button{font:inherit;font-size:9.4px;font-weight:800;border-radius:9px;padding:6px 9px;cursor:pointer;
+  border:1px solid rgba(255,217,138,.4);background:rgba(255,217,138,.12);color:#FFEBC4}
+.loy-mg button:disabled{opacity:.45;cursor:default}
+.loy-mg input{width:92px;font:inherit;font-size:9.6px;padding:6px 8px;border-radius:9px;
+  border:1px solid rgba(140,190,255,.3);background:rgba(8,14,24,.9);color:#EAF4FF}
+@media (max-width:760px){ .loy-mg input{width:78px} }
 /* VIP 상담실 전환 */
 .bank.vip-on .bank-wrap,.bank.vip-on .bk-apply{display:none}
 .bank-vip{display:none}
@@ -20084,6 +20365,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
 /* 비서실 */
 .secroom-bg{position:relative;border-radius:14px;overflow:hidden;background-size:cover;background-position:center 40%;min-height:230px;border:1px solid rgba(150,200,255,.25)}
 .secroom-stage{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;pointer-events:none}
+/* 🖼️ 2026-11-29 12차 — 스테이지가 pointer-events:none 이라 비서 전신 사진이 **클릭을 아예 받지 못했다**
+   ('사진을 눌러도 전신 팝업이 안 나온다'의 진짜 원인 중 하나). 사진 자체만 클릭을 받게 뺘준다. */
+.secroom-stage img[data-ck5zoom]{pointer-events:auto;cursor:zoom-in}
 .secroom-stage img{max-height:100%;max-width:74%;object-fit:contain;filter:drop-shadow(0 8px 18px rgba(0,0,0,.5))}
 .secroom-plate{position:absolute;left:8px;right:8px;bottom:8px;background:linear-gradient(180deg,rgba(6,16,28,.2),rgba(6,16,28,.88));border-radius:10px;padding:7px 9px}
 .secroom-plate b{font-size:12.5px;color:#fff}
@@ -20510,6 +20794,17 @@ body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-mar
 
 /* 🖼️ 아이템 실사 확대 팝업 — 확인창(#confirmModal z-index 130)보다 아래, 상점(96)보다 위 */
 #itemZoom{z-index:100}
+/* 🖼️ 2026-11-29 12차 — '사진을 눌러도 전신 팝업이 안 뜬다' 버그.
+   인물 팝업(#crewZoom)이 .pinm 기본 z-index(100)라서 스카우트(132)·PIN(131)·방문(120)·
+   확인창(130)·이력서(124)·선물(126) 창 뒤로 숨어 있었다 → 열려도 뒤에 가려 안 보였다.
+   인물 전신 팝업은 어떤 창 위에서 눌러도 항상 최상단에 뜨게 고정한다. */
+#crewZoom{z-index:999 !important}
+#crewZoom.open{display:flex}
+/* 🖼️ 같은 날 함께 고침 — 스카우트(132)·방문(120)·이력서(124) 창에서 띄우는 확인창(130)·선물(126)·PIN(131)도
+   자기 창보다 낮아 **뒤에 깔려 안 보였다**(스카우트 확인을 누를 수 없음). 창 위에 뜰 네 창을 한단계 위로 올린다. */
+#confirmModal{z-index:960 !important}
+#pinModal{z-index:955 !important}
+#giftModal{z-index:950 !important}
 .iz-s{position:relative;width:min(420px,94vw);max-height:92dvh;overflow:auto;border-radius:20px;padding:0;
   background:linear-gradient(180deg,#0F1D2E,#070D16 72%);border:1px solid rgba(150,200,255,.28);
   box-shadow:0 44px 110px -44px #000, inset 0 1px 0 rgba(255,255,255,.06)}
