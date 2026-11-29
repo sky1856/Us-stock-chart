@@ -4131,7 +4131,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     <div class="hq-h">
       <span class="em" aria-hidden="true">🛍️</span>
       <b id="shopTitle">초코퀀트 상점</b>
-      <em>의상·액세서리·세트 · 사무실 · AI 팀원 · 교본 · 가구 · 선물 12종 · 비서 30명 · 고문 26명 · 비서몰 · 대표/게스트 아이템</em>
+      <em>의상·액세서리·세트 · 사무실 · AI 팀원 · 교본 · 가구 · 선물 12종 · 비서 30명 · 고문 26명 · 비서몰 19종 · 대표/게스트 아이템</em>
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button>
     </div>
     <div class="hq-body">
@@ -4174,7 +4174,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <div class="hq-sec">💼 전담 AI 비서 30명 <em>일반 16명(B·A·S) + 🌟 전설 스페셜 8명(SS) + 스페셜 6명(SS) · 회사당 1명</em></div>
       <div data-sec-shop></div>
 
-      <div class="hq-sec">🎯 최고경력 전략 고문 26명 <em>일반 16명(B·A·S) + 레전드 10명(SS) · 고가 영입 · 사무실 정원별</em></div>
+      <div class="hq-sec">🎯 최고경력 전략 고문 26명 <em>B 5 · A 5 · S 11 · SS 5 (레전드 10명 중 SS 5) · 고가 영입 · 사무실 정원별</em></div>
       <div data-adv-shop></div>
 
       <div class="hq-sec">📗 경험치 책 3종 <em>구매 후 내 캐릭터 또는 AI 팀원 1명에게 즉시 적립</em></div>
@@ -4186,7 +4186,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
         <div class="furn-zone-h">💼 비서실용 <em>비서 친분도 보너스</em></div><div data-furn-zone="sec" class="furn-grid"></div>
         <div class="furn-zone-h">🎯 전략실용 <em>고문 수익 버프</em></div><div data-furn-zone="adv" class="furn-grid"></div></div>
 
-      <div class="hq-sec">🛍️ 비서 전용 몰 <em>정장 · 원피스 · 시계 · 가방 · 소품 — 비서에게 입히면 스타일 배지 + 수익 버프</em></div>
+      <div class="hq-sec">🛍️ 비서 전용 몰 <em>정장 · 원피스 · 시계 · 가방 · 소품 19종(여성 신상 5종 포함) — 입히면 스타일 배지 + 수익 버프 · 👗 입어보기</em></div>
       <div data-ck5-shop="mall"></div>
 
       <div class="hq-sec">👑 대표 전용 아이템 <em>하이엔드 시계 · 비스포크 수트 · 전용 집무실 — 대표 이상만 구매·장착</em></div>
@@ -5286,36 +5286,36 @@ body{overscroll-behavior:none; touch-action:manipulation}
     { k: 'black',    em: '🕴️', label: '블랙 수트',        labelF: '블랙 수트',            price: 0,    cha: 1 },
     { k: 'navy',     em: '👔', label: '네이비 수트',      labelF: '네이비 이브닝 수트',   price: 0,    cha: 1 },
     { k: 'hood',     em: '🧢', label: '블랙 후드',        labelF: '블랙 후드',            price: 0,    cha: 0 },
-    { k: 'beige',    em: '🧥', label: '베이지 트렌치코트', labelF: '베이지 트렌치코트',   price: 800,  cha: 2 },
-    { k: 'tux',      em: '🎩', label: '블랙 턱시도',      labelF: '블랙 턱시도 수트',     price: 1200, cha: 3 },
-    { k: 'burgundy', em: '🍷', label: '버건디 수트',      labelF: '버건디 이브닝 가운',   price: 1500, cha: 3 },
-    { k: 'silver',   em: '🥈', label: '실버 쓰리피스',    labelF: '실버 이브닝 드레스',   price: 2000, cha: 5 },
-    { k: 'gold',     em: '🥇', label: '골드 턱시도',      labelF: '골드 이브닝 가운',     price: 2500, cha: 6 }
+    { k: 'beige',    em: '🧥', label: '베이지 트렌치코트', labelF: '베이지 트렌치코트',   price: 360,  cha: 2 },
+    { k: 'tux',      em: '🎩', label: '블랙 턱시도',      labelF: '블랙 턱시도 수트',     price: 540, cha: 3 },
+    { k: 'burgundy', em: '🍷', label: '버건디 수트',      labelF: '버건디 이브닝 가운',   price: 680, cha: 3 },
+    { k: 'silver',   em: '🥈', label: '실버 쓰리피스',    labelF: '실버 이브닝 드레스',   price: 900, cha: 5 },
+    { k: 'gold',     em: '🥇', label: '골드 턱시도',      labelF: '골드 이브닝 가운',     price: 1100, cha: 6 }
   ];
   var ACCS = [
     { k: 'none',    em: '🚫', label: '액세서리 없음',      price: 0,    cha: 0 },
-    { k: 'glasses', em: '👓', label: '클래식 안경',        price: 300,  cha: 1 },
-    { k: 'sun',     em: '🕶️', label: '블랙 선글라스',      price: 300,  cha: 1 },
-    { k: 'goldrim', em: '👓', label: '금테 안경',          price: 500,  cha: 1 },
-    { k: 'headset', em: '🎧', label: '트레이더 헤드셋',    price: 800,  cha: 2 },
-    { k: 'aviator', em: '✈️', label: '에비에이터 선글라스', price: 900,  cha: 2 },
-    { k: 'tiara',   em: '💎', label: '실버 티아라',        price: 1200, cha: 3 },
-    { k: 'crown',   em: '👑', label: '골드 황제 왕관',     price: 1500, cha: 4 }
+    { k: 'glasses', em: '👓', label: '클래식 안경',        price: 140,  cha: 1 },
+    { k: 'sun',     em: '🕶️', label: '블랙 선글라스',      price: 140,  cha: 1 },
+    { k: 'goldrim', em: '👓', label: '금테 안경',          price: 230,  cha: 1 },
+    { k: 'headset', em: '🎧', label: '트레이더 헤드셋',    price: 360,  cha: 2 },
+    { k: 'aviator', em: '✈️', label: '에비에이터 선글라스', price: 400,  cha: 2 },
+    { k: 'tiara',   em: '💎', label: '실버 티아라',        price: 540, cha: 3 },
+    { k: 'crown',   em: '👑', label: '골드 황제 왕관',     price: 680, cha: 4 }
   ];
   /* ✨ 세트 — 포함된 의상·액세서리를 한 번에 해금(단품 합계보다 할인) */
   var SETS = [
     { k: 'trench',  em: '🧥', label: '월가 트렌치 세트',    fit: 'beige', accs: ['sun'],
-      note: '베이지 트렌치코트 + 블랙 선글라스', price: 880, cha: 1 },
+      note: '베이지 트렌치코트 + 블랙 선글라스', price: 400, cha: 1 },
     { k: 'gala',    em: '🎩', label: '블랙타이 갈라 세트',  fit: 'tux',   accs: ['goldrim'],
-      note: '블랙 턱시도 + 금테 안경', price: 1360, cha: 2 },
+      note: '블랙 턱시도 + 금테 안경', price: 610, cha: 2 },
     { k: 'pilot',   em: '✈️', label: '탑건 파일럿 세트',    fit: 'navy',  accs: ['aviator'],
-      note: '네이비 수트 + 에비에이터 선글라스', price: 720, cha: 1 },
+      note: '네이비 수트 + 에비에이터 선글라스', price: 320, cha: 1 },
     { k: 'quant',   em: '📈', label: '퀀트 트레이더 세트',  fit: 'silver', accs: ['headset'],
-      note: '실버 쓰리피스 + 트레이더 헤드셋', price: 2240, cha: 2 },
+      note: '실버 쓰리피스 + 트레이더 헤드셋', price: 1000, cha: 2 },
     { k: 'noble',   em: '💎', label: '실버 노블 세트',      fit: 'silver', accs: ['tiara'],
-      note: '실버 이브닝 + 실버 티아라', price: 2560, cha: 3 },
+      note: '실버 이브닝 + 실버 티아라', price: 1150, cha: 3 },
     { k: 'emperor', em: '👑', label: '퀀트 황제 풀세트',    fit: 'gold',  accs: ['crown', 'headset'],
-      note: '골드 턱시도·이브닝 가운 + 골드 황제 왕관 + 헤드셋', price: 3840, cha: 4 }
+      note: '골드 턱시도·이브닝 가운 + 골드 황제 왕관 + 헤드셋', price: 1700, cha: 4 }
   ];
   /* 옛 20종(의상+액세서리 한 벌) → 새 슬롯 이관표 — 기존 구매분은 자동 보유 */
   var LEGACY_LOOK = {
@@ -5561,16 +5561,16 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
   /* ── 🎒 보조 아이템 10종 (공격형 수익 가산 · 방어형 손실 감면+충성) ───── */
   var ITEMS = [
-    { k: 'kb',      em: '⌨️', nm: '기계식 키보드',        price: 450,  kind: 'atk', profit: 2,   note: '수익 +2%' },
-    { k: 'mouse',   em: '🖱️', nm: '초저지연 마우스',      price: 400,  kind: 'atk', profit: 2,   note: '수익 +2%' },
-    { k: 'glass',   em: '👓', nm: '블루라이트 퀀트 안경',  price: 350,  kind: 'atk', profit: 1.5, note: '수익 +1.5%' },
-    { k: 'cool',    em: '⚡', nm: '쿨링 패드',            price: 700,  kind: 'atk', profit: 3,   note: '수익 +3%' },
-    { k: 'term',    em: '📡', nm: '블룸버그 단말기',       price: 1200, kind: 'atk', profit: 4.5, note: '수익 +4.5%' },
-    { k: 'dice',    em: '🍀', nm: '행운의 주사위',         price: 900,  kind: 'atk', profit: 3.5, note: '수익 +3.5%' },
-    { k: 'cushion', em: '🪑', nm: '인체공학 메모리폼 방석', price: 380,  kind: 'def', guard: 6,  loyal: 4, note: '손실방어 6% · 충성 +4%' },
-    { k: 'headset', em: '🎧', nm: '노이즈캔슬링 헤드셋',   price: 550,  kind: 'def', guard: 8,  loyal: 3, note: '손실방어 8% · 충성 +3%' },
-    { k: 'watch',   em: '⌚', nm: '스마트워치',            price: 650,  kind: 'def', guard: 10, loyal: 2, note: '손실방어 10% · 충성 +2%' },
-    { k: 'wrist',   em: '🌡️', nm: '발열 손목 팜레스트',    price: 320,  kind: 'def', guard: 5,  loyal: 3, note: '손실방어 5% · 충성 +3%' }
+    { k: 'kb',      em: '⌨️', nm: '기계식 키보드',        price: 200,  kind: 'atk', profit: 4,   note: '수익 +4%' },
+    { k: 'mouse',   em: '🖱️', nm: '초저지연 마우스',      price: 180,  kind: 'atk', profit: 4,   note: '수익 +4%' },
+    { k: 'glass',   em: '👓', nm: '블루라이트 퀀트 안경',  price: 160,  kind: 'atk', profit: 3, note: '수익 +3%' },
+    { k: 'cool',    em: '⚡', nm: '쿨링 패드',            price: 320,  kind: 'atk', profit: 6,   note: '수익 +6%' },
+    { k: 'term',    em: '📡', nm: '블룸버그 단말기',       price: 540, kind: 'atk', profit: 9, note: '수익 +9%' },
+    { k: 'dice',    em: '🍀', nm: '행운의 주사위',         price: 400,  kind: 'atk', profit: 7, note: '수익 +7%' },
+    { k: 'cushion', em: '🪑', nm: '인체공학 메모리폼 방석', price: 170,  kind: 'def', guard: 12,  loyal: 8, note: '손실방어 12% · 충성 +8%' },
+    { k: 'headset', em: '🎧', nm: '노이즈캔슬링 헤드셋',   price: 250,  kind: 'def', guard: 16,  loyal: 6, note: '손실방어 16% · 충성 +6%' },
+    { k: 'watch',   em: '⌚', nm: '스마트워치',            price: 290,  kind: 'def', guard: 20, loyal: 4, note: '손실방어 20% · 충성 +4%' },
+    { k: 'wrist',   em: '🌡️', nm: '발열 손목 팜레스트',    price: 145,  kind: 'def', guard: 10,  loyal: 6, note: '손실방어 10% · 충성 +6%' }
   ];
   function itemInfo(k) { for (var i = 0; i < ITEMS.length; i++) if (ITEMS[i].k === k) return ITEMS[i]; return null; }
   function itemName(k) { var i = itemInfo(k); return i ? i.nm : ''; }
@@ -5749,9 +5749,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
   /* ── 📗 경험치 책 3종 — 내 캐릭터 / AI 팀원 1명 선택 적립 ──────────── */
   var XPBOOKS = [
-    { k: 'xp1', em: '📗', nm: '초급 퀀트 특강서',     xp: 200,  price: 350 },
-    { k: 'xp2', em: '📕', nm: '월가 실전 연수권',     xp: 600,  price: 950 },
-    { k: 'xp3', em: '📙', nm: '마스터클래스',         xp: 1500, price: 2200 }
+    { k: 'xp1', em: '📗', nm: '초급 퀀트 특강서',     xp: 200,  price: 160},
+    { k: 'xp2', em: '📕', nm: '월가 실전 연수권',     xp: 600,  price: 430},
+    { k: 'xp3', em: '📙', nm: '마스터클래스',         xp: 1500, price: 1000}
   ];
   function xpBookInfo(k) { for (var i = 0; i < XPBOOKS.length; i++) if (XPBOOKS[i].k === k) return XPBOOKS[i]; return null; }
   var xpPick = null;
@@ -6907,64 +6907,64 @@ body{overscroll-behavior:none; touch-action:manipulation}
      · beta = 시장 등락에 대한 민감도(공격형일수록 큼, 가드·거시는 작음/방어)
      · alloc = 1명이 굴리는 가상 자금 · pay = 기본 일급 */
   var CREW = [
-    { k: 'analyst', em: '📊', nm: '추세 애널리스트', price: 2000, alloc: 1000, beta: 1.0, pay: 40,
+    { k: 'analyst', em: '📊', nm: '추세 애널리스트', price: 1100, alloc: 40000, beta: 1.0, pay: 32,
       cap: '운용 $1,000 · 안정 추세형 · 일급 $40',
       skill: '이평선 정배열 · 일목균형표 · 추세 6ATR/10ATR',
       say: '리서치 노트 정리해 뒀습니다 — 오늘은 거래량이 붙은 돌파 종목부터 보시죠.' },
-    { k: 'value', em: '🔍', nm: '실적·밸류 리서처', price: 2500, alloc: 1400, beta: 0.6, pay: 50,
+    { k: 'value', em: '🔍', nm: '실적·밸류 리서처', price: 1400, alloc: 56000, beta: 0.6, pay: 40,
       cap: '운용 $1,400 · 저변동 가치주 · 일급 $50',
       skill: '실적 서프라이즈 · PER/PBR 밸류 · 현금흐름',
       say: '실적이 좋은데 아직 싼 종목부터 추렸습니다 — 변동성이 낮아 마음이 편합니다.' },
-    { k: 'candle', em: '🕯️', nm: '캔들 패턴 스캐너', price: 2800, alloc: 1600, beta: 1.3, pay: 55,
+    { k: 'candle', em: '🕯️', nm: '캔들 패턴 스캐너', price: 1550, alloc: 64000, beta: 1.3, pay: 44,
       cap: '운용 $1,600 · 단기 패턴 · 일급 $55',
       skill: '망치형 · 장악형 · 적삼병 · 갭 패턴',
       say: '오늘 캔들 세 개가 장악형으로 잡혔습니다 — 다음 봉 시가가 관건입니다.' },
-    { k: 'scout', em: '⚡', nm: '스윙 스카우터', price: 3500, alloc: 2500, beta: 1.8, pay: 70,
+    { k: 'scout', em: '⚡', nm: '스윙 스카우터', price: 1950, alloc: 100000, beta: 1.8, pay: 56,
       cap: '운용 $2,500 · 공격 스윙 · 일급 $70',
       skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등',
       say: '스윙 후보 3종 스캔했습니다 — 20일선 위, 거래량 1.5배 조건으로 추렸어요.' },
-    { k: 'elliott', em: '🌊', nm: '엘리어트 파동가', price: 4000, alloc: 2200, beta: 1.6, pay: 80,
+    { k: 'elliott', em: '🌊', nm: '엘리어트 파동가', price: 2200, alloc: 88000, beta: 1.6, pay: 64,
       cap: '운용 $2,200 · 3파 반등 포착 · 일급 $80',
       skill: '엘리어트 1·3·5파 · ABC 조정 · 피보나치 되돌림',
       say: '지금 2파 조정 끝자리로 보입니다 — 3파 진입 자리를 노려볼 만합니다.' },
-    { k: 'ichimoku', em: '☁️', nm: '일목균형표 마스터', price: 4200, alloc: 2000, beta: 1.2, pay: 85,
+    { k: 'ichimoku', em: '☁️', nm: '일목균형표 마스터', price: 2300, alloc: 80000, beta: 1.2, pay: 68,
       cap: '운용 $2,000 · 구름대 추세 · 일급 $85',
       skill: '구름대 돌파 · 기준선/전환선 교차 · 삼역신호',
       say: '구름대 위로 올라선 종목만 골랐습니다 — 삼역신호가 뜬 자리입니다.' },
-    { k: 'momentum', em: '📈', nm: '모멘텀 트레이더', price: 4500, alloc: 2600, beta: 2.0, pay: 90,
+    { k: 'momentum', em: '📈', nm: '모멘텀 트레이더', price: 2500, alloc: 104000, beta: 2.0, pay: 72,
       cap: '운용 $2,600 · 상승장 가속 · 일급 $90',
       skill: '상대강도(RS) · 52주 신고가 · 거래량 폭발',
       say: '상승장에서는 강한 놈이 더 강합니다 — 상대강도 상위로만 갑니다.' },
-    { k: 'vcp', em: '💎', nm: 'VCP·쌍바닥헌터', price: 4800, alloc: 2400, beta: 1.5, pay: 95,
+    { k: 'vcp', em: '💎', nm: 'VCP·쌍바닥헌터', price: 2650, alloc: 96000, beta: 1.5, pay: 76,
       cap: '운용 $2,400 · 수축 돌파 · 일급 $95',
       skill: 'VCP 변동성 수축 · W쌍바둑 · 넥라인 돌파',
       say: '변동성이 조여든 자리 세 곳 — 거래량 붙어 넥라인 넘으면 바로 갑니다.' },
-    { k: 'guard', em: '🛡️', nm: '리스크 가드', price: 5000, alloc: 4000, beta: 0.3, pay: 100,
+    { k: 'guard', em: '🛡️', nm: '리스크 가드', price: 2750, alloc: 160000, beta: 0.3, pay: 80,
       cap: '운용 $4,000 · 현금4%+헷지 · 일급 $100',
       skill: 'QQQ 100/200일선 · 패닉 70% 비중 · MDD 방어 · 헷지',
       say: '손절선과 비중 먼저 점검했습니다 — -10% 상한, 손절 후 10일 재진입 금지 유지 중입니다.' },
-    { k: 'macro', em: '🌐', nm: '거시·공포탐욕 매니저', price: 5500, alloc: 3000, beta: 0.8, pay: 110,
+    { k: 'macro', em: '🌐', nm: '거시·공포탐욕 매니저', price: 3050, alloc: 120000, beta: 0.8, pay: 88,
       cap: '운용 $3,000 · 심리 역발상 · 일급 $110',
       skill: 'CNN 공포탐욕 · 금리/연준 · 달러·원자재',
       say: '공포탐욕 24.9, 극단적 공포 구간입니다 — 이 자리는 사는 자리로 봅니다.' },
-    { k: 'factor', em: '🤖', nm: '퀀트 팩터 엔지니어', price: 6000, alloc: 3200, beta: 1.1, pay: 120,
+    { k: 'factor', em: '🤖', nm: '퀀트 팩터 엔지니어', price: 3300, alloc: 128000, beta: 1.1, pay: 96,
       cap: '운용 $3,200 · 팀 시너지 · 일급 $120',
       skill: '모멘텀·밸류·퀄리티 팩터 · 워크포워드 검증',
       say: '팩터 조합을 다시 돌렸습니다 — 팀 전체 운용 효율이 올라갑니다.' },
-    { k: 'pm', em: '👑', nm: '수석 AI 포트폴리오 매니저', price: 8000, alloc: 5000, beta: 1.4, pay: 160,
+    { k: 'pm', em: '👑', nm: '수석 AI 포트폴리오 매니저', price: 4400, alloc: 200000, beta: 1.4, pay: 128,
       cap: '운용 $5,000 · 전체 총괄 · 일급 $160',
       skill: '자산배분 · 리밸런싱 · 팀 총괄 리스크',
       say: '팀 전체 포지션을 정리했습니다 — 오늘은 현금 비중을 조금 늘려 두겠습니다.' },
     /* ── 🌱 신입 3종 — 저렴한 입문용(작은 운용 자금 · 낮은 일급) ── */
-    { k: 'intern1', em: '🌱', nm: '리서치 인턴', price: 800, alloc: 500, beta: 0.7, pay: 15,
+    { k: 'intern1', em: '🌱', nm: '리서치 인턴', price: 450, alloc: 20000, beta: 0.7, pay: 12,
       cap: '운용 $500 · 리서치 보조 · 일급 $15',
       skill: '뉴스·공시 요약 · 종목 기초 리서치 · 체크리스트',
       say: '회장님, 오늘 뉴스·공시 요약 정리해 왔습니다 — 확인해 보시겠어요?' },
-    { k: 'intern2', em: '🐣', nm: '차트 루키', price: 1200, alloc: 700, beta: 0.9, pay: 25,
+    { k: 'intern2', em: '🐣', nm: '차트 루키', price: 660, alloc: 28000, beta: 0.9, pay: 20,
       cap: '운용 $700 · 차트 연습 · 일급 $25',
       skill: '이평선·거래량 기초 · 지지/저항 표시 · 패턴 스캔',
       say: '차트 루키입니다! 20일선 위에 있는 종목 표시해 봤어요.' },
-    { k: 'intern3', em: '📋', nm: '공시·뉴스 막내', price: 1500, alloc: 900, beta: 0.5, pay: 30,
+    { k: 'intern3', em: '📋', nm: '공시·뉴스 막내', price: 830, alloc: 36000, beta: 0.5, pay: 24,
       cap: '운용 $900 · 공시 모니터 · 일급 $30',
       skill: 'DART 공시·실적 일정 · 뉴스 모니터 · 이벤트 캘린더',
       say: '공시·뉴스 막내입니다 — 이번 주 실적 발표 일정 정리했습니다.' },
@@ -6972,31 +6972,31 @@ body{overscroll-behavior:none; touch-action:manipulation}
        · grade = 시작 레벨. 그 레벨의 시작 누적수익(XP)·레벨 보너스%·몸값·해금 직급이 그대로 적용된다.
        · base = 원 직종 — 사진·성향·기법은 원 직종을 그대로 쓰고, 고용가만 등급에 맞춰 올린다.
        · 성과 보수는 Lv.3 15% · Lv.5 18% · Lv.7 20% (신입·일반 Lv.1 은 0%). */
-    { k: 'hl_analyst3', base: 'analyst', grade: 3, em: '📊', nm: '추세 애널리스트 · 경력', price: 3800, alloc: 1000, beta: 1.0, pay: 40,
+    { k: 'hl_analyst3', base: 'analyst', grade: 3, em: '📊', nm: '추세 애널리스트 · 경력', price: 2100, alloc: 40000, beta: 1.0, pay: 32,
       cap: 'Lv.3 경력 영입 · 운용 $1,200 · 일급 $12', skill: '이평선 정배열 · 일목균형표 · 추세 6ATR/10ATR · 3년 차 실전',
       say: '3년 차 추세 애널리스트입니다 — 입사 첫날부터 전력에 넣으셔도 됩니다.' },
-    { k: 'hl_analyst5', base: 'analyst', grade: 5, em: '📊', nm: '추세 애널리스트 · 시니어', price: 6400, alloc: 1000, beta: 1.0, pay: 40,
+    { k: 'hl_analyst5', base: 'analyst', grade: 5, em: '📊', nm: '추세 애널리스트 · 시니어', price: 3500, alloc: 40000, beta: 1.0, pay: 32,
       cap: 'Lv.5 시니어 영입 · 운용 $1,400 · 일급 $14', skill: '이평선 정배열 · 일목균형표 · 추세 6ATR/10ATR · 팀 리드 경험',
       say: '시니어 추세 애널리스트입니다 — 팀장급으로 바로 일하겠습니다.' },
-    { k: 'hl_analyst7', base: 'analyst', grade: 7, em: '📊', nm: '추세 애널리스트 · 마스터', price: 10000, alloc: 1000, beta: 1.0, pay: 40,
+    { k: 'hl_analyst7', base: 'analyst', grade: 7, em: '📊', nm: '추세 애널리스트 · 마스터', price: 5500, alloc: 40000, beta: 1.0, pay: 32,
       cap: 'Lv.7 마스터 영입 · 운용 $1,600 · 일급 $16', skill: '이평선 정배열 · 일목균형표 · 추세 6ATR/10ATR · 부서장급 운용',
       say: '마스터 추세 애널리스트입니다 — 부서장으로서 부서를 이끌겠습니다.' },
-    { k: 'hl_scout3', base: 'scout', grade: 3, em: '⚡', nm: '스윙 스카우터 · 경력', price: 6650, alloc: 2500, beta: 1.8, pay: 70,
+    { k: 'hl_scout3', base: 'scout', grade: 3, em: '⚡', nm: '스윙 스카우터 · 경력', price: 3650, alloc: 100000, beta: 1.8, pay: 56,
       cap: 'Lv.3 경력 영입 · 운용 $3,000 · 일급 $21', skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등 · 3년 차',
       say: '스윙 3년 차입니다 — 오늘부터 후보를 올리겠습니다.' },
-    { k: 'hl_scout5', base: 'scout', grade: 5, em: '⚡', nm: '스윙 스카우터 · 시니어', price: 11200, alloc: 2500, beta: 1.8, pay: 70,
+    { k: 'hl_scout5', base: 'scout', grade: 5, em: '⚡', nm: '스윙 스카우터 · 시니어', price: 6200, alloc: 100000, beta: 1.8, pay: 56,
       cap: 'Lv.5 시니어 영입 · 운용 $3,500 · 일급 $24', skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등 · 스윙 팀 리드',
       say: '시니어 스윙 스카우터입니다 — 단기 반등 자리를 넓게 보겠습니다.' },
-    { k: 'hl_scout7', base: 'scout', grade: 7, em: '⚡', nm: '스윙 스카우터 · 마스터', price: 17500, alloc: 2500, beta: 1.8, pay: 70,
+    { k: 'hl_scout7', base: 'scout', grade: 7, em: '⚡', nm: '스윙 스카우터 · 마스터', price: 9600, alloc: 100000, beta: 1.8, pay: 56,
       cap: 'Lv.7 마스터 영입 · 운용 $4,000 · 일급 $28', skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등 · 부서장급 스윙',
       say: '스윙 마스터입니다 — 부서장으로 손실 관리까지 맡겠습니다.' },
-    { k: 'hl_guard3', base: 'guard', grade: 3, em: '🛡️', nm: '리스크 가드 · 경력', price: 9500, alloc: 4000, beta: 0.3, pay: 100,
+    { k: 'hl_guard3', base: 'guard', grade: 3, em: '🛡️', nm: '리스크 가드 · 경력', price: 5200, alloc: 160000, beta: 0.3, pay: 80,
       cap: 'Lv.3 경력 영입 · 운용 $4,800 · 일급 $30', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 3년 차',
       say: '리스크 3년 차입니다 — 손절선부터 다시 세우겠습니다.' },
-    { k: 'hl_guard5', base: 'guard', grade: 5, em: '🛡️', nm: '리스크 가드 · 시니어', price: 16000, alloc: 4000, beta: 0.3, pay: 100,
+    { k: 'hl_guard5', base: 'guard', grade: 5, em: '🛡️', nm: '리스크 가드 · 시니어', price: 8800, alloc: 160000, beta: 0.3, pay: 80,
       cap: 'Lv.5 시니어 영입 · 운용 $5,600 · 일급 $35', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 팀 리스크 총괄',
       say: '시니어 리스크 가드입니다 — 팀 전체 위험 한도를 관리하겠습니다.' },
-    { k: 'hl_guard7', base: 'guard', grade: 7, em: '🛡️', nm: '리스크 가드 · 마스터', price: 25000, alloc: 4000, beta: 0.3, pay: 100,
+    { k: 'hl_guard7', base: 'guard', grade: 7, em: '🛡️', nm: '리스크 가드 · 마스터', price: 13800, alloc: 160000, beta: 0.3, pay: 80,
       cap: 'Lv.7 마스터 영입 · 운용 $6,400 · 일급 $40', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 부서장급 리스크',
       say: '리스크 마스터입니다 — 부서장으로 회사의 마지막 방어선을 맡겠습니다.' }
   ];
@@ -7015,16 +7015,18 @@ body{overscroll-behavior:none; touch-action:manipulation}
      · ATR·켈리: 하락일 손실을 크게 줄인다(방어)
      · 돌파·파동·VCP·이평·일목: 상승·반등일 수익을 가속한다 */
   function bookMulOne(b, chg) {
+    /* 8차 밸런스 — 교본 효과를 1.8배로 키웠다(수익 가속 + 손실 방어 모두).
+       · 3권 상한도 1.45 → 2.6 으로 함께 올려 상한이 버프를 먹지 않게 했다. */
     var W = window.CKQ_WALL, score = (W && W.fg && W.fg.score != null) ? Number(W.fg.score) : null;
     if (b === 'fg') {
-      if (score != null && score <= 30 && chg < 0) return -0.5;   /* 극단 공포 + 하락 = 역발상 매수 */
-      return chg >= 0 ? 1.10 : 0.85;
+      if (score != null && score <= 30 && chg < 0) return -0.9;   /* 극단 공포 + 하락 = 역발상 매수 */
+      return chg >= 0 ? 1.18 : 0.73;
     }
-    if (b === 'atr' || b === 'kelly') return chg < 0 ? 0.55 : 1.08;
-    if (b === 'ma' || b === 'ichimoku') return chg > 0 ? 1.18 : 0.90;
-    if (b === 'volume' || b === 'vcp' || b === 'wb') return chg > 0 ? 1.22 : 0.92;
-    if (b === 'elliott' || b === 'rsi') return chg > 0 ? 1.25 : 0.95;
-    return 1.15;
+    if (b === 'atr' || b === 'kelly') return chg < 0 ? 0.19 : 1.14;
+    if (b === 'ma' || b === 'ichimoku') return chg > 0 ? 1.32 : 0.82;
+    if (b === 'volume' || b === 'vcp' || b === 'wb') return chg > 0 ? 1.40 : 0.86;
+    if (b === 'elliott' || b === 'rsi') return chg > 0 ? 1.45 : 0.91;
+    return 1.27;
   }
   /* 📘 최대 3권 합산 — 능력 보너스를 곱으로 쌓고 상한 +45%(1.45) · 방어 하한 0.4
      (역발상 교본이 만든 음수는 그대로 둔다 — 극단 공포 하락일 손실을 이익으로 뒤집는 효과) */
@@ -7033,7 +7035,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (!arr.length) return 1;
     var chg = marketChg(), m = 1;
     for (var i = 0; i < arr.length; i++) m *= bookMulOne(arr[i], chg);
-    if (m > 1.45) m = 1.45;
+    if (m > 2.6) m = 2.6;
     if (m > 0 && m < 0.4) m = 0.4;
     return Math.round(m * 10000) / 10000;
   }
@@ -7499,7 +7501,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (!arr.length) return 1;
     var chg = marketChg(), m = 1;
     for (var i = 0; i < arr.length; i++) m *= bookMulOne(arr[i], chg);
-    if (m > 1.45) m = 1.45;
+    if (m > 2.6) m = 2.6;
     if (m > 0 && m < 0.4) m = 0.4;
     return Math.round(m * 10000) / 10000;
   }
@@ -7647,8 +7649,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
   /* ── 창업한 대표(company) 또는 관리자(회장·초코)만 인사·채용 권한을 가진다 ── */
   function canManageCrew() { return !!SHOP.company || shopIsAdmin(); }
   /* ── 직급별 일급 — 아직 회사를 세우지 않은 직원도 1일 1회 출근 급여 ── */
-  var RANK_PAY = { '사원': 50, '선임': 100, '책임': 180, '수석': 300,
-                   '팀장': 450, '부서장': 650, '실장': 900, '부사장': 1200 };
+  var RANK_PAY = { '사원': 25, '선임': 50, '책임': 90, '수석': 150,
+                   '팀장': 225, '부서장': 325, '실장': 450, '부사장': 600 };
   function myRank() { return nameTier(lbName(), shopPnl(), SHOP.company); }
   function myDailyPay() {
     var t = myRank();
@@ -8278,11 +8280,11 @@ body{overscroll-behavior:none; touch-action:manipulation}
   var BANK_LAT = 35.14567, BANK_LNG = 129.06562;   /* BNK부산은행 본점 좌표(지도 팝업용) */
   var BANK_RUIN = -5000, BANK_RESCUE = 3000;
   /* 2026-11-29 밸런스 — 예금 하루 +0.15% (예치 한도 $50,000) · 대출 하루 +0.4% */
-  /* 2026-11-29 v5 금리 밸런스 — 보통예금 0.03%/일 · 7일 정기 0.05% · 30일 정기 0.07% + 이자소득세 15.4%
+  /* 2026-11-29 8차 금리 밸런스 — 보통예금 0.02%/일 · 7일 정기 0.035% · 30일 정기 0.05% + 이자소득세 15.4%
      → 모든 안내 문구는 아래 상수에서 동적 생성한다(하드코딩 금지). */
-  var BANK_DEP_RATE = 0.0003, BANK_LOAN_RATE = 0.004, BANK_DEP_CAP = 50000;
+  var BANK_DEP_RATE = 0.0002, BANK_LOAN_RATE = 0.004, BANK_DEP_CAP = 50000;
   var BANK_TAX = 0.154;                                   /* 이자소득세 15.4% 원천징수 */
-  var BANK_TD = [ { d: 7, r: 0.0005, min: 500 }, { d: 30, r: 0.0007, min: 2000 } ];
+  var BANK_TD = [ { d: 7, r: 0.00035, min: 500 }, { d: 30, r: 0.0005, min: 2000 } ];
   var BANK_TD_BREAK = 0.0001;                             /* 중도해지 0.01%/일 재계산 */
   function bankPct(r) { var v = hqNum(r) * 100; return (v === Math.round(v) ? v.toFixed(0) : v.toFixed(2)) + '%'; }
   function bankRateText() {
@@ -9312,10 +9314,10 @@ body{overscroll-behavior:none; touch-action:manipulation}
   var OFFICES = [
     { k: 'default', em: '🏛️', nm: '오션뷰 대회의실', price: 0, asset: 'room', loc: '부산 해운대 마린시티 오션뷰', lat: 35.15724, lng: 129.14827 },
     { k: 'garage', em: '🏚️', nm: '낡은 스타트업 단칸방', price: 0, asset: 'office-garage', gift: true, loc: '부산 문현동 골목 소호실', lat: 35.14333, lng: 129.07212 },
-    { k: 'sky', em: '🌇', nm: '오션뷰 스카이 라운지', price: 6000, asset: 'office-sky', loc: '부산 센텀시티 스카이타워', lat: 35.16892, lng: 129.13168 },
-    { k: 'wall', em: '📈', nm: '월가 트레이딩 플로어', price: 10000, asset: 'office-wall', loc: '부산 문현금융단지 BIFC', lat: 35.14720, lng: 129.06565 },
+    { k: 'sky', em: '🌇', nm: '오션뷰 스카이 라운지', price: 3000, asset: 'office-sky', loc: '부산 센텀시티 스카이타워', lat: 35.16892, lng: 129.13168 },
+    { k: 'wall', em: '📈', nm: '월가 트레이딩 플로어', price: 7000, asset: 'office-wall', loc: '부산 문현금융단지 BIFC', lat: 35.14720, lng: 129.06565 },
     { k: 'cyber', em: '⚡', nm: '사이버 퀀트 커맨드', price: 14000, asset: 'office-cyber', loc: '부산 해운대 엘시티(LCT) 타워', lat: 35.16101, lng: 129.16839 },
-    { k: 'salon', em: '🏛️', nm: '프라이빗 스위스 살롱', price: 18000, asset: 'office-salon', loc: '부산 광안리 오션 펜트하우스', lat: 35.15317, lng: 129.11867 }
+    { k: 'salon', em: '🏛️', nm: '프라이빗 스위스 살롱', price: 28000, asset: 'office-salon', loc: '부산 광안리 오션 펜트하우스', lat: 35.15317, lng: 129.11867 }
   ];
   /* 가상 랜드마크 위치 — 네이버 지도 검색 링크 (개인 실제 주소는 절대 쓰지 않는다) */
   function naverMap(loc) { return 'https://map.naver.com/p/search/' + encodeURIComponent(loc); }
@@ -9482,7 +9484,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     hqToast('🏛️ 본사 대회의실로 돌아왔습니다 — 명패·직원 실루엣·벽 스크린이 모두 돌아옵니다', 'ok');
   });
   /* ── 🏢 창업 — 정가 $20,000 · 팀장(총수익 $5,000) 이상은 $12,000 할인가 ───── */
-  var CO_PRICE = 20000, CO_PRICE_DISCOUNT = 12000, CO_TIER_PNL = 5000;
+  var CO_PRICE = 6000, CO_PRICE_DISCOUNT = 4000, CO_TIER_PNL = 5000;
   function coPriceNow() { return shopPnl() >= CO_TIER_PNL ? CO_PRICE_DISCOUNT : CO_PRICE; }
   function paintCompany() {
     var nm = SHOP.company || '', cut = shopPnl() >= CO_TIER_PNL, price = coPriceNow();
@@ -10871,16 +10873,16 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
   /* ── 📘 투자 기법 교본 — 사서 팀원에게 장착하면 운용 효율 +15% ─────────── */
   var BOOKS = [
-    { k: 'ma',       nm: '📘 이평선 정배열 교본',        price: 1000, tag: '이평선 정배열' },
-    { k: 'ichimoku', nm: '☁️ 일목균형표 구름돌파 비급',   price: 1200, tag: '일목 구름돌파' },
-    { k: 'volume',   nm: '📈 거래량 돌파 매수법',        price: 1300, tag: '거래량 돌파' },
-    { k: 'rsi',      nm: '📉 RSI 과매도 저점 포착',      price: 1400, tag: 'RSI 과매도' },
-    { k: 'vcp',      nm: '⚡ VCP 변동성 축소 비급',      price: 1500, tag: 'VCP·쌍바닥' },
-    { k: 'wb',       nm: '💎 W쌍바닥 반등 전략서',        price: 1600, tag: 'W쌍바닥' },
-    { k: 'elliott',  nm: '🌊 엘리어트 3파동 정석',       price: 1800, tag: '엘리어트 3파' },
-    { k: 'atr',      nm: '🛡️ ATR 트레일링 스탑 교본',    price: 2000, tag: 'ATR 트레일링' },
-    { k: 'fg',       nm: '😨 공포·탐욕 역발상 투자',     price: 2200, tag: '공포탐욕 역발상' },
-    { k: 'kelly',    nm: '👑 켈리 비중·리스크 마스터',    price: 2800, tag: '켈리·리스크' }
+    { k: 'ma',       nm: '📘 이평선 정배열 교본',        price: 450, tag: '이평선 정배열' },
+    { k: 'ichimoku', nm: '☁️ 일목균형표 구름돌파 비급',   price: 540, tag: '일목 구름돌파' },
+    { k: 'volume',   nm: '📈 거래량 돌파 매수법',        price: 590, tag: '거래량 돌파' },
+    { k: 'rsi',      nm: '📉 RSI 과매도 저점 포착',      price: 630, tag: 'RSI 과매도' },
+    { k: 'vcp',      nm: '⚡ VCP 변동성 축소 비급',      price: 680, tag: 'VCP·쌍바닥' },
+    { k: 'wb',       nm: '💎 W쌍바닥 반등 전략서',        price: 720, tag: 'W쌍바닥' },
+    { k: 'elliott',  nm: '🌊 엘리어트 3파동 정석',       price: 810, tag: '엘리어트 3파' },
+    { k: 'atr',      nm: '🛡️ ATR 트레일링 스탑 교본',    price: 900, tag: 'ATR 트레일링' },
+    { k: 'fg',       nm: '😨 공포·탐욕 역발상 투자',     price: 990, tag: '공포탐욕 역발상' },
+    { k: 'kelly',    nm: '👑 켈리 비중·리스크 마스터',    price: 1260, tag: '켈리·리스크' }
   ];
   function bookInfo(k) { for (var i = 0; i < BOOKS.length; i++) if (BOOKS[i].k === k) return BOOKS[i]; return null; }
   /* 📘 장착 교본 배지 — 내 회사·상점·스카우트 창·이력서가 같은 모양으로 보여 준다 (최대 3개) */
@@ -11069,12 +11071,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
   /* ── 🛋️ 사무실 인테리어 가구 6종 — 대표(창업)·관리자 모드만 구매 ──────────
      · 수익형(kind:'profit')은 팀원 하루 손익을, 충성형(kind:'loyal')은 전원 충성도를 올린다. */
   var FURN = [
-    { k: 'desk6',    em: '🖥️', nm: '6모니터 트레이딩 데스크', price: 1200, profit: 4,  note: '팀원 수익 +4%' },
-    { k: 'espresso', em: '☕', nm: '에스프레소 머신',         price: 800,  loyal: 4,   note: '전원 충성도 +4%' },
-    { k: 'bull',     em: '🐂', nm: '황금 황소 트로피',        price: 1500, loyal: 10, profit: 3,  note: '충성도 +10% · 수익 +3%' },
-    { k: 'sofa',     em: '🛋️', nm: 'VIP 가죽 소파',           price: 2200, loyal: 12,  note: '전원 충성도 +12%' },
-    { k: 'aqua',     em: '🐠', nm: '오션 아쿠아리움',         price: 3500, loyal: 18, profit: 5,  note: '충성도 +18% · 수익 +5%' },
-    { k: 'bar',      em: '🍾', nm: '샴페인 라운지 바',        price: 5000, loyal: 25, profit: 10, note: '충성도 +25% · 수익 +10%' }
+    { k: 'desk6',    em: '🖥️', nm: '6모니터 트레이딩 데스크', price: 540, profit: 8,  note: '팀원 수익 +8%' },
+    { k: 'espresso', em: '☕', nm: '에스프레소 머신',         price: 360,  loyal: 8,   note: '전원 충성도 +8%' },
+    { k: 'bull',     em: '🐂', nm: '황금 황소 트로피',        price: 680, loyal: 20, profit: 6,  note: '충성도 +20% · 수익 +6%' },
+    { k: 'sofa',     em: '🛋️', nm: 'VIP 가죽 소파',           price: 990, loyal: 24,  note: '전원 충성도 +24%' },
+    { k: 'aqua',     em: '🐠', nm: '오션 아쿠아리움',         price: 1580, loyal: 36, profit: 10,  note: '충성도 +36% · 수익 +10%' },
+    { k: 'bar',      em: '🍾', nm: '샴페인 라운지 바',        price: 2250, loyal: 50, profit: 20, note: '충성도 +50% · 수익 +20%' }
   ];
   /* 사무실 등급별 해금 — 관리자 모드 ON 이면 무제한 */
   var FURN_MIN = { espresso: 'garage', desk6: 'garage', bull: 'sky', sofa: 'sky', aqua: 'wall', bar: 'wall' };
@@ -15240,18 +15242,18 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
   /* ══ ④ 🎁 선물 12종 + 취향 ═══════════════════════════════════════════════ */
   var GIFTS = [
-    { k: 'coffee', em: '☕', nm: '핸드드립 커피 세트', price: 60, tag: '커피' },
-    { k: 'books', em: '📚', nm: '월가 명저 3권 세트', price: 90, tag: '책' },
-    { k: 'plant', em: '🪴', nm: '몬스테라 화분', price: 55, tag: '식물' },
-    { k: 'pen', em: '🖋️', nm: '커스텀 만년필', price: 120, tag: '만년필' },
-    { k: 'tea', em: '🍵', nm: '프리미엄 티 세트', price: 70, tag: '차' },
-    { k: 'run', em: '🏃', nm: '러닝화', price: 140, tag: '러닝' },
-    { k: 'buds', em: '🎧', nm: '노이즈캔슬링 이어폰', price: 180, tag: '음악' },
-    { k: 'candle', em: '🕯️', nm: '시그니처 향초', price: 45, tag: '향초' },
-    { k: 'champ', em: '🥂', nm: '빈티지 샴페인', price: 150, tag: '샴페인' },
-    { k: 'cake', em: '🍰', nm: '수제 디저트 박스', price: 50, tag: '디저트' },
-    { k: 'trip', em: '✈️', nm: '주말 오션뷰 호캉스', price: 300, tag: '여행' },
-    { k: 'watch', em: '⌚', nm: '클래식 손목시계', price: 420, tag: '시계' }
+    { k: 'coffee', em: '☕', nm: '핸드드립 커피 세트', price: 30, tag: '커피' },
+    { k: 'books', em: '📚', nm: '월가 명저 3권 세트', price: 40, tag: '책' },
+    { k: 'plant', em: '🪴', nm: '몬스테라 화분', price: 25, tag: '식물' },
+    { k: 'pen', em: '🖋️', nm: '커스텀 만년필', price: 55, tag: '만년필' },
+    { k: 'tea', em: '🍵', nm: '프리미엄 티 세트', price: 32, tag: '차' },
+    { k: 'run', em: '🏃', nm: '러닝화', price: 63, tag: '러닝' },
+    { k: 'buds', em: '🎧', nm: '노이즈캔슬링 이어폰', price: 81, tag: '음악' },
+    { k: 'candle', em: '🕯️', nm: '시그니처 향초', price: 20, tag: '향초' },
+    { k: 'champ', em: '🥂', nm: '빈티지 샴페인', price: 68, tag: '샴페인' },
+    { k: 'cake', em: '🍰', nm: '수제 디저트 박스', price: 23, tag: '디저트' },
+    { k: 'trip', em: '✈️', nm: '주말 오션뷰 호캉스', price: 135, tag: '여행' },
+    { k: 'watch', em: '⌚', nm: '클래식 손목시계', price: 190, tag: '시계' }
   ];
   function giftInfo(k) { for (var i = 0; i < GIFTS.length; i++) if (GIFTS[i].k === k) return GIFTS[i]; return null; }
   function giftOwn(k) { var o = ck4Obj('gift'); o.own = o.own || {}; return hqNum(o.own[k]); }
@@ -15383,62 +15385,63 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
   /* ══ ⑤ 💼 전담 AI 비서 30명 ══════════════════════════════════════════════ */
   var SEC = [
-    { id: 'f1', nm: '서지안', role: '도회적 시크 수석 비서', sex: 'f', pers: '시크 · 완벽주의', taste: '☕ 커피,🖋️ 만년필,📚 책', abil: '문서·일정 +12%', price: 9500, pay: 32 },
-    { id: 'f2', nm: '한유리', role: '따뜻한 스마트 안경 비서', sex: 'f', pers: '다정 · 꼼꼼', taste: '🍵 차,🪴 식물,📚 책', abil: '리서치 +10%', price: 7200, pay: 24 },
-    { id: 'f3', nm: '강나윤', role: '당찬 숏컷 퀀트 참모', sex: 'f', pers: '당찬 · 직설', taste: '🏃 러닝,🎧 음악,☕ 커피', abil: '데이터 +14%', price: 8800, pay: 30 },
-    { id: 'f4', nm: '윤세라', role: '엘레강스 VIP 컨시어지', sex: 'f', pers: '우아 · 눈치 빠름', taste: '🕯️ 향초,🥂 샴페인,✈️ 여행', abil: '접대 +12%', price: 9900, pay: 34 },
-    { id: 'f5', nm: '김하늘', role: '밝은 PR·CS 매니저', sex: 'f', pers: '밝음 · 친화', taste: '🍰 디저트,🎧 음악,✈️ 여행', abil: '고객 응대 +11%', price: 5600, pay: 18 },
-    { id: 'f6', nm: '오지현', role: '냉철한 리스크 분석관', sex: 'f', pers: '냉철 · 논리', taste: '📚 책,🍵 차,⌚ 시계', abil: '리스크 +13%', price: 8400, pay: 28 },
-    { id: 'f7', nm: '배수민', role: '야심찬 세일즈 디렉터', sex: 'f', pers: '야심 · 추진력', taste: '⌚ 시계,🥂 샴페인,🏃 러닝', abil: '영업 +12%', price: 7900, pay: 26 },
-    { id: 'f8', nm: '정미래', role: '든든한 총무 실무 매니저', sex: 'f', pers: '든든 · 살림꾼', taste: '🍰 디저트,🪴 식물,☕ 커피', abil: '운영 +10%', price: 4800, pay: 15 },
-    { id: 'm1', nm: '이재훈', role: '클래식 월가 젠틀맨', sex: 'm', pers: '신사 · 격식', taste: '⌚ 시계,🥂 샴페인,📚 책', abil: '시장 코멘트 +12%', price: 9200, pay: 31 },
-    { id: 'm2', nm: '박도현', role: '모던 테크 전략 비서', sex: 'm', pers: '논리 · 실용', taste: '🎧 음악,🏃 러닝,☕ 커피', abil: '자동화 +13%', price: 8100, pay: 27 },
-    { id: 'm3', nm: '최시우', role: '다정한 훈남 아나운서풍', sex: 'm', pers: '다정 · 유머', taste: '🎧 음악,☕ 커피,🍰 디저트', abil: '브리핑 +11%', price: 6400, pay: 20 },
-    { id: 'm4', nm: '강태오', role: '카리스마 베테랑 실장', sex: 'm', pers: '카리스마 · 결단', taste: '⌚ 시계,🥂 샴페인,🏃 러닝', abil: '협상 +12%', price: 9800, pay: 33 },
-    { id: 'm5', nm: '윤서준', role: '풋풋한 주니어 어시스턴트', sex: 'm', pers: '성실 · 배움', taste: '🍰 디저트,🎧 음악,🪴 식물', abil: '잡무 +8%', price: 3200, pay: 12 },
-    { id: 'm6', nm: '문하람', role: '댄디 크리에이티브 디렉터', sex: 'm', pers: '감각 · 즉흥', taste: '🖋️ 만년필,🕯️ 향초,📚 책', abil: '브랜딩 +11%', price: 6900, pay: 22 },
-    { id: 'm7', nm: '조태강', role: '강골 세일즈 총괄', sex: 'm', pers: '강골 · 밀어붙임', taste: '🏃 러닝,⌚ 시계,☕ 커피', abil: '영업 +13%', price: 8600, pay: 29 },
-    { id: 'm8', nm: '백현로', role: '원로 자문 고문', sex: 'm', pers: '원로 · 신중', taste: '🍵 차,📚 책,🕯️ 향초', abil: '조언 +12%', price: 8900, pay: 30 },
+    { id: 'f1', grade: 'A', nm: '서지안', role: '도회적 시크 수석 비서', sex: 'f', pers: '시크 · 완벽주의', taste: '☕ 커피,🖋️ 만년필,📚 책', abil: '문서·일정 +12%', price: 2900, pay: 15, buff: { profit: 0.6, loyal: 2 } },
+    { id: 'f2', grade: 'B', nm: '한유리', role: '따뜻한 스마트 안경 비서', sex: 'f', pers: '다정 · 꼼꼼', taste: '🍵 차,🪴 식물,📚 책', abil: '리서치 +9%', price: 2200, pay: 11, buff: { profit: 0.3, loyal: 1 } },
+    { id: 'f3', grade: 'A', nm: '강나윤', role: '당찬 숏컷 퀀트 참모', sex: 'f', pers: '당찬 · 직설', taste: '🏃 러닝,🎧 음악,☕ 커피', abil: '데이터 +11%', price: 2800, pay: 14, buff: { profit: 0.6, loyal: 2 } },
+    { id: 'f4', grade: 'S', nm: '윤세라', role: '엘레강스 VIP 컨시어지', sex: 'f', pers: '우아 · 눈치 빠름', taste: '🕯️ 향초,🥂 샴페인,✈️ 여행', abil: '접대 +14%', price: 3900, pay: 20, buff: { profit: 1.0, loyal: 3 } },
+    { id: 'f5', grade: 'B', nm: '김하늘', role: '밝은 PR·CS 매니저', sex: 'f', pers: '밝음 · 친화', taste: '🍰 디저트,🎧 음악,✈️ 여행', abil: '고객 응대 +9%', price: 1900, pay: 9, buff: { profit: 0.2, loyal: 1 } },
+    { id: 'f6', grade: 'A', nm: '오지현', role: '냉철한 리스크 분석관', sex: 'f', pers: '냉철 · 논리', taste: '📚 책,🍵 차,⌚ 시계', abil: '리스크 +11%', price: 2600, pay: 13, buff: { profit: 0.5, loyal: 2 } },
+    { id: 'f7', grade: 'A', nm: '배수민', role: '야심찬 세일즈 디렉터', sex: 'f', pers: '야심 · 추진력', taste: '⌚ 시계,🥂 샴페인,🏃 러닝', abil: '영업 +10%', price: 2400, pay: 12, buff: { profit: 0.5, loyal: 2 } },
+    { id: 'f8', grade: 'B', nm: '정미래', role: '든든한 총무 실무 매니저', sex: 'f', pers: '든든 · 살림꾼', taste: '🍰 디저트,🪴 식물,☕ 커피', abil: '운영 +8%', price: 1800, pay: 9, buff: { profit: 0.2, loyal: 1 } },
+    { id: 'm1', grade: 'S', nm: '이재훈', role: '클래식 월가 젠틀맨', sex: 'm', pers: '신사 · 격식', taste: '⌚ 시계,🥂 샴페인,📚 책', abil: '시장 코멘트 +13%', price: 3500, pay: 18, buff: { profit: 0.9, loyal: 3 } },
+    { id: 'm2', grade: 'A', nm: '박도현', role: '모던 테크 전략 비서', sex: 'm', pers: '논리 · 실용', taste: '🎧 음악,🏃 러닝,☕ 커피', abil: '자동화 +10%', price: 2500, pay: 12, buff: { profit: 0.5, loyal: 2 } },
+    { id: 'm3', grade: 'B', nm: '최시우', role: '다정한 훈남 아나운서풍', sex: 'm', pers: '다정 · 유머', taste: '🎧 음악,☕ 커피,🍰 디저트', abil: '브리핑 +9%', price: 2000, pay: 10, buff: { profit: 0.3, loyal: 1 } },
+    { id: 'm4', grade: 'S', nm: '강태오', role: '카리스마 베테랑 실장', sex: 'm', pers: '카리스마 · 결단', taste: '⌚ 시계,🥂 샴페인,🏃 러닝', abil: '협상 +13%', price: 3300, pay: 17, buff: { profit: 0.9, loyal: 3 } },
+    { id: 'm5', grade: 'B', nm: '윤서준', role: '풋풋한 주니어 어시스턴트', sex: 'm', pers: '성실 · 배움', taste: '🍰 디저트,🎧 음악,🪴 식물', abil: '잡무 +8%', price: 1600, pay: 8, buff: { profit: 0.2, loyal: 1 } },
+    { id: 'm6', grade: 'B', nm: '문하람', role: '댄디 크리에이티브 디렉터', sex: 'm', pers: '감각 · 즉흥', taste: '🖋️ 만년필,🕯️ 향초,📚 책', abil: '브랜딩 +9%', price: 2100, pay: 10, buff: { profit: 0.3, loyal: 1 } },
+    { id: 'm7', grade: 'A', nm: '조태강', role: '강골 세일즈 총괄', sex: 'm', pers: '강골 · 밀어붙임', taste: '🏃 러닝,⌚ 시계,☕ 커피', abil: '영업 +11%', price: 2700, pay: 13, buff: { profit: 0.6, loyal: 2 } },
+    { id: 'm8', grade: 'S', nm: '백현로', role: '원로 자문 고문', sex: 'm', pers: '원로 · 신중', taste: '🍵 차,📚 책,🕯️ 향초', abil: '조언 +14%', price: 3700, pay: 19, buff: { profit: 1.0, loyal: 3 } },
     /* ── 🌟 전설 스페셜 비서 8인 ① — 🖤 시크 스타일 3인 (SS · 2026-11-29 7차 승격) ──
        · 크롭 블레이저 + 실크 블라우스 + 하이웨이스트 미니스커트 · 단정한 오피스 룩
        · 전용 실사(assets/sec-style/) — 얼굴 256/512 · 전신 누끼(-full-transparent) · 확대용(-full)
-       · 스페셜 규격: 고용가 58,000~72,000 · 급여/일 112~134 · 수익 +2.6~4.0% · 충성 +6~12 */
+       · 스페셜 규격(8차): 고용가 28,700~43,200 · 급여/일 95~114 · 수익 +2.6~4.0% · 충성 +6~12
+       · 등급 피라미드 — 최정예 SS 6명(3.2~4.0) · 준정예 S 8명(2.6~3.1) */
     { id: 'st1', nm: '윤하린', role: '🌟 전설 · 시크 도회형 수석 비서', sex: 'f', pers: '시크 · 결단', taste: '☕ 커피,🕯️ 향초,📚 책',
-      abil: '문서·보고 +16%', price: 58000, pay: 112, grade: 'SS', style: 1, sp: 1, legend: 1, buff: { profit: 2.6, loyal: 8 },
+      abil: '문서·보고 +16%', price: 28700, pay: 95, grade: 'S', style: 1, sp: 1, legend: 1, buff: { profit: 2.6, loyal: 6 },
       say: '회장님, 결정만 내려 주세요. 나머지는 제가 정리해 두겠습니다.' },
     { id: 'st2', nm: '서아린', role: '🌟 전설 · 엘레강스 우아형 총괄 비서', sex: 'f', pers: '우아 · 정밀', taste: '🥂 샴페인,🪴 식물,✈️ 여행',
-      abil: '접대·의전 +17%', price: 62000, pay: 118, grade: 'SS', style: 2, sp: 1, legend: 1, buff: { profit: 3.0, loyal: 9 },
+      abil: '접대·의전 +17%', price: 30700, pay: 100, grade: 'S', style: 2, sp: 1, legend: 1, buff: { profit: 3.0, loyal: 7 },
       say: '오늘 손님은 제가 직접 모시겠습니다. 회장님은 자리에만 계세요.' },
     { id: 'st3', nm: '한시온', role: '🌟 전설 · 모던 시크 지능형 전략 비서', sex: 'f', pers: '논리 · 데이터', taste: '⌚ 시계,☕ 커피,🎧 음악',
-      abil: '전략·데이터 +18%', price: 66000, pay: 124, grade: 'SS', style: 3, sp: 1, legend: 1, buff: { profit: 3.4, loyal: 7 },
+      abil: '전략·데이터 +18%', price: 39600, pay: 105, grade: 'SS', style: 3, sp: 1, legend: 1, buff: { profit: 3.4, loyal: 10 },
       say: '숫자로 정리해 왔습니다. 오늘 결정에 필요한 건 이 세 줄입니다.' },
     /* ── 🌟 스페셜 비서 6인 (SS · 비서실장급 · 여 3 + 남 3 · 전용 실사 전신 누끼) ──
        · 월가 플로어 이상 사무실 + 회사 설립 후 해금 · 고용가·급여가 일반의 6~8배
        · 고유 버프: 팀 수익 + 친분도 충성 보너스 (furnProfit/furnLoyal 에 합산) */
-    { id: 'spf1', nm: '레이나', role: '로열 수석 비서실장', sex: 'f', pers: '품위 · 완벽', taste: '🕯️ 향초,🥂 샴페인,📚 책', abil: '전방위 보좌 +18%', price: 62000, pay: 118, grade: 'SS', sp: 1, buff: { profit: 3.0, loyal: 9 } },
-    { id: 'spf2', nm: '이서아', role: '럭셔리 패밀리오피스 총괄 비서', sex: 'f', pers: '온화 · 정밀', taste: '🪴 식물,🍵 차,✈️ 여행', abil: '자산배분 보좌 +17%', price: 58000, pay: 112, grade: 'SS', sp: 1, buff: { profit: 2.6, loyal: 10 } },
-    { id: 'spf3', nm: '엘린 박', role: '글로벌 M&A 전담 비서', sex: 'f', pers: '냉철 · 협상', taste: '🥂 샴페인,⌚ 시계,📚 책', abil: '딜 협상 +18%', price: 64000, pay: 122, grade: 'SS', sp: 1, buff: { profit: 3.4, loyal: 7 } },
-    { id: 'spm1', nm: '세바스찬', role: '황실 집사 스타일 수석 실장', sex: 'm', pers: '격식 · 헌신', taste: '🍵 차,🖋️ 만년필,📚 책', abil: '집무·의전 +18%', price: 61000, pay: 116, grade: 'SS', sp: 1, buff: { profit: 2.8, loyal: 12 } },
-    { id: 'spm2', nm: '한도경', role: '하이엔드 퀀트 비서실장', sex: 'm', pers: '논리 · 데이터', taste: '⌨️ 키보드,☕ 커피,🎧 음악', abil: '퀀트 리서치 +19%', price: 72000, pay: 134, grade: 'SS', sp: 1, buff: { profit: 4.0, loyal: 6 } },
-    { id: 'spm3', nm: '노아 김', role: '시크 VIP 컨시어지', sex: 'm', pers: '시크 · 눈치', taste: '✈️ 여행,⌚ 시계,🥂 샴페인', abil: 'VIP 응대 +17%', price: 68000, pay: 126, grade: 'SS', sp: 1, buff: { profit: 3.2, loyal: 8 } },
+    { id: 'spf1', nm: '레이나', role: '로열 수석 비서실장', sex: 'f', pers: '품위 · 완벽', taste: '🕯️ 향초,🥂 샴페인,📚 책', abil: '전방위 보좌 +18%', price: 30700, pay: 100, grade: 'S', sp: 1, buff: { profit: 3.0, loyal: 7 } },
+    { id: 'spf2', nm: '이서아', role: '럭셔리 패밀리오피스 총괄 비서', sex: 'f', pers: '온화 · 정밀', taste: '🪴 식물,🍵 차,✈️ 여행', abil: '자산배분 보좌 +17%', price: 28700, pay: 95, grade: 'S', sp: 1, buff: { profit: 2.6, loyal: 7 } },
+    { id: 'spf3', nm: '엘린 박', role: '글로벌 M&A 전담 비서', sex: 'f', pers: '냉철 · 협상', taste: '🥂 샴페인,⌚ 시계,📚 책', abil: '딜 협상 +18%', price: 38400, pay: 104, grade: 'SS', sp: 1, buff: { profit: 3.4, loyal: 9 } },
+    { id: 'spm1', nm: '세바스찬', role: '황실 집사 스타일 수석 실장', sex: 'm', pers: '격식 · 헌신', taste: '🍵 차,🖋️ 만년필,📚 책', abil: '집무·의전 +18%', price: 30200, pay: 99, grade: 'S', sp: 1, buff: { profit: 2.8, loyal: 8 } },
+    { id: 'spm2', nm: '한도경', role: '하이엔드 퀀트 비서실장', sex: 'm', pers: '논리 · 데이터', taste: '⌨️ 키보드,☕ 커피,🎧 음악', abil: '퀀트 리서치 +19%', price: 43200, pay: 114, grade: 'SS', sp: 1, buff: { profit: 4.0, loyal: 12 } },
+    { id: 'spm3', nm: '노아 김', role: '시크 VIP 컨시어지', sex: 'm', pers: '시크 · 눈치', taste: '✈️ 여행,⌚ 시계,🥂 샴페인', abil: 'VIP 응대 +17%', price: 40800, pay: 107, grade: 'SS', sp: 1, buff: { profit: 3.2, loyal: 9 } },
     /* ── 🌟 전설 스페셜 비서 8인 ② — 💗 셀럽 스타일 5인 (SS · 2026-11-29 7차 신규) ──
        · f4 카멜 테일러드 / f5 버건디 시크 / m1 네이비 쓰리피스 / m2 차콜 터틀넥 / m3 베이지 금테 안경
        · 전용 실사(assets/sec-style2/) — 상점 카드 256 · 확대 512/full · 비서실 누끼(full-transparent)
-       · 전설 규격: 고용가 58,000~72,000 · 급여/일 112~134 · 수익 +2.6~4.0% · 충성 +6~12 · 해금 = 회사 설립 + 월가 플로어 이상 사무실 */
+       · 전설 규격(8차): 고용가 28,700~43,200 · 급여/일 95~114 · 수익 +2.6~4.0% · 충성 +6~12 · 해금 = 회사 설립 + 월가 플로어 이상 사무실 */
     { id: 's2f4', nm: '류가은', role: '🌟 전설 · 카멜 테일러드 의전 비서', sex: 'f', pers: '우아 · 세심', taste: '🕯️ 향초,☕ 커피,✈️ 여행',
-      abil: '의전·스케줄 +18%', price: 59000, pay: 113, grade: 'SS', sp: 1, legend: 1, img: 'sec-style2/sec-style2-f4', buff: { profit: 2.7, loyal: 9 },
+      abil: '의전·스케줄 +18%', price: 29200, pay: 96, grade: 'S', sp: 1, legend: 1, img: 'sec-style2/sec-style2-f4', buff: { profit: 2.7, loyal: 6 },
       say: '카멜 한 벌이면 충분합니다. 오늘 일정은 제가 이미 정리해 두었습니다.' },
     { id: 's2f5', nm: '차예린', role: '🌟 전설 · 버건디 시크 총괄 비서', sex: 'f', pers: '단호 · 눈치', taste: '🥂 샴페인,🍰 디저트,⌚ 시계',
-      abil: '총괄·조율 +19%', price: 63000, pay: 119, grade: 'SS', sp: 1, legend: 1, img: 'sec-style2/sec-style2-f5', buff: { profit: 3.1, loyal: 10 },
+      abil: '총괄·조율 +19%', price: 31300, pay: 101, grade: 'S', sp: 1, legend: 1, img: 'sec-style2/sec-style2-f5', buff: { profit: 3.1, loyal: 8 },
       say: '버건디는 결론의 색입니다. 회장님 답은 제가 먼저 준비해 두겠습니다.' },
     { id: 's2m1', nm: '차도윤', role: '🌟 전설 · 네이비 쓰리피스 댄디 비서', sex: 'm', pers: '정통 · 예의', taste: '⌚ 시계,🖋️ 만년필,🍵 차',
-      abil: '의전·비서실 통솔 +19%', price: 60000, pay: 114, grade: 'SS', sp: 1, legend: 1, img: 'sec-style2/sec-style2-m1', buff: { profit: 2.8, loyal: 11 },
+      abil: '의전·비서실 통솔 +19%', price: 29700, pay: 97, grade: 'S', sp: 1, legend: 1, img: 'sec-style2/sec-style2-m1', buff: { profit: 2.8, loyal: 8 },
       say: '쓰리피스는 예의입니다. 회장님 자리를 흐트러뜨리지 않겠습니다.' },
     { id: 's2m2', nm: '유건우', role: '🌟 전설 · 차콜 터틀넥 시크 비서', sex: 'm', pers: '시크 · 직감', taste: '🎧 음악,☕ 커피,🏃 러닝',
-      abil: '야간 리스크 모니터링 +18%', price: 65000, pay: 121, grade: 'SS', sp: 1, legend: 1, img: 'sec-style2/sec-style2-m2', buff: { profit: 3.3, loyal: 7 },
+      abil: '야간 리스크 모니터링 +18%', price: 39000, pay: 103, grade: 'SS', sp: 1, legend: 1, img: 'sec-style2/sec-style2-m2', buff: { profit: 3.3, loyal: 10 },
       say: '조용한 밤에 큰 손실이 옵니다. 제가 밤을 지키겠습니다.' },
     { id: 's2m3', nm: '노윤재', role: '🌟 전설 · 금테 안경 지적 비서', sex: 'm', pers: '지적 · 온기', taste: '📚 책,🍵 차,🪴 식물',
-      abil: '리서치·보고서 +20%', price: 72000, pay: 134, grade: 'SS', sp: 1, legend: 1, img: 'sec-style2/sec-style2-m3', buff: { profit: 4.0, loyal: 6 },
+      abil: '리서치·보고서 +20%', price: 43200, pay: 114, grade: 'SS', sp: 1, legend: 1, img: 'sec-style2/sec-style2-m3', buff: { profit: 4.0, loyal: 11 },
       say: '한 장으로 정리했습니다. 근거는 뒤에 붙여 두었습니다.' }
   ];
   function secInfo(id) { for (var i = 0; i < SEC.length; i++) if (SEC[i].id === id) return SEC[i]; return null; }
@@ -15619,6 +15622,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + ck5OwnStripHTML(['mall'], '👗 보유 의상·소품')
       + '<p class="m5-note" data-ck5-buff>📈 비서 · 아이템 버프 — 수익 +' + ck5Profit() + '% · 충성 +' + ck5Loyal() + '%</p>'
       + '<div class="quote-b"><button type="button" class="alt" data-gift-open="sec:' + esc(s.nm) + ':' + esc(s.taste) + '">🎁 선물 주기</button>'
+      + '<button type="button" class="alt" data-fit-open="mall:' + (SEC_MALL[0] ? SEC_MALL[0].k : '') + '">👗 피팅룸</button>'
       + '<button type="button" class="ghost" data-room-open="shop">🛍️ 비서 전용 몰</button>'
       + '<button type="button" class="ghost" data-sec-replace="1">🔁 비서 교체</button>'
       + '<button type="button" class="ghost" data-sec-fire="1">계약 종료</button></div>'
@@ -15700,35 +15704,35 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
   /* ══ ⑥ 🎯 최고경력 전략 고문 16명 ════════════════════════════════════════ */
   var ADV = [
-    { id: 'f1', nm: '샤론 리', role: '전직 헤지펀드 CIO', field: '멀티전략', buff: { profit: 2.5 }, pers: '냉정 · 승부사', taste: '🥂 샴페인,⌚ 시계,📚 책', price: 24000 },
-    { id: 'f2', nm: '에밀리 박', role: '매크로 석학', field: '매크로', buff: { profit: 2.0 }, pers: '학구 · 신중', taste: '📚 책,🍵 차,🕯️ 향초', price: 21000 },
-    { id: 'f3', nm: '정하린', role: '리스크 총괄', field: '리스크', buff: { profit: 1.5, loyal: 3 }, pers: '엄격 · 원칙', taste: '📚 책,⌚ 시계,🏃 러닝', price: 20000 },
-    { id: 'f4', nm: '한서윤', role: '중앙은행 출신 총재', field: '금리·통화', buff: { profit: 2.0 }, pers: '중후 · 느긋', taste: '🍵 차,🖋️ 만년필,📚 책', price: 23000 },
-    { id: 'f5', nm: '최유진', role: '차트 거장', field: '차트·파동', buff: { profit: 2.8 }, pers: '직관 · 과묵', taste: '☕ 커피,🕯️ 향초,🎧 음악', price: 19000 },
-    { id: 'f6', nm: '윤미소', role: '아시아 시장 총괄', field: '아시아', buff: { profit: 2.2 }, pers: '유연 · 네트워크', taste: '✈️ 여행,🍰 디저트,🥂 샴페인', price: 18000 },
-    { id: 'f7', nm: '김나영', role: '퀀트 리서치 총괄', field: '퀀트', buff: { profit: 2.6 }, pers: '정밀 · 데이터', taste: '🎧 음악,⌨️ 키보드,☕ 커피', price: 22000 },
-    { id: 'f8', nm: '이수경', role: '패밀리오피스 대표', field: '자산배분', buff: { profit: 1.8, loyal: 2 }, pers: '온화 · 장기', taste: '🪴 식물,🍵 차,📚 책', price: 20000 },
-    { id: 'm1', nm: '박정혁', role: 'IB 부회장 출신', field: '딜·M&A', buff: { profit: 2.4 }, pers: '협상가', taste: '🥂 샴페인,⌚ 시계,✈️ 여행', price: 23500 },
-    { id: 'm2', nm: '조성민', role: '헤지펀드 창업자', field: '롱숏', buff: { profit: 2.9 }, pers: '공격 · 카리스마', taste: '🏃 러닝,⌚ 시계,🥂 샴페인', price: 24500 },
-    { id: 'm3', nm: '문재현', role: '글로벌 매크로 전략가', field: '환율·원자재', buff: { profit: 2.1 }, pers: '논리 · 냉철', taste: '📚 책,☕ 커피,🎧 음악', price: 21500 },
-    { id: 'm4', nm: '서동하', role: '채권 거장', field: '채권', buff: { profit: 1.7, loyal: 2 }, pers: '보수 · 안정', taste: '🍵 차,🖋️ 만년필,🕯️ 향초', price: 19500 },
-    { id: 'm5', nm: '강태준', role: '아시아 퀀트 고문', field: '퀀트·통계', buff: { profit: 2.3 }, pers: '꼼꼼 · 조용', taste: '⌨️ 키보드,☕ 커피,🎧 음악', price: 20500 },
-    { id: 'm6', nm: '임재원', role: '리스크 위원장', field: '리스크', buff: { profit: 1.4, loyal: 4 }, pers: '무뚝뚝 · 신중', taste: '📚 책,🏃 러닝,🍵 차', price: 18500 },
-    { id: 'm7', nm: '하준호', role: '테크 섹터 거장', field: '테크', buff: { profit: 3.0 }, pers: '열정 · 낙관', taste: '🎧 음악,⌨️ 키보드,✈️ 여행', price: 25000 },
-    { id: 'm8', nm: '윤재혁', role: '연준 출신 정책 고문', field: '정책·금리', buff: { profit: 1.9, loyal: 2 }, pers: '원로 · 신중', taste: '🍵 차,🖋️ 만년필,📚 책', price: 22500 },
+    { id: 'f1', grade: 'S', nm: '샤론 리', role: '전직 헤지펀드 CIO', field: '멀티전략', buff: { profit: 2.5, loyal: 3, def: 2 }, pers: '냉정 · 승부사', taste: '🥂 샴페인,⌚ 시계,📚 책', price: 5300},
+    { id: 'f2', grade: 'A', nm: '에밀리 박', role: '매크로 석학', field: '매크로', buff: { profit: 2.0, loyal: 2, def: 1 }, pers: '학구 · 신중', taste: '📚 책,🍵 차,🕯️ 향초', price: 4000},
+    { id: 'f3', grade: 'B', nm: '정하린', role: '리스크 총괄', field: '리스크', buff: { profit: 1.5, loyal: 1 }, pers: '엄격 · 원칙', taste: '📚 책,⌚ 시계,🏃 러닝', price: 3200},
+    { id: 'f4', grade: 'A', nm: '한서윤', role: '중앙은행 출신 총재', field: '금리·통화', buff: { profit: 2.0, loyal: 2, def: 1 }, pers: '중후 · 느긋', taste: '🍵 차,🖋️ 만년필,📚 책', price: 4200},
+    { id: 'f5', grade: 'S', nm: '최유진', role: '차트 거장', field: '차트·파동', buff: { profit: 2.8, loyal: 3, def: 2 }, pers: '직관 · 과묵', taste: '☕ 커피,🕯️ 향초,🎧 음악', price: 5900},
+    { id: 'f6', grade: 'A', nm: '윤미소', role: '아시아 시장 총괄', field: '아시아', buff: { profit: 2.2, loyal: 2, def: 1 }, pers: '유연 · 네트워크', taste: '✈️ 여행,🍰 디저트,🥂 샴페인', price: 4600},
+    { id: 'f7', grade: 'S', nm: '김나영', role: '퀀트 리서치 총괄', field: '퀀트', buff: { profit: 2.6, loyal: 3, def: 2 }, pers: '정밀 · 데이터', taste: '🎧 음악,⌨️ 키보드,☕ 커피', price: 5600},
+    { id: 'f8', grade: 'B', nm: '이수경', role: '패밀리오피스 대표', field: '자산배분', buff: { profit: 1.8, loyal: 1 }, pers: '온화 · 장기', taste: '🪴 식물,🍵 차,📚 책', price: 3600},
+    { id: 'm1', grade: 'S', nm: '박정혁', role: 'IB 부회장 출신', field: '딜·M&A', buff: { profit: 2.4, loyal: 3, def: 2 }, pers: '협상가', taste: '🥂 샴페인,⌚ 시계,✈️ 여행', price: 5000},
+    { id: 'm2', grade: 'S', nm: '조성민', role: '헤지펀드 창업자', field: '롱숏', buff: { profit: 2.9, loyal: 3, def: 2 }, pers: '공격 · 카리스마', taste: '🏃 러닝,⌚ 시계,🥂 샴페인', price: 6200},
+    { id: 'm3', grade: 'A', nm: '문재현', role: '글로벌 매크로 전략가', field: '환율·원자재', buff: { profit: 2.1, loyal: 2, def: 1 }, pers: '논리 · 냉철', taste: '📚 책,☕ 커피,🎧 음악', price: 4400},
+    { id: 'm4', grade: 'B', nm: '서동하', role: '채권 거장', field: '채권', buff: { profit: 1.7, loyal: 1 }, pers: '보수 · 안정', taste: '🍵 차,🖋️ 만년필,🕯️ 향초', price: 3400},
+    { id: 'm5', grade: 'A', nm: '강태준', role: '아시아 퀀트 고문', field: '퀀트·통계', buff: { profit: 2.3, loyal: 2, def: 1 }, pers: '꼼꼼 · 조용', taste: '⌨️ 키보드,☕ 커피,🎧 음악', price: 4800},
+    { id: 'm6', grade: 'B', nm: '임재원', role: '리스크 위원장', field: '리스크', buff: { profit: 1.4, loyal: 1 }, pers: '무뚝뚝 · 신중', taste: '📚 책,🏃 러닝,🍵 차', price: 3000},
+    { id: 'm7', grade: 'S', nm: '하준호', role: '테크 섹터 거장', field: '테크', buff: { profit: 3.0, loyal: 3, def: 2 }, pers: '열정 · 낙관', taste: '🎧 음악,⌨️ 키보드,✈️ 여행', price: 6500},
+    { id: 'm8', grade: 'B', nm: '윤재혁', role: '연준 출신 정책 고문', field: '정책·금리', buff: { profit: 1.9, loyal: 1 }, pers: '원로 · 신중', taste: '🍵 차,🖋️ 만년필,📚 책', price: 3800},
     /* ── 🌟 스페셜 레전드 고문 10인 (SS) — 워런 버핏 ~ 벤저민 그레이엄 스타일 오마주
        · 실존 인물의 이름·상표는 쓰지 않은 오마주 캐릭터(clean) · 정원과 별도 SS 자리
        · 고유 버프 profit(복리) / def(방어 — 은행 대출금리 감면) / loyal(충성) */
-    { id: 'sp1', nm: '워런 오크하트', role: '오마하의 가치 현인', field: '가치·복리', buff: { profit: 8.0, loyal: 6, def: 4 }, pers: '느긋 · 통찰', taste: '🍵 차,📚 책,🍰 디저트', price: 120000, grade: 'SS', sp: 1, say: '가격은 당신이 지불하는 것이고, 가치는 당신이 얻는 것입니다.' },
-    { id: 'sp2', nm: '피터 린치우드', role: '텐배거 성장주 마스터', field: '성장주', buff: { profit: 9.0, loyal: 3 }, pers: '유쾌 · 탐구', taste: '☕ 커피,📚 책,🏃 러닝', price: 95000, grade: 'SS', sp: 1, say: '아는 것에 투자하십시오. 주방에서 보는 브랜드가 답일 때가 많습니다.' },
-    { id: 'sp3', nm: '레이 몬테로', role: '올웨더 매크로 거장', field: '매크로', buff: { profit: 6.0, loyal: 5, def: 8 }, pers: '원칙 · 냉정', taste: '🍵 차,🕯️ 향초,📚 책', price: 110000, grade: 'SS', sp: 1, say: '어떤 계절이 와도 무너지지 않는 배분이 복리의 시작입니다.' },
-    { id: 'sp4', nm: '사이먼 메드록', role: '수리 퀀트의 제왕', field: '퀀트', buff: { profit: 9.0, loyal: 2, def: 2 }, pers: '과묵 · 정밀', taste: '⌨️ 키보드,☕ 커피,🎧 음악', price: 135000, grade: 'SS', sp: 1, say: '감정은 노이즈입니다. 신호만 남기면 됩니다.' },
-    { id: 'sp5', nm: '캐서린 우드리', role: 'AI 혁신 성장 여왕', field: 'AI·혁신', buff: { profit: 10.0, loyal: 4 }, pers: '열정 · 낙관', taste: '🎧 음악,✈️ 여행,⌨️ 키보드', price: 140000, grade: 'SS', sp: 1, say: '혁신은 짧게 틀리고 길게 맞히는 게임입니다.' },
-    { id: 'sp6', nm: '찰리 멍크턴', role: '다학제 역발상 현인', field: '역발상', buff: { profit: 7.0, loyal: 6, def: 6 }, pers: '위트 · 박학', taste: '📚 책,🖋️ 만년필,🍵 차', price: 105000, grade: 'SS', sp: 1, say: '거꾸로 뒤집어 보면 대부분의 답이 보입니다.' },
-    { id: 'sp7', nm: '폴 튜더슨', role: '추세 피라미딩 전설', field: '추세·스윙', buff: { profit: 9.0, loyal: 3, def: 3 }, pers: '과감 · 규율', taste: '🏃 러닝,⌚ 시계,☕ 커피', price: 100000, grade: 'SS', sp: 1, say: '추세는 친구입니다. 다만 손절은 더 좋은 친구입니다.' },
-    { id: 'sp8', nm: '조지 소렐', role: '글로벌 매크로 승부사', field: '글로벌 매크로', buff: { profit: 8.0, loyal: 4, def: 5 }, pers: '냉철 · 승부', taste: '🥂 샴페인,✈️ 여행,📚 책', price: 125000, grade: 'SS', sp: 1, say: '틀렸을 때 빨리 아는 것이 맞았을 때보다 큰 자산입니다.' },
-    { id: 'sp9', nm: '윌 애크랜드', role: '유동성 집중 베팅 천재', field: '집중 투자', buff: { profit: 9.0, loyal: 5, def: 2 }, pers: '직관 · 밀어붙임', taste: '☕ 커피,⌚ 시계,🏃 러닝', price: 115000, grade: 'SS', sp: 1, say: '확신이 설 때만, 그러나 확신이 서면 크게.' },
-    { id: 'sp10', nm: '벤자민 그레이브스', role: '안전마진 가치투자의 아버지', field: '안전마진', buff: { profit: 5.0, loyal: 6, def: 12 }, pers: '신중 · 원칙', taste: '📚 책,🍵 차,🖋️ 만년필', price: 150000, grade: 'SS', sp: 1, say: '안전마진은 겁쟁이의 방패가 아니라 현인의 계산입니다.' }
+    { id: 'sp1', nm: '워런 오크하트', role: '오마하의 가치 현인', field: '가치·복리', buff: { profit: 8.0, loyal: 4, def: 3 }, pers: '느긋 · 통찰', taste: '🍵 차,📚 책,🍰 디저트', price: 72000, grade: 'S', sp: 1, say: '가격은 당신이 지불하는 것이고, 가치는 당신이 얻는 것입니다.' },
+    { id: 'sp2', nm: '피터 린치우드', role: '텐배거 성장주 마스터', field: '성장주', buff: { profit: 9.0, loyal: 5, def: 5 }, pers: '유쾌 · 탐구', taste: '☕ 커피,📚 책,🏃 러닝', price: 80000, grade: 'SS', sp: 1, say: '아는 것에 투자하십시오. 주방에서 보는 브랜드가 답일 때가 많습니다.' },
+    { id: 'sp3', nm: '레이 몬테로', role: '올웨더 매크로 거장', field: '매크로', buff: { profit: 6.0, loyal: 3, def: 3 }, pers: '원칙 · 냉정', taste: '🍵 차,🕯️ 향초,📚 책', price: 62000, grade: 'S', sp: 1, say: '어떤 계절이 와도 무너지지 않는 배분이 복리의 시작입니다.' },
+    { id: 'sp4', nm: '사이먼 메드록', role: '수리 퀀트의 제왕', field: '퀀트', buff: { profit: 9.0, loyal: 5, def: 5 }, pers: '과묵 · 정밀', taste: '⌨️ 키보드,☕ 커피,🎧 음악', price: 84000, grade: 'SS', sp: 1, say: '감정은 노이즈입니다. 신호만 남기면 됩니다.' },
+    { id: 'sp5', nm: '캐서린 우드리', role: 'AI 혁신 성장 여왕', field: 'AI·혁신', buff: { profit: 10.0, loyal: 6, def: 8 }, pers: '열정 · 낙관', taste: '🎧 음악,✈️ 여행,⌨️ 키보드', price: 92000, grade: 'SS', sp: 1, say: '혁신은 짧게 틀리고 길게 맞히는 게임입니다.' },
+    { id: 'sp6', nm: '찰리 멍크턴', role: '다학제 역발상 현인', field: '역발상', buff: { profit: 7.0, loyal: 4, def: 3 }, pers: '위트 · 박학', taste: '📚 책,🖋️ 만년필,🍵 차', price: 66000, grade: 'S', sp: 1, say: '거꾸로 뒤집어 보면 대부분의 답이 보입니다.' },
+    { id: 'sp7', nm: '폴 튜더슨', role: '추세 피라미딩 전설', field: '추세·스윙', buff: { profit: 9.0, loyal: 5, def: 6 }, pers: '과감 · 규율', taste: '🏃 러닝,⌚ 시계,☕ 커피', price: 86000, grade: 'SS', sp: 1, say: '추세는 친구입니다. 다만 손절은 더 좋은 친구입니다.' },
+    { id: 'sp8', nm: '조지 소렐', role: '글로벌 매크로 승부사', field: '글로벌 매크로', buff: { profit: 8.0, loyal: 3, def: 2 }, pers: '냉철 · 승부', taste: '🥂 샴페인,✈️ 여행,📚 책', price: 75000, grade: 'S', sp: 1, say: '틀렸을 때 빨리 아는 것이 맞았을 때보다 큰 자산입니다.' },
+    { id: 'sp9', nm: '윌 애크랜드', role: '유동성 집중 베팅 천재', field: '집중 투자', buff: { profit: 9.0, loyal: 6, def: 6 }, pers: '직관 · 밀어붙임', taste: '☕ 커피,⌚ 시계,🏃 러닝', price: 88000, grade: 'SS', sp: 1, say: '확신이 설 때만, 그러나 확신이 서면 크게.' },
+    { id: 'sp10', nm: '벤자민 그레이브스', role: '안전마진 가치투자의 아버지', field: '안전마진', buff: { profit: 5.0, loyal: 4, def: 4 }, pers: '신중 · 원칙', taste: '📚 책,🍵 차,🖋️ 만년필', price: 60000, grade: 'S', sp: 1, say: '안전마진은 겁쟁이의 방패가 아니라 현인의 계산입니다.' }
   ];
   function advInfo(id) { for (var i = 0; i < ADV.length; i++) if (ADV[i].id === id) return ADV[i]; return null; }
   function advState() {
@@ -15853,7 +15857,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (advSel >= list.length) advSel = 0;
     var figs = list.map(function (a, i) {
       return '<button type="button" class="adv-fig' + (i === advSel ? ' on' : '') + '" data-adv-fig="' + i + '" style="left:' + advSeat(i) + '%" title="' + esc(a.nm + ' · ' + a.role) + '">'
-        + '<img alt="' + esc(a.nm) + '" src="' + advFull(a.id) + '"><span>' + esc(a.nm) + '</span></button>';
+        + '<img alt="' + esc(a.nm) + '" src="' + advFull(a.id) + '"><span>' + esc(a.nm)
+        + (advGrade(a) === 'SS' || advGrade(a) === 'S' ? ' ' + gradeBadge(advGrade(a)) : '') + '</span></button>';
     }).join('');
     var a = list[advSel];
     var rel = hqNum(advState().rel[a.nm]);
@@ -15864,6 +15869,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '<p>고유 버프 ' + esc(advBuffText(a)) + ' · 친분도 ' + Math.round(rel) + '/100 · 취향 ' + esc(a.taste) + '</p></div></div>'
       + '<div class="quote-b"><button type="button" class="alt" data-ck5zoom="adv:' + a.id + '">🔍 전신 · 상세</button>'
       + '<button type="button" class="alt" data-gift-open="adv:' + esc(a.nm) + ':' + esc(a.taste) + '">🎁 선물</button>'
+      + '<button type="button" class="alt" data-fit-open="advroom:' + (ROOM_ADV[0] ? ROOM_ADV[0].k : '') + '">👗 소품 피팅</button>'
       + '<button type="button" class="ghost" data-adv-fire="' + a.id + '">계약 종료</button>'
       + '<button type="button" class="ghost" data-room-open="shop">＋ 고문 더 영입 (' + list.length + '/' + advCap() + ')</button></div>'
       + (fur ? '<div class="roomfurn-strip">' + fur + '</div>' : '')
@@ -16050,16 +16056,16 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
   /* ══ ⑦ 🪴 비서실·전략실 인테리어 소품 ═══════════════════════════════════ */
   var ROOM_SEC = [
-    { k: 'sec_coffee', em: '☕', nm: '시그니처 커피 머신', price: 480, rel: 6, note: '비서 친분도 +6' },
-    { k: 'sec_flower', em: '🌸', nm: '계절 꽃 장식', price: 320, rel: 4, note: '비서 친분도 +4' },
-    { k: 'sec_photo', em: '🖼️', nm: '함께 찍은 액자', price: 700, rel: 8, note: '비서 친분도 +8 · 충성 +1%' },
-    { k: 'sec_lamp', em: '💡', nm: '따뜻한 스탠드 램프', price: 260, rel: 3, note: '비서 친분도 +3' }
+    { k: 'sec_coffee', em: '☕', nm: '시그니처 커피 머신', price: 220, rel: 12, note: '비서 친분도 +12' },
+    { k: 'sec_flower', em: '🌸', nm: '계절 꽃 장식', price: 145, rel: 8, note: '비서 친분도 +8' },
+    { k: 'sec_photo', em: '🖼️', nm: '함께 찍은 액자', price: 320, rel: 16, note: '비서 친분도 +16 · 충성 +2%' },
+    { k: 'sec_lamp', em: '💡', nm: '따뜻한 스탠드 램프', price: 120, rel: 6, note: '비서 친분도 +6' }
   ];
   var ROOM_ADV = [
-    { k: 'adv_map', em: '🗺️', nm: '세계시장 지도', price: 900, profit: 1.0, note: '고문 수익 버프 +1.0%' },
-    { k: 'adv_ticker', em: '📊', nm: '홀로그램 티커 월', price: 1600, profit: 1.5, note: '고문 수익 버프 +1.5%' },
-    { k: 'adv_chess', em: '♟️', nm: '핸드메이드 체스 세트', price: 1200, profit: 1.0, loyal: 2, note: '수익 +1.0% · 충성 +2%' },
-    { k: 'adv_globe', em: '🌐', nm: '글로벌 스크린 월', price: 2200, profit: 1.8, note: '고문 수익 버프 +1.8%' }
+    { k: 'adv_map', em: '🗺️', nm: '세계시장 지도', price: 410, profit: 2.0, note: '고문 수익 버프 +2.0%' },
+    { k: 'adv_ticker', em: '📊', nm: '홀로그램 티커 월', price: 720, profit: 3.0, note: '고문 수익 버프 +3.0%' },
+    { k: 'adv_chess', em: '♟️', nm: '핸드메이드 체스 세트', price: 540, profit: 2.0, loyal: 4, note: '수익 +2.0% · 충성 +4%' },
+    { k: 'adv_globe', em: '🌐', nm: '글로벌 스크린 월', price: 990, profit: 3.6, note: '고문 수익 버프 +3.6%' }
   ];
   function roomItemInfo(k) {
     var all = ROOM_SEC.concat(ROOM_ADV);
@@ -16118,7 +16124,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   /* ══ 상점 섹션 (선물 · 비서 16 · 고문 16) ═════════════════════════════════ */
   function secShopHTML() {
     var st = secState(), cur = mySec();
-    return '<div class="ins-act" style="margin-bottom:6px"><b>💼 전담 AI 비서 30명</b> <em>일반 16명 B·A·S + 🌟 전설 스페셜 8명 SS + 스페셜 6명 SS · 회사당 1명</em>'
+    return '<div class="ins-act" style="margin-bottom:6px"><b>💼 전담 AI 비서 30명</b> <em>B 6 · A 6 · S 12 · SS 6 — 전설·스페셜은 최정예 SS 6명 · 준정예 S 8명 · 회사당 1명</em>'
       + (cur ? '<span class="ins-tag">현재 ' + esc(cur.nm) + '</span>' : '') + '</div>'
       + gradeLegendHTML()
       + '<div class="hstaff-grid">' + SEC.map(function (s) {
@@ -16136,7 +16142,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   }
   function advShopHTML() {
     var o = advState();
-    return '<div class="ins-act" style="margin-bottom:6px"><b>🎯 최고경력 전략 고문 26명</b> <em>일반 16명 B·A·S + 🌟 레전드 10명 SS · 정원 ' + advHired().filter(function (x) { return !x.sp; }).length + '/' + advCap() + '명 · 레전드 ' + spAdvHired().length + '/' + spAdvSlots() + '명</em></div>'
+    return '<div class="ins-act" style="margin-bottom:6px"><b>🎯 최고경력 전략 고문 26명</b> <em>B 5 · A 5 · S 11 · SS 5 — 레전드 10명 중 최정예 SS 5명 · 정원 ' + advHired().filter(function (x) { return !x.sp; }).length + '/' + advCap() + '명 · 레전드 ' + spAdvHired().length + '/' + spAdvSlots() + '명</em></div>'
       + gradeLegendHTML()
       + '<div class="hstaff-grid">' + ADV.map(function (a) {
         var own = o.list.indexOf(a.id) >= 0;
@@ -16893,14 +16899,14 @@ body{overscroll-behavior:none; touch-action:manipulation}
     line: '회장님, 오늘은 어떤 길을 달리고 싶으십니까. 차만큼은 정직하게 골라 드리겠습니다.'
   };
   var CARS = [
-    { id: 'car-1', nm: '국산 프리미엄 세단', tone: 'G90풍 · 하이글로스 블랙 · 크롬 그릴', price: 18000, hp: 375, zero: 6.1, top: 250, fuel: '9.4km/L', seat: '4인승', cls: '세단' },
-    { id: 'car-2', nm: '플래그십 럭셔리 SUV', tone: '에스컬레이드풍 · 박시 · 22인치', price: 26000, hp: 420, zero: 5.9, top: 210, fuel: '7.1km/L', seat: '7인승', cls: 'SUV' },
-    { id: 'car-3', nm: '전기 퍼포먼스 GT', tone: '타이칸풍 · 아이스블루 실버 · 패스트백', price: 32000, hp: 598, zero: 3.2, top: 260, fuel: '전비 4.2km/kWh', seat: '4인승', cls: '전기' },
-    { id: 'car-4', nm: '독일 하이엔드 스포츠 쿠페', tone: 'GT3풍 · GT 실버 · 스완넥 리어윙', price: 38000, hp: 510, zero: 3.4, top: 296, fuel: '7.8km/L', seat: '2인승', cls: '쿠페' },
-    { id: 'car-5', nm: '이탈리안 미드십 슈퍼카', tone: '로쏘 레드 · 미드십 V8', price: 62000, hp: 710, zero: 2.9, top: 330, fuel: '6.4km/L', seat: '2인승', cls: '슈퍼카' },
-    { id: 'car-6', nm: 'V12 플래그십 하이퍼카', tone: '매트 카본 + 골드 핀스트라이프', price: 85000, hp: 780, zero: 2.6, top: 350, fuel: '5.9km/L', seat: '2인승', cls: '하이퍼카' },
-    { id: 'car-7', nm: '브리티시 울트라 럭셔리 세단', tone: '미드나이트 사파이어 / 샴페인골드', price: 95000, hp: 571, zero: 4.5, top: 250, fuel: '8.2km/L', seat: '4인승', cls: '럭셔리' },
-    { id: 'car-8', nm: '한정판 하이퍼 로드스터', tone: '카본 블루 · 오픈 코크핏', price: 140000, hp: 1600, zero: 2.2, top: 420, fuel: '5.2km/L', seat: '2인승', cls: '한정판' }
+    { id: 'car-1', nm: '국산 프리미엄 세단', tone: 'G90풍 · 하이글로스 블랙 · 크롬 그릴', price: 5000, hp: 375, zero: 6.1, top: 250, fuel: '9.4km/L', seat: '4인승', cls: '세단' },
+    { id: 'car-2', nm: '플래그십 럭셔리 SUV', tone: '에스컬레이드풍 · 박시 · 22인치', price: 6600, hp: 420, zero: 5.9, top: 210, fuel: '7.1km/L', seat: '7인승', cls: 'SUV' },
+    { id: 'car-3', nm: '전기 퍼포먼스 GT', tone: '타이칸풍 · 아이스블루 실버 · 패스트백', price: 8400, hp: 598, zero: 3.2, top: 260, fuel: '전비 4.2km/kWh', seat: '4인승', cls: '전기' },
+    { id: 'car-4', nm: '독일 하이엔드 스포츠 쿠페', tone: 'GT3풍 · GT 실버 · 스완넥 리어윙', price: 10500, hp: 510, zero: 3.4, top: 296, fuel: '7.8km/L', seat: '2인승', cls: '쿠페' },
+    { id: 'car-5', nm: '이탈리안 미드십 슈퍼카', tone: '로쏘 레드 · 미드십 V8', price: 14000, hp: 710, zero: 2.9, top: 330, fuel: '6.4km/L', seat: '2인승', cls: '슈퍼카' },
+    { id: 'car-6', nm: 'V12 플래그십 하이퍼카', tone: '매트 카본 + 골드 핀스트라이프', price: 18000, hp: 780, zero: 2.6, top: 350, fuel: '5.9km/L', seat: '2인승', cls: '하이퍼카' },
+    { id: 'car-7', nm: '브리티시 울트라 럭셔리 세단', tone: '미드나이트 사파이어 / 샴페인골드', price: 24000, hp: 571, zero: 4.5, top: 250, fuel: '8.2km/L', seat: '4인승', cls: '럭셔리' },
+    { id: 'car-8', nm: '한정판 하이퍼 로드스터', tone: '카본 블루 · 오픈 코크핏', price: 34000, hp: 1600, zero: 2.2, top: 420, fuel: '5.2km/L', seat: '2인승', cls: '한정판' }
   ];
   /* 🎨 6차 — 옵션마다 **실제 게임 혜택**을 붙인다.
        · cha    = ✨ 매력 (차량 최고 옵션 기준 1회 합산)
@@ -16908,11 +16914,11 @@ body{overscroll-behavior:none; touch-action:manipulation}
        · scout  = 스카우트·연봉 협상 점수 보너스 */
   var CAR_COLORS = [
     { k: 'black', nm: '하이글로스 블랙', add: 0, hex: '#14181E', fx: 'none', cha: 0, resale: 0 },
-    { k: 'white', nm: '펄 화이트', add: 600, hex: '#EDF1F5', fx: 'brightness(2.5) saturate(.12) contrast(.94)', cha: 1, resale: 0.005 },
-    { k: 'silver', nm: '메탈릭 실버', add: 900, hex: '#B7C0C8', fx: 'brightness(2.0) saturate(.2) contrast(.96)', cha: 1, resale: 0.010 },
-    { k: 'blue', nm: '미드나이트 사파이어', add: 1500, hex: '#1C3C70', fx: 'brightness(1.7) sepia(.95) hue-rotate(178deg) saturate(3.2)', cha: 2, resale: 0.015 },
-    { k: 'red', nm: '로쏘 레드', add: 2400, hex: '#8E1220', fx: 'brightness(1.55) sepia(.9) hue-rotate(-32deg) saturate(3.6)', cha: 2, resale: 0.020 },
-    { k: 'gold', nm: '샴페인 골드', add: 3600, hex: '#B9A06A', fx: 'brightness(1.75) sepia(1) hue-rotate(-10deg) saturate(2.4)', cha: 3, resale: 0.030 }
+    { k: 'white', nm: '펄 화이트', add: 200, hex: '#EDF1F5', fx: 'brightness(2.5) saturate(.12) contrast(.94)', cha: 1, resale: 0.005 },
+    { k: 'silver', nm: '메탈릭 실버', add: 300, hex: '#B7C0C8', fx: 'brightness(2.0) saturate(.2) contrast(.96)', cha: 1, resale: 0.010 },
+    { k: 'blue', nm: '미드나이트 사파이어', add: 500, hex: '#1C3C70', fx: 'brightness(1.7) sepia(.95) hue-rotate(178deg) saturate(3.2)', cha: 2, resale: 0.015 },
+    { k: 'red', nm: '로쏘 레드', add: 800, hex: '#8E1220', fx: 'brightness(1.55) sepia(.9) hue-rotate(-32deg) saturate(3.6)', cha: 2, resale: 0.020 },
+    { k: 'gold', nm: '샴페인 골드', add: 1200, hex: '#B9A06A', fx: 'brightness(1.75) sepia(1) hue-rotate(-10deg) saturate(2.4)', cha: 3, resale: 0.030 }
   ];
   var CAR_TRIMS = [
     { k: 'std', nm: '스탠다드', pct: 0, note: '기본 시트 · 18인치 휠', cha: 0, resale: 0, scout: 0 },
@@ -17498,41 +17504,46 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
   /* ══ ⑤ 🛍️ 비서 전용 몰 · ⑥ 👑 대표 / 🧳 게스트 아이템 ════════════════════ */
   var SEC_MALL = [
-    { k: 'm_f1', em: '🧥', nm: '시크 네이비 수트', kind: '정장', slot: 'fit', sex: 'f', price: 1200, rel: 6, profit: 0.6, note: '도회적 시크 — 문서·일정 보좌 +' },
-    { k: 'm_f2', em: '👗', nm: '아이보리 H라인 원피스', kind: '원피스', slot: 'fit', sex: 'f', price: 1500, rel: 8, profit: 0.8, note: '부드러운 인상 — 접대·리서치 +' },
-    { k: 'm_f3', em: '🧥', nm: '샴페인 트위드 재킷', kind: '정장', slot: 'fit', sex: 'f', price: 1800, rel: 9, profit: 1.0, note: 'VIP 라운지 톤 — 접대 +' },
-    { k: 'm_m1', em: '🧥', nm: '차콜 3피스 수트', kind: '정장', slot: 'fit', sex: 'm', price: 1300, rel: 6, profit: 0.6, note: '클래식 젠틀맨 — 시장 코멘트 +' },
-    { k: 'm_m2', em: '🤵', nm: '미드나잇 턱시도', kind: '정장', slot: 'fit', sex: 'm', price: 2100, rel: 10, profit: 1.1, note: '만찬·협상 톤 — 협상 +' },
-    { k: 'm_m3', em: '🧶', nm: '캐시미어 니트 세트', kind: '정장', slot: 'fit', sex: 'm', price: 900, rel: 5, profit: 0.5, note: '편안한 실무 톤 — 잡무 +' },
-    { k: 'm_w1', em: '⌚', nm: '클래식 드레스 워치', kind: '시계', slot: 'watch', sex: 'u', price: 1600, rel: 7, profit: 0.7, note: '손목의 격 — 신뢰 +' },
-    { k: 'm_w2', em: '⌚', nm: '로즈골드 스퀘어 워치', kind: '시계', slot: 'watch', sex: 'u', price: 2600, rel: 10, profit: 1.0, note: 'VIP 응대 시계 — 접대 +' },
-    { k: 'm_w3', em: '⌚', nm: '문페이즈 크로노', kind: '시계', slot: 'watch', sex: 'u', price: 3400, rel: 12, profit: 1.3, note: '컬렉터 시계 — 데이터 +' },
-    { k: 'm_b1', em: '👜', nm: '블랙 레더 브리프케이스', kind: '가방', slot: 'bag', sex: 'u', price: 1400, rel: 6, profit: 0.5, note: '서류 완벽 정리 — 문서 +' },
-    { k: 'm_b2', em: '👝', nm: '스몰 토트백', kind: '가방', slot: 'bag', sex: 'f', price: 1900, rel: 8, profit: 0.7, note: '가벼운 외근 — 영업 +' },
-    { k: 'm_b3', em: '🧳', nm: '기내용 캐리어', kind: '가방', slot: 'bag', sex: 'u', price: 2200, rel: 9, profit: 0.8, note: '해외 출장 대응 — 여행 +' },
-    { k: 'm_a1', em: '🖋️', nm: '이니셜 만년필', kind: '소품', slot: 'acc', sex: 'u', price: 800, rel: 5, profit: 0.4, note: '계약서 서명 — 문서 +' },
-    { k: 'm_a2', em: '🧣', nm: '실크 스카프', kind: '소품', slot: 'acc', sex: 'u', price: 700, rel: 4, profit: 0.3, note: '포인트 스타일 — 친분 +' }
+    { k: 'm_f1', em: '🧥', nm: '시크 네이비 수트', kind: '정장', slot: 'fit', sex: 'f', price: 540, rel: 12, profit: 1.2, note: '도회적 시크 — 문서·일정 보좌 +' },
+    { k: 'm_f2', em: '👗', nm: '아이보리 H라인 원피스', kind: '원피스', slot: 'fit', sex: 'f', price: 680, rel: 16, profit: 1.6, note: '부드러운 인상 — 접대·리서치 +' },
+    { k: 'm_f3', em: '🧥', nm: '샴페인 트위드 재킷', kind: '정장', slot: 'fit', sex: 'f', price: 810, rel: 18, profit: 2.0, note: 'VIP 라운지 톤 — 접대 +' },
+    { k: 'm_f4', em: '🍷', nm: '버건디 실크 블라우스 셋업', kind: '정장', slot: 'fit', sex: 'f', price: 1150, rel: 12, profit: 2.0, note: '버건디 실크 — 접대·협상 +' },
+    { k: 'm_f5', em: '🧥', nm: '카멜 벨티드 트렌치 원피스', kind: '원피스', slot: 'fit', sex: 'f', price: 1250, rel: 14, profit: 2.1, note: '카멜 트렌치 — 의전·스케줄 +' },
+    { k: 'm_f6', em: '💚', nm: '에메랄드 크롭 수트', kind: '정장', slot: 'fit', sex: 'f', price: 1400, rel: 15, profit: 2.2, note: '에메랄드 크롭 — 데이터·전략 +' },
+    { k: 'm_f7', em: '🤍', nm: '스노우 화이트 페플럼 수트', kind: '정장', slot: 'fit', sex: 'f', price: 1500, rel: 16, profit: 2.3, note: '화이트 페플럼 — 브랜딩·PR +' },
+    { k: 'm_f8', em: '🖤', nm: '차콜 핀스트라이프 수트', kind: '정장', slot: 'fit', sex: 'f', price: 1600, rel: 18, profit: 2.4, note: '차콜 핀스트라이프 — 총괄·조율 +' },
+    { k: 'm_m1', em: '🧥', nm: '차콜 3피스 수트', kind: '정장', slot: 'fit', sex: 'm', price: 590, rel: 12, profit: 1.2, note: '클래식 젠틀맨 — 시장 코멘트 +' },
+    { k: 'm_m2', em: '🤵', nm: '미드나잇 턱시도', kind: '정장', slot: 'fit', sex: 'm', price: 950, rel: 20, profit: 2.2, note: '만찬·협상 톤 — 협상 +' },
+    { k: 'm_m3', em: '🧶', nm: '캐시미어 니트 세트', kind: '정장', slot: 'fit', sex: 'm', price: 410, rel: 10, profit: 1.0, note: '편안한 실무 톤 — 잡무 +' },
+    { k: 'm_w1', em: '⌚', nm: '클래식 드레스 워치', kind: '시계', slot: 'watch', sex: 'u', price: 720, rel: 14, profit: 1.4, note: '손목의 격 — 신뢰 +' },
+    { k: 'm_w2', em: '⌚', nm: '로즈골드 스퀘어 워치', kind: '시계', slot: 'watch', sex: 'u', price: 1170, rel: 20, profit: 2.0, note: 'VIP 응대 시계 — 접대 +' },
+    { k: 'm_w3', em: '⌚', nm: '문페이즈 크로노', kind: '시계', slot: 'watch', sex: 'u', price: 1530, rel: 24, profit: 2.6, note: '컬렉터 시계 — 데이터 +' },
+    { k: 'm_b1', em: '👜', nm: '블랙 레더 브리프케이스', kind: '가방', slot: 'bag', sex: 'u', price: 630, rel: 12, profit: 1.0, note: '서류 완벽 정리 — 문서 +' },
+    { k: 'm_b2', em: '👝', nm: '스몰 토트백', kind: '가방', slot: 'bag', sex: 'f', price: 860, rel: 16, profit: 1.4, note: '가벼운 외근 — 영업 +' },
+    { k: 'm_b3', em: '🧳', nm: '기내용 캐리어', kind: '가방', slot: 'bag', sex: 'u', price: 990, rel: 18, profit: 1.6, note: '해외 출장 대응 — 여행 +' },
+    { k: 'm_a1', em: '🖋️', nm: '이니셜 만년필', kind: '소품', slot: 'acc', sex: 'u', price: 360, rel: 10, profit: 0.8, note: '계약서 서명 — 문서 +' },
+    { k: 'm_a2', em: '🧣', nm: '실크 스카프', kind: '소품', slot: 'acc', sex: 'u', price: 320, rel: 8, profit: 0.6, note: '포인트 스타일 — 친분 +' }
   ];
   var CEO_ITEMS = [
-    { k: 'c_w1', em: '⌚', nm: '플래티넘 투르비옹', kind: '시계', slot: 'watch', price: 42000, profit: 1.2, loyal: 3, note: '대표 전용 — 수익 +1.2% · 충성 +3%' },
-    { k: 'c_w2', em: '⌚', nm: '로즈골드 퍼페추얼', kind: '시계', slot: 'watch', price: 65000, profit: 1.6, loyal: 4, note: '대표 전용 — 수익 +1.6% · 충성 +4%' },
-    { k: 'c_w3', em: '⌚', nm: '사파이어 스켈레톤', kind: '시계', slot: 'watch', price: 88000, profit: 2.0, loyal: 5, note: '대표 전용 — 수익 +2.0% · 충성 +5%' },
-    { k: 'c_s1', em: '🤵', nm: '비스포크 네이비 수트', kind: '수트', slot: 'fit', price: 18000, profit: 0.8, loyal: 3, note: '대표 전용 — 수익 +0.8% · 충성 +3%' },
-    { k: 'c_s2', em: '🤵', nm: '실크 라펠 턱시도', kind: '수트', slot: 'fit', price: 26000, profit: 1.0, loyal: 4, note: '대표 전용 — 수익 +1.0% · 충성 +4%' },
-    { k: 'c_r1', em: '🪑', nm: '이그제큐티브 체어', kind: '집무실', slot: 'room', price: 32000, profit: 1.4, loyal: 6, note: '대표 집무실 — 수익 +1.4% · 충성 +6%' },
-    { k: 'c_r2', em: '🗄️', nm: '생체인식 금고', kind: '집무실', slot: 'room', price: 45000, profit: 1.2, loyal: 5, note: '대표 집무실 — 수익 +1.2% · 충성 +5%' },
-    { k: 'c_r3', em: '🖼️', nm: '오마하 전망 집무 데스크', kind: '집무실', slot: 'room', price: 58000, profit: 1.8, loyal: 7, note: '대표 집무실 — 수익 +1.8% · 충성 +7%' }
+    { k: 'c_w1', em: '⌚', nm: '플래티넘 투르비옹', kind: '시계', slot: 'watch', price: 19000, profit: 2.4, loyal: 6, note: '대표 전용 — 수익 +2.4% · 충성 +6%' },
+    { k: 'c_w2', em: '⌚', nm: '로즈골드 퍼페추얼', kind: '시계', slot: 'watch', price: 29000, profit: 3.2, loyal: 8, note: '대표 전용 — 수익 +3.2% · 충성 +8%' },
+    { k: 'c_w3', em: '⌚', nm: '사파이어 스켈레톤', kind: '시계', slot: 'watch', price: 40000, profit: 4.0, loyal: 10, note: '대표 전용 — 수익 +4.0% · 충성 +10%' },
+    { k: 'c_s1', em: '🤵', nm: '비스포크 네이비 수트', kind: '수트', slot: 'fit', price: 8100, profit: 1.6, loyal: 6, note: '대표 전용 — 수익 +1.6% · 충성 +6%' },
+    { k: 'c_s2', em: '🤵', nm: '실크 라펠 턱시도', kind: '수트', slot: 'fit', price: 11700, profit: 2.0, loyal: 8, note: '대표 전용 — 수익 +2.0% · 충성 +8%' },
+    { k: 'c_r1', em: '🪑', nm: '이그제큐티브 체어', kind: '집무실', slot: 'room', price: 14400, profit: 2.8, loyal: 12, note: '대표 집무실 — 수익 +2.8% · 충성 +12%' },
+    { k: 'c_r2', em: '🗄️', nm: '생체인식 금고', kind: '집무실', slot: 'room', price: 20300, profit: 2.4, loyal: 10, note: '대표 집무실 — 수익 +2.4% · 충성 +10%' },
+    { k: 'c_r3', em: '🖼️', nm: '오마하 전망 집무 데스크', kind: '집무실', slot: 'room', price: 26100, profit: 3.6, loyal: 14, note: '대표 집무실 — 수익 +3.6% · 충성 +14%' }
   ];
   var GUEST_ITEMS = [
-    { k: 'g_1', em: '🪪', nm: '사원증 케이스', kind: '소지', slot: 'acc', rank: '사원', price: 120, loyal: 1, profit: 0.1, note: '사원 — 첫 출근의 상징' },
-    { k: 'g_2', em: '☂️', nm: '폴더블 우산', kind: '소지', slot: 'bag', rank: '사원', price: 160, loyal: 1, profit: 0.1, note: '사원 — 비 오는 출근길' },
-    { k: 'g_3', em: '📓', nm: '가죽 노트', kind: '소지', slot: 'room', rank: '선임', price: 220, loyal: 2, profit: 0.2, note: '선임 — 회의 필기' },
-    { k: 'g_4', em: '🖋️', nm: '스틸 만년필', kind: '소지', slot: 'fit', rank: '책임', price: 380, loyal: 2, profit: 0.3, note: '책임 — 결재 서명' },
-    { k: 'g_5', em: '🎧', nm: '무선 이어폰', kind: '소지', slot: 'watch', rank: '수석', price: 650, loyal: 3, profit: 0.4, note: '수석 — 집중 근무' },
-    { k: 'g_6', em: '👛', nm: '명함 지갑', kind: '소지', slot: 'acc', rank: '팀장', price: 900, loyal: 3, profit: 0.5, note: '팀장 — 첫 명함' },
-    { k: 'g_7', em: '🍵', nm: '시그니처 티 세트', kind: '소지', slot: 'room', rank: '부서장', price: 1400, loyal: 4, profit: 0.6, note: '부서장 — 부서 응접' },
-    { k: 'g_8', em: '📱', nm: '미니 태블릿', kind: '소지', slot: 'bag', rank: '실장', price: 2200, loyal: 4, profit: 0.8, note: '실장 — 이동 결재' },
-    { k: 'g_9', em: '🏅', nm: '골드 브로치', kind: '소지', slot: 'fit', rank: '부사장', price: 3200, loyal: 5, profit: 1.0, note: '부사장 — 최고 직급의 표식' }
+    { k: 'g_1', em: '🪪', nm: '사원증 케이스', kind: '소지', slot: 'acc', rank: '사원', price: 55, loyal: 2, profit: 0.2, note: '사원 — 첫 출근의 상징' },
+    { k: 'g_2', em: '☂️', nm: '폴더블 우산', kind: '소지', slot: 'bag', rank: '사원', price: 72, loyal: 2, profit: 0.2, note: '사원 — 비 오는 출근길' },
+    { k: 'g_3', em: '📓', nm: '가죽 노트', kind: '소지', slot: 'room', rank: '선임', price: 100, loyal: 4, profit: 0.4, note: '선임 — 회의 필기' },
+    { k: 'g_4', em: '🖋️', nm: '스틸 만년필', kind: '소지', slot: 'fit', rank: '책임', price: 170, loyal: 4, profit: 0.6, note: '책임 — 결재 서명' },
+    { k: 'g_5', em: '🎧', nm: '무선 이어폰', kind: '소지', slot: 'watch', rank: '수석', price: 290, loyal: 6, profit: 0.8, note: '수석 — 집중 근무' },
+    { k: 'g_6', em: '👛', nm: '명함 지갑', kind: '소지', slot: 'acc', rank: '팀장', price: 400, loyal: 6, profit: 1.0, note: '팀장 — 첫 명함' },
+    { k: 'g_7', em: '🍵', nm: '시그니처 티 세트', kind: '소지', slot: 'room', rank: '부서장', price: 630, loyal: 8, profit: 1.2, note: '부서장 — 부서 응접' },
+    { k: 'g_8', em: '📱', nm: '미니 태블릿', kind: '소지', slot: 'bag', rank: '실장', price: 990, loyal: 8, profit: 1.6, note: '실장 — 이동 결재' },
+    { k: 'g_9', em: '🏅', nm: '골드 브로치', kind: '소지', slot: 'fit', rank: '부사장', price: 1440, loyal: 10, profit: 2.0, note: '부사장 — 최고 직급의 표식' }
   ];
   var CK5_CAT = { mall: SEC_MALL, ceo: CEO_ITEMS, guest: GUEST_ITEMS };
   function ck5Set(k) {
@@ -17578,6 +17589,212 @@ body{overscroll-behavior:none; touch-action:manipulation}
     advHired().forEach(function (a) { if (a.buff && a.buff.def) v += a.buff.def; });
     return Math.round(v * 10) / 10;
   }
+  /* 👗 비서 몰 입어보기 — 구매 전에 내 비서에게 입혀 보고 예상 버프를 미리 본다.
+     · 실제 구매·장착은 하지 않는다(지갑·보유 상태 그대로) — 화면 미리보기만.
+     · 성별 제한(여성/남성 전용)이면 안내하고 입혀 보지 않는다. */
+  var CK5_TRY = null;                       /* { k: 'mall', id: 'm_f1', slot: 'fit' } */
+  function ck5SecSex() { var s = mySec(); return s ? (s.sex === 'm' ? 'm' : 'f') : ''; }
+  function ck5Pct(v) { v = Math.round(hqNum(v) * 10) / 10; return (v > 0 ? '+' : (v < 0 ? '−' : '')) + Math.abs(v) + '%'; }
+  function ck5TryBlock(it) {
+    if (!it) return '상품을 찾을 수 없습니다';
+    if (!mySec()) return '비서 고용 후 입어볼 수 있습니다';
+    var sex = it.sex || 'u';
+    if (sex !== 'u' && sex !== ck5SecSex()) return (sex === 'f' ? '여성 비서 전용' : '남성 비서 전용');
+    return '';
+  }
+  function ck5TryPreview(k) {
+    if (!CK5_TRY) return null;
+    var it = ck5Info(k || 'mall', CK5_TRY.id);
+    if (!it) return null;
+    var slot = it.slot || 'acc';
+    var cur = { profit: 0, rel: 0, loyal: 0 };
+    ck5WornList('mall').forEach(function (x) {
+      cur.profit += hqNum(x.profit); cur.rel += hqNum(x.rel); cur.loyal += hqNum(x.loyal);
+    });
+    var nxt = { profit: cur.profit, rel: cur.rel, loyal: cur.loyal };
+    var rep = null;
+    ck5WornList('mall').forEach(function (x) { if ((x.slot || 'acc') === slot) rep = x; });
+    if (rep) { nxt.profit -= hqNum(rep.profit); nxt.rel -= hqNum(rep.rel); nxt.loyal -= hqNum(rep.loyal); }
+    nxt.profit += hqNum(it.profit); nxt.rel += hqNum(it.rel); nxt.loyal += hqNum(it.loyal);
+    return {
+      it: it, replaced: rep,
+      profit: Math.round(nxt.profit * 10) / 10, rel: Math.round(nxt.rel),
+      loyal: Math.round(nxt.loyal * 10) / 10,
+      dProfit: Math.round((nxt.profit - cur.profit) * 10) / 10,
+      dRel: Math.round(nxt.rel - cur.rel), dLoyal: Math.round((nxt.loyal - cur.loyal) * 10) / 10
+    };
+  }
+  function ck5TryText(k) {
+    var pv = ck5TryPreview(k);
+    if (!pv) return '';
+    return '👗 미리보기 · ' + (pv.dProfit ? '수익 ' + ck5Pct(pv.dProfit) : '수익 변동 없음')
+      + ' · 친분 ' + (pv.dRel > 0 ? '+' : '') + pv.dRel + (pv.dLoyal ? ' · 충성 ' + ck5Pct(pv.dLoyal) : '');
+  }
+  function ck5TryItem(k, id) {
+    if (k !== 'mall') return;
+    var it = ck5Info(k, id);
+    if (!it) return;
+    var block = ck5TryBlock(it);
+    if (block) {
+      hqToast('👗 ' + it.nm + ' — ' + block + (mySec() ? ' (' + mySec().nm + ' 님은 ' + (ck5SecSex() === 'f' ? '여성' : '남성') + ' 비서입니다)' : ''), 'warn');
+      return;
+    }
+    var same = CK5_TRY && CK5_TRY.id === id;
+    CK5_TRY = same ? null : { k: k, id: id, slot: it.slot || 'acc' };
+    try { paintShop(); } catch (e) {}
+    try { paintSecRoom(); } catch (e) {}
+    try { ck5ItemRefresh(); } catch (e) {}
+    if (same) { hqToast('👗 입어보기 종료 — 착용 상태는 그대로입니다', 'ok'); return; }
+    var pv = ck5TryPreview(k);
+    hqToast('👗 ' + mySec().nm + ' 님께 ' + it.nm + ' 을(를) 입혀 봤습니다 — 수익 ' + ck5Pct(pv.dProfit)
+      + ' · 친분 ' + (pv.dRel > 0 ? '+' : '') + pv.dRel
+      + (pv.dLoyal ? ' · 충성 ' + ck5Pct(pv.dLoyal) : '')
+      + (pv.replaced ? ' (' + pv.replaced.nm + ' 대체)' : '') + ' · 구매하면 실제 적용됩니다', 'ok', 'mall');
+  }
+  /* ══ 👗 피팅룸 ════════════════════════════════════════════════════════════
+     · 비서몰(mall) · 비서실 소품(secroom) · 전략실 소품(advroom)을
+       '인물 전신 실사 + 아이템 실사'로 나란히 보여 주고, 장착하면 달라지는 버프를 계산한다.
+     · 구매·장착은 하지 않는다 — 실제 반영은 구매/장착 버튼으로만. */
+  var FIT = null;                         /* { kind: 'mall'|'secroom'|'advroom', id: '...' } */
+  function fitList(kind) {
+    if (kind === 'mall') return SEC_MALL;
+    if (kind === 'secroom') return ROOM_SEC;
+    if (kind === 'advroom') return ROOM_ADV;
+    return [];
+  }
+  function fitPerson(kind) {
+    if (kind === 'advroom') {
+      var list = advHired();
+      var a = list[advSel] || list[0];
+      return a ? { nm: a.nm + ' · ' + a.role, img: advFullDark(a.id), sex: 'u', adv: a } : null;
+    }
+    var s = mySec();
+    return s ? { nm: s.nm + ' · ' + s.role, img: secFullDark(s.id), sex: ck5SecSex(), sec: s } : null;
+  }
+  function fitStats(kind, id) {
+    var it = fitList(kind).filter(function (x) { return x.k === id; })[0];
+    if (!it) return null;
+    if (kind === 'mall') {
+      var pv = ck5TryPreviewCreate(it);
+      return { it: it, rows: [['📈 팀 수익', ck5Pct(pv.dProfit), pv.profit], ['💼 비서 친분도', (pv.dRel > 0 ? '+' : '') + pv.dRel, pv.rel],
+        ['❤️ 충성', pv.dLoyal ? ck5Pct(pv.dLoyal) : '—', pv.loyal]], pv: pv };
+    }
+    if (kind === 'secroom') {
+      var relNow = ROOM_SEC.filter(function (f) { return roomHave(f.k); }).reduce(function (a, f) { return a + hqNum(f.rel); }, 0);
+      var has = roomHave(id);
+      var relNext = relNow + (has ? 0 : hqNum(it.rel));
+      return { it: it, rows: [['💼 비서 친분도', (relNext - relNow > 0 ? '+' : '') + (relNext - relNow), relNext],
+        ['❤️ 충성', /충성/.test(it.note || '') ? '+1' : '—', '']] };
+    }
+    var pNow = ROOM_ADV.filter(function (f) { return advRoomHave(f.k); }).reduce(function (a, f) { return a + hqNum(f.profit); }, 0);
+    var has2 = advRoomHave(id);
+    var pNext = pNow + (has2 ? 0 : hqNum(it.profit));
+    var lNow = ROOM_ADV.filter(function (f) { return advRoomHave(f.k); }).reduce(function (a, f) { return a + hqNum(f.loyal); }, 0);
+    var lNext = lNow + (has2 ? 0 : hqNum(it.loyal));
+    return { it: it, rows: [['📈 고문 수익 버프', ck5Pct(pNext - pNow), pNext],
+      ['❤️ 충성', (lNext - lNow) ? ck5Pct(lNext - lNow) : '—', lNext]] };
+  }
+  /* 창고(현재 장착) 상태에서 이 아이템으로 바꿨을 때의 예상값 — 상태를 건드리지 않고 계산만 */
+  function ck5TryPreviewCreate(it) {
+    var slot = it.slot || 'acc';
+    var cur = { profit: 0, rel: 0, loyal: 0 };
+    ck5WornList('mall').forEach(function (x) { cur.profit += hqNum(x.profit); cur.rel += hqNum(x.rel); cur.loyal += hqNum(x.loyal); });
+    var rep = null;
+    ck5WornList('mall').forEach(function (x) { if ((x.slot || 'acc') === slot) rep = x; });
+    var nxt = { profit: cur.profit, rel: cur.rel, loyal: cur.loyal };
+    if (rep) { nxt.profit -= hqNum(rep.profit); nxt.rel -= hqNum(rep.rel); nxt.loyal -= hqNum(rep.loyal); }
+    nxt.profit += hqNum(it.profit); nxt.rel += hqNum(it.rel); nxt.loyal += hqNum(it.loyal);
+    return { it: it, replaced: rep, profit: Math.round(nxt.profit * 10) / 10, rel: Math.round(nxt.rel), loyal: Math.round(nxt.loyal * 10) / 10,
+      dProfit: Math.round((nxt.profit - cur.profit) * 10) / 10, dRel: Math.round(nxt.rel - cur.rel), dLoyal: Math.round((nxt.loyal - cur.loyal) * 10) / 10 };
+  }
+  function fitRender() {
+    var m = document.getElementById('fitModal');
+    if (!m || !FIT) return;
+    var list = fitList(FIT.kind);
+    var idx = list.map(function (x) { return x.k; }).indexOf(FIT.id);
+    if (idx < 0) { idx = 0; FIT.id = list.length ? list[0].k : ''; }
+    var st = fitStats(FIT.kind, FIT.id);
+    if (!st) return;
+    var who = fitPerson(FIT.kind);
+    var w = document.getElementById('fitWho'), wn = document.getElementById('fitWhoNm');
+    var ii = document.getElementById('fitItemImg'), ie = document.getElementById('fitItemEm'), inn = document.getElementById('fitItemNm');
+    var title = document.getElementById('fitTitle'), sub = document.getElementById('fitSub');
+    if (title) title.textContent = '👗 피팅룸';
+    if (sub) sub.textContent = (FIT.kind === 'mall' ? '🛍️ 비서 전용 몰' : (FIT.kind === 'secroom' ? '🪴 비서실 소품' : '🪴 전략실 소품'))
+      + ' · ' + (idx + 1) + '/' + list.length;
+    if (w) { w.src = who ? who.img : ''; w.alt = who ? who.nm : ''; }
+    if (wn) wn.textContent = who ? who.nm : '인물 없음';
+    var imgSrc = '';
+    try { if (FIT.kind === 'mall') imgSrc = ck5Img(FIT.id, 512); } catch (e) {}
+    if (ii) { ii.src = imgSrc; ii.style.display = imgSrc ? '' : 'none'; }
+    if (ie) { ie.textContent = st.it.em || '🎁'; ie.style.display = imgSrc ? 'none' : ''; }
+    if (inn) inn.textContent = st.it.nm;
+    var box = document.getElementById('fitStats');
+    if (box) {
+      var nowP = Math.round(furnProfit() * 10) / 10, nowL = Math.round(furnLoyal() * 10) / 10;
+      box.innerHTML = (st.pv && st.pv.replaced ? '<div class="fit-rep">↔ ' + esc(st.pv.replaced.nm) + ' 을(를) 대체합니다</div>' : '')
+        + st.rows.map(function (r) {
+            return '<div class="fit-row"><span>' + r[0] + '</span><b class="' + (String(r[1]).charAt(0) === '−' ? 'dn' : 'up') + '">' + esc(String(r[1])) + '</b>'
+              + (r[2] !== '' && r[1] !== '—' ? '<em>합계 ' + esc(typeof r[2] === 'number' ? String(Math.round(r[2] * 10) / 10) : String(r[2])) + '</em>' : '') + '</div>';
+          }).join('')
+        + (FIT.kind === 'mall' ? '<div class="fit-row fit-now"><span>현재 팀 전체</span><b>수익 +' + nowP + '% · 충성 +' + nowL + '%</b></div>' : '');
+    }
+    var acts = document.getElementById('fitActs');
+    if (acts) {
+      var blocked = (FIT.kind === 'mall') ? ck5TryBlock(st.it) : '';
+      var own = (FIT.kind === 'mall') ? ck5Own('mall', FIT.id) : roomHave(FIT.id);
+      acts.innerHTML = '<button type="button" class="fit-nav" data-fit-nav="-1" aria-label="이전 아이템">‹</button>'
+        + (blocked ? '<button type="button" class="fit-buy" disabled>🚫 ' + esc(blocked) + '</button>'
+          : (own ? '<button type="button" class="fit-buy" data-fit-apply="1">' + (FIT.kind === 'mall' ? '장착하기' : '이미 보유') + '</button>'
+                 : '<button type="button" class="fit-buy" data-fit-apply="1">구매 · ' + (adminMode() ? '무료' : hqUSD(st.it.price)) + '</button>'))
+        + '<button type="button" class="fit-nav" data-fit-nav="1" aria-label="다음 아이템">›</button>';
+    }
+    var hint = document.getElementById('fitHint');
+    if (hint) {
+      hint.innerHTML = (FIT.kind === 'mall')
+        ? (ck5TryBlock(st.it) ? '🚫 ' + esc(ck5TryBlock(st.it)) + ' — 지금 전담 비서(' + esc(mySec() ? mySec().nm : '미고용') + ')에게는 입혀 볼 수 없습니다.'
+          : '👗 왼쪽이 내 비서 전신, 오른쪽이 입혀 볼 아이템입니다 · 구매하면 스타일 배지와 위 버프가 실제로 적용됩니다.')
+        : '🪴 소품을 배치하면 위 버프가 실제로 적용됩니다 · ‹ › 로 다른 소품도 미리 볼 수 있습니다.';
+    }
+    m.classList.add('open');
+    m.setAttribute('aria-hidden', 'false');
+  }
+  function fitOpen(kind, id) {
+    var list = fitList(kind);
+    if (!list.length) return;
+    if (!fitPerson(kind)) { hqToast('👗 ' + (kind === 'advroom' ? '전략 고문을 먼저 영입해 주세요' : '전담 비서를 먼저 고용해 주세요'), 'warn'); return; }
+    FIT = { kind: kind, id: id || list[0].k };
+    if (kind === 'mall') {                       /* 미리보기 칩도 함께 켠다 */
+      var it = list.filter(function (x) { return x.k === FIT.id; })[0];
+      if (it && !ck5TryBlock(it)) { CK5_TRY = { k: 'mall', id: FIT.id, slot: it.slot || 'acc' }; try { paintShop(); } catch (e) {} }
+    }
+    fitRender();
+  }
+  function fitNav(dir) {
+    if (!FIT) return;
+    var list = fitList(FIT.kind);
+    var idx = list.map(function (x) { return x.k; }).indexOf(FIT.id);
+    idx = (idx + dir + list.length) % list.length;
+    FIT.id = list[idx].k;
+    if (FIT.kind === 'mall') {
+      var it = list[idx];
+      if (!ck5TryBlock(it)) { CK5_TRY = { k: 'mall', id: FIT.id, slot: it.slot || 'acc' }; try { paintShop(); } catch (e) {} }
+    }
+    fitRender();
+  }
+  function fitClose() {
+    var m = document.getElementById('fitModal');
+    if (m) { m.classList.remove('open'); m.setAttribute('aria-hidden', 'true'); }
+    FIT = null;
+  }
+  function fitApply() {
+    if (!FIT) return;
+    var kind = FIT.kind, id = FIT.id;
+    if (kind === 'mall') {
+      if (!ck5Own('mall', id)) ck5Buy('mall', id, false);
+      else ck5Wear('mall', id);
+    } else roomBuy(id);
+  }
   function ck5StyleChips(k) {
     var out = ck5WornList(k).map(function (it) {
       return '<span><img class="ck5-mini" alt="" width="256" height="256" src="' + ck5Img(it.k) + '"'
@@ -17585,9 +17802,17 @@ body{overscroll-behavior:none; touch-action:manipulation}
     });
     var s = mySec();
     if (k === 'mall') {
+      var tryChip = '';
+      if (CK5_TRY) {
+        var pv = ck5TryPreview('mall');
+        if (pv) tryChip = '<span class="ck5-trychip">👗 미리보기 ' + esc(pv.it.nm) + ' · 수익 ' + ck5Pct(pv.dProfit)
+          + ' · 친분 ' + (pv.dRel > 0 ? '+' : '') + pv.dRel
+          + ' <button type="button" data-ck5try="mall:' + esc(pv.it.k) + '" aria-label="미리보기 해제">✕</button></span>';
+      }
       if (!s) return '<span>👗 비서 고용 후 입힐 수 있습니다</span>';
-      if (!out.length) return '<span>👗 아직 입힌 의상이 없습니다 — 아래 몰에서 골라 주세요</span>';
+      if (!out.length) return '<span>👗 아직 입힌 의상이 없습니다 — 아래 몰에서 골라 주세요</span>' + tryChip;
       out.push('<span>💼 ' + esc(s.nm) + ' 스타일 적용 중</span>');
+      if (tryChip) out.push(tryChip);
     }
     if (k === 'ceo' && !out.length) return '<span>👑 아직 장착한 대표 아이템이 없습니다</span>';
     if (k === 'guest' && !out.length) return '<span>🧳 아직 소지한 개인 아이템이 없습니다</span>';
@@ -17744,23 +17969,36 @@ body{overscroll-behavior:none; touch-action:manipulation}
     }
     var acts = document.getElementById('izActs');
     if (acts) {
+      var tryBtn = (k === 'mall')
+        ? '<button type="button" class="try' + (CK5_TRY && CK5_TRY.id === id ? ' on' : '') + '" data-ck5try="' + k + ':' + id + '">'
+          + (CK5_TRY && CK5_TRY.id === id ? '👗 미리보기 해제' : '👗 입어보기') + '</button>' : '';
       if (own) {
         acts.innerHTML = '<button type="button" class="wear" data-ck5wear="' + k + ':' + id + '">' + (worn ? '장착 해제' : '지금 장착') + '</button>'
+          + tryBtn
           + '<button type="button" class="off" data-iz-close="1">닫기</button>';
       } else {
         acts.innerHTML = '<button type="button" class="buy" data-ck5buy="' + k + ':' + id + '"' + ((gate || lack) ? ' disabled' : '') + '>'
           + (gate ? '🔒 ' + esc(gate) : (lack ? '잔액 부족' : '바로 구매 · ' + (adminMode() ? '무료' : hqUSD(it.price))))
           + '</button>'
+          + tryBtn
           + '<button type="button" class="off" data-iz-close="1">닫기</button>';
       }
     }
     var hint = document.getElementById('izHint');
     if (hint) {
-      hint.innerHTML = own
-        ? (worn ? '✅ 지금 장착 중 — 효과가 적용되고 있습니다. 다시 누르면 해제됩니다.'
-                : '✅ 보유 중 — <b>지금 장착</b>을 누르면 효과가 바로 적용됩니다.')
-        : (k === 'mall' ? '👗 구매 후 <b>장착</b>하면 비서에게 입혀지고 스타일 배지·버프가 적용됩니다.'
-                        : '💡 구매하면 바로 장착할 수 있습니다 · 잔액에서 차감됩니다.');
+      var blk = (k === 'mall') ? ck5TryBlock(it) : '';
+      var pv2 = (k === 'mall' && CK5_TRY && CK5_TRY.id === id) ? ck5TryPreview(k) : null;
+      hint.innerHTML = (k === 'mall' && blk)
+        ? '🚫 ' + esc(blk) + ' — 지금 전담 비서(' + esc(mySec() ? mySec().nm : '미고용') + ')에게는 입혀 볼 수 없습니다.'
+        : (pv2
+          ? '👗 <b>미리보기 중</b> — ' + esc(pv2.it.nm) + '을(를) 입히면 <b>수익 ' + ck5Pct(pv2.dProfit) + ' · 친분 '
+            + (pv2.dRel > 0 ? '+' : '') + pv2.dRel + (pv2.dLoyal ? ' · 충성 ' + ck5Pct(pv2.dLoyal) : '') + '</b>'
+            + (pv2.replaced ? ' (' + esc(pv2.replaced.nm) + ' 대체)' : '') + ' · 구매하면 실제 적용됩니다.'
+          : (own
+            ? (worn ? '✅ 지금 장착 중 — 효과가 적용되고 있습니다. 다시 누르면 해제됩니다.'
+                    : '✅ 보유 중 — <b>지금 장착</b>을 누르면 효과가 바로 적용됩니다.')
+            : (k === 'mall' ? '👗 <b>입어보기</b>로 구매 전에 내 비서에게 미리 입혀 보고 예상 버프를 확인하세요 — 구매 후 장착하면 스타일 배지·버프가 적용됩니다.'
+                            : '💡 구매하면 바로 장착할 수 있습니다 · 잔액에서 차감됩니다.')));
     }
     m.classList.add('open');
     m.setAttribute('aria-hidden', 'false');
@@ -17814,6 +18052,10 @@ body{overscroll-behavior:none; touch-action:manipulation}
                 ? '<button type="button" class="go" data-ck5wear="' + k + ':' + it.k + '">' + (worn ? '해제' : '장착') + '</button>'
                 : '<button type="button" data-ck5buy="' + k + ':' + it.k + '"' + (gate || lack ? ' aria-disabled="true" disabled' : '') + '>'
                   + (lack ? '잔액 부족' : '구매') + '</button>')
+            + (k === 'mall'
+                ? '<button type="button" class="m5-try' + (CK5_TRY && CK5_TRY.id === it.k ? ' on' : '') + '" data-ck5try="' + k + ':' + it.k + '"'
+                  + (ck5TryBlock(it) ? ' data-try-blocked="1"' : '') + '>👗 입어보기</button>'
+                : '')
             + '</div>';
         }).join('') + '</div>';
   }
@@ -17894,6 +18136,23 @@ body{overscroll-behavior:none; touch-action:manipulation}
       ck5Wear(p2[0], p2[1]);
       return;
     }
+    var ctry = t.closest('[data-ck5try]');
+    if (ctry) {
+      e.preventDefault();
+      var p3 = String(ctry.getAttribute('data-ck5try')).split(':');
+      ck5TryItem(p3[0], p3[1]);
+      fitOpen('mall', p3[1]);
+      return;
+    }
+    if (t.closest('[data-fit-open]')) {
+      e.preventDefault();
+      var fo = String(t.getAttribute('data-fit-open') || 'mall').split(':');
+      fitOpen(fo[0], fo[1]);
+      return;
+    }
+    if (t.closest('[data-fit-nav]')) { e.preventDefault(); fitNav(Number(t.getAttribute('data-fit-nav')) || 1); return; }
+    if (t.closest('[data-fit-apply]')) { e.preventDefault(); fitApply(); return; }
+    if (t.closest('#fitX')) { e.preventDefault(); fitClose(); return; }
   });
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Enter') return;
@@ -18523,16 +18782,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var S = window.__ck6bal;
     if (S) return;
     window.__ck6bal = 1;
-    function r(v, u) { return Math.round(v * u / (u / 10)) * (u / 10); }
-    try {
-      CREW.forEach(function (c) { if (c.grade) c.price = Math.round(c.price * 0.65 / 50) * 50; });
-    } catch (e) {}
-    try {
-      CEO_ITEMS.forEach(function (i) { i.price = Math.round(i.price * 0.65 / 500) * 500; });
-    } catch (e) {}
-    try {
-      SEC.forEach(function (s) { if (s.grade !== 'SS') s.price = Math.round(s.price * 0.78 / 100) * 100; });
-    } catch (e) {}
+    /* 8차 — 6차의 로드시 보정(고레벨 ×0.65 · 대표 ×0.65 · 일반 비서 ×0.78)은 폐지.
+       이제 가격은 데이터(OFFICES·CARS·CREW·SEC·ADV·아이템)에 최종값으로 들어 있어
+       화면·견적·구매가 모두 같은 값을 쓴다(이중 인하 방지). */
   }
   function ck6Boot() {
     try { ck6Balance(); } catch (e) {}
@@ -18797,6 +19049,22 @@ body{overscroll-behavior:none; touch-action:manipulation}
   </div>
 </div>
 
+<!-- ── 👗 피팅룸 — 인물 전신 실사 + 의상 실사 + 장착 시 버프 변화 ─────────── -->
+<div class="pinm fitm" id="fitModal" aria-hidden="true">
+  <div class="iz-s fit-s" role="dialog" aria-modal="true" aria-label="피팅룸 — 입어보기 미리보기">
+    <button class="iz-x" id="fitX" type="button" aria-label="닫기">✕</button>
+    <div class="fit-h"><b id="fitTitle">👗 피팅룸</b><em id="fitSub">입어보기 — 구매 전 미리보기</em></div>
+    <div class="fit-stage">
+      <div class="fit-who"><img id="fitWho" alt=""><span id="fitWhoNm">—</span></div>
+      <div class="fit-plus" aria-hidden="true">＋</div>
+      <div class="fit-item"><img id="fitItemImg" alt=""><span id="fitItemEm" aria-hidden="true">👗</span><b id="fitItemNm">—</b></div>
+    </div>
+    <div class="fit-stats" id="fitStats"></div>
+    <div class="fit-acts" id="fitActs"></div>
+    <p class="iz-hint" id="fitHint"></p>
+  </div>
+</div>
+
 <!-- ── ✅ 공통 확인 창 (구매·실행 1회 확인) ─────────────────────────────── -->
 <div class="hqm" id="confirmModal" aria-hidden="true">
   <div class="hqsheet sm" role="dialog" aria-modal="true" aria-labelledby="cfTitle">
@@ -18912,10 +19180,11 @@ body{overscroll-behavior:none; touch-action:manipulation}
 .hstaff-c .hs-ph{width:42px;height:42px;border-radius:9px;overflow:hidden;flex:0 0 auto;background:#0B1622}
 .hstaff-c .hs-ph img{width:100%;height:100%;object-fit:cover;display:block}
 .hstaff-c .hs-nm{min-width:0;flex:1 1 auto}
-.hstaff-c .hs-nm b{font-size:11px;color:#EAF6FF;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hstaff-c .hs-nm b{font-size:11px;color:#EAF6FF;display:flex;flex-wrap:wrap;align-items:center;gap:1px 3px;
+  line-height:1.28;white-space:normal;overflow:visible;text-overflow:clip}
 .hstaff-c .hs-nm > span{font-size:9px;color:#9FC2DC;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 등급 배지(.g5)는 이름 옆 인라인 알약 — 카드 폭 전체로 늘어나지 않게 한다 */
-.hstaff-c .hs-nm b .g5{display:inline-flex;width:auto;flex:0 0 auto;overflow:visible;text-overflow:clip;margin-left:2px;vertical-align:1px}
+.hstaff-c .hs-nm b .g5{display:inline-flex;width:auto;flex:0 0 auto;overflow:visible;text-overflow:clip;margin-left:0;vertical-align:1px}
 .hstaff-c i{font-style:normal;font-size:9.2px;color:#9FC2DC;line-height:1.35}
 .hstaff-c .hs-buff{font-size:9.2px;color:#7BE7B0}
 .hstaff-c button{margin-top:2px;border:none;border-radius:8px;padding:6px;font-size:10px;font-weight:800;color:#06131F;background:linear-gradient(180deg,#9FD3FF,#5EA8E8);cursor:pointer}
@@ -18941,7 +19210,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
 .adv-fig{position:absolute;bottom:0;transform:translateX(-50%);height:88%;max-width:40%;cursor:pointer;border:none;background:none;padding:0}
 .adv-fig img{height:100%;max-width:100%;object-fit:contain;filter:drop-shadow(0 8px 16px rgba(0,0,0,.55))}
 .adv-fig.on img{filter:drop-shadow(0 0 14px rgba(255,217,138,.85))}
-.adv-fig span{position:absolute;left:50%;transform:translateX(-50%);top:6px;white-space:nowrap;font-size:9.5px;color:#EAF6FF;background:rgba(6,16,28,.72);border-radius:999px;padding:1px 7px;border:1px solid rgba(150,200,255,.3)}
+.adv-fig span .g5{font-size:7.6px;padding:0 4px;letter-spacing:0}
+.adv-fig span{position:absolute;left:50%;transform:translateX(-50%);top:6px;white-space:nowrap;font-size:9.5px;color:#EAF6FF;background:rgba(6,16,28,.72);border-radius:999px;padding:1px 7px;display:inline-flex;align-items:center;gap:3px;border:1px solid rgba(150,200,255,.3)}
 .adv-slot{position:absolute;bottom:6px;font-size:9px;color:#7E94A8;border:1px dashed rgba(150,200,255,.25);border-radius:10px;padding:8px 10px}
 .adv-none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;font-size:11px;color:#A8C2D8;text-align:center;padding:14px}
 .hr-c{border:1px solid rgba(255,217,138,.4);border-radius:12px;padding:9px 10px;background:linear-gradient(180deg,rgba(46,38,14,.75),rgba(26,22,10,.8));font-size:10.5px;color:#F1E4C4}
@@ -19147,14 +19417,54 @@ body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-mar
 .m5-strip{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
 .m5-strip span{font-size:9.2px;color:#D9ECFF;background:rgba(120,190,255,.12);border:1px solid rgba(120,190,255,.24);border-radius:999px;padding:2.5px 7px}
 
+/* ── 👗 피팅룸 ─────────────────────────────────────────────────────────── */
+#fitModal .fit-s{padding-bottom:14px}
+.fit-h{display:flex;align-items:baseline;gap:8px;margin:12px 16px 8px}
+.fit-h b{font-size:14px;color:#EAF6FF}
+.fit-h em{font-style:normal;font-size:9.5px;color:#8FA6C0}
+.fit-stage{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 12px;padding:8px;
+  border-radius:14px;background:radial-gradient(circle at 50% 20%,rgba(124,77,255,.22),rgba(6,16,28,.7));border:1px solid rgba(190,160,255,.28)}
+.fit-who,.fit-item{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px}
+.fit-who img{max-width:100%;max-height:34vh;object-fit:contain;filter:drop-shadow(0 8px 16px rgba(0,0,0,.55))}
+.fit-item img{max-width:100%;max-height:22vh;object-fit:contain;border-radius:12px;background:#0B1622;box-shadow:0 6px 16px rgba(0,0,0,.5)}
+.fit-item span{font-size:40px;line-height:1}
+.fit-who span,.fit-item b{font-size:9.6px;color:#CFE9FF;font-weight:800;text-align:center;overflow-wrap:anywhere}
+.fit-plus{font-size:16px;color:#C9AEFF;font-weight:900;flex:0 0 auto}
+.fit-stats{margin:9px 16px 0;display:flex;flex-direction:column;gap:4px}
+.fit-row{display:flex;align-items:center;gap:8px;font-size:10.5px;color:#CFE9FF;
+  background:rgba(12,26,42,.72);border:1px solid rgba(146,190,255,.18);border-radius:9px;padding:5px 9px}
+.fit-row span{flex:1 1 auto}
+.fit-row b{font-size:12px;font-weight:900}
+.fit-row b.up{color:#9BF0C4}
+.fit-row b.dn{color:#FF9C86}
+.fit-row em{font-style:normal;font-size:9px;color:#8FA6C0}
+.fit-row.fit-now{border-color:rgba(190,160,255,.4);background:rgba(58,44,96,.5)}
+.fit-row.fit-now b{color:#E3D3FF}
+.fit-rep{font-size:9.5px;color:#FFD98A;margin-bottom:2px}
+.fit-acts{display:flex;gap:7px;margin:10px 16px 0}
+.fit-acts button{flex:1 1 auto;padding:11px 10px;border:0;border-radius:12px;font:inherit;font-size:12px;font-weight:900;cursor:pointer}
+.fit-acts .fit-buy{color:#2A1A02;background:linear-gradient(180deg,#FFE9A8,#FFC45E)}
+.fit-acts .fit-buy[disabled]{background:#33475C;color:#9FB3C6}
+.fit-acts .fit-nav{flex:0 0 44px;color:#EAF6FF;background:rgba(255,255,255,.09);border:1px solid rgba(146,190,255,.3);font-size:16px}
+@media(max-width:420px){.fit-who img{max-height:30vh}.fit-item img{max-height:18vh}.fit-h{margin:10px 12px 6px}}
+
 /* ── 등급 배지 (B · A · S · SS) ────────────────────────────────────────── */
 .g5{display:inline-flex;align-items:center;gap:2px;font-size:8.6px;font-weight:900;letter-spacing:.02em;border-radius:999px;
   padding:1px 6px;border:1px solid transparent;white-space:nowrap;vertical-align:middle}
 .g5-B{color:#BBD2E6;background:rgba(120,160,200,.16);border-color:rgba(146,190,255,.3)}
 .g5-A{color:#9FE6FF;background:rgba(80,200,255,.16);border-color:rgba(120,220,255,.45)}
-.g5-S{color:#FFE9A8;background:rgba(255,190,80,.18);border-color:rgba(255,210,120,.55)}
-.g5-SS{color:#2A0014;background:linear-gradient(180deg,#FFD9EC,#FFB0CE 45%,#FFE9A8);border-color:rgba(255,217,138,.9);
-  box-shadow:0 0 10px -2px rgba(255,180,210,.7)}
+.g5-S{color:#F3ECFF;background:linear-gradient(180deg,#7C4DFF,#5B2BD6);border-color:#C9AEFF;box-shadow:0 0 9px -2px rgba(150,105,255,.85);text-shadow:0 1px 1px rgba(28,0,70,.6)}
+.g5-SS{color:#0B0F1A;background:linear-gradient(180deg,#FFE9A8,#FFC45E 55%,#F2A93B);border-color:#FFE7A6;
+  box-shadow:0 0 11px -2px rgba(255,201,110,.9);text-shadow:0 1px 0 rgba(255,255,255,.35)}
+.m5-item .m5-try{width:100%;margin-top:3px;padding:4px 6px;font-size:9.2px;font-weight:800;border-radius:8px;cursor:pointer;
+  color:#F2E6FF;background:rgba(124,77,255,.22);border:1px solid rgba(190,160,255,.55)}
+.m5-item .m5-try.on{color:#0E0618;background:linear-gradient(180deg,#C9AEFF,#9B6BFF);border-color:#E3D3FF}
+.m5-item .m5-try[data-try-blocked]{opacity:.55}
+.iz-acts button.try{color:#F2E6FF;background:rgba(124,77,255,.3);border:1px solid rgba(190,160,255,.6)}
+.iz-acts button.try.on{color:#0E0618;background:linear-gradient(180deg,#C9AEFF,#9B6BFF);border-color:#E3D3FF}
+.m5-style .ck5-trychip{display:inline-flex;align-items:center;gap:4px;font-size:8.8px;font-weight:800;color:#F2E6FF;
+  background:rgba(124,77,255,.24);border:1px solid rgba(190,160,255,.55);border-radius:999px;padding:2px 7px}
+.m5-style .ck5-trychip button{border:none;background:none;color:#E3D3FF;font-size:9px;font-weight:900;cursor:pointer;padding:0 0 0 2px}
 .g5-legend{display:flex;gap:5px;flex-wrap:wrap;align-items:center;font-size:9px;color:#8FA6C0;margin:4px 0 0}
 .g5-legend span{display:inline-flex;align-items:center;gap:3px}
 
