@@ -434,6 +434,20 @@ body:not(.mode3d) .chat{padding-bottom:14px}
 @media (max-width:430px){ .vst-cell.vst-crew .furn-chip.chip-zoom{font-size:7.6px; line-height:1.5} }
 /* 9차-e — 방문 카드 칩: 긴 이름·직함도 셀 폭 안에서 줄바꿈(390px 오른쪽 잘림 방지) */
 .vst-cell.vst-crew b{min-width:0; overflow:visible}
+/* 🔑 회사 방문 — 차고 구경 · 차고 시설 (2026-11-29) */
+.vst-cell.vst-garage{grid-column:1 / -1; display:block; background:rgba(120,190,255,.07); border-color:rgba(120,190,255,.3)}
+.vst-cell.vst-garage b{display:flex; flex-wrap:wrap; gap:3px; white-space:normal; font-size:9.5px; line-height:1.7}
+.vst-garage-facs{display:flex; flex-wrap:wrap; align-items:center; gap:3px; margin:5px 0 6px; padding:5px 7px;
+  border-radius:9px; background:rgba(246,205,122,.06); border:1px solid rgba(246,205,122,.22);
+  font-size:8.4px; color:#9FC2DC}
+.vst-garage-facs .furn-chip{font-size:8px}
+.vst-garage-go{border:1px solid rgba(255,217,138,.6); background:linear-gradient(180deg,#FFE6B4,#FFC46A);
+  color:#2A1602; border-radius:9px; padding:7px 10px; font:inherit; font-size:10.4px; font-weight:900;
+  cursor:pointer; width:100%}
+.vst-garage-go:hover{filter:brightness(1.06)}
+.vst-cell.vst-garage-none{grid-column:1 / -1; display:block; background:rgba(255,255,255,.03); border-style:dashed}
+.vst-cell.vst-garage-none b{display:block; white-space:normal; font-size:9.6px; color:#B9CDDF; line-height:1.6}
+.vst-garage-hint{display:block; margin-top:3px; font-style:normal; font-size:8.4px; color:#8FA6C0}
 .vst-cell.vst-crew .furn-chip.chip-zoom{min-width:0; flex:1 1 auto; max-width:100%; white-space:normal; overflow-wrap:anywhere; word-break:keep-all}
 .vst-cell.vst-crew .furn-chip.chip-zoom > i.chip-z{flex:0 0 auto; margin-left:auto}
 .furn-none{font-size:8.5px; color:#8FA6C0}
@@ -17296,6 +17310,58 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var v = hqNum(col.resale) + hqNum(tr.resale) + (c.pkg ? hqNum(CAR_PKG.resale) : 0);
     return Math.min(0.06, Math.round(v * 1000) / 1000);
   }
+  /* 📉 2026-11-29 — 차량 감가상각 (시간이 갈수록 잔존가치가 내려간다)
+     · 구매일(c.boughtDay || c.at)부터 **하루 −0.5%p** — 10일 −5%p · 30일 −15%p
+     · 최저 하한선 **35%** (그 아래로는 내려가지 않는다)
+     · 잔존율 계산은 이 함수 하나 — motorsValue(총순자산 차량 평가)와 [🚗 매각] 회수금이 같은 값을 쓴다 */
+  var CAR_DEP_PER_DAY = 0.005;      /* 기본 −0.5%p / 일 (💡 VIP LED 쇼룸 조명 장착 시 −0.35%p) */
+  var CAR_DEP_FLOOR = 0.35;         /* 기본 최저 잔존율 35% (🛡️ 항온·항습 보존 시스템 장착 시 50%) */
+  var CAR_TURN_PREMIUM = 0.04;      /* 🔄 360° 턴테이블 VIP 전시관 — 매각·평가 잔존가 +4%p */
+  /* 🏗️ 2026-11-29 — 내 차고 업그레이드 3종 (대표 전용 · 1회 구매로 영구 장착)
+     · SHOP.motors.upgs 에 저장(motorsState().upgs) — 감가·매각가·유지비 계산이 모두 이 값을 본다 */
+  var GARAGE_UPGS = [
+    { k: 'led', em: '💡', nm: 'VIP LED 쇼룸 조명', price: 1200,
+      note: '쇼룸 스포트라이트 연출 · 감가 속도 완화(−0.5%p/일 → −0.35%p/일)',
+      short: '감가 −0.35%p/일' },
+    { k: 'climate', em: '🛡️', nm: '항온·항습 보존 시스템', price: 2400,
+      note: '차량 최소 잔존율 하한 상향(35% → 50%) · 일일 차량 유지비 30% 절감',
+      short: '하한 50% · 유지비 −30%' },
+    { k: 'turn', em: '🔄', nm: '360° 턴테이블 VIP 전시관', price: 3800,
+      note: '차량 매각·평가 잔존가 +4%p 프리미엄 · 게스트 구경 시 프리미엄 전시관 배지',
+      short: '잔존가 +4%p' }
+  ];
+  function garageUpgOf(k) { for (var i = 0; i < GARAGE_UPGS.length; i++) if (GARAGE_UPGS[i].k === k) return GARAGE_UPGS[i]; return null; }
+  function garageHas(k) {
+    var o = null;
+    try { o = motorsState().upgs || {}; } catch (e) { o = {}; }
+    return !!(o && o[k]);
+  }
+  function carDepPerDay() { return garageHas('led') ? 0.0035 : CAR_DEP_PER_DAY; }
+  function carDepFloor() { return garageHas('climate') ? 0.50 : CAR_DEP_FLOOR; }
+  function carBoughtDay(c) {
+    var d = String((c && (c.boughtDay || c.at)) || '');
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';      /* 구매일 없으면(옛 차량) 경과 0일 */
+  }
+  function carDaysHeld(c) {
+    var d = carBoughtDay(c);
+    if (!d) return 0;
+    var n = ck4DaysFrom(d);
+    return n > 0 ? n : 0;
+  }
+  /* 적용 잔존율 = (보험 잔존 78/85/92% + 옵션 최대 +6%p) − 보유일 × 0.5%p, 최저 35% */
+  function carResaleRate(c) {
+    var base = hqNum(carResaleOf(c)) + hqNum(carOptResale(c)) + (garageHas('turn') ? CAR_TURN_PREMIUM : 0);
+    var r = base - carDaysHeld(c) * carDepPerDay();
+    return Math.max(carDepFloor(), Math.min(1, Math.round(r * 10000) / 10000));
+  }
+  /* 잔존율 % (소수 1자리) — 카드·확인 창 표시용 */
+  function carResalePct(c) { return Math.round(carResaleRate(c) * 1000) / 10; }
+  function carPctText(v) { var n = hqNum(v); return (Math.abs(n - Math.round(n)) < 0.05) ? String(Math.round(n)) : n.toFixed(1); }
+  /* %p 표기 — 0.35 같은 두 자리 소수도 그대로(하루 감가율 등) */
+  function carPpText(v) { var n = hqNum(v); var t = n.toFixed(2); return t.replace(/0+$/, '').replace(/\.$/, ''); }
+  /* 🚗 매각 회수금 — 차량가 × 적용 잔존율 (motorsValue 와 같은 식) */
+  function carResaleVal(c) { return Math.round(hqNum(c && c.price) * carResaleRate(c) * 100) / 100; }
+
   /* 🎨 옵션이 주는 ✨ 매력 (컬러 + 트림 + 패키지) */
   function carOptCha(c) {
     if (!c) return 0;
@@ -17341,6 +17407,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     c.months = [12, 24, 36, 48].indexOf(hqNum(c.months)) >= 0 ? hqNum(c.months) : 36;
     if (!Array.isArray(o.cars)) o.cars = [];
     o.cars = o.cars.filter(function (x) { return x && carInfo(x.id); });
+    if (!o.upgs || typeof o.upgs !== 'object' || Array.isArray(o.upgs)) o.upgs = {};
     if (!Array.isArray(o.log)) o.log = [];
     return o;
   }
@@ -17386,13 +17453,17 @@ body{overscroll-behavior:none; touch-action:manipulation}
   }
   function motorsValue() {
     var v = 0;
-    /* 🛡️ 6차 — 잔존가 = 차량가 × 보험별 보전율(책임 78% · 종합 85% · VIP 92%) */
-    motorsState().cars.forEach(function (c) { v += hqNum(c.price) * (carResaleOf(c) + carOptResale(c)); });
+    /* 🛡️ 6차 — 잔존가 = 차량가 × 잔존율(보험 78/85/92% + 옵션 +6%p)
+       📉 2026-11-29 — 보유일 감가(−0.5%p/일 · 최저 35%)까지 반영한 carResaleVal 하나로 통일.
+       [🚗 매각]이 돌려주는 현금과 정확히 같은 금액 → 총순자산이 매각으로 보존된다. */
+    motorsState().cars.forEach(function (c) { v += carResaleVal(c); });
     return Math.round(v * 100) / 100;
   }
   function garagePub() {
     var o = motorsState();
-    return { n: o.cars.length, val: Math.round(motorsValue()), cars: o.cars.slice(-6).map(function (c) {
+    var ups = [];
+    GARAGE_UPGS.forEach(function (u) { if (o.upgs && o.upgs[u.k]) ups.push(u.k); });
+    return { n: o.cars.length, val: Math.round(motorsValue()), upgs: ups, cars: o.cars.slice(-6).map(function (c) {
       return { id: c.id, color: c.color, trim: c.trim };
     }) };
   }
@@ -17719,7 +17790,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       price: q.carTotal, paid: q.total, insPrem: q.insPrem,
       months: (o.cfg.pay === 'loan' && need > 0) ? o.cfg.months : 0,
       loan: (o.cfg.pay === 'loan' && need > 0) ? need : 0,
-      at: ck4Today(), plate: motorPlateNo(o.cars.length)
+      at: ck4Today(), boughtDay: ck4Today(), plate: motorPlateNo(o.cars.length)
     });
     o.rel = Math.min(100, hqNum(o.rel) + 2);
     o.log = o.log.concat([{ q: '출고 ' + q.c.nm, a: '축하드립니다, 회장님. ' + q.c.nm + ' 출고 완료입니다. 차키는 제가 직접 전달드렸습니다. 안전 운전하십시오.' }]).slice(-12);
@@ -17728,6 +17799,89 @@ body{overscroll-behavior:none; touch-action:manipulation}
     try { paintGarage(); } catch (e) {}
     try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
     hqToast('🏁 ' + q.c.nm + ' 출고 완료 — ' + hqUSD(q.total) + ' · 🛡️ ' + q.ins.nm + ' 가입 · 🔑 내 차고에 전시', 'ok');
+  }
+
+  /* ── 🚗 차량 매각 (잔존가치 현금 회수) ─────────────────────────────────
+     · 1차 확인 창(차종 · 매입가 · 적용 잔존율 · 수령 현금) → 확인 시 실행
+     · 잔존가치 = carResaleVal(c) (motorsValue 와 같은 함수)
+     · 회수금은 **SHOP.earn**(현금성 수입)에만 더한다 — SHOP.prize(운용손익)는 절대 건드리지 않는다
+       (승진·트레이딩 손익 오염 방지). 차량 자산 −회수금 · 현금 +회수금 → 총순자산 보존. */
+  function motorSellAt(i, conf) {
+    var o = motorsState(), c = o.cars[i];
+    if (!c) { hqToast('차량을 찾을 수 없습니다 — 차고를 새로 열어 주세요', 'warn'); return; }
+    var info = carInfo(c.id);
+    if (!info) { hqToast('차량 정보를 읽을 수 없습니다', 'warn'); return; }
+    if (!carCeoOk()) { hqToast('👑 차량 매각은 회사를 설립한 대표 직급만 가능합니다', 'warn'); return; }
+    var ins = carInsOf(c.ins), days = carDaysHeld(c);
+    var baseRate = hqNum(carResaleOf(c)) + hqNum(carOptResale(c));
+    var rate = carResaleRate(c), pct = carResalePct(c), val = carResaleVal(c);
+    var keep = c.at || c.plate || '';            /* 확인 후 같은 차인지 대조할 지문 */
+    if (!conf) {
+      ckConfirm('🚗 <b>' + esc(info.nm) + '</b>을(를) 매각하시겠습니까?<br>'
+        + '· 차량 <b>' + esc(info.nm) + '</b> · ' + esc((carColor(c.color) || {}).nm || '') + ' · ' + esc((carTrim(c.trim) || {}).nm || '') + (c.pkg ? ' · 풀옵션' : '') + '<br>'
+        + '· 매입가 <b>' + hqUSD(c.price) + '</b><br>'
+        + '· 적용 잔존율 <b>' + carPctText(pct) + '%</b> — 🛡️ ' + esc(ins.nm) + ' ' + carPctText(hqNum(carResaleOf(c)) * 100) + '%'
+        + ((hqNum(carOptResale(c)) > 0) ? ' + 옵션 ' + carPctText(hqNum(carOptResale(c)) * 100) + '%p' : '')
+        + (garageHas('turn') ? ' + 🔄 전시관 ' + carPctText(CAR_TURN_PREMIUM * 100) + '%p' : '')
+        + ' − 📉 감가 ' + carPpText(days * carDepPerDay() * 100) + '%p (' + days + '일 보유 · 하루 '
+        + carPpText(carDepPerDay() * 100) + '%p)'
+        + (rate <= carDepFloor() + 1e-9 ? ' · 최저 하한 ' + carPctText(carDepFloor() * 100) + '% 적용' : '') + '<br>'
+        + '· 수령 현금 <b>' + hqUSD(val) + '</b> (🪙 내 지갑으로 입금)<br>'
+        + '<em>차량은 차고에서 사라지고, 총순자산은 차량 자산 ' + hqUSD(val) + ' → 현금 ' + hqUSD(val) + '로 그대로 보존됩니다.</em>',
+        function () { motorSellAt(i, true); }, { ok: '매각', warn: true });
+      return;
+    }
+    /* 실행 — 확인 사이에 상태가 바뀌었으면 중단(엉뚱한 차를 팔지 않는다) */
+    var o2 = motorsState(), cur = o2.cars[i];
+    if (!cur || cur.id !== c.id || String(cur.at || '') !== String(keep)) {
+      hqToast('차고 상태가 바뀌어 매각을 취소했습니다 — 다시 시도해 주세요', 'warn');
+      try { paintGarage(''); } catch (e) {}
+      return;
+    }
+    var pay = carResaleVal(cur), paidPct = carResalePct(cur);
+    o2.cars.splice(i, 1);
+    SHOP.earn = Math.round((hqNum(SHOP.earn) + pay) * 100) / 100;      /* ⚠️ prize 는 건드리지 않는다 */
+    shopSave();
+    garageView = '';
+    try { garagePub(); } catch (e) {}
+    try { paintGarage(''); } catch (e) {}
+    try { paintMotors(); } catch (e) {}
+    try { paintShop(); } catch (e) {}          /* 🪙 지갑 HUD */
+    try { paintBank(); } catch (e) {}          /* 🏦 총순자산 */
+    try { paintAdminDash(); } catch (e) {}
+    try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+    hqToast('🚗 ' + info.nm + ' 매각 완료 — 잔존율 ' + carPctText(paidPct) + '% · 현금 ' + hqUSD(pay) + ' 회수', 'ok');
+  }
+
+  /* ── 🏗️ 내 차고 업그레이드 구매 (대표 전용 · 1회 영구 장착) ─────────────── */
+  function garageUpgBuy(k, conf) {
+    var u = garageUpgOf(k);
+    if (!u) return;
+    if (!carCeoOk()) { hqToast('👑 차고 시설은 회사를 설립한 대표 직급만 구매할 수 있습니다', 'warn'); return; }
+    if (garageHas(k)) { hqToast('이미 장착된 시설입니다 — ' + u.nm, 'warn'); return; }
+    var bal = shopBalance();
+    if (bal < u.price) { hqToast('🪙 현금이 부족합니다 — ' + hqUSD(u.price - bal) + ' 부족 (가격 ' + hqUSD(u.price) + ')', 'warn'); return; }
+    if (!conf) {
+      ckConfirm(u.em + ' <b>' + esc(u.nm) + '</b>을(를) 장착하시겠습니까?<br>'
+        + '· 가격 <b>' + hqUSD(u.price) + '</b> · 1회 구매로 <b>영구</b> 장착<br>'
+        + '· 효과 — ' + esc(u.note) + '<br>'
+        + '<em>장착 후 🪙 내 지갑 ' + hqUSD(bal - u.price) + ' · 감가·매각가·유지비 계산에 즉시 반영됩니다</em>',
+        function () { garageUpgBuy(k, true); }, { ok: '장착' });
+      return;
+    }
+    var o = motorsState();
+    if (!o.upgs || typeof o.upgs !== 'object') o.upgs = {};
+    o.upgs[k] = 1;
+    SHOP.spent = ck4Round(hqNum(SHOP.spent) + u.price);
+    shopSave();
+    try { garagePub(); } catch (e) {}
+    try { paintGarage(); } catch (e) {}
+    try { paintMotors(); } catch (e) {}
+    try { paintShop(); } catch (e) {}
+    try { paintBank(); } catch (e) {}
+    try { paintAdminDash(); } catch (e) {}
+    try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+    hqToast(u.em + ' ' + u.nm + ' 장착 완료 — ' + hqUSD(u.price) + ' · ' + u.short, 'ok');
   }
 
   /* ── 제미나이 상담 (hq-ai · 오프라인 대체 답변) ────────────────────────── */
@@ -17803,46 +17957,161 @@ body{overscroll-behavior:none; touch-action:manipulation}
   var garageView = '';                                  /* '' = 내 차고 · 이름 = 게스트 구경 */
   function garageCarsOf(nm) {
     if (!nm || nm === lbName()) {
-      return motorsState().cars.map(function (c) { return { id: c.id, color: c.color, trim: c.trim, plate: c.plate, paid: c.paid }; });
+      return motorsState().cars.map(function (c, i) {
+        return { id: c.id, color: c.color, trim: c.trim, pkg: c.pkg, ins: c.ins, price: c.price,
+                 at: c.at, boughtDay: c.boughtDay, plate: c.plate, paid: c.paid, idx: i, mine: 1 };
+      });
     }
     var hit = rankOf(nm), cs = (hit && hit.r && hit.r.crew_stats) || {};
     var g = cs._garage;
     return (g && Array.isArray(g.cars)) ? g.cars.map(function (c, i) { return { id: c.id, color: c.color, trim: c.trim, plate: '', paid: 0 }; }) : [];
   }
+  var garageMode = 'grid';          /* grid = 📋 한눈에 보기(격자) · show = 🖼️ 쇼룸 크게 보기(스포트라이트) */
+  var garageIdx = 0;                /* 쇼룸에서 지금 보고 있는 차량 번호 */
   function paintGarage(nm) {
     var host = document.querySelector('[data-garage-room]');
     if (!host) return;
     if (nm != null) garageView = String(nm || '');
     var who = garageView && garageView !== lbName() ? garageView : '';
     var list = garageCarsOf(who || '');
+    var n = list.length;
+    garageIdx = n ? (((Math.round(garageIdx) % n) + n) % n) : 0;
     var title = document.getElementById('garageTitle'), sub = document.getElementById('garageSub');
     if (title) title.textContent = who ? (who + ' 님의 차고') : '내 차고';
-    if (sub) sub.textContent = who ? '게스트 구경 모드 · ' + list.length + '대' : ('보유 ' + list.length + '대 · 회사 방문 게스트도 구경할 수 있습니다');
-    var grid = list.length
-      ? '<div class="m5-garage-grid">' + list.map(function (x, i) {
-          var c = carInfo(x.id), col = carColor(x.color), tr = carTrim(x.trim);
-          if (!c) return '';
-          return '<div class="m5-gcard"><img alt="' + escAttr(c.nm) + '" loading="lazy" src="' + CK5_IMG.cars + c.id + '-cut.webp" style="filter:' + (col ? col.fx : 'none') + '">'
-            + '<b>' + esc(c.nm) + '</b>'
-            + '<span>' + esc(col ? col.nm : '') + ' · ' + esc(tr ? tr.nm : '') + ' · ' + c.hp + '마력</span>'
-            + '<span>' + c.top + 'km/h · 0-100 ' + c.zero + 's · ' + esc(c.fuel) + '</span>'
-            + (x.plate ? '<span class="m5-plate-no">' + esc(x.plate) + '</span>' : '')
-            + '</div>';
-        }).join('') + '</div>'
-      : '<div class="m5-empty"><b>' + (who ? '아직 공개된 차고가 없습니다' : '차고가 비어 있습니다') + '</b>'
-        + (who ? who + ' 님이 차량을 출고하면 여기에 전시됩니다.' : '🏎️ 모터스 전시장에서 첫 차를 출고하면 이 차고에 전시됩니다 — 회사 방문 게스트도 구경할 수 있습니다.')
+    if (sub) sub.textContent = who ? '게스트 구경 모드 · ' + n + '대'
+      : ('보유 ' + n + '대 · 회사 방문 게스트도 구경할 수 있습니다');
+
+    /* ── 📋 격자 카드 한 장 ─────────────────────────────────────────────── */
+    function cardOf(x) {
+      var c = carInfo(x.id), col = carColor(x.color), tr = carTrim(x.trim);
+      if (!c) return '';
+      var mine = !!x.mine && !who;
+      var hold = '';
+      if (mine) {
+        var hd = carDaysHeld(x), hr = carResalePct(x), hv = carResaleVal(x);
+        hold = '<span class="m5-dep">📉 보유 ' + hd + '일 · 잔존율 ' + carPctText(hr) + '%</span>'
+          + '<span class="m5-resale">💰 매각 회수 ' + hqUSD(hv) + '</span>'
+          + (carCeoOk()
+              ? '<button type="button" class="m5-sell" data-motor-sell="' + hqNum(x.idx) + '">🚗 매각 (' + hqUSD(hv) + ')</button>'
+              : '<span class="m5-dep-warn">👑 매각은 대표 직급만</span>');
+      }
+      return '<div class="m5-gcard"><img alt="' + escAttr(c.nm) + '" loading="lazy" src="' + CK5_IMG.cars + c.id + '-cut.webp" style="filter:' + (col ? col.fx : 'none') + '">'
+        + '<b>' + esc(c.nm) + '</b>'
+        + '<span>' + esc(col ? col.nm : '') + ' · ' + esc(tr ? tr.nm : '') + ' · ' + c.hp + '마력</span>'
+        + '<span>' + c.top + 'km/h · 0-100 ' + c.zero + 's · ' + esc(c.fuel) + '</span>'
+        + (x.plate ? '<span class="m5-plate-no">' + esc(x.plate) + '</span>' : '')
+        + hold
         + '</div>';
+    }
+    var gridHTML = '<div class="m5-garage-grid">' + list.map(cardOf).join('') + '</div>';
+
+    /* ── 🖼️ 쇼룸 — 한 대를 스포트라이트로 크게 + ◀ 1/N ▶ + 썸네일 스트립 ── */
+    function showHTML() {
+      var x = list[garageIdx], c = carInfo(x.id), col = carColor(x.color), tr = carTrim(x.trim);
+      if (!c) { return gridHTML; }
+      var mine = !!x.mine && !who;
+      var meta = '';
+      if (mine) {
+        var hd = carDaysHeld(x), hr = carResalePct(x), hv = carResaleVal(x);
+        meta = '<div class="m5-show-badges">'
+          + '<span class="m5-dep">📉 보유 ' + hd + '일</span>'
+          + '<span class="m5-dep">잔존율 ' + carPctText(hr) + '%</span>'
+          + '<span class="m5-resale">💰 매각 회수 ' + hqUSD(hv) + '</span></div>'
+          + (carCeoOk()
+              ? '<button type="button" class="m5-sell" data-motor-sell="' + hqNum(x.idx) + '">🚗 매각 (' + hqUSD(hv) + ')</button>'
+              : '<span class="m5-dep-warn">👑 매각은 대표 직급만</span>');
+      }
+      var thumbs = list.map(function (y, k) {
+        var cc = carInfo(y.id), co = carColor(y.color);
+        if (!cc) return '';
+        return '<button type="button" class="m5-thumb' + (k === garageIdx ? ' on' : '') + '" data-garage-pick="' + k + '"'
+          + ' aria-label="' + escAttr((k + 1) + '번째 차량 · ' + cc.nm) + '" aria-pressed="' + (k === garageIdx) + '">'
+          + '<img alt="" loading="lazy" src="' + CK5_IMG.cars + cc.id + '-cut.webp" style="filter:' + (co ? co.fx : 'none') + '">'
+          + '<u>' + (k + 1) + '</u></button>';
+      }).join('');
+      return '<div class="m5-show">'
+        + '<div class="m5-show-stage">'
+        + '<img alt="' + escAttr(c.nm) + ' 전시 차량" src="' + CK5_IMG.cars + c.id + '-cut.webp" style="filter:' + (col ? col.fx : 'none') + '">'
+        + (n > 1 ? '<button type="button" class="m5-arrow l" data-garage-prev="1" aria-label="이전 차량">◀</button>'
+            + '<button type="button" class="m5-arrow r" data-garage-next="1" aria-label="다음 차량">▶</button>' : '')
+        + '<span class="m5-show-cnt">' + (garageIdx + 1) + ' / ' + n + '</span>'
+        + '</div>'
+        + '<div class="m5-show-t"><b>' + esc(c.nm) + '</b>'
+        + '<i>' + esc(col ? col.nm : '') + ' · ' + esc(tr ? tr.nm : '') + ' · ' + c.hp + '마력</i>'
+        + '<em>' + c.top + 'km/h · 0-100 ' + c.zero + 's · ' + esc(c.fuel) + ' · ' + esc(c.seat) + '</em>'
+        + (x.plate ? '<span class="m5-plate-no">' + esc(x.plate) + '</span>' : '') + '</div>'
+        + meta
+        + (n > 1 ? '<div class="m5-show-thumbs">' + thumbs + '</div>' : '')
+        + '</div>';
+    }
+
+    var emptyHTML = '<div class="m5-empty"><b>' + (who ? '아직 공개된 차고가 없습니다' : '차고가 비어 있습니다') + '</b>'
+      + (who ? who + ' 님이 차량을 출고하면 여기에 전시됩니다.' : '🏎️ 모터스 전시장에서 첫 차를 출고하면 이 차고에 전시됩니다 — 회사 방문 게스트도 구경할 수 있습니다.')
+      + '</div>';
+    var tabs = n ? '<div class="m5-gtabs">'
+      + '<button type="button" class="m5-gtab' + (garageMode === 'grid' ? ' on' : '') + '" data-garage-mode="grid" aria-pressed="' + (garageMode === 'grid') + '">📋 한눈에 보기 <u>' + n + '대</u></button>'
+      + '<button type="button" class="m5-gtab' + (garageMode === 'show' ? ' on' : '') + '" data-garage-mode="show" aria-pressed="' + (garageMode === 'show') + '">🖼️ 쇼룸 크게 보기</button>'
+      + '</div>' : '';
+    var body = !n ? emptyHTML : (garageMode === 'show' ? showHTML() : gridHTML);
+
     var val = who ? list.reduce(function (s, x) { var c = carInfo(x.id); return s + (c ? c.price * 0.78 : 0); }, 0) : motorsValue();
-    host.innerHTML = '<div class="m5-wrap"><div class="m5-garage" style="background-image:url(\'' + CK5_IMG.cars + 'garage-bg.webp\')">'
-      + grid + '</div>'
-      + '<div class="m5-sec">📊 차고 가치 <b style="color:#FFD98A">' + hqUSD(Math.round(val)) + '</b><em>잔존가 78% 기준 · 총순자산 자산가치에 반영</em></div>'
+    /* 🏗️ 시설 — 본인이면 구매 카드 3종 · 게스트면 장착된 시설 배지 */
+    var facs = garageFacilitiesOf(who);
+    var facBox = '';
+    if (!who) {
+      facBox = '<div class="m5-sec" style="margin-bottom:6px">🏗️ 내 차고 시설<em>1회 구매로 영구 장착 · 감가·매각가·유지비에 바로 반영</em>'
+        + '<span class="m5-sec-tag">' + facs.length + ' / ' + GARAGE_UPGS.length + ' 장착</span></div>'
+        + '<div class="m5-faclist">' + GARAGE_UPGS.map(function (u) {
+            var own = garageHas(u.k);
+            return '<div class="m5-facrow' + (own ? ' on' : '') + '">'
+              + '<span class="m5-facem">' + u.em + '</span>'
+              + '<span class="m5-factxt"><b>' + esc(u.nm) + '</b><i>' + esc(u.note) + '</i></span>'
+              + (own ? '<span class="m5-facown">✓ 장착</span>'
+                     : (carCeoOk()
+                         ? '<button type="button" class="m5-facbuy" data-garage-upg="' + u.k + '">' + hqUSD(u.price) + ' 구매</button>'
+                         : '<span class="m5-faclock">👑 대표 전용</span>'))
+              + '</div>';
+          }).join('') + '</div>';
+    } else if (facs.length) {
+      facBox = '<div class="m5-sec" style="margin-bottom:6px">🏗️ ' + esc(who) + ' 님의 차고 시설'
+        + '<em>프리미엄 전시관에서 구경 중입니다</em></div>' + garageFacBadgesHTML(facs);
+    }
+    host.innerHTML = '<div class="m5-wrap">'
+      + facBox
+      + tabs
+      + '<div class="m5-garage" style="background-image:url(\'' + CK5_IMG.cars + 'garage-bg.webp\')">'
+      + body + '</div>'
+      + '<div class="m5-sec">📊 차고 가치 <b style="color:#FFD98A">' + hqUSD(Math.round(val)) + '</b><em>'
+      + (who ? '잔존가 78% 기준 · 총순자산 자산가치에 반영'
+             : '보험·옵션·보유일 감가 반영 · 총순자산 차량 자산 = 매각 회수금') + '</em></div>'
       + (who ? '' : ck5OwnStripHTML(['ceo', 'mall'], '🛍️ 보유 아이템'))
-      + (list.length ? '<div class="m5-strip">' + list.map(function (x) { var c = carInfo(x.id); return c ? '<span>🏎️ ' + esc(c.nm) + '</span>' : ''; }).join('') + '</div>' : '')
+      + (n ? '<div class="m5-strip">' + list.map(function (x) { var c = carInfo(x.id); return c ? '<span>🏎️ ' + esc(c.nm) + '</span>' : ''; }).join('') + '</div>' : '')
       + '<div class="m5-opts" style="margin-top:8px">'
       + '<button type="button" class="m5-buy2" data-room-open="motors">🏎️ 모터스 전시장 가기</button>'
       + (who ? '<button type="button" class="m5-buy2" data-garage-mine="1">🔑 내 차고로</button>' : '')
       + '</div>'
+      + (who ? '' : '<p class="m5-note">📉 차량은 보유 하루마다 <b>잔존율 −0.5%p</b>씩 감가됩니다(최저 35%). '
+          + '오래 두면 [🚗 매각] 회수금이 줄어듭니다. 매각 대금은 🪙 내 지갑 <b>현금</b>으로 들어오고, '
+          + '총순자산은 차량 자산 → 현금으로 그대로 보존됩니다(운용손익에는 잡히지 않습니다).</p>')
       + '<p class="m5-note">🔑 차고는 회사 방문 화면에서도 볼 수 있습니다 — 게스트가 대표의 차량을 구경하고 방명록을 남깁니다.</p></div>';
+  }
+  /* 🏗️ 차고 시설 — 내 차고는 SHOP.motors.upgs, 게스트 차고는 서버에 공개된 _garage.upgs */
+  function garageFacilitiesOf(nm) {
+    if (!nm || nm === lbName()) {
+      var out = [];
+      GARAGE_UPGS.forEach(function (u) { if (garageHas(u.k)) out.push(u.k); });
+      return out;
+    }
+    var hit = rankOf(nm), cs = (hit && hit.r && hit.r.crew_stats) || {};
+    var g = cs._garage;
+    return (g && Array.isArray(g.upgs)) ? g.upgs.filter(function (k) { return !!garageUpgOf(k); }) : [];
+  }
+  function garageFacBadgesHTML(keys) {
+    if (!keys || !keys.length) return '';
+    return '<div class="m5-facs">' + keys.map(function (k) {
+      var u = garageUpgOf(k);
+      return u ? '<span class="m5-fac">' + u.em + ' ' + esc(u.nm) + '</span>' : '';
+    }).join('') + '</div>';
   }
   function visitGarageHTML(nm, r) {
     var who = String(nm || '');
@@ -17850,12 +18119,28 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var cars = garageCarsOf(who);
     var g = (r && r.crew_stats && r.crew_stats._garage) || null;
     var n = mine ? cars.length : (g ? hqNum(g.n) : cars.length);
-    if (!n) return '';
-    return '<div class="vst-cell vst-crew"><span>🔑 차고 <i class="vst-go-i">🏎️ 구경 ›</i></span><b>'
+    /* 🏗️ 차고 시설 — 내 차고는 지갑, 남의 차고는 서버에 공개된 _garage.upgs */
+    var ups = mine
+      ? garageFacilitiesOf('')
+      : ((g && Array.isArray(g.upgs)) ? g.upgs.filter(function (k) { return !!garageUpgOf(k); }) : []);
+    var facHTML = ups.length
+      ? ups.map(function (k) { var u = garageUpgOf(k); return u ? '<span class="furn-chip">' + u.em + ' ' + esc(u.nm) + '</span>' : ''; }).join(' ')
+      : '<span class="furn-none">미장착 — 💡 LED 쇼룸 · 🛡️ 항온보존 · 🔄 턴테이블</span>';
+    if (!n) {
+      var hasCo = !!(r && String(r.company || ''));
+      return '<div class="vst-cell vst-garage-none"><span>🔑 차고 <i class="vst-go-i">0대</i></span><b>'
+        + (hasCo ? '🚗 보유 차량 0대 — 아직 출고한 차량이 없습니다'
+                 : '🚗 차고 없음 — 미창업 사원은 차고를 가질 수 없습니다')
+        + '<i class="vst-garage-hint">🏎️ 모터스 전시장에서 첫 차를 출고하면 차고가 열립니다</i></b></div>';
+    }
+    return '<div class="vst-cell main vst-crew vst-garage">'
+      + '<span>🔑 차고 <i class="vst-go-i">🚗 보유 ' + n + '대</i></span><b>'
       + cars.slice(0, 4).map(function (x) { var c = carInfo(x.id); return c ? '<span class="furn-chip">🏎️ ' + esc(c.nm) + '</span>' : ''; }).join(' ')
       + (n > 4 ? '<span class="furn-chip">외 ' + (n - 4) + '대</span>' : '')
-      + '<button type="button" class="vip-back" style="margin-left:6px" data-garage-visit="' + escAttr(who) + '">🏎️ 차고 구경</button>'
-      + '</b></div>';
+      + '</b>'
+      + '<div class="vst-garage-facs">🏗️ 차고 시설 ' + facHTML + '</div>'
+      + '<button type="button" class="vst-garage-go" data-garage-visit="' + escAttr(who) + '">🔑 차고 구경 ›</button>'
+      + '</div>';
   }
 
   /* ══ ④ 🏅 등급제 — 일반 비서 16 · 일반 고문 16 = B/A/S, 스페셜 = SS ═════════ */
@@ -18499,6 +18784,16 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var gv = t.closest('[data-garage-visit]');
     if (gv) { e.preventDefault(); garageView = gv.getAttribute('data-garage-visit'); paintGarage(garageView); openRoom('garage'); return; }
     if (t.closest('[data-garage-mine]')) { e.preventDefault(); garageView = ''; paintGarage(''); return; }
+    var gupg = t.closest('[data-garage-upg]');
+    if (gupg) { e.preventDefault(); garageUpgBuy(gupg.getAttribute('data-garage-upg'), false); return; }
+    var gmode = t.closest('[data-garage-mode]');
+    if (gmode) { e.preventDefault(); garageMode = gmode.getAttribute('data-garage-mode') === 'show' ? 'show' : 'grid'; garageIdx = 0; paintGarage(); return; }
+    if (t.closest('[data-garage-prev]')) { e.preventDefault(); garageIdx -= 1; paintGarage(); return; }
+    if (t.closest('[data-garage-next]')) { e.preventDefault(); garageIdx += 1; paintGarage(); return; }
+    var gpick = t.closest('[data-garage-pick]');
+    if (gpick) { e.preventDefault(); garageIdx = hqNum(gpick.getAttribute('data-garage-pick')); paintGarage(); return; }
+    var msell = t.closest('[data-motor-sell]');
+    if (msell) { e.preventDefault(); motorSellAt(hqNum(msell.getAttribute('data-motor-sell')), false); return; }
     var cbuy = t.closest('[data-ck5buy]');
     if (cbuy) {
       e.preventDefault();
@@ -19175,6 +19470,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     o.cars.forEach(function (c, i) {
       var price = hqNum(c.price);
       var base = Math.round(price * 0.0001 * 100) / 100;          /* 일일 유지비 0.01% */
+      if (garageHas('climate')) base = Math.round(base * 0.7 * 100) / 100;   /* 🛡️ 항온·항습 — 유지비 30% 절감 */
       total += base;
       var h = ck6Hash(String(c.plate || ('car' + i)) + '|' + today) % 100;
       if (h < 8) {                                                /* 하루 8% 확률 돌발 수리 */
@@ -19899,11 +20195,75 @@ body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-mar
 .m5-gcard u{text-decoration:none;font-size:9px;color:#FFD98A}
 .m5-gcard .m5-plate-no{font-size:8.6px;color:#BBD6EA;letter-spacing:.08em;background:rgba(255,255,255,.08);
   border:1px dashed rgba(146,190,255,.3);border-radius:5px;padding:1px 5px;display:inline-block;margin-top:3px}
+.m5-gcard .m5-dep{font-size:8.8px;color:#FFCF8A;margin-top:4px;font-weight:700}
+.m5-gcard .m5-resale{font-size:9px;color:#A8E8FF;font-weight:800}
+.m5-gcard .m5-dep-warn{display:block;font-size:8.4px;color:#8FA6C0;margin-top:4px}
+.m5-sell{width:100%;margin-top:5px;border:1px solid rgba(255,196,120,.55);border-radius:9px;padding:6px 4px;
+  font:inherit;font-size:9.8px;font-weight:900;color:#2A1602;background:linear-gradient(180deg,#FFE2AC,#FFB862);
+  cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m5-sell:hover{filter:brightness(1.08)}
+.m5-sell:active{transform:translateY(1px)}
 .m5-empty{position:relative;z-index:1;border:1px dashed rgba(146,190,255,.34);border-radius:12px;padding:20px 14px;text-align:center;
   font-size:10.6px;color:#A8C2D8;line-height:1.6;background:rgba(6,16,28,.5)}
 .m5-empty b{display:block;color:#EAF6FF;font-size:12.5px;margin-bottom:4px}
 .m5-strip{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
 .m5-strip span{font-size:9.2px;color:#D9ECFF;background:rgba(120,190,255,.12);border:1px solid rgba(120,190,255,.24);border-radius:999px;padding:2.5px 7px}
+
+/* ── 🏗️ 내 차고 시설 업그레이드 ─────────────────────────────────────────── */
+.m5-faclist{display:flex;flex-direction:column;gap:5px;margin-bottom:9px}
+.m5-facrow{display:flex;align-items:center;gap:7px;padding:7px 8px;border-radius:11px;
+  background:linear-gradient(90deg,rgba(12,26,42,.9),rgba(8,18,30,.82));border:1px solid rgba(146,190,255,.24)}
+.m5-facrow.on{border-color:rgba(255,217,138,.55);background:linear-gradient(90deg,rgba(46,34,12,.72),rgba(10,22,36,.86))}
+.m5-facem{flex:0 0 auto;font-size:15px;line-height:1}
+.m5-factxt{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.m5-factxt b{font-size:10.2px;color:#EAF6FF;overflow-wrap:anywhere}
+.m5-factxt i{font-style:normal;font-size:8.8px;color:#9FC2DC;line-height:1.35;overflow-wrap:anywhere}
+.m5-facbuy{flex:0 0 auto;border:1px solid rgba(168,232,255,.6);border-radius:9px;padding:6px 8px;font:inherit;
+  font-size:9.6px;font-weight:900;color:#03202B;background:linear-gradient(180deg,#CFEFFF,#82CDF3);cursor:pointer;white-space:nowrap}
+.m5-facbuy:hover{filter:brightness(1.07)}
+.m5-facown{flex:0 0 auto;font-size:9.2px;font-weight:900;color:#2A1A02;border-radius:999px;padding:3px 8px;
+  background:linear-gradient(180deg,#FFE6B4,#FFC46A);white-space:nowrap}
+.m5-faclock{flex:0 0 auto;font-size:9px;font-weight:800;color:#FFD9A0;border-radius:999px;padding:3px 8px;
+  background:rgba(255,201,110,.12);border:1px solid rgba(255,217,138,.4);white-space:nowrap}
+.m5-facs{display:flex;gap:5px;flex-wrap:wrap;margin:0 0 9px}
+.m5-fac{font-size:9px;font-weight:800;color:#FFE9BE;background:rgba(255,201,110,.16);
+  border:1px solid rgba(255,217,138,.5);border-radius:999px;padding:2.5px 8px}
+
+/* ── 🔑 내 차고 — 📋 한눈에 보기 / 🖼️ 쇼룸 크게 보기 ────────────────────── */
+.m5-gtabs{display:flex;gap:6px;margin:0 0 8px}
+.m5-gtab{flex:1 1 0;min-width:0;border:1px solid rgba(146,190,255,.32);border-radius:11px;padding:8px 6px;
+  font:inherit;font-size:10px;font-weight:800;color:#CFE6F8;background:rgba(10,22,36,.82);cursor:pointer;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m5-gtab.on{border-color:rgba(168,232,255,.85);color:#EAF7FF;background:linear-gradient(180deg,rgba(90,190,240,.34),rgba(20,60,96,.88))}
+.m5-gtab u{text-decoration:none;font-size:9px;color:#FFD98A;margin-left:2px}
+.m5-show{position:relative;z-index:1}
+.m5-show-stage{position:relative;border-radius:12px;overflow:hidden;border:1px solid rgba(146,190,255,.24);background:rgba(4,12,22,.55)}
+.m5-show-stage img{width:100%;height:auto;display:block}
+.m5-arrow{position:absolute;top:50%;transform:translateY(-50%);width:30px;height:30px;border-radius:50%;padding:0;
+  border:1px solid rgba(168,232,255,.55);background:rgba(6,18,30,.74);color:#DCF2FF;font:inherit;font-size:11px;
+  font-weight:900;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.m5-arrow.l{left:6px}
+.m5-arrow.r{right:6px}
+.m5-show-cnt{position:absolute;right:8px;bottom:8px;font-size:9.4px;font-weight:900;color:#0B1A28;
+  background:linear-gradient(180deg,#CFEFFF,#82CDF3);border-radius:999px;padding:2px 8px}
+.m5-show-t{margin-top:7px;padding:6px 8px;border-radius:10px;
+  background:linear-gradient(180deg,rgba(6,16,28,.66),rgba(6,16,28,.34));border:1px solid rgba(146,190,255,.16)}
+.m5-show-t b{display:block;font-size:13px;color:#EAF6FF;overflow-wrap:anywhere}
+.m5-show-t i,.m5-show-t em{display:block;font-style:normal;font-size:9.6px;color:#9FC2DC;line-height:1.42}
+.m5-show-t .m5-plate-no{font-size:8.8px;color:#BBD6EA;letter-spacing:.08em;background:rgba(255,255,255,.08);
+  border:1px dashed rgba(146,190,255,.3);border-radius:5px;padding:1px 5px;display:inline-block;margin-top:3px}
+.m5-show-badges{display:flex;gap:5px;flex-wrap:wrap;margin:7px 0 2px}
+.m5-show-badges span{font-size:9.2px;font-weight:800;border-radius:999px;padding:2.5px 8px;white-space:nowrap}
+.m5-show-badges .m5-dep{color:#2A1A02;background:linear-gradient(180deg,#FFE6B4,#FFC46A)}
+.m5-show-badges .m5-resale{color:#03202B;background:linear-gradient(180deg,#CFEFFF,#82CDF3)}
+.m5-show .m5-sell{margin-top:6px}
+.m5-show-thumbs{display:flex;gap:5px;overflow-x:auto;margin-top:8px;padding-bottom:3px;-webkit-overflow-scrolling:touch}
+.m5-thumb{position:relative;flex:0 0 74px;width:74px;border:1px solid rgba(146,190,255,.28);border-radius:9px;
+  background:rgba(8,18,30,.86);padding:3px;cursor:pointer}
+.m5-thumb.on{border-color:rgba(168,232,255,.92);box-shadow:inset 0 0 0 1px rgba(168,232,255,.5)}
+.m5-thumb img{width:100%;height:auto;display:block;border-radius:6px}
+.m5-thumb u{position:absolute;right:5px;bottom:5px;text-decoration:none;font-size:8.4px;font-weight:900;
+  color:#0B1A28;background:rgba(207,239,255,.94);border-radius:999px;padding:0 5px}
 
 /* ── 🏆 시즌 챔피언 ─────────────────────────────────────────────────────── */
 .ck6-champ-list{display:flex;flex-direction:column;gap:5px}
