@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>ChoKo QUANT · 가상사옥 임직원 단체톡</title>
 <meta name="description" content="ChoKo QUANT 가상사옥 대회의실 임직원 단체 톡방 — 2026년 11월 28일 제1회 전 직원 전체 회의와 오늘의 작업 타임라인.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23081224'/%3E%3Cpath d='M17 21h17l-6 7H24l-2 4 2 4h4l6 7H17l-5-11z' fill='%23e9f2ff'/%3E%3Cpath d='M41 21h8l-9 22h-8z' fill='%23ff3b5c'/%3E%3C/svg%3E">
@@ -3082,7 +3082,94 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
 #nameBanner .nb-x{background:transparent; color:#9FC2DC; font-size:14px; padding:4px 6px}
 @media (max-width:760px){ #nameBanner{top:auto; bottom:calc(env(safe-area-inset-bottom,0px) + 86px)} }
 
+
+/* ══ 📱 모바일 전체화면 고정 (2026-11-29) — 키보드·주소창·확대로 3D 무대가 줄거나 찌그러지지 않게 ══
+   · 화면 높이는 첫 로드 때 잰 값(--app-h)에 고정 — iOS 주소창 접힘/펴짐·가상 키보드가
+     innerHeight(100dvh)를 바꿔도 .app 높이가 따라 줄지 않는다.
+   · 3D 회의실 무대(.stagewrap)는 폭 기준 16:9로 못 박고 flex-shrink:0 → flex에 눌려 축소되지 않는다.
+   · 키보드가 올라오면(body.kb-open) 무대 크기는 그대로 두고 아래 정보 카드만 접어
+     입력창이 키보드 바로 위에 오게 한다. */
+:root{ --app-h:100svh; --kb-h:0px }
+@supports not (height:100svh){ :root{ --app-h:100vh } }
+html{-webkit-text-size-adjust:100%; text-size-adjust:100%}
+body{overscroll-behavior:none; touch-action:manipulation}
+.app{height:var(--app-h,100dvh); min-height:0; overflow:hidden}
+@media (max-width:900px){
+  /* ① 무대 고정 — 폭의 56.25%(16:9)로 고정, 어떤 flex 압축에도 줄지 않는다 */
+  .room.is3d .stagewrap{flex:0 0 auto; align-self:stretch;
+    height:56.25vw; min-height:56.25vw; max-height:56.25vw}
+  .room.is3d .scene{overflow:hidden; touch-action:pan-y; overscroll-behavior:contain}
+  /* ② iOS 입력창 포커스 자동 확대(글자 16px 미만일 때 확대) 차단 */
+  #input, .composer textarea{font-size:16px !important; line-height:1.35}
+  input:not([type="file"]):not([type="checkbox"]):not([type="radio"]), textarea, select{font-size:16px}
+  /* ③ 더블탭 확대 차단 */
+  button, [role="button"], a, summary{touch-action:manipulation}
+  /* ④ 키보드 열림 — 무대는 그대로, 아래 정보 카드만 접는다 */
+  body.kb-open .app{height:calc(var(--app-h,100svh) - var(--kb-h,0px)); min-height:0}
+  body.kb-open .room.is3d .bs-dock,
+  body.kb-open .room.is3d .bs-live{display:none !important}
+  body.kb-open .quick{display:none}
+}
+/* 키보드 + 아주 낮은 화면(작은 폰) — 무대와 입력창만 남기고 상단·카드·티커를 접어 겹침 방지 */
+@media (max-width:900px) and (max-height:470px){
+  body.kb-open .mbar,
+  body.kb-open .lbtick,
+  body.kb-open .room.is3d .bstage{display:none !important}
+  /* 상단 바가 빠지면 방이 auto 행으로 올라가므로 남은 높이를 전부 쓰게 한다 */
+  body.kb-open .app{grid-template-rows:minmax(0,1fr)}
+  body.kb-open .room.is3d .composer{margin-top:auto}
+}
 </style>
+<script>/* 📱 모바일 화면 높이 고정 + 가상 키보드 감지 (2026-11-29)
+   iOS Safari는 주소창이 접히고 펴질 때, 키보드가 올라올 때 innerHeight/100dvh가 흔들린다.
+   처음 잰 높이를 --app-h로 못 박고, 키보드가 올라오면 그 높이만큼 --kb-h를 잡아
+   "무대는 그대로, 입력창은 키보드 위"로 만든다. 높이는 화면 폭이 바뀌는 회전에서만 다시 잰다. */
+(function () {
+  var root = document.documentElement, H = 0, W = 0, kb = 0;
+  function vv() { return window.visualViewport || null; }
+  function vpW() { return document.documentElement.clientWidth || window.innerWidth; }
+  function mobile() { return vpW() <= 900; }
+  function lock(h) { H = Math.max(200, Math.round(h)); root.style.setProperty('--app-h', H + 'px'); }
+  function setKb(px) {
+    px = Math.max(0, Math.round(px));
+    if (Math.abs(px - kb) < 2) return;
+    kb = px;
+    root.style.setProperty('--kb-h', px + 'px');
+    if (document.body) document.body.classList.toggle('kb-open', px > 110);
+  }
+  function measure() {
+    var v = vv();
+    if (!mobile() || !v || (v.scale && v.scale > 1.02)) { setKb(0); return; }
+    var gap = H - Math.round(v.height);
+    /* 가상 키보드(보통 300px 안팎)만 반응 — 주소창 툴바(60~90px) 접힘/펴짐은 무시해 화면이 들썩이지 않게 */
+    setKb(gap > 110 ? gap : 0);
+  }
+  lock(window.innerHeight || root.clientHeight || 800);
+  function syncW() { W = vpW(); }
+  window.addEventListener('resize', function () {
+    var vw = vpW(), vh = window.innerHeight;
+    if (!W) { syncW(); }
+    else if (Math.abs(vw - W) > 2) { W = vw; lock(vh); }   /* 회전·창 폭 변경만 높이를 다시 잼 */
+    else if (vw > 900) { lock(vh); }                       /* PC 창 세로 리사이즈는 따라감 */
+    measure();
+  }, { passive: true });
+  window.addEventListener('orientationchange', function () {
+    /* 키보드로 높이만 줄어 폭·높이 비율이 뒤집혀도 orientationchange가 올 수 있다 → 폭이 바뀍을 때만 다시 잰다 */
+    setTimeout(function () {
+      var vw = vpW();
+      if (Math.abs(vw - W) > 2) { syncW(); lock(window.innerHeight); }
+      measure();
+    }, 320);
+  });
+  if (vv()) vv().addEventListener('resize', measure, { passive: true });
+  document.addEventListener('DOMContentLoaded', function () { syncW(); measure(); });
+  window.addEventListener('load', function () { syncW(); measure(); });
+  window.addEventListener('pageshow', function () { syncW(); measure(); });
+  window.addEventListener('focusin', function () { setTimeout(measure, 260); });
+  window.addEventListener('focusout', function () { setTimeout(measure, 320); });
+  setTimeout(measure, 700); setTimeout(measure, 1800);
+})();
+</script>
 </head>
 <body>
 
