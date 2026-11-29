@@ -1,0 +1,366 @@
+{
+  "generated": "2026-11-29",
+  "brand": "ChoKo QUANT",
+  "hq_root": "work/gh-us-stock-chart/hq",
+  "spec": {
+    "size": [
+      512,
+      512
+    ],
+    "thumbs": [
+      256,
+      256
+    ],
+    "format": "webp",
+    "note": "다크 네이비/차콜 스튜디오 실사 제품 컷 · 라벨/글자 없음"
+  },
+  "counts": {
+    "mall": 14,
+    "ceo": 8,
+    "guest": 9,
+    "total": 31
+  },
+  "items": [
+    {
+      "id": "m_f1",
+      "group": "mall",
+      "name": "시크 네이비 수트",
+      "kind": "정장",
+      "price": 1200,
+      "src": "assets/items/m_f1-512.webp",
+      "src256": "assets/items/m_f1-256.webp",
+      "photo": "sheetA",
+      "size": "512x512"
+    },
+    {
+      "id": "m_f2",
+      "group": "mall",
+      "name": "아이보리 H라인 원피스",
+      "kind": "원피스",
+      "price": 1500,
+      "src": "assets/items/m_f2-512.webp",
+      "src256": "assets/items/m_f2-256.webp",
+      "photo": "single-m_f2",
+      "size": "512x512"
+    },
+    {
+      "id": "m_f3",
+      "group": "mall",
+      "name": "샴페인 트위드 재킷",
+      "kind": "정장",
+      "price": 1800,
+      "src": "assets/items/m_f3-512.webp",
+      "src256": "assets/items/m_f3-256.webp",
+      "photo": "sheetA",
+      "size": "512x512"
+    },
+    {
+      "id": "m_m1",
+      "group": "mall",
+      "name": "차콜 3피스 수트",
+      "kind": "정장",
+      "price": 1300,
+      "src": "assets/items/m_m1-512.webp",
+      "src256": "assets/items/m_m1-256.webp",
+      "photo": "sheetA",
+      "size": "512x512"
+    },
+    {
+      "id": "m_m2",
+      "group": "mall",
+      "name": "미드나잇 턱시도",
+      "kind": "정장",
+      "price": 2100,
+      "src": "assets/items/m_m2-512.webp",
+      "src256": "assets/items/m_m2-256.webp",
+      "photo": "single-m_m2",
+      "size": "512x512"
+    },
+    {
+      "id": "m_m3",
+      "group": "mall",
+      "name": "캐시미어 니트 세트",
+      "kind": "정장",
+      "price": 900,
+      "src": "assets/items/m_m3-512.webp",
+      "src256": "assets/items/m_m3-256.webp",
+      "photo": "sheetB",
+      "size": "512x512"
+    },
+    {
+      "id": "m_w1",
+      "group": "mall",
+      "name": "클래식 드레스 워치",
+      "kind": "시계",
+      "price": 1600,
+      "src": "assets/items/m_w1-512.webp",
+      "src256": "assets/items/m_w1-256.webp",
+      "photo": "sheetB",
+      "size": "512x512"
+    },
+    {
+      "id": "m_w2",
+      "group": "mall",
+      "name": "로즈골드 스퀘어 워치",
+      "kind": "시계",
+      "price": 2600,
+      "src": "assets/items/m_w2-512.webp",
+      "src256": "assets/items/m_w2-256.webp",
+      "photo": "sheetB",
+      "size": "512x512"
+    },
+    {
+      "id": "m_w3",
+      "group": "mall",
+      "name": "문페이즈 크로노",
+      "kind": "시계",
+      "price": 3400,
+      "src": "assets/items/m_w3-512.webp",
+      "src256": "assets/items/m_w3-256.webp",
+      "photo": "sheetC",
+      "size": "512x512"
+    },
+    {
+      "id": "m_b1",
+      "group": "mall",
+      "name": "블랙 레더 브리프케이스",
+      "kind": "가방",
+      "price": 1400,
+      "src": "assets/items/m_b1-512.webp",
+      "src256": "assets/items/m_b1-256.webp",
+      "photo": "sheetC",
+      "size": "512x512"
+    },
+    {
+      "id": "m_b2",
+      "group": "mall",
+      "name": "스몰 토트백",
+      "kind": "가방",
+      "price": 1900,
+      "src": "assets/items/m_b2-512.webp",
+      "src256": "assets/items/m_b2-256.webp",
+      "photo": "sheetC",
+      "size": "512x512"
+    },
+    {
+      "id": "m_b3",
+      "group": "mall",
+      "name": "기내용 캐리어",
+      "kind": "가방",
+      "price": 2200,
+      "src": "assets/items/m_b3-512.webp",
+      "src256": "assets/items/m_b3-256.webp",
+      "photo": "sheetC",
+      "size": "512x512"
+    },
+    {
+      "id": "m_a1",
+      "group": "mall",
+      "name": "이니셜 만년필",
+      "kind": "소품",
+      "price": 800,
+      "src": "assets/items/m_a1-512.webp",
+      "src256": "assets/items/m_a1-256.webp",
+      "photo": "single-m_a1",
+      "size": "512x512"
+    },
+    {
+      "id": "m_a2",
+      "group": "mall",
+      "name": "실크 스카프",
+      "kind": "소품",
+      "price": 700,
+      "src": "assets/items/m_a2-512.webp",
+      "src256": "assets/items/m_a2-256.webp",
+      "photo": "sheetD",
+      "size": "512x512"
+    },
+    {
+      "id": "c_w1",
+      "group": "ceo",
+      "name": "플래티넘 투르비옹",
+      "kind": "시계",
+      "price": 42000,
+      "src": "assets/items/c_w1-512.webp",
+      "src256": "assets/items/c_w1-256.webp",
+      "photo": "sheetD",
+      "size": "512x512"
+    },
+    {
+      "id": "c_w2",
+      "group": "ceo",
+      "name": "로즈골드 퍼페추얼",
+      "kind": "시계",
+      "price": 65000,
+      "src": "assets/items/c_w2-512.webp",
+      "src256": "assets/items/c_w2-256.webp",
+      "photo": "sheetD",
+      "size": "512x512"
+    },
+    {
+      "id": "c_w3",
+      "group": "ceo",
+      "name": "사파이어 스켈레톤",
+      "kind": "시계",
+      "price": 88000,
+      "src": "assets/items/c_w3-512.webp",
+      "src256": "assets/items/c_w3-256.webp",
+      "photo": "sheetE",
+      "size": "512x512"
+    },
+    {
+      "id": "c_s1",
+      "group": "ceo",
+      "name": "비스포크 네이비 수트",
+      "kind": "수트",
+      "price": 18000,
+      "src": "assets/items/c_s1-512.webp",
+      "src256": "assets/items/c_s1-256.webp",
+      "photo": "single-c_s1",
+      "size": "512x512"
+    },
+    {
+      "id": "c_s2",
+      "group": "ceo",
+      "name": "실크 라펠 턱시도",
+      "kind": "수트",
+      "price": 26000,
+      "src": "assets/items/c_s2-512.webp",
+      "src256": "assets/items/c_s2-256.webp",
+      "photo": "single-c_s2",
+      "size": "512x512"
+    },
+    {
+      "id": "c_r1",
+      "group": "ceo",
+      "name": "이그제큐티브 체어",
+      "kind": "집무실",
+      "price": 32000,
+      "src": "assets/items/c_r1-512.webp",
+      "src256": "assets/items/c_r1-256.webp",
+      "photo": "sheetE",
+      "size": "512x512"
+    },
+    {
+      "id": "c_r2",
+      "group": "ceo",
+      "name": "생체인식 금고",
+      "kind": "집무실",
+      "price": 45000,
+      "src": "assets/items/c_r2-512.webp",
+      "src256": "assets/items/c_r2-256.webp",
+      "photo": "sheetF",
+      "size": "512x512"
+    },
+    {
+      "id": "c_r3",
+      "group": "ceo",
+      "name": "오마하 전망 집무 데스크",
+      "kind": "집무실",
+      "price": 58000,
+      "src": "assets/items/c_r3-512.webp",
+      "src256": "assets/items/c_r3-256.webp",
+      "photo": "single-c_r3",
+      "size": "512x512"
+    },
+    {
+      "id": "g_1",
+      "group": "guest",
+      "name": "사원증 케이스",
+      "kind": "소지",
+      "price": 120,
+      "src": "assets/items/g_1-512.webp",
+      "src256": "assets/items/g_1-256.webp",
+      "photo": "sheetF",
+      "size": "512x512"
+    },
+    {
+      "id": "g_2",
+      "group": "guest",
+      "name": "폴더블 우산",
+      "kind": "소지",
+      "price": 160,
+      "src": "assets/items/g_2-512.webp",
+      "src256": "assets/items/g_2-256.webp",
+      "photo": "sheetF",
+      "size": "512x512"
+    },
+    {
+      "id": "g_3",
+      "group": "guest",
+      "name": "가죽 노트",
+      "kind": "소지",
+      "price": 220,
+      "src": "assets/items/g_3-512.webp",
+      "src256": "assets/items/g_3-256.webp",
+      "photo": "sheetG",
+      "size": "512x512"
+    },
+    {
+      "id": "g_4",
+      "group": "guest",
+      "name": "스틸 만년필",
+      "kind": "소지",
+      "price": 380,
+      "src": "assets/items/g_4-512.webp",
+      "src256": "assets/items/g_4-256.webp",
+      "photo": "sheetG",
+      "size": "512x512"
+    },
+    {
+      "id": "g_5",
+      "group": "guest",
+      "name": "무선 이어폰",
+      "kind": "소지",
+      "price": 650,
+      "src": "assets/items/g_5-512.webp",
+      "src256": "assets/items/g_5-256.webp",
+      "photo": "sheetG",
+      "size": "512x512"
+    },
+    {
+      "id": "g_6",
+      "group": "guest",
+      "name": "명함 지갑",
+      "kind": "소지",
+      "price": 900,
+      "src": "assets/items/g_6-512.webp",
+      "src256": "assets/items/g_6-256.webp",
+      "photo": "sheetG",
+      "size": "512x512"
+    },
+    {
+      "id": "g_7",
+      "group": "guest",
+      "name": "시그니처 티 세트",
+      "kind": "소지",
+      "price": 1400,
+      "src": "assets/items/g_7-512.webp",
+      "src256": "assets/items/g_7-256.webp",
+      "photo": "single-g_7",
+      "size": "512x512"
+    },
+    {
+      "id": "g_8",
+      "group": "guest",
+      "name": "미니 태블릿",
+      "kind": "소지",
+      "price": 2200,
+      "src": "assets/items/g_8-512.webp",
+      "src256": "assets/items/g_8-256.webp",
+      "photo": "single-g_8",
+      "size": "512x512"
+    },
+    {
+      "id": "g_9",
+      "group": "guest",
+      "name": "골드 브로치",
+      "kind": "소지",
+      "price": 3200,
+      "src": "assets/items/g_9-512.webp",
+      "src256": "assets/items/g_9-256.webp",
+      "photo": "single-g_9",
+      "size": "512x512"
+    }
+  ]
+}

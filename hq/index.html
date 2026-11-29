@@ -4011,6 +4011,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <div class="hq-sec">✨ 매력 · 🏆 명예의 전당 <em>차량·아이템·선물로 오르고 스카우트·금리·충성도에 반영</em></div>
       <div class="hq-card" data-ck6-cha>—</div>
 
+      <div class="hq-sec">🛍️ 내가 보유한 아이템 <em>실사 상품 사진 · 누르면 크게 보기</em></div>
+      <div class="hq-card" data-ck5-own>—</div>
+
       <div class="hq-sec" data-slot-sec hidden>🎭 보조 캐릭터 <em>메인(회장)은 그대로 — 별도 지갑·회사·팀원 슬롯</em></div>
       <div class="hq-card" data-slots hidden></div>
 
@@ -15613,6 +15616,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '<span class="pb-rel-g"><i style="width:' + Math.max(2, st.rel) + '%"></i></span>'
       + '<span>' + esc(s.abil) + ' · 취향 ' + esc(s.taste) + '</span></div>'
       + '<div class="m5-style" style="margin-top:6px">' + ck5StyleChips('mall') + '</div>'
+      + ck5OwnStripHTML(['mall'], '👗 보유 의상·소품')
       + '<p class="m5-note" data-ck5-buff>📈 비서 · 아이템 버프 — 수익 +' + ck5Profit() + '% · 충성 +' + ck5Loyal() + '%</p>'
       + '<div class="quote-b"><button type="button" class="alt" data-gift-open="sec:' + esc(s.nm) + ':' + esc(s.taste) + '">🎁 선물 주기</button>'
       + '<button type="button" class="ghost" data-room-open="shop">🛍️ 비서 전용 몰</button>'
@@ -16781,6 +16785,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '</b> = XP · 다음 레벨 <b>' + (myLvInfo().max ? 'MAX' : hqUSD(myLvInfo().next)) + '</b> · 수익 보너스 <b>+'
       + Math.round(myLvInfo().bonus * 100) + '%</b></span></span>';
     set('owned', Object.keys(SHOP.owned || {}).length + '벌');
+    var ownHost = el.querySelector('[data-ck5-own]');
+    if (ownHost) ownHost.innerHTML = ck5OwnStripHTML(['ceo', 'mall', 'guest'], '🛍️ 보유 아이템',
+      '아직 보유한 아이템이 없습니다 — 🛍️ 상점의 비서몰 · 대표 · 게스트 아이템을 둘러보세요.');
     Array.prototype.forEach.call(el.querySelectorAll('[data-gr-lookcha]'), function (t) {
       t.textContent = '✨ 매력 +' + ck6LookCha();
     });
@@ -17448,6 +17455,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     host.innerHTML = '<div class="m5-wrap"><div class="m5-garage" style="background-image:url(\'' + CK5_IMG.cars + 'garage-bg.webp\')">'
       + grid + '</div>'
       + '<div class="m5-sec">📊 차고 가치 <b style="color:#FFD98A">' + hqUSD(Math.round(val)) + '</b><em>잔존가 78% 기준 · 총순자산 자산가치에 반영</em></div>'
+      + (who ? '' : ck5OwnStripHTML(['ceo', 'mall'], '🛍️ 보유 아이템'))
       + (list.length ? '<div class="m5-strip">' + list.map(function (x) { var c = carInfo(x.id); return c ? '<span>🏎️ ' + esc(c.nm) + '</span>' : ''; }).join('') + '</div>' : '')
       + '<div class="m5-opts" style="margin-top:8px">'
       + '<button type="button" class="m5-buy2" data-room-open="motors">🏎️ 모터스 전시장 가기</button>'
@@ -17571,7 +17579,10 @@ body{overscroll-behavior:none; touch-action:manipulation}
     return Math.round(v * 10) / 10;
   }
   function ck5StyleChips(k) {
-    var out = ck5WornList(k).map(function (it) { return '<span>' + it.em + ' ' + esc(it.nm) + '</span>'; });
+    var out = ck5WornList(k).map(function (it) {
+      return '<span><img class="ck5-mini" alt="" width="256" height="256" src="' + ck5Img(it.k) + '"'
+        + ' onerror="this.style.display=\'none\'">' + esc(it.nm) + '</span>';
+    });
     var s = mySec();
     if (k === 'mall') {
       if (!s) return '<span>👗 비서 고용 후 입힐 수 있습니다</span>';
@@ -17616,6 +17627,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     try { paintSecRoom(); } catch (e) {}
     try { paintMotors(); } catch (e) {}
     try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+    try { ck5ItemRefresh(); } catch (e) {}
     hqToast('🛍️ ' + it.nm + ' 구매 완료 — ' + hqUSD(price) + (k === 'mall' ? ' · 비서에게 입히면 스타일 배지가 붙습니다' : ' · 장착할 수 있습니다'), 'ok');
   }
   function ck5Wear(k, id) {
@@ -17637,8 +17649,146 @@ body{overscroll-behavior:none; touch-action:manipulation}
     try { paintShop(); } catch (e) {}
     try { paintSecRoom(); } catch (e) {}
     try { paintGarage(); } catch (e) {}
+    try { ck5ItemRefresh(); } catch (e) {}
     try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
   }
+  /* ── 🛍️ 실사 상품 사진 — assets/items/{id}-256(목록) / -512(확대) ───────── */
+  var CK5_ITEM_GRP = { mall: '🛍️ 비서 전용 몰', ceo: '👑 대표 전용 아이템', guest: '🧳 게스트용 아이템' };
+  var CK5_SLOT_KR = { fit: '의상', watch: '시계', bag: '가방', acc: '소품', room: '집무실' };
+  function ck5Img(id, size) { return 'assets/items/' + id + '-' + (size === 512 ? 512 : 256) + '.webp'; }
+  function ck5ThumbHTML(it, cam) {
+    return '<span class="m5-thwrap"><em aria-hidden="true">' + it.em + '</em>'
+      + '<img alt="' + escAttr(it.nm) + ' 실사 상품 사진" loading="lazy" width="256" height="256" src="' + ck5Img(it.k) + '"'
+      + ' onerror="this.classList.add(\'bad\')">'
+      + (cam === false ? '' : '<span class="m5-cam" aria-hidden="true">🔍 확대</span>') + '</span>';
+  }
+  /* 보유 아이템 가로 스트립 — 비서실 · 게스트룸 · 내 차고 공용 */
+  function ck5OwnStripHTML(groups, title, emptyNote) {
+    var list = [];
+    (groups || []).forEach(function (g) {
+      (CK5_CAT[g] || []).forEach(function (it) { if (ck5Own(g, it.k)) list.push([g, it]); });
+    });
+    if (!list.length) return emptyNote ? '<p class="m5-note">' + emptyNote + '</p>' : '';
+    return '<div class="ck5-own">'
+      + '<div class="ck5-own-h"><b>' + (title || '🛍️ 보유 아이템') + '</b><span>' + list.length + '종 · 사진을 누르면 크게 보기</span></div>'
+      + '<div class="ck5-own-g">' + list.map(function (p) {
+          return '<button type="button" data-ck5item="' + p[0] + ':' + p[1].k + '" title="' + escAttr(p[1].nm) + ' 크게 보기">'
+            + '<img alt="" loading="lazy" width="256" height="256" src="' + ck5Img(p[1].k) + '" onerror="this.style.visibility=\'hidden\'">'
+            + '<span>' + esc(p[1].nm) + '</span></button>';
+        }).join('') + '</div></div>';
+  }
+  function ck5ItemStats(k, it) {
+    var out = [];
+    if (it.rel) out.push(['💼 비서 친분도', '+' + it.rel]);
+    if (it.profit) out.push(['📈 수익 버프', '+' + it.profit + '%']);
+    if (it.loyal) out.push(['🤝 팀 충성', '+' + it.loyal + '%']);
+    if (k !== 'mall' && it.loyal) out.push(['✨ 매력', '+' + (hqNum(it.loyal) * 2) + ' (장착 시)']);
+    return out;
+  }
+  function ck5UnlockText(k, it) {
+    if (k === 'ceo') {
+      return carCeoOk() ? '👑 대표 직급 이상 — 지금 구매·장착할 수 있습니다'
+        : '👑 대표 직급 이상 (현재 ' + myRank() + ') — 🏢 회사를 세우고 대표가 되면 열립니다';
+    }
+    if (k === 'guest') {
+      var need = rankNeedLv(it.rank);
+      var have = (myRank() === '대표' || myRank() === '회장') ? 10 : rankNeedLv(myRank());
+      return '🔒 ' + it.rank + ' 이상 (현재 ' + myRank() + ')' + (have < need ? ' — 직급이 오르면 열립니다' : ' — 지금 구매할 수 있습니다');
+    }
+    var sexTxt = it.sex === 'f' ? '여성 비서 전용' : (it.sex === 'm' ? '남성 비서 전용' : '성별 무관');
+    return '💼 전담 비서 고용 후 착용 · ' + sexTxt + (mySec() ? ' (현재 ' + mySec().nm + ' 님)' : ' (비서 미고용)');
+  }
+  function ck5ItemDesc(k, it) {
+    var kind = it.kind || '아이템';
+    if (k === 'ceo') return '대표 전용 ' + kind + '입니다. 장착하면 팀 수익과 충성이 함께 오르고 매력이 붙습니다. 매력은 스카우트 점수·이적료 할인·대출 한도·팀 충성 방어에 반영됩니다.';
+    if (k === 'guest') return it.rank + ' 직급 이상이면 살 수 있는 ' + kind + '입니다. 장착하면 팀 충성과 매력이 오르고, 내 캐릭터의 품격으로 표시됩니다.';
+    return '전담 비서에게 입히는 ' + kind + '입니다. 장착하면 비서 친분도와 비서 수익 버프가 오르고, 비서실 전신 사진에 스타일 배지가 붙습니다.';
+  }
+  var ck5ZoomKey = '';
+  /* 클릭 확대 팝업 — 실사 512 사진 + 품목명·가격·해금조건·버프/매력·설명 + 구매/장착 */
+  function ck5ItemZoom(k, id) {
+    var it = ck5Info(k, id);
+    var m = document.getElementById('itemZoom');
+    if (!it || !m) return;
+    var s = ck5Set(k), own = !!s.own[id], worn = String(s.wear[it.slot || 'acc'] || '') === id;
+    var gate = ck5ItemGate(k, it);
+    var price = adminMode() ? 0 : hqNum(it.price);
+    var bal = shopBalance();
+    var lack = !adminMode() && price > bal + 1e-9;
+    ck5ZoomKey = k + ':' + id;
+    var img = document.getElementById('izImg');
+    if (img) { img.src = ck5Img(id, 512); img.alt = it.nm + ' 실사 상품 사진'; }
+    var bg = document.getElementById('izBadge');
+    if (bg) {
+      bg.innerHTML = '<span class="iz-tag">' + CK5_ITEM_GRP[k] + '</span>'
+        + (own ? '<span class="iz-tag ok">보유 중</span>' : '')
+        + (worn ? '<span class="iz-tag on">장착 중</span>' : '');
+    }
+    var body = document.getElementById('izBody');
+    if (body) {
+      var st = ck5ItemStats(k, it);
+      body.innerHTML = '<b class="iz-name">' + esc(it.nm) + '</b>'
+        + '<span class="iz-kind">' + (function () {
+            var kk = it.kind || '', sl = it.slot ? (CK5_SLOT_KR[it.slot] || it.slot) : '';
+            return esc(kk) + (sl && sl !== kk ? ' · ' + esc(sl) : '');
+          })() + '</span>'
+        + '<span class="iz-price"><b>' + (adminMode() ? '관리자 · 무료' : hqUSD(it.price)) + '</b>'
+        + (own ? '보유 중' : '보유 잔액 ' + hqUSD(bal) + (lack ? ' · <b style="font-size:10.5px;color:#FF9C86">잔액 부족</b>' : ''))
+        + '</span>'
+        + (st.length ? '<div class="iz-stats">' + st.map(function (r) {
+            return '<div class="iz-st"><span>' + r[0] + '</span><b>' + r[1] + '</b></div>';
+          }).join('') + '</div>' : '')
+        + '<p class="iz-desc">' + esc(ck5ItemDesc(k, it)) + '</p>'
+        + (it.note ? '<p class="iz-quote">“' + esc(it.note) + '”</p>' : '')
+        + '<p class="iz-unlock">해금 조건 — ' + esc(ck5UnlockText(k, it)) + '</p>';
+    }
+    var acts = document.getElementById('izActs');
+    if (acts) {
+      if (own) {
+        acts.innerHTML = '<button type="button" class="wear" data-ck5wear="' + k + ':' + id + '">' + (worn ? '장착 해제' : '지금 장착') + '</button>'
+          + '<button type="button" class="off" data-iz-close="1">닫기</button>';
+      } else {
+        acts.innerHTML = '<button type="button" class="buy" data-ck5buy="' + k + ':' + id + '"' + ((gate || lack) ? ' disabled' : '') + '>'
+          + (gate ? '🔒 ' + esc(gate) : (lack ? '잔액 부족' : '바로 구매 · ' + (adminMode() ? '무료' : hqUSD(it.price))))
+          + '</button>'
+          + '<button type="button" class="off" data-iz-close="1">닫기</button>';
+      }
+    }
+    var hint = document.getElementById('izHint');
+    if (hint) {
+      hint.innerHTML = own
+        ? (worn ? '✅ 지금 장착 중 — 효과가 적용되고 있습니다. 다시 누르면 해제됩니다.'
+                : '✅ 보유 중 — <b>지금 장착</b>을 누르면 효과가 바로 적용됩니다.')
+        : (k === 'mall' ? '👗 구매 후 <b>장착</b>하면 비서에게 입혀지고 스타일 배지·버프가 적용됩니다.'
+                        : '💡 구매하면 바로 장착할 수 있습니다 · 잔액에서 차감됩니다.');
+    }
+    m.classList.add('open');
+    m.setAttribute('aria-hidden', 'false');
+    try { var sc = m.querySelector('.iz-s'); if (sc) sc.scrollTop = 0; } catch (e) {}
+  }
+  function ck5ItemClose() {
+    ck5ZoomKey = '';
+    var m = document.getElementById('itemZoom');
+    if (!m) return;
+    m.classList.remove('open');
+    m.setAttribute('aria-hidden', 'true');
+  }
+  /* 구매·장착 뒤 팝업 내용을 같은 상품으로 다시 그린다 */
+  function ck5ItemRefresh() {
+    if (!ck5ZoomKey) return;
+    var p = ck5ZoomKey.split(':');
+    ck5ItemZoom(p[0], p[1]);
+  }
+  document.addEventListener('keydown', function (e) {
+    if (!ck5ZoomKey) return;
+    if (e.key === 'Escape') { e.preventDefault(); ck5ItemClose(); return; }
+    var tg = e.target;
+    if ((e.key === 'Enter' || e.key === ' ') && tg && tg.getAttribute && tg.getAttribute('data-ck5item')) {
+      e.preventDefault();
+      var p = String(tg.getAttribute('data-ck5item')).split(':');
+      ck5ItemZoom(p[0], p[1]);
+    }
+  });
   function ck5ItemsHTML(k) {
     var s = ck5Set(k), list = CK5_CAT[k] || [];
     var bal = shopBalance();
@@ -17649,10 +17799,13 @@ body{overscroll-behavior:none; touch-action:manipulation}
           var price = adminMode() ? 0 : hqNum(it.price);
           var lack = !adminMode() && price > bal + 1e-9;
           return '<div class="m5-item' + (own ? ' own' : '') + (worn ? ' worn' : '') + '">'
-            + '<div class="m5-item-k"><em>' + it.em + '</em>' + (it.kind ? '<span style="font-size:8.6px;color:#8FA6C0">' + esc(it.kind) + '</span>' : '')
-            + (worn ? '<span class="g5 g5-S">장착</span>' : '') + '</div>'
+            + '<div class="m5-hit" role="button" tabindex="0" data-ck5item="' + k + ':' + it.k + '"'
+            + ' title="' + escAttr(it.nm + ' 실사 사진 크게 보기') + '" aria-label="' + escAttr(it.nm + ' 실사 사진 크게 보기') + '">'
+            + ck5ThumbHTML(it)
             + '<b>' + esc(it.nm) + '</b>'
-            + '<i>' + esc(it.note || '') + '</i>'
+            + '<div class="m5-item-k">' + (it.kind ? '<span style="font-size:8.6px;color:#8FA6C0">' + esc(it.kind) + '</span>' : '')
+            + (worn ? '<span class="g5 g5-S">장착</span>' : '') + '</div></div>'
+            + '<i class="m5-nt">' + esc(it.note || '') + '</i>'
             + (it.rel ? '<i>💼 친분도 +' + it.rel + '</i>' : '')
             + (it.profit ? '<i style="color:#7BE7B0">📈 수익 +' + it.profit + '%' + (it.loyal ? ' · 충성 +' + it.loyal + '%' : '') + '</i>' : '')
             + '<u>' + (own ? '보유' : hqUSD(it.price)) + '</u>'
@@ -17683,6 +17836,15 @@ body{overscroll-behavior:none; touch-action:manipulation}
   /* ── 클릭 라우팅 (5차) ─────────────────────────────────────────────────── */
   document.addEventListener('click', function (e) {
     var t = e.target;
+    if (e.target.id === 'itemZoom') { ck5ItemClose(); return; }
+    if (t.closest('#izX') || t.closest('[data-iz-close]')) { e.preventDefault(); ck5ItemClose(); return; }
+    var iz = t.closest('[data-ck5item]');
+    if (iz) {
+      e.preventDefault();
+      var pz0 = String(iz.getAttribute('data-ck5item')).split(':');
+      ck5ItemZoom(pz0[0], pz0[1]);
+      return;
+    }
     var zm = t.closest('[data-ck5zoom]');
     if (zm) {
       e.preventDefault();
@@ -18623,6 +18785,18 @@ body{overscroll-behavior:none; touch-action:manipulation}
   </div>
 </div>
 
+<!-- ── 🛍️ 상점 아이템 실사 확대 (512) — 사진·제목을 누르면 열립니다 ────────── -->
+<div class="pinm" id="itemZoom" aria-hidden="true">
+  <div class="iz-s" role="dialog" aria-modal="true" aria-label="상품 실사 사진 확대 보기">
+    <button class="iz-x" id="izX" type="button" aria-label="닫기">✕</button>
+    <div class="iz-hero"><img id="izImg" alt=""><span class="iz-gr"></span></div>
+    <div class="iz-badge" id="izBadge"></div>
+    <div class="iz-body" id="izBody"></div>
+    <div class="iz-acts" id="izActs"></div>
+    <p class="iz-hint" id="izHint"></p>
+  </div>
+</div>
+
 <!-- ── ✅ 공통 확인 창 (구매·실행 1회 확인) ─────────────────────────────── -->
 <div class="hqm" id="confirmModal" aria-hidden="true">
   <div class="hqsheet sm" role="dialog" aria-modal="true" aria-labelledby="cfTitle">
@@ -19003,6 +19177,75 @@ body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-mar
 .m5-lock{display:inline-flex;align-items:center;gap:3px;font-size:8.6px;color:#FFC9C9}
 .m5-style{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
 .m5-style span{font-size:9px;color:#FFE9B8;background:rgba(255,217,138,.12);border:1px solid rgba(255,217,138,.32);border-radius:999px;padding:2px 6px}
+
+/* ── 🛍️ 상점 실사 상품 사진(256) + 클릭 확대(512) 팝업 (2026-11-29) ─────────── */
+.m5-item .m5-hit{display:block;width:100%;padding:0;margin:0;border:0;background:none;font:inherit;color:inherit;
+  text-align:left;cursor:zoom-in;border-radius:10px}
+.m5-item .m5-hit:focus-visible{outline:2px solid #7BE7B0;outline-offset:2px}
+.m5-thwrap{position:relative;display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:1/1;
+  border-radius:9px;overflow:hidden;background:radial-gradient(120% 100% at 50% 0%,#16273C,#0A1420 72%);
+  border:1px solid rgba(146,190,255,.16);margin-bottom:3px}
+.m5-thwrap>em{position:absolute;font-size:30px;opacity:.5}
+.m5-thwrap>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.m5-thwrap>img.bad{display:none}
+.m5-thwrap .m5-cam{position:absolute;right:5px;bottom:5px;font-size:8.5px;font-weight:800;color:#D8EBFF;
+  background:rgba(4,10,18,.72);border:1px solid rgba(146,190,255,.32);border-radius:999px;padding:1px 5px;line-height:1.4}
+.m5-item.worn .m5-thwrap{border-color:rgba(255,217,138,.55)}
+.m5-item .m5-item-k{margin-top:1px}
+.m5-item i.m5-nt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.m5-style span img.ck5-mini{width:14px;height:14px;border-radius:4px;object-fit:cover;vertical-align:-3px;
+  margin-right:4px;border:1px solid rgba(255,217,138,.28)}
+
+/* 🛍️ 보유 아이템 가로 스트립 — 비서실 · 게스트룸 · 내 차고 */
+.ck5-own{margin-top:8px;min-width:0}
+.ck5-own-h{display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin:0 0 5px;
+  font-size:10.5px;font-weight:800;color:#CFE6FF;overflow-wrap:anywhere}
+.ck5-own-h span{font-size:9px;font-weight:600;color:#8FA6C0}
+.ck5-own-g{display:flex;gap:6px;overflow-x:auto;padding:1px 1px 4px}
+.ck5-own-g button{flex:0 0 auto;width:64px;margin:0;padding:3px;border:1px solid rgba(146,190,255,.2);
+  border-radius:10px;background:rgba(12,22,36,.72);cursor:zoom-in;font:inherit;color:inherit}
+.ck5-own-g button:hover{border-color:rgba(255,217,138,.55)}
+.ck5-own-g img{display:block;width:56px;height:56px;border-radius:7px;object-fit:cover;background:#0A1420}
+.ck5-own-g span{display:block;margin-top:2px;font-size:8.2px;line-height:1.15;color:#CFE0F0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 🖼️ 아이템 실사 확대 팝업 — 확인창(#confirmModal z-index 130)보다 아래, 상점(96)보다 위 */
+#itemZoom{z-index:100}
+.iz-s{position:relative;width:min(420px,94vw);max-height:92dvh;overflow:auto;border-radius:20px;padding:0;
+  background:linear-gradient(180deg,#0F1D2E,#070D16 72%);border:1px solid rgba(150,200,255,.28);
+  box-shadow:0 44px 110px -44px #000, inset 0 1px 0 rgba(255,255,255,.06)}
+.iz-hero{position:relative;width:100%;aspect-ratio:1/1;background:radial-gradient(120% 90% at 50% 0%,#1B2D45,#070C14 74%)}
+.iz-hero>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.iz-gr{position:absolute;left:0;right:0;bottom:0;height:30%;background:linear-gradient(180deg,transparent,rgba(6,11,19,.9));pointer-events:none}
+.iz-x{position:absolute;right:10px;top:10px;z-index:3;width:30px;height:30px;border-radius:9px;cursor:pointer;
+  font:inherit;font-size:13px;color:#E7F2FF;background:rgba(6,12,20,.66);border:1px solid rgba(146,190,255,.36)}
+.iz-badge{position:absolute;left:12px;top:12px;z-index:2;display:flex;gap:5px;flex-wrap:wrap;max-width:74%}
+.iz-tag{font-size:9px;font-weight:800;padding:2px 7px;border-radius:999px;color:#CFE6FF;
+  background:rgba(6,12,20,.72);border:1px solid rgba(146,190,255,.34)}
+.iz-tag.ok{color:#9BF5C9;border-color:rgba(120,255,190,.5)}
+.iz-tag.on{color:#2A1A02;background:linear-gradient(180deg,#FFE9A8,#FFC45E);border-color:#FFC45E}
+.iz-body{padding:12px 16px 0;min-width:0}
+.iz-name{display:block;font-size:17px;font-weight:900;color:#F3F9FF;line-height:1.25;overflow-wrap:anywhere}
+.iz-kind{display:block;margin-top:2px;font-size:10.5px;color:#8FA6C0}
+.iz-price{display:flex;align-items:baseline;gap:7px;margin-top:9px;font-size:10.5px;color:#9FC2DC;flex-wrap:wrap}
+.iz-price b{font-size:17px;color:#FFD98A}
+.iz-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:10px}
+.iz-st{padding:7px 8px;border-radius:10px;background:rgba(14,26,42,.82);border:1px solid rgba(146,190,255,.16);min-width:0}
+.iz-st span{display:block;font-size:9px;color:#8FA6C0}
+.iz-st b{display:block;margin-top:1px;font-size:12.5px;color:#9BF5C9;overflow-wrap:anywhere}
+.iz-st:last-child:nth-child(odd){grid-column:1/-1}
+.iz-desc{margin:9px 0 0;font-size:11px;line-height:1.6;color:#C9DDF0;overflow-wrap:anywhere}
+.iz-quote{margin:6px 0 0;font-size:10.5px;line-height:1.5;color:#9FC2DC;overflow-wrap:anywhere}
+.iz-unlock{margin:8px 0 0;font-size:10px;line-height:1.55;color:#8FA6C0;overflow-wrap:anywhere}
+.iz-acts{display:flex;gap:7px;margin:12px 16px 0;flex-wrap:wrap}
+.iz-acts button{flex:1 1 120px;margin:0;padding:12px 10px;border:0;border-radius:12px;cursor:pointer;
+  font:inherit;font-size:12.5px;font-weight:900}
+.iz-acts button.buy{color:#2A1A02;background:linear-gradient(180deg,#FFE9A8,#FFC45E)}
+.iz-acts button.wear{color:#04221A;background:linear-gradient(180deg,#B9F5D6,#57D9A3)}
+.iz-acts button.off{color:#DCE9F6;background:rgba(255,255,255,.08);border:1px solid rgba(146,190,255,.28)}
+.iz-acts button[disabled]{background:#33475C;color:#7E94A8;cursor:not-allowed}
+.iz-hint{margin:8px 16px 14px;font-size:9.5px;line-height:1.5;color:#8FA6C0;overflow-wrap:anywhere}
+@media(max-width:900px){#itemZoom{align-items:flex-end;padding:12px}.iz-s{margin-bottom:6px}}
 
 /* 비서실·전략실 등급 표시 */
 .sec-mini-badges{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}
