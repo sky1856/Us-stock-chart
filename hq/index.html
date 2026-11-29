@@ -325,7 +325,21 @@ body:not(.mode3d) .chat{padding-bottom:14px}
 .vst-shot{position:relative; width:100%; aspect-ratio:16/9; background:#0a1524; overflow:hidden}
 .vst-shot img{width:100%; height:100%; object-fit:cover; display:block}
 .vst-shot .vst-ov{position:absolute; inset:auto 0 0 0; padding:18px 12px 9px; display:flex; align-items:flex-end; gap:8px;
-  background:linear-gradient(180deg, rgba(4,10,18,0), rgba(4,10,18,.92))}
+  background:linear-gradient(180deg, rgba(4,10,18,0), rgba(4,10,18,.92)); z-index:3}
+/* 🧍 회사 방문 히어로 오른쪽 전신 — 사무실 배경 위에 서 있는 대표 (현재 착장) */
+.vst-hero-wrap{position:absolute; right:4px; bottom:0; top:0; width:42%; max-width:190px; z-index:2;
+  display:flex; align-items:flex-end; justify-content:flex-end; pointer-events:none}
+.vst-hero-wrap[hidden]{display:none}
+.vst-hero{position:relative; display:block; height:98%; max-height:100%; width:auto}
+.vst-hero .vh-body{display:block; height:100%; width:auto; max-width:none;
+  filter:drop-shadow(0 10px 16px rgba(0,0,0,.62)) drop-shadow(0 0 12px rgba(120,200,255,.38)) brightness(1.04)}
+.vst-hero .hs-acc{position:absolute; left:50%; transform:translateX(-50%); height:auto; z-index:4; pointer-events:none;
+  filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+.vst-hero .hs-acc svg{display:block; width:100%; height:auto}
+@media (max-width:430px){
+  .vst-shot .vst-ov{padding-right:44%}
+  .vst-who b{max-width:100%}
+}
 .vst-av{flex:0 0 54px; width:54px; height:54px; border-radius:14px; overflow:hidden; border:1px solid rgba(146,190,255,.4); background:#0a1524}
 .vst-av img{width:100%; height:100%; object-fit:cover; object-position:50% 18%}
 .vst-who{min-width:0}
@@ -2851,6 +2865,13 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
 .sc-ph{width:42px; height:42px; flex:0 0 42px; border-radius:50%; overflow:hidden;
   border:1px solid rgba(140,190,255,.3); display:grid; place-items:center; font-size:18px; background:#0a1524}
 .sc-ph img{width:100%; height:100%; object-fit:cover; object-position:50% 18%}
+/* 🖼️ 2026-11-29 — 인물 사진은 어디서든 눌러서 전신·상세 팝업 */
+.pp-zoom{cursor:pointer}
+.pp-zoom:hover,.pp-zoom:focus-visible{outline:1px solid rgba(255,217,138,.75); outline-offset:1px}
+.sc-ph.pp-zoom{border-color:rgba(255,217,138,.5)}
+.sc-ph.pp-zoom:hover{border-color:rgba(255,217,138,.95)}
+.chip-av{width:15px; height:15px; border-radius:50%; object-fit:cover; object-position:50% 18%;
+  border:1px solid rgba(255,217,138,.45); flex:0 0 15px}
 .sc-nm{display:grid; gap:1px; min-width:0; flex:1 1 96px}
 .sc-nm b{line-height:1.35; word-break:keep-all}
 .sc-nm i{line-height:1.3}
@@ -5468,6 +5489,16 @@ body{overscroll-behavior:none; touch-action:manipulation}
   }
   /* (2026-11-29) 의상·액세서리 분리로 LOOK_ACC/LOOK_OF_ACC 결합표는 폐기 —
      이제 의상을 골라도 액세서리는 그대로 유지된다. */
+  /* 🧍 전신 피겨만 — 배경·태그 없이 '사람'만. 게스트룸 홀로그램과 같은
+     fullBodyKey(현재 착장) · accArtHTML(액세서리)을 그대로 써서 옷을 갈아입으면 어디서든 같은 옷. */
+  function holoFigureHTML(g, opt) {
+    opt = opt || {};
+    var src = ASSETS[fullBodyKey(g)] || '';
+    if (!src) return '';
+    return '<span class="' + (opt.cls || 'holo-fig') + '">'
+      + '<img class="' + (opt.imgCls || 'hs-body') + '" src="' + src + '" alt="' + escAttr(opt.alt || '전신 아바타') + '">'
+      + accArtHTML(g) + '</span>';
+  }
   function photoKey(g) {
     var set = GUEST_PHOTOS[(g && g.img === 'guestF') ? 'f' : 'm'];
     return set[(g && g.fit) || 'black'] || set.black;
@@ -6966,7 +6997,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (k && !CREW_FACE[k] && CREW_FACE[crewBaseKey(k)]) k = crewBaseKey(k);   /* 고레벨 라인업 → 원 직종 사진 */
     if (!k || !CREW_FACE[k]) { p = null; k = null; }
     if (!k) {
-      var c = crewInfo(x);
+      var c = crewInfo(x) || crewByNm(x);      /* 직종 이름('추세 애널리스트')으로도 찾는다 */
       k = c ? c.k : null;
     }
     if (!k) return '';
@@ -6974,6 +7005,55 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var idx = (p && p.photo != null) ? Math.abs(hqNum(p.photo)) : Math.abs(hqNum(i || 0));
     return ASSETS[set[idx % set.length]] || '';
   }
+  function crewByNm(nm) { var o = null; CREW.forEach(function (c) { if (!o && String(c.nm) === String(nm)) o = c; }); return o; }
+  function crewKeyOfName(nm) { var c = crewByNm(nm); return c ? c.k : ''; }
+  /* 🔖 이름 해시 — 같은 이름이면 언제나 같은 사진 컷(사람 id가 없는 남의 회사용) */
+  function crewHash(s) { var h = 0, t = String(s || ''); for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) % 9973; return h; }
+  /* 내 회사에서 그 직종 첫 사람의 이름(없으면 '') — 팝업이 그 사람 사진을 고르게 */
+  function minePersonNameOf(k) {
+    var p = personById(k);                       /* 사람 id 로 불러도, 직종으로 불러도 같은 이름 */
+    if (p) return personName(p);
+    var ps = peopleOfRole(k) || [];
+    return ps.length ? personName(ps[0]) : '';
+  }
+  /* 사람 id가 있으면 그 사람 컷, 없으면 이름 고정 컷 (같은 이름 = 같은 사진) */
+  function crewPhotoOf(k, name, pid) {
+    if (pid) return crewFaceOf(pid) || crewFaceByName(k, name);
+    return crewFaceByName(k, name) || crewFaceOf(k);
+  }
+  function crewFaceByName(k, name) {
+    var key = crewBaseKey(k) || k;
+    var set = CREW_FACE[key] || CREW_FACE.analyst;
+    var idx = name ? (crewHash(name) % set.length) : 0;
+    return ASSETS[set[idx % set.length]] || '';
+  }
+  /* 🖼️ 인물 사진 **단일 창구** — 상점 · 이력서 · 팀구성 · 스카우트 · 회사 방문 · 면담 · 팝업이 모두 이 함수를 쓴다.
+     · kind: 'crew'(AI 팀원) · 'sec'(전담 비서) · 'adv'(전략 고문)
+     · 같은 사람은 어느 화면에서든 100% 같은 src — 비서 secImg(id) · 고문 advImg(id) · 팀원은 사람 고정 컷 */
+  function personPhoto(kind, id, name) {
+    var k = String(kind || '');
+    if (k === 'sec') return secFace(id);
+    if (k === 'adv') return advFace(id);
+    if (k === 'crew') return (name ? crewFaceByName(id, name) : '') || crewFaceOf(id) || '';
+    return '';
+  }
+  function personZoomKey(kind, id, name) {
+    var k = String(kind || '');
+    if (k === 'crew') return 'crew:' + String(id) + (name ? '|' + String(name) : '');
+    return k + ':' + String(id);
+  }
+  /* 사진 + 클릭 팝업 한 벌 — 클래스·대체문구·폴백(이모지)만 주면 된다 */
+  function personPhotoHTML(kind, id, name, o) {
+    o = o || {};
+    var src = o.src || personPhoto(kind, id, name);
+    var cls = o.cls || '';
+    if (!src) return o.fallback != null ? o.fallback : '';
+    return '<span class="' + cls + ' pp-zoom" data-ck5zoom="' + escAttr(personZoomKey(kind, id, name)) + '"'
+      + ' role="button" tabindex="0" title="' + escAttr(o.title || '전신 사진 · 등급 · 상세 보기') + '">'
+      + '<img alt="' + escAttr(o.alt || '') + '"' + (o.lazy === false ? '' : ' loading="lazy"') + ' src="' + src + '">'
+      + '</span>';
+  }
+
   /* 그 직종 첫 사진의 성별 — 이름 풀을 남/여로 나눌 때 쓴다 */
   function crewFaceSex(k) {
     var set = CREW_FACE[crewBaseKey(k)] || CREW_FACE.analyst;
@@ -8127,7 +8207,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var itemArr = personItems(rsP);
     var dObj = deptOfPerson(rsP), dChem = dObj ? deptChem(dObj.id) : null, dLead = dObj ? deptLeaderOf(dObj.id) : null;
     var cp = coupleOf(rsP);
-    var face = crewFaceOf(k);
+    var face = crewFaceOf(rsP ? rsP.id : k);      /* 🖼️ 목록·스카우트와 같은 사람 사진 */
     var cls = pnl > 0 ? 'up' : (pnl < 0 ? 'dn' : '');
     var bks = arr.length
       ? '<div class="rs-bks">' + arr.map(function (b) {
@@ -10266,6 +10346,17 @@ body{overscroll-behavior:none; touch-action:manipulation}
     document.getElementById('vstShot').src = officeAsset(onm);
     var av = document.getElementById('vstAv');
     av.src = ASSETS[r.look] || ASSETS.gm_black || ASSETS.room || '';
+    /* 🧍 오른쪽 전신 실사 — 창업한 회사만 (미창업 사원은 없음). 현재 착장 그대로. */
+    try {
+      var heroEl = document.getElementById('vstHero');
+      if (heroEl) {
+        var hasCoHero = !!String(r.company || '');
+        heroEl.innerHTML = hasCoHero
+          ? holoFigureHTML(lookPartsOf(r), { cls: 'vst-hero', imgCls: 'vh-body', alt: nm + ' 전신' })
+          : '';
+        heroEl.hidden = !hasCoHero;
+      }
+    } catch (e) { try { console.error('vstHero', e); } catch (_) {} }
     document.getElementById('vstName').textContent = nm;
     document.getElementById('vstSub').textContent =
       (r.company ? '🏢 ' + r.company + ' · ' : '') + (tier === '회장' || tier === '대표' ? tier : tier + ' · ' + (hit ? (hit.i + 1) + '위' : '—'));
@@ -10298,7 +10389,11 @@ body{overscroll-behavior:none; touch-action:manipulation}
                    : (nm === lbName() ? furnBadges() : '<span class="furn-none">아직 구매한 가구가 없습니다</span>'))
       + '</b></div>'
       + (crewNames ? '<div class="vst-cell main vst-crew"><span>👥 AI 팀원 구경 <i class="vst-go-i">🔍 칩을 누르면 상세</i></span><b>'
-          + crewNames.split('|').map(function (x) { return '<span class="furn-chip chip-zoom" data-ck5zoom="crew:' + escAttr(x) + '" role="button" tabindex="0" title="' + escAttr(x) + ' 사진 · 전문 기법 · 성향 · 레벨 · 일급 · 몸값 보기">🤖 ' + esc(x) + ' <i class="chip-z">🔍</i></span>'; }).join(' ')
+          + crewNames.split('|').map(function (x) {
+              var av = crewFaceByName(crewKeyOfName(x), '') || '';
+              return '<span class="furn-chip chip-zoom" data-ck5zoom="crew:' + escAttr(x) + '" role="button" tabindex="0" title="' + escAttr(x) + ' 사진 · 전문 기법 · 성향 · 레벨 · 일급 · 몸값 보기">'
+                + (av ? '<img class="chip-av" alt="" loading="lazy" src="' + av + '">' : '🤖') + ' ' + esc(x) + ' <i class="chip-z">🔍</i></span>';
+            }).join(' ')
           + '</b></div>' : '')
       + (pnlNote ? '<div class="vst-cell main vst-note"><span>📊 수익 구성 · 플레이</span><b>' + esc(pnlNote)
           + (playNote ? '<i>' + esc(playNote) + '</i>' : '') + '</b></div>' : '')
@@ -10561,7 +10656,10 @@ body{overscroll-behavior:none; touch-action:manipulation}
           var lcls = loy < 40 ? '' : (loy < 60 ? 'mid' : 'cool');
           var fire = loy < 40 ? '<span class="sc-fire">🔥 이직 유력</span>' : '';
           return '<div class="sc-row">'
-            + '<span class="sc-ph">' + (crewFaceOf(row.pid || k) ? '<img alt="" src="' + crewFaceOf(row.pid || k) + '">' : c.em) + '</span>'
+            + personPhotoHTML('crew', c.nm, (row.nm || ''),
+                { src: crewPhotoOf(c.k, row.nm, mine ? row.pid : ''),
+                  cls: 'sc-ph', alt: (row.nm || c.nm) + ' 초상화', title: (row.nm ? row.nm + ' · ' : '') + c.nm + ' 전신 사진 · 상세 보기',
+                  fallback: '<span class="sc-ph">' + c.em + '</span>' })
             + '<span class="sc-nm"><b>' + c.em + ' ' + (row.nm ? '👤 ' + esc(row.nm) + ' · ' : '') + c.nm
             + (row.single > 1 ? ' <i class="sc-lv">' + row.single + '명 중 1명</i>' : '')
             + (lv > 1 ? ' <i class="sc-lv">Lv.' + lv + '</i>' : '') + '</b>'
@@ -10600,7 +10698,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (sec) {
       var mysec = mySec();
       out += '<div class="sc-row sc-row-staff">'
-        + '<span class="sc-ph sc-ph-staff">💼</span>'
+        + personPhotoHTML('sec', sec.id, '', { cls: 'sc-ph sc-ph-staff', alt: sec.nm + ' 실사',
+            title: sec.nm + ' 전신 사진 · 등급 · 상세 보기', fallback: '<span class="sc-ph sc-ph-staff">💼</span>' })
         + '<span class="sc-nm"><b>' + esc(sec.nm) + ' <span class="g5 g5-' + esc(sec.grade) + '">' + esc(sec.grade) + '급</span></b>'
         + '<i>' + esc(sec.role) + '</i>'
         + '<i>🎀 ' + esc(sec.taste) + ' · ' + esc(sec.abil) + '</i>'
@@ -10617,7 +10716,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
     advs.forEach(function (a) {
       var hired = advState().list.indexOf(a.id) >= 0;
       out += '<div class="sc-row sc-row-staff">'
-        + '<span class="sc-ph sc-ph-staff">🎯</span>'
+        + personPhotoHTML('adv', a.id, '', { cls: 'sc-ph sc-ph-staff', alt: a.nm + ' 실사',
+            title: a.nm + ' 전신 사진 · 등급 · 상세 보기', fallback: '<span class="sc-ph sc-ph-staff">🎯</span>' })
         + '<span class="sc-nm"><b>' + esc(a.nm) + ' <span class="g5 g5-' + esc(advGrade(a)) + '">' + esc(advGrade(a)) + '급</span></b>'
         + '<i>' + esc(a.role) + ' · ' + esc(a.field) + '</i>'
         + '<i>🎀 ' + esc(a.taste) + ' · ' + esc(a.pers) + '</i>'
@@ -10633,6 +10733,13 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
   /* ── 🧥 옷장 구경 — 상대 아바타가 오션뷰 홀로그램 단상 위에 + 내가 없는 의상 ── */
   function lookPartsOf(r) {
+    /* 🧥 2026-11-29 — 대표가 옷을 갈아입으면 회사 방문 히어로 전신에도 그대로 반영된다.
+       서버(crew_stats._outfit)에 공개된 현재 착장이 1순위, 없으면 옛 방식(look 문자열)으로 폴백. */
+    var o = (r && r.crew_stats && r.crew_stats._outfit) || null;
+    if (o && o.fit) {
+      return { sex: o.sex === 'f' ? 'f' : 'm', fit: outfitOf(o.fit) ? o.fit : 'black',
+               acc: ACC_ART[o.acc] ? o.acc : 'none', face: String(o.face || '1') };
+    }
     var lk = String((r && r.look) || '');
     var sex = lk.indexOf('gf-') === 0 ? 'f' : 'm';
     var fit = lk.replace(/^g[fm]-/, '') || 'black';
@@ -10845,12 +10952,14 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (!c) return '<div class="rs-none">팀원 정보를 찾을 수 없습니다.</div>';
     var plist = crewPeopleOf(k), p0 = plist[0] || c.nm;
     var pnl = crewPnlOf(k), loy = Math.round(crewLoyal(k));
-    var cur = crewSalary(k), mood = talkMood(k), face = crewFaceOf(k);
+    var tp0 = (peopleOfRole(k) || [])[0] || null;
+    var cur = crewSalary(k), mood = talkMood(k), face = crewFaceOf(tp0 ? tp0.id : k);   /* 🖼️ 면담도 같은 사람 사진 */
     var fbDone = (SHOP.fbDay === quizToday()) && !!(SHOP.fbed && SHOP.fbed[k]);
     var res = talkConvoHTML(k);
     var neg = (TALK_NEGO && TALK_NEGO.k === k) ? talkNegoHTML(k) : '';
     return '<div class="tk-top">'
-      + '<span class="tk-ph">' + (face ? '<img alt="' + esc(c.nm) + ' 실사 사진" src="' + face + '">' : '<span class="tk-em">' + c.em + '</span>') + '</span>'
+      + '<span class="tk-ph"' + (face ? ' data-ck5zoom="' + escAttr(personZoomKey('crew', c.nm, minePersonNameOf(k))) + '" role="button" tabindex="0" title="전신 사진 · 상세 보기"' : '')
+      + '>' + (face ? '<img alt="' + esc(c.nm) + ' 실사 사진" src="' + face + '">' : '<span class="tk-em">' + c.em + '</span>') + '</span>'
       + '<div class="tk-who"><h3>' + c.em + ' 👤 ' + esc(p0) + ' <b class="rs-rank">' + esc(crewRank(k)) + '</b> <b class="crew-lv">Lv.' + crewLevel(k) + '</b>'
         + (plist.length > 1 ? ' <b class="crew-lv">' + c.nm + ' ×' + plist.length + '명</b>' : ' <b class="crew-lv">' + esc(c.nm) + '</b>') + '</h3>'
       + '<div class="tk-meta"><span>📈 누적 수익 <b>' + hqSigned(pnl) + '</b></span>'
@@ -16545,6 +16654,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var o = ck4Obj('poachIn');
     if ((o.log || []).length) out._poach = o.log.slice(-8);
     try { out._garage = garagePub(); } catch (e) {}   /* 5차 — 회사 방문 게스트가 대표 차고를 구경 */
+    /* 🧥 2026-11-29 — 지금 입은 옷(성별·의상·액세서리·얼굴)을 함께 공개 →
+       다른 사람이 내 회사를 방문했을 때 히어로 전신이 최신 착장으로 서 있다 */
+    try { out._outfit = modelAvatar(meModel); } catch (e) {}
     return out;
   }
 
@@ -17502,18 +17614,24 @@ body{overscroll-behavior:none; touch-action:manipulation}
       /* 👥 AI 팀원 — 회사 방문 카드의 이름 칩에서 열린다.
          · 사진(초상화) · 전문 기법 · 성향 · 레벨 · 일급 · 몸값을 한 창에 보여 준다.
          · 방문한 회사(6인 시드)면 서버에 공개된 그 팀원의 누적 손익·레벨도 함께. */
-      var cw = null;
-      CREW.forEach(function (x) { if (x.nm === id || x.k === id) cw = x; });
+      var cw = null, idParts = String(id || '').split('|'), idKey = idParts[0], idName = idParts[1] || '';
+      CREW.forEach(function (x) { if (x.nm === idKey || x.k === idKey) cw = x; });
       if (!cw) return;
       var tend = CREW_TEND[cw.k] || 'bal';
       var tendTxt = String(TEND_LABEL[tend] || '').replace(/^[^\s]+\s/, '');
       var ctx = (window.__vstCtx || null), st = null;
       try { st = (ctx && ctx.row) ? crewStatOf(ctx.row, cw.k) : null; } catch (e) { st = null; }
-      var mineP = personById(cw.k);
+      /* 🖼️ 같은 사람 = 같은 사진 — 이름으로 사람을 먼저 찾고, 없으면 내 회사 첫 사람 */
+      var selfCtx = !ctx || !ctx.nm || String(ctx.nm) === lbName();   /* 방문 문맥이 없거나 내 회사 */
+      var namedP = (selfCtx && idName) ? (crewPeople().filter(function (p) { return personName(p) === idName; })[0] || null) : null;
+      var mineP = namedP || personById(cw.k) || (selfCtx ? ((peopleOfRole(cw.k) || [])[0] || null) : null);
       var lvC = (st && st.lv) ? hqNum(st.lv) : (mineP ? personLv(mineP) : 1);
       var salC = (st && st.sal) ? hqNum(st.sal) : (mineP ? personSal(mineP) : Math.round(cw.pay * CREW_PAY_BASE));
       var valC = mineP ? crewValue(cw.k) : Math.round(cw.price * (1 + 0.2 * (lvC - 1)));
-      src = crewFaceOf(cw.k) || crewFace(cw.k);
+      /* 🖼️ 카드와 100% 같은 사진 — 내 팀원은 그 사람 컷, 남의 회사는 이름 고정 컷 */
+      src = mineP
+        ? (crewFaceOf(mineP.id) || crewFaceByName(cw.k, idName) || crewFaceOf(cw.k))
+        : (crewFaceByName(cw.k, idName) || crewFaceOf(cw.k) || crewFace(cw.k));
       name = cw.nm; role = cw.skill;
       tagHTML = '<span class="cz-vs">Lv.' + lvC + '</span>';
       capText = cw.skill + ' · ' + tendTxt + ' · Lv.' + lvC;
@@ -19645,6 +19763,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   <div class="vst-s" role="dialog" aria-modal="true" aria-labelledby="vstName">
     <div class="vst-shot">
       <img id="vstShot" alt="방문한 회사 사무실">
+      <div class="vst-hero-wrap" id="vstHero" hidden></div>
       <button class="vst-x" id="vstClose" type="button" aria-label="닫기">✕</button>
       <div class="vst-ov">
         <span class="vst-av"><img id="vstAv" alt=""></span>
