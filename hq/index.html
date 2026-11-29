@@ -571,7 +571,7 @@ body.office-alt .furn-toggle{display:inline-flex}
 /* 👑 관리자 배지가 켜져도 헤더 제목이 세 줄로 접히지 않게 간격을 조금 줄인다 */
 .room-head .room-right{gap:5px}
 #admBtnHead.on, #admWinHead{padding-left:8px; padding-right:8px}
-.adm-toggle.on [data-adm-ico]:empty{display:none}
+.adm-toggle.on [data-adm-ico]{display:inline-block; line-height:1}
 .room-title span{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .room-title{min-width:0}
 @media (max-width:900px){
@@ -3065,6 +3065,41 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
 .pb-q button{font:inherit; font-size:10.5px; font-weight:800; color:#CFE3F7; cursor:pointer;
   background:rgba(255,255,255,.05); border:1px solid rgba(146,190,255,.30); border-radius:999px; padding:6px 10px}
 .pb-q button:hover{color:#EAF4FF; border-color:rgba(146,190,255,.62)}
+/* ── 💼 전담 PB 상담 — 한 창 고정 교체 + 자유 질문 (2026-11-29 3차 ⑨⑪) ── */
+.pb-log{min-height:118px}
+.pb-qa{display:flex; flex-direction:column; gap:6px}
+.pb-q-line{display:flex; gap:6px; align-items:flex-start; font-size:11px; line-height:1.5; color:#2A1A02;
+  background:linear-gradient(180deg,#FFE7B0,#F0C377); border:1px solid rgba(246,205,122,.6);
+  border-radius:10px; padding:7px 9px; align-self:flex-end; max-width:92%}
+.pb-q-line b{flex:0 0 auto; font-size:10px}
+.pb-a-line{display:flex; flex-direction:column; gap:4px; font-size:11.5px; line-height:1.62; color:#DCEBF7;
+  background:rgba(9,18,30,.7); border:1px solid rgba(146,190,255,.20); border-radius:10px; padding:8px 10px}
+.pb-a-who{font-size:10px; font-weight:800; color:#9FE4FF}
+.pb-a-who em{font-style:normal; font-weight:800; color:#FFE7B6}
+.pb-a-body b{color:#FFE9BE}
+.pb-a-line.typing{color:#8FA6C0}
+.pb-a-line.typing em{font-style:normal; font-size:10.5px; color:#8FA6C0}
+.pb-ask{display:flex; gap:6px; margin-top:9px; align-items:stretch}
+.pb-ask input{flex:1 1 auto; min-width:0; font:inherit; font-size:12px; color:#EAF6FF;
+  background:rgba(6,16,26,.92); border:1px solid rgba(146,190,255,.3); border-radius:10px; padding:9px 10px}
+.pb-ask input:focus{outline:none; border-color:rgba(246,205,122,.55); box-shadow:0 0 0 3px rgba(246,205,122,.10)}
+.pb-ask button{flex:0 0 auto; font:inherit; font-size:11.5px; font-weight:800; color:#1B1204; cursor:pointer;
+  background:linear-gradient(180deg,#FFE7B0,#F0C377); border:0; border-radius:10px; padding:0 15px}
+.pb-ask button:hover{filter:brightness(1.05)}
+@media (max-width:760px){ .pb-ask input{font-size:16px} .pb-ask button{min-width:58px} }
+/* ── 💬 1:1 면담 — 최신 질문·답변만 남는 한 장 카드 (⑩) ──────────────── */
+.tk-convo{margin-top:9px; border-radius:12px; border:1px solid rgba(246,205,122,.34);
+  background:linear-gradient(170deg, rgba(20,18,10,.86), rgba(8,10,16,.92)); padding:9px 10px}
+.tk-convo-h{display:flex; gap:6px; align-items:baseline; flex-wrap:wrap; font-size:10px; font-weight:800; color:#FFE9BE; margin-bottom:6px}
+.tk-convo-h em{font-style:normal; font-size:9px; font-weight:600; color:#8FA6C0}
+.tk-convo-e{font-size:10.5px; line-height:1.55; color:#8FA6C0}
+.tk-convo .tk-q{display:flex; gap:6px; align-items:flex-start; font-size:11px; line-height:1.5; color:#10220A;
+  background:linear-gradient(180deg,#FFE7B0,#F0C377); border-radius:9px; padding:7px 9px; margin-bottom:5px}
+.tk-convo .tk-q b{flex:0 0 auto; font-size:9.5px}
+.tk-a{display:flex; flex-direction:column; gap:3px; font-size:11px; line-height:1.58; color:#EAF4FF}
+.tk-a b{font-size:9.5px; color:#9FE4FF}
+.tk-a.live b{color:#8CF0C4}
+.tk-a.pending b{color:#9FD8FF}
 
 /* ⑦ 📱 모바일 — 토스트 상단 이동 · 터치 40px · 최소 글자 11px */
 @media (max-width:760px){
@@ -3159,6 +3194,23 @@ body{overscroll-behavior:none; touch-action:manipulation}
   body.kb-open .room.is3d .bs-live{display:none !important}
   body.kb-open .quick{display:none}
 }
+/* ══ 📱 키보드 열림 — 위아래(헤더·티커·무대·결재·지금발언·입력창)가 같이 스크롤 (2026-11-29 3차 ②)
+   · 회장님 방식: .app 을 잘라 입력창을 숨기지 않고, 화면 전체가 자연스럽게 위아래로 움직인다.
+   · 포커스 시 JS(fitComposer)가 .app.scrollTop 을 맞춰 입력창을 키보드 바로 위로 데려온다.
+   · 무대는 16:9(폭의 56.25%) 고정 — 어떤 경우에도 줄거나 찌그러지지 않는다. */
+@media (max-width:900px){
+  body.kb-open .app{display:block !important; overflow-y:auto !important; overflow-x:hidden;
+    -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+    height:var(--vv-h,var(--app-h,100svh)) !important; max-height:var(--vv-h,var(--app-h,100svh)) !important}
+  /* 헤더도 고정하지 않는다 — 회장님 방식대로 화면 전체(헤더·티커·무대·결재·입력창)가 같이 움직인다 */
+  body.kb-open .mbar{position:static}
+  body.kb-open .room.is3d{height:auto !important; min-height:0; display:flex; flex-direction:column}
+  body.kb-open .room.is3d .stagewrap{flex:0 0 auto;
+    height:56.25vw !important; min-height:56.25vw !important; max-height:56.25vw !important}
+  body.kb-open .room.is3d .bstage{flex:0 0 auto; justify-content:flex-start; gap:6px; padding-bottom:6px}
+  body.kb-open .room.is3d .composer{position:static; flex:0 0 auto; margin-top:4px;
+    padding-bottom:calc(7px + env(safe-area-inset-bottom))}
+}
 /* 키보드 + 아주 낮은 화면(작은 폰) — 무대와 입력창만 남기고 상단·카드·티커를 접어 겹침 방지 */
 @media (max-width:900px) and (max-height:470px){
   body.kb-open .mbar,
@@ -3194,6 +3246,14 @@ body{overscroll-behavior:none; touch-action:manipulation}
 /* 두 줄로 접힌 긴 칩이 99px 라운드 때문에 큰 타원처럼 겹쳐 보이던 것 — 칩은 둥근 사각형으로 통일 */
 .crew-guide span, .furn-guide span{border-radius:10px; line-height:1.45}
 .crew-guide b,.furn-guide b{margin-right:3px}
+/* ══ ⭐ 고레벨 즉시전력 라인업 (2026-11-29 3차 ⑤) ══ */
+.crew-hl{margin-top:8px; padding-top:8px; border-top:1px dashed rgba(246,205,122,.32)}
+.crew-hl-h{display:flex; flex-wrap:wrap; gap:3px 6px; align-items:baseline; margin:0 0 6px}
+.crew-hl-h b{font-size:10.5px; font-weight:800; color:#FFE9BE}
+.crew-hl-h em{font-style:normal; font-size:8.8px; font-weight:600; line-height:1.45; color:#93AFC6}
+.crew-c.hl .crew-lv.hl-lv{color:#1B1204; background:linear-gradient(180deg,#FFE7B0,#E9B85F); border-color:rgba(246,205,122,.7)}
+.crew-c.hl{border-left:2px solid rgba(246,205,122,.55)}
+@media (max-width:760px){ .crew-hl-h b{font-size:11.5px} .crew-hl-h em{font-size:10px} }
 /* ══ ⑨ 모바일 채용 카드 — 설명이 오른쪽 버튼에 눌려 잘리지 않게 줄바꿈 허용 ══ */
 @media (max-width:760px){
   .crew-c{flex-wrap:wrap; align-items:flex-start; row-gap:3px; padding:6px 0}
@@ -3243,6 +3303,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     kb = px;
     root.style.setProperty('--kb-h', px + 'px');
     if (document.body) document.body.classList.toggle('kb-open', px > 110);
+    if (!(px > 110)) { try { var _a = document.querySelector('.app'); if (_a) _a.scrollTop = 0; } catch (e) {} }
   }
   /* iOS/Safari 는 키보드가 올라오면 window.innerHeight 는 그대로 두고 visualViewport.height 만 줄이며
      offsetTop 으로 페이지를 위로 민다. .app 을 그 보이는 영역에 그대로 붙여(⓪ CSS) 밀림·빈 공백을 없앤다. */
@@ -3271,7 +3332,23 @@ body{overscroll-behavior:none; touch-action:manipulation}
     /* 가상 키보드(보통 300px 안팎)만 반응 — 주소창 툴바(60~90px) 접힘/펴짐은 무시해 화면이 들썩이지 않게 */
     setKb(gap > 110 ? gap : 0);
     applyVV();
+    try { fitComposer(); } catch (e) {}
   }
+  /* ② 키보드가 열리면 .app 이 스크롤된다 — 화면 전체가 같이 움직이며 입력창을 키보드 바로 위로.
+     · 무대 크기는 CSS 로 16:9 고정이라 여기서는 스크롤 위치만 맞춘다. */
+  function fitComposer() {
+    if (!document.body || !document.body.classList.contains('kb-open')) return;
+    var app = document.querySelector('.app');
+    var comp = document.querySelector('.room .composer') || document.querySelector('.composer');
+    if (!app || !comp) return;
+    if (app.scrollHeight <= app.clientHeight + 1) return;      /* 스크롤할 것이 없으면 그대로 */
+    var cTop = comp.offsetTop, cBot = cTop + comp.offsetHeight;
+    var pad = 8;
+    var need = (cBot + pad) - (app.scrollTop + app.clientHeight);
+    if (need > 0) app.scrollTop = Math.min(app.scrollHeight - app.clientHeight, app.scrollTop + need);
+    else if (cTop - pad < app.scrollTop) app.scrollTop = Math.max(0, cTop - pad);
+  }
+  try { window.__ckqFitComposer = fitComposer; } catch (e) {}
   /* visualViewport scroll/resize 는 1프레임에 여러 번 온다 — rAF 로 한 번만 반영 */
   function onVV() {
     if (vvTick) return;
@@ -3313,12 +3390,18 @@ body{overscroll-behavior:none; touch-action:manipulation}
   /* 입력창 포커스 — iOS 가 페이지를 밀어 올리므로 즉시 원위치하고 화면에 다시 밀착 */
   document.addEventListener('focusin', function (e) {
     var t = e.target;
-    if (t && (t.id === 'input' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) resetScrollAndFit();
+    if (t && (t.id === 'input' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) {
+      resetScrollAndFit();
+      /* 키보드가 올라오는 동안(약 300ms) 몇 번 더 맞춰 준다 — 입력창이 키보드 뒤로 숨지 않게 */
+      setTimeout(function () { try { fitComposer(); } catch (e) {} }, 120);
+      setTimeout(function () { try { fitComposer(); } catch (e) {} }, 360);
+      setTimeout(function () { try { fitComposer(); } catch (e) {} }, 760);
+    }
   }, true);
   document.addEventListener('focusout', function () {
     setTimeout(resetScrollAndFit, 120);
   }, true);
-  document.addEventListener('DOMContentLoaded', function () { syncW(); measure(); });
+  document.addEventListener('DOMContentLoaded', function () { syncW(); measure(); try { fitComposer(); } catch (e) {} });
   window.addEventListener('load', function () { syncW(); measure(); });
   window.addEventListener('pageshow', function () { syncW(); measure(); });
   window.addEventListener('resize', onVV, { passive: true });
@@ -3955,12 +4038,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <div class="office-wrap"><div class="office-grid" data-office-grid></div></div>
 
       <div class="hq-sec">👥 AI 팀원 채용 <em>회사 설립 후 · 사무실 정원만큼 · 매일 정산</em><span class="crew-capd" data-crew-cap></span></div>
-      <div class="crew-wrap"><div class="crew-guide" aria-label="사무실 등급별 최대 고용 정원"><b>🗺️ 사무실별 정원</b><span data-guide-office>—</span></div><div data-crew-list></div></div>
+      <div class="crew-wrap"><div class="crew-guide" aria-label="사무실 등급별 최대 고용 정원"><b>🗺️ 사무실별 정원</b><span data-guide-office>—</span></div><div data-crew-list></div><div class="crew-hl" data-crew-hl-list></div></div>
 
-      <div class="hq-sec">📘 기법 교본 <em>1권 = 1명 장착 · 교본+보조템 합산 3개</em></div>
+      <div class="hq-sec">📘 기법 교본 <em>1권 = 1명 장착 · 팀원 1명당 최대 3개</em></div>
       <div class="book-wrap" data-books></div>
 
-      <div class="hq-sec">🎒 보조 아이템 10종 <em>1개 = 1명 장착 · 공격형 수익 / 방어형 손실 감면</em></div>
+      <div class="hq-sec">🎒 보조 아이템 10종 <em>1개 = 1명 장착 · 팀원 1명당 최대 3개 · 공격형 수익 / 방어형 손실 감면</em></div>
       <div class="item-grid" data-items></div>
 
       <div class="hq-sec">📗 경험치 책 3종 <em>구매 후 내 캐릭터 또는 AI 팀원 1명에게 즉시 적립</em></div>
@@ -5390,7 +5473,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
   /* ── 💞 부서 · 인연도 · 💘 사내 연인 ─────────────────────────────── */
   var DEPT_TENDS = { hot: '🔥 공격', bal: '⚖️ 균형', safe: '🛡️ 방어' };
-  var DEPT_LEADER_MIN = 4;                            /* CREW_RANKS[4] = 팀장 이상 */
+  var DEPT_LEADER_MIN = 5;                            /* CREW_RANKS[5] = 부서장 이상(Lv.7~) — 팀장은 부서장이 아니다 */
   function depts() { if (!Array.isArray(SHOP.depts)) SHOP.depts = []; return SHOP.depts; }
   function deptById(id) {
     if (!id) return null;
@@ -5602,8 +5685,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function slotSaveList(a) { try { localStorage.setItem(SLOTS_KEY, JSON.stringify(a)); } catch (e) {} }
   function slotSwitch(id) {
     try { shopSave(); } catch (e) {}
+    /* ⑧ 캐릭터가 바뀌면 관리자 인증·모드도 함께 초기화 — 보조는 항상 사원·$10,000 일반 게스트로 시작 */
+    try { ADM_ON_MEM = false; ADM_OK_MEM = false; } catch (e) {}
+    try { localStorage.removeItem(ADMIN_MODE_KEY); localStorage.removeItem(ADM_OK_KEY); } catch (e) {}
     try { localStorage.setItem(SLOT_KEY, id || 'main'); } catch (e) {}
-    try { location.reload(); } catch (e) {}
+    /* 저장이 확실히 끝난 뒤 새로고침 — 즉시 reload 하면 저장이 유실되는 경우가 있었다(파일/모바일 웹뷰) */
+    setTimeout(function () { try { location.reload(); } catch (e) {} }, 160);
   }
   function slotCreate(name) {
     if (!adminMode()) { hqToast('👑 관리자 모드 ON에서만 보조 캐릭터를 만들 수 있습니다', 'warn'); return; }
@@ -5628,11 +5715,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
   }
   function paintSlots() {
     var host = document.querySelector('[data-slots]'), sec = document.querySelector('[data-slot-sec]');
-    var on = adminMode();
-    if (sec) sec.hidden = !on;
+    var on = adminMode(), subbed = curSlot() !== 'main';
+    /* ⑧ 보조 캐릭터로 들어와 있으면 관리자 모드가 꺼져 있어도 이 영역은 보여 준다 — 메인 복귀 버튼이 필요하다 */
+    if (sec) sec.hidden = !(on || subbed);
     if (!host) return;
-    host.hidden = !on;
-    if (!on) { host.innerHTML = ''; return; }
+    host.hidden = !(on || subbed);
+    if (!(on || subbed)) { host.innerHTML = ''; return; }
     var cur = curSlot(), list = slotList();
     var rows = list.map(function (x) {
       var mine = x.id === cur;
@@ -5646,7 +5734,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + (cur !== 'main' ? '<button type="button" class="slot-main" data-slot-sw="main">👑 메인 캐릭터로 복귀</button>' : '')
       + '<div class="slot-new"><input id="slotNameIn" maxlength="12" placeholder="보조 캐릭터 이름 (예: 초코투자)" aria-label="보조 캐릭터 이름">'
       + '<button type="button" data-slot-new="1">🎭 추가</button></div>'
-      + '<p class="slot-note">보조 캐릭터는 <b>별도 지갑·회사·팀원</b>을 가집니다. 언제든 1클릭으로 전환·복귀할 수 있어요.</p>';
+      + '<p class="slot-note">보조 캐릭터는 <b>항상 일반 게스트(사원 · $10,000)로 시작</b>하고, 관리자 모드와 완전히 분리됩니다. 지갑·회사·팀원은 따로 쌓이고, 👑 메인으로 돌아가면 회장 상태 그대로입니다.</p>';
   }
   function shopLoad() {
     try {
@@ -5776,15 +5864,25 @@ body{overscroll-behavior:none; touch-action:manipulation}
   /* ── 관리자 권한 — 회장 계정이거나 PIN 인증을 통과한 사람만 ──────────────
      · 외부 게스트가 이름/직함에 '회장'만 적어 관리자 기능(보너스·잔액 조정·서버 초기화)을
        쓰지 못하도록, 기본 회장 계정(박지훈)이 아니면 PIN 인증을 요구한다. */
-  var ADM_OK_KEY = 'ckq-admin-ok';
-  function adminVerified() { try { return localStorage.getItem(ADM_OK_KEY) === '1'; } catch (e) { return false; } }
-  function setAdminVerified() { try { localStorage.setItem(ADM_OK_KEY, '1'); } catch (e) {} }
+  /* 🔒 2026-11-29 3차 ⑦ — 관리자 인증은 이 화면(탭) 메모리에만 남긴다.
+     · localStorage 자동 유지 없음 → 새로고침·재진입 때마다 PIN 4자리를 다시 확인한다.
+     · 관리자 모드를 OFF로 내리면 즉시 잠근다(ADM_OK_MEM=false). */
+  var ADM_OK_KEY = 'ckq-admin-ok';      /* 옛 키 — 더 이상 읽지 않고 시작할 때 지운다 */
+  var ADM_OK_MEM = false;
+  try { localStorage.removeItem(ADM_OK_KEY); } catch (e) {}
+  function adminVerified() { return !!ADM_OK_MEM; }
+  function setAdminVerified() { ADM_OK_MEM = true; }
+  function clearAdminVerified() { ADM_OK_MEM = false; }
   /* ── 👑 관리자 모드 — 헤더·상점 토글로 ON/OFF · PIN(4자리) 1회 인증 유지 ─────
      · ON  : 지갑 수정(+$1,000 · 임의 잔액 · 리셋) · 창업/사무실/정원/팀원/교본 무제한 · 서버 초기화(🗑️)
      · OFF : 일반 사용자와 똑같은 모든 제한·규칙이 그대로 적용된다. */
-  var ADMIN_MODE_KEY = 'ckq-admin-mode';
+  var ADMIN_MODE_KEY = 'ckq-admin-mode';   /* 옛 키 — 자동 유지 금지(시작할 때 지운다) */
+  var ADM_ON_MEM = false;
+  try { localStorage.removeItem(ADMIN_MODE_KEY); } catch (e) {}
   function adminMode() {
-    try { return localStorage.getItem(ADMIN_MODE_KEY) === '1'; } catch (e) { return false; }
+    /* ⑧ 보조 캐릭터는 관리자 모드와 완전히 분리 — 항상 일반 게스트(사원) 규칙으로 시작한다 */
+    if (typeof curSlot === 'function' && curSlot() !== 'main') return false;
+    return !!ADM_ON_MEM;
   }
   function paintAdminMode() {
     var on = adminMode();
@@ -5797,11 +5895,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
     });
     /* 헤더의 👑 관리자 버튼은 ON 이면 금빛 '👑 관리자 모드 ON' 배지가 된다 (PC·모바일 공통) */
     Array.prototype.forEach.call(document.querySelectorAll('[data-adm-lbl]'), function (el) {
-      el.textContent = on ? '👑 관리자 모드 ON' : '관리자';
+      el.textContent = on ? '관리자 모드 ON' : '관리자';   /* 왕관은 옆 아이콘이 그린다 — 겹치지 않게 */
     });
-    /* ON 일 때는 금빛 배지 글자 안에 왕관을 넣어, 좁은 헤더에서도 한 줄로 들어가게 한다 */
+    /* ⑦ 왕관은 ON/OFF 어느 쪽이든 항상 선명히 보인다 (빈 노란 네모 금지) */
     Array.prototype.forEach.call(document.querySelectorAll('[data-adm-ico]'), function (el) {
-      el.textContent = on ? '' : '👑';
+      el.textContent = '👑';
+      el.style.display = '';
     });
     try { document.body.setAttribute('data-adm', on ? 'on' : 'off'); } catch (e) {}
     Array.prototype.forEach.call(document.querySelectorAll('[data-adm-note]'), function (el) {
@@ -5810,10 +5909,13 @@ body{overscroll-behavior:none; touch-action:manipulation}
     });
   }
   function setAdminMode(on) {
-    try {
-      if (on) { localStorage.setItem(ADMIN_MODE_KEY, '1'); localStorage.setItem(ADM_OK_KEY, '1'); }
-      else { localStorage.removeItem(ADMIN_MODE_KEY); }
-    } catch (e) {}
+    if (on && typeof curSlot === 'function' && curSlot() !== 'main') {
+      hqToast('🎭 보조 캐릭터는 관리자 모드가 열리지 않습니다 — 👑 메인 캐릭터로 복귀하세요', 'warn');
+      return;
+    }
+    ADM_ON_MEM = !!on;
+    ADM_OK_MEM = !!on;                  /* OFF 면 즉시 잠금 */
+    try { localStorage.removeItem(ADMIN_MODE_KEY); localStorage.removeItem(ADM_OK_KEY); } catch (e) {}
     paintAdminMode();
     try { paintShop(); } catch (e) {}
     try { paintOfficeTeam(); } catch (e) {}
@@ -5846,8 +5948,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var t = e.target.closest('[data-adm-mode]');
     if (!t) return;
     e.preventDefault(); e.stopPropagation();
-    if (adminMode()) { setAdminMode(false); return; }              /* ON → OFF */
-    if (adminVerified()) { setAdminMode(true); return; }           /* 이미 PIN 통과 → 바로 ON */
+    if (adminMode()) { setAdminMode(false); return; }              /* ON → OFF (즉시 잠금) */
+    if (typeof curSlot === 'function' && curSlot() !== 'main') {
+      hqToast('🎭 보조 캐릭터는 관리자 모드가 열리지 않습니다 — 👑 메인 캐릭터로 복귀하세요', 'warn');
+      return;
+    }
+    /* ⑦ OFF → ON 은 언제나 PIN 4자리 확인부터 (이미 인증했어도 매번) */
     if (typeof openPinModal === 'function') {
       openPinModal(function () { setAdminMode(true); }, '👑 관리자 모드 인증 (PIN 4자리)');
     }
@@ -6609,7 +6715,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     intern3:  ['gf-navy', 'gm-navy', 'cf-fresh', 'cm-data']
   };
   function crewFace(k, i) {
-    var set = CREW_FACE[k] || CREW_FACE.analyst;
+    var set = CREW_FACE[crewBaseKey(k)] || CREW_FACE.analyst;
     return ASSETS[set[(i || 0) % set.length]] || '';
   }
   /* 🖼️ 팀원 사진 단일 헬퍼 — 내 회사 목록 · 📄 이력서 · 면담/스카우트 · 방문이 모두 같은 사진을 쓴다.
@@ -6618,6 +6724,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function crewFaceOf(x, i) {
     var p = personById(x);
     var k = p ? p.role : x;
+    if (k && !CREW_FACE[k] && CREW_FACE[crewBaseKey(k)]) k = crewBaseKey(k);   /* 고레벨 라인업 → 원 직종 사진 */
     if (!k || !CREW_FACE[k]) { p = null; k = null; }
     if (!k) {
       var c = crewInfo(x);
@@ -6630,7 +6737,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   }
   /* 그 직종 첫 사진의 성별 — 이름 풀을 남/여로 나눌 때 쓴다 */
   function crewFaceSex(k) {
-    var set = CREW_FACE[k] || CREW_FACE.analyst;
+    var set = CREW_FACE[crewBaseKey(k)] || CREW_FACE.analyst;
     return /^[cg]f-/.test(String(set[0])) ? 'f' : 'm';
   }
   /* ── AI 팀원 15종 전문가 라인업 (신입 3종 포함 · 매일 1회 정산) ────────
@@ -6697,7 +6804,38 @@ body{overscroll-behavior:none; touch-action:manipulation}
     { k: 'intern3', em: '📋', nm: '공시·뉴스 막내', price: 1500, alloc: 900, beta: 0.5, pay: 30,
       cap: '운용 $900 · 공시 모니터 · 일급 $30',
       skill: 'DART 공시·실적 일정 · 뉴스 모니터 · 이벤트 캘린더',
-      say: '공시·뉴스 막내입니다 — 이번 주 실적 발표 일정 정리했습니다.' }
+      say: '공시·뉴스 막내입니다 — 이번 주 실적 발표 일정 정리했습니다.' },
+    /* ── ⭐ 고레벨 즉시전력 9종 (2026-11-29 3차 ⑤) — 상점에서 바로 데려오는 경력·시니어·마스터
+       · grade = 시작 레벨. 그 레벨의 시작 누적수익(XP)·레벨 보너스%·몸값·해금 직급이 그대로 적용된다.
+       · base = 원 직종 — 사진·성향·기법은 원 직종을 그대로 쓰고, 고용가만 등급에 맞춰 올린다.
+       · 성과 보수는 Lv.3 15% · Lv.5 18% · Lv.7 20% (신입·일반 Lv.1 은 0%). */
+    { k: 'hl_analyst3', base: 'analyst', grade: 3, em: '📊', nm: '추세 애널리스트 · 경력', price: 3800, alloc: 1000, beta: 1.0, pay: 40,
+      cap: 'Lv.3 경력 영입 · 운용 $1,200 · 일급 $12', skill: '이평선 정배열 · 일목균형표 · 추세 6ATR/10ATR · 3년 차 실전',
+      say: '3년 차 추세 애널리스트입니다 — 입사 첫날부터 전력에 넣으셔도 됩니다.' },
+    { k: 'hl_analyst5', base: 'analyst', grade: 5, em: '📊', nm: '추세 애널리스트 · 시니어', price: 6400, alloc: 1000, beta: 1.0, pay: 40,
+      cap: 'Lv.5 시니어 영입 · 운용 $1,400 · 일급 $14', skill: '이평선 정배열 · 일목균형표 · 추세 6ATR/10ATR · 팀 리드 경험',
+      say: '시니어 추세 애널리스트입니다 — 팀장급으로 바로 일하겠습니다.' },
+    { k: 'hl_analyst7', base: 'analyst', grade: 7, em: '📊', nm: '추세 애널리스트 · 마스터', price: 10000, alloc: 1000, beta: 1.0, pay: 40,
+      cap: 'Lv.7 마스터 영입 · 운용 $1,600 · 일급 $16', skill: '이평선 정배열 · 일목균형표 · 추세 6ATR/10ATR · 부서장급 운용',
+      say: '마스터 추세 애널리스트입니다 — 부서장으로서 부서를 이끌겠습니다.' },
+    { k: 'hl_scout3', base: 'scout', grade: 3, em: '⚡', nm: '스윙 스카우터 · 경력', price: 6650, alloc: 2500, beta: 1.8, pay: 70,
+      cap: 'Lv.3 경력 영입 · 운용 $3,000 · 일급 $21', skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등 · 3년 차',
+      say: '스윙 3년 차입니다 — 오늘부터 후보를 올리겠습니다.' },
+    { k: 'hl_scout5', base: 'scout', grade: 5, em: '⚡', nm: '스윙 스카우터 · 시니어', price: 11200, alloc: 2500, beta: 1.8, pay: 70,
+      cap: 'Lv.5 시니어 영입 · 운용 $3,500 · 일급 $24', skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등 · 스윙 팀 리드',
+      say: '시니어 스윙 스카우터입니다 — 단기 반등 자리를 넓게 보겠습니다.' },
+    { k: 'hl_scout7', base: 'scout', grade: 7, em: '⚡', nm: '스윙 스카우터 · 마스터', price: 17500, alloc: 2500, beta: 1.8, pay: 70,
+      cap: 'Lv.7 마스터 영입 · 운용 $4,000 · 일급 $28', skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등 · 부서장급 스윙',
+      say: '스윙 마스터입니다 — 부서장으로 손실 관리까지 맡겠습니다.' },
+    { k: 'hl_guard3', base: 'guard', grade: 3, em: '🛡️', nm: '리스크 가드 · 경력', price: 9500, alloc: 4000, beta: 0.3, pay: 100,
+      cap: 'Lv.3 경력 영입 · 운용 $4,800 · 일급 $30', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 3년 차',
+      say: '리스크 3년 차입니다 — 손절선부터 다시 세우겠습니다.' },
+    { k: 'hl_guard5', base: 'guard', grade: 5, em: '🛡️', nm: '리스크 가드 · 시니어', price: 16000, alloc: 4000, beta: 0.3, pay: 100,
+      cap: 'Lv.5 시니어 영입 · 운용 $5,600 · 일급 $35', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 팀 리스크 총괄',
+      say: '시니어 리스크 가드입니다 — 팀 전체 위험 한도를 관리하겠습니다.' },
+    { k: 'hl_guard7', base: 'guard', grade: 7, em: '🛡️', nm: '리스크 가드 · 마스터', price: 25000, alloc: 4000, beta: 0.3, pay: 100,
+      cap: 'Lv.7 마스터 영입 · 운용 $6,400 · 일급 $40', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 부서장급 리스크',
+      say: '리스크 마스터입니다 — 부서장으로 회사의 마지막 방어선을 맡겠습니다.' }
   ];
   /* 시황 연동 — 차트분석기 스냅샷(QQQ 최근 종가 흐름)의 일간 등락 */
   function marketChg() {
@@ -6750,8 +6888,51 @@ body{overscroll-behavior:none; touch-action:manipulation}
     return c.alloc * (1 + 0.1 * (lv - 1)) * c.beta * marketChg() * crewBookMul(c.k)
       * (1 + furnProfit() / 100) * crewDefense();   /* 레벨·교본·가구 + 하락장 방어 반영 · 음수 가능 */
   }
-  /* 성과 보수 — 수익이 난 날에만 순이익의 10% */
-  function crewBonusFee(gross) { return gross > 0 ? Math.round(gross * 0.15 * 100) / 100 : 0; }
+  /* 성과 보수 — 2026-11-29 3차 ⑥
+     · 신입·일반(Lv.1~2)은 0% — 기본 일급만 나간다.
+     · 고경력·고레벨만 수익 난 날의 순이익에서 Lv.3 15% · Lv.5 18% · Lv.7+ 20% 를 뗀다. */
+  function crewCommRate(p) {
+    if (!p) return 0;
+    var lv = personLv(p);
+    if (lv >= 7) return 0.20;
+    if (lv >= 5) return 0.18;
+    if (lv >= 3) return 0.15;
+    return 0;
+  }
+  function crewFeeOf(p, v) {
+    var r = crewCommRate(p);
+    return (hqNum(v) > 0 && r > 0) ? Math.round(hqNum(v) * r * 100) / 100 : 0;
+  }
+  function crewBonusFee(gross, parts) {
+    if (parts && parts.length) {
+      var f = 0;
+      parts.forEach(function (x) { f += crewFeeOf(x.p, x.v); });
+      return Math.round(f * 100) / 100;
+    }
+    return gross > 0 ? Math.round(gross * 0.15 * 100) / 100 : 0;
+  }
+  /* 카드·채용 확인창에 쓰는 성과 보수 문구 — 등급으로 미리 안내한다 */
+  function crewCommText(c) {
+    var g = hqNum(c && c.grade);
+    if (g >= 7) return '성과 보수 20%';
+    if (g >= 5) return '성과 보수 18%';
+    if (g >= 3) return '성과 보수 15%';
+    return '성과 보수 없음(고정 급여)';
+  }
+  /* QA 전용 훅 — ?qa3=1 로 열었을 때만 노출된다(일반 사용자 화면에는 아무 영향 없음) */
+  try {
+    if (/[?&]qa3=1/.test(location.search)) {
+      window.__qa3 = {
+        deptChem: deptChem, deptLeaderOf: deptLeaderOf, crewCommRate: crewCommRate,
+        crewFeeOf: crewFeeOf, crewBonusFee: crewBonusFee, personLv: personLv, personRank: personRank,
+        crewValue: crewValue, crewInfo: crewInfo, addPeople: addPeople, crewBaseKey: crewBaseKey,
+        crewFaceOf: crewFaceOf, crewTend: crewTend, crewCount: crewCount, crewHave: crewHave,
+        adminMode: adminMode, adminVerified: adminVerified, curSlot: curSlot, slotCreate: slotCreate,
+        pbContextText: pbContextText, hqTotalNet: hqTotalNet, bank: bank, bankLimit: bankLimit,
+        crewSettle: crewSettle, quizToday: quizToday, crewPayToday: crewPayToday
+      };
+    }
+  } catch (e) {}
   function crewShield() { return crewHave('guard') > 0 ? 0.6 : 1; }   /* 가드가 있으면 하락일 손실 40% 감면 */
   function myLookKey() {
     var g = (typeof curModel === 'function') ? curModel() : null;
@@ -6966,6 +7147,17 @@ body{overscroll-behavior:none; touch-action:manipulation}
     for (var i = 0; i < CREW.length; i++) if (CREW[i].k === k) return CREW[i];
     return null;
   }
+  /* 고레벨 라인업(hl_*)은 원 직종(base)의 사진·성향·기법을 그대로 쓴다 */
+  function crewBaseKey(k) {
+    var c = crewInfo(k);
+    return (c && c.base) || k;
+  }
+  /* 카드에 보여 줄 일급 — 레벨이 오르면 실제 personSal 과 같은 식으로 오른다 */
+  function crewCardPay(c) {
+    if (!c) return 0;
+    var g = hqNum(c.grade) || 1;
+    return Math.round(c.pay * CREW_PAY_BASE * (1 + 0.1 * (g - 1)));
+  }
   /* 사무실 등급별 '총 채용 정원' — 더 큰 사무실로 이사하면 늘어난다 */
   var CREW_CAP = { default: 5, garage: 5, sky: 15, wall: 30, cyber: 50, salon: Infinity };
   function crewCap() {
@@ -7175,18 +7367,23 @@ body{overscroll-behavior:none; touch-action:manipulation}
     intern1: 'safe', intern2: 'bal', intern3: 'safe'
   };
   var TEND_LABEL = { safe: '🛡️ 안정·방어형', bal: '⚖️ 균형·추세형', hot: '🔥 공격·모멘텀형' };
-  function crewTend(k) { var p = personById(k); var role = p ? p.role : k; return CREW_TEND[role] || 'bal'; }
+  function crewTend(k) { var p = personById(k); var role = p ? p.role : k; return CREW_TEND[role] || CREW_TEND[crewBaseKey(role)] || 'bal'; }
   function crewTendText(k) { return TEND_LABEL[crewTend(k)] || TEND_LABEL.bal; }
   function crewPnlOf(x) { var p = personById(x); return p ? hqNum(p.pnl) : hqNum((SHOP.crewPnl || {})[x]); }
   function addPeople(k, qty) {
     SHOP.people = crewPeople();
     var c = crewInfo(k); if (!c) return [];
+    /* ⭐ 고레벨 즉시전력 — 그 등급의 시작 누적수익(XP)을 넣어 Lv.3·5·7 로 들어온다.
+       → 레벨 보너스%(LV_BONUS)·몸값(personValue)·해금 직급(rankForLv)이 그대로 적용된다. */
+    var g = Math.max(0, Math.min(10, hqNum(c.grade)));
+    var startXp = g > 1 ? hqNum(LV_TBL.ai[g - 1]) : 0;
     var used = crewUsedNames(), got = [];
     for (var i = 0; i < qty; i++) {
       var nm = crewNewName(used, k); used[nm] = 1; got.push(nm);
       SHOP.people.push({
         id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36) + '_' + SHOP.people.length,
-        role: k, name: nm, books: [], pnl: 0, loyal: 80, lv: 1, xp: 0, rank: '', sal: 0,
+        role: k, name: nm, books: [], pnl: 0, loyal: g > 1 ? 88 : 80, lv: g > 1 ? g : 1, xp: startXp,
+        rank: g > 1 ? rankForLv(g) : '', sal: 0,
         careDay: '', fbDay: '', photo: 0, hiredAt: new Date().toISOString()
       });
     }
@@ -7217,7 +7414,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var cap = document.getElementById('czCap'); if (cap) cap.textContent = c.cap || '';
     var info = document.getElementById('czInfo');
     if (info) {
-      info.innerHTML = '고용 <b>' + hqUSD(c.price) + '</b> · 기본 일급 <b>' + hqUSD(c.pay) + '/일</b>'
+      info.innerHTML = '고용 <b>' + hqUSD(c.price) + '</b> · 급여/일 <b>' + hqUSD(crewCardPay(c)) + '/일</b> · ' + crewCommText(c)
         + ((typeof crewHave === 'function' && crewHave(c.k)) ? ' · 현재 <b>' + crewHave(c.k) + '명</b>' : '')
         + ((typeof crewRoom === 'function') ? ' · 정원 ' + crewRoom() + '명' : '')
         + (c.skill ? '<br>🎯 ' + c.skill : '');
@@ -7268,7 +7465,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
      인사·보상(성과금·격려·면담·직급·교본 장착)은 🏢 내 사무실(paintOfficeTeam)에만 둔다. */
   function paintCrew() {
     var n = crewCount(), bal = shopBalance(), owner = canManageCrew();
-    var html = CREW.map(function (c) {
+    var html = CREW.filter(function (c) { return !c.grade; }).map(function (c) {
       var have = crewHave(c.k);
       var room = crewRoom();                       /* 사무실 정원에서만 제한 (종류별 상한 없음) */
       var q1 = Math.min(1, room), q10 = Math.min(10, room), free = adminMode();
@@ -7279,11 +7476,10 @@ body{overscroll-behavior:none; touch-action:manipulation}
         + (crewFaceOf(c.k) ? '<img class="crew-ph" alt="' + c.nm + ' 초상화 확대" title="눌러서 크게 보기" data-crew-zoom="' + c.k + '" src="' + crewFaceOf(c.k) + '">' : c.em) + '</span>'
         + '<span class="crew-nm">' + c.nm
         + (owner ? '' : ' <span class="lock-badge">🔒 회사 설립 후 해금</span>')
-        + (have ? ' <b class="crew-lv">Lv.' + crewLevel(c.k) + '</b>' : '')
+        + ' <b class="crew-lv">Lv.' + (hqNum(c.grade) || 1) + '</b>'
         + '<em>' + c.cap + '</em>'
         + '<i class="crew-skill">🎯 ' + c.skill + '</i>'
-        + crewBookBadges(c.k, 'inline')
-        + '<i class="crew-price">고용가 <b>' + hqUSD(c.price) + '</b> · 급여/일 <b>' + hqUSD(Math.round(c.pay * CREW_PAY_BASE)) + '</b> + 성과 보수 15%</i>'
+        + '<i class="crew-price">고용가 <b>' + hqUSD(c.price) + '</b> · 급여/일 <b>' + hqUSD(crewCardPay(c)) + '</b> · ' + crewCommText(c) + '</i>'
         + '<i class="crew-live">오늘 실적/일 ' + hqSigned(crewOneDay(c))
         + ' · 기대 생산/일 ' + hqSigned(Math.round(c.alloc * c.beta * marketChg() * 100) / 100)
         + ' · 몸값 ' + hqUSD(crewValue(c.k)) + '</i>'
@@ -7308,8 +7504,42 @@ body{overscroll-behavior:none; touch-action:manipulation}
     html += '<div class="crew-sum">👥 내 팀원 ' + n + '명 · 정원 ' + (crewCap() === Infinity ? '∞' : crewCap() + '명')
       + (n ? ' · ' + crewRegime() : '') + ' · 오늘 손익 ' + hqSigned(crewDaily())
       + ' (시황 연동 · 수익도 손실도 실시간) · 1명당 ' + hqUSD(Math.min.apply(null, CREW.map(function (c) { return c.price; })))
-      + '~' + hqUSD(Math.max.apply(null, CREW.map(function (c) { return c.price; }))) + ' · 전문가 15종</div>';
+      + '~' + hqUSD(Math.max.apply(null, CREW.filter(function (c) { return !c.grade; }).map(function (c) { return c.price; })))
+      + ' · 전문가 15종 + 고레벨 9종</div>';
     Array.prototype.forEach.call(document.querySelectorAll('[data-crew-list]'), function (el) { el.innerHTML = html; });
+    /* ⭐ 고레벨 즉시전력 9종 — 기본 15종과 같은 카드 모양, 등급(Lv.3·5·7)이 박혀 있다 */
+    var hl = CREW.filter(function (c) { return !!c.grade; }).map(function (c) {
+      var have = crewHave(c.k), room = crewRoom(), free = adminMode();
+      var q1 = Math.min(1, room), q10 = Math.min(10, room);
+      var b1 = q1 > 0 && (free || c.price * q1 <= bal + 1e-9);
+      var b10 = q10 > 0 && (free || c.price * q10 <= bal + 1e-9);
+      var cTag = free ? '무료' : hqUSD(c.price);
+      return '<div class="crew-c hl' + (owner ? '' : ' locked') + '"><span class="crew-em" title="' + c.nm + '">'
+        + (crewFaceOf(c.k) ? '<img class="crew-ph" alt="' + c.nm + ' 초상화 확대" title="눌러서 크게 보기" data-crew-zoom="' + c.k + '" src="' + crewFaceOf(c.k) + '">' : c.em) + '</span>'
+        + '<span class="crew-nm">' + c.nm
+        + (owner ? '' : ' <span class="lock-badge">🔒 회사 설립 후 해금</span>')
+        + ' <b class="crew-lv hl-lv">Lv.' + (hqNum(c.grade) || 1) + '</b>'
+        + '<em>' + c.cap + '</em>'
+        + '<i class="crew-skill">🎯 ' + c.skill + '</i>'
+        + '<i class="crew-price">고용가 <b>' + hqUSD(c.price) + '</b> · 급여/일 <b>' + hqUSD(crewCardPay(c)) + '</b> · ' + crewCommText(c) + '</i>'
+        + '<i class="crew-live">오늘 실적/일 ' + hqSigned(crewOneDay(c))
+        + ' · 레벨 보너스 +' + Math.round((LV_BONUS.ai[(hqNum(c.grade) || 1) - 1] || 0) * 100) + '%'
+        + ' · 몸값 ' + hqUSD(crewValue(c.k)) + '</i>'
+        + '</span>'
+        + '<span class="crew-have">' + have + '명</span>'
+        + (owner
+          ? '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q1 + '"'
+            + ((b1 && q1 > 0) ? '' : ' aria-disabled="true" disabled') + ' title="1명 채용 · ' + cTag
+            + ((b1 && q1 > 0) ? '' : ' · 잔액 부족') + '">+1 ' + cTag + '</button>'
+            + '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q10 + '"'
+            + ((b10 && q10 > 0) ? '' : ' aria-disabled="true" disabled') + ' title="10명 채용'
+            + ((b10 && q10 > 0) ? '' : ' · 잔액 부족') + '">+10</button>'
+          : '<span class="crew-lockf">🔒 회사 설립 후 해금</span>')
+        + '</div>';
+    }).join('');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-crew-hl-list]'), function (el) {
+      el.innerHTML = '<div class="crew-hl-h"><b>⭐ 고레벨 즉시전력</b><em>바로 데려오는 경력·시니어·마스터 — 시작 레벨의 보너스·직급이 그대로 적용 · 성과 보수 15~20%</em></div>' + hl;
+    });
     /* hq-ai 컨텍스트 — 내가 채용한 팀원과 전공 기법 */
     var mine = CREW.filter(function (c) { return crewHave(c.k) > 0; }).map(function (c) {
       return c.em + ' ' + c.nm + ' ' + crewHave(c.k) + '명(' + c.skill + ') 직급 ' + crewRank(c.k)
@@ -7431,7 +7661,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
           }).join('') : '<span style="border-style:dashed">부서원 없음 — 팀원 행의 부서 칸에서 배정하세요</span>')
         + '</div></div>';
     }).join('');
-    return '<div class="dept-wrap"><div class="dept-h">🏢 부서 · 인사이동 <em>부서장(팀장 이상)이 있으면 같은 부서원 수익 +3%·충성 +2%</em></div>'
+    return '<div class="dept-wrap"><div class="dept-h">🏢 부서 · 인사이동 <em>부서장 이상(부서장·실장·부사장)이 있으면 같은 부서원 수익 +3%·충성 +2%</em></div>'
       + '<div class="dept-new"><input id="deptNameIn" maxlength="12" placeholder="부서명 (예: 1팀)" aria-label="새 부서명">'
       + '<select id="deptTendIn" aria-label="부서 성향"><option value="hot">🔥 공격</option><option value="bal" selected>⚖️ 균형</option><option value="safe">🛡️ 방어</option></select>'
       + '<button type="button" data-dept-new="1">＋ 부서 신설</button></div>'
@@ -7688,7 +7918,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       ckConfirm('👥 <b>' + esc(c.nm) + '</b> ' + q0 + '명을 채용하시겠습니까?<br>'
         + (q0 > 1 ? '총 <b>' + hqUSD(cost0) + '</b> (' + hqUSD(c.price) + ' × ' + q0 + ') · ' : '총 <b>' + hqUSD(cost0) + '</b> · ')
         + '채용 후 잔액 <b>' + hqUSD(Math.max(0, bal0 - cost0)) + '</b><br>급여/일 <b>'
-        + hqUSD(Math.round(c.pay * CREW_PAY_BASE) * q0) + '</b> + 성과 보수 15%',
+        + hqUSD(crewCardPay(c) * q0) + '</b> · ' + crewCommText(c),
         function () { crewBuy(k, q0, true); }, { ok: '채용' });
       return;
     }
@@ -7751,13 +7981,13 @@ body{overscroll-behavior:none; touch-action:manipulation}
     });
     gross = Math.round(gross * 100) / 100;
     pay = Math.round(pay * 100) / 100;
-    var fee = crewBonusFee(gross);
+    var fee = crewBonusFee(gross, parts);
     var gain = Math.round((gross - pay - fee) * 100) / 100;
     SHOP.prize = Math.round((hqNum(SHOP.prize) + gain) * 100) / 100;
     /* 팀원 개인 누적 수익·경험치 — 한 명 한 명 따로 쌓인다 */
     parts.forEach(function (x) {
       personRetTick(x.p, x.v);
-      var v = Math.round((x.v - x.pay - crewBonusFee(x.v)) * 100) / 100;
+      var v = Math.round((x.v - x.pay - crewFeeOf(x.p, x.v)) * 100) / 100;
       x.p.pnl = Math.round((hqNum(x.p.pnl) + v) * 100) / 100;
       if (v > 0) {
         x.p.xp = Math.round((hqNum(x.p.xp) + v) * 100) / 100;
@@ -8323,24 +8553,112 @@ body{overscroll-behavior:none; touch-action:manipulation}
     ['start', '🏢 창업 자금은 얼마나 남았어?'],
     ['net', '📊 내 총순자산은?']
   ];
-  function pbLogPush(who, txt) {
+  /* ── 💼 김서연 수석 PB 상담 — 2026-11-29 3차 ⑨⑪ ─────────────────────
+     · 질문 버튼이든 자유 질문이든 #pbLog 안의 '한 장 카드'만 통째로 교체한다(아래로 쌓이지 않음).
+     · 자유 질문은 hq-ai v40(mode:'negotiate')에 crewName/crewSkill + 내 은행 수치(context)를 함께 보내
+       제미나이가 수석 PB 말투로 실시간 답한다. 429·오프라인이면 로컬 PB 규칙 답변으로 폴백한다. */
+  var PB_RATE = '김서연 수석 PB';
+  var PB_SKILL = '초코퀀트 은행(BNK부산은행 본점) 전담 PB — 보통/정기예금·대출·신용한도·이자소득세 15.4%·파산/워크아웃·창업 자금 자문';
+  function pbContextText() {
+    var b = bank(), lim = bankLimit(), left = Math.max(0, bankRound(lim - b.loan)), tot = hqTotalNet();
+    return '회장님 현재 수치 — 현금(지갑) ' + hqUSD(shopBalance()) + ' · 예금 ' + hqUSD(b.dep)
+      + ' · 대출 원리금 ' + hqUSD(b.loan) + ' · 총순자산 ' + hqSigned(tot)
+      + ' · 대출 한도 ' + hqUSD(lim) + ' (남은 한도 ' + hqUSD(left) + ')'
+      + ' · 금리 보통예금 +' + bankPct(BANK_DEP_RATE) + '/일 · 7일 정기 +' + bankPct(BANK_TD[0].r)
+      + '/일 · 30일 정기 +' + bankPct(BANK_TD[1].r) + '/일 · 대출 +' + bankPct(BANK_LOAN_RATE) + '/일'
+      + ' · 이자소득세 ' + (BANK_TAX * 100).toFixed(1) + '% · 예금 보호 한도 ' + hqUSD(BANK_DEP_CAP)
+      + ' · 파산 기준 총순자산 ' + hqUSD(BANK_RUIN) + ' · 회생 지원금 ' + hqUSD(BANK_RESCUE)
+      + ' · 창업비 ' + hqUSD(coPriceNow()) + ' · 창업 가능 금액 ' + hqUSD(freeCash())
+      + ' · 내 직급 ' + myRank() + ' · 회사 ' + (SHOP.company || '미창업');
+  }
+  function paintPb(qLabel, ansHTML, typing) {
     var log = document.getElementById('pbLog');
     if (!log) return;
-    var d = document.createElement('div');
-    d.className = 'pb-line' + (who === 'me' ? ' me' : '');
-    d.innerHTML = txt;
-    log.appendChild(d);
-    log.scrollTop = log.scrollHeight;
+    log.innerHTML = '<div class="pb-qa" data-pb-qa>'
+      + (qLabel ? '<div class="pb-q-line"><b>🙋 내 질문</b><span>' + esc(qLabel) + '</span></div>' : '')
+      + '<div class="pb-a-line' + (typing ? ' typing' : '') + '">'
+      + '<b class="pb-a-who">💼 ' + PB_RATE + (typing ? ' · 답변 준비 중' : '') + '</b>'
+      + '<div class="pb-a-body">' + (ansHTML || '') + '</div></div></div>';
+    log.scrollTop = 0;
+  }
+  /* 자유 질문 → hq-ai 실시간 응답 (실패하면 null) */
+  function pbAskAI(q) {
+    return new Promise(function (resolve) {
+      if (!HQ_AI_OK || typeof fetch !== 'function') { resolve(null); return; }
+      var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+      var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 12000) : null;
+      var done = function (v) { if (timer) clearTimeout(timer); resolve(v || null); };
+      try {
+        fetch(hqAIUrl(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY },
+          body: JSON.stringify({
+            mode: 'negotiate', kind: 'consult', actionType: 'chat',
+            crewName: '김서연 수석 PB', crewSkill: PB_SKILL,
+            rank: '수석', lv: 10, loyal: 100, pnl: 0, curSalary: 0, newSalary: 0,
+            companyName: SHOP.company || '', decision: null,
+            context: pbContextText() + ' ' + ((window.CKQ_CREW && window.CKQ_CREW.context) || ''),
+            message: q
+          }),
+          signal: ctl ? ctl.signal : undefined
+        }).then(function (r) {
+          if (!r.ok) throw new Error('hq-ai ' + r.status);
+          return r.json();
+        }).then(function (d) {
+          var t = d && typeof d.reply === 'string' ? d.reply.replace(/\s+/g, ' ').trim() : '';
+          done(t ? { text: t.slice(0, 700), ai: true } : null);
+        }).catch(function () { done(null); });
+      } catch (e) { done(null); }
+    });
+  }
+  /* 오프라인·429 폴백 — 규칙 기반 PB 답변 (지금 수치 그대로) */
+  function pbFreeLocal(q) {
+    var t = String(q || '');
+    if (/대출|한도|신용|상환|원리금|이자.*대출/.test(t)) return pbAnswers('limit');
+    if (/정기|만기|묶/.test(t)) return pbAnswers('td');
+    if (/예금|금리|이자|적금|예치/.test(t)) return pbAnswers('rate');
+    if (/파산|워크아웃|회생|빚|채무/.test(t)) return pbAnswers('ruin');
+    if (/창업|자금|회사|사업/.test(t)) return pbAnswers('start');
+    if (/세금|원천|이자소득|15\.4/.test(t)) return '이자·예금 이익에는 <b>이자소득세 ' + (BANK_TAX * 100).toFixed(1)
+      + '%</b>가 원천징수됩니다. 지금 예금 ' + hqUSD(bank().dep) + '의 하루 이자는 세전 '
+      + hqUSD(bankRound(bank().dep * BANK_DEP_RATE)) + ', 세후 '
+      + hqUSD(bankRound(bank().dep * BANK_DEP_RATE * (1 - BANK_TAX))) + '입니다.';
+    if (/순자산|자산|재산|얼마/.test(t)) return pbAnswers('net');
+    return '질문을 정확히 못 알아들었습니다. ' + esc(pbContextText()) + '<br>대출 한도·예금 금리·정기예금·세금·파산·창업 자금 중 무엇이든 다시 여쭐해 주세요.';
+  }
+  function pbFreeAsk() {
+    var inp = document.getElementById('pbQIn');
+    var q = String((inp && inp.value) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!q) {
+      hqToast('💼 PB에게 물어볼 내용을 먼저 적어 주세요', 'warn');
+      if (inp) { try { inp.focus(); } catch (e) {} }
+      return;
+    }
+    if (inp) inp.value = '';
+    paintPb(q, '<span class="tk-dots"><i></i><i></i><i></i></span><em>김서연 PB가 답변을 준비하고 있습니다…</em>', true);
+    pbAskAI(q).then(function (r) {
+      if (r && r.text) {
+        paintPb(q, esc(r.text).replace(/\n/g, '<br>'), false);
+        var who = document.querySelector('[data-pb-qa] .pb-a-who');
+        if (who) who.innerHTML = '💼 ' + PB_RATE + ' <em>🤖 실시간 답변</em>';
+      } else {
+        paintPb(q, pbFreeLocal(q), false);
+        var w2 = document.querySelector('[data-pb-qa] .pb-a-who');
+        if (w2) w2.innerHTML = '💼 ' + PB_RATE + ' <em>기본 안내</em>';
+      }
+    });
   }
   function openPbModal() {
     var m = document.getElementById('pbModal');
     if (!m) return;
-    var log = document.getElementById('pbLog'), qs = document.getElementById('pbQs');
-    if (log) log.innerHTML = '';
+    var qs = document.getElementById('pbQs');
+    var inp = document.getElementById('pbQIn');
+    if (inp) inp.value = '';
     if (qs) qs.innerHTML = PB_QS.map(function (q) {
       return '<button type="button" data-pb-ask="' + q[0] + '">' + q[1] + '</button>';
     }).join('');
-    pbLogPush('pb', '💼 <b>' + PB_NAME + ' 수석 PB</b>입니다. ' + esc(pbLine()));
+    paintPb('', '<b>' + PB_NAME + ' 수석 PB</b>입니다. ' + esc(pbLine())
+      + '<br><em style="font-style:normal;color:#8FA6C0;font-size:10px">아래에 직접 물어보시면 제미나이가 실시간으로 답합니다 — 대출·예금·세금·창업·파산 무엇이든.</em>');
     m.classList.add('open'); m.setAttribute('aria-hidden', 'false');
     var body = m.querySelector('.hq-body'); if (body) body.scrollTop = 0;
   }
@@ -8351,9 +8669,18 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function pbAsk(q) {
     var label = '';
     PB_QS.forEach(function (x) { if (x[0] === q) label = x[1]; });
-    pbLogPush('me', esc(label));
-    pbLogPush('pb', pbAnswers(q));
+    /* ⑨ 한 장 카드에서 질문·답변만 교체 — 아래로 쌓이지 않는다 */
+    paintPb(label || '빠른 상담', pbAnswers(q));
   }
+  /* ⑪ 자유 질문 입력 — 질문 버튼/Enter 로 전송 (hq-ai 실시간) */
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-pb-send]')) { e.preventDefault(); pbFreeAsk(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    var a = document.activeElement;
+    if (a && a.id === 'pbQIn') { e.preventDefault(); pbFreeAsk(); }
+  });
   function paintBankSub() {
     var e = document.getElementById('bankSub');
     if (e) e.textContent = 'BNK부산은행 본점 · VIP 라운지';   /* 금리 전문은 본문 첫 줄에 동적으로 */
@@ -9930,7 +10257,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var pnl = crewPnlOf(k), loy = Math.round(crewLoyal(k));
     var cur = crewSalary(k), mood = talkMood(k), face = crewFaceOf(k);
     var fbDone = (SHOP.fbDay === quizToday()) && !!(SHOP.fbed && SHOP.fbed[k]);
-    var res = (TALK_RES && TALK_RES.k === k) ? '<div class="tk-res">' + TALK_RES.text + '</div>' : '';
+    var res = talkConvoHTML(k);
     var neg = (TALK_NEGO && TALK_NEGO.k === k) ? talkNegoHTML(k) : '';
     return '<div class="tk-top">'
       + '<span class="tk-ph">' + (face ? '<img alt="' + esc(c.nm) + ' 실사 사진" src="' + face + '">' : '<span class="tk-em">' + c.em + '</span>') + '</span>'
@@ -9942,7 +10269,6 @@ body{overscroll-behavior:none; touch-action:manipulation}
         + '<span>' + crewHave(k) + '명 고용</span></div>'
       + '</div></div>'
       + '<div class="tk-say"><b>💬 ' + esc(p0) + (plist.length > 1 ? ' (외 ' + (plist.length - 1) + '명)' : '') + '</b> — “' + esc(mood.say) + '”</div>'
-      + ((TALK_RES && TALK_RES.k === k) ? talkSayBubble(k) : '')
       + res
       + neg
       + '<div class="tk-msg"><label for="tkMsgIn">✍️ 팀원에게 한마디 <em>적고 전달(또는 Enter) — 급여 변동 없이 AI 팀원이 바로 대답합니다</em></label>'
@@ -10022,6 +10348,26 @@ body{overscroll-behavior:none; touch-action:manipulation}
     m.classList.remove('open');
     m.setAttribute('aria-hidden', 'true');
   }
+  /* ⑩ 면담 대화 카드 — 최신 질문 1건 + 최신 답변 1건만 한 장에 남는다(아래로 길어지지 않음) */
+  function talkConvoHTML(k) {
+    var c = crewInfo(k);
+    var head = '<div class="tk-convo-h">💬 최근 대화 <em>최신 1건만 이 카드에서 교체됩니다</em></div>';
+    if (!TALK_RES || TALK_RES.k !== k) {
+      return '<div class="tk-convo" data-tk-convo>' + head
+        + '<div class="tk-convo-e">아직 대화가 없습니다 — 아래에 한마디 적고 <b>전달</b>을 누르면 질문·답변이 이 카드에만 표시됩니다.</div></div>';
+    }
+    var q = TALK_RES.q ? '<div class="tk-q"><b>🙋 내 질문</b><span>' + esc(TALK_RES.q) + '</span></div>' : '';
+    var body = '';
+    if (TALK_RES.text && !TALK_RES.chat) body += '<div class="tk-a"><b>📋 처리 결과</b><span>' + TALK_RES.text + '</span></div>';
+    if (TALK_RES.pending) {
+      body += '<div class="tk-a pending"><b>💬 ' + esc(c ? c.nm : '') + ' · 생각 중</b>'
+        + '<span class="tk-dots"><i></i><i></i><i></i></span></div>';
+    } else if (TALK_RES.say) {
+      body += '<div class="tk-a' + (TALK_RES.ai ? ' live' : '') + '"><b>💬 ' + esc(c ? c.nm : '')
+        + (TALK_RES.ai ? ' · 🤖 실시간 대답' : ' · 기본 대사') + '</b><span>“' + esc(TALK_RES.say || '') + '”</span></div>';
+    }
+    return '<div class="tk-convo" data-tk-convo>' + head + q + body + '</div>';
+  }
   /* 팀원 대사 말풍선 — AI 응답 대기(…) → 실제 대사 */
   function talkSayBubble(k) {
     var c = crewInfo(k);
@@ -10046,7 +10392,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     }
     var me = lbName(), pnl = crewPnlOf(k), loy = Math.round(crewLoyal(k));
     TALK_NEGO = null;
-    TALK_RES = { k: k, text: '<b>💬 팀원에게 한마디 전달</b><br>“' + esc(msg) + '” · 급여 변동 없음', say: '…', pending: true, ai: false };
+    TALK_RES = { k: k, q: msg, chat: true, text: '', say: '…', pending: true, ai: false };
     paintTalk(k);
     hqNegotiate({
       kind: 'interview', crewName: c.nm, crewSkill: c.skill || '', rank: crewRank(k), lv: crewLevel(k),
@@ -13812,7 +14158,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     try { localStorage.setItem(PIN_KEY, n); } catch (e2) {}
     setAdminVerified();
     closePinChange();
-    hqToast('🔑 관리자 PIN을 바꿨습니다 — 다음부터 바뀴 4자리로 인증하세요', 'ok');
+    hqToast('🔑 관리자 PIN을 바꿨습니다 — 다음부터 바뀐 4자리로 인증하세요', 'ok');
   }
   document.addEventListener('click', function (e) {
     if (e.target.closest('[data-pin-change]')) { e.preventDefault(); e.stopPropagation(); openPinChange(); return; }
@@ -14534,6 +14880,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
     <div class="hq-body">
       <div class="pb-log" id="pbLog"></div>
       <div class="pb-q" id="pbQs"></div>
+      <div class="pb-ask"><input id="pbQIn" type="text" maxlength="120" autocomplete="off"
+        placeholder="대출·예금·세금·창업·파산… PB에게 직접 물어보세요" aria-label="전담 PB 김서연에게 직접 질문">
+        <button type="button" data-pb-send="1" title="질문 (Enter)">질문</button></div>
     </div>
   </div>
 </div>
