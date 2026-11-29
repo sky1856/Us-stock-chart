@@ -18394,8 +18394,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
             + (gate ? '<span class="m5-lock">' + esc(gate) + '</span>' : '')
             + (own
                 ? '<button type="button" class="go" data-ck5wear="' + k + ':' + it.k + '">' + (worn ? '해제' : '장착') + '</button>'
-                : '<button type="button" data-ck5buy="' + k + ':' + it.k + '"' + (gate || lack ? ' aria-disabled="true" disabled' : '') + '>'
-                  + (lack ? '잔액 부족' : '구매') + '</button>')
+                : '<button type="button" data-ck5buy="' + k + ':' + it.k + '"' + (gate || lack || !hqCan(k === 'mall' ? 'secItem' : (k === 'ceo' ? 'ceo' : 'guest')) ? ' aria-disabled="true" disabled' : '') + '>'
+                  + (!hqCan(k === 'mall' ? 'secItem' : (k === 'ceo' ? 'ceo' : 'guest')) ? '🔒 회사 설립 후 해금' : (gate ? '🔒 해금 필요' : (lack ? '잔액 부족' : '구매'))) + '</button>')
             + (k === 'mall'
                 ? '<button type="button" class="m5-try' + (CK5_TRY && CK5_TRY.id === it.k ? ' on' : '') + '" data-ck5try="' + k + ':' + it.k + '"'
                   + (ck5TryBlock(it) ? ' data-try-blocked="1"' : '') + '>👗 입어보기</button>'
@@ -19896,6 +19896,10 @@ body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-mar
   color:#06131F;background:linear-gradient(180deg,#9FD3FF,#5EA8E8);cursor:pointer}
 .m5-item button.go{background:linear-gradient(180deg,#FFE9A8,#FFC45E)}
 .m5-item button[disabled]{background:#33475C;color:#7E94A8;cursor:not-allowed}
+/* 9차 — 구매 가능한 카드는 밝게 불이 들어오고, 잠긴 카드는 확실히 어둡게(잔액 부족과 구분) */
+.m5-item button:not([disabled]){background:linear-gradient(180deg,#B7E0FF,#4E9AE6);color:#04121F;
+  box-shadow:0 0 0 1px rgba(170,220,255,.55),0 5px 14px -8px rgba(78,154,230,.95)}
+.m5-item button:not([disabled]):hover{background:linear-gradient(180deg,#CBE9FF,#63A9EE)}
 .m5-item .m5-item-k{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
 .m5-lock{display:inline-flex;align-items:center;gap:3px;font-size:8.6px;color:#FFC9C9}
 .m5-style{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
