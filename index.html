@@ -18233,7 +18233,8 @@ var EDUFIG = (function () {
   var HQ_SB_KEY = 'sb_publishable_eQ0nKLJQIjJ2ZKNukvex3A_uMWUDADA';
   var HQ_TABLE = 'hq_wallets';
   var hq = { name: '', side: 'buy', rows: [], busy: false, at: 0, verified: false, gateKind: '', gateName: '',
-             colInvest: null, colDenied: false };   /* colInvest — hq_wallets 에 invest_val 컬럼이 있는지(null=모름) */
+             colInvest: null, colDenied: false, colBank: null, refreshing: false, q: [], syncAt: '' };
+             /* colInvest — hq_wallets 에 invest_val 컬럼이 있는지(null=모름) · colBank — deposit/loan */
   var hqWallet = null;
   var hqInv = { v: 1, name: '', realized: 0, positions: {}, fills: [],
                 guardAt: '', bankrupts: 0, wiped: 0, resets: [] };
@@ -18294,6 +18295,110 @@ var EDUFIG = (function () {
       + (Number(bank.cash) || 0));
   }
   function hqPnl(o) { return o ? hqR2((Number(o.prize) || 0) - (Number(o.pnlCut) || 0)) : 0; }
+  /* 화면의 '사용 가능 현금' — 회의실 shopBalance() 와 같은 값(현금이 마이너스면 0 으로 보여준다).
+     총순자산은 floor 없이 hqCash() 를 그대로 쓴다 — 회의실 bankNetWorth() 도 shopCashRaw() 다. */
+  function hqBalance(o) { return Math.max(0, hqCash(o)); }
+  /* ── 회의실 자산가치표 (2026-11-29) ─────────────────────────────────────────
+     hq/index.html 의 OFFICES · CREW · FURN · BOOKS · CARS · CAR_INS/COLORS/TRIMS 값 사본.
+     회의실은 총순자산 = 현금 + 예금 − 대출 + 주식평가액 + 자산가치(사무실·팀원·가구·교본·차량)로
+     순위를 매긴다. 이 탭이 같은 숫자를 보여주려면 같은 표가 필요하다 — hq/ 는 이 작업에서
+     손대지 않으므로(hq/ 병렬 작업) 읽기 전용 사본으로 둔다. 회의실 가격·구성이 바뀌면 이 표도 고친다. */
+  var HQ_OFFICE_PRICE = { sky: 3000, wall: 7000, cyber: 14000, salon: 28000 };
+  var HQ_CREW_TBL = [
+    ['analyst', '추세 애널리스트', 1100], ['value', '실적·밸류 리서처', 1400], ['candle', '캔들 패턴 스캐너', 1550],
+    ['scout', '스윙 스카우터', 1950], ['elliott', '엘리어트 파동가', 2200], ['ichimoku', '일목균형표 마스터', 2300],
+    ['momentum', '모멘텀 트레이더', 2500], ['vcp', 'VCP·쌍바닥헌터', 2650], ['guard', '리스크 가드', 2750],
+    ['macro', '거시·공포탐욕 매니저', 3050], ['factor', '퀀트 팩터 엔지니어', 3300], ['pm', '수석 AI 포트폴리오 매니저', 4400],
+    ['intern1', '리서치 인턴', 450], ['intern2', '차트 루키', 660], ['intern3', '공시·뉴스 막내', 830],
+    ['hl_analyst3', '추세 애널리스트 · 경력', 2100], ['hl_analyst5', '추세 애널리스트 · 시니어', 3500],
+    ['hl_analyst7', '추세 애널리스트 · 마스터', 5500], ['hl_scout3', '스윙 스카우터 · 경력', 3650],
+    ['hl_scout5', '스윙 스카우터 · 시니어', 6200], ['hl_scout7', '스윙 스카우터 · 마스터', 9600],
+    ['hl_guard3', '리스크 가드 · 경력', 5200], ['hl_guard5', '리스크 가드 · 시니어', 8800],
+    ['hl_guard7', '리스크 가드 · 마스터', 13800]
+  ];
+  var HQ_FURN_TBL = [
+    ['desk6', '6모니터 트레이딩 데스크', 540], ['espresso', '에스프레소 머신', 360], ['bull', '황금 황소 트로피', 680],
+    ['sofa', 'VIP 가죽 소파', 990], ['aqua', '오션 아쿠아리움', 1580], ['bar', '샴페인 라운지 바', 2250]
+  ];
+  var HQ_BOOK_PRICE = { ma: 450, ichimoku: 540, volume: 590, rsi: 630, vcp: 680, wb: 720,
+                        elliott: 810, atr: 900, fg: 990, kelly: 1260 };
+  var HQ_CAR_PRICE = { 'car-1': 5000, 'car-2': 6600, 'car-3': 8400, 'car-4': 10500,
+                       'car-5': 14000, 'car-6': 18000, 'car-7': 24000, 'car-8': 34000 };
+  var HQ_CAR_INS_RESALE = { liab: 0.78, full: 0.85, vip: 0.92 };      /* 책임 78% · 종합 85% · VIP 92% */
+  var HQ_CAR_COLOR_RESALE = { black: 0, white: 0.005, silver: 0.010, blue: 0.015, red: 0.020, gold: 0.030 };
+  var HQ_CAR_TRIM_RESALE = { std: 0, prem: 0.010, sig: 0.020 };
+  var HQ_CAR_PKG_RESALE = 0.015;
+  var HQ_AI_LV_XP = [0, 400, 1200, 2800, 6000, 10000, 16000, 24000, 35000, 50000];   /* AI Lv.1~10 */
+  var HQ_CREW_PRICE = {}, HQ_CREW_NAME = {}, HQ_FURN_PRICE = {}, HQ_FURN_NAME = {};
+  HQ_CREW_TBL.forEach(function (x) { HQ_CREW_PRICE[x[0]] = x[2]; HQ_CREW_NAME[x[1]] = x[2]; });
+  HQ_FURN_TBL.forEach(function (x) { HQ_FURN_PRICE[x[0]] = x[2]; HQ_FURN_NAME[x[1]] = x[2]; });
+  function hqAiLv(xp) {
+    var x = Number(xp) || 0, lv = 1;
+    for (var i = HQ_AI_LV_XP.length - 1; i >= 0; i--) if (x >= HQ_AI_LV_XP[i]) { lv = i + 1; break; }
+    return lv;
+  }
+  /* 내 지갑의 자산가치 — 회의실 assetValueMine() 과 같은 식(팀원은 레벨 배수 1+0.2×(Lv−1)) */
+  function hqAssetsMine(o) {
+    if (!o) return 0;
+    var v = 0, of = String(o.office || 'default');
+    if (of !== 'default' && of !== 'garage') v += HQ_OFFICE_PRICE[of] || 0;
+    if (Array.isArray(o.people) && o.people.length) {          /* v5 인물 모델 — 사람별 레벨 */
+      o.people.forEach(function (p) {
+        var c = HQ_CREW_PRICE[(p && p.role) || ''] || 0;
+        if (c) v += Math.round(c * (1 + 0.2 * (hqAiLv(p.xp) - 1)));
+      });
+    } else {
+      (o.crew || []).forEach(function (k) {
+        var c = HQ_CREW_PRICE[k] || 0;
+        if (c) v += Math.round(c * (1 + 0.2 * (hqAiLv((o.crewXp || {})[k]) - 1)));
+      });
+    }
+    Object.keys(o.furn || {}).forEach(function (k) { if (o.furn[k]) v += HQ_FURN_PRICE[k] || 0; });
+    Object.keys(o.booksOwn || {}).forEach(function (k) {
+      if ((Number(o.booksOwn[k]) || 0) > 0) v += HQ_BOOK_PRICE[k] || 0;
+    });
+    var cars = (o.motors && Array.isArray(o.motors.cars)) ? o.motors.cars : [];
+    cars.forEach(function (c) {
+      if (!c) return;
+      var base = (Number(c.price) > 0) ? Number(c.price) : (HQ_CAR_PRICE[c.id] || 0);
+      if (!(base > 0)) return;
+      var rate = HQ_CAR_INS_RESALE[c.ins || 'liab'] || 0.78;
+      var opt = Math.min(0.06, (HQ_CAR_COLOR_RESALE[c.color] || 0) + (HQ_CAR_TRIM_RESALE[c.trim] || 0)
+                   + (c.pkg ? HQ_CAR_PKG_RESALE : 0));
+      v += base * (rate + opt);
+    });
+    return hqR2(v);
+  }
+  /* 다른 사람 행의 자산가치 — 회의실 assetValueOf(r) (서버에 공개된 office·crew_names·furniture) */
+  function hqRowAssets(r) {
+    if (!r) return 0;
+    var v = 0, of = String(r.office || 'default');
+    if (of !== 'default' && of !== 'garage') v += HQ_OFFICE_PRICE[of] || 0;
+    String(r.crew_names || '').split('|').forEach(function (n) { if (n) v += HQ_CREW_NAME[n] || 0; });
+    String(r.furniture || '').split('|').forEach(function (n) { if (n) v += HQ_FURN_NAME[n] || 0; });
+    return hqR2(v);
+  }
+  /* 회의실 총순자산 — 현금 + 예금 − 대출 + 주식평가액 + 자산가치 (hq/ hqTotalNet() 과 같은 식) */
+  function hqTotal(o) {
+    if (!o) return 0;
+    var bank = (o.bank && typeof o.bank === 'object') ? o.bank : {};
+    return hqR2(hqCash(o) + (Number(bank.dep) || 0) - (Number(bank.loan) || 0)
+      + hqInvestVal() + hqAssetsMine(o));
+  }
+  /* 순위 한 줄의 총순자산 — 내 행은 내 지갑(정확값), 남의 행은 서버 공개 칸으로 회의실과 같은 식 */
+  function hqRowNet(r) {
+    if (!r) return 0;
+    if (hq.verified && hqWallet && String(r.name) === hq.name) return hqTotal(hqWallet);
+    if (r.net != null && r.net !== '' && isFinite(Number(r.net))) return hqR2(Number(r.net));
+    return hqR2((Number(r.balance) || 0) + (Number(r.deposit) || 0) - (Number(r.loan) || 0)
+      + (Number(r.invest_val) || 0) + hqRowAssets(r));
+  }
+  /* 회의실 순위표와 같은 정렬 — 총순자산 내림차순(동률이면 잔액) */
+  function hqSortedRows() {
+    return (hq.rows || []).slice().sort(function (a, b) {
+      return (hqRowNet(b) - hqRowNet(a)) || ((Number(b.balance) || 0) - (Number(a.balance) || 0));
+    });
+  }
   function hqPrice(t) {
     var a = A[t];
     if (!a || !a.close || !a.close.length) return null;
@@ -18422,11 +18527,17 @@ var EDUFIG = (function () {
     if (!hq.verified || !hq.name || !hqWallet) return;
     var b = hqBook();
     var mv = hqWalletInvestSync(true);                 /* 로컬 지갑에도 평가액을 적어 둔다(P1-7) */
-    var body = { name: hq.name, balance: b.cash, pnl: b.pnl, updated_at: new Date().toISOString() };
-    /* invest_val — 회의실 팀이 추가한 컬럼. 있는 것이 확인됐을 때만 본문에 넣는다
-       (없는 컬럼을 보내면 42703 400 이 나 서버 반영이 통째로 실패한다). */
-    var withVal = hq.colInvest === true;
-    if (withVal) body.invest_val = mv;
+    /* balance 는 회의실 shopBalance() 와 같은 값(현금 floor 0) — 서버 순위표가 그 값을 보여준다 */
+    var body = { name: hq.name, balance: hqBalance(hqWallet), pnl: b.pnl, updated_at: new Date().toISOString() };
+    /* 회의실 순위표가 '남의 행'을 계산할 때 쓰는 칸들. 서버에 있는 것이 확인된 컬럼만 보낸다
+       (없는 컬럼을 보내면 42703 400 이 나 서버 반영이 통째로 실패한다).
+       invest_val·deposit·loan 이 빠지면 남의 화면에서 내 총순자산이 낮게 보인다. */
+    var bank = (hqWallet.bank && typeof hqWallet.bank === 'object') ? hqWallet.bank : {};
+    var OPT = ['invest_val', 'deposit', 'loan'];
+    var optVal = { invest_val: mv, deposit: Number(bank.dep) || 0, loan: Number(bank.loan) || 0 };
+    var has = { invest_val: hq.colInvest === true, deposit: hq.colBank === true, loan: hq.colBank === true };
+    var sentOpt = OPT.some(function (k) { return has[k]; });
+    OPT.forEach(function (k) { if (has[k]) body[k] = optVal[k]; });
     var row = null;
     (hq.rows || []).forEach(function (r) { if (String(r.name) === hq.name) row = r; });
     ['outfits_count', 'staff_count', 'company', 'office', 'look'].forEach(function (k) {
@@ -18438,13 +18549,13 @@ var EDUFIG = (function () {
     try {
       post(body).then(function (r) {
         if (r && r.ok) { hqStatus(hqStatusHtml('서버 반영 완료')); hqPull(); return; }
-        /* 컬럼이 막 사라졌거나 판단이 틀렸으면 invest_val 을 뺀 본문으로 한 번만 다시 보낸다 */
-        if (withVal && r && r.status === 400) {
-          hq.colInvest = false; hq.colDenied = true;   /* 이 세션에서는 다시 시도하지 않는다 */
+        /* 컬럼이 막 사라졌거나 판단이 틀렸으면 선택 칸을 전부 뺄 본문으로 한 번만 다시 보낸다 */
+        if (sentOpt && r && r.status === 400) {
+          hq.colInvest = false; hq.colBank = false; hq.colDenied = true;   /* 이 세션에서는 다시 시도하지 않는다 */
           var b2 = {};
-          Object.keys(body).forEach(function (k) { if (k !== 'invest_val') b2[k] = body[k]; });
+          Object.keys(body).forEach(function (k) { if (OPT.indexOf(k) < 0) b2[k] = body[k]; });
           post(b2).then(function (r2) {
-            if (r2 && r2.ok) { hqStatus(hqStatusHtml('서버 반영 완료 · 평가액 로컬만')); hqPull(); }
+            if (r2 && r2.ok) { hqStatus(hqStatusHtml('서버 반영 완료 · 평가·예금·대출 로컬만')); hqPull(); }
             else hqStatus(hqStatusHtml('서버 반영 실패'));
           }).catch(function () { hqStatus(hqStatusHtml('로컬 저장됨 · 서버 연결 실패')); });
           return;
@@ -18464,10 +18575,22 @@ var EDUFIG = (function () {
     for (var i = 0; i < HQ_TIERS.length; i++) if (v >= HQ_TIERS[i][0]) return HQ_TIERS[i][1];
     return '사원';
   }
-  function hqTier(name, pnl) {
+  /* 회사 이름 — 순위 행의 company(창업 여부)를 먼저, 없으면 내 지갑의 company.
+     회의실 nameTier() 는 company 가 있으면 무조건 '대표'다(대표가 사원으로 보이던 원인). */
+  function hqCompanyOf(name) {
+    var n = String(name || ''), out = '';
+    (hq.rows || []).forEach(function (r) {
+      if (String(r.name) === n && String(r.company || '').trim()) out = String(r.company).trim();
+    });
+    if (!out && hqWallet && hq.name === n) out = String(hqWallet.company || '').trim();
+    return out;
+  }
+  function hqTier(name, pnl, company) {
     var n = String(name || '');
     if (/박지훈/.test(n)) return '회장';
     if (/초코/.test(n)) return '대표';
+    var c = (company == null) ? hqCompanyOf(n) : String(company || '');
+    if (String(c).trim()) return '대표';        /* 창업(회사 설립) = 대표 — 회의실과 같은 기준 */
     return hqTierOf(pnl);
   }
   /* '박지훈 회장' → '박지훈' — 이름 끝의 직급은 떼고 배지로만 보여준다(중복 표기 방지) */
@@ -18480,11 +18603,30 @@ var EDUFIG = (function () {
     return n;
   }
   function hqTierCls(t) { return t === '회장' ? ' chair' : (t === '대표' ? ' ceo' : ''); }
-  /* 이름 + 직급 배지 — '박지훈 [회장]' */
-  function hqNameHtml(name, pnl) {
+  /* 이름 끝의 직급 단어만 돌려준다 ('박지훈 회장' → '회장', '개발팀장' → '팀장') */
+  function hqTierSuffix(name) {
+    var n = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+    for (var i = 0; i < HQ_TIER_WORDS.length; i++) {
+      var w = HQ_TIER_WORDS[i];
+      if (n.length > w.length && n.slice(-w.length) === w) return w;
+    }
+    return '';
+  }
+  /* 화면에 쓸 이름 — 이름 끝 단어가 '지금 배지'와 같을 때만 뗀다.
+     (회사명이 아니라 사람 이름에 '팀장'이 들어 있는 경우 '개발팀장'의 '팀장'을 떼면 안 된다) */
+  function hqDisplayName(name, tier) {
+    var n = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+    var suf = hqTierSuffix(n);
+    if (suf && suf === String(tier || '')) return n.slice(0, -suf.length).trim();
+    return n;
+  }
+  /* 이름 + 직급 배지 — '박지훈 [회장]' · 회사를 세운 사람은 '이름 [대표]' (+🏢 회사명 툴팁) */
+  function hqNameHtml(name, pnl, company) {
     var full = String(name == null ? '' : name);
-    var t = hqTier(full, pnl), base = hqPlainName(full);
-    return '<b>' + mhEsc(base || full) + '</b><span class="hqw-tier' + hqTierCls(t) + '">' + t + '</span>';
+    var co = (company == null) ? hqCompanyOf(full) : String(company || '');
+    var t = hqTier(full, pnl, co), base = hqDisplayName(full, t);
+    var tip = co ? ' title="🏢 ' + mhEsc(co) + ' · ' + t + '"' : '';
+    return '<b' + tip + '>' + mhEsc(base || full) + '</b><span class="hqw-tier' + hqTierCls(t) + '">' + t + '</span>';
   }
   /* 내 직급을 정하는 총수익금 — 서버 순위 행이 있으면 그 값(회의실과 같은 기준) */
   function hqMyPnl() {
@@ -18495,11 +18637,14 @@ var EDUFIG = (function () {
 
   function hqStatusHtml(note) {
     if (!hq.verified || !hqWallet) return '아직 연결하지 않았습니다 — 이 브라우저에 등록된 <b>내 지갑</b>으로만 매매할 수 있습니다';
-    var b = hqBook(), mine = null;
-    (hq.rows || []).forEach(function (r, i) { if (String(r.name) === hq.name) mine = { r: r, i: i }; });
-    var s = '🏢 회의실 지갑 연결됨 · 현금 <b>' + usd(b.cash) + '</b>';
-    if (b.rows.length) s += ' · 보유 평가 <b>' + usd(b.mv) + '</b> · 총 자산 <b>' + usd(b.total) + '</b>';
-    if (mine) s += ' · 서버 잔액 <b>' + usd(mine.r.balance) + '</b> · 순위 <b>' + (mine.i + 1) + '위</b>';
+    var b = hqBook(), mine = null, rank = 0;
+    /* 순위는 회의실 순위표와 같은 기준(총순자산) — 서버는 balance 순으로 주므로 여기서 다시 정렬한다 */
+    hqSortedRows().forEach(function (r, i) { if (String(r.name) === hq.name) { mine = r; rank = i + 1; } });
+    var s = '🏢 회의실 지갑 연결됨 · 현금 <b>' + usd(hqBalance(hqWallet)) + '</b>';
+    if (b.rows.length) s += ' · 보유 평가 <b>' + usd(b.mv) + '</b>';
+    s += ' · 총 자산 <b>' + usd(hqTotal(hqWallet)) + '</b>';
+    if (mine) s += ' · 서버 잔액 <b>' + usd(mine.balance) + '</b> · 순위 <b>' + rank + '위</b>';
+    if (hq.syncAt) s += ' · ↻ <b>' + hq.syncAt + '</b> 최신';
     /* 초기화·파산은 hqGuard() 가 보유 포지션을 정산하며 내는 안내로 알린다 (여기는 마지막 안전망) */
     if (hqWallet && b.cost > 0.01 && (Number(hqWallet.spent) || 0) + 1 < b.cost) {
       s += ' · <b class="hq-warn">⚠ 회의실 지갑 초기화 감지 — 보유 원금 ' + usd(b.cost) + ' 반영 안 됨</b>';
@@ -18509,40 +18654,53 @@ var EDUFIG = (function () {
     return s;
   }
   function hqPull(cb) {
-    if (hq.busy) { if (cb) cb(); return; }
+    /* 이미 읽는 중이면 콜백을 대기열에 넣는다 — 곧 끝날 요청의 '예전 행'으로 새로고침이 끝나지 않게 */
+    if (hq.busy) { if (cb) hq.q.push(cb); return; }
     hq.busy = true;
+    var flush = function () {
+      hq.busy = false;
+      var q = hq.q || []; hq.q = [];
+      q.forEach(function (f) { try { f(); } catch (e) {} });
+    };
     try {
       /* select=* 로 읽는 이유(P1-7) — hq_wallets 에 invest_val 컬럼이 있는지 '있는 컬럼만 골라 읽기'로는
          알 수 없다. 없는 컬럼을 select 하면 400(42703)이 나고 순위판이 통째로 죽으므로,
          전부 읽어 행의 키로 컬럼 유무를 판단한다(400 요청 자체를 만들지 않는다). */
       hqSrv({ query: '?select=*&order=balance.desc&limit=50' })
-        .then(function (r) { hq.busy = false; return r && r.ok ? r.json() : null; })
+        .then(function (r) { return r && r.ok ? r.json() : null; })
         .then(function (rows) {
           if (Array.isArray(rows)) {
             hq.rows = rows; hq.at = Date.now();
-            if (rows.length) {
-              if (!hq.colDenied) hq.colInvest = rows.some(function (x) {
-                return x && Object.prototype.hasOwnProperty.call(x, 'invest_val');
-              });
+            if (rows.length && !hq.colDenied) {
+              var has = function (k) {
+                return rows.some(function (x) { return x && Object.prototype.hasOwnProperty.call(x, k); });
+              };
+              hq.colInvest = has('invest_val');
+              hq.colBank = has('deposit') && has('loan');
             }
             hqStatus(hqStatusHtml(''));
             hqRankLine();
           }
           if (cb) cb();
+          flush();
         })
-        .catch(function () { hq.busy = false; hqStatus(hqStatusHtml('서버 연결 실패 · 로컬 지갑으로만 동작')); if (cb) cb(); });
-    } catch (e) { hq.busy = false; if (cb) cb(); }
+        .catch(function () { hqStatus(hqStatusHtml('서버 연결 실패 · 로컬 지갑으로만 동작')); if (cb) cb(); flush(); });
+    } catch (e) { if (cb) cb(); flush(); }
   }
-  /* 실시간 자산 순위 미니 전광판 — 회의실과 같은 기준(balance) */
+  /* 실시간 자산 순위 미니 전광판 — 회의실 순위표와 같은 기준(총순자산) */
   function hqRankLine() {
     var box = $('#hqRank');
     if (!box) return;
     if (!hq.rows.length) { box.innerHTML = '<span class="hqr-l">회의실 순위</span><span class="hqr-e">서버에 연결된 지갑이 없습니다</span>'; return; }
-    box.innerHTML = '<span class="hqr-l">회의실 순위</span>' + hq.rows.slice(0, 5).map(function (r, i) {
-      var me = hq.verified && String(r.name) === hq.name;
-      return '<span class="hqr-i' + (me ? ' me' : '') + '"><b>' + (i + 1) + '</b>' + hqNameHtml(String(r.name || '—'), r.pnl) +
-        '<em>' + usd(r.balance) + '</em></span>';
-    }).join('');
+    box.innerHTML = '<span class="hqr-l" title="현금+예금−대출+주식평가+자산가치">회의실 순위 · 총순자산</span>' +
+      hqSortedRows().slice(0, 5).map(function (r, i) {
+        var me = hq.verified && String(r.name) === hq.name;
+        var co = String(r.company || '').trim();
+        var tip = (co ? '🏢 ' + co + ' · ' : '') + '총순자산 ' + usd(hqRowNet(r));
+        return '<span class="hqr-i' + (me ? ' me' : '') + '" title="' + mhEsc(tip) + '"><b>' + (i + 1) + '</b>' +
+          hqNameHtml(String(r.name || '—'), r.pnl, r.company) +
+          '<em>' + usd(hqRowNet(r)) + '</em></span>';
+      }).join('');
   }
   /* ── 연결 — 이 브라우저의 '내 지갑'만 연결한다 ──
      · 남의 지갑을 고를 수 있는 목록·직접 입력창은 없다(고르면 남의 돈으로 매매하게 된다).
@@ -18563,7 +18721,7 @@ var EDUFIG = (function () {
      잔액·수익·의상 수가 모두 같고 후보가 정확히 하나일 때만 '내 것'으로 본다. */
   function hqFingerprint() {
     if (!hqWallet || !(hq.rows || []).length) return null;
-    var bal = hqCash(hqWallet), pnl = hqPnl(hqWallet);
+    var bal = hqBalance(hqWallet), pnl = hqPnl(hqWallet);
     var outfits = Object.keys(hqWallet.owned || {}).length;
     var crew = (hqWallet.crew || []).length;
     var bank = (hqWallet.bank && typeof hqWallet.bank === 'object') ? hqWallet.bank : {};
@@ -18583,8 +18741,8 @@ var EDUFIG = (function () {
      cb(row, answered) — answered=false 면 서버 응답을 못 받은 것(미등록과 구분) */
   function hqRowByName(name, cb) {
     try {
-      hqSrv({ query: '?select=name,balance,pnl,outfits_count,staff_count,company,office,look&name=eq.' +
-        encodeURIComponent(name) + '&limit=1' })
+      /* select=* — 예금·대출·투자평가까지 최신 행을 그대로 받아 순위 계산에 바로 쓴다 */
+      hqSrv({ query: '?select=*&name=eq.' + encodeURIComponent(name) + '&limit=1' })
         .then(function (r) { return r && r.ok ? r.json() : null; })
         .then(function (rows) {
           if (!Array.isArray(rows)) return cb(null, false);
@@ -18593,8 +18751,22 @@ var EDUFIG = (function () {
         .catch(function () { cb(null, false); });
     } catch (e) { cb(null, false); }
   }
-  /* 확인된 '내 지갑'에 연결 — 이 브라우저 지갑(ckq.hq.wallet.v1)이 없으면 절대 연결하지 않는다 */
-  function hqBindOwn(name, row) {
+  /* 내 행만 서버에서 새로 읽어 순위 목록에 갈아끼운다 — 50위 밖이어도 잔액·회사가 최신으로 보인다 */
+  function hqRowFresh(name, cb) {
+    hqRowByName(name, function (row, answered) {
+      if (row) {
+        var hit = false;
+        (hq.rows || []).forEach(function (r, i) {
+          if (String(r.name) === String(row.name)) { hq.rows[i] = row; hit = true; }
+        });
+        if (!hit) hq.rows = (hq.rows || []).concat([row]);
+      }
+      cb(row, answered);
+    });
+  }
+  /* 확인된 '내 지갑'에 연결 — 이 브라우저 지갑(ckq.hq.wallet.v1)이 없으면 절대 연결하지 않는다
+     quiet=true 면 상태 문구를 건드리지 않는다(새로고침이 자기 결과를 마지막에 쓴다) */
+  function hqBindOwn(name, row, quiet) {
     name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 14);
     var w = hqWalletLoad();
     if (!name || !w) { hq.verified = false; hq.gateKind = 'nowallet'; hqRender(); return; }
@@ -18605,8 +18777,10 @@ var EDUFIG = (function () {
     /* 다음부터는 이름으로 바로 연결되도록 지갑에 본인 이름을 적어 둔다 (회의실은 모르는 칸을 그대로 보존한다) */
     if (hqWallet.name !== name) { hqWallet.name = name; hqWalletSave(); }
     if (hqInv.name !== name) { hqInv.name = name; hqInvSave(); }
-    hqMsg('내 회의실 지갑(' + hqPlainName(name) + ' · ' + hqTier(name, row ? row.pnl : hqPnl(hqWallet)) +
-      ')에 연결했습니다 — 이 브라우저 지갑으로만 매매합니다', 'ok');
+    if (!quiet) {
+      hqMsg('내 회의실 지갑(' + hqDisplayName(name, hqTier(name, row ? row.pnl : hqMyPnl(), row ? row.company : null)) + ' · ' + hqTier(name, row ? row.pnl : hqMyPnl(), row ? row.company : null) +
+        ')에 연결했습니다 — 이 브라우저 지갑으로만 매매합니다', 'ok');
+    }
     hqRender();
     hqPull();
   }
@@ -18639,6 +18813,108 @@ var EDUFIG = (function () {
     if (hit) { hqMsg(''); hqBindOwn(String(hit.name), hit); return; }
     if (!retried) { hqPull(function () { hqGTwin(name, true); }); return; }   /* 순위 목록을 한 번 더 읽고 재시도 */
     hq.verified = false; hq.gateKind = 'notreg'; hq.gateName = name; hqRender(); hqMsg('');
+  }
+  /* ── ↻ 새로고침 — 버튼 로딩 → 로컬·서버 재조회 → '✓ 최신 반영됨 (HH:MM:SS)' ─────────
+     회의실(`/hq/`)은 같은 오리진의 `ckq.hq.wallet.v1` 을 직접 고치고, 서버 순위 행도 따로 쓴다.
+     그래서 새로고침은 ① 메모리 지갑을 버리고 localStorage 를 다시 읽고(회의실 상점·은행·차량 변경)
+     ② 내 매매기록(ckq.hq.invest.v1)을 다시 읽고 ③ 순위 목록과 내 행을 서버에서 다시 읽은 뒤
+     ④ 화면을 한 번에 다시 그린다 — 현금·서버 잔액·총 자산·평가/실현손익·순위 칩이 같이 갱신된다. */
+  function hqPullBtn(busy) {
+    var b = $('#hqPull');
+    if (!b) return;
+    if (busy) {
+      b.disabled = true; b.setAttribute('aria-busy', 'true');
+      b.setAttribute('data-idle', b.textContent || '↻ 새로고침');
+      b.textContent = '↻ 확인 중…';
+    } else {
+      b.disabled = false; b.removeAttribute('aria-busy');
+      b.textContent = b.getAttribute('data-idle') || '↻ 새로고침';
+    }
+  }
+  function hqClock() {
+    var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+  /* 내 이름 해석 — ① 정확한 이름 ② 직급을 뗀 이름 ③ 순위 목록의 같은 사람 (회의실은 이름 표기가 바뀔 수 있다)
+     cb(row, answered) — answered=false 면 서버 응답을 못 받은 것 */
+  function hqGTwinRow(name) {
+    var mine = hqPlainName(name), hit = null;
+    if (mine) {
+      var found = (hq.rows || []).filter(function (r) { return hqPlainName(String(r.name || '')) === mine; });
+      if (found.length === 1) hit = found[0];
+    }
+    return hit;
+  }
+  function hqResolveOwn(nm, cb) {
+    hqRowFresh(nm, function (row, answered) {
+      if (!answered) return cb(null, false);
+      if (row) return cb(row, true);
+      var alt = hqPlainName(nm);
+      if (alt && alt !== nm) {
+        hqRowFresh(alt, function (r2, a2) {
+          if (!a2) return cb(null, false);
+          cb(r2 || hqGTwinRow(nm), true);
+        });
+        return;
+      }
+      cb(hqGTwinRow(nm), true);
+    });
+  }
+  function hqRefresh() {
+    if (hq.refreshing) return;                 /* 연타 — 한 번만 돈다 */
+    hq.refreshing = true;
+    hqPullBtn(true);
+    hqMsg('회의실(localStorage)·서버(hq_wallets)의 최신 지갑을 읽는 중…');
+    /* ① 메모리 지갑을 버리고 저장소의 최신값을 다시 읽는다 — 회의실 탭에서 바뀐 상점·은행·차량·회사 */
+    hqInvLoad();
+    hqWallet = hqWalletLoad();
+    var stamp = hqClock();
+    var finish = function (kind, extra) {
+      hq.refreshing = false;
+      hqPullBtn(false);
+      hq.syncAt = stamp;
+      hqRender();                            /* 현금·총자산·평가/실현·순위 칩을 한 번에 */
+      if (kind === 'ok') hqMsg('✓ 최신 반영됨 (' + stamp + ')' + (extra ? ' · ' + extra : ''), 'ok');
+      else if (kind === 'warn') hqMsg('⚠ ' + (extra || '서버에 연결하지 못했습니다 — 로컬 지갑 값으로 표시') + ' (' + stamp + ')', 'warn');
+      else if (kind === 'gate') hqMsg('로컬·서버를 읽었습니다 (' + stamp + ') · ' + (extra || '내 지갑을 확인하지 못했습니다'), 'warn');
+      else hqMsg('✓ 최신 반영됨 (' + stamp + ')', 'ok');
+      hqStatus(hqStatusHtml(''));
+    };
+    if (!hqWallet) {
+      hq.verified = false; hq.gateKind = 'nowallet';
+      hqPull(function () { finish('gate', '이 브라우저에는 회의실 지갑이 없습니다'); });
+      return;
+    }
+    hqGuard();                              /* 회의실에서 초기화·파산됐는지 먼저 판단 */
+    var nm = hqOwnName();
+    hqPull(function () {
+      if (!nm) {                             /* 이름이 없을 때만 지문 대조 */
+        var f = hqFingerprint();
+        if (f) nm = String(f.name);
+      }
+      if (!nm) { hq.verified = false; hq.gateKind = 'nomatch'; finish('gate', '내 지갑을 서버의 어느 행과 연결할지 확인하지 못했습니다'); return; }
+      /* 내 행을 이름으로 다시 읽는다(순위 limit 50 에 없는 지갑도 확인) → 순위 목록에 갈아끼운다 */
+      hqResolveOwn(nm, function (row, answered) {
+        if (!answered) {
+          if (!hq.verified) hq.gateKind = 'offline';
+          finish('warn', '서버 연결 실패 — 로컬 지갑으로만 동작');
+          return;
+        }
+        if (!row) {
+          /* 이미 연결된 이름과 같은 사람인데 행만 안 보이면 기존 연결을 유지한다(삭제·마이그레이션 경합) */
+          if (hq.verified && hq.name && hqPlainName(hq.name) === hqPlainName(nm)) {
+            finish('warn', '서버에서 내 순위 행을 찾지 못했습니다 — 연결·잔액은 그대로 유지');
+            return;
+          }
+          hq.verified = false; hq.gateKind = 'notreg'; hq.gateName = nm;
+          finish('gate', '내 지갑 이름이 회의실 서버(hq_wallets)에 등록되어 있지 않습니다');
+          return;
+        }
+        hqBindOwn(String(row.name), row, true);   /* 조용히 연결만 — 안내 문구는 finish 가 쓴다 */
+        finish('ok', '현금 ' + usd(hqBalance(hqWallet)) + ' · 총 자산 ' + usd(hqTotal(hqWallet))
+          + ' · 서버 잔액 ' + usd(row.balance));
+      });
+    });
   }
   /* 탭을 열 때·새로고침할 때 — 이 브라우저의 내 지갑을 찾아 등록을 확인한다 */
   function hqBoot() {
@@ -18720,10 +18996,22 @@ var EDUFIG = (function () {
         '</div><div class="s">' + s + '</div></div>';
     };
     var con = hq.verified && !!hqWallet;       /* 연결 전에는 숫자 대신 — (0 으로 보이면 잔액이 0인 줄 안다) */
+    /* 총 자산 내역 — 회의실 hqTotalNet() 과 같은 식(예금·대출·자산가치 포함) */
+    var wb = (hqWallet && hqWallet.bank && typeof hqWallet.bank === 'object') ? hqWallet.bank : {};
+    var dep = Number(wb.dep) || 0, loan = Number(wb.loan) || 0, ast = hqAssetsMine(hqWallet);
+    /* 셀 폭에 맞춰 짧은 말로 — 상세 금액은 상태줄(#hqNameState)이 보여준다 */
+    var totSub = '현금+예금−대출+주식+자산';
+    var cashSub = '회의실 지갑 잔액';
+    if (dep > 0.005 || loan > 0.005) {
+      var cp = [];
+      if (dep > 0.005) cp.push('예금 ' + usd(dep, 0));
+      if (loan > 0.005) cp.push('대출 −' + usd(loan, 0));
+      cashSub = cp.join(' · ');
+    }
     /* 내 지갑 칩 — '박지훈 [회장]' (이름 끝 직급은 떼고 배지로만) */
     var chip = $('#hqMe');
     if (chip) {
-      if (con) { chip.className = 'hqw-me'; chip.innerHTML = hqNameHtml(hq.name, hqMyPnl()); }
+      if (con) { chip.className = 'hqw-me'; chip.innerHTML = hqNameHtml(hq.name, hqMyPnl(), hqCompanyOf(hq.name)); }
       else { chip.className = 'hqw-me none'; chip.textContent = '미연결'; }
     }
     /* 안내 문구 — 등록된 내 지갑을 못 찾았을 때만 다른 사람 목록 대신 이 버튼만 보여준다 */
@@ -18743,8 +19031,8 @@ var EDUFIG = (function () {
       if (note) note.innerHTML = txt;
     }
     $('#hqSum').innerHTML =
-      cell2('회의실 총 자산', con ? usd(b.total, 2) : '—', con ? '현금 + 보유 평가' : '회의실에서 입장(등록) 후 연결', '') +
-      cell2('사용 가능 현금', con ? usd(b.cash, 2) : '—', con ? '회의실 지갑 잔액' : '내 지갑만 연결됩니다', '') +
+      cell2('회의실 총 자산', con ? usd(hqTotal(hqWallet), 2) : '—', con ? totSub : '회의실에서 입장(등록) 후 연결', '') +
+      cell2('사용 가능 현금', con ? usd(hqBalance(hqWallet), 2) : '—', con ? cashSub : '내 지갑만 연결됩니다', '') +
       cell2('평가손익 (미실현)', con ? hqSgn(b.unreal) : '—', b.cost ? hqQ(b.rows.length) + '종목 · ' + pct(b.unrealPct, 2) : '보유 없음', cls(b.unreal)) +
       cell2('실현손익', con ? hqSgn(b.realized) : '—', '매도 확정 · 회의실 prize', cls(b.realized));
     hqStatus(hqStatusHtml(''));
@@ -18800,9 +19088,9 @@ var EDUFIG = (function () {
     }
     var line = '주문금액 <b>' + usd(amt) + '</b><br>';
     if (hq.side === 'buy') {
-      line += '지갑 현금 <b>' + usd(b.cash) + '</b> → 매수 후 <b>' + usd(Math.max(0, b.cash - amt)) + '</b><br>';
+      line += '지갑 현금 <b>' + usd(hqBalance(hqWallet)) + '</b> → 매수 후 <b>' + usd(Math.max(0, hqBalance(hqWallet) - amt)) + '</b><br>';
     } else {
-      line += '매도 후 현금 <b>' + usd(b.cash + amt) + '</b> · 예상 실현 <b class="' + cls(amt - pos.avg * qty) + '">' +
+      line += '매도 후 현금 <b>' + usd(hqBalance(hqWallet) + amt) + '</b> · 예상 실현 <b class="' + cls(amt - pos.avg * qty) + '">' +
         hqSgn(amt - pos.avg * qty) + '</b><br>';
     }
     line += t + ' 보유 <b>' + hqQ(pos.q) + '</b>' + (pos.q > 0 ? ' · 평단 <b>' + usd(pos.avg) + '</b>' : '');
@@ -18838,7 +19126,7 @@ var EDUFIG = (function () {
     var sub = $('#hqSubmit');
     if (sub) sub.onclick = function () { hqTrade(hq.side); };
     var pull = $('#hqPull');
-    if (pull) pull.onclick = function () { hqMsg('회의실·서버의 최신 지갑을 읽는 중…'); hqBoot(); };
+    if (pull) pull.onclick = hqRefresh;
     var qi2 = $('#hqQty');
     if (qi2) qi2.oninput = hqEst;
     var os = $('#hqOrderSym');
