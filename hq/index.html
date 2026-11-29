@@ -425,7 +425,17 @@ body:not(.mode3d) .chat{padding-bottom:14px}
 .furn-b.locked u{color:#FFD9A0; font-size:7.2px}
 .furn-b[aria-disabled="true"]{cursor:not-allowed}
 .furn-chip{display:inline-flex; align-items:center; gap:3px; font-size:8px; font-weight:700; color:#FFE7B6;
-  background:rgba(246,205,122,.11); border:1px solid rgba(246,205,122,.32); border-radius:999px; padding:1px 6px; margin:1px 2px 1px 0}
+   background:rgba(246,205,122,.11); border:1px solid rgba(246,205,122,.32); border-radius:999px; padding:1px 6px; margin:1px 2px 1px 0;
+   max-width:100%; white-space:normal; line-height:1.45; text-align:left; word-break:keep-all; overflow-wrap:anywhere}
+/* 9차-d — 이름 칩을 누르면 전신 확대 팝업 · 좁은 화면에서도 글자가 잘리지 않게 줄바꿈 허용 */
+.furn-chip.chip-zoom{cursor:pointer; border-radius:10px; padding:2px 7px; align-items:flex-start}
+.furn-chip.chip-zoom:hover,.furn-chip.chip-zoom:focus-visible{border-color:rgba(246,205,122,.75); background:rgba(246,205,122,.22); outline:none}
+.furn-chip .chip-z{font-style:normal; font-size:7.5px; opacity:.8; flex:0 0 auto}
+@media (max-width:430px){ .vst-cell.vst-crew .furn-chip.chip-zoom{font-size:7.6px; line-height:1.5} }
+/* 9차-e — 방문 카드 칩: 긴 이름·직함도 셀 폭 안에서 줄바꿈(390px 오른쪽 잘림 방지) */
+.vst-cell.vst-crew b{min-width:0; overflow:visible}
+.vst-cell.vst-crew .furn-chip.chip-zoom{min-width:0; flex:1 1 auto; max-width:100%; white-space:normal; overflow-wrap:anywhere; word-break:keep-all}
+.vst-cell.vst-crew .furn-chip.chip-zoom > i.chip-z{flex:0 0 auto; margin-left:auto}
 .furn-none{font-size:8.5px; color:#8FA6C0}
 .om-furn{display:flex; flex-wrap:wrap; align-items:center; gap:3px; margin:4px 0 6px; padding:6px 8px; border-radius:10px;
   background:rgba(246,205,122,.06); border:1px solid rgba(246,205,122,.2)}
@@ -817,6 +827,7 @@ body.office-alt .furn-toggle{display:inline-flex}
 
 /* ── 🛍️ 초코퀀트 상점(부티크) — 지갑 · 20종 의상 · 요청 ─────────────────── */
 .shop-top{display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin:2px 0 7px}
+.on-debt{color:#FF8A9B !important;font-weight:800} /* 9차 ③ — 음수 현금(부채) 표시 */
 .shop-wallet{display:inline-flex; align-items:center; gap:6px; font-size:10.5px; font-weight:800; color:#FFE7B6;
   background:linear-gradient(90deg, rgba(246,205,122,.17), rgba(246,205,122,.05));
   border:1px solid rgba(246,205,122,.4); border-radius:999px; padding:5px 11px; white-space:nowrap}
@@ -6295,8 +6306,18 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var fit = (curModel() && curModel().fit) || 'black';
     var bal = shopBalance(), pnl = shopPnl(), spent = hqNum(SHOP.spent), bonus = hqNum(SHOP.bonus);
     var adm = shopIsAdmin();
+    /* 9차 ③ — 현금이 음수면 0으로 감추지 않고 '부채'로 보여 준다(클램프 오해 방지) */
+    var cashRaw = shopCashRaw();
     Array.prototype.forEach.call(document.querySelectorAll('[data-wallet]'), function (el) {
-      el.textContent = hqUSD(bal);
+      if (cashRaw < 0) {
+        el.textContent = hqSigned(cashRaw) + ' · 부채';
+        el.classList.add('on-debt');
+        el.setAttribute('title', '현금이 마이너스입니다 — 총순자산(현금+예금−대출+자산)으로 판정합니다');
+      } else {
+        el.textContent = hqUSD(bal);
+        el.classList.remove('on-debt');
+        el.removeAttribute('title');
+      }
     });
     Array.prototype.forEach.call(document.querySelectorAll('[data-wbreak]'), function (el) {
       var bk = bank();
@@ -6604,7 +6625,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
       /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
       crew_stats: {} }
   ];
-  /* ══ 🧪 임직원 시뮬레이션 — 3·6·9·12개월 결과 (2026-11-29 9차 풀 컨텐츠 재검증) ══
+  /* ══ 🧪 임직원 시뮬레이션 — 3·6·9·12개월 결과 (2026-11-29 9차 밸런스 재시뮬) ═════
+     · 팀원 운용액 = 내 총순자산 연동(회사 전체 2.6~6.0배) · 교본/레벨 대칭 캡처 · 창업비 $3,000
      work/simfull/sim_full.py 엔진 — 8차 최신 가격·버프·등급표(hq/index.html)를 그대로 옮겨
      일급·은행(예금·정기예금·대출·하락장 보험)·창업·사무실 5단계·AI 팀원(교본·보조템·가구)·
      전담 비서(B~SS)+비서몰·전략 고문(B~SS)+전략실·모터스(차량·오토론·보험·유지비)·매력·
@@ -6612,7 +6634,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
      63 / 126 / 189 / 252거래일(2026-11-27 역산) 실제 일봉 · 매매는 다음 날 시가 체결 기준.
        bal = 마지막 날 예금 인출·대출 상환 후 현금 · pnl = 총수익금 · net = 총순자산
        real = 매매 실현 · sal = 일급 누적 · cnet = AI 팀원 손익 · dint = 예금 이자 · cs = 팀원별 실적 */
-  var HQ_SIM = {"3":{"qqq":-9.18,"start":"2026-08-31","asOf":"2026-11-27","days":63,"staff":{"수석 고문":{"bal":1393.96,"pnl":-71.04,"net":2383.96,"assets":990.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"garage","offNm":"낡은 스타트업 단칸방","crew":[],"furn":["6모니터 트레이딩 데스크"],"cs":{},"real":-71.04,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":7,"win":14.3,"mdd":-42.29,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"","adv":[],"cars":[],"cha":3,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":1279.89,"pnl":34.89,"net":3739.89,"assets":2460.0,"dep":0.0,"loan":0.0,"comp":"초코퀀트","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트"],"furn":["황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["vcp"],"items":["cool"]}},"real":34.89,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":23,"win":60.9,"mdd":-10.34,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":[],"cars":[],"cha":1,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":2987.78,"pnl":6627.35,"net":12617.78,"assets":9630.0,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","실적·밸류 리서처","일목균형표 마스터"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":5823.79,"gross":10802.0,"pay":297.68,"bonus":4680.53,"days":62,"lv":8,"sal":8.0,"loyal":81,"word":"보통","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":1315.45,"gross":3121.95,"pay":196.1,"bonus":1610.4,"days":39,"lv":6,"sal":10.0,"loyal":81,"word":"보통","books":["ma"],"items":["wrist"]},"ichimoku":{"nm":"일목균형표 마스터","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":17.0,"loyal":57,"word":"불만","books":[],"items":[]}},"real":-511.87,"sal":25.0,"cnet":7139.22,"dint":10.42,"tr":9,"win":11.1,"mdd":-53.34,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["lv3","pnl1","pnl5","lv5","rank1","tlv7"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":1167.49,"pnl":-143.63,"net":3417.49,"assets":2250.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"garage","offNm":"낡은 스타트업 단칸방","crew":[],"furn":["에스프레소 머신"],"cs":{},"real":-143.63,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":3,"win":0.0,"mdd":-18.35,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":15.16,"insGot":121.28},"디자이너":{"bal":1347.52,"pnl":-17.48,"net":2337.52,"assets":990.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":[],"furn":["에스프레소 머신"],"cs":{},"real":-17.48,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":2,"win":0.0,"mdd":-7.22,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"","adv":[],"cars":[],"cha":9,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"QA 팀장":{"bal":11097.78,"pnl":-78.68,"net":11097.78,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-78.68,"sal":1575.0,"cnet":0.0,"dint":81.45,"tr":17,"win":41.2,"mdd":-4.41,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0}}},"6":{"qqq":-12.35,"start":"2026-06-01","asOf":"2026-11-27","days":126,"staff":{"수석 고문":{"bal":1401.22,"pnl":-63.78,"net":2391.22,"assets":990.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"garage","offNm":"낡은 스타트업 단칸방","crew":[],"furn":["6모니터 트레이딩 데스크"],"cs":{},"real":-63.78,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":7,"win":42.9,"mdd":-42.74,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"","adv":[],"cars":[],"cha":3,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":1593.65,"pnl":348.65,"net":4053.65,"assets":2460.0,"dep":0.0,"loan":0.0,"comp":"초코퀀트","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트"],"furn":["황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["vcp"],"items":["cool"]}},"real":348.65,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":50,"win":68.0,"mdd":-9.47,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":[],"cars":[],"cha":1,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":13549.35,"pnl":33613.81,"net":38288.18,"assets":24738.83,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"sky","offNm":"오션뷰 스카이 라운지","crew":["추세 애널리스트","실적·밸류 리서처","일목균형표 마스터"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":23717.19,"gross":39905.39,"pay":633.68,"bonus":15554.52,"days":125,"lv":10,"sal":8.0,"loyal":83,"word":"보통","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":13949.83,"gross":22904.87,"pay":658.1,"bonus":8296.94,"days":105,"lv":9,"sal":10.0,"loyal":83,"word":"보통","books":["ma"],"items":["wrist"]},"ichimoku":{"nm":"일목균형표 마스터","pnl":-2945.6,"gross":13067.93,"pay":860.37,"bonus":15153.16,"days":82,"lv":10,"sal":17.0,"loyal":27,"word":"이직 희망","books":[],"items":[]}},"real":-1107.67,"sal":25.0,"cnet":34721.48,"dint":163.71,"tr":12,"win":16.7,"mdd":-65.75,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"오지현 A","adv":["정하린 B"],"cars":["플래그십 럭셔리 SUV"],"cha":12.0,"trophies":["lv3","pnl1","tlv7","pnl5","lv5","rank1","pnl20","net3","tlv10","car1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":1031.98,"pnl":-173.02,"net":3281.98,"assets":2250.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"garage","offNm":"낡은 스타트업 단칸방","crew":[],"furn":["에스프레소 머신"],"cs":{},"real":-173.02,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":3,"win":0.0,"mdd":-18.56,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"디자이너":{"bal":1141.46,"pnl":26.46,"net":1771.46,"assets":630.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":[],"furn":[],"cs":{},"real":26.46,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":2,"win":100.0,"mdd":-29.71,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"","adv":[],"cars":[],"cha":6,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"QA 팀장":{"bal":12800.5,"pnl":-52.83,"net":12800.5,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-52.83,"sal":3150.0,"cnet":0.0,"dint":183.33,"tr":33,"win":42.4,"mdd":-4.4,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0}}},"9":{"qqq":7.05,"start":"2026-03-02","asOf":"2026-11-27","days":189,"staff":{"수석 고문":{"bal":1354.22,"pnl":-110.78,"net":2344.22,"assets":990.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"garage","offNm":"낡은 스타트업 단칸방","crew":[],"furn":["6모니터 트레이딩 데스크"],"cs":{},"real":-110.78,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":8,"win":25.0,"mdd":-42.22,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"","adv":[],"cars":[],"cha":3,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":2084.64,"pnl":839.64,"net":4544.64,"assets":2460.0,"dep":0.0,"loan":0.0,"comp":"초코퀀트","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트"],"furn":["황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["vcp"],"items":["cool"]}},"real":839.64,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":76,"win":67.1,"mdd":-15.94,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":[],"cars":[],"cha":1,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":92974.14,"pnl":119358.8,"net":122000.05,"assets":29025.91,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"wall","offNm":"월가 트레이딩 플로어","crew":["추세 애널리스트","실적·밸류 리서처","일목균형표 마스터"],"furn":["6모니터 트레이딩 데스크","에스프레소 머신"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":55640.44,"gross":84233.67,"pay":975.68,"bonus":27617.55,"days":188,"lv":10,"sal":8.0,"loyal":83,"word":"보통","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":38718.97,"gross":58147.01,"pay":1056.1,"bonus":18371.94,"days":158,"lv":10,"sal":10.0,"loyal":83,"word":"보통","books":["ma"],"items":["wrist"]},"ichimoku":{"nm":"일목균형표 마스터","pnl":25645.24,"gross":71219.61,"pay":1778.37,"bonus":43796.0,"days":157,"lv":10,"sal":17.0,"loyal":83,"word":"보통","books":[],"items":[]}},"real":-645.89,"sal":25.0,"cnet":120004.69,"dint":1012.34,"tr":20,"win":45.0,"mdd":-36.65,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"오지현 A","adv":["정하린 B"],"cars":["플래그십 럭셔리 SUV"],"cha":11.0,"trophies":["lv3","pnl1","pnl5","lv5","rank1","tlv7","pnl20","net3","car1","net6","tlv10","dep3","net12"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":1366.34,"pnl":-2.6,"net":3616.34,"assets":2250.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"garage","offNm":"낡은 스타트업 단칸방","crew":[],"furn":["에스프레소 머신"],"cs":{},"real":-2.6,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":4,"win":25.0,"mdd":-17.03,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":23.42,"insGot":187.36},"디자이너":{"bal":1114.95,"pnl":-0.05,"net":1744.95,"assets":630.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":[],"furn":[],"cs":{},"real":-0.05,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":2,"win":50.0,"mdd":-31.39,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"","adv":[],"cars":[],"cha":6,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"QA 팀장":{"bal":14398.05,"pnl":-131.13,"net":14398.05,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-131.13,"sal":4725.0,"cnet":0.0,"dint":297.99,"tr":51,"win":43.1,"mdd":-5.04,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":13.82,"insGot":0.0}}},"12":{"qqq":5.98,"start":"2025-11-26","asOf":"2026-11-27","days":252,"staff":{"수석 고문":{"bal":1192605.51,"pnl":1407143.67,"net":1298649.13,"assets":106043.62,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"salon","offNm":"프라이빗 스위스 살롱","crew":["추세 애널리스트","모멘텀 트레이더","스윙 스카우터","수석 AI 포트폴리오 매니저"],"furn":["황금 황소 트로피","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":88354.14,"gross":134653.61,"pay":1340.48,"bonus":44958.99,"days":251,"lv":10,"sal":8.0,"loyal":91,"word":"충성","books":["ma"],"items":["term"]},"momentum":{"nm":"모멘텀 트레이더","pnl":432386.17,"gross":614982.64,"pay":1900.98,"bonus":180695.49,"days":158,"lv":10,"sal":18.0,"loyal":91,"word":"충성","books":["volume"],"items":["watch"]},"scout":{"nm":"스윙 스카우터","pnl":317582.27,"gross":485725.33,"pay":1464.54,"bonus":166678.52,"days":157,"lv":10,"sal":14.0,"loyal":91,"word":"충성","books":["elliott"],"items":["kb"]},"pm":{"nm":"수석 AI 포트폴리오 매니저","pnl":555519.75,"gross":755245.88,"pay":3347.52,"bonus":196378.61,"days":157,"lv":10,"sal":32.0,"loyal":91,"word":"충성","books":["kelly"],"items":[]}},"real":13301.25,"sal":25.0,"cnet":1393842.42,"dint":1204.34,"tr":75,"win":44.0,"mdd":-51.31,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"윤세라 S","adv":["조성민 S","폴 튜더슨 SS","캐서린 우드리 SS"],"cars":["이탈리안 미드십 슈퍼카","한정판 하이퍼 로드스터"],"cha":56.0,"trophies":["pnl1","lv3","pnl5","tlv7","lv5","pnl20","net3","rank1","net6","tlv10","car1","car5","net12","office","car8","cha5","dep3","spadv"],"equity":{"초코":{"pct":25,"cost":14277.0}},"eqEarn":124420.09,"insPaid":0.0,"insGot":0.0},"초코":{"bal":322064.68,"pnl":452305.24,"net":389527.96,"assets":67463.28,"dep":0.0,"loan":0.0,"comp":"초코퀀트","off":"salon","offNm":"프라이빗 스위스 살롱","crew":["추세 애널리스트","공시·뉴스 막내","실적·밸류 리서처","스윙 스카우터","일목균형표 마스터","리스크 가드"],"furn":["황금 황소 트로피","VIP 가죽 소파"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":101307.86,"gross":141351.66,"pay":1340.48,"bonus":38703.32,"days":251,"lv":10,"sal":8.0,"loyal":92,"word":"충성","books":["vcp"],"items":["cool"]},"intern3":{"nm":"공시·뉴스 막내","pnl":13299.74,"gross":22202.74,"pay":878.16,"bonus":8024.84,"days":222,"lv":9,"sal":6.0,"loyal":92,"word":"충성","books":[],"items":[]},"value":{"nm":"실적·밸류 리서처","pnl":31546.02,"gross":50969.66,"pay":1417.6,"bonus":18006.04,"days":215,"lv":10,"sal":10.0,"loyal":92,"word":"충성","books":[],"items":[]},"scout":{"nm":"스윙 스카우터","pnl":178249.54,"gross":268456.91,"pay":1478.54,"bonus":88728.83,"days":158,"lv":10,"sal":14.0,"loyal":92,"word":"충성","books":[],"items":[]},"ichimoku":{"nm":"일목균형표 마스터","pnl":89684.2,"gross":137175.8,"pay":1795.37,"bonus":45696.23,"days":158,"lv":10,"sal":17.0,"loyal":92,"word":"충성","books":[],"items":[]},"guard":{"nm":"리스크 가드","pnl":3582.06,"gross":23667.53,"pay":1900.2,"bonus":18185.27,"days":145,"lv":10,"sal":20.0,"loyal":92,"word":"충성","books":[],"items":[]}},"real":34635.87,"sal":25.0,"cnet":417669.37,"dint":0.0,"tr":97,"win":69.1,"mdd":-56.32,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"레이나 S","adv":["최유진 S"],"cars":["전기 퍼포먼스 GT"],"cha":26.0,"trophies":["pnl1","lv3","pnl5","lv5","rank1","tlv7","net3","pnl20","tlv10","net6","car1","net12","office","ma1"],"equity":{"운영팀장":{"pct":25,"cost":1250.0},"개발팀장":{"pct":51,"cost":66167.0}},"eqEarn":50667.64,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":116907.46,"pnl":143122.32,"net":145933.37,"assets":29025.91,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"wall","offNm":"월가 트레이딩 플로어","crew":["추세 애널리스트","실적·밸류 리서처","일목균형표 마스터"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":69711.4,"gross":106018.56,"pay":1340.48,"bonus":34966.68,"days":251,"lv":10,"sal":8.0,"loyal":83,"word":"보통","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":48244.86,"gross":71516.59,"pay":1237.6,"bonus":22034.13,"days":191,"lv":10,"sal":10.0,"loyal":83,"word":"보통","books":["ma"],"items":["wrist"]},"ichimoku":{"nm":"일목균형표 마스터","pnl":34224.0,"gross":82679.32,"pay":1846.37,"bonus":46608.95,"days":161,"lv":10,"sal":17.0,"loyal":83,"word":"보통","books":[],"items":[]}},"real":-9058.03,"sal":25.0,"cnet":152180.35,"dint":1183.7,"tr":30,"win":50.0,"mdd":-37.41,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"오지현 A","adv":["정하린 B"],"cars":["플래그십 럭셔리 SUV"],"cha":11.0,"trophies":["pnl1","lv3","tlv7","lv5","pnl5","rank1","pnl20","net3","tlv10","net6","car1","dep3","net12"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":1183.91,"pnl":-21.09,"net":3433.91,"assets":2250.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"garage","offNm":"낡은 스타트업 단칸방","crew":[],"furn":["에스프레소 머신"],"cs":{},"real":-21.09,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":4,"win":50.0,"mdd":-17.77,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"디자이너":{"bal":1115.0,"pnl":0.0,"net":1745.0,"assets":630.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":[],"furn":[],"cs":{},"real":0.0,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":0,"win":0.0,"mdd":-30.62,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"","adv":[],"cars":[],"cha":6,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"QA 팀장":{"bal":16140.7,"pnl":-86.25,"net":16140.7,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-86.25,"sal":6300.0,"cnet":0.0,"dint":436.49,"tr":66,"win":45.5,"mdd":-4.53,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":29.53,"insGot":0.0}}}};
+  var HQ_SIM = {"3":{"qqq":-9.18,"start":"2026-08-31","asOf":"2026-11-27","days":63,"staff":{"수석 고문":{"bal":1292.51,"pnl":-192.49,"net":4652.51,"assets":3360.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트"],"furn":["6모니터 트레이딩 데스크","황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["ma"],"items":["term"]}},"real":-192.49,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":18,"win":38.9,"mdd":-35.5,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"","adv":[],"cars":[],"cha":5,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":3103.32,"pnl":128.32,"net":6833.32,"assets":3730.0,"dep":0.0,"loan":0.0,"comp":"초코퀀트","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","스윙 스카우터"],"furn":["황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":[],"items":["cool"]},"scout":{"nm":"스윙 스카우터","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":14.0,"loyal":58,"word":"불만","books":[],"items":[]}},"real":128.32,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":23,"win":60.9,"mdd":-8.76,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":[],"cars":[],"cha":1,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":358.47,"pnl":-1298.35,"net":6248.47,"assets":5890.0,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","실적·밸류 리서처"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":-674.54,"gross":95.29,"pay":297.68,"bonus":472.15,"days":62,"lv":4,"sal":8.0,"loyal":25,"word":"이직 희망","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":-254.7,"gross":394.88,"pay":372.1,"bonus":277.48,"days":62,"lv":4,"sal":10.0,"loyal":47,"word":"불만","books":["ma"],"items":["wrist"]}},"real":-369.06,"sal":25.0,"cnet":-929.29,"dint":6.82,"tr":5,"win":0.0,"mdd":-36.08,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["lv3","pnl1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":1612.22,"pnl":-509.78,"net":6102.22,"assets":4490.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["실적·밸류 리서처"],"furn":["에스프레소 머신"],"cs":{"value":{"nm":"실적·밸류 리서처","pnl":-69.23,"gross":820.62,"pay":372.1,"bonus":517.75,"days":62,"lv":4,"sal":10.0,"loyal":54,"word":"불만","books":["fg"],"items":["cushion"]}},"real":-440.55,"sal":25.0,"cnet":-69.23,"dint":0.0,"tr":11,"win":18.2,"mdd":-28.05,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3"],"equity":{"초코":{"pct":10,"cost":683.0}},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"디자이너":{"bal":1434.76,"pnl":-775.82,"net":4904.76,"assets":3470.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["캔들 패턴 스캐너"],"furn":["에스프레소 머신"],"cs":{"candle":{"nm":"캔들 패턴 스캐너","pnl":-744.51,"gross":111.94,"pay":409.31,"bonus":447.14,"days":62,"lv":4,"sal":11.0,"loyal":30,"word":"이직 희망","books":["rsi"],"items":["glass"]}},"real":-31.31,"sal":25.0,"cnet":-744.51,"dint":5.58,"tr":10,"win":40.0,"mdd":-28.1,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"","adv":[],"cars":[],"cha":6,"trophies":["pnl1","lv3"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"QA 팀장":{"bal":11097.78,"pnl":-78.68,"net":11097.78,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-78.68,"sal":1575.0,"cnet":0.0,"dint":81.45,"tr":17,"win":41.2,"mdd":-4.41,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0}}},"6":{"qqq":-12.35,"start":"2026-06-01","asOf":"2026-11-27","days":126,"staff":{"수석 고문":{"bal":1101.21,"pnl":-383.79,"net":4461.21,"assets":3360.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트"],"furn":["6모니터 트레이딩 데스크","황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["ma"],"items":["term"]}},"real":-383.79,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":32,"win":31.2,"mdd":-39.12,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"","adv":[],"cars":[],"cha":5,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":3679.68,"pnl":704.68,"net":7409.68,"assets":3730.0,"dep":0.0,"loan":0.0,"comp":"초코퀀트","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","스윙 스카우터"],"furn":["황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":[],"items":["cool"]},"scout":{"nm":"스윙 스카우터","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":14.0,"loyal":58,"word":"불만","books":[],"items":[]}},"real":704.68,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":50,"win":68.0,"mdd":-8.65,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":[],"cars":[],"cha":1,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":897.03,"pnl":-772.74,"net":7507.03,"assets":6610.0,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","실적·밸류 리서처"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":-607.87,"gross":2076.44,"pay":633.68,"bonus":2050.63,"days":125,"lv":6,"sal":8.0,"loyal":43,"word":"불만","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":125.0,"gross":2188.13,"pay":792.1,"bonus":1271.03,"days":125,"lv":5,"sal":10.0,"loyal":59,"word":"불만","books":["ma"],"items":["wrist"]}},"real":-289.83,"sal":25.0,"cnet":-482.91,"dint":19.78,"tr":8,"win":25.0,"mdd":-42.36,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3","rank1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":2730.88,"pnl":494.47,"net":7780.88,"assets":5050.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["실적·밸류 리서처"],"furn":["에스프레소 머신"],"cs":{"value":{"nm":"실적·밸류 리서처","pnl":1036.06,"gross":4125.11,"pay":792.1,"bonus":2296.95,"days":125,"lv":6,"sal":10.0,"loyal":77,"word":"보통","books":["fg"],"items":["cushion"]}},"real":-541.59,"sal":25.0,"cnet":1036.06,"dint":12.72,"tr":21,"win":23.8,"mdd":-27.53,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3"],"equity":{"초코":{"pct":10,"cost":705.0}},"eqEarn":0.0,"insPaid":17.67,"insGot":141.36},"디자이너":{"bal":1689.09,"pnl":-534.24,"net":5779.09,"assets":4090.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["캔들 패턴 스캐너"],"furn":["에스프레소 머신"],"cs":{"candle":{"nm":"캔들 패턴 스캐너","pnl":-626.49,"gross":2202.65,"pay":871.31,"bonus":1957.83,"days":125,"lv":6,"sal":11.0,"loyal":46,"word":"불만","books":["rsi"],"items":["glass"]}},"real":92.25,"sal":25.0,"cnet":-626.49,"dint":18.33,"tr":15,"win":66.7,"mdd":-35.26,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"","adv":[],"cars":[],"cha":6,"trophies":["pnl1","lv3"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"QA 팀장":{"bal":12800.5,"pnl":-52.83,"net":12800.5,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-52.83,"sal":3150.0,"cnet":0.0,"dint":183.33,"tr":33,"win":42.4,"mdd":-4.4,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0}}},"9":{"qqq":7.05,"start":"2026-03-02","asOf":"2026-11-27","days":189,"staff":{"수석 고문":{"bal":1767.78,"pnl":282.78,"net":5127.78,"assets":3360.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트"],"furn":["6모니터 트레이딩 데스크","황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["ma"],"items":["term"]}},"real":282.78,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":52,"win":38.5,"mdd":-32.83,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"","adv":[],"cars":[],"cha":5,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":4579.19,"pnl":1734.19,"net":8439.19,"assets":3860.0,"dep":0.0,"loan":0.0,"comp":"초코퀀트","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","실적·밸류 리서처"],"furn":["황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["vcp"],"items":["cool"]},"value":{"nm":"실적·밸류 리서처","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":10.0,"loyal":58,"word":"불만","books":[],"items":[]}},"real":1734.19,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":76,"win":67.1,"mdd":-9.03,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":[],"cars":[],"cha":1,"trophies":["pnl1","lv3"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":3534.54,"pnl":6938.49,"net":20624.54,"assets":17090.0,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"sky","offNm":"오션뷰 스카이 라운지","crew":["추세 애널리스트","실적·밸류 리서처","일목균형표 마스터"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":4767.21,"gross":13252.94,"pay":975.68,"bonus":7510.05,"days":188,"lv":9,"sal":8.0,"loyal":83,"word":"보통","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":4807.54,"gross":10792.97,"pay":1219.6,"bonus":4765.83,"days":188,"lv":8,"sal":10.0,"loyal":83,"word":"보통","books":["ma"],"items":["wrist"]},"ichimoku":{"nm":"일목균형표 마스터","pnl":-2889.29,"gross":4844.22,"pay":1227.57,"bonus":6505.94,"days":115,"lv":9,"sal":17.0,"loyal":27,"word":"이직 희망","books":[],"items":[]}},"real":253.02,"sal":25.0,"cnet":6685.47,"dint":246.05,"tr":21,"win":38.1,"mdd":-51.63,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["lv3","pnl1","rank1","pnl5","lv5","tlv7","net3","pnl20"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":9521.02,"pnl":11235.85,"net":20911.02,"assets":11390.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["실적·밸류 리서처","리스크 가드"],"furn":["에스프레소 머신"],"cs":{"value":{"nm":"실적·밸류 리서처","pnl":13962.2,"gross":23349.35,"pay":1219.6,"bonus":8167.55,"days":188,"lv":9,"sal":10.0,"loyal":81,"word":"보통","books":["fg"],"items":["cushion"]},"guard":{"nm":"리스크 가드","pnl":-2244.32,"gross":312.93,"pay":992.2,"bonus":1565.05,"days":81,"lv":6,"sal":20.0,"loyal":25,"word":"이직 희망","books":["atr"],"items":[]}},"real":-482.04,"sal":25.0,"cnet":11717.89,"dint":165.62,"tr":31,"win":32.3,"mdd":-23.99,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"정미래 B","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3","pnl5","lv5","tlv7","rank1"],"equity":{"초코":{"pct":10,"cost":654.0}},"eqEarn":0.0,"insPaid":80.54,"insGot":599.09},"디자이너":{"bal":6184.9,"pnl":3716.65,"net":11204.9,"assets":5020.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["캔들 패턴 스캐너"],"furn":["에스프레소 머신"],"cs":{"candle":{"nm":"캔들 패턴 스캐너","pnl":3610.75,"gross":12037.0,"pay":1341.56,"bonus":7084.69,"days":188,"lv":9,"sal":11.0,"loyal":81,"word":"보통","books":["rsi"],"items":["glass"]}},"real":105.9,"sal":25.0,"cnet":3610.75,"dint":150.33,"tr":37,"win":54.1,"mdd":-35.55,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"","adv":[],"cars":[],"cha":6,"trophies":["pnl1","lv3","pnl5","tlv7","lv5"],"equity":{},"eqEarn":0.0,"insPaid":16.13,"insGot":129.04},"QA 팀장":{"bal":14398.05,"pnl":-131.13,"net":14398.05,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-131.13,"sal":4725.0,"cnet":0.0,"dint":297.99,"tr":51,"win":43.1,"mdd":-5.04,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":13.82,"insGot":0.0}}},"12":{"qqq":5.98,"start":"2025-11-26","asOf":"2026-11-27","days":252,"staff":{"수석 고문":{"bal":-9423.88,"pnl":13534.44,"net":27566.12,"assets":36990.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"wall","offNm":"월가 트레이딩 플로어","crew":["추세 애널리스트","모멘텀 트레이더","스윙 스카우터","수석 AI 포트폴리오 매니저"],"furn":["6모니터 트레이딩 데스크","황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":1801.98,"gross":7601.49,"pay":1340.48,"bonus":4459.03,"days":251,"lv":8,"sal":8.0,"loyal":81,"word":"보통","books":["ma"],"items":["term"]},"momentum":{"nm":"모멘텀 트레이더","pnl":17574.05,"gross":36521.9,"pay":3016.08,"bonus":15931.77,"days":251,"lv":10,"sal":18.0,"loyal":85,"word":"충성","books":["volume"],"items":["watch"]},"scout":{"nm":"스윙 스카우터","pnl":-1427.32,"gross":10085.38,"pay":1276.94,"bonus":10235.76,"days":140,"lv":10,"sal":14.0,"loyal":44,"word":"불만","books":["elliott"],"items":["kb"]},"pm":{"nm":"수석 AI 포트폴리오 매니저","pnl":-5286.2,"gross":452.58,"pay":1587.52,"bonus":4151.26,"days":81,"lv":8,"sal":32.0,"loyal":29,"word":"이직 희망","books":["kelly"],"items":[]}},"real":871.97,"sal":25.0,"cnet":12662.47,"dint":126.68,"tr":50,"win":58.0,"mdd":-60.21,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"윤세라 S","adv":[],"cars":[],"cha":25,"trophies":["pnl1","lv3","rank1","pnl5","lv5","tlv7","pnl20","net3","tlv10","net6"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":17823.14,"pnl":114635.95,"net":83662.04,"assets":65838.9,"dep":0.0,"loan":0.0,"comp":"초코퀀트","off":"salon","offNm":"프라이빗 스위스 살롱","crew":["추세 애널리스트","스윙 스카우터","공시·뉴스 막내","실적·밸류 리서처","리스크 가드","일목균형표 마스터"],"furn":["황금 황소 트로피","VIP 가죽 소파"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":20478.22,"gross":34242.0,"pay":1340.48,"bonus":12423.3,"days":251,"lv":10,"sal":8.0,"loyal":91,"word":"충성","books":["vcp"],"items":["cool"]},"scout":{"nm":"스윙 스카우터","pnl":55939.71,"gross":95738.11,"pay":2345.84,"bonus":37452.56,"days":251,"lv":10,"sal":14.0,"loyal":91,"word":"충성","books":[],"items":[]},"intern3":{"nm":"공시·뉴스 막내","pnl":7561.15,"gross":11905.2,"pay":615.66,"bonus":3728.39,"days":155,"lv":7,"sal":6.0,"loyal":91,"word":"충성","books":[],"items":[]},"value":{"nm":"실적·밸류 리서처","pnl":11015.14,"gross":18670.96,"pay":926.1,"bonus":6729.72,"days":142,"lv":9,"sal":10.0,"loyal":91,"word":"충성","books":[],"items":[]},"guard":{"nm":"리스크 가드","pnl":-3395.7,"gross":4202.35,"pay":1824.2,"bonus":5773.85,"days":140,"lv":8,"sal":20.0,"loyal":39,"word":"이직 희망","books":[],"items":[]},"ichimoku":{"nm":"일목균형표 마스터","pnl":18825.51,"gross":34540.75,"pay":1118.77,"bonus":14596.47,"days":105,"lv":10,"sal":17.0,"loyal":91,"word":"충성","books":[],"items":[]}},"real":4211.95,"sal":25.0,"cnet":110424.0,"dint":0.0,"tr":100,"win":72.0,"mdd":-38.13,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":["최유진 S"],"cars":["전기 퍼포먼스 GT"],"cha":26.0,"trophies":["pnl1","lv3","pnl5","lv5","rank1","tlv7","net3","pnl20","tlv10","net6","car1","ma1","net12","office"],"equity":{"운영팀장":{"pct":25,"cost":4694.0},"개발팀장":{"pct":51,"cost":20562.0}},"eqEarn":8259.24,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":3105.11,"pnl":12261.46,"net":20875.11,"assets":17770.0,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"sky","offNm":"오션뷰 스카이 라운지","crew":["추세 애널리스트","실적·밸류 리서처","일목균형표 마스터"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":6394.85,"gross":17235.24,"pay":1340.48,"bonus":9499.91,"days":251,"lv":10,"sal":8.0,"loyal":83,"word":"보통","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":5994.38,"gross":13791.02,"pay":1675.6,"bonus":6121.04,"days":251,"lv":8,"sal":10.0,"loyal":83,"word":"보통","books":["ma"],"items":["wrist"]},"ichimoku":{"nm":"일목균형표 마스터","pnl":57.33,"gross":12222.32,"pay":1550.57,"bonus":10614.42,"days":140,"lv":10,"sal":17.0,"loyal":60,"word":"보통","books":[],"items":[]}},"real":-185.16,"sal":25.0,"cnet":12446.62,"dint":293.68,"tr":23,"win":43.5,"mdd":-53.12,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"오지현 A","adv":["정하린 B"],"cars":[],"cha":4,"trophies":["pnl1","lv3","pnl5","lv5","tlv7","net3","pnl20","tlv10"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":25253.98,"pnl":21182.48,"net":41023.98,"assets":15770.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"sky","offNm":"오션뷰 스카이 라운지","crew":["실적·밸류 리서처","리스크 가드"],"furn":["에스프레소 머신"],"cs":{"value":{"nm":"실적·밸류 리서처","pnl":24290.9,"gross":38546.28,"pay":1675.6,"bonus":12579.78,"days":251,"lv":10,"sal":10.0,"loyal":83,"word":"보통","books":["fg"],"items":["cushion"]},"guard":{"nm":"리스크 가드","pnl":-3503.83,"gross":3393.33,"pay":1444.2,"bonus":5452.96,"days":115,"lv":8,"sal":20.0,"loyal":27,"word":"이직 희망","books":["atr"],"items":[]}},"real":395.44,"sal":25.0,"cnet":20787.04,"dint":370.36,"tr":45,"win":37.8,"mdd":-18.77,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"정미래 B","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3","pnl5","lv5","tlv7","net3","pnl20","tlv10"],"equity":{"초코":{"pct":10,"cost":898.0}},"eqEarn":8951.53,"insPaid":98.02,"insGot":490.64},"디자이너":{"bal":2202.5,"pnl":-18.7,"net":2562.5,"assets":360.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":[],"furn":["에스프레소 머신"],"cs":{},"real":-18.7,"sal":25.0,"cnet":0.0,"dint":36.2,"tr":2,"win":0.0,"mdd":-23.76,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"한유리 B","adv":[],"cars":[],"cha":6,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"QA 팀장":{"bal":16140.7,"pnl":-86.25,"net":16140.7,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-86.25,"sal":6300.0,"cnet":0.0,"dint":436.49,"tr":66,"win":45.5,"mdd":-4.53,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":29.53,"insGot":0.0}}}};
   var HQ_SIM_ORDER = ['초코', '수석 고문', '운영팀장', '개발팀장', '디자이너', 'QA 팀장'];
   var ADM_SIM = { months: 3, pick: null };     /* pick = null 이면 전원 선택 */
 
@@ -7070,14 +7092,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
   }
   /* 📘 최대 3권 합산 — 능력 보너스를 곱으로 쌓고 상한 +45%(1.45) · 방어 하한 0.4
      (역발상 교본이 만든 음수는 그대로 둔다 — 극단 공포 하락일 손실을 이익으로 뒤집는 효과) */
+  /* 교본 표시용 — 지금 국면에서의 '노출 배수'(1 + 틸트). 부호와 무관하다. */
   function crewBookMul(k) {
-    var arr = booksOf(k);
-    if (!arr.length) return 1;
-    var chg = marketChg(), m = 1;
-    for (var i = 0; i < arr.length; i++) m *= bookMulOne(arr[i], chg);
-    if (m > 2.6) m = 2.6;
-    if (m > 0 && m < 0.4) m = 0.4;
-    return Math.round(m * 10000) / 10000;
+    return Math.round((1 + crewBookTilt(booksOf(k), crewBull())) * 100) / 100;
   }
   /* 하락장 방어 — QQQ 가 200일선 아래면 팀원 운용을 45%만 노출(나머지는 자동 현금 대기) */
   function crewDefense() {
@@ -7089,9 +7106,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
   }
   function crewRegime() { return crewDefense() < 1 ? '🛡️ 하락장 방어(현금 65%)' : '📈 상승장 풀베팅'; }
   function crewOneDay(c) {
-    var lv = crewLevel(c.k);
-    return c.alloc * (1 + 0.1 * (lv - 1)) * c.beta * marketChg() * crewBookMul(c.k)
-      * (1 + furnProfit() / 100) * crewDefense();   /* 레벨·교본·가구 + 하락장 방어 반영 · 음수 가능 */
+    if (!c) return 0;
+    return crewAllocOf(c) * c.beta * marketChg() * crewCapture(booksOf(c.k))
+      * (1 + furnProfit() / 100);   /* 지갑 연동 운용액 · 추세 캡처 · 가구 반영 (음수 가능) */
   }
   /* 성과 보수 — 2026-11-29 3차 ⑥
      · 신입·일반(Lv.1~2)은 0% — 기본 일급만 나간다.
@@ -7541,25 +7558,99 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var c = p ? crewInfo(p.role) : null;
     return c ? Math.round(c.price * (1 + 0.2 * (personLv(p) - 1))) : 0;
   }
-  function personBookMul(p) {
-    var arr = personBooks(p);
-    if (!arr.length) return 1;
-    var chg = marketChg(), m = 1;
-    for (var i = 0; i < arr.length; i++) m *= bookMulOne(arr[i], chg);
-    if (m > 2.6) m = 2.6;
-    if (m > 0 && m < 0.4) m = 0.4;
-    return Math.round(m * 10000) / 10000;
+  /* ══ 💹 9차 — 하루 손익 '캡처' (운용액 대비 %) ═══════════════════════════
+     8차까지는 오늘 오른 날에만 ×1.45~2.6, 내린 날엔 ×0.19~0.91 을 곱했다.
+     그러면 시장 방향과 무관하게 '변동성만으로' 하루 운용액의 0.5%가 공짜로 쌓였다.
+     9차는 캡처를 **오늘의 부호가 아니라 추세 국면**에만 반응하게 바꾼다.
+       · 상승추세(QQQ ≥ 200일선): 상승일 ×1.22 · 하락일 ×0.86 — 추세에 올라타고 손실은 줄인다
+       · 하락추세            : 상승일 ×0.45 · 하락일 ×0.72 — 양쪽 노출을 모두 줄인다(방어)
+       · 급락 방어          : QQQ 가 50일선 아래면 한 번 더 ×0.65
+       · 교본 노출          : 추세 교본 1권 +4% · 방어 교본 −6% · 역발상은 공포/탐욕에 따라 ±3%
+         (하락추세에서는 교본 효과도 절반 — 방어가 우선)
+     → 같은 날 모든 팀원이 같은 방향 배율을 받으므로 '수익 난 날만 보너스'가 사라진다. */
+  function crewBull() {
+    var W = window.CKQ_WALL, q = W && W.qqq;
+    if (!q) return true;
+    var ma = Number(q.ma200), last = Number(q.last);
+    if (!isFinite(ma) || !isFinite(last) || !ma) return true;
+    return last >= ma;
+  }
+  /* 50일선 — 스냅샷에 없으므로 최근 종가(spark) 50개로 계산한다(같은 실데이터) */
+  function crewMa50() {
+    var W = window.CKQ_WALL;
+    if (!W || !Array.isArray(W.spark) || W.spark.length < 50) return null;
+    var a = W.spark.slice(-50), sum = 0;
+    for (var i = 0; i < a.length; i++) sum += Number(a[i]) || 0;
+    return sum / a.length;
+  }
+  function crewFastDef() {
+    var W = window.CKQ_WALL, q = W && W.qqq;
+    if (!q) return 1;
+    var ma = crewMa50(), last = Number(q.last);
+    if (!isFinite(last) || !ma) return 1;
+    return last < ma ? 0.65 : 1;
+  }
+  function crewBookTilt(arr, bull) {
+    var t = 0, W = window.CKQ_WALL, sc = (W && W.fg && W.fg.score != null) ? Number(W.fg.score) : null;
+    for (var i = 0; i < (arr || []).length; i++) {
+      var b = arr[i];
+      if (b === 'atr' || b === 'kelly') t -= 0.06;                       /* 방어 교본 = 노출 축소 */
+      else if (b === 'fg') t += (sc != null && sc <= 30) ? 0.03 : ((sc != null && sc >= 70) ? -0.02 : 0);
+      else t += 0.04;                                                    /* 추세 교본 = 노출 확대 */
+    }
+    return t * (bull ? 1 : 0.5);
+  }
+  function crewCapture(arr) {
+    var bull = crewBull(), chg = marketChg();
+    var base = bull ? (chg >= 0 ? 1.22 : 0.86) : (chg >= 0 ? 0.45 : 0.72);
+    return Math.round(base * (1 + crewBookTilt(arr, bull)) * crewFastDef() * 10000) / 10000;
+  }
+  function personBookMul(p) { return crewCapture(p ? personBooks(p) : []); }
+  /* ══ 💰 9차 — 팀원 운용액을 '내 실제 총순자산'에 연동 ══════════════════════
+     · 회사 전체 운용 = 총순자산 × (2.6 + 0.7 × (팀원수 − 1)) [최대 6.0배]
+     · 그 풀을 팀원별 '√직종운용 × 베타' 비중으로 나눈다 — 큰 직종·높은 베타가 더 많이 굴린다
+     · 각자 천장 = 그 직종의 설계 운용액 × 레벨배율 (8차 고정값) → 146배 폭주를 막는 상한
+     · 지갑이 줄면 운용도 같이 줄어 파산 나선이 없다 (총순자산 0 이하 → 운용 0)
+     · 사무실·팀원·가구를 사면 총순자산이 그대로라 운용도 유지된다(지출이 아니라 자산) */
+  var CREW_LEV = { base: 2.6, step: 0.7, max: 6.0 };
+  function crewLevNow() {
+    var n = Math.max(1, crewPeople().length);
+    return Math.min(CREW_LEV.max, CREW_LEV.base + CREW_LEV.step * (n - 1));
+  }
+  function crewAllocW(c) { return Math.sqrt(hqNum(c.alloc) / 40000) * hqNum(c.beta); }
+  function crewAllocOf(c) {
+    if (!c) return 0;
+    var nw = Math.max(0, hqTotalNet());
+    if (!(nw > 0)) return 0;
+    var capv = hqNum(c.alloc) * (1 + 0.1 * ((crewLevel(c.k) || 1) - 1));
+    var tot = 0;
+    crewPeople().forEach(function (p) { var cp = crewInfo(p.role); if (cp) tot += crewAllocW(cp); });
+    if (!(tot > 0)) return 0;
+    var a = nw * crewLevNow() * (crewAllocW(c) / tot) / Math.max(0.05, hqNum(c.beta));
+    return Math.max(0, Math.min(capv, Math.round(a * 100) / 100));
+  }
+  function personAlloc(p) {
+    var c = p ? crewInfo(p.role) : null;
+    if (!c) return 0;
+    var nw = Math.max(0, hqTotalNet());
+    if (!(nw > 0)) return 0;
+    var capv = hqNum(c.alloc) * (1 + 0.1 * (personLv(p) - 1));
+    var tot = 0;
+    crewPeople().forEach(function (q) { var cq = crewInfo(q.role); if (cq) tot += crewAllocW(cq); });
+    if (!(tot > 0)) return 0;
+    var a = nw * crewLevNow() * (crewAllocW(c) / tot) / Math.max(0.05, hqNum(c.beta));
+    return Math.max(0, Math.min(capv, Math.round(a * 100) / 100));
   }
   function personDay(p) {
     var c = p ? crewInfo(p.role) : null;
     if (!c) return 0;
-    return c.alloc * (1 + 0.1 * (personLv(p) - 1)) * c.beta * marketChg() * personBookMul(p)
-      * (1 + furnProfit() / 100) * crewDefense();
+    return personAlloc(p) * c.beta * marketChg() * personBookMul(p) * (1 + furnProfit() / 100);
   }
   function personDayNet(p) {
     var v = personDay(p), buf = equipBuff(p);
     v = v * (1 + hqNum(buf.profit) / 100);                       /* 🎒 보조템 · 💞 팀 케미 수익 가산 */
-    if (v > 0) v = v * (1 + aiLvBonus(p));                        /* ⭐ 레벨 보너스는 수익(+)일 때만 */
+    v = v * (1 + aiLvBonus(p));      /* ⭐ 9차 — 레벨 보너스는 손익 양쪽에 똑같이(대칭)
+                                        · 8차는 수익 난 날에만 붙어 변동성만으로 공짜 수익이 쌓였다. */
     if (marketChg() < 0 && p && p.role !== 'guard') {
       v = v * crewShield();
       if (v < 0) v = v * (1 - Math.min(60, hqNum(buf.guard)) / 100);   /* 🪑 방어템 손실 감면 */
@@ -7593,7 +7684,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function personRetTick(p, dayV) {
     var c = p ? crewInfo(p.role) : null;
     if (!c) return;
-    var cap = c.alloc * (1 + 0.1 * (personLv(p) - 1));
+    var cap = personAlloc(p);
     if (!(cap > 0)) return;
     var pct = Math.round((hqNum(dayV) / cap) * 1000) / 10;
     var r = p.ret || (p.ret = { n: 0, best: null, worst: null, sum: 0 });
@@ -7718,22 +7809,23 @@ body{overscroll-behavior:none; touch-action:manipulation}
       return '<div class="crew-c' + (owner ? '' : ' locked') + '"><span class="crew-em" title="' + c.nm + '">'
         + (crewFaceOf(c.k) ? '<img class="crew-ph" alt="' + c.nm + ' 초상화 확대" title="눌러서 크게 보기" data-crew-zoom="' + c.k + '" src="' + crewFaceOf(c.k) + '">' : c.em) + '</span>'
         + '<span class="crew-nm">' + c.nm
-        + (owner ? '' : ' <span class="lock-badge">🔒 회사 설립 후 해금</span>')
+        + ''   /* 9차 — 제목 옆 잠금 배지는 아래 버튼과 중복이라 제거(버튼 1곳만 남긴다) */
         + ' <b class="crew-lv">Lv.' + (hqNum(c.grade) || 1) + '</b>'
         + '<em>' + crewCapDesc(c) + '</em>'
         + '<i class="crew-skill">🎯 ' + c.skill + '</i>'
         + '<i class="crew-price">고용가 <b>' + hqUSD(c.price) + '</b> · 급여/일 <b>' + hqUSD(crewCardPay(c)) + '</b> · ' + crewCommText(c) + '</i>'
         + '<i class="crew-live">오늘 실적/일 ' + hqSigned(crewOneDay(c))
-        + ' · 기대 생산/일 ' + hqSigned(Math.round(c.alloc * c.beta * marketChg() * 100) / 100)
+        + ' · 운용 ' + hqUSD(crewAllocOf(c))
+        + ' · 기대 생산/일 ' + hqSigned(Math.round(crewAllocOf(c) * c.beta * marketChg() * 100) / 100)
         + ' · 몸값 ' + hqUSD(crewValue(c.k)) + '</i>'
         + '</span>'
         + '<span class="crew-have">' + have + '명</span>'
         + (owner
           ? '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q1 + '"'
-            + ((b1 && q1 > 0) ? '' : ' aria-disabled="true" disabled') + ' title="1명 채용 · ' + cTag
+            + ((b1 && q1 > 0 && hqCan('crew')) ? '' : ' aria-disabled="true" disabled') + ' title="1명 채용 · ' + cTag
             + ((b1 && q1 > 0) ? '' : ' · 잔액 부족') + '">+1 ' + cTag + '</button>'
             + '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q10 + '"'
-            + ((b10 && q10 > 0) ? '' : ' aria-disabled="true" disabled') + ' title="10명 채용'
+            + ((b10 && q10 > 0 && hqCan('crew')) ? '' : ' aria-disabled="true" disabled') + ' title="10명 채용'
             + ((b10 && q10 > 0) ? '' : ' · 잔액 부족') + '">+10</button>'
           : '<span class="crew-lockf">🔒 회사 설립 후 해금</span>')
         + '</div>';
@@ -7760,7 +7852,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       return '<div class="crew-c hl' + (owner ? '' : ' locked') + '"><span class="crew-em" title="' + c.nm + '">'
         + (crewFaceOf(c.k) ? '<img class="crew-ph" alt="' + c.nm + ' 초상화 확대" title="눌러서 크게 보기" data-crew-zoom="' + c.k + '" src="' + crewFaceOf(c.k) + '">' : c.em) + '</span>'
         + '<span class="crew-nm">' + c.nm
-        + (owner ? '' : ' <span class="lock-badge">🔒 회사 설립 후 해금</span>')
+        + ''   /* 9차 — 제목 옆 잠금 배지는 아래 버튼과 중복이라 제거(버튼 1곳만 남긴다) */
         + ' <b class="crew-lv hl-lv">Lv.' + (hqNum(c.grade) || 1) + '</b>'
         + '<em>' + crewCapDesc(c) + '</em>'
         + '<i class="crew-skill">🎯 ' + c.skill + '</i>'
@@ -8040,7 +8132,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
         : '<p class="rs-note">끼울 수 있는 여유 교본이 없습니다 — 🛍️ 상점에서 교본을 구매하세요.</p>');
     var mul = crewBookMul(k);
     var eff = arr.length
-      ? '<p class="rs-note">합산 운용 배수 <b>×' + mul.toFixed(2) + '</b> (최대 ×1.45 · 하한 ×0.40) · '
+      ? '<p class="rs-note">교본 노출 배수 <b>×' + mul.toFixed(2) + '</b> (추세 국면 연동 · 하락추세엔 절반) · '
         + arr.map(function (b) { return esc(bookName(b)) + ' — ' + bookEffOf(b); }).join(' · ') + '</p>'
       : '';
     var fl = FURN.filter(function (f) { return furnHave(f.k); });
@@ -8580,7 +8672,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
         el.setAttribute('data-built', '1');
       }
       var set = function (k, v) { var t = el.querySelector('[data-bk="' + k + '"]'); if (t) t.innerHTML = v; };
-      set('cash', hqUSD(cash));
+      set('cash', shopCashRaw() < 0
+        ? '<span class="on-debt">' + hqSigned(shopCashRaw()) + ' · 부채</span>'
+        : hqUSD(cash));
       set('dep', hqUSD(b.dep));
       set('loan', hqUSD(b.loan));
       var totNet = hqTotalNet();
@@ -9529,8 +9623,10 @@ body{overscroll-behavior:none; touch-action:manipulation}
     try { paintShop(); } catch (err) {}
     hqToast('🏛️ 본사 대회의실로 돌아왔습니다 — 명패·직원 실루엣·벽 스크린이 모두 돌아옵니다', 'ok');
   });
-  /* ── 🏢 창업 — 정가 $20,000 · 팀장(총수익 $5,000) 이상은 $12,000 할인가 ───── */
-  var CO_PRICE = 6000, CO_PRICE_DISCOUNT = 4000, CO_TIER_PNL = 5000;
+  /* ── 🏢 창업 — 9차 $3,000 · 총수익 $5,000 이상은 $2,000 할인가 ──────────────
+     · 운용액이 지갑에 연동되면서 창업비 $6,000(= 시작 지갑의 60%)이 너무 무거워
+       하락 분기에 창업자가 미창업 사원보다 4배 불리해지던 문제를 절반으로 줄였다. */
+  var CO_PRICE = 3000, CO_PRICE_DISCOUNT = 2000, CO_TIER_PNL = 5000;
   function coPriceNow() { return shopPnl() >= CO_TIER_PNL ? CO_PRICE_DISCOUNT : CO_PRICE; }
   function paintCompany() {
     var nm = SHOP.company || '', cut = shopPnl() >= CO_TIER_PNL, price = coPriceNow();
@@ -10162,6 +10258,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     document.getElementById('vstTier').textContent = nameTier(nm, r.pnl, r.company) + (hit && hit.i === 0 ? ' · 👑 1위' : '');
     var sd = hqStaffOf(nm);
     var crewNames = String(r.crew_names || '') || (sd ? (sd.staff || []).join('·') : '');
+    try { window.__vstCtx = { nm: nm, row: r }; } catch (e) {}   /* 9차-e — 팀원 상세 팝업이 '누구 회사'인지 안다 */
     var furnNames = String(r.furniture || '') || (sd ? (sd.furn || []).join('·') : '');
     var pnlNote = String(r.note || '') || (sd ? sd.note : '');
     var playNote = sd ? sd.play : '';
@@ -10186,8 +10283,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + (furnNames ? furnNames.split('|').map(function (x) { return '<span class="furn-chip">' + esc(x) + '</span>'; }).join('')
                    : (nm === lbName() ? furnBadges() : '<span class="furn-none">아직 구매한 가구가 없습니다</span>'))
       + '</b></div>'
-      + (crewNames ? '<div class="vst-cell main vst-crew"><span>👥 AI 팀원 구경</span><b>'
-          + crewNames.split('|').map(function (x) { return '<span class="furn-chip">🤖 ' + esc(x) + '</span>'; }).join(' ')
+      + (crewNames ? '<div class="vst-cell main vst-crew"><span>👥 AI 팀원 구경 <i class="vst-go-i">🔍 칩을 누르면 상세</i></span><b>'
+          + crewNames.split('|').map(function (x) { return '<span class="furn-chip chip-zoom" data-ck5zoom="crew:' + escAttr(x) + '" role="button" tabindex="0" title="' + escAttr(x) + ' 사진 · 전문 기법 · 성향 · 레벨 · 일급 · 몸값 보기">🤖 ' + esc(x) + ' <i class="chip-z">🔍</i></span>'; }).join(' ')
           + '</b></div>' : '')
       + (pnlNote ? '<div class="vst-cell main vst-note"><span>📊 수익 구성 · 플레이</span><b>' + esc(pnlNote)
           + (playNote ? '<i>' + esc(playNote) + '</i>' : '') + '</b></div>' : '')
@@ -11141,7 +11238,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function paintBooks() {
     var bal = shopBalance(), canBuy = !!SHOP.company || adminMode();   /* 교본도 대표/관리자 모드만 */
     var html = '<div class="book-h">📘 투자 기법 교본 <em>1권 = 1명 장착 · 팀원 1명당 3칸</em>'
-      + (canBuy ? '' : ' <span class="lock-badge">🔒 회사 설립 후 해금</span>') + '</div><div class="book-row">'
+      + '' + '</div><div class="book-row">'
       + BOOKS.map(function (b) {
         var own = bookOwn(b.k), use = bookInUse(b.k), lack = !adminMode() && b.price > bal + 1e-9;
         var locked = !canBuy;
@@ -11221,8 +11318,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '<span class="ic-em" aria-hidden="true">' + it.em + '</span>'
       + '<b>' + esc(it.nm) + '</b><i>' + esc(it.note) + '</i>'
       + '<i class="it-use">사용 중 ' + use + ' / 보유 ' + own + '</i>'
-      + '<button type="button" data-itembuy="' + it.k + '"' + (lack ? ' aria-disabled="true" disabled' : '')
-      + ' title="' + (lack ? '잔액 부족' : hqUSD(it.price) + ' 구매') + '">' + hqUSD(it.price) + ' 구매</button></div>';
+      + '<button type="button" data-itembuy="' + it.k + '"' + ((lack || !hqCan('item')) ? ' aria-disabled="true" disabled' : '')
+      + ' title="' + (!hqCan('item') ? '🔒 회사 설립 필요' : (lack ? '잔액 부족' : hqUSD(it.price) + ' 구매')) + '">'
+      + (!hqCan('item') ? '🔒 회사 설립 필요' : hqUSD(it.price) + ' 구매') + '</button></div>';
   }
   function paintItems() {
     var host = document.querySelector('[data-items]');
@@ -15685,7 +15783,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function secHire(id, conf) {
     var s = secInfo(id);
     if (!s) return;
-    if (s.sp && !spSecUnlock()) { hqToast('🌟 스페셜 비서는 ' + spUnlockText() + ' 후 해금됩니다', 'warn'); return; }
+    if (isSSgrade(s) && !spSecUnlock()) { hqToast('🌟 SS급 전담 비서는 ' + spUnlockText() + ' 후 해금됩니다', 'warn'); return; }
     if (!hqCan('sec')) { hqToast('💼 회사를 설립한 대표만 전담 비서를 고용할 수 있습니다', 'warn'); return; }
     var cur = mySec();
     var cost = adminMode() ? 0 : s.price, bal = shopBalance();
@@ -15950,7 +16048,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function advHire(id, conf) {
     var a = advInfo(id);
     if (!a) return;
-    if (a.sp && !spAdvUnlock()) { hqToast('🌟 레전드 고문은 ' + spUnlockText() + ' 또는 총순자산 $120,000 후 해금됩니다', 'warn'); return; }
+    if (isSSgrade(a) && !spAdvUnlock()) { hqToast('🌟 SS급 전략 고문은 ' + spUnlockText() + ' (또는 총순자산 $120,000) 후 해금됩니다', 'warn'); return; }
     if (!hqCan('adv')) { hqToast('🎯 회사를 설립한 대표만 전략 고문을 영입할 수 있습니다', 'warn'); return; }
     if (advState().list.indexOf(id) >= 0) { hqToast('🎯 이미 모신 고문입니다', 'warn'); return; }
     if (a.sp) {
@@ -16312,15 +16410,17 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + gradeLegendHTML()
       + '<div class="hstaff-grid">' + SEC.map(function (s) {
         var own = st.emp === s.id;
-        var lock = s.sp && !spSecUnlock();
-        return '<div class="hstaff-c' + (own ? ' own' : '') + (s.sp ? ' sp' : '') + (secGrade(s) === 'S' ? ' gS' : '') + '">'
+        var lock = isSSgrade(s) && !spSecUnlock();   /* 9차 — SS만 잠금 · B/A/S는 설립만으로 열린다 */
+        return '<div class="hstaff-c' + (own ? ' own' : '') + (s.sp ? ' sp' : '') + (secGrade(s) === 'S' ? ' gS' : (secGrade(s) === 'A' ? ' gA' : '')) + '">'
           + '<div class="hs-top"><span class="hs-ph" data-ck5zoom="sec:' + s.id + '" role="button" tabindex="0" title="' + escAttr(s.nm) + ' 전신 사진 · 등급 · 상세 보기"><img alt="' + esc(s.nm) + '" loading="lazy" src="' + secFace(s.id) + '"></span>'
           + '<span class="hs-nm"><b>' + esc(s.nm) + ' ' + gradeBadge(secGrade(s)) + '</b><span>' + esc(s.role) + '</span></span></div>'
           + '<i>🎀 ' + esc(s.taste) + '</i><i>' + esc(s.pers) + ' · ' + esc(s.abil) + '</i>'
           + (s.buff ? '<span class="hs-buff">고유 버프 ' + esc(secBuffText(s)) + '</span>' : '')
           + '<span class="hs-buff">고용가 ' + hqUSD(s.price) + ' · 급여/일 ' + hqUSD(s.pay) + '</span>'
           + (lock ? '<span class="m5-lock">🔒 ' + esc(spUnlockText()) + '</span>' : '')
-          + '<button type="button" data-sechire="' + s.id + '"' + ((own || lock) ? ' disabled' : '') + '>' + (own ? '전담 비서' : (lock ? '해금 필요' : '고용')) + '</button></div>';
+          + '<button type="button" data-sechire="' + s.id + '"' + ((own || lock || !hqCan('sec')) ? ' disabled' : '')
+          + (!hqCan('sec') ? ' title="🔒 회사 설립 필요"' : '') + '>'
+          + (own ? '전담 비서' : (lock ? '해금 필요' : (!hqCan('sec') ? '🔒 설립 필요' : '고용'))) + '</button></div>';
       }).join('') + '</div>';
   }
   function advShopHTML() {
@@ -16329,14 +16429,16 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + gradeLegendHTML()
       + '<div class="hstaff-grid">' + ADV.map(function (a) {
         var own = o.list.indexOf(a.id) >= 0;
-        var lock = a.sp && !spAdvUnlock();
-        return '<div class="hstaff-c' + (own ? ' own' : '') + (a.sp ? ' sp' : '') + (advGrade(a) === 'S' ? ' gS' : '') + '">'
+        var lock = isSSgrade(a) && !spAdvUnlock();   /* 9차 — SS만 잠금 */
+        return '<div class="hstaff-c' + (own ? ' own' : '') + (a.sp ? ' sp' : '') + (advGrade(a) === 'S' ? ' gS' : (advGrade(a) === 'A' ? ' gA' : '')) + '">'
           + '<div class="hs-top"><span class="hs-ph" data-ck5zoom="adv:' + a.id + '" role="button" tabindex="0" title="' + escAttr(a.nm) + ' 전신 사진 · 등급 · 상세 보기"><img alt="' + esc(a.nm) + '" loading="lazy" src="' + advFace(a.id) + '"></span>'
           + '<span class="hs-nm"><b>' + esc(a.nm) + ' ' + gradeBadge(advGrade(a)) + '</b><span>' + esc(a.role) + '</span></span></div>'
           + '<i>🎀 ' + esc(a.taste) + '</i><i>' + esc(a.field) + ' · ' + esc(a.pers) + '</i>'
           + '<span class="hs-buff">' + esc(advBuffText(a)) + ' · ' + hqUSD(a.price) + '</span>'
           + (lock ? '<span class="m5-lock">🔒 ' + esc(spUnlockText()) + '</span>' : '')
-          + '<button type="button" data-advhire="' + a.id + '"' + ((own || lock) ? ' disabled' : '') + '>' + (own ? '재임 중' : (lock ? '해금 필요' : '영입')) + '</button></div>';
+          + '<button type="button" data-advhire="' + a.id + '"' + ((own || lock || !hqCan('adv')) ? ' disabled' : '')
+          + (!hqCan('adv') ? ' title="🔒 회사 설립 필요"' : '') + '>'
+          + (own ? '재임 중' : (lock ? '해금 필요' : (!hqCan('adv') ? '🔒 설립 필요' : '영입'))) + '</button></div>';
       }).join('') + '</div>';
   }
   function paintGiftShop() {
@@ -16493,12 +16595,18 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var sec = secOfCompany(nm), adv = advOfCompany(nm);
     /* 9차-c — 카드마다 붙던 💌 버튼은 없앤다. 스카우트는 위의 '💌 스카우트 창' 하나로 통합하고,
        창 안에서 👥 AI 팀원 · 💼 전담 비서 · 🎯 전략 고문을 구분해 전원 제의할 수 있다. */
-    return '<div class="vst-cell vst-crew"><span>💼 전담 비서 <i class="vst-go-i">스카우트 창에서</i></span><b>'
-      + '<span class="furn-chip">' + esc(sec.nm) + ' · ' + esc(sec.role) + ' · ' + esc(sec.grade) + '급</span>'
+    /* 9차-d (회장님 지시) — 이름 칩을 누르면 전신 실사 + 등급·능력·취향·성격 확대 팝업(🔍).
+       · 팝업은 비서실·전략실 카드와 같은 data-ck5zoom 위임 핸들러를 그대로 쓴다. */
+    return '<div class="vst-cell vst-crew"><span>💼 전담 비서 <i class="vst-go-i">🔍 칩을 누르면 전신</i></span><b>'
+      + '<span class="furn-chip chip-zoom" data-ck5zoom="sec:' + escAttr(sec.id) + '" role="button" tabindex="0"'
+      + ' title="' + escAttr(sec.nm) + ' 전신 사진 · 등급 · 능력 · 취향 보기">'
+      + esc(sec.nm) + ' · ' + esc(sec.role) + ' · ' + esc(sec.grade) + '급 <i class="chip-z">🔍</i></span>'
       + '</b></div>'
-      + '<div class="vst-cell vst-crew"><span>🎯 전략 고문 <i class="vst-go-i">' + adv.length + '명 · 스카우트 창에서</i></span><b>'
+      + '<div class="vst-cell vst-crew"><span>🎯 전략 고문 <i class="vst-go-i">' + adv.length + '명 · 🔍 칩을 누르면 전신</i></span><b>'
       + adv.map(function (a) {
-          return '<span class="furn-chip">' + esc(a.nm) + ' · ' + esc(a.field) + ' · ' + esc(a.grade) + '급</span>';
+          return '<span class="furn-chip chip-zoom" data-ck5zoom="adv:' + escAttr(a.id) + '" role="button" tabindex="0"'
+            + ' title="' + escAttr(a.nm) + ' 전신 사진 · 등급 · 능력 · 취향 보기">'
+            + esc(a.nm) + ' · ' + esc(a.field) + ' · ' + esc(a.grade) + '급 <i class="chip-z">🔍</i></span>';
         }).join(' ')
       + '</b></div>';
   }
@@ -17273,6 +17381,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var cap = document.getElementById('czCap'), info = document.getElementById('czInfo');
     var sheet = m.querySelector('.cz-s');
     var src = '', name = '', role = '', pers = '', taste = '', grade = '', body = '';
+    var tagHTML = '', capText = '';      /* 9차-e — AI 팀원 상세(레벨·기법·성향·일급·몸값) */
     if (kind === 'pb') {
       src = './assets/bank/pb-seoyeon-full-transparent.webp';
       name = '김서연'; role = '초코퀀트은행 수석 PB'; pers = '정중 · 분석 · 신뢰'; taste = '☕ 커피,📚 책,🌿 식물'; grade = 'S';
@@ -17287,6 +17396,32 @@ body{overscroll-behavior:none; touch-action:manipulation}
       body = '<ul style="margin:6px 0 0;padding-left:15px;line-height:1.6">'
         + MOTOR_DEALER.career.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>'
         + '<p style="margin-top:6px">🤝 친분도 <b>' + Math.round(dealerRel()) + '/100 · ' + esc(dealerTier().nm) + '</b> — ' + esc(dealerTier().note) + '</p>';
+    } else if (kind === 'crew') {
+      /* 👥 AI 팀원 — 회사 방문 카드의 이름 칩에서 열린다.
+         · 사진(초상화) · 전문 기법 · 성향 · 레벨 · 일급 · 몸값을 한 창에 보여 준다.
+         · 방문한 회사(6인 시드)면 서버에 공개된 그 팀원의 누적 손익·레벨도 함께. */
+      var cw = null;
+      CREW.forEach(function (x) { if (x.nm === id || x.k === id) cw = x; });
+      if (!cw) return;
+      var tend = CREW_TEND[cw.k] || 'bal';
+      var tendTxt = String(TEND_LABEL[tend] || '').replace(/^[^\s]+\s/, '');
+      var ctx = (window.__vstCtx || null), st = null;
+      try { st = (ctx && ctx.row) ? crewStatOf(ctx.row, cw.k) : null; } catch (e) { st = null; }
+      var mineP = personById(cw.k);
+      var lvC = (st && st.lv) ? hqNum(st.lv) : (mineP ? personLv(mineP) : 1);
+      var salC = (st && st.sal) ? hqNum(st.sal) : (mineP ? personSal(mineP) : Math.round(cw.pay * CREW_PAY_BASE));
+      var valC = mineP ? crewValue(cw.k) : Math.round(cw.price * (1 + 0.2 * (lvC - 1)));
+      src = crewFaceOf(cw.k) || crewFace(cw.k);
+      name = cw.nm; role = cw.skill;
+      tagHTML = '<span class="cz-vs">Lv.' + lvC + '</span>';
+      capText = cw.skill + ' · ' + tendTxt + ' · Lv.' + lvC;
+      body = '몸값 <span class="czv">' + hqUSD(valC) + '</span> · 일급 <span class="czv">' + hqUSD(salC) + '</span>/일<br>'
+        + '🎯 전문 기법 <span class="czv">' + esc(cw.skill) + '</span><br>'
+        + '🧭 성향 <span class="czv">' + esc(TEND_LABEL[tend] || '') + '</span><br>'
+        + '📊 베타 <span class="czv">' + hqNum(cw.beta).toFixed(2) + '</span> · 설계 운용 <span class="czv">' + hqUSD(cw.alloc) + '</span>'
+        + (st && st.pnl != null ? '<br>💰 ' + esc(ctx && ctx.nm ? ctx.nm : '') + ' 님 회사 누적 손익 <span class="czv">' + hqSigned(st.pnl) + '</span>' : '')
+        + (mineP ? '<br>⭐ 오늘 실적 <span class="czv">' + hqSigned(crewOneDay(cw)) + '</span> · 현재 운용 <span class="czv">' + hqUSD(crewAllocOf(cw)) + '</span>' : '')
+        + '<br><em style="color:#A8C2D8">💌 이 팀원을 내 회사로 스카우트하려면 위의 💌 스카우트 창을 쓰세요.</em>';
     } else if (kind === 'sec') {
       var s = secInfo(id);
       if (!s) return;
@@ -17307,8 +17442,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (!src) return;
     if (sheet) sheet.classList.add('full');
     if (img) { img.src = src; img.alt = name + ' 전신'; }
-    if (nm) nm.innerHTML = esc(name) + ' <span class="cz-g5">' + gradeBadge(grade) + '</span>';
-    if (cap) cap.textContent = role + ' · ' + pers + ' · 🎀 ' + taste;
+    if (nm) nm.innerHTML = esc(name) + ' <span class="cz-g5">' + (tagHTML || gradeBadge(grade)) + '</span>';
+    if (cap) cap.textContent = capText || (role + ' · ' + pers + ' · 🎀 ' + taste);
     if (info) info.innerHTML = body;
     m.classList.add('open');
     m.setAttribute('aria-hidden', 'false');
@@ -17707,6 +17842,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
     return g >= OFFICE_GRADE.salon ? 3 : (g >= OFFICE_GRADE.cyber ? 2 : 1);
   }
   function spAdvUnlock() { return !!SHOP.company && (adminMode() || myOfficeGrade() >= OFFICE_GRADE.wall || hqTotalNet() >= 120000); }
+  /* 🔓 9차 — 등급별 해금 통일: B·A·S는 '회사 설립'만 · SS(레전드)만 '회사 설립 + 월가 플로어' */
+  function isSSgrade(x) { return String((x && x.grade) || '') === 'SS'; }
   function spUnlockText() { return '🏢 회사 설립 + 🏙️ 월가 플로어 이상 사무실'; }
 
   /* ══ ⑤ 🛍️ 비서 전용 몰 · ⑥ 👑 대표 / 🧳 게스트 아이템 ════════════════════ */
@@ -18720,7 +18857,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var hit = rankOf(name), rank = hit ? (hit.i + 1) : '—';
     var buttons = [[5, '5%'], [10, '10%'], [25, '25%']].map(function (x) {
       var price = ck6Price(name, x[0]);
-      var dis = (pct + x[0] > 100);
+      var dis = (pct + x[0] > 100) || !hqCan('equity');   /* 9차 — 미창업은 지분·M&A 잠금 */
       return '<button type="button" class="ck6-eq-b" data-eq-buy="' + escAttr(name) + ':' + x[0] + '"'
         + (dis ? ' aria-disabled="true" disabled' : '') + ' title="지분 ' + x[1] + ' 매수 · ' + hqUSD(price) + '">'
         + x[1] + ' <b>' + hqUSD(price) + '</b></button>';
@@ -18728,7 +18865,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var maPrice = ck6Price(name, 51);
     var maBtn = (pct >= 51)
       ? '<button type="button" class="ck6-eq-ma on" disabled>🤝 자회사 · 지분 ' + pct + '%</button>'
-      : '<button type="button" class="ck6-eq-ma" data-eq-buy="' + escAttr(name) + ':' + (51 - pct) + '" title="51%까지 채워 자회사로 편입 · ' + hqUSD(maPrice) + '">🤝 51% 인수 <b>'
+      : '<button type="button" class="ck6-eq-ma" data-eq-buy="' + escAttr(name) + ':' + (51 - pct) + '"' + (!hqCan('equity') ? ' aria-disabled="true" disabled' : '') + ' title="51%까지 채워 자회사로 편입 · ' + hqUSD(maPrice) + '">🤝 51% 인수 <b>'
         + hqUSD(maPrice) + '</b></button>';
     return '<div class="ck6-eq"><div class="ck6-eq-h"><b>📈 지분 투자</b>'
       + '<i>기업가치 ' + hqUSD(val) + ' · 하루 수익 ' + hqUSD(day) + ' · 순위 ' + rank + '위</i></div>'
@@ -18781,8 +18918,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
         + '<span class="ck6-vh-b">'
         + '<button type="button" class="ck6-vh-go" data-vst-go="' + escAttr(nm) + '">🚪 방문</button>'
         + (hasCoRow
-            ? '<button type="button" class="ck6-vh-eq-b" data-eq-buy="' + escAttr(nm) + ':5">📈 5% ' + hqUSD(ck6Price(nm, 5)) + '</button>'
-              + (pct >= 51 ? '' : '<button type="button" class="ck6-vh-ma" data-eq-buy="' + escAttr(nm) + ':' + (51 - pct) + '">🤝 51%</button>')
+            ? '<button type="button" class="ck6-vh-eq-b" data-eq-buy="' + escAttr(nm) + ':5"' + (!hqCan('equity') ? ' aria-disabled="true" disabled title="🔒 회사 설립 필요"' : '') + '>📈 5% ' + hqUSD(ck6Price(nm, 5)) + '</button>'
+              + (pct >= 51 ? '' : '<button type="button" class="ck6-vh-ma" data-eq-buy="' + escAttr(nm) + ':' + (51 - pct) + '"' + (!hqCan('equity') ? ' aria-disabled="true" disabled title="🔒 회사 설립 필요"' : '') + '>🤝 51%</button>')
             : '<span class="ck6-vh-lock">🔒 회사 미설립 — 지분 없음</span>')
         + '</span></div>';
     }).join('');
@@ -19841,7 +19978,18 @@ body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-mar
 .hstaff-c.sp .hs-nm b{color:#FFE9B8}
 .hstaff-c.sp .hs-buff{color:#FFD98A}
 .hstaff-c.sp button{background:linear-gradient(180deg,#FFE9A8,#FFC45E);color:#1A1200}
-/* 🟣 8차+ — 등급이 카드 바탕으로도 구분된다: B/A = 기본 네이비 · S = 은은한 딥 퍼플 · SS = 골드
+/* 🟦 9차 — A급 = 은은한 딥 블루 (B 네이비 → A 블루 → S 퍼플 → SS 골드 4단계) */
+.hstaff-c.gA{border-color:rgba(120,182,255,.46);
+  background:linear-gradient(178deg,rgba(24,62,116,.62),rgba(16,38,72,.86) 58%,rgba(11,24,44,.92));
+  box-shadow:inset 0 0 0 1px rgba(96,164,255,.1),0 7px 18px -14px rgba(64,140,255,.85)}
+.hstaff-c.gA .hs-nm b{color:#EAF4FF}
+.hstaff-c.gA .hs-nm > span{color:#A9C6E8}
+.hstaff-c.gA i{color:#9FB6D0}
+.hstaff-c.gA .hs-buff{color:#BFF0D8}
+.hstaff-c.gA button{background:linear-gradient(180deg,#A8D3FF,#5E9EE8);color:#06131F}
+.hstaff-c.gA button[disabled]{background:#2C4058;color:#8AA2BC}
+.hstaff-c.gA.own{border-color:rgba(120,255,190,.6)}
+/* 🟣 8차+ — 등급이 카드 바탕으로도 구분된다: B = 기본 네이비 · A = 딥 블루 · S = 은은한 딥 퍼플 · SS = 골드
    (S급은 배지만 보라색이고 카드 바탕이 B/A와 같아 등급이 한눈에 안 보이던 문제 수정) */
 .hstaff-c.gS{border-color:rgba(178,142,255,.5);
   background:linear-gradient(178deg,rgba(78,56,148,.78),rgba(40,32,80,.9) 58%,rgba(24,22,48,.94));
