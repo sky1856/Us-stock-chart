@@ -1,0 +1,253 @@
+{
+  "generated": "2026-11-29",
+  "brand": "ChoKo QUANT MOTORS",
+  "set": "5차 안건 — 전시장·회장 전용 차고·차량 8종·전시장 점장",
+  "base_path": "assets/cars/",
+  "backgrounds": [
+    {
+      "path": "assets/cars/showroom-bg.webp",
+      "size": [
+        1600,
+        900
+      ],
+      "bytes": 149214,
+      "mode": "RGB",
+      "id": "showroom",
+      "label_ko": "초코퀀트 모터스 전시장"
+    },
+    {
+      "path": "assets/cars/garage-bg.webp",
+      "size": [
+        1600,
+        900
+      ],
+      "bytes": 145354,
+      "mode": "RGB",
+      "id": "garage",
+      "label_ko": "회장 전용 차고"
+    }
+  ],
+  "cars": [
+    {
+      "path": "assets/cars/car-1.webp",
+      "size": [
+        640,
+        360
+      ],
+      "bytes": 25762,
+      "mode": "RGB",
+      "id": "car-1",
+      "label_ko": "국산 프리미엄 세단",
+      "label_en": "Korean premium flagship sedan (black)",
+      "cut": {
+        "path": "assets/cars/car-1-cut.webp",
+        "size": [
+          900,
+          338
+        ],
+        "bytes": 56178,
+        "mode": "RGBA"
+      }
+    },
+    {
+      "path": "assets/cars/car-2.webp",
+      "size": [
+        640,
+        360
+      ],
+      "bytes": 28980,
+      "mode": "RGB",
+      "id": "car-2",
+      "label_ko": "플래그십 럭셔리 SUV",
+      "label_en": "Full-size flagship luxury SUV",
+      "cut": {
+        "path": "assets/cars/car-2-cut.webp",
+        "size": [
+          900,
+          386
+        ],
+        "bytes": 75046,
+        "mode": "RGBA"
+      }
+    },
+    {
+      "path": "assets/cars/car-3.webp",
+      "size": [
+        640,
+        360
+      ],
+      "bytes": 22270,
+      "mode": "RGB",
+      "id": "car-3",
+      "label_ko": "전기 퍼포먼스 GT",
+      "label_en": "Electric performance GT (ice blue)",
+      "cut": {
+        "path": "assets/cars/car-3-cut.webp",
+        "size": [
+          900,
+          330
+        ],
+        "bytes": 54310,
+        "mode": "RGBA"
+      }
+    },
+    {
+      "path": "assets/cars/car-4.webp",
+      "size": [
+        640,
+        360
+      ],
+      "bytes": 20566,
+      "mode": "RGB",
+      "id": "car-4",
+      "label_ko": "독일 하이엔드 스포츠 쿠페",
+      "label_en": "German high-end sports coupe (GT silver)",
+      "cut": {
+        "path": "assets/cars/car-4-cut.webp",
+        "size": [
+          900,
+          325
+        ],
+        "bytes": 51344,
+        "mode": "RGBA"
+      }
+    },
+    {
+      "path": "assets/cars/car-5.webp",
+      "size": [
+        640,
+        360
+      ],
+      "bytes": 25732,
+      "mode": "RGB",
+      "id": "car-5",
+      "label_ko": "이탈리안 미드십 슈퍼카",
+      "label_en": "Italian mid-engine supercar (rosso red)",
+      "cut": {
+        "path": "assets/cars/car-5-cut.webp",
+        "size": [
+          900,
+          272
+        ],
+        "bytes": 53072,
+        "mode": "RGBA"
+      }
+    },
+    {
+      "path": "assets/cars/car-6.webp",
+      "size": [
+        640,
+        360
+      ],
+      "bytes": 23614,
+      "mode": "RGB",
+      "id": "car-6",
+      "label_ko": "V12 플래그십 하이퍼카",
+      "label_en": "V12 flagship hypercar (matte black / gold)",
+      "cut": {
+        "path": "assets/cars/car-6-cut.webp",
+        "size": [
+          900,
+          247
+        ],
+        "bytes": 57078,
+        "mode": "RGBA"
+      }
+    },
+    {
+      "path": "assets/cars/car-7.webp",
+      "size": [
+        640,
+        360
+      ],
+      "bytes": 23186,
+      "mode": "RGB",
+      "id": "car-7",
+      "label_ko": "브리티시 울트라 럭셔리 세단",
+      "label_en": "British ultra-luxury sedan (two-tone)",
+      "cut": {
+        "path": "assets/cars/car-7-cut.webp",
+        "size": [
+          900,
+          331
+        ],
+        "bytes": 58286,
+        "mode": "RGBA"
+      }
+    },
+    {
+      "path": "assets/cars/car-8.webp",
+      "size": [
+        640,
+        360
+      ],
+      "bytes": 27278,
+      "mode": "RGB",
+      "id": "car-8",
+      "label_ko": "한정판 하이퍼 로드스터",
+      "label_en": "Limited hyper roadster (carbon blue)",
+      "cut": {
+        "path": "assets/cars/car-8-cut.webp",
+        "size": [
+          900,
+          254
+        ],
+        "bytes": 68182,
+        "mode": "RGBA"
+      }
+    }
+  ],
+  "dealer": {
+    "name_ko": "김도현 점장",
+    "role_ko": "초코퀀트 모터스 전시장 점장(수석 딜러)",
+    "label_en": "Showroom Manager · Senior Dealer",
+    "portrait": {
+      "path": "assets/cars/dealer-256.webp",
+      "size": [
+        256,
+        256
+      ],
+      "bytes": 9308,
+      "mode": "RGB"
+    },
+    "full_transparent": {
+      "path": "assets/cars/dealer-full-transparent.webp",
+      "size": [
+        420,
+        1384
+      ],
+      "bytes": 69178,
+      "mode": "RGBA"
+    },
+    "full": {
+      "path": "assets/cars/dealer-full.webp",
+      "size": [
+        420,
+        760
+      ],
+      "bytes": 13528,
+      "mode": "RGB"
+    }
+  },
+  "src_note": "원본 PNG는 _src/ (1672×941, 점장 1086×1448)",
+  "demo": {
+    "showroom": {
+      "path": "assets/cars/_demo-showroom.png",
+      "size": [
+        1600,
+        900
+      ],
+      "bytes": 1386933,
+      "mode": "RGB"
+    },
+    "garage": {
+      "path": "assets/cars/_demo-garage.png",
+      "size": [
+        1600,
+        900
+      ],
+      "bytes": 1413964,
+      "mode": "RGB"
+    }
+  }
+}

@@ -1,0 +1,140 @@
+{
+  "generated": "2026-11-29",
+  "brand": "ChoKo QUANT",
+  "set": "5th-round special legend advisors (10 homage characters)",
+  "base_path": "assets/sp-adv/",
+  "portraits": [
+    {
+      "id": "sp-adv-1",
+      "role_ko": "오마하의 가치 현인",
+      "label": "The Value Sage of Omaha",
+      "gender": "M",
+      "face_256": "assets/sp-adv/sp-adv-1-256.webp",
+      "face_512": "assets/sp-adv/sp-adv-1-512.webp"
+    },
+    {
+      "id": "sp-adv-2",
+      "role_ko": "텐배거 성장주 마스터",
+      "label": "Ten-Bagger Growth Master",
+      "gender": "M",
+      "face_256": "assets/sp-adv/sp-adv-2-256.webp",
+      "face_512": "assets/sp-adv/sp-adv-2-512.webp"
+    },
+    {
+      "id": "sp-adv-3",
+      "role_ko": "올웨더 매크로 거장",
+      "label": "All-Weather Macro Master",
+      "gender": "M",
+      "face_256": "assets/sp-adv/sp-adv-3-256.webp",
+      "face_512": "assets/sp-adv/sp-adv-3-512.webp"
+    },
+    {
+      "id": "sp-adv-4",
+      "role_ko": "수리 퀀트의 제왕",
+      "label": "Sovereign of Quant",
+      "gender": "M",
+      "face_256": "assets/sp-adv/sp-adv-4-256.webp",
+      "face_512": "assets/sp-adv/sp-adv-4-512.webp"
+    },
+    {
+      "id": "sp-adv-5",
+      "role_ko": "AI 혁신 성장 여왕",
+      "label": "Queen of Innovation Growth",
+      "gender": "F",
+      "face_256": "assets/sp-adv/sp-adv-5-256.webp",
+      "face_512": "assets/sp-adv/sp-adv-5-512.webp"
+    },
+    {
+      "id": "sp-adv-6",
+      "role_ko": "다학제 역발상 현인",
+      "label": "Multidisciplinary Contrarian Sage",
+      "gender": "M",
+      "face_256": "assets/sp-adv/sp-adv-6-256.webp",
+      "face_512": "assets/sp-adv/sp-adv-6-512.webp"
+    },
+    {
+      "id": "sp-adv-7",
+      "role_ko": "추세 피라미딩 전설",
+      "label": "Legend of Trend Pyramiding",
+      "gender": "M",
+      "face_256": "assets/sp-adv/sp-adv-7-256.webp",
+      "face_512": "assets/sp-adv/sp-adv-7-512.webp"
+    },
+    {
+      "id": "sp-adv-8",
+      "role_ko": "글로벌 매크로 승부사",
+      "label": "Global Macro Gambler",
+      "gender": "M",
+      "face_256": "assets/sp-adv/sp-adv-8-256.webp",
+      "face_512": "assets/sp-adv/sp-adv-8-512.webp"
+    },
+    {
+      "id": "sp-adv-9",
+      "role_ko": "유동성 집중 베팅 천재",
+      "label": "Liquidity Concentration Genius",
+      "gender": "M",
+      "face_256": "assets/sp-adv/sp-adv-9-256.webp",
+      "face_512": "assets/sp-adv/sp-adv-9-512.webp"
+    },
+    {
+      "id": "sp-adv-10",
+      "role_ko": "안전마진 가치투자의 아버지",
+      "label": "Father of Margin-of-Safety Investing",
+      "gender": "M",
+      "face_256": "assets/sp-adv/sp-adv-10-256.webp",
+      "face_512": "assets/sp-adv/sp-adv-10-512.webp"
+    }
+  ],
+  "fullbody": [
+    {
+      "id": "sp-adv-1",
+      "standing_dark": "assets/sp-adv/sp-adv-1-full.webp",
+      "standing_transparent": "assets/sp-adv/sp-adv-1-full-transparent.webp"
+    },
+    {
+      "id": "sp-adv-2",
+      "standing_dark": "assets/sp-adv/sp-adv-2-full.webp",
+      "standing_transparent": "assets/sp-adv/sp-adv-2-full-transparent.webp"
+    },
+    {
+      "id": "sp-adv-3",
+      "standing_dark": "assets/sp-adv/sp-adv-3-full.webp",
+      "standing_transparent": "assets/sp-adv/sp-adv-3-full-transparent.webp"
+    },
+    {
+      "id": "sp-adv-4",
+      "standing_dark": "assets/sp-adv/sp-adv-4-full.webp",
+      "standing_transparent": "assets/sp-adv/sp-adv-4-full-transparent.webp"
+    },
+    {
+      "id": "sp-adv-5",
+      "standing_dark": "assets/sp-adv/sp-adv-5-full.webp",
+      "standing_transparent": "assets/sp-adv/sp-adv-5-full-transparent.webp"
+    },
+    {
+      "id": "sp-adv-6",
+      "standing_dark": "assets/sp-adv/sp-adv-6-full.webp",
+      "standing_transparent": "assets/sp-adv/sp-adv-6-full-transparent.webp"
+    },
+    {
+      "id": "sp-adv-7",
+      "standing_dark": "assets/sp-adv/sp-adv-7-full.webp",
+      "standing_transparent": "assets/sp-adv/sp-adv-7-full-transparent.webp"
+    },
+    {
+      "id": "sp-adv-8",
+      "standing_dark": "assets/sp-adv/sp-adv-8-full.webp",
+      "standing_transparent": "assets/sp-adv/sp-adv-8-full-transparent.webp"
+    },
+    {
+      "id": "sp-adv-9",
+      "standing_dark": "assets/sp-adv/sp-adv-9-full.webp",
+      "standing_transparent": "assets/sp-adv/sp-adv-9-full-transparent.webp"
+    },
+    {
+      "id": "sp-adv-10",
+      "standing_dark": "assets/sp-adv/sp-adv-10-full.webp",
+      "standing_transparent": "assets/sp-adv/sp-adv-10-full-transparent.webp"
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "generated": "2026-11-29",
+  "brand": "ChoKo QUANT",
+  "set": "5th-round special secretaries (6: 3 female + 3 male)",
+  "base_path": "assets/sp-sec/",
+  "portraits": [
+    {
+      "id": "sp-sec-f1",
+      "role_ko": "로열 수석 비서실장",
+      "label": "Royal Chief of Staff",
+      "gender": "F",
+      "face_256": "assets/sp-sec/sp-sec-f1-256.webp",
+      "face_512": "assets/sp-sec/sp-sec-f1-512.webp"
+    },
+    {
+      "id": "sp-sec-f2",
+      "role_ko": "럭셔리 패밀리오피스 총괄 비서",
+      "label": "Luxury Family Office Head Secretary",
+      "gender": "F",
+      "face_256": "assets/sp-sec/sp-sec-f2-256.webp",
+      "face_512": "assets/sp-sec/sp-sec-f2-512.webp"
+    },
+    {
+      "id": "sp-sec-f3",
+      "role_ko": "글로벌 M&A 전담 비서",
+      "label": "Global M&A Dedicated Secretary",
+      "gender": "F",
+      "face_256": "assets/sp-sec/sp-sec-f3-256.webp",
+      "face_512": "assets/sp-sec/sp-sec-f3-512.webp"
+    },
+    {
+      "id": "sp-sec-m1",
+      "role_ko": "황실 집사 스타일 수석 실장",
+      "label": "Royal-Butler Style Chief Steward",
+      "gender": "M",
+      "face_256": "assets/sp-sec/sp-sec-m1-256.webp",
+      "face_512": "assets/sp-sec/sp-sec-m1-512.webp"
+    },
+    {
+      "id": "sp-sec-m2",
+      "role_ko": "하이엔드 퀀트 비서실장",
+      "label": "High-End Quant Secretariat Chief",
+      "gender": "M",
+      "face_256": "assets/sp-sec/sp-sec-m2-256.webp",
+      "face_512": "assets/sp-sec/sp-sec-m2-512.webp"
+    },
+    {
+      "id": "sp-sec-m3",
+      "role_ko": "시크 VIP 컨시어지",
+      "label": "Chic VIP Concierge",
+      "gender": "M",
+      "face_256": "assets/sp-sec/sp-sec-m3-256.webp",
+      "face_512": "assets/sp-sec/sp-sec-m3-512.webp"
+    }
+  ],
+  "fullbody": [
+    {
+      "id": "sp-sec-f1",
+      "standing_dark": "assets/sp-sec/sp-sec-f1-full.webp",
+      "standing_transparent": "assets/sp-sec/sp-sec-f1-full-transparent.webp"
+    },
+    {
+      "id": "sp-sec-f2",
+      "standing_dark": "assets/sp-sec/sp-sec-f2-full.webp",
+      "standing_transparent": "assets/sp-sec/sp-sec-f2-full-transparent.webp"
+    },
+    {
+      "id": "sp-sec-f3",
+      "standing_dark": "assets/sp-sec/sp-sec-f3-full.webp",
+      "standing_transparent": "assets/sp-sec/sp-sec-f3-full-transparent.webp"
+    },
+    {
+      "id": "sp-sec-m1",
+      "standing_dark": "assets/sp-sec/sp-sec-m1-full.webp",
+      "standing_transparent": "assets/sp-sec/sp-sec-m1-full-transparent.webp"
+    },
+    {
+      "id": "sp-sec-m2",
+      "standing_dark": "assets/sp-sec/sp-sec-m2-full.webp",
+      "standing_transparent": "assets/sp-sec/sp-sec-m2-full-transparent.webp"
+    },
+    {
+      "id": "sp-sec-m3",
+      "standing_dark": "assets/sp-sec/sp-sec-m3-full.webp",
+      "standing_transparent": "assets/sp-sec/sp-sec-m3-full-transparent.webp"
+    }
+  ]
+}
