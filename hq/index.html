@@ -326,6 +326,8 @@ body:not(.mode3d) .chat{padding-bottom:14px}
 .vst-shot img{width:100%; height:100%; object-fit:cover; display:block}
 .vst-shot .vst-ov{position:absolute; inset:auto 0 0 0; padding:18px 12px 9px; display:flex; align-items:flex-end; gap:8px;
   background:linear-gradient(180deg, rgba(4,10,18,0), rgba(4,10,18,.92)); z-index:3}
+/* 🖼️ 15차 — 사진 안 오버레이 → 사진 아래 별도 칸(배경에는 인물만) */
+.vst-who-bar{display:flex;align-items:center;gap:8px}
 /* 🧍 회사 방문 히어로 오른쪽 전신 — 사무실 배경 위에 서 있는 대표 (현재 착장) */
 .vst-hero-wrap{position:absolute; right:4px; bottom:0; top:0; width:42%; max-width:190px; z-index:2;
   display:flex; align-items:flex-end; justify-content:flex-end; pointer-events:none}
@@ -337,7 +339,6 @@ body:not(.mode3d) .chat{padding-bottom:14px}
   filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
 .vst-hero .hs-acc svg{display:block; width:100%; height:auto}
 @media (max-width:430px){
-  .vst-shot .vst-ov{padding-right:44%}
   .vst-who b{max-width:100%}
 }
 .vst-av{flex:0 0 54px; width:54px; height:54px; border-radius:14px; overflow:hidden; border:1px solid rgba(146,190,255,.4); background:#0a1524}
@@ -4193,7 +4194,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <span class="shop-bd" data-wbreak></span>
       <div class="shop-me">
         <div class="shop-me-prev holo-mini" id="shopPrev"></div>
-        <div class="shop-me-who"><b data-shop-me="look">내 캐릭터</b><span data-shop-me="note">👀 입어보기로 구매 전에 미리 입어볼 수 있습니다</span></div>
+        <div class="shop-me-who"><b data-shop-me="look">내 캐릭터</b><span data-shop-me="note">✨ 착용해보기로 구매 전에 미리 착용해 볼 수 있습니다</span></div>
         <button class="hq-mini" type="button" data-try-reset="1" hidden>↩️ 원래대로</button>
       </div>
 
@@ -4236,7 +4237,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
         <div class="furn-zone-h">💼 비서실용 <em>비서 친분도 보너스</em></div><div data-furn-zone="sec" class="furn-grid"></div>
         <div class="furn-zone-h">🎯 전략실용 <em>고문 수익 버프</em></div><div data-furn-zone="adv" class="furn-grid"></div></div>
 
-      <div class="hq-sec">🛍️ 비서 전용 몰 <em>정장 · 원피스 · 시계 · 가방 · 소품 19종(여성 신상 5종 포함) — 입히면 스타일 배지 + 수익 버프 · 👗 입어보기</em></div>
+      <div class="hq-sec">🛍️ 비서 전용 몰 <em>정장 · 원피스 · 시계 · 가방 · 소품 19종(여성 신상 5종 포함) — 착용하면 스타일 배지 + 수익 버프 · ✨ 착용해보기</em></div>
       <div data-ck5-shop="mall"></div>
 
       <div class="hq-sec">👑 대표 전용 아이템 <em>하이엔드 시계 · 비스포크 수트 · 전용 집무실 — 대표 이상만 구매·장착</em></div>
@@ -6236,8 +6237,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (lab) lab.textContent = lookLabel(lk, meModel.sex === 'f' ? 'f' : 'm') + (TRY ? ' · 미리 착용 중' : '');
     var note = document.querySelector('#shopModal [data-shop-me="note"]');
     if (note) note.textContent = TRY
-      ? '구매 전 미리 입어보는 중입니다 — 구매하면 내 옷이 됩니다'
-      : '👀 입어보기로 구매 전에 미리 입어볼 수 있습니다';
+      ? '착용 전 미리보기 중입니다 — 구매하면 내 것이 됩니다'
+      : '✨ 착용해보기로 구매 전에 미리 착용해 볼 수 있습니다';
     var rb = document.querySelector('#shopModal [data-try-reset]');
     if (rb) rb.hidden = !TRY;
   }
@@ -6250,7 +6251,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     meTrying = k;
     afterCustomize();
     paintShop();
-    hqToast('👀 ' + outfitLabel(l, meModel.sex === 'f' ? 'f' : 'm') + ' 미리 착용 — 구매하면 내 옷이 됩니다 (' + hqUSD(l.price) + ')', 'ok');
+    hqToast('✨ ' + outfitLabel(l, meModel.sex === 'f' ? 'f' : 'm') + ' 착용 전 미리보기 — 구매하면 내 옷이 됩니다 (' + hqUSD(l.price) + ')', 'ok');
   }
   /* 🕶️ 액세서리 입어보기 — 의상은 그대로 */
   function shopTryAcc(k) {
@@ -6262,7 +6263,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     meAccTrying = k;
     afterCustomize();
     paintShop();
-    hqToast('👀 ' + a.label + ' 미리 착용 — 구매하면 내 아이템이 됩니다 (' + hqUSD(a.price) + ')', 'ok');
+    hqToast('✨ ' + a.label + ' 착용 전 미리보기 — 구매하면 내 아이템이 됩니다 (' + hqUSD(a.price) + ')', 'ok');
   }
   /* ✨ 세트 입어보기 — 포함된 의상 + 대표 액세서리를 한 번에 */
   function shopTrySet(k) {
@@ -6275,7 +6276,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     meTrying = st.fit; meAccTrying = st.accs[0] || '';
     afterCustomize();
     paintShop();
-    hqToast('👀 ' + st.label + ' 미리 착용 — ' + st.note + ' (' + hqUSD(st.price) + ')', 'ok');
+    hqToast('✨ ' + st.label + ' 착용 전 미리보기 — ' + st.note + ' (' + hqUSD(st.price) + ')', 'ok');
   }
   function shopTryReset() {
     if (!TRY) return;
@@ -6295,9 +6296,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
       act = '<button type="button" class="shop-b owned" data-fit="' + l.k + '" aria-pressed="false">입기</button>';
     } else if (own) {                            /* 🛍️ 상점 — 구매 전용: 보유 중 */
       act = '<button type="button" class="shop-b owned" aria-disabled="true">보유 중</button>';
-    } else {                                     /* 👀 입어보기 + 구매 */
+    } else {                                     /* ✨ 착용해보기 + 구매 */
       act = '<button type="button" class="shop-b try' + (TRY && meTrying === l.k ? ' on' : '') + '" data-try="' + l.k
-          + '">👀 입어보기</button>'
+          + '">✨ 착용해보기</button>'
         + '<button type="button" class="shop-b buy" data-buy="' + l.k + '">' + hqUSD(l.price) + ' 구매</button>';
     }
     return '<div class="shop-c' + (own ? ' owned' : ' locked') + (TRY && meTrying === l.k ? ' trying' : '') + '" data-look="' + l.k + '">'
@@ -6317,7 +6318,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     } else if (own) {
       act = '<span class="acc-b owned">보유 중</span>';
     } else {
-      act = '<button type="button" class="acc-b try" data-acctry="' + a.k + '">👀</button>'
+      act = '<button type="button" class="acc-b try" data-acctry="' + a.k + '">✨ 착용</button>'
         + '<button type="button" class="acc-b buy" data-accbuy="' + a.k + '">' + hqUSD(a.price) + '</button>';
     }
     return '<div class="acc-c' + (own ? ' owned' : ' locked') + (on ? ' on' : '') + '">'
@@ -6341,7 +6342,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '<i class="set-note">' + st.note + '</i>'
       + '<span class="set-p">' + hqUSD(st.price) + '<em>단품 ' + hqUSD(full) + '</em></span>'
       + (own ? '<span class="set-b owned">보유 중</span>'
-        : '<button type="button" class="set-b try" data-settry="' + st.k + '">👀 세트 입어보기</button>'
+        : '<button type="button" class="set-b try" data-settry="' + st.k + '">✨ 세트 착용해보기</button>'
           + '<button type="button" class="set-b buy" data-setbuy="' + st.k + '">세트 구매</button>')
       + '</div>';
   }
@@ -10785,14 +10786,14 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '<div class="wrd-k"><span>지금 입은 옷</span><b>' + outfitLabel(outfitOf(look.fit), sexKey) + '</b></div>'
       + '<p class="wrd-note">상대가 공개한 착장만 보입니다 · 상대 보유 목록 전체는 공개되지 않습니다.</p>'
       + '</div></div>'
-      + '<div class="hq-sec">👀 내가 없는 의상 <em>' + mineMissing.length + '벌 · 입어보기 / 바로 구매</em></div>'
+      + '<div class="hq-sec">✨ 내가 없는 의상 <em>' + mineMissing.length + '벌 · 착용해보기 / 바로 구매</em></div>'
       + (mineMissing.length ? '<div class="shop-grid wrd-grid">' + mineMissing.map(function (o) {
           return '<div class="shop-c">'
             + '<span class="shop-ph"><img alt="" src="' + (ASSETS[(GUEST_PHOTOS[sexKey] || GUEST_PHOTOS.m)[o.k]] || '') + '"></span>'
             + '<span class="shop-nm">' + o.em + ' ' + outfitLabel(o, sexKey) + '</span>'
             + '<span class="shop-tag">' + hqUSD(o.price) + '</span>'
             + '<span class="ck6-cha-b">✨ 매력 +' + hqNum(o.cha) + '</span>'
-            + '<button type="button" class="shop-b try" data-try="' + o.k + '">👀 입어보기</button>'
+            + '<button type="button" class="shop-b try" data-try="' + o.k + '">✨ 착용해보기</button>'
             + '<button type="button" class="shop-b buy" data-buy="' + o.k + '">🛍️ 나도 사기</button></div>';
         }).join('') + '</div>'
         : '<div class="gb-empty">이미 모든 의상을 보유하고 있습니다 👑</div>');
@@ -15533,8 +15534,10 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '<button type="button" class="vip-back" data-vip-back="1">← 은행으로</button>'
       + '<span class="vip-bar-t">💼 VIP 라운지 · 김서연 수석 PB 1:1 전담 상담</span></div>'
       + '<div class="vip-hero" style="background-image:url(&quot;./assets/bank/bank-vip-lounge.webp&quot;)">'
-      + '<div class="vip-hero-tag"><b>💼 초코퀀트은행 VIP 라운지</b><i>김서연 수석 PB · 1:1 전담 상담</i></div>'
       + '<img class="vip-pb" alt="김서연 수석 PB 전신" data-ck5zoom="pb:김서연" src="./assets/bank/pb-seoyeon-full-transparent.webp">'
+      + '</div>'
+      + '<div class="stage-below vip-below">'
+      + '<div class="vip-hero-tag"><b>💼 초코퀀트은행 VIP 라운지</b><i>김서연 수석 PB · 1:1 전담 상담</i></div>'
       + '<span class="vip-hero-chip"><span class="vip-av"><img alt="김서연 수석 PB" data-vip-av src=""></span>'
       + '<span class="vip-chip-nm"><b>김서연 <em>수석 PB</em></b><u>취향 ☕ 커피 · 📚 책 · 🌿 식물</u></span>'
       + '<i>VIP 라운지 전담 · 1:1 상담</i>'
@@ -16040,11 +16043,11 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var orders = (st.orders || []);
     host.innerHTML =
       '<div class="secroom-bg" style="background-image:url(\'' + SEC_IMG + 'sec-office-bg.webp\')">'
-      + '<div class="secroom-stage"><img alt="' + esc(s.nm) + ' 전신" data-ck5zoom="sec:' + s.id + '" src="' + secFull(s.id) + '"></div>'
+      + '<div class="secroom-stage"><img alt="' + esc(s.nm) + ' 전신" data-ck5zoom="sec:' + s.id + '" src="' + secFull(s.id) + '"></div></div>'
       + '<div class="secroom-plate"><b>' + esc(s.nm) + ' ' + gradeBadge(secGrade(s)) + '</b><span>' + esc(s.role) + ' · 성격 ' + esc(s.pers) + '</span>'
       + '<span style="color:#FFB0C0">❤️ 충성심 ' + secLoyal() + '% ' + loyalWord(secLoyal()) + (staffLoyFire(secLoyal()) ? ' · 🔥 이직 유력' : '') + '</span>'
       + (s.buff ? '<span style="color:#FFD98A">🌟 고유 버프 ' + esc(secBuffText(s)) + '</span>' : '')
-      + '<p>' + esc(secLine()) + '</p></div></div>'
+      + '<p>' + esc(secLine()) + '</p></div>'
       + '<div class="pb-rel" style="margin-top:8px"><b>💼 친분도 ' + Math.round(st.rel) + '/100</b>'
       + '<span class="pb-rel-g"><i style="width:' + Math.max(2, st.rel) + '%"></i></span>'
       + '<span>' + esc(s.abil) + ' · 취향 ' + esc(s.taste) + '</span></div>'
@@ -16054,7 +16057,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + ck5OwnStripHTML(['mall'], '👗 보유 의상·소품')
       + '<p class="m5-note" data-ck5-buff>📈 비서 · 아이템 버프 — 수익 +' + ck5Profit() + '% · 충성 +' + ck5Loyal() + '%</p>'
       + '<div class="quote-b"><button type="button" class="alt" data-gift-open="sec:' + esc(s.nm) + ':' + esc(s.taste) + '">🎁 선물 주기</button>'
-      + '<button type="button" class="alt" data-fit-open="mall:' + (SEC_MALL[0] ? SEC_MALL[0].k : '') + '">👗 피팅룸</button>'
+      + '<button type="button" class="alt" data-fit-open="mall:' + (SEC_MALL[0] ? SEC_MALL[0].k : '') + '">✨ 착용해보기</button>'
       + '<button type="button" class="ghost" data-room-open="shop">🛍️ 비서 전용 몰</button>'
       + '<button type="button" class="ghost" data-sec-replace="1">🔁 비서 교체</button>'
       + '<button type="button" class="ghost" data-sec-fire="1">계약 종료</button></div>'
@@ -16448,22 +16451,30 @@ body{overscroll-behavior:none; touch-action:manipulation}
     }
     if (advSel >= list.length) advSel = 0;
     var figs = list.map(function (a, i) {
-      return '<button type="button" class="adv-fig' + (i === advSel ? ' on' : '') + '" data-adv-fig="' + i + '" style="left:' + advSeat(i) + '%" title="' + esc(a.nm + ' · ' + a.role) + '">'
-        + '<img alt="' + esc(a.nm) + '" src="' + advFull(a.id) + '"><span>' + esc(a.nm)
-        + (advGrade(a) === 'SS' || advGrade(a) === 'S' ? ' ' + gradeBadge(advGrade(a)) : '') + '</span></button>';
+      return '<button type="button" class="adv-fig' + (i === advSel ? ' on' : '') + '" data-adv-fig="' + i + '" style="left:' + advSeat(i) + '%"'
+        + ' title="' + esc(a.nm + ' · ' + a.role) + '" aria-label="' + esc(a.nm + ' · ' + a.role + ' 선택') + '">'
+        + '<img alt="' + esc(a.nm) + '" src="' + advFull(a.id) + '"></button>';
+    }).join('');
+    /* 🖼️ 15차 — 이름·등급은 배경 위가 아니라 배경 아래 카드에서 보여 준다(인물끼리 겹치지 않게) */
+    var picks = list.map(function (a, i) {
+      return '<button type="button" class="adv-card' + (i === advSel ? ' on' : '') + '" data-adv-fig="' + i + '"'
+        + ' aria-pressed="' + (i === advSel ? 'true' : 'false') + '">'
+        + '<b>' + esc(a.nm) + ' ' + gradeBadge(advGrade(a)) + '</b>'
+        + '<i>' + esc(a.role) + '</i></button>';
     }).join('');
     var a = list[advSel];
     var rel = hqNum(advState().rel[a.nm]);
     var fur = ROOM_ADV.filter(function (f) { return advRoomHave(f.k); }).map(function (f) { return '<span>' + f.em + ' ' + f.nm + '</span>'; }).join('');
     host.innerHTML =
-      '<div class="advroom-bg" style="background-image:url(\'' + ADV_IMG + 'adv-room-bg.webp\')"><div class="adv-stage">' + figs + '</div>'
+      '<div class="advroom-bg" style="background-image:url(\'' + ADV_IMG + 'adv-room-bg.webp\')"><div class="adv-stage">' + figs + '</div></div>'
+      + '<div class="adv-pick">' + picks + '</div>'
       + '<div class="secroom-plate"><b>' + esc(a.nm) + ' ' + gradeBadge(advGrade(a)) + '</b><span>' + esc(a.role) + ' · ' + esc(a.field) + ' · ' + esc(a.pers) + '</span>'
-      + '<p>고유 버프 ' + esc(advBuffText(a)) + ' · 친분도 ' + Math.round(rel) + '/100 · ❤️ 충성심 ' + advLoyal(a.id) + '% ' + loyalWord(advLoyal(a.id)) + (staffLoyFire(advLoyal(a.id)) ? ' · 🔥 이직 유력' : '') + ' · 취향 ' + esc(a.taste) + '</p></div></div>'
+      + '<p>고유 버프 ' + esc(advBuffText(a)) + ' · 친분도 ' + Math.round(rel) + '/100 · ❤️ 충성심 ' + advLoyal(a.id) + '% ' + loyalWord(advLoyal(a.id)) + (staffLoyFire(advLoyal(a.id)) ? ' · 🔥 이직 유력' : '') + ' · 취향 ' + esc(a.taste) + '</p></div>'
       + loyBarHTML(advLoyal(a.id), { label: '❤️ 충성심', note: '선물·격려·성과금으로 관리' })
       + loyalManageHTML('adv', a.id, a.taste)
       + '<div class="quote-b"><button type="button" class="alt" data-ck5zoom="adv:' + a.id + '">🔍 전신 · 상세</button>'
       + '<button type="button" class="alt" data-gift-open="adv:' + esc(a.nm) + ':' + esc(a.taste) + '">🎁 선물</button>'
-      + '<button type="button" class="alt" data-fit-open="advroom:' + (ROOM_ADV[0] ? ROOM_ADV[0].k : '') + '">👗 소품 피팅</button>'
+      + '<button type="button" class="alt" data-fit-open="advroom:' + (ROOM_ADV[0] ? ROOM_ADV[0].k : '') + '">✨ 착용해보기</button>'
       + '<button type="button" class="ghost" data-adv-fire="' + a.id + '">계약 종료</button>'
       + '<button type="button" class="ghost" data-room-open="shop">＋ 고문 더 영입 (' + list.length + '/' + advCap() + ')</button></div>'
       + (fur ? '<div class="roomfurn-strip">' + fur + '</div>' : '')
@@ -18075,11 +18086,13 @@ body{overscroll-behavior:none; touch-action:manipulation}
     host.innerHTML =
       '<div class="m5-wrap">'
       + '<div class="m5-hero" style="background-image:url(\'' + CK5_IMG.cars + 'showroom-bg.webp\')">'
-      + '<div class="m5-hero-tag"><b>🏎️ 초코퀀트 모터스 전시장</b><i>오션뷰 전시장 · 점장과 함께 차량을 고릅니다</i></div>'
       + '<div class="m5-hero-scene">'
       + '<img class="m5-hero-car" data-ck6car="hero" alt="' + escAttr(q.c.nm) + ' 전시 차량" src="' + CK5_IMG.cars + q.c.id + '-cut.webp" style="filter:' + q.col.fx + '">'
       + '<img class="m5-dealer" alt="전시장 수석 점장 김도현" data-ck5zoom="dealer:' + escAttr(MOTOR_DEALER.nm) + '" src="' + CK5_IMG.cars + 'dealer-full-transparent.webp">'
       + '</div>'
+      + '</div>'
+      + '<div class="stage-below m5-hero-cap">'
+      + '<div class="m5-hero-tag"><b>🏎️ 초코퀀트 모터스 전시장</b><i>오션뷰 전시장 · 점장과 함께 차량을 고릅니다</i></div>'
       + '<span class="m5-hero-chip">🏎️ ' + esc(q.c.nm) + ' · ' + esc(q.col.nm) + ' · ' + esc(q.tr.nm) + '</span>'
       + '</div>'
       + motorDealerPlateHTML(true)
@@ -18090,9 +18103,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '<div class="m5-cars">' + carsHTML + '</div>'
       + '<div class="m5-sec">🎨 외장 컬러 · ⚙️ 휠/트림 · 🧾 패키지<em>선택에 따라 가격·스펙이 바뀝니다</em></div>'
       + '<div class="m5-stage" style="background-image:url(\'' + CK5_IMG.cars + 'showroom-bg.webp\')">'
-      + '<div class="m5-stage-h"><b>' + esc(q.c.nm) + '</b><span>' + sp.hp + '마력 · 0-100 ' + sp.zero + 's · ' + q.c.top + 'km/h</span></div>'
       + '<img data-ck6car="stage" alt="' + escAttr(q.c.nm) + ' 견적 미리보기" src="' + CK5_IMG.cars + q.c.id + '-cut.webp" style="filter:' + q.col.fx + '">'
       + '</div>'
+      + '<div class="stage-below m5-stage-cap"><b>' + esc(q.c.nm) + '</b><span>' + sp.hp + '마력 · 0-100 ' + sp.zero + 's · ' + q.c.top + 'km/h</span></div>'
       + '<div class="m5-swatches">' + swatches + '</div>'
       + '<div class="m5-opts">' + trims + pkgBtn + '</div>'
       + curOpt
@@ -18640,7 +18653,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function ck5Pct(v) { v = Math.round(hqNum(v) * 10) / 10; return (v > 0 ? '+' : (v < 0 ? '−' : '')) + Math.abs(v) + '%'; }
   function ck5TryBlock(it) {
     if (!it) return '상품을 찾을 수 없습니다';
-    if (!mySec()) return '비서 고용 후 입어볼 수 있습니다';
+    if (!mySec()) return '비서 고용 후 착용해 볼 수 있습니다';
     var sex = it.sex || 'u';
     if (sex !== 'u' && sex !== ck5SecSex()) return (sex === 'f' ? '여성 비서 전용' : '남성 비서 전용');
     return '';
@@ -18670,7 +18683,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function ck5TryText(k) {
     var pv = ck5TryPreview(k);
     if (!pv) return '';
-    return '👗 미리보기 · ' + (pv.dProfit ? '수익 ' + ck5Pct(pv.dProfit) : '수익 변동 없음')
+    return '✨ 착용 전 미리보기 · ' + (pv.dProfit ? '수익 ' + ck5Pct(pv.dProfit) : '수익 변동 없음')
       + ' · 친분 ' + (pv.dRel > 0 ? '+' : '') + pv.dRel + (pv.dLoyal ? ' · 충성 ' + ck5Pct(pv.dLoyal) : '');
   }
   function ck5TryItem(k, id) {
@@ -18679,7 +18692,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (!it) return;
     var block = ck5TryBlock(it);
     if (block) {
-      hqToast('👗 ' + it.nm + ' — ' + block + (mySec() ? ' (' + mySec().nm + ' 님은 ' + (ck5SecSex() === 'f' ? '여성' : '남성') + ' 비서입니다)' : ''), 'warn');
+      hqToast('✨ ' + it.nm + ' — ' + block + (mySec() ? ' (' + mySec().nm + ' 님은 ' + (ck5SecSex() === 'f' ? '여성' : '남성') + ' 비서입니다)' : ''), 'warn');
       return;
     }
     var same = CK5_TRY && CK5_TRY.id === id;
@@ -18687,9 +18700,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
     try { paintShop(); } catch (e) {}
     try { paintSecRoom(); } catch (e) {}
     try { ck5ItemRefresh(); } catch (e) {}
-    if (same) { hqToast('👗 입어보기 종료 — 착용 상태는 그대로입니다', 'ok'); return; }
+    if (same) { hqToast('✨ 착용해제 — 기존 착용 상태는 그대로입니다', 'ok'); return; }
     var pv = ck5TryPreview(k);
-    hqToast('👗 ' + mySec().nm + ' 님께 ' + it.nm + ' 을(를) 입혀 봤습니다 — 수익 ' + ck5Pct(pv.dProfit)
+    hqToast('✨ ' + mySec().nm + ' 님께 ' + it.nm + ' 을(를) 착용해 봤습니다 — 수익 ' + ck5Pct(pv.dProfit)
       + ' · 친분 ' + (pv.dRel > 0 ? '+' : '') + pv.dRel
       + (pv.dLoyal ? ' · 충성 ' + ck5Pct(pv.dLoyal) : '')
       + (pv.replaced ? ' (' + pv.replaced.nm + ' 대체)' : '') + ' · 구매하면 실제 적용됩니다', 'ok', 'mall');
@@ -18762,7 +18775,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var w = document.getElementById('fitWho'), wn = document.getElementById('fitWhoNm');
     var ii = document.getElementById('fitItemImg'), ie = document.getElementById('fitItemEm'), inn = document.getElementById('fitItemNm');
     var title = document.getElementById('fitTitle'), sub = document.getElementById('fitSub');
-    if (title) title.textContent = '👗 피팅룸';
+    if (title) title.textContent = '✨ 피팅룸';
     if (sub) sub.textContent = (FIT.kind === 'mall' ? '🛍️ 비서 전용 몰' : (FIT.kind === 'secroom' ? '🪴 비서실 소품' : '🪴 전략실 소품'))
       + ' · ' + (idx + 1) + '/' + list.length;
     if (w) { w.src = who ? who.img : ''; w.alt = who ? who.nm : ''; }
@@ -18795,8 +18808,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var hint = document.getElementById('fitHint');
     if (hint) {
       hint.innerHTML = (FIT.kind === 'mall')
-        ? (ck5TryBlock(st.it) ? '🚫 ' + esc(ck5TryBlock(st.it)) + ' — 지금 전담 비서(' + esc(mySec() ? mySec().nm : '미고용') + ')에게는 입혀 볼 수 없습니다.'
-          : '👗 왼쪽이 내 비서 전신, 오른쪽이 입혀 볼 아이템입니다 · 구매하면 스타일 배지와 위 버프가 실제로 적용됩니다.')
+        ? (ck5TryBlock(st.it) ? '🚫 ' + esc(ck5TryBlock(st.it)) + ' — 지금 전담 비서(' + esc(mySec() ? mySec().nm : '미고용') + ')에게는 착용해 볼 수 없습니다.'
+          : '✨ 왼쪽이 내 비서 전신, 오른쪽이 착용해 볼 아이템입니다 · 구매하면 스타일 배지와 위 버프가 실제로 적용됩니다.')
         : '🪴 소품을 배치하면 위 버프가 실제로 적용됩니다 · ‹ › 로 다른 소품도 미리 볼 수 있습니다.';
     }
     m.classList.add('open');
@@ -18848,12 +18861,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
       var tryChip = '';
       if (CK5_TRY) {
         var pv = ck5TryPreview('mall');
-        if (pv) tryChip = '<span class="ck5-trychip">👗 미리보기 ' + esc(pv.it.nm) + ' · 수익 ' + ck5Pct(pv.dProfit)
+        if (pv) tryChip = '<span class="ck5-trychip">✨ 착용 전 미리보기 ' + esc(pv.it.nm) + ' · 수익 ' + ck5Pct(pv.dProfit)
           + ' · 친분 ' + (pv.dRel > 0 ? '+' : '') + pv.dRel
-          + ' <button type="button" data-ck5try="mall:' + esc(pv.it.k) + '" aria-label="미리보기 해제">✕</button></span>';
+          + ' <button type="button" data-ck5try="mall:' + esc(pv.it.k) + '" aria-label="착용해제">✕</button></span>';
       }
-      if (!s) return '<span>👗 비서 고용 후 입힐 수 있습니다</span>';
-      if (!out.length) return '<span>👗 아직 입힌 의상이 없습니다 — 아래 몰에서 골라 주세요</span>' + tryChip;
+      if (!s) return '<span>👗 비서 고용 후 착용시킬 수 있습니다</span>';
+      if (!out.length) return '<span>👗 아직 착용한 아이템이 없습니다 — 아래 몰에서 골라 주세요</span>' + tryChip;
       out.push('<span>💼 ' + esc(s.nm) + ' 스타일 적용 중</span>');
       if (tryChip) out.push(tryChip);
     }
@@ -18896,7 +18909,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     try { paintMotors(); } catch (e) {}
     try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
     try { ck5ItemRefresh(); } catch (e) {}
-    hqToast('🛍️ ' + it.nm + ' 구매 완료 — ' + hqUSD(price) + (k === 'mall' ? ' · 비서에게 입히면 스타일 배지가 붙습니다' : ' · 장착할 수 있습니다'), 'ok');
+    hqToast('🛍️ ' + it.nm + ' 구매 완료 — ' + hqUSD(price) + (k === 'mall' ? ' · 비서가 착용하면 스타일 배지가 붙습니다' : ' · 장착할 수 있습니다'), 'ok');
   }
   function ck5Wear(k, id) {
     var it = ck5Info(k, id), s = ck5Set(k);
@@ -18907,7 +18920,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       var sec = mySec();
       if (!sec) { hqToast('👗 전담 비서를 먼저 고용해 주세요 — 상점의 💼 전담 비서', 'warn'); return; }
       if (it.sex && it.sex !== 'u' && it.sex !== sec.sex) {
-        hqToast('👗 ' + sec.nm + ' 님(' + (sec.sex === 'f' ? '여성' : '남성') + ')에게는 이 아이템을 입힐 수 없습니다', 'warn'); return;
+        hqToast('👗 ' + sec.nm + ' 님(' + (sec.sex === 'f' ? '여성' : '남성') + ')에게는 이 아이템을 착용시킬 수 없습니다', 'warn'); return;
       }
     }
     var slot = it.slot || 'acc';
@@ -18970,7 +18983,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var kind = it.kind || '아이템';
     if (k === 'ceo') return '대표 전용 ' + kind + '입니다. 장착하면 팀 수익과 충성이 함께 오르고 매력이 붙습니다. 매력은 스카우트 점수·이적료 할인·대출 한도·팀 충성 방어에 반영됩니다.';
     if (k === 'guest') return it.rank + ' 직급 이상이면 살 수 있는 ' + kind + '입니다. 장착하면 팀 충성과 매력이 오르고, 내 캐릭터의 품격으로 표시됩니다.';
-    return '전담 비서에게 입히는 ' + kind + '입니다. 장착하면 비서 친분도와 비서 수익 버프가 오르고, 비서실 전신 사진에 스타일 배지가 붙습니다.';
+    return '전담 비서에게 착용시키는 ' + kind + '입니다. 장착하면 비서 친분도와 비서 수익 버프가 오르고, 비서실 전신 사진에 스타일 배지가 붙습니다.';
   }
   var ck5ZoomKey = '';
   /* 클릭 확대 팝업 — 실사 512 사진 + 품목명·가격·해금조건·버프/매력·설명 + 구매/장착 */
@@ -19014,7 +19027,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (acts) {
       var tryBtn = (k === 'mall')
         ? '<button type="button" class="try' + (CK5_TRY && CK5_TRY.id === id ? ' on' : '') + '" data-ck5try="' + k + ':' + id + '">'
-          + (CK5_TRY && CK5_TRY.id === id ? '👗 미리보기 해제' : '👗 입어보기') + '</button>' : '';
+          + (CK5_TRY && CK5_TRY.id === id ? '✨ 착용해제' : '✨ 착용해보기') + '</button>' : '';
       if (own) {
         acts.innerHTML = '<button type="button" class="wear" data-ck5wear="' + k + ':' + id + '">' + (worn ? '장착 해제' : '지금 장착') + '</button>'
           + tryBtn
@@ -19032,15 +19045,15 @@ body{overscroll-behavior:none; touch-action:manipulation}
       var blk = (k === 'mall') ? ck5TryBlock(it) : '';
       var pv2 = (k === 'mall' && CK5_TRY && CK5_TRY.id === id) ? ck5TryPreview(k) : null;
       hint.innerHTML = (k === 'mall' && blk)
-        ? '🚫 ' + esc(blk) + ' — 지금 전담 비서(' + esc(mySec() ? mySec().nm : '미고용') + ')에게는 입혀 볼 수 없습니다.'
+        ? '🚫 ' + esc(blk) + ' — 지금 전담 비서(' + esc(mySec() ? mySec().nm : '미고용') + ')에게는 착용해 볼 수 없습니다.'
         : (pv2
-          ? '👗 <b>미리보기 중</b> — ' + esc(pv2.it.nm) + '을(를) 입히면 <b>수익 ' + ck5Pct(pv2.dProfit) + ' · 친분 '
+          ? '✨ <b>착용 전 미리보기</b> — ' + esc(pv2.it.nm) + '을(를) 착용하면 <b>수익 ' + ck5Pct(pv2.dProfit) + ' · 친분 '
             + (pv2.dRel > 0 ? '+' : '') + pv2.dRel + (pv2.dLoyal ? ' · 충성 ' + ck5Pct(pv2.dLoyal) : '') + '</b>'
             + (pv2.replaced ? ' (' + esc(pv2.replaced.nm) + ' 대체)' : '') + ' · 구매하면 실제 적용됩니다.'
           : (own
             ? (worn ? '✅ 지금 장착 중 — 효과가 적용되고 있습니다. 다시 누르면 해제됩니다.'
                     : '✅ 보유 중 — <b>지금 장착</b>을 누르면 효과가 바로 적용됩니다.')
-            : (k === 'mall' ? '👗 <b>입어보기</b>로 구매 전에 내 비서에게 미리 입혀 보고 예상 버프를 확인하세요 — 구매 후 장착하면 스타일 배지·버프가 적용됩니다.'
+            : (k === 'mall' ? '✨ <b>착용해보기</b>로 구매 전에 비서가 착용한 모습과 예상 버프를 미리 확인하세요 — 구매 후 장착하면 스타일 배지·버프가 적용됩니다.'
                             : '💡 구매하면 바로 장착할 수 있습니다 · 잔액에서 차감됩니다.')));
     }
     m.classList.add('open');
@@ -19097,7 +19110,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
                   + (!hqCan(k === 'mall' ? 'secItem' : (k === 'ceo' ? 'ceo' : 'guest')) ? '🔒 회사 설립 후 해금' : (gate ? '🔒 해금 필요' : (lack ? '잔액 부족' : '구매'))) + '</button>')
             + (k === 'mall'
                 ? '<button type="button" class="m5-try' + (CK5_TRY && CK5_TRY.id === it.k ? ' on' : '') + '" data-ck5try="' + k + ':' + it.k + '"'
-                  + (ck5TryBlock(it) ? ' data-try-blocked="1"' : '') + '>👗 입어보기</button>'
+                  + (ck5TryBlock(it) ? ' data-try-blocked="1"' : '') + '>✨ 착용해보기</button>'
                 : '')
             + '</div>';
         }).join('') + '</div>';
@@ -19108,7 +19121,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       var k = el.getAttribute('data-ck5-shop');
       if (k === 'mall') {
         var sec = mySec();
-        el.innerHTML = '<div class="m5-note">' + (sec ? '👗 지금 <b>' + esc(sec.nm) + '</b> 님(' + (sec.sex === 'f' ? '여성' : '남성') + ')에게 입힐 수 있는 의상·소품입니다.' : '👗 전담 비서를 고용하면 의상·소품을 입힐 수 있습니다.')
+        el.innerHTML = '<div class="m5-note">' + (sec ? '👗 지금 <b>' + esc(sec.nm) + '</b> 님(' + (sec.sex === 'f' ? '여성' : '남성') + ')에게 착용시킬 수 있는 의상·소품입니다.' : '👗 전담 비서를 고용하면 의상·소품을 착용시킬 수 있습니다.')
           + ' 성별에 맞는 의상만 착용되며, 장착하면 <b>스타일 배지 + 수익 버프</b>가 붙습니다.</div>' + ck5ItemsHTML('mall');
       } else if (k === 'ceo') {
         el.innerHTML = '<div class="m5-note">👑 <b>대표 이상</b>만 구매·장착 · 하이엔드 시계 · 비스포크 수트 · 전용 집무실 아이템 — 장착하면 팀 수익·충성이 함께 오릅니다.</div>' + ck5ItemsHTML('ceo');
@@ -20028,10 +20041,10 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <img id="vstShot" alt="방문한 회사 사무실">
       <div class="vst-hero-wrap" id="vstHero" hidden></div>
       <button class="vst-x" id="vstClose" type="button" aria-label="닫기">✕</button>
-      <div class="vst-ov">
-        <span class="vst-av"><img id="vstAv" alt=""></span>
-        <span class="vst-who"><b id="vstName">—</b><span id="vstSub"></span><i id="vstTier"></i></span>
-      </div>
+    </div>
+    <div class="vst-who-bar stage-below">
+      <span class="vst-av"><img id="vstAv" alt=""></span>
+      <span class="vst-who"><b id="vstName">—</b><span id="vstSub"></span><i id="vstTier"></i></span>
     </div>
     <div class="vst-grid" id="vstCells"></div>
     <div class="vst-scout" id="vstScout" hidden></div>
@@ -20206,9 +20219,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
 <!-- ── 👗 피팅룸 — 인물 전신 실사 + 의상 실사 + 장착 시 버프 변화 ─────────── -->
 <div class="pinm fitm" id="fitModal" aria-hidden="true">
-  <div class="iz-s fit-s" role="dialog" aria-modal="true" aria-label="피팅룸 — 입어보기 미리보기">
+  <div class="iz-s fit-s" role="dialog" aria-modal="true" aria-label="피팅룸 — 착용 전 미리보기">
     <button class="iz-x" id="fitX" type="button" aria-label="닫기">✕</button>
-    <div class="fit-h"><b id="fitTitle">👗 피팅룸</b><em id="fitSub">입어보기 — 구매 전 미리보기</em></div>
+    <div class="fit-h"><b id="fitTitle">✨ 피팅룸</b><em id="fitSub">착용 전 미리보기 — 구매 전에 미리 봅니다</em></div>
     <div class="fit-stage">
       <div class="fit-who"><img id="fitWho" alt=""><span id="fitWhoNm">—</span></div>
       <div class="fit-plus" aria-hidden="true">＋</div>
@@ -20369,10 +20382,32 @@ body{overscroll-behavior:none; touch-action:manipulation}
    ('사진을 눌러도 전신 팝업이 안 나온다'의 진짜 원인 중 하나). 사진 자체만 클릭을 받게 뺘준다. */
 .secroom-stage img[data-ck5zoom]{pointer-events:auto;cursor:zoom-in}
 .secroom-stage img{max-height:100%;max-width:74%;object-fit:contain;filter:drop-shadow(0 8px 18px rgba(0,0,0,.5))}
-.secroom-plate{position:absolute;left:8px;right:8px;bottom:8px;background:linear-gradient(180deg,rgba(6,16,28,.2),rgba(6,16,28,.88));border-radius:10px;padding:7px 9px}
+/* 🖼️ 2026-11-30 15차 — 스테이지 하단 분리
+   배경 실사 위에는 인물(·차량)만 세우고, 이름·등급 배지·설명란은 배경 밖
+   바로 아래 별도 칸으로 내린다(전략실·비서실·VIP 라운지·모터스·회사 방문 공통). */
+.stage-below{position:relative;margin-top:8px;border-radius:12px;padding:8px 10px;
+  background:linear-gradient(180deg,rgba(14,28,46,.95),rgba(7,16,28,.97));
+  border:1px solid rgba(150,200,255,.3);box-shadow:0 10px 22px -20px #000}
+.secroom-plate{margin-top:8px;border-radius:12px;padding:8px 10px;
+  background:linear-gradient(180deg,rgba(14,28,46,.95),rgba(7,16,28,.97));border:1px solid rgba(150,200,255,.3)}
 .secroom-plate b{font-size:12.5px;color:#fff}
 .secroom-plate span{font-size:9.5px;color:#A8C2D8;margin-left:5px}
-.secroom-plate p{margin:3px 0 0;font-size:10.5px;color:#DFF0FF;line-height:1.4}
+.secroom-plate p{margin:3px 0 0;font-size:10.5px;color:#DFF0FF;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
+/* 전략실 — 고문별 선택 카드(이름·등급·역할) 줄 */
+.adv-pick{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.adv-card{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;
+  text-align:left;font:inherit;cursor:pointer;border:1px solid rgba(150,200,255,.24);border-radius:11px;
+  padding:6px 8px;background:rgba(14,28,44,.72)}
+.adv-card b{display:flex;align-items:center;gap:4px;font-size:11px;color:#EAF6FF;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.adv-card i{font-style:normal;font-size:9px;color:#9FBAD6;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.adv-card.on{border-color:rgba(255,217,138,.72);background:linear-gradient(180deg,rgba(58,44,14,.82),rgba(18,26,40,.9))}
+.adv-card.on b{color:#FFE9BE}
+/* 모터스 — 히어로·스테이지 아래 캡션 칸 */
+.m5-hero-cap{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.m5-stage-cap{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.m5-stage-cap b{font-size:11px;color:#fff}
+.m5-stage-cap span{font-size:9.4px;color:#BBD6EA}
+.vip-below .vip-hero-tag{margin-bottom:2px}
 .sec-up{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 @media(max-width:520px){.sec-up{grid-template-columns:1fr}}
 .sec-upc{border:1px solid rgba(150,200,255,.22);border-radius:10px;padding:7px 8px;background:rgba(14,28,44,.7);font-size:10px;color:#BBD6EA;display:flex;flex-direction:column;gap:3px}
@@ -20383,11 +20418,10 @@ body{overscroll-behavior:none; touch-action:manipulation}
 /* 전략실 */
 .advroom-bg{position:relative;border-radius:14px;overflow:hidden;background-size:cover;background-position:center 45%;min-height:250px;border:1px solid rgba(190,170,255,.28)}
 .adv-stage{position:absolute;inset:0}
-.adv-fig{position:absolute;bottom:0;transform:translateX(-50%);height:88%;max-width:40%;cursor:pointer;border:none;background:none;padding:0}
+.adv-fig{position:absolute;bottom:0;transform:translateX(-50%);height:92%;max-width:40%;cursor:pointer;border:none;background:none;padding:0}
 .adv-fig img{height:100%;max-width:100%;object-fit:contain;filter:drop-shadow(0 8px 16px rgba(0,0,0,.55))}
 .adv-fig.on img{filter:drop-shadow(0 0 14px rgba(255,217,138,.85))}
-.adv-fig span .g5{font-size:7.6px;padding:0 4px;letter-spacing:0}
-.adv-fig span{position:absolute;left:50%;transform:translateX(-50%);top:6px;white-space:nowrap;font-size:9.5px;color:#EAF6FF;background:rgba(6,16,28,.72);border-radius:999px;padding:1px 7px;display:inline-flex;align-items:center;gap:3px;border:1px solid rgba(150,200,255,.3)}
+/* 이름 칩은 2026-11-30 15차에 배경 밖(아래 .adv-pick 카드)으로 이동 — 배경 위에는 인물만 */
 .adv-slot{position:absolute;bottom:6px;font-size:9px;color:#7E94A8;border:1px dashed rgba(150,200,255,.25);border-radius:10px;padding:8px 10px}
 .adv-none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;font-size:11px;color:#A8C2D8;text-align:center;padding:14px}
 .hr-c{border:1px solid rgba(255,217,138,.4);border-radius:12px;padding:9px 10px;background:linear-gradient(180deg,rgba(46,38,14,.75),rgba(26,22,10,.8));font-size:10.5px;color:#F1E4C4}
@@ -20488,15 +20522,16 @@ body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-mar
 .m5-hero::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(4,10,18,.05) 40%,rgba(4,10,18,.72) 100%);pointer-events:none}
 .m5-hero-scene{position:absolute;inset:0;z-index:1}
 .m5-hero-car{position:absolute;left:2%;bottom:13%;width:56%;max-width:540px;filter:drop-shadow(0 12px 20px rgba(0,0,0,.6))}
-.m5-hero-chip{position:absolute;left:9px;top:44px;z-index:3;font-size:9.6px;font-weight:800;color:#FFE9B8;
+.m5-hero-chip{position:relative;display:inline-flex;align-items:center;gap:4px;margin-top:6px;max-width:100%;
+  font-size:9.6px;font-weight:800;color:#FFE9B8;line-height:1.3;white-space:normal;overflow-wrap:anywhere;
   background:rgba(6,16,28,.78);border:1px solid rgba(255,217,138,.45);border-radius:999px;padding:3px 9px;max-width:64%;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .m5-dealer{position:absolute;right:1%;bottom:0;height:94%;max-width:33%;object-fit:contain;
   filter:drop-shadow(0 10px 22px rgba(0,0,0,.62));z-index:1}
-.m5-hero-tag{position:absolute;left:9px;top:9px;z-index:2;display:flex;flex-direction:column;gap:3px;max-width:52%}
-.m5-hero-tag b{font-size:12px;color:#fff;letter-spacing:-.01em;text-shadow:0 2px 8px rgba(0,0,0,.7)}
-.m5-hero-tag i{font-style:normal;font-size:9.2px;color:#BBD6EA;text-shadow:0 1px 6px rgba(0,0,0,.8)}
-.m5-plate.m5-plate-below{position:relative;left:auto;right:auto;bottom:auto;margin-top:-16px;z-index:3;background:linear-gradient(180deg,rgba(10,22,36,.96),rgba(6,16,28,.98))}
+.m5-hero-tag{position:relative;display:flex;flex-direction:column;gap:2px;max-width:100%}
+.m5-hero-tag b{font-size:12px;color:#fff;letter-spacing:-.01em}
+.m5-hero-tag i{font-style:normal;font-size:9.2px;color:#BBD6EA}
+.m5-plate.m5-plate-below{position:relative;left:auto;right:auto;bottom:auto;margin-top:8px;z-index:3;background:linear-gradient(180deg,rgba(10,22,36,.96),rgba(6,16,28,.98))}
 .m5-plate{position:absolute;left:9px;right:9px;bottom:9px;z-index:2;background:linear-gradient(180deg,rgba(6,16,28,.5),rgba(6,16,28,.92));
   border:1px solid rgba(146,190,255,.26);border-radius:12px;padding:8px 10px}
 .m5-plate b{font-size:12.5px;color:#fff}
@@ -21112,16 +21147,16 @@ body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-mar
   background:#0A1420 center/cover no-repeat;box-shadow:0 18px 40px -30px #000 inset;margin-bottom:7px}
 .vip-hero::after{content:'';position:absolute;inset:0;pointer-events:none;
   background:linear-gradient(180deg,rgba(4,10,18,.05) 38%,rgba(4,10,18,.72) 100%)}
-.vip-hero-tag{position:absolute;left:10px;top:9px;z-index:3;display:flex;flex-direction:column;gap:3px;max-width:56%}
-.vip-hero-tag b{font-size:12.5px;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.75)}
-.vip-hero-tag i{font-style:normal;font-size:9.2px;color:#CFE9FF;text-shadow:0 1px 6px rgba(0,0,0,.85)}
+.vip-hero-tag{position:relative;display:flex;flex-direction:column;gap:2px;max-width:100%}
+.vip-hero-tag b{font-size:12.5px;color:#fff}
+.vip-hero-tag i{font-style:normal;font-size:9.4px;color:#CFE9FF}
 .vip-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 6px}
 .vip-bar-t{font-size:9.4px;color:#9FC2DC}
 .vip-pb{position:absolute;right:2%;bottom:0;height:96%;max-width:46%;object-fit:contain;z-index:2;cursor:zoom-in;
   filter:drop-shadow(0 12px 24px rgba(0,0,0,.66)) drop-shadow(0 0 18px rgba(120,190,255,.22))}
-.vip-hero-chip{position:absolute;left:10px;bottom:9px;z-index:3;display:flex;align-items:center;gap:7px;
-  padding:5px 10px 5px 5px;border-radius:999px;max-width:calc(100% - 20px);
-  background:rgba(6,16,28,.8);border:1px solid rgba(255,217,138,.4)}
+.vip-hero-chip{position:relative;display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:6px;
+  padding:5px 10px 5px 5px;border-radius:14px;max-width:100%;
+  background:rgba(6,16,28,.72);border:1px solid rgba(255,217,138,.4)}
 .vip-hero-chip .vip-av{width:30px;height:30px}
 .vip-hero-chip b{font-size:11.5px;color:#fff;white-space:nowrap}
 .vip-hero-chip b em{font-style:normal;font-size:9px;color:#FFD98A;margin-left:2px}
@@ -21135,7 +21170,6 @@ body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-mar
 @media(max-width:520px){
   .vip-hero{min-height:290px}
   .vip-pb{height:96%;right:2%;max-width:56%}
-  .vip-hero-chip i{display:none}
 }
 
 /* P1-3 — 내 사무실 헤더: 좁은 화면에서 제목/부제/회사명/버튼이 뭉개지지 않게 */
