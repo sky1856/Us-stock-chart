@@ -3154,7 +3154,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     measure();
   }, { passive: true });
   window.addEventListener('orientationchange', function () {
-    /* 키보드로 높이만 줄어 폭·높이 비율이 뒤집혀도 orientationchange가 올 수 있다 → 폭이 바뀍을 때만 다시 잰다 */
+    /* 키보드로 높이만 줄어 폭·높이 비율이 뒤집혀도 orientationchange가 올 수 있다 → 폭이 바뀔 때만 다시 잰다 */
     setTimeout(function () {
       var vw = vpW();
       if (Math.abs(vw - W) > 2) { syncW(); lock(window.innerHeight); }
