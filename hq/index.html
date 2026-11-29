@@ -14693,6 +14693,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
   }
   function insSettle() {
     var st = insState(), today = ck4Today(), msgs = [];
+    if (st.day === today) return [];          /* 하루 1회 — 은행 정산·접속 정산이 겹쳐도 중복 지급 없음 */
+    st.day = today;
     var loanRate = bankLoanRateNow();
     st.act.slice().forEach(function (a) {
       /* ── 위기일 이자 대납 (이자 방패) ── */
@@ -16135,6 +16137,10 @@ body{overscroll-behavior:none; touch-action:manipulation}
     }, 5600);
   }
   setTimeout(function () { try { secRiskAlert(); } catch (e) {} }, 5200);
+  /* 보험 만기·위기 판정은 '오늘 은행 정산을 이미 마친 상태'로 접속해도 하루 1회 돌아야 한다 */
+  setTimeout(function () {
+    try { if (insState().act.length) { insSettle(); shopSave(); } } catch (e) {}
+  }, 1500);
 
   /* ══ QA·디버그용 노출 ════════════════════════════════════════════════════ */
   try {
