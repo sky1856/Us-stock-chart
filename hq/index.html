@@ -15395,7 +15395,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '<div class="vip-hero-tag"><b>💼 초코퀀트은행 VIP 라운지</b><i>김서연 수석 PB · 1:1 전담 상담</i></div>'
       + '<img class="vip-pb" alt="김서연 수석 PB 전신" data-ck5zoom="pb:김서연" src="./assets/bank/pb-seoyeon-full-transparent.webp">'
       + '<span class="vip-hero-chip"><span class="vip-av"><img alt="김서연 수석 PB" data-vip-av src=""></span>'
-      + '<b>김서연 <em>수석 PB</em></b><i>VIP 라운지 전담 · 1:1 상담</i></span>'
+      + '<span class="vip-chip-nm"><b>김서연 <em>수석 PB</em></b><u>취향 ☕ 커피 · 📚 책 · 🌿 식물</u></span>'
+      + '<i>VIP 라운지 전담 · 1:1 상담</i>'
+      + '<button type="button" class="vip-gift" data-gift-open="pb:김서연:☕ 커피,📚 책,🌿 식물" title="PB에게 선물 전달 — 취향 ☕ 커피 · 📚 책 · 🌿 식물">🎁 선물</button></span>'
       + '</div>'
       + '<div data-vip-rel></div>'
       + '<div class="ins-h">💼 맞춤 견적 <em>내 자산·대출·팀원·시장을 보고 PB가 설계</em></div>'
@@ -15406,9 +15408,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '<div class="pb-log" id="vipLog"></div>'
       + '<div class="pb-q" id="vipQs" data-vip-qs></div>'
       + '<div class="pb-ask"><input type="text" id="vipQIn" maxlength="120" autocomplete="off" placeholder="대출·예금·보험·세금·파산… 김서연 PB에게 물어보세요" aria-label="김서연 PB에게 질문">'
-      + '<button type="button" data-vip-send="1" title="질문 (Enter)">질문</button></div>'
-      + '<div class="hq-sec" style="margin-top:10px">🎁 PB에게 선물 <em>취향 = ☕ 커피 · 📚 책 · 🌿 식물</em></div>'
-      + '<div class="quote-b"><button type="button" class="alt" data-gift-open="pb:김서연:☕ 커피,📚 책,🌿 식물">🎁 선물 전달</button></div>';
+      + '<button type="button" data-vip-send="1" title="질문 (Enter)">질문</button></div>';
   }
   function paintVip() {
     var host = document.querySelector('#bankModal [data-vip-view]');
@@ -20349,6 +20349,12 @@ body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-mar
 .vip-hero-chip b{font-size:11.5px;color:#fff;white-space:nowrap}
 .vip-hero-chip b em{font-style:normal;font-size:9px;color:#FFD98A;margin-left:2px}
 .vip-hero-chip i{font-style:normal;font-size:8.8px;color:#9FC2DC;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vip-hero-chip .vip-chip-nm{display:flex;flex-direction:column;gap:1px;min-width:0}
+.vip-hero-chip .vip-chip-nm u{font-style:normal;text-decoration:none;font-size:8.4px;font-weight:700;color:#FFD98A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vip-hero-chip .vip-gift{margin-left:auto;flex:0 0 auto;font:inherit;font-size:10.5px;font-weight:800;color:#1B1204;cursor:pointer;white-space:nowrap;
+  padding:5px 10px;border-radius:999px;border:1px solid rgba(246,205,122,.85);background:linear-gradient(180deg,#FFE7B0,#F6CD7A)}
+.vip-hero-chip .vip-gift:hover{filter:brightness(1.06)}
+.vip-hero-chip .vip-gift:active{transform:translateY(1px)}
 @media(max-width:520px){
   .vip-hero{min-height:290px}
   .vip-pb{height:96%;right:2%;max-width:56%}
