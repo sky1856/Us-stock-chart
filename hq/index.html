@@ -17422,7 +17422,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
         + '<br><em style="color:#A8C2D8">VIP 라운지에서 예금·대출·보험·세금·파산 상담을 1:1로 도와드립니다.</em>';
     } else if (kind === 'dealer') {
       src = CK5_IMG.cars + 'dealer-full.webp';
-      name = MOTOR_DEALER.nm; role = MOTOR_DEALER.role; pers = MOTOR_DEALER.pers; taste = MOTOR_DEALER.taste; grade = 'S';
+      /* 2026-11-29 — 점장은 등급(S급) 배지를 쓰지 않는다 */
+      name = MOTOR_DEALER.nm; role = MOTOR_DEALER.role; pers = MOTOR_DEALER.pers; taste = MOTOR_DEALER.taste; grade = '';
       body = '<ul style="margin:6px 0 0;padding-left:15px;line-height:1.6">'
         + MOTOR_DEALER.career.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>'
         + '<p style="margin-top:6px">🤝 친분도 <b>' + Math.round(dealerRel()) + '/100 · ' + esc(dealerTier().nm) + '</b> — ' + esc(dealerTier().note) + '</p>';
@@ -17472,7 +17473,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (!src) return;
     if (sheet) sheet.classList.add('full');
     if (img) { img.src = src; img.alt = name + ' 전신'; }
-    if (nm) nm.innerHTML = esc(name) + ' <span class="cz-g5">' + (tagHTML || gradeBadge(grade)) + '</span>';
+    /* 등급 배지가 없는 인물(모터스 점장)은 이름만 — 빈 배지·기본 'B급' 폴백을 붙이지 않는다 */
+    var badgeHTML = tagHTML || (grade ? gradeBadge(grade) : '');
+    if (nm) nm.innerHTML = esc(name) + (badgeHTML ? ' <span class="cz-g5">' + badgeHTML + '</span>' : '');
     if (cap) cap.textContent = capText || (role + ' · ' + pers + ' · 🎀 ' + taste);
     if (info) info.innerHTML = body;
     m.classList.add('open');
@@ -17494,7 +17497,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '<div class="m5-plate-act">'
       + '<button type="button" data-gift-open="dealer:' + escAttr(MOTOR_DEALER.nm) + ':' + escAttr(MOTOR_DEALER.taste) + '">🎁 선물</button>'
       + '<button type="button" class="cy" data-ck5zoom="dealer:' + escAttr(MOTOR_DEALER.nm) + '">🔍 전신</button>'
-      + '<button type="button" class="cy" data-motor-resume="1">📄 이력서</button>'
+      + '<button type="button" class="cy" data-motor-resume="1">📄 프로필</button>'
       + '<button type="button" class="cy" data-motor-focus="1">💬 상담</button></div></div>';
   }
   function motorResumeHTML() {
