@@ -1,0 +1,226 @@
+{
+  "generated": "2026-11-29",
+  "brand": "ChoKo QUANT",
+  "set": "shop-dedicated AI secretaries (16: 8 female + 8 male)",
+  "base_path": "assets/sec/",
+  "portraits": [
+    {
+      "id": "f1",
+      "role_ko": "도회적 시크 수석 비서",
+      "label": "Senior Secretary · Chic",
+      "gender": "F",
+      "face_256": "assets/sec/sec-f1-256.webp",
+      "face_512": "assets/sec/sec-f1-512.webp"
+    },
+    {
+      "id": "f2",
+      "role_ko": "따뜻한 스마트 안경 비서",
+      "label": "Warm Smart Aide · Glasses",
+      "gender": "F",
+      "face_256": "assets/sec/sec-f2-256.webp",
+      "face_512": "assets/sec/sec-f2-512.webp"
+    },
+    {
+      "id": "f3",
+      "role_ko": "당찬 숏컷 퀀트 참모",
+      "label": "Bold Quant Aide · Pixie",
+      "gender": "F",
+      "face_256": "assets/sec/sec-f3-256.webp",
+      "face_512": "assets/sec/sec-f3-512.webp"
+    },
+    {
+      "id": "f4",
+      "role_ko": "엘레강스 VIP 컨시어지",
+      "label": "Elegant VIP Concierge",
+      "gender": "F",
+      "face_256": "assets/sec/sec-f4-256.webp",
+      "face_512": "assets/sec/sec-f4-512.webp"
+    },
+    {
+      "id": "f5",
+      "role_ko": "밝은 PR·CS 매니저",
+      "label": "Bright PR & CS Manager",
+      "gender": "F",
+      "face_256": "assets/sec/sec-f5-256.webp",
+      "face_512": "assets/sec/sec-f5-512.webp"
+    },
+    {
+      "id": "f6",
+      "role_ko": "냉철한 리스크 분석관",
+      "label": "Cool-headed Risk Analyst",
+      "gender": "F",
+      "face_256": "assets/sec/sec-f6-256.webp",
+      "face_512": "assets/sec/sec-f6-512.webp"
+    },
+    {
+      "id": "f7",
+      "role_ko": "야심찬 세일즈 디렉터",
+      "label": "Ambitious Sales Director",
+      "gender": "F",
+      "face_256": "assets/sec/sec-f7-256.webp",
+      "face_512": "assets/sec/sec-f7-512.webp"
+    },
+    {
+      "id": "f8",
+      "role_ko": "든든한 총무 실무 매니저",
+      "label": "Dependable Office Manager",
+      "gender": "F",
+      "face_256": "assets/sec/sec-f8-256.webp",
+      "face_512": "assets/sec/sec-f8-512.webp"
+    },
+    {
+      "id": "m1",
+      "role_ko": "클래식 월가 젠틀맨",
+      "label": "Classic Wall Street Gentleman",
+      "gender": "M",
+      "face_256": "assets/sec/sec-m1-256.webp",
+      "face_512": "assets/sec/sec-m1-512.webp"
+    },
+    {
+      "id": "m2",
+      "role_ko": "모던 테크 전략 비서",
+      "label": "Modern Tech Strategist",
+      "gender": "M",
+      "face_256": "assets/sec/sec-m2-256.webp",
+      "face_512": "assets/sec/sec-m2-512.webp"
+    },
+    {
+      "id": "m3",
+      "role_ko": "다정한 훈남 아나운서풍",
+      "label": "Friendly Anchor-style Aide",
+      "gender": "M",
+      "face_256": "assets/sec/sec-m3-256.webp",
+      "face_512": "assets/sec/sec-m3-512.webp"
+    },
+    {
+      "id": "m4",
+      "role_ko": "카리스마 베테랑 실장",
+      "label": "Charismatic Veteran Chief",
+      "gender": "M",
+      "face_256": "assets/sec/sec-m4-256.webp",
+      "face_512": "assets/sec/sec-m4-512.webp"
+    },
+    {
+      "id": "m5",
+      "role_ko": "풋풋한 주니어 어시스턴트",
+      "label": "Fresh Junior Assistant",
+      "gender": "M",
+      "face_256": "assets/sec/sec-m5-256.webp",
+      "face_512": "assets/sec/sec-m5-512.webp"
+    },
+    {
+      "id": "m6",
+      "role_ko": "댄디 크리에이티브 디렉터",
+      "label": "Dandy Creative Director",
+      "gender": "M",
+      "face_256": "assets/sec/sec-m6-256.webp",
+      "face_512": "assets/sec/sec-m6-512.webp"
+    },
+    {
+      "id": "m7",
+      "role_ko": "강골 세일즈 총괄",
+      "label": "Athletic Head of Sales",
+      "gender": "M",
+      "face_256": "assets/sec/sec-m7-256.webp",
+      "face_512": "assets/sec/sec-m7-512.webp"
+    },
+    {
+      "id": "m8",
+      "role_ko": "원로 자문 고문",
+      "label": "Wise Senior Advisor",
+      "gender": "M",
+      "face_256": "assets/sec/sec-m8-256.webp",
+      "face_512": "assets/sec/sec-m8-512.webp"
+    }
+  ],
+  "fullbody": [
+    {
+      "id": "f1",
+      "standing_dark": "assets/sec/sec-f1-full.webp",
+      "standing_transparent": "assets/sec/sec-f1-full-transparent.webp"
+    },
+    {
+      "id": "f2",
+      "standing_dark": "assets/sec/sec-f2-full.webp",
+      "standing_transparent": "assets/sec/sec-f2-full-transparent.webp"
+    },
+    {
+      "id": "f3",
+      "standing_dark": "assets/sec/sec-f3-full.webp",
+      "standing_transparent": "assets/sec/sec-f3-full-transparent.webp"
+    },
+    {
+      "id": "f4",
+      "standing_dark": "assets/sec/sec-f4-full.webp",
+      "standing_transparent": "assets/sec/sec-f4-full-transparent.webp"
+    },
+    {
+      "id": "f5",
+      "standing_dark": "assets/sec/sec-f5-full.webp",
+      "standing_transparent": "assets/sec/sec-f5-full-transparent.webp"
+    },
+    {
+      "id": "f6",
+      "standing_dark": "assets/sec/sec-f6-full.webp",
+      "standing_transparent": "assets/sec/sec-f6-full-transparent.webp"
+    },
+    {
+      "id": "f7",
+      "standing_dark": "assets/sec/sec-f7-full.webp",
+      "standing_transparent": "assets/sec/sec-f7-full-transparent.webp"
+    },
+    {
+      "id": "f8",
+      "standing_dark": "assets/sec/sec-f8-full.webp",
+      "standing_transparent": "assets/sec/sec-f8-full-transparent.webp"
+    },
+    {
+      "id": "m1",
+      "standing_dark": "assets/sec/sec-m1-full.webp",
+      "standing_transparent": "assets/sec/sec-m1-full-transparent.webp"
+    },
+    {
+      "id": "m2",
+      "standing_dark": "assets/sec/sec-m2-full.webp",
+      "standing_transparent": "assets/sec/sec-m2-full-transparent.webp"
+    },
+    {
+      "id": "m3",
+      "standing_dark": "assets/sec/sec-m3-full.webp",
+      "standing_transparent": "assets/sec/sec-m3-full-transparent.webp"
+    },
+    {
+      "id": "m4",
+      "standing_dark": "assets/sec/sec-m4-full.webp",
+      "standing_transparent": "assets/sec/sec-m4-full-transparent.webp"
+    },
+    {
+      "id": "m5",
+      "standing_dark": "assets/sec/sec-m5-full.webp",
+      "standing_transparent": "assets/sec/sec-m5-full-transparent.webp"
+    },
+    {
+      "id": "m6",
+      "standing_dark": "assets/sec/sec-m6-full.webp",
+      "standing_transparent": "assets/sec/sec-m6-full-transparent.webp"
+    },
+    {
+      "id": "m7",
+      "standing_dark": "assets/sec/sec-m7-full.webp",
+      "standing_transparent": "assets/sec/sec-m7-full-transparent.webp"
+    },
+    {
+      "id": "m8",
+      "standing_dark": "assets/sec/sec-m8-full.webp",
+      "standing_transparent": "assets/sec/sec-m8-full-transparent.webp"
+    }
+  ],
+  "office_bg": {
+    "path": "assets/sec/sec-office-bg.webp",
+    "size": [
+      1600,
+      900
+    ],
+    "bytes": 193316
+  }
+}

@@ -3333,6 +3333,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     setKb(gap > 110 ? gap : 0);
     applyVV();
     try { fitComposer(); } catch (e) {}
+    try { fitModal(); } catch (e) {}
   }
   /* ② 키보드가 열리면 .app 이 스크롤된다 — 화면 전체가 같이 움직이며 입력창을 키보드 바로 위로.
      · 무대 크기는 CSS 로 16:9 고정이라 여기서는 스크롤 위치만 맞춘다. */
@@ -3348,6 +3349,79 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (need > 0) app.scrollTop = Math.min(app.scrollHeight - app.clientHeight, app.scrollTop + need);
     else if (cTop - pad < app.scrollTop) app.scrollTop = Math.max(0, cTop - pad);
   }
+  /* ③ 2026-11-29 (회장님 실기기 피드백) — 모달 안 입력창도 키보드 위로.
+     iOS Safari 는 PB 상담·1:1 면담·방명록·비서실·전략실 입력창에 포커스하면
+     모달의 .hq-body 가 키보드에 가려진다. visualViewport 의 보이는 영역에 모달을 맞추고
+     스크롤 컨테이너의 max-height·하단 패딩을 잡은 뒤 포커스된 입력창을 nearest 로 올린다. */
+  function modalOf(el) {
+    var n = el;
+    while (n && n !== document.body) {
+      if (n.classList && (n.classList.contains('hqm') || n.classList.contains('mrm') || n.classList.contains('minm') ||
+          n.classList.contains('vst') || n.classList.contains('gmodal') || n.classList.contains('pinm'))) return n;
+      n = n.parentElement;
+    }
+    return null;
+  }
+  function fitModalReset() {
+    Array.prototype.forEach.call(document.querySelectorAll('.kb-fit'), function (b) {
+      b.classList.remove('kb-fit');
+      var sc = b.querySelector('[data-kb-scroll]');
+      if (sc) {
+        sc.style.maxHeight = ''; sc.style.paddingBottom = ''; sc.removeAttribute('data-kb-scroll');
+      }
+      b.style.removeProperty('--kbv-h'); b.style.removeProperty('--kbv-top');
+    });
+    if (document.body) document.body.classList.remove('kb-modal');
+  }
+  function fitModal() {
+    var a = document.activeElement;
+    var tag = a && a.tagName;
+    if (!a || !(tag === 'INPUT' || tag === 'TEXTAREA' || a.isContentEditable)) { fitModalReset(); return; }
+    var box = modalOf(a);
+    if (!box) { fitModalReset(); return; }
+    var v = vv();
+    var vh = (v && v.height) ? Math.round(v.height) : window.innerHeight;
+    var top = (v && v.offsetTop) ? Math.round(v.offsetTop) : 0;
+    var kbNow = (window.innerHeight - vh) > 110;
+    var sc = box.querySelector('.hq-body') || box.querySelector('.min-body') || box.querySelector('.gs-body') ||
+             box.querySelector('.pin-s') || box.querySelector('.vst-s') || box.querySelector('.gs-s');
+    box.style.setProperty('--kbv-h', vh + 'px');
+    box.style.setProperty('--kbv-top', top + 'px');
+    box.classList.add('kb-fit');
+    if (document.body) document.body.classList.add('kb-modal');
+    if (sc) {
+      sc.setAttribute('data-kb-scroll', '1');
+      sc.style.maxHeight = Math.max(160, vh - (mobile() ? 92 : 120)) + 'px';
+      sc.style.overflowY = 'auto';
+      sc.style.webkitOverflowScrolling = 'touch';
+      sc.style.paddingBottom = kbNow ? '86px' : '';
+    }
+    if (!kbNow) return;                        /* 키보드가 없으면 스크롤만 잡아 두고 멈춘다 */
+    var lift = function () {
+      try { a.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { try { a.scrollIntoView(false); } catch (e2) {} }
+      if (!sc) return;
+      var r = a.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+      if (r.bottom > sr.bottom - 14) sc.scrollTop += (r.bottom - sr.bottom) + 60;
+      else if (r.top < sr.top + 10) sc.scrollTop -= (sr.top - r.top) + 20;
+    };
+    setTimeout(lift, 40); setTimeout(lift, 180); setTimeout(lift, 420);
+  }
+  try { window.__ckqFitModal = fitModal; } catch (e) {}
+  document.addEventListener('focusin', function (e) {
+    var t = e.target;
+    if (!t || !(t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (!modalOf(t)) return;
+    [50, 160, 340, 700].forEach(function (ms) { setTimeout(function () { try { fitModal(); } catch (err) {} }, ms); });
+  }, true);
+  document.addEventListener('focusout', function (e) {
+    var t = e.target;
+    if (!t || !(t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    setTimeout(function () {
+      var a = document.activeElement;
+      if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable) && modalOf(a)) return;
+      try { fitModalReset(); } catch (err) {}
+    }, 140);
+  }, true);
   try { window.__ckqFitComposer = fitComposer; } catch (e) {}
   /* visualViewport scroll/resize 는 1프레임에 여러 번 온다 — rAF 로 한 번만 반영 */
   function onVV() {
@@ -3661,6 +3735,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
           <button class="rm" type="button" data-room-open="guest" aria-expanded="false" aria-haspopup="dialog" title="🛏️ 게스트룸 — 내 프로필 · 자산 · 게임 설명서"><em aria-hidden="true">🛏️</em><span>게스트룸</span></button>
           <button class="rm" type="button" data-room-open="shop" aria-expanded="false" aria-haspopup="dialog" title="🛍️ 상점 — 의상 · 사무실 · AI 팀원 · 교본 · 가구"><em aria-hidden="true">🛍️</em><span>상점</span></button>
           <button class="rm" type="button" data-room-open="bank" aria-expanded="false" aria-haspopup="dialog" title="🏦 은행 — 예금 · 대출 · 파산"><em aria-hidden="true">🏦</em><span>은행</span></button>
+          <button class="rm" type="button" data-room-open="sec" aria-expanded="false" aria-haspopup="dialog" title="💼 비서실 — 전담 비서 1:1 · 4대 업그레이드"><em aria-hidden="true">💼</em><span>비서실</span></button>
+          <button class="rm" type="button" data-room-open="adv" aria-expanded="false" aria-haspopup="dialog" title="🎯 전략실 — 전략 고문 자문 · 인사 제의"><em aria-hidden="true">🎯</em><span>전략실</span></button>
         </nav>
         <button class="gbtn gbtn-min adm-toggle" id="admBtnHead" type="button" data-adm-mode="1" aria-pressed="false" aria-label="👑 관리자 모드 ON/OFF" title="👑 관리자 — PIN 4자리 인증 후 ON/OFF 토글"><span aria-hidden="true" data-adm-ico>👑</span><span data-adm-lbl>관리자</span></button>
         <button class="gbtn gbtn-min adm-win" id="admWinHead" type="button" data-adm-win="1" aria-label="🔐 관리자 창 열기" title="🔐 관리자 창 — 지갑·PIN·접속 로그·파산·초기화"><span aria-hidden="true">🔐</span><span class="adm-win-lbl">관리자 창</span></button>
@@ -3792,6 +3868,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <button type="button" data-room-open="guest">🛏️ 게스트룸</button>
       <button type="button" data-room-open="shop">🛍️ 상점</button>
       <button type="button" data-room-open="bank">🏦 은행</button>
+      <button type="button" data-room-open="sec">💼 비서실</button>
+      <button type="button" data-room-open="adv">🎯 전략실</button>
     </div>
     <!-- 이전 링크·스크립트 호환용 숨김 훅: 액세서리 선택은 스타일 프리셋으로 매핑된다 -->
     <div class="gs-chips" id="gacc" role="group" aria-label="액세서리" aria-hidden="true" style="display:none">
@@ -3994,7 +4072,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
       <div class="hq-sec">🏢 내 회사 <em>설립 · 팀원 인사·보상 · 교본 장착</em></div>
       <div class="company-box" data-company-box></div>
-      <div class="myoffice-wrap" data-myoffice hidden><div class="myoffice-h">🏢 내 사무실 · 회사 경영 <em>팀원 인사 · 보상 · 교본 장착</em><span class="om-co" data-co-name></span></div><div data-crew-mgmt></div></div>
+      <div class="myoffice-wrap" data-myoffice hidden><div class="myoffice-h">🏢 내 사무실 · 회사 경영 <em>팀원 인사 · 보상 · 교본 장착</em><span class="om-co" data-co-name></span><button class="vip-back" type="button" data-room-open="sec" style="margin-left:auto">💼 비서실</button><button class="vip-back" type="button" data-room-open="adv">🎯 전략실</button></div><div data-crew-mgmt></div></div>
 
       <div class="hq-sec">⚔️ 내 기록 <em>수익률 배틀 · 실시간 자산 순위</em></div>
       <div class="battle-box" data-battle-box></div>
@@ -4009,7 +4087,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     <div class="hq-h">
       <span class="em" aria-hidden="true">🛍️</span>
       <b id="shopTitle">초코퀀트 상점</b>
-      <em>의상 8종 · 액세서리 8종 · 세트 6종 · 사무실 · AI 팀원 · 교본 · 가구</em>
+      <em>의상·액세서리·세트 · 사무실 · AI 팀원 · 교본 · 가구 · 선물 12종 · 비서 16명 · 고문 16명</em>
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button>
     </div>
     <div class="hq-body">
@@ -4046,11 +4124,23 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <div class="hq-sec">🎒 보조 아이템 10종 <em>1개 = 1명 장착 · 팀원 1명당 최대 3개 · 공격형 수익 / 방어형 손실 감면</em></div>
       <div class="item-grid" data-items></div>
 
+      <div class="hq-sec">🎁 선물 코너 12종 <em>취향에 맞으면 친분도·충성도 보너스 · PB ☕📚🌿</em></div>
+      <div class="gift-wrap" data-gift-shop></div>
+
+      <div class="hq-sec">💼 전담 AI 비서 16명 <em>여성 8 + 남성 8 · 회사당 1명 · 고용가 차등</em></div>
+      <div data-sec-shop></div>
+
+      <div class="hq-sec">🎯 최고경력 전략 고문 16명 <em>여성 8 + 남성 8 · 고가 영입 · 사무실 정원별</em></div>
+      <div data-adv-shop></div>
+
       <div class="hq-sec">📗 경험치 책 3종 <em>구매 후 내 캐릭터 또는 AI 팀원 1명에게 즉시 적립</em></div>
       <div class="xp-grid" data-xpbooks></div>
 
       <div class="hq-sec">🛋️ 인테리어 가구 <em>대표(창업)·관리자 모드만 · 보유 시 효과 적용</em><span class="furn-capd" data-furn-cap></span></div>
-      <div class="furn-wrap"><div class="furn-guide" aria-label="사무실 등급별 해금 가구와 효과"><b>🔓 해금 · 효과</b><span data-guide-furn>—</span></div><div data-furn></div></div>
+      <div class="furn-wrap"><div class="furn-guide" aria-label="사무실 등급별 해금 가구와 효과"><b>🔓 해금 · 효과</b><span data-guide-furn>—</span></div>
+        <div class="furn-zone-h">🏢 사무실용 <em>팀원 수익·충성 버프</em></div><div data-furn></div>
+        <div class="furn-zone-h">💼 비서실용 <em>비서 친분도 보너스</em></div><div data-furn-zone="sec" class="furn-grid"></div>
+        <div class="furn-zone-h">🎯 전략실용 <em>고문 수익 버프</em></div><div data-furn-zone="adv" class="furn-grid"></div></div>
 
       <div class="shop-req"><div class="shop-req-h">✨ 상점 신상 의상·아이템 요청하기</div><div class="shop-req-row"><input id="sreq" type="text" maxlength="120" autocomplete="off" placeholder="예: 민트색 트렌치코트 · 안경 없는 캐주얼 버전"><button type="button" class="shop-req-b" data-req="sreq">등록</button></div></div>
     </div>
@@ -4067,6 +4157,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button>
     </div>
     <div class="hq-body">
+      <div class="bank-vip" data-vip-view></div>
       <div class="bank-wrap solo" data-bank></div>
       <div class="bk-apply">
         <div class="bk-apply-h">🏳️ 파산 신청 <em>워크아웃 재기</em></div>
@@ -6174,6 +6265,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       });
     });
     try { paintItems(); } catch (e) {}
+    try { paintGiftShop(); paintSecShop(); paintAdvShop(); } catch (e) {}
   }
 
   function shopBuy(k, conf) {
@@ -6471,7 +6563,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
           outfits_count: Object.keys(SHOP.owned || {}).length,
           staff_count: (SHOP.crew || []).length, company: SHOP.company || '',
           office: SHOP.office || 'default', look: myLookKey(),
-          crew_names: crewNamesStr(), crew_stats: hqCrewStats(),
+          crew_names: crewNamesStr(), crew_stats: ck4CrewStats(),
           furniture: furnNamesStr(),
           /* P0-3 (2026-11-29) — 총순자산(현금 + 예금 − 대출 + 주식평가액 + 자산가치)을
              모든 화면이 같은 값으로 계산하도록 은행·투자 칸도 함께 올린다. */
@@ -6590,6 +6682,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
             LB.rows.sort(function (a, b) { return rowNet(b) - rowNet(a); });
             LB.at = Date.now();
             lbPaint();
+            try { poachConsume(rows); } catch (e) {}
           } else { LB.rows = lbMergeStaff([]); LB.rows.sort(function (a, b) { return rowNet(b) - rowNet(a); }); lbPaint(); }
         }).catch(function () { LB.busy = false; LB.rows = lbMergeStaff([]); LB.rows.sort(function (a, b) { return rowNet(b) - rowNet(a); }); lbPaint(); });
     } catch (e) { LB.busy = false; }
@@ -7602,6 +7695,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
             : '<button type="button" class="crew-b free" data-care="' + pid + '" title="☕ 무료 격려 — 하루 1회 · 충성도 +5% (돈 들지 않습니다)">☕ 격려</button>')
         + '<button type="button" class="crew-b talk" data-talk="' + pid + '" title="면담 · 연봉 협상">💬 면담</button>'
         + '<button type="button" class="crew-b res" data-resume="' + pid + '" title="이력서 — 사진 · 장착 교본 · 능력 보너스 · 가구 버프">📄 이력서</button>'
+        + '<button type="button" class="crew-b res" data-fire="' + pid + '" title="해고 — 정원 비우기 (되돌릴 수 없음)" style="color:#FFB4B4">🗑️ 해고</button>'
         + '</span></div>'
         + '<div class="om-pay" data-pay-panel="' + pid + '" hidden>'
         + '<span class="om-pay-h">💰 ' + esc(personName(p)) + ' 성과금 <em>이 팀원 1명에게 · 금액에 비례해 충성도가 오릅니다 · 보유 현금 이내</em></span>'
@@ -7615,6 +7709,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
         + '</div>';
     }).join('');
     if (!rows) rows = '<div class="crew-empty">아직 채용한 팀원이 없습니다 — 위 상점에서 팀원을 채용하면 여기서 인사·보상을 관리합니다.</div>';
+    try { rows = poachBoxHTML() + rows; } catch (e) {}
     var furnRow = furnList().length
       ? '<div class="om-furn"><b>🛋️ 보유 인테리어</b>' + furnBadges()
         + '<em>수익 +' + furnProfit() + '% · 충성도 +' + furnLoyal() + '%</em></div>' : '';
@@ -7800,7 +7895,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var fl = FURN.filter(function (f) { return furnHave(f.k); });
     var furn = (fl.length
       ? '<div class="rs-furn">' + fl.map(function (f) { return '<span>' + f.em + ' ' + f.nm + ' · ' + f.note + '</span>'; }).join('') + '</div>'
-        + '<p class="rs-note">가구 합산 — 팀원 수익 <b>+' + furnProfit() + '%</b> · 전원 충성도 <b>+' + furnLoyal() + '%</b></p>'
+        + '<p class="rs-note">가구·고문·전략실 합산 — 팀원 수익 <b>+' + furnProfit() + '%</b> · 전원 충성도 <b>+' + furnLoyal() + '%</b></p>'
       : '<div class="rs-none">보유한 인테리어 가구가 없습니다 — 🛍️ 상점에서 사무실 가구를 구매하면 수익·충성도 버프가 붙습니다.</div>');
     return '<div class="rs-top">'
       + '<span class="rs-ph">' + (face ? '<img alt="' + esc(c.nm) + ' 실사 사진" src="' + face + '">' : '<span class="rs-em">' + c.em + '</span>') + '</span>'
@@ -7808,9 +7903,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '<h3>👤 ' + esc(personName(rsP)) + ' <b class="crew-lv">' + c.em + ' ' + esc(c.nm) + '</b>'
         + ' <b class="rs-rank">' + esc(rank) + '</b> <b class="crew-lv">Lv.' + lv + (lv >= 5 ? ' MAX' : '') + '</b>'
         + (canManageCrew() ? ' <button type="button" class="rs-ren" data-rn="' + (rsP ? rsP.id : '') + '" title="이름 수정" aria-label="이름 수정">✏️</button>' : '')
+        + (canManageCrew() && rsP ? ' <button type="button" class="rs-fire" data-fire="' + rsP.id + '" title="해고 — 정원 비우기">🗑️ 해고</button>' : '')
         + '</h3>' + lvBarHTML(pXp(rsP), 'ai')
       + '<p class="rs-line">“' + esc(c.say || '') + '”</p>'
       + '<p class="rs-skill">🎯 ' + esc(c.skill || '전문 기법') + '</p>'
+       + (typeof tasteLineHTML === 'function' ? tasteLineHTML(k) : '')
+       + (rsP && typeof crewTaste === 'function' ? '<p class="rs-skill"><button type="button" class="vip-back" data-gift-open="crew:' + rsP.id + ':' + esc(crewTaste(k)) + '">🎁 선물 주기 (취향 +12)</button></p>' : '')
       + '<p class="rs-skill">🏢 ' + esc(SHOP.company || '내 회사') + ' · 충성심 <b>' + loy + '%</b> ' + loyalWord(loy)
         + (loy < 40 ? ' · 📄 이적 희망' : '') + '</p>'
       + '<p class="rs-skill">🏢 부서 <b>' + (dObj ? esc(dObj.nm) + ' [' + (DEPT_TENDS[dObj.tend] || '') + ']' : '미배정')
@@ -8108,12 +8206,22 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function bankRound(v) { return Math.round(hqNum(v) * 100) / 100; }
   /* 직급별 대출 한도 — 사원은 $0 (빌려서 1초 만에 창업하는 꼼수 원천 차단) */
   function bankLimit() {
-    if (SHOP.company) return 35000;                       /* 창업 대표 */
-    var t = myRank();
-    if (/회장|대표/.test(t)) return 35000;
-    var L = { '선임': 2000, '책임': 5000, '수석': 10000,
-              '팀장': 20000, '부서장': 20000, '실장': 20000, '부사장': 20000 };
-    return hqNum(L[t]);
+    /* 4차 ③ — 김서연 PB 친분도 단계별 한도 확대 (지인 ×1.0 → 패밀리 ×1.3). 사원 $0 은 유지. */
+    var base;
+    if (SHOP.company) base = 35000;                       /* 창업 대표 */
+    else {
+      var t = myRank();
+      if (/회장|대표/.test(t)) base = 35000;
+      else {
+        var L = { '선임': 2000, '책임': 5000, '수석': 10000,
+                  '팀장': 20000, '부서장': 20000, '실장': 20000, '부사장': 20000 };
+        base = hqNum(L[t]);
+      }
+    }
+    if (base <= 0) return 0;
+    var mul = 1;
+    try { mul = pbLoanMul(); } catch (e) { mul = 1; }
+    return Math.round(base * mul);
   }
   /* 순자산 = 현금(floor 없음) + 예금 − 대출원리금 */
   function bankNetWorth() { return bankRound(shopCashRaw() + bankDep() - bankLoan()); }
@@ -8124,15 +8232,31 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function bankSettle() {
     var today = quizToday(), b = bank();
     if (SHOP.bankDay === today) return null;
+    /* 🩹 C1 수리 (4차) — 미접속으로 이자를 피하지 못하게 경과일수만큼 정산한다(최대 30일).
+       · 예전에는 문자열 비교 후 '1일치'만 정산 → 10일 미접속 = 10일 이자 회피 = 대출 무료화 꼼수. */
+    var prevDay = SHOP.bankDay || today;
+    var gap = Math.round((Date.parse(today) - Date.parse(String(prevDay))) / 86400000);
+    if (!isFinite(gap) || gap < 1) gap = 1;
+    gap = Math.min(30, gap);
     SHOP.bankDay = today;
-    /* ① 보통예금 이자 → ② 이자소득세 원천징수 → ③ 대출 이자 */
-    var dGross = bankRound(b.dep * BANK_DEP_RATE);
-    var dTax = bankRound(dGross * BANK_TAX);
-    var dInt = bankRound(dGross - dTax);
-    var lInt = bankRound(b.loan * BANK_LOAN_RATE);
-    b.dep = bankRound(b.dep + dInt);
-    b.loan = bankRound(b.loan + lInt);
-    b.tax = bankRound(hqNum(b.tax) + dTax);
+    var loanRate = BANK_LOAN_RATE;
+    try { loanRate = bankLoanRateNow(); } catch (e) { loanRate = BANK_LOAN_RATE; }
+    /* ① 보통예금 이자 → ② 이자소득세 원천징수 → ③ 대출 이자 (경과일 반복) */
+    var dGross = 0, dTax = 0, dInt = 0, lInt = 0;
+    for (var gi = 0; gi < gap; gi++) {
+      var g1 = bankRound(b.dep * BANK_DEP_RATE);
+      var t1 = bankRound(g1 * BANK_TAX);
+      dGross = bankRound(dGross + g1);
+      dTax = bankRound(dTax + t1);
+      dInt = bankRound(dInt + g1 - t1);
+      b.dep = bankRound(b.dep + g1 - t1);
+      var li = bankRound(b.loan * loanRate);
+      lInt = bankRound(lInt + li);
+      b.loan = bankRound(b.loan + li);
+      b.tax = bankRound(hqNum(b.tax) + t1);
+    }
+    b.days = gap;
+    try { insSettle(); } catch (e) {}
     /* ④ 정기예금 만기 — 원리금 자동 입금 + 영수증(b.done) */
     var done = [], keep = [];
     (Array.isArray(b.td) ? b.td : []).forEach(function (t) {
@@ -8165,7 +8289,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function bankRuinCheck() {
     if (adminMode()) return false;                        /* 👑 관리자 모드 — 파산 면제 */
     if (bank().exempt) return false;
-    return hqTotalNet() <= BANK_RUIN;
+    if (hqTotalNet() <= BANK_RUIN) {
+      /* 🚑 4차 — 파산 긴급 안전망이 있으면 청산 대신 1회 회생 (대출 30% 탕감 + 지원금 4,500) */
+      try { if (insRuinShield()) return false; } catch (e) {}
+      return true;
+    }
+    return false;
   }
 
   /* ── 💀 파산 선고 · 전액 청산 · 사원 회생 ─────────────────────────────── */
@@ -8184,6 +8313,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     SHOP.offices = {}; SHOP.office = 'default';
     SHOP.furn = {}; SHOP.books = {}; SHOP.booksOwn = {};
     SHOP.crew = []; SHOP.crewPnl = {}; SHOP.crewXp = {}; SHOP.crewNames = {};
+    try { insOnBankrupt(); } catch (e) {}    /* 4차 — 보험은 파산 청산 대상 아님(가입만 소멸) */
     SHOP.bank = { dep: 0, loan: 0, cash: 0, exempt: 0, hist: [] };
     SHOP.spent = 0; SHOP.bonus = 0; SHOP.prize = 0; SHOP.pnlCut = 0;
     SHOP.cashAdj = BANK_RESCUE - HQ_BASE;                 /* 사원 · 회생 지원금 $3,000 */
@@ -8237,10 +8367,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '<span class="pb-say" data-pb-say>—</span>'
       + '<span class="pb-acts"><button type="button" class="alt" data-pb-ask="limit">대출 한도</button>'
       + '<button type="button" data-pb-open="1">💬 상담 열기</button></span></span></div>'
+      + '<div data-pb-rel></div>'
       + '<div class="bank-h">🏦 초코퀀트 은행 <em>' + esc(bankRateText()) + '</em></div>'
       + '<div class="bank-loc"><span>📍 초코퀀트 중앙은행 <b>부산 남구 문현금융로 30 · BNK부산은행 본점</b></span>'
       + '<a class="bank-map" href="' + naverMap(BANK_LOC) + '" data-map-office="bank" target="_blank" rel="noopener noreferrer"'
       + ' title="회의실 안 지도 팝업으로 보기">🗺️ 지도 보기</a></div>'
+      + '<div class="ins-wrap" data-insure></div>'
       + '<div class="bank-grid">'
       + '<div class="bank-c"><span>🪙 현금(지갑)</span><b data-bk="cash">—</b><i>바로 쓸 수 있는 돈</i></div>'
       + '<div class="bank-c mid"><span>🏦 예금</span><b data-bk="dep">—</b><i>보통 +' + bankPct(BANK_DEP_RATE) + '/일 · ' + bankCapText() + '</i></div>'
@@ -8341,6 +8473,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
       off('wd', b.dep <= 0); off('wdAll', b.dep <= 0);
       off('loan', limLeft <= 0); off('loanMax', limLeft <= 0);
       off('repay', b.loan <= 0 || cash <= 0); off('repayAll', b.loan <= 0 || cash <= 0);
+      try { paintInsure(el); } catch (e) {}
+      try {
+        var relH = el.querySelector('[data-pb-rel]');
+        if (relH) relH.innerHTML = pbGaugeHTML() + '<div class="pb-rel"><span>💼 <b>' + pbRelName() + '</b> · ' + esc(pbNextHint())
+          + '</span></div>';
+      } catch (e) {}
       var adm = el.querySelector('[data-bank-adm]');
       if (adm) adm.hidden = !shopIsAdmin();
       try { bumpTinyFonts(document.getElementById('bankModal')); } catch (e) {}
@@ -8500,7 +8638,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   });
   /* ── 💼 전담 PB 김서연 — 상태 기반 맞춤 대사 + 7문항 빠른 상담 ────────── */
   var PB_NAME = '김서연';
-  function pbLine() {
+  function pbLineBase() {
     var b = bank(), lim = bankLimit(), tot = hqTotalNet();
     var use = lim > 0 ? b.loan / lim : 0;
     var tds = Array.isArray(b.td) ? b.td : [];
@@ -8520,7 +8658,20 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '/일입니다. 30일 정기(+' + bankPct(BANK_TD[1].r) + '/일)로 옮기면 이자가 더 커져요.';
     return '회장님, 오늘 총순자산 ' + hqSigned(tot) + ' · 대출 ' + hqUSD(b.loan) + '입니다. 무엇을 도와드릴까요?';
   }
+
+  /* 4차 ①③ — PB 대사에 보험 진행·맞춤 견적·친분도 줄을 덧붙인다 */
+  function pbLine() {
+    var s = '';
+    try { s = pbLineBase(); } catch (e) { s = ''; }
+    var extra = '';
+    try { extra = insPbLine(); } catch (e) {}
+    try { if (mySec()) extra = (extra ? extra + ' · ' : '') + '💼 ' + mySec().nm + ' 대기 중'; } catch (e) {}
+    return extra ? (extra + (s ? ' ' + s : '')) : s;
+  }
+
   function pbAnswers(q) {
+    if (q === 'ins') { try { return insAnswersHTML(); } catch (e) {} }
+    if (q === 'insq') { try { return insQuoteCardHTML(insQuote('down', 30), true); } catch (e) {} }
     var b = bank(), lim = bankLimit(), left = Math.max(0, bankRound(lim - b.loan)), tot = hqTotalNet();
     var dayInt = bankRound(b.loan * BANK_LOAN_RATE);
     if (q === 'limit') return '한도 ' + hqUSD(lim) + ' 중 남은 한도는 <b>' + hqUSD(left) + '</b>입니다. '
@@ -8551,7 +8702,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
     ['td', '📜 정기예금 얼마나 받아?'],
     ['ruin', '💀 파산하면 어떻게 돼?'],
     ['start', '🏢 창업 자금은 얼마나 남았어?'],
-    ['net', '📊 내 총순자산은?']
+    ['net', '📊 내 총순자산은?'],
+    ['ins', '🛡️ 내게 맞는 보험은?'],
+    ['insq', '📉 지금 하락 보험 얼마야?']
   ];
   /* ── 💼 김서연 수석 PB 상담 — 2026-11-29 3차 ⑨⑪ ─────────────────────
      · 질문 버튼이든 자유 질문이든 #pbLog 안의 '한 장 카드'만 통째로 교체한다(아래로 쌓이지 않음).
@@ -8569,9 +8722,10 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + ' · 이자소득세 ' + (BANK_TAX * 100).toFixed(1) + '% · 예금 보호 한도 ' + hqUSD(BANK_DEP_CAP)
       + ' · 파산 기준 총순자산 ' + hqUSD(BANK_RUIN) + ' · 회생 지원금 ' + hqUSD(BANK_RESCUE)
       + ' · 창업비 ' + hqUSD(coPriceNow()) + ' · 창업 가능 금액 ' + hqUSD(freeCash())
-      + ' · 내 직급 ' + myRank() + ' · 회사 ' + (SHOP.company || '미창업');
+      + ' · 내 직급 ' + myRank() + ' · 회사 ' + (SHOP.company || '미창업') + insContextText();
   }
   function paintPb(qLabel, ansHTML, typing) {
+    try { var vlog0 = document.getElementById('vipLog'); if (vlog0) paintPbLogInto(vlog0, qLabel, ansHTML, typing); } catch (e) {}
     var log = document.getElementById('pbLog');
     if (!log) return;
     log.innerHTML = '<div class="pb-qa" data-pb-qa>'
@@ -8695,11 +8849,11 @@ body{overscroll-behavior:none; touch-action:manipulation}
   /* 모닝 리포트용 — 그날 은행 정산 한 줄 */
   function bankMorningHTML() {
     var b = bank(), last = b.last;
-    if (!b.dep && !b.loan && !last) return '';
+    if (!b.dep && !b.loan && !last) return (typeof extraMorningHTML === 'function' ? extraMorningHTML() : '');
     var d = last ? hqNum(last.dInt) : 0, l = last ? hqNum(last.lInt) : 0;
     return '<div class="mr-bank">🏦 <b>은행 정산</b> — 예금 이자 +' + hqUSD(d) + ' · 대출 이자 −' + hqUSD(l)
       + ' · 예금 ' + hqUSD(b.dep) + ' · 대출 ' + hqUSD(b.loan)
-      + ' · 순자산 ' + hqSigned(bankNetWorth()) + '</div>';
+      + ' · 순자산 ' + hqSigned(bankNetWorth()) + '</div>' + (typeof extraMorningHTML === 'function' ? extraMorningHTML() : '');
   }
 
   /* ── ⚔️ 친구 1:1 수익률 배틀 ($500 · 7일 총수익률 승자) ─────────────── */
@@ -9764,6 +9918,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
           + '</b></div>' : '')
       + (pnlNote ? '<div class="vst-cell main vst-note"><span>📊 수익 구성 · 플레이</span><b>' + esc(pnlNote)
           + (playNote ? '<i>' + esc(playNote) + '</i>' : '') + '</b></div>' : '')
+      + (typeof visitSecAdvHTML === 'function' ? visitSecAdvHTML(nm, r) : '')
       + '<div class="vst-cell vst-loc"><span>📍 사무실 위치</span><b>' + esc(officeOf(onm).loc) + '</b>'
       + '<a class="vst-map" href="' + naverMap(officeOf(onm).loc) + '" data-map-office="' + onm + '" target="_blank" rel="noopener noreferrer" title="회의실 안 지도 팝업으로 보기">🗺️ 지도 보기</a></div>';
     /* 스카웃 제의 — 상대가 팀원이 있고 내가 회사를 세운 대표(또는 관리자)일 때만 */
@@ -10787,12 +10942,18 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function furnProfit() {
     var v = 0;
     FURN.forEach(function (f) { if (furnHave(f.k) && f.profit) v += f.profit; });
-    return v;                                   /* % */
+    /* 4차 ⑥⑦ — 모신 전략 고문의 고유 버프 + 전략실 소품을 팀원 수익에 반영 */
+    try { v += advBuffProfit(); } catch (e) {}
+    return Math.round(v * 10) / 10;             /* % */
   }
   function furnLoyal() {
     var v = 0;
     FURN.forEach(function (f) { if (furnHave(f.k) && f.loyal) v += f.loyal; });
-    return v;
+    /* 4차 ⑥⑦ — 전략 고문 충성 버프 + 전략실·비서실 소품 충성 보너스 */
+    try { v += advBuffLoyal(); } catch (e) {}
+    try { v += advRoomLoyal(); } catch (e) {}
+    try { v += secRoomLoyal(); } catch (e) {}
+    return Math.round(v * 10) / 10;
   }
   function furnBadges() {
     var l = furnList();
@@ -10848,6 +11009,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       el.textContent = furnList().length ? (furnList().length + '종 보유 · 수익 +' + furnProfit() + '% · 충성도 +' + furnLoyal() + '%') : '';
     });
     try { paintFurnLayer(); } catch (e) {}
+    try { paintRoomFurn(); } catch (e) {}
   }
   function buyFurn(k, conf) {
     var f = furnInfo(k);
@@ -10932,6 +11094,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       });
       SHOP.crew = SHOP.people.map(function (p) { return p.role; });
       shopSave();
+      try { poachEmit(vstName, k, c.nm); } catch (e) {}   /* 🩹 C2 — 당한 회사에 이적 통보 기록 */
       try { paintShop(); } catch (e) {}
       try { paintOfficeTeam(); } catch (e) {}
       try { paintGrRoom(); } catch (e) {}
@@ -14290,10 +14453,1715 @@ body{overscroll-behavior:none; touch-action:manipulation}
   })();
 
 
+  /* ══════════════════════════════════════════════════════════════════════
+     🧩 4차 안건 (2026-11-29) — 6대 업데이트 엔진
+       ① 은행 보험 4종 + PB 맞춤 견적 + C1(미접속 이자 회피)·C2(이적 통보) 수리
+       ② 은행 VIP 라운지 1:1 상담실 화면 전환 (김서연 PB · hq-ai 실시간)
+       ③ 김서연 PB 친분도 → 대출 한도 확대 · 금리·보험료 우대
+       ④ 상점 선물 코너(12종) + 이력서 취향 표시 + 취향 선물 보너스
+       ⑤ 전담 AI 비서 16명 + 💼 비서실 + 4대 업그레이드 + 스카우트
+       ⑥ 최고경력 전략 고문 16명 + 🎯 전략실 + 인사 제의/해고
+       ⑦ 비서실·전략실 인테리어 & 상점 3구역
+     · 모든 신규 상태는 SHOP.bank 밖(보험=SHOP.insure …) — bankDeclare 가 bank 만 교체한다.
+     · 새 현금 항 0개 — 보험료는 bank.cash/예금 차감, 보험금은 SHOP.earn(현금성).
+     ══════════════════════════════════════════════════════════════════════ */
+  function ck4Today() { try { return quizToday(); } catch (e) { return new Date().toISOString().slice(0, 10); } }
+  function ck4Round(v) { return Math.round(hqNum(v) * 100) / 100; }
+  function ck4Add(days) { try { return bankDateAdd(days); } catch (e) { return ck4Today(); } }
+  function ck4DaysFrom(day) {
+    var d = (Date.parse(ck4Today()) - Date.parse(String(day || ck4Today()))) / 86400000;
+    return isFinite(d) ? Math.round(d) : 0;
+  }
+  function ck4Left(day) {
+    var d = (Date.parse(String(day || ck4Today())) - Date.parse(ck4Today())) / 86400000;
+    return isFinite(d) ? Math.ceil(d) : 0;
+  }
+  function ck4Obj(k) {
+    if (!SHOP[k] || typeof SHOP[k] !== 'object' || Array.isArray(SHOP[k])) SHOP[k] = {};
+    return SHOP[k];
+  }
+  function ck4Arr(o, k) { if (!Array.isArray(o[k])) o[k] = []; return o[k]; }
+
+  /* ── 0. 시장 심리 (CKQ_WALL: CNN 공포탐욕 · QQQ 100일선) ───────────────── */
+  function ck4Market() {
+    var W = window.CKQ_WALL || {};
+    var fg = (W.fg && W.fg.score != null) ? Number(W.fg.score) : null;
+    var q = W.qqq || {};
+    return { fg: isFinite(fg) ? fg : null, rating: (W.fg && W.fg.rating) || '',
+             qqq: Number(q.last) || 0, ma100: Number(q.ma100) || 0, above100: !!q.above100,
+             asOf: W.asOf || '' };
+  }
+  /* 시장계수 F — 공포 ≤30 →1.25 · 30~70 →1.00 · ≥70 →0.85, QQQ<100일선 ×1.10 (상한 1.40) */
+  function ck4MarketF() {
+    var m = ck4Market(), F = 1;
+    if (m.fg != null) F = (m.fg <= 30) ? 1.25 : (m.fg >= 70 ? 0.85 : 1.00);
+    if (!m.above100) F = F * 1.10;
+    if (m.ma100 > 0 && m.qqq > 0 && m.qqq < m.ma100 && F < 1.10) F = F * 1.10;
+    return Math.min(1.40, Math.round(F * 1000) / 1000);
+  }
+
+  /* ══ ① 🛡️ 보험 4종 ═══════════════════════════════════════════════════════ */
+  var INS = {
+    down: { em: '📉', nm: '하락장 손실 방어', sub: '보유 주식 낙폭의 50% 보전', days: [7, 30], rate: { 7: 0.0055, 30: 0.0145 } },
+    rate: { em: '💳', nm: '대출 이자 방패', sub: '위기일 이자 100% 대납', days: [7, 30], rate: { 7: 0.010, 30: 0.022 } },
+    team: { em: '🧡', nm: '핵심 팀원 락', sub: '충성 위기 성과금 50% 대납', days: [30], rate: { 30: 0.015 } },
+    ruin: { em: '🚑', nm: '파산 긴급 안전망', sub: '파산 1회 — 청산 없이 회생', days: [30], rate: { 30: 0 } }
+  };
+  var INS_ORDER = ['down', 'rate', 'team', 'ruin'];
+  function insState() {
+    var o = ck4Obj('insure');
+    ck4Arr(o, 'act'); ck4Arr(o, 'hist'); if (!o.cd || typeof o.cd !== 'object') o.cd = {};
+    o.paid = hqNum(o.paid); o.got = hqNum(o.got);
+    return o;
+  }
+  function insAct() { return insState().act; }
+  function insActiveOf(kind) { return insAct().filter(function (a) { return a.k === kind; })[0] || null; }
+  function insName(a) { var c = INS[a && a.k]; return c ? c.em + ' ' + c.nm : '보험'; }
+  /* 보유 종목 스냅샷 — 검색기 회의실 가상투자(같은 오리진)의 수량·평단 */
+  function ck4Positions() {
+    var o = null;
+    try { o = JSON.parse(localStorage.getItem('ckq.hq.invest.v1') || 'null'); } catch (e) { o = null; }
+    if (!o || !o.positions || typeof o.positions !== 'object') return {};
+    if (o.name && String(o.name) !== String(lbName())) return {};
+    return o.positions;
+  }
+  function ck4Snap() {
+    var pos = ck4Positions(), out = {};
+    Object.keys(pos).forEach(function (t) {
+      var p = pos[t] || {}, q = hqNum(p.q), avg = hqNum(p.avg);
+      if (q > 0) out[t] = { q: q, avg: avg };
+    });
+    return out;
+  }
+  function crewTeamValue() {
+    var v = 0;
+    crewPeople().forEach(function (p) { v += hqNum(crewValue(p.role)); });
+    return ck4Round(v);
+  }
+  function ruinPremium() {
+    if (SHOP.company) return 600;
+    var t = myRank();
+    if (/회장|대표|부사장|실장/.test(t)) return 600;
+    if (/팀장|부서장/.test(t)) return 450;
+    if (/책임|수석/.test(t)) return 300;
+    return 150;
+  }
+  function insQuote(kind, days) {
+    var cfg = INS[kind];
+    if (!cfg) return null;
+    days = Number(days) || cfg.days[0];
+    if (cfg.days.indexOf(days) < 0) days = cfg.days[0];
+    var q = { kind: kind, days: days, F: 1, base: 0, rate: 0, premium: 0, ded: 0, cover: 0,
+              cap: 0, maxPay: 0, breakEven: 0, eligible: true, why: [], warn: [], disc: pbInsDisc() };
+    if (kind === 'down') {
+      q.base = Math.min(50000, ck4Round(hqInvestVal()));
+      q.F = ck4MarketF();
+      q.rate = cfg.rate[days];
+      q.ded = 0.05; q.cover = 0.5;
+      q.premium = ck4Round(q.base * q.rate * q.F * (1 - q.disc));
+      q.cap = Math.min(ck4Round(q.premium * 8), ck4Round(q.base * 0.12), 6000);
+      q.maxPay = q.cap;
+      q.breakEven = q.ded + 2 * (q.premium / Math.max(1, q.base));
+      if (q.base < 1000) { q.eligible = false; q.warn.push('보유 주식 평가액이 ' + hqUSD(q.base) + '입니다 — 검색기 🏢 회의실 가상투자에서 종목을 보유해야 기준액이 생깁니다.'); }
+    } else if (kind === 'rate') {
+      q.base = ck4Round(bank().loan);
+      q.rate = cfg.rate[days];
+      q.premium = ck4Round(q.base * q.rate * (1 - q.disc));
+      q.cap = ck4Round(q.base * 0.04);
+      q.maxPay = q.cap;
+      q.breakEven = q.premium / Math.max(1, q.base);
+      if (!(q.base > 0)) { q.eligible = false; q.warn.push('대출이 없습니다 — 이자 방패는 대출 잔액이 있을 때만 의미가 있습니다.'); }
+    } else if (kind === 'team') {
+      q.base = crewTeamValue();
+      q.rate = cfg.rate[30];
+      q.premium = Math.max(150, Math.min(900, ck4Round(q.base * q.rate * (1 - q.disc))));
+      q.cap = 300; q.maxPay = 1500;
+      if (!crewPeople().length) { q.eligible = false; q.warn.push('팀원이 없습니다 — 팀원을 채용한 뒤 가입할 수 있습니다.'); }
+    } else if (kind === 'ruin') {
+      q.premium = ck4Round(ruinPremium() * (1 - q.disc));
+      q.maxPay = 5000; q.cap = 5000; q.rate = 0;
+      var tot = hqTotalNet();
+      if (tot < 0) { q.eligible = false; q.warn.push('총순자산이 ' + hqSigned(tot) + ' — 건강할 때만 가입할 수 있습니다.'); }
+    }
+    q.why = insWhy(kind, q);
+    var st = insState();
+    if (insAct().length >= 2) { q.eligible = false; q.warn.push('보험은 동시 2건까지입니다 — 하나가 만기된 뒤 가입하세요.'); }
+    var cd = st.cd[kind];
+    if (cd && ck4Today() < cd) { q.eligible = false; q.warn.push('쿨다운 중입니다 — ' + cd + ' 이후 다시 가입할 수 있습니다.'); }
+    /* 총 보험료 상한 — 총순자산 × 2.5%/30일 */
+    var capTotal = ck4Round(Math.max(0, hqTotalNet()) * 0.025);
+    var paidNow = insAct().reduce(function (s, a) { return s + hqNum(a.pay); }, 0);
+    if (capTotal > 0 && paidNow + q.premium > capTotal + 1e-9) {
+      q.eligible = false;
+      q.warn.push('보험료 상한(' + hqUSD(capTotal) + ' = 총순자산 2.5%)을 넘습니다 — 지금 가입분 ' + hqUSD(paidNow) + '.');
+    }
+    q.premium = Math.max(0, q.premium);
+    return q;
+  }
+  function insWhy(kind, q) {
+    var m = ck4Market(), out = [];
+    if (kind === 'down') {
+      out.push('QQQ ' + (m.qqq ? m.qqq.toFixed(2) : '—') + ' vs 100일선 ' + (m.ma100 ? m.ma100.toFixed(2) : '—')
+        + (m.ma100 ? (m.qqq < m.ma100 ? ' (아래)' : ' (위)') : ''));
+      out.push('공포탐욕 ' + (m.fg == null ? '—' : m.fg) + (m.rating ? ' (' + m.rating + ')' : '') + ' → 시장계수 ×' + q.F);
+      out.push('보유 평가 ' + hqUSD(q.base) + ' · 자기부담 5% ' + hqUSD(ck4Round(q.base * 0.05)) + ' · 최대 ' + hqUSD(q.cap));
+    } else if (kind === 'rate') {
+      out.push('대출 ' + hqUSD(q.base) + ' · 하루 이자 ' + hqUSD(ck4Round(q.base * bankLoanRateNow())) + (bankLoanRateNow() < BANK_LOAN_RATE ? ' (PB 우대 적용)' : ''));
+      out.push('위기일 = 정산 후 총순자산 ' + hqUSD(-1000) + ' 이하 → 그날 이자를 은행이 냅니다');
+      out.push('보장 한도 이자 10일치 ' + hqUSD(q.cap));
+    } else if (kind === 'team') {
+      out.push('팀 몸값 ' + hqUSD(q.base) + ' · 팀원 ' + crewPeople().length + '명');
+      out.push('충성도 40% 미만 첫 진입 시 성과금 50%(최대 $300) 대납 + 충성 +10');
+      out.push('이적 통보(C2) — 내 팀원이 스카우트되면 비서·아침 보고에 즉시 표시됩니다');
+    } else {
+      out.push('파산 기준 총순자산 ' + hqUSD(BANK_RUIN) + ' · 지금 ' + hqSigned(hqTotalNet()));
+      out.push('가입 후 7일 유예 · 1회 발동 · 90일 쿨다운');
+      out.push('보장 — 대출 30% 탕감(최대 $5,000) + 회생 지원금 $4,500 + 청산 없음');
+    }
+    return out;
+  }
+  function insDeduct(amount) {              /* 현금 → 보통예금 순 차감 (정기예금은 건드리지 않음) */
+    var b = bank(), left = ck4Round(amount), cash = shopBalance();
+    var fromCash = Math.min(left, cash);
+    if (fromCash > 0) { b.cash = ck4Round(b.cash - fromCash); left = ck4Round(left - fromCash); }
+    if (left > 0) {
+      if (b.dep + 1e-9 < left) return false;
+      b.dep = ck4Round(b.dep - left); left = 0;
+    }
+    return true;
+  }
+  function insBuy(kind, days, conf) {
+    var q = insQuote(kind, days);
+    if (!q) return;
+    if (q.warn.length && !q.eligible) { hqToast('🛡️ ' + q.warn[0], 'warn'); return; }
+    if (!q.eligible) { hqToast('🛡️ 지금은 가입할 수 없습니다', 'warn'); return; }
+    var cash = shopBalance(), avail = ck4Round(cash + bank().dep);
+    if (q.premium > avail + 1e-9) {
+      hqToast('보험료가 부족합니다 — ' + hqUSD(q.premium) + ' 필요 · 현금+예금 ' + hqUSD(avail), 'warn');
+      return;
+    }
+    if (!conf) {
+      ckConfirm('🛡️ <b>' + INS[kind].em + ' ' + INS[kind].nm + ' · ' + q.days + '일</b>에 가입하시겠습니까?<br>'
+        + '보험료 <b>' + hqUSD(q.premium) + '</b> (현금→예금 순 차감 · 환불 없음)<br>'
+        + '최대 보장 <b>' + hqUSD(q.maxPay) + '</b> · 무사고면 보험료는 소멸합니다'
+        + (q.rate ? '<br>본전 조건 — ' + (kind === 'down' ? '포트폴리오 ' + (q.breakEven * 100).toFixed(1) + '% 이상 하락' : '위기일 누적') : ''),
+        function () { insBuy(kind, days, true); }, { ok: '가입' });
+      return;
+    }
+    if (!insDeduct(q.premium)) { hqToast('보험료 차감에 실패했습니다 — 잔액을 확인해 주세요', 'warn'); return; }
+    var st = insState();
+    var act = {
+      id: 'i' + Date.now().toString(36) + Math.floor(Math.random() * 900 + 100).toString(36),
+      k: kind, d: q.days, base: q.base, rate: q.rate, F: q.F, pay: q.premium,
+      s: ck4Today(), e: ck4Add(q.days), cap: q.cap, ded: q.ded, cover: q.cover,
+      snap: (kind === 'down') ? ck4Snap() : null, out: 0, fired: 0
+    };
+    st.act.push(act);
+    st.paid = ck4Round(st.paid + q.premium);
+    delete st.cd[kind];
+    shopSave();
+    pbAddRel(5, '보험 가입');
+    try { paintBank(); } catch (e) {}
+    try { paintVip(); } catch (e) {}
+    try { paintShop(); } catch (e) {}
+    try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+    if (typeof hqToast === 'function') {
+      hqToast('🛡️ ' + INS[kind].nm + ' ' + q.days + '일 가입 — 보험료 ' + hqUSD(q.premium)
+        + ' · 만기 ' + act.e + ' · 최대 ' + hqUSD(q.maxPay), 'ok');
+    }
+  }
+  /* 하락 방어 — 가입 스냅샷 수량 × 만기 스캔가 (매도분 자동 축소 · 매수분 미보장) */
+  function insDownMV(act) {
+    var pos = ck4Positions(), mv = 0;
+    Object.keys(act.snap || {}).forEach(function (t) {
+      var sn = act.snap[t] || {}, cur = pos[t] || {};
+      var q = Math.min(hqNum(sn.q), hqNum(cur.q));
+      if (!(q > 0)) return;
+      var px = hqScanPrice(t);
+      if (px == null) px = hqNum(sn.avg);
+      mv += q * px;
+    });
+    return ck4Round(mv);
+  }
+  function insClose(act, pay, note) {
+    var st = insState();
+    st.hist = ck4Arr(st, 'hist').concat([{ day: ck4Today(), k: act.k, base: act.base, pay: ck4Round(pay), note: note || '' }]).slice(-12);
+    st.act = st.act.filter(function (a) { return a.id !== act.id; });
+    st.cd[act.k] = ck4Add(act.k === 'ruin' ? 90 : 3);
+    if (pay > 0) { st.got = ck4Round(st.got + pay); SHOP.earn = ck4Round(hqNum(SHOP.earn) + pay); }
+    shopSave();
+  }
+  function insSettle() {
+    var st = insState(), today = ck4Today(), msgs = [];
+    var loanRate = bankLoanRateNow();
+    st.act.slice().forEach(function (a) {
+      /* ── 위기일 이자 대납 (이자 방패) ── */
+      if (a.k === 'rate') {
+        var left = ck4Round(hqNum(a.cap) - hqNum(a.out));
+        if (left > 0 && hqTotalNet() <= -1000) {
+          var dayInt = Math.min(left, ck4Round(bank().loan * loanRate));
+          if (dayInt > 0) {
+            bank().loan = ck4Round(Math.max(0, bank().loan - dayInt));
+            a.out = ck4Round(hqNum(a.out) + dayInt);
+            msgs.push('💳 이자 방패 — 위기일 이자 ' + hqUSD(dayInt) + '을 은행이 대신 냈습니다 (대출 ' + hqUSD(bank().loan) + ')');
+          }
+        }
+      }
+      /* ── 충성 위기 성과금 대납 (팀원 락) ── */
+      if (a.k === 'team' && !a.fired) {
+        var low = crewPeople().filter(function (p) { return Math.round(personLoyal(p)) < 40; })[0];
+        if (low) {
+          a.fired = 1;
+          setPersonLoyal(low, 10);
+          var gift = Math.min(300, ck4Round(hqNum(a.cap)));
+          a.out = ck4Round(hqNum(a.out) + gift);
+          msgs.push('🧡 팀원 락 — ' + personName(low) + ' 충성 위기 → 성과금 ' + hqUSD(gift) + ' 대납 + 충성 +10');
+        }
+      }
+      /* ── 만기 정산 ── */
+      if (String(today) >= String(a.e)) {
+        var pay = 0, note = '무사고';
+        if (a.k === 'down') {
+          var mv = insDownMV(a), loss = ck4Round(hqNum(a.base) - mv), ded = ck4Round(hqNum(a.base) * hqNum(a.ded));
+          if (loss > ded) {
+            pay = Math.max(0, Math.min(ck4Round(hqNum(a.cap)), ck4Round((loss - ded) * hqNum(a.cover))));
+            note = '기준 ' + hqUSD(a.base) + ' → 만기 ' + hqUSD(mv) + ' (하락 ' + (loss / Math.max(1, a.base) * 100).toFixed(1) + '% · 보전 50%)';
+          } else if (loss > 0) note = '자기부담 5% 이내 하락 (' + hqUSD(loss) + ') — 지급 없음';
+        } else if (a.k === 'rate') {
+          pay = 0; note = hqNum(a.out) > 0 ? ('위기일 이자 대납 누계 ' + hqUSD(a.out)) : '위기일 없음';
+        } else if (a.k === 'team') {
+          pay = 0; note = hqNum(a.out) > 0 ? ('충성 위기 성과금 대납 ' + hqUSD(a.out)) : '충성 위기 없음';
+        } else if (a.k === 'ruin') {
+          pay = 0; note = '만기 — 파산 없이 통과';
+        }
+        insClose(a, pay, note);
+        if (pay > 0) msgs.push('📉 보험금 ' + hqUSD(pay) + ' 입금 — ' + note);
+        else msgs.push('🛡️ ' + INS[a.k].nm + ' 만기 — 오늘은 지급 없음. 보험료 ' + hqUSD(a.pay) + '는 안전을 산 값입니다.');
+      }
+    });
+    if (msgs.length) {
+      shopSave();
+      msgs.slice(0, 3).forEach(function (m, i) {
+        setTimeout(function () { try { hqToast(m, /보험금|대납/.test(m) ? 'ok' : 'warn'); } catch (e) {} }, 2400 + i * 1400);
+      });
+      try { paintBank(); } catch (e) {}
+    }
+    return msgs;
+  }
+  /* 파산 안전망 — 파산 판정 직전 1회 개입 */
+  function insRuinShield() {
+    var a = insActiveOf('ruin');
+    if (!a) return false;
+    if (ck4DaysFrom(a.s) < 7) return false;                  /* 가입 후 7일 유예 */
+    var b = bank(), cut = ck4Round(Math.min(5000, b.loan * 0.3));
+    b.loan = ck4Round(Math.max(0, b.loan - cut));
+    SHOP.cashAdj = ck4Round(hqNum(SHOP.cashAdj) + 1500);      /* 회생 지원금 3,000 → 4,500 */
+    var st = insState();
+    st.hist = ck4Arr(st, 'hist').concat([{ day: ck4Today(), k: 'ruin', base: 0,
+      pay: ck4Round(cut + 1500), note: '파산 안전망 발동 — 대출 30% 탕감 ' + hqUSD(cut) + ' · 지원금 +' + hqUSD(1500) }]).slice(-12);
+    st.act = st.act.filter(function (x) { return x.id !== a.id; });
+    st.cd.ruin = ck4Add(90);
+    shopSave();
+    try { paintBank(); } catch (e) {}
+    try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+    setTimeout(function () {
+      try { hqToast('🚑 파산 안전망 발동 — 청산 없이 회사를 지켰습니다. 대출 ' + hqUSD(cut) + ' 탕감 · 지원금 ' + hqUSD(4500), 'ok'); } catch (e) {}
+    }, 400);
+    return true;
+  }
+  function insOnBankrupt() {
+    var st = insState();
+    if (!st.act.length) return;
+    st.act.forEach(function (a) { st.hist = st.hist.concat([{ day: ck4Today(), k: a.k, base: a.base, pay: 0, note: '파산으로 보험 소멸' }]); });
+    st.cd = {}; st.act = [];
+    st.hist = st.hist.slice(-12);
+  }
+  function insPbLine() {
+    var act = insAct();
+    if (!act.length) {
+      var r = insRecommend();
+      return r ? ('🛡️ ' + r.head + ' — ' + r.line) : '';
+    }
+    var a = act[0], left = ck4Left(a.e);
+    return '🛡️ ' + INS[a.k].nm + ' D-' + Math.max(0, left) + (act[1] ? ' · ' + INS[act[1].k].nm + ' D-' + Math.max(0, ck4Left(act[1].e)) : '') + ' 진행 중';
+  }
+  function insContextText() {
+    var act = insAct();
+    var s = act.length
+      ? act.map(function (a) { return INS[a.k].nm + ' D-' + Math.max(0, ck4Left(a.e)) + '(' + hqUSD(a.pay) + ')'; }).join(' · ')
+      : '없음';
+    return ' · 보험: ' + s + ' (누계 보험료 ' + hqUSD(insState().paid) + ')';
+  }
+  function insMorningHTML() {
+    var act = insAct(), out = [];
+    act.forEach(function (a) {
+      var left = ck4Left(a.e);
+      if (left <= 1) out.push('<div class="mr-bank">🛡️ <b>' + INS[a.k].nm + '</b> — ' + (left <= 0 ? '오늘 만기' : '내일 만기') + ' · 최대 보장 ' + hqUSD(a.cap) + '</div>');
+    });
+    return out.join('');
+  }
+  /* PB 맞춤 추천 (위에서부터 첫 매칭 → 최대 2건) */
+  function insRecommend() {
+    var b = bank(), tot = hqTotalNet(), inv = hqInvestVal(), m = ck4Market();
+    var debt = b.loan, cash = shopBalance(), dayInt = ck4Round(debt * bankLoanRateNow());
+    var loy = crewPeople().map(function (p) { return Math.round(personLoyal(p)); });
+    var avgLoy = loy.length ? Math.round(loy.reduce(function (s, x) { return s + x; }, 0) / loy.length) : 0;
+    if (tot <= -2000 || (debt > cash * 3 && cash < dayInt * 3)) {
+      var q = insQuote('ruin', 30);
+      return { kind: 'ruin', q: q, head: '파산 안전망',
+        line: '이번 주 이자 ' + hqUSD(dayInt * 7) + '입니다. 30일 안전망이면 청산 없이 한 번은 버팁니다 — 보험료 ' + hqUSD(q.premium) };
+    }
+    if (inv >= 3000 && (m.fg == null || m.fg <= 35 || !m.above100)) {
+      var q2 = insQuote('down', 30);
+      return { kind: 'down', q: q2, head: '하락 방어 30일',
+        line: '보유 ' + hqUSD(q2.base) + '을 30일 커버로 묶으면 ' + hqUSD(q2.premium) + ', 최대 ' + hqUSD(q2.cap) + '입니다' };
+    }
+    if (debt > 0 && tot > 0 && debt / Math.max(1, tot) > 0.6) {
+      var q3 = insQuote('rate', 30);
+      return { kind: 'rate', q: q3, head: '이자 방패 30일',
+        line: '대출 ' + hqUSD(debt) + '의 하루 이자 ' + hqUSD(dayInt) + ' — 위기 10일치를 은행이 대신 내는 상품이 ' + hqUSD(q3.premium) + '입니다' };
+    }
+    if (crewPeople().length >= 2 && avgLoy < 60) {
+      var q4 = insQuote('team', 30);
+      return { kind: 'team', q: q4, head: '팀원 락',
+        line: '팀 ' + crewPeople().length + '명 평균 충성 ' + avgLoy + '% — 보험료 ' + hqUSD(q4.premium) + '로 성과금을 지킵니다' };
+    }
+    return null;
+  }
+  function insQuoteCardHTML(q, rec) {
+    if (!q) return '';
+    var cfg = INS[q.kind];
+    var be = q.kind === 'down' ? ('포트폴리오 −' + (q.breakEven * 100).toFixed(1) + '% 이상 하락') : (q.kind === 'rate' ? '위기일 누적 대납' : '조건 발생 시 1회');
+    return '<div class="quote-c' + (rec ? ' rec' : '') + '" data-ins-quote="' + q.kind + q.days + '">'
+      + '<h4>' + cfg.em + ' ' + cfg.nm + ' · ' + q.days + '일' + (rec ? '<span class="rec-tag">추천 1순위</span>' : '') + '</h4>'
+      + '<div class="quote-l"><span>보장 기준액</span><b>' + hqUSD(q.base) + '</b></div>'
+      + '<div class="quote-l"><span>보험료</span><b>' + hqUSD(q.premium) + (q.disc ? ' <span class="ins-tag">PB 우대 −' + Math.round(q.disc * 100) + '%</span>' : '') + '</b></div>'
+      + (q.kind === 'down' ? '<div class="quote-l"><span>자기부담 5%</span><b>−' + hqUSD(ck4Round(q.base * 0.05)) + '까지 제가 안 받습니다</b></div>' +
+          '<div class="quote-l"><span>보전율 50%</span><b>최대 ' + hqUSD(q.cap) + ' 회수</b></div>' : '')
+      + (q.kind === 'rate' ? '<div class="quote-l"><span>보장 한도</span><b>이자 10일치 ' + hqUSD(q.cap) + '</b></div>' : '')
+      + (q.kind === 'team' ? '<div class="quote-l"><span>보장</span><b>성과금 50% 대납 · 최대 $300</b></div>' : '')
+      + (q.kind === 'ruin' ? '<div class="quote-l"><span>보장</span><b>대출 30% 탕감 + 지원금 $4,500</b></div>' : '')
+      + '<div class="quote-l"><span>본전 조건</span><b>' + be + '</b></div>'
+      + '<ul class="quote-why">' + q.why.map(function (w) { return '<li>· ' + esc(w) + '</li>'; }).join('') + '</ul>'
+      + (q.warn.length ? '<ul class="quote-why">' + q.warn.map(function (w) { return '<li style="color:#FFB4B4">⚠ ' + esc(w) + '</li>'; }).join('') + '</ul>' : '')
+      + '<div class="quote-b">'
+      + '<button type="button" data-ins-buy="' + q.kind + ':' + q.days + '"' + (q.eligible ? '' : ' disabled style="opacity:.45"') + '>'
+      + q.days + '일 가입 ' + hqUSD(q.premium) + '</button>'
+      + (q.kind === 'down' || q.kind === 'rate'
+        ? '<button type="button" class="alt" data-ins-quote-view="' + q.kind + ':' + (q.days === 7 ? 30 : 7) + '">' + (q.days === 7 ? '30일로 보기' : '7일로 보기') + '</button>' : '')
+      + '<button type="button" class="ghost" data-ins-close="1">그만두기</button>'
+      + '</div></div>';
+  }
+  /* 은행 안 보험 섹션 */
+  function insAnswersHTML() {
+    var rec = insRecommend(), out = '';
+    if (rec && rec.q) {
+      out += '<div class="rs-note" style="font-size:11px;color:#FFD98A">💼 김서연 PB — <b>' + rec.head + '</b>를 권합니다. ' + esc(rec.line) + '</div>';
+      out += insQuoteCardHTML(rec.q, true);
+    } else {
+      out += '<div class="rs-note" style="font-size:11px">지금은 보험보다 예금·정기·자동저축이 이득입니다 — 보유 주식·대출·팀원 조건이 바뀌면 다시 설계해 드립니다.</div>';
+    }
+    var rest = INS_ORDER.filter(function (k) { return !rec || k !== rec.kind; });
+    out += '<div class="quote-b">' + rest.map(function (k) {
+      var q = insQuote(k, INS[k].days[0]);
+      return '<button type="button" class="ghost" data-ins-open="' + k + '">' + INS[k].em + ' ' + INS[k].nm + ' ' + hqUSD(q.premium) + '</button>';
+    }).join('') + '</div>';
+    return out;
+  }
+  function insSectionHTML() {
+    var act = insAct();
+    var cards = INS_ORDER.map(function (k) {
+      var q = insQuote(k, INS[k].days[0]);
+      var on = insActiveOf(k);
+      return '<div class="ins-c' + (on ? ' on' : '') + '">'
+        + '<b>' + INS[k].em + ' ' + INS[k].nm + '</b>'
+        + '<i>' + INS[k].sub + '</i>'
+        + (on ? '<u>가입 중 · D-' + Math.max(0, ck4Left(on.e)) + '</u><i>보험료 ' + hqUSD(on.pay) + ' · 최대 ' + hqUSD(on.cap) + '</i>'
+              : '<u>' + (k === 'ruin' ? hqUSD(q.premium) : INS[k].days.map(function (d) {
+                  var qq = insQuote(k, d); return '<b>' + d + '일 ' + hqUSD(qq.premium) + '</b>';
+                }).join('')) + '</u>')
+        + '<button type="button" class="ins-b" data-ins-open="' + k + '"' + (on ? ' disabled' : '') + '>'
+        + (on ? '가입 중' : (q.eligible ? '견적 · 가입' : '조건 확인')) + '</button></div>';
+    }).join('');
+    var hist = (insState().hist || []).slice(-3).reverse().map(function (h) {
+      return '<div class="ins-act"><b>' + INS[h.k].em + ' ' + INS[h.k].nm + '</b> <em>' + esc(String(h.day)) + ' · ' + esc(h.note || '') +
+        (hqNum(h.pay) > 0 ? ' · 지급 ' + hqUSD(h.pay) : '') + '</em></div>';
+    }).join('');
+    return '<div class="ins-h">🛡️ 초코퀀트 보험 <em>내 리스크에 맞춰 4종 · PB 맞춤 견적</em>'
+      + '<span class="ins-tag" style="margin-left:auto">누계 보험료 ' + hqUSD(insState().paid) + ' · 보험금 ' + hqUSD(insState().got) + '</span></div>'
+      + '<div class="ins-grid">' + cards + '</div>'
+      + (act.length ? '<div class="ins-row">' + act.map(function (a) {
+          return '<div class="ins-act"><b>' + INS[a.k].em + ' ' + INS[a.k].nm + '</b> <em>' + a.s + ' ~ ' + a.e
+            + ' · 보험료 ' + hqUSD(a.pay) + ' · 최대 ' + hqUSD(a.cap) + (a.k === 'down' ? ' · 기준 ' + hqUSD(a.base) : '') + '</em></div>';
+        }).join('') + '</div>' : '')
+      + (hist ? '<div class="ins-row">' + hist + '</div>' : '')
+      + '<div class="ins-quote-host" data-ins-quote-host></div>';
+  }
+  function paintInsure(root) {
+    var host = (root || document).querySelector ? (root || document).querySelector('[data-insure]') : null;
+    if (host) host.innerHTML = insSectionHTML();
+  }
+  function openInsQuote(kind) {
+    var sheet = document.querySelector('#bankModal .hqsheet');
+    var vipOn = !!(sheet && sheet.classList.contains('vip-on'));
+    var box = vipOn ? document.querySelector('#bankModal [data-vip-quote-host]')
+                    : document.querySelector('#bankModal [data-ins-quote-host]');
+    if (!box) { openVip(); box = document.querySelector('#bankModal [data-vip-quote-host]'); }
+    if (!box) return;
+    var q = insQuote(kind, INS[kind].days[0]);
+    box.innerHTML = insQuoteCardHTML(q, true);
+    try { box.scrollIntoView({ block: 'center' }); } catch (e) {}
+  }
+
+  /* ══ ③ 💼 김서연 PB 친분도 ═══════════════════════════════════════════════ */
+  var PB_LV = ['🙂 지인', '🤝 단골', '💎 VIP', '👑 패밀리'];
+  function pbState() {
+    var o = ck4Obj('pb');
+    o.rel = Math.max(0, Math.min(100, hqNum(o.rel)));
+    if (!o.day || typeof o.day !== 'object') o.day = {};
+    return o;
+  }
+  function pbRel() { return pbState().rel; }
+  function pbRelLv() { var r = pbRel(); return r >= 85 ? 3 : (r >= 60 ? 2 : (r >= 30 ? 1 : 0)); }
+  function pbRelName() { return PB_LV[pbRelLv()]; }
+  function pbInsDisc() { return 0.05 * pbRelLv(); }
+  function pbLoanMul() { return 1 + 0.1 * pbRelLv(); }
+  function bankLoanRateNow() { return Math.max(0.003, Math.round((BANK_LOAN_RATE - 0.0002 * pbRelLv()) * 1e6) / 1e6); }
+  function pbAddRel(n, why) {
+    var st = pbState(), today = ck4Today();
+    var cap = 6;                                   /* 하루 최대 +6 (대화·거래 어뷰징 방지) */
+    var got = hqNum(st.day[today]) || 0;
+    var add = Math.max(0, Math.min(n, cap - got));
+    if (!add) { return 0; }
+    st.day[today] = got + add;
+    st.rel = Math.min(100, ck4Round(st.rel + add));
+    st.why = why || '';
+    shopSave();
+    return add;
+  }
+  function pbGaugeHTML() {
+    var r = pbRel(), lv = pbRelLv();
+    return '<div class="pb-rel"><b>' + pbRelName() + '</b>'
+      + '<span class="pb-rel-g"><i style="width:' + Math.max(2, r) + '%"></i></span>'
+      + '<span>친분도 ' + Math.round(r) + '/100 · 대출 한도 ×' + pbLoanMul().toFixed(1)
+      + ' · 금리 −' + (0.0002 * lv * 100).toFixed(2) + '%p/일 · 보험료 −' + Math.round(pbInsDisc() * 100) + '%</span></div>';
+  }
+  function pbNextHint() {
+    var r = pbRel();
+    if (r >= 85) return '패밀리 등급 — 김서연 PB가 모든 상품에서 최고 우대를 적용합니다.';
+    var need = r < 30 ? 30 - r : (r < 60 ? 60 - r : 85 - r);
+    return '다음 등급까지 ' + Math.ceil(need) + '점 — 상담·거래·선물(취향 일치 +15)로 올립니다.';
+  }
+
+  /* ══ ② 은행 VIP 라운지 1:1 상담실 ════════════════════════════════════════ */
+  function vipSkeleton() {
+    return '<div class="vip-top">'
+      + '<span class="vip-av"><img alt="김서연 수석 PB" data-vip-av src=""></span>'
+      + '<span class="vip-who"><b>김서연 수석 PB</b><span>초코퀀트은행 VIP 라운지 · 1:1 전담 상담</span></span>'
+      + '<button type="button" class="vip-back" data-vip-back="1">← 은행으로</button></div>'
+      + '<div data-vip-rel></div>'
+      + '<div class="ins-h">💼 맞춤 견적 <em>내 자산·대출·팀원·시장을 보고 PB가 설계</em></div>'
+      + '<div data-vip-quote-host></div>'
+      + '<div data-vip-quotes></div>'
+      + '<div data-vip-pol></div>'
+      + '<div class="hq-sec" style="margin-top:10px">💬 1:1 상담 <em>제미나이(hq-ai) 실시간 · 한 장 카드 교체</em></div>'
+      + '<div class="pb-log" id="vipLog"></div>'
+      + '<div class="pb-q" id="vipQs" data-vip-qs></div>'
+      + '<div class="pb-ask"><input type="text" id="vipQIn" maxlength="120" autocomplete="off" placeholder="대출·예금·보험·세금·파산… 김서연 PB에게 물어보세요" aria-label="김서연 PB에게 질문">'
+      + '<button type="button" data-vip-send="1" title="질문 (Enter)">질문</button></div>'
+      + '<div class="hq-sec" style="margin-top:10px">🎁 PB에게 선물 <em>취향 = ☕ 커피 · 📚 책 · 🌿 식물</em></div>'
+      + '<div class="quote-b"><button type="button" class="alt" data-gift-open="pb:김서연:☕ 커피,📚 책,🌿 식물">🎁 선물 전달</button></div>';
+  }
+  function paintVip() {
+    var host = document.querySelector('#bankModal [data-vip-view]');
+    if (!host) return;
+    if (host.getAttribute('data-built') !== '1') {
+      host.innerHTML = vipSkeleton();
+      host.setAttribute('data-built', '1');
+      var src = document.querySelector('#bankModal .pb-card .pb-av img');
+      var av = host.querySelector('[data-vip-av]');
+      if (av && src) av.src = src.getAttribute('src') || '';
+    }
+    var relHost = host.querySelector('[data-vip-rel]');
+    if (relHost) relHost.innerHTML = pbGaugeHTML() + '<div class="pb-rel"><span>' + esc(pbNextHint()) + '</span></div>';
+    var qHost = host.querySelector('[data-vip-quotes]');
+    if (qHost) {
+      var rec = insRecommend(), out = '';
+      if (rec && rec.q) {
+        out += insQuoteCardHTML(rec.q, true);
+        if (rec.kind === 'down') out += insQuoteCardHTML(insQuote('down', 7), false);
+        else if (rec.kind === 'rate') out += insQuoteCardHTML(insQuote('rate', 7), false);
+      } else {
+        out += '<div class="ins-act"><b>지금은 보험보다 예금·자동저축이 이득입니다</b> <em>보유 주식·대출·팀원 조건이 바뀌면 PB가 다시 설계합니다.</em></div>';
+      }
+      var other = INS_ORDER.filter(function (k) { return !rec || k !== rec.kind; }).slice(0, 2);
+      qHost.innerHTML = out + (other.length ? '<div class="quote-b">' + other.map(function (k) {
+        var q = insQuote(k, INS[k].days[0]);
+        return '<button type="button" class="ghost" data-ins-open="' + k + '">' + INS[k].em + ' ' + INS[k].nm + ' 견적</button>';
+      }).join('') + '</div>' : '');
+    }
+    var pHost = host.querySelector('[data-vip-pol]');
+    if (pHost) {
+      var act = insAct();
+      pHost.innerHTML = act.length ? ('<div class="ins-row">' + act.map(function (a) {
+        return '<div class="ins-act"><b>' + INS[a.k].em + ' ' + INS[a.k].nm + '</b> <em>D-' + Math.max(0, ck4Left(a.e))
+          + ' · 보험료 ' + hqUSD(a.pay) + ' · 최대 ' + hqUSD(a.cap) + '</em></div>';
+      }).join('') + '</div>') : '';
+    }
+    var qs = host.querySelector('[data-vip-qs]');
+    if (qs) qs.innerHTML = PB_QS.map(function (q) {
+      return '<button type="button" data-pb-ask="' + q[0] + '">' + q[1] + '</button>';
+    }).join('');
+    if (!host.querySelector('#vipLog').innerHTML) {
+      paintPbLogInto(host.querySelector('#vipLog'), '', '<b>김서연 수석 PB</b>입니다. ' + esc(pbLine())
+        + '<br><em style="font-style:normal;color:#8FA6C0;font-size:10px">VIP 라운지 1:1 상담실입니다 — 견적은 위 카드에서 바로 가입, 질문은 아래에서 제미나이가 실시간으로 답합니다.</em>');
+    }
+  }
+  function openVip() {
+    var sheet = document.querySelector('#bankModal .hqsheet');
+    if (sheet) sheet.classList.add('vip-on');
+    try { paintVip(); } catch (e) {}
+    pbAddRel(1, '상담');
+    var body = document.querySelector('#bankModal .hq-body');
+    if (body) body.scrollTop = 0;
+  }
+  function closeVip() {
+    var sheet = document.querySelector('#bankModal .hqsheet');
+    if (sheet) sheet.classList.remove('vip-on');
+  }
+  function paintPbLogInto(el, qLabel, ansHTML, typing, who) {
+    if (!el) return;
+    var lbl = who;
+    if (!lbl) {
+      try {
+        if (el.id === 'secLog') { var s4 = mySec(); lbl = '💼 ' + (s4 ? s4.nm + ' · ' + s4.role : '전담 비서'); }
+        else if (el.id === 'advLog') { var l4 = advHired(), a4 = l4[advSel] || l4[0]; lbl = '🎯 ' + (a4 ? a4.nm + ' · ' + a4.role : '전략 고문'); }
+        else lbl = '💼 김서연 수석 PB';
+      } catch (e) { lbl = '💼 수석 PB'; }
+    }
+    el.innerHTML = '<div class="pb-qa" data-pb-qa>'
+      + (qLabel ? '<div class="pb-q-line"><b>🙋 내 질문</b><span>' + esc(qLabel) + '</span></div>' : '')
+      + '<div class="pb-a-line' + (typing ? ' typing' : '') + '">'
+      + '<b class="pb-a-who">' + lbl + (typing ? ' · 답변 준비 중' : '') + '</b>'
+      + '<div class="pb-a-body">' + (ansHTML || '') + '</div></div></div>';
+    el.scrollTop = 0;
+  }
+  function vipAskLocal(q) {
+    if (/보험|방어|이자 방패|안전망|팀원 락/.test(String(q))) return pbAnswers('ins');
+    if (/하락|다운사이드|커버/.test(String(q))) return pbAnswers('insq');
+    return null;
+  }
+  function vipFreeAsk() {
+    var inp = document.getElementById('vipQIn');
+    var q = String((inp && inp.value) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!q) { hqToast('💼 PB에게 물어볼 내용을 먼저 적어 주세요', 'warn'); return; }
+    if (inp) inp.value = '';
+    var log = document.getElementById('vipLog');
+    paintPbLogInto(log, q, '<span class="tk-dots"><i></i><i></i><i></i></span><em>김서연 PB가 답변을 준비하고 있습니다…</em>', true);
+    pbAddRel(1, '상담');
+    pbAskAI(q).then(function (r) {
+      if (r && r.text) {
+        paintPbLogInto(log, q, esc(r.text).replace(/\n/g, '<br>'), false);
+        var who = log.querySelector('.pb-a-who');
+        if (who) who.innerHTML = '💼 김서연 수석 PB <em>🤖 실시간 답변</em>';
+      } else {
+        paintPbLogInto(log, q, vipAskLocal(q) || pbFreeLocal(q), false);
+        var w2 = log.querySelector('.pb-a-who');
+        if (w2) w2.innerHTML = '💼 김서연 수석 PB <em>기본 안내</em>';
+      }
+    });
+  }
+
+  /* ══ ④ 🎁 선물 12종 + 취향 ═══════════════════════════════════════════════ */
+  var GIFTS = [
+    { k: 'coffee', em: '☕', nm: '핸드드립 커피 세트', price: 60, tag: '커피' },
+    { k: 'books', em: '📚', nm: '월가 명저 3권 세트', price: 90, tag: '책' },
+    { k: 'plant', em: '🪴', nm: '몬스테라 화분', price: 55, tag: '식물' },
+    { k: 'pen', em: '🖋️', nm: '커스텀 만년필', price: 120, tag: '만년필' },
+    { k: 'tea', em: '🍵', nm: '프리미엄 티 세트', price: 70, tag: '차' },
+    { k: 'run', em: '🏃', nm: '러닝화', price: 140, tag: '러닝' },
+    { k: 'buds', em: '🎧', nm: '노이즈캔슬링 이어폰', price: 180, tag: '음악' },
+    { k: 'candle', em: '🕯️', nm: '시그니처 향초', price: 45, tag: '향초' },
+    { k: 'champ', em: '🥂', nm: '빈티지 샴페인', price: 150, tag: '샴페인' },
+    { k: 'cake', em: '🍰', nm: '수제 디저트 박스', price: 50, tag: '디저트' },
+    { k: 'trip', em: '✈️', nm: '주말 오션뷰 호캉스', price: 300, tag: '여행' },
+    { k: 'watch', em: '⌚', nm: '클래식 손목시계', price: 420, tag: '시계' }
+  ];
+  function giftInfo(k) { for (var i = 0; i < GIFTS.length; i++) if (GIFTS[i].k === k) return GIFTS[i]; return null; }
+  function giftOwn(k) { var o = ck4Obj('gift'); o.own = o.own || {}; return hqNum(o.own[k]); }
+  function giftAddOwn(k, n) { var o = ck4Obj('gift'); o.own = o.own || {}; o.own[k] = hqNum(o.own[k]) + n; shopSave(); }
+  function giftUseOwn(k) {
+    var o = ck4Obj('gift'); o.own = o.own || {};
+    if (hqNum(o.own[k]) <= 0) return false;
+    o.own[k] = hqNum(o.own[k]) - 1; shopSave(); return true;
+  }
+  function giftBuy(k, conf) {
+    var g = giftInfo(k);
+    if (!g) return;
+    var bal = shopBalance(), free = adminMode();
+    if (!conf) {
+      ckConfirm('🎁 <b>' + g.nm + '</b>을(를) ' + hqUSD(free ? 0 : g.price) + '에 구매하시겠습니까?<br>'
+        + '구매 후 잔액 <b>' + hqUSD(Math.max(0, bal - (free ? 0 : g.price))) + '</b> · 구매한 선물은 상대를 골라 전달합니다',
+        function () { giftBuy(k, true); }, { ok: '구매' });
+      return;
+    }
+    if (!free && g.price > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + g.nm + ' ' + hqUSD(g.price), 'warn'); return; }
+    if (!free) SHOP.spent = ck4Round(hqNum(SHOP.spent) + g.price);
+    giftAddOwn(k, 1);
+    try { paintShop(); } catch (e) {}
+    try { paintGiftModal(); } catch (e) {}
+    hqToast('🎁 ' + g.nm + ' 구매 — ' + (free ? '무료' : hqUSD(g.price)) + ' · 전달할 상대를 골라 주세요', 'ok');
+  }
+  var GIFT_TARGET = null;
+  function giftOpen(type, name, tastes) {
+    GIFT_TARGET = { type: type, name: name || '', tastes: String(tastes || '') };
+    var m = document.getElementById('giftModal');
+    if (!m) return;
+    var t = document.getElementById('giftTitle'), sub = document.getElementById('giftSub');
+    if (t) t.textContent = '🎁 ' + (GIFT_TARGET.name || '선물') + '에게 선물';
+    if (sub) sub.textContent = '취향에 맞으면 친분도·충성도 보너스';
+    paintGiftModal();
+    m.classList.add('open'); m.setAttribute('aria-hidden', 'false');
+  }
+  function paintGiftModal() {
+    var body = document.getElementById('giftBody');
+    if (!body) return;
+    if (!GIFT_TARGET) { body.innerHTML = ''; return; }
+    var tastes = GIFT_TARGET.tastes.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    var bal = shopBalance();
+    body.innerHTML = '<div class="rs-note" style="font-size:11px">🎀 <b>' + esc(GIFT_TARGET.name) + '</b> 님이 좋아하는 것 — '
+      + (tastes.length ? tastes.map(function (t) { return '<span class="taste-line">' + esc(t) + '</span>'; }).join(' ') : '아직 취향이 알려지지 않았습니다')
+      + '</div><p class="rs-note" style="font-size:10px">취향에 맞는 선물 = <b>친분도 +15 · 충성도 +12</b> + 특별 감사 인사 / 그 외 = 친분도 +4</p>'
+      + '<div class="gift-grid">' + GIFTS.map(function (g) {
+          var match = tastes.some(function (t) { return t.indexOf(g.tag) >= 0; });
+          var own = giftOwn(g.k);
+          return '<div class="gift-c">'
+            + '<em>' + g.em + (match ? ' 💖' : '') + '</em><b>' + g.nm + '</b>'
+            + '<i>' + (match ? '취향 일치 · ' : '') + (own ? '보유 ' + own + '개' : hqUSD(g.price)) + '</i>'
+            + '<button type="button" data-giftsend="' + g.k + '"' + ((own > 0 || g.price <= bal) ? '' : ' disabled') + '>'
+            + (own > 0 ? '전달' : '구매 후 전달') + '</button></div>';
+        }).join('') + '</div>';
+  }
+  function giftSend(k, conf, buy) {
+    var g = giftInfo(k);
+    if (!g || !GIFT_TARGET) return;
+    if (buy || giftOwn(k) <= 0) { giftBuy(k, true); }
+    if (giftOwn(k) <= 0) return;
+    var tastes = GIFT_TARGET.tastes.split(',').map(function (s) { return s.trim(); });
+    var match = tastes.some(function (t) { return t.indexOf(g.tag) >= 0; });
+    if (!conf) {
+      ckConfirm('🎁 <b>' + g.nm + '</b>을(를) <b>' + esc(GIFT_TARGET.name) + '</b> 님에게 전달하시겠습니까?<br>'
+        + (match ? '취향 일치 → <b>친분도 +15 · 충성도 +12</b> 보너스' : '취향과 다름 → 친분도 +4'),
+        function () { giftSend(k, true, false); }, { ok: '전달' });
+      return;
+    }
+    if (!giftUseOwn(k)) return;
+    var type = GIFT_TARGET.type, nm = GIFT_TARGET.name;
+    var note = '';
+    if (type === 'pb') {
+      var add = pbAddRelOnly(match ? 15 : 4);
+      note = '김서연 PB 친분도 +' + add + ' → ' + pbRelName() + ' (' + Math.round(pbRel()) + '/100)';
+    } else if (type === 'sec') {
+      var o = secState(); o.rel = Math.min(100, hqNum(o.rel) + (match ? 15 : 4)); o.gifts = hqNum(o.gifts) + 1;
+      shopSave(); note = '비서 친분도 +' + (match ? 15 : 4) + ' → ' + Math.round(o.rel) + '/100';
+      try { paintSecRoom(); } catch (e) {}
+    } else if (type === 'adv') {
+      var a = advState(); a.rel = a.rel || {};
+      a.rel[nm] = Math.min(100, hqNum(a.rel[nm]) + (match ? 15 : 4));
+      shopSave(); note = nm + ' 고문 친분도 +' + (match ? 15 : 4) + ' → ' + Math.round(a.rel[nm]) + '/100';
+      try { paintAdvRoom(); } catch (e) {}
+    } else if (type === 'crew') {
+      var p = personById(nm);
+      if (p) { setPersonLoyal(p, match ? 12 : 4); note = personName(p) + ' 충성도 +' + (match ? 12 : 4) + ' → ' + Math.round(personLoyal(p)) + '%'; }
+    }
+    shopSave();
+    closeGift();
+    hqToast((match ? '💖 ' + g.nm + ' — 취향 저격! ' + (type === 'crew' ? '충성도' : '친분도') + '가 크게 올랐습니다'
+      : '🎁 ' + g.nm + ' 전달 완료') + ' · ' + note, 'ok');
+    try { paintBank(); } catch (e) {}
+    try { paintVip(); } catch (e) {}
+    try { paintShop(); } catch (e) {}
+  }
+  function pbAddRelOnly(n) {
+    var st = pbState();
+    var before = st.rel;
+    st.rel = Math.min(100, ck4Round(st.rel + n));
+    shopSave();
+    return Math.round(st.rel - before);
+  }
+  function closeGift() {
+    var m = document.getElementById('giftModal');
+    if (m) { m.classList.remove('open'); m.setAttribute('aria-hidden', 'true'); }
+  }
+  function giftShopHTML() {
+    var bal = shopBalance(), own = ck4Obj('gift').own || {};
+    var n = Object.keys(own).reduce(function (s, k) { return s + hqNum(own[k]); }, 0);
+    return '<div class="ins-h">🎁 선물 코너 12종 <em>취향 일치 = 친분도 +15 · 충성도 +12 + 특별 감사 인사</em>'
+      + '<span class="ins-tag" style="margin-left:auto">보유 ' + n + '개</span>'
+      + '<span class="gift-h-tag">🎀 PB 김서연 — ☕ 커피 · 📚 책 · 🌿 식물 / 비서·고문·팀원은 이력서의 🎀 취향을 보세요</span></div>'
+      + '<div class="gift-grid">' + GIFTS.map(function (g) {
+        var cnt = hqNum(own[g.k]);
+        return '<div class="gift-c"><em>' + g.em + '</em><b>' + g.nm + '</b><i>' + esc(g.tag) + ' 취향</i>'
+          + '<u>' + hqUSD(g.price) + (cnt ? ' · 보유 ' + cnt : '') + '</u>'
+          + '<button type="button" data-giftbuy="' + g.k + '"' + ((adminMode() || g.price <= bal) ? '' : ' disabled') + '>구매</button></div>';
+      }).join('') + '</div>';
+  }
+
+  /* ══ ⑤ 💼 전담 AI 비서 16명 ══════════════════════════════════════════════ */
+  var SEC = [
+    { id: 'f1', nm: '서지안', role: '도회적 시크 수석 비서', sex: 'f', pers: '시크 · 완벽주의', taste: '☕ 커피,🖋️ 만년필,📚 책', abil: '문서·일정 +12%', price: 9500, pay: 32 },
+    { id: 'f2', nm: '한유리', role: '따뜻한 스마트 안경 비서', sex: 'f', pers: '다정 · 꼼꼼', taste: '🍵 차,🪴 식물,📚 책', abil: '리서치 +10%', price: 7200, pay: 24 },
+    { id: 'f3', nm: '강나윤', role: '당찬 숏컷 퀀트 참모', sex: 'f', pers: '당찬 · 직설', taste: '🏃 러닝,🎧 음악,☕ 커피', abil: '데이터 +14%', price: 8800, pay: 30 },
+    { id: 'f4', nm: '윤세라', role: '엘레강스 VIP 컨시어지', sex: 'f', pers: '우아 · 눈치 빠름', taste: '🕯️ 향초,🥂 샴페인,✈️ 여행', abil: '접대 +12%', price: 9900, pay: 34 },
+    { id: 'f5', nm: '김하늘', role: '밝은 PR·CS 매니저', sex: 'f', pers: '밝음 · 친화', taste: '🍰 디저트,🎧 음악,✈️ 여행', abil: '고객 응대 +11%', price: 5600, pay: 18 },
+    { id: 'f6', nm: '오지현', role: '냉철한 리스크 분석관', sex: 'f', pers: '냉철 · 논리', taste: '📚 책,🍵 차,⌚ 시계', abil: '리스크 +13%', price: 8400, pay: 28 },
+    { id: 'f7', nm: '배수민', role: '야심찬 세일즈 디렉터', sex: 'f', pers: '야심 · 추진력', taste: '⌚ 시계,🥂 샴페인,🏃 러닝', abil: '영업 +12%', price: 7900, pay: 26 },
+    { id: 'f8', nm: '정미래', role: '든든한 총무 실무 매니저', sex: 'f', pers: '든든 · 살림꾼', taste: '🍰 디저트,🪴 식물,☕ 커피', abil: '운영 +10%', price: 4800, pay: 15 },
+    { id: 'm1', nm: '이재훈', role: '클래식 월가 젠틀맨', sex: 'm', pers: '신사 · 격식', taste: '⌚ 시계,🥂 샴페인,📚 책', abil: '시장 코멘트 +12%', price: 9200, pay: 31 },
+    { id: 'm2', nm: '박도현', role: '모던 테크 전략 비서', sex: 'm', pers: '논리 · 실용', taste: '🎧 음악,🏃 러닝,☕ 커피', abil: '자동화 +13%', price: 8100, pay: 27 },
+    { id: 'm3', nm: '최시우', role: '다정한 훈남 아나운서풍', sex: 'm', pers: '다정 · 유머', taste: '🎧 음악,☕ 커피,🍰 디저트', abil: '브리핑 +11%', price: 6400, pay: 20 },
+    { id: 'm4', nm: '강태오', role: '카리스마 베테랑 실장', sex: 'm', pers: '카리스마 · 결단', taste: '⌚ 시계,🥂 샴페인,🏃 러닝', abil: '협상 +12%', price: 9800, pay: 33 },
+    { id: 'm5', nm: '윤서준', role: '풋풋한 주니어 어시스턴트', sex: 'm', pers: '성실 · 배움', taste: '🍰 디저트,🎧 음악,🪴 식물', abil: '잡무 +8%', price: 3200, pay: 12 },
+    { id: 'm6', nm: '문하람', role: '댄디 크리에이티브 디렉터', sex: 'm', pers: '감각 · 즉흥', taste: '🖋️ 만년필,🕯️ 향초,📚 책', abil: '브랜딩 +11%', price: 6900, pay: 22 },
+    { id: 'm7', nm: '조태강', role: '강골 세일즈 총괄', sex: 'm', pers: '강골 · 밀어붙임', taste: '🏃 러닝,⌚ 시계,☕ 커피', abil: '영업 +13%', price: 8600, pay: 29 },
+    { id: 'm8', nm: '백현로', role: '원로 자문 고문', sex: 'm', pers: '원로 · 신중', taste: '🍵 차,📚 책,🕯️ 향초', abil: '조언 +12%', price: 8900, pay: 30 }
+  ];
+  function secInfo(id) { for (var i = 0; i < SEC.length; i++) if (SEC[i].id === id) return SEC[i]; return null; }
+  function secOfCompany(nm) {                    /* AI 시드 회사도 전담 비서가 있다 (이름 해시) */
+    var h = 0, s = String(nm || '');
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 100000;
+    return SEC[h % SEC.length];
+  }
+  function secState() {
+    var o = ck4Obj('sec');
+    o.rel = Math.max(0, Math.min(100, hqNum(o.rel)));
+    o.gifts = hqNum(o.gifts);
+    if (!o.up || typeof o.up !== 'object') o.up = {};
+    return o;
+  }
+  function mySec() { var s = secState(); return s.emp ? secInfo(s.emp) : null; }
+  var SEC_IMG = './assets/sec/';
+  function secFace(id) { return SEC_IMG + 'sec-' + id + '-512.webp'; }
+  function secFull(id) { return SEC_IMG + 'sec-' + id + '-full-transparent.webp'; }
+  var SEC_UP = [
+    { k: 'brief', em: '🌅', nm: '모닝 브리핑', price: 1500, note: '아침 보고에 오늘의 시장·은행·일정 한 줄을 올립니다' },
+    { k: 'risk', em: '🚨', nm: '위험 알림', price: 2000, note: '총순자산 위험·충성도 40% 미만을 접속 즉시 알려 줍니다' },
+    { k: 'memo', em: '📝', nm: '회의실 요약 참석', price: 2500, note: '회의록을 요약해 아침 보고에 참석 메모로 남깁니다' },
+    { k: 'order', em: '✅', nm: '일정·지시 100% 수행', price: 3000, note: '지시를 적으면 100% 수행 — 아침 보고에 완료 여부를 체크합니다' }
+  ];
+  function secUpOn(k) { return !!secState().up[k]; }
+  function secBuyUp(k, conf) {
+    var u = null;
+    SEC_UP.forEach(function (x) { if (x.k === k) u = x; });
+    if (!u || !mySec()) { hqToast('💼 전담 비서를 먼저 고용해 주세요', 'warn'); return; }
+    if (secUpOn(k)) return;
+    var bal = shopBalance(), cost = adminMode() ? 0 : u.price;
+    if (!conf) {
+      ckConfirm('💼 <b>' + u.nm + '</b> 업그레이드에 ' + hqUSD(cost) + '을(를) 쓰시겠습니까?<br>' + u.note, function () { secBuyUp(k, true); }, { ok: '업그레이드' });
+      return;
+    }
+    if (!adminMode() && cost > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + hqUSD(cost) + ' 필요', 'warn'); return; }
+    if (!adminMode()) SHOP.spent = ck4Round(hqNum(SHOP.spent) + cost);
+    secState().up[k] = 1;
+    shopSave();
+    try { paintSecRoom(); } catch (e) {}
+    try { paintShop(); } catch (e) {}
+    try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+    hqToast('💼 ' + u.nm + ' 완료 — ' + u.note, 'ok');
+  }
+  function secHire(id, conf) {
+    var s = secInfo(id);
+    if (!s) return;
+    if (!SHOP.company && !adminMode()) { hqToast('💼 회사를 설립한 대표만 전담 비서를 고용할 수 있습니다', 'warn'); return; }
+    var cur = mySec();
+    var cost = adminMode() ? 0 : s.price, bal = shopBalance();
+    if (!conf) {
+      ckConfirm('💼 <b>' + s.nm + '</b> (' + s.role + ') 님을 전담 비서로 고용하시겠습니까?<br>'
+        + '고용가 <b>' + hqUSD(cost) + '</b> · 급여/일 <b>' + hqUSD(s.pay) + '</b><br>'
+        + '성격 ' + s.pers + ' · 능력 ' + s.abil + ' · 취향 ' + s.taste
+        + (cur ? '<br><b>⚠ 기존 비서 ' + cur.nm + ' 님은 계약 종료됩니다 (회사당 1명)</b>' : ''),
+        function () { secHire(id, true); }, { ok: '고용' });
+      return;
+    }
+    if (!adminMode() && cost > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + hqUSD(cost), 'warn'); return; }
+    if (!adminMode()) SHOP.spent = ck4Round(hqNum(SHOP.spent) + cost);
+    var st = secState();
+    st.emp = id; st.hired = ck4Today(); st.rel = Math.max(st.rel, 10);
+    shopSave();
+    try { paintShop(); } catch (e) {}
+    try { paintSecRoom(); } catch (e) {}
+    try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+    hqToast('💼 ' + s.nm + ' 전담 비서 취임 — ' + hqUSD(cost) + ' · 💼 비서실에서 1:1로 대화하세요', 'ok');
+  }
+  function secFire() {
+    var s = mySec();
+    if (!s) return;
+    ckConfirm('💼 <b>' + s.nm + '</b> 님과의 전담 비서 계약을 종료할까요?<br>업그레이드·친분도가 초기화됩니다.', function () {
+      var st = secState(); st.emp = ''; st.up = {}; st.rel = 0; st.gifts = 0;
+      shopSave();
+      try { paintSecRoom(); } catch (e) {}
+      try { paintShop(); } catch (e) {}
+      hqToast('💼 전담 비서 계약 종료', 'warn');
+    }, { ok: '계약 종료', warn: true });
+  }
+  function secQs() {
+    var s = mySec();
+    return [
+      ['morning', '🌅 오늘 브리핑 정리해줘'],
+      ['risk', '⚠️ 지금 위험한 거 있어?'],
+      ['order', '✅ 내 지시 처리 상황은?'],
+      ['market', '📊 시장·계좌 한눈에 보여줘']
+    ];
+  }
+  var SEC_SAY = {
+    f1: '회장님, 오늘 일정은 제가 정리했습니다. 결정만 해 주세요.', f2: '회장님, 자료 준비해 두었어요. 천천히 보셔도 됩니다.',
+    f3: '수치부터 보시죠. 숫자는 거짓말 안 합니다.', f4: 'VIP 라운지 준비 완료입니다, 회장님.',
+    f5: '회장님! 오늘도 좋은 하루 되세요 — 소식 있으면 바로 알려드릴게요.', f6: '리스크 3건 점검했습니다. 순서대로 말씀드릴게요.',
+    f7: '목표까지 12% 남았습니다. 밀어붙이죠.', f8: '회장님, 회사 살림은 제가 챙겼습니다. 드실 것부터 챙기세요.',
+    m1: '회장님, 시장은 늘 같은 이야기를 합니다. 차분히 갑시다.', m2: '자동화로 30분 아꼈습니다. 그 시간에 결정하시죠.',
+    m3: '회장님, 오늘 브리핑 3줄로 정리했습니다.', m4: '결단은 제가 보좌합니다. 지시만 주십시오.',
+    m5: '회장님, 뭐든 시키십시오! 열심히 하겠습니다!', m6: '브랜드는 결국 태도입니다. 오늘 톤은 이렇게 가시죠.',
+    m7: '영업은 발로 뛰는 겁니다. 오늘 3건 잡겠습니다.', m8: '원로의 말씀 한마디 — 서두르지 마시게.'
+  };
+  function secLine() {
+    var s = mySec();
+    if (!s) return '전담 비서를 고용하면 하루 일과·위험·지시까지 1:1로 관리합니다.';
+    var st = secState(), tot = hqTotalNet();
+    if (st.up.risk && tot < 0) return s.nm + ': 회장님, 총순자산 ' + hqSigned(tot) + '입니다 — 대출 상환부터 보시죠.';
+    if (st.up.brief) return s.nm + ': 아침 보고 준비했습니다 — 시장 ' + (ck4Market().rating || '—') + ', 총순자산 ' + hqSigned(tot) + '.';
+    return SEC_SAY[s.id] || (s.nm + ': 무엇을 도와드릴까요?');
+  }
+  function secAnswer(q) {
+    var s = mySec(), st = secState(), b = bank(), tot = hqTotalNet();
+    if (q === 'morning') {
+      return '🌅 <b>오늘 브리핑</b><br>· 시장 — ' + (ck4Market().rating || '—') + ' (공포탐욕 ' + (ck4Market().fg == null ? '—' : ck4Market().fg) + ', QQQ ' + (ck4Market().qqq ? ck4Market().qqq.toFixed(2) : '—') + ')<br>'
+        + '· 은행 — 예금 ' + hqUSD(b.dep) + ' · 대출 ' + hqUSD(b.loan) + ' · 총순자산 ' + hqSigned(tot) + '<br>'
+        + '· 팀 — ' + crewPeople().length + '명 · 하루 손익 ' + hqSigned(crewDaily()) + '<br>· 보험 — ' + (insAct().length ? insAct().map(function (a) { return INS[a.k].nm + ' D-' + Math.max(0, ck4Left(a.e)); }).join(' · ') : '가입 없음');
+    }
+    if (q === 'risk') {
+      var risks = [];
+      if (tot < 0) risks.push('총순자산 ' + hqSigned(tot) + ' — 파산 기준 ' + hqUSD(BANK_RUIN) + '까지 여유가 없습니다');
+      var low = crewPeople().filter(function (p) { return Math.round(personLoyal(p)) < 40; });
+      if (low.length) risks.push('충성도 40% 미만 ' + low.length + '명 (' + low.map(personName).join(', ') + ') — 이적 위험');
+      if (b.loan > 0) risks.push('하루 이자 ' + hqUSD(ck4Round(b.loan * bankLoanRateNow())) + ' — 이자 방패 검토');
+      if (!risks.length) risks.push('지금은 큰 위험이 없습니다 — 보험은 PB 상담실에서 조건을 보고 결정하세요');
+      return '⚠️ <b>위험 점검</b><br>' + risks.map(function (r) { return '· ' + esc(r); }).join('<br>');
+    }
+    if (q === 'order') {
+      var ord = (st.orders || []);
+      return '✅ <b>지시 수행</b> — ' + (st.up.order ? '100% 수행 모드 ON' : '업그레이드 전(기본 알림만)') + '<br>'
+        + (ord.length ? ord.map(function (o) { return (o.done ? '☑ ' : '☐ ') + esc(o.txt); }).join('<br>') : '등록된 지시가 없습니다 — 아래 입력창에 지시를 적으면 아침 보고에 체크됩니다.');
+    }
+    return '📊 <b>계좌 요약</b> — 현금 ' + hqUSD(shopBalance()) + ' · 예금 ' + hqUSD(b.dep) + ' · 대출 ' + hqUSD(b.loan)
+      + ' · 주식 ' + hqUSD(hqInvestVal()) + ' · 총순자산 ' + hqSigned(tot);
+  }
+  function paintSecRoom() {
+    var host = document.querySelector('[data-sec-room]');
+    if (!host) return;
+    var s = mySec(), st = secState();
+    if (!s) {
+      host.innerHTML = '<div class="adv-none" style="position:static;padding:22px 14px;border:1px dashed rgba(150,200,255,.3);border-radius:12px">'
+        + '<b style="color:#EAF6FF;font-size:13px">💼 아직 전담 비서가 없습니다</b>'
+        + '<span>상점의 💼 전담 AI 비서 16명 중 한 명을 고용하면 이 방에서 1:1로 지시·보고를 받습니다.</span>'
+        + '<button type="button" class="quote-b" style="border:none;background:none;padding:0" data-room-open="shop"><span class="sec-upc" style="border:none;background:none;padding:0"><button type="button" class="vip-back" data-room-open="shop">🛍️ 상점에서 비서 고용</button></span></button></div>';
+      var t0 = document.getElementById('secSub'); if (t0) t0.textContent = '전담 AI 비서 · 미고용';
+      return;
+    }
+    var fur = secRoomList().map(function (f) { return '<span>' + f.em + ' ' + f.nm + '</span>'; }).join('');
+    var ups = SEC_UP.map(function (u) {
+      var on = secUpOn(u.k);
+      return '<div class="sec-upc' + (on ? ' on' : '') + '"><b>' + u.em + ' ' + u.nm + (on ? ' · ON' : '') + '</b>'
+        + '<i>' + esc(u.note) + '</i>'
+        + (on ? '<u style="color:#7BE7B0;font-size:9.5px">적용 중</u>'
+              : '<button type="button" data-secup="' + u.k + '"' + ((adminMode() || u.price <= shopBalance()) ? '' : ' disabled') + '>' + hqUSD(u.price) + ' 업그레이드</button>')
+        + '</div>';
+    }).join('');
+    var orders = (st.orders || []);
+    host.innerHTML =
+      '<div class="secroom-bg" style="background-image:url(\'' + SEC_IMG + 'sec-office-bg.webp\')">'
+      + '<div class="secroom-stage"><img alt="' + esc(s.nm) + ' 전신" src="' + secFull(s.id) + '"></div>'
+      + '<div class="secroom-plate"><b>' + esc(s.nm) + '</b><span>' + esc(s.role) + ' · 성격 ' + esc(s.pers) + '</span>'
+      + '<p>' + esc(secLine()) + '</p></div></div>'
+      + '<div class="pb-rel" style="margin-top:8px"><b>💼 친분도 ' + Math.round(st.rel) + '/100</b>'
+      + '<span class="pb-rel-g"><i style="width:' + Math.max(2, st.rel) + '%"></i></span>'
+      + '<span>' + esc(s.abil) + ' · 취향 ' + esc(s.taste) + '</span></div>'
+      + '<div class="quote-b"><button type="button" class="alt" data-gift-open="sec:' + esc(s.nm) + ':' + esc(s.taste) + '">🎁 선물 주기</button>'
+      + '<button type="button" class="ghost" data-sec-replace="1">🔁 비서 교체</button>'
+      + '<button type="button" class="ghost" data-sec-fire="1">계약 종료</button></div>'
+      + '<div class="hq-sec">🚀 비서 4대 업그레이드 <em>모닝 브리핑 · 위험 알림 · 회의실 요약 참석 · 일정·지시 100% 수행</em></div>'
+      + '<div class="sec-up">' + ups + '</div>'
+      + (fur ? '<div class="hq-sec">🪴 비서실 인테리어 <em>보유 소품이 친분·충성 보너스를 줍니다</em></div><div class="roomfurn-strip">' + fur + '</div>' : '')
+      + '<div class="hq-sec">💬 ' + esc(s.nm) + '와 대화 <em>제미나이(hq-ai) 실시간 · 성격 반영</em></div>'
+      + '<div class="pb-log" id="secLog"></div>'
+      + '<div class="pb-q" data-sec-qs></div>'
+      + '<div class="pb-ask"><input type="text" id="secQIn" maxlength="120" autocomplete="off" placeholder="지시·질문 (예: 오늘 브리핑 정리해줘)" aria-label="전담 비서에게 지시">'
+      + '<button type="button" data-sec-send="1">지시</button></div>'
+      + (orders.length ? '<div class="rs-note" style="font-size:10px">✅ 지시 목록 — ' + orders.map(function (o, i) {
+          return '<button type="button" class="ins-tag" data-sec-order="' + i + '" style="margin:2px">' + (o.done ? '☑ ' : '☐ ') + esc(o.txt) + '</button>';
+        }).join('') + '</div>' : '');
+    var qs = host.querySelector('[data-sec-qs]');
+    if (qs) qs.innerHTML = secQs().map(function (q) { return '<button type="button" data-sec-ask="' + q[0] + '">' + q[1] + '</button>'; }).join('');
+    paintPbLogInto(host.querySelector('#secLog'), '', '<b>' + esc(s.nm) + ' ' + esc(s.role) + '</b>입니다. ' + esc(secLine()));
+    var t = document.getElementById('secSub'); if (t) t.textContent = s.nm + ' · ' + s.role;
+    var tt = document.getElementById('secTitle'); if (tt) tt.textContent = '비서실 · ' + s.nm;
+  }
+  function secAsk(q) {
+    var log = document.getElementById('secLog');
+    if (!log) return;
+    var s = mySec();
+    paintPbLogInto(log, q, secAnswer(q));
+    pbAddRel(0);
+    if (s) { var st = secState(); st.rel = Math.min(100, hqNum(st.rel) + 1); shopSave(); }
+  }
+  function secFreeAsk() {
+    var inp = document.getElementById('secQIn');
+    var q = String((inp && inp.value) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!q) { hqToast('💼 비서에게 지시할 내용을 적어 주세요', 'warn'); return; }
+    if (inp) inp.value = '';
+    var s = mySec(), st = secState(), log = document.getElementById('secLog');
+    if (st.up.order) { st.orders = (st.orders || []).concat([{ txt: q, done: 0, d: ck4Today() }]).slice(-6); shopSave(); }
+    paintPbLogInto(log, q, '<span class="tk-dots"><i></i><i></i><i></i></span><em>' + esc(s ? s.nm : '비서') + '가 처리 중입니다…</em>', true);
+    var ctx = '비서 성격: ' + (s ? s.pers : '') + ' · 능력: ' + (s ? s.abil : '') + ' · 취향: ' + (s ? s.taste : '')
+      + ' · 회사 ' + (SHOP.company || '미창업') + ' · 팀 ' + crewPeople().length + '명 · 총순자산 ' + hqSigned(hqTotalNet())
+      + ' · 은행 예금 ' + hqUSD(bank().dep) + ' 대출 ' + hqUSD(bank().loan) + ' · 보험 ' + (insAct().length ? insAct().length + '건' : '없음');
+    var p = new Promise(function (resolve) {
+      if (!HQ_AI_OK || typeof fetch !== 'function') { resolve(null); return; }
+      var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+      var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 11000) : null;
+      var done = function (v) { if (timer) clearTimeout(timer); resolve(v || null); };
+      try {
+        fetch(hqAIUrl(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY },
+          body: JSON.stringify({ mode: 'negotiate', kind: 'consult', actionType: 'chat',
+            crewName: (s ? s.nm + ' · ' + s.role : '전담 비서'), crewSkill: (s ? s.abil : '비서'),
+            rank: '비서', lv: 10, loyal: Math.round(pbRel()), pnl: 0, curSalary: 0, newSalary: 0,
+            companyName: SHOP.company || '', decision: null, context: ctx, message: q }),
+          signal: ctl ? ctl.signal : undefined
+        }).then(function (r) { if (!r.ok) throw new Error('x'); return r.json(); })
+          .then(function (d) {
+            var t = d && typeof d.reply === 'string' ? d.reply.replace(/\s+/g, ' ').trim() : '';
+            done(t ? t.slice(0, 600) : null);
+          }).catch(function () { done(null); });
+      } catch (e) { done(null); }
+    });
+    p.then(function (txt) {
+      var ans = txt ? esc(txt) : ('✅ 접수했습니다, 회장님. ' + esc(q) + '<br><em style="font-style:normal;color:#8FA6C0;font-size:10px">(오프라인 — 지시를 목록에 저장했습니다)</em>');
+      paintPbLogInto(log, q, ans, false);
+      try { paintSecRoom(); } catch (e) {}
+    });
+  }
+  function secRoomList() {                        /* 비서실 인테리어 소품 */
+    var o = ck4Obj('room'); o.sec = o.sec || {};
+    return ROOM_SEC.filter(function (f) { return o.sec[f.k]; });
+  }
+
+  /* ══ ⑥ 🎯 최고경력 전략 고문 16명 ════════════════════════════════════════ */
+  var ADV = [
+    { id: 'f1', nm: '샤론 리', role: '전직 헤지펀드 CIO', field: '멀티전략', buff: { profit: 2.5 }, pers: '냉정 · 승부사', taste: '🥂 샴페인,⌚ 시계,📚 책', price: 24000 },
+    { id: 'f2', nm: '에밀리 박', role: '매크로 석학', field: '매크로', buff: { profit: 2.0 }, pers: '학구 · 신중', taste: '📚 책,🍵 차,🕯️ 향초', price: 21000 },
+    { id: 'f3', nm: '정하린', role: '리스크 총괄', field: '리스크', buff: { profit: 1.5, loyal: 3 }, pers: '엄격 · 원칙', taste: '📚 책,⌚ 시계,🏃 러닝', price: 20000 },
+    { id: 'f4', nm: '한서윤', role: '중앙은행 출신 총재', field: '금리·통화', buff: { profit: 2.0 }, pers: '중후 · 느긋', taste: '🍵 차,🖋️ 만년필,📚 책', price: 23000 },
+    { id: 'f5', nm: '최유진', role: '차트 거장', field: '차트·파동', buff: { profit: 2.8 }, pers: '직관 · 과묵', taste: '☕ 커피,🕯️ 향초,🎧 음악', price: 19000 },
+    { id: 'f6', nm: '윤미소', role: '아시아 시장 총괄', field: '아시아', buff: { profit: 2.2 }, pers: '유연 · 네트워크', taste: '✈️ 여행,🍰 디저트,🥂 샴페인', price: 18000 },
+    { id: 'f7', nm: '김나영', role: '퀀트 리서치 총괄', field: '퀀트', buff: { profit: 2.6 }, pers: '정밀 · 데이터', taste: '🎧 음악,⌨️ 키보드,☕ 커피', price: 22000 },
+    { id: 'f8', nm: '이수경', role: '패밀리오피스 대표', field: '자산배분', buff: { profit: 1.8, loyal: 2 }, pers: '온화 · 장기', taste: '🪴 식물,🍵 차,📚 책', price: 20000 },
+    { id: 'm1', nm: '박정혁', role: 'IB 부회장 출신', field: '딜·M&A', buff: { profit: 2.4 }, pers: '협상가', taste: '🥂 샴페인,⌚ 시계,✈️ 여행', price: 23500 },
+    { id: 'm2', nm: '조성민', role: '헤지펀드 창업자', field: '롱숏', buff: { profit: 2.9 }, pers: '공격 · 카리스마', taste: '🏃 러닝,⌚ 시계,🥂 샴페인', price: 24500 },
+    { id: 'm3', nm: '문재현', role: '글로벌 매크로 전략가', field: '환율·원자재', buff: { profit: 2.1 }, pers: '논리 · 냉철', taste: '📚 책,☕ 커피,🎧 음악', price: 21500 },
+    { id: 'm4', nm: '서동하', role: '채권 거장', field: '채권', buff: { profit: 1.7, loyal: 2 }, pers: '보수 · 안정', taste: '🍵 차,🖋️ 만년필,🕯️ 향초', price: 19500 },
+    { id: 'm5', nm: '강태준', role: '아시아 퀀트 고문', field: '퀀트·통계', buff: { profit: 2.3 }, pers: '꼼꼼 · 조용', taste: '⌨️ 키보드,☕ 커피,🎧 음악', price: 20500 },
+    { id: 'm6', nm: '임재원', role: '리스크 위원장', field: '리스크', buff: { profit: 1.4, loyal: 4 }, pers: '무뚝뚝 · 신중', taste: '📚 책,🏃 러닝,🍵 차', price: 18500 },
+    { id: 'm7', nm: '하준호', role: '테크 섹터 거장', field: '테크', buff: { profit: 3.0 }, pers: '열정 · 낙관', taste: '🎧 음악,⌨️ 키보드,✈️ 여행', price: 25000 },
+    { id: 'm8', nm: '윤재혁', role: '연준 출신 정책 고문', field: '정책·금리', buff: { profit: 1.9, loyal: 2 }, pers: '원로 · 신중', taste: '🍵 차,🖋️ 만년필,📚 책', price: 22500 }
+  ];
+  function advInfo(id) { for (var i = 0; i < ADV.length; i++) if (ADV[i].id === id) return ADV[i]; return null; }
+  function advState() {
+    var o = ck4Obj('adv');
+    ck4Arr(o, 'list');
+    if (!o.rel || typeof o.rel !== 'object') o.rel = {};
+    o.list = o.list.filter(function (id) { return !!advInfo(id); }).slice(0, 3);
+    return o;
+  }
+  function advCap() {
+    var k = String(SHOP.office || 'default');
+    var cap = { garage: 1, default: 1, sky: 1, wall: 2, cyber: 2, salon: 3 }[k];
+    return cap == null ? 1 : cap;
+  }
+  function advHired() { return advState().list.map(advInfo).filter(Boolean); }
+  function advOfCompany(nm) {
+    var h = 0, s = String(nm || '');
+    for (var i = 0; i < s.length; i++) h = (h * 37 + s.charCodeAt(i)) % 100000;
+    return [ADV[h % ADV.length], ADV[(h + 5) % ADV.length]].filter(function (v, i, a) { return a.indexOf(v) === i; });
+  }
+  var ADV_IMG = './assets/adv/';
+  function advFace(id) { return ADV_IMG + 'adv-' + id + '-512.webp'; }
+  function advFull(id) { return ADV_IMG + 'adv-' + id + '-full-transparent.webp'; }
+  function advHire(id, conf) {
+    var a = advInfo(id);
+    if (!a) return;
+    if (!SHOP.company && !adminMode()) { hqToast('🎯 회사를 설립한 대표만 전략 고문을 영입할 수 있습니다', 'warn'); return; }
+    if (advState().list.indexOf(id) >= 0) { hqToast('🎯 이미 모신 고문입니다', 'warn'); return; }
+    if (advHired().length >= advCap()) {
+      hqToast('🎯 사무실 정원이 가득 찼습니다 — ' + officeOf(SHOP.office || 'default').nm + ' 정원 ' + advCap() + '명 (월가·사이버 2명 · 스위스 살롱 3명) · 한 분을 해고하거나 이사하세요', 'warn');
+      return;
+    }
+    var cost = adminMode() ? 0 : a.price, bal = shopBalance();
+    if (!conf) {
+      ckConfirm('🎯 <b>' + a.nm + '</b> (' + a.role + ') 님을 전략 고문으로 영입하시겠습니까?<br>'
+        + '영입가 <b>' + hqUSD(cost) + '</b> · 주력 ' + a.field + ' · 고유 버프 ' + advBuffText(a)
+        + '<br>성격 ' + a.pers + ' · 취향 ' + a.taste + '<br><em>사무실 정원 ' + advHired().length + '/' + advCap() + '명</em>',
+        function () { advHire(id, true); }, { ok: '영입' });
+      return;
+    }
+    if (!adminMode() && cost > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + hqUSD(cost), 'warn'); return; }
+    if (!adminMode()) SHOP.spent = ck4Round(hqNum(SHOP.spent) + cost);
+    advState().list.push(id);
+    shopSave();
+    try { paintShop(); } catch (e) {}
+    try { paintAdvRoom(); } catch (e) {}
+    try { paintOfficeTeam(); } catch (e) {}
+    try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+    hqToast('🎯 ' + a.nm + ' 고문 영입 — ' + hqUSD(cost) + ' · 🎯 전략실에서 자문을 받으세요', 'ok');
+  }
+  function advBuffText(a) {
+    var out = [];
+    if (a.buff.profit) out.push('수익 +' + a.buff.profit + '%');
+    if (a.buff.loyal) out.push('충성 +' + a.buff.loyal + '%');
+    return out.join(' · ');
+  }
+  function advFire(id) {
+    var a = advInfo(id);
+    if (!a) return;
+    ckConfirm('🎯 <b>' + a.nm + '</b> 고문과의 계약을 종료할까요?<br>고유 버프가 사라집니다.', function () {
+      var o = advState();
+      o.list = o.list.filter(function (x) { return x !== id; });
+      shopSave();
+      try { paintAdvRoom(); } catch (e) {}
+      try { paintShop(); } catch (e) {}
+      hqToast('🎯 ' + a.nm + ' 고문 계약 종료', 'warn');
+    }, { ok: '계약 종료', warn: true });
+  }
+  function advBuffProfit() {
+    var v = 0;
+    advHired().forEach(function (a) { if (a.buff.profit) v += a.buff.profit; });
+    ROOM_ADV.forEach(function (f) { if (advRoomHave(f.k) && f.profit) v += f.profit; });
+    SEC_UP.forEach(function () {});
+    return Math.round(v * 10) / 10;
+  }
+  function advBuffLoyal() {
+    var v = 0;
+    advHired().forEach(function (a) { if (a.buff.loyal) v += a.buff.loyal; });
+    return v;
+  }
+  function advRoomHave(k) { var o = ck4Obj('room'); o.adv = o.adv || {}; return !!o.adv[k]; }
+  function advSeat(idx) {                        /* 1명=중앙 / 2명=좌·우 / 3명=좌·중·우 */
+    var n = advHired().length;
+    var xs = n <= 1 ? [50] : (n === 2 ? [31, 69] : [22, 50, 78]);
+    return xs[idx] == null ? 50 : xs[idx];
+  }
+  var advSel = 0;
+  function paintAdvRoom() {
+    var host = document.querySelector('[data-adv-room]');
+    if (!host) return;
+    var list = advHired();
+    if (!list.length) {
+      host.innerHTML = '<div class="advroom-bg" style="background-image:url(\'' + ADV_IMG + 'adv-room-bg.webp\')">'
+        + '<div class="adv-none"><b style="color:#EAF6FF;font-size:13px">🎯 아직 전략 고문이 없습니다</b>'
+        + '<span>상점의 🎯 최고경력 전략 고문 16명 중에서 영입하면 이 방에서 자문·인사 제의를 받습니다.</span></div></div>'
+        + '<div class="quote-b"><button type="button" class="vip-back" data-room-open="shop">🛍️ 상점에서 고문 영입</button></div>';
+      var t0 = document.getElementById('advSub'); if (t0) t0.textContent = '전략 고문 · 미영입';
+      return;
+    }
+    if (advSel >= list.length) advSel = 0;
+    var figs = list.map(function (a, i) {
+      return '<button type="button" class="adv-fig' + (i === advSel ? ' on' : '') + '" data-adv-fig="' + i + '" style="left:' + advSeat(i) + '%" title="' + esc(a.nm + ' · ' + a.role) + '">'
+        + '<img alt="' + esc(a.nm) + '" src="' + advFull(a.id) + '"><span>' + esc(a.nm) + '</span></button>';
+    }).join('');
+    var a = list[advSel];
+    var rel = hqNum(advState().rel[a.nm]);
+    var fur = ROOM_ADV.filter(function (f) { return advRoomHave(f.k); }).map(function (f) { return '<span>' + f.em + ' ' + f.nm + '</span>'; }).join('');
+    host.innerHTML =
+      '<div class="advroom-bg" style="background-image:url(\'' + ADV_IMG + 'adv-room-bg.webp\')"><div class="adv-stage">' + figs + '</div>'
+      + '<div class="secroom-plate"><b>' + esc(a.nm) + '</b><span>' + esc(a.role) + ' · ' + esc(a.field) + ' · ' + esc(a.pers) + '</span>'
+      + '<p>고유 버프 ' + esc(advBuffText(a)) + ' · 친분도 ' + Math.round(rel) + '/100 · 취향 ' + esc(a.taste) + '</p></div></div>'
+      + '<div class="quote-b"><button type="button" class="alt" data-gift-open="adv:' + esc(a.nm) + ':' + esc(a.taste) + '">🎁 선물</button>'
+      + '<button type="button" class="ghost" data-adv-fire="' + a.id + '">계약 종료</button>'
+      + '<button type="button" class="ghost" data-room-open="shop">＋ 고문 더 영입 (' + list.length + '/' + advCap() + ')</button></div>'
+      + (fur ? '<div class="roomfurn-strip">' + fur + '</div>' : '')
+      + '<div class="hq-sec">🎯 ' + esc(a.nm) + ' 자문 <em>팀원·부서·충성도 분석 · 제미나이 실시간</em></div>'
+      + '<div class="pb-log" id="advLog"></div>'
+      + '<div class="pb-q" data-adv-qs></div>'
+      + '<div class="pb-ask"><input type="text" id="advQIn" maxlength="120" autocomplete="off" placeholder="전략·인사·리스크 무엇이든 자문을 구하세요" aria-label="전략 고문 자문">'
+      + '<button type="button" data-adv-send="1">자문</button></div>'
+      + '<div class="hq-sec">🧑‍💼 인사 제의 <em>팀원·부서·충성도 분석 → 원클릭 수락</em></div>'
+      + hrProposalHTML();
+    var qs = host.querySelector('[data-adv-qs]');
+    if (qs) qs.innerHTML = [['team', '👥 팀 구성 진단'], ['risk', '🛡️ 리스크 점검'], ['hire', '🎯 고문 추가 영입 의견'], ['hr', '🧑‍💼 인사 제안']]
+      .map(function (q) { return '<button type="button" data-adv-ask="' + q[0] + '">' + q[1] + '</button>'; }).join('');
+    paintPbLogInto(host.querySelector('#advLog'), '', '<b>' + esc(a.nm) + ' ' + esc(a.role) + '</b>입니다. ' + esc(advLine(a)));
+    var t = document.getElementById('advSub'); if (t) t.textContent = list.length + '명 재임 · ' + a.nm + ' · 정원 ' + advCap() + '명';
+    var tt = document.getElementById('advTitle'); if (tt) tt.textContent = '전략실';
+  }
+  function advLine(a) {
+    var ppl = crewPeople();
+    if (!ppl.length) return '아직 팀이 없습니다 — 한 명부터 채용하고 부서를 나눠 보시죠.';
+    var low = ppl.filter(function (p) { return Math.round(personLoyal(p)) < 50; });
+    if (low.length) return '충성도 50% 미만이 ' + low.length + '명입니다. 방치하면 이적당합니다 — 성과금·격려·부서 배치를 권합니다.';
+    return '팀 ' + ppl.length + '명 · 하루 손익 ' + hqSigned(crewDaily()) + '. 제 자문은 아래 카드에서 바로 실행할 수 있습니다.';
+  }
+  function advAnswer(q) {
+    var ppl = crewPeople();
+    var rows = ppl.map(function (p) {
+      return '· ' + personName(p) + ' (' + personRank(p) + ' · Lv.' + personLv(p) + ' · 충성 ' + Math.round(personLoyal(p)) + '% · 누적 ' + hqSigned(hqNum(p.pnl)) + ')';
+    });
+    if (q === 'team') return '👥 <b>팀 진단</b><br>' + (rows.length ? rows.join('<br>') : '팀원 없음')
+      + '<br><b>요약</b> — 팀 ' + ppl.length + '명 · 하루 손익 ' + hqSigned(crewDaily()) + ' · 평균 충성 '
+      + (ppl.length ? Math.round(ppl.reduce(function (s, p) { return s + personLoyal(p); }, 0) / ppl.length) : 0) + '%';
+    if (q === 'risk') return '🛡️ <b>리스크 점검</b><br>· 총순자산 ' + hqSigned(hqTotalNet()) + ' (파산 기준 ' + hqUSD(BANK_RUIN) + ')'
+      + '<br>· 대출 ' + hqUSD(bank().loan) + ' · 하루 이자 ' + hqUSD(ck4Round(bank().loan * bankLoanRateNow()))
+      + '<br>· 보험 ' + (insAct().length ? insAct().length + '건 진행' : '없음 — 은행 VIP 상담실의 PB 견적을 권합니다')
+      + '<br>· 고문 버프 수익 +' + advBuffProfit() + '%';
+    if (q === 'hire') return '🎯 <b>고문 영입 의견</b><br>현재 ' + advHired().length + '/' + advCap() + '명 · '
+      + (advHired().length >= advCap() ? '정원이 찼습니다 — 더 큰 사무실(월가·사이버 2명, 스위스 살롱 3명)로 이사하거나 한 분을 정리하세요.' : '정원 여유가 있습니다. 리스크가 큰 팀에는 리스크 총괄(정하린·임재원)을, 수익 극대화에는 테크 거장(하준호)을 권합니다.');
+    return '🧑‍💼 <b>인사 제안</b><br>' + hrProposalText();
+  }
+  function hrProposalText() {
+    var ppl = crewPeople();
+    if (!ppl.length) return '팀원이 없습니다 — 채용부터 시작하세요.';
+    var low = ppl.slice().sort(function (a, b) { return personLoyal(a) - personLoyal(b); })[0];
+    var top = ppl.slice().sort(function (a, b) { return hqNum(b.pnl) - hqNum(a.pnl); })[0];
+    var out = [];
+    if (low && Math.round(personLoyal(low)) < 55) out.push('충성 ' + Math.round(personLoyal(low)) + '% — ' + personName(low) + ' 님은 격려·성과금으로 붙잡거나, 정원을 비우려면 해고를 권합니다.');
+    if (top && hqNum(top.pnl) > 0) out.push('최고 성과 ' + personName(top) + ' (' + hqSigned(hqNum(top.pnl)) + ') — 직급 상향·성과금으로 유지하세요.');
+    if (advHired().length < advCap()) out.push('전략 고문 정원 여유 ' + (advCap() - advHired().length) + '명 — 리스크·테크 고문 영입을 권합니다.');
+    if (!out.length) out.push('팀 상태가 안정적입니다 — 부서 배치를 다듬고 고문 자문을 받아 보세요.');
+    return out.map(function (s) { return '· ' + esc(s); }).join('<br>');
+  }
+  function hrProposalHTML() {
+    var ppl = crewPeople();
+    if (!ppl.length) return '<div class="hr-c"><h4>🧑‍💼 인사 제의</h4><ul><li>팀원이 없습니다 — 상점에서 채용하면 여기에 제안이 뜹니다.</li></ul></div>';
+    var low = ppl.slice().sort(function (a, b) { return personLoyal(a) - personLoyal(b); })[0];
+    var top = ppl.slice().sort(function (a, b) { return hqNum(b.pnl) - hqNum(a.pnl); })[0];
+    var items = [], acts = [];
+    if (low && Math.round(personLoyal(low)) < 60) {
+      items.push('충성 ' + Math.round(personLoyal(low)) + '% — ' + esc(personName(low)) + ' 님: 성과금 $200 또는 해고(정원 비우기)');
+      acts.push('<button type="button" data-hr-pay="' + low.id + '">💰 성과금 $200 지급</button>');
+      acts.push('<button type="button" class="rs-fire" data-hr-fire="' + low.id + '">🗑️ 해고 (정원 비우기)</button>');
+    }
+    if (top && hqNum(top.pnl) > 0) {
+      items.push('최고 성과 — ' + esc(personName(top)) + ' (' + hqSigned(hqNum(top.pnl)) + ') 직급 상향 권고');
+      acts.push('<button type="button" data-hr-promote="' + top.id + '">⬆️ 직급 상향</button>');
+    }
+    if (advHired().length < advCap()) {
+      var pick = ADV.filter(function (a) { return advState().list.indexOf(a.id) < 0; })[0];
+      if (pick) {
+        items.push('전략 고문 정원 여유 — ' + esc(pick.nm) + ' (' + esc(pick.field) + ' · ' + esc(advBuffText(pick)) + ') 영입 권고');
+        acts.push('<button type="button" data-hr-hire="' + pick.id + '">🎯 ' + esc(pick.nm) + ' 영입 ' + hqUSD(pick.price) + '</button>');
+      }
+    }
+    if (!items.length) items.push('팀 상태 안정 — 부서 배치를 다듬어 보세요.');
+    return '<div class="hr-c"><h4>🧑‍💼 인사 제의 — ' + crewPeople().length + '명 분석</h4><ul>'
+      + items.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul>'
+      + (acts.length ? '<div class="quote-b">' + acts.join('') + '</div>' : '') + '</div>';
+  }
+  function hrPay(pid) {
+    var p = personById(pid);
+    if (!p) return;
+    var cost = 200, bal = shopBalance();
+    if (cost > bal + 1e-9) { hqToast('성과금이 부족합니다 — ' + hqUSD(cost) + ' 필요', 'warn'); return; }
+    SHOP.spent = ck4Round(hqNum(SHOP.spent) + cost);
+    setPersonLoyal(p, 12);
+    shopSave();
+    try { paintOfficeTeam(); } catch (e) {}
+    try { paintAdvRoom(); } catch (e) {}
+    hqToast('💰 ' + personName(p) + ' 성과금 ' + hqUSD(cost) + ' — 충성도 ' + Math.round(personLoyal(p)) + '%', 'ok');
+  }
+  function hrPromote(pid) {
+    var p = personById(pid);
+    if (!p) return;
+    var lv = personLv(p), cur = personRank(p);
+    var next = null;
+    for (var i = 0; i < CREW_RANKS.length; i++) {
+      if (CREW_RANKS[i] === cur) { next = CREW_RANKS[i + 1] || null; break; }
+    }
+    if (!next) { hqToast('이미 최고 직급(' + cur + ')입니다', 'warn'); return; }
+    if (!adminMode() && !rankUnlocked(next, lv)) {
+      hqToast('🔒 ' + next + ' 은 Lv.' + rankNeedLv(next) + ' 필요 — 지금 Lv.' + lv, 'warn'); return;
+    }
+    p.rank = next;
+    shopSave();
+    try { paintOfficeTeam(); } catch (e) {}
+    try { paintAdvRoom(); } catch (e) {}
+    hqToast('⬆️ ' + personName(p) + ' ' + cur + ' → ' + next + ' 승진', 'ok');
+  }
+  function fireCrew(pid, conf, name) {
+    var p = personById(pid);
+    if (!p) return;
+    var nm = name || personName(p);
+    if (!conf) {
+      ckConfirm('🗑️ <b>' + esc(nm) + '</b> 님을 해고할까요?<br>정원 1자리가 비워지고, 급여·충성도 기록이 사라집니다 (되돌릴 수 없음).', function () {
+        fireCrew(pid, true, nm);
+      }, { ok: '해고', warn: true });
+      return;
+    }
+    SHOP.people = crewPeople().filter(function (x) { return x.id !== pid; });
+    SHOP.crew = SHOP.people.map(function (x) { return x.role; });
+    shopSave();
+    try { paintOfficeTeam(); } catch (e) {}
+    try { paintShop(); } catch (e) {}
+    try { paintAdvRoom(); } catch (e) {}
+    try { closeResume(); } catch (e) {}
+    try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+    hqToast('🗑️ ' + nm + ' 님 해고 — 정원 ' + (crewCap() === Infinity ? '∞' : crewCap() + '명') + ' 중 ' + crewPeople().length + '명', 'warn');
+  }
+  function advAsk(q) {
+    var log = document.getElementById('advLog');
+    if (!log) return;
+    paintPbLogInto(log, q, advAnswer(q));
+  }
+  function advFreeAsk() {
+    var inp = document.getElementById('advQIn');
+    var q = String((inp && inp.value) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!q) { hqToast('🎯 자문할 내용을 적어 주세요', 'warn'); return; }
+    if (inp) inp.value = '';
+    var log = document.getElementById('advLog'), list = advHired(), a = list[advSel] || list[0];
+    paintPbLogInto(log, q, '<span class="tk-dots"><i></i><i></i><i></i></span><em>' + esc(a ? a.nm : '고문') + '가 분석 중입니다…</em>', true);
+    var ctx = '팀 ' + crewPeople().map(function (p) {
+      return personName(p) + '(' + personRank(p) + '/Lv.' + personLv(p) + '/충성' + Math.round(personLoyal(p)) + '%/누적 ' + hqSigned(hqNum(p.pnl)) + ')';
+    }).join(' · ') + ' · 부서 ' + depts().map(function (d) { return d.nm + (DEPT_TENDS[d.tend] || ''); }).join('/')
+      + ' · 총순자산 ' + hqSigned(hqTotalNet()) + ' · 대출 ' + hqUSD(bank().loan) + ' · 보험 ' + insAct().length + '건';
+    var p = new Promise(function (resolve) {
+      if (!HQ_AI_OK || typeof fetch !== 'function') { resolve(null); return; }
+      var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+      var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 11000) : null;
+      var done = function (v) { if (timer) clearTimeout(timer); resolve(v || null); };
+      try {
+        fetch(hqAIUrl(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY },
+          body: JSON.stringify({ mode: 'negotiate', kind: 'consult', actionType: 'chat',
+            crewName: (a ? a.nm + ' · ' + a.role : '전략 고문'), crewSkill: (a ? a.field : '전략'),
+            rank: '고문', lv: 10, loyal: 90, pnl: 0, curSalary: 0, newSalary: 0,
+            companyName: SHOP.company || '', decision: null, context: ctx, message: q }),
+          signal: ctl ? ctl.signal : undefined
+        }).then(function (r) { if (!r.ok) throw new Error('x'); return r.json(); })
+          .then(function (d) {
+            var t = d && typeof d.reply === 'string' ? d.reply.replace(/\s+/g, ' ').trim() : '';
+            done(t ? t.slice(0, 600) : null);
+          }).catch(function () { done(null); });
+      } catch (e) { done(null); }
+    });
+    p.then(function (txt) {
+      paintPbLogInto(log, q, txt ? esc(txt) : advAnswer(q === 'hr' ? 'hr' : 'team'), false);
+    });
+  }
+
+  /* ══ ⑦ 🪴 비서실·전략실 인테리어 소품 ═══════════════════════════════════ */
+  var ROOM_SEC = [
+    { k: 'sec_coffee', em: '☕', nm: '시그니처 커피 머신', price: 480, rel: 6, note: '비서 친분도 +6' },
+    { k: 'sec_flower', em: '🌸', nm: '계절 꽃 장식', price: 320, rel: 4, note: '비서 친분도 +4' },
+    { k: 'sec_photo', em: '🖼️', nm: '함께 찍은 액자', price: 700, rel: 8, note: '비서 친분도 +8 · 충성 +1%' },
+    { k: 'sec_lamp', em: '💡', nm: '따뜻한 스탠드 램프', price: 260, rel: 3, note: '비서 친분도 +3' }
+  ];
+  var ROOM_ADV = [
+    { k: 'adv_map', em: '🗺️', nm: '세계시장 지도', price: 900, profit: 1.0, note: '고문 수익 버프 +1.0%' },
+    { k: 'adv_ticker', em: '📊', nm: '홀로그램 티커 월', price: 1600, profit: 1.5, note: '고문 수익 버프 +1.5%' },
+    { k: 'adv_chess', em: '♟️', nm: '핸드메이드 체스 세트', price: 1200, profit: 1.0, loyal: 2, note: '수익 +1.0% · 충성 +2%' },
+    { k: 'adv_globe', em: '🌐', nm: '글로벌 스크린 월', price: 2200, profit: 1.8, note: '고문 수익 버프 +1.8%' }
+  ];
+  function roomItemInfo(k) {
+    var all = ROOM_SEC.concat(ROOM_ADV);
+    for (var i = 0; i < all.length; i++) if (all[i].k === k) return all[i];
+    return null;
+  }
+  function roomHave(k) {
+    var o = ck4Obj('room');
+    if (ROOM_SEC.some(function (f) { return f.k === k; })) { o.sec = o.sec || {}; return !!o.sec[k]; }
+    o.adv = o.adv || {}; return !!o.adv[k];
+  }
+  function roomBuy(k, conf) {
+    var f = roomItemInfo(k);
+    if (!f || roomHave(k)) return;
+    if (!SHOP.company && !adminMode()) { hqToast('🪴 회사 설립 후 해금', 'warn'); return; }
+    var bal = shopBalance(), cost = adminMode() ? 0 : f.price;
+    if (!conf) {
+      ckConfirm('🪴 <b>' + f.nm + '</b> — ' + hqUSD(cost) + '에 구매하시겠습니까?<br>' + esc(f.note), function () { roomBuy(k, true); }, { ok: '구매' });
+      return;
+    }
+    if (!adminMode() && cost > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + hqUSD(cost), 'warn'); return; }
+    if (!adminMode()) SHOP.spent = ck4Round(hqNum(SHOP.spent) + cost);
+    var o = ck4Obj('room');
+    if (ROOM_SEC.some(function (x) { return x.k === k; })) { o.sec = o.sec || {}; o.sec[k] = 1; }
+    else { o.adv = o.adv || {}; o.adv[k] = 1; }
+    var bonus = hqNum(f.rel);
+    if (bonus && mySec()) { var st = secState(); st.rel = Math.min(100, st.rel + bonus); }
+    shopSave();
+    try { paintShop(); } catch (e) {}
+    try { paintSecRoom(); } catch (e) {}
+    try { paintAdvRoom(); } catch (e) {}
+    hqToast('🪴 ' + f.nm + ' 배치 완료 — ' + f.note, 'ok');
+  }
+  function paintRoomFurn() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-furn-zone="sec"]'), function (el) {
+      el.innerHTML = ROOM_SEC.map(function (f) {
+        var have = roomHave(f.k), lack = !adminMode() && f.price > shopBalance() + 1e-9;
+        return '<button type="button" class="furn-b' + (have ? ' owned' : '') + '" data-roombuy="' + f.k + '"'
+          + ((!have && lack) ? ' aria-disabled="true" disabled' : '') + ' title="' + esc(f.note) + '">'
+          + '<em>' + f.em + '</em><b>' + f.nm + '</b><i>' + esc(f.note) + '</i><u>' + (have ? '보유' : hqUSD(f.price)) + '</u></button>';
+      }).join('');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-furn-zone="adv"]'), function (el) {
+      el.innerHTML = ROOM_ADV.map(function (f) {
+        var have = roomHave(f.k), lack = !adminMode() && f.price > shopBalance() + 1e-9;
+        return '<button type="button" class="furn-b' + (have ? ' owned' : '') + '" data-roombuy="' + f.k + '"'
+          + ((!have && lack) ? ' aria-disabled="true" disabled' : '') + ' title="' + esc(f.note) + '">'
+          + '<em>' + f.em + '</em><b>' + f.nm + '</b><i>' + esc(f.note) + '</i><u>' + (have ? '보유' : hqUSD(f.price)) + '</u></button>';
+      }).join('');
+    });
+  }
+  function secRoomBonusRel() { return secRoomList().reduce(function (s, f) { return s + hqNum(f.rel); }, 0); }
+  function secRoomLoyal() { return secRoomList().reduce(function (s, f) { return s + (f.note.indexOf('충성') >= 0 ? 1 : 0); }, 0); }
+  function advRoomLoyal() { return ROOM_ADV.filter(function (f) { return advRoomHave(f.k) && f.loyal; }).reduce(function (s, f) { return s + f.loyal; }, 0); }
+
+  /* ══ 상점 섹션 (선물 · 비서 16 · 고문 16) ═════════════════════════════════ */
+  function secShopHTML() {
+    var st = secState(), cur = mySec();
+    return '<div class="ins-act" style="margin-bottom:6px"><b>💼 전담 AI 비서 16명</b> <em>여성 8 + 남성 8 · 회사당 1명 · 고용가 차등 · 각자 성격·취향·능력</em>'
+      + (cur ? '<span class="ins-tag">현재 ' + esc(cur.nm) + '</span>' : '') + '</div>'
+      + '<div class="hstaff-grid">' + SEC.map(function (s) {
+        var own = st.emp === s.id;
+        return '<div class="hstaff-c' + (own ? ' own' : '') + '">'
+          + '<div class="hs-top"><span class="hs-ph"><img alt="' + esc(s.nm) + '" src="' + secFace(s.id) + '"></span>'
+          + '<span class="hs-nm"><b>' + esc(s.nm) + '</b><span>' + esc(s.role) + '</span></span></div>'
+          + '<i>🎀 ' + esc(s.taste) + '</i><i>' + esc(s.pers) + ' · ' + esc(s.abil) + '</i>'
+          + '<span class="hs-buff">고용가 ' + hqUSD(s.price) + ' · 급여/일 ' + hqUSD(s.pay) + '</span>'
+          + '<button type="button" data-sechire="' + s.id + '"' + (own ? ' disabled' : '') + '>' + (own ? '전담 비서' : '고용') + '</button></div>';
+      }).join('') + '</div>';
+  }
+  function advShopHTML() {
+    var o = advState();
+    return '<div class="ins-act" style="margin-bottom:6px"><b>🎯 최고경력 전략 고문 16명</b> <em>여성 8 + 남성 8 · 고가 영입 · 주력 분야·고유 버프·성격·취향 각각 다름 · 정원 ' + advHired().length + '/' + advCap() + '명</em></div>'
+      + '<div class="hstaff-grid">' + ADV.map(function (a) {
+        var own = o.list.indexOf(a.id) >= 0;
+        return '<div class="hstaff-c' + (own ? ' own' : '') + '">'
+          + '<div class="hs-top"><span class="hs-ph"><img alt="' + esc(a.nm) + '" src="' + advFace(a.id) + '"></span>'
+          + '<span class="hs-nm"><b>' + esc(a.nm) + '</b><span>' + esc(a.role) + '</span></span></div>'
+          + '<i>🎀 ' + esc(a.taste) + '</i><i>' + esc(a.field) + ' · ' + esc(a.pers) + '</i>'
+          + '<span class="hs-buff">' + esc(advBuffText(a)) + ' · ' + hqUSD(a.price) + '</span>'
+          + '<button type="button" data-advhire="' + a.id + '"' + (own ? ' disabled' : '') + '>' + (own ? '재임 중' : '영입') + '</button></div>';
+      }).join('') + '</div>';
+  }
+  function paintGiftShop() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-gift-shop]'), function (el) { el.innerHTML = giftShopHTML(); });
+  }
+  function paintSecShop() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sec-shop]'), function (el) { el.innerHTML = secShopHTML(); });
+  }
+  function paintAdvShop() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-adv-shop]'), function (el) { el.innerHTML = advShopHTML(); });
+  }
+
+  /* ══ 취향 표시 (이력서·프로필) ════════════════════════════════════════════ */
+  function crewTaste(role) {
+    var map = {
+      analyst: '📊 차트,☕ 커피', value: '📚 책,🍵 차', momentum: '🏃 러닝,🎧 음악', guard: '🛡️ 원칙,📚 책',
+      macro: '🌐 세계정세,🍵 차', quant: '⌨️ 키보드,☕ 커피', ai: '🤖 자동화,🎧 음악', dividend: '🪴 식물,📚 책',
+      yield: '🍰 디저트,☕ 커피', crypto: '🎮 게임,🎧 음악', esg: '🪴 식물,✈️ 여행', scout: '🏃 러닝,⌚ 시계',
+      risk: '📚 책,🍵 차', reits: '🏢 건물,🕯️ 향초', fx: '✈️ 여행,⌚ 시계', intern: '🍰 디저트,☕ 커피'
+    };
+    return map[role] || '☕ 커피,📚 책';
+  }
+  function tasteLineHTML(role) {
+    return '<p class="rs-skill"><span class="taste-line">🎀 좋아하는 것 — ' + esc(crewTaste(role)) + '</span></p>';
+  }
+
+  /* ══ C2 — 스카우트 이적 통보 (poach log) ═══════════════════════════════════ */
+  function poachEmit(victim, crewKey, crewNm) {
+    try {
+      var hit = rankOf(victim);
+      if (!hit) return;
+      var row = hit.r, cs = {};
+      if (row.crew_stats && typeof row.crew_stats === 'object') { for (var k in row.crew_stats) cs[k] = row.crew_stats[k]; }
+      var log = Array.isArray(cs._poach) ? cs._poach : [];
+      log = log.concat([{ d: ck4Today(), by: lbName(), k: crewKey, nm: crewNm, at: new Date().toISOString() }]).slice(-8);
+      cs._poach = log;
+      if (typeof SB_URL !== 'undefined') {
+        fetch(SB_URL + '/rest/v1/' + LB_TABLE + '?name=eq.' + encodeURIComponent(victim), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, Prefer: 'return=minimal' },
+          body: JSON.stringify({ crew_stats: cs, updated_at: new Date().toISOString() })
+        }).then(function () { try { lbLoad(); } catch (e) {} }).catch(function () {});
+      }
+    } catch (e) {}
+    var o = ck4Obj('poachOut');
+    o.log = ck4Arr(o, 'log').concat([{ d: ck4Today(), to: victim, nm: crewNm }]).slice(-10);
+    shopSave();
+  }
+  function poachConsume(rows) {
+    if (!Array.isArray(rows)) return;
+    var me = lbName(), mine = null;
+    rows.forEach(function (r) { if (String(r.name) === me) mine = r; });
+    if (!mine) return;
+    var cs = mine.crew_stats || {}, list = Array.isArray(cs._poach) ? cs._poach : [];
+    if (!list.length) return;
+    var o = ck4Obj('poachIn');
+    o.log = ck4Arr(o, 'log');
+    var fresh = 0;
+    list.forEach(function (e) {
+      if (!e || !e.at) return;
+      if (o.log.some(function (x) { return x.at === e.at; })) return;
+      o.log.push(e); fresh++;
+    });
+    o.log = o.log.slice(-10);
+    if (fresh) {
+      shopSave();
+      var last = o.log[o.log.length - 1];
+      setTimeout(function () {
+        try {
+          hqToast('🤝 이적 통보 — ' + last.by + ' 님이 ' + (last.nm || '내 팀원') + ' 님을 스카우트했습니다' + (mySec() ? ' · 비서가 확인했습니다' : ''), 'warn');
+        } catch (e) {}
+      }, 3200);
+      try { paintOfficeTeam(); } catch (e) {}
+    }
+  }
+  function poachBoxHTML() {
+    var o = ck4Obj('poachIn');
+    var list = (o.log || []).slice(-3).reverse();
+    if (!list.length) return '';
+    return '<div class="poach-box"><b>🤝 이적 통보 (C2)</b> — 내 팀원을 스카우트한 회사가 있습니다<br>'
+      + list.map(function (e) {
+        return '· ' + esc(String(e.d || '')) + ' <b>' + esc(String(e.by || '?')) + '</b> → ' + esc(String(e.nm || '팀원')) + ' (1단계: 명예 손실 · 팀 유지)';
+      }).join('<br>')
+      + '<br><em style="font-style:normal;color:#FFC9C9">보상은 🧡 핵심 팀원 락 보험으로 지급됩니다.</em></div>';
+  }
+  /* 내 crew_stats 에 지난 이적 통보를 보존 (다음 lbPush 가 지워 버리지 않게) */
+  function ck4CrewStats() {
+    var out = {};
+    try { out = hqCrewStats(); } catch (e) { out = {}; }
+    var o = ck4Obj('poachIn');
+    if ((o.log || []).length) out._poach = o.log.slice(-8);
+    return out;
+  }
+
+  /* ══ 아침 보고 추가 줄 (비서 브리핑·위험 알림·보험 D-1·이적 통보) ══════════ */
+  function extraMorningHTML() {
+    var out = [], s = mySec(), st = secState();
+    try { out.push(insMorningHTML()); } catch (e) {}
+    if (s && st.up.brief) {
+      out.push('<div class="mr-bank">💼 <b>' + esc(s.nm) + ' 브리핑</b> — 시장 ' + esc(ck4Market().rating || '—')
+        + ' · 총순자산 ' + hqSigned(hqTotalNet()) + ' · 팀 ' + crewPeople().length + '명 · 보험 ' + (insAct().length || 0) + '건</div>');
+    }
+    if (s && st.up.risk) {
+      var risk = [];
+      if (hqTotalNet() < 0) risk.push('총순자산 ' + hqSigned(hqTotalNet()));
+      var low = crewPeople().filter(function (p) { return Math.round(personLoyal(p)) < 40; });
+      if (low.length) risk.push('충성 40% 미만 ' + low.length + '명');
+      if (bank().loan > 0 && shopBalance() < ck4Round(bank().loan * bankLoanRateNow()) * 3) risk.push('대출 이자 여유 부족');
+      if (risk.length) out.push('<div class="mr-bank">🚨 <b>위험 알림</b> — ' + esc(risk.join(' · ')) + '</div>');
+    }
+    if (s && st.up.memo) {
+      out.push('<div class="mr-bank">📝 <b>회의실 요약 참석</b> — ' + esc(s.nm) + ': 오늘 회의 안건 요약을 준비했습니다 (회의록 창 참조)</div>');
+    }
+    if (s && st.up.order && (st.orders || []).length) {
+      var done = st.orders.filter(function (o) { return o.done; }).length;
+      out.push('<div class="mr-bank">✅ <b>지시 수행</b> — ' + done + '/' + st.orders.length + ' 완료 · ' + esc(st.orders[st.orders.length - 1].txt) + '</div>');
+    }
+    return out.join('');
+  }
+
+  /* ══ 방문 화면 — 상대 회사 비서·고문 스카우트 제의 ════════════════════════ */
+  function visitSecAdvHTML(nm, r) {
+    if (!nm || nm === lbName()) return '';
+    var sec = secOfCompany(nm), adv = advOfCompany(nm);
+    return '<div class="vst-cell vst-crew"><span>💼 전담 비서</span><b>'
+      + '<span class="furn-chip">' + esc(sec.nm) + ' · ' + esc(sec.role) + '</span>'
+      + '<button type="button" class="vip-back" style="margin-left:6px" data-scout-sec="' + esc(nm) + '">💌 스카우트</button>'
+      + '</b></div>'
+      + '<div class="vst-cell vst-crew"><span>🎯 전략 고문</span><b>'
+      + adv.map(function (a) { return '<span class="furn-chip">' + esc(a.nm) + ' · ' + esc(a.field) + '</span>'; }).join(' ')
+      + '<button type="button" class="vip-back" style="margin-left:6px" data-scout-adv="' + esc(nm) + '">💌 스카우트</button>'
+      + '</b></div>';
+  }
+  function scoutSec(victim, conf) {
+    var sec = secOfCompany(victim), my = mySec();
+    var fee = Math.round(sec.price * 1.5), sal = sec.pay;
+    var bal = shopBalance();
+    if (!SHOP.company) { hqToast('🏢 먼저 내 회사를 설립해야 스카우트할 수 있습니다', 'warn'); return; }
+    if (my && my.id === sec.id) { hqToast('💼 이미 내 전담 비서입니다', 'warn'); return; }
+    if (!conf) {
+      ckConfirm('💌 <b>' + esc(victim) + '</b> 님의 전담 비서 <b>' + sec.nm + '</b> 님을 스카우트하시겠습니까?<br>'
+        + '이적료 <b>' + hqUSD(fee) + '</b> (몸값 × 1.5) · 급여/일 <b>' + hqUSD(sal) + '</b><br>'
+        + '성격 ' + sec.pers + ' · 능력 ' + sec.abil + (my ? '<br>⚠ 기존 비서 ' + my.nm + ' 님은 계약 종료' : ''),
+        function () { scoutSec(victim, true); }, { ok: '스카우트' });
+      return;
+    }
+    if (fee > bal + 1e-9) { hqToast('이적료가 부족합니다 — ' + hqUSD(fee) + ' 필요 · 보유 ' + hqUSD(bal), 'warn'); return; }
+    /* 친분도·연봉 협상 — 이적료 배율이 높을수록 수락 (1.5× 기본, 2.0×면 확정) */
+    var chance = Math.min(1, 0.45 + 0.35 * (fee / Math.max(1, sec.price) - 1) + pbRel() / 400);
+    var ok = Math.random() < chance;
+    if (!ok) {
+      hqToast('🙅 ' + sec.nm + ' 님이 정중히 거절했습니다 — 이적료를 더 얹으면 다시 생각한다고 합니다', 'warn');
+      return;
+    }
+    SHOP.spent = ck4Round(hqNum(SHOP.spent) + fee);
+    var st = secState();
+    st.emp = sec.id; st.hired = ck4Today(); st.rel = Math.max(st.rel, 30);
+    shopSave();
+    try { paintShop(); } catch (e) {}
+    try { paintSecRoom(); } catch (e) {}
+    try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+    hqToast('💼 ' + sec.nm + ' 스카우트 성공 — ' + victim + ' 회사에서 옮겨왔습니다 (이적료 ' + hqUSD(fee) + ')', 'ok');
+  }
+  function scoutAdv(victim, conf) {
+    var list = advOfCompany(victim), a = list[0];
+    if (!a) return;
+    if (!SHOP.company) { hqToast('🏢 먼저 내 회사를 설립해야 스카우트할 수 있습니다', 'warn'); return; }
+    if (advState().list.indexOf(a.id) >= 0) { hqToast('🎯 이미 모신 고문입니다', 'warn'); return; }
+    if (advHired().length >= advCap()) { hqToast('🎯 전략실 정원이 가득 찼습니다 (' + advCap() + '명)', 'warn'); return; }
+    var fee = Math.round(a.price * 1.3), bal = shopBalance();
+    if (!conf) {
+      ckConfirm('💌 <b>' + esc(victim) + '</b> 님의 전략 고문 <b>' + a.nm + '</b> 님을 스카우트하시겠습니까?<br>'
+        + '이적료 <b>' + hqUSD(fee) + '</b> (영입가 × 1.3) · ' + esc(a.field) + ' · ' + esc(advBuffText(a)),
+        function () { scoutAdv(victim, true); }, { ok: '스카우트' });
+      return;
+    }
+    if (fee > bal + 1e-9) { hqToast('이적료가 부족합니다 — ' + hqUSD(fee) + ' 필요', 'warn'); return; }
+    SHOP.spent = ck4Round(hqNum(SHOP.spent) + fee);
+    advState().list.push(a.id);
+    shopSave();
+    try { paintShop(); } catch (e) {}
+    try { paintAdvRoom(); } catch (e) {}
+    try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+    hqToast('🎯 ' + a.nm + ' 고문 스카우트 성공 — ' + hqUSD(fee) + ' · 🎯 전략실에서 자문을 받으세요', 'ok');
+  }
+
+  /* ══ 공통 클릭 위임 ══════════════════════════════════════════════════════ */
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var el;
+    if ((el = t.closest('[data-pb-open]'))) { e.preventDefault(); openVip(); return; }
+    if ((el = t.closest('[data-vip-back]'))) { e.preventDefault(); closeVip(); return; }
+    if ((el = t.closest('[data-vip-send]'))) { e.preventDefault(); vipFreeAsk(); return; }
+    if ((el = t.closest('[data-ins-open]'))) { e.preventDefault(); openInsQuote(el.getAttribute('data-ins-open')); return; }
+    if ((el = t.closest('[data-ins-buy]'))) {
+      e.preventDefault();
+      var kv = String(el.getAttribute('data-ins-buy')).split(':');
+      insBuy(kv[0], Number(kv[1]) || 0);
+      return;
+    }
+    if ((el = t.closest('[data-ins-quote-view]'))) {
+      e.preventDefault();
+      var kv2 = String(el.getAttribute('data-ins-quote-view')).split(':');
+      var host = document.querySelector('#bankModal [data-ins-quote-host]');
+      var vhost = document.querySelector('#bankModal [data-vip-quote-host]');
+      var use = (vhost && vhost.children.length) ? vhost : host;
+      if (use) use.innerHTML = insQuoteCardHTML(insQuote(kv2[0], Number(kv2[1])), false);
+      return;
+    }
+    if ((el = t.closest('[data-ins-close]'))) {
+      e.preventDefault();
+      var h2 = document.querySelectorAll('#bankModal [data-ins-quote-host], #bankModal [data-vip-quote-host]');
+      Array.prototype.forEach.call(h2, function (x) { x.innerHTML = ''; });
+      return;
+    }
+    if ((el = t.closest('[data-gift-open]'))) {
+      e.preventDefault();
+      var d = String(el.getAttribute('data-gift-open')).split(':');
+      giftOpen(d[0], d[1], d.slice(2).join(':'));
+      return;
+    }
+    if ((el = t.closest('[data-gift-close]'))) { e.preventDefault(); closeGift(); return; }
+    if ((el = t.closest('[data-giftbuy]'))) { e.preventDefault(); giftBuy(el.getAttribute('data-giftbuy')); return; }
+    if ((el = t.closest('[data-giftsend]'))) { e.preventDefault(); giftSend(el.getAttribute('data-giftsend')); return; }
+    if ((el = t.closest('[data-sechire]'))) { e.preventDefault(); secHire(el.getAttribute('data-sechire')); return; }
+    if ((el = t.closest('[data-secup]'))) { e.preventDefault(); secBuyUp(el.getAttribute('data-secup')); return; }
+    if ((el = t.closest('[data-sec-fire]'))) { e.preventDefault(); secFire(); return; }
+    if ((el = t.closest('[data-sec-replace]'))) { e.preventDefault(); openRoom('shop'); return; }
+    if ((el = t.closest('[data-sec-ask]'))) { e.preventDefault(); secAsk(el.getAttribute('data-sec-ask')); return; }
+    if ((el = t.closest('[data-sec-send]'))) { e.preventDefault(); secFreeAsk(); return; }
+    if ((el = t.closest('[data-sec-order]'))) {
+      e.preventDefault();
+      var i = Number(el.getAttribute('data-sec-order')), st = secState();
+      if (st.orders && st.orders[i]) { st.orders[i].done = st.orders[i].done ? 0 : 1; shopSave(); paintSecRoom(); }
+      return;
+    }
+    if ((el = t.closest('[data-advhire]'))) { e.preventDefault(); advHire(el.getAttribute('data-advhire')); return; }
+    if ((el = t.closest('[data-adv-fire]'))) { e.preventDefault(); advFire(el.getAttribute('data-adv-fire')); return; }
+    if ((el = t.closest('[data-adv-fig]'))) {
+      e.preventDefault();
+      advSel = Number(el.getAttribute('data-adv-fig')) || 0;
+      paintAdvRoom();
+      return;
+    }
+    if ((el = t.closest('[data-adv-ask]'))) { e.preventDefault(); advAsk(el.getAttribute('data-adv-ask')); return; }
+    if ((el = t.closest('[data-adv-send]'))) { e.preventDefault(); advFreeAsk(); return; }
+    if ((el = t.closest('[data-roombuy]'))) { e.preventDefault(); roomBuy(el.getAttribute('data-roombuy')); return; }
+    if ((el = t.closest('[data-hr-pay]'))) { e.preventDefault(); hrPay(el.getAttribute('data-hr-pay')); return; }
+    if ((el = t.closest('[data-hr-promote]'))) { e.preventDefault(); hrPromote(el.getAttribute('data-hr-promote')); return; }
+    if ((el = t.closest('[data-hr-fire]'))) { e.preventDefault(); fireCrew(el.getAttribute('data-hr-fire')); return; }
+    if ((el = t.closest('[data-hr-hire]'))) { e.preventDefault(); advHire(el.getAttribute('data-hr-hire')); return; }
+    if ((el = t.closest('[data-fire]'))) { e.preventDefault(); fireCrew(el.getAttribute('data-fire')); return; }
+    if ((el = t.closest('[data-scout-sec]'))) { e.preventDefault(); scoutSec(el.getAttribute('data-scout-sec')); return; }
+    if ((el = t.closest('[data-scout-adv]'))) { e.preventDefault(); scoutAdv(el.getAttribute('data-scout-adv')); return; }
+    if ((el = t.closest('[data-pb-ask]'))) { try { pbAddRel(1, '상담'); } catch (err) {} return; }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    var a = document.activeElement;
+    if (!a) return;
+    if (a.id === 'vipQIn') { e.preventDefault(); vipFreeAsk(); }
+    else if (a.id === 'secQIn') { e.preventDefault(); secFreeAsk(); }
+    else if (a.id === 'advQIn') { e.preventDefault(); advFreeAsk(); }
+  });
+
+  /* ── 🚨 비서 '위험 알림' 업그레이드 — 하루 1회 접속 시 경고 ───────────────── */
+  function secRiskAlert() {
+    var s = mySec(), st = secState();
+    if (!s || !st.up.risk) return;
+    var today = ck4Today();
+    if (st.alertDay === today) return;
+    var risk = [];
+    if (hqTotalNet() < 0) risk.push('총순자산 ' + hqSigned(hqTotalNet()));
+    var low = crewPeople().filter(function (p) { return Math.round(personLoyal(p)) < 40; });
+    if (low.length) risk.push('충성 40% 미만 ' + low.length + '명');
+    if (bank().loan > 0 && shopBalance() < ck4Round(bank().loan * bankLoanRateNow()) * 3) risk.push('대출 이자 여유 부족');
+    if (insAct().some(function (a) { return ck4Left(a.e) <= 1; })) risk.push('보험 만기 임박');
+    if (!risk.length) return;
+    st.alertDay = today; shopSave();
+    setTimeout(function () {
+      try { hqToast('🚨 ' + s.nm + ' 위험 알림 — ' + risk.join(' · '), 'warn'); } catch (e) {}
+    }, 5600);
+  }
+  setTimeout(function () { try { secRiskAlert(); } catch (e) {} }, 5200);
+
+  /* ══ QA·디버그용 노출 ════════════════════════════════════════════════════ */
+  try {
+    window.__CK4 = {
+      insQuote: insQuote, insBuy: insBuy, insSettle: insSettle, insState: insState,
+      pbRel: pbRel, pbRelLv: pbRelLv, pbAddRel: pbAddRel, bankLoanRateNow: bankLoanRateNow,
+      openVip: openVip, closeVip: closeVip, paintVip: paintVip,
+      secHire: secHire, secState: secState, paintSecRoom: paintSecRoom, secBuyUp: secBuyUp,
+      advHire: advHire, advState: advState, advCap: advCap, paintAdvRoom: paintAdvRoom,
+      fireCrew: fireCrew, hrProposalHTML: hrProposalHTML,
+      giftOpen: giftOpen, giftBuy: giftBuy, giftSend: giftSend,
+      roomBuy: roomBuy, paintRoomFurn: paintRoomFurn,
+      poachConsume: poachConsume, insRuinShield: insRuinShield,
+      SEC: SEC, ADV: ADV, GIFTS: GIFTS, ROOM_SEC: ROOM_SEC, ROOM_ADV: ROOM_ADV, SEC_UP: SEC_UP,
+      market: ck4Market, marketF: ck4MarketF, recommend: insRecommend,
+      openRoom: openRoom, paintBank: paintBank, paintShop: paintShop,
+      crewPeople: crewPeople, personById: personById, crewCap: crewCap,
+      hqTotalNet: hqTotalNet, bankLimit: bankLimit, shopBalance: shopBalance,
+      insMorningHTML: insMorningHTML, extraMorningHTML: extraMorningHTML,
+      openVisit: openVisit, vstName: function () { return vstName; }
+    };
+  } catch (e) {}
+
   /* ══ 🧭 3메뉴(🛏️ 게스트룸 · 🛍️ 상점 · 🏦 은행) + 🔐 관리자 창 ══════════════
      · 네 창은 서로 독립 — 한 번에 하나만 열린다(다른 창은 자동으로 닫힌다).
      · 관리자 창은 PIN 인증(관리자 모드 ON)을 통과해야 열린다. */
-  var HQ_ROOMS = { guest: 'grModal', shop: 'shopModal', bank: 'bankModal', admin: 'admModal' };
+  var HQ_ROOMS = { guest: 'grModal', shop: 'shopModal', bank: 'bankModal', admin: 'admModal', sec: 'secModal', adv: 'advModal' };
   function hqRoomEl(k) { return document.getElementById(HQ_ROOMS[k] || ''); }
   function syncRoomBtns() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-room-open]'), function (b) {
@@ -14336,6 +16204,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
       if (k === 'guest') { syncCustomizer(); paintBattles(); }
       if (k === 'shop' || k === 'bank' || k === 'admin') paintShop();
       if (k === 'bank') { try { paintBank(); paintBankSub(); } catch (e) {} }
+      if (k === 'sec') { try { paintSecRoom(); } catch (e) {} }
+      if (k === 'adv') { try { paintAdvRoom(); } catch (e) {} }
       if (k === 'admin') { paintAdminDash(); paintAccessLog(true); }
     } catch (e) {}
     syncRoomBtns();
@@ -14428,13 +16298,15 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (e.target.closest('[data-dept-new]')) { e.preventDefault(); createDept(); return; }
     var rn = e.target.closest('[data-rn]');
     if (rn) { e.preventDefault(); renamePerson(rn.getAttribute('data-rn')); return; }
-    if (e.target.closest('[data-pb-open]')) { e.preventDefault(); openPbModal(); return; }
+    if (e.target.closest('[data-pb-open]')) { e.preventDefault(); try { openVip(); } catch (err) { openPbModal(); } return; }
     if (e.target.closest('[data-pb-close]') || e.target.id === 'pbModal') { closePbModal(); return; }
     var pa = e.target.closest('[data-pb-ask]');
     if (pa) {
       e.preventDefault();
       var pm = document.getElementById('pbModal');
-      if (!pm || !pm.classList.contains('open')) { openPbModal(); }
+      var bm4 = document.getElementById('bankModal');
+      var inBank = !!(bm4 && bm4.classList.contains('open'));
+      if (!pm || !pm.classList.contains('open')) { if (inBank) { try { openVip(); } catch (err) { openPbModal(); } } else { openPbModal(); } }
       pbAsk(pa.getAttribute('data-pb-ask'));
       return;
     }
@@ -14886,6 +16758,171 @@ body{overscroll-behavior:none; touch-action:manipulation}
     </div>
   </div>
 </div>
+
+<style id="ck4-css">
+#confirmModal{z-index:130 !important}
+.ins-h{flex-wrap:wrap}
+.ins-c u{display:block; line-height:1.45}
+.ins-c u b{display:block}
+.gift-h-tag{width:100%; font-size:9.5px; color:#FFD98A; margin-top:2px}
+#giftModal{z-index:126}
+#pinModal{z-index:131}
+#resumeModal{z-index:124}
+/* ══ 🧩 4차 안건 — 보험·PB 친분도·VIP 상담실·선물·비서실·전략실·인테리어 3구역 ══ */
+.ins-wrap{margin:10px 0 4px}
+.ins-h{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:#EAF6FF;margin:8px 0 6px}
+.ins-h em{font-style:normal;font-weight:600;font-size:10px;color:#8FA6C0}
+.ins-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+@media(max-width:760px){.ins-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ins-c{border:1px solid rgba(120,190,255,.22);border-radius:11px;padding:8px 8px 7px;background:linear-gradient(180deg,rgba(20,38,60,.72),rgba(12,24,40,.72));display:flex;flex-direction:column;gap:3px;min-width:0}
+.ins-c.on{border-color:rgba(120,255,190,.55);box-shadow:0 0 0 1px rgba(120,255,190,.18) inset}
+.ins-c b{font-size:11.5px;color:#EAF6FF;display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.ins-c i{font-style:normal;font-size:9.5px;color:#9FC2DC;line-height:1.35}
+.ins-c u{text-decoration:none;font-size:10px;color:#7BE7B0;font-weight:800}
+.ins-c .ins-b{margin-top:3px;border:none;border-radius:8px;padding:6px 4px;font-size:10.5px;font-weight:800;color:#06131F;background:linear-gradient(180deg,#8EE9C0,#4FC79A);cursor:pointer}
+.ins-c .ins-b[disabled]{background:#33475C;color:#7E94A8;cursor:not-allowed}
+.ins-c .ins-b.alt{background:linear-gradient(180deg,#9FD3FF,#5EA8E8)}
+.ins-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.ins-act{border:1px solid rgba(120,255,190,.35);border-radius:10px;padding:7px 8px;background:rgba(16,44,38,.6);font-size:10px;color:#CFEEDF}
+.ins-act b{color:#7BE7B0;font-size:11px}
+.ins-act em{font-style:normal;color:#9FC2DC}
+.ins-tag{display:inline-block;font-size:9px;padding:1px 6px;border-radius:999px;background:rgba(120,190,255,.14);color:#A8D4FF;border:1px solid rgba(120,190,255,.25)}
+/* PB 친분도 */
+.pb-rel{display:flex;align-items:center;gap:7px;margin:6px 0;flex-wrap:wrap;font-size:10px;color:#BBD6EA}
+.pb-rel b{color:#FFD98A;font-size:11px}
+.pb-rel .pb-rel-g{flex:1 1 90px;min-width:70px;height:7px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden}
+.pb-rel .pb-rel-g i{display:block;height:100%;background:linear-gradient(90deg,#FFD98A,#FF9E6B);border-radius:999px}
+/* VIP 상담실 전환 */
+.bank.vip-on .bank-wrap,.bank.vip-on .bk-apply{display:none}
+.bank-vip{display:none}
+.bank.vip-on .bank-vip{display:block}
+.vip-top{display:flex;gap:10px;align-items:center;margin:2px 0 8px;flex-wrap:wrap}
+.vip-av{width:64px;height:64px;border-radius:50%;overflow:hidden;border:2px solid rgba(255,217,138,.65);flex:0 0 auto;background:#0B1622}
+.vip-av img{width:100%;height:100%;object-fit:cover;display:block}
+.vip-who{flex:1 1 160px;min-width:0}
+.vip-who b{font-size:13px;color:#fff;display:block}
+.vip-who span{font-size:10px;color:#A8C2D8}
+.vip-back{border:1px solid rgba(160,200,255,.3);background:rgba(18,32,50,.8);color:#BBD6EA;border-radius:9px;padding:6px 9px;font-size:10.5px;cursor:pointer}
+.quote-c{border:1px solid rgba(120,190,255,.3);border-radius:12px;padding:9px 10px;margin:7px 0;background:linear-gradient(180deg,rgba(18,36,58,.85),rgba(10,22,36,.85))}
+.quote-c.rec{border-color:rgba(255,217,138,.6)}
+.quote-c h4{margin:0 0 5px;font-size:12px;color:#EAF6FF;display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.quote-c h4 .rec-tag{font-size:9px;background:rgba(255,217,138,.18);color:#FFD98A;border:1px solid rgba(255,217,138,.45);border-radius:999px;padding:1px 6px}
+.quote-l{display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:#BBD6EA;padding:2px 0;border-bottom:1px dashed rgba(120,190,255,.12)}
+.quote-l b{color:#EAF6FF;text-align:right}
+.quote-why{margin:5px 0 0;padding:0;list-style:none;font-size:9.5px;color:#9FC2DC;line-height:1.5}
+.quote-b{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.quote-b button{border:none;border-radius:9px;padding:8px 10px;font-size:11px;font-weight:800;cursor:pointer;color:#06131F;background:linear-gradient(180deg,#8EE9C0,#4FC79A)}
+.quote-b button.alt{background:linear-gradient(180deg,#9FD3FF,#5EA8E8)}
+.quote-b button.ghost{background:rgba(255,255,255,.1);color:#BBD6EA}
+/* 선물 코너 */
+.gift-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px}
+.gift-c{border:1px solid rgba(255,170,215,.28);border-radius:11px;padding:7px;background:linear-gradient(180deg,rgba(44,22,40,.7),rgba(26,14,26,.7));display:flex;flex-direction:column;gap:2px;min-width:0}
+.gift-c em{font-style:normal;font-size:16px}
+.gift-c b{font-size:10.5px;color:#FFE6F2;line-height:1.25}
+.gift-c i{font-style:normal;font-size:9px;color:#D8A9C4}
+.gift-c u{text-decoration:none;font-size:9.5px;color:#FFD98A;font-weight:800}
+.gift-c button{margin-top:3px;border:none;border-radius:8px;padding:5px;font-size:10px;font-weight:800;color:#2A0A18;background:linear-gradient(180deg,#FFC3DF,#F58FC0);cursor:pointer}
+.gift-c button[disabled]{background:#3A2A36;color:#8F7C88;cursor:not-allowed}
+.taste-line{font-size:10px;color:#FFD1E6;background:rgba(255,140,200,.1);border:1px solid rgba(255,140,200,.25);border-radius:9px;padding:4px 7px;display:inline-block;margin:3px 0}
+/* 비서·고문 상점 카드 */
+.hstaff-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:7px}
+@media(max-width:420px){.hstaff-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.hstaff-c{border:1px solid rgba(150,200,255,.22);border-radius:12px;background:linear-gradient(180deg,rgba(18,34,54,.8),rgba(10,20,34,.8));padding:7px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.hstaff-c.own{border-color:rgba(120,255,190,.55)}
+.hstaff-c .hs-top{display:flex;gap:6px;align-items:center;min-width:0}
+.hstaff-c .hs-ph{width:42px;height:42px;border-radius:9px;overflow:hidden;flex:0 0 auto;background:#0B1622}
+.hstaff-c .hs-ph img{width:100%;height:100%;object-fit:cover;display:block}
+.hstaff-c .hs-nm{min-width:0;flex:1 1 auto}
+.hstaff-c .hs-nm b{font-size:11px;color:#EAF6FF;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hstaff-c .hs-nm span{font-size:9px;color:#9FC2DC;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hstaff-c i{font-style:normal;font-size:9.2px;color:#9FC2DC;line-height:1.35}
+.hstaff-c .hs-buff{font-size:9.2px;color:#7BE7B0}
+.hstaff-c button{margin-top:2px;border:none;border-radius:8px;padding:6px;font-size:10px;font-weight:800;color:#06131F;background:linear-gradient(180deg,#9FD3FF,#5EA8E8);cursor:pointer}
+.hstaff-c button[disabled]{background:#33475C;color:#7E94A8;cursor:not-allowed}
+/* 비서실 */
+.secroom-bg{position:relative;border-radius:14px;overflow:hidden;background-size:cover;background-position:center 40%;min-height:230px;border:1px solid rgba(150,200,255,.25)}
+.secroom-stage{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;pointer-events:none}
+.secroom-stage img{max-height:100%;max-width:74%;object-fit:contain;filter:drop-shadow(0 8px 18px rgba(0,0,0,.5))}
+.secroom-plate{position:absolute;left:8px;right:8px;bottom:8px;background:linear-gradient(180deg,rgba(6,16,28,.2),rgba(6,16,28,.88));border-radius:10px;padding:7px 9px}
+.secroom-plate b{font-size:12.5px;color:#fff}
+.secroom-plate span{font-size:9.5px;color:#A8C2D8;margin-left:5px}
+.secroom-plate p{margin:3px 0 0;font-size:10.5px;color:#DFF0FF;line-height:1.4}
+.sec-up{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+@media(max-width:520px){.sec-up{grid-template-columns:1fr}}
+.sec-upc{border:1px solid rgba(150,200,255,.22);border-radius:10px;padding:7px 8px;background:rgba(14,28,44,.7);font-size:10px;color:#BBD6EA;display:flex;flex-direction:column;gap:3px}
+.sec-upc b{font-size:11px;color:#EAF6FF}
+.sec-upc.on{border-color:rgba(120,255,190,.5)}
+.sec-upc button{border:none;border-radius:8px;padding:5px;font-size:9.5px;font-weight:800;color:#06131F;background:linear-gradient(180deg,#8EE9C0,#4FC79A);cursor:pointer}
+.sec-upc button[disabled]{background:#33475C;color:#7E94A8;cursor:not-allowed}
+/* 전략실 */
+.advroom-bg{position:relative;border-radius:14px;overflow:hidden;background-size:cover;background-position:center 45%;min-height:250px;border:1px solid rgba(190,170,255,.28)}
+.adv-stage{position:absolute;inset:0}
+.adv-fig{position:absolute;bottom:0;transform:translateX(-50%);height:88%;max-width:40%;cursor:pointer;border:none;background:none;padding:0}
+.adv-fig img{height:100%;max-width:100%;object-fit:contain;filter:drop-shadow(0 8px 16px rgba(0,0,0,.55))}
+.adv-fig.on img{filter:drop-shadow(0 0 14px rgba(255,217,138,.85))}
+.adv-fig span{position:absolute;left:50%;transform:translateX(-50%);bottom:2px;white-space:nowrap;font-size:9.5px;color:#EAF6FF;background:rgba(6,16,28,.72);border-radius:999px;padding:1px 7px;border:1px solid rgba(150,200,255,.3)}
+.adv-slot{position:absolute;bottom:6px;font-size:9px;color:#7E94A8;border:1px dashed rgba(150,200,255,.25);border-radius:10px;padding:8px 10px}
+.adv-none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;font-size:11px;color:#A8C2D8;text-align:center;padding:14px}
+.hr-c{border:1px solid rgba(255,217,138,.4);border-radius:12px;padding:9px 10px;background:linear-gradient(180deg,rgba(46,38,14,.75),rgba(26,22,10,.8));font-size:10.5px;color:#F1E4C4}
+.hr-c h4{margin:0 0 5px;font-size:12px;color:#FFD98A}
+.hr-c ul{margin:4px 0 0;padding-left:15px;font-size:10px;line-height:1.6}
+.hr-c button{margin-top:6px;border:none;border-radius:9px;padding:7px 10px;font-size:10.5px;font-weight:800;color:#241A02;background:linear-gradient(180deg,#FFE08A,#F2B94B);cursor:pointer}
+/* 인테리어 3구역 · 이적 통보 */
+.furn-zone-h{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:800;color:#EAF6FF;margin:8px 0 5px}
+.furn-zone-h em{font-style:normal;font-size:9.5px;font-weight:600;color:#8FA6C0}
+.roomfurn-strip{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.roomfurn-strip span{font-size:9.5px;color:#D9ECFF;background:rgba(120,190,255,.12);border:1px solid rgba(120,190,255,.24);border-radius:999px;padding:3px 8px}
+.poach-box{border:1px solid rgba(255,140,140,.4);border-radius:11px;padding:8px 9px;background:rgba(52,16,16,.55);font-size:10px;color:#FFD9D9;margin:8px 0}
+.poach-box b{color:#FF9E9E}
+.rs-fire{background:rgba(255,120,120,.16);color:#FFB4B4;border:1px solid rgba(255,120,120,.45);border-radius:8px;padding:4px 7px;font-size:10px;cursor:pointer}
+</style>
+
+<!-- ── 💼 비서실 (전담 AI 비서 · 제미나이 실시간 · 4대 업그레이드) ─────────── -->
+<div class="hqm" id="secModal" aria-hidden="true">
+  <div class="hqsheet lg secroom-sheet" role="dialog" aria-modal="true" aria-labelledby="secTitle">
+    <div class="hq-h"><span class="em" aria-hidden="true">💼</span>
+      <b id="secTitle">비서실</b><em id="secSub">전담 AI 비서 · 1:1</em>
+      <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button></div>
+    <div class="hq-body">
+      <div data-sec-room></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── 🎯 전략실 (최고경력 전략 고문 · 인사 제의 · 1:2:3 배치) ─────────────── -->
+<div class="hqm" id="advModal" aria-hidden="true">
+  <div class="hqsheet lg advroom-sheet" role="dialog" aria-modal="true" aria-labelledby="advTitle">
+    <div class="hq-h"><span class="em" aria-hidden="true">🎯</span>
+      <b id="advTitle">전략실</b><em id="advSub">전략 고문 · 자문 · 인사</em>
+      <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button></div>
+    <div class="hq-body">
+      <div data-adv-room></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── 🎁 선물 전달 (취향 연동 · 친분도/충성도 보너스) ─────────────────────── -->
+<div class="hqm" id="giftModal" aria-hidden="true">
+  <div class="hqsheet sm" role="dialog" aria-modal="true" aria-labelledby="giftTitle">
+    <div class="hq-h"><span class="em" aria-hidden="true">🎁</span>
+      <b id="giftTitle">선물 전달</b><em id="giftSub">—</em>
+      <button class="hq-x" type="button" data-gift-close="1" aria-label="닫기">✕</button></div>
+    <div class="hq-body" id="giftBody"></div>
+  </div>
+</div>
+
+<style id="ck4-ios">
+/* iOS Safari — 모달 안 입력창이 키보드에 가리지 않게 (2026-11-29 실기기 피드백) */
+.hqm.kb-fit, .vst.kb-fit, .gmodal.kb-fit, .pinm.kb-fit, .mrm.kb-fit, .minm.kb-fit{
+  top:var(--kbv-top, 0px) !important; bottom:auto !important; height:var(--kbv-h, 100%) !important;
+  align-items:flex-start !important; padding-top:6px !important; padding-bottom:6px !important;
+}
+.hqm.kb-fit .hqsheet{max-height:calc(var(--kbv-h, 100%) - 12px) !important}
+.hqm.kb-fit .hq-body{padding-bottom:96px !important; -webkit-overflow-scrolling:touch}
+.vst.kb-fit .vst-s{max-height:calc(var(--kbv-h, 100%) - 12px) !important}
+.vst.kb-fit .vst-note .vst-row{padding-bottom:84px}
+body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-margin-bottom:96px}
+</style>
 
 <!-- ── 🪪 첫 방문 이름 입력 배너 ───────────────────────────────────────── -->
 <div id="nameBanner" role="dialog" aria-label="이름 입력">

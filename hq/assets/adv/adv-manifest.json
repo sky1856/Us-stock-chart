@@ -1,0 +1,226 @@
+{
+  "generated": "2026-11-29",
+  "brand": "ChoKo QUANT",
+  "set": "strategy room veteran advisors (16: 8 female + 8 male)",
+  "base_path": "assets/adv/",
+  "portraits": [
+    {
+      "id": "f1",
+      "role_ko": "전직 헤지펀드 CIO",
+      "label": "Ex-Hedge Fund CIO",
+      "gender": "F",
+      "face_256": "assets/adv/adv-f1-256.webp",
+      "face_512": "assets/adv/adv-f1-512.webp"
+    },
+    {
+      "id": "f2",
+      "role_ko": "매크로 석학",
+      "label": "Macro Scholar",
+      "gender": "F",
+      "face_256": "assets/adv/adv-f2-256.webp",
+      "face_512": "assets/adv/adv-f2-512.webp"
+    },
+    {
+      "id": "f3",
+      "role_ko": "리스크 총괄",
+      "label": "Chief Risk Officer",
+      "gender": "F",
+      "face_256": "assets/adv/adv-f3-256.webp",
+      "face_512": "assets/adv/adv-f3-512.webp"
+    },
+    {
+      "id": "f4",
+      "role_ko": "중앙은행 출신 총재",
+      "label": "Ex-Central Bank Governor",
+      "gender": "F",
+      "face_256": "assets/adv/adv-f4-256.webp",
+      "face_512": "assets/adv/adv-f4-512.webp"
+    },
+    {
+      "id": "f5",
+      "role_ko": "차트 거장",
+      "label": "Chart Master",
+      "gender": "F",
+      "face_256": "assets/adv/adv-f5-256.webp",
+      "face_512": "assets/adv/adv-f5-512.webp"
+    },
+    {
+      "id": "f6",
+      "role_ko": "아시아 시장 총괄",
+      "label": "Asia Markets Head",
+      "gender": "F",
+      "face_256": "assets/adv/adv-f6-256.webp",
+      "face_512": "assets/adv/adv-f6-512.webp"
+    },
+    {
+      "id": "f7",
+      "role_ko": "퀀트 리서치 총괄",
+      "label": "Head of Quant Research",
+      "gender": "F",
+      "face_256": "assets/adv/adv-f7-256.webp",
+      "face_512": "assets/adv/adv-f7-512.webp"
+    },
+    {
+      "id": "f8",
+      "role_ko": "패밀리오피스 대표",
+      "label": "Family Office Principal",
+      "gender": "F",
+      "face_256": "assets/adv/adv-f8-256.webp",
+      "face_512": "assets/adv/adv-f8-512.webp"
+    },
+    {
+      "id": "m1",
+      "role_ko": "IB 부회장 출신",
+      "label": "Ex-Bank Vice Chairman",
+      "gender": "M",
+      "face_256": "assets/adv/adv-m1-256.webp",
+      "face_512": "assets/adv/adv-m1-512.webp"
+    },
+    {
+      "id": "m2",
+      "role_ko": "헤지펀드 창업자",
+      "label": "Hedge Fund Founder",
+      "gender": "M",
+      "face_256": "assets/adv/adv-m2-256.webp",
+      "face_512": "assets/adv/adv-m2-512.webp"
+    },
+    {
+      "id": "m3",
+      "role_ko": "글로벌 매크로 전략가",
+      "label": "Global Macro Strategist",
+      "gender": "M",
+      "face_256": "assets/adv/adv-m3-256.webp",
+      "face_512": "assets/adv/adv-m3-512.webp"
+    },
+    {
+      "id": "m4",
+      "role_ko": "채권 거장",
+      "label": "Bond Master",
+      "gender": "M",
+      "face_256": "assets/adv/adv-m4-256.webp",
+      "face_512": "assets/adv/adv-m4-512.webp"
+    },
+    {
+      "id": "m5",
+      "role_ko": "아시아 퀀트 고문",
+      "label": "Asia Quant Advisor",
+      "gender": "M",
+      "face_256": "assets/adv/adv-m5-256.webp",
+      "face_512": "assets/adv/adv-m5-512.webp"
+    },
+    {
+      "id": "m6",
+      "role_ko": "리스크 위원장",
+      "label": "Risk Committee Chairman",
+      "gender": "M",
+      "face_256": "assets/adv/adv-m6-256.webp",
+      "face_512": "assets/adv/adv-m6-512.webp"
+    },
+    {
+      "id": "m7",
+      "role_ko": "테크 섹터 거장",
+      "label": "Tech Sector Master",
+      "gender": "M",
+      "face_256": "assets/adv/adv-m7-256.webp",
+      "face_512": "assets/adv/adv-m7-512.webp"
+    },
+    {
+      "id": "m8",
+      "role_ko": "연준 출신 정책 고문",
+      "label": "Ex-Fed Policy Advisor",
+      "gender": "M",
+      "face_256": "assets/adv/adv-m8-256.webp",
+      "face_512": "assets/adv/adv-m8-512.webp"
+    }
+  ],
+  "fullbody": [
+    {
+      "id": "f1",
+      "standing_dark": "assets/adv/adv-f1-full.webp",
+      "standing_transparent": "assets/adv/adv-f1-full-transparent.webp"
+    },
+    {
+      "id": "f2",
+      "standing_dark": "assets/adv/adv-f2-full.webp",
+      "standing_transparent": "assets/adv/adv-f2-full-transparent.webp"
+    },
+    {
+      "id": "f3",
+      "standing_dark": "assets/adv/adv-f3-full.webp",
+      "standing_transparent": "assets/adv/adv-f3-full-transparent.webp"
+    },
+    {
+      "id": "f4",
+      "standing_dark": "assets/adv/adv-f4-full.webp",
+      "standing_transparent": "assets/adv/adv-f4-full-transparent.webp"
+    },
+    {
+      "id": "f5",
+      "standing_dark": "assets/adv/adv-f5-full.webp",
+      "standing_transparent": "assets/adv/adv-f5-full-transparent.webp"
+    },
+    {
+      "id": "f6",
+      "standing_dark": "assets/adv/adv-f6-full.webp",
+      "standing_transparent": "assets/adv/adv-f6-full-transparent.webp"
+    },
+    {
+      "id": "f7",
+      "standing_dark": "assets/adv/adv-f7-full.webp",
+      "standing_transparent": "assets/adv/adv-f7-full-transparent.webp"
+    },
+    {
+      "id": "f8",
+      "standing_dark": "assets/adv/adv-f8-full.webp",
+      "standing_transparent": "assets/adv/adv-f8-full-transparent.webp"
+    },
+    {
+      "id": "m1",
+      "standing_dark": "assets/adv/adv-m1-full.webp",
+      "standing_transparent": "assets/adv/adv-m1-full-transparent.webp"
+    },
+    {
+      "id": "m2",
+      "standing_dark": "assets/adv/adv-m2-full.webp",
+      "standing_transparent": "assets/adv/adv-m2-full-transparent.webp"
+    },
+    {
+      "id": "m3",
+      "standing_dark": "assets/adv/adv-m3-full.webp",
+      "standing_transparent": "assets/adv/adv-m3-full-transparent.webp"
+    },
+    {
+      "id": "m4",
+      "standing_dark": "assets/adv/adv-m4-full.webp",
+      "standing_transparent": "assets/adv/adv-m4-full-transparent.webp"
+    },
+    {
+      "id": "m5",
+      "standing_dark": "assets/adv/adv-m5-full.webp",
+      "standing_transparent": "assets/adv/adv-m5-full-transparent.webp"
+    },
+    {
+      "id": "m6",
+      "standing_dark": "assets/adv/adv-m6-full.webp",
+      "standing_transparent": "assets/adv/adv-m6-full-transparent.webp"
+    },
+    {
+      "id": "m7",
+      "standing_dark": "assets/adv/adv-m7-full.webp",
+      "standing_transparent": "assets/adv/adv-m7-full-transparent.webp"
+    },
+    {
+      "id": "m8",
+      "standing_dark": "assets/adv/adv-m8-full.webp",
+      "standing_transparent": "assets/adv/adv-m8-full-transparent.webp"
+    }
+  ],
+  "room_bg": {
+    "path": "assets/adv/adv-room-bg.webp",
+    "size": [
+      1600,
+      900
+    ],
+    "bytes": 234124
+  }
+}
