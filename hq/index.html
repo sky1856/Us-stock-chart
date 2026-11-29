@@ -7347,7 +7347,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function crewCapDesc(c) {
     if (!c) return '';
     var pay = hqUSD(crewCardPay(c));
-    return String(c.cap || '').replace(/일급 \$[\d,]+/g, function () { return '일급 ' + pay; });
+    /* 8차 — 운용 단위(alloc)도 실제 값으로 다시 쓴다(카드 설명문 하드코딩 방지) */
+    var g = Math.max(1, hqNum(c.grade) || 1);
+    var alloc = hqUSD((hqNum(c.alloc) || 0) * (1 + 0.1 * (g - 1)));
+    return String(c.cap || '')
+      .replace(/일급 \$[\d,]+/g, function () { return '일급 ' + pay; })
+      .replace(/운용 \$[\d,]+/g, function () { return '운용 ' + alloc; });
   }
   /* 카드에 보여 줄 일급 — 레벨이 오르면 실제 personSal 과 같은 식으로 오른다 */
   function crewCardPay(c) {
