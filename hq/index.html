@@ -4128,7 +4128,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     <div class="hq-h">
       <span class="em" aria-hidden="true">🛍️</span>
       <b id="shopTitle">초코퀀트 상점</b>
-      <em>의상·액세서리·세트 · 사무실 · AI 팀원 · 교본 · 가구 · 선물 12종 · 비서 25명 · 고문 26명 · 비서몰 · 대표/게스트 아이템</em>
+      <em>의상·액세서리·세트 · 사무실 · AI 팀원 · 교본 · 가구 · 선물 12종 · 비서 30명 · 고문 26명 · 비서몰 · 대표/게스트 아이템</em>
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button>
     </div>
     <div class="hq-body">
@@ -4168,7 +4168,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <div class="hq-sec">🎁 선물 코너 12종 <em>취향에 맞으면 친분도·충성도 보너스 · PB ☕📚🌿</em></div>
       <div class="gift-wrap" data-gift-shop></div>
 
-      <div class="hq-sec">💼 전담 AI 비서 25명 <em>일반 16명(B·A·S) + 🖤 시크 스타일 3명(S) + 스페셜 6명(SS) · 회사당 1명</em></div>
+      <div class="hq-sec">💼 전담 AI 비서 30명 <em>일반 16명(B·A·S) + 🌟 전설 스페셜 8명(SS) + 스페셜 6명(SS) · 회사당 1명</em></div>
       <div data-sec-shop></div>
 
       <div class="hq-sec">🎯 최고경력 전략 고문 26명 <em>일반 16명(B·A·S) + 레전드 10명(SS) · 고가 영입 · 사무실 정원별</em></div>
@@ -15378,7 +15378,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       }).join('') + '</div>';
   }
 
-  /* ══ ⑤ 💼 전담 AI 비서 16명 ══════════════════════════════════════════════ */
+  /* ══ ⑤ 💼 전담 AI 비서 30명 ══════════════════════════════════════════════ */
   var SEC = [
     { id: 'f1', nm: '서지안', role: '도회적 시크 수석 비서', sex: 'f', pers: '시크 · 완벽주의', taste: '☕ 커피,🖋️ 만년필,📚 책', abil: '문서·일정 +12%', price: 9500, pay: 32 },
     { id: 'f2', nm: '한유리', role: '따뜻한 스마트 안경 비서', sex: 'f', pers: '다정 · 꼼꼼', taste: '🍵 차,🪴 식물,📚 책', abil: '리서치 +10%', price: 7200, pay: 24 },
@@ -15396,17 +15396,18 @@ body{overscroll-behavior:none; touch-action:manipulation}
     { id: 'm6', nm: '문하람', role: '댄디 크리에이티브 디렉터', sex: 'm', pers: '감각 · 즉흥', taste: '🖋️ 만년필,🕯️ 향초,📚 책', abil: '브랜딩 +11%', price: 6900, pay: 22 },
     { id: 'm7', nm: '조태강', role: '강골 세일즈 총괄', sex: 'm', pers: '강골 · 밀어붙임', taste: '🏃 러닝,⌚ 시계,☕ 커피', abil: '영업 +13%', price: 8600, pay: 29 },
     { id: 'm8', nm: '백현로', role: '원로 자문 고문', sex: 'm', pers: '원로 · 신중', taste: '🍵 차,📚 책,🕯️ 향초', abil: '조언 +12%', price: 8900, pay: 30 },
-    /* ── 🖤 젊은 여비서 시크 스타일 3인 (S급 · 2026-11-29 6차 회장님 지시) ──────────
+    /* ── 🌟 전설 스페셜 비서 8인 ① — 🖤 시크 스타일 3인 (SS · 2026-11-29 7차 승격) ──
        · 크롭 블레이저 + 실크 블라우스 + 하이웨이스트 미니스커트 · 단정한 오피스 룩
-       · 전용 실사(assets/sec-style/) — 얼굴 512 · 전신 누끼(-full-transparent) · 확대용(-full) */
-    { id: 'st1', nm: '윤하린', role: '시크 도회형 수석 비서', sex: 'f', pers: '시크 · 결단', taste: '☕ 커피,🕯️ 향초,📚 책',
-      abil: '문서·보고 +16%', price: 11000, pay: 40, grade: 'S', style: 1, buff: { profit: 0.9, loyal: 4 },
+       · 전용 실사(assets/sec-style/) — 얼굴 256/512 · 전신 누끼(-full-transparent) · 확대용(-full)
+       · 스페셜 규격: 고용가 58,000~72,000 · 급여/일 112~134 · 수익 +2.6~4.0% · 충성 +6~12 */
+    { id: 'st1', nm: '윤하린', role: '🌟 전설 · 시크 도회형 수석 비서', sex: 'f', pers: '시크 · 결단', taste: '☕ 커피,🕯️ 향초,📚 책',
+      abil: '문서·보고 +16%', price: 58000, pay: 112, grade: 'SS', style: 1, sp: 1, legend: 1, buff: { profit: 2.6, loyal: 8 },
       say: '회장님, 결정만 내려 주세요. 나머지는 제가 정리해 두겠습니다.' },
-    { id: 'st2', nm: '서아린', role: '엘레강스 우아형 총괄 비서', sex: 'f', pers: '우아 · 정밀', taste: '🥂 샴페인,🪴 식물,✈️ 여행',
-      abil: '접대·의전 +17%', price: 11800, pay: 42, grade: 'S', style: 2, buff: { profit: 0.8, loyal: 5 },
+    { id: 'st2', nm: '서아린', role: '🌟 전설 · 엘레강스 우아형 총괄 비서', sex: 'f', pers: '우아 · 정밀', taste: '🥂 샴페인,🪴 식물,✈️ 여행',
+      abil: '접대·의전 +17%', price: 62000, pay: 118, grade: 'SS', style: 2, sp: 1, legend: 1, buff: { profit: 3.0, loyal: 9 },
       say: '오늘 손님은 제가 직접 모시겠습니다. 회장님은 자리에만 계세요.' },
-    { id: 'st3', nm: '한시온', role: '모던 시크 지능형 전략 비서', sex: 'f', pers: '논리 · 데이터', taste: '⌨️ 키보드,☕ 커피,🎧 음악',
-      abil: '전략·데이터 +18%', price: 12600, pay: 45, grade: 'S', style: 3, buff: { profit: 1.1, loyal: 3 },
+    { id: 'st3', nm: '한시온', role: '🌟 전설 · 모던 시크 지능형 전략 비서', sex: 'f', pers: '논리 · 데이터', taste: '⌚ 시계,☕ 커피,🎧 음악',
+      abil: '전략·데이터 +18%', price: 66000, pay: 124, grade: 'SS', style: 3, sp: 1, legend: 1, buff: { profit: 3.4, loyal: 7 },
       say: '숫자로 정리해 왔습니다. 오늘 결정에 필요한 건 이 세 줄입니다.' },
     /* ── 🌟 스페셜 비서 6인 (SS · 비서실장급 · 여 3 + 남 3 · 전용 실사 전신 누끼) ──
        · 월가 플로어 이상 사무실 + 회사 설립 후 해금 · 고용가·급여가 일반의 6~8배
@@ -15416,7 +15417,26 @@ body{overscroll-behavior:none; touch-action:manipulation}
     { id: 'spf3', nm: '엘린 박', role: '글로벌 M&A 전담 비서', sex: 'f', pers: '냉철 · 협상', taste: '🥂 샴페인,⌚ 시계,📚 책', abil: '딜 협상 +18%', price: 64000, pay: 122, grade: 'SS', sp: 1, buff: { profit: 3.4, loyal: 7 } },
     { id: 'spm1', nm: '세바스찬', role: '황실 집사 스타일 수석 실장', sex: 'm', pers: '격식 · 헌신', taste: '🍵 차,🖋️ 만년필,📚 책', abil: '집무·의전 +18%', price: 61000, pay: 116, grade: 'SS', sp: 1, buff: { profit: 2.8, loyal: 12 } },
     { id: 'spm2', nm: '한도경', role: '하이엔드 퀀트 비서실장', sex: 'm', pers: '논리 · 데이터', taste: '⌨️ 키보드,☕ 커피,🎧 음악', abil: '퀀트 리서치 +19%', price: 72000, pay: 134, grade: 'SS', sp: 1, buff: { profit: 4.0, loyal: 6 } },
-    { id: 'spm3', nm: '노아 김', role: '시크 VIP 컨시어지', sex: 'm', pers: '시크 · 눈치', taste: '✈️ 여행,⌚ 시계,🥂 샴페인', abil: 'VIP 응대 +17%', price: 68000, pay: 126, grade: 'SS', sp: 1, buff: { profit: 3.2, loyal: 8 } }
+    { id: 'spm3', nm: '노아 김', role: '시크 VIP 컨시어지', sex: 'm', pers: '시크 · 눈치', taste: '✈️ 여행,⌚ 시계,🥂 샴페인', abil: 'VIP 응대 +17%', price: 68000, pay: 126, grade: 'SS', sp: 1, buff: { profit: 3.2, loyal: 8 } },
+    /* ── 🌟 전설 스페셜 비서 8인 ② — 💗 셀럽 스타일 5인 (SS · 2026-11-29 7차 신규) ──
+       · f4 카멜 테일러드 / f5 버건디 시크 / m1 네이비 쓰리피스 / m2 차콜 터틀넥 / m3 베이지 금테 안경
+       · 전용 실사(assets/sec-style2/) — 상점 카드 256 · 확대 512/full · 비서실 누끼(full-transparent)
+       · 전설 규격: 고용가 58,000~72,000 · 급여/일 112~134 · 수익 +2.6~4.0% · 충성 +6~12 · 해금 = 회사 설립 + 월가 플로어 이상 사무실 */
+    { id: 's2f4', nm: '류가은', role: '🌟 전설 · 카멜 테일러드 의전 비서', sex: 'f', pers: '우아 · 세심', taste: '🕯️ 향초,☕ 커피,✈️ 여행',
+      abil: '의전·스케줄 +18%', price: 59000, pay: 113, grade: 'SS', sp: 1, legend: 1, img: 'sec-style2/sec-style2-f4', buff: { profit: 2.7, loyal: 9 },
+      say: '카멜 한 벌이면 충분합니다. 오늘 일정은 제가 이미 정리해 두었습니다.' },
+    { id: 's2f5', nm: '차예린', role: '🌟 전설 · 버건디 시크 총괄 비서', sex: 'f', pers: '단호 · 눈치', taste: '🥂 샴페인,🍰 디저트,⌚ 시계',
+      abil: '총괄·조율 +19%', price: 63000, pay: 119, grade: 'SS', sp: 1, legend: 1, img: 'sec-style2/sec-style2-f5', buff: { profit: 3.1, loyal: 10 },
+      say: '버건디는 결론의 색입니다. 회장님 답은 제가 먼저 준비해 두겠습니다.' },
+    { id: 's2m1', nm: '차도윤', role: '🌟 전설 · 네이비 쓰리피스 댄디 비서', sex: 'm', pers: '정통 · 예의', taste: '⌚ 시계,🖋️ 만년필,🍵 차',
+      abil: '의전·비서실 통솔 +19%', price: 60000, pay: 114, grade: 'SS', sp: 1, legend: 1, img: 'sec-style2/sec-style2-m1', buff: { profit: 2.8, loyal: 11 },
+      say: '쓰리피스는 예의입니다. 회장님 자리를 흐트러뜨리지 않겠습니다.' },
+    { id: 's2m2', nm: '유건우', role: '🌟 전설 · 차콜 터틀넥 시크 비서', sex: 'm', pers: '시크 · 직감', taste: '🎧 음악,☕ 커피,🏃 러닝',
+      abil: '야간 리스크 모니터링 +18%', price: 65000, pay: 121, grade: 'SS', sp: 1, legend: 1, img: 'sec-style2/sec-style2-m2', buff: { profit: 3.3, loyal: 7 },
+      say: '조용한 밤에 큰 손실이 옵니다. 제가 밤을 지키겠습니다.' },
+    { id: 's2m3', nm: '노윤재', role: '🌟 전설 · 금테 안경 지적 비서', sex: 'm', pers: '지적 · 온기', taste: '📚 책,🍵 차,🪴 식물',
+      abil: '리서치·보고서 +20%', price: 72000, pay: 134, grade: 'SS', sp: 1, legend: 1, img: 'sec-style2/sec-style2-m3', buff: { profit: 4.0, loyal: 6 },
+      say: '한 장으로 정리했습니다. 근거는 뒤에 붙여 두었습니다.' }
   ];
   function secInfo(id) { for (var i = 0; i < SEC.length; i++) if (SEC[i].id === id) return SEC[i]; return null; }
   function secOfCompany(nm) {                    /* AI 시드 회사도 전담 비서가 있다 (이름 해시) */
@@ -15434,17 +15454,19 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function mySec() { var s = secState(); return s.emp ? secInfo(s.emp) : null; }
   var SEC_IMG = './assets/sec/';
   var SEC_STYLE_IMG = './assets/sec-style/';           /* 🖤 6차 — 시크 스타일 3인 전용 실사 */
+  var SEC_STYLE2_IMG = './assets/sec-style2/';         /* 🌟 7차 — 셀럽 스타일 5인 전용 실사 */
   function isStyId(id) { return /^st[0-9]+$/.test(String(id || '')); }
-  function secFace(id) {
-    if (isStyId(id)) return SEC_STYLE_IMG + 'sec-style-s' + String(id).slice(2) + '-512.webp';
-    if (isSpId(id)) return CK5_IMG.sec + 'sp-sec-' + String(id).slice(2) + '-512.webp';
-    return SEC_IMG + 'sec-' + id + '-512.webp';
+  function isSty2Id(id) { return /^s2[a-z0-9]+$/.test(String(id || '')); }
+  /* 비서 1명의 실사 베이스 경로 — 전용 폴더(s.img) → 시크 → 스페셜 → 일반 순 */
+  function secImgBase(id) {
+    var s = secInfo(id);
+    if (s && s.img) return './assets/' + s.img + '-';
+    if (isStyId(id)) return SEC_STYLE_IMG + 'sec-style-s' + String(id).slice(2) + '-';
+    if (isSpId(id)) return CK5_IMG.sec + 'sp-sec-' + String(id).slice(2) + '-';
+    return SEC_IMG + 'sec-' + id + '-';
   }
-  function secFull(id) {
-    if (isStyId(id)) return SEC_STYLE_IMG + 'sec-style-s' + String(id).slice(2) + '-full-transparent.webp';
-    if (isSpId(id)) return CK5_IMG.sec + 'sp-sec-' + String(id).slice(2) + '-full-transparent.webp';
-    return SEC_IMG + 'sec-' + id + '-full-transparent.webp';
-  }
+  function secFace(id) { return secImgBase(id) + ((isStyId(id) || isSty2Id(id)) ? '256' : '512') + '.webp'; }  /* 상점 카드 — 경량 256 */
+  function secFull(id) { return secImgBase(id) + 'full-transparent.webp'; }                                     /* 비서실 배치 — 누끼 전신 */
   var SEC_UP = [
     { k: 'brief', em: '🌅', nm: '모닝 브리핑', price: 1500, note: '아침 보고에 오늘의 시장·은행·일정 한 줄을 올립니다' },
     { k: 'risk', em: '🚨', nm: '위험 알림', price: 2000, note: '총순자산 위험·충성도 40% 미만을 접속 즉시 알려 줍니다' },
@@ -15482,7 +15504,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       ckConfirm('💼 <b>' + s.nm + '</b> (' + s.role + ') 님을 전담 비서로 고용하시겠습니까?<br>'
         + gradeBadge(secGrade(s)) + ' 고용가 <b>' + hqUSD(cost) + '</b> · 급여/일 <b>' + hqUSD(s.pay) + '</b><br>'
         + '성격 ' + s.pers + ' · 능력 ' + s.abil + ' · 취향 ' + s.taste
-        + (s.buff ? '<br>고유 버프 ' + advBuffText(s) : '')
+        + (s.buff ? '<br>고유 버프 ' + secBuffText(s) : '')
         + (cur ? '<br><b>⚠ 기존 비서 ' + cur.nm + ' 님은 계약 종료됩니다 (회사당 1명)</b>' : ''),
         function () { secHire(id, true); }, { ok: '고용' });
       return;
@@ -15566,7 +15588,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (!s) {
       host.innerHTML = '<div class="adv-none" style="position:static;padding:22px 14px;border:1px dashed rgba(150,200,255,.3);border-radius:12px">'
         + '<b style="color:#EAF6FF;font-size:13px">💼 아직 전담 비서가 없습니다</b>'
-        + '<span>상점의 💼 전담 AI 비서 16명 중 한 명을 고용하면 이 방에서 1:1로 지시·보고를 받습니다.</span>'
+        + '<span>상점의 💼 전담 AI 비서 30명 중 한 명을 고용하면 이 방에서 1:1로 지시·보고를 받습니다.</span>'
         + '<button type="button" class="quote-b" style="border:none;background:none;padding:0" data-room-open="shop"><span class="sec-upc" style="border:none;background:none;padding:0"><button type="button" class="vip-back" data-room-open="shop">🛍️ 상점에서 비서 고용</button></span></button></div>';
       var t0 = document.getElementById('secSub'); if (t0) t0.textContent = '전담 AI 비서 · 미고용';
       return;
@@ -15585,7 +15607,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       '<div class="secroom-bg" style="background-image:url(\'' + SEC_IMG + 'sec-office-bg.webp\')">'
       + '<div class="secroom-stage"><img alt="' + esc(s.nm) + ' 전신" data-ck5zoom="sec:' + s.id + '" src="' + secFull(s.id) + '"></div>'
       + '<div class="secroom-plate"><b>' + esc(s.nm) + ' ' + gradeBadge(secGrade(s)) + '</b><span>' + esc(s.role) + ' · 성격 ' + esc(s.pers) + '</span>'
-      + (s.buff ? '<span style="color:#FFD98A">🌟 고유 버프 ' + esc(advBuffText(s)) + '</span>' : '')
+      + (s.buff ? '<span style="color:#FFD98A">🌟 고유 버프 ' + esc(secBuffText(s)) + '</span>' : '')
       + '<p>' + esc(secLine()) + '</p></div></div>'
       + '<div class="pb-rel" style="margin-top:8px"><b>💼 친분도 ' + Math.round(st.rel) + '/100</b>'
       + '<span class="pb-rel-g"><i style="width:' + Math.max(2, st.rel) + '%"></i></span>'
@@ -15766,6 +15788,13 @@ body{overscroll-behavior:none; touch-action:manipulation}
     try { paintOfficeTeam(); } catch (e) {}
     try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
     hqToast('🎯 ' + a.nm + ' 고문 영입 — ' + hqUSD(cost) + ' · 🎯 전략실에서 자문을 받으세요', 'ok');
+  }
+  function secBuffText(s) {                     /* 비서 고유 버프 — SS도 '복리'가 아닌 '수익'으로 표시 */
+    if (!s || !s.buff) return '';
+    var out = [];
+    if (s.buff.profit) out.push('수익 +' + s.buff.profit + '%');
+    if (s.buff.loyal) out.push('충성 +' + s.buff.loyal + '%');
+    return out.join(' · ');
   }
   function advBuffText(a) {
     var out = [];
@@ -16085,7 +16114,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   /* ══ 상점 섹션 (선물 · 비서 16 · 고문 16) ═════════════════════════════════ */
   function secShopHTML() {
     var st = secState(), cur = mySec();
-    return '<div class="ins-act" style="margin-bottom:6px"><b>💼 전담 AI 비서 25명</b> <em>일반 16명 B·A·S + 🖤 시크 스타일 3명 S + 🌟 스페셜 6명 SS · 회사당 1명</em>'
+    return '<div class="ins-act" style="margin-bottom:6px"><b>💼 전담 AI 비서 30명</b> <em>일반 16명 B·A·S + 🌟 전설 스페셜 8명 SS + 스페셜 6명 SS · 회사당 1명</em>'
       + (cur ? '<span class="ins-tag">현재 ' + esc(cur.nm) + '</span>' : '') + '</div>'
       + gradeLegendHTML()
       + '<div class="hstaff-grid">' + SEC.map(function (s) {
@@ -16095,7 +16124,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
           + '<div class="hs-top"><span class="hs-ph" data-ck5zoom="sec:' + s.id + '" role="button" tabindex="0" title="' + escAttr(s.nm) + ' 전신 사진 · 등급 · 상세 보기"><img alt="' + esc(s.nm) + '" loading="lazy" src="' + secFace(s.id) + '"></span>'
           + '<span class="hs-nm"><b>' + esc(s.nm) + ' ' + gradeBadge(secGrade(s)) + '</b><span>' + esc(s.role) + '</span></span></div>'
           + '<i>🎀 ' + esc(s.taste) + '</i><i>' + esc(s.pers) + ' · ' + esc(s.abil) + '</i>'
-          + (s.buff ? '<span class="hs-buff">고유 버프 ' + esc(advBuffText(s)) + '</span>' : '')
+          + (s.buff ? '<span class="hs-buff">고유 버프 ' + esc(secBuffText(s)) + '</span>' : '')
           + '<span class="hs-buff">고용가 ' + hqUSD(s.price) + ' · 급여/일 ' + hqUSD(s.pay) + '</span>'
           + (lock ? '<span class="m5-lock">🔒 ' + esc(spUnlockText()) + '</span>' : '')
           + '<button type="button" data-sechire="' + s.id + '"' + ((own || lock) ? ' disabled' : '') + '>' + (own ? '전담 비서' : (lock ? '해금 필요' : '고용')) + '</button></div>';
@@ -17012,11 +17041,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
 
   /* ── 🖼️ 얼굴 클릭 → 전신 실사 확대 + 등급·상세 (상점 · 비서실 · 전략실 · 전시장) ── */
-  function secFullDark(id) {
-    if (isStyId(id)) return SEC_STYLE_IMG + 'sec-style-s' + String(id).slice(2) + '-full.webp';
-    if (isSpId(id)) return CK5_IMG.sec + 'sp-sec-' + String(id).slice(2) + '-full.webp';
-    return SEC_IMG + 'sec-' + id + '-full.webp';
-  }
+  function secFullDark(id) { return secImgBase(id) + 'full.webp'; }   /* 클릭 확대 — 어두운 배경 전신 */
   function advFullDark(id) {
     if (isSpId(id)) return CK5_IMG.adv + 'sp-adv-' + String(id).slice(2) + '-full.webp';
     return ADV_IMG + 'adv-' + id + '-full.webp';
@@ -17047,7 +17072,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       if (!s) return;
       src = secFullDark(s.id); name = s.nm; role = s.role; pers = s.pers; taste = s.taste; grade = secGrade(s);
       body = '고용가 <span class="czv">' + hqUSD(s.price) + '</span> · 급여/일 <span class="czv">' + hqUSD(s.pay) + '</span>/일<br>'
-        + '🎯 능력 <span class="czv">' + esc(s.abil) + '</span>' + (s.buff ? '<br>🌟 고유 버프 <span class="czv">' + esc(advBuffText(s)) + '</span>' : '')
+        + '🎯 능력 <span class="czv">' + esc(s.abil) + '</span>' + (s.buff ? '<br>🌟 고유 버프 <span class="czv">' + esc(secBuffText(s)) + '</span>' : '')
         + '<br>🎀 취향 ' + esc(s.taste) + ' — 같은 취향 선물은 친분도 +15'
         + (mySec() && mySec().id === s.id ? '<br>💼 현재 <span class="czv">내 전담 비서</span> · 친분도 ' + Math.round(secState().rel) + '/100' : '');
     } else {
@@ -18714,7 +18739,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
 .hstaff-c .hs-ph img{width:100%;height:100%;object-fit:cover;display:block}
 .hstaff-c .hs-nm{min-width:0;flex:1 1 auto}
 .hstaff-c .hs-nm b{font-size:11px;color:#EAF6FF;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hstaff-c .hs-nm span{font-size:9px;color:#9FC2DC;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hstaff-c .hs-nm > span{font-size:9px;color:#9FC2DC;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 등급 배지(.g5)는 이름 옆 인라인 알약 — 카드 폭 전체로 늘어나지 않게 한다 */
+.hstaff-c .hs-nm b .g5{display:inline-flex;width:auto;flex:0 0 auto;overflow:visible;text-overflow:clip;margin-left:2px;vertical-align:1px}
 .hstaff-c i{font-style:normal;font-size:9.2px;color:#9FC2DC;line-height:1.35}
 .hstaff-c .hs-buff{font-size:9.2px;color:#7BE7B0}
 .hstaff-c button{margin-top:2px;border:none;border-radius:8px;padding:6px;font-size:10px;font-weight:800;color:#06131F;background:linear-gradient(180deg,#9FD3FF,#5EA8E8);cursor:pointer}

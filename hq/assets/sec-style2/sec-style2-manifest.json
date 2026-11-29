@@ -1,0 +1,107 @@
+{
+  "generated": "2026-11-29",
+  "brand": "ChoKo QUANT",
+  "set": "secretariat / special secretary - skin-tone tights young female duo (f4, f5) + young Korean male secretary trio (m1, m2, m3)",
+  "style": "high-end office looks: tailored cropped blazer + silk blouse + high-waist mini skirt + natural sheer nude skin-tone pantyhose + stiletto heels (f); navy three-piece / charcoal + black turtleneck / beige-brown linen-wool blazer suits (m), tasteful, professional",
+  "base_path": "assets/sec-style2/",
+  "face_framing": "mask-based head crop (u2net_human_seg): side = 2.35 x head width, 10% headroom, head ~57% of frame for all 5",
+  "portraits": [
+    {
+      "id": "sec-style2-f4",
+      "role_ko": "엘레강스 카멜 테일러드 비서",
+      "label": "Elegant Camel Tailored Secretary",
+      "gender": "F",
+      "outfit_ko": "롱 스트레이트 헤어 · 카멜/샤프란 테일러드 숏 자켓 + 화이트 실크 블라우스 + 베이지 미니스커트 + 자연스러운 살색(스킨톤) 스타킹 + 누드 스틸레토 힐",
+      "face_256": "assets/sec-style2/sec-style2-f4-256.webp",
+      "face_512": "assets/sec-style2/sec-style2-f4-512.webp",
+      "face_256_size": "256x256",
+      "face_512_size": "512x512"
+    },
+    {
+      "id": "sec-style2-f5",
+      "role_ko": "버건디 시크 총괄 비서",
+      "label": "Burgundy Chic Head Secretary",
+      "gender": "F",
+      "outfit_ko": "세미업 로우번 · 버건디 테일러드 블레이저 + 크림 실크 블라우스 + 블랙 하이웨이스트 미니스커트 + 자연스러운 살색(스킨톤) 스타킹 + 블랙 스틸레토 힐",
+      "face_256": "assets/sec-style2/sec-style2-f5-256.webp",
+      "face_512": "assets/sec-style2/sec-style2-f5-512.webp",
+      "face_256_size": "256x256",
+      "face_512_size": "512x512"
+    },
+    {
+      "id": "sec-style2-m1",
+      "role_ko": "네이비 쓰리피스 댄디 비서",
+      "label": "Navy Three-Piece Dandy Secretary",
+      "gender": "M",
+      "outfit_ko": "댄디 가르마 · 네이비 쓰리피스 테일러드 수트 + 화이트 드레스셔츠 + 실크 타이 + 블랙 옥스퍼드",
+      "face_256": "assets/sec-style2/sec-style2-m1-256.webp",
+      "face_512": "assets/sec-style2/sec-style2-m1-512.webp",
+      "face_256_size": "256x256",
+      "face_512_size": "512x512"
+    },
+    {
+      "id": "sec-style2-m2",
+      "role_ko": "차콜 터틀넥 시크 비서",
+      "label": "Charcoal Turtleneck Chic Secretary",
+      "gender": "M",
+      "outfit_ko": "시크 올백 세미포마드 · 차콜 그레이 슬림핏 수트 + 블랙 캐시미어 터틀넥 + 다크 브라운 더비슈즈",
+      "face_256": "assets/sec-style2/sec-style2-m2-256.webp",
+      "face_512": "assets/sec-style2/sec-style2-m2-512.webp",
+      "face_256_size": "256x256",
+      "face_512_size": "512x512"
+    },
+    {
+      "id": "sec-style2-m3",
+      "role_ko": "베이지 금테 안경 지적 비서",
+      "label": "Beige Gold-Rim Intellectual Secretary",
+      "gender": "M",
+      "outfit_ko": "지적인 댄디 컷 + 금테 라운드 안경 · 베이지/브라운 린넨-울 블레이저 + 블랙 셔츠 + 다크 슬랙스 + 브라운 로퍼",
+      "face_256": "assets/sec-style2/sec-style2-m3-256.webp",
+      "face_512": "assets/sec-style2/sec-style2-m3-512.webp",
+      "face_256_size": "256x256",
+      "face_512_size": "512x512"
+    }
+  ],
+  "fullbody": [
+    {
+      "id": "sec-style2-f4",
+      "standing_dark": "assets/sec-style2/sec-style2-f4-full.webp",
+      "standing_dark_size": "420x760",
+      "standing_transparent": "assets/sec-style2/sec-style2-f4-full-transparent.webp",
+      "standing_transparent_size": "420x1478",
+      "transparent_mode": "RGBA WebP, alpha preserved"
+    },
+    {
+      "id": "sec-style2-f5",
+      "standing_dark": "assets/sec-style2/sec-style2-f5-full.webp",
+      "standing_dark_size": "420x760",
+      "standing_transparent": "assets/sec-style2/sec-style2-f5-full-transparent.webp",
+      "standing_transparent_size": "420x1555",
+      "transparent_mode": "RGBA WebP, alpha preserved"
+    },
+    {
+      "id": "sec-style2-m1",
+      "standing_dark": "assets/sec-style2/sec-style2-m1-full.webp",
+      "standing_dark_size": "420x760",
+      "standing_transparent": "assets/sec-style2/sec-style2-m1-full-transparent.webp",
+      "standing_transparent_size": "420x1299",
+      "transparent_mode": "RGBA WebP, alpha preserved"
+    },
+    {
+      "id": "sec-style2-m2",
+      "standing_dark": "assets/sec-style2/sec-style2-m2-full.webp",
+      "standing_dark_size": "420x760",
+      "standing_transparent": "assets/sec-style2/sec-style2-m2-full-transparent.webp",
+      "standing_transparent_size": "420x1271",
+      "transparent_mode": "RGBA WebP, alpha preserved"
+    },
+    {
+      "id": "sec-style2-m3",
+      "standing_dark": "assets/sec-style2/sec-style2-m3-full.webp",
+      "standing_dark_size": "420x760",
+      "standing_transparent": "assets/sec-style2/sec-style2-m3-full-transparent.webp",
+      "standing_transparent_size": "420x1350",
+      "transparent_mode": "RGBA WebP, alpha preserved"
+    }
+  ]
+}
