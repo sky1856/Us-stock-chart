@@ -9646,20 +9646,94 @@ body{overscroll-behavior:none; touch-action:manipulation}
      · 서버 순위표(hq_wallets)의 전원 행(게스트·임직원·내 계정 포함)을 지운다.
      · 내 로컬 지갑 $10,000 · 회사·직원·교본·아이템·부서·예금·대출까지 처음 상태로 되돌린다.
      · 두 번 눌러 실행(4초 안에 한 번 더) — 되돌릴 수 없다. */
+  /* ══ 🏆 시즌 챔피언 트로피 ═════════════════════════════════════════════════
+     · 대회 초기화 순간의 1위에게 '시즌 챔피언' 트로피를 수여한다(달성일 · 최종 총순자산).
+     · 내가 1위였다면 SHOP.hall.champs 에 영구 소장하고, 동시에 서버(hq_messages)에
+       '[🏆 시즌 우승 · 이름] 날짜 · $자산' 한 줄을 남겨 다른 기기에서도 본인 기록을 되살린다.
+     · 명예의 전당 트로피(SHOP.ck6.hall)와 함께 대회 초기화에서도 지워지지 않는다. */
+  function champHall() { var o = ck4Obj('hall'); ck4Arr(o, 'champs'); return o.champs; }
+  function champCount() { return champHall().length; }
+  function champAdd(rec) {
+    if (!rec || !rec.name || !rec.date) return false;
+    var l = champHall(), key = String(rec.name) + '|' + String(rec.date);
+    if (l.some(function (x) { return String(x.name) + '|' + String(x.date) === key; })) return false;
+    l.push({ name: String(rec.name), date: String(rec.date), net: hqNum(rec.net) });
+    l.sort(function (a, b) { return String(a.date) < String(b.date) ? 1 : -1; });
+    try { shopSave(); } catch (e) {}
+    return true;
+  }
+  function champText(rec) { return '[🏆 시즌 우승 · ' + rec.name + '] ' + rec.date + ' · ' + hqUSD(rec.net); }
+  function champParse(txt) {
+    var m = String(txt || '').match(/^\[🏆\s*시즌\s*우승\s*·\s*([^\]]+?)\]\s*(\d{4}-\d{2}-\d{2})?\s*·?\s*\$?([\d,\.]+)?/);
+    if (!m) return null;
+    return { name: m[1].trim(), date: m[2] || '', net: hqNum(String(m[3] || '0').replace(/,/g, '')) };
+  }
+  /* 서버 회의 기록(extra) — 내 이름의 시즌 우승 줄을 찾아 명예의 전당에 되살린다 */
+  function champSyncFromServer() {
+    var n = 0;
+    try {
+      (extra || []).forEach(function (m) {
+        var r = champParse(m && m.x);
+        if (r && r.name === lbName() && r.date) { if (champAdd(r)) n++; }
+      });
+    } catch (e) {}
+    return n;
+  }
+  /* 초기화 직전 1위 조회 → 트로피 수여 + 서버 아카이브 */
+  function champAward() {
+    if (typeof SB_URL === 'undefined' || typeof fetch !== 'function') return Promise.resolve(null);
+    var url = SB_URL + '/rest/v1/' + LB_TABLE + '?select=name,balance,note&order=balance.desc&limit=8';
+    return fetch(url, { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (rows) {
+        var top = (rows || []).filter(function (x) { return x && x.name && String(x.note || '').indexOf(RACE_MARK) < 0; })[0];
+        if (!top) return null;
+        var rec = { name: String(top.name), date: quizToday(), net: hqNum(top.balance) };
+        try {
+          var live = (LB.rows || []).filter(function (x) { return String(x.name) === rec.name; })[0];
+          if (live && hqNum(live.net_worth)) rec.net = hqNum(live.net_worth);
+        } catch (e) {}
+        if (rec.name === lbName()) champAdd(rec);          /* 내가 1위였다면 내 명예의 전당에 */
+        try { liveInsertRow(champText(rec), 'question', 'system'); } catch (e) {}   /* 서버 아카이브 */
+        return rec;
+      })
+      .catch(function () { return null; });
+  }
+
   function localRaceReset() {
     var nm = lbName();
+    /* 🏆 명예의 전당(hall)과 시즌 챔피언(champs)은 누적 기록 — 대회 초기화에서도 영구 보존한다. */
+    var keepHall = {};
+    try { if (SHOP && SHOP.ck6 && SHOP.ck6.hall && typeof SHOP.ck6.hall === 'object') keepHall = JSON.parse(JSON.stringify(SHOP.ck6.hall)); } catch (e) { keepHall = {}; }
+    var keepChamp = [];
+    try { keepChamp = JSON.parse(JSON.stringify(champHall())); } catch (e) { keepChamp = []; }
     try { localStorage.removeItem(walletKeyOf(curSlot())); } catch (e) {}
     SHOP = { v: 1, granted: true, spent: 0, bonus: 0, prize: 0, pnlCut: 0, earn: 0, cashAdj: 0,
       crew: [], crewDay: quizToday(), owned: shopFree(), accs: shopFreeAcc(),
       offices: {}, office: 'default', furn: {}, books: {}, booksOwn: {}, items: {},
       people: [], depts: [], battles: [], bank: { dep: 0, loan: 0, cash: 0, exempt: 0, hist: [] },
       company: '', quizLast: quizToday(), at: new Date().toISOString(), name: nm };
+    /* 8차 — 4차~8차 신규 상태(모터스 차고·차량·보험·점장 친분도 / 은행 정기예금·대출·PB 친분도 /
+       비서실 업그레이드·의상·친분도 / 전략실 고문·친분도 / 지분·M&A / 거래일지 / 비서몰·대표·게스트
+       아이템 / 보조 슬롯)는 SHOP 안에만 살기 때문에 위 재구성으로 전부 사라진다.
+       다만 hall(명예의 전당)만은 누적 기록이므로 되살린다. 없어진 키는 각 화면이 다시 만든다. */
+    SHOP.ck6 = { hall: keepHall };
+    SHOP.hall = { champs: keepChamp };
+    try { if (window.__ck6bal) window.__ck6bal = 0; } catch (e) {}
+    try { if (typeof FIT !== 'undefined') FIT = null; } catch (e) {}
+    try { if (typeof CK5_TRY !== 'undefined') CK5_TRY = null; } catch (e) {}
     try { applyOffice('default'); } catch (e) {}
     try { shopSave(); } catch (e) {}
     try { paintShop(); } catch (e) {}
     try { paintOfficeTeam(); } catch (e) {}
     try { paintBankSub(); } catch (e) {}
+    try { paintGarage(''); } catch (e) {}
+    try { paintMotors && paintMotors(); } catch (e) {}
+    try { paintSecRoom(); } catch (e) {}
+    try { paintAdvRoom(); } catch (e) {}
+    try { ck6PaintToday(); } catch (e) {}
     try { paintAdminDash(); } catch (e) {}
+    try { render(); } catch (e) {}
   }
   function raceResetNow() {
     var nm = lbName();
@@ -9683,9 +9757,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
       hqToast('🏁 대회 초기화 완료 — 서버 순위표 전원(게스트·임직원·내 계정)과 내 지갑·회사·직원·교본·아이템·예금·대출을 처음으로 되돌렸습니다', 'ok');
     };
     if (typeof SB_URL === 'undefined') { after(false); return; }
-    lbDelQuery('?name=not.is.null')
-      .then(function (r) { after(!!(r && r.ok)); })
-      .catch(function () { after(false); });
+    /* ① 먼저 직전 1위에게 시즌 챔피언 트로피를 수여(서버 삭제 전에 읽어야 한다) */
+    champAward().then(function () {
+      lbDelQuery('?name=not.is.null')
+        .then(function (r) { after(!!(r && r.ok)); })
+        .catch(function () { after(false); });
+    });
   }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-race-reset]');
@@ -18341,7 +18418,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var bonus = ck6Subs().length;
     host.innerHTML =
       '<div class="ck6-cha"><div class="ck6-cha-v"><b>✨ ' + c + '</b><i>/ 100</i>'
-      + '<span class="ck6-cha-tier">' + charismaTier() + '</span></div>'
+      + '<span class="ck6-cha-tier">' + charismaTier() + '</span>'
+      + '<span class="ck6-cha-champ" title="시즌 챔피언 트로피">🏆 우승 <b>' + champCount() + '회</b></span></div>'
       + '<div class="ck6-cha-bar"><i style="width:' + Math.max(2, Math.min(100, c)) + '%"></i></div>'
       + '<div class="ck6-cha-parts">'
       + '<span>👔 의상·액세서리 <b>+' + (p.look || 0) + '</b></span>'
@@ -18697,6 +18775,20 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (got) { try { shopSave(); } catch (e) {} }
     return got;
   }
+  function champBlock() {
+    var l = champHall();
+    if (!l.length) {
+      return '<div class="ck6-hall-g"><div class="ck6-hall-h">🏆 시즌 챔피언</div>'
+        + '<p class="ck6-champ-none">아직 우승 기록이 없습니다 — 🏁 대회 초기화 때 실시간 순위 1위가 시즌 챔피언 트로피를 받습니다.</p></div>';
+    }
+    return '<div class="ck6-hall-g"><div class="ck6-hall-h">🏆 시즌 챔피언 <em>' + l.length + '회</em></div>'
+      + '<div class="ck6-champ-list">' + l.slice(0, 8).map(function (c, i) {
+          return '<div class="ck6-champ"><span class="ck6-champ-em">🏆</span>'
+            + '<span class="ck6-champ-t"><b>' + esc(c.name) + '</b>'
+            + '<i>' + esc(String(c.date || '')) + ' · 최종 총순자산 ' + hqUSD(c.net) + '</i></span>'
+            + (i === 0 ? '<span class="ck6-champ-b">최신</span>' : '') + '</div>';
+        }).join('') + '</div></div>';
+  }
   function paintHall() {
     var host = document.querySelector('[data-hall-body]');
     if (!host) return;
@@ -18725,14 +18817,16 @@ body{overscroll-behavior:none; touch-action:manipulation}
     host.innerHTML = '<div class="ck6-hall-top">'
       + '<div class="ck6-hall-k"><span>🏆 명예의 전당</span><b>' + got + ' / ' + total + ' 트로피</b>'
       + '<em>자산 · 레벨 · 수익 · 차량 · M&A · 스페셜 영입</em></div>'
-      + '<div class="ck6-hall-sum"><span>🌐 그룹 총자산 <b>' + hqUSD(ck6GroupNet()) + '</b></span>'
+      + '<div class="ck6-hall-sum"><span>🏆 우승 <b>' + champCount() + '회</b></span>'
+      + '<span>🌐 그룹 총자산 <b>' + hqUSD(ck6GroupNet()) + '</b></span>'
       + '<span>👑 계열사 <b>' + subs.length + '개</b></span>'
       + '<span>✨ 매력 <b>' + charisma() + ' · ' + charismaTier() + '</b></span></div></div>'
       + (subs.length ? '<div class="ck6-hall-subs">🌐 계열사 ' + subs.map(function (s) {
         return '<span class="ck6-sub">🤝 ' + esc(s.e.nm || s.name) + ' · ' + hqNum(s.e.pct) + '%</span>';
       }).join(' ') + '</div>' : '')
+      + champBlock()
       + body
-      + '<p class="ck6-hall-note">트로피는 조건을 넘긴 날 자동으로 진열됩니다 · 계열사는 🏢 회사방문에서 지분 51%를 넘기면 늘어납니다.</p>';
+      + '<p class="ck6-hall-note">트로피는 조건을 넘긴 날 자동으로 진열됩니다 · 계열사는 🏢 회사방문에서 지분 51%를 넘기면 늘어납니다 · 🏆 시즌 챔피언은 대회 초기화 때 1위에게 영구 수여됩니다.</p>';
   }
 
   /* ══ 부팅 — 오늘 날짜 · 배당 정산 · 거래일지 복원 · 트로피 ════════════════ */
@@ -18793,6 +18887,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   }
   function ck6Boot() {
     try { ck6Balance(); } catch (e) {}
+    try { champSyncFromServer(); } catch (e) {}
     try { ck6PaintToday(); } catch (e) {}
     try { ck6MaintSettle(); } catch (e) {}
     try { ck6EquitySettle(); } catch (e) {}
@@ -19422,6 +19517,19 @@ body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-mar
 .m5-strip{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
 .m5-strip span{font-size:9.2px;color:#D9ECFF;background:rgba(120,190,255,.12);border:1px solid rgba(120,190,255,.24);border-radius:999px;padding:2.5px 7px}
 
+/* ── 🏆 시즌 챔피언 ─────────────────────────────────────────────────────── */
+.ck6-champ-list{display:flex;flex-direction:column;gap:5px}
+.ck6-champ{display:flex;align-items:center;gap:8px;padding:6px 9px;border-radius:10px;
+  background:linear-gradient(90deg,rgba(255,201,110,.16),rgba(12,26,42,.7));border:1px solid rgba(255,217,138,.45)}
+.ck6-champ-em{font-size:16px}
+.ck6-champ-t{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.ck6-champ-t b{font-size:11px;color:#FFE9B8}
+.ck6-champ-t i{font-style:normal;font-size:9px;color:#9FC2DC}
+.ck6-champ-b{font-size:8px;font-weight:900;color:#2A1A02;background:linear-gradient(180deg,#FFE9A8,#FFC45E);border-radius:999px;padding:1px 6px}
+.ck6-champ-none{font-size:9px;color:#8FA6C0;margin:2px 0 0}
+.ck6-cha-champ{display:inline-flex;align-items:center;gap:3px;margin-left:6px;font-size:9px;font-weight:800;color:#FFE9B8;
+  background:rgba(255,201,110,.16);border:1px solid rgba(255,217,138,.45);border-radius:999px;padding:1px 7px}
+.ck6-cha-champ b{font-size:9.5px}
 /* ── 👗 피팅룸 ─────────────────────────────────────────────────────────── */
 #fitModal .fit-s{padding-bottom:14px}
 .fit-h{display:flex;align-items:baseline;gap:8px;margin:12px 16px 8px}
