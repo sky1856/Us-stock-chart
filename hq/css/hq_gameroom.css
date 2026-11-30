@@ -129,6 +129,8 @@
    · .shop-pin    = position:sticky; top:0; z-index:8 인 0px 띠. 높이 0 + 음수 마진이라 레이아웃을 한 픽셀도 밀지 않고,
                     큰 단상이 위로 지나갔을 때만 .on 이 붙어 컴팩트 바(130px)가 미끄러져 내려온다. */
 .shop-fitwrap{display:flex; flex-direction:column; gap:8px; min-width:0}
+/* 2026-12-01 전수 점검 — 대표몰이 아닌 탭에서는 착용 미리보기 블록을 확실히 숨긴다(display:flex 가 [hidden] 을 덮어썼다) */
+.shop-fitwrap[hidden]{display:none !important}
 .shop-pin{position:sticky; top:44px; z-index:7; height:0; margin:-8px 0 0; pointer-events:none}
 .shop-pin.on{pointer-events:auto}
 .shop-pin-bar{position:relative; display:flex; align-items:center; gap:9px; padding:6px 7px; min-height:130px;

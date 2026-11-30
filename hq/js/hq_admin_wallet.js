@@ -148,6 +148,13 @@
       el.hidden = !on;
       if (on) el.removeAttribute('hidden'); else el.setAttribute('hidden', 'hidden');
     });
+    /* 👔 2026-12-01 전수 점검 — 내 캐릭터 착용 미리보기(.shop-fitwrap, 약 350px)는 **대표몰 전용**이다.
+       다른 탭(회의실·비서·고문·서적·선물)에서도 남아 있어 정작 그 탭의 카드가 화면 밑으로 밀렸다. */
+    var fitwrap = document.querySelector('#shopModal .shop-fitwrap');
+    if (fitwrap) {
+      var fitOn = SHOP_VIEW.pane === 'ceo';
+      if (fitwrap.hidden !== !fitOn) fitwrap.hidden = !fitOn;
+    }
     try { shopPinSync(); } catch (e) {}
   }
   function shopViewGo(bigK, paneK) {
