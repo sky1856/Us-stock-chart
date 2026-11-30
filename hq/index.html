@@ -625,6 +625,35 @@ body.office-alt .furn-toggle{display:inline-flex}
 .al-list li span{color:#8FA6C0}
 .al-list li.empty{color:#8FA6C0; background:none; border:0; padding:2px}
 .al-note{display:block; margin-top:3px; font-size:7.2px; line-height:1.4; color:#7E94AC}
+/* 🟢 실시간 접속 중(최대 10명) — 지금 이 순간 접속한 사람만 (2026-11-30 #30368) */
+.al-live-h{display:flex; align-items:center; gap:5px; font-size:9px; font-weight:800; color:#9FE7C0; margin-bottom:4px}
+.al-live-h em{font-style:normal; font-size:7.6px; font-weight:700; color:#7FB795}
+.al-live{list-style:none; margin:0 0 9px; padding:0; display:flex; flex-direction:column; gap:3px}
+.al-live li{display:flex; align-items:center; flex-wrap:wrap; gap:3px 7px; font-size:8.6px; line-height:1.4;
+  padding:4px 7px; border-radius:8px; background:rgba(67,224,139,.055); border:1px solid rgba(67,224,139,.22)}
+.al-live li.me{background:rgba(246,205,122,.10); border-color:rgba(246,205,122,.4)}
+.al-live li b{font-size:9.2px; font-weight:800; color:#EAF4FF}
+.al-live li .al-me{font-style:normal; font-size:7.4px; font-weight:800; color:#2A1A02;
+  background:linear-gradient(180deg,#FFE9A8,#FFC45E); border-radius:999px; padding:0 5px}
+.al-live li .al-alias{font-style:normal; font-size:7.8px; font-weight:800; color:#2A1A02;
+  background:linear-gradient(180deg,#FFE9A8,#FFC45E); border-radius:999px; padding:0 5px}
+.al-live li .al-lv-r{color:#C8DCF0; font-weight:700}
+.al-live li .al-lv-d{color:#8FA6C0}
+.al-live li u{margin-left:auto; text-decoration:none; font-size:7.6px; font-weight:800; color:#7FE3A9}
+.al-live li.empty{color:#8FA6C0; background:none; border:0; padding:2px; justify-content:flex-start; text-align:left}
+/* 🕒 최근 접속 기록 — 접어 두는 <details> (최신 200건) */
+.al-hist{margin-top:6px; border-top:1px dashed rgba(246,205,122,.22); padding-top:5px}
+.al-hist summary{cursor:pointer; list-style:none; font-size:8.8px; font-weight:800; color:#FFE7B6; display:flex; align-items:center; gap:5px}
+.al-hist summary::-webkit-details-marker{display:none}
+.al-hist summary::before{content:'▸'; font-size:8px; color:#B99B62; transition:transform .15s}
+.al-hist[open] summary::before{transform:rotate(90deg)}
+.al-hist summary em{font-style:normal; font-size:7.6px; font-weight:700; color:#8FA6C0}
+.al-hist .al-list{margin-top:5px; max-height:210px}
+/* 🔄 새로고침 · 👁️ 게스트 접속자 제목 */
+.adm-card h4.al-hd{flex-wrap:wrap; align-items:center; row-gap:4px}
+.al-refresh{flex:0 0 auto; font:inherit; font-size:8.6px; font-weight:800; color:#CFE8FF; cursor:pointer;
+  padding:2px 7px; border-radius:999px; background:rgba(99,200,255,.12); border:1px solid rgba(99,200,255,.34)}
+.al-refresh:hover{background:rgba(99,200,255,.24); color:#fff}
 /* 👥 접속자 요약 카드 (2026-11-30) — 이름(별칭)·피클 ID·기기·횟수·회사·총자산·최근 한마디·메모 */
 .al-sum{display:flex; flex-direction:column; gap:6px; margin-bottom:8px; max-height:300px; overflow-y:auto}
 .al-c{padding:7px 8px; border-radius:10px; background:rgba(99,200,255,.06); border:1px solid rgba(146,190,255,.2); min-width:0}
@@ -5033,14 +5062,18 @@ body{overscroll-behavior:none; touch-action:manipulation}
           <p class="adm-note">PIN은 이 브라우저에만 저장됩니다 · 4자리를 잊으면 기본값으로 초기화할 수 있습니다.</p>
         </div>
         <div class="adm-card adm-wide">
-          <h4>👁️ 게스트 접속자 <em>관리자 모드에서만 · 대화·회의록에는 남지 않습니다</em></h4>
+          <h4 class="al-hd">👁️ 게스트 접속자 <em>관리자 모드에서만 · 대화·회의록에는 남지 않습니다</em> <button class="al-refresh" type="button" data-al-refresh="1" title="서버의 접속 기록을 다시 불러옵니다">🔄 새로고침</button></h4>
           <div class="al-box" data-access-log>
-            <!-- 👥 고유 접속자별 요약(이름·피클 ID·기기·횟수·최근 접속·회사·총자산·최근 한마디·관리자 메모) -->
-            <div class="al-sum" data-al-sum><p class="adm-note">불러오는 중…</p></div>
-            <div class="al-h">🕘 최근 접속 기록 <em>최신 200건</em></div>
-            <ul class="al-list" data-al-list><li class="empty">불러오는 중…</li></ul>
-            <span class="al-note">이름 · 🆔 피클 ID · 직급 · 기기 · 입장 시각 — 실시간 서버 연결 시 기록됩니다.
-            같은 사람이 다시 접속해도 위 요약에 한 줄로 남고, 아래 기록은 최신 순으로 쌓입니다.</span>
+            <!-- ① 🟢 지금 이 순간 실시간 채널에 붙어 있는 사람만(최대 10명) -->
+            <div class="al-live-h">🟢 실시간 접속 중 <em>최대 10명</em></div>
+            <ul class="al-live" data-al-live><li class="empty">확인 중…</li></ul>
+            <p class="al-note" data-al-live-note>🟢 실시간 채널에 붙어 있는 사람만 보입니다(최대 10명) · 입장 기록은 서버(hq_messages)에 따로 남습니다.</p>
+            <!-- ② 🕒 과거 접속 로그 — 최신 200건(접어 둔다) -->
+            <details class="al-hist">
+              <summary>🕒 최근 접속 기록 <em>최신 200건</em></summary>
+              <ul class="al-list" data-al-list><li class="empty">서버에서 불러오는 중…</li></ul>
+              <span class="al-note">이름 · 🆔 피클 ID · 기기 · 입장 시각 — 실시간 연결 전이라도 서버에서 바로 읽어 옵니다.</span>
+            </details>
           </div>
         </div>
         <div class="adm-card adm-wide" data-adm-wallets>
@@ -11763,6 +11796,34 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function raceStaffPlay(nm) {
     return String(raceStaffSim(nm).play || '').split('(')[0].trim() || '균형';
   }
+  /* 🎲 2026-11-30 회장님 지시(#30445) — 대회·시뮬레이션을 시작할 때마다 임직원 성향·능력을 **랜덤 배정**한다.
+     · 출발 조건은 전원 똑같다: 사원 · $10,000 · 미창업(회사·사무실·직원 없음).
+     · 다른 것은 판마다 새로 뽑는 성향(play)과 운용효율·판단력·운 수치뿐 — 매 판 전개가 달라진다. */
+  var RACE_ABIL_KEY = 'ckq.race.abil.v1';
+  var RACE_PLAYS = ['공격·추세', '공격·스윙', '균형 (분산)', '보수 (저점 매수)', '모멘텀 추종', '역추세 반등'];
+  function raceAbilAll() {
+    try { var o = JSON.parse(localStorage.getItem(RACE_ABIL_KEY) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; }
+  }
+  function raceAbilOf(nm, seasonN) {
+    var all = raceAbilAll(), per = all[String(seasonN)] || all;     /* 시즌 번호가 있으면 그 판, 없으면 최신 */
+    var hit = per && per[nm];
+    if (hit && hit.play) return hit;
+    return { play: raceStaffPlay(nm), eff: 70, jud: 70, luck: 70 };   /* 아직 안 돌렸으면 기존 표시 */
+  }
+  function raceRollAbil(seasonN) {
+    var all = raceAbilAll(), pick = {};
+    HQ_SIM_ORDER.forEach(function (nm) {
+      pick[nm] = {
+        play: RACE_PLAYS[Math.floor(Math.random() * RACE_PLAYS.length)],
+        eff: 60 + Math.floor(Math.random() * 41),     /* 운용 효율 60~100 */
+        jud: 55 + Math.floor(Math.random() * 46),     /* 판단력 55~100 */
+        luck: 50 + Math.floor(Math.random() * 51)     /* 운 50~100 */
+      };
+    });
+    all[String(seasonN)] = pick;
+    try { localStorage.setItem(RACE_ABIL_KEY, JSON.stringify(all)); } catch (e) {}
+    return pick;
+  }
   function paintAdmRace() {
     var cur = raceSeason(), on = racePickedList();
     var set = function (k, v) { var t = document.querySelector('[data-race="' + k + '"]'); if (t) t.innerHTML = v; };
@@ -11775,8 +11836,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
         var k = racePicked(nm);
         return '<label class="' + (k ? 'on' : '') + '"><input type="checkbox" data-race-emp="' + esc(nm) + '"'
           + (k ? ' checked' : '') + ' aria-label="' + esc(nm) + ' 대회 참가"><span class="tx">'
-          + '<span class="nm">' + esc(nm) + '</span><i>' + esc(raceStaffSim(nm).tier || '대표') + ' · '
-          + esc(raceStaffPlay(nm)) + '</i></span></label>';
+          + '<span class="nm">' + esc(nm) + '</span></span></label>';   /* 이름만 — 직급·금액 서브텍스트 제거(#30404 · #30433) */
       }).join('');
     }
   }
@@ -11802,16 +11862,21 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var prev = raceSeason();
     var season = { n: (prev.n || 0) + 1, start: quizToday() };
     var picked = racePickedList();
+    var abil = raceRollAbil(season.n);      /* 🎲 판마다 성향·능력 새로 뽑기 — 출발 조건은 전원 동일 */
     var total = picked.length + 1;
     var note = raceSeasonNote(season.n, season.start) + ' · 참가 ' + total + '명';
     var myRow = { name: nm, balance: HQ_BASE, pnl: 0, outfits_count: 0, staff_count: 0,
       company: '', office: 'default', look: myLookKey(), note: note,
       deposit: 0, loan: 0, invest_val: 0, updated_at: new Date().toISOString() };
     var rows = [myRow].concat(picked.map(function (s) {
+      /* 🏁 2026-11-30 회장님 지시(#30421 · #30433 "게임시작하면 다 사원이야")
+         · AI 참가자도 나와 똑같이 **사원 · $10,000 · 미창업(회사·사무실·직원 없음)** 에서 출발한다.
+         · 지난 시즌/시뮬에서 생긴 회사·사무실·직원 수는 가져오지 않는다 — 게임을 돌려 번 돈으로만 승격. */
       var st = hqStaffOf(s) || {};
-      return { name: s, balance: HQ_BASE, pnl: 0, outfits_count: hqNum(st.outfits), staff_count: 0,
-        company: st.company || '', office: st.office || 'default', look: st.look || 'gm-black',
-        furniture: '', crew_names: '', crew_stats: {}, note: note,
+      var ab = (abil && abil[s]) || { play: '균형' };
+      return { name: s, balance: HQ_BASE, pnl: 0, outfits_count: 0, staff_count: 0,
+        company: '', office: 'default', look: st.look || 'gm-black',
+        furniture: '', crew_names: '', crew_stats: {}, note: note + ' · 성향 ' + ab.play,
         deposit: 0, loan: 0, invest_val: 0, updated_at: new Date().toISOString() };
     }));
     var finish = function (ok) {
@@ -11917,7 +11982,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var emp = HQ_SIM_ORDER.map(function (nm) {
       var on = simPicked(nm), r = (per.staff && per.staff[nm]) || {};
       return '<label class="' + (on ? 'on' : '') + '"><input type="checkbox" data-sim-emp="' + esc(nm) + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(nm) + ' 시뮬레이션 포함">'
-        + '<span class="tx"><span class="nm">' + esc(nm) + '</span><i>' + esc(r.tier || '') + ' · ' + hqUSD(Math.round(hqNum(r.net))) + '</i></span></label>';
+        + '<span class="tx"><span class="nm">' + esc(nm) + '</span></span></label>';   /* 이름만 — 직급·금액 서브텍스트 제거(#30404) */
     }).join('');
     box.innerHTML = '<div class="adm-sim-emp">' + emp + '</div>'
       + '<div class="adm-sim-per">' + [3, 6, 9, 12].map(function (m) {
@@ -16240,7 +16305,8 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     myKey: '',
     myName: MY_NAME,
     myRole: myRoleLabel(),
-    peers: {},                // 'n:이름' -> { key, name, role, look } 지금 접속 중인 사람
+    peers: {},                // 'n:이름' -> { key, name, role, look, pid, dev, cls, at } 지금 접속 중인 사람
+    joinedAt: Date.now(),     // 내가 이 화면에 붙은 시각 — 🟢 실시간 접속 중 표시용
     seats: {},                // 원격 접속자 좌석 배치 여부
     seen: {},                 // 서버 행 id — 초기 로드/실시간 중복 방지
     pending: 0
@@ -16423,6 +16489,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       }
       updateCrew();
       render();
+      try { paintAccessLog(true); } catch (e) {}   /* 관리자 창이 열려 있으면 접속 로그도 같이 새로고침 */
       liveChannel();
       liveBattleIncoming();
     }).catch(function () { liveFail('메시지 테이블 조회 실패'); });
@@ -16477,7 +16544,9 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function liveTrack() {
     if (!LIVE.ch) return;
     try {
-      LIVE.ch.track({ key: LIVE.myKey, name: LIVE.myName, role: LIVE.myRole, look: liveLook() });
+      LIVE.ch.track({ key: LIVE.myKey, name: LIVE.myName, role: LIVE.myRole, look: liveLook(),
+        pid: (function () { try { return myPickleId(); } catch (e) { return ''; } })(),
+        dev: deviceTag().dev, cls: deviceTag().cls, at: LIVE.joinedAt || Date.now() });
     } catch (e) {}
   }
 
@@ -16486,7 +16555,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     LIVE.myRole = String(role || '외부 손님').slice(0, 20);
     try { shopSave(); } catch (e) {}      /* 지갑 이름 동기화 — 검색기 회의실 가상투자 자동 연결 */
     liveTrack();
-    try { logAccess(LIVE.myName, nameTier(LIVE.myName, shopPnl())); } catch (e) {}
+    try { logVisit('이름 정하기'); } catch (e) {}
   }
 
   /* ── 🔐 게스트 접속 로그 — hq_messages 에 role='access_log' 로만 남긴다.
@@ -16523,24 +16592,68 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     flushAccess();
     try { paintAccessLog(true); } catch (e) {}
   }
+  /* ── 🌐 Supabase REST 직접 호출 — 실시간 클라이언트가 없거나 '로컬' 모드여도 읽고 쓴다.
+     · 2026-11-30 회장님 제보(#30317 접속 로그 누락 · #30344 게스트룸도 기록) 대응.
+     · 읽기 전용 GET · 접속 로그 전용 POST 만 쓴다(공개 publishable 키). */
+  function hqRestGet(path) {
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+    return fetch(SB_URL + path, {
+      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, Accept: 'application/json' }
+    }).then(function (r) { return (r && r.ok) ? r.json() : null; })
+      .then(function (j) { return Array.isArray(j) ? j : null; })
+      .catch(function () { return null; });
+  }
+  function hqRestPost(path, rows) {
+    if (typeof fetch !== 'function') return Promise.resolve(false);
+    return fetch(SB_URL + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY,
+                 Prefer: 'return=minimal' },
+      body: JSON.stringify(rows)
+    }).then(function (r) { return !!r && r.ok; }).catch(function () { return false; });
+  }
   function flushAccess() {
     var q = LIVE.accessQueue || [];
     LIVE.accessQueue = [];
     if (!q.length) return;
-    if (LIVE.state !== 'live' || !LIVE.client) { LIVE.accessQueue = q.slice(-20).concat(LIVE.accessQueue || []); return; }
+    var viaClient = (LIVE.state === 'live' && LIVE.client);
     q.forEach(function (r) {
       var line = '입장 ' + r.at + ' · 직급 ' + r.tier + ' · 기기 ' + (r.dev || '기타') + ' · ' + (r.cls || '')
         + ' · 🆔 ' + (r.pid || '미입력') + ' · ' + (r.size || '');
-      try {
-        LIVE.client.from('hq_messages').insert({
-          room: ACCESS_ROOM, sender: r.nm, role: 'access_log', text: line
-        }).then(function () {}).catch(function () {});
-      } catch (e) {}
+      var row = { room: ACCESS_ROOM, sender: r.nm, role: 'access_log', text: line };
+      if (viaClient) {
+        try {
+          LIVE.client.from('hq_messages').insert(row).then(function () {}).catch(function () {});
+          return;
+        } catch (e) {}
+      }
+      /* 실시간 연결 전(로컬 모드·CDN 실패)이어도 접속 기록은 남긴다 — REST 직접 POST */
+      hqRestPost('/rest/v1/hq_messages', [row]).then(function (ok) {
+        if (!ok) LIVE.accessQueue = (LIVE.accessQueue || []).concat([r]).slice(-20);
+      });
     });
+  }
+  /* 📝 이번 방문 1회 기록 — 같은 이름으로는 한 세션에 한 번만 남긴다(중복 도배 방지).
+     · 첫 입장(이름 정하기) · 재방문 부팅 · 게스트룸/개인실 입장에서 모두 이 함수를 부른다. */
+  var VISIT_KEY = 'ckq.access.v1';
+  function visitLogged(name) {
+    try {
+      var o = JSON.parse(sessionStorage.getItem(VISIT_KEY) || 'null');
+      return !!(o && String(o.name) === String(name));
+    } catch (e) { return false; }
+  }
+  function logVisit(where) {
+    var nm = String((typeof LIVE !== 'undefined' && LIVE.myName) || MY_NAME || '').slice(0, 14) || '게스트';
+    if (visitLogged(nm)) return false;
+    try { sessionStorage.setItem(VISIT_KEY, JSON.stringify({ name: nm, at: new Date().toISOString(), where: where || '' })); } catch (e) {}
+    var tier = '외부 손님';
+    try { tier = nameTier(nm, shopPnl()); } catch (e) {}
+    logAccess(nm, tier);
+    return true;
   }
   /* ── 🔐 관리자 접속자 패널 ──────────────────────────────────────────────
      · 사람별 요약: 이름(별칭) · 🆔 피클 ID · 기기 · 접속 횟수 · 최근 접속 · 회사 · 총자산 · 최근 한마디
-     · 아래에 최근 접속 기록 200건(연속 새로고침으로 다른 사람이 밀려나지 않게)
+     · 아래에 최근 접속 기록 — 화면에는 최신 10건(#30356), 조회는 200건까지(연속 새로고침으로 남이 밀려나지 않게)
      · 관리자 메모(별칭)는 이 브라우저(localStorage)에 남겨 다음에도 바로 알아본다. */
   var ALIAS_KEY = 'ckq.adm.alias.v1';
   function aliasMap() {
@@ -16567,6 +16680,40 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     return out;
   }
   function alEsc(v) { return String(v == null ? '' : v).replace(/[<>&"]/g, function (c) { return ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]; }); }
+  /* ── 🟢 실시간 접속 중 (최대 10명) ────────────────────────────────────────
+     · 2026-11-30 회장님 정정(#30368 "최근이 아니고 실시간 접속중 10건만 관리")
+       과거 이력(access_log 나열)은 화면에서 뺀다 — 입장 기록 자체는 서버(hq_messages)에 계속 쌓인다.
+     · 보여 주는 사람 = 지금 실시간 채널(presence)에 붙어 있는 나 + 다른 접속자, 최대 10명. */
+  function liveNowList() {
+    var out = [], seen = {};
+    var me = String(LIVE.myName || MY_NAME || '게스트').slice(0, 14);
+    var dt = deviceTag();
+    var role = '사원';
+    try { role = myRoleLabel(); } catch (e) {}
+    out.push({ key: LIVE.myKey || 'me', name: me, role: role, pid: myPickleId(),
+      dev: dt.dev, cls: dt.cls, at: LIVE.joinedAt || 0, me: true });
+    seen['n:' + me] = 1;
+    var peers = LIVE.peers || {};
+    Object.keys(peers).forEach(function (k) {
+      var p = peers[k];
+      if (!p) return;
+      var nm = String(p.name || '게스트').slice(0, 14);
+      if (seen['n:' + nm] || isMeName(nm)) return;
+      seen['n:' + nm] = 1;
+      out.push({ key: k, name: nm, role: p.role || '외부 손님', pid: p.pid || '',
+        dev: p.dev || '', cls: p.cls || '', at: p.at || 0 });
+    });
+    return out.slice(0, 10);
+  }
+  function accessSince(at) {
+    if (!at) return '접속 중';
+    var m = Math.floor((Date.now() - at) / 60000);
+    if (!isFinite(m) || m < 0) return '접속 중';
+    if (m < 1) return '방금 입장';
+    if (m < 60) return m + '분째 접속 중';
+    var hh = Math.floor(m / 60);
+    return (hh < 24 ? hh + '시간째 접속 중' : Math.floor(hh / 24) + '일째 접속 중');
+  }
   function paintAccessLog(force) {
     var els = document.querySelectorAll('[data-access-log]');
     if (!els.length) return;
@@ -16578,70 +16725,50 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var fill = function (sel, html) {
       Array.prototype.forEach.call(document.querySelectorAll(sel), function (el) { el.innerHTML = html; el.setAttribute('data-filled', '1'); });
     };
-    if (LIVE.state !== 'live' || !LIVE.client) {
-      fill('[data-access-log] [data-al-list]', '<li class="empty">실시간 연결되면 표시됩니다 · 로컬 접속은 기록되지 않습니다</li>');
-      fill('[data-access-log] [data-al-sum]', '<p class="adm-note">실시간 연결 전입니다 — 접속자 요약은 서버 연결 후 채워집니다.</p>');
-      try { paintAdmWallets(); } catch (e) {}
-      return;
+    /* ① 🟢 실시간 접속 중 — 실시간 채널(presence)에 붙어 있는 사람만, 최대 10명 */
+    var liveq = (LIVE.state === 'live' && LIVE.client);
+    if (!liveq) {
+      fill('[data-al-live]', '<li class="empty">현재 접속 중인 게스트가 없습니다</li>');
+      fill('[data-al-live-note]', '실시간 연결 전이라 지금 접속 중인 사람은 확인할 수 없습니다 · 입장 기록은 서버에 따로 남습니다.');
+    } else {
+      var live = liveNowList();
+      fill('[data-al-live]', live.length ? live.map(function (p) {
+        var al = aliasOf(p.name);
+        return '<li class="al-lv' + (p.me ? ' me' : '') + '">'
+          + '<b>' + alEsc(p.name) + (p.me ? ' <i class="al-me">나</i>' : '') + '</b>'
+          + (al ? '<em class="al-alias">' + alEsc(al) + '</em>' : '')
+          + '<i class="al-pid">' + alEsc(p.pid || '🆔 미입력') + '</i>'
+          + '<span class="al-lv-r">' + alEsc(p.role || '—') + '</span>'
+          + '<span class="al-lv-d">' + alEsc(p.dev || '기기?') + (p.cls ? ' · ' + alEsc(p.cls) : '') + '</span>'
+          + '<u>' + alEsc(accessSince(p.at)) + '</u></li>';
+      }).join('') : '<li class="empty">현재 접속 중인 게스트가 없습니다</li>');
+      fill('[data-al-live-note]', '🟢 실시간 채널에 붙어 있는 사람만 보입니다(최대 10명) · 입장 기록은 서버(hq_messages)에 따로 남습니다.');
     }
-    var C = LIVE.client;
-    var pLog = C.from('hq_messages').select('id,sender,role,text,created_at')
-      .eq('role', 'access_log').in('room', [ACCESS_ROOM, LIVE_ROOM])
-      .order('created_at', { ascending: false }).limit(200);
-    var pMsg = C.from('hq_messages').select('sender,text,created_at')
-      .eq('room', LIVE_ROOM).neq('role', 'access_log')
-      .order('created_at', { ascending: false }).limit(300);
-    Promise.all([pLog, pMsg]).then(function (res) {
-      var rows = ((res && res[0] && res[0].data) || []);
-      var msgs = ((res && res[1] && res[1].data) || []);
-      /* ① 최근 접속 기록(최신순) */
-      var listHtml = rows.length ? rows.map(function (r) {
+    /* ② 🕒 최근 접속 기록 — 실시간 연결이 ‘로컬’이어도 서버에서 직접 읽어 최신 200건 */
+    var pLog;
+    if (liveq) {
+      pLog = LIVE.client.from('hq_messages').select('id,sender,role,text,created_at')
+        .eq('role', 'access_log').in('room', [ACCESS_ROOM, LIVE_ROOM])
+        .order('created_at', { ascending: false }).limit(200)
+        .then(function (r) { return (r && !r.error && r.data) || null; }, function () { return null; });
+    } else {
+      pLog = hqRestGet('/rest/v1/hq_messages?select=id,sender,role,text,created_at&role=eq.access_log&order=created_at.desc&limit=200');
+    }
+    pLog.then(function (rows) {
+      if (rows == null) {
+        fill('[data-al-list]', '<li class="empty">접속 기록을 불러오지 못했습니다 — 🔄 새로고침으로 다시 시도하세요.</li>');
+        try { paintAdmWallets(); } catch (e) {}
+        return;
+      }
+      fill('[data-al-list]', rows.length ? rows.map(function (r) {
         var a = alParse(r);
         return '<li><b>' + alEsc(String(r.sender || '게스트')) + '</b>'
           + (a.pid && a.pid !== '미입력' ? '<i class="al-pid">' + alEsc(a.pid) + '</i>' : '')
           + '<span>' + alEsc((a.dev || '기기?') + ' · ' + (a.cls || '') + ' · ' + (a.at || '')) + '</span></li>';
-      }).join('') : '<li class="empty">아직 기록된 접속이 없습니다.</li>';
-      fill('[data-access-log] [data-al-list]', listHtml);
-      /* ② 사람별 요약 */
-      var by = {};
-      rows.forEach(function (r) {
-        var nm = String(r.sender || '게스트');
-        var a = alParse(r);
-        var o = by[nm] || (by[nm] = { nm: nm, n: 0, at: '', dev: '', cls: '', pid: '', tier: '' });
-        o.n++;
-        if (!o.at || String(a.at) > String(o.at)) { o.at = a.at; o.dev = a.dev || o.dev; o.cls = a.cls || o.cls; o.tier = a.tier || o.tier; }
-        if (a.pid && a.pid !== '미입력') o.pid = a.pid;
-      });
-      var lastMsg = {};
-      msgs.forEach(function (m) { var nm = String(m.sender || ''); if (nm && !lastMsg[nm]) lastMsg[nm] = String(m.text || '').slice(0, 60); });
-      var arr = Object.keys(by).map(function (k) { return by[k]; });
-      arr.sort(function (x, y) { return String(y.at).localeCompare(String(x.at)); });
-      var sum = arr.length ? arr.map(function (o) {
-        var row = null;
-        try { row = rankOf(o.nm); } catch (e) { row = null; }
-        var rr = row ? row.r : null;
-        var co = rr ? String(rr.company || '') : '';
-        var net = rr ? rowNet(rr) : null;
-        var al = aliasOf(o.nm);
-        return '<div class="al-c">'
-          + '<div class="al-c-h"><b>' + alEsc(o.nm) + '</b>'
-          + (al ? '<em class="al-alias">' + alEsc(al) + '</em>' : '')
-          + (o.pid ? '<i class="al-pid">' + alEsc(o.pid) + '</i>' : '<i class="al-pid none">🆔 미입력</i>')
-          + '<span class="al-n">' + hqNum(o.n) + '회</span></div>'
-          + '<div class="al-c-r"><span>🕘 ' + alEsc(o.at || '—') + '</span>'
-          + '<span>📱 ' + alEsc((o.dev || '기기?') + (o.cls ? ' · ' + o.cls : '')) + '</span>'
-          + '<span>🎖️ ' + alEsc(o.tier || '—') + '</span></div>'
-          + '<div class="al-c-r"><span>🏢 ' + alEsc(co || '미창업') + '</span>'
-          + '<span>📊 ' + (net == null ? '—' : hqUSD(net)) + '</span></div>'
-          + (lastMsg[o.nm] ? '<div class="al-c-m">💬 ' + alEsc(lastMsg[o.nm]) + '</div>' : '')
-          + '<div class="al-c-a"><input maxlength="16" data-al-alias="' + alEsc(o.nm) + '" value="' + alEsc(al) + '"'
-          + ' placeholder="관리자 메모/별칭 (예: 윤성)" aria-label="' + alEsc(o.nm) + ' 메모"></div>'
-          + '</div>';
-      }).join('') : '<p class="adm-note">아직 기록된 접속자가 없습니다.</p>';
-      fill('[data-access-log] [data-al-sum]', sum);
+      }).join('') : '<li class="empty">아직 기록된 접속이 없습니다.</li>');
       try { paintAdmWallets(); } catch (e) {}
     }).catch(function () {
-      fill('[data-access-log] [data-al-list]', '<li class="empty">접속 로그를 불러오지 못했습니다.</li>');
+      fill('[data-al-list]', '<li class="empty">접속 기록을 불러오지 못했습니다.</li>');
     });
   }
   /* 🏦 hq_wallets 전체 참가자 — 회사·총자산·최근 갱신 (빠짐없이) */
@@ -16668,6 +16795,22 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     LIVE.accessAt = 0;
     try { paintAccessLog(true); } catch (err) {}
     try { hqToast('📝 메모를 저장했습니다', 'ok'); } catch (err) {}
+  });
+  /* 🔄 새로고침 — 접속 중 목록(presence)과 최근 접속 기록(서버)을 다시 읽는다 */
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-al-refresh]');
+    if (!b) return;
+    e.preventDefault();
+    LIVE.accessAt = 0;
+    try { livePresence(); } catch (err) {}
+    try { paintAccessLog(true); } catch (err) {}
+    try { hqToast('🔄 접속자·접속 기록을 새로고침했습니다', 'ok'); } catch (err) {}
+  });
+  /* 🔐 게스트룸·개인실에 들어와도 접속 기록을 남긴다(#30344) — 세션당 같은 이름 1건 */
+  document.addEventListener('click', function (e) {
+    var g = e.target.closest('[data-room-open="guest"]');
+    if (!g) return;
+    try { logVisit('게스트룸'); } catch (err) {}
   });
 
   /* 다른 접속자의 새 발언 */
@@ -16703,7 +16846,8 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       var key = 'n:' + name;
       if (seen[key]) return;
       seen[key] = 1;
-      next[key] = { key: key, name: name, role: meta.role || '외부 손님', look: meta.look };
+      next[key] = { key: key, name: name, role: meta.role || '외부 손님', look: meta.look,
+        pid: String(meta.pid || ''), dev: String(meta.dev || ''), cls: String(meta.cls || ''), at: Number(meta.at) || 0 };
     });
     LIVE.peers = next;
     Object.keys(next).forEach(function (k) { if (!LIVE.seats[k]) liveSeat(next[k]); });
@@ -16711,6 +16855,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     liveBadge(LIVE.state === 'live' ? 'live' : LIVE.state, '', Object.keys(next).length);
     updateCrew();
     render();
+    try { paintAccessLog(true); } catch (e) {}   /* 관리자 창의 🟢 실시간 접속 중 목록 즉시 갱신 */
   }
 
   function liveSeat(p) {
@@ -17183,6 +17328,13 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       } else if (SHOP.name && typeof LIVE !== 'undefined') {
         LIVE.myName = String(SHOP.name).slice(0, 14);
       }
+      /* 🔐 접속 로그 — 재방문 부팅에서도 남긴다(#30344). 세션당 같은 이름 1건.
+         · 이름을 아직 정하지 않은 첫 방문은 입장하기(이름 정하기)에서 1건만 남긴다. */
+      try {
+        var _savedNm = '';
+        try { _savedNm = localStorage.getItem('ckq.my.name') || ''; } catch (e4) {}
+        if (_savedNm) setTimeout(function () { try { logVisit('재방문'); } catch (e) {} }, 600);
+      } catch (e) {}
     } catch (e) {}
     /* 저장된 사무실 배경을 새로고침 후에도 그대로 복원(이미지까지) */
     try { applyOffice(SHOP.office || 'default'); } catch (e) {}
@@ -20850,6 +21002,7 @@ try {
     var nb = document.getElementById('nameBanner');
     if (nb) nb.classList.remove('on');
     hqToast('🪪 ' + nm + '(으)로 입장했습니다 — 게스트룸에서 이름·🆔 피클 ID를 바꿀 수 있어요', 'ok');
+    try { logVisit('입장하기'); } catch (e) {}
     try { lbPush(true); } catch (e) {}
     try { paintGrRoom(); } catch (e) {}
   }
@@ -25239,7 +25392,10 @@ try {
         lv: 1 + i, xp: 800 * i, rank: '', sal: 0, careDay: '', fbDay: '', photo: i };
     });
     return {
-      v: 1, name: 'AI 대표', granted: true, spent: 0, bonus: 0, prize: 80000, pnlCut: 0, earn: 0, cashAdj: 0,
+      v: 1, name: 'AI 대표', granted: true, spent: 0, bonus: 0, prize: 0, pnlCut: 0, earn: 0, cashAdj: 0,
+      /* 🏁 2026-11-30 회장님 지시(#30421 "시작하면 다같은 조건에서 시작해야지")
+         · 시뮬도 실제 참가자와 똑같이 **현금 $10,000 · 빈 손**에서 출발한다(prize 0).
+         · 차이는 성향·전략(play)뿐 — 예전의 prize 80,000($90,000 시드)은 조건이 달랐다. */
       company: 'AI 시뮬 회사', office: 'garage',
       owned: { black: 1, navy: 1, hood: 1 }, accs: { none: 1 },
       crew: roles.slice(), crewDay: '', people: people,
