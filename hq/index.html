@@ -7773,6 +7773,11 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
         guestSelf: function () { return guestSelf(); }, ensureGuestName: function () { return ensureGuestName(); },
         pinHash: function (p) { return pinHash(p); }, adminPinCheck: function (p) { return adminPinCheck(p); },
         save: function () { return shopSave(); },
+        nameBanner: function () { showNameBanner(false); },
+        looks: function () { return NB_LOOK; },
+        pickLook: function (v) { return nbPickLook(v); },
+        applyName: function (v) { return applyMyName(v); },
+        openRoom: function (k) { try { if (typeof openRoom === 'function') return openRoom(k); } catch (e) {} try { document.querySelector('[data-room-open="' + k + '"]').click(); } catch (e) {} },
         carApr: function () { return carApr(); },
         maint: function () { return { day: SHOP.maintDay, m: SHOP.maint || null }; },
         ck6AskAI: function (o) { return ck6AskAI(o); }
@@ -18651,10 +18656,9 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     try { hasWallet = !!localStorage.getItem(walletKeyOf(curSlot())); } catch (e) {}
     /* 첫 방문 = 이 브라우저에 지갑이 없던 순간(window.__ckFirst). 지금은 shopInit 이 지갑을 만들어 두었으므로
        저장소 존재 여부가 아니라 그 플래그로 판단한다. */
-    var fv = (window.__ckFirst === true);
-    if (saved || skip) return;
-    if (!fv && hasWallet) return;
-    /* 🪪 이름을 적지 않고 들어온 게스트도 첫 방문에는 한 번 더 물어본다(피클 ID 도 같이 적게). */
+    /* 🪪 이름이 저장돼 있으면(회장 포함) 바로 입장 — 없으면 이름·캐릭터를 받고 들어간다.
+       · 옛 'ckq.my.name.skip'(✕ 로 닫기)은 더 이상 입장을 건너뛰지 못한다. */
+    if (saved) return;
     setTimeout(function () { showNameBanner(false); }, 1600);
   }
 
