@@ -638,14 +638,48 @@
     var XPBOOKS;
   function xpBookInfo(k) { for (var i = 0; i < XPBOOKS.length; i++) if (XPBOOKS[i].k === k) return XPBOOKS[i]; return null; }
     var xpPick;
+  /* ── 📦 서적 보관함 (2026-12-01 회장님 지시 #33137·#33149) ──────────────────
+     · 구매한 경험치 책은 바로 적립하지 않고 **보관함(SHOP.bookBag)**에 쌓인다.
+     · 상점·게스트룸의 📦 서적 보관함에서 [사용하기]를 누르면 내 캐릭터 / AI 팀원을 골라
+       추가 비용 0원으로 꺼내 쓴다. */
+  function bookBag() {
+    if (!SHOP.bookBag || typeof SHOP.bookBag !== 'object') SHOP.bookBag = {};
+    return SHOP.bookBag;
+  }
+  function bagCount(k) { return Math.max(0, hqNum(bookBag()[k]) || 0); }
+  function bagAdd(k, n) {
+    var bag = bookBag();
+    bag[k] = Math.max(0, (hqNum(bag[k]) || 0) + (n == null ? 1 : n));
+    try { shopSave(); } catch (e) {}
+    return bag[k];
+  }
+  function bagTotal() {
+    var bag = bookBag(), t = 0;
+    Object.keys(bag).forEach(function (k) { t += Math.max(0, hqNum(bag[k]) || 0); });
+    return t;
+  }
   function openXpBook(k) {
     var b = xpBookInfo(k);
     if (!b) return;
     var bal = shopBalance(), price = adminMode() ? 0 : b.price;
     if (price > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + b.nm + ' ' + hqUSD(price) + ' · 보유 ' + hqUSD(bal), 'warn'); return; }
     ckConfirm(b.em + ' <b>' + b.nm + '</b>' + josa(b.nm) + ' <b>' + hqUSD(price) + '</b>에 구매하시겠습니까?<br>'
-      + '구매하면 <b>+' + b.xp.toLocaleString('en-US') + ' XP</b>를 내 캐릭터 또는 AI 팀원 1명에게 적립합니다.',
-      function () { xpPick = b; paintXpTargets(); openRoomEl2('xpModal'); }, { ok: '구매 · 대상 선택' });
+      + '구매하면 <b>📦 서적 보관함</b>에 들어갑니다 — 원할 때 꺼내 <b>내 캐릭터 또는 AI 팀원 1명</b>에게 적립하세요.',
+      function () {
+        SHOP.spent = Math.round((hqNum(SHOP.spent) + price) * 100) / 100;
+        var n = bagAdd(k, 1);
+        try { paintShop(); paintItems(); paintGrRoom(); } catch (e) {}
+        hqToast('📦 ' + b.em + ' ' + b.nm + josa(b.nm) + ' 서적 보관함에 넣었습니다 (보유 ' + n + '권) — 📦 보관함에서 사용하기', 'ok');
+      }, { ok: '구매 · 보관함에 넣기' });
+  }
+  /* 보관함에서 꺼내 쓰기 — 추가 비용 0원 */
+  function useBagBook(k) {
+    var b = xpBookInfo(k);
+    if (!b) return;
+    if (bagCount(k) <= 0) { hqToast('📦 보관함에 ' + b.nm + '이(가) 없습니다', 'warn'); return; }
+    xpPick = { k: b.k, em: b.em, nm: b.nm, xp: b.xp, price: 0, bag: true };
+    paintXpTargets();
+    openRoomEl2('xpModal');
   }
   function openRoomEl2(id) {
     var m = document.getElementById(id);
@@ -661,7 +695,8 @@
     var host = document.getElementById('xpTargets');
     if (!host || !xpPick) return;
     var sub = document.getElementById('xpSub');
-    if (sub) sub.textContent = xpPick.em + ' ' + xpPick.nm + ' · +' + xpPick.xp.toLocaleString('en-US') + ' XP';
+    if (sub) sub.textContent = (xpPick.bag ? '📦 보관함에서 꺼내 쓰기 · ' : '') + xpPick.em + ' ' + xpPick.nm
+      + ' · +' + xpPick.xp.toLocaleString('en-US') + ' XP' + (xpPick.bag ? ' (추가 비용 0원)' : '');
     var me = myLvInfo();
     var html = '<button type="button" data-xp-to="me">👑 내 캐릭터 · Lv.' + me.lv + ' → '
       + 'Lv.' + lvOf(myXp() + xpPick.xp, 'me') + ' (+' + xpPick.xp + ' XP)</button>';
@@ -675,9 +710,14 @@
   function xpApplyTo(id) {
     var b = xpPick;
     if (!b) return;
-    var price = adminMode() ? 0 : b.price;
-    if (price > shopBalance() + 1e-9) { hqToast('잔액이 부족합니다', 'warn'); return; }
+    if (b.bag) {
+      /* 📦 보관함에서 꺼내 쓰기 — 추가 비용 0원, 보유 권수만 차감 */
+      if (bagCount(b.k) <= 0) { hqToast('📦 보관함에 ' + b.nm + '이(가) 없습니다', 'warn'); return; }
+    }
+    var price = b.bag ? 0 : (adminMode() ? 0 : b.price);
+    if (!b.bag && price > shopBalance() + 1e-9) { hqToast('잔액이 부족합니다', 'warn'); return; }
     SHOP.spent = Math.round((hqNum(SHOP.spent) + price) * 100) / 100;
+    if (b.bag) bagAdd(b.k, -1);
     if (id === 'me') {
       var before = lvOf(myXp(), 'me');
       SHOP.myXpBonus = hqNum(SHOP.myXpBonus) + b.xp;

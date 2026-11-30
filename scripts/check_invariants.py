@@ -401,6 +401,12 @@ def main():
           and "KEEP = ['ckq.adm.known'" in hqs,
           '#32973 — 회장 권한은 유지, 서버는 건드리지 않는다')
 
+    check('📦 서적 보관함 = 구매 → 보관 → 꺼내 쓰기', 'function bookBag()' in hqs and 'function useBagBook(k)' in hqs
+          and 'SHOP.bookBag' in hqs and 'data-xpuse' in hqs and 'data-bookbag' in read(hqp),
+          '#33137·#33149 — 구매는 보관함으로, 사용하기는 대상 선택 모달(추가 비용 0원)')
+    check('📦 보관함 = 상점·게스트룸 두 곳에 표시', read(hqp).count('data-bookbag') >= 2,
+          '상점 경험치 책 영역 + 게스트룸 교본·서적 영역')
+
     if not quiet:
         for n, d in PASS:
             print('  ok   %s' % n)

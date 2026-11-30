@@ -1280,13 +1280,29 @@
     if (xh) {
       xh.innerHTML = XPBOOKS.map(function (b) {
         var price = adminMode() ? 0 : b.price, lack = !adminMode() && price > shopBalance() + 1e-9;
-        return '<div class="xp-c"><b>' + b.em + ' ' + esc(b.nm) + '</b><i>+' + b.xp.toLocaleString('en-US') + ' XP 즉시 적립</i>'
-          + '<i>' + hqUSD(price) + ' · 내 캐릭터 또는 팀원 1명</i>'
+        var have = (typeof bagCount === 'function') ? bagCount(b.k) : 0;
+        return '<div class="xp-c"><b>' + b.em + ' ' + esc(b.nm) + '</b><i>+' + b.xp.toLocaleString('en-US') + ' XP 적립</i>'
+          + '<i>' + hqUSD(price) + ' · 구매하면 📦 보관함으로</i>'
+          + (have ? '<i class="xp-baghave">📦 보관함 ' + have + '권</i>' : '')
           + '<button type="button" data-xpbook="' + b.k + '"' + (lack ? ' aria-disabled="true" disabled' : '') + ' title="'
-          + (lack ? '잔액 부족 · ' + hqUSD(price) + ' 필요' : hqUSD(price) + ' 구매') + '">'
-          + hqUSD(price) + ' 구매</button></div>';
+          + (lack ? '잔액 부족 · ' + hqUSD(price) + ' 필요' : hqUSD(price) + ' 구매 · 📦 보관함에 넣기') + '">'
+          + hqUSD(price) + ' 구매</button>'
+          + (have ? '<button class="xp-use" type="button" data-xpuse="' + b.k + '" title="📦 보관함에서 꺼내 쓰기 (추가 비용 0원)">📦 사용하기</button>' : '')
+          + '</div>';
       }).join('');
     }
+    /* 📦 서적 보관함 — 상점·게스트룸 공용 목록 */
+    Array.prototype.forEach.call(document.querySelectorAll('[data-bookbag]'), function (host) {
+      var bag = (typeof bookBag === 'function') ? bookBag() : {};
+      var rows = XPBOOKS.filter(function (b) { return hqNum(bag[b.k]) > 0; });
+      var total = (typeof bagTotal === 'function') ? bagTotal() : 0;
+      host.innerHTML = '<div class="bb-h">📦 서적 보관함 <em>보유 ' + total + '권 · 구매 시 여기로 들어옵니다</em></div>'
+        + (rows.length ? rows.map(function (b) {
+          return '<div class="bb-row"><b>' + b.em + ' ' + esc(b.nm) + '</b><i>+' + b.xp.toLocaleString('en-US') + ' XP</i>'
+            + '<span class="bb-n">' + hqNum(bag[b.k]) + '권</span>'
+            + '<button type="button" data-xpuse="' + b.k + '">📦 사용하기</button></div>';
+        }).join('') : '<div class="bb-empty">보관 중인 서적이 없습니다 — 상점 📗 경험치 책에서 구매하면 여기로 들어옵니다</div>');
+    });
   }
 
   /* ── 🛋️ 사무실 인테리어 가구 6종 — 대표(창업)·관리자 모드만 구매 ──────────

@@ -1392,6 +1392,9 @@ document.addEventListener('click', function (e) {
     if (ir) { e.preventDefault(); unequipItem(ir.getAttribute('data-bkcrew'), ir.getAttribute('data-itemrm')); return; }
     var xb = e.target.closest('[data-xpbook]');
     if (xb) { e.preventDefault(); openXpBook(xb.getAttribute('data-xpbook')); return; }
+    /* 📦 서적 보관함에서 꺼내 쓰기 (2026-12-01 #33137·#33149) */
+    var xu = e.target.closest('[data-xpuse]');
+    if (xu) { e.preventDefault(); useBagBook(xu.getAttribute('data-xpuse')); return; }
     var xt = e.target.closest('[data-xp-to]');
     if (xt) { e.preventDefault(); xpApplyTo(xt.getAttribute('data-xp-to')); return; }
     if (e.target.closest('[data-xp-close]') || e.target.id === 'xpModal') { closeXpModal(); return; }

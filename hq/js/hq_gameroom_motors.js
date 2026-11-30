@@ -131,6 +131,7 @@
     var el = document.getElementById('grModal');
     if (!el) return;
     try { paintMeStat(); } catch (e) {}
+    try { if (typeof paintItems === 'function') paintItems(); } catch (e) {}   /* 📦 서적 보관함 갱신 */
     var b = bank(), tk = hqNextTier(shopPnl()), pnl = shopPnl();
     /* 📖 게임 설명서의 레벨별 직급표 — 이력서·내 회사와 같은 표 */
     Array.prototype.forEach.call(document.querySelectorAll('[data-rank-tbl]'), function (h) {
