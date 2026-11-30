@@ -1526,11 +1526,18 @@ body.side-open .side-head{display:flex}
 /* ── 회장 상석 — 가죽의자에 앉은 실루엣 / 착석 인물 (동그라미·링 없음) ── */
 /* 공통 `bob` 키프레임은 translate(-50%,-50%) 를 그대로 쓰기 때문에 상석 전용 규칙이 덮였다
    → 머리가 의자 등받이 상단에 오도록 상석 전용 키프레임(bossBob)으로 따로 띄운다. */
-.seat.boss .pod.pod-chair{--boss-lift:22px; animation:bossBob 7.2s ease-in-out infinite;
-  transform:translate(-50%,-100%) translateY(var(--boss-lift)) translateZ(34px)}
+/* 2026-11-30 회장님 지시(#31834) — 상석 실루엣을 다시 보이게 하면서, 유리 명패(이름)가
+   실루엣에 가리지 않게 한다.
+   · 실루엣은 translateZ(0px): 배경 사진과 같은 평면이라 사진 뒤로 숨지 않고(음수 Z 였을 때는
+     사진에 가려 보이지 않았다) 명패보다는 z-index 로 뒤에 선다.
+   · 명패 레이어(.plates)를 z-index 4 로 올려 실루엣(0) · 게스트 홀로그램(3) 위에 이름이 또렷이 남는다.
+   · Z 가 34px → 0px 로 내려오며 작아진 만큼 --boss-lift 를 줄여 앉은 자리를 그대로 맞춘다. */
+.plane .plates{z-index:4}
+.seat.boss .pod.pod-chair{--boss-lift:-9px; animation:bossBob 7.2s ease-in-out infinite;
+  transform:translate(-50%,-100%) translateY(var(--boss-lift)) translateZ(0px)}
 @keyframes bossBob{
-  0%,100%{transform:translate(-50%,-100%) translateY(var(--boss-lift)) translateZ(34px)}
-  50%{transform:translate(-50%,-100%) translateY(calc(var(--boss-lift) - 3px)) translateZ(34px)}
+  0%,100%{transform:translate(-50%,-100%) translateY(var(--boss-lift)) translateZ(0px)}
+  50%{transform:translate(-50%,-100%) translateY(calc(var(--boss-lift) - 3px)) translateZ(0px)}
 }
 .pod-chair .cfig{position:relative; width:66px; height:66px;
   filter:drop-shadow(0 16px 20px rgba(0,0,0,.66));
@@ -1574,7 +1581,7 @@ body.side-open .side-head{display:flex}
 @media (max-width:760px){
   /* 회장님 지시(2026-11-29) — 중앙 벽 로고(CK ChoKo QUANT) 글자에 머리점이 겹치지 않도록
      실루엣을 한 단계 더 줄이고(42% → 34%) 의자 등받이 안쪽으로 살짝 내린다. */
-  .seat.boss .pod.pod-chair{--boss-lift:10px}
+  .seat.boss .pod.pod-chair{--boss-lift:-7px}
   .seat.boss .pod.pod-chair .cfig{scale:.34; transform-origin:50% 100%}
   .wall-live, .wall-tv, .wall-chip{display:none !important}
 }
@@ -2207,8 +2214,22 @@ body.adm-on .wall-live{top:calc(28.75% + 18px)}
 .tplate.baked:hover .tpi{filter:none}
 /* 2026-11-30 회장님 지시 — 상석(배경 의자) 위에 겹쳐 뜨던 아바타·이름 칩을 걷어내고,
    배경 유리 명패(headblank) 자리에 새긴 이름 텍스트만 깔끔히 남긴다. */
-.seat.boss .pod-chair .cfig,
 .seat.boss .pod-chair .pnm{display:none !important}
+/* 2026-11-30 회장님 지시(#31834) — "상석 의자 자리(검은 실루엣)에 테두리를 넣어 달라"
+   · 5aade54 에서 cfig 와 함께 통째로 숨겼던 상석 실루엣을 다시 보인다.
+     단 원형 아바타·실사 버스트(.gav)는 그대로 숨기고 **실루엣 이미지(.bsil)만** 남긴다(이름 칩은 계속 숨김).
+   · 어두운 대리석 벽에서도 자리가 또렷하게 보이도록 은은한 금빛 외곽선을 준다.
+   · 명패(.plates z-index:2)가 실루엣보다 위에 있어 이름·배지를 가리지 않는다. */
+.seat.boss .pod-chair .cfig{display:block !important}
+.seat.boss .pod-chair .cfig .gav{display:none !important}
+.seat.boss .pod-chair .cfig .bust .bsil,
+.seat.boss .pod-chair .cfig > svg{
+  filter:drop-shadow(0 0 2px rgba(255,216,138,.78)) drop-shadow(0 0 8px rgba(246,195,94,.42))}
+/* 실루엣 자체가 어두운 남색(#silFill)이라 대리석 벽에서는 윤곽이 묻힌다 —
+   부모 clip-path(#bustClip)가 그림자를 잘라 내므로, 같은 금빛을 **테두리 선**으로도 한 겹 준다. */
+.seat.boss .pod-chair .cfig .bust .bsil path,
+.seat.boss .pod-chair .cfig > svg > path:first-of-type{
+  stroke:rgba(255,226,166,.9); stroke-width:1.4px; paint-order:stroke; vector-effect:non-scaling-stroke}
 .tplate.baked.bossb{pointer-events:auto; cursor:pointer}
 .tplate.baked.bossb .tpb{display:none}
 .tplate.baked.bossb::after,
@@ -2248,7 +2269,7 @@ body.adm-on .adm-panel summary{color:#FFE9B4}
   background:linear-gradient(168deg, rgba(44,32,12,.72), rgba(22,15,6,.78))}
 body.adm-on .adm-win{display:inline-flex !important; align-items:center; gap:4px}
 .adm-win:hover{border-color:#FFE9B4; color:#FFF6DE}
-.mbar-adm{display:none; align-items:center; gap:6px; margin-top:6px}
+.mbar-adm{display:none; align-items:center; gap:4px; margin-top:0}
 body.adm-on .mbar-adm{display:flex}
 .mba-badge{font:inherit; font-size:10.5px; font-weight:800; letter-spacing:-.01em; color:#1B1204; cursor:pointer;
   padding:5px 10px; border-radius:999px; border:1px solid rgba(255,226,150,.92);
@@ -2611,6 +2632,13 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
 .tplate .tpl{z-index:2}   /* 발언 글로우(::after) 위에 이름·배지가 또렷하게 남도록 */
 .tplate.boss .tpl{font-size:max(9px,.70vw); color:#FFE9BE;
   text-shadow:0 1px 2px rgba(0,0,0,.96), 0 0 9px rgba(255,206,120,.7), 0 0 16px rgba(0,0,0,.6)}
+/* 2026-11-30 회장님 지시(#31846) — "내 명패도 살려"
+   · 상석 유리 명패 이름('박지훈 회장')이 흐리거나 작아 죽어 보이지 않게 금빛 아이보리(#FFF3D1)로
+     또렷하게, 진한 그림자로 대리석 벽에서도 한눈에 읽히게 키운다. */
+.tplate.boss.bossb .tpl{font-size:max(10.5px,.82vw); font-weight:900; letter-spacing:.04em;
+  color:#FFF3D1;
+  text-shadow:0 1px 2px rgba(0,0,0,.98), 0 2px 5px rgba(0,0,0,.92), 0 0 10px rgba(246,195,94,.62),
+    0 0 18px rgba(0,0,0,.7)}
 .tplate[data-tp="choko"] .tpl{color:#FFDCE8;
   text-shadow:0 1px 2px rgba(0,0,0,.95), 0 0 8px rgba(255,150,185,.62), 0 0 14px rgba(0,0,0,.6)}
 /* ── 직급 배지 — 이름 옆에는 이름이 아니라 직급만 작은 금장 배지로 붙는다 ────────
@@ -2657,9 +2685,12 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
   /* 모바일에서도 상석 유리 명패의 이름 한 줄은 보여 준다 — 나머지 직원 명패는 사진에 구워져 있어 숨긴다 */
   .plates{display:block}
   .plates .tplate:not(.boss){display:none !important}
-  .plates .tplate.baked.bossb{min-width:0; max-width:26vw}
-  .plates .tplate.baked.bossb .tpl{top:calc(50% + 2px); bottom:auto; transform:translateY(-50%); font-size:6.8px;
-    line-height:1; white-space:nowrap; letter-spacing:-.04em; text-shadow:0 1px 1px rgba(0,0,0,.85)}
+  /* 2026-11-30 회장님 지시(#31846) — 390px 에서도 '박지훈 회장'이 잘리지 않게 명패 글자 상자를 넓힌다.
+     (사진 속 유리판은 작아도 이름은 판 가운데를 기준으로 또렷하게 놓인다) */
+  .plates .tplate.baked.bossb{width:23vw; min-width:78px; max-width:none}
+  .plates .tplate.baked.bossb .tpl{top:calc(50% + 2px); bottom:auto; transform:translateY(-50%); font-size:9.2px;
+    font-weight:900; line-height:1; white-space:nowrap; letter-spacing:.01em; color:#FFF3D1;
+    text-shadow:0 1px 1px rgba(0,0,0,.95), 0 0 6px rgba(0,0,0,.9), 0 0 10px rgba(246,195,94,.55)}
 }
 @media (min-width:901px){ .seat.boss .pnm, .seat.guest .pnm{display:none} }
 /* 인물 정보 팝오버 */
@@ -4439,11 +4470,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
         <button class="gmbtn gmbtn-min" id="screenBtnM" type="button" aria-haspopup="dialog" aria-label="브리핑 스크린 열기"><svg class="ic"><use href="#ic-screen"/></svg><span>스크린</span></button>
         <button class="gmbtn gmbtn-min" id="minutesBtnM" type="button" aria-haspopup="dialog" aria-label="회의록 · 결재안 정리 열기"><svg class="ic"><use href="#ic-doc"/></svg><span>회의록</span></button>
         <button class="gmbtn gmbtn-me" type="button" data-room-open="guest" aria-label="🛏️ 게스트룸 — 내 캐릭터 · 자산"><svg class="ic"><use href="#ic-user-pen"/></svg></button>
+        <!-- 👑 관리자 모드 ON · 🔐 관리자 창 — 따로 한 줄을 차지하지 않고 검색기·스크린·회의록과 같은 줄 끝에 붙는다(#31757 · #31767) -->
+        <div class="mbar-adm" id="mbarAdm">
+          <button class="mba-badge" type="button" data-adm-mode="1" aria-pressed="false">👑 관리자 모드 ON</button>
+          <button class="mba-win" type="button" data-adm-win="1">🔐 관리자 창</button>
+        </div>
       </div>
-    </div>
-    <div class="mbar-adm" id="mbarAdm">
-      <button class="mba-badge" type="button" data-adm-mode="1" aria-pressed="false">👑 관리자 모드 ON</button>
-      <button class="mba-win" type="button" data-adm-win="1">🔐 관리자 창</button>
     </div>
     <nav class="mroom" aria-label="회의실 메뉴 — 게스트룸 · 상점 · 은행">
       <button class="rm" type="button" data-room-open="quest" aria-haspopup="dialog" aria-expanded="false" aria-label="🎯 오늘의 퀘스트 — 출석 · 차트 퀴즈 · 장 예측"><em aria-hidden="true">🎯</em><span>퀘스트</span></button>
@@ -5638,6 +5670,40 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     try { lbPush(true); } catch (e) {}
     try { paintGrRoom(); } catch (e) {}
   }
+  /* 🪪 #31819 — "이름이 왜 계속 게스트냐"
+     · 관리자 모드가 켜지는 순간(메인 캐릭터) 이 브라우저의 이름을 회장 본인 '박지훈'으로 되돌린다.
+       옛 테스트 이름('게스트1' 등)이 localStorage 에 남아 있어도 ON 하자마자 '박지훈 회장'으로 보인다.
+     · 보조 캐릭터 슬롯은 setAdminMode 가 먼저 막으므로 여기까지 오지 않는다.
+     · 화면(이름·이니셜·아바타·지갑 이름)을 한 번에 다시 칠한다. */
+  function restoreOwnerName() {
+    var cur = '';
+    try { cur = localStorage.getItem('ckq.my.name') || ''; } catch (e) { cur = ''; }
+    if (isMeName(cur) && isMeName(MY_NAME)) return false;      /* 이미 회장 본인 이름 */
+    MY_NAME = '박지훈';
+    try { localStorage.setItem('ckq.my.name', '박지훈'); } catch (e) {}
+    try { localStorage.removeItem('ckq.my.name.skip'); } catch (e) {}
+    try { guestSelfSave(null); } catch (e) {}
+    try { if (typeof LIVE !== 'undefined') LIVE.myName = '박지훈'; } catch (e) {}
+    try { SHOP.name = '박지훈'; shopSave(); } catch (e) {}
+    try { PEOPLE.me.name = '박지훈'; PEOPLE.me.mono = '박'; } catch (e) {}
+    /* 상석 좌석(SEATS)은 화면을 만들 때 이름을 복사해 두므로, 여기서도 함께 바꿔야
+       명패·좌석 이름이 옛 테스트 이름('게스트1')으로 남지 않는다. */
+    try {
+      if (typeof SEATS !== 'undefined' && SEATS) {
+        SEATS.forEach(function (st) {
+          if (st && st.boss) { st.name = '박지훈'; st.short = '박지훈'; st.mono = '박'; }
+        });
+      }
+    } catch (e) {}
+    try { paintMyIdentity(); } catch (e) {}
+    try { paintGrRoom(); } catch (e) {}
+    try { if (typeof paintWalletHead === 'function') paintWalletHead(); } catch (e) {}
+    /* 좌석·명패 DOM 은 buildSeats() 가 SEATS 를 복사해 만들므로, 이름을 바꾼 뒤 한 번 다시 세운다 */
+    try { if (typeof buildSeats === 'function') buildSeats(); } catch (e) {}
+    try { if (typeof render3D === 'function' && typeof mode !== 'undefined' && mode === '3d') render3D(); } catch (e) {}
+    return true;
+  }
+  try { window.restoreOwnerName = restoreOwnerName; } catch (e) {}
   /* 이 브라우저의 이름을 정한다 — 저장된 이름 > 회장 본인 > 게스트N */
   function ensureGuestName() {
     var saved = '';
@@ -7883,6 +7949,14 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     if (on && typeof curSlot === 'function' && curSlot() !== 'main') {
       hqToast('🎭 보조 캐릭터는 관리자 모드가 열리지 않습니다 — 👑 메인 캐릭터로 복귀하세요', 'warn');
       return;
+    }
+    /* 🪪 #31819 — 관리자 모드 ON(메인 캐릭터)이면 옛 테스트 이름을 회장 본인 이름으로 즉시 복구한다 */
+    if (on) {
+      try {
+        var restored = (typeof restoreOwnerName === 'function') ? restoreOwnerName()
+                      : (typeof window.restoreOwnerName === 'function' ? window.restoreOwnerName() : false);
+        if (restored) { try { render(); } catch (e2) {} }
+      } catch (e1) {}
     }
     ADM_ON_MEM = !!on;
     ADM_OK_MEM = !!on;                  /* OFF 면 즉시 잠금 */
@@ -15948,7 +16022,13 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     return { px: +Math.max(3, Math.min(97, px)).toFixed(2), py: +Math.max(3, Math.min(97, py)).toFixed(2) };
   }
   function plateLabel(s) {
-    if (s.boss) return String(s.short || s.name || '회장');
+    /* 🪪 #31846 — "내 명패도 살려" · 상석 유리 명패에는 회장 본인이면 '박지훈 회장',
+       게스트(본인 캐릭터)면 그 사람 이름이 또렷하게 선다. */
+    if (s.boss) {
+      var bn = String(s.short || s.name || '');
+      try { if (isChairUser()) return '박지훈 회장'; } catch (e) {}
+      return bn || '회장';
+    }
     if (s.guest) return String(s.short || s.name || s.k).slice(0, 6);
     /* 명패에는 이름(직함)을 그대로 — '개발 · 개발' 같은 중복 표기 금지 */
     return String(s.name || s.short || s.k).slice(0, 7);
@@ -28665,7 +28745,10 @@ body.guest-first:not(.adm-on) .room.is3d .bstage .bs-recent{display:block; min-w
   /* 📋 결재 알약 — 브랜드와 한 줄(1줄)에 서서 건수를 늘 보여 준다 */
   .mbar-top .dec-pill{width:auto; min-width:0; min-height:34px; padding:0 9px; font-size:10.5px; font-weight:800;
     border-radius:999px; display:inline-flex; align-items:center; gap:4px}
-  .mbar .mbar-adm{flex-wrap:wrap; row-gap:6px; margin-top:7px}
+  /* 👑 관리자 모드 ON · 🔐 관리자 창 — 검색기·스크린·회의록 오른쪽 끝에 나란히(#31757 · #31767).
+     한 줄을 더 쓰지 않아 헤더가 그만큼 낮아진다. */
+  .mbar .mbar-adm{flex:0 0 auto; flex-wrap:nowrap; margin:0; gap:4px; padding-left:6px;
+    border-left:1px solid rgba(246,205,122,.20)}
   .mbar .mba-badge, .mbar .mba-win{white-space:nowrap; line-height:1}
   /* 무대 아래 중간 띠 제거(#30178 · #30234) — 결재 진행 바 · 참여자 아바타 독 · LIVE TOP5 카드
      (순위는 3D 무대 왼쪽 TV 와 상단 🏆 전체 순위 버튼에 이미 있다) */
@@ -28690,7 +28773,8 @@ body.guest-first:not(.adm-on) .room.is3d .bstage .bs-recent{display:block; min-w
   .mbar .mbar-tools{gap:4px; padding:0}
   .mbar .mbar-tools .gmbtn{min-height:27px; padding:0 8px; font-size:9.4px; gap:3px; border-radius:999px}
   .mbar .mbar-tools .gmbtn .ic{width:11.5px; height:11.5px; flex:0 0 11.5px}
-  .mbar .mbar-adm{margin-top:4px; gap:4px}
+  .mbar .mbar-adm{margin:0; gap:3px; padding-left:5px}
+  .mbar .mbar-adm .mba-badge, .mbar .mbar-adm .mba-win{padding-left:6px; padding-right:6px}
   .mbar .mba-badge, .mbar .mba-win{min-height:24px; padding:3px 8px; font-size:9.4px}
   .mroom{gap:4px; margin-top:4px}
   .mroom .rm{min-height:23px; padding:2px 7px; font-size:9.2px; gap:3px; border-radius:999px}
@@ -28713,15 +28797,24 @@ body.guest-first:not(.adm-on) .room.is3d .bstage .bs-recent{display:block; min-w
   .bs-recent .bsr-row{align-items:flex-start}
   .bs-recent .bsr-h{position:sticky; top:0; background:linear-gradient(180deg, rgba(9,20,34,.98), rgba(9,20,34,.86));
     padding-bottom:2px; z-index:1}
-  /* 🗣️ 지금 발언 — 결재 바 · 참여자 띠 · LIVE TOP5 를 빼서 생긴 세로 여유를 그대로 넘겨 준다(#30222)
-     · 잘린 1.5줄 대신 카드가 무대 아래 공간을 가득 채우고, 아주 길면 카드 안에서 스크롤된다 */
-  .room.is3d .bstage .bs-now{flex:0 0 auto; min-height:0; max-height:46%; overflow-y:auto;
-    padding:9px 11px 10px; align-items:flex-start}
+  /* 🗣️ 무대 아래 스테이지 = 세로 flex 컬럼(#31794 · #31800 · #31805)
+     · 회장님 제보: "지금발언하고 최근대화 왜 스크롤로 안움직이냐 / 잘되는 기능들이 왜 막히지?"
+       원인 ① bstage 가 block 이라 카드가 flex 로 높이를 나눠 갖지 못했고,
+           ② .bstage{pointer-events:none} 이 '최근 대화' 카드에 그대로 상속돼 터치가 카드에 닿지 않았고,
+           ③ 카드마다 touch-action/관성 스크롤이 빠져 있었다.
+       → 컬럼 flex + 카드별 max-height·overflow-y·-webkit-overflow-scrolling·touch-action·pointer-events 를 명시한다.
+     · bstage 자체는 넘침을 자르지 않는다(overflow 는 카드 안에서만). 사진·명패 클릭을 막지 않게 pointer-events 는 none 유지. */
+  .room.is3d .bstage{display:flex; flex-direction:column; align-items:stretch; gap:7px;
+    overflow:visible; touch-action:pan-y}
+  .room.is3d .bstage .bs-now{flex:0 0 auto; display:flex; align-items:flex-start; min-height:0; max-height:92px;
+    overflow-y:auto; -webkit-overflow-scrolling:touch; touch-action:pan-y; pointer-events:auto;
+    overscroll-behavior:contain; padding:9px 11px 10px}
   .room.is3d .bstage .bs-now .tx{font-size:12.5px; line-height:1.55}
   .room.is3d .bstage .bs-now .tx span{margin-top:3px}
-  /* 💬 최근 대화 — 무대 아래 빈 공간을 대화 맥락으로 채운다(게스트 '처음 3분' · 관리자 화면 공통) */
-  .room.is3d .bstage .bs-recent{display:flex; flex-direction:column; flex:0 1 auto; min-height:0; max-height:42%; min-width:0;
-    overflow-y:auto; padding:7px 9px 8px; border-radius:11px;
+  /* 💬 최근 대화 — 남는 높이를 가져가고, 넘치는 대화는 카드 안에서 손으로 밀어 본다 */
+  .room.is3d .bstage .bs-recent{display:flex; flex-direction:column; flex:1 1 auto; min-height:70px; max-height:none; min-width:0;
+    overflow-y:auto; -webkit-overflow-scrolling:touch; touch-action:pan-y; pointer-events:auto;
+    overscroll-behavior:contain; padding:7px 9px 8px; border-radius:11px;
     background:linear-gradient(180deg, rgba(9,20,34,.9), rgba(4,10,18,.94)); border:1px solid rgba(146,190,255,.22)}
   .room.is3d .bstage .bs-recent .bsr-row{flex:0 0 auto; font-size:11px; line-height:1.5}
 }
@@ -28737,6 +28830,15 @@ body.guest-first:not(.adm-on) .room.is3d .bstage .bs-recent{display:block; min-w
 .dec-pill.has .dec-pill-n::after{content:''}
 @media (max-width:1700px){ .room-right .dec-pill{padding-left:9px; padding-right:9px; gap:4px}
   .room-right .dec-pill .dec-pill-t{display:none} }
+
+/* ── 📱 아주 좁은 폰(360·375) — 검색기·스크린·회의록 + 👑 관리자 모드 ON · 🔐 관리자 창이
+   가로 스크롤 없이 한 줄에 남도록 알약 좌우 여백만 줄인다(글자 크기·라벨은 그대로). */
+@media (max-width:376px){
+  .mbar .mbar-tools{gap:3px}
+  .mbar .mbar-tools .gmbtn{padding:0 6px}
+  .mbar .mbar-adm{gap:3px; padding-left:3px}
+  .mbar .mbar-adm .mba-badge, .mbar .mbar-adm .mba-win{padding-left:5px; padding-right:5px}
+}
 </style>
 
 </body>
