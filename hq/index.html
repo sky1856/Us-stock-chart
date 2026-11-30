@@ -178,6 +178,37 @@ body{
 .typing .bubble i{width:5px; height:5px; border-radius:50%; background:#8FA9C8; animation:dot 1.1s infinite}
 .typing .bubble i:nth-child(2){animation-delay:.16s}
 .typing .bubble i:nth-child(3){animation-delay:.32s}
+/* ── 🛡️ 욕설·비방 차단 — 가린 글 · 초코 게임 안내 카드 (2026-11-30) ───────── */
+.msg .bubble.gdm{display:flex; flex-direction:column; gap:3px; background:linear-gradient(180deg,rgba(58,32,20,.92),rgba(38,22,16,.96)); border-color:rgba(255,168,120,.22)}
+.msg .bubble.gdm b{font-size:11.5px; color:#FFC9A3; font-weight:800; letter-spacing:-.01em}
+.msg .bubble.gdm span{font-size:10.5px; color:#C7AE9F; line-height:1.5}
+.msg .bubble.gdm.adm{border-color:rgba(255,196,120,.5)}
+.msg .bubble.gdm .gdm-x{font-size:12.5px; color:#FFE9DA; white-space:pre-wrap; overflow-wrap:anywhere}
+.msg .bubble.gdm .gdm-bar{display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:4px; padding-top:5px; border-top:1px dashed rgba(255,190,150,.22)}
+.msg .bubble.gdm .gdm-bar em{font-size:9.5px; color:#D8B49E; font-style:normal}
+.msg .bubble.gdm .gdm-del{margin-left:auto; font:inherit; font-size:10.5px; font-weight:800; color:#2A1206; background:linear-gradient(180deg,#FFC98B,#E8913F); border:none; border-radius:8px; padding:4px 9px; cursor:pointer}
+.msg.gcard .body{max-width:min(96%,660px)}
+.msg .bubble.gg{padding:0; overflow:hidden; background:linear-gradient(180deg,rgba(24,42,72,.97),rgba(14,26,46,.98)); border-color:rgba(150,196,255,.26); white-space:normal}
+.gg-h{display:flex; align-items:baseline; gap:7px; flex-wrap:wrap; padding:9px 12px; font-size:12px; font-weight:800; color:#FFE1B6; background:linear-gradient(90deg,rgba(255,196,120,.16),rgba(255,196,120,0)); border-bottom:1px solid rgba(255,200,140,.16)}
+.gg-h em{font-style:normal; font-size:9.6px; font-weight:600; color:#C7A87F}
+.gg-p{margin:0; padding:9px 12px 0; font-size:11.6px; line-height:1.65; color:#D8E7F7}
+.gg-steps{list-style:none; margin:7px 0 0; padding:0 12px; display:flex; flex-direction:column; gap:5px}
+.gg-steps li{display:flex; gap:7px; font-size:11.2px; line-height:1.55; color:#BFD4EA}
+.gg-steps li>b{flex:0 0 15px; color:#FFD9A0; font-weight:800; text-align:center}
+.gg-steps li>span{min-width:0}
+.gg-steps li strong{color:#FFE7B6; font-weight:800}
+.gg-note{margin:8px 12px 0; padding:6px 9px; font-size:10px; line-height:1.55; color:#9FB4CA; background:rgba(255,255,255,.045); border-radius:8px}
+.gg-acts{display:flex; gap:6px; flex-wrap:wrap; padding:9px 12px 11px}
+.gg-acts button{font:inherit; font-size:10.8px; font-weight:800; color:#EAF4FF; background:rgba(120,170,255,.14); border:1px solid rgba(150,196,255,.3); border-radius:9px; padding:6px 10px; cursor:pointer}
+.gg-acts button:hover{background:rgba(120,170,255,.24)}
+.gg-acts button.main{color:#2A1A02; background:linear-gradient(180deg,#FAD98F,#E3A63E); border-color:rgba(255,226,168,.6)}
+.gb-guard{margin:6px 0 0; padding:7px 9px; font-size:10.6px; line-height:1.55; color:#FFCFB4; background:rgba(255,140,90,.1); border:1px solid rgba(255,150,110,.24); border-radius:9px}
+@media (max-width:760px){
+  .msg.gcard .body{max-width:100%}
+  .gg-p{font-size:11px}
+  .gg-steps li{font-size:10.6px}
+  .gg-acts button{font-size:10.2px; padding:6px 9px}
+}
 @keyframes dot{0%,100%{opacity:.35; transform:translateY(0)} 45%{opacity:1; transform:translateY(-2px)}}
 .typing .who span{color:#7E93AE; font-weight:500}
 .empty{display:flex; flex-direction:column; align-items:center; gap:6px; padding:36px 10px; color:var(--muted); font-size:12px; text-align:center}
@@ -4712,6 +4743,181 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (p.mono) return '<div class="av ph">' + p.mono + '</div>';
     return '<div class="av"><img src="' + ASSETS[p.img] + '" alt=""></div>';
   }
+  /* ══ 🛡️ 욕설·비방·부적절 표현 차단 (2026-11-30) ══════════════════════════
+     · 회의실 채팅·방명록(글·답글)·전략실 자문은 '보내기 전에' 막는다 → DB(hq_messages)에 남지 않는다.
+     · 이미 쌓인 글은 만들 때부터 내용을 가려 두고(gd), 관리자 모드에서 원문 확인·삭제한다.
+     · 주식·게임 용어 오탐을 막으려고 단어 경계와 예외어(SAFE)를 함께 쓴다.
+       예) 손절·개미·존버·섹터·개발·발표·미친 급등·죽겠다 → 통과 / 씨발·ㅅㅂ·야겜·닥쳐 → 차단 */
+  var HQ_GUARD_MASK = '🛡️ 부적절한 표현이 있어 가린 글입니다';
+  var HQ_GUARD = (function () {
+    function fold(x) {
+      return String(x == null ? '' : x)
+        .replace(/[\u200b-\u200f\uFEFF\u00AD]/g, '')
+        .replace(/[\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]/g, function (c) {
+          return String.fromCharCode(c.charCodeAt(0) - 65248);
+        })
+        .replace(/[\u2010-\u2015\u2212]/g, '-')
+        .toLowerCase();
+    }
+    function squash(x) { return x.replace(/[^0-9a-z가-힣ㄱ-ㅎㅏ-ㅣ]/g, ''); }
+    function squeeze(x) { return x.replace(/(.)\1+/g, '$1'); }
+    /* 예외어 — 검사 전에 지운다(정상 주식·게임 용어) */
+    var SAFE = ['새끼손가락', '새끼발가락', '애비뉴', '야스오', '발기인', '시발점', '시발표', '시발행', '시발송',
+      '시발매', '시발전', '시발언', '개발', '발표', '발전', '발행', '발송', '발매', '개장', '개인', '개별',
+      '개미', '개선', '개시', '개요', '개최', '개월', '개사', '개업', '개근', '가슴', '엉덩이', '손절', '존버',
+      '섹터', '섹션', '발기', '정액', '미친듯', '미친 듯', '미친 급등', '미친 폭등'];
+    var SAFE_RE = new RegExp(SAFE.map(function (w) {
+      return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }).join('|'), 'gi');
+    /* 붙여쓰기·초성 변형까지 잡는 코어 목록(압축본 부분일치) */
+    var PACK = ['씨발', '씨팔', '씨빨', '시팔', '씨발년', '씨발련', '좆', '좃', 'ㅅㅂ', 'ㅆㅂ', 'ㅄ', 'ㅂㅅ',
+      '병신', '븅신', '빙신', '지랄', 'ㅈㄹ', '염병', '썅', '개새끼', 'ㄱㅅㄲ', '새끼', '미친놈', '미친년',
+      '미친새끼', '개같은', '개소리', '개지랄', '닥쳐', 'ㄷㅊ', '뒤져', '등신', '머저리', '돌대가리',
+      '찌질이', '걸레', '창녀', '갈보', '니애미', '느금마', '애미', '애비', '패드립', '후장', '똥꼬',
+      '좆같', '좆나', '존나', 'ㅈㄴ', '졸라', '야겜', '야짤', '야설', '야동', '섹스', '섹쓰', '포르노',
+      '강간', '윤간', '성폭행', '음란', '변태', '오르가즘', '딸딸이', '자위', '야스', '무뇌'];
+    /* 문장 안에서만 잡는 규칙(경계·맥락 필요) */
+    var RES = [
+      { re: /(?:^|[^가-힣])꺼져(?:라|버려|라니까|라구|요|세요)?(?![가-힣])/, why: '비방' },
+      { re: /(?:^|[^가-힣])닥쳐(?:라|버려)?(?![가-힣])/, why: '비방' },
+      { re: /죽어\s*(?:라|버려|봐|줄|버리)/, why: '협박' },
+      { re: /(?:^|[^가-힣])죽어(?![가-힣])/, why: '협박' },
+      { re: /죽여\s*(?:버|줄|라|패)/, why: '협박' },
+      { re: /(?:^|[^가-힣])ㅗ(?![가-힣])/, why: '비방' },
+      { re: /한심한\s*(?:놈|인간|새끼|것)/, why: '비방' },
+      { re: /인간\s*쓰레기/, why: '비방' },
+      { re: /쓰레기\s*(?:같은|인간|놈|색)/, why: '비방' },
+      { re: /(?:바보|멍청이|등신)\s*(?:냐|야|새끼|놈)/, why: '비방' }
+    ];
+    /* 영어권 욕설 — 단어 경계로만(peacock·analysis 같은 정상 단어 보호) */
+    var EN = ['fuck', 'fucking', 'fucker', 'motherfucker', 'shit', 'bullshit', 'bitch', 'bastard',
+      'asshole', 'dick', 'cock', 'cunt', 'pussy', 'whore', 'slut', 'nigger', 'faggot', 'retard',
+      'dumbass', 'jackass', 'stfu', 'kys', 'porn', 'hentai', 'sex'];
+    var EN_RE = new RegExp('(?:^|[^a-z])(' + EN.join('|') + ')(?:s|ed|ing|er|ers|in)?(?![a-z])', 'i');
+    var hits = [];
+    function push(w, why) {
+      for (var i = 0; i < hits.length; i++) if (hits[i].w === w) return;
+      hits.push({ w: w, why: why || '부적절' });
+    }
+    function check(text) {
+      hits = [];
+      var raw = fold(text);
+      if (!raw.trim()) return { blocked: false, hits: [] };
+      var s1 = raw.replace(SAFE_RE, ' ');
+      var packed = squash(s1), flat = squeeze(packed);
+      PACK.forEach(function (w) {
+        if (packed.indexOf(w) >= 0 || flat.indexOf(w) >= 0) push(w, '욕설·비속어');
+      });
+      RES.forEach(function (r) { if (r.re.test(s1)) push(String(r.re), r.why); });
+      var m = EN_RE.exec(s1);
+      if (m) push(m[1], '욕설·비속어');
+      return { blocked: hits.length > 0, hits: hits };
+    }
+    function reasonOf(res) {
+      if (!res || !res.blocked) return '';
+      var kinds = [];
+      res.hits.forEach(function (h) { if (kinds.indexOf(h.why) < 0) kinds.push(h.why); });
+      return kinds.join(' · ');
+    }
+    return { check: check, reasonOf: reasonOf, fold: fold, squash: squash, SAFE: SAFE, PACK: PACK };
+  })();
+  function hqBadWordCheck(text) { return HQ_GUARD.check(text); }
+
+  /* ── 🛡️ 이미 쌓인 글 — 내용을 가려서 담는다(관리자 모드에서 원문·삭제) ───── */
+  function hqGuardMaskMsg(m, body) {
+    var gh = hqBadWordCheck(body);
+    if (!gh.blocked) return m;
+    m.gd = 1;
+    m.gw = HQ_GUARD.reasonOf(gh);
+    m.gx = String(body).slice(0, 1200);
+    m.x = HQ_GUARD_MASK;
+    m.kind = 'chat';
+    m.agenda = false;
+    return m;
+  }
+  function hqGuardBubbleHTML(m) {
+    var adm = false;
+    try { adm = adminMode(); } catch (e) {}
+    if (!adm) {
+      return '<div class="bubble gdm"><b>🛡️ 가린 글</b>'
+        + '<span>욕설·비방·부적절한 표현이 감지되어 내용을 가렸습니다</span></div>';
+    }
+    return '<div class="bubble gdm adm">'
+      + '<div class="gdm-x">' + esc(m.gx || '') + '</div>'
+      + '<div class="gdm-bar"><b>👑 관리자 확인</b><em>' + esc(m.gw || '부적절') + '</em>'
+      + '<button type="button" class="gdm-del" data-gdel="' + escAttr(m.sid == null ? '' : String(m.sid)) + '">🗑️ 삭제</button></div></div>';
+  }
+  /* ── 🎮 차단된 발언 대신 초코가 게임 방법을 안내하는 카드 ───────────────── */
+  function hqGameGuideHTML() {
+    return '<div class="bubble gg">'
+      + '<div class="gg-h">🛡️ 그 말은 회의실에 못 붙였어요 <em>욕설·비방은 자동 차단</em></div>'
+      + '<p class="gg-p">앗, 방금 말은 욕설·비방으로 걸려서 전송하지 않았어요. 여긴 서로 싸우는 방이 아니라 '
+      + '<strong>초코퀀트 리그</strong>라는 게임장이거든요 😄 실제 미국주식 시세로 굴러가는 시뮬레이션이니, '
+      + '그 기세를 돈 버는 쪽으로 써 보시죠! 이렇게 하면 됩니다.</p>'
+      + '<ol class="gg-steps">'
+      + '<li><b>①</b><span><strong>$10,000</strong>로 시작 — 회의실에 처음 들어오면 지갑에 기본 자금 $10,000이 1회 지급됩니다.</span></li>'
+      + '<li><b>②</b><span><strong>검색기 가상투자</strong> — 차트분석기(검색기)의 <strong>🏢 회의실 가상투자</strong> 탭에서 미국주식·비트코인을 매수·매도. 확정 수익이 지갑·순위·직급에 그대로 반영됩니다.</span></li>'
+      + '<li><b>③</b><span><strong>은행·승진</strong> — 🏦 은행에서 예금·대출을 쓰고, 수익이 쌓이면 직급과 일급이 올라갑니다.</span></li>'
+      + '<li><b>④</b><span><strong>회사 설립</strong> — 현금 <strong>$20,000</strong>(팀장 이상 $12,000)을 모으면 내 회사를 세울 수 있어요.</span></li>'
+      + '<li><b>⑤</b><span><strong>AI 팀과 자문</strong> — 🛍️ 상점에서 AI 팀원을 채용하고, 💼 비서실·🎯 전략실의 AI 비서·고문에게 자문을 받아 회사를 키웁니다.</span></li>'
+      + '</ol>'
+      + '<div class="gg-note">학습·체험용으로 만든 게임입니다 — 실제 매매·투자 권유가 아니고, 게임 속 수익은 실제 돈이 아닙니다.</div>'
+      + '<div class="gg-acts"><button type="button" class="main" data-room-open="guest">📖 게임 설명서 5단계</button>'
+      + '<button type="button" data-room-open="bank">🏦 은행</button>'
+      + '<button type="button" data-room-open="adv">🎯 전략실</button></div>'
+      + '</div>';
+  }
+  /* 차단 안내 — 토스트 + 초코 카드(같은 안내 도배 방지 15초) */
+  var hqGuideAt = 0;
+  function hqGuardGuide(force) {
+    try { input.value = ''; input.style.height = ''; } catch (e) {}
+    hqToast('🛡️ 욕설·비방은 전송되지 않았어요 — 초코가 게임 방법을 안내합니다', 'warn');
+    var now = Date.now();
+    if (!force && now - hqGuideAt < 15000) return;
+    hqGuideAt = now;
+    extra.push({ a: 'choko', t: nowLabel(), tag: 'general', kind: 'guide',
+                 x: '게임 안내 — 초코퀀트 리그 하는 방법(실제 미국주식 시세 · $10,000 시작)' });
+    try { lastSpokeAt = Date.now(); } catch (e) {}
+    render();
+  }
+  /* 가린 글 삭제 — 화면에서 지우고 서버(hq_messages) 삭제도 시도한다 */
+  function hqGuardDelete(sid) {
+    var removed = 0;
+    for (var i = extra.length - 1; i >= 0; i--) {
+      var m = extra[i];
+      if (!m) continue;
+      if ((sid && m.sid != null && String(m.sid) === String(sid)) || (!sid && m.gd)) { extra.splice(i, 1); removed++; }
+    }
+    if (sid && LIVE.client) {
+      try {
+        LIVE.client.from('hq_messages').delete().eq('id', Number(sid)).then(function (res) {
+          if (res && res.error) {
+            var hid = [];
+            try { hid = JSON.parse(localStorage.getItem('ckq-guard-hide') || '[]') || []; } catch (e) { hid = []; }
+            if (hid.indexOf(String(sid)) < 0) hid.push(String(sid));
+            try { localStorage.setItem('ckq-guard-hide', JSON.stringify(hid.slice(-200))); } catch (e) {}
+            hqToast('🗑️ 이 화면에서 지웠습니다 — 서버 삭제 권한이 없어 다른 기기 기록에는 남습니다', 'warn');
+          } else {
+            hqToast('🗑️ 서버(hq_messages)에서도 삭제했습니다', 'ok');
+          }
+        }).catch(function () {
+          hqToast('🗑️ 이 화면에서 지웠습니다 — 서버 삭제는 확인하지 못했습니다', 'warn');
+        });
+      } catch (e) {}
+    } else {
+      hqToast(removed ? '🗑️ 가린 글을 지웠습니다' : '지울 글이 없습니다', removed ? 'ok' : 'warn');
+    }
+    try { render(); } catch (e) {}
+    try { paintVstNotes(); } catch (e) {}
+  }
+  document.addEventListener('click', function (e) {
+    var d = e.target.closest('[data-gdel]');
+    if (!d) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!adminMode()) { hqToast('👑 관리자 모드에서만 삭제할 수 있습니다', 'warn'); return; }
+    hqGuardDelete(d.getAttribute('data-gdel'));
+  });
+
   function visible(m) {
     if (m.type === 'sys') return !filterAuthor;
     if (filterAuthor) {
@@ -4746,13 +4952,18 @@ body{overscroll-behavior:none; touch-action:manipulation}
       }
       var p = PEOPLE[m.a], me = m.a === 'me';
       var first = !prev || prev.a !== m.a || prev.type === 'divider' || m.photo;
-      out += '<div class="msg' + (first ? ' first' : '') + (me ? ' me' : '') + (m.photo ? ' photo' : '') + '" data-tag="' + m.tag + '" data-a="' + m.a + '">';
+      out += '<div class="msg' + (first ? ' first' : '') + (me ? ' me' : '') + (m.photo ? ' photo' : '')
+        + (m.kind === 'guide' ? ' gcard' : '') + (m.gd ? ' gd' : '') + '" data-tag="' + m.tag + '" data-a="' + m.a + '">';
       out += me ? '' : (first ? avHTML(p) : '<div class="av" style="visibility:hidden"></div>');
       out += '<div class="body">';
       if (!me && first) out += '<div class="who" style="color:' + p.accent + '">' + esc(p.name) + '</div>';
       out += '<div class="line">';
       if (me) out += '<div class="ts">' + esc(m.t) + '</div>';
-      if (m.img) {
+      if (m.kind === 'guide') {
+        out += hqGameGuideHTML();
+      } else if (m.gd) {
+        out += hqGuardBubbleHTML(m);
+      } else if (m.img) {
         out += '<div class="bubble img"><div class="cap">' + esc(m.x) + '</div><img class="msgimg" src="' + m.img
           + '" data-cap="' + escAttr(String(m.x || '').replace(/^그림 공유 — /, '')) + '" alt="공유한 그림">'
           + '<button type="button" class="cast-btn">📽️ 스크린에 띄우기</button></div>';
@@ -6222,6 +6433,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     paintAdminMode();
     try { paintShop(); } catch (e) {}
     try { paintOfficeTeam(); } catch (e) {}
+    try { render(); } catch (e) {}          /* 🛡️ 가린 글 원문 표시/숨김을 즉시 반영 */
     hqToast(on ? '👑 관리자 모드 ON — 지갑 수정·창업·사무실·정원·팀원·교본·서버 초기화가 전부 열렸습니다'
                : '👑 관리자 모드 OFF — 일반 사용자 규칙이 그대로 적용됩니다', on ? 'ok' : 'warn');
   }
@@ -10653,6 +10865,15 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var el = document.getElementById('vstNoteIn');
     var txt = String((el && el.value) || '').replace(/\s+/g, ' ').trim();
     if (!txt) { hqToast('축하 메시지를 먼저 적어주세요', 'warn'); return; }
+    /* 🛡️ 욕설·비방이 담긴 방명록은 남기지 않는다 */
+    if (hqBadWordCheck(txt).blocked) {
+      if (el) el.value = '';
+      var gg = document.getElementById('vstGuard');
+      if (gg) { gg.hidden = false; gg.innerHTML = '🛡️ 욕설·비방이 담긴 방명록은 남길 수 없어요 — 회의실 채팅에 초코가 게임 방법을 안내해 두었습니다.'; }
+      hqGuardGuide(true);
+      try { paintVstNotes(); } catch (e) {}
+      return;
+    }
     var me = lbName();
     var line = '[방명록 · ' + me + ' → ' + vstName + '] ' + txt.slice(0, 140);
     var key = (typeof livePerson === 'function') ? livePerson(me, '', (typeof liveLook === 'function' ? liveLook() : null)) : 'me';
@@ -10754,6 +10975,14 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var inp = document.querySelector('[data-gbin="' + (window.CSS && CSS.escape ? CSS.escape(key) : key) + '"]');
     var txt = String((inp && inp.value) || '').replace(/\s+/g, ' ').trim();
     if (!txt) { hqToast('답글 내용을 적어주세요', 'warn'); return; }
+    /* 🛡️ 욕설·비방이 담긴 답글은 남기지 않는다 */
+    if (hqBadWordCheck(txt).blocked) {
+      if (inp) inp.value = '';
+      var gg2 = document.getElementById('vstGuard');
+      if (gg2) { gg2.hidden = false; gg2.innerHTML = '🛡️ 욕설·비방이 담긴 답글은 남길 수 없어요 — 회의실 채팅에 초코가 게임 방법을 안내해 두었습니다.'; }
+      hqGuardGuide(true);
+      return;
+    }
     var me = lbName(), nm = vstName;
     SHOP.gbr = SHOP.gbr || {};
     SHOP.gbr[key] = (SHOP.gbr[key] || []).concat([{
@@ -14564,7 +14793,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
        회장님 결재 결과(‘[결재 ✅ 승인] …’)와 구분하려고 접두어까지 확인한다. */
     var isAg = row.role === 'decision' && /^\s*\[결재안건/.test(body);
     if (row.img) registerShot(row.img, String(row.sender || '') + ' 님 자료');   /* 스크린 보기용으로만 보관 */
-    return {
+    var m = {
       a: livePerson(row.sender, row.role, row.look),
       t: liveClock(row.created_at),
       tag: detect(body),
@@ -14573,6 +14802,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
       agenda: isAg,
       sid: row.id
     };
+    /* 🛡️ 이미 쌓인 욕설·비방 글 — 내용은 가리고 표시만 남긴다(관리자 모드에서 원문·삭제) */
+    return hqGuardMaskMsg(m, body);
   }
 
   /* 같은 사람이 같은 말을 두 번(초기 로드 + 실시간) 그리지 않도록 */
@@ -14834,6 +15065,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
      sender 를 비우면 내 이름으로 저장된다(AI 임직원 답변은 그 직원 이름으로 저장). */
   function liveInsertRow(text, role, sender, img) {
     if (LIVE.state !== 'live' || !LIVE.client) return;
+    /* 🛡️ 부적절한 글은 어떤 경로로 들어와도 서버에 쓰지 않는다 */
+    if (hqBadWordCheck(String(text == null ? '' : text)).blocked) return;
     var row = {
       room: LIVE_ROOM,
       sender: String(sender || LIVE.myName).slice(0, 14),
@@ -14882,6 +15115,39 @@ body{overscroll-behavior:none; touch-action:manipulation}
     _sendLocal(text);
     if (!t) return;
     liveEmit(t, detect(t));
+  };
+
+  /* 🧪 QA 훅 — ?guard=1 로 열었을 때만 노출(일반 화면에는 영향 없음) */
+  try {
+    if (/[?&]guard=1/.test(location.search)) {
+      window.__guard = {
+        check: function (t) { return hqBadWordCheck(t); },
+        why: function (t) { return HQ_GUARD.reasonOf(hqBadWordCheck(t)); },
+        inject: function (t, who) {
+          var row = { id: 900000 + Math.floor(Math.random() * 9999), room: LIVE_ROOM,
+                      sender: who || '윤성', role: '게스트', text: String(t),
+                      created_at: new Date().toISOString() };
+          var m = liveRowMsg(row);
+          if (!m || !m.x) return false;
+          extra.push(m); render(); return true;
+        },
+        guide: function () { hqGuardGuide(true); },
+        count: function () { return extra.length; },
+        last: function () { var m = extra[extra.length - 1]; return m ? { a: m.a, x: m.x, gd: !!m.gd } : null; },
+        admin: function (on) { setAdminMode(!!on); },
+        del: function (sid) { hqGuardDelete(sid); }
+      };
+    }
+  } catch (e) {}
+
+  /* 🛡️ 욕설·비방·부적절한 표현 — 화면에도 DB에도 남기지 않고 여기서 막는다.
+     막은 자리에는 초코가 초코퀀트 리그 게임 방법을 안내하는 카드를 띄운다. */
+  var _sendChecked = send;
+  send = function (text) {
+    var t = String(text == null ? '' : text).trim();
+    if (!t) { _sendChecked(text); return; }
+    if (hqBadWordCheck(t).blocked) { hqGuardGuide(); return; }
+    _sendChecked(text);
   };
 
   /* 게스트 라운지로 '내 이름'을 넣고 들어오면 그 이름·역할로 접속 표시 */
@@ -16882,6 +17148,16 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var q = String((inp && inp.value) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
     if (!q) { hqToast('🎯 자문할 내용을 적어 주세요', 'warn'); return; }
     if (inp) inp.value = '';
+    /* 🛡️ 욕설·비방이 담긴 자문은 고문에게 올리지 않는다 */
+    if (hqBadWordCheck(q).blocked) {
+      hqGuardGuide(true);
+      var log0 = document.getElementById('advLog');
+      if (log0) paintPbLogInto(log0, '🛡️ 자문 차단',
+        '욕설·비방이 담긴 말은 자문으로 올리지 않았습니다. 이 방은 <b>초코퀀트 리그</b> 게임장이에요 — '
+        + '$10,000로 시작해 검색기 가상투자 → 은행·회사 설립 → 비서·고문 AI 자문으로 회사를 키우는 게임입니다. '
+        + '방법은 회의실 채팅에 초코가 방금 정리해 드렸어요.', false);
+      return;
+    }
     var list = advHired(), a = list[advSel] || list[0];
     /* 충성심 +1 반영을 먼저 — 나중에 paint 하면 방금 올린 질문·답변이 지워진다 */
     if (a) { staffCare('adv', a.id, 1); try { paintAdvRoom(); } catch (e) {} }
@@ -20314,6 +20590,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
         <input id="vstNoteIn" maxlength="140" placeholder="예: 1위 축하합니다! 사무실 멋지네요 👏">
         <button type="button" data-vnote="1">남기기</button>
       </div>
+      <div class="gb-guard" id="vstGuard" hidden></div>
       <div class="vst-notes" id="vstNotes"></div>
     </div>
   </div>
