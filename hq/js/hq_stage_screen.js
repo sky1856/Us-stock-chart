@@ -1485,7 +1485,7 @@
     var me = String(LIVE.myName || MY_NAME || '게스트').slice(0, 14);
     var dt = deviceTag();
     var role = '사원';
-    try { role = myRoleLabel(); } catch (e) {}
+    try { role = (typeof hqRoleNow === 'function') ? hqRoleNow() : myRoleLabel(); } catch (e) {}
     /* 🔐 회장(개발자)·자동검수 브라우저는 실시간 접속 목록에서도 뺐다 */
     var selfHidden = visitorHidden(me, dt.dev);
     try { if (typeof navigator !== 'undefined' && navigator.webdriver) selfHidden = true; } catch (e) {}
@@ -1710,7 +1710,7 @@
     var row = {
       room: (role === 'battle' || role === 'access_log') ? ACCESS_ROOM : LIVE_ROOM,
       sender: String(sender || LIVE.myName).slice(0, 14),
-      role: role || LIVE.myRole,
+      role: role || (typeof hqRoleNow === 'function' ? hqRoleNow() : LIVE.myRole),
       text: String(text).slice(0, 2000)
     };
     if (img) row.img = String(img);        /* 경량 JPEG dataURL — 대화창에는 안 그리고 스크린·수거용 */
@@ -1733,7 +1733,7 @@
   function liveEmit(text, tag) {
     if (LIVE.state !== 'live' || !LIVE.client) return;
     var isQ = liveAsk(text);
-    liveInsertRow(text, isQ ? 'question' : LIVE.myRole);
+    liveInsertRow(text, isQ ? 'question' : ((typeof hqRoleNow === 'function') ? hqRoleNow() : LIVE.myRole));
     /* 이제 hq-ai(실시간 Gemini)가 바로 답하므로, 예전 '접수했습니다' 1차 안내는 띄우지 않는다 */
   }
 

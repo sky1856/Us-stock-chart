@@ -784,15 +784,78 @@
     return s ? String(s.company || '') : '';
   }
   function hasCompanyRow(nm) { return !!companyOfName(nm); }
-  function secOfCompany(nm) {                    /* AI 시드 회사도 전담 비서가 있다 (이름 해시) */
-    /* 2026-12-01 #35216 '비서는 여자' · #697 — 이름 해시로 **자동 배정**되는 전담 비서는 여성 비서만 쓴다.
-       (예전에는 해시가 남성 비서 칸을 골라 '초코' 회사에 조태강이 나왔다) */
-    var h = 0, s = String(nm || '');
-    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 100000;
-    var pool = secFemalePool();
-    return pool[h % pool.length];
+  /* ══ 🏢 그 회사의 전담 비서 — '실제로 고용한' 비서만 돌려준다 ═══════════════
+     2026-12-01 회장님 지시 #35719 "아직 안 뽑은 회사에 비서가 있으면 안 되는데"
+     · 내 회사        → 내 고용 상태(mySec)만
+     · 서버 공개값     → crew_stats._sec (실제 고용한 비서만 공개된다)
+     · AI 시드/시뮬    → 시뮬 원장(HQ_SIM)의 sec — 실제로 산 비서만 (없으면 미고용)
+     · 그 밖의 실제 유저·게스트 회사 → **미고용(null)**. 이름 해시로 만들지 않는다.
+     (예전에는 이름 해시로 여성 비서 1명을 무조건 배정해, 창업만 하고 비서를 안 뽑은 회사에도
+      비서실·스카우트·회사 상세에 가짜 비서가 떠 있었다) */
+  function simRecOfName(nm) {
+    try {
+      var hit = rankOf(nm);
+      if (hit && hit.r && typeof simRecOf === 'function') {
+        var rec = simRecOf(nm, String((hit.r || {}).note || ''));
+        if (rec) return rec;
+      }
+    } catch (e) {}
+    try { if (typeof hqStaffOf === 'function' && hqStaffOf(nm) && typeof simRecOf === 'function') return simRecOf(nm, ''); } catch (e) {}
+    return null;
   }
-  /* 전담 비서 자동 배정용 여성 비서 풀 — SEC 의 성별 단일 기준(sex === 'f') */
+  function csPubOf(nm) {
+    var r = null;
+    try { var hit = rankOf(nm); if (hit && hit.r) r = hit.r; } catch (e) {}
+    if (!r) { try { var s = hqStaffOf(nm); if (s) r = hqStaffRow(s); } catch (e) {} }
+    var cs = (r && r.crew_stats && typeof r.crew_stats === 'object') ? r.crew_stats : {};
+    return cs || {};
+  }
+  /* 시뮬 표기 '윤세라 S' → SEC 항목 (이름 + 등급 우선, 이름만으로도 찾는다) */
+  function secByLabel(txt) {
+    var t = String(txt || '').replace(/\s+/g, ' ').trim();
+    if (!t) return null;
+    var m = /^(.*?)\s+(B|A|S|SS|US)$/.exec(t), nm0 = m ? m[1] : t, g0 = m ? m[2] : '';
+    var out = null;
+    (SEC || []).forEach(function (x) {
+      if (out || !x || x.nm !== nm0) return;
+      if (g0 && String(x.grade || '') !== g0) return;
+      out = x;
+    });
+    return out;
+  }
+  function advByLabel(txt) {
+    var t = String(txt || '').replace(/\s+/g, ' ').trim();
+    if (!t) return null;
+    var m = /^(.*?)\s+(B|A|S|SS|US)$/.exec(t), nm0 = m ? m[1] : t, g0 = m ? m[2] : '';
+    var out = null;
+    (ADV || []).forEach(function (x) {
+      if (out || !x || x.nm !== nm0) return;
+      if (g0 && String(x.grade || '') !== g0) return;
+      out = x;
+    });
+    return out;
+  }
+  function secOfCompany(nm) {
+    var n = String(nm == null ? '' : nm);
+    if (!n) return null;
+    /* ① 내 회사 — 내가 고용한 비서만 */
+    try { if (n === lbName()) return mySec(); } catch (e) {}
+    /* ② 서버에 공개된 실제 고용 정보 */
+    var pub = csPubOf(n)._sec;
+    if (pub && (pub.id || pub.nm)) {
+      var s = null;
+      try { if (pub.id) s = secInfo(pub.id); } catch (e) {}
+      if (!s) s = secByLabel(pub.nm ? (String(pub.nm) + (pub.grade ? ' ' + pub.grade : '')) : '');
+      if (s) return s;
+    }
+    /* ③ AI 시드/시뮬 — 시뮬 원장에 실제로 산 비서만 */
+    var rec = simRecOfName(n);
+    if (rec) return rec.sec ? secByLabel(rec.sec) : null;
+    /* ④ 그 밖의 실제 유저·게스트 회사 — 미고용 */
+    return null;
+  }
+  /* 전담 비서 자동 배정용 여성 비서 풀 — SEC 의 성별 단일 기준(sex === 'f')
+     · 자동 배정은 이제 쓰지 않는다(위 secOfCompany). '비서는 여자' 기준표를 검증·보고용으로 남긴다. */
   function secFemalePool() {
     var out = (SEC || []).filter(function (x) { return x && x.sex === 'f'; });
     return out.length ? out : (SEC || []);
@@ -880,6 +943,8 @@
       shopSave();
       try { paintSecRoom(); } catch (e) {}
       try { paintShop(); } catch (e) {}
+      /* 🔒 비서가 없으면 비서실도 잠긴다 — 열려 있던 방을 닫는다 */
+      try { if (!mySec() && typeof closeRoomEl === 'function') { var _m = document.getElementById('secModal'); if (_m) closeRoomEl(_m); } } catch (e2) {}
       hqToast('💼 전담 비서 계약 종료', 'warn');
     }, { ok: '계약 종료', warn: true });
   }
@@ -925,10 +990,53 @@
     return '📊 <b>계좌 요약</b> — 현금 ' + hqUSD(shopBalance()) + ' · 예금 ' + hqUSD(b.dep) + ' · 대출 ' + hqUSD(b.loan)
       + ' · 주식 ' + hqUSD(hqInvestVal()) + ' · 총순자산 ' + hqSigned(tot);
   }
+  /* ══ 🔒 비서실·전략실 잠금 표시 (2026-12-01 회장님 지시 #35752) ══════════
+     · 전담 비서(mySec) / 전략 고문(advHired) 이 없으면 메뉴 버튼에 🔒 와 안내 title 을 달고
+       눌렀을 때 openRoom 이 상점 [회사 → 비서·고문] 첫 고용으로 데려간다. */
+  function paintStaffRoomLocks() {
+    var secOn = false, advOn = false;
+    try { secOn = !!mySec(); } catch (e) {}
+    try { advOn = advHired().length > 0; } catch (e) {}
+    markRoomLock('sec', secOn, '🔒 비서실 잠김 — 상점 [🏢 회사 → 💼 비서·고문]에서 전담 비서를 먼저 고용하세요');
+    markRoomLock('adv', advOn, '🔒 전략실 잠김 — 상점 [🏢 회사 → 💼 비서·고문]에서 전략 고문을 먼저 영입하세요');
+  }
+  function markRoomLock(k, on, txt) {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-room-open="' + k + '"]'), function (b) {
+      if (!b || b.tagName !== 'BUTTON') return;
+      var badge = b.querySelector('.rm-lock');
+      if (on) {
+        b.classList.remove('room-lock');
+        b.removeAttribute('aria-disabled');
+        if (badge && badge.parentNode) badge.parentNode.removeChild(badge);
+      } else {
+        b.classList.add('room-lock');
+        b.setAttribute('aria-disabled', 'true');
+        b.setAttribute('title', txt);
+        if (!badge) {
+          badge = document.createElement('i');
+          badge.className = 'rm-lock';
+          badge.textContent = '🔒';
+          badge.setAttribute('aria-hidden', 'true');
+          b.appendChild(badge);
+        }
+      }
+    });
+  }
+  /* 잠긴 방을 눌렀을 때 — 상점 [회사 → 비서·고문]의 해당 고용 섹션으로 바로 스크롤 */
+  function hqStartFirstHire(k) {
+    var id = (k === 'sec') ? 'sh-sec' : 'sh-adv';
+    setTimeout(function () {
+      var el = document.getElementById(id);
+      if (!el) return;
+      try { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {}
+      el.classList.add('hire-flash');
+      setTimeout(function () { try { el.classList.remove('hire-flash'); } catch (e) {} }, 2400);
+    }, 90);
+  }
   function paintSecRoom() {
     var host = document.querySelector('[data-sec-room]');
     if (!host) return;
-    var s = mySec(), st = secState();
+    /* 🔒 2026-12-01 #35752 — 미고용이면 방이 열리지 않으므로(openRoom 잠금) 이 화면은 고용 뒤에만 그려진다. */    var s = mySec(), st = secState();
     if (!s) {
       /* 🧍 비서가 없어도 '내 방'은 보인다 — 빈 비서실에 서 있는 내 캐릭터(대표/사원/회장)와 안내 카드 */
       host.innerHTML =
@@ -970,14 +1078,19 @@
       + '<div class="m5-style" style="margin-top:6px">' + ck5StyleChips('mall') + '</div>'
       + ck5OwnStripHTML(['mall'], '👗 보유 의상·소품')
       + '<p class="m5-note" data-ck5-buff>📈 비서 · 아이템 버프 — 수익 +' + ck5Profit() + '% · 충성 +' + ck5Loyal() + '%</p>'
+      /* 🛍️ 2026-12-01 회장님 지시 #35763·#35774 — 비서몰·비서실 소품은 일반 상점에서 빼고 **이 방 안에서만** 산다 */
+      + '<div class="hq-sec" id="secShopIn">🛍️ 비서실 상점 <em>비서몰 19종 · 비서실 인테리어 — 이 방에서 바로 구매·장착</em></div>'
+      + '<div class="sec-in-shop" data-ck5-shop="mall"></div>'
+      + '<div class="furn-zone-h">🪴 비서실 인테리어 <em>보유 소품이 친분·충성 보너스를 줍니다</em></div>'
+      + (fur ? '<div class="roomfurn-strip">' + fur + '</div>' : '')
+      + '<div data-furn-zone="sec" class="furn-grid"></div>'
       + '<div class="quote-b"><button type="button" class="alt" data-gift-open="sec:' + esc(s.nm) + ':' + esc(s.taste) + '">🎁 선물 주기</button>'
       + '<button type="button" class="alt" data-fit-open="mall:' + (SEC_MALL[0] ? SEC_MALL[0].k : '') + '">✨ 착용해보기</button>'
-      + '<button type="button" class="ghost" data-room-open="shop">🛍️ 비서 전용 몰</button>'
+      + '<button type="button" class="ghost" data-room-scroll="secShopIn">🛍️ 비서몰 · 인테리어 (아래)</button>'
       + '<button type="button" class="ghost" data-sec-replace="1">🔁 비서 교체</button>'
       + '<button type="button" class="ghost" data-sec-fire="1">계약 종료</button></div>'
       + '<div class="hq-sec">🚀 비서 4대 업그레이드 <em>모닝 브리핑 · 위험 알림 · 회의실 요약 참석 · 일정·지시 100% 수행</em></div>'
       + '<div class="sec-up">' + ups + '</div>'
-      + (fur ? '<div class="hq-sec">🪴 비서실 인테리어 <em>보유 소품이 친분·충성 보너스를 줍니다</em></div><div class="roomfurn-strip">' + fur + '</div>' : '')
       + '<div class="hq-sec">💬 ' + esc(s.nm) + '와 대화 <em>제미나이(hq-ai) 실시간 · 성격 반영</em></div>'
       + '<div class="pb-log" id="secLog"></div>'
       + '<div class="pb-q" data-sec-qs></div>'
@@ -988,6 +1101,9 @@
         }).join('') + '</div>' : '');
     var qs = host.querySelector('[data-sec-qs]');
     if (qs) qs.innerHTML = secQs().map(function (q) { return '<button type="button" data-sec-ask="' + q[0] + '">' + q[1] + '</button>'; }).join('');
+    /* 🛍️ 방 안 상품(비서몰·비서실 소품)을 지금 그린 뒤 바로 칠한다 */
+    try { paintCk5Shop(); } catch (e5) {}
+    try { paintRoomFurn(); } catch (e6) {}
     paintPbLogInto(host.querySelector('#secLog'), '', '<b>' + esc(s.nm) + ' ' + esc(s.role) + '</b>입니다. ' + esc(secLine()));
     var t = document.getElementById('secSub'); if (t) t.textContent = s.nm + ' · ' + s.role;
     var tt = document.getElementById('secTitle'); if (tt) tt.textContent = '비서실 · ' + s.nm;
@@ -1227,10 +1343,29 @@
     return cap == null ? 1 : cap;
   }
   function advHired() { return advState().list.map(advInfo).filter(Boolean); }
+  /* 🎯 그 회사의 전략 고문 — '실제로 영입한' 고문만 (2026-12-01 회장님 지시 #35719)
+     · 내 회사 → advHired() · 서버 공개값(_adv) · AI 시드/시뮬 원장(adv) · 실제 유저 미영입 → [] */
   function advOfCompany(nm) {
-    var h = 0, s = String(nm || '');
-    for (var i = 0; i < s.length; i++) h = (h * 37 + s.charCodeAt(i)) % 100000;
-    return [ADV[h % ADV.length], ADV[(h + 5) % ADV.length]].filter(function (v, i, a) { return a.indexOf(v) === i; });
+    var n = String(nm == null ? '' : nm);
+    if (!n) return [];
+    try { if (n === lbName()) return advHired(); } catch (e) {}
+    var out = [], seen = {};
+    var pub = csPubOf(n)._adv;
+    if (pub && typeof pub === 'object') {
+      Object.keys(pub).forEach(function (id) {
+        var a = null; try { a = advInfo(id); } catch (e) {}
+        if (a && !seen[a.id]) { seen[a.id] = 1; out.push(a); }
+      });
+    }
+    if (out.length) return out;
+    var rec = simRecOfName(n);
+    if (rec) {
+      (rec.adv || []).forEach(function (t) {
+        var a = advByLabel(t);
+        if (a && !seen[a.id]) { seen[a.id] = 1; out.push(a); }
+      });
+    }
+    return out;
   }
     var ADV_IMG;
   /* 🌟 5차 — 스페셜(SS)은 sp-adv/sp-sec 실사 누끼를 쓴다 (id 'sp1' → sp-adv-1-…webp) */
@@ -1303,6 +1438,8 @@
       shopSave();
       try { paintAdvRoom(); } catch (e) {}
       try { paintShop(); } catch (e) {}
+      /* 🔒 고문이 한 명도 없으면 전략실도 잠긴다 */
+      try { if (!advHired().length && typeof closeRoomEl === 'function') { var _m2 = document.getElementById('advModal'); if (_m2) closeRoomEl(_m2); } } catch (e2) {}
       hqToast('🎯 ' + a.nm + ' 고문 계약 종료', 'warn');
     }, { ok: '계약 종료', warn: true });
   }
@@ -1373,7 +1510,11 @@
       + '<button type="button" class="alt" data-fit-open="advroom:' + (ROOM_ADV[0] ? ROOM_ADV[0].k : '') + '">✨ 착용해보기</button>'
       + '<button type="button" class="ghost" data-adv-fire="' + a.id + '">계약 종료</button>'
       + '<button type="button" class="ghost" data-room-open="shop">＋ 고문 더 영입 (' + list.length + '/' + advCap() + ')</button></div>'
+      /* 🪴 2026-12-01 회장님 지시 #35763·#35774 — 전략실 소품은 일반 상점이 아니라 **이 방 안에서만** 산다 */
+      + '<div class="hq-sec" id="advShopIn">🛍️ 전략실 상점 <em>전략실 인테리어 4종 — 이 방에서 바로 구매·배치</em></div>'
       + (fur ? '<div class="roomfurn-strip">' + fur + '</div>' : '')
+      + '<div class="furn-zone-h">🪴 전략실 인테리어 <em>고문 수익·충성 버프 · 계약 종료 후에도 남습니다</em></div>'
+      + '<div data-furn-zone="adv" class="furn-grid"></div>'
       + '<div class="hq-sec">🎯 ' + esc(a.nm) + ' 자문 <em>검색기 실측·웹 자료·내 팀 근거 · 제미나이 실시간</em></div>'
       + '<div class="pb-log" id="advLog"></div>'
       + '<div class="pb-q" data-adv-qs></div>'
@@ -1384,6 +1525,7 @@
     var qs = host.querySelector('[data-adv-qs]');
     if (qs) qs.innerHTML = [['team', '👥 팀 구성 진단'], ['risk', '🛡️ 리스크 점검'], ['hire', '🎯 고문 추가 영입 의견'], ['hr', '🧑‍💼 인사 제안']]
       .map(function (q) { return '<button type="button" data-adv-ask="' + q[0] + '">' + q[1] + '</button>'; }).join('');
+    try { paintRoomFurn(); } catch (e6) {}          /* 🪴 전략실 소품 구매 카드 */
     paintPbLogInto(host.querySelector('#advLog'), '', '<b>' + esc(a.nm) + ' ' + esc(a.role) + '</b>입니다. ' + esc(advLine(a)));
     var t = document.getElementById('advSub'); if (t) t.textContent = list.length + '명 재임 · ' + a.nm + ' · 정원 ' + advCap() + '명';
     var tt = document.getElementById('advTitle'); if (tt) tt.textContent = '전략실';
@@ -1901,20 +2043,23 @@
     /* 9차-d (회장님 지시) — 이름 칩을 누르면 전신 실사 + 등급·능력·취향·성격 확대 팝업(🔍).
        · 팝업은 비서실·전략실 카드와 같은 data-ck5zoom 위임 핸들러를 그대로 쓴다. */
     return '<div class="vst-cell vst-crew"><span>💼 전담 비서 <i class="vst-go-i">🔍 칩을 누르면 전신</i></span><b>'
-      + '<span class="furn-chip chip-zoom" data-ck5zoom="sec:' + escAttr(sec.id) + '" role="button" tabindex="0"'
-      + ' title="' + escAttr(sec.nm) + ' 전신 사진 · 등급 · 능력 · 취향 보기">'
-      + esc(sec.nm) + ' · ' + esc(sec.role) + ' · ' + esc(sec.grade) + '급 <i class="chip-z">🔍</i></span>'
+      + (sec
+          ? '<span class="furn-chip chip-zoom" data-ck5zoom="sec:' + escAttr(sec.id) + '" role="button" tabindex="0"'
+            + ' title="' + escAttr(sec.nm) + ' 전신 사진 · 등급 · 능력 · 취향 보기">'
+            + esc(sec.nm) + ' · ' + esc(sec.role) + ' · ' + esc(sec.grade) + '급 <i class="chip-z">🔍</i></span>'
+          : '<span class="furn-none">미고용 · 전담 비서 없음</span>')
       + '</b></div>'
       + '<div class="vst-cell vst-crew"><span>🎯 전략 고문 <i class="vst-go-i">' + adv.length + '명 · 🔍 칩을 누르면 전신</i></span><b>'
-      + adv.map(function (a) {
+      + (adv.length ? adv.map(function (a) {
           return '<span class="furn-chip chip-zoom" data-ck5zoom="adv:' + escAttr(a.id) + '" role="button" tabindex="0"'
             + ' title="' + escAttr(a.nm) + ' 전신 사진 · 등급 · 능력 · 취향 보기">'
             + esc(a.nm) + ' · ' + esc(a.field) + ' · ' + esc(a.grade) + '급 <i class="chip-z">🔍</i></span>';
-        }).join(' ')
+        }).join(' ') : '<span class="furn-none">미고용 · 모신 고문 없음</span>')
       + '</b></div>';
   }
   function scoutSec(victim, conf) {
     var sec = secOfCompany(victim), my = mySec();
+    if (!sec) { hqToast('💼 ' + victim + ' 님의 회사에는 채용된 전담 비서가 없습니다', 'warn'); return; }
     var hitS = rankOf(victim), rrowS = hitS ? hitS.r : (hqStaffOf(victim) ? hqStaffRow(hqStaffOf(victim)) : null);
     var loy = pubSecLoyal(rrowS, sec);                 /* ❤️ 12차 — 상대 비서의 공개 충성심 */
     var mul = staffScoutFeeMul(1.5, loy);              /* 충성심 낮을수록 이적료↓ */
@@ -2277,6 +2422,12 @@ document.addEventListener('click', function (e) {
     if ((el = t.closest('[data-adv-ask]'))) { e.preventDefault(); advAsk(el.getAttribute('data-adv-ask')); return; }
     if ((el = t.closest('[data-adv-send]'))) { e.preventDefault(); advFreeAsk(); return; }
     if ((el = t.closest('[data-roombuy]'))) { e.preventDefault(); roomBuy(el.getAttribute('data-roombuy')); return; }
+    if ((el = t.closest('[data-room-scroll]'))) {     /* 🛍️ 방 안 상점 섹션으로 스크롤 (2026-12-01) */
+      e.preventDefault();
+      var tgt = document.getElementById(el.getAttribute('data-room-scroll'));
+      if (tgt && tgt.scrollIntoView) { try { tgt.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (eR) {} }
+      return;
+    }
     if ((el = t.closest('[data-hr-pay]'))) { e.preventDefault(); hrPay(el.getAttribute('data-hr-pay')); return; }
     if ((el = t.closest('[data-hr-promote]'))) { e.preventDefault(); hrPromote(el.getAttribute('data-hr-promote')); return; }
     if ((el = t.closest('[data-hr-fire]'))) { e.preventDefault(); fireCrew(el.getAttribute('data-hr-fire')); return; }

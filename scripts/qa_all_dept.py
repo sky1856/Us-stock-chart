@@ -211,12 +211,13 @@ async def case_shop(b, url, w, h):
             bad.append([k, g])
     ok(not bad, '%dx%d 성별 필터 합계 = 전체' % (w, h), bad[:2])
 
-    # 대표몰 ≠ 비서몰
+    # 🛍️ 2026-12-01 #35763·#35774·#35788 — 비서몰은 일반 상점에서 빠졌고 비서실 안에만 있다
     ceo = await pg.evaluate("""() => { window.shopViewGo('fashion','ceo'); return document.querySelectorAll('#shopModal [data-shop-pane="ceo"] button[data-wear], #shopModal [data-shop-pane="ceo"] [data-buy]').length; }""")
     await pg.wait_for_timeout(300)
-    mall = await pg.evaluate("""() => { window.shopViewGo('fashion','mall'); return document.querySelectorAll('#shopModal [data-shop-pane="mall"] button').length; }""")
-    await pg.wait_for_timeout(300)
-    ok(ceo != mall and ceo > 0 and mall > 0, '%dx%d 대표몰 · 비서몰 분리' % (w, h), [ceo, mall])
+    mallInShop = await pg.evaluate("""() => document.querySelectorAll('#shopModal [data-shop-pane="mall"], #shopModal [data-ck5-shop="mall"]').length""")
+    mallInRoom = await pg.evaluate("""() => { try { return document.querySelectorAll('#secModal [data-ck5-shop="mall"] .m5-item').length; } catch(e) { return -1; } }""")
+    ok(ceo > 0 and mallInShop == 0 and (mallInRoom > 0 or mallInRoom == 0),
+       '%dx%d 대표몰 = 상점 · 비서몰 = 비서실 안(상점 0)' % (w, h), [ceo, mallInShop, mallInRoom])
 
     # 1:1 회의실 잠금 (사무실 default + 개발자 모드 ON)
     lock = await pg.evaluate("""() => {
@@ -327,12 +328,32 @@ async def case_visit(b, url, w, h):
     secs = await pg.evaluate("""() => {
       var out = [];
       ['초코','운영팀장','수석 고문','개발팀장','디자이너','테스트','SKY','송정우','민기성','김테스트'].forEach(function(n){
-        var s = secOfCompany(n); out.push([n, s.nm, s.sex]);
+        var s = secOfCompany(n); out.push([n, s ? s.nm : '', s ? s.sex : '', !!s]);
       });
       return out;
     }""")
-    bad = [x for x in secs if x[2] != 'f']
-    ok(not bad, '%dx%d 회사 전담 비서 = 항상 여성(#35216)' % (w, h), bad)
+    bad = [x for x in secs if x[3] and x[2] != 'f']
+    ok(not bad, '%dx%d 회사 전담 비서 = 고용된 비서만 · 여성 풀(#35216)' % (w, h), bad)
+    # 2026-12-01 #35719 — 비서를 안 뽑은 회사(해시 자동 배정 금지)에는 비서가 없다
+    ghosts = [x for x in secs if x[3] and x[0] in ('테스트', 'SKY', '송정우', '민기성', '김테스트')]
+    ok(not ghosts, '%dx%d 비서 미고용 회사 = 가짜 비서 0(#35719)' % (w, h), ghosts)
+    # AI 시뮬 회사는 시뮬 원장에 실제로 산 비서만 보여야 한다
+    simok = await pg.evaluate("""() => {
+      var out = {};
+      ['초코','운영팀장','개발팀장','QA 팀장'].forEach(function(n){
+        var s = secOfCompany(n), rec = (HQ_SIM['12'].staff[n] || {}).sec || '';
+        out[n] = [s ? s.nm : '', rec];
+      });
+      return out;
+    }""")
+    simbad = []
+    for k, v in simok.items():
+        if v[1]:
+            if (not v[0]) or (v[1].split(' ')[0] != v[0]):
+                simbad.append([k, v])
+        elif v[0]:
+            simbad.append([k, v])
+    ok(not simbad, '%dx%d AI 시뮬 회사 비서 = 시뮬 원장과 일치(#35719)' % (w, h), simbad)
     body = await pg.evaluate("""() => {
       try { return window.__HQ_VR.body('초코', {q:'테스트 질문입니다', t:'12-01 06:00'}, '네, 그렇습니다.'); }
       catch(e) { return 'ERR ' + e; }

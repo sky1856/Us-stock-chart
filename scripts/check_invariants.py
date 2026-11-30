@@ -590,12 +590,28 @@ def main():
           '#35183·#35189·#35201 — 전부 보이고 배지로 구분 · 보는 사람 성별 우선 정렬')
     check('🗂️ 상점 = 큰 탭 3개(패션·회사·아이템) + 소탭 (가로 스크롤 없음)',
           'var SHOP_TABS = [' in hqs and "k: 'fashion'" in hqs and "k: 'company'" in hqs and "k: 'items'" in hqs
-          and "nm: '대표몰'" in hqs and "nm: '비서몰'" in hqs and "nm: '사무실'" in hqs
+          and "nm: '대표몰'" in hqs and "nm: '사무실'" in hqs
           and "nm: '회의실'" in hqs and "nm: '비서·고문'" in hqs and "nm: '가구·인테리어'" in hqs
           and "nm: '선물'" in hqs and "nm: '서적·기타'" in hqs
           and '#shopModal .shop-views{display:grid; grid-template-columns:repeat(3,minmax(0,1fr))' in hqs
           and 'data-shop-pane="meet"' in html_hq and 'data-shop-tab=' in hqs,
           '#35248·#35257·#35269·#35281·#35286 — 3칸 큰 탭 + 소탭, 390px 한 줄')
+    # 🛍️ 2026-12-01 #35763·#35774·#35788 — 비서몰·비서실 소품·전략실 소품은 일반 상점에서 완전히 빼고
+    # 비서실·전략실 안에서만 산다. 일반 상점에는 위치 안내 카드만 남긴다.
+    check('🛍️ 일반 상점 = 비서몰·비서실/전략실 소품 목록 없음 + 위치 안내 카드만',
+          "nm: '비서몰'" not in hqs
+          and 'data-shop-pane="mall"' not in html_hq
+          and 'data-furn-zone="sec"' not in html_hq and 'data-furn-zone="adv"' not in html_hq
+          and 'class="shop-room-tip"' in html_hq
+          and 'data-ck5-shop="mall"' in hqs and 'data-furn-zone="sec"' in hqs and 'data-furn-zone="adv"' in hqs,
+          '#35763·#35774·#35788 — 상품은 방 안에서만 · 상점은 안내만')
+    check('🔒 비서·고문 미고용 = 비서실·전략실 잠금 + 이름 해시 자동 배정 금지',
+          "if (k === 'sec' || k === 'adv')" in hqs and '🔒 비서실은 잠겨 있습니다' in hqs
+          and '🔒 전략실은 잠겨 있습니다' in hqs
+          and 'function paintStaffRoomLocks()' in hqs
+          and 'h % pool.length' not in hqs and 'ADV[(h + 5) % ADV.length]' not in hqs
+          and '미고용 — 비서실 잠김' in hqs and '미고용 — 고문실 잠김' in hqs,
+          '#35719·#35752 — 실제 고용한 비서·고문만, 미고용 방은 잠금')
     check('👕 상점에서 보유 의상·액세서리·세트 = 눌러서 바로 착용',
           'function shopWearMe(kind, k)' in hqs and 'data-shopwear="fit:' in hqs
           and 'data-shopwear="acc:' in hqs and 'data-shopwear="set:' in hqs

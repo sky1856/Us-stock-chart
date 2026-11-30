@@ -459,7 +459,7 @@
     var secX = hasCo ? secOfCompany(nm) : null, advX = hasCo ? advOfCompany(nm) : [];
     if (title) title.textContent = nm + ' 님의 ' + (hasCo ? '회사 — 스카우트' : '프로필');
     if (sub) sub.textContent = hasCo
-      ? ('👥 AI 팀원 ' + list.length + '명 · 💼 전담 비서 1명 · 🎯 전략 고문 ' + advX.length + '명'
+      ? ('👥 AI 팀원 ' + list.length + '명 · 💼 전담 비서 ' + (secX ? '1명' : '미고용') + ' · 🎯 전략 고문 ' + advX.length + '명'
          + ' · ' + (String(r.office || 'default') === 'garage' ? '단칸방' : officeOf(String(r.office || 'default')).nm))
       : ('🏢 회사 미설립 — 스카우트할 팀원·비서·고문이 없습니다');
     var body = document.getElementById('scBody');

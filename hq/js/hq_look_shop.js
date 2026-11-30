@@ -1049,7 +1049,7 @@
      이름·직함·이니셜을 사이드바·모바일 멤버·라이브 표시에 동시에 반영한다.
      '회장'은 회장 본인(chairPass)만, 게스트는 미창업 '사원' · 창업 후 '대표'. */
   function paintMyIdentity() {
-    var role = myRoleLabel();
+    var role = (typeof hqRoleNow === 'function') ? hqRoleNow() : myRoleLabel();
     var nm = MY_NAME || '나';
     var mono = myInitial();
     var chair = false;

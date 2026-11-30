@@ -16,6 +16,14 @@
 .ck6-vh-vr{border:1px solid rgba(146,190,255,.35);border-radius:8px;padding:3px 7px;margin-left:4px;font-size:9.5px;
   font-weight:800;color:#DCEEFF;background:rgba(20,38,60,.9);cursor:pointer;white-space:nowrap}
 .ck6-vh-vr:hover{border-color:rgba(184,224,255,.75);color:#fff}
+/* 🔒 2026-12-01 — 미고용 회사의 비서실·고문실 칩(잠금) */
+.ck6-vh-vr.lock{color:#7E94A8;background:rgba(18,32,50,.8);border:1px dashed rgba(146,190,255,.24);cursor:default}
+.ck6-vh-vr.lock:hover{border-color:rgba(146,190,255,.24);color:#7E94A8}
+/* 🔒 비서실·전략실 미고용 — 상단 메뉴 자물쇠 배지 */
+.rm-lock{font-style:normal;font-size:8.5px;line-height:1;margin-left:1px;opacity:.95;filter:drop-shadow(0 0 3px rgba(0,0,0,.6))}
+.rm.room-lock,.roommenu .rm.room-lock,.mroom .rm.room-lock{opacity:.66}
+.hire-flash{animation:hireFlash 2.4s ease-out}
+@keyframes hireFlash{0%,55%{box-shadow:0 0 0 2px rgba(246,205,122,.85),0 0 26px rgba(246,205,122,.35);border-radius:12px}100%{box-shadow:none}}
 /* 회의실·비서실·고문실 화면 안의 작은 안내 배지 (#35041·#35049) */
 .vr-note-badge{display:flex;align-items:center;gap:6px;margin:0 0 8px;padding:5px 9px;border-radius:9px;
   font-size:10px;font-weight:700;color:#BFD8EE;background:rgba(16,32,52,.72);border:1px solid rgba(146,190,255,.22)}

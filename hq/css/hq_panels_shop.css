@@ -343,6 +343,34 @@ button:is(.on,[aria-pressed="true"],[aria-selected="true"]):not(.adm-toggle):not
 
 /* ── 🛍️ 초코퀀트 상점(부티크) — 지갑 · 20종 의상 · 요청 ─────────────────── */
 .shop-top{display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin:2px 0 7px}
+/* 📱 2026-12-01 — 상점 상단 한 줄 요약 + 접기(기본 접힘 · 모바일 전용) */
+.shop-sum-b{display:none; font:inherit; font-size:9.5px; font-weight:800; color:#CFE8FF; cursor:pointer; margin-left:auto;
+  background:rgba(99,200,255,.12); border:1px solid rgba(99,200,255,.34); border-radius:999px; padding:4px 9px; white-space:nowrap}
+.shop-fold{display:block; min-width:0}
+.shop-fold[hidden]{display:none !important}
+.shop-room-tip{display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:2px 0 9px; padding:8px 10px; border-radius:11px;
+  font-size:10px; font-weight:700; color:#CFE6FA; background:rgba(99,200,255,.08); border:1px dashed rgba(146,190,255,.34); line-height:1.55}
+.shop-room-tip b{color:#FFE9BE}
+.shop-room-go{font:inherit; font-size:9.5px; font-weight:800; color:#06131F; background:linear-gradient(180deg,#B8E0FF,#6FB2EA);
+  border:0; border-radius:8px; padding:4px 9px; cursor:pointer}
+.shop-room-go:hover{filter:brightness(1.06)}
+.sec-in-shop{margin:4px 0 10px}
+@media (max-width:600px){
+  /* 상단 요약 — 지갑 + 직급(한 줄 말줄임) + 상세 토글만 한 줄로 */
+  #shopModal .shop-top{flex-wrap:nowrap; gap:6px; margin:1px 0 5px; align-items:center}
+  #shopModal .shop-top .shop-adm-b{display:none}
+  #shopModal .shop-tier{flex:1 1 auto; min-width:0; font-size:9.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block; padding:0}
+  #shopModal .shop-tier b{font-size:10px}
+  #shopModal .shop-sum-b{display:inline-flex; flex:0 0 auto; margin-left:0}
+  /* 접힌 상태 — 착용 미리보기는 작은 썸네일 한 줄(86px)로만, 펼치면 큰 단상 그대로 */
+  #shopModal:not(.shop-open) .shop-me{flex-direction:row; align-items:center; gap:9px; padding:7px 9px; margin:0 0 6px; border-radius:12px}
+  #shopModal:not(.shop-open) .shop-me-prev{width:84px; height:84px; flex:0 0 84px; border-radius:10px; max-width:none}
+  #shopModal:not(.shop-open) .shop-me-prev .holo-stage{aspect-ratio:1/1; --hs-x:50%}
+  #shopModal:not(.shop-open) .shop-me-prev .hs-figure{height:96%; bottom:2%; left:50%}
+  #shopModal:not(.shop-open) .shop-me-prev .hs-tag,#shopModal:not(.shop-open) .shop-me-prev .hs-plate{display:none}
+  #shopModal:not(.shop-open) .shop-me-who{order:0}
+  #shopModal:not(.shop-open) .shop-me-who span{display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden}
+}
 /* 🗂️ 카테고리 점프 탭 (P1) — 21,000px 단일 스크롤에서 바로 이동 */
 .shop-cat{flex:0 0 auto; min-height:38px; align-items:center; position:sticky; top:0; z-index:9; display:flex; gap:5px;
   overflow-x:auto; overflow-y:hidden; scrollbar-width:none;

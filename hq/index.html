@@ -7,7 +7,7 @@
 <meta name="description" content="ChoKo QUANT 가상사옥 대회의실 임직원 단체 톡방 — 2026년 11월 28일 제1회 전 직원 전체 회의와 오늘의 작업 타임라인.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23081224'/%3E%3Cpath d='M17 21h17l-6 7H24l-2 4 2 4h4l6 7H17l-5-11z' fill='%23e9f2ff'/%3E%3Cpath d='M41 21h8l-9 22h-8z' fill='%23ff3b5c'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/hq_layout.css?v=20261201e">
-<link rel="stylesheet" href="css/hq_panels_shop.css?v=20261201i">
+<link rel="stylesheet" href="css/hq_panels_shop.css?v=20261201m">
 <link rel="stylesheet" href="css/hq_room_head.css?v=20261201d">
 <link rel="stylesheet" href="css/hq_stage_seats.css?v=20261201">
 <link rel="stylesheet" href="css/hq_gameroom.css?v=20261201b">
@@ -795,11 +795,14 @@
         <span class="shop-wallet">🪙 내 지갑 <b data-wallet>—</b></span>
         <span class="shop-tier" data-tier>내 직급 <b>—</b></span>
         <button class="shop-adm-b" type="button" data-room-open="guest">🛏️ 내 의상 갈아입기</button>
+        <!-- 📱 2026-12-01 회장님 지시 — 모바일에서는 지갑·직급·회사명·착용 미리보기(약 660px)를
+             한 줄 요약 + 접기(기본 접힘)로 줄여 상품 카드가 바로 보이게 한다. 데스크톱은 그대로. -->
+        <button class="shop-sum-b" type="button" data-shop-sum aria-expanded="false" aria-controls="shopFold">▾ 지갑·회사 상세</button>
       </div>
-      <!-- 🛠️ P0-10 (2026-11-30) — 상점 맨 위에 창업 카드를 직접 둔다.
-           미창업 게스트가 상점에 들어오면 가장 먼저 회사명 입력 + 창업 버튼을 본다. -->
-      <div class="company-box shop-co" data-company-box></div>
-      <span class="shop-bd" data-wbreak></span>
+      <div class="shop-fold" id="shopFold">
+        <div class="company-box shop-co" data-company-box></div>
+        <span class="shop-bd" data-wbreak></span>
+      </div>
       <!-- 🗂️ 2026-12-01 #35248·#35257 — 상점 = 큰 탭 3개(패션 · 회사 · 아이템) + 안쪽 소탭.
            가로 스크롤 없이 390px 에서도 세 탭이 한눈에 들어오고, 소탭 화면은 짧고 단정하다. -->
       <nav class="shop-cat shop-views" id="shopCat" aria-label="상점 큰 탭 — 패션 · 회사 · 아이템"></nav>
@@ -866,11 +869,15 @@
       <div data-shop-pane="furn" class="hq-sec" id="sh-furn">🛋️ 인테리어 가구 <em>대표(창업)·관리자 모드만 · 보유 시 효과 적용</em><span class="furn-capd" data-furn-cap></span></div>
       <div data-shop-pane="furn" class="furn-wrap"><div class="furn-guide" aria-label="사무실 등급별 해금 가구와 효과"><b>🔓 해금 · 효과</b><span data-guide-furn>—</span></div>
         <div class="furn-zone-h">🏢 사무실용 <em>팀원 수익·충성 버프</em></div><div data-furn></div>
-        <div class="furn-zone-h">💼 비서실용 <em>비서 친분도 보너스</em></div><div data-furn-zone="sec" class="furn-grid"></div>
-        <div class="furn-zone-h">🎯 전략실용 <em>고문 수익 버프</em></div><div data-furn-zone="adv" class="furn-grid"></div></div>
+        <!-- 🪴 2026-12-01 회장님 지시 #35763·#35774·#35788 — 비서실·전략실 전용 소품은 일반 상점에서 뺀다(안내만) -->
+        <div class="shop-room-tip">🪴 <b>비서실·전략실 전용 소품</b>은 일반 상점이 아니라 <b>그 방 안에서</b> 바로 구매·배치합니다.
+          <button type="button" class="shop-room-go" data-room-open="sec">💼 비서실</button>
+          <button type="button" class="shop-room-go" data-room-open="adv">🎯 전략실</button></div></div>
 
-      <div data-shop-pane="mall" class="hq-sec" id="sh-mall">👗 비서몰 <em>전담 비서 전용 의상·소품 19종 — 대표(내 캐릭터) 옷이 아닙니다 · 착용하면 스타일 배지 + 수익 버프</em></div>
-      <div data-shop-pane="mall" data-ck5-shop="mall"></div>
+      <!-- 👗 2026-12-01 회장님 지시 #35763·#35774·#35788 — 비서몰(비서 의상·소품)은 일반 상점에서 완전히 빼고
+            💼 비서실 안에서만 보이고 구매된다. 일반 상점에는 위치 안내 카드만 남긴다. -->
+      <div data-shop-pane="ceo" class="shop-room-tip">👗 <b>비서몰 · 비서실 소품</b>은 일반 상점이 아니라 <b>💼 비서실</b> 안에서 구매·장착합니다.
+        <button type="button" class="shop-room-go" data-room-open="sec">💼 비서실 열기</button></div>
 
       <div data-shop-pane="ceo" class="hq-sec" id="sh-ceo">👔 대표몰 · 대표 전용 아이템 <em>하이엔드 시계 · 비스포크 수트 · 전용 집무실 — 대표 이상만 구매·장착 (의상·액세서리는 위 👔 대표몰)</em></div>
       <div data-shop-pane="ceo" data-ck5-shop="ceo"></div>
@@ -1202,22 +1209,22 @@
 <script src="js/hq_scan_snapshot.js?v=20261201"></script>
 
 <!-- hq/js 기능 모듈 17개 (로드 순서 고정 — 바꾸면 부팅 순서가 깨진다) --><script src="js/hq_data.js?v=20261201d"></script>
-<script src="js/hq_identity.js?v=20261201"></script>
+<script src="js/hq_identity.js?v=20261201m"></script>
 <script src="js/hq_chat.js?v=20261201"></script>
-<script src="js/hq_chat_ai.js?v=20261201"></script>
-<script src="js/hq_look_shop.js?v=20261201h"></script>
-<script src="js/hq_admin_wallet.js?v=20261201k"></script>
+<script src="js/hq_chat_ai.js?v=20261201m"></script>
+<script src="js/hq_look_shop.js?v=20261201m"></script>
+<script src="js/hq_admin_wallet.js?v=20261201m"></script>
 <script src="js/hq_crew.js?v=20261201"></script>
 <script src="js/hq_bank_office.js?v=20261201"></script>
-<script src="js/hq_race_sim.js?v=20261201f"></script>
-<script src="js/hq_talent_visit.js?v=20261201i"></script>
+<script src="js/hq_race_sim.js?v=20261201m"></script>
+<script src="js/hq_talent_visit.js?v=20261201m"></script>
 <script src="js/hq_guest_lobby.js?v=20261201"></script>
-<script src="js/hq_stage_screen.js?v=20261201e"></script>
-<script src="js/hq_staff_shop.js?v=20261201g"></script>
-<script src="js/hq_quest_ui.js?v=20261201d"></script>
+<script src="js/hq_stage_screen.js?v=20261201m"></script>
+<script src="js/hq_staff_shop.js?v=20261201m"></script>
+<script src="js/hq_quest_ui.js?v=20261201m"></script>
 <script src="js/hq_gameroom_motors.js?v=20261201"></script>
 <script src="js/hq_items_hall.js?v=20261201g"></script>
-<script src="js/hq_meetroom.js?v=20261201f"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261201d"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_meetroom.js?v=20261201f"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261201m"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">
@@ -1604,7 +1611,7 @@
 
 <link rel="stylesheet" href="css/hq_mail.css?v=20261201">
 
-<link rel="stylesheet" href="css/hq_visit_room.css?v=20261201c">
+<link rel="stylesheet" href="css/hq_visit_room.css?v=20261201m">
 
 <!-- ── 🏎️ 초코퀀트 모터스 (전시장 · 시승 · 옵션 · 오토론 · 보험) ───────────── -->
 <div class="hqm" id="motorsModal" aria-hidden="true">

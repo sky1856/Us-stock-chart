@@ -107,11 +107,13 @@
     try { hqBusyNote(true); } catch (e) {}
     var body = {
       message: String(text).slice(0, 1200),
-      roleHint: LIVE.myRole || '사원',
+      /* 🎖️ 2026-12-01 #35733 — 저장된 LIVE.myRole 대신 **지금 계산한 직함**을 보낸다
+         (회장 본인은 '회장' — AI 가 '박지훈 사원님'으로 부르지 않는다) */
+      roleHint: (typeof hqRoleNow === 'function') ? hqRoleNow() : (LIVE.myRole || '사원'),
       /* 🗣️ 호칭 규칙 — 박지훈 회장님만 '회장님', 게스트는 '{이름} {직급}님' */
       guest: !hqChair(),
       userName: String(lbName() || MY_NAME || '게스트').slice(0, 14),
-      userRank: String(hqRankOf()).slice(0, 8),
+      userRank: String((typeof hqRoleNow === 'function') ? hqRoleNow() : hqRankOf()).slice(0, 8),
       history: hqHistory(),
       /* 채용한 AI 팀원·전공 기법 — hq-ai 시스템 컨텍스트에 실제로 반영된다 */
       crew: (window.CKQ_CREW && window.CKQ_CREW.count) ? window.CKQ_CREW : null,
@@ -137,6 +139,7 @@
         var key = hqStaffKey(name);
         var tg = aiTags(r && r.text);
         var txt = tg.text.replace(/\s+/g, ' ').trim();
+        try { if (typeof hqFixCallout === 'function') txt = hqFixCallout(txt); } catch (eF) {}
         tg.agenda.forEach(function (a) { if (!a.owner) a.owner = name; agenda.push(a); });
         if (tg.screen) screen = tg.screen;
         if (key && txt) out.push({ a: key, name: name, x: txt.slice(0, 400) });

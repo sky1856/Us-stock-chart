@@ -866,14 +866,34 @@ function qstRoomReady() {
     Object.keys(HQ_ROOMS).forEach(function (k) { closeRoomEl(hqRoomEl(k)); });
   }
   function openRoom(k, opt) {
-    if (k === 'admin' && !adminMode()) {
-      /* 👑 2026-12-01 #33534 — 이미 PIN 을 통과한 회장 기기(adm-known)는 다시 묻지 않는다 */
+    if (k === 'admin' && !adminMode()) {      /* 👑 2026-12-01 #33534 — 이미 PIN 을 통과한 회장 기기(adm-known)는 다시 묻지 않는다 */
       var known = false;
       try { known = !!admKnownDevice(); } catch (e1) { known = false; }
       if (known) { try { setAdminMode(true); } catch (e2) {} }
       else if (typeof openPinModal === 'function') {
         openPinModal(function () { setAdminMode(true); openRoom('admin'); },
           '🔐 관리자 창 인증 (PIN 4자리)', '🔓 관리자 창 열기');
+        return;
+      }
+    }
+    /* 🔒 2026-12-01 회장님 지시 #35752 — 전담 비서·전략 고문을 아직 안 뽑았으면 그 방은 잠근다.
+       · 비서실 : mySec() 이 없으면 입장 불가 → 상점 [회사 → 비서·고문] 첫 고용으로 바로 안내
+       · 전략실 : advHired() 가 비어 있으면 입장 불가 → 상점 [회사 → 비서·고문] 영입으로 안내
+       (예전에는 빈 방이 그냥 열려 '전담 비서가 없습니다' 안내 카드가 떴다) */
+    if (k === 'sec' || k === 'adv') {
+      var hasStaff = false;
+      try { hasStaff = (k === 'sec') ? !!mySec() : (advHired().length > 0); } catch (eS) { hasStaff = false; }
+      if (!hasStaff) {
+        try {
+          hqToast((k === 'sec'
+            ? '🔒 비서실은 잠겨 있습니다 — 상점 [🏢 회사 → 💼 비서·고문]에서 전담 비서를 먼저 고용해 주세요'
+            : '🔒 전략실은 잠겨 있습니다 — 상점 [🏢 회사 → 💼 비서·고문]에서 전략 고문을 먼저 영입해 주세요'), 'warn');
+        } catch (eT) {}
+        try {
+          openRoom('shop');
+          if (typeof shopViewGo === 'function') shopViewGo('company', 'staff');
+          if (typeof hqStartFirstHire === 'function') hqStartFirstHire(k);
+        } catch (eO) {}
         return;
       }
     }
@@ -911,6 +931,7 @@ function qstRoomReady() {
     try {
       if (k === 'guest') { syncCustomizer(); paintBattles(); try { paintCharisma(); } catch (e) {} }
       if (k === 'shop' || k === 'bank' || k === 'admin') paintShop();
+      if (k === 'shop') { try { shopSumInit(); } catch (e) {} }   /* 📱 상점 상단 요약 — 모바일 기본 접힘 */
       if (k === 'bank') { try { paintBank(); paintBankSub(); } catch (e) {} }
       if (k === 'sec') { try { paintSecRoom(); } catch (e) {} }
       if (k === 'adv') { try { paintAdvRoom(); } catch (e) {} }

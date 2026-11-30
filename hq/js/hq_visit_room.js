@@ -165,9 +165,9 @@
     b += o.meet ? vrBtnHTML(nm, 'meet', '🏛️ 회의실 구경', true, (o.meet.k + ' ' + o.meet.nm) + ' — 대표·비서·고문·팀원이 있는 회의실')
                 : '<span class="vr-lock" title="이 회사는 아직 전용 회의실이 없습니다">🏛️ 회의실 없음</span>';
     b += o.sec ? vrBtnHTML(nm, 'sec', '💎 비서실 구경', true, o.sec.nm + ' · ' + o.sec.role + ' — 비서실')
-               : '<span class="vr-lock" title="전담 비서가 없습니다">💎 비서 없음</span>';
+               : '<span class="vr-lock" title="이 회사는 아직 전담 비서를 채용하지 않았습니다 — 비서실 잠김">🔒 미고용 — 비서실 잠김</span>';
     b += o.adv.length ? vrBtnHTML(nm, 'adv', '🧠 고문실 구경', true, o.adv.map(function (a) { return a.nm; }).join(' · ') + ' — 고문실')
-                      : '<span class="vr-lock" title="전략 고문이 없습니다">🧠 고문 없음</span>';
+                      : '<span class="vr-lock" title="이 회사는 아직 전략 고문을 영입하지 않았습니다 — 고문실 잠김">🔒 미고용 — 고문실 잠김</span>';
     return '<div class="vst-cell main vr-cell"><span>🏛️ 회의실 · 💎 비서실 · 🧠 고문실'
       + ' <i class="vst-go-i">구경하기 · 방문 질문 3회</i></span>'
       + '<b class="vr-btns">' + b + '</b></div>';
@@ -179,7 +179,9 @@
     var out = '';
     if (o.meet) out += '<button type="button" class="ck6-vh-vr" data-vr-open="' + escAttr(nm + '|meet') + '" title="' + escAttr(o.meet.k + ' ' + o.meet.nm + ' 구경') + '">🏛️ 회의실</button>';
     if (o.sec) out += '<button type="button" class="ck6-vh-vr" data-vr-open="' + escAttr(nm + '|sec') + '" title="' + escAttr(o.sec.nm + ' 비서실 구경') + '">💎 비서실</button>';
+    else out += '<span class="ck6-vh-vr lock" title="아직 전담 비서를 채용하지 않았습니다 — 비서실 잠김">🔒 비서실</span>';
     if (o.adv.length) out += '<button type="button" class="ck6-vh-vr" data-vr-open="' + escAttr(nm + '|adv') + '" title="' + escAttr(o.adv.map(function (a) { return a.nm; }).join(' · ') + ' 고문실 구경') + '">🧠 고문실</button>';
+    else out += '<span class="ck6-vh-vr lock" title="아직 전략 고문을 영입하지 않았습니다 — 고문실 잠김">🔒 고문실</span>';
     return out;
   }
 
@@ -197,7 +199,7 @@
   /* ── 화면 그리기 ───────────────────────────────────────────────────────── */
   function vrTabBtn(tab, em, nm, on) {
     return '<button type="button" data-vr-tab="' + tab + '"' + (VR.tab === tab ? ' class="on"' : '')
-      + (on ? '' : ' disabled title="이 회사에는 없습니다"') + '>' + em + ' ' + esc(nm) + '</button>';
+      + (on ? '' : ' disabled title="이 회사에는 없습니다"') + '>' + (on ? em : '🔒') + ' ' + esc(nm) + '</button>';
   }
   function vrPlate(nm, role, me) {
     return '<span class="ct-plate' + (me ? ' me' : '') + '"><b>' + esc(nm) + '</b><i>' + esc(role || '') + '</i></span>';

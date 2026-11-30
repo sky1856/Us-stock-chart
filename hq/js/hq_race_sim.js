@@ -486,15 +486,27 @@
     if (carV > 0) cs._car = carV;
     /* 팀원 몸값 — 시뮬과 같은 식(기본가 × (1 + 0.2×(레벨−1)))으로 계산해 인재가치 기준을 맞춘다 */
     var crewV = simCrewValue(r);
-    var restAsset = hqNum(r.assets) - offFull - furnV - carV;
+    /* 🏢 전용 회의실 — 새 원장(2026-12-01 재생성)은 r.meet 에 실제 구매한 회의실이 들어 있다.
+       · 그 회의실 값은 이미 원장 현금에서 나갔으므로 현금을 또 빼지 않는다(자산 70%만 더한다).
+       · 예전 원장(3·6·9개월)은 r.meet 이 없으므로 종료 현금으로 살 수 있으면 사는 기존 규칙을 쓴다. */
+    var meet = null;
+    if (r.meet) {
+      var mroom = null;
+      try { (MEET_ROOMS || []).forEach(function (x) { if (x.k === r.meet) mroom = x; }); } catch (e) {}
+      meet = { k: String(r.meet), nm: (mroom && mroom.nm) || String(r.meetNm || (r.meet + ' 회의실')),
+               price: mroom ? hqNum(mroom.price) : hqNum(r.meetVal) / 0.7, owned: [String(r.meet)],
+               v: mroom ? sell70(mroom.price) : hqNum(r.meetVal), bought: true };
+    } else {
+      meet = simMeetBuy(r);
+    }
+    var meetV = meet ? hqNum(meet.v) : 0;
+    var restAsset = hqNum(r.assets) - offFull - furnV - carV - (r.meet ? (meetV / 0.7) : 0);
     if (restAsset >= 0 && crewV > restAsset) crewV = restAsset;   /* 시뮬 원장보다 크게 부풀지 않게 */
     if (crewV > 0) cs._crew = Math.round(crewV * 100) / 100;
-    /* 🏢 여유 현금이 있으면 전용 회의실 구매 — 현금에서 빼고 자산(70%)으로 넣는다 */
-    var meet = simMeetBuy(r);
     var bal = hqNum(r.bal);
     if (meet) {
       cs._meet = { k: meet.k, nm: meet.nm, owned: meet.owned, v: meet.v };
-      bal = Math.round((bal - meet.price) * 100) / 100;              /* 구매가는 현금에서 — 자산은 매각가 70% */
+      if (!meet.bought) bal = Math.round((bal - meet.price) * 100) / 100;   /* 예전 원장 — 구매가를 현금에서 */
     }
     /* 📊 총순자산 = 회사방문·순위표·지분 투자와 **같은 기준표**(사무실·회의실 70% · 차량 잔존 · 몸값)로 계산.
        (2026-12-01 #34863·#34880 — 예전에는 시뮬 원장의 사무실 100%·레벨 몸값이 그대로라
@@ -881,6 +893,7 @@ paintShop = function () {
         + (crewCount() ? ' · 👥 ' + crewCount() + '명' : '');
     });
     try { paintCrew(); paintOffice(); paintCompany(); paintBooks(); paintFurn(); } catch (e) {}
+    try { paintStaffRoomLocks(); } catch (e) {}      /* 🔒 비서·고문 미고용이면 비서실·전략실 잠금 표시 */
     try { paintBank(); } catch (e) {}
     try { paintAccessLog(); } catch (e) {}
     try { paintSlots(); } catch (e) {}

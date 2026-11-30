@@ -51,6 +51,30 @@
   function hqRankOf() {
     try { return String(myRoleLabel() || '사원'); } catch (e) { return '사원'; }
   }
+  /* ══ 🎖️ 지금 이 순간의 직함 — 저장값(LIVE.myRole)이 아니라 매번 다시 계산한다 ═════
+     2026-12-01 회장님 제보 #35733 "대회의실 대화방에서 나를 사원으로 인식"
+     · 부팅 직후 LIVE.myRole 은 아직 '사원'이거나, 이름이 서버에서 되살아나기 전 값일 수 있다.
+     · 대화방 전송·접속자 목록·AI 호칭은 이 함수 하나를 본다(회장 본인 = 무조건 '회장'). */
+  function hqRoleNow() {
+    try {
+      if (isChairUser()) return '회장';
+    } catch (e) {}
+    try { if (typeof adminMode === 'function' && adminMode()) return '회장'; } catch (e) {}
+    try { if (typeof admKnownDevice === 'function' && admKnownDevice()) return '회장'; } catch (e) {}
+    try { if (hqChairQuick()) return '회장'; } catch (e) {}
+    try { if (isMeName(lbName())) return '회장'; } catch (e) {}
+    try { if (SHOP && SHOP.company) return '대표'; } catch (e) {}
+    return '사원';
+  }
+  /* 🗣️ AI 답변 속 호칭 보정 — 회장 본인에게 '사원님'이라 부르면 '회장님'으로 바로잡는다 */
+  function hqFixCallout(t) {
+    var s = String(t == null ? '' : t);
+    if (!s) return s;
+    try { if (!hqChair()) return s; } catch (e) { return s; }
+    return s.replace(/박지훈\s*사원님/g, '박지훈 회장님')
+            .replace(/^사원님/g, '회장님')
+            .replace(/([,.!?\n]\s*)사원님/g, '$1회장님');
+  }
   function hqHonorName() {
     if (hqChair()) return '회장님';
     var nm = '';
