@@ -382,8 +382,15 @@ body:not(.mode3d) .chat{padding-bottom:14px}
 .vst-who b{display:block; font-size:14px; color:#EAF4FF; letter-spacing:-.01em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .vst-who span{display:block; font-size:9.5px; color:#A9C0D8}
 .vst-who i{font-style:normal; font-size:8.5px; color:#7BE7B0}
-.vst-x{position:absolute; top:8px; right:8px; width:28px; height:28px; border-radius:9px; font:inherit; font-size:12px;
-  color:#DCEBFA; background:rgba(6,14,24,.72); border:1px solid rgba(146,190,255,.34); cursor:pointer}
+.vst-x{position:absolute; top:6px; right:6px; width:40px; height:40px; border-radius:12px; font:inherit; font-size:15px;
+  color:#DCEBFA; background:rgba(6,14,24,.78); border:1px solid rgba(146,190,255,.48); cursor:pointer;
+  display:flex; align-items:center; justify-content:center; z-index:6}
+.vst-x:hover{background:rgba(99,200,255,.22); color:#fff}
+/* ← 목록으로 — 상세(전체화면)에서 회사 목록으로 돌아가는 확실한 출구 */
+.vst-back{position:absolute; top:6px; left:6px; height:40px; padding:0 12px; border-radius:12px; font:inherit;
+  font-size:11.5px; font-weight:800; color:#EAF6FF; background:rgba(6,14,24,.78); cursor:pointer;
+  border:1px solid rgba(146,190,255,.48); display:inline-flex; align-items:center; gap:5px; z-index:6}
+.vst-back:hover{background:rgba(99,200,255,.22); color:#fff}
 .vst-grid{display:grid; grid-template-columns:repeat(2,1fr); gap:6px; padding:11px 12px 0}
 .vst-cell{padding:7px 9px; border-radius:10px; background:rgba(255,255,255,.04); border:1px solid var(--line); min-width:0}
 .vst-cell span{display:block; font-size:8.5px; color:#8FA6C0}
@@ -660,6 +667,28 @@ body.office-alt .furn-toggle{display:inline-flex}
 .roommenu .rm:hover{color:#fff; background:rgba(99,200,255,.16)}
 .roommenu .rm.on{color:#03121F; background:linear-gradient(180deg,#A8E8FF,#4FB4EC)}
 .mroom{display:none}
+/* ══ 🖲️ 2026-11-30 회장님 지시 — "모든 버튼은 선택시 표가 나야함" ═══════════════
+   ① 누르면 즉시 반응(:active) ② 선택된 버튼은 밝은 링 + 글로우
+   ③ 탭형 버튼은 ✓ 표까지 — 지금 무엇이 켜져 있는지 한눈에 보인다 */
+button, [role="button"]{-webkit-tap-highlight-color:rgba(120,215,255,.18)}
+button:active, [role="button"]:active, .gmbtn:active, .rm:active, .chip:active, .ch:active, .sx:active,
+.nb-look:active, .shop-cat button:active, .hq-mini:active, .seg button:active{
+  transform:translateY(1px) scale(.97); filter:brightness(1.18) saturate(1.12);
+  transition:transform .05s ease, filter .05s ease}
+/* 선택 표 — outline 은 기존 box-shadow(금색 테두리·글로우)를 덮지 않고 위에 링만 얹는다 */
+button:is(.on,[aria-pressed="true"],[aria-selected="true"]):not(.adm-toggle):not(.toast):not(.hqm),
+[role="button"]:is(.on,[aria-pressed="true"]):not(.toast),
+/* 카드형 선택(버튼이 아닌 div 포함) — 상점·모터스·은행·비서/고문·게스트룸·스카우트 */
+.acc-b.on, .acc-c.on, .adv-card.on, .adv-fig.on, .author-chip.on, .ck6-eq-ma.on, .ck6-ins-c.on,
+.ck6-opt-c.on, .ck6-tr.on, .crew-sb.on, .guest.on, .ins-c.on, .iz-tag.on, .look.on, .m5-car.on,
+.m5-chip.on, .m5-facrow.on, .m5-gtab.on, .m5-sw.on, .m5-thumb.on, .m5-try.on, .office-b.on,
+.office-c.cur, .shop-c.on, .slot-r.on, .rs-p.on, .sec-upc.on, .pmc.on, .pmt.on, .pm-draw.on,
+.member.on, .try.on, .ok.on, .no.on, .re.on, .rj.on{
+  outline:2px solid rgba(126,222,255,.95); outline-offset:1px}
+.chip.on::after, .shop-cat button.on::after{
+  content:'✓'; margin-left:3px; font-size:9px; font-weight:900; line-height:1; opacity:.95}
+/* 3D/2D 전환 — 작은 세그먼트라 ✓ 대신 밝은 테두리로 선택을 확실히 */
+.seg button[aria-pressed="true"]{box-shadow:0 0 0 1px rgba(210,245,255,.9), 0 0 12px -3px rgba(120,215,255,.9) !important}
 @media (max-width:1100px){
   /* 좁은 데스크톱·태블릿 — 헤더 버튼을 아이콘만으로 줄여 넘침을 막는다 */
   .roommenu .rm span{display:none}
@@ -677,13 +706,13 @@ body.office-alt .furn-toggle{display:inline-flex}
 .room-title span{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .room-title{min-width:0}
 @media (max-width:900px){
-  .mroom{display:flex; gap:6px; margin-top:7px; overflow-x:auto; scrollbar-width:none}
-  .mroom::-webkit-scrollbar{display:none}
-  .mroom .rm{flex:0 0 auto; display:inline-flex; align-items:center; gap:5px; font:inherit; font-size:10.5px; font-weight:800;
+  /* 🛠️ P1 (2026-11-30) — 366px 안에서 6개가 잘리지 않게 '줄바꿈'으로 전환(가로 스크롤 힌트 없이도 전원 터치 가능) */
+  .mroom{display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; overflow:visible}
+  .mroom .rm{flex:0 1 auto; display:inline-flex; align-items:center; gap:4px; font:inherit; font-size:10px; font-weight:800;
     color:#D3E6F8; background:rgba(99,200,255,.1); border:1px solid rgba(99,200,255,.3); border-radius:999px;
-    padding:5px 10px; cursor:pointer; white-space:nowrap}
-  .mroom .rm em{font-style:normal; font-size:12px}
-  .mroom .rm.on{color:#03121F; background:linear-gradient(180deg,#A8E8FF,#4FB4EC); border-color:transparent}
+    padding:5px 8px; min-height:32px; cursor:pointer; white-space:nowrap}
+  .mroom .rm em{font-style:normal; font-size:11.5px}
+  .mroom .rm.on{color:#03121F; background:linear-gradient(180deg,#A8E8FF,#4FB4EC); border-color:rgba(210,245,255,.9)}
 }
 .sidenav{display:flex; flex-direction:column; gap:4px; margin:0 0 10px}
 .sidenav button{display:flex; align-items:center; gap:8px; width:100%; font:inherit; text-align:left; cursor:pointer;
@@ -749,6 +778,8 @@ body.office-alt .furn-toggle{display:inline-flex}
 .gr-p-h{display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; font-size:9.5px; font-weight:800; color:#CFE8FF; margin-bottom:6px}
 .gr-p-h b{font-size:14px; color:#EAF4FF}
 .gr-p-h i{font-style:normal; font-size:8.6px; color:#8FA6C0; margin-left:auto}
+.gr-rank-note{font-size:8.8px; line-height:1.45; color:#9DB4CE; margin:4px 0 0; overflow-wrap:anywhere}
+.gr-rank-note b{color:#DCEEFF}
 .gr-bar{height:6px; border-radius:999px; background:rgba(255,255,255,.08); overflow:hidden; margin-bottom:5px}
 .gr-bar i{display:block; height:100%; width:0; border-radius:999px;
   background:linear-gradient(90deg,#7FD0F2,#FFE9B4); transition:width .4s cubic-bezier(.2,.9,.3,1)}
@@ -958,6 +989,20 @@ body.office-alt .furn-toggle{display:inline-flex}
 
 /* ── 🛍️ 초코퀀트 상점(부티크) — 지갑 · 20종 의상 · 요청 ─────────────────── */
 .shop-top{display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin:2px 0 7px}
+/* 🗂️ 카테고리 점프 탭 (P1) — 21,000px 단일 스크롤에서 바로 이동 */
+.shop-cat{flex:0 0 auto; min-height:38px; align-items:center; position:sticky; top:0; z-index:9; display:flex; gap:5px;
+  overflow-x:auto; overflow-y:hidden; scrollbar-width:none;
+  margin:-2px -2px 4px; padding:5px 2px; scroll-snap-type:x proximity;
+  background:linear-gradient(180deg, rgba(9,20,34,.985) 68%, rgba(9,20,34,.9));
+  -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);
+  border-bottom:1px solid rgba(146,190,255,.2)}
+.shop-cat::-webkit-scrollbar{display:none}
+.shop-cat button{flex:0 0 auto; display:inline-flex; align-items:center; min-height:28px;
+  font:inherit; font-size:10px; font-weight:800; white-space:nowrap; cursor:pointer;
+  color:#CFE6FA; background:rgba(99,200,255,.08); border:1px solid rgba(146,190,255,.3);
+  border-radius:999px; padding:5px 9px; scroll-snap-align:start}
+.shop-cat button.on{color:#03121F; background:linear-gradient(180deg,#BFF0FF,#54BCEE); border-color:rgba(200,240,255,.95)}
+#shopModal .hq-body .hq-sec[id^="sh-"]{scroll-margin-top:46px}
 .on-debt{color:#FF8A9B !important;font-weight:800} /* 9차 ③ — 음수 현금(부채) 표시 */
 .shop-wallet{display:inline-flex; align-items:center; gap:6px; font-size:10.5px; font-weight:800; color:#FFE7B6;
   background:linear-gradient(90deg, rgba(246,205,122,.17), rgba(246,205,122,.05));
@@ -2980,7 +3025,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
    · .shop-pin    = position:sticky; top:0; z-index:8 인 0px 띠. 높이 0 + 음수 마진이라 레이아웃을 한 픽셀도 밀지 않고,
                     큰 단상이 위로 지나갔을 때만 .on 이 붙어 컴팩트 바(130px)가 미끄러져 내려온다. */
 .shop-fitwrap{display:flex; flex-direction:column; gap:8px; min-width:0}
-.shop-pin{position:sticky; top:0; z-index:8; height:0; margin:-8px 0 0; pointer-events:none}
+.shop-pin{position:sticky; top:44px; z-index:7; height:0; margin:-8px 0 0; pointer-events:none}
 .shop-pin.on{pointer-events:auto}
 .shop-pin-bar{position:relative; display:flex; align-items:center; gap:9px; padding:6px 7px; min-height:130px;
   border-radius:0 0 14px 14px; border:1px solid rgba(169,139,255,.46); border-top:0;
@@ -3399,8 +3444,10 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
 #nameBanner .nb-row{display:flex; flex-direction:column; gap:6px}
 #nameBanner input{flex:1 1 auto; min-width:0; font:inherit; font-size:12px; color:#EAF4FF;
   background:rgba(6,12,22,.9); border:1px solid rgba(146,190,255,.34); border-radius:9px; padding:9px 10px}
-#nameBanner button{font:inherit; font-size:12.5px; font-weight:800; color:#10220A; cursor:pointer;
+/* 🪪 입장하기 버튼만 금색 — 캐릭터 카드까지 금색이면 '전부 선택된 것'처럼 보여 선택 반응이 사라진다 */
+#nameBanner #nameBannerGo{font:inherit; font-size:12.5px; font-weight:800; color:#10220A; cursor:pointer;
   background:linear-gradient(180deg,#FFE7B0,#F0C377); border:0; border-radius:10px; padding:10px 12px}
+#nameBanner #nameBannerGo:active{transform:translateY(1px) scale(.985); filter:brightness(1.1)}
 .nb-looks-h{display:flex; align-items:baseline; gap:6px; font-size:11px; font-weight:800; color:#CFE9FF}
 .nb-looks-h em{font-style:normal; font-size:9.5px; color:#8FA6C0; font-weight:600}
 .nb-looks{display:grid; grid-template-columns:repeat(3,1fr); gap:6px}
@@ -3408,8 +3455,18 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
   background:rgba(255,255,255,.04); border:1px solid rgba(146,190,255,.22); cursor:pointer}
 .nb-look img{width:100%; max-height:74px; object-fit:contain; border-radius:8px}
 .nb-look span{font-size:9px; font-weight:800; color:#BBD6EA; text-align:center; line-height:1.25}
-.nb-look.on{border-color:rgba(255,217,138,.85); background:linear-gradient(180deg,rgba(58,44,14,.85),rgba(24,20,8,.9))}
-.nb-look.on span{color:#FFE9B8}
+.nb-look{transition:border-color .12s, background .12s, box-shadow .12s, transform .08s}
+.nb-look img{opacity:.78; transition:opacity .12s, filter .12s}
+.nb-look:active{transform:translateY(1px) scale(.97); filter:brightness(1.15)}
+/* ✅ 선택된 외형 — 밝은 테두리 + 배경 글로우 + 아래 '✓ 선택됨' 배지 */
+.nb-look.on{border-color:rgba(150,232,255,.98); border-width:2px; padding:5px 3px;
+  background:linear-gradient(180deg,rgba(24,78,110,.96),rgba(9,32,50,.98));
+  box-shadow:0 0 0 3px rgba(110,210,255,.3), 0 0 20px -4px rgba(110,205,255,.95), inset 0 1px 0 rgba(255,255,255,.22)}
+.nb-look.on img{opacity:1; filter:drop-shadow(0 4px 10px rgba(90,200,255,.55))}
+.nb-look.on span{color:#EAF9FF}
+.nb-look.on::after{content:'✓ 선택됨'; margin-top:1px; font-size:8.4px; font-weight:900; line-height:1;
+  color:#03121F; background:linear-gradient(180deg,#BFF0FF,#54BCEE); border-radius:999px; padding:2px 6px}
+.nb-look:not(.on)::after{content:'탭하여 선택'; margin-top:1px; font-size:8px; font-weight:800; color:#7E94AC}
 .nb-err{font-size:10.5px; color:#FF9C86; min-height:13px; line-height:1.35}
 @media (max-width:760px){ #nameBanner{top:50%; bottom:auto; padding:14px 12px} .nb-look img{max-height:64px} }
 
@@ -4259,6 +4316,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
         <div class="gr-promo">
           <div class="gr-p-h">🎖️ 내 직급 <b data-gr="tier">—</b> <i data-gr="pay"></i></div>
           <div class="gr-bar"><i data-gr="bar"></i></div>
+          <div class="gr-rank-note">내 직급은 <b>총수익</b>으로 자동 승진 · 퀴즈 보상·일급은 <b>총수익에 반영되지 않습니다</b> · 🤖 AI 팀원의 같은 이름 직급은 <b>대표가 지정</b>하는 별도 체계입니다</div>
           <span data-gr="next">—</span>
           <div data-gr="lv" style="margin-top:6px">—</div>
         </div>
@@ -4336,7 +4394,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
           <a class="gm-go" href="../?mtab=room" target="_blank" rel="noopener noreferrer">🏢 검색기 · 회의실 가상투자 열기</a></div></div>
         <div class="gm-step"><span class="gm-no">3</span><div>
           <b>③ 승진하고 🏦 은행을 활용합니다</b>
-          <span>운용 손익(주식·코인·AI 팀원)이 오르면 직급이 오르고 일급이 커집니다(사원 → 선임 → 책임 → 수석 → 팀장 → …). <b data-bank-rate>—</b> · <b data-bank-tax>—</b>.</span>
+          <span><b>내 직급</b>은 <b>총수익</b>(주식·코인·AI 팀원의 확정 손익)이 쌓이면 자동으로 오르고 일급이 커집니다(사원 → 선임 → 책임 → 수석 → 팀장 → …). 퀴즈 정답 보상과 일급은 <b>현금에만</b> 더해져 <b>총수익(승진)에는 반영되지 않습니다</b>. <b data-bank-rate>—</b> · <b data-bank-tax>—</b>.</span>
           <button class="gm-go" type="button" data-room-open="bank">🏦 은행 열기</button></div></div>
         <div class="gm-step"><span class="gm-no">4</span><div>
           <b>④ 내 회사를 세우고 키웁니다</b>
@@ -4347,6 +4405,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
           <span>회사를 세우면 <b>비서실</b>과 <b>전략실</b>이 열립니다. 비서는 매일 아침 보고·위험 알림으로, 고문은 자문·인사 제의로 회사를 굴립니다 — 실제로 해 주는 일은 바로 아래 <b>💼 비서 · 🎯 고문이 실제로 해 주는 일</b>에 정리했습니다.</span>
           <button class="gm-go" type="button" data-room-open="sec">💼 비서실</button>
           <button class="gm-go" type="button" data-room-open="adv">🎯 전략실</button></div></div>
+        <!-- 🏢 P1 (2026-11-30) — 창업 후에 열리는 콘텐츠를 5단계 다음에 한 장으로 안내 -->
+        <div class="gm-step gm-after"><span class="gm-no">＋</span><div>
+          <b>🏢 창업 후 열리는 콘텐츠 — 🏎️ 모터스 · 🏢 회사방문 · 💼 비서실 · 🎯 전략실</b>
+          <span>회사를 세우면 상단의 <b>🏎️ 모터스</b>(차량 8종 전시장 · 오토론 · 내 차고), <b>🏢 회사방문</b>(다른 회사 구경 · 📈 지분 5~49% 배당 · 🤝 51% M&A), <b>💼 비서실</b>·<b>🎯 전략실</b>이 함께 열립니다. 창업 전에 잠겨 있는 것은 정상입니다.</span>
+          <button class="gm-go" type="button" data-room-open="motors">🏎️ 모터스</button>
+          <button class="gm-go" type="button" data-room-open="visit">🏢 회사방문</button></div></div>
         <div data-rank-tbl></div>
       </div>
 
@@ -4407,6 +4471,16 @@ body{overscroll-behavior:none; touch-action:manipulation}
            미창업 게스트가 상점에 들어오면 가장 먼저 회사명 입력 + 창업 버튼을 본다. -->
       <div class="company-box shop-co" data-company-box></div>
       <span class="shop-bd" data-wbreak></span>
+      <!-- 🗂️ P1 (2026-11-30) — 상점 카테고리 점프 탭: 21,000px(390) 단일 스크롤을 바로 건너뛴다 -->
+      <nav class="shop-cat" id="shopCat" aria-label="상점 카테고리 바로가기">
+        <button type="button" class="on" data-shop-jump="sh-fit" aria-pressed="true">👕 의상·액세서리</button>
+        <button type="button" data-shop-jump="sh-office" aria-pressed="false">🏛️ 사무실</button>
+        <button type="button" data-shop-jump="sh-crew" aria-pressed="false">👥 AI 팀원</button>
+        <button type="button" data-shop-jump="sh-book" aria-pressed="false">📘 교본·아이템</button>
+        <button type="button" data-shop-jump="sh-gift" aria-pressed="false">🎁 선물·가구</button>
+        <button type="button" data-shop-jump="sh-sec" aria-pressed="false">💼 비서·고문</button>
+        <button type="button" data-shop-jump="sh-mall" aria-pressed="false">🛍️ 비서몰·대표</button>
+      </nav>
       <!-- 👕 2026-11-30 회장님 지시 — 의상·액세서리·세트 구역은 한 덩어리로 묶어,
            그 구역을 스크롤하는 동안만 HOLO FIT-ON 이 맨 위에 붙어 따라오게 한다(sticky). -->
       <div class="shop-fitwrap">
@@ -4428,7 +4502,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
         </div>
       </div>
 
-      <div class="hq-sec">👕 의상 8종 <em>무료 3종 · 구매하면 바로 착용</em></div>
+      <div class="hq-sec" id="sh-fit">👕 의상 8종 <em>무료 3종 · 구매하면 바로 착용</em></div>
       <div class="shop-grid" data-shop-mode="buy" data-shop-sec="fit" role="group" aria-label="🛍️ 초코퀀트 상점 — 의상 8종"></div>
 
       <div class="hq-sec">🕶️ 액세서리 8종 <em>의상과 따로 골라 자유롭게 조합</em></div>
@@ -4438,43 +4512,43 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <div class="shop-grid set-grid" data-shop-mode="buy" data-shop-sec="set" role="group" aria-label="✨ 세트 상품 6종"></div>
       </div><!-- /shop-fitwrap -->
 
-      <div class="hq-sec">🏛️ 사무실 업그레이드 <em>부산 랜드마크 · 카드마다 🗺️ 네이버 지도</em></div>
+      <div class="hq-sec" id="sh-office">🏛️ 사무실 업그레이드 <em>부산 랜드마크 · 카드마다 🗺️ 네이버 지도</em></div>
       <div class="office-wrap"><div class="office-grid" data-office-grid></div></div>
 
-      <div class="hq-sec">👥 AI 팀원 채용 <em>회사 설립 후 · 사무실 정원만큼 · 매일 정산</em><span class="crew-capd" data-crew-cap></span></div>
+      <div class="hq-sec" id="sh-crew">👥 AI 팀원 채용 <em>회사 설립 후 · 사무실 정원만큼 · 매일 정산</em><span class="crew-capd" data-crew-cap></span></div>
       <div class="crew-wrap"><div class="crew-guide" aria-label="사무실 등급별 최대 고용 정원"><b>🗺️ 사무실별 정원</b><span data-guide-office>—</span></div><div data-crew-list></div><div class="crew-hl" data-crew-hl-list></div></div>
 
-      <div class="hq-sec">📘 기법 교본 <em>1권 = 1명 장착 · 팀원 1명당 최대 3개</em></div>
+      <div class="hq-sec" id="sh-book">📘 기법 교본 <em>1권 = 1명 장착 · 팀원 1명당 최대 3개</em></div>
       <div class="book-wrap" data-books></div>
 
-      <div class="hq-sec">🎒 보조 아이템 10종 <em>1개 = 1명 장착 · 팀원 1명당 최대 3개 · 공격형 수익 / 방어형 손실 감면</em></div>
+      <div class="hq-sec" id="sh-item">🎒 보조 아이템 10종 <em>1개 = 1명 장착 · 팀원 1명당 최대 3개 · 공격형 수익 / 방어형 손실 감면</em></div>
       <div class="item-grid" data-items></div>
 
-      <div class="hq-sec">🎁 선물 코너 12종 <em>취향에 맞으면 친분도·충성도 보너스 · PB ☕📚🌿</em></div>
+      <div class="hq-sec" id="sh-gift">🎁 선물 코너 12종 <em>취향에 맞으면 친분도·충성도 보너스 · PB ☕📚🌿</em></div>
       <div class="gift-wrap" data-gift-shop></div>
 
-      <div class="hq-sec">💼 전담 AI 비서 30명 <em>일반 16명(B·A·S) + 🌟 전설 스페셜 8명(SS) + 스페셜 6명(SS) · 회사당 1명</em></div>
+      <div class="hq-sec" id="sh-sec">💼 전담 AI 비서 30명 <em>일반 16명(B·A·S) + 🌟 전설 스페셜 8명(SS) + 스페셜 6명(SS) · 회사당 1명</em></div>
       <div data-sec-shop></div>
 
-      <div class="hq-sec">🎯 최고경력 전략 고문 26명 <em>B 5 · A 5 · S 11 · SS 5 (레전드 10명 중 SS 5) · 고가 영입 · 사무실 정원별</em></div>
+      <div class="hq-sec" id="sh-adv">🎯 최고경력 전략 고문 26명 <em>B 5 · A 5 · S 11 · SS 5 (레전드 10명 중 SS 5) · 고가 영입 · 사무실 정원별</em></div>
       <div data-adv-shop></div>
 
-      <div class="hq-sec">📗 경험치 책 3종 <em>구매 후 내 캐릭터 또는 AI 팀원 1명에게 즉시 적립</em></div>
+      <div class="hq-sec" id="sh-xp">📗 경험치 책 3종 <em>구매 후 내 캐릭터 또는 AI 팀원 1명에게 즉시 적립</em></div>
       <div class="xp-grid" data-xpbooks></div>
 
-      <div class="hq-sec">🛋️ 인테리어 가구 <em>대표(창업)·관리자 모드만 · 보유 시 효과 적용</em><span class="furn-capd" data-furn-cap></span></div>
+      <div class="hq-sec" id="sh-furn">🛋️ 인테리어 가구 <em>대표(창업)·관리자 모드만 · 보유 시 효과 적용</em><span class="furn-capd" data-furn-cap></span></div>
       <div class="furn-wrap"><div class="furn-guide" aria-label="사무실 등급별 해금 가구와 효과"><b>🔓 해금 · 효과</b><span data-guide-furn>—</span></div>
         <div class="furn-zone-h">🏢 사무실용 <em>팀원 수익·충성 버프</em></div><div data-furn></div>
         <div class="furn-zone-h">💼 비서실용 <em>비서 친분도 보너스</em></div><div data-furn-zone="sec" class="furn-grid"></div>
         <div class="furn-zone-h">🎯 전략실용 <em>고문 수익 버프</em></div><div data-furn-zone="adv" class="furn-grid"></div></div>
 
-      <div class="hq-sec">🛍️ 비서 전용 몰 <em>정장 · 원피스 · 시계 · 가방 · 소품 19종(여성 신상 5종 포함) — 착용하면 스타일 배지 + 수익 버프 · ✨ 착용해보기</em></div>
+      <div class="hq-sec" id="sh-mall">🛍️ 비서 전용 몰 <em>정장 · 원피스 · 시계 · 가방 · 소품 19종(여성 신상 5종 포함) — 착용하면 스타일 배지 + 수익 버프 · ✨ 착용해보기</em></div>
       <div data-ck5-shop="mall"></div>
 
-      <div class="hq-sec">👑 대표 전용 아이템 <em>하이엔드 시계 · 비스포크 수트 · 전용 집무실 — 대표 이상만 구매·장착</em></div>
+      <div class="hq-sec" id="sh-ceo">👑 대표 전용 아이템 <em>하이엔드 시계 · 비스포크 수트 · 전용 집무실 — 대표 이상만 구매·장착</em></div>
       <div data-ck5-shop="ceo"></div>
 
-      <div class="hq-sec">🧳 게스트용 개인 아이템 <em>사원 ~ 부사장 직급별 착용·소지 아이템</em></div>
+      <div class="hq-sec" id="sh-guest">🧳 게스트용 개인 아이템 <em>사원 ~ 부사장 직급별 착용·소지 아이템</em></div>
       <div data-ck5-shop="guest"></div>
 
       <div class="shop-req"><div class="shop-req-h">✨ 상점 신상 의상·아이템 요청하기</div><div class="shop-req-row"><input id="sreq" type="text" maxlength="120" autocomplete="off" placeholder="예: 민트색 트렌치코트 · 안경 없는 캐주얼 버전"><button type="button" class="shop-req-b" data-req="sreq">등록</button></div></div>
@@ -5251,7 +5325,8 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       var p = PEOPLE[m.a], me = m.a === 'me';
       var first = !prev || prev.a !== m.a || prev.type === 'divider' || m.photo;
       out += '<div class="msg' + (first ? ' first' : '') + (me ? ' me' : '') + (m.photo ? ' photo' : '')
-        + (m.kind === 'guide' ? ' gcard' : '') + (m.gd ? ' gd' : '') + '" data-tag="' + m.tag + '" data-a="' + m.a + '">';
+        /* 🛡️ P1 (2026-11-30) — data-a/data-tag 는 서버 sender 에서 온다. 속성도 이스케이프(따옴표 탈출 차단) */
+        + (m.kind === 'guide' ? ' gcard' : '') + (m.gd ? ' gd' : '') + '" data-tag="' + escAttr(m.tag) + '" data-a="' + escAttr(m.a) + '">';
       out += me ? '' : (first ? avHTML(p) : '<div class="av" style="visibility:hidden"></div>');
       out += '<div class="body">';
       if (!me && first) out += '<div class="who" style="color:' + p.accent + '">' + esc(p.name) + '</div>';
@@ -6842,6 +6917,44 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     if (pv) pv.setAttribute('tabindex', show ? '0' : '-1');
     Array.prototype.forEach.call(pin.querySelectorAll('button'), function (bt) { bt.tabIndex = show ? 0 : -1; });
   }
+  /* 🗂️ 카테고리 점프 탭 — 누르면 그 구역으로, 스크롤하면 지금 구역이 켜진다 */
+  function shopCatMark(id) {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-shop-jump]'), function (b) {
+      var on = b.getAttribute('data-shop-jump') === id;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function shopCatGo(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    shopCatMark(id);
+    try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    catch (e) { try { el.scrollIntoView(); } catch (x) {} }
+  }
+  document.addEventListener('click', function (e) {
+    var j = e.target.closest ? e.target.closest('[data-shop-jump]') : null;
+    if (!j) return;
+    e.preventDefault();
+    shopCatGo(j.getAttribute('data-shop-jump'));
+  });
+  (function shopCatScout() {
+    var body = document.querySelector('#shopModal .hq-body');
+    if (!body) return;
+    var raf = 0;
+    body.addEventListener('scroll', function () {
+      if (raf) return;
+      raf = requestAnimationFrame(function () {
+        raf = 0;
+        var top = body.getBoundingClientRect().top + 58, cur = null;
+        Array.prototype.forEach.call(document.querySelectorAll('[data-shop-jump]'), function (b) {
+          var t = document.getElementById(b.getAttribute('data-shop-jump'));
+          if (t && t.getBoundingClientRect().top <= top) cur = b.getAttribute('data-shop-jump');
+        });
+        if (cur) shopCatMark(cur);
+      });
+    }, { passive: true });
+  })();
   function shopPinQueue() {
     if (window.__shopPinRAF) return;
     window.__shopPinRAF = requestAnimationFrame(function () {
@@ -8123,11 +8236,11 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   /* 레벨별 직급표 — 이력서·게임 설명서·내 회사 상단이 같은 표를 쓴다 */
   function rankTableHTML(cls) {
     return '<div class="rank-tbl' + (cls ? ' ' + cls : '') + '">'
-      + '<b class="rank-tbl-h">🎖️ 레벨별 직급 해금표</b>'
+      + '<b class="rank-tbl-h">🤖 AI 팀원 레벨별 직급 해금표 <em>내 직급과 다른 체계</em></b>'
       + CREW_RANKS.map(function (r) {
           return '<span class="rank-tbl-c"><i>' + esc(CREW_RANK_RANGE[r]) + '</i>' + esc(r) + '</span>';
         }).join('')
-      + '<em>레벨이 오르면 직급이 <b>해금</b>됩니다 — 자동 승진은 없고, 해금된 직급 중에서 <b>대표가 직접</b> 승진을 지정합니다.</em>'
+      + '<em>🤖 이 표는 <b>AI 팀원</b> 전용입니다 — <b>내 직급</b>(사원~부사장)은 <b>총수익</b>으로 자동 승진하고 퀴즈·일급은 총수익에 들어가지 않습니다. 팀원은 레벨이 오르면 직급이 <b>해금</b>되고 <b>대표가 직접</b> 지정합니다(자동 승진 없음).</em>'
       + '</div>';
   }
   function crewRank(k) {
@@ -8476,6 +8589,9 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
      · 지갑이 줄면 운용도 같이 줄어 파산 나선이 없다 (총순자산 0 이하 → 운용 0)
      · 사무실·팀원·가구를 사면 총순자산이 그대로라 운용도 유지된다(지출이 아니라 자산) */
   var CREW_LEV = { base: 2.6, step: 0.7, max: 6.0 };
+  /* 🛡️ P1 (2026-11-30) — AI 팀원이 하루에 벌어올 수 있는 최대치 = 총순자산의 3%.
+     상한이 없으면 상승일마다 순자산의 10~20%가 새 돈으로 찍혀 3개월에 경제가 무너진다. */
+  var CREW_DAY_CAP = 0.03;
   function crewLevNow() {
     var n = Math.max(1, crewPeople().length);
     return Math.min(CREW_LEV.max, CREW_LEV.base + CREW_LEV.step * (n - 1));
@@ -9189,6 +9305,17 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     pay = Math.round(pay * 100) / 100;
     var fee = crewBonusFee(gross, parts);
     var gain = Math.round((gross - pay - fee) * 100) / 100;
+    /* 🛡️ P1 — 하루 수익 상한(총순자산 3%). 걸리면 팀원별 순수익·경험치도 같은 비율로 줄여
+       화면 숫자와 지갑이 어긋나지 않게 한다. */
+    var capGain = Math.round(Math.max(0, hqTotalNet()) * CREW_DAY_CAP * 100) / 100;
+    var capScale = 1;
+    if (gain > capGain && gain > 0) {
+      capScale = capGain / gain;
+      parts.forEach(function (x) { x.v = Math.round(hqNum(x.v) * capScale * 100) / 100; });
+      gross = Math.round(gross * capScale * 100) / 100;
+      fee = crewBonusFee(gross, parts);
+      gain = Math.min(capGain, Math.round((gross - pay - fee) * 100) / 100);
+    }
     SHOP.prize = Math.round((hqNum(SHOP.prize) + gain) * 100) / 100;
     /* 팀원 개인 누적 수익·경험치 — 한 명 한 명 따로 쌓인다 */
     parts.forEach(function (x) {
@@ -9201,7 +9328,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       }
     });
     SHOP.crewDay = today;
-    SHOP.morning = { day: today, crewGain: gain, gross: gross, crewPay: pay,
+    SHOP.morning = { day: today, crewGain: gain, crewCap: capScale < 1 ? 1 : 0, gross: gross, crewPay: pay,
       crewFee: fee, crewBase: Math.round(base * 100) / 100,
       crewCut: Math.round((base - pay) * 100) / 100, def: def,
       pay: hqNum((SHOP.morning || {}).pay) };
@@ -9263,7 +9390,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       + bankMorningHTML(rep)
       + '<p class="mr-foot">' + (SHOP.company
         ? '오늘도 팀원들과 좋은 하루 되세요 — 🏢 내 사무실에서 인사·보상을 관리할 수 있습니다.'
-        : '직급이 오를수록 일급이 커집니다 — 퀴즈·팀원·수익으로 총수익을 올려 승진하세요.') + '</p>';
+        : '직급이 오를수록 일급이 커집니다 — 승진은 <b>총수익</b>(주식·코인·AI 팀원의 확정 손익)으로만 오르고, 퀴즈 보상·일급은 총수익에 들어가지 않습니다.') + '</p>';
     m.classList.add('open');
     m.setAttribute('aria-hidden', 'false');
   }
@@ -9425,7 +9552,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     if (adminMode()) return false;                        /* 👑 관리자 모드 — 파산 면제 */
     if (bank().exempt) return false;
     if (hqTotalNet() <= BANK_RUIN) {
-      /* 🚑 4차 — 파산 긴급 안전망이 있으면 청산 대신 1회 회생 (대출 30% 탕감 + 지원금 4,500) */
+      /* 🚑 4차 — 파산 긴급 안전망이 있으면 청산 대신 1회 회생 (대출 30% 탕감 + 지원금 1,500) */
       try { if (insRuinShield()) return false; } catch (e) {}
       return true;
     }
@@ -10339,7 +10466,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     { q: '이 앱의 공포·탐욕 지수는 어디서 오나요?', a: ['CNN 공포·탐욕 지수', '네이버 검색량', '거래소 공지', '배당 공시'], k: 0,
       why: 'CNN이 발표하는 공포·탐욕 수치를 그대로 받아 옵니다.' },
     { q: '이 앱 순위표의 순위 기준은 무엇인가요?', a: ['총순자산(현금+예금−대출+자산)', '현금만', '매매 횟수', '레벨'], k: 0,
-      why: '지갑 현금만이 아니라 서울 자산까지 합친 총순자산으로 겨룹니다.' },
+      why: '지갑 현금만이 아니라 예금·주식평가·보유자산까지 합친 총순자산으로 겨룹니다.' },
     { q: 'VIX 지수는 무엇으로 불리나요?', a: ['공포 지수', '탐욕 지수', '환율 지수', '배당 지수'], k: 0,
       why: 'VIX는 S&P500 옵션 기반 변동성 지수로 공포 지수라 불립니다.' },
     { q: '미국 10년물 국채금리가 급등하면 주식에는?', a: ['밸류에이션 부담이 커진다', '항상 좋다', '아무 영향이 없다', '배당이 두 배'], k: 0,
@@ -10709,6 +10836,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     });
   }
   function lbWipeRun(kind) {
+    if (!shopIsAdmin()) { hqToast('👑 관리자 모드에서만 순위표를 정리할 수 있습니다', 'warn'); return; }
     if (typeof SB_URL === 'undefined') { hqToast('서버 주소가 없습니다', 'warn'); return; }
     var chain;
     if (kind === 'restore') {
@@ -10745,6 +10873,8 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var b = e.target.closest('[data-lb-wipe]');
     if (!b) return;
     e.preventDefault(); e.stopPropagation();
+    /* 🛡️ P1 (2026-11-30) — 순위표 삭제·복구도 관리자 재확인 */
+    if (!shopIsAdmin()) { hqToast('👑 관리자 모드에서만 순위표를 정리할 수 있습니다', 'warn'); return; }
     var kind = b.getAttribute('data-lb-wipe');
     if (b.getAttribute('data-armed') === '1') {
       b.removeAttribute('data-armed');
@@ -10887,6 +11017,8 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var b = e.target.closest('[data-race-reset]');
     if (!b) return;
     e.preventDefault(); e.stopPropagation();
+    /* 🛡️ P1 (2026-11-30) — 서버·지갑을 지우는 버튼은 실행 직전에 관리자임을 다시 확인한다 */
+    if (!shopIsAdmin()) { hqToast('👑 관리자 모드에서만 대회를 초기화할 수 있습니다', 'warn'); return; }
     if (b.getAttribute('data-armed') === '1') {
       b.removeAttribute('data-armed'); b.classList.remove('on');
       raceResetNow();
@@ -11101,6 +11233,8 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       + '<div class="adm-row"><button class="adm-b1 gold" type="button" data-sim-run="1">🧪 선택한 임직원 시뮬레이션 반영</button></div>';
   }
   function runAdmSim() {
+    /* 🛡️ P1 (2026-11-30) — 시뮬 결과를 서버 순위표에 쓰는 버튼도 관리자 재확인 */
+    if (!shopIsAdmin()) { hqToast('👑 관리자 모드에서만 시뮬레이션을 반영할 수 있습니다', 'warn'); return; }
     if (typeof SB_URL === 'undefined') { hqToast('서버 주소가 없습니다', 'warn'); return; }
     var months = hqNum(ADM_SIM.months) || 3;
     var names = HQ_SIM_ORDER.filter(simPicked);
@@ -11507,6 +11641,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     if (!m) return;
     m.classList.remove('open');
     m.setAttribute('aria-hidden', 'true');
+    try { hqSyncHist(); } catch (e) {}
   }
   function visitNote() {
     var el = document.getElementById('vstNoteIn');
@@ -12452,14 +12587,18 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   }
   function unequipBook(k, b) { setBooks(k, booksOf(k).filter(function (x) { return x !== b; })); }
   /* 교본별 능력 보너스 설명 — 이력서 팝업에 그대로 보여 준다 */
+  /* 🛠️ P1 (2026-11-30) — 설명을 실제 계산(crewBookTilt × crewCapture)과 일치시켰다.
+     · 추세 교본 = 운용 폭 +4%(상승일·하락일 모두 확대) · 방어 교본 = −6%(양방향 축소)
+     · 공포·탐욕 교본 = 공포 30↓ +3% / 탐욕 70↑ −2% · 약세장(200일선 아래)에서는 틸트가 절반 */
   var BOOK_EFF = {
-    ma: '상승일 운용 +18% · 하락일 −10%', ichimoku: '상승일 운용 +18% · 하락일 −10%',
-    volume: '상승일 운용 +22% · 하락일 −8%', vcp: '상승일 운용 +22% · 하락일 −8%', wb: '상승일 운용 +22% · 하락일 −8%',
-    elliott: '상승일 운용 +25% · 하락일 −5%', rsi: '상승일 운용 +25% · 하락일 −5%',
-    atr: '하락일 손실 −45% · 상승일 +8%', kelly: '하락일 손실 −45% · 상승일 +8%',
-    fg: '극단 공포 하락일 역발상 매수 · 상승일 +10%'
+    ma: '운용 폭 +4% (상승·하락 모두 확대 · 약세장 +2%)', ichimoku: '운용 폭 +4% (상승·하락 모두 확대 · 약세장 +2%)',
+    volume: '운용 폭 +4% (상승·하락 모두 확대 · 약세장 +2%)', vcp: '운용 폭 +4% (상승·하락 모두 확대 · 약세장 +2%)',
+    wb: '운용 폭 +4% (상승·하락 모두 확대 · 약세장 +2%)',
+    elliott: '운용 폭 +4% (상승·하락 모두 확대 · 약세장 +2%)', rsi: '운용 폭 +4% (상승·하락 모두 확대 · 약세장 +2%)',
+    atr: '운용 폭 −6% (손실·이익 모두 축소 · 약세장 −3%)', kelly: '운용 폭 −6% (손실·이익 모두 축소 · 약세장 −3%)',
+    fg: '공포 30 이하 +3% · 탐욕 70 이상 −2% (그 사이 0 · 약세장 절반)'
   };
-  function bookEffOf(b) { return BOOK_EFF[b] || '운용 효율 +15%'; }
+  function bookEffOf(b) { return BOOK_EFF[b] || '운용 폭 +4% (상승·하락 모두 확대 · 약세장 +2%)'; }
   /* 장착 교본을 바꾼 직후 — 이력서·내 회사·상점·게스트룸을 한 번에 다시 그리고 서버에도 알린다 */
   function afterBookChange(k) {
     try { paintShop(); } catch (e) {}
@@ -13049,6 +13188,14 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var vrow = e.target.closest('[data-visit]');
     if (vrow && !e.target.closest('[data-lb] ~ *')) { e.preventDefault(); openVisit(vrow.getAttribute('data-visit')); return; }
     if (e.target.closest('#vstClose')) { closeVisit(); return; }
+    if (e.target.closest('#vstBack')) {
+      e.preventDefault();
+      closeVisit();
+      /* 상세를 순위표에서 바로 열었으면, 돌아갈 곳은 회사 목록(회사방문 창)이다 */
+      var vm = document.getElementById('visitModal');
+      if (vm && !vm.classList.contains('open')) openRoom('visit');
+      return;
+    }
     if (e.target.closest('[data-vnote]')) { e.preventDefault(); visitNote(); return; }
     var bt = e.target.closest('[data-battle]');
     if (bt) { e.preventDefault(); battleSend(bt.getAttribute('data-battle')); return; }
@@ -16504,7 +16651,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     } else {
       out.push('파산 기준 총순자산 ' + hqUSD(BANK_RUIN) + ' · 지금 ' + hqSigned(hqTotalNet()));
       out.push('가입 후 7일 유예 · 1회 발동 · 90일 쿨다운');
-      out.push('보장 — 대출 30% 탕감(최대 $5,000) + 회생 지원금 $4,500 + 청산 없음');
+      out.push('보장 — 대출 30% 탕감(최대 $5,000) + 회생 지원금 ' + hqUSD(INS_RUIN_PAY) + ' + 청산 없음');
     }
     return out;
   }
@@ -16638,24 +16785,26 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     }
     return msgs;
   }
-  /* 파산 안전망 — 파산 판정 직전 1회 개입 */
+  /* 파산 안전망 — 파산 판정 직전 1회 개입
+     · 🛠️ P1 (2026-11-30) 지원금은 이 상수 하나로만 쓴다 — 계산·토스트·이력·보장 문구가 갈라지지 않게. */
+  var INS_RUIN_PAY = 1500;
   function insRuinShield() {
     var a = insActiveOf('ruin');
     if (!a) return false;
     if (ck4DaysFrom(a.s) < 7) return false;                  /* 가입 후 7일 유예 */
     var b = bank(), cut = ck4Round(Math.min(5000, b.loan * 0.3));
     b.loan = ck4Round(Math.max(0, b.loan - cut));
-    SHOP.cashAdj = ck4Round(hqNum(SHOP.cashAdj) + 1500);      /* 회생 지원금 3,000 → 4,500 */
+    SHOP.cashAdj = ck4Round(hqNum(SHOP.cashAdj) + INS_RUIN_PAY);   /* 회생 지원금 — 실제 지급액과 같은 상수 */
     var st = insState();
     st.hist = ck4Arr(st, 'hist').concat([{ day: ck4Today(), k: 'ruin', base: 0,
-      pay: ck4Round(cut + 1500), note: '파산 안전망 발동 — 대출 30% 탕감 ' + hqUSD(cut) + ' · 지원금 +' + hqUSD(1500) }]).slice(-12);
+      pay: ck4Round(cut + INS_RUIN_PAY), note: '파산 안전망 발동 — 대출 30% 탕감 ' + hqUSD(cut) + ' · 지원금 +' + hqUSD(INS_RUIN_PAY) }]).slice(-12);
     st.act = st.act.filter(function (x) { return x.id !== a.id; });
     st.cd.ruin = ck4Add(90);
     shopSave();
     try { paintBank(); } catch (e) {}
     try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
     setTimeout(function () {
-      try { hqToast('🚑 파산 안전망 발동 — 청산 없이 회사를 지켰습니다. 대출 ' + hqUSD(cut) + ' 탕감 · 지원금 ' + hqUSD(4500), 'ok'); } catch (e) {}
+      try { hqToast('🚑 파산 안전망 발동 — 청산 없이 회사를 지켰습니다. 대출 ' + hqUSD(cut) + ' 탕감 · 지원금 ' + hqUSD(INS_RUIN_PAY), 'ok'); } catch (e) {}
     }, 400);
     return true;
   }
@@ -16730,7 +16879,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
           '<div class="quote-l"><span>보전율 50%</span><b>최대 ' + hqUSD(q.cap) + ' 회수</b></div>' : '')
       + (q.kind === 'rate' ? '<div class="quote-l"><span>보장 한도</span><b>이자 10일치 ' + hqUSD(q.cap) + '</b></div>' : '')
       + (q.kind === 'team' ? '<div class="quote-l"><span>보장</span><b>성과금 50% 대납 · 최대 $300</b></div>' : '')
-      + (q.kind === 'ruin' ? '<div class="quote-l"><span>보장</span><b>대출 30% 탕감 + 지원금 $4,500</b></div>' : '')
+      + (q.kind === 'ruin' ? '<div class="quote-l"><span>보장</span><b>대출 30% 탕감 + 지원금 ' + hqUSD(INS_RUIN_PAY) + '</b></div>' : '');
       + '<div class="quote-l"><span>본전 조건</span><b>' + be + '</b></div>'
       + '<ul class="quote-why">' + q.why.map(function (w) { return '<li>· ' + esc(w) + '</li>'; }).join('') + '</ul>'
       + (q.warn.length ? '<ul class="quote-why">' + q.warn.map(function (w) { return '<li style="color:#FFB4B4">⚠ ' + esc(w) + '</li>'; }).join('') + '</ul>' : '')
@@ -18227,6 +18376,8 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     try { out = hqCrewStats(); } catch (e) { out = {}; }
     var o = ck4Obj('poachIn');
     if ((o.log || []).length) out._poach = o.log.slice(-8);
+    /* 📈 지분 총합 상한(100%)을 모두가 함께 지키도록 내 지분율을 공개한다 */
+    try { out._eq = ck6EqPub(); } catch (e) {}
     try { out._garage = garagePub(); } catch (e) {}   /* 5차 — 회사 방문 게스트가 대표 차고를 구경 */
     /* ❤️ 12차 — 전담 비서·전략 고문의 충성심도 공개한다.
        스카우트 창은 이 값을 그대로 읽어 게이지·이직 유력 배지·이적료·성사율을 계산한다. */
@@ -18597,6 +18748,40 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       b.classList.toggle('on', on);
     });
   }
+  /* ══ 📱 P1 (2026-11-30) — 뒤로가기 = 열린 창 닫기 ══════════════════════════
+     · 창을 처음 열 때 history 에 한 칸 쌓고, 뒤로가기(popstate)에서 창을 닫는다.
+     · 창을 ✕/ESC 로 닫으면 그 칸을 history.back() 으로 되돌려, 뒤로가기 한 번에
+       사이트를 떠나던 문제(about:blank 이탈)를 없앤다. */
+  var HQ_HIST = { armed: false, popping: false };
+  function hqRoomOpenCount() {
+    var n = 0;
+    Object.keys(HQ_ROOMS).forEach(function (k) {
+      var el = hqRoomEl(k);
+      if (el && el.classList.contains('open')) n++;
+    });
+    return n;
+  }
+  function hqSyncHist() {
+    if (HQ_HIST.popping) return;
+    var open = hqRoomOpenCount() > 0;
+    if (open && !HQ_HIST.armed) {
+      HQ_HIST.armed = true;
+      try { history.pushState({ hqRoom: 1 }, ''); } catch (e) {}
+    } else if (!open && HQ_HIST.armed) {
+      HQ_HIST.armed = false;
+      try { history.back(); } catch (e) {}
+    }
+  }
+  window.addEventListener('popstate', function () {
+    if (!HQ_HIST.armed) return;
+    HQ_HIST.armed = false;
+    HQ_HIST.popping = true;
+    try { closeAllRooms(); } catch (e) {}
+    try { if (typeof closeConfirm === 'function') closeConfirm(false); } catch (e) {}
+    try { if (typeof closeVisit === 'function') closeVisit(); } catch (e) {}
+    try { if (typeof setSide === 'function') setSide(false); } catch (e) {}
+    HQ_HIST.popping = false;
+  });
   function closeRoomEl(el) {
     if (!el) return;
     if (!el.classList.contains('open')) return;
@@ -18604,6 +18789,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     el.setAttribute('aria-hidden', 'true');
     if (el.id === 'shopModal') { try { shopTryReset(); } catch (e) {} }
     syncRoomBtns();
+    try { hqSyncHist(); } catch (e) {}
   }
   function closeAllRooms() {
     Object.keys(HQ_ROOMS).forEach(function (k) { closeRoomEl(hqRoomEl(k)); });
@@ -18646,6 +18832,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     if (k === 'shop') { try { shopPinSync(); } catch (e) {} }   /* 🔒 상점을 열면 컴팩트 바는 숨김 */
     var sheet = el.querySelector('.hqsheet');
     if (sheet) { try { sheet.focus(); } catch (e) {} }
+    try { hqSyncHist(); } catch (e) {}
   }
   document.addEventListener('click', function (e) {
     var op = e.target.closest('[data-room-open]');
@@ -19230,6 +19417,11 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     { nm: '패밀리', disc: 0.10, note: '차량가 10% 할인 + 컬러·풀옵션 무료 + 보험 20% 할인' }
   ];
   var CAR_APR = [0.070, 0.064, 0.058, 0.052];      /* PB 친분도 0~3단계 오토론 연 6~7% */
+  /* 🛠️ P1 (2026-11-30) — 은행 금리는 전부 %/일인데 오토론만 '연 %'여서 비교가 어려웠다 → 두 단위 병기 */
+  function carAprText() {
+    var a = carApr();
+    return '연 ' + (a * 100).toFixed(1) + '% (일 ' + (a / 365 * 100).toFixed(4) + '%)';
+  }
   function carInfo(id) { for (var i = 0; i < CARS.length; i++) if (CARS[i].id === id) return CARS[i]; return null; }
   function carColor(k) { for (var i = 0; i < CAR_COLORS.length; i++) if (CAR_COLORS[i].k === k) return CAR_COLORS[i]; return null; }
   function carTrim(k) { for (var i = 0; i < CAR_TRIMS.length; i++) if (CAR_TRIMS[i].k === k) return CAR_TRIMS[i]; return null; }
@@ -19589,7 +19781,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       + '<div class="m5-sec" style="margin-top:10px">💳 결제 — 현금 / 🏦 VIP룸 오토론<em>현금 부족 시 은행 한도·PB 우대 금리 연동</em></div>'
       + '<div class="m5-opts">'
       + '<button type="button" class="m5-chip' + (o.cfg.pay === 'cash' ? ' on' : '') + '" data-motor-pay="cash">💵 현금 결제</button>'
-      + '<button type="button" class="m5-chip' + (o.cfg.pay === 'loan' ? ' on' : '') + '" data-motor-pay="loan">🏦 오토론 (연 ' + (carApr() * 100).toFixed(1) + '%)</button>'
+      + '<button type="button" class="m5-chip' + (o.cfg.pay === 'loan' ? ' on' : '') + '" data-motor-pay="loan">🏦 오토론 (' + carAprText() + ')</button>'
       + '</div>'
       + (o.cfg.pay === 'loan' ? '<div class="m5-opts" style="margin-top:5px">' + monthsHTML + '</div>' : '')
       + '<div class="m5-lines">'
@@ -19755,13 +19947,19 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var s = String(q || ''), bal = shopBalance(), t = dealerTierIdx();
     var aff = CARS.filter(function (c) { return c.price <= bal + carLoanRoom(); }).slice(-2);
     if (/추천|골라|어떤 ?차|예산/.test(s)) {
-      if (!aff.length) return '지금 예산에서는 car-1 (국산 프리미엄 세단, ' + hqUSD(18000) + ')부터 시작하시죠. 오토론을 쓰면 한도 ' + hqUSD(carLoanRoom()) + '까지 더 열립니다.';
+      if (!aff.length) {
+        /* 🛠️ P1 (2026-11-30) — car-1 가격은 차량표에서 읽는다(하드코딩 $18,000 = 실제의 3.6배였음) */
+        var c1 = null;
+        for (var i = 0; i < CARS.length; i++) if (CARS[i].id === 'car-1') { c1 = CARS[i]; break; }
+        return '지금 예산에서는 car-1 (' + ((c1 && c1.nm) || '국산 프리미엄 세단') + ', '
+          + hqUSD(c1 ? c1.price : 5000) + ')부터 시작하시죠. 오토론을 쓰면 한도 ' + hqUSD(carLoanRoom()) + '까지 더 열립니다.';
+      }
       return '예산 ' + hqUSD(bal) + ' + 오토론 한도 ' + hqUSD(carLoanRoom()) + ' 기준으로는 ' + aff.map(function (c) { return c.nm + '(' + hqUSD(c.price) + ')'; }).join(', ') + '를 권합니다. 용도가 도심이면 전기 GT, 접대면 럭셔리 세단입니다.';
     }
     if (/빠른|속도|스펙|퍼포먼스/.test(s)) return '0-100 기준 1위는 한정판 하이퍼 로드스터 2.2초, 2위 V12 하이퍼카 2.6초입니다. 시그니처 트림을 고르면 0.15초 더 당겨집니다.';
     if (/오토론|할부|대출|금리/.test(s)) {
       var need = Math.max(0, carQuote().total - bal);
-      return 'PB 친분도 ' + pbRelLv() + '단계 → 오토론 연 ' + (carApr() * 100).toFixed(1) + '% · 은행 남은 한도 ' + hqUSD(carLoanRoom()) + '. 지금 견적 기준 필요 금액은 ' + hqUSD(need) + ', ' + motorsState().cfg.months + '개월이면 월 ' + hqUSD(carMonthly(need, motorsState().cfg.months)) + '입니다.';
+      return 'PB 친분도 ' + pbRelLv() + '단계 → 오토론 ' + carAprText() + ' · 은행 남은 한도 ' + hqUSD(carLoanRoom()) + '. 지금 견적 기준 필요 금액은 ' + hqUSD(need) + ', ' + motorsState().cfg.months + '개월이면 월 ' + hqUSD(carMonthly(need, motorsState().cfg.months)) + '입니다.';
     }
     if (/보험/.test(s)) {
       var qq = carQuote();
@@ -20957,6 +21155,28 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     return (e && hqNum(e.pct) > 0) ? e : null;
   }
   function ck6EqPct(name) { var e = ck6Eq(name); return e ? hqNum(e.pct) : 0; }
+  /* 📈 P1 (2026-11-30) — 회사별 지분 총합 100% 상한.
+     · 내 지분은 이 브라우저 지갑(SHOP.equity), 다른 참여자 지분은 서버 순위표 crew_stats._eq(공개값)로 센다.
+     · 서버에 지분 컬럼이 없어도, 이미 공개 중인 crew_stats(jsonb)에 작은 키 하나를 더해 총합을 맞춘다. */
+  function ck6EqPub() {
+    var m = ck6EqMap(), out = {};
+    Object.keys(m).forEach(function (n) {
+      var p = hqNum(m[n] && m[n].pct);
+      if (p > 0) out[n] = Math.round(p * 100) / 100;
+    });
+    return out;
+  }
+  function ck6HeldAll(name) {
+    var me = lbName(), tot = ck6EqPct(name);
+    try {
+      (LB.rows || []).forEach(function (r) {
+        if (!r || String(r.name) === me) return;
+        var eq = r.crew_stats && r.crew_stats._eq;
+        if (eq && typeof eq === 'object') tot += hqNum(eq[String(name)]);
+      });
+    } catch (e) {}
+    return Math.round(tot * 100) / 100;
+  }
   function ck6CompanyDayIncome(name) {
     var r = ck6RowOf(name);
     var val = ck6Valuation(r || name);
@@ -21000,6 +21220,13 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var cur = ck6EqPct(name), add = hqNum(pct);
     if (!(add > 0)) return;
     if (cur + add > 100) { hqToast('지분은 100%까지입니다 — 현재 ' + cur + '% · 요청 ' + add + '%', 'warn'); return; }
+    /* 🛡️ P1 — 회사 하나의 지분은 나 + 다른 참여자를 합쳐 100%를 넘을 수 없다 */
+    var heldAll = ck6HeldAll(name), roomLeft = Math.round((100 - heldAll) * 100) / 100;
+    if (add > roomLeft + 1e-9) {
+      hqToast('📈 ' + name + ' 지분은 총 100%까지만 보유할 수 있습니다 — 내 ' + cur + '% · 다른 참여자 '
+        + (Math.round((heldAll - cur) * 100) / 100) + '% · 남은 지분 ' + Math.max(0, roomLeft) + '%', 'warn');
+      return;
+    }
     var r = ck6RowOf(name);
     if (!r) { hqToast('회사 정보를 불러오지 못했습니다 — 잠시 뒤 다시 시도해 주세요', 'warn'); return; }
     var price = ck6Price(name, add), bal = shopBalance(), val = ck6Valuation(r);
@@ -21552,6 +21779,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     <div class="vst-shot">
       <img id="vstShot" alt="방문한 회사 사무실">
       <div class="vst-hero-wrap" id="vstHero" hidden></div>
+      <button class="vst-back" id="vstBack" type="button" aria-label="회사 목록으로 돌아가기">← 목록으로</button>
       <button class="vst-x" id="vstClose" type="button" aria-label="닫기">✕</button>
     </div>
     <div class="vst-who-bar stage-below">
