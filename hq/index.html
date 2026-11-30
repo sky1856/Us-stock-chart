@@ -755,6 +755,12 @@ button:is(.on,[aria-pressed="true"],[aria-selected="true"]):not(.adm-toggle):not
 .hq-mini{font:inherit; font-size:8.6px; font-weight:800; color:#9FD8F5; cursor:pointer; background:rgba(99,200,255,.1);
   border:1px solid rgba(99,200,255,.3); border-radius:999px; padding:3px 8px; white-space:nowrap}
 .hq-mini:hover{background:rgba(99,200,255,.2)}
+/* 🔐 게스트룸 안의 '관리자 인증' — 새 기기·시크릿창·캐시 초기화에서도 회장님이 PIN 으로 들어오는 고정 경로 */
+.gr-adm-in{flex:0 0 auto; margin-left:8px; font:inherit; font-size:9px; font-weight:800; letter-spacing:-.01em;
+  color:#FFE7B6; background:linear-gradient(90deg,rgba(246,205,122,.16),rgba(246,205,122,.05));
+  border:1px solid rgba(246,205,122,.42); border-radius:999px; padding:5px 9px; white-space:nowrap; cursor:pointer}
+.gr-adm-in:hover{background:rgba(246,205,122,.26); color:#FFF3D6}
+.gr-adm-in.on{color:#1B1204; font-weight:800; background:linear-gradient(180deg,#FFE9B4,#F2C663); border-color:rgba(255,236,190,.95)}
 .hq-card{padding:9px 10px 10px; border-radius:14px; background:rgba(255,255,255,.035); border:1px solid rgba(146,190,255,.16)}
 /* 🛏️ 게스트룸 */
 .gr-top{display:grid; grid-template-columns:1.1fr 1fr; gap:7px}
@@ -4579,6 +4585,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <span class="em" aria-hidden="true">🛏️</span>
       <b id="grTitle">게스트룸</b>
       <em>내 프로필 · 자산 · 오늘의 퀘스트 · 게임 설명서</em>
+      <button class="gr-adm-in" type="button" data-adm-auth="1" aria-pressed="false"
+        title="🔐 관리자 인증 — 회장님 PIN 4자리로 관리자 모드 ON (새 기기·시크릿창에서도 여기로)">🔐 관리자 인증</button>
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button>
     </div>
     <div class="hq-body">
@@ -7326,12 +7334,19 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   var ADM_CHAIR_OFF = false;
   try { localStorage.removeItem(ADM_OK_KEY); } catch (e) {}
   function adminVerified() { return !!ADM_OK_MEM; }
-  function setAdminVerified() { ADM_OK_MEM = true; }
+  function setAdminVerified() { ADM_OK_MEM = true; markAdmKnown(); }   /* PIN 통과 = 이 기기는 '관리자인 줄 아는 기기' */
   function clearAdminVerified() { ADM_OK_MEM = false; }
   /* ── 👑 관리자 모드 — 헤더·상점 토글로 ON/OFF · PIN(4자리) 1회 인증 유지 ─────
      · ON  : 지갑 수정(+$1,000 · 임의 잔액 · 리셋) · 창업/사무실/정원/팀원/교본 무제한 · 서버 초기화(🗑️)
      · OFF : 일반 사용자와 똑같은 모든 제한·규칙이 그대로 적용된다. */
   var ADMIN_MODE_KEY = 'ckq-admin-mode';   /* 옛 키 — 자동 유지 금지(시작할 때 지운다) */
+  /* 🔑 관리자 인증 이력 — 이 기기에서 한 번이라도 PIN 을 통과했거나 회장 지갑으로 확인됐다면 '1'.
+     관리자 모드를 꺼도 지우지 않는다: OFF 일 때도 상단 👑 버튼이 남아 다시 ON 할 수 있게(2026-11-30 #29958). */
+  var ADM_KNOWN_KEY = 'ckq.adm.known';
+  function admKnownDevice() {
+    try { return localStorage.getItem(ADM_KNOWN_KEY) === '1'; } catch (e) { return false; }
+  }
+  function markAdmKnown() { try { localStorage.setItem(ADM_KNOWN_KEY, '1'); } catch (e) {} }
   var ADM_ON_MEM = false;
   try { localStorage.removeItem(ADMIN_MODE_KEY); } catch (e) {}
   function adminMode() {
@@ -7354,6 +7369,19 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function paintAdminMode() {
     var on = adminMode();
     try { document.body.classList.toggle('adm-on', on); } catch (e) {}
+    /* 👑 관리자 인증 이력이 있는 기기 — OFF 여도 상단 👑 버튼을 숨기지 않는다(body.adm-known) */
+    var known = false;
+    try { known = !!on || admKnownDevice() || !!chairPass(); } catch (e2) { known = !!on; }
+    if (known) markAdmKnown();
+    try { document.body.classList.toggle('adm-known', known); } catch (e) {}
+    /* 🔐 게스트룸 안의 '관리자 인증' 버튼 — 언제나 보이고, ON 이면 '👑 관리자 모드 ON' 배지가 된다 */
+    Array.prototype.forEach.call(document.querySelectorAll('[data-adm-auth]'), function (b) {
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.textContent = on ? '👑 관리자 모드 ON' : '🔐 관리자 인증';
+      b.title = on ? '👑 관리자 모드 ON — 누르면 OFF (일반 사용자 규칙으로)'
+                   : '🔐 관리자 인증 — 회장님 PIN 4자리로 관리자 모드 ON (새 기기·시크릿창에서도 여기로)';
+    });
     Array.prototype.forEach.call(document.querySelectorAll('[data-adm-mode]'), function (b) {
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.classList.toggle('on', on);
@@ -7442,6 +7470,21 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   /* ── 👑 관리자 모드 — PIN 을 한 번 통과한 브라우저에서는 클릭 한 번으로 ON ↔ OFF.
      · 창(지갑·PIN·접속 로그·파산·초기화)은 옆의 🔐 관리자 창 버튼이 따로 연다 — 헷갈리지 않게. */
   document.addEventListener('click', function (e) {
+    /* 🔐 게스트룸 안의 '관리자 인증' — 새 기기·시크릿창·캐시 초기화에서도 회장님이 PIN 으로 들어오는 고정 경로.
+       동작은 헤더 👑 버튼과 같다: OFF 면 PIN 4자리 → adm-on + adm-known, ON 이면 바로 OFF(즉시 잠금). */
+    var aa = e.target.closest('[data-adm-auth]');
+    if (aa) {
+      e.preventDefault(); e.stopPropagation();
+      if (adminMode()) { setAdminMode(false); return; }
+      if (typeof curSlot === 'function' && curSlot() !== 'main') {
+        hqToast('🎭 보조 캐릭터는 관리자 모드가 열리지 않습니다 — 👑 메인 캐릭터로 복귀하세요', 'warn');
+        return;
+      }
+      if (typeof openPinModal === 'function') {
+        openPinModal(function () { setAdminMode(true); }, '👑 관리자 인증 (PIN 4자리)');
+      }
+      return;
+    }
     var w = e.target.closest('[data-adm-win]');
     if (w) {
       e.preventDefault(); e.stopPropagation();
@@ -7462,6 +7505,25 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       openPinModal(function () { setAdminMode(true); }, '👑 관리자 모드 인증 (PIN 4자리)');
     }
   });
+  /* 🕹️ 비상 진입 — CK ChoKo QUANT 로고를 1.8초 안에 5번 누르면 관리자 PIN 창이 열린다.
+     (버튼이 보이지 않는 예외 상황에서도 회장님이 들어올 수 있는 보조 단축키) */
+  (function logoSecret() {
+    var taps = 0, last = 0;
+    document.addEventListener('click', function (e) {
+      var lg = e.target.closest('.mark, [data-asset="logo"]');
+      if (!lg) return;
+      var now = Date.now();
+      if (now - last > 1800) taps = 0;
+      last = now; taps++;
+      if (taps < 5) return;
+      taps = 0;
+      if (adminMode()) { hqToast('👑 관리자 모드가 이미 ON 입니다', 'ok'); return; }
+      if (typeof curSlot === 'function' && curSlot() !== 'main') return;
+      if (typeof openPinModal === 'function') {
+        openPinModal(function () { setAdminMode(true); }, '👑 관리자 인증 (PIN 4자리)');
+      }
+    });
+  })();
   /* 관리자 여부 — 새 규칙: 관리자 모드 ON 일 때만 (OFF 면 일반 사용자와 동일) */
   function shopIsAdmin() { return adminMode(); }
   /* shopLook = 의상, accLook = 액세서리 (옛 이름 호환용) */
@@ -27504,8 +27566,10 @@ button.mt-p[aria-pressed="false"]{opacity:.58;border-style:dashed}
 <style id="ck-guestfirst-css">
 /* ── C. 대회의실 '처음 3분' 모드 ─────────────────────────────────────────
    게스트(회장 본인·관리자 모드 아님)에게만. PIN 인증으로 관리자 모드가 켜지면(adm-on) 전부 해제된다. */
-/* 게스트와 무관한 운영·개발 요소 — 👑 관리자 · 🔐 관리자 창 · 상용 95/100 · 연결 중 */
-body.guest-first:not(.adm-on) .adm-toggle,
+/* 게스트와 무관한 운영·개발 요소 — 👑 관리자 · 🔐 관리자 창 · 상용 95/100 · 연결 중
+   👑 2026-11-30 회장님 제보(#29958 "내 관리자버튼 어디갔노") — 한 번이라도 PIN 인증을 통과한 기기
+   (body.adm-known)에서는 관리자 OFF 상태여도 상단 👑 관리자 버튼은 계속 보인다. 다시 ON 할 길이 막히지 않게. */
+body.guest-first:not(.adm-on):not(.adm-known) .adm-toggle,
 body.guest-first:not(.adm-on) .adm-win,
 body.guest-first:not(.adm-on) .adm-panel,
 body.guest-first:not(.adm-on) .badge-beta,
