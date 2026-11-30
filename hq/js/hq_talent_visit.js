@@ -213,6 +213,13 @@
     try { window.__vstCtx = { nm: nm, row: r }; } catch (e) {}   /* 9차-e — 팀원 상세 팝업이 '누구 회사'인지 안다 */
     var furnNames = String(r.furniture || '') || (sd ? (sd.furn || []).join('·') : '');
     var pnlNote = String(r.note || '') || (sd ? sd.note : '');
+    /* 📊 2026-12-01 #34880 — note 의 '총순자산 $X' 는 **그 행을 쓴 시점**의 값이라, 지금 기준표로
+       다시 계산한 총순자산(바로 위 카드·순위표)과 다르게 보였다. 저장 문자열은 그대로 두고
+       화면에 보일 때만 현재 값으로 맞춘다 — 한 화면에 두 개의 총순자산이 뜨지 않게. */
+    try {
+      var netNow = hqUSD(rowNet(r));
+      pnlNote = pnlNote.replace(/총순자산\s*\$[\d,\.]+/g, function () { return '총순자산 ' + netNow; });
+    } catch (e) {}
     var playNote = sd ? sd.play : '';
     var oGrade = onm === 'garage' ? '🏚️ 창업 단칸방' : (onm === 'default' ? '🏛️ 대회의실' :
       (onm === 'salon' ? '🏛️ 최상급 살롱' : (onm === 'wall' ? '📈 월가 플로어' : (onm === 'cyber' ? '⚡ 사이버 커맨드' : '🌇 스카이'))));
