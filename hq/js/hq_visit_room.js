@@ -273,6 +273,13 @@
       + '</div>';
   }
 
+  /* 대리 응대자 문구 — 받침에 맞춰 '비서가 / 고문이 / 팀원이' (어색한 '비서이' 방지) */
+  function vrProxyWho(o) {
+    if (o && o.sec) return '💼 ' + esc(o.sec.nm) + ' 비서가';
+    if (o && o.adv && o.adv.length) return '🧠 ' + esc(o.adv[0].nm) + ' 고문이';
+    if (o && o.crew && o.crew.length) return '🤖 AI 팀원이';
+    return '🏢 회사 담당자가';
+  }
   function vrInfoHTML() {
     var host = VR.host, r = VR.row || vrRowOf(host), o = vrRoomsOf(host), mine = vrMine(host);
     var online = vrHostOnline(host);
@@ -284,7 +291,7 @@
       + '<div class="vr-status ' + (online ? 'on' : 'off') + '">'
       + (mine ? '🏛️ 내 회사 — 언제든 질문할 수 있습니다'
               : (online ? '🟢 <b>' + esc(host) + '</b> 대표님이 <b>접속 중</b>입니다 — 질문을 보내면 대표가 직접 답장합니다'
-                        : '⚫ <b>' + esc(host) + '</b> 대표님은 <b>자리비움</b>입니다 — ' + (o.sec ? '💼 ' + esc(o.sec.nm) + ' 비서' : (o.adv.length ? '🧠 전략 고문' : 'AI 팀원')) + '이 대신 답합니다'))
+                        : '⚫ <b>' + esc(host) + '</b> 대표님은 <b>자리비움</b>입니다 — ' + vrProxyWho(o) + ' 대신 답합니다'))
       + '</div>'
       + '<div class="vr-rows">'
       + '<span>🏢 회사 <b>' + esc(String(r.company || '미창업 · 초코퀀트 소속')) + '</b></span>'
