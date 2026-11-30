@@ -1311,10 +1311,10 @@ try { localStorage.removeItem(ADM_OK_KEY); } catch (e) {}
 try { localStorage.removeItem(ADMIN_MODE_KEY); } catch (e) {}
 });
 
-/* ══ 👑 2026-12-01 회장님 확정(#32845·#32883) — 회장 진입은 '상단 ChoKo QUANT 로고 2연속 클릭' 하나 ══
+/* ══ 👑 2026-12-01 회장님 확정(#32845·#32883·#7301) — 회장 진입은 'ChoKo QUANT 로고 2연속 클릭' 하나 ══
    · 일반 지인 : 로고를 두 번 눌러도 PIN 창만 뜨고, 틀리면 아무 일도 없다(👑·관리자 UI 자체가 화면에 없다).
    · 새 PC/기기 : 로고 더블탭 → PIN 7301 → 이 기기를 회장 기기(ckq.adm.known=1)로 저장.
-   · 이미 인증된 기기 : 다시 묻지 않고 바로 '박지훈 회장'으로 맞춘다(보조 캐릭터 슬롯은 그대로 게스트). */
+   · 다시 들어올 때도 PIN 을 한 번 더 묻는다(#7301 — '기기가 낯았든 아니든 PIN 창이 뜬다'가 회장님 확정). */
 function devChairApply() {
   try { ADM_ON_MEM = true; } catch (e) {}
   try { markAdmKnown(); } catch (e) {}
@@ -1346,26 +1346,16 @@ function devChairApply() {
   try { if (typeof hqToast === 'function') hqToast('👑 회장님으로 입장했습니다', 'ok'); } catch (e) {}
 }
 function devChairEntry() {
-  if (admKnownDevice()) { devChairApply(); return; }
+  /* 👑 2026-12-01(#7301) — 로고 2연속 클릭의 정본 경로는 hq_admin_wallet.js `logoSecret()` 하나다.
+     여기서는 '이미 인증한 기기'라도 PIN 을 건너뛰지 않는다(기기가 알려져 있어도 매번 PIN 확인 = 회장님 확정 규칙). */
   try {
-    openPinModal(function () { devChairApply(); }, '회장님 인증', '👑 회장으로 입장');
+    /* PIN 통과 시 pinSubmit() 이 이미 devChairApply() 를 부른다 — 여기서 또 부르면 토스트가 두 번 뜨다 */
+    openPinModal(function () {}, '회장님 인증', '👑 회장으로 입장');
   } catch (e) {}
 }
-(function devChairBind() {
-  var taps = [];
-  document.addEventListener('click', function (e) {
-    var t = e.target && e.target.closest ? e.target.closest('[data-dev-logo]') : null;
-    if (!t) return;
-    var now = Date.now();
-    taps = taps.filter(function (x) { return now - x < 700; });   /* 2연속 = 0.7초 안에 두 번 */
-    taps.push(now);
-    if (taps.length < 2) return;
-    taps = [];
-    e.preventDefault();
-    e.stopPropagation();
-    devChairEntry();
-  }, true);
-})();
+/* 🪄 2026-12-01(#7301) — 예전 devChairBind 는 [data-dev-logo] 더블탭(0.7초)을 캡처 단계에서 가로채
+   관리자 ON 기기면 PIN 없이 바로 회장 모드로 들어갔다. 그래서 '로고 2번 눌러도 PIN 창이 안 뜨는' 증상이 났다.
+   로고 진입로는 logoSecret() 하나로 통일했으므로 이 리스너는 없뱄다(중복 핸들러 = PIN 창 두 번·무단 통과). */
 
 /* 🔄 2026-12-01 회장님 지시(#32973) — '내 테스트 초기화'
    회장 본인 브라우저의 **로컬 테스트 데이터만** $10,000 · 사원 · 단칸방 첫 출발 상태로 되돌린다.

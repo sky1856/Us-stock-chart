@@ -790,17 +790,27 @@ document.addEventListener('click', function (e) {
     }
   });
 (function logoSecret() {
+    /* 👑 2026-12-01 회장님 지시(#7301) — 회장 진입은 **로고 2연속 클릭 → PIN 4자리** 하나뿐이다.
+       · 셀렉터를 .brand(사이드바 브랜드 상자)·.mark(로고 그림)·.mbar-id(모바일 상호)·[data-asset="logo"] 로 넓혔다.
+         예전엔 .mark 만 잡혀 'ChoKo QUANT' 글자를 누르면 아무 반응이 없었다.
+       · 1.5초 안에 두 번이면 열린다 — 예전 taps<5 는 다섯 번을 요구해 '2회 클릭'이 통하지 않았다.
+       · 이미 ON 이면 PIN 없이 토스트만, OFF 면 곧바로 PIN 창. (다른 관리자 진입로와 같은 규칙) */
     var taps = 0, last = 0;
     document.addEventListener('click', function (e) {
-      var lg = e.target.closest('.mark, [data-asset="logo"]');
+      var t = e.target;
+      if (!t || !t.closest) return;
+      var lg = t.closest('.brand, .mark, .mbar-id, [data-asset="logo"]');
       if (!lg) return;
       var now = Date.now();
-      if (now - last > 1800) taps = 0;
+      if (now - last > 1500) taps = 0;      /* 1.5초 넘게 벌어지면 1회째로 다시 센다 */
       last = now; taps++;
-      if (taps < 5) return;
+      if (taps < 2) return;
       taps = 0;
       if (adminMode()) { hqToast('👑 관리자 모드가 이미 ON 입니다', 'ok'); return; }
-      if (typeof curSlot === 'function' && curSlot() !== 'main') return;
+      if (typeof curSlot === 'function' && curSlot() !== 'main') {
+        hqToast('🎭 보조 캐릭터는 관리자 모드가 열리지 않습니다 — 👑 메인 캐릭터로 복귀하세요', 'warn');
+        return;
+      }
       if (typeof openPinModal === 'function') {
         openPinModal(function () { setAdminMode(true); }, '👑 관리자 인증 (PIN 4자리)');
       }

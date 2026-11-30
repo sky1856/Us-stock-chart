@@ -389,8 +389,10 @@ def main():
           and '.bs-recent .bsr-body{flex:0 1 auto' in hqs,
           'IMG_3350 — 스크롤할 때 대화가 제목 위로 겹치면 안 된다')
     check('👑 회장 진입 = 로고 2연속 클릭 → PIN 7301', 'data-dev-logo' in read(hqp)
-          and 'function devChairEntry()' in hqs and "PIN_HASH_DEFAULT = 'dd223df8';" in hqs,
-          '#32883 — PIN 7301(해시 dd223df8) · 일반 지인에게는 관리자 UI 자체가 없다')
+          and 'function logoSecret()' in hqs and 'taps < 2' in hqs and '.brand, .mark' in hqs
+          and 'devChairBind()' not in hqs                      # 옛 캡처 단계 더블탭 핸들러 = PIN 무단 통과 원인
+          and "PIN_HASH_DEFAULT = 'dd223df8';" in hqs,
+          '#7301 — 2회(1.5초) · 마크와 .brand 글자 어디든 · PIN 7301(dd223df8) · 우회 핸들러 없음')
     check('👑 회장 기기 자동 입장(adm-known)', "localStorage.getItem('ckq.adm.known')" in hqs
           and "localStorage.setItem('ckq.my.name', '박지훈')" in hqs,
           '#32754 — 새로고침마다 게스트1/2 로 빠지지 않는다')
