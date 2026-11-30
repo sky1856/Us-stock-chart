@@ -1816,6 +1816,11 @@ body.side-open .side-head{display:flex}
 
 /* ── 📋 회의록 결재 버튼 (✅ 승인 · 🔄 수정 재상정 · ❌ 반려 + 코멘트) ───────── */
 .min-item.agenda{align-items:flex-start}
+/* ── 🏆 4. 시스템 공지 · 알림 칸 (2026-11-30) + 🔒 게스트 읽기 전용 결재 ──────────── */
+.min-sec.s5 .min-sec-h .num{background:rgba(150,190,255,.18); color:#CFE2FF; border-color:rgba(160,200,255,.4)}
+.min-sec.s5 .min-item{background:rgba(120,170,255,.05); border-left:2px solid rgba(140,190,255,.35)}
+.dec-bar.ro{align-items:center; gap:6px}
+.dec-ro{font-size:8.6px; font-weight:700; color:#8FA6C0; letter-spacing:-.01em}
 .dec-bar{display:flex; align-items:center; gap:5px; margin-top:6px; flex-wrap:wrap}
 .dec-btn{font:inherit; font-size:9.5px; font-weight:800; letter-spacing:.01em; padding:4px 8px; border-radius:8px;
   border:1px solid rgba(146,190,255,.28); color:#CFE3F6; background:rgba(255,255,255,.04); cursor:pointer;
@@ -2126,6 +2131,8 @@ body.side-open .side-head{display:flex}
   box-shadow:0 12px 28px -20px #000, inset 0 1px 0 rgba(255,232,180,.16);
   -webkit-backdrop-filter:blur(9px); backdrop-filter:blur(9px)}
 body.adm-on .room-theme{display:flex}
+/* 테마 바(관리자 전용)가 떠 있을 때만 LIVE 1위 보드를 18px 내려 머리글 겹침을 없앤다 */
+body.adm-on .wall-live{top:calc(28.75% + 18px)}
 .room-theme>b{font-size:9.5px; font-weight:800; color:#FFE9BE; letter-spacing:-.01em; white-space:nowrap}
 .room-theme button{font:inherit; font-size:9.5px; font-weight:700; color:#E6F1FB; cursor:pointer; white-space:nowrap;
   padding:4px 8px; border-radius:999px; border:1px solid rgba(146,190,255,.34); background:rgba(10,22,38,.74);
@@ -2198,6 +2205,15 @@ body.adm-on .room-theme{display:flex}
   filter:blur(1.5px)}
 .tplate.baked.bossb.speaking::after{background:radial-gradient(closest-side, rgba(255,226,168,.45), rgba(240,190,100,.16) 62%, rgba(200,150,60,0) 100%)}
 .tplate.baked:hover .tpi{filter:none}
+/* 2026-11-30 회장님 지시 — 상석(배경 의자) 위에 겹쳐 뜨던 아바타·이름 칩을 걷어내고,
+   배경 유리 명패(headblank) 자리에 새긴 이름 텍스트만 깔끔히 남긴다. */
+.seat.boss .pod-chair .cfig,
+.seat.boss .pod-chair .pnm{display:none !important}
+.tplate.baked.bossb{pointer-events:auto; cursor:pointer}
+.tplate.baked.bossb .tpb{display:none}
+.tplate.baked.bossb::after,
+.tplate.baked.bossb.speaking::after{display:none !important; background:none !important; box-shadow:none !important}
+.tplate.baked.bossb.speaking .tpl{color:#FFF3D6; text-shadow:0 0 12px rgba(246,205,122,.9), 0 1px 2px rgba(0,0,0,.85)}
 /* 구운 방에는 알바 3인의 자리가 없다 — 팀장 대리발표로 소개되므로 명패·좌석을 두지 않는다 */
 .seat.guest{display:none !important}   /* 게스트는 테이블 앞 홀로그램(3안)으로 선다 */
 /* 오른쪽 벽 액자·전광판 — 투명 히트영역의 은은한 호버/터치 힌트 */
@@ -2205,10 +2221,10 @@ body.adm-on .room-theme{display:flex}
   transition:opacity .22s; box-shadow:inset 0 0 0 1px rgba(150,225,255,.55), 0 0 26px -6px rgba(99,200,255,.55)}
 .wall-tv:hover::after, .wall-tv:focus-visible::after{opacity:1}
 .wall-tv:active{background:rgba(99,200,255,.12)}
-/* 2·3·4번 방은 벽 전광판 위치가 달라 LIVE 보드를 걷는다(순위는 상단 티커·브리핑 스크린 1장에 있다) */
+/* 2·3번 방은 벽 전광판 위치가 달라 LIVE 보드를 걷는다(순위는 상단 티커·브리핑 스크린 1장에 있다)
+   2026-11-30 — 4번 엘르시티(cyber) 제거, 4~6번(펜트하우스·VIP 라운지·모던 갤러리)은 오른쪽 큰 명화가 TV 자리다. */
 html[data-roomtheme="wallstreet"] .wall-live,
-html[data-roomtheme="swiss"] .wall-live,
-html[data-roomtheme="cyber"] .wall-live{display:none !important}
+html[data-roomtheme="swiss"] .wall-live{display:none !important}
 
 /* ── 👑 관리자 모드 토굴 (헤더 · 모바일 바 · 상점 상단) ─────────────── */
 .adm-toggle{font:inherit; cursor:pointer; color:#CFE3F7; letter-spacing:-.01em;
@@ -2637,7 +2653,14 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
   50%{filter:drop-shadow(0 3px 4px rgba(0,0,0,.6)) drop-shadow(0 0 14px rgba(255,232,180,.98))}}
 .tplate:hover .tpi{filter:drop-shadow(0 3px 4px rgba(0,0,0,.6)) drop-shadow(0 0 10px rgba(150,240,255,.8))}
 .tplate:hover .tpl{color:#fff}
-@media (max-width:900px){ .plates{display:none} }
+@media (max-width:900px){
+  /* 모바일에서도 상석 유리 명패의 이름 한 줄은 보여 준다 — 나머지 직원 명패는 사진에 구워져 있어 숨긴다 */
+  .plates{display:block}
+  .plates .tplate:not(.boss){display:none !important}
+  .plates .tplate.baked.bossb{min-width:0; max-width:26vw}
+  .plates .tplate.baked.bossb .tpl{top:calc(50% + 2px); bottom:auto; transform:translateY(-50%); font-size:6.8px;
+    line-height:1; white-space:nowrap; letter-spacing:-.04em; text-shadow:0 1px 1px rgba(0,0,0,.85)}
+}
 @media (min-width:901px){ .seat.boss .pnm, .seat.guest .pnm{display:none} }
 /* 인물 정보 팝오버 */
 .tpop{position:absolute; left:50%; bottom:16px; z-index:8; width:min(330px,88%);
@@ -3029,12 +3052,13 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
    · 착장 10종은 8종 전신 컷에 가장 어울리는 복장으로 매핑한다(FULL_BODY).
    · 게스트룸 왼쪽 카드 · 게스트 라운지 · 상점 👀 입어보기 프리뷰가 같은 단상을 쓴다. */
 .holo-stage{position:relative; width:100%; aspect-ratio:1000/812; border-radius:14px; overflow:hidden;
+  --hs-x:62%;   /* 배경 사진 파란 원통의 실제 중심(900px 폭 기준 62%) — 단계별로 크롭되면 값만 바꾼다 */
   background:#04080f; box-shadow:0 18px 40px -26px #000, inset 0 0 0 1px rgba(120,200,255,.26);
   isolation:isolate}
 .holo-stage .hs-bg{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:.94; z-index:0}
-.holo-stage .hs-glow{position:absolute; left:63%; bottom:8%; width:38%; height:82%; transform:translateX(-50%); z-index:1;
+.holo-stage .hs-glow{position:absolute; left:var(--hs-x); bottom:8%; width:38%; height:82%; transform:translateX(-50%); z-index:1;
   background:radial-gradient(52% 52% at 50% 68%, rgba(70,180,255,.24), rgba(70,180,255,0) 72%); filter:blur(3px)}
-.holo-stage .hs-figure{position:absolute; left:63%; bottom:13%; height:75%; width:auto; z-index:2;
+.holo-stage .hs-figure{position:absolute; left:var(--hs-x); bottom:13%; height:75%; width:auto; z-index:2;
   transform:translateX(-50%); transform-origin:50% 100%;
   filter:drop-shadow(0 8px 12px rgba(0,0,0,.6)) drop-shadow(0 0 10px rgba(110,210,255,.55))
          drop-shadow(0 0 28px rgba(60,150,255,.32)) saturate(.96) brightness(1.05);
@@ -3062,9 +3086,9 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
   border-radius:10px; color:#CFE9FF; background:rgba(8,18,32,.78); border:1px solid rgba(146,190,255,.36); cursor:pointer}
 .hz-stage{width:100%; max-width:520px; border-radius:18px; overflow:hidden;
   box-shadow:0 40px 90px -40px #000, 0 0 0 1px rgba(120,200,255,.3)}
-.hz-stage .holo-stage{aspect-ratio:1/1; border-radius:18px; box-shadow:none}
-.hz-stage .hs-figure{left:50%; height:88%; bottom:6%}
-.hz-stage .hs-glow{left:50%; bottom:6%; width:54%; height:84%}
+.hz-stage .holo-stage{aspect-ratio:1/1; border-radius:18px; box-shadow:none; --hs-x:64.6%}  /* 1:1 크롭 — 원통 중심이 64.6%로 이동 */
+.hz-stage .hs-figure{left:var(--hs-x); height:88%; bottom:6%}
+.hz-stage .hs-glow{left:var(--hs-x); bottom:6%; width:54%; height:84%}
 .hz-stage .hs-tag{font-size:11px; padding:5px 11px; left:12px; bottom:12px; border-radius:999px}
 .hz-stage .hs-plate{font-size:10px; right:12px; top:11px}
 .hz-nm{font-size:14.5px; font-weight:800; color:#EAF4FF; letter-spacing:-.01em; text-align:center}
@@ -3073,7 +3097,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
   border-radius:10px; background:rgba(99,200,255,.12); border:1px solid rgba(99,200,255,.34)}
 .hz-off:hover{background:rgba(99,200,255,.22)}
 @media (max-width:560px){ .hz-stage{max-width:100%} .hz-s{width:100%; gap:6px}
-  .hz-stage .holo-stage{aspect-ratio:1000/1150} }
+  .hz-stage .holo-stage{aspect-ratio:1000/1150; --hs-x:66.9%} }
 /* ── 🕶️ 액세서리 카드 ───────────────────────────────────────────────── */
 .acc-grid{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}
 .acc-c{display:flex; flex-direction:column; align-items:center; gap:2px; padding:7px 5px 6px; border-radius:11px;
@@ -3132,6 +3156,19 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
    직급·레벨·XP·매력·장착·버프를 한 장에. 왼쪽 전신 미리보기 + 오른쪽 스탯.
    · 390px 에서는 한 줄로 접혀 전신이 작아지지 않고 위에 선다(가로 남침 0). */
 .mestat{padding:9px 10px}
+/* 🗂️ 종류별 묶음 — ✨ 내 캐릭터 / 👔 대표 품격 / 💼 비서 / 🧠 고문 / 🎁 선물 / 📘 교본·서적 / 🏢 회사 버프 */
+.mestat-grp{margin-top:5px; padding-top:5px; border-top:1px dashed rgba(150,200,255,.16)}
+.mestat-grp h5{margin:0 0 3px; display:flex; align-items:center; gap:5px; flex-wrap:wrap;
+  font-size:8.8px; font-weight:900; letter-spacing:-.01em; color:#DCEBFA}
+.mestat-grp h5 em{font-style:normal; font-size:7.8px; font-weight:700; color:#8FA6C0}
+.mg-b{display:flex; flex-wrap:wrap; gap:2px 8px; font-size:8.8px; color:#CFE9FF; line-height:1.5; min-width:0}
+.mg-b span{overflow-wrap:anywhere; word-break:keep-all}
+.mg-b b{color:#EAF6FF}
+.mg-b span.up b, .mg-b span.up{color:#9CF3C8}
+.mg-b span.def{color:#FFCFB6}
+.mg-empty{color:#8FA6C0}
+.mg-lock{font-weight:900; color:#FFE2AE; background:rgba(246,205,122,.12);
+  border:1px solid rgba(246,205,122,.35); border-radius:999px; padding:1px 7px}
 .mestat-top{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;align-items:start}
 .mestat-fig{position:relative;height:168px;display:flex;align-items:flex-end;justify-content:center;
   border-radius:12px;background:radial-gradient(70% 62% at 50% 18%,rgba(30,62,102,.92),rgba(8,16,28,.96));
@@ -3162,9 +3199,13 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
   border:1px solid rgba(120,200,255,.26);background:rgba(120,190,255,.1);color:#CFE9FF}
 .mestat-buff span.up{border-color:rgba(120,255,190,.4);background:rgba(80,220,160,.1);color:#9CF3C8}
 .mestat-buff span.def{border-color:rgba(255,180,150,.4);background:rgba(255,160,120,.1);color:#FFCFB6}
-.mestat-fx{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:3px;margin-top:2px;font-size:8.4px;color:#BBD6EA}
-.mestat-fx span{background:rgba(255,255,255,.035);border:1px solid rgba(150,200,255,.14);border-radius:8px;padding:3px 6px;
-  display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0;white-space:nowrap;overflow:hidden}
+.mestat-fx{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:4px;margin-top:4px;font-size:8.4px;color:#BBD6EA}
+.mestat-fx span{background:rgba(255,255,255,.035);border:1px solid rgba(150,200,255,.14);border-radius:8px;padding:4px 7px;
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:0 5px;min-width:0;white-space:normal;overflow:visible}
+.mestat-fx span b{display:block; color:#EAF6FF; font-weight:900; font-size:8.2px; line-height:1.25;
+  white-space:normal; word-break:keep-all}
+.mestat-fx span i{display:block; font-style:normal; font-weight:900; color:#FFE9BE; font-size:9.6px; line-height:1.25}
+.mestat-fx span em{display:block; flex:1 0 100%; font-style:normal; font-size:7.6px; line-height:1.32; color:#8FA6C0; white-space:normal}
 .mestat-fx b{color:#FFE9BE;font-weight:900}
 .mestat-lvtbl{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin-top:5px}
 .mestat-lvtbl span{font-size:7.8px;line-height:1.35;text-align:center;border-radius:8px;padding:3px 2px;
@@ -3184,7 +3225,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
   .gr-holo{position:sticky; top:0; z-index:6; padding:6px;
     background:linear-gradient(180deg, rgba(6,13,24,.97), rgba(6,13,24,.88)); backdrop-filter:blur(6px);
     border-radius:12px}
-  .gr-holo .holo-stage{aspect-ratio:1000/900}
+  .gr-holo .holo-stage{aspect-ratio:1000/900; --hs-x:63.2%}
   .gr-prof-side{order:2}
 }
 .holo-stage.mini .hs-tag{font-size:6.2px; padding:2px 5px; left:6px; bottom:5px; letter-spacing:.03em}
@@ -3216,7 +3257,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
 .shop-me{align-items:center; gap:11px; padding:10px 11px; border-radius:15px}
 .shop-me-prev{width:100%; height:auto; flex:1 1 250px; max-width:366px; border-radius:14px; overflow:hidden; border:0;
   box-shadow:none; align-self:center; cursor:zoom-in}
-.shop-me-prev .holo-stage{aspect-ratio:1000/900}
+.shop-me-prev .holo-stage{aspect-ratio:1000/900; --hs-x:63.2%}
 .shop-me-prev .hs-figure{height:82%; bottom:8%}
 .shop-me-prev .hs-tag{font-size:9px; padding:3px 8px}
 @media (max-width:560px){
@@ -4377,6 +4418,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
         <div class="wordmark"><span class="ck">C</span>ho<span class="ck">K</span>o<span class="bw">QUANT</span></div>
         <div class="mbar-sub" data-crew="mbar">대회의실 · 10명 참여 중</div>
       </div>
+      <button class="gmbtn gmbtn-inv" type="button" data-invite="1" aria-label="게스트 초대" title="👤 게스트 초대 — 링크 복사"><svg class="ic"><use href="#ic-user-plus"/></svg></button>
       <button class="gmbtn adm-toggle" id="admBtnM" type="button" data-adm-mode="1" aria-pressed="false" aria-label="👑 관리자 모드 ON/OFF" title="👑 관리자 — PIN 인증 후 ON/OFF 토글"><span aria-hidden="true" data-adm-ico>👑</span></button>
       <button class="gmbtn gmbtn-min dec-pill" id="agendaBtnM" type="button" aria-haspopup="dialog" aria-label="결재 안건 — 0건"><span aria-hidden="true">📋</span><span>결재</span><b class="dec-pill-n" id="agendaBtnMN">0</b></button>
       <div class="mbar-beta">상용<b>95/100</b></div>
@@ -4388,7 +4430,6 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <!-- 📱 둘째 줄 — 라벨 알약 버튼(글자가 절대 세로로 쪼개지지 않게 nowrap 고정) -->
       <div class="mbar-tools" id="mbarTools">
         <a class="gmbtn gmbtn-back" href="../" aria-label="차트분석기 검색기로 돌아가기"><svg class="ic"><use href="#ic-chart"/></svg><span>검색기</span></a>
-        <button class="gmbtn" type="button" data-invite="1" aria-label="게스트 초대"><svg class="ic"><use href="#ic-user-plus"/></svg><span>게스트 초대</span></button>
         <button class="gmbtn gmbtn-min" id="screenBtnM" type="button" aria-haspopup="dialog" aria-label="브리핑 스크린 열기"><svg class="ic"><use href="#ic-screen"/></svg><span>스크린</span></button>
         <button class="gmbtn gmbtn-min" id="minutesBtnM" type="button" aria-haspopup="dialog" aria-label="회의록 · 결재안 정리 열기"><svg class="ic"><use href="#ic-doc"/></svg><span>회의록</span></button>
         <button class="gmbtn gmbtn-me" type="button" data-room-open="guest" aria-label="🛏️ 게스트룸 — 내 캐릭터 · 자산"><svg class="ic"><use href="#ic-user-pen"/></svg></button>
@@ -4834,7 +4875,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
         </div>
         <div class="gm-note">🏛️ <b>본사 대회의실</b>은 모두의 광장입니다 — 본사 직원(수석 고문·QA·디자이너·개발팀장)과 게스트가 함께 묻고 답합니다.
         내가 고용한 팀원은 본사에서 부를 수 없고, 내 회의실에서는 본사 직원을 부를 수 없습니다.
-        👀 초대 링크로 온 손님은 <b>읽기만</b> 할 수 있고, 질문은 1개까지 — 공개 범위는 대표가 고릅니다.</div>
+        👀 다른 회사 구경(초대 링크)으로 온 손님은 <b>읽기만</b> 할 수 있고, 질문은 3개까지 — 공개 범위는 대표가 고릅니다.</div>
 
         <div class="gm-step"><span class="gm-no">1</span><div>
           <b>① 초코퀀트 소속 사원으로 $10,000를 받고 시작합니다</b>
@@ -5033,7 +5074,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button>
     </div>
     <div class="hq-body">
-      <div class="mt-guestbar" id="mtGuestBar" hidden>👀 <b>참관 모드</b> — 읽기만 할 수 있습니다. 질문은 1개까지, 공개 범위는 대표가 정합니다.</div>
+      <div class="mt-guestbar" id="mtGuestBar" hidden>👀 <b>참관 모드</b> — 읽기만 할 수 있습니다. 질문은 3개까지, 공개 범위는 대표가 정합니다.</div>
 
       <div class="mt-hero" id="mtHero">
         <img class="mt-hero-bg" id="mtHeroBg" alt="">
@@ -5109,7 +5150,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <div class="mt-sec">👀 게스트 참관 · 방명록 <em>기본 비공개 · 대표가 켜야 참관</em></div>
       <div class="mt-pub" id="mtPub">
         <button type="button" data-mpub="private" class="on"><b>🔒 비공개</b><span>링크 없음 · 나만 봅니다</span></button>
-        <button type="button" data-mpub="observe"><b>👀 참관</b><span>초대 링크 · 읽기 전용 · 질문 1개</span></button>
+        <button type="button" data-mpub="observe"><b>👀 참관</b><span>초대 링크 · 읽기 전용 · 질문 3개</span></button>
         <button type="button" data-mpub="public"><b>🌐 공개</b><span>질문 · 방명록 · 👏 반응</span></button>
       </div>
       <div class="mt-link" id="mtLinkBox" hidden>
@@ -5308,7 +5349,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   document.querySelectorAll('[data-av]').forEach(function (img) {
     img.src = ASSETS[img.getAttribute('data-av')] || '';
   });
-  /* ══ 🏛️ 대회의실 테마 4종 (2026-11-30 회장님 확정 · 🚀 통합배포) ═══════════════
+  /* ══ 🏛️ 대회의실 테마 6종 (2026-11-30 회장님 확정 · 🚀 통합배포) ═══════════════
      · 배경은 hq/assets/boardrooms/*.webp **외부 파일** — 인라인 base64 비대화 방지(260~330KB).
      · 7석 명패가 구워진 headblank 판: 상석 명패 글자 영역만 비어 있어 앱이 이름을 쓴다.
      · tv = 오른쪽 벽 액자/전광판 클릭 히트영역 [left%, top%, width%, height%]
@@ -5318,11 +5359,15 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     { k: 'marine',     nm: '1. 마린시티 오션뷰',   em: '🌅', src: 'assets/boardrooms/boardroom-marine.webp',
       tv: [70.4, 9.2, 27.0, 45.5] },
     { k: 'wallstreet', nm: '2. 월가 클래식 마호가니', em: '📈', src: 'assets/boardrooms/boardroom-wallstreet.webp',
-      tv: [83.13, 13.05, 10.83, 38.54] },
+      tv: [83.13, 12.41, 10.83, 38.54] },
     { k: 'swiss',      nm: '3. 스위스 화이트 마블',  em: '💎', src: 'assets/boardrooms/boardroom-swiss.webp',
-      tv: [78.11, 8.90, 14.35, 41.47] },
-    { k: 'cyber',      nm: '4. 엘르시티 네온 글래스', em: '⚡', src: 'assets/boardrooms/boardroom-cyber.webp',
-      tv: [76.91, 16.90, 6.10, 28.80] }
+      tv: [78.11, 7.84, 14.35, 41.25] },
+    { k: 'penthouse',  nm: '4. 펜트하우스',        em: '🌃', src: 'assets/boardrooms/boardroom-penthouse.webp',
+      tv: [77.75, 20.13, 19.26, 30.77] },
+    { k: 'viplounge',  nm: '5. VIP 라운지',        em: '🥂', src: 'assets/boardrooms/boardroom-viplounge.webp',
+      tv: [78.47, 12.69, 18.30, 38.62] },
+    { k: 'gallery',    nm: '6. 모던 갤러리',       em: '🖼️', src: 'assets/boardrooms/boardroom-gallery.webp',
+      tv: [84.45, 13.58, 14.00, 36.37] }
   ];
   var ROOM_THEME_KEY = 'ckq.room.theme';
   var ROOM_THEME = 'marine';
@@ -6068,6 +6113,8 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function render() {
     if (mode === '3d') {
       render3D();
+      /* 📋 3D 화면에서도 상단 결재 건수(📋 N)를 바로 맞춘다 — 안건 등록·승인이 즉시 보이게 */
+      try { refreshAgendaPill(); } catch (e) {}
       /* 스크린이 내려와 2D 채팅방을 모달에 붙여 놓은 동안에는 대화도 계속 갱신 */
       if (document.body.classList.contains('screen-open')) renderChat();
       return;
@@ -6484,10 +6531,17 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       liveInsertRow(msg, 'staff', turns[k].name || (PEOPLE[person] && PEOPLE[person].name));
       await sleep(160);
     }
-    /* ④ 회장님이 "안건 올려"라고 하셨으면 → 실제 결재 안건(hq_messages role='decision') 등록 (게스트 제외) */
-    if (aiAgenda.length && hqChair()) {
+    /* ④ 결재 안건 — 2026-11-30 회장님 지시(#31416)
+       "안건 올릴게 있으면 나한테 안건말하고 올려도 되는지 승인받아"
+       → AI 가 스스로 [결재안건]을 붙여 등록하지 않는다. 먼저 채팅으로 제안하고,
+         회장님이 "안건 올려"라고 답했거나 직접 지시했을 때만 결재함에 등록한다. */
+    if (agendaAskedYes(text) && hqChair()) {
+      await sleep(240);
+      AGENDA_PROP.forEach(function (a) { registerAgenda(a); });
+      AGENDA_PROP = [];
+    } else if (aiAgenda.length && hqChair()) {
       await sleep(260);
-      aiAgenda.slice(0, 3).forEach(function (a) { registerAgenda(a); });
+      agendaPropose(aiAgenda);
     }
     /* ⑤ 직원이 브리핑을 설명하겠다고 하면 → 브리핑 스크린을 실제로 내린다 */
     if (aiScreen && aiScreen.open) { await sleep(220); aiShowScreen(aiScreen); }
@@ -6527,6 +6581,43 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       return { a: p.k, name: nm, x: lead + x };
     });
   }
+  /* 📋 안건 제안 보관함 — AI 가 제안만 하고 아직 결재함에 올리지 않은 안건 */
+  var AGENDA_PROP = [];
+  /* 회장님 발언이 '안건을 올려도 된다'는 승인인지 — 명시적 지시/승인만 true */
+  function agendaAskedYes(text) {
+    var s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!s) return false;
+    if (/안\s*올려|올리지\s*마|하지\s*마|취소|반려|나중에|보류/.test(s)) return false;
+    if (!/(안건|결재|상정|품의)/.test(s)) return false;
+    return /(올려|올리|상정|등록|승인|오케이|ㅇㅋ|그래|해줘|해 줘|진행|좋아)/.test(s);
+  }
+  /* AI 가 찾은 안건을 결재함에 바로 올리지 않고, 채팅으로 '올릴까요?' 승인 요청만 남긴다 */  function agendaPropose(items) {
+    AGENDA_PROP = (items || []).slice(0, 3).map(function (a) {
+      return { title: String(a && a.title || '').replace(/\s+/g, ' ').trim().slice(0, 90),
+               summary: String(a && a.summary || '').replace(/\s+/g, ' ').trim().slice(0, 240),
+               owner: String(a && a.owner || '').trim() };
+    }).filter(function (a) { return !!a.title; });
+    if (!AGENDA_PROP.length) return;
+    AGENDA_PROP.forEach(function (a, i) {
+      var who = hqStaffKey(a.owner) || 'choko';
+      var line = '회장님, ' + (AGENDA_PROP.length > 1 ? '(' + (i + 1) + ') ' : '')
+        + '이 내용을 결재 안건으로 올릴까요? — '
+        + oneLine(a.title, 60) + (a.summary ? ' (' + oneLine(a.summary, 70) + ')' : '')
+        + ' 올려 주시면 결재함에 올리겠습니다.';
+      extra.push({ a: who, t: nowLabel(), tag: 'general', kind: 'chat', x: line });
+      liveInsertRow(line, 'staff', (PEOPLE[who] && PEOPLE[who].name) || '초코');
+    });
+    lastSpokeAt = Date.now();
+    try { render(); } catch (e) {}
+    hqToast('📋 결재 안건은 회장님 승인 후에만 올라갑니다 — "안건 올려"라고 답해 주세요', 'ok');
+  }
+  /* 🧪 검증용 내부 훅 — 승인 판정·대기 안건 수 (화면에는 영향 없음) */
+  try {
+    window.ckqAgenda = {
+      asked: function (t) { return agendaAskedYes(t); },
+      pending: function () { return AGENDA_PROP.slice(); }
+    };
+  } catch (e) {}
   function registerAgenda(item) {
     /* 📋 안건·결재·실행은 **박지훈 회장님 전용** — 게스트 발언은 절대 안건이 되지 않는다 */
     if (!hqChair()) return false;
@@ -8464,6 +8555,39 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   var LB_TABLE = 'hq_wallets';
   var RACE_MARK = '[대회 초기화]';      /* ② 대회 초기화 표식 — 이 표식이 있으면 3개월 시드 행을 되살리지 않는다 */
   var LB = { rows: [], allRows: [], busy: false, at: 0, pushedAt: 0, fails: 0, ready: false, readyDone: false, waiters: [] };
+  /* ══ 🛡️ 회장(name '박지훈' · '박지훈 회장') 행은 hq_wallets 에 **절대** 올리지 않는다 ══
+     2026-11-30 회장님 지시 — lbPush·시뮬 반영·관리자 잔액 수정·대회 결과 등 서버 업로드 경로가
+     여러 개라 한 곳씩 막으면 또 새는 길이 생긴다. fetch 한 곳에서 POST 본문·이름 조건을 걸러
+     회장 행이 서버에 만들어지지도, 덮어써지지도 않게 원천 차단한다(관리자 ON/OFF 무관). */
+  (function () {
+    if (typeof window === 'undefined' || typeof window.fetch !== 'function' || window.__ckqLbChairGuard) return;
+    window.__ckqLbChairGuard = 1;
+    var _f = window.fetch.bind(window);
+    var NOOP = function () { return Promise.resolve(new Response(null, { status: 204 })); };
+    window.fetch = function (url, opt) {
+      try {
+        var u = String(url || '');
+        if (u.indexOf('/rest/v1/' + LB_TABLE) >= 0) {
+          var mth = String((opt && opt.method) || 'GET').toUpperCase();
+          if (mth !== 'GET' && mth !== 'HEAD') {
+            /* 이름 조건(name=eq.박지훈)으로 지우거나 고치는 요청도 막는다 — 인코딩된 주소까지 확인 */
+            var dec = u;
+            try { dec = decodeURIComponent(u); } catch (e) {}
+            if (/(^|[?&])name=eq\.\s*박지훈(\s*회장)?\s*($|&)/.test(dec)) return NOOP();
+            if (opt && typeof opt.body === 'string' && opt.body) {
+              var b = JSON.parse(opt.body), arr = Array.isArray(b) ? b : [b];
+              var keep = arr.filter(function (r) { return !(r && isChairRow(r)); });
+              if (!keep.length) return NOOP();
+              var o = {}; for (var k in opt) o[k] = opt[k];
+              o.body = JSON.stringify(Array.isArray(b) ? keep : keep[0]);
+              opt = o;
+            }
+          }
+        }
+      } catch (e) {}
+      return _f(url, opt);
+    };
+  })();
 
   /* ══ 🧪 임직원 6명 3개월(63거래일) 실제 게임 시뮬레이션 결과 ═══════════════
      2026-08-31 ~ 2026-11-27 실제 시세 + 회의실 게임 규칙(일급·은행·창업·AI 팀원·가구).
@@ -8473,7 +8597,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
      서버(hq_wallets)에 같은 행이 있으면 서버 값이 우선이고, 없거나 오프라인이면 이 시드로 채운다. */
   var HQ_STAFF = [
     { name: '초코', balance: 3983, pnl: -6017, outfits: 5, look: 'gf-crown',
-      company: '초코퀀트', office: 'default', play: '공격·스윙 (RSI2 반등 · MA20 익절)',
+      company: '초코 알파 캐피탈', office: 'default', play: '공격·스윙 (RSI2 반등 · MA20 익절)',
       staff: ['추세 애널리스트', '실적·밸류 리서처', '스윙 스카우터', '리스크 가드', '일목균형표 마스터'],
       furn: ['황금 황소 트로피', 'VIP 가죽 소파', '6모니터 트레이딩 데스크'],
       note: '매매 +$268 · 일급 없음(대표 고정) · AI 팀원 −$6,285 (하락장 방어 35%·성과급 구조)',
@@ -8519,7 +8643,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
      63 / 126 / 189 / 252거래일(2026-11-27 역산) 실제 일봉 · 매매는 다음 날 시가 체결 기준.
        bal = 마지막 날 예금 인출·대출 상환 후 현금 · pnl = 총수익금 · net = 총순자산
        real = 매매 실현 · sal = 일급 누적 · cnet = AI 팀원 손익 · dint = 예금 이자 · cs = 팀원별 실적 */
-  var HQ_SIM = {"3":{"qqq":-9.18,"start":"2026-08-31","asOf":"2026-11-27","days":63,"staff":{"수석 고문":{"bal":1292.51,"pnl":-192.49,"net":4652.51,"assets":3360.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트"],"furn":["6모니터 트레이딩 데스크","황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["ma"],"items":["term"]}},"real":-192.49,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":18,"win":38.9,"mdd":-35.5,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"","adv":[],"cars":[],"cha":5,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":3103.32,"pnl":128.32,"net":6833.32,"assets":3730.0,"dep":0.0,"loan":0.0,"comp":"초코퀀트","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","스윙 스카우터"],"furn":["황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":[],"items":["cool"]},"scout":{"nm":"스윙 스카우터","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":14.0,"loyal":58,"word":"불만","books":[],"items":[]}},"real":128.32,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":23,"win":60.9,"mdd":-8.76,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":[],"cars":[],"cha":1,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":358.47,"pnl":-1298.35,"net":6248.47,"assets":5890.0,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","실적·밸류 리서처"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":-674.54,"gross":95.29,"pay":297.68,"bonus":472.15,"days":62,"lv":4,"sal":8.0,"loyal":25,"word":"이직 희망","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":-254.7,"gross":394.88,"pay":372.1,"bonus":277.48,"days":62,"lv":4,"sal":10.0,"loyal":47,"word":"불만","books":["ma"],"items":["wrist"]}},"real":-369.06,"sal":25.0,"cnet":-929.29,"dint":6.82,"tr":5,"win":0.0,"mdd":-36.08,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["lv3","pnl1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":1612.22,"pnl":-509.78,"net":6102.22,"assets":4490.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["실적·밸류 리서처"],"furn":["에스프레소 머신"],"cs":{"value":{"nm":"실적·밸류 리서처","pnl":-69.23,"gross":820.62,"pay":372.1,"bonus":517.75,"days":62,"lv":4,"sal":10.0,"loyal":54,"word":"불만","books":["fg"],"items":["cushion"]}},"real":-440.55,"sal":25.0,"cnet":-69.23,"dint":0.0,"tr":11,"win":18.2,"mdd":-28.05,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3"],"equity":{"초코":{"pct":10,"cost":683.0}},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"디자이너":{"bal":1434.76,"pnl":-775.82,"net":4904.76,"assets":3470.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["캔들 패턴 스캐너"],"furn":["에스프레소 머신"],"cs":{"candle":{"nm":"캔들 패턴 스캐너","pnl":-744.51,"gross":111.94,"pay":409.31,"bonus":447.14,"days":62,"lv":4,"sal":11.0,"loyal":30,"word":"이직 희망","books":["rsi"],"items":["glass"]}},"real":-31.31,"sal":25.0,"cnet":-744.51,"dint":5.58,"tr":10,"win":40.0,"mdd":-28.1,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"","adv":[],"cars":[],"cha":6,"trophies":["pnl1","lv3"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"QA 팀장":{"bal":11097.78,"pnl":-78.68,"net":11097.78,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-78.68,"sal":1575.0,"cnet":0.0,"dint":81.45,"tr":17,"win":41.2,"mdd":-4.41,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0}}},"6":{"qqq":-12.35,"start":"2026-06-01","asOf":"2026-11-27","days":126,"staff":{"수석 고문":{"bal":1101.21,"pnl":-383.79,"net":4461.21,"assets":3360.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트"],"furn":["6모니터 트레이딩 데스크","황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["ma"],"items":["term"]}},"real":-383.79,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":32,"win":31.2,"mdd":-39.12,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"","adv":[],"cars":[],"cha":5,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":3679.68,"pnl":704.68,"net":7409.68,"assets":3730.0,"dep":0.0,"loan":0.0,"comp":"초코퀀트","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","스윙 스카우터"],"furn":["황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":[],"items":["cool"]},"scout":{"nm":"스윙 스카우터","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":14.0,"loyal":58,"word":"불만","books":[],"items":[]}},"real":704.68,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":50,"win":68.0,"mdd":-8.65,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":[],"cars":[],"cha":1,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":897.03,"pnl":-772.74,"net":7507.03,"assets":6610.0,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","실적·밸류 리서처"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":-607.87,"gross":2076.44,"pay":633.68,"bonus":2050.63,"days":125,"lv":6,"sal":8.0,"loyal":43,"word":"불만","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":125.0,"gross":2188.13,"pay":792.1,"bonus":1271.03,"days":125,"lv":5,"sal":10.0,"loyal":59,"word":"불만","books":["ma"],"items":["wrist"]}},"real":-289.83,"sal":25.0,"cnet":-482.91,"dint":19.78,"tr":8,"win":25.0,"mdd":-42.36,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3","rank1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":2730.88,"pnl":494.47,"net":7780.88,"assets":5050.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["실적·밸류 리서처"],"furn":["에스프레소 머신"],"cs":{"value":{"nm":"실적·밸류 리서처","pnl":1036.06,"gross":4125.11,"pay":792.1,"bonus":2296.95,"days":125,"lv":6,"sal":10.0,"loyal":77,"word":"보통","books":["fg"],"items":["cushion"]}},"real":-541.59,"sal":25.0,"cnet":1036.06,"dint":12.72,"tr":21,"win":23.8,"mdd":-27.53,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3"],"equity":{"초코":{"pct":10,"cost":705.0}},"eqEarn":0.0,"insPaid":17.67,"insGot":141.36},"디자이너":{"bal":1689.09,"pnl":-534.24,"net":5779.09,"assets":4090.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["캔들 패턴 스캐너"],"furn":["에스프레소 머신"],"cs":{"candle":{"nm":"캔들 패턴 스캐너","pnl":-626.49,"gross":2202.65,"pay":871.31,"bonus":1957.83,"days":125,"lv":6,"sal":11.0,"loyal":46,"word":"불만","books":["rsi"],"items":["glass"]}},"real":92.25,"sal":25.0,"cnet":-626.49,"dint":18.33,"tr":15,"win":66.7,"mdd":-35.26,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"","adv":[],"cars":[],"cha":6,"trophies":["pnl1","lv3"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"QA 팀장":{"bal":12800.5,"pnl":-52.83,"net":12800.5,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-52.83,"sal":3150.0,"cnet":0.0,"dint":183.33,"tr":33,"win":42.4,"mdd":-4.4,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0}}},"9":{"qqq":7.05,"start":"2026-03-02","asOf":"2026-11-27","days":189,"staff":{"수석 고문":{"bal":1767.78,"pnl":282.78,"net":5127.78,"assets":3360.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트"],"furn":["6모니터 트레이딩 데스크","황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["ma"],"items":["term"]}},"real":282.78,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":52,"win":38.5,"mdd":-32.83,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"","adv":[],"cars":[],"cha":5,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":4579.19,"pnl":1734.19,"net":8439.19,"assets":3860.0,"dep":0.0,"loan":0.0,"comp":"초코퀀트","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","실적·밸류 리서처"],"furn":["황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["vcp"],"items":["cool"]},"value":{"nm":"실적·밸류 리서처","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":10.0,"loyal":58,"word":"불만","books":[],"items":[]}},"real":1734.19,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":76,"win":67.1,"mdd":-9.03,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":[],"cars":[],"cha":1,"trophies":["pnl1","lv3"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":3534.54,"pnl":6938.49,"net":20624.54,"assets":17090.0,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"sky","offNm":"오션뷰 스카이 라운지","crew":["추세 애널리스트","실적·밸류 리서처","일목균형표 마스터"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":4767.21,"gross":13252.94,"pay":975.68,"bonus":7510.05,"days":188,"lv":9,"sal":8.0,"loyal":83,"word":"보통","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":4807.54,"gross":10792.97,"pay":1219.6,"bonus":4765.83,"days":188,"lv":8,"sal":10.0,"loyal":83,"word":"보통","books":["ma"],"items":["wrist"]},"ichimoku":{"nm":"일목균형표 마스터","pnl":-2889.29,"gross":4844.22,"pay":1227.57,"bonus":6505.94,"days":115,"lv":9,"sal":17.0,"loyal":27,"word":"이직 희망","books":[],"items":[]}},"real":253.02,"sal":25.0,"cnet":6685.47,"dint":246.05,"tr":21,"win":38.1,"mdd":-51.63,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["lv3","pnl1","rank1","pnl5","lv5","tlv7","net3","pnl20"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":9521.02,"pnl":11235.85,"net":20911.02,"assets":11390.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["실적·밸류 리서처","리스크 가드"],"furn":["에스프레소 머신"],"cs":{"value":{"nm":"실적·밸류 리서처","pnl":13962.2,"gross":23349.35,"pay":1219.6,"bonus":8167.55,"days":188,"lv":9,"sal":10.0,"loyal":81,"word":"보통","books":["fg"],"items":["cushion"]},"guard":{"nm":"리스크 가드","pnl":-2244.32,"gross":312.93,"pay":992.2,"bonus":1565.05,"days":81,"lv":6,"sal":20.0,"loyal":25,"word":"이직 희망","books":["atr"],"items":[]}},"real":-482.04,"sal":25.0,"cnet":11717.89,"dint":165.62,"tr":31,"win":32.3,"mdd":-23.99,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"정미래 B","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3","pnl5","lv5","tlv7","rank1"],"equity":{"초코":{"pct":10,"cost":654.0}},"eqEarn":0.0,"insPaid":80.54,"insGot":599.09},"디자이너":{"bal":6184.9,"pnl":3716.65,"net":11204.9,"assets":5020.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["캔들 패턴 스캐너"],"furn":["에스프레소 머신"],"cs":{"candle":{"nm":"캔들 패턴 스캐너","pnl":3610.75,"gross":12037.0,"pay":1341.56,"bonus":7084.69,"days":188,"lv":9,"sal":11.0,"loyal":81,"word":"보통","books":["rsi"],"items":["glass"]}},"real":105.9,"sal":25.0,"cnet":3610.75,"dint":150.33,"tr":37,"win":54.1,"mdd":-35.55,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"","adv":[],"cars":[],"cha":6,"trophies":["pnl1","lv3","pnl5","tlv7","lv5"],"equity":{},"eqEarn":0.0,"insPaid":16.13,"insGot":129.04},"QA 팀장":{"bal":14398.05,"pnl":-131.13,"net":14398.05,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-131.13,"sal":4725.0,"cnet":0.0,"dint":297.99,"tr":51,"win":43.1,"mdd":-5.04,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":13.82,"insGot":0.0}}},"12":{"qqq":5.98,"start":"2025-11-26","asOf":"2026-11-27","days":252,"staff":{"수석 고문":{"bal":-9423.88,"pnl":13534.44,"net":27566.12,"assets":36990.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"wall","offNm":"월가 트레이딩 플로어","crew":["추세 애널리스트","모멘텀 트레이더","스윙 스카우터","수석 AI 포트폴리오 매니저"],"furn":["6모니터 트레이딩 데스크","황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":1801.98,"gross":7601.49,"pay":1340.48,"bonus":4459.03,"days":251,"lv":8,"sal":8.0,"loyal":81,"word":"보통","books":["ma"],"items":["term"]},"momentum":{"nm":"모멘텀 트레이더","pnl":17574.05,"gross":36521.9,"pay":3016.08,"bonus":15931.77,"days":251,"lv":10,"sal":18.0,"loyal":85,"word":"충성","books":["volume"],"items":["watch"]},"scout":{"nm":"스윙 스카우터","pnl":-1427.32,"gross":10085.38,"pay":1276.94,"bonus":10235.76,"days":140,"lv":10,"sal":14.0,"loyal":44,"word":"불만","books":["elliott"],"items":["kb"]},"pm":{"nm":"수석 AI 포트폴리오 매니저","pnl":-5286.2,"gross":452.58,"pay":1587.52,"bonus":4151.26,"days":81,"lv":8,"sal":32.0,"loyal":29,"word":"이직 희망","books":["kelly"],"items":[]}},"real":871.97,"sal":25.0,"cnet":12662.47,"dint":126.68,"tr":50,"win":58.0,"mdd":-60.21,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"윤세라 S","adv":[],"cars":[],"cha":25,"trophies":["pnl1","lv3","rank1","pnl5","lv5","tlv7","pnl20","net3","tlv10","net6"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":17823.14,"pnl":114635.95,"net":83662.04,"assets":65838.9,"dep":0.0,"loan":0.0,"comp":"초코퀀트","off":"salon","offNm":"프라이빗 스위스 살롱","crew":["추세 애널리스트","스윙 스카우터","공시·뉴스 막내","실적·밸류 리서처","리스크 가드","일목균형표 마스터"],"furn":["황금 황소 트로피","VIP 가죽 소파"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":20478.22,"gross":34242.0,"pay":1340.48,"bonus":12423.3,"days":251,"lv":10,"sal":8.0,"loyal":91,"word":"충성","books":["vcp"],"items":["cool"]},"scout":{"nm":"스윙 스카우터","pnl":55939.71,"gross":95738.11,"pay":2345.84,"bonus":37452.56,"days":251,"lv":10,"sal":14.0,"loyal":91,"word":"충성","books":[],"items":[]},"intern3":{"nm":"공시·뉴스 막내","pnl":7561.15,"gross":11905.2,"pay":615.66,"bonus":3728.39,"days":155,"lv":7,"sal":6.0,"loyal":91,"word":"충성","books":[],"items":[]},"value":{"nm":"실적·밸류 리서처","pnl":11015.14,"gross":18670.96,"pay":926.1,"bonus":6729.72,"days":142,"lv":9,"sal":10.0,"loyal":91,"word":"충성","books":[],"items":[]},"guard":{"nm":"리스크 가드","pnl":-3395.7,"gross":4202.35,"pay":1824.2,"bonus":5773.85,"days":140,"lv":8,"sal":20.0,"loyal":39,"word":"이직 희망","books":[],"items":[]},"ichimoku":{"nm":"일목균형표 마스터","pnl":18825.51,"gross":34540.75,"pay":1118.77,"bonus":14596.47,"days":105,"lv":10,"sal":17.0,"loyal":91,"word":"충성","books":[],"items":[]}},"real":4211.95,"sal":25.0,"cnet":110424.0,"dint":0.0,"tr":100,"win":72.0,"mdd":-38.13,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":["최유진 S"],"cars":["전기 퍼포먼스 GT"],"cha":26.0,"trophies":["pnl1","lv3","pnl5","lv5","rank1","tlv7","net3","pnl20","tlv10","net6","car1","ma1","net12","office"],"equity":{"운영팀장":{"pct":25,"cost":4694.0},"개발팀장":{"pct":51,"cost":20562.0}},"eqEarn":8259.24,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":3105.11,"pnl":12261.46,"net":20875.11,"assets":17770.0,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"sky","offNm":"오션뷰 스카이 라운지","crew":["추세 애널리스트","실적·밸류 리서처","일목균형표 마스터"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":6394.85,"gross":17235.24,"pay":1340.48,"bonus":9499.91,"days":251,"lv":10,"sal":8.0,"loyal":83,"word":"보통","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":5994.38,"gross":13791.02,"pay":1675.6,"bonus":6121.04,"days":251,"lv":8,"sal":10.0,"loyal":83,"word":"보통","books":["ma"],"items":["wrist"]},"ichimoku":{"nm":"일목균형표 마스터","pnl":57.33,"gross":12222.32,"pay":1550.57,"bonus":10614.42,"days":140,"lv":10,"sal":17.0,"loyal":60,"word":"보통","books":[],"items":[]}},"real":-185.16,"sal":25.0,"cnet":12446.62,"dint":293.68,"tr":23,"win":43.5,"mdd":-53.12,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"오지현 A","adv":["정하린 B"],"cars":[],"cha":4,"trophies":["pnl1","lv3","pnl5","lv5","tlv7","net3","pnl20","tlv10"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":25253.98,"pnl":21182.48,"net":41023.98,"assets":15770.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"sky","offNm":"오션뷰 스카이 라운지","crew":["실적·밸류 리서처","리스크 가드"],"furn":["에스프레소 머신"],"cs":{"value":{"nm":"실적·밸류 리서처","pnl":24290.9,"gross":38546.28,"pay":1675.6,"bonus":12579.78,"days":251,"lv":10,"sal":10.0,"loyal":83,"word":"보통","books":["fg"],"items":["cushion"]},"guard":{"nm":"리스크 가드","pnl":-3503.83,"gross":3393.33,"pay":1444.2,"bonus":5452.96,"days":115,"lv":8,"sal":20.0,"loyal":27,"word":"이직 희망","books":["atr"],"items":[]}},"real":395.44,"sal":25.0,"cnet":20787.04,"dint":370.36,"tr":45,"win":37.8,"mdd":-18.77,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"정미래 B","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3","pnl5","lv5","tlv7","net3","pnl20","tlv10"],"equity":{"초코":{"pct":10,"cost":898.0}},"eqEarn":8951.53,"insPaid":98.02,"insGot":490.64},"디자이너":{"bal":2202.5,"pnl":-18.7,"net":2562.5,"assets":360.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":[],"furn":["에스프레소 머신"],"cs":{},"real":-18.7,"sal":25.0,"cnet":0.0,"dint":36.2,"tr":2,"win":0.0,"mdd":-23.76,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"한유리 B","adv":[],"cars":[],"cha":6,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"QA 팀장":{"bal":16140.7,"pnl":-86.25,"net":16140.7,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-86.25,"sal":6300.0,"cnet":0.0,"dint":436.49,"tr":66,"win":45.5,"mdd":-4.53,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":29.53,"insGot":0.0}}}};
+  var HQ_SIM = {"3":{"qqq":-9.18,"start":"2026-08-31","asOf":"2026-11-27","days":63,"staff":{"수석 고문":{"bal":1292.51,"pnl":-192.49,"net":4652.51,"assets":3360.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트"],"furn":["6모니터 트레이딩 데스크","황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["ma"],"items":["term"]}},"real":-192.49,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":18,"win":38.9,"mdd":-35.5,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"","adv":[],"cars":[],"cha":5,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":3103.32,"pnl":128.32,"net":6833.32,"assets":3730.0,"dep":0.0,"loan":0.0,"comp":"초코 알파 캐피탈","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","스윙 스카우터"],"furn":["황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":[],"items":["cool"]},"scout":{"nm":"스윙 스카우터","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":14.0,"loyal":58,"word":"불만","books":[],"items":[]}},"real":128.32,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":23,"win":60.9,"mdd":-8.76,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":[],"cars":[],"cha":1,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":358.47,"pnl":-1298.35,"net":6248.47,"assets":5890.0,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","실적·밸류 리서처"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":-674.54,"gross":95.29,"pay":297.68,"bonus":472.15,"days":62,"lv":4,"sal":8.0,"loyal":25,"word":"이직 희망","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":-254.7,"gross":394.88,"pay":372.1,"bonus":277.48,"days":62,"lv":4,"sal":10.0,"loyal":47,"word":"불만","books":["ma"],"items":["wrist"]}},"real":-369.06,"sal":25.0,"cnet":-929.29,"dint":6.82,"tr":5,"win":0.0,"mdd":-36.08,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["lv3","pnl1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":1612.22,"pnl":-509.78,"net":6102.22,"assets":4490.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["실적·밸류 리서처"],"furn":["에스프레소 머신"],"cs":{"value":{"nm":"실적·밸류 리서처","pnl":-69.23,"gross":820.62,"pay":372.1,"bonus":517.75,"days":62,"lv":4,"sal":10.0,"loyal":54,"word":"불만","books":["fg"],"items":["cushion"]}},"real":-440.55,"sal":25.0,"cnet":-69.23,"dint":0.0,"tr":11,"win":18.2,"mdd":-28.05,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3"],"equity":{"초코":{"pct":10,"cost":683.0}},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"디자이너":{"bal":1434.76,"pnl":-775.82,"net":4904.76,"assets":3470.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["캔들 패턴 스캐너"],"furn":["에스프레소 머신"],"cs":{"candle":{"nm":"캔들 패턴 스캐너","pnl":-744.51,"gross":111.94,"pay":409.31,"bonus":447.14,"days":62,"lv":4,"sal":11.0,"loyal":30,"word":"이직 희망","books":["rsi"],"items":["glass"]}},"real":-31.31,"sal":25.0,"cnet":-744.51,"dint":5.58,"tr":10,"win":40.0,"mdd":-28.1,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"","adv":[],"cars":[],"cha":6,"trophies":["pnl1","lv3"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"QA 팀장":{"bal":11097.78,"pnl":-78.68,"net":11097.78,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-78.68,"sal":1575.0,"cnet":0.0,"dint":81.45,"tr":17,"win":41.2,"mdd":-4.41,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0}}},"6":{"qqq":-12.35,"start":"2026-06-01","asOf":"2026-11-27","days":126,"staff":{"수석 고문":{"bal":1101.21,"pnl":-383.79,"net":4461.21,"assets":3360.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트"],"furn":["6모니터 트레이딩 데스크","황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["ma"],"items":["term"]}},"real":-383.79,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":32,"win":31.2,"mdd":-39.12,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"","adv":[],"cars":[],"cha":5,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":3679.68,"pnl":704.68,"net":7409.68,"assets":3730.0,"dep":0.0,"loan":0.0,"comp":"초코 알파 캐피탈","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","스윙 스카우터"],"furn":["황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":[],"items":["cool"]},"scout":{"nm":"스윙 스카우터","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":14.0,"loyal":58,"word":"불만","books":[],"items":[]}},"real":704.68,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":50,"win":68.0,"mdd":-8.65,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":[],"cars":[],"cha":1,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":897.03,"pnl":-772.74,"net":7507.03,"assets":6610.0,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","실적·밸류 리서처"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":-607.87,"gross":2076.44,"pay":633.68,"bonus":2050.63,"days":125,"lv":6,"sal":8.0,"loyal":43,"word":"불만","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":125.0,"gross":2188.13,"pay":792.1,"bonus":1271.03,"days":125,"lv":5,"sal":10.0,"loyal":59,"word":"불만","books":["ma"],"items":["wrist"]}},"real":-289.83,"sal":25.0,"cnet":-482.91,"dint":19.78,"tr":8,"win":25.0,"mdd":-42.36,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3","rank1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":2730.88,"pnl":494.47,"net":7780.88,"assets":5050.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["실적·밸류 리서처"],"furn":["에스프레소 머신"],"cs":{"value":{"nm":"실적·밸류 리서처","pnl":1036.06,"gross":4125.11,"pay":792.1,"bonus":2296.95,"days":125,"lv":6,"sal":10.0,"loyal":77,"word":"보통","books":["fg"],"items":["cushion"]}},"real":-541.59,"sal":25.0,"cnet":1036.06,"dint":12.72,"tr":21,"win":23.8,"mdd":-27.53,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3"],"equity":{"초코":{"pct":10,"cost":705.0}},"eqEarn":0.0,"insPaid":17.67,"insGot":141.36},"디자이너":{"bal":1689.09,"pnl":-534.24,"net":5779.09,"assets":4090.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["캔들 패턴 스캐너"],"furn":["에스프레소 머신"],"cs":{"candle":{"nm":"캔들 패턴 스캐너","pnl":-626.49,"gross":2202.65,"pay":871.31,"bonus":1957.83,"days":125,"lv":6,"sal":11.0,"loyal":46,"word":"불만","books":["rsi"],"items":["glass"]}},"real":92.25,"sal":25.0,"cnet":-626.49,"dint":18.33,"tr":15,"win":66.7,"mdd":-35.26,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"","adv":[],"cars":[],"cha":6,"trophies":["pnl1","lv3"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"QA 팀장":{"bal":12800.5,"pnl":-52.83,"net":12800.5,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-52.83,"sal":3150.0,"cnet":0.0,"dint":183.33,"tr":33,"win":42.4,"mdd":-4.4,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0}}},"9":{"qqq":7.05,"start":"2026-03-02","asOf":"2026-11-27","days":189,"staff":{"수석 고문":{"bal":1767.78,"pnl":282.78,"net":5127.78,"assets":3360.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트"],"furn":["6모니터 트레이딩 데스크","황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["ma"],"items":["term"]}},"real":282.78,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":52,"win":38.5,"mdd":-32.83,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"","adv":[],"cars":[],"cha":5,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":4579.19,"pnl":1734.19,"net":8439.19,"assets":3860.0,"dep":0.0,"loan":0.0,"comp":"초코 알파 캐피탈","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["추세 애널리스트","실적·밸류 리서처"],"furn":["황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":8.0,"loyal":58,"word":"불만","books":["vcp"],"items":["cool"]},"value":{"nm":"실적·밸류 리서처","pnl":0.0,"gross":0.0,"pay":0.0,"bonus":0.0,"days":0,"lv":1,"sal":10.0,"loyal":58,"word":"불만","books":[],"items":[]}},"real":1734.19,"sal":25.0,"cnet":0.0,"dint":0.0,"tr":76,"win":67.1,"mdd":-9.03,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":[],"cars":[],"cha":1,"trophies":["pnl1","lv3"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":3534.54,"pnl":6938.49,"net":20624.54,"assets":17090.0,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"sky","offNm":"오션뷰 스카이 라운지","crew":["추세 애널리스트","실적·밸류 리서처","일목균형표 마스터"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":4767.21,"gross":13252.94,"pay":975.68,"bonus":7510.05,"days":188,"lv":9,"sal":8.0,"loyal":83,"word":"보통","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":4807.54,"gross":10792.97,"pay":1219.6,"bonus":4765.83,"days":188,"lv":8,"sal":10.0,"loyal":83,"word":"보통","books":["ma"],"items":["wrist"]},"ichimoku":{"nm":"일목균형표 마스터","pnl":-2889.29,"gross":4844.22,"pay":1227.57,"bonus":6505.94,"days":115,"lv":9,"sal":17.0,"loyal":27,"word":"이직 희망","books":[],"items":[]}},"real":253.02,"sal":25.0,"cnet":6685.47,"dint":246.05,"tr":21,"win":38.1,"mdd":-51.63,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["lv3","pnl1","rank1","pnl5","lv5","tlv7","net3","pnl20"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":9521.02,"pnl":11235.85,"net":20911.02,"assets":11390.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["실적·밸류 리서처","리스크 가드"],"furn":["에스프레소 머신"],"cs":{"value":{"nm":"실적·밸류 리서처","pnl":13962.2,"gross":23349.35,"pay":1219.6,"bonus":8167.55,"days":188,"lv":9,"sal":10.0,"loyal":81,"word":"보통","books":["fg"],"items":["cushion"]},"guard":{"nm":"리스크 가드","pnl":-2244.32,"gross":312.93,"pay":992.2,"bonus":1565.05,"days":81,"lv":6,"sal":20.0,"loyal":25,"word":"이직 희망","books":["atr"],"items":[]}},"real":-482.04,"sal":25.0,"cnet":11717.89,"dint":165.62,"tr":31,"win":32.3,"mdd":-23.99,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"정미래 B","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3","pnl5","lv5","tlv7","rank1"],"equity":{"초코":{"pct":10,"cost":654.0}},"eqEarn":0.0,"insPaid":80.54,"insGot":599.09},"디자이너":{"bal":6184.9,"pnl":3716.65,"net":11204.9,"assets":5020.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":["캔들 패턴 스캐너"],"furn":["에스프레소 머신"],"cs":{"candle":{"nm":"캔들 패턴 스캐너","pnl":3610.75,"gross":12037.0,"pay":1341.56,"bonus":7084.69,"days":188,"lv":9,"sal":11.0,"loyal":81,"word":"보통","books":["rsi"],"items":["glass"]}},"real":105.9,"sal":25.0,"cnet":3610.75,"dint":150.33,"tr":37,"win":54.1,"mdd":-35.55,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"","adv":[],"cars":[],"cha":6,"trophies":["pnl1","lv3","pnl5","tlv7","lv5"],"equity":{},"eqEarn":0.0,"insPaid":16.13,"insGot":129.04},"QA 팀장":{"bal":14398.05,"pnl":-131.13,"net":14398.05,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-131.13,"sal":4725.0,"cnet":0.0,"dint":297.99,"tr":51,"win":43.1,"mdd":-5.04,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":13.82,"insGot":0.0}}},"12":{"qqq":5.98,"start":"2025-11-26","asOf":"2026-11-27","days":252,"staff":{"수석 고문":{"bal":-9423.88,"pnl":13534.44,"net":27566.12,"assets":36990.0,"dep":0.0,"loan":0.0,"comp":"월가 오션 캐피털","off":"wall","offNm":"월가 트레이딩 플로어","crew":["추세 애널리스트","모멘텀 트레이더","스윙 스카우터","수석 AI 포트폴리오 매니저"],"furn":["6모니터 트레이딩 데스크","황금 황소 트로피"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":1801.98,"gross":7601.49,"pay":1340.48,"bonus":4459.03,"days":251,"lv":8,"sal":8.0,"loyal":81,"word":"보통","books":["ma"],"items":["term"]},"momentum":{"nm":"모멘텀 트레이더","pnl":17574.05,"gross":36521.9,"pay":3016.08,"bonus":15931.77,"days":251,"lv":10,"sal":18.0,"loyal":85,"word":"충성","books":["volume"],"items":["watch"]},"scout":{"nm":"스윙 스카우터","pnl":-1427.32,"gross":10085.38,"pay":1276.94,"bonus":10235.76,"days":140,"lv":10,"sal":14.0,"loyal":44,"word":"불만","books":["elliott"],"items":["kb"]},"pm":{"nm":"수석 AI 포트폴리오 매니저","pnl":-5286.2,"gross":452.58,"pay":1587.52,"bonus":4151.26,"days":81,"lv":8,"sal":32.0,"loyal":29,"word":"이직 희망","books":["kelly"],"items":[]}},"real":871.97,"sal":25.0,"cnet":12662.47,"dint":126.68,"tr":50,"win":58.0,"mdd":-60.21,"play":"공격·추세 (MA60 눌림 · 20일 돌파)","look":"gm-tux","tier":"대표","nm":"수석 고문","sec":"윤세라 S","adv":[],"cars":[],"cha":25,"trophies":["pnl1","lv3","rank1","pnl5","lv5","tlv7","pnl20","net3","tlv10","net6"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"초코":{"bal":17823.14,"pnl":114635.95,"net":83662.04,"assets":65838.9,"dep":0.0,"loan":0.0,"comp":"초코 알파 캐피탈","off":"salon","offNm":"프라이빗 스위스 살롱","crew":["추세 애널리스트","스윙 스카우터","공시·뉴스 막내","실적·밸류 리서처","리스크 가드","일목균형표 마스터"],"furn":["황금 황소 트로피","VIP 가죽 소파"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":20478.22,"gross":34242.0,"pay":1340.48,"bonus":12423.3,"days":251,"lv":10,"sal":8.0,"loyal":91,"word":"충성","books":["vcp"],"items":["cool"]},"scout":{"nm":"스윙 스카우터","pnl":55939.71,"gross":95738.11,"pay":2345.84,"bonus":37452.56,"days":251,"lv":10,"sal":14.0,"loyal":91,"word":"충성","books":[],"items":[]},"intern3":{"nm":"공시·뉴스 막내","pnl":7561.15,"gross":11905.2,"pay":615.66,"bonus":3728.39,"days":155,"lv":7,"sal":6.0,"loyal":91,"word":"충성","books":[],"items":[]},"value":{"nm":"실적·밸류 리서처","pnl":11015.14,"gross":18670.96,"pay":926.1,"bonus":6729.72,"days":142,"lv":9,"sal":10.0,"loyal":91,"word":"충성","books":[],"items":[]},"guard":{"nm":"리스크 가드","pnl":-3395.7,"gross":4202.35,"pay":1824.2,"bonus":5773.85,"days":140,"lv":8,"sal":20.0,"loyal":39,"word":"이직 희망","books":[],"items":[]},"ichimoku":{"nm":"일목균형표 마스터","pnl":18825.51,"gross":34540.75,"pay":1118.77,"bonus":14596.47,"days":105,"lv":10,"sal":17.0,"loyal":91,"word":"충성","books":[],"items":[]}},"real":4211.95,"sal":25.0,"cnet":110424.0,"dint":0.0,"tr":100,"win":72.0,"mdd":-38.13,"play":"공격·스윙 (RSI2 반등 · MA20 익절)","look":"gf-crown","tier":"대표","nm":"초코","sec":"","adv":["최유진 S"],"cars":["전기 퍼포먼스 GT"],"cha":26.0,"trophies":["pnl1","lv3","pnl5","lv5","rank1","tlv7","net3","pnl20","tlv10","net6","car1","ma1","net12","office"],"equity":{"운영팀장":{"pct":25,"cost":4694.0},"개발팀장":{"pct":51,"cost":20562.0}},"eqEarn":8259.24,"insPaid":0.0,"insGot":0.0},"개발팀장":{"bal":3105.11,"pnl":12261.46,"net":20875.11,"assets":17770.0,"dep":0.0,"loan":0.0,"comp":"코드 알파 테크","off":"sky","offNm":"오션뷰 스카이 라운지","crew":["추세 애널리스트","실적·밸류 리서처","일목균형표 마스터"],"furn":["에스프레소 머신","6모니터 트레이딩 데스크"],"cs":{"analyst":{"nm":"추세 애널리스트","pnl":6394.85,"gross":17235.24,"pay":1340.48,"bonus":9499.91,"days":251,"lv":10,"sal":8.0,"loyal":83,"word":"보통","books":["ichimoku"],"items":["glass"]},"value":{"nm":"실적·밸류 리서처","pnl":5994.38,"gross":13791.02,"pay":1675.6,"bonus":6121.04,"days":251,"lv":8,"sal":10.0,"loyal":83,"word":"보통","books":["ma"],"items":["wrist"]},"ichimoku":{"nm":"일목균형표 마스터","pnl":57.33,"gross":12222.32,"pay":1550.57,"bonus":10614.42,"days":140,"lv":10,"sal":17.0,"loyal":60,"word":"보통","books":[],"items":[]}},"real":-185.16,"sal":25.0,"cnet":12446.62,"dint":293.68,"tr":23,"win":43.5,"mdd":-53.12,"play":"균형 (MA50 추세 · 분산)","look":"gm-black","tier":"대표","nm":"개발팀장","sec":"오지현 A","adv":["정하린 B"],"cars":[],"cha":4,"trophies":["pnl1","lv3","pnl5","lv5","tlv7","net3","pnl20","tlv10"],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"운영팀장":{"bal":25253.98,"pnl":21182.48,"net":41023.98,"assets":15770.0,"dep":0.0,"loan":0.0,"comp":"그린 오퍼레이션","off":"sky","offNm":"오션뷰 스카이 라운지","crew":["실적·밸류 리서처","리스크 가드"],"furn":["에스프레소 머신"],"cs":{"value":{"nm":"실적·밸류 리서처","pnl":24290.9,"gross":38546.28,"pay":1675.6,"bonus":12579.78,"days":251,"lv":10,"sal":10.0,"loyal":83,"word":"보통","books":["fg"],"items":["cushion"]},"guard":{"nm":"리스크 가드","pnl":-3503.83,"gross":3393.33,"pay":1444.2,"bonus":5452.96,"days":115,"lv":8,"sal":20.0,"loyal":27,"word":"이직 희망","books":["atr"],"items":[]}},"real":395.44,"sal":25.0,"cnet":20787.04,"dint":370.36,"tr":45,"win":37.8,"mdd":-18.77,"play":"균형 (MA50 추세 · 분산)","look":"gm-beige","tier":"대표","nm":"운영팀장","sec":"정미래 B","adv":[],"cars":[],"cha":4,"trophies":["pnl1","lv3","pnl5","lv5","tlv7","net3","pnl20","tlv10"],"equity":{"초코":{"pct":10,"cost":898.0}},"eqEarn":8951.53,"insPaid":98.02,"insGot":490.64},"디자이너":{"bal":2202.5,"pnl":-18.7,"net":2562.5,"assets":360.0,"dep":0.0,"loan":0.0,"comp":"픽셀 하버 스튜디오","off":"garage","offNm":"낡은 스타트업 단칸방","crew":[],"furn":["에스프레소 머신"],"cs":{},"real":-18.7,"sal":25.0,"cnet":0.0,"dint":36.2,"tr":2,"win":0.0,"mdd":-23.76,"play":"보수 (RSI2 저점 · 6% 익절)","look":"gf-beige","tier":"대표","nm":"디자이너","sec":"한유리 B","adv":[],"cars":[],"cha":6,"trophies":[],"equity":{},"eqEarn":0.0,"insPaid":0.0,"insGot":0.0},"QA 팀장":{"bal":16140.7,"pnl":-86.25,"net":16140.7,"assets":0.0,"dep":0.0,"loan":0.0,"comp":"","off":"default","offNm":"오션뷰 대회의실","crew":[],"furn":[],"cs":{},"real":-86.25,"sal":6300.0,"cnet":0.0,"dint":436.49,"tr":66,"win":45.5,"mdd":-4.53,"play":"보수·초보 (3일 하락 반등 · 4일 만기)","look":"gf-black","tier":"사원","nm":"QA 팀장","sec":"","adv":[],"cars":[],"cha":4,"trophies":["rank1"],"equity":{},"eqEarn":0.0,"insPaid":29.53,"insGot":0.0}}}};
   var HQ_SIM_ORDER = ['초코', '수석 고문', '운영팀장', '개발팀장', '디자이너', 'QA 팀장'];
   var ADM_SIM = { months: 3, pick: null };     /* pick = null 이면 전원 선택 */
 
@@ -14005,7 +14129,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var score = (mult - 1) * 100 + tierIdx(myPnl) * 6 + myOfficeGrade() * 6
       - tierIdx(theirPnl) * 6 - theirGrade * 6 + (myPnl > theirPnl ? 12 : -12)
       + ((mySal - 70) / 50) * 8 + (80 - theirLoyal) * 0.6
-      + (typeof charismaBonus === 'function' ? charismaBonus().scout : 0);   /* ✨ 매력 — 스카우트 성공률 */
+      + (typeof charismaBonus === 'function' ? charismaBonus().crew : 0);   /* ✨ 매력 — AI 팀원 스카우트 성공률(차량 옵션 미적용) */
     /* 충성도 85% 이상이면 잔류, 50% 미만이면 쉽게 이적 */
     if (theirLoyal >= 85) score -= 30;
     if (theirLoyal < 50) score += 25;
@@ -15493,15 +15617,20 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   /* ══════════════════════════════════════════════════════════════════
      📋 회의록 & 결재안 — 지금 회의실 대화를 4갈래로 자동 분류
      ══════════════════════════════════════════════════════════════════ */
-  var STAFF = ['choko', 'advisor', 'designer', 'qa', 'dev', 'alba1', 'alba2', 'alba3'];
+  var STAFF = ['choko', 'advisor', 'designer', 'qa', 'dev', 'ops', 'alba1', 'alba2', 'alba3'];   /* 2026-11-30 — 운영팀장(ops) 누락: 그의 보고·결재안건이 회의록에서 빠졌다 */
   /* 건의·권고·부탁 = 결재 올릴 안건 / 완료·배포 보고는 안건에서 뺀다 */
   var PROP_RE = /건의|권고|제안|부탁|해주세요|주세요|올립시다|닫읍시다|합시다|추천합니다|추천드|추천하는|해야 합니다|정리해야|필요합니다|필요가 있|낫습니다|권합니다|순위는|바꾸시죠|교체하면/;
   var DONE_RE = /반영했습니다|반영 완료|반영하겠|배포|푸시|커밋|마감|확정!|끝났|통과|맞췄|통일했|합쳤|복구했|줄여서|나왔습니다|올렸습니다|완료했습니다|완료!/;
   var ASK_RE = /궁금|물어|질문|될까요|맞나요|인가요|나요\?|까요\?|신기|기대/;
 
+  /* 👋 환영 인사·일반 잡담 — "반갑습니다, 게스트1 사원님! … 환영합니다" 같은 인사말은
+     건의·결재안건이 아니다(2026-11-30 회장님 지시). */
+  var HELLO_RE = /반갑|환영|어서\s?오|오신\s?걸|안녕하세요|좋은\s?하루|처음\s?뵙|만나서\s?반가/;
   function staffKind(m) {
-    if (PROP_RE.test(m.x) && !DONE_RE.test(m.x)) return 'proposal';
-    if (ASK_RE.test(m.x)) return 'question';
+    var t = String((m && m.x) || '');
+    if (HELLO_RE.test(t) && !/[?？]\s*$/.test(t) && t.length <= 160) return 'report';
+    if (PROP_RE.test(t) && !DONE_RE.test(t)) return 'proposal';
+    if (ASK_RE.test(t)) return 'question';
     return 'report';
   }
   function whoName(k) {
@@ -15525,19 +15654,27 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     return t.length > n ? t.slice(0, n - 1) + '…' : t;
   }
 
-  /* 대화 → 4분류 */
+  /* 대화 → 5분류 (지시 · 보고/건의 · 결재안건 · 시스템 공지 · 게스트) */
   function collectMinutes() {
-    var all = MSGS.concat(extra), sec = { direct: [], report: [], guest: [], agenda: [] };
+    var all = MSGS.concat(extra), sec = { direct: [], report: [], guest: [], agenda: [], sys: [] };
     var props = [], guestsSeen = 0;
     all.forEach(function (m) {
-      if (!m || m.type === 'divider' || m.type === 'sys' || !m.x) return;
+      if (!m || m.type === 'divider' || !m.x) return;
+      /* 🏆 시스템 공지·알림 — 게스트 칸이 아니라 별도 '5. 시스템 공지 · 알림' 칸에 모은다.
+         (연결 안내 '⚡ … 불러왔습니다' 같은 자동 메모는 뺀다) */
+      if (m.type === 'sys' || m.a === 'sys') {
+        if (/^⚡/.test(String(m.x)) && /불러왔/.test(String(m.x))) return;
+        sec.sys.push(m); return;
+      }
       if (m.a === 'me') { sec.direct.push(m); return; }
       var p = PEOPLE[m.a];
       if (p && p.guest) { sec.guest.push(m); guestsSeen++; return; }
       if (STAFF.indexOf(m.a) >= 0) {
-        var k = m.agenda ? 'proposal' : staffKind(m);   /* AI가 올린 결재안건은 분류와 상관없이 결재함으로 */
-        sec.report.push({ m: m, kind: k });
-        if (k === 'proposal') props.push(m);
+            /* 2026-11-30 회장님 지시 — 📋 결재함에는 **회장님이 승인해 [결재안건]으로 등록된 글만** 올린다.
+           예전에는 '주세요/필요합니다' 같은 말투만으로 자동 '건의'가 되어, 게스트 인사에 답한
+           "무엇이 필요하시면 말씀해 주세요" 한 줄이 '📋 결재 1' 주황불을 켰다(오탐). */
+        sec.report.push({ m: m, kind: staffKind(m) });
+        if (m.agenda) props.push(m);
       }
     });
     sec.agenda = props;
@@ -15546,7 +15683,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
 
   function buildMinutes() {
     var sec = collectMinutes();
-    var total = sec.direct.length + sec.report.length + sec.guest.length;
+    var total = sec.direct.length + sec.report.length + sec.guest.length + (sec.sys ? sec.sys.length : 0);
     var reps = sec.report.filter(function (r) { return r.kind === 'report'; }).length;
     var pros = sec.report.filter(function (r) { return r.kind === 'proposal'; }).length;
     var qs = sec.report.filter(function (r) { return r.kind === 'question'; }).length;
@@ -15598,9 +15735,11 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
         '<div class="bd">' + esc(oneLine(m.x, 220)) + '</div>' + decUI(m) + '</div></div>';
     });
     html += '</div>';
-    /* ② 회장님 지시사항 */
-    html += '<div class="min-sec s1"><div class="min-sec-h"><span class="num">2</span><b>회장님 지시사항</b><span class="cnt">' + s.direct.length + '</span><span class="hint">회장님 발언 그대로</span></div>';
-    if (!s.direct.length) html += '<div class="min-empty">아직 회장님 발언이 없습니다 — 아래 입력창에 한마디 남기면 여기에 쌓입니다.</div>';
+    /* ② 회장님 지시사항 (게스트 화면에서는 내 발언) */
+    var isChairNow = false;
+    try { isChairNow = hqChair(); } catch (e) { isChairNow = false; }
+    html += '<div class="min-sec s1"><div class="min-sec-h"><span class="num">2</span><b>' + (isChairNow ? '회장님 지시사항' : '내 발언') + '</b><span class="cnt">' + s.direct.length + '</span><span class="hint">' + (isChairNow ? '회장님 발언 그대로' : '내가 남긴 말 그대로 — 지시·결재는 회장님만') + '</span></div>';
+    if (!s.direct.length) html += '<div class="min-empty">' + (isChairNow ? '아직 회장님 발언이 없습니다 — 아래 입력창에 한마디 남기면 여기에 쌓입니다.' : '아직 남긴 말이 없습니다 — 아래 입력창에 한마디 남겨 보세요.') + '</div>';
     s.direct.slice(0, maxShow).forEach(function (m) { html += minItemHTML(m, null); });
     if (s.direct.length > maxShow) html += '<div class="min-empty">+ ' + (s.direct.length - maxShow) + '건 더 (복사하면 전부 포함됩니다)</div>';
     html += '</div>';
@@ -15610,21 +15749,28 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     s.report.slice(-maxShow).forEach(function (r) { html += minItemHTML(r.m, r.kind); });
     if (s.report.length > maxShow) html += '<div class="min-empty">앞선 ' + (s.report.length - maxShow) + '건은 접혀 있습니다 (복사하면 전부 포함)</div>';
     html += '</div>';
-    /* ④ 게스트 의견·질문 */
-    html += '<div class="min-sec s3"><div class="min-sec-h"><span class="num">4</span><b>게스트 의견 · 질문</b><span class="cnt">' + s.guest.length + '</span><span class="hint">참석 ' + B.gcount + '명</span></div>';
+    /* ④ 시스템 공지·알림 (게스트 위) — "🏆 시즌 우승" 같은 공지가 게스트 의견에 섞이지 않게 분리 */
+    var sysList = s.sys || [];
+    html += '<div class="min-sec s5"><div class="min-sec-h"><span class="num">4</span><b>시스템 공지 · 알림</b><span class="cnt">' + sysList.length + '</span><span class="hint">리그·시즌·입장 안내</span></div>';
+    if (!sysList.length) html += '<div class="min-empty">시스템 공지가 없습니다.</div>';
+    sysList.slice(-maxShow).reverse().forEach(function (m) { html += minItemHTML(m, null); });
+    if (sysList.length > maxShow) html += '<div class="min-empty">앞선 ' + (sysList.length - maxShow) + '건은 접혀 있습니다 (복사하면 전부 포함)</div>';
+    html += '</div>';
+    /* ⑤ 게스트 의견·질문 */
+    html += '<div class="min-sec s3"><div class="min-sec-h"><span class="num">5</span><b>게스트 의견 · 질문</b><span class="cnt">' + s.guest.length + '</span><span class="hint">참석 ' + B.gcount + '명</span></div>';
     if (!s.guest.length) html += '<div class="min-empty">게스트 발언 없음 — 게스트 초대 후 오간 이야기가 자동으로 이 칸에 정리됩니다.</div>';
     s.guest.forEach(function (m) { html += minItemHTML(m, null); });
     html += '</div>';
     body.innerHTML = html;
     body.scrollTop = keepScroll ? prevTop : 0;
-    document.getElementById('minStat').textContent = '대화 ' + B.total + '건 · 지시 ' + s.direct.length + ' · 보고·건의 ' + s.report.length + ' · 결재안건 ' + s.agenda.length + ' · 게스트 ' + s.guest.length + ' · 참석 ' + B.gcount + '명';
+    document.getElementById('minStat').textContent = '대화 ' + B.total + '건 · 지시 ' + s.direct.length + ' · 보고·건의 ' + s.report.length + ' · 결재안건 ' + s.agenda.length + ' · 시스템 ' + (s.sys || []).length + ' · 게스트 ' + s.guest.length + ' · 참석 ' + B.gcount + '명';
     return B;
   }
 
   function minutesText(B) {
     var s = B.sec, L = [];
     L.push('📋 ChoKo QUANT 회의록 — ' + ck6TodayDot() + ' 대회의실');
-    L.push('참석 ' + B.gcount + '명 · 대화 ' + B.total + '건 · 지시 ' + s.direct.length + ' · 보고·건의 ' + s.report.length + ' · 게스트 ' + s.guest.length + ' · 결재안건 ' + s.agenda.length);
+    L.push('참석 ' + B.gcount + '명 · 대화 ' + B.total + '건 · 지시 ' + s.direct.length + ' · 보고·건의 ' + s.report.length + ' · 시스템 ' + (s.sys || []).length + ' · 게스트 ' + s.guest.length + ' · 결재안건 ' + s.agenda.length);
     L.push('');
     L.push('■ 1. 회장님 지시사항');
     if (!s.direct.length) L.push('- (없음)');
@@ -15636,11 +15782,15 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       L.push('- [' + KIND_TXT[r.kind][0] + ' · ' + r.m.t + '] ' + whoName(r.m.a) + ': ' + String(r.m.x).replace(/\n/g, ' / '));
     });
     L.push('');
-    L.push('■ 3. 게스트 의견 · 질문');
+    L.push('■ 3. 시스템 공지 · 알림 (' + (s.sys || []).length + '건)');
+    if (!(s.sys || []).length) L.push('- (없음)');
+    (s.sys || []).forEach(function (m) { L.push('- [' + m.t + '] ' + String(m.x).replace(/\n/g, ' / ')); });
+    L.push('');
+    L.push('■ 4. 게스트 의견 · 질문');
     if (!s.guest.length) L.push('- (없음)');
     s.guest.forEach(function (m) { L.push('- [' + m.t + '] ' + whoName(m.a) + ': ' + String(m.x).replace(/\n/g, ' / ')); });
     L.push('');
-    L.push('■ 4. 결재 대기 안건 (' + s.agenda.length + '건)');
+    L.push('■ 5. 결재 대기 안건 (' + s.agenda.length + '건)');
     if (!s.agenda.length) L.push('- (없음)');
     s.agenda.forEach(function (m, i) {
       L.push(decTag(m) + ' ' + (i + 1) + ') ' + whoName(m.a) + ' (' + whoRole(m.a) + ') — ' + String(m.x).replace(/\n/g, ' / '));
@@ -15668,12 +15818,17 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       L.push('- **[' + KIND_TXT[r.kind][0] + ']** ' + whoName(r.m.a) + ' (' + r.m.t + ') — ' + String(r.m.x).replace(/\n/g, '  \n  '));
     });
     L.push('');
-    L.push('## 3. 게스트 의견 · 질문');
+    L.push('## 3. 시스템 공지 · 알림');
+    L.push('');
+    if (!(s.sys || []).length) L.push('_없음_');
+    (s.sys || []).forEach(function (m) { L.push('- ' + m.t + ' — ' + String(m.x).replace(/\n/g, '  \n  ')); });
+    L.push('');
+    L.push('## 4. 게스트 의견 · 질문');
     L.push('');
     if (!s.guest.length) L.push('_없음_');
     s.guest.forEach(function (m) { L.push('- **' + whoName(m.a) + '** (' + m.t + ') — ' + String(m.x).replace(/\n/g, '  \n  ')); });
     L.push('');
-    L.push('## 4. 결재 대기 안건');
+    L.push('## 5. 결재 대기 안건');
     L.push('');
     if (!s.agenda.length) L.push('_없음_');
     s.agenda.forEach(function (m, i) {
@@ -15754,14 +15909,15 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
      (좌측 좌석은 오른쪽 위로 사라지는 선을 따라 반시계, 우측 좌석은 그 반대) */
   /* 🏛️ 구운 명패 방(테마 4종 공통) 명패 중심 · 기울기 · 폭(%) — 구운 사진에서 직접 잰 값.
      gen='baked' 인 자리는 사진에 이미 명패가 있어 글자·유리를 다시 그리지 않고 발언 글로우만 얹는다. */
+  /* 2026-11-30 최신 좌표(빈 의자 삭제·상석 인물 이동 반영) — penthouse·viplounge·gallery·wallstreet·swiss 공통 */
   var PLATE_SPOT_THEME = {
-    me:       [53.35, 52.3,  0,  7.9],
-    choko:    [37.2,  67.4, -8,  6.0],
-    dev:      [30.5,  71.8, -14, 6.7],
-    ops:      [20.45, 83.1, -16, 8.0],
-    advisor:  [65.8,  63.6,  14, 5.9],
-    qa:       [71.7,  75.5,  16, 6.3],
-    designer: [80.1,  86.9,  18, 7.1]
+    ops:      [20.87, 80.45, -16, 8.0],
+    dev:      [30.62, 69.50, -14, 6.7],
+    choko:    [37.20, 65.25,  -8, 6.0],
+    me:       [53.35, 50.00,   0, 7.9],   /* 회장 상석 — 이름이 유리면 한가운데 오게 텍스트 기준 보정(명패 좌표 52.28 −2.28) */
+    advisor:  [65.73, 61.32,  14, 5.9],
+    qa:       [71.41, 73.01,  16, 6.3],
+    designer: [79.67, 84.06,  18, 7.1]
   };
   var PLATE_SPOT = {
     /* 회장님 — 상석 정면(황금 황소상 바로 앞 테이블 중앙선) */
@@ -16591,6 +16747,14 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function decUI(m) {
     var key = decKeyOf(m), d = DECISIONS[key] || {}, st = d.state || 'pending';
     var label = oneLine(m.x, 200);
+    /* 👑 2026-11-30 회장님 지시 — 승인·재상정·반려·코멘트는 **관리자 모드 ON(회장님)** 에서만.
+       게스트 화면에는 결재 결과(상태)만 읽기 전용으로 보여 준다. */
+    var canDec = false;
+    try { canDec = adminMode(); } catch (e) { canDec = false; }
+    if (!canDec) {
+      return '<div class="dec-bar ro"><span class="dec-state ' + st + '">' + DEC_TXT[st] + '</span>'
+        + '<span class="dec-ro">👑 결재는 회장님(관리자 모드 ON)만 할 수 있습니다</span></div>';
+    }
     var btn = function (state, cls, txt) {
       return '<button type="button" class="dec-btn ' + cls + (st === state ? ' on' : '') + '" data-dec="' + state +
         '" data-k="' + escAttr(key) + '" data-l="' + escAttr(label) + '" aria-pressed="' + (st === state) + '">' + txt + '</button>';
@@ -16609,6 +16773,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
 
   /* 결재 상태를 바꾼다. 같은 버튼을 다시 누르면 대기로 되돌린다. */
   function decideAgenda(key, label, state, comment) {
+    try { if (typeof adminMode === 'function' && !adminMode()) { hqToast('👑 결재(승인·재상정·반려)는 회장님(관리자 모드 ON)만 할 수 있습니다', 'warn'); return; } } catch (e) {}
     var d = DECISIONS[key] || {};
     if (label) d.label = label;
     d.state = state;
@@ -16651,6 +16816,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       }
       var sv = e.target.closest('[data-save]');
       if (sv) {
+        try { if (typeof adminMode === 'function' && !adminMode()) { hqToast('👑 결재 코멘트는 회장님(관리자 모드 ON)만 저장할 수 있습니다', 'warn'); return; } } catch (e2) {}
         var k2 = sv.getAttribute('data-save');
         var d2 = DECISIONS[k2] || { state: 'pending' };
         d2.comment = note ? note.value.trim() : '';
@@ -16663,6 +16829,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       }
       var rs = e.target.closest('[data-resub]');
       if (rs) {
+        try { if (typeof adminMode === 'function' && !adminMode()) { hqToast('👑 재상정 요청은 회장님(관리자 모드 ON)만 할 수 있습니다', 'warn'); return; } } catch (e3) {}
         var l3 = rs.getAttribute('data-l') || '';
         var inp = document.getElementById('input');
         if (inp) {
@@ -16680,6 +16847,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       var note = e.target.closest('.dec-note');
       if (!note) return;
       e.preventDefault();
+      try { if (typeof adminMode === 'function' && !adminMode()) { hqToast('👑 결재 코멘트는 회장님(관리자 모드 ON)만 저장할 수 있습니다', 'warn'); return; } } catch (e4) {}
       var k = note.getAttribute('data-k');
       var d = DECISIONS[k] || { state: 'pending' };
       d.comment = note.value.trim();
@@ -16867,12 +17035,18 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function liveRowMsg(row) {
     var isQ = row.role === 'question';
     var body = String(row.text == null ? '' : row.text);
+    /* 🏆 2026-11-30 회장님 지시 — sender 'system'/'시스템' 이거나 role sys·system 인 공지
+       (예: "[🏆 시즌 우승 · QA 팀장] …")는 **게스트가 아니라 시스템 공지**로 담는다.
+       예전에는 이름이 이상한 외부 손님으로 처리돼 '게스트 의견 · 질문' 칸에 섞였다. */
+    var _snd = String(row.sender == null ? '' : row.sender).trim();
+    var _rl = String(row.role == null ? '' : row.role).trim().toLowerCase();
+    var isSysRow = (_rl === 'sys' || _rl === 'system' || /^(system|시스템|sys)$/i.test(_snd));
     /* AI가 상정한 결재안건(role='decision' + '[결재안건] ' 접두어)은 결재함에 그대로 올린다.
        회장님 결재 결과(‘[결재 ✅ 승인] …’)와 구분하려고 접두어까지 확인한다. */
     var isAg = row.role === 'decision' && /^\s*\[결재안건/.test(body);
     if (row.img) registerShot(row.img, String(row.sender || '') + ' 님 자료');   /* 스크린 보기용으로만 보관 */
     var m = {
-      a: livePerson(row.sender, row.role, row.look),
+      a: isSysRow ? 'sys' : livePerson(row.sender, row.role, row.look),
       t: liveClock(row.created_at),
       tag: detect(body),
       kind: isQ ? 'question' : 'chat',
@@ -16880,6 +17054,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       agenda: isAg,
       sid: row.id
     };
+    if (isSysRow) { m.type = 'sys'; m.name = '시스템'; if (!m.tag || m.tag === 'all') m.tag = 'general'; }
     /* 🛡️ 이미 쌓인 욕설·비방 글 — 내용은 가리고 표시만 남긴다(관리자 모드에서 원문·삭제) */
     return hqGuardMaskMsg(m, body);
   }
@@ -17654,6 +17829,9 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     m.setAttribute('aria-hidden', 'false');
     setTimeout(function () { if (inp) inp.focus(); }, 60);
   }
+  /* 🔐 2026-11-30 — 이 IIFE 밖(게스트룸 [data-adm-auth] 핸들러)에서 typeof 로 찾기 때문에
+     전역에 노출하지 않으면 '🔐 관리자 인증' 버튼이 아무 반응이 없었다. */
+  try { window.openPinModal = openPinModal; } catch (e) {}
   document.addEventListener('click', function (e) {
     var sr = e.target.closest('[data-srv-reset]');
     if (!sr) return;
@@ -19987,7 +20165,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     }
     if (fee > bal + 1e-9) { hqToast('이적료가 부족합니다 — ' + hqUSD(fee) + ' 필요', 'warn'); return; }
     var chA = staffScoutChance(mulA, loyA,
-      0.12 + ((typeof charismaBonus === 'function') ? charismaBonus().sec / 200 : 0));
+      0.12 + ((typeof charismaBonus === 'function') ? charismaBonus().adv / 200 : 0));
     if (Math.random() >= chA) {
       hqToast('🙅 ' + a.nm + ' 고문이 재임을 택했습니다 (충성심 ' + loyA + '% · 성사율 '
         + Math.round(chA * 100) + '%) — 이적료를 더 얹으면 다시 생각한다고 합니다', 'warn');
@@ -21583,26 +21761,66 @@ try {
     var g = meFitLook(), src = ASSETS[fullBodyKey(g)] || '';
     var lv = myLvInfo(), ch = charisma(), cb = charismaBonus();
     var lk = outfitOf(g.fit), ac = accOf(g.acc);
-    var ceo = ck5WornList('ceo');
-    var booksN = 0;
+    var ceo = [], mall = [], secRoom = [], advRoom = [], advN = 0, sec = null, booksN = 0, gifts = 0;
+    /* 🗂️ 종류별로 나눠 보여 준다 — ✨ 내 캐릭터 / 👔 대표 품격 / 💼 비서 / 🧠 고문 / 🎁 선물 / 📘 교본·서적 */
+    try { ceo = ck5WornList('ceo'); } catch (e) {}
+    try { mall = ck5WornList('mall'); } catch (e) {}
+    try { secRoom = ROOM_SEC.filter(function (f) { return roomHave(f.k); }); } catch (e) {}
+    try { advRoom = ROOM_ADV.filter(function (f) { return roomHave(f.k); }); } catch (e) {}
+    try { advN = advHired().length; } catch (e) {}
+    try { sec = mySec(); } catch (e) {}
     try { BOOKS.forEach(function (b) { if (bookHave(b.k)) booksN++; }); } catch (e) {}
+    try { gifts = Math.max(0, hqNum(ck6P().gifts)); } catch (e) {}
     var prof = ck5Profit(), loy = ck5Loyal(), def = ck5Def();
+    var founded = false;
+    try { founded = !!(SHOP && SHOP.company); } catch (e) {}
+    /* ✨ 6개 스탯 — 옆에 짧은 1줄 설명을 붙여 '무슨 효과인지' 바로 보이게 */
     var fx = [
-      ['🤝 스카우트', '+' + cb.scout],
-      ['💼 비서 스카우트', '+' + cb.sec + '%p'],
-      ['🤝 이적료', '−' + Math.round(cb.disc * 1000) / 10 + '%'],
-      ['🏦 대출 한도', '+' + Math.round(cb.loan * 100) + '%'],
-      ['💳 대출 금리', '−' + (cb.rate * 100).toFixed(2) + '%p'],
-      ['❤️ 충성 방어', '+' + cb.loyal + '/일']
+      ['🧠 고문 스카우트', '+' + cb.adv, '매력·차량 옵션이 고문 영입 성사율을 높입니다'],
+      ['💼 비서 스카우트', '+' + cb.sec + '%p', '비서 면접 합격 확률을 이만큼 올립니다 (차량 옵션 포함)'],
+      ['🤝 이적료', '−' + Math.round(cb.disc * 1000) / 10 + '%', '다른 회사 인재를 데려올 때 내는 이적료를 깎습니다'],
+      ['🏦 대출 한도', '+' + Math.round(cb.loan * 100) + '%', '은행에서 빌릴 수 있는 금액이 늘어납니다'],
+      ['💳 대출 금리', '−' + (cb.rate * 100).toFixed(2) + '%p', '대출 이자율(%/일)이 이만큼 내려갑니다'],
+      ['❤️ 충성 방어', '+' + cb.loyal + '/일', '팀원 충성도가 하루에 이만큼 덜 떨어집니다']
     ].map(function (x) {
-      return '<span>' + x[0] + ' <b>' + x[1] + '</b></span>';
+      return '<span><b>' + x[0] + '</b><i>' + x[1] + '</i><em>' + x[2] + '</em></span>';
     }).join('');
-    var wear = '<span>👕 <b>' + esc(outfitLabel(lk, g.sex)) + '</b>'
-        + (lk && lk.cha ? ' · ✨+' + lk.cha : '') + '</span>'
-      + (accPhotoSrc(ac.k) ? '<span class="mestat-acc">' + accChipHTML(g, { cls: 'mestat-accchip' }) + '</span>'
-                           : '<span>🕶️ <b>' + esc(ac.label) + '</b></span>')
-      + '<span>👑 ' + (ceo.length ? '<b>' + esc(ceo.map(function (it) { return it.nm; }).join(' · ')) + '</b>'
-                                : '대표 아이템 없음 — 🛍️ 비서몰에서 구매') + '</span>';
+    var grp = function (em, t, note, body) {
+      return '<div class="mestat-grp"><h5>' + em + ' ' + esc(t) + (note ? '<em>' + esc(note) + '</em>' : '') + '</h5>'
+        + '<div class="mg-b">' + body + '</div></div>';
+    };
+    var none = function (t) { return '<span class="mg-empty">' + esc(t) + '</span>'; };
+    var items = function (arr) {
+      return arr.map(function (it) {
+        return '<span>' + (it.em ? it.em + ' ' : '') + '<b>' + esc(it.nm || '') + '</b></span>';
+      }).join('');
+    };
+    /* ① ✨ 내 캐릭터 — 레벨·매력·의상 */
+    var g1 = '<span>⭐ <b>Lv.' + lv.lv + (lv.max ? ' MAX' : '') + '</b> · 수익 보너스 +' + Math.round(lv.bonus * 100) + '%</span>'
+      + '<span>👕 <b>' + esc(outfitLabel(lk, g.sex)) + '</b>' + (lk && lk.cha ? ' ✨+' + lk.cha : '') + '</span>'
+      + '<span>🕶️ <b>' + esc(ac.label) + '</b></span>'
+      + '<span>✨ 매력 <b>' + ch + '</b>/100 · ' + esc(charismaTier()) + '</span>';
+    /* ② 👔 대표 품격 */
+    var g2 = ceo.length ? items(ceo) : none('대표 아이템 없음 — 🛍️ 상점(대표 품격)에서 구매');
+    /* ③ 💼 비서 아이템 */
+    var g3 = (sec ? '<span>💼 <b>' + esc(sec.nm) + '</b></span>' : none('전담 비서 없음'))
+      + (mall.length ? items(mall) : '')
+      + (secRoom.length ? items(secRoom) : '')
+      + (!sec && !mall.length && !secRoom.length ? none('상점 → 비서몰에서 비서 의상·소품을 구매합니다') : '');
+    /* ④ 🧠 고문 아이템 */
+    var g4 = (advN ? '<span>🧠 모신 고문 <b>' + advN + '명</b></span>' : none('전략 고문 없음'))
+      + (advRoom.length ? items(advRoom) : '')
+      + (!advN && !advRoom.length ? none('상점 → 비서·고문에서 전략 고문을 모시고 전략실 소품을 삽니다') : '');
+    /* ⑤ 🎁 선물 아이템 */
+    var g5 = gifts ? '<span>🎁 선물 <b>' + gifts + '회</b> · ✨ 매력 +' + ck6GiftCha() + '</span>'
+      : none('선물 아이템 없음 — 🛍️ 상점(선물·가구)에서 구매');
+    /* ⑥ 📘 교본·서적 */
+    var g6 = '<span>📘 보유 교본 <b>' + booksN + '권</b></span>'
+      + '<span>📗 서적 XP <b>+' + hqNum(SHOP && SHOP.myXpBonus).toLocaleString('en-US') + '</b></span>';
+    /* ⑦ 🏢 회사·팀 버프 — 미창업 사원은 아직 열리지 않는다 */
+    var g7 = founded
+      ? '<span class="up">📈 수익 +' + prof + '%</span><span class="up">❤️ 충성 +' + loy + '%</span><span class="def">🛡️ 방어 +' + def + '%</span>'
+      : '<span class="mg-lock">🏢 창업 후 활성화</span>' + none('회사를 세우면 팀 버프(수익 · 충성 · 방어)가 열립니다');
     var lvtbl = LV_TBL.me.map(function (need, i) {
       var n = i + 1, on = n === lv.lv, mx = n === 10;
       return '<span class="' + (on ? 'on' : '') + (mx ? ' max' : '') + '"><b>Lv.' + n + (mx ? ' MAX' : '') + '</b>'
@@ -21622,16 +21840,15 @@ try {
       + ' · 수익 보너스 <b>+' + Math.round(lv.bonus * 100) + '%</b></div>'
       + '<div class="mestat-cha">✨ 매력 <b>' + ch + '</b><span style="color:#8FA6C0">/ 100</span>'
       + '<span class="ctier">' + charismaTier() + '</span></div>'
-      + '<div class="mestat-fx">' + fx + '</div>'
-      + '<div class="mestat-wear">' + wear + '</div>'
-      + '<div class="mestat-buff">'
-      + '<span class="up">📈 수익 +' + prof + '%</span>'
-      + '<span class="up">❤️ 충성 +' + loy + '%</span>'
-      + '<span class="def">🛡️ 방어 +' + def + '%</span>'
-      + '<span>📘 보유 교본 ' + booksN + '권</span>'
-      + '<span>📗 서적 XP +' + hqNum(SHOP.myXpBonus).toLocaleString('en-US') + '</span>'
-      + '</div>'
       + '</div></div>'
+      + grp('✨', '내 캐릭터', '레벨 · 매력 · 의상', g1)
+      + grp('👔', '대표 품격', '', g2)
+      + grp('💼', '비서 아이템', '', g3)
+      + grp('🧠', '고문 아이템', '', g4)
+      + grp('🎁', '선물 아이템', '', g5)
+      + grp('📘', '교본 · 서적', '', g6)
+      + grp('🏢', '회사 · 팀 버프', founded ? '창업 완료' : '창업 후 활성화', g7)
+      + '<div class="mestat-fx">' + fx + '</div>'
       + '<div class="mestat-lvtbl">' + lvtbl + '</div>';
   }
   function paintMeStat() {
@@ -23624,15 +23841,17 @@ try {
   /* 매력이 실제로 주는 효과 — 한 곳에서만 계산해 화면·로직이 같은 값을 쓴다 */
   function charismaBonus() {
     var c = charisma();
+    /* 🚗 차량 트림·패키지의 '스카우트' 옵션 — 🧠 고문 스카우트와 💼 비서 스카우트에만 붙는다.
+       일반 AI 팀원 스카우트(crew)는 매력만 본다(2026-11-30 회장님 지시). */
+    var carS = 0;
+    try {
+      motorsState().cars.forEach(function (x) { var s = carOptScout(x); if (s > carS) carS = s; });
+    } catch (e) { carS = 0; }
     return {
-      scout: Math.round((c * 0.35 + (function () {
-        try {
-          var best = 0;
-          motorsState().cars.forEach(function (x) { var s = carOptScout(x); if (s > best) best = s; });
-          return best;
-        } catch (e) { return 0; }
-      })()) * 10) / 10,                                /* 스카우트 점수 가산(+차량 옵션) */
-      sec: Math.round(c * 0.25 * 10) / 10,          /* 비서 스카우트 확률 +%p */
+      crew: Math.round(c * 0.35 * 10) / 10,            /* 🤝 일반 AI 팀원 스카우트 점수 — 매력만 */
+      scout: Math.round((c * 0.35 + carS) * 10) / 10,  /* (옛 이름) 스카우트 점수 + 차량 옵션 */
+      adv: Math.round((c * 0.25 + carS) * 10) / 10,    /* 🧠 고문 스카우트 — 매력 + 🚗 차량 옵션 */
+      sec: Math.round((c * 0.25 + carS) * 10) / 10,    /* 💼 비서 스카우트 — 매력 + 🚗 차량 옵션 */
       disc: Math.round(Math.min(0.15, c / 800) * 1000) / 1000,  /* 이적료·고문 영입 할인 */
       car: Math.round(Math.min(0.08, c * 0.0008) * 1000) / 1000, /* 차량 추가 할인 */
       loan: Math.round(Math.min(0.40, c * 0.004) * 100) / 100,  /* 대출 한도 +% */
@@ -23648,7 +23867,7 @@ try {
   function ck6ChaEffectsHTML() {
     var b = charismaBonus();
     return '<div class="ck6-cha-eff">'
-      + '<span>🤝 스카우트 점수 <b>+' + b.scout + '</b></span>'
+      + '<span>🧠 고문 스카우트 <b>+' + b.adv + '</b></span>'
       + '<span>💼 비서 스카우트 <b>+' + b.sec + '%p</b></span>'
       + '<span>🏎️ 차량 <b>−' + Math.round(b.car * 100) + '%</b></span>'
       + '<span>🏦 대출 한도 <b>+' + Math.round(b.loan * 100) + '%</b></span>'
@@ -25175,7 +25394,7 @@ try {
       if (s.pub === 'private') {
         gb.innerHTML = '<div class="mt-empty">🔒 비공개 — 초대 링크가 없습니다. 대표가 참관·공개로 바꾸면 손님이 볼 수 있습니다.</div>';
       } else if (!s.guestbook.length) {
-        gb.innerHTML = '<div class="mt-empty">아직 방명록이 없습니다. ' + (s.pub === 'public' ? '첫 한 줄을 남겨 보세요.' : '참관 손님은 질문 1개를 남길 수 있습니다.') + '</div>';
+        gb.innerHTML = '<div class="mt-empty">아직 방명록이 없습니다. ' + (s.pub === 'public' ? '첫 한 줄을 남겨 보세요.' : '참관 손님은 질문 3개까지 남길 수 있습니다.') + '</div>';
       } else {
         gb.innerHTML = s.guestbook.slice(-8).reverse().map(function (g) {
           return '<div class="mt-gb"><b>' + esc(g.nm) + '</b><span>' + esc(g.txt) + '</span><em>' + esc(g.day || '') + '</em></div>';
@@ -25797,7 +26016,7 @@ try {
     shopSave();
     paintMeetPublic();
     hqToast(p === 'private' ? '🔒 회의를 비공개로 바꿨습니다 — 초대 링크가 없습니다'
-      : (p === 'observe' ? '👀 참관 모드 — 링크를 가진 손님은 읽기만 하고 질문 1개를 남길 수 있습니다'
+      : (p === 'observe' ? '👀 참관 모드 — 링크를 가진 손님은 읽기만 하고 질문 3개를 남길 수 있습니다'
         : '🌐 공개 — 질문·방명록·👏 반응을 받습니다'), 'ok');
   }
   function meetGuestbook() {
@@ -25809,7 +26028,7 @@ try {
     var s = meetState(), d = meetToday();
     if (MEET_GUEST) {
       if (s.gqDay !== d) { s.gqDay = d; s.gq = 0; }
-      if (hqNum(s.gq) >= 1) { hqToast('👀 참관 손님은 질문 1개까지 남길 수 있습니다', 'warn'); return; }
+      if (hqNum(s.gq) >= 3) { hqToast('👀 참관 손님은 질문 3개까지 남길 수 있습니다', 'warn'); return; }
       s.gq = hqNum(s.gq) + 1;
     }
     s.guestbook.push({ nm: MEET_GUEST ? '참관 손님' : lbName(), txt: txt, day: d, guest: !!MEET_GUEST });
@@ -28447,6 +28666,47 @@ body.guest-first:not(.adm-on) .room.is3d .bstage .bs-recent{display:block; min-w
   .room.is3d .bstage .bs-prog, .bstage .bs-dock, .room.is3d .bstage .bs-live{display:none !important}
   /* 무대 바로 밑에서 LIVE TOP 5 → 지금 발언 순으로 붙고, 남는 공간은 비워 둔다 */
   .room.is3d .bstage{justify-content:flex-start; gap:7px}
+  /* ══ 📱 2026-11-30 회장님 지시(#31402) — 상단 헤더 슬림화로 무대·대화 영역을 더 크게 ══
+     · 👤 게스트 초대는 👑 옆 아이콘 버튼으로 올려 윗줄 한 줄을 줄인다.
+     · 아래 메뉴(퀘스트·게스트룸·상점·…·참여자)와 퀵칩(회의 시작·전략 점검 …) 높이를 낮춘다. */
+  .mbar, body.mode3d .mbar{padding:5px 9px 4px}
+  .mbar-top{gap:5px; row-gap:5px}
+  .mbar .mark{width:27px; height:27px; flex:0 0 27px; border-radius:8px}
+  .mbar .wordmark{font-size:12.6px}
+  .mbar .wordmark .bw{font-size:9.4px; letter-spacing:.2em; margin-left:5px}
+  .mbar-sub{font-size:8.4px; margin-top:1px}
+  .mbar .gmbtn, .mbar-top .dec-pill{min-height:27px !important; height:27px; padding:0 7px; border-radius:8px;
+    font-size:9.8px; gap:3px}
+  .mbar .gmbtn-inv{width:27px !important; min-width:27px; padding:0; margin:0; display:inline-flex;
+    align-items:center; justify-content:center}
+  .mbar .gmbtn-inv .ic{width:14px; height:14px}
+  .seg.seg-m button{padding:3px 7px; font-size:9.8px}
+  .mbar .mbar-tools{gap:4px; padding:0}
+  .mbar .mbar-tools .gmbtn{min-height:27px; padding:0 8px; font-size:9.4px; gap:3px; border-radius:999px}
+  .mbar .mbar-tools .gmbtn .ic{width:11.5px; height:11.5px; flex:0 0 11.5px}
+  .mbar .mbar-adm{margin-top:4px; gap:4px}
+  .mbar .mba-badge, .mbar .mba-win{min-height:24px; padding:3px 8px; font-size:9.4px}
+  .mroom{gap:4px; margin-top:4px}
+  .mroom .rm{min-height:23px; padding:2px 7px; font-size:9.2px; gap:3px; border-radius:999px}
+  .mroom .rm em{font-size:10.5px}
+  .mbar-mem{padding:3px 2px 0}
+  .mbar-mem button{width:25px; height:25px}
+  .filters{padding:4px 9px 4px}
+  .filters .chip, .chip{font-size:9.6px; padding:3px 7px}
+  /* 하단 퀵칩(회의 시작·전략 점검 …)도 낮춰 무대·대화 영역을 넓힌다 */
+  .composer .quick{padding:0 2px 5px; gap:5px}
+  .composer .quick button{font-size:10px; padding:3px 8px; border-radius:999px}
+  /* 🏛️ 테마 선택 바를 조금 낮추고, 관리자 모드에서 바가 떠 있을 때는 LIVE 보드를 살짝 내려
+     바와 'LIVE 1위' 머리글이 겹치지 않게 한다(2026-11-30 회장님 지시). */
+  .room-theme{top:4px; padding:3px 4px; gap:3px}
+  /* 💬 최근 대화 — 넘치는 대화는 손으로 밀어서 본다(세로 터치 스크롤) */
+  .bs-recent{overflow-y:auto !important; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+    touch-action:pan-y; scrollbar-width:thin}
+  .bs-recent .bsr-row span{white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+    text-overflow:ellipsis; overflow:hidden}
+  .bs-recent .bsr-row{align-items:flex-start}
+  .bs-recent .bsr-h{position:sticky; top:0; background:linear-gradient(180deg, rgba(9,20,34,.98), rgba(9,20,34,.86));
+    padding-bottom:2px; z-index:1}
   /* 🗣️ 지금 발언 — 결재 바 · 참여자 띠 · LIVE TOP5 를 빼서 생긴 세로 여유를 그대로 넘겨 준다(#30222)
      · 잘린 1.5줄 대신 카드가 무대 아래 공간을 가득 채우고, 아주 길면 카드 안에서 스크롤된다 */
   .room.is3d .bstage .bs-now{flex:0 0 auto; min-height:0; max-height:46%; overflow-y:auto;
