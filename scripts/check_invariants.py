@@ -277,6 +277,25 @@ def main():
           and 'function quizToday()' in hqs and 'var d = new Date();' in hqs,
           '대회 시작은 오늘 날짜로 개시 — asOf(시세 기준일) 역산을 쓰지 않는다')
 
+    # ---------- 12. 🏛️ 사무실 사다리 — 3단계 월가($3,000) · 4단계 오션뷰($7,000) (2026-11-30 통째 교체) ----------
+    offs = re.findall(r"\{ k: '(garage|wall|sky|cyber|salon)', em: '[^']*', nm: '([^']*)', price: (\d+)", hqs)
+    order = [(k, nm, int(p)) for k, nm, p in offs]
+    check('🏛️ 사무실 순서·가격 = 단칸방 → 월가($3,000) → 오션뷰($7,000) → 사이버 → 살롱',
+          order == [('garage', '낡은 스타트업 단칸방', 0), ('wall', '월가 트레이딩 플로어', 3000),
+                    ('sky', '오션뷰 스카이 라운지', 7000), ('cyber', '사이버 퀀트 커맨드', 14000),
+                    ('salon', '프라이빗 스위스 살롱', 28000)], str(order))
+    check('🏛️ 사다리 혜택 = $7,000 오션뷰가 더 높다(팀원 30 · 고문 2 · 등급 5)',
+          'crewCap: { default: 5, garage: 5, wall: 15, sky: 30' in hqs
+          and 'advCap: { garage: 1, default: 1, wall: 1, sky: 2' in hqs
+          and 'grade: { office: { garage: 0, default: 1, wall: 2, sky: 3' in hqs
+          and 'var OFFICE_GRADE = { garage: 1, default: 2, wall: 4, sky: 5' in hqs,
+          '정원·고문·등급이 가격 순서와 같이 올라가야 한다')
+    check('🏛️ 해금 = 황소상·소파 $3,000 월가 / 아쿠아리움·바·🔴 US $7,000 오션뷰',
+          "var FURN_MIN = { espresso: 'garage', desk6: 'garage', bull: 'wall', sofa: 'wall', aqua: 'sky', bar: 'sky' }" in hqs
+          and "specialMinOffice: 'sky'" in hqs
+          and 'myOfficeGrade() >= OFFICE_GRADE.sky' in hqs,
+          '가구·US 해금 조건이 사다리와 어긋나면 안 된다')
+
     if not quiet:
         for n, d in PASS:
             print('  ok   %s' % n)

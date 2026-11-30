@@ -6720,7 +6720,11 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
      · 미창업(사원) = 회사 없음 : 대표 전용(사무실·팀원·교본·보조템·가구·비서·고문·
        대표템·차량 출고·스카우트·지분/M&A·회사 사무실 꾸미기) 전부 불가.
      · 창업(대표) = 회사 있음 : 위 전부 해금. 단 상위 조건은 그대로 —
-       고문 정원 1~3명(사무실 등급) · B·A·S·SS는 회사 설립만으로 고용, 🔴 US 비서·US 고문만 스카이 라운지($3,000) 이상.
+       고문 정원 1~3명(사무실 등급) · B·A·S·SS는 회사 설립만으로 고용, 🔴 US 비서·US 고문만 오션뷰 스카이 라운지($7,000) 이상.
+     · 2026-11-30 회장님 지시 — 3단계와 4단계를 통째로 맞바꿨다.
+       $3,000 = 📈 월가 트레이딩 플로어(BIFC) · $7,000 = 🌇 오션뷰 스카이 라운지(센텀시티).
+       → 이 표의 정원·해금·등급과 OFFICES·FURN_MIN·OFFICE_GRADE·MEET_ROOMS 가 모두 같은 순서를 본다.
+       (해금: $3,000 월가 = 황소상·소파 · $7,000 오션뷰 = 🔴 US 비서·고문 + 아쿠아리움·바)
      · 사원도 가능 : 모의투자(회의실 가상투자)·게스트룸·은행(예금·정기·대출·보험)·
        부티크 의상/액세서리/세트·선물·경험치 책·1일 일급.
      · 방문 대상도 같다 : 회사가 없는 사람에게는 팀원·비서·고문·지분이 '없음'.
@@ -6732,10 +6736,10 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     /* 사원도 가능 */
     staffOk: ['trade', 'guest', 'bank', 'insurance', 'outfit', 'acc', 'set', 'gift', 'xpbook', 'salary'],
     /* 사무실 등급별 상한 */
-    crewCap: { default: 5, garage: 5, sky: 15, wall: 30, cyber: 50, salon: Infinity },
-    advCap: { garage: 1, default: 1, sky: 1, wall: 2, cyber: 2, salon: 3 },
-    specialMinOffice: 'sky',           /* 🔴 US 비서·US 고문 해금 사무실 (B·A·S·SS는 회사 설립만) */
-    grade: { office: { garage: 0, default: 1, sky: 2, wall: 3, cyber: 4, salon: 5 } }
+    crewCap: { default: 5, garage: 5, wall: 15, sky: 30, cyber: 50, salon: Infinity },
+    advCap: { garage: 1, default: 1, wall: 1, sky: 2, cyber: 2, salon: 3 },
+    specialMinOffice: 'sky',           /* 🔴 US 비서·US 고문 해금 사무실 = $7,000 오션뷰 스카이 라운지 (B·A·S·SS는 회사 설립만) */
+    grade: { office: { garage: 0, default: 1, wall: 2, sky: 3, cyber: 4, salon: 5 } }
   };
   /* 현재 플레이어가 그 행동을 할 수 있는가 — 관리자 모드는 대표 전용만 통과시킨다(상위 조건은 유지) */
   function hqCan(what) {
@@ -11205,8 +11209,10 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   var OFFICES = [
     { k: 'default', em: '🏛️', nm: '오션뷰 대회의실', price: 0, asset: 'room', loc: '부산 해운대 마린시티 오션뷰', lat: 35.15724, lng: 129.14827 },
     { k: 'garage', em: '🏚️', nm: '낡은 스타트업 단칸방', price: 0, asset: 'office-garage', gift: true, loc: '부산 문현동 골목 소호실', lat: 35.14333, lng: 129.07212 },
-    { k: 'sky', em: '🌇', nm: '오션뷰 스카이 라운지', price: 3000, asset: 'office-sky', loc: '부산 센텀시티 스카이타워', lat: 35.16892, lng: 129.13168 },
-    { k: 'wall', em: '📈', nm: '월가 트레이딩 플로어', price: 7000, asset: 'office-wall', loc: '부산 문현금융단지 BIFC', lat: 35.14720, lng: 129.06565 },
+    /* 2026-11-30 — 3·4단계 통째 교체: $3,000 = 월가(📈 BIFC) → $7,000 = 오션뷰 스카이라운지(🌇 센텀시티)
+       (해금·정원·가구·회의실 조건은 HQ_RULES · FURN_MIN · OFFICE_GRADE · MEET_ROOMS 가 같이 본다) */
+    { k: 'wall', em: '📈', nm: '월가 트레이딩 플로어', price: 3000, asset: 'office-wall', loc: '부산 문현금융단지 BIFC', lat: 35.14720, lng: 129.06565 },
+    { k: 'sky', em: '🌇', nm: '오션뷰 스카이 라운지', price: 7000, asset: 'office-sky', loc: '부산 센텀시티 스카이타워', lat: 35.16892, lng: 129.13168 },
     { k: 'cyber', em: '⚡', nm: '사이버 퀀트 커맨드', price: 14000, asset: 'office-cyber', loc: '부산 해운대 엘시티(LCT) 타워', lat: 35.16101, lng: 129.16839 },
     { k: 'salon', em: '🏛️', nm: '프라이빗 스위스 살롱', price: 28000, asset: 'office-salon', loc: '부산 광안리 오션 펜트하우스', lat: 35.15317, lng: 129.11867 }
   ];
@@ -13413,7 +13419,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     { k: 'bar',      em: '🍾', nm: '샴페인 라운지 바',        price: 2250, loyal: 50, profit: 20, note: '충성도 +50% · 수익 +20%' }
   ];
   /* 사무실 등급별 해금 — 관리자 모드 ON 이면 무제한 */
-  var FURN_MIN = { espresso: 'garage', desk6: 'garage', bull: 'sky', sofa: 'sky', aqua: 'wall', bar: 'wall' };
+  var FURN_MIN = { espresso: 'garage', desk6: 'garage', bull: 'wall', sofa: 'wall', aqua: 'sky', bar: 'sky' };
   var FURN_TIER_NM = { garage: '단칸방', default: '대회의실', sky: '스카이 라운지', wall: '월가 플로어', cyber: '사이버 커맨드', salon: '스위스 살롱' };
   function furnTierOk(k) {
     if (adminMode()) return true;
@@ -13530,7 +13536,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
 
   /* ── 🤝 스카웃 제의 — AI 팀원이 스스로 수락/거절을 결정한다 ───────────────
      판단: ① 이적료 배율(1.2~2.0배) ② 우리 회사 직급·사무실 등급 ③ 상대 회사와 비교 */
-  var OFFICE_GRADE = { garage: 1, default: 2, sky: 4, wall: 5, cyber: 6, salon: 7 };
+  var OFFICE_GRADE = { garage: 1, default: 2, wall: 4, sky: 5, cyber: 6, salon: 7 };
   function tierIdx(pnl) {
     var v = hqNum(pnl);
     for (var i = 0; i < TIERS.length; i++) if (v >= TIERS[i][0]) return TIERS.length - i;
@@ -18006,7 +18012,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       abil: '전략·데이터 +18%', price: 39600, pay: 105, grade: 'SS', style: 3, sp: 1, legend: 1, buff: { profit: 3.4, loyal: 10 },
       say: '숫자로 정리해 왔습니다. 오늘 결정에 필요한 건 이 세 줄입니다.' },
     /* ── 🌟 스페셜 비서 6인 (SS · 비서실장급 · 여 3 + 남 3 · 전용 실사 전신 누끼) ──
-       · 2026-11-30 — 해금 개편: 회사 설립만으로 고용 가능(월가 플로어 잠금 해제) · 고용가·급여가 일반의 6~8배
+       · 2026-11-30 — 해금 개편: 회사 설립만으로 고용 가능(SS 사무실 잠금 해제) · 고용가·급여가 일반의 6~8배
        · 고유 버프: 팀 수익 + 친분도 충성 보너스 (furnProfit/furnLoyal 에 합산) */
     { id: 'spf1', nm: '레이나', role: '로열 수석 비서실장', sex: 'f', pers: '품위 · 완벽', taste: '🕯️ 향초,🥂 샴페인,📚 책', abil: '전방위 보좌 +18%', price: 30700, pay: 100, grade: 'S', sp: 1, buff: { profit: 3.0, loyal: 7 } },
     { id: 'spf2', nm: '이서아', role: '럭셔리 패밀리오피스 총괄 비서', sex: 'f', pers: '온화 · 정밀', taste: '🪴 식물,🍵 차,✈️ 여행', abil: '자산배분 보좌 +17%', price: 28700, pay: 95, grade: 'S', sp: 1, buff: { profit: 2.6, loyal: 7 } },
@@ -18036,7 +18042,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     /* ── 🔴 US 최고등급 비서 3인 (2026-11-30 · B→A→S→SS→US 5단계의 정점) ──
        · 전용 실사(assets/us-sec/) — 얼굴 256/512 · 전신 누끼(-full-transparent, 높이 768 고정·폭 가변) · 확대(-full)
        · 규격: SS 정점(43,200 · 114 · 4.0 · 12) 대비 +15~25% — 49,700~54,000 · 120~142 · 4.6~5.0 · 12~16
-       · 해금 = 🏢 회사 설립 + 🌇 오션뷰 스카이 라운지($3,000) 이상 사무실 · 회사당 1명 */
+       · 해금 = 🏢 회사 설립 + 🌇 오션뷰 스카이 라운지($7,000) 이상 사무실 · 회사당 1명 */
     { id: 'us-sec-1', nm: '서유진', role: '시티 시크 수석 비서', sex: 'f', pers: '도회 · 냉정', taste: '☕ 커피,⌚ 시계,📚 책',
       abil: '문서·일정 +21%', price: 49700, pay: 120, grade: 'US', sp: 1, buff: { profit: 4.6, loyal: 12 },
       say: '회장님, 오늘 결정하실 것은 셋입니다. 나머지는 제가 이미 정리해 두었습니다.' },
@@ -18575,7 +18581,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
         return;
       }
     } else if (advHired().filter(function (x) { return !x.sp; }).length >= advCap()) {
-      hqToast('🎯 사무실 정원이 가득 찼습니다 — ' + officeOf(SHOP.office || 'default').nm + ' 정원 ' + advCap() + '명 (월가·사이버 2명 · 스위스 살롱 3명) · 한 분을 해고하거나 이사하세요', 'warn');
+      hqToast('🎯 사무실 정원이 가득 찼습니다 — ' + officeOf(SHOP.office || 'default').nm + ' 정원 ' + advCap() + '명 (스카이·사이버 2명 · 스위스 살롱 3명) · 한 분을 해고하거나 이사하세요', 'warn');
       return;
     }
     var cost = adminMode() ? 0 : a.price, bal = shopBalance();
@@ -18725,7 +18731,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       + '<br>· 보험 ' + (insAct().length ? insAct().length + '건 진행' : '없음 — 은행 VIP 상담실의 PB 견적을 권합니다')
       + '<br>· 고문 버프 수익 +' + advBuffProfit() + '%';
     if (q === 'hire') return '🎯 <b>고문 영입 의견</b><br>현재 ' + advHired().length + '/' + advCap() + '명 · '
-      + (advHired().length >= advCap() ? '정원이 찼습니다 — 더 큰 사무실(월가·사이버 2명, 스위스 살롱 3명)로 이사하거나 한 분을 정리하세요.' : '정원 여유가 있습니다. 리스크가 큰 팀에는 리스크 총괄(정하린·임재원)을, 수익 극대화에는 테크 거장(하준호)을 권합니다.');
+      + (advHired().length >= advCap() ? '정원이 찼습니다 — 더 큰 사무실(스카이·사이버 2명, 스위스 살롱 3명)로 이사하거나 한 분을 정리하세요.' : '정원 여유가 있습니다. 리스크가 큰 팀에는 리스크 총괄(정하린·임재원)을, 수익 극대화에는 테크 거장(하준호)을 권합니다.');
     return '🧑‍💼 <b>인사 제안</b><br>' + hrProposalText();
   }
   function hrProposalText() {
@@ -18994,7 +19000,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   /* ══ 상점 섹션 (선물 · 비서 16 · 고문 16) ═════════════════════════════════ */
   function secShopHTML() {
     var st = secState(), cur = mySec();
-    return '<div class="ins-act" style="margin-bottom:6px"><b>💼 전담 AI 비서 ' + SEC.length + '명</b> <em>' + gradeCountText(SEC, secGrade) + ' — B→A→S→SS→US 등급순 · 🔴 US는 스카이 라운지 이상 · 회사당 1명</em>'
+    return '<div class="ins-act" style="margin-bottom:6px"><b>💼 전담 AI 비서 ' + SEC.length + '명</b> <em>' + gradeCountText(SEC, secGrade) + ' — B→A→S→SS→US 등급순 · 🔴 US는 오션뷰 스카이 라운지 이상 · 회사당 1명</em>'
       + (cur ? '<span class="ins-tag">현재 ' + esc(cur.nm) + '</span>' : '') + '</div>'
       + gradeLegendHTML()
       + '<div class="hstaff-grid">' + staffSort(SEC, secGrade).map(function (s) {
@@ -19014,7 +19020,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   }
   function advShopHTML() {
     var o = advState();
-    return '<div class="ins-act" style="margin-bottom:6px"><b>🎯 최고경력 전략 고문 ' + ADV.length + '명</b> <em>' + gradeCountText(ADV, advGrade) + ' — B→A→S→SS→US 등급순 · 🔴 US는 스카이 라운지 이상 · 정원 ' + advHired().filter(function (x) { return !x.sp; }).length + '/' + advCap() + '명 · 레전드 ' + spAdvHired().length + '/' + spAdvSlots() + '명</em></div>'
+    return '<div class="ins-act" style="margin-bottom:6px"><b>🎯 최고경력 전략 고문 ' + ADV.length + '명</b> <em>' + gradeCountText(ADV, advGrade) + ' — B→A→S→SS→US 등급순 · 🔴 US는 오션뷰 스카이 라운지 이상 · 정원 ' + advHired().filter(function (x) { return !x.sp; }).length + '/' + advCap() + '명 · 레전드 ' + spAdvHired().length + '/' + spAdvSlots() + '명</em></div>'
       + gradeLegendHTML()
       + '<div class="hstaff-grid">' + staffSort(ADV, advGrade).map(function (a) {
         var own = o.list.indexOf(a.id) >= 0;
@@ -22023,23 +22029,23 @@ try {
       + '<span>' + gradeBadge('US') + '최고(빨강)</span>'
       + '<span>· 고용가·급여·능력치가 등급대로 차등됩니다</span></div>';
   }
-  /* 🔓 2026-11-30 — SS 이하는 회사 설립만으로 해금, **US만 스카이 라운지($3,000) 이상** */
+  /* 🔓 2026-11-30 — SS 이하는 회사 설립만으로 해금, **US만 오션뷰 스카이 라운지($7,000) 이상** */
   function spSecUnlock() { return !!SHOP.company || adminMode(); }
   function spAdvHired() { return advHired().filter(function (x) { return x.sp; }); }
   function spAdvSlots() {
-    /* 🌟 레전드 고문은 사무실 정원과 별도 — 기본 1명 · 월가(2)+ 사이버 2명 · 스위스 살롱 3명 */
+    /* 🌟 레전드 고문은 사무실 정원과 별도 — 기본 1명 · 스카이(2)+ 사이버 2명 · 스위스 살롱 3명 */
     if (adminMode()) return 3;                     /* 🏛️ 회장(개발자) — 등급 무관 최대 3 */
     var g = myOfficeGrade();
     return g >= OFFICE_GRADE.salon ? 3 : (g >= OFFICE_GRADE.cyber ? 2 : 1);
   }
   function spAdvUnlock() { return !!SHOP.company || adminMode(); }
   /* 🔓 2026-11-30 — 해금 규칙 개편 (#27913 · #27929)
-     · B · A · S · SS = 회사 설립(단칸방) 후 바로 고용 가능 (기존 SS의 월가 플로어 잠금 해제)
-     · 🔴 US(비서 3 + 고문 3)만 🌇 오션뷰 스카이 라운지($3,000) 이상 사무실에서 해금 */
+     · B · A · S · SS = 회사 설립(단칸방) 후 바로 고용 가능 (기존 SS의 사무실 잠금 해제)
+     · 🔴 US(비서 3 + 고문 3)만 🌇 오션뷰 스카이 라운지($7,000) 이상 사무실에서 해금 */
   function isSSgrade(x) { return String((x && x.grade) || '') === 'SS'; }
   function isUSgrade(x) { return String((x && x.grade) || '') === 'US'; }
   function usUnlock() { return adminMode() || (!!SHOP.company && myOfficeGrade() >= OFFICE_GRADE.sky); }
-  function spUnlockText() { return '🌇 스카이 라운지 이상에서 해금'; }
+  function spUnlockText() { return '🌇 오션뷰 스카이 라운지 이상에서 해금'; }
 
   /* ══ ⑤ 🛍️ 비서 전용 몰 · ⑥ 👑 대표 / 🧳 게스트 아이템 ════════════════════ */
   var SEC_MALL = [
@@ -23587,10 +23593,10 @@ try {
       asset: 'office-sky', loc: '부산 센텀시티 스카이타워', need: 0, needNm: '',
       feat: '8인 타원 테이블 · 유리벽 오션뷰 · 전동 블라인드', src: 5, cross: 1 },
     { k: 'A', em: '📈', nm: 'BIFC 트레이딩 워룸', price: 12000, cap: 8, guest: 4, profit: 1.5, def: 2, loyal: 10, cards: 3,
-      asset: 'office-wall', loc: '부산 문현금융단지 BIFC', need: 2, needNm: '🌇 스카이 라운지',
+      asset: 'office-wall', loc: '부산 문현금융단지 BIFC', need: 2, needNm: '📈 월가 플로어',
       feat: '12인 U자 테이블 · 6모니터 월 · 홀로그램 티커', src: 8, cross: 2 },
     { k: 'S', em: '🏛️', nm: 'LCT 오션 이사회실', price: 26000, cap: 12, guest: 6, profit: 2.5, def: 4, loyal: 14, cards: 4,
-      asset: 'office-salon', loc: '부산 해운대 엘시티(LCT) 타워', need: 3, needNm: '📈 월가 플로어',
+      asset: 'office-salon', loc: '부산 해운대 엘시티(LCT) 타워', need: 3, needNm: '🌇 오션뷰 스카이 라운지',
       feat: '14인 대리석 타원 · 65F 오션뷰 · 샴페인 카트', src: 10, cross: 3 }
   ];
   var MEET_TOPICS = { hold: '내 보유 종목 점검', scan: '스캐너 후보 3종', rebalance: '이번 주 리밸런싱', free: '자유 주제' };
@@ -25228,9 +25234,9 @@ try {
         try {
           var grade = meetState().grade;
           var room = meetRoom();
-          /* 사무실 성장 — A(스카이)·S(월가) 해금 조건을 시뮬 안에서 만든다 */
-          if (d >= 4 && SHOP.office === 'garage') SHOP.office = 'sky';
-          if (d >= 10 && SHOP.office === 'sky') SHOP.office = 'wall';
+          /* 사무실 성장 — A(월가 $3,000)·S(스카이 $7,000) 해금 조건을 시뮬 안에서 만든다 */
+          if (d >= 4 && SHOP.office === 'garage') SHOP.office = 'wall';
+          if (d >= 10 && SHOP.office === 'wall') SHOP.office = 'sky';
           /* 회의실 구매·차액 업그레이드 — 실제 함수 사용 */
           function tryBuy(k) {
             var r = meetRoomBy(k); if (!r) return;
