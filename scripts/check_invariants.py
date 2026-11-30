@@ -246,6 +246,37 @@ def main():
           and "Array.prototype.forEach.call(document.querySelectorAll('[data-race-start][data-armed],[data-race-reset][data-armed]')" in hqs,
           '대회 시작도 대회 초기화처럼 4초 안에 한 번 더 눌러야 실행되어야 한다')
 
+    # ---------- 11. 🗓️ 시뮬레이션 기간 — 최신 시장일(asOf) 기준 역산 (2026-11-30 #28951·#28969) ----------
+    mktp = os.path.join(ROOT, 'hq', 'ckq_market.js')
+    mkt = read(mktp) if os.path.exists(mktp) else ''
+    m_asof = re.search(r'"asOf"\s*:\s*"([0-9]{4}-[0-9]{2}-[0-9]{2})"', mkt)
+    market_asof = m_asof.group(1) if m_asof else ''
+    check('🗓️ 시뮬 기간 = 최신 시장일(asOf) 기준 역산',
+          'function simMarketAsOf()' in hqs and 'function simDateTable(' in hqs
+          and 'meetToday = function () { return simDates[' in hqs and 'basis: { asOf: simAsOf' in hqs,
+          'runFullSim 이 CKQ_MARKET.asOf 로 날짜표를 만들어야 한다')
+    check('🗓️ 시뮬 구간 = 최신일에서 끝난다(고정 날짜 금지)',
+          'Date.UTC(2026, 11, 1)' not in hqs and 'simDates = simDateTable(simAsOf, days)' in hqs,
+          '시작일을 고정하면 시세 기준일(asOf)과 어긋난다 — 최신일-(N거래일) ~ 최신일')
+    sim_blob = re.search(r'var HQ_SIM = (\{.*?\});\n', hqs, re.S)
+    sim_ok, sim_detail = False, 'HQ_SIM 없음'
+    if sim_blob:
+        try:
+            simd = json.loads(sim_blob.group(1))
+            ends = sorted({str(v.get('asOf') or '') for v in simd.values()})
+            starts_ok = all(str(v.get('start') or '') < str(v.get('asOf') or '') for v in simd.values())
+            sim_ok = len(ends) == 1 and bool(ends[0]) and starts_ok
+            sim_detail = '%s개 구간 종료일 %s · 시장 asOf %s' % (len(simd), ','.join(ends), market_asof or '—')
+            if sim_ok and market_asof and ends[0] != market_asof:
+                sim_detail += ' (시장 데이터가 더 최신 — 관리자 시뮬 재생성 필요)'
+        except Exception as e:
+            sim_detail = 'HQ_SIM 파싱 실패: %s' % e
+    check('🗓️ 관리자 시뮬 1·3·6·12개월 = 모두 같은 최신일에서 끝난다', sim_ok, sim_detail)
+    check('🏁 대회 시작 = 금일 날짜 기준 실시간(시뮬 기준일과 분리)',
+          'var season = { n: (prev.n || 0) + 1, start: quizToday() };' in hqs
+          and 'function quizToday()' in hqs and 'var d = new Date();' in hqs,
+          '대회 시작은 오늘 날짜로 개시 — asOf(시세 기준일) 역산을 쓰지 않는다')
+
     if not quiet:
         for n, d in PASS:
             print('  ok   %s' % n)
