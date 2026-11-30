@@ -4890,7 +4890,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
     for (var i = extra.length - 1; i >= 0; i--) {
       var m = extra[i];
       if (!m) continue;
-      if ((sid && m.sid != null && String(m.sid) === String(sid)) || (!sid && m.gd)) { extra.splice(i, 1); removed++; }
+      /* sid 가 있는 글만 지운다 — 빈 값으로 여러 글을 한꺼번에 지우지 않는다 */
+      if (sid && m.sid != null && String(m.sid) === String(sid)) { extra.splice(i, 1); removed++; }
     }
     if (sid && LIVE.client) {
       try {
