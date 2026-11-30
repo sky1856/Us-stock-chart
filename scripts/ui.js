@@ -8139,15 +8139,26 @@
   }
   /* 🏛️ 2026-11-30 회장님 지시(#28204) — 회장(개발자 테스트) 계정은 순위에서 뺀다
      · '박지훈'(옛 표기 '박지훈 회장') · rank '회장' · isChairman 행은 회의실 순위 미니 전광판·
-       내 순위 표시에서 제외한다(다음 참가자가 1위). 지갑 연결·본인 확인(hq.rows)은 그대로 둔다. */
+       내 순위 표시에서 제외한다(다음 참가자가 1위). 지갑 연결·본인 확인(hq.rows)은 그대로 둔다.
+     👑 2026-11-30 회장님 지시(#30974·#30977) — 순위뿐 아니라 **지갑 카드의 금액도** 감춘다.
+       로컬 캐시(ckq.hq.wallet.v1)에 옛 잔액이 남아 있어도 회장 계정이면 숫자를 그리지 않고,
+       동기화(hq_wallets POST·invest_val)도 하지 않는다. 보조 캐릭터(일반 이름)로 바뀌면
+       이름이 더 이상 회장이 아니므로 예전 그대로 정상 연결·표시된다(#30984). */
+  function hqIsChairName(n) {
+    var nm = String(n == null ? '' : n).replace(/\s+/g, ' ').trim();
+    if (!nm) return false;
+    if (/박지훈/.test(nm)) return true;
+    return hqTierSuffix(nm) === '회장';        /* '이름 회장' — 직급이 회장인 테스트 계정 */
+  }
   function hqIsChairRow(r) {
     if (!r) return false;
     if (r.isChairman === true || r.is_chairman === true) return true;
     var rk = String(r.rank == null ? '' : r.rank).replace(/\s+/g, '');
     if (rk === '회장' || rk === '의장') return true;
-    var nm = String(r.name == null ? '' : r.name).replace(/\s+/g, ' ').trim();
-    return nm === '박지훈' || nm === '박지훈 회장';
+    return hqIsChairName(r.name);
   }
+  /* 지금 이 화면이 보고 있는 계정이 회장(개발자) 계정인가 — 연결된 이름, 없으면 이 브라우저 지갑 이름 */
+  function hqChair() { return hqIsChairName(hq.name || hqOwnName()); }
   /* 회의실 순위표와 같은 정렬 — 총순자산 내림차순(동률이면 잔액) · 회장 행 제외 */
   function hqSortedRows() {
     return (hq.rows || []).filter(function (r) { return !hqIsChairRow(r); }).sort(function (a, b) {
@@ -8188,6 +8199,7 @@
      · 변화가 1센트 미만이면 쓰지 않는다(다른 탭 storage 이벤트로 화면을 계속 다시 그리지 않도록) */
   function hqWalletInvestSync(force) {
     if (!hqWallet) return 0;
+    if (hqChair()) return 0;          /* 👑 회장 계정은 지갑을 건드리지 않는다(#30974) */
     var v = hqInvestVal();
     var had = hqWallet.invest_val != null;
     var prev = Number(hqWallet.invest_val) || 0;
@@ -8280,6 +8292,7 @@
      · 등록이 확인된 내 지갑(hq.verified)일 때만 보낸다 — 남의 행을 건드릴 길을 남기지 않는다 */
   function hqPush() {
     if (!hq.verified || !hq.name || !hqWallet) return;
+    if (hqChair()) return;            /* 👑 회장 계정은 서버(hq_wallets) 로 쓰지 않는다(#30974) */
     var b = hqBook();
     var mv = hqWalletInvestSync(true);                 /* 로컬 지갑에도 평가액을 적어 둔다(P1-7) */
     /* balance 는 회의실 shopBalance() 와 같은 값(현금 floor 0) — 서버 순위표가 그 값을 보여준다 */
@@ -8391,6 +8404,8 @@
   }
 
   function hqStatusHtml(note) {
+    /* 👑 회장 계정 — 상태줄은 비우고, 왜 지갑이 비었는지는 아래 안내 상자 하나로만 알린다 */
+    if (hqChair()) return '';
     if (!hq.verified || !hqWallet) return '아직 연결하지 않았습니다 — 이 브라우저에 등록된 <b>내 지갑</b>으로만 매매할 수 있습니다';
     var b = hqBook(), mine = null, rank = 0;
     /* 순위는 회의실 순위표와 같은 기준(총순자산) — 서버는 balance 순으로 주므로 여기서 다시 정렬한다 */
@@ -8447,8 +8462,11 @@
     var box = $('#hqRank');
     if (!box) return;
     if (!hq.rows.length) { box.innerHTML = '<span class="hqr-l">회의실 순위</span><span class="hqr-e">서버에 연결된 지갑이 없습니다</span>'; return; }
+    var list = hqSortedRows();
+    /* 회장 계정만 있는 상태 — 빈 라벨만 남기지 않고 왜 비었는지 알려준다 */
+    if (!list.length) { box.innerHTML = '<span class="hqr-l">회의실 순위 · 총순자산</span><span class="hqr-e">👑 회장 계정은 순위에서 제외 — 표시할 참가자가 없습니다</span>'; return; }
     box.innerHTML = '<span class="hqr-l" title="현금+예금−대출+주식평가+자산가치">회의실 순위 · 총순자산</span>' +
-      hqSortedRows().slice(0, 5).map(function (r, i) {
+      list.slice(0, 5).map(function (r, i) {
         var me = hq.verified && String(r.name) === hq.name;
         var co = String(r.company || '').trim();
         var tip = (co ? '🏢 ' + co + ' · ' : '') + '총순자산 ' + usd(hqRowNet(r));
@@ -8533,8 +8551,12 @@
     if (hqWallet.name !== name) { hqWallet.name = name; hqWalletSave(); }
     if (hqInv.name !== name) { hqInv.name = name; hqInvSave(); }
     if (!quiet) {
-      hqMsg('내 회의실 지갑(' + hqDisplayName(name, hqTier(name, row ? row.pnl : hqMyPnl(), row ? row.company : null)) + ' · ' + hqTier(name, row ? row.pnl : hqMyPnl(), row ? row.company : null) +
-        ')에 연결했습니다 — 이 브라우저 지갑으로만 매매합니다', 'ok');
+      if (hqChair()) {
+        hqMsg('');                      /* 안내는 위 상태줄·안내 상자가 한다 — 같은 문장을 네 번 깔지 않는다 */
+      } else {
+        hqMsg('내 회의실 지갑(' + hqDisplayName(name, hqTier(name, row ? row.pnl : hqMyPnl(), row ? row.company : null)) + ' · ' + hqTier(name, row ? row.pnl : hqMyPnl(), row ? row.company : null) +
+          ')에 연결했습니다 — 이 브라우저 지갑으로만 매매합니다', 'ok');
+      }
     }
     hqRender();
     hqPull();
@@ -8666,8 +8688,9 @@
           return;
         }
         hqBindOwn(String(row.name), row, true);   /* 조용히 연결만 — 안내 문구는 finish 가 쓴다 */
-        finish('ok', '현금 ' + usd(hqBalance(hqWallet)) + ' · 총 자산 ' + usd(hqTotal(hqWallet))
-          + ' · 서버 잔액 ' + usd(row.balance));
+        finish('ok', hqChair() ? '👑 회장 계정 — 지갑·순위 제외'
+          : '현금 ' + usd(hqBalance(hqWallet)) + ' · 총 자산 ' + usd(hqTotal(hqWallet))
+            + ' · 서버 잔액 ' + usd(row.balance));
       });
     });
   }
@@ -8688,6 +8711,7 @@
 
   /* ── 매수 · 매도 ── */
   function hqTrade(side) {
+    if (hqChair()) return hqMsg('👑 박지훈 회장님(개발자) 계정은 지갑 매매에서 제외됩니다 — 테스트용 보조 캐릭터로 전환해 주세요', 'warn');
     if (!hq.verified || !hq.name || !hqWallet) return hqMsg('이 브라우저에 등록된 내 회의실 지갑으로만 매매할 수 있습니다 — 아래 안내대로 회의실에서 내 캐릭터로 먼저 입장(등록)해 주세요', 'err');
     /* 매매 직전 가드 — 초기화된 지갑으로 옛 보유를 매도해 원금을 되살리는 길을 먼저 막는다 */
     var gd = hqGuard();
@@ -8750,7 +8774,9 @@
       return '<div class="c"><div class="k">' + k + '</div><div class="v ' + (c || '') + '">' + v +
         '</div><div class="s">' + s + '</div></div>';
     };
-    var con = hq.verified && !!hqWallet;       /* 연결 전에는 숫자 대신 — (0 으로 보이면 잔액이 0인 줄 안다) */
+    /* 👑 회장 계정 — 연결은 끝났어도 지갑 숫자는 한 줄도 그리지 않는다(#30974·#30977) */
+    var chair = hqChair();
+    var con = hq.verified && !!hqWallet && !chair;   /* 연결 전에는 숫자 대신 — (0 으로 보이면 잔액이 0인 줄 안다) */
     /* 총 자산 내역 — 회의실 hqTotalNet() 과 같은 식(예금·대출·자산가치 포함) */
     var wb = (hqWallet && hqWallet.bank && typeof hqWallet.bank === 'object') ? hqWallet.bank : {};
     var dep = Number(wb.dep) || 0, loan = Number(wb.loan) || 0, ast = hqAssetsMine(hqWallet);
@@ -8763,18 +8789,36 @@
       if (loan > 0.005) cp.push('대출 −' + usd(loan, 0));
       cashSub = cp.join(' · ');
     }
-    /* 내 지갑 칩 — '박지훈 [회장]' (이름 끝 직급은 떼고 배지로만) */
+    /* 내 지갑 칩 — '박지훈 [회장]' (이름 끝 직급은 떼고 배지로만) · 회장 계정이면 금액 대신 제외 표시 */
     var chip = $('#hqMe');
     if (chip) {
-      if (con) { chip.className = 'hqw-me'; chip.innerHTML = hqNameHtml(hq.name, hqMyPnl(), hqCompanyOf(hq.name)); }
+      if (chair) { chip.className = 'hqw-me none'; chip.textContent = '👑 회장 계정 · 지갑 제외'; }
+      else if (con) { chip.className = 'hqw-me'; chip.innerHTML = hqNameHtml(hq.name, hqMyPnl(), hqCompanyOf(hq.name)); }
       else { chip.className = 'hqw-me none'; chip.textContent = '미연결'; }
     }
-    /* 안내 문구 — 등록된 내 지갑을 못 찾았을 때만 다른 사람 목록 대신 이 버튼만 보여준다 */
+    /* 안내 문구 — 등록된 내 지갑을 못 찾았을 때만 다른 사람 목록 대신 이 버튼만 보여준다
+       회장 계정이면 지갑 카드 대신 '제외' 안내와 '보조 캐릭터로 전환' 길만 남긴다 */
     var gate = $('#hqGate'), pane = $('#hqPane');
     if (pane) pane.classList.toggle('locked', !con);
     if (gate) gate.hidden = con;
-    if (!con) {
-      var note = $('#hqGateNote');
+    var ggo = $('#hqGateGo'), gnote = $('#hqGateNote');
+    if (chair) {
+      if (ggo) {
+        ggo.href = './hq/';
+        ggo.innerHTML = '🏢 회의실에서 보조 캐릭터로 전환 →';
+        ggo.title = '회의실에서 테스트용 보조 캐릭터를 선택하면 그 이름으로 회의실 지갑이 연결됩니다';
+      }
+      if (gnote) gnote.innerHTML = '👑 <b>박지훈 회장님(개발자)</b>은 순위·지갑에서 제외됩니다 — '
+        + '테스트용 보조 캐릭터로 전환하면 지갑이 연결됩니다.';
+    } else {
+      if (ggo) {
+        ggo.href = './hq/';
+        ggo.innerHTML = '🏢 회의실에서 먼저 내 캐릭터로 입장(등록)해 주세요 →';
+        ggo.title = '가상사옥 회의실에서 내 캐릭터로 입장해 등록하면 이 지갑으로 연결됩니다';
+      }
+    }
+    if (!con && !chair) {
+      var note = gnote;
       var gk = hq.gateKind || 'nowallet';
       var gname = hq.gateName ? hqPlainName(hq.gateName) : '';
       var txt = {
@@ -8785,17 +8829,20 @@
       }[gk] || '회의실에서 내 캐릭터로 먼저 입장(등록)해 주세요.';
       if (note) note.innerHTML = txt;
     }
+    /* 금액 없이 보여줄 칸의 설명 — 회장 계정이면 왜 비었는지 한 줄로만 알린다 */
+    var naSub = chair ? '👑 회장 계정' : '회의실에서 입장(등록) 후 연결';
     $('#hqSum').innerHTML =
-      cell2('회의실 총 자산', con ? usd(hqTotal(hqWallet), 2) : '—', con ? totSub : '회의실에서 입장(등록) 후 연결', '') +
-      cell2('사용 가능 현금', con ? usd(hqBalance(hqWallet), 2) : '—', con ? cashSub : '내 지갑만 연결됩니다', '') +
-      cell2('평가손익 (미실현)', con ? hqSgn(b.unreal) : '—', b.cost ? hqQ(b.rows.length) + '종목 · ' + pct(b.unrealPct, 2) : '보유 없음', cls(b.unreal)) +
-      cell2('실현손익', con ? hqSgn(b.realized) : '—', '매도 확정 · 회의실 prize', cls(b.realized));
+      cell2('회의실 총 자산', con ? usd(hqTotal(hqWallet), 2) : '—', con ? totSub : naSub, '') +
+      cell2('사용 가능 현금', con ? usd(hqBalance(hqWallet), 2) : '—', con ? cashSub : (chair ? naSub : '내 지갑만 연결됩니다'), '') +
+      cell2('평가손익 (미실현)', con ? hqSgn(b.unreal) : '—', con ? (b.cost ? hqQ(b.rows.length) + '종목 · ' + pct(b.unrealPct, 2) : '보유 없음') : (chair ? naSub : '보유 없음'), con ? cls(b.unreal) : '') +
+      cell2('실현손익', con ? hqSgn(b.realized) : '—', chair ? naSub : '매도 확정 · 회의실 prize', con ? cls(b.realized) : '');
     hqStatus(hqStatusHtml(''));
     hqRankLine();
 
-    var rows = b.rows;
+    var rows = chair ? [] : b.rows;
+    var chairEmpty = '👑 회장 계정 — 지갑·순위 제외';
     $('#hqHoldN').textContent = String(rows.length);
-    $('#hqHoldings').innerHTML = rows.length ? rows.map(function (r) {
+    $('#hqHoldings').innerHTML = chair ? '<div class="hq-empty">' + chairEmpty + '</div>' : rows.length ? rows.map(function (r) {
       return '<div class="hq-hrow">' +
         '<div class="tk">' + r.t + '<i>' + hqQ(r.q) + '</i></div>' +
         '<div class="vv"><b>' + usd(r.val) + '</b><span>평단 ' + usd(r.avg) + ' · 현재 ' + usd(r.px) + '</span></div>' +
@@ -8804,9 +8851,9 @@
         '</div>';
     }).join('') : '<div class="hq-empty">아직 회의실 지갑으로 산 종목이 없습니다.<br>BTC-USD 나 미국주식 티커를 넣고 <b>매수</b>를 눌러 보세요.</div>';
 
-    var fs = hqInv.fills.slice().reverse().slice(0, 40);
-    $('#hqFillN').textContent = String(hqInv.fills.length);
-    $('#hqFills').innerHTML = fs.length ? fs.map(function (f) {
+    var fs = chair ? [] : hqInv.fills.slice().reverse().slice(0, 40);
+    $('#hqFillN').textContent = String(chair ? 0 : hqInv.fills.length);
+    $('#hqFills').innerHTML = chair ? '<div class="hq-empty">' + chairEmpty + '</div>' : fs.length ? fs.map(function (f) {
       return '<div class="hq-frow"><span class="d">' + String(f.d || '').slice(2) + '</span>' +
         '<b class="tk">' + f.t + '</b>' +
         '<span class="side ' + f.side + '">' + (f.side === 'buy' ? '매수' : '매도') + '</span>' +
@@ -8815,8 +8862,8 @@
     }).join('') : '<div class="hq-empty">체결 내역이 없습니다.</div>';
 
     hqEst();
-    if (hqWallet) hqWalletInvestSync(true);     /* 지갑 invest_val = 지금 평가액 */
-    if (g.reset) hqMsg(hqGuardNote, 'warn');
+    if (hqWallet && !chair) hqWalletInvestSync(true);     /* 지갑 invest_val = 지금 평가액 */
+    if (g.reset && !chair) hqMsg(hqGuardNote, 'warn');
     var sub = $('#hqSubmit');
     if (sub) { sub.textContent = hq.side === 'buy' ? '매수' : '매도'; sub.className = 'hq-submit ' + hq.side; sub.disabled = !con; }
     $$('#hqSide button').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-side') === hq.side); });
@@ -8837,8 +8884,10 @@
     var qty = Number((($('#hqQty') || {}).value || '')) || 0;
     var amt = qty * px, b = hqBook();
     var pos = hqInv.positions[t] || { q: 0, avg: 0 };
-    if (!hq.verified) {      /* 잠금 상태 — 0을 잔액처럼 보여주지 않는다 */
-      el.innerHTML = '주문금액 <b>' + usd(amt) + '</b><br>이 브라우저에 등록된 내 지갑을 연결하면 매수·매도할 수 있습니다';
+    if (!hq.verified || hqChair()) {      /* 잠금 상태 — 0을 잔액처럼 보여주지 않는다 */
+      el.innerHTML = '주문금액 <b>' + usd(amt) + '</b><br>' + (hqChair()
+        ? '👑 회장 계정은 지갑 매매에서 제외됩니다 — 테스트용 보조 캐릭터로 전환해 주세요'
+        : '이 브라우저에 등록된 내 지갑을 연결하면 매수·매도할 수 있습니다');
       return;
     }
     var line = '주문금액 <b>' + usd(amt) + '</b><br>';
