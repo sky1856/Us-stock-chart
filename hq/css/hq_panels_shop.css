@@ -86,9 +86,11 @@ button:is(.on,[aria-pressed="true"],[aria-selected="true"]):not(.adm-toggle):not
 .hq-x:hover{color:#fff; border-color:rgba(146,190,255,.4)}
 @media (max-width:560px){ .hq-h em{display:none} .hq-h{padding:11px 13px 10px} .hq-body{padding:11px 12px 14px} }
 .hq-body{flex:1 1 auto; min-height:0; overflow-y:auto; padding:13px 16px 16px; overscroll-behavior:contain}
-.hq-sec{display:flex; align-items:center; gap:6px; margin:15px 0 8px; font-size:11.5px; font-weight:800; color:#DCEEFF}
+/* 2026-12-01 전수 점검 — 좁은 화면에서 제목('🏢 내 회의실')이 낱말 중간에서 접혀 두 줄이 되던 문제.
+   제목(익명 텍스트 노드)은 nowrap, 설명(em)만 줄바꿈한다. */
+.hq-sec{display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:15px 0 8px; font-size:11.5px; font-weight:800; color:#DCEEFF; white-space:nowrap}
 .hq-sec:first-child{margin-top:0}
-.hq-sec em{font-style:normal; font-size:9.2px; font-weight:600; color:#8FA6C0; letter-spacing:0}
+.hq-sec em{font-style:normal; font-size:9.2px; font-weight:600; color:#8FA6C0; letter-spacing:0; white-space:normal; min-width:0}
 .hq-sec .hq-sp{margin-left:auto}
 .hq-sec.sub{margin:10px 0 6px; font-size:10px; color:#9DB4CE; font-weight:700}
 .hq-mini{font:inherit; font-size:8.6px; font-weight:800; color:#9FD8F5; cursor:pointer; background:rgba(99,200,255,.1);
