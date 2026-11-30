@@ -5151,6 +5151,24 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function isMeName(n) {
     return /^박지훈(\s*회장)?$/.test(String(n == null ? '' : n).replace(/\s+/g, ' ').trim());
   }
+  /* ══ 🏛️ 2026-11-30 회장님 지시(#28204) — 회장(개발자 테스트) 계정은 공유 순위·방문에서 뺀다 ══
+     · '박지훈'(옛 표기 '박지훈 회장') · rank/role '회장' · isChairman 인 행은
+       실시간 자산 순위·전체 순위·회사 방문·시즌 챔피언·명예의 전당 집계에서 제외한다.
+     · 회장 본인 브라우저의 지갑·상점·사무실·내 회의실·퀘스트 기능은 그대로 (표시만 빠진다).
+     · 초코 대표 등 AI 임직원(NPC)은 그대로 순위에 남는다. */
+  var CHAIR_ROW_NAMES = { '박지훈': 1, '박지훈 회장': 1 };
+  function isChairRow(r) {
+    if (!r) return false;
+    if (r.isChairman === true || r.is_chairman === true) return true;
+    var rk = String(r.rank == null ? '' : r.rank).replace(/\s+/g, '');
+    if (rk === '회장' || rk === '의장') return true;
+    var nm = String(r.name == null ? '' : r.name).replace(/\s+/g, ' ').trim();
+    return CHAIR_ROW_NAMES[nm] === 1;
+  }
+  /* 순위·방문 집계용 행 목록 — 회장 행은 통째로 빠진다(등수 다시 매김) */
+  function lbRankRows(rows) {
+    return (rows || []).filter(function (r) { return !isChairRow(r); });
+  }
   /* ══ 🪪 게스트 고유 번호 + 피클 ID (2026-11-30 회장님 결정) ══════════════════
      · 이름을 정하지 않고 들어온 사람은 '박지훈'/'게스트' 가 아니라 '게스트1', '게스트2', … 순번을 받는다.
      · 서버(hq_wallets)에 이미 있는 게스트N 과 겹치지 않는 다음 번호를 쓰고,
@@ -7096,6 +7114,11 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
      · 관리자 모드를 OFF로 내리면 즉시 잠근다(ADM_OK_MEM=false). */
   var ADM_OK_KEY = 'ckq-admin-ok';      /* 옛 키 — 더 이상 읽지 않고 시작할 때 지운다 */
   var ADM_OK_MEM = false;
+  /* 🏛️ 2026-11-30 회장님 지시 — "회장은 모든 거 다 열어줘"
+     · 회장(개발자) 본인 브라우저는 관리자 모드처럼 모든 잠금·가격·등급 상한을 통과한다.
+     · 관리자 버튼으로 OFF 를 누르면 이 탭에서만 프리패스를 끈다(다음 방문 때 다시 열린다).
+     · 보조 캐릭터 슬롯은 adminMode 의 슬롯 검사에서 막히므로 일반 게스트와 똑같다. */
+  var ADM_CHAIR_OFF = false;
   try { localStorage.removeItem(ADM_OK_KEY); } catch (e) {}
   function adminVerified() { return !!ADM_OK_MEM; }
   function setAdminVerified() { ADM_OK_MEM = true; }
@@ -7109,7 +7132,19 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function adminMode() {
     /* ⑧ 보조 캐릭터는 관리자 모드와 완전히 분리 — 항상 일반 게스트(사원) 규칙으로 시작한다 */
     if (typeof curSlot === 'function' && curSlot() !== 'main') return false;
-    return !!ADM_ON_MEM;
+    if (ADM_ON_MEM) return true;
+    return chairPass();
+  }
+  /* 🏛️ 회장(개발자) 본인 브라우저인가 — 메인 슬롯 + (PIN 인증 · 회장 지갑 · 이름 '박지훈') */
+  function chairPass() {
+    if (ADM_CHAIR_OFF) return false;
+    try { if (typeof curSlot === 'function' && curSlot() !== 'main') return false; } catch (e) { return false; }
+    try { if (adminVerified()) return true; } catch (e) {}
+    try { if (looksLikeOwner()) return true; } catch (e) {}
+    var saved = '';
+    try { saved = localStorage.getItem('ckq.my.name') || ''; } catch (e) { saved = ''; }
+    if (!isMeName(saved)) return false;
+    try { return isMeName(lbName()); } catch (e) { return false; }
   }
   function paintAdminMode() {
     var on = adminMode();
@@ -7142,6 +7177,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     }
     ADM_ON_MEM = !!on;
     ADM_OK_MEM = !!on;                  /* OFF 면 즉시 잠금 */
+    ADM_CHAIR_OFF = !on;                /* 🏛️ 회장 프리패스도 함께 ON/OFF (이 탭 한정) */
     try { localStorage.removeItem(ADMIN_MODE_KEY); localStorage.removeItem(ADM_OK_KEY); } catch (e) {}
     paintAdminMode();
     try { paintShop(); } catch (e) {}
@@ -7770,7 +7806,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
      · 잔액 수정 권한은 관리자 UI 에만 있고, 여기서는 읽기/내 행 쓰기만 한다. */
   var LB_TABLE = 'hq_wallets';
   var RACE_MARK = '[대회 초기화]';      /* ② 대회 초기화 표식 — 이 표식이 있으면 3개월 시드 행을 되살리지 않는다 */
-  var LB = { rows: [], busy: false, at: 0, pushedAt: 0, fails: 0, ready: false, readyDone: false, waiters: [] };
+  var LB = { rows: [], allRows: [], busy: false, at: 0, pushedAt: 0, fails: 0, ready: false, readyDone: false, waiters: [] };
 
   /* ══ 🧪 임직원 6명 3개월(63거래일) 실제 게임 시뮬레이션 결과 ═══════════════
      2026-08-31 ~ 2026-11-27 실제 시세 + 회의실 게임 규칙(일급·은행·창업·AI 팀원·가구).
@@ -8009,6 +8045,16 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
         .catch(function () { clearTimeout(guard); done(false); });
     } catch (e) { clearTimeout(guard); done(false); }
   }
+  /* 서버 행을 받아 정렬하고, 순위용 LB.rows 에서는 회장(개발자) 행을 뺀다.
+     · LB.allRows = 서버 원본(시즌 표식·게스트 번호·관리자 목록이 쓴다)
+     · LB.rows    = 공유 순위·방문·챔피언 집계용 — 회장 행 없음 → 다음 참가자가 1위 */
+  function lbSetRows(all) {
+    all = all || [];
+    all.sort(function (a, b) { return rowNet(b) - rowNet(a); });
+    LB.allRows = all;
+    LB.rows = lbRankRows(all);
+    return LB.rows;
+  }
   function lbLoad() {
     if (typeof SB_URL === 'undefined' || typeof SB_KEY === 'undefined') return;
     if (LB.busy) return;
@@ -8028,14 +8074,13 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
         .then(function (rows) {
           LB.busy = false;
           if (Array.isArray(rows)) {
-            LB.rows = lbMergeStaff(lbNormalizeRows(rows));
-            LB.rows.sort(function (a, b) { return rowNet(b) - rowNet(a); });
+            lbSetRows(lbMergeStaff(lbNormalizeRows(rows)));
             LB.at = Date.now();
             try { resolveGuestName(); } catch (e) {}
             lbPaint();
             try { poachConsume(rows); } catch (e) {}
-          } else { LB.rows = lbMergeStaff([]); LB.rows.sort(function (a, b) { return rowNet(b) - rowNet(a); }); lbPaint(); }
-        }).catch(function () { LB.busy = false; LB.rows = lbMergeStaff([]); LB.rows.sort(function (a, b) { return rowNet(b) - rowNet(a); }); lbPaint(); });
+          } else { lbSetRows(lbMergeStaff([])); lbPaint(); }
+        }).catch(function () { LB.busy = false; lbSetRows(lbMergeStaff([])); lbPaint(); });
     } catch (e) { LB.busy = false; }
   }
   function lbPaint() {
@@ -11277,7 +11322,9 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     return fetch(url, { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (rows) {
-        var top = (rows || []).filter(function (x) { return x && x.name && String(x.note || '').indexOf(RACE_MARK) < 0; })[0];
+        var top = (rows || []).filter(function (x) {
+          return x && x.name && String(x.note || '').indexOf(RACE_MARK) < 0 && !isChairRow(x);
+        })[0];
         if (!top) return null;
         var rec = { name: String(top.name), date: quizToday(), net: hqNum(top.balance) };
         try {
@@ -11393,7 +11440,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     /* 다른 기기에서 시작한 시즌 — 서버 순위표 note 의 표식에서 읽는다 */
     var best = 0, st = '';
     try {
-      (LB.rows || []).forEach(function (r) {
+      (LB.allRows || LB.rows || []).forEach(function (r) {
         var m = String((r || {}).note || '').match(/\[대회 시작\]\s*시즌\s*(\d+)\s*·\s*(\d{4}-\d{2}-\d{2})/);
         if (m && hqNum(m[1]) >= best) { best = hqNum(m[1]); st = m[2]; }
       });
@@ -11910,7 +11957,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     } catch (e) { try { console.error('vstHero', e); } catch (_) {} }
     /* 🏢 2026-11-30 — 회사가 없는 사람은 '대표'가 아니다. 초코퀀트(회장 박지훈) 소속 사원으로 표기한다. */
     var hasCoVst = !!String(r.company || '');
-    var rankTxt = hit ? (hit.i + 1) + '위' : '—';
+    var rankTxt = isChairRow(r) ? '순위 제외' : (hit ? (hit.i + 1) + '위' : '—');
     document.getElementById('vstName').textContent = nm;
     document.getElementById('vstSub').textContent = hasCoVst
       ? ('🏢 ' + r.company + ' · ' + (tier === '회장' || tier === '대표' ? tier : tier + ' · ' + rankTxt))
@@ -13198,7 +13245,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function scoutOffer(k, mult) {
     var c = crewInfo(k);
     if (!c || !vstName || vstName === lbName()) return;
-    if (!SHOP.company) { hqToast('먼저 🏢 내 회사를 설립해야 스카웃할 수 있습니다', 'warn'); return; }
+    if (!SHOP.company && !adminMode()) { hqToast('먼저 🏢 내 회사를 설립해야 스카웃할 수 있습니다', 'warn'); return; }
     mult = Number(mult) || 1.2;
     var base = crewValue(k), fee = Math.round(base * mult), bal = shopBalance();
     if (fee > bal + 1e-9) { hqToast('이적료가 부족합니다 — ' + hqUSD(fee) + ' 필요 · 보유 ' + hqUSD(bal), 'warn'); return; }
@@ -16234,14 +16281,14 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function paintAdmWallets() {
     var host = document.querySelector('[data-adm-wallet-list]');
     if (!host) return;
-    var rows = (LB.rows || []).slice();
+    var rows = (LB.allRows || LB.rows || []).slice();
     rows.sort(function (a, b) { return rowNet(b) - rowNet(a); });
     if (!rows.length) { host.innerHTML = '<p class="adm-note">아직 등록된 참가자가 없습니다.</p>'; return; }
     host.innerHTML = '<div class="aw-h"><span>참가자 <b>' + rows.length + '명</b></span><span>총순자산 순</span></div>'
       + '<ul class="aw-list">' + rows.map(function (r) {
         var nm = String(r.name || '—');
         var upd = String(r.updated_at || '').replace('T', ' ').slice(0, 16);
-        return '<li><b>' + alEsc(nm) + '</b>'
+        return '<li><b>' + alEsc(nm) + (isChairRow(r) ? ' 🏛️' : '') + '</b>'
           + '<i>' + alEsc(String(r.company || '미창업')) + '</i>'
           + '<span>' + hqUSD(rowNet(r)) + '</span>'
           + '<em>' + alEsc(upd || '—') + '</em></li>';
@@ -18175,6 +18222,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     return d;
   }
   function advCap() {
+    if (adminMode()) return 3;                     /* 🏛️ 회장(개발자) — 사무실 등급 무관 최대 3 */
     var k = String(SHOP.office || 'default');
     var cap = HQ_RULES.advCap[k];
     return cap == null ? 1 : cap;
@@ -21489,20 +21537,21 @@ try {
       + '<span>· 고용가·급여·능력치가 등급대로 차등됩니다</span></div>';
   }
   /* 🔓 2026-11-30 — SS 이하는 회사 설립만으로 해금, **US만 스카이 라운지($3,000) 이상** */
-  function spSecUnlock() { return !!SHOP.company; }
+  function spSecUnlock() { return !!SHOP.company || adminMode(); }
   function spAdvHired() { return advHired().filter(function (x) { return x.sp; }); }
   function spAdvSlots() {
     /* 🌟 레전드 고문은 사무실 정원과 별도 — 기본 1명 · 월가(2)+ 사이버 2명 · 스위스 살롱 3명 */
+    if (adminMode()) return 3;                     /* 🏛️ 회장(개발자) — 등급 무관 최대 3 */
     var g = myOfficeGrade();
     return g >= OFFICE_GRADE.salon ? 3 : (g >= OFFICE_GRADE.cyber ? 2 : 1);
   }
-  function spAdvUnlock() { return !!SHOP.company; }
+  function spAdvUnlock() { return !!SHOP.company || adminMode(); }
   /* 🔓 2026-11-30 — 해금 규칙 개편 (#27913 · #27929)
      · B · A · S · SS = 회사 설립(단칸방) 후 바로 고용 가능 (기존 SS의 월가 플로어 잠금 해제)
      · 🔴 US(비서 3 + 고문 3)만 🌇 오션뷰 스카이 라운지($3,000) 이상 사무실에서 해금 */
   function isSSgrade(x) { return String((x && x.grade) || '') === 'SS'; }
   function isUSgrade(x) { return String((x && x.grade) || '') === 'US'; }
-  function usUnlock() { return !!SHOP.company && (adminMode() || myOfficeGrade() >= OFFICE_GRADE.sky); }
+  function usUnlock() { return adminMode() || (!!SHOP.company && myOfficeGrade() >= OFFICE_GRADE.sky); }
   function spUnlockText() { return '🌇 스카이 라운지 이상에서 해금'; }
 
   /* ══ ⑤ 🛍️ 비서 전용 몰 · ⑥ 👑 대표 / 🧳 게스트 아이템 ════════════════════ */
@@ -23153,7 +23202,7 @@ try {
     var g = HQ_RULES && HQ_RULES.grade && HQ_RULES.grade.office ? HQ_RULES.grade.office[SHOP.office || 'default'] : null;
     return g == null ? 1 : g;
   }
-  function meetNeedOk(r) { return !r || !r.need || meetOfficeGrade() >= r.need; }
+  function meetNeedOk(r) { return !r || !r.need || adminMode() || meetOfficeGrade() >= r.need; }
   function meetCap() {
     var r = meetRoom();
     if (!r) return 0;

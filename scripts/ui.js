@@ -8137,9 +8137,20 @@
     return hqR2((Number(r.balance) || 0) + (Number(r.deposit) || 0) - (Number(r.loan) || 0)
       + (Number(r.invest_val) || 0) + hqRowAssets(r));
   }
-  /* 회의실 순위표와 같은 정렬 — 총순자산 내림차순(동률이면 잔액) */
+  /* 🏛️ 2026-11-30 회장님 지시(#28204) — 회장(개발자 테스트) 계정은 순위에서 뺀다
+     · '박지훈'(옛 표기 '박지훈 회장') · rank '회장' · isChairman 행은 회의실 순위 미니 전광판·
+       내 순위 표시에서 제외한다(다음 참가자가 1위). 지갑 연결·본인 확인(hq.rows)은 그대로 둔다. */
+  function hqIsChairRow(r) {
+    if (!r) return false;
+    if (r.isChairman === true || r.is_chairman === true) return true;
+    var rk = String(r.rank == null ? '' : r.rank).replace(/\s+/g, '');
+    if (rk === '회장' || rk === '의장') return true;
+    var nm = String(r.name == null ? '' : r.name).replace(/\s+/g, ' ').trim();
+    return nm === '박지훈' || nm === '박지훈 회장';
+  }
+  /* 회의실 순위표와 같은 정렬 — 총순자산 내림차순(동률이면 잔액) · 회장 행 제외 */
   function hqSortedRows() {
-    return (hq.rows || []).slice().sort(function (a, b) {
+    return (hq.rows || []).filter(function (r) { return !hqIsChairRow(r); }).sort(function (a, b) {
       return (hqRowNet(b) - hqRowNet(a)) || ((Number(b.balance) || 0) - (Number(a.balance) || 0));
     });
   }
