@@ -32,3 +32,11 @@
 - `hq/index.html` — 상점 카드(`ck5ItemsHTML`)가 `src256` 을 실사 썸네일로 쓰고, 사진·제목 클릭 시 `src512` 확대 팝업(`#itemZoom`)이 열립니다.
 - 보유 아이템 스트립(`ck5OwnStripHTML`)이 비서실 · 게스트룸 · 내 차고에 같은 썸네일을 표시합니다.
 - 이미지가 없거나 로드에 실패하면 기존 이모지(`SEC_MALL`/`CEO_ITEMS`/`GUEST_ITEMS` 의 `em`)로 자동 폴백합니다.
+
+## 👑 실사 액세서리 착용컷 (2026-11-30, `a_*-wear.webp` 7종)
+- 대상: `a_crown`(왕관) · `a_tiara`(티아라) · `a_glasses` · `a_goldrim` · `a_sun` · `a_aviator` · `a_headset`
+- 만들기: 기존 상품컷 `a_*-512.webp` → rembg(u2net) 누끼 → 내용 트림 → 투명 WebP(긴 변 512). 스크립트 `_wear_build.py`
+- 쓰기: `hq/index.html`의 `WEAR_POS`(남/여 × 7종 = [폭%, 중심x%, 아랫변y%]) + `accWearHTML(g)` → 전신 사진 5곳(비서실·전략실 대표, 게스트룸 홀로그램, 회사방문 히어로, 내 캐릭터 스탯 카드, 내 회의실 대표)에 얹는다.
+- 좌표는 전신 실사(남 300×981 · 여 300×1113) 알파 채널로 머리 픽셀을 실측해 잡았고, `transform: translate(-50%,-100%)`로 아랫변을 머리에 고정한다(제품컷 종횡비가 달라도 안 틀어짐).
+- 왕관·티아라가 사진 위로 솟으므로 무대별로 사진 칸에 머리 여유를 둔다: `.ct-fig .wear-box{height:93%}` · `.mestat-fig .wear-box{height:88%}` · `.ms-lead .wear-box{height:88%}` · `.vst-hero{height:92%}`(홀로그램은 구조상 여유 있음).
+- 이름표 아래 실사 썸네일 칩(`.acc-chip`)은 착용이 눈에 보이므로 비서실·전략실·내 회의실·홀로그램에서 제거했다(스탯 카드의 장착 표기는 유지).
