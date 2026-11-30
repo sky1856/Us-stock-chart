@@ -4697,7 +4697,17 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function ensureGuestName() {
     var saved = '';
     try { saved = localStorage.getItem('ckq.my.name') || ''; } catch (e) {}
-    if (saved) { guestSelfSave(null); return saved; }
+    if (saved) {
+      /* 🛡️ 이름만 '박지훈'으로 저장돼 있고 회장 지갑이 아니면(게스트가 적어 둔 경우) 회장으로 행세하지 않는다.
+         게스트 번호로 되돌려 순위표·서버 행이 회장과 섞이지 않게 한다. */
+      if (isMeName(saved) && !looksLikeOwner()) {
+        var gn = nextGuestName();
+        guestSelfSave({ name: gn, provisional: true, at: new Date().toISOString() });
+        try { localStorage.setItem('ckq.my.name', gn); } catch (e) {}
+        return gn;
+      }
+      guestSelfSave(null); return saved;
+    }
     if (looksLikeOwner()) { try { localStorage.setItem('ckq.my.name', '박지훈'); } catch (e) {} return '박지훈'; }
     var self = guestSelf();
     if (self && self.name && guestNo(self.name)) return self.name;
