@@ -1,0 +1,88 @@
+
+.wall-live{
+  left:32.6%; top:28.75%; width:12.35%; height:13.45%; border-radius:3px;
+  transform:skewY(-1.15deg) scaleX(.996);
+  filter:drop-shadow(0 12px 20px rgba(0,0,0,.72)) drop-shadow(0 0 14px rgba(255,206,140,.12));
+  transition:filter .2s, transform .2s, left .2s, top .2s, width .2s, height .2s}
+.wall-live:hover, .wall-live:focus-visible{
+  filter:drop-shadow(0 12px 20px rgba(0,0,0,.72)) drop-shadow(0 0 22px rgba(255,214,150,.32)); outline:none}
+/* 보드 — 먹색 섬유판 질감 · 이중 샴페인 골드 테두리 · 안쪽 크림 라인 */
+.wall-live .wl-bezel{
+  border-radius:3px;
+  background:
+    radial-gradient(126% 84% at 16% -12%, rgba(255,236,199,.10), rgba(255,236,199,0) 48%),
+    repeating-linear-gradient(112deg, rgba(255,255,255,.016) 0 1.5px, rgba(0,0,0,0) 1.5px 4px),
+    linear-gradient(168deg,#23201A 0%,#181510 44%,#0B0A08 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(226,196,146,.55),
+    inset 0 0 0 3px rgba(9,8,6,.96),
+    inset 0 0 0 4px rgba(240,214,172,.22),
+    inset 0 1px 0 rgba(255,244,222,.14),
+    0 0 0 1px rgba(0,0,0,.74),
+    0 14px 24px -14px #000}
+.wall-live .wl-bezel::after{
+  background:linear-gradient(126deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.028) 15%, rgba(255,255,255,0) 32%);
+  mix-blend-mode:screen}
+.wall-live .wl-bezel::before{box-shadow:inset 0 0 0 .6px rgba(255,238,206,.14), 0 0 10px -2px rgba(255,206,140,.22)}
+/* 화면 = 보드 안쪽 인쇄면 (테두리 안쪽 여백만) */
+.wall-live .wl-scr{
+  inset:5.2% 5.8%; padding:0; border-radius:0; overflow:visible;
+  display:flex; flex-direction:column; justify-content:space-between; gap:0;
+  background:none; box-shadow:none}
+/* 머리말 — LIVE 1위 · RANKING (크림 + 샴페인 밑줄) */
+.wall-live .wl-h{
+  display:flex; align-items:center; gap:4px; padding:0 0 3px; margin:0; flex:0 0 auto;
+  border-bottom:1px solid rgba(226,196,146,.40);
+  font-size:9.4px; line-height:1.1; font-weight:900; letter-spacing:.13em; color:#F5E6C9; white-space:nowrap}
+.wall-live .wl-h i{width:4px; height:4px; border-radius:50%; background:#FF5A6E; box-shadow:0 0 6px #FF5A6E; animation:pulse 1.8s infinite}
+.wall-live .wl-h b{color:#FFE7BC; font-weight:900; letter-spacing:.10em}
+.wall-live .wl-h em{margin-left:auto; font-style:normal; font-size:5.4px; font-weight:800; letter-spacing:.2em; color:rgba(226,196,146,.68)}
+/* 1위 이름 — 왼쪽 정렬(메뉴판 제목처럼) */
+.wall-live .wl-hero{display:flex; align-items:center; justify-content:flex-start; gap:4px; min-width:0;
+  flex:0 0 auto; margin:0; padding:0 0 3px; border-bottom:1px solid rgba(226,196,146,.16)}
+.wall-live .wl-crown{flex:0 0 auto; font-size:11.5px; line-height:1; filter:drop-shadow(0 0 7px rgba(255,206,110,.85))}
+.wall-live .wl-name{flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-size:13.8px; line-height:1.15; font-weight:900; letter-spacing:-.02em; color:#FFF7E8;
+  text-shadow:0 1px 2px rgba(4,8,14,.9), 0 0 12px rgba(255,222,168,.3)}
+/* 메뉴판 줄 — 자산 · 등락 (점선 리더 + 오른쪽 숫자 정렬) */
+.wall-live .wl-menu{display:flex; flex-direction:column; gap:2px; margin:0; flex:0 0 auto}
+.wall-live .wl-row{display:flex; align-items:baseline; gap:4px; min-width:0; font-size:8.6px; line-height:1.2}
+.wall-live .wl-row em{flex:0 0 auto; font-style:normal; font-weight:800; letter-spacing:.10em; color:#C9B28C}
+.wall-live .wl-dots{flex:1 1 auto; min-width:6px; height:1px; align-self:center; margin:0 2px;
+  background-image:radial-gradient(circle, rgba(226,196,146,.48) .6px, rgba(0,0,0,0) .85px);
+  background-size:4px 1px; background-repeat:repeat-x}
+.wall-live .wl-row b{flex:0 0 auto; font-variant-numeric:tabular-nums; font-weight:900; color:#FFF3DA}
+.wall-live .wl-row b.up{color:#94EBC0}
+.wall-live .wl-row b.down{color:#FFA594}
+/* 바닥 — 직급 · 브랜드 */
+.wall-live .wl-foot{margin:0; padding:0 0 2px; flex:0 0 auto;
+  font-size:5.8px; line-height:1.2; font-weight:800; letter-spacing:.14em; color:rgba(226,196,146,.74); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.wall-live .wl-empty{font-size:7px; color:#BFA982; line-height:1.35; margin:auto 0}
+/* 무대 폭이 줄면 보드도 같이 줄어 글자가 넘치지 않게 (1000~1180px 구간) */
+@media (min-width:761px) and (max-width:1180px){
+  .wall-live .wl-h{font-size:7.4px; padding-bottom:2px} .wall-live .wl-h em{display:none}
+  .wall-live .wl-name{font-size:10.2px} .wall-live .wl-crown{font-size:9px}
+  .wall-live .wl-hero{padding-bottom:2px}
+  .wall-live .wl-row{font-size:7px} .wall-live .wl-menu{gap:1px} .wall-live .wl-foot{font-size:5.2px; letter-spacing:.08em; padding-bottom:0}
+}
+/* 📱 모바일 — 같은 카페 메뉴판을 작게(왼쪽 창가). 초코 말풍선(y 30% 아래)과 겹치지 않는 높이까지만 */
+@media (max-width:760px){
+  .wall-live-m, body.guest-first:not(.adm-on) .wall-live-m{left:2.6%; top:12.4%; width:26%; height:25.5%}
+  .wall-live-m .wl-m-scr{
+    inset:0; border-radius:4px; overflow:hidden; padding:7% 8%;
+    display:flex; flex-direction:column; align-items:stretch; justify-content:space-between; gap:0;
+    background:
+      repeating-linear-gradient(112deg, rgba(255,255,255,.02) 0 1px, rgba(0,0,0,0) 1px 3px),
+      linear-gradient(168deg,#221F19 0%,#15130F 52%,#0B0A08 100%);
+    border:1px solid rgba(226,196,146,.52);
+    box-shadow:0 0 0 1px rgba(9,8,6,.9), inset 0 0 0 2px rgba(240,214,172,.14),
+      0 8px 18px -10px #000, inset 0 1px 0 rgba(255,244,222,.12)}
+  .wall-live-m .wl-m-h{display:flex; align-items:center; gap:3px; font-size:6.6px; font-weight:900;
+    color:#FFE7BC; letter-spacing:.10em; padding-bottom:6%; border-bottom:1px solid rgba(226,196,146,.34)}
+  .wall-live-m .wl-m-h i{width:3px; height:3px; border-radius:50%; background:#FF5A6E; box-shadow:0 0 5px #FF5A6E}
+  .wall-live-m .wl-m-nm{font-size:8.6px; font-weight:900; color:#FFF5E2; max-width:100%; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; text-align:left; margin-top:6%;
+    text-shadow:0 1px 2px rgba(4,8,14,.9)}
+  .wall-live-m .wl-m-ti{font-size:6.6px; font-weight:800; color:#D9C39B; max-width:100%; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; text-align:left; letter-spacing:-.01em}
+}

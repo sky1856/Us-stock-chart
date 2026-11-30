@@ -1,0 +1,259 @@
+/* ── 💼 전담 PB 상담 — 한 창 고정 교체 + 자유 질문 (2026-11-29 3차 ⑨⑪) ── */
+.pb-log{min-height:118px}
+.pb-qa{display:flex; flex-direction:column; gap:6px}
+.pb-q-line{display:flex; gap:6px; align-items:flex-start; font-size:11px; line-height:1.5; color:#2A1A02;
+  background:linear-gradient(180deg,#FFE7B0,#F0C377); border:1px solid rgba(246,205,122,.6);
+  border-radius:10px; padding:7px 9px; align-self:flex-end; max-width:92%}
+.pb-q-line b{flex:0 0 auto; font-size:10px}
+.pb-a-line{display:flex; flex-direction:column; gap:4px; font-size:11.5px; line-height:1.62; color:#DCEBF7;
+  background:rgba(9,18,30,.7); border:1px solid rgba(146,190,255,.20); border-radius:10px; padding:8px 10px}
+.pb-a-who{font-size:10px; font-weight:800; color:#9FE4FF}
+.pb-a-who em{font-style:normal; font-weight:800; color:#FFE7B6}
+.pb-a-body b{color:#FFE9BE}
+.pb-a-line.typing{color:#8FA6C0}
+.pb-a-line.typing em{font-style:normal; font-size:10.5px; color:#8FA6C0}
+.pb-ask{display:flex; gap:6px; margin-top:9px; align-items:stretch}
+.pb-ask input{flex:1 1 auto; min-width:0; font:inherit; font-size:12px; color:#EAF6FF;
+  background:rgba(6,16,26,.92); border:1px solid rgba(146,190,255,.3); border-radius:10px; padding:9px 10px}
+.pb-ask input:focus{outline:none; border-color:rgba(246,205,122,.55); box-shadow:0 0 0 3px rgba(246,205,122,.10)}
+.pb-ask button{flex:0 0 auto; font:inherit; font-size:11.5px; font-weight:800; color:#1B1204; cursor:pointer;
+  background:linear-gradient(180deg,#FFE7B0,#F0C377); border:0; border-radius:10px; padding:0 15px}
+.pb-ask button:hover{filter:brightness(1.05)}
+@media (max-width:760px){ .pb-ask input{font-size:16px} .pb-ask button{min-width:58px} }
+/* ── 💬 1:1 면담 — 최신 질문·답변만 남는 한 장 카드 (⑩) ──────────────── */
+.tk-convo{margin-top:9px; border-radius:12px; border:1px solid rgba(246,205,122,.34);
+  background:linear-gradient(170deg, rgba(20,18,10,.86), rgba(8,10,16,.92)); padding:9px 10px}
+.tk-convo-h{display:flex; gap:6px; align-items:baseline; flex-wrap:wrap; font-size:10px; font-weight:800; color:#FFE9BE; margin-bottom:6px}
+.tk-convo-h em{font-style:normal; font-size:9px; font-weight:600; color:#8FA6C0}
+.tk-convo-e{font-size:10.5px; line-height:1.55; color:#8FA6C0}
+.tk-convo .tk-q{display:flex; gap:6px; align-items:flex-start; font-size:11px; line-height:1.5; color:#10220A;
+  background:linear-gradient(180deg,#FFE7B0,#F0C377); border-radius:9px; padding:7px 9px; margin-bottom:5px}
+.tk-convo .tk-q b{flex:0 0 auto; font-size:9.5px}
+.tk-a{display:flex; flex-direction:column; gap:3px; font-size:11px; line-height:1.58; color:#EAF4FF}
+.tk-a b{font-size:9.5px; color:#9FE4FF}
+.tk-a.live b{color:#8CF0C4}
+.tk-a.pending b{color:#9FD8FF}
+
+/* ⑦ 📱 모바일 — 토스트 상단 이동 · 터치 40px · 최소 글자 11px */
+@media (max-width:760px){
+  .toast{top:calc(env(safe-area-inset-top, 0px) + 96px); bottom:auto;
+    transform:translateX(-50%) translateY(-10px); max-width:94vw; font-size:11.5px; padding:8px 12px;
+    line-height:1.42; border-radius:11px; box-shadow:0 14px 34px -18px #000}
+  .toast.on{transform:translateX(-50%) translateY(0)}
+  .hq-x, .pin-x, .tpop-x{min-width:40px; min-height:40px}
+  .hq-mini, .chip, .author-chip, .shop-adm-b, .gmbtn-me, .gmbtn, .seg button{min-height:36px}
+  .bank-c i, .bo-h em, .office-loc a, .vst-cell span, .book-h em, .book-b, .book-eq,
+  .furn-h em, .furn-none, .furn-guide span, .crew-h em, .crew-guide span, .crew-guide b,
+  .crew-sum, .crew-have, .office-nm, .office-c .office-b, .bank-lim i, .bank-note,
+  .crew-skill, .crew-live, .crew-price, .om-nm i, .rs-note, .rs-none, .rs-k span{
+    font-size:11px !important}
+  .lb-row, .lb-nm, .lb-pnl{font-size:11.5px !important}
+  /* 안내 칩은 좁은 화면에서 줄바꿈 허용 — 가로 스크롤 방지 */
+  .crew-guide span, .furn-guide span{white-space:normal; max-width:100%}
+  /* 탭 영역 — 손가락 40px 기준에 맞춰 최소 높이를 올린다 */
+  .gmbtn, .gmbtn-me, .gmbtn-back, #segM [data-mode]{min-width:34px; min-height:36px}
+  .rm{min-height:34px; padding-top:4px; padding-bottom:4px}
+  .lbtick, .lb-tick{min-height:30px}
+  .hq-return, .furn-toggle{min-height:34px}
+  #shopModal .shop-b, #shopModal .book-b, #shopModal .office-b, #shopModal .furn-b,
+  #shopModal .crew-b, #shopModal .item-c button, #shopModal .xp-c button, #shopModal .shop-req-b,
+  #grModal .crew-b, #grModal .om-pay-go, #grModal .pay-q, #grModal .om-bulk-go,
+  #bankModal .bo-row button, #bankModal .bo-quick button, #bankModal .td-c button,
+  #bankModal .bank-adm button{min-height:34px}
+  #bankModal .td-row button{min-height:28px}
+  .rs-add button, .xp-targets button, .pb-q button, .pb-acts button{min-height:32px}
+}
+/* ⑧ 📺 모바일 3D — 중앙 로고 왼쪽 창가 'LIVE 1위' 콤팩트 TV */
+.wall-live-m{display:none}
+@media (max-width:760px){
+  .wall-live-m{display:block; position:absolute; left:2.4%; top:13.5%; width:23.5%; height:26%;
+    z-index:3; padding:0; border:0; cursor:pointer; background:transparent; border-radius:6px}
+  .wall-live-m .wl-m-scr{position:absolute; inset:0; border-radius:5px; overflow:hidden;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px;
+    background:linear-gradient(180deg, rgba(6,16,28,.86), rgba(4,10,18,.92));
+    border:1px solid rgba(150,225,255,.45); box-shadow:0 6px 18px -10px #000, inset 0 0 12px -6px rgba(120,220,255,.7)}
+  .wall-live-m .wl-m-h{display:flex; align-items:center; gap:2px; font-size:7px; font-weight:900; color:#FFD98A; letter-spacing:.02em}
+  .wall-live-m .wl-m-h i{width:3px; height:3px; border-radius:50%; background:#FF5A6E; box-shadow:0 0 5px #FF5A6E}
+  .wall-live-m .wl-m-nm{font-size:8.5px; font-weight:800; color:#EAF6FF; max-width:94%; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; text-align:center}
+  .wall-live-m .wl-m-ti{font-size:7px; font-weight:700; color:#8FD9FF; max-width:94%; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap}
+}
+/* ⑨ 첫 방문 이름 배너 */
+#nameBanner{position:fixed; inset:0; z-index:420; display:none; align-items:center; justify-content:center; padding:12px}
+/* 입장 전에는 뒤 화면을 어둡게 막는다 — ✕·바깥 클릭으로 닫을 수 없다 */
+#nameBanner.on{display:flex}
+#nameBanner .nb-bg{position:absolute; inset:0; background:rgba(3,8,16,.74);
+  -webkit-backdrop-filter:blur(2px); backdrop-filter:blur(2px)}
+#nameBanner .nb-card{position:relative; display:flex; flex-direction:column; align-items:stretch; gap:7px;
+  padding:14px 14px 12px; border-radius:16px; background:rgba(9,18,30,.99);
+  border:1px solid rgba(246,205,122,.55); box-shadow:0 26px 60px -24px #000;
+  width:min(400px, calc(100vw - 24px)); max-height:88vh; overflow-y:auto}
+#nameBanner b{font-size:12.5px; color:#FFE9BE; line-height:1.4}
+#nameBanner b.nb-title{font-size:13px; line-height:1.35; display:block}
+#nameBanner .nb-sub{font-size:10px; color:#8FA6C0; line-height:1.35}
+#nameBanner .nb-h2{display:flex; align-items:center; justify-content:space-between; gap:8px}
+/* 🆔 피클 ID — 입장 창에서는 입력칸 대신 안내 한 줄(입장 후 게스트룸에서 연동) */
+#nameBanner .nb-pid-note{display:flex; align-items:center; gap:5px; font-size:10px; color:#9FC2DC;
+  background:rgba(99,200,255,.07); border:1px solid rgba(146,190,255,.24); border-radius:8px; padding:6px 8px; line-height:1.35}
+/* 🚻 성별 토글 — 6장 그리드를 3장으로 줄이기 위한 1단 선택 */
+.nb-sex{display:inline-flex; gap:3px; padding:2px; border-radius:999px; background:rgba(6,14,26,.82); border:1px solid rgba(146,190,255,.26)}
+.nb-sex button{font:inherit; font-size:10.5px; font-weight:800; color:#8DA6C2; background:none; border:0; border-radius:999px; padding:3px 12px; cursor:pointer}
+.nb-sex button.on{color:#03121F; background:linear-gradient(180deg,#A8E8FF,#4FB4EC)}
+#nameBanner .nb-row{display:flex; flex-direction:column; gap:6px}
+#nameBanner input{flex:1 1 auto; min-width:0; font:inherit; font-size:12px; color:#EAF4FF;
+  background:rgba(6,12,22,.9); border:1px solid rgba(146,190,255,.34); border-radius:9px; padding:9px 10px}
+/* 🪪 입장하기 버튼만 금색 — 캐릭터 카드까지 금색이면 '전부 선택된 것'처럼 보여 선택 반응이 사라진다 */
+#nameBanner #nameBannerGo{font:inherit; font-size:12.5px; font-weight:800; color:#10220A; cursor:pointer;
+  background:linear-gradient(180deg,#FFE7B0,#F0C377); border:0; border-radius:10px; padding:10px 12px}
+#nameBanner #nameBannerGo:active{transform:translateY(1px) scale(.985); filter:brightness(1.1)}
+.nb-looks-h{display:flex; align-items:baseline; gap:6px; font-size:11px; font-weight:800; color:#CFE9FF}
+.nb-looks-h em{font-style:normal; font-size:9.5px; color:#8FA6C0; font-weight:600}
+.nb-looks{display:grid; grid-template-columns:repeat(3,1fr); gap:6px}
+.nb-look{display:flex; flex-direction:column; align-items:center; gap:3px; padding:6px 4px; border-radius:11px;
+  background:rgba(255,255,255,.04); border:1px solid rgba(146,190,255,.22); cursor:pointer}
+.nb-look img{width:100%; height:56px; max-height:56px; object-fit:contain; border-radius:8px}
+.nb-look span{font-size:9px; font-weight:800; color:#BBD6EA; text-align:center; line-height:1.25}
+.nb-look{transition:border-color .12s, background .12s, box-shadow .12s, transform .08s}
+.nb-look img{opacity:.78; transition:opacity .12s, filter .12s}
+.nb-look:active{transform:translateY(1px) scale(.97); filter:brightness(1.15)}
+/* ✅ 선택된 외형 — 밝은 테두리 + 배경 글로우 + 아래 '✓ 선택됨' 배지 */
+.nb-look.on{border-color:rgba(150,232,255,.98); border-width:2px; padding:5px 3px;
+  background:linear-gradient(180deg,rgba(24,78,110,.96),rgba(9,32,50,.98));
+  box-shadow:0 0 0 3px rgba(110,210,255,.3), 0 0 20px -4px rgba(110,205,255,.95), inset 0 1px 0 rgba(255,255,255,.22)}
+.nb-look.on img{opacity:1; filter:drop-shadow(0 4px 10px rgba(90,200,255,.55))}
+.nb-look.on span{color:#EAF9FF}
+.nb-look.on::after{content:'✓ 선택됨'; margin-top:1px; font-size:8px; font-weight:900; line-height:1;
+  color:#03121F; background:linear-gradient(180deg,#BFF0FF,#54BCEE); border-radius:999px; padding:1px 5px}
+.nb-look:not(.on)::after{content:none}
+.nb-err{font-size:10.5px; color:#FF9C86; min-height:13px; line-height:1.35}
+@media (max-width:760px){ #nameBanner{padding:10px} #nameBanner .nb-card{padding:12px; gap:6px} .nb-look img{height:52px; max-height:52px} }
+/* 360px 소형 화면 — 입장하기 버튼까지 스크롤 없이 한 화면에 */
+@media (max-height:700px){ #nameBanner .nb-card{max-height:94vh} }
+
+
+/* ══ 📱 모바일 전체화면 고정 (2026-11-29) — 키보드·주소창·확대로 3D 무대가 줄거나 찌그러지지 않게 ══
+   · 화면 높이는 첫 로드 때 잰 값(--app-h)에 고정 — iOS 주소창 접힘/펴짐·가상 키보드가
+     innerHeight(100dvh)를 바꿔도 .app 높이가 따라 줄지 않는다.
+   · 3D 회의실 무대(.stagewrap)는 폭 기준 16:9로 못 박고 flex-shrink:0 → flex에 눌려 축소되지 않는다.
+   · 키보드가 올라오면(body.kb-open) 무대 크기는 그대로 두고 아래 정보 카드만 접어
+     입력창이 키보드 바로 위에 오게 한다. */
+:root{ --app-h:100svh; --kb-h:0px }
+@supports not (height:100svh){ :root{ --app-h:100vh } }
+html{-webkit-text-size-adjust:100%; text-size-adjust:100%}
+body{overscroll-behavior:none; touch-action:manipulation}
+.app{height:var(--app-h,100dvh); min-height:0; overflow:hidden}
+/* ⓪ iOS 실기기 — .app 을 visualViewport 보이는 영역(top:offsetTop · height:height)에 정확히 밀착.
+      브라우저가 주소창·키보드·스크롤로 페이지를 위로 밀어도 3D 무대가 잘리지 않고
+      입력창은 키보드 바로 위에 놓인다. (JS가 --vv-top · --vv-h 를 실시간으로 맞춘다) */
+@media (max-width:900px){
+  .app{position:fixed; left:0; right:0; bottom:auto; margin:0 auto;
+    top:var(--vv-top,0px); height:var(--vv-h,var(--app-h,100svh)); min-height:0; max-height:none}
+}
+@media (max-width:900px){
+  /* ① 무대 고정 — 폭의 56.25%(16:9)로 고정, 어떤 flex 압축에도 줄지 않는다 */
+  .room.is3d .stagewrap{flex:0 0 auto; align-self:stretch;
+    height:56.25vw; min-height:56.25vw; max-height:56.25vw}
+  .room.is3d .scene{overflow:hidden; touch-action:pan-y; overscroll-behavior:contain}
+  /* ② iOS 입력창 포커스 자동 확대(글자 16px 미만일 때 확대) 차단 */
+  #input, .composer textarea{font-size:16px !important; line-height:1.35}
+  input:not([type="file"]):not([type="checkbox"]):not([type="radio"]), textarea, select{font-size:16px}
+  /* ③ 더블탭 확대 차단 */
+  button, [role="button"], a, summary{touch-action:manipulation}
+  /* ④ 키보드 열림 — 무대는 그대로, 아래 정보 카드만 접는다 (높이는 ⓪의 visualViewport 밀착이 맡는다) */
+  body.kb-open .room.is3d .bs-dock,
+  body.kb-open .room.is3d .bs-live{display:none !important}
+  body.kb-open .quick{display:none}
+}
+/* ══ 📱 키보드 열림 — 위아래(헤더·티커·무대·결재·지금발언·입력창)가 같이 스크롤 (2026-11-29 3차 ②)
+   · 회장님 방식: .app 을 잘라 입력창을 숨기지 않고, 화면 전체가 자연스럽게 위아래로 움직인다.
+   · 포커스 시 JS(fitComposer)가 .app.scrollTop 을 맞춰 입력창을 키보드 바로 위로 데려온다.
+   · 무대는 16:9(폭의 56.25%) 고정 — 어떤 경우에도 줄거나 찌그러지지 않는다. */
+@media (max-width:900px){
+  body.kb-open .app{display:block !important; overflow-y:auto !important; overflow-x:hidden;
+    -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+    height:var(--vv-h,var(--app-h,100svh)) !important; max-height:var(--vv-h,var(--app-h,100svh)) !important}
+  /* 헤더도 고정하지 않는다 — 회장님 방식대로 화면 전체(헤더·티커·무대·결재·입력창)가 같이 움직인다 */
+  body.kb-open .mbar{position:static}
+  body.kb-open .room.is3d{height:auto !important; min-height:0; display:flex; flex-direction:column}
+  body.kb-open .room.is3d .stagewrap{flex:0 0 auto;
+    height:56.25vw !important; min-height:56.25vw !important; max-height:56.25vw !important}
+  body.kb-open .room.is3d .bstage{flex:0 0 auto; justify-content:flex-start; gap:6px; padding-bottom:6px}
+  body.kb-open .room.is3d .composer{position:static; flex:0 0 auto; margin-top:4px;
+    padding-bottom:calc(7px + env(safe-area-inset-bottom))}
+}
+/* 키보드 + 아주 낮은 화면(작은 폰) — 무대와 입력창만 남기고 상단·카드·티커를 접어 겹침 방지 */
+@media (max-width:900px) and (max-height:470px){
+  body.kb-open .mbar,
+  body.kb-open .lbtick,
+  body.kb-open .room.is3d .bstage{display:none !important}
+  /* 상단 바가 빠지면 방이 auto 행으로 올라가므로 남은 높이를 전부 쓰게 한다 */
+  body.kb-open .app{grid-template-rows:minmax(0,1fr)}
+  body.kb-open .room.is3d .composer{margin-top:auto}
+}
+
+/* ══ 🎖️ 레벨별 직급표 (2026-11-29) — 이력서 · 게임 설명서 · 내 회사 상단이 같은 표 ══ */
+.rank-tbl{display:flex; flex-wrap:wrap; gap:3px 5px; align-items:center; margin:4px 0 8px; padding:6px 7px;
+  border-radius:9px; background:rgba(246,205,122,.05); border:1px solid rgba(246,205,122,.18)}
+.rank-tbl-h{flex:1 1 100%; font-size:8.5px; font-weight:800; color:#FFD9A6; letter-spacing:.01em}
+.rank-tbl-c{display:inline-flex; align-items:center; gap:3px; font-size:8px; font-weight:800; color:#EAF4FF;
+  background:rgba(255,255,255,.05); border:1px solid rgba(146,190,255,.18); border-radius:99px; padding:1px 6px}
+.rank-tbl-c i{font-style:normal; font-size:7.5px; font-weight:800; color:#9FD8FF}
+.rank-tbl em{flex:1 1 100%; font-style:normal; font-size:7.8px; line-height:1.45; color:#8FA6C0}
+.rank-tbl em b{color:#FFD9A6}
+.rank-tbl.om-rank{margin:0 0 8px}
+.rank-tbl.rs-rank{margin:0 0 10px}
+@media (max-width:760px){
+  .rank-tbl-h{font-size:10.5px}
+  .rank-tbl-c{font-size:10px; padding:2px 7px}
+  .rank-tbl-c i{font-size:9.5px}
+  .rank-tbl em{font-size:10px}
+}
+/* ══ ⑨ 상점 안내 칩 — 알약 칩을 감싸며 겹쳐 보이던 바깥 타원 테두리 제거 ══ */
+.crew-guide,.furn-guide{background:none; border:0; border-radius:0; padding:0; margin:0 0 6px}
+/* 안쪽 알약 칩을 감싸며 겹쳐 보이던 바깥 타원(컨테이너 span의 99px 라운드 테두리) 제거 */
+.crew-guide [data-guide-office], .furn-guide [data-guide-furn]{
+  background:none; border:0; border-radius:0; padding:0; box-shadow:none}
+/* 두 줄로 접힌 긴 칩이 99px 라운드 때문에 큰 타원처럼 겹쳐 보이던 것 — 칩은 둥근 사각형으로 통일 */
+.crew-guide span, .furn-guide span{border-radius:10px; line-height:1.45}
+.crew-guide b,.furn-guide b{margin-right:3px}
+/* ══ ⭐ 고레벨 즉시전력 라인업 (2026-11-29 3차 ⑤) ══ */
+.crew-hl{margin-top:8px; padding-top:8px; border-top:1px dashed rgba(246,205,122,.32)}
+.crew-hl-h{display:flex; flex-wrap:wrap; gap:3px 6px; align-items:baseline; margin:0 0 6px}
+.crew-hl-h b{font-size:10.5px; font-weight:800; color:#FFE9BE}
+.crew-hl-h em{font-style:normal; font-size:8.8px; font-weight:600; line-height:1.45; color:#93AFC6}
+.crew-c.hl .crew-lv.hl-lv{color:#1B1204; background:linear-gradient(180deg,#FFE7B0,#E9B85F); border-color:rgba(246,205,122,.7)}
+.crew-c.hl{border-left:2px solid rgba(246,205,122,.55)}
+@media (max-width:760px){ .crew-hl-h b{font-size:11.5px} .crew-hl-h em{font-size:10px} }
+/* ══ ⑨ 모바일 채용 카드 — 설명이 오른쪽 버튼에 눌려 잘리지 않게 줄바꿈 허용 ══ */
+@media (max-width:760px){
+  .crew-c{flex-wrap:wrap; align-items:flex-start; row-gap:3px; padding:6px 0}
+  .crew-nm{flex:1 1 calc(100% - 36px); white-space:normal; overflow:visible; text-overflow:clip; word-break:keep-all}
+  .crew-nm em,.crew-nm i,.crew-nm b{white-space:normal}
+  .crew-nm em{line-height:1.4}
+  .crew-have{flex:0 0 auto; margin-left:auto}
+  .crew-c .crew-b{flex:0 0 auto; min-width:78px}
+}
+/* ══ ⑪ 모바일 AI 브리핑 스크린 — 스크린을 더 크게, 불릿 글자를 읽기 좋게 (2026-11-29) ══ */
+@media (max-width:760px){
+  .pmodal.open .pm-view{flex:1 1 70%}
+  .pmodal.open .pm-chat{flex:1 1 30%; min-height:116px; max-height:32vh}
+  .ms{padding:42px 12px 10px; gap:10px}
+  .ms.pm-ai{gap:9px}
+  .ai-h b{font-size:17px; line-height:1.26}
+  .ai-h em{font-size:10.8px}
+  .ai-bul li{grid-template-columns:20px minmax(0,1fr); gap:7px}
+  .ai-bul i{font-size:8.6px}
+  .ai-bul span{font-size:11.6px; line-height:1.42}
+  .ai-src{font-size:9.8px; line-height:1.42}
+  .ai-note{font-size:9.8px}
+}
+/* ══ ⑩ 잔액 부족 — 상점의 모든 구매 버튼을 같은 '선택 불가' 어두운 비활성으로 ══ */
+#shopModal button[aria-disabled="true"]:not(.owned):not(.on):not(.done):not(.try),
+#shopModal button:disabled:not(.owned):not(.on):not(.done):not(.try){
+  opacity:1 !important; cursor:not-allowed !important;
+  color:#7C8FA6 !important; background:rgba(255,255,255,.045) !important; background-image:none !important;
+  border-color:rgba(146,190,255,.16) !important; box-shadow:none !important; text-shadow:none !important;
+  filter:grayscale(1) brightness(.78)}
+#shopModal button[aria-disabled="true"]:not(.owned):not(.on):not(.done):not(.try) b,
+#shopModal button:disabled:not(.owned):not(.on):not(.done):not(.try) b{color:inherit !important}

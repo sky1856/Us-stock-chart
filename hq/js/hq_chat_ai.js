@@ -1,0 +1,479 @@
+/* ChoKo QUANT 가상사옥 — hq_chat_ai
+   hq/index.html 단일 파일(연계모듈 분리·경량화 2026-12-01)에서 기능별로 분리한 모듈.
+   hq-ai(Gemini) 실시간 · 결재 안건 등록 · 브리핑 지시
+   · 이 파일은 '선언'만 담는다(FunctionDeclaration·VariableDeclaration·ClassDeclaration).
+   · 원본에서 이 구간에 있던 실행문은 파일 끝 __HQ_BOOT 큐로 옮겼고, hq_boot.js 가 마지막에
+     모든 모듈의 선언이 준비된 뒤 원래 순서대로 실행한다(원본 IIFE 와 같은 실행 시점). */
+'use strict';
+
+  /* ── hq-ai 실시간 Gemini 두뇌 — 호출·상황 요약 ────────────────────────
+     · 초코퀀트 임직원 1~2명이 각자의 전문 관점으로 답한다(서버 시스템 프롬프트).
+     · 프론트는 최근 대화 8건 + 현재 시황·스캐너 수치(context)를 함께 보낸다.
+     · 서버·네트워크가 안 되면 null 을 돌려주고, 부르는 쪽이 기존 스마트 답변으로 폴백한다. */
+  function hqAIUrl() { return SB_URL + '/functions/v1/hq-ai'; }   /* SB_URL 은 아래 라이브 섹션에서 채워진다 */
+    var HQ_AI_OK;                 // 한 번 완전히 실패하면 이 세션에서는 다시 시도하지 않는다
+    var HQ_STAFF_N;                 /* 사진 속 임직원 10명(회장 + 9명) — 운영팀장 포함 */
+  /* hq-ai sender 이름 → 좌석 id. 공백·호칭 변형('수석고문'·'QA팀장'·'알바1'·'알바 1호' 등)을
+     모두 같은 사람으로 정규화한다 — 이름이 어긋나 다른 사람 머리에 지시선이 꽂히는 일을 막는다. */
+    var HQ_STAFF_KEY;
+    var HQ_STAFF_NORM;
+  
+  function hqStaffKey(name) {
+    var raw = String(name || '').trim();
+    if (!raw) return '';
+    if (HQ_STAFF_KEY[raw]) return HQ_STAFF_KEY[raw];
+    var n = raw.replace(/\s+/g, '');
+    return HQ_STAFF_NORM[n] || HQ_STAFF_NORM[n.replace(/님$/, '')] || '';
+  }
+
+  function hqPickText(p) {
+    if (!p) return '-';
+    return (p.name || p.sym || '') + '(' + (p.sym || '') + ') ' + (p.price || '') +
+      (p.change ? ' ' + p.change : '') + (p.score ? ' 점수 ' + p.score : '') +
+      (p.state ? ' ' + p.state : '');
+  }
+
+  /* 지금 시황·스캐너 수치를 프롬프트용 텍스트로 압축한다 */
+  function hqContext(text) {
+    var out = [];
+    var W = window.CKQ_WALL;
+    if (W) {
+      var q = W.qqq || {}, fg = W.fg || {};
+      out.push('기준일 ' + (W.asOf || '') + ' · 공포탐욕 ' + (fg.score != null ? fg.score + '(' + (fg.rating || '') + ')' : '-') +
+        ' · QQQ ' + (q.last != null ? q.last + ' (' + (q.chg >= 0 ? '+' : '') + ((q.chg * 100) || 0).toFixed(2) + '%), 100일선 ' +
+          (q.above100 ? '위' : '아래') + ', 200일선 ' + (q.above200 ? '위' : '아래') + ', ' + (q.regime || '') : '-') +
+        (W.macro ? ' · 미10년 ' + (W.macro.us10y || '-') + '% · 연방금리 ' + (W.macro.fed || '-') + '%' : ''));
+      if (W.picks) {
+        out.push('추세 1위 ' + hqPickText(W.picks.trend) + ' / 스윙 1위 ' + hqPickText(W.picks.swing));
+      }
+    }
+    var S = window.CKQ_SCAN;
+    if (S && S.tickers) {
+      var up = String(text || '').toUpperCase();
+      var hit = [];
+      Object.keys(S.tickers).forEach(function (t) {
+        var d = S.tickers[t];
+        if (hit.length >= 4) return;
+        if (up.indexOf(t) >= 0 || (d.n && String(text).indexOf(d.n) >= 0)) hit.push(t);
+      });
+      if (!hit.length) {
+        hit = Object.keys(S.tickers)
+          .filter(function (t) { return S.tickers[t].ts != null; })
+          .sort(function (a, b) { return (parseFloat(S.tickers[b].ts) || 0) - (parseFloat(S.tickers[a].ts) || 0); })
+          .slice(0, 8);
+        if (hit.length) out.push('[스캐너 상위(추세점수순)]');
+      } else {
+        out.push('[질문에 나온 종목 스캐너값]');
+      }
+      hit.forEach(function (t) {
+        var d = S.tickers[t];
+        out.push('- ' + t + ' ' + (d.n || '') + ': 현재가 ' + (d.p || '-') + ', 등락 ' + (d.c || '-') +
+          ', 추세점수 ' + (d.ts || '-') + ' ' + (d.tst || '') + ', 스윙점수 ' + (d.ws || '-') + ' ' + (d.wst || ''));
+      });
+      if (S.asOf) out.push('(스캐너 기준일 ' + S.asOf + ')');
+    }
+    return out.join('\n').slice(0, 5000);
+  }
+
+  /* 최근 대화 8건 — 화면에 보이는 순서대로 이름·본문만 */
+  function hqHistory() {
+    var all = MSGS.concat(extra), out = [];
+    for (var i = all.length - 1; i >= 0 && out.length < 8; i--) {
+      var m = all[i];
+      if (!m || m.type) continue;
+      var p = PEOPLE[m.a];
+      var who = m.a === 'me' ? MY_NAME : (p ? p.name : '');
+      if (!who || !m.x) continue;
+      out.unshift({ sender: who, text: String(m.x).slice(0, 220) });
+    }
+    return out;
+  }
+
+  /* hq-ai 호출 — 성공하면 [{ a(key), x(text), name }] 배열, 실패하면 null */
+    var hqBusy;
+  function hqBusyNote(on) {
+    hqBusy = !!on;
+    var el = document.getElementById('typingNote');
+    if (!el) return;
+    if (on) {
+      el.innerHTML = '<svg class="ic"><use href="#ic-chat"/></svg><b>직원들이 답변 정리 중…</b>';
+      el.classList.add('on');
+    } else if (!el.querySelector('.typing-note b')) {
+      el.classList.remove('on'); el.innerHTML = '';
+    }
+  }
+  function hqAskAI(text) {
+    if (!HQ_AI_OK || typeof fetch !== 'function') return Promise.resolve(null);
+    try { hqBusyNote(true); } catch (e) {}
+    var body = {
+      message: String(text).slice(0, 1200),
+      roleHint: LIVE.myRole || '사원',
+      /* 🗣️ 호칭 규칙 — 박지훈 회장님만 '회장님', 게스트는 '{이름} {직급}님' */
+      guest: !hqChair(),
+      userName: String(lbName() || MY_NAME || '게스트').slice(0, 14),
+      userRank: String(hqRankOf()).slice(0, 8),
+      history: hqHistory(),
+      /* 채용한 AI 팀원·전공 기법 — hq-ai 시스템 컨텍스트에 실제로 반영된다 */
+      crew: (window.CKQ_CREW && window.CKQ_CREW.count) ? window.CKQ_CREW : null,
+      context: hqContext(text) + ' ' + ((window.CKQ_CREW && window.CKQ_CREW.context) || '')
+    };
+    var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 26000) : null;
+    var done = function () { if (timer) clearTimeout(timer); try { hqBusyNote(false); } catch (e) {} };
+    return fetch(hqAIUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY },
+      body: JSON.stringify(body),
+      signal: ctl ? ctl.signal : undefined
+    }).then(function (res) {
+      if (!res.ok) throw new Error('hq-ai ' + res.status);
+      return res.json();
+    }).then(function (data) {
+      /* 응답은 배열(구버전) 또는 { replies, agenda, screen }(신버전) 둘 다 받는다 */
+      var arr = Array.isArray(data) ? data : (data && Array.isArray(data.replies) ? data.replies : []);
+      var out = [], agenda = [], screen = null;
+      arr.slice(0, 6).forEach(function (r) {   /* 발표 인원 2명 제한 해제 */
+        var name = String(r && r.sender || '').trim();
+        var key = hqStaffKey(name);
+        var tg = aiTags(r && r.text);
+        var txt = tg.text.replace(/\s+/g, ' ').trim();
+        tg.agenda.forEach(function (a) { if (!a.owner) a.owner = name; agenda.push(a); });
+        if (tg.screen) screen = tg.screen;
+        if (key && txt) out.push({ a: key, name: name, x: txt.slice(0, 400) });
+      });
+      if (data && !Array.isArray(data)) {
+        (Array.isArray(data.agenda) ? data.agenda : []).forEach(function (a) {
+          var t = String(a && a.title || '').replace(/\s+/g, ' ').trim();
+          if (t) agenda.push({ title: t.slice(0, 90), summary: String(a.summary || '').slice(0, 240), owner: String(a.owner || '').trim() });
+        });
+        if (data.screen && data.screen.open) {
+          /* 서버(hq-ai v11)가 내려준 브리핑 제목·부제·핵심 불릿·출처를 그대로 살린다 */
+          screen = {
+            open: true,
+            title: String(data.screen.title || '').replace(/\s+/g, ' ').trim().slice(0, 60),
+            subtitle: String(data.screen.subtitle || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+            bullets: (Array.isArray(data.screen.bullets) ? data.screen.bullets : [])
+              .map(function (x) { return String(x || '').replace(/\s+/g, ' ').trim(); }).filter(Boolean).slice(0, 5),
+            sources: (Array.isArray(data.sources) ? data.sources : (Array.isArray(data.screen.sources) ? data.screen.sources : []))
+              .map(function (x) { return String((x && (x.title || x.uri)) || x || '').replace(/\s+/g, ' ').trim(); }).filter(Boolean).slice(0, 4),
+            slide: Number(data.screen.slide) || 0,
+            note: String(data.screen.note || '').replace(/\s+/g, ' ').trim().slice(0, 200)
+          };
+        }
+      }
+      /* 같은 제목 안건은 한 번만 */
+      var seenAg = {}, uniq = [];
+      agenda.forEach(function (a) {
+        var k = String(a.title || '').replace(/\s+/g, '');
+        if (!k || seenAg[k]) return;
+        seenAg[k] = 1; uniq.push(a);
+      });
+      agenda = uniq.slice(0, 3);
+      if (!out.length && !agenda.length && !screen) return null;
+      out.agenda = agenda;
+      out.screen = screen;
+      return out;
+    }).then(function (v) { done(); return v; }).catch(function () { done(); return null; });
+  }
+
+  /* AI 답변 본문에 섞인 [결재안건: 제목 | 요약] · [스크린: 0|1] 태그를 뽑아낸다.
+     구조화 JSON(agenda·screen)이 없어도 태그만으로 결재 안건·브리핑 스크린이 동작하게 하는 안전망. */
+  function aiTags(txt) {
+    var s = String(txt || ''), agenda = [], screen = null;
+    var re = /\[\s*결재\s*안건\s*[:：]?\s*([^\]|｜]+?)\s*(?:[|｜]\s*([^\]]+?))?\s*\]/g;
+    var m;
+    while ((m = re.exec(s))) {
+      var title = String(m[1] || '').trim(), sum = String(m[2] || '').trim();
+      if (title) agenda.push({ title: title, summary: sum });
+    }
+    if (agenda.length) s = s.replace(re, ' ');
+    var rs = /\[\s*스크린\s*(?:[:：]\s*([0-9]+))?\s*\]/g;
+    var ms = rs.exec(s);
+    if (ms) {
+      screen = { open: true, slide: ms[1] ? Number(ms[1]) : 0, note: '' };
+      s = s.replace(rs, ' ');
+    }
+    return { text: s.replace(/\s{2,}/g, ' ').trim(), agenda: agenda, screen: screen };
+  }
+
+  /* AI 답변이 늦거나 실패하면 쓰는 기존 로컬 답변(키워드 라우팅) */
+  function hqLocalTurns(text) {
+    var who = routeSpeakers(text), out = [];
+    who.forEach(function (k, i) {
+      var msg = (i === 0) ? smartReply(k, text)
+              : (matchReply(k, text) || (k === 'choko' ? nextOf(ACK_GENERIC, 'ack-gen') : HONEST));
+      out.push({ a: k, name: (PEOPLE[k] && PEOPLE[k].name) || '초코', x: hqTone(msg) });
+    });
+    return albaProxyTurns(out);
+  }
+
+  function nowLabel() {
+    var d = new Date(), h = d.getHours(), m = ('0' + d.getMinutes()).slice(-2);
+    var ap = h < 12 ? '오전' : '오후';
+    h = h % 12; if (h === 0) h = 12;
+    return ap + ' ' + h + ':' + m;
+  }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  /* 연달아 답할 때 앞사람 말풍선이 바로 사라지지 않도록 — 발언 사이 최소 3.5초 텀(큐 순차 출력) */
+    var lastSpokeAt;
+  async function holdSpeechGap() {
+    if (!lastSpokeAt) return;
+    var left = 3500 - (Date.now() - lastSpokeAt);
+    if (left > 0) await sleep(left);
+  }
+
+  function send(text) {
+    text = (text || '').trim();
+    if (!text) return;
+    var tag = detect(text);
+    extra.push({ a:'me', t:nowLabel(), tag:tag, x:text });
+    input.value = '';
+    input.style.height = '';
+    if (filterAuthor) { filterAuthor = null; syncAuthors(); }
+    if (filterTag !== 'all' && filterTag !== tag) setTagFilter('all');
+    render();
+    queue = queue.then(function () { return simulate(text, tag); }).catch(function () {});
+  }
+  async function simulate(text, tag) {
+    /* ① 실시간 Gemini(hq-ai)에게 묻는다 — 가장 알맞은 담당 1~2명이 각자 관점으로 답
+       ② 서버·네트워크가 안 되면 기존 키워드 라우팅 답변으로 폴백
+       ③ 답변과 함께 온 결재안건·브리핑 스크린 지시를 실제 화면에 반영한다 */
+    var raw = await hqAskAI(text);
+    var aiAgenda = (raw && raw.agenda) ? raw.agenda : [];
+    var aiScreen = (raw && raw.screen) ? raw.screen : null;
+    var turns = (raw && raw.length) ? raw : null;
+    if (!turns && !aiAgenda.length) turns = hqLocalTurns(text);
+    if (!turns) turns = [];
+    /* 🎫 게스트 발언은 결재 안건·실행으로 절대 올리지 않는다(회장님 전용) */
+    if (!hqChair()) aiAgenda = [];
+    /* 알바 3인 답변 → 담당 팀장이 대리 발표 */
+    turns = albaProxyTurns(turns);
+    for (var k = 0; k < turns.length; k++) {
+      var person = turns[k].a, msg = hqTone(turns[k].x);
+      typing.push({ a: person });
+      render();
+      var wait = k ? 420 : (620 + Math.min(msg.length * 14, 1100));
+      await sleep(wait);
+      await holdSpeechGap();
+      typing = typing.filter(function (t) { return t.a !== person; });
+      extra.push({ a: person, t: nowLabel(), tag: tag, x: msg });
+      lastSpokeAt = Date.now();
+      render();
+      /* 회의실 접속자 모두에게 같은 답변이 보이도록 hq_messages에도 남긴다 */
+      liveInsertRow(msg, 'staff', turns[k].name || (PEOPLE[person] && PEOPLE[person].name));
+      await sleep(160);
+    }
+    /* ④ 결재 안건 — 2026-11-30 회장님 지시(#31416)
+       "안건 올릴게 있으면 나한테 안건말하고 올려도 되는지 승인받아"
+       → AI 가 스스로 [결재안건]을 붙여 등록하지 않는다. 먼저 채팅으로 제안하고,
+         회장님이 "안건 올려"라고 답했거나 직접 지시했을 때만 결재함에 등록한다. */
+    if (agendaAskedYes(text) && hqChair()) {
+      await sleep(240);
+      AGENDA_PROP.forEach(function (a) { registerAgenda(a); });
+      AGENDA_PROP = [];
+    } else if (aiAgenda.length && hqChair()) {
+      await sleep(260);
+      agendaPropose(aiAgenda);
+    }
+    /* ⑤ 직원이 브리핑을 설명하겠다고 하면 → 브리핑 스크린을 실제로 내린다 */
+    if (aiScreen && aiScreen.open) { await sleep(220); aiShowScreen(aiScreen); }
+    if (guests.length && Math.random() < 0.7) {
+      var g = guests[Math.floor(Math.random() * guests.length)];
+      await sleep(420);
+      typing.push({ a: g.key });
+      render();
+      await sleep(1150);
+      await holdSpeechGap();
+      typing = typing.filter(function (t) { return t.a !== g.key; });
+      extra.push({ a: g.key, t: nowLabel(), tag: tag, x: nextOf(GUEST_LINES, 'guest-' + g.key) });
+      lastSpokeAt = Date.now();
+      render();
+    }
+  }
+
+  /* ── 📋 AI "안건 올려" → 실제 결재 안건 등록 ─────────────────══════
+     · 회의록 결재함에 agenda 플래그로 바로 뜨고 ✅ 승인 / ❌ 반려 버튼이 붙는다.
+     · hq_messages 에 role='decision' 으로 남겨 다른 접속자 화면에도 실시간 전파된다.
+     · 같은 제목·같은 본문 안건은 두 번 올리지 않는다. */
+  /* 알바 3인의 답은 좌우 3:3 임원(팀장)이 대리 발표한다 — 대회의실에서 알바 자리는 없다 */
+    var ALBA_PROXY;
+  function albaProxyTurns(turns) {
+    if (!turns || !turns.length) return turns;
+    return turns.map(function (t) {
+      var p = t && ALBA_PROXY[t.a];
+      if (!p) return t;
+      var nm = (PEOPLE[p.k] && PEOPLE[p.k].name) || p.nm;
+      var who = '알바 ' + String(t.a).slice(-1) + '호';
+      var x = String(t.x || '');
+      var lead = x.indexOf('대신') >= 0 ? '' : who + '가 살펴본 내용, 제가 대신 말씀드립니다. ';
+      return { a: p.k, name: nm, x: lead + x };
+    });
+  }
+  /* 📋 안건 제안 보관함 — AI 가 제안만 하고 아직 결재함에 올리지 않은 안건 */
+    var AGENDA_PROP;
+  /* 회장님 발언이 '안건을 올려도 된다'는 승인인지 — 명시적 지시/승인만 true */
+  function agendaAskedYes(text) {
+    var s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!s) return false;
+    if (/안\s*올려|올리지\s*마|하지\s*마|취소|반려|나중에|보류/.test(s)) return false;
+    if (!/(안건|결재|상정|품의)/.test(s)) return false;
+    return /(올려|올리|상정|등록|승인|오케이|ㅇㅋ|그래|해줘|해 줘|진행|좋아)/.test(s);
+  }
+  /* AI 가 찾은 안건을 결재함에 바로 올리지 않고, 채팅으로 '올릴까요?' 승인 요청만 남긴다 */  function agendaPropose(items) {
+    AGENDA_PROP = (items || []).slice(0, 3).map(function (a) {
+      return { title: String(a && a.title || '').replace(/\s+/g, ' ').trim().slice(0, 90),
+               summary: String(a && a.summary || '').replace(/\s+/g, ' ').trim().slice(0, 240),
+               owner: String(a && a.owner || '').trim() };
+    }).filter(function (a) { return !!a.title; });
+    if (!AGENDA_PROP.length) return;
+    AGENDA_PROP.forEach(function (a, i) {
+      var who = hqStaffKey(a.owner) || 'choko';
+      var line = '회장님, ' + (AGENDA_PROP.length > 1 ? '(' + (i + 1) + ') ' : '')
+        + '이 내용을 결재 안건으로 올릴까요? — '
+        + oneLine(a.title, 60) + (a.summary ? ' (' + oneLine(a.summary, 70) + ')' : '')
+        + ' 올려 주시면 결재함에 올리겠습니다.';
+      extra.push({ a: who, t: nowLabel(), tag: 'general', kind: 'chat', x: line });
+      liveInsertRow(line, 'staff', (PEOPLE[who] && PEOPLE[who].name) || '초코');
+    });
+    lastSpokeAt = Date.now();
+    try { render(); } catch (e) {}
+    hqToast('📋 결재 안건은 회장님 승인 후에만 올라갑니다 — "안건 올려"라고 답해 주세요', 'ok');
+  }
+  /* 🧪 검증용 내부 훅 — 승인 판정·대기 안건 수 (화면에는 영향 없음) */
+  
+  function registerAgenda(item) {
+    /* 📋 안건·결재·실행은 **박지훈 회장님 전용** — 게스트 발언은 절대 안건이 되지 않는다 */
+    if (!hqChair()) return false;
+    var title = String(item && item.title || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+    if (!title) return false;
+    var sum = String(item && item.summary || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+    var who = hqStaffKey(item && item.owner) || 'choko';
+    var nm = (PEOPLE[who] && PEOPLE[who].name) || '초코';
+    var line = '[결재안건] ' + title + (sum ? ' — ' + sum : '');
+    var dup = false;
+    MSGS.concat(extra).forEach(function (m) {
+      if (m && m.agenda && String(m.x || '').indexOf(title) >= 0) dup = true;
+    });
+    if (dup) return false;
+    extra.push({ a: who, t: nowLabel(), tag: 'general', kind: 'chat', x: line, agenda: true });
+    lastSpokeAt = Date.now();
+    render();
+    try { if (typeof updateCounts === 'function') updateCounts(); } catch (e) {}
+    liveInsertRow(line, 'decision', nm);
+    hqToast('📋 결재 안건 등록 — ' + oneLine(title, 34) + ' · 회의록 결재함에서 ✅ 승인 / ❌ 반려', 'ok');
+    return true;
+  }
+
+  /* ── 📺 직원·고문의 브리핑 지시 → 프론트 브리핑 스크린 자동 오픈 ─────────
+     · hq-ai v11 이 screen:{open,title,subtitle,bullets,note} 를 내리면 →
+       AI 가 검색·정리한 제목·부제·핵심 불릿을 'AI 브리핑' 슬라이드(맨 앞)로 그린다.
+     · title·bullets 가 없는 옛 응답은 기존대로 slide(0=시황, 1=리그) + note 만 쓴다. */
+  /* 브리핑 스크린 공개 훅 — 회의실 안 도구·검증에서 같은 화면을 띄울 때 쓴다 */
+  
+  function aiShowScreen(spec) {
+    if (typeof openScreen !== 'function') return;
+    var b = aiBriefOf(spec);
+    if (b) {
+      AI_BRIEF = b;
+      try {
+        openScreen();
+        pmIdx = 0;
+        renderScreen();
+      } catch (e) {}
+      return;
+    }
+    var i = Number(spec && spec.slide);
+    if (!isFinite(i) || i < 0) i = 0;
+    try {
+      openScreen();
+      var list = screenSlides();
+      pmIdx = Math.max(0, Math.min(i, list.length - 1));
+      renderScreen();
+      var note = String(spec && spec.note || '').replace(/\s+/g, ' ').trim();
+      if (note) {
+        var meta = document.getElementById('pmMeta');
+        if (meta) meta.textContent = '대회의실 프레젠테이션 · ' + oneLine(note, 120);
+      }
+    } catch (e) {}
+  }
+  /* hq-ai screen → 슬라이드 객체 (제목·불릿이 하나도 없으면 null) */
+  function aiBriefOf(spec) {
+    var clean = function (v, n) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n); };
+    var title = clean(spec && spec.title, 48);
+    var sub = clean(spec && spec.subtitle, 90);
+    var bullets = (spec && Array.isArray(spec.bullets) ? spec.bullets : [])
+      .map(function (x) { return clean(x, 150); }).filter(Boolean).slice(0, 5);
+    var note = clean(spec && spec.note, 200);
+    var sources = (spec && Array.isArray(spec.sources) ? spec.sources : [])
+      .map(function (x) { return clean(x, 90); }).filter(Boolean).slice(0, 4);
+    if (!title && !bullets.length) return null;
+    return { k: 'ai', title: title, sub: sub, bullets: bullets, note: note, sources: sources, t: nowLabel() };
+  }
+
+  
+  
+  
+  
+  
+
+
+
+/* ── 이 구간의 실행문 — hq_boot.js 가 원본 순서대로 실행한다 ──────────────── */
+(window.__HQ_BOOT = window.__HQ_BOOT || []).push(function () {
+  HQ_AI_OK = true;
+  HQ_STAFF_N = 10;
+  HQ_STAFF_KEY = {
+    '초코': 'choko', '수석 고문': 'advisor', '디자이너': 'designer', 'QA 팀장': 'qa',
+    '개발팀장': 'dev', '운영팀장': 'ops', '알바 1호': 'alba1', '알바 2호': 'alba2', '알바 3호': 'alba3'
+  };
+  HQ_STAFF_NORM = (function () {
+    var m = {};
+    Object.keys(HQ_STAFF_KEY).forEach(function (k) { m[k.replace(/\s+/g, '')] = HQ_STAFF_KEY[k]; });
+    /* 흔한 호칭·축약 변형까지 같은 좌석으로 */
+    m['고문'] = 'advisor'; m['수석고문님'] = 'advisor'; m['고문님'] = 'advisor';
+    m['QA'] = 'qa'; m['qa'] = 'qa'; m['큐에이'] = 'qa'; m['QA팀장님'] = 'qa';
+    m['개발'] = 'dev'; m['개발팀장님'] = 'dev'; m['개발자'] = 'dev';
+    m['운영'] = 'ops'; m['운영팀장님'] = 'ops';
+    m['초코대표'] = 'choko'; m['대표'] = 'choko';
+    m['디자인'] = 'designer'; m['디자이너님'] = 'designer';
+    m['알바1'] = 'alba1'; m['알바일호'] = 'alba1';
+    m['알바2'] = 'alba2'; m['알바이호'] = 'alba2';
+    m['알바3'] = 'alba3'; m['알바삼호'] = 'alba3';
+    return m;
+  })();
+try { window.__ckqStaffKey = function (n) { return hqStaffKey(n); }; } catch (e) {}
+  hqBusy = false;
+  lastSpokeAt = 0;
+  ALBA_PROXY = {
+    alba1: { k: 'designer', nm: '디자이너' },
+    alba2: { k: 'qa', nm: 'QA 팀장' },
+    alba3: { k: 'advisor', nm: '수석 고문' }
+  };
+  AGENDA_PROP = [];
+try {
+    window.ckqAgenda = {
+      asked: function (t) { return agendaAskedYes(t); },
+      pending: function () { return AGENDA_PROP.slice(); }
+    };
+  } catch (e) {}
+try { window.ckqShowScreen = function (spec) { return aiShowScreen(spec); }; } catch (e) {}
+sendBtn.addEventListener('click', function () { send(input.value); });
+input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); }
+  });
+input.addEventListener('input', function () {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 132) + 'px';
+  });
+document.getElementById('quick').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-say]');
+    if (b) send(b.getAttribute('data-say'));
+  });
+document.getElementById('pinned').addEventListener('click', function () {
+    var d = document.querySelector('.meetdiv');
+    if (!d) return;
+    var cr = chat.getBoundingClientRect(), dr = d.getBoundingClientRect();
+    chat.scrollTo({ top: chat.scrollTop + dr.top - cr.top - 8, behavior: 'smooth' });
+  });
+});

@@ -1,0 +1,236 @@
+
+#confirmModal{z-index:130 !important}
+.ins-h{flex-wrap:wrap}
+.ins-c u{display:block; line-height:1.45}
+.ins-c u b{display:block}
+.gift-h-tag{width:100%; font-size:9.5px; color:#FFD98A; margin-top:2px}
+#giftModal{z-index:126}
+#pinModal{z-index:131}
+#resumeModal{z-index:124}
+/* ══ 🧩 4차 안건 — 보험·PB 친분도·VIP 상담실·선물·비서실·전략실·인테리어 3구역 ══ */
+.ins-wrap{margin:10px 0 4px}
+.ins-h{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:#EAF6FF;margin:8px 0 6px}
+.ins-h em{font-style:normal;font-weight:600;font-size:10px;color:#8FA6C0}
+.ins-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+@media(max-width:760px){.ins-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ins-c{border:1px solid rgba(120,190,255,.22);border-radius:11px;padding:8px 8px 7px;background:linear-gradient(180deg,rgba(20,38,60,.72),rgba(12,24,40,.72));display:flex;flex-direction:column;gap:3px;min-width:0}
+.ins-c.on{border-color:rgba(120,255,190,.55);box-shadow:0 0 0 1px rgba(120,255,190,.18) inset}
+.ins-c b{font-size:11.5px;color:#EAF6FF;display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.ins-c i{font-style:normal;font-size:9.5px;color:#9FC2DC;line-height:1.35}
+.ins-c u{text-decoration:none;font-size:10px;color:#7BE7B0;font-weight:800}
+.ins-c .ins-b{margin-top:3px;border:none;border-radius:8px;padding:6px 4px;font-size:10.5px;font-weight:800;color:#06131F;background:linear-gradient(180deg,#8EE9C0,#4FC79A);cursor:pointer}
+.ins-c .ins-b[disabled]{background:#33475C;color:#7E94A8;cursor:not-allowed}
+.ins-c .ins-b.alt{background:linear-gradient(180deg,#9FD3FF,#5EA8E8)}
+.ins-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.ins-act{border:1px solid rgba(120,255,190,.35);border-radius:10px;padding:7px 8px;background:rgba(16,44,38,.6);font-size:10px;color:#CFEEDF}
+.ins-act b{color:#7BE7B0;font-size:11px}
+.ins-act em{font-style:normal;color:#9FC2DC}
+.ins-tag{display:inline-block;font-size:9px;padding:1px 6px;border-radius:999px;background:rgba(120,190,255,.14);color:#A8D4FF;border:1px solid rgba(120,190,255,.25)}
+/* PB 친분도 */
+.pb-rel{display:flex;align-items:center;gap:7px;margin:6px 0;flex-wrap:wrap;font-size:10px;color:#BBD6EA}
+.pb-rel b{color:#FFD98A;font-size:11px}
+.pb-rel .pb-rel-g{flex:1 1 90px;min-width:70px;height:7px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden}
+.pb-rel .pb-rel-g i{display:block;height:100%;background:linear-gradient(90deg,#FFD98A,#FF9E6B);border-radius:999px}
+/* ── ❤️ 12차 — 전담 비서 · 전략 고문 '충성심 %' 게이지 (AI 팀원과 같은 규칙: 40% 이하 🔥 이직 유력) ── */
+.loy-bar{display:flex;align-items:center;gap:7px;margin:6px 0;flex-wrap:wrap;font-size:10px;color:#BBD6EA}
+.loy-bar b{color:#FFD98A;font-size:11px;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.loy-bar em{font-style:normal;font-weight:900;color:#EAF4FF;font-variant-numeric:tabular-nums}
+.loy-bar .loy-g{flex:1 1 90px;min-width:64px;height:7px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden}
+.loy-bar .loy-g i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#43E08B,#7BE7B0)}
+.loy-bar.mid .loy-g i{background:linear-gradient(90deg,#F6CD7A,#C7E06A)}
+.loy-bar.hot .loy-g i{background:linear-gradient(90deg,#FF6E88,#FFB06A)}
+.loy-bar>span{font-size:9.4px;color:#9FBAD6}
+.loy-fire{display:inline-block;font-size:9px;font-weight:900;color:#1B0A06;border-radius:999px;
+  padding:1px 7px;background:linear-gradient(168deg,#FFC29A,#FF6E88);white-space:nowrap}
+.loy-mg{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:7px 0}
+.loy-mg button{font:inherit;font-size:9.4px;font-weight:800;border-radius:9px;padding:6px 9px;cursor:pointer;
+  border:1px solid rgba(255,217,138,.4);background:rgba(255,217,138,.12);color:#FFEBC4}
+.loy-mg button:disabled{opacity:.45;cursor:default}
+.loy-mg input{width:92px;font:inherit;font-size:9.6px;padding:6px 8px;border-radius:9px;
+  border:1px solid rgba(140,190,255,.3);background:rgba(8,14,24,.9);color:#EAF4FF}
+@media (max-width:760px){ .loy-mg input{width:78px} }
+/* VIP 상담실 전환 */
+.bank.vip-on .bank-wrap,.bank.vip-on .bk-apply{display:none}
+.bank-vip{display:none}
+.bank.vip-on .bank-vip{display:block}
+.vip-top{display:flex;gap:10px;align-items:center;margin:2px 0 8px;flex-wrap:wrap}
+.vip-av{width:64px;height:64px;border-radius:50%;overflow:hidden;border:2px solid rgba(255,217,138,.65);flex:0 0 auto;background:#0B1622}
+.vip-av img{width:100%;height:100%;object-fit:cover;display:block}
+.vip-who{flex:1 1 160px;min-width:0}
+.vip-who b{font-size:13px;color:#fff;display:block}
+.vip-who span{font-size:10px;color:#A8C2D8}
+.vip-back{border:1px solid rgba(160,200,255,.3);background:rgba(18,32,50,.8);color:#BBD6EA;border-radius:9px;padding:6px 9px;font-size:10.5px;cursor:pointer}
+.quote-c{border:1px solid rgba(120,190,255,.3);border-radius:12px;padding:9px 10px;margin:7px 0;background:linear-gradient(180deg,rgba(18,36,58,.85),rgba(10,22,36,.85))}
+.quote-c.rec{border-color:rgba(255,217,138,.6)}
+.quote-c h4{margin:0 0 5px;font-size:12px;color:#EAF6FF;display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.quote-c h4 .rec-tag{font-size:9px;background:rgba(255,217,138,.18);color:#FFD98A;border:1px solid rgba(255,217,138,.45);border-radius:999px;padding:1px 6px}
+.quote-l{display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:#BBD6EA;padding:2px 0;border-bottom:1px dashed rgba(120,190,255,.12)}
+.quote-l b{color:#EAF6FF;text-align:right}
+.quote-why{margin:5px 0 0;padding:0;list-style:none;font-size:9.5px;color:#9FC2DC;line-height:1.5}
+.quote-b{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.quote-b button{border:none;border-radius:9px;padding:8px 10px;font-size:11px;font-weight:800;cursor:pointer;color:#06131F;background:linear-gradient(180deg,#8EE9C0,#4FC79A)}
+.quote-b button.alt{background:linear-gradient(180deg,#9FD3FF,#5EA8E8)}
+.quote-b button.ghost{background:rgba(255,255,255,.1);color:#BBD6EA}
+/* 선물 코너 */
+.gift-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px}
+.gift-c{border:1px solid rgba(255,170,215,.28);border-radius:11px;padding:7px;background:linear-gradient(180deg,rgba(44,22,40,.7),rgba(26,14,26,.7));display:flex;flex-direction:column;gap:2px;min-width:0}
+.gift-c em{font-style:normal;font-size:16px}
+.gift-c b{font-size:10.5px;color:#FFE6F2;line-height:1.25}
+.gift-c i{font-style:normal;font-size:9px;color:#D8A9C4}
+.gift-c u{text-decoration:none;font-size:9.5px;color:#FFD98A;font-weight:800}
+.gift-c button{margin-top:3px;border:none;border-radius:8px;padding:5px;font-size:10px;font-weight:800;color:#2A0A18;background:linear-gradient(180deg,#FFC3DF,#F58FC0);cursor:pointer}
+.gift-c button[disabled]{background:#3A2A36;color:#8F7C88;cursor:not-allowed}
+.taste-line{font-size:10px;color:#FFD1E6;background:rgba(255,140,200,.1);border:1px solid rgba(255,140,200,.25);border-radius:9px;padding:4px 7px;display:inline-block;margin:3px 0}
+/* 비서·고문 상점 카드 */
+.hstaff-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:7px}
+@media(max-width:420px){.hstaff-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.hstaff-c{border:1px solid rgba(150,200,255,.22);border-radius:12px;background:linear-gradient(180deg,rgba(18,34,54,.8),rgba(10,20,34,.8));padding:7px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.hstaff-c.own{border-color:rgba(120,255,190,.55)}
+.hstaff-c .hs-top{display:flex;gap:6px;align-items:center;min-width:0}
+.hstaff-c .hs-ph{width:42px;height:42px;border-radius:9px;overflow:hidden;flex:0 0 auto;background:#0B1622}
+.hstaff-c .hs-ph img{width:100%;height:100%;object-fit:cover;display:block}
+.hstaff-c .hs-nm{min-width:0;flex:1 1 auto}
+.hstaff-c .hs-nm b{font-size:11px;color:#EAF6FF;display:flex;flex-wrap:wrap;align-items:center;gap:1px 3px;
+  line-height:1.28;white-space:normal;overflow:visible;text-overflow:clip}
+.hstaff-c .hs-nm > span{font-size:9px;color:#9FC2DC;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 등급 배지(.g5)는 이름 옆 인라인 알약 — 카드 폭 전체로 늘어나지 않게 한다 */
+.hstaff-c .hs-nm b .g5{display:inline-flex;width:auto;flex:0 0 auto;overflow:visible;text-overflow:clip;margin-left:0;vertical-align:1px}
+.hstaff-c i{font-style:normal;font-size:9.2px;color:#9FC2DC;line-height:1.35}
+.hstaff-c .hs-buff{font-size:9.2px;color:#7BE7B0}
+.hstaff-c button{margin-top:2px;border:none;border-radius:8px;padding:6px;font-size:10px;font-weight:800;color:#06131F;background:linear-gradient(180deg,#9FD3FF,#5EA8E8);cursor:pointer}
+.hstaff-c button[disabled]{background:#33475C;color:#7E94A8;cursor:not-allowed}
+/* 비서실 */
+.secroom-bg{position:relative;border-radius:14px;overflow:hidden;background-size:cover;background-position:center 40%;min-height:230px;border:1px solid rgba(150,200,255,.25)}
+.secroom-stage{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;pointer-events:none}
+/* 🧍🧍 2026-11-30 — 대표(내 캐릭터) 동반 배치: 비서실·전략실·내 회의실 공통 무대
+   왼쪽 = 나 · 오른쪽 = 상대(비서/고문/발언자). 두 칸은 절반씩 나눠 갖고(flex 0 1 46%)
+   그림은 높이에 맞춰 줄어들기만 하므로 390px 에서도 겹침·가로넘침이 0이다. */
+.ct-stage{display:flex;align-items:flex-end;justify-content:space-between;gap:4px;
+  padding:6px 8px 3px;pointer-events:none}
+.ct-stage.solo{justify-content:center}
+.ct-stage.solo .ct-slot{flex:0 1 58%}
+.ct-slot{position:relative;flex:0 1 46%;min-width:0;height:100%;display:flex;flex-direction:column;
+  align-items:center;justify-content:flex-end;gap:2px}
+.ct-figwrap{position:relative;flex:1 1 auto;min-height:0;width:100%;display:flex;align-items:flex-end;justify-content:center}
+.ct-fig{position:relative;display:flex;align-items:flex-end;justify-content:center;height:100%;max-width:100%}
+.ct-fig img.ct-body{height:100%;width:auto;max-width:100%;max-height:100%;object-fit:contain;object-position:50% 100%;display:block;
+  filter:drop-shadow(0 8px 16px rgba(0,0,0,.55))}
+/* 👑 실사 액세서리 직접 착용 — 전신 사진 박스와 똑같이 생기는 .wear-box 안에서 %좌표로 얹는다.
+   아랫변(translate -100%)을 머리에 고정하므로 제품컷 종횡비가 달라도 들뜨지 않는다. */
+.wear-box{position:relative;display:inline-flex;align-items:flex-end;justify-content:center;height:100%;max-width:100%;line-height:0}
+.hs-wear{position:absolute;height:auto!important;max-height:none!important;z-index:6;pointer-events:none;user-select:none;
+  transform:translate(-50%,-100%);
+  filter:drop-shadow(0 2px 3px rgba(0,0,0,.55)) drop-shadow(0 0 6px rgba(0,0,0,.3))}
+/* 왕관·티아라는 머리 위로 솓아오르므로 사진 칸 위에 7% 여유를 둔다(전신 사진은 그만큼 작아짐) */
+.ct-fig .wear-box{height:93%}
+.mestat-fig .wear-box{height:88%}
+.ms-lead .wear-box{height:88%}
+.vst-hero{height:92%}
+.ct-slot.me .ct-fig img.ct-body{filter:drop-shadow(0 8px 16px rgba(0,0,0,.55)) drop-shadow(0 0 10px rgba(255,217,138,.32))}
+.ct-fig .hs-acc{position:absolute;left:50%;transform:translateX(-50%);height:auto;z-index:4;pointer-events:none;
+  filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+.ct-fig .hs-acc svg{display:block;width:100%;height:auto}
+.ct-fig img[data-ck5zoom]{pointer-events:auto;cursor:zoom-in}
+.ct-fig img[data-mezoom]{pointer-events:auto;cursor:zoom-in}
+.ct-plate{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;max-width:100%;overflow:hidden;
+  padding:2px 8px 2px;border-radius:999px;white-space:nowrap;
+  background:rgba(6,14,26,.86);border:1px solid rgba(150,200,255,.34);box-shadow:0 6px 14px -10px #000}
+.ct-plate b{font-size:8.8px;font-weight:900;color:#EAF6FF;overflow:hidden;text-overflow:ellipsis;max-width:88px}
+.ct-plate i{font-style:normal;font-size:7.8px;color:#9FC2DC;overflow:hidden;text-overflow:ellipsis;max-width:64px}
+.ct-slot.me .ct-plate{border-color:rgba(246,205,122,.6);background:linear-gradient(180deg,rgba(52,40,12,.92),rgba(20,16,6,.94))}
+.ct-slot.me .ct-plate b{color:#FFE9BE}
+.ct-slot.me .ct-plate i{color:#E8C88E}
+/* 🕶️ 착용 액세서리 실사 썸네일 칩 — 이름표 옆/아래 (2026-11-30 회장님 지시 "2d성 이미지는 장난같아")
+   실사 전신 사진 위에는 2D 도형·이모지를 얹지 않고, 착용 아이템만 이 작은 제품 컷 칩으로 보여준다. */
+.acc-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 8px 2px 2px;border-radius:999px;
+  background:linear-gradient(180deg,rgba(34,28,14,.94),rgba(12,10,6,.96));
+  border:1px solid rgba(246,205,122,.38);box-shadow:0 6px 14px -12px #000,inset 0 1px 0 rgba(255,240,205,.14);
+  white-space:nowrap;vertical-align:middle;flex:0 0 auto}
+.acc-chip img{width:17px;height:17px;border-radius:50%;object-fit:cover;display:block;
+  border:1px solid rgba(255,225,168,.5);background:#0B1220;filter:brightness(1.08) contrast(1.04)}
+.acc-chip b{font-size:8.6px;font-weight:800;letter-spacing:.01em;color:#FFE9BE;overflow:hidden;text-overflow:ellipsis;max-width:104px}
+.ct-accchip{margin-top:1px}
+.holo-stage .hs-accchip{position:absolute;right:10px;bottom:30px;z-index:4}
+.holo-stage.mini .hs-accchip{display:none}
+/* 💻 데스크톱은 방 사진이 넓어 인물이 작아진다 — 높이만 올려 전신을 키운다(폭·겹침 무관) */
+@media (min-width:761px){
+  .secroom-bg{min-height:318px}
+  .advroom-bg{min-height:330px}
+}
+/* 빈 방 안내 — 비서/고문이 없어도 내 캐릭터는 서 있고, 설명은 배경 아래 카드로 */
+.ct-empty-note{margin-top:8px;border-radius:12px;padding:10px 11px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;
+  background:linear-gradient(180deg,rgba(14,28,46,.95),rgba(7,16,28,.97));border:1px dashed rgba(150,200,255,.3)}
+.ct-empty-note b{font-size:12.5px;color:#EAF6FF}
+.ct-empty-note span{font-size:10px;color:#BBD6EA;line-height:1.55;word-break:keep-all}
+.ct-empty-note button{margin-top:2px}
+/* 🖼️ 2026-11-29 12차 — 스테이지가 pointer-events:none 이라 비서 전신 사진이 **클릭을 아예 받지 못했다**
+   ('사진을 눌러도 전신 팝업이 안 나온다'의 진짜 원인 중 하나). 사진 자체만 클릭을 받게 뺘준다. */
+.secroom-stage img[data-ck5zoom]{pointer-events:auto;cursor:zoom-in}
+.secroom-stage > img{max-height:100%;max-width:74%;object-fit:contain;filter:drop-shadow(0 8px 18px rgba(0,0,0,.5))}
+/* 🖼️ 2026-11-30 15차 — 스테이지 하단 분리
+   배경 실사 위에는 인물(·차량)만 세우고, 이름·등급 배지·설명란은 배경 밖
+   바로 아래 별도 칸으로 내린다(전략실·비서실·VIP 라운지·모터스·회사 방문 공통). */
+.stage-below{position:relative;margin-top:8px;border-radius:12px;padding:8px 10px;
+  background:linear-gradient(180deg,rgba(14,28,46,.95),rgba(7,16,28,.97));
+  border:1px solid rgba(150,200,255,.3);box-shadow:0 10px 22px -20px #000}
+.secroom-plate{margin-top:8px;border-radius:12px;padding:8px 10px;
+  background:linear-gradient(180deg,rgba(14,28,46,.95),rgba(7,16,28,.97));border:1px solid rgba(150,200,255,.3)}
+.secroom-plate b{font-size:12.5px;color:#fff}
+.secroom-plate span{font-size:9.5px;color:#A8C2D8;margin-left:5px}
+.secroom-plate p{margin:3px 0 0;font-size:10.5px;color:#DFF0FF;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
+/* 전략실 — 고문별 선택 카드(이름·등급·역할) 줄 */
+.adv-pick{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.adv-card{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;
+  text-align:left;font:inherit;cursor:pointer;border:1px solid rgba(150,200,255,.24);border-radius:11px;
+  padding:6px 8px;background:rgba(14,28,44,.72)}
+.adv-card b{display:flex;align-items:center;gap:4px;font-size:11px;color:#EAF6FF;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.adv-card i{font-style:normal;font-size:9px;color:#9FBAD6;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.adv-card.on{border-color:rgba(255,217,138,.72);background:linear-gradient(180deg,rgba(58,44,14,.82),rgba(18,26,40,.9))}
+.adv-card.on b{color:#FFE9BE}
+/* 모터스 — 히어로·스테이지 아래 캡션 칸 */
+.m5-hero-cap{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.m5-stage-cap{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.m5-stage-cap b{font-size:11px;color:#fff}
+.m5-stage-cap span{font-size:9.4px;color:#BBD6EA}
+.vip-below .vip-hero-tag{margin-bottom:2px}
+.sec-up{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+@media(max-width:520px){.sec-up{grid-template-columns:1fr}}
+.sec-upc{border:1px solid rgba(150,200,255,.22);border-radius:10px;padding:7px 8px;background:rgba(14,28,44,.7);font-size:10px;color:#BBD6EA;display:flex;flex-direction:column;gap:3px}
+.sec-upc b{font-size:11px;color:#EAF6FF}
+.sec-upc.on{border-color:rgba(120,255,190,.5)}
+.sec-upc button{border:none;border-radius:8px;padding:5px;font-size:9.5px;font-weight:800;color:#06131F;background:linear-gradient(180deg,#8EE9C0,#4FC79A);cursor:pointer}
+.sec-upc button[disabled]{background:#33475C;color:#7E94A8;cursor:not-allowed}
+/* 전략실 */
+.advroom-bg{position:relative;border-radius:14px;overflow:hidden;background-size:cover;background-position:center 45%;min-height:250px;border:1px solid rgba(190,170,255,.28)}
+/* 전략실 무대 — 왼쪽 나 + 오른쪽 고문들(선택 가능한 버튼) — 2026-11-30 동반 배치 */
+.adv-stage{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:space-between;gap:6px;padding:6px 8px 0}
+/* 🧍 2026-11-30 — 캐릭터끼리 겹침 0. 왼쪽 대표 칸(34%) + 오른쪽 고문 구역(나머지)을 나눠 갖고,
+   고문 구역은 고문 수만큼 **균등한 flex 칸**으로 쪼갠다. 인물은 자기 칸 안에서만 그려지므로
+   390px 에서도 어깨·팔이 옆 사람 칸을 침범하지 않는다(절대좌표 left%·translateX 방식 폐기). */
+.adv-stage-side{position:relative;flex:1 1 auto;min-width:0;height:100%;display:flex;align-items:flex-end;justify-content:center;gap:2px}
+.adv-fig{position:relative;bottom:auto;left:auto;transform:none;flex:1 1 0;min-width:0;height:86%;max-width:none;
+  display:flex;align-items:flex-end;justify-content:center;
+  cursor:pointer;border:none;background:none;padding:0}
+.adv-fig img{height:100%;width:auto;max-width:100%;object-fit:contain;filter:drop-shadow(0 8px 16px rgba(0,0,0,.55))}
+/* 왼쪽 대표 칸은 고문 구역에 폭을 내주고(34%) 조금 더 크게 세운다 */
+.ct-slot.ct-adv-me{flex:0 1 34%}
+.ct-slot.ct-adv-me .ct-fig img.ct-body{filter:drop-shadow(0 8px 16px rgba(0,0,0,.55)) drop-shadow(0 0 12px rgba(255,217,138,.34))}
+.adv-fig.on img{filter:drop-shadow(0 0 12px rgba(255,214,130,.78)) drop-shadow(0 0 26px rgba(255,190,80,.34))}
+/* 🎯 전략실 — 선택된 고문 전신은 **사각 테두리(파란 네모) 없이** 은은한 황금빛 글로우만.
+   2026-11-30 회장님 지시 "파란네모는 빼고". 아래 .adv-card 선택 표시는 그대로 둔다. */
+.adv-fig.on, .adv-fig:focus-visible{outline:none !important; border:none !important; box-shadow:none !important}
+/* 이름 칩은 2026-11-30 15차에 배경 밖(아래 .adv-pick 카드)으로 이동 — 배경 위에는 인물만 */
+.adv-slot{position:absolute;bottom:6px;font-size:9px;color:#7E94A8;border:1px dashed rgba(150,200,255,.25);border-radius:10px;padding:8px 10px}
+.adv-none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;font-size:11px;color:#A8C2D8;text-align:center;padding:14px}
+.hr-c{border:1px solid rgba(255,217,138,.4);border-radius:12px;padding:9px 10px;background:linear-gradient(180deg,rgba(46,38,14,.75),rgba(26,22,10,.8));font-size:10.5px;color:#F1E4C4}
+.hr-c h4{margin:0 0 5px;font-size:12px;color:#FFD98A}
+.hr-c ul{margin:4px 0 0;padding-left:15px;font-size:10px;line-height:1.6}
+.hr-c button{margin-top:6px;border:none;border-radius:9px;padding:7px 10px;font-size:10.5px;font-weight:800;color:#241A02;background:linear-gradient(180deg,#FFE08A,#F2B94B);cursor:pointer}
+/* 인테리어 3구역 · 이적 통보 */
+.furn-zone-h{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:800;color:#EAF6FF;margin:8px 0 5px}
+.furn-zone-h em{font-style:normal;font-size:9.5px;font-weight:600;color:#8FA6C0}
+.roomfurn-strip{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.roomfurn-strip span{font-size:9.5px;color:#D9ECFF;background:rgba(120,190,255,.12);border:1px solid rgba(120,190,255,.24);border-radius:999px;padding:3px 8px}
+.poach-box{border:1px solid rgba(255,140,140,.4);border-radius:11px;padding:8px 9px;background:rgba(52,16,16,.55);font-size:10px;color:#FFD9D9;margin:8px 0}
+.poach-box b{color:#FF9E9E}
+.rs-fire{background:rgba(255,120,120,.16);color:#FFB4B4;border:1px solid rgba(255,120,120,.45);border-radius:8px;padding:4px 7px;font-size:10px;cursor:pointer}

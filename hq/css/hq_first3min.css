@@ -1,0 +1,74 @@
+
+/* ── C. 대회의실 '처음 3분' 모드 ─────────────────────────────────────────
+   게스트(회장 본인·관리자 모드 아님)에게만. PIN 인증으로 관리자 모드가 켜지면(adm-on) 전부 해제된다. */
+/* 게스트와 무관한 운영·개발 요소 — 👑 관리자 · 🔐 관리자 창 · 상용 95/100 · 연결 중
+   👑 2026-11-30 회장님 제보(#29958 "내 관리자버튼 어디갔노") — 한 번이라도 PIN 인증을 통과한 기기
+   (body.adm-known)에서는 관리자 OFF 상태여도 상단 👑 관리자 버튼은 계속 보인다. 다시 ON 할 길이 막히지 않게. */
+body.guest-first:not(.adm-on):not(.adm-known) .adm-toggle,
+body.guest-first:not(.adm-on) .adm-win,
+body.guest-first:not(.adm-on) .adm-panel,
+body.guest-first:not(.adm-on) .badge-beta,
+body.guest-first:not(.adm-on) .mbar-beta,
+body.guest-first:not(.adm-on) #liveBadge,
+body.guest-first:not(.adm-on) .mbar-adm{display:none !important}
+/* 결재 안건 0건 — 빈 진행 바로 한 줄을 잡아먹지 않는다 (0건일 때만 data-empty=1) */
+body.guest-first:not(.adm-on) .bstage .bs-prog[data-empty="1"]{display:none !important}
+/* 첫 화면 무대 — 내 말풍선은 첫 발언 전에는 접어 두고 인사 말풍선 1개만 보인다 */
+body.guest-first:not(.adm-on):not(.me-spoke) .holo-layer .holo[data-holo="me"]{display:none !important}
+/* 모바일 3D LIVE 1위 TV — 말풍선과 겹치지 않게 작게 유지(오른쪽 위 제목도 같이 줄인다) */
+@media (max-width:900px){
+  body.guest-first:not(.adm-on) .wall-live-m{width:22%; height:24%; top:12%}
+  /* 상단 — 핵심 4개(퀘스트·게스트룸·상점·참여자) + 더보기. 나머지는 더보기 시트 안으로 옮겼다. */
+  body.guest-first:not(.adm-on) .mbar .gmbtn-back:not(.rm-in-more),
+  body.guest-first:not(.adm-on) .mbar .gmbtn-me:not(.rm-in-more),
+  body.guest-first:not(.adm-on) .mbar #screenBtnM:not(.rm-in-more),
+  body.guest-first:not(.adm-on) .mbar #minutesBtnM:not(.rm-in-more){display:none !important}
+  body.guest-first:not(.adm-on) .mbar-top{gap:6px}
+  body.guest-first:not(.adm-on) .mbar{padding:8px 12px 7px}
+  /* 360px 추천 칩 잘림(D2) — 가로 스크롤 없이 한 줄에 다 들어가게 글자·간격을 줄인다 */
+  body.guest-first:not(.adm-on) .quick{gap:5px; overflow-x:visible}
+  body.guest-first:not(.adm-on) .quick button{flex:0 0 auto; font-size:10.5px; padding:5px 8px}
+}
+/* 세로가 긴 휴대폰은 무대를 그대로 둔다(16:9 고정 — iOS 키보드 대응 안전장치를 건드리지 않는다) */
+/* 1440 — 무대는 4:3 사진이 화면 폭을 가득 채우는 기존 구성 그대로 유지한다.
+   (46vh 로 줄이면 바텀 스테이지가 입력창에 고정돼 있어 무대 아래에 176px 짜리 빈 띠가 생겼다 — 실측 후 원복) */
+
+/* ── 📂 모바일 대회의실 메뉴 — 더보기 시트 ───────────────────────────────
+   .mroom 안에 네비게이션 버튼만 옮겨 담기 때문에 data-room-open 위임 핸들러가 그대로 동작한다. */
+.mroom{position:relative}
+.mroom .rm-more{color:#FFE2A8; border-color:rgba(246,205,122,.45); background:rgba(246,205,122,.10)}
+.mroom.more-open .rm-more{color:#03121F; background:linear-gradient(180deg,#FFE9B4,#E8B44F); border-color:rgba(255,234,180,.9)}
+.mroom-more-panel{display:none; position:absolute; left:0; right:0; top:calc(100% + 6px); z-index:60;
+  gap:6px; padding:8px; border-radius:14px;
+  background:linear-gradient(180deg, rgba(11,23,40,.995), rgba(5,12,22,1));
+  border:1px solid rgba(146,190,255,.32); box-shadow:0 24px 48px -26px #000}
+.mroom.more-open .mroom-more-panel{display:grid; grid-template-columns:1fr 1fr}
+.mroom-more-panel .rm{min-height:34px; justify-content:flex-start; width:100%; font-size:10.5px}
+.mroom-more-panel .rm em{flex:0 0 auto}
+.mroom-more-panel .rm-in-more{display:inline-flex; align-items:center; gap:4px}
+.mroom-more-panel .gmbtn{width:100%; height:auto; min-height:34px; margin:0; padding:5px 9px; gap:5px;
+  display:inline-flex; align-items:center; justify-content:flex-start; font-size:10.5px; font-weight:800; color:#D3E6F8;
+  background:rgba(99,200,255,.1); border:1px solid rgba(99,200,255,.3); border-radius:999px}
+.mroom-more-panel .gmbtn .ic{width:13px; height:13px; flex:0 0 13px; stroke:#9FE4FF}
+
+/* ── 💬 바텀 스테이지 '최근 대화' (게스트 첫 화면) ─────────────────── */
+.bs-recent{display:none}
+body.guest-first:not(.adm-on) .room.is3d .bstage .bs-recent{display:block; min-width:0; padding:6px 9px 7px; border-radius:11px;
+  background:linear-gradient(180deg, rgba(9,20,34,.9), rgba(4,10,18,.94)); border:1px solid rgba(146,190,255,.22)}
+.bs-recent .bsr-h{font-size:9px; font-weight:800; letter-spacing:.05em; color:#9FD9FF; margin-bottom:2px}
+.bs-recent .bsr-foot{margin-top:auto; padding-top:4px; font-size:9.5px; color:#7E94AC; line-height:1.3}
+.bs-recent .bsr-row{display:flex; gap:6px; min-width:0; font-size:10.5px; line-height:1.45}
+.bs-recent .bsr-row b{flex:0 0 auto; color:#DCEFFF; font-weight:800}
+.bs-recent .bsr-row span{flex:1 1 auto; min-width:0; white-space:normal; overflow:visible; text-overflow:clip;
+  display:block; word-break:keep-all; overflow-wrap:anywhere; color:#BFD6EC}
+@media (max-width:900px){
+  body.guest-first:not(.adm-on) .room.is3d .bstage{justify-content:flex-start; gap:7px}
+  body.guest-first:not(.adm-on) .room.is3d .bstage .bs-now{flex:0 0 auto}
+  /* 남는 높이는 '최근 대화' 창이 가져간다 — 빈 검은 여백 대신 대화 맥락이 보인다 */
+  body.guest-first:not(.adm-on) .room.is3d .bstage .bs-recent{flex:1 1 auto; min-height:62px; overflow:hidden;
+    display:flex; flex-direction:column}
+}
+@media (min-width:901px){
+  /* 데스크톱 — 바텀 스테이지는 기존 90px '지금 발언' 바 그대로 (최근 대화 창은 모바일 전용) */
+  body.guest-first:not(.adm-on) .room.is3d .bstage .bs-recent{display:none !important}
+}

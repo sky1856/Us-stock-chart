@@ -1,0 +1,200 @@
+
+/* ① 헤더 버튼 라벨은 어떤 폭에서도 세로로 쪼개지지 않는다 */
+.mbar .gmbtn, .mbar .gbtn, .mbar .rm, .mbar .seg button, .mbar .seg, .mbar .mba-badge, .mbar .mba-win,
+.mbar .dec-pill, .room-right .gbtn, .room-right .dec-pill, .room-right .hq-back{
+  white-space:nowrap; flex-shrink:0}
+.mbar .mbar-tools .gmbtn > span, .dec-pill > span{white-space:nowrap}
+/* ② 모바일 헤더 = 두 줄 고정 — 1줄: 브랜드 + 👑 + 3D/2D · 2줄: 라벨 알약(넘치면 둘째 줄만 밀림) */
+@media (max-width:900px){
+  .mbar-top{display:flex; flex-wrap:wrap; align-items:center; gap:8px; row-gap:7px}
+  .mbar .mbar-id{flex:1 1 88px; min-width:0}
+  .mbar .mbar-beta{display:none}          /* 상용 배지는 모바일에서 접는다 — 2D/3D 모두 같은 폭 유지 */
+  .mbar .mbar-tools{flex:0 0 100%; display:flex; align-items:center; gap:6px; min-width:0; max-width:100%;
+    overflow-x:auto; overflow-y:hidden; padding:1px 0 1px; scrollbar-width:none;
+    -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain}
+  .mbar .mbar-tools::-webkit-scrollbar{display:none}
+  .mbar .mbar-tools .gmbtn{width:auto; min-width:0; height:auto; min-height:34px; margin:0; padding:0 11px;
+    border-radius:999px; display:inline-flex; align-items:center; justify-content:center; gap:4px;
+    font-size:10.5px; font-weight:800; line-height:1; letter-spacing:.01em}
+  .mbar .mbar-tools .gmbtn .ic{width:13px; height:13px; flex:0 0 13px}
+  /* 아이콘만 있던 내 캐릭터 버튼은 바로 아래 🛏️ 게스트룸 메뉴와 같은 동작 — 중복을 걷어낸다 */
+  .mbar .mbar-tools .gmbtn-me{display:none}
+  /* 📷 동그란 참여자 띠(아바타 독)도 2D·3D 모두 걷어낸다(#30178) — 상단 ≡ 참여자 · 아래 발언 필터 칩이 같은 역할.
+     두 모드의 헤더 높이가 같아져 3D↔2D 전환 때 레이아웃이 흔들리지 않는다. */
+  .mbar .mbar-mem{display:none}
+  /* 📋 결재 알약 — 브랜드와 한 줄(1줄)에 서서 건수를 늘 보여 준다 */
+  .mbar-top .dec-pill{width:auto; min-width:0; min-height:34px; padding:0 9px; font-size:10.5px; font-weight:800;
+    border-radius:999px; display:inline-flex; align-items:center; gap:4px}
+  /* 👑 관리자 모드 ON · 🔐 관리자 창 — 검색기·스크린·회의록 오른쪽 끝에 나란히(#31757 · #31767).
+     한 줄을 더 쓰지 않아 헤더가 그만큼 낮아진다. */
+  .mbar .mbar-adm{flex:0 0 auto; flex-wrap:nowrap; margin:0; gap:4px; padding-left:6px;
+    border-left:1px solid rgba(246,205,122,.20)}
+  .mbar .mba-badge, .mbar .mba-win{white-space:nowrap; line-height:1}
+  /* 무대 아래 중간 띠 제거(#30178 · #30234) — 결재 진행 바 · 참여자 아바타 독 · LIVE TOP5 카드
+     (순위는 3D 무대 왼쪽 TV 와 상단 🏆 전체 순위 버튼에 이미 있다) */
+  .room.is3d .bstage .bs-prog, .bstage .bs-dock, .room.is3d .bstage .bs-live{display:none !important}
+  /* 무대 바로 밑에서 LIVE TOP 5 → 지금 발언 순으로 붙고, 남는 공간은 비워 둔다 */
+  .room.is3d .bstage{justify-content:flex-start; gap:7px}
+  /* ══ 📱 2026-11-30 회장님 지시(#31402) — 상단 헤더 슬림화로 무대·대화 영역을 더 크게 ══
+     · 👤 게스트 초대는 👑 옆 아이콘 버튼으로 올려 윗줄 한 줄을 줄인다.
+     · 아래 메뉴(퀘스트·게스트룸·상점·…·참여자)와 퀵칩(회의 시작·전략 점검 …) 높이를 낮춘다. */
+  .mbar, body.mode3d .mbar{padding:5px 9px 4px}
+  .mbar-top{gap:5px; row-gap:5px}
+  .mbar .mark{width:27px; height:27px; flex:0 0 27px; border-radius:8px}
+  .mbar .wordmark{font-size:12.6px}
+  .mbar .wordmark .bw{font-size:9.4px; letter-spacing:.2em; margin-left:5px}
+  .mbar-sub{font-size:8.4px; margin-top:1px}
+  .mbar .gmbtn, .mbar-top .dec-pill{min-height:27px !important; height:27px; padding:0 7px; border-radius:8px;
+    font-size:9.8px; gap:3px}
+  .mbar .gmbtn-inv{width:27px !important; min-width:27px; padding:0; margin:0; display:inline-flex;
+    align-items:center; justify-content:center}
+  .mbar .gmbtn-inv .ic{width:14px; height:14px}
+  .seg.seg-m button{padding:3px 7px; font-size:9.8px}
+  .mbar .mbar-tools{gap:4px; padding:0}
+  .mbar .mbar-tools .gmbtn{min-height:27px; padding:0 8px; font-size:9.4px; gap:3px; border-radius:999px}
+  .mbar .mbar-tools .gmbtn .ic{width:11.5px; height:11.5px; flex:0 0 11.5px}
+  .mbar .mbar-adm{margin:0; gap:3px; padding-left:5px}
+  .mbar .mbar-adm .mba-badge, .mbar .mbar-adm .mba-win{padding-left:6px; padding-right:6px}
+  .mbar .mba-badge, .mbar .mba-win{min-height:24px; padding:3px 8px; font-size:9.4px}
+  .mroom{gap:4px; margin-top:4px}
+  .mroom .rm{min-height:23px; padding:2px 7px; font-size:9.2px; gap:3px; border-radius:999px}
+  .mroom .rm em{font-size:10.5px}
+  .mbar-mem{padding:3px 2px 0}
+  .mbar-mem button{width:25px; height:25px}
+  .filters{padding:4px 9px 4px}
+  .filters .chip, .chip{font-size:9.6px; padding:3px 7px}
+  /* 하단 퀵칩(회의 시작·전략 점검 …)도 낮춰 무대·대화 영역을 넓힌다 */
+  .composer .quick{padding:0 2px 5px; gap:5px}
+  .composer .quick button{font-size:10px; padding:3px 8px; border-radius:999px}
+  /* 🏛️ 테마 선택 바를 조금 낮추고, 관리자 모드에서 바가 떠 있을 때는 LIVE 보드를 살짝 내려
+     바와 'LIVE 1위' 머리글이 겹치지 않게 한다(2026-11-30 회장님 지시). */
+  .room-theme{top:4px; padding:3px 4px; gap:3px}
+  /* 💬 최근 대화 — 넘치는 대화는 손으로 밀어서 본다(세로 터치 스크롤) */
+  .bs-recent{overflow-y:auto !important; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+    touch-action:pan-y; scrollbar-width:thin}
+  .bs-recent .bsr-row span{white-space:normal; display:block; -webkit-line-clamp:none; text-overflow:clip; overflow:visible}
+  .bs-recent .bsr-row{align-items:flex-start}
+  .bs-recent .bsr-h{position:sticky; top:0; background:linear-gradient(180deg, rgba(9,20,34,.98), rgba(9,20,34,.86));
+    padding-bottom:2px; z-index:1}
+  /* 🗣️ 무대 아래 스테이지 = 세로 flex 컬럼(#31794 · #31800 · #31805)
+     · 회장님 제보: "지금발언하고 최근대화 왜 스크롤로 안움직이냐 / 잘되는 기능들이 왜 막히지?"
+       원인 ① bstage 가 block 이라 카드가 flex 로 높이를 나눠 갖지 못했고,
+           ② .bstage{pointer-events:none} 이 '최근 대화' 카드에 그대로 상속돼 터치가 카드에 닿지 않았고,
+           ③ 카드마다 touch-action/관성 스크롤이 빠져 있었다.
+       → 컬럼 flex + 카드별 max-height·overflow-y·-webkit-overflow-scrolling·touch-action·pointer-events 를 명시한다.
+     · bstage 자체는 넘침을 자르지 않는다(overflow 는 카드 안에서만). 사진·명패 클릭을 막지 않게 pointer-events 는 none 유지. */
+  .room.is3d .bstage{display:flex; flex-direction:column; align-items:stretch; gap:7px;
+    overflow:visible; touch-action:pan-y}
+  .room.is3d .bstage .bs-now{flex:0 0 auto; display:flex; align-items:flex-start; min-height:0; max-height:92px;
+    overflow-y:auto; -webkit-overflow-scrolling:touch; touch-action:pan-y; pointer-events:auto;
+    overscroll-behavior:contain; padding:9px 11px 10px}
+  .room.is3d .bstage .bs-now .tx{font-size:12.5px; line-height:1.55}
+  .room.is3d .bstage .bs-now .tx span{margin-top:3px}
+  /* 💬 최근 대화 — 남는 높이를 가져가고, 넘치는 대화는 카드 안에서 손으로 밀어 본다 */
+  .room.is3d .bstage .bs-recent{display:flex; flex-direction:column; flex:0 0 auto; min-height:0; max-height:96px; min-width:0;
+    overflow-y:auto; -webkit-overflow-scrolling:touch; touch-action:pan-y; pointer-events:auto;
+    overscroll-behavior:contain; padding:7px 9px 8px; border-radius:11px;
+    background:linear-gradient(180deg, rgba(9,20,34,.9), rgba(4,10,18,.94)); border:1px solid rgba(146,190,255,.22)}
+  .room.is3d .bstage .bs-recent .bsr-row{flex:0 0 auto; font-size:11px; line-height:1.5}
+  /* 2026-12-01 #32556 — 최근 대화는 96px 콤팩트(터치 스크롤). 무대는 16:9 그대로 두어 10명 전원이 잘리지 않는다. */
+  .room.is3d .stagewrap{flex:0 0 auto; min-height:56.25vw; max-height:56.25vw}
+}
+/* ③ 📋 결재 알약 — 건수는 0건도 항상 숫자로 보인다. 1건 이상이면 주황 점등 */
+.dec-pill{display:inline-flex; align-items:center; gap:5px}
+.dec-pill-n{display:inline-grid; place-items:center; min-width:15px; height:15px; padding:0 4px; border-radius:999px;
+  font-size:9px; font-weight:900; line-height:1; font-variant-numeric:tabular-nums; font-style:normal;
+  color:#C9DCEE; background:rgba(146,190,255,.16); border:1px solid rgba(146,190,255,.22)}
+.dec-pill.has{color:#FFE8D6; border-color:rgba(255,152,92,.62); background:rgba(255,122,56,.14)}
+.dec-pill.has:hover{background:rgba(255,122,56,.24); border-color:rgba(255,190,150,.85); color:#fff}
+.dec-pill.has .dec-pill-n{color:#2C0D00; background:linear-gradient(180deg,#FFC08A,#F4813F); border-color:rgba(255,215,180,.9);
+  box-shadow:0 0 10px -2px rgba(255,140,70,.9)}
+.dec-pill.has .dec-pill-n::after{content:''}
+@media (max-width:1700px){ .room-right .dec-pill{padding-left:9px; padding-right:9px; gap:4px}
+  .room-right .dec-pill .dec-pill-t{display:none} }
+
+/* ── 📱 아주 좁은 폰(360·375) — 검색기·스크린·회의록 + 👑 관리자 모드 ON · 🔐 관리자 창이
+   가로 스크롤 없이 한 줄에 남도록 알약 좌우 여백만 줄인다(글자 크기·라벨은 그대로). */
+@media (max-width:376px){
+  .mbar .mbar-tools{gap:3px}
+  .mbar .mbar-tools .gmbtn{padding:0 6px}
+  .mbar .mbar-adm{gap:3px; padding-left:3px}
+  .mbar .mbar-adm .mba-badge, .mbar .mbar-adm .mba-win{padding-left:5px; padding-right:5px}
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   2026-12-01 회장님 지시 일괄 반영 (연계모듈 분리·경량화와 함께 배포)
+   이 파일이 마지막에 로드되므로, 같은 특이도에서는 여기 규칙이 이긴다.
+   ══════════════════════════════════════════════════════════════════════════════ */
+
+/* ① 👑 상석 명패(.tplate.bossb) 완전 제거 — 모바일·데스크톱 전 화면 (#32674) */
+.tplate.boss, .tplate.bossb{display:none !important; visibility:hidden !important; pointer-events:none !important}
+
+/* ② 💬 최근 대화 — 제목 줄 고정, 목록(.bsr-body)만 스크롤 (IMG_3350 겹침 수정)
+      · 보이는 조건은 예전과 같다: 게스트 '처음 3분'(전 화면) + 모바일 3D(관리자 포함).
+        데스크톱 관리자 화면에서는 예전처럼 숨긴다(무대·입력창과 겹치지 않게). */
+.bs-recent .bsr-h{position:static !important; flex:0 0 auto; z-index:2;
+  padding:0 0 4px; margin:0; background:transparent;
+  color:#9FD9FF; font-size:9px; font-weight:800; letter-spacing:.05em}
+.bs-recent .bsr-body{flex:0 1 auto; min-height:0; max-height:70px; overflow-y:auto; overflow-x:hidden;
+  -webkit-overflow-scrolling:touch; touch-action:pan-y; overscroll-behavior:contain;
+  scrollbar-width:thin; padding:1px 0 2px}
+.bs-recent .bsr-body::-webkit-scrollbar{width:5px}
+.bs-recent .bsr-body::-webkit-scrollbar-thumb{background:rgba(146,190,255,.36); border-radius:3px}
+.bs-recent .bsr-foot{flex:0 0 auto; margin-top:3px; padding-top:4px;
+  background:linear-gradient(180deg, rgba(9,20,34,0), rgba(9,20,34,.92) 40%)}
+body.guest-first .room.is3d .bstage .bs-recent{
+  display:flex !important; flex-direction:column !important; align-items:stretch;
+  overflow:hidden !important; min-height:0; max-height:104px}
+@media (max-width:900px){
+  .room.is3d .bstage .bs-recent{
+    display:flex !important; flex-direction:column !important; align-items:stretch;
+    overflow:hidden !important; min-height:0; max-height:96px}
+  .bs-recent .bsr-body{max-height:62px}
+}
+
+/* ③ 👑 6개 대회의실 상석 — 큰 정장 실루엣(금빛 림라이트) WebP (#32725·#32730)
+   · .cfig 의 세로 페이드 마스크는 작은 상반신(.bsil)용이라, 큰 실루엣이 들어오면
+     마스크가 상자 밖에서 반복돼 사각 테두리처럼 보인다 → 상석 실루엣 상자에서는 마스크를 끈다. */
+.pod-chair .cfig.boss-fig{-webkit-mask-image:none !important; mask-image:none !important}
+.pod-chair .cfig .boss-seat-photo{position:absolute; left:50%; bottom:-3px;
+  width:208%; max-width:none; height:auto; transform:translateX(-50%);
+  pointer-events:none; user-select:none;
+  filter:drop-shadow(0 0 5px rgba(255,214,150,.30)) drop-shadow(0 10px 16px rgba(0,0,0,.55))}
+@media (max-width:900px){
+  .pod-chair .cfig .boss-seat-photo{width:206%; bottom:-2px}
+}
+@media (max-width:760px){
+  .pod-chair .cfig .boss-seat-photo{width:214%}
+}
+
+/* ④ 무대 위 말풍선(.holo)·지시선(.tails) 잔재 완전 제거 (#32685·#32688) */
+.room.is3d .holoLayer .holo, .room.is3d .holoLayer .tails,
+.holoLayer .holo, .holoLayer .tails{display:none !important}
+
+/* ⑤ 👑 관리자 UI — PIN 인증 이력이 있는 기기(body.adm-known)에서만 보인다 (#32845)
+      일반 지인 화면에는 👑 버튼도 PIN 창도 전혀 없다. */
+body:not(.adm-known) .adm-toggle,
+body:not(.adm-known) .adm-win,
+body:not(.adm-known) .mbar-adm,
+body:not(.adm-known) [data-adm-mode],
+body:not(.adm-known) [data-adm-win]{display:none !important}
+
+/* ⑥ 🏛️ 게스트룸 '본사 대회의실은 모두의 광장입니다' 문단 — 위·아래 카드와 같은 어두운 카드 박스·
+      같은 본문 크기/톤으로 통일 (2026-12-01 회장님 지시 #32930 · IMG_3352) */
+.gm .gm-note-card{margin:7px 0 2px; padding:10px 12px; border-radius:12px;
+  background:rgba(255,255,255,.035); border:1px solid rgba(146,190,255,.16);
+  font-size:11.5px; line-height:1.72; color:#C6D6E6; letter-spacing:-.01em; font-weight:500}
+.gm .gm-note-card b{color:#E7F1FB; font-weight:800}
+
+/* ⑦ 🪪 상단 ChoKo QUANT 로고 — 모바일 상단바에도 보이게 하고(회장 진입 = 2연속 클릭),
+      데스크톱 헤더(.room-head)에도 같은 로고를 둔다. (2026-12-01 #32883) */
+.mbar .mbar-top .mark{display:block !important}
+.room-head .room-mark{display:block; width:30px; height:30px; flex:0 0 30px; border-radius:9px;
+  cursor:default; -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent}
+@media (max-width:900px){ .room-head .room-mark{display:none} }
+
+/* ⑧ 👑 회장(개발자) 게스트룸 — 지갑·자산 숫자 대신 안내 한 줄 (#32943) */
+.gr-who .gr-dev-note{display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:999px;
+  font-size:10px; font-weight:800; color:#FFEBC4; letter-spacing:-.01em;
+  background:rgba(246,205,122,.12); border:1px solid rgba(246,205,122,.42)}
+.gr-who .gr-dev-note[hidden]{display:none !important}

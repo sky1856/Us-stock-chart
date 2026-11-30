@@ -28,6 +28,33 @@ def check(name, cond, detail=''):
     return cond
 
 
+def read_hq_bundle(hqp):
+    """hq/index.html + 그것이 <link>/<script src> 로 불러오는 모듈을 **문서 순서 그대로** 이어붙인다.
+
+    2026-12-01 연계모듈 분리 이후 hq/index.html 은 껍데기만 남았다(CSS 14 · JS 20 파일).
+    이 함수로 예전과 같은 '한 덩어리 문자열'을 만들어 기존 검사 항목을 그대로 쓴다.
+    """
+    html = read(hqp)
+    base = os.path.dirname(hqp)
+
+    def load(rel):
+        rel = rel.split('?')[0].split('#')[0]
+        if rel.startswith('http://') or rel.startswith('https://') or rel.startswith('//'):
+            return ''
+        p = os.path.join(base, rel)
+        return read(p) if os.path.exists(p) else ''
+
+    def css(m):
+        return '<style>\n' + load(m.group(1)) + '\n</style>'
+
+    def js(m):
+        return '<script>\n' + load(m.group(1)) + '\n</script>'
+
+    html = re.sub(r'<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"[^>]*>', css, html)
+    html = re.sub(r'<script[^>]+src="([^"]+)"[^>]*>\s*</script>', js, html)
+    return html
+
+
 def const_num(src, key, default=None):
     m = re.search(r'\b' + key + r'\s*:\s*([0-9.]+)', src)
     return float(m.group(1)) if m else default
@@ -217,7 +244,7 @@ def main():
 
     # ---------- 9. 회의실 지갑 회계 — P0-1 · P0-2 · P1-7 (2026-11-29) ----------
     hqp = os.path.join(ROOT, 'hq', 'index.html')
-    hqs = read(hqp) if os.path.exists(hqp) else ''
+    hqs = read_hq_bundle(hqp) if os.path.exists(hqp) else ''
     check('P0-1 검색기 현금식 = 회의실 shopCashRaw',
           '+ (Number(o.earn) || 0)' in ui and 'HQ_BASE + shopPnl() + hqNum(SHOP.earn) - hqNum(SHOP.spent)' in hqs,
           'earn(퀴즈·일급·예금이자)이 빠지면 두 화면이 같은 지갑을 다른 잔액으로 덮어쓴다')
@@ -258,7 +285,7 @@ def main():
     check('🗓️ 시뮬 구간 = 최신일에서 끝난다(고정 날짜 금지)',
           'Date.UTC(2026, 11, 1)' not in hqs and 'simDates = simDateTable(simAsOf, days)' in hqs,
           '시작일을 고정하면 시세 기준일(asOf)과 어긋난다 — 최신일-(N거래일) ~ 최신일')
-    sim_blob = re.search(r'var HQ_SIM = (\{.*?\});\n', hqs, re.S)
+    sim_blob = re.search(r'\bHQ_SIM = (\{.*?\});\n', hqs, re.S)
     sim_ok, sim_detail = False, 'HQ_SIM 없음'
     if sim_blob:
         try:
@@ -273,7 +300,7 @@ def main():
             sim_detail = 'HQ_SIM 파싱 실패: %s' % e
     check('🗓️ 관리자 시뮬 1·3·6·12개월 = 모두 같은 최신일에서 끝난다', sim_ok, sim_detail)
     check('🏁 대회 시작 = 금일 날짜 기준 실시간(시뮬 기준일과 분리)',
-          'var season = { n: (prev.n || 0) + 1, start: quizToday() };' in hqs
+          re.search(r'\bseason = \{ n: \(prev\.n \|\| 0\) \+ 1, start: quizToday\(\) \};', hqs) is not None
           and 'function quizToday()' in hqs and 'var d = new Date();' in hqs,
           '대회 시작은 오늘 날짜로 개시 — asOf(시세 기준일) 역산을 쓰지 않는다')
 
@@ -288,10 +315,10 @@ def main():
           'crewCap: { default: 5, garage: 5, wall: 15, sky: 30' in hqs
           and 'advCap: { garage: 1, default: 1, wall: 1, sky: 2' in hqs
           and 'grade: { office: { garage: 0, default: 1, wall: 2, sky: 3' in hqs
-          and 'var OFFICE_GRADE = { garage: 1, default: 2, wall: 4, sky: 5' in hqs,
+          and 'OFFICE_GRADE = { garage: 1, default: 2, wall: 4, sky: 5' in hqs,
           '정원·고문·등급이 가격 순서와 같이 올라가야 한다')
     check('🏛️ 해금 = 황소상·소파 $3,000 월가 / 아쿠아리움·바·🔴 US $7,000 오션뷰',
-          "var FURN_MIN = { espresso: 'garage', desk6: 'garage', bull: 'wall', sofa: 'wall', aqua: 'sky', bar: 'sky' }" in hqs
+          "FURN_MIN = { espresso: 'garage', desk6: 'garage', bull: 'wall', sofa: 'wall', aqua: 'sky', bar: 'sky' }" in hqs
           and "specialMinOffice: 'sky'" in hqs
           and 'myOfficeGrade() >= OFFICE_GRADE.sky' in hqs,
           '가구·US 해금 조건이 사다리와 어긋나면 안 된다')
@@ -308,7 +335,7 @@ def main():
           'return meetRoomOffice(r) === meetOfficeKey();' in hqs and 'function meetOwnRoom()' in hqs,
           '사무실을 옮기면 이전 회의실은 이월되지 않는다')
     check('💸 매각 = 구매가 70% · garage 매각 불가',
-          'var SELL_RATE = 0.7;' in hqs and "if (!k || k === 'default' || k === 'garage') return false;" in hqs,
+          'SELL_RATE = 0.7;' in hqs and "if (!k || k === 'default' || k === 'garage') return false;" in hqs,
           '무료 창업 선물 garage 로 돈을 만들 수 없어야 한다')
     check('💸 매각 중복 회수 차단 = 보유 플래그 먼저 삭제',
           'delete meetOwnedMap()[k];' in hqs and 'delete SHOP.offices[k];' in hqs,
@@ -338,6 +365,41 @@ def main():
     check('🏛️ 좌석 아바타 = 배경 사진 얼굴(face-*)',
           hqs.count("img:'face-") == 6 and 'data-key="face-qa"' in hqs and 'data-key="face-designer"' in hqs,
           '6석 명패 이름과 프로필 아바타가 1:1 로 맞아야 한다')
+
+    # ---------- 14. 2026-12-01 연계모듈 분리 · 회장 진입/무대 정리 ----------
+    check('🧩 hq/index.html = 껍데기 + 외부 모듈', 'href="css/hq_layout.css' in read(hqp)
+          and 'src="js/hq_data.js' in read(hqp) and 'src="js/hq_boot.js' in read(hqp)
+          and '<style>' not in read(hqp),
+          '6.9MB 단일 파일을 CSS·JS 모듈로 나눴다 — index.html 에 <style> 이 남아 있으면 안 된다')
+    check('🧩 JS 모듈 17개 + 부트 1개', len(re.findall(r'<script src="js/hq_[a-z0-9_]+\.js', read(hqp))) == 21,
+          '기능 모듈 17 · 부팅/스냅샷 3 · hq_boot 1')
+    check('🧩 부트 큐 = 마지막 실행', 'hq_boot.js' in read(hqp).split('hq_meetroom.js')[-1]
+          and 'window.__HQ_BOOT' in hqs,
+          '모든 모듈의 선언이 준비된 뒤 실행문이 원래 순서대로 돌아야 한다')
+    check('👑 상석 명패(.tplate.bossb) 없음 — 전 화면', 'if (s.boss) return \'\';' in hqs
+          and '.tplate.boss, .tplate.bossb{display:none' in hqs,
+          '#32674 · 상석에는 금빛 실루엣만 남긴다')
+    check('👑 6개 방 상석 = 큰 정장 실루엣 WebP', "boss-seat-photo" in hqs
+          and os.path.exists(os.path.join(ROOT, 'hq', 'assets', 'boardrooms', 'boss-seated.webp')),
+          '#32725·#32730 — asset/boardrooms/boss-seated.webp (금빛 림라이트)')
+    check('🗣️ 무대 위 말풍선·지시선 제거', 'function holoMarkup(s) {' in hqs
+          and '무대 위 말풍선(발언 카드)을 **완전히 삭제**' in hqs and 'if (!svg) return;' in hqs,
+          '#32685·#32688 — 카드와 SVG 곡선·점을 모두 걷어낸다')
+    check('💬 최근 대화 = 제목 고정 · 목록만 스크롤', '<div class="bsr-h">💬 최근 대화</div><div class="bsr-body">' in hqs
+          and '.bs-recent .bsr-body{flex:0 1 auto' in hqs,
+          'IMG_3350 — 스크롤할 때 대화가 제목 위로 겹치면 안 된다')
+    check('👑 회장 진입 = 로고 2연속 클릭 → PIN 7301', 'data-dev-logo' in read(hqp)
+          and 'function devChairEntry()' in hqs and "PIN_HASH_DEFAULT = 'dd223df8';" in hqs,
+          '#32883 — PIN 7301(해시 dd223df8) · 일반 지인에게는 관리자 UI 자체가 없다')
+    check('👑 회장 기기 자동 입장(adm-known)', "localStorage.getItem('ckq.adm.known')" in hqs
+          and "localStorage.setItem('ckq.my.name', '박지훈')" in hqs,
+          '#32754 — 새로고침마다 게스트1/2 로 빠지지 않는다')
+    check('👑 일반 지인 = 관리자 UI 비노출', 'body:not(.adm-known) .adm-toggle' in hqs
+          and read(hqp).count('data-adm-auth') == 0,
+          '#32845 — 👑·PIN 창은 인증된 기기에만')
+    check('🔄 내 테스트 초기화 = 로컬만', 'function devTestReset()' in hqs and 'data-dev-reset="1"' in read(hqp)
+          and "KEEP = ['ckq.adm.known'" in hqs,
+          '#32973 — 회장 권한은 유지, 서버는 건드리지 않는다')
 
     if not quiet:
         for n, d in PASS:

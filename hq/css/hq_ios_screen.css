@@ -1,0 +1,22 @@
+
+/* iOS Safari — 모달 안 입력창이 키보드에 가리지 않게 (2026-11-29 실기기 피드백) */
+/* 📺 9차 — 브리핑 스크린(pmodal): 키보드가 올라오면 시트 높이를 visualViewport 에 맞추고
+   화면(슬라이드)은 줄이며, 대화·입력창은 시트 하단에 붙여 키보드 바로 위에서 보이게 한다. */
+.pmodal.kb-fit{top:var(--kbv-top,0)!important; height:var(--kbv-h,100%)!important; bottom:auto!important}
+.pmodal.kb-fit .pm-stage{height:100%!important}
+.pmodal.kb-fit .pm-sheet{height:100%!important; max-height:100%!important; display:flex!important; flex-direction:column!important; min-height:0!important}
+.pmodal.kb-fit .pm-view{flex:0 1 auto!important; min-height:0!important; max-height:38%!important}
+.pmodal.kb-fit .pm-screen{min-height:0!important}
+.pmodal.kb-fit .pm-chat{flex:1 1 auto!important; min-height:0!important; max-height:none!important; overflow-y:auto!important;
+  -webkit-overflow-scrolling:touch; padding-bottom:6px!important}
+.pmodal.kb-fit .pm-chat .chat{padding-bottom:12px!important}
+.pmodal.kb-fit .pm-chat .composer, .pmodal.kb-fit .pm-chat [data-composer]{flex:0 0 auto!important}
+.hqm.kb-fit, .vst.kb-fit, .gmodal.kb-fit, .pinm.kb-fit, .mrm.kb-fit, .minm.kb-fit{
+  top:var(--kbv-top, 0px) !important; bottom:auto !important; height:var(--kbv-h, 100%) !important;
+  align-items:flex-start !important; padding-top:6px !important; padding-bottom:6px !important;
+}
+.hqm.kb-fit .hqsheet{max-height:calc(var(--kbv-h, 100%) - 12px) !important}
+.hqm.kb-fit .hq-body{padding-bottom:96px !important; -webkit-overflow-scrolling:touch}
+.vst.kb-fit .vst-s{max-height:calc(var(--kbv-h, 100%) - 12px) !important}
+.vst.kb-fit .vst-note .vst-row{padding-bottom:84px}
+body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-margin-bottom:96px}
