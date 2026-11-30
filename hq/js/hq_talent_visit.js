@@ -1668,8 +1668,8 @@ document.addEventListener('click', function (e) {
       return;
     }
   });
-  CHOKO_PINK = { full: 'assets/crew/choko-pink-full.webp?v=20261201a',
-                 thumb: 'assets/crew/choko-pink-thumb.webp?v=20261201a' };
+  CHOKO_PINK = { full: 'assets/crew/choko-pink-full.webp?v=20261201b',
+                 thumb: 'assets/crew/choko-pink-thumb.webp?v=20261201b' };
   TALK_K = ''; TALK_RES = null; TALK_ACT = ''; TALK_NEGO = null;
   BOOKS = [
     { k: 'ma',       nm: '📘 이평선 정배열 교본',        price: 450, tag: '이평선 정배열' },
