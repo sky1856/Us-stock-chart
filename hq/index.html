@@ -679,10 +679,10 @@ button:active, [role="button"]:active, .gmbtn:active, .rm:active, .chip:active, 
   transform:translateY(1px) scale(.97); filter:brightness(1.18) saturate(1.12);
   transition:transform .05s ease, filter .05s ease}
 /* 선택 표 — outline 은 기존 box-shadow(금색 테두리·글로우)를 덮지 않고 위에 링만 얹는다 */
-button:is(.on,[aria-pressed="true"],[aria-selected="true"]):not(.adm-toggle):not(.toast):not(.hqm),
+button:is(.on,[aria-pressed="true"],[aria-selected="true"]):not(.adm-toggle):not(.toast):not(.hqm):not(.adv-fig),
 [role="button"]:is(.on,[aria-pressed="true"]):not(.toast),
 /* 카드형 선택(버튼이 아닌 div 포함) — 상점·모터스·은행·비서/고문·게스트룸·스카우트 */
-.acc-b.on, .acc-c.on, .adv-card.on, .adv-fig.on, .author-chip.on, .ck6-eq-ma.on, .ck6-ins-c.on,
+.acc-b.on, .acc-c.on, .adv-card.on, .author-chip.on, .ck6-eq-ma.on, .ck6-ins-c.on,
 .ck6-opt-c.on, .ck6-tr.on, .crew-sb.on, .guest.on, .ins-c.on, .iz-tag.on, .look.on, .m5-car.on,
 .m5-chip.on, .m5-facrow.on, .m5-gtab.on, .m5-sw.on, .m5-thumb.on, .m5-try.on, .office-b.on,
 .office-c.cur, .shop-c.on, .slot-r.on, .rs-p.on, .sec-upc.on, .pmc.on, .pmt.on, .pm-draw.on,
@@ -2940,6 +2940,13 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
   background:rgba(255,255,255,.03); border:1px solid rgba(140,190,255,.16); text-align:center}
 .acc-c.on{border-color:rgba(246,205,122,.8); box-shadow:0 0 0 1px rgba(246,205,122,.28), 0 0 18px -9px rgba(246,205,122,.8)}
 .acc-em{font-size:17px; line-height:1.1}
+/* 🕶️ 액세서리 카드도 실사 제품 컷 — 2D 이모지 대신 (2026-11-30 회장님 지시) */
+.acc-ph{width:44px;height:44px;border-radius:10px;overflow:hidden;display:block;
+  border:1px solid rgba(246,205,122,.3);background:#0B1220;box-shadow:0 6px 14px -12px #000}
+.acc-ph img{width:100%;height:100%;object-fit:cover;display:block}
+.acc-ph-none{display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;
+  color:#6F8AA6;border-style:dashed;border-color:rgba(140,190,255,.3);background:rgba(255,255,255,.02)}
+.acc-c.on .acc-ph{border-color:rgba(246,205,122,.75)}
 .acc-c b{font-size:9.2px; font-weight:800; color:#DCEBFA; line-height:1.2; word-break:keep-all}
 .acc-p{font-size:8.4px; font-weight:800; color:#8FDEFB}
 .acc-p.free{color:#7BE7B0}
@@ -6520,37 +6527,64 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     if (a === 'headset') { top = hp.hsTop; w = hp.hsW; }
     return '<span class="hs-acc acc-' + a + '" style="top:' + top + ';width:' + w + '">' + ACC_ART[a] + '</span>';
   }
+  /* ── 🕶️ 착용 액세서리 = 실사 제품 컷 썸네일 칩 (2026-11-30 회장님 지시) ──────────
+     "2d성 이미지는 장난같아" — 실사 전신 사진 위에는 2D 도형·이모지 오버레이를 얹지 않는다.
+     착용 중인 액세서리는 이름표 옆/아래 작은 **실사 상품 썸네일 칩**으로만 표시한다.
+     사진은 hq/assets/items/a_*.webp(다크 스튜디오 실사 컷 · 256 목록 / 512 확대). */
+  var ACC_PHOTO = { crown: 'a_crown', tiara: 'a_tiara', glasses: 'a_glasses', goldrim: 'a_goldrim',
+                    sun: 'a_sun', aviator: 'a_aviator', headset: 'a_headset' };
+  function accPhotoSrc(k, size) {
+    var id = ACC_PHOTO[String(k || 'none')];
+    if (!id) return '';
+    return 'assets/items/' + id + '-' + (size === 512 ? 512 : 256) + '.webp';
+  }
+  /* g = { acc:'crown', ... } — 칩 하나. 액세서리가 없으면 빈 문자열 */
+  function accChipHTML(g, opt) {
+    opt = opt || {};
+    var k = String((g && g.acc) || 'none');
+    var src = accPhotoSrc(k);
+    if (!src) return '';
+    var a = accOf(k);
+    return '<span class="acc-chip' + (opt.cls ? ' ' + opt.cls : '') + '" title="착용 아이템 · ' + escAttr(a.label)
+      + '"><img src="' + src + '" alt="" loading="lazy" decoding="async">'
+      + (opt.noLabel ? '' : '<b>' + esc(a.label) + '</b>') + '</span>';
+  }
+  /* 액세서리 여러 개(세트)용 — 지금은 한 슬롯이라 첫 번째만 */
+  function accChipsHTML(list, opt) {
+    return (list || []).map(function (k) { return accChipHTML({ acc: k }, opt); }).join('');
+  }
   function holoBodyHTML(g, opt) {
     opt = opt || {};
     var key = fullBodyKey(g);
     var src = ASSETS[key] || '';
     var bg = ASSETS.GUEST_STAGE || '';
-    var sexF = !!(g && (g.sex === 'f' || g.img === 'guestF'));
-    var hp = HEAD_POS[sexF ? 'f' : 'm'];
     /* 2026-11-29 — 전신 사진 위에 얼굴 누끼를 덧씌우면 목·턱이 2중으로 겹쳐 보여서 제거했다.
-       '얼굴 스타일'은 프로필 원형 초상화(gavHTML)와 대회의실 좌석 아바타에만 반영한다. */
+       '얼굴 스타일'은 프로필 원형 초상화(gavHTML)와 대회의실 좌석 아바타에만 반영한다.
+       2026-11-30 회장님 지시("2d성 이미지는 장난같아") — 실사 사진 위 2D 액세서리 오버레이도 제거하고,
+       착용 아이템은 오른쪽 아래 **실사 제품 컷 썸네일 칩**(.hs-accchip)으로만 알린다. */
     return '<div class="holo-stage' + (opt.mini ? ' mini' : '') + '">'
       + '<img class="hs-bg" src="' + bg + '" alt="" aria-hidden="true">'
       + '<span class="hs-glow" aria-hidden="true"></span>'
       + '<span class="hs-figure">'
       + (src ? '<img class="hs-body" src="' + src + '" alt="' + escAttr(opt.alt || '전신 홀로그램 아바타') + '">' : '')
-      + accArtHTML(g)
       + '</span>'
       + '<span class="hs-tag">' + esc(opt.tag || 'HOLO STAGE · GUEST LOUNGE') + '</span>'
       + '<span class="hs-plate">ChoKo QUANT</span>'
+      + accChipHTML(g, { cls: 'hs-accchip' })
       + '</div>';
   }
   /* (2026-11-29) 의상·액세서리 분리로 LOOK_ACC/LOOK_OF_ACC 결합표는 폐기 —
      이제 의상을 골라도 액세서리는 그대로 유지된다. */
   /* 🧍 전신 피겨만 — 배경·태그 없이 '사람'만. 게스트룸 홀로그램과 같은
-     fullBodyKey(현재 착장) · accArtHTML(액세서리)을 그대로 써서 옷을 갈아입으면 어디서든 같은 옷. */
+     fullBodyKey(현재 착장)를 그대로 써서 옷을 갈아입으면 어디서든 같은 옷.
+     2026-11-30 회장님 지시 — 실사 사진 위 2D 액세서리 오버레이는 넣지 않는다(착용 표시는 이름표 옆 실사 칩). */
   function holoFigureHTML(g, opt) {
     opt = opt || {};
     var src = ASSETS[fullBodyKey(g)] || '';
     if (!src) return '';
     return '<span class="' + (opt.cls || 'holo-fig') + '">'
       + '<img class="' + (opt.imgCls || 'hs-body') + '" src="' + src + '" alt="' + escAttr(opt.alt || '전신 아바타') + '">'
-      + accArtHTML(g) + '</span>';
+      + '</span>';
   }
   /* ── 🧍🧍 내 캐릭터 동반 배치 (2026-11-30 회장님 지시 "같이 세우자") ─────────────
      💼 비서실 · 🎯 전략실 · 🏢 내 회의실에서 **대표(내 캐릭터) 전신**을 상대(비서·고문·
@@ -6580,13 +6614,15 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       + '<img class="ct-body" src="' + o.src + '" alt="' + escAttr(o.alt || '전신') + '"'
       + (o.zoom ? ' data-ck5zoom="' + escAttr(o.zoom) + '"' : '')
       + (o.mezoom ? ' data-mezoom="' + escAttr(o.mezoom) + '" role="button" tabindex="0" title="내 캐릭터 전신 크게 보기"' : '')
-      + '>' + (o.acc ? accArtHTML(o.acc) : '') + '</span></span>';
+      + '>' + '</span></span>';
   }
+  /* 이름표 아래 한 줄 — 지금 착용한 액세서리를 실사 제품 컷 칩으로 (사진 위 2D 오버레이 대신) */
   function ctSlotHTML(o) {
     o = o || {};
     return '<div class="ct-slot' + (o.me ? ' me' : '') + (o.extra ? ' ' + o.extra : '') + '">'
       + ctFigHTML(o)
       + (o.nm ? '<span class="ct-plate"><b>' + esc(o.nm) + '</b><i>' + esc(o.role || '') + '</i></span>' : '')
+      + accChipHTML(o.acc, { cls: 'ct-accchip' })
       + '</div>';
   }
   /* 왼쪽 칸 = 나 — 지금 착장 그대로 */
@@ -7598,7 +7634,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       + ' aria-label="' + escAttr(outfitLabel(l, sx)) + ' 전신 크게 보기" title="전신 사진 크게 보기">'
       + (ph ? '<img alt="" loading="lazy" src="' + ph + '">' : '')
       + '<span class="shop-ph-z">🔍 전신</span></span>'
-      + '<span class="shop-nm">' + (l.em || '') + ' ' + outfitLabel(l, sexKey) + '</span>'
+      + '<span class="shop-nm">' + outfitLabel(l, sexKey) + '</span>'
       + '<span class="shop-tag' + (l.price ? '' : ' free') + '">' + (l.price ? hqUSD(l.price) : '무료') + '</span>'
       + '<span class="ck6-cha-b">✨ 매력 +' + hqNum(l.cha) + '</span>'
       + act + '</div>';
@@ -7617,7 +7653,9 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
         + '<button type="button" class="acc-b buy" data-accbuy="' + a.k + '">' + hqUSD(a.price) + '</button>';
     }
     return '<div class="acc-c' + (own ? ' owned' : ' locked') + (on ? ' on' : '') + '">'
-      + '<span class="acc-em" aria-hidden="true">' + a.em + '</span>'
+      + (accPhotoSrc(a.k)
+          ? '<span class="acc-ph" aria-hidden="true"><img src="' + accPhotoSrc(a.k) + '" alt="" loading="lazy" decoding="async"></span>'
+          : '<span class="acc-ph acc-ph-none" aria-hidden="true">—</span>')
       + '<b>' + a.label + '</b>'
       + '<span class="acc-p' + (a.price ? '' : ' free') + '">' + (a.price ? hqUSD(a.price) : '무료') + '</span>'
       + '<span class="ck6-cha-b">✨ 매력 +' + hqNum(a.cha) + '</span>'
@@ -7636,7 +7674,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       + ' aria-label="' + escAttr(st.label) + ' 전신 크게 보기" title="전신 사진 크게 보기">'
       + (ph ? '<img alt="" loading="lazy" src="' + ph + '">' : '')
       + '<span class="shop-ph-z">🔍 전신</span></span>'
-      + '<b class="set-nm">' + st.em + ' ' + st.label + ' <i class="ck6-cha-b">✨ 매력 +' + hqNum(st.cha) + '</i></b>'
+      + '<b class="set-nm">' + st.label + ' <i class="ck6-cha-b">✨ 매력 +' + hqNum(st.cha) + '</i></b>'
       + '<i class="set-note">' + st.note + '</i>'
       + '<span class="set-p">' + hqUSD(st.price) + '<em>단품 ' + hqUSD(full) + '</em></span>'
       + (own ? '<span class="set-b owned">보유 중</span>'
@@ -20571,7 +20609,8 @@ try {
     }).join('');
     var wear = '<span>👕 <b>' + esc(outfitLabel(lk, g.sex)) + '</b>'
         + (lk && lk.cha ? ' · ✨+' + lk.cha : '') + '</span>'
-      + '<span>🕶️ <b>' + esc(ac.label) + '</b>' + (ac.cha ? ' · ✨+' + ac.cha : '') + '</span>'
+      + (accPhotoSrc(ac.k) ? '<span class="mestat-acc">' + accChipHTML(g, { cls: 'mestat-accchip' }) + '</span>'
+                           : '<span>🕶️ <b>' + esc(ac.label) + '</b></span>')
       + '<span>👑 ' + (ceo.length ? '<b>' + esc(ceo.map(function (it) { return it.nm; }).join(' · ')) + '</b>'
                                 : '대표 아이템 없음 — 🛍️ 비서몰에서 구매') + '</span>';
     var lvtbl = LV_TBL.me.map(function (need, i) {
@@ -20581,7 +20620,7 @@ try {
     }).join('');
     return '<div class="mestat-top">'
       + '<div class="mestat-fig"' + (src ? ' data-mezoom="mestat" role="button" tabindex="0" title="내 캐릭터 전신 크게 보기"' : '') + '>'
-      + (src ? '<img src="' + src + '" alt="' + escAttr(meTitle() + ' 전신') + '">' + accArtHTML(g) : '')
+      + (src ? '<img src="' + src + '" alt="' + escAttr(meTitle() + ' 전신') + '">' : '')
       + '</div>'
       + '<div class="mestat-b">'
       + '<div class="mestat-h"><b>' + esc(lbName()) + '</b><span class="tier">' + esc(myRank()) + '</span>'
@@ -23884,14 +23923,15 @@ try {
     box.hidden = false;
     if (nmEl) {
       nmEl.hidden = false;
-      if (sig !== MEET_LEAD_SIG) nmEl.innerHTML = '<b>' + esc(lbName()) + '</b><i>' + esc(meTitle()) + '</i>';
+      if (sig !== MEET_LEAD_SIG) nmEl.innerHTML = '<b>' + esc(lbName()) + '</b><i>' + esc(meTitle()) + '</i>'
+        + accChipHTML(g, { cls: 'ms-accchip', noLabel: true });
     }
     if (sig === MEET_LEAD_SIG) return;
     MEET_LEAD_SIG = sig;
     box.innerHTML = '<div class="ms-figwrap"><span class="ms-fighalo" aria-hidden="true"></span>'
       + '<span class="ms-figpool" aria-hidden="true"></span><span class="ms-figshadow" aria-hidden="true"></span>'
       + '<span class="ms-leadfig"><img class="ms-fig" id="msLeadFig" src="' + src + '" alt="' + escAttr(lbName() + ' 전신') + '">'
-      + accArtHTML(g) + '</span></div>';
+      + '</span></div>';
   }
   function paintMeetFigure() {
     var box = document.getElementById('msFigure');
@@ -25610,6 +25650,18 @@ try {
 .ct-slot.me .ct-plate{border-color:rgba(246,205,122,.6);background:linear-gradient(180deg,rgba(52,40,12,.92),rgba(20,16,6,.94))}
 .ct-slot.me .ct-plate b{color:#FFE9BE}
 .ct-slot.me .ct-plate i{color:#E8C88E}
+/* 🕶️ 착용 액세서리 실사 썸네일 칩 — 이름표 옆/아래 (2026-11-30 회장님 지시 "2d성 이미지는 장난같아")
+   실사 전신 사진 위에는 2D 도형·이모지를 얹지 않고, 착용 아이템만 이 작은 제품 컷 칩으로 보여준다. */
+.acc-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 8px 2px 2px;border-radius:999px;
+  background:linear-gradient(180deg,rgba(34,28,14,.94),rgba(12,10,6,.96));
+  border:1px solid rgba(246,205,122,.38);box-shadow:0 6px 14px -12px #000,inset 0 1px 0 rgba(255,240,205,.14);
+  white-space:nowrap;vertical-align:middle;flex:0 0 auto}
+.acc-chip img{width:17px;height:17px;border-radius:50%;object-fit:cover;display:block;
+  border:1px solid rgba(255,225,168,.5);background:#0B1220;filter:brightness(1.08) contrast(1.04)}
+.acc-chip b{font-size:8.6px;font-weight:800;letter-spacing:.01em;color:#FFE9BE;overflow:hidden;text-overflow:ellipsis;max-width:104px}
+.ct-accchip{margin-top:1px}
+.holo-stage .hs-accchip{position:absolute;right:10px;bottom:30px;z-index:4}
+.holo-stage.mini .hs-accchip{display:none}
 /* 💻 데스크톱은 방 사진이 넓어 인물이 작아진다 — 높이만 올려 전신을 키운다(폭·겹침 무관) */
 @media (min-width:761px){
   .secroom-bg{min-height:318px}
@@ -25665,7 +25717,10 @@ try {
 .adv-stage-side{position:relative;flex:1 1 auto;min-width:0;height:100%}
 .adv-fig{position:absolute;bottom:0;transform:translateX(-50%);height:92%;max-width:40%;cursor:pointer;border:none;background:none;padding:0}
 .adv-fig img{height:100%;max-width:100%;object-fit:contain;filter:drop-shadow(0 8px 16px rgba(0,0,0,.55))}
-.adv-fig.on img{filter:drop-shadow(0 0 14px rgba(255,217,138,.85))}
+.adv-fig.on img{filter:drop-shadow(0 0 12px rgba(255,214,130,.78)) drop-shadow(0 0 26px rgba(255,190,80,.34))}
+/* 🎯 전략실 — 선택된 고문 전신은 **사각 테두리(파란 네모) 없이** 은은한 황금빛 글로우만.
+   2026-11-30 회장님 지시 "파란네모는 빼고". 아래 .adv-card 선택 표시는 그대로 둔다. */
+.adv-fig.on, .adv-fig:focus-visible{outline:none !important; border:none !important; box-shadow:none !important}
 /* 이름 칩은 2026-11-30 15차에 배경 밖(아래 .adv-pick 카드)으로 이동 — 배경 위에는 인물만 */
 .adv-slot{position:absolute;bottom:6px;font-size:9px;color:#7E94A8;border:1px dashed rgba(150,200,255,.25);border-radius:10px;padding:8px 10px}
 .adv-none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;font-size:11px;color:#A8C2D8;text-align:center;padding:14px}
@@ -26838,6 +26893,8 @@ button.mt-p:hover{border-color:rgba(255,224,150,.6)}
   border:1px solid rgba(246,205,122,.6);box-shadow:0 6px 14px -10px #000;text-shadow:0 1px 4px #000}
 .ms-leadplate b{font-weight:900;color:#FFF3D6}
 .ms-leadplate i{font-style:normal;font-size:7.6px;font-weight:700;color:#E8C88E}
+.ms-leadplate .ms-accchip{padding:1px;gap:0}
+.ms-leadplate .ms-accchip img{width:14px;height:14px}
 .ms-figwrap{position:relative;flex:1 1 auto;min-height:0;display:flex;align-items:flex-end;justify-content:center;width:100%}
 .ms-fig{height:100%;width:auto;max-width:34vw;object-fit:contain;object-position:50% 100%;display:block;
   filter:drop-shadow(0 22px 26px rgba(0,0,0,.62)) drop-shadow(0 2px 3px rgba(0,0,0,.45))
