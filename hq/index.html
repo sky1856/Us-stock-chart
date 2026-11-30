@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23081224'/%3E%3Cpath d='M17 21h17l-6 7H24l-2 4 2 4h4l6 7H17l-5-11z' fill='%23e9f2ff'/%3E%3Cpath d='M41 21h8l-9 22h-8z' fill='%23ff3b5c'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/hq_layout.css?v=20261201">
 <link rel="stylesheet" href="css/hq_panels_shop.css?v=20261201">
-<link rel="stylesheet" href="css/hq_room_head.css?v=20261201">
+<link rel="stylesheet" href="css/hq_room_head.css?v=20261201d">
 <link rel="stylesheet" href="css/hq_stage_seats.css?v=20261201">
 <link rel="stylesheet" href="css/hq_gameroom.css?v=20261201">
 <link rel="stylesheet" href="css/hq_pb_talk.css?v=20261201">
@@ -139,7 +139,7 @@
     <nav class="sidenav" aria-label="회의실 메뉴">
       <button type="button" data-room-open="guest" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🛏️</em><span>게스트룸</span><i>프로필 · 자산 · 설명서</i></button>
       <button type="button" data-room-open="shop" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🛍️</em><span>상점</span><i>의상 · 사무실 · 팀원</i></button>
-      <button type="button" data-room-open="meet" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🏢</em><span>내 회의실</span><i>안건 → 결론 카드</i></button>
+      <button type="button" data-room-open="company" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🏢</em><span>내 회사</span><i>내 사무실 · 내 회의실</i></button>
       <button type="button" data-room-open="motors" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🏎️</em><span>모터스</span><i>전시장 · 오토론 · 차고</i></button>
       <button type="button" data-room-open="bank" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🏦</em><span>은행</span><i>예금 · 대출 · 파산</i></button>
       <button type="button" class="ck6-nav-visit" data-room-open="visit" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🏢</em><span>회사방문</span><i>지분 투자 · M&A</i></button>
@@ -241,10 +241,14 @@
       <button class="rm rm-mail" type="button" data-hq-mail="1" aria-haspopup="dialog"><em aria-hidden="true">✉️</em><span>메일</span><b class="mail-badge" data-mail-badge hidden>0</b></button>
       <button class="rm" type="button" data-room-open="guest" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🛏️</em><span>게스트룸</span></button>
       <button class="rm" type="button" data-room-open="shop" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🛍️</em><span>상점</span></button>
-      <button class="rm" type="button" data-room-open="meet" aria-haspopup="dialog" aria-expanded="false" aria-label="🏢 내 회의실 — 내 팀원 소집 · 결론 카드"><em aria-hidden="true">🏢</em><span>내 회의실</span></button>
+      <button class="rm" type="button" data-room-open="company" aria-haspopup="dialog" aria-expanded="false" aria-label="🏢 내 회사 — 내 사무실 · 내 회의실"><em aria-hidden="true">🏢</em><span>내 회사</span></button>
       <button class="rm" type="button" data-room-open="bank" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🏦</em><span>은행</span></button>
       <button class="rm" type="button" data-room-open="motors" aria-haspopup="dialog" aria-expanded="false" aria-label="🏎️ 모터스 — 전시장 · 내 차고"><em aria-hidden="true">🏎️</em><span>모터스</span></button>
       <button class="rm ck6-nav-visit" type="button" data-room-open="visit" aria-haspopup="dialog" aria-expanded="false" aria-label="🏢 회사 방문 — 다른 회사 구경 · 지분 투자 · M&A"><em aria-hidden="true">🏢</em><span>회사방문</span></button>
+      <div class="theme-dd" id="themeDdM">
+        <button class="rm theme-dd-btn" type="button" data-theme-dd="m" aria-haspopup="true" aria-expanded="false" aria-label="🏛️ 대회의실 테마 — 1~6번"><em aria-hidden="true">🏛️</em><span>테마</span></button>
+        <div class="theme-dd-pop" id="roomThemePickM" role="group" aria-label="대회의실 테마 (회장 전용)"></div>
+      </div>
       <button class="rm" type="button" data-side-open="1" aria-label="참여자 패널 열기"><em aria-hidden="true">☰</em><span>참여자</span></button>
     </nav>
     <div class="mbar-mem" id="mbarMem">
@@ -280,12 +284,16 @@
           <button class="rm rm-mail" type="button" data-hq-mail="1" aria-haspopup="dialog" title="✉️ 메일함 — 받은 메일 · 🎁 선물"><em aria-hidden="true">✉️</em><span>메일</span><b class="mail-badge" data-mail-badge hidden>0</b></button>
           <button class="rm" type="button" data-room-open="guest" aria-expanded="false" aria-haspopup="dialog" title="🛏️ 게스트룸 — 내 프로필 · 자산 · 게임 설명서"><em aria-hidden="true">🛏️</em><span>게스트룸</span></button>
           <button class="rm" type="button" data-room-open="shop" aria-expanded="false" aria-haspopup="dialog" title="🛍️ 상점 — 의상 · 사무실 · AI 팀원 · 교본 · 가구"><em aria-hidden="true">🛍️</em><span>상점</span></button>
-          <button class="rm" type="button" data-room-open="meet" aria-expanded="false" aria-haspopup="dialog" title="🏢 내 회의실 — 내 팀원·비서·고문 소집 · 안건 → 결론 카드"><em aria-hidden="true">🏢</em><span>내 회의실</span></button>
+          <button class="rm" type="button" data-room-open="company" aria-expanded="false" aria-haspopup="dialog" title="🏢 내 회사 — 내 사무실 · 내 회의실 · 회사 경영"><em aria-hidden="true">🏢</em><span>내 회사</span></button>
           <button class="rm" type="button" data-room-open="motors" aria-expanded="false" aria-haspopup="dialog" title="🏎️ 모터스 — 전시장 · 차량 8종 · 오토론 · 보험 · 내 차고"><em aria-hidden="true">🏎️</em><span>모터스</span></button>
           <button class="rm" type="button" data-room-open="bank" aria-expanded="false" aria-haspopup="dialog" title="🏦 은행 — 예금 · 대출 · 파산"><em aria-hidden="true">🏦</em><span>은행</span></button>
           <button class="rm ck6-nav-visit" type="button" data-room-open="visit" aria-expanded="false" aria-haspopup="dialog" title="🏢 회사방문 — 다른 회사 구경 · 지분 투자(배당) · 51% M&A"><em aria-hidden="true">🏢</em><span>회사방문</span></button>
           <button class="rm" type="button" data-room-open="sec" aria-expanded="false" aria-haspopup="dialog" title="💼 비서실 — 전담 비서 1:1 · 4대 업그레이드"><em aria-hidden="true">💼</em><span>비서실</span></button>
           <button class="rm" type="button" data-room-open="adv" aria-expanded="false" aria-haspopup="dialog" title="🎯 전략실 — 전략 고문 자문 · 인사 제의"><em aria-hidden="true">🎯</em><span>전략실</span></button>
+          <div class="theme-dd" id="themeDdD">
+            <button class="rm theme-dd-btn" type="button" data-theme-dd="d" aria-haspopup="true" aria-expanded="false" aria-label="🏛️ 대회의실 테마 — 1~6번"><em aria-hidden="true">🏛️</em><span>테마</span></button>
+            <div class="theme-dd-pop" id="roomThemePickD" role="group" aria-label="대회의실 테마 (회장 전용)"></div>
+          </div>
         </nav>
         <button class="gbtn gbtn-min adm-toggle" id="admBtnHead" type="button" data-adm-mode="1" aria-pressed="false" aria-label="👑 관리자 창 열기" title="👑 관리자 창 — 인증된 회장 기기에서는 PIN 없이 바로 열립니다"><span aria-hidden="true" data-adm-ico>👑</span><span data-adm-lbl>관리자</span></button>
         <button class="gbtn gbtn-head" type="button" data-invite="1"><svg class="ic"><use href="#ic-user-plus"/></svg><span>게스트 초대</span></button>
@@ -340,7 +348,6 @@
         <div class="stage43" aria-hidden="true"></div>
         <div class="holo-layer" id="holoLayer"></div>
         <button class="wall-chip" id="wallChip" type="button" aria-label="브리핑 스크린 열기"><svg class="ic"><use href="#ic-screen"/></svg><span class="wt-t">브리핑 스크린</span></button>
-        <div class="room-theme" id="roomThemePick" role="group" aria-label="대회의실 테마 (회장 전용)"></div>
         <div class="dust" id="dust"></div>
 <!-- ── 🏢 내 회의실 무대 (회의실 배경 + 전신 누끼) — meet-alt 에서만 보인다 ── -->
 <div class="meet-stage" id="meetStage" aria-hidden="true">
@@ -365,6 +372,7 @@
       <button type="button" data-hqview="meet" class="on">🏢 내 회의실</button>
     </div>
     <button type="button" class="ms-open" data-room-open="meet">📋 회의 열기</button>
+    <button type="button" class="ms-x" id="msX" aria-label="닫기 — 내 회사로 돌아가기">✕</button>
   </div>
   <div class="ms-dock">
     <span class="ms-who" id="msWho" hidden><b id="msPlateNm"></b><i id="msPlateRl"></i><em id="msWhoLive">● 발언 중</em></span>
@@ -390,6 +398,8 @@
         </div>
         <div class="stage-hint">마우스를 움직이면 시점이 따라옵니다 · 자리 말풍선을 누르면 2D에서 그 발언만 봅니다</div>
         <button class="hq-return" id="hqReturn" type="button" aria-label="본사 대회의실로 돌아가기"><span aria-hidden="true">🏛️</span><b>본사 대회의실로 돌아가기</b></button>
+        <!-- 🏢 내 회사 화면 안의 내 회의실 입장 버튼 (2026-12-01 #34219) — 회사(사무실) 화면에서만 보인다 -->
+        <button class="hq-return hq-meet" id="hqMeetBtn" type="button" aria-label="내 회의실 입장" data-hqview="meet"><span aria-hidden="true">🏛️</span><b>내 회의실</b></button>
         <button class="furn-toggle" id="furnToggle" type="button" aria-pressed="true" aria-label="가구 배치 켜기/끄기"><span aria-hidden="true">🛋️</span><b data-furn-tgl>가구 배치 ON</b></button>
         <div class="furn-layer" id="furnLayer" aria-hidden="true"></div>
         <div class="stage-foot">
@@ -1192,7 +1202,7 @@
 <script src="js/hq_market_fallback.js?v=20261201"></script>
 <script src="js/hq_scan_snapshot.js?v=20261201"></script>
 
-<!-- hq/js 기능 모듈 17개 (로드 순서 고정 — 바꾸면 부팅 순서가 깨진다) --><script src="js/hq_data.js?v=20261201"></script>
+<!-- hq/js 기능 모듈 17개 (로드 순서 고정 — 바꾸면 부팅 순서가 깨진다) --><script src="js/hq_data.js?v=20261201d"></script>
 <script src="js/hq_identity.js?v=20261201"></script>
 <script src="js/hq_chat.js?v=20261201"></script>
 <script src="js/hq_chat_ai.js?v=20261201"></script>
@@ -1200,15 +1210,15 @@
 <script src="js/hq_admin_wallet.js?v=20261201b"></script>
 <script src="js/hq_crew.js?v=20261201"></script>
 <script src="js/hq_bank_office.js?v=20261201"></script>
-<script src="js/hq_race_sim.js?v=20261201"></script>
+<script src="js/hq_race_sim.js?v=20261201d"></script>
 <script src="js/hq_talent_visit.js?v=20261201"></script>
 <script src="js/hq_guest_lobby.js?v=20261201"></script>
-<script src="js/hq_stage_screen.js?v=20261201"></script>
+<script src="js/hq_stage_screen.js?v=20261201d"></script>
 <script src="js/hq_staff_shop.js?v=20261201"></script>
-<script src="js/hq_quest_ui.js?v=20261201"></script>
+<script src="js/hq_quest_ui.js?v=20261201d"></script>
 <script src="js/hq_gameroom_motors.js?v=20261201"></script>
 <script src="js/hq_items_hall.js?v=20261201"></script>
-<script src="js/hq_meetroom.js?v=20261201"></script><script src="js/hq_mail.js?v=20261201"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_meetroom.js?v=20261201d"></script><script src="js/hq_mail.js?v=20261201"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">
@@ -1565,7 +1575,7 @@
 
 <link rel="stylesheet" href="css/hq_motors.css?v=20261201">
 
-<link rel="stylesheet" href="css/hq_meetroom.css?v=20261201">
+<link rel="stylesheet" href="css/hq_meetroom.css?v=20261201d">
 
 <link rel="stylesheet" href="css/hq_mail.css?v=20261201">
 
@@ -1606,7 +1616,7 @@
      · "중간에 결제안건이랑 참여자들 지우자" — 무대 아래 결재 진행 바(.bs-prog)·참여자 아바타 띠(.bs-dock) 제거.
      · "결제안건 다른방식으로 표시" + "몇건있는지는 알아야지" — 상단 📋 결재 알약(건수 항상 표시)으로 이동.
      ──────────────────────────────────────────────────────────────────────────────── -->
-<link rel="stylesheet" href="css/hq_narrow.css?v=20261201c">
+<link rel="stylesheet" href="css/hq_narrow.css?v=20261201d">
 
 </body>
 </html>

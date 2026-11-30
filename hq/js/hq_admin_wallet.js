@@ -494,10 +494,13 @@
     return null;
   }
   function hqStaffRow(s) {
+    /* 📈 #34589 — 스카우트 창의 '최고 · 평균 · 최하' 를 채우기 위해 시드 팀원 실적에도 ret 를 붙인다 */
+    var cs = s.crew_stats || {};
+    try { if (typeof simCrewStatsRet === 'function') cs = simCrewStatsRet(cs); } catch (e) {}
     return { name: s.name, balance: s.balance, pnl: s.pnl, outfits_count: s.outfits,
       staff_count: (s.staff || []).length, company: s.company || '', office: s.office || 'default',
       look: s.look || '', furniture: (s.furn || []).join('|'), crew_names: (s.staff || []).join('|'),
-      note: s.note || '', crew_stats: s.crew_stats || {} };
+      note: s.note || '', crew_stats: cs };
   }
   /* 🏁 2026-12-01 #33769 — 대회 초기화/대회 시작 표식을 서버에 한 행으로 남긴다.
      이 행이 없으면 순위표를 비운 직후 lbMergeStaff 가 AI 시드 6명을 다시 채워
@@ -1093,13 +1096,13 @@ window.addEventListener('storage', function (e) {
       note: '매매 −$395 · AI 팀원 −$1,565 · 예금 이자 +$372',
       /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
       crew_stats: { analyst:{nm:'추세 애널리스트',pnl:-710.4,loyal:39,lv:1,sal:10,days:63,word:'이직 희망'}, value:{nm:'실적·밸류 리서처',pnl:-855,loyal:40,lv:1,sal:12.5,days:63,word:'불만'} } },
-    { name: '디자이너', balance: 13923, pnl: 59, outfits: 3, look: 'gf-beige',
+    { name: '디자이너', balance: 13923, pnl: 3923, outfits: 3, look: 'gf-beige',
       company: '', office: 'default', play: '보수 (RSI2 저점 · 6% 익절)',
       staff: [], furn: [],
       note: '매매 +$59 · 일급 +$3,150 · 예금 이자 +$714 (미창업 직원)',
       /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
       crew_stats: {} },
-    { name: 'QA 팀장', balance: 13921, pnl: -92, outfits: 3, look: 'gf-black',
+    { name: 'QA 팀장', balance: 13921, pnl: 3921, outfits: 3, look: 'gf-black',
       company: '', office: 'default', play: '보수·초보 (RSI2 저점 · 4일 만기)',
       staff: [], furn: [],
       note: '매매 −$92 · 일급 +$3,150 · 예금 이자 +$863 (미창업 직원)',

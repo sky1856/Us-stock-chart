@@ -66,6 +66,10 @@
   /* 하단 퀵칩(회의 시작·전략 점검 …)도 낮춰 무대·대화 영역을 넓힌다 */
   .composer .quick{padding:0 2px 5px; gap:5px}
   .composer .quick button{font-size:10px; padding:3px 8px; border-radius:999px}
+  /* 🗑️ 2026-12-01 #34547 — 모바일에서는 빠른 질문 5개(회의 시작·전략 점검·디자인 시안·QA 점검·배포 상태)를
+     통째로 걷어내고, 그만큼(약 26px)을 💬 최근 대화 카드 높이로 돌린다.
+     → 한 화면에 지금 발언 + 최근 대화 + 입력창까지 여유 있게 들어온다. (PC 는 그대로 둔다) */
+  .composer .quick{display:none !important}
   /* 🏛️ 테마 선택 바를 조금 낮추고, 관리자 모드에서 바가 떠 있을 때는 LIVE 보드를 살짝 내려
      바와 'LIVE 1위' 머리글이 겹치지 않게 한다(2026-11-30 회장님 지시). */
   .room-theme{top:4px; padding:3px 4px; gap:3px}
@@ -91,7 +95,7 @@
   .room.is3d .bstage .bs-now .tx{font-size:12.5px; line-height:1.55}
   .room.is3d .bstage .bs-now .tx span{margin-top:3px}
   /* 💬 최근 대화 — 남는 높이를 가져가고, 넘치는 대화는 카드 안에서 손으로 밀어 본다 */
-  .room.is3d .bstage .bs-recent{display:flex; flex-direction:column; flex:0 0 auto; min-height:0; max-height:96px; min-width:0;
+  .room.is3d .bstage .bs-recent{display:flex; flex-direction:column; flex:0 0 auto; min-height:0; max-height:132px; min-width:0;
     overflow-y:auto; -webkit-overflow-scrolling:touch; touch-action:pan-y; pointer-events:auto;
     overscroll-behavior:contain; padding:7px 9px 8px; border-radius:11px;
     background:linear-gradient(180deg, rgba(9,20,34,.9), rgba(4,10,18,.94)); border:1px solid rgba(146,190,255,.22)}
@@ -227,10 +231,11 @@ body:not(.adm-known) [data-adm-win]{display:none !important}
       카드는 아래 .bs-now 블록에서 158px 로 줄인다. 이렇게 해야 아이폰 Safari(주소창 포함 가용 높이 690~720px)에서도
       맨 아래 입력창(회장님, 한마디 남겨보세요 + 전송)이 첫 화면 안에 들어온다. */
 @media (max-width:900px){
-  /* 최근 대화 — 제목 줄 고정 + 목록만 스크롤은 그대로 두고 높이만 살짝 줄인다 */
-  .room.is3d .bstage .bs-recent{max-height:84px}
-  body.guest-first .room.is3d .bstage .bs-recent{max-height:90px}
-  .bs-recent .bsr-body{max-height:54px}
+  /* 최근 대화 — 제목 줄 고정 + 목록만 스크롤은 그대로 두고 높이만 조절한다
+     (#34547 — 빠른 질문 5개를 뺀 만큼 최근 대화를 키웠다: 84 → 124px) */
+  .room.is3d .bstage .bs-recent{max-height:124px}
+  body.guest-first .room.is3d .bstage .bs-recent{max-height:130px}
+  .bs-recent .bsr-body{max-height:92px}
   /* ② 발언자 아바타 28 → 36px — 얼굴이 잘리지 않고 또렷하게 (#33706) */
   .bs-now .av{width:36px; height:36px; flex:0 0 36px; border-radius:50%; overflow:hidden}
   .bs-now .av img{width:100%; height:100%; object-fit:cover}
@@ -274,14 +279,15 @@ body:not(.adm-known) [data-adm-win]{display:none !important}
   .pod-chair .cfig .boss-seat-photo{width:208%; bottom:-1px}
 }
 
-/* ④-2 🎬 무대 하단 잘라 올리기 (#34320) — 사진 아래 '빈 대리석'(디자이너 명패 뒤쪽)을 걷어낸다.
+/* ④-2 🎬 무대 하단 잘라 올리기 (#34320 · 2026-12-01 #34493·#34498)
       · 6개 방 배경 모두 디자이너 명패 아랫변이 사진 높이의 80.1% (GHOLO_SLOTS 주석 실측값과 같은 좌표).
-      · 무대 높이를 '사진 높이(56.25vw)의 80.1% + 5px' 로 줄이고 overflow:hidden 으로 아래만 잘라낸다.
+      · 무대 높이를 '사진 높이(56.25vw)의 80.1% + 10px' 로 줄이고 overflow:hidden 으로 아래만 잘라낸다.
+        (+5px 이면 모바일에서 디자이너 명패 바닥이 살짝 닿아 잘렸다 → 5px 더 열어 완전히 남긴다.)
         → 사진은 위에 붙은 채(top:0) 폭도 그대로라 .seat.boss·명패·GHOLO 좌표(%)는 하나도 어긋나지 않는다.
-      · 390px 기준 219px → 181px (약 38px 회수) — 이만큼을 아래 카드·입력창이 쓴다. */
+      · 390px 기준 219px → 186px (약 33px 회수) — 이만큼을 아래 카드·입력창이 쓴다. */
 @media (max-width:900px){
-  .room.is3d .stagewrap{height:calc(45.06vw + 5px); min-height:calc(45.06vw + 5px); max-height:calc(45.06vw + 5px)}
-  body.kb-open .room.is3d .stagewrap{height:calc(45.06vw + 5px) !important; min-height:calc(45.06vw + 5px) !important; max-height:calc(45.06vw + 5px) !important}
+  .room.is3d .stagewrap{height:calc(45.06vw + 10px); min-height:calc(45.06vw + 10px); max-height:calc(45.06vw + 10px)}
+  body.kb-open .room.is3d .stagewrap{height:calc(45.06vw + 10px) !important; min-height:calc(45.06vw + 10px) !important; max-height:calc(45.06vw + 10px) !important}
 }
 
 /* ⑤ 🏢 게스트룸 '✨ 매력 · 🏆 명예의 전당' 제목 — 눌러서 명예의 전당 (#33799) */
@@ -325,9 +331,9 @@ body:not(.adm-known) [data-adm-win]{display:none !important}
 @media (max-width:900px) and (max-height:760px){
   .room.is3d .bstage .bs-now{max-height:142px}
   .room.is3d .bstage .bs-now .bs-feed{max-height:104px}
-  .room.is3d .bstage .bs-recent{max-height:70px}
-  body.guest-first .room.is3d .bstage .bs-recent{max-height:76px}
-  .bs-recent .bsr-body{max-height:40px}
+  .room.is3d .bstage .bs-recent{max-height:104px}
+  body.guest-first .room.is3d .bstage .bs-recent{max-height:110px}
+  .bs-recent .bsr-body{max-height:76px}
 }
 @media (min-width:901px){
   /* PC 는 기존 90px 바 높이를 그대로 둔다(무대·퀵칩과 겹치지 않게). 피드는 그 안에서 스크롤. */

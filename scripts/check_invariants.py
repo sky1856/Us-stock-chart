@@ -469,8 +469,8 @@ def main():
           and '--boss-lift:calc(var(--pw, 390px) * -.00637)' in hqs,
           '#34305 — 66px 고정 + scale.62 는 390px 무대에서 사진 폭의 21.6%(PC의 2.6배)로 솟았다')
     check('🎬 무대 하단 = 디자이너 명패 라인에서 자름(아래 빈 대리석 없음)',
-          'height:calc(45.06vw + 5px); min-height:calc(45.06vw + 5px)' in hqs,
-          '#34320 — 사진 높이 56.25vw 의 80.1%(디자이너 명패 아랫변) + 5px')
+          'height:calc(45.06vw + 10px); min-height:calc(45.06vw + 10px)' in hqs,
+          '#34320 → #34493·#34498 — 사진 높이 56.25vw 의 80.1%(디자이너 명패 아랫변) + 10px(명패 바닥 안 잘림)')
     check('🧊 게스트 홀로그램 = 디자이너 명패 라인 · 잘리지 않음',
           'designer: [79.67, 78.10' in hqs and '{ x: 41.6, feet: 79.0 }' in hqs,
           '#33736·#33742 — 명패 아랫변을 디자이너 명패와 나란히')
@@ -480,6 +480,62 @@ def main():
     check('🏁 대회 초기화 = AI 시드 6명 자동 부활 차단(표식 행)',
           "RACE_ROW = '__race__';" in hqs and 'LB.raceMark' in hqs and 'function lgRaceMarkPost(note)' in hqs,
           '#33769 — 순위표를 비운 뒤 마커 행이 없으면 lbMergeStaff 가 시드 6명을 되살린다')
+
+    # ---------- 14. 🚀 2026-12-01 5건 일괄 개선 ----------
+    # ① #34219 — 상단 '내 회의실' → '내 회사', 회사 화면 안에 🏛️ 내 회의실 입장 버튼
+    check('🏢 내 회사 = 상단 메뉴 3곳 이름 변경 + 화면 안 내 회의실 버튼 (#34219)',
+          html_hq.count('data-room-open="company"') >= 3
+          and '<span>내 회사</span>' in html_hq
+          and '<span>내 회의실</span>' not in html_hq
+          and 'id="hqMeetBtn"' in html_hq
+          and "if (opk === 'company')" in hqs and "try { meetView('office'); }" in hqs,
+          '#34219 — 누르면 회의실 창이 아니라 내 사무실(회사) 화면이 열리고, 그 안 버튼으로 회의실에 들어간다')
+
+    # ② #34453 — 시뮬 저장 시 pnl = 총순자산 − 시작자본($10,000) → 정상 승진
+    check('🏁 시뮬 AI 누적 수익 pnl = 총순자산 − $10,000 (#34453)',
+          'var gain = Math.round(net - HQ_BASE);' in hqs
+          and 'pnl: gain' in hqs
+          and "name: '디자이너', balance: 13923, pnl: 3923" in hqs
+          and "name: 'QA 팀장', balance: 13921, pnl: 3921" in hqs,
+          '#34453 — $13,923(+$3,923)이 [수석](기준 $3,000)으로 진급한다. 매매손익만 담으면 [사원]')
+
+    # ③ #34478·#34493·#34498 — 무대 1~6 테마 바 제거 → ≡ 참여자 옆 🏛️ 테마 1개 드롭다운
+    check('🏛️ 테마 = 무대 위 1~6 바 없음 + 메뉴 1개 버튼 펼침/자동 접힘 (#34478·#34493)',
+          'id="roomThemePick"' not in html_hq
+          and 'id="roomThemePickM"' in html_hq and 'id="roomThemePickD"' in html_hq
+          and 'data-theme-dd="m"' in html_hq
+          and 'body.adm-on .wall-live{top:calc(28.75% + 18px)}' not in hqs
+          and 'function roomThemeCloseDd' in hqs
+          and "['roomThemePick', 'roomThemePickM', 'roomThemePickD'].forEach" in hqs
+          and 'try { roomThemeCloseDd(); } catch (e2) {}' in hqs,
+          '#34478·#34493·#34498 — LIVE 1위 TV 를 가리던 바를 걷어내고 고르면 자동으로 1개 버튼으로 접힌다')
+
+    # ④ #34518·#34523·#34528 — 하위 창 ✕ → 직전 부모 창 복귀
+    check('🪜 하위 창 ✕ = 직전 부모 창 복귀 · 메인 메뉴는 스택 비움 (#34518·#34523·#34528)',
+          'HQ_ROOM_STACK = [];' in hqs
+          and 'function hqRoomCloseWithBack(el)' in hqs
+          and "openRoom(opk, { nav: !!op.closest('nav.mroom, nav.roommenu, .sidenav') });" in hqs
+          and 'if (opt && opt.nav) { try { HQ_ROOM_STACK.length = 0; }' in hqs
+          and 'hqRoomCloseWithBack(cl.closest(\'.hqm\'))' in hqs
+          and 'function meetBackToCompany()' in hqs,
+          '#34518·#34523·#34528 — 게스트룸→명예의 전당→✕→게스트룸 · 내 회사→내 회의실→✕→내 회사')
+
+    # ⑤ #34547 — 모바일 빠른 질문 5개 제거 → 💬 최근 대화 확대
+    check('📱 모바일 빠른 질문 5개 제거 → 최근 대화 확대 (#34547)',
+          '.composer .quick{display:none !important}' in hqs
+          and '.room.is3d .bstage .bs-recent{max-height:124px}' in hqs
+          and 'max-height:132px; min-width:0;' in hqs
+          and html_hq.count('data-say="') >= 5,
+          '#34547 — 모바일에서만 퀵칩을 걷고(PC 유지) 그 높이를 💬 최근 대화 카드로 돌린다')
+
+    # ⑥ #34589 — 회사방문 스카우트 창 '최고 · 평균 · 최하' = 팀원 일일 수익률 통계 저장
+    check('📈 스카우트 창 = 팀원 일일 수익률(최고·평균·최하) 통계 저장 (#34589)',
+          'function simCrewRet(key, lv, books)' in hqs
+          and 'function simCrewStatsRet(cs)' in hqs
+          and 'crew_stats: simCrewStatsRet(r.cs || {})' in hqs
+          and 'if (typeof simCrewStatsRet === \'function\') cs = simCrewStatsRet(cs);' in hqs
+          and 'st.ret && hqNum(st.ret.n)' in hqs,
+          '#34589 — 시뮬이 pnl 만 저장해 — · — · — 로 나오던 것을 최근 63거래일 QQQ 일봉 재계산으로 채운다')
 
     if not quiet:
         for n, d in PASS:

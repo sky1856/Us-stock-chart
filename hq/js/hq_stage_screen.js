@@ -2245,6 +2245,8 @@ document.addEventListener('click', function (e) {
     if (!adminMode()) { hqToast('👑 회장님(관리자 모드)만 대회의실 테마를 바꿀 수 있습니다', 'warn'); return; }
     if (k === ROOM_THEME) { hqToast('이미 이 테마입니다 — ' + roomTheme(k).nm, 'warn'); return; }
     applyRoomTheme(k, { push: true });
+    /* 🏛️ 고른 순간 자동으로 다시 버튼 1개로 접는다 (#34478·#34493·#34498) */
+    try { roomThemeCloseDd(); } catch (e2) {}
   });
 ['screenBtn', 'screenBtnM', 'wallTv', 'wallChip'].forEach(function (id) {
     var b = document.getElementById(id);

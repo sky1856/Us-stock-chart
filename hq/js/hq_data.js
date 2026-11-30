@@ -62,20 +62,31 @@
     try { document.documentElement.setAttribute('data-roomtheme', t.k); } catch (e) {}
   }
   function paintRoomThemePick() {
-    var host = document.getElementById('roomThemePick');
-    if (!host) return;
-    var on = false;
-    try { on = adminMode(); } catch (e) {}
-    host.classList.toggle('on', !!on);
-    if (!on) { host.innerHTML = ''; return; }
-    host.innerHTML = '<b>🏛️ 대회의실 테마</b>' + ROOM_THEMES.map(function (t) {
+    /* 🏛️ 2026-12-01 #34478·#34493·#34498 — 무대 좌상단을 덮던 1~6 테마 바를 걷어내고
+       상단 메뉴(≡ 참여자 옆)의 🏛️ 테마 버튼 하나로 모았다.
+       · 평소에는 버튼 1개로 접혀 있고, 누르면 1~6번 칩이 펼쳐진다.
+       · 하나를 고르면 방이 바뀌면서 자동으로 다시 버튼 1개로 접힌다(바깥 클릭도 접힘).
+       · 칩 목록은 모바일 메뉴(#roomThemePickM) · PC 헤더 메뉴(#roomThemePickD) 두 곳에 그린다. */
+    var html = ROOM_THEMES.map(function (t, i) {
       var cur = t.k === ROOM_THEME;
       return '<button type="button" data-room-theme="' + t.k + '" class="' + (cur ? 'on' : '') + '"'
         + ' aria-pressed="' + (cur ? 'true' : 'false') + '" title="' + t.nm + '">'
-        + '<span class="rt-n">' + t.nm.split('.')[0] + '</span>'
+        + '<b class="rt-n">' + (i + 1) + '</b>'
         + '<span class="rt-e">' + t.em + '</span>'
-        + '<span class="rt-t">' + t.nm.slice(3) + '</span></button>';
+        + '<span class="rt-t">' + String(t.nm).replace(/^\s*\d+\.\s*/, '') + '</span></button>';
     }).join('');
+    ['roomThemePick', 'roomThemePickM', 'roomThemePickD'].forEach(function (id) {
+      var host = document.getElementById(id);
+      if (host) host.innerHTML = html;
+    });
+  }
+  /* 🏛️ 테마 드롭다운 접기 — 칩을 고르거나 바깥을 누르면 버튼 1개로 돌아간다 */
+  function roomThemeCloseDd() {
+    Array.prototype.forEach.call(document.querySelectorAll('.theme-dd.open'), function (dd) {
+      dd.classList.remove('open');
+      var b = dd.querySelector('[data-theme-dd]');
+      if (b) b.setAttribute('aria-expanded', 'false');
+    });
   }
   function applyRoomTheme(k, opt) {
     opt = opt || {};
@@ -158,4 +169,17 @@ try { paintRoomThemePick(); } catch (e) {}
 try { roomThemeProbe(); } catch (e) {}
 window.addEventListener('resize', function () { try { hqRoomBg(); } catch (e) {} });
 window.addEventListener('orientationchange', function () { setTimeout(function () { try { hqRoomBg(); } catch (e) {} }, 240); });
+/* 🏛️ 테마 버튼 1개 ↔ 1~6 칩 펼치기 — 바깥 클릭이면 접힌다 */
+document.addEventListener('click', function (e) {
+  var tg = e.target.closest ? e.target.closest('[data-theme-dd]') : null;
+  if (tg) {
+    e.preventDefault();
+    var dd = tg.closest('.theme-dd');
+    var open = !dd.classList.contains('open');
+    try { roomThemeCloseDd(); } catch (err) {}
+    if (open) { dd.classList.add('open'); tg.setAttribute('aria-expanded', 'true'); }
+    return;
+  }
+  if (!e.target.closest || !e.target.closest('.theme-dd')) { try { roomThemeCloseDd(); } catch (err2) {} }
+});
 });

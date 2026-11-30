@@ -1422,6 +1422,12 @@
   function meetLeaveStage() {
     try { document.body.classList.remove('meet-alt'); } catch (e) {}
   }
+  /* ✕ (2026-12-01 #34518) — 하위 창을 닫을 때 메인으로 빠지지 않고
+     직전 화면(내 회사 = 내 사무실 무대)으로 돌아간다. */
+  function meetBackToCompany() {
+    try { meetLeaveStage(); } catch (e) {}
+    try { meetView(window.__HQ_MEET_BACK || 'office'); } catch (e2) {}
+  }
   function meetView(which) {
     if (which === 'meet') { meetEnter(); return; }
     meetLeaveStage();
@@ -1743,6 +1749,7 @@
     try { HQ_ROOMS.meet = 'meetModal'; } catch (e) {}
     /* 본사 대회의실(main)에서 내 직원 소집을 누르면 안내만 — 실제 소집은 내 회의실에서 */
     document.addEventListener('click', function (e) {
+      if (e.target.closest('#msX')) { e.preventDefault(); meetBackToCompany(); return; }
       var v = e.target.closest('[data-hqview]');
       if (v) { e.preventDefault(); meetView(v.getAttribute('data-hqview')); return; }
       var b = e.target.closest('[data-meetbuy]');

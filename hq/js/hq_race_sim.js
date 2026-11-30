@@ -304,18 +304,66 @@
      · 게스트는 제외, 임직원 6명 중 체크한 사람만 · 기간(3/6/9/12개월)을 골라 실행
      · 그 결과를 서버 순위표(hq_wallets)에 UPSERT — 고르지 않은 임직원은 건드리지 않는다 */
   function simPicked(nm) { return !ADM_SIM.pick || ADM_SIM.pick[nm] !== false; }
+  /* ══ 📈 팀원 일일 수익률 통계 (2026-12-01 #34589 · IMG_3368) ═══════════════
+     회사방문 → 스카우트 창은 `st.ret`(최고·평균·최하)를 읽는데, 시뮬레이션 결과에는
+     팀원별 **누적 손익(pnl)** 만 있고 일일 수익률 통계가 없어 전부 `— · — · —` 로 나왔다.
+     → 게임과 같은 공식(베타 × QQQ 일변화 × 교본 배수 × 레벨 보너스)으로 최근 63거래일
+       실제 QQQ 일봉(window.CKQ_MARKET.spark)을 다시 돌려 최고·평균·최하를 계산한다.
+     · 퍼센트는 운용액과 무관하다(v/alloc = beta × chg × mul × 레벨) — 남의 회사 팀원도 같은 식. */
+  function simCrewRet(key, lv, books) {
+    var W = window.CKQ_MARKET || window.CKQ_WALL || {};
+    var sp = (W.spark || []).slice(-64);
+    if (sp.length < 8) return null;
+    var c = null;
+    try { c = crewInfo(String(key || '').replace(/^.*:/, '')) || null; } catch (e) { c = null; }
+    if (!c || !(hqNum(c.beta) > 0)) return null;
+    var lb = (typeof LV_BONUS !== 'undefined' && LV_BONUS.ai) ? (LV_BONUS.ai[Math.max(1, Math.min(10, hqNum(lv) || 1)) - 1] || 0) : 0;
+    var n = 0, best = null, worst = null, sum = 0;
+    for (var i = 1; i < sp.length; i++) {
+      var a = hqNum(sp[i - 1]), b = hqNum(sp[i]);
+      if (!(a > 0)) continue;
+      var chg = (b - a) / a, mul = 1;
+      try {
+        (books || []).forEach(function (bk) { if (typeof bookMulOne === 'function') mul *= bookMulOne(bk, chg); });
+      } catch (e) {}
+      var pct = Math.round(hqNum(c.beta) * chg * mul * (1 + lb) * 1000) / 10;
+      n++; sum += pct;
+      if (best == null || pct > best) best = pct;
+      if (worst == null || pct < worst) worst = pct;
+    }
+    return n ? { n: n, best: best, worst: worst, avg: Math.round((sum / n) * 10) / 10 } : null;
+  }
+  /* 시뮬 결과의 crew_stats 각 팀원에 ret 를 채워 순위표(crew_stats)와 함께 서버로 보낸다 */
+  function simCrewStatsRet(cs) {
+    Object.keys(cs || {}).forEach(function (k) {
+      var st = cs[k];
+      if (!st) return;
+      if (!st.ret || !hqNum(st.ret.n)) {
+        var rt = simCrewRet(k, st.lv, st.books);
+        if (rt) st.ret = rt;
+      }
+    });
+    return cs || {};
+  }
   function simRow(nm, months) {
     var per = HQ_SIM[months] || HQ_SIM[3], r = per && per.staff && per.staff[nm];
     if (!r) return null;
+    /* 🏁 2026-12-01 #34453 — 직급(nameTier)은 '누적 수익 pnl' 로 승진한다.
+       예전에는 pnl 에 매매 손익만 담아(디자이너 +$59) 총순자산 $13,923(시작 $10,000 대비 +$3,923)인
+       미창업 직원이 [사원]으로 남았다(일급·예금 이자가 빠져 있었다).
+       → 저장할 때 pnl = 총순자산 − 시작자본($10,000) = 실제 시뮬 누적 손익으로 넣어
+         +$3,000 이상 [수석] · +$5,000 이상 [팀장] 으로 정상 진급하게 한다. */
+    var net = hqNum(r.net) || (hqNum(r.bal) + hqNum(r.assets) - hqNum(r.loan));
+    var gain = Math.round(net - HQ_BASE);
     var parts = ['[' + months + '개월 시뮬]', '매매 ' + hqSigned(r.real)];
     if (hqNum(r.sal)) parts.push('일급 ' + hqSigned(r.sal));
     parts.push('AI 팀원 ' + hqSigned(r.cnet));
     if (hqNum(r.dint)) parts.push('예금 이자 ' + hqSigned(r.dint));
-    return { name: nm, balance: r.bal, pnl: r.pnl, outfits_count: 3, staff_count: (r.crew || []).length,
+    return { name: nm, balance: r.bal, pnl: gain, outfits_count: 3, staff_count: (r.crew || []).length,
       company: r.comp || '', office: r.off || 'default', look: r.look || 'gm-black',
       furniture: (r.furn || []).join('|'), crew_names: (r.crew || []).join('|'),
-      note: parts.join(' · ') + ' · ' + r.tier + ' · ' + r.offNm + ' · 총순자산 ' + hqUSD(r.net),
-      crew_stats: r.cs || {}, deposit: r.dep || 0, loan: r.loan || 0, invest_val: 0,
+      note: parts.join(' · ') + ' · ' + nameTier(nm, gain, r.comp || '') + ' · ' + r.offNm + ' · 총순자산 ' + hqUSD(net),
+      crew_stats: simCrewStatsRet(r.cs || {}), deposit: r.dep || 0, loan: r.loan || 0, invest_val: 0,
       updated_at: new Date().toISOString() };
   }
   function simSummary(months) {

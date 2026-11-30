@@ -392,6 +392,12 @@ body.meet-alt .scene{background:#050B14}
 .ms-switch button.on{color:#08131F;background:linear-gradient(180deg,#FFE7B0,#F6CD7A)}
 .ms-open{font:inherit;font-size:9px;font-weight:800;color:#08131F;border-radius:999px;padding:6px 10px;cursor:pointer;
   border:1px solid rgba(246,205,122,.8);background:linear-gradient(180deg,#FFE7B0,#F6CD7A);white-space:nowrap}
+/* ✕ — 내 회의실을 닫고 직전 화면(내 회사)으로 돌아간다 (2026-12-01 #34518) */
+.ms-x{font:inherit;font-size:11px;font-weight:900;line-height:1;color:#FFE9BE;cursor:pointer;
+  width:26px;height:26px;flex:0 0 26px;display:inline-grid;place-items:center;border-radius:50%;
+  border:1px solid rgba(246,205,122,.55);background:rgba(10,20,34,.82);
+  box-shadow:0 8px 18px -12px #000;transition:color .16s, border-color .16s, background .16s}
+.ms-x:hover,.ms-x:focus-visible{color:#fff;border-color:rgba(255,224,150,.92);background:rgba(28,40,58,.95);outline:none}
 .ms-hint{flex:1 1 auto;min-width:0;text-align:right;font-size:9px;color:#CFE9FF;line-height:1.4;
   text-shadow:0 1px 6px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ms-hint b{color:#FFE9BE}

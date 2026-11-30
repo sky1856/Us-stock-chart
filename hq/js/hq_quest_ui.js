@@ -827,6 +827,7 @@ function qstRoomReady() {
      · 창을 ✕/ESC 로 닫으면 그 칸을 history.back() 으로 되돌려, 뒤로가기 한 번에
        사이트를 떠나던 문제(about:blank 이탈)를 없앤다. */
     var HQ_HIST;
+    var HQ_ROOM_STACK;   /* 🪜 하위 창 ✕ → 직전 부모 창 복귀 스택 (2026-12-01 #34518·#34523·#34528) */
   function hqRoomOpenCount() {
     var n = 0;
     Object.keys(HQ_ROOMS).forEach(function (k) {
@@ -864,7 +865,7 @@ function qstRoomReady() {
   function closeAllRooms() {
     Object.keys(HQ_ROOMS).forEach(function (k) { closeRoomEl(hqRoomEl(k)); });
   }
-  function openRoom(k) {
+  function openRoom(k, opt) {
     if (k === 'admin' && !adminMode()) {
       /* 👑 2026-12-01 #33534 — 이미 PIN 을 통과한 회장 기기(adm-known)는 다시 묻지 않는다 */
       var known = false;
@@ -878,6 +879,22 @@ function qstRoomReady() {
     }
     var el = hqRoomEl(k);
     if (!el) return;
+    /* ══ 🪜 창 스택 (2026-12-01 #34518·#34523·#34528) ═══════════════════════
+       · 창 안에서 다른 창으로 들어가면 지금 열려 있던 창을 부모로 쌓아 둔다
+         (게스트룸 → 🏆 명예의 전당 · 상점 → 보관함/아이템 · 비서실 → 상점 …).
+       · 하위 창을 ✕ 로 닫으면 메인으로 빠지지 않고 직전 부모 창을 다시 연다.
+       · 상단 메인 메뉴(nav.mroom · nav.roommenu · 사이드바)에서 직접 연 경우엔
+         스택을 비워 ✕ 가 곧바로 메인으로 닫힌다. */
+    var prevKey = null;
+    Object.keys(HQ_ROOMS).forEach(function (x) {
+      if (prevKey || x === k) return;
+      var pe = hqRoomEl(x);
+      if (pe && pe.classList.contains('open')) prevKey = x;
+    });
+    if (opt && opt.nav) { try { HQ_ROOM_STACK.length = 0; } catch (e0) {} }
+    else if (prevKey && prevKey !== k && HQ_ROOM_STACK[HQ_ROOM_STACK.length - 1] !== prevKey) {
+      HQ_ROOM_STACK.push(prevKey);
+    }
     HQ_HIST.switching = true;
     try {
       Object.keys(HQ_ROOMS).forEach(function (x) {
@@ -1325,6 +1342,28 @@ try {
   } catch (e) {}
   HQ_ROOMS = { guest: 'grModal', shop: 'shopModal', bank: 'bankModal', admin: 'admModal', sec: 'secModal', adv: 'advModal', motors: 'motorsModal', garage: 'garageModal',
     visit: 'visitModal', hall: 'hallModal' };
+  HQ_ROOM_STACK = [];
+  /* ── 🪜 ✕ · 배경 클릭 · ESC = '직전 부모 창으로' 복귀 (공통 처리) ──────────── */
+  function hqRoomCloseWithBack(el) {
+    if (!el) return;
+    var k = null;
+    Object.keys(HQ_ROOMS).forEach(function (x) { if (hqRoomEl(x) === el) k = x; });
+    closeRoomEl(el);
+    var parent = null;
+    while (HQ_ROOM_STACK.length) {
+      var p = HQ_ROOM_STACK.pop();
+      if (p && p !== k && HQ_ROOMS[p]) { parent = p; break; }
+    }
+    if (parent) {
+      setTimeout(function () {
+        try {
+          openRoom(parent);
+          hqToast('↩︎ 직전 창으로 돌아왔습니다', 'ok');
+        } catch (e) {}
+      }, 160);
+    }
+  }
+  window.__HQ_ROOM_STACK = function () { return HQ_ROOM_STACK.slice(); };
   HQ_HIST = { armed: false, popping: false, switching: false };
 window.addEventListener('popstate', function () {
     if (!HQ_HIST.armed) return;
@@ -1340,12 +1379,25 @@ document.addEventListener('click', function (e) {
     var op = e.target.closest('[data-room-open]');
     if (op) {
       e.preventDefault();
-      openRoom(op.getAttribute('data-room-open'));
+      var opk = op.getAttribute('data-room-open');
+      /* 🏢 내 회사 (#34219) — 회의실 창이 아니라 '내 사무실' 회사 화면을 연다.
+         그 화면 안의 🏛️ 내 회의실 버튼이 전용 회의실로 들어간다. */
+      if (opk === 'company') {
+        try { closeAllRooms(); } catch (e1) {}
+        try { HQ_ROOM_STACK.length = 0; } catch (e0b) {}
+        var hasCo = false;
+        try { hasCo = !!(SHOP.company || adminMode()); } catch (e2) {}
+        if (!hasCo) { hqToast('🔒 내 회사는 창업 후 열립니다 — 🛍️ 상점에서 회사를 설립해 주세요', 'warn'); try { openRoom('shop', { nav: true }); } catch (e3) {} return; }
+        try { meetView('office'); } catch (e4) {}
+        return;
+      }
+      /* 상단 메인 메뉴에서 직접 열면 스택을 비운다 — ✕ 는 곧바로 메인으로 닫힌다 */
+      openRoom(opk, { nav: !!op.closest('nav.mroom, nav.roommenu, .sidenav') });
       return;
     }
     var cl = e.target.closest('[data-room-close]');
-    if (cl) { e.preventDefault(); closeRoomEl(cl.closest('.hqm')); return; }
-    if (e.target.classList && e.target.classList.contains('hqm')) { closeRoomEl(e.target); return; }
+    if (cl) { e.preventDefault(); hqRoomCloseWithBack(cl.closest('.hqm')); return; }
+    if (e.target.classList && e.target.classList.contains('hqm')) { hqRoomCloseWithBack(e.target); return; }
     if (e.target.closest('[data-adm-off]')) {
       e.preventDefault();
       setAdminMode(false);
@@ -1383,12 +1435,12 @@ document.addEventListener('click', function (e) {
   });
 document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
-    var any = false;
+    var any = null;
     Object.keys(HQ_ROOMS).forEach(function (k) {
       var el = hqRoomEl(k);
-      if (el && el.classList.contains('open')) { closeRoomEl(el); any = true; }
+      if (el && el.classList.contains('open')) any = el;
     });
-    if (any) { try { e.stopPropagation(); } catch (err) {} }
+    if (any) { try { e.stopPropagation(); } catch (err) {} hqRoomCloseWithBack(any); }
   });
 document.addEventListener('click', function (e) {
     var cf = e.target.closest('[data-cf]');

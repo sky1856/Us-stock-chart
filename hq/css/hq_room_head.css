@@ -485,29 +485,37 @@
 .guide-pop .gp-x{position:absolute; right:6px; top:6px; z-index:2; width:26px; height:26px; border-radius:50%;
   border:1px solid rgba(146,190,255,.35); background:rgba(10,22,38,.9); color:#DCEBFA; cursor:pointer; font-size:12px}
 .guide-pop .bubble.gg{margin:0; border:0; background:none; box-shadow:none}
-/* ── 🏛️ 대회의실 테마 전환기 — 회장님(관리자 모드 ON) 전용 컴팩트 선택기 ──── */
-.room-theme{position:absolute; left:12px; top:10px; z-index:9; display:none; align-items:center; gap:5px; flex-wrap:wrap;
-  max-width:min(76%,540px); padding:5px 7px; border-radius:12px;
-  background:linear-gradient(168deg, rgba(38,28,12,.88), rgba(14,10,4,.92));
-  border:1px solid rgba(246,205,122,.42);
-  box-shadow:0 12px 28px -20px #000, inset 0 1px 0 rgba(255,232,180,.16);
-  -webkit-backdrop-filter:blur(9px); backdrop-filter:blur(9px)}
-body.adm-on .room-theme{display:flex}
-/* 테마 바(관리자 전용)가 떠 있을 때만 LIVE 1위 보드를 18px 내려 머리글 겹침을 없앤다 */
-body.adm-on .wall-live{top:calc(28.75% + 18px)}
-.room-theme>b{font-size:9.5px; font-weight:800; color:#FFE9BE; letter-spacing:-.01em; white-space:nowrap}
-.room-theme button{font:inherit; font-size:9.5px; font-weight:700; color:#E6F1FB; cursor:pointer; white-space:nowrap;
-  padding:4px 8px; border-radius:999px; border:1px solid rgba(146,190,255,.34); background:rgba(10,22,38,.74);
-  transition:color .16s, border-color .16s, background .16s, transform .16s}
-.room-theme button:hover{border-color:rgba(150,225,255,.8); color:#fff}
-.room-theme .rt-n{display:none}
-.room-theme button.on{color:#1B1204; font-weight:800; border-color:rgba(255,226,150,.94);
+/* ── 🏛️ 대회의실 테마 전환기 — 2026-12-01 #34478·#34493·#34498 ────────────
+   무대 좌상단을 덮어 'LIVE 1위' TV 를 가리던 1~6 테마 바를 없애고,
+   상단 메뉴(≡ 참여자 옆)의 🏛️ 테마 버튼 1개로 모았다.
+   · 평소: 버튼 1개(접힘) → 누르면 1~6 칩 펼침 → 고르면 방이 바뀌며 자동 접힘
+   · 바깥 클릭도 접힘 */
+.room-theme{display:none !important}   /* 무대 위 테마 바는 더 이상 쓰지 않는다 */
+.theme-dd{position:relative; display:inline-flex; align-items:center; flex:0 0 auto}
+.theme-dd-btn{white-space:nowrap}
+.theme-dd-pop{display:none; position:absolute; top:calc(100% + 7px); right:0; z-index:80;
+  min-width:196px; padding:6px; border-radius:13px;
+  background:linear-gradient(168deg, rgba(20,26,38,.99), rgba(6,10,18,.99));
+  border:1px solid rgba(246,205,122,.48);
+  box-shadow:0 20px 44px -20px #000, inset 0 1px 0 rgba(255,232,180,.14);
+  -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); flex-direction:column; gap:4px}
+.theme-dd.open .theme-dd-pop{display:flex}
+.theme-dd-pop::before{content:'🏛️ 대회의실 테마 — 회장님 1~6번';
+  display:block; padding:3px 8px 5px; font-size:9.5px; font-weight:800; color:#FFE9BE; white-space:nowrap}
+.theme-dd-pop button{display:flex; align-items:center; gap:7px; width:100%; text-align:left;
+  font:inherit; font-size:11px; font-weight:700; color:#E6F1FB; cursor:pointer; white-space:nowrap;
+  padding:6px 9px; border-radius:9px; border:1px solid rgba(146,190,255,.26); background:rgba(10,22,38,.74);
+  transition:color .16s, border-color .16s, background .16s}
+.theme-dd-pop button:hover{border-color:rgba(150,225,255,.8); color:#fff; background:rgba(18,34,56,.9)}
+.theme-dd-pop .rt-n{display:inline-grid; place-items:center; flex:0 0 auto; width:16px; height:16px; border-radius:6px;
+  font-size:9px; font-weight:900; color:#0B1520; background:linear-gradient(180deg,#BFE9FF,#6FB9E8)}
+.theme-dd-pop .rt-e{flex:0 0 auto; font-size:11px}
+.theme-dd-pop button.on{color:#1B1204; font-weight:800; border-color:rgba(255,226,150,.94);
   background:linear-gradient(168deg,#FFE9B4,#E8B44F); box-shadow:0 0 0 1px rgba(255,236,190,.34)}
+.theme-dd-pop button.on .rt-n{background:rgba(27,18,4,.82); color:#FFE9BE}
 @media (max-width:900px){
-  .room-theme{left:6px; top:6px; gap:4px; padding:4px 5px; max-width:calc(100% - 12px); flex-wrap:nowrap}
-  .room-theme>b, .room-theme .rt-t{display:none}
-  .room-theme button{font-size:9px; padding:5px 7px; border-radius:8px; display:inline-flex; align-items:center; gap:3px}
-  .room-theme .rt-n{display:inline; font-size:8px; font-weight:800; opacity:.75}
+  .theme-dd-pop{min-width:178px; padding:5px}
+  .theme-dd-pop button{font-size:10.5px; padding:6px 8px}
 }
 /* ── 🧊 게스트 홀로그램 3안 — 테이블 앞(황금 황소상 좌우) 홀로그램 자리 ──────
    3안 시안의 룩(반투명 시안 발광 + 스캔라인 + 바닥 투사 링 + 홀로그램 명패)을
@@ -676,8 +684,13 @@ body.office-alt #screenBtnM{display:none !important}
   box-shadow:0 12px 26px -12px #000, 0 0 16px -2px rgba(246,205,122,.45); outline:none}
 .hq-return b{font-weight:800}
 body.office-alt .hq-return{display:inline-flex}
+/* 🏛️ 내 회의실 입장 — '내 회사'(내 사무실) 화면에서만 보이는 두 번째 원클릭 버튼.
+   본사 복귀(우상단) · 가구 배치 토글(top:52/42) 아래에 세로로 쌓아 무대를 가리지 않는다
+   (2026-12-01 #34219). */
+body.office-alt .hq-return.hq-meet{display:inline-flex; top:92px; z-index:10}
 @media (max-width:900px){
   .hq-return{right:8px; top:8px; font-size:9.5px; padding:6px 10px}
+  body.office-alt .hq-return.hq-meet{top:80px; right:8px; font-size:9.5px; padding:6px 10px}
 }
 
 /* ── 벽면 소형 순위 전광판 — 카페 디지털 메뉴판처럼 다크 글래스 · 원근 베젤 ── */
