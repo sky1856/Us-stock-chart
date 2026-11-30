@@ -5211,6 +5211,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
   /* ── 3D 홀로그램 대회의실 ─────────────────────────────────────────── */
   var mode = '3d';
+  /* 📅 요일표 — 부팅 시점에 선언한다(예전엔 6차 블록 안에 있어서, 2D 저장 상태로
+     새로고침하면 setMode → renderChat → ck6TodayKr 가 선언 전에 불려 화면이 멈췄다). */
+  var CK6_DOW = ['일', '월', '화', '수', '목', '금', '토'];
   var sceneEl = document.getElementById('scene');
   var stageEl = document.getElementById('stage3d');
   var planeEl = document.getElementById('plane');
@@ -19465,20 +19468,24 @@ body{overscroll-behavior:none; touch-action:manipulation}
      · 새 현금 항: 지분 배당은 SHOP.earn(현금성 수입), 지분 매수는 SHOP.spent(지출).
      ══════════════════════════════════════════════════════════════════════════ */
 
-  /* ── 📅 오늘 날짜 표기 (회의실 헤더 · 회의록 · 채팅 날짜 구분 공용) ───────── */
-  var CK6_DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  /* ── 📅 오늘 날짜 표기 (회의실 헤더 · 회의록 · 채팅 날짜 구분 공용) ─────────
+     · CK6_DOW 는 부팅 시점(var mode 옆)에서 선언한다 — 여기 두면 2D 새로고침에서
+       선언 전 호출로 멈춘다. 혹시 비어 있어도 오늘 날짜 표기가 깨지지 않게 폴백을 둔다. */
+  function ck6Dow() {
+    return (CK6_DOW && CK6_DOW.length === 7) ? CK6_DOW : ['일', '월', '화', '수', '목', '금', '토'];
+  }
   function ck6TodayDot() {
-    var d = new Date();
+    var d = new Date(), DOW = ck6Dow();
     return d.getFullYear() + '. ' + ('0' + (d.getMonth() + 1)).slice(-2) + '. ' + ('0' + d.getDate()).slice(-2)
-      + ' (' + CK6_DOW[d.getDay()] + ')';
+      + ' (' + DOW[d.getDay()] + ')';
   }
   function ck6TodayKr() {
-    var d = new Date();
-    return d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + CK6_DOW[d.getDay()] + '요일';
+    var d = new Date(), DOW = ck6Dow();
+    return d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + DOW[d.getDay()] + '요일';
   }
   function ck6TodayMd() {
-    var d = new Date();
-    return (d.getMonth() + 1) + '/' + d.getDate() + ' (' + CK6_DOW[d.getDay()] + ')';
+    var d = new Date(), DOW = ck6Dow();
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' (' + DOW[d.getDay()] + ')';
   }
   function ck6Ago(k) {
     var d = new Date(); d.setDate(d.getDate() - Math.max(0, hqNum(k)));
