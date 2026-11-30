@@ -22456,14 +22456,18 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var map = MEET_FULL_FIT[m[1]] || MEET_FULL_FIT.m;
     return ASSETS[map[m[2]] || ''] || '';
   }
-  /* 팀원 공용 전신 — 입장 세션 동안 사람마다 고정 */
+  /* 팀원 공용 전신 — 입장 세션 동안 사람마다 고정
+     · 여성은 바지('f') · 스커트('f2') · 미니스커트('f3') 3종 중 입장할 때 하나를 골라 그 세션 내내 유지한다.
+     · 남성은 'm' 한 종. 사람마다 달라서 회의실에 여러 명이 서도 같은 옷이 겹치지 않는다. */
   var MEET_CREW_SEX = {};
   var MEET_CREW_IMG = './assets/crew/';
+  var MEET_F_LOOKS = ['f', 'f2', 'f3'];
   function meetCrewSex(id) {
     var k = 'p:' + String(id || '?');
     if (!MEET_CREW_SEX[k]) {
       var fk = meetCrewFaceKey(id), m = /^([gc])([fm])-/.exec(fk);
       var sex = m ? m[2] : (Math.random() < 0.5 ? 'f' : 'm');
+      if (sex === 'f') sex = MEET_F_LOOKS[Math.floor(Math.random() * MEET_F_LOOKS.length)];
       MEET_CREW_SEX[k] = sex;
     }
     return MEET_CREW_SEX[k];
