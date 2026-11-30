@@ -1156,6 +1156,13 @@
       grid.parentNode.insertBefore(bar, grid);
       SEX_BARS[key] = bar;
     }
+    /* 🗂️ 2026-12-01 전수 점검 — 성별 필터는 **그 그리드의 구역**에 산다.
+       예전에는 bar 에 data-shop-pane 이 없어 탭을 바꿔도 필터 줄이 남아 있었다(회의실 탭에 패션 필터 3줄). */
+    var pane = grid.getAttribute('data-shop-pane');
+    if (pane) {
+      if (bar.getAttribute('data-shop-pane') !== pane) bar.setAttribute('data-shop-pane', pane);
+      if (bar.hidden !== !!grid.hidden) bar.hidden = !!grid.hidden;
+    }
     var html = sexBarInnerHTML(key, base, list);
     if (bar.getAttribute('data-html') !== html) { bar.innerHTML = html; bar.setAttribute('data-html', html); }
   }
