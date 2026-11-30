@@ -9411,6 +9411,8 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   var BANK_LOC = '부산 남구 문현금융로 30 BNK부산은행 본점';
   var BANK_LAT = 35.14567, BANK_LNG = 129.06562;   /* BNK부산은행 본점 좌표(지도 팝업용) */
   var BANK_RUIN = -5000, BANK_RESCUE = 3000;
+  /* 파산 안전망 보험(insRuinShield) 회생 지원금 — 계산·토스트·이력·보장 문구가 모두 이 상수 하나를 쓴다 */
+  var INS_RUIN_PAY = 1500;
   /* 2026-11-29 밸런스 — 예금 하루 +0.15% (예치 한도 $50,000) · 대출 하루 +0.4% */
   /* 2026-11-29 8차 금리 밸런스 — 보통예금 0.02%/일 · 7일 정기 0.035% · 30일 정기 0.05% + 이자소득세 15.4%
      → 모든 안내 문구는 아래 상수에서 동적 생성한다(하드코딩 금지). */
@@ -16786,8 +16788,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     return msgs;
   }
   /* 파산 안전망 — 파산 판정 직전 1회 개입
-     · 🛠️ P1 (2026-11-30) 지원금은 이 상수 하나로만 쓴다 — 계산·토스트·이력·보장 문구가 갈라지지 않게. */
-  var INS_RUIN_PAY = 1500;
+     · 🛠️ P1 (2026-11-30) 지원금은 위 INS_RUIN_PAY 상수 하나로만 쓴다. */
   function insRuinShield() {
     var a = insActiveOf('ruin');
     if (!a) return false;
