@@ -6720,8 +6720,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
       note: s.note || '', crew_stats: s.crew_stats || {} };
   }
   function lbHasRaceMark(rows) {
+    /* 🏁 2026-11-30 — 대회 시작도 표식이다. 새 시즌을 열었는데 고르지 않은 AI 임직원을
+       3개월 시뮬 값으로 순위표에 되살리면 '선택한 참가자만' 규칙이 깨지므로 둘 다 본다. */
     for (var i = 0; i < (rows || []).length; i++) {
-      if (String((rows[i] || {}).note || '').indexOf(RACE_MARK) === 0) return true;
+      var nt = String((rows[i] || {}).note || '');
+      if (nt.indexOf(RACE_MARK) === 0) return true;
+      if (typeof START_MARK === 'string' && nt.indexOf(START_MARK) === 0) return true;
     }
     return false;
   }
