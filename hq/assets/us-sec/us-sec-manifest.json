@@ -1,0 +1,51 @@
+{
+  "generated": "2026-11-30",
+  "brand": "ChoKo QUANT",
+  "tier": "US",
+  "tier_ko": "최고등급 (빨강)",
+  "set": "US tier premium secretaries (3: idol-visual Korean secretaries in miniskirt office suits)",
+  "base_path": "assets/us-sec/",
+  "portraits": [
+    {
+      "id": "us-sec-1",
+      "role_ko": "시티 시크 수석 비서",
+      "label": "City-Chic Chief Secretary",
+      "gender": "F",
+      "face_256": "assets/us-sec/us-sec-1-256.webp",
+      "face_512": "assets/us-sec/us-sec-1-512.webp"
+    },
+    {
+      "id": "us-sec-2",
+      "role_ko": "럭셔리 패밀리오피스 비서",
+      "label": "Luxury Family Office Secretary",
+      "gender": "F",
+      "face_256": "assets/us-sec/us-sec-2-256.webp",
+      "face_512": "assets/us-sec/us-sec-2-512.webp"
+    },
+    {
+      "id": "us-sec-3",
+      "role_ko": "하이엔드 글램 VIP 비서",
+      "label": "High-End Glam VIP Secretary",
+      "gender": "F",
+      "face_256": "assets/us-sec/us-sec-3-256.webp",
+      "face_512": "assets/us-sec/us-sec-3-512.webp"
+    }
+  ],
+  "fullbody": [
+    {
+      "id": "us-sec-1",
+      "standing_dark": "assets/us-sec/us-sec-1-full.webp",
+      "standing_transparent": "assets/us-sec/us-sec-1-full-transparent.webp"
+    },
+    {
+      "id": "us-sec-2",
+      "standing_dark": "assets/us-sec/us-sec-2-full.webp",
+      "standing_transparent": "assets/us-sec/us-sec-2-full-transparent.webp"
+    },
+    {
+      "id": "us-sec-3",
+      "standing_dark": "assets/us-sec/us-sec-3-full.webp",
+      "standing_transparent": "assets/us-sec/us-sec-3-full-transparent.webp"
+    }
+  ]
+}

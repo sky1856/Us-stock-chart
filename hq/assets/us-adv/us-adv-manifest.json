@@ -1,0 +1,38 @@
+{
+  "generated": "2026-11-30",
+  "brand": "ChoKo QUANT",
+  "tier": "US",
+  "tier_ko": "최고등급 (빨강)",
+  "set": "US tier legendary advisors (2: Wall Street macro & trend-trading legends, homage)",
+  "base_path": "assets/us-adv/",
+  "portraits": [
+    {
+      "id": "us-adv-1",
+      "role_ko": "매크로 황제",
+      "label": "Macro Emperor",
+      "gender": "M",
+      "face_256": "assets/us-adv/us-adv-1-256.webp",
+      "face_512": "assets/us-adv/us-adv-1-512.webp"
+    },
+    {
+      "id": "us-adv-2",
+      "role_ko": "추세매매의 전설",
+      "label": "Legend of Trend Trading",
+      "gender": "M",
+      "face_256": "assets/us-adv/us-adv-2-256.webp",
+      "face_512": "assets/us-adv/us-adv-2-512.webp"
+    }
+  ],
+  "fullbody": [
+    {
+      "id": "us-adv-1",
+      "standing_dark": "assets/us-adv/us-adv-1-full.webp",
+      "standing_transparent": "assets/us-adv/us-adv-1-full-transparent.webp"
+    },
+    {
+      "id": "us-adv-2",
+      "standing_dark": "assets/us-adv/us-adv-2-full.webp",
+      "standing_transparent": "assets/us-adv/us-adv-2-full-transparent.webp"
+    }
+  ]
+}

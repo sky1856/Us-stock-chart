@@ -4516,7 +4516,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     <div class="hq-h">
       <span class="em" aria-hidden="true">🛍️</span>
       <b id="shopTitle">초코퀀트 상점</b>
-      <em>의상·액세서리·세트 · 사무실 · AI 팀원 · 교본 · 가구 · 선물 12종 · 비서 30명 · 고문 26명 · 비서몰 19종 · 대표/게스트 아이템</em>
+      <em>의상·액세서리·세트 · 사무실 · AI 팀원 · 교본 · 가구 · 선물 12종 · 비서 33명 · 고문 28명 · 비서몰 19종 · 대표/게스트 아이템</em>
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button>
     </div>
     <div class="hq-body">
@@ -4587,10 +4587,10 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <div class="hq-sec" id="sh-gift">🎁 선물 코너 12종 <em>취향에 맞으면 친분도·충성도 보너스 · PB ☕📚🌿</em></div>
       <div class="gift-wrap" data-gift-shop></div>
 
-      <div class="hq-sec" id="sh-sec">💼 전담 AI 비서 30명 <em>일반 16명(B·A·S) + 🌟 전설 스페셜 8명(SS) + 스페셜 6명(SS) · 회사당 1명</em></div>
+      <div class="hq-sec" id="sh-sec">💼 전담 AI 비서 33명 <em>B 6 · A 6 · S 12 · SS 6 · <b style="color:#FF8A8A">US 3</b> (B→A→S→SS→US 등급순) · 회사당 1명</em></div>
       <div data-sec-shop></div>
 
-      <div class="hq-sec" id="sh-adv">🎯 최고경력 전략 고문 26명 <em>B 5 · A 5 · S 11 · SS 5 (레전드 10명 중 SS 5) · 고가 영입 · 사무실 정원별</em></div>
+      <div class="hq-sec" id="sh-adv">🎯 최고경력 전략 고문 28명 <em>B 5 · A 5 · S 10 · SS 5 · <b style="color:#FF8A8A">US 3</b> (레전드 13명) · 고가 영입 · 사무실 정원별</em></div>
       <div data-adv-shop></div>
 
       <div class="hq-sec" id="sh-xp">📗 경험치 책 3종 <em>구매 후 내 캐릭터 또는 AI 팀원 1명에게 즉시 적립</em></div>
@@ -17499,7 +17499,20 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       say: '조용한 밤에 큰 손실이 옵니다. 제가 밤을 지키겠습니다.' },
     { id: 's2m3', nm: '노윤재', role: '🌟 전설 · 금테 안경 지적 비서', sex: 'm', pers: '지적 · 온기', taste: '📚 책,🍵 차,🪴 식물',
       abil: '리서치·보고서 +20%', price: 43200, pay: 114, grade: 'SS', sp: 1, legend: 1, img: 'sec-style2/sec-style2-m3', buff: { profit: 4.0, loyal: 11 },
-      say: '한 장으로 정리했습니다. 근거는 뒤에 붙여 두었습니다.' }
+      say: '한 장으로 정리했습니다. 근거는 뒤에 붙여 두었습니다.' },
+    /* ── 🔴 US 최고등급 비서 3인 (2026-11-30 · B→A→S→SS→US 5단계의 정점) ──
+       · 전용 실사(assets/us-sec/) — 얼굴 256/512 · 전신 누끼(-full-transparent, 높이 768 고정·폭 가변) · 확대(-full)
+       · 규격: SS 정점(43,200 · 114 · 4.0 · 12) 대비 +15~25% — 49,700~54,000 · 120~142 · 4.6~5.0 · 12~16
+       · 해금 = 🏢 회사 설립 + 🌇 오션뷰 스카이 라운지($3,000) 이상 사무실 · 회사당 1명 */
+    { id: 'us-sec-1', nm: '서유진', role: '시티 시크 수석 비서', sex: 'f', pers: '도회 · 냉정', taste: '☕ 커피,⌚ 시계,📚 책',
+      abil: '문서·일정 +21%', price: 49700, pay: 120, grade: 'US', sp: 1, buff: { profit: 4.6, loyal: 12 },
+      say: '회장님, 오늘 결정하실 것은 셋입니다. 나머지는 제가 이미 정리해 두었습니다.' },
+    { id: 'us-sec-2', nm: '하윤설', role: '럭셔리 패밀리오피스 비서', sex: 'f', pers: '정밀 · 온기', taste: '🥂 샴페인,🪴 식물,✈️ 여행',
+      abil: '자산배분·총괄 +22%', price: 51800, pay: 128, grade: 'US', sp: 1, buff: { profit: 4.8, loyal: 14 },
+      say: '패밀리오피스 3대에 걸친 배분표를 준비했습니다. 오늘은 순서만 정해 주십시오.' },
+    { id: 'us-sec-3', nm: '고은채', role: '하이엔드 글램 VIP 비서', sex: 'f', pers: '우아 · 결단', taste: '🕯️ 향초,💎 주얼리,📚 책',
+      abil: '의전·협상 +23%', price: 54000, pay: 142, grade: 'US', sp: 1, buff: { profit: 5.0, loyal: 16 },
+      say: '오늘 오시는 손님은 제가 직접 모십니다. 회장님은 마지막 한마디만 하시면 됩니다.' }
   ];
   function secInfo(id) { for (var i = 0; i < SEC.length; i++) if (SEC[i].id === id) return SEC[i]; return null; }
   /* 🏢 그 사람이 회사를 세웠는지 — 비서·고문·지분은 '회사 설립 = 대표'만 가질 수 있다.
@@ -17532,9 +17545,11 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function isStyId(id) { return /^st[0-9]+$/.test(String(id || '')); }
   function isSty2Id(id) { return /^s2[a-z0-9]+$/.test(String(id || '')); }
   /* 비서 1명의 실사 베이스 경로 — 전용 폴더(s.img) → 시크 → 스페셜 → 일반 순 */
+  function isUsSecId(id) { return /^us-sec-/.test(String(id || '')); }
   function secImgBase(id) {
     var s = secInfo(id);
     if (s && s.img) return './assets/' + s.img + '-';
+    if (isUsSecId(id)) return './assets/us-sec/' + String(id) + '-';   /* 🔴 US 비서 전용 실사 */
     if (isStyId(id)) return SEC_STYLE_IMG + 'sec-style-s' + String(id).slice(2) + '-';
     if (isSpId(id)) return CK5_IMG.sec + 'sp-sec-' + String(id).slice(2) + '-';
     return SEC_IMG + 'sec-' + id + '-';
@@ -17570,7 +17585,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function secHire(id, conf) {
     var s = secInfo(id);
     if (!s) return;
-    if (isSSgrade(s) && !spSecUnlock()) { hqToast('🌟 SS급 전담 비서는 ' + spUnlockText() + ' 후 해금됩니다', 'warn'); return; }
+    if (isUSgrade(s) && !usUnlock()) { hqToast('🔴 US급 전담 비서는 ' + spUnlockText() + ' (회사 설립 후)', 'warn'); return; }
     if (!hqCan('sec')) { hqToast('💼 회사를 설립한 대표만 전담 비서를 고용할 수 있습니다', 'warn'); return; }
     var cur = mySec();
     var cost = adminMode() ? 0 : s.price, bal = shopBalance();
@@ -17665,7 +17680,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     if (!s) {
       host.innerHTML = '<div class="adv-none" style="position:static;padding:22px 14px;border:1px dashed rgba(150,200,255,.3);border-radius:12px">'
         + '<b style="color:#EAF6FF;font-size:13px">💼 아직 전담 비서가 없습니다</b>'
-        + '<span>상점의 💼 전담 AI 비서 30명 중 한 명을 고용하면 이 방에서 1:1로 지시·보고를 받습니다.</span>'
+        + '<span>상점의 💼 전담 AI 비서 33명 중 한 명을 고용하면 이 방에서 1:1로 지시·보고를 받습니다.</span>'
         + '<button type="button" class="quote-b" style="border:none;background:none;padding:0" data-room-open="shop"><span class="sec-upc" style="border:none;background:none;padding:0"><button type="button" class="vip-back" data-room-open="shop">🛍️ 상점에서 비서 고용</button></span></button></div>';
       var t0 = document.getElementById('secSub'); if (t0) t0.textContent = '전담 AI 비서 · 미고용';
       return;
@@ -17799,7 +17814,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     /* ── 🌟 스페셜 레전드 고문 10인 (SS) — 워런 버핏 ~ 벤저민 그레이엄 스타일 오마주
        · 실존 인물의 이름·상표는 쓰지 않은 오마주 캐릭터(clean) · 정원과 별도 SS 자리
        · 고유 버프 profit(복리) / def(방어 — 은행 대출금리 감면) / loyal(충성) */
-    { id: 'sp1', nm: '워런 오크하트', role: '오마하의 가치 현인', field: '가치·복리', buff: { profit: 8.0, loyal: 4, def: 3 }, pers: '느긋 · 통찰', taste: '🍵 차,📚 책,🍰 디저트', price: 72000, grade: 'S', sp: 1, say: '가격은 당신이 지불하는 것이고, 가치는 당신이 얻는 것입니다.' },
+    { id: 'sp1', nm: '워런 오크하트', role: '오마하의 가치 현인', field: '가치·복리', buff: { profit: 11.0, loyal: 6, def: 4 }, pers: '느긋 · 통찰', taste: '🍵 차,📚 책,🍰 디저트', price: 84000, grade: 'US', sp: 1, say: '가격은 당신이 지불하는 것이고, 가치는 당신이 얻는 것입니다.' },
     { id: 'sp2', nm: '피터 린치우드', role: '텐배거 성장주 마스터', field: '성장주', buff: { profit: 9.0, loyal: 5, def: 5 }, pers: '유쾌 · 탐구', taste: '☕ 커피,📚 책,🏃 러닝', price: 80000, grade: 'SS', sp: 1, say: '아는 것에 투자하십시오. 주방에서 보는 브랜드가 답일 때가 많습니다.' },
     { id: 'sp3', nm: '레이 몬테로', role: '올웨더 매크로 거장', field: '매크로', buff: { profit: 6.0, loyal: 3, def: 3 }, pers: '원칙 · 냉정', taste: '🍵 차,🕯️ 향초,📚 책', price: 62000, grade: 'S', sp: 1, say: '어떤 계절이 와도 무너지지 않는 배분이 복리의 시작입니다.' },
     { id: 'sp4', nm: '사이먼 메드록', role: '수리 퀀트의 제왕', field: '퀀트', buff: { profit: 9.0, loyal: 5, def: 5 }, pers: '과묵 · 정밀', taste: '⌨️ 키보드,☕ 커피,🎧 음악', price: 84000, grade: 'SS', sp: 1, say: '감정은 노이즈입니다. 신호만 남기면 됩니다.' },
@@ -17808,7 +17823,13 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     { id: 'sp7', nm: '폴 튜더슨', role: '추세 피라미딩 전설', field: '추세·스윙', buff: { profit: 9.0, loyal: 5, def: 6 }, pers: '과감 · 규율', taste: '🏃 러닝,⌚ 시계,☕ 커피', price: 86000, grade: 'SS', sp: 1, say: '추세는 친구입니다. 다만 손절은 더 좋은 친구입니다.' },
     { id: 'sp8', nm: '조지 소렐', role: '글로벌 매크로 승부사', field: '글로벌 매크로', buff: { profit: 8.0, loyal: 3, def: 2 }, pers: '냉철 · 승부', taste: '🥂 샴페인,✈️ 여행,📚 책', price: 75000, grade: 'S', sp: 1, say: '틀렸을 때 빨리 아는 것이 맞았을 때보다 큰 자산입니다.' },
     { id: 'sp9', nm: '윌 애크랜드', role: '유동성 집중 베팅 천재', field: '집중 투자', buff: { profit: 9.0, loyal: 6, def: 6 }, pers: '직관 · 밀어붙임', taste: '☕ 커피,⌚ 시계,🏃 러닝', price: 88000, grade: 'SS', sp: 1, say: '확신이 설 때만, 그러나 확신이 서면 크게.' },
-    { id: 'sp10', nm: '벤자민 그레이브스', role: '안전마진 가치투자의 아버지', field: '안전마진', buff: { profit: 5.0, loyal: 4, def: 4 }, pers: '신중 · 원칙', taste: '📚 책,🍵 차,🖋️ 만년필', price: 60000, grade: 'S', sp: 1, say: '안전마진은 겁쟁이의 방패가 아니라 현인의 계산입니다.' }
+    { id: 'sp10', nm: '벤자민 그레이브스', role: '안전마진 가치투자의 아버지', field: '안전마진', buff: { profit: 5.0, loyal: 4, def: 4 }, pers: '신중 · 원칙', taste: '📚 책,🍵 차,🖋️ 만년필', price: 60000, grade: 'S', sp: 1, say: '안전마진은 겁쟁이의 방패가 아니라 현인의 계산입니다.' },
+    /* ── 🔴 US 최고등급 레전드 고문 2인 신규 (2026-11-30) — 실존 인물 이름·상표는 쓰지 않은 오마주(clean)
+       · 전용 실사(assets/us-adv/) — 256/512 · 전신 누끼(높이 768 고정) · 확대(-full)
+       · 규격: SS 정점(92,000 · 10.0 · 6) 대비 +15~25% — 104,000~110,000 · 11.5~12.0 · 7~8
+       · 해금 = 🌇 오션뷰 스카이 라운지 이상 · 레전드 자리(정원과 별도) 사용 */
+    { id: 'us-adv-1', nm: '스탠리 밀러드', role: '매크로 황제', field: '글로벌 매크로', buff: { profit: 12.0, loyal: 7, def: 6 }, pers: '냉철 · 승부', taste: '🥂 샴페인,⌚ 시계,📈 차트', price: 110000, grade: 'US', sp: 1, say: '금리가 방향을 정하면, 나머지는 전부 결과일 뿐입니다.' },
+    { id: 'us-adv-2', nm: '제시 리버턴', role: '추세매매의 전설', field: '추세·모멘텀', buff: { profit: 11.5, loyal: 8, def: 5 }, pers: '과감 · 규율', taste: '🏃 러닝,☕ 커피,⌚ 시계', price: 104000, grade: 'US', sp: 1, say: '추세가 끝날 때까지는 추세 편에 서십시오. 손절은 그 전에 하시고요.' }
   ];
   function advInfo(id) { for (var i = 0; i < ADV.length; i++) if (ADV[i].id === id) return ADV[i]; return null; }
   function advState() {
@@ -17989,18 +18010,21 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   var ADV_IMG = './assets/adv/';
   /* 🌟 5차 — 스페셜(SS)은 sp-adv/sp-sec 실사 누끼를 쓴다 (id 'sp1' → sp-adv-1-…webp) */
   function isSpId(id) { return /^sp/.test(String(id || '')); }
+  function isUsAdvId(id) { return /^us-adv-/.test(String(id || '')); }
   function advFace(id) {
+    if (isUsAdvId(id)) return './assets/us-adv/' + String(id) + '-512.webp';      /* 🔴 US 고문 전용 실사 */
     if (isSpId(id)) return CK5_IMG.adv + 'sp-adv-' + String(id).slice(2) + '-512.webp';
     return ADV_IMG + 'adv-' + id + '-512.webp';
   }
   function advFull(id) {
+    if (isUsAdvId(id)) return './assets/us-adv/' + String(id) + '-full-transparent.webp';
     if (isSpId(id)) return CK5_IMG.adv + 'sp-adv-' + String(id).slice(2) + '-full-transparent.webp';
     return ADV_IMG + 'adv-' + id + '-full-transparent.webp';
   }
   function advHire(id, conf) {
     var a = advInfo(id);
     if (!a) return;
-    if (isSSgrade(a) && !spAdvUnlock()) { hqToast('🌟 SS급 전략 고문은 ' + spUnlockText() + ' (또는 총순자산 $120,000) 후 해금됩니다', 'warn'); return; }
+    if (isUSgrade(a) && !usUnlock()) { hqToast('🔴 US급 전략 고문은 ' + spUnlockText() + ' (회사 설립 후)', 'warn'); return; }
     if (!hqCan('adv')) { hqToast('🎯 회사를 설립한 대표만 전략 고문을 영입할 수 있습니다', 'warn'); return; }
     if (advState().list.indexOf(id) >= 0) { hqToast('🎯 이미 모신 고문입니다', 'warn'); return; }
     if (a.sp) {
@@ -18040,7 +18064,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   }
   function advBuffText(a) {
     var out = [];
-    if (a.buff.profit) out.push((a.grade === 'SS' ? '복리 ' : '수익 ') + '+' + a.buff.profit + '%');
+    if (a.buff.profit) out.push(((a.grade === 'SS' || a.grade === 'US') ? '복리 ' : '수익 ') + '+' + a.buff.profit + '%');
     if (a.buff.def) out.push('방어 +' + a.buff.def + '%');
     if (a.buff.loyal) out.push('충성 +' + a.buff.loyal + '%');
     return out.join(' · ');
@@ -18248,7 +18272,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function advBuffList(a) {
     if (!a) return '없음';
     var out = [];
-    if (a.buff.profit) out.push((a.grade === 'SS' ? '복리 +' : '수익 +') + a.buff.profit + '%');
+    if (a.buff.profit) out.push(((a.grade === 'SS' || a.grade === 'US') ? '복리 +' : '수익 +') + a.buff.profit + '%');
     if (a.buff.def) out.push('방어 +' + a.buff.def + '%');
     if (a.buff.loyal) out.push('충성 +' + a.buff.loyal + '%');
     return out.join(', ') || '없음';
@@ -18420,13 +18444,13 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   /* ══ 상점 섹션 (선물 · 비서 16 · 고문 16) ═════════════════════════════════ */
   function secShopHTML() {
     var st = secState(), cur = mySec();
-    return '<div class="ins-act" style="margin-bottom:6px"><b>💼 전담 AI 비서 30명</b> <em>B 6 · A 6 · S 12 · SS 6 — 전설·스페셜은 최정예 SS 6명 · 준정예 S 8명 · 회사당 1명</em>'
+    return '<div class="ins-act" style="margin-bottom:6px"><b>💼 전담 AI 비서 ' + SEC.length + '명</b> <em>' + gradeCountText(SEC, secGrade) + ' — B→A→S→SS→US 등급순 · 🔴 US는 스카이 라운지 이상 · 회사당 1명</em>'
       + (cur ? '<span class="ins-tag">현재 ' + esc(cur.nm) + '</span>' : '') + '</div>'
       + gradeLegendHTML()
-      + '<div class="hstaff-grid">' + SEC.map(function (s) {
+      + '<div class="hstaff-grid">' + staffSort(SEC, secGrade).map(function (s) {
         var own = st.emp === s.id;
-        var lock = isSSgrade(s) && !spSecUnlock();   /* 9차 — SS만 잠금 · B/A/S는 설립만으로 열린다 */
-        return '<div class="hstaff-c' + (own ? ' own' : '') + (s.sp ? ' sp' : '') + (secGrade(s) === 'S' ? ' gS' : (secGrade(s) === 'A' ? ' gA' : '')) + '">'
+        var lock = isUSgrade(s) && !usUnlock();   /* US만 잠금 · B/A/S/SS는 설립만으로 열린다 */
+        return '<div class="hstaff-c' + (own ? ' own' : '') + (s.sp ? ' sp' : '') + (secGrade(s) === 'S' ? ' gS' : (secGrade(s) === 'A' ? ' gA' : (secGrade(s) === 'US' ? ' gUS' : ''))) + '">'
           + '<div class="hs-top"><span class="hs-ph" data-ck5zoom="sec:' + s.id + '" role="button" tabindex="0" title="' + escAttr(s.nm) + ' 전신 사진 · 등급 · 상세 보기"><img alt="' + esc(s.nm) + '" loading="lazy" src="' + secFace(s.id) + '"></span>'
           + '<span class="hs-nm"><b>' + esc(s.nm) + ' ' + gradeBadge(secGrade(s)) + '</b><span>' + esc(s.role) + '</span></span></div>'
           + '<i>🎀 ' + esc(s.taste) + '</i><i>' + esc(s.pers) + ' · ' + esc(s.abil) + '</i>'
@@ -18440,12 +18464,12 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   }
   function advShopHTML() {
     var o = advState();
-    return '<div class="ins-act" style="margin-bottom:6px"><b>🎯 최고경력 전략 고문 26명</b> <em>B 5 · A 5 · S 11 · SS 5 — 레전드 10명 중 최정예 SS 5명 · 정원 ' + advHired().filter(function (x) { return !x.sp; }).length + '/' + advCap() + '명 · 레전드 ' + spAdvHired().length + '/' + spAdvSlots() + '명</em></div>'
+    return '<div class="ins-act" style="margin-bottom:6px"><b>🎯 최고경력 전략 고문 ' + ADV.length + '명</b> <em>' + gradeCountText(ADV, advGrade) + ' — B→A→S→SS→US 등급순 · 🔴 US는 스카이 라운지 이상 · 정원 ' + advHired().filter(function (x) { return !x.sp; }).length + '/' + advCap() + '명 · 레전드 ' + spAdvHired().length + '/' + spAdvSlots() + '명</em></div>'
       + gradeLegendHTML()
-      + '<div class="hstaff-grid">' + ADV.map(function (a) {
+      + '<div class="hstaff-grid">' + staffSort(ADV, advGrade).map(function (a) {
         var own = o.list.indexOf(a.id) >= 0;
-        var lock = isSSgrade(a) && !spAdvUnlock();   /* 9차 — SS만 잠금 */
-        return '<div class="hstaff-c' + (own ? ' own' : '') + (a.sp ? ' sp' : '') + (advGrade(a) === 'S' ? ' gS' : (advGrade(a) === 'A' ? ' gA' : '')) + '">'
+        var lock = isUSgrade(a) && !usUnlock();   /* US만 잠금 */
+        return '<div class="hstaff-c' + (own ? ' own' : '') + (a.sp ? ' sp' : '') + (advGrade(a) === 'S' ? ' gS' : (advGrade(a) === 'A' ? ' gA' : (advGrade(a) === 'US' ? ' gUS' : ''))) + '">'
           + '<div class="hs-top"><span class="hs-ph" data-ck5zoom="adv:' + a.id + '" role="button" tabindex="0" title="' + escAttr(a.nm) + ' 전신 사진 · 등급 · 상세 보기"><img alt="' + esc(a.nm) + '" loading="lazy" src="' + advFace(a.id) + '"></span>'
           + '<span class="hs-nm"><b>' + esc(a.nm) + ' ' + gradeBadge(advGrade(a)) + '</b><span>' + esc(a.role) + '</span></span></div>'
           + '<i>🎀 ' + esc(a.taste) + '</i><i>' + esc(a.field) + ' · ' + esc(a.pers) + '</i>'
@@ -19680,6 +19704,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   /* ── 🖼️ 얼굴 클릭 → 전신 실사 확대 + 등급·상세 (상점 · 비서실 · 전략실 · 전시장) ── */
   function secFullDark(id) { return secImgBase(id) + 'full.webp'; }   /* 클릭 확대 — 어두운 배경 전신 */
   function advFullDark(id) {
+    if (isUsAdvId(id)) return './assets/us-adv/' + String(id) + '-full.webp';
     if (isSpId(id)) return CK5_IMG.adv + 'sp-adv-' + String(id).slice(2) + '-full.webp';
     return ADV_IMG + 'adv-' + id + '-full.webp';
   }
@@ -20381,26 +20406,50 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       + '</div>';
   }
 
-  /* ══ ④ 🏅 등급제 — 일반 비서 16 · 일반 고문 16 = B/A/S, 스페셜 = SS ═════════ */
+  /* ══ ④ 🏅 등급제 — B → A → S → SS → US(빨강 최고등급, 2026-11-30 신설) ═════════ */
   function secGrade(s) { return s && s.grade ? s.grade : (hqNum(s && s.price) >= 9000 ? 'S' : (hqNum(s && s.price) >= 7000 ? 'A' : 'B')); }
   function advGrade(a) { return a && a.grade ? a.grade : (hqNum(a && a.price) >= 23000 ? 'S' : (hqNum(a && a.price) >= 20000 ? 'A' : 'B')); }
   function gradeBadge(g) { var k = String(g || 'B'); return '<span class="g5 g5-' + k + '">' + k + '급</span>'; }
+  /* 🔴 2026-11-30 — 등급 5단계 B → A → S → SS → US (US = 빨강 최고등급) */
+  var GRADE_ORDER = { B: 0, A: 1, S: 2, SS: 3, US: 4 };
+  function gradeRank(g) { var r = GRADE_ORDER[String(g || 'B')]; return r == null ? 0 : r; }
+  /* 상점 정렬 — 등급 오름차순(B→A→S→SS→US), 같은 등급 안에서는 가격 오름차순 */
+  function staffSort(arr, gf) {
+    return arr.map(function (x, i) { return { x: x, i: i }; }).sort(function (a, b) {
+      var d = gradeRank(gf(a.x)) - gradeRank(gf(b.x));
+      if (d) return d;
+      var p = hqNum(a.x.price) - hqNum(b.x.price);
+      if (p) return p;
+      return a.i - b.i;
+    }).map(function (o) { return o.x; });
+  }
+  function gradeCountText(arr, gf) {
+    var m = {}, order = ['B', 'A', 'S', 'SS', 'US'];
+    arr.forEach(function (x) { var g = String(gf(x) || 'B'); m[g] = (m[g] || 0) + 1; });
+    return order.filter(function (g) { return m[g]; }).map(function (g) { return g + ' ' + m[g]; }).join(' · ');
+  }
   function gradeLegendHTML() {
     return '<div class="g5-legend"><span>' + gradeBadge('B') + '기본</span><span>' + gradeBadge('A') + '중급</span>'
       + '<span>' + gradeBadge('S') + '최상급</span><span>' + gradeBadge('SS') + '스페셜(전설)</span>'
+      + '<span>' + gradeBadge('US') + '최고(빨강)</span>'
       + '<span>· 고용가·급여·능력치가 등급대로 차등됩니다</span></div>';
   }
-  function spSecUnlock() { return !!SHOP.company && (adminMode() || myOfficeGrade() >= OFFICE_GRADE.wall); }
+  /* 🔓 2026-11-30 — SS 이하는 회사 설립만으로 해금, **US만 스카이 라운지($3,000) 이상** */
+  function spSecUnlock() { return !!SHOP.company; }
   function spAdvHired() { return advHired().filter(function (x) { return x.sp; }); }
   function spAdvSlots() {
     /* 🌟 레전드 고문은 사무실 정원과 별도 — 기본 1명 · 월가(2)+ 사이버 2명 · 스위스 살롱 3명 */
     var g = myOfficeGrade();
     return g >= OFFICE_GRADE.salon ? 3 : (g >= OFFICE_GRADE.cyber ? 2 : 1);
   }
-  function spAdvUnlock() { return !!SHOP.company && (adminMode() || myOfficeGrade() >= OFFICE_GRADE.wall || hqTotalNet() >= 120000); }
-  /* 🔓 9차 — 등급별 해금 통일: B·A·S는 '회사 설립'만 · SS(레전드)만 '회사 설립 + 월가 플로어' */
+  function spAdvUnlock() { return !!SHOP.company; }
+  /* 🔓 2026-11-30 — 해금 규칙 개편 (#27913 · #27929)
+     · B · A · S · SS = 회사 설립(단칸방) 후 바로 고용 가능 (기존 SS의 월가 플로어 잠금 해제)
+     · 🔴 US(비서 3 + 고문 3)만 🌇 오션뷰 스카이 라운지($3,000) 이상 사무실에서 해금 */
   function isSSgrade(x) { return String((x && x.grade) || '') === 'SS'; }
-  function spUnlockText() { return '🏢 회사 설립 + 🏙️ 월가 플로어 이상 사무실'; }
+  function isUSgrade(x) { return String((x && x.grade) || '') === 'US'; }
+  function usUnlock() { return !!SHOP.company && (adminMode() || myOfficeGrade() >= OFFICE_GRADE.sky); }
+  function spUnlockText() { return '🌇 스카이 라운지 이상에서 해금'; }
 
   /* ══ ⑤ 🛍️ 비서 전용 몰 · ⑥ 👑 대표 / 🧳 게스트 아이템 ════════════════════ */
   var SEC_MALL = [
@@ -24572,7 +24621,11 @@ html.is-m .fit-worn img{max-height:40vh}
 .g5{display:inline-flex;align-items:center;gap:2px;font-size:8.6px;font-weight:900;letter-spacing:.02em;border-radius:999px;
   padding:1px 6px;border:1px solid transparent;white-space:nowrap;vertical-align:middle}
 .g5-B{color:#BBD2E6;background:rgba(120,160,200,.16);border-color:rgba(146,190,255,.3)}
-.g5-A{color:#9FE6FF;background:rgba(80,200,255,.16);border-color:rgba(120,220,255,.45)}
+.g5-A{color:#F2F7FF;background:linear-gradient(180deg,#3B82F6,#2563EB 60%,#1D4ED8);border-color:#93C5FD;
+  box-shadow:0 0 10px -3px rgba(59,130,246,.9);text-shadow:0 1px 1px rgba(6,20,60,.5)}
+/* 🔴 US = 최고등급 (빨강/크림슨) */
+.g5-US{color:#FFF5F5;background:linear-gradient(180deg,#EF4444,#DC2626 55%,#B91C1C);border-color:#FCA5A5;
+  box-shadow:0 0 12px -2px rgba(239,68,68,.95);text-shadow:0 1px 1px rgba(80,0,0,.6)}
 .g5-S{color:#F3ECFF;background:linear-gradient(180deg,#7C4DFF,#5B2BD6);border-color:#C9AEFF;box-shadow:0 0 9px -2px rgba(150,105,255,.85);text-shadow:0 1px 1px rgba(28,0,70,.6)}
 .g5-SS{color:#0B0F1A;background:linear-gradient(180deg,#FFE9A8,#FFC45E 55%,#F2A93B);border-color:#FFE7A6;
   box-shadow:0 0 11px -2px rgba(255,201,110,.9);text-shadow:0 1px 0 rgba(255,255,255,.35)}
@@ -24706,9 +24759,9 @@ html.is-m .fit-worn img{max-height:40vh}
 .hstaff-c.sp .hs-buff{color:#FFD98A}
 .hstaff-c.sp button{background:linear-gradient(180deg,#FFE9A8,#FFC45E);color:#1A1200}
 /* 🟦 9차 — A급 = 은은한 딥 블루 (B 네이비 → A 블루 → S 퍼플 → SS 골드 4단계) */
-.hstaff-c.gA{border-color:rgba(120,182,255,.46);
-  background:linear-gradient(178deg,rgba(24,62,116,.62),rgba(16,38,72,.86) 58%,rgba(11,24,44,.92));
-  box-shadow:inset 0 0 0 1px rgba(96,164,255,.1),0 7px 18px -14px rgba(64,140,255,.85)}
+.hstaff-c.gA{border-color:rgba(96,165,250,.8);
+  background:linear-gradient(178deg,rgba(30,64,175,.62),rgba(23,52,140,.87) 58%,rgba(10,22,52,.94));
+  box-shadow:inset 0 0 0 1px rgba(120,170,255,.14),0 8px 20px -14px rgba(59,130,246,.95)}
 .hstaff-c.gA .hs-nm b{color:#EAF4FF}
 .hstaff-c.gA .hs-nm > span{color:#A9C6E8}
 .hstaff-c.gA i{color:#9FB6D0}
@@ -24727,6 +24780,17 @@ html.is-m .fit-worn img{max-height:40vh}
 .hstaff-c.gS .hs-buff{color:#C6EFD9}
 .hstaff-c.gS button{background:linear-gradient(180deg,#BCA4FF,#7C5BE0);color:#120720}
 .hstaff-c.gS button[disabled]{background:#3A3358;color:#9A92B8}
+/* 🔴 US 최고등급 카드 — 은은한 레드 바탕 + 크림슨 테두리 (SS 골드보다 위) */
+.hstaff-c.gUS{border-color:rgba(248,113,113,.8);
+  background:linear-gradient(178deg,rgba(122,26,34,.66),rgba(66,16,24,.88) 58%,rgba(28,9,15,.95));
+  box-shadow:inset 0 0 0 1px rgba(255,120,120,.15),0 8px 20px -14px rgba(239,68,68,.95)}
+.hstaff-c.gUS .hs-nm b{color:#FFE9E9}
+.hstaff-c.gUS .hs-nm > span{color:#F0B9BD}
+.hstaff-c.gUS i{color:#D9A9AE}
+.hstaff-c.gUS .hs-buff{color:#FFC9A8}
+.hstaff-c.gUS button{background:linear-gradient(180deg,#FF9A9A,#DC2626);color:#2A0507}
+.hstaff-c.gUS button[disabled]{background:#4A2A2E;color:#C99AA0}
+.hstaff-c.gUS.own{border-color:rgba(120,255,190,.62)}
 .hstaff-c.sp.gS{border-color:rgba(196,166,255,.62);
   background:linear-gradient(178deg,rgba(90,64,164,.82),rgba(44,34,86,.9) 58%,rgba(26,24,54,.95))}
 .hstaff-c.sp.gS .hs-nm b{color:#F1E8FF}
