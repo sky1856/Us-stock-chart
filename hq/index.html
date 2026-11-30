@@ -2738,6 +2738,12 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
 /* 🛠️ P0-10 — 상점 맨 위 창업 카드 (미창업 게스트가 바로 보는 회사명 입력 + 창업 버튼) */
 .shop-co{margin:8px 0 4px; padding:10px 11px; border-radius:13px; flex-direction:column; align-items:stretch; gap:7px;
   background:linear-gradient(180deg,rgba(246,205,122,.12),rgba(246,205,122,.03)); border:1px solid rgba(246,205,122,.35)}
+/* 📱 2026-11-30 — 390px·360px 에서 '창업 $3,000' 버튼이 오른쪽에서 잘리지 않게.
+   .co-row 가 자기 최소폭(input 기본 20자 ≈ 281px)을 버티면 행 자체가 49px 넘쳤다.
+   → 행에 min-width:0 · 입력칸은 flex:1 1 0 으로 줄어들게, 버튼이 한 줄에 안 들어가면 다음 줄로(tidy wrap). */
+.shop-co .co-row{min-width:0; flex-wrap:wrap}
+.shop-co .co-i{flex:1 1 120px; min-width:0; width:auto}
+.shop-co .co-b{flex:0 0 auto; max-width:100%}
 .shold{display:none}
 .adm-panel{margin-top:12px; border-radius:11px; border:1px dashed rgba(246,205,122,.34); background:rgba(12,18,28,.6)}
 .adm-panel summary{cursor:pointer; padding:8px 10px; font-size:11px; font-weight:800; color:#FFE2AE; list-style:none}
@@ -2968,6 +2974,41 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
   .shop-me{flex-direction:column; align-items:stretch; gap:9px}
   .shop-me-prev{width:100%; max-width:none; flex:none}
   .shop-me-who{order:3}
+}
+/* 🔒 2026-11-30 회장님 지시 — 의상·액세서리·세트를 스크롤하는 동안 HOLO FIT-ON 이 화면 위에 붙어 따라온다.
+   · .shop-fitwrap = 그 세 구역을 감싸는 울타리 — sticky 는 이 울타리 끝(세트 마지막 줄)에서 풀린다.
+   · .shop-pin    = position:sticky; top:0; z-index:8 인 0px 띠. 높이 0 + 음수 마진이라 레이아웃을 한 픽셀도 밀지 않고,
+                    큰 단상이 위로 지나갔을 때만 .on 이 붙어 컴팩트 바(130px)가 미끄러져 내려온다. */
+.shop-fitwrap{display:flex; flex-direction:column; gap:8px; min-width:0}
+.shop-pin{position:sticky; top:0; z-index:8; height:0; margin:-8px 0 0; pointer-events:none}
+.shop-pin.on{pointer-events:auto}
+.shop-pin-bar{position:relative; display:flex; align-items:center; gap:9px; padding:6px 7px; min-height:130px;
+  border-radius:0 0 14px 14px; border:1px solid rgba(169,139,255,.46); border-top:0;
+  background:linear-gradient(118deg, rgba(30,22,52,.995), rgba(8,15,26,.995));
+  box-shadow:0 20px 38px -24px #000, inset 0 1px 0 rgba(255,255,255,.06);
+  opacity:0; transform:translateY(-16px) scale(.98); transform-origin:top center;
+  transition:opacity .2s ease, transform .22s cubic-bezier(.2,.9,.3,1)}
+.shop-pin.on .shop-pin-bar{opacity:1; transform:none}
+.shop-pin-prev{flex:0 0 118px; width:118px; height:118px; border-radius:11px; overflow:hidden; cursor:zoom-in;
+  border:1px solid rgba(120,200,255,.32); background:#04080f}
+.shop-pin-prev .holo-stage{width:100%; height:100%; aspect-ratio:auto; border-radius:11px; box-shadow:none}
+.shop-pin-prev .holo-stage .hs-figure{height:96%; bottom:2%; left:50%; animation:none}
+.shop-pin-prev .holo-stage .hs-glow{bottom:2%; height:92%; left:50%; width:56%}
+.shop-pin-prev .hs-tag{font-size:6.4px; padding:1px 5px; left:5px; bottom:4px; border-radius:6px}
+.shop-pin-prev .hs-plate{display:none}
+.shop-pin-who{flex:1 1 auto; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding-right:2px}
+.shop-pin-who b{font-size:12px; font-weight:800; color:#EAF4FF; letter-spacing:-.01em;
+  max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.shop-pin-who span{font-size:9.6px; line-height:1.42; color:#A9C0D8;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+.shop-pin-who .shop-pin-reset{flex:0 0 auto; margin-top:2px}
+.shop-pin-who .shop-pin-reset[hidden]{display:none !important}
+@media (min-width:761px){
+  /* PC — 넓은 띄 안에서 라벨·설명·되돌리기가 한 줄로 나란히 */
+  .shop-pin-who{flex-direction:row; align-items:center; gap:9px; flex-wrap:wrap}
+  .shop-pin-who b{flex:0 0 auto; font-size:12.5px}
+  .shop-pin-who span{flex:1 1 auto; font-size:10px; -webkit-line-clamp:1}
+  .shop-pin-who .shop-pin-reset{margin-top:0; margin-left:auto}
 }
 /* 📱 모바일 전용 — 왼쪽 오션뷰 창문에 CK ChoKo QUANT 로고가 들어간 ROOM_M */
 @media (max-width:760px){
@@ -4366,10 +4407,25 @@ body{overscroll-behavior:none; touch-action:manipulation}
            미창업 게스트가 상점에 들어오면 가장 먼저 회사명 입력 + 창업 버튼을 본다. -->
       <div class="company-box shop-co" data-company-box></div>
       <span class="shop-bd" data-wbreak></span>
-      <div class="shop-me">
+      <!-- 👕 2026-11-30 회장님 지시 — 의상·액세서리·세트 구역은 한 덩어리로 묶어,
+           그 구역을 스크롤하는 동안만 HOLO FIT-ON 이 맨 위에 붙어 따라오게 한다(sticky). -->
+      <div class="shop-fitwrap">
+      <div class="shop-me" id="shopMe">
         <div class="shop-me-prev holo-mini" id="shopPrev"></div>
         <div class="shop-me-who"><b data-shop-me="look">내 캐릭터</b><span data-shop-me="note">✨ 착용해보기로 구매 전에 미리 착용해 볼 수 있습니다</span></div>
         <button class="hq-mini" type="button" data-try-reset="1" hidden>↩️ 원래대로</button>
+      </div>
+      <!-- 🔒 큰 단상이 위로 지나가면 내려오는 컴팩트 HOLO FIT-ON 바 (높이 130px · 왼쪽 전신 / 오른쪽 착장)
+           · 높이 0 + 음수 마진이라 레이아웃을 전혀 밀지 않는다 · 의상·액세서리·세트 구역 끝에서 자연히 풀린다 -->
+      <div class="shop-pin" id="shopPin" aria-hidden="true">
+        <div class="shop-pin-bar">
+          <div class="shop-pin-prev holo-mini" id="shopPrevMini" data-mezoom="shop" role="button" tabindex="0" title="내 캐릭터 전신 크게 보기"></div>
+          <div class="shop-pin-who">
+            <b data-shop-me="look">내 캐릭터</b>
+            <span data-shop-me="note-mini">👀 아래 카드에서 착용해보기 → 여기 바로 반영됩니다</span>
+            <button class="hq-mini shop-pin-reset" type="button" data-try-reset="1" hidden>↩️ 원래대로</button>
+          </div>
+        </div>
       </div>
 
       <div class="hq-sec">👕 의상 8종 <em>무료 3종 · 구매하면 바로 착용</em></div>
@@ -4380,6 +4436,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
       <div class="hq-sec">✨ 세트 상품 6종 <em>묶음 할인 · 세트로 한 번에 해금</em></div>
       <div class="shop-grid set-grid" data-shop-mode="buy" data-shop-sec="set" role="group" aria-label="✨ 세트 상품 6종"></div>
+      </div><!-- /shop-fitwrap -->
 
       <div class="hq-sec">🏛️ 사무실 업그레이드 <em>부산 랜드마크 · 카드마다 🗺️ 네이버 지도</em></div>
       <div class="office-wrap"><div class="office-grid" data-office-grid></div></div>
@@ -6732,23 +6789,78 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     if (!host) return;
     var sig = [meModel.sex, meModel.fit, meModel.acc, meModel.face, TRY ? 1 : 0].join('|');
     if (host.getAttribute('data-sig') !== sig) {
-      host.innerHTML = holoBodyHTML(modelAvatar(meModel), { mini: true, tag: 'HOLO FIT-ON' });
+      var html = holoBodyHTML(modelAvatar(meModel), { mini: true, tag: 'HOLO FIT-ON' });
+      host.innerHTML = html;
       host.setAttribute('data-sig', sig);
+      /* 🔒 위에 따라오는 컴팩트 바도 같은 전신 컷으로 즉시 바뀐다 — 착용해보기/입기 한 번에 반영 */
+      var mini = document.getElementById('shopPrevMini');
+      if (mini) { mini.innerHTML = html; mini.setAttribute('data-sig', sig); }
     }
     host.setAttribute('data-mezoom', 'shop');
     host.setAttribute('role', 'button');
     host.setAttribute('tabindex', '0');
     host.setAttribute('title', '내 캐릭터 전신 크게 보기');
     var lk = shopLook(meModel.fit);
-    var lab = document.querySelector('#shopModal [data-shop-me="look"]');
-    if (lab) lab.textContent = lookLabel(lk, meModel.sex === 'f' ? 'f' : 'm') + (TRY ? ' · 미리 착용 중' : '');
-    var note = document.querySelector('#shopModal [data-shop-me="note"]');
-    if (note) note.textContent = TRY
-      ? '착용 전 미리보기 중입니다 — 구매하면 내 것이 됩니다'
-      : '✨ 착용해보기로 구매 전에 미리 착용해 볼 수 있습니다';
-    var rb = document.querySelector('#shopModal [data-try-reset]');
-    if (rb) rb.hidden = !TRY;
+    var labTxt = lookLabel(lk, meModel.sex === 'f' ? 'f' : 'm') + (TRY ? ' · 미리 착용 중' : '');
+    Array.prototype.forEach.call(document.querySelectorAll('#shopModal [data-shop-me="look"]'), function (lab) {
+      lab.textContent = labTxt;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#shopModal [data-shop-me="note"]'), function (note) {
+      note.textContent = TRY
+        ? '착용 전 미리보기 중입니다 — 구매하면 내 것이 됩니다'
+        : '✨ 착용해보기로 구매 전에 미리 착용해 볼 수 있습니다';
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#shopModal [data-shop-me="note-mini"]'), function (note) {
+      note.textContent = TRY
+        ? '착용 전 미리보기 중 — 구매하면 내 것이 됩니다'
+        : '👀 아래 카드에서 착용해보기 → 여기 바로 반영됩니다';
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#shopModal [data-try-reset]'), function (rb) {
+      rb.hidden = !TRY;
+    });
   }
+  /* 🔒 상점 컴팩트 HOLO FIT-ON 바 — 큰 단상(#shopMe)이 위로 지나가면 내려와 의상·액세서리·세트 구역 끝까지 따라온다.
+     · .shop-pin 은 높이 0 인 sticky 띠(top:0 · z-index:8)라 레이아웃을 한 픽셀도 밀지 않는다
+       → 바가 나타나고 사라질 때 아래 의상 카드가 튀지 않는다. */
+  var _shopPinOn = false;
+  function shopPinSync() {
+    var m = document.getElementById('shopModal');
+    if (!m) return;
+    var pin = document.getElementById('shopPin'), me = document.getElementById('shopMe');
+    var body = m.querySelector('.hq-body');
+    if (!pin || !me || !body) return;
+    var show = false;
+    if (m.classList.contains('open') && body.clientHeight) {
+      var pr = body.getBoundingClientRect(), mr = me.getBoundingClientRect();
+      show = mr.bottom <= pr.top + 2;          /* 큰 단상이 완전히 위로 지나갔을 때만 */
+    }
+    if (show === _shopPinOn && pin.classList.contains('on') === show) return;
+    _shopPinOn = show;
+    pin.classList.toggle('on', show);
+    pin.setAttribute('aria-hidden', show ? 'false' : 'true');
+    var pv = document.getElementById('shopPrevMini');
+    if (pv) pv.setAttribute('tabindex', show ? '0' : '-1');
+    Array.prototype.forEach.call(pin.querySelectorAll('button'), function (bt) { bt.tabIndex = show ? 0 : -1; });
+  }
+  function shopPinQueue() {
+    if (window.__shopPinRAF) return;
+    window.__shopPinRAF = requestAnimationFrame(function () {
+      window.__shopPinRAF = 0;
+      try { shopPinSync(); } catch (e) {}
+    });
+  }
+  (function () {
+    var m = document.getElementById('shopModal');
+    if (!m) return;
+    var body = m.querySelector('.hq-body'), pin = document.getElementById('shopPin');
+    /* .hq-body 의 위쪽 안쪽여백만큼 sticky 를 위로 올려, 바가 스크롤창 맨 위에 딱 붙게 한다 */
+    if (body && pin) {
+      var padT = parseFloat(getComputedStyle(body).paddingTop) || 0;
+      pin.style.top = (-padT) + 'px';
+    }
+    if (body) body.addEventListener('scroll', shopPinQueue, { passive: true });
+    window.addEventListener('resize', shopPinQueue);
+  })();
   /* 🖼️ 2026-11-30 — 전신 확대 팝업(상점 의상 카드 · 내 캐릭터 단상 · 옷장 구경 공용)
      · 상점에서 카드 사진을 누르면 그 옷의 전신 컷을 전체 화면급으로 크게 보여 준다.
      · holoBodyHTML 을 그대로 쓰므로 배경·글로우·태그·액세서리 좌표가 단상과 100% 같다. */
@@ -18531,6 +18643,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     syncRoomBtns();
     var body = el.querySelector('.hq-body');
     if (body) body.scrollTop = 0;
+    if (k === 'shop') { try { shopPinSync(); } catch (e) {} }   /* 🔒 상점을 열면 컴팩트 바는 숨김 */
     var sheet = el.querySelector('.hqsheet');
     if (sheet) { try { sheet.focus(); } catch (e) {} }
   }
