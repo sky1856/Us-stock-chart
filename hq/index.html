@@ -780,6 +780,10 @@ button:is(.on,[aria-pressed="true"],[aria-selected="true"]):not(.adm-toggle):not
 .gr-p-h i{font-style:normal; font-size:8.6px; color:#8FA6C0; margin-left:auto}
 .gr-rank-note{font-size:8.8px; line-height:1.45; color:#9DB4CE; margin:4px 0 0; overflow-wrap:anywhere}
 .gr-rank-note b{color:#DCEEFF}
+/* 🏢 소속 줄 — 처음 입장하면 초코퀀트(회장 박지훈) 소속 사원으로 시작한다 (2026-11-30 세계관) */
+.gr-belong{display:block; font-size:9.2px; font-weight:800; line-height:1.45; color:#8FE8C0;
+  background:rgba(60,200,150,.12); border:1px solid rgba(90,225,170,.3); border-radius:9px; padding:4px 8px; margin:0 0 6px}
+.gr-belong b{color:#D6FFEA}
 .gr-bar{height:6px; border-radius:999px; background:rgba(255,255,255,.08); overflow:hidden; margin-bottom:5px}
 .gr-bar i{display:block; height:100%; width:0; border-radius:999px;
   background:linear-gradient(90deg,#7FD0F2,#FFE9B4); transition:width .4s cubic-bezier(.2,.9,.3,1)}
@@ -4315,6 +4319,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
         </div>
         <div class="gr-promo">
           <div class="gr-p-h">🎖️ 내 직급 <b data-gr="tier">—</b> <i data-gr="pay"></i></div>
+          <div class="gr-belong" data-gr="belong">🏢 초코퀀트 소속 사원으로 시작합니다 — 회사를 세우면 대표가 됩니다</div>
           <div class="gr-bar"><i data-gr="bar"></i></div>
           <div class="gr-rank-note">내 직급은 <b>총수익</b>으로 자동 승진 · 퀴즈 보상·일급은 <b>총수익에 반영되지 않습니다</b> · 🤖 AI 팀원의 같은 이름 직급은 <b>대표가 지정</b>하는 별도 체계입니다</div>
           <span data-gr="next">—</span>
@@ -4386,8 +4391,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
           <div class="gm-note">※ 학습·체험용으로 만든 게임입니다. 실제 매매나 투자 권유가 아니며, 게임 속 수익은 실제 돈이 아닙니다.</div>
         </div>
         <div class="gm-step"><span class="gm-no">1</span><div>
-          <b>① $10,000로 시작합니다</b>
-          <span>회의실에 처음 들어오면 지갑에 기본 자금 <b>$10,000</b>이 1회 지급됩니다. 위쪽 🪙 내 지갑이 지금 쓸 수 있는 현금입니다.</span></div></div>
+          <b>① 초코퀀트 소속 사원으로 $10,000를 받고 시작합니다</b>
+          <span>회의실에 처음 들어오면 <b>초코퀀트(회장 박지훈) 소속 사원</b>으로 입사하며, 지갑에 기본 자금 <b>$10,000</b>이 1회 지급됩니다. 위쪽 🪙 내 지갑이 지금 쓸 수 있는 현금입니다.</span></div></div>
         <div class="gm-step"><span class="gm-no">2</span><div>
           <b>② 검색기 🏢 회의실 가상투자 탭에서 미국주식·비트코인으로 법니다</b>
           <span>차트분석기(검색기)의 <b>🏢 회의실 가상투자</b> 탭에서 미국주식과 비트코인을 매수·매도하세요. 매도해 확정한 실현수익이 이 지갑·순위·직급에 그대로 반영됩니다.</span>
@@ -4398,7 +4403,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
           <button class="gm-go" type="button" data-room-open="bank">🏦 은행 열기</button></div></div>
         <div class="gm-step"><span class="gm-no">4</span><div>
           <b>④ 내 회사를 세우고 키웁니다</b>
-          <span>현금 <b>$3,000</b>(팀장 이상은 <b>$2,000</b> 할인)을 모으면 내 회사를 설립할 수 있습니다. 🛍️ 상점에서 AI 팀원·사무실·가구를 사서 회사를 키우세요.</span>
+          <span>현금 <b>$3,000</b>(팀장 이상은 <b>$2,000</b> 할인)을 모으면 내 회사를 설립할 수 있습니다 — 초코퀀트 소속 사원에서 내 회사의 <b>대표</b>가 됩니다. 🛍️ 상점에서 AI 팀원·사무실·가구를 사서 회사를 키우세요.</span>
           <button class="gm-go" type="button" data-room-open="shop">🛍️ 상점 열기</button></div></div>
         <div class="gm-step"><span class="gm-no">5</span><div>
           <b>⑤ 💼 전담 비서 · 🎯 전략 고문에게 일을 맡깁니다</b>
@@ -11568,10 +11573,15 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
         heroEl.hidden = !hasCoHero;
       }
     } catch (e) { try { console.error('vstHero', e); } catch (_) {} }
+    /* 🏢 2026-11-30 — 회사가 없는 사람은 '대표'가 아니다. 초코퀀트(회장 박지훈) 소속 사원으로 표기한다. */
+    var hasCoVst = !!String(r.company || '');
+    var rankTxt = hit ? (hit.i + 1) + '위' : '—';
     document.getElementById('vstName').textContent = nm;
-    document.getElementById('vstSub').textContent =
-      (r.company ? '🏢 ' + r.company + ' · ' : '') + (tier === '회장' || tier === '대표' ? tier : tier + ' · ' + (hit ? (hit.i + 1) + '위' : '—'));
-    document.getElementById('vstTier').textContent = nameTier(nm, r.pnl, r.company) + (hit && hit.i === 0 ? ' · 👑 1위' : '');
+    document.getElementById('vstSub').textContent = hasCoVst
+      ? ('🏢 ' + r.company + ' · ' + (tier === '회장' || tier === '대표' ? tier : tier + ' · ' + rankTxt))
+      : ('초코퀀트 · ' + tier + ' · 미창업 · ' + rankTxt);
+    document.getElementById('vstTier').textContent = (hasCoVst ? nameTier(nm, r.pnl, r.company) : '🏢 미창업 · 초코퀀트 소속')
+      + (hit && hit.i === 0 ? ' · 👑 1위' : '');
     var sd = hqStaffOf(nm);
     var crewNames = String(r.crew_names || '') || (sd ? (sd.staff || []).join('·') : '');
     try { window.__vstCtx = { nm: nm, row: r }; } catch (e) {}   /* 9차-e — 팀원 상세 팝업이 '누구 회사'인지 안다 */
@@ -11586,7 +11596,8 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       + '<div class="vst-cell main"><span>총수익금</span><b>' + hqSigned(r.pnl) + '</b></div>'
       + '<div class="vst-cell main"><span>현재 잔액</span><b>' + hqUSD(r.balance) + '</b></div>'
       + '<div class="vst-cell"><span>🏦 예금 · 💳 대출</span><b>' + hqUSD(r.deposit) + ' · ' + hqUSD(r.loan) + '</b></div>'
-      + '<div class="vst-cell main"><span>대표 직급</span><b>' + nameTier(nm, r.pnl, r.company) + '</b></div>'
+      + '<div class="vst-cell main"><span>' + (hasCoVst ? '대표 직급' : '🎖️ 직급 · 소속') + '</span><b>'
+      + (hasCoVst ? nameTier(nm, r.pnl, r.company) : nameTier(nm, r.pnl, '') + ' · 🏢 초코퀀트') + '</b></div>'
       + '<div class="vst-cell main vst-go' + (canScoutNow() ? '' : ' locked') + '" data-vst-scout="' + escAttr(nm) + '" role="button" tabindex="0"'
       + ' title="' + (canScoutNow() ? '고용 중인 AI 팀원 명단 · 스카웃 창 열기' : '회사 설립 후 스카우트할 수 있습니다') + '">'
       + '<span>AI 팀원 · 사무실 <i class="vst-go-i">' + (canScoutNow() ? '👥 스카웃 창 ›' : '🔒 스카우트 잠금') + '</i></span><b>'
@@ -11594,7 +11605,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       + '<div class="vst-cell vst-go" data-vst-ward="' + escAttr(nm) + '" role="button" tabindex="0"'
       + ' title="상대 게스트룸 · 옷장 구경 열기"><span>보유 의상 <i class="vst-go-i">🧥 옷장 구경 ›</i></span><b>'
       + hqNum(r.outfits_count) + '벌</b></div>'
-      + '<div class="vst-cell"><span>회사</span><b>' + esc(String(r.company || '—')) + '</b></div>'
+      + '<div class="vst-cell"><span>회사</span><b>' + esc(String(r.company || '미창업 · 초코퀀트 소속')) + '</b></div>'
       + '<div class="vst-cell vst-furn"><span>🛋️ 인테리어</span><b>'
       + (furnNames ? furnNames.split('|').map(function (x) { return '<span class="furn-chip">' + esc(x) + '</span>'; }).join('')
                    : (nm === lbName() ? furnBadges() : '<span class="furn-none">아직 구매한 가구가 없습니다</span>'))
@@ -19155,6 +19166,11 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     set('pay', fixed ? (ceo ? '🏢 ' + esc(String(SHOP.company)) + ' 대표 · 일급 지급 제외'
                             : '관리자 · 일급 지급 제외')
                      : hqUSD(myDailyPay()) + ' /일');
+    /* 🏢 소속 — 처음 입장한 사람은 초코퀀트(회장 박지훈) 소속 사원으로 시작하고, 창업하면 그 회사의 대표가 된다. */
+    set('belong', fixed
+      ? (ceo ? '🏢 <b>' + esc(String(SHOP.company)) + '</b> 대표 — 창업 완료 · 직원은 초코퀀트 소속으로 시작합니다'
+              : '👑 <b>초코퀀트</b> 회장 — 직원은 모두 이 회사 소속 사원으로 시작합니다')
+      : '🏢 <b>초코퀀트</b> 소속 ' + esc(tk.name) + ' — 회사를 세우면 대표가 됩니다');
     var bar = el.querySelector('[data-gr="bar"]');
     if (fixed) {
       if (bar) bar.style.width = '100%';
@@ -21311,7 +21327,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     if (!hasCompanyRow(name)) {
       return '<div class="ck6-eq"><div class="ck6-eq-h"><b>📈 지분 투자</b><i>회사 미설립 — 지분 없음</i></div>'
         + '<div class="ck6-eq-now">🔒 <b>회사 설립 후</b> 지분 투자·51% M&amp;A 를 할 수 있습니다</div>'
-        + '<p class="ck6-eq-note">' + esc(String(name)) + ' 님은 아직 회사를 세우지 않았습니다 — 살 지분이 없습니다.</p></div>';
+        + '<p class="ck6-eq-note">' + esc(String(name)) + ' 님은 아직 회사를 세우지 않았습니다 — 초코퀀트 소속 사원이라 살 지분이 없습니다.</p></div>';
     }
     var val = ck6Valuation(r || name);
     var pct = ck6EqPct(name), day = ck6CompanyDayIncome(name), div = ck6Dividend(name);
@@ -21342,9 +21358,11 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     if (!host) return;
     var rows = ck6CompanyList();
     var subs = ck6Subs();
+    /* 🏢 2026-11-30 — 미창업 직원도 목록에 있으므로 '회사 N개'가 아니라 회사/직원을 나눠 센다 */
+    var coN = rows.filter(function (r) { return !!String((r && r.company) || ''); }).length;
     var head = '<div class="ck6-vh-top">'
-      + '<div class="ck6-vh-k"><span>🏢 회사 방문</span><b>' + rows.length + '개 회사</b>'
-      + '<em>기업가치 순 · 지분 5~49% 배당 · 51% M&A</em></div>'
+      + '<div class="ck6-vh-k"><span>🏢 회사 방문</span><b>' + rows.length + '곳</b>'
+      + '<em>회사 ' + coN + ' · 🏢 미창업 직원 ' + (rows.length - coN) + ' (초코퀀트 소속) · 기업가치 순</em></div>'
       + '<div class="ck6-vh-sum"><span>내 지분 <b>' + Object.keys(ck6EqMap()).filter(function (n) { return ck6EqPct(n) > 0; }).length + '곳</b></span>'
       + '<span>하루 배당 <b>' + hqUSD(Object.keys(ck6EqMap()).reduce(function (s, n) { return s + ck6Dividend(n); }, 0)) + '</b></span>'
       + '<span>계열사 <b>' + subs.length + '개</b></span></div></div>';
@@ -21360,11 +21378,18 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       var advN = hasCoRow ? advOfCompany(nm).length : 0;
       var carsN = (r.crew_stats && r.crew_stats._garage) ? hqNum(r.crew_stats._garage.n) : 0;
       var day5 = hasCoRow ? Math.round(ck6CompanyDayIncome(nm) * 5) / 100 : 0;
+      /* 🏢 2026-11-30 — 회사가 없으면 '윤성 님의 회사 / 윤성 대표'가 아니라 초코퀀트 소속 직원이다.
+         (처음 입장 = 초코퀀트 사원 · 창업하면 그 회사의 대표) */
+      var tierN = nameTier(nm, r.pnl, r.company);
+      var offN = officeOf(String(r.office || 'default')).em + ' ' + officeOf(String(r.office || 'default')).nm;
       return '<div class="ck6-vh-c' + (e ? ' mine' : '') + (hasCoRow ? '' : ' noco') + '">'
         + '<span class="ck6-vh-av">' + (ASSETS[r.look] ? '<img alt="" src="' + ASSETS[r.look] + '">' : '🏢') + '</span>'
-        + '<span class="ck6-vh-who"><b>' + esc(r.company || nm + ' 님의 회사') + '</b>'
-        + '<i>' + esc(nm) + ' 대표 · ' + esc(nameTier(nm, r.pnl, r.company)) + ' · '
-        + esc(officeOf(String(r.office || 'default')).em + ' ' + officeOf(String(r.office || 'default')).nm) + '</i>'
+        + '<span class="ck6-vh-who"><b>' + (hasCoRow
+            ? esc(r.company)
+            : esc(nm) + ' <span class="ck6-vh-bd">미창업 · 초코퀀트 소속</span>') + '</b>'
+        + '<i>' + (hasCoRow
+            ? esc(nm) + ' ' + esc(tierN) + ' · ' + esc(offN)
+            : '초코퀀트 · ' + esc(tierN) + ' · ' + esc(offN)) + '</i>'
         + '<em class="ck6-vh-meta">'
         + '<span>👥 팀원 <b>' + crewN + '</b>명</span>'
         + (hasCoRow
@@ -21386,7 +21411,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
         + '</span></div>';
     }).join('');
     host.innerHTML = head + '<div class="ck6-vh-list">' + list + '</div>'
-      + '<p class="ck6-vh-note">🚪 방문 = 그 회사 사무실·팀원·비서·고문을 구경하고 스카우트합니다 · 지분 매수·M&A는 회사를 설립한 대표만 가능합니다.</p>';
+      + '<p class="ck6-vh-note">🚪 방문 = 그 회사 사무실·팀원·비서·고문을 구경하고 스카우트합니다 · 🏢 미창업 직원은 초코퀀트 소속이라 지분이 없습니다(회사를 세우면 대표) · 지분 매수·M&A는 회사를 설립한 대표만 가능합니다.</p>';
   }
 
   /* ══ 🧾 AI 직원 최근 거래내역 일지 ════════════════════════════════════════ */
@@ -21806,7 +21831,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
 <div class="hqm" id="visitModal" aria-hidden="true">
   <div class="hqsheet lg" role="dialog" aria-modal="true" aria-labelledby="visitHubTitle">
     <div class="hq-h"><span class="em" aria-hidden="true">🏢</span>
-      <b id="visitHubTitle">회사 방문</b><em id="visitHubSub">다른 회사 구경 · 📈 지분 5~49% 배당 · 🤝 51% M&A</em>
+      <b id="visitHubTitle">회사 방문</b><em id="visitHubSub">다른 회사·미창업 직원 구경 · 📈 지분 5~49% 배당 · 🤝 51% M&A</em>
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button></div>
     <div class="hq-body"><div data-visit-hub>회사 목록을 불러오는 중…</div></div>
   </div>
@@ -22807,6 +22832,8 @@ html.is-m .fit-worn img{max-height:40vh}
 .ck6-vh-who{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 auto}
 .ck6-vh-who b{font-size:10.6px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ck6-vh-who i{font-style:normal;font-size:8.8px;color:#9FC2DC;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ck6-vh-bd{font-size:7.4px;font-weight:900;color:#8FE8C0;background:rgba(60,200,150,.14);
+  border:1px solid rgba(90,225,170,.32);border-radius:6px;padding:1px 4px}
 .ck6-vh-who em{font-style:normal;font-size:8.8px;font-weight:800;color:#FFD98A}
 .ck6-vh-meta{display:flex;flex-wrap:wrap;gap:3px 4px;margin-top:2px}
 .ck6-vh-meta span{font-style:normal;font-size:7.8px;font-weight:700;color:#B9D6EA;letter-spacing:-.1px;
