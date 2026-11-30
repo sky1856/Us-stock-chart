@@ -425,11 +425,11 @@
     if (!r) return { off: 0, meet: 0, meetK: '', meetNm: '', car: 0, crew: 0, talent: 0, talentN: '' };
     var cs = (r.crew_stats && typeof r.crew_stats === 'object') ? r.crew_stats : {};
     var sim = simRecOf(r.name, r.note);
+    /* ⚠️ 회의실은 **행이 공개한 _meet 만** 읽는다 — 사무실·차량·팀원은 그 값이 산 시점의 현금 지출이
+       저장된 잔액에 이미 반영돼 있어 되살려도 맞지만(예전 행이 키만 안 실었을 뿐), 회의실은 이 기능이
+       생기기 전 시뮬에서 산 적이 없어 현금이 줄지 않았다. 여기서 되살리면 자산만 늘어 가짜 수치가 된다.
+       → 시뮬을 다시 반영(🧪)하면 simRow 가 _meet 를 실어 보내므로 그때 정확히 표시된다. */
     var meet = hqNum(cs._meet && cs._meet.v), meetK = (cs._meet && cs._meet.k) || '', meetNm = (cs._meet && cs._meet.nm) || '';
-    if (!(meet > 0) && sim) {
-      var mb = simMeetBuy(sim);
-      if (mb) { meet = mb.v; meetK = mb.k; meetNm = mb.nm; }
-    }
     var car = rowCarAsset(r);
     if (!(car > 0) && sim) car = rowCarAsset(sim);
     var talent = 0, talentN = [];

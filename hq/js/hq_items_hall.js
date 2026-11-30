@@ -622,7 +622,8 @@
       ? '<button type="button" class="ck6-eq-ma on" disabled>🤝 자회사 · 지분 ' + pct + '%</button>'
       : '<button type="button" class="ck6-eq-ma" data-eq-buy="' + escAttr(name) + ':' + (51 - pct) + '"' + (!hqCan('equity') ? ' aria-disabled="true" disabled' : '') + ' title="51%까지 채워 자회사로 편입 · ' + hqUSD(maPrice) + '">🤝 51% 인수 <b>'
         + hqUSD(maPrice) + '</b></button>';
-    var brk = ck6AssetBreakdown(name);
+    /* 이미 받은 행(r)이 있으면 그 행으로 계산 — 이름으로 다시 찾을 때와 값이 갈리지 않게 */
+    var brk = ck6AssetBreakdown(r || name);
     return '<div class="ck6-eq"><div class="ck6-eq-h"><b>📈 지분 투자</b>'
       + '<i>기업가치 ' + hqUSD(val) + ' · 하루 수익 ' + hqUSD(day) + ' · 순위 ' + rank + '위</i></div>'
       + '<div class="ck6-eq-now">내 지분 <b>' + (pct ? pct + '%' : '—') + '</b> · 하루 배당 <b>'
