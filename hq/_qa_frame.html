@@ -14,6 +14,7 @@
   (location.search || '').replace(/[?&]([^=&]+)=([^&]*)/g, function (m, k, v) { q[k] = decodeURIComponent(v); });
   var w = Number(q.w || 390), h = Number(q.h || 844), scene = String(q.scene || 'entry');
   var fr = document.getElementById('fr');
+  fr.src = './index.html?qa3=1&cb=' + Date.now();
   fr.style.width = w + 'px';
   fr.style.height = h + 'px';
   var W = null;
