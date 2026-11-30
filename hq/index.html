@@ -756,8 +756,18 @@ body.office-alt .furn-toggle{display:inline-flex}
 .gr-promo > span b{color:#FFE7B6}
 .gr-two{display:grid; grid-template-columns:1fr 1fr; gap:7px}
 .gr-two .hq-card{min-width:0}
-.shop-grid.wardrobe{grid-template-columns:repeat(auto-fill,minmax(80px,1fr)); margin-bottom:2px}
+.shop-grid.wardrobe{grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); margin-bottom:2px}
 #shopModal .shop-grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}
+/* 🖼️ 2026-11-30 — 의상·세트는 전신 사진이 들어가므로 카드를 넓게(모바일 2열 · PC 4열) */
+#shopModal .shop-grid[data-shop-sec="fit"]{grid-template-columns:repeat(auto-fill,minmax(128px,1fr))}
+#shopModal .shop-grid[data-shop-sec="set"]{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
+.wrd-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+@media (min-width:761px){
+  #shopModal .shop-grid[data-shop-sec="fit"]{grid-template-columns:repeat(auto-fill,minmax(152px,1fr))}
+  #shopModal .shop-grid[data-shop-sec="set"]{grid-template-columns:repeat(auto-fill,minmax(156px,1fr))}
+  /* 단상은 PC에서도 크게 — 오른쪽 설명 칸이 따로 서도록 폭을 나눈다 */
+  .shop-me-who{max-width:290px; padding-left:4px}
+}
 .shop-empty{grid-column:1 / -1; font-size:9px; color:#7E94AC; padding:8px 2px}
 /* 📖 게임 설명서 */
 .gm-step{display:flex; gap:9px; padding:9px 10px; border-radius:12px; background:rgba(255,255,255,.035);
@@ -973,9 +983,19 @@ body.office-alt .furn-toggle{display:inline-flex}
   background:linear-gradient(180deg, rgba(99,200,255,.16), rgba(99,200,255,.04));
   box-shadow:0 0 0 1px rgba(99,200,255,.32), 0 10px 26px -18px #6FD0FF}
 .shop-c.locked{opacity:.88}
-.shop-ph{width:44px; height:44px; border-radius:50%; overflow:hidden; background:#0a1524;
-  border:1px solid rgba(146,190,255,.22); flex:0 0 44px}
-.shop-ph img{width:100%; height:100%; object-fit:cover; object-position:50% 18%; display:block}
+/* 🖼️ 2026-11-30 — 회장님 지시: 작은 원형 썸네일 → 큼직한 세로 전신 패널(의상 디테일이 보이게) */
+.shop-ph{position:relative; display:block; width:100%; height:176px; border-radius:12px; overflow:hidden;
+  background:radial-gradient(74% 52% at 50% 26%, rgba(99,200,255,.20), rgba(6,13,24,.94) 76%);
+  border:1px solid rgba(146,190,255,.22); flex:0 0 auto; cursor:zoom-in}
+.shop-ph::before{content:""; position:absolute; left:12%; right:12%; top:0; bottom:0; z-index:0;
+  background:radial-gradient(46% 30% at 50% 88%, rgba(110,210,255,.22), rgba(110,210,255,0) 74%)}
+.shop-ph img{position:absolute; left:0; right:0; bottom:3px; width:100%; height:calc(100% - 9px); z-index:1;
+  object-fit:contain; object-position:50% 100%; display:block;
+  filter:drop-shadow(0 7px 10px rgba(0,0,0,.55)) drop-shadow(0 0 12px rgba(110,210,255,.34))}
+.shop-ph-z{position:absolute; right:5px; top:5px; z-index:3; font-size:8px; font-weight:800; color:#CFE9FF;
+  background:rgba(6,16,30,.66); border:1px solid rgba(120,200,255,.34); border-radius:999px; padding:2px 6px;
+  letter-spacing:-.01em; opacity:.9; pointer-events:none}
+.shop-c:hover .shop-ph-z, .set-c:hover .shop-ph-z{opacity:1}
 .shop-nm{font-size:9.5px; font-weight:700; color:#DCEBFA; text-align:center; line-height:1.25; word-break:keep-all}
 .shop-tag{font-size:8.5px; font-weight:800; color:#F6CD7A; letter-spacing:.02em}
 .shop-tag.free{color:#7BE7B0}
@@ -1018,7 +1038,7 @@ body.office-alt .furn-toggle{display:inline-flex}
 .shop-req-b:hover{filter:brightness(1.05)}
 @media (max-width:560px){
   .shop-grid{grid-template-columns:repeat(auto-fill,minmax(82px,1fr)); gap:5px}
-  .shop-ph{width:38px; height:38px; flex:0 0 38px}
+  .shop-ph{height:168px}
   .shop-b{font-size:8.5px; padding:4px 1px}
   .shop-nm{font-size:9px}
   .shop-adm{margin-left:0; width:100%}
@@ -2834,6 +2854,28 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
 .holo-stage .hs-plate{position:absolute; right:10px; top:9px; z-index:3; font-size:8px; font-weight:800; letter-spacing:.05em;
   color:#9FD8F5; opacity:.9}
 .holo-stage.mini{border-radius:11px}
+/* ── 🖼️ 전신 확대 팝업 (2026-11-30) — 상점 카드·내 캐릭터 단상 공용 ──────── */
+.hzm{position:fixed; inset:0; z-index:138; display:none; align-items:center; justify-content:center; padding:14px;
+  background:radial-gradient(72% 62% at 50% 30%, rgba(18,42,72,.94), rgba(2,6,12,.975)); backdrop-filter:blur(7px)}
+.hzm.open{display:flex}
+.hz-s{position:relative; width:min(560px,100%); max-height:calc(100dvh - 20px); overflow-y:auto;
+  display:flex; flex-direction:column; align-items:center; gap:8px}
+.hz-x{position:absolute; right:4px; top:4px; z-index:6; font:inherit; font-size:13px; width:32px; height:32px;
+  border-radius:10px; color:#CFE9FF; background:rgba(8,18,32,.78); border:1px solid rgba(146,190,255,.36); cursor:pointer}
+.hz-stage{width:100%; max-width:520px; border-radius:18px; overflow:hidden;
+  box-shadow:0 40px 90px -40px #000, 0 0 0 1px rgba(120,200,255,.3)}
+.hz-stage .holo-stage{aspect-ratio:1/1; border-radius:18px; box-shadow:none}
+.hz-stage .hs-figure{left:50%; height:88%; bottom:6%}
+.hz-stage .hs-glow{left:50%; bottom:6%; width:54%; height:84%}
+.hz-stage .hs-tag{font-size:11px; padding:5px 11px; left:12px; bottom:12px; border-radius:999px}
+.hz-stage .hs-plate{font-size:10px; right:12px; top:11px}
+.hz-nm{font-size:14.5px; font-weight:800; color:#EAF4FF; letter-spacing:-.01em; text-align:center}
+.hz-sub{font-style:normal; font-size:10px; color:#9FBAD6; text-align:center; line-height:1.5}
+.hz-off{font:inherit; font-size:11px; font-weight:800; color:#CFE8FF; cursor:pointer; padding:8px 22px;
+  border-radius:10px; background:rgba(99,200,255,.12); border:1px solid rgba(99,200,255,.34)}
+.hz-off:hover{background:rgba(99,200,255,.22)}
+@media (max-width:560px){ .hz-stage{max-width:100%} .hz-s{width:100%; gap:6px}
+  .hz-stage .holo-stage{aspect-ratio:1000/1150} }
 /* ── 🕶️ 액세서리 카드 ───────────────────────────────────────────────── */
 .acc-grid{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}
 .acc-c{display:flex; flex-direction:column; align-items:center; gap:2px; padding:7px 5px 6px; border-radius:11px;
@@ -2857,8 +2899,14 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
 .set-c{display:flex; flex-direction:column; align-items:center; gap:3px; padding:8px 7px 7px; border-radius:12px;
   background:linear-gradient(168deg, rgba(30,26,12,.55), rgba(10,16,26,.6)); border:1px solid rgba(246,205,122,.24)}
 .set-c.trying{border-color:rgba(246,205,122,.85); box-shadow:0 0 20px -8px rgba(246,205,122,.8)}
-.set-c .set-ph{width:52px; height:52px; border-radius:50%; overflow:hidden; background:#0a1524; border:1px solid rgba(246,205,122,.3)}
-.set-c .set-ph img{width:100%; height:100%; object-fit:cover}
+.set-c .set-ph{position:relative; display:block; width:100%; height:164px; border-radius:11px; overflow:hidden;
+  background:radial-gradient(74% 52% at 50% 26%, rgba(246,205,122,.16), rgba(8,12,22,.94) 76%);
+  border:1px solid rgba(246,205,122,.28); cursor:zoom-in}
+.set-c .set-ph::before{content:""; position:absolute; left:12%; right:12%; top:0; bottom:0; z-index:0;
+  background:radial-gradient(46% 30% at 50% 88%, rgba(246,205,122,.22), rgba(246,205,122,0) 74%)}
+.set-c .set-ph img{position:absolute; left:0; right:0; bottom:3px; width:100%; height:calc(100% - 9px); z-index:1;
+  object-fit:contain; object-position:50% 100%; display:block;
+  filter:drop-shadow(0 7px 10px rgba(0,0,0,.55)) drop-shadow(0 0 12px rgba(246,205,122,.26))}
 .set-nm{font-size:9.6px; font-weight:800; color:#FFEBC4; text-align:center; line-height:1.25}
 .set-note{font-style:normal; font-size:8px; color:#9FBAD6; text-align:center; line-height:1.35}
 .set-p{font-size:10px; font-weight:800; color:#8FDEFB}
@@ -2881,12 +2929,13 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
   .gr-holo{position:sticky; top:0; z-index:6; padding:6px;
     background:linear-gradient(180deg, rgba(6,13,24,.97), rgba(6,13,24,.88)); backdrop-filter:blur(6px);
     border-radius:12px}
-  .gr-holo .holo-stage{aspect-ratio:1000/620}
+  .gr-holo .holo-stage{aspect-ratio:1000/900}
   .gr-prof-side{order:2}
 }
 .holo-stage.mini .hs-tag{font-size:6.2px; padding:2px 5px; left:6px; bottom:5px; letter-spacing:.03em}
 .holo-stage.mini .hs-plate{display:none}
 .holo-stage.mini .hs-figure{bottom:12%; height:76%}
+@media (max-width:760px){ .gr-holo .hs-figure{height:80%; bottom:8%} }
 /* 🛏️ 게스트룸 — 왼쪽 카드를 세로로 세워 단상을 크게 */
 /* 단상 카드가 커져도 오른쪽 자산·직급 카드는 위에서부터 쌓이게(늘어남 방지) */
 .gr-top .gr-assets{align-content:start; align-self:start; grid-auto-rows:min-content}
@@ -2908,12 +2957,17 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
 .lg-stage .lg-mirror{width:100%; max-width:330px; height:auto; aspect-ratio:auto; border-radius:16px; padding:0;
   background:none; box-shadow:none; display:block}
 .lg-stage .lg-preview{width:100%; height:auto; border-radius:16px; overflow:visible; background:none; box-shadow:none; display:block}
-/* 🛍️ 상점 — 입어보기 프리뷰 */
-.shop-me{align-items:center}
-.shop-me-prev{width:148px; height:120px; flex:0 0 148px; border-radius:12px; overflow:visible; border:0; box-shadow:none;
-  align-self:center}
+/* 🛍️ 상점 — 입어보기 프리뷰 (2026-11-30 회장님 지시: 내 캐릭터를 크게 — 전신 220px 이상) */
+.shop-me{align-items:center; gap:11px; padding:10px 11px; border-radius:15px}
+.shop-me-prev{width:100%; height:auto; flex:1 1 250px; max-width:366px; border-radius:14px; overflow:hidden; border:0;
+  box-shadow:none; align-self:center; cursor:zoom-in}
+.shop-me-prev .holo-stage{aspect-ratio:1000/900}
+.shop-me-prev .hs-figure{height:82%; bottom:8%}
+.shop-me-prev .hs-tag{font-size:9px; padding:3px 8px}
 @media (max-width:560px){
-  .shop-me-prev{width:116px; height:94px; flex:0 0 116px}
+  .shop-me{flex-direction:column; align-items:stretch; gap:9px}
+  .shop-me-prev{width:100%; max-width:none; flex:none}
+  .shop-me-who{order:3}
 }
 /* 📱 모바일 전용 — 왼쪽 오션뷰 창문에 CK ChoKo QUANT 로고가 들어간 ROOM_M */
 @media (max-width:760px){
@@ -4187,7 +4241,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <div class="hq-sec">🎨 내 프로필 <em>고르면 오션뷰 홀로그램에 바로 반영됩니다</em></div>
       <div class="gr-prof">
         <div class="gr-holo hq-card">
-          <div class="gr-prev" id="grPreview"></div>
+          <div class="gr-prev" id="grPreview" data-mezoom="gr" role="button" tabindex="0" title="내 캐릭터 전신 크게 보기"></div>
           <span class="gr-holo-t">🌊 오션뷰 홀로그램 단상 · 의상 + 액세서리 + 얼굴</span>
         </div>
         <div class="gr-prof-side">
@@ -6681,6 +6735,10 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       host.innerHTML = holoBodyHTML(modelAvatar(meModel), { mini: true, tag: 'HOLO FIT-ON' });
       host.setAttribute('data-sig', sig);
     }
+    host.setAttribute('data-mezoom', 'shop');
+    host.setAttribute('role', 'button');
+    host.setAttribute('tabindex', '0');
+    host.setAttribute('title', '내 캐릭터 전신 크게 보기');
     var lk = shopLook(meModel.fit);
     var lab = document.querySelector('#shopModal [data-shop-me="look"]');
     if (lab) lab.textContent = lookLabel(lk, meModel.sex === 'f' ? 'f' : 'm') + (TRY ? ' · 미리 착용 중' : '');
@@ -6691,6 +6749,73 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var rb = document.querySelector('#shopModal [data-try-reset]');
     if (rb) rb.hidden = !TRY;
   }
+  /* 🖼️ 2026-11-30 — 전신 확대 팝업(상점 의상 카드 · 내 캐릭터 단상 · 옷장 구경 공용)
+     · 상점에서 카드 사진을 누르면 그 옷의 전신 컷을 전체 화면급으로 크게 보여 준다.
+     · holoBodyHTML 을 그대로 쓰므로 배경·글로우·태그·액세서리 좌표가 단상과 100% 같다. */
+  function holoZoom(g, nm, sub) {
+    var m = document.getElementById('holoZoomM');
+    if (!m) return;
+    var stage = document.getElementById('hzStage');
+    if (stage) stage.innerHTML = g ? holoBodyHTML(g, { mini: true, tag: 'FULL BODY · 전신' }) : '';
+    var nEl = document.getElementById('hzNm'); if (nEl) nEl.textContent = nm || '';
+    var sEl = document.getElementById('hzSub'); if (sEl) sEl.textContent = sub || '';
+    m.classList.add('open');
+    m.setAttribute('aria-hidden', 'false');
+    try {
+      var sc = m.querySelector('.hz-s'); if (sc) sc.scrollTop = 0;
+    } catch (e) {}
+  }
+  function holoZoomClose() {
+    var m = document.getElementById('holoZoomM');
+    if (!m) return;
+    m.classList.remove('open');
+    m.setAttribute('aria-hidden', 'true');
+  }
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-hz-close]') || e.target.id === 'holoZoomM') {
+      e.preventDefault(); e.stopPropagation(); holoZoomClose(); return;
+    }
+    var fz = e.target.closest('[data-fitzoom]');
+    if (fz) {
+      e.preventDefault(); e.stopPropagation();
+      var p = String(fz.getAttribute('data-fitzoom')).split(':');
+      var k = p[0], sx = p[1] === 'f' ? 'f' : 'm', o = outfitOf(k);
+      holoZoom({ sex: sx, fit: k },
+        (o ? (o.em || '') + ' ' + outfitLabel(o, sx) : k) + ' · 전신',
+        '상점 👕 의상 8종 — 이 옷을 입은 전신 모습입니다');
+      return;
+    }
+    var sz = e.target.closest('[data-setzoom]');
+    if (sz) {
+      e.preventDefault(); e.stopPropagation();
+      var p2 = String(sz.getAttribute('data-setzoom')).split(':');
+      var st = setOf(p2[0]), sx2 = p2[1] === 'f' ? 'f' : 'm';
+      if (!st) return;
+      holoZoom({ sex: sx2, fit: st.fit, acc: st.accs[0] },
+        st.em + ' ' + st.label + ' · 전신',
+        '✨ 세트 — ' + st.note);
+      return;
+    }
+    var mz = e.target.closest('[data-mezoom]');
+    if (mz) {
+      e.preventDefault(); e.stopPropagation();
+      holoZoom(modelAvatar(meModel),
+        '내 캐릭터 · ' + lookLabel(shopLook(meModel.fit), meModel.sex === 'f' ? 'f' : 'm'),
+        '🛏️ 지금 착용한 의상과 액세서리 · 탭해서 크게 봤습니다');
+      return;
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    var m = document.getElementById('holoZoomM');
+    if (!m || !m.classList.contains('open')) return;
+    if (e.key === 'Escape') { e.preventDefault(); holoZoomClose(); return; }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute && e.target.getAttribute('data-mezoom')) {
+      e.preventDefault();
+      holoZoom(modelAvatar(meModel),
+        '내 캐릭터 · ' + lookLabel(shopLook(meModel.fit), meModel.sex === 'f' ? 'f' : 'm'),
+        '🛏️ 지금 착용한 의상과 액세서리');
+    }
+  });
   function shopTry(k) {
     var l = shopLook(k);
     if (!l || shopOwned(k)) return;
@@ -6737,8 +6862,9 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     paintShop();
   }
   function shopCardHTML(sexKey, l, mode) {
-    var set = GUEST_PHOTOS[sexKey] || GUEST_PHOTOS.m;
-    var ph = ASSETS[set[l.k] || ''] || '';
+    /* 🖼️ 2026-11-30 — 얼굴 초상화(320²) 대신 전신 컷을 그대로 — 176px 패널에 옷 전체가 보인다 */
+    var sx = sexKey === 'f' ? 'f' : 'm';
+    var ph = ASSETS[fullBodyKey({ sex: sx, fit: l.k })] || '';
     var own = shopOwned(l.k);
     var act;
     if (mode === 'wear') {                       /* 🛏️ 게스트룸 — 보유 의상 갈아입기 */
@@ -6751,7 +6877,10 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
         + '<button type="button" class="shop-b buy" data-buy="' + l.k + '">' + hqUSD(l.price) + ' 구매</button>';
     }
     return '<div class="shop-c' + (own ? ' owned' : ' locked') + (TRY && meTrying === l.k ? ' trying' : '') + '" data-look="' + l.k + '">'
-      + '<span class="shop-ph"><img alt="" src="' + ph + '"></span>'
+      + '<span class="shop-ph" data-fitzoom="' + l.k + ':' + sx + '" role="button" tabindex="0"'
+      + ' aria-label="' + escAttr(outfitLabel(l, sx)) + ' 전신 크게 보기" title="전신 사진 크게 보기">'
+      + (ph ? '<img alt="" loading="lazy" src="' + ph + '">' : '')
+      + '<span class="shop-ph-z">🔍 전신</span></span>'
       + '<span class="shop-nm">' + (l.em || '') + ' ' + outfitLabel(l, sexKey) + '</span>'
       + '<span class="shop-tag' + (l.price ? '' : ' free') + '">' + (l.price ? hqUSD(l.price) : '무료') + '</span>'
       + '<span class="ck6-cha-b">✨ 매력 +' + hqNum(l.cha) + '</span>'
@@ -6779,14 +6908,17 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   }
   /* ✨ 세트 상품 카드 */
   function setCardHTML(sexKey, st) {
-    var set = GUEST_PHOTOS[sexKey] || GUEST_PHOTOS.m;
-    var ph = ASSETS[set[st.fit] || ''] || '';
+    var sx = sexKey === 'f' ? 'f' : 'm';
+    var ph = ASSETS[fullBodyKey({ sex: sx, fit: st.fit })] || '';
     var own = shopOwned(st.fit) && st.accs.every(function (k) { return accOwned(k); });
     var full = hqNum((outfitOf(st.fit) || {}).price);
     st.accs.forEach(function (k) { full += hqNum(accOf(k).price); });
     var trying = TRY && meTrying === st.fit && st.accs.indexOf(meModel.acc) >= 0;
     return '<div class="set-c' + (own ? ' owned' : '') + (trying ? ' trying' : '') + '">'
-      + '<span class="set-ph"><img alt="" src="' + ph + '"></span>'
+      + '<span class="set-ph" data-setzoom="' + st.k + ':' + sx + '" role="button" tabindex="0"'
+      + ' aria-label="' + escAttr(st.label) + ' 전신 크게 보기" title="전신 사진 크게 보기">'
+      + (ph ? '<img alt="" loading="lazy" src="' + ph + '">' : '')
+      + '<span class="shop-ph-z">🔍 전신</span></span>'
       + '<b class="set-nm">' + st.em + ' ' + st.label + ' <i class="ck6-cha-b">✨ 매력 +' + hqNum(st.cha) + '</i></b>'
       + '<i class="set-note">' + st.note + '</i>'
       + '<span class="set-p">' + hqUSD(st.price) + '<em>단품 ' + hqUSD(full) + '</em></span>'
@@ -11635,7 +11767,10 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       + '<div class="hq-sec">✨ 내가 없는 의상 <em>' + mineMissing.length + '벌 · 착용해보기 / 바로 구매</em></div>'
       + (mineMissing.length ? '<div class="shop-grid wrd-grid">' + mineMissing.map(function (o) {
           return '<div class="shop-c">'
-            + '<span class="shop-ph"><img alt="" src="' + (ASSETS[(GUEST_PHOTOS[sexKey] || GUEST_PHOTOS.m)[o.k]] || '') + '"></span>'
+            + '<span class="shop-ph" data-fitzoom="' + o.k + ':' + sexKey + '" role="button" tabindex="0"'
+            + ' aria-label="' + escAttr(outfitLabel(o, sexKey)) + ' 전신 크게 보기" title="전신 사진 크게 보기">'
+            + '<img alt="" loading="lazy" src="' + (ASSETS[fullBodyKey({ sex: sexKey, fit: o.k })] || '') + '">'
+            + '<span class="shop-ph-z">🔍 전신</span></span>'
             + '<span class="shop-nm">' + o.em + ' ' + outfitLabel(o, sexKey) + '</span>'
             + '<span class="shop-tag">' + hqUSD(o.price) + '</span>'
             + '<span class="ck6-cha-b">✨ 매력 +' + hqNum(o.cha) + '</span>'
@@ -21479,6 +21614,17 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     <div class="iz-body" id="izBody"></div>
     <div class="iz-acts" id="izActs"></div>
     <p class="iz-hint" id="izHint"></p>
+  </div>
+</div>
+
+<!-- ── 🖼️ 전신 확대 (상점 의상 카드 · 내 캐릭터 단상) ───────────────────── -->
+<div class="hzm" id="holoZoomM" aria-hidden="true">
+  <div class="hz-s" role="dialog" aria-modal="true" aria-label="전신 확대 보기">
+    <button class="hz-x" type="button" data-hz-close="1" aria-label="닫기">✕</button>
+    <div class="hz-stage" id="hzStage"></div>
+    <b class="hz-nm" id="hzNm">—</b>
+    <em class="hz-sub" id="hzSub"></em>
+    <button class="hz-off" type="button" data-hz-close="1">닫기</button>
   </div>
 </div>
 
