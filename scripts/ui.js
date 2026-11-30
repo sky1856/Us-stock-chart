@@ -888,6 +888,11 @@
     drainJobs();
     renderAcct();               /* 대기 중이던 계좌 계산이 시작되면 카드도 그 상태로 다시 */
     mhRender();                 /* 실전 보유 관리 — 분석이 끝나면 내 보유 종목 진단을 계산 */
+    if (pendingMTab) {          /* ?mtab=room — 분석이 끝난 뒤 탭과 스크롤을 확정한다 */
+      var mt = pendingMTab; pendingMTab = '';
+      mhTab(mt, false);
+      mhDeepScroll();
+    }
     bootFinish();               /* 진행바 100% → 페이드아웃 */
     prefetchPeriods();          /* 3M·6M·1Y·2Y 기간 집계를 백그라운드에서 미리 계산 */
   }
@@ -6430,6 +6435,10 @@
           dragging: !!chart.drag, axisDragging: !!chart.axisDrag };
       },
       priceAt: function (py) { return chart.priceAt(py); },
+      /* 회의실 자산 평가 검증용(읽기 전용) — 넘긴 지갑의 자산가치 합계를 회의실 hq/index.html
+         assetValueMine()·motorsValue() 와 같은 값으로 내는지 대조한다(차량 감가·차고 프리미엄 포함). */
+      hqAssetsOf: function (o) { try { return hqAssetsMine(o); } catch (e) { return null; } },
+      hqCarRateOf: function (o, c) { try { return hqCarResaleRate(o, c); } catch (e) { return null; } },
       state: function () { return { clean: !!state.clean, show: JSON.parse(JSON.stringify(state.show)), cur: state.cur, range: state.range }; },
       /* 성향(🛡️ 안정형 / 🔥 공격형) 검증용 — 프로필·실효 파라미터·배지·카드·모멘텀 Top5 (읽기 전용) */
       risk: function () {
@@ -8031,6 +8040,40 @@
   var HQ_CAR_COLOR_RESALE = { black: 0, white: 0.005, silver: 0.010, blue: 0.015, red: 0.020, gold: 0.030 };
   var HQ_CAR_TRIM_RESALE = { std: 0, prem: 0.010, sig: 0.020 };
   var HQ_CAR_PKG_RESALE = 0.015;
+  /* 🚗 차량 잔존율 — hq/index.html carResaleRate() 와 **같은 식** (2026-11-30 P0-3 차량·주가 평가 일치)
+     회의실은 차량을 출고가 그대로가 아니라 시간이 지나면 깎인 값으로 잡는다. 이 탭의 자산가치가
+     출고가 × 보험 잔존(78/85/92%)에 머물러 있어서, 같은 지갑인데 총순자산이 회의실보다 부풀어 보였다.
+       · 기본   = 보험 잔존 + 옵션(컬러·트림·패키지 최대 +6%p) + 🔄 턴테이블 +4%p
+       · 감가   = 보유일 × −0.5%p (💡 LED 쇼룸 장착 시 −0.35%p), 최저 35% (🛡️ 항온항습 장착 시 50%)
+       · 구매일 = c.boughtDay || c.at 의 날짜 부분 — 없으면(옛 차량) 경과 0일로 보고 감가하지 않는다
+     차고 업그레이드는 회의실 지갑의 motors.upgs 에 있고, 이 탭은 같은 지갑(ckq.hq.wallet.v1)을 읽는다. */
+  var HQ_CAR_DEP_PER_DAY = 0.005, HQ_CAR_DEP_FLOOR = 0.35, HQ_CAR_TURN_PREMIUM = 0.04;
+  function hqTodayStr() {
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  function hqGarageHas(o, k) {
+    var u = (o && o.motors && o.motors.upgs) || {};
+    return !!u[k];
+  }
+  function hqCarDaysHeld(c) {
+    var d = String((c && (c.boughtDay || c.at)) || '');
+    if (!/[0-9]{4}-[0-9]{2}-[0-9]{2}/.test(d.slice(0, 10))) return 0;
+    var n = (Date.parse(hqTodayStr()) - Date.parse(d.slice(0, 10))) / 86400000;
+    return (isFinite(n) && n > 0) ? Math.round(n) : 0;
+  }
+  function hqCarResaleRate(o, c) {
+    var ins = HQ_CAR_INS_RESALE[(c && c.ins) || 'liab'];
+    if (ins == null) ins = 0.78;
+    var opt = Math.min(0.06, (HQ_CAR_COLOR_RESALE[(c && c.color) || ''] || 0)
+                 + (HQ_CAR_TRIM_RESALE[(c && c.trim) || ''] || 0)
+                 + (c && c.pkg ? HQ_CAR_PKG_RESALE : 0));
+    var base = ins + opt + (hqGarageHas(o, 'turn') ? HQ_CAR_TURN_PREMIUM : 0);
+    var dep = hqGarageHas(o, 'led') ? 0.0035 : HQ_CAR_DEP_PER_DAY;
+    var floor = hqGarageHas(o, 'climate') ? 0.50 : HQ_CAR_DEP_FLOOR;
+    var r = base - hqCarDaysHeld(c) * dep;
+    return Math.max(floor, Math.min(1, Math.round(r * 10000) / 10000));
+  }
   var HQ_AI_LV_XP = [0, 400, 1200, 2800, 6000, 10000, 16000, 24000, 35000, 50000];   /* AI Lv.1~10 */
   var HQ_CREW_PRICE = {}, HQ_CREW_NAME = {}, HQ_FURN_PRICE = {}, HQ_FURN_NAME = {};
   HQ_CREW_TBL.forEach(function (x) { HQ_CREW_PRICE[x[0]] = x[2]; HQ_CREW_NAME[x[1]] = x[2]; });
@@ -8065,10 +8108,8 @@
       if (!c) return;
       var base = (Number(c.price) > 0) ? Number(c.price) : (HQ_CAR_PRICE[c.id] || 0);
       if (!(base > 0)) return;
-      var rate = HQ_CAR_INS_RESALE[c.ins || 'liab'] || 0.78;
-      var opt = Math.min(0.06, (HQ_CAR_COLOR_RESALE[c.color] || 0) + (HQ_CAR_TRIM_RESALE[c.trim] || 0)
-                   + (c.pkg ? HQ_CAR_PKG_RESALE : 0));
-      v += base * (rate + opt);
+      /* hq carResaleVal() 과 같은 단위 — 차량가 × 잔존율(보험+옵션+차고) − 감가, 2자리 반올림 후 합산 */
+      v += Math.round(base * hqCarResaleRate(o, c) * 100) / 100;
     });
     return hqR2(v);
   }
@@ -8859,6 +8900,44 @@
   }
 
   /* ---------------- 탭 전환 ---------------- */
+  /* ?mtab=room 딥링크 — 회의실(🏢 hq/)에서 '🏢 회의실 가상투자'로 오는 주소
+     https://…/Us-stock-chart/?mtab=room  → 이 카드로 스크롤 + 회의실 가상투자 탭 자동 활성화.
+     ?mtab=paper · ?mtab=hold 도 같은 규칙으로 받는다(탭 이름을 그대로 받으므로 규칙이 하나다).
+     주소는 지우지 않는다 — 새로고침해도 같은 자리로 오고, 사용자가 탭을 바꾸면 저장된 탭이 따라간다. */
+  var pendingMTab = '';                              /* 분석이 끝난 뒤 확정할 딥링크 탭 */
+  function mhDeepLink() {
+    var m = /[?&]mtab=([^&#]*)/.exec(location.search || '');
+    if (!m) return false;
+    var v = '';
+    try { v = decodeURIComponent(m[1]).trim().toLowerCase(); } catch (e) { v = ''; }
+    if (v !== 'room' && v !== 'paper' && v !== 'hold') return false;
+    pendingMTab = v;
+    mhTab(v, false);            /* 데이터 분석 전에도 탭 판은 먼저 바뀐다(bootAfter 에서 한 번 더 맞춘다) */
+    return true;
+  }
+  function mhDeepScroll() {
+    var card = $('#paperCard') || $('#mhTabs');
+    if (!card || !card.scrollIntoView) return;
+    /* 화면이 아직 그리는 중이면(카드 위쪽 카드·차트 높이가 잠시 뒤에 바뀐다) 한 번 스크롤로는 어긋난다.
+       카드가 헤더 바로 아래에 올 때까지 몇 번 다시 잡고, 그 사이에 **사용자가 직접 스크롤하면** 손을 뗀다. */
+    var left = 10, stop = false, timer = null;
+    function cancel() { stop = true; if (timer) { clearTimeout(timer); timer = null; } }
+    ['wheel', 'touchstart', 'keydown'].forEach(function (ev) {
+      try { window.addEventListener(ev, cancel, { once: true, passive: true }); }
+      catch (e) { window.addEventListener(ev, cancel, false); }
+    });
+    function step() {
+      timer = null;
+      if (stop) return;
+      var r = card.getBoundingClientRect();
+      if (r.top >= -4 && r.top <= 140) { cancel(); return; }   /* 헤더 아래에 자리 잡았다 */
+      try { card.scrollIntoView({ behavior: 'auto', block: 'start' }); }
+      catch (e) { try { card.scrollIntoView(); } catch (e2) {} }
+      left--;
+      if (left > 0) timer = setTimeout(step, 220);
+    }
+    step();
+  }
   function mhTab(which, persist) {
     var tab = (which === 'paper' || which === 'room') ? which : 'hold';
     myhold.tab = tab;
@@ -9173,6 +9252,7 @@
     mhFaqInit();
     hqInit();          /* 🏢 회의실 가상투자 — 회의실 지갑 연결·보유 복원 */
     mhTab(myhold.tab, false);
+    mhDeepLink();      /* ?mtab=room — 다른 화면에서 '회의실 가상투자'로 바로 오는 딥링크 */
     mhRender();
   }
 
