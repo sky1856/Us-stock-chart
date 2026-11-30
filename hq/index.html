@@ -19630,7 +19630,7 @@ function qstNightHTML(q) {
   var mine = (p.day === day) ? p : {};
   var reopened = !qstOpen();
   var asOf = qstMarketAsOf();
-  var settled = (mine.settled && mine.result) ? mine.result : null;
+  var settled = (mine.settled && mine.result) ? (mine.result.items || mine.result) : null;   /* p.result = {day, items} */
   var h = '<div class="qst-night">';
   h += '<div class="qst-nh"><b>🌙 오늘 밤 장 예측 챌린지</b><span>' + (reopened ? '⏰ 오늘 마감' : '마감 밤 11:00 KST · 정규장 개장 전') + '</span></div>';
   h += '<div class="qst-nsub">기준 종가 ' + esc(asOf || '—') + ' · 내일 아침 데이터가 갱신되면 실제 등락률로 자동 정산</div>';
