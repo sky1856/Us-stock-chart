@@ -3496,15 +3496,26 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
     text-overflow:ellipsis; white-space:nowrap}
 }
 /* ⑨ 첫 방문 이름 배너 */
-#nameBanner{position:fixed; left:50%; top:50%; transform:translate(-50%,-50%);
-  z-index:420; display:none; flex-direction:column; align-items:stretch; gap:9px; padding:16px 15px; border-radius:16px;
-  background:rgba(9,18,30,.985); border:1px solid rgba(246,205,122,.55); box-shadow:0 26px 60px -24px #000;
-  width:min(420px, calc(100vw - 26px)); max-height:88vh; overflow-y:auto}
+#nameBanner{position:fixed; inset:0; z-index:420; display:none; align-items:center; justify-content:center; padding:12px}
 /* 입장 전에는 뒤 화면을 어둡게 막는다 — ✕·바깥 클릭으로 닫을 수 없다 */
-#nameBanner.on::before{content:""; position:fixed; inset:-50vh -50vw; background:rgba(3,8,16,.74);
-  -webkit-backdrop-filter:blur(2px); backdrop-filter:blur(2px); z-index:-1}
 #nameBanner.on{display:flex}
+#nameBanner .nb-bg{position:absolute; inset:0; background:rgba(3,8,16,.74);
+  -webkit-backdrop-filter:blur(2px); backdrop-filter:blur(2px)}
+#nameBanner .nb-card{position:relative; display:flex; flex-direction:column; align-items:stretch; gap:7px;
+  padding:14px 14px 12px; border-radius:16px; background:rgba(9,18,30,.99);
+  border:1px solid rgba(246,205,122,.55); box-shadow:0 26px 60px -24px #000;
+  width:min(400px, calc(100vw - 24px)); max-height:88vh; overflow-y:auto}
 #nameBanner b{font-size:12.5px; color:#FFE9BE; line-height:1.4}
+#nameBanner b.nb-title{font-size:13px; line-height:1.35; display:block}
+#nameBanner .nb-sub{font-size:10px; color:#8FA6C0; line-height:1.35}
+#nameBanner .nb-h2{display:flex; align-items:center; justify-content:space-between; gap:8px}
+/* 🆔 피클 ID — 입장 창에서는 입력칸 대신 안내 한 줄(입장 후 게스트룸에서 연동) */
+#nameBanner .nb-pid-note{display:flex; align-items:center; gap:5px; font-size:10px; color:#9FC2DC;
+  background:rgba(99,200,255,.07); border:1px solid rgba(146,190,255,.24); border-radius:8px; padding:6px 8px; line-height:1.35}
+/* 🚻 성별 토글 — 6장 그리드를 3장으로 줄이기 위한 1단 선택 */
+.nb-sex{display:inline-flex; gap:3px; padding:2px; border-radius:999px; background:rgba(6,14,26,.82); border:1px solid rgba(146,190,255,.26)}
+.nb-sex button{font:inherit; font-size:10.5px; font-weight:800; color:#8DA6C2; background:none; border:0; border-radius:999px; padding:3px 12px; cursor:pointer}
+.nb-sex button.on{color:#03121F; background:linear-gradient(180deg,#A8E8FF,#4FB4EC)}
 #nameBanner .nb-row{display:flex; flex-direction:column; gap:6px}
 #nameBanner input{flex:1 1 auto; min-width:0; font:inherit; font-size:12px; color:#EAF4FF;
   background:rgba(6,12,22,.9); border:1px solid rgba(146,190,255,.34); border-radius:9px; padding:9px 10px}
@@ -3517,7 +3528,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
 .nb-looks{display:grid; grid-template-columns:repeat(3,1fr); gap:6px}
 .nb-look{display:flex; flex-direction:column; align-items:center; gap:3px; padding:6px 4px; border-radius:11px;
   background:rgba(255,255,255,.04); border:1px solid rgba(146,190,255,.22); cursor:pointer}
-.nb-look img{width:100%; max-height:74px; object-fit:contain; border-radius:8px}
+.nb-look img{width:100%; height:56px; max-height:56px; object-fit:contain; border-radius:8px}
 .nb-look span{font-size:9px; font-weight:800; color:#BBD6EA; text-align:center; line-height:1.25}
 .nb-look{transition:border-color .12s, background .12s, box-shadow .12s, transform .08s}
 .nb-look img{opacity:.78; transition:opacity .12s, filter .12s}
@@ -3528,11 +3539,13 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
   box-shadow:0 0 0 3px rgba(110,210,255,.3), 0 0 20px -4px rgba(110,205,255,.95), inset 0 1px 0 rgba(255,255,255,.22)}
 .nb-look.on img{opacity:1; filter:drop-shadow(0 4px 10px rgba(90,200,255,.55))}
 .nb-look.on span{color:#EAF9FF}
-.nb-look.on::after{content:'✓ 선택됨'; margin-top:1px; font-size:8.4px; font-weight:900; line-height:1;
-  color:#03121F; background:linear-gradient(180deg,#BFF0FF,#54BCEE); border-radius:999px; padding:2px 6px}
-.nb-look:not(.on)::after{content:'탭하여 선택'; margin-top:1px; font-size:8px; font-weight:800; color:#7E94AC}
+.nb-look.on::after{content:'✓ 선택됨'; margin-top:1px; font-size:8px; font-weight:900; line-height:1;
+  color:#03121F; background:linear-gradient(180deg,#BFF0FF,#54BCEE); border-radius:999px; padding:1px 5px}
+.nb-look:not(.on)::after{content:none}
 .nb-err{font-size:10.5px; color:#FF9C86; min-height:13px; line-height:1.35}
-@media (max-width:760px){ #nameBanner{top:50%; bottom:auto; padding:14px 12px} .nb-look img{max-height:64px} }
+@media (max-width:760px){ #nameBanner{padding:10px} #nameBanner .nb-card{padding:12px; gap:6px} .nb-look img{height:52px; max-height:52px} }
+/* 360px 소형 화면 — 입장하기 버튼까지 스크롤 없이 한 화면에 */
+@media (max-height:700px){ #nameBanner .nb-card{max-height:94vh} }
 
 
 /* ══ 📱 모바일 전체화면 고정 (2026-11-29) — 키보드·주소창·확대로 3D 무대가 줄거나 찌그러지지 않게 ══
@@ -4174,9 +4187,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
     <section class="org" aria-label="임직원 조직도">
       <div class="org-head"><span>임직원 조직도</span><button class="gbtn" type="button" data-invite="1">＋ 게스트 초대</button></div>
       <button class="member" data-author="me" aria-pressed="false">
-        <div class="mav ph">박</div>
-        <div><div class="nm">박지훈</div><div class="rl">회장 · 의장</div></div>
-        <div class="st">의장 · 발언 대기</div>
+        <div class="mav ph" data-me-av>나</div>
+        <div><div class="nm" data-me-nm>나</div><div class="rl" data-me-rl>사원</div></div>
+        <div class="st" data-me-st>발언 대기</div>
       </button>
       <button class="me-custom" type="button" data-room-open="guest" aria-haspopup="dialog">🛏️ 게스트룸<span>내 캐릭터·의상 · 자산 · 게임 설명서</span></button>
       <button class="member" data-author="choko" aria-pressed="false">
@@ -4252,7 +4265,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <button class="rm" type="button" data-side-open="1" aria-label="참여자 패널 열기"><em aria-hidden="true">☰</em><span>참여자</span></button>
     </nav>
     <div class="mbar-mem" id="mbarMem">
-      <button data-author="me" aria-label="회장 박지훈"><span class="ph">박</span></button>
+      <button data-author="me" aria-label="내 자리" data-me-mbar><span class="ph" data-me-av>나</span></button>
       <button data-author="choko" aria-label="초코 대표"><img data-av="ceo" alt=""></button>
       <button data-author="advisor" aria-label="수석 고문"><img data-av="advisor" alt=""></button>
       <button data-author="designer" aria-label="디자이너"><img data-av="designer" alt=""></button>
@@ -5208,6 +5221,20 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
      이름 없이 들어온 게스트가 회장 행(hq_wallets '박지훈')을 덮어쓰던 P0-2 버그.
      실제 게스트 번호(게스트1·게스트2…)는 ensureGuestName() 이 서버 목록을 보고 붙인다. */
   var MY_NAME = (function () { try { return localStorage.getItem('ckq.my.name') || '게스트'; } catch (e) { return '게스트'; } })(), MY_ROLE = '회장';
+  /* ══ 🎖️ 직함 규칙 (2026-11-30 회장님 지시 #28426 — "회장은 나만 써야지") ══════════
+     · '회장'은 오직 회장 본인 브라우저(chairPass — 메인 슬롯 + PIN 인증·회장 지갑·이름 '박지훈')만.
+     · 그 밖의 참가자는 미창업 '사원', 창업 후 '대표'만 쓴다. 배지·명패·아바타 이니셜이 '회장'/'박'을
+       상속받는 D1 4중 불일치(김철수인데 배지 회장·이니셜 박)를 여기 한 곳에서 막는다. ····· */
+  function isChairUser() { try { return !!chairPass(); } catch (e) { return false; } }
+  function myRoleLabel() {
+    try { if (isChairUser()) return '회장'; } catch (e) {}
+    try { if (SHOP && SHOP.company) return '대표'; } catch (e) {}
+    return '사원';
+  }
+  function myInitial() { try { return String(MY_NAME || '나').charAt(0) || '나'; } catch (e) { return '나'; } }
+  /* 임직원 표(PEOPLE)의 'me' 행이 정적 '박지훈 · 회장 · 박' 으로 굳어 있으면 곳곳에 생기는 불일치를
+     한 번에 끊는다 — 내 이름·이니셜로 맞춘다(직함은 paintMyIdentity 가 쓴다). */
+  try { PEOPLE.me.name = MY_NAME; PEOPLE.me.mono = myInitial(); PEOPLE.me.role = ''; } catch (e) {}
   var MY_PICKLE = (function () { try { return localStorage.getItem('ckq.my.pickleId') || ''; } catch (e) { return ''; } })();
   var LEGACY_ME_RE = /^박지훈\s*회장$/;
   function normName(n) {
@@ -5980,7 +6007,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     try { hqBusyNote(true); } catch (e) {}
     var body = {
       message: String(text).slice(0, 1200),
-      roleHint: LIVE.myRole || '회장',
+      roleHint: LIVE.myRole || '사원',
       history: hqHistory(),
       /* 채용한 AI 팀원·전공 기법 — hq-ai 시스템 컨텍스트에 실제로 반영된다 */
       crew: (window.CKQ_CREW && window.CKQ_CREW.count) ? window.CKQ_CREW : null,
@@ -7343,6 +7370,41 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       el.textContent = on ? 'ON — 지갑·창업·사무실·팀원·교본·서버 초기화 전부 열림'
                           : 'OFF — 일반 사용자 규칙 적용 (PIN 인증 시 ON)';
     });
+    /* 👑 PIN 인증으로 관리자 모드가 켜지면 '처음 3분' 모드도 즉시 해제된다(원래 화면 복귀) */
+    try {
+      document.body.classList.toggle('guest-first', !on);
+      if (!document.body.classList.contains('guest-first')) {
+        if (typeof window.__mroomUnbuild === 'function') window.__mroomUnbuild();
+      } else if (typeof window.__mroomBuild === 'function') {
+        window.__mroomBuild();
+      }
+    } catch (e) {}
+    try { paintMyIdentity(); } catch (e) {}
+    try { paintBsRecent(); } catch (e) {}
+  }
+  /* ── 🪪 내 정체성 표기 한 곳에서 맞추기 (D1 수정) ────────────────────────────
+     이름·직함·이니셜을 사이드바·모바일 멤버·라이브 표시에 동시에 반영한다.
+     '회장'은 회장 본인(chairPass)만, 게스트는 미창업 '사원' · 창업 후 '대표'. */
+  function paintMyIdentity() {
+    var role = myRoleLabel();
+    var nm = MY_NAME || '나';
+    var mono = myInitial();
+    var chair = false;
+    try { chair = isChairUser(); } catch (e) {}
+    MY_ROLE = role;
+    try { if (PEOPLE && PEOPLE.me) { PEOPLE.me.name = nm; PEOPLE.me.mono = mono; PEOPLE.me.role = ''; } } catch (e) {}
+    Array.prototype.forEach.call(document.querySelectorAll('[data-me-av]'), function (el) { el.textContent = mono; });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-me-nm]'), function (el) { el.textContent = nm; });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-me-rl]'), function (el) {
+      el.textContent = chair ? (role + ' · 의장') : role;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-me-st]'), function (el) {
+      el.textContent = chair ? '의장 · 발언 대기' : '발언 대기';
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-me-mbar]'), function (el) {
+      el.setAttribute('aria-label', nm + (role ? ' · ' + role : ''));
+    });
+    try { if (typeof LIVE !== 'undefined') LIVE.myRole = role; } catch (e) {}
   }
   function setAdminMode(on) {
     if (on && typeof curSlot === 'function' && curSlot() !== 'main') {
@@ -9926,6 +9988,10 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function showMorning(rep) {
     var m = document.getElementById('morningModal');
     if (!m || !rep) return;
+    /* 🪄 B안(2026-11-30 사본 프리뷰) — 첫 진입 레이어는 1장만.
+       ① 이름을 정하기 전(입장 창이 떠 있는 상태)에는 리포트를 열지 않는다.
+       ② 첫 입장 직후 세션은 전면 리포트 대신 환영 토스트 1개로 대신한다(nameFirstWelcome). */
+    try { if (window.__nameGate || window.__firstWelcome) return; } catch (e) {}
     SHOP.morningSeen = rep.day;
     shopSave();
     var tier = myRank(), gain = hqNum(rep.crewGain), pay = hqNum(rep.pay), sum = gain + pay;
@@ -11839,25 +11905,34 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   });
 
   /* ── 🏆 벽면 순위 전광판 — 2026-11-29 회장님 지시:
-     복잡한 5줄 대신 '👑 1위' 이름과 직급만, 콤팩트한 크기로 또렷하게. */
+     복잡한 5줄 대신 '👑 1위' 이름과 직급만, 콤팩트한 크기로 또렷하게.
+     ☕ 2026-11-30 회장님 지시(#28603·#28617·#28624) — 오른쪽 차트 위 좁은 TV 를
+     왼쪽 창가 넓은 벽면으로 옮기고 카페 메뉴판(매트 다크 보드 + 샴페인 골드 테두리)으로
+     LIVE 1위 · 자산 · 등락을 줄 맞춤으로 보여 준다. */
   function paintWallLive() {
     var el = document.getElementById('wallLive');
     if (!el) return;
     var top = (LB.rows || [])[0] || null;
     var head = '<span class="wl-bezel" aria-hidden="true"></span>'
-      + '<span class="wl-scr"><span class="wl-h"><i></i><b>LIVE 1위</b></span>';
+      + '<span class="wl-scr"><span class="wl-h"><i></i><b>LIVE 1위</b><em>RANKING</em></span>';
     var body;
     if (top) {
       var nm = String(top.name == null ? '—' : top.name);
+      var pnl = hqNum(top.pnl);
       body = '<span class="wl-hero">'
         + '<span class="wl-crown" aria-hidden="true">👑</span>'
         + '<b class="wl-name">' + esc(nm) + '</b>'
-        + '<i class="wl-tier">' + nameTier(nm, top.pnl, top.company) + '</i>'
-        + '</span>';
+        + '</span>'
+        + '<span class="wl-menu">'
+        + '<span class="wl-row"><em>자산</em><i class="wl-dots" aria-hidden="true"></i><b>' + hqUSD(rowNet(top)) + '</b></span>'
+        + '<span class="wl-row"><em>등락</em><i class="wl-dots" aria-hidden="true"></i><b class="' + (pnl < 0 ? 'down' : 'up') + '">'
+        + (pnl < 0 ? '▼ ' : '▲ ') + hqUSD(Math.abs(pnl)) + '</b></span>'
+        + '</span>'
+        + '<span class="wl-foot">' + esc(nameTier(nm, top.pnl, top.company)) + ' · ChoKo QUANT</span>';
     } else {
       body = '<span class="wl-empty">' + (LB.fails ? '순위 서버 연결 대기' : '순위 집계 중…') + '</span>';
     }
-    el.innerHTML = head + body + '<span class="wl-tick" aria-hidden="true"></span></span>';
+    el.innerHTML = head + body + '</span>';
     /* 📱 모바일 — 중앙 로고 왼쪽 창가의 콤팩트 'LIVE 1위' TV */
     var em = document.getElementById('wallLiveM');
     if (em) {
@@ -11895,7 +11970,11 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var el = document.getElementById('bsLive');
     if (!el) return;
     var rows = (LB.rows || []).slice(0, 5);
+    /* 🪄 C안 — 게스트 첫 화면은 LIVE TOP 5 를 접은 상태로 시작(직접 고른 적이 없을 때만) */
     var min = bsLiveMin();
+    try {
+      if (!min && document.body.classList.contains('guest-first') && localStorage.getItem(BSLIVE_MIN_KEY) === null) min = true;
+    } catch (e) {}
     var top = rows[0] || null;
     var tname = top ? String(top.name == null ? '—' : top.name) : '—';
     var sum = top
@@ -11925,6 +12004,33 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     e.preventDefault(); e.stopPropagation();
     setBsLiveMin(!bsLiveMin());
   });
+
+  /* 🪄 C안 — 게스트 첫 화면에 '최근 대화'. 3D 대회의실은 채팅 로그가 숨겨져 있어(.chat display:none)
+     첫 화면에 대화 맥락이 전혀 없었다 — 바텀 스테이지에 최근 대화를 작게 붙인다. */
+  function paintBsRecent() {
+    var host = document.querySelector('.room.is3d .bstage');
+    if (!host) return;
+    var show = document.body.classList.contains('guest-first');
+    var el = host.querySelector('.bs-recent');
+    if (!show) { if (el && el.parentNode) el.parentNode.removeChild(el); return; }
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'bs-recent';
+      host.appendChild(el);
+    }
+    var all = MSGS.concat(extra), rows = [];
+    for (var i = all.length - 1; i >= 0 && rows.length < 5; i--) {
+      var m = all[i];
+      if (!m || m.type === 'divider' || m.type === 'sys' || !m.x) continue;
+      rows.unshift(m);
+    }
+    el.innerHTML = '<div class="bsr-h">💬 최근 대화</div>' + (rows.length ? rows.map(function (m) {
+      var p = null; try { p = bsPersonOf(m.a); } catch (e) {}
+      var nm = (p && p.name) || whoName(m.a);
+      return '<div class="bsr-row"><b>' + esc(nm) + '</b><span>' + esc(String(m.x).replace(/\s+/g, ' ').slice(0, 80)) + '</span></div>';
+    }).join('') : '<div class="bsr-row"><span>아직 대화가 없습니다 — 아래에 한마디 남겨 보세요</span></div>')
+      + '<div class="bsr-foot">💬 입력창에 한마디 남기면 초코·고문·QA가 답합니다</div>';
+  }
 
   /* 명패·이름 옆 직급·왕관 배지 */
   function paintBadges() {
@@ -13952,7 +14058,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   /* x,y = 테이블 위 자리 · hx,hy = 머리 위(말풍선 기준점) — 광각 대회의실 1672×941 좌표(%).
      hx,hy 는 새 배경(choko-quant-hq-wide)에서 8명 머리 꼭대기 픽셀을 직접 재서 넣은 값이다. */
   var SEATS = [
-    { k:'me',       x:53.4, y:52.2, hx:53.7, hy:47.16, tone:'gold', name: MY_NAME, short: MY_NAME, mono:'박', boss:true },
+    { k:'me',       x:53.4, y:52.2, hx:53.7, hy:47.16, tone:'gold', name: MY_NAME, short: MY_NAME, mono: myInitial(), boss:true },
     /* 초코 = 사진 왼쪽 맨 안쪽 연분홍 재킷 여성(회장님 바로 왼쪽) */
     { k:'choko',    x:41.2, y:62.0, hx:36.6, hy:44.55, tone:'cyan', name:'초코', short:'초코', img:'ceo' },
     { k:'advisor',  x:70.9, y:70.0, hx:74.2, hy:43.72, tone:'ruby', name:'수석 고문', short:'고문', img:'advisor' },
@@ -14235,7 +14341,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     return '<div class="holo ' + s.tone + '" data-holo="' + s.k + '" style="--depth:' + depth + '">'
       + '<div class="card" role="button" tabindex="0" data-goto="' + s.k + '">'
       + '<div class="cav' + cls + '">' + inner + '</div>'
-      + '<div class="ctx"><div class="cwho">' + esc(s.name) + (s.boss ? '<i class="cbdg">' + esc(MY_ROLE) + '</i>' : '') + '<em></em></div><div class="cmsg"></div>'
+      + '<div class="ctx"><div class="cwho">' + esc(s.name) + (s.boss ? '<i class="cbdg">' + esc(myRoleLabel()) + '</i>' : '') + '<em></em></div><div class="cmsg"></div>'
       + '<div class="cimg"><img alt=""></div></div>'
       + '</div></div>';
   }
@@ -14892,7 +14998,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     return (PEOPLE[k] && PEOPLE[k].name) || k;
   }
   function whoRole(k) {
-    if (k === 'me') return '회장';
+    if (k === 'me') return myRoleLabel();
     var p = PEOPLE[k];
     return p ? (p.role || (p.guest ? '게스트' : '')) : '';
   }
@@ -15184,11 +15290,11 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var p = platePos(s), t = plateTilt(s);
     var nm = plateLabel(s).slice(0, 10);
     /* 이름은 순수 이름만 각인하고 직급은 작은 배지로 — '박지훈 회장' 중복 표기 금지 */
-    var bdg = s.boss ? '<i class="tpb">' + esc(MY_ROLE) + '</i>' : '';
+    var bdg = s.boss ? '<i class="tpb">' + esc(myRoleLabel()) + '</i>' : '';
     var img = (s.boss ? ASSETS.plateGold : ASSETS.plateSilver) || (ASSETS.plateSilver || '');
     return '<button type="button" class="tplate' + (s.boss ? ' boss' : '') + (s.guest ? ' guest' : '') + '" data-tp="' + s.k + '"'
       + ' style="--px:' + p.px + '%;--py:' + p.py + '%;--pw:' + plateWidth(s) + '%;--rz:' + t.rz + 'deg;--flip:' + t.flip + '"'
-      + ' aria-label="' + escAttr((s.name || s.k) + (s.boss ? ' · ' + MY_ROLE : '')) + ' 명패 — 발언 보기">'
+      + ' aria-label="' + escAttr((s.name || s.k) + (s.boss ? ' · ' + myRoleLabel() : '')) + ' 명패 — 발언 보기">'
       + '<span class="tpr" aria-hidden="true"></span>'
       + '<img class="tpi" alt="" src="' + img + '">'
       + '<span class="tpl">' + esc(nm) + bdg + '</span>'
@@ -15293,13 +15399,14 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function bsPersonOf(k) {
     var s = seatOf(k), p = PEOPLE[k];
     if (!s) return null;
-    var nm = (p && p.name) || s.name || k;
+    /* 🪪 D1 수정 — 내 자리(me)는 PEOPLE 의 정적 '박지훈 · 회장' 이 아니라 내 실제 이름·직함을 쓴다 */
+    var nm = (k === 'me') ? (MY_NAME || s.name || k) : ((p && p.name) || s.name || k);
     return {
       k: k, name: nm, short: s.short || nm.slice(0, 4),
       img: s.img || (p && p.img) || null,
       mono: s.mono || nm.charAt(0),
       guest: !!s.guest, boss: !!s.boss,
-      role: (p && p.role) || (s.boss ? '회장 · 의장' : (s.guest ? '게스트' : ''))
+      role: s.boss ? myRoleLabel() : ((p && p.role) || (s.guest ? '게스트' : ''))
     };
   }
   function buildBStageDock() {
@@ -15332,8 +15439,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   }
   function updateBStage() {
     if (!bsDockEl) return;
-    buildBStageDock();
-    var all = MSGS.concat(extra), last = null, lastK = null;
+    buildBStageDock();    var all = MSGS.concat(extra), last = null, lastK = null;
     all.forEach(function (m) {
       if (!m || m.type === 'divider' || m.type === 'sys' || !m.x) return;
       last = m; lastK = m.a;
@@ -15344,8 +15450,12 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var done = agg.approved + agg.rejected;
     var t = document.getElementById('bsProgTxt');
     if (t) t.innerHTML = total ? '결재 진행 <b>' + done + ' / ' + total + '</b>' : '결재 안건 <b>0</b>';
+    /* 🪄 C안 — 0건이면 반 칸짜리 빈 진행 바를 그리지 않는다(게스트 '처음 3분' 모드에서만 숨김 처리) */
+    var progEl = t && t.parentNode;
+    if (progEl && progEl.classList && progEl.classList.contains('bs-prog')) progEl.setAttribute('data-empty', total ? '0' : '1');
     var bar = document.getElementById('bsBar');
     if (bar) bar.style.width = (total ? Math.round(done / total * 100) : 0) + '%';
+    try { paintBsRecent(); } catch (e) {}
     Array.prototype.forEach.call(document.querySelectorAll('.tplate'), function (pl) {
       pl.classList.toggle('speaking', pl.getAttribute('data-tp') === lastK);
     });
@@ -15657,7 +15767,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function lvRow(m, isNew) {
     var p = bsPersonOf(m.a);
     var vis = (p && p.img && ASSETS[p.img]) ? '<img src="' + ASSETS[p.img] + '" alt="">'
-      : '<span class="ph">' + esc((p && p.mono) || (m.a === 'me' ? '박' : '?')) + '</span>';
+      : '<span class="ph">' + esc((p && p.boss ? myInitial() : (p && p.mono)) || (m.a === 'me' ? myInitial() : '?')) + '</span>';
     return '<div class="lv-row' + (isNew ? ' new' : '') + '"><span class="av">' + vis + '</span>'
       + '<b>' + esc((p && p.name) || whoName(m.a)) + '</b><em>' + esc(m.t || '') + '</em>'
       + '<span>' + esc(oneLine(m.x, 400)) + '</span></div>';
@@ -16048,7 +16158,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     ch: null,
     myKey: '',
     myName: MY_NAME,
-    myRole: MY_ROLE,
+    myRole: myRoleLabel(),
     peers: {},                // 'n:이름' -> { key, name, role, look } 지금 접속 중인 사람
     seats: {},                // 원격 접속자 좌석 배치 여부
     seen: {},                 // 서버 행 id — 초기 로드/실시간 중복 방지
@@ -17002,7 +17112,11 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     lbPush(true);
     setInterval(function () { if (!document.hidden) { lbLoad(); lbPush(false); } }, 15000);
     if (first) {
-      setTimeout(function () {
+      /* 🪄 B안 — 습관적인 '🎁 첫 입장 기념' 토스트는 입장 창 뒤에 겹치므로,
+         이름을 정하기 전에는 띄우지 않고 입장 완료 후 환영 토스트(nameFirstWelcome)로 합친다. */
+      var _hasNm = '';
+      try { _hasNm = localStorage.getItem('ckq.my.name') || ''; } catch (e) {}
+      if (_hasNm) setTimeout(function () {
         hqToast('🎁 첫 입장 기념 — 지갑에 ' + hqUSD(HQ_BASE) + ' 지급! 상점에서 의상을 구매해 보세요', 'ok');
       }, 1400);
     }
@@ -17042,7 +17156,12 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     try { paintBattles(); } catch (e) {}
     setTimeout(function () { try { battleSettle(); } catch (e) {} }, 4200);
     var prevSend = send;
-    send = function (text) { prevSend(text); try { crewSpeak(text); } catch (e) {} };
+    send = function (text) {
+      prevSend(text);
+      /* 🪄 C안 — 첫 발언을 하면 내 말풍선이 무대에 복귀한다(그 전까지는 인사 말풍선 1개만) */
+      try { if (String(text == null ? '' : text).trim()) { document.body.classList.add('me-spoke'); localStorage.setItem('ckq.spoke', '1'); } } catch (e) {}
+      try { crewSpeak(text); } catch (e) {}
+    };
   })();
 
 
@@ -20427,6 +20546,13 @@ try {
       applyMyName((document.getElementById('nameBannerIn') || {}).value);
       return;
     }
+    if (e.target.closest('[data-nb-sex]')) {
+      e.preventDefault();
+      var sx = e.target.closest('[data-nb-sex]').getAttribute('data-nb-sex');
+      NB_LOOK = { sex: sx === 'f' ? 'f' : 'm', fit: NB_LOOK.fit };
+      paintNameBannerLooks();
+      return;
+    }
     if (e.target.closest('[data-nb-look]')) {
       e.preventDefault();
       nbPickLook(e.target.closest('[data-nb-look]').getAttribute('data-nb-look'));
@@ -20469,22 +20595,31 @@ try {
   /* ── 🪪 첫 방문 이름 입력 · 내 이름 변경 ───────────────────────────── */
   /* 🎭 입장 창의 캐릭터 외형 고르기 — 성별 × 무료 의상 3종 (모두 기본 보유) */
   var NB_LOOK = { sex: 'm', fit: 'black' };
-  var NB_LOOKS = [
-    { sex: 'm', fit: 'black', nm: '남 · 블랙 수트' }, { sex: 'm', fit: 'navy', nm: '남 · 네이비 수트' }, { sex: 'm', fit: 'hood', nm: '남 · 블랙 후드' },
-    { sex: 'f', fit: 'black', nm: '여 · 블랙 수트' }, { sex: 'f', fit: 'navy', nm: '여 · 네이비 수트' }, { sex: 'f', fit: 'hood', nm: '여 · 블랙 후드' }
+  /* 🪄 2026-11-30 사본 프리뷰 A안 — 6장 2×3 그리드 → 성별 토글 + 외형 3장(56px). 선택지는 3개, 결정은 1개. */
+  var NB_FITS = [
+    { fit: 'black', nm: '블랙 수트' }, { fit: 'navy', nm: '네이비 수트' }, { fit: 'hood', nm: '블랙 후드' }
   ];
   function nbLookImg(sex, fit) {
     try { return ASSETS[(GUEST_PHOTOS[sex] || GUEST_PHOTOS.m)[fit]] || ''; } catch (e) { return ''; }
   }
   function paintNameBannerLooks() {
+    /* 🚻 성별 토글 — 남/여를 먼저 고르면 아래 외형 카드 3장이 그 성별로 바뀐다 */
+    var sexHost = document.getElementById('nameBannerSex');
+    if (sexHost) {
+      sexHost.innerHTML = [['m', '남'], ['f', '여']].map(function (s) {
+        var on = NB_LOOK.sex === s[0];
+        return '<button type="button" class="' + (on ? 'on' : '') + '" data-nb-sex="' + s[0] + '"'
+          + ' aria-pressed="' + (on ? 'true' : 'false') + '">' + s[1] + '</button>';
+      }).join('');
+    }
     var host = document.getElementById('nameBannerLooks');
     if (!host) return;
-    host.innerHTML = NB_LOOKS.map(function (l) {
-      var on = (NB_LOOK.sex === l.sex && NB_LOOK.fit === l.fit);
-      var src = nbLookImg(l.sex, l.fit);
-      return '<button type="button" class="nb-look' + (on ? ' on' : '') + '" data-nb-look="' + l.sex + ':' + l.fit + '"'
-        + ' aria-pressed="' + (on ? 'true' : 'false') + '">'
-        + (src ? '<img alt="" src="' + src + '">' : '<span style="font-size:22px">' + (l.sex === 'f' ? '👩' : '👨') + '</span>')
+    host.innerHTML = NB_FITS.map(function (l) {
+      var on = (NB_LOOK.fit === l.fit);
+      var src = nbLookImg(NB_LOOK.sex, l.fit);
+      return '<button type="button" class="nb-look' + (on ? ' on' : '') + '" data-nb-look="' + NB_LOOK.sex + ':' + l.fit + '"'
+        + ' aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + escAttr((NB_LOOK.sex === 'f' ? '여' : '남') + ' ' + l.nm) + '">'
+        + (src ? '<img alt="" src="' + src + '">' : '<span style="font-size:22px">' + (NB_LOOK.sex === 'f' ? '👩' : '👨') + '</span>')
         + '<span>' + esc(l.nm) + '</span></button>';
     }).join('');
   }
@@ -20513,6 +20648,9 @@ try {
   }
   function applyMyName(v) {
     var nm = String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 12);
+    /* 🪄 B안 — 이 브라우저에 이름이 저장돼 있지 않았으면 '첫 입장'이다(새로고침 뒤 환영 토스트로 분기) */
+    var hadName = '';
+    try { hadName = localStorage.getItem('ckq.my.name') || ''; } catch (e) {}
     var errEl = document.getElementById('nameBannerErr');
     var fail = function (t) { if (errEl) errEl.textContent = t; hqToast('🪪 ' + t, 'warn'); };
     /* 🪪 입장은 이름(2자 이상) + 캐릭터(외형)가 필수 — 건너뛰기·닫기는 없다. */
@@ -20559,6 +20697,11 @@ try {
         localStorage.setItem('ckq.hq.invest.v1', JSON.stringify(o));
       }
     } catch (e) {}
+    /* 🪄 B안 — 첫 입장이면 새로고침 뒤 전면 출근 리포트 대신 환영 토스트 1개만 띄운다 */
+    try {
+      if (!hadName) localStorage.setItem('ckq.first.welcome', (function () { try { return quizToday(); } catch (e) { return '1'; } })());
+    } catch (e) {}
+    try { window.__nameGate = false; } catch (e) {}
     hqToast('🪪 이름을 ' + nm + ' 님으로 설정했습니다' + (myPickleId() ? ' · 🆔 ' + myPickleId() : '') + ' — 새로고침합니다', 'ok');
     setTimeout(function () { try { location.reload(); } catch (e) {} }, 700);
   }
@@ -20590,8 +20733,30 @@ try {
        저장소 존재 여부가 아니라 그 플래그로 판단한다. */
     /* 🪪 이름이 저장돼 있으면(회장 포함) 바로 입장 — 없으면 이름·캐릭터를 받고 들어간다.
        · 옛 'ckq.my.name.skip'(✕ 로 닫기)은 더 이상 입장을 건너뛰지 못한다. */
-    if (saved) return;
-    setTimeout(function () { showNameBanner(false); }, 1600);
+    if (saved) { try { nameFirstWelcome(); } catch (e) {} return; }
+    /* 🪄 B안 — 입장 창 하나만: 이름을 정하기 전에는 출근 리포트 자동 팝업을 막는다(레이어 1장). */
+    try { window.__nameGate = true; } catch (e) {}
+    setTimeout(function () { showNameBanner(false); }, 1200);
+  }
+  /* 🪄 B안 — 입장 완료 직후: 전면 출근 리포트(844/900px) 대신 환영 + $10,000 + 오늘 요약 1줄 토스트 1개 */
+  function nameFirstWelcome() {
+    var day = '';
+    try { day = localStorage.getItem('ckq.first.welcome') || ''; } catch (e) { return; }
+    if (!day) return;
+    try { window.__firstWelcome = true; } catch (e) {}
+    /* 같은 날 다시 들어와도 리포트가 또 튀어나오지 않게 오늘 몫으로 처리해 둔다(내일은 새 리포트). */
+    try { if (SHOP.morning && SHOP.morning.day) { SHOP.morningSeen = SHOP.morning.day; shopSave(); } } catch (e) {}
+    setTimeout(function () {
+      try {
+        try { localStorage.removeItem('ckq.first.welcome'); } catch (e) {}
+        var nm = lbName();
+        var pay = 0, gain = 0;
+        try { if (SHOP.morning) { pay = hqNum(SHOP.morning.pay); gain = hqNum(SHOP.morning.crewGain); } } catch (e) {}
+        var sum = pay + gain;
+        var bal = 0; try { bal = shopBalance(); } catch (e) {}
+        hqToast('🪪 ' + nm + ' 님, 입장 완료 — 지갑 ' + hqUSD(HQ_BASE) + ' 지급 · 오늘 ' + hqSigned(sum) + ' · 잔액 ' + hqUSD(bal), 'ok');
+      } catch (e) {}
+    }, 1300);
   }
 
   /* ── 🛏️ 게스트룸 페인트 ─────────────────────────────────────────────── */
@@ -25244,6 +25409,81 @@ try {
 
 
   try { paintBankSub(); } catch (e) {}
+  /* ══ 🪄 2026-11-30 사본 프리뷰 — 게스트 '처음 3분' 모드 초기화 ═══════════════ */
+  (function guestFirstBoot() {
+    /* ① 페이지 로드 직후 이미 이름을 정한 재방문자는 '첫 발언 후' 상태로 복원(내 말풍선 유지) */
+    try { if (localStorage.getItem('ckq.spoke')) document.body.classList.add('me-spoke'); } catch (e) {}
+    /* ② 모바일 회의실 메뉴 — 핵심 4개 + 더보기 시트 */
+    var nav = document.querySelector('.mroom');
+    var movedStore = [];
+    function buildMore() {
+      if (!nav || document.getElementById('mroomMorePanel')) return;
+      var panel = document.createElement('div');
+      panel.className = 'mroom-more-panel'; panel.id = 'mroomMorePanel';
+      var KEEP = { quest: 1, guest: 1, shop: 1 };
+      var LABELS = { screenBtnM: '스크린', minutesBtnM: '회의록' };
+      var moved = [];
+      Array.prototype.slice.call(nav.children).forEach(function (b) {
+        if (!b.classList || !b.classList.contains('rm')) return;
+        if (b.hasAttribute('data-side-open')) return;          /* ☰ 참여자는 핵심 4개 중 하나 */
+        if (!KEEP[b.getAttribute('data-room-open') || '']) moved.push(b);
+      });
+      ['screenBtnM', 'minutesBtnM'].forEach(function (id) {
+        var b = document.getElementById(id);
+        if (!b) return;
+        if (!b.querySelector('span')) b.insertAdjacentHTML('beforeend', '<span>' + LABELS[id] + '</span>');
+        moved.push(b);
+      });
+      var back = document.querySelector('.mbar .gmbtn-back');
+      if (back) {
+        if (!back.querySelector('span')) back.insertAdjacentHTML('beforeend', '<span>검색기</span>');
+        moved.push(back);
+      }
+      if (!moved.length) return;
+      movedStore = moved.map(function (b) { return { el: b, parent: b.parentNode, next: b.nextSibling }; });
+      moved.forEach(function (b) { b.classList.add('rm-in-more'); panel.appendChild(b); });
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'rm rm-more'; btn.setAttribute('data-mroom-more', '1');
+      btn.setAttribute('aria-expanded', 'false');
+      btn.innerHTML = '<em aria-hidden="true">⋯</em><span>더보기</span>';
+      nav.appendChild(btn);
+      nav.appendChild(panel);
+    }
+    function unbuildMore() {
+      var panel = document.getElementById('mroomMorePanel');
+      if (!panel || !nav) return;
+      movedStore.forEach(function (m) {
+        m.el.classList.remove('rm-in-more');
+        try { if (m.next && m.next.parentNode === m.parent) m.parent.insertBefore(m.el, m.next); else m.parent.appendChild(m.el); } catch (e) { m.parent.appendChild(m.el); }
+      });
+      movedStore = [];
+      var btn = nav.querySelector('[data-mroom-more]');
+      if (btn) btn.parentNode.removeChild(btn);
+      if (panel.parentNode) panel.parentNode.removeChild(panel);
+      nav.classList.remove('more-open');
+    }
+    window.__mroomBuild = buildMore;
+    window.__mroomUnbuild = unbuildMore;
+    try {
+      if (document.body.classList.contains('guest-first')) buildMore();
+    } catch (e) {}
+    if (nav) document.addEventListener('click', function (e) {
+      var t = e.target.closest('[data-mroom-more]');
+      if (t) {
+        e.preventDefault();
+        var open = nav.classList.toggle('more-open');
+        t.setAttribute('aria-expanded', open ? 'true' : 'false');
+        return;
+      }
+      if (!nav.classList.contains('more-open')) return;
+      if (e.target.closest('#mroomMorePanel')) return;
+      nav.classList.remove('more-open');
+      var mb = nav.querySelector('[data-mroom-more]');
+      if (mb) mb.setAttribute('aria-expanded', 'false');
+    });
+    try { paintMyIdentity(); } catch (e) {}
+    try { paintBsRecent(); } catch (e) {}
+  })();
   try { maybeNameBanner(); } catch (e) {}
   liveBoot();
 })();
@@ -25842,16 +26082,22 @@ body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-mar
 <!-- 🪪 입장 창 — 이름(필수) + 캐릭터(필수) + 피클 ID(선택).
      2026-11-30 회장님 결정: 첫 방문자는 이름을 적고 캐릭터를 고른 뒤에만 입장할 수 있다.
      ✕ 닫기·바깥 클릭 닫기를 없애 건너뛸 수 없게 했다(이미 이름이 저장된 사람은 뜨지 않는다). -->
-<div id="nameBanner" role="dialog" aria-modal="true" aria-label="입장 — 이름과 캐릭터">
-  <b>🪪 입장 — 이름과 캐릭터를 정해 주세요</b>
-  <div class="nb-row">
-    <input id="nameBannerIn" type="text" maxlength="12" autocomplete="off" placeholder="이름 (필수 · 2자 이상, 예: 김철수)">
-    <input id="nameBannerPid" type="text" maxlength="24" autocomplete="off" placeholder="🆔 피클 ID (선택) · @songjeongu2">
+<div id="nameBanner" role="dialog" aria-modal="true" aria-label="입장 — 이름만 정하면 바로 입장합니다">
+  <div class="nb-bg" aria-hidden="true"></div>
+  <div class="nb-card">
+    <b class="nb-title">🪪 입장 — 이름만 정하면 바로 입장합니다</b>
+    <div class="nb-row">
+      <input id="nameBannerIn" type="text" maxlength="12" autocomplete="off" placeholder="이름 (필수 · 2자 이상, 예: 김철수)">
+    </div>
+    <div class="nb-pid-note"><span aria-hidden="true">🆔</span><span>피클 ID 연동은 입장 후 게스트룸에서 설정할 수 있어요</span></div>
+    <div class="nb-h2">
+      <span class="nb-looks-h">🎭 캐릭터 외형</span>
+      <div class="nb-sex" id="nameBannerSex" role="group" aria-label="성별 고르기"></div>
+    </div>
+    <div class="nb-looks" id="nameBannerLooks" role="group" aria-label="캐릭터 외형 고르기"></div>
+    <button type="button" id="nameBannerGo" data-nm-go="1">입장하기</button>
+    <span class="nb-err" id="nameBannerErr" role="alert"></span>
   </div>
-  <div class="nb-looks-h">🎭 캐릭터 외형 <em>하나를 골라 주세요</em></div>
-  <div class="nb-looks" id="nameBannerLooks" role="group" aria-label="캐릭터 외형 고르기"></div>
-  <button type="button" id="nameBannerGo" data-nm-go="1">입장하기</button>
-  <span class="nb-err" id="nameBannerErr" role="alert"></span>
 </div>
 
 <style id="ck5-css">
@@ -27123,6 +27369,173 @@ button.mt-p[aria-pressed="false"]{opacity:.58;border-style:dashed}
     <div class="hq-body"><div data-garage-room></div></div>
   </div>
 </div>
+
+<!-- ══ 🪄 2026-11-30 사본 프리뷰(게스트입장 ABC통합) — 마지막에 실려 모든 기존 규칙을 덮는다 ══ -->
+<style id="ck-guestfirst-css">
+/* ── C. 대회의실 '처음 3분' 모드 ─────────────────────────────────────────
+   게스트(회장 본인·관리자 모드 아님)에게만. PIN 인증으로 관리자 모드가 켜지면(adm-on) 전부 해제된다. */
+/* 게스트와 무관한 운영·개발 요소 — 👑 관리자 · 🔐 관리자 창 · 상용 95/100 · 연결 중 */
+body.guest-first:not(.adm-on) .adm-toggle,
+body.guest-first:not(.adm-on) .adm-win,
+body.guest-first:not(.adm-on) .adm-panel,
+body.guest-first:not(.adm-on) .badge-beta,
+body.guest-first:not(.adm-on) .mbar-beta,
+body.guest-first:not(.adm-on) #liveBadge,
+body.guest-first:not(.adm-on) .mbar-adm{display:none !important}
+/* 결재 안건 0건 — 빈 진행 바로 한 줄을 잡아먹지 않는다 (0건일 때만 data-empty=1) */
+body.guest-first:not(.adm-on) .bstage .bs-prog[data-empty="1"]{display:none !important}
+/* 첫 화면 무대 — 내 말풍선은 첫 발언 전에는 접어 두고 인사 말풍선 1개만 보인다 */
+body.guest-first:not(.adm-on):not(.me-spoke) .holo-layer .holo[data-holo="me"]{display:none !important}
+/* 모바일 3D LIVE 1위 TV — 말풍선과 겹치지 않게 작게 유지(오른쪽 위 제목도 같이 줄인다) */
+@media (max-width:900px){
+  body.guest-first:not(.adm-on) .wall-live-m{width:22%; height:24%; top:12%}
+  /* 상단 — 핵심 4개(퀘스트·게스트룸·상점·참여자) + 더보기. 나머지는 더보기 시트 안으로 옮겼다. */
+  body.guest-first:not(.adm-on) .mbar .gmbtn-back:not(.rm-in-more),
+  body.guest-first:not(.adm-on) .mbar .gmbtn-me:not(.rm-in-more),
+  body.guest-first:not(.adm-on) .mbar #screenBtnM:not(.rm-in-more),
+  body.guest-first:not(.adm-on) .mbar #minutesBtnM:not(.rm-in-more){display:none !important}
+  body.guest-first:not(.adm-on) .mbar-top{gap:6px}
+  body.guest-first:not(.adm-on) .mbar{padding:8px 12px 7px}
+  /* 360px 추천 칩 잘림(D2) — 가로 스크롤 없이 한 줄에 다 들어가게 글자·간격을 줄인다 */
+  body.guest-first:not(.adm-on) .quick{gap:5px; overflow-x:visible}
+  body.guest-first:not(.adm-on) .quick button{flex:0 0 auto; font-size:10.5px; padding:5px 8px}
+}
+/* 세로가 긴 휴대폰은 무대를 그대로 둔다(16:9 고정 — iOS 키보드 대응 안전장치를 건드리지 않는다) */
+/* 1440 — 무대는 4:3 사진이 화면 폭을 가득 채우는 기존 구성 그대로 유지한다.
+   (46vh 로 줄이면 바텀 스테이지가 입력창에 고정돼 있어 무대 아래에 176px 짜리 빈 띠가 생겼다 — 실측 후 원복) */
+
+/* ── 📂 모바일 대회의실 메뉴 — 더보기 시트 ───────────────────────────────
+   .mroom 안에 네비게이션 버튼만 옮겨 담기 때문에 data-room-open 위임 핸들러가 그대로 동작한다. */
+.mroom{position:relative}
+.mroom .rm-more{color:#FFE2A8; border-color:rgba(246,205,122,.45); background:rgba(246,205,122,.10)}
+.mroom.more-open .rm-more{color:#03121F; background:linear-gradient(180deg,#FFE9B4,#E8B44F); border-color:rgba(255,234,180,.9)}
+.mroom-more-panel{display:none; position:absolute; left:0; right:0; top:calc(100% + 6px); z-index:60;
+  gap:6px; padding:8px; border-radius:14px;
+  background:linear-gradient(180deg, rgba(11,23,40,.995), rgba(5,12,22,1));
+  border:1px solid rgba(146,190,255,.32); box-shadow:0 24px 48px -26px #000}
+.mroom.more-open .mroom-more-panel{display:grid; grid-template-columns:1fr 1fr}
+.mroom-more-panel .rm{min-height:34px; justify-content:flex-start; width:100%; font-size:10.5px}
+.mroom-more-panel .rm em{flex:0 0 auto}
+.mroom-more-panel .rm-in-more{display:inline-flex; align-items:center; gap:4px}
+.mroom-more-panel .gmbtn{width:100%; height:auto; min-height:34px; margin:0; padding:5px 9px; gap:5px;
+  display:inline-flex; align-items:center; justify-content:flex-start; font-size:10.5px; font-weight:800; color:#D3E6F8;
+  background:rgba(99,200,255,.1); border:1px solid rgba(99,200,255,.3); border-radius:999px}
+.mroom-more-panel .gmbtn .ic{width:13px; height:13px; flex:0 0 13px; stroke:#9FE4FF}
+
+/* ── 💬 바텀 스테이지 '최근 대화' (게스트 첫 화면) ─────────────────── */
+.bs-recent{display:none}
+body.guest-first:not(.adm-on) .room.is3d .bstage .bs-recent{display:block; min-width:0; padding:6px 9px 7px; border-radius:11px;
+  background:linear-gradient(180deg, rgba(9,20,34,.9), rgba(4,10,18,.94)); border:1px solid rgba(146,190,255,.22)}
+.bs-recent .bsr-h{font-size:9px; font-weight:800; letter-spacing:.05em; color:#9FD9FF; margin-bottom:2px}
+.bs-recent .bsr-foot{margin-top:auto; padding-top:4px; font-size:9.5px; color:#7E94AC; line-height:1.3}
+.bs-recent .bsr-row{display:flex; gap:6px; min-width:0; font-size:10.5px; line-height:1.45}
+.bs-recent .bsr-row b{flex:0 0 auto; color:#DCEFFF; font-weight:800}
+.bs-recent .bsr-row span{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#BFD6EC}
+@media (max-width:900px){
+  body.guest-first:not(.adm-on) .room.is3d .bstage{justify-content:flex-start; gap:7px}
+  body.guest-first:not(.adm-on) .room.is3d .bstage .bs-now{flex:0 0 auto}
+  /* 남는 높이는 '최근 대화' 창이 가져간다 — 빈 검은 여백 대신 대화 맥락이 보인다 */
+  body.guest-first:not(.adm-on) .room.is3d .bstage .bs-recent{flex:1 1 auto; min-height:62px; overflow:hidden;
+    display:flex; flex-direction:column}
+}
+@media (min-width:901px){
+  /* 데스크톱 — 바텀 스테이지는 기존 90px '지금 발언' 바 그대로 (최근 대화 창은 모바일 전용) */
+  body.guest-first:not(.adm-on) .room.is3d .bstage .bs-recent{display:none !important}
+}
+</style>
+
+<!-- ══ ☕ 카페 메뉴판 LIVE 1위 벽 TV (2026-11-30 회장님 지시 #28603·#28617·#28624) ══
+     · 오른쪽 차트 화면 위(63.5%)에 좁게 떠 있던 TV 를 왼쪽 창가 넓은 벽면(32.6%)으로 옮겼다.
+     · 매트 다크 보드 + 얇은 샴페인 골드/크림 이중 테두리 + 메뉴판 줄 맞춤(LIVE 1위 · 자산 · 등락).
+     · 인물 얼굴(y 47% 아래)을 가리지 않는 상단 좌측 여백에만 둔다. -->
+<style id="ck-cafetv-css">
+.wall-live{
+  left:32.6%; top:19.4%; width:16.4%; height:22.8%; border-radius:4px;
+  transform:skewY(-1.15deg) scaleX(.996);
+  filter:drop-shadow(0 16px 26px rgba(0,0,0,.74)) drop-shadow(0 0 18px rgba(255,206,140,.14));
+  transition:filter .2s, transform .2s, left .2s, top .2s, width .2s, height .2s}
+.wall-live:hover, .wall-live:focus-visible{
+  filter:drop-shadow(0 16px 26px rgba(0,0,0,.74)) drop-shadow(0 0 26px rgba(255,214,150,.34)); outline:none}
+/* 보드 — 먹색 섬유판 질감 · 이중 샴페인 골드 테두리 · 안쪽 크림 라인 */
+.wall-live .wl-bezel{
+  border-radius:4px;
+  background:
+    radial-gradient(126% 84% at 16% -12%, rgba(255,236,199,.10), rgba(255,236,199,0) 48%),
+    repeating-linear-gradient(112deg, rgba(255,255,255,.016) 0 1.5px, rgba(0,0,0,0) 1.5px 4px),
+    linear-gradient(168deg,#23201A 0%,#181510 44%,#0B0A08 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(226,196,146,.52),
+    inset 0 0 0 4px rgba(9,8,6,.94),
+    inset 0 0 0 5px rgba(240,214,172,.20),
+    inset 0 1px 0 rgba(255,244,222,.14),
+    0 0 0 1px rgba(0,0,0,.74),
+    0 20px 34px -18px #000}
+.wall-live .wl-bezel::after{
+  background:linear-gradient(126deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.028) 15%, rgba(255,255,255,0) 32%);
+  mix-blend-mode:screen}
+.wall-live .wl-bezel::before{box-shadow:inset 0 0 0 .6px rgba(255,238,206,.14), 0 0 10px -2px rgba(255,206,140,.22)}
+/* 화면 = 보드 안쪽 인쇄면 (테두리 안쪽 여백만) */
+.wall-live .wl-scr{
+  inset:6.2% 5.4%; padding:0; border-radius:0; overflow:visible;
+  display:flex; flex-direction:column; justify-content:flex-start;
+  background:none; box-shadow:none}
+/* 머리말 — LIVE 1위 · RANKING (크림 + 샴페인 밑줄) */
+.wall-live .wl-h{
+  display:flex; align-items:center; gap:5px; padding:0 0 6%; margin:0;
+  border-bottom:1px solid rgba(226,196,146,.40);
+  font-size:9.2px; font-weight:900; letter-spacing:.15em; color:#F5E6C9; white-space:nowrap}
+.wall-live .wl-h i{width:4.5px; height:4.5px; border-radius:50%; background:#FF5A6E; box-shadow:0 0 6px #FF5A6E; animation:pulse 1.8s infinite}
+.wall-live .wl-h b{color:#FFE7BC; font-weight:900; letter-spacing:.10em}
+.wall-live .wl-h em{margin-left:auto; font-style:normal; font-size:6px; font-weight:800; letter-spacing:.26em; color:rgba(226,196,146,.68)}
+/* 1위 이름 — 왼쪽 정렬(메뉴판 제목처럼) */
+.wall-live .wl-hero{display:flex; align-items:center; justify-content:flex-start; gap:5px; min-width:0;
+  flex:0 0 auto; margin:7.5% 0 0; padding-bottom:6%; border-bottom:1px solid rgba(226,196,146,.18)}
+.wall-live .wl-crown{flex:0 0 auto; font-size:13px; line-height:1; filter:drop-shadow(0 0 7px rgba(255,206,110,.85))}
+.wall-live .wl-name{flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-size:14.6px; font-weight:900; letter-spacing:-.02em; color:#FFF7E8;
+  text-shadow:0 1px 2px rgba(4,8,14,.9), 0 0 12px rgba(255,222,168,.3)}
+/* 메뉴판 줄 — 자산 · 등락 (점선 리더 + 오른쪽 숫자 정렬) */
+.wall-live .wl-menu{display:flex; flex-direction:column; gap:5px; margin:7.5% 0 0; flex:0 0 auto}
+.wall-live .wl-row{display:flex; align-items:baseline; gap:4px; min-width:0; font-size:8.6px; line-height:1.2}
+.wall-live .wl-row em{flex:0 0 auto; font-style:normal; font-weight:800; letter-spacing:.10em; color:#C9B28C}
+.wall-live .wl-dots{flex:1 1 auto; min-width:6px; height:1px; align-self:center; margin:0 2px;
+  background-image:radial-gradient(circle, rgba(226,196,146,.48) .6px, rgba(0,0,0,0) .85px);
+  background-size:4px 1px; background-repeat:repeat-x}
+.wall-live .wl-row b{flex:0 0 auto; font-variant-numeric:tabular-nums; font-weight:900; color:#FFF3DA}
+.wall-live .wl-row b.up{color:#94EBC0}
+.wall-live .wl-row b.down{color:#FFA594}
+/* 바닥 — 직급 · 브랜드 */
+.wall-live .wl-foot{margin-top:auto; padding-top:3%;
+  font-size:6.2px; font-weight:800; letter-spacing:.16em; color:rgba(226,196,146,.74); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.wall-live .wl-empty{font-size:7px; color:#BFA982; line-height:1.35; margin:auto 0}
+/* 무대 폭이 줄면 보드도 같이 줄어 글자가 넘치지 않게 (1000~1180px 구간) */
+@media (min-width:761px) and (max-width:1180px){
+  .wall-live .wl-h{font-size:7.2px} .wall-live .wl-h em{display:none}
+  .wall-live .wl-name{font-size:9.6px} .wall-live .wl-crown{font-size:9px}
+  .wall-live .wl-row{font-size:6.8px} .wall-live .wl-menu{gap:4px} .wall-live .wl-foot{font-size:5.2px; letter-spacing:.08em}
+}
+/* 📱 모바일 — 같은 카페 메뉴판을 작게(왼쪽 창가). 초코 말풍선(y 30% 아래)과 겹치지 않는 높이까지만 */
+@media (max-width:760px){
+  .wall-live-m, body.guest-first:not(.adm-on) .wall-live-m{left:2.6%; top:12.4%; width:26%; height:25.5%}
+  .wall-live-m .wl-m-scr{
+    inset:0; border-radius:4px; overflow:hidden; padding:7% 8%;
+    display:flex; flex-direction:column; align-items:stretch; justify-content:space-between; gap:0;
+    background:
+      repeating-linear-gradient(112deg, rgba(255,255,255,.02) 0 1px, rgba(0,0,0,0) 1px 3px),
+      linear-gradient(168deg,#221F19 0%,#15130F 52%,#0B0A08 100%);
+    border:1px solid rgba(226,196,146,.52);
+    box-shadow:0 0 0 1px rgba(9,8,6,.9), inset 0 0 0 2px rgba(240,214,172,.14),
+      0 8px 18px -10px #000, inset 0 1px 0 rgba(255,244,222,.12)}
+  .wall-live-m .wl-m-h{display:flex; align-items:center; gap:3px; font-size:6.6px; font-weight:900;
+    color:#FFE7BC; letter-spacing:.10em; padding-bottom:6%; border-bottom:1px solid rgba(226,196,146,.34)}
+  .wall-live-m .wl-m-h i{width:3px; height:3px; border-radius:50%; background:#FF5A6E; box-shadow:0 0 5px #FF5A6E}
+  .wall-live-m .wl-m-nm{font-size:8.6px; font-weight:900; color:#FFF5E2; max-width:100%; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; text-align:left; margin-top:6%;
+    text-shadow:0 1px 2px rgba(4,8,14,.9)}
+  .wall-live-m .wl-m-ti{font-size:6.6px; font-weight:800; color:#D9C39B; max-width:100%; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; text-align:left; letter-spacing:-.01em}
+}
+</style>
 
 </body>
 </html>
