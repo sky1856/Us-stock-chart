@@ -296,6 +296,49 @@ def main():
           and 'myOfficeGrade() >= OFFICE_GRADE.sky' in hqs,
           '가구·US 해금 조건이 사다리와 어긋나면 안 된다')
 
+    # ---------- 13. 🏢 회의실 5종 = 사무실 1:1 · 매각 70% · 기업가치 인재가치 (2026-12-01) ----------
+    rooms = re.findall(r"\{ k: '(C|B|A|S|SS)', em: '[^']*', nm: '([^']*)', price: (\d+), cap: (\d+)", hqs)
+    check('🏢 회의실 5종 = C·B·A·S·SS ($2,500/6,000/12,000/26,000/50,000)',
+          [(k, int(p)) for k, nm, p, cap in rooms] ==
+          [('C', 2500), ('B', 6000), ('A', 12000), ('S', 26000), ('SS', 50000)], str(rooms))
+    offmap = re.findall(r"asset: 'meet-[a-z]+', off: '(garage|wall|sky|cyber|salon)'", hqs)
+    check('🏢 회의실 = 사무실 1:1 (garage·wall·sky·cyber·salon)',
+          offmap == ['garage', 'wall', 'sky', 'cyber', 'salon'], str(offmap))
+    check('🏢 내 사무실 전용 회의실만 활성',
+          'return meetRoomOffice(r) === meetOfficeKey();' in hqs and 'function meetOwnRoom()' in hqs,
+          '사무실을 옮기면 이전 회의실은 이월되지 않는다')
+    check('💸 매각 = 구매가 70% · garage 매각 불가',
+          'var SELL_RATE = 0.7;' in hqs and "if (!k || k === 'default' || k === 'garage') return false;" in hqs,
+          '무료 창업 선물 garage 로 돈을 만들 수 없어야 한다')
+    check('💸 매각 중복 회수 차단 = 보유 플래그 먼저 삭제',
+          'delete meetOwnedMap()[k];' in hqs and 'delete SHOP.offices[k];' in hqs,
+          '회수 전에 보유를 지우지 않으면 같은 자산을 두 번 판다')
+    check('💸 총순자산 = 사무실·회의실 70% 잔존가',
+          'if (officeOwned(o.k)) v += sell70(o.price);' in hqs and 'if (meetRoomOwned(r.k)) v += sell70(r.price);' in hqs)
+    check('📈 기업가치 = 인재가치(팀원·비서·고문 몸값 50%)',
+          'function talentValueMine()' in hqs and 'function talentValueOfRow(r)' in hqs
+          and 'return Math.round(v * 50) / 100;' in hqs)
+    check('📈 기업가치 = 차량·전용 회의실 승계 포함',
+          'v += hqNum(cs._meet && cs._meet.v);' in hqs and 'v += hqNum(cs._car);' in hqs,
+          '회사 방문 지분·M&A 인수가가 같은 기준표를 본다')
+    check('🗣️ 회장 본인 기기 = 직급 회장(사원님 금지)',
+          'adminMode() || admKnownDevice() || hqChairQuick()' in hqs,
+          '아이폰에서 이름이 게스트1이어도 박지훈 사원님으로 부르면 안 된다')
+    check('💬 최근 대화 = 전문 표시(말줌임 없음)',
+          "replace(/\\s+/g, ' ').slice(0, 80)" not in hqs and 'text-overflow:clip' in hqs,
+          '최근 대화는 잘리지 않고 스크롤로 끝까지 읽렸야 한다')
+    check('🗣️ 지금 발언 = 머리 고정 · 본문만 스크롤',
+          '.bs-now .tx span#bsMsg{max-height' in hqs and '.room.is3d .bstage .bs-now{max-height:88px; overflow:hidden}' in hqs)
+    check('📱 퀘스트 배지 = 글자를 가리지 않는다',
+          'top:-4px;right:-4px' in hqs.replace(' ', ''),
+          '빨간 배지가 퀘스트 글자를 덮으면 안 된다')
+    check('📱 브리핑 스크린 툴바 = 모바일 2단(겹침 없음)',
+          'position:relative; top:auto; right:auto; align-self:flex-end' in hqs,
+          'CHO KO QUANT · BRIEFING 글자와 판서 툴바가 겹치면 안 된다')
+    check('🏛️ 좌석 아바타 = 배경 사진 얼굴(face-*)',
+          hqs.count("img:'face-") == 6 and 'data-key="face-qa"' in hqs and 'data-key="face-designer"' in hqs,
+          '6석 명패 이름과 프로필 아바타가 1:1 로 맞아야 한다')
+
     if not quiet:
         for n, d in PASS:
             print('  ok   %s' % n)
