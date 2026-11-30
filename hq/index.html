@@ -16454,7 +16454,19 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   /* ── 초기 로드: 최근 50건을 시드 회의록 뒤에 시간순으로 합친다 ─────── */
   function liveHistory() {
     var c = LIVE.client;
-    if (!c) return;
+    /* 🛠️ 2026-11-30 — 실시간 클라이언트가 없어도(CDN 실패·‘로컬’ 모드) 서버 기록을 REST 로 읽는다.
+       그래야 상단 📋 결재 건수와 회의록이 실제 서버 상태와 맞는다. */
+    if (!c) {
+      hqRestGet('/rest/v1/hq_messages?select=id,room,sender,role,text,created_at,img'
+        + '&room=eq.' + encodeURIComponent(LIVE_ROOM) + '&role=neq.access_log'
+        + '&created_at=gte.' + encodeURIComponent(liveFloor())
+        + '&order=created_at.desc&limit=100')
+        .then(function (rows) {
+          if (!rows) { liveFail('메시지 테이블 조회 실패'); return; }
+          handleRows(rows, true);
+        });
+      return;
+    }
     var q;
     try {
       /* 🛠️ 2026-11-30 — 예전에는 오름차순 limit(50) 이라 '가장 오래된 50건'만 왔고, 접속 로그가
@@ -16468,9 +16480,9 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
         .order('created_at', { ascending: false })
         .limit(100);
     } catch (e) { liveFail('메시지 테이블 조회 실패'); return; }
-    q.then(function (res) {
-      if (res && res.error) { liveFail('hq_messages 테이블 없음/권한 부족'); return; }
-      var rows = ((res && res.data) || []).slice().reverse();   /* 최신순으로 받았으니 시간순으로 */
+    var handleRows = function (raw, viaRest) {
+      var added = 0;
+      var rows = (raw || []).slice().reverse();   /* 최신순으로 받았으니 시간순으로 */
       rows.forEach(function (row) {
         if (!row || row.id == null || LIVE.seen[row.id] || !afterFloor(row.created_at)) return;
         LIVE.seen[row.id] = 1;
@@ -16481,18 +16493,22 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
         extra.push(m);
         added++;
       });
-      LIVE.state = 'live';
-      liveBadge('live');
+      if (!viaRest) { LIVE.state = 'live'; liveBadge('live'); }
       if (added) {
         extra.push({ type: 'sys', a: 'sys', t: nowLabel(), tag: 'general',
-                     x: '⚡ 실시간 연결 — 최근 대화 ' + added + '건을 불러왔습니다' });
+                     x: (viaRest ? '⚡ 서버 기록 — 최근 대화 ' : '⚡ 실시간 연결 — 최근 대화 ') + added + '건을 불러왔습니다' });
       }
       updateCrew();
       render();
       try { paintAccessLog(true); } catch (e) {}   /* 관리자 창이 열려 있으면 접속 로그도 같이 새로고침 */
+      if (viaRest) return;                         /* REST 로 읽은 경우엔 실시간 채널을 새로 열지 않는다 */
       liveChannel();
       liveBattleIncoming();
-    }).catch(function () { liveFail('메시지 테이블 조회 실패'); });
+    };
+    q.then(function (res) {
+      if (res && res.error) { liveFail('hq_messages 테이블 없음/권한 부족'); return; }
+      handleRows((res && res.data) || [], false);
+    }).catch(function (e) { try { console.error('liveHistory', e && (e.stack || e)); } catch (_) {} liveFail('메시지 테이블 조회 실패'); });
   }
 
   /* ⚔️ 내 앞으로 온 배틀 정산(전용 채널)을 한 번만 지갑에 반영한다 */
@@ -17010,7 +17026,11 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     LIVE.myKey = liveKey();
     liveBadge('idle');
     liveLoadCdn(function (ok) {
-      if (!ok) { liveFail('실시간 라이브러리(CDN)를 불러오지 못했습니다'); return; }
+      if (!ok) {
+        liveFail('실시간 라이브러리(CDN)를 불러오지 못했습니다');
+        try { liveHistory(); } catch (e) {}   /* 🛠️ CDN 이 없어도 서버 기록은 REST 로 읽어 온다 */
+        return;
+      }
       try {
         LIVE.client = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false } });
       } catch (e) { liveFail('실시간 클라이언트 생성 실패'); return; }
