@@ -738,6 +738,20 @@ body.office-alt .furn-toggle{display:inline-flex}
 .adm-sim-emp .tx{display:flex; flex-direction:column; min-width:0; line-height:1.25}
 .adm-sim-emp .nm{font-size:10px; font-weight:900; color:#EAF4FF; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .adm-sim-emp i{font-style:normal; font-size:8.6px; font-weight:700; color:#8FA6C0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+/* 🏁 2026-11-30 — 관리자 [🏁 대회 관리] 카드: 새 시즌 상태 + AI 참가자 선택 */
+.adm-race-hd{display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-top:8px; font-size:9.6px; font-weight:800; color:#A9C0D8}
+.adm-race-hd b{font-size:10px; color:#FFE7B6}
+.adm-race-hd em{font-style:normal; font-size:9px; font-weight:700; color:#8FA6C0; margin-right:auto}
+.adm-race-hd .adm-b1{padding:2px 6px; font-size:8.6px}
+.adm-race-emp{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; margin-top:5px}
+@media (max-width:520px){ .adm-race-emp{grid-template-columns:repeat(2,minmax(0,1fr))} }
+.adm-race-emp label{display:flex; align-items:center; gap:5px; font-size:9.8px; font-weight:800; color:#CFE8FF; word-break:keep-all;
+  padding:5px 6px; border-radius:9px; border:1px solid rgba(120,160,200,.22); background:rgba(255,255,255,.04); cursor:pointer}
+.adm-race-emp label.on{border-color:rgba(246,205,122,.6); background:rgba(246,205,122,.10)}
+.adm-race-emp input{accent-color:#E8B44F; width:13px; height:13px; margin:0; flex:0 0 auto}
+.adm-race-emp .tx{display:flex; flex-direction:column; min-width:0; line-height:1.25}
+.adm-race-emp .nm{font-size:10px; font-weight:900; color:#EAF4FF; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.adm-race-emp i{font-style:normal; font-size:8.6px; font-weight:700; color:#8FA6C0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .adm-sim-per{display:flex; flex-wrap:wrap; gap:5px; margin-top:7px}
 .adm-sim-per button{font:inherit; font-size:9.8px; font-weight:800; color:#CFE8FF; cursor:pointer;
   background:rgba(99,200,255,.10); border:1px solid rgba(99,200,255,.32); border-radius:999px; padding:5px 10px}
@@ -4324,13 +4338,24 @@ body{overscroll-behavior:none; touch-action:manipulation}
             <span class="al-note">닉네임 · 직급 · PC/모바일 · 입장 시각 — 실시간 서버 연결 시 기록됩니다.</span>
           </div>
         </div>
-        <div class="adm-card adm-wide">
-          <h4>🏁 대회 초기화 <em>전원 처음부터 · 되돌릴 수 없습니다</em></h4>
+        <div class="adm-card adm-wide" data-race-panel>
+          <h4>🏁 대회 관리 <em>새 시즌 개시 · AI 참가자 · 전원 초기화</em></h4>
+          <div class="adm-stat"><span>🏁 현재 시즌</span><b data-race="season">—</b></div>
+          <div class="adm-stat"><span>📅 시작일</span><b data-race="start">—</b></div>
+          <div class="adm-race-hd">
+            <b>🤖 AI 참가자</b><em data-race="count">—</em>
+            <button class="adm-b1" type="button" data-race-all="1">전원</button>
+            <button class="adm-b1" type="button" data-race-none="1">해제</button>
+          </div>
+          <div class="adm-race-emp" data-race-list><p class="adm-note">불러오는 중…</p></div>
           <div class="adm-row">
+            <button class="adm-b1 gold" type="button" data-race-start="1" title="새 시즌 번호·시작일 기록 + 고른 AI 참가자와 내 계정으로 순위표 개시 + 대회 공지 등록">🏁 대회 시작</button>
             <button class="adm-b1 danger" type="button" data-race-reset="1" title="서버 순위표 전원 + 내 지갑·회사·직원·교본·아이템·예금·대출을 처음으로">🏁 대회 초기화</button>
           </div>
-          <p class="adm-note">한 번 더 누르면 실행됩니다(4초 안에). <b>서버 순위표(hq_wallets)의 전원 행</b>(게스트·임직원·내 계정)과
-            <b>내 지갑 $10,000 · 회사 · 직원 · 교본 · 아이템 · 예금 · 대출</b>을 모두 지우고 깨끗한 대회로 다시 시작합니다.</p>
+          <p class="adm-note"><b>🏁 대회 시작</b> — 고른 AI 참가자와 내 계정으로 순위표를 새로 열고 <b>전원 $10,000 출발</b>로 시즌을 시작합니다(내 지갑도 새 시즌 $10,000부터).
+            시즌 번호·시작일이 기록되고, 직전 1위는 🏆 시즌 챔피언으로 남으며, 대회 공지가 자동으로 등록됩니다.</p>
+          <p class="adm-note"><b>🏁 대회 초기화</b> — 시즌 기록 없이 서버 순위표 전원(게스트·임직원·내 계정)과
+            <b>내 지갑 $10,000 · 회사 · 직원 · 교본 · 아이템 · 예금 · 대출</b>을 모두 지웁니다. 두 버튼 모두 <b>4초 안에 한 번 더</b> 눌러야 실행됩니다.</p>
         </div>
         <div class="adm-card adm-wide">
           <h4>🧪 임직원 시뮬레이션 <em>고른 임직원만 · 기간별 · 순위표 반영</em></h4>
@@ -10008,7 +10033,166 @@ body{overscroll-behavior:none; touch-action:manipulation}
       return;
     }
     b.setAttribute('data-armed', '1'); b.classList.add('on');
-    hqToast('🏁 한 번 더 누르면 실행됩니다 — 서버 순위표 전원 + 내 지갑·회사·직원·교본·아이템·예금·대출 초기화', 'warn');
+    hqToast('🏁 한 번 더 누르면 실행됩니다 — 서버 순위표 전원 + 내 지갑·회사·직원·교본·아이템·예금·대출 초기화(시즌 기록은 유지)', 'warn');
+    setTimeout(function () { b.removeAttribute('data-armed'); b.classList.remove('on'); }, 4000);
+  });
+
+  /* ══ 🏁 대회 시작 — 새 시즌 개시 + AI 참가자 선택 (2026-11-30 회장님 지시) ══════
+     · 관리자 창의 [🏁 대회 관리] 카드에서 🏁 대회 초기화와 나란히 놓인다.
+     · 누르면 ① 시즌 번호·시작일 기록 ② 선택한 AI 임직원 + 내 계정으로 순위표를 새로 열고
+       ③ 전원 $10,000 출발 ④ 대회 공지를 자동 등록 — 네 가지를 한 번에 한다.
+     · 직전 1위는 대회 초기화와 똑같이 🏆 시즌 챔피언으로 남긴다(시즌 승계).
+     · 시즌 기록은 이 브라우저(localStorage)와 서버 순위표 note('[대회 시작] 시즌 N · 날짜 시작')
+       두 곳에 남겨 다른 기기에서도 같은 시즌 번호를 읽는다. 명예의 전당·시즌 챔피언은 지우지 않는다.
+     · AI 팀원(추세 애널리스트 등)은 임직원 회사에 속한 인력이라 순위표에 따로 서지 않고,
+       소속 임직원 행의 crew_stats 로 함께 오른다 — 그래서 참가자 칸에는 AI 임직원 6명이 선다. */
+  var SEASON_KEY = 'ckq-hq-season-v1';
+  var START_MARK = '[대회 시작]';
+  var ADM_RACE = { pick: null };          /* null = 전원 선택 · {이름:true/false} */
+  function racePicked(nm) { return !ADM_RACE.pick || ADM_RACE.pick[nm] !== false; }
+  function racePickedList() { return HQ_SIM_ORDER.filter(racePicked); }
+  function raceSeasonNote(n, start) { return START_MARK + ' 시즌 ' + n + ' · ' + start + ' 시작'; }
+  function raceSeason() {
+    var o = null;
+    try { o = JSON.parse(localStorage.getItem(SEASON_KEY) || 'null'); } catch (e) { o = null; }
+    if (o && hqNum(o.n) > 0) return { n: hqNum(o.n), start: String(o.start || ''), from: 'local' };
+    /* 다른 기기에서 시작한 시즌 — 서버 순위표 note 의 표식에서 읽는다 */
+    var best = 0, st = '';
+    try {
+      (LB.rows || []).forEach(function (r) {
+        var m = String((r || {}).note || '').match(/\[대회 시작\]\s*시즌\s*(\d+)\s*·\s*(\d{4}-\d{2}-\d{2})/);
+        if (m && hqNum(m[1]) >= best) { best = hqNum(m[1]); st = m[2]; }
+      });
+    } catch (e) {}
+    if (best > 0) return { n: best, start: st, from: 'server' };
+    return { n: 0, start: '', from: 'none' };
+  }
+  function raceSeasonSave(rec) {
+    try { localStorage.setItem(SEASON_KEY, JSON.stringify({ n: rec.n, start: rec.start, at: new Date().toISOString() })); } catch (e) {}
+  }
+  function raceStaffSim(nm) {
+    var per = (typeof HQ_SIM !== 'undefined' && HQ_SIM['3'] && HQ_SIM['3'].staff) || {};
+    return per[nm] || {};
+  }
+  function raceStaffPlay(nm) {
+    return String(raceStaffSim(nm).play || '').split('(')[0].trim() || '균형';
+  }
+  function paintAdmRace() {
+    var cur = raceSeason(), on = racePickedList();
+    var set = function (k, v) { var t = document.querySelector('[data-race="' + k + '"]'); if (t) t.innerHTML = v; };
+    set('season', cur.n > 0 ? '시즌 <b>' + cur.n + '</b>' + (cur.from === 'server' ? ' <em>(서버 기록)</em>' : '') : '아직 시작 전');
+    set('start', cur.start ? esc(cur.start) + (cur.n > 0 ? ' 시작' : '') : '—');
+    set('count', '<b>' + on.length + '</b>명 / ' + HQ_SIM_ORDER.length + '명 선택');
+    var box = document.querySelector('[data-race-list]');
+    if (box) {
+      box.innerHTML = HQ_SIM_ORDER.map(function (nm) {
+        var k = racePicked(nm);
+        return '<label class="' + (k ? 'on' : '') + '"><input type="checkbox" data-race-emp="' + esc(nm) + '"'
+          + (k ? ' checked' : '') + ' aria-label="' + esc(nm) + ' 대회 참가"><span class="tx">'
+          + '<span class="nm">' + esc(nm) + '</span><i>' + esc(raceStaffSim(nm).tier || '대표') + ' · '
+          + esc(raceStaffPlay(nm)) + '</i></span></label>';
+      }).join('');
+    }
+  }
+  /* 대회 공지 — 실시간 회의실(hq_messages)에 시스템 줄로 남기고, 오프라인이면 이 화면 기록에 남긴다 */
+  function raceNotice(text) {
+    var posted = false;
+    try {
+      if (typeof liveInsertRow === 'function' && typeof LIVE !== 'undefined' && LIVE.state === 'live' && LIVE.client) {
+        liveInsertRow(text, 'system', 'system');
+        posted = true;
+      }
+    } catch (e) {}
+    try {
+      if (typeof extra !== 'undefined' && extra && extra.push) {
+        extra.push({ type: 'sys', a: 'sys', t: nowLabel(), tag: 'general', x: text });
+        try { render(); } catch (e) {}
+      }
+    } catch (e) {}
+    return posted;
+  }
+  function raceStartNow() {
+    var nm = lbName();
+    var prev = raceSeason();
+    var season = { n: (prev.n || 0) + 1, start: quizToday() };
+    var picked = racePickedList();
+    var total = picked.length + 1;
+    var note = raceSeasonNote(season.n, season.start) + ' · 참가 ' + total + '명';
+    var myRow = { name: nm, balance: HQ_BASE, pnl: 0, outfits_count: 0, staff_count: 0,
+      company: '', office: 'default', look: myLookKey(), note: note,
+      deposit: 0, loan: 0, invest_val: 0, updated_at: new Date().toISOString() };
+    var rows = [myRow].concat(picked.map(function (s) {
+      var st = hqStaffOf(s) || {};
+      return { name: s, balance: HQ_BASE, pnl: 0, outfits_count: hqNum(st.outfits), staff_count: 0,
+        company: st.company || '', office: st.office || 'default', look: st.look || 'gm-black',
+        furniture: '', crew_names: '', crew_stats: {}, note: note,
+        deposit: 0, loan: 0, invest_val: 0, updated_at: new Date().toISOString() };
+    }));
+    var finish = function (ok) {
+      localRaceReset();                      /* 내 지갑 $10,000 · 회사·직원·교본·아이템·예금·대출 초기 */
+      raceSeasonSave(season);
+      try { paintAdmRace(); } catch (e) {}
+      try { paintAdminDash(); } catch (e) {}
+      var text = '🏁 시즌 ' + season.n + ' 개시 — ' + season.start + ' 시작 · 참가 ' + total + '명 ('
+        + [nm].concat(picked).join(' · ') + ') · 전원 $10,000 출발로 순위표를 새로 열었습니다.';
+      var posted = raceNotice(text);
+      try { lbLoad(); } catch (e) {}
+      if (!ok) {
+        hqToast('🏁 시즌 ' + season.n + ' 시작 — 내 지갑·회사는 초기화했지만 서버 순위표 반영에 실패했습니다(RLS 확인). 공지는 '
+          + (posted ? '서버에' : '이 화면에만') + ' 남겼습니다', 'warn');
+        return;
+      }
+      hqToast('🏁 시즌 ' + season.n + ' 시작 완료 — ' + season.start + ' · 참가 ' + total + '명(나 + AI ' + picked.length
+        + '명) · 전원 $10,000 출발 · 대회 공지 등록', 'ok');
+    };
+    if (typeof SB_URL === 'undefined' || typeof fetch !== 'function') { finish(false); return; }
+    /* ① 직전 1위에게 시즌 챔피언 트로피(서버 삭제 전에 읽어야 한다) ② 순위표를 지우고 ③ 새 참가자만 올린다 */
+    champAward().then(function () {
+      return lbDelQuery('?name=not.is.null');
+    }).then(function (r) {
+      if (!r || !r.ok) return finish(false);
+      return fetch(SB_URL + '/rest/v1/' + LB_TABLE + '?on_conflict=name', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY,
+                   Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(rows)
+      }).then(function (r2) { finish(!!(r2 && r2.ok)); });
+    }).catch(function () { finish(false); });
+  }
+  document.addEventListener('change', function (e) {
+    var cb = e.target.closest('[data-race-emp]');
+    if (!cb) return;
+    if (!ADM_RACE.pick) { ADM_RACE.pick = {}; HQ_SIM_ORDER.forEach(function (x) { ADM_RACE.pick[x] = true; }); }
+    ADM_RACE.pick[cb.getAttribute('data-race-emp')] = !!cb.checked;
+    var lab = cb.closest('label');
+    if (lab) lab.classList.toggle('on', !!cb.checked);
+    var c = document.querySelector('[data-race="count"]');
+    if (c) c.innerHTML = '<b>' + racePickedList().length + '</b>명 / ' + HQ_SIM_ORDER.length + '명 선택';
+  });
+  document.addEventListener('click', function (e) {
+    var all = e.target.closest('[data-race-all]'), none = e.target.closest('[data-race-none]');
+    if (all || none) {
+      e.preventDefault(); e.stopPropagation();
+      ADM_RACE.pick = {};
+      HQ_SIM_ORDER.forEach(function (x) { ADM_RACE.pick[x] = !!all; });
+      paintAdmRace();
+      return;
+    }
+    var b = e.target.closest('[data-race-start]');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!adminMode()) { hqToast('👑 관리자 모드에서만 대회를 시작할 수 있습니다', 'warn'); return; }
+    if (b.getAttribute('data-armed') === '1') {
+      b.removeAttribute('data-armed'); b.classList.remove('on');
+      raceStartNow();
+      return;
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('[data-race-start][data-armed],[data-race-reset][data-armed]'), function (x) {
+      x.removeAttribute('data-armed'); x.classList.remove('on');
+    });
+    b.setAttribute('data-armed', '1'); b.classList.add('on');
+    var cur = raceSeason(), on = racePickedList();
+    hqToast('🏁 한 번 더 누르면 시즌 ' + (cur.n + 1) + ' 시작 — 참가 ' + (on.length + 1) + '명(나 포함) · 전원 $10,000 출발 · 순위표를 새로 엽니다', 'warn');
     setTimeout(function () { b.removeAttribute('data-armed'); b.classList.remove('on'); }, 4000);
   });
 
@@ -17649,6 +17833,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var log = el.querySelector('[data-access-log]');
     if (log) log.hidden = !on;
     try { paintAdmSim(); } catch (e) {}
+    try { paintAdmRace(); } catch (e) {}
   }
 
   /* ══════════════════════════════════════════════════════════════════════════

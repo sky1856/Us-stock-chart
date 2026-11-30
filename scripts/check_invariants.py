@@ -232,6 +232,20 @@ def main():
           and "query: '?select=*&order=balance.desc&limit=50'" in ui,
           'select=* 로 컬럼 유무를 확인해 없는 컬럼을 select/POST 해 400 이 나지 않게 한다')
 
+    # ---------- 10. 회의실 🏁 대회 관리 — 대회 시작 + 대회 초기화 한 카드 (2026-11-30) ----------
+    check('🏁 대회 관리 카드 = 시작·초기화·AI 참가자 한 묶음',
+          'data-race-panel' in hqs and 'data-race-start="1"' in hqs and 'data-race-reset="1"' in hqs
+          and 'data-race-list' in hqs and "data-race-emp=" in hqs,
+          '관리자 창의 한 카드에 대회 시작·대회 초기화·AI 참가자 선택이 함께 있어야 한다')
+    check('🏁 대회 시작 = 시즌 기록 · 참가자 시드 · 공지',
+          'ckq-hq-season-v1' in hqs and 'function raceSeasonNote' in hqs and 'function raceStartNow' in hqs
+          and 'function raceNotice' in hqs and "START_MARK = '[대회 시작]'" in hqs,
+          '새 시즌 번호·시작일(로컬 + 서버 note 표식) 과 대회 공지 등록이 한 흐름이어야 한다')
+    check('🏁 대회 시작 = 두 번 눌러 실행(오조작 방지)',
+          "data-armed" in hqs and "b.getAttribute('data-armed') === '1'" in hqs
+          and "Array.prototype.forEach.call(document.querySelectorAll('[data-race-start][data-armed],[data-race-reset][data-armed]')" in hqs,
+          '대회 시작도 대회 초기화처럼 4초 안에 한 번 더 눌러야 실행되어야 한다')
+
     if not quiet:
         for n, d in PASS:
             print('  ok   %s' % n)
