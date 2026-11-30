@@ -101,12 +101,16 @@ body{
 /* ── 우측: 톡방 ───────────────────────────────────────────────────────── */
 .room{
   border-radius:22px; min-height:0; overflow:hidden;
-  display:grid; grid-template-rows:auto auto auto minmax(0,1fr) auto;
+  /* 🛠️ P0-6 (2026-11-30) — 열 폭을 minmax(0,1fr) 로 고정한다. auto 열이면 내용(긴 제목·배지·
+     전송 버튼)의 min-content 만큼 열이 넓어져 1280/1440px 데스크톱에서 2D 전송 버튼과
+     헤더의 3D/2D 버튼이 오른쪽으로 잘려 나갔다. */
+  display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto auto minmax(0,1fr) auto;
   grid-template-areas:"head" "pin" "filt" "body" "comp";
   background:linear-gradient(180deg,rgba(12,23,40,.88),rgba(6,12,22,.95));
   border:1px solid var(--line); box-shadow:var(--shadow), inset 0 1px 0 rgba(255,255,255,.05);
 }
 .room-head{display:flex; align-items:center; gap:11px; padding:11px 16px; border-bottom:1px solid var(--line-soft);
+  min-width:0; flex-wrap:wrap;
   background:linear-gradient(180deg,rgba(16,30,52,.70),rgba(10,19,34,.28))}
 .room-ico{width:38px; height:38px; border-radius:12px; display:grid; place-items:center; font-size:17px; background:rgba(99,200,255,.10); border:1px solid rgba(99,200,255,.22)}
 .room-title{min-width:0}
@@ -141,7 +145,7 @@ body{
 .author-chip .x{font-size:12px; opacity:.75}
 
 .chat{
-  overflow-y:auto; overscroll-behavior:contain; min-height:0; padding:12px 18px 20px;
+  overflow-y:auto; overscroll-behavior:contain; min-height:0; min-width:0; padding:12px 18px 20px;
   background-image:radial-gradient(rgba(146,190,255,.05) 1px,transparent 1px);
   background-size:20px 20px; background-position:center top;
 }
@@ -221,8 +225,8 @@ body{
 .quick::-webkit-scrollbar{display:none}
 .quick button{flex:0 0 auto; font:inherit; font-size:11px; color:#BBD0E8; background:rgba(255,255,255,.045); border:1px solid var(--line); border-radius:999px; padding:5px 10px; cursor:pointer; transition:.15s}
 .quick button:hover{border-color:rgba(246,205,122,.45); color:var(--gold)}
-.crow{display:flex; gap:8px; align-items:flex-end}
-#input{flex:1; min-height:46px; max-height:132px; resize:none; font:inherit; font-size:15px; line-height:1.45; padding:12px 14px; border-radius:14px;
+.crow{display:flex; gap:8px; align-items:flex-end; min-width:0}
+#input{flex:1 1 auto; min-width:0; min-height:46px; max-height:132px; resize:none; font:inherit; font-size:15px; line-height:1.45; padding:12px 14px; border-radius:14px;
   color:var(--ink); background:rgba(255,255,255,.05); border:1px solid var(--line); outline:none; overflow-y:auto}
 #input:focus{border-color:rgba(246,205,122,.45); box-shadow:0 0 0 3px rgba(246,205,122,.10); background:rgba(255,255,255,.07)}
 #input::placeholder{color:#6E839B}
@@ -611,6 +615,34 @@ body.office-alt .furn-toggle{display:inline-flex}
 .al-list li span{color:#8FA6C0}
 .al-list li.empty{color:#8FA6C0; background:none; border:0; padding:2px}
 .al-note{display:block; margin-top:3px; font-size:7.2px; line-height:1.4; color:#7E94AC}
+/* 👥 접속자 요약 카드 (2026-11-30) — 이름(별칭)·피클 ID·기기·횟수·회사·총자산·최근 한마디·메모 */
+.al-sum{display:flex; flex-direction:column; gap:6px; margin-bottom:8px; max-height:300px; overflow-y:auto}
+.al-c{padding:7px 8px; border-radius:10px; background:rgba(99,200,255,.06); border:1px solid rgba(146,190,255,.2); min-width:0}
+.al-c-h{display:flex; align-items:center; gap:5px; flex-wrap:wrap}
+.al-c-h b{font-size:10.4px; color:#EAF4FF}
+.al-c-h .al-alias{font-style:normal; font-size:9px; font-weight:800; color:#2A1A02; background:linear-gradient(180deg,#FFE9A8,#FFC45E);
+  border-radius:999px; padding:1px 6px}
+.al-c-h .al-n{margin-left:auto; font-size:8.6px; color:#9FC2DC; font-weight:700}
+.al-pid{font-style:normal; font-size:8.6px; font-weight:700; color:#BFE3FF; background:rgba(99,200,255,.14);
+  border:1px solid rgba(146,190,255,.32); border-radius:999px; padding:1px 6px}
+.al-pid.none{color:#8FA6C0; background:none; border-color:rgba(146,190,255,.16)}
+.al-c-r{display:flex; flex-wrap:wrap; gap:3px 9px; margin-top:3px; font-size:8.6px; color:#9FC2DC}
+.al-c-m{margin-top:3px; font-size:8.8px; color:#CFE9FF; background:rgba(255,255,255,.04); border-radius:7px; padding:3px 6px;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.al-c-a{margin-top:4px}
+.al-c-a input{width:100%; font:inherit; font-size:9px; color:#EAF4FF; background:rgba(6,12,22,.9);
+  border:1px solid rgba(146,190,255,.26); border-radius:7px; padding:4px 7px}
+.al-list li .al-pid{margin-left:5px}
+/* 🏦 등록된 참가자 전체 */
+.aw-h{display:flex; justify-content:space-between; font-size:9px; color:#9FC2DC; margin-bottom:5px}
+.aw-h b{color:#FFE9B8; font-size:10px}
+.aw-list{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:3px; max-height:260px; overflow-y:auto}
+.aw-list li{display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) auto auto; gap:6px; align-items:baseline;
+  font-size:8.8px; padding:4px 7px; border-radius:8px; background:rgba(255,255,255,.035); border:1px solid rgba(146,190,255,.14)}
+.aw-list li b{color:#EAF4FF; font-size:9.4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.aw-list li i{font-style:normal; color:#9FC2DC; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.aw-list li span{color:#9BF0C4; font-weight:800; white-space:nowrap}
+.aw-list li em{font-style:normal; color:#7E94AC; font-size:8px; white-space:nowrap}
 .co-free b{color:#8FDEFB}
 @media (max-width:430px){
   .bank-c b{font-size:10.8px}
@@ -2683,6 +2715,10 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
 .company-box{flex-wrap:wrap}
 .company-box .co-note{flex:1 1 100%; min-width:0}
 .co-note{display:block; margin-top:6px; font-size:10px; line-height:1.4; color:#93AFC6}
+/* 🛠️ P0-10 — 상점 맨 위 창업 카드 (미창업 게스트가 바로 보는 회사명 입력 + 창업 버튼) */
+.shop-co{margin:8px 0 4px; padding:10px 11px; border-radius:13px; flex-direction:column; align-items:stretch; gap:7px;
+  background:linear-gradient(180deg,rgba(246,205,122,.12),rgba(246,205,122,.03)); border:1px solid rgba(246,205,122,.35)}
+.shold{display:none}
 .adm-panel{margin-top:12px; border-radius:11px; border:1px dashed rgba(246,205,122,.34); background:rgba(12,18,28,.6)}
 .adm-panel summary{cursor:pointer; padding:8px 10px; font-size:11px; font-weight:800; color:#FFE2AE; list-style:none}
 .adm-panel summary::-webkit-details-marker{display:none}
@@ -3256,18 +3292,31 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
     text-overflow:ellipsis; white-space:nowrap}
 }
 /* ⑨ 첫 방문 이름 배너 */
-#nameBanner{position:fixed; left:50%; top:calc(env(safe-area-inset-top,0px) + 12px); transform:translateX(-50%);
-  z-index:420; display:none; align-items:center; gap:7px; padding:10px 12px; border-radius:13px;
-  background:rgba(9,18,30,.97); border:1px solid rgba(246,205,122,.55); box-shadow:0 20px 50px -24px #000;
-  max-width:min(94vw,460px)}
+#nameBanner{position:fixed; left:50%; top:50%; transform:translate(-50%,-50%);
+  z-index:420; display:none; flex-direction:column; align-items:stretch; gap:9px; padding:16px 15px; border-radius:16px;
+  background:rgba(9,18,30,.985); border:1px solid rgba(246,205,122,.55); box-shadow:0 26px 60px -24px #000;
+  width:min(420px, calc(100vw - 26px)); max-height:88vh; overflow-y:auto}
+/* 입장 전에는 뒤 화면을 어둡게 막는다 — ✕·바깥 클릭으로 닫을 수 없다 */
+#nameBanner.on::before{content:""; position:fixed; inset:-50vh -50vw; background:rgba(3,8,16,.74);
+  -webkit-backdrop-filter:blur(2px); backdrop-filter:blur(2px); z-index:-1}
 #nameBanner.on{display:flex}
-#nameBanner b{font-size:12px; color:#FFE9BE; white-space:nowrap}
-#nameBanner input{flex:1 1 90px; min-width:0; font:inherit; font-size:12px; color:#EAF4FF;
-  background:rgba(6,12,22,.9); border:1px solid rgba(146,190,255,.34); border-radius:8px; padding:7px 8px}
-#nameBanner button{font:inherit; font-size:11.5px; font-weight:800; color:#10220A; cursor:pointer;
-  background:linear-gradient(180deg,#FFE7B0,#F0C377); border:0; border-radius:8px; padding:7px 11px}
-#nameBanner .nb-x{background:transparent; color:#9FC2DC; font-size:14px; padding:4px 6px}
-@media (max-width:760px){ #nameBanner{top:auto; bottom:calc(env(safe-area-inset-bottom,0px) + 86px)} }
+#nameBanner b{font-size:12.5px; color:#FFE9BE; line-height:1.4}
+#nameBanner .nb-row{display:flex; flex-direction:column; gap:6px}
+#nameBanner input{flex:1 1 auto; min-width:0; font:inherit; font-size:12px; color:#EAF4FF;
+  background:rgba(6,12,22,.9); border:1px solid rgba(146,190,255,.34); border-radius:9px; padding:9px 10px}
+#nameBanner button{font:inherit; font-size:12.5px; font-weight:800; color:#10220A; cursor:pointer;
+  background:linear-gradient(180deg,#FFE7B0,#F0C377); border:0; border-radius:10px; padding:10px 12px}
+.nb-looks-h{display:flex; align-items:baseline; gap:6px; font-size:11px; font-weight:800; color:#CFE9FF}
+.nb-looks-h em{font-style:normal; font-size:9.5px; color:#8FA6C0; font-weight:600}
+.nb-looks{display:grid; grid-template-columns:repeat(3,1fr); gap:6px}
+.nb-look{display:flex; flex-direction:column; align-items:center; gap:3px; padding:6px 4px; border-radius:11px;
+  background:rgba(255,255,255,.04); border:1px solid rgba(146,190,255,.22); cursor:pointer}
+.nb-look img{width:100%; max-height:74px; object-fit:contain; border-radius:8px}
+.nb-look span{font-size:9px; font-weight:800; color:#BBD6EA; text-align:center; line-height:1.25}
+.nb-look.on{border-color:rgba(255,217,138,.85); background:linear-gradient(180deg,rgba(58,44,14,.85),rgba(24,20,8,.9))}
+.nb-look.on span{color:#FFE9B8}
+.nb-err{font-size:10.5px; color:#FF9C86; min-height:13px; line-height:1.35}
+@media (max-width:760px){ #nameBanner{top:50%; bottom:auto; padding:14px 12px} .nb-look img{max-height:64px} }
 
 
 /* ══ 📱 모바일 전체화면 고정 (2026-11-29) — 키보드·주소창·확대로 3D 무대가 줄거나 찌그러지지 않게 ══
@@ -4103,6 +4152,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
             <button type="button" class="hq-mini" data-name-edit="1" title="내 이름 수정">✏️ 이름 변경</button>
             <span>대회의실 상석 캐릭터 · 이름은 입장 이름으로 저장됩니다</span>
             <span class="gr-wallet">🪙 내 지갑 <b data-wallet>—</b></span>
+            <span class="gr-wallet">🆔 피클 ID <b data-gr="pid">—</b></span>
           </div>
         </div>
         <div class="gr-assets">
@@ -4188,14 +4238,14 @@ body{overscroll-behavior:none; touch-action:manipulation}
         <div class="gm-step"><span class="gm-no">2</span><div>
           <b>② 검색기 🏢 회의실 가상투자 탭에서 미국주식·비트코인으로 법니다</b>
           <span>차트분석기(검색기)의 <b>🏢 회의실 가상투자</b> 탭에서 미국주식과 비트코인을 매수·매도하세요. 매도해 확정한 실현수익이 이 지갑·순위·직급에 그대로 반영됩니다.</span>
-          <a class="gm-go" href="../" target="_blank" rel="noopener noreferrer">🏢 검색기 열기</a></div></div>
+          <a class="gm-go" href="../?mtab=room" target="_blank" rel="noopener noreferrer">🏢 검색기 · 회의실 가상투자 열기</a></div></div>
         <div class="gm-step"><span class="gm-no">3</span><div>
           <b>③ 승진하고 🏦 은행을 활용합니다</b>
           <span>운용 손익(주식·코인·AI 팀원)이 오르면 직급이 오르고 일급이 커집니다(사원 → 선임 → 책임 → 수석 → 팀장 → …). <b data-bank-rate>—</b> · <b data-bank-tax>—</b>.</span>
           <button class="gm-go" type="button" data-room-open="bank">🏦 은행 열기</button></div></div>
         <div class="gm-step"><span class="gm-no">4</span><div>
           <b>④ 내 회사를 세우고 키웁니다</b>
-          <span>현금 <b>$20,000</b>(팀장 이상은 <b>$12,000</b> 할인)을 모으면 내 회사를 설립할 수 있습니다. 🛍️ 상점에서 AI 팀원·사무실·가구를 사서 회사를 키우세요.</span>
+          <span>현금 <b>$3,000</b>(팀장 이상은 <b>$2,000</b> 할인)을 모으면 내 회사를 설립할 수 있습니다. 🛍️ 상점에서 AI 팀원·사무실·가구를 사서 회사를 키우세요.</span>
           <button class="gm-go" type="button" data-room-open="shop">🛍️ 상점 열기</button></div></div>
         <div class="gm-step"><span class="gm-no">5</span><div>
           <b>⑤ 💼 전담 비서 · 🎯 전략 고문에게 일을 맡깁니다</b>
@@ -4258,6 +4308,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
         <span class="shop-tier" data-tier>내 직급 <b>—</b></span>
         <button class="shop-adm-b" type="button" data-room-open="guest">🛏️ 내 의상 갈아입기</button>
       </div>
+      <!-- 🛠️ P0-10 (2026-11-30) — 상점 맨 위에 창업 카드를 직접 둔다.
+           미창업 게스트가 상점에 들어오면 가장 먼저 회사명 입력 + 창업 버튼을 본다. -->
+      <div class="company-box shop-co" data-company-box></div>
       <span class="shop-bd" data-wbreak></span>
       <div class="shop-me">
         <div class="shop-me-prev holo-mini" id="shopPrev"></div>
@@ -4385,11 +4438,19 @@ body{overscroll-behavior:none; touch-action:manipulation}
           </div>
         </div>
         <div class="adm-card adm-wide">
-          <h4>👁️ 게스트 접속 로그 <em>관리자 모드에서만 · 대화·회의록에는 남지 않습니다</em></h4>
+          <h4>👁️ 게스트 접속자 <em>관리자 모드에서만 · 대화·회의록에는 남지 않습니다</em></h4>
           <div class="al-box" data-access-log>
+            <!-- 👥 고유 접속자별 요약(이름·피클 ID·기기·횟수·최근 접속·회사·총자산·최근 한마디·관리자 메모) -->
+            <div class="al-sum" data-al-sum><p class="adm-note">불러오는 중…</p></div>
+            <div class="al-h">🕘 최근 접속 기록 <em>최신 200건</em></div>
             <ul class="al-list" data-al-list><li class="empty">불러오는 중…</li></ul>
-            <span class="al-note">닉네임 · 직급 · PC/모바일 · 입장 시각 — 실시간 서버 연결 시 기록됩니다.</span>
+            <span class="al-note">이름 · 🆔 피클 ID · 직급 · 기기 · 입장 시각 — 실시간 서버 연결 시 기록됩니다.
+            같은 사람이 다시 접속해도 위 요약에 한 줄로 남고, 아래 기록은 최신 순으로 쌓입니다.</span>
           </div>
+        </div>
+        <div class="adm-card adm-wide" data-adm-wallets>
+          <h4>🏦 등록된 참가자 전체 <em>hq_wallets · 회사·총자산·최근 갱신</em></h4>
+          <div data-adm-wallet-list><p class="adm-note">불러오는 중…</p></div>
         </div>
         <div class="adm-card adm-wide" data-race-panel>
           <h4>🏁 대회 관리 <em>새 시즌 개시 · AI 참가자 · 전원 초기화</em></h4>
@@ -4490,7 +4551,11 @@ body{overscroll-behavior:none; touch-action:manipulation}
   </div>
 </div>
 
-<script>window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"rating":"극단적 공포"},"qqq":{"last":650.99,"chg":0.02691148865016646,"ma100":707.86,"ma200":683.69,"above100":false,"above200":false,"regime":"대기"},"spark":[717.67,718.96,718.36,716.31,708.69,714.88,709.18,704.54,704.72,716.92,721.45,741.47,747.46,741.21,741.1,744.5,736.53,737.93,739.77,742.03,749.58,756.2,759.66,757.73,747.58,751.27,746.04,743.57,728.95,728.0,709.8,718.36,717.63,725.2,704.47,704.4,712.2,721.25,725.61,715.34,690.49,681.09,685.28,691.95,647.05,656.1,679.35,674.76,690.38,688.17,679.89,661.75,656.95,659.51,645.04,608.45,651.03,638.1,633.93,650.99],"picks":{"trend":{"sym":"HD","name":"홈디포","price":"362.15","change":"+0.25%","state":"매수대기","score":"74"},"swing":{"sym":"MCD","name":"맥도날드","price":"282.62","change":"-0.31%","state":"보유시홀드","score":"44"}}};</script>
+<script src="ckq_market.js?v=20261130"></script>
+<script>/* 🛠️ P0-7 — hq/ckq_market.js 가 시장 스냅샷(CKQ_MARKET)을 먼저 내려 주면 그걸 쓴다.
+   파일이 없거나 오프라인이면 아래 내장 스냅샷(asOf 2026-11-27)으로 폴백한다. */
+if(!window.CKQ_WALL && window.CKQ_MARKET) window.CKQ_WALL = window.CKQ_MARKET;
+if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"rating":"극단적 공포"},"qqq":{"last":650.99,"chg":0.02691148865016646,"ma100":707.86,"ma200":683.69,"above100":false,"above200":false,"regime":"대기"},"spark":[717.67,718.96,718.36,716.31,708.69,714.88,709.18,704.54,704.72,716.92,721.45,741.47,747.46,741.21,741.1,744.5,736.53,737.93,739.77,742.03,749.58,756.2,759.66,757.73,747.58,751.27,746.04,743.57,728.95,728.0,709.8,718.36,717.63,725.2,704.47,704.4,712.2,721.25,725.61,715.34,690.49,681.09,685.28,691.95,647.05,656.1,679.35,674.76,690.38,688.17,679.89,661.75,656.95,659.51,645.04,608.45,651.03,638.1,633.93,650.99],"picks":{"trend":{"sym":"HD","name":"홈디포","price":"362.15","change":"+0.25%","state":"매수대기","score":"74"},"swing":{"sym":"MCD","name":"맥도날드","price":"282.62","change":"-0.31%","state":"보유시홀드","score":"44"}}};</script>
 <script>window.CKQ_SCAN = {"asOf":"2026-11-27","count":152,"tickers":{"HD":{"n":"홈디포","p":"362.15","c":"+0.25%","ts":"74","tst":"매수대기","ws":"22","wst":"관망"},"LOW":{"n":"로우스","p":"236.46","c":"+0.34%","ts":"74","tst":"매수대기","ws":"22","wst":"관망"},"SYK":{"n":"스트라이커","p":"334.27","c":"+0.41%","ts":"69","tst":"매수대기","ws":"21","wst":"관망"},"TSLA":{"n":"테슬라","p":"400.00","c":"+5.22%","ts":"68","tst":"매수대기","ws":"20","wst":"보유시홀드"},"AMGN":{"n":"암젠","p":"474.08","c":"+1.03%","ts":"68","tst":"매수대기","ws":"20","wst":"보유시홀드"},"V":{"n":"비자","p":"429.56","c":"+1.22%","ts":"67","tst":"매수대기","ws":"20","wst":"보유시홀드"},"TJX":{"n":"TJX","p":"143.77","c":"-1.59%","ts":"64","tst":"매수대기","ws":"19","wst":"관망"},"VRTX":{"n":"버텍스 파마슈티컬","p":"534.57","c":"-5.24%","ts":"64","tst":"매수대기","ws":"42","wst":"보유시홀드"},"SBUX":{"n":"스타벅스","p":"108.80","c":"+0.98%","ts":"63","tst":"매수대기","ws":"19","wst":"관망"},"PANW":{"n":"팔로알토 네트웍스","p":"366.76","c":"+2.98%","ts":"62","tst":"매수대기","ws":"19","wst":"관망"},"T":{"n":"AT&T","p":"23.21","c":"+1.04%","ts":"62","tst":"매수대기","ws":"19","wst":"관망"},"LMT":{"n":"록히드마틴","p":"605.88","c":"+1.11%","ts":"61","tst":"매수대기","ws":"18","wst":"보유시홀드"},"UNP":{"n":"유니온퍼시픽","p":"297.89","c":"-0.16%","ts":"59","tst":"매수대기","ws":"18","wst":"관망"},"SPGI":{"n":"S&P 글로벌","p":"461.24","c":"+0.11%","ts":"59","tst":"매수대기","ws":"18","wst":"보유시홀드"},"DHR":{"n":"다나허","p":"228.89","c":"+0.68%","ts":"59","tst":"매수대기","ws":"18","wst":"보유시홀드"},"BLK":{"n":"블랙록","p":"1167","c":"+2.20%","ts":"58","tst":"매수대기","ws":"17","wst":"보유시홀드"},"RTX":{"n":"RTX","p":"198.48","c":"+1.17%","ts":"58","tst":"매수대기","ws":"42","wst":"관망"},"TMO":{"n":"서모피셔","p":"683.04","c":"-0.36%","ts":"57","tst":"매수대기","ws":"26","wst":"보유시홀드"},"BX":{"n":"블랙스톤","p":"121.96","c":"+2.53%","ts":"56","tst":"매수대기","ws":"42","wst":"보유시홀드"},"QCOM":{"n":"퀄컴","p":"179.27","c":"+6.29%","ts":"55","tst":"매수대기","ws":"17","wst":"보유시홀드"},"GE":{"n":"GE 에어로스페이스","p":"323.94","c":"+2.20%","ts":"55","tst":"매수대기","ws":"17","wst":"보유시홀드"},"ABT":{"n":"애보트","p":"108.07","c":"+0.06%","ts":"55","tst":"매수대기","ws":"17","wst":"보유시홀드"},"NEE":{"n":"넥스트에라 에너지","p":"84.95","c":"-0.54%","ts":"52","tst":"매수대기","ws":"16","wst":"보유시홀드"},"PLTR":{"n":"팔란티어","p":"172.17","c":"+5.24%","ts":"51","tst":"매수대기","ws":"15","wst":"보유시홀드"},"CVNA":{"n":"카바나","p":"70.08","c":"+3.30%","ts":"50","tst":"매수대기","ws":"15","wst":"보유시홀드"},"DIS":{"n":"월트디즈니","p":"127.24","c":"+1.31%","ts":"81","tst":"매도","ws":"24","wst":"보유시홀드"},"ADP":{"n":"ADP","p":"319.43","c":"+0.86%","ts":"80","tst":"매도","ws":"24","wst":"보유시홀드"},"WMT":{"n":"월마트","p":"133.13","c":"+0.90%","ts":"80","tst":"매도","ws":"24","wst":"보유시홀드"},"GILD":{"n":"길리어드 사이언스","p":"177.00","c":"+0.15%","ts":"78","tst":"매도","ws":"23","wst":"관망"},"AAPL":{"n":"애플","p":"358.54","c":"+0.83%","ts":"75","tst":"매도","ws":"22","wst":"보유시홀드"},"PGR":{"n":"프로그레시브","p":"239.14","c":"+0.18%","ts":"73","tst":"매도","ws":"22","wst":"관망"},"PG":{"n":"P&G","p":"172.86","c":"-0.21%","ts":"72","tst":"매도","ws":"22","wst":"보유시홀드"},"VZ":{"n":"버라이즌","p":"47.54","c":"+0.55%","ts":"71","tst":"매도","ws":"21","wst":"관망"},"WELL":{"n":"웰타워","p":"249.69","c":"+1.43%","ts":"70","tst":"매도","ws":"21","wst":"보유시홀드"},"MA":{"n":"마스터카드","p":"666.96","c":"+1.06%","ts":"68","tst":"매도","ws":"20","wst":"보유시홀드"},"BRK-B":{"n":"버크셔 해서웨이","p":"580.79","c":"+0.25%","ts":"68","tst":"매도","ws":"20","wst":"보유시홀드"},"MCK":{"n":"맥케슨","p":"1076","c":"-0.15%","ts":"67","tst":"매도","ws":"20","wst":"보유시홀드"},"COST":{"n":"코스트코","p":"1098","c":"+1.01%","ts":"66","tst":"매도","ws":"20","wst":"보유시홀드"},"CME":{"n":"CME 그룹","p":"313.10","c":"+0.44%","ts":"66","tst":"매도","ws":"20","wst":"보유시홀드"},"KO":{"n":"코카콜라","p":"97.40","c":"-0.19%","ts":"65","tst":"매도","ws":"20","wst":"보유시홀드"},"MCD":{"n":"맥도날드","p":"282.62","c":"-0.31%","ts":"64","tst":"매도","ws":"44","wst":"보유시홀드"},"ABBV":{"n":"애브비","p":"291.88","c":"-0.88%","ts":"64","tst":"매도","ws":"20","wst":"관망"},"MO":{"n":"알트리아","p":"76.89","c":"+0.80%","ts":"63","tst":"매도","ws":"19","wst":"관망"},"LLY":{"n":"일라이 릴리","p":"1392","c":"+0.01%","ts":"61","tst":"매도","ws":"18","wst":"관망"},"JNJ":{"n":"존슨앤드존슨","p":"275.51","c":"+0.57%","ts":"61","tst":"매도","ws":"18","wst":"보유시홀드"},"PEP":{"n":"펩시코","p":"144.60","c":"+0.47%","ts":"60","tst":"매도","ws":"18","wst":"관망"},"APP":{"n":"앱러빈","p":"399.21","c":"+5.35%","ts":"59","tst":"매도","ws":"18","wst":"보유시홀드"},"TMUS":{"n":"T-모바일","p":"170.19","c":"+2.37%","ts":"58","tst":"매도","ws":"17","wst":"관망"},"META":{"n":"메타","p":"628.96","c":"+3.13%","ts":"49","tst":"관망","ws":"15","wst":"보유시홀드"},"SCHW":{"n":"찰스슈왑","p":"94.06","c":"+0.65%","ts":"49","tst":"관망","ws":"15","wst":"보유시홀드"},"DE":{"n":"디어","p":"654.24","c":"+2.06%","ts":"48","tst":"관망","ws":"14","wst":"매수대기"},"COP":{"n":"코노코필립스","p":"136.80","c":"+1.32%","ts":"48","tst":"관망","ws":"14","wst":"관망"},"IBM":{"n":"IBM","p":"248.08","c":"+1.89%","ts":"47","tst":"관망","ws":"39","wst":"관망"},"BMY":{"n":"브리스톨 마이어스","p":"61.12","c":"-0.71%","ts":"47","tst":"관망","ws":"39","wst":"관망"},"CVX":{"n":"셰브론","p":"212.45","c":"+0.71%","ts":"46","tst":"관망","ws":"14","wst":"보유시홀드"},"PFE":{"n":"화이자","p":"28.52","c":"+0.21%","ts":"46","tst":"관망","ws":"14","wst":"보유시홀드"},"IBKR":{"n":"인터랙티브 브로커스","p":"78.23","c":"+4.67%","ts":"46","tst":"관망","ws":"14","wst":"보유시홀드"},"MRK":{"n":"머크","p":"141.32","c":"+0.73%","ts":"45","tst":"관망","ws":"14","wst":"보유시홀드"},"ISRG":{"n":"인튜이티브 서지컬","p":"430.18","c":"+0.70%","ts":"43","tst":"관망","ws":"13","wst":"관망"},"AMZN":{"n":"아마존","p":"254.12","c":"+3.96%","ts":"43","tst":"관망","ws":"33","wst":"관망"},"DELL":{"n":"델 테크놀로지스","p":"316.96","c":"+6.70%","ts":"43","tst":"관망","ws":"13","wst":"매수대기"},"PLD":{"n":"프롤로지스","p":"126.95","c":"-0.06%","ts":"42","tst":"관망","ws":"13","wst":"보유시홀드"},"TXN":{"n":"텍사스 인스트루먼트","p":"281.85","c":"+4.32%","ts":"42","tst":"관망","ws":"33","wst":"매수대기"},"CSCO":{"n":"시스코","p":"97.04","c":"+3.01%","ts":"42","tst":"관망","ws":"13","wst":"관망"},"ANT":{"n":"앤스로픽","p":"91.88","c":"+10.98%","ts":"42","tst":"관망","ws":"12","wst":"관망"},"PM":{"n":"필립모리스","p":"187.80","c":"+1.89%","ts":"41","tst":"관망","ws":"12","wst":"보유시홀드"},"NKE":{"n":"나이키","p":"37.32","c":"+1.80%","ts":"41","tst":"관망","ws":"32","wst":"관망"},"MSFT":{"n":"마이크로소프트","p":"492.85","c":"+0.60%","ts":"40","tst":"관망","ws":"12","wst":"보유시홀드"},"KLAC":{"n":"KLA","p":"140.86","c":"+4.96%","ts":"40","tst":"관망","ws":"12","wst":"매수대기"},"XOM":{"n":"엑슨모빌","p":"160.18","c":"+1.33%","ts":"39","tst":"관망","ws":"12","wst":"보유시홀드"},"INTC":{"n":"인텔","p":"57.40","c":"+5.38%","ts":"39","tst":"관망","ws":"12","wst":"관망"},"APH":{"n":"암페놀","p":"75.14","c":"+2.82%","ts":"38","tst":"관망","ws":"11","wst":"매수대기"},"BA":{"n":"보잉","p":"167.24","c":"+1.65%","ts":"38","tst":"관망","ws":"11","wst":"보유시홀드"},"AXP":{"n":"아메리칸 익스프레스","p":"316.40","c":"+1.28%","ts":"38","tst":"관망","ws":"31","wst":"보유시홀드"},"NFLX":{"n":"넷플릭스","p":"60.93","c":"+2.56%","ts":"38","tst":"관망","ws":"11","wst":"매수대기"},"BAC":{"n":"뱅크오브아메리카","p":"49.07","c":"+1.09%","ts":"37","tst":"관망","ws":"11","wst":"보유시홀드"},"WFC":{"n":"웰스파고","p":"82.28","c":"+1.66%","ts":"37","tst":"관망","ws":"31","wst":"보유시홀드"},"ANET":{"n":"아리스타 네트웍스","p":"174.73","c":"+6.55%","ts":"37","tst":"관망","ws":"11","wst":"매수대기"},"CAT":{"n":"캐터필러","p":"561.74","c":"+3.32%","ts":"36","tst":"관망","ws":"11","wst":"보유시홀드"},"PH":{"n":"파커하니핀","p":"912.36","c":"+1.61%","ts":"36","tst":"관망","ws":"31","wst":"보유시홀드"},"MRVL":{"n":"마벨 테크놀로지","p":"140.54","c":"+7.34%","ts":"35","tst":"관망","ws":"11","wst":"매수대기"},"JPM":{"n":"JP모건","p":"322.96","c":"+1.96%","ts":"35","tst":"관망","ws":"11","wst":"보유시홀드"},"QQQ":{"n":"QQQ (나스닥100 ETF)","p":"650.99","c":"+2.69%","ts":"35","tst":"관망","ws":"10","wst":"매수대기"},"GOOGL":{"n":"알파벳(구글)","p":"274.96","c":"+0.68%","ts":"35","tst":"관망","ws":"10","wst":"보유시홀드"},"CRWD":{"n":"크라우드스트라이크","p":"217.20","c":"+3.77%","ts":"33","tst":"관망","ws":"10","wst":"매수대기"},"AMD":{"n":"AMD","p":"424.54","c":"+4.56%","ts":"33","tst":"관망","ws":"10","wst":"매수대기"},"SPCX":{"n":"스페이스X","p":"133.59","c":"+4.83%","ts":"33","tst":"관망","ws":"10","wst":"관망"},"UNH":{"n":"유나이티드헬스","p":"351.41","c":"+1.51%","ts":"33","tst":"관망","ws":"10","wst":"관망"},"SCCO":{"n":"서던 코퍼","p":"146.99","c":"+4.26%","ts":"33","tst":"관망","ws":"10","wst":"매수대기"},"UBER":{"n":"우버","p":"66.63","c":"+0.42%","ts":"32","tst":"관망","ws":"10","wst":"보유시홀드"},"C":{"n":"씨티그룹","p":"115.59","c":"+1.99%","ts":"31","tst":"관망","ws":"9","wst":"보유시홀드"},"CRM":{"n":"세일즈포스","p":"198.21","c":"+0.51%","ts":"31","tst":"관망","ws":"9","wst":"관망"},"ADI":{"n":"아나로그 디바이스","p":"346.00","c":"+3.87%","ts":"30","tst":"관망","ws":"9","wst":"매수대기"},"GEV":{"n":"GE 버노바","p":"735.31","c":"+2.84%","ts":"30","tst":"관망","ws":"9","wst":"매수대기"},"MU":{"n":"마이크론","p":"646.95","c":"+7.60%","ts":"30","tst":"관망","ws":"9","wst":"매수대기"},"MS":{"n":"모건스탠리","p":"170.88","c":"+1.99%","ts":"29","tst":"관망","ws":"9","wst":"보유시홀드"},"GS":{"n":"골드만삭스","p":"812.87","c":"+1.48%","ts":"28","tst":"관망","ws":"8","wst":"매수대기"},"NVDA":{"n":"엔비디아","p":"150.49","c":"+0.80%","ts":"27","tst":"관망","ws":"8","wst":"매수대기"},"LRCX":{"n":"램리서치","p":"192.69","c":"+4.15%","ts":"26","tst":"관망","ws":"8","wst":"매수대기"},"ORCL":{"n":"오라클","p":"107.13","c":"+3.13%","ts":"26","tst":"관망","ws":"8","wst":"매수대기"},"AMAT":{"n":"어플라이드 머티리얼즈","p":"322.04","c":"+3.49%","ts":"25","tst":"관망","ws":"7","wst":"매수대기"},"AVGO":{"n":"브로드컴","p":"312.34","c":"+3.82%","ts":"25","tst":"관망","ws":"7","wst":"매수대기"},"CSX":{"n":"CSX","p":"51.38","c":"+0.43%","ws":"43","wst":"보유시홀드"},"BNY":{"n":"BNY 멜론","p":"149.66","c":"+1.70%","ws":"40","wst":"보유시홀드"},"MCO":{"n":"무디스","p":"487.94","c":"+0.46%","ws":"39","wst":"보유시홀드"},"USB":{"n":"US 뱅코프","p":"59.29","c":"+1.26%","ws":"33","wst":"보유시홀드"},"PNC":{"n":"PNC 파이낸셜","p":"222.70","c":"+1.08%","ws":"32","wst":"보유시홀드"},"EQIX":{"n":"이퀴닉스","p":"984.87","c":"+0.68%","ws":"30","wst":"보유시홀드"},"REGN":{"n":"리제네론","p":"992.14","c":"+1.05%","ws":"24","wst":"보유시홀드"},"MRSH":{"n":"마쉬앤맥레넌","p":"218.04","c":"+0.64%","ws":"24","wst":"보유시홀드"},"MSI":{"n":"모토로라 솔루션즈","p":"544.83","c":"+0.71%","ws":"23","wst":"보유시홀드"},"MMM":{"n":"3M","p":"191.23","c":"+0.74%","ws":"22","wst":"보유시홀드"},"CMCSA":{"n":"컴캐스트","p":"26.08","c":"+1.36%","ws":"22","wst":"보유시홀드"},"SHW":{"n":"셔윈윌리엄스","p":"363.24","c":"+0.61%","ws":"22","wst":"보유시홀드"},"ICE":{"n":"인터컨티넨탈 익스체인지","p":"178.49","c":"+0.38%","ws":"21","wst":"보유시홀드"},"WM":{"n":"웨이스트 매니지먼트","p":"246.49","c":"-0.32%","ws":"21","wst":"보유시홀드"},"SPG":{"n":"사이먼 프로퍼티","p":"235.27","c":"+0.55%","ws":"20","wst":"보유시홀드"},"MDLZ":{"n":"몬델리즈","p":"67.77","c":"-0.06%","ws":"20","wst":"보유시홀드"},"ECL":{"n":"에코랩","p":"311.67","c":"+0.90%","ws":"20","wst":"보유시홀드"},"ABNB":{"n":"에어비앤비","p":"179.16","c":"+4.07%","ws":"18","wst":"보유시홀드"},"GD":{"n":"제너럴 다이내믹스","p":"363.36","c":"+0.86%","ws":"17","wst":"보유시홀드"},"EMR":{"n":"에머슨 일렉트릭","p":"162.29","c":"+3.22%","ws":"16","wst":"보유시홀드"},"TT":{"n":"트레인 테크놀로지스","p":"406.13","c":"+0.66%","ws":"12","wst":"보유시홀드"},"KKR":{"n":"KKR","p":"95.78","c":"+1.79%","ws":"12","wst":"보유시홀드"},"WMB":{"n":"윌리엄스","p":"67.13","c":"+1.02%","ws":"11","wst":"보유시홀드"},"ADBE":{"n":"어도비","p":"234.79","c":"+0.84%","ws":"11","wst":"보유시홀드"},"MPC":{"n":"마라톤 페트롤리엄","p":"359.80","c":"+3.91%","ws":"10","wst":"보유시홀드"},"VLO":{"n":"발레로 에너지","p":"329.39","c":"+1.98%","ws":"10","wst":"보유시홀드"},"NOW":{"n":"서비스나우","p":"92.80","c":"+0.69%","ws":"10","wst":"보유시홀드"},"BKNG":{"n":"부킹홀딩스","p":"150.39","c":"+0.60%","ws":"9","wst":"보유시홀드"},"COF":{"n":"캐피털원","p":"184.93","c":"+1.32%","ws":"8","wst":"보유시홀드"},"SNDK":{"n":"샌디스크","p":"85.36","c":"-9.57%","ws":"55","wst":"매수대기"},"STX":{"n":"시게이트","p":"509.66","c":"+7.90%","ws":"12","wst":"매수대기"},"PWR":{"n":"콴타 서비스","p":"580.60","c":"+2.68%","ws":"11","wst":"매수대기"},"GLW":{"n":"코닝","p":"105.08","c":"+4.83%","ws":"11","wst":"매수대기"},"PSX":{"n":"필립스66","p":"242.12","c":"+2.56%","ws":"11","wst":"매수대기"},"NEM":{"n":"뉴몬트","p":"106.87","c":"+5.35%","ws":"12","wst":"매도"},"CTAS":{"n":"신타스","p":"228.58","c":"+0.41%","ws":"21","wst":"관망"},"DUK":{"n":"듀크 에너지","p":"131.91","c":"+0.01%","ws":"20","wst":"관망"},"MAR":{"n":"메리어트","p":"421.01","c":"+1.26%","ws":"19","wst":"관망"},"SO":{"n":"서던 컴퍼니","p":"95.04","c":"+0.04%","ws":"19","wst":"관망"},"UPS":{"n":"UPS","p":"112.63","c":"+1.04%","ws":"19","wst":"관망"},"HCA":{"n":"HCA 헬스케어","p":"500.97","c":"+2.03%","ws":"19","wst":"관망"},"WAT":{"n":"워터스","p":"460.88","c":"+1.31%","ws":"18","wst":"관망"},"FTNT":{"n":"포티넷","p":"139.48","c":"+3.35%","ws":"18","wst":"관망"},"MRNA":{"n":"모더나","p":"228.64","c":"+3.53%","ws":"18","wst":"관망"},"AMT":{"n":"아메리칸 타워","p":"184.93","c":"+0.18%","ws":"17","wst":"관망"},"RCL":{"n":"로열 캐리비안","p":"315.35","c":"+0.39%","ws":"17","wst":"관망"},"HWM":{"n":"하우멧 에어로스페이스","p":"217.41","c":"+3.00%","ws":"13","wst":"관망"},"ELV":{"n":"엘레반스 헬스","p":"393.22","c":"+0.90%","ws":"12","wst":"관망"},"WDC":{"n":"웨스턴 디지털","p":"292.11","c":"+7.22%","ws":"12","wst":"관망"},"CVS":{"n":"CVS 헬스","p":"82.61","c":"+1.91%","ws":"10","wst":"관망"}}};</script>
 
 <script>
@@ -4547,14 +4612,119 @@ body{overscroll-behavior:none; touch-action:manipulation}
      · 회장님 지시: "이름만 남겨야 · 그럼 회의실도 수정"
      · 예전에 저장된 '박지훈 회장' 표기(hq_wallets·hq_messages)는 '박지훈'으로 읽어
        같은 사람으로 취급한다 — 잔액·수익·발언이 끊기지 않게. */
-  var MY_NAME = (function () { try { return localStorage.getItem('ckq.my.name') || '박지훈'; } catch (e) { return '박지훈'; } })(), MY_ROLE = '회장';
+  /* 🪪 내 이름 — 저장된 이름이 있으면 그대로, 없으면 '게스트'. 기본값 '박지훈' 을 없앤 이유:
+     이름 없이 들어온 게스트가 회장 행(hq_wallets '박지훈')을 덮어쓰던 P0-2 버그.
+     실제 게스트 번호(게스트1·게스트2…)는 ensureGuestName() 이 서버 목록을 보고 붙인다. */
+  var MY_NAME = (function () { try { return localStorage.getItem('ckq.my.name') || '게스트'; } catch (e) { return '게스트'; } })(), MY_ROLE = '회장';
+  var MY_PICKLE = (function () { try { return localStorage.getItem('ckq.my.pickleId') || ''; } catch (e) { return ''; } })();
   var LEGACY_ME_RE = /^박지훈\s*회장$/;
   function normName(n) {
     var s = String(n == null ? '' : n).replace(/\s+/g, ' ').trim();
-    return LEGACY_ME_RE.test(s) ? MY_NAME : s;
+    /* 옛 표기 '박지훈 회장' 은 언제나 '박지훈' — 게스트(게스트3 등)가 이 이름으로 바뀌면 안 된다 */
+    return LEGACY_ME_RE.test(s) ? '박지훈' : s;
   }
   function isMeName(n) {
     return /^박지훈(\s*회장)?$/.test(String(n == null ? '' : n).replace(/\s+/g, ' ').trim());
+  }
+  /* ══ 🪪 게스트 고유 번호 + 피클 ID (2026-11-30 회장님 결정) ══════════════════
+     · 이름을 정하지 않고 들어온 사람은 '박지훈'/'게스트' 가 아니라 '게스트1', '게스트2', … 순번을 받는다.
+     · 서버(hq_wallets)에 이미 있는 게스트N 과 겹치지 않는 다음 번호를 쓰고,
+       서버 목록을 받기 전(오프라인)에는 임시 번호로 시작했다가 확인되면 빈 번호로 조정한다.
+     · 피클 ID(선택, 예: @songjeongu2)는 배너·게스트룸에서 적고 localStorage('ckq.my.pickleId') 에 남긴다. */
+  var GUEST_SELF_KEY = 'ckq.guest.self';
+  function guestNo(n) { var m = /^게스트\s*(\d{1,3})$/.exec(String(n == null ? '' : n).trim()); return m ? Number(m[1]) : 0; }
+  function isGuestName(n) { return guestNo(n) > 0; }
+  function guestSelf() {
+    try { var o = JSON.parse(localStorage.getItem(GUEST_SELF_KEY) || 'null'); return (o && typeof o === 'object') ? o : null; } catch (e) { return null; }
+  }
+  function guestSelfSave(o) {
+    try { if (o) localStorage.setItem(GUEST_SELF_KEY, JSON.stringify(o)); else localStorage.removeItem(GUEST_SELF_KEY); } catch (e) {}
+  }
+  function guestTakenNos() {
+    var used = {};
+    try { (LB && Array.isArray(LB.rows) ? LB.rows : []).forEach(function (r) { var g = guestNo(r && r.name); if (g) used[g] = 1; }); } catch (e) {}
+    return used;
+  }
+  function nextGuestName() {
+    var used = guestTakenNos(), i = 1;
+    while (used[i]) i++;
+    return '게스트' + i;
+  }
+  function myPickleId() {
+    try { return String(localStorage.getItem('ckq.my.pickleId') || MY_PICKLE || '').trim(); } catch (e) { return String(MY_PICKLE || ''); }
+  }
+  function normPickleId(v) {
+    var s = String(v == null ? '' : v).replace(/\s+/g, '').slice(0, 24);
+    if (!s) return '';
+    return s.charAt(0) === '@' ? s : '@' + s.replace(/^@+/, '');
+  }
+  function setMyPickleId(v) {
+    var s = normPickleId(v);
+    MY_PICKLE = s;
+    try { if (s) localStorage.setItem('ckq.my.pickleId', s); else localStorage.removeItem('ckq.my.pickleId'); } catch (e) {}
+    return s;
+  }
+  /* 🛡️ 회장('박지훈') 본인 브라우저 판별 — ① 관리자 PIN 을 바꿔 둔 기록 ② 이전에 회장으로 오래 플레이한 지갑 */
+  function looksLikeOwner() {
+    try {
+      if (localStorage.getItem('ckq-admin-pin') || localStorage.getItem('ckq-admin-pin-hash')) return true;
+    } catch (e) {}
+    var o = null;
+    try { o = shopLoad(); } catch (e) { o = null; }
+    if (!o || typeof o !== 'object') return false;
+    var nm = String(o.name || '');
+    if (nm !== '박지훈' && !/회장/.test(nm)) return false;
+    return !!(o.company) || (Array.isArray(o.crew) && o.crew.length > 0)
+      || (Array.isArray(o.people) && o.people.length > 0)
+      || (Array.isArray(o.battles) && o.battles.length > 0)
+      || Math.abs(hqNum(o.prize)) > 0 || hqNum(o.earn) > 0
+      || !!(o.bank && (hqNum(o.bank.dep) > 0 || hqNum(o.bank.loan) > 0));
+  }
+  /* 회장 본인으로 확정 — 관리자 PIN 을 통과했을 때 호출한다 */
+  function setOwnerName() {
+    MY_NAME = '박지훈';
+    try { localStorage.setItem('ckq.my.name', '박지훈'); } catch (e) {}
+    try { localStorage.removeItem('ckq.my.name.skip'); } catch (e) {}
+    guestSelfSave(null);
+    try { if (typeof LIVE !== 'undefined') LIVE.myName = '박지훈'; } catch (e) {}
+    try { SHOP.name = '박지훈'; shopSave(); } catch (e) {}
+    try { lbPush(true); } catch (e) {}
+    try { paintGrRoom(); } catch (e) {}
+  }
+  /* 이 브라우저의 이름을 정한다 — 저장된 이름 > 회장 본인 > 게스트N */
+  function ensureGuestName() {
+    var saved = '';
+    try { saved = localStorage.getItem('ckq.my.name') || ''; } catch (e) {}
+    if (saved) { guestSelfSave(null); return saved; }
+    if (looksLikeOwner()) { try { localStorage.setItem('ckq.my.name', '박지훈'); } catch (e) {} return '박지훈'; }
+    var self = guestSelf();
+    if (self && self.name && guestNo(self.name)) return self.name;
+    var nm = nextGuestName();
+    guestSelfSave({ name: nm, provisional: true, at: new Date().toISOString() });
+    return nm;
+  }
+  /* 서버 순위표를 받은 뒤 — 임시 게스트 번호가 남의 번호와 겹쳤으면 다음 빈 번호로 조정 */
+  function resolveGuestName() {
+    var me = lbName();
+    if (!isGuestName(me)) return;
+    var self = guestSelf();
+    if (!self || !self.name || !self.provisional) return;
+    if (LB.pushedAt) return;                       /* 이미 내 행을 올렸으면 내 번호다 */
+    var hit = (LB.rows || []).some(function (r) { return String(r && r.name) === me; });
+    if (!hit) {
+      guestSelfSave({ name: me, provisional: false, at: new Date().toISOString() });
+      try { lbPush(true); } catch (e) {}
+      return;
+    }
+    /* 같은 번호가 서버에 이미 있다 = 다른 사람 번호 → 빈 번호로 다시 */
+    var nm = nextGuestName();
+    if (nm === me) return;
+    MY_NAME = nm;
+    try { if (typeof LIVE !== 'undefined') LIVE.myName = nm; } catch (e) {}
+    try { SHOP.name = nm; shopSave(); } catch (e) {}
+    guestSelfSave({ name: nm, provisional: true, at: new Date().toISOString() });
+    try { lbPush(true); } catch (e) {}
+    try { hqToast('🪪 게스트 번호가 겹쳐 ' + nm + '(으)로 정리했습니다', 'ok'); } catch (e) {}
   }
 
   /* ── 오늘(11/28) 실제 작업·회의 타임라인 ──────────────────────────── */
@@ -4862,7 +5032,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '<li><b>①</b><span><strong>$10,000</strong>로 시작 — 회의실에 처음 들어오면 지갑에 기본 자금 $10,000이 1회 지급됩니다.</span></li>'
       + '<li><b>②</b><span><strong>검색기 가상투자</strong> — 차트분석기(검색기)의 <strong>🏢 회의실 가상투자</strong> 탭에서 미국주식·비트코인을 매수·매도. 확정 수익이 지갑·순위·직급에 그대로 반영됩니다.</span></li>'
       + '<li><b>③</b><span><strong>은행·승진</strong> — 🏦 은행에서 예금·대출을 쓰고, 수익이 쌓이면 직급과 일급이 올라갑니다.</span></li>'
-      + '<li><b>④</b><span><strong>회사 설립</strong> — 현금 <strong>$20,000</strong>(팀장 이상 $12,000)을 모으면 내 회사를 세울 수 있어요.</span></li>'
+      + '<li><b>④</b><span><strong>회사 설립</strong> — 현금 <strong>$3,000</strong>(팀장 이상 $2,000)을 모으면 내 회사를 세울 수 있어요.</span></li>'
       + '<li><b>⑤</b><span><strong>AI 팀과 자문</strong> — 🛍️ 상점에서 AI 팀원을 채용하고, 💼 비서실·🎯 전략실의 AI 비서·고문에게 자문을 받아 회사를 키웁니다.</span></li>'
       + '</ol>'
       + '<div class="gg-note">학습·체험용으로 만든 게임입니다 — 실제 매매·투자 권유가 아니고, 게임 속 수익은 실제 돈이 아닙니다.</div>'
@@ -6992,10 +7162,30 @@ body{overscroll-behavior:none; touch-action:manipulation}
 
 
   function lbName() { return String(normName((typeof LIVE !== 'undefined' && LIVE.myName) || MY_NAME)).slice(0, 14); }
+  /* 🛡️ P0-2 — '박지훈' 행 쓰기 금지 판정 (회장 본인 브라우저만 통과) */
+  function ownerRowGuard() {
+    if (!isMeName(lbName())) return false;
+    try { if (adminVerified()) return false; } catch (e) {}
+    return !looksLikeOwner();
+  }
   function lbPush(force) {
     if (typeof SB_URL === 'undefined' || typeof SB_KEY === 'undefined') return;
     /* 임직원 6명 행은 3개월 시뮬 결과 전용 — 같은 이름으로 입장한 게스트 지갑이 덮어쓰지 않는다 */
     try { if (typeof hqStaffOf === 'function' && hqStaffOf(lbName())) return; } catch (e) {}
+    /* 🛡️ P0-2 — 회장('박지훈') 행 보호: 회장 본인 브라우저(관리자 인증·회장 지갑·PIN 변경 기록)가
+       아니면 '박지훈' 이름으로 서버 행을 쓰지 않는다. 이름을 '박지훈'으로 적은 게스트가
+       회장의 잔액·수익·회사·팀원을 통째로 덮어쓰던 버그의 마지막 방어선. */
+    try { if (ownerRowGuard()) return; } catch (e) {}
+    /* 🛡️ 이름이 정해지지 않은 '게스트'(번호 없음) 상태로는 서버 행을 만들지 않는다 */
+    if (lbName() === '게스트') { setTimeout(function () { try { lbPush(true); } catch (e) {} }, 2500); return; }
+    /* 🪪 임시 게스트 번호는 서버 목록을 받은 뒤 확정한다(겹치면 다음 빈 번호로) */
+    try {
+      var _gs = guestSelf();
+      if (_gs && _gs.provisional && !(LB.rows || []).length) {
+        setTimeout(function () { try { lbPush(true); } catch (e) {} }, 2500);
+        return;
+      }
+    } catch (e) {}
     /* 이름 마이그레이션 확인 전에는 새 행을 만들지 않는다 — 옛 '박지훈 회장' 행과 겹치지 않게 */
     if (!LB.ready) { lbReady(function () { lbPush(force); }); return; }
     if (!force && Date.now() - LB.pushedAt < 20000) return;   // 20초 스로틀
@@ -7016,7 +7206,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
           furniture: furnNamesStr(),
           /* P0-3 (2026-11-29) — 총순자산(현금 + 예금 − 대출 + 주식평가액 + 자산가치)을
              모든 화면이 같은 값으로 계산하도록 은행·투자 칸도 함께 올린다. */
-          deposit: bankDep(), loan: bankLoan(), invest_val: hqInvestVal(),
+          deposit: bankDepAll(), loan: bankLoan(), invest_val: hqInvestVal(),
           updated_at: new Date().toISOString()
         })
       }).then(function (r) {
@@ -7078,21 +7268,21 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var guard = setTimeout(function () { done(false); }, 4000);
     try {
       fetch(SB_URL + '/rest/v1/' + LB_TABLE + '?select=name,balance,pnl&or=(name.eq.'
-        + encodeURIComponent('박지훈 회장') + ',name.eq.' + encodeURIComponent(MY_NAME) + ')', { headers: H })
+        + encodeURIComponent('박지훈 회장') + ',name.eq.' + encodeURIComponent('박지훈') + ')', { headers: H })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (rows) {
           rows = Array.isArray(rows) ? rows : [];
           var old = null, cur = null;
           rows.forEach(function (r) {
             var n = String(r.name == null ? '' : r.name);
-            if (LEGACY_ME_RE.test(n.trim())) old = r; else if (n === MY_NAME) cur = r;
+            if (LEGACY_ME_RE.test(n.trim())) old = r; else if (n === '박지훈') cur = r;
           });
           if (!old) { clearTimeout(guard); done(false); return null; }
           if (!cur) {
             /* 한 행만 있으면 이름만 바꿔 끝 — 다른 컬럼은 건드리지 않는다 */
             return fetch(SB_URL + '/rest/v1/' + LB_TABLE + '?name=eq.' + encodeURIComponent('박지훈 회장'), {
               method: 'PATCH', headers: Object.assign({ Prefer: 'return=minimal' }, H),
-              body: JSON.stringify({ name: MY_NAME, updated_at: new Date().toISOString() })
+              body: JSON.stringify({ name: '박지훈', updated_at: new Date().toISOString() })
             }).then(function (r2) { clearTimeout(guard); done(!!(r2 && r2.ok)); });
           }
           /* 둘 다 있으면 — 잔액·수익이 큰 값을 '박지훈' 행으로 옮겨 합친다(옛 행은 지우지 않는다) */
@@ -7101,7 +7291,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
           if (Math.abs(hqNum(old.pnl)) > Math.abs(hqNum(cur.pnl))) keep.pnl = old.pnl;
           if (!Object.keys(keep).length) { clearTimeout(guard); done(false); return null; }
           keep.updated_at = new Date().toISOString();
-          return fetch(SB_URL + '/rest/v1/' + LB_TABLE + '?name=eq.' + encodeURIComponent(MY_NAME), {
+          return fetch(SB_URL + '/rest/v1/' + LB_TABLE + '?name=eq.' + encodeURIComponent('박지훈'), {
             method: 'PATCH', headers: Object.assign({ Prefer: 'return=minimal' }, H), body: JSON.stringify(keep)
           }).then(function (r3) { clearTimeout(guard); done(!!(r3 && r3.ok)); });
         })
@@ -7130,6 +7320,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
             LB.rows = lbMergeStaff(lbNormalizeRows(rows));
             LB.rows.sort(function (a, b) { return rowNet(b) - rowNet(a); });
             LB.at = Date.now();
+            try { resolveGuestName(); } catch (e) {}
             lbPaint();
             try { poachConsume(rows); } catch (e) {}
           } else { LB.rows = lbMergeStaff([]); LB.rows.sort(function (a, b) { return rowNet(b) - rowNet(a); }); lbPaint(); }
@@ -7211,6 +7402,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
   }
   function tierFixed(name) {
     var n = String(name || '');
+    /* 🛠️ P0-2 — 게스트 고유 번호(게스트1·게스트2…)는 절대 고정 직급이 아니다.
+       이름 사다리(사원~부사장)를 그대로 타고 일급 $25/일부터 정상 지급된다. */
+    if (isGuestName(n)) return '';
     if (/박지훈/.test(n)) return '회장';
     if (/초코/.test(n)) return '대표';
     return '';
@@ -7428,9 +7622,28 @@ body{overscroll-behavior:none; touch-action:manipulation}
       cap: 'Lv.7 마스터 영입 · 운용 $6,400 · 일급 $40', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 부서장급 리스크',
       say: '리스크 마스터입니다 — 부서장으로 회사의 마지막 방어선을 맡겠습니다.' }
   ];
-  /* 시황 연동 — 차트분석기 스냅샷(QQQ 최근 종가 흐름)의 일간 등락 */
+  /* 시황 연동 — 차트분석기 스냅샷(QQQ 최근 종가 흐름)의 일간 등락
+     🛠️ P0-7 (2026-11-30) — 시세가 과거 날짜(asOf)에 멈춰 있으면 그날 등락률을 **매일** 다시 더해
+     AI 팀원 손익이 무한 복리로 불어나던 버그. asOf 가 오늘에서 3일을 넘기면 시장 반영을 멈춘다(0). */
+  var MARKET_MAX_AGE = 3;
+  function marketAsOf() {
+    try {
+      var M = window.CKQ_MARKET || {};
+      return String(M.asOf || (window.CKQ_WALL && window.CKQ_WALL.asOf) || '');
+    } catch (e) { return ''; }
+  }
+  function marketAgeDays() {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(marketAsOf());
+    if (!m) return -1;                                  /* 날짜를 모르면 신선도 판단 불가(막지 않는다) */
+    var t = Date.parse(m[1] + '-' + m[2] + '-' + m[3] + 'T00:00:00');
+    if (!isFinite(t)) return -1;
+    var d = (Date.parse(quizToday() + 'T00:00:00') - t) / 86400000;
+    return isFinite(d) ? Math.round(d) : -1;
+  }
+  function marketFresh() { var d = marketAgeDays(); return d < 0 || d <= MARKET_MAX_AGE; }
   function marketChg() {
-    var W = window.CKQ_WALL;
+    if (!marketFresh()) return 0;
+    var W = window.CKQ_MARKET || window.CKQ_WALL;
     if (W && W.qqq && W.qqq.chg != null) return Number(W.qqq.chg);
     if (W && Array.isArray(W.spark) && W.spark.length > 1) {
       var a = W.spark[W.spark.length - 2], b = W.spark[W.spark.length - 1];
@@ -7470,7 +7683,11 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (!isFinite(ma) || !isFinite(last) || !ma) return 1;
     return last < ma ? 0.35 : 1;
   }
-  function crewRegime() { return crewDefense() < 1 ? '🛡️ 하락장 방어(현금 65%)' : '📈 상승장 풀베팅'; }
+  function crewRegime() {
+    var base = crewDefense() < 1 ? '🛡️ 하락장 방어(현금 65%)' : '📈 상승장 풀베팅';
+    if (!marketFresh()) base += ' · ⏸️ 시세 ' + (marketAsOf() || '—') + ' 기준(오래되어 반영 중지)';
+    return base;
+  }
   function crewOneDay(c) {
     if (!c) return 0;
     return crewAllocOf(c) * c.beta * marketChg() * crewCapture(booksOf(c.k))
@@ -7539,6 +7756,23 @@ body{overscroll-behavior:none; touch-action:manipulation}
         slotSaveList: function (a) { return slotSaveList(a); },
         carIns: function () { return (typeof CAR_INS !== 'undefined') ? CAR_INS : null; },
         motorsValue: function () { return motorsValue(); },
+        /* 🛠️ 2026-11-30 P0 검수용 훅 */
+        shop: function () { return SHOP; }, pnl: function () { return shopPnl(); },
+        bal: function () { return shopBalance(); }, myName: function () { return lbName(); },
+        myPickle: function () { return myPickleId(); }, setPickle: function (v) { return setMyPickleId(v); },
+        tierFixed: function (n) { return tierFixed(n); }, rankPaySettle: function () { return rankPaySettle(); },
+        bankDeclare: function (m) { return bankDeclare(m || 'test'); },
+        bankTdValue: function () { return bankTdValue(); }, bankDepAll: function () { return bankDepAll(); },
+        bankNetWorth: function () { return bankNetWorth(); },
+        assetValueMine: function () { return assetValueMine(); }, equityValueMine: function () { return equityValueMine(); },
+        investVal: function () { return hqInvestVal(); },
+        marketChg: function () { return marketChg(); }, marketFresh: function () { return marketFresh(); },
+        battleSend: function (n) { return battleSend(n, true); }, battleSettle: function () { return battleSettle(); },
+        battleList: function () { return battleList(); }, aiBattlePnl: function (n, a, d) { return aiBattlePnl(n, a, d); },
+        secFitSrc: function (k, id) { return secFitSrc(k, id); }, fitOpen: function (k, id) { return fitOpen(k, id); },
+        guestSelf: function () { return guestSelf(); }, ensureGuestName: function () { return ensureGuestName(); },
+        pinHash: function (p) { return pinHash(p); }, adminPinCheck: function (p) { return adminPinCheck(p); },
+        save: function () { return shopSave(); },
         carApr: function () { return carApr(); },
         maint: function () { return { day: SHOP.maintDay, m: SHOP.maint || null }; },
         ck6AskAI: function (o) { return ck6AskAI(o); }
@@ -8725,11 +8959,14 @@ body{overscroll-behavior:none; touch-action:manipulation}
   function rankPaySettle() {
     var today = quizToday();
     if (SHOP.payDay === today) return 0;
-    SHOP.payDay = today;
-    /* 회장·대표(관리자)는 사다리 밖 고정 직급 — 일급 대상이 아니다. 창업 후엔 회사 수익이 보수. */
+    /* 회장·대표(관리자)는 사다리 밖 고정 직급 — 일급 대상이 아니다. 창업 후엔 회사 수익이 보수.
+       🛠️ P0-2 — 이때는 payDay 를 적지 않는다. 예전에는 지급 없이 날짜만 적어서, 배너를 ✕ 로 닫은
+       게스트가 회장 고정 직급에 걸린 첫날 일급이 영영 사라졌다. */
     if (SHOP.company || tierFixed(lbName())) { shopSave(); return 0; }   /* 대표·회장은 일급 없음 */
     var pay = myDailyPay();
     /* 2026-11-29 — 일급은 현금에만 더한다(승진 기준 pnl 은 건드리지 않는다) */
+    if (!(pay > 0)) return 0;
+    SHOP.payDay = today;                          /* 실제로 지급한 날에만 기록 */
     SHOP.earn = Math.round((hqNum(SHOP.earn) + pay) * 100) / 100;
     SHOP.salarySum = Math.round((hqNum(SHOP.salarySum) + pay) * 100) / 100;
     shopSave();
@@ -8815,6 +9052,28 @@ body{overscroll-behavior:none; touch-action:manipulation}
   }
   function bankDep() { return bank().dep; }
   function bankLoan() { return bank().loan; }
+  /* 📜 정기예금 평가액 — 원금 + 경과일 이자(세후). bankNetWorth·총순자산·서버 deposit 이 모두 이 값을 쓴다.
+     🛠️ P0-8 (2026-11-30) — 정기예금을 총순자산에서 빼먹는 바람에 만기가 긴 예금을 든 사람이
+     하루 만에 파산하던 버그. (전에는 예치한 돈이 자산에서 사라져 보였다) */
+  function bankTdValue() {
+    var b = bank(), v = 0;
+    (Array.isArray(b.td) ? b.td : []).forEach(function (t) {
+      var amt = hqNum(t.amt), r = hqNum(t.r), d = hqNum(t.d);
+      if (!(amt > 0)) return;
+      var start = String(t.s || '');
+      var held = 0;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(start)) {
+        held = Math.round((Date.parse(quizToday()) - Date.parse(start)) / 86400000);
+        if (!isFinite(held) || held < 0) held = 0;
+        if (d > 0 && held > d) held = d;
+      }
+      var gross = amt * r * held;
+      v += amt + gross * (1 - BANK_TAX);
+    });
+    return bankRound(v);
+  }
+  /* 서버 순위표·화면에 올리는 '예금' = 보통예금 + 정기예금 평가액 */
+  function bankDepAll() { return bankRound(bankDep() + bankTdValue()); }
   function bankRound(v) { return Math.round(hqNum(v) * 100) / 100; }
   /* 직급별 대출 한도 — 사원은 $0 (빌려서 1초 만에 창업하는 꼼수 원천 차단) */
   function bankLimit() {
@@ -8836,8 +9095,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
     try { mul *= (1 + charismaBonus().loan); } catch (e) {}     /* ✨ 매력 — 대출 한도 추가 우대 */
     return Math.round(base * mul);
   }
-  /* 순자산 = 현금(floor 없음) + 예금 − 대출원리금 */
-  function bankNetWorth() { return bankRound(shopCashRaw() + bankDep() - bankLoan()); }
+  /* 순자산 = 현금(floor 없음) + 예금(보통+정기) − 대출원리금 */
+  function bankNetWorth() { return bankRound(shopCashRaw() + bankDep() + bankTdValue() - bankLoan()); }
   /* 창업 가능 금액 = 현금 − 미상환 대출원리금 */
   function freeCash() { return bankRound(shopBalance() - bankLoan()); }
 
@@ -8920,15 +9179,33 @@ body{overscroll-behavior:none; touch-action:manipulation}
       furn: Object.keys(SHOP.furn || {}).length,
       books: Object.keys(SHOP.booksOwn || {}).length,
       offices: Object.keys(SHOP.offices || {}).length,
-      dep: b.dep, loan: b.loan, net: hqTotalNet()
+      dep: bankDepAll(), loan: b.loan, net: hqTotalNet(),
+      earn: hqNum(SHOP.earn), items: Object.keys(SHOP.items || {}).length,
+      sec: (SHOP.sec && SHOP.sec.emp) ? 1 : 0, adv: (SHOP.adv && Array.isArray(SHOP.adv.list)) ? SHOP.adv.list.length : 0,
+      cars: (SHOP.motors && Array.isArray(SHOP.motors.cars)) ? SHOP.motors.cars.length : 0,
+      equity: Object.keys(SHOP.equity || {}).length
     };
+    /* 🛠️ 1조 P0-3 (2026-11-30) — 파산은 '전액 청산'이어야 한다.
+       전에는 회사·사무실·팀원·예금만 지우고 SHOP.earn(일급·퀴즈·이자로 모은 현금성 수입)·
+       아이템·보조템·부서·사람·비서·고문·차량·지분·보험이 그대로 남아 지갑이 줄지 않았다.
+       이제 모든 보유 항을 지우고 회생 지원금 $3,000 만 남긴다. */
+    var keepHall = {};
+    try { keepHall = JSON.parse(JSON.stringify((SHOP.ck6 && SHOP.ck6.hall) || {})); } catch (e) { keepHall = {}; }
     SHOP.company = '';
     SHOP.offices = {}; SHOP.office = 'default';
-    SHOP.furn = {}; SHOP.books = {}; SHOP.booksOwn = {};
-    SHOP.crew = []; SHOP.crewPnl = {}; SHOP.crewXp = {}; SHOP.crewNames = {};
-    try { insOnBankrupt(); } catch (e) {}    /* 4차 — 보험은 파산 청산 대상 아님(가입만 소멸) */
+    SHOP.furn = {}; SHOP.books = {}; SHOP.booksOwn = {}; SHOP.items = {};
+    SHOP.crew = []; SHOP.people = []; SHOP.depts = [];
+    SHOP.crewPnl = {}; SHOP.crewXp = {}; SHOP.crewNames = {}; SHOP.crewDay = '';
+    try { SHOP.sec = {}; } catch (e) {}
+    try { SHOP.adv = {}; } catch (e) {}
+    try { SHOP.motors = {}; } catch (e) {}
+    try { SHOP.equity = {}; } catch (e) {}
+    SHOP.ck6 = { hall: keepHall };            /* 명예의 전당만 누적 기록으로 남긴다 */
+    try { SHOP.myXpBonus = 0; SHOP.myLvPnl = 0; } catch (e) {}
+    try { insOnBankrupt(); } catch (e) {}    /* 4차 — 보험은 가입만 소멸 */
     SHOP.bank = { dep: 0, loan: 0, cash: 0, exempt: 0, hist: [] };
     SHOP.spent = 0; SHOP.bonus = 0; SHOP.prize = 0; SHOP.pnlCut = 0;
+    SHOP.earn = 0; SHOP.salarySum = 0;        /* 현금성 수입도 전액 청산 */
     SHOP.cashAdj = BANK_RESCUE - HQ_BASE;                 /* 사원 · 회생 지원금 $3,000 */
     SHOP.bankrupts = hqNum(SHOP.bankrupts) + 1;
     SHOP.at = new Date().toISOString();
@@ -8949,8 +9226,11 @@ body{overscroll-behavior:none; touch-action:manipulation}
         ['🏛️ 사무실', lost.office || '본사'],
         ['👥 AI 팀원', lost.crew + '명'],
         ['🛋️ 가구', lost.furn + '개'],
-        ['📘 교본', lost.books + '권'],
-        ['🏦 예금', hqUSD(lost.dep)],
+        ['📘 교본 · 🎒 아이템', lost.books + '권 · ' + hqNum(lost.items) + '개'],
+        ['💼 비서 · 🎯 고문', hqNum(lost.sec) + '명 · ' + hqNum(lost.adv) + '명'],
+        ['🏎️ 차량 · 📈 지분', hqNum(lost.cars) + '대 · ' + hqNum(lost.equity) + '곳'],
+        ['💰 현금성 수입', hqUSD(hqNum(lost.earn))],
+        ['🏦 예금(보통+정기)', hqUSD(lost.dep)],
         ['💳 대출원리금', hqUSD(lost.loan)],
         ['📊 최종 순자산', hqSigned(lost.net)]
       ];
@@ -9517,23 +9797,53 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (!Array.isArray(SHOP.battles)) SHOP.battles = [];
     return SHOP.battles;
   }
+  var BATTLE_STAKE = 500, BATTLE_DAYS = 7;
+  /* 🤖 AI 임직원 상대의 7일 가상 손익 — 서버 pnl 이 시드값으로 고정돼 있어 늘 0 이 되던 문제(P0-1)를
+     '이름·날짜 해시로 정해지는 성향 × 그날 시장 등락' 으로 해결한다. 같은 날 계산하면 항상 같은 값. */
+  function aiBattlePnl(nm, from0, days) {
+    var W = window.CKQ_MARKET || window.CKQ_WALL || {};
+    var chg = (W.qqq && W.qqq.chg != null) ? Number(W.qqq.chg) : 0;
+    if (!isFinite(chg)) chg = 0;
+    if (!marketFresh()) chg = 0;
+    var st = hqStaffOf(nm) || {};
+    var play = String(st.play || '');
+    var styleMul = /공격/.test(play) ? 1.7 : (/보수/.test(play) ? 0.6 : 1.1);
+    var out = hqNum(from0);
+    for (var i = 1; i <= days; i++) {
+      var h = (crewHash(String(nm) + '|' + i + '|battle') % 1000) / 1000;   /* 0~1 */
+      out += 2500 * chg * styleMul * (0.4 + h * 1.2);                      /* 하루 운용 $2,500 기준 */
+    }
+    return Math.round((out - hqNum(from0)) * 100) / 100;
+  }
+  /* 상대 지갑에 결과를 남긴다 — 상대가 접속하면 hq_messages(role='battle')를 읽어 한 번만 정산한다 */
+  function battleNotifyOpponent(nm, stake, result) {
+    if (!nm || hqStaffOf(nm)) return;
+    var line = 'BATTLE|' + nm + '|' + lbName() + '|' + hqNum(stake) + '|' + result;
+    try { if (typeof liveInsertRow === 'function') liveInsertRow(line, 'battle', lbName()); } catch (e) {}
+  }
   function battleSend(nm, conf) {
     nm = String(nm || '').slice(0, 14);
     if (!nm || nm === lbName()) return;
-    var stake = 500, bal = shopBalance();
+    var stake = BATTLE_STAKE, bal = shopBalance();
     if (!conf) {
-      ckConfirm('⚔️ <b>' + esc(nm) + '</b> 님에게 <b>$500</b> 수익률 배틀을 신청하시겠습니까?<br>'
-        + '참가비 <b>' + hqUSD(stake) + '</b> 즉시 차감 · 7일 뒤 총수익률이 높은 쪽이 상대 지갑에서 $500을 받습니다.',
+      ckConfirm('⚔️ <b>' + esc(nm) + '</b> 님에게 <b>' + hqUSD(stake) + '</b> 수익률 배틀을 신청하시겠습니까?<br>'
+        + '참가비 <b>' + hqUSD(stake) + '</b> 즉시 차감 · ' + BATTLE_DAYS + '일 뒤 총수익률이 높은 쪽이 상대 지갑에서 '
+        + hqUSD(stake) + '을 받습니다.',
         function () { battleSend(nm, true); }, { ok: '신청', warn: true });
       return;
     }
-    if (stake > bal + 1e-9) { hqToast('배틀 참가비 $' + stake + '이(가) 모자랍니다 · 보유 ' + hqUSD(bal), 'warn'); return; }
+    if (stake > bal + 1e-9) { hqToast('배틀 참가비 ' + hqUSD(stake) + '이(가) 모자랍니다 · 보유 ' + hqUSD(bal), 'warn'); return; }
     var open = battleList().filter(function (b) { return b.vs === nm && b.st === 'open'; }).length;
     if (open) { hqToast('이미 ' + nm + ' 님에게 신청한 배틀이 있습니다 — 정산을 기다려 주세요', 'warn'); return; }
     var me = lbName(), hit = rankOf(nm);
+    /* 🛠️ P0-1 — 참가비 즉시 차감. 예전에는 '즉시 차감'이라고 안내만 하고 지갑에서 빠지지 않아
+       이기면 +$500 이 새로 찍혀 나오고(돈 복사) 지면 아무 일도 없었다. 이제 지출로 실제 차감한다. */
+    SHOP.spent = Math.round((hqNum(SHOP.spent) + stake) * 100) / 100;
     var b = {
       id: 'b' + Date.now().toString(36), vs: nm, stake: stake, st: 'open',
-      day: quizToday(), my0: shopPnl(), vs0: hit ? hqNum(hit.r.pnl) : 0
+      day: quizToday(), days: BATTLE_DAYS, paid: stake,
+      my0: shopPnl(), vs0: hit ? hqNum(hit.r.pnl) : 0,
+      ai: !!hqStaffOf(nm)
     };
     battleList().push(b);
     shopSave();
@@ -9550,27 +9860,68 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var today = quizToday(), changed = false;
     battleList().forEach(function (b) {
       if (b.st === 'done' || !b.day) return;
-      var days = (Date.parse(today) - Date.parse(b.day)) / 86400000;
-      if (days < 7) return;
+      var need = hqNum(b.days) || BATTLE_DAYS;
+      var days = Math.floor((Date.parse(today) - Date.parse(b.day)) / 86400000);
+      if (!(days >= need)) return;
+      var stake = hqNum(b.stake) || BATTLE_STAKE;
       var hit = null;
       rows.forEach(function (r) { if (String(r.name) === b.vs) hit = r; });
-      var myD = shopPnl() - hqNum(b.my0);
-      var vsD = hit ? (hqNum(hit.pnl) - hqNum(b.vs0)) : null;
+      var myD = Math.round((shopPnl() - hqNum(b.my0)) * 100) / 100;
+      var vsD = null;
+      if (b.ai || hqStaffOf(b.vs)) vsD = aiBattlePnl(b.vs, hqNum(b.vs0), need);
+      else if (hit) vsD = Math.round((hqNum(hit.pnl) - hqNum(b.vs0)) * 100) / 100;
       b.st = 'done'; changed = true;
       b.myRet = myD;
       b.vsRet = vsD;
-      if (vsD == null) { b.result = 'draw'; hqToast('⚔️ ' + b.vs + ' 님과의 배틀 — 상대 순위 정보가 없어 무승부 처리했습니다', 'warn'); return; }
-      if (myD >= vsD) {
+      if (vsD == null) {
+        /* 상대 순위 정보가 없다 → 무승부 · 참가비는 돌려준다(돈이 사라지면 안 된다) */
+        b.result = 'draw';
+        SHOP.bonus = Math.round((hqNum(SHOP.bonus) + stake) * 100) / 100;
+        hqToast('⚔️ ' + b.vs + ' 님과의 배틀 — 상대 순위 정보가 없어 무승부 · 참가비 ' + hqUSD(stake) + ' 반환', 'warn');
+        return;
+      }
+      if (myD > vsD) {
         b.result = 'win';
-        SHOP.bonus = Math.round((hqNum(SHOP.bonus) + b.stake) * 100) / 100;
-        hqToast('⚔️ ' + b.vs + ' 님과의 배틀 승리! +' + hqUSD(b.stake) + ' (내 ' + hqSigned(myD) + ' vs 상대 ' + hqSigned(vsD) + ')', 'ok');
+        /* 내 참가비 + 상대가 건 $500 을 함께 돌려받는다 → 순증 +$500 (실제 정산) */
+        SHOP.bonus = Math.round((hqNum(SHOP.bonus) + stake * 2) * 100) / 100;
+        battleNotifyOpponent(b.vs, stake, 'win');
+        hqToast('⚔️ ' + b.vs + ' 님과의 배틀 승리! +' + hqUSD(stake) + ' (내 ' + hqSigned(myD) + ' vs 상대 ' + hqSigned(vsD) + ')', 'ok');
+      } else if (myD === vsD) {
+        b.result = 'draw';
+        SHOP.bonus = Math.round((hqNum(SHOP.bonus) + stake) * 100) / 100;
+        hqToast('⚔️ ' + b.vs + ' 님과의 배틀 무승부 — 참가비 ' + hqUSD(stake) + ' 반환 (둘 다 ' + hqSigned(myD) + ')', 'ok');
       } else {
         b.result = 'lose';
-        SHOP.bonus = Math.round((hqNum(SHOP.bonus) - b.stake) * 100) / 100;
-        hqToast('⚔️ ' + b.vs + ' 님과의 배틀 패배 −' + hqUSD(b.stake) + ' (내 ' + hqSigned(myD) + ' vs 상대 ' + hqSigned(vsD) + ')', 'warn');
+        battleNotifyOpponent(b.vs, stake, 'lose');
+        hqToast('⚔️ ' + b.vs + ' 님과의 배틀 패배 −' + hqUSD(stake) + ' (내 ' + hqSigned(myD) + ' vs 상대 ' + hqSigned(vsD) + ')', 'warn');
       }
     });
     if (changed) { shopSave(); try { paintShop(); paintBattles(); lbPush(true); } catch (e) {} }
+  }
+  /* ⚔️ 상대가 남긴 배틀 결과를 내 지갑에 반영 — 한 번만(중복 방지: SHOP.battleIn) */
+  function battleIncoming(rows) {
+    var me = lbName(), seen = (SHOP.battleIn && typeof SHOP.battleIn === 'object') ? SHOP.battleIn : {};
+    var got = 0, changed = false;
+    (rows || []).forEach(function (r) {
+      if (!r || r.role !== 'battle' || r.id == null || seen[r.id]) return;
+      var p = String(r.text || '').split('|');
+      if (p.length < 5 || p[0] !== 'BATTLE') return;
+      if (String(p[1]) !== me) return;
+      seen[r.id] = 1; changed = true;
+      var stake = hqNum(p[3]), res = String(p[4]);
+      if (res === 'win') {                       /* 상대가 이겼다 → 내가 $500 잃는다 */
+        SHOP.spent = Math.round((hqNum(SHOP.spent) + stake) * 100) / 100;
+        got--;
+        hqToast('⚔️ ' + String(p[2]) + ' 님과의 배틀 — 패배 −' + hqUSD(stake) + ' 정산', 'warn');
+      } else if (res === 'lose') {               /* 상대가 졌다 → 내가 $500 받는다 */
+        SHOP.bonus = Math.round((hqNum(SHOP.bonus) + stake) * 100) / 100;
+        got++;
+        hqToast('⚔️ ' + String(p[2]) + ' 님과의 배틀 — 승리 +' + hqUSD(stake) + ' 정산', 'ok');
+      }
+    });
+    SHOP.battleIn = seen;
+    if (changed) { shopSave(); try { paintShop(); lbPush(true); } catch (e) {} }
+    return got;
   }
   function paintBattles() {
     var rows = battleList().slice(-6).reverse();
@@ -10714,6 +11065,24 @@ body{overscroll-behavior:none; touch-action:manipulation}
     String(r.furniture || '').split('|').forEach(function (n) { if (n) v += furnValueByName(n); });
     return Math.round(v * 100) / 100;
   }
+  /* 🛠️ P0-5 (2026-11-30) — 타사 지분(5~49%·계열사) 평가액을 내 자산에 넣는다.
+     · 5~49% 지분 = 기업가치 × 내 지분% (산 값과 같은 기준)
+     · 51% 이상(계열사) = 기업가치 전액을 그룹 자산으로 편입 — 예전 ck6GroupNet() 이 따로 더하던 값이다.
+     · 자기 회사는 살 수 없으므로 순환 계산(내 순자산 → 내 기업가치)은 일어나지 않는다. */
+  function equityValueMine() {
+    var v = 0, me = lbName();
+    try {
+      var m = (SHOP.equity && typeof SHOP.equity === 'object') ? SHOP.equity : {};
+      Object.keys(m).forEach(function (n) {
+        var e = m[n];
+        var pct = hqNum(e && e.pct);
+        if (!(pct > 0) || String(n) === me) return;
+        var val = hqNum(e && e.val) || ck6Valuation(String(n));
+        v += (pct >= 51) ? val : val * pct / 100;
+      });
+    } catch (e) {}
+    return Math.round(v * 100) / 100;
+  }
   function assetValueMine() {
     var v = 0;
     var of = String(SHOP.office || 'default');
@@ -10723,12 +11092,22 @@ body{overscroll-behavior:none; touch-action:manipulation}
     FURN.forEach(function (f) { if (furnHave(f.k)) v += hqNum(f.price); });
     BOOKS.forEach(function (b) { if (bookHave(b.k)) v += hqNum(b.price); });
     try { v += motorsValue(); } catch (e) {}          /* 5차 — 보유 차량 잔존가(78%) */
+    try { v += equityValueMine(); } catch (e) {}      /* P0-5 — 타사 지분·계열사 평가액 */
     return Math.round(v * 100) / 100;
   }
   /* 📈 주식평가액 — 검색기 '🏢 회의실 가상투자'(같은 오리진 ckq.hq.invest.v1)의 보유 평가액.
      · 회의실 지갑과 같은 사람(o.name)의 기록만 읽고, 가격은 배포된 스캔 스냅샷(CKQ_SCAN) → 없으면 매입가.
      · 읽기만 한다 — 검색기의 파일·저장소를 고치지 않는다. */
   function hqScanPrice(t) {
+    /* 🛠️ 2026-11-30 — hq/ckq_market.js 가 최신 가격(CKQ_MARKET.tickers)을 주면 그걸 먼저 쓴다
+       (검색기·회의실이 같은 종가로 평가되도록). 없으면 배포된 CKQ_SCAN 스냅샷 → 매입가. */
+    try {
+      var M = window.CKQ_MARKET;
+      if (M && M.tickers && M.tickers[t]) {
+        var mp = Number(String(M.tickers[t].p == null ? '' : M.tickers[t].p).replace(/,/g, ''));
+        if (isFinite(mp) && mp > 0) return mp;
+      }
+    } catch (e) {}
     var S = window.CKQ_SCAN;
     if (!S || !S.tickers || !S.tickers[t]) return null;
     var p = Number(String(S.tickers[t].p == null ? '' : S.tickers[t].p).replace(/,/g, ''));
@@ -12409,7 +12788,10 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (bt) { e.preventDefault(); battleSend(bt.getAttribute('data-battle')); return; }
     if (e.target.closest('[data-cogoto]')) {
       e.preventDefault();
-      var cbx = document.querySelector('[data-company-box]');
+      /* 🛠️ P0-10 — 상점 안의 창업 카드(지금 보이는 것)로 바로 데려간다 */
+      var cbx = null;
+      Array.prototype.forEach.call(document.querySelectorAll('[data-company-box]'), function (b) { if (!cbx && b.offsetParent !== null) cbx = b; });
+      if (!cbx) cbx = document.querySelector('[data-company-box]');
       if (cbx) { cbx.scrollIntoView({ block: 'center', behavior: 'smooth' }); var ci = cbx.querySelector('[data-co-in]'); if (ci) setTimeout(function () { ci.focus(); }, 420); }
       var cw = document.getElementById('wallet') || document.querySelector('.shop-wallet');
       hqToast('🏢 회사명을 적고 창업하면 AI 팀원을 채용할 수 있습니다', 'ok');
@@ -14834,21 +15216,24 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (!c) return;
     var q;
     try {
+      /* 🛠️ 2026-11-30 — 예전에는 오름차순 limit(50) 이라 '가장 오래된 50건'만 왔고, 접속 로그가
+         그 50건을 다 차지하면 게스트 채팅이 새로고침 뒤 아예 사라졌다.
+         → 최신 100건을 역순으로 받아 뒤집어 그리고, 접속 로그는 애초에 빼고 받는다. */
       q = c.from('hq_messages')
         .select('id,room,sender,role,text,created_at,img')
         .eq('room', LIVE_ROOM)
+        .neq('role', 'access_log')
         .gte('created_at', liveFloor())          // 초기화 이전(테스트·지난 회의) 행은 불러오지 않는다
-        .order('created_at', { ascending: true })
-        .limit(50);
+        .order('created_at', { ascending: false })
+        .limit(100);
     } catch (e) { liveFail('메시지 테이블 조회 실패'); return; }
     q.then(function (res) {
       if (res && res.error) { liveFail('hq_messages 테이블 없음/권한 부족'); return; }
-      var rows = (res && res.data) || [];
-      var added = 0;
+      var rows = ((res && res.data) || []).slice().reverse();   /* 최신순으로 받았으니 시간순으로 */
       rows.forEach(function (row) {
         if (!row || row.id == null || LIVE.seen[row.id] || !afterFloor(row.created_at)) return;
         LIVE.seen[row.id] = 1;
-        if (row.role === 'access_log') return;           // 🔐 접속 로그는 대화창에 그리지 않는다
+        if (row.role === 'access_log' || row.role === 'battle') return;   // 🔐 접속 로그·⚔️ 배틀 정산은 대화창에 그리지 않는다
         if (row.sender === LIVE.myName || isMeName(row.sender)) return;          // 내 발언은 화면에 이미 있다
         var m = liveRowMsg(row);
         if (!m.x || liveDuplicate(m)) return;
@@ -14864,7 +15249,23 @@ body{overscroll-behavior:none; touch-action:manipulation}
       updateCrew();
       render();
       liveChannel();
+      liveBattleIncoming();
     }).catch(function () { liveFail('메시지 테이블 조회 실패'); });
+  }
+
+  /* ⚔️ 내 앞으로 온 배틀 정산(전용 채널)을 한 번만 지갑에 반영한다 */
+  function liveBattleIncoming() {
+    if (LIVE.state !== 'live' || !LIVE.client) return;
+    try {
+      LIVE.client.from('hq_messages')
+        .select('id,sender,role,text,created_at')
+        .eq('room', ACCESS_ROOM).eq('role', 'battle')
+        .order('created_at', { ascending: false }).limit(100)
+        .then(function (res) {
+          var rows = (res && res.data) || [];
+          if (rows.length) { try { battleIncoming(rows); } catch (e) {} }
+        }).catch(function () {});
+    } catch (e) {}
   }
 
   /* ── 실시간 채널: postgres_changes + presence ─────────────────────── */
@@ -14921,31 +15322,76 @@ body{overscroll-behavior:none; touch-action:manipulation}
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
       + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
+  /* 📱 기기 요약 — navigator.userAgent 기반 짧은 태그 (iPhone/Safari 등) */
+  function deviceTag() {
+    var ua = String((typeof navigator !== 'undefined' && navigator.userAgent) || '');
+    var os = /iPhone/.test(ua) ? 'iPhone' : (/iPad/.test(ua) ? 'iPad' : (/Android/.test(ua) ? 'Android'
+      : (/Windows/.test(ua) ? 'Windows' : (/Mac OS X|Macintosh/.test(ua) ? 'Mac' : (/Linux/.test(ua) ? 'Linux' : '기타')))));
+    var br = /Edg\//.test(ua) ? 'Edge' : (/OPR\//.test(ua) ? 'Opera' : (/SamsungBrowser/.test(ua) ? 'Samsung'
+      : (/Chrome\//.test(ua) ? 'Chrome' : (/Firefox\//.test(ua) ? 'Firefox' : (/Safari\//.test(ua) ? 'Safari' : '기타')))));
+    var cls = (window.innerWidth <= 760 || /Mobile|Android|iPhone/.test(ua)) ? '모바일' : 'PC';
+    return { dev: os + '/' + br, cls: cls };
+  }
+  /* 🔐 접속 로그는 회의실 채팅과 섞지 않는다 — 전용 room('__access_log__')으로 저장. */
+  var ACCESS_ROOM = '__access_log__';
   function logAccess(name, role) {
     LIVE.accessQueue = LIVE.accessQueue || [];
+    var dt = deviceTag();
     LIVE.accessQueue.push({
       nm: String(name || '게스트').slice(0, 14),
       tier: String(role || '외부 손님').slice(0, 20),
-      dev: (window.innerWidth <= 760) ? '모바일' : 'PC',
-      at: accessStamp(new Date())
+      dev: dt.dev, cls: dt.cls,
+      pid: myPickleId(),
+      at: accessStamp(new Date()),
+      size: window.innerWidth + '×' + window.innerHeight
     });
     flushAccess();
     try { paintAccessLog(true); } catch (e) {}
   }
   function flushAccess() {
-    if (LIVE.state !== 'live' || !LIVE.client) return;
     var q = LIVE.accessQueue || [];
     LIVE.accessQueue = [];
+    if (!q.length) return;
+    if (LIVE.state !== 'live' || !LIVE.client) { LIVE.accessQueue = q.slice(-20).concat(LIVE.accessQueue || []); return; }
     q.forEach(function (r) {
-      var line = '입장 ' + r.at + ' · 직급 ' + r.tier + ' · ' + r.dev
-        + ' ' + window.innerWidth + '×' + window.innerHeight;
+      var line = '입장 ' + r.at + ' · 직급 ' + r.tier + ' · 기기 ' + (r.dev || '기타') + ' · ' + (r.cls || '')
+        + ' · 🆔 ' + (r.pid || '미입력') + ' · ' + (r.size || '');
       try {
         LIVE.client.from('hq_messages').insert({
-          room: LIVE_ROOM, sender: r.nm, role: 'access_log', text: line
+          room: ACCESS_ROOM, sender: r.nm, role: 'access_log', text: line
         }).then(function () {}).catch(function () {});
       } catch (e) {}
     });
   }
+  /* ── 🔐 관리자 접속자 패널 ──────────────────────────────────────────────
+     · 사람별 요약: 이름(별칭) · 🆔 피클 ID · 기기 · 접속 횟수 · 최근 접속 · 회사 · 총자산 · 최근 한마디
+     · 아래에 최근 접속 기록 200건(연속 새로고침으로 다른 사람이 밀려나지 않게)
+     · 관리자 메모(별칭)는 이 브라우저(localStorage)에 남겨 다음에도 바로 알아본다. */
+  var ALIAS_KEY = 'ckq.adm.alias.v1';
+  function aliasMap() {
+    try { var o = JSON.parse(localStorage.getItem(ALIAS_KEY) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; }
+  }
+  function aliasOf(nm) { return String(aliasMap()[String(nm)] || ''); }
+  function setAlias(nm, v) {
+    var m = aliasMap();
+    var t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 16);
+    if (t) m[String(nm)] = t; else delete m[String(nm)];
+    try { localStorage.setItem(ALIAS_KEY, JSON.stringify(m)); } catch (e) {}
+  }
+  function alParse(r) {
+    var t = String((r && r.text) || ''), out = { at: '', tier: '', dev: '', cls: '', pid: '', size: '' };
+    t.split(' · ').forEach(function (p) {
+      if (/^입장 /.test(p)) out.at = p.replace(/^입장 /, '');
+      else if (/^직급 /.test(p)) out.tier = p.slice(3);
+      else if (/^기기 /.test(p)) out.dev = p.slice(3);
+      else if (p === '모바일' || p === 'PC') out.cls = p;
+      else if (/^🆔 /.test(p)) out.pid = p.slice(3);
+      else if (/^\d+×\d+$/.test(p)) out.size = p;
+      else if (/^(모바일|PC)/.test(p) && !out.cls) { out.cls = p.slice(0, 2); out.size = out.size || p.slice(3).trim(); }
+    });
+    return out;
+  }
+  function alEsc(v) { return String(v == null ? '' : v).replace(/[<>&"]/g, function (c) { return ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]; }); }
   function paintAccessLog(force) {
     var els = document.querySelectorAll('[data-access-log]');
     if (!els.length) return;
@@ -14954,34 +15400,105 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (!on) return;
     if (!force && Date.now() - (LIVE.accessAt || 0) < 15000) return;
     LIVE.accessAt = Date.now();
+    var fill = function (sel, html) {
+      Array.prototype.forEach.call(document.querySelectorAll(sel), function (el) { el.innerHTML = html; el.setAttribute('data-filled', '1'); });
+    };
     if (LIVE.state !== 'live' || !LIVE.client) {
-      Array.prototype.forEach.call(document.querySelectorAll('[data-access-log] [data-al-list]'), function (el) {
-        if (!el.getAttribute('data-filled')) { el.innerHTML = '<li class="empty">실시간 연결되면 표시됩니다 · 로컬 접속은 기록되지 않습니다</li>'; el.setAttribute('data-filled', '1'); }
-      });
+      fill('[data-access-log] [data-al-list]', '<li class="empty">실시간 연결되면 표시됩니다 · 로컬 접속은 기록되지 않습니다</li>');
+      fill('[data-access-log] [data-al-sum]', '<p class="adm-note">실시간 연결 전입니다 — 접속자 요약은 서버 연결 후 채워집니다.</p>');
+      try { paintAdmWallets(); } catch (e) {}
       return;
     }
-    try {
-      LIVE.client.from('hq_messages')
-        .select('id,sender,role,text,created_at')
-        .eq('room', LIVE_ROOM).eq('role', 'access_log')
-        .order('created_at', { ascending: false }).limit(40)
-        .then(function (res) {
-          var rows = (res && res.data) || [];
-          var html = rows.length ? rows.map(function (r) {
-            return '<li><b>' + esc(String(r.sender || '게스트')) + '</b><span>'
-              + esc(String(r.text || '')) + '</span></li>';
-          }).join('') : '<li class="empty">아직 기록된 접속이 없습니다.</li>';
-          Array.prototype.forEach.call(document.querySelectorAll('[data-access-log] [data-al-list]'), function (el) {
-            el.innerHTML = html; el.setAttribute('data-filled', '1');
-          });
-        }).catch(function () {});
-    } catch (e) {}
+    var C = LIVE.client;
+    var pLog = C.from('hq_messages').select('id,sender,role,text,created_at')
+      .eq('role', 'access_log').in('room', [ACCESS_ROOM, LIVE_ROOM])
+      .order('created_at', { ascending: false }).limit(200);
+    var pMsg = C.from('hq_messages').select('sender,text,created_at')
+      .eq('room', LIVE_ROOM).neq('role', 'access_log')
+      .order('created_at', { ascending: false }).limit(300);
+    Promise.all([pLog, pMsg]).then(function (res) {
+      var rows = ((res && res[0] && res[0].data) || []);
+      var msgs = ((res && res[1] && res[1].data) || []);
+      /* ① 최근 접속 기록(최신순) */
+      var listHtml = rows.length ? rows.map(function (r) {
+        var a = alParse(r);
+        return '<li><b>' + alEsc(String(r.sender || '게스트')) + '</b>'
+          + (a.pid && a.pid !== '미입력' ? '<i class="al-pid">' + alEsc(a.pid) + '</i>' : '')
+          + '<span>' + alEsc((a.dev || '기기?') + ' · ' + (a.cls || '') + ' · ' + (a.at || '')) + '</span></li>';
+      }).join('') : '<li class="empty">아직 기록된 접속이 없습니다.</li>';
+      fill('[data-access-log] [data-al-list]', listHtml);
+      /* ② 사람별 요약 */
+      var by = {};
+      rows.forEach(function (r) {
+        var nm = String(r.sender || '게스트');
+        var a = alParse(r);
+        var o = by[nm] || (by[nm] = { nm: nm, n: 0, at: '', dev: '', cls: '', pid: '', tier: '' });
+        o.n++;
+        if (!o.at || String(a.at) > String(o.at)) { o.at = a.at; o.dev = a.dev || o.dev; o.cls = a.cls || o.cls; o.tier = a.tier || o.tier; }
+        if (a.pid && a.pid !== '미입력') o.pid = a.pid;
+      });
+      var lastMsg = {};
+      msgs.forEach(function (m) { var nm = String(m.sender || ''); if (nm && !lastMsg[nm]) lastMsg[nm] = String(m.text || '').slice(0, 60); });
+      var arr = Object.keys(by).map(function (k) { return by[k]; });
+      arr.sort(function (x, y) { return String(y.at).localeCompare(String(x.at)); });
+      var sum = arr.length ? arr.map(function (o) {
+        var row = null;
+        try { row = rankOf(o.nm); } catch (e) { row = null; }
+        var rr = row ? row.r : null;
+        var co = rr ? String(rr.company || '') : '';
+        var net = rr ? rowNet(rr) : null;
+        var al = aliasOf(o.nm);
+        return '<div class="al-c">'
+          + '<div class="al-c-h"><b>' + alEsc(o.nm) + '</b>'
+          + (al ? '<em class="al-alias">' + alEsc(al) + '</em>' : '')
+          + (o.pid ? '<i class="al-pid">' + alEsc(o.pid) + '</i>' : '<i class="al-pid none">🆔 미입력</i>')
+          + '<span class="al-n">' + hqNum(o.n) + '회</span></div>'
+          + '<div class="al-c-r"><span>🕘 ' + alEsc(o.at || '—') + '</span>'
+          + '<span>📱 ' + alEsc((o.dev || '기기?') + (o.cls ? ' · ' + o.cls : '')) + '</span>'
+          + '<span>🎖️ ' + alEsc(o.tier || '—') + '</span></div>'
+          + '<div class="al-c-r"><span>🏢 ' + alEsc(co || '미창업') + '</span>'
+          + '<span>📊 ' + (net == null ? '—' : hqUSD(net)) + '</span></div>'
+          + (lastMsg[o.nm] ? '<div class="al-c-m">💬 ' + alEsc(lastMsg[o.nm]) + '</div>' : '')
+          + '<div class="al-c-a"><input maxlength="16" data-al-alias="' + alEsc(o.nm) + '" value="' + alEsc(al) + '"'
+          + ' placeholder="관리자 메모/별칭 (예: 윤성)" aria-label="' + alEsc(o.nm) + ' 메모"></div>'
+          + '</div>';
+      }).join('') : '<p class="adm-note">아직 기록된 접속자가 없습니다.</p>';
+      fill('[data-access-log] [data-al-sum]', sum);
+      try { paintAdmWallets(); } catch (e) {}
+    }).catch(function () {
+      fill('[data-access-log] [data-al-list]', '<li class="empty">접속 로그를 불러오지 못했습니다.</li>');
+    });
   }
+  /* 🏦 hq_wallets 전체 참가자 — 회사·총자산·최근 갱신 (빠짐없이) */
+  function paintAdmWallets() {
+    var host = document.querySelector('[data-adm-wallet-list]');
+    if (!host) return;
+    var rows = (LB.rows || []).slice();
+    rows.sort(function (a, b) { return rowNet(b) - rowNet(a); });
+    if (!rows.length) { host.innerHTML = '<p class="adm-note">아직 등록된 참가자가 없습니다.</p>'; return; }
+    host.innerHTML = '<div class="aw-h"><span>참가자 <b>' + rows.length + '명</b></span><span>총순자산 순</span></div>'
+      + '<ul class="aw-list">' + rows.map(function (r) {
+        var nm = String(r.name || '—');
+        var upd = String(r.updated_at || '').replace('T', ' ').slice(0, 16);
+        return '<li><b>' + alEsc(nm) + '</b>'
+          + '<i>' + alEsc(String(r.company || '미창업')) + '</i>'
+          + '<span>' + hqUSD(rowNet(r)) + '</span>'
+          + '<em>' + alEsc(upd || '—') + '</em></li>';
+      }).join('') + '</ul>';
+  }
+  document.addEventListener('change', function (e) {
+    var inp = e.target.closest('[data-al-alias]');
+    if (!inp) return;
+    setAlias(inp.getAttribute('data-al-alias'), inp.value);
+    LIVE.accessAt = 0;
+    try { paintAccessLog(true); } catch (err) {}
+    try { hqToast('📝 메모를 저장했습니다', 'ok'); } catch (err) {}
+  });
 
   /* 다른 접속자의 새 발언 */
   function liveInsert(row) {
     if (!row || row.text == null) return;
-    if (row.role === 'access_log') return;              // 🔐 접속 로그는 대화·말풍선에 그리지 않는다
+    if (row.role === 'access_log' || row.role === 'battle') return;   // 🔐 접속 로그·⚔️ 배틀 정산은 대화·말풍선에 그리지 않는다
     if (row.room && row.room !== LIVE_ROOM) return;
     if (row.created_at && !afterFloor(row.created_at)) return;   // 초기화 이전 발언은 새로 그리지 않는다
     if (row.id != null) {
@@ -15073,8 +15590,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (LIVE.state !== 'live' || !LIVE.client) return;
     /* 🛡️ 부적절한 글은 어떤 경로로 들어와도 서버에 쓰지 않는다 */
     if (hqBadWordCheck(String(text == null ? '' : text)).blocked) return;
+    /* 🔐 접속 로그·⚔️ 배틀 정산은 회의실 채팅과 다른 방(전용 채널)에 쓴다 */
     var row = {
-      room: LIVE_ROOM,
+      room: (role === 'battle' || role === 'access_log') ? ACCESS_ROOM : LIVE_ROOM,
       sender: String(sender || LIVE.myName).slice(0, 14),
       role: role || LIVE.myRole,
       text: String(text).slice(0, 2000)
@@ -15284,10 +15802,35 @@ body{overscroll-behavior:none; touch-action:manipulation}
   /* ── 🔒 서버 초기화 PIN — 회장님만 서버(hq_messages)까지 지울 수 있다 ────
      · 기본 PIN 은 코드에만 있고 화면에는 어떤 힌트도 노출하지 않는다.
      · 일반 게스트는 PIN 창이 뜨지 않고 자기 화면만 비운다. */
-  var ADMIN_PIN = '0104';   /* 화면에는 어떤 힌트도 노출하지 않는다(P0-1) */
-  var PIN_KEY = 'ckq-admin-pin';
-  function adminPin() {
-    try { return localStorage.getItem(PIN_KEY) || ADMIN_PIN; } catch (e) { return ADMIN_PIN; }
+  /* 🛠️ P0-4 (2026-11-30) — 소스에 평문 PIN('0104')을 남기지 않는다. FNV-1a 해시로만 보관·비교.
+     · 5회 틀리면 60초 잠금 — 무차별 대입을 막고, 화면에는 어떤 힌트도 노출하지 않는다. */
+  var PIN_HASH_DEFAULT = 'eb415cc2';        /* 기본 PIN 의 해시 — 숫자 자체는 코드에 없다 */
+  var PIN_KEY = 'ckq-admin-pin-hash';
+  var PIN_OLD_KEY = 'ckq-admin-pin';        /* 옛 평문 키 — 있으면 해시로 옮기고 지운다 */
+  var PIN_TRY_MAX = 5, PIN_LOCK_MS = 60000;
+  var PIN_TRY = { n: 0, until: 0 };
+  function pinHash(p) {
+    var s = 'ckq-adm-v1|' + String(p == null ? '' : p).replace(/\s+/g, ''), h = 0x811c9dc5;
+    /* Math.imul — 일반 곱셈은 2^53 을 넘어 정밀도를 잃는다(해시가 플랫폼마다 달라짐) */
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return ('0000000' + h.toString(16)).slice(-8);
+  }
+  function adminPinHash() {
+    var h = '';
+    try { h = localStorage.getItem(PIN_KEY) || ''; } catch (e) { h = ''; }
+    if (h) return h;
+    /* 옛 버전의 평문 PIN 이 남아 있으면 해시로 옮기고 평문은 지운다 */
+    try {
+      var old = localStorage.getItem(PIN_OLD_KEY) || '';
+      if (old) { localStorage.setItem(PIN_KEY, pinHash(old)); localStorage.removeItem(PIN_OLD_KEY); return pinHash(old); }
+    } catch (e) {}
+    return PIN_HASH_DEFAULT;
+  }
+  function adminPinSet(p) { try { localStorage.setItem(PIN_KEY, pinHash(p)); localStorage.removeItem(PIN_OLD_KEY); } catch (e) {} }
+  function adminPinCheck(p) { return pinHash(p) === adminPinHash(); }
+  function pinLockLeft() {
+    var ms = PIN_TRY.until - Date.now();
+    return ms > 0 ? Math.ceil(ms / 1000) : 0;
   }
   var pinCb = null;
   function openPinModal(cb, title, okLabel) {
@@ -15296,6 +15839,15 @@ body{overscroll-behavior:none; touch-action:manipulation}
     pinCb = cb;
     var tt = document.getElementById('pinTitle');
     if (tt) tt.textContent = title || '서버 초기화';
+    /* 🛠️ P0-4 — 관리자 창을 열 때는 '서버 기록까지 삭제' 경고를 띄우지 않는다(오노출 제거).
+       초기화 목적으로 열었을 때만 삭제 경고를 보여 준다. */
+    var ps = document.querySelector('[data-pin-sub]');
+    if (ps) {
+      var reset = /초기화|삭제/.test(String(title || '') + ' ' + String(okLabel || ''));
+      ps.innerHTML = reset
+        ? '회장님 PIN 4자리를 입력하면 <b>서버 기록(hq_messages)까지 삭제</b>합니다. 되돌릴 수 없습니다.'
+        : '회장님 PIN 4자리를 입력해 주세요. 통과하면 이 브라우저에서 관리자 패널이 열립니다.';
+    }
     /* 👑 관리자 창을 열 때는 '🔓 관리자 창 열기', 🗑️ 초기화로 열 때만 '🗑️ 초기화 실행' */
     var ok = document.getElementById('pinGo');
     if (ok) ok.textContent = okLabel || '🔓 관리자 창 열기';
@@ -15327,15 +15879,31 @@ body{overscroll-behavior:none; touch-action:manipulation}
   }
   function pinSubmit() {
     var inp = document.getElementById('pinIn'), err = document.getElementById('pinErr');
+    var wait = pinLockLeft();
+    if (wait > 0) { if (err) err.textContent = 'PIN 시도가 너무 많았습니다 — ' + wait + '초 뒤 다시 시도해 주세요'; return; }
     var v = String((inp && inp.value) || '').replace(/\s+/g, '');
     if (!v) { if (err) err.textContent = 'PIN을 입력해 주세요'; return; }
-    if (v !== String(adminPin())) {
-      if (err) err.textContent = 'PIN이 맞지 않습니다 — 다시 확인해 주세요';
+    if (!adminPinCheck(v)) {
+      PIN_TRY.n++;
+      if (PIN_TRY.n >= PIN_TRY_MAX) { PIN_TRY.n = 0; PIN_TRY.until = Date.now() + PIN_LOCK_MS; }
+      var left = pinLockLeft();
+      if (err) err.textContent = left > 0
+        ? 'PIN을 ' + PIN_TRY_MAX + '번 틀렸습니다 — ' + left + '초 뒤 다시 시도해 주세요'
+        : 'PIN이 맞지 않습니다 — 다시 확인해 주세요 (' + (PIN_TRY_MAX - PIN_TRY.n) + '번 남음)';
       if (inp) { inp.value = ''; inp.focus(); }
       return;
     }
+    PIN_TRY = { n: 0, until: 0 };
     var cb = pinCb;
     setAdminVerified();                 /* PIN 통과 = 이 브라우저에서 관리자 모드 허용 */
+    /* 👑 PIN 을 맞춘 사람 = 회장 본인. 게스트 번호로 들어와 있었다면 회장('박지훈')으로 승격한다
+       — 그래야 회장 행(hq_wallets '박지훈')을 자기 것으로 쓰고, 순위표·일급 규칙도 회장 기준이 된다. */
+    try {
+      if (isGuestName(lbName()) && typeof curSlot === 'function' && curSlot() === 'main') {
+        setOwnerName();
+        hqToast('👑 회장님 확인 — 이름을 박지훈(회장)으로 바꿨습니다', 'ok');
+      }
+    } catch (e) {}
     try { paintShop(); } catch (e) {}
     closePinModal();
     if (cb) cb();
@@ -15367,11 +15935,11 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var setErr = function (t) { if (err) err.textContent = t; };
     var o = v('pinOld'), n = v('pinNew'), n2 = v('pinNew2');
     if (!o) { setErr('현재 PIN을 입력해 주세요'); return; }
-    if (o !== String(adminPin())) { setErr('현재 PIN이 맞지 않습니다 — 다시 확인해 주세요'); return; }
+    if (!adminPinCheck(o)) { setErr('현재 PIN이 맞지 않습니다 — 다시 확인해 주세요'); return; }
     if (!/^[0-9]{4}$/.test(n)) { setErr('새 PIN은 숫자 4자리로 정해 주세요'); return; }
     if (n !== n2) { setErr('새 PIN 확인이 일치하지 않습니다'); return; }
     if (n === o) { setErr('지금 쓰는 PIN과 같습니다 — 다른 번호로 정해 주세요'); return; }
-    try { localStorage.setItem(PIN_KEY, n); } catch (e2) {}
+    adminPinSet(n);
     setAdminVerified();
     closePinChange();
     hqToast('🔑 관리자 PIN을 바꿨습니다 — 다음부터 바뀐 4자리로 인증하세요', 'ok');
@@ -15430,8 +15998,13 @@ body{overscroll-behavior:none; touch-action:manipulation}
     /* 🪪 내 이름 — 'ckq.my.name'(직접 정한 이름)이 지갑 이름보다 우선한다. 첫 방문 게스트가
        '박지훈 회장'으로 고정되지 않도록, 정한 이름을 지갑에도 함께 옮긴다. */
     try {
-      var _sn = '';
-      try { _sn = localStorage.getItem('ckq.my.name') || ''; } catch (e2) {}
+      /* 🆔 URL 로 피클 ID 를 들고 들어오면 자동 인식 (?pid=@songjeongu2) */
+      try {
+        var _pu = /[?&]pid=([^&#]*)/.exec(location.search || '');
+        if (_pu && _pu[1]) setMyPickleId(decodeURIComponent(_pu[1]));
+      } catch (e3) {}
+      /* 🪪 이름이 없으면 게스트 고유 번호를 붙인다 — '박지훈'(회장) 으로 시작하지 않는다(P0-2). */
+      var _sn = ensureGuestName();
       if (_sn) {
         MY_NAME = _sn;
         if (SHOP.name !== _sn) { SHOP.name = _sn; shopSave(); }
@@ -17917,11 +18490,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
       applyMyName((document.getElementById('nameBannerIn') || {}).value);
       return;
     }
-    if (e.target.closest('[data-nm-x]')) {
+    if (e.target.closest('[data-nb-look]')) {
       e.preventDefault();
-      var nb = document.getElementById('nameBanner');
-      if (nb) nb.classList.remove('on');
-      try { localStorage.setItem('ckq.my.name.skip', '1'); } catch (err) {}
+      nbPickLook(e.target.closest('[data-nb-look]').getAttribute('data-nb-look'));
       return;
     }
   });
@@ -17959,21 +18530,117 @@ body{overscroll-behavior:none; touch-action:manipulation}
   }
 
   /* ── 🪪 첫 방문 이름 입력 · 내 이름 변경 ───────────────────────────── */
+  /* 🎭 입장 창의 캐릭터 외형 고르기 — 성별 × 무료 의상 3종 (모두 기본 보유) */
+  var NB_LOOK = { sex: 'm', fit: 'black' };
+  var NB_LOOKS = [
+    { sex: 'm', fit: 'black', nm: '남 · 블랙 수트' }, { sex: 'm', fit: 'navy', nm: '남 · 네이비 수트' }, { sex: 'm', fit: 'hood', nm: '남 · 블랙 후드' },
+    { sex: 'f', fit: 'black', nm: '여 · 블랙 수트' }, { sex: 'f', fit: 'navy', nm: '여 · 네이비 수트' }, { sex: 'f', fit: 'hood', nm: '여 · 블랙 후드' }
+  ];
+  function nbLookImg(sex, fit) {
+    try { return ASSETS[(GUEST_PHOTOS[sex] || GUEST_PHOTOS.m)[fit]] || ''; } catch (e) { return ''; }
+  }
+  function paintNameBannerLooks() {
+    var host = document.getElementById('nameBannerLooks');
+    if (!host) return;
+    host.innerHTML = NB_LOOKS.map(function (l) {
+      var on = (NB_LOOK.sex === l.sex && NB_LOOK.fit === l.fit);
+      var src = nbLookImg(l.sex, l.fit);
+      return '<button type="button" class="nb-look' + (on ? ' on' : '') + '" data-nb-look="' + l.sex + ':' + l.fit + '"'
+        + ' aria-pressed="' + (on ? 'true' : 'false') + '">'
+        + (src ? '<img alt="" src="' + src + '">' : '<span style="font-size:22px">' + (l.sex === 'f' ? '👩' : '👨') + '</span>')
+        + '<span>' + esc(l.nm) + '</span></button>';
+    }).join('');
+  }
   function showNameBanner(edit) {
     var el = document.getElementById('nameBanner');
     if (!el) return;
     var inp = document.getElementById('nameBannerIn');
-    if (inp) inp.value = edit ? lbName() : '';
+    if (inp) inp.value = edit ? (isGuestName(lbName()) ? '' : lbName()) : '';
+    var pi = document.getElementById('nameBannerPid');
+    if (pi) pi.value = myPickleId();
+    try {
+      var j = JSON.parse(localStorage.getItem(ME_KEY_LS) || 'null');
+      if (j && j.fit) NB_LOOK = { sex: j.sex === 'f' ? 'f' : 'm', fit: j.fit };
+    } catch (e) {}
+    paintNameBannerLooks();
+    var err = document.getElementById('nameBannerErr');
+    if (err) err.textContent = '';
     el.classList.add('on');
     setTimeout(function () { try { inp && inp.focus(); } catch (x) {} }, 120);
   }
+  function nbPickLook(v) {
+    var p = String(v || '').split(':');
+    if (p.length < 2) return;
+    NB_LOOK = { sex: p[0] === 'f' ? 'f' : 'm', fit: outfitOf(p[1]) ? p[1] : 'black' };
+    paintNameBannerLooks();
+  }
   function applyMyName(v) {
     var nm = String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 12);
-    if (!nm) { hqToast('🪪 이름을 적어 주세요 (예: 김철수)', 'warn'); return; }
+    var errEl = document.getElementById('nameBannerErr');
+    var fail = function (t) { if (errEl) errEl.textContent = t; hqToast('🪪 ' + t, 'warn'); };
+    /* 🪪 입장은 이름(2자 이상) + 캐릭터(외형)가 필수 — 건너뛰기·닫기는 없다. */
+    if (nm.length < 2) { fail('이름을 2자 이상 적어 주세요 (예: 김철수)'); return; }
+    /* 🛡️ 2026-11-30 회장님 지시 — 아무 이름이나 쓸 수 없다.
+       ① 욕설·비방 필터 ② 운영진·AI 사칭(박지훈·초코·관리자·회장·대표·AI·임직원 이름) 차단.
+       회장 본인(관리자 PIN 인증 또는 회장 지갑)과 지금 쓰는 자기 이름은 예외. */
+    var meNow = lbName();
+    var privileged = nm === meNow;
+    try { if (adminVerified() || looksLikeOwner()) privileged = true; } catch (e) {}
+    if (!privileged) {
+      try {
+        var gh = hqBadWordCheck(nm);
+        if (gh && gh.blocked) { fail('사용할 수 없는 이름입니다 — 욕설·비방이 포함되어 있어요'); return; }
+      } catch (e) {}
+      var RESERVED_NAME = /(박지훈|초코|관리자|회장|대표|운영진|임직원|시스템|AI\s*팀|에이아이)/i;
+      if (RESERVED_NAME.test(nm) || /^(ai|admin|system)$/i.test(nm)) {
+        fail('사용할 수 없는 이름입니다 — 운영진·AI 이름은 쓸 수 없어요'); return;
+      }
+      try { if (typeof hqStaffOf === 'function' && hqStaffOf(nm)) { fail('사용할 수 없는 이름입니다 — 임직원 이름은 쓸 수 없어요'); return; } } catch (e) {}
+      try {
+        var advHit = (typeof SEC_LIST !== 'undefined' && SEC_LIST.some(function (x) { return x.nm === nm; }))
+          || (typeof ADV_LIST !== 'undefined' && ADV_LIST.some(function (x) { return x.nm === nm; }));
+        if (advHit) { fail('사용할 수 없는 이름입니다 — 임직원 이름은 쓸 수 없어요'); return; }
+      } catch (e) {}
+    }
+    /* 🪪 고유 이름을 적었으면 그 이름 그대로 쓴다 — 게스트N 은 '이름 없이 들어온 사람'에게만 붙는다. */
     try { localStorage.setItem('ckq.my.name', nm); localStorage.removeItem('ckq.my.name.skip'); } catch (e) {}
+    guestSelfSave(null);
     try { SHOP.name = nm; shopSave(); } catch (e) {}
-    hqToast('🪪 이름을 ' + nm + ' 님으로 설정했습니다 — 새로고침합니다', 'ok');
+    /* 🎭 고른 캐릭터(외형)를 상석 캐릭터로 저장 — 다음 접속부터 이 모습으로 앉는다 */
+    try {
+      localStorage.setItem(ME_KEY_LS, JSON.stringify({ sex: NB_LOOK.sex, fit: NB_LOOK.fit, acc: 'none', face: '1' }));
+    } catch (e) {}
+    /* 🆔 피클 ID — 배너에 같은 줄로 적었다면 함께 저장한다 */
+    var pEl = document.getElementById('nameBannerPid');
+    if (pEl) setMyPickleId(pEl.value);
+    /* 검색기 회의실 가상투자 기록(ckq.hq.invest.v1)의 이름도 같이 바꿔 준다.
+       안 바꾸면 이름을 바꾼 순간 내 보유 주식 평가액이 0 이 되어 총순자산이 폭락한다(P0-9). */
+    try {
+      var o = JSON.parse(localStorage.getItem('ckq.hq.invest.v1') || 'null');
+      if (o && typeof o === 'object') {
+        o.name = nm;                                  /* 이름을 바꾸면 보유 주식 평가액이 0 이 되지 않게 함께 바꾼다 */
+        localStorage.setItem('ckq.hq.invest.v1', JSON.stringify(o));
+      }
+    } catch (e) {}
+    hqToast('🪪 이름을 ' + nm + ' 님으로 설정했습니다' + (myPickleId() ? ' · 🆔 ' + myPickleId() : '') + ' — 새로고침합니다', 'ok');
     setTimeout(function () { try { location.reload(); } catch (e) {} }, 700);
+  }
+  /* ✕ 로 배너를 닫은 게스트 — 게스트N 번호를 그대로 정식 이름으로 쓴다(일급 $25/일 정상 지급) */
+  function guestStay() {
+    var self = guestSelf();
+    var nm = (self && guestNo(self.name)) ? self.name : (isGuestName(MY_NAME) ? MY_NAME : nextGuestName());
+    var pEl = document.getElementById('nameBannerPid');
+    if (pEl) setMyPickleId(pEl.value);
+    try { localStorage.setItem('ckq.my.name', nm); localStorage.removeItem('ckq.my.name.skip'); } catch (e) {}
+    guestSelfSave({ name: nm, provisional: false, at: new Date().toISOString(), named: false });
+    MY_NAME = nm;
+    try { if (typeof LIVE !== 'undefined') LIVE.myName = nm; } catch (e) {}
+    try { SHOP.name = nm; shopSave(); } catch (e) {}
+    var nb = document.getElementById('nameBanner');
+    if (nb) nb.classList.remove('on');
+    hqToast('🪪 ' + nm + '(으)로 입장했습니다 — 게스트룸에서 이름·🆔 피클 ID를 바꿀 수 있어요', 'ok');
+    try { lbPush(true); } catch (e) {}
+    try { paintGrRoom(); } catch (e) {}
   }
   function maybeNameBanner() {
     var saved = '';
@@ -17987,6 +18654,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
     var fv = (window.__ckFirst === true);
     if (saved || skip) return;
     if (!fv && hasWallet) return;
+    /* 🪪 이름을 적지 않고 들어온 게스트도 첫 방문에는 한 번 더 물어본다(피클 ID 도 같이 적게). */
     setTimeout(function () { showNameBanner(false); }, 1600);
   }
 
@@ -18021,6 +18689,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
       if (cls !== undefined) t.className = cls;
     };
     set('name', esc(lbName()));
+    /* 🆔 내 피클 ID — 게스트룸 프로필에도 보인다(✏️ 이름 변경에서 함께 고칠 수 있다) */
+    set('pid', myPickleId() ? esc(myPickleId()) : '<span style="color:#8FA6C0;font-weight:600">미입력 — ✏️ 이름 변경</span>');
     set('dep', hqUSD(bankDep()));
     set('loan', hqUSD(bankLoan()));
     var net = hqTotalNet();                    /* 총순자산 = 현금+예금−대출+주식평가액+자산가치 */
@@ -18143,8 +18813,11 @@ body{overscroll-behavior:none; touch-action:manipulation}
     }
     var log = el.querySelector('[data-access-log]');
     if (log) log.hidden = !on;
+    var wl = el.querySelector('[data-adm-wallets]');
+    if (wl) wl.hidden = !on;
     try { paintAdmSim(); } catch (e) {}
     try { paintAdmRace(); } catch (e) {}
+    try { if (on) paintAdmWallets(); } catch (e) {}
   }
 
   /* ══════════════════════════════════════════════════════════════════════════
@@ -19249,6 +19922,24 @@ body{overscroll-behavior:none; touch-action:manipulation}
        '인물 전신 실사 + 아이템 실사'로 나란히 보여 주고, 장착하면 달라지는 버프를 계산한다.
      · 구매·장착은 하지 않는다 — 실제 반영은 구매/장착 버튼으로만. */
   var FIT = null;                         /* { kind: 'mall'|'secroom'|'advroom', id: '...' } */
+  /* 🪞 P0-12 (2026-11-30) — 전설(SS) 비서 12조합 실제 착용 전신샷(assets/sec-fit).
+     미리 만들어 둔 조합은 피팅룸에서 나란히 보기 대신 그 사진을 그대로 보여 준다.
+     나머지 8조합(노윤재 m_m2·m_m3, 노아 김 3벌, 유건우 3벌)은 기존 나란히 보기로 폴백. */
+  var SEC_FIT_SET = {
+    st3:  { m_f1: 1, m_f2: 1, m_f4: 1, m_f6: 1 },      /* 한시온 4벌 */
+    spf3: { m_f1: 1, m_f2: 1, m_f4: 1, m_f6: 1 },      /* 엘린 박 4벌 */
+    spm2: { m_m1: 1, m_m2: 1, m_m3: 1 },               /* 한도경 3벌 */
+    s2m3: { m_m1: 1 }                                  /* 노윤재 m_m1 */
+  };
+  function secFitSrc(kind, id) {
+    if (kind !== 'mall') return '';
+    var s = null;
+    try { s = mySec(); } catch (e) { s = null; }
+    if (!s || !s.id) return '';
+    var set = SEC_FIT_SET[s.id];
+    if (!set || !set[id]) return '';
+    return 'assets/sec-fit/sec-fit-' + s.id + '-' + id + '-512.webp';
+  }
   function fitList(kind) {
     if (kind === 'mall') return SEC_MALL;
     if (kind === 'secroom') return ROOM_SEC;
@@ -19322,6 +20013,23 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (ii) { ii.src = imgSrc; ii.style.display = imgSrc ? '' : 'none'; }
     if (ie) { ie.textContent = st.it.em || '🎁'; ie.style.display = imgSrc ? 'none' : ''; }
     if (inn) inn.textContent = st.it.nm;
+    /* 🪞 실제 착용 전신샷이 있으면 그것 하나를 크게 (없으면 나란히 보기) */
+    var worn = '';
+    try { worn = secFitSrc(FIT.kind, FIT.id); } catch (e) { worn = ''; }
+    var stage = document.querySelector('#fitModal .fit-stage');
+    var wornBox = document.getElementById('fitWorn');
+    var wimg = document.getElementById('fitWornImg');
+    if (wornBox) wornBox.hidden = !worn;
+    if (stage) stage.style.display = worn ? 'none' : '';
+    if (worn && wimg) {
+      wimg.src = worn;
+      wimg.alt = (who ? who.nm : '비서') + ' · ' + st.it.nm + ' 착용 전신';
+      wimg.style.display = '';
+      /* 사진이 없으면(경로 오류) 나란히 보기로 자동 폴백 */
+      wimg.onerror = function () {
+        try { wimg.onerror = null; wimg.style.display = 'none'; wornBox.hidden = true; if (stage) stage.style.display = ''; } catch (e) {}
+      };
+    }
     var box = document.getElementById('fitStats');
     if (box) {
       var nowP = Math.round(furnProfit() * 10) / 10, nowL = Math.round(furnLoyal() * 10) / 10;
@@ -19346,7 +20054,8 @@ body{overscroll-behavior:none; touch-action:manipulation}
     if (hint) {
       hint.innerHTML = (FIT.kind === 'mall')
         ? (ck5TryBlock(st.it) ? '🚫 ' + esc(ck5TryBlock(st.it)) + ' — 지금 전담 비서(' + esc(mySec() ? mySec().nm : '미고용') + ')에게는 착용해 볼 수 없습니다.'
-          : '✨ 왼쪽이 내 비서 전신, 오른쪽이 착용해 볼 아이템입니다 · 구매하면 스타일 배지와 위 버프가 실제로 적용됩니다.')
+          : (worn ? '🪞 실제로 입어 본 전신샷입니다 · 구매하면 스타일 배지와 위 버프가 실제로 적용됩니다.'
+                  : '✨ 왼쪽이 내 비서 전신, 오른쪽이 착용해 볼 아이템입니다 · 구매하면 스타일 배지와 위 버프가 실제로 적용됩니다.'))
         : '🪴 소품을 배치하면 위 버프가 실제로 적용됩니다 · ‹ › 로 다른 소품도 미리 볼 수 있습니다.';
     }
     m.classList.add('open');
@@ -20018,9 +20727,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
     return out;
   }
   function ck6GroupNet() {
-    var v = hqTotalNet();
-    ck6Subs().forEach(function (s) { v += hqNum(s.e.val) || ck6Valuation(s.name); });
-    return Math.round(v * 100) / 100;
+    /* 🛠️ P0-5 — 계열사(51%+) 평가액은 이제 hqTotalNet() 안(equityValueMine)에 이미 들어 있다.
+       여기서 또 더하면 그룹 총자산이 두 번 계산되므로 그대로 돌려준다. */
+    return hqTotalNet();
   }
   function ck6Buy(name, pct, conf) {
     var me = lbName();
@@ -20708,7 +21417,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
   <div class="pin-s" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
     <div class="pin-h"><span>🔒</span><b id="pinTitle">서버 초기화</b>
       <button class="pin-x" id="pinClose" type="button" aria-label="닫기">✕</button></div>
-    <p class="pin-sub">회장님 PIN을 입력하면 <b>서버 기록(hq_messages)까지 전부 삭제</b>합니다. 되돌릴 수 없습니다.</p>
+    <p class="pin-sub" data-pin-sub>회장님 PIN 4자리를 입력해 주세요. 통과하면 관리자 패널이 열립니다.</p>
     <input class="pin-in" id="pinIn" type="password" inputmode="numeric" maxlength="8" autocomplete="off"
            aria-label="관리자 PIN" placeholder="••••">
     <p class="pin-err" id="pinErr"></p>
@@ -20768,6 +21477,12 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <div class="fit-who"><img id="fitWho" alt=""><span id="fitWhoNm">—</span></div>
       <div class="fit-plus" aria-hidden="true">＋</div>
       <div class="fit-item"><img id="fitItemImg" alt=""><span id="fitItemEm" aria-hidden="true">👗</span><b id="fitItemNm">—</b></div>
+    </div>
+    <!-- 🪞 전설(SS) 비서 12조합 — 미리 제작한 실제 착용 전신샷(assets/sec-fit)이 있으면
+         나란히 보기 대신 이 사진을 그대로 보여 준다(P0-12). 없으면 위 .fit-stage 로 폴백. -->
+    <div class="fit-worn" id="fitWorn" hidden>
+      <img id="fitWornImg" alt="">
+      <span class="fit-worn-b">🪞 실제 착용 전신샷</span>
     </div>
     <div class="fit-stats" id="fitStats"></div>
     <div class="fit-acts" id="fitActs"></div>
@@ -21039,11 +21754,19 @@ body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-mar
 </style>
 
 <!-- ── 🪪 첫 방문 이름 입력 배너 ───────────────────────────────────────── -->
-<div id="nameBanner" role="dialog" aria-label="이름 입력">
-  <b>🪪 이름을 알려주세요</b>
-  <input id="nameBannerIn" type="text" maxlength="12" autocomplete="off" placeholder="예: 김철수 (게스트)">
-  <button type="button" id="nameBannerGo" data-nm-go="1">입장</button>
-  <button type="button" class="nb-x" id="nameBannerX" data-nm-x="1" aria-label="닫기">✕</button>
+<!-- 🪪 입장 창 — 이름(필수) + 캐릭터(필수) + 피클 ID(선택).
+     2026-11-30 회장님 결정: 첫 방문자는 이름을 적고 캐릭터를 고른 뒤에만 입장할 수 있다.
+     ✕ 닫기·바깥 클릭 닫기를 없애 건너뛸 수 없게 했다(이미 이름이 저장된 사람은 뜨지 않는다). -->
+<div id="nameBanner" role="dialog" aria-modal="true" aria-label="입장 — 이름과 캐릭터">
+  <b>🪪 입장 — 이름과 캐릭터를 정해 주세요</b>
+  <div class="nb-row">
+    <input id="nameBannerIn" type="text" maxlength="12" autocomplete="off" placeholder="이름 (필수 · 2자 이상, 예: 김철수)">
+    <input id="nameBannerPid" type="text" maxlength="24" autocomplete="off" placeholder="🆔 피클 ID (선택) · @songjeongu2">
+  </div>
+  <div class="nb-looks-h">🎭 캐릭터 외형 <em>하나를 골라 주세요</em></div>
+  <div class="nb-looks" id="nameBannerLooks" role="group" aria-label="캐릭터 외형 고르기"></div>
+  <button type="button" id="nameBannerGo" data-nm-go="1">입장하기</button>
+  <span class="nb-err" id="nameBannerErr" role="alert"></span>
 </div>
 
 <style id="ck5-css">
@@ -21270,6 +21993,13 @@ body.kb-modal .hq-body [data-kb-scroll], body.kb-modal .hq-body input{scroll-mar
 .fit-item img{max-width:100%;max-height:22vh;object-fit:contain;border-radius:12px;background:#0B1622;box-shadow:0 6px 16px rgba(0,0,0,.5)}
 .fit-item span{font-size:40px;line-height:1}
 .fit-who span,.fit-item b{font-size:9.6px;color:#CFE9FF;font-weight:800;text-align:center;overflow-wrap:anywhere}
+/* 🪞 실제 착용 전신샷(sec-fit) — 있으면 나란히 보기(.fit-stage) 대신 이 사진 하나를 크게 */
+.fit-worn{display:flex;flex-direction:column;align-items:center;gap:6px;margin:0 12px;padding:8px;border-radius:16px;
+  background:linear-gradient(180deg,rgba(24,34,54,.9),rgba(10,16,28,.92));border:1px solid rgba(190,160,255,.28)}
+.fit-worn img{max-width:100%;max-height:44vh;object-fit:contain;border-radius:10px;filter:drop-shadow(0 10px 20px rgba(0,0,0,.6))}
+.fit-worn-b{font-size:9.4px;font-weight:800;color:#D9C6FF;background:rgba(120,90,200,.22);
+  border:1px solid rgba(190,160,255,.4);border-radius:999px;padding:3px 9px}
+html.is-m .fit-worn img{max-height:40vh}
 .fit-plus{font-size:16px;color:#C9AEFF;font-weight:900;flex:0 0 auto}
 .fit-stats{margin:9px 16px 0;display:flex;flex-direction:column;gap:4px}
 .fit-row{display:flex;align-items:center;gap:8px;font-size:10.5px;color:#CFE9FF;
