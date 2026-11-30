@@ -675,7 +675,7 @@
         + '<em class="ck6-vh-meta">'
         + '<span>👥 팀원 <b>' + crewN + '</b>명</span>'
         + (hasCoRow
-            ? '<span>💼 비서 ' + (secG ? '<b>' + esc(secG) + '</b>급' : '<b>—</b>') + ' · 🎯 고문 <b>' + advN + '</b>명</span>'
+            ? '<span>💼 비서 ' + (secG ? '<b>' + esc(secG) + '</b>급' : '미고용') + ' · 🎯 고문 <b>' + advN + '</b>명</span>'
             : '<span class="noco">🏢 회사 미설립 — 팀원·비서·고문·지분 없음</span>')
         + '<span>📈 누적 손익 <b class="' + (hqNum(r.pnl) >= 0 ? 'up' : 'dn') + '">' + hqSigned(r.pnl) + '</b></span>'
         + '<span>💰 배당 5% <b>' + hqUSD(day5) + '</b>/일</span>'
