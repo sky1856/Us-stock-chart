@@ -9191,7 +9191,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
         if (typeof HQ_AI_OK !== 'undefined' && !HQ_AI_OK) { resolve(null); return; }
         if (typeof fetch !== 'function' || typeof SB_URL === 'undefined') { resolve(null); return; }
         var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
-        var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 11000) : null;
+        var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, (o.timeout || 11000)) : null;
         var end = function (v) { if (timer) clearTimeout(timer); resolve(v || null); };
         fetch(hqAIUrl(), {
           method: 'POST',
@@ -9204,8 +9204,9 @@ body{overscroll-behavior:none; touch-action:manipulation}
           signal: ctl ? ctl.signal : undefined
         }).then(function (r) { if (!r.ok) throw new Error('hq-ai ' + r.status); return r.json(); })
           .then(function (d) {
+            if (d && Array.isArray(o.sources) && Array.isArray(d.sources)) o.sources.push.apply(o.sources, d.sources);
             var t = d && typeof d.reply === 'string' ? d.reply.replace(/\s+/g, ' ').trim() : '';
-            end(t ? t.slice(0, 600) : null);
+            end(t ? t.slice(0, 900) : null);
           }).catch(function () { end(null); });
       } catch (e) { resolve(null); }
     });
@@ -16478,7 +16479,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       + '<button type="button" class="ghost" data-adv-fire="' + a.id + '">계약 종료</button>'
       + '<button type="button" class="ghost" data-room-open="shop">＋ 고문 더 영입 (' + list.length + '/' + advCap() + ')</button></div>'
       + (fur ? '<div class="roomfurn-strip">' + fur + '</div>' : '')
-      + '<div class="hq-sec">🎯 ' + esc(a.nm) + ' 자문 <em>팀원·부서·충성도 분석 · 제미나이 실시간</em></div>'
+      + '<div class="hq-sec">🎯 ' + esc(a.nm) + ' 자문 <em>검색기 실측·웹 자료·내 팀 근거 · 제미나이 실시간</em></div>'
       + '<div class="pb-log" id="advLog"></div>'
       + '<div class="pb-q" data-adv-qs></div>'
       + '<div class="pb-ask"><input type="text" id="advQIn" maxlength="120" autocomplete="off" placeholder="전략·인사·리스크 무엇이든 자문을 구하세요" aria-label="전략 고문 자문">'
@@ -16604,40 +16605,81 @@ body{overscroll-behavior:none; touch-action:manipulation}
     try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
     hqToast('🗑️ ' + nm + ' 님 해고 — 정원 ' + (crewCap() === Infinity ? '∞' : crewCap() + '명') + ' 중 ' + crewPeople().length + '명', 'warn');
   }
-  function advAsk(q) {
-    var log = document.getElementById('advLog');
-    if (!log) return;
-    var list = advHired(), a = list[advSel] || list[0];
-    var label = { team: '👥 팀 구성 진단', risk: '🛡️ 리스크 점검', hire: '🎯 고문 추가 영입 의견', hr: '🧑‍💼 인사 제안' }[q] || q;
-    /* 6차 — 빠른 질문도 hq-ai 실시간(Gemini). 실패하면 로컬 분석으로 폴백 */
-    paintPbLogInto(log, label, '<span class="tk-dots"><i></i><i></i><i></i></span><em>' + esc(a ? a.nm : '고문') + '가 분석 중입니다…</em>', true);
-    var ctx = '고문 ' + (a ? a.nm + ' · ' + a.role + ' · ' + a.field : '') + ' · 팀 '
-      + crewPeople().map(function (p) {
-          return personName(p) + '(' + personRank(p) + '/Lv.' + personLv(p) + '/충성' + Math.round(personLoyal(p)) + '%/누적 ' + hqSigned(hqNum(p.pnl)) + ')';
-        }).join(' · ')
+  /* 🧠 v15 — 고문 자문 컨텍스트: 이름·직책·주력·성격·고유 버프 + 전략실 아이템 능력 + 검색기 최신 요약
+     서버(hq-ai)가 [검색기 실측]·[웹 자료]를 붙여 이 능력 위주로 해석한다. */
+  function advBuffList(a) {
+    if (!a) return '없음';
+    var out = [];
+    if (a.buff.profit) out.push((a.grade === 'SS' ? '복리 +' : '수익 +') + a.buff.profit + '%');
+    if (a.buff.def) out.push('방어 +' + a.buff.def + '%');
+    if (a.buff.loyal) out.push('충성 +' + a.buff.loyal + '%');
+    return out.join(', ') || '없음';
+  }
+  function advItemsText() {
+    var got = ROOM_ADV.filter(function (f) { return advRoomHave(f.k); });
+    var sum = 0;
+    var body = got.map(function (f) { sum += (f.profit || 0); return f.em + ' ' + f.nm + '(' + f.note + ')'; }).join(', ');
+    return (body || '없음') + ' → 아이템 합산 수익 버프 +' + (Math.round(sum * 10) / 10).toFixed(1) + '%';
+  }
+  function advSrcHTML(list) {
+    if (!list || !list.length) return '';
+    var links = list.slice(0, 3).map(function (x) {
+      var t = esc(String(x.title || '자료')).slice(0, 54);
+      return x.uri ? '<a href="' + esc(x.uri) + '" target="_blank" rel="noopener noreferrer" style="color:#8FDEFB;text-decoration:underline">' + t + '</a>' : t;
+    });
+    return '<div class="adv-src" style="margin-top:7px;font-size:10px;line-height:1.55;opacity:.7">📚 근거 · ' + links.join(' · ') + '</div>';
+  }
+  function advCtx(a) {
+    var W = window.CKQ_WALL || {}, q = W.qqq || {}, fg = W.fg || {}, pk = W.picks || {};
+    var team = crewPeople().map(function (p) {
+      return personName(p) + '(' + personRank(p) + '/Lv.' + personLv(p) + '/충성' + Math.round(personLoyal(p)) + '%/누적 ' + hqSigned(hqNum(p.pnl)) + ')';
+    }).join(', ');
+    return '고문 ' + (a ? a.nm + ' · ' + a.role + ' · 주력 ' + a.field : '')
+      + ' · 성격 ' + (a ? a.pers : '-')
+      + ' · 고유 버프 ' + (a ? advBuffList(a) : '없음')
+      + ' · 충성심 ' + (a ? advLoyal(a.id) + '%' : '-') + ' · 친분도 ' + (a ? Math.round(hqNum(advState().rel[a.nm])) : 0) + '/100'
+      + ' · 전략실 아이템 ' + advItemsText()
+      + ' · 검색기 기준일 ' + (W.asOf || '-')
+      + ' · 공포탐욕 ' + (fg.score != null ? fg.score + '(' + (fg.rating || '') + ')' : '-')
+      + ' · QQQ ' + (q.last != null ? '$' + q.last + ' ' + (q.chg >= 0 ? '+' : '') + ((q.chg || 0) * 100).toFixed(2) + '% 100일선 ' + (q.above100 ? '위' : '아래') + ' 200일선 ' + (q.above200 ? '위' : '아래') + ' 레짐 ' + (q.regime || '-') : '-')
+      + (pk.trend ? ' · 추세1위 ' + pk.trend.sym + ' ' + pk.trend.price : '')
+      + (pk.swing ? ' · 스윙1위 ' + pk.swing.sym + ' ' + pk.swing.price : '')
+      + ' · 팀 ' + (team || '없음')
       + ' · 부서 ' + depts().map(function (d) { return d.nm + (DEPT_TENDS[d.tend] || ''); }).join('/')
       + ' · 총순자산 ' + hqSigned(hqTotalNet()) + ' · 대출 ' + hqUSD(bank().loan) + ' · 보험 ' + insAct().length + '건';
+  }
+  function advAsk(q) {
+    var list = advHired(), a = list[advSel] || list[0];
+    var label = { team: '👥 팀 구성 진단', risk: '🛡️ 리스크 점검', hire: '🎯 고문 추가 영입 의견', hr: '🧑‍💼 인사 제안' }[q] || q;
+    /* ❤️ 자문 = 충성심 +1 을 먼저 반영한다 — 뒤에 paintAdvRoom 하면 방금 띄운 질문·답변이 지워진다 */
+    if (a) { staffCare('adv', a.id, 1); try { paintAdvRoom(); } catch (e) {} }
+    var log = document.getElementById('advLog');
+    if (!log) return;
+    /* 6차 — 빠른 질문도 hq-ai 실시간(Gemini). 실패하면 로컬 분석으로 폴백 */
+    paintPbLogInto(log, label, '<span class="tk-dots"><i></i><i></i><i></i></span><em>' + esc(a ? a.nm : '고문') + '가 검색기 수치와 웹 자료를 확인 중입니다…</em>', true);
+    var ctx = advCtx(a);
+    var src = [];
     ck6AskAI({ who: (a ? a.nm + ' · ' + a.role : '전략 고문'), skill: (a ? a.field : '전략'),
-              rank: '고문', ctx: ctx, q: label }).then(function (t) {
-      paintPbLogInto(log, label, t ? esc(t) : advAnswer(q), false);
+              rank: '고문', ctx: ctx, q: label, timeout: 22000, sources: src }).then(function (t) {
+      paintPbLogInto(document.getElementById('advLog') || log, label, (t ? esc(t) : advAnswer(q)) + advSrcHTML(src), false);
     });
-    if (a) { staffCare('adv', a.id, 1); try { paintAdvRoom(); } catch (e) {} }   /* ❤️ 자문 = 충성심 +1 */
   }
   function advFreeAsk() {
     var inp = document.getElementById('advQIn');
     var q = String((inp && inp.value) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
     if (!q) { hqToast('🎯 자문할 내용을 적어 주세요', 'warn'); return; }
     if (inp) inp.value = '';
-    var log = document.getElementById('advLog'), list = advHired(), a = list[advSel] || list[0];
-    paintPbLogInto(log, q, '<span class="tk-dots"><i></i><i></i><i></i></span><em>' + esc(a ? a.nm : '고문') + '가 분석 중입니다…</em>', true);
-    var ctx = '팀 ' + crewPeople().map(function (p) {
-      return personName(p) + '(' + personRank(p) + '/Lv.' + personLv(p) + '/충성' + Math.round(personLoyal(p)) + '%/누적 ' + hqSigned(hqNum(p.pnl)) + ')';
-    }).join(' · ') + ' · 부서 ' + depts().map(function (d) { return d.nm + (DEPT_TENDS[d.tend] || ''); }).join('/')
-      + ' · 총순자산 ' + hqSigned(hqTotalNet()) + ' · 대출 ' + hqUSD(bank().loan) + ' · 보험 ' + insAct().length + '건';
+    var list = advHired(), a = list[advSel] || list[0];
+    /* 충성심 +1 반영을 먼저 — 나중에 paint 하면 방금 올린 질문·답변이 지워진다 */
+    if (a) { staffCare('adv', a.id, 1); try { paintAdvRoom(); } catch (e) {} }
+    var log = document.getElementById('advLog');
+    if (!log) return;
+    paintPbLogInto(log, q, '<span class="tk-dots"><i></i><i></i><i></i></span><em>' + esc(a ? a.nm : '고문') + '가 검색기 수치와 웹 자료를 확인 중입니다…</em>', true);
+    var ctx = advCtx(a);
     var p = new Promise(function (resolve) {
       if (!HQ_AI_OK || typeof fetch !== 'function') { resolve(null); return; }
       var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
-      var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 11000) : null;
+      var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 22000) : null;
       var done = function (v) { if (timer) clearTimeout(timer); resolve(v || null); };
       try {
         fetch(hqAIUrl(), {
@@ -16651,14 +16693,13 @@ body{overscroll-behavior:none; touch-action:manipulation}
         }).then(function (r) { if (!r.ok) throw new Error('x'); return r.json(); })
           .then(function (d) {
             var t = d && typeof d.reply === 'string' ? d.reply.replace(/\s+/g, ' ').trim() : '';
-            done(t ? t.slice(0, 600) : null);
+            done(t ? { t: t.slice(0, 900), s: (d && Array.isArray(d.sources)) ? d.sources : [] } : null);
           }).catch(function () { done(null); });
       } catch (e) { done(null); }
     });
-    p.then(function (txt) {
-      paintPbLogInto(log, q, txt ? esc(txt) : advAnswer(q === 'hr' ? 'hr' : 'team'), false);
+    p.then(function (out) {
+      paintPbLogInto(document.getElementById('advLog') || log, q, (out && out.t ? esc(out.t) : advAnswer(q === 'hr' ? 'hr' : 'team')) + advSrcHTML(out && out.s), false);
     });
-    if (a) staffCare('adv', a.id, 1);              /* ❤️ 12차 — 자문 대화 = 충성심 +1 (하루 2%까지) */
   }
 
   /* ══ ⑦ 🪴 비서실·전략실 인테리어 소품 ═══════════════════════════════════ */
