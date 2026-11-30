@@ -151,6 +151,7 @@
     var SEASON_KEY;
     var START_MARK;
     var ADM_RACE;          /* null = 전원 선택 · {이름:true/false} */
+    var SIM_BUY_BUFFER;    /* 시뮬 AI 구매 여유 현금 — 사무실과 같은 $1,500 운영 여유 (2026-12-01) */
   function racePicked(nm) { return !ADM_RACE.pick || ADM_RACE.pick[nm] !== false; }
   function racePickedList() { return HQ_SIM_ORDER.filter(racePicked); }
   function raceSeasonNote(n, start) { return START_MARK + ' 시즌 ' + n + ' · ' + start + ' 시작'; }
@@ -345,6 +346,122 @@
     });
     return cs || {};
   }
+  /* ══ 🧾 HQ_SIM 원장에서 그 사람의 시뮬 기록 — 서버 행에 자산 키가 없을 때(예전 행)의 폴백 ══
+     · 어느 기간(3/6/9/12개월)인지는 행의 note '[12개월 시뮬]' 표식 → 관리자 시뮬 선택 순으로 찾는다. */
+  function simRecOf(nm, note) {
+    var name = String(nm == null ? '' : nm);
+    if (!name || typeof HQ_SIM === 'undefined' || !HQ_SIM) return null;
+    var m = String(note || '').match(/\[(\d+)개월\s*시뮬\]/);
+    var i = void 0, keys;
+    if (m) { i = String(Number(m[1])); if (HQ_SIM[i] && HQ_SIM[i].staff && HQ_SIM[i].staff[name]) return HQ_SIM[i].staff[name]; }
+    try {
+      var mon = (typeof ADM_SIM !== 'undefined' && ADM_SIM && hqNum(ADM_SIM.months)) ? String(hqNum(ADM_SIM.months)) : '3';
+      if (HQ_SIM[mon] && HQ_SIM[mon].staff && HQ_SIM[mon].staff[name]) return HQ_SIM[mon].staff[name];
+    } catch (e) {}
+    keys = Object.keys(HQ_SIM || {});
+    for (var k = keys.length - 1; k >= 0; k--) {
+      var per = HQ_SIM[keys[k]];
+      if (per && per.staff && per.staff[name]) return per.staff[name];
+    }
+    return null;
+  }
+  /* 시뮬과 같은 식의 팀원 몸값 합계 — 기본가 × (1 + 0.2×(레벨−1)) */
+  function simCrewValue(sim) {
+    var v = 0;
+    if (!sim || !sim.cs) return 0;
+    Object.keys(sim.cs).forEach(function (k) {
+      var s2 = sim.cs[k];
+      if (!s2 || !s2.nm) return;
+      var p = 0;
+      CREW.forEach(function (c) { if (c.nm === s2.nm) p = hqNum(c.price); });
+      if (p > 0) v += Math.round(p * (1 + 0.2 * (Math.max(1, hqNum(s2.lv) || 1) - 1)));
+    });
+    return v;
+  }
+  /* 그 행의 팀원 몸값 — _crew(공개값) → 시뮬 원장 → 이름 기본가 순 */
+  function rowCrewValue(r) {
+    var cs = (r && r.crew_stats && typeof r.crew_stats === 'object') ? r.crew_stats : {};
+    var v = hqNum(cs._crew);
+    if (v > 0) return v;
+    var sim = r ? simRecOf(r.name, r.note) : null;
+    if (sim) { var sv = simCrewValue(sim); if (sv > 0) return sv; }
+    var out = 0;
+    String((r && r.crew_names) || '').split('|').forEach(function (n) { if (n) out += crewValueByName(n); });
+    return out;
+  }
+  /* ══ 🏢 다른 회사의 자산 4종 — 회사방문·지분 투자·기업가치가 **같은 기준표**를 본다 ═══
+     · 사무실 = 보유 유료 사무실의 매각가(70%) — 서버에 _off 가 없으면 r.office 로 계산한다.
+       (2026-12-01 #34863 IMG_3370 — 시뮬 직원 행은 crew_stats._off 를 싣지 않아
+        프라이빗 스위스 살롱($28,000)을 보유한 초코 알파 캐피탈이 '🏢 사무실 $0' 으로 보였다)
+     · 전용 회의실 = _meet.v (매각가 70%) · 차량 = _car (잔존가) · 인재 = 팀원·비서·고문 몸값 50%
+     · 인테리어(가구)는 지분 투자 줄에는 없지만 rowNet(총순자산)·기업가치에 그대로 포함된다. */
+  function rowOfficeAsset(r) {
+    var cs = (r && r.crew_stats && typeof r.crew_stats === 'object') ? r.crew_stats : {};
+    var v = hqNum(cs._off);
+    if (v > 0) return v;
+    var k = String((r && r.office) || 'default');
+    if (!k || k === 'default' || k === 'garage') return 0;
+    var o = null;
+    try { o = officeOf(k); } catch (e) { o = null; }
+    return (o && hqNum(o.price) > 0) ? sell70(o.price) : 0;
+  }
+  /* 차량 잔존가 — 시뮬 행은 차량 **이름**만 공개하므로 보험·옵션 없는 기본 잔존율(책임 78%)로 계산한다 */
+  function rowCarAsset(r) {
+    var cs = (r && r.crew_stats && typeof r.crew_stats === 'object') ? r.crew_stats : {};
+    var v = hqNum(cs._car);
+    if (v > 0) return v;
+    var out = 0;
+    (r && r.cars ? r.cars : []).forEach(function (nm) {
+      var c = null;
+      try { CARS.forEach(function (x) { if (x.nm === nm) c = x; }); } catch (e) {}
+      if (c) out += hqNum(carResaleVal({ price: c.price, ins: 'liab' }));
+    });
+    return Math.round(out * 100) / 100;
+  }
+  /* ══ 🧮 그 행의 자산 기준표 — 사무실(70%) · 전용 회의실(70%) · 차량(잔존) · 인재(몸값 50%) ═══
+     · 회사방문 지분 투자 창(ck6AssetBreakdown)과 총순자산(rowNet)·기업가치가 **이 한 함수**를 본다.
+     · 서버 행에 _meet/_car 가 없으면(2026-12-01 이전 시뮬 행) HQ_SIM 원장에서 같은 규칙으로 계산한다. */
+  function rowAssetTable(r) {
+    if (!r) return { off: 0, meet: 0, meetK: '', meetNm: '', car: 0, crew: 0, talent: 0, talentN: '' };
+    var cs = (r.crew_stats && typeof r.crew_stats === 'object') ? r.crew_stats : {};
+    var sim = simRecOf(r.name, r.note);
+    var meet = hqNum(cs._meet && cs._meet.v), meetK = (cs._meet && cs._meet.k) || '', meetNm = (cs._meet && cs._meet.nm) || '';
+    if (!(meet > 0) && sim) {
+      var mb = simMeetBuy(sim);
+      if (mb) { meet = mb.v; meetK = mb.k; meetNm = mb.nm; }
+    }
+    var car = rowCarAsset(r);
+    if (!(car > 0) && sim) car = rowCarAsset(sim);
+    var talent = 0, talentN = [];
+    try { talent = talentValueOfRow(r); } catch (e) { talent = 0; }
+    try {
+      var crewN = String(r.crew_names || '').split('|').filter(function (x) { return !!x; }).length;
+      if (crewN) talentN.push('팀원 ' + crewN);
+      if (cs._sec && cs._sec.nm) talentN.push('비서 ' + cs._sec.nm);
+      if (cs._adv && typeof cs._adv === 'object') { var an = Object.keys(cs._adv).length; if (an) talentN.push('고문 ' + an); }
+    } catch (e) {}
+    return { off: rowOfficeAsset(r), meet: meet, meetK: meetK, meetNm: meetNm,
+             car: Math.round(car * 100) / 100, crew: rowCrewValue(r), talent: talent,
+             talentN: talentN.join('·') };
+  }
+  /* ══ 🏢 시뮬 AI 대표의 전용 회의실 자동 구매 (2026-12-01 #34663·#34673) ═══════
+     · 회사를 세우고 사무실을 가진 AI 대표가 **여유 현금**(구매가 + $1,500 운영 여유)이 있으면
+       자기 사무실 등급과 1:1 인 전용 회의실(MEET_ROOMS)을 산다 — 사람의 사무실 구매 판단과 같은 규칙.
+       · 단칸방(garage) 사무실은 C(문현 소호 회의실 $2,500) 전용 — 게임의 meetNeedOk 와 같은 1:1 표.
+     · 값은 그날 현금에서 빼고 자산은 **매각가 70%**(sell70)로 계상 — 총순자산은 30%만 줄어든다.
+     · 산 회의실은 crew_stats._meet 로 공개 → 회사방문·지분 투자·기업가치가 함께 본다. */
+  function simMeetBuy(r) {
+    if (!r || !String(r.comp || '').trim()) return null;          /* 창업한 AI 대표만 */
+    if (typeof MEET_ROOMS === 'undefined' || !MEET_ROOMS) return null;
+    var off = String(r.off || 'default'), room = null;
+    for (var i = 0; i < MEET_ROOMS.length; i++) if (meetRoomOffice(MEET_ROOMS[i]) === off) room = MEET_ROOMS[i];
+    if (!room) return null;
+    var price = hqNum(room.price);
+    if (!(price > 0)) return null;
+    /* 여유 자금 = 현금 + 예금 (예금은 필요하면 인출해 쓴다 — 시뮬의 withdraw 와 같다) */
+    if (!(hqNum(r.bal) + hqNum(r.dep) >= price + hqNum(SIM_BUY_BUFFER))) return null;
+    return { k: room.k, nm: room.nm, price: price, v: sell70(price), owned: [room.k] };
+  }
   function simRow(nm, months) {
     var per = HQ_SIM[months] || HQ_SIM[3], r = per && per.staff && per.staff[nm];
     if (!r) return null;
@@ -353,17 +470,51 @@
        미창업 직원이 [사원]으로 남았다(일급·예금 이자가 빠져 있었다).
        → 저장할 때 pnl = 총순자산 − 시작자본($10,000) = 실제 시뮬 누적 손익으로 넣어
          +$3,000 이상 [수석] · +$5,000 이상 [팀장] 으로 정상 진급하게 한다. */
-    var net = hqNum(r.net) || (hqNum(r.bal) + hqNum(r.assets) - hqNum(r.loan));
+    var cs = simCrewStatsRet(r.cs || {});
+    /* 🏢 2026-12-01 — 자산 3종(사무실 70% · 전용 회의실 70% · 차량 잔존)을 crew_stats 에 실어
+       회사방문·지분 투자 창이 사람 대표와 **같은 기준표**로 읽게 한다. */
+    var offFull = 0;
+    try {
+      var offK = String(r.off || 'default');
+      if (offK && offK !== 'default' && offK !== 'garage') offFull = hqNum((officeOf(offK) || {}).price);
+    } catch (e) { offFull = 0; }
+    var offV = offFull > 0 ? sell70(offFull) : 0;
+    if (offV > 0) cs._off = offV;
+    var furnV = 0;
+    (r.furn || []).forEach(function (n) { furnV += furnValueByName(n); });
+    var carV = rowCarAsset(r);
+    if (carV > 0) cs._car = carV;
+    /* 팀원 몸값 — 시뮬과 같은 식(기본가 × (1 + 0.2×(레벨−1)))으로 계산해 인재가치 기준을 맞춘다 */
+    var crewV = simCrewValue(r);
+    var restAsset = hqNum(r.assets) - offFull - furnV - carV;
+    if (restAsset >= 0 && crewV > restAsset) crewV = restAsset;   /* 시뮬 원장보다 크게 부풀지 않게 */
+    if (crewV > 0) cs._crew = Math.round(crewV * 100) / 100;
+    /* 🏢 여유 현금이 있으면 전용 회의실 구매 — 현금에서 빼고 자산(70%)으로 넣는다 */
+    var meet = simMeetBuy(r);
+    var bal = hqNum(r.bal);
+    if (meet) {
+      cs._meet = { k: meet.k, nm: meet.nm, owned: meet.owned, v: meet.v };
+      bal = Math.round((bal - meet.price) * 100) / 100;              /* 구매가는 현금에서 — 자산은 매각가 70% */
+    }
+    /* 📊 총순자산 = 회사방문·순위표·지분 투자와 **같은 기준표**(사무실·회의실 70% · 차량 잔존 · 몸값)로 계산.
+       (2026-12-01 #34863·#34880 — 예전에는 시뮬 원장의 사무실 100%·레벨 몸값이 그대로라
+        같은 화면의 지분 투자 카드($49,423)와 note 총순자산($83,662)이 서로 다른 숫자로 보였다) */
+    var rowTmp = { name: nm, balance: bal, deposit: r.dep || 0, loan: r.loan || 0, invest_val: 0,
+      office: r.off || 'default', crew_names: (r.crew || []).join('|'), furniture: (r.furn || []).join('|'),
+      note: '[' + months + '개월 시뮬]', crew_stats: cs };
+    var net = Math.round((hqNum(bal) + hqNum(r.dep) - hqNum(r.loan) + assetValueOf(rowTmp)) * 100) / 100;
     var gain = Math.round(net - HQ_BASE);
     var parts = ['[' + months + '개월 시뮬]', '매매 ' + hqSigned(r.real)];
     if (hqNum(r.sal)) parts.push('일급 ' + hqSigned(r.sal));
     parts.push('AI 팀원 ' + hqSigned(r.cnet));
     if (hqNum(r.dint)) parts.push('예금 이자 ' + hqSigned(r.dint));
-    return { name: nm, balance: r.bal, pnl: gain, outfits_count: 3, staff_count: (r.crew || []).length,
+    if (meet) parts.push('전용 회의실 ' + meet.k + ' ' + hqUSD(meet.price));
+    return { name: nm, balance: bal, pnl: gain, outfits_count: 3, staff_count: (r.crew || []).length,
       company: r.comp || '', office: r.off || 'default', look: r.look || 'gm-black',
       furniture: (r.furn || []).join('|'), crew_names: (r.crew || []).join('|'),
-      note: parts.join(' · ') + ' · ' + nameTier(nm, gain, r.comp || '') + ' · ' + r.offNm + ' · 총순자산 ' + hqUSD(net),
-      crew_stats: simCrewStatsRet(r.cs || {}), deposit: r.dep || 0, loan: r.loan || 0, invest_val: 0,
+      note: parts.join(' · ') + ' · ' + nameTier(nm, gain, r.comp || '') + ' · ' + r.offNm
+        + (meet ? ' · 🏢 ' + meet.nm : '') + ' · 총순자산 ' + hqUSD(net),
+      crew_stats: cs, deposit: r.dep || 0, loan: r.loan || 0, invest_val: 0,
       updated_at: new Date().toISOString() };
   }
   function simSummary(months) {
@@ -621,18 +772,12 @@
     var v = 0;
     if (!r) return 0;
     /* 창업비(회사 설립비)는 무형 자산이라 계상하지 않는다 — 대신 사무실·AI 팀원·가구가 자산 */
-    var cs = (r.crew_stats && typeof r.crew_stats === 'object') ? r.crew_stats : {};
-    var of = String(r.office || 'default');
-    var o = officeOf(of);
-    /* 2026-12-01 — 사무실은 매각가(70%) 기준으로 평가한다. 서버에 _off 가 있으면 그 값을 쓴다. */
-    var offV = hqNum(cs._off);
-    if (offV > 0) v += offV;
-    else if (o && of !== 'default' && of !== 'garage') v += sell70(o.price);
-    String(r.crew_names || '').split('|').forEach(function (n) { if (n) v += crewValueByName(n); });
+    var t = rowAssetTable(r);
+    v += t.off;                                        /* 사무실 매각가(70%) */
+    v += t.crew;                                       /* 팀원 몸값(_crew 우선 · 없으면 이름 기본가) */
     String(r.furniture || '').split('|').forEach(function (n) { if (n) v += furnValueByName(n); });
-    /* 전용 회의실(70% 잔존) · 보유 차량(motorsValue)도 기업가치에 함께 넣는다 (#32281·#32309) */
-    v += hqNum(cs._meet && cs._meet.v);
-    v += hqNum(cs._car);
+    v += t.meet;                                       /* 전용 회의실 매각가(70%) */
+    v += t.car;                                        /* 차량 잔존가 */
     return Math.round(v * 100) / 100;
   }
 
@@ -657,6 +802,7 @@ document.addEventListener('click', function (e) {
   SEASON_KEY = 'ckq-hq-season-v1';
   START_MARK = '[대회 시작]';
   ADM_RACE = { pick: null };
+  SIM_BUY_BUFFER = 1500;
   RACE_ABIL_KEY = 'ckq.race.abil.v1';
   RACE_PLAYS = ['공격·추세', '공격·스윙', '균형 (분산)', '보수 (저점 매수)', '모멘텀 추종', '역추세 반등'];
 document.addEventListener('change', function (e) {

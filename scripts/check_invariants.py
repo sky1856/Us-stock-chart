@@ -346,8 +346,9 @@ def main():
           'function talentValueMine()' in hqs and 'function talentValueOfRow(r)' in hqs
           and 'return Math.round(v * 50) / 100;' in hqs)
     check('📈 기업가치 = 차량·전용 회의실 승계 포함',
-          'v += hqNum(cs._meet && cs._meet.v);' in hqs and 'v += hqNum(cs._car);' in hqs,
-          '회사 방문 지분·M&A 인수가가 같은 기준표를 본다')
+          'function rowAssetTable(r)' in hqs and 'v += t.meet;' in hqs and 'v += t.car;' in hqs
+          and 'function rowOfficeAsset(r)' in hqs and 'function rowCarAsset(r)' in hqs,
+          '회사 방문 지분·M&A 인수가가 같은 기준표(rowAssetTable — 사무실·회의실 70 · 차량 잔존)를 본다')
     check('🗣️ 회장 본인 기기 = 직급 회장(사원님 금지)',
           'adminMode() || admKnownDevice() || hqChairQuick()' in hqs,
           '아이폰에서 이름이 게스트1이어도 박지훈 사원님으로 부르면 안 된다')
@@ -532,7 +533,7 @@ def main():
     check('📈 스카우트 창 = 팀원 일일 수익률(최고·평균·최하) 통계 저장 (#34589)',
           'function simCrewRet(key, lv, books)' in hqs
           and 'function simCrewStatsRet(cs)' in hqs
-          and 'crew_stats: simCrewStatsRet(r.cs || {})' in hqs
+          and 'var cs = simCrewStatsRet(r.cs || {});' in hqs and 'crew_stats: cs, deposit: r.dep || 0' in hqs
           and 'if (typeof simCrewStatsRet === \'function\') cs = simCrewStatsRet(cs);' in hqs
           and 'st.ret && hqNum(st.ret.n)' in hqs,
           '#34589 — 시뮬이 pnl 만 저장해 — · — · — 로 나오던 것을 최근 63거래일 QQQ 일봉 재계산으로 채운다')

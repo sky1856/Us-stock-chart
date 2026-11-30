@@ -419,16 +419,15 @@
   }
   /* 기업가치 구성 — 인수가·투자 확인 창과 계열사 카드에 같은 값으로 보여 준다 */
   function ck6AssetBreakdown(name) {
+    /* 🧮 2026-12-01 #34863·#34880 IMG_3370 — **한 기준표(rowAssetTable)** 만 쓴다.
+       예전에는 crew_stats._off 만 읽어서, 그 키를 안 싣는 시뮬 직원 행(초코 알파 캐피탈 · 프라이빗
+       스위스 살롱)이 '🏢 사무실 $0' 으로 보였다. 이제 사무실 70% · 전용 회의실 70% · 차량 잔존 ·
+       인재(팀원+비서+고문 몸값 50%)를 회사방문·총순자산·기업가치와 같은 식으로 계산한다. */
     var r = (typeof name === 'string') ? ck6RowOf(name) : name;
+    if (typeof rowAssetTable === 'function') return rowAssetTable(r);
     var cs = (r && r.crew_stats && typeof r.crew_stats === 'object') ? r.crew_stats : {};
-    var off = hqNum(cs._off), meet = hqNum(cs._meet && cs._meet.v), car = hqNum(cs._car), tal = talentValueOfRow(r);
-    var mk = (cs._meet && cs._meet.k) || '', mn = (cs._meet && cs._meet.nm) || '';
-    var tn = [];
-    var crewN = String((r && r.crew_names) || '').split('|').filter(function (x) { return !!x; }).length;
-    if (crewN) tn.push('팀원 ' + crewN);
-    if (cs._sec && cs._sec.nm) tn.push('비서 ' + cs._sec.nm);
-    if (cs._adv && typeof cs._adv === 'object') { var an = Object.keys(cs._adv).length; if (an) tn.push('고문 ' + an); }
-    return { off: off, meet: meet, meetK: mk, meetNm: mn, car: car, talent: tal, talentN: tn.join('·') };
+    return { off: hqNum(cs._off), meet: hqNum(cs._meet && cs._meet.v), meetK: '', meetNm: '',
+             car: hqNum(cs._car), talent: talentValueOfRow(r), talentN: '' };
   }
   function ck6Eq(name) {
     var m = ck6EqMap(), e = m[String(name)];

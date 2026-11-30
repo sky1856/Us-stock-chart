@@ -6,6 +6,17 @@
      모든 모듈의 선언이 준비된 뒤 원래 순서대로 실행한다(원본 IIFE 와 같은 실행 시점). */
 'use strict';
 
+  /* 🧥 옷장 구경 — 지금 열린 옷장의 주인(성별·착장)과 '입어보는 중' 의상 (2026-12-01) */
+    var WRD_CTX;
+  /* 🩷 2026-12-01 IMG_3369 — 초코 대표 전신·프로필 썸네일을 새 분홍 정장 컷으로 교체.
+     · 위쪽 회사방문 전신(#vstHero) = choko-pink-full · 아래쪽 프로필 정사각 썸네일(#vstAv) = choko-pink-thumb
+     · 대회의실 배경(7인 보드룸 이미지)은 건드리지 않는다. */
+    var CHOKO_PINK;
+  function chokoPinkSrc(nm, kind) {
+    if (!CHOKO_PINK) return '';
+    if (String(nm == null ? '' : nm).trim() !== '초코') return '';
+    return kind === 'thumb' ? CHOKO_PINK.thumb : CHOKO_PINK.full;
+  }
   /* ══ 💼 인재가치 = 영입한 팀원 · 비서 · 고문 몸값(price) × 50% (#32329·#32345) ══════════ */
   function crewAssetMine() {
     var v = 0;
@@ -13,8 +24,11 @@
     return Math.round(v * 100) / 100;
   }
   function crewAssetOfRow(r) {
+    /* 🧮 2026-12-01 — 팀원 몸값도 **한 기준표**(rowCrewValue): _crew(레벨 포함 공개값) → 시뮬 원장
+       → 이름 기본가 순. 인재가치(50%)와 기업가치·총순자산이 모두 이 값을 본다. */
     var v = 0;
-    String((r && r.crew_names) || '').split('|').forEach(function (n) { if (n) v += crewValueByName(n); });
+    if (typeof rowCrewValue === 'function') v = rowCrewValue(r);
+    else String((r && r.crew_names) || '').split('|').forEach(function (n) { if (n) v += crewValueByName(n); });
     return Math.round(v * 100) / 100;
   }
   function secPriceById(id) {
@@ -171,15 +185,17 @@
     for (var i = 0; i < OFFICES.length; i++) if (OFFICES[i].k === onm) onmKo = OFFICES[i].nm;
     document.getElementById('vstShot').src = officeAsset(onm);
     var av = document.getElementById('vstAv');
-    av.src = ASSETS[r.look] || ASSETS.gm_black || ASSETS.room || '';
+    av.src = chokoPinkSrc(nm, 'thumb') || ASSETS[r.look] || ASSETS.gm_black || ASSETS.room || '';
     /* 🧍 오른쪽 전신 실사 — 창업한 회사만 (미창업 사원은 없음). 현재 착장 그대로. */
     try {
       var heroEl = document.getElementById('vstHero');
       if (heroEl) {
         var hasCoHero = !!String(r.company || '');
-        heroEl.innerHTML = hasCoHero
-          ? holoFigureHTML(lookPartsOf(r), { cls: 'vst-hero', imgCls: 'vh-body', alt: nm + ' 전신' })
-          : '';
+        var pinkFull = chokoPinkSrc(nm, 'full');
+        heroEl.innerHTML = !hasCoHero ? ''
+          : (pinkFull
+              ? '<span class="vst-hero"><span class="wear-box"><img class="vh-body" src="' + escAttr(pinkFull) + '" alt="' + escAttr(nm + ' 전신') + '"></span></span>'
+              : holoFigureHTML(lookPartsOf(r), { cls: 'vst-hero', imgCls: 'vh-body', alt: nm + ' 전신' }));
         heroEl.hidden = !hasCoHero;
       }
     } catch (e) { try { console.error('vstHero', e); } catch (_) {} }
@@ -220,13 +236,14 @@
       + (furnNames ? furnNames.split('|').map(function (x) { return '<span class="furn-chip">' + esc(x) + '</span>'; }).join('')
                    : (nm === lbName() ? furnBadges() : '<span class="furn-none">아직 구매한 가구가 없습니다</span>'))
       + '</b></div>'
-      + (crewNames ? '<div class="vst-cell main vst-crew"><span>👥 AI 팀원 구경 <i class="vst-go-i">🔍 칩을 누르면 상세</i></span><b>'
+      /* 📜 2026-12-01 #34892 — 팀원이 많아도 카드가 길어지지 않게 목록만 내부 세로 스크롤(.vst-crew-list) */
+      + (crewNames ? '<div class="vst-cell main vst-crew"><span>👥 AI 팀원 구경 <i class="vst-go-i">🔍 칩을 누르면 상세</i></span><b><span class="vst-crew-list">'
           + crewNames.split('|').map(function (x) {
               var av = crewFaceByName(crewKeyOfName(x), '') || '';
               return '<span class="furn-chip chip-zoom" data-ck5zoom="crew:' + escAttr(x) + '" role="button" tabindex="0" title="' + escAttr(x) + ' 사진 · 전문 기법 · 성향 · 레벨 · 일급 · 몸값 보기">'
                 + (av ? '<img class="chip-av" alt="" loading="lazy" src="' + av + '">' : '🤖') + ' ' + esc(x) + ' <i class="chip-z">🔍</i></span>';
             }).join(' ')
-          + '</b></div>' : '')
+          + '</span></b></div>' : '')
       + (pnlNote ? '<div class="vst-cell main vst-note"><span>📊 수익 구성 · 플레이</span><b>' + esc(pnlNote)
           + (playNote ? '<i>' + esc(playNote) + '</i>' : '') + '</b></div>' : '')
       + (typeof ck6EqCellHTML === 'function' ? ck6EqCellHTML(nm, r) : '')
@@ -591,6 +608,10 @@
     var hit = rankOf(nm), r = hit ? hit.r : (hqStaffOf(nm) ? hqStaffRow(hqStaffOf(nm)) : { name: nm, outfits_count: 0, look: '' });
     var look = lookPartsOf(r);
     var sexKey = look.sex;
+    /* 🧥 2026-12-01 #34687·#34696·#34703 — 옷장 주인(초코 등)의 성별·착장을 기억해 둔다.
+       예전에는 카드의 '착용해보기'가 상점 버튼(data-try → shopTry)까지 타서 **내 캐릭터**의
+       옷을 바꿔 버렸다(내 성별 m 으로 렌더 → 여성 옷장에서 남자옷이 보임). */
+    WRD_CTX = { nm: nm, look: { sex: sexKey, fit: look.fit, acc: look.acc, face: look.face }, try: '' };
     var t = document.getElementById('wrdTitle'), sub = document.getElementById('wrdSub');
     if (t) t.textContent = nm + ' 님의 옷장';
     if (sub) sub.textContent = '보유 의상 ' + hqNum(r.outfits_count) + '벌 · 게스트룸 오션뷰 단상';
@@ -604,6 +625,7 @@
       + '<div class="wrd-who"><b>' + esc(nm) + '</b><span>' + outfitLabel(outfitOf(look.fit), sexKey) + ' 착장</span></div>'
       + '<div class="wrd-k"><span>보유 의상</span><b>' + hqNum(r.outfits_count) + '벌</b></div>'
       + '<div class="wrd-k"><span>지금 입은 옷</span><b>' + outfitLabel(outfitOf(look.fit), sexKey) + '</b></div>'
+      + '<div class="wrd-k wrd-tryline" hidden><span>입어보는 중</span><b></b></div>'
       + '<p class="wrd-note">상대가 공개한 착장만 보입니다 · 상대 보유 목록 전체는 공개되지 않습니다.</p>'
       + '</div></div>'
       + '<div class="hq-sec">✨ 내가 없는 의상 <em>' + mineMissing.length + '벌 · 착용해보기 / 바로 구매</em></div>'
@@ -616,12 +638,42 @@
             + '<span class="shop-nm">' + o.em + ' ' + outfitLabel(o, sexKey) + '</span>'
             + '<span class="shop-tag">' + hqUSD(o.price) + '</span>'
             + '<span class="ck6-cha-b">✨ 매력 +' + hqNum(o.cha) + '</span>'
-            + '<button type="button" class="shop-b try" data-try="' + o.k + '">✨ 착용해보기</button>'
+            + '<button type="button" class="shop-b try" data-wrd-try="' + o.k + '" aria-pressed="false">✨ 입어보기</button>'
             + '<button type="button" class="shop-b buy" data-buy="' + o.k + '">🛍️ 나도 사기</button></div>';
         }).join('') + '</div>'
         : '<div class="gb-empty">이미 모든 의상을 보유하고 있습니다 👑</div>');
     m.classList.add('open');
     m.setAttribute('aria-hidden', 'false');
+  }
+  /* 🧥 옷장 '입어보기' — **옷장 주인의 성별·얼굴은 그대로** 두고 의상만 입혀 홀로그램에 보여 준다.
+     내 캐릭터(meModel)는 건드리지 않는다 — 구매(data-buy)를 누를 때만 내 옷이 된다. */
+  function wrdTryOn(k) {
+    var m = document.getElementById('wrdModal');
+    if (!m || !WRD_CTX) return;
+    var ctx = WRD_CTX, base = ctx.look;
+    var fit = (k && outfitOf(k)) ? k : '';
+    ctx.try = fit;
+    var look = { sex: base.sex, fit: fit || base.fit, acc: base.acc, face: base.face };
+    var host = m.querySelector('.wrd-holo');
+    if (host) {
+      host.innerHTML = holoBodyHTML(look, { tag: 'HOLO STAGE · ' + ctx.nm + (fit ? ' · ' + outfitLabel(outfitOf(fit), base.sex) + ' 미리보기' : '') });
+    }
+    var line = m.querySelector('.wrd-tryline');
+    if (line) {
+      if (fit) {
+        line.hidden = false;
+        var b = line.querySelector('b');
+        if (b) b.textContent = outfitLabel(outfitOf(fit), base.sex) + ' (내 캐릭터는 그대로)';
+      } else line.hidden = true;
+    }
+    Array.prototype.forEach.call(m.querySelectorAll('[data-wrd-try]'), function (btn) {
+      var on = btn.getAttribute('data-wrd-try') === fit;
+      btn.classList.toggle('on', !!on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    hqToast(fit
+      ? ('✨ ' + ctx.nm + ' 님의 ' + outfitLabel(outfitOf(fit), base.sex) + ' 착용 모습 — 상대 성별 그대로 미리보기 (내 캐릭터는 그대로입니다)')
+      : ('🧥 ' + ctx.nm + ' 님의 실제 착장으로 돌아왔습니다'), 'ok');
   }
 
   function crewGift(k) {
@@ -1594,6 +1646,10 @@ document.addEventListener('click', function (e) {
     if (go) { e.preventDefault(); if (scoutBlocked()) return; openScout(go.getAttribute('data-vst-scout')); return; }
     var gw = e.target.closest('[data-vst-ward]');
     if (gw) { e.preventDefault(); openWardrobe(gw.getAttribute('data-vst-ward')); return; }
+    var wt = e.target.closest('[data-wrd-try]');
+    if (wt) { e.preventDefault(); wrdTryOn(wt.getAttribute('data-wrd-try')); return; }
+    var wt0 = e.target.closest('[data-wrd-try-reset]');
+    if (wt0) { e.preventDefault(); wrdTryOn(''); return; }
     if (e.target.closest('[data-scout-close]')) {
       var sm = document.getElementById('scoutModal');
       if (sm) { sm.classList.remove('open'); sm.setAttribute('aria-hidden', 'true'); }
@@ -1605,6 +1661,8 @@ document.addEventListener('click', function (e) {
       return;
     }
   });
+  CHOKO_PINK = { full: 'assets/crew/choko-pink-full.webp?v=20261201a',
+                 thumb: 'assets/crew/choko-pink-thumb.webp?v=20261201a' };
   TALK_K = ''; TALK_RES = null; TALK_ACT = ''; TALK_NEGO = null;
   BOOKS = [
     { k: 'ma',       nm: '📘 이평선 정배열 교본',        price: 450, tag: '이평선 정배열' },

@@ -500,6 +500,12 @@ body:not(.mode3d) .chat{padding-bottom:14px}
 .vst-cell.vst-garage-none{grid-column:1 / -1; display:block; background:rgba(255,255,255,.03); border-style:dashed}
 .vst-cell.vst-garage-none b{display:block; white-space:normal; font-size:9.6px; color:#B9CDDF; line-height:1.6}
 .vst-garage-hint{display:block; margin-top:3px; font-style:normal; font-size:8.4px; color:#8FA6C0}
+/* 📜 2026-12-01 #34892 — AI 팀원 구경: 직원이 많아도 카드가 길어지지 않게 목록만 내부 세로 스크롤 */
+.vst-cell.vst-crew .vst-crew-list{display:flex; flex-wrap:wrap; align-items:center; gap:4px;
+  max-height:126px; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+  padding:1px 2px 1px 0; scrollbar-width:thin; scrollbar-color:rgba(146,190,255,.45) transparent}
+.vst-cell.vst-crew .vst-crew-list::-webkit-scrollbar{width:4px}
+.vst-cell.vst-crew .vst-crew-list::-webkit-scrollbar-thumb{background:rgba(146,190,255,.4); border-radius:99px}
 .vst-cell.vst-crew .furn-chip.chip-zoom{min-width:0; flex:1 1 auto; max-width:100%; white-space:normal; overflow-wrap:anywhere; word-break:keep-all}
 .vst-cell.vst-crew .furn-chip.chip-zoom > i.chip-z{flex:0 0 auto; margin-left:auto}
 .furn-none{font-size:8.5px; color:#8FA6C0}
