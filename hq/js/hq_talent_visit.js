@@ -254,6 +254,8 @@
       + (pnlNote ? '<div class="vst-cell main vst-note"><span>📊 수익 구성 · 플레이</span><b>' + esc(pnlNote)
           + (playNote ? '<i>' + esc(playNote) + '</i>' : '') + '</b></div>' : '')
       + (typeof ck6EqCellHTML === 'function' ? ck6EqCellHTML(nm, r) : '')
+      /* 🏛️ 2026-12-01 — 전용 회의실(_meet) 보유 시 🏛️ 회의실 구경 · 비서·고문 고용 시 각각 구경 (#34916·#34921·#35022) */
+      + (typeof visitRoomButtonsHTML === 'function' ? visitRoomButtonsHTML(nm, r) : '')
       + (typeof visitGarageHTML === 'function' ? visitGarageHTML(nm, r) : '')
       + (typeof visitSecAdvHTML === 'function' ? visitSecAdvHTML(nm, r) : '')
       + '<div class="vst-cell vst-loc"><span>📍 사무실 위치</span><b>' + esc(officeOf(onm).loc) + '</b>'
@@ -600,11 +602,11 @@
        서버(crew_stats._outfit)에 공개된 현재 착장이 1순위, 없으면 옛 방식(look 문자열)으로 폴백. */
     var o = (r && r.crew_stats && r.crew_stats._outfit) || null;
     if (o && o.fit) {
-      return { sex: o.sex === 'f' ? 'f' : 'm', fit: outfitOf(o.fit) ? o.fit : 'black',
+      return { sex: lookSexOf(o), fit: outfitOf(o.fit) ? o.fit : 'black',
                acc: ACC_ART[o.acc] ? o.acc : 'none', face: String(o.face || '1') };
     }
     var lk = String((r && r.look) || '');
-    var sex = lk.indexOf('gf-') === 0 ? 'f' : 'm';
+    var sex = lookSexOf({ look: lk });       /* gf- = 여 · gm- = 남 (#35064 — 내 성별로 덮지 않는다) */
     var fit = lk.replace(/^g[fm]-/, '') || 'black';
     if (!outfitOf(fit)) fit = 'black';
     return { sex: sex, fit: fit, acc: 'none', face: '1' };
@@ -614,7 +616,7 @@
     if (!m) return;
     var hit = rankOf(nm), r = hit ? hit.r : (hqStaffOf(nm) ? hqStaffRow(hqStaffOf(nm)) : { name: nm, outfits_count: 0, look: '' });
     var look = lookPartsOf(r);
-    var sexKey = look.sex;
+    var sexKey = lookSexOf(look);       /* 옷장 주인의 성별 그대로 (#34687 · #35064) */
     /* 🧥 2026-12-01 #34687·#34696·#34703 — 옷장 주인(초코 등)의 성별·착장을 기억해 둔다.
        예전에는 카드의 '착용해보기'가 상점 버튼(data-try → shopTry)까지 타서 **내 캐릭터**의
        옷을 바꿔 버렸다(내 성별 m 으로 렌더 → 여성 옷장에서 남자옷이 보임). */
@@ -635,9 +637,24 @@
       + '<div class="wrd-k wrd-tryline" hidden><span>입어보는 중</span><b></b></div>'
       + '<p class="wrd-note">상대가 공개한 착장만 보입니다 · 상대 보유 목록 전체는 공개되지 않습니다.</p>'
       + '</div></div>'
-      + '<div class="hq-sec">✨ 내가 없는 의상 <em>' + mineMissing.length + '벌 · 착용해보기 / 바로 구매</em></div>'
-      + (mineMissing.length ? '<div class="shop-grid wrd-grid">' + mineMissing.map(function (o) {
+      + '<div class="hq-sec">✨ 내가 없는 의상 <em>' + mineMissing.length + '벌 · 👨 남성용 · 👩 여성용 · 🤝 공용 · 착용해보기 / 바로 구매</em></div>'
+      + '<div class="wrd-grid-host" id="wrdGridHost"></div>';
+    paintWardGrid();
+    m.classList.add('open');
+    m.setAttribute('aria-hidden', 'false');
+  }
+  /* 🧥 옷장 의상 그리드 — 옷장 주인의 성별을 먼저(내 옷장이면 내 성별), 👨 · 👩 · 🤝 배지와 필터 탭
+     (2026-12-01 #35183·#35189·#35201). 필터를 눌러도 **옷장 주인의 성별은 그대로** 쓴다. */
+  function paintWardGrid() {
+    var host = document.getElementById('wrdGridHost');
+    if (!host || !WRD_CTX) return;
+    var sexKey = WRD_CTX.look.sex;
+    var mineMissing = OUTFITS.filter(function (o) { return !shopOwned(o.k); });
+    var list = (typeof sexFilterList === 'function') ? sexFilterList(mineMissing, 'ward-fit', sexKey) : mineMissing;
+    host.innerHTML = (typeof sexBarHTML === 'function' ? sexBarHTML('ward-fit', sexKey, mineMissing) : '')
+      + (list.length ? '<div class="shop-grid wrd-grid">' + list.map(function (o) {
           return '<div class="shop-c">'
+            + (typeof sexBadgeHTML === 'function' ? sexBadgeHTML(o) : '')
             + '<span class="shop-ph" data-fitzoom="' + o.k + ':' + sexKey + '" role="button" tabindex="0"'
             + ' aria-label="' + escAttr(outfitLabel(o, sexKey)) + ' 전신 크게 보기" title="전신 사진 크게 보기">'
             + '<img alt="" loading="lazy" src="' + (ASSETS[fullBodyKey({ sex: sexKey, fit: o.k })] || '') + '">'
@@ -648,9 +665,7 @@
             + '<button type="button" class="shop-b try" data-wrd-try="' + o.k + '" aria-pressed="false">✨ 입어보기</button>'
             + '<button type="button" class="shop-b buy" data-buy="' + o.k + '">🛍️ 나도 사기</button></div>';
         }).join('') + '</div>'
-        : '<div class="gb-empty">이미 모든 의상을 보유하고 있습니다 👑</div>');
-    m.classList.add('open');
-    m.setAttribute('aria-hidden', 'false');
+        : '<div class="gb-empty">' + (mineMissing.length ? '이 성별 필터에 맞는 의상이 없습니다 — 🧾 전체를 눌러 주세요' : '이미 모든 의상을 보유하고 있습니다 👑') + '</div>');
   }
   /* 🧥 옷장 '입어보기' — **옷장 주인의 성별·얼굴은 그대로** 두고 의상만 입혀 홀로그램에 보여 준다.
      내 캐릭터(meModel)는 건드리지 않는다 — 구매(data-buy)를 누를 때만 내 옷이 된다. */

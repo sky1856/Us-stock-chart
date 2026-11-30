@@ -161,8 +161,17 @@
      남: 블랙 수트 · 베이지 트렌치 · 턱시도 · 왕관 / 여: 블랙 수트 · 트렌치 · 버건디 이브닝 가운 · 왕관
      (나머지 10종은 색·격식이 가장 가까운 컷으로 붙인다 — 상점 카드 사진은 그대로 20종) */
     var FULL_BODY;
+  /* 👤 캐릭터 고유 성별의 **단일 기울** (#35064) — 착장에 성별이 있으면 그것, 없으면 착장 키·이미지로 판단.
+     내 캐릭터 성별(meModel.sex)을 남의 대표·팀원·비서·고문·게스트에게 덮어쓰지 않는다.
+     옷장 구경·입어보기·전신 컷·액세서리 착용이 모두 이 함수 하나를 본다. */
+  function lookSexOf(g, fit) {
+    if (g && (g.sex === 'f' || g.sex === 'm')) return g.sex;
+    if (g && g.img === 'guestF') return 'f';
+    var k = String(fit || (g && (g.fit || g.look)) || '');
+    return /^g?f[0-9]?-|^cf-/.test(k) ? 'f' : 'm';
+  }
   function fullBodyKey(g) {
-    var sex = (g && (g.sex === 'f' || g.img === 'guestF')) ? 'f' : 'm';
+    var sex = lookSexOf(g);
     var map = FULL_BODY[sex] || FULL_BODY.m;
     return map[(g && g.fit) || 'black'] || map.black;
   }
@@ -229,7 +238,7 @@
   function accWearHTML(g) {
     var k = String((g && g.acc) || 'none');
     if (!ACC_PHOTO[k]) return '';
-    var sx = (g && (g.sex === 'f' || g.img === 'guestF')) ? 'f' : 'm';
+    var sx = lookSexOf(g);
     var p = (WEAR_POS[sx] || WEAR_POS.m)[k];
     if (!p) return '';
     return '<img class="hs-wear wear-' + k + '" src="assets/items/' + ACC_PHOTO[k] + '-wear.webp" alt="" aria-hidden="true"'
@@ -1086,6 +1095,71 @@
   }
 
 
+  /* ══ 👨 남성용 · 👩 여성용 · 🤝 공용 — 아이템 성별 배지·필터 (2026-12-01 #35183·#35189·#35201) ══
+     · **모든 의상·액세서리·세트를 전부 보여 주고** 성별 배지로 구분한다.
+       배지는 그 아이템의 **대표 성별 컷**이다 — 의상 8종은 남녀 두 컷으로 렌더링되므로 구매·착용 제한은 없고,
+       입어보기는 언제나 **그 캐릭터의 성별 컷**으로 보여 준다(성별 덮어쓰기 금지 #35064).
+     · 정렬 = 보는 사람 성별 먼저(내 상점·내 옷장 = 내 캐릭터 · 남의 옷장 = 옷장 주인) → 🤝 공용 → 반대 성별.
+     · 필터 = 🧾 전체(기본) · 👨 남성 · 👩 여성 · 🤝 공용 (탭·카드 그리드가 390px 에서도 한 줄로 정렬). */
+  var SEX_FILTER = {};            /* { 'shop-buy-fit': 'all'|'m'|'f'|'u', 'ward-fit': … } */
+  var SEX_BARS = {};              /* 키 → 탭 요소(다시 그릴 때 중복 생성 방지) */
+  function itemSex(it) { var s = String((it && it.sex) || 'u'); return (s === 'm' || s === 'f') ? s : 'u'; }
+  function sexWord(s) { return s === 'm' ? '남성 컷' : (s === 'f' ? '여성 컷' : '공용'); }
+  function sexEm(s) { return s === 'm' ? '👨' : (s === 'f' ? '👩' : '🤝'); }
+  function sexBaseKey(base) { return base === 'f' ? 'f' : 'm'; }
+  function sexBadgeHTML(it, cls) {
+    var s = itemSex(it);
+    return '<span class="sex-badge ' + s + (cls ? ' ' + cls : '') + '" title="' + sexWord(s) + '" aria-label="' + sexWord(s) + '">'
+      + sexEm(s) + '<i>' + sexWord(s) + '</i></span>';
+  }
+  function sexRank(it, base) {
+    var s = itemSex(it), b = sexBaseKey(base);
+    return s === b ? 0 : (s === 'u' ? 1 : 2);
+  }
+  function sexFilterList(list, key, base) {
+    var k = String(SEX_FILTER[key] || 'all'), out = (list || []).slice();
+    if (k === 'm' || k === 'f' || k === 'u') out = out.filter(function (it) { return itemSex(it) === k; });
+    out.sort(function (a, b) {
+      var ra = sexRank(a, base), rb = sexRank(b, base);
+      if (ra !== rb) return ra - rb;
+      var pa = hqNum(a && a.price), pb = hqNum(b && b.price);
+      if (pa !== pb) return pa - pb;
+      return String((a && (a.label || a.nm)) || '').localeCompare(String((b && (b.label || b.nm)) || ''));
+    });
+    return out;
+  }
+  /* 탭 한 줄 — 전체 · 👨 남성 · 👩 여성 · 🤝 공용 (칸 수는 전부 보여 준다) */
+  function sexBarInnerHTML(key, base, list) {
+    var k = String(SEX_FILTER[key] || 'all');
+    var cnt = { all: (list || []).length, m: 0, f: 0, u: 0 };
+    (list || []).forEach(function (it) { cnt[itemSex(it)]++; });
+    var b = function (v, em, nm) {
+      return '<button type="button" class="sex-tab' + (k === v ? ' on' : '') + '" data-sexfilter="' + key + ':' + v + '"'
+        + (v !== 'all' && !cnt[v] ? ' disabled' : '') + ' aria-pressed="' + (k === v ? 'true' : 'false') + '">'
+        + em + '<b>' + nm + '</b><i>' + cnt[v] + '</i></button>';
+    };
+    return '<span class="sex-bar-h">' + (sexBaseKey(base) === 'f' ? '👩 여성' : '👨 남성') + ' 기준 정렬</span>'
+      + '<div class="sex-tabs" role="group" aria-label="성별 필터 — 전체 · 남성 · 여성 · 공용">'
+      + b('all', '🧾', '전체') + b('m', '👨', '남성') + b('f', '👩', '여성') + b('u', '🤝', '공용') + '</div>';
+  }
+  function sexBarHTML(key, base, list) {
+    return '<div class="sex-bar" data-sexbar="' + key + '">' + sexBarInnerHTML(key, base, list) + '</div>';
+  }
+  /* 그리드 바로 위에 탭을 붙인다(같은 탭을 다시 만들지 않는다) */
+  function paintSexBar(grid, key, base, list) {
+    if (!grid || !grid.parentNode) return;
+    var bar = SEX_BARS[key];
+    if (!bar || !bar.parentNode || bar.parentNode !== grid.parentNode || bar.nextElementSibling !== grid) {
+      bar = document.createElement('div');
+      bar.className = 'sex-bar';
+      bar.setAttribute('data-sexbar', key);
+      grid.parentNode.insertBefore(bar, grid);
+      SEX_BARS[key] = bar;
+    }
+    var html = sexBarInnerHTML(key, base, list);
+    if (bar.getAttribute('data-html') !== html) { bar.innerHTML = html; bar.setAttribute('data-html', html); }
+  }
+
 /* ── 이 구간의 실행문 — hq_boot.js 가 원본 순서대로 실행한다 ──────────────── */
 (window.__HQ_BOOT = window.__HQ_BOOT || []).push(function () {
   mode = '3d';
@@ -1141,37 +1215,37 @@
     '와, 실시간으로 이렇게 돌아가는군요. 신기합니다.'
   ];
   OUTFITS = [
-    { k: 'black',    em: '🕴️', label: '블랙 수트',        labelF: '블랙 수트',            price: 0,    cha: 1 },
-    { k: 'navy',     em: '👔', label: '네이비 수트',      labelF: '네이비 이브닝 수트',   price: 0,    cha: 1 },
-    { k: 'hood',     em: '🧢', label: '블랙 후드',        labelF: '블랙 후드',            price: 0,    cha: 0 },
-    { k: 'beige',    em: '🧥', label: '베이지 트렌치코트', labelF: '베이지 트렌치코트',   price: 360,  cha: 2 },
-    { k: 'tux',      em: '🎩', label: '블랙 턱시도',      labelF: '블랙 턱시도 수트',     price: 540, cha: 3 },
-    { k: 'burgundy', em: '🍷', label: '버건디 수트',      labelF: '버건디 이브닝 가운',   price: 680, cha: 3 },
-    { k: 'silver',   em: '🥈', label: '실버 쓰리피스',    labelF: '실버 이브닝 드레스',   price: 900, cha: 5 },
-    { k: 'gold',     em: '🥇', label: '골드 턱시도',      labelF: '골드 이브닝 가운',     price: 1100, cha: 6 }
+    { k: 'black',    em: '🕴️', label: '블랙 수트',        labelF: '블랙 수트',            price: 0,    cha: 1, sex: 'u' },
+    { k: 'navy',     em: '👔', label: '네이비 수트',      labelF: '네이비 이브닝 수트',   price: 0,    cha: 1, sex: 'u' },
+    { k: 'hood',     em: '🧢', label: '블랙 후드',        labelF: '블랙 후드',            price: 0,    cha: 0, sex: 'u' },
+    { k: 'beige',    em: '🧥', label: '베이지 트렌치코트', labelF: '베이지 트렌치코트',   price: 360,  cha: 2, sex: 'u' },
+    { k: 'tux',      em: '🎩', label: '블랙 턱시도',      labelF: '블랙 턱시도 수트',     price: 540, cha: 3, sex: 'm' },
+    { k: 'burgundy', em: '🍷', label: '버건디 수트',      labelF: '버건디 이브닝 가운',   price: 680, cha: 3, sex: 'f' },
+    { k: 'silver',   em: '🥈', label: '실버 쓰리피스',    labelF: '실버 이브닝 드레스',   price: 900, cha: 5, sex: 'f' },
+    { k: 'gold',     em: '🥇', label: '골드 턱시도',      labelF: '골드 이브닝 가운',     price: 1100, cha: 6, sex: 'f' }
   ];
   ACCS = [
-    { k: 'none',    em: '🚫', label: '액세서리 없음',      price: 0,    cha: 0 },
-    { k: 'glasses', em: '👓', label: '클래식 안경',        price: 140,  cha: 1 },
-    { k: 'sun',     em: '🕶️', label: '블랙 선글라스',      price: 140,  cha: 1 },
-    { k: 'goldrim', em: '👓', label: '금테 안경',          price: 230,  cha: 1 },
-    { k: 'headset', em: '🎧', label: '트레이더 헤드셋',    price: 360,  cha: 2 },
-    { k: 'aviator', em: '✈️', label: '에비에이터 선글라스', price: 400,  cha: 2 },
-    { k: 'tiara',   em: '💎', label: '실버 티아라',        price: 540, cha: 3 },
-    { k: 'crown',   em: '👑', label: '골드 황제 왕관',     price: 680, cha: 4 }
+    { k: 'none',    em: '🚫', label: '액세서리 없음',      price: 0,    cha: 0, sex: 'u' },
+    { k: 'glasses', em: '👓', label: '클래식 안경',        price: 140,  cha: 1, sex: 'u' },
+    { k: 'sun',     em: '🕶️', label: '블랙 선글라스',      price: 140,  cha: 1, sex: 'u' },
+    { k: 'goldrim', em: '👓', label: '금테 안경',          price: 230,  cha: 1, sex: 'u' },
+    { k: 'headset', em: '🎧', label: '트레이더 헤드셋',    price: 360,  cha: 2, sex: 'u' },
+    { k: 'aviator', em: '✈️', label: '에비에이터 선글라스', price: 400,  cha: 2, sex: 'u' },
+    { k: 'tiara',   em: '💎', label: '실버 티아라',        price: 540, cha: 3, sex: 'f' },
+    { k: 'crown',   em: '👑', label: '골드 황제 왕관',     price: 680, cha: 4, sex: 'u' }
   ];
   SETS = [
-    { k: 'trench',  em: '🧥', label: '월가 트렌치 세트',    fit: 'beige', accs: ['sun'],
+    { k: 'trench',  em: '🧥', label: '월가 트렌치 세트',    fit: 'beige', accs: ['sun'], sex: 'u',
       note: '베이지 트렌치코트 + 블랙 선글라스', price: 400, cha: 1 },
-    { k: 'gala',    em: '🎩', label: '블랙타이 갈라 세트',  fit: 'tux',   accs: ['goldrim'],
+    { k: 'gala',    em: '🎩', label: '블랙타이 갈라 세트',  fit: 'tux',   accs: ['goldrim'], sex: 'm',
       note: '블랙 턱시도 + 금테 안경', price: 610, cha: 2 },
-    { k: 'pilot',   em: '✈️', label: '탑건 파일럿 세트',    fit: 'navy',  accs: ['aviator'],
+    { k: 'pilot',   em: '✈️', label: '탑건 파일럿 세트',    fit: 'navy',  accs: ['aviator'], sex: 'u',
       note: '네이비 수트 + 에비에이터 선글라스', price: 320, cha: 1 },
-    { k: 'quant',   em: '📈', label: '퀀트 트레이더 세트',  fit: 'silver', accs: ['headset'],
+    { k: 'quant',   em: '📈', label: '퀀트 트레이더 세트',  fit: 'silver', accs: ['headset'], sex: 'f',
       note: '실버 쓰리피스 + 트레이더 헤드셋', price: 1000, cha: 2 },
-    { k: 'noble',   em: '💎', label: '실버 노블 세트',      fit: 'silver', accs: ['tiara'],
+    { k: 'noble',   em: '💎', label: '실버 노블 세트',      fit: 'silver', accs: ['tiara'], sex: 'f',
       note: '실버 이브닝 + 실버 티아라', price: 1150, cha: 3 },
-    { k: 'emperor', em: '👑', label: '퀀트 황제 풀세트',    fit: 'gold',  accs: ['crown', 'headset'],
+    { k: 'emperor', em: '👑', label: '퀀트 황제 풀세트',    fit: 'gold',  accs: ['crown', 'headset'], sex: 'f',
       note: '골드 턱시도·이브닝 가운 + 골드 황제 왕관 + 헤드셋', price: 1700, cha: 4 }
   ];
   LEGACY_LOOK = {

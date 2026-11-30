@@ -7,7 +7,7 @@
 <meta name="description" content="ChoKo QUANT 가상사옥 대회의실 임직원 단체 톡방 — 2026년 11월 28일 제1회 전 직원 전체 회의와 오늘의 작업 타임라인.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23081224'/%3E%3Cpath d='M17 21h17l-6 7H24l-2 4 2 4h4l6 7H17l-5-11z' fill='%23e9f2ff'/%3E%3Cpath d='M41 21h8l-9 22h-8z' fill='%23ff3b5c'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/hq_layout.css?v=20261201e">
-<link rel="stylesheet" href="css/hq_panels_shop.css?v=20261201">
+<link rel="stylesheet" href="css/hq_panels_shop.css?v=20261201h">
 <link rel="stylesheet" href="css/hq_room_head.css?v=20261201d">
 <link rel="stylesheet" href="css/hq_stage_seats.css?v=20261201">
 <link rel="stylesheet" href="css/hq_gameroom.css?v=20261201">
@@ -378,6 +378,7 @@
     <span class="ms-who" id="msWho" hidden><b id="msPlateNm"></b><i id="msPlateRl"></i><em id="msWhoLive">● 발언 중</em></span>
     <span class="ms-people" id="msPeople">👥 소집 0명</span>
     <span class="ms-hint" id="msHint">내가 고용한 팀원·비서·고문만 소집합니다 · 하루 유효 카드는 1장</span>
+    <span class="vr-note-badge vr-note-inline">🚪 <b>방문자 질문 3회 가능</b> · 내 회사는 무제한</span>
   </div>
   <div class="ms-lock" id="msLock">
     <div class="ms-lock-c">
@@ -680,7 +681,7 @@
 
       <!-- 📦 2026-12-01 회장님 지시(#33137) — 서적 보관함(구매한 경험치 책) -->
       <div class="hq-sec">📦 서적 보관함 <em>구매한 경험치 책 · 사용하기 → 내 캐릭터 또는 AI 팀원</em></div>
-      <div class="bookbag" data-bookbag></div>
+      <div class="bookbag" data-bookbag data-shop-pane="lib"></div>
 
       <div class="hq-sec">📖 게임 설명서 <em>처음 시작하는 분을 위한 7단계</em></div>
       <div class="gm" data-manual>
@@ -694,6 +695,10 @@
         <div class="gm-note-card" data-gm-lobby-note>🏛️ <b>본사 대회의실</b>은 모두의 광장입니다 — 본사 직원(수석 고문·QA·디자이너·개발팀장)과 게스트가 함께 묻고 답합니다.
         내가 고용한 팀원은 본사에서 부를 수 없고, 내 회의실에서는 본사 직원을 부를 수 없습니다.
         👀 다른 회사 구경(초대 링크)으로 온 손님은 <b>읽기만</b> 할 수 있고, 질문은 3개까지 — 공개 범위는 대표가 고릅니다.</div>
+        <div class="gm-note-card" data-gm-visit-note>🚪 <b>남의 회사 방문</b> — <b>🏢 회사방문</b>에서 다른 회사의 <b>🏛️ 회의실 · 💎 비서실 · 🧠 고문실</b>을 구경할 수 있습니다.
+        <b>남의 회사 방문 시 회의실·비서실·고문실 질문 3회 가능</b>(방문 1회 통합 3회 · 내 회사는 무제한)이고,
+        대표가 <b>⚫ 자리비움</b>이면 그 회사의 전담 비서·고문이 대신 답한 뒤 <b>✉️ 메일함</b>에 방문 보고가 남습니다.
+        대표가 <b>🟢 접속 중</b>이면 대표가 직접 답장하고, 내가 접속 중일 때 손님이 오면 <b>🚪 알림 [회의실 열기]</b>로 🏛️ 내 회의실에서 바로 답장합니다.</div>
 
         <div class="gm-step"><span class="gm-no">1</span><div>
           <b>① 초코퀀트 소속 사원으로 $10,000를 받고 시작합니다</b>
@@ -782,7 +787,7 @@
     <div class="hq-h">
       <span class="em" aria-hidden="true">🛍️</span>
       <b id="shopTitle">초코퀀트 상점</b>
-      <em>의상·액세서리·세트 · 사무실 · AI 팀원 · 교본 · 가구 · 선물 12종 · 비서 33명 · 고문 28명 · 비서몰 19종 · 대표/게스트 아이템</em>
+      <em>👔 대표몰(의상·액세서리·세트 · 대표 아이템) · 👗 비서몰 · 사무실 · AI 팀원 · 교본 · 가구 · 선물 12종 · 비서 33명 · 고문 28명 · 게스트 아이템</em>
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button>
     </div>
     <div class="hq-body">
@@ -795,16 +800,10 @@
            미창업 게스트가 상점에 들어오면 가장 먼저 회사명 입력 + 창업 버튼을 본다. -->
       <div class="company-box shop-co" data-company-box></div>
       <span class="shop-bd" data-wbreak></span>
-      <!-- 🗂️ P1 (2026-11-30) — 상점 카테고리 점프 탭: 21,000px(390) 단일 스크롤을 바로 건너뛴다 -->
-      <nav class="shop-cat" id="shopCat" aria-label="상점 카테고리 바로가기">
-        <button type="button" class="on" data-shop-jump="sh-fit" aria-pressed="true">👕 의상·액세서리</button>
-        <button type="button" data-shop-jump="sh-office" aria-pressed="false">🏛️ 사무실</button>
-        <button type="button" data-shop-jump="sh-crew" aria-pressed="false">👥 AI 팀원</button>
-        <button type="button" data-shop-jump="sh-book" aria-pressed="false">📘 교본·아이템</button>
-        <button type="button" data-shop-jump="sh-gift" aria-pressed="false">🎁 선물·가구</button>
-        <button type="button" data-shop-jump="sh-sec" aria-pressed="false">💼 비서·고문</button>
-        <button type="button" data-shop-jump="sh-mall" aria-pressed="false">🛍️ 비서몰·대표</button>
-      </nav>
+      <!-- 🗂️ 2026-12-01 #35248·#35257 — 상점 = 큰 탭 3개(패션 · 회사 · 아이템) + 안쪽 소탭.
+           가로 스크롤 없이 390px 에서도 세 탭이 한눈에 들어오고, 소탭 화면은 짧고 단정하다. -->
+      <nav class="shop-cat shop-views" id="shopCat" aria-label="상점 큰 탭 — 패션 · 회사 · 아이템"></nav>
+      <nav class="shop-sub" id="shopSub" aria-label="상점 소탭"></nav>
       <!-- 👕 2026-11-30 회장님 지시 — 의상·액세서리·세트 구역은 한 덩어리로 묶어,
            그 구역을 스크롤하는 동안만 HOLO FIT-ON 이 맨 위에 붙어 따라오게 한다(sticky). -->
       <div class="shop-fitwrap">
@@ -826,58 +825,58 @@
         </div>
       </div>
 
-      <div class="hq-sec" id="sh-fit">👕 의상 8종 <em>무료 3종 · 구매하면 바로 착용</em></div>
-      <div class="shop-grid" data-shop-mode="buy" data-shop-sec="fit" role="group" aria-label="🛍️ 초코퀀트 상점 — 의상 8종"></div>
+      <div class="hq-sec" id="sh-fit" data-shop-pane="ceo">👔 대표몰 · 의상 8종 <em>👨 남성 · 👩 여성 · 🤝 공용 배지/필터 · 무료 3종 · 구매하면 바로 착용(남녀 두 컷 모두 내 것)</em></div>
+      <div data-shop-pane="ceo" class="shop-grid" data-shop-mode="buy" data-shop-sec="fit" role="group" aria-label="🛍️ 초코퀀트 상점 — 의상 8종"></div>
 
-      <div class="hq-sec">🕶️ 액세서리 8종 <em>의상과 따로 골라 자유롭게 조합</em></div>
-      <div class="shop-grid acc-grid" data-shop-mode="buy" data-shop-sec="acc" role="group" aria-label="🛍️ 초코퀀트 상점 — 액세서리 8종"></div>
+      <div data-shop-pane="ceo" class="hq-sec">🕶️ 액세서리 8종 <em>👨 남성 · 👩 여성 · 🤝 공용 배지/필터 · 의상과 따로 골라 자유롭게 조합</em></div>
+      <div data-shop-pane="ceo" class="shop-grid acc-grid" data-shop-mode="buy" data-shop-sec="acc" role="group" aria-label="🛍️ 초코퀀트 상점 — 액세서리 8종"></div>
 
-      <div class="hq-sec">✨ 세트 상품 6종 <em>묶음 할인 · 세트로 한 번에 해금</em></div>
-      <div class="shop-grid set-grid" data-shop-mode="buy" data-shop-sec="set" role="group" aria-label="✨ 세트 상품 6종"></div>
+      <div data-shop-pane="ceo" class="hq-sec">✨ 세트 상품 6종 <em>👨 남성 · 👩 여성 · 🤝 공용 · 묶음 할인 · 세트로 한 번에 해금</em></div>
+      <div data-shop-pane="ceo" class="shop-grid set-grid" data-shop-mode="buy" data-shop-sec="set" role="group" aria-label="✨ 세트 상품 6종"></div>
       </div><!-- /shop-fitwrap -->
 
-      <div class="hq-sec" id="sh-office">🏛️ 사무실 업그레이드 <em>부산 랜드마크 · 카드마다 🗺️ 네이버 지도 · 💸 매각은 구매가 70%</em></div>
-      <div class="office-wrap"><div class="office-grid" data-office-grid></div></div>
-      <div class="sell-note">💸 <b>매각</b> — 유료 사무실은 구매가의 <b>70%</b>를 현금으로 회수합니다(🏚️ 문헌동 골목 소호실은 무료 창업 선물이라 매각 불가). 사무실을 팔면 그 사무실의 전용 회의실도 함께 70% 회수·정리됩니다. 회의실만 개별 매각해도 됩니다.</div>
-      <div class="hq-sec" id="meetShopSec">🏢 내 회의실 <em>사무실 1:1 전용 · 차액 업그레이드 · 소집은 min(사무실, 회의실)</em></div>
-      <div class="meet-wrap"><div class="meet-grid" data-meet-grid></div></div>
+      <div data-shop-pane="office" class="hq-sec" id="sh-office">🏛️ 사무실 업그레이드 <em>부산 랜드마크 · 카드마다 🗺️ 네이버 지도 · 💸 매각은 구매가 70%</em></div>
+      <div data-shop-pane="office" class="office-wrap"><div class="office-grid" data-office-grid></div></div>
+      <div data-shop-pane="office" class="sell-note">💸 <b>매각</b> — 유료 사무실은 구매가의 <b>70%</b>를 현금으로 회수합니다(🏚️ 문헌동 골목 소호실은 무료 창업 선물이라 매각 불가). 사무실을 팔면 그 사무실의 전용 회의실도 함께 70% 회수·정리됩니다. 회의실만 개별 매각해도 됩니다.</div>
+      <div data-shop-pane="meet" class="hq-sec" id="meetShopSec">🏢 내 회의실 <em>사무실 1:1 전용 · 이전 회의실은 70% 매각 · 소집은 min(사무실, 회의실)</em></div>
+      <div data-shop-pane="meet" class="meet-wrap"><div class="meet-grid" data-meet-grid></div></div>
 
-      <div class="hq-sec" id="sh-crew">👥 AI 팀원 채용 <em>회사 설립 후 · 사무실 정원만큼 · 매일 정산</em><span class="crew-capd" data-crew-cap></span></div>
-      <div class="crew-wrap"><div class="crew-guide" aria-label="사무실 등급별 최대 고용 정원"><b>🗺️ 사무실별 정원</b><span data-guide-office>—</span></div><div data-crew-list></div><div class="crew-hl" data-crew-hl-list></div></div>
+      <div data-shop-pane="staff" class="hq-sec" id="sh-crew">👥 AI 팀원 채용 <em>회사 설립 후 · 사무실 정원만큼 · 매일 정산</em><span class="crew-capd" data-crew-cap></span></div>
+      <div data-shop-pane="staff" class="crew-wrap"><div class="crew-guide" aria-label="사무실 등급별 최대 고용 정원"><b>🗺️ 사무실별 정원</b><span data-guide-office>—</span></div><div data-crew-list></div><div class="crew-hl" data-crew-hl-list></div></div>
 
-      <div class="hq-sec" id="sh-book">📘 기법 교본 <em>1권 = 1명 장착 · 팀원 1명당 최대 3개</em></div>
-      <div class="book-wrap" data-books></div>
+      <div data-shop-pane="lib" class="hq-sec" id="sh-book">📘 기법 교본 <em>1권 = 1명 장착 · 팀원 1명당 최대 3개</em></div>
+      <div data-shop-pane="lib" class="book-wrap" data-books></div>
 
-      <div class="hq-sec" id="sh-item">🎒 보조 아이템 10종 <em>1개 = 1명 장착 · 팀원 1명당 최대 3개 · 공격형 수익 / 방어형 손실 감면</em></div>
-      <div class="item-grid" data-items></div>
+      <div data-shop-pane="lib" class="hq-sec" id="sh-item">🎒 보조 아이템 10종 <em>1개 = 1명 장착 · 팀원 1명당 최대 3개 · 공격형 수익 / 방어형 손실 감면</em></div>
+      <div data-shop-pane="lib" class="item-grid" data-items></div>
 
-      <div class="hq-sec" id="sh-gift">🎁 선물 코너 12종 <em>취향에 맞으면 친분도·충성도 보너스 · PB ☕📚🌿</em></div>
-      <div class="gift-wrap" data-gift-shop></div>
+      <div data-shop-pane="gift" class="hq-sec" id="sh-gift">🎁 선물 코너 12종 <em>취향에 맞으면 친분도·충성도 보너스 · PB ☕📚🌿</em></div>
+      <div data-shop-pane="gift" class="gift-wrap" data-gift-shop></div>
 
-      <div class="hq-sec" id="sh-sec">💼 전담 AI 비서 33명 <em>B 6 · A 6 · S 12 · SS 6 · <b style="color:#FF8A8A">US 3</b> (B→A→S→SS→US 등급순) · 회사당 1명</em></div>
-      <div data-sec-shop></div>
+      <div data-shop-pane="staff" class="hq-sec" id="sh-sec">💼 전담 AI 비서 33명 <em>B 6 · A 6 · S 12 · SS 6 · <b style="color:#FF8A8A">US 3</b> (B→A→S→SS→US 등급순) · 회사당 1명</em></div>
+      <div data-shop-pane="staff" data-sec-shop></div>
 
-      <div class="hq-sec" id="sh-adv">🎯 최고경력 전략 고문 28명 <em>B 5 · A 5 · S 10 · SS 5 · <b style="color:#FF8A8A">US 3</b> (레전드 13명) · 고가 영입 · 사무실 정원별</em></div>
-      <div data-adv-shop></div>
+      <div data-shop-pane="staff" class="hq-sec" id="sh-adv">🎯 최고경력 전략 고문 28명 <em>B 5 · A 5 · S 10 · SS 5 · <b style="color:#FF8A8A">US 3</b> (레전드 13명) · 고가 영입 · 사무실 정원별</em></div>
+      <div data-shop-pane="staff" data-adv-shop></div>
 
-      <div class="hq-sec" id="sh-xp">📗 경험치 책 3종 <em>구매하면 📦 서적 보관함으로 · 원할 때 꺼내 내 캐릭터/AI 팀원에게 적립</em></div>
+      <div data-shop-pane="lib" class="hq-sec" id="sh-xp">📗 경험치 책 3종 <em>구매하면 📦 서적 보관함으로 · 원할 때 꺼내 내 캐릭터/AI 팀원에게 적립</em></div>
       <div class="bookbag" data-bookbag></div>
-      <div class="xp-grid" data-xpbooks></div>
+      <div data-shop-pane="lib" class="xp-grid" data-xpbooks></div>
 
-      <div class="hq-sec" id="sh-furn">🛋️ 인테리어 가구 <em>대표(창업)·관리자 모드만 · 보유 시 효과 적용</em><span class="furn-capd" data-furn-cap></span></div>
-      <div class="furn-wrap"><div class="furn-guide" aria-label="사무실 등급별 해금 가구와 효과"><b>🔓 해금 · 효과</b><span data-guide-furn>—</span></div>
+      <div data-shop-pane="furn" class="hq-sec" id="sh-furn">🛋️ 인테리어 가구 <em>대표(창업)·관리자 모드만 · 보유 시 효과 적용</em><span class="furn-capd" data-furn-cap></span></div>
+      <div data-shop-pane="furn" class="furn-wrap"><div class="furn-guide" aria-label="사무실 등급별 해금 가구와 효과"><b>🔓 해금 · 효과</b><span data-guide-furn>—</span></div>
         <div class="furn-zone-h">🏢 사무실용 <em>팀원 수익·충성 버프</em></div><div data-furn></div>
         <div class="furn-zone-h">💼 비서실용 <em>비서 친분도 보너스</em></div><div data-furn-zone="sec" class="furn-grid"></div>
         <div class="furn-zone-h">🎯 전략실용 <em>고문 수익 버프</em></div><div data-furn-zone="adv" class="furn-grid"></div></div>
 
-      <div class="hq-sec" id="sh-mall">🛍️ 비서 전용 몰 <em>정장 · 원피스 · 시계 · 가방 · 소품 19종(여성 신상 5종 포함) — 착용하면 스타일 배지 + 수익 버프 · ✨ 착용해보기</em></div>
-      <div data-ck5-shop="mall"></div>
+      <div data-shop-pane="mall" class="hq-sec" id="sh-mall">👗 비서몰 <em>전담 비서 전용 의상·소품 19종 — 대표(내 캐릭터) 옷이 아닙니다 · 착용하면 스타일 배지 + 수익 버프</em></div>
+      <div data-shop-pane="mall" data-ck5-shop="mall"></div>
 
-      <div class="hq-sec" id="sh-ceo">👑 대표 전용 아이템 <em>하이엔드 시계 · 비스포크 수트 · 전용 집무실 — 대표 이상만 구매·장착</em></div>
-      <div data-ck5-shop="ceo"></div>
+      <div data-shop-pane="ceo" class="hq-sec" id="sh-ceo">👔 대표몰 · 대표 전용 아이템 <em>하이엔드 시계 · 비스포크 수트 · 전용 집무실 — 대표 이상만 구매·장착 (의상·액세서리는 위 👔 대표몰)</em></div>
+      <div data-shop-pane="ceo" data-ck5-shop="ceo"></div>
 
-      <div class="hq-sec" id="sh-guest">🧳 게스트용 개인 아이템 <em>사원 ~ 부사장 직급별 착용·소지 아이템</em></div>
-      <div data-ck5-shop="guest"></div>
+      <div data-shop-pane="lib" class="hq-sec" id="sh-guest">🧳 게스트용 개인 아이템 <em>사원 ~ 부사장 직급별 착용·소지 아이템</em></div>
+      <div data-shop-pane="lib" data-ck5-shop="guest"></div>
 
       <div class="shop-req"><div class="shop-req-h">✨ 상점 신상 의상·아이템 요청하기</div><div class="shop-req-row"><input id="sreq" type="text" maxlength="120" autocomplete="off" placeholder="예: 민트색 트렌치코트 · 안경 없는 캐주얼 버전"><button type="button" class="shop-req-b" data-req="sreq">등록</button></div></div>
     </div>
@@ -910,7 +909,7 @@
 
       <div class="mt-lockbox" id="mtLockBox" hidden>
         <b>🏢 아직 내 회의실이 없습니다.</b><br>
-        창업한 대표만 회의실을 열 수 있습니다. 🛍️ 상점에서 문현 소호 회의실($2,500)부터 차액으로 올릴 수 있습니다.<br>
+        창업한 대표만 회의실을 열 수 있습니다. 🛍️ 상점에서 <b>내 사무실과 짝지어진 회의실</b>(예: 문현 소호 회의실 $2,500)만 살 수 있고, 사무실을 옮기면 이전 회의실은 💸 매각(70% 회수) 후 새 회의실을 정가로 삽니다.<br>
         <button type="button" data-room-open="shop">🛍️ 상점 · 내 회의실 보기</button>
       </div>
 
@@ -965,7 +964,7 @@
 
       <div class="mt-sec">🧪 AI 대표 시뮬레이션 <em>창업 AI가 C→B→A→S 구매·회의·카드 고정까지 직접 사용해 봅니다</em>
         <span class="mt-side"><button type="button" id="mtSimBtn">▶ 40일 시뮬 실행</button></span></div>
-      <div class="mt-sim" id="mtSimOut">아직 실행 전 — 시뮬레이션은 실제 회의실 규칙(차액·정원·카드 1장·손절 고정)을 그대로 씁니다. 내 지갑·회의록은 건드리지 않습니다.</div>
+      <div class="mt-sim" id="mtSimOut">아직 실행 전 — 시뮬레이션은 실제 회의실 규칙(사무실 1:1·정원·카드 1장·손절 고정)을 그대로 씁니다. 내 지갑·회의록은 건드리지 않습니다.</div>
 
       <div class="mt-sec">👀 게스트 참관 · 방명록 <em>기본 비공개 · 대표가 켜야 참관</em></div>
       <div class="mt-pub" id="mtPub">
@@ -1206,19 +1205,19 @@
 <script src="js/hq_identity.js?v=20261201"></script>
 <script src="js/hq_chat.js?v=20261201"></script>
 <script src="js/hq_chat_ai.js?v=20261201"></script>
-<script src="js/hq_look_shop.js?v=20261201b"></script>
-<script src="js/hq_admin_wallet.js?v=20261201b"></script>
+<script src="js/hq_look_shop.js?v=20261201g"></script>
+<script src="js/hq_admin_wallet.js?v=20261201j"></script>
 <script src="js/hq_crew.js?v=20261201"></script>
 <script src="js/hq_bank_office.js?v=20261201"></script>
 <script src="js/hq_race_sim.js?v=20261201f"></script>
-<script src="js/hq_talent_visit.js?v=20261201g"></script>
+<script src="js/hq_talent_visit.js?v=20261201i"></script>
 <script src="js/hq_guest_lobby.js?v=20261201"></script>
-<script src="js/hq_stage_screen.js?v=20261201d"></script>
+<script src="js/hq_stage_screen.js?v=20261201e"></script>
 <script src="js/hq_staff_shop.js?v=20261201"></script>
 <script src="js/hq_quest_ui.js?v=20261201d"></script>
 <script src="js/hq_gameroom_motors.js?v=20261201"></script>
-<script src="js/hq_items_hall.js?v=20261201e"></script>
-<script src="js/hq_meetroom.js?v=20261201d"></script><script src="js/hq_mail.js?v=20261201"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_items_hall.js?v=20261201f"></script>
+<script src="js/hq_meetroom.js?v=20261201e"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261201b"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">
@@ -1326,6 +1325,30 @@
       <button class="hq-x" type="button" data-wrd-close="1" aria-label="닫기">✕</button></div>
     <div class="hq-body" id="wrdBody"></div>
   </div>
+</div>
+
+<!-- ── 🏛️ 타사 회의실 · 💎 비서실 · 🧠 고문실 구경 (회사방문 → 구경 버튼) ── -->
+<div class="hqm vr" id="vrModal" aria-hidden="true">
+  <div class="hqsheet lg vr-s" role="dialog" aria-modal="true" aria-labelledby="vrTitle">
+    <div class="hq-h">
+      <span class="em" aria-hidden="true">🏛️</span>
+      <b id="vrTitle">회의실 구경</b>
+      <em id="vrSub">—</em>
+      <div class="vr-tabs" id="vrTabs" role="tablist" aria-label="구경할 방 — 회의실 · 비서실 · 고문실"></div>
+      <button class="hq-x" type="button" data-vr-close="1" aria-label="닫기 — 회사방문으로 돌아가기">✕</button>
+    </div>
+    <div class="hq-body vr-body" id="vrBody"></div>
+  </div>
+</div>
+
+<!-- ── 🚪 방문 손님 알림 (대표 화면 상단) · ⚫ 자리비움 회사는 메일함으로 방문 보고 ── -->
+<div id="vrPing" role="status" aria-live="polite" hidden></div>
+
+<!-- ── 🚪 대표 답장 데스크 — [회의실 열기] 뒤 손님 질문에 바로 답장 ── -->
+<div id="vrDesk" hidden>
+  <div class="vrd-h"><button type="button" data-vr-desk-close="1" aria-label="닫기">✕</button>
+    <b>🚪 방문 손님</b><em id="vrDeskCnt">0건</em></div>
+  <div class="vrd-list" id="vrDeskList"></div>
 </div>
 
 
@@ -1522,6 +1545,7 @@
       <b id="secTitle">비서실</b><em id="secSub">전담 AI 비서 · 1:1</em>
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button></div>
     <div class="hq-body">
+      <div class="vr-note-badge">🚪 <b>방문자 질문 3회 가능</b> — 다른 회사 대표·게스트가 우리 비서실·회의실·고문실을 구경하며 남길 수 있는 질문입니다(방문 1회 통합 3회 · 내 회사는 무제한).</div>
       <div data-sec-room></div>
     </div>
   </div>
@@ -1534,6 +1558,7 @@
       <b id="advTitle">전략실</b><em id="advSub">전략 고문 · 자문 · 인사</em>
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button></div>
     <div class="hq-body">
+      <div class="vr-note-badge">🚪 <b>방문자 질문 3회 가능</b> — 다른 회사 대표·게스트가 우리 비서실·회의실·고문실을 구경하며 남길 수 있는 질문입니다(방문 1회 통합 3회 · 내 회사는 무제한).</div>
       <div data-adv-room></div>
     </div>
   </div>
@@ -1578,6 +1603,8 @@
 <link rel="stylesheet" href="css/hq_meetroom.css?v=20261201d">
 
 <link rel="stylesheet" href="css/hq_mail.css?v=20261201">
+
+<link rel="stylesheet" href="css/hq_visit_room.css?v=20261201c">
 
 <!-- ── 🏎️ 초코퀀트 모터스 (전시장 · 시승 · 옵션 · 오토론 · 보험) ───────────── -->
 <div class="hqm" id="motorsModal" aria-hidden="true">

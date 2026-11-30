@@ -1,0 +1,183 @@
+/* ChoKo QUANT 가상사옥 — hq_visit_room.css
+   🏛️ 타사 회의실 · 💎 비서실 · 🧠 고문실 구경 + 방문 질문 3회 (2026-12-01)
+   · 무대는 **뒤 줄(대표·비서·고문·팀원)** 과 **앞 줄(방문객 홀로그램)** 두 줄로 나뉜다.
+     두 줄은 flex column 의 형제라 서로 겹치지 않고, 한 줄 안의 칸도 flex 로 폭을 나눠 갖는다
+     → 캐릭터·명패가 0px 도 겹치지 않는다(QA bbox 검증).
+   · 캐릭터 그림·명패는 비서실·전략실과 같은 공통 클래스(.ct-slot·.ct-fig·.ct-plate)를 그대로 쓴다. */
+
+/* ── 회사방문 창 안의 구경 버튼 ─────────────────────────────────────────── */
+.vr-cell .vr-btns{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.vr-go{border:1px solid rgba(146,190,255,.45);border-radius:10px;padding:5px 10px;font-size:10.5px;font-weight:800;
+  color:#06131F;background:linear-gradient(180deg,#B8E0FF,#6FB2EA);cursor:pointer;white-space:nowrap}
+.vr-go:hover{filter:brightness(1.06)}
+.vr-go:active{transform:translateY(1px)}
+.vr-lock{display:inline-flex;align-items:center;gap:3px;border-radius:10px;padding:4px 8px;font-size:10px;font-weight:700;
+  color:#7E94A8;background:rgba(18,32,50,.8);border:1px dashed rgba(146,190,255,.22);cursor:default}
+.ck6-vh-vr{border:1px solid rgba(146,190,255,.35);border-radius:8px;padding:3px 7px;margin-left:4px;font-size:9.5px;
+  font-weight:800;color:#DCEEFF;background:rgba(20,38,60,.9);cursor:pointer;white-space:nowrap}
+.ck6-vh-vr:hover{border-color:rgba(184,224,255,.75);color:#fff}
+/* 회의실·비서실·고문실 화면 안의 작은 안내 배지 (#35041·#35049) */
+.vr-note-badge{display:flex;align-items:center;gap:6px;margin:0 0 8px;padding:5px 9px;border-radius:9px;
+  font-size:10px;font-weight:700;color:#BFD8EE;background:rgba(16,32,52,.72);border:1px solid rgba(146,190,255,.22)}
+.vr-note-badge b{color:#FFE9BE}
+
+/* ── 구경 창 ─────────────────────────────────────────────────────────────── */
+#vrModal .vr-s{width:min(880px,100%)}
+#vrModal .vr-tabs{display:flex;gap:4px;margin-left:auto;margin-right:6px;flex-wrap:nowrap}
+#vrModal .vr-tabs button{border:1px solid rgba(146,190,255,.34);background:rgba(14,28,46,.9);color:#BBD6EC;
+  border-radius:999px;padding:4px 9px;font-size:10px;font-weight:800;cursor:pointer;white-space:nowrap}
+#vrModal .vr-tabs button.on{background:linear-gradient(180deg,#9FD3FF,#5EA8E8);color:#06131F;border-color:transparent}
+#vrModal .vr-tabs button[disabled]{opacity:.38;cursor:not-allowed}
+#vrModal .vr-body{padding:10px 12px 14px}
+
+.vr-stage{position:relative;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;
+  height:346px;padding:36px 8px 8px;border-radius:16px;overflow:hidden;background:#08111f;
+  border:1px solid rgba(146,190,255,.22);box-shadow:inset 0 0 60px -30px #000}
+.vr-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 45%;z-index:0}
+.vr-veil{position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:linear-gradient(180deg,rgba(4,10,18,.42),rgba(4,10,18,.06) 42%,rgba(3,8,15,.9) 96%)}
+.vr-cap{position:absolute;left:10px;top:8px;z-index:3;font-size:10px;font-weight:800;color:#EAF6FF;
+  padding:3px 9px;border-radius:999px;background:rgba(6,14,26,.78);border:1px solid rgba(150,200,255,.3);
+  max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vr-badge{position:absolute;right:10px;top:8px;z-index:3;font-size:9.5px;font-weight:800;color:#FFE9BE;
+  padding:3px 9px;border-radius:999px;background:rgba(46,34,10,.86);border:1px solid rgba(246,205,122,.45);white-space:nowrap}
+
+/* 뒤 줄 — 대표 · 비서 · 고문 · 팀원 */
+.vr-back{position:relative;z-index:2;height:58%;display:flex;align-items:flex-end;justify-content:center;gap:2px}
+.vr-back .ct-slot{flex:1 1 0;min-width:0;max-width:23%;height:100%}
+.vr-back .ct-plate{max-width:100%}
+.vr-back .ct-plate b{max-width:76px}
+/* 앞 줄 — 방문객 홀로그램(빈 앞자리). 뒤 줄과 형제 칸이라 절대 겹치지 않는다. */
+.vr-front{position:relative;z-index:3;height:40%;display:flex;align-items:flex-end;justify-content:flex-start;padding-left:5%}
+.vr-front .ct-slot{flex:0 0 26%;max-width:152px;height:100%}
+.vr-front .ct-body{filter:drop-shadow(0 8px 18px rgba(0,0,0,.6)) drop-shadow(0 0 14px rgba(120,210,255,.55)) brightness(1.04)}
+.vr-front .ct-plate{border-color:rgba(120,210,255,.6);background:linear-gradient(180deg,rgba(10,34,54,.94),rgba(4,14,24,.96))}
+.vr-front .ct-plate b{color:#CBEFFF}
+/* ⚫ 자리비움 — 대표 자리는 비어 있다 */
+.vr-empty .ct-figwrap{align-items:center}
+.vr-chair{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  padding:10px 12px;border-radius:14px;border:1px dashed rgba(150,200,255,.42);
+  background:rgba(8,18,32,.55);color:#9FC2DC}
+.vr-chair i{font-style:normal;font-size:26px;line-height:1;opacity:.85}
+.vr-chair b{font-size:9.5px;font-weight:900;color:#C4D8EA;white-space:nowrap}
+.vr-more .ct-figwrap{align-items:flex-end;justify-content:center}
+.vr-morechip{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px 10px;
+  border-radius:12px;border:1px solid rgba(150,200,255,.3);background:rgba(10,24,40,.8);color:#CBE6FF}
+.vr-morechip b{font-size:14px;font-weight:900}
+.vr-morechip i{font-style:normal;font-size:9px;color:#9FC2DC}
+
+/* ── 회사 정보 · 접속 상태 ─────────────────────────────────────────────── */
+.vr-info{margin-top:8px;border-radius:12px;padding:8px 10px;background:rgba(12,24,40,.72);border:1px solid rgba(146,190,255,.2)}
+.vr-status{font-size:10.5px;line-height:1.5;color:#C9DFF2;padding:5px 8px;border-radius:9px;margin-bottom:6px;
+  background:rgba(8,18,32,.7);border:1px solid rgba(146,190,255,.18)}
+.vr-status.on{border-color:rgba(102,255,178,.5);background:linear-gradient(180deg,rgba(10,44,32,.8),rgba(6,24,18,.8));color:#D6FFEC}
+.vr-status.off{border-color:rgba(150,170,190,.35);background:linear-gradient(180deg,rgba(24,30,40,.85),rgba(12,16,24,.85));color:#C2D0DC}
+.vr-status b{color:#fff}
+.vr-rows{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:10px;color:#9FC2DC}
+.vr-rows b{color:#EAF6FF;font-weight:800}
+.vr-staff{display:flex;flex-direction:column;gap:2px;margin-top:5px;font-size:10px;color:#B9D2E6}
+.vr-left{margin-top:5px;font-size:10px;color:#FFE0A8}
+.vr-left b{color:#FFD28A}
+.vr-none{margin-bottom:8px;padding:8px 10px;border-radius:10px;font-size:10.5px;color:#C9DFF2;
+  background:rgba(20,32,48,.8);border:1px solid rgba(146,190,255,.2)}
+
+/* ── 질문 · 답변 ─────────────────────────────────────────────────────────── */
+.vr-qa{margin-top:10px;border-radius:12px;padding:8px 10px 4px;background:rgba(10,20,34,.72);border:1px solid rgba(146,190,255,.2)}
+.vr-qa-h{display:flex;align-items:center;gap:7px;font-size:11px;color:#EAF6FF}
+.vr-qa-h b{font-weight:900}
+.vr-qleft{margin-left:auto;font-size:10px;font-weight:800;color:#BFE6FF}
+.vr-qleft.zero{color:#FFB4B4}
+.vr-badge2{font-size:9px;font-weight:800;color:#FFE9BE;padding:2px 7px;border-radius:999px;
+  background:rgba(46,34,10,.8);border:1px solid rgba(246,205,122,.4);white-space:nowrap}
+.vr-log{max-height:196px;overflow-y:auto;margin:6px 0 4px;display:flex;flex-direction:column;gap:6px;
+  -webkit-overflow-scrolling:touch}
+.vr-log-empty{padding:10px;font-size:10px;color:#93AEC4;text-align:center}
+.vr-msg{padding:6px 8px;border-radius:10px;background:rgba(14,28,46,.9);border:1px solid rgba(146,190,255,.16)}
+.vr-msg.mine{border-color:rgba(184,224,255,.34)}
+.vr-q{display:flex;align-items:center;gap:6px;font-size:9.5px;color:#9FC2DC}
+.vr-q b{color:#DCEEFF;font-weight:800}
+.vr-qt{font-size:11px;color:#EAF6FF;line-height:1.45;margin-top:2px;word-break:break-word}
+.vr-a{margin-top:5px;padding:6px 8px;border-radius:9px;font-size:10.5px;line-height:1.5;color:#CFE9DA;
+  background:rgba(10,40,30,.65);border:1px solid rgba(102,255,178,.22);word-break:break-word}
+.vr-a b{display:block;font-size:9.5px;color:#8CF0C0;margin-bottom:2px;font-weight:800}
+.vr-a.wait{color:#BFD8EE;background:rgba(16,32,52,.7);border-color:rgba(146,190,255,.24);display:flex;align-items:center;gap:6px}
+.vr-ask{display:flex;gap:6px;padding:4px 0 6px}
+.vr-ask input{flex:1 1 auto;min-width:0;border:1px solid rgba(146,190,255,.3);border-radius:10px;padding:8px 10px;
+  font-size:11px;color:#EAF6FF;background:rgba(6,14,26,.9);outline:none}
+.vr-ask input:focus{border-color:rgba(184,224,255,.7)}
+.vr-ask button{flex:0 0 auto;border:none;border-radius:10px;padding:8px 14px;font-size:11px;font-weight:900;
+  color:#06131F;background:linear-gradient(180deg,#B8E0FF,#6FB2EA);cursor:pointer}
+.vr-ask button[disabled]{background:#33475C;color:#7E94A8;cursor:not-allowed}
+.vr-foot{margin:2px 0 4px;font-size:9px;line-height:1.5;color:#8FA6C0}
+.vr-foot b{color:#CBE6FF}
+
+/* ── 대표 알림 — 🚪 방문했습니다 [회의실 열기] ─────────────────────────── */
+#vrPing{position:fixed;left:50%;top:12px;transform:translate(-50%,-14px);z-index:140;display:none;
+  align-items:center;gap:8px;padding:8px 10px;border-radius:12px;max-width:min(560px,94vw);
+  background:linear-gradient(180deg,rgba(24,44,70,.98),rgba(10,20,34,.98));
+  border:1px solid rgba(184,224,255,.55);box-shadow:0 18px 40px -22px #000;opacity:0;transition:opacity .24s, transform .24s}
+#vrPing.on{display:flex;opacity:1;transform:translate(-50%,0)}
+#vrPing b{font-size:11px;color:#EAF6FF;white-space:nowrap}
+#vrPing em{font-style:normal;font-size:10px;color:#9FC2DC;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:38vw}
+#vrPing button{border:none;border-radius:9px;padding:5px 10px;font-size:10px;font-weight:900;color:#06131F;
+  background:linear-gradient(180deg,#B8E0FF,#6FB2EA);cursor:pointer;white-space:nowrap}
+#vrPing .vr-ping-x{background:transparent;color:#9FC2DC;font-size:11px;padding:2px 4px}
+
+/* ── 대표 답장 데스크 ──────────────────────────────────────────────────── */
+#vrDesk{position:fixed;right:10px;bottom:10px;z-index:138;width:min(360px,94vw);max-height:70vh;
+  display:flex;flex-direction:column;border-radius:14px;overflow:hidden;
+  background:linear-gradient(180deg,rgba(16,32,54,.99),rgba(7,15,27,.99));
+  border:1px solid rgba(146,190,255,.34);box-shadow:0 28px 60px -30px #000}
+#vrDesk[hidden]{display:none}
+.vrd-h{display:flex;align-items:center;gap:6px;padding:9px 11px;border-bottom:1px solid rgba(146,190,255,.18);
+  background:linear-gradient(180deg,rgba(26,48,78,.7),rgba(12,24,42,.3));font-size:11px;color:#EAF6FF}
+.vrd-h b{font-weight:900}
+.vrd-h em{font-style:normal;margin-left:auto;font-size:10px;color:#BFE6FF}
+.vrd-h button{border:none;background:transparent;color:#9FC2DC;font-size:12px;cursor:pointer;padding:0 3px}
+.vrd-list{overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:6px}
+.vrd-empty{padding:14px 8px;font-size:10px;color:#93AEC4;text-align:center}
+.vrd-i{padding:7px 8px;border-radius:10px;background:rgba(14,28,46,.9);border:1px solid rgba(146,190,255,.18)}
+.vrd-i.done{border-color:rgba(102,255,178,.3)}
+.vrd-top{display:flex;align-items:center;gap:6px;font-size:10px;color:#DCEEFF}
+.vrd-top span{color:#93AEC4}
+.vrd-top i{font-style:normal;margin-left:auto;font-size:9px;color:#8CF0C0}
+.vrd-q{font-size:10.5px;color:#EAF6FF;margin-top:3px;line-height:1.45;word-break:break-word}
+.vrd-a{margin-top:4px;font-size:10px;color:#CFE9DA}
+.vrd-a b{display:block;font-size:9px;color:#8CF0C0}
+.vrd-form{display:flex;gap:5px;margin-top:6px}
+.vrd-form input{flex:1 1 auto;min-width:0;border:1px solid rgba(146,190,255,.3);border-radius:8px;padding:6px 8px;
+  font-size:10.5px;color:#EAF6FF;background:rgba(6,14,26,.9);outline:none}
+.vrd-form button{flex:0 0 auto;border:none;border-radius:8px;padding:6px 10px;font-size:10px;font-weight:900;
+  color:#06131F;background:linear-gradient(180deg,#B8E0FF,#6FB2EA);cursor:pointer}
+
+/* ── 좁은 화면 (390px) ─────────────────────────────────────────────────── */
+@media (max-width:760px){
+  /* 헤더 — 좁은 화면은 부제를 숨기고 탭을 아랫줄로 내려 ✕ 가 밀려나지 않게 */
+  #vrModal .hq-h{flex-wrap:wrap;row-gap:6px}
+  #vrModal #vrSub{display:none}
+  #vrModal .vr-tabs{order:9;width:100%;margin:0;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  #vrModal .vr-tabs button{flex:1 0 auto;text-align:center}
+  #vrModal .vr-tabs button{padding:3px 7px;font-size:9.5px}
+  .vr-stage{height:252px;padding:30px 6px 6px}
+  .vr-cap{font-size:9px;left:7px;top:6px;max-width:56%}
+  .vr-badge{font-size:8.5px;right:7px;top:6px;padding:2px 7px}
+  .vr-back .ct-plate b{max-width:78px;font-size:8.2px}
+  .vr-back .ct-plate i{display:none}          /* 좁은 화면은 이름만 — 호칭은 아래 정보 카드에 있다 */
+  .vr-back .ct-plate{padding:2px 6px}
+  .vr-front .ct-slot{flex:0 0 36%;max-width:132px}
+  .vr-front .ct-plate i{display:none}
+  .vr-front .ct-plate b{max-width:100%;font-size:9px}
+  .vr-chair i{font-size:20px}
+  .vr-chair b{font-size:8.5px}
+  .vr-chair{padding:7px 8px}
+  .vr-rows{font-size:9.5px}
+  .vr-status{font-size:10px}
+  .vr-log{max-height:170px}
+  .vr-qt{font-size:10.5px}
+  .vr-a{font-size:10px}
+  .vr-ask input{font-size:11px;padding:7px 9px}
+  #vrPing{gap:6px;padding:7px 8px}
+  #vrPing b{font-size:10px;max-width:44vw;overflow:hidden;text-overflow:ellipsis}
+  #vrPing em{display:none}
+  #vrDesk{right:6px;left:6px;bottom:6px;width:auto;max-height:62vh}
+}

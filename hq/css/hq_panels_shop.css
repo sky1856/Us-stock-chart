@@ -963,3 +963,51 @@ body.side-open .side-head{display:flex}
 .stage-foot b{color:#A9C6E2; font-weight:600}
 .stage-hint{position:absolute; z-index:4; right:14px; top:16px; pointer-events:none;
   font-size:10px; color:#9FBAD6; background:rgba(6,16,30,.55); border:1px solid rgba(146,190,255,.18); border-radius:999px; padding:5px 12px; backdrop-filter:blur(6px); white-space:nowrap}
+
+/* ── 👨 남성용 · 👩 여성용 · 🤝 공용 — 아이템 성별 배지 · 필터 (2026-12-01 #35183·#35189·#35201) ──
+   · 상점(의상·액세서리·세트)과 옷장(내 옷장·남의 옷장 구경)이 같은 탭·배지를 쓴다.
+   · 정렬 = 보는 사람(내 상점은 내 캐릭터, 남의 옷장은 옷장 주인) 성별 → 🤝 공용 → 반대 성별.
+   · 390px 에서도 탭 4칸·카드 그리드가 한 줄로 반듯하게 떨어진다. */
+.sex-bar{display:flex; align-items:center; gap:6px; margin:0 0 6px; min-width:0; flex-wrap:nowrap}
+.sex-bar-h{flex:0 0 auto; font-size:9px; font-weight:800; color:#9FC2DC; white-space:nowrap}
+.sex-tabs{display:flex; gap:4px; flex:1 1 auto; min-width:0}
+.sex-tab{flex:1 1 0; min-width:0; display:inline-flex; align-items:center; justify-content:center; gap:3px;
+  border:1px solid rgba(146,190,255,.3); background:rgba(14,28,46,.92); color:#BBD6EC; border-radius:999px;
+  padding:4px 3px; font-size:9.5px; font-weight:800; cursor:pointer; white-space:nowrap; overflow:hidden; line-height:1.2}
+.sex-tab b{font-weight:900; font-size:9.5px; overflow:hidden; text-overflow:ellipsis}
+.sex-tab i{font-style:normal; font-size:8.5px; color:#8FA6C0; flex:0 0 auto}
+.sex-tab.on{background:linear-gradient(180deg,#9FD3FF,#5EA8E8); color:#06131F; border-color:transparent}
+.sex-tab.on i{color:#0B2233}
+.sex-tab[disabled]{opacity:.34; cursor:not-allowed}
+.shop-c, .acc-c, .set-c{position:relative}
+.sex-badge{position:absolute; top:4px; left:4px; z-index:3; display:inline-flex; align-items:center; gap:2px;
+  padding:0 5px; border-radius:999px; font-size:8px; font-weight:900; line-height:1.6;
+  background:rgba(6,14,26,.88); border:1px solid rgba(150,200,255,.35); color:#DCEEFF; pointer-events:none}
+.sex-badge i{font-style:normal}
+.sex-badge.m{border-color:rgba(122,196,255,.55); color:#CFE9FF}
+.sex-badge.f{border-color:rgba(255,170,214,.55); color:#FFD9EC}
+.sex-badge.u{border-color:rgba(160,235,200,.5); color:#D6FFEC}
+@media (max-width:760px){
+  .sex-bar{gap:4px; margin-bottom:5px}
+  .sex-bar-h{display:none}
+  .sex-tab{padding:4px 1px; font-size:9px; gap:2px}
+  .sex-tab b{font-size:9px}
+  .sex-tab i{font-size:7.8px}
+  .sex-badge{font-size:6.8px; padding:0 4px; top:3px; left:3px}
+  .sex-badge i{font-size:6.6px}
+}
+
+/* ── 🗂️ 상점 큰 탭 3개 + 소탭 (2026-12-01 #35248·#35257·#35269) ──────────────
+   · 가로 스크롤 없음 — 390px 에서도 [👔 패션] [🏢 회사] [🎁 아이템] 세 칸이 한 줄에 딱 들어온다.
+   · 소탭은 그 아래 한 줄, 눌렀을 때만 그 구역이 보인다(hidden 속성이 display 규칙에 지지 않게 !important). */
+#shopModal .shop-views{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; overflow:visible}
+#shopModal .shop-views .shop-big{flex:1 1 auto; justify-content:center; min-height:34px; font-size:12px; font-weight:900;
+  border-radius:11px; padding:7px 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#shopModal .shop-sub{display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:5px; margin:0 0 10px; min-height:30px}
+#shopModal .shop-sub .shop-sb{min-width:0; justify-content:center; font-size:10.5px; font-weight:800; border-radius:999px;
+  padding:6px 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#shopModal [data-shop-pane][hidden]{display:none !important}
+@media (max-width:760px){
+  #shopModal .shop-views .shop-big{min-height:32px; font-size:11.5px; padding:6px 2px}
+  #shopModal .shop-sub .shop-sb{font-size:8.8px; padding:5px 1px; letter-spacing:-.03em; gap:1px}
+}

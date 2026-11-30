@@ -94,21 +94,74 @@
     if (pv) pv.setAttribute('tabindex', show ? '0' : '-1');
     Array.prototype.forEach.call(pin.querySelectorAll('button'), function (bt) { bt.tabIndex = show ? 0 : -1; });
   }
-  /* 🗂️ 카테고리 점프 탭 — 누르면 그 구역으로, 스크롤하면 지금 구역이 켜진다 */
-  function shopCatMark(id) {
-    Array.prototype.forEach.call(document.querySelectorAll('[data-shop-jump]'), function (b) {
-      var on = b.getAttribute('data-shop-jump') === id;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  /* ══ 🗂️ 상점 = 큰 탭 3개 + 안쪽 소탭 (2026-12-01 #35248·#35257·#35269) ═══════════════
+     👔 패션  → 👔 대표몰(의상·액세서리·세트 · 대표 아이템 · 👨/👩/🤝) · 👗 비서몰
+     🏢 회사  → 🏢 사무실(창업·5단계 구매/매각 · 내 회의실) · 💼 비서·고문(AI 팀원 포함) · 🛋️ 가구·인터리어
+     🎁 아이템 → 🎁 선물 · 📚 서적·기타(교본·보조 아이템·경험치 책·게스트 아이템)
+     · 구역은 HTML 의 [data-shop-pane] 로만 나눈다 — 탭을 눌러도 DOM 을 만들지 않고 hidden 만 바꾼다. */
+  var SHOP_TABS = [
+    { k: 'fashion', em: '👔', nm: '패션', subs: [
+      { k: 'ceo', em: '👔', nm: '대표몰' },
+      { k: 'mall', em: '👗', nm: '비서몰' } ] },
+    { k: 'company', em: '🏢', nm: '회사', subs: [
+      { k: 'office', em: '🏢', nm: '사무실' },
+      { k: 'meet', em: '🏛️', nm: '회의실' },
+      { k: 'staff', em: '💼', nm: '비서·고문' },
+      { k: 'furn', em: '🛋️', nm: '가구·인테리어' } ] },
+    { k: 'items', em: '🎁', nm: '아이템', subs: [
+      { k: 'gift', em: '🎁', nm: '선물' },
+      { k: 'lib', em: '📚', nm: '서적·기타' } ] }
+  ];
+  var SHOP_VIEW;
+  function shopTabOf(k) {
+    for (var i = 0; i < SHOP_TABS.length; i++) if (SHOP_TABS[i].k === k) return SHOP_TABS[i];
+    return SHOP_TABS[0];
+  }
+  function shopSubOf(k) {
+    var out = null;
+    SHOP_TABS.forEach(function (t) { t.subs.forEach(function (x) { if (x.k === k && !out) out = x; }); });
+    return out;
+  }
+  function paintShopViews() {
+    if (!SHOP_VIEW || !SHOP_VIEW.pane) SHOP_VIEW = { big: 'fashion', pane: 'ceo' };
+    var big = shopTabOf(SHOP_VIEW.big), sub = shopSubOf(SHOP_VIEW.pane);
+    if (!sub || big.subs.indexOf(sub) < 0) { sub = big.subs[0]; SHOP_VIEW.pane = sub.k; }
+    var nav = document.getElementById('shopCat');
+    if (nav) {
+      nav.innerHTML = SHOP_TABS.map(function (t) {
+        var on = t.k === big.k;
+        return '<button type="button" class="shop-big' + (on ? ' on' : '') + '" data-shop-tab="' + t.k + '"'
+          + ' aria-pressed="' + (on ? 'true' : 'false') + '">' + t.em + ' ' + t.nm + '</button>';
+      }).join('');
+    }
+    var snav = document.getElementById('shopSub');
+    if (snav) {
+      snav.style.gridTemplateColumns = 'repeat(' + big.subs.length + ', minmax(0, 1fr))';
+      snav.innerHTML = big.subs.map(function (x) {
+        var on = x.k === SHOP_VIEW.pane;
+        return '<button type="button" class="shop-sb' + (on ? ' on' : '') + '" data-shop-pane="' + x.k + '"'
+          + ' aria-pressed="' + (on ? 'true' : 'false') + '">' + x.em + ' ' + x.nm + '</button>';
+      }).join('');
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('#shopModal [data-shop-pane]:not(button)'), function (el) {
+      var on = el.getAttribute('data-shop-pane') === SHOP_VIEW.pane;
+      el.hidden = !on;
+      if (on) el.removeAttribute('hidden'); else el.setAttribute('hidden', 'hidden');
     });
+    try { shopPinSync(); } catch (e) {}
   }
-  function shopCatGo(id) {
-    var el = document.getElementById(id);
-    if (!el) return;
-    shopCatMark(id);
-    try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-    catch (e) { try { el.scrollIntoView(); } catch (x) {} }
+  function shopViewGo(bigK, paneK) {
+    var t = shopTabOf(bigK || (SHOP_VIEW && SHOP_VIEW.big) || 'fashion');
+    var pane = paneK || t.subs[0].k;
+    if (t.subs.every(function (x) { return x.k !== pane; })) pane = t.subs[0].k;
+    SHOP_VIEW = { big: t.k, pane: pane };
+    paintShopViews();
+    var body = document.querySelector('#shopModal .hq-body');
+    if (body) body.scrollTop = 0;
   }
+  /* 옛 호출 호환 — 스크롤 감시(shopCatScout)가 새 탭을 마음대로 바꾸지 않도록 표식만 한다 */
+  function shopCatMark(id) { /* 새 구조 = 탭은 누를 때만 바뀐다 */ }
+  function shopCatGo(id) { try { shopViewGo(null, id); } catch (e) {} }
   
   
   function shopPinQueue() {
@@ -196,14 +249,18 @@
     var act;
     if (mode === 'wear') {                       /* 🛏️ 게스트룸 — 보유 의상 갈아입기 */
       act = '<button type="button" class="shop-b owned" data-fit="' + l.k + '" aria-pressed="false">입기</button>';
-    } else if (own) {                            /* 🛍️ 상점 — 구매 전용: 보유 중 */
-      act = '<button type="button" class="shop-b owned" aria-disabled="true">보유 중</button>';
+    } else if (own) {                            /* 🛍️ 상점 — 보유 중이면 눌러서 바로 갈아입기 (#35298) */
+      var onFit = (String(meModel.fit || '') === l.k);
+      act = '<button type="button" class="shop-b wear' + (onFit ? ' on' : '') + '" data-shopwear="fit:' + l.k + '"'
+          + ' aria-pressed="' + (onFit ? 'true' : 'false') + '" title="' + (onFit ? '지금 착용 중' : '눌러서 바로 착용') + '">'
+          + (onFit ? '착용 중' : '착용') + '</button>';
     } else {                                     /* ✨ 착용해보기 + 구매 */
       act = '<button type="button" class="shop-b try' + (TRY && meTrying === l.k ? ' on' : '') + '" data-try="' + l.k
           + '">✨ 착용해보기</button>'
         + '<button type="button" class="shop-b buy" data-buy="' + l.k + '">' + hqUSD(l.price) + ' 구매</button>';
     }
     return '<div class="shop-c' + (own ? ' owned' : ' locked') + (TRY && meTrying === l.k ? ' trying' : '') + '" data-look="' + l.k + '">'
+      + (typeof sexBadgeHTML === 'function' ? sexBadgeHTML(l) : '')
       + '<span class="shop-ph" data-fitzoom="' + l.k + ':' + sx + '" role="button" tabindex="0"'
       + ' aria-label="' + escAttr(outfitLabel(l, sx)) + ' 전신 크게 보기" title="전신 사진 크게 보기">'
       + (ph ? '<img alt="" loading="lazy" src="' + ph + '">' : '')
@@ -221,12 +278,16 @@
       act = '<button type="button" class="acc-b' + (on ? ' on' : '') + '" data-accwear="' + a.k + '" aria-pressed="' + on + '">'
         + (on ? '착용 중' : '착용') + '</button>';
     } else if (own) {
-      act = '<span class="acc-b owned">보유 중</span>';
+      var onAcc = (String(meModel.acc || 'none') === a.k);
+      act = '<button type="button" class="acc-b wear' + (onAcc ? ' on' : '') + '" data-shopwear="acc:' + a.k + '"'
+        + ' aria-pressed="' + (onAcc ? 'true' : 'false') + '" title="' + (onAcc ? '지금 착용 중' : '눌러서 바로 착용') + '">'
+        + (onAcc ? '착용 중' : '착용') + '</button>';
     } else {
       act = '<button type="button" class="acc-b try" data-acctry="' + a.k + '">✨ 착용</button>'
         + '<button type="button" class="acc-b buy" data-accbuy="' + a.k + '">' + hqUSD(a.price) + '</button>';
     }
     return '<div class="acc-c' + (own ? ' owned' : ' locked') + (on ? ' on' : '') + '">'
+      + (typeof sexBadgeHTML === 'function' ? sexBadgeHTML(a) : '')
       + (accPhotoSrc(a.k)
           ? '<span class="acc-ph" aria-hidden="true"><img src="' + accPhotoSrc(a.k) + '" alt="" loading="lazy" decoding="async"></span>'
           : '<span class="acc-ph acc-ph-none" aria-hidden="true">—</span>')
@@ -244,6 +305,7 @@
     st.accs.forEach(function (k) { full += hqNum(accOf(k).price); });
     var trying = TRY && meTrying === st.fit && st.accs.indexOf(meModel.acc) >= 0;
     return '<div class="set-c' + (own ? ' owned' : '') + (trying ? ' trying' : '') + '">'
+      + (typeof sexBadgeHTML === 'function' ? sexBadgeHTML(st) : '')
       + '<span class="set-ph" data-setzoom="' + st.k + ':' + sx + '" role="button" tabindex="0"'
       + ' aria-label="' + escAttr(st.label) + ' 전신 크게 보기" title="전신 사진 크게 보기">'
       + (ph ? '<img alt="" loading="lazy" src="' + ph + '">' : '')
@@ -251,13 +313,15 @@
       + '<b class="set-nm">' + st.label + ' <i class="ck6-cha-b">✨ 매력 +' + hqNum(st.cha) + '</i></b>'
       + '<i class="set-note">' + st.note + '</i>'
       + '<span class="set-p">' + hqUSD(st.price) + '<em>단품 ' + hqUSD(full) + '</em></span>'
-      + (own ? '<span class="set-b owned">보유 중</span>'
+      + (own ? '<button type="button" class="set-b wear" data-shopwear="set:' + st.k + '"'
+          + ' title="세트를 바로 착용합니다">' + (String(meModel.fit || '') === st.fit ? '착용 중' : '착용') + '</button>'
         : '<button type="button" class="set-b try" data-settry="' + st.k + '">✨ 세트 착용해보기</button>'
           + '<button type="button" class="set-b buy" data-setbuy="' + st.k + '">세트 구매</button>')
       + '</div>';
   }
 
   function paintShop() {
+    try { paintShopViews(); } catch (e0) {}
     var sexKey = (curModel() && curModel().sex === 'f') ? 'f' : 'm';
     var fit = (curModel() && curModel().fit) || 'black';
     var bal = shopBalance(), pnl = shopPnl(), spent = hqNum(SHOP.spent), bonus = hqNum(SHOP.bonus);
@@ -293,14 +357,18 @@
       var mode = grid.getAttribute('data-shop-mode') === 'wear' ? 'wear' : 'buy';
       var sec = grid.getAttribute('data-shop-sec') || 'fit';
       if (sec === 'fit') {
-        var list = (mode === 'wear') ? OUTFITS.filter(function (l) { return shopOwned(l.k); }) : OUTFITS;
-        var sig = 'fit|' + mode + '|' + sexKey + '|' + shopVer() + '|' + (TRY ? 't' + meTrying + meAccTrying : '');
+        var allFit = (mode === 'wear') ? OUTFITS.filter(function (l) { return shopOwned(l.k); }) : OUTFITS;
+        var fkey = 'shop-' + mode + '-fit';
+        var list = (typeof sexFilterList === 'function') ? sexFilterList(allFit, fkey, sexKey) : allFit;
+        var fsx = (typeof SEX_FILTER === 'object') ? String(SEX_FILTER[fkey] || 'all') : 'all';
+        var sig = 'fit|' + mode + '|' + sexKey + '|' + fsx + '|' + String(meModel.fit || '') + '|' + shopVer() + '|' + (TRY ? 't' + meTrying + meAccTrying : '');
         if (grid.getAttribute('data-sig') !== sig) {
           grid.innerHTML = list.length
             ? list.map(function (l) { return shopCardHTML(sexKey, l, mode); }).join('')
-            : '<div class="shop-empty">아직 보유한 의상이 없습니다 — 🛍️ 상점에서 구매해 보세요</div>';
+            : '<div class="shop-empty">' + (allFit.length ? '이 성별 필터에 맞는 의상이 없습니다 — 🧾 전체를 눌러 주세요' : '아직 보유한 의상이 없습니다 — 🛍️ 상점에서 구매해 보세요') + '</div>';
           grid.setAttribute('data-sig', sig);
         }
+        if (typeof paintSexBar === 'function') paintSexBar(grid, fkey, sexKey, allFit);
         Array.prototype.forEach.call(grid.querySelectorAll('[data-fit]'), function (b) {
           var on = b.getAttribute('data-fit') === fit;
           b.classList.toggle('on', on);
@@ -319,12 +387,16 @@
         return;
       }
       if (sec === 'acc') {
-        var accList = (mode === 'wear') ? ACCS.filter(function (a) { return accOwned(a.k); }) : ACCS;
-        var asig = 'acc|' + mode + '|' + shopVer() + '|' + String(meModel.acc || 'none') + '|' + (TRY ? 't' + meAccTrying : '');
+        var allAcc = (mode === 'wear') ? ACCS.filter(function (a) { return accOwned(a.k); }) : ACCS;
+        var akey = 'shop-' + mode + '-acc';
+        var accList = (typeof sexFilterList === 'function') ? sexFilterList(allAcc, akey, sexKey) : allAcc;
+        var asx = (typeof SEX_FILTER === 'object') ? String(SEX_FILTER[akey] || 'all') : 'all';
+        var asig = 'acc|' + mode + '|' + sexKey + '|' + asx + '|' + shopVer() + '|' + String(meModel.acc || 'none') + '|' + (TRY ? 't' + meAccTrying : '');
         if (grid.getAttribute('data-sig') !== asig) {
           grid.innerHTML = accList.map(function (a) { return accCardHTML(a, mode); }).join('');
           grid.setAttribute('data-sig', asig);
         }
+        if (typeof paintSexBar === 'function') paintSexBar(grid, akey, sexKey, allAcc);
         Array.prototype.forEach.call(grid.querySelectorAll('[data-accbuy]'), function (b) {
           var p = hqNum(accOf(b.getAttribute('data-accbuy')).price);
           var lack = !adminMode() && p > bal + 1e-9;
@@ -335,11 +407,15 @@
         return;
       }
       /* ✨ 세트 상품 */
-      var ssig = 'set|' + sexKey + '|' + shopVer() + '|' + (TRY ? 't' + meTrying + meAccTrying : '');
+      var skey = 'shop-buy-set';
+      var setList = (typeof sexFilterList === 'function') ? sexFilterList(SETS, skey, sexKey) : SETS;
+      var ssx = (typeof SEX_FILTER === 'object') ? String(SEX_FILTER[skey] || 'all') : 'all';
+      var ssig = 'set|' + sexKey + '|' + ssx + '|' + String(meModel.fit || '') + '|' + shopVer() + '|' + (TRY ? 't' + meTrying + meAccTrying : '');
       if (grid.getAttribute('data-sig') !== ssig) {
-        grid.innerHTML = SETS.map(function (st) { return setCardHTML(sexKey, st); }).join('');
+        grid.innerHTML = setList.map(function (st) { return setCardHTML(sexKey, st); }).join('');
         grid.setAttribute('data-sig', ssig);
       }
+      if (typeof paintSexBar === 'function') paintSexBar(grid, skey, sexKey, SETS);
       Array.prototype.forEach.call(grid.querySelectorAll('[data-setbuy]'), function (b) {
         var p = hqNum(setOf(b.getAttribute('data-setbuy')).price);
         var lack = !adminMode() && p > bal + 1e-9;
@@ -350,6 +426,37 @@
     });
     try { paintItems(); } catch (e) {}
     try { paintGiftShop(); paintSecShop(); paintAdvShop(); paintCk5Shop(); } catch (e) {}
+  }
+
+  /* 🛍️ 2026-12-01 #35298 — 상점에서 **보유 중**인 의상·액세서리·세트를 눌러 바로 갈아입는다.
+     · 상점 안의 착용은 언제나 **내 캐릭터**(meModel)다 — 게스트 모델(customTarget='guest')은 건드리지 않는다.
+     · 입어보기(TRY) 상태가 남아 있으면 지운다(구매 미리보기 → 실제 착용). */
+  function shopWearMe(kind, k) {
+    var label = '';
+    if (kind === 'set') {
+      var st = setOf(k);
+      if (!st) return;
+      meModel.fit = st.fit;
+      meModel.acc = st.accs[0] || 'none';
+      label = st.label;
+    } else if (kind === 'acc') {
+      var a = accOf(k);
+      if (!a) return;
+      meModel.acc = k;
+      label = a.label;
+    } else {
+      var l = outfitOf(k);
+      if (!l) return;
+      meModel.fit = k;
+      label = outfitLabel(l, meModel.sex === 'f' ? 'f' : 'm');
+    }
+    TRY = null; meTrying = ''; meAccTrying = '';
+    customTarget = 'me';
+    afterCustomize();
+    try { paintShop(); } catch (e) {}
+    try { if (typeof paintShopPrev === 'function') paintShopPrev(); } catch (e) {}
+    try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+    hqToast('👕 ' + label + ' 착용 — 상점에서 바로 갈아입었습니다', 'ok');
   }
 
   function shopBuy(k, conf) {
@@ -860,11 +967,17 @@ document.addEventListener('click', function (e) {
   })();
   TRY = null; meTrying = ''; meAccTrying = '';
   _shopPinOn = false;
+  try { paintShopViews(); } catch (e) {}
 document.addEventListener('click', function (e) {
-    var j = e.target.closest ? e.target.closest('[data-shop-jump]') : null;
-    if (!j) return;
-    e.preventDefault();
-    shopCatGo(j.getAttribute('data-shop-jump'));
+    if (!e.target.closest) return;
+    var bg = e.target.closest('[data-shop-tab]');
+    if (bg) { e.preventDefault(); shopViewGo(bg.getAttribute('data-shop-tab'), ''); return; }
+    var sb = e.target.closest('[data-shop-pane]');
+    if (sb && sb.tagName === 'BUTTON') { e.preventDefault(); shopViewGo(null, sb.getAttribute('data-shop-pane')); return; }
+    var sw = e.target.closest('[data-shopwear]');
+    if (sw) { e.preventDefault(); var pw = String(sw.getAttribute('data-shopwear')).split(':'); shopWearMe(pw[0], pw[1]); return; }
+    var j = e.target.closest('[data-shop-jump]');
+    if (j) { e.preventDefault(); shopCatGo(j.getAttribute('data-shop-jump')); }
   });
 (function shopCatScout() {
     var body = document.querySelector('#shopModal .hq-body');

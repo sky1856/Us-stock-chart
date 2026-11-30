@@ -372,8 +372,8 @@ def main():
           and 'src="js/hq_data.js' in read(hqp) and 'src="js/hq_boot.js' in read(hqp)
           and '<style>' not in read(hqp),
           '6.9MB 단일 파일을 CSS·JS 모듈로 나눴다 — index.html 에 <style> 이 남아 있으면 안 된다')
-    check('🧩 JS 모듈 18개 + 부트 1개', len(re.findall(r'<script src="js/hq_[a-z0-9_]+\.js', read(hqp))) == 22,
-          '기능 모듈 18(✉️ hq_mail 포함) · 부팅/스냅샷 3 · hq_boot 1')
+    check('🧩 JS 모듈 19개 + 부트 1개', len(re.findall(r'<script src="js/hq_[a-z0-9_]+\.js', read(hqp))) == 23,
+          '기능 모듈 19(✉️ hq_mail · 🏛️ hq_visit_room 포함) · 부팅/스냅샷 3 · hq_boot 1')
     check('🧩 부트 큐 = 마지막 실행', 'hq_boot.js' in read(hqp).split('hq_meetroom.js')[-1]
           and 'window.__HQ_BOOT' in hqs,
           '모든 모듈의 선언이 준비된 뒤 실행문이 원래 순서대로 돌아야 한다')
@@ -537,6 +537,75 @@ def main():
           and 'if (typeof simCrewStatsRet === \'function\') cs = simCrewStatsRet(cs);' in hqs
           and 'st.ret && hqNum(st.ret.n)' in hqs,
           '#34589 — 시뮬이 pnl 만 저장해 — · — · — 로 나오던 것을 최근 63거래일 QQQ 일봉 재계산으로 채운다')
+
+    # ---------- 16. 2026-12-01 🏛️ 타사 회의실·비서실·고문실 구경 · 방문 질문 3회 · 성별 배지 ----------
+    check('🏛️ 타사 구경 = 새 모듈 + 창(무대·탭·질문·알림·데스크)',
+          'src="js/hq_visit_room.js' in html_hq and 'css/hq_visit_room.css' in html_hq
+          and 'id="vrModal"' in html_hq and 'id="vrTabs"' in html_hq and 'id="vrBody"' in html_hq
+          and 'id="vrPing"' in html_hq and 'id="vrDesk"' in html_hq
+          and 'function vrOpen(nm, tab)' in hqs and 'function vrPaint()' in hqs,
+          '#34916·#34921·#35022 — 회의실·비서실·고문실을 한 창에서 탭으로 구경')
+    check('🏛️ 구경 버튼 = 전용 회의실(_meet) · 비서(_sec) · 고문(_adv) 보유 시',
+          'function visitRoomButtonsHTML(nm, r)' in hqs and "cs._meet" in hqs
+          and 'function vrSecOf(r, nm)' in hqs and "cs._sec" in hqs and 'function vrAdvOf(r, nm)' in hqs and "cs._adv" in hqs
+          and 'data-vr-open=' in hqs and '🏛️ 회의실 구경' in hqs and '💎 비서실 구경' in hqs and '🧠 고문실 구경' in hqs,
+          '없는 방은 🔒 대신 "회의실 없음" — 있는 것만 버튼')
+    check('🚪 방문 질문 = 방문 1회 통합 3회 · 내 회사는 무제한 (단일 기준)',
+          'var VR_QMAX = 3;' in hqs and 'function vrSessionOf(host)' in hqs and 'function vrLeft(host)' in hqs
+          and 'if (!mine && vrLeft(host) <= 0)' in hqs and 'VR.session !== host' in hqs
+          and "'shop-' + mode" not in hqs.split('var VR_QMAX = 3;')[1][:4000],
+          '#34926·#34936·#34941·#35027·#35032 — 회의실·비서실·고문실을 오가도 같은 카운터')
+    check('🟢 접속 중 / ⚫ 자리비움 = 대표 전신 vs 빈 자리(자리비움)',
+          'function vrHostOnline(nm)' in hqs and 'LIVE.peers' in hqs and 'presenceState()' in hqs
+          and '대표 · 🟢 접속 중' in hqs and 'vr-empty' in hqs and '⚫ 자리비움' in hqs
+          and '자리비움</b>' in hqs,
+          '#34951·#34956·#34987 — 미접속이면 대표 자리는 비고 비서·고문이 대리 응대')
+    check('✉️ 자리비움 방문 보고 = 메일함(방문자·질문·대리 답변)',
+          "vrMailReport(host, item, item.a)" in hqs and "'🏛️ 방문 보고 — '" in hqs
+          and "방문자: ' + vrMe()" in hqs and '대리 답변(' in hqs,
+          '#34962 — 오프라인 대리 답변 뒤 메일함으로 보고')
+    check('🚪 접속 중 실시간 알림 + 대표 직접 답장(양방향)',
+          "vrPost('visit_ping'" in hqs and "vrPost('visit_reply'" in hqs
+          and "row.role === 'visit_ping' || row.role === 'visit_reply'" in hqs
+          and 'function hqVisitLiveRow(row)' in hqs and '🏛️ 회의실 열기' in hqs
+          and 'function vrDeskReply(id)' in hqs and '대표 직접 답장' in hqs,
+          '#34967·#34972·#34977 — 손님 질문 → 대표 답장이 손님 화면에 바로 반영')
+    check('🧊 방문객 홀로그램 = 뒤 줄(대표·비서·고문·팀원)과 분리된 앞 줄',
+          '.vr-back{position:relative;z-index:2;height:58%' in hqs and '.vr-front{position:relative;z-index:3;height:40%' in hqs
+          and 'id="vrBack"' in hqs and 'id="vrFront"' in hqs,
+          '#35006 — 두 줄은 flex 형제라 캐릭터·명패가 0px도 겹치지 않는다(QA bbox 검증)')
+    check('❓ 안내 문구 = 게임 설명란 + 회의실·비서실·고문실 배지',
+          'data-gm-visit-note' in html_hq and '남의 회사 방문 시 회의실·비서실·고문실 질문 3회 가능' in html_hq
+          and html_hq.count('vr-note-badge') >= 3 and '방문자 질문 3회 가능' in hqs,
+          '#35041·#35049 — 설명란 + 각 방 화면 안내 배지')
+    check('👤 캐릭터 고유 성별 = lookSexOf 단일 기준 (내 성별로 덮지 않음)',
+          'function lookSexOf(g, fit)' in hqs and 'var sex = lookSexOf(g);' in hqs
+          and 'var sexKey = lookSexOf(look);' in hqs and 'sex: lookSexOf(o)' in hqs
+          and 'mySex(' not in hqs,
+          '#35064 — 옷장·입어보기·전신 컷·액세서리 착용이 모두 같은 기준표를 본다')
+    check('👨 👩 🤝 성별 배지·필터 = 상점·옷장 공통(모든 아이템 표시)',
+          'function sexBadgeHTML(it, cls)' in hqs and 'function sexFilterList(list, key, base)' in hqs
+          and 'var SEX_FILTER = {};' in hqs and 'data-sexfilter=' in hqs
+          and 'function sexRank(it, base)' in hqs and 'data-sexbar=' in hqs,
+          '#35183·#35189·#35201 — 전부 보이고 배지로 구분 · 보는 사람 성별 우선 정렬')
+    check('🗂️ 상점 = 큰 탭 3개(패션·회사·아이템) + 소탭 (가로 스크롤 없음)',
+          'var SHOP_TABS = [' in hqs and "k: 'fashion'" in hqs and "k: 'company'" in hqs and "k: 'items'" in hqs
+          and "nm: '대표몰'" in hqs and "nm: '비서몰'" in hqs and "nm: '사무실'" in hqs
+          and "nm: '회의실'" in hqs and "nm: '비서·고문'" in hqs and "nm: '가구·인테리어'" in hqs
+          and "nm: '선물'" in hqs and "nm: '서적·기타'" in hqs
+          and '#shopModal .shop-views{display:grid; grid-template-columns:repeat(3,minmax(0,1fr))' in hqs
+          and 'data-shop-pane="meet"' in html_hq and 'data-shop-tab=' in hqs,
+          '#35248·#35257·#35269·#35281·#35286 — 3칸 큰 탭 + 소탭, 390px 한 줄')
+    check('👕 상점에서 보유 의상·액세서리·세트 = 눌러서 바로 착용',
+          'function shopWearMe(kind, k)' in hqs and 'data-shopwear="fit:' in hqs
+          and 'data-shopwear="acc:' in hqs and 'data-shopwear="set:' in hqs
+          and '\'착용 중\'' in hqs,
+          '#35298 — "보유 중" 막힌 표시 대신 착용/착용 중 버튼(대표몰·비서몰 동일)')
+    check('🏢 회의실 = 사무실 1:1 잠금(관리자 우회 제거) · 차액 업그레이드 없음',
+          'if (adminMode()) return true;' not in hqs.split('function meetNeedOk(r) {')[1].split('}')[0]
+          and 'var lockedOffice = !mine;' in hqs
+          and '차액 업그레이드' not in read(hqp) and '업그레이드 — 차액' not in hqs,
+          '#35136·#35147 — 내 사무실과 짝지어진 회의실만 정가 구매, 이전 회의실은 70% 매각')
 
     if not quiet:
         for n, d in PASS:

@@ -688,6 +688,8 @@
         + '<span class="ck6-vh-v"><em>기업가치</em><b>' + hqUSD(val) + '</b></span>'
         + '<span class="ck6-vh-b">'
         + '<button type="button" class="ck6-vh-go" data-vst-go="' + escAttr(nm) + '">🚪 방문</button>'
+        /* 🏛️ 2026-12-01 — 전용 회의실(_meet)·비서·고문이 있는 회사는 목록에서 바로 구경 */
+        + (typeof visitRoomChipsHTML === 'function' ? visitRoomChipsHTML(nm) : '')
         + (hasCoRow
             ? '<button type="button" class="ck6-vh-eq-b" data-eq-buy="' + escAttr(nm) + ':5"' + (!hqCan('equity') ? ' aria-disabled="true" disabled title="🔒 회사 설립 필요"' : '') + '>📈 5% ' + hqUSD(ck6Price(nm, 5)) + '</button>'
               + (pct >= 51 ? '' : '<button type="button" class="ck6-vh-ma" data-eq-buy="' + escAttr(nm) + ':' + (51 - pct) + '"' + (!hqCan('equity') ? ' aria-disabled="true" disabled title="🔒 회사 설립 필요"' : '') + '>🤝 51%</button>')

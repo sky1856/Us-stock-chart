@@ -1603,6 +1603,12 @@
   function liveInsert(row) {
     if (!row || row.text == null) return;
     if (row.role === 'access_log' || row.role === 'battle') return;   // 🔐 접속 로그·⚔️ 배틀 정산은 대화·말풍선에 그리지 않는다
+    /* 🏛️ 2026-12-01 — 타사 회의실 방문 질문(visit_ping)·대표 답장(visit_reply)은
+       채팅이 아니라 방문 창·대표 답장 데스크에서 다룬다(hq_visit_room.js). */
+    if (row.role === 'visit_ping' || row.role === 'visit_reply') {
+      try { if (typeof hqVisitLiveRow === 'function') hqVisitLiveRow(row); } catch (e) {}
+      return;
+    }
     if (row.room && row.room !== LIVE_ROOM) return;
     if (row.created_at && !afterFloor(row.created_at)) return;   // 초기화 이전 발언은 새로 그리지 않는다
     if (row.id != null) {
