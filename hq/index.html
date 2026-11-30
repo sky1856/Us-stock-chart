@@ -15821,7 +15821,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   /* ── 🔒 서버 초기화 PIN — 회장님만 서버(hq_messages)까지 지울 수 있다 ────
      · 기본 PIN 은 코드에만 있고 화면에는 어떤 힌트도 노출하지 않는다.
      · 일반 게스트는 PIN 창이 뜨지 않고 자기 화면만 비운다. */
-  /* 🛠️ P0-4 (2026-11-30) — 소스에 평문 PIN('0104')을 남기지 않는다. FNV-1a 해시로만 보관·비교.
+  /* 🛠️ P0-4 (2026-11-30) — 소스에 평문 PIN 을 남기지 않는다. FNV-1a 해시로만 보관·비교.
      · 5회 틀리면 60초 잠금 — 무차별 대입을 막고, 화면에는 어떤 힌트도 노출하지 않는다. */
   var PIN_HASH_DEFAULT = 'eb415cc2';        /* 기본 PIN 의 해시 — 숫자 자체는 코드에 없다 */
   var PIN_KEY = 'ckq-admin-pin-hash';
@@ -15925,7 +15925,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   }
 
   /* ── 🔑 관리자 PIN 변경 — 관리자 모드 ON 일 때 관리자 패널 안 버튼으로 연다 ────
-     · 기본 0104 외에 원하는 숫자 4자리로 바꾸고 localStorage('ckq-admin-pin')에 저장한다.
+     · 기본 PIN 외에 원하는 숫자 4자리로 바꾸고 localStorage('ckq-admin-pin')에 저장한다.
      · 현재 PIN을 한 번 더 확인하고, 새 PIN은 두 번 입력해 오타를 막는다. */
   function openPinChange() {
     var m = document.getElementById('pinChg');
