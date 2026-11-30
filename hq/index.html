@@ -5782,6 +5782,12 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       return;
     }
     renderChat();
+    /* 📋 2D 화면에서는 바텀 스테이지를 그리지 않아 상단 결재 건수가 멈춘다 — 여기서 같이 맞춘다 */
+    try { refreshAgendaPill(); } catch (e) {}
+  }
+  function refreshAgendaPill() {
+    var B = buildMinutes();
+    paintAgendaPill(B.sec.agenda.length, decAggregate(B.sec.agenda).pending);
   }
   function renderChat() {
     var all = MSGS.concat(extra);
