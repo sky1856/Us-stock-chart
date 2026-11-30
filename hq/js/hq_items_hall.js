@@ -656,7 +656,7 @@
       /* 🏢 방문 전에 한눈에 — 팀원·비서/고문·누적 손익·예상 배당(5%)·차량 */
       var hasCoRow = hasCompanyRow(nm);
       var crewN = String(r.crew_names || '').split('|').filter(function (x) { return !!x; }).length;
-      var secS = hasCoRow ? secOfCompany(nm) : null, secG = secS ? secGrade(secS) : '';
+      var secS = hasCoRow ? ((nm === lbName()) ? mySec() : secOfCompany(nm)) : null, secG = secS ? secGrade(secS) : '';
       var advN = hasCoRow ? advOfCompany(nm).length : 0;
       var carsN = (r.crew_stats && r.crew_stats._garage) ? hqNum(r.crew_stats._garage.n) : 0;
       var day5 = hasCoRow ? Math.round(ck6CompanyDayIncome(nm) * 5) / 100 : 0;
@@ -675,7 +675,7 @@
         + '<em class="ck6-vh-meta">'
         + '<span>👥 팀원 <b>' + crewN + '</b>명</span>'
         + (hasCoRow
-            ? '<span>💼 비서 <b>' + esc(secG) + '</b>급 · 🎯 고문 <b>' + advN + '</b>명</span>'
+            ? '<span>💼 비서 ' + (secG ? '<b>' + esc(secG) + '</b>급' : '<b>—</b>') + ' · 🎯 고문 <b>' + advN + '</b>명</span>'
             : '<span class="noco">🏢 회사 미설립 — 팀원·비서·고문·지분 없음</span>')
         + '<span>📈 누적 손익 <b class="' + (hqNum(r.pnl) >= 0 ? 'up' : 'dn') + '">' + hqSigned(r.pnl) + '</b></span>'
         + '<span>💰 배당 5% <b>' + hqUSD(day5) + '</b>/일</span>'

@@ -67,7 +67,12 @@
       if (!sec && pub && pub.nm) {
         (SEC || []).forEach(function (s) { if (s && s.nm === pub.nm) sec = s; });
       }
-      if (!sec) sec = secOfCompany(nm);
+      if (!sec) {
+        /* 🏛️ 내 회사 — 내가 고용한 비서(mySec)만 있다. 해시로 만든 가짜 비서를 세우지 않는다 (#697). */
+        var mine = false;
+        try { mine = vrMine(nm); } catch (e0) { mine = false; }
+        sec = mine ? (typeof mySec === 'function' ? mySec() : null) : secOfCompany(nm);
+      }
     } catch (e) { try { sec = secOfCompany(nm); } catch (e2) { sec = null; } }
     if (!sec) return null;
     var loy = 0;
@@ -315,7 +320,9 @@
         + '<div class="vr-q"><b>🙋 ' + esc(m.by || vrMe()) + '</b><span>' + esc(m.t || '') + '</span></div>'
         + '<div class="vr-qt">' + esc(m.q) + '</div>'
         + (m.a ? '<div class="vr-a"><b>' + esc(m.who || '답변') + '</b>' + esc(m.a) + '</div>'
-               : '<div class="vr-a wait"><span class="tk-dots"><i></i><i></i><i></i></span>' + esc(m.wait || '답변을 기다리는 중…') + '</div>')
+               : (m.st === 'done'
+                 ? '<div class="vr-a"><b>' + esc(m.who || '🏛️ 지난 방문 기록') + '</b>답변이 남아 있지 않습니다</div>'
+                 : '<div class="vr-a wait"><span class="tk-dots"><i></i><i></i><i></i></span>' + esc(m.wait || '답변을 기다리는 중…') + '</div>'))
         + '</div>';
     }).join('') + '</div>';
   }
@@ -426,6 +433,18 @@
     if (o.crew.length) return { nm: o.crew[0], role: 'AI 팀원', who: '🤖 ' + o.crew[0] + ' · AI 팀원', abil: '팀원', grade: '' };
     return null;
   }
+  /* 받침 조사 — '전담 비서가 / 전략 고문이' (2026-12-01 #697 '전담 비서이 대신 답했습니다' 수정) */
+  function vrJosa(word, withJong, noJong) {
+    var s = String(word == null ? '' : word).replace(/\s+$/, '');
+    if (!s) return noJong;
+    var c = s.charCodeAt(s.length - 1);
+    if (c < 0xAC00 || c > 0xD7A3) return noJong;
+    return ((c - 0xAC00) % 28) ? withJong : noJong;
+  }
+  /* 메일 본문에 넣을 대리 응대자 이름 — 표시 문구의 ' · 대리 답변' 꼬리는 떼어 낸다 */
+  function vrWhoBare(who) {
+    return String(who || '').replace(/\s*·\s*(대리 답변|대표 응답 전 우선 정리)\s*$/, '').trim();
+  }
   function vrLocalAnswer(host, r, q, who) {
     var net = ''; try { net = hqSigned(rowNet(r)); } catch (e) { net = hqUSD(0); }
     var n = vrCrewNames(r).length;
@@ -469,16 +488,21 @@
   function vrMailReport(host, item, ans) {
     try {
       if (typeof mailSendTo !== 'function') return;
-      var r = VR.row || vrRowOf(host);
-      var body = '방문자: ' + vrMe() + ' (' + (String(SHOP.company || '') || '미창업') + ')\n'
-        + '방문 시각: ' + (item.t || nowLabel()) + ' · 구경한 방: ' + vrTabName() + '\n'
-        + '질문: ' + item.q + '\n'
-        + '대리 답변(' + (item.who || '비서') + '): ' + String(ans || '').slice(0, 400) + '\n\n'
-        + '대표님이 자리에 없어 ' + (vrResponder(host, r) ? vrResponder(host, r).who : '담당자') + '이 대신 답했습니다. '
-        + '접속하시면 ✉️ 메일함에서 확인하실 수 있습니다.';
+      var body = vrMailBody(host, item, ans);
       mailSendTo(host, '🏛️ 방문 보고 — ' + vrMe() + ' 님이 ' + vrTabName() + '에 다녀갔습니다', body, { kind: 'none' });
       hqToast('✉️ ' + host + ' 님 메일함에 방문 보고를 남겼습니다', 'ok');
     } catch (e) {}
+  }
+  /* 방문 보고 본문 — QA(window.__HQ_VR.body)도 같은 문장을 본다 */
+  function vrMailBody(host, item, ans) {
+    var r = VR.row || vrRowOf(host);
+    var who = vrResponder(host, r), whoNm = who ? who.who : '🏢 회사 안내';
+    return '방문자: ' + vrMe() + ' (' + (String(SHOP.company || '') || '미창업') + ')\n'
+      + '방문 시각: ' + (item.t || nowLabel()) + ' · 구경한 방: ' + vrTabName() + '\n'
+      + '질문: ' + item.q + '\n'
+      + '대리 답변(' + vrWhoBare(whoNm) + '): ' + String(ans || '').slice(0, 400) + '\n\n'
+      + '대표님이 자리에 없어 ' + whoNm + vrJosa(whoNm, '이', '가') + ' 대신 답했습니다. '
+      + '접속하시면 ✉️ 메일함에서 확인하실 수 있습니다.';
   }
 
   function vrAsk() {
@@ -686,6 +710,7 @@
   /* ── 이벤트 위임 · 부팅 ───────────────────────────────────────────────── */
   (window.__HQ_BOOT = window.__HQ_BOOT || []).push(function () {
     try { HQ_ROOMS = HQ_ROOMS || {}; HQ_ROOMS.vroom = 'vrModal'; } catch (e) {}
+    try { window.__HQ_VR = { body: vrMailBody, josa: vrJosa, secOf: vrSecOf }; } catch (e0) {}
     VR = { host: '', tab: 'meet', session: '', q: {}, log: {}, pend: {}, inbox: [], seen: {}, timer: {}, pingT: null };
     document.addEventListener('click', function (e) {
       var t = e.target;

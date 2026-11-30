@@ -785,9 +785,17 @@
   }
   function hasCompanyRow(nm) { return !!companyOfName(nm); }
   function secOfCompany(nm) {                    /* AI 시드 회사도 전담 비서가 있다 (이름 해시) */
+    /* 2026-12-01 #35216 '비서는 여자' · #697 — 이름 해시로 **자동 배정**되는 전담 비서는 여성 비서만 쓴다.
+       (예전에는 해시가 남성 비서 칸을 골라 '초코' 회사에 조태강이 나왔다) */
     var h = 0, s = String(nm || '');
     for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 100000;
-    return SEC[h % SEC.length];
+    var pool = secFemalePool();
+    return pool[h % pool.length];
+  }
+  /* 전담 비서 자동 배정용 여성 비서 풀 — SEC 의 성별 단일 기준(sex === 'f') */
+  function secFemalePool() {
+    var out = (SEC || []).filter(function (x) { return x && x.sex === 'f'; });
+    return out.length ? out : (SEC || []);
   }
   function secState() {
     var o = ck4Obj('sec');

@@ -356,8 +356,10 @@
     var label, cls = '';
     if (on) { label = '사용 중'; cls = ' on'; }
     else if (lockedCompany) { label = '🔒 회사 설립 후 해금'; cls = ' lock'; }
-    else if (lockedOffice) { label = '🔒 ' + meetOfficeNm(r) + ' 사무실 전용'; cls = ' lock'; }
-    else if (legacy) { label = '이전 사무실 회의실 · 새로 구매'; cls = ' lock'; }
+    /* 🔒 사무실 전용 — 카드 폭이 좁아 긴 사무실 이름을 버튼에 다 넣으면 '…'으로 잘려
+       왜 잠겼는지가 사라진다(2026-12-01 전수 점검). 사무실 이름은 아래 tip 줄이 말한다. */
+    else if (lockedOffice) { label = '🔒 사무실 전용'; cls = ' lock'; }
+    else if (legacy) { label = '이전 회의실 · 새로 구매'; cls = ' lock'; }
     else if (lack) { label = '잔액 부족 · ' + hqUSD(cost) + ' 필요'; cls = ' lack'; }
     else { label = hqUSD(cost) + ' 구매'; }
     var priceHtml = on ? '<b>사용 중</b>' : '<b>' + hqUSD(r.price) + '</b>';
@@ -382,7 +384,8 @@
       + '<span>자문 정밀도 <b>' + r.cap + '·' + r.src + '·' + r.cross + '</b></span>'
       + '</div>'
       + '<div class="mrc-p">' + priceHtml + '</div>'
-      + '<button type="button" class="mrc-b' + cls + '" data-meetbuy="' + r.k + '"' + (lack ? ' disabled' : '') + '>'
+      + '<button type="button" class="mrc-b' + cls + '" data-meetbuy="' + r.k + '"' + (lack ? ' disabled' : '')
+      + ' title="' + escAttr(label + ' — ' + r.nm) + '">'
       + label + '</button>'
       + (meetRoomOwned(r.k) ? '<button type="button" class="mrc-sell" data-meetsell="' + r.k + '" title="구매가 70% 현금 회수">💸 매각 ' + hqUSD(meetRoomSellValue(r.k)) + '</button>' : '')
       + '<p class="mrc-tip' + (lockedCompany || lockedOffice || legacy ? ' warn' : '') + '">' + esc(tip) + '</p>'
