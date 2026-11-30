@@ -221,13 +221,16 @@ body:not(.adm-known) [data-adm-win]{display:none !important}
    이 파일이 마지막에 로드되므로 같은 특이도에서는 여기 규칙이 이긴다.
    ══════════════════════════════════════════════════════════════════════════════ */
 
-/* ① 🗣️ 지금 발언 — 390px에서 3줄 잘림 → 5~6줄이 시원하게 보이도록 높이를 키운다.
-      · 머리(배지·아바타·이름)는 고정, 본문(#bsMsg)만 카드 안에서 스크롤(기존 규칙 유지).
-      · 844px 화면에서 아래로 남아 있던 여백(약 190px)을 써서 무대·최근 대화·입력창 높이는 그대로 둔다. */
+/* ① 🗣️ 지금 발언 — 본문은 카드 안에서 스크롤한다.
+      머리(배지·아바타·이름)는 고정, 본문(#bsMsg / .bs-feed)만 스크롤(기존 규칙 유지).
+      2026-12-01 #34305·#34320 — 무대 하단을 디자이너 명패 바로 뒤까지만 남기고 잘라 올리고(아래 ④-2),
+      카드는 아래 .bs-now 블록에서 158px 로 줄인다. 이렇게 해야 아이폰 Safari(주소창 포함 가용 높이 690~720px)에서도
+      맨 아래 입력창(회장님, 한마디 남겨보세요 + 전송)이 첫 화면 안에 들어온다. */
 @media (max-width:900px){
-  .room.is3d .bstage .bs-now{max-height:178px; padding:9px 11px 10px}
-  .room.is3d .bstage .bs-now .tx{max-height:158px}
-  .room.is3d .bstage .bs-now .tx span#bsMsg{max-height:132px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin}
+  /* 최근 대화 — 제목 줄 고정 + 목록만 스크롤은 그대로 두고 높이만 살짝 줄인다 */
+  .room.is3d .bstage .bs-recent{max-height:84px}
+  body.guest-first .room.is3d .bstage .bs-recent{max-height:90px}
+  .bs-recent .bsr-body{max-height:54px}
   /* ② 발언자 아바타 28 → 36px — 얼굴이 잘리지 않고 또렷하게 (#33706) */
   .bs-now .av{width:36px; height:36px; flex:0 0 36px; border-radius:50%; overflow:hidden}
   .bs-now .av img{width:100%; height:100%; object-fit:cover}
@@ -248,17 +251,37 @@ body:not(.adm-known) [data-adm-win]{display:none !important}
   .composer{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
 }
 
-/* ④ 👑 상석 실루엣(boss-seated.webp) — 모바일에서 옛 .bsil 축소값(.34)이 그대로 걸려
-      작은 SVG 시절 크기로 쪼그라들던 문제 (#33477).
-      · 실루엣 그림은 .cfig(66px)의 214% 폭 → scale .62 면 390px 무대에서 약 88px(직원과 같은 비례).
+/* ④ 👑 상석 실루엣(boss-seated.webp) — **사진 속 의자와 같은 비례**로 줄인다 (#34305).
+      · PC 1440 기준값(의자 안에 딱 맞는 상태): 무대(사진) 폭 1412px · .cfig 66px(=사진 폭의 4.674%) · scale .90
+        → 실루엣 그림 폭 66 × 208% × .90 ≈ 123px = 사진 폭의 8.3%.
+      · 390 모바일: 사진(무대) 폭이 390px 로 줄어드는데 .cfig 는 66px 고정 + scale .62 였다
+        → 그림이 사진 폭의 21.6% (PC의 2.6배) 로 솟아 의자를 벗어나 ChoKo QUANT 로고까지 가렸다.
+      · 그래서 scale 로 눈대중하지 않고, .cfig 크기 자체를 무대 폭(--pw, fitPlane 이 넣는 사진 폭)에 비례시킨다.
+        390 → .cfig 18px(그림 34px) · 428 → 20px · 768 → 36px : 어떤 폭에서도 의자 비례가 그대로 유지된다.
+      · --boss-lift · 위아래 흔들림(bossBob) 폭도 같은 비례로 줄여 머리가 의자 등받이 위로 솟지 않게 한다.
       · 6개 대회의실 테마 모두 같은 좌표계(상석 x 53.4% · 상단 52.2%)를 쓰므로 한 곳에서 맞춘다. */
-@media (max-width:900px){
-  .seat.boss .pod.pod-chair .cfig{scale:.62; transform-origin:50% 100%}
+@keyframes bossBobM{
+  0%,100%{transform:translate(-50%,-100%) translateY(var(--boss-lift)) translateZ(0px)}
+  50%{transform:translate(-50%,-100%) translateY(calc(var(--boss-lift) - 1px)) translateZ(0px)}
 }
-@media (max-width:760px){
-  .seat.boss .pod.pod-chair{--boss-lift:-6px}
-  .seat.boss .pod.pod-chair .cfig{scale:.62; transform-origin:50% 100%}
-  .pod-chair .cfig .boss-seat-photo{width:214%; bottom:-2px}
+@media (max-width:900px){
+  .seat.boss .pod.pod-chair{--boss-lift:calc(var(--pw, 390px) * -.00637); animation-name:bossBobM}
+  .seat.boss .pod.pod-chair .cfig{width:calc(var(--pw, 390px) * .04674); height:calc(var(--pw, 390px) * .04674);
+    scale:.90; transform-origin:50% 100%}
+  /* 상석에 실사 캐릭터가 직접 앉는 경우(.bust)도 .cfig 비례 유지 — 64px 시절 58×72px(90.6%·112.5%)와 같은 모양 */
+  .seat.boss .pod.pod-chair .cfig .bust{width:90.6%; height:112.5%; bottom:-9.4%}
+  /* PC와 같은 208% — 214% 는 사진 폭의 10%로 살짝 커진다 */
+  .pod-chair .cfig .boss-seat-photo{width:208%; bottom:-1px}
+}
+
+/* ④-2 🎬 무대 하단 잘라 올리기 (#34320) — 사진 아래 '빈 대리석'(디자이너 명패 뒤쪽)을 걷어낸다.
+      · 6개 방 배경 모두 디자이너 명패 아랫변이 사진 높이의 80.1% (GHOLO_SLOTS 주석 실측값과 같은 좌표).
+      · 무대 높이를 '사진 높이(56.25vw)의 80.1% + 5px' 로 줄이고 overflow:hidden 으로 아래만 잘라낸다.
+        → 사진은 위에 붙은 채(top:0) 폭도 그대로라 .seat.boss·명패·GHOLO 좌표(%)는 하나도 어긋나지 않는다.
+      · 390px 기준 219px → 181px (약 38px 회수) — 이만큼을 아래 카드·입력창이 쓴다. */
+@media (max-width:900px){
+  .room.is3d .stagewrap{height:calc(45.06vw + 5px); min-height:calc(45.06vw + 5px); max-height:calc(45.06vw + 5px)}
+  body.kb-open .room.is3d .stagewrap{height:calc(45.06vw + 5px) !important; min-height:calc(45.06vw + 5px) !important; max-height:calc(45.06vw + 5px) !important}
 }
 
 /* ⑤ 🏢 게스트룸 '✨ 매력 · 🏆 명예의 전당' 제목 — 눌러서 명예의 전당 (#33799) */
@@ -292,9 +315,19 @@ body:not(.adm-known) [data-adm-win]{display:none !important}
 .bs-it .tx span{display:block; margin-top:2px; white-space:normal; word-break:keep-all;
   overflow-wrap:anywhere; color:#EAF3FC; text-shadow:0 1px 2px rgba(0,0,0,.55)}
 .bs-it.me .tx b{color:#FFE9B8}
+/* 2026-12-01 #34305·#34320 — '지금 발언' 확대(208px)를 되돌려 158px 로.
+   아이폰 Safari(주소창 포함 가용 높이 690~720px)에서 208px 은 맨 아래 입력창을 첫 화면 밖으로 밀어냈다.
+   주소창이 접힌 넉넉한 화면(844)은 158, Safari 처럼 짧은 화면(≤760)은 142 로 한 단계 더 조인다. */
 @media (max-width:900px){
-  .room.is3d .bstage .bs-now{max-height:208px; padding:9px 11px 10px}
-  .room.is3d .bstage .bs-now .bs-feed{max-height:172px}
+  .room.is3d .bstage .bs-now{max-height:158px; padding:8px 11px 9px}
+  .room.is3d .bstage .bs-now .bs-feed{max-height:120px}
+}
+@media (max-width:900px) and (max-height:760px){
+  .room.is3d .bstage .bs-now{max-height:142px}
+  .room.is3d .bstage .bs-now .bs-feed{max-height:104px}
+  .room.is3d .bstage .bs-recent{max-height:70px}
+  body.guest-first .room.is3d .bstage .bs-recent{max-height:76px}
+  .bs-recent .bsr-body{max-height:40px}
 }
 @media (min-width:901px){
   /* PC 는 기존 90px 바 높이를 그대로 둔다(무대·퀵칩과 겹치지 않게). 피드는 그 안에서 스크롤. */

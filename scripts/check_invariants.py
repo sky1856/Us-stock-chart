@@ -454,17 +454,23 @@ def main():
           and 'slice(-10)' in hqs and '.bs-feed{flex:1 1 auto' in hqs
           and 'host.scrollTop = host.scrollHeight' in hqs,
           '#33932·#33937·#33940 — 배지 머리만 고정, [사진+이름+직책+본문] 세트가 함께 넘어간다')
-    check('🗣️ 지금 발언 = 390px에서 5~6줄 + 아바타 36px',
-          '.room.is3d .bstage .bs-now{max-height:208px' in hqs
+    check('🗣️ 지금 발언 = 390px 158px(짧은 화면 142px) + 아바타 36px',
+          '.room.is3d .bstage .bs-now{max-height:158px' in hqs
+          and '.room.is3d .bstage .bs-now{max-height:142px' in hqs
           and '.bs-it .av{width:36px; height:36px' in hqs,
-          '#33706 — 3줄 잘림 → 6줄, 얼굴 아바타 확대')
+          '#33706 → #34305·#34320 — 208px 는 아이폰 Safari 에서 입력창을 화면 밖으로 밀었다')
     check('⌨️ 입력창 안내문 = 모바일 한 줄(둘째 줄 잘림 없음)',
           'narrow ? \'회장님, 한마디 남겨보세요\'' in hqs
           and '#input::placeholder{white-space:nowrap' in hqs,
           'paintComposerHint 가 폭에 맞춰 짧은 문구를 쓴다')
-    check('👑 상석 실루엣 = 모바일 34% 축소 제거(전 6방)',
-          'scale:.34' not in hqs and '.seat.boss .pod.pod-chair .cfig{scale:.62' in hqs,
-          '#33477 — 옛 .bsil 축소값이 boss-seated.webp 까지 줄이고 있었다')
+    check('👑 상석 실루엣 = 무대(사진) 폭 비례 — 의자 안에 딱(전 6방)',
+          'scale:.34' not in hqs
+          and '.seat.boss .pod.pod-chair .cfig{width:calc(var(--pw, 390px) * .04674)' in hqs
+          and '--boss-lift:calc(var(--pw, 390px) * -.00637)' in hqs,
+          '#34305 — 66px 고정 + scale.62 는 390px 무대에서 사진 폭의 21.6%(PC의 2.6배)로 솟았다')
+    check('🎬 무대 하단 = 디자이너 명패 라인에서 자름(아래 빈 대리석 없음)',
+          'height:calc(45.06vw + 5px); min-height:calc(45.06vw + 5px)' in hqs,
+          '#34320 — 사진 높이 56.25vw 의 80.1%(디자이너 명패 아랫변) + 5px')
     check('🧊 게스트 홀로그램 = 디자이너 명패 라인 · 잘리지 않음',
           'designer: [79.67, 78.10' in hqs and '{ x: 41.6, feet: 79.0 }' in hqs,
           '#33736·#33742 — 명패 아랫변을 디자이너 명패와 나란히')
