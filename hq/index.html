@@ -3798,6 +3798,169 @@ body{overscroll-behavior:none; touch-action:manipulation}
   setTimeout(measure, 700); setTimeout(measure, 1800);
 })();
 </script>
+<style id="ckqQuestCSS">
+
+/* ══ 🎯 오늘의 퀘스트 · 🧩 차트 퀴즈 · 🔥 출석 · 🎖️ 승진 · 🌙 장 예측 (2026-11-30) ══ */
+[data-room-open="quest"]{position:relative}
+.rm[data-room-open="quest"].qbadge::after{content:"";position:absolute;top:4px;right:7px;width:7px;height:7px;border-radius:50%;
+  background:#FF5C4D;box-shadow:0 0 0 2px rgba(8,18,36,.95),0 0 11px rgba(255,92,77,.95);
+  animation:qstPulse 1.6s ease-in-out infinite;pointer-events:none}
+@keyframes qstPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.3);opacity:.7}}
+#questModal .qst-sheet{width:min(620px,100%)}
+.qst-cols{display:block}
+@media (min-width:900px){
+  #questModal .qst-sheet{width:min(1080px,96vw)}
+  .qst-cols{display:grid;grid-template-columns:1fr 1fr;gap:9px 12px;align-items:start}
+  .qst-col[data-k="quest"]{grid-row:span 2}
+}
+@media (min-width:1180px){
+  #questModal .qst-sheet{width:min(1220px,97vw)}
+  .qst-cols{grid-template-columns:1.02fr 1fr 1fr}
+  .qst-col[data-k="quest"]{grid-row:auto}
+}
+#questModal .hq-body{padding:0 12px 16px}
+#questModal button{font:inherit;cursor:pointer}
+#questModal button:active{box-shadow:0 0 0 2px rgba(120,215,255,.9),0 0 16px -4px rgba(99,200,255,.9)}
+#questModal button.on{box-shadow:0 0 0 2px rgba(120,215,255,.85),0 0 18px -6px rgba(99,200,255,.95)}
+#questModal button:disabled{cursor:default;opacity:.62}
+#questModal .qst-btn{display:block;width:100%;margin-top:7px;padding:10px;border-radius:12px;font-size:11.5px;font-weight:900;
+  color:#DCEBFA;background:rgba(99,200,255,.14);border:1px solid rgba(99,200,255,.42)}
+#questModal .qst-btn.gold{color:#2A1204;background:linear-gradient(180deg,#FFE1AE,#E5A85A);border-color:rgba(255,255,255,.5)}
+#questModal .qst-btn.done{color:#9FD8BA;background:rgba(60,200,150,.14);border-color:rgba(90,225,170,.35)}
+.qst-hero{border-radius:16px;padding:11px 12px;margin:2px 0 9px;
+  background:linear-gradient(135deg,rgba(246,205,122,.14),rgba(99,200,255,.1));border:1px solid rgba(246,205,122,.32)}
+.qst-hero-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.qst-fire{font-size:19px;filter:drop-shadow(0 0 10px rgba(255,150,60,.6))}
+.qst-hero-tx{display:flex;flex-direction:column;min-width:0;flex:1 1 150px}
+.qst-hero-tx b{font-size:13.5px;color:#FFF3D6}
+.qst-hero-tx i{font-style:normal;font-size:8.9px;color:#C7B48E;line-height:1.45}
+.qst-wal{font-size:9.6px;font-weight:800;color:#FFE9BE;background:rgba(255,255,255,.06);
+  border:1px solid rgba(246,205,122,.3);border-radius:999px;padding:3px 8px}
+.qst-chips{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin:8px 0 2px}
+.qst-chip{display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 1px;border-radius:8px;
+  background:rgba(255,255,255,.04);border:1px solid rgba(146,190,255,.14);min-width:0}
+.qst-chip b{font-size:8.2px;color:#8FA6C0;font-weight:800;white-space:nowrap}
+.qst-chip i{font-style:normal;font-size:7.8px;color:#7E93AB;white-space:nowrap}
+.qst-chip.on{background:linear-gradient(180deg,rgba(246,205,122,.28),rgba(246,205,122,.1));border-color:rgba(246,205,122,.6)}
+.qst-chip.on b{color:#FFF3D6}.qst-chip.on i{color:#FFE9BE}
+.qst-chip.next{border-color:rgba(120,215,255,.85);box-shadow:0 0 0 1px rgba(120,215,255,.5)}
+.qst-tabs{display:flex;gap:5px;margin:2px 0 9px;flex-wrap:wrap}
+.qst-tab{position:relative;flex:1 1 0;min-width:0;padding:8px 6px;border-radius:11px;font-size:10.5px;font-weight:900;
+  color:#C7DCF0;background:rgba(255,255,255,.05);border:1px solid rgba(146,190,255,.22);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qst-tab.on{color:#03121F;background:linear-gradient(180deg,#BDEBFF,#63C8FF);border-color:rgba(190,240,255,.9)}
+.qst-dot{position:absolute;top:5px;right:6px;width:6px;height:6px;border-radius:50%;background:#FF5C4D;box-shadow:0 0 7px rgba(255,92,77,.9)}
+.qst-task{display:flex;align-items:center;gap:8px;padding:8px 9px;margin-bottom:5px;border-radius:12px;
+  background:rgba(255,255,255,.04);border:1px solid rgba(146,190,255,.16)}
+.qst-task.fin{opacity:.68}
+.qst-em{font-size:15px;width:20px;text-align:center;flex:0 0 auto}
+.qst-tx{display:flex;flex-direction:column;min-width:0;flex:1 1 auto}
+.qst-tx b{font-size:10.8px;color:#EAF4FF}
+.qst-tx i{font-style:normal;font-size:8.4px;color:#8FA6C0;line-height:1.4}
+.qst-tx em{font-style:normal;font-size:8.4px;font-weight:800;color:#F6CD7A;margin-top:1px}
+.qst-claim,.qst-go{flex:0 0 auto;padding:7px 9px;border-radius:10px;font-size:9.6px;font-weight:900;white-space:nowrap;
+  color:#2A1204;background:linear-gradient(180deg,#FFE1AE,#E5A85A);border:1px solid rgba(255,255,255,.4)}
+.qst-go{color:#DCEBFA;background:rgba(99,200,255,.16);border-color:rgba(99,200,255,.45)}
+.qst-claim.done{color:#9FD8BA;background:rgba(60,200,150,.14);border-color:rgba(90,225,170,.35);opacity:1}
+.qst-claim.off{opacity:.45}
+.qst-lock{font-size:8.4px;color:#8FA6C0;white-space:nowrap;flex:0 0 auto}
+.qst-clear{display:flex;align-items:center;gap:8px;padding:9px;margin:7px 0 4px;border-radius:12px;
+  background:linear-gradient(120deg,rgba(246,205,122,.16),rgba(99,200,255,.12));border:1px solid rgba(246,205,122,.42)}
+.qst-clear.fin{opacity:.7}
+.qst-clear>div{display:flex;flex-direction:column;min-width:0;flex:1 1 auto}
+.qst-clear b{font-size:11px;color:#FFF3D6}
+.qst-clear i{font-style:normal;font-size:8.4px;color:#C7B48E}
+.qst-sec{margin:11px 0 6px;font-size:9.6px;font-weight:900;color:#CFE8FF;display:flex;gap:6px;align-items:baseline}
+.qst-sec span{margin-left:auto;font-size:8.4px;color:#8FA6C0;font-weight:700}
+.qst-scan{margin:2px 0 7px;padding:8px 9px;border-radius:12px;background:rgba(99,200,255,.07);border:1px solid rgba(99,200,255,.25)}
+.qst-scan>b{display:block;font-size:9.4px;color:#BFE6FF;margin-bottom:5px}
+.qst-scan-2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.qst-scan-2>div{min-width:0}
+.qst-scan-2 span{display:block;font-size:8.2px;color:#8FA6C0;font-weight:800;margin-bottom:2px}
+.qst-scan ul{list-style:none;margin:0;padding:0}
+.qst-scan li{display:flex;flex-wrap:wrap;gap:3px;align-items:baseline;font-size:8.2px;color:#D6E8FA;padding:1px 0;min-width:0}
+.qst-scan li b{color:#fff;font-size:8.6px}
+.qst-scan li span{color:#9FB6CC}
+.qst-scan li i{font-style:normal;color:#F6CD7A;margin-left:auto;white-space:nowrap}
+.qst-scan>i{display:block;font-style:normal;font-size:8px;color:#8FE8C0;margin-top:5px}
+.qst-qcard{border-radius:14px;padding:9px;background:rgba(255,255,255,.04);border:1px solid rgba(146,190,255,.18)}
+.qst-qh{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.qst-qh b{font-size:11.4px;color:#EAF4FF}
+.qst-qh span{margin-left:auto;font-size:8.2px;color:#F6CD7A;font-weight:800}
+.qst-svg{display:block;width:100%;height:auto;border-radius:10px}
+.qst-blind{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:6px 0 4px;font-size:8.6px}
+.qst-blind b{color:#EAF4FF}.qst-blind span{color:#8FA6C0}
+.qst-q{font-size:11px;font-weight:900;color:#FFF3D6;margin:4px 0 6px}
+.qst-opts{display:flex;flex-direction:column;gap:4px}
+.qst-opt{text-align:left;padding:8px 10px;border-radius:10px;font-size:10px;font-weight:800;color:#DCEBFA;
+  background:rgba(255,255,255,.05);border:1px solid rgba(146,190,255,.22)}
+.qst-opt.ok{color:#03121F;background:linear-gradient(180deg,#A8F2CE,#4ED79B);border-color:rgba(180,255,220,.8);opacity:1!important}
+.qst-opt.no{color:#FFD3C8;background:rgba(255,120,100,.14);border-color:rgba(255,120,100,.6)}
+.qst-res{margin-top:7px;padding:8px 9px;border-radius:11px;font-size:9.2px;line-height:1.55;color:#DCEBFA;
+  background:rgba(255,255,255,.05);border:1px solid rgba(146,190,255,.2)}
+.qst-res.ok{border-color:rgba(90,225,170,.45);background:rgba(60,200,150,.1)}
+.qst-res.no{border-color:rgba(255,140,120,.4);background:rgba(255,120,100,.08)}
+.qst-res b{display:block;font-size:10px;color:#FFF3D6;margin-bottom:2px}
+.qst-res p{margin:0;color:#C3D6E8}
+.qst-night{display:block}
+.qst-nh{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.qst-nh b{font-size:12px;color:#EAF4FF}
+.qst-nh span{margin-left:auto;font-size:8.4px;color:#F6CD7A;font-weight:800}
+.qst-nsub{font-size:8.4px;color:#8FA6C0;margin:2px 0 8px}
+.qst-block{border-radius:13px;padding:9px;margin-bottom:8px;background:rgba(255,255,255,.04);border:1px solid rgba(146,190,255,.18)}
+.qst-bh{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.qst-bh b{font-size:10.6px;color:#EAF4FF}
+.qst-bh span{margin-left:auto;font-size:8px;color:#8FA6C0}
+.qst-picks{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-bottom:7px}
+.qst-pick{display:flex;flex-direction:column;align-items:center;gap:1px;padding:7px 2px;border-radius:11px;min-width:0;
+  background:rgba(255,255,255,.05);border:1px solid rgba(146,190,255,.22);color:#DCEBFA}
+.qst-pick b{font-size:11px;color:#fff;letter-spacing:.02em}
+.qst-pick i{font-style:normal;font-size:7.6px;color:#8FA6C0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.qst-pick em{font-style:normal;font-size:8.6px;font-weight:800}
+.qst-pick em.up{color:#7BE7B0}.qst-pick em.dn{color:#FF8E7A}
+.qst-pick.on{border-color:rgba(120,215,255,.9);box-shadow:0 0 0 2px rgba(120,215,255,.55) inset}
+.qst-pick.mine{border-color:rgba(246,205,122,.85);background:rgba(246,205,122,.12)}
+.qst-row{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:6px}
+.qst-lbl{font-size:8.6px;color:#8FA6C0;font-weight:800;margin-right:2px}
+.qst-chip-b{padding:5px 8px;border-radius:999px;font-size:9px;font-weight:900;color:#C7DCF0;
+  background:rgba(255,255,255,.05);border:1px solid rgba(146,190,255,.25)}
+.qst-chip-b.on{color:#03121F;background:linear-gradient(180deg,#BDEBFF,#63C8FF);border-color:rgba(190,240,255,.9)}
+.qst-dirs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.qst-dir{padding:7px 2px;border-radius:10px;font-size:8.8px;font-weight:900;color:#C7DCF0;white-space:nowrap;
+  background:rgba(255,255,255,.05);border:1px solid rgba(146,190,255,.22)}
+.qst-dir.on{color:#03121F;background:linear-gradient(180deg,#BDEBFF,#63C8FF);border-color:rgba(190,240,255,.9)}
+.qst-mine{font-size:9.4px;color:#C3D6E8;background:rgba(246,205,122,.1);border:1px dashed rgba(246,205,122,.45);
+  border-radius:10px;padding:6px 8px;margin-top:2px}
+.qst-mine b{color:#FFF3D6}
+.qst-hint{margin:2px 0 8px;padding:8px 9px;border-radius:12px;background:rgba(99,200,255,.08);border:1px solid rgba(99,200,255,.26)}
+.qst-hint b{display:block;font-size:9.2px;color:#BFE6FF;margin-bottom:3px}
+.qst-hint i{display:block;font-style:normal;font-size:8.6px;color:#D6E8FA;line-height:1.5}
+.qst-settle{margin:2px 0 8px;padding:8px 9px;border-radius:12px;background:rgba(60,200,150,.08);border:1px solid rgba(90,225,170,.3)}
+.qst-settle>b{display:block;font-size:9.2px;color:#8FE8C0;margin-bottom:3px}
+.qst-srow{display:flex;justify-content:space-between;gap:8px;font-size:9px;color:#D6E8FA;padding:1px 0}
+.qst-srow b.up{color:#7BE7B0}.qst-srow b.dn{color:#FF8E7A}
+.qst-srows{font-size:8px;color:#8FA6C0;margin:1px 0 3px}
+.qst-hist{display:flex;flex-wrap:wrap;gap:5px;font-size:8.2px;color:#8FA6C0}
+.qst-hist b{font-size:8.4px;color:#A9C0D8;width:100%}
+.qst-hist span{background:rgba(255,255,255,.05);border:1px solid rgba(146,190,255,.16);border-radius:999px;padding:2px 7px}
+.qst-banner{display:flex;align-items:center;gap:9px;padding:10px 11px;border-radius:14px;position:relative;
+  background:linear-gradient(120deg,rgba(246,205,122,.13),rgba(99,200,255,.1));border:1px solid rgba(246,205,122,.34)}
+.qst-banner.qbadge::after{content:"";position:absolute;top:9px;right:11px;width:8px;height:8px;border-radius:50%;
+  background:#FF5C4D;box-shadow:0 0 10px rgba(255,92,77,.9);animation:qstPulse 1.6s ease-in-out infinite}
+.qst-banner .qb-tx{display:flex;flex-direction:column;min-width:0;flex:1 1 auto}
+.qst-banner b{font-size:11px;color:#FFF3D6}
+.qst-banner span{font-size:8.4px;color:#C7B48E;line-height:1.45}
+.qst-banner .gm-go{margin:0;flex:0 0 auto}
+.gm-step.gm-quest{border-color:rgba(246,205,122,.4);background:linear-gradient(120deg,rgba(246,205,122,.09),rgba(99,200,255,.07))}
+@media (max-width:420px){
+  #questModal .hq-body{padding:0 9px 14px}
+  .qst-tab{font-size:9.6px;padding:7px 4px}
+  .qst-chip b{font-size:7.4px}.qst-chip i{font-size:7px}
+  .qst-scan-2{grid-template-columns:1fr}
+  .qst-banner{flex-wrap:wrap}
+  .qst-banner .gm-go{width:100%}
+}
+
+</style>
 </head>
 <body>
 
@@ -4019,6 +4182,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <button class="mba-win" type="button" data-adm-win="1">🔐 관리자 창</button>
     </div>
     <nav class="mroom" aria-label="회의실 메뉴 — 게스트룸 · 상점 · 은행">
+      <button class="rm" type="button" data-room-open="quest" aria-haspopup="dialog" aria-expanded="false" aria-label="🎯 오늘의 퀘스트 — 출석 · 차트 퀴즈 · 장 예측"><em aria-hidden="true">🎯</em><span>퀘스트</span></button>
       <button class="rm" type="button" data-room-open="guest" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🛏️</em><span>게스트룸</span></button>
       <button class="rm" type="button" data-room-open="shop" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🛍️</em><span>상점</span></button>
       <button class="rm" type="button" data-room-open="meet" aria-haspopup="dialog" aria-expanded="false" aria-label="🏢 내 회의실 — 내 팀원 소집 · 결론 카드"><em aria-hidden="true">🏢</em><span>내 회의실</span></button>
@@ -4054,6 +4218,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
         <button class="gbtn gbtn-min" id="screenBtn" type="button" aria-haspopup="dialog" aria-label="브리핑 스크린 열기"><svg class="ic"><use href="#ic-screen"/></svg><span>스크린</span></button>
         <button class="gbtn gbtn-min" id="minutesBtn" type="button" aria-haspopup="dialog" aria-label="회의록 · 결재안 정리 열기"><svg class="ic"><use href="#ic-doc"/></svg><span>회의록</span></button>
         <nav class="roommenu" aria-label="회의실 메뉴 — 게스트룸 · 상점 · 은행">
+          <button class="rm" type="button" data-room-open="quest" aria-expanded="false" aria-haspopup="dialog" title="🎯 오늘의 퀘스트 — 출석 스트릭 · 일일 퀘스트 3종 · 🧩 차트 퀴즈 · 🌙 장 예측"><em aria-hidden="true">🎯</em><span>퀘스트</span></button>
           <button class="rm" type="button" data-room-open="guest" aria-expanded="false" aria-haspopup="dialog" title="🛏️ 게스트룸 — 내 프로필 · 자산 · 게임 설명서"><em aria-hidden="true">🛏️</em><span>게스트룸</span></button>
           <button class="rm" type="button" data-room-open="shop" aria-expanded="false" aria-haspopup="dialog" title="🛍️ 상점 — 의상 · 사무실 · AI 팀원 · 교본 · 가구"><em aria-hidden="true">🛍️</em><span>상점</span></button>
           <button class="rm" type="button" data-room-open="meet" aria-expanded="false" aria-haspopup="dialog" title="🏢 내 회의실 — 내 팀원·비서·고문 소집 · 안건 → 결론 카드"><em aria-hidden="true">🏢</em><span>내 회의실</span></button>
@@ -4376,9 +4541,17 @@ body{overscroll-behavior:none; touch-action:manipulation}
       <div class="hq-sec" data-slot-sec hidden>🎭 보조 캐릭터 <em>메인(회장)은 그대로 — 별도 지갑·회사·팀원 슬롯</em></div>
       <div class="hq-card" data-slots hidden></div>
 
-      <div class="hq-sec">🎓 오늘의 퀘스트 <em>1일 1회 · 정답이면 지갑 +$300</em></div>
+      <div class="hq-sec">🎯 오늘의 퀘스트 <em>매일 리셋 · 출석 스트릭 · 차트 퀴즈 · 장 예측</em></div>
+      <div class="qst-banner" data-qst-banner>
+        <div class="qb-tx">
+          <b>🎯 오늘의 퀘스트</b>
+          <span data-qst-banner-sub>연속 출석 · 일일 퀘스트 3종 · 🧩 차트 퀴즈 · 🌙 장 예측</span>
+        </div>
+        <button class="gm-go" type="button" data-room-open="quest" aria-haspopup="dialog">🎯 퀘스트 열기</button>
+      </div>
+      <div class="hq-sec sub" style="margin-top:8px">🎓 주식 상식 4지선다 <em>정답 +$300 · 1일 1회</em></div>
       <div class="hq-card" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
-        <button class="gm-go" type="button" data-quiz="1" data-gr="quiz" style="margin-top:0">🎓 오늘의 퀴즈 +$300</button>
+        <button class="gm-go" type="button" data-quiz="1" data-gr="quiz" style="margin-top:0">🎓 상식 퀴즈 +$300</button>
         <span style="font-size:8.8px; color:#8FA6C0; line-height:1.5">주식·전략 4지선다 · 정답이면 공용 지갑에 바로 입금됩니다</span>
       </div>
 
@@ -4421,7 +4594,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
         </div>
       </div>
 
-      <div class="hq-sec">📖 게임 설명서 <em>처음 시작하는 분을 위한 6단계</em></div>
+      <div class="hq-sec">📖 게임 설명서 <em>처음 시작하는 분을 위한 7단계</em></div>
       <div class="gm" data-manual>
         <div class="gm-intro">
           <div class="gm-intro-h">📈 초코퀀트 리그 · ChoKo QUANT League <i>실제 데이터 · Gemini</i></div>
@@ -4443,7 +4616,7 @@ body{overscroll-behavior:none; touch-action:manipulation}
           <a class="gm-go" href="../?mtab=room" target="_blank" rel="noopener noreferrer">🏢 검색기 · 회의실 가상투자 열기</a></div></div>
         <div class="gm-step"><span class="gm-no">3</span><div>
           <b>③ 승진하고 🏦 은행을 활용합니다</b>
-          <span><b>내 직급</b>은 <b>총수익</b>(주식·코인·AI 팀원의 확정 손익)이 쌓이면 자동으로 오르고 일급이 커집니다(사원 → 선임 → 책임 → 수석 → 팀장 → …). 퀴즈 정답 보상과 일급은 <b>현금에만</b> 더해져 <b>총수익(승진)에는 반영되지 않습니다</b>. <b data-bank-rate>—</b> · <b data-bank-tax>—</b>.</span>
+          <span><b>내 직급</b>은 <b>총수익</b>(주식·코인·AI 팀원의 확정 손익)이 쌓이면 자동으로 오르고 일급이 커집니다(사원 → 선임 → 책임 → 수석 → 팀장 → …). 퀴즈·퀘스트·출석 보상과 일급은 <b>현금에만</b> 더해져 <b>총수익(승진)에는 반영되지 않습니다</b>. <b data-bank-rate>—</b> · <b data-bank-tax>—</b>.</span>
           <button class="gm-go" type="button" data-room-open="bank">🏦 은행 열기</button></div></div>
         <div class="gm-step"><span class="gm-no">4</span><div>
           <b>④ 내 회사를 세우고 키웁니다</b>
@@ -4468,6 +4641,11 @@ body{overscroll-behavior:none; touch-action:manipulation}
           다음 정산에서 자동으로 점검합니다. <b>하루에 유효한 카드는 1장</b>입니다.</span>
           <button class="gm-go" type="button" data-room-open="shop">🛍️ 상점에서 회의실 보기</button>
           <button class="gm-go" type="button" data-room-open="meet">🏢 내 회의실</button></div></div>
+        <!-- 🎯 2026-11-30 — ⑦ 오늘의 퀘스트 (차트 퀴즈 · 일일 미션 · 출석 · 장 예측) -->
+        <div class="gm-step gm-quest"><span class="gm-no">7</span><div>
+          <b>⑦ 🎯 오늘의 퀘스트 — 차트 퀴즈 · 일일 미션 · 출석 · 오늘 밤 장 예측</b>
+          <span data-qst-manual>퀘스트 보상 정보를 불러오는 중…</span>
+          <button class="gm-go" type="button" data-room-open="quest">🎯 오늘의 퀘스트 열기</button></div></div>
 
         <div data-rank-tbl></div>
       </div>
@@ -18905,6 +19083,882 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     try { if (insState().act.length) { insSettle(); shopSave(); } } catch (e) {}
   }, 1500);
 
+  /* ── 🎯 퀘스트 모듈 ─────────────────────────────────────────────── */
+/* ══════════════════════════════════════════════════════════════════════════
+   🎯 오늘의 퀘스트 — 2026-11-30 (hq/index.html 라이브 반영)
+     · 🧩 데일리 차트 퀴즈(실제 OHLC 10문제 · 블라인드)   · ✅ 일일 퀘스트 3종 + 올클리어
+     · 🔥 연속 출석 스트릭(7일 순환)                      · 🎖️ 직급 승진 성과급(1회)
+     · 🌙 오늘 밤 장 예측 챌린지(랜덤 3종목 1위 픽 · QQQ 업/다운)
+   · work/_hqrev/hq_quest_preview.html 사본에서 검증 후 라이브에 주입했다.
+   · 돈은 모두 SHOP.earn(현금성 수입)으로 넣는다 → 직급 승진은 오직 운용손익(prize)으로만.
+   ══════════════════════════════════════════════════════════════════════════ */
+var QST_CHARTS = [{"t":"NVDA","d":"2025-05-19","o":[122.74,118.0,117.27,116.55,116.94,119.88,120.55,118.73,111.35,111.49,105.13,108.52,107.29,103.51,98.91,87.46,103.81,98.89,109.37,108.5,114.11,110.97,104.55,104.45,98.77,98.78,104.52,103.48,106.85,109.69,107.67,104.47,113.08,114.18,112.91,111.48,113.05,118.25,117.35,121.97,124.98,133.2,134.29,136.22,132.39],"h":[122.89,119.02,120.45,120.2,117.99,122.22,121.29,118.84,114.45,112.87,110.96,110.2,111.98,105.63,100.13,101.75,105.85,115.1,110.86,111.55,114.29,113.62,106.79,104.47,99.44,99.81,104.8,106.54,111.92,110.37,110.2,108.92,114.94,115.4,114.67,114.74,117.68,118.68,118.23,123.0,131.22,135.44,136.3,136.35,135.87],"l":[118.03,114.54,115.68,116.47,115.42,119.34,118.92,112.71,110.66,109.07,103.65,106.47,106.79,101.6,92.11,86.62,94.46,97.53,99.15,107.48,109.07,110.5,100.45,100.05,95.04,97.28,102.02,103.11,105.73,106.02,107.44,104.08,111.3,113.37,112.66,110.82,112.28,115.85,115.21,120.28,124.47,131.68,132.66,133.46,132.39],"c":[119.53,115.43,117.52,118.53,117.7,121.41,120.69,113.76,111.43,109.67,108.38,110.15,110.42,101.8,94.31,97.64,96.3,114.33,107.57,110.93,110.71,112.2,104.49,101.49,96.91,98.89,102.71,106.43,111.01,108.73,109.02,108.92,111.61,114.5,113.82,113.54,117.06,117.37,116.65,123.0,129.93,135.34,134.83,135.4,135.57],"res":136.35,"sup":97.28,"a":0,"k":2,"hit":137.4,"fwd":141.22,"pct":4.17},{"t":"MSFT","d":"2024-10-24","o":[424.36,416.98,416.37,412.86,414.88,414.94,415.6,417.91,405.91,407.62,409.06,407.24,408.2,415.5,423.31,425.83,430.6,440.23,435.0,441.23,437.22,434.28,433.0,429.83,435.09,431.52,428.21,428.45,422.58,417.63,418.24,416.0,410.9,415.86,415.23,416.14,417.77,422.18,415.17,422.36,417.14,416.12,418.49,430.86,425.33],"h":[426.79,419.26,417.28,414.36,415.0,422.05,417.49,419.88,411.24,413.1,410.65,408.65,416.33,423.99,427.37,431.83,433.53,441.85,436.03,441.5,439.24,436.46,433.35,433.12,435.3,431.85,430.42,428.48,422.82,419.55,419.75,417.11,415.66,420.38,417.35,417.13,424.04,422.48,416.36,422.5,419.65,418.96,430.58,431.08,425.98],"l":[414.61,412.09,411.34,410.25,407.31,410.6,412.13,407.03,404.37,406.13,400.8,402.15,407.7,409.58,419.75,425.46,428.22,432.27,430.41,436.9,434.22,430.39,426.1,428.57,429.13,427.47,425.37,418.81,416.71,414.29,414.97,409.0,408.17,414.3,413.15,413.25,417.52,415.26,410.48,415.59,416.26,413.75,418.04,422.53,422.4],"c":[415.55,416.79,413.49,413.84,410.6,413.12,417.14,409.44,408.9,408.39,401.7,405.72,414.2,423.04,427.0,430.59,431.34,435.15,430.81,438.69,435.27,433.51,429.17,432.11,431.31,428.02,430.3,420.69,417.13,416.54,416.06,409.54,414.71,417.46,415.84,416.32,419.14,418.74,416.12,416.72,418.16,418.78,427.51,424.6,424.73],"res":431.85,"sup":408.17,"a":0,"k":4,"hit":438.5,"fwd":425.43,"pct":0.16},{"t":"AAPL","d":"2024-05-03","o":[179.55,176.15,170.76,171.06,169.15,169.0,172.94,173.15,172.77,172.91,171.17,175.57,174.34,175.72,177.05,171.76,170.57,170.0,170.41,171.75,171.19,169.08,168.79,170.29,169.59,169.03,168.7,168.8,168.34,174.26,175.36,171.75,169.61,168.03,166.21,165.52,165.35,166.54,169.53,169.88,173.37,173.33,169.58,172.51,186.65],"h":[180.53,176.9,172.04,171.24,170.73,173.7,174.38,174.03,173.19,174.31,172.62,177.71,176.61,178.67,177.49,173.05,171.94,171.42,173.6,172.23,171.25,169.34,170.68,171.92,170.39,169.2,170.08,169.09,175.46,178.36,176.63,173.76,170.65,168.64,166.4,167.26,167.05,169.3,170.61,171.34,176.03,174.99,172.71,173.42,187.0],"l":[177.38,173.79,169.62,168.68,168.49,168.94,172.05,171.01,170.76,172.05,170.29,173.52,173.03,175.09,170.84,170.06,169.45,169.58,170.11,170.51,169.48,168.23,168.58,168.82,168.95,168.24,168.35,167.11,168.16,174.21,172.5,168.27,168.0,166.55,164.08,164.77,164.92,166.21,168.15,169.18,173.1,170.0,169.11,170.89,182.66],"c":[179.66,175.1,170.12,169.12,169.0,170.73,172.75,173.23,171.13,173.0,172.62,173.72,176.08,178.67,171.37,172.28,170.85,169.71,173.31,171.48,170.03,168.84,169.65,168.82,169.58,168.45,169.67,167.78,175.04,176.55,172.69,169.38,168.0,167.04,165.0,165.84,166.9,169.02,169.89,169.3,173.5,170.33,169.3,173.03,183.38],"res":187.0,"sup":164.08,"a":0,"k":7,"hit":188.3,"fwd":189.87,"pct":3.54},{"t":"GOOGL","d":"2023-12-08","o":[134.01,136.94,138.5,138.58,141.05,139.38,138.17,138.63,139.45,138.5,137.33,135.04,137.83,128.16,123.27,122.88,123.21,125.06,124.07,128.42,128.02,129.05,130.71,130.97,131.96,130.1,131.78,134.19,134.87,135.19,136.0,133.69,136.29,137.47,138.03,136.03,136.08,137.57,135.05,131.86,129.88,128.95,131.44,135.04,134.2],"h":[138.16,138.94,139.72,141.11,141.22,140.0,139.63,139.9,140.72,139.66,137.87,137.66,139.36,128.31,124.33,123.31,125.4,125.37,126.49,128.98,129.53,130.34,131.91,132.21,132.55,132.8,132.59,135.7,135.03,137.22,136.06,136.66,137.18,139.42,138.13,138.42,137.25,138.29,135.55,132.11,130.03,132.14,131.84,138.56,136.4],"l":[134.01,135.61,137.33,138.58,138.26,136.62,137.99,137.18,137.38,137.38,135.08,133.95,137.42,125.07,121.27,120.21,122.75,122.69,123.72,126.93,127.86,128.67,129.88,130.78,130.07,129.41,131.25,133.32,133.57,134.32,133.65,133.62,135.96,137.47,135.99,136.0,135.42,134.84,131.28,130.67,127.9,128.25,129.88,134.7,134.03],"c":[137.58,138.42,138.06,140.55,138.97,137.36,139.1,139.72,137.96,137.75,135.6,136.5,138.81,125.61,122.28,122.17,124.46,124.08,126.45,127.49,129.1,130.25,130.97,131.84,130.24,132.59,132.09,133.62,134.62,136.93,135.31,136.25,136.97,138.49,136.69,136.41,137.2,134.99,132.53,131.86,129.27,130.99,130.02,136.93,134.99],"res":139.42,"sup":127.9,"a":0,"k":8,"hit":141.7,"fwd":141.49,"pct":4.82},{"t":"META","d":"2025-02-21","o":[629.98,626.17,621.0,610.39,590.58,589.6,602.72,605.48,599.41,588.75,592.27,589.72,604.76,611.83,631.7,613.4,610.03,607.1,605.07,610.21,611.5,624.05,617.83,623.3,627.36,636.4,626.61,666.0,675.0,696.82,691.0,675.91,702.5,703.55,705.88,716.8,718.56,713.32,715.3,721.52,726.14,736.0,704.1,697.28,696.58],"h":[631.15,632.37,627.36,611.52,603.11,601.09,607.99,606.3,601.85,596.94,593.97,604.91,609.5,630.99,632.1,616.44,629.91,608.97,605.49,622.46,616.25,624.97,621.5,633.7,636.6,652.0,663.87,682.58,681.05,710.79,705.3,704.0,707.71,718.14,718.9,725.01,721.2,723.66,727.1,729.0,740.91,737.0,707.0,705.63,703.87],"l":[618.58,616.54,596.32,595.0,580.0,586.25,599.28,598.94,589.8,585.58,583.85,587.82,596.41,605.62,608.23,602.79,597.34,598.45,588.55,606.5,609.71,603.67,609.01,619.43,621.15,634.2,625.1,659.47,665.67,676.1,685.58,675.25,691.61,699.01,703.5,711.75,711.33,710.04,712.6,718.04,725.62,706.44,695.39,693.64,682.36],"c":[624.24,619.44,597.19,595.57,585.25,599.85,607.75,603.35,599.81,591.24,585.51,599.24,604.63,630.2,617.89,610.72,615.86,608.33,594.25,617.12,611.3,612.77,616.46,623.5,636.45,647.49,659.88,674.33,676.49,687.0,689.18,697.46,704.19,704.87,711.99,714.52,717.4,719.8,725.38,728.56,736.67,716.37,703.77,694.84,683.55],"res":740.91,"sup":625.1,"a":1,"k":10,"hit":600.61,"fwd":625.66,"pct":-8.47},{"t":"TSLA","d":"2023-09-14","o":[274.59,277.01,286.63,290.15,296.04,279.56,268.0,255.85,272.38,263.25,268.31,259.86,267.48,266.26,255.57,252.04,260.97,251.45,247.45,250.87,245.4,241.77,235.7,238.73,228.02,226.06,214.12,221.55,240.25,229.34,238.66,231.31,242.58,238.58,254.2,255.98,257.26,245.0,255.14,245.07,251.22,264.27,270.76,270.07,271.32],"h":[279.45,285.3,292.23,295.26,299.29,280.93,268.0,269.85,272.9,268.04,269.13,267.25,269.08,266.47,259.52,260.49,264.77,253.65,250.92,251.1,251.8,243.79,240.66,240.5,233.97,226.74,217.58,232.13,240.82,238.98,238.92,239.0,244.38,257.48,260.51,261.18,259.08,258.0,255.39,252.81,256.52,274.85,278.39,274.98,276.71],"l":[270.6,276.31,283.57,286.01,289.52,261.2,255.8,254.12,265.0,261.75,255.3,258.23,263.78,260.25,250.49,252.0,253.11,242.76,245.01,241.9,243.0,238.02,233.75,232.61,225.38,218.83,212.36,220.58,229.55,229.29,228.18,230.35,235.35,237.77,250.59,255.05,242.01,244.86,245.06,243.27,246.67,260.61,266.6,268.1,270.42],"c":[277.9,281.38,290.38,293.34,291.26,262.9,260.02,269.06,265.28,264.35,255.71,266.44,267.43,261.07,254.11,259.32,253.86,251.45,249.7,242.19,245.34,242.65,239.76,232.96,225.6,219.22,215.49,231.28,233.19,236.86,230.04,238.59,238.82,257.18,256.9,258.08,245.01,256.49,251.92,251.49,248.5,273.58,267.48,271.3,276.04],"res":278.39,"sup":212.36,"a":2,"k":10,"hit":246.38,"fwd":246.38,"pct":-10.74},{"t":"AMZN","d":"2024-07-02","o":[182.75,181.09,181.64,180.85,186.99,186.28,188.92,187.44,188.88,189.16,188.0,183.82,185.97,185.6,183.76,184.34,182.3,183.88,183.66,181.65,179.93,181.7,181.31,178.3,177.7,177.64,180.1,181.75,184.9,184.07,187.06,188.02,186.09,183.08,182.52,183.74,182.91,187.8,189.33,186.81,186.92,195.01,197.73,193.49,197.28],"h":[183.53,182.99,185.15,185.1,187.87,188.75,189.94,188.43,191.7,189.89,188.31,187.72,186.72,187.31,185.3,186.67,183.26,185.22,184.76,182.44,182.24,184.08,181.34,179.21,178.7,179.82,181.5,185.0,186.29,187.23,187.77,188.35,187.67,183.72,185.0,184.29,186.51,189.28,191.0,188.84,194.8,199.84,198.85,198.3,200.43],"l":[179.39,174.8,176.56,179.91,185.42,184.8,187.31,186.39,187.44,186.93,185.36,183.45,182.73,183.46,183.35,183.28,180.75,181.97,180.08,180.3,179.49,181.55,178.36,173.87,175.92,176.44,178.75,181.49,183.36,183.79,184.54,185.43,182.67,182.23,181.22,181.43,182.72,185.86,185.33,185.42,186.26,194.2,192.5,192.82,195.93],"c":[180.96,175.0,179.0,184.72,186.21,188.7,188.76,188.0,189.5,187.48,186.57,187.07,185.99,183.63,184.7,183.54,183.15,183.13,181.05,180.75,182.15,182.02,179.32,176.44,178.34,179.34,181.28,185.0,184.3,187.06,187.23,186.89,183.83,183.66,184.06,182.81,186.1,189.08,185.57,186.34,193.61,197.85,193.25,197.2,200.0],"res":200.43,"sup":176.44,"a":2,"k":10,"hit":187.93,"fwd":187.93,"pct":-6.04},{"t":"JPM","d":"2026-11-11","o":[353.51,358.32,354.23,351.0,353.38,352.25,347.89,353.67,352.0,337.61,338.12,340.77,341.83,337.0,334.89,328.75,334.0,333.31,332.73,327.2,327.25,331.2,334.3,339.97,327.17,337.25,339.45,339.22,333.97,337.12,332.28,333.0,334.0,337.04,337.38,344.51,345.29,340.94,340.0,346.0,358.64,333.15,339.0,343.96,342.89],"h":[354.22,360.05,355.28,354.7,355.6,353.49,349.67,354.5,352.1,341.44,339.37,343.31,342.0,338.75,336.34,333.58,334.85,333.75,333.79,329.87,332.31,333.54,336.34,344.36,336.2,337.25,344.4,341.01,339.86,337.12,336.62,335.14,336.49,337.51,340.88,345.75,345.29,342.43,340.75,352.33,359.8,341.79,343.67,344.85,345.0],"l":[351.12,354.79,347.55,343.07,344.69,345.27,345.01,350.08,337.3,336.98,335.28,338.64,336.3,333.33,330.83,325.87,330.0,330.59,330.93,325.07,325.63,330.58,333.55,331.17,326.4,332.24,337.52,333.22,332.55,332.65,332.26,330.4,333.16,334.5,335.17,342.35,335.12,339.92,335.82,342.21,335.93,333.0,335.0,341.26,340.82],"c":[353.56,356.23,350.13,352.49,348.92,349.31,349.67,352.04,340.0,337.53,338.56,343.06,336.59,334.98,330.83,333.18,332.38,332.38,331.28,329.58,331.42,332.99,334.3,331.43,335.28,335.53,339.72,333.53,335.26,335.19,336.54,331.58,334.04,335.79,339.3,343.58,337.04,340.58,337.98,352.11,337.34,334.49,342.08,342.07,343.39],"res":359.8,"sup":330.4,"a":1,"k":4,"hit":328.74,"fwd":316.74,"pct":-7.76},{"t":"COST","d":"2024-12-20","o":[885.76,889.0,890.98,896.02,901.5,895.65,895.99,890.0,886.38,877.2,874.27,881.34,888.0,898.28,898.62,914.0,943.8,935.95,930.0,927.0,917.74,910.64,928.0,925.08,935.0,962.74,975.0,964.0,971.46,968.09,971.36,974.69,982.0,986.66,982.26,997.01,989.73,995.0,1001.68,981.0,989.05,994.0,982.0,974.51,949.39],"h":[890.61,891.4,894.89,905.68,903.5,901.62,895.99,891.17,886.57,877.65,879.41,887.0,895.58,899.9,919.48,962.0,951.28,939.56,937.59,931.15,920.55,925.94,934.0,928.8,958.49,976.3,975.0,974.37,972.29,973.27,976.5,983.0,991.15,990.13,997.71,997.01,994.99,1007.8,1002.47,1006.68,1008.25,996.92,985.6,974.64,961.94],"l":[883.75,883.7,884.31,894.99,888.26,890.0,890.0,874.09,877.37,868.65,867.34,876.73,886.8,886.28,894.37,913.75,931.44,927.0,923.2,922.17,905.56,907.11,916.36,916.5,930.0,958.52,949.69,960.89,958.59,962.47,964.76,970.76,977.55,978.2,982.26,980.5,985.88,993.59,987.21,965.73,986.37,980.76,964.0,953.51,943.05],"c":[889.56,886.77,893.49,899.17,893.42,891.22,890.96,886.99,879.09,874.18,877.31,886.07,890.17,899.25,913.93,943.8,932.88,932.38,933.73,923.89,907.07,919.51,930.15,928.08,955.65,964.01,960.89,971.5,961.55,971.88,975.0,982.15,990.92,982.26,992.61,987.86,993.4,994.69,988.39,989.35,992.87,982.08,964.74,954.8,954.07],"res":1008.25,"sup":943.05,"a":1,"k":1,"hit":937.0,"fwd":921.37,"pct":-3.43},{"t":"LLY","d":"2023-06-20","o":[375.0,373.0,370.55,371.39,378.01,385.24,385.05,381.12,391.26,398.0,397.26,407.0,415.03,431.45,428.1,426.2,431.77,426.06,436.7,440.16,435.37,434.2,438.8,436.51,439.0,444.31,432.92,424.0,426.38,424.9,423.79,427.0,430.27,439.96,443.0,447.83,440.2,435.88,449.3,446.15,443.67,444.29,448.0,455.8,445.86],"h":[375.9,374.26,371.28,376.06,386.27,387.05,390.48,381.5,398.53,404.31,407.35,411.54,434.2,432.7,431.27,435.0,435.6,438.39,436.85,445.54,436.0,438.48,438.95,439.52,447.51,454.95,435.89,428.96,428.2,431.67,428.73,430.56,436.79,444.7,447.8,448.87,446.69,447.47,449.3,446.99,447.4,448.78,456.58,456.98,454.88],"l":[371.16,369.66,367.35,369.76,378.0,381.63,384.0,370.68,380.77,392.51,392.26,399.26,414.31,425.22,424.56,423.0,428.05,426.06,431.12,434.42,430.67,430.66,432.73,433.59,439.0,432.39,421.51,420.26,419.8,423.67,422.06,424.01,428.13,436.78,441.71,440.02,435.68,432.34,442.6,438.68,442.25,443.54,447.69,447.5,445.11],"c":[372.35,369.91,370.47,374.81,385.24,383.35,384.84,376.27,390.35,395.86,405.81,404.2,431.19,428.44,427.81,432.72,428.38,435.92,435.55,434.43,434.51,436.65,437.47,437.89,442.38,433.99,423.21,425.77,427.31,425.79,427.24,429.46,436.49,442.33,444.26,443.07,436.37,445.66,446.04,445.31,445.72,447.72,453.93,447.71,451.95],"res":456.98,"sup":419.8,"a":0,"k":2,"hit":462.26,"fwd":465.7,"pct":3.04}];
+
+/* 보상표 — PLAN(회장님 1차 지시 원안) / TUNED(밸런스 검증 후 추천안) */
+var QST_PLAN = {
+  att: [100, 150, 250, 300, 400, 500, 700],
+  task: { check: [120, 30], meet: [150, 40], quiz: [150, 40] },
+  clear: [300, 50], quizWin: [250, 80], quizLose: [50, 25],
+  promo: { '선임': 500, '책임': 1000, '수석': 2000, '팀장': 3500 }
+};
+var QST_TUNED = {
+  att: [20, 30, 50, 60, 80, 100, 140],
+  task: { check: [30, 30], meet: [35, 40], quiz: [35, 40] },
+  clear: [70, 50], quizWin: [60, 60], quizLose: [15, 20],
+  promo: { '선임': 150, '책임': 300, '수석': 600, '팀장': 1000 }
+};
+var QV = QST_TUNED;                       /* 기본 = 추천안 (검증 결과는 보고서 참조) */
+var QST_TIERS = ['사원', '선임', '책임', '수석', '팀장', '부서장', '실장', '부사장'];
+var QST_TRIAL = 3;                        /* 오늘 밤 3종목 대결 */
+var QST_STAKES = [100, 300, 500];
+var QST_TOP_MUL = [2.0, 1.2, 0];          /* 1위 2.0배 · 2위 1.2배 · 3위 꽝 */
+var QST_QQQ_MUL = 2.0;
+
+var QST_UI = { tab: 'quest', pick: '', stake: 300, dir: '', qstake: 300, scan: 0 };
+
+function qstHash(str) {
+  var h = 2166136261, s = String(str || '');
+  for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 16777619) >>> 0; }
+  return h >>> 0;
+}
+function qstRand(key) { return (qstHash(key) % 10000) / 10000; }
+function qstToday() { return quizToday(); }
+function qstYday(day) {
+  var d = new Date(String(day) + 'T00:00:00');
+  d.setDate(d.getDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+function qstKstMin() {
+  var d = new Date();
+  return (d.getUTCHours() * 60 + d.getUTCMinutes() + 540) % 1440;   /* KST = UTC+9 */
+}
+function qstOpen() { return qstKstMin() < 23 * 60; }                 /* 마감 = 밤 11시(KST) */
+function qstNum(v, d) { var n = Number(v); return isFinite(n) ? n : (d == null ? 0 : d); }
+function qstPctOf(v) {
+  if (v == null) return null;
+  var n = Number(String(v).replace(/[%,\s+]/g, '').replace(/\u2212/g, '-'));
+  return isFinite(n) ? n : null;
+}
+function qstSign(v) { var n = qstNum(v); return (n >= 0 ? '+' : '\u2212') + hqUSD(Math.abs(n)); }
+function qstTierIdx(t) {
+  if (/회장|대표/.test(String(t || ''))) return 99;
+  var i = QST_TIERS.indexOf(String(t || ''));
+  return i < 0 ? 0 : i;
+}
+function qstSymName(t) {
+  var S = window.CKQ_SCAN && window.CKQ_SCAN.tickers;
+  var d = S && S[t];
+  return (d && d.n) ? d.n : t;
+}
+
+/* ── 상태 ────────────────────────────────────────────────────────────── */
+function qstState() {
+  if (!SHOP.quest || typeof SHOP.quest !== 'object') SHOP.quest = {};
+  var q = SHOP.quest, day = qstToday();
+  if (q.day !== day) {                       /* 매일 리셋 — 일일 퀘스트 3종 + 올클리어 */
+    q.day = day;
+    q.tasks = { check: 0, meet: 0, quiz: 0 };
+    q.clear = 0;
+  }
+  if (!q.tasks || typeof q.tasks !== 'object') q.tasks = { check: 0, meet: 0, quiz: 0 };
+  if (typeof q.streak !== 'number') q.streak = 0;
+  if (typeof q.best !== 'number') q.best = 0;
+  if (!q.promo || typeof q.promo !== 'object') q.promo = {};
+  if (!Array.isArray(q.hist)) q.hist = [];
+  if (!q.pred || typeof q.pred !== 'object') q.pred = {};
+  return q;
+}
+/* 보상 지급 — 현금(SHOP.earn)만. 직급 승진 기준(prize)은 건드리지 않는다. */
+function qstPay(usd, xp) {
+  var v = Math.round(qstNum(usd) * 100) / 100;
+  if (v) SHOP.earn = Math.round((hqNum(SHOP.earn) + v) * 100) / 100;
+  var before = myLvInfo().lv;
+  if (xp) SHOP.myXpBonus = hqNum(SHOP.myXpBonus) + qstNum(xp);
+  shopSave();
+  var after = myLvInfo().lv;
+  if (after > before) hqToast('⭐ 레벨업 — 내 캐릭터 Lv.' + after + ' (보너스 +' + Math.round(myLvInfo().bonus * 100) + '%)', 'ok');
+  return v;
+}
+
+/* ── 🔥 연속 출석 ─────────────────────────────────────────────────────── */
+function qstAttend() {
+  var q = qstState(), day = qstToday();
+  if (q.attDay === day) { hqToast('오늘 출석은 이미 완료했습니다 — 내일 또 만나요', 'warn'); return 0; }
+  q.streak = (q.attDay === qstYday(day)) ? qstNum(q.streak) + 1 : 1;
+  q.attDay = day;
+  q.best = Math.max(qstNum(q.best), q.streak);
+  var pay = QV.att[(q.streak - 1) % 7];
+  qstPay(pay, 0);
+  hqToast('🔥 연속 ' + q.streak + '일 출석 — ' + hqUSD(pay) + ' 입금 (최고 ' + q.best + '일)', 'ok');
+  try { paintQuest(); } catch (e) {}
+  try { paintShop(); } catch (e) {}
+  return pay;
+}
+
+/* ── 🎖️ 직급 승진 성과급 ───────────────────────────────────────────────── */
+function qstPromoSync(quiet) {
+  var q = qstState(), idx = qstTierIdx(myRank()), got = [], r;
+  Object.keys(QV.promo).forEach(function (t) {
+    var need = QST_TIERS.indexOf(t);
+    if (idx >= need && q.promo[t] == null) { q.promo[t] = 1; got.push(t); }
+  });
+  if (got.length) {
+    shopSave();
+    if (!quiet) hqToast('🎖️ 승진 달성 — ' + got[got.length - 1] + ' 성과급을 받을 수 있습니다', 'ok');
+  }
+  return got;
+}
+function qstPromoList() {
+  var out = [];
+  Object.keys(QV.promo).forEach(function (t) {
+    if (QST_TIERS.indexOf(t) >= 0) out.push(t);
+  });
+  return out;
+}
+function qstPromoClaim(t) {
+  var q = qstState();
+  if (q.promo[t] !== 1) return 0;
+  q.promo[t] = 2;
+  var pay = QV.promo[t];
+  qstPay(pay, 0);
+  hqToast('🎖️ ' + t + ' 승진 성과급 ' + hqUSD(pay) + ' 입금', 'ok');
+  try { paintQuest(); } catch (e) {}
+  return pay;
+}
+
+/* ── ✅ 일일 퀘스트 ────────────────────────────────────────────────────── */
+function qstTask(key, st) {          /* st: 1 = 완료(미수령) · 2 = 수령완료 */
+  var q = qstState(), cur = qstNum(q.tasks[key]);
+  if (st === 1 && cur === 0) { q.tasks[key] = 1; shopSave(); }
+  try { qstBadge(); } catch (e) {}
+}
+function qstClaim(key) {
+  var q = qstState();
+  if (q.tasks[key] !== 1) return 0;
+  q.tasks[key] = 2;
+  var p = QV.task[key] || [0, 0];
+  qstPay(p[0], p[1]);
+  hqToast('✅ 퀘스트 완료 — ' + hqUSD(p[0]) + ' · +' + p[1] + ' XP', 'ok');
+  try { paintQuest(); } catch (e) {}
+  return p[0];
+}
+function qstClearClaim() {
+  var q = qstState();
+  if (q.clear || q.tasks.check !== 2 || q.tasks.meet !== 2 || q.tasks.quiz !== 2) return 0;
+  q.clear = 1;
+  qstPay(QV.clear[0], QV.clear[1]);
+  hqToast('🎉 올클리어! ' + hqUSD(QV.clear[0]) + ' · +' + QV.clear[1] + ' XP', 'ok');
+  try { paintQuest(); } catch (e) {}
+  return QV.clear[0];
+}
+
+/* ── 🧩 데일리 차트 퀴즈 ───────────────────────────────────────────────── */
+function qstQuizItem() {
+  var n = QST_CHARTS.length;
+  if (!n) return null;
+  var d = quizDayNo(0);
+  return QST_CHARTS[((d % n) + n) % n];
+}
+function qstMA(arr, k) {
+  var out = [];
+  for (var i = 0; i < arr.length; i++) {
+    if (i < k - 1) { out.push(null); continue; }
+    var s = 0;
+    for (var j = 0; j < k; j++) s += arr[i - j];
+    out.push(s / k);
+  }
+  return out;
+}
+function qstChartSVG(c, reveal) {
+  var W = 340, H = 168, L = 34, R = 8, T = 10, B = 18;
+  var n = c.c.length;
+  var hi = Math.max.apply(null, c.h), lo = Math.min.apply(null, c.l);
+  var pad = (hi - lo) * 0.1 || 1;
+  hi += pad; lo -= pad;
+  function X(i) { return L + (W - L - R) * i / Math.max(1, n - 1); }
+  function Y(v) { return T + (H - T - B) * (1 - (v - lo) / Math.max(1e-9, hi - lo)); }
+  var step = (W - L - R) / Math.max(1, n - 1), bw = Math.max(1.6, step * 0.62);
+  var s = '<svg class="qst-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="블라인드 미니 캔들 차트">';
+  s += '<rect x="0" y="0" width="' + W + '" height="' + H + '" rx="10" fill="#081422"/>';
+  for (var g = 0; g <= 3; g++) {
+    var gy = T + (H - T - B) * g / 3;
+    s += '<line x1="' + L + '" y1="' + gy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + gy.toFixed(1) + '" stroke="rgba(146,190,255,.12)" stroke-width="1"/>';
+  }
+  var m5 = qstMA(c.c, 5), m20 = qstMA(c.c, 20);
+  function poly(arr, col) {
+    var pts = [];
+    for (var i = 0; i < n; i++) if (arr[i] != null) pts.push(X(i).toFixed(1) + ',' + Y(arr[i]).toFixed(1));
+    return pts.length ? '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + col + '" stroke-width="1.1" opacity=".9"/>' : '';
+  }
+  if (reveal) {
+    s += '<line x1="' + L + '" y1="' + Y(c.res).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(c.res).toFixed(1) + '" stroke="rgba(255,140,120,.75)" stroke-width="1" stroke-dasharray="4 3"/>';
+    s += '<line x1="' + L + '" y1="' + Y(c.sup).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(c.sup).toFixed(1) + '" stroke="rgba(120,220,180,.7)" stroke-width="1" stroke-dasharray="4 3"/>';
+    s += '<text x="' + (W - R - 2) + '" y="' + (Y(c.res) - 3).toFixed(1) + '" text-anchor="end" font-size="7.4" fill="#FFB4A4">저항 ' + hqUSD(c.res) + '</text>';
+    s += '<text x="' + (W - R - 2) + '" y="' + (Y(c.sup) + 8).toFixed(1) + '" text-anchor="end" font-size="7.4" fill="#8FE8C0">지지 ' + hqUSD(c.sup) + '</text>';
+  }
+  for (var i = 0; i < n; i++) {
+    var up = c.c[i] >= c.o[i], col = up ? '#5BE0A8' : '#FF8E7A';
+    var x = X(i);
+    s += '<line x1="' + x.toFixed(1) + '" y1="' + Y(c.h[i]).toFixed(1) + '" x2="' + x.toFixed(1) + '" y2="' + Y(c.l[i]).toFixed(1) + '" stroke="' + col + '" stroke-width="1"/>';
+    var y1 = Math.min(Y(c.o[i]), Y(c.c[i])), y2 = Math.max(Y(c.o[i]), Y(c.c[i]));
+    s += '<rect x="' + (x - bw / 2).toFixed(1) + '" y="' + y1.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, y2 - y1).toFixed(1) + '" fill="' + col + '" rx=".6"/>';
+  }
+  s += poly(m20, '#F6CD7A') + poly(m5, '#63C8FF');
+  s += '<text x="' + L + '" y="' + (H - 5) + '" font-size="7.2" fill="#7E93AB">' + (reveal ? 'MA5' : 'MA5/MA20 미니 캔들') + '</text>';
+  s += '<text x="' + (W - R) + '" y="' + (H - 5) + '" text-anchor="end" font-size="7.2" fill="' + (reveal ? '#A9C0D8' : '#F6CD7A') + '">' + (reveal ? esc(c.d) : '🔒 날짜 가림') + '</text>';
+  s += '<text x="' + (L - 4) + '" y="' + (Y(hi) + 8).toFixed(1) + '" text-anchor="end" font-size="7" fill="#7E93AB">' + Math.round(hi) + '</text>';
+  s += '<text x="' + (L - 4) + '" y="' + (Y(lo) - 1).toFixed(1) + '" text-anchor="end" font-size="7" fill="#7E93AB">' + Math.round(lo) + '</text>';
+  s += '</svg>';
+  return s;
+}
+var QST_ANS = ['① 상승 돌파', '② 하락 이탈', '③ 박스권 횡보'];
+function qstQuizWhy(c) {
+  var nm = qstSymName(c.t);
+  var line = nm + '(' + c.t + ') · 기준일 ' + c.d + ' · 다음 10거래일 실제 결과: ';
+  if (c.a === 0) {
+    var p = (c.hit / c.res - 1) * 100;
+    return '정답 ① 상승 돌파 — ' + line + c.k + '거래일째 고가 ' + hqUSD(c.hit) + '로 20봉 저항선 '
+      + hqUSD(c.res) + '를 넘었습니다(저항 대비 +' + p.toFixed(1) + '%, 10거래일 종가 ' + (c.pct >= 0 ? '+' : '') + c.pct + '%). '
+      + '저항 돌파는 거래량 동반이 핵심 — 거래량이 줄면 되돌림이 잦습니다.';
+  }
+  if (c.a === 1) {
+    var q = (c.hit / c.sup - 1) * 100;
+    return '정답 ② 하락 이탈 — ' + line + c.k + '거래일째 저가 ' + hqUSD(c.hit) + '로 20봉 지지선 '
+      + hqUSD(c.sup) + '를 깼습니다(지지 대비 ' + q.toFixed(1) + '%, 10거래일 종가 ' + (c.pct >= 0 ? '+' : '') + c.pct + '%). '
+      + '지지 이탈 뒤에는 손절이 먼저 — 버티기보다 원금 방어가 우선입니다.';
+  }
+  return '정답 ③ 박스권 횡보 — ' + line + '저항 ' + hqUSD(c.res) + ' ~ 지지 ' + hqUSD(c.sup) + ' 사이에서만 움직였습니다'
+    + '(10거래일 종가 ' + (c.pct >= 0 ? '+' : '') + c.pct + '%). 박스 안에서는 관망이 정답 — 상·하단을 깰 때만 움직입니다.';
+}
+function qstQuizAnswer(i) {
+  var q = qstState(), day = qstToday();
+  if (q.quizDay === day) return;
+  var c = qstQuizItem(); if (!c) return;
+  q.quizDay = day; q.quizAns = i;
+  var ok = (i === c.a);
+  var p = ok ? QV.quizWin : QV.quizLose;
+  qstPay(p[0], p[1]);
+  qstTask('quiz', 1);
+  hqToast(ok ? '🧩 정답! +' + hqUSD(p[0]) + ' · +' + p[1] + ' XP' : '🧩 오답 — 참여 보상 +' + hqUSD(p[0]) + ' · +' + p[1] + ' XP', ok ? 'ok' : 'warn');
+  try { paintQuest(); } catch (e) {}
+}
+
+/* ── 🌙 오늘 밤 장 예측 챌린지 ─────────────────────────────────────────── */
+function qstPool() {
+  var S = window.CKQ_SCAN, out = [];
+  if (S && S.tickers) Object.keys(S.tickers).forEach(function (k) { out.push(k); });
+  if (!out.length) out = ['QQQ', 'NVDA', 'MSFT', 'GOOGL', 'NKE'];
+  return out.sort();
+}
+/* 날짜 시드 3종목 — 오늘은 같은 3파전, 내일은 다른 3파전 */
+function qstNightTriple(dayKey) {
+  var pool = qstPool(), seed = qstHash('night|' + String(dayKey || qstToday())), out = [];
+  var a = pool.slice();
+  for (var i = a.length - 1; i > 0; i--) {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    var j = Math.abs(seed) % (i + 1), t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  for (var k = 0; k < QST_TRIAL && k < a.length; k++) out.push(a[k]);
+  return out;
+}
+function qstMarketAsOf() {
+  var M = window.CKQ_MARKET || window.CKQ_WALL || {};
+  return String(M.asOf || '');
+}
+function qstLivePct(t) {
+  var M = window.CKQ_MARKET || window.CKQ_WALL || {};
+  var d = M.tickers && M.tickers[t];
+  if (d && d.c != null) { var v = qstPctOf(d.c); if (v != null) return v; }
+  var S = window.CKQ_SCAN && window.CKQ_SCAN.tickers && window.CKQ_SCAN.tickers[t];
+  if (S && S.c != null) { var v2 = qstPctOf(S.c); if (v2 != null) return v2; }
+  if (String(t).toUpperCase() === 'QQQ' && M.qqq && M.qqq.chg != null) return qstNum(M.qqq.chg) * 100;
+  return null;
+}
+/* 아침 자동 정산 — 데이터 asOf 가 예측 날짜 이상으로 갱신되면 실제 등락률로 정산 */
+function qstSettlePred(force) {
+  var q = qstState(), p = q.pred;
+  if (!p || !p.day || p.settled) return null;
+  var asOf = qstMarketAsOf();
+  if (!force && (!asOf || asOf < p.day)) return null;
+  var out = { day: p.day, items: [] };
+  /* ① 3종목 상승 1위 픽 */
+  if (p.top && p.top.pick) {
+    var tri = p.top.tri && p.top.tri.length ? p.top.tri : qstNightTriple(p.day);
+    var rows = tri.map(function (t) { return { t: t, pct: qstLivePct(t) }; })
+      .filter(function (r) { return r.pct != null; })
+      .sort(function (a, b) { return b.pct - a.pct; });
+    if (rows.length === tri.length) {
+      var rank = -1;
+      rows.forEach(function (r, i) { if (r.t === p.top.pick) rank = i; });
+      var mul = rank >= 0 ? QST_TOP_MUL[rank] : 0;
+      var pay = Math.round(qstNum(p.top.stake) * mul * 100) / 100;
+      if (pay > 0) { SHOP.earn = Math.round((hqNum(SHOP.earn) + pay) * 100) / 100; }
+      out.items.push({ k: 'top', pick: p.top.pick, stake: p.top.stake, rank: rank + 1, mul: mul, pay: pay, rows: rows });
+    }
+  }
+  /* ② QQQ 업/다운 */
+  if (p.qqq && p.qqq.dir) {
+    var qp = qstLivePct('QQQ');
+    if (qp != null) {
+      var dir = qp >= 0.5 ? 'up' : (qp <= -0.5 ? 'down' : 'flat');
+      var win = (dir === p.qqq.dir);
+      var pay2 = win ? Math.round(qstNum(p.qqq.stake) * QST_QQQ_MUL * 100) / 100 : 0;
+      if (pay2) SHOP.earn = Math.round((hqNum(SHOP.earn) + pay2) * 100) / 100;
+      out.items.push({ k: 'qqq', dir: p.qqq.dir, stake: p.qqq.stake, actual: dir, pct: qp, mul: win ? QST_QQQ_MUL : 0, pay: pay2 });
+    }
+  }
+  p.settled = 1;
+  p.result = out;
+  p.asOf = asOf;
+  q.hist.unshift({ day: p.day, at: Date.now(), result: out.items });
+  if (q.hist.length > 12) q.hist.length = 12;
+  shopSave();
+  var msg = out.items.map(function (x) {
+    if (x.k === 'top') return '🏆 1위 픽 ' + x.pick + ' → ' + (x.rank ? x.rank + '위' : '결과없음') + (x.pay ? ' · +' + hqUSD(x.pay) : ' · 꽝');
+    return '📈 QQQ ' + (x.actual === 'up' ? '상승' : x.actual === 'down' ? '하락' : '보합') + ' ' + (x.pct >= 0 ? '+' : '') + x.pct.toFixed(2) + '%' + (x.pay ? ' · +' + hqUSD(x.pay) : ' · 꽝');
+  }).join(' / ');
+  if (msg) hqToast('🌙 어젯밤 예측 정산 — ' + msg, 'ok');
+  try { paintQuest(); } catch (e) {}
+  return out;
+}
+function qstCanPredict() {
+  var q = qstState();
+  if (!qstOpen()) return '⏰ 오늘 밤 예측 마감 — 밤 11시(KST) 정규장 개장 전까지만 참여할 수 있습니다';
+  var asOf = qstMarketAsOf();
+  if (asOf && asOf >= qstToday()) return '🌙 오늘 밤 종가 데이터가 이미 나왔습니다 — 내일 밤에 참여해 주세요';
+  if (q.pred && q.pred.day === qstToday() && (q.pred.top || q.pred.qqq)) return '';
+  return '';
+}
+function qstPlaceTop() {
+  var q = qstState(), day = qstToday();
+  if (!qstOpen()) { hqToast('⏰ 마감됐습니다 — 밤 11시(KST) 이전에 참여해 주세요', 'warn'); return; }
+  if (q.pred.day !== day) { q.pred = { day: day }; }
+  if (q.pred.top) { hqToast('오늘 밤 1위 픽은 이미 제출했습니다', 'warn'); return; }
+  if (!QST_UI.pick) { hqToast('상승할 종목 1개를 골라 주세요', 'warn'); return; }
+  var stake = qstNum(QST_UI.stake) || 300;
+  if (shopBalance() < stake) { hqToast('지갑 잔액이 부족합니다 — 참가비 ' + hqUSD(stake), 'warn'); return; }
+  SHOP.earn = Math.round((hqNum(SHOP.earn) - stake) * 100) / 100;    /* 참가비 차감 */
+  q.pred.top = { pick: QST_UI.pick, stake: stake, tri: qstNightTriple(day) };
+  shopSave();
+  hqToast('🏆 3파전 참가 — ' + QST_UI.pick + ' 1위 픽 · 참가비 ' + hqUSD(stake), 'ok');
+  try { paintQuest(); } catch (e) {}
+}
+function qstPlaceQqq() {
+  var q = qstState(), day = qstToday();
+  if (!qstOpen()) { hqToast('⏰ 마감됐습니다 — 밤 11시(KST) 이전에 참여해 주세요', 'warn'); return; }
+  if (q.pred.day !== day) { q.pred = { day: day }; }
+  if (q.pred.qqq) { hqToast('오늘 밤 QQQ 예측은 이미 제출했습니다', 'warn'); return; }
+  if (!QST_UI.dir) { hqToast('QQQ 방향을 골라 주세요', 'warn'); return; }
+  var stake = qstNum(QST_UI.qstake) || 300;
+  if (shopBalance() < stake) { hqToast('지갑 잔액이 부족합니다 — 참가비 ' + hqUSD(stake), 'warn'); return; }
+  SHOP.earn = Math.round((hqNum(SHOP.earn) - stake) * 100) / 100;
+  q.pred.qqq = { dir: QST_UI.dir, stake: stake };
+  shopSave();
+  hqToast('📈 QQQ ' + (QST_UI.dir === 'up' ? '+0.5%↑ 상승' : QST_UI.dir === 'down' ? '-0.5%↓ 하락' : '보합') + ' 예측 · 참가비 ' + hqUSD(stake), 'ok');
+  try { paintQuest(); } catch (e) {}
+}
+/* 우리 팀 힌트 — CKQ_SCAN 추세/스윙 점수 + AI 팀원 이름 */
+function qstHints(tri) {
+  var S = (window.CKQ_SCAN && window.CKQ_SCAN.tickers) || {};
+  var sc = function (t, k) { var d = S[t]; return d ? qstNum(d[k]) : 0; };
+  var byT = tri.slice().sort(function (a, b) { return sc(b, 'ts') - sc(a, 'ts'); });
+  var byW = tri.slice().sort(function (a, b) { return sc(b, 'ws') - sc(a, 'ws'); });
+  var crew = [];
+  try { crew = crewPeople().filter(function (p) { return p && p.role; }); } catch (e) { crew = []; }
+  var n1 = crew[0] ? personName(crew[0]) : '추세 애널리스트';
+  var n2 = crew[1] ? personName(crew[1]) : '스윙 스카우터';
+  var lowT = Math.min.apply(null, tri.map(function (t) { return sc(t, 'ts'); }));
+  var out = [];
+  out.push(n1 + ': ' + byT[0] + ' 단기 추세 점수 우위 (' + sc(byT[0], 'ts') + ' vs ' + lowT + ')');
+  out.push(n2 + ': ' + byW[0] + ' 스윙 점수 ' + sc(byW[0], 'ws') + ' — ' + ((S[byW[0]] && S[byW[0]].wst) || '관망'));
+  return out;
+}
+
+/* ── 📖 게임 설명서 ⑦단계 — 보상 숫자를 QV 에서 그대로 뽑아 쓴다 ───────── */
+function qstManualHTML() {
+  var a = QV.att;
+  return '<b>🧩 실전 차트 퀴즈</b> — 실제 미국주식 일봉(종목·날짜를 가린 블라인드 차트)을 보고 '
+    + '“다음 10거래일 방향”을 ① 상승 돌파 · ② 하락 이탈 · ③ 박스권 횡보 중에 고릅니다. '
+    + '정답 <b>+' + hqUSD(QV.quizWin[0]) + ' · +' + QV.quizWin[1] + ' XP</b>, 오답도 <b>+' + hqUSD(QV.quizLose[0]) + ' · +' + QV.quizLose[1] + ' XP</b> (1일 1회).'
+    + '<br><b>✅ 일일 미션 3종</b> — 🔍 차트·종목 1회 점검(+' + hqUSD(QV.task.check[0]) + ') · 🏢 회의실 참여 1회(+' + hqUSD(QV.task.meet[0]) + ') · 🧩 오늘의 차트 퀴즈(+' + hqUSD(QV.task.quiz[0]) + '). '
+    + '3종을 모두 수령하면 <b>🎉 올클리어 +' + hqUSD(QV.clear[0]) + ' · +' + QV.clear[1] + ' XP</b> (매일 리셋).'
+    + '<br><b>🔥 연속 출석</b> — 매일 첫 출석으로 1일 ' + hqUSD(a[0]) + ' → 7일 ' + hqUSD(a[6]) + ' (7일마다 한 바퀴). '
+    + '<b>🎖️ 승진 성과급</b> — 선임 ' + hqUSD(QV.promo['선임']) + ' · 책임 ' + hqUSD(QV.promo['책임']) + ' · 수석 ' + hqUSD(QV.promo['수석']) + ' · 팀장 ' + hqUSD(QV.promo['팀장']) + ' (직급에 처음 오를 때 1회).'
+    + '<br><b>🌙 오늘 밤 장 예측 챌린지</b> — 밤 11시(KST) 정규장 개장 전까지, 시총 상위에서 매일 새로 뽑히는 <b>3종목</b> 중 '
+    + '상승 1위를 고르거나(1위 <b>2.0배</b> · 2위 <b>1.2배</b> · 3위 <b>꽝</b>) <b>QQQ 업/다운</b>(적중 <b>2.0배</b>)에 참가비 $100 / $300 / $500 으로 참여합니다. '
+    + '다음 날 시세 데이터가 갱신되면 <b>실제 등락률로 자동 정산</b>됩니다.'
+    + '<br>※ 퀴즈·미션·출석·예측 당첨금은 <b>현금(지갑)에만</b> 들어가고, <b>직급 승진(총수익)에는 반영되지 않습니다</b>.';
+}
+function qstPaintManual() {
+  var el = document.querySelector('[data-qst-manual]');
+  if (el) el.innerHTML = qstManualHTML();
+}
+
+/* ── 배지 · 화면 ──────────────────────────────────────────────────────── */
+function qstClaimable() {
+  var q = qstState(), day = qstToday(), n = 0;
+  if (q.attDay !== day) n++;
+  if (q.tasks.check === 1 || q.tasks.meet === 1 || q.tasks.quiz === 1) n++;
+  if (!q.clear && q.tasks.check === 2 && q.tasks.meet === 2 && q.tasks.quiz === 2) n++;
+  if (q.quizDay !== day) n++;
+  var pr = Object.keys(q.promo).filter(function (t) { return q.promo[t] === 1; });
+  n += pr.length;
+  if (q.pred && q.pred.day && !q.pred.settled && qstMarketAsOf() >= q.pred.day) n++;
+  return n;
+}
+function qstBadge() {
+  var on = qstClaimable() > 0;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-room-open="quest"]'), function (b) {
+    b.classList.toggle('qbadge', on);
+  });
+  var t = document.querySelector('[data-qst-banner]');
+  if (t) t.classList.toggle('qbadge', on);
+}
+function qstChipHTML() {
+  var q = qstState(), day = qstToday(), done = (q.attDay === day), st = qstNum(q.streak);
+  var pos = done ? ((st - 1) % 7) : (st % 7);
+  var out = '';
+  for (var i = 0; i < 7; i++) {
+    var lit = done ? (i <= pos) : (i < pos);
+    out += '<span class="qst-chip' + (lit ? ' on' : '') + (i === pos && !done ? ' next' : '') + '">'
+      + '<b>' + (i + 1) + '일</b><i>' + hqUSD(QV.att[i]) + '</i></span>';
+  }
+  return out;
+}
+function qstHeroHTML(q) {
+  var day = qstToday(), done = (q.attDay === day), st = qstNum(q.streak);
+  var next = QV.att[done ? (st % 7) : ((st % 7))];
+  return '<div class="qst-hero">'
+    + '<div class="qst-hero-top"><span class="qst-fire">🔥</span>'
+    + '<div class="qst-hero-tx"><b>연속 출석 ' + st + '일</b>'
+    + '<i>최고 ' + qstNum(q.best) + '일 · 7일마다 한 바퀴 (1일 ' + hqUSD(QV.att[0]) + ' → 7일 ' + hqUSD(QV.att[6]) + ')</i></div>'
+    + '<span class="qst-wal">🪙 ' + hqUSD(shopBalance()) + '</span></div>'
+    + '<div class="qst-chips">' + qstChipHTML() + '</div>'
+    + '<button class="qst-btn ' + (done ? 'done' : 'gold') + '" type="button" data-qst-att="1"' + (done ? ' disabled' : '') + '>'
+    + (done ? '✓ 오늘 출석 완료 — 내일 +' + hqUSD(next) : '🔥 출석 체크 +' + hqUSD(next)) + '</button>'
+    + '</div>';
+}
+function qstTaskRow(key, em, nm, sub, q, extra, label) {
+  var st = qstNum(q.tasks[key]);
+  var p = QV.task[key] || [0, 0];
+  var right = '';
+  if (st === 2) right = '<button class="qst-claim done" type="button" disabled>✓ 수령</button>';
+  else if (st === 1) right = '<button class="qst-claim" type="button" data-qst-claim="' + key + '">수령 +' + hqUSD(p[0]) + '</button>';
+  else right = '<button class="qst-go" type="button" ' + (extra || '') + '>' + (label || '진행') + '</button>';
+  return '<div class="qst-task' + (st === 2 ? ' fin' : '') + '">'
+    + '<span class="qst-em">' + em + '</span>'
+    + '<div class="qst-tx"><b>' + nm + '</b><i>' + sub + '</i>'
+    + '<em>+' + hqUSD(p[0]) + ' · +' + p[1] + ' XP</em></div>' + right + '</div>';
+}
+function qstTasksHTML(q) {
+  var h = '';
+  h += qstTaskRow('check', '🔍', '차트·종목 1회 점검', '오늘의 추세·스윙 상위 종목을 확인합니다',
+    q, 'data-qst="check"', '점검하기');
+  if (QST_UI.scan) {
+    var S = (window.CKQ_SCAN && window.CKQ_SCAN.tickers) || {};
+    var arr = Object.keys(S).map(function (t) { return { t: t, n: S[t].n || t, p: S[t].p, c: S[t].c, ts: qstNum(S[t].ts), ws: qstNum(S[t].ws), tst: S[t].tst, wst: S[t].wst }; });
+    var topT = arr.slice().sort(function (a, b) { return b.ts - a.ts; }).slice(0, 3);
+    var topW = arr.slice().sort(function (a, b) { return b.ws - a.ws; }).slice(0, 3);
+    var line = function (r, k, kt) {
+      return '<li><b>' + r.t + '</b> ' + esc(r.n) + ' <span>' + hqUSD(r.p) + '</span>'
+        + '<i>' + kt + ' ' + r[k] + ' · ' + esc(k === 'ts' ? (r.tst || '') : (r.wst || '')) + '</i></li>';
+    };
+    h += '<div class="qst-scan"><b>📊 오늘의 점검 — ' + esc((window.CKQ_SCAN || {}).asOf || '') + ' 기준</b>'
+      + '<div class="qst-scan-2"><div><span>추세 상위</span><ul>' + topT.map(function (r) { return line(r, 'ts', '추세'); }).join('') + '</ul></div>'
+      + '<div><span>스윙 상위</span><ul>' + topW.map(function (r) { return line(r, 'ws', '스윙'); }).join('') + '</ul></div></div>'
+      + '<i>점검을 마쳤습니다 — 보상을 수령하세요</i></div>';
+  }
+  h += qstTaskRow('meet', '🏢', '회의실 참여 1회', '본사 대회의실 또는 내 회의실에서 회의 1회',
+    q, 'data-qst-go="meet"', '참여하기');
+  h += qstTaskRow('quiz', '🧩', '오늘의 차트 퀴즈', '블라인드 차트의 다음 10거래일 방향 맞히기',
+    q, 'data-qst-go="quiz"', '풀기');
+  var all = (q.tasks.check === 2 && q.tasks.meet === 2 && q.tasks.quiz === 2);
+  var clearSt = qstNum(q.clear);
+  h += '<div class="qst-clear' + (clearSt ? ' fin' : '') + '">'
+    + '<div><b>🎉 올클리어 보너스</b><i>3종을 모두 수령하면 한 번 더</i></div>'
+    + (clearSt ? '<button class="qst-claim done" type="button" disabled>✓ 수령</button>'
+      : '<button class="qst-claim' + (all ? '' : ' off') + '" type="button" data-qst-claim="clear"' + (all ? '' : ' disabled') + '>+'
+        + hqUSD(QV.clear[0]) + '</button>')
+    + '</div>';
+  /* 🎖️ 승진 성과급 */
+  var idx = qstTierIdx(myRank());
+  var rows = qstPromoList().map(function (t) {
+    var need = QST_TIERS.indexOf(t);
+    var stt = q.promo[t];
+    var right;
+    if (stt === 2) right = '<button class="qst-claim done" type="button" disabled>✓ 수령</button>';
+    else if (stt === 1) right = '<button class="qst-claim" type="button" data-qst-promo="' + t + '">수령 +' + hqUSD(QV.promo[t]) + '</button>';
+    else right = '<span class="qst-lock">' + (idx >= need ? '' : '🔒 직급 ' + t + ' 달성 시') + '</span>';
+    return '<div class="qst-task' + (stt === 2 ? ' fin' : '') + '"><span class="qst-em">🎖️</span>'
+      + '<div class="qst-tx"><b>' + t + ' 승진 성과급</b><i>' + QST_TIERS[need - 1] + ' → ' + t + ' · 1회</i>'
+      + '<em>+' + hqUSD(QV.promo[t]) + '</em></div>' + right + '</div>';
+  }).join('');
+  h += '<div class="qst-sec">🎖️ 직급 승진 성과급 <span>현재 ' + esc(myRank()) + '</span></div>' + rows;
+  return h;
+}
+function qstQuizHTML(q) {
+  var c = qstQuizItem();
+  if (!c) return '<p class="qst-note">문제 데이터가 없습니다</p>';
+  var answered = (q.quizDay === qstToday());
+  var my = qstNum(q.quizAns, -1);
+  var blind = !answered;
+  var h = '<div class="qst-qcard">';
+  h += '<div class="qst-qh"><b>🧩 데일리 차트 퀴즈</b><span>' + (answered ? '오늘 완료' : '1일 1회 · 정답 +' + hqUSD(QV.quizWin[0]) + ' · +' + QV.quizWin[1] + ' XP') + '</span></div>';
+  h += qstChartSVG(c, answered);
+  h += '<div class="qst-blind">' + (answered
+    ? '<b>' + esc(qstSymName(c.t)) + ' (' + c.t + ')</b><span>' + c.d + ' 기준 · 45봉</span>'
+    : '<b>종목 ??? · 날짜 ????-??-??</b><span>실제 미국주식 일봉 45개 · 캔들+이동평균선</span>') + '</div>';
+  h += '<p class="qst-q">다음 10거래일 방향은?</p><div class="qst-opts">';
+  QST_ANS.forEach(function (t, i) {
+    var cls = 'qst-opt';
+    if (answered && i === c.a) cls += ' ok';
+    if (answered && i === my && i !== c.a) cls += ' no';
+    if (answered) cls += ' off';
+    h += '<button class="' + cls + '" type="button" data-qst-quiz="' + i + '"' + (answered ? ' disabled' : '') + '>' + t + '</button>';
+  });
+  h += '</div>';
+  if (answered) {
+    var ok = (my === c.a);
+    h += '<div class="qst-res ' + (ok ? 'ok' : 'no') + '"><b>' + (ok ? '✅ 정답 +' + hqUSD(QV.quizWin[0]) + ' · +' + QV.quizWin[1] + ' XP' : '❌ 아쉽습니다 +' + hqUSD(QV.quizLose[0]) + ' · +' + QV.quizLose[1] + ' XP')
+      + '</b><p>' + esc(qstQuizWhy(c)) + '</p></div>';
+  }
+  h += '</div>';
+  return h;
+}
+function qstNightHTML(q) {
+  var day = qstToday(), tri = qstNightTriple(day), p = q.pred || {};
+  var mine = (p.day === day) ? p : {};
+  var reopened = !qstOpen();
+  var asOf = qstMarketAsOf();
+  var settled = (mine.settled && mine.result) ? mine.result : null;
+  var h = '<div class="qst-night">';
+  h += '<div class="qst-nh"><b>🌙 오늘 밤 장 예측 챌린지</b><span>' + (reopened ? '⏰ 오늘 마감' : '마감 밤 11:00 KST · 정규장 개장 전') + '</span></div>';
+  h += '<div class="qst-nsub">기준 종가 ' + esc(asOf || '—') + ' · 내일 아침 데이터가 갱신되면 실제 등락률로 자동 정산</div>';
+  /* ① 3종목 1위 픽 */
+  var rows = tri.map(function (t) {
+    var pc = qstLivePct(t), sel = (QST_UI.pick === t);
+    var picked = mine.top && mine.top.pick === t;
+    return '<button class="qst-pick' + (sel ? ' on' : '') + (picked ? ' mine' : '') + '" type="button" data-qst-pick="' + t + '"'
+      + (mine.top ? ' disabled' : '') + '><b>' + t + '</b><i>' + esc(qstSymName(t)) + '</i>'
+      + '<em class="' + (pc >= 0 ? 'up' : 'dn') + '">' + (pc == null ? '—' : (pc >= 0 ? '+' : '') + pc.toFixed(2) + '%') + '</em></button>';
+  }).join('');
+  h += '<div class="qst-block"><div class="qst-bh"><b>🏆 상승 1위 픽</b><span>오늘의 3파전 · 1위 2.0배 · 2위 1.2배 · 3위 꽝</span></div>'
+    + '<div class="qst-picks">' + rows + '</div>';
+  if (!mine.top) {
+    h += '<div class="qst-row"><span class="qst-lbl">참가비</span>' + QST_STAKES.map(function (v) {
+      return '<button class="qst-chip-b' + (QST_UI.stake === v ? ' on' : '') + '" type="button" data-qst-stake="' + v + '">' + hqUSD(v) + '</button>';
+    }).join('') + '</div>'
+      + '<button class="qst-btn gold" type="button" data-qst-top-go="1"' + (reopened ? ' disabled' : '') + '>'
+      + (reopened ? '⏰ 마감 — 내일 밤에' : '🏆 ' + (QST_UI.pick || '종목 선택') + ' 1위 픽 참가 ' + hqUSD(QST_UI.stake)) + '</button>';
+  } else {
+    h += '<div class="qst-mine">내 픽 <b>' + mine.top.pick + '</b> · 참가비 ' + hqUSD(mine.top.stake)
+      + (settled ? '' : ' · ⏳ 정산 대기') + '</div>';
+  }
+  h += '</div>';
+  /* ② QQQ 업/다운 */
+  var dirs = [['up', '▲ +0.5%↑ 상승'], ['flat', '▬ 보합'], ['down', '▼ -0.5%↓ 하락']];
+  h += '<div class="qst-block"><div class="qst-bh"><b>📈 나스닥(QQQ) 업 / 다운</b><span>적중 2.0배</span></div>';
+  if (!mine.qqq) {
+    h += '<div class="qst-row qst-dirs">' + dirs.map(function (d) {
+      return '<button class="qst-dir' + (QST_UI.dir === d[0] ? ' on' : '') + '" type="button" data-qst-dir="' + d[0] + '">' + d[1] + '</button>';
+    }).join('') + '</div>'
+      + '<div class="qst-row"><span class="qst-lbl">참가비</span>' + QST_STAKES.map(function (v) {
+        return '<button class="qst-chip-b' + (QST_UI.qstake === v ? ' on' : '') + '" type="button" data-qst-qstake="' + v + '">' + hqUSD(v) + '</button>';
+      }).join('') + '</div>'
+      + '<button class="qst-btn" type="button" data-qst-qqq-go="1"' + (reopened ? ' disabled' : '') + '>'
+      + (reopened ? '⏰ 마감 — 내일 밤에' : '📈 예측 참가 ' + hqUSD(QST_UI.qstake)) + '</button>';
+  } else {
+    h += '<div class="qst-mine">내 예측 <b>' + (mine.qqq.dir === 'up' ? '+0.5%↑ 상승' : mine.qqq.dir === 'down' ? '-0.5%↓ 하락' : '보합') + '</b> · 참가비 '
+      + hqUSD(mine.qqq.stake) + (settled ? '' : ' · ⏳ 정산 대기') + '</div>';
+  }
+  h += '</div>';
+  /* 힌트 */
+  h += '<div class="qst-hint"><b>🤖 우리 팀 힌트</b>' + qstHints(tri).map(function (x) { return '<i>' + esc(x) + '</i>'; }).join('') + '</div>';
+  /* 정산 결과 */
+  if (settled && settled.length) {
+    h += '<div class="qst-settle"><b>🌅 어젯밤 정산 결과</b>' + settled.map(function (x) {
+      if (x.k === 'top') {
+        return '<div class="qst-srow"><span>🏆 ' + x.pick + ' → ' + (x.rank ? x.rank + '위' : '—') + '</span><b class="' + (x.pay ? 'up' : 'dn') + '">' + (x.pay ? '+' + hqUSD(x.pay) : '꽝') + '</b></div>'
+          + (x.rows ? '<div class="qst-srows">' + x.rows.map(function (r, i) { return (i + 1) + '. ' + r.t + ' ' + (r.pct >= 0 ? '+' : '') + r.pct.toFixed(2) + '%'; }).join(' · ') + '</div>' : '');
+      }
+      return '<div class="qst-srow"><span>📈 QQQ ' + (x.actual === 'up' ? '상승' : x.actual === 'down' ? '하락' : '보합') + ' ' + (x.pct >= 0 ? '+' : '') + x.pct.toFixed(2) + '%</span><b class="' + (x.pay ? 'up' : 'dn') + '">' + (x.pay ? '+' + hqUSD(x.pay) : '꽝') + '</b></div>';
+    }).join('') + '</div>';
+  }
+  if (q.hist && q.hist.length) {
+    h += '<div class="qst-hist"><b>최근 결과</b>' + q.hist.slice(0, 3).map(function (x) {
+      var sum = (x.result || []).reduce(function (a, b) { return a + qstNum(b.pay); }, 0);
+      return '<span>' + x.day + ' · ' + (sum ? '+' + hqUSD(sum) : '참가비 손실') + '</span>';
+    }).join('') + '</div>';
+  }
+  h += '</div>';
+  return h;
+}
+function qstTabsHTML() {
+  var q = qstState();
+  var dots = { quest: (q.tasks.check === 1 || q.tasks.meet === 1 || q.tasks.quiz === 1 || (!q.clear && q.tasks.check === 2 && q.tasks.meet === 2 && q.tasks.quiz === 2)),
+    quiz: q.quizDay !== qstToday(),
+    night: !!(q.pred && q.pred.day && !q.pred.settled && qstMarketAsOf() >= q.pred.day) };
+  var t = function (k, nm) {
+    return '<button class="qst-tab' + (QST_UI.tab === k ? ' on' : '') + '" type="button" role="tab" aria-selected="' + (QST_UI.tab === k)
+      + '" data-qst-tab="' + k + '">' + nm + (dots[k] ? '<i class="qst-dot"></i>' : '') + '</button>';
+  };
+  return '<div class="qst-tabs" role="tablist" aria-label="퀘스트 구역 이동">' + t('quest', '🎯 퀘스트') + t('quiz', '🧩 차트 퀴즈') + t('night', '🌙 장 예측') + '</div>';
+}
+function paintQuest() {
+  var host = document.getElementById('qstBody');
+  if (!host) return;
+  try { qstRoomReady(); } catch (e) {}
+  try { qstPromoSync(true); } catch (e) {}
+  try { qstSettlePred(); } catch (e) {}
+  var q = qstState();
+  var keep = host.scrollTop || 0;
+  host.innerHTML = qstHeroHTML(q) + qstTabsHTML()
+    + '<div class="qst-cols">'
+    + '<div class="qst-col" data-k="quest" id="qstSecQuest">' + qstTasksHTML(q) + '</div>'
+    + '<div class="qst-col" data-k="quiz" id="qstSecQuiz">' + qstQuizHTML(q) + '</div>'
+    + '<div class="qst-col" data-k="night" id="qstSecNight">' + qstNightHTML(q) + '</div>'
+    + '</div>';
+  host.scrollTop = keep;
+  qstBadge();
+  var sub = document.getElementById('qstSub');
+  if (sub) sub.textContent = '일일 퀘스트 3종 · 차트 퀴즈 · 연속 출석 ' + qstNum(q.streak) + '일 · 장 예측';
+}
+
+/* ── 이벤트 ──────────────────────────────────────────────────────────── */
+document.addEventListener('click', function (e) {
+  var t = e.target;
+  if (!t || !t.closest) return;
+  var m = t.closest('#questModal');
+  if (!m) return;
+  var b;
+  if ((b = t.closest('[data-qst-att]'))) { e.preventDefault(); qstAttend(); return; }
+  if ((b = t.closest('[data-qst-tab]'))) {
+    e.preventDefault();
+    QST_UI.tab = b.getAttribute('data-qst-tab');
+    var sec = document.getElementById('qstSec' + QST_UI.tab.charAt(0).toUpperCase() + QST_UI.tab.slice(1));
+    paintQuest();
+    sec = document.getElementById('qstSec' + QST_UI.tab.charAt(0).toUpperCase() + QST_UI.tab.slice(1));
+    if (sec && sec.scrollIntoView) { try { sec.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (err) { sec.scrollIntoView(); } }
+    return;
+  }
+  if ((b = t.closest('[data-qst="check"]'))) {
+    e.preventDefault(); QST_UI.scan = 1; qstTask('check', 1); paintQuest(); return;
+  }
+  if ((b = t.closest('[data-qst-go]'))) {
+    e.preventDefault();
+    var go = b.getAttribute('data-qst-go');
+    if (go === 'quiz') {
+      QST_UI.tab = 'quiz'; paintQuest();
+      var qs = document.getElementById('qstSecQuiz');
+      if (qs && qs.scrollIntoView) { try { qs.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (err) { qs.scrollIntoView(); } }
+      return;
+    }
+    if (go === 'meet') {
+      try { closeRoomEl(document.getElementById('questModal')); } catch (err) {}
+      try { openRoom('meet'); } catch (err) {}
+      return;
+    }
+  }
+  if ((b = t.closest('[data-qst-claim]'))) {
+    e.preventDefault();
+    var k = b.getAttribute('data-qst-claim');
+    if (k === 'clear') qstClearClaim(); else qstClaim(k);
+    return;
+  }
+  if ((b = t.closest('[data-qst-promo]'))) { e.preventDefault(); qstPromoClaim(b.getAttribute('data-qst-promo')); return; }
+  if ((b = t.closest('[data-qst-quiz]'))) { e.preventDefault(); qstQuizAnswer(qstNum(b.getAttribute('data-qst-quiz'))); return; }
+  if ((b = t.closest('[data-qst-pick]'))) { e.preventDefault(); QST_UI.pick = b.getAttribute('data-qst-pick'); paintQuest(); return; }
+  if ((b = t.closest('[data-qst-stake]'))) { e.preventDefault(); QST_UI.stake = qstNum(b.getAttribute('data-qst-stake')); paintQuest(); return; }
+  if ((b = t.closest('[data-qst-qstake]'))) { e.preventDefault(); QST_UI.qstake = qstNum(b.getAttribute('data-qst-qstake')); paintQuest(); return; }
+  if ((b = t.closest('[data-qst-dir]'))) { e.preventDefault(); QST_UI.dir = b.getAttribute('data-qst-dir'); paintQuest(); return; }
+  if (t.closest('[data-qst-top-go]')) { e.preventDefault(); qstPlaceTop(); return; }
+  if (t.closest('[data-qst-qqq-go]')) { e.preventDefault(); qstPlaceQqq(); return; }
+});
+
+/* ── 🏢 회의실 참여 퀘스트 — ① 본사 대회의실에 한마디 ② 내 회의실 결론 카드 ── */
+try {
+  var qstSend0 = send;
+  send = function (text) {
+    if (String(text == null ? '' : text).trim()) { try { qstTask('meet', 1); } catch (e) {} }
+    return qstSend0.apply(this, arguments);
+  };
+} catch (e) {}
+/* ── 🏢 회의실 참여 퀘스트 연동 (회의 1회 = 결론 카드 생성) ─────────────── */
+try {
+  var qstMeetBuild0 = meetBuildCard;
+  meetBuildCard = function () {
+    var r = qstMeetBuild0.apply(this, arguments);
+    if (r) { try { qstTask('meet', 1); } catch (e) {} }
+    return r;
+  };
+} catch (e) {}
+
+/* ── 🧪 AI 시뮬레이션 — AI 참가자도 매일 출석·퀴즈·퀘스트·장예측을 한다 ── */
+var QST_SIM = null;
+function qstSimReset() {
+  QST_SIM = { days: 0, streak: 0, att: 0, quizPay: 0, quizWin: 0, taskPay: 0, clearPay: 0, promo: 0,
+    betStake: 0, betPay: 0, topWin: 0, topTry: 0, qqqWin: 0, qqqTry: 0, xp: 0 };
+}
+var QST_SIM_OFF = false;
+function qstSimDay(d, rep) {
+  if (QST_SIM_OFF) { if (rep) rep.quest = null; return; }
+  if (!QST_SIM) qstSimReset();
+  var q = qstState();
+  QST_SIM.days++;
+  /* ① 출석 스트릭 */
+  QST_SIM.streak++;
+  var att = QV.att[(QST_SIM.streak - 1) % 7];
+  SHOP.earn = Math.round((hqNum(SHOP.earn) + att) * 100) / 100;
+  QST_SIM.att += att;
+  /* ② 차트 퀴즈 — AI 정답률 55% */
+  var win = qstRand('quiz|' + d) < 0.55;
+  var qp = win ? QV.quizWin : QV.quizLose;
+  SHOP.earn = Math.round((hqNum(SHOP.earn) + qp[0]) * 100) / 100;
+  SHOP.myXpBonus = hqNum(SHOP.myXpBonus) + qp[1];
+  QST_SIM.quizPay += qp[0]; QST_SIM.xp += qp[1];
+  if (win) QST_SIM.quizWin++;
+  /* ③ 일일 퀘스트 3종 + 올클리어 */
+  ['check', 'meet', 'quiz'].forEach(function (k) {
+    SHOP.earn = Math.round((hqNum(SHOP.earn) + QV.task[k][0]) * 100) / 100;
+    SHOP.myXpBonus = hqNum(SHOP.myXpBonus) + QV.task[k][1];
+    QST_SIM.taskPay += QV.task[k][0]; QST_SIM.xp += QV.task[k][1];
+  });
+  SHOP.earn = Math.round((hqNum(SHOP.earn) + QV.clear[0]) * 100) / 100;
+  SHOP.myXpBonus = hqNum(SHOP.myXpBonus) + QV.clear[1];
+  QST_SIM.clearPay += QV.clear[0]; QST_SIM.xp += QV.clear[1];
+  /* ④ 승진 성과급 — 운용손익(prize)이 직급선을 넘을 때 1회 */
+  var idx = qstTierIdx(tierOf(shopPnl()));
+  qstPromoList().forEach(function (t) {
+    var need = QST_TIERS.indexOf(t);
+    if (idx >= need && q.promo[t] == null) {
+      q.promo[t] = 2;
+      SHOP.earn = Math.round((hqNum(SHOP.earn) + QV.promo[t]) * 100) / 100;
+      QST_SIM.promo += QV.promo[t];
+    }
+  });
+  /* ⑤ 🌙 장 예측 — 3종목 1위 픽 + QQQ 업/다운 */
+  try {
+    var dayKey = 'sim-' + d;
+    var tri = qstNightTriple(dayKey);
+    var base = function (t) {
+      var S = window.CKQ_SCAN && window.CKQ_SCAN.tickers && window.CKQ_SCAN.tickers[t];
+      var p = S ? hqNum(String(S.p).replace(/,/g, '')) : 0;
+      return p > 0 ? p : 100;
+    };
+    var pct = function (t) {
+      var a = meetSimPrice(t, d, base(t)), b2 = meetSimPrice(t, d + 1, base(t));
+      return (b2 / a - 1) * 100;
+    };
+    if (tri.length === 3) {
+      var pcts = tri.map(function (t) { return { t: t, p: pct(t) }; }).sort(function (a, b) { return b.p - a.p; });
+      var S2 = (window.CKQ_SCAN && window.CKQ_SCAN.tickers) || {};
+      var best = tri.slice().sort(function (a, b) { return qstNum((S2[b] || {}).ts) - qstNum((S2[a] || {}).ts); })[0];
+      /* AI 픽 = 추세 1위(70%) · 나머지 중 하나(30%) */
+      var pick = best;
+      if (qstRand('pick|' + d) > 0.7) { var rest = tri.filter(function (t) { return t !== best; }); pick = rest[qstRand('pk2|' + d) < 0.5 ? 0 : 1]; }
+      var rank = pcts.findIndex(function (r) { return r.t === pick; });
+      var stake = shopBalance() > 2000 ? 300 : 100;
+      var mul = QST_TOP_MUL[rank];
+      var pay = Math.round(stake * mul * 100) / 100;
+      SHOP.earn = Math.round((hqNum(SHOP.earn) - stake + pay) * 100) / 100;
+      QST_SIM.betStake += stake; QST_SIM.betPay += pay; QST_SIM.topTry++;
+      if (rank === 0) QST_SIM.topWin++;
+      /* QQQ 업/다운 — AI 적중률 55% */
+      var qq = pct('QQQ');
+      var actual = qq >= 0.5 ? 'up' : (qq <= -0.5 ? 'down' : 'flat');
+      var guess = qstRand('qq|' + d) < 0.55 ? actual : (actual === 'up' ? 'down' : actual === 'down' ? 'up' : (qstRand('qf|' + d) < 0.5 ? 'up' : 'down'));
+      var st2 = shopBalance() > 2000 ? 300 : 100;
+      var ok2 = (guess === actual);
+      var pay2 = ok2 ? Math.round(st2 * QST_QQQ_MUL * 100) / 100 : 0;
+      SHOP.earn = Math.round((hqNum(SHOP.earn) - st2 + pay2) * 100) / 100;
+      QST_SIM.betStake += st2; QST_SIM.betPay += pay2; QST_SIM.qqqTry++;
+      if (ok2) QST_SIM.qqqWin++;
+    }
+  } catch (e) { if (rep && rep.errors) rep.errors.push('quest bet day ' + d + ': ' + (e && e.message || e)); }
+  if (rep) rep.quest = QST_SIM;
+}
+function qstSimReportHTML(rep) {
+  var s = rep && rep.quest;
+  if (!s) return '';
+  var gross = s.att + s.quizPay + s.taskPay + s.clearPay + s.promo;
+  var bet = s.betPay - s.betStake;
+  var grow = hqNum(rep.end) - hqNum(rep.start);
+  var share = grow > 0 ? Math.round((gross + bet) / grow * 100) : null;
+  return '\n🎯 퀘스트·출석·퀴즈 신규 수입 <b>+' + hqUSD(gross) + '</b> (정산 ' + s.days + '일 · 하루 ' + hqUSD((gross - s.promo) / Math.max(1, s.days)) + ')'
+    + (s.promo ? ' · 승진 성과급 ' + hqUSD(s.promo) + ' 별도' : '')
+    + ' · 🌙 장예측 <b>' + qstSign(bet) + '</b> (참가 ' + hqUSD(s.betStake) + ' · 1위 ' + s.topWin + '/' + s.topTry + ' · QQQ ' + s.qqqWin + '/' + s.qqqTry + ')'
+    + (share == null ? '\n지갑은 이 기간 ' + qstSign(grow) + ' (회의실·사무실 구매 지출 포함) — 신규 수입은 그 위에 더해진 몫'
+                     : '\n신규 수입 = 지갑 성장의 <b>' + share + '%</b> — 나머지는 기존 매매·팀원 손익');
+}
+
+/* ── 창 열기 연결 · 시작 ─────────────────────────────────────────────── */
+function qstOpenModal() {
+  QST_UI.scan = 1;
+  try { qstPromoSync(true); } catch (e) {}
+  try { qstSettlePred(); } catch (e) {}
+  paintQuest();
+}
+/* HQ_ROOMS 는 이 모듈 뒤에서 정의된다(호이스팅) — 열 때 반드시 채워 넣는다 */
+function qstRoomReady() {
+  try { if (HQ_ROOMS && typeof HQ_ROOMS === 'object' && HQ_ROOMS.quest !== 'questModal') HQ_ROOMS.quest = 'questModal'; } catch (e) {}
+}
+try {
+  var qstOpen0 = openRoom;
+  openRoom = function (k) {
+    qstRoomReady();
+    qstOpen0.apply(this, arguments);
+    if (k === 'quest') { try { qstOpenModal(); } catch (e) {} }
+  };
+} catch (e) {}
+qstRoomReady();
+
+(function qstBoot() {
+  try { qstState(); } catch (e) {}
+  var run = function () {
+    try { qstRoomReady(); } catch (e) {}
+    try { qstPromoSync(false); } catch (e) {}
+    try { qstSettlePred(); } catch (e) {}
+    try { qstBadge(); } catch (e) {}
+    try { qstPaintManual(); } catch (e) {}
+    try {
+      var bs = document.querySelector('[data-qst-banner-sub]');
+      if (bs) {
+        var q = qstState(), n = qstClaimable();
+        bs.textContent = '연속 출석 ' + qstNum(q.streak) + '일 · 일일 퀘스트 3종 · 🧩 차트 퀴즈 · 🌙 장 예측'
+          + (n ? ' · 미수령 ' + n + '건' : '');
+      }
+    } catch (e) {}
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run);
+  else run();
+  setTimeout(run, 900);
+  setTimeout(run, 2600);
+})();
+
+try {
+  window.__CKQ_QUEST = {
+    open: function () { try { qstRoomReady(); openRoom('quest'); } catch (e) {} },
+    roomReady: qstRoomReady,
+    close: function () { try { closeRoomEl(document.getElementById('questModal')); } catch (e) {} },
+    paint: paintQuest, state: qstState, attend: qstAttend, claim: qstClaim, clearClaim: qstClearClaim,
+    quizAnswer: qstQuizAnswer, quizItem: qstQuizItem, promoClaim: qstPromoClaim, promoSync: qstPromoSync,
+    triple: qstNightTriple, placeTop: qstPlaceTop, placeQqq: qstPlaceQqq, settle: qstSettlePred,
+    setUI: function (k, v) { QST_UI[k] = v; },
+    payPlan: function (which) { QV = (which === 'plan') ? QST_PLAN : QST_TUNED; paintQuest(); },
+    get QV() { return QV; }, get QST_SIM() { return QST_SIM; },
+    claimable: qstClaimable, tierOf: function (v) { return tierOf(v); },
+    manual: qstManualHTML, paintManual: qstPaintManual,
+    markTask: function (k) { qstTask(k, 1); paintQuest(); },
+    earn: function () { return hqNum(SHOP.earn); }, xp: function () { return hqNum(SHOP.myXpBonus); },
+    balance: shopBalance, rank: myRank, reset: function () { delete SHOP.quest; paintQuest(); },
+    nightTriple: qstNightTriple, livePct: qstLivePct, marketAsOf: qstMarketAsOf,
+    sim: function (days) { var r = runFullSim(days || 40); return r; },
+    simOff: function (v) { QST_SIM_OFF = !!v; },
+    simTryOff: function () { QST_SIM_OFF = true; try { return runFullSim(40); } finally { QST_SIM_OFF = false; } }
+  };
+} catch (e) {}
+
+
   /* ══ QA·디버그용 노출 ════════════════════════════════════════════════════ */
   try {
     window.__CK4 = {
@@ -23538,6 +24592,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
         return base;
       };
       var st0 = meetState();
+      try { qstSimReset(); } catch (e) {}
       rep.start = shopBalance();
       for (var d = 0; d < days; d++) {
         simDay = d;
@@ -23611,6 +24666,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
           if (hqNum(meetState().hits) > beforeHits) rep.hits++;
           d += (step - 1);
           rep.balances.push(Math.round(shopBalance()));
+          try { qstSimDay(d, rep); } catch (e) { rep.errors.push('quest day ' + d + ': ' + (e && e.message || e)); }
         } catch (err) {
           rep.errors.push('day ' + d + ': ' + String(err && err.message || err));
           if (rep.errors.length > 8) break;
@@ -23641,6 +24697,7 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
         + '경로: ' + (rep.rooms.length ? rep.rooms.map(function (x) { return 'D+' + x.day + ' ' + x.k + '(' + hqUSD(x.cost) + ')'; }).join(' → ') : '구매 없음')
         + '\n잔액: ' + hqUSD(rep.start) + ' → <b>' + hqUSD(rep.end) + '</b> · 평균 충성 '
         + (rep.loyalty.length ? Math.round(rep.loyalty.reduce(function (a, b) { return a + b; }, 0) / rep.loyalty.length) + '%' : '—')
+        + (typeof qstSimReportHTML === 'function' ? qstSimReportHTML(rep) : '')
         + (rep.errors.length ? '\n<span class="bad">' + esc(rep.errors.slice(0, 3).join(' · ')) + '</span>' : '')
         + '\n<span class="ok">내 지갑·회의록은 그대로 — 시뮬 상태는 복원했습니다.</span>';
       if (out) out.innerHTML = html;
@@ -23955,6 +25012,20 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       <b id="wrdTitle">옷장 구경</b><em id="wrdSub">—</em>
       <button class="hq-x" type="button" data-wrd-close="1" aria-label="닫기">✕</button></div>
     <div class="hq-body" id="wrdBody"></div>
+  </div>
+</div>
+
+
+<!-- ── 🎯 오늘의 퀘스트 (출석 · 일일퀘스트 · 차트퀴즈 · 장예측) — 2026-11-30 ── -->
+<div class="hqm" id="questModal" aria-hidden="true">
+  <div class="hqsheet qst-sheet" role="dialog" aria-modal="true" aria-labelledby="qstTitle">
+    <div class="hq-h">
+      <span class="em" aria-hidden="true">🎯</span>
+      <b id="qstTitle">오늘의 퀘스트</b>
+      <em id="qstSub">일일 퀘스트 3종 · 차트 퀴즈 · 연속 출석 · 장 예측</em>
+      <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button>
+    </div>
+    <div class="hq-body" id="qstBody"></div>
   </div>
 </div>
 
