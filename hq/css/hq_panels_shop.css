@@ -889,10 +889,11 @@ body.side-open .side-head{display:flex}
    · 벽면 LIVE 전광판·벽 TV·안내 칩은 좁은 화면에서 말풍선과 겹치므로 걷어낸다
      (같은 순위는 바텀 스테이지 LIVE TOP 5 가 더 크게 보여 준다). */
 @media (max-width:760px){
-  /* 회장님 지시(2026-11-29) — 중앙 벽 로고(CK ChoKo QUANT) 글자에 머리점이 겹치지 않도록
-     실루엣을 한 단계 더 줄이고(42% → 34%) 의자 등받이 안쪽으로 살짝 내린다. */
-  .seat.boss .pod.pod-chair{--boss-lift:-7px}
-  .seat.boss .pod.pod-chair .cfig{scale:.34; transform-origin:50% 100%}
+  /* 2026-12-01 #33477 — 옛 .bsil(작은 SVG) 시절 축소값(.34)이 그대로 남아
+     새 boss-seated.webp 실루엣까지 34%로 줄던 문제를 고쳤다.
+     실루엣은 .cfig 의 214% 폭이므로 scale .62 면 390px 무대에서 약 88px — 주변 직원과 같은 비례. */
+  .seat.boss .pod.pod-chair{--boss-lift:-6px}
+  .seat.boss .pod.pod-chair .cfig{scale:.62; transform-origin:50% 100%}
   .wall-live, .wall-tv, .wall-chip{display:none !important}
 }
 .seat .pod .pav.mono{display:grid; place-items:center; font-size:15px; font-weight:800; color:#2A1A02;

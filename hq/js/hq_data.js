@@ -135,17 +135,17 @@ document.querySelectorAll('[data-av]').forEach(function (img) {
     img.src = ASSETS[img.getAttribute('data-av')] || '';
   });
   ROOM_THEMES = [
-    { k: 'marine',     nm: '1. 마린시티 오션뷰',   em: '🌅', src: 'assets/boardrooms/boardroom-marine.webp',
+    { k: 'marine',     nm: '1. 마린시티 오션뷰',   em: '🌅', src: 'assets/boardrooms/boardroom-marine.webp?v=20261201c',
       tv: [70.4, 9.2, 27.0, 45.5] },
-    { k: 'wallstreet', nm: '2. 월가 클래식 마호가니', em: '📈', src: 'assets/boardrooms/boardroom-wallstreet.webp',
+    { k: 'wallstreet', nm: '2. 월가 클래식 마호가니', em: '📈', src: 'assets/boardrooms/boardroom-wallstreet.webp?v=20261201c',
       tv: [83.13, 12.41, 10.83, 38.54] },
-    { k: 'swiss',      nm: '3. 스위스 화이트 마블',  em: '💎', src: 'assets/boardrooms/boardroom-swiss.webp',
+    { k: 'swiss',      nm: '3. 스위스 화이트 마블',  em: '💎', src: 'assets/boardrooms/boardroom-swiss.webp?v=20261201c',
       tv: [78.11, 7.84, 14.35, 41.25] },
-    { k: 'penthouse',  nm: '4. 펜트하우스',        em: '🌃', src: 'assets/boardrooms/boardroom-penthouse.webp',
+    { k: 'penthouse',  nm: '4. 펜트하우스',        em: '🌃', src: 'assets/boardrooms/boardroom-penthouse.webp?v=20261201c',
       tv: [77.75, 20.13, 19.26, 30.77] },
-    { k: 'viplounge',  nm: '5. VIP 라운지',        em: '🥂', src: 'assets/boardrooms/boardroom-viplounge.webp',
+    { k: 'viplounge',  nm: '5. VIP 라운지',        em: '🥂', src: 'assets/boardrooms/boardroom-viplounge.webp?v=20261201c',
       tv: [78.47, 12.69, 18.30, 38.62] },
-    { k: 'gallery',    nm: '6. 모던 갤러리',       em: '🖼️', src: 'assets/boardrooms/boardroom-gallery.webp',
+    { k: 'gallery',    nm: '6. 모던 갤러리',       em: '🖼️', src: 'assets/boardrooms/boardroom-gallery.webp?v=20261201c',
       tv: [84.45, 13.58, 14.00, 36.37] }
   ];
   ROOM_THEME_KEY = 'ckq.room.theme';

@@ -379,7 +379,7 @@
     host.innerHTML =
       '<div class="ck6-cha"><div class="ck6-cha-v"><b>✨ ' + c + '</b><i>/ 100</i>'
       + '<span class="ck6-cha-tier">' + charismaTier() + '</span>'
-      + '<span class="ck6-cha-champ" title="시즌 챔피언 트로피">🏆 우승 <b>' + champCount() + '회</b></span></div>'
+      + '<span class="ck6-cha-champ" role="button" tabindex="0" data-room-open="hall" title="시즌 챔피언 트로피 — 눌러서 명예의 전당 열기">🏆 우승 <b>' + champCount() + '회</b></span></div>'
       + '<div class="ck6-cha-bar"><i style="width:' + Math.max(2, Math.min(100, c)) + '%"></i></div>'
       + '<div class="ck6-cha-parts">'
       + '<span>👔 의상·액세서리 <b>+' + (p.look || 0) + '</b></span>'
@@ -539,6 +539,17 @@
     if (e.pct >= 51 && !e.sub) { e.sub = 1; e.subAt = ck4Today(); becameSub = true; }
     shopSave();
     try { lbPush(true); } catch (err) {}
+    /* ✉️ 2026-12-01 — 지분 투자·M&A 를 당한 대표의 메일함으로 통보(그 사람이 접속하면 도착) */
+    try {
+      if (typeof mailSendTo === 'function') {
+        var became = (e.pct >= 51);
+        mailSendTo(name, became ? '🤝 M&A 인수 통보 — ' + (e.nm || name) : '📈 지분 투자 통보 — ' + (e.nm || name),
+          lbName() + ' 님이 ' + (e.nm || name) + ' 지분 ' + (became ? '51% 이상을 인수했습니다(M&A)' : add + '%를 매수했습니다') + '.\n'
+          + '내 지분 ' + e.pct + '% · 투자금 ' + hqUSD(price) + '.\n'
+          + (became ? '51% 이상이면 자회사(계열사)로 편입됩니다.' : '배당은 상대 회사 하루 수익의 지분만큼 매일 정산됩니다.'),
+          { kind: 'none' });
+      }
+    } catch (err) {}
     try { paintVisitHub(); } catch (err) {}
     try { paintCharisma(); } catch (err) {}
     if (becameSub) {

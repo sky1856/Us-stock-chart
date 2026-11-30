@@ -646,7 +646,7 @@ body.office-alt .furn-toggle{display:inline-flex}
 .al-refresh{flex:0 0 auto; font:inherit; font-size:8.6px; font-weight:800; color:#CFE8FF; cursor:pointer;
   padding:2px 7px; border-radius:999px; background:rgba(99,200,255,.12); border:1px solid rgba(99,200,255,.34)}
 .al-refresh:hover{background:rgba(99,200,255,.24); color:#fff}
-/* 👥 접속자 요약 카드 (2026-11-30) — 이름(별칭)·피클 ID·기기·횟수·회사·총자산·최근 한마디·메모 */
+/* 👥 접속자 요약 카드 (2026-11-30) — 이름(별칭)·기기·횟수·회사·총자산·최근 한마디·메모 */
 .al-sum{display:flex; flex-direction:column; gap:6px; margin-bottom:8px; max-height:300px; overflow-y:auto}
 .al-c{padding:7px 8px; border-radius:10px; background:rgba(99,200,255,.06); border:1px solid rgba(146,190,255,.2); min-width:0}
 .al-c-h{display:flex; align-items:center; gap:5px; flex-wrap:wrap}
@@ -654,16 +654,12 @@ body.office-alt .furn-toggle{display:inline-flex}
 .al-c-h .al-alias{font-style:normal; font-size:9px; font-weight:800; color:#2A1A02; background:linear-gradient(180deg,#FFE9A8,#FFC45E);
   border-radius:999px; padding:1px 6px}
 .al-c-h .al-n{margin-left:auto; font-size:8.6px; color:#9FC2DC; font-weight:700}
-.al-pid{font-style:normal; font-size:8.6px; font-weight:700; color:#BFE3FF; background:rgba(99,200,255,.14);
-  border:1px solid rgba(146,190,255,.32); border-radius:999px; padding:1px 6px}
-.al-pid.none{color:#8FA6C0; background:none; border-color:rgba(146,190,255,.16)}
 .al-c-r{display:flex; flex-wrap:wrap; gap:3px 9px; margin-top:3px; font-size:8.6px; color:#9FC2DC}
 .al-c-m{margin-top:3px; font-size:8.8px; color:#CFE9FF; background:rgba(255,255,255,.04); border-radius:7px; padding:3px 6px;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .al-c-a{margin-top:4px}
 .al-c-a input{width:100%; font:inherit; font-size:9px; color:#EAF4FF; background:rgba(6,12,22,.9);
   border:1px solid rgba(146,190,255,.26); border-radius:7px; padding:4px 7px}
-.al-list li .al-pid{margin-left:5px}
 /* 🏦 등록된 참가자 전체 */
 .aw-h{display:flex; justify-content:space-between; font-size:9px; color:#9FC2DC; margin-bottom:5px}
 .aw-h b{color:#FFE9B8; font-size:10px}

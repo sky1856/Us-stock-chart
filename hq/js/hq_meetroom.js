@@ -2064,6 +2064,7 @@ try { paintBankSub(); } catch (e) {}
       Array.prototype.slice.call(nav.children).forEach(function (b) {
         if (!b.classList || !b.classList.contains('rm')) return;
         if (b.hasAttribute('data-side-open')) return;          /* ☰ 참여자는 핵심 4개 중 하나 */
+        if (b.hasAttribute('data-hq-mail')) return;            /* ✉️ 메일은 항상 상단에 남긴다(2026-12-01) */
         if (!KEEP[b.getAttribute('data-room-open') || '']) moved.push(b);
       });
       ['screenBtnM', 'minutesBtnM'].forEach(function (id) {

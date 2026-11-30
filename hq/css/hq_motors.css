@@ -208,7 +208,9 @@
 .ck6-champ-b{font-size:8px;font-weight:900;color:#2A1A02;background:linear-gradient(180deg,#FFE9A8,#FFC45E);border-radius:999px;padding:1px 6px}
 .ck6-champ-none{font-size:9px;color:#8FA6C0;margin:2px 0 0}
 .ck6-cha-champ{display:inline-flex;align-items:center;gap:3px;margin-left:6px;font-size:9px;font-weight:800;color:#FFE9B8;
-  background:rgba(255,201,110,.16);border:1px solid rgba(255,217,138,.45);border-radius:999px;padding:1px 7px}
+  background:rgba(255,201,110,.16);border:1px solid rgba(255,217,138,.45);border-radius:999px;padding:1px 7px;
+  cursor:pointer}
+.ck6-cha-champ:hover{border-color:rgba(255,232,180,.9); background:rgba(255,201,110,.26); color:#FFF6DE}
 .ck6-cha-champ b{font-size:9.5px}
 /* ── 👗 피팅룸 ─────────────────────────────────────────────────────────── */
 #fitModal .fit-s{padding-bottom:14px}

@@ -571,3 +571,22 @@ scripts/ui.css  scripts/engine.js  scripts/ui.js  scripts/edufig.js ─┘
   - 파산(`bankrupts` 0→2) → 포지션 정산 · 현금 $2,900(회생 지원금 $3,000 − $10,000) · `realized` 0.
   - `invest_val` — 컬럼 없는 운영 DB 그대로면 POST 본문에 없고 **400 적 0**, 컬럼이 있으면 `invest_val 300.98` 전송, 컬럼 경합(400) 시 1회 재전송으로 서버 반영 성공.
 - 기존 QA(`qa_hq_trade.py` · `qa_hq_gate.py` · `qa_full.py`) 전부 통과 — 매수 후 전량매도 시 현금·`prize` 원복(diff 0), 360~1920px 넘침 0, 콘솔 에러 0.
+
+---
+
+## 11. 🏢 회의실(hq) — 2026-12-01 정리 (✉️ 메일함 · 🆔 제거 · 🔐 로그 필터 · 관리자 통합)
+
+| 항목 | 내용 |
+|---|---|
+| ✉️ 메일함 | `hq/js/hq_mail.js`(신규) + `hq/css/hq_mail.css`. 상단 `nav.mroom`·`nav.roommenu` 의 `[data-hq-mail]` 버튼 + `[data-mail-badge]`(미수령 숫자). 모달 `#mailModal`(목록/본문/🎁 선물 받기) |
+| 메일 저장 | `hq_messages` 전용 방 `room='__mail__'` · `role='mail'` · `text`=JSON(`{v,mid,to,from,title,body,gift,at}`). 수령 완료는 `role='mail_claim'`(text=mid) + 로컬 `ckq.hq.mail.claim.v1`. 자동 알림은 로컬 `ckq.hq.mail.local.v1` |
+| 선물 수령 | 현금 → `SHOP.earn` / 서적 → `bagAdd()`(`SHOP.bookBag`) / 아이템 → `ck5Set(cat).own[key]`. 세 갈래 모두 `shopSave()` |
+| 관리자 메일 | `#admModal` 의 `✉️ 메일 발송` 카드(`#mailScope`·`#mailToName`·`#mailTitleIn`·`#mailBodyIn`·`#mailGiftKind`) → `mailSend()` |
+| 자동 알림 연동 | `poachConsume`·`poachEmit`(스카우트) · `ck6Buy`(지분/M&A) · `champAward`(시즌 정산) → `mailNotify()`/`mailSendTo()` |
+| 🆔 피클 ID | **전부 제거** — 입장창 입력·게스트룸 표시·접속 로그 본문·presence `pid`·URL `?pid=`·`myPickleId`/`ckq.my.pickleId` 0건 |
+| 🔐 접속 로그 | `visitorHidden(name, dev)` 한 곳 — `박지훈`(옛 '박지훈 회장')·`Linux`·`HeadlessChrome`·`webdriver` 제외. `logAccess`(적재)·`liveNowList`·`paintAccessLog`·`livePresence` 가 모두 이 함수를 거친다 |
+| 👑 관리자 진입 | 상단 `👑` 1개(`[data-adm-mode]`) — `admKnownDevice()` 기기는 **PIN 없이** `setAdminMode(true)` + `openRoom('admin')`. `🔐 관리자 창` 버튼·`#mbarAdm` 중복 제거 |
+| 🧪 테스트 도구 | 관리자 창 안 `[data-test-balance]`·`[data-test-money]`(+$1,000,000 → `SHOP.bonus`)·`[data-allopen]`(`setAdminMode` 토글)·`[data-dev-reset]`(로컬 삭제 → 게스트와 같은 $10,000) |
+| 🗣️ 지금 발언 | `.bs-now` = 배지 머리 고정 + `.bs-feed`(최근 10건 `[사진+이름+직책+본문]`). `bsFeedPush()` 가 중복 제거·`scrollTop=scrollHeight`. 390px 카드 208px · PC 88px |
+| 🏆 창 전환 | `openRoom()` 이 다른 창을 닫는 동안 `HQ_HIST.switching` 으로 `hqSyncHist()` 를 멈춘다 — 마지막 창이 닫힐 때 `history.back()` → popstate → `closeAllRooms()` 가 새로 연 창까지 닫던 버그(#33847) |
+| 🏁 대회 초기화 | 표식 전용 행 `__race__`(`RACE_ROW`) + `LB.raceMark` — 순위표를 비운 뒤에도 `lbMergeStaff` 가 AI 시드 6명을 되살리지 않는다. `lbNormalizeRows` 가 이 행을 목록에서 숨긴다(#33769) |

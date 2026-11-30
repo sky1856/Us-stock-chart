@@ -215,3 +215,95 @@ body:not(.adm-known) [data-adm-win]{display:none !important}
   border-radius:8px; padding:4px 9px}
 .bookbag .bb-empty{font-size:10.5px; color:#8FA6C0; line-height:1.5}
 .xp-c .xp-baghave{color:#FFE7B6; font-weight:800}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   2026-12-01 회장님 지시 — 🗣️ 지금 발언 확대 · 입력창 잘림 · 👑 상석 실루엣 스케일
+   이 파일이 마지막에 로드되므로 같은 특이도에서는 여기 규칙이 이긴다.
+   ══════════════════════════════════════════════════════════════════════════════ */
+
+/* ① 🗣️ 지금 발언 — 390px에서 3줄 잘림 → 5~6줄이 시원하게 보이도록 높이를 키운다.
+      · 머리(배지·아바타·이름)는 고정, 본문(#bsMsg)만 카드 안에서 스크롤(기존 규칙 유지).
+      · 844px 화면에서 아래로 남아 있던 여백(약 190px)을 써서 무대·최근 대화·입력창 높이는 그대로 둔다. */
+@media (max-width:900px){
+  .room.is3d .bstage .bs-now{max-height:178px; padding:9px 11px 10px}
+  .room.is3d .bstage .bs-now .tx{max-height:158px}
+  .room.is3d .bstage .bs-now .tx span#bsMsg{max-height:132px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin}
+  /* ② 발언자 아바타 28 → 36px — 얼굴이 잘리지 않고 또렷하게 (#33706) */
+  .bs-now .av{width:36px; height:36px; flex:0 0 36px; border-radius:50%; overflow:hidden}
+  .bs-now .av img{width:100%; height:100%; object-fit:cover}
+  .room.is3d .bstage .bs-now .av{width:36px; height:36px; flex:0 0 36px}
+  .room.is3d .bstage .bs-now .av img{width:100%; height:100%; object-fit:cover}
+}
+@media (min-width:901px){
+  /* PC — 바 높이는 유지하되 아바타만 같은 36px 로 키워 얼굴을 살린다 */
+  .room.is3d .bstage .bs-now .av{width:36px; height:36px; flex:0 0 36px}
+  .room.is3d .bstage .bs-now .av img{width:100%; height:100%; object-fit:cover}
+  .room.is3d .bstage .bs-now{padding-top:5px; padding-bottom:6px}
+}
+
+/* ③ ⌨️ 하단 입력창 — 안내문 둘째 줄이 아래 경계에 잘리지 않게 한 줄 말줄임 + 여유 패딩 */
+#input::placeholder{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+@media (max-width:900px){
+  #input{min-height:46px; padding:10px 12px; font-size:14px; line-height:1.42}
+  .composer{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+}
+
+/* ④ 👑 상석 실루엣(boss-seated.webp) — 모바일에서 옛 .bsil 축소값(.34)이 그대로 걸려
+      작은 SVG 시절 크기로 쪼그라들던 문제 (#33477).
+      · 실루엣 그림은 .cfig(66px)의 214% 폭 → scale .62 면 390px 무대에서 약 88px(직원과 같은 비례).
+      · 6개 대회의실 테마 모두 같은 좌표계(상석 x 53.4% · 상단 52.2%)를 쓰므로 한 곳에서 맞춘다. */
+@media (max-width:900px){
+  .seat.boss .pod.pod-chair .cfig{scale:.62; transform-origin:50% 100%}
+}
+@media (max-width:760px){
+  .seat.boss .pod.pod-chair{--boss-lift:-6px}
+  .seat.boss .pod.pod-chair .cfig{scale:.62; transform-origin:50% 100%}
+  .pod-chair .cfig .boss-seat-photo{width:214%; bottom:-2px}
+}
+
+/* ⑤ 🏢 게스트룸 '✨ 매력 · 🏆 명예의 전당' 제목 — 눌러서 명예의 전당 (#33799) */
+.gm .hq-sec.gr-sec-hall{cursor:pointer}
+.gm .hq-sec.gr-sec-hall:hover{color:#FFF3D6; border-color:rgba(246,205,122,.55)}
+.gm .hq-sec.gr-sec-hall:focus-visible{outline:2px solid rgba(246,205,122,.7); outline-offset:2px}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   🗣️ 지금 발언 = [사진 + 이름 + 직책 + 본문] 세트가 함께 스크롤 (#33932·#33937·#33940)
+   · 배지 머리(.bs-hd)만 고정, 최근 발언 10건이 .bs-feed 안에서 위아래로 넘어간다.
+   · 가장 최신 발언이 보이게 스크립트가 scrollTop 을 맨 아래로 맞춘다.
+   ══════════════════════════════════════════════════════════════════════════════ */
+.bs-now{display:flex !important; flex-direction:column; align-items:stretch; gap:6px}
+.bs-hd{display:flex; align-items:center; gap:7px; flex:0 0 auto; min-width:0}
+.bs-hd-t{font-size:9px; font-weight:800; color:#8FA9C2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.bs-hd-t b{color:#BFE9FF; font-variant-numeric:tabular-nums}
+.bs-feed{flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:9px;
+  overflow-y:auto; overflow-x:hidden; -webkit-overflow-scrolling:touch; touch-action:pan-y;
+  overscroll-behavior:contain; scrollbar-width:thin; padding:1px 1px 2px}
+.bs-feed::-webkit-scrollbar{width:5px}
+.bs-feed::-webkit-scrollbar-thumb{background:rgba(146,190,255,.36); border-radius:3px}
+.bs-it{display:flex; align-items:flex-start; gap:9px; flex:0 0 auto; min-width:0}
+.bs-it .av{width:36px; height:36px; flex:0 0 36px; border-radius:50%; overflow:hidden;
+  border:1px solid rgba(150,220,255,.45); background:rgba(8,20,36,.9)}
+.bs-it .av img{width:100%; height:100%; object-fit:cover; display:block}
+.bs-it .av i{display:grid; place-items:center; width:100%; height:100%; font-style:normal;
+  font-size:12px; font-weight:900; color:#2A1A02; background:linear-gradient(160deg,#F9D68C,#D99B3C)}
+.bs-it .tx{min-width:0; flex:1 1 auto; display:block; font-size:12.5px; line-height:1.55; color:#E7F1FB}
+.bs-it .tx b{font-size:12.5px; font-weight:900; color:#FFFFFF; margin-right:6px}
+.bs-it .tx em{font-style:normal; font-size:10px; color:#9FB6CC; margin-right:6px}
+.bs-it .tx span{display:block; margin-top:2px; white-space:normal; word-break:keep-all;
+  overflow-wrap:anywhere; color:#EAF3FC; text-shadow:0 1px 2px rgba(0,0,0,.55)}
+.bs-it.me .tx b{color:#FFE9B8}
+@media (max-width:900px){
+  .room.is3d .bstage .bs-now{max-height:208px; padding:9px 11px 10px}
+  .room.is3d .bstage .bs-now .bs-feed{max-height:172px}
+}
+@media (min-width:901px){
+  /* PC 는 기존 90px 바 높이를 그대로 둔다(무대·퀵칩과 겹치지 않게). 피드는 그 안에서 스크롤. */
+  .room.is3d .bstage .bs-now{max-height:88px; padding:5px 11px 6px; gap:4px}
+  .room.is3d .bstage .bs-now .bs-feed{max-height:56px; gap:6px}
+  .bs-it .av{width:28px; height:28px; flex:0 0 28px}
+  .room.is3d .bstage .bs-now .av{width:28px; height:28px; flex:0 0 28px}
+  .bs-it .tx{font-size:11.6px; line-height:1.45}
+  .bs-it .tx b{font-size:12px}
+}
+/* 이전 스크립트 호환용 숨김 노드 — .bs-now .tx{display:block} 이 [hidden] 을 덮지 않게 */
+.bs-now .av[hidden], .bs-now .tx[hidden], .bs-now > [hidden]{display:none !important}

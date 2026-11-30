@@ -60,6 +60,18 @@
           if (live && hqNum(live.net_worth)) rec.net = hqNum(live.net_worth);
         } catch (e) {}
         if (rec.name === lbName()) champAdd(rec);          /* 내가 1위였다면 내 명예의 전당에 */
+        /* ✉️ 2026-12-01 — 시즌 정산은 대표 메일함에도 남긴다(우승·내 순위·최종 자산) */
+        try {
+          if (typeof mailNotify === 'function') {
+            var mine = (LB.rows || []).filter(function (x) { return String(x.name) === lbName(); })[0];
+            var meNet = mine ? hqNum(mine.net_worth || mine.balance) : 0;
+            mailNotify('🏆 시즌 정산 — 우승 ' + rec.name,
+              '시즌 정산일 ' + rec.date + ' · 우승 ' + rec.name + ' (' + hqUSD(rec.net) + ')\n'
+              + '내 최종 총순자산 ' + hqUSD(meNet) + (rec.name === lbName() ? ' — 🏆 시즌 챔피언 트로피를 받았습니다!' : '')
+              + '\n새 시즌은 🏁 대회 시작을 누르면 전원 $10,000 에서 다시 출발합니다.',
+              { from: '경영지원실 · 리그' });
+          }
+        } catch (e) {}
         try { liveInsertRow(champText(rec), 'question', 'system'); } catch (e) {}   /* 서버 아카이브 */
         return rec;
       })
@@ -109,17 +121,12 @@
         hqToast('🏁 서버 순위표 삭제에 실패했습니다 — 내 지갑·회사는 초기화했습니다(RLS DELETE 권한 확인)', 'warn');
         return;
       }
-      /* 새 대회 기준 행 — 표식(note)을 남겨 다른 브라우저도 시드 6행을 되살리지 않게 한다 */
+      /* 새 대회 기준 행 — 표식(note)을 남겨 다른 브라우저도 시드 6행을 되살리지 않게 한다.
+         🏁 2026-12-01 #33769 — 회장 행(name='박지훈')은 쓰기 가드가 막으므로 **전용 표식 행(RACE_ROW)**
+         에 남긴다. 이 행은 lbNormalizeRows 가 목록에서 숨기므로 참가자·순위는 0명으로 보인다. */
       try {
-        fetch(SB_URL + '/rest/v1/' + LB_TABLE + '?on_conflict=name', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY,
-                     Prefer: 'resolution=merge-duplicates,return=minimal' },
-          body: JSON.stringify([{ name: nm, balance: HQ_BASE, pnl: 0, outfits_count: 0, staff_count: 0,
-            company: '', office: 'default', look: myLookKey(), note: RACE_MARK + ' ' + quizToday() + ' 새 대회 시작',
-            deposit: 0, loan: 0, invest_val: 0, updated_at: new Date().toISOString() }])
-        }).then(function () { try { lbLoad(); } catch (e) {} });
-      } catch (e) {}
+        lgRaceMarkPost(RACE_MARK + ' ' + quizToday() + ' 새 대회 시작').then(function () { try { lbLoad(); } catch (e) {} });
+      } catch (e) { try { lbLoad(); } catch (e2) {} }
       hqToast('🏁 대회 초기화 완료 — 서버 순위표 전원(게스트·임직원·내 계정)과 내 지갑·회사·직원·교본·아이템·예금·대출을 처음으로 되돌렸습니다', 'ok');
     };
     if (typeof SB_URL === 'undefined') { after(false); return; }
@@ -283,7 +290,11 @@
         headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY,
                    Prefer: 'resolution=merge-duplicates,return=minimal' },
         body: JSON.stringify(rows)
-      }).then(function (r2) { finish(!!(r2 && r2.ok)); });
+      }).then(function (r2) {
+        /* 🏁 고른 AI 가 0명이라도 표식은 남긴다 — 안 남기면 시드 6명이 다시 살아난다 */
+        try { lgRaceMarkPost(note); } catch (e) {}
+        finish(!!(r2 && r2.ok));
+      });
     }).catch(function () { finish(false); });
   }
   

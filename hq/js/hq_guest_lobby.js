@@ -43,7 +43,7 @@
     /* 👑 2026-12-01 회장님 확정(#32725·#32730) — 상석에는 작은 둥근 .bsil SVG 대신,
        1번 마린시티 방 의자에 앉아 있는 **큰 정장 실루엣**(양팔을 팔걸이에 올린 포즈)을
        금빛 림라이트를 입힌 투명 WebP 로 올린다. 6개 대회의실 상석 의자 공통. */
-    if (!meSeated) return '<img class="boss-seat-photo" src="assets/boardrooms/boss-seated.webp?v=20261201" alt="">';
+    if (!meSeated) return '<img class="boss-seat-photo" src="assets/boardrooms/boss-seated.webp?v=20261201c" alt="">';
     return '<div class="bust cut">'
       + gavHTML({ img: meModel.sex === 'f' ? 'guestF' : 'guestM', fit: meModel.fit, acc: meModel.acc, face: meModel.face }, true)
       + '</div>';
@@ -1111,9 +1111,12 @@ document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && gmodal.classList.contains('open')) closeGuestModal();
   });
   GHOLO_SLOTS = [
-    { x: 41.6, feet: 79.6 }, { x: 61.4, feet: 78.8 },
-    { x: 32.6, feet: 80.6 }, { x: 70.6, feet: 79.8 },
-    { x: 24.8, feet: 81.6 }, { x: 77.4, feet: 81.0 }
+    /* 2026-12-01 #33736·#33742 — 실루엣 발밑(feet)이 곧 명패(.pl) 아랫변이다.
+       새 6방 배경에서 디자이너 명패 아랫변을 실측하니 80.1% — 390·1440 실측에서
+       pl 아랫변이 feet 보다 1.1%p 아래에 그려지므로 feet = 79.0 이면 두 아랫변이 나란해진다. */
+    { x: 41.6, feet: 79.0 }, { x: 61.4, feet: 78.2 },
+    { x: 32.6, feet: 80.0 }, { x: 70.6, feet: 79.2 },
+    { x: 24.8, feet: 81.0 }, { x: 77.4, feet: 80.4 }
   ];
   tailSvg = null;
   _tailItems = [];

@@ -1615,7 +1615,6 @@ try {
         /* 🛠️ 2026-11-30 P0 검수용 훅 */
         shop: function () { return SHOP; }, pnl: function () { return shopPnl(); },
         bal: function () { return shopBalance(); }, myName: function () { return lbName(); },
-        myPickle: function () { return myPickleId(); }, setPickle: function (v) { return setMyPickleId(v); },
         tierFixed: function (n) { return tierFixed(n); }, rankPaySettle: function () { return rankPaySettle(); },
         bankDeclare: function (m) { return bankDeclare(m || 'test'); },
         bankTdValue: function () { return bankTdValue(); }, bankDepAll: function () { return bankDepAll(); },

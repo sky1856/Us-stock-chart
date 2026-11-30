@@ -69,7 +69,6 @@
   /* 임직원 표(PEOPLE)의 'me' 행이 정적 '박지훈 · 회장 · 박' 으로 굳어 있으면 곳곳에 생기는 불일치를
      한 번에 끊는다 — 내 이름·이니셜로 맞춘다(직함은 paintMyIdentity 가 쓴다). */
   
-    var MY_PICKLE;
     var LEGACY_ME_RE;
   function normName(n) {
     var s = String(n == null ? '' : n).replace(/\s+/g, ' ').trim();
@@ -97,11 +96,11 @@
   function lbRankRows(rows) {
     return (rows || []).filter(function (r) { return !isChairRow(r); });
   }
-  /* ══ 🪪 게스트 고유 번호 + 피클 ID (2026-11-30 회장님 결정) ══════════════════
+  /* ══ 🪪 게스트 고유 번호 (2026-11-30 회장님 결정) ══════════════════
      · 이름을 정하지 않고 들어온 사람은 '박지훈'/'게스트' 가 아니라 '게스트1', '게스트2', … 순번을 받는다.
      · 서버(hq_wallets)에 이미 있는 게스트N 과 겹치지 않는 다음 번호를 쓰고,
        서버 목록을 받기 전(오프라인)에는 임시 번호로 시작했다가 확인되면 빈 번호로 조정한다.
-     · 피클 ID(선택, 예: @songjeongu2)는 배너·게스트룸에서 적고 localStorage('ckq.my.pickleId') 에 남긴다. */
+     · 피클 ID 는 2026-12-01 전부 제거했다 — 입장은 이름 + 캐릭터뿐이다. */
     var GUEST_SELF_KEY;
   function guestNo(n) { var m = /^게스트\s*(\d{1,3})$/.exec(String(n == null ? '' : n).trim()); return m ? Number(m[1]) : 0; }
   function isGuestName(n) { return guestNo(n) > 0; }
@@ -121,20 +120,7 @@
     while (used[i]) i++;
     return '게스트' + i;
   }
-  function myPickleId() {
-    try { return String(localStorage.getItem('ckq.my.pickleId') || MY_PICKLE || '').trim(); } catch (e) { return String(MY_PICKLE || ''); }
-  }
-  function normPickleId(v) {
-    var s = String(v == null ? '' : v).replace(/\s+/g, '').slice(0, 24);
-    if (!s) return '';
-    return s.charAt(0) === '@' ? s : '@' + s.replace(/^@+/, '');
-  }
-  function setMyPickleId(v) {
-    var s = normPickleId(v);
-    MY_PICKLE = s;
-    try { if (s) localStorage.setItem('ckq.my.pickleId', s); else localStorage.removeItem('ckq.my.pickleId'); } catch (e) {}
-    return s;
-  }
+  /* 2026-12-01 회장님 지시 — 피클 ID 입력·표시는 전부 제거했다. 입장은 이름 + 캐릭터만. */
   /* 🛡️ 회장('박지훈') 본인 브라우저 판별 — ① 관리자 PIN 을 바꿔 둔 기록 ② **실제로 오래 플레이한 지갑**.
      · 2026-11-30 사고 교훈: '회사가 있거나 팀원이 있으면 회장' 은 너무 느슨했다(게스트도 금방 회사를 세운다).
        → 수익·일급 누적·예금·보유 아이템처럼 '쌓인 규모'로만 판별한다. 게스트 지갑($10,000)은 절대 통과하지 않는다. */
@@ -266,7 +252,6 @@
   };
   MY_NAME = (function () { try { return localStorage.getItem('ckq.my.name') || '게스트'; } catch (e) { return '게스트'; } })(); MY_ROLE = '회장';
 try { PEOPLE.me.name = MY_NAME; PEOPLE.me.mono = myInitial(); PEOPLE.me.role = ''; } catch (e) {}
-  MY_PICKLE = (function () { try { return localStorage.getItem('ckq.my.pickleId') || ''; } catch (e) { return ''; } })();
   LEGACY_ME_RE = /^박지훈\s*회장$/;
   CHAIR_ROW_NAMES = { '박지훈': 1, '박지훈 회장': 1 };
   GUEST_SELF_KEY = 'ckq.guest.self';

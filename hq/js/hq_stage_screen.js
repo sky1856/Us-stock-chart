@@ -449,9 +449,51 @@
     });
     bsDockEl.innerHTML = html;
   }
+  /* ── 🗣️ 지금 발언 피드 (2026-12-01 #33932·#33937·#33940) ─────────────────────
+     · 회장님 지시: "글자만 스크롤된다 → 사진이랑 같이 넘어가야지"
+     · 최근 발언 10건을 [사진 + 이름 + 직책 + 본문] 한 세트로 쌓고, 카드 안에서 함께 스크롤한다.
+     · 배지 머리('지금 발언')만 고정, 가장 최신 발언이 보이게 자동으로 아래로 붙인다. */
+    var BS_FEED;
+  function bsFeedPaint() {
+    var host = document.getElementById('bsFeed');
+    if (!host) return;
+    host.innerHTML = (BS_FEED || []).map(function (x) {
+      var av = x.img
+        ? '<img src="' + x.img + '" alt="">'
+        : '<i>' + esc(String(x.mono || '?')) + '</i>';
+      return '<div class="bs-it' + (x.k === 'me' ? ' me' : '') + '">'
+        + '<span class="av">' + av + '</span>'
+        + '<span class="tx"><b>' + esc(x.name) + '</b>' + (x.role ? '<em>' + esc(x.role) + '</em>' : '')
+        + '<span>' + esc(x.txt || '') + '</span></span></div>';
+    }).join('');
+    var n = document.getElementById('bsLiveN');
+    if (n) n.textContent = String((BS_FEED || []).length);
+    try { host.scrollTop = host.scrollHeight; } catch (e) {}
+  }
+  function bsFeedPush(k, m) {
+    var p = bsPersonOf(k);
+    if (!p) return;
+    var txt = (m && m.x) ? String(m.x) : '';
+    if (!txt) return;
+    var last = (BS_FEED || [])[BS_FEED.length - 1];
+    if (last && last.k === k && last.txt === txt) return;      /* 같은 발언을 여러 번 그리지 않는다 */
+    BS_FEED = (BS_FEED || []).concat([{
+      k: k, name: p.name, role: p.role || '', mono: p.mono,
+      img: (p.img && ASSETS[p.img]) ? ASSETS[p.img] : '', txt: txt
+    }]).slice(-10);
+    bsFeedPaint();
+  }
+  /* 첫 화면 — 최근 대화 몇 건으로 피드를 채워 둔다(빈 카드 방지) */
+  function bsFeedSeed() {
+    if ((BS_FEED || []).length) return;
+    var all = MSGS.concat(extra), pick = [];
+    all.forEach(function (m) { if (m && m.type !== 'divider' && m.type !== 'sys' && m.x && m.a) pick.push(m); });
+    pick.slice(-6).forEach(function (m) { bsFeedPush(m.a, m); });
+  }
   function bsShowNow(k, m) {
     var p = bsPersonOf(k);
     if (!p) return;
+    bsFeedPush(k, m);
     var av = document.getElementById('bsAv');
     if (av) {
       av.innerHTML = (p.img && ASSETS[p.img])
@@ -1280,7 +1322,6 @@
     if (!LIVE.ch) return;
     try {
       LIVE.ch.track({ key: LIVE.myKey, name: LIVE.myName, role: LIVE.myRole, look: liveLook(),
-        pid: (function () { try { return myPickleId(); } catch (e) { return ''; } })(),
         dev: deviceTag().dev, cls: deviceTag().cls, at: LIVE.joinedAt || Date.now() });
     } catch (e) {}
   }
@@ -1311,16 +1352,37 @@
     var cls = (window.innerWidth <= 760 || /Mobile|Android|iPhone/.test(ua)) ? '모바일' : 'PC';
     return { dev: os + '/' + br, cls: cls };
   }
+  /* 🔐 2026-12-01 회장님 지시 — '진짜 게스트'만 잡히게 거르는 기준 한 곳.
+     · 회장(개발자) = 이름 '박지훈'(옛 '박지훈 회장')
+     · 자동검수·리눅스 브라우저 = 기기 태그 Linux · HeadlessChrome · webdriver(navigator.webdriver)
+     실시간 접속 중·최근 접속 기록·접속 로그 적재(logVisit)가 모두 이 함수를 거친다. */
+  function visitorHidden(name, dev) {
+    var nm = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+    if (/^박지훈(\s*회장)?$/.test(nm)) return true;
+    var d = String(dev || '');
+    if (!d) return false;
+    if (/linux/i.test(d)) return true;
+    if (/headless/i.test(d)) return true;
+    if (/webdriver|phantomjs|python-requests/i.test(d)) return true;
+    return false;
+  }
+  function visitorHiddenMeta(p) {
+    if (!p) return false;
+    if (p.hd) return true;                       /* navigator.webdriver 로 접속한 자동 브라우저 */
+    return visitorHidden(p.name, p.dev);
+  }
   /* 🔐 접속 로그는 회의실 채팅과 섞지 않는다 — 전용 room('__access_log__')으로 저장. */
     var ACCESS_ROOM;
   function logAccess(name, role) {
     LIVE.accessQueue = LIVE.accessQueue || [];
     var dt = deviceTag();
+    /* 🔐 2026-12-01 회장님 지시 — 회장(개발자)과 자동검수 브라우저는 접속 기록에서 제외한다.
+       (박지훈 이외의 게스트는 그대로 기록) */
+    if (visitorHidden(name, dt.dev)) return;
     LIVE.accessQueue.push({
       nm: String(name || '게스트').slice(0, 14),
       tier: String(role || '외부 손님').slice(0, 20),
       dev: dt.dev, cls: dt.cls,
-      pid: myPickleId(),
       at: accessStamp(new Date()),
       size: window.innerWidth + '×' + window.innerHeight
     });
@@ -1354,7 +1416,7 @@
     var viaClient = (LIVE.state === 'live' && LIVE.client);
     q.forEach(function (r) {
       var line = '입장 ' + r.at + ' · 직급 ' + r.tier + ' · 기기 ' + (r.dev || '기타') + ' · ' + (r.cls || '')
-        + ' · 🆔 ' + (r.pid || '미입력') + ' · ' + (r.size || '');
+        + ' · ' + (r.size || '');
       var row = { room: ACCESS_ROOM, sender: r.nm, role: 'access_log', text: line };
       if (viaClient) {
         try {
@@ -1387,7 +1449,7 @@
     return true;
   }
   /* ── 🔐 관리자 접속자 패널 ──────────────────────────────────────────────
-     · 사람별 요약: 이름(별칭) · 🆔 피클 ID · 기기 · 접속 횟수 · 최근 접속 · 회사 · 총자산 · 최근 한마디
+     · 사람별 요약: 이름(별칭) · 기기 · 접속 횟수 · 최근 접속 · 회사 · 총자산 · 최근 한마디
      · 아래에 최근 접속 기록 — 화면에는 최신 10건(#30356), 조회는 200건까지(연속 새로고침으로 남이 밀려나지 않게)
      · 관리자 메모(별칭)는 이 브라우저(localStorage)에 남겨 다음에도 바로 알아본다. */
     var ALIAS_KEY;
@@ -1402,13 +1464,12 @@
     try { localStorage.setItem(ALIAS_KEY, JSON.stringify(m)); } catch (e) {}
   }
   function alParse(r) {
-    var t = String((r && r.text) || ''), out = { at: '', tier: '', dev: '', cls: '', pid: '', size: '' };
+    var t = String((r && r.text) || ''), out = { at: '', tier: '', dev: '', cls: '', size: '' };
     t.split(' · ').forEach(function (p) {
       if (/^입장 /.test(p)) out.at = p.replace(/^입장 /, '');
       else if (/^직급 /.test(p)) out.tier = p.slice(3);
       else if (/^기기 /.test(p)) out.dev = p.slice(3);
       else if (p === '모바일' || p === 'PC') out.cls = p;
-      else if (/^🆔 /.test(p)) out.pid = p.slice(3);
       else if (/^\d+×\d+$/.test(p)) out.size = p;
       else if (/^(모바일|PC)/.test(p) && !out.cls) { out.cls = p.slice(0, 2); out.size = out.size || p.slice(3).trim(); }
     });
@@ -1425,8 +1486,13 @@
     var dt = deviceTag();
     var role = '사원';
     try { role = myRoleLabel(); } catch (e) {}
-    out.push({ key: LIVE.myKey || 'me', name: me, role: role, pid: myPickleId(),
-      dev: dt.dev, cls: dt.cls, at: LIVE.joinedAt || 0, me: true });
+    /* 🔐 회장(개발자)·자동검수 브라우저는 실시간 접속 목록에서도 뺐다 */
+    var selfHidden = visitorHidden(me, dt.dev);
+    try { if (typeof navigator !== 'undefined' && navigator.webdriver) selfHidden = true; } catch (e) {}
+    if (!selfHidden) {
+      out.push({ key: LIVE.myKey || 'me', name: me, role: role,
+        dev: dt.dev, cls: dt.cls, at: LIVE.joinedAt || 0, me: true });
+    }
     seen['n:' + me] = 1;
     var peers = LIVE.peers || {};
     Object.keys(peers).forEach(function (k) {
@@ -1435,7 +1501,8 @@
       var nm = String(p.name || '게스트').slice(0, 14);
       if (seen['n:' + nm] || isMeName(nm)) return;
       seen['n:' + nm] = 1;
-      out.push({ key: k, name: nm, role: p.role || '외부 손님', pid: p.pid || '',
+      if (visitorHiddenMeta(p)) return;
+      out.push({ key: k, name: nm, role: p.role || '외부 손님',
         dev: p.dev || '', cls: p.cls || '', at: p.at || 0 });
     });
     return out.slice(0, 10);
@@ -1472,12 +1539,11 @@
         return '<li class="al-lv' + (p.me ? ' me' : '') + '">'
           + '<b>' + alEsc(p.name) + (p.me ? ' <i class="al-me">나</i>' : '') + '</b>'
           + (al ? '<em class="al-alias">' + alEsc(al) + '</em>' : '')
-          + '<i class="al-pid">' + alEsc(p.pid || '🆔 미입력') + '</i>'
           + '<span class="al-lv-r">' + alEsc(p.role || '—') + '</span>'
           + '<span class="al-lv-d">' + alEsc(p.dev || '기기?') + (p.cls ? ' · ' + alEsc(p.cls) : '') + '</span>'
           + '<u>' + alEsc(accessSince(p.at)) + '</u></li>';
       }).join('') : '<li class="empty">현재 접속 중인 게스트가 없습니다</li>');
-      fill('[data-al-live-note]', '🟢 실시간 채널에 붙어 있는 사람만 보입니다(최대 10명) · 입장 기록은 서버(hq_messages)에 따로 남습니다.');
+      fill('[data-al-live-note]', '🟢 실시간 채널에 붙어 있는 사람만 보입니다(최대 10명, 회장·자동검수 제외) · 입장 기록은 서버(hq_messages)에 따로 남습니다.');
     }
     /* ② 🕒 최근 접속 기록 — 실시간 연결이 ‘로컬’이어도 서버에서 직접 읽어 최신 200건 */
     var pLog;
@@ -1495,12 +1561,16 @@
         try { paintAdmWallets(); } catch (e) {}
         return;
       }
-      fill('[data-al-list]', rows.length ? rows.map(function (r) {
+      /* 🔐 회장(개발자)·자동검수(Linux·HeadlessChrome·webdriver) 행은 최근 기록에서도 뺀다 */
+      var real = rows.filter(function (r) {
+        var a = alParse(r);
+        return !visitorHidden(String(r.sender || ''), a.dev);
+      });
+      fill('[data-al-list]', real.length ? real.map(function (r) {
         var a = alParse(r);
         return '<li><b>' + alEsc(String(r.sender || '게스트')) + '</b>'
-          + (a.pid && a.pid !== '미입력' ? '<i class="al-pid">' + alEsc(a.pid) + '</i>' : '')
           + '<span>' + alEsc((a.dev || '기기?') + ' · ' + (a.cls || '') + ' · ' + (a.at || '')) + '</span></li>';
-      }).join('') : '<li class="empty">아직 기록된 접속이 없습니다.</li>');
+      }).join('') : '<li class="empty">아직 기록된 게스트 접속이 없습니다.</li>');
       try { paintAdmWallets(); } catch (e) {}
     }).catch(function () {
       fill('[data-al-list]', '<li class="empty">접속 기록을 불러오지 못했습니다.</li>');
@@ -1559,11 +1629,14 @@
       var meta = metas[metas.length - 1] || {};
       var name = String(meta.name || '게스트').slice(0, 14) || '게스트';
       if (isMeName(name) || name === LIVE.myName) return;                 // 내 다른 탭은 한 사람으로
+      /* 🔐 회장·자동검수 브라우저는 접속자 목록·좌석·인원 수에서 제외 (2026-12-01) */
+      if (visitorHidden(name, meta.dev)) return;
+      if (meta.hd) return;
       var key = 'n:' + name;
       if (seen[key]) return;
       seen[key] = 1;
       next[key] = { key: key, name: name, role: meta.role || '외부 손님', look: meta.look,
-        pid: String(meta.pid || ''), dev: String(meta.dev || ''), cls: String(meta.cls || ''), at: Number(meta.at) || 0 };
+        dev: String(meta.dev || ''), cls: String(meta.cls || ''), at: Number(meta.at) || 0 };
     });
     LIVE.peers = next;
     Object.keys(next).forEach(function (k) { if (!LIVE.seats[k]) liveSeat(next[k]); });
@@ -2023,7 +2096,7 @@ document.addEventListener('keydown', function (e) {
     me:       [53.35, 50.00,   0, 7.9],   /* 회장 상석 — 이름이 유리면 한가운데 오게 텍스트 기준 보정(명패 좌표 52.28 −2.28) */
     advisor:  [65.73, 61.32,  14, 5.9],
     qa:       [71.41, 73.01,  16, 6.3],
-    designer: [79.67, 84.06,  18, 7.1]
+    designer: [79.67, 78.10,  18, 7.1]   /* 2026-12-01 — 새 6방 배경 실측: 디자이너 명패 윗변 76.2% · 아랫변 80.1%(중심 78.1%). 글로우도 같은 자리 */
   };
   PLATE_SPOT = {
     /* 회장님 — 상석 정면(황금 황소상 바로 앞 테이블 중앙선) */
@@ -2067,6 +2140,9 @@ document.addEventListener('keydown', function (e) {
     });
   })();
   bsDockEl = document.getElementById('bsDock');
+  BS_FEED = [];
+  try { bsFeedSeed(); } catch (e) {}
+  setTimeout(function () { try { bsFeedSeed(); bsFeedPaint(); } catch (e) {} }, 1500);
 if (bsDockEl) bsDockEl.addEventListener('click', function (e) {
     var sb = e.target.closest('[data-bs-side]');
     if (sb) { e.preventDefault(); setSide(true); return; }
@@ -2489,11 +2565,7 @@ document.addEventListener('keydown', function (e) {
     /* 🪪 내 이름 — 'ckq.my.name'(직접 정한 이름)이 지갑 이름보다 우선한다. 첫 방문 게스트가
        '박지훈 회장'으로 고정되지 않도록, 정한 이름을 지갑에도 함께 옮긴다. */
     try {
-      /* 🆔 URL 로 피클 ID 를 들고 들어오면 자동 인식 (?pid=@songjeongu2) */
-      try {
-        var _pu = /[?&]pid=([^&#]*)/.exec(location.search || '');
-        if (_pu && _pu[1]) setMyPickleId(decodeURIComponent(_pu[1]));
-      } catch (e3) {}
+      /* 🆔 피클 ID 입력·자동인식(?pid=)은 2026-12-01 전부 제거했다 */
       /* 🪪 이름이 없으면 게스트 고유 번호를 붙인다 — '박지훈'(회장) 으로 시작하지 않는다(P0-2). */
       var _sn = ensureGuestName();
       if (_sn) {

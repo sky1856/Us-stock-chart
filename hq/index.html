@@ -32,7 +32,7 @@
   <img data-key="office-wall" alt="" src="assets/bank/office-wall.webp">
   <img data-key="office-cyber" alt="" src="assets/bank/office-cyber.webp">
   <img data-key="office-salon" alt="" src="assets/bank/office-salon.webp">
-  <img data-key="face-choko" alt="" src="assets/crew/face-choko.webp"><img data-key="face-advisor" alt="" src="assets/crew/face-advisor.webp"><img data-key="face-qa" alt="" src="assets/crew/face-qa.webp"><img data-key="face-designer" alt="" src="assets/crew/face-designer.webp"><img data-key="face-dev" alt="" src="assets/crew/face-dev.webp"><img data-key="face-ops" alt="" src="assets/crew/face-ops.webp"><img data-key="ceo" alt="" src="assets/bank/ceo.jpeg">
+  <img data-key="face-choko" alt="" src="assets/crew/face-choko.webp?v=20261201c"><img data-key="face-advisor" alt="" src="assets/crew/face-advisor.webp?v=20261201c"><img data-key="face-qa" alt="" src="assets/crew/face-qa.webp?v=20261201c"><img data-key="face-designer" alt="" src="assets/crew/face-designer.webp?v=20261201c"><img data-key="face-dev" alt="" src="assets/crew/face-dev.webp?v=20261201c"><img data-key="face-ops" alt="" src="assets/crew/face-ops.webp?v=20261201c"><img data-key="ceo" alt="" src="assets/bank/ceo.jpeg">
   <img data-key="advisor" alt="" src="assets/bank/advisor.jpeg">
   <img data-key="designer" alt="" src="assets/bank/designer.jpeg">
   <img data-key="ops" alt="운영팀장" src="assets/bank/ops.jpeg">
@@ -219,7 +219,7 @@
         <div class="mbar-sub" data-crew="mbar">대회의실 · 10명 참여 중</div>
       </div>
       <button class="gmbtn gmbtn-inv" type="button" data-invite="1" aria-label="게스트 초대" title="👤 게스트 초대 — 링크 복사"><svg class="ic"><use href="#ic-user-plus"/></svg></button>
-      <button class="gmbtn adm-toggle" id="admBtnM" type="button" data-adm-mode="1" aria-pressed="false" aria-label="👑 관리자 모드 ON/OFF" title="👑 관리자 — PIN 인증 후 ON/OFF 토글"><span aria-hidden="true" data-adm-ico>👑</span></button>
+      <button class="gmbtn adm-toggle" id="admBtnM" type="button" data-adm-mode="1" aria-pressed="false" aria-label="👑 관리자 창 열기" title="👑 관리자 창 — 인증된 회장 기기에서는 PIN 없이 바로 열립니다"><span aria-hidden="true" data-adm-ico>👑</span></button>
       <button class="gmbtn gmbtn-min dec-pill" id="agendaBtnM" type="button" aria-haspopup="dialog" aria-label="결재 안건 — 0건"><span aria-hidden="true">📋</span><span>결재</span><b class="dec-pill-n" id="agendaBtnMN">0</b></button>
       <div class="mbar-beta">상용<b>95/100</b></div>
       <div class="seg seg-m" id="segM" role="group" aria-label="화면 모드 전환">
@@ -233,15 +233,12 @@
         <button class="gmbtn gmbtn-min" id="screenBtnM" type="button" aria-haspopup="dialog" aria-label="브리핑 스크린 열기"><svg class="ic"><use href="#ic-screen"/></svg><span>스크린</span></button>
         <button class="gmbtn gmbtn-min" id="minutesBtnM" type="button" aria-haspopup="dialog" aria-label="회의록 · 결재안 정리 열기"><svg class="ic"><use href="#ic-doc"/></svg><span>회의록</span></button>
         <button class="gmbtn gmbtn-me" type="button" data-room-open="guest" aria-label="🛏️ 게스트룸 — 내 캐릭터 · 자산"><svg class="ic"><use href="#ic-user-pen"/></svg></button>
-        <!-- 👑 관리자 모드 ON · 🔐 관리자 창 — 따로 한 줄을 차지하지 않고 검색기·스크린·회의록과 같은 줄 끝에 붙는다(#31757 · #31767) -->
-        <div class="mbar-adm" id="mbarAdm">
-          <button class="mba-badge" type="button" data-adm-mode="1" aria-pressed="false">👑 관리자 모드 ON</button>
-          <button class="mba-win" type="button" data-adm-win="1">🔐 관리자 창</button>
-        </div>
       </div>
     </div>
     <nav class="mroom" aria-label="회의실 메뉴 — 게스트룸 · 상점 · 은행">
       <button class="rm" type="button" data-room-open="quest" aria-haspopup="dialog" aria-expanded="false" aria-label="🎯 오늘의 퀘스트 — 출석 · 차트 퀴즈 · 장 예측"><em aria-hidden="true">🎯</em><span>퀘스트</span></button>
+      <!-- ✉️ 인게임 메일함 (2026-12-01) — 안 읽은/미수령 메일은 빨간 숫자 배지 -->
+      <button class="rm rm-mail" type="button" data-hq-mail="1" aria-haspopup="dialog"><em aria-hidden="true">✉️</em><span>메일</span><b class="mail-badge" data-mail-badge hidden>0</b></button>
       <button class="rm" type="button" data-room-open="guest" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🛏️</em><span>게스트룸</span></button>
       <button class="rm" type="button" data-room-open="shop" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🛍️</em><span>상점</span></button>
       <button class="rm" type="button" data-room-open="meet" aria-haspopup="dialog" aria-expanded="false" aria-label="🏢 내 회의실 — 내 팀원 소집 · 결론 카드"><em aria-hidden="true">🏢</em><span>내 회의실</span></button>
@@ -280,6 +277,7 @@
         <button class="gbtn gbtn-min dec-pill" id="agendaBtn" type="button" aria-haspopup="dialog" aria-label="결재 안건 — 0건"><span aria-hidden="true">📋</span><span class="dec-pill-t">결재</span><b class="dec-pill-n" id="agendaBtnN">0</b></button>
         <nav class="roommenu" aria-label="회의실 메뉴 — 게스트룸 · 상점 · 은행">
           <button class="rm" type="button" data-room-open="quest" aria-expanded="false" aria-haspopup="dialog" title="🎯 오늘의 퀘스트 — 출석 스트릭 · 일일 퀘스트 3종 · 🧩 차트 퀴즈 · 🌙 장 예측"><em aria-hidden="true">🎯</em><span>퀘스트</span></button>
+          <button class="rm rm-mail" type="button" data-hq-mail="1" aria-haspopup="dialog" title="✉️ 메일함 — 받은 메일 · 🎁 선물"><em aria-hidden="true">✉️</em><span>메일</span><b class="mail-badge" data-mail-badge hidden>0</b></button>
           <button class="rm" type="button" data-room-open="guest" aria-expanded="false" aria-haspopup="dialog" title="🛏️ 게스트룸 — 내 프로필 · 자산 · 게임 설명서"><em aria-hidden="true">🛏️</em><span>게스트룸</span></button>
           <button class="rm" type="button" data-room-open="shop" aria-expanded="false" aria-haspopup="dialog" title="🛍️ 상점 — 의상 · 사무실 · AI 팀원 · 교본 · 가구"><em aria-hidden="true">🛍️</em><span>상점</span></button>
           <button class="rm" type="button" data-room-open="meet" aria-expanded="false" aria-haspopup="dialog" title="🏢 내 회의실 — 내 팀원·비서·고문 소집 · 안건 → 결론 카드"><em aria-hidden="true">🏢</em><span>내 회의실</span></button>
@@ -289,8 +287,7 @@
           <button class="rm" type="button" data-room-open="sec" aria-expanded="false" aria-haspopup="dialog" title="💼 비서실 — 전담 비서 1:1 · 4대 업그레이드"><em aria-hidden="true">💼</em><span>비서실</span></button>
           <button class="rm" type="button" data-room-open="adv" aria-expanded="false" aria-haspopup="dialog" title="🎯 전략실 — 전략 고문 자문 · 인사 제의"><em aria-hidden="true">🎯</em><span>전략실</span></button>
         </nav>
-        <button class="gbtn gbtn-min adm-toggle" id="admBtnHead" type="button" data-adm-mode="1" aria-pressed="false" aria-label="👑 관리자 모드 ON/OFF" title="👑 관리자 — PIN 4자리 인증 후 ON/OFF 토글"><span aria-hidden="true" data-adm-ico>👑</span><span data-adm-lbl>관리자</span></button>
-        <button class="gbtn gbtn-min adm-win" id="admWinHead" type="button" data-adm-win="1" aria-label="🔐 관리자 창 열기" title="🔐 관리자 창 — 지갑·PIN·접속 로그·파산·초기화"><span aria-hidden="true">🔐</span><span class="adm-win-lbl">관리자 창</span></button>
+        <button class="gbtn gbtn-min adm-toggle" id="admBtnHead" type="button" data-adm-mode="1" aria-pressed="false" aria-label="👑 관리자 창 열기" title="👑 관리자 창 — 인증된 회장 기기에서는 PIN 없이 바로 열립니다"><span aria-hidden="true" data-adm-ico>👑</span><span data-adm-lbl>관리자</span></button>
         <button class="gbtn gbtn-head" type="button" data-invite="1"><svg class="ic"><use href="#ic-user-plus"/></svg><span>게스트 초대</span></button>
         <div class="seg" id="segHead" role="group" aria-label="화면 모드 전환">
           <button type="button" data-mode="3d" aria-pressed="true">3D</button>
@@ -412,8 +409,15 @@
           <div class="bs-prog"><span id="bsProgTxt">회의 진행</span><span class="bs-bar"><i id="bsBar"></i></span></div>
           <div class="bs-dock" id="bsDock"></div>
           <div class="bs-live" id="bsLive" aria-live="polite"></div>
-          <div class="bs-now"><span class="bs-tag">지금 발언</span><span class="av" id="bsAv"></span>
-            <span class="tx"><b id="bsWho">—</b><em id="bsRole"></em><span id="bsMsg"></span></span></div>
+          <!-- 2026-12-01 #33932·#33937·#33940 — '지금 발언' = 배지 헤더 고정 + [사진+이름+직책+본문] 세트가
+               최근 10건까지 함께 위아래로 스크롤(가장 최신이 보이게 자동 스크롤). -->
+          <div class="bs-now">
+            <div class="bs-hd"><span class="bs-tag">지금 발언</span><span class="bs-hd-t">최근 발언 <b id="bsLiveN">0</b>건 · 위아래로 넘겨 보세요</span></div>
+            <div class="bs-feed" id="bsFeed"></div>
+            <!-- 이전 스크립트 호환용(화면에는 그리지 않는다) -->
+            <span class="av" id="bsAv" hidden></span>
+            <span class="tx" hidden><b id="bsWho">—</b><em id="bsRole"></em><span id="bsMsg"></span></span>
+          </div>
         </div>
       </div>
     </section>
@@ -579,7 +583,7 @@
             <button type="button" class="hq-mini" data-name-edit="1" title="내 이름 수정">✏️ 이름 변경</button>
             <span>대회의실 상석 캐릭터 · 이름은 입장 이름으로 저장됩니다</span>
             <span class="gr-wallet" data-gr-wallet>🪙 내 지갑 <b data-wallet>—</b></span>
-            <span class="gr-wallet">🆔 피클 ID <b data-gr="pid">—</b></span>
+            <span class="gr-wallet">이름·캐릭터는 ✏️ 이름 변경에서</span>
           </div>
         </div>
         <div class="gr-assets" data-gr-assets>
@@ -598,7 +602,7 @@
         </div>
       </div>
 
-      <div class="hq-sec keep">✨ 매력 · 🏆 명예의 전당 <em>차량·아이템·선물로 오르고 스카우트·금리·충성도에 반영</em></div>
+      <div class="hq-sec keep gr-sec-hall" role="button" tabindex="0" data-room-open="hall" aria-label="✨ 매력 · 🏆 명예의 전당 — 눌러서 열기">✨ 매력 · 🏆 명예의 전당 <em>차량·아이템·선물로 오르고 스카우트·금리·충성도에 반영 · 누르면 명예의 전당</em></div>
       <div class="hq-card" data-ck6-cha>—</div>
 
       <div class="hq-sec">🛍️ 내가 보유한 아이템 <em>실사 상품 사진 · 누르면 크게 보기</em></div>
@@ -993,6 +997,26 @@
   </div>
 </div>
 
+<!-- ── ✉️ 인게임 메일함 (받은 메일 · 🎁 선물 수령) ────────────────────────── -->
+<div class="hqm" id="mailModal" aria-hidden="true">
+  <div class="hqsheet mail" role="dialog" aria-modal="true" aria-labelledby="mailTitle">
+    <div class="hq-h">
+      <span class="em" aria-hidden="true">✉️</span>
+      <b id="mailTitle">메일함</b><em>초코퀀트 본사 · 경영지원실이 보내는 알림과 선물</em>
+      <button class="hq-x" type="button" data-mail-close="1" aria-label="닫기">✕</button>
+    </div>
+    <div class="hq-body mail-body-wrap">
+      <div class="mail-cols">
+        <div class="mail-list-col">
+          <div class="mail-list-h"><b>받은 메일</b><button type="button" class="mail-ref" data-mail-fetch="1" title="서버에서 새로 불러오기">🔄</button></div>
+          <ul class="mail-list" id="mailList"><li class="ml-empty">불러오는 중…</li></ul>
+        </div>
+        <div class="mail-detail" id="mailBody"><div class="ml-detail-empty">왼쪽에서 메일을 고르면 본문이 열립니다.</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ── 🔐 관리자 창 (PIN 인증 후 독립 대시보드) ───────────────────────────── -->
 <div class="hqm" id="admModal" aria-hidden="true">
   <div class="hqsheet lg" role="dialog" aria-modal="true" aria-labelledby="admTitle">
@@ -1007,13 +1031,39 @@
         <div class="adm-card">
           <h4>👑 관리자 모드 <em data-adm="state">OFF</em></h4>
           <div class="adm-stat"><span>🎖️ 내 직급</span><b data-adm="tier">—</b></div>
-          <div class="adm-row"><button class="adm-b1 danger" type="button" data-adm-off="1">관리자 모드 OFF</button></div>
-          <p class="adm-note">PIN을 통과한 브라우저에만 유지됩니다. OFF하면 일반 사용자와 똑같은 규칙이 적용됩니다.</p>
+          <p class="adm-note">이 창은 회장(개발자) 기기 전용입니다 · 아래 🧪 테스트 도구로 자금·해금·초기화를 시험합니다.</p>
         </div>
         <div class="adm-card">
-          <h4>🔄 내 테스트 초기화 <em>회장 본인 브라우저만</em></h4>
-          <div class="adm-row"><button class="adm-b1" type="button" data-dev-reset="1">🔄 내 테스트 초기화</button></div>
-          <p class="adm-note">내 기기의 로컬 테스트 데이터만 $10,000 · 사원 · 단칸방 첫 출발 상태로 되돌립니다. 회장 권한(<b>adm-known</b>)은 유지되고, 서버 DB·다른 사람 데이터는 건드리지 않습니다.</p>
+          <h4>🧪 테스트 도구 <em>회장 전용 · 이 브라우저만</em></h4>
+          <div class="adm-stat"><span>💰 현재 테스트 잔액</span><b data-test-balance>—</b></div>
+          <div class="adm-row"><button class="adm-b1 gold" type="button" data-test-money="1">💰 테스트 자금 +$1,000,000</button></div>
+          <div class="adm-row">
+            <button class="adm-b1" type="button" data-allopen="1" aria-pressed="false"><span data-allopen-tx>🔓 올오픈 무료 테스트 OFF</span></button>
+            <button class="adm-b1 danger" type="button" data-dev-reset="1">🔄 내 테스트 초기화 ($10,000)</button>
+          </div>
+          <p class="adm-note">모두 <b>이 기기(로컬)</b>에만 적용됩니다 — 서버 DB·다른 사람 데이터는 건드리지 않습니다. 초기화는 게스트 첫 입장과 같은 <b>$10,000 · 사원 · 미창업</b> 상태입니다.</p>
+        </div>
+        <div class="adm-card adm-wide">
+          <h4>✉️ 메일 발송 <em>전체 게스트 또는 특정 1명 · 🎁 선물 동봉</em></h4>
+          <div class="mail-form">
+            <label class="mf"><span>받는 사람</span>
+              <select id="mailScope"><option value="all">전체 게스트</option><option value="one">특정 1명</option></select></label>
+            <label class="mf" id="mailToOne" hidden style="display:none"><span>이름</span>
+              <input id="mailToName" list="mailToList" maxlength="14" placeholder="예: 송정우" autocomplete="off">
+              <datalist id="mailToList"></datalist></label>
+            <label class="mf"><span>제목</span>
+              <input id="mailTitleIn" maxlength="60" placeholder="예: 🎁 주간 배당 지급 안내" autocomplete="off"></label>
+            <label class="mf full"><span>본문</span>
+              <textarea id="mailBodyIn" rows="3" maxlength="600" placeholder="메일 본문을 적어 주세요"></textarea></label>
+            <label class="mf"><span>선물</span>
+              <select id="mailGiftKind"><option value="none">없음</option><option value="cash">💵 현금</option><option value="book">📗 서적</option><option value="item">🎁 아이템</option></select></label>
+            <div class="mf" id="mailCashRow" hidden style="display:none"><span>금액 ($)</span>
+              <input id="mailCashAmt" type="number" min="0" step="100" value="3000"></div>
+            <div class="mf" id="mailBookRow" hidden style="display:none"><span>서적</span><select id="mailBookSel"></select></div>
+            <div class="mf" id="mailItemRow" hidden style="display:none"><span>아이템</span><select id="mailItemSel"></select></div>
+            <div class="mf full"><button type="button" class="adm-b1 gold mail-send-b" data-mail-send="1">✉️ 메일 발송</button></div>
+          </div>
+          <p class="adm-note">보낸 메일은 서버(hq_messages 전용 방)에 저장되어 게스트가 <b>실시간 또는 새로고침</b>에서 바로 받습니다 · 🎁 선물은 게스트가 [선물 받기]를 누를 때 지갑·서적 보관함·보유 목록에 들어갑니다.</p>
         </div>
         <div class="adm-card">
           <h4>🔑 보안 <em>PIN 4자리</em></h4>
@@ -1031,7 +1081,7 @@
             <details class="al-hist">
               <summary>🕒 최근 접속 기록 <em>최신 200건</em></summary>
               <ul class="al-list" data-al-list><li class="empty">서버에서 불러오는 중…</li></ul>
-              <span class="al-note">이름 · 🆔 피클 ID · 기기 · 입장 시각 — 실시간 연결 전이라도 서버에서 바로 읽어 옵니다.</span>
+              <span class="al-note">이름 · 기기 · 입장 시각 — 실시간 연결 전이라도 서버에서 바로 읽어 옵니다.</span>
             </details>
           </div>
         </div>
@@ -1158,7 +1208,7 @@
 <script src="js/hq_quest_ui.js?v=20261201"></script>
 <script src="js/hq_gameroom_motors.js?v=20261201"></script>
 <script src="js/hq_items_hall.js?v=20261201"></script>
-<script src="js/hq_meetroom.js?v=20261201"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_meetroom.js?v=20261201"></script><script src="js/hq_mail.js?v=20261201"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">
@@ -1492,7 +1542,8 @@
 <link rel="stylesheet" href="css/hq_ios_screen.css?v=20261201">
 
 <!-- ── 🪪 첫 방문 이름 입력 배너 ───────────────────────────────────────── -->
-<!-- 🪪 입장 창 — 이름(필수) + 캐릭터(필수) + 피클 ID(선택).
+<!-- 🪪 입장 창 — 이름(필수) + 캐릭터(필수).
+     2026-12-01 회장님 지시 — 피클 ID 입력·표시는 전부 제거했다(이름과 캐릭터만 받는다).
      2026-11-30 회장님 결정: 첫 방문자는 이름을 적고 캐릭터를 고른 뒤에만 입장할 수 있다.
      ✕ 닫기·바깥 클릭 닫기를 없애 건너뛸 수 없게 했다(이미 이름이 저장된 사람은 뜨지 않는다). -->
 <div id="nameBanner" role="dialog" aria-modal="true" aria-label="입장 — 이름만 정하면 바로 입장합니다">
@@ -1502,7 +1553,6 @@
     <div class="nb-row">
       <input id="nameBannerIn" type="text" maxlength="12" autocomplete="off" placeholder="이름 (필수 · 2자 이상, 예: 김철수)">
     </div>
-    <div class="nb-pid-note"><span aria-hidden="true">🆔</span><span>피클 ID 연동은 입장 후 게스트룸에서 설정할 수 있어요</span></div>
     <div class="nb-h2">
       <span class="nb-looks-h">🎭 캐릭터 외형</span>
       <div class="nb-sex" id="nameBannerSex" role="group" aria-label="성별 고르기"></div>
@@ -1516,6 +1566,8 @@
 <link rel="stylesheet" href="css/hq_motors.css?v=20261201">
 
 <link rel="stylesheet" href="css/hq_meetroom.css?v=20261201">
+
+<link rel="stylesheet" href="css/hq_mail.css?v=20261201">
 
 <!-- ── 🏎️ 초코퀀트 모터스 (전시장 · 시승 · 옵션 · 오토론 · 보험) ───────────── -->
 <div class="hqm" id="motorsModal" aria-hidden="true">

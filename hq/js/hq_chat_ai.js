@@ -12,7 +12,7 @@
      · 서버·네트워크가 안 되면 null 을 돌려주고, 부르는 쪽이 기존 스마트 답변으로 폴백한다. */
   function hqAIUrl() { return SB_URL + '/functions/v1/hq-ai'; }   /* SB_URL 은 아래 라이브 섹션에서 채워진다 */
     var HQ_AI_OK;                 // 한 번 완전히 실패하면 이 세션에서는 다시 시도하지 않는다
-    var HQ_STAFF_N;                 /* 사진 속 임직원 10명(회장 + 9명) — 운영팀장 포함 */
+    var HQ_STAFF_N;                 /* 본사 대회의실 정규 인원 7명(회장 1 + 임원 6) — 2026-12-01 #33672 */
   /* hq-ai sender 이름 → 좌석 id. 공백·호칭 변형('수석고문'·'QA팀장'·'알바1'·'알바 1호' 등)을
      모두 같은 사람으로 정규화한다 — 이름이 어긋나 다른 사람 머리에 지시선이 꽂히는 일을 막는다. */
     var HQ_STAFF_KEY;
@@ -422,7 +422,7 @@
 /* ── 이 구간의 실행문 — hq_boot.js 가 원본 순서대로 실행한다 ──────────────── */
 (window.__HQ_BOOT = window.__HQ_BOOT || []).push(function () {
   HQ_AI_OK = true;
-  HQ_STAFF_N = 10;
+  HQ_STAFF_N = 7;   /* 🏛️ 2026-12-01 #33672 — 대회의실은 회장 1 + 임원 6 = 7명. 참석 표시 = 7 + 접속 게스트 */
   HQ_STAFF_KEY = {
     '초코': 'choko', '수석 고문': 'advisor', '디자이너': 'designer', 'QA 팀장': 'qa',
     '개발팀장': 'dev', '운영팀장': 'ops', '알바 1호': 'alba1', '알바 2호': 'alba2', '알바 3호': 'alba3'

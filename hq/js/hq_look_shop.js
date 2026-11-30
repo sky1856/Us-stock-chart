@@ -50,7 +50,7 @@
   function crewCount() { return HQ_STAFF_N + guests.length; }
 
   function updateCrew() {
-    var n = HQ_STAFF_N + guests.length;      /* 참석 인원 = 사진 속 임직원 10명 + 게스트 */
+    var n = HQ_STAFF_N + guests.length;      /* 2026-12-01 #33672 — 참석 인원 = 본사 7명(회장 1 + 임원 6) + 게스트 */
     Array.prototype.forEach.call(document.querySelectorAll('[data-crew]'), function (el) {
       var kind = el.getAttribute('data-crew');
       if (kind === 'hq') el.textContent = n + '명 · 제1회 전체 회의';
@@ -1005,12 +1005,12 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-adm-mode]'), function (b) {
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.classList.toggle('on', on);
-      b.title = on ? '👑 관리자 모드 ON — 누르면 OFF (일반 사용자 규칙으로)'
-                   : '👑 관리자 — PIN 4자리 인증 후 관리자 모드 ON';
+      /* 2026-12-01 #33559 — 상단 👑 은 관리자 창을 여는 하나의 버튼이다(모드 토글은 창 안의 🔓 올오픈) */
+      b.title = '👑 관리자 창 열기 — 인증된 회장 기기에서는 PIN 없이 바로 열립니다';
     });
     /* 헤더의 👑 관리자 버튼은 ON 이면 금빛 '👑 관리자 모드 ON' 배지가 된다 (PC·모바일 공통) */
     Array.prototype.forEach.call(document.querySelectorAll('[data-adm-lbl]'), function (el) {
-      el.textContent = on ? '관리자 모드 ON' : '관리자';   /* 왕관은 옆 아이콘이 그린다 — 겹치지 않게 */
+      el.textContent = '관리자';   /* 왕관은 옆 아이콘이 그린다 — 겹치지 않게 */
     });
     /* ⑦ 왕관은 ON/OFF 어느 쪽이든 항상 선명히 보인다 (빈 노란 네모 금지) */
     Array.prototype.forEach.call(document.querySelectorAll('[data-adm-ico]'), function (el) {
@@ -1334,8 +1334,13 @@ function devChairApply() {
   /* 입력창 호칭은 다른 재그리기(render·paintShop)가 늦게 덮을 수 있어 마지막에 한 번 더 못 박는다 */
   var pinHint = function () {
     try {
-      var el = document.getElementById('input');
-      if (el) el.placeholder = '회장님, 대회의실에 한마디 남겨보세요 (Enter 전송 · Shift+Enter 줄바꿈)';
+      /* 폭에 맞는 한 줄 안내 — 긴 문구를 다시 덮어써 두 줄로 잘리게 하지 않는다(#33706) */
+      if (typeof paintComposerHint === 'function') { paintComposerHint(); }
+      else {
+        var el = document.getElementById('input');
+        if (el) el.placeholder = (window.innerWidth <= 900) ? '회장님, 한마디 남겨보세요'
+          : '회장님, 대회의실에 한마디 남겨보세요 (Enter 전송 · Shift+Enter 줄바꿈)';
+      }
       var h = document.querySelector('.composer .hint span');
       if (h) h.textContent = '회장님 메시지에는 초코·고문·디자이너·QA가 실시간으로 답장합니다';
     } catch (e) {}

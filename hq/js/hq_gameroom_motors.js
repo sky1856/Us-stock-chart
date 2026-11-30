@@ -144,8 +144,7 @@
       if (cls !== undefined) t.className = cls;
     };
     set('name', esc(lbName()));
-    /* 🆔 내 피클 ID — 게스트룸 프로필에도 보인다(✏️ 이름 변경에서 함께 고칠 수 있다) */
-    set('pid', myPickleId() ? esc(myPickleId()) : '<span style="color:#8FA6C0;font-weight:600">미입력 — ✏️ 이름 변경</span>');
+    /* 🆔 피클 ID 표시는 2026-12-01 제거 — 프로필에는 이름·직급·캐릭터만 보인다 */
     /* 👑 2026-12-01 회장님 정정(#32961) — 회장 기기라도 게스트룸의 지갑·예금·대출·총순자산·총수익은
        게스트와 똑같이 보여 준다(테스트하려면 화면이 같아야 한다). 서버 hq_wallets 순위표에서만 회장을 뺀다. */
     try {
@@ -248,6 +247,17 @@
     };
     set('state', on ? 'ON — PIN 인증 완료' : 'OFF');
     set('wallet', hqUSD(shopBalance()));
+    /* 💰 테스트 도구 — 현재 잔액·올오픈 상태를 누를 때마다 바로 갱신(2026-12-01 #33686) */
+    var tb = el.querySelector('[data-test-balance]');
+    if (tb) tb.textContent = hqUSD(shopBalance());
+    var ao = el.querySelector('[data-allopen]');
+    if (ao) {
+      ao.setAttribute('aria-pressed', on ? 'true' : 'false');
+      ao.classList.toggle('on', on);
+      var tx = ao.querySelector('[data-allopen-tx]');
+      if (tx) tx.textContent = on ? '🔓 올오픈 무료 테스트 ON' : '🔓 올오픈 무료 테스트 OFF';
+    }
+    try { if (typeof mailPaintAdmin === 'function') mailPaintAdmin(); } catch (e) {}
     set('tier', esc(tierFixed(lbName()) || hqNextTier(pnl).name));
     set('pnl', hqSigned(pnl));
     set('dep', hqUSD(b.dep));

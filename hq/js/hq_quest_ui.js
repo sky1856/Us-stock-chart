@@ -837,6 +837,11 @@ function qstRoomReady() {
   }
   function hqSyncHist() {
     if (HQ_HIST.popping) return;
+    /* 🏆 2026-12-01 #33847 — 창 전환 중에는 history 를 건드리지 않는다.
+       openRoom 이 다른 창들을 닫을 때 마지막 하나가 닫히는 순간 '열린 창 0' 이 되어
+       history.back() 이 걸리고, 그 popstate 가 방금 연 창까지 closeAllRooms 로 닫아 버렸다
+       (게스트룸 → 🏆 명예의 전당 버튼이 안 열리던 원인). */
+    if (HQ_HIST.switching) return;
     var open = hqRoomOpenCount() > 0;
     if (open && !HQ_HIST.armed) {
       HQ_HIST.armed = true;
@@ -861,19 +866,26 @@ function qstRoomReady() {
   }
   function openRoom(k) {
     if (k === 'admin' && !adminMode()) {
-      if (typeof openPinModal === 'function') {
+      /* 👑 2026-12-01 #33534 — 이미 PIN 을 통과한 회장 기기(adm-known)는 다시 묻지 않는다 */
+      var known = false;
+      try { known = !!admKnownDevice(); } catch (e1) { known = false; }
+      if (known) { try { setAdminMode(true); } catch (e2) {} }
+      else if (typeof openPinModal === 'function') {
         openPinModal(function () { setAdminMode(true); openRoom('admin'); },
           '🔐 관리자 창 인증 (PIN 4자리)', '🔓 관리자 창 열기');
+        return;
       }
-      return;
     }
     var el = hqRoomEl(k);
     if (!el) return;
-    Object.keys(HQ_ROOMS).forEach(function (x) {
-      if (x === k) return;
-      var e = hqRoomEl(x);
-      if (e) closeRoomEl(e);
-    });
+    HQ_HIST.switching = true;
+    try {
+      Object.keys(HQ_ROOMS).forEach(function (x) {
+        if (x === k) return;
+        var e = hqRoomEl(x);
+        if (e) closeRoomEl(e);
+      });
+    } finally { HQ_HIST.switching = false; }
     if (k === 'guest') customTarget = 'me';        /* 게스트룸 = 내 캐릭터 꾸미기 */
     /* 9차-fix — 은행 창은 열 때마다 항상 기본 은행 화면(VIP 상담실 해제)으로 시작 */
     if (k === 'bank') { try { closeVip(); } catch (e) { var _bs = document.querySelector('#bankModal .hqsheet'); if (_bs) _bs.classList.remove('vip-on'); } }
@@ -968,8 +980,6 @@ function qstRoomReady() {
     if (!el) return;
     var inp = document.getElementById('nameBannerIn');
     if (inp) inp.value = edit ? (isGuestName(lbName()) ? '' : lbName()) : '';
-    var pi = document.getElementById('nameBannerPid');
-    if (pi) pi.value = myPickleId();
     try {
       var j = JSON.parse(localStorage.getItem(ME_KEY_LS) || 'null');
       if (j && j.fit) NB_LOOK = { sex: j.sex === 'f' ? 'f' : 'm', fit: j.fit };
@@ -1025,9 +1035,7 @@ function qstRoomReady() {
     try {
       localStorage.setItem(ME_KEY_LS, JSON.stringify({ sex: NB_LOOK.sex, fit: NB_LOOK.fit, acc: 'none', face: '1' }));
     } catch (e) {}
-    /* 🆔 피클 ID — 배너에 같은 줄로 적었다면 함께 저장한다 */
-    var pEl = document.getElementById('nameBannerPid');
-    if (pEl) setMyPickleId(pEl.value);
+    /* 🆔 피클 ID 입력은 2026-12-01 전부 제거했다 — 이름과 캐릭터만 저장한다. */
     /* 검색기 회의실 가상투자 기록(ckq.hq.invest.v1)의 이름도 같이 바꿔 준다.
        안 바꾸면 이름을 바꾼 순간 내 보유 주식 평가액이 0 이 되어 총순자산이 폭락한다(P0-9). */
     try {
@@ -1042,15 +1050,13 @@ function qstRoomReady() {
       if (!hadName) localStorage.setItem('ckq.first.welcome', (function () { try { return quizToday(); } catch (e) { return '1'; } })());
     } catch (e) {}
     try { window.__nameGate = false; } catch (e) {}
-    hqToast('🪪 이름을 ' + nm + ' 님으로 설정했습니다' + (myPickleId() ? ' · 🆔 ' + myPickleId() : '') + ' — 새로고침합니다', 'ok');
+    hqToast('🪪 이름을 ' + nm + ' 님으로 설정했습니다 — 새로고침합니다', 'ok');
     setTimeout(function () { try { location.reload(); } catch (e) {} }, 700);
   }
   /* ✕ 로 배너를 닫은 게스트 — 게스트N 번호를 그대로 정식 이름으로 쓴다(일급 $25/일 정상 지급) */
   function guestStay() {
     var self = guestSelf();
     var nm = (self && guestNo(self.name)) ? self.name : (isGuestName(MY_NAME) ? MY_NAME : nextGuestName());
-    var pEl = document.getElementById('nameBannerPid');
-    if (pEl) setMyPickleId(pEl.value);
     try { localStorage.setItem('ckq.my.name', nm); localStorage.removeItem('ckq.my.name.skip'); } catch (e) {}
     guestSelfSave({ name: nm, provisional: false, at: new Date().toISOString(), named: false });
     MY_NAME = nm;
@@ -1058,7 +1064,7 @@ function qstRoomReady() {
     try { SHOP.name = nm; shopSave(); } catch (e) {}
     var nb = document.getElementById('nameBanner');
     if (nb) nb.classList.remove('on');
-    hqToast('🪪 ' + nm + '(으)로 입장했습니다 — 게스트룸에서 이름·🆔 피클 ID를 바꿀 수 있어요', 'ok');
+    hqToast('🪪 ' + nm + '(으)로 입장했습니다 — 게스트룸에서 이름·캐릭터를 바꿀 수 있어요', 'ok');
     try { logVisit('입장하기'); } catch (e) {}
     try { lbPush(true); } catch (e) {}
     try { paintGrRoom(); } catch (e) {}
@@ -1129,9 +1135,13 @@ function qstRoomReady() {
       if (!chairish) { try { chairish = localStorage.getItem('ckq.adm.known') === '1'; } catch (e3) {} }
       var el = document.getElementById('input');
       if (el) {
+        /* 📱 2026-12-01 — 폭 900px 이하는 한 줄짜리 안내로 줄인다(두 줄 placeholder 가 입력창 아래로 잘리던 문제).
+           PC 는 Enter/Shift+Enter 안내까지 그대로 보여 준다. */
+        var narrow = false;
+        try { narrow = (window.innerWidth || 0) <= 900; } catch (e4) { narrow = false; }
         el.placeholder = chairish
-          ? '회장님, 대회의실에 한마디 남겨보세요 (Enter 전송 · Shift+Enter 줄바꿈)'
-          : hqHonorName() + ', 한마디 남겨보세요 (Enter 전송 · Shift+Enter 줄바꿈)';
+          ? (narrow ? '회장님, 한마디 남겨보세요' : '회장님, 대회의실에 한마디 남겨보세요 (Enter 전송 · Shift+Enter 줄바꿈)')
+          : hqHonorName() + (narrow ? ', 한마디 남겨보세요' : ', 대회의실에 한마디 남겨보세요 (Enter 전송 · Shift+Enter 줄바꿈)');
       }
       var hint = document.querySelector('.composer .hint span');
       if (hint) {
@@ -1315,7 +1325,7 @@ try {
   } catch (e) {}
   HQ_ROOMS = { guest: 'grModal', shop: 'shopModal', bank: 'bankModal', admin: 'admModal', sec: 'secModal', adv: 'advModal', motors: 'motorsModal', garage: 'garageModal',
     visit: 'visitModal', hall: 'hallModal' };
-  HQ_HIST = { armed: false, popping: false };
+  HQ_HIST = { armed: false, popping: false, switching: false };
 window.addEventListener('popstate', function () {
     if (!HQ_HIST.armed) return;
     HQ_HIST.armed = false;

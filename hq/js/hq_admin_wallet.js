@@ -461,6 +461,7 @@
      · 잔액 수정 권한은 관리자 UI 에만 있고, 여기서는 읽기/내 행 쓰기만 한다. */
     var LB_TABLE;
     var RACE_MARK;      /* ② 대회 초기화 표식 — 이 표식이 있으면 3개월 시드 행을 되살리지 않는다 */
+    var RACE_ROW;       /* 🏁 표식 전용 행 이름 — 순위·참가자·방문 목록에서는 통째로 숨긴다(2026-12-01 #33769) */
     var LB;
   /* ══ 🛡️ 회장(name '박지훈' · '박지훈 회장') 행은 hq_wallets 에 **절대** 올리지 않는다 ══
      2026-11-30 회장님 지시 — lbPush·시뮬 반영·관리자 잔액 수정·대회 결과 등 서버 업로드 경로가
@@ -498,6 +499,20 @@
       look: s.look || '', furniture: (s.furn || []).join('|'), crew_names: (s.staff || []).join('|'),
       note: s.note || '', crew_stats: s.crew_stats || {} };
   }
+  /* 🏁 2026-12-01 #33769 — 대회 초기화/대회 시작 표식을 서버에 한 행으로 남긴다.
+     이 행이 없으면 순위표를 비운 직후 lbMergeStaff 가 AI 시드 6명을 다시 채워
+     '등록된 참가자 전체'에 수석 고문·초코가 그대로 남는다(회장님 제보 IMG_3361).
+     행 이름은 RACE_ROW('__race__') 이고 lbNormalizeRows 가 목록에서 숨긴다. */
+  function lgRaceMarkPost(note) {
+    if (typeof SB_URL === 'undefined' || typeof fetch !== 'function') return Promise.resolve(false);
+    return fetch(SB_URL + '/rest/v1/' + LB_TABLE + '?on_conflict=name', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY,
+                 Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify([{ name: RACE_ROW, balance: 0, pnl: 0, outfits_count: 0, staff_count: 0,
+        company: '', office: 'default', look: '', note: String(note || RACE_MARK), updated_at: new Date().toISOString() }])
+    }).then(function (r) { return !!r && r.ok; }).catch(function () { return false; });
+  }
   function lbHasRaceMark(rows) {
     /* 🏁 2026-11-30 — 대회 시작도 표식이다. 새 시즌을 열었는데 고르지 않은 AI 임직원을
        3개월 시뮬 값으로 순위표에 되살리면 '선택한 참가자만' 규칙이 깨지므로 둘 다 본다. */
@@ -510,7 +525,7 @@
   }
   function lbMergeStaff(rows) {
     var have = {}, out = (rows || []).slice();
-    if (lbHasRaceMark(out)) return out;     /* ② 대회 초기화 뒤에는 시드 6행을 자동으로 되살리지 않는다 */
+    if (LB.raceMark || lbHasRaceMark(out)) return out;     /* ② 대회 초기화·대회 시작 뒤에는 시드 6행을 자동으로 되살리지 않는다 */
     out.forEach(function (r) { have[String(r.name)] = 1; });
     HQ_STAFF.forEach(function (s) { if (!have[s.name]) out.push(hqStaffRow(s)); });
     out.sort(function (a, b) { return hqNum(b.balance) - hqNum(a.balance); });
@@ -606,9 +621,13 @@
      · 접속할 때 한 번만 확인한다. 서버가 막아도 화면 표기는 normName 이 '박지훈'으로 맞춘다. */
   function lbNormalizeRows(rows) {
     var out = [], at = {};
+    LB.raceMark = false;
     (rows || []).forEach(function (r) {
       if (!r) return;
       var nm = normName(r.name);
+      /* 🏁 2026-12-01 #33769 — 표식 전용 행은 목록에서 숨기고 '표식이 있다'만 기억한다.
+         서버에 한 행을 남겨야 새 브라우저·새로고침에서도 AI 시드 6명을 되살리지 않는다. */
+      if (nm === RACE_ROW) { LB.raceMark = true; return; }
       var c = {}; for (var k in r) c[k] = r[k];
       c.name = nm;
       var hit = at[nm];
@@ -704,9 +723,12 @@
             LB.at = Date.now();
             try { resolveGuestName(); } catch (e) {}
             lbPaint();
+            /* 🏁 2026-12-01 #33769 — 관리자 창의 '등록된 참가자 전체'도 같은 목록으로 다시 그린다.
+               (대회 초기화 직후 예전 6명이 남아 보이던 원인) */
+            try { paintAdmWallets(); } catch (e) {}
             try { poachConsume(rows); } catch (e) {}
-          } else { lbSetRows(lbMergeStaff([])); lbPaint(); }
-        }).catch(function () { LB.busy = false; lbSetRows(lbMergeStaff([])); lbPaint(); });
+          } else { lbSetRows(lbMergeStaff([])); lbPaint(); try { paintAdmWallets(); } catch (e) {} }
+        }).catch(function () { LB.busy = false; lbSetRows(lbMergeStaff([])); lbPaint(); try { paintAdmWallets(); } catch (e) {} });
     } catch (e) { LB.busy = false; }
   }
   function lbPaint() {
@@ -779,14 +801,23 @@ document.addEventListener('click', function (e) {
     var t = e.target.closest('[data-adm-mode]');
     if (!t) return;
     e.preventDefault(); e.stopPropagation();
-    if (adminMode()) { setAdminMode(false); return; }              /* ON → OFF (즉시 잠금) */
     if (typeof curSlot === 'function' && curSlot() !== 'main') {
       hqToast('🎭 보조 캐릭터는 관리자 모드가 열리지 않습니다 — 👑 메인 캐릭터로 복귀하세요', 'warn');
       return;
     }
-    /* ⑦ OFF → ON 은 언제나 PIN 4자리 확인부터 (이미 인증했어도 매번) */
+    /* 👑 2026-12-01 회장님 확정(#33534 · #33559) — 상단 👑 은 **관리자 창을 여는 버튼 하나**.
+       · 이미 인증된 회장 기기(adm-known, PIN 통과 이력)는 **PIN 을 다시 묻지 않고** 즉시 관리자 모드 ON + 창 열기.
+       · PIN(7301)은 아직 인증되지 않은 새 기기에서 로고 2연속 클릭으로 1회만 요구한다. */
+    var known = false;
+    try { known = !!admKnownDevice(); } catch (e2) { known = false; }
+    if (adminMode() || known) {
+      if (!adminMode()) setAdminMode(true);
+      if (typeof openRoom === 'function') openRoom('admin');
+      return;
+    }
     if (typeof openPinModal === 'function') {
-      openPinModal(function () { setAdminMode(true); }, '👑 관리자 모드 인증 (PIN 4자리)');
+      openPinModal(function () { setAdminMode(true); if (typeof openRoom === 'function') openRoom('admin'); },
+        '👑 관리자 인증 (PIN 4자리)');
     }
   });
 (function logoSecret() {
@@ -806,9 +837,17 @@ document.addEventListener('click', function (e) {
       last = now; taps++;
       if (taps < 2) return;
       taps = 0;
-      if (adminMode()) { hqToast('👑 관리자 모드가 이미 ON 입니다', 'ok'); return; }
       if (typeof curSlot === 'function' && curSlot() !== 'main') {
         hqToast('🎭 보조 캐릭터는 관리자 모드가 열리지 않습니다 — 👑 메인 캐릭터로 복귀하세요', 'warn');
+        return;
+      }
+      /* 이미 인증된 회장 기기는 PIN 을 다시 묻지 않는다(#33534) — 곧바로 관리자 창 */
+      var known = false;
+      try { known = !!admKnownDevice(); } catch (e3) { known = false; }
+      if (adminMode() || known) {
+        if (!adminMode()) setAdminMode(true);
+        else hqToast('👑 관리자 모드가 이미 ON 입니다', 'ok');
+        if (typeof openRoom === 'function') openRoom('admin');
         return;
       }
       if (typeof openPinModal === 'function') {
@@ -925,6 +964,28 @@ document.addEventListener('click', function (e) {
       }
       return;
     }
+    /* 🧪 테스트 도구 — 💰 테스트 자금 +$1,000,000 · 🔓 올오픈 무료 테스트 ON/OFF (#33559 · #33686) */
+    var tmoney = e.target.closest('[data-test-money]');
+    if (tmoney) {
+      e.preventDefault();
+      if (!shopIsAdmin()) { hqToast('👑 관리자 모드에서만 테스트 자금을 넣을 수 있습니다', 'warn'); return; }
+      SHOP.bonus = Math.round((hqNum(SHOP.bonus) + 1000000) * 100) / 100;
+      shopSave();
+      try { paintShop(); } catch (e1) {}
+      try { paintAdminDash(); } catch (e2) {}
+      hqToast('💰 테스트 자금 +$1,000,000 — 현재 잔액 ' + hqUSD(shopBalance()) + ' (이 기기 로컬)', 'ok');
+      return;
+    }
+    var allopen = e.target.closest('[data-allopen]');
+    if (allopen) {
+      e.preventDefault();
+      var canTgl = false;
+      try { canTgl = adminMode() || admKnownDevice(); } catch (e3) { canTgl = false; }
+      if (!canTgl) { hqToast('👑 회장(개발자) 기기에서만 쓸 수 있습니다', 'warn'); return; }
+      setAdminMode(!adminMode());
+      try { paintAdminDash(); } catch (e4) {}
+      return;
+    }
     var bon = e.target.closest('[data-wbonus]');
     if (bon) {
       if (!shopIsAdmin()) return;
@@ -975,6 +1036,7 @@ window.addEventListener('storage', function (e) {
   });
   LB_TABLE = 'hq_wallets';
   RACE_MARK = '[대회 초기화]';
+  RACE_ROW = '__race__';
   LB = { rows: [], allRows: [], busy: false, at: 0, pushedAt: 0, fails: 0, ready: false, readyDone: false, waiters: [] };
 (function () {
     if (typeof window === 'undefined' || typeof window.fetch !== 'function' || window.__ckqLbChairGuard) return;

@@ -1740,6 +1740,15 @@
     var o = ck4Obj('poachOut');
     o.log = ck4Arr(o, 'log').concat([{ d: ck4Today(), to: victim, nm: crewNm }]).slice(-10);
     shopSave();
+    /* ✉️ 2026-12-01 — 스카우트 당한 대표의 메일함에도 통보(그 사람이 접속하면 즉시 도착) */
+    try {
+      if (typeof mailSendTo === 'function') {
+        mailSendTo(victim, '🤝 내 팀원 스카우트 제의',
+          lbName() + ' 님이 ' + crewNm + ' 님을 스카우트 제의했습니다.\n'
+          + '받아들이면 이적료가 정산되고 팀에서 빠집니다. 충성도·핵심 팀원 락을 확인해 대응하세요.',
+          { kind: 'none' });
+      }
+    } catch (e) {}
   }
   function poachConsume(rows) {
     if (!Array.isArray(rows)) return;
@@ -1757,7 +1766,7 @@
       o.log.push(e); fresh++;
     });
     o.log = o.log.slice(-10);
-    if (fresh) {
+      if (fresh) {
       shopSave();
       var last = o.log[o.log.length - 1];
       setTimeout(function () {
@@ -1765,6 +1774,15 @@
           hqToast('🤝 이적 통보 — ' + last.by + ' 님이 ' + (last.nm || '내 팀원') + ' 님을 스카우트했습니다' + (mySec() ? ' · 비서가 확인했습니다' : ''), 'warn');
         } catch (e) {}
       }, 3200);
+      /* ✉️ 2026-12-01 — 대표가 알아야 할 이적 통보는 메일함에도 남긴다 */
+      try {
+        if (typeof mailNotify === 'function') {
+          mailNotify('🤝 ' + (last.nm || '내 팀원') + ' 스카우트 통보',
+            (last.by || '다른 회사') + ' 님이 ' + (last.d || '') + ' 에 내 팀원 ' + (last.nm || '') + ' 님을 스카우트했습니다.\n'
+            + '지금은 1단계(명예 손실 · 팀 유지)이고, 보상은 🧡 핵심 팀원 락 보험으로 지급됩니다.\n'
+            + '비서실에서 충성도와 이적료를 확인해 대응하세요.', { from: '경영지원실 · 인사' });
+        }
+      } catch (e) {}
       try { paintOfficeTeam(); } catch (e) {}
     }
   }

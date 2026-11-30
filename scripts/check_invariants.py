@@ -371,8 +371,8 @@ def main():
           and 'src="js/hq_data.js' in read(hqp) and 'src="js/hq_boot.js' in read(hqp)
           and '<style>' not in read(hqp),
           '6.9MB 단일 파일을 CSS·JS 모듈로 나눴다 — index.html 에 <style> 이 남아 있으면 안 된다')
-    check('🧩 JS 모듈 17개 + 부트 1개', len(re.findall(r'<script src="js/hq_[a-z0-9_]+\.js', read(hqp))) == 21,
-          '기능 모듈 17 · 부팅/스냅샷 3 · hq_boot 1')
+    check('🧩 JS 모듈 18개 + 부트 1개', len(re.findall(r'<script src="js/hq_[a-z0-9_]+\.js', read(hqp))) == 22,
+          '기능 모듈 18(✉️ hq_mail 포함) · 부팅/스냅샷 3 · hq_boot 1')
     check('🧩 부트 큐 = 마지막 실행', 'hq_boot.js' in read(hqp).split('hq_meetroom.js')[-1]
           and 'window.__HQ_BOOT' in hqs,
           '모든 모듈의 선언이 준비된 뒤 실행문이 원래 순서대로 돌아야 한다')
@@ -408,6 +408,72 @@ def main():
           '#33137·#33149 — 구매는 보관함으로, 사용하기는 대상 선택 모달(추가 비용 0원)')
     check('📦 보관함 = 상점·게스트룸 두 곳에 표시', read(hqp).count('data-bookbag') >= 2,
           '상점 경험치 책 영역 + 게스트룸 교본·서적 영역')
+
+    # ---------- 15. 2026-12-01 ✉️ 메일함 · 🆔 제거 · 🔐 로그 필터 · 관리자 UI 정리 ----------
+    html_hq = read(hqp)
+    check('✉️ 인게임 메일함 = 모듈·상단 ✉️ 메일·빨간 배지',
+          'src="js/hq_mail.js' in html_hq and 'css/hq_mail.css' in html_hq
+          and html_hq.count('data-hq-mail') >= 2 and 'data-mail-badge' in html_hq
+          and "var MAIL_ROOM = '__mail__';" in hqs and 'function mailClaim(mid)' in hqs,
+          '상단 바 ✉️ 메일(모바일·PC) + 미수령 숫자 배지 + 전용 방(__mail__)')
+    check('✉️ 선물 수령 = 지갑(SHOP.earn) · 서적(SHOP.bookBag) · 아이템(ck5)',
+          "if (g.kind === 'cash')" in hqs and 'SHOP.earn = Math.round((hqNum(SHOP.earn) + amt)' in hqs
+          and 'bagAdd(k, 1)' in hqs and 'ck5Set(cat).own[key] = 1' in hqs,
+          '현금·서적·아이템 세 갈래가 각자의 보관처로 들어가야 한다')
+    check('✉️ 관리자 메일 발송 = 전체/특정 + 제목·본문·선물',
+          'id="mailScope"' in html_hq and 'id="mailToName"' in html_hq and 'id="mailTitleIn"' in html_hq
+          and 'id="mailBodyIn"' in html_hq and 'id="mailGiftKind"' in html_hq and 'data-mail-send="1"' in html_hq
+          and 'function mailSend()' in hqs,
+          '👑 관리자 창 안 ✉️ 메일 발송 섹션')
+    check('✉️ 자동 알림 = 스카우트 · 지분/M&A · 시즌 정산',
+          hqs.count('mailNotify(') >= 3 and hqs.count('mailSendTo(') >= 3,
+          'poachConsume·ck6Buy·champAward 가 메일함으로 통보')
+    check('🆔 피클 ID 입력·표시 전부 제거',
+          'nameBannerPid' not in html_hq and 'nameBannerPid' not in hqs
+          and 'data-gr="pid"' not in html_hq and 'myPickleId' not in hqs
+          and 'ckq.my.pickleId' not in hqs,
+          '입장은 이름 + 캐릭터만 — 입력칸·게스트룸 표시·URL ?pid= 모두 없음')
+    check('🔐 접속 로그 = 회장·자동검수(Linux/Headless/webdriver) 제외',
+          'function visitorHidden(name, dev)' in hqs and 'if (visitorHidden(name, dt.dev)) return;' in hqs
+          and '/headless/i.test(d)' in hqs and 'navigator.webdriver' in hqs,
+          '기록·실시간 목록·최근 기록 세 곳에서 진짜 게스트만 남긴다')
+    check('👑 상단 관리자 버튼 1개 + adm-known PIN 생략',
+          'admWinHead' not in html_hq and 'mbarAdm' not in html_hq and 'data-adm-win="1"' not in html_hq
+          and 'if (adminMode() || known) {' in hqs and "known = !!admKnownDevice();" in hqs,
+          '#33534·#33559 — 상단 👑 하나가 PIN 없이 관리자 창을 연다')
+    check('🧪 관리자 창 테스트 도구 = 현재 잔액 · +$1,000,000 · 올오픈 · 초기화($10,000)',
+          'data-test-balance' in html_hq and 'data-test-money="1"' in html_hq
+          and 'data-allopen="1"' in html_hq and 'data-dev-reset="1"' in html_hq
+          and 'hqNum(SHOP.bonus) + 1000000' in hqs and '($10,000)' in html_hq,
+          '#33559·#33641·#33686 — 누를 때마다 현재 테스트 잔액이 바로 바뀐다')
+    check('🏛️ 참석 인원 = 7명(회장 1 + 임원 6) + 게스트',
+          'HQ_STAFF_N = 7;' in hqs and '사진 속 임직원 10명' not in hqs,
+          '#33672 — 10명으로 굳어 있으면 참석 10/11명으로 보인다')
+    check('🗣️ 지금 발언 = 사진·이름·글이 함께 스크롤(최근 10건)',
+          'id="bsFeed"' in html_hq and 'function bsFeedPush(k, m)' in hqs
+          and 'slice(-10)' in hqs and '.bs-feed{flex:1 1 auto' in hqs
+          and 'host.scrollTop = host.scrollHeight' in hqs,
+          '#33932·#33937·#33940 — 배지 머리만 고정, [사진+이름+직책+본문] 세트가 함께 넘어간다')
+    check('🗣️ 지금 발언 = 390px에서 5~6줄 + 아바타 36px',
+          '.room.is3d .bstage .bs-now{max-height:208px' in hqs
+          and '.bs-it .av{width:36px; height:36px' in hqs,
+          '#33706 — 3줄 잘림 → 6줄, 얼굴 아바타 확대')
+    check('⌨️ 입력창 안내문 = 모바일 한 줄(둘째 줄 잘림 없음)',
+          'narrow ? \'회장님, 한마디 남겨보세요\'' in hqs
+          and '#input::placeholder{white-space:nowrap' in hqs,
+          'paintComposerHint 가 폭에 맞춰 짧은 문구를 쓴다')
+    check('👑 상석 실루엣 = 모바일 34% 축소 제거(전 6방)',
+          'scale:.34' not in hqs and '.seat.boss .pod.pod-chair .cfig{scale:.62' in hqs,
+          '#33477 — 옛 .bsil 축소값이 boss-seated.webp 까지 줄이고 있었다')
+    check('🧊 게스트 홀로그램 = 디자이너 명패 라인 · 잘리지 않음',
+          'designer: [79.67, 78.10' in hqs and '{ x: 41.6, feet: 79.0 }' in hqs,
+          '#33736·#33742 — 명패 아랫변을 디자이너 명패와 나란히')
+    check('🏆 명예의 전당 = 창 전환 중 history.back 금지',
+          'HQ_HIST.switching' in hqs and 'data-room-open="hall"' in html_hq,
+          '#33847 — 다른 창을 닫는 순간 back() 이 걸려 방금 연 창까지 닫히던 문제')
+    check('🏁 대회 초기화 = AI 시드 6명 자동 부활 차단(표식 행)',
+          "RACE_ROW = '__race__';" in hqs and 'LB.raceMark' in hqs and 'function lgRaceMarkPost(note)' in hqs,
+          '#33769 — 순위표를 비운 뒤 마커 행이 없으면 lbMergeStaff 가 시드 6명을 되살린다')
 
     if not quiet:
         for n, d in PASS:

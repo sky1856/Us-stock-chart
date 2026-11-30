@@ -93,9 +93,7 @@
 #nameBanner b.nb-title{font-size:13px; line-height:1.35; display:block}
 #nameBanner .nb-sub{font-size:10px; color:#8FA6C0; line-height:1.35}
 #nameBanner .nb-h2{display:flex; align-items:center; justify-content:space-between; gap:8px}
-/* 🆔 피클 ID — 입장 창에서는 입력칸 대신 안내 한 줄(입장 후 게스트룸에서 연동) */
-#nameBanner .nb-pid-note{display:flex; align-items:center; gap:5px; font-size:10px; color:#9FC2DC;
-  background:rgba(99,200,255,.07); border:1px solid rgba(146,190,255,.24); border-radius:8px; padding:6px 8px; line-height:1.35}
+
 /* 🚻 성별 토글 — 6장 그리드를 3장으로 줄이기 위한 1단 선택 */
 .nb-sex{display:inline-flex; gap:3px; padding:2px; border-radius:999px; background:rgba(6,14,26,.82); border:1px solid rgba(146,190,255,.26)}
 .nb-sex button{font:inherit; font-size:10.5px; font-weight:800; color:#8DA6C2; background:none; border:0; border-radius:999px; padding:3px 12px; cursor:pointer}
