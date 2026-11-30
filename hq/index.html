@@ -6553,6 +6553,30 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   function accChipsHTML(list, opt) {
     return (list || []).map(function (k) { return accChipHTML({ acc: k }, opt); }).join('');
   }
+  /* ── 👑 실사 액세서리 **직접 착용** (2026-11-30 회장님 지시 "실사 왕관을 직접쓰고 있어야지") ─────────
+     누끼(투명 배경) 실사 제품컷 hq/assets/items/a_*-wear.webp 7종을 전신 사진의 머리에 얹는다.
+     좌표는 전신 실사(남 300×981 · 여 300×1113)의 알파 채널로 머리 픽셀을 재서 잡았고,
+     [가로 %] = 제품 폭(사진 가로 대비), [cx %] = 머리 중심, [base %] = 제품 **아랫변이 닿는 높이**.
+     착용 위치는 `transform: translate(-50%,-100%)` 로 잡아 액세서리마다 종횡비가 달라도
+     아랫변만 머리에 고정된다(사진 비율이 달라도 안 틀어짐). */
+  var WEAR_POS = {
+    m: { crown: [30, 50.7, 2.6], tiara: [34, 50.7, 7.37], glasses: [34, 50.7, 12.38],
+         goldrim: [35, 50.7, 12.61], sun: [37, 50.7, 12.67], aviator: [37, 50.7, 12.99],
+         headset: [34, 65.0, 9.58] },
+    f: { crown: [30, 48.0, 1.85], tiara: [33, 48.0, 7.14], glasses: [32, 48.0, 11.68],
+         goldrim: [33, 48.0, 11.87], sun: [35, 48.0, 11.93], aviator: [35, 48.0, 12.21],
+         headset: [33, 62.0, 8.52] }
+  };
+  /* 전신 사진 위에 얹는 실사 액세서리 한 장. g={acc,sex,...} — 없으면 빈 문자열 */
+  function accWearHTML(g) {
+    var k = String((g && g.acc) || 'none');
+    if (!ACC_PHOTO[k]) return '';
+    var sx = (g && (g.sex === 'f' || g.img === 'guestF')) ? 'f' : 'm';
+    var p = (WEAR_POS[sx] || WEAR_POS.m)[k];
+    if (!p) return '';
+    return '<img class="hs-wear wear-' + k + '" src="assets/items/' + ACC_PHOTO[k] + '-wear.webp" alt="" aria-hidden="true"'
+      + ' style="width:' + p[0] + '%;left:' + p[1] + '%;top:' + p[2] + '%" decoding="async">';
+  }
   function holoBodyHTML(g, opt) {
     opt = opt || {};
     var key = fullBodyKey(g);
@@ -6566,11 +6590,10 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
       + '<img class="hs-bg" src="' + bg + '" alt="" aria-hidden="true">'
       + '<span class="hs-glow" aria-hidden="true"></span>'
       + '<span class="hs-figure">'
-      + (src ? '<img class="hs-body" src="' + src + '" alt="' + escAttr(opt.alt || '전신 홀로그램 아바타') + '">' : '')
+      + (src ? '<span class="wear-box"><img class="hs-body" src="' + src + '" alt="' + escAttr(opt.alt || '전신 홀로그램 아바타') + '">' + accWearHTML(g) + '</span>' : '')
       + '</span>'
       + '<span class="hs-tag">' + esc(opt.tag || 'HOLO STAGE · GUEST LOUNGE') + '</span>'
       + '<span class="hs-plate">ChoKo QUANT</span>'
-      + accChipHTML(g, { cls: 'hs-accchip' })
       + '</div>';
   }
   /* (2026-11-29) 의상·액세서리 분리로 LOOK_ACC/LOOK_OF_ACC 결합표는 폐기 —
@@ -6583,8 +6606,8 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     var src = ASSETS[fullBodyKey(g)] || '';
     if (!src) return '';
     return '<span class="' + (opt.cls || 'holo-fig') + '">'
-      + '<img class="' + (opt.imgCls || 'hs-body') + '" src="' + src + '" alt="' + escAttr(opt.alt || '전신 아바타') + '">'
-      + '</span>';
+      + '<span class="wear-box"><img class="' + (opt.imgCls || 'hs-body') + '" src="' + src + '" alt="' + escAttr(opt.alt || '전신 아바타') + '">'
+      + accWearHTML(g) + '</span></span>';
   }
   /* ── 🧍🧍 내 캐릭터 동반 배치 (2026-11-30 회장님 지시 "같이 세우자") ─────────────
      💼 비서실 · 🎯 전략실 · 🏢 내 회의실에서 **대표(내 캐릭터) 전신**을 상대(비서·고문·
@@ -6611,18 +6634,17 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     o = o || {};
     if (!o.src) return '';
     return '<span class="ct-figwrap"><span class="ct-fig">'
-      + '<img class="ct-body" src="' + o.src + '" alt="' + escAttr(o.alt || '전신') + '"'
+      + '<span class="wear-box"><img class="ct-body" src="' + o.src + '" alt="' + escAttr(o.alt || '전신') + '"'
       + (o.zoom ? ' data-ck5zoom="' + escAttr(o.zoom) + '"' : '')
       + (o.mezoom ? ' data-mezoom="' + escAttr(o.mezoom) + '" role="button" tabindex="0" title="내 캐릭터 전신 크게 보기"' : '')
-      + '>' + '</span></span>';
+      + '>' + accWearHTML(o.acc) + '</span></span></span>';
   }
-  /* 이름표 아래 한 줄 — 지금 착용한 액세서리를 실사 제품 컷 칩으로 (사진 위 2D 오버레이 대신) */
+  /* 이름표 — 착용 액세서리는 2026-11-30부터 **머리에 직접 쓰고 있어** 이름표 아래 실사 칩은 뺐다(중복 제거) */
   function ctSlotHTML(o) {
     o = o || {};
     return '<div class="ct-slot' + (o.me ? ' me' : '') + (o.extra ? ' ' + o.extra : '') + '">'
       + ctFigHTML(o)
       + (o.nm ? '<span class="ct-plate"><b>' + esc(o.nm) + '</b><i>' + esc(o.role || '') + '</i></span>' : '')
-      + accChipHTML(o.acc, { cls: 'ct-accchip' })
       + '</div>';
   }
   /* 왼쪽 칸 = 나 — 지금 착장 그대로 */
@@ -18505,7 +18527,9 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     }
     if (advSel >= list.length) advSel = 0;
     var figs = list.map(function (a, i) {
-      return '<button type="button" class="adv-fig' + (i === advSel ? ' on' : '') + '" data-adv-fig="' + i + '" style="left:' + advSeat(i) + '%"'
+      /* 🧍 2026-11-30 회장님 지시 "캐릭터 끼리는 안겹치게" — 좌표(left%)로 겹쳐 세우지 않고
+         무대 오른쪽을 고문 수만큼 **균등한 flex 칸**으로 나눠 한 칸에 한 명씩 세운다(칸이 겹치지 않으니 인물도 안 겹친다). */
+      return '<button type="button" class="adv-fig' + (i === advSel ? ' on' : '') + '" data-adv-fig="' + i + '"'
         + ' title="' + esc(a.nm + ' · ' + a.role) + '" aria-label="' + esc(a.nm + ' · ' + a.role + ' 선택') + '">'
         + '<img alt="' + esc(a.nm) + '" src="' + advFull(a.id) + '"></button>';
     }).join('');
@@ -20620,7 +20644,7 @@ try {
     }).join('');
     return '<div class="mestat-top">'
       + '<div class="mestat-fig"' + (src ? ' data-mezoom="mestat" role="button" tabindex="0" title="내 캐릭터 전신 크게 보기"' : '') + '>'
-      + (src ? '<img src="' + src + '" alt="' + escAttr(meTitle() + ' 전신') + '">' : '')
+      + (src ? '<span class="wear-box"><img src="' + src + '" alt="' + escAttr(meTitle() + ' 전신') + '">' + accWearHTML(g) + '</span>' : '')
       + '</div>'
       + '<div class="mestat-b">'
       + '<div class="mestat-h"><b>' + esc(lbName()) + '</b><span class="tier">' + esc(myRank()) + '</span>'
@@ -23923,14 +23947,13 @@ try {
     box.hidden = false;
     if (nmEl) {
       nmEl.hidden = false;
-      if (sig !== MEET_LEAD_SIG) nmEl.innerHTML = '<b>' + esc(lbName()) + '</b><i>' + esc(meTitle()) + '</i>'
-        + accChipHTML(g, { cls: 'ms-accchip', noLabel: true });
+      if (sig !== MEET_LEAD_SIG) nmEl.innerHTML = '<b>' + esc(lbName()) + '</b><i>' + esc(meTitle()) + '</i>';
     }
     if (sig === MEET_LEAD_SIG) return;
     MEET_LEAD_SIG = sig;
     box.innerHTML = '<div class="ms-figwrap"><span class="ms-fighalo" aria-hidden="true"></span>'
       + '<span class="ms-figpool" aria-hidden="true"></span><span class="ms-figshadow" aria-hidden="true"></span>'
-      + '<span class="ms-leadfig"><img class="ms-fig" id="msLeadFig" src="' + src + '" alt="' + escAttr(lbName() + ' 전신') + '">'
+      + '<span class="ms-leadfig"><span class="wear-box"><img class="ms-fig" id="msLeadFig" src="' + src + '" alt="' + escAttr(lbName() + ' 전신') + '">' + accWearHTML(g) + '</span>'
       + '</span></div>';
   }
   function paintMeetFigure() {
@@ -25636,6 +25659,17 @@ try {
 .ct-fig{position:relative;display:flex;align-items:flex-end;justify-content:center;height:100%;max-width:100%}
 .ct-fig img.ct-body{height:100%;width:auto;max-width:100%;max-height:100%;object-fit:contain;object-position:50% 100%;display:block;
   filter:drop-shadow(0 8px 16px rgba(0,0,0,.55))}
+/* 👑 실사 액세서리 직접 착용 — 전신 사진 박스와 똑같이 생기는 .wear-box 안에서 %좌표로 얹는다.
+   아랫변(translate -100%)을 머리에 고정하므로 제품컷 종횡비가 달라도 들뜨지 않는다. */
+.wear-box{position:relative;display:inline-flex;align-items:flex-end;justify-content:center;height:100%;max-width:100%;line-height:0}
+.hs-wear{position:absolute;height:auto!important;max-height:none!important;z-index:6;pointer-events:none;user-select:none;
+  transform:translate(-50%,-100%);
+  filter:drop-shadow(0 2px 3px rgba(0,0,0,.55)) drop-shadow(0 0 6px rgba(0,0,0,.3))}
+/* 왕관·티아라는 머리 위로 솓아오르므로 사진 칸 위에 7% 여유를 둔다(전신 사진은 그만큼 작아짐) */
+.ct-fig .wear-box{height:93%}
+.mestat-fig .wear-box{height:88%}
+.ms-lead .wear-box{height:88%}
+.vst-hero{height:92%}
 .ct-slot.me .ct-fig img.ct-body{filter:drop-shadow(0 8px 16px rgba(0,0,0,.55)) drop-shadow(0 0 10px rgba(255,217,138,.32))}
 .ct-fig .hs-acc{position:absolute;left:50%;transform:translateX(-50%);height:auto;z-index:4;pointer-events:none;
   filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
@@ -25676,7 +25710,7 @@ try {
 /* 🖼️ 2026-11-29 12차 — 스테이지가 pointer-events:none 이라 비서 전신 사진이 **클릭을 아예 받지 못했다**
    ('사진을 눌러도 전신 팝업이 안 나온다'의 진짜 원인 중 하나). 사진 자체만 클릭을 받게 뺘준다. */
 .secroom-stage img[data-ck5zoom]{pointer-events:auto;cursor:zoom-in}
-.secroom-stage img{max-height:100%;max-width:74%;object-fit:contain;filter:drop-shadow(0 8px 18px rgba(0,0,0,.5))}
+.secroom-stage > img{max-height:100%;max-width:74%;object-fit:contain;filter:drop-shadow(0 8px 18px rgba(0,0,0,.5))}
 /* 🖼️ 2026-11-30 15차 — 스테이지 하단 분리
    배경 실사 위에는 인물(·차량)만 세우고, 이름·등급 배지·설명란은 배경 밖
    바로 아래 별도 칸으로 내린다(전략실·비서실·VIP 라운지·모터스·회사 방문 공통). */
@@ -25713,10 +25747,18 @@ try {
 /* 전략실 */
 .advroom-bg{position:relative;border-radius:14px;overflow:hidden;background-size:cover;background-position:center 45%;min-height:250px;border:1px solid rgba(190,170,255,.28)}
 /* 전략실 무대 — 왼쪽 나 + 오른쪽 고문들(선택 가능한 버튼) — 2026-11-30 동반 배치 */
-.adv-stage{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:space-between;gap:4px;padding:6px 8px 0}
-.adv-stage-side{position:relative;flex:1 1 auto;min-width:0;height:100%}
-.adv-fig{position:absolute;bottom:0;transform:translateX(-50%);height:92%;max-width:40%;cursor:pointer;border:none;background:none;padding:0}
-.adv-fig img{height:100%;max-width:100%;object-fit:contain;filter:drop-shadow(0 8px 16px rgba(0,0,0,.55))}
+.adv-stage{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:space-between;gap:6px;padding:6px 8px 0}
+/* 🧍 2026-11-30 — 캐릭터끼리 겹침 0. 왼쪽 대표 칸(34%) + 오른쪽 고문 구역(나머지)을 나눠 갖고,
+   고문 구역은 고문 수만큼 **균등한 flex 칸**으로 쪼갠다. 인물은 자기 칸 안에서만 그려지므로
+   390px 에서도 어깨·팔이 옆 사람 칸을 침범하지 않는다(절대좌표 left%·translateX 방식 폐기). */
+.adv-stage-side{position:relative;flex:1 1 auto;min-width:0;height:100%;display:flex;align-items:flex-end;justify-content:center;gap:2px}
+.adv-fig{position:relative;bottom:auto;left:auto;transform:none;flex:1 1 0;min-width:0;height:86%;max-width:none;
+  display:flex;align-items:flex-end;justify-content:center;
+  cursor:pointer;border:none;background:none;padding:0}
+.adv-fig img{height:100%;width:auto;max-width:100%;object-fit:contain;filter:drop-shadow(0 8px 16px rgba(0,0,0,.55))}
+/* 왼쪽 대표 칸은 고문 구역에 폭을 내주고(34%) 조금 더 크게 세운다 */
+.ct-slot.ct-adv-me{flex:0 1 34%}
+.ct-slot.ct-adv-me .ct-fig img.ct-body{filter:drop-shadow(0 8px 16px rgba(0,0,0,.55)) drop-shadow(0 0 12px rgba(255,217,138,.34))}
 .adv-fig.on img{filter:drop-shadow(0 0 12px rgba(255,214,130,.78)) drop-shadow(0 0 26px rgba(255,190,80,.34))}
 /* 🎯 전략실 — 선택된 고문 전신은 **사각 테두리(파란 네모) 없이** 은은한 황금빛 글로우만.
    2026-11-30 회장님 지시 "파란네모는 빼고". 아래 .adv-card 선택 표시는 그대로 둔다. */
