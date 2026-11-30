@@ -4664,21 +4664,23 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
     try { if (s) localStorage.setItem('ckq.my.pickleId', s); else localStorage.removeItem('ckq.my.pickleId'); } catch (e) {}
     return s;
   }
-  /* 🛡️ 회장('박지훈') 본인 브라우저 판별 — ① 관리자 PIN 을 바꿔 둔 기록 ② 이전에 회장으로 오래 플레이한 지갑 */
+  /* 🛡️ 회장('박지훈') 본인 브라우저 판별 — ① 관리자 PIN 을 바꿔 둔 기록 ② **실제로 오래 플레이한 지갑**.
+     · 2026-11-30 사고 교훈: '회사가 있거나 팀원이 있으면 회장' 은 너무 느슨했다(게스트도 금방 회사를 세운다).
+       → 수익·일급 누적·예금·보유 아이템처럼 '쌓인 규모'로만 판별한다. 게스트 지갑($10,000)은 절대 통과하지 않는다. */
   function looksLikeOwner() {
     try {
-      if (localStorage.getItem('ckq-admin-pin') || localStorage.getItem('ckq-admin-pin-hash')) return true;
+      if (localStorage.getItem('ckq-admin-pin-hash')) return true;   /* PIN 을 직접 바꾼 브라우저 = 회장 */
     } catch (e) {}
     var o = null;
     try { o = shopLoad(); } catch (e) { o = null; }
     if (!o || typeof o !== 'object') return false;
     var nm = String(o.name || '');
     if (nm !== '박지훈' && !/회장/.test(nm)) return false;
-    return !!(o.company) || (Array.isArray(o.crew) && o.crew.length > 0)
-      || (Array.isArray(o.people) && o.people.length > 0)
-      || (Array.isArray(o.battles) && o.battles.length > 0)
-      || Math.abs(hqNum(o.prize)) > 0 || hqNum(o.earn) > 0
-      || !!(o.bank && (hqNum(o.bank.dep) > 0 || hqNum(o.bank.loan) > 0));
+    var owned = Object.keys(o.owned || {}).length;
+    return Math.abs(hqNum(o.prize)) >= 10000 || hqNum(o.earn) >= 1000
+      || (o.bank && hqNum(o.bank.dep) >= 1000) || owned >= 5
+      || (Array.isArray(o.crew) && o.crew.length >= 3)
+      || (Array.isArray(o.people) && o.people.length >= 3);
   }
   /* 회장 본인으로 확정 — 관리자 PIN 을 통과했을 때 호출한다 */
   function setOwnerName() {
@@ -7165,13 +7167,10 @@ if(!window.CKQ_WALL) window.CKQ_WALL = {"asOf":"2026-11-27","fg":{"score":24.9,"
   /* 🛡️ P0-2 — '박지훈' 행 쓰기 금지 판정 (회장 본인 브라우저만 통과) */
   function ownerRowGuard() {
     if (!isMeName(lbName())) return false;
-    if (looksLikeOwner()) return false;                 /* 회장 본인 브라우저 — 정상 */
-    /* 🛡️ 서버의 '박지훈' 행에 이미 회장 자산이 쌓여 있으면 어떤 이유로도 덮어쓰지 않는다.
-       (PIN 인증을 통과했더라도 마찬가지 — 게스트가 PIN 을 알아도 회장 자산은 보호) */
-    var srvBal = 0;
-    try { (LB.rows || []).forEach(function (r) { if (String(r && r.name) === '박지훈') srvBal = hqNum(r.balance); }); } catch (e) {}
-    if (srvBal > HQ_BASE + 1) return true;
-    return false;
+    /* 🛡️ '박지훈' 이름으로 서버 행을 쓰는 것은 **회장 본인 브라우저에서만** 허용한다.
+       · 관리자 PIN 인증 통과 여부는 보지 않는다(기본 PIN 을 아는 게스트가 덮어쓸 수 있었다).
+       · 서버 순위표(LB.rows) 유무에도 기대지 않는다(첫 push 시점엔 비어 있어 가드가 뚫렸다). */
+    return !looksLikeOwner();
   }
   function lbPush(force) {
     if (typeof SB_URL === 'undefined' || typeof SB_KEY === 'undefined') return;
