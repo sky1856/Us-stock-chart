@@ -401,6 +401,138 @@
       "key": "sec-fit-spm2-m_m3"
     },
     {
+      "sec": "spm3",
+      "sec_nm": "노아 김",
+      "item": "m_m1",
+      "item_nm": "차콜 3피스 수트",
+      "path_full": "assets/sec-fit/sec-fit-spm3-m_m1-full.webp",
+      "path_transparent": "assets/sec-fit/sec-fit-spm3-m_m1-full-transparent.webp",
+      "path_512": "assets/sec-fit/sec-fit-spm3-m_m1-512.webp",
+      "full_size": [
+        420,
+        760
+      ],
+      "transparent_size": [
+        420,
+        760
+      ],
+      "size_512": [
+        512,
+        926
+      ],
+      "key": "sec-fit-spm3-m_m1"
+    },
+    {
+      "sec": "spm3",
+      "sec_nm": "노아 김",
+      "item": "m_m2",
+      "item_nm": "미드나잇 턱시도",
+      "path_full": "assets/sec-fit/sec-fit-spm3-m_m2-full.webp",
+      "path_transparent": "assets/sec-fit/sec-fit-spm3-m_m2-full-transparent.webp",
+      "path_512": "assets/sec-fit/sec-fit-spm3-m_m2-512.webp",
+      "full_size": [
+        420,
+        760
+      ],
+      "transparent_size": [
+        420,
+        760
+      ],
+      "size_512": [
+        512,
+        926
+      ],
+      "key": "sec-fit-spm3-m_m2"
+    },
+    {
+      "sec": "spm3",
+      "sec_nm": "노아 김",
+      "item": "m_m3",
+      "item_nm": "캐시미어 니트 세트",
+      "path_full": "assets/sec-fit/sec-fit-spm3-m_m3-full.webp",
+      "path_transparent": "assets/sec-fit/sec-fit-spm3-m_m3-full-transparent.webp",
+      "path_512": "assets/sec-fit/sec-fit-spm3-m_m3-512.webp",
+      "full_size": [
+        420,
+        760
+      ],
+      "transparent_size": [
+        420,
+        760
+      ],
+      "size_512": [
+        512,
+        926
+      ],
+      "key": "sec-fit-spm3-m_m3"
+    },
+    {
+      "sec": "s2m2",
+      "sec_nm": "유건우",
+      "item": "m_m1",
+      "item_nm": "차콜 3피스 수트",
+      "path_full": "assets/sec-fit/sec-fit-s2m2-m_m1-full.webp",
+      "path_transparent": "assets/sec-fit/sec-fit-s2m2-m_m1-full-transparent.webp",
+      "path_512": "assets/sec-fit/sec-fit-s2m2-m_m1-512.webp",
+      "full_size": [
+        420,
+        760
+      ],
+      "transparent_size": [
+        420,
+        760
+      ],
+      "size_512": [
+        512,
+        926
+      ],
+      "key": "sec-fit-s2m2-m_m1"
+    },
+    {
+      "sec": "s2m2",
+      "sec_nm": "유건우",
+      "item": "m_m2",
+      "item_nm": "미드나잇 턱시도",
+      "path_full": "assets/sec-fit/sec-fit-s2m2-m_m2-full.webp",
+      "path_transparent": "assets/sec-fit/sec-fit-s2m2-m_m2-full-transparent.webp",
+      "path_512": "assets/sec-fit/sec-fit-s2m2-m_m2-512.webp",
+      "full_size": [
+        420,
+        760
+      ],
+      "transparent_size": [
+        420,
+        760
+      ],
+      "size_512": [
+        512,
+        926
+      ],
+      "key": "sec-fit-s2m2-m_m2"
+    },
+    {
+      "sec": "s2m2",
+      "sec_nm": "유건우",
+      "item": "m_m3",
+      "item_nm": "캐시미어 니트 세트",
+      "path_full": "assets/sec-fit/sec-fit-s2m2-m_m3-full.webp",
+      "path_transparent": "assets/sec-fit/sec-fit-s2m2-m_m3-full-transparent.webp",
+      "path_512": "assets/sec-fit/sec-fit-s2m2-m_m3-512.webp",
+      "full_size": [
+        420,
+        760
+      ],
+      "transparent_size": [
+        420,
+        760
+      ],
+      "size_512": [
+        512,
+        926
+      ],
+      "key": "sec-fit-s2m2-m_m3"
+    },
+    {
       "sec": "s2m3",
       "sec_nm": "노윤재",
       "item": "m_m1",
@@ -421,6 +553,50 @@
         926
       ],
       "key": "sec-fit-s2m3-m_m1"
+    },
+    {
+      "sec": "s2m3",
+      "sec_nm": "노윤재",
+      "item": "m_m2",
+      "item_nm": "미드나잇 턱시도",
+      "path_full": "assets/sec-fit/sec-fit-s2m3-m_m2-full.webp",
+      "path_transparent": "assets/sec-fit/sec-fit-s2m3-m_m2-full-transparent.webp",
+      "path_512": "assets/sec-fit/sec-fit-s2m3-m_m2-512.webp",
+      "full_size": [
+        420,
+        760
+      ],
+      "transparent_size": [
+        420,
+        760
+      ],
+      "size_512": [
+        512,
+        926
+      ],
+      "key": "sec-fit-s2m3-m_m2"
+    },
+    {
+      "sec": "s2m3",
+      "sec_nm": "노윤재",
+      "item": "m_m3",
+      "item_nm": "캐시미어 니트 세트",
+      "path_full": "assets/sec-fit/sec-fit-s2m3-m_m3-full.webp",
+      "path_transparent": "assets/sec-fit/sec-fit-s2m3-m_m3-full-transparent.webp",
+      "path_512": "assets/sec-fit/sec-fit-s2m3-m_m3-512.webp",
+      "full_size": [
+        420,
+        760
+      ],
+      "transparent_size": [
+        420,
+        760
+      ],
+      "size_512": [
+        512,
+        926
+      ],
+      "key": "sec-fit-s2m3-m_m3"
     }
   ]
 }
