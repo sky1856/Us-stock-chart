@@ -185,15 +185,26 @@
   /* ── 단축어 가이드 ────────────────────────────────── */
   .guide{margin-top:14px}
   .guide summary.g-head{
-    cursor:pointer;list-style:none;display:flex;align-items:center;gap:11px;padding:2px 0
+    cursor:pointer;list-style:none;display:grid;
+    grid-template-columns:auto minmax(0,1fr) auto;
+    grid-template-areas:"badge title toggle" "badge sub toggle";
+    align-items:center;column-gap:11px;row-gap:2px;padding:2px 0
   }
   .guide summary.g-head::-webkit-details-marker{display:none}
-  .g-badge{flex:0 0 auto;font-size:11px;font-weight:800;letter-spacing:.06em;color:#FFE7B6;background:rgba(246,205,122,.12);border:1px solid rgba(246,205,122,.34);border-radius:8px;padding:4px 8px}
-  .g-title{display:block;font-size:15.5px;font-weight:800;margin:0;letter-spacing:-.02em;line-height:1.35}
-  .g-sub{display:block;font-size:11.5px;color:var(--muted);font-weight:700;margin-top:2px}
-  .g-toggle{margin-left:auto;color:var(--muted);font-size:12px;font-weight:800;white-space:nowrap;display:flex;align-items:center;gap:5px}
+  .g-badge{grid-area:badge;flex:0 0 auto;font-size:11px;font-weight:800;letter-spacing:.06em;color:#FFE7B6;background:rgba(246,205,122,.12);border:1px solid rgba(246,205,122,.34);border-radius:8px;padding:4px 8px;white-space:nowrap}
+  .g-title{grid-area:title;display:block;font-size:15.5px;font-weight:800;margin:0;letter-spacing:-.02em;line-height:1.3}
+  .g-sub{grid-area:sub;display:block;font-size:11.5px;color:var(--muted);font-weight:700;margin-top:1px;line-height:1.4}
+  .g-toggle{grid-area:toggle;color:var(--muted);font-size:12px;font-weight:800;white-space:nowrap;display:flex;align-items:center;gap:5px}
+  .g-toggle .t-close{display:none}
+  .guide[open] .g-toggle .t-open{display:none}
+  .guide[open] .g-toggle .t-close{display:inline}
   .g-toggle .car{transition:transform .18s}
   .guide[open] .g-toggle .car{transform:rotate(180deg)}
+  @media (max-width:520px){
+    .guide summary.g-head{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title toggle" "sub toggle"}
+    .g-badge{display:none}
+    .g-title{font-size:15px}
+  }
   .guide-body{margin-top:14px;display:grid;grid-template-columns:1fr;gap:10px}
 
   .gstep{display:flex;gap:11px;padding:13px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid var(--line-soft)}
@@ -364,11 +375,9 @@
   <details class="card guide" id="guide">
     <summary class="g-head">
       <span class="g-badge">1분 연동</span>
-      <span>
-        <span class="g-title">아이폰 단축어로 원터치 만들기</span>
-        <span class="g-sub">홈 화면 아이콘 한 번 → ChatGPT까지 자동</span>
-      </span>
-      <span class="g-toggle">펼치기 <span class="car" aria-hidden="true">▾</span></span>
+      <span class="g-title">아이폰 단축어로 원터치 만들기</span>
+      <span class="g-toggle"><span class="t-open">펼치기</span><span class="t-close">접기</span><span class="car" aria-hidden="true">▾</span></span>
+      <span class="g-sub">홈 화면 아이콘 한 번 → ChatGPT까지 자동</span>
     </summary>
 
     <div class="guide-body">
@@ -376,7 +385,7 @@
         <div class="n" aria-hidden="true">1</div>
         <div>
           <h4>이 페이지를 홈 화면에 추가</h4>
-          <p>Safari에서 <kbd>공유</kbd> → <kbd>홈 화면에 추가</kbd>. 이름은 <b>초코브리지</b>로 저장해요. 이제 앱처럼 한 번에 열립니다.</p>
+          <p>Safari 공유 메뉴에서 <kbd>홈 화면에 추가</kbd> — 이름은 <b>초코브리지</b>로 저장해요. 이제 앱처럼 한 번에 열립니다.</p>
         </div>
       </div>
       <div class="gstep">
