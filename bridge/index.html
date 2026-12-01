@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>초코 ↔ ChatGPT 브리지 · ChoKo QUANT</title>
+<meta name="description" content="초코가 준 작업 브리프를 ChatGPT로 넘기고, ChatGPT 답변을 초코에게 바로 되돌려주는 원클릭 중계 페이지.">
+<meta name="theme-color" content="#04080f">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23081224'/%3E%3Cpath d='M17 21h17l-6 7H24l-2 4 2 4h4l6 7H17l-5-11z' fill='%23e9f2ff'/%3E%3Cpath d='M41 21h8l-9 22h-8z' fill='%23ff3b5c'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#04080f;
+    --ink:#EAF2FF;
+    --ink-2:#C3D3E8;
+    --muted:#7E93AE;
+    --line:rgba(146,190,255,.14);
+    --line-soft:rgba(146,190,255,.07);
+    --glass:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.015));
+    --gold:#F6CD7A;
+    --gold-2:#E2A23F;
+    --gold-ink:#2A1A02;
+    --ruby:#FF3B5C;
+    --cyan:#63C8FF;
+    --cyan-2:#54BCEE;
+    --mint:#7BE7B0;
+    --shadow:0 30px 70px -50px #000;
+    --font:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Pretendard','Malgun Gothic','Segoe UI',Roboto,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,'D2Coding',Consolas,monospace;
+    --r:18px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    min-height:100vh;
+    background:
+      radial-gradient(900px 520px at 8% -8%,rgba(99,200,255,.13),transparent 62%),
+      radial-gradient(760px 520px at 102% 4%,rgba(246,205,122,.11),transparent 60%),
+      radial-gradient(700px 700px at 50% 112%,rgba(255,59,92,.07),transparent 62%),
+      var(--bg);
+    color:var(--ink);
+    font-family:var(--font);
+    font-size:15px;
+    line-height:1.6;
+    letter-spacing:-.01em;
+    -webkit-text-size-adjust:100%;
+    padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  ::selection{background:rgba(99,200,255,.32);color:#fff}
+
+  .wrap{max-width:1180px;margin:0 auto;padding:22px 16px 56px}
+
+  /* ── 헤더 ─────────────────────────────────────────── */
+  header.top{display:flex;flex-direction:column;gap:18px;padding:4px 2px 0}
+  .brand{display:flex;align-items:center;gap:12px;min-width:0}
+  .mark{width:44px;height:44px;flex:0 0 auto;border-radius:13px;background:#081224;border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 14px 28px -20px #000;display:grid;place-items:center}
+  .mark svg{width:26px;height:26px;display:block}
+  .brand-txt{min-width:0}
+  .brand-name{font-weight:800;font-size:15px;letter-spacing:.14em;color:var(--ink);line-height:1.25;white-space:nowrap}
+  .brand-name b{color:var(--gold);font-weight:800}
+  .brand-sub{font-size:11px;letter-spacing:.18em;color:var(--muted);font-weight:700}
+
+  h1{margin:0;font-size:clamp(23px,5.6vw,37px);line-height:1.24;letter-spacing:-.035em;font-weight:800}
+  h1 .accent{background:linear-gradient(120deg,#FCE0A6,#F6CD7A 38%,#8FDEFB 96%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{margin:9px 0 0;color:var(--ink-2);font-size:14.5px;max-width:62ch}
+  .chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:2px}
+  .chip{font-size:11.5px;font-weight:700;color:var(--ink-2);border:1px solid var(--line);background:rgba(255,255,255,.035);border-radius:999px;padding:5px 11px}
+  .chip.cy{color:#BFE8FF;border-color:rgba(99,200,255,.3);background:rgba(99,200,255,.09)}
+  .chip.gd{color:#FFE7B6;border-color:rgba(246,205,122,.32);background:rgba(246,205,122,.09)}
+
+  /* ── 카드 / 스테이지 ──────────────────────────────── */
+  .stages{display:grid;grid-template-columns:1fr;gap:14px;margin-top:22px}
+  .card{background:var(--glass);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:16px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);position:relative;overflow:hidden}
+  .card::before{content:"";position:absolute;inset:0 0 auto;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent);pointer-events:none}
+  .card.s1::after{content:"";position:absolute;inset:-40% 42% auto -30%;height:180px;background:radial-gradient(circle,rgba(99,200,255,.16),transparent 70%);pointer-events:none}
+  .card.s2::after{content:"";position:absolute;inset:-40% 42% auto -30%;height:180px;background:radial-gradient(circle,rgba(246,205,122,.14),transparent 70%);pointer-events:none}
+  .card>*{position:relative}
+
+  .stage-head{display:flex;align-items:flex-start;gap:11px;margin-bottom:8px}
+  .step{flex:0 0 auto;width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:14px;letter-spacing:0}
+  .step.cy{background:linear-gradient(180deg,#BFF0FF,#54BCEE);color:#03121F;box-shadow:0 10px 22px -14px #54BCEE}
+  .step.gd{background:linear-gradient(180deg,#FCE0A6,#E2A23F);color:var(--gold-ink);box-shadow:0 10px 22px -14px #E2A23F}
+  .stage-title{margin:0;font-size:16.5px;font-weight:800;letter-spacing:-.02em;line-height:1.35}
+  .stage-title small{display:block;font-size:11.5px;font-weight:700;color:var(--muted);letter-spacing:.02em;margin-top:2px}
+
+  .field{margin-top:12px}
+  .lab{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;font-weight:800;color:var(--ink-2);letter-spacing:.02em;margin-bottom:7px}
+  .lab .cnt{font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums;font-size:11.5px}
+
+  textarea{
+    width:100%;display:block;resize:vertical;
+    background:rgba(3,9,16,.72);
+    border:1px solid var(--line);
+    border-radius:14px;
+    color:var(--ink);
+    font-family:var(--font);
+    font-size:16px;
+    line-height:1.62;
+    padding:13px 14px;
+    min-height:132px;
+    outline:none;
+    transition:border-color .16s,box-shadow .16s,background .16s;
+  }
+  textarea::placeholder{color:#61748c}
+  textarea:focus{border-color:rgba(99,200,255,.55);box-shadow:0 0 0 3px rgba(99,200,255,.13);background:rgba(3,9,16,.9)}
+  textarea:focus-visible{outline:none}
+  #result{font-family:var(--mono);font-size:16px;line-height:1.7}
+  @media (min-width:768px){ #result{font-size:14px} }
+
+  /* 프리셋 */
+  .presets{margin-top:10px}
+  .presets .lab{margin-bottom:6px}
+  .preset-row{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+  .preset{
+    appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.035);
+    color:var(--ink-2);font-family:inherit;font-size:11.5px;font-weight:800;
+    padding:8px 4px;border-radius:10px;cursor:pointer;transition:.16s;line-height:1.3;text-align:center;
+    min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  }
+  .preset .p-ico{font-size:16px;line-height:1;font-weight:400}
+  .preset .p-lab{word-break:keep-all;white-space:nowrap}
+  @media (min-width:480px){ .preset{font-size:12px;padding:8px 6px} }
+  .preset:hover{background:rgba(99,200,255,.1);border-color:rgba(99,200,255,.34);color:#DDF3FF}
+  .preset:active{transform:translateY(1px)}
+  .preset:focus-visible{outline:2px solid rgba(99,200,255,.7);outline-offset:2px}
+
+  /* 버튼 */
+  .actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
+  .actions.one{grid-template-columns:1fr}
+  .actions.three{grid-template-columns:1fr 1fr}
+  .actions .span2{grid-column:1 / -1}
+  .btn{
+    appearance:none;-webkit-appearance:none;border:1px solid transparent;
+    display:inline-flex;align-items:center;justify-content:center;gap:7px;
+    min-height:48px;padding:0 14px;border-radius:13px;
+    font-family:inherit;font-size:14.5px;font-weight:800;letter-spacing:-.01em;
+    cursor:pointer;transition:transform .12s,filter .16s,background .16s,border-color .16s;
+    text-decoration:none;text-align:center;line-height:1.2;
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn:focus-visible{outline:2px solid rgba(99,200,255,.75);outline-offset:2px}
+  .btn-primary{background:linear-gradient(180deg,#FCE0A6,#E2A23F);color:var(--gold-ink);box-shadow:0 14px 28px -18px #E2A23F}
+  .btn-primary:hover{filter:brightness(1.06)}
+  .btn-cyan{background:linear-gradient(180deg,#BFF0FF,#54BCEE);color:#03121F;box-shadow:0 14px 28px -18px #54BCEE}
+  .btn-cyan:hover{filter:brightness(1.06)}
+  .btn-ghost{background:rgba(255,255,255,.045);border-color:var(--line);color:var(--ink)}
+  .btn-ghost:hover{background:rgba(255,255,255,.08);border-color:rgba(146,190,255,.28)}
+  .btn .ico{font-size:15px;line-height:1}
+  .btn[aria-disabled="true"]{opacity:.55;pointer-events:none}
+
+  .hint{margin:9px 0 0;font-size:11.5px;color:var(--muted);line-height:1.55}
+  .hint a{color:#9DD9FF;text-decoration:none;border-bottom:1px dotted rgba(157,217,255,.5)}
+  .hint a:hover{color:#C9EBFF}
+
+  .banner{
+    display:none;margin:0 0 10px;padding:10px 12px;border-radius:12px;font-size:12.5px;font-weight:700;
+    background:rgba(99,200,255,.1);border:1px solid rgba(99,200,255,.3);color:#CFEBFF;
+    align-items:center;gap:8px;line-height:1.45;
+  }
+  .banner.on{display:flex}
+  .banner b{color:#fff}
+  .banner .dot{width:7px;height:7px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 4px rgba(123,231,176,.16);flex:0 0 auto}
+
+  /* 2단계 옵션 */
+  .opt{display:flex;align-items:flex-start;gap:9px;margin-top:11px;font-size:12.5px;color:var(--ink-2);cursor:pointer;user-select:none}
+  .opt input{appearance:none;-webkit-appearance:none;width:19px;height:19px;flex:0 0 auto;margin:1px 0 0;border-radius:6px;border:1.5px solid rgba(146,190,255,.4);background:rgba(3,9,16,.7);display:grid;place-items:center;cursor:pointer;transition:.15s}
+  .opt input:checked{background:linear-gradient(180deg,#BFF0FF,#54BCEE);border-color:transparent}
+  .opt input:checked::after{content:"";width:10px;height:6px;border-left:2.2px solid #03121F;border-bottom:2.2px solid #03121F;transform:rotate(-45deg) translate(1px,-1px)}
+  .opt input:focus-visible{outline:2px solid rgba(99,200,255,.7);outline-offset:2px}
+
+  details.preview{margin-top:11px;border:1px solid var(--line-soft);border-radius:12px;background:rgba(255,255,255,.022);overflow:hidden}
+  details.preview>summary{cursor:pointer;list-style:none;padding:11px 13px;font-size:12.5px;font-weight:800;color:var(--ink-2);display:flex;align-items:center;justify-content:space-between;gap:8px}
+  details.preview>summary::-webkit-details-marker{display:none}
+  details.preview>summary::after{content:"▾";color:var(--muted);font-size:11px;transition:transform .15s}
+  details.preview[open]>summary::after{transform:rotate(180deg)}
+  details.preview pre{
+    margin:0;padding:0 13px 13px;white-space:pre-wrap;word-break:break-word;
+    font-family:var(--mono);font-size:12px;line-height:1.66;color:#B9CCE2;max-height:280px;overflow:auto
+  }
+
+  /* 연결 화살표 */
+  .link-arrow{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--muted);font-size:11.5px;font-weight:800;letter-spacing:.06em;padding:2px 0}
+  .link-arrow .bar{height:1px;flex:1;background:linear-gradient(90deg,transparent,rgba(146,190,255,.28),transparent)}
+
+  /* ── 단축어 가이드 ────────────────────────────────── */
+  .guide{margin-top:14px}
+  .guide summary.g-head{
+    cursor:pointer;list-style:none;display:flex;align-items:center;gap:11px;padding:2px 0
+  }
+  .guide summary.g-head::-webkit-details-marker{display:none}
+  .g-badge{flex:0 0 auto;font-size:11px;font-weight:800;letter-spacing:.06em;color:#FFE7B6;background:rgba(246,205,122,.12);border:1px solid rgba(246,205,122,.34);border-radius:8px;padding:4px 8px}
+  .g-title{display:block;font-size:15.5px;font-weight:800;margin:0;letter-spacing:-.02em;line-height:1.35}
+  .g-sub{display:block;font-size:11.5px;color:var(--muted);font-weight:700;margin-top:2px}
+  .g-toggle{margin-left:auto;color:var(--muted);font-size:12px;font-weight:800;white-space:nowrap;display:flex;align-items:center;gap:5px}
+  .g-toggle .car{transition:transform .18s}
+  .guide[open] .g-toggle .car{transform:rotate(180deg)}
+  .guide-body{margin-top:14px;display:grid;grid-template-columns:1fr;gap:10px}
+
+  .gstep{display:flex;gap:11px;padding:13px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid var(--line-soft)}
+  .gstep .n{flex:0 0 auto;width:24px;height:24px;border-radius:8px;display:grid;place-items:center;font-size:12px;font-weight:800;background:rgba(99,200,255,.14);border:1px solid rgba(99,200,255,.3);color:#BFE8FF}
+  .gstep h4{margin:0 0 3px;font-size:13.5px;font-weight:800;letter-spacing:-.01em}
+  .gstep p{margin:0;font-size:12.5px;color:var(--ink-2);line-height:1.6}
+  .gstep kbd{font-family:var(--font);font-size:11.5px;font-weight:800;background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:#E4EEFB;white-space:nowrap}
+  .gstep code{font-family:var(--mono);font-size:11.5px;background:rgba(3,9,16,.75);border:1px solid var(--line-soft);border-radius:6px;padding:1px 6px;color:#9DD9FF;word-break:break-all}
+  .gstep code.nw{word-break:normal;white-space:nowrap}
+  .guide-foot{display:flex;flex-direction:column;gap:9px;margin-top:2px}
+  .tip{margin:0;font-size:12px;color:var(--muted);line-height:1.6;padding:11px 13px;border-radius:12px;border:1px dashed rgba(146,190,255,.22);background:rgba(99,200,255,.04)}
+  .tip b{color:#CFEBFF}
+
+  /* ── 푸터 ─────────────────────────────────────────── */
+  footer{margin-top:26px;padding-top:16px;border-top:1px solid var(--line-soft);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--muted)}
+  footer .fl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+  footer a{color:#9DD9FF;text-decoration:none}
+  footer a:hover{text-decoration:underline}
+  .lock{display:inline-flex;align-items:center;gap:5px}
+
+  /* ── 토스트 ───────────────────────────────────────── */
+  #toastHost{position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));display:flex;justify-content:center;padding:0 14px;z-index:90;pointer-events:none}
+  .toast{
+    pointer-events:auto;max-width:520px;width:100%;
+    display:flex;align-items:center;gap:10px;
+    background:rgba(9,18,30,.96);border:1px solid rgba(99,200,255,.3);
+    color:var(--ink);border-radius:13px;padding:11px 13px;
+    font-size:13px;font-weight:700;line-height:1.45;
+    box-shadow:0 24px 50px -24px #000;
+    animation:toastIn .2s ease-out;
+  }
+  .toast.gold{border-color:rgba(246,205,122,.4)}
+  .toast .t-msg{flex:1;min-width:0}
+  .toast .t-act{appearance:none;background:rgba(99,200,255,.16);border:1px solid rgba(99,200,255,.36);color:#CFEBFF;font-family:inherit;font-size:12px;font-weight:800;border-radius:9px;padding:6px 10px;cursor:pointer;white-space:nowrap}
+  @keyframes toastIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+  /* ── 데스크톱 ─────────────────────────────────────── */
+  @media (min-width:768px){
+    .wrap{padding:34px 28px 64px}
+    header.top{flex-direction:row;align-items:flex-end;justify-content:space-between;gap:28px}
+    header.top .h-main{max-width:66%}
+    header.top .chips{justify-content:flex-end;max-width:34%}
+    .stages{gap:18px;margin-top:26px}
+    .card{padding:20px 20px 22px}
+    .guide-body{grid-template-columns:repeat(3,1fr)}
+    .guide-foot{flex-direction:row;align-items:center;gap:12px}
+    .tip{flex:1}
+    textarea{min-height:170px;font-size:15.5px}
+    #brief{min-height:196px}
+  }
+  @media (min-width:1040px){
+    .stages{grid-template-columns:1fr 1fr;align-items:stretch;gap:16px}
+    .link-arrow{display:none}
+    .actions.three{grid-template-columns:1fr 1fr;gap:10px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none!important;transition:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="h-main">
+      <div class="brand">
+        <div class="mark" aria-hidden="true">
+          <svg viewBox="0 0 64 64" role="img"><rect width="64" height="64" rx="15" fill="#081224"/><path d="M17 21h17l-6 7H24l-2 4 2 4h4l6 7H17l-5-11z" fill="#e9f2ff"/><path d="M41 21h8l-9 22h-8z" fill="#FF3B5C"/></svg>
+        </div>
+        <div class="brand-txt">
+          <div class="brand-name"><b>ChoKo</b> QUANT</div>
+          <div class="brand-sub">BRIDGE · 초코 ↔ ChatGPT</div>
+        </div>
+      </div>
+      <h1 style="margin-top:16px">초코가 준 지시를<br><span class="accent">ChatGPT로 넘기고, 답만 가져옵니다</span></h1>
+      <p class="lead">복사 · 열기 · 되돌리기 세 동작이면 끝나요. 로그인도 서버도 없이 이 브라우저 안에서만 움직입니다.</p>
+    </div>
+    <div class="chips" aria-label="사용 흐름">
+      <span class="chip cy">① 브리프 복사</span>
+      <span class="chip gd">② ChatGPT에 붙여넣기</span>
+      <span class="chip">③ 답변 정리해 초코에게</span>
+    </div>
+  </header>
+
+  <div class="stages">
+
+    <!-- ═══ 1단계 ═══ -->
+    <section class="card s1" id="stage1" aria-labelledby="t1">
+      <div class="stage-head">
+        <div class="step cy" aria-hidden="true">1</div>
+        <div>
+          <h2 class="stage-title" id="t1">초코 → ChatGPT 전달함<small>받은 브리프를 그대로 던지기</small></h2>
+        </div>
+      </div>
+
+      <div class="banner" id="srcBanner" role="status">
+        <span class="dot" aria-hidden="true"></span>
+        <span>초코가 <b id="srcName">링크로 보낸 브리프</b>를 불러왔어요. 그대로 복사하면 돼요.</span>
+      </div>
+
+      <div class="field">
+        <label class="lab" for="brief">
+          <span>전달할 작업 브리프</span>
+          <span class="cnt" id="briefCnt">0자</span>
+        </label>
+        <textarea id="brief" rows="7" placeholder="초코가 준 지시문을 붙여넣거나, 아래 프리셋을 골라 채워 넣으세요.&#10;예: &quot;아래 스윙 전략 가설을 검토해줘 …&quot;"></textarea>
+      </div>
+
+      <div class="presets">
+        <div class="lab"><span>최근 템플릿 프리셋</span><span class="cnt">눌러서 채우기</span></div>
+        <div class="preset-row" id="presetRow">
+          <button class="preset" type="button" data-preset="backtest"><span class="p-ico" aria-hidden="true">📈</span><span class="p-lab">백테스트 검토</span></button>
+          <button class="preset" type="button" data-preset="codereview"><span class="p-ico" aria-hidden="true">🧩</span><span class="p-lab">코드 리뷰</span></button>
+          <button class="preset" type="button" data-preset="summary"><span class="p-ico" aria-hidden="true">📄</span><span class="p-lab">문서 요약</span></button>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="btn btn-cyan" type="button" id="copyBrief"><span class="ico" aria-hidden="true">📋</span>클립보드 복사</button>
+        <button class="btn btn-primary" type="button" id="openGpt"><span class="ico" aria-hidden="true">🚀</span>ChatGPT 열기</button>
+        <button class="btn btn-ghost span2" type="button" id="copyLink"><span class="ico" aria-hidden="true">🔗</span>이 브리프 링크 복사 (초코가 보낼 때)</button>
+      </div>
+      <p class="hint" id="gptHint">「ChatGPT 열기」는 브리프를 먼저 복사한 뒤 <b>chatgpt.com</b>을 엽니다 — 입력창을 길게 눌러 <b>붙여넣기</b>만 하면 끝.<br><a href="https://chatgpt.com/?q=" id="prefillLink" target="_blank" rel="noopener noreferrer">프롬프트까지 넣어서 열기 ▸</a></p>
+    </section>
+
+    <div class="link-arrow" aria-hidden="true"><span class="bar"></span><span>▼ 결과를 다시 초코에게</span><span class="bar"></span></div>
+
+    <!-- ═══ 2단계 ═══ -->
+    <section class="card s2" id="stage2" aria-labelledby="t2">
+      <div class="stage-head">
+        <div class="step gd" aria-hidden="true">2</div>
+        <div>
+          <h2 class="stage-title" id="t2">ChatGPT 결과 → 초코 실행함<small>답변을 초코가 바로 알아듣게 정리</small></h2>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="lab" for="result">
+          <span>ChatGPT 답변 붙여넣기</span>
+          <span class="cnt" id="resultCnt">0자</span>
+        </label>
+        <textarea id="result" rows="8" placeholder="ChatGPT 답변 전체를 복사해서 그대로 붙여넣으세요.&#10;길어도 괜찮아요 — 머리말과 원문 구분선을 자동으로 붙여 초코가 읽기 좋게 정리합니다."></textarea>
+      </div>
+
+      <label class="opt" for="askBack">
+        <input type="checkbox" id="askBack" checked>
+        <span>끝에 <b>“초코, 이 내용 검토해서 반영할지 판단해줘”</b> 한 줄 붙이기</span>
+      </label>
+
+      <div class="actions three">
+        <button class="btn btn-primary span2" type="button" id="copyReply"><span class="ico" aria-hidden="true">📤</span>초코 전달용으로 정리·복사</button>
+        <button class="btn btn-ghost" type="button" id="saveMd"><span class="ico" aria-hidden="true">⬇</span>.md 저장</button>
+        <button class="btn btn-ghost" type="button" id="saveTxt"><span class="ico" aria-hidden="true">⬇</span>.txt 저장</button>
+      </div>
+      <p class="hint">복사한 뒤 초코와의 채팅창에 그대로 붙여넣으면 됩니다. 파일 저장은 기록용으로 이 기기에 내려받아요.</p>
+
+      <details class="preview">
+        <summary>정리 결과 미리보기</summary>
+        <pre id="preview">아직 정리할 답변이 없어요.</pre>
+      </details>
+    </section>
+
+  </div>
+
+  <!-- ═══ 아이폰 단축어 가이드 ═══ -->
+  <details class="card guide" id="guide">
+    <summary class="g-head">
+      <span class="g-badge">1분 연동</span>
+      <span>
+        <span class="g-title">아이폰 단축어로 원터치 만들기</span>
+        <span class="g-sub">홈 화면 아이콘 한 번 → ChatGPT까지 자동</span>
+      </span>
+      <span class="g-toggle">펼치기 <span class="car" aria-hidden="true">▾</span></span>
+    </summary>
+
+    <div class="guide-body">
+      <div class="gstep">
+        <div class="n" aria-hidden="true">1</div>
+        <div>
+          <h4>이 페이지를 홈 화면에 추가</h4>
+          <p>Safari에서 <kbd>공유</kbd> → <kbd>홈 화면에 추가</kbd>. 이름은 <b>초코브리지</b>로 저장해요. 이제 앱처럼 한 번에 열립니다.</p>
+        </div>
+      </div>
+      <div class="gstep">
+        <div class="n" aria-hidden="true">2</div>
+        <div>
+          <h4>단축어 앱에서 새 단축어</h4>
+          <p>동작 ① <kbd>텍스트</kbd>에 자주 쓰는 지시문 입력 → ② <kbd>클립보드에 복사</kbd> 추가 → ③ <kbd>URL 열기</kbd>에 <code class="nw">https://chatgpt.com/</code> 입력.</p>
+        </div>
+      </div>
+      <div class="gstep">
+        <div class="n" aria-hidden="true">3</div>
+        <div>
+          <h4>이름 붙이고 홈에 올리기</h4>
+          <p>이름을 <b>초코→GPT</b>로 저장하고 홈 화면·잠금화면에 추가. 실행하면 지시문이 클립보드에 담긴 채 ChatGPT가 열려요.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="guide-foot">
+      <p class="tip"><b>팁.</b> 초코가 채팅으로 보내는 링크(<code>#task=…</code>)를 ③의 <kbd>URL 열기</kbd>에 넣으면, 브리프까지 자동으로 채워진 브리지가 열립니다. 매번 다른 지시에도 그대로 쓸 수 있어요.</p>
+      <button class="btn btn-ghost" type="button" id="copyPage" style="min-height:44px"><span class="ico" aria-hidden="true">🔗</span>이 페이지 주소 복사</button>
+    </div>
+  </details>
+
+  <footer>
+    <div class="fl">
+      <span class="lock">🔒 입력한 내용은 이 기기 브라우저에만 저장돼요 (서버 전송 없음)</span>
+    </div>
+    <div class="fl">
+      <a href="../index.html">초코퀀트 분석기</a>
+      <a href="../hq/">가상사옥</a>
+      <span>v1.0 · 2026-12-01</span>
+    </div>
+  </footer>
+</div>
+
+<div id="toastHost" aria-live="polite" aria-atomic="true"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  var $ = function(sel){ return document.querySelector(sel); };
+  var LS_KEY = "chokoGptBridge.v1";
+  var MAX_PREFILL = 1500;
+
+  var brief    = $("#brief");
+  var result   = $("#result");
+  var askBack  = $("#askBack");
+  var briefCnt = $("#briefCnt");
+  var resCnt   = $("#resultCnt");
+  var preview  = $("#preview");
+  var banner   = $("#srcBanner");
+  var prefill  = $("#prefillLink");
+  var toastHost= $("#toastHost");
+
+  /* ── 토스트 ─────────────────────────────────────── */
+  var toastTimer = null;
+  function toast(msg, opt){
+    opt = opt || {};
+    if(toastTimer){ clearTimeout(toastTimer); toastTimer = null; }
+    toastHost.textContent = "";
+    var el = document.createElement("div");
+    el.className = "toast" + (opt.gold ? " gold" : "");
+    var m = document.createElement("span");
+    m.className = "t-msg";
+    m.textContent = msg;
+    el.appendChild(m);
+    if(opt.label && typeof opt.fn === "function"){
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "t-act";
+      b.textContent = opt.label;
+      b.addEventListener("click", function(){
+        try { opt.fn(); } finally { dismiss(); }
+      });
+      el.appendChild(b);
+    }
+    toastHost.appendChild(el);
+    toastTimer = setTimeout(dismiss, opt.ms || 3200);
+    function dismiss(){
+      if(toastTimer){ clearTimeout(toastTimer); toastTimer = null; }
+      if(el.parentNode) el.parentNode.removeChild(el);
+    }
+  }
+
+  /* ── 복사 (Clipboard API → execCommand 폴백) ─────── */
+  function copyRaw(text){
+    return new Promise(function(resolve){
+      var done = function(ok){ resolve(!!ok); };
+      try{
+        if(navigator.clipboard && window.isSecureContext && navigator.clipboard.writeText){
+          navigator.clipboard.writeText(text).then(function(){ done(true); }, function(){ done(legacyCopy(text)); });
+          return;
+        }
+      }catch(e){ /* 폴백으로 */ }
+      done(legacyCopy(text));
+    });
+  }
+  function legacyCopy(text){
+    var ok = false;
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.setAttribute("aria-hidden", "true");
+    ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;";
+    document.body.appendChild(ta);
+    try{
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, ta.value.length);
+      ok = document.execCommand("copy");
+    }catch(e){ ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  /* ── 유틸 ───────────────────────────────────────── */
+  function pad2(n){ return (n < 10 ? "0" : "") + n; }
+  function stamp(d){
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) +
+           " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+  function fileStamp(d){
+    return "" + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + "-" +
+           pad2(d.getHours()) + pad2(d.getMinutes());
+  }
+  function countText(t){ return t ? t.replace(/\s+$/,"").length : 0; }
+  function syncCounts(){
+    briefCnt.textContent = countText(brief.value).toLocaleString() + "자";
+    resCnt.textContent   = countText(result.value).toLocaleString() + "자";
+    updatePrefill();
+    updatePreview();
+    save();
+  }
+
+  /* ── 프리셋 ─────────────────────────────────────── */
+  var PRESETS = {
+    backtest: [
+      "너는 퀀트 전략 리뷰어야. 아래 스윙 전략 가설을 검토해줘.",
+      "",
+      "[전략 요약]",
+      "- 대상: 미국주식 시총 Top100 중 스윙(1개월 보유 기준)",
+      "- 진입: 20일 이평선 위 + RSI(10) 30 이하 반등",
+      "- 청산: 목표 +8% / 손절 -5% / 20일 이평선 이탈",
+      "- 체결: 신호 다음 날 시가 (장중 매수 불가)",
+      "",
+      "[검토 요청]",
+      "1) 이 조합에서 가장 먼저 무너질 조건 3가지와 그 이유",
+      "2) 과최적화 위험 신호, 그리고 5년·10년 구간을 따로 봐야 하는 지표",
+      "3) 단일 진입·청산 원칙을 유지하면서 개선할 대안 2개 (표로)",
+      "4) 결론은 '그대로 / 조건 수정 / 폐기' 중 하나로 명확히",
+      "",
+      "한국어로, 표 중심으로 짧게 답해줘. 추정은 추정이라고 표시해줘."
+    ].join("\n"),
+
+    codereview: [
+      "너는 시니어 프론트엔드 리뷰어야. 아래 코드를 리뷰해줘.",
+      "",
+      "[맥락]",
+      "- 미국주식 차트분석기 (단일 HTML + 인라인 JS), GitHub Pages 정적 배포",
+      "- 아이폰 Safari 390px와 PC 1440px을 모두 지원해야 함",
+      "- 데이터는 정적 JSON 스냅샷을 fetch",
+      "",
+      "[리뷰 요청]",
+      "1) 실제 버그로 이어질 부분 (우선순위 높은 순서로)",
+      "2) 모바일 Safari에서만 깨질 수 있는 지점",
+      "3) 더 짧고 안전하게 쓸 수 있는 코드 (before/after 한 줄씩)",
+      "4) 의도된 동작이라 고치면 안 되는 부분은 '유지'로 표시만",
+      "",
+      "[코드]",
+      "(여기에 코드를 붙여넣기)"
+    ].join("\n"),
+
+    summary: [
+      "아래 문서를 실무에 바로 쓸 수 있게 정리해줘.",
+      "",
+      "[요청]",
+      "1) 핵심 5줄 요약",
+      "2) 내가 결정해야 할 것 / 확인이 필요한 것 (표: 항목·이유·기한)",
+      "3) 놓치기 쉬운 리스크 3개",
+      "4) 후속 할 일 체크리스트 (담당·순서 포함)",
+      "",
+      "한국어로 정리하고, 원문에 없는 내용은 [추정]으로 표시해줘.",
+      "",
+      "[문서]",
+      "(여기에 문서를 붙여넣기)"
+    ].join("\n")
+  };
+
+  $("#presetRow").addEventListener("click", function(ev){
+    var btn = ev.target.closest("[data-preset]");
+    if(!btn) return;
+    var key = btn.getAttribute("data-preset");
+    if(!PRESETS[key]) return;
+    var prev = brief.value;
+    brief.value = PRESETS[key];
+    syncCounts();
+    brief.focus();
+    try { brief.setSelectionRange(brief.value.length, brief.value.length); } catch(e){}
+    if(prev.trim().length > 30){
+      toast("프리셋을 불러왔어요 (기존 내용은 되돌릴 수 있어요)", { gold:true, ms:5200, label:"되돌리기", fn:function(){
+        brief.value = prev; syncCounts(); toast("되돌렸어요");
+      }});
+    }else{
+      toast("프리셋을 불러왔어요 — 내용을 다듬어 쓰세요");
+    }
+  });
+
+  /* ── 1단계 동작 ─────────────────────────────────── */
+  $("#copyBrief").addEventListener("click", function(){
+    var t = brief.value.trim();
+    if(!t){ toast("먼저 브리프를 입력하거나 프리셋을 골라주세요"); brief.focus(); return; }
+    copyRaw(t).then(function(ok){
+      if(ok) toast("브리프를 복사했어요 — ChatGPT 입력창에 붙여넣기");
+      else { brief.focus(); brief.select(); toast("자동 복사가 막혔어요. 선택된 텍스트를 길게 눌러 복사해주세요", {ms:5000}); }
+    });
+  });
+
+  $("#openGpt").addEventListener("click", function(){
+    var t = brief.value.trim();
+    var go = function(){
+      var w = window.open("https://chatgpt.com/", "_blank");
+      if(!w) location.href = "https://chatgpt.com/";
+    };
+    if(!t){ toast("ChatGPT를 엽니다 — 브리프는 아직 비어 있어요"); go(); return; }
+    copyRaw(t).then(function(ok){
+      toast(ok ? "브리프 복사 완료 — ChatGPT가 열립니다. 붙여넣기만 하세요" : "ChatGPT가 열립니다 — 브리프를 직접 붙여넣어 주세요", {gold:true});
+      go();
+    });
+  });
+
+  function bridgeUrl(){
+    var base = location.origin + location.pathname;
+    var t = brief.value.trim();
+    return t ? base + "#task=" + encodeURIComponent(t) : base;
+  }
+  function copyWith(text, okMsg, failMsg){
+    return copyRaw(text).then(function(ok){
+      toast(ok ? okMsg : failMsg, ok ? {} : {ms:5000});
+      return ok;
+    });
+  }
+
+  $("#copyLink").addEventListener("click", function(){
+    if(!brief.value.trim()){ toast("브리프를 먼저 채워주세요 — 링크에 그대로 담깁니다"); brief.focus(); return; }
+    copyWith(bridgeUrl(), "브리프 링크를 복사했어요 — 채팅에 붙여넣으면 이 화면이 그대로 열려요", "링크 복사가 막혔어요. 주소창의 주소를 직접 복사해주세요");
+  });
+
+  $("#copyPage").addEventListener("click", function(){
+    var base = location.origin + location.pathname;
+    copyWith(base, "페이지 주소를 복사했어요 — 단축어의 URL 열기에 붙여넣으세요", "복사가 막혔어요. 주소창 주소를 직접 복사해주세요");
+  });
+
+  function updatePrefill(){
+    var t = brief.value.trim();
+    if(!t || t.length > MAX_PREFILL){
+      prefill.setAttribute("aria-disabled", "true");
+      prefill.style.opacity = ".45";
+      prefill.style.pointerEvents = "none";
+      prefill.href = "https://chatgpt.com/?q=";
+      prefill.title = t ? "브리프가 길면 자동 입력 링크 대신 복사 버튼을 쓰세요" : "브리프를 입력하면 자동 입력 링크가 켜져요";
+    }else{
+      prefill.removeAttribute("aria-disabled");
+      prefill.style.opacity = "";
+      prefill.style.pointerEvents = "";
+      prefill.href = "https://chatgpt.com/?q=" + encodeURIComponent(t);
+      prefill.title = "프롬프트가 채워진 상태로 ChatGPT 열기";
+    }
+  }
+
+  /* ── 2단계 정리 포맷 ────────────────────────────── */
+  function buildReply(withAsk){
+    var body = result.value.replace(/^\s*\n+/, "").replace(/\s+$/, "");
+    if(!body) return "";
+    var now = new Date();
+    var n = body.length;
+    var head = [
+      "[GPT 결과 회신]",
+      "· 받은 곳: ChatGPT",
+      "· 정리 시각: " + stamp(now),
+      "· 분량: " + n.toLocaleString() + "자"
+    ];
+    if(brief.value.trim()){
+      var one = brief.value.trim().split("\n")[0].replace(/\s+/g, " ").slice(0, 46);
+      head.push("· 요청 요약: " + one + (brief.value.trim().length > 46 ? "…" : ""));
+    }
+    var out = head.join("\n") + "\n\n--- 원문 ---\n" + body + "\n--- 끝 ---";
+    if(withAsk) out += "\n\n→ 초코, 이 내용 검토해서 반영할지 판단해줘.";
+    return out;
+  }
+  function updatePreview(){
+    var txt = buildReply(askBack.checked);
+    preview.textContent = txt || "아직 정리할 답변이 없어요.";
+  }
+
+  $("#copyReply").addEventListener("click", function(){
+    var txt = buildReply(askBack.checked);
+    if(!txt){ toast("먼저 ChatGPT 답변을 붙여넣어 주세요"); result.focus(); return; }
+    copyWith(txt, "초코 전달용으로 정리해 복사했어요 — 채팅창에 붙여넣기", "복사가 막혔어요. 미리보기의 텍스트를 직접 선택해 복사해주세요");
+  });
+
+  function download(name, text, mime){
+    try{
+      var blob = new Blob([text], {type: mime + ";charset=utf-8"});
+      if(window.navigator && window.navigator.msSaveOrOpenBlob){
+        window.navigator.msSaveOrOpenBlob(blob, name); return;
+      }
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url; a.download = name; a.rel = "noopener";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 2000);
+      toast(name + " 저장을 시작했어요", {gold:true});
+    }catch(e){
+      toast("파일 저장이 막혔어요 — 미리보기 텍스트를 복사해 쓰세요", {ms:5000});
+    }
+  }
+
+  $("#saveTxt").addEventListener("click", function(){
+    var txt = buildReply(askBack.checked);
+    if(!txt){ toast("먼저 ChatGPT 답변을 붙여넣어 주세요"); result.focus(); return; }
+    download("choko-gpt-" + fileStamp(new Date()) + ".txt", txt, "text/plain");
+  });
+
+  $("#saveMd").addEventListener("click", function(){
+    var body = result.value.replace(/^\s*\n+/, "").replace(/\s+$/, "");
+    if(!body){ toast("먼저 ChatGPT 답변을 붙여넣어 주세요"); result.focus(); return; }
+    var now = new Date();
+    var md = [
+      "---",
+      "source: ChatGPT",
+      "saved: " + stamp(now),
+      "chars: " + body.length,
+      "from_brief: " + (brief.value.trim() ? "yes" : "no"),
+      "---",
+      "",
+      "# [GPT 결과 회신] ChatGPT · " + stamp(now),
+      "",
+      body,
+      "",
+      "---",
+      "초코퀀트 브리지에서 저장 (sky1856.github.io/Us-stock-chart/bridge/)"
+    ].join("\n");
+    download("choko-gpt-" + fileStamp(now) + ".md", md, "text/markdown");
+  });
+
+  /* ── 입력 이벤트 & 저장 ─────────────────────────── */
+  var saveTimer = null;
+  function save(){
+    if(saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(function(){
+      try{
+        localStorage.setItem(LS_KEY, JSON.stringify({ brief: brief.value, result: result.value, ask: askBack.checked }));
+      }catch(e){ /* 저장 불가(사생활 모드 등)는 무시 */ }
+    }, 350);
+  }
+  brief.addEventListener("input", syncCounts);
+  result.addEventListener("input", syncCounts);
+  askBack.addEventListener("change", function(){ updatePreview(); save(); });
+
+  /* ── 초기 로드: URL 파라미터 → 저장본 ───────────── */
+  function readParam(){
+    var hp = new URLSearchParams(location.hash.replace(/^#/, ""));
+    var qp = new URLSearchParams(location.search);
+    var get = function(k){
+      var v = hp.get(k) || qp.get(k);
+      return (v === null || v === undefined) ? "" : v.trim();
+    };
+    return { task: get("task") || get("q"), title: get("title") };
+  }
+
+  function init(){
+    var p = readParam();
+    if(p.task){
+      brief.value = p.task;
+      banner.classList.add("on");
+      if(p.title) $("#srcName").textContent = "‘" + p.title.slice(0, 40) + "’ 브리프";
+    }else{
+      try{
+        var raw = localStorage.getItem(LS_KEY);
+        if(raw){
+          var s = JSON.parse(raw) || {};
+          if(typeof s.brief === "string") brief.value = s.brief;
+          if(typeof s.result === "string") result.value = s.result;
+          if(typeof s.ask === "boolean") askBack.checked = s.ask;
+        }
+      }catch(e){ /* 무시 */ }
+    }
+    syncCounts();
+  }
+
+  init();
+  window.addEventListener("hashchange", function(){
+    var p = readParam();
+    if(p.task){ brief.value = p.task; banner.classList.add("on"); syncCounts(); }
+  });
+})();
+</script>
+</body>
+</html>
