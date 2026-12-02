@@ -1266,11 +1266,37 @@
   /* ── 🏢 창업 — 9차 $3,000 · 총수익 $5,000 이상은 $2,000 할인가 ──────────────
      · 운용액이 지갑에 연동되면서 창업비 $6,000(= 시작 지갑의 60%)이 너무 무거워
        하락 분기에 창업자가 미창업 사원보다 4배 불리해지던 문제를 절반으로 줄였다. */
+  /* 🚪 2026-12-02 회장님 지시 — 창업 조건 게이트(일반 게스트 전용 · 관리자는 예전처럼 통과)
+     · 단일 기준표: hq_crew.js 의 TIERS 사다리와 같은 값 하나만 본다.
+       **팀장(총수익 $5,000) 이상 또는 총순자산 $15,000 이상** + **자유현금(현금 − 대출원리금) ≥ 창업비**.
+     · CO_GATE_TIER 는 TIERS 에서 계산한다(tierOf(5000) = '팀장') — 직급 이름을 두 곳에 적지 않는다.
+     · 관리자 모드(회장님 개발자 계정)는 직급·창업비 조건 없이 바로 창업할 수 있다(기존 동작 유지). */
     var CO_PRICE, CO_PRICE_DISCOUNT, CO_TIER_PNL;
+    var CO_GATE_PNL, CO_GATE_NET, CO_GATE_TIER;
   function coPriceNow() { return shopPnl() >= CO_TIER_PNL ? CO_PRICE_DISCOUNT : CO_PRICE; }
+  /* 🚪 창업 조건 한 번에 계산 — 화면(paintCompany)과 실행(companyFound)이 같은 함수를 본다 */
+  function coGateOf() {
+    var admin = false;
+    try { admin = adminMode(); } catch (e) { admin = false; }
+    var price = admin ? 0 : coPriceNow();
+    var pnl = 0, net = 0, free = 0;
+    try { pnl = shopPnl(); } catch (e) { pnl = 0; }
+    try { net = (typeof hqTotalNet === 'function') ? hqTotalNet() : shopBalance(); } catch (e) { net = 0; }
+    try { free = freeCash(); } catch (e) { free = 0; }
+    var needPnl = hqNum(CO_GATE_PNL) || 5000, needNet = hqNum(CO_GATE_NET) || 15000;
+    var tierOk = pnl >= needPnl || net >= needNet;
+    var cashOk = free + 1e-9 >= price;
+    var miss = [];
+    if (!tierOk) miss.push(CO_GATE_TIER + ' 직급 필요 (총수익 ' + hqUSD(needPnl) + ' 또는 총순자산 ' + hqUSD(needNet) + ')');
+    if (!cashOk) miss.push('자유현금 부족 (' + hqUSD(free) + ' / ' + hqUSD(price) + ')');
+    return { admin: admin, price: price, pnl: pnl, net: net, free: free,
+             tierOk: tierOk, cashOk: cashOk, ok: admin ? true : (tierOk && cashOk), miss: miss };
+  }
   function paintCompany() {
-    var nm = SHOP.company || '', cut = shopPnl() >= CO_TIER_PNL, price = coPriceNow();
-    var sig = (nm || '_') + '|' + (cut ? 1 : 0) + '|' + price + '|' + Math.round(freeCash());
+    var nm = SHOP.company || '';
+    var g = coGateOf(), cut = shopPnl() >= CO_TIER_PNL, price = g.price;
+    var sig = (nm || '_') + '|' + (g.admin ? 'A' : (g.ok ? 'Y' : 'N')) + '|' + (cut ? 1 : 0) + '|' + price + '|'
+      + Math.round(g.free) + '|' + Math.round(g.pnl) + '|' + Math.round(g.net) + '|' + esc(g.miss.join('·'));
     Array.prototype.forEach.call(document.querySelectorAll('[data-company-box]'), function (el) {
       if (el.getAttribute('data-co') === sig) return;
       el.setAttribute('data-co', sig);
@@ -1280,11 +1306,17 @@
       } else {
         el.innerHTML = '<div class="co-h">🏢 내 회사 설립 <em>대표가 되어 AI 팀원을 채용·관리합니다</em></div>'
           + '<div class="co-row"><input class="co-i" maxlength="16" placeholder="회사명 (예: 정우 퀀트)" data-co-in aria-label="회사명">'
-          + '<button type="button" class="co-b" data-cofound="1">창업 ' + hqUSD(price) + (cut ? ' · 팀장 할인' : '') + '</button></div>'
-          + '<span class="co-note">정가 ' + hqUSD(CO_PRICE) + ' · 팀장(총수익 ' + hqUSD(CO_TIER_PNL)
-          + ') 이상이면 ' + hqUSD(CO_PRICE_DISCOUNT) + '로 창업 · 창업하면 🏚️ 단칸방을 선물로 드립니다'
-          + '<br>🏦 창업 가능 금액 <b>' + hqUSD(freeCash()) + '</b> (현금 ' + hqUSD(shopBalance())
-          + ' − 대출 ' + hqUSD(bank().loan) + ') · 빌린 돈으로는 창업할 수 없습니다</span>';
+          + '<button type="button" class="co-b" data-cofound="1"' + (g.ok ? '' : ' disabled aria-disabled="true"') + '>'
+          + (g.ok ? '' : '🔒 ') + '창업 ' + (g.admin ? '$0' : hqUSD(price)) + (!g.admin && cut ? ' · 팀장 할인' : '') + '</button></div>'
+          + '<span class="co-note">' + (g.admin
+              ? '👑 관리자 모드 — 직급·창업비 조건 없이 바로 창업합니다 (창업비 $0) · 창업하면 🏚️ 단칸방을 드립니다'
+              : '정가 ' + hqUSD(CO_PRICE) + ' · ' + CO_GATE_TIER + '(총수익 ' + hqUSD(CO_TIER_PNL) + ') 이상이면 ' + hqUSD(CO_PRICE_DISCOUNT) + '로 창업'
+                + ' · 창업하면 🏚️ 단칸방을 선물로 드립니다')
+          + '<br>🏦 창업 가능 금액 <b>' + hqUSD(g.free) + '</b> (현금 ' + hqUSD(shopBalance())
+          + ' − 대출 ' + hqUSD(bank().loan) + ') · 빌린 돈으로는 창업할 수 없습니다'
+          + (g.admin ? '' : '<br>' + (g.ok ? '✅ 창업 조건 충족 — 바로 창업할 수 있습니다'
+              : '🔒 창업 조건 미달 — ' + esc(g.miss.join(' · '))))
+          + '</span>';
       }
     });
   }
@@ -1296,10 +1328,17 @@
     var inp = box ? box.querySelector('[data-co-in]') : null;
     var nm = String((inp && inp.value) || '').replace(/\s+/g, ' ').trim().slice(0, 16);
     if (nm.length < 2) { hqToast('회사명을 2자 이상 적어주세요 (예: 정우 퀀트)', 'warn'); if (inp) inp.focus(); return; }
-    var price = adminMode() ? 0 : coPriceNow(), bal = shopBalance(), free = freeCash();
+    var g = coGateOf();
+    var price = g.price, bal = shopBalance(), free = g.free;
+    /* 🚪 직급 조건 — 일반 게스트만. 회장(관리자)은 예전처럼 조건 없이 창업한다. */
+    if (!g.admin && !g.tierOk) {
+      hqToast('🔒 창업은 ' + CO_GATE_TIER + ' 직급부터 가능합니다 — 총수익 ' + hqUSD(g.pnl) + ' / ' + hqUSD(CO_GATE_PNL)
+        + ' 또는 총순자산 ' + hqUSD(g.net) + ' / ' + hqUSD(CO_GATE_NET) + ' 이상 (상점에서 창업 조건을 확인하세요)', 'warn');
+      return;
+    }
     if (price > bal + 1e-9) { hqToast('창업비가 부족합니다 — ' + hqUSD(price) + ' 필요 · 보유 ' + hqUSD(bal), 'warn'); return; }
     /* 🏦 창업 가능 금액 = (현금 − 미상환 대출원리금) — 대출로 창업하는 꼼수를 막는다 */
-    if (!adminMode() && price > free + 1e-9) {
+    if (!g.admin && price > free + 1e-9) {
       hqToast('🏦 대출 원리금을 빼면 창업 가능 금액이 ' + hqUSD(free) + '입니다 — 필요 ' + hqUSD(price)
         + ' (현금 ' + hqUSD(bal) + ' − 대출 ' + hqUSD(bank().loan) + ') · 먼저 대출을 상환해 주세요', 'warn');
       return;
@@ -1586,6 +1625,9 @@ document.addEventListener('click', function (e) {
     hqToast('🏛️ 본사 대회의실로 돌아왔습니다 — 명패·직원 실루엣·벽 스크린이 모두 돌아옵니다', 'ok');
   });
   CO_PRICE = 3000; CO_PRICE_DISCOUNT = 2000; CO_TIER_PNL = 5000;
+  /* 🚪 창업 조건 단일 기준표 — TIERS 사다리와 같은 값(팀장 = 총수익 $5,000) · 총순자산 대체 경로 $15,000 */
+  CO_GATE_PNL = CO_TIER_PNL; CO_GATE_NET = 15000;
+  CO_GATE_TIER = (function () { try { return tierOf(CO_GATE_PNL); } catch (e) { return '팀장'; } })();
   _lbPaint0 = lbPaint;
 lbPaint = function () {
     var me = lbName();

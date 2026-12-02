@@ -65,28 +65,36 @@
   .wall-live .wl-hero{padding-bottom:2px}
   .wall-live .wl-row{font-size:7px} .wall-live .wl-menu{gap:1px} .wall-live .wl-foot{font-size:5.2px; letter-spacing:.08em; padding-bottom:0}
 }
-/* 📱 모바일 — 같은 카페 메뉴판을 작게. 2026-12-02 회장님 확정:
-   "티비는 작게하고 내자리(상석) 왼쪽편으로" · "초코 대표 이렇게만 남기자"
-   · 자리: 창문 오른쪽 끝(마린 37.5% — 6방 중 가장 넓다) ~ CK 로고 왼쪽(~49.5%) 사이의 **빈 대리석 벽면**
-     (초코 머리 위쪽, PC `.wall-live`가 붙어 있는 바로 그 벽면의 위쪽).
-   · 크기: 27%×34% → 11.4%×21% 로 축소(금액·3번째 줄이 빠져 두 줄만 남았다).
-   · 두 줄만: `LIVE 1위` / `이름 직급` — 금액 없음. 6개 방 공통 좌표. */
+/* 📱 모바일 — 검은 베젤 와이드 모니터 'LIVE 1위'. 2026-12-02 회장님 확정 2차:
+   "검은색 와이드 TV 로" · "이름이 길어지면 왼쪽으로 늘어나게"
+   · 자리: **오른쪽 끝 고정(right:51%)** — CK 로고 왼쪽 앞은 그대로 두고
+     이름이 길어질 때만 왼쪽(창문 방향)으로 넓어진다(width:auto · min 11.4% · max 28% · nowrap).
+   · 모양: 둥근 베이지·금테 간판 → 딥 블랙(#0b0e14) 패널 + 얇은 차콜/다크 실버 베젤 + 상·하 미세 반사광.
+   · 내용은 두 줄 그대로 — `LIVE 1위` / `이름 직급`. 금액 없음. 6개 방 공통 좌표. */
 @media (max-width:760px){
-  .wall-live-m, body.guest-first:not(.adm-on) .wall-live-m{left:37.6%; right:auto; top:12%; width:11.4%; height:21%}
+  .wall-live-m, body.guest-first:not(.adm-on) .wall-live-m{
+    left:auto; right:51.0%; top:12%; width:max-content; min-width:11.4%; max-width:28%; height:18%;
+    padding:0; border:0; background:transparent; border-radius:3px; white-space:nowrap;
+    filter:drop-shadow(0 10px 16px rgba(0,0,0,.72))}
   .wall-live-m .wl-m-scr{
-    inset:0; border-radius:4px; overflow:hidden; padding:5% 6%;
+    position:relative; inset:auto; box-sizing:border-box; width:100%; height:100%;
+    border-radius:3px; overflow:hidden; padding:3px 4px;
     display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:3px;
-    background:
-      repeating-linear-gradient(112deg, rgba(255,255,255,.02) 0 1px, rgba(0,0,0,0) 1px 3px),
-      linear-gradient(168deg,#221F19 0%,#15130F 52%,#0B0A08 100%);
-    border:1px solid rgba(226,196,146,.52);
-    box-shadow:0 0 0 1px rgba(9,8,6,.9), inset 0 0 0 2px rgba(240,214,172,.14),
-      0 8px 18px -10px #000, inset 0 1px 0 rgba(255,244,222,.12)}
-  .wall-live-m .wl-m-h{display:flex; align-items:center; gap:3px; font-size:5.8px; font-weight:900; line-height:1.1;
-    color:#FFE7BC; letter-spacing:.04em; padding-bottom:3px; border-bottom:1px solid rgba(226,196,146,.34)}
-  .wall-live-m .wl-m-h i{width:2.5px; height:2.5px; border-radius:50%; background:#FF5A6E; box-shadow:0 0 5px #FF5A6E}
-  .wall-live-m .wl-m-nm{font-size:8px; font-weight:900; line-height:1.15; color:#FFF5E2; max-width:100%; overflow:hidden;
+    background:linear-gradient(180deg,#141922 0%,#0b0e14 46%,#07090d 100%);
+    border:1px solid #3A414F;
+    box-shadow:0 0 0 1px rgba(0,0,0,.92), inset 0 0 0 1px rgba(255,255,255,.06),
+      inset 0 1px 0 rgba(214,226,242,.16), inset 0 -1px 0 rgba(214,226,242,.07),
+      0 8px 18px -10px #000}
+  /* 상단 유리 반사 — 얇은 빛 한 줄 */
+  .wall-live-m .wl-m-scr::after{content:''; position:absolute; left:6%; right:6%; top:1px; height:34%; pointer-events:none;
+    background:linear-gradient(180deg, rgba(226,238,255,.10), rgba(226,238,255,0)); opacity:.9}
+  .wall-live-m .wl-m-h{position:relative; z-index:1;
+    display:flex; align-items:center; gap:3px; font-size:5.6px; font-weight:900; line-height:1.1;
+    color:#AEBBCD; letter-spacing:.10em; padding-bottom:3px; border-bottom:1px solid rgba(206,222,242,.14)}
+  .wall-live-m .wl-m-h i{width:2.5px; height:2.5px; border-radius:50%; background:#FF4D5E; box-shadow:0 0 5px #FF4D5E}
+  .wall-live-m .wl-m-nm{position:relative; z-index:1;
+    font-size:8px; font-weight:900; line-height:1.15; color:#EDF3FA; max-width:100%; overflow:hidden;
     text-overflow:ellipsis; white-space:nowrap; text-align:left; letter-spacing:-.01em;
-    text-shadow:0 1px 2px rgba(4,8,14,.9)}
+    text-shadow:0 1px 2px rgba(0,0,0,.9), 0 0 8px rgba(160,205,255,.14)}
   .wall-live-m .wl-m-ti{display:none !important}
 }

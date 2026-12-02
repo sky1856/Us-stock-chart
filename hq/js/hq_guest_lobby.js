@@ -1070,10 +1070,18 @@ document.getElementById('lname').addEventListener('input', function () {
     if (lc) lc.textContent = this.value.trim() || '게스트';
   });
 document.getElementById('lgo').addEventListener('click', function () {
-    var name = document.getElementById('lname').value;
+    var raw = (typeof hqNameTrim === 'function') ? hqNameTrim(document.getElementById('lname').value)
+      : String(document.getElementById('lname').value || '').trim();
+    var name = (typeof hqNameClean === 'function') ? hqNameClean(raw) : raw.slice(0, 5);
     var role = nameTier(name, shopPnl(), SHOP.company);   /* 창업자는 대표 · 미창업자는 수익금 사다리 */
     var note = document.getElementById('lnote');
-    if (!name.trim()) {
+    if (typeof hqNameLong === 'function' && hqNameLong(raw)) {
+      document.getElementById('lname').value = name;
+      note.textContent = hqNameRuleText();
+      document.getElementById('lname').focus();
+      return;
+    }
+    if (!name) {
       note.textContent = '이름을 먼저 적어주세요.';
       document.getElementById('lname').focus();
       return;
@@ -1096,8 +1104,16 @@ document.getElementById('ggo').addEventListener('click', function () {
       closeGuestModal();
       return;
     }
-    var name = document.getElementById('gname').value;
+    var raw = (typeof hqNameTrim === 'function') ? hqNameTrim(document.getElementById('gname').value)
+      : String(document.getElementById('gname').value || '').trim();
+    var name = (typeof hqNameClean === 'function') ? hqNameClean(raw) : raw.slice(0, 5);
     var role = nameTier(name, shopPnl(), SHOP.company);   /* 창업자는 대표 · 미창업자는 수익금 사다리 */
+    if (typeof hqNameLong === 'function' && hqNameLong(raw)) {
+      document.getElementById('gname').value = name;
+      document.getElementById('gnote').textContent = hqNameRuleText();
+      document.getElementById('gname').focus();
+      return;
+    }
     if (inviteGuest(name, role)) {
       document.getElementById('gname').value = '';
       closeGuestModal();

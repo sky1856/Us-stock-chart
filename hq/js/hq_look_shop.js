@@ -772,7 +772,14 @@
   }
   function slotCreate(name) {
     if (!adminMode()) { hqToast('👑 관리자 모드 ON에서만 보조 캐릭터를 만들 수 있습니다', 'warn'); return; }
-    var nm = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 12);
+    /* 🪪 2026-12-02 회장님 지시 — 캐릭터 이름은 종류(메인·보조)를 가리지 않고 5자까지 */
+    var raw = (typeof hqNameTrim === 'function') ? hqNameTrim(name) : String(name || '').replace(/\s+/g, ' ').trim();
+    if (typeof hqNameLong === 'function' && hqNameLong(raw)) {
+      var el = document.getElementById('slotNameIn');
+      if (el) { el.value = (typeof hqNameClean === 'function') ? hqNameClean(raw) : raw.slice(0, 5); try { el.focus(); } catch (e) {} }
+      hqToast('🎭 ' + hqNameRuleText(), 'warn'); return;
+    }
+    var nm = (typeof hqNameClean === 'function') ? hqNameClean(raw) : raw.slice(0, 5);
     if (!nm) { hqToast('🎭 보조 캐릭터 이름을 적어 주세요', 'warn'); return; }
     if (nm === lbName()) { hqToast('메인 캐릭터와 같은 이름입니다 — 다른 이름을 써 주세요', 'warn'); return; }
     var id = 'c' + Date.now().toString(36);
@@ -823,7 +830,7 @@
       + (cur === 'main' ? ' <em>메인은 그대로 보존됩니다</em>' : '') + '</div>'
       + '<div class="slot-list">' + rows + '</div>'
       + (cur !== 'main' ? '<button type="button" class="slot-main" data-slot-sw="main">👑 메인 캐릭터로 복귀</button>' : '')
-      + '<div class="slot-new"><input id="slotNameIn" maxlength="12" placeholder="보조 캐릭터 이름 (예: 초코투자)" aria-label="보조 캐릭터 이름">'
+      + '<div class="slot-new"><input id="slotNameIn" maxlength="5" placeholder="보조 캐릭터 이름 (2~5자)" aria-label="보조 캐릭터 이름">'
       + '<button type="button" data-slot-new="1">🎭 추가</button></div>'
       + '<p class="slot-note">보조 캐릭터는 <b>항상 일반 게스트(사원 · $10,000)로 시작</b>하고, 관리자 모드와 완전히 분리됩니다. 지갑·회사·팀원은 따로 쌓이고, 👑 메인으로 돌아가면 회장 상태 그대로입니다.</p>';
   }

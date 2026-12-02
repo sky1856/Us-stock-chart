@@ -363,6 +363,124 @@
   }
   /* 🧪 검증용 내부 훅 — 승인 판정·대기 안건 수 (화면에는 영향 없음) */
   
+  /* ══ 📋 2026-12-02 회장님 지시 — 임직원이 하루 1건씩 결재함에 안건을 올린다 ══════
+     · 예전에는 회장님이 직접 시켜야만 [결재안건] 이 올라와, 평소 결재함이 `📋 0` 으로 비어 있었다.
+     · 지금은 **KST 하루 1회** 임직원 5명(수석 고문 · QA 팀장 · 개발팀장 · 운영팀장 · 디자이너)이
+       날짜 순번대로 돌아가며 실제 업무 안건(시황 리스크 · QA · 개발 · 운영 · 디자인)을 하나 상정한다.
+     · 같은 날 중복 상정 금지 — ① 이 기기 localStorage 날짜표 ② 오늘 자 안건(수동 포함) 존재
+       ③ 서버 hq_messages(role=decision)에 오늘 [결재안건] 이 이미 있음(다른 기기) — 세 겹으로 막는다.
+     · 회장님이 직접 올리는 기존 안건 기능과 충돌하지 않는다(같은 결재함·같은 카운터를 쓴다). */
+    var DAILY_AG_KEY, DAILY_AG_LAST;
+  function dailyAgendaDay() {
+    try { if (typeof quizToday === 'function') return quizToday(); } catch (e) {}
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  /* 오늘 시황을 안건 요약에 그대로 인용한다 — '의미 있는' 안건이 되도록 실제 수치를 쓴다 */
+  function dailyAgendaMarket() {
+    try {
+      var W = window.CKQ_WALL;
+      if (!W) return '';
+      var q = W.qqq || {}, fg = W.fg || {};
+      var s = 'QQQ ' + (q.last != null ? q.last : '-') + ' · 100일선 ' + (q.above100 ? '위' : '아래')
+        + ' · 200일선 ' + (q.above200 ? '위' : '아래');
+      if (fg.score != null) s += ' · 공포탐욕 ' + fg.score + (fg.rating ? '(' + fg.rating + ')' : '');
+      return s;
+    } catch (e) { return ''; }
+  }
+  /* 결재 안건 로테이션 10종 — 5명이 번갈아 오른다(10일 주기) */
+  function dailyAgendaTemplates() {
+    var mkt = dailyAgendaMarket();
+    var m = mkt ? mkt + ' — ' : '';
+    return [
+      { owner: '수석 고문', title: '시황 리스크 점검 — QQQ 100·200일선 구간 대응',
+        summary: m + '안정형 추세 진입 여부와 극단 공포 예외(QQQ RSI(2) < 5) 적용 기준을 오늘도 같은 기준표로 확인합니다.' },
+      { owner: 'QA 팀장', title: 'QA — 결재함 · 상점 화면 겹침 3건 재검수',
+        summary: '모바일 390px에서 결재 안건 카드·상점 가격 버튼 겹침 0을 확인하고, 지난 배포분 회귀 점검을 오늘 마무리합니다.' },
+      { owner: '개발팀장', title: '개발 — 대회의실 LIVE 1위 TV 와이드 모니터 교체',
+        summary: '모바일 벽면 TV를 검은 베젤 와이드 모니터로 바꾸고, 이름이 길면 왼쪽으로만 확장되는지 3개 CSS 파일에서 대조합니다.' },
+      { owner: '운영팀장', title: '운영 — 미창업 사원 일급 · 퀴즈 리워드 밸런스 조정',
+        summary: '일급 $25/일 · 퀴즈 $300 기준으로 창업(팀장 · $5,000)까지 걸리는 일수를 실측해 조정안을 올립니다.' },
+      { owner: '디자이너', title: '디자인 — 명패 · 아바타 실사 톤 2차 통일 시안',
+        summary: '명패 금테와 실사 아바타의 조도·명암을 6개 방에서 같은 톤으로 맞춘 시안 3종을 준비했습니다.' },
+      { owner: '수석 고문', title: '전략실 — 스윙 손절 -10% · 재진입 10거래일 유지 검증',
+        summary: '최근 6개월 구간에서 손절폭·재진입 대기 규칙을 바꿨을 때 승률과 MDD가 어떻게 달라지는지 비교합니다.' },
+      { owner: '개발팀장', title: '개발 — 시뮬 1·3·6·12개월 최신 시세 재생성',
+        summary: '시세 기준일과 시뮬 종료일이 어긋나면 순위표 수익이 틀어집니다 — 재생성 후 네 구간 종료일을 대조합니다.' },
+      { owner: 'QA 팀장', title: 'QA — 창업 조건 잠금(팀장 · 자유현금) 검수',
+        summary: '일반 게스트 계정에서 창업 버튼 잠금·부족 조건 문구·관리자 통과를 계정 3종으로 확인합니다.' },
+      { owner: '운영팀장', title: '운영 — AI 팀원 운용액(총순자산 2.6~6배) 점검',
+        summary: '팀원 손익이 회사 총순자산과 어긋나지 않는지 시뮬 4구간에서 대조하고 보정치를 제안합니다.' },
+      { owner: '디자이너', title: '디자인 — 게스트룸 첫 3분 화면 밀도 정리',
+        summary: '입장 직후 꼭 보여야 할 4개 버튼과 최근 대화 높이를 겹침 없이 다시 맞추는 시안을 올립니다.' }
+    ];
+  }
+  /* 날짜 순번으로 오늘의 안건 1건을 고른다(같은 날 = 같은 사람·같은 안건) */
+  function dailyAgendaPick(day) {
+    var T = dailyAgendaTemplates();
+    if (!T.length) return null;
+    var t = Date.parse(day + 'T00:00:00');
+    var n = isFinite(t) ? Math.floor(t / 86400000) : 0;
+    var idx = ((n % T.length) + T.length) % T.length;
+    var it = T[idx];
+    return { title: it.title, summary: it.summary, owner: it.owner, day: day, daily: true };
+  }
+  /* 오늘 안건이 이미 있나 — 이 기기 날짜표 + 오늘 자 안건(수동 등록 포함) */
+  function dailyAgendaDone(day) {
+    try { if (localStorage.getItem(DAILY_AG_KEY) === day) return true; } catch (e) {}
+    var hit = false;
+    MSGS.concat(extra).forEach(function (m) { if (m && m.agenda && m.day === day) hit = true; });
+    return hit;
+  }
+  function dailyAgendaStamp(day) { DAILY_AG_LAST = day; try { localStorage.setItem(DAILY_AG_KEY, day); } catch (e) {} }
+  /* 다른 기기(회장님 PC·폰)에서 이미 오늘 안건을 올렸으면 중복 상정하지 않는다 — 읽기 전용 GET */
+  function dailyAgendaServerHas(day, cb) {
+    cb = cb || function () {};
+    try {
+      if (typeof fetch !== 'function' || typeof SB_URL === 'undefined' || !SB_URL) return cb(false);
+      fetch(SB_URL + '/rest/v1/hq_messages?select=text,created_at&role=eq.decision&order=created_at.desc&limit=24',
+        { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Cache-Control': 'no-cache' } })
+        .then(function (r) { return r.ok ? r.json() : []; })
+        .then(function (rows) {
+          var has = false;
+          (rows || []).forEach(function (row) {
+            var txt = String(row && row.text || '');
+            if (txt.indexOf('[결재안건]') < 0) return;
+            var d = null;
+            try { d = new Date(row.created_at); } catch (e) { d = null; }
+            if (!d || isNaN(d.getTime())) return;
+            var k = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+            if (k === day) has = true;
+          });
+          cb(has);
+        })
+        .catch(function () { cb(false); });
+    } catch (e) { cb(false); }
+  }
+  /* 하루 1회 상정 — 회장님 기기에서만 돈다(안건·결재는 회장님 전용 규칙 그대로) */
+  function dailyAgendaTick() {
+    var chair = false;
+    try { chair = hqChair(); } catch (e) { chair = false; }
+    if (!chair) return false;
+    var day = dailyAgendaDay();
+    if (dailyAgendaDone(day)) { dailyAgendaStamp(day); return false; }
+    var item = dailyAgendaPick(day);
+    if (!item) return false;
+    dailyAgendaServerHas(day, function (has) {
+      if (has) { dailyAgendaStamp(day); return; }
+      if (dailyAgendaDone(day)) return;
+      var wk = hqStaffKey(item.owner);
+      var who = (PEOPLE[wk] && PEOPLE[wk].name) || item.owner;
+      if (registerAgenda(item)) {
+        dailyAgendaStamp(day);
+        hqToast('📋 ' + who + ' — 오늘의 결재 안건이 올라왔습니다 · 회의록 결재함에서 확인하세요', 'ok');
+        try { refreshAgendaPill(); } catch (e) {}
+        try { updateBStage(); } catch (e) {}
+      }
+    });
+    return true;
+  }
+
   function registerAgenda(item) {
     /* 📋 안건·결재·실행은 **박지훈 회장님 전용** — 게스트 발언은 절대 안건이 되지 않는다 */
     if (!hqChair()) return false;
@@ -372,12 +490,21 @@
     var who = hqStaffKey(item && item.owner) || 'choko';
     var nm = (PEOPLE[who] && PEOPLE[who].name) || '초코';
     var line = '[결재안건] ' + title + (sum ? ' — ' + sum : '');
+    /* 🗓️ 안건이 올라온 날짜 — 오늘 자 안건이 있으면 임직원 자동 상정을 건너뛰는 단일 표식.
+       수동(회장님 직접) 안건도 날짜를 남겨 '하루 1건' 규칙이 한 곳에서 지켜진다. */
+    var day = String(item && item.day || '');
+    if (!day) { try { day = (typeof quizToday === 'function') ? quizToday() : ''; } catch (e) { day = ''; } }
     var dup = false;
     MSGS.concat(extra).forEach(function (m) {
-      if (m && m.agenda && String(m.x || '').indexOf(title) >= 0) dup = true;
+      if (!m || !m.agenda) return;
+      if (String(m.x || '').indexOf(title) < 0) return;
+      /* 날짜가 붙은 안건은 같은 날 것끼리만 중복 — 로테이션 제목이 다른 날 또 나올 수 있다 */
+      if (item && item.day && m.day && m.day !== item.day) return;
+      dup = true;
     });
     if (dup) return false;
-    extra.push({ a: who, t: nowLabel(), tag: 'general', kind: 'chat', x: line, agenda: true });
+    extra.push({ a: who, t: nowLabel(), tag: 'general', kind: 'chat', x: line, agenda: true,
+                 day: day, daily: !!(item && item.daily) });
     lastSpokeAt = Date.now();
     render();
     try { if (typeof updateCounts === 'function') updateCounts(); } catch (e) {}
@@ -472,6 +599,20 @@ try { window.__ckqStaffKey = function (n) { return hqStaffKey(n); }; } catch (e)
     alba3: { k: 'advisor', nm: '수석 고문' }
   };
   AGENDA_PROP = [];
+  DAILY_AG_KEY = 'ckq.hq.daily.agenda.v1';
+  DAILY_AG_LAST = '';
+  /* 하루 1건 임직원 결재 안건 — 부팅 직후 1회 + 5분마다(날짜가 바뀌면 그 날 1건) */
+  setTimeout(function () { try { dailyAgendaTick(); } catch (e) {} }, 2400);
+  setInterval(function () { try { dailyAgendaTick(); } catch (e) {} }, 300000);
+  try {
+    window.ckqDailyAgenda = {
+      day: function () { return dailyAgendaDay(); },
+      pick: function (d) { return dailyAgendaPick(d || dailyAgendaDay()); },
+      done: function (d) { return dailyAgendaDone(d || dailyAgendaDay()); },
+      tick: function () { return dailyAgendaTick(); },
+      reset: function () { try { localStorage.removeItem(DAILY_AG_KEY); } catch (e) {} }
+    };
+  } catch (e) {}
 try {
     window.ckqAgenda = {
       asked: function (t) { return agendaAskedYes(t); },

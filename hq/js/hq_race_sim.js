@@ -687,14 +687,15 @@
       var nmM = top ? String(top.name == null ? '—' : top.name) : '—';
       em.innerHTML = '<span class="wl-m-scr"><span class="wl-m-h"><i></i>LIVE 1위</span>'
         + '<b class="wl-m-nm">' + (top ? esc(nmM) + ' ' + esc(nameTier(nmM, top.pnl, top.company)) : '집계 중') + '</b></span>';
-      /* 이름이 길어도 잘리지 않게 — 카드 폭(11.8%)에 맞춰 글자 크기를 줄인다(7.4 → 최소 5.6px). */
+      /* 이름이 길면 **왼쪽으로 넓어지므로**(CSS width:auto · max 28%) 글자를 먼저 줄이지 않는다.
+         카드가 최대 폭에 닿았을 때만 마지막 수단으로 폰트를 8 → 6.6px 까지 줄인다. */
       (function (nEl) {
         if (!nEl) return;
         var fs = 8;
         nEl.style.fontSize = fs + 'px';
         if (!nEl.clientWidth) return;
-        for (var g = 0; g < 12 && fs > 5.6 && nEl.scrollWidth > nEl.clientWidth + 0.5; g++) {
-          fs = Math.max(5.6, fs - 0.2);
+        for (var g = 0; g < 8 && fs > 6.6 && nEl.scrollWidth > nEl.clientWidth + 0.5; g++) {
+          fs = Math.max(6.6, fs - 0.2);
           nEl.style.fontSize = fs.toFixed(2) + 'px';
         }
       })(em.querySelector('.wl-m-nm'));

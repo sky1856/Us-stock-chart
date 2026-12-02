@@ -556,6 +556,9 @@ body.office-alt .furn-toggle{display:inline-flex}
 .co-i:focus{border-color:rgba(169,139,255,.6)}
 .co-b{flex:0 0 auto; font:inherit; font-size:9px; font-weight:800; cursor:pointer; color:#1A0B33; border-radius:8px;
   padding:6px 9px; border:1px solid rgba(255,255,255,.4); background:linear-gradient(180deg,#E4D4FF,#B08CF5); white-space:nowrap}
+/* 🚪 창업 조건 미달 — 잠금 버튼(누를 수 없음). 부족한 조건은 .co-note 에 함께 적는다 */
+.co-b[disabled], .co-b[aria-disabled="true"]{cursor:not-allowed; color:#9AA6B8;
+  background:linear-gradient(180deg,#3A4150,#262B36); border-color:rgba(255,255,255,.16); box-shadow:none}
 .lb-co{font-style:normal; font-size:8px; color:#A9C0D8; margin-left:3px}
 /* ── 🏦 초코퀀트 은행 — 대출 · 예금 · 파산 워크아웃 (상점·라운지 안) ───────── */
 .bank-wrap{margin:2px 0 10px; padding:9px 10px; border-radius:13px;

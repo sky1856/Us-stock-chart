@@ -1035,12 +1035,20 @@ function qstRoomReady() {
     paintNameBannerLooks();
   }
   function applyMyName(v) {
-    var nm = String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 12);
+    /* 🪪 2026-12-02 회장님 지시 — 캐릭터 이름은 5자까지. 넘치면 자르지 않고 안내하고 멈춘다. */
+    var nmRaw = (typeof hqNameTrim === 'function') ? hqNameTrim(v) : String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+    var nm = (typeof hqNameClean === 'function') ? hqNameClean(v) : nmRaw.slice(0, 5);
     /* 🪄 B안 — 이 브라우저에 이름이 저장돼 있지 않았으면 '첫 입장'이다(새로고침 뒤 환영 토스트로 분기) */
     var hadName = '';
     try { hadName = localStorage.getItem('ckq.my.name') || ''; } catch (e) {}
     var errEl = document.getElementById('nameBannerErr');
     var fail = function (t) { if (errEl) errEl.textContent = t; hqToast('🪪 ' + t, 'warn'); };
+    /* 🪪 이름 길이 — 5자 초과는 받지 않는다(입력칸 maxlength=5 와 같은 규칙) */
+    if (typeof hqNameLong === 'function' && hqNameLong(v)) {
+      var inpEl = document.getElementById('nameBannerIn');
+      if (inpEl) { inpEl.value = nm; try { inpEl.focus(); } catch (e) {} }
+      fail(hqNameRuleText()); return;
+    }
     /* 🪪 입장은 이름(2자 이상) + 캐릭터(외형)가 필수 — 건너뛰기·닫기는 없다. */
     if (nm.length < 2) { fail('이름을 2자 이상 적어 주세요 (예: 김철수)'); return; }
     /* 🛡️ 2026-11-30 회장님 지시 — 아무 이름이나 쓸 수 없다.

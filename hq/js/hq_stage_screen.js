@@ -1193,6 +1193,13 @@
     h = h % 12; if (h === 0) h = 12;
     return ap + ' ' + h + ':' + m;
   }
+  /* 서버 행의 날짜(YYYY-MM-DD) — 결재 안건이 '오늘' 것인지 판단하는 단일 표식(하루 1건 규칙) */
+  function liveDay(iso) {
+    var d = null;
+    try { d = iso ? new Date(iso) : new Date(); } catch (e) { d = null; }
+    if (!d || isNaN(d.getTime())) return '';
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
 
   function liveRowMsg(row) {
     var isQ = row.role === 'question';
@@ -1214,6 +1221,7 @@
       kind: isQ ? 'question' : 'chat',
       x: body,
       agenda: isAg,
+      day: isAg ? liveDay(row.created_at) : '',
       sid: row.id
     };
     if (isSysRow) { m.type = 'sys'; m.name = '시스템'; if (!m.tag || m.tag === 'all') m.tag = 'general'; }
@@ -2534,7 +2542,8 @@ send = function (text) {
     var lgo = document.getElementById('lgo');
     if (!lgo) return;
     lgo.addEventListener('click', function () {
-      var n = (document.getElementById('lname').value || '').trim();
+      var n = (typeof hqNameClean === 'function') ? hqNameClean((document.getElementById('lname').value || ''))
+        : (document.getElementById('lname').value || '').trim().slice(0, 5);
       if (n) liveSetMe(n, nameTier(n, (typeof shopPnl === 'function' ? shopPnl() : 0)));
     });
   })();

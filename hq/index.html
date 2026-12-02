@@ -6,12 +6,12 @@
 <title>ChoKo QUANT · 가상사옥 임직원 단체톡</title>
 <meta name="description" content="ChoKo QUANT 가상사옥 대회의실 임직원 단체 톡방 — 2026년 11월 28일 제1회 전 직원 전체 회의와 오늘의 작업 타임라인.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23081224'/%3E%3Cpath d='M17 21h17l-6 7H24l-2 4 2 4h4l6 7H17l-5-11z' fill='%23e9f2ff'/%3E%3Cpath d='M41 21h8l-9 22h-8z' fill='%23ff3b5c'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/hq_layout.css?v=20261201e">
+<link rel="stylesheet" href="css/hq_layout.css?v=20261202a">
 <link rel="stylesheet" href="css/hq_panels_shop.css?v=20261202d">
 <link rel="stylesheet" href="css/hq_room_head.css?v=20261201d">
 <link rel="stylesheet" href="css/hq_stage_seats.css?v=20261201">
 <link rel="stylesheet" href="css/hq_gameroom.css?v=20261201b">
-<link rel="stylesheet" href="css/hq_pb_talk.css?v=20261202d">
+<link rel="stylesheet" href="css/hq_pb_talk.css?v=20261202e">
 <script src="js/hq_mobile_viewport.js?v=20261201"></script>
 <link rel="stylesheet" href="css/hq_quest.css?v=20261201">
 </head>
@@ -463,7 +463,7 @@
     </div>
     <div class="lb-box"><div class="lb-h">🏆 실시간 자산 순위 <em>총순자산 = 현금+예금−대출+자산가치</em></div><ol class="lb-list" data-lb><li class="empty">순위를 불러오는 중…</li></ol></div>
     <p class="gs-sub" id="gsub">이름을 적으면 대회의실 참석자로 바로 들어옵니다 · 직급은 수익금에 따라 자동으로 올라갑니다.</p>
-    <label class="gs-f"><span>이름</span><input id="gname" maxlength="14" placeholder="예: 송정우" autocomplete="off"></label>
+    <label class="gs-f"><span>이름 <em style="font-style:normal;color:#7C93AB">· 5자까지</em></span><input id="gname" maxlength="5" placeholder="예: 송정우" autocomplete="off"></label>
     <div class="gs-sec">캐릭터</div>
     <div class="gs-avrow">
       <div class="gs-preview" id="gpreview" aria-label="캐릭터 미리보기"></div>
@@ -538,7 +538,7 @@
         <div class="lb-box"><div class="lb-h">🏆 실시간 자산 순위 <em>총순자산 = 현금+예금−대출+자산가치</em></div><ol class="lb-list" data-lb><li class="empty">순위를 불러오는 중…</li></ol></div>
         <div class="gs-sec">이름</div>
         <div class="lg-fields">
-          <input id="lname" maxlength="14" placeholder="이름 (예: 송정우)" autocomplete="off">
+          <input id="lname" maxlength="5" placeholder="이름 (2~5자, 예: 송정우)" autocomplete="off">
         </div>
         <div class="gs-sec">🙂 얼굴 스타일 <em>· 프로필 초상화·좌석 아바타에 반영</em></div>
         <div class="gs-chips" id="lface" role="group" aria-label="얼굴 스타일">
@@ -1236,19 +1236,19 @@
 <script src="js/hq_scan_snapshot.js?v=20261201"></script>
 
 <!-- hq/js 기능 모듈 17개 (로드 순서 고정 — 바꾸면 부팅 순서가 깨진다) --><script src="js/hq_data.js?v=20261202a"></script>
-<script src="js/hq_identity.js?v=20261201m"></script>
+<script src="js/hq_identity.js?v=20261202a"></script>
 <script src="js/hq_chat.js?v=20261201s"></script>
-<script src="js/hq_chat_ai.js?v=20261201t"></script>
-<script src="js/hq_look_shop.js?v=20261201m"></script>
+<script src="js/hq_chat_ai.js?v=20261202a"></script>
+<script src="js/hq_look_shop.js?v=20261202a"></script>
 <script src="js/hq_admin_wallet.js?v=20261202b"></script>
 <script src="js/hq_crew.js?v=20261201"></script>
-<script src="js/hq_bank_office.js?v=20261201"></script>
-<script src="js/hq_race_sim.js?v=20261202c"></script>
+<script src="js/hq_bank_office.js?v=20261202a"></script>
+<script src="js/hq_race_sim.js?v=20261202d"></script>
 <script src="js/hq_talent_visit.js?v=20261201m"></script>
-<script src="js/hq_guest_lobby.js?v=20261202c"></script>
-<script src="js/hq_stage_screen.js?v=20261202c"></script>
+<script src="js/hq_guest_lobby.js?v=20261202d"></script>
+<script src="js/hq_stage_screen.js?v=20261202d"></script>
 <script src="js/hq_staff_shop.js?v=20261201m"></script>
-<script src="js/hq_quest_ui.js?v=20261201m"></script>
+<script src="js/hq_quest_ui.js?v=20261202a"></script>
 <script src="js/hq_gameroom_motors.js?v=20261202v"></script>
 <script src="js/hq_items_hall.js?v=20261201m"></script>
 <script src="js/hq_meetroom.js?v=20261201f"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261201m"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
@@ -1620,7 +1620,7 @@
   <div class="nb-card">
     <b class="nb-title">🪪 입장 — 이름만 정하면 바로 입장합니다</b>
     <div class="nb-row">
-      <input id="nameBannerIn" type="text" maxlength="12" autocomplete="off" placeholder="이름 (필수 · 2자 이상, 예: 김철수)">
+      <input id="nameBannerIn" type="text" maxlength="5" autocomplete="off" placeholder="이름 (필수 · 2~5자, 예: 김철수)">
     </div>
     <div class="nb-h2">
       <span class="nb-looks-h">🎭 캐릭터 외형</span>
@@ -1661,7 +1661,7 @@
 </div>
 
 <!-- ══ 🪄 2026-11-30 사본 프리뷰(게스트입장 ABC통합) — 마지막에 실려 모든 기존 규칙을 덮는다 ══ -->
-<link rel="stylesheet" href="css/hq_first3min.css?v=20261202d">
+<link rel="stylesheet" href="css/hq_first3min.css?v=20261202e">
 
 <!-- ══ ☕ 카페 메뉴판 LIVE 1위 벽 TV (2026-11-30 회장님 지시 #28603·#28617·#28624) ══
      · 오른쪽 차트 화면 위(63.5%)에 좁게 떠 있던 TV 를 왼쪽 창가 넓은 벽면(32.6%)으로 옮겼다.
@@ -1670,7 +1670,7 @@
      · 2026-11-30 회장님 지시(#29095) "티비 너무크고 공백이 많음 조금 작게" — 1440 기준
        241×183px → 183×110px 로 줄이고, 세로 여백을 네 줄 사이에 고르게 나눠(space-between)
        빈 공백 없이 딱 붙은 메뉴판으로 다듬었다. 테두리 링도 4/5px → 3/4px 로 얇게. -->
-<link rel="stylesheet" href="css/hq_wall_tv.css?v=20261202d">
+<link rel="stylesheet" href="css/hq_wall_tv.css?v=20261202e">
 
 <!-- ══ 📱 2026-11-30 회장님 제보(#30164 · #30178 · #30196 · #30208) ══════════════════
      · "2d 3d 변환하니깐 위에글자깨짐" — 모바일 상단헤더 버튼 라벨이 세로로 쪼개지고 브랜드와 겹치던 문제.

@@ -63,20 +63,32 @@
   #bankModal .td-row button{min-height:28px}
   .rs-add button, .xp-targets button, .pb-q button, .pb-acts button{min-height:32px}
 }
-/* ⑧ 📺 모바일 3D — 창문 오른쪽 끝 ~ CK 로고 왼쪽 빈 대리석 벽면의 콤팩트 'LIVE 1위' TV
-   2026-12-02 회장님 확정(상석 왼쪽편 · 작게 · 초코 대표 두 줄) — hq_wall_tv.css 와 같은 좌표 */
+/* ⑧ 📺 모바일 3D — 창문 오른쪽 끝 ~ CK 로고 왼쪽 빈 대리석 벽면의 'LIVE 1위' 와이드 TV
+   2026-12-02 회장님 확정 2차 — 검은 베젤 와이드 모니터 · 오른쪽 끝(right:51%) 고정 · 이름이 길면 왼쪽으로 확장
+   (hq_wall_tv.css · hq_first3min.css 와 **동일한 블록** — 3개 파일이 갈라지면 안 된다) */
 .wall-live-m{display:none}
 @media (max-width:760px){
-  .wall-live-m{display:block; position:absolute; left:37.6%; right:auto; top:12%; width:11.4%; height:21%;
-    z-index:3; padding:0; border:0; cursor:pointer; background:transparent; border-radius:6px}
-  .wall-live-m .wl-m-scr{position:absolute; inset:0; border-radius:4px; overflow:hidden;
-    display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:3px; padding:5% 8%;
-    background:linear-gradient(180deg, rgba(6,16,28,.86), rgba(4,10,18,.92));
-    border:1px solid rgba(150,225,255,.45); box-shadow:0 6px 18px -10px #000, inset 0 0 12px -6px rgba(120,220,255,.7)}
-  .wall-live-m .wl-m-h{display:flex; align-items:center; gap:3px; font-size:6px; font-weight:900; color:#FFD98A; letter-spacing:.08em}
-  .wall-live-m .wl-m-h i{width:2.5px; height:2.5px; border-radius:50%; background:#FF5A6E; box-shadow:0 0 5px #FF5A6E}
-  .wall-live-m .wl-m-nm{font-size:8.6px; font-weight:800; color:#EAF6FF; max-width:100%; overflow:hidden;
-    text-overflow:ellipsis; white-space:nowrap; text-align:left}
+  .wall-live-m{display:block; position:absolute; left:auto; right:51.0%; top:12%; width:max-content; min-width:11.4%; max-width:28%; height:18%;
+    z-index:3; padding:0; border:0; cursor:pointer; background:transparent; border-radius:3px; white-space:nowrap;
+    filter:drop-shadow(0 10px 16px rgba(0,0,0,.72))}
+  .wall-live-m .wl-m-scr{position:relative; inset:auto; box-sizing:border-box; width:100%; height:100%;
+    border-radius:3px; overflow:hidden; padding:3px 4px;
+    display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:3px;
+    background:linear-gradient(180deg,#141922 0%,#0b0e14 46%,#07090d 100%);
+    border:1px solid #3A414F;
+    box-shadow:0 0 0 1px rgba(0,0,0,.92), inset 0 0 0 1px rgba(255,255,255,.06),
+      inset 0 1px 0 rgba(214,226,242,.16), inset 0 -1px 0 rgba(214,226,242,.07),
+      0 8px 18px -10px #000}
+  .wall-live-m .wl-m-scr::after{content:''; position:absolute; left:6%; right:6%; top:1px; height:34%; pointer-events:none;
+    background:linear-gradient(180deg, rgba(226,238,255,.10), rgba(226,238,255,0)); opacity:.9}
+  .wall-live-m .wl-m-h{position:relative; z-index:1;
+    display:flex; align-items:center; gap:3px; font-size:5.6px; font-weight:900; line-height:1.1;
+    color:#AEBBCD; letter-spacing:.10em; padding-bottom:3px; border-bottom:1px solid rgba(206,222,242,.14)}
+  .wall-live-m .wl-m-h i{width:2.5px; height:2.5px; border-radius:50%; background:#FF4D5E; box-shadow:0 0 5px #FF4D5E}
+  .wall-live-m .wl-m-nm{position:relative; z-index:1;
+    font-size:8px; font-weight:900; line-height:1.15; color:#EDF3FA; max-width:100%; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; text-align:left; letter-spacing:-.01em;
+    text-shadow:0 1px 2px rgba(0,0,0,.9), 0 0 8px rgba(160,205,255,.14)}
 }
 /* ⑨ 첫 방문 이름 배너 */
 #nameBanner{position:fixed; inset:0; z-index:420; display:none; align-items:center; justify-content:center; padding:12px}

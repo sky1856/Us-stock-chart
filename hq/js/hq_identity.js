@@ -9,6 +9,17 @@
   /* ── 임직원 ───────────────────────────────────────────────────────── */
     var PEOPLE;
 
+  /* ══ 🪪 캐릭터 이름 길이 = 5자 (2026-12-02 회장님 지시) ═══════════════════
+     · 입장 배너 · 게스트 라운지 · 게스트 초대 · 이름 변경이 모두 이 한 곳을 본다.
+     · 임직원 이름(초코 2 · 수석 고문 5 · QA 팀장 5 · 개발팀장 4 · 운영팀장 4 · 디자이너 4)과
+       자동 생성 게스트 번호(게스트1 ~ 게스트99 = 5자)도 모두 5자 이내다. */
+    var HQ_NAME_MAX;
+  function hqNameMax() { return HQ_NAME_MAX; }
+  function hqNameTrim(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); }
+  function hqNameClean(v) { return hqNameTrim(v).slice(0, HQ_NAME_MAX); }
+  function hqNameLong(v) { return hqNameTrim(v).length > HQ_NAME_MAX; }
+  function hqNameRuleText() { return '이름은 ' + HQ_NAME_MAX + '자까지 쓸 수 있어요 (예: 김철수)'; }
+
   /* ── 이름 표기 규칙 — 이름은 순수 이름(박지훈)만, 직급(회장)은 배지로만 ─────
      · 회장님 지시: "이름만 남겨야 · 그럼 회의실도 수정"
      · 예전에 저장된 '박지훈 회장' 표기(hq_wallets·hq_messages)는 '박지훈'으로 읽어
@@ -279,5 +290,6 @@ try { PEOPLE.me.name = MY_NAME; PEOPLE.me.mono = myInitial(); PEOPLE.me.role = '
   LEGACY_ME_RE = /^박지훈\s*회장$/;
   CHAIR_ROW_NAMES = { '박지훈': 1, '박지훈 회장': 1 };
   GUEST_SELF_KEY = 'ckq.guest.self';
+  HQ_NAME_MAX = 5;
 try { window.restoreOwnerName = restoreOwnerName; } catch (e) {}
 });

@@ -623,6 +623,37 @@ def main():
           and '차액 업그레이드' not in read(hqp) and '업그레이드 — 차액' not in hqs,
           '#35136·#35147 — 내 사무실과 짝지어진 회의실만 정가 구매, 이전 회의실은 70% 매각')
 
+    # ---------- 17. 2026-12-02 3건 일괄(창업 조건 · 일일 결재안건 · 모바일 와이드 TV) + 이름 5자 ----------
+    check('🚪 창업 조건 = 팀장(총수익 $5,000) 또는 총순자산 $15,000 + 자유현금 ≥ 창업비 (일반 게스트)',
+          'function coGateOf()' in hqs and 'CO_GATE_PNL = CO_TIER_PNL; CO_GATE_NET = 15000;' in hqs
+          and "CO_GATE_TIER = (function () { try { return tierOf(CO_GATE_PNL); } catch (e) { return '팀장'; } })();" in hqs
+          and 'if (!g.admin && !g.tierOk) {' in hqs and 'aria-disabled="true"' in hqs,
+          '직급표는 hq_crew TIERS 에서 계산 · 화면 잠금(paintCompany)과 실행(companyFound)이 같은 함수 · 관리자는 예전처럼 무조건 창업')
+    check('🚪 창업 조건 판정은 한 함수(coGateOf)만 본다', hqs.count('coGateOf()') >= 3,
+          'paintCompany · companyFound · 검수 훅이 같은 기준표를 쓰지 않으면 화면과 실행이 갈라진다')
+    check('📋 하루 1건 임직원 결재안건(수석 고문·QA 팀장·개발팀장·운영팀장·디자이너)',
+          'function dailyAgendaTick()' in hqs and 'ckq.hq.daily.agenda.v1' in hqs
+          and "owner: '수석 고문'" in hqs and "owner: 'QA 팀장'" in hqs and "owner: '개발팀장'" in hqs
+          and "owner: '운영팀장'" in hqs and "owner: '디자이너'" in hqs,
+          'KST 하루 1회 · 10종 로테이션 · 회장 기기에서만 상정(안건·결재 회장 전용 규칙 유지)')
+    check('📋 같은 날 중복 상정 금지 = 로컬 날짜표 + 오늘 자 안건 + 서버(role=decision)',
+          'function dailyAgendaDone(day)' in hqs and 'm.day === day' in hqs and 'function dailyAgendaServerHas(day, cb)' in hqs
+          and "role=eq.decision" in hqs,
+          '회장님 PC·폰 두 기기에서 동시에 열어도 오늘 1건만 올라간다')
+    check('📺 모바일 LIVE 1위 = 검은 베젤 와이드 TV · 오른쪽 끝 고정 · 이름이 길면 왼쪽 확장',
+          hqs.count('right:51.0%; top:12%; width:max-content; min-width:11.4%; max-width:28%') == 3
+          and hqs.count('#0b0e14') >= 3,
+          'hq_wall_tv.css · hq_pb_talk.css · hq_first3min.css 3개 동일 블록 · PC .wall-live 는 그대로(left 32.6%)')
+    check('📺 모바일 LIVE 1위 = 폰트를 먼저 줄이지 않는다(확장 우선)',
+          'nEl.scrollWidth > nEl.clientWidth + 0.5' in hqs and 'fs > 6.6' in hqs,
+          '이름이 길면 왼쪽으로 넓어지고, 최대 폭(28%)에 닿았을 때만 8 → 6.6px')
+    check('🪪 캐릭터 이름 = 5자 제한(입력칸 maxlength=5 + JS 검증)',
+          html_hq.count('maxlength="5"') == 3 and 'id="slotNameIn" maxlength="5"' in hqs
+          and 'HQ_NAME_MAX = 5;' in hqs
+          and 'function hqNameClean(v)' in hqs and 'function hqNameLong(v)' in hqs and 'function hqNameRuleText()' in hqs
+          and 'if (typeof hqNameLong === \'function\' && hqNameLong(v))' in hqs,
+          '입장 배너 · ✏️ 이름 변경 · 게스트 라운지 · 게스트 초대 · 보조 캐릭터(#slotNameIn) — 초과 입력은 자르지 않고 안내 후 차단')
+
     if not quiet:
         for n, d in PASS:
             print('  ok   %s' % n)
