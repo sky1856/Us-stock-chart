@@ -250,6 +250,7 @@ button:is(.on,[aria-pressed="true"],[aria-selected="true"]):not(.adm-toggle):not
 .adm-scope-b button.on span{color:#4A3410}
 .adm-scope-b button.on.danger-all{color:#FFF0EC; background:linear-gradient(180deg,#FF8E7A,#D8452C); border-color:rgba(255,150,130,.95)}
 .adm-scope-b button.on.danger-all span{color:#FFE2DA}
+.adm-scope-b button:focus{outline:none}
 .adm-scope-b button:focus-visible{outline:2px solid rgba(255,226,150,.9); outline-offset:2px}
 .adm-scope[data-scope="all"] .adm-scope-b button.on b::before{content:'⚠ '}
 /* 🎭 캐릭터 만든 사람들 — 이름 · 성별/캐릭터 · 회사/직급 · 생성일 */
