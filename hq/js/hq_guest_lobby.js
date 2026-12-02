@@ -42,11 +42,12 @@
   function chairFigure(s) {
     /* 👑 2026-12-01 회장님 확정(#32725·#32730) — 상석에는 작은 둥근 .bsil SVG 대신,
        1번 마린시티 방 의자에 앉아 있는 **큰 정장 실루엣**(양팔을 팔걸이에 올린 포즈)을
-       금빛 림라이트를 입힌 투명 WebP 로 올린다. 6개 대회의실 상석 의자 공통. */
-    if (!meSeated) return '<img class="boss-seat-photo" src="assets/boardrooms/boss-seated.webp?v=20261201c" alt="">';
-    return '<div class="bust cut">'
-      + gavHTML({ img: meModel.sex === 'f' ? 'guestF' : 'guestM', fit: meModel.fit, acc: meModel.acc, face: meModel.face }, true)
-      + '</div>';
+       금빛 림라이트를 입힌 투명 WebP 로 올린다. 6개 대회의실 상석 의자 공통.
+       2026-12-02 회장님 지시(모바일 라이브 스크린샷) — 저장된 착석 캐릭터가 있는 계정(meSeated=true)에서
+       .bust.cut + .gav 가 반환되면 hq_room_head.css 의 `.seat.boss .pod-chair .cfig .gav{display:none}`
+       때문에 상석 의자가 **텅 비어** 보였다. 상석 실루엣은 meSeated 여부와 무관하게 항상 이 사진을 쓴다.
+       (게스트 좌석은 별도 .seat.guest 구조라 이 함수와 무관 — 기존대로 게스트 캐릭터가 앉는다) */
+    return '<img class="boss-seat-photo" src="assets/boardrooms/boss-seated.webp?v=20261202a" alt="">';
   }
   /* 게스트 자리 — 접속/초대된 게스트는 게스트 라운지에서 고른 실제 캐릭터(실사)가
      배경 사진의 빈 가죽의자 위에 앉는다. 미접속 친구는 자리 자체가 없어(초대 전)
@@ -924,10 +925,14 @@
       fitPlane();
       measureCards();
       render3D();
+      /* 💬 2026-12-02 회장님 지시 — 화면을 열 때마다 '지금 발언'·'최근 대화'의 최신 글자가 보이게 */
+      try { bsLatestScroll(); } catch (e) {}
+      setTimeout(function () { try { bsLatestScroll(); } catch (e) {} }, 120);
     } else {
       stopMotion();
       setSide(false);
       renderChat();
+      try { bsLatestScroll(); } catch (e) {}
     }
   }
 

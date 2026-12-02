@@ -680,13 +680,24 @@
       body = '<span class="wl-empty">' + (LB.fails ? '순위 서버 연결 대기' : '순위 집계 중…') + '</span>';
     }
     el.innerHTML = head + body + '</span>';
-    /* 📱 모바일 — 중앙 로고 왼쪽 창가의 콤팩트 'LIVE 1위' TV */
+    /* 📱 모바일 — 중앙 로고 왼쪽(창문 오른쪽 끝 ~ CK 로고 왼쪽) 빈 대리석 벽면의 콤팩트 'LIVE 1위' TV
+       2026-12-02 회장님 확정 — "초코 대표 이렇게만 남기자": LIVE 1위 + 이름·직급 두 줄만. 금액 없음. */
     var em = document.getElementById('wallLiveM');
     if (em) {
       var nmM = top ? String(top.name == null ? '—' : top.name) : '—';
       em.innerHTML = '<span class="wl-m-scr"><span class="wl-m-h"><i></i>LIVE 1위</span>'
-        + '<b class="wl-m-nm">' + esc(nmM) + '</b><span class="wl-m-ti">'
-        + (top ? esc(nameTier(nmM, top.pnl, top.company)) + ' · ' + hqUSD(rowNet(top)) : '집계 중') + '</span></span>';
+        + '<b class="wl-m-nm">' + (top ? esc(nmM) + ' ' + esc(nameTier(nmM, top.pnl, top.company)) : '집계 중') + '</b></span>';
+      /* 이름이 길어도 잘리지 않게 — 카드 폭(11.8%)에 맞춰 글자 크기를 줄인다(7.4 → 최소 5.6px). */
+      (function (nEl) {
+        if (!nEl) return;
+        var fs = 8;
+        nEl.style.fontSize = fs + 'px';
+        if (!nEl.clientWidth) return;
+        for (var g = 0; g < 12 && fs > 5.6 && nEl.scrollWidth > nEl.clientWidth + 0.5; g++) {
+          fs = Math.max(5.6, fs - 0.2);
+          nEl.style.fontSize = fs.toFixed(2) + 'px';
+        }
+      })(em.querySelector('.wl-m-nm'));
       em.onclick = function () {
         lbLoad();
         try { openRoom('guest'); } catch (e) {}
@@ -779,6 +790,8 @@
     }).join('') : '<div class="bsr-row"><span>아직 대화가 없습니다 — 아래에 한마디 남겨 보세요</span></div>')
       + '</div>'
       + '<div class="bsr-foot">💬 입력창에 한마디 남기면 초코·고문·QA가 답합니다</div>';
+    /* 💬 2026-12-02 회장님 지시 — 열 때마다 가장 최신 대화가 보이게(목록 맨 아래로) */
+    try { bsLatestScroll(); } catch (e) {}
   }
 
   /* 명패·이름 옆 직급·왕관 배지 */

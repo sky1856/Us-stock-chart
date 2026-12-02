@@ -63,21 +63,20 @@
   #bankModal .td-row button{min-height:28px}
   .rs-add button, .xp-targets button, .pb-q button, .pb-acts button{min-height:32px}
 }
-/* ⑧ 📺 모바일 3D — 중앙 로고 왼쪽 창가 'LIVE 1위' 콤팩트 TV */
+/* ⑧ 📺 모바일 3D — 창문 오른쪽 끝 ~ CK 로고 왼쪽 빈 대리석 벽면의 콤팩트 'LIVE 1위' TV
+   2026-12-02 회장님 확정(상석 왼쪽편 · 작게 · 초코 대표 두 줄) — hq_wall_tv.css 와 같은 좌표 */
 .wall-live-m{display:none}
 @media (max-width:760px){
-  .wall-live-m{display:block; position:absolute; left:auto; right:2.6%; top:30%; width:27%; height:34%;
+  .wall-live-m{display:block; position:absolute; left:37.6%; right:auto; top:12%; width:11.8%; height:21%;
     z-index:3; padding:0; border:0; cursor:pointer; background:transparent; border-radius:6px}
-  .wall-live-m .wl-m-scr{position:absolute; inset:0; border-radius:5px; overflow:hidden;
-    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px;
+  .wall-live-m .wl-m-scr{position:absolute; inset:0; border-radius:4px; overflow:hidden;
+    display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:3px; padding:5% 8%;
     background:linear-gradient(180deg, rgba(6,16,28,.86), rgba(4,10,18,.92));
     border:1px solid rgba(150,225,255,.45); box-shadow:0 6px 18px -10px #000, inset 0 0 12px -6px rgba(120,220,255,.7)}
-  .wall-live-m .wl-m-h{display:flex; align-items:center; gap:2px; font-size:7px; font-weight:900; color:#FFD98A; letter-spacing:.02em}
-  .wall-live-m .wl-m-h i{width:3px; height:3px; border-radius:50%; background:#FF5A6E; box-shadow:0 0 5px #FF5A6E}
-  .wall-live-m .wl-m-nm{font-size:8.5px; font-weight:800; color:#EAF6FF; max-width:94%; overflow:hidden;
-    text-overflow:ellipsis; white-space:nowrap; text-align:center}
-  .wall-live-m .wl-m-ti{font-size:7px; font-weight:700; color:#8FD9FF; max-width:94%; overflow:hidden;
-    text-overflow:ellipsis; white-space:nowrap}
+  .wall-live-m .wl-m-h{display:flex; align-items:center; gap:3px; font-size:6px; font-weight:900; color:#FFD98A; letter-spacing:.08em}
+  .wall-live-m .wl-m-h i{width:2.5px; height:2.5px; border-radius:50%; background:#FF5A6E; box-shadow:0 0 5px #FF5A6E}
+  .wall-live-m .wl-m-nm{font-size:8.6px; font-weight:800; color:#EAF6FF; max-width:100%; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; text-align:left}
 }
 /* ⑨ 첫 방문 이름 배너 */
 #nameBanner{position:fixed; inset:0; z-index:420; display:none; align-items:center; justify-content:center; padding:12px}
