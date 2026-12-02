@@ -146,8 +146,10 @@ document.querySelectorAll('[data-av]').forEach(function (img) {
     img.src = ASSETS[img.getAttribute('data-av')] || '';
   });
   ROOM_THEMES = [
-    { k: 'marine',     nm: '1. 마린시티 오션뷰',   em: '🌅', src: 'assets/boardrooms/boardroom-marine.webp?v=20261201c',
-      tv: [70.4, 9.2, 27.0, 45.5] },
+    /* 2026-12-02 — 1번 마린시티를 2~6번과 같은 카메라·인물 구도로 다시 만든 배경(노을 오션뷰 + 네온 CK + 오른쪽 차트 액자).
+       인물·의자·명패 좌표는 공통 기준본 그대로라 SEATS 좌표를 방마다 따로 두지 않는다. 차트 액자 히트영역만 새 위치. */
+    { k: 'marine',     nm: '1. 마린시티 오션뷰',   em: '🌅', src: 'assets/boardrooms/boardroom-marine.webp?v=20261202a',
+      tv: [80.3, 9.8, 15.8, 35.4] },
     { k: 'wallstreet', nm: '2. 월가 클래식 마호가니', em: '📈', src: 'assets/boardrooms/boardroom-wallstreet.webp?v=20261201c',
       tv: [83.13, 12.41, 10.83, 38.54] },
     { k: 'swiss',      nm: '3. 스위스 화이트 마블',  em: '💎', src: 'assets/boardrooms/boardroom-swiss.webp?v=20261201c',

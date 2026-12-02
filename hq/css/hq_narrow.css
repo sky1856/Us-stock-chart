@@ -163,7 +163,17 @@ body.guest-first .room.is3d .bstage .bs-recent{
 .pod-chair .cfig .boss-seat-photo{position:absolute; left:50%; bottom:-3px;
   width:208%; max-width:none; height:auto; transform:translateX(-50%);
   pointer-events:none; user-select:none;
-  filter:drop-shadow(0 0 5px rgba(255,214,150,.30)) drop-shadow(0 10px 16px rgba(0,0,0,.55))}
+  /* 2026-12-02 회장님 지시 — "내 실루엣 은은한 금테두리 추가".
+     네온·번쩍임 없이, 1px 안팎의 얇은 골드 라인을 윤곽에 두르고 그 뒤에 아주 옅은 근접광만 둔다.
+     (기존 5px 확산 후광 .30 은 얇은 선을 뭉개므로 .20 으로 낮춰 '은은한' 톤을 지킨다.)
+     · 0.6px  = 화면에서 1px 정도의 또렷한 금선(윤곽)
+     · 1.4px  = 그 선을 부드럽게 감싸는 금빛 근접광
+     · 4px    = 6방 배경 위에서 실루엣이 떠 보이지 않게 하는 최소한의 확산 */
+  filter:
+    drop-shadow(0 0 0.6px rgba(238,198,126,.92))
+    drop-shadow(0 0 1.3px rgba(224,176,96,.40))
+    drop-shadow(0 0 4px rgba(255,214,150,.18))
+    drop-shadow(0 10px 16px rgba(0,0,0,.55))}
 @media (max-width:900px){
   .pod-chair .cfig .boss-seat-photo{width:206%; bottom:-2px}
 }
