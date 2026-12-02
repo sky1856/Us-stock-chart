@@ -161,7 +161,7 @@ body.guest-first .room.is3d .bstage .bs-recent{
      마스크가 상자 밖에서 반복돼 사각 테두리처럼 보인다 → 상석 실루엣 상자에서는 마스크를 끈다. */
 .pod-chair .cfig.boss-fig{-webkit-mask-image:none !important; mask-image:none !important}
 .pod-chair .cfig .boss-seat-photo{position:absolute; left:50%; bottom:-3px;
-  width:208%; max-width:none; height:auto; transform:translateX(-50%);
+  width:208%; max-width:none; height:auto; transform:translateX(calc(-50% + var(--boss-dx, 0%)));
   pointer-events:none; user-select:none;
   /* 2026-12-02 회장님 지시 — "내 실루엣 은은한 금테두리 추가".
      네온·번쩍임 없이, 1px 안팎의 얇은 골드 라인을 윤곽에 두르고 그 뒤에 아주 옅은 근접광만 둔다.
@@ -177,6 +177,17 @@ body.guest-first .room.is3d .bstage .bs-recent{
 @media (max-width:900px){
   .pod-chair .cfig .boss-seat-photo{width:206%; bottom:-2px}
 }
+/* 2026-12-02 회장님 지시 — "실루엣을 머리가 의자 중간에 오게 오른쪽으로 약간 옮기자.
+   스위스 마블은 괜찮으니 그대로".
+   · 배경 사진에서 의자 등받이 좌우 끝을 픽셀로 재서 중심을 구했다(6방 실측):
+     마린·월가·펜트하우스·VIP·갤러리 = 사진 x 905px, 스위스 = 883px(이미 머리와 맞음).
+   · 현재 머리 중심은 사진 폭의 46.73% 라 5개 방은 약 14px(사진 폭의 9.2%) 왼쪽 → 오른쪽으로 9.2% 이동.
+   · 사진 폭 기준 %라서 PC·모바일 어느 폭에서도 같은 비율로 맞는다. */
+html[data-roomtheme="marine"] .pod-chair .cfig .boss-seat-photo,
+html[data-roomtheme="wallstreet"] .pod-chair .cfig .boss-seat-photo,
+html[data-roomtheme="penthouse"] .pod-chair .cfig .boss-seat-photo,
+html[data-roomtheme="viplounge"] .pod-chair .cfig .boss-seat-photo,
+html[data-roomtheme="gallery"] .pod-chair .cfig .boss-seat-photo{--boss-dx:9.2%}
 @media (max-width:760px){
   .pod-chair .cfig .boss-seat-photo{width:214%}
 }

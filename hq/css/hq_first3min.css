@@ -15,9 +15,9 @@ body.guest-first:not(.adm-on) .mbar-adm{display:none !important}
 body.guest-first:not(.adm-on) .bstage .bs-prog[data-empty="1"]{display:none !important}
 /* 첫 화면 무대 — 내 말풍선은 첫 발언 전에는 접어 두고 인사 말풍선 1개만 보인다 */
 body.guest-first:not(.adm-on):not(.me-spoke) .holo-layer .holo[data-holo="me"]{display:none !important}
-/* 모바일 3D LIVE 1위 TV — 말풍선과 겹치지 않게 작게 유지(오른쪽 위 제목도 같이 줄인다) */
+/* 모바일 3D LIVE 1위 TV — 오른쪽 벽면(제목 아래)으로 옮겨 3줄이 다 보이게(2026-12-02) */
 @media (max-width:900px){
-  body.guest-first:not(.adm-on) .wall-live-m{width:22%; height:24%; top:12%}
+  body.guest-first:not(.adm-on) .wall-live-m{width:27%; height:34%; top:30%; right:2.6%; left:auto}
   /* 상단 — 핵심 4개(퀘스트·게스트룸·상점·참여자) + 더보기. 나머지는 더보기 시트 안으로 옮겼다. */
   body.guest-first:not(.adm-on) .mbar .gmbtn-back:not(.rm-in-more),
   body.guest-first:not(.adm-on) .mbar .gmbtn-me:not(.rm-in-more),

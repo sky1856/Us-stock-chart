@@ -275,6 +275,7 @@
     try { paintAdmSim(); } catch (e) {}
     try { paintAdmRace(); } catch (e) {}
     try { if (on) paintAdmWallets(); } catch (e) {}
+    try { if (on) paintAdmChars(); } catch (e) {}
   }
 
   /* ══════════════════════════════════════════════════════════════════════════

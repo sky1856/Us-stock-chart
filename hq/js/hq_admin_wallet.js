@@ -878,6 +878,7 @@
             /* 🏁 2026-12-01 #33769 — 관리자 창의 '등록된 참가자 전체'도 같은 목록으로 다시 그린다.
                (대회 초기화 직후 예전 6명이 남아 보이던 원인) */
             try { paintAdmWallets(); } catch (e) {}
+            try { paintAdmChars(); } catch (e) {}
             try { poachConsume(rows); } catch (e) {}
           } else { lbSetRows(lbMergeStaff([])); lbPaint(); try { paintAdmWallets(); } catch (e) {} }
         }).catch(function () { LB.busy = false; lbSetRows(lbMergeStaff([])); lbPaint(); try { paintAdmWallets(); } catch (e) {} });
@@ -912,6 +913,100 @@
   
 
 
+  /* ══ 🎭 캐릭터 만든 사람들 (2026-12-02 회장님 지시) ══════════════════════════
+     · 관리자 창(👑)에서 hq_wallets 의 캐릭터를 한눈에 — 이름 · 성별/캐릭터 · 회사/직급 · 생성일.
+     · 회장(개발자) 기기 행과 🏁 표식 행(RACE_ROW)은 빼고 센다 — '게스트 데이터 분리' 원칙 그대로.
+     · '생성일'은 hq_wallets 에 created_at 칸이 없어서, 서버 hq_messages 에 그 이름이 **처음** 남긴
+       기록(입장 로그·발언)의 날짜를 쓴다. 남긴 기록이 없으면 — 로 둔다(없는 날짜를 만들지 않는다). */
+  var ADM_CHAR = { seen: null, at: 0 };
+  function admCharFirstSeen(cb) {
+    if (ADM_CHAR.seen && Date.now() - ADM_CHAR.at < 60000) { cb(ADM_CHAR.seen); return; }
+    cb(ADM_CHAR.seen || {});
+    if (typeof SB_URL === 'undefined' || typeof fetch !== 'function') return;
+    fetch(SB_URL + '/rest/v1/hq_messages?select=sender,created_at&order=created_at.asc&limit=600',
+      { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (rows) {
+        var m = {};
+        (rows || []).forEach(function (x) {
+          var n = String((x && x.sender) || '');
+          if (!n) return;
+          var d = String(x.created_at || '').slice(0, 10);
+          if (!d) return;
+          if (!m[n] || d < m[n]) m[n] = d;
+        });
+        ADM_CHAR.seen = m; ADM_CHAR.at = Date.now();
+        try { paintAdmChars(); } catch (e) {}
+      })
+      .catch(function () { ADM_CHAR.at = Date.now(); });
+  }
+  function admCharSex(r) {
+    try { return lookSexOf({ look: String((r && r.look) || '') }) === 'f' ? 'f' : 'm'; } catch (e) { return 'm'; }
+  }
+  /* 상점 의상 8종 밖의 사진 키(안경·왕관)도 읽히는 이름으로 — gm-crown → '왕관 수트' */
+  var ADM_LOOK_EXTRA = { glasses: { m: '안경 수트', f: '안경 수트' }, crown: { m: '왕관 수트', f: '왕관 드레스' } };
+  function admCharLookName(r) {
+    var key = String((r && r.look) || '');
+    var fit = key.replace(/^g[mf]-/, '');
+    var o = null;
+    try { o = outfitOf(fit); } catch (e) { o = null; }
+    if (o) { try { return outfitLabel(o, admCharSex(r)); } catch (e2) { return o.label || fit; } }
+    var x = ADM_LOOK_EXTRA[fit];
+    if (x) return x[admCharSex(r)] || x.m;
+    return fit || '—';
+  }
+  /* 캐릭터 목록 — 관리자 모드 ON 일 때만 그린다 */
+  function paintAdmChars() {
+    var card = document.querySelector('[data-adm-chars]');
+    if (card) { try { card.hidden = !adminMode(); } catch (e) {} }
+    var host = document.querySelector('[data-adm-char-list]');
+    if (!host) return;
+    var rows = (LB.allRows || LB.rows || []).filter(function (r) {
+      if (!r || !r.name) return false;
+      var nm = String(r.name);
+      if (nm === RACE_ROW) return false;                 /* 🏁 표식 전용 행 */
+      try { if (isChairRow(r) || isMeName(nm)) return false; } catch (e) {}   /* 회장·내 행 제외 */
+      return true;
+    }).map(function (r) {
+      var nm = String(r.name);
+      var staff = null;
+      try { staff = hqStaffOf(nm); } catch (e) { staff = null; }
+      return { r: r, nm: nm, staff: !!staff,
+        co: String(r.company || ''), tier: (function () {
+          try { return nameTier(nm, r.pnl, r.company); } catch (e) { return ''; }
+        })() };
+    });
+    if (!rows.length) { host.innerHTML = '<p class="adm-note">아직 캐릭터를 만든 사람이 없습니다.</p>'; return; }
+    var guests = rows.filter(function (x) { return !x.staff; }).length;
+    admCharFirstSeen(function (seen) {
+      rows.forEach(function (x) { x.at = seen[x.nm] || ''; });
+      rows.sort(function (a, b) {
+        if (a.at && b.at && a.at !== b.at) return a.at < b.at ? 1 : -1;
+        if (a.at && !b.at) return -1;
+        if (!a.at && b.at) return 1;
+        return a.nm < b.nm ? -1 : 1;
+      });
+      host.innerHTML = '<div class="cm-top"><span>캐릭터 <b>' + rows.length + '명</b> — 게스트 <b>'
+        + guests + '</b> · 임직원 <b>' + (rows.length - guests) + '</b></span>'
+        + '<i>최근 생성 순 · 생성일을 모르는 캐릭터는 맨 뒤</i></div>'
+        + '<div class="cm-hd"><span></span><span>이름</span><span>성별/캐릭터</span><span>회사/직급</span><span>생성일</span></div>'
+        + '<ul class="cm-list">' + rows.map(function (x) {
+          var r = x.r, sex = admCharSex(r), av = '';
+          try { av = (typeof ASSETS !== 'undefined' && ASSETS && ASSETS[String(r.look || '')]) || ''; } catch (e) { av = ''; }
+          return '<li>' + '<span class="cm-av">' + (av
+              ? '<img src="' + alEsc(av) + '" alt="">'
+              : alEsc(x.nm.slice(0, 1)) ) + '</span>'
+            + '<span class="cm-nm"><b>' + alEsc(x.nm) + '</b>'
+              + (x.staff ? '<i class="cm-star">임직원</i>' : '') + '</span>'
+            + '<span class="cm-look"><i class="' + (sex === 'f' ? 'f' : '') + '">'
+              + (sex === 'f' ? '👩 여' : '👨 남') + '</i><span>' + alEsc(admCharLookName(r)) + '</span></span>'
+            + '<span class="cm-co"><b>' + alEsc(x.co || '미창업') + '</b>'
+              + (x.tier ? '<em>' + alEsc(x.tier) + '</em>' : '') + '</span>'
+            + '<span class="cm-at">' + (x.at || '—') + '</span>'
+            + '</li>';
+        }).join('') + '</ul>';
+    });
+  }
 
 /* ── 이 구간의 실행문 — hq_boot.js 가 원본 순서대로 실행한다 ──────────────── */
 (window.__HQ_BOOT = window.__HQ_BOOT || []).push(function () {
@@ -1307,5 +1402,18 @@ document.addEventListener('click', function (e) {
       }, fromTv ? 140 : 30);
       return;
     }
+  });
+});
+
+/* ── 🎭 캐릭터 목록 새로고침 — 서버(hq_wallets·hq_messages)에서 다시 읽는다 (2026-12-02) ── */
+(window.__HQ_BOOT = window.__HQ_BOOT || []).push(function () {
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('[data-cm-refresh]') : null;
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    ADM_CHAR.seen = null; ADM_CHAR.at = 0;
+    try { lbLoad(); } catch (e2) {}
+    try { paintAdmChars(); } catch (e3) {}
+    try { hqToast('🎭 캐릭터 목록을 다시 불러옵니다', 'ok'); } catch (e4) {}
   });
 });

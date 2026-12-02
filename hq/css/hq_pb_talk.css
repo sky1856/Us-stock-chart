@@ -66,7 +66,7 @@
 /* ⑧ 📺 모바일 3D — 중앙 로고 왼쪽 창가 'LIVE 1위' 콤팩트 TV */
 .wall-live-m{display:none}
 @media (max-width:760px){
-  .wall-live-m{display:block; position:absolute; left:2.4%; top:13.5%; width:23.5%; height:26%;
+  .wall-live-m{display:block; position:absolute; left:auto; right:2.6%; top:30%; width:27%; height:34%;
     z-index:3; padding:0; border:0; cursor:pointer; background:transparent; border-radius:6px}
   .wall-live-m .wl-m-scr{position:absolute; inset:0; border-radius:5px; overflow:hidden;
     display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px;

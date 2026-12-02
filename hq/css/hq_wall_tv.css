@@ -65,11 +65,14 @@
   .wall-live .wl-hero{padding-bottom:2px}
   .wall-live .wl-row{font-size:7px} .wall-live .wl-menu{gap:1px} .wall-live .wl-foot{font-size:5.2px; letter-spacing:.08em; padding-bottom:0}
 }
-/* 📱 모바일 — 같은 카페 메뉴판을 작게(왼쪽 창가). 초코 말풍선(y 30% 아래)과 겹치지 않는 높이까지만 */
+/* 📱 모바일 — 같은 카페 메뉴판을 작게. 2026-12-02 회장님 지시:
+   "순위 티비에 글자가 안보여" · "창문뷰에 최대한 안가리게 위치할수 있나?"
+   · 기존 왼쪽 2.6% / 높이 25.5% 는 노을 오션뷰 창문 한가운데를 덮고, 47px 높이라 3번째 줄(직급·자산)이 잘렸다.
+   · 오른쪽 벽면(제목 아래 · 액자 왼쪽)으로 옮기고 높이를 34% 로 늘려 3줄이 모두 살아나게 한다 — 6개 방 공통 좌표. */
 @media (max-width:760px){
-  .wall-live-m, body.guest-first:not(.adm-on) .wall-live-m{left:2.6%; top:12.4%; width:26%; height:25.5%}
+  .wall-live-m, body.guest-first:not(.adm-on) .wall-live-m{left:auto; right:2.6%; top:30%; width:27%; height:34%}
   .wall-live-m .wl-m-scr{
-    inset:0; border-radius:4px; overflow:hidden; padding:7% 8%;
+    inset:0; border-radius:4px; overflow:hidden; padding:5% 7%;
     display:flex; flex-direction:column; align-items:stretch; justify-content:space-between; gap:0;
     background:
       repeating-linear-gradient(112deg, rgba(255,255,255,.02) 0 1px, rgba(0,0,0,0) 1px 3px),
@@ -77,12 +80,12 @@
     border:1px solid rgba(226,196,146,.52);
     box-shadow:0 0 0 1px rgba(9,8,6,.9), inset 0 0 0 2px rgba(240,214,172,.14),
       0 8px 18px -10px #000, inset 0 1px 0 rgba(255,244,222,.12)}
-  .wall-live-m .wl-m-h{display:flex; align-items:center; gap:3px; font-size:6.6px; font-weight:900;
-    color:#FFE7BC; letter-spacing:.10em; padding-bottom:6%; border-bottom:1px solid rgba(226,196,146,.34)}
+  .wall-live-m .wl-m-h{display:flex; align-items:center; gap:3px; font-size:6.4px; font-weight:900; line-height:1.1;
+    color:#FFE7BC; letter-spacing:.10em; padding-bottom:4%; border-bottom:1px solid rgba(226,196,146,.34)}
   .wall-live-m .wl-m-h i{width:3px; height:3px; border-radius:50%; background:#FF5A6E; box-shadow:0 0 5px #FF5A6E}
-  .wall-live-m .wl-m-nm{font-size:8.6px; font-weight:900; color:#FFF5E2; max-width:100%; overflow:hidden;
-    text-overflow:ellipsis; white-space:nowrap; text-align:left; margin-top:6%;
+  .wall-live-m .wl-m-nm{font-size:8.4px; font-weight:900; line-height:1.15; color:#FFF5E2; max-width:100%; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; text-align:left;
     text-shadow:0 1px 2px rgba(4,8,14,.9)}
-  .wall-live-m .wl-m-ti{font-size:6.6px; font-weight:800; color:#D9C39B; max-width:100%; overflow:hidden;
+  .wall-live-m .wl-m-ti{font-size:6.2px; font-weight:800; line-height:1.2; color:#D9C39B; max-width:100%; overflow:hidden;
     text-overflow:ellipsis; white-space:nowrap; text-align:left; letter-spacing:-.01em}
 }
