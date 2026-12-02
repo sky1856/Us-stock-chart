@@ -67,7 +67,7 @@
    2026-12-02 회장님 확정(상석 왼쪽편 · 작게 · 초코 대표 두 줄) — hq_wall_tv.css 와 같은 좌표 */
 .wall-live-m{display:none}
 @media (max-width:760px){
-  .wall-live-m{display:block; position:absolute; left:37.6%; right:auto; top:12%; width:11.8%; height:21%;
+  .wall-live-m{display:block; position:absolute; left:37.6%; right:auto; top:12%; width:11.4%; height:21%;
     z-index:3; padding:0; border:0; cursor:pointer; background:transparent; border-radius:6px}
   .wall-live-m .wl-m-scr{position:absolute; inset:0; border-radius:4px; overflow:hidden;
     display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:3px; padding:5% 8%;

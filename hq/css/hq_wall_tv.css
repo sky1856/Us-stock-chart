@@ -69,10 +69,10 @@
    "티비는 작게하고 내자리(상석) 왼쪽편으로" · "초코 대표 이렇게만 남기자"
    · 자리: 창문 오른쪽 끝(마린 37.5% — 6방 중 가장 넓다) ~ CK 로고 왼쪽(~49.5%) 사이의 **빈 대리석 벽면**
      (초코 머리 위쪽, PC `.wall-live`가 붙어 있는 바로 그 벽면의 위쪽).
-   · 크기: 27%×34% → 11.8%×21% 로 축소(금액·3번째 줄이 빠져 두 줄만 남았다).
+   · 크기: 27%×34% → 11.4%×21% 로 축소(금액·3번째 줄이 빠져 두 줄만 남았다).
    · 두 줄만: `LIVE 1위` / `이름 직급` — 금액 없음. 6개 방 공통 좌표. */
 @media (max-width:760px){
-  .wall-live-m, body.guest-first:not(.adm-on) .wall-live-m{left:37.6%; right:auto; top:12%; width:11.8%; height:21%}
+  .wall-live-m, body.guest-first:not(.adm-on) .wall-live-m{left:37.6%; right:auto; top:12%; width:11.4%; height:21%}
   .wall-live-m .wl-m-scr{
     inset:0; border-radius:4px; overflow:hidden; padding:5% 6%;
     display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:3px;
