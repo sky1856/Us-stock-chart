@@ -263,7 +263,9 @@
     try { narrow = window.innerWidth <= 760; } catch (e) {}
     var mem = [];
     if (mine || online) {
-      mem.push({ src: hero, acc: acc, nm: host + (mine ? ' (나)' : ''), role: '대표 · 🟢 접속 중', alt: host + ' 대표 전신' });
+      /* 🤖 AI 대표는 웹소켓 접속이 아니라 **상주 집무**(항상 참석) — 문구를 구분한다 */
+      mem.push({ src: hero, acc: acc, nm: host + (mine ? ' (나)' : ''), alt: host + ' 대표 전신',
+                 role: '대표 · 🟢 ' + (vrIsAIHost(host) && !mine ? '집무 중' : '접속 중') });
     } else {
       mem.push({ cls: 'vr-empty', nm: '대표 자리', role: '⚫ 자리비움',
         empty: '<span class="vr-chair" aria-label="대표 자리 — 자리비움"><i>🪑</i><b>자리비움</b></span>' });
@@ -331,7 +333,9 @@
     return '<div class="vr-info">'
       + '<div class="vr-status ' + (online ? 'on' : 'off') + '">'
       + (mine ? '🏛️ 내 회사 — 언제든 질문할 수 있습니다'
-              : (online ? '🟢 <b>' + esc(host) + '</b> 대표님이 <b>접속 중</b>입니다 — 질문을 보내면 대표가 직접 답장합니다'
+              : (online ? (vrIsAIHost(host)
+                  ? '🟢 <b>' + esc(host) + '</b> 대표님이 <b>집무 중</b>입니다 — 질문은 ' + vrProxyWho(o) + ' 바로 정리합니다'
+                  : '🟢 <b>' + esc(host) + '</b> 대표님이 <b>접속 중</b>입니다 — 질문을 보내면 대표가 직접 답장합니다')
                         : '⚫ <b>' + esc(host) + '</b> 대표님은 <b>자리비움</b>입니다 — ' + vrProxyWho(o) + ' 대신 답합니다'))
       + '</div>'
       + '<div class="vr-rows">'
@@ -568,9 +572,12 @@
     VR.log[host] = (VR.log[host] || []).concat([item]);
     VR.pend[item.id] = item;
     if (mine) { item.wait = '내 비서·고문이 답변을 준비하고 있습니다…'; vrPaint(); vrProxyAnswer(host, item, 'mine'); return; }
-    var online = vrHostOnline(host);
+    /* 🤖 AI 대표는 대표 자리에 서 있지만(🟢 집무 중) 실시간 소켓 답장 주체가 아니다 →
+       15초 대기 없이 그 회사의 비서·고문이 바로 정리한다. */
+    var online = vrHostOnline(host) && !vrIsAIHost(host);
     item.st = online ? 'live' : 'wait';
-    item.wait = online ? '🟢 ' + host + ' 대표님께 전달했습니다 — 답장을 기다리는 중…' : '⚫ 자리비움 — 비서·고문이 대신 답변합니다…';
+    item.wait = online ? '🟢 ' + host + ' 대표님께 전달했습니다 — 답장을 기다리는 중…'
+      : (vrIsAIHost(host) ? '🤖 ' + host + ' 대표는 집무 중 — 비서·고문이 바로 정리합니다…' : '⚫ 자리비움 — 비서·고문이 대신 답변합니다…');
     vrPaint();
     vrPost('visit_ping', { id: item.id, to: host, from: vrMe(), q: q, room: vrTabName(), company: String(SHOP.company || ''), at: Date.now() });
     if (online) {

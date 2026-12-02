@@ -560,7 +560,8 @@ def main():
           '#34926·#34936·#34941·#35027·#35032 — 회의실·비서실·고문실을 오가도 같은 카운터')
     check('🟢 접속 중 / ⚫ 자리비움 = 대표 전신 vs 빈 자리(자리비움)',
           'function vrHostOnline(nm)' in hqs and 'LIVE.peers' in hqs and 'presenceState()' in hqs
-          and '대표 · 🟢 접속 중' in hqs and 'vr-empty' in hqs and '⚫ 자리비움' in hqs
+          and "'대표 · 🟢 ' + (vrIsAIHost(host) && !mine ? '집무 중' : '접속 중')" in hqs
+          and 'vr-empty' in hqs and '⚫ 자리비움' in hqs
           and '자리비움</b>' in hqs,
           '#34951·#34956·#34987 — 미접속이면 대표 자리는 비고 비서·고문이 대리 응대')
     check('✉️ 자리비움 방문 보고 = 메일함(방문자·질문·대리 답변)',
