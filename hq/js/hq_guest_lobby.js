@@ -995,7 +995,7 @@
     /* ── 2026-11-30 🚀 테마 통합배포 — 4개 방 모두 '7석 명패가 구운' 같은 배치 ──
        좌 3:3 = 운영팀장(앞) · 개발팀장 · 초코 / 수석 고문 · QA 팀장 · 디자이너(앞).
        hx·hy 는 구운 사진에서 인물 머리 위치를 잰 값(말풍선 지시선이 그 사람 머리에 꽂힌다). */
-    { k:'choko',    x:41.2, y:62.0, hx:35.3, hy:45.7, tone:'cyan', name:'초코', short:'초코', img:'face-choko' },
+    { k:'choko',    x:41.2, y:62.0, hx:35.3, hy:45.7, tone:'cyan', name:'초코', short:'초코', img:'choko-pink-thumb' },
     { k:'advisor',  x:70.9, y:70.0, hx:73.9, hy:47.6, tone:'ruby', name:'수석 고문', short:'고문', img:'face-advisor' },
     { k:'qa',       x:73.0, y:72.6, hx:80.7, hy:50.0, tone:'ruby', name:'QA 팀장', short:'QA', img:'face-qa' },
     { k:'designer', x:84.3, y:81.2, hx:87.6, hy:53.7, tone:'ruby', name:'디자이너', short:'디자인', img:'face-designer' },

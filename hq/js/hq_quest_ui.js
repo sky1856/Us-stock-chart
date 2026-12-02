@@ -876,25 +876,18 @@ function qstRoomReady() {
         return;
       }
     }
-    /* 🔒 2026-12-01 회장님 지시 #35752 — 전담 비서·전략 고문을 아직 안 뽑았으면 그 방은 잠근다.
-       · 비서실 : mySec() 이 없으면 입장 불가 → 상점 [회사 → 비서·고문] 첫 고용으로 바로 안내
-       · 전략실 : advHired() 가 비어 있으면 입장 불가 → 상점 [회사 → 비서·고문] 영입으로 안내
-       (예전에는 빈 방이 그냥 열려 '전담 비서가 없습니다' 안내 카드가 떴다) */
+    /* 🔓 2026-12-02 회장님 지시 — 비서·고문 고용은 **이 방 안**에서 한다.
+       그래서 미고용이어도 비서실·전략실은 **빈 방 + 고용 목록**으로 열린다.
+       (상점 [회사 → 👥 AI 팀원·비서·고문]은 프로필 카탈로그만 — 2026-12-01 #35752 잠금/상점 이동은 해제) */
     if (k === 'sec' || k === 'adv') {
       var hasStaff = false;
       try { hasStaff = (k === 'sec') ? !!mySec() : (advHired().length > 0); } catch (eS) { hasStaff = false; }
       if (!hasStaff) {
         try {
           hqToast((k === 'sec'
-            ? '🔒 비서실은 잠겨 있습니다 — 상점 [🏢 회사 → 💼 비서·고문]에서 전담 비서를 먼저 고용해 주세요'
-            : '🔒 전략실은 잠겨 있습니다 — 상점 [🏢 회사 → 💼 비서·고문]에서 전략 고문을 먼저 영입해 주세요'), 'warn');
+            ? '💼 비서실 — 아직 전담 비서가 없습니다. 이 방에서 바로 고용할 수 있습니다'
+            : '🎯 전략실 — 아직 전략 고문이 없습니다. 이 방에서 바로 영입할 수 있습니다'), 'ok');
         } catch (eT) {}
-        try {
-          openRoom('shop');
-          if (typeof shopViewGo === 'function') shopViewGo('company', 'staff');
-          if (typeof hqStartFirstHire === 'function') hqStartFirstHire(k);
-        } catch (eO) {}
-        return;
       }
     }
     var el = hqRoomEl(k);

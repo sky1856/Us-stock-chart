@@ -134,26 +134,32 @@
     return out;
   }
   function meetAllMembers() { return meetStaffFixed().concat(meetCrewAll()); }
+  /* 👥 2026-12-02 회장님 지시 — 비서·고문의 '항상 참석' 강제를 없애고 **전원 개별 선택**.
+     · s.invite = 선택된 멤버 id 목록(비서·고문·팀원 공통), s.inviteTouched = 사용자가 직접 고른 뒤 true.
+     · 고르기 전(기본)에는 예전과 같게 비서·고문부터 정원까지 자동으로 앉힌다. */
   function meetInviteIds() {
-    var s = meetState(), all = meetCrewAll(), ids = {}, out = [];
-    s.invite.forEach(function (id) { ids[id] = 1; });
+    var s = meetState(), all = meetAllMembers(), ids = {}, out = [];
+    (s.invite || []).forEach(function (id) { ids[id] = 1; });
     all.forEach(function (m) { if (ids[m.id]) out.push(m.id); });
     return out;
   }
-  function meetInvited() {
-    var s = meetState(), cap = meetCap(), fixed = meetStaffFixed();
+  function meetDefaultInvite() {
+    var cap = meetCap();
     if (!cap) return [];
-    var room = cap - fixed.length; if (room < 0) room = 0;
-    var ids = meetInviteIds();
-    var crew = meetCrewAll();
-    var picked = [];
+    return meetAllMembers().slice(0, cap).map(function (m) { return m.id; });
+  }
+  function meetInvited() {
+    var s = meetState(), cap = meetCap();
+    if (!cap) return [];
+    var all = meetAllMembers(), ids = meetInviteIds(), picked = [];
     if (s.inviteTouched) {
-      crew.forEach(function (m) { if (ids.indexOf(m.id) >= 0) picked.push(m); });
+      all.forEach(function (m) { if (ids.indexOf(m.id) >= 0) picked.push(m); });
     } else {
-      picked = crew.slice(0, room);
+      picked = meetDefaultInvite().map(function (id) {
+        return all.filter(function (m) { return m.id === id; })[0];
+      }).filter(function (m) { return !!m; });
     }
-    picked = picked.slice(0, room);
-    return fixed.concat(picked).slice(0, cap);
+    return picked.slice(0, cap);
   }
 
   /* ── 시세·보유 데이터 (검색기와 같은 오리진의 로컬 스냅샷) ─────────────── */
@@ -295,12 +301,14 @@
   }
 
   function meetStatements(card) {
-    var out = [], fixed = meetStaffFixed(), crew = meetInvited().filter(function (m) { return m.kind === 'crew'; });
+    /* 👥 2026-12-02 — 소집된 사람만 발언한다(비서·고문도 선택에서 빠지면 말하지 않는다) */
+    var out = [], invited = meetInvited();
+    var crew = invited.filter(function (m) { return m.kind === 'crew'; });
     var sec = null, adv = null;
-    fixed.forEach(function (m) { if (m.kind === 'sec' && !sec) sec = m; if (m.kind === 'adv' && !adv) adv = m; });
+    invited.forEach(function (m) { if (m.kind === 'sec' && !sec) sec = m; if (m.kind === 'adv' && !adv) adv = m; });
     var held = !!meetHolds()[card.sym];
-    out.push({
-      who: sec ? sec.nm : '비서', kind: 'sec', seat: sec ? sec.id : '',
+    if (sec) out.push({
+      who: sec.nm, kind: 'sec', seat: sec.id,
       role: '비서 · 안건 정리',
       text: '안건 「' + card.title + '」 정리했습니다 — ' + card.sym + ' ' + card.nm + '. 참석 ' + card.roster.length
         + '명 · 근거 ' + card.srcs + '건 · 교차검증 ' + card.cross + '회로 진행합니다.'
@@ -332,8 +340,8 @@
       if (quip) txt += '  ' + quip;
       out.push({ who: m.nm, kind: 'crew', seat: m.id, role: m.role, text: txt });
     });
-    out.push({
-      who: adv ? adv.nm : '수석 고문', kind: 'adv', seat: adv ? adv.id : '',
+    if (adv) out.push({
+      who: adv.nm, kind: 'adv', seat: adv.id,
       role: '고문 · 교차검증 (반대 의견 필수)',
       text: '교차검증했습니다. ' + card.action + ' 방향은 데이터와 맞습니다. ' + meetPick(MEET_ADV_QUIPS, card.id + 'adv')
         + ' 반대 의견 — ' + card.dissent
@@ -469,10 +477,9 @@
         + ' · 내 팀원·비서·고문만 · 하루 유효 카드는 1장';
     }
     var list = meetInvited();
-    var fixed = meetStaffFixed();
     var crewN = list.filter(function (m) { return m.kind === 'crew'; }).length;
-    var secN = fixed.filter(function (m) { return m.kind === 'sec'; }).length;
-    var advN = fixed.filter(function (m) { return m.kind === 'adv'; }).length;
+    var secN = list.filter(function (m) { return m.kind === 'sec'; }).length;
+    var advN = list.filter(function (m) { return m.kind === 'adv'; }).length;
     var ppl = document.getElementById('msPeople');
     if (ppl) {
       ppl.innerHTML = '👥 소집 ' + list.length + '명'
@@ -654,10 +661,9 @@
     if (nm) nm.textContent = room.em + ' ' + room.nm;
     if (loc) loc.textContent = '📍 ' + room.loc + ' · ' + room.feat;
     var list = meetInvited();
-    var fixed = meetStaffFixed();
     var crewN = list.filter(function (m) { return m.kind === 'crew'; }).length;
-    var secN = fixed.filter(function (m) { return m.kind === 'sec'; }).length;
-    var advN = fixed.filter(function (m) { return m.kind === 'adv'; }).length;
+    var secN = list.filter(function (m) { return m.kind === 'sec'; }).length;
+    var advN = list.filter(function (m) { return m.kind === 'adv'; }).length;
     if (seats) {
       seats.innerHTML = '<span class="mt-hs">👥 소집 ' + list.length + '명'
         + (list.length ? ' · 비서 ' + secN + ' · 팀원 ' + crewN + ' · 고문 ' + advN : ' — 팀원을 먼저 채용해 주세요') + '</span>';
@@ -698,26 +704,27 @@
     var host = document.getElementById('mtRoster');
     if (!host) return;
     var room = meetRoom();
-    if (!room) { host.innerHTML = '<div class="mt-empty">회의실을 구매하면 내 팀원·비서·고문이 여기에 표시됩니다.</div>'; return; }
-    var fixed = meetStaffFixed(), crew = meetCrewAll();
+    if (!room) { host.innerHTML = '<div class="mt-empty">회의실을 구매하면 내 팀원·비서·고문을 여기에 소집할 수 있습니다.</div>'; return; }
+    var all = meetAllMembers();
     var cap = meetCap(), ids = meetInviteIds();
     var chosen = meetInvited();
+    var isOn = function (m) { return chosen.some(function (x) { return x.id === m.id; }); };
     var html = '';
-    if (!fixed.length && !crew.length) {
+    if (!all.length) {
       html = '<div class="mt-empty">아직 소집할 팀원이 없습니다 — 🛍️ 상점의 AI 팀원을 먼저 채용해 주세요.</div>';
     } else {
-      fixed.forEach(function (m) {
-        html += '<span class="mt-p ' + m.kind + '" title="항상 참석">'
-          + (m.img ? '<img alt="" src="' + escAttr(m.img) + '">' : '<span class="ph">' + esc(String(m.nm).slice(0, 1)) + '</span>')
-          + '<b>' + esc(m.nm) + '</b><i>' + esc(m.role) + '</i></span>';
-      });
-      crew.forEach(function (m) {
-        var on = chosen.some(function (x) { return x.id === m.id; });
-        html += '<button type="button" class="mt-p' + (on ? '' : ' off') + '" data-minvite="' + escAttr(m.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '">'
+      /* 👥 2026-12-02 — 비서·고문도 '항상 참석'이 아니라 **개별 클릭으로 선택**, 전체 선택·해제 버튼 제공 */
+      html += '<div class="mt-inv-bar"><span class="mt-inv-n">👥 소집 <b>' + chosen.length + '</b> / ' + (cap || 0) + '명</span>'
+        + '<button type="button" class="mt-inv-all" data-minv-all="1">✅ 전체 선택</button>'
+        + '<button type="button" class="mt-inv-all" data-minv-none="1">⬜ 전체 해제</button></div>';
+      all.forEach(function (m) {
+        var on = isOn(m);
+        html += '<button type="button" class="mt-p ' + m.kind + (on ? '' : ' off') + '" data-minvite="' + escAttr(m.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '"'
+          + ' title="' + escAttr((m.kind === 'sec' ? '💼 전담 비서' : (m.kind === 'adv' ? '🎯 전략 고문' : '🤖 AI 팀원')) + ' · 클릭해서 소집/제외') + '">'
           + (m.img ? '<img alt="" src="' + escAttr(m.img) + '">' : '<span class="ph">' + esc(String(m.nm).slice(0, 1)) + '</span>')
           + '<b>' + esc(m.nm) + '</b><i>' + esc(m.role) + (on ? ' · 참석' : ' · 제외') + '</i></button>';
       });
-      if (crew.length > Math.max(0, cap - fixed.length)) {
+      if (all.length > cap) {
         html += '<div class="mt-empty" style="flex:1 1 100%">정원 ' + cap + '명 — 초과분은 소집되지 않습니다(사무실을 올리면 늘어납니다).</div>';
       }
     }
@@ -1188,7 +1195,7 @@
   }
   function meetNextLine() { return MEET_RUN.lines[MEET_RUN.idx] || null; }
   function meetSecretary() {
-    var f = meetStaffFixed().filter(function (x) { return x.kind === 'sec'; })[0];
+    var f = meetInvited().filter(function (x) { return x.kind === 'sec'; })[0];
     return f || null;
   }
   function meetReplyFor(txt) {
@@ -1446,18 +1453,17 @@
   }
   function meetInvite(id) {
     if (MEET_GUEST) return;
-    var s = meetState();
+    var s = meetState(), cap = meetCap();
     var ids = meetInviteIds();
     if (!s.inviteTouched) {
-      /* 첫 클릭 — 현재 자동 참석분을 명시 목록으로 굳힌 뒤 토글한다 */
-      ids = meetInvited().filter(function (m) { return m.kind === 'crew'; }).map(function (m) { return m.id; });
+      /* 첫 클릭 — 지금 자동으로 앉아 있는 전원을 명시 목록으로 굳힌 뒤 토글한다 */
+      ids = meetInvited().map(function (m) { return m.id; });
     }
     var at = ids.indexOf(id);
-    var room = meetRoom(), fixed = meetStaffFixed().length;
     if (at >= 0) ids.splice(at, 1);
     else {
-      if (ids.length + fixed >= meetCap()) {
-        hqToast('👥 소집 상한 ' + meetCap() + '명 — 사무실이나 회의실을 올리면 더 부를 수 있습니다', 'warn');
+      if (ids.length >= cap) {
+        hqToast('👥 소집 상한 ' + cap + '명 — 사무실이나 회의실을 올리면 더 부를 수 있습니다', 'warn');
         return;
       }
       ids.push(id);
@@ -1468,6 +1474,23 @@
     paintMeetRoster();
     paintMeetHero();
     paintMeetStage();
+  }
+  /* ✅ 전체 선택 / ⬜ 전체 해제 (정원까지) */
+  function meetInviteAll() {
+    if (MEET_GUEST) return;
+    var s = meetState(), cap = meetCap();
+    s.invite = meetAllMembers().slice(0, cap).map(function (m) { return m.id; });
+    s.inviteTouched = true;
+    shopSave();
+    paintMeetRoster(); paintMeetHero(); paintMeetStage();
+  }
+  function meetInviteNone() {
+    if (MEET_GUEST) return;
+    var s = meetState();
+    s.invite = [];
+    s.inviteTouched = true;
+    shopSave();
+    paintMeetRoster(); paintMeetHero(); paintMeetStage();
   }
   function meetSetPublic(p) {
     var s = meetState();
@@ -1782,6 +1805,8 @@
       }
       var iv = e.target.closest('[data-minvite]');
       if (iv) { e.preventDefault(); meetInvite(iv.getAttribute('data-minvite')); return; }
+      if (e.target.closest('[data-minv-all]')) { e.preventDefault(); meetInviteAll(); return; }
+      if (e.target.closest('[data-minv-none]')) { e.preventDefault(); meetInviteNone(); return; }
       var pb = e.target.closest('[data-mpub]');
       if (pb) { e.preventDefault(); if (MEET_GUEST) return; meetSetPublic(pb.getAttribute('data-mpub')); return; }
       if (e.target.closest('#mtStart')) { e.preventDefault(); meetRun(); return; }

@@ -25,8 +25,8 @@
       ];
     }
     return [
-      { type:'divider', t:t, title:'제1회 전 직원 전체 회의', sub:'대회의실 · 의장 박지훈 · 사회 CEO 초코' },
-      { a:'choko', t:t, tag:'general', x:'제1회 전 직원 전체 회의 시작합니다! 👏\n아래에 한마디 남기시면 각자 답장합니다.' },
+      { type:'divider', t:t, title:'전체 회의', sub:'대회의실 · 의장 박지훈 · 사회 CEO 초코' },
+      { a:'choko', t:t, tag:'general', x:'전체 회의 시작합니다! 👏\n아래에 한마디 남기시면 각자 답장합니다.' },
       { a:'me', t:t, tag:'general', x:'좋습니다. 그럼 시작하죠. 초코, 안건부터 진행해 주세요.' }
     ];
   }
@@ -110,6 +110,9 @@
   }
   function avHTML(p) {
     if (p.guest) return '<div class="av">' + gavHTML(p) + '</div>';
+    var pk = '';      /* 🩷 초코 최신 분홍 프로필 (2026-12-02) */
+    try { pk = (typeof chokoPinkSrc === 'function') ? chokoPinkSrc(p.name, 'thumb') : ''; } catch (e0) { pk = ''; }
+    if (pk) return '<div class="av"><img src="' + pk + '" alt=""></div>';
     if (p.img && ASSETS[p.img]) return '<div class="av"><img src="' + ASSETS[p.img] + '" alt=""></div>';
     if (p.mono) return '<div class="av ph">' + p.mono + '</div>';
     return '<div class="av"><img src="' + ASSETS[p.img] + '" alt=""></div>';

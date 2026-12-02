@@ -367,3 +367,25 @@ body:not(.adm-known) [data-adm-win]{display:none !important}
 }
 /* 이전 스크립트 호환용 숨김 노드 — .bs-now .tx{display:block} 이 [hidden] 을 덮지 않게 */
 .bs-now .av[hidden], .bs-now .tx[hidden], .bs-now > [hidden]{display:none !important}
+
+/* ══ 2026-12-02 회장님 지시(#37588·#37599) — 대회의실 상단 [💼 실전투자] [🏢 가상투자] 바로가기 ══
+   · 검색기 실전 보유 관리(?mtab=hold) · 회의실 가상투자(?mtab=room)를 새 창으로 연다.
+   · 390px 둘째 줄(검색기·스크린·회의록·실전투자·가상투자)에 줄바꿈·잘림 없이 한 줄로 들어가게
+     라벨·여백만 단계적으로 줄인다(글자가 세로로 쪼개지지 않게 nowrap 고정). */
+.mbar .mbar-tools .gmbtn-invest,
+.room-right .hq-invest{white-space:nowrap; flex-shrink:0}
+.mbar .mbar-tools .gmbtn-invest{background:rgba(255,214,138,.13); border:1px solid rgba(246,205,122,.42); color:#FFE9BE}
+.room-right .hq-invest{color:#FFE9BE; border:1px solid rgba(246,205,122,.42); background:rgba(255,214,138,.1)}
+.mbar .mbar-tools .gmbtn-invest:hover,
+.room-right .hq-invest:hover{border-color:rgba(255,224,150,.8); background:rgba(255,214,138,.2)}
+@media (max-width:430px){
+  .mbar .mbar-tools{gap:3px}
+  .mbar .mbar-tools .gmbtn{font-size:9px; padding:0 7px; gap:2px}
+}
+@media (max-width:376px){
+  .mbar .mbar-tools .gmbtn{font-size:8.6px; padding:0 6px; letter-spacing:-.02em}
+  .mbar .mbar-tools .gmbtn-invest span[aria-hidden]{font-size:9.6px}
+}
+/* 🏢 가상투자 = 아직 연결 전(#37663) — 눌러도 아무 반응 없는 자리 표시. 숨기지 않고 같은 크기로 둔다. */
+.mbar .mbar-tools .gmbtn-soon,
+.room-right .hq-invest-soon{cursor:default; opacity:.62}

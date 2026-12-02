@@ -88,16 +88,17 @@
     var sc = raceScope();
     var box = document.querySelector('.adm-scope');
     if (box) box.setAttribute('data-scope', sc);
-    Array.prototype.forEach.call(document.querySelectorAll('[data-race-scope]'), function (b) {
-      var on = b.getAttribute('data-race-scope') === sc;
+    /* 🗑️ 2026-12-02 회장님 확정(#37708) — 초기화 범위 = 토글 버튼 1개 (ON/OFF) */
+    Array.prototype.forEach.call(document.querySelectorAll('[data-race-scope-tg]'), function (b) {
+      var on = (sc === 'all');
       b.classList.toggle('on', on);
-      b.classList.toggle('danger-all', on && sc === 'all');
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.innerHTML = '🗑️ 게스트 정보 삭제 <b>' + (on ? 'ON' : 'OFF') + '</b>';
     });
     var note = document.querySelector('[data-race-scope-note]');
     if (note) note.innerHTML = sc === 'all'
-      ? '🔴 <b>게스트 정보까지 삭제</b> — 순위표 전원의 <b>지갑·회사·캐릭터·팀원·아이템</b>을 서버에서 지웁니다. 되돌릴 수 없습니다.'
-      : '🟢 <b>순위만 초기화</b> — 순위표 전원을 <b>$10,000</b> 으로 되돌리고, 캐릭터·회사·보유 아이템은 그대로 둡니다.';
+      ? '🗑️ <b>게스트 정보 삭제 ON</b> — 🏁 대회 초기화가 <b>지갑·회사·캐릭터·팀원까지</b> 지웁니다(되돌릴 수 없음).'
+      : '🗑️ <b>게스트 정보 삭제 OFF</b> — 순위표만 <b>$10,000</b> 으로 되돌립니다(캐릭터·회사·아이템 유지).';
     var rb = document.querySelector('[data-race-reset]');
     if (rb) rb.title = sc === 'all'
       ? '서버 순위표 전원 + 게스트 정보(지갑·회사·캐릭터·팀원)까지 삭제 — 되돌릴 수 없습니다'
@@ -907,16 +908,16 @@ document.addEventListener('click', function (e) {
   try { RACE_SCOPE = localStorage.getItem(RACE_SCOPE_KEY) === 'all' ? 'all' : 'rank'; } catch (e) { RACE_SCOPE = 'rank'; }
   try { paintRaceScope(); } catch (e) {}
 document.addEventListener('click', function (e) {
-    var sb = e.target.closest ? e.target.closest('[data-race-scope]') : null;
-    if (!sb) return;
+    var tg = e.target.closest ? e.target.closest('[data-race-scope-tg]') : null;
+    if (!tg) return;
     e.preventDefault(); e.stopPropagation();
     if (!shopIsAdmin()) { hqToast('👑 관리자 모드에서만 초기화 범위를 고를 수 있습니다', 'warn'); return; }
-    RACE_SCOPE = sb.getAttribute('data-race-scope') === 'all' ? 'all' : 'rank';
+    RACE_SCOPE = (raceScope() === 'all') ? 'rank' : 'all';
     try { localStorage.setItem(RACE_SCOPE_KEY, RACE_SCOPE); } catch (e2) {}
     paintRaceScope();
     hqToast(RACE_SCOPE === 'all'
-      ? '🔴 게스트 정보까지 삭제로 골랐습니다 — 🏁 대회 초기화가 지갑·회사·캐릭터·팀원까지 지웁니다'
-      : '🟢 순위만 초기화로 골랐습니다 — 캐릭터·회사·아이템은 그대로 두고 전원 $10,000 으로', RACE_SCOPE === 'all' ? 'warn' : 'ok');
+      ? '🔴 게스트 정보까지 삭제 — 🏁 대회 초기화가 지갑·회사·캐릭터·팀원까지 지웁니다'
+      : '🟢 순위만 초기화 — 캐릭터·회사·아이템은 그대로 두고 전원 $10,000 으로', RACE_SCOPE === 'all' ? 'warn' : 'ok');
   });
   ADM_RACE = { pick: null };
   SIM_BUY_BUFFER = 1500;

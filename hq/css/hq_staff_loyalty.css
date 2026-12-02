@@ -97,6 +97,13 @@
 .hstaff-c .hs-nm b .g5{display:inline-flex;width:auto;flex:0 0 auto;overflow:visible;text-overflow:clip;margin-left:0;vertical-align:1px}
 .hstaff-c i{font-style:normal;font-size:9.2px;color:#9FC2DC;line-height:1.35}
 .hstaff-c .hs-buff{font-size:9.2px;color:#7BE7B0}
+/* 2026-12-02 — 상점은 카탈로그만: 고용 버튼 자리에 '어디서 고용하는지' 안내 칩을 둔다 */
+.hstaff-c .hstaff-src{display:block;margin-top:2px;border-radius:8px;padding:5px 6px;font-size:9.2px;font-weight:800;
+  text-align:center;color:#BFD8F2;background:rgba(10,22,38,.72);border:1px dashed rgba(150,200,255,.3)}
+.shop-staff-note{margin:2px 0 8px;padding:6px 9px;border-radius:10px;font-size:9.8px;font-weight:800;color:#FFE9BE;
+  letter-spacing:-.01em;background:rgba(46,34,10,.72);border:1px solid rgba(246,205,122,.4);line-height:1.35}
+/* 390px — 안내는 반드시 한 줄(넘치면 잘리지 않게 글자만 줄인다) */
+@media (max-width:430px){.shop-staff-note{font-size:8.8px; white-space:nowrap; overflow:hidden; letter-spacing:-.03em}}
 .hstaff-c button{margin-top:2px;border:none;border-radius:8px;padding:6px;font-size:10px;font-weight:800;color:#06131F;background:linear-gradient(180deg,#9FD3FF,#5EA8E8);cursor:pointer}
 .hstaff-c button[disabled]{background:#33475C;color:#7E94A8;cursor:not-allowed}
 /* 비서실 */
@@ -216,6 +223,9 @@
 .ct-slot.ct-adv-me{flex:0 1 34%}
 .ct-slot.ct-adv-me .ct-fig img.ct-body{filter:drop-shadow(0 8px 16px rgba(0,0,0,.55)) drop-shadow(0 0 12px rgba(255,217,138,.34))}
 .adv-fig.on img{filter:drop-shadow(0 0 12px rgba(255,214,130,.78)) drop-shadow(0 0 26px rgba(255,190,80,.34))}
+/* 👥 전략실 팀원 합석 — AI 팀원은 클릭 대상이 아니라 배경 인물이다 */
+.adv-fig.crew{background:none;border:none;pointer-events:none;cursor:default}
+.quote-b .adv-join-b.on{color:#06131F;background:linear-gradient(180deg,#9FE7FF,#4FB8E8);border-color:#9FE7FF}
 /* 🎯 전략실 — 선택된 고문 전신은 **사각 테두리(파란 네모) 없이** 은은한 황금빛 글로우만.
    2026-11-30 회장님 지시 "파란네모는 빼고". 아래 .adv-card 선택 표시는 그대로 둔다. */
 .adv-fig.on, .adv-fig:focus-visible{outline:none !important; border:none !important; box-shadow:none !important}

@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>ChoKo QUANT · 가상사옥 임직원 단체톡</title>
-<meta name="description" content="ChoKo QUANT 가상사옥 대회의실 임직원 단체 톡방 — 2026년 11월 28일 제1회 전 직원 전체 회의와 오늘의 작업 타임라인.">
+<meta name="description" content="ChoKo QUANT 가상사옥 대회의실 임직원 단체 톡방 — 오늘의 회의와 작업 타임라인.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23081224'/%3E%3Cpath d='M17 21h17l-6 7H24l-2 4 2 4h4l6 7H17l-5-11z' fill='%23e9f2ff'/%3E%3Cpath d='M41 21h8l-9 22h-8z' fill='%23ff3b5c'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/hq_layout.css?v=20261202a">
-<link rel="stylesheet" href="css/hq_panels_shop.css?v=20261202d">
+<link rel="stylesheet" href="css/hq_layout.css?v=20261202w">
+<link rel="stylesheet" href="css/hq_panels_shop.css?v=20261202w">
 <link rel="stylesheet" href="css/hq_room_head.css?v=20261201d">
 <link rel="stylesheet" href="css/hq_stage_seats.css?v=20261201">
 <link rel="stylesheet" href="css/hq_gameroom.css?v=20261201b">
@@ -32,7 +32,7 @@
   <img data-key="office-wall" alt="" src="assets/bank/office-wall.webp">
   <img data-key="office-cyber" alt="" src="assets/bank/office-cyber.webp">
   <img data-key="office-salon" alt="" src="assets/bank/office-salon.webp">
-  <img data-key="face-choko" alt="" src="assets/crew/face-choko.webp?v=20261201c"><img data-key="face-advisor" alt="" src="assets/crew/face-advisor.webp?v=20261201c"><img data-key="face-qa" alt="" src="assets/crew/face-qa.webp?v=20261201c"><img data-key="face-designer" alt="" src="assets/crew/face-designer.webp?v=20261201c"><img data-key="face-dev" alt="" src="assets/crew/face-dev.webp?v=20261201c"><img data-key="face-ops" alt="" src="assets/crew/face-ops.webp?v=20261201c"><img data-key="ceo" alt="" src="assets/bank/ceo.jpeg">
+  <img data-key="face-choko" alt="" src="assets/crew/face-choko.webp?v=20261201c"><img data-key="choko-pink-thumb" alt="초코" src="assets/crew/choko-pink-thumb.webp?v=20261202a"><img data-key="face-advisor" alt="" src="assets/crew/face-advisor.webp?v=20261201c"><img data-key="face-qa" alt="" src="assets/crew/face-qa.webp?v=20261201c"><img data-key="face-designer" alt="" src="assets/crew/face-designer.webp?v=20261201c"><img data-key="face-dev" alt="" src="assets/crew/face-dev.webp?v=20261201c"><img data-key="face-ops" alt="" src="assets/crew/face-ops.webp?v=20261201c"><img data-key="ceo" alt="" src="assets/bank/ceo.jpeg">
   <img data-key="advisor" alt="" src="assets/bank/advisor.jpeg">
   <img data-key="designer" alt="" src="assets/bank/designer.jpeg">
   <img data-key="ops" alt="운영팀장" src="assets/bank/ops.jpeg">
@@ -232,6 +232,9 @@
         <a class="gmbtn gmbtn-back" href="../" aria-label="차트분석기 검색기로 돌아가기"><svg class="ic"><use href="#ic-chart"/></svg><span>검색기</span></a>
         <button class="gmbtn gmbtn-min" id="screenBtnM" type="button" aria-haspopup="dialog" aria-label="브리핑 스크린 열기"><svg class="ic"><use href="#ic-screen"/></svg><span>스크린</span></button>
         <button class="gmbtn gmbtn-min" id="minutesBtnM" type="button" aria-haspopup="dialog" aria-label="회의록 · 결재안 정리 열기"><svg class="ic"><use href="#ic-doc"/></svg><span>회의록</span></button>
+        <!-- 💼🏢 2026-12-02 회장님 지시(#37588·#37599·#37636·#37652·#37663) — 💼 실전투자 = 검색기 회의실 가상투자(?mtab=room) 새 창 · 🏢 가상투자 = 연결 전(무반응) -->
+        <a class="gmbtn gmbtn-min gmbtn-invest" href="../?mtab=room" target="_blank" rel="noopener" aria-label="실전투자 — 검색기 회의실 가상투자 탭 열기"><span aria-hidden="true">💼</span><span>실전투자</span></a>
+        <button class="gmbtn gmbtn-min gmbtn-invest gmbtn-soon" type="button" aria-disabled="true" title="가상투자"><span aria-hidden="true">🏢</span><span>가상투자</span></button>
         <button class="gmbtn gmbtn-me" type="button" data-room-open="guest" aria-label="🛏️ 게스트룸 — 내 캐릭터 · 자산"><svg class="ic"><use href="#ic-user-pen"/></svg></button>
       </div>
     </div>
@@ -278,6 +281,9 @@
         <a class="hq-back" href="../" aria-label="차트분석기 검색기로 돌아가기" title="차트분석기 검색기로 돌아가기"><svg class="ic"><use href="#ic-chart"/></svg><span>검색기</span></a>
         <button class="gbtn gbtn-min" id="screenBtn" type="button" aria-haspopup="dialog" aria-label="브리핑 스크린 열기"><svg class="ic"><use href="#ic-screen"/></svg><span>스크린</span></button>
         <button class="gbtn gbtn-min" id="minutesBtn" type="button" aria-haspopup="dialog" aria-label="회의록 · 결재안 정리 열기"><svg class="ic"><use href="#ic-doc"/></svg><span>회의록</span></button>
+        <!-- 💼🏢 2026-12-02 회장님 지시(#37588·#37599·#37636·#37652·#37663) — 💼 실전투자 = 검색기 회의실 가상투자(?mtab=room) 새 창 · 🏢 가상투자 = 연결 전(무반응) -->
+        <a class="gbtn gbtn-min hq-invest" href="../?mtab=room" target="_blank" rel="noopener" title="💼 실전투자 — 검색기의 회의실 가상투자 탭을 새 창으로 엽니다"><span aria-hidden="true">💼</span><span>실전투자</span></a>
+        <button class="gbtn gbtn-min hq-invest hq-invest-soon" type="button" aria-disabled="true" title="가상투자"><span aria-hidden="true">🏢</span><span>가상투자</span></button>
         <button class="gbtn gbtn-min dec-pill" id="agendaBtn" type="button" aria-haspopup="dialog" aria-label="결재 안건 — 0건"><span aria-hidden="true">📋</span><span class="dec-pill-t">결재</span><b class="dec-pill-n" id="agendaBtnN">0</b></button>
         <nav class="roommenu" aria-label="회의실 메뉴 — 게스트룸 · 상점 · 은행">
           <button class="rm" type="button" data-room-open="quest" aria-expanded="false" aria-haspopup="dialog" title="🎯 오늘의 퀘스트 — 출석 스트릭 · 일일 퀘스트 3종 · 🧩 차트 퀴즈 · 🌙 장 예측"><em aria-hidden="true">🎯</em><span>퀘스트</span></button>
@@ -312,7 +318,7 @@
 
     <button class="pinned" id="pinned" aria-label="회의록 위치로 이동">
       <span class="pin">📌</span>
-      <span class="ptxt">제1회 전 직원 전체 회의 — 대회의실 · 회의록 보기</span>
+      <span class="ptxt">대회의실 · 회의록 보기</span>
       <span class="pgo">회의록 ›</span>
     </button>
 
@@ -392,9 +398,10 @@
 
         <div class="stage-top">
           <span class="st-live"><i></i>HOLO BOARDROOM</span>
+          <!-- 2026-12-02 회장님 지시(#37554) — 무대 우상단의 '제1회 전 직원 전체 회의' 굵은 제목은 뺐다.
+               날짜·참석·회의실 정보만 한 줄로 남긴다. -->
           <span class="st-meta">
-            <b>제1회 전 직원 전체 회의</b>
-            <span><span data-ck6today>2026. 11. 29 (일)</span> · <span data-crew="stage">참석 10명</span> · 오션뷰 대회의실</span>
+            <span class="st-meta-line"><span data-ck6today>2026. 11. 29 (일)</span> · <span data-crew="stage">참석 10명</span> · 오션뷰 대회의실</span>
           </span>
         </div>
         <div class="stage-hint">마우스를 움직이면 시점이 따라옵니다 · 자리 말풍선을 누르면 2D에서 그 발언만 봅니다</div>
@@ -697,13 +704,13 @@
         <div class="gm-note-card" data-gm-lobby-note>🏛️ <b>본사 대회의실</b>은 모두의 광장입니다 — 본사 직원(수석 고문·QA·디자이너·개발팀장)과 게스트가 함께 묻고 답합니다.
         내가 고용한 팀원은 본사에서 부를 수 없고, 내 회의실에서는 본사 직원을 부를 수 없습니다.
         👀 다른 회사 구경(초대 링크)으로 온 손님은 <b>읽기만</b> 할 수 있고, 질문은 3개까지 — 공개 범위는 대표가 고릅니다.</div>
-        <div class="gm-note-card" data-gm-visit-note>🚪 <b>남의 회사 방문</b> — <b>🏢 회사방문</b>에서 다른 회사의 <b>🏛️ 회의실 · 💎 비서실 · 🧠 고문실</b>을 구경할 수 있습니다.
-        <b>남의 회사 방문 시 회의실·비서실·고문실 질문 3회 가능</b>(방문 1회 통합 3회 · 내 회사는 무제한)이고,
+        <div class="gm-note-card" data-gm-visit-note>🚪 <b>남의 회사 방문</b> — <b>🏢 회사방문</b>에서 다른 회사의 <b>🏛️ 회의실 · 💎 비서실 · 🎯 전략실</b>을 구경할 수 있습니다.
+        <b>남의 회사 방문 시 회의실·비서실·전략실 질문 3회 가능</b>(방문 1회 통합 3회 · 내 회사는 무제한)이고,
         대표가 <b>⚫ 자리비움</b>이면 그 회사의 전담 비서·고문이 대신 답한 뒤 <b>✉️ 메일함</b>에 방문 보고가 남습니다.
         대표가 <b>🟢 접속 중</b>이면 대표가 직접 답장하고, 내가 접속 중일 때 손님이 오면 <b>🚪 알림 [회의실 열기]</b>로 🏛️ 내 회의실에서 바로 답장합니다.</div>
-        <!-- 🧠 2026-12-01 회장님 지시(#36145·#36166 안건 #1) — AI 직원별 답변 범위와 검색기 전체 경우의 수 -->
-        <div class="gm-note-card" data-gm-scope-note>🧠 <b>AI 직원 답변 범위</b> — 검색기의 <b>모든 전략·성향·예외 경우의 수를 종합해 설명하는 것은 대회의실 수석 고문</b>뿐입니다.
-        다른 AI 직원(운영팀장·개발팀장·QA 팀장·디자이너)과 🧠 <b>고문실 개별 고문</b>은 각자 <b>전문·능력 범위 안에서만</b> 답변합니다.
+        <!-- 🎯 2026-12-01 회장님 지시(#36145·#36166 안건 #1) — AI 직원별 답변 범위와 검색기 전체 경우의 수 -->
+        <div class="gm-note-card" data-gm-scope-note>🎯 <b>AI 직원 답변 범위</b> — 검색기의 <b>모든 전략·성향·예외 경우의 수를 종합해 설명하는 것은 대회의실 수석 고문</b>뿐입니다.
+        다른 AI 직원(운영팀장·개발팀장·QA 팀장·디자이너)과 🎯 <b>전략실 개별 고문</b>은 각자 <b>전문·능력 범위 안에서만</b> 답변합니다.
         수석 고문이 짚는 경우의 수 — <b>① 안정형×추세형</b> QQQ 100일선 위 정상 진입 · 극단 공포 예외 <b>QQQ RSI(2)&lt;5</b> · 청산일 RSI(2)&lt;15 하루 보류 · 샹들리에 트레일 청산,
         <b>② 안정형×스윙형</b> QQQ 200일선 위 또는 같은 극단 공포 예외 · 손절 −10% · 손절 후 10거래일 재진입 금지 · +5% 이상 뒤 20일선 2일 연속 이탈 청산,
         <b>③ 공격형×추세형</b> 추세 규칙 + 6M 모멘텀 Top 5 50:50 블렌드, <b>④ 공격형×스윙형</b> 손절 −15% · 재진입 대기 0일,
@@ -865,6 +872,7 @@
       <div data-shop-pane="gift" class="hq-sec" id="sh-gift">🎁 선물 코너 12종 <em>취향에 맞으면 친분도·충성도 보너스 · PB ☕📚🌿</em></div>
       <div data-shop-pane="gift" class="gift-wrap" data-gift-shop></div>
 
+      <div data-shop-pane="staff" class="shop-staff-note" id="shHireNote">💼 비서는 💼 비서실에서, 고문은 🎯 전략실에서 고용할 수 있습니다</div>
       <div data-shop-pane="staff" class="hq-sec" id="sh-sec">💼 전담 AI 비서 33명 <em>B 6 · A 6 · S 12 · SS 6 · <b style="color:#FF8A8A">US 3</b> (B→A→S→SS→US 등급순) · 회사당 1명</em></div>
       <div data-shop-pane="staff" data-sec-shop></div>
 
@@ -1129,27 +1137,16 @@
             <button class="adm-b1" type="button" data-race-none="1">해제</button>
           </div>
           <div class="adm-race-emp" data-race-list><p class="adm-note">불러오는 중…</p></div>
-          <!-- ⚖️ 2026-12-02 회장님 지시 — 대회 초기화 시 게스트 정보(지갑·회사·캐릭터)까지 지울지 선택.
-               "순위만 초기화는 의미없음" → 범위를 먼저 고르고, 고른 범위로 버튼이 동작한다. -->
-          <div class="adm-scope">
-            <div class="adm-scope-h"><b>⚖️ 초기화 범위</b><em>버튼을 먼저 고르세요</em></div>
-            <div class="adm-scope-b" role="group" aria-label="대회 초기화 범위">
-              <button class="on" type="button" data-race-scope="rank" aria-pressed="true">
-                <b>순위만 초기화</b><span>캐릭터·회사·아이템 유지 · 전원 $10,000</span></button>
-              <button type="button" data-race-scope="all" aria-pressed="false">
-                <b>게스트 정보까지 삭제</b><span>지갑·회사·캐릭터·팀원 모두 삭제</span></button>
-            </div>
-            <p class="adm-note" data-race-scope-note>🟢 <b>순위만 초기화</b> — 순위표 전원을 <b>$10,000</b> 로 되돌리고, 캐릭터·회사·보유 아이템은 그대로 둡니다.</p>
-          </div>
           <div class="adm-row">
             <button class="adm-b1 gold" type="button" data-race-start="1" title="새 시즌 번호·시작일 기록 + 고른 AI 참가자와 내 계정으로 순위표 개시 + 대회 공지 등록">🏁 대회 시작</button>
-            <button class="adm-b1 danger" type="button" data-race-reset="1" title="고른 범위로 초기화 — 위 ⚖️ 초기화 범위(순위만 / 게스트 정보까지)를 먼저 고르세요">🏁 대회 초기화</button>
+            <!-- 🗑️ 2026-12-02 회장님 확정(#37708) — 초기화 범위는 토글 버튼 1개, 🏁 대회 초기화와 한 줄 -->
+            <button class="adm-b1 adm-scope-tg" type="button" data-race-scope-tg="1" aria-pressed="false">🗑️ 게스트 정보 삭제 <b>OFF</b></button>
+            <button class="adm-b1 danger" type="button" data-race-reset="1" title="🗑️ 게스트 정보 삭제가 ON 이면 지갑·회사·캐릭터까지 함께 지웁니다">🏁 대회 초기화</button>
           </div>
+          <p class="adm-note" data-race-scope-note>🗑️ <b>게스트 정보 삭제 OFF</b> — 순위표만 <b>$10,000</b> 으로 되돌립니다(캐릭터·회사·아이템 유지).</p>
           <p class="adm-note"><b>🏁 대회 시작</b> — 고른 AI 참가자와 내 계정으로 순위표를 새로 열고 <b>전원 $10,000 출발</b>로 시즌을 시작합니다(내 지갑도 새 시즌 $10,000부터).
             시즌 번호·시작일이 기록되고, 직전 1위는 🏆 시즌 챔피언으로 남으며, 대회 공지가 자동으로 등록됩니다.</p>
-          <p class="adm-note"><b>🏁 대회 초기화</b> — 위 ⚖️ <b>초기화 범위</b>를 먼저 고르세요.
-            <b>순위만</b>이면 순위표 전원을 $10,000 으로 되돌리고 캐릭터·회사·아이템은 남기며,
-            <b>게스트 정보까지</b>면 지갑·회사·캐릭터·팀원까지 모두 지웁니다(내 지갑도 $10,000 출발). 두 버튼 모두 <b>4초 안에 한 번 더</b> 눌러야 실행됩니다.</p>
+          <p class="adm-note"><b>🏁 대회 초기화</b> — 🗑️ 삭제가 <b>ON</b> 이면 게스트 지갑·회사·캐릭터까지 지웁니다 · <b>4초 안에 한 번 더</b> 눌러야 실행됩니다.</p>
         </div>
         <div class="adm-card adm-wide">
           <h4>🧪 임직원 시뮬레이션 <em>고른 임직원만 · 기간별 · 순위표 반영</em></h4>
@@ -1175,7 +1172,7 @@
       <span class="mi" aria-hidden="true">📋</span>
       <div class="mt">
         <b id="minTitle">회의록 &amp; 결재안 정리</b>
-        <p id="minSub">제1회 전 직원 전체 회의 · <span data-ck6today>2026. 11. 29 (일)</span> · 대회의실</p>
+        <p id="minSub"><span data-ck6today>2026. 11. 29 (일)</span> · 대회의실 · 회의록</p>
         <div class="min-dec-chips" id="minDecChips" aria-live="polite"></div>
       </div>
       <button class="min-x" id="minClose" type="button" aria-label="닫기">✕</button>
@@ -1236,22 +1233,22 @@
 <script src="js/hq_scan_snapshot.js?v=20261201"></script>
 
 <!-- hq/js 기능 모듈 17개 (로드 순서 고정 — 바꾸면 부팅 순서가 깨진다) --><script src="js/hq_data.js?v=20261202a"></script>
-<script src="js/hq_identity.js?v=20261202a"></script>
-<script src="js/hq_chat.js?v=20261201s"></script>
-<script src="js/hq_chat_ai.js?v=20261202a"></script>
-<script src="js/hq_look_shop.js?v=20261202a"></script>
-<script src="js/hq_admin_wallet.js?v=20261202b"></script>
+<script src="js/hq_identity.js?v=20261202w"></script>
+<script src="js/hq_chat.js?v=20261202w"></script>
+<script src="js/hq_chat_ai.js?v=20261202w"></script>
+<script src="js/hq_look_shop.js?v=20261202w"></script>
+<script src="js/hq_admin_wallet.js?v=20261202w"></script>
 <script src="js/hq_crew.js?v=20261201"></script>
 <script src="js/hq_bank_office.js?v=20261202a"></script>
-<script src="js/hq_race_sim.js?v=20261202d"></script>
+<script src="js/hq_race_sim.js?v=20261202w"></script>
 <script src="js/hq_talent_visit.js?v=20261201m"></script>
-<script src="js/hq_guest_lobby.js?v=20261202d"></script>
-<script src="js/hq_stage_screen.js?v=20261202d"></script>
-<script src="js/hq_staff_shop.js?v=20261201m"></script>
-<script src="js/hq_quest_ui.js?v=20261202a"></script>
+<script src="js/hq_guest_lobby.js?v=20261202w"></script>
+<script src="js/hq_stage_screen.js?v=20261202w"></script>
+<script src="js/hq_staff_shop.js?v=20261202w"></script>
+<script src="js/hq_quest_ui.js?v=20261202w"></script>
 <script src="js/hq_gameroom_motors.js?v=20261202v"></script>
-<script src="js/hq_items_hall.js?v=20261201m"></script>
-<script src="js/hq_meetroom.js?v=20261201f"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261201m"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_items_hall.js?v=20261202w"></script>
+<script src="js/hq_meetroom.js?v=20261202w"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261202w"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">
@@ -1361,14 +1358,14 @@
   </div>
 </div>
 
-<!-- ── 🏛️ 타사 회의실 · 💎 비서실 · 🧠 고문실 구경 (회사방문 → 구경 버튼) ── -->
+<!-- ── 🏛️ 타사 회의실 · 💎 비서실 · 🎯 전략실 구경 (회사방문 → 구경 버튼) ── -->
 <div class="hqm vr" id="vrModal" aria-hidden="true">
   <div class="hqsheet lg vr-s" role="dialog" aria-modal="true" aria-labelledby="vrTitle">
     <div class="hq-h">
       <span class="em" aria-hidden="true">🏛️</span>
       <b id="vrTitle">회의실 구경</b>
       <em id="vrSub">—</em>
-      <div class="vr-tabs" id="vrTabs" role="tablist" aria-label="구경할 방 — 회의실 · 비서실 · 고문실"></div>
+      <div class="vr-tabs" id="vrTabs" role="tablist" aria-label="구경할 방 — 회의실 · 비서실 · 전략실"></div>
       <button class="hq-x" type="button" data-vr-close="1" aria-label="닫기 — 회사방문으로 돌아가기">✕</button>
     </div>
     <div class="hq-body vr-body" id="vrBody"></div>
@@ -1570,7 +1567,7 @@
   </div>
 </div>
 
-<link rel="stylesheet" href="css/hq_staff_loyalty.css?v=20261201">
+<link rel="stylesheet" href="css/hq_staff_loyalty.css?v=20261202w">
 
 <!-- ── 💼 비서실 (전담 AI 비서 · 제미나이 실시간 · 4대 업그레이드) ─────────── -->
 <div class="hqm" id="secModal" aria-hidden="true">
@@ -1579,7 +1576,7 @@
       <b id="secTitle">비서실</b><em id="secSub">전담 AI 비서 · 1:1</em>
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button></div>
     <div class="hq-body">
-      <div class="vr-note-badge">🚪 <b>방문자 질문 3회 가능</b> — 다른 회사 대표·게스트가 우리 비서실·회의실·고문실을 구경하며 남길 수 있는 질문입니다(방문 1회 통합 3회 · 내 회사는 무제한).</div>
+      <div class="vr-note-badge">🚪 <b>방문자 질문 3회 가능</b> — 다른 회사 대표·게스트가 우리 비서실·회의실·전략실을 구경하며 남길 수 있는 질문입니다(방문 1회 통합 3회 · 내 회사는 무제한).</div>
       <div data-sec-room></div>
     </div>
   </div>
@@ -1592,7 +1589,7 @@
       <b id="advTitle">전략실</b><em id="advSub">전략 고문 · 자문 · 인사</em>
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button></div>
     <div class="hq-body">
-      <div class="vr-note-badge">🚪 <b>방문자 질문 3회 가능</b> — 다른 회사 대표·게스트가 우리 비서실·회의실·고문실을 구경하며 남길 수 있는 질문입니다(방문 1회 통합 3회 · 내 회사는 무제한).</div>
+      <div class="vr-note-badge">🚪 <b>방문자 질문 3회 가능</b> — 다른 회사 대표·게스트가 우리 비서실·회의실·전략실을 구경하며 남길 수 있는 질문입니다(방문 1회 통합 3회 · 내 회사는 무제한).</div>
       <div data-adv-room></div>
     </div>
   </div>
@@ -1634,11 +1631,11 @@
 
 <link rel="stylesheet" href="css/hq_motors.css?v=20261201">
 
-<link rel="stylesheet" href="css/hq_meetroom.css?v=20261201d">
+<link rel="stylesheet" href="css/hq_meetroom.css?v=20261202w">
 
 <link rel="stylesheet" href="css/hq_mail.css?v=20261201">
 
-<link rel="stylesheet" href="css/hq_visit_room.css?v=20261201m">
+<link rel="stylesheet" href="css/hq_visit_room.css?v=20261202w">
 
 <!-- ── 🏎️ 초코퀀트 모터스 (전시장 · 시승 · 옵션 · 오토론 · 보험) ───────────── -->
 <div class="hqm" id="motorsModal" aria-hidden="true">
@@ -1677,7 +1674,7 @@
      · "중간에 결제안건이랑 참여자들 지우자" — 무대 아래 결재 진행 바(.bs-prog)·참여자 아바타 띠(.bs-dock) 제거.
      · "결제안건 다른방식으로 표시" + "몇건있는지는 알아야지" — 상단 📋 결재 알약(건수 항상 표시)으로 이동.
      ──────────────────────────────────────────────────────────────────────────────── -->
-<link rel="stylesheet" href="css/hq_narrow.css?v=20261202b">
+<link rel="stylesheet" href="css/hq_narrow.css?v=20261202w">
 
 </body>
 </html>

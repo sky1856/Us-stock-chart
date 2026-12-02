@@ -665,7 +665,13 @@
       var tierN = nameTier(nm, r.pnl, r.company);
       var offN = officeOf(String(r.office || 'default')).em + ' ' + officeOf(String(r.office || 'default')).nm;
       return '<div class="ck6-vh-c' + (e ? ' mine' : '') + (hasCoRow ? '' : ' noco') + '">'
-        + '<span class="ck6-vh-av">' + (ASSETS[r.look] ? '<img alt="" src="' + ASSETS[r.look] + '">' : '🏢') + '</span>'
+        /* 🩷 2026-12-02 회장님 지시 — 초코는 옛 왕관 사진(r.look)이 아니라 최신 분홍 프로필 */
+        + '<span class="ck6-vh-av">' + (function () {
+            var pk = '';
+            try { pk = (typeof chokoPinkSrc === 'function') ? chokoPinkSrc(nm, 'thumb') : ''; } catch (e0) { pk = ''; }
+            var src = pk || ASSETS[r.look] || '';
+            return src ? '<img alt="" src="' + src + '">' : '🏢';
+          })() + '</span>'
         + '<span class="ck6-vh-who"><b>' + (hasCoRow
             ? esc(r.company)
             : esc(nm) + ' <span class="ck6-vh-bd">미창업 · 초코퀀트 소속</span>') + '</b>'

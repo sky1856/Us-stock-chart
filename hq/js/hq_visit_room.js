@@ -1,12 +1,12 @@
 /* ChoKo QUANT 가상사옥 — hq_visit_room
-   🏛️ 타사 회의실 · 💎 비서실 · 🧠 고문실 구경 + 방문 질문 3회 (2026-12-01 회장님 지시)
+   🏛️ 타사 회의실 · 💎 비서실 · 🎯 전략실 구경 + 방문 질문 3회 (2026-12-01 회장님 지시)
 
    · 회사방문(🏢) 창에서 **상대가 전용 회의실(_meet)을 가진 회사**면 `🏛️ 회의실 구경`,
-     전담 비서가 있으면 `💎 비서실 구경`, 고문이 있으면 `🧠 고문실 구경` 버튼이 열린다.
+     전담 비서가 있으면 `💎 비서실 구경`, 고문이 있으면 `🎯 전략실 구경` 버튼이 열린다.
    · 구경 화면은 그 회사의 무대(회의실 사진 또는 사무실 사진) 위에
      대표 · 비서 · 고문 · AI 팀원을 세우고, **앞쪽 빈 자리**에 내 방문객 홀로그램을 세운다.
      (앞/뒤 두 줄로 나눠 그리므로 캐릭터·명패가 0px도 겹치지 않는다 — QA 가 bbox 로 확인)
-   · 질문은 **그 회사 방문 1회당 통합 3회**. 회의실·비서실·고문실을 오가도 같은 카운터를 본다.
+   · 질문은 **그 회사 방문 1회당 통합 3회**. 회의실·비서실·전략실을 오가도 같은 카운터를 본다.
      내 회사(내 회의실·비서실·전략실)에서는 무제한.
    · 상대 대표가 🟢 실시간 접속 중이면 대표 자리에 대표 전신을 세우고, 질문을 서버(hq_messages
      role='visit_ping')로 보내 **대표가 직접 답장**한다(role='visit_reply' → 양방향 실시간).
@@ -58,7 +58,7 @@
              asset: (room && room.asset) || '', cap: (room && room.cap) || 0, v: hqNum(m.v) };
   }
 
-  /* ── 💼 전담 비서 · 🧠 고문 — 공개값(_sec·_adv) 우선, 없으면 그 회사 기본값 ── */
+  /* ── 💼 전담 비서 · 🎯 고문 — 공개값(_sec·_adv) 우선, 없으면 그 회사 기본값 ── */
   function vrSecOf(r, nm) {
     var cs = (r && r.crew_stats && typeof r.crew_stats === 'object') ? r.crew_stats : {};
     var pub = cs._sec, sec = null;
@@ -122,10 +122,29 @@
     return MEET_CREW_IMG + 'crew-' + sx + '-full-transparent.webp';
   }
 
+  /* 🤖 AI 대표 — 내 회사가 아닌 AI 대표들도 항상 집무 중(참석)으로 본다.
+     · 2026-12-02 회장님 지시 — 초코·운영팀장·개발팀장·QA 팀장·수석 고문·디자이너는
+       실제 웹소켓 접속(presence)과 무관하게 🟢 집무 중이므로 대표 자리에 전신이 서야 한다.
+     · 실제 사람 유저(윤성·정우 등)는 기존 실시간 접속 판정 그대로다. */
+  var VR_AI_HOSTS = ['초코', '운영팀장', '개발팀장', 'QA 팀장', '수석 고문', '디자이너'];
+  function vrIsAIHost(nm) {
+    var n = String(nm == null ? '' : nm).trim();
+    if (!n) return false;
+    try { if (typeof HQ_SIM_ORDER !== 'undefined' && HQ_SIM_ORDER && HQ_SIM_ORDER.indexOf(n) >= 0) return true; } catch (e) {}
+    if (VR_AI_HOSTS.indexOf(n) >= 0) return true;
+    try {
+      if (typeof HQ_STAFF !== 'undefined' && HQ_STAFF) {
+        for (var i = 0; i < HQ_STAFF.length; i++) if (String((HQ_STAFF[i] || {}).name || '') === n) return true;
+      }
+    } catch (e2) {}
+    return false;
+  }
+
   /* ── 🟢 실시간 접속 중 여부 — presence(내 이름 제외) 와 같은 기준 ────────── */
   function vrHostOnline(nm) {
     if (!nm) return false;
     if (vrMine(nm)) return true;
+    if (vrIsAIHost(nm)) return true;      /* 🤖 AI 대표는 항상 🟢 집무 중 */
     try {
       if (typeof LIVE === 'undefined' || !LIVE || LIVE.state !== 'live') return false;
       var peers = LIVE.peers || {}, hit = false;
@@ -155,7 +174,7 @@
     if (!on) return '';
     return '<button type="button" class="vr-go" data-vr-open="' + escAttr(nm + '|' + tab) + '" title="' + escAttr(title || label) + '">' + label + '</button>';
   }
-  /* 📄 회사방문 상세(vstModal) 안의 한 줄 — 회의실 · 비서실 · 고문실 */
+  /* 📄 회사방문 상세(vstModal) 안의 한 줄 — 회의실 · 비서실 · 전략실 */
   function visitRoomButtonsHTML(nm, r) {
     if (!nm) return '';
     var o = vrRoomsOf(nm);
@@ -166,9 +185,9 @@
                 : '<span class="vr-lock" title="이 회사는 아직 전용 회의실이 없습니다">🏛️ 회의실 없음</span>';
     b += o.sec ? vrBtnHTML(nm, 'sec', '💎 비서실 구경', true, o.sec.nm + ' · ' + o.sec.role + ' — 비서실')
                : '<span class="vr-lock" title="이 회사는 아직 전담 비서를 채용하지 않았습니다 — 비서실 잠김">🔒 미고용 — 비서실 잠김</span>';
-    b += o.adv.length ? vrBtnHTML(nm, 'adv', '🧠 고문실 구경', true, o.adv.map(function (a) { return a.nm; }).join(' · ') + ' — 고문실')
-                      : '<span class="vr-lock" title="이 회사는 아직 전략 고문을 영입하지 않았습니다 — 고문실 잠김">🔒 미고용 — 고문실 잠김</span>';
-    return '<div class="vst-cell main vr-cell"><span>🏛️ 회의실 · 💎 비서실 · 🧠 고문실'
+    b += o.adv.length ? vrBtnHTML(nm, 'adv', '🎯 전략실 구경', true, o.adv.map(function (a) { return a.nm; }).join(' · ') + ' — 전략실')
+                      : '<span class="vr-lock" title="이 회사는 아직 전략 고문을 영입하지 않았습니다 — 전략실 잠김">🔒 미고용 — 전략실 잠김</span>';
+    return '<div class="vst-cell main vr-cell"><span>🏛️ 회의실 · 💎 비서실 · 🎯 전략실'
       + ' <i class="vst-go-i">구경하기 · 방문 질문 3회</i></span>'
       + '<b class="vr-btns">' + b + '</b></div>';
   }
@@ -180,8 +199,8 @@
     if (o.meet) out += '<button type="button" class="ck6-vh-vr" data-vr-open="' + escAttr(nm + '|meet') + '" title="' + escAttr(o.meet.k + ' ' + o.meet.nm + ' 구경') + '">🏛️ 회의실</button>';
     if (o.sec) out += '<button type="button" class="ck6-vh-vr" data-vr-open="' + escAttr(nm + '|sec') + '" title="' + escAttr(o.sec.nm + ' 비서실 구경') + '">💎 비서실</button>';
     else out += '<span class="ck6-vh-vr lock" title="아직 전담 비서를 채용하지 않았습니다 — 비서실 잠김">🔒 비서실</span>';
-    if (o.adv.length) out += '<button type="button" class="ck6-vh-vr" data-vr-open="' + escAttr(nm + '|adv') + '" title="' + escAttr(o.adv.map(function (a) { return a.nm; }).join(' · ') + ' 고문실 구경') + '">🧠 고문실</button>';
-    else out += '<span class="ck6-vh-vr lock" title="아직 전략 고문을 영입하지 않았습니다 — 고문실 잠김">🔒 고문실</span>';
+    if (o.adv.length) out += '<button type="button" class="ck6-vh-vr" data-vr-open="' + escAttr(nm + '|adv') + '" title="' + escAttr(o.adv.map(function (a) { return a.nm; }).join(' · ') + ' 전략실 구경') + '">🎯 전략실</button>';
+    else out += '<span class="ck6-vh-vr lock" title="아직 전략 고문을 영입하지 않았습니다 — 전략실 잠김">🔒 전략실</span>';
     return out;
   }
 
@@ -201,8 +220,9 @@
     return '<button type="button" data-vr-tab="' + tab + '"' + (VR.tab === tab ? ' class="on"' : '')
       + (on ? '' : ' disabled title="이 회사에는 없습니다"') + '>' + (on ? em : '🔒') + ' ' + esc(nm) + '</button>';
   }
-  function vrPlate(nm, role, me) {
-    return '<span class="ct-plate' + (me ? ' me' : '') + '"><b>' + esc(nm) + '</b><i>' + esc(role || '') + '</i></span>';
+  function vrPlate(nm, role, me, tip) {
+    return '<span class="ct-plate' + (me ? ' me' : '') + '"' + (tip ? ' title="' + escAttr(tip) + '"' : '') + '><b>' + esc(nm) + '</b>'
+      + (role ? '<i>' + esc(role) + '</i>' : '') + '</span>';
   }
   function vrSlotHTML(o) {
     o = o || {};
@@ -210,14 +230,23 @@
       + (o.src
           ? '<span class="ct-figwrap"><span class="ct-fig"><span class="wear-box"><img class="ct-body" src="' + escAttr(o.src) + '" alt="' + escAttr(o.alt || o.nm || '전신') + '" loading="lazy" onerror="this.style.display=\'none\'">' + (o.acc || '') + '</span></span></span>'
           : '<span class="ct-figwrap">' + (o.empty || '') + '</span>')
-      + (o.nm ? vrPlate(o.nm, o.role, o.me) : '')
+      + (o.nm ? vrPlate(o.nm, o.role, o.me, o.tip) : '')
       + '</div>';
+  }
+  /* 🤖 방문 무대의 AI 팀원 칸 — 이름표 큰 제목은 `AI 팀원`만, 세부 직무(추세 애널리스트 등)는
+     이름표에 쓰지 않는다(2026-12-02 회장님 지시). 직무는 hover title 로만 남긴다. */
+  function vrCrewSlot(c) {
+    return { src: vrCrewFigure(c), nm: 'AI 팀원', role: '', tip: c, alt: c + ' 전신' };
   }
   function vrStageHTML() {
     var host = VR.host, r = VR.row || vrRowOf(host), o = vrRoomsOf(host);
     var mine = vrMine(host), online = vrHostOnline(host);
     var bg = '';
     if (VR.tab === 'meet' && o.meet && ASSETS[o.meet.asset]) bg = ASSETS[o.meet.asset];
+    /* 🖼️ 2026-12-02 회장님 지시 — 비서실·전략실은 **그 방 전용 배경**을 쓴다.
+       (예전에는 둘 다 사무실 배경으로 폴백되어 방을 옮겨도 그림이 같았다) */
+    if (!bg && VR.tab === 'sec') bg = (typeof SEC_IMG !== 'undefined' && SEC_IMG ? SEC_IMG : './assets/sec/') + 'sec-office-bg.webp';
+    if (!bg && VR.tab === 'adv') bg = (typeof ADV_IMG !== 'undefined' && ADV_IMG ? ADV_IMG : './assets/adv/') + 'adv-room-bg.webp';
     if (!bg) { try { bg = officeAsset(String(r.office || 'default')); } catch (e) { bg = ASSETS.room || ''; } }
     var look = null;
     try { look = lookPartsOf(r); } catch (e) { look = { sex: 'm', fit: 'black', acc: 'none', face: '1' }; }
@@ -241,14 +270,15 @@
     }
     if (VR.tab === 'meet') {
       if (o.sec) mem.push({ src: o.sec.img, nm: o.sec.nm, role: '💼 ' + o.sec.role + ' · ' + o.sec.grade + '급', alt: o.sec.nm + ' 전신' });
-      o.adv.forEach(function (a) { mem.push({ src: a.img, nm: a.nm, role: '🧠 ' + a.role, alt: a.nm + ' 전신' }); });
-      o.crew.forEach(function (c) { mem.push({ src: vrCrewFigure(c), nm: c, role: '🤖 AI 팀원', alt: c + ' 전신' }); });
+      o.adv.forEach(function (a) { mem.push({ src: a.img, nm: a.nm, role: '🎯 ' + a.role, alt: a.nm + ' 전신' }); });
+      o.crew.forEach(function (c) { mem.push(vrCrewSlot(c)); });
     } else if (VR.tab === 'sec') {
+      /* 💼 비서실은 **대표 + 전담 비서**만 참석한다(2026-12-02 회장님 지시 — 억지로 세우던 AI 팀원 제거) */
       if (o.sec) mem.push({ src: o.sec.img, nm: o.sec.nm, role: '💼 ' + o.sec.role + ' · ' + o.sec.grade + '급', alt: o.sec.nm + ' 전신' });
-      if (o.crew.length) mem.push({ src: vrCrewFigure(o.crew[0]), nm: o.crew[0], role: '🤖 AI 팀원 · 보고', alt: o.crew[0] + ' 전신' });
     } else {
-      o.adv.forEach(function (a) { mem.push({ src: a.img, nm: a.nm, role: '🧠 ' + a.role + ' · ' + a.grade + '급', alt: a.nm + ' 전신' }); });
-      if (o.sec) mem.push({ src: o.sec.img, nm: o.sec.nm, role: '💼 ' + o.sec.role, alt: o.sec.nm + ' 전신' });
+      /* 🎯 전략실 기본 = 대표 + 고문. `👥 팀원 합석`을 켜면 AI 팀원이 함께 선다 */
+      o.adv.forEach(function (a) { mem.push({ src: a.img, nm: a.nm, role: '🎯 ' + a.role + ' · ' + a.grade + '급', alt: a.nm + ' 전신' }); });
+      if (VR.join) o.crew.forEach(function (c) { mem.push(vrCrewSlot(c)); });
     }
     var cap = narrow ? 4 : 8;
     var more = Math.max(0, mem.length - cap);
@@ -265,7 +295,7 @@
     var front = mine ? '' : vrSlotHTML({ me: true, cls: 'vr-guest', src: meSrc, acc: meAcc,
       nm: vrMe(), role: '방문객 · HOLOGRAM', alt: '내 방문객 홀로그램' });
 
-    var tabNm = { meet: '회의실', sec: '비서실', adv: '고문실' }[VR.tab] || '회의실';
+    var tabNm = { meet: '회의실', sec: '비서실', adv: '전략실' }[VR.tab] || '회의실';
     var where = VR.tab === 'meet'
       ? (o.meet ? (o.meet.k + ' · ' + o.meet.nm) : '전용 회의실 없음')
       : (VR.tab === 'sec' ? ((o.sec ? o.sec.nm + ' · ' + o.sec.role : '전담 비서 없음'))
@@ -275,6 +305,10 @@
       + '<span class="vr-veil" aria-hidden="true"></span>'
       + '<span class="vr-cap">' + (mine ? '🏛️ 내 ' : '🏛️ ') + tabNm + ' · ' + esc(where) + '</span>'
       + '<span class="vr-badge" data-vr-badge="1">🚪 방문자 질문 3회 가능' + (mine ? ' · 내 회사 무제한' : '') + '</span>'
+      /* 👥 팀원 합석 — 전략실에서만. 기본 OFF(대표+고문), 켜면 AI 팀원이 함께 선다 */
+      + (VR.tab === 'adv' ? '<button type="button" class="vr-join' + (VR.join ? ' on' : '') + '" data-vr-join="1"'
+          + ' aria-pressed="' + (VR.join ? 'true' : 'false') + '" title="' + escAttr(o.crew.length ? 'AI 팀원 ' + o.crew.length + '명을 전략실에 함께 부릅니다' : '합석할 AI 팀원이 없습니다') + '"'
+          + (o.crew.length ? '' : ' disabled') + '>👥 팀원 합석 ' + (VR.join ? 'ON' : 'OFF') + '</button>' : '')
       + '<div class="vr-back" id="vrBack">' + back + '</div>'
       + (mine ? '' : '<div class="vr-front" id="vrFront">' + front + '</div>')
       + '</div>';
@@ -283,7 +317,7 @@
   /* 대리 응대자 문구 — 받침에 맞춰 '비서가 / 고문이 / 팀원이' (어색한 '비서이' 방지) */
   function vrProxyWho(o) {
     if (o && o.sec) return '💼 ' + esc(o.sec.nm) + ' 비서가';
-    if (o && o.adv && o.adv.length) return '🧠 ' + esc(o.adv[0].nm) + ' 고문이';
+    if (o && o.adv && o.adv.length) return '🎯 ' + esc(o.adv[0].nm) + ' 고문이';
     if (o && o.crew && o.crew.length) return '🤖 AI 팀원이';
     return '🏢 회사 담당자가';
   }
@@ -293,7 +327,7 @@
     var net = '';
     try { net = hqSigned(rowNet(r)); } catch (e) { net = hqUSD(0); }
     var secLine = o.sec ? ('💼 ' + esc(o.sec.nm) + ' · ' + esc(o.sec.role) + ' · ' + esc(o.sec.grade) + '급 · ❤️ ' + o.sec.loyal + '%') : '💼 전담 비서 없음';
-    var advLine = o.adv.length ? o.adv.map(function (a) { return '🧠 ' + esc(a.nm) + '(' + esc(a.field) + ' · ' + esc(a.grade) + '급)'; }).join(' · ') : '🧠 전략 고문 없음';
+    var advLine = o.adv.length ? o.adv.map(function (a) { return '🎯 ' + esc(a.nm) + '(' + esc(a.field) + ' · ' + esc(a.grade) + '급)'; }).join(' · ') : '🎯 전략 고문 없음';
     return '<div class="vr-info">'
       + '<div class="vr-status ' + (online ? 'on' : 'off') + '">'
       + (mine ? '🏛️ 내 회사 — 언제든 질문할 수 있습니다'
@@ -315,7 +349,7 @@
     var host = VR.host, list = (VR.log[host] || []).slice(-8);
     var hint = vrMine(host)
       ? '내 회사입니다 — 질문은 무제한, 답은 내 비서·고문이 합니다.'
-      : ('남의 회사 방문 — 이 방문에서 ' + VR_QMAX + '회까지 질문할 수 있습니다(회의실·비서실·고문실 통합).');
+      : ('남의 회사 방문 — 이 방문에서 ' + VR_QMAX + '회까지 질문할 수 있습니다(회의실·비서실·전략실 통합).');
     if (!list.length) return '<div class="vr-log-empty">아직 질문이 없습니다 — ' + hint + '</div>';
     return '<div class="vr-log">' + list.map(function (m) {
       return '<div class="vr-msg' + (m.mine ? ' mine' : '') + '">'
@@ -335,12 +369,12 @@
     var host = VR.host, o = vrRoomsOf(host);
     var t = document.getElementById('vrTitle'), sub = document.getElementById('vrSub');
     var mine = vrMine(host);
-    if (t) t.textContent = (mine ? '🏛️ 내 ' : '🏛️ ') + ({ meet: '회의실', sec: '비서실', adv: '고문실' }[VR.tab] || '회의실') + ' 구경';
+    if (t) t.textContent = (mine ? '🏛️ 내 ' : '🏛️ ') + ({ meet: '회의실', sec: '비서실', adv: '전략실' }[VR.tab] || '회의실') + ' 구경';
     if (sub) sub.textContent = host + (mine ? ' · 내 회사' : ' 님의 회사') + ' · 방문 질문 ' + (mine ? '무제한' : VR_QMAX + '회');
     var tabs = document.getElementById('vrTabs');
     if (tabs) tabs.innerHTML = vrTabBtn('meet', '🏛️', '회의실', !!o.meet || mine)
       + vrTabBtn('sec', '💎', '비서실', !!o.sec)
-      + vrTabBtn('adv', '🧠', '고문실', o.adv.length > 0);
+      + vrTabBtn('adv', '🎯', '전략실', o.adv.length > 0);
     var body = document.getElementById('vrBody');
     if (!body) return;
     /* ⚠️ 다시 그릴 때 입력창에 적던 글·커서를 잃지 않게 보존한다
@@ -350,9 +384,9 @@
     var focused = !!(prevIn && document.activeElement === prevIn);
     var caret = focused ? prevIn.selectionStart : 0;
     var msg = '';
-    if (VR.tab === 'meet' && !o.meet && !mine) msg = '<div class="vr-none">🏛️ 이 회사는 아직 전용 회의실이 없습니다 — 💎 비서실 · 🧠 고문실은 볼 수 있습니다.</div>';
+    if (VR.tab === 'meet' && !o.meet && !mine) msg = '<div class="vr-none">🏛️ 이 회사는 아직 전용 회의실이 없습니다 — 💎 비서실 · 🎯 전략실은 볼 수 있습니다.</div>';
     if (VR.tab === 'sec' && !o.sec) msg = '<div class="vr-none">💎 이 회사는 전담 비서가 없습니다.</div>';
-    if (VR.tab === 'adv' && !o.adv.length) msg = '<div class="vr-none">🧠 이 회사는 전략 고문이 없습니다.</div>';
+    if (VR.tab === 'adv' && !o.adv.length) msg = '<div class="vr-none">🎯 이 회사는 전략 고문이 없습니다.</div>';
     var canAsk = (VR.tab === 'meet' ? (!!o.meet || mine) : (VR.tab === 'sec' ? !!o.sec : o.adv.length > 0));
     /* 방문 3회를 다 쓰면 입력창을 잠근다 — 누를 때마다 토스트로 막는 대신 미리 보이게 */
     var askNow = canAsk && (mine || vrLeft(host) > 0);
@@ -367,7 +401,7 @@
                                     : (canAsk ? '이 방문의 질문 3회를 다 썼습니다 — 다시 방문하면 새로 3회' : '이 방에는 질문할 수 없습니다')) + '"'
       + (askNow ? '' : ' disabled') + ' aria-label="방문 질문">'
       + '<button type="button" data-vr-send="1"' + (askNow ? '' : ' disabled') + '>질문</button></div>'
-      + '<p class="vr-foot">🚪 회의실·비서실·고문실 질문은 <b>방문 1회당 통합 3회</b>입니다 · 내 회사에서는 무제한 · 자리비움 회사는 메일함으로 방문 보고가 갑니다.</p>'
+      + '<p class="vr-foot">🚪 회의실·비서실·전략실 질문은 <b>방문 1회당 통합 3회</b>입니다 · 내 회사에서는 무제한 · 자리비움 회사는 메일함으로 방문 보고가 갑니다.</p>'
       + '</div>';
     var ni = document.getElementById('vrQIn');
     if (ni) {
@@ -384,6 +418,7 @@
     VR = VR || { q: {}, log: {}, pend: {}, inbox: [], seen: {}, timer: {} };
     VR.q = VR.q || {}; VR.log = VR.log || {}; VR.pend = VR.pend || {}; VR.timer = VR.timer || {};
     VR.inbox = VR.inbox || []; VR.seen = VR.seen || {};
+    VR.join = !!VR.join;                      /* 👥 전략실 팀원 합석 — 창을 닫을 때까지 유지 */
     VR.host = nm;
     VR.row = vrRowOf(nm);
     vrSessionOf(nm);                          /* 방문 1회 = 창을 열어 둔 동안 */
@@ -431,7 +466,7 @@
   function vrResponder(host, r) {
     var o = vrRoomsOf(host);
     if (o.sec) return { nm: o.sec.nm, role: o.sec.role || '전담 비서', who: '💼 ' + o.sec.nm + ' · 전담 비서', abil: o.sec.abil || '비서', grade: o.sec.grade || '' };
-    if (o.adv.length) { var a = o.adv[0]; return { nm: a.nm, role: a.role || '전략 고문', who: '🧠 ' + a.nm + ' · 전략 고문', abil: a.field || '전략', grade: a.grade || '' }; }
+    if (o.adv.length) { var a = o.adv[0]; return { nm: a.nm, role: a.role || '전략 고문', who: '🎯 ' + a.nm + ' · 전략 고문', abil: a.field || '전략', grade: a.grade || '' }; }
     if (o.crew.length) return { nm: o.crew[0], role: 'AI 팀원', who: '🤖 ' + o.crew[0] + ' · AI 팀원', abil: '팀원', grade: '' };
     return null;
   }
@@ -485,7 +520,7 @@
     if (p && p.then) p.then(function (t) { done(t); });
     else done('');
   }
-  function vrTabName() { return ({ meet: '회의실', sec: '비서실', adv: '고문실' }[VR.tab] || '회의실'); }
+  function vrTabName() { return ({ meet: '회의실', sec: '비서실', adv: '전략실' }[VR.tab] || '회의실'); }
 
   function vrMailReport(host, item, ans) {
     try {
@@ -713,7 +748,7 @@
   (window.__HQ_BOOT = window.__HQ_BOOT || []).push(function () {
     try { HQ_ROOMS = HQ_ROOMS || {}; HQ_ROOMS.vroom = 'vrModal'; } catch (e) {}
     try { window.__HQ_VR = { body: vrMailBody, josa: vrJosa, secOf: vrSecOf }; } catch (e0) {}
-    VR = { host: '', tab: 'meet', session: '', q: {}, log: {}, pend: {}, inbox: [], seen: {}, timer: {}, pingT: null };
+    VR = { host: '', tab: 'meet', session: '', q: {}, log: {}, pend: {}, inbox: [], seen: {}, timer: {}, pingT: null, join: false };
     document.addEventListener('click', function (e) {
       var t = e.target;
       if (!t || !t.closest) return;
@@ -726,6 +761,8 @@
       }
       var tb = t.closest('[data-vr-tab]');
       if (tb) { e.preventDefault(); vrTab(tb.getAttribute('data-vr-tab')); return; }
+      /* 👥 전략실 팀원 합석 토글 */
+      if (t.closest('[data-vr-join]')) { e.preventDefault(); VR.join = !VR.join; vrPaint(); return; }
       if (t.closest('[data-vr-close]') || t.closest('#vrModal .hq-x')) { e.preventDefault(); vrClose(); return; }
       if (t.closest('[data-vr-send]')) { e.preventDefault(); vrAsk(); return; }
       if (t.closest('[data-vr-desk-open]')) { e.preventDefault(); vrDeskOpen(); return; }

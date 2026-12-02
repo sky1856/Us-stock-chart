@@ -363,9 +363,12 @@ def main():
     check('📱 브리핑 스크린 툴바 = 모바일 2단(겹침 없음)',
           'position:relative; top:auto; right:auto; align-self:flex-end' in hqs,
           'CHO KO QUANT · BRIEFING 글자와 판서 툴바가 겹치면 안 된다')
-    check('🏛️ 좌석 아바타 = 배경 사진 얼굴(face-*)',
-          hqs.count("img:'face-") == 6 and 'data-key="face-qa"' in hqs and 'data-key="face-designer"' in hqs,
-          '6석 명패 이름과 프로필 아바타가 1:1 로 맞아야 한다')
+    # 2026-12-02 — 초코 좌석 아바타만 최신 분홍 프로필(choko-pink-thumb)로 바뀌어 face-* 는 5명분.
+    check('🏛️ 좌석 아바타 = 배경 사진 얼굴(face-*) + 초코 = 최신 분홍 프로필',
+          hqs.count("img:'face-") == 5 and hqs.count("img:'choko-pink-thumb'") >= 1
+          and 'data-key="face-qa"' in hqs and 'data-key="face-designer"' in hqs
+          and 'data-key="choko-pink-thumb"' in read(hqp),
+          '6석 명패 이름과 프로필 아바타가 1:1 로 맞아야 한다 — 초코만 분홍 프로필')
 
     # ---------- 14. 2026-12-01 연계모듈 분리 · 회장 진입/무대 정리 ----------
     check('🧩 hq/index.html = 껍데기 + 외부 모듈', 'href="css/hq_layout.css' in read(hqp)
@@ -548,7 +551,7 @@ def main():
     check('🏛️ 구경 버튼 = 전용 회의실(_meet) · 비서(_sec) · 고문(_adv) 보유 시',
           'function visitRoomButtonsHTML(nm, r)' in hqs and "cs._meet" in hqs
           and 'function vrSecOf(r, nm)' in hqs and "cs._sec" in hqs and 'function vrAdvOf(r, nm)' in hqs and "cs._adv" in hqs
-          and 'data-vr-open=' in hqs and '🏛️ 회의실 구경' in hqs and '💎 비서실 구경' in hqs and '🧠 고문실 구경' in hqs,
+          and 'data-vr-open=' in hqs and '🏛️ 회의실 구경' in hqs and '💎 비서실 구경' in hqs and '🎯 전략실 구경' in hqs,
           '없는 방은 🔒 대신 "회의실 없음" — 있는 것만 버튼')
     check('🚪 방문 질문 = 방문 1회 통합 3회 · 내 회사는 무제한 (단일 기준)',
           'var VR_QMAX = 3;' in hqs and 'function vrSessionOf(host)' in hqs and 'function vrLeft(host)' in hqs
@@ -574,8 +577,8 @@ def main():
           '.vr-back{position:relative;z-index:2;height:58%' in hqs and '.vr-front{position:relative;z-index:3;height:40%' in hqs
           and 'id="vrBack"' in hqs and 'id="vrFront"' in hqs,
           '#35006 — 두 줄은 flex 형제라 캐릭터·명패가 0px도 겹치지 않는다(QA bbox 검증)')
-    check('❓ 안내 문구 = 게임 설명란 + 회의실·비서실·고문실 배지',
-          'data-gm-visit-note' in html_hq and '남의 회사 방문 시 회의실·비서실·고문실 질문 3회 가능' in html_hq
+    check('❓ 안내 문구 = 게임 설명란 + 회의실·비서실·전략실 배지',
+          'data-gm-visit-note' in html_hq and '남의 회사 방문 시 회의실·비서실·전략실 질문 3회 가능' in html_hq
           and html_hq.count('vr-note-badge') >= 3 and '방문자 질문 3회 가능' in hqs,
           '#35041·#35049 — 설명란 + 각 방 화면 안내 배지')
     check('👤 캐릭터 고유 성별 = lookSexOf 단일 기준 (내 성별로 덮지 않음)',
@@ -591,7 +594,7 @@ def main():
     check('🗂️ 상점 = 큰 탭 3개(패션·회사·아이템) + 소탭 (가로 스크롤 없음)',
           'var SHOP_TABS = [' in hqs and "k: 'fashion'" in hqs and "k: 'company'" in hqs and "k: 'items'" in hqs
           and "nm: '대표몰'" in hqs and "nm: '사무실'" in hqs
-          and "nm: '회의실'" in hqs and "nm: '비서·고문'" in hqs and "nm: '가구·인테리어'" in hqs
+          and "nm: '회의실'" in hqs and "nm: 'AI 팀원·비서·고문'" in hqs and "nm: '가구·인테리어'" in hqs
           and "nm: '선물'" in hqs and "nm: '서적·기타'" in hqs
           and '#shopModal .shop-views{display:grid; grid-template-columns:repeat(3,minmax(0,1fr))' in hqs
           and 'data-shop-pane="meet"' in html_hq and 'data-shop-tab=' in hqs,
@@ -605,13 +608,19 @@ def main():
           and 'class="shop-room-tip"' in html_hq
           and 'data-ck5-shop="mall"' in hqs and 'data-furn-zone="sec"' in hqs and 'data-furn-zone="adv"' in hqs,
           '#35763·#35774·#35788 — 상품은 방 안에서만 · 상점은 안내만')
-    check('🔒 비서·고문 미고용 = 비서실·전략실 잠금 + 이름 해시 자동 배정 금지',
-          "if (k === 'sec' || k === 'adv')" in hqs and '🔒 비서실은 잠겨 있습니다' in hqs
-          and '🔒 전략실은 잠겨 있습니다' in hqs
+    # 2026-12-02 회장님 지시 — 고용은 방 안에서. 미고용이어도 방은 열리고(빈 방+고용 목록),
+    # 상점 [회사 → 👥 AI 팀원·비서·고문]은 프로필 카탈로그만(고용 버튼 없음 + 안내 1줄).
+    check('👥 비서·고문 고용 = 방 안(비서실·전략실) + 상점은 카탈로그 · 이름 해시 자동 배정 금지',
+          "if (k === 'sec' || k === 'adv')" in hqs and '이 방에서 바로 고용할 수 있습니다' in hqs
+          and '이 방에서 바로 영입할 수 있습니다' in hqs
           and 'function paintStaffRoomLocks()' in hqs
+          and 'data-sec-shop-room' in hqs and 'data-adv-shop-room' in hqs
+          and "secShopHTML({ hire: false })" in hqs and "secShopHTML({ hire: true, gridOnly: true })" in hqs
+          and '비서는 💼 비서실에서, 고문은 🎯 전략실에서 고용할 수 있습니다' in html_hq
+          and '고문실' not in hqs
           and 'h % pool.length' not in hqs and 'ADV[(h + 5) % ADV.length]' not in hqs
-          and '미고용 — 비서실 잠김' in hqs and '미고용 — 고문실 잠김' in hqs,
-          '#35719·#35752 — 실제 고용한 비서·고문만, 미고용 방은 잠금')
+          and '미고용 — 비서실 잠김' in hqs and '미고용 — 전략실 잠김' in hqs,
+          '#37543 — 실제 고용한 비서·고문만(해시 금지) · 고용은 각 방에서 · 상점은 스펙만')
     check('👕 상점에서 보유 의상·액세서리·세트 = 눌러서 바로 착용',
           'function shopWearMe(kind, k)' in hqs and 'data-shopwear="fit:' in hqs
           and 'data-shopwear="acc:' in hqs and 'data-shopwear="set:' in hqs

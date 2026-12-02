@@ -484,6 +484,13 @@ button.mt-p:hover{border-color:rgba(255,224,150,.6)}
 .mt-p.lock{opacity:.62;border-style:dashed;cursor:not-allowed}
 .mt-p.sec{border-color:rgba(127,209,255,.55)}
 .mt-p.adv{border-color:rgba(231,204,142,.55)}
+/* 👥 2026-12-02 — 소집 명단 상단 전체 선택/해제 바 */
+.mt-inv-bar{flex:1 1 100%;display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:0 0 2px}
+.mt-inv-bar .mt-inv-n{font-size:9px;color:#9FC2DC}
+.mt-inv-bar .mt-inv-n b{color:#FFE9BE}
+.mt-inv-bar .mt-inv-all{font:inherit;font-size:8.8px;font-weight:800;cursor:pointer;border-radius:999px;padding:3px 8px;
+  color:#CFEAFF;background:rgba(10,20,34,.8);border:1px solid rgba(150,200,255,.28)}
+.mt-inv-bar .mt-inv-all:hover{border-color:rgba(255,224,150,.7);color:#FFE9BE}
 .mt-hqstaff{margin-top:6px;padding:6px 9px;border-radius:9px;font-size:8.8px;color:#9FC2DC;
   background:rgba(120,140,165,.1);border:1px dashed rgba(150,180,210,.32)}
 .mt-hqstaff b{color:#FFD3C6}

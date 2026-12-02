@@ -1,5 +1,5 @@
 /* ChoKo QUANT 가상사옥 — hq_visit_room.css
-   🏛️ 타사 회의실 · 💎 비서실 · 🧠 고문실 구경 + 방문 질문 3회 (2026-12-01)
+   🏛️ 타사 회의실 · 💎 비서실 · 🎯 전략실 구경 + 방문 질문 3회 (2026-12-01)
    · 무대는 **뒤 줄(대표·비서·고문·팀원)** 과 **앞 줄(방문객 홀로그램)** 두 줄로 나뉜다.
      두 줄은 flex column 의 형제라 서로 겹치지 않고, 한 줄 안의 칸도 flex 로 폭을 나눠 갖는다
      → 캐릭터·명패가 0px 도 겹치지 않는다(QA bbox 검증).
@@ -16,7 +16,7 @@
 .ck6-vh-vr{border:1px solid rgba(146,190,255,.35);border-radius:8px;padding:3px 7px;margin-left:4px;font-size:9.5px;
   font-weight:800;color:#DCEEFF;background:rgba(20,38,60,.9);cursor:pointer;white-space:nowrap}
 .ck6-vh-vr:hover{border-color:rgba(184,224,255,.75);color:#fff}
-/* 🔒 2026-12-01 — 미고용 회사의 비서실·고문실 칩(잠금) */
+/* 🔒 2026-12-01 — 미고용 회사의 비서실·전략실 칩(잠금) */
 .ck6-vh-vr.lock{color:#7E94A8;background:rgba(18,32,50,.8);border:1px dashed rgba(146,190,255,.24);cursor:default}
 .ck6-vh-vr.lock:hover{border-color:rgba(146,190,255,.24);color:#7E94A8}
 /* 🔒 비서실·전략실 미고용 — 상단 메뉴 자물쇠 배지 */
@@ -24,8 +24,10 @@
 .rm.room-lock,.roommenu .rm.room-lock,.mroom .rm.room-lock{opacity:.66}
 .hire-flash{animation:hireFlash 2.4s ease-out}
 @keyframes hireFlash{0%,55%{box-shadow:0 0 0 2px rgba(246,205,122,.85),0 0 26px rgba(246,205,122,.35);border-radius:12px}100%{box-shadow:none}}
-/* 회의실·비서실·고문실 화면 안의 작은 안내 배지 (#35041·#35049) */
-.vr-note-badge{display:flex;align-items:center;gap:6px;margin:0 0 8px;padding:5px 9px;border-radius:9px;
+/* 회의실·비서실·전략실 화면 안의 작은 안내 배지 (#35041·#35049)
+   2026-12-02 — display:flex 였을 때 🚪 와 글자가 각각 flex 아이템으로 쪼개져 390px 에서
+   "방문자 질 / 문 3회 가" 처럼 단어 중간에서 줄이 바뀌었다 → block + line-height 로 정상 줄바꿈. */
+.vr-note-badge{display:block;margin:0 0 8px;padding:5px 9px;border-radius:9px;line-height:1.5;word-break:keep-all;
   font-size:10px;font-weight:700;color:#BFD8EE;background:rgba(16,32,52,.72);border:1px solid rgba(146,190,255,.22)}
 .vr-note-badge b{color:#FFE9BE}
 
@@ -49,6 +51,12 @@
   max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vr-badge{position:absolute;right:10px;top:8px;z-index:3;font-size:9.5px;font-weight:800;color:#FFE9BE;
   padding:3px 9px;border-radius:999px;background:rgba(46,34,10,.86);border:1px solid rgba(246,205,122,.45);white-space:nowrap}
+/* 👥 전략실 팀원 합석 — 배지 아래 오른쪽에 붙는 작은 토글 (2026-12-02) */
+#vrModal .vr-join{position:absolute;right:10px;top:36px;z-index:4;font-size:9.5px;font-weight:900;color:#BFD8F2;
+  padding:3px 9px;border-radius:999px;background:rgba(6,14,26,.82);border:1px solid rgba(150,200,255,.34);
+  cursor:pointer;white-space:nowrap;line-height:1.3}
+#vrModal .vr-join.on{color:#08131F;background:linear-gradient(180deg,#8FE3FF,#4FB8E8);border-color:#8FE3FF}
+#vrModal .vr-join[disabled]{opacity:.4;cursor:not-allowed}
 
 /* 뒤 줄 — 대표 · 비서 · 고문 · 팀원 */
 .vr-back{position:relative;z-index:2;height:58%;display:flex;align-items:flex-end;justify-content:center;gap:2px}
@@ -169,6 +177,7 @@
   .vr-stage{height:252px;padding:30px 6px 6px}
   .vr-cap{font-size:9px;left:7px;top:6px;max-width:56%}
   .vr-badge{font-size:8.5px;right:7px;top:6px;padding:2px 7px}
+  #vrModal .vr-join{font-size:8.5px;right:7px;top:27px;padding:2px 7px}
   .vr-back .ct-plate b{max-width:78px;font-size:8.2px}
   .vr-back .ct-plate i{display:none}          /* 좁은 화면은 이름만 — 호칭은 아래 정보 카드에 있다 */
   .vr-back .ct-plate{padding:2px 6px}

@@ -105,7 +105,7 @@
     { k: 'company', em: '🏢', nm: '회사', subs: [
       { k: 'office', em: '🏢', nm: '사무실' },
       { k: 'meet', em: '🏛️', nm: '회의실' },
-      { k: 'staff', em: '💼', nm: '비서·고문' },
+      { k: 'staff', em: '👥', nm: 'AI 팀원·비서·고문' },
       { k: 'furn', em: '🛋️', nm: '가구·인테리어' } ] },
     { k: 'items', em: '🎁', nm: '아이템', subs: [
       { k: 'gift', em: '🎁', nm: '선물' },
@@ -138,8 +138,13 @@
       snav.style.gridTemplateColumns = 'repeat(' + big.subs.length + ', minmax(0, 1fr))';
       snav.innerHTML = big.subs.map(function (x) {
         var on = x.k === SHOP_VIEW.pane;
-        return '<button type="button" class="shop-sb' + (on ? ' on' : '') + '" data-shop-pane="' + x.k + '"'
-          + ' aria-pressed="' + (on ? 'true' : 'false') + '">' + x.em + ' ' + x.nm + '</button>';
+        /* 2026-12-02 — 긴 라벨(👥 AI 팀원·비서·고문)은 390px 에서 `…` 로 잘리지 않게 첫 · 뒤에서 줄을 바꿔
+           두 줄로 보여 준다(글자는 그대로, wbr 만 삽입). */
+        var nmHTML = esc(x.nm);
+        var wrap = String(x.nm).length > 7;
+        if (wrap) nmHTML = nmHTML.replace('·', '·<br>');   /* 예: 👥 AI 팀원· / 비서·고문 */
+        return '<button type="button" class="shop-sb' + (on ? ' on' : '') + (wrap ? ' sb-wrap' : '') + '" data-shop-pane="' + x.k + '"'
+          + ' aria-pressed="' + (on ? 'true' : 'false') + '">' + x.em + ' ' + nmHTML + '</button>';
       }).join('');
     }
     Array.prototype.forEach.call(document.querySelectorAll('#shopModal [data-shop-pane]:not(button)'), function (el) {

@@ -38,6 +38,9 @@
   function avMini(k) {
     var p = PEOPLE[k];
     if (!p) return '<div class="av">' + esc(whoName(k).charAt(0)) + '</div>';
+    var pk = '';      /* 🩷 초코는 최신 분홍 프로필로 통일 (2026-12-02) */
+    try { pk = (typeof chokoPinkSrc === 'function') ? chokoPinkSrc(whoName(k), 'thumb') : ''; } catch (e0) { pk = ''; }
+    if (pk && !p.guest) return '<div class="av"><img src="' + pk + '" alt=""></div>';
     if (p.img && ASSETS[p.img] && !p.guest) return '<div class="av"><img src="' + ASSETS[p.img] + '" alt=""></div>';
     return '<div class="av" style="background:linear-gradient(160deg,#8E63E8,#5B34B5);color:#fff">' + esc(String(whoName(k)).charAt(0)) + '</div>';
   }
@@ -155,6 +158,8 @@
     html += '</div>';
     body.innerHTML = html;
     body.scrollTop = keepScroll ? prevTop : 0;
+    /* 📋 결재 알약 — 회의록을 다시 그릴 때(=승인·반려·재상정 직후) 대기 건수도 같이 갱신 (#37528·#37545) */
+    try { paintAgendaPill(s.agenda.length, agg.pending); } catch (e0) {}
     document.getElementById('minStat').textContent = '대화 ' + B.total + '건 · 지시 ' + s.direct.length + ' · 보고·건의 ' + s.report.length + ' · 결재안건 ' + s.agenda.length + ' · 시스템 ' + (s.sys || []).length + ' · 게스트 ' + s.guest.length + ' · 참석 ' + B.gcount + '명';
     return B;
   }
@@ -534,17 +539,19 @@
     var msg = document.getElementById('bsMsg');
     if (msg) msg.textContent = (m && m.x) ? String(m.x) : '아직 발언이 없습니다';
   }
-  /* 📋 상단 '결재' 알약 — 건수(0건 포함)를 항상 숫자로 보여 준다 (#30196 · #30208)
+  /* 📋 상단 '결재' 알약 — **결재 대기(미결) 건수**를 보여 준다 (#37528)
+     · 전체 안건 수(total)가 아니라 아직 결정되지 않은 pending 만 센다 — 승인·반려·수정 재상정으로
+       회장님이 결정을 내리면 그 안건은 대기에서 빠지므로 0 이 될 수 있다(#37545).
      · 1건 이상 대기면 주황으로 점등, 누르면 회의록·결재 창이 결재 대기 안건부터 열린다. */
   function paintAgendaPill(total, pending) {
     var n = Math.max(0, total || 0), pend = Math.max(0, pending || 0);
     [['agendaBtnN', 'agendaBtn'], ['agendaBtnMN', 'agendaBtnM']].forEach(function (p) {
       var num = document.getElementById(p[0]), btn = document.getElementById(p[1]);
-      if (num) num.textContent = String(n);
+      if (num) num.textContent = String(pend);
       if (!btn) return;
       btn.classList.toggle('has', pend > 0);
-      btn.setAttribute('aria-label', '결재 안건 ' + n + '건' + (pend ? ' · 대기 ' + pend + '건' : (n ? ' · 모두 결재됨' : '')) + ' — 눌러서 결재 창 열기');
-      btn.title = '📋 결재 안건 ' + n + '건' + (pend ? ' · 대기 ' + pend + '건' : '') + ' — 결재 대기 안건이 맨 위에 열립니다';
+      btn.setAttribute('aria-label', '결재 대기 ' + pend + '건' + (n ? ' · 등록 안건 ' + n + '건' : '') + ' — 눌러서 결재 창 열기');
+      btn.title = '📋 결재 대기 ' + pend + '건' + (n ? ' · 등록 안건 ' + n + '건' : '') + ' — 결재 창이 열립니다';
     });
   }
   function updateBStage() {
@@ -1888,7 +1895,7 @@
     var pin = document.getElementById('pinned');
     if (pin) {
       var pt = pin.querySelector('.ptxt');
-      if (pt) pt.textContent = '제1회 전 직원 전체 회의 — 대회의실 · 회의록 보기';
+      if (pt) pt.textContent = '대회의실 · 회의록 보기';
     }
     render();
     renderMinutes(true);

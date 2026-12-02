@@ -275,7 +275,7 @@
 (window.__HQ_BOOT = window.__HQ_BOOT || []).push(function () {
   PEOPLE = {
     me:      { name: '박지훈', role: '회장', accent: '#F6CD7A', mono: '박' },
-    choko:   { name: '초코', role: '대표 · 총괄', accent: '#7FD1FF', img: 'ceo' },
+    choko:   { name: '초코', role: '대표 · 총괄', accent: '#7FD1FF', img: 'choko-pink-thumb' },
     advisor: { name: '수석 고문', role: '월가 퀀트 자문', accent: '#E7CC8E', img: 'advisor' },
     designer:{ name: '디자이너', role: '전담 UI/UX', accent: '#FF8CA6', img: 'designer' },
     qa:      { name: 'QA 팀장', role: '전담 품질 검수', accent: '#A98BFF', img: 'qa' },
