@@ -30,6 +30,6 @@ jobs:
         run: supabase --version
 
       - name: Deploy hq-ai
-        run: supabase functions deploy hq-ai --project-ref ysetufmhcimqtpwvewmw
+        run: supabase functions deploy hq-ai --project-ref ysetufmhcimqtpwvewmw --yes 
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
