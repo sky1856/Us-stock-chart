@@ -4,7 +4,7 @@
     python3 scripts/qa_all_dept.py [--url URL] [--w 390] [--h 844] [--shots]
 
 검사 항목
-  ① 대회의실 로비 — 참석 상한 10 · 테마 칩 6종 · 상석 실루엣 · 가로 넘침 0
+  ① 대회의실 로비 — 참석 상한 10 · 테마 칩 8종(7·8번 신규) · 상석 실루엣 · 가로 넘침 0
   ② 회장 진입 — 로고 2연속 클릭 → PIN 창 · 틀린 PIN 거부 · 7301 통과(adm-known)
   ③ 상점 — 큰 탭 3개/소탭 · 성별 필터 합계 = 전체 · 대표몰 ≠ 비서몰
   ④ 상점 — 🏛️ 회의실 1:1 잠금(개발자 모드여도 사무실 등급 무관 우회 없음)
@@ -100,17 +100,46 @@ async def case_lobby(b, url, w, h):
     })""")
     ok(st['overflow'] <= 0, '%dx%d 가로 넘침 0' % (w, h), st['overflow'])
     ok(st['seats'] <= 10, '%dx%d 참석 상한 10명' % (w, h), st['seats'])
-    ok(st['themes'] in (6, 12, 18), '%dx%d 테마 칩 6종(호스트별)' % (w, h), st['themes'])
+    ok(st['themes'] in (8, 16, 24), '%dx%d 테마 칩 8종(호스트별)' % (w, h), st['themes'])
     ok(st['seats'] == 10, '%dx%d 대회의실 좌석 = 7명(회장+임원6) + 게스트 자리' % (w, h), [st['seats'], st['guests']])
     ok(st['boss'] >= 1, '%dx%d 상석 정장 실루엣' % (w, h), st['boss'])
     # theme switch
-    if st['themes'] == 6:
+    if st['themes'] >= 8:
         r = await pg.evaluate("""() => {
           var b = document.querySelector('[data-room-theme="swiss"]'); if (!b) return 'nobtn';
           b.click();
           return document.documentElement.getAttribute('data-roomtheme');
         }""")
         ok(r == 'swiss', '%dx%d 테마 변경 반영' % (w, h), r)
+        # 2026-12-05 — 신규 7·8번 방(사이버 미래형·애플 미니멀) 실제 전환·렌더
+        for th, f in (('cyberfuture', 'boardroom-cyberfuture.webp'), ('appleminimal', 'boardroom-appleminimal.webp')):
+            r2 = await pg.evaluate("""(k) => {
+              var b = document.querySelector('[data-room-theme="' + k + '"]'); if (!b) return 'nobtn';
+              b.click();
+              return document.documentElement.getAttribute('data-roomtheme');
+            }""", th)
+            await pg.wait_for_timeout(900)
+            s2 = await pg.evaluate("""() => ({
+              src: (document.querySelector('.plane .roomshot') || {}).getAttribute
+                   ? document.querySelector('.plane .roomshot').getAttribute('src') : '',
+              plates: document.querySelectorAll('#plates .tplate').length,
+              boss: document.querySelectorAll('.seat.boss .boss-seat-photo').length
+            })""")
+            ok(r2 == th, '%dx%d 테마 %s 전환' % (w, h, th), r2)
+            ok(f in (s2['src'] or ''), '%dx%d 테마 %s 배경 로드' % (w, h, th), s2['src'])
+            ok(s2['plates'] == 6 and s2['boss'] == 1, '%dx%d 테마 %s = 구운 명패 6 + 상석 실루엣' % (w, h, th), s2)
+    # 2026-12-05 회장님 지적 — 무대 우상단 날짜·참석 캡션이 LIVE 1위 TV를 가리지 않는다
+    ov = await pg.evaluate("""() => {
+      function R(s){ var e=document.querySelector(s); if(!e) return null; var r=e.getBoundingClientRect();
+        return {l:r.left,t:r.top,r:r.right,b:r.bottom,w:r.width,h:r.height}; }
+      function over(a,b){ if(!a||!b||a.w<1||b.w<1) return 0;
+        var x=Math.max(0, Math.min(a.r,b.r)-Math.max(a.l,b.l));
+        var y=Math.max(0, Math.min(a.b,b.b)-Math.max(a.t,b.t)); return x*y; }
+      var cap = R('.st-meta .st-meta-line');
+      var tv = R('.wall-live-m') && R('.wall-live-m').w>1 ? R('.wall-live-m') : R('.wall-live');
+      return {cap:cap, tv:tv, area:over(cap,tv)};
+    }""")
+    ok(ov['area'] == 0, '%dx%d 무대 캡션 ↔ LIVE 1위 TV 겹침 0' % (w, h), ov)
     await ctx.close()
 
 

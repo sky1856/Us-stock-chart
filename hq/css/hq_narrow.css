@@ -188,6 +188,14 @@ html[data-roomtheme="wallstreet"] .pod-chair .cfig .boss-seat-photo,
 html[data-roomtheme="penthouse"] .pod-chair .cfig .boss-seat-photo,
 html[data-roomtheme="viplounge"] .pod-chair .cfig .boss-seat-photo,
 html[data-roomtheme="gallery"] .pod-chair .cfig .boss-seat-photo{--boss-dx:9.2%}
+/* 2026-12-05 — 7·8번 신규 방은 상석 의자 자리·크기가 1~6번과 다르다(사진 실측).
+   · 사이버 미래형: 의자 중심 x 50.8% · 등받이 47.7~60.0% (1번보다 낮고 가깝다)
+   · 애플 미니멀: 의자 중심 x 50.4% · 등받이 55.3~63.8% (더 멀고 작다)
+   상석 기준점(left/top)과 실루엣 폭을 방별로 맞춰 의자에 앉은 모습이 되게 한다. */
+html[data-roomtheme="cyberfuture"] .seats .seat.boss{left:50.5% !important; top:63.5% !important}
+html[data-roomtheme="cyberfuture"] .pod-chair .cfig .boss-seat-photo{width:176%}
+html[data-roomtheme="appleminimal"] .seats .seat.boss{left:50.1% !important; top:67.5% !important}
+html[data-roomtheme="appleminimal"] .pod-chair .cfig .boss-seat-photo{width:175%}
 @media (max-width:760px){
   .pod-chair .cfig .boss-seat-photo{width:214%}
 }
@@ -389,3 +397,9 @@ body:not(.adm-known) [data-adm-win]{display:none !important}
 /* 🏢 가상투자 = 아직 연결 전(#37663) — 눌러도 아무 반응 없는 자리 표시. 숨기지 않고 같은 크기로 둔다. */
 .mbar .mbar-tools .gmbtn-soon,
 .room-right .hq-invest-soon{cursor:default; opacity:.62}
+
+/* ── 🏛️ 7·8번 신규 방 — 사진 속 테이블이 1~6번보다 아래에 있어, 무대(가로로 긴 창)가
+   앞자리 명패를 잘라 낸다. 방별로 사진을 살짝 위로 올려 6명 명패가 모두 무대 안에 들어오게 한다.
+   (실루엣·좌석·명패는 모두 .plane 의 자식이라 함께 움직인다 — 정합은 그대로) */
+html[data-roomtheme="cyberfuture"] .plane{--roomdy:-3%}
+html[data-roomtheme="appleminimal"] .plane{--roomdy:-10.5%}

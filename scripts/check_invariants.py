@@ -521,8 +521,8 @@ def main():
           and "name: 'QA 팀장', balance: 13921, pnl: 3921" in hqs,
           '#34453 — $13,923(+$3,923)이 [수석](기준 $3,000)으로 진급한다. 매매손익만 담으면 [사원]')
 
-    # ③ #34478·#34493·#34498 — 무대 1~6 테마 바 제거 → ≡ 참여자 옆 🏛️ 테마 1개 드롭다운
-    check('🏛️ 테마 = 무대 위 1~6 바 없음 + 메뉴 1개 버튼 펼침/자동 접힘 (#34478·#34493)',
+    # ③ #34478·#34493·#34498 — 무대 테마 바 제거 → ≡ 참여자 옆 🏛️ 테마 1개 드롭다운
+    check('🏛️ 테마 = 무대 위 테마 바 없음 + 메뉴 1개 버튼 펼침/자동 접힘 (#34478·#34493)',
           'id="roomThemePick"' not in html_hq
           and 'id="roomThemePickM"' in html_hq and 'id="roomThemePickD"' in html_hq
           and 'data-theme-dd="m"' in html_hq

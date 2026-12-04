@@ -64,7 +64,7 @@
   function paintRoomThemePick() {
     /* 🏛️ 2026-12-01 #34478·#34493·#34498 — 무대 좌상단을 덮던 1~6 테마 바를 걷어내고
        상단 메뉴(≡ 참여자 옆)의 🏛️ 테마 버튼 하나로 모았다.
-       · 평소에는 버튼 1개로 접혀 있고, 누르면 1~6번 칩이 펼쳐진다.
+       · 평소에는 버튼 1개로 접혀 있고, 누르면 1~8번 칩이 펼쳐진다.
        · 하나를 고르면 방이 바뀌면서 자동으로 다시 버튼 1개로 접힌다(바깥 클릭도 접힘).
        · 칩 목록은 모바일 메뉴(#roomThemePickM) · PC 헤더 메뉴(#roomThemePickD) 두 곳에 그린다. */
     var html = ROOM_THEMES.map(function (t, i) {
@@ -159,7 +159,13 @@ document.querySelectorAll('[data-av]').forEach(function (img) {
     { k: 'viplounge',  nm: '5. VIP 라운지',        em: '🥂', src: 'assets/boardrooms/boardroom-viplounge.webp?v=20261202choko',
       tv: [78.47, 12.69, 18.30, 38.62] },
     { k: 'gallery',    nm: '6. 모던 갤러리',       em: '🖼️', src: 'assets/boardrooms/boardroom-gallery.webp?v=20261202choko',
-      tv: [84.45, 13.58, 14.00, 36.37] }
+      tv: [84.45, 13.58, 14.00, 36.37] },
+    /* 2026-12-03 — 7·8번 신규 방. 1~6번과 같은 16:9(1672×941) 기준본에 7석 의자·임원 6명·명패 좌표가
+       그대로 구워져 있어 tv(우측 차트 액자 히트영역)만 실측해 넣는다. */
+    { k: 'cyberfuture', nm: '7. 사이버 미래형',    em: '⚡', src: 'assets/boardrooms/boardroom-cyberfuture.webp?v=20261205rooms',
+      tv: [80.44, 8.50, 17.05, 43.04] },
+    { k: 'appleminimal', nm: '8. 애플 미니멀',     em: '🍏', src: 'assets/boardrooms/boardroom-appleminimal.webp?v=20261205rooms',
+      tv: [81.94, 12.86, 15.37, 38.36] }
   ];
   ROOM_THEME_KEY = 'ckq.room.theme';
   ROOM_THEME = 'marine';
@@ -171,7 +177,7 @@ try { paintRoomThemePick(); } catch (e) {}
 try { roomThemeProbe(); } catch (e) {}
 window.addEventListener('resize', function () { try { hqRoomBg(); } catch (e) {} });
 window.addEventListener('orientationchange', function () { setTimeout(function () { try { hqRoomBg(); } catch (e) {} }, 240); });
-/* 🏛️ 테마 버튼 1개 ↔ 1~6 칩 펼치기 — 바깥 클릭이면 접힌다 */
+/* 🏛️ 테마 버튼 1개 ↔ 1~8 칩 펼치기 — 바깥 클릭이면 접힌다 */
 document.addEventListener('click', function (e) {
   var tg = e.target.closest ? e.target.closest('[data-theme-dd]') : null;
   if (tg) {

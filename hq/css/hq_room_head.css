@@ -99,6 +99,12 @@
   .st-live{font-size:8.5px; padding:4px 8px; letter-spacing:.12em}
   .st-meta b{font-size:10.5px}
   .st-meta span{font-size:8.5px}
+  /* 2026-12-05 회장님 지시 — "회의참석 글자 키우라고는 말 안 했는데 왜 키워서 TV를 가리냐".
+     좁은 폭에서는 날짜·참석 캡션이 무대 우상단에서 LIVE 1위 TV(.wall-live-m)를 덮었다
+     (390×844 실측: 캡션 149.9~380 · 177~201 / TV 146.7~191.1 · 191.2~224.4 → 41×9.8px 겹침).
+     글자·여백을 슬림하게 되돌려 캡션이 TV 위쪽에서 끝나고, 가로로도 TV 오른쪽 밖에 서게 한다. */
+  .st-meta .st-meta-line{font-size:8.8px; padding:1px 7px; gap:3px; line-height:1.2; flex-wrap:nowrap; white-space:nowrap}
+  .stage-top{top:4px; right:8px}
   .stage-hint{display:none}
   .ha[data-ha="me"]{transform:translate3d(0,-18px,1px)}
   .ha[data-ha="g1"],.ha[data-ha="g2"],.ha[data-ha="g3"]{transform:translate3d(0,-6px,1px)}
@@ -488,7 +494,7 @@
 /* ── 🏛️ 대회의실 테마 전환기 — 2026-12-01 #34478·#34493·#34498 ────────────
    무대 좌상단을 덮어 'LIVE 1위' TV 를 가리던 1~6 테마 바를 없애고,
    상단 메뉴(≡ 참여자 옆)의 🏛️ 테마 버튼 1개로 모았다.
-   · 평소: 버튼 1개(접힘) → 누르면 1~6 칩 펼침 → 고르면 방이 바뀌며 자동 접힘
+   · 평소: 버튼 1개(접힘) → 누르면 1~8 칩 펼침 → 고르면 방이 바뀌며 자동 접힘
    · 바깥 클릭도 접힘 */
 .room-theme{display:none !important}   /* 무대 위 테마 바는 더 이상 쓰지 않는다 */
 .theme-dd{position:relative; display:inline-flex; align-items:center; flex:0 0 auto}
@@ -500,7 +506,7 @@
   box-shadow:0 20px 44px -20px #000, inset 0 1px 0 rgba(255,232,180,.14);
   -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); flex-direction:column; gap:4px}
 .theme-dd.open .theme-dd-pop{display:flex}
-.theme-dd-pop::before{content:'🏛️ 대회의실 테마 — 회장님 1~6번';
+.theme-dd-pop::before{content:'🏛️ 대회의실 테마 — 회장님 1~8번';
   display:block; padding:3px 8px 5px; font-size:9.5px; font-weight:800; color:#FFE9BE; white-space:nowrap}
 .theme-dd-pop button{display:flex; align-items:center; gap:7px; width:100%; text-align:left;
   font:inherit; font-size:11px; font-weight:700; color:#E6F1FB; cursor:pointer; white-space:nowrap;
@@ -570,6 +576,21 @@
 .tplate.baked.bossb .tpl{display:flex}
 .tplate.baked.bossb .tpl{font-size:var(--fs,12px)}
 .tplate.baked::after{inset:-22% -12%; border-radius:50%; background:none; box-shadow:none; opacity:0}
+/* ── 🏛️ 7·8번 신규 방(2026-12-05) — 사진에 구운 명패 자리를 한 장씩 실측해
+   발언 글로우·명패 클릭 영역이 실제 명패 위에 오게 맞춘 좌표(px·py 중심 %, pw 폭 %, rz 기울기).
+   1~6번 공통 좌표(PLATE_SPOT_THEME)는 그대로 두고, 새 방만 방별로 덮어쓴다. */
+html[data-roomtheme="cyberfuture"] #plates .tplate[data-tp="ops"]{--px:21.0% !important; --py:76.4% !important; --pw:6.9% !important; --rz:-15deg !important}
+html[data-roomtheme="cyberfuture"] #plates .tplate[data-tp="dev"]{--px:33.7% !important; --py:68.9% !important; --pw:6.3% !important; --rz:-13deg !important}
+html[data-roomtheme="cyberfuture"] #plates .tplate[data-tp="choko"]{--px:38.9% !important; --py:62.5% !important; --pw:5.9% !important; --rz:-8deg !important}
+html[data-roomtheme="cyberfuture"] #plates .tplate[data-tp="advisor"]{--px:62.2% !important; --py:64.7% !important; --pw:5.7% !important; --rz:12deg !important}
+html[data-roomtheme="cyberfuture"] #plates .tplate[data-tp="qa"]{--px:69.9% !important; --py:70.2% !important; --pw:6.3% !important; --rz:15deg !important}
+html[data-roomtheme="cyberfuture"] #plates .tplate[data-tp="designer"]{--px:81.2% !important; --py:79.9% !important; --pw:6.3% !important; --rz:17deg !important}
+html[data-roomtheme="appleminimal"] #plates .tplate[data-tp="ops"]{--px:28.2% !important; --py:85.4% !important; --pw:7.2% !important; --rz:-6deg !important}
+html[data-roomtheme="appleminimal"] #plates .tplate[data-tp="dev"]{--px:31.8% !important; --py:72.9% !important; --pw:7.6% !important; --rz:-4deg !important}
+html[data-roomtheme="appleminimal"] #plates .tplate[data-tp="choko"]{--px:38.9% !important; --py:68.0% !important; --pw:5.5% !important; --rz:-2deg !important}
+html[data-roomtheme="appleminimal"] #plates .tplate[data-tp="advisor"]{--px:62.3% !important; --py:68.5% !important; --pw:5.8% !important; --rz:3deg !important}
+html[data-roomtheme="appleminimal"] #plates .tplate[data-tp="qa"]{--px:69.0% !important; --py:74.3% !important; --pw:6.3% !important; --rz:4deg !important}
+html[data-roomtheme="appleminimal"] #plates .tplate[data-tp="designer"]{--px:79.4% !important; --py:84.0% !important; --pw:6.4% !important; --rz:6deg !important}
 .tplate.baked.speaking::after{opacity:1; animation:none;
   background:radial-gradient(closest-side, rgba(150,238,255,.42), rgba(90,200,255,.14) 62%, rgba(60,150,255,0) 100%);
   filter:blur(1.5px)}
