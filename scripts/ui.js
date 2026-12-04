@@ -488,22 +488,36 @@
   var BT_WIN = { '64': 63, '128': 126, '252': 252, '501': 504, '1255': 1255 };
   var BT_TAG = { 63: '3M', 126: '6M', 252: '1Y', 504: '2Y', 1255: '5Y' };
   var BT_NAME = { 63: '최근 3개월', 126: '최근 6개월', 252: '최근 1년', 504: '최근 2년', 1255: '최근 5년' };
-  function btBars() { return BT_WIN[String(state.btRange)] || 1255; }
-  function btTag() { return BT_TAG[btBars()] || '5Y'; }
-  function btName() { return BT_NAME[btBars()] || '최근 5년'; }
+  /* 기간 값은 '미국주식 거래일' 기준(3M=63 · 1Y=252 · 5Y=1,255).
+     가상화폐는 주말에도 봉이 생기므로 같은 기간을 달력일 봉 수로 환산해 쓴다(winBars). */
+  function btKey() { return BT_WIN[String(state.btRange)] || 1255; }
+  function btBars() { return btKey(); }
+  function btTag() { return BT_TAG[btKey()] || '5Y'; }
+  function btName() { return BT_NAME[btKey()] || '최근 5년'; }
+  /* 가상화폐(주말 포함 연속봉) — 거래일 1일 ≒ 달력일 365/252(1.448)일. 5Y(1,255) ≒ 1,825봉 */
+  var CRY_BARS = 365 / 252;
+  function isCryptoMeta(x) { return !!(x && x.kind === 'crypto'); }
+  function isCryptoT(t) { return isCryptoMeta(info(t == null ? state.cur : t)); }
+  function isCryptoA(a) { return isCryptoMeta(a && a.meta); }
+  function winBars(t, bars) { return (bars && isCryptoT(t)) ? Math.round(bars * CRY_BARS) : bars; }
+  function barUnit(t) { return isCryptoT(t) ? '일(주말 포함)' : '거래일'; }
   function btSelSync() {
     var on = String(state.btRange);
     $$('#btf button').forEach(function (b) { b.classList.toggle('on', b.dataset.n === on); });
     $$('#tf button').forEach(function (b) { b.classList.toggle('on', b.dataset.n === String(state.range)); });
     /* 4️⃣ 상단 기간 선택 바(#topPeriod)도 같은 값 — 세 곳이 항상 같은 기간을 가리킨다 */
     $$('#topPeriod button').forEach(function (b) { b.classList.toggle('on', b.dataset.n === on); });
-    /* 오른쪽 요약 — 지금 기간의 실제 날짜 구간·거래일 (하드코딩 금지) */
+    /* 오른쪽 요약 — 지금 기간의 실제 날짜 구간·봉 수 (하드코딩 금지 · 가상화폐는 자체 캘린더) */
     var pn = $('#tcPerNow');
-    if (pn && M.dates && M.dates.length) {
-      var bars = btBars(), i0 = Math.max(0, M.dates.length - bars);
-      pn.textContent = btTag() + ' · ' + M.dates[i0] + ' ~ ' + M.dates[M.dates.length - 1] + ' · ' +
-        (M.dates.length - i0).toLocaleString('en-US') + '거래일 · 차트·백테스트·계좌 공통';
-      pn.title = '이 기간은 차트 표시 구간 · 백테스트 검증 기간 · 계좌 시뮬레이션에 함께 적용됩니다';
+    var dts = calDates(state.cur);
+    if (pn && dts && dts.length) {
+      var cry = isCryptoT(state.cur), bars = cry ? winBars(state.cur, btKey()) : btBars();
+      var i0 = Math.max(0, dts.length - bars);
+      pn.textContent = btTag() + ' · ' + dts[i0] + ' ~ ' + dts[dts.length - 1] + ' · ' +
+        (dts.length - i0).toLocaleString('en-US') + barUnit(state.cur) + ' · 차트·백테스트' + (cry ? '' : '·계좌') + ' 공통';
+      pn.title = cry
+        ? '가상화폐는 주말(토·일)에도 봉이 생깁니다 — 이 기간은 달력일 연속봉 기준입니다'
+        : '이 기간은 차트 표시 구간 · 백테스트 검증 기간 · 계좌 시뮬레이션에 함께 적용됩니다';
     }
   }
   /* ---------------- 기간 동기화 (차트 ↔ 아래 자료) ----------------
@@ -532,7 +546,9 @@
   function winOf(t, bars, warm) {
     var a = A[t];
     if (!a || !a.series || !a.ind || !a.wsig) return null;
-    var w = warm > 0 ? Math.min(warm, Math.max(0, a.series.c.length - bars)) : 0;
+    bars = winBars(t, bars);                       /* 가상화폐는 달력일 봉 수로 환산(주말 포함) */
+    var w0 = warm > 0 ? winBars(t, warm) : 0;
+    var w = w0 > 0 ? Math.min(w0, Math.max(0, a.series.c.length - bars)) : 0;
     if (!bars || (!w && bars >= 1255)) return a.strategy;
     var span = bars + w;
     var k = t + '|' + bars + '|' + riskProfile() + (w ? '|w' + w : ''), c = winCache[k];
@@ -581,10 +597,29 @@
   function maSeries(a, p) { return a.ind['ma' + p]; }
 
   /* ---------------- data ---------------- */
+  /* 종목별 캘린더 — 가상화폐(series[t].cal='crypto')는 주말 포함 연속 달력일 배열을 쓴다.
+     미국주식은 지금까지처럼 거래일 배열(M.dates). 예전에는 BTC도 주식 거래일 캘린더에 끼워 넣어
+     토·일 봉이 아예 없었다(2026-12-05 사용자 지시 "비트코인은 주말까지 포함"). */
+  function calDates(t) {
+    var s = (M.series && t != null) ? M.series[t] : null;
+    var c = (s && s.cal && M.cals) ? M.cals[s.cal] : null;
+    return (c && c.dates && c.dates.length) ? c.dates : M.dates;
+  }
+  /* 저장된 리플레이 날짜 → 인덱스 — 주식 거래일 배열과 가상화폐(주말 포함) 캘린더를 모두 뒤진다 */
+  function dateIdxAny(d) {
+    if (!d) return -1;
+    var i = M.dates.indexOf(d);
+    if (i >= 0) return i;
+    if (M.cals) for (var k in M.cals) {
+      var j = (((M.cals[k] || {}).dates) || []).indexOf(d);
+      if (j >= 0) return j;
+    }
+    return -1;
+  }
   function seriesOf(t) {
     var s = M.series[t];
     if (!s) return null;
-    return { d: M.dates.slice(s.off), o: s.o, h: s.h, l: s.l, c: s.c, v: s.v };
+    return { d: calDates(t).slice(s.off), o: s.o, h: s.h, l: s.l, c: s.c, v: s.v };
   }
   function info(t) {
     for (var i = 0; i < M.tickers.length; i++) if (M.tickers[i].t === t) return M.tickers[i];
@@ -594,7 +629,12 @@
     if (cache.has(t)) return cache.get(t);
     var s = seriesOf(t);
     if (!s) return null;
-    var a = QE.analyze(t, info(t).n , s, riskOpts());   /* 성향 프로필(안정형 {})을 그대로 전달 — 공격형은 스윙 파라미터만 다름 */
+    var o = riskOpts();                                  /* 성향 프로필(안정형 {}) — 공격형은 스윙 파라미터만 다름 */
+    if (isCryptoMeta(info(t))) {                         /* 가상화폐: 5년·워밍업도 달력일 봉 수로 환산 */
+      o.bars = winBars(t, (QE.BT_BARS || 1255));
+      o.warmup = winBars(t, 250);
+    }
+    var a = QE.analyze(t, info(t).n , s, o);
     a.sym = t;
     a.series = s;
     a.limited = s.c.length < 260;
@@ -657,7 +697,11 @@
   }
 
   /* ---------------- as-of view (리플레이) ---------------- */
-  function lastIdx() { return M.dates.length - 1; }
+  /* 지금 보고 있는 종목의 캘린더 — 가상화폐는 주말 포함 연속봉이라 길이가 주식(M.dates)과 다르다 */
+  function curDates() { var a = A[state.cur]; return (a && a.dates && a.dates.length) ? a.dates : M.dates; }
+  /* 종목의 마지막 봉 날짜 — 가상화폐는 주말 봉이 있어 미국주식 기준일(M.asOf)과 다를 수 있다 */
+  function lastDateOf(t) { var a = A[t]; return (a && a.dates && a.dates.length) ? a.dates[a.dates.length - 1] : M.asOf; }
+  function lastIdx() { return curDates().length - 1; }
   function idxOf(a) { return Math.max(0, Math.min(state.simIdx, a.close.length - 1)); }
   var viewCache = new Map();
   function viewOf(t) {
@@ -820,7 +864,8 @@
       el.textContent = s ? '· ' + s + ' 갱신' : '';
       el.title = s ? '한국시간 ' + s + '에 최신 데이터 확인을 마쳤습니다 (미국 휴장일에는 종가가 그대로입니다)' : '';
     }
-    if (mb) mb.title = '장마감 ' + M.asOf + ' 종가' + (s ? ' · 한국시간 ' + s + ' 데이터 갱신 확인' : '');
+    if (mb) mb.title = (isCryptoT(state.cur) ? '가상화폐 마지막 일봉 ' + curAsOf() + ' 종가 (주말 포함)' : '장마감 ' + (curAsOf() || M.asOf) + ' 종가') +
+      (s ? ' · 한국시간 ' + s + ' 데이터 갱신 확인' : '');
     /* 좁은 화면에서는 상단 배지가 숨겨지므로 푸터에도 같은 시각을 남긴다 */
     ['#footUpd', '#footUpd2'].forEach(function (sel) {
       var f = $(sel);
@@ -829,20 +874,27 @@
       f.title = s ? '한국시간 ' + s + '에 최신 데이터 확인을 마쳤습니다 (미국 휴장일에는 종가가 그대로입니다)' : '';
     });
   }
+  /* 기준일 표기 — 지금 보는 종목의 마지막 봉 날짜. 가상화폐는 주말에도 봉이 생기므로
+     미국주식 장마감일(M.asOf)보다 하루 앞설 수 있다(토·일). */
+  function curAsOf() { return lastDateOf(state.cur); }
+  function syncAsOfLabels() {
+    var d = curAsOf() || M.asOf || '';
+    ['#asOf', '#footAsOf', '#footAsOf2'].forEach(function (sel) { var el = $(sel); if (el) el.textContent = d; });
+    var kind = $('#asOfKind');
+    if (kind) kind.innerHTML = isCryptoT(state.cur) ? '&nbsp;봉 마감' : '&nbsp;장마감';
+    setUpdatedBadge();
+  }
   function boot() {
     state.simIdx = lastIdx();
     ptLoad();
     drawLoad();
     if (paper.simDate) {
-      var sdi = M.dates.indexOf(paper.simDate);
+      var sdi = dateIdxAny(paper.simDate);
       if (sdi >= 0) state.simIdx = sdi;                  /* 저장된 리플레이 날짜 복원 (인덱스 이동 보정) */
       else if (paper.sim != null) state.simIdx = Math.max(0, Math.min(lastIdx(), Math.round(paper.sim)));
     } else if (paper.sim != null) state.simIdx = Math.max(0, Math.min(lastIdx(), Math.round(paper.sim)));
-    $('#asOf').textContent = M.asOf;
-    $('#footAsOf').textContent = M.asOf;
-    $('#footAsOf2').textContent = M.asOf;
-    setUpdatedBadge();
-    var pb = $('#ptBars'); if (pb) pb.textContent = M.dates.length.toLocaleString('en-US');
+    syncAsOfLabels();
+    var pb = $('#ptBars'); if (pb) pb.textContent = curDates().length.toLocaleString('en-US');
     bootProgress(40, '시장 지표 그리는 중…');
     renderMacro();
     renderFearGreed(M.fearGreed, false);
@@ -910,18 +962,21 @@
     try { new ResizeObserver(syncHeaderHeight).observe(document.querySelector('.topbar')); } catch (e) {}
   }
 
-  /* 5Y 버튼 툴팁 — 실제 데이터 구간으로 (예전 하드코딩 날짜가 어긋나던 문제) */
+  /* 5Y 버튼 툴팁 — 실제 데이터 구간으로 (예전 하드코딩 날짜가 어긋나던 문제)
+     가상화폐는 주말 포함 연속봉이라 5년 = 달력일 봉 수로 환산해 표기한다. */
   function syncPeriodTitles() {
     var b = document.querySelector('#tf button[data-n="1255"]');
-    if (!b || !M.dates || !M.dates.length) return;
-    var n = Math.min(1255, M.dates.length);
-    var i0 = M.dates.length - n;
-    b.title = '5년 전체 (' + M.dates[i0] + ' ~ ' + M.dates[M.dates.length - 1] + ' · ' + n.toLocaleString('en-US') +
-      '거래일 · 2022년 하락장 포함) — 아래 자료 기간과 같은 기간으로 함께 움직입니다';
+    var dts = calDates(state.cur);
+    if (!b || !dts || !dts.length) return;
+    var cry = isCryptoT(state.cur);
+    var n = Math.min(cry ? winBars(state.cur, 1255) : 1255, dts.length);
+    var i0 = dts.length - n;
+    var span = '5년 전체 (' + dts[i0] + ' ~ ' + dts[dts.length - 1] + ' · ' + n.toLocaleString('en-US') +
+      (cry ? '일(주말 포함)' : '거래일') + ' · 2022년 하락장 포함)';
+    b.title = span + ' — 아래 자료 기간과 같은 기간으로 함께 움직입니다';
     /* 상단 기간 바의 5Y 도 같은 날짜로 (하드코딩 금지) */
     var t = document.querySelector('#topPeriod button[data-n="1255"]');
-    if (t) t.title = '5년 전체 (' + M.dates[i0] + ' ~ ' + M.dates[M.dates.length - 1] + ' · ' +
-      n.toLocaleString('en-US') + '거래일 · 2022년 하락장 포함) — 차트·백테스트·계좌 시뮬레이션이 함께 바뀝니다';
+    if (t) t.title = span + ' — 차트·백테스트' + (cry ? '' : '·계좌 시뮬레이션') + '이 함께 바뀝니다';
   }
 
   /* 검색창 폭에 맞춰 안내 문구를 줄인다 — 좁은 화면에서 '종목 검색 · E' 처럼 잘리지 않게 */
@@ -2618,7 +2673,7 @@
     var sub = $('#uniSub');
     if (sub) {
       sub.innerHTML = crypto
-        ? '가상화폐 · 분석 <span id="uniCount">' + n + '</span>종목 · ' + M.asOf + ' 종가 기준'
+        ? '가상화폐 · 분석 <span id="uniCount">' + n + '</span>종목 · ' + (cryptoList()[0] ? lastDateOf(cryptoList()[0].t) : M.asOf) + ' 종가 기준'
         : '미국 상장 시총순 · 분석 <span id="uniCount">' + n + '</span>종목 · 장마감 기준';
     }
     var b = $('#brandSub'); if (b) b.textContent = h.logo;
@@ -2720,6 +2775,16 @@
     var a = A[t];
     if (!a) return;
     state.cur = t;
+    /* 리플레이 위치 — 저장된 날짜가 이 종목 캘린더에 있으면 그 봉(가상화폐 주말 날짜 포함),
+       저장된 리플레이가 없으면 이 종목의 마지막 봉. 부팅 때 simIdx 는 주식 캘린더 길이로 잡혀 있어
+       가상화폐(주말 포함 봉이 더 많음)를 열면 과거로 밀리므로 종목을 고를 때마다 맞춘다. */
+    if (paper.simDate) {
+      var sd = (A[t].dates || []).indexOf(paper.simDate);
+      if (sd >= 0) state.simIdx = sd;
+    } else if (paper.sim == null && a.dates && a.dates.length) {
+      state.simIdx = a.dates.length - 1;
+    }
+    state.simIdx = Math.max(0, Math.min(state.simIdx, (a.close ? a.close.length : 1) - 1));
     var v = stratView(viewOf(t));
     drawState.anchor = null; drawState.preview = null;
     drawCount();
@@ -2737,6 +2802,11 @@
     renderTrades(v);
     chart.setAnalysis(v);
     chart.setRange(btBars());
+    syncPeriodTitles();          /* 5Y 툴팁·기간 요약을 이 종목의 캘린더(주식 거래일 / 가상화폐 주말 포함)로 */
+    btSelSync();
+    syncAsOfLabels();
+    var pbb = $('#ptBars'); if (pbb) pbb.textContent = (a.dates ? a.dates.length : M.dates.length).toLocaleString('en-US');
+    var pbu = $('#ptBarsU'); if (pbu) pbu.textContent = barUnit(state.cur);
     ptRender();
     if (window.innerWidth <= 900) closeDrawer();
     /* 자동 선택(첫 접속 기본 종목)은 주소에 #종목을 남기지 않는다 — 북마크·주소창에 그 종목이 굳어
@@ -4567,6 +4637,8 @@
   };
   Chart.prototype.setRange = function (n) {
     var total = this.a ? this.a.dates.length : 0;
+    /* 가상화폐는 주말 포함 연속봉 — 3M·1Y·5Y 기간을 달력일 봉 수로 환산해야 기간 표기와 실제 구간이 맞는다 */
+    if (n && isCryptoA(this.a)) n = Math.round(n * CRY_BARS);
     var want = (n === 0 || !n) ? total : n;
     want = Math.min(want, total);
     this.i1 = total - 1;
@@ -6064,7 +6136,7 @@
 
   /* 기준일까지의 체결만 반영한 계좌 (리플레이 일관성) */
   function ptAsOf() {
-    var dmax = M.dates[state.simIdx];
+    var dmax = curDates()[state.simIdx];
     var cash = paper.seed, realized = 0, hold = {}, n = 0;
     var fs = paper.fills.slice().sort(function (a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0); });
     fs.forEach(function (f) {
@@ -6132,10 +6204,12 @@
       cell('\uD3C9\uAC00\uC190\uC775 (\uBBF8\uC2E4\uD604)', sgn(st.unreal), pct(st.unrealPct, 2), cls(st.unreal)) +
       cell('\uC2E4\uD604\uC190\uC775', sgn(st.realized), '\uAE30\uC900\uC77C\uAE4C\uC9C0 \uB9E4\uB3C4 \uAE30\uC900', cls(st.realized));
 
-    $('#ptDate').textContent = M.dates[i] + ' (' + weekday(M.dates[i]) + ')';
+    var dts = curDates();
+    var cry = isCryptoT(state.cur), buT = cry ? '\uC77C' : '\uAC70\uB798\uC77C';
+    $('#ptDate').textContent = (dts[i] || '') + (dts[i] ? ' (' + weekday(dts[i]) + ')' : '');
     $('#ptDateSub').textContent = replay
-      ? (i + 1) + ' / ' + (last + 1) + ' \uAC70\uB798\uC77C \u00B7 \uC774\uD6C4 ' + (last - i) + '\uAC70\uB798\uC77C\uC740 \uCC28\uD2B8\u00B7\uC7A5\uBD80\uC5D0\uC11C \uC228\uAE40'
-      : '\uCD5C\uC2E0 \uAC70\uB798\uC77C \u00B7 \uC804\uCCB4 ' + (last + 1) + '\uAC70\uB798\uC77C';
+      ? (i + 1).toLocaleString('en-US') + ' / ' + (last + 1).toLocaleString('en-US') + ' ' + buT + ' \u00B7 \uC774\uD6C4 ' + (last - i) + buT + '\uC740 \uCC28\uD2B8\u00B7\uC7A5\uBD80\uC5D0\uC11C \uC228\uAE40'
+      : '\uCD5C\uC2E0 ' + (cry ? '\uBD09' : '\uAC70\uB798\uC77C') + ' \u00B7 \uC804\uCCB4 ' + (last + 1).toLocaleString('en-US') + buT + (cry ? '(\uC8FC\uB9D0 \uD3EC\uD568)' : '');
     var sl = $('#ptSlider');
     sl.max = String(last);
     sl.value = String(i);
@@ -6194,7 +6268,7 @@
     }).join('');
   }
   function ptRenderFills() {
-    var dmax = M.dates[state.simIdx];
+    var dmax = curDates()[state.simIdx];
     var shown = paper.fills.filter(function (f) { return f.d <= dmax; });
     $('#ptFillCount').textContent = shown.length;
     var rows = shown.slice().reverse().slice(0, 60);
@@ -6266,8 +6340,8 @@
     if (idx === state.simIdx) { ptRender(); return; }
     state.simIdx = idx;
     paper.sim = idx >= last ? null : idx;
-    /* 날짜로도 저장 — data.js 는 매일 앞쪽이 잘려 봉 인덱스가 하루씩 밀린다 */
-    paper.simDate = idx >= last ? null : M.dates[idx];
+    /* 날짜로도 저장 — data.js 는 매일 앞쪽이 잘려 봉 인덱스가 하루씩 밀린다 (가상화폐는 주말 봉 포함) */
+    paper.simDate = idx >= last ? null : curDates()[idx];
     ptSave();
     viewCache.clear();
     ptMsg('');
@@ -6320,8 +6394,9 @@
       var b = e.target.closest('button'); if (!b) return;
       var last = lastIdx(), go = b.dataset.go;
       if (go === 'last') setSim(last);
-      else if (go === '1' || go === '5' || go === '-1') setSim(state.simIdx + Number(go));
-      else setSim(last + Number(go));
+      /* 프리셋 간격은 '거래일' 기준(-64·-128·-252) — 가상화폐는 주말 포함이라 달력일로 환산 */
+      else if (go === '1' || go === '5' || go === '-1') setSim(state.simIdx + winBars(state.cur, Number(go)));
+      else setSim(last + winBars(state.cur, Number(go)));
     };
     $('#ptSlider').onchange = function () { setSim(Number(this.value)); };
     $('#ptAcct').onclick = function (e) {
@@ -7236,7 +7311,7 @@
     state.strategy = 'trend';
     wRestore(); xtogRestore(); cleanRestore(); stratRestore();
     var last = lastIdx();
-    var sdi = paper.simDate ? M.dates.indexOf(paper.simDate) : -1;
+    var sdi = paper.simDate ? dateIdxAny(paper.simDate) : -1;
     state.simIdx = sdi >= 0 ? sdi : (paper.sim != null ? Math.max(0, Math.min(last, Math.round(paper.sim))) : last);
     $$('#toggles .tg').forEach(function (b) { var k = b.dataset.t; if (k && k in state.show) b.classList.toggle('on', !!state.show[k]); });
     wSyncToggle(); xtogSync(); cleanSync();
@@ -8753,7 +8828,7 @@
       else hqInv.positions[t] = { q: rem, avg: pos.avg };   /* 평단은 그대로 — 남은 수량의 취득원가 불변 */
     }
     hqInv.fills.push({ t: t, side: side, q: Math.round(qty * 10000) / 10000, px: px,
-      amt: amt, rz: realized, d: M.asOf, at: new Date().toISOString() });
+      amt: amt, rz: realized, d: lastDateOf(t), at: new Date().toISOString() });
     if (hqInv.fills.length > 300) hqInv.fills = hqInv.fills.slice(-300);
     hqWalletSave(); hqInvSave();
     hqWalletInvestSync(true);                       /* 지갑의 invest_val = 새 보유 평가액(P1-7) */
@@ -8879,7 +8954,7 @@
     var t = hqOrdSym(), px = hqPrice(t);
     var sym = $('#hqSym'), pxe = $('#hqPx');
     if (sym) sym.textContent = t || '—';
-    if (pxe) pxe.textContent = px ? usd(px) + ' · ' + M.asOf + ' 종가' : '—';
+    if (pxe) pxe.textContent = px ? usd(px) + ' · ' + lastDateOf(t) + ' 종가' : '—';
     if (!px) { el.textContent = '—'; return; }
     var qty = Number((($('#hqQty') || {}).value || '')) || 0;
     var amt = qty * px, b = hqBook();

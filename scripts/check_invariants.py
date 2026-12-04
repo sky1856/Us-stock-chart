@@ -198,6 +198,24 @@ def main():
             seg = data[m.end():m.end() + 400000]
             bars = seg.count('"20')
     check('data.js 봉 수 ≥ 1,505(웜스타트 250 + 5Y 1,255)', bars >= 1505, 'found %d' % bars)
+
+    # ---------- 5-1. 가상화폐 = 주말 포함 연속 일봉 (2026-12-05 사용자 지시 "비트코인은 주말까지 포함") ----------
+    upd_txt = read(os.path.join(HERE, 'update_data.py')) if os.path.exists(os.path.join(HERE, 'update_data.py')) else ''
+    check('가상화폐 3종(BTC·ETH·SOL) 유니버스',
+          "CRYPTO = ('BTC-USD', 'ETH-USD', 'SOL-USD')" in upd_txt, 'update_data.py CRYPTO')
+    check('가상화폐 전용 캘린더 cals.crypto', '"cals":{"crypto":{' in data)
+    check('가상화폐 3종 = cal crypto', data.count('"cal":"crypto"') == 3, str(data.count('"cal":"crypto"')))
+    check('화면 = 종목별 캘린더(series[t].cal)', 'function calDates(t)' in ui and 'calDates(t).slice(s.off)' in ui)
+    check('화면 = 기간 달력일 환산(CRY_BARS)', 'CRY_BARS' in ui and 'winBars(' in ui)
+    if data:
+        mc = re.search(r'"cals":\{"crypto":\{"dates":\[(.*?)\]', data)
+        cds = re.findall(r'"(\d{4}-\d{2}-\d{2})"', mc.group(1)) if mc else []
+        import datetime as _dt
+        wk = [d for d in cds if _dt.date.fromisoformat(d).weekday() >= 5]
+        gaps = [1 for a, b in zip(cds, cds[1:])
+                if (_dt.date.fromisoformat(b) - _dt.date.fromisoformat(a)).days != 1]
+        check('가상화폐 캘린더 = 주말 봉 포함', len(wk) >= 400, '%d일(토·일)' % len(wk))
+        check('가상화폐 캘린더 = 빈 날 없는 연속 일봉', bool(cds) and not gaps,'%d칸, 끊긴 곳 %d' % (len(cds), len(gaps)))
     check('index.html 존재', bool(idx))
     if idx:
         check('index.html — 한계 탭 포함', 'data-nx="lim"' in idx)

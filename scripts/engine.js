@@ -456,6 +456,7 @@
       map[dts[j]] = { tw: tw, st: tw === 0 ? 'risk' : (tw < 1 ? 'caution' : 'normal'),
         q: c[j], ma100: ma100[j], ma50: ma50[j], slope: sl, r2: r2[j] == null ? null : r2[j] };
     }
+    fillCal(map, MKT);              /* 가상화폐 주말·휴장일 — 직전 거래일 시장 상태를 이어 쓴다 */
     _regCache = { key: key, map: map };
     return map;
   }
@@ -521,6 +522,21 @@
      늘어나도 백테스트 창은 5년으로 고정된다.
      ============================================================ */
   var BT_BARS = 1255, WARMUP = 250, MIN_WARM = 60;
+  /* 창의 연수·연 환산 배수 — 날짜가 있으면 **실제 달력일**로 잡는다.
+     미국주식(거래일 252/년)과 가상화폐(주말 포함 365/년)가 같은 함수를 쓰고, 봉 수를 그냥 252로 나누면
+     가상화폐 CAGR·샤프가 과소 계산된다(1,818봉 = 5년인데 7.2년으로 잡힘). */
+  function spanYears(dates, n, first) {
+    var d0 = dates ? dates[first] : null, d1 = dates ? dates[n - 1] : null;
+    if (d0 && d1) {
+      var t0 = Date.parse(d0 + 'T00:00:00Z'), t1 = Date.parse(d1 + 'T00:00:00Z');
+      if (t0 && t1 && t1 > t0) return (t1 - t0) / 86400000 / 365.25;
+    }
+    return (n - 1 - first) / 252;
+  }
+  function barsPerYear(dates, n, first) {
+    var nb = n - 1 - first, y = spanYears(dates, n, first);
+    return (nb > 0 && y > 0) ? nb / y : 252;
+  }
   /* 차트 기간 버튼 ↔ 백테스트 집계 기간 (3M·6M·1Y·2Y·5Y) */
   var BT_PERIODS = { '3M': 63, '6M': 126, '1Y': 252, '2Y': 504, '5Y': BT_BARS };
   function btFirst(n, warm, bars) {
@@ -720,6 +736,18 @@
     if (o) for (k in o) out[k] = o[k];
     return out;
   }
+  function fillCal(map, MKT) {
+    if (!map || !MKT || !MKT.cals) return map;
+    for (var k in MKT.cals) {
+      var ds = (MKT.cals[k] || {}).dates || [], last = null;
+      for (var i = 0; i < ds.length; i++) {
+        var rec = map[ds[i]];
+        if (rec) last = rec;
+        else if (last) map[ds[i]] = last;      /* 주말·휴장일은 직전 거래일 상태 */
+      }
+    }
+    return map;
+  }
   /* QQQ 200일선 시장 필터 — 날짜별 맵 (MARKET.asOf 가 바뀌면 다시 계산)
      I4 A안: `QQQ > 200일선` 단독이 아니라 `QQQ > 200일선 OR QQQ RSI(2) < mktRsiExc(5)`.
      지수가 200일선 아래여도 공포가 극단인 날은 눌림 매수를 허용 — 99종목 5년 스윙
@@ -737,6 +765,7 @@
       var os = (exc > 0 && r2 != null && r2 < exc);   /* 극단 과매도 예외 발동 */
       map[MKT.dates[i]] = { qqq: qc[i], ma: ma[i], r2: r2, above: above, os: os, ok: (above || os) };
     }
+    fillCal(map, MKT);              /* 가상화폐 주말·휴장일 — 직전 거래일 상태 이어 쓰기 */
     _swingMap = { key: key, map: map };
     return map;
   }
@@ -981,7 +1010,7 @@
       if (dd2 < bhmdd) bhmdd = dd2;
     }
     var days = n - 1 - first;
-    var years = days / 252;
+    var years = spanYears(D, n, first);
     var cagr = years > 0 ? Math.pow(Math.max(cash, 1e-6), 1 / years) - 1 : 0;
     var rets = [];
     for (j = first + 1; j < n; j++) {
@@ -989,7 +1018,7 @@
     }
     var mean = rets.reduce(function (a, b) { return a + b; }, 0) / Math.max(rets.length, 1);
     var varr = rets.reduce(function (a, b) { return a + (b - mean) * (b - mean); }, 0) / Math.max(rets.length - 1, 1);
-    var sh = Math.sqrt(varr) > 0 ? mean / Math.sqrt(varr) * Math.sqrt(252) : 0;
+    var sh = Math.sqrt(varr) > 0 ? mean / Math.sqrt(varr) * Math.sqrt(barsPerYear(D, n, first)) : 0;
     var holdAvg = closed.length ? closed.reduce(function (a, t) { return a + t.hold; }, 0) / closed.length : 0;
     var reasons = {}; trades.forEach(function (t) { reasons[t.reason] = (reasons[t.reason] || 0) + 1; });
     var wt = trades.filter(function (t) { return t.kind === 'W돌파'; });
@@ -1158,7 +1187,7 @@
       if (dd2 < bhmdd) bhmdd = dd2;
     }
     var days = n - 1 - first;
-    var years = days / 252;
+    var years = spanYears(d, n, first);
     var cagr = years > 0 ? Math.pow(Math.max(cash, 1e-6), 1 / years) - 1 : 0;
     var rets = [];
     for (i = first + 1; i < n; i++) {
@@ -1167,7 +1196,7 @@
     }
     var mean = rets.reduce(function (a, b) { return a + b; }, 0) / Math.max(rets.length, 1);
     var varr = rets.reduce(function (a, b) { return a + (b - mean) * (b - mean); }, 0) / Math.max(rets.length - 1, 1);
-    var sh = Math.sqrt(varr) > 0 ? mean / Math.sqrt(varr) * Math.sqrt(252) : 0;
+    var sh = Math.sqrt(varr) > 0 ? mean / Math.sqrt(varr) * Math.sqrt(barsPerYear(d, n, first)) : 0;
     var holdAvg = closed.length ? closed.reduce(function (a, t) { return a + t.hold; }, 0) / closed.length : 0;
 
     return {

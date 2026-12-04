@@ -50,10 +50,14 @@ if (!M || !M.dates || !M.series || !M.tickers) fail('data.js 형식이 아닙니
 
 var OPTS = QE.riskOpts('safe');     /* ui.js 기본 성향(안정형) — 화면 첫 접속과 같은 파라미터 */
 
+function calDates(t) {                          /* 종목별 캘린더 — 가상화폐는 주말 포함 연속 달력일 */
+  var s = M.series[t], c = (s && s.cal && M.cals) ? M.cals[s.cal] : null;
+  return (c && c.dates && c.dates.length) ? c.dates : M.dates;
+}
 function seriesOf(t) {
   var s = M.series[t];
   if (!s) return null;
-  return { d: M.dates.slice(s.off), o: s.o, h: s.h, l: s.l, c: s.c, v: s.v };
+  return { d: calDates(t).slice(s.off), o: s.o, h: s.h, l: s.l, c: s.c, v: s.v };
 }
 
 /* ── 검색기와 같은 판정 (ui.js 사본) ──────────────────────────────────── */

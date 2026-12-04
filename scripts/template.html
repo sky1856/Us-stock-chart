@@ -40,7 +40,7 @@
     <span class="sig-n">JiHoon Park</span>
     <span class="sig-with"><i class="wc-dot" aria-hidden="true"></i>with <b><span class="ck">C</span>ho<span class="ck">K</span>o</b></span>
   </div>
-  <div class="market-badge"><i class="dot"></i><span id="asOf">—</span>&nbsp;장마감<span class="upd" id="asOfUpd"></span></div>
+  <div class="market-badge"><i class="dot"></i><span id="asOf">—</span><span id="asOfKind">&nbsp;장마감</span><span class="upd" id="asOfUpd"></span></div>
   <button class="theme-btn" id="themeBtn" type="button" aria-pressed="false" aria-label="화이트 모드로 전환" title="화이트 모드로 전환"><span class="th-ic" aria-hidden="true">🌙</span><span class="th-tx">다크</span></button>
   <!-- 🏢 회의실 — 초코퀀트 가상사옥(3D 톡방) 새 탭 링크 · 테마 버튼 바로 옆 (2026-11-28) -->
   <a class="hq-btn" id="hqBtn" href="https://sky1856.github.io/Us-stock-chart/hq/" target="_blank" rel="noopener" aria-label="초코퀀트 회의실 열기(새 탭)" title="🏢 초코퀀트 회의실 — 가상사옥 3D 톡방 열기 (새 탭)"><span class="th-ic" aria-hidden="true"><svg class="hq-ic" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.4 19.7h15.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M6.3 19.7v-8.1l2.6-1.6 2.6 1.6v8.1" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/><path d="M12.7 19.7V8.3l2.9-1.8 2.9 1.8v11.4" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/><path d="M14.5 11.7h2.2M14.5 14.4h2.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" opacity=".85"/><path d="M6.9 14.2h1.7" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" opacity=".7"/><circle class="pt" cx="15.6" cy="4.7" r="1"/></svg></span><span class="th-tx">회의실</span></a>
@@ -97,7 +97,7 @@
     </div>
     <div class="seg seg-asset" id="assetTabs" role="group" aria-label="자산군 카테고리">
       <button data-a="us" class="on" aria-pressed="true" title="미국주식 — 시가총액 Top 100/150 유니버스. 아래 프리셋·계좌 시뮬레이션·백테스트 집계가 모두 이 집합 기준입니다">🇺🇸 미국주식</button>
-      <button data-a="crypto" aria-pressed="false" title="🪙 가상화폐 — 비트코인(BTC-USD) 차트·이평선·일목·엘리어트·백테스트·회의실 가상투자 매매. 시총 순위가 없어 Top 100/150 전략 평균에는 들어가지 않습니다">🪙 가상화폐<em id="cCrypto">1</em></button>
+      <button data-a="crypto" aria-pressed="false" title="🪙 가상화폐 — 비트코인·이더리움·솔라나(BTC·ETH·SOL-USD) 차트·이평선·일목·엘리어트·백테스트·회의실 가상투자 매매. 주말(토·일)까지 포함한 연속 일봉으로 계산합니다. 시총 순위가 없어 Top 100/150 전략 평균에는 들어가지 않습니다">🪙 가상화폐<em id="cCrypto">3</em></button>
     </div>
     <div class="side-tools">
       <input id="listSearch" type="text" placeholder="목록 내 검색" autocomplete="off" spellcheck="false">
@@ -729,7 +729,7 @@
     <section class="card paper-card" id="paperCard">
       <div class="panel-h">
         <div><h3><span id="pcTitle">가상투자 · 모의매매</span> <span class="pt-badge" id="ptBadge">LIVE DAY</span></h3>
-          <p id="pcSubPaper">실제 주문이 아닙니다 · <span id="ptBars">1,505</span>거래일 실제 종가로 체결·평가</p>
+          <p id="pcSubPaper">실제 주문이 아닙니다 · <span id="ptBars">1,505</span><span id="ptBarsU">거래일</span> 실제 종가로 체결·평가</p>
           <p id="pcSubHold" hidden>내가 실제로 보유한 종목 그대로 — 주문·결제 없이 매일 장마감 기준 전략 진단만 합니다</p>
           <p id="pcSubRoom" hidden>회의실(가상사옥) 지갑과 연결해 검색기의 실제 종가로 매수·매도 — 실현손익이 회의실 자산 순위·직급·창업 자금에 반영됩니다</p></div>
         <div class="pt-backup">

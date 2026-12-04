@@ -12,12 +12,16 @@ scripts/data.js 를 다시 생성한다.
 엔진(engine.js)은 최근 1,255봉만 백테스트 구간으로 쓰므로, 매일 갱신해도
 백테스트 창은 항상 정확히 5년으로 유지된다.
 
-  window.MARKET = {asOf, updatedAt, dates[], tickers[], series{}, fundamentals{}, fearGreed{}, macro{}}
+  window.MARKET = {asOf, updatedAt, dates[], tickers[], series{}, cals{}, fundamentals{}, fearGreed{}, macro{}}
     updatedAt    : 데이터를 확인해 기록한 한국시간 'YYYY-MM-DD HH:MM' (휴장일 포함 매 실행 갱신)
     series       : 종목 152 + BTC-USD + ^VIX + ^TNX + DXY + KRW  (off,o,h,l,c,v — 거래일 캘린더 정렬)
                    ※ 거래일 캘린더는 **미국주식만**으로 만든다 — BTC는 주말에도 거래되므로 캘린더에 넣으면
                      5년 창이 1,505 거래일이 아니라 1,505 '달력일'로 줄고 모든 종목에 주말 가짜봉이 생긴다.
-                     BTC-USD 는 같은 주식 거래일 캘린더에 정렬하고 주말 값은 직전값으로 이어 붙인다.
+                     그래서 가상화폐는 **전용 캘린더(cals.crypto)** 를 따로 두고, series['BTC-USD'].cal='crypto'
+                     로 어느 캘린더에 붙었는지 표시한다 — 주말 봉이 빠지지 않고 연속 일봉으로 저장된다.
+                     (지수·환율은 주식 캘린더에 정렬하고, 없는 날은 직전값으로 이어 붙인다)
+    cals         : {'crypto': {dates[], asOf, barsPerYear:365, start, lastBar}}
+                   ※ 캘린더마다 off·o·h·l·c·v 길이는 그 캘린더 길이와 같다(화면은 series[t].cal 로 고른다).
                    ※ KRW = 원/달러(USD/KRW) 종가 — 상단 거시지표·시세 바의 '💱 원/달러' 칩이 쓴다.
     fundamentals : {asOf, fetchedAt, tickers{t:{...}}}   # t.earningsDate = 다음 실적 발표일 YYYY-MM-DD (없으면 생략)
     fearGreed    : CNN 공포·탐욕 지수 {score, rating, previousClose, previous1Week,
@@ -49,7 +53,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 try:
     from zoneinfo import ZoneInfo
@@ -148,6 +152,8 @@ KO = {
  'SCCO':('서던 코퍼','Materials'),'PH':('파커하니핀','Industrials'),'CME':('CME 그룹','Financials'),
  'NKE':('나이키','Consumer Discretionary'),'QQQ':('QQQ (나스닥100 ETF)','ETF'),
  'BTC-USD':('비트코인','Crypto'),
+ # 가상화폐 메이저 3종 — 모두 주말 포함 연속 일봉(cals.crypto 캘린더)
+ 'ETH-USD':('이더리움','Crypto'),'SOL-USD':('솔라나','Crypto'),
  # 시총 101~150위 — 스윙형(Top 150) 유니버스에서만 쓰는 구간
  'STX':('시게이트','Technology Hardware'),'BKNG':('부킹홀딩스','Consumer Discretionary'),
  'COF':('캐피털원','Financials'),'NEM':('뉴몬트','Materials'),'SO':('서던 컴퍼니','Utilities'),
@@ -184,7 +190,9 @@ SECTOR_KO = {
 EXTRA = ('NKE', 'QQQ')
 # 가상화폐 — 미국주식 시총 유니버스(Top 100/150)에는 넣지 않는다(meta.kind='crypto' 로 구분).
 #   차트·백테스트·회의실 가상투자 매매는 되지만, 전략 유니버스 평균·계좌 시뮬레이션 집계에서는 빠진다.
-CRYPTO = ('BTC-USD',)
+CRYPTO = ('BTC-USD', 'ETH-USD', 'SOL-USD')
+# 가상화폐 캘린더 여유 — 주식 창 시작보다 며칠 앞에서 시작해 5년(1,825봉) + 워밍업(362봉)을 채운다
+CRYPTO_PAD_DAYS = 45
 # 원/달러 환율 — 시계열 series['KRW'] 로 담아 상단 시세 바에 표시한다.
 KRW_SYMBOL = 'KRW=X'
 KRW_KEY = 'KRW'
@@ -275,6 +283,18 @@ def parse_chart(t):
         v = q['volume'][i] or 0
         rows[d] = [round(o, 2), round(h, 2), round(l, 2), round(c, 2), int(round(v / 1000.0))]
     return rows, meta
+
+
+def calendar_days(start, end):
+    """start~end(포함) 모든 날짜 배열 — 가상화폐는 주말·공휴일 없이 매일 봉이 생긴다."""
+    d0 = datetime.strptime(start, '%Y-%m-%d')
+    d1 = datetime.strptime(end, '%Y-%m-%d')
+    out = []
+    d = d0
+    while d <= d1:
+        out.append(d.strftime('%Y-%m-%d'))
+        d += timedelta(days=1)
+    return out
 
 
 def build_series(dates, rows, fill_forward):
@@ -835,13 +855,41 @@ def build_payload(base, tickers, charts_ok, prev, fg=None):
     # 최근 KEEP_BARS봉만 남긴다 — 백테스트 5년 + 워밍업 250봉
     dates = dates[-KEEP_BARS:]
 
+    # 가상화폐 전용 캘린더(cals.crypto) — 주말(토·일)까지 끊김 없이 연속인 달력일 배열.
+    #   · 주식 캘린더에 BTC 주말 봉을 끼워 넣으면 모든 종목에 주말 가짜봉이 생기고 5년 창이 달력일로 줄어든다.
+    #   · 그래서 캘린더를 따로 두고 series[t].cal = 'crypto' 로 어느 캘린더에 붙었는지 표시한다.
+    #   · 시작일은 주식 창 시작보다 CRYPTO_PAD_DAYS 앞 — 5년(1,825 달력일) + 워밍업(362일)을 채우기 위해서.
+    cals, cal_of = {}, {}
+    cry_end = [max(per[t]) for t in CRYPTO if t in per]
+    if cry_end:
+        start = (datetime.strptime(dates[0], '%Y-%m-%d') - timedelta(days=CRYPTO_PAD_DAYS)).strftime('%Y-%m-%d')
+        cal = calendar_days(start, max(cry_end))
+        if cal:
+            cals['crypto'] = {'dates': cal, 'asOf': cal[-1], 'barsPerYear': 365,
+                              'start': cal[0], 'lastBar': max(cry_end)}
+            for t in CRYPTO:
+                if t in per:
+                    cal_of[t] = cal
+
     series = {}
     for t in tickers:
         if t not in per:
             continue
-        s = build_series(dates, per[t], fill_forward=True)
+        s = build_series(cal_of.get(t) or dates, per[t], fill_forward=True)
         if s:
+            if t in cal_of:
+                s['cal'] = 'crypto'
             series[t] = s
+    # 가상화폐 수집 실패 → 기존 data.js 의 BTC 시리즈·캘린더를 그대로 이어 쓴다(주말봉 포함 상태 유지)
+    for t in CRYPTO:
+        if t in series:
+            continue
+        ps = ((prev or {}).get('series') or {}).get(t)
+        pc = ((prev or {}).get('cals') or {}).get('crypto')
+        if ps and pc:
+            series[t] = ps
+            cals['crypto'] = pc
+            print('WARN %s: 최신 수집 실패 — 기존 주말 포함 시리즈 유지(%s 까지)' % (t, ps.get('lastReal')))
     if len(series) < len(tickers) * 0.95:
         return None, 'only %d/%d tickers' % (len(series), len(tickers))
 
@@ -945,6 +993,8 @@ def build_payload(base, tickers, charts_ok, prev, fg=None):
 
     payload = {
         'asOf': dates[-1], 'updatedAt': kst_now_str(), 'dates': dates, 'tickers': meta_list, 'series': series,
+        # 종목별 캘린더 — 지금은 가상화폐만(주말 포함 연속 달력일). series[t].cal 이 키를 가리킨다.
+        'cals': cals,
         'fundamentals': {
             'asOf': f_asof,
             'fetchedAt': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
@@ -999,8 +1049,14 @@ def sanity(payload):
     dates = payload['dates']
     if len(dates) != KEEP_BARS:
         return 'dates %d (need %d)' % (len(dates), KEEP_BARS)
+    cals = payload.get('cals') or {}
+    for k, c in cals.items():
+        if not c.get('dates'):
+            return 'empty calendar %s' % k
     for t, s in payload['series'].items():
-        if len(s['c']) + s['off'] != len(dates):
+        cal = cals.get(s.get('cal'))
+        n_cal = len(cal['dates']) if cal else len(dates)
+        if len(s['c']) + s['off'] != n_cal:
             return 'alignment %s' % t
         if not s['c'] or min(s['c']) <= 0:
             return 'bad close %s' % t

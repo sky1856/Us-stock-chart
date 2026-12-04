@@ -48,7 +48,7 @@ scripts/ui.css  scripts/engine.js  scripts/ui.js  scripts/edufig.js ─┘
   ```
   스캐너(`scanRows`)·상태 카운트(`scanCounts`)·프리셋(`presetData`,`wCounts`,`vcpCounts`,`divCounts`,`bkCounts`,`triCounts`,`win70Counts`,`mom6Counts`)·백테스트 평균(`computeUniNow`, `startUniJob`)·자동 선택(`topScoreT`)이 모두 이 함수를 거친다.
 - **검색(전역 검색·관심종목 추가)은 전체 종목**을 대상으로 한다 — 차트 열람 자체는 유니버스와 무관.
-- **🪙 가상화폐(BTC-USD)는 유니버스에 들어가지 않는다**(2026-11-29) — `meta.kind='crypto'` 이고 `inUniv()` 가 먼저 걸러낸다.
+- **🪙 가상화폐(BTC-USD · ETH-USD · SOL-USD)는 유니버스에 들어가지 않는다**(2026-11-29, 12-05 3종 확대) — `meta.kind='crypto'` 이고 `inUniv()` 가 먼저 걸러낸다.
   시총 순위(`r`)가 없어서 그냥 두면 `r == null` 규칙으로 Top 100/150 평균·계좌 시뮬레이션에 섞인다. 차트·백테스트·회의실 가상투자는 별도
   카테고리(좌측 `#assetTabs` → `state.asset='crypto'`, `cryptoList()`)에서 그대로 동작한다.
 
@@ -284,10 +284,11 @@ scripts/ui.css  scripts/engine.js  scripts/ui.js  scripts/edufig.js ─┘
 - 휴장일: 값이 같으면 `NOCHANGE`(updatedAt만 기록).
 - 수집 실패: `exit 2` → 기존 `data.js` 유지(화면 깨지지 않음).
 - 시계열: 종목별 `off`(상장 전 오프셋) + `fill_forward` — 신규 상장(SNDK 등)도 캘린더에 정렬되고, 기간을 못 채운 종목은 유니버스 평균에서 제외된다.
-- **가상화폐·환율(2026-11-29)**: `update_data.py` 가 `BTC-USD`(비트코인)와 `KRW=X`(원/달러)를 함께 받아 `series['BTC-USD']`·`series['KRW']` 로 담는다.
-  · 거래일 캘린더는 **미국주식만**으로 만든다 — BTC 는 주말에도 거래되므로 캘린더에 넣으면 5년 창이 1,505 '거래일'이 아니라 1,505 '달력일'(약 4.1년)로 줄고
-    모든 종목에 주말 가짜봉이 생긴다. BTC 는 같은 주식 거래일 캘린더에 정렬하고 주말 값은 직전값으로 이어 붙인다(현재 1,505봉 전부 실제 봉).
-  · `KRW` 는 상단 거시지표 바의 `#mchipKrw`(`💱 원/달러 1,344원 (+0.1%)`)가 읽는다. 둘 다 수집 실패 시 기존 `data.js` 값을 이어 쓴다(`carry_series`).
+- **가상화폐·환율(2026-11-29 → 12-05 주말 포함)**: `update_data.py` 가 `BTC-USD`·`ETH-USD`·`SOL-USD`(가상화폐 메이저 3종)와 `KRW=X`(원/달러)를 함께 받아 `series['BTC-USD']`·`series['ETH-USD']`·`series['SOL-USD']`·`series['KRW']` 로 담는다.
+  · 주식 거래일 캘린더(`dates`)는 **미국주식만**으로 만든다 — 가상화폐 봉을 끼워 넣으면 모든 종목에 주말 가짜봉이 생기고 5년 창이 '거래일'이 아니라 '달력일'로 줄어든다.
+  · 가상화폐는 **전용 캘린더 `cals.crypto`**(주말·공휴일 포함 연속 달력일, 약 2,230봉)에 담고 `series[t].cal='crypto'` 로 표시한다(화면 `calDates(t)`).
+    기간 버튼(3M·6M·1Y·2Y·5Y)은 `CRY_BARS = 365/252` 로 달력일 봉 수로 환산한다(5Y = 1,255거래일 ≒ 1,818일).
+  · `KRW` 는 상단 거시지표 바의 `#mchipKrw`(`💱 원/달러 1,344원 (+0.1%)`)가 읽는다. 수집 실패 시 기존 `data.js` 값을 이어 쓴다(`carry_series`, 가상화폐는 기존 시리즈·캘린더 그대로).
 
 ## 8. 불변 규칙 (검수 체크리스트)
 
@@ -550,11 +551,12 @@ scripts/ui.css  scripts/engine.js  scripts/ui.js  scripts/edufig.js ─┘
 `hqPull()` 은 `select=*` 로 읽어 **행의 키로 `invest_val` 컬럼 유무를 판단**한다(없는 컬럼을 `select` 하면 `42703` 400 으로 순위판이 통째로 죽는다) — 컬럼이 없으면 본문에서 빼고 로컬 값만 유지하며, 컬럼이 막 사라진 경합에서 400 을 받으면 `invest_val` 을 뺀 본문으로 한 번만 다시 보내고 그 세션에서는 재시도하지 않는다(운영 DB에 컬럼이 아직 없어도 400 요청 자체가 나오지 않는다).
 다른 탭(회의실)에서 지갑이 바뀌면 `storage` 이벤트로 즉시 다시 그리고, 지갑이 사라지면 연결도 풀린다.
 
-### 10-2. 🪙 가상화폐 카테고리
+### 10-2. 🪙 가상화폐 카테고리 (주말 포함 연속 일봉 · 3종)
 - 좌측 `#assetTabs` — `🇺🇸 미국주식`(기본) / `🪙 가상화폐`. `state.asset='crypto'` 이면 `scanRows()`·`scanCounts()` 가 `cryptoList()`(=`meta.kind==='crypto'`)를 본다.
-- 좌측 제목·부제(`#uniTitle`·`#uniSub`)도 `🪙 가상화폐 · 분석 1종목` 으로 바뀐다(`renderUnivHead`). 시총·실적 프리셋 줄은 가상화폐에서 숨긴다(`.sidebar[data-asset="crypto"] #presetTabs{display:none}`).
-- BTC-USD 메타: `{t:'BTC-USD', n:'비트코인', nk:'비트코인', r:null, s:'Crypto', sk:'가상화폐', kind:'crypto'}`.
-- 차트·이평선·일목·엘리어트·백테스트·트레이드 로그가 미국주식과 **같은 엔진**으로 동작한다(실측 6M 전략 +9.8% vs 보유 −16.1%, 거래 3건).
+- 좌측 제목·부제(`#uniTitle`·`#uniSub`)도 `🪙 가상화폐 · 분석 3종목` 으로 바뀐다(`renderUnivHead`). 시총·실적 프리셋 줄은 가상화폐에서 숨긴다(`.sidebar[data-asset="crypto"] #presetTabs{display:none}`).
+- 메타: `BTC-USD`(비트코인)·`ETH-USD`(이더리움)·`SOL-USD`(솔라나) — `{t, n, nk, r:null, s:'Crypto', sk:'가상화폐', kind:'crypto'}`.
+- **주말(토·일) 봉 포함**(2026-12-05 사용자 지시 "비트코인은 주말까지 포함") — `cals.crypto.dates` 연속 달력일 캘린더 + `series[t].cal='crypto'`. 차트·이평선(봉 수)·RSI·W·백테스트가 모두 연속 일봉 기준이고, 기간 표기는 `일(주말 포함)`.
+- 차트·이평선·일목·엘리어트·백테스트·트레이드 로그가 미국주식과 **같은 엔진**으로 동작한다.
 
 ### 10-3. 💱 원/달러 (USD/KRW)
 - `series['KRW']`(Yahoo `KRW=X`) → 상단 거시지표 바 `#mchipKrw` : `💱 원/달러 1,344원 ▲0.9원 (+0.1%)` + 66봉 스파크라인.
@@ -562,7 +564,7 @@ scripts/ui.css  scripts/engine.js  scripts/ui.js  scripts/edufig.js ─┘
 
 ### 10-4. 검증 (2026-11-29)
 - 1440×900 · 390×844 로컬 `index.html`: **콘솔 에러 0 · 가로 넘침 0 · 카드 내부 넘침 0**.
-- `🪙 가상화폐` → `BTC-USD` 차트·KPI·자산곡선·트레이드 로그 렌더 확인 → `🇺🇸 미국주식` 복귀 시 `Top 100 · 102종목` 그대로.
+- `🪙 가상화폐` → `BTC-USD`·`ETH-USD`·`SOL-USD` 차트·KPI·자산곡선·트레이드 로그 렌더 확인(5Y = 1,818일 주말 포함) → `🇺🇸 미국주식` 복귀 시 `Top 100 · 102종목`·`1,255거래일` 그대로.
 - `🏢 회의실 가상투자`: 서버 잔액 시드($15,420.50) → NVDA 3주 매수(현금 $14,969.03) → 잔액·`spent` 일치, `apex.paper.v1` 은 `null` 유지.
 - **P0-1·P0-2·P1-7 회귀 시험 `scripts/qa_hq_money.py`**(Supabase 모킹 · 쓰기 없음):
   - `earn` 포함 현금식 — `prize 200 · pnlCut 50 · earn 300 · spent 150 · bonus 100 · bank.cash 500` → 화면 현금 **$10,900**(= 회의실 `shopCashRaw`).
