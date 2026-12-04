@@ -1,0 +1,35 @@
+name: Deploy hq-ai Edge Function
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/hq-ai/**'
+      - 'supabase/config.toml'
+      - '.github/workflows/deploy-hq-ai.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-hq-ai
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: supabase functions deploy hq-ai
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Show CLI version
+        run: supabase --version
+
+      - name: Deploy hq-ai
+        run: supabase functions deploy hq-ai --project-ref ysetufmhcimqtpwvewmw
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
