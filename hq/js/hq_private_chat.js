@@ -1,4 +1,4 @@
-/* Private room composer. Only the current casual message goes to hq-ai; histories and notes stay local. */
+/* Private room composer. Casual rows stay in memory; only explicit local notes are persisted. */
 var HQ_PRIVATE_SPACE = '', HQ_PRIVATE_DRAFT = Object.create(null), HQ_PRIVATE_STORE = Object.create(null), HQ_PRIVATE_PENDING = Object.create(null), HQ_PRIVATE_LAST = Object.create(null);
 var HQ_PRIVATE_SCROLL = Object.create(null), HQ_PRIVATE_DRAW_KEY = '';
 var HQ_PRIVATE_ROW_ORDER = new WeakMap(), HQ_PRIVATE_SEQUENCE = 0;
@@ -102,23 +102,40 @@ function hqPrivateKey(scope) {
   var visitor = scope === 'office' ? hqOfficeVisitor() : null;
   return 'ckq.private-chat.v1:' + base + ':' + scope + (room ? ':' + room.k : visitor ? ':secretary:' + visitor.id : '');
 }
+var HQ_PRIVATE_MEMOS = Object.create(null);
+function hqPrivateReadLocal(key) {
+  try {
+    var rows = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(rows) ? rows.slice(-50) : [];
+  } catch (e) { return []; }
+}
 function hqPrivateRows(scope, key) {
   var k = key || hqPrivateKey(scope);
   if (!HQ_PRIVATE_STORE[k]) {
-    try {
-      var r = JSON.parse(localStorage.getItem(k) || '[]');
-      HQ_PRIVATE_STORE[k] = Array.isArray(r) ? r.slice(-50) : [];
-    } catch (e) { HQ_PRIVATE_STORE[k] = []; }
+    // Keep previously stored notes visible without migrating or rewriting old conversations.
+    var legacyNotes = hqPrivateReadLocal(k).filter(function(row) {
+      return row && row.kind === 'me' && typeof row.text === 'string' &&
+        (k.endsWith(':office') || /^(?:메모\s*[:：]|\/메모(?:\s|$))/.test(row.text));
+    });
+    HQ_PRIVATE_MEMOS[k] = hqPrivateReadLocal(k + ':memos').filter(function(row) {
+      return row && row.kind === 'me' && typeof row.text === 'string';
+    });
+    HQ_PRIVATE_STORE[k] = legacyNotes.concat(HQ_PRIVATE_MEMOS[k]).slice(-50);
   }
   return HQ_PRIVATE_STORE[k];
 }
-function hqPrivateAdd(key, text, who, kind) {
-  var rows = HQ_PRIVATE_STORE[key] || (HQ_PRIVATE_STORE[key] = []);
+function hqPrivateAdd(key, text, who, kind, saveMemo) {
+  var rows = hqPrivateRows('', key);
   var row = {who:who || '나',text:text.slice(0, 800),kind:kind || 'me'};
   hqPrivateRowOrder(row);
   rows.push(row);
   while (rows.length > 50) rows.shift();
-  try { localStorage.setItem(key, JSON.stringify(rows)); } catch (e) {}
+  if (saveMemo) {
+    var memos = HQ_PRIVATE_MEMOS[key];
+    memos.push(row);
+    while (memos.length > 50) memos.shift();
+    try { localStorage.setItem(key + ':memos', JSON.stringify(memos)); } catch (e) {}
+  }
 }
 function hqPrivateDraw(followNew) {
   var scope = hqPrivateScope(), panel = document.getElementById('hqPrivateThread'), log = document.getElementById('hqPrivateRows');
@@ -147,7 +164,7 @@ function hqPrivateDraw(followNew) {
   rows.sort(function(a,b) { return hqPrivateRowOrder(a)-hqPrivateRowOrder(b); });
   log.innerHTML = rows.map(function (r) {
     return '<div data-private-row="' + hqPrivateRowOrder(r) + '" class="hq-private-row'+ (r.kind === 'me' ? ' own' : '') +'"><b>' + esc(r.who || '') + '</b><span>' + esc(r.text || '') + '</span></div>';
-  }).join('') || '<p>' + (scope === 'office' ? (visitor ? '비서와 일상 대화를 나눠 보세요. 대화는 Gemini로 연결돼요.' : '혼자 있을 때 쓴 메모는 내 기기에만 남아요. 비서와 이야기하려면 비서 호출을 누르세요.') : '참석한 비서·고문과 일상 대화를 할 수 있어요. 일상 대화는 Gemini로 연결되고, ‘메모:’로 시작하면 내 기기에만 남아요.') + '</p>';
+  }).join('') || '<p>' + (scope === 'office' ? (visitor ? '비서와 일상 대화를 나눠 보세요. 대화는 Gemini로 연결돼요.' : '혼자 있을 때 쓴 메모는 내 기기에만 남아요. 비서와 이야기하려면 비서 호출을 누르세요.') : '참석한 비서·고문과 일상 대화를 할 수 있어요. 일상 대화는 화면에만 보여요. ‘메모:’로 시작한 글만 내 기기에 저장됩니다.') + '</p>';
   var pending = HQ_PRIVATE_PENDING[key];
   if (pending) log.insertAdjacentHTML('beforeend','<p role="status">' + esc(pending) + ' 답변 중…</p>');
   var saved = state.top;
@@ -161,8 +178,8 @@ function hqPrivatePlaceholder() {
   var scope = hqPrivateScope(), box = document.getElementById('input');
   if (!scope || !box) return false;
   var notes = scope === 'office' && !hqOfficeVisitor();
-  var label = notes ? '대표 메모 남기기 (기기에만 저장)' : '일상 대화(Gemini) · 메모: 내 기기에 저장';
-  box.title = notes ? '이 메모는 내 기기에만 저장돼요.' : '일상 대화는 Gemini로 연결돼요. 메모:로 시작하면 내 기기에만 저장됩니다.';
+  var label = notes ? '대표 메모 남기기 (기기에만 저장)' : '일상 대화 (저장 안 됨) · 메모: 기기에 저장';
+  box.title = notes ? '이 메모는 내 기기에만 저장돼요.' : '일상 대화는 저장하지 않아요. Gemini가 답할 때는 방금 쓴 말만 전달됩니다. 메모:로 시작한 글은 내 기기에만 남아요.';
   if (box.placeholder !== label) box.placeholder = label;
   return true;
 }
@@ -265,12 +282,12 @@ function hqPrivateSubmit(value) {
   if (note && scope === 'office' && hqOfficeVisitor()) {
     var noteKey = 'ckq.private-chat.v1:' + hqOfficeBase() + ':office';
     hqPrivateRows('office',noteKey);
-    hqPrivateAdd(noteKey,text.replace(/^(?:메모\s*[:：]|\/메모(?:\s|$))\s*/,''));
+    hqPrivateAdd(noteKey,text.replace(/^(?:메모\s*[:：]|\/메모(?:\s|$))\s*/,''),null,null,true);
     clear();
     hqToast('대표 메모에 저장했어요.','ok');
     return true;
   }
-  hqPrivateAdd(key, text);
+  hqPrivateAdd(key, text, null, null, note);
   clear();
   if (missing) hqPrivateAdd(key, '지금 이 방에는 부르신 비서나 고문이 없어요.', '방 안내', 'staff');
   if (staff) {

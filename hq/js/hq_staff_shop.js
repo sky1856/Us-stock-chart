@@ -1213,7 +1213,7 @@
     if (q === 'order') {
       var ord = (st.orders || []);
       return '✅ <b>지시 수행</b> — ' + (st.up.order ? '100% 수행 모드 ON' : '업그레이드 전(기본 알림만)') + '<br>'
-        + (ord.length ? ord.map(function (o) { return (o.done ? '☑ ' : '☐ ') + esc(o.txt); }).join('<br>') : '등록된 지시가 없습니다 — 아래 입력창에 지시를 적으면 아침 보고에 체크됩니다.');
+        + (ord.length ? ord.map(function (o) { return (o.done ? '☑ ' : '☐ ') + esc(o.txt); }).join('<br>') : '등록된 지시가 없습니다 — 입력창에 ‘지시: 내용’으로 적으면 목록에 남습니다.');
     }
     var m = ck4Market();
     return '📊 <b>시장·계좌 요약</b><br>· 시장 — ' + esc(m.rating || '—')
@@ -1330,7 +1330,7 @@
       + '<p>' + esc(secLine()) + '</p></div>'
       + hqSecRosterHTML()
       + '<div class="hq-sec">💬 ' + esc(s.nm) + ' 비서와 대화</div>'
-      + '<div class="pb-ask"><input type="text" id="secQIn" maxlength="120" autocomplete="off" placeholder="지시·질문 (예: 오늘 브리핑 정리해줘)" aria-label="전담 비서에게 지시">'
+      + '<div class="pb-ask"><input type="text" id="secQIn" maxlength="120" autocomplete="off" placeholder="비서에게 질문하기 · 기록할 때는 지시: 내용" aria-label="전담 비서에게 지시">'
       + '<button type="button" data-sec-send="1">보내기</button></div>'
       + '<div class="pb-q" data-sec-qs></div>'
       + '<div class="pb-log" id="secLog" data-sec-log-for="' + escAttr(s.id) + '"></div>'
@@ -1443,9 +1443,22 @@
     if (!q) { hqToast('💼 비서에게 지시할 내용을 적어 주세요', 'warn'); return; }
     if (!hqAcceptPlayerText(inp ? inp.value : q, inp)) return;
     if (inp) inp.value = '';
-    if (secScoutRecommendation(q)) return;
     var s = mySec(), st = secState(), log = document.getElementById('secLog');
-    if (st.up.order) { st.orders = (st.orders || []).concat([{ txt: q, done: 0, d: ck4Today() }]).slice(-6); shopSave(); }
+    if (!s || !log) return;
+    if (/^지시\s*[:：]/.test(q)) {
+      var instruction = q.replace(/^지시\s*[:：]\s*/, '').trim();
+      if (!instruction) { hqToast('지시: 뒤에 남길 내용을 적어 주세요.', 'warn'); return; }
+      if (!st.up.order) {
+        paintPbLogInto(log, q, '지시를 목록에 남기려면 지시 수행 기능을 먼저 열어 주세요.', false, null, false);
+        return;
+      }
+      st.orders = (st.orders || []).concat([{ txt: instruction, done: 0, d: ck4Today() }]).slice(-6);
+      shopSave();
+      paintPbLogInto(log, q, '✅ 지시 목록에 추가했어요: ' + esc(instruction), false, null, false);
+      try { paintSecRoom(); } catch (e) {}
+      return;
+    }
+    if (secScoutRecommendation(q)) return;
     paintPbLogInto(log, q, '<span class="tk-dots"><i></i><i></i><i></i></span><em>' + esc(s ? s.nm : '비서') + '가 처리 중입니다…</em>', true);
     var replyVersion = HQ_STAFF_REPLY_VERSION.get(log);
     var ctx = '비서 성격: ' + (s ? s.pers : '') + ' · 능력: ' + (s ? s.abil : '') + ' · 취향: ' + (s ? s.taste : '')
@@ -1474,7 +1487,7 @@
     });
     p.then(function (txt) {
       if (document.getElementById('secLog') !== log || HQ_STAFF_REPLY_VERSION.get(log) !== replyVersion) return;
-      var ans = txt ? esc(txt) : ('✅ 접수했습니다, 회장님. ' + esc(q) + '<br><em style="font-style:normal;color:#8FA6C0;font-size:10px">(오프라인 — 지시를 목록에 저장했습니다)</em>');
+      var ans = txt ? esc(txt) : '지금은 답변 연결이 원활하지 않아요. 이 대화는 저장하지 않았어요.';
       paintPbLogInto(log, q, ans, false);
       try { paintSecRoom(); } catch (e) {}
     });
