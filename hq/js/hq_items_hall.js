@@ -459,6 +459,39 @@
     } catch (e) {}
     return Math.round(tot * 100) / 100;
   }
+  // Only explicit majority ownership can provide an affiliation. No wallet writes.
+  function ck6ParentCompany(name) {
+    var target=String(name||'').trim(), self=String(lbName()||'').trim();
+    if(!target || !hasCompanyRow(target)) return null;
+    var own=(target!==self)?ck6EqPct(target):0;
+    function parentResult(owner,pct,company) {
+      return { owner:owner, pct:pct, company:typeof company==='string'?company.trim():'' };
+    }
+    // This viewer's wallet is current; their own public ranking row can be stale.
+    if(Number.isFinite(own)&&own>=51&&own<=100) return parentResult(self,own,SHOP.company);
+    var candidates = new Map();
+    ((typeof LB!=='undefined'&&Array.isArray(LB.rows))?LB.rows:[]).forEach(function(r){
+      if(!r || !r.name || typeof r.name!=='string') return;
+      var owner=r.name.trim(), eq=r.crew_stats&&r.crew_stats._eq;
+      if(!owner || owner===self || owner===target || !eq || typeof eq!=='object'
+        || !Object.prototype.hasOwnProperty.call(eq,target)) return;
+      var pct=eq[target];
+      if(typeof pct!=='number' || !Number.isFinite(pct) || pct<51 || pct>100) return;
+      var next=parentResult(owner,pct,r.company);
+      var seen=candidates.get(owner);
+      if(seen && (seen.pct!==next.pct || seen.company!==next.company)) { candidates.set(owner,{conflict:true});return; }
+      candidates.set(owner,next);
+    });
+    if(candidates.size!==1)return null;
+    var match=candidates.values().next().value;
+    return match.conflict?null:match;
+  }
+  function ck6AffiliationHTML(name) {
+    var p=ck6ParentCompany(name);
+    if(!p)return '';
+    return '<div class="ck6-affiliation"><b>모회사</b> <span>'+esc(p.company||'회사명 확인 중')
+      +'</span><small>자회사 · 모회사 지분 '+esc(String(p.pct))+'%</small></div>';
+  }
   function ck6CompanyDayIncome(name) {
     var r = ck6RowOf(name);
     var val = ck6Valuation(r || name);
@@ -629,6 +662,7 @@
     var brk = ck6AssetBreakdown(r || name);
     return '<div class="ck6-eq"><div class="ck6-eq-h"><b>📈 지분 투자</b>'
       + '<i>기업가치 ' + hqUSD(val) + ' · 하루 수익 ' + hqUSD(day) + ' · 순위 ' + rank + '위</i></div>'
+      + ck6AffiliationHTML(name)
       + '<div class="ck6-eq-now">내 지분 <b>' + (pct ? pct + '%' : '—') + '</b> · 하루 배당 <b>'
       + (pct ? hqUSD(div) : '$0') + '</b>'
       + (e ? ' · 투자원금 ' + hqUSD(e.cost) : '') + '</div>'

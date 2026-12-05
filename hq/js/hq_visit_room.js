@@ -394,7 +394,8 @@
     var canAsk = (VR.tab === 'meet' ? (!!o.meet || mine) : (VR.tab === 'sec' ? !!o.sec : o.adv.length > 0));
     /* 방문 3회를 다 쓰면 입력창을 잠근다 — 누를 때마다 토스트로 막는 대신 미리 보이게 */
     var askNow = canAsk && (mine || vrLeft(host) > 0);
-    body.innerHTML = msg + vrStageHTML() + vrInfoHTML()
+    var affiliation = typeof ck6AffiliationHTML === 'function' ? ck6AffiliationHTML(host) : '';
+    body.innerHTML = affiliation + msg + vrStageHTML() + vrInfoHTML()
       + '<div class="vr-qa">'
       + '<div class="vr-qa-h"><b>💬 방문 질문</b>'
       + '<span class="vr-qleft' + (vrLeft(host) <= 0 ? ' zero' : '') + '">' + esc(vrLeftText(host)) + '</span>'

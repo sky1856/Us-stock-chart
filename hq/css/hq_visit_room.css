@@ -211,3 +211,10 @@
   #vrPing em{display:none}
   #vrDesk{right:6px;left:6px;bottom:6px;width:auto;max-height:62vh}
 }
+
+/* Same affiliation in profile and visit; never overlay the scene. */
+.ck6-affiliation{display:flex;flex-wrap:wrap;align-items:center;gap:3px 7px;min-width:0;
+  margin:0 0 8px;padding:7px 9px;border:1px solid #ab895d91;border-radius:9px;background:#261f24;color:#fff0d0;font-size:13px;line-height:1.35}
+.ck6-affiliation b{flex:none;color:#ffd59a;font-size:11px}
+.ck6-affiliation span{min-width:0;font-weight:750;overflow-wrap:anywhere}
+.ck6-affiliation small{min-width:0;color:#e7d2b5;font-size:11px;overflow-wrap:anywhere}
