@@ -1,0 +1,40 @@
+// Local acceptance only: this uses a disposable DB and never contacts the deployed game or Supabase.
+// The research strategy replay is a test input, NOT trade data from the competition.
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFile, writeFile} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+import {collect,parseMarket} from '../../supabase/functions/_shared/ckq_strategy_research_engine.mjs';
+import {makeBoardImporter} from './adapter.mjs';
+const digest=b=>createHash('sha256').update(b).digest('hex');
+if (!process.argv[2]) throw new Error('Usage: node tools/board-ingest/real-snapshot.acceptance.mjs <scanner-snapshot.js> [test-export.csv]');
+const scanner=await readFile(process.argv[2]);
+const engine=await readFile(new URL('../../supabase/functions/_shared/ckq_strategy_research_engine.mjs',import.meta.url));
+const market=parseMarket(scanner);
+const provenance={datasetSha256:digest(scanner),engineSha256:digest(engine)};
+const run=collect(market,{simulationId:'local-acceptance-not-competition',from:'2026-11-09',to:market.asOf,symbols:['AAPL','MSFT','QQQ'],participants:[{id:'LOCAL_TEST',strategy:'trend-v1'}],initialUsd:10000,feeBps:3,slippageBps:0},provenance);
+assert.ok(run.fills.length>0);assert.ok(run.fills.some(f=>f.side==='sell'));
+const testFill=run.fills[0],idx=market.dates.indexOf(testFill.session),ser=market.series[testFill.symbol];
+assert.equal(testFill.rawOpenUsd,ser.o[idx-ser.off]);
+const source='hq_ai_team_historical_market',runId='local-test-do-not-publish';
+const f={executionId:testFill.executionId,teamId:'LOCAL_TEST',symbol:testFill.symbol,side:testFill.side,orderStatus:'filled',instrumentKind:'market_equity',executionMode:'historical_simulation',marketDate:testFill.session,executedAtUtc:testFill.session+'T14:30:00.000Z',quantityMicros:Math.round(testFill.quantity*1e6),priceMicrosUsd:Math.round(testFill.simulatedPriceUsd*1e6),feeMicrosUsd:Math.round(testFill.feeUsd*1e6)};
+if(testFill.realizedNetUsd!==null)f.realizedPnlMicrosUsd=Math.round(testFill.realizedNetUsd*1e6);
+const payload={source,runId,...provenance,fills:[f]},bytes=Buffer.from(JSON.stringify(payload));
+const manifest={source,runId,...provenance,periodStartUtc:'2026-11-09T00:00:00.000Z',periodEndUtc:market.asOf+'T23:59:59.000Z',verifiedMarketRun:true,publicBoardApproved:true,fillCount:1,teamIds:['LOCAL_TEST'],artifactSha256:digest(bytes)};
+const db=new PGlite();
+for(const file of ['ledger-fixture.sql','stage_board_append.sql'])await db.exec(await readFile(new URL(file,import.meta.url),'utf8'));
+await db.exec('set role service_role');
+const signedTestContext=Object.freeze({});
+const importer=makeBoardImporter({authorizeAdmin:async ctx=>ctx===signedTestContext,loadPrivateArtifact:async id=>id===runId?{bytes,manifest}:undefined,
+ appendBatch:async ({p_run,p_hash,p_rows})=>(await db.query('select public.ckq_import_verified_ai_historical_fills($1,$2,$3::jsonb) receipt',[p_run,p_hash,JSON.stringify(p_rows)])).rows[0].receipt});
+await assert.rejects(importer({runId},{}),/not_authorized/);
+assert.deepEqual(await importer({runId},signedTestContext),{recordCount:1,inserted:1});
+assert.deepEqual(await importer({runId},signedTestContext),{recordCount:1,inserted:0});
+await db.exec('set role anon');
+const rows=(await db.query('select public.ckq_public_room_fills(30) a')).rows[0].a;
+assert.equal(rows.length,1);assert.equal(rows[0].ticker,testFill.symbol);assert.equal(rows[0].price,testFill.rawOpenUsd);
+assert.deepEqual(Object.keys(rows[0]).sort(),['currency','market_date','mode','price','role','side','ticker'].sort());
+console.log(JSON.stringify({verifiedSourceAsOf:market.asOf,testOnly:true,testFill,row:rows[0],totalReplayFills:run.fills.length},null,2));
+const csv=['구분,체결일,종목,매매,시가 기준 매매가(USD),수량,수수료(USD),실현손익(USD)',...run.fills.map(w=>['검증용 과거 시세 재생',w.session,w.symbol,w.side==='buy'?'매수':'매도',w.simulatedPriceUsd.toFixed(6),w.quantity,w.feeUsd.toFixed(6),w.realizedNetUsd===null?'':w.realizedNetUsd.toFixed(6)].join(','))].join('\r\n');
+if (process.argv[3]) await writeFile(process.argv[3],'\uFEFF'+csv,{flag:'wx'});
+await db.close();
