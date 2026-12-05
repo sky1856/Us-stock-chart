@@ -593,6 +593,21 @@
     var sheet = document.querySelector('#bankModal .hqsheet');
     if (sheet) sheet.classList.remove('vip-on');
   }
+  // A recommendation is scoped to this answer and wallet. Approval only unlocks navigation.
+  var HQ_STAFF_NEXT_APPROVAL = new WeakMap();
+  function staffCanApproveNext(kind) {
+    return !!SHOP.company && (/^(sec|adv)$/.test(kind)) && hqCan(kind);
+  }
+  function staffHandleNextClick(btn) {
+    var item=HQ_STAFF_NEXT_APPROVAL.get(btn);
+    if (!item || !btn.isConnected || item.wallet!==SHOP || item.company!==SHOP.company || !staffCanApproveNext(item.kind)) return;
+    if (!item.approved) {
+      item.approved=true;
+      btn.textContent=secNextScreen(item.key).label;
+      return;
+    }
+    secOpenNextScreen(item.key,btn);
+  }
   // Navigation only: neither questions nor AI text can invoke game transactions.
   function secNextScreen(key) {
     return ({
@@ -605,7 +620,7 @@
       quest:{room:'quest',label:'퀘스트 열기'}
     })[key] || null;
   }
-  function secNextScreenKey(q, answer) {
+  function secNextScreenKey(answer) {
     function matches(value) {
       var t=String(value || '').replace(/<[^>]*>/g,' ');
       if (/자동차\s*보험|차량\s*보험|모터스\s*보험|실제\s*보험|실계좌|실제\s*대출/.test(t)) return [];
@@ -614,18 +629,21 @@
       if (/정기\s*예금/.test(t)) keys.push('term');
       if (/예금|입금|출금/.test(t.replace(/정기\s*예금/g,''))) keys.push('savings');
       if (/대출|상환/.test(t.replace(/대출\s*이자\s*방패/g,''))) keys.push('loan');
-      if (/팀원\s*(관리|고용|배치|채용|영입)|내\s*회사/.test(t)) keys.push('team');
+      if (/팀원\s*(관리|고용|배치|채용|영입|역할|투자금\s*배분)|내\s*회사/.test(t)) keys.push('team');
       if (/전략실|고문\s*(고용|채용|영입|상담)/.test(t)) keys.push('advisor');
       if (/퀘스트|임무\s*목록/.test(t)) keys.push('quest');
       return keys;
     }
-    var explicit=matches(q);
-    var raw=String(answer || '').replace(/<[^>]*>/g,' ');
-    if (explicit.length===1) return explicit[0];
-    if (explicit.length>1) return '';
-    var suggested=matches(raw);
-    return suggested.length===1 && /추천|권장|검토|확인해|살펴|해\s*보|좋겠|이용해|열어/.test(raw)
-      && !/추천하지|권하지|필요\s*없|가입하지|하지\s*마/.test(raw) ? suggested[0] : '';
+    var raw=String(answer || '').replace(/<br\s*\/?\s*>/gi,'\n').replace(/<[^>]*>/g,' ');
+    // A question, echoed instruction or informational answer never creates a shortcut.
+    if (/오프라인|접수했습니다/.test(raw)) return '';
+    var routes=[];
+    raw.split(/[.!?。！？\n]+/).forEach(function (sentence) {
+      if (!/추천|권장|검토해|검토하|확인해\s*(?:보|주세요|볼)|살펴\s*(?:보|볼)|해\s*보(?:세요|시는|실)|좋겠|이용해\s*(?:보|주세요)|열어\s*(?:보|볼)/.test(sentence)) return;
+      if (/추천\s*(?:하지|못|할\s*수\s*없)|권하지|필요\s*없|가입하지|하지\s*마|않는\s*(?:편|게|것)|할\s*수\s*없|권장하지/.test(sentence)) return;
+      matches(sentence).forEach(function (key) { if (routes.indexOf(key)<0) routes.push(key); });
+    });
+    return routes.length===1 ? routes[0] : '';
   }
   function secOpenNextScreen(key, trigger) {
     var next=typeof key==='string' && /^(insurance|savings|term|loan|team|advisor|quest)$/.test(key) ? secNextScreen(key) : null;
@@ -650,15 +668,20 @@
         else lbl = '💼 김서연 수석 PB';
       } catch (e) { lbl = '💼 수석 PB'; }
     }
-    var action=el.id==='secLog' && !typing ? secNextScreenKey(qLabel,ansHTML) : '';
+    var kind=el.id==='secLog'?'sec':el.id==='advLog'?'adv':'';
+    var action=kind && !typing && staffCanApproveNext(kind) ? secNextScreenKey(ansHTML) : '';
     var screen=action ? secNextScreen(action) : null;
     el.innerHTML = '<div class="pb-qa" data-pb-qa>'
       + (qLabel ? '<div class="pb-q-line"><b>🙋 내 질문</b><span>' + esc(qLabel) + '</span></div>' : '')
       + '<div class="pb-a-line' + (typing ? ' typing' : '') + '">'
       + '<b class="pb-a-who">' + lbl + (typing ? ' · 답변 준비 중' : '') + '</b>'
       + '<div class="pb-a-body">' + (ansHTML || '') + '</div></div>'
-      + (screen ? '<div class="quote-b pb-next-screen"><button type="button" class="alt" data-sec-next-screen="' + action + '">' + screen.label + '</button></div>' : '')
+      + (screen ? '<div class="quote-b pb-next-screen"><button type="button" class="alt" data-staff-next-recommendation>추천 승인</button></div>' : '')
       + '</div>';
+    if (screen) {
+      var nextButton=el.querySelector('[data-staff-next-recommendation]');
+      if (nextButton) HQ_STAFF_NEXT_APPROVAL.set(nextButton,{approved:false,key:action,kind:kind,wallet:SHOP,company:SHOP.company});
+    }
     el.scrollTop = 0;
   }
   function vipAskLocal(q) {
@@ -2700,7 +2723,7 @@ document.addEventListener('click', function (e) {
       return;
     }
     if ((el = t.closest('[data-sec-ask]'))) { e.preventDefault(); secAsk(el.getAttribute('data-sec-ask')); return; }
-    if ((el = t.closest('#secLog [data-sec-next-screen]'))) { e.preventDefault(); secOpenNextScreen(el.getAttribute('data-sec-next-screen'), el); return; }
+    if ((el = t.closest('[data-staff-next-recommendation]'))) { e.preventDefault(); staffHandleNextClick(el); return; }
     if ((el = t.closest('[data-sec-send]'))) { e.preventDefault(); secFreeAsk(); return; }
     if ((el = t.closest('[data-sec-order]'))) {
       e.preventDefault();
