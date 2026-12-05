@@ -7,7 +7,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {collect,parseMarket} from '../../supabase/functions/_shared/ckq_strategy_research_engine.mjs';
 import {makeBoardImporter} from './adapter.mjs';
 const digest=b=>createHash('sha256').update(b).digest('hex');
-if (!process.argv[2]) throw new Error('Usage: node tools/board-ingest/real-snapshot.acceptance.mjs <scanner-snapshot.js> [test-export.csv]');
+if (!process.argv[2]) throw new Error('Usage: node tools/board-ingest/real-snapshot.acceptance.mjs <scanner-snapshot.js> [test-export.csv] [test-decisions.csv]');
 const scanner=await readFile(process.argv[2]);
 const engine=await readFile(new URL('../../supabase/functions/_shared/ckq_strategy_research_engine.mjs',import.meta.url));
 const market=parseMarket(scanner);
@@ -64,3 +64,18 @@ const csv=['구분,팀원 이름,전략 방법,전략 버전,판단 사유,판�
   })].join('\r\n');
 if (process.argv[3]) await writeFile(process.argv[3],'\uFEFF'+csv,{flag:'wx'});
 await db.close();
+
+if (process.argv[4]) {
+ const fillsByDecision=new Map(run.fills.map(w=>[w.decisionId,w]));
+ const skippedByDecision=new Map(run.skipped.map(w=>[w.decisionId,w.reason]));
+ const explanations={...signalText,no_trend_change:'진입 또는 청산 조건 변화 없음',missing_or_unwarmed_history:'판단 지표 없음 또는 준비 기간'};
+ const outcome={missing_next_open:'다음 거래일 관측 시가 없음',insufficient_units_or_cash:'매수 수량 또는 현금 부족',next_session_out_of_scope:'다음 거래일이 테스트 범위 밖'};
+ const dCsv=['구분,팀원 이름,전략 버전,판단일,종목,판단,판단 사유,당시 종가,당시 20일평균,당시 5일 등락률(%),판단 당시 보유 중,실행 상태,체결일,시세 기준일',
+   ...run.decisions.map(d=>{
+     const w=fillsByDecision.get(d.id), skipped=skippedByDecision.get(d.id), x=d.features;
+     return ['검증용 과거 시세 재생','테스트 팀원 A',d.strategy,d.session,d.symbol,({buy:'매수',sell:'매도',hold:'관망·유지'})[d.action],
+       explanations[d.reason]||d.reason,display(x?.close),display(x?.sma20),display(x?100*x.change5:null),x?x.held?'예':'아니오':'',
+       w?'다음 거래일 시가 체결':skipped?(outcome[skipped]||skipped):'주문 없음',w?.session||'',market.asOf].join(',');
+   })].join('\r\n');
+ await writeFile(process.argv[4],'\uFEFF'+dCsv,{flag:'wx'});
+}
