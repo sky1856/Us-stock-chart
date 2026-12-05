@@ -1046,6 +1046,104 @@
       + (list || '<div class="dept-e">아직 만든 부서가 없습니다 — 부서명과 성향을 골라 첫 부서를 만들어 보세요. 같은 성향 2명 이상이면 🔥 동류 시너지, 공격+방어가 함께 있으면 ⚖️ 황금 콤비가 자동 적용됩니다.</div>')
       + '</div>';
   }
+  // Preview on a copy; changing assignments is a separate, representative-confirmed step.
+  function hqTeamAutoSnapshot() {
+    var roster=crewPeople().slice().sort(function(a,b){return String(a.id).localeCompare(String(b.id));});
+    var teams=depts().slice();
+    function items(p) {
+      return [Number(itemProfitOf(p))||0,Number(itemGuardOf(p))||0,Number(itemLoyalOf(p))||0];
+    }
+    function locked(p) {return !!(p.locked || p.deptLocked);}
+    return {roster:roster,teams:teams,items:items,locked:locked,stamp:JSON.stringify([
+      teams.map(function(d){return [d.id,d.nm,d.tend];}),
+      roster.map(function(p){return [p.id,p.dept||'',p.love||'',deptTendOf(p),personRank(p),items(p),locked(p)];})
+    ])};
+  }
+  function hqTeamAutoPlan() {
+    if (!canManageCrew() || !SHOP.company) return null;
+    var state=hqTeamAutoSnapshot(), roster=state.roster, map=new Map(), byId=new Map();
+    var kindLabel={hot:'공격형',safe:'방어형',bal:'균형형'};
+    roster.forEach(function(p){byId.set(p.id,p);});
+    var teams=state.teams.map(function(d){
+      var original=roster.filter(function(p){return p.dept===d.id;});
+      var t={id:d.id,nm:d.nm,tend:d.tend||'bal',members:original.slice(),before:deptChemForMembers(original)};
+      map.set(t.id,t); return t;
+    }), seen=new Set(), groups=[], added=[], moves=[], shortages=[];
+    roster.forEach(function(p){
+      if(p.dept || state.locked(p) || seen.has(p.id))return;
+      var q=p.love ? byId.get(p.love):null;
+      if(q && (q.dept&&!map.has(q.dept) || !q.dept&&(state.locked(q)||seen.has(q.id))))return;
+      var members=q&&!q.dept&&q!==p?[p,q]:[p];
+      members.forEach(function(x){seen.add(x.id);});
+      groups.push({members:members,pin:q&&q.dept?q.dept:''});
+    });
+    function place(unit,team){
+      unit.members.forEach(function(p){team.members.push(p);moves.push({person:p.id,team:team.id});});
+    }
+    var todo=groups.filter(function(unit){if(unit.pin){place(unit,map.get(unit.pin));return false;}return true;});
+    function synergy(c){return c.profit*2+c.guard*2+c.loyal;}
+    function fit(team,unit) {
+      var before=deptChemForMembers(team.members), after=deptChemForMembers(team.members.concat(unit.members));
+      var wanted=team.tend==='hot'?0:team.tend==='safe'?1:2;
+      var bonus=unit.members.reduce(function(n,p){
+        return n+Math.min(5,Math.max(0,state.items(p)[wanted]))*.18+(deptTendOf(p)===team.tend?.15:0);
+      },0);
+      return (team.members.length<2?100:0)+(synergy(after)-synergy(before))*3+bonus-team.members.length*.7;
+    }
+    function step(pool) {
+      var best=null;
+      todo.forEach(function(unit,i){
+        pool.forEach(function(t){
+          var points=fit(t,unit);
+          if(!best||points>best.points)best={idx:i,team:t,points:points};
+        });
+      });
+      if(!best)return false;
+      place(todo.splice(best.idx,1)[0],best.team);return true;
+    }
+    // First fill existing vacant spots. A new team is never created ahead of one that needs people.
+    while(todo.length&&teams.some(function(t){return t.members.length<2;}))step(teams.filter(function(t){return t.members.length<2;}));
+    var names=new Set(teams.map(function(t){return t.nm;}));
+    var loose=todo.reduce(function(n,g){return n+g.members.length;},0);
+    var targetCount=teams.length ? (loose>=2 ? Math.max(0,2-teams.length) : 0)
+      : Math.min(loose>=4?2:loose?1:0,todo.length);
+    for(var k=1;added.length<targetCount;k++){
+      var nm=k+'팀';if(names.has(nm))continue;
+      var t={id:'new:'+k,nm:nm,tend:'bal',members:[],before:deptChemForMembers([])};
+      teams.push(t);map.set(t.id,t);added.push(t);names.add(nm);
+    }
+    while(todo.length&&step(teams)){}
+    teams.forEach(function(t){
+      if(t.members.length>=2)return;
+      var role=['hot','safe','bal'].map(function(k){
+        var sandbox=t.members.concat([{id:'hiring-preview',role:'',_teamPreviewTend:k}]);
+        return {kind:k,score:synergy(deptChemForMembers(sandbox))+(k===t.tend?.01:0)};
+      }).sort(function(a,b){return b.score-a.score;})[0];
+      shortages.push({team:t.nm,count:2-t.members.length,role:kindLabel[role.kind]});
+    });
+    return {wallet:SHOP,company:SHOP.company,stamp:state.stamp,newTeams:added.filter(function(t){return t.members.length>0;}),
+      moves:moves,teams:teams,shortages:shortages,byId:byId,state:state};
+  }
+  function hqTeamAutoApply(plan) {
+    if (!plan || plan.wallet!==SHOP || plan.company!==SHOP.company || !canManageCrew() ||
+        (typeof MEET_RUN!=='undefined' && MEET_RUN && MEET_RUN.busy))return false;
+    var now=hqTeamAutoPlan();
+    if (!now || !plan.moves.length || now.stamp!==plan.stamp || JSON.stringify(now.moves)!==JSON.stringify(plan.moves))return false;
+    var target=new Map(), oldIds=new Set(depts().map(function(d){return d.id;})), seed=Date.now().toString(36);
+    var newRows=now.newTeams.map(function(t,i){
+      var id='d-auto-'+seed+'-'+i;while(oldIds.has(id))id+='x';oldIds.add(id);target.set(t.id,id);
+      return {id:id,nm:t.nm,tend:t.tend,at:new Date().toISOString()};
+    });
+    var crewMoves=now.moves.map(function(m){return {p:now.byId.get(m.person),dept:target.get(m.team)||m.team};});
+    if(crewMoves.some(function(x){return !x.p||x.p.dept||!oldIds.has(x.dept);}))return false;
+    // Apply as a batch so that pairs placed together never trigger the manual split penalty mid-batch.
+    Array.prototype.push.apply(depts(),newRows);
+    crewMoves.forEach(function(x){x.p.dept=x.dept;});
+    shopSave();
+    try {paintOfficeTeam();} catch(e){}
+    try {if(typeof lbPush==='function')lbPush(true);} catch(e){}
+    return true;
+  }
   function createDept() {
     if (!canManageCrew()) { hqToast('🏢 회사 설립 후 부서를 만들 수 있습니다', 'warn'); return; }
     var nmIn = document.getElementById('deptNameIn'), tendIn = document.getElementById('deptTendIn');

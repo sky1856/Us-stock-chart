@@ -602,20 +602,21 @@
     return '💘 연인: ' + esc(co) + ' ' + esc(personName(q));
   }
   /* 💞 팀 케미 — 같은 부서 성향 조합으로 자동 계산 */
-  function deptChem(id) {
-    var m = deptMembers(id), o = { n: m.length, profit: 0, guard: 0, loyal: 0, tags: [] };
+  function deptChem(id) { return deptChemForMembers(deptMembers(id)); }
+  function deptChemForMembers(m) {
+    var o = { n: m.length, profit: 0, guard: 0, loyal: 0, tags: [] };
     if (m.length < 2) return o;
     var hot = 0, safe = 0, bal = 0;
-    m.forEach(function (p) { var t = deptTendOf(p); if (t === 'hot') hot++; else if (t === 'safe') safe++; else bal++; });
+    m.forEach(function (p) { var t = p._teamPreviewTend || deptTendOf(p); if (t === 'hot') hot++; else if (t === 'safe') safe++; else bal++; });
     if (hot >= 2 || safe >= 2 || bal >= 2) { o.profit += 2; o.tags.push('🔥 동류 시너지 +2%'); }
     if (hot >= 1 && safe >= 1) { o.guard += 2; o.loyal += 1; o.tags.push('⚖️ 황금 콤비 +2% 방어·충성+1%'); }
     if (hot >= 1 && bal >= 1 && safe === 0) { o.profit += 1; o.tags.push('🌊 공격+균형 +1%'); }
-    var lead = deptLeaderOf(id);
+    var lead=m.some(function(p){return p.id!=='hiring-preview' && CREW_RANKS.indexOf(personRank(p))>=DEPT_LEADER_MIN;});
     if (lead) { o.profit += 3; o.loyal += 2; o.tags.push('👑 부서장 리더십 +3%·충성+2%'); }
     var coup = null;
     for (var i = 0; i < m.length; i++) {
       var q = coupleOf(m[i]);
-      if (q && q.dept === id && m.indexOf(q) >= 0) { coup = m[i]; break; }
+      if (q && m.indexOf(q) >= 0) { coup = m[i]; break; }
     }
     if (coup) { o.profit += 2; o.loyal += 5; o.tags.push('💘 커플 시너지 +2%·충성+5%'); }
     return o;
