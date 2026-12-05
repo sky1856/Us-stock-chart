@@ -776,7 +776,7 @@
       el.className = 'bs-recent';
       host.appendChild(el);
     }
-    var all = MSGS.concat(extra), rows = [];
+    var all = hqChatFeed(), rows = [];
     for (var i = all.length - 1; i >= 0 && rows.length < maxRows; i--) {
       var m = all[i];
       if (!m || m.type === 'divider' || m.type === 'sys' || !m.x) continue;
@@ -788,7 +788,7 @@
     el.innerHTML = '<div class="bsr-h">💬 최근 대화</div><div class="bsr-body">' + (rows.length ? rows.map(function (m) {
       var p = null; try { p = bsPersonOf(m.a); } catch (e) {}
       var nm = (p && p.name) || whoName(m.a);
-      return '<div class="bsr-row"><b>' + esc(hqDisplayPersonName(nm)) + '</b><span>' + esc(String(m.x).replace(/\s+/g, ' ')) + '</span></div>';
+      return '<div class="bsr-row"><b>' + esc(hqDisplayPersonName(hqChatSpeaker(m, nm))) + '</b><span>' + esc(String(m.x).replace(/\s+/g, ' ')) + '</span></div>';
     }).join('') : '<div class="bsr-row"><span>아직 대화가 없습니다 — 아래에 한마디 남겨 보세요</span></div>')
       + '</div>'
       + '<div class="bsr-foot">💬 입력창에 한마디 남기면 초코·고문·QA가 답합니다</div>';

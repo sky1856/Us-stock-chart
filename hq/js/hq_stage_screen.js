@@ -522,7 +522,8 @@
   /* 첫 화면 — 최근 대화 몇 건으로 피드를 채워 둔다(빈 카드 방지) */
   function bsFeedSeed() {
     if ((BS_FEED || []).length) return;
-    var all = MSGS.concat(extra), pick = [];
+    // Display-only feed: includes this tab’s Dot messages, without sharing them with other players.
+    var all = hqChatFeed(), pick = [];
     all.forEach(function (m) { if (m && m.type !== 'divider' && m.type !== 'sys' && m.x && m.a) pick.push(m); });
     pick.slice(-6).forEach(function (m) { bsFeedPush(m.a, m); });
   }
@@ -558,7 +559,8 @@
   }
   function updateBStage() {
     if (!bsDockEl) return;
-    buildBStageDock();    var all = MSGS.concat(extra), last = null, lastK = null;
+    buildBStageDock();
+    var all = hqChatFeed(), last = null, lastK = null;
     all.forEach(function (m) {
       if (!m || m.type === 'divider' || m.type === 'sys' || !m.x) return;
       last = m; lastK = m.a;

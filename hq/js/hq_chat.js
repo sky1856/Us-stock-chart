@@ -307,7 +307,7 @@
   }
   function hqChatSpeaker(m, fallback) {
     if (!m || m.a !== 'qa') return fallback;
-    if (m.source === 'dot-private') return 'Dot';
+    if (m.source === 'dot-private') return 'Dot(ChatGPT)';
     return m.source === 'gemini-qa' ? 'ChatGPT' : hqDisplayPersonName(fallback);
   }
   function renderChat() {
