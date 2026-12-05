@@ -593,6 +593,53 @@
     var sheet = document.querySelector('#bankModal .hqsheet');
     if (sheet) sheet.classList.remove('vip-on');
   }
+  // Navigation only: neither questions nor AI text can invoke game transactions.
+  function secNextScreen(key) {
+    return ({
+      insurance:{room:'bank',target:'[data-insure]',label:'보험 견적 보기'},
+      savings:{room:'bank',target:'[data-bank-in="dep"]',box:'.bank-op',label:'예금 화면 열기'},
+      term:{room:'bank',target:'.bank-td',label:'정기예금 보기'},
+      loan:{room:'bank',target:'[data-bank-in="loan"]',box:'.bank-op',label:'대출·상환 화면 열기'},
+      team:{room:'company',label:'내 회사 · 팀 관리 열기'},
+      advisor:{room:'adv',label:'전략실 열기'},
+      quest:{room:'quest',label:'퀘스트 열기'}
+    })[key] || null;
+  }
+  function secNextScreenKey(q, answer) {
+    function matches(value) {
+      var t=String(value || '').replace(/<[^>]*>/g,' ');
+      if (/자동차\s*보험|차량\s*보험|모터스\s*보험|실제\s*보험|실계좌|실제\s*대출/.test(t)) return [];
+      var keys=[];
+      if (/보험|보장\s*견적|이자\s*방패|하락장\s*손실\s*방어/.test(t)) keys.push('insurance');
+      if (/정기\s*예금/.test(t)) keys.push('term');
+      if (/예금|입금|출금/.test(t.replace(/정기\s*예금/g,''))) keys.push('savings');
+      if (/대출|상환/.test(t.replace(/대출\s*이자\s*방패/g,''))) keys.push('loan');
+      if (/팀원\s*(관리|고용|배치|채용|영입)|내\s*회사/.test(t)) keys.push('team');
+      if (/전략실|고문\s*(고용|채용|영입|상담)/.test(t)) keys.push('advisor');
+      if (/퀘스트|임무\s*목록/.test(t)) keys.push('quest');
+      return keys;
+    }
+    var explicit=matches(q);
+    var raw=String(answer || '').replace(/<[^>]*>/g,' ');
+    if (explicit.length===1) return explicit[0];
+    if (explicit.length>1) return '';
+    var suggested=matches(raw);
+    return suggested.length===1 && /추천|권장|검토|확인해|살펴|해\s*보|좋겠|이용해|열어/.test(raw)
+      && !/추천하지|권하지|필요\s*없|가입하지|하지\s*마/.test(raw) ? suggested[0] : '';
+  }
+  function secOpenNextScreen(key, trigger) {
+    var next=typeof key==='string' && /^(insurance|savings|term|loan|team|advisor|quest)$/.test(key) ? secNextScreen(key) : null;
+    if (!next || typeof openRoom !== 'function') return;
+    openRoom(next.room,{trigger:trigger});
+    if (!next.target) return;
+    var modal=document.getElementById('bankModal');
+    if (!modal || !modal.classList.contains('open')) return;
+    var body=modal.querySelector('.hq-body'), item=body && body.querySelector(next.target);
+    if (!item) return;
+    if (next.box) item=item.closest(next.box) || item;
+    var pos=body.scrollTop+item.getBoundingClientRect().top-body.getBoundingClientRect().top-8;
+    body.scrollTop=Math.max(0,pos);
+  }
   function paintPbLogInto(el, qLabel, ansHTML, typing, who) {
     if (!el) return;
     var lbl = who;
@@ -603,11 +650,15 @@
         else lbl = '💼 김서연 수석 PB';
       } catch (e) { lbl = '💼 수석 PB'; }
     }
+    var action=el.id==='secLog' && !typing ? secNextScreenKey(qLabel,ansHTML) : '';
+    var screen=action ? secNextScreen(action) : null;
     el.innerHTML = '<div class="pb-qa" data-pb-qa>'
       + (qLabel ? '<div class="pb-q-line"><b>🙋 내 질문</b><span>' + esc(qLabel) + '</span></div>' : '')
       + '<div class="pb-a-line' + (typing ? ' typing' : '') + '">'
       + '<b class="pb-a-who">' + lbl + (typing ? ' · 답변 준비 중' : '') + '</b>'
-      + '<div class="pb-a-body">' + (ansHTML || '') + '</div></div></div>';
+      + '<div class="pb-a-body">' + (ansHTML || '') + '</div></div>'
+      + (screen ? '<div class="quote-b pb-next-screen"><button type="button" class="alt" data-sec-next-screen="' + action + '">' + screen.label + '</button></div>' : '')
+      + '</div>';
     el.scrollTop = 0;
   }
   function vipAskLocal(q) {
@@ -2649,6 +2700,7 @@ document.addEventListener('click', function (e) {
       return;
     }
     if ((el = t.closest('[data-sec-ask]'))) { e.preventDefault(); secAsk(el.getAttribute('data-sec-ask')); return; }
+    if ((el = t.closest('#secLog [data-sec-next-screen]'))) { e.preventDefault(); secOpenNextScreen(el.getAttribute('data-sec-next-screen'), el); return; }
     if ((el = t.closest('[data-sec-send]'))) { e.preventDefault(); secFreeAsk(); return; }
     if ((el = t.closest('[data-sec-order]'))) {
       e.preventDefault();
