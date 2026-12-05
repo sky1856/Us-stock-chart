@@ -1136,6 +1136,7 @@
       buildGrades();
       render();
       renderPreview();
+      syncDock();
     }).catch(function(e){
       S.loading = false;
       S.err = String(e && e.message || e);
@@ -1325,7 +1326,8 @@
   }
 
   function syncDock(){
-    var on = S.sel.length > 0 && S.mode === "fit";
+    /* 목록을 아직 못 불러왔으면(저장된 선택만 있는 상태) 하단바를 먼저 띄우지 않는다 */
+    var on = S.sel.length > 0 && S.mode === "fit" && !!S.data;
     els.dock.hidden = !on;
     els.dkCount.textContent = S.sel.length;
     document.body.classList.toggle("fit-on", on);
