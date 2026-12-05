@@ -659,8 +659,11 @@ button.mt-p:hover{border-color:rgba(255,224,150,.6)}
    · 조치: 두 전신 모두 **같은 높이 변수(--ms-fig-h)** 를 쓰고(같은 비율), 발끝은 dock 바로 위 바닥선(--ms-floor)에
      붙인다. 무대 높이의 66%(모바일 60%)로 줄여 테이블·의자와 사람의 비례를 맞춘다. */
 .meet-stage{--ms-dock-h:52px; --ms-floor:calc(var(--ms-dock-h) + 2px); --ms-fig-h:66%}
-.ms-figure{position:absolute;left:78%;right:auto;bottom:calc(var(--ms-floor) + 18px);transform:translateX(-50%);z-index:6;
+.ms-figure{position:absolute;left:78%;right:auto;bottom:calc(var(--ms-floor) + 18px);z-index:6;
   height:var(--ms-fig-h);max-height:430px;
+  /* 🧍 발언자 쪽 전신(비서·고문·팀원 누끼)은 대표 컷보다 머리~발 비율이 조금 길게 그려져 있다
+     (US 비서 아트). 발끝을 기준으로 0.97 만 줄여 **눈높이를 대표와 맞춘다**(발은 그대로). */
+  transform:translateX(-50%) scale(.97);transform-origin:50% 100%;
   display:flex;flex-direction:column;align-items:center;justify-content:flex-end;pointer-events:none}
 /* 🧍 2026-11-30 — 왼쪽 대표(내 캐릭터) 전신. 발끝에 이름·호칭 칩을 두되 하단 띠(dock)와는 분리 */
 .ms-lead{position:absolute;left:24%;right:auto;bottom:calc(var(--ms-floor) + 18px);transform:translateX(-50%);z-index:6;
