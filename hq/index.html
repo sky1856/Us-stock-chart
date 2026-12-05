@@ -102,8 +102,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
     margin:0!important;padding:6px 8px 8px!important
   }
   /* In conversation lists the composer fade covered the final lines on a short viewport. */
-  body .room:not(.is3d) > .composer::before,
-  body[data-ckq-private-chat] .room > .composer::before {display:none!important}
+  body .room > .composer::before {display:none!important}
   body .room:not(.is3d) > #chat,
   body[data-ckq-private-chat] .room #hqPrivateRows {padding-bottom:8px}
   /* Keep the text readable in Safari even during an intermediate keyboard frame. */
