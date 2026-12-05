@@ -1,10 +1,13 @@
 /* Dinner scene only; private meeting layout stays untouched. */
 #meetModal:not(.ckq-dinner-active) #ckqDinner,#meetModal.ckq-dinner-active #ckqDinnerNormal,#meetModal.ckq-dinner-active #meetSub,#ckqDinner [hidden]{display:none!important}
 #ckqDinner.ckq-dn{padding:0;overflow:auto;overscroll-behavior:contain;background:#191420;color:#fff4e5;color-scheme:dark}
-.ckq-dn-hero{position:relative;isolation:isolate;overflow:hidden;min-height:175px;padding:18px clamp(14px,4vw,28px) 30px;background:radial-gradient(ellipse at 65% 10%,#7f4231,#302035 65%,#1a1526)}
-.ckq-dn-hero>img{position:absolute;z-index:-2;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 40%;opacity:.48;filter:sepia(.38) brightness(.55);pointer-events:none}
-.ckq-dn-hero>img:not([src]){display:none}
-.ckq-dn-vignette{position:absolute;z-index:-1;inset:0;background:radial-gradient(ellipse at 70% -20%,#ffe2ac81,transparent 63%),linear-gradient(120deg,#2a1529c9,#42282e50 58%,#28182780);pointer-events:none}
+.ckq-dn-hero{display:grid;grid-template-columns:minmax(0,1fr);overflow:hidden;background:#241921;border-bottom:1px solid #9b5e434f}
+.ckq-dn-hero>img{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:contain;background:#2c2228;color:#f7dbb7;font-size:13px}
+.ckq-dn-intro{min-width:0;padding:12px clamp(14px,4vw,28px) 13px;background:radial-gradient(ellipse at 72% -35%,#754936,#2b1f2c 65%,#211923)}
+@media(min-width:690px){
+  .ckq-dn-hero{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);align-items:stretch}
+  .ckq-dn-intro{display:flex;flex-direction:column;justify-content:center}
+}
 .ckq-dn-kicker{margin:0;color:#ffcf95;font-size:10px;font-weight:800;letter-spacing:.17em}
 #ckqDinner h2{margin:4px 0 2px;font-size:clamp(22px,5.6vw,35px);line-height:1.2;color:#fff5e5}
 #ckqDinnerMeta{margin:0;color:#fde3cc;font-size:13px;overflow-wrap:anywhere}
@@ -12,8 +15,6 @@
 .ckq-dn-face,.ckq-dn-more{display:inline-flex;align-items:center;gap:5px;max-width:100%;border:1px solid #e6ad7c64;border-radius:999px;padding:2px 8px 2px 3px;background:#271a29e8;font-size:12px;color:#fff0dc;overflow-wrap:anywhere}
 .ckq-dn-face img,.ckq-dn-face i{width:25px;height:25px;flex:none;border-radius:100%;object-fit:cover;object-position:center 23%;background:#553b44;text-align:center;font-style:normal}
 .ckq-dn-more{padding:3px 8px}
-.ckq-dn-table{position:absolute;inset:auto 0 0;height:25px;display:flex;align-items:center;justify-content:center;gap:clamp(25px,9vw,76px);background:linear-gradient(180deg,#906050,#472931);border-top:1px solid #f2ad7180;box-shadow:0 -6px 24px #160d233f;pointer-events:none}
-.ckq-dn-table span{transform:translateY(-5px)}
 .ckq-dn-play{max-width:680px;margin:0 auto;padding:12px clamp(10px,4vw,24px) max(14px,env(safe-area-inset-bottom));box-sizing:border-box;min-width:0}
 .ckq-dn-cost{color:#efd0ad;margin:0 0 7px;font-size:12px}
 #ckqDinner h3{color:#ffe7bb;margin:0 0 6px;font-size:16px}
@@ -31,7 +32,7 @@
 #ckqDinnerInput{flex:1 1 130px;min-width:0;min-height:44px;background:#2a2030;border:1px solid #956956;border-radius:8px;color:#fff4e5;padding:6px 9px;font-size:16px;box-sizing:border-box}
 .ckq-dn-finish{margin-left:auto;background:#ffcf8e;color:#311e2b;border-color:#ffcf8e;font-weight:750}.ckq-dn-finish:hover{background:#ffe1b1}
 #ckqDinnerActions:not(:empty){margin-top:7px}
-@media(max-width:480px){.ckq-dn-hero{min-height:145px;padding-top:12px}.ckq-dn-line{font-size:13px}}
+@media(max-width:480px){.ckq-dn-line{font-size:13px}}
 
 #companyModal #ckqDinnerOpen{min-height:44px}
 #ckqDinner.ckq-dn{display:block}

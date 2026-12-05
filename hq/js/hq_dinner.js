@@ -91,7 +91,7 @@
   function kday(t){ return Math.floor((t+32400000)/86400000); }
   function settlePlan(x){
     if (!x.company || !x.room || x.guest || x.busy || !x.people.length) return '현재 회사 회식에 참여할 수 없어요.';
-    if (Number.isFinite(x.last) && x.day-x.last<7) return '다음 회식까지 '+(7-(x.day-x.last))+'일 남았어요.';
+    if (Number.isFinite(x.last) && x.day <= x.last) return '오늘은 이미 회식을 마쳤어요. 한국시간 자정부터 다시 할 수 있어요.';
     if (x.balance < x.people.length*20) return '회식에 쓸 게임돈이 부족해요.';
     return '';
   }
@@ -151,13 +151,11 @@
     g('ckqDinnerFinish').hidden=true;g('ckqDinnerDraw').hidden=false;g('ckqDinnerCustom').hidden=false;
     g('ckqDinnerLeave').textContent='나가기';
     g('ckqDinnerMeta').textContent=x.company+' · 참석 '+x.people.length+'명';
-    g('ckqDinnerCost').textContent='마칠 때 게임돈 '+hqUSD(session.cost)+' · 참석자 충성도 최대 +5%p · 7일에 한 번';
+    g('ckqDinnerCost').textContent='마칠 때 게임돈 '+hqUSD(session.cost)+' · 참석자 충성도 최대 +5%p · 하루 한 번 (한국시간)';
     var faces=g('ckqDinnerFaces');faces.replaceChildren();
     roster.slice(0,6).forEach(function(p){var chip=node('span','ckq-dn-face'); if(p.photo){var im=node('img');im.src=p.photo;im.alt='';chip.append(im);}else chip.append(node('i','','👤'));
       chip.append(node('b','',p.name));faces.append(chip);});
     if(roster.length>6)faces.append(node('span','ckq-dn-more','+'+(roster.length-6)+'명'));
-    var hero=g('mtHeroBg'), bg=g('ckqDinnerBg');
-    if(hero&&hero.getAttribute('src'))bg.src=hero.getAttribute('src');else bg.removeAttribute('src');
     refreshDraw();focus('ckqDinnerDraw');
   }
   function refreshDraw(){
