@@ -29,14 +29,6 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
 }
 
 #ckq-invest-board{position:static;width:100%;max-height:none;overflow:visible;padding:16px}
-
-#ckq-invest-board .ib-admin{border-top:1px solid #365570;margin-top:1rem;padding-top:.75rem}
-#ckq-invest-board .ib-admin summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
-#ckq-invest-board .ib-admin label{display:block;margin:.35rem 0}
-#ckq-invest-board .ib-admin input{box-sizing:border-box;width:min(100%,23rem);min-height:44px;padding:0 .55rem;font:inherit}
-#ckq-invest-board .ib-admin-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.65rem}
-#ckq-invest-board [data-ib-reset-confirm]{border:1px solid #ce756d;background:#663a38}
-#ckq-invest-board .ib-admin [hidden]{display:none}
 </style></head><body>
 <main><nav aria-label="돌아가기"><a href="./">차트 검색기</a><a href="./hq/">가상사옥</a></nav>
 <button type="button" id="ckq-invest-data" hidden>가상투자 기록</button>
@@ -44,27 +36,8 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
   <div class="ib-head"><h2 id="ckq-invest-title">회의실 가상투자 기록</h2><button type="button" data-ib-refresh>새로고침</button><button type="button" data-ib-close hidden>닫기</button></div>
   <p>AI팀원이 실제 시장 데이터와 실전 투자 전략을 바탕으로 진행한 <strong>가상투자 기록</strong>입니다.</p>
   <p><strong>실제 주문이나 실계좌 수익 기록은 아닙니다.</strong> 게임 보상은 포함하지 않아요.</p>
+  <p data-ib-run hidden role="status"></p>
   <p data-ib-status role="status">확인된 체결을 불러오는 중…</p><ol data-ib-list aria-label="회의실 가상투자 체결"></ol>
-
-  <details class="ib-admin">
-    <summary>기록판 관리</summary>
-    <p>공개 기록판에만 적용돼요. 과거 원본 체결, 지갑, 게임 보상, 순위는 바뀌지 않습니다.</p>
-    <form method="post" data-ib-admin-login hidden>
-      <label>관리자 이메일<br><input name="email" type="email" autocomplete="username" maxlength="254" required></label>
-      <label>비밀번호<br><input name="password" type="password" autocomplete="current-password" required></label>
-      <div class="ib-admin-actions"><button type="submit">관리자 확인</button></div>
-    </form>
-    <div data-ib-admin-actions hidden>
-      <div class="ib-admin-actions"><button type="button" data-ib-reset-prepare>기록판 초기화</button><button type="button" data-ib-signout>나가기</button></div>
-      <form method="post" data-ib-reset-form hidden>
-        <p>지금까지 공개된 체결이 기록판에서 숨겨지고, 이후 들어온 체결만 보입니다. 계속하려면 <strong>기록 초기화</strong>를 입력하세요.</p>
-        <label>확인 문구<br><input name="phrase" type="text" autocomplete="off" maxlength="12" required></label>
-        <div class="ib-admin-actions"><button type="submit" data-ib-reset-confirm disabled>공개 기록 숨기기 확정</button>
-          <button type="button" data-ib-reset-cancel>취소</button></div>
-      </form>
-    </div>
-    <p data-ib-admin-status role="status"></p>
-  </details>
 </dialog></main>
 <script>(function () {
   'use strict';
@@ -95,87 +68,27 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
     const ctrl=new AbortController();job=ctrl;refresh.disabled=true;
     status.textContent='회의실 가상투자 체결을 불러오는 중…';
     const timer=setTimeout(()=>ctrl.abort(),10000);
+    let latest;
     try {
+      const summary=board.querySelector('[data-ib-run]');
+      latest=fetch(endpoint+'/rest/v1/rpc/ckq_latest_strategy_replay',{method:'POST',credentials:'omit',
+        headers:{apikey:key,'Content-Type':'application/json'},body:'{}',signal:ctrl.signal}).then(async r=>{
+        if(!r.ok)return;
+        const x=await r.json(), d=/^\d{4}-\d{2}-\d{2}$/;
+        if(!x||!d.test(x.from)||!d.test(x.to)||![x.decisions,x.fills,x.skipped].every(n=>Number.isSafeInteger(n)&&n>=0))return;
+        summary.textContent='최신 전략 시뮬 · '+x.from+' ~ '+x.to+' · 판단 '+x.decisions+'건 · 체결 '+x.fills+'건';
+        summary.hidden=false;
+      }).catch(()=>{});
       const r=await fetch(endpoint+'/rest/v1/rpc/ckq_public_room_fills',{method:'POST',credentials:'omit',
         headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify({p_limit:30}),signal:ctrl.signal});
       if(!r.ok)throw Error('cannot read');
-      const rows=await r.json(); if(job!==ctrl)return; if(!Array.isArray(rows))throw Error('invalid records');
+      const rows=await r.json(); if(!Array.isArray(rows))throw Error('invalid records');
       const items=rows.slice(0,30).map(decode).filter(Boolean);list.replaceChildren(...items);
       status.textContent=items.length?'최근 확인된 가상 체결 '+items.length+'건':'아직 확인된 회의실 가상투자 체결 기록이 없어요.';
     }catch(e){
-      if(board.open && job===ctrl) status.textContent='체결 기록을 불러오지 못했어요. 새로고침을 눌러 주세요.';
-    }finally{clearTimeout(timer);if(job===ctrl){job=null;refresh.disabled=false;}}
+      if(board.open) status.textContent='체결 기록을 불러오지 못했어요. 새로고침을 눌러 주세요.';
+    }finally{await latest;clearTimeout(timer);job=null;refresh.disabled=false;}
   }
-
-  const adminForm=board.querySelector('[data-ib-admin-login]'), adminActions=board.querySelector('[data-ib-admin-actions]');
-  const resetForm=board.querySelector('[data-ib-reset-form]'), adminStatus=board.querySelector('[data-ib-admin-status]');
-  const prepButton=board.querySelector('[data-ib-reset-prepare]'), confirm=board.querySelector('[data-ib-reset-confirm]');
-  const phrase=resetForm.elements.phrase, requiredPhrase='기록 초기화';
-  let adminToken='', resetIntent=null, adminBusy=false;
-  async function adminPost(path, data, token) {
-    const endpoint=board.dataset.api, key=board.dataset.key;
-    if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(endpoint)||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key))
-      throw Error('unconfigured');
-    const headers={apikey:key,'Content-Type':'application/json'};
-    if(token) headers.Authorization='Bearer '+token;
-    const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),12000);
-    try {
-      const r=await fetch(endpoint+path,{method:'POST',credentials:'omit',headers,body:JSON.stringify(data),signal:ctrl.signal});
-      if(!r.ok)throw Error(r.status===401||r.status===403?'denied':'unavailable');
-      return await r.json();
-    } finally { clearTimeout(timer); }
-  }
-  function cancelReset(){ resetIntent=null; phrase.value=''; resetForm.hidden=true; confirm.disabled=true; }
-  function exitAdmin(msg){cancelReset(); adminToken=''; adminActions.hidden=true; adminForm.hidden=false; adminStatus.textContent=msg;}
-  adminForm.addEventListener('submit',async function(e){
-    e.preventDefault(); if(adminBusy)return;
-    const email=adminForm.elements.email.value.trim(),password=adminForm.elements.password.value;
-    adminForm.elements.password.value='';
-    if(!email||!password)return;
-    adminBusy=true; adminForm.querySelector('button').disabled=true;
-    try {
-      const auth=await adminPost('/auth/v1/token?grant_type=password',{email,password},'');
-      if(!auth||typeof auth.access_token!=='string'||!auth.access_token) throw Error('denied');
-      if(await adminPost('/rest/v1/rpc/ckq_invest_board_admin_status',{},auth.access_token)!==true)throw Error('denied');
-      adminToken=auth.access_token; adminForm.hidden=true; adminActions.hidden=false;
-      adminStatus.textContent='기록판 관리자 권한을 확인했어요. 아직 아무 기록도 숨기지 않았어요.';
-    } catch(e) {exitAdmin('관리자 확인에 실패했어요. 로그인과 기록판 권한을 확인해 주세요.');}
-    finally {adminBusy=false; adminForm.querySelector('button').disabled=false;}
-  });
-  prepButton.addEventListener('click',async function(){
-    if(!adminToken||adminBusy)return;
-    cancelReset(); adminBusy=true; prepButton.disabled=true;
-    try {
-      const x=await adminPost('/rest/v1/rpc/ckq_invest_board_prepare_reset',{},adminToken);
-      if(!x||!(/^[0-9a-f-]{36}$/i.test(x.challenge||''))||!Number.isFinite(Date.parse(x.expires_at)))throw Error('unavailable');
-      resetIntent=x; resetForm.hidden=false; phrase.focus();
-      adminStatus.textContent='확인 문구를 입력하기 전에는 기록이 숨겨지지 않습니다.';
-    } catch(e) {
-      if(e.message==='denied')exitAdmin('관리자 로그인이 만료되었어요.');
-      else adminStatus.textContent='초기화 확인을 열지 못했어요.';
-    } finally {adminBusy=false; prepButton.disabled=false;}
-  });
-  phrase.addEventListener('input',()=>{confirm.disabled=adminBusy||!resetIntent||phrase.value!==requiredPhrase;});
-  resetForm.addEventListener('submit',async function(e){
-    e.preventDefault(); if(!adminToken||adminBusy||!resetIntent||phrase.value!==requiredPhrase)return;
-    const challenge=resetIntent.challenge;
-    adminBusy=true; confirm.disabled=true;
-    try {
-      const r=await adminPost('/rest/v1/rpc/ckq_invest_board_confirm_reset',{p_challenge:challenge,p_phrase:requiredPhrase},adminToken);
-      if(!r||r.reset!==true)throw Error('unavailable');
-      cancelReset();
-      adminStatus.textContent='공개 기록판을 초기화했어요. 원본 체결이나 지갑은 변경하지 않았어요.';
-      if(job){job.abort();job=null;} list.replaceChildren(); await load();
-    } catch(e) {
-      if(e.message==='denied')exitAdmin('관리자 로그인이 만료되었어요.');
-      else {cancelReset();adminStatus.textContent='초기화 결과를 확인하지 못했어요. 기록판을 새로고침해 확인해 주세요.';}
-    } finally {adminBusy=false;}
-  });
-  board.querySelector('[data-ib-reset-cancel]').addEventListener('click',()=>{
-    if(adminBusy)return; cancelReset(); adminStatus.textContent='초기화를 취소했어요.';
-  });
-  board.querySelector('[data-ib-signout]').addEventListener('click',()=>{ if(!adminBusy)exitAdmin('관리자 모드에서 나왔어요.'); });
-  adminForm.hidden=false;
   open.onclick=function(){if(!board.open)board.showModal();load();};
   board.querySelector('[data-ib-close]').onclick=function(){board.close();};
   refresh.onclick=load;
