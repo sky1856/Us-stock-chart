@@ -299,11 +299,7 @@
       + '<div class="bank-lim" data-bk="lim"></div>'
       + '<div class="bank-note">💀 일일 정산 후 <b>총순자산(현금 + 예금 − 대출원리금 + 주식평가 + 자산가치)</b>이 <u>'
       + hqUSD(BANK_RUIN) + ' 이하</u>면 파산 선고 — 회사·사무실·가구·AI 팀원·교본·대출/예금 전액 청산 후 <b>사원 · 회생 지원금 '
-      + hqUSD(BANK_RESCUE) + '</b>으로 재시작합니다.</div>'
-      + '<div class="bank-adm" data-bank-adm hidden><b>👑 관리자</b>'
-      + '<button type="button" class="danger" data-bank-act="ruintest">💀 파산 테스트</button>'
-      + '<button type="button" data-bank-act="exempt" data-bk="exempt">🛡️ 파산 면제</button>'
-      + '<button type="button" data-bank-act="clear">🧹 대출·예금 초기화</button></div>';
+      + hqUSD(BANK_RESCUE) + '</b>으로 재시작합니다.</div>';
   }
   function paintBank() {
     var roots = document.querySelectorAll('[data-bank]');
@@ -371,14 +367,7 @@
         if (relH) relH.innerHTML = pbGaugeHTML() + '<div class="pb-rel"><span>💼 <b>' + pbRelName() + '</b> · ' + esc(pbNextHint())
           + '</span></div>';
       } catch (e) {}
-      var adm = el.querySelector('[data-bank-adm]');
-      if (adm) adm.hidden = !shopIsAdmin();
       try { bumpTinyFonts(document.getElementById('bankModal')); } catch (e) {}
-      var ex = el.querySelector('[data-bk="exempt"]');
-      if (ex) {
-        ex.classList.toggle('on', !!b.exempt);
-        ex.textContent = b.exempt ? '🛡️ 파산 면제 ON' : '🛡️ 파산 면제';
-      }
     });
   }
   /* ── 🏦 정기예금 가입 · 중도해지 ──────────────────────────────────── */

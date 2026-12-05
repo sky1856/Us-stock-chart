@@ -1571,6 +1571,9 @@ document.addEventListener('click', function (e) {
     var pa = e.target.closest('[data-pb-ask]');
     if (pa) {
       e.preventDefault();
+      var quick = pa.getAttribute('data-pb-ask');
+      // VIP insurance is handled by the active quote panel, not the separate PB modal.
+      if ((quick === 'ins' || quick === 'insq') && pa.closest('#bankModal [data-vip-view]')) return;
       var pm = document.getElementById('pbModal');
       var bm4 = document.getElementById('bankModal');
       var inBank = !!(bm4 && bm4.classList.contains('open'));

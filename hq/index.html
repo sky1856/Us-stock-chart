@@ -1238,6 +1238,11 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
           <h4>🧪 테스트 도구 <em>회장 전용 · 이 브라우저만</em></h4>
           <div class="adm-stat"><span>💰 현재 테스트 잔액</span><b data-test-balance>—</b></div>
           <div class="adm-row"><button class="adm-b1 gold" type="button" data-test-money="1">💰 테스트 자금 +$1,000,000</button></div>
+          <div class="adm-row" aria-label="관리자 은행 테스트">
+            <button class="adm-b1 danger" type="button" data-adm-bank="ruintest" title="현재 내 게임 지갑의 파산·청산을 시험합니다">💀 파산 테스트</button>
+            <button class="adm-b1" type="button" data-adm-bank="exempt">🛡️ 파산 면제</button>
+            <button class="adm-b1" type="button" data-adm-bank="clear">🧹 대출·예금 초기화</button>
+          </div>
           <div class="adm-row">
             <button class="adm-b1" type="button" data-allopen="1" aria-pressed="false"><span data-allopen-tx>🔓 올오픈 무료 테스트 OFF</span></button>
             <button class="adm-b1 danger" type="button" data-dev-reset="1">🔄 내 테스트 초기화 ($10,000)</button>
@@ -1407,13 +1412,13 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 <script src="js/hq_look_shop.js?v=20261205lookfix2"></script>
 <script src="js/hq_admin_wallet.js?v=20261205lookfix2"></script>
 <script src="js/hq_crew.js?v=20261205encourage5"></script>
-<script src="js/hq_bank_office.js?v=20261205textguard1"></script>
+<script src="js/hq_bank_office.js?v=20261205bankadmin1"></script>
 <script src="js/hq_race_sim.js?v=20261205dotspeech1"></script>
 <script src="js/hq_talent_visit.js?v=20261205textguard1"></script>
 <script src="js/hq_guest_lobby.js?v=20261205lookfix2"></script>
 <script src="js/hq_stage_screen.js?v=20261205hqboard1"></script>
-<script src="js/hq_staff_shop.js?v=20261205vipback1"></script>
-<script src="js/hq_quest_ui.js?v=20261205vipback1"></script>
+<script src="js/hq_staff_shop.js?v=20261205insflow1"></script>
+<script src="js/hq_quest_ui.js?v=20261205insflow1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261205textguard1"></script>
 <script src="js/hq_items_hall.js?v=20261205parent1"></script>
 <script src="js/hq_meet_cast.js?v=20261205silhouette1"></script><script src="js/hq_meetroom.js?v=20261205lookfix2"></script><script src="js/hq_private_chat.js?v=20261205lastscroll1"></script><script src="js/hq_mail.js?v=20261205textguard1"></script><script src="js/hq_visit_room.js?v=20261205lookfix2"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>

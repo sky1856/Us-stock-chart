@@ -391,7 +391,7 @@
           '<div class="quote-l"><span>보전율 50%</span><b>최대 ' + hqUSD(q.cap) + ' 회수</b></div>' : '')
       + (q.kind === 'rate' ? '<div class="quote-l"><span>보장 한도</span><b>이자 10일치 ' + hqUSD(q.cap) + '</b></div>' : '')
       + (q.kind === 'team' ? '<div class="quote-l"><span>보장</span><b>성과금 50% 대납 · 최대 $300</b></div>' : '')
-      + (q.kind === 'ruin' ? '<div class="quote-l"><span>보장</span><b>대출 30% 탕감 + 지원금 ' + hqUSD(INS_RUIN_PAY) + '</b></div>' : '');
+      + (q.kind === 'ruin' ? '<div class="quote-l"><span>보장</span><b>대출 30% 탕감 + 지원금 ' + hqUSD(INS_RUIN_PAY) + '</b></div>' : '')
       + '<div class="quote-l"><span>본전 조건</span><b>' + be + '</b></div>'
       + '<ul class="quote-why">' + q.why.map(function (w) { return '<li>· ' + esc(w) + '</li>'; }).join('') + '</ul>'
       + (q.warn.length ? '<ul class="quote-why">' + q.warn.map(function (w) { return '<li style="color:#FFB4B4">⚠ ' + esc(w) + '</li>'; }).join('') + '</ul>' : '')
@@ -450,18 +450,30 @@
   }
   function paintInsure(root) {
     var host = (root || document).querySelector ? (root || document).querySelector('[data-insure]') : null;
-    if (host) host.innerHTML = insSectionHTML();
+    if (!host) return;
+    var old = host.querySelector('[data-ins-quote-host]');
+    var hadQuote = old && old.firstElementChild && host.contains(document.activeElement);
+    host.innerHTML = insSectionHTML();
+    if (hadQuote) {
+      var replacement = host.querySelector('[data-ins-quote-host]');
+      if (replacement) replacement.replaceWith(old);
+    }
   }
-  function openInsQuote(kind) {
+  function insQuoteHost() {
     var sheet = document.querySelector('#bankModal .hqsheet');
-    var vipOn = !!(sheet && sheet.classList.contains('vip-on'));
-    var box = vipOn ? document.querySelector('#bankModal [data-vip-quote-host]')
-                    : document.querySelector('#bankModal [data-ins-quote-host]');
-    if (!box) { openVip(); box = document.querySelector('#bankModal [data-vip-quote-host]'); }
-    if (!box) return;
-    var q = insQuote(kind, INS[kind].days[0]);
-    box.innerHTML = insQuoteCardHTML(q, true);
-    try { box.scrollIntoView({ block: 'center' }); } catch (e) {}
+    if (!sheet) return null;
+    return sheet.querySelector(sheet.classList.contains('vip-on') ? '[data-vip-quote-host]' : '[data-ins-quote-host]');
+  }
+  function insShowQuote(box, markup) {
+    if (!box || !markup) { hqToast('🛡️ 보험 견적을 표시할 수 없어요. 은행을 다시 열어 주세요.', 'warn'); return; }
+    box.innerHTML = markup;
+    var body = box.closest('.hq-body');
+    if (body) body.scrollTop += box.getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
+  }
+  function openInsQuote(kind, days) {
+    if (!INS || !Object.prototype.hasOwnProperty.call(INS,kind)) return;
+    var q = insQuote(kind, days || INS[kind].days[0]);
+    insShowQuote(insQuoteHost(), insQuoteCardHTML(q, false));
   }
 
   /* ══ ③ 💼 김서연 PB 친분도 ═══════════════════════════════════════════════ */
@@ -2773,10 +2785,7 @@ document.addEventListener('click', function (e) {
     if ((el = t.closest('[data-ins-quote-view]'))) {
       e.preventDefault();
       var kv2 = String(el.getAttribute('data-ins-quote-view')).split(':');
-      var host = document.querySelector('#bankModal [data-ins-quote-host]');
-      var vhost = document.querySelector('#bankModal [data-vip-quote-host]');
-      var use = (vhost && vhost.children.length) ? vhost : host;
-      if (use) use.innerHTML = insQuoteCardHTML(insQuote(kv2[0], Number(kv2[1])), false);
+      openInsQuote(kv2[0], Number(kv2[1]));
       return;
     }
     if ((el = t.closest('[data-ins-close]'))) {
@@ -2885,6 +2894,9 @@ document.addEventListener('click', function (e) {
     if ((el = t.closest('[data-pb-ask]'))) {
       e.preventDefault();
       try { pbAddRel(1, '상담'); } catch (err) {}
+      var quick = el.getAttribute('data-pb-ask');
+      if (quick === 'ins') insShowQuote(insQuoteHost(), insAnswersHTML());
+      else if (quick === 'insq') openInsQuote('down');
       return;
     }
   });
