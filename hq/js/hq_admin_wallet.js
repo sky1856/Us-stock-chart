@@ -367,7 +367,52 @@
       + '</div>';
   }
 
+  function hqNextState(hasCompany, hasRoom, gate, pnl, rank, tiers) {
+    if (hasCompany) return hasRoom
+      ? { key: 'room', label: '내 회의실 열기', status: '전용 회의실 준비 완료' }
+      : { key: 'meet', label: '내 회의실 준비하기', status: '사무실은 준비됐어요. 전용 회의실은 따로 구매해요.' };
+    if (gate.ok) return { key: 'found', label: '내 회사 만들기', status: rank + ' · 창업 조건 충족' };
+    if (gate.tierOk) return { key: 'found', label: '창업 조건 확인', status: rank + ' · 창업비까지 자유현금 ' + hqUSD(Math.max(0, gate.price - gate.free)) + ' 필요' };
+    var next = (tiers || []).slice().reverse().find(function (r) { return r[0] > pnl; });
+    return { key: 'trade', label: '가상투자 시작', status: rank + (next
+      ? ' · ' + next[1] + '까지 수익 ' + hqUSD(Math.ceil((next[0] - pnl) * 100) / 100) + ' 남음'
+      : ' · 확정 손익은 지갑과 직급에 반영돼요.') };
+  }
+  function hqFirstTradeNote(data, name) {
+    if (!data || !name || String(data.name || '').trim() !== name.trim() || !Array.isArray(data.fills)) return '';
+    var sold = data.fills.filter(function (f) { return f && f.side === 'sell' && typeof f.rz === 'number' && isFinite(f.rz); });
+    if (sold.length !== 1 || data.fills.length >= 300) return '';
+    var f = sold[0], pnl = f.rz;
+    if (!/^[A-Z0-9.-]{1,18}$/.test(String(f.t || ''))) return '';
+    if (pnl === 0) return '초코 한마디: ' + f.t + ' 첫 가상 매도는 본전이에요. 다음에는 매수 전에 목표가를 정해 보세요.';
+    return '초코 한마디: ' + f.t + '을(를) 평균 매수가보다 ' + (pnl > 0 ? '높게 팔아 수익 ' : '낮게 팔아 손실 ')
+      + hqUSD(Math.abs(pnl)) + '이 확정됐어요.';
+  }
+  function paintHqNext() {
+    var panel = document.getElementById('hqNext'), quick = document.getElementById('quick');
+    if (!panel || !SHOP || typeof TIERS === 'undefined' || !TIERS || !CO_GATE_PNL || !MEET_ROOMS) return;
+    var admin = adminMode();
+    if (quick) quick.hidden = !admin;
+    panel.hidden = admin;
+    if (admin) return;
+    var st = hqNextState(!!SHOP.company, !!meetRoom(), coGateOf(), shopPnl(), myRank(), TIERS);
+    var button = document.getElementById('hqNextGo'), status = document.getElementById('hqNextStatus');
+    if (button.textContent !== st.label) button.textContent = st.label;
+    button.onclick = function () {
+      if (st.key === 'trade') window.open('../?mtab=room', '_blank', 'noopener');
+      else if (st.key === 'room') meetView('meet');
+      else hqOpenLockShop(st.key === 'meet', true, button);
+    };
+    if (status.textContent !== st.status) status.textContent = st.status;
+    var note = document.getElementById('hqNextTrade'), detail = '';
+    if (!SHOP.company) {
+      try { detail = hqFirstTradeNote(JSON.parse(localStorage.getItem('ckq.hq.invest.v1') || 'null'), String(lbName())); } catch (e) {}
+    }
+    if (note.textContent !== detail) note.textContent = detail;
+    note.hidden = !detail;
+  }
   function paintShop() {
+    try { paintHqNext(); } catch (e) {}
     try { paintShopViews(); } catch (e0) {}
     var sexKey = (curModel() && curModel().sex === 'f') ? 'f' : 'm';
     var fit = (curModel() && curModel().fit) || 'black';
