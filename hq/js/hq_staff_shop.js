@@ -1531,7 +1531,8 @@
       ADV_JOIN_PERSON = pick.key;
     }
     return '<span class="adv-fig crew" title="' + escAttr(pick.name + ' · AI 팀원') + '"><img alt="'
-      + escAttr(pick.name + ' · AI 팀원') + '" src="' + escAttr(pick.src) + '"></span>';
+      + escAttr(pick.name + ' · AI 팀원') + '" src="' + escAttr(pick.src) + '">'
+      + '<span class="ct-plate adv-nameplate" aria-hidden="true"><i>AI팀원</i></span></span>';
   }
   function paintAdvRoom() {
     var host = document.querySelector('[data-adv-room]');
