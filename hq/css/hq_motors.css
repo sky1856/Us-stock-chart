@@ -152,9 +152,9 @@
 .m5-factxt i{font-style:normal;font-size:8.8px;color:#9FC2DC;line-height:1.35;overflow-wrap:anywhere}
 .m5-facbuy{flex:0 0 auto;border:1px solid rgba(168,232,255,.6);border-radius:9px;padding:6px 8px;font:inherit;
   font-size:9.6px;font-weight:900;color:#03202B;background:linear-gradient(180deg,#CFEFFF,#82CDF3);cursor:pointer;white-space:nowrap}
-.m5-facbuy:hover{filter:brightness(1.07)}
-.m5-facown{flex:0 0 auto;font-size:9.2px;font-weight:900;color:#2A1A02;border-radius:999px;padding:3px 8px;
-  background:linear-gradient(180deg,#FFE6B4,#FFC46A);white-space:nowrap}
+.m5-facbuy:not(:disabled):hover{filter:brightness(1.07)}
+.m5-facbuy:disabled{border-color:rgba(135,208,187,.55);color:#E9FBF4;
+  background:linear-gradient(180deg,#467F77,#28544E);cursor:default}
 .m5-faclock{flex:0 0 auto;font-size:9px;font-weight:800;color:#FFD9A0;border-radius:999px;padding:3px 8px;
   background:rgba(255,201,110,.12);border:1px solid rgba(255,217,138,.4);white-space:nowrap}
 .m5-facs{display:flex;gap:5px;flex-wrap:wrap;margin:0 0 9px}
@@ -302,6 +302,8 @@ html.is-m .fit-worn img{max-height:40vh}
 /* 9차 — 구매 가능한 카드는 밝게 불이 들어오고, 잠긴 카드는 확실히 어둡게(잔액 부족과 구분) */
 .m5-item button:not([disabled]){background:linear-gradient(180deg,#B7E0FF,#4E9AE6);color:#04121F;
   box-shadow:0 0 0 1px rgba(170,220,255,.55),0 5px 14px -8px rgba(78,154,230,.95)}
+.m5-item button.m5-owned:disabled{background:linear-gradient(180deg,#467F77,#28544E);color:#E9FBF4;
+  box-shadow:0 0 0 1px rgba(135,208,187,.55),0 5px 14px -8px rgba(84,174,151,.95);cursor:default}
 .m5-item button:not([disabled]):hover{background:linear-gradient(180deg,#CBE9FF,#63A9EE)}
 .m5-item .m5-item-k{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
 .m5-lock{display:inline-flex;align-items:center;gap:3px;font-size:8.6px;color:#FFC9C9}

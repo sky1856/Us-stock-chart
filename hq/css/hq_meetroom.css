@@ -303,8 +303,6 @@
 .mrc-mine{position:absolute;right:7px;top:7px;z-index:2;font-size:8.4px;font-weight:900;letter-spacing:-.01em;
   color:#0A1A10;border-radius:999px;padding:3px 7px;background:linear-gradient(180deg,#BFF7D6,#4FD48C);
   border:1px solid rgba(200,255,225,.85);box-shadow:0 2px 8px rgba(0,0,0,.4)}
-.mrc-cur{position:absolute;right:7px;top:7px;z-index:2;font-size:8.6px;font-weight:800;color:#1B1204;
-  border-radius:999px;padding:3px 7px;background:linear-gradient(180deg,#FFE7B0,#F6CD7A)}
 .mrc-nm{position:absolute;left:8px;right:8px;bottom:6px;z-index:2;font-size:11px;font-weight:900;color:#fff;
   line-height:1.25;text-shadow:0 1px 6px rgba(0,0,0,.8)}
 .mrc-loc{padding:6px 9px 0;font-size:8.8px;color:#9FC2DC;line-height:1.35}
@@ -318,7 +316,7 @@
 .mrc-b{margin:7px 9px 9px;font:inherit;font-size:10px;font-weight:800;color:#08131F;cursor:pointer;
   border-radius:9px;padding:8px 6px;border:1px solid rgba(246,205,122,.8);
   background:linear-gradient(180deg,#FFE7B0,#F6CD7A);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mrc-b:hover{filter:brightness(1.05)}
+.mrc-b:not(:disabled):hover{filter:brightness(1.05)}
 .mrc-b.on{background:rgba(246,205,122,.14);color:#FFE9BE;border-color:rgba(246,205,122,.6);cursor:default}
 .mrc-b.lock{background:rgba(120,140,165,.18);color:#9FB2C6;border:1px dashed rgba(150,180,210,.42);cursor:not-allowed}
 .mrc-b.lack{background:rgba(120,140,165,.18);color:#9FB2C6;border:1px dashed rgba(150,180,210,.42);cursor:not-allowed}
@@ -865,3 +863,6 @@ button.mt-p[aria-pressed="false"]{opacity:.58;border-style:dashed}
 .mrc-b.on{box-shadow:0 0 0 1px rgba(246,205,122,.3) inset}
 .mt-start:active{filter:brightness(.92)}
 
+
+/* 회의실이 잠겨 있을 때는 기존 비서실·전략실 버튼이 해금 안내를 연다. */
+[data-meet-locked]::after{content:" 🔒";font-size:.9em}

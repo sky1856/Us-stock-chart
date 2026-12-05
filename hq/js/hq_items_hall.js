@@ -124,12 +124,12 @@
         : (pv2
           ? '✨ <b>착용 전 미리보기</b> — ' + esc(pv2.it.nm) + '을(를) 착용하면 <b>수익 ' + ck5Pct(pv2.dProfit) + ' · 친분 '
             + (pv2.dRel > 0 ? '+' : '') + pv2.dRel + (pv2.dLoyal ? ' · 충성 ' + ck5Pct(pv2.dLoyal) : '') + '</b>'
-            + (pv2.replaced ? ' (' + esc(pv2.replaced.nm) + ' 대체)' : '') + ' · 구매하면 실제 적용됩니다.'
+            + (pv2.replaced ? ' (' + esc(pv2.replaced.nm) + ' 대체)' : '') + ' · 착용 효과는 구매 후 직접 착용해야 적용됩니다.'
           : (own
             ? (worn ? '✅ 지금 착용 중 — 효과가 적용되고 있습니다. 다시 누르면 착용이 해제됩니다.'
                     : '✅ 보유 중 — <b>착용하기</b>를 누르면 효과가 바로 적용됩니다.')
             : (k === 'mall' ? '✨ <b>미리 입어보기</b>로 구매 전에 비서가 착용한 모습과 예상 버프를 미리 확인하세요 — 구매 후 착용하면 스타일 배지·버프가 적용됩니다.'
-                            : '💡 구매하면 바로 착용할 수 있습니다 · 잔액에서 차감됩니다.')));
+                            : '💡 구매하면 보유 목록에 추가됩니다. 착용은 별도이며, 구매 금액은 잔액에서 차감됩니다.')));
     }
     m.classList.add('open');
     m.setAttribute('aria-hidden', 'false');
@@ -163,20 +163,19 @@
             + ck5ThumbHTML(it, !own)
             + '<b>' + esc(it.nm) + '</b>'
             + '<div class="m5-item-k">' + (it.kind ? '<span style="font-size:8.6px;color:#8FA6C0">' + esc(it.kind) + '</span>' : '')
-            + (own ? '<span class="g5 g5-A">보유 중</span>' : '') + '</div></div>'
+            + '</div></div>'
             + '<i class="m5-nt">' + esc(it.note || '') + '</i>'
             + (it.rel ? '<i>💼 친분도 +' + it.rel + '</i>' : '')
             + (it.profit ? '<i style="color:#7BE7B0">📈 수익 +' + it.profit + '%' + (it.loyal ? ' · 충성 +' + it.loyal + '%' : '') + '</i>' : '');
-          if (own) return card + '</div>';
-          var gate = ck5ItemGate(k, it);
-          var price = adminMode() ? 0 : hqNum(it.price);
-          var lack = !adminMode() && price > bal + 1e-9;
-          var canBuy = hqCan(k === 'mall' ? 'secItem' : (k === 'ceo' ? 'ceo' : 'guest'));
-          return card + '<u>' + hqUSD(it.price) + '</u>'
-            + (gate ? '<span class="m5-lock">' + esc(gate) + '</span>' : '')
-            + '<button type="button" data-ck5buy="' + k + ':' + it.k + '"' + (gate || lack || !canBuy ? ' aria-disabled="true" disabled' : '') + '>'
-            + (!canBuy ? '🔒 회사 설립 후 해금' : (gate ? '🔒 해금 필요' : (lack ? '잔액 부족' : '구매'))) + '</button>'
-            + (k === 'mall'
+          var gate = own ? '' : ck5ItemGate(k, it);
+          var lack = !own && !adminMode() && hqNum(it.price) > bal + 1e-9;
+          var canBuy = !own && hqCan(k === 'mall' ? 'secItem' : (k === 'ceo' ? 'ceo' : 'guest'));
+          var buttonText = own ? '보유 중' : (!canBuy ? '🔒 회사 설립 후 해금' : (gate ? '🔒 해금 필요' : (lack ? '잔액 부족' : '구매')));
+          return card
+            + (own ? '' : '<u>' + hqUSD(it.price) + '</u>' + (gate ? '<span class="m5-lock">' + esc(gate) + '</span>' : ''))
+            + '<button type="button"' + (own ? ' class="m5-owned" disabled' : ' data-ck5buy="' + k + ':' + it.k + '"'
+              + (gate || lack || !canBuy ? ' aria-disabled="true" disabled' : '')) + '>' + buttonText + '</button>'
+            + (!own && k === 'mall'
                 ? '<button type="button" class="m5-try' + (CK5_TRY && CK5_TRY.id === it.k ? ' on' : '') + '" data-ck5try="' + k + ':' + it.k + '"'
                   + (ck5TryBlock(it) ? ' data-try-blocked="1"' : '') + '>✨ 미리 입어보기</button>'
                 : '')

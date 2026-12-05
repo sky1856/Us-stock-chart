@@ -87,7 +87,11 @@
     for (var i = 0; i < MEET_ROOMS.length; i++) if (meetRoomOffice(MEET_ROOMS[i]) === k) return MEET_ROOMS[i];
     return null;
   }
-  function meetRoom() { var r = meetRoomBy(meetState().grade); return (r && meetNeedOk(r)) ? r : null; }
+  function meetRoom() {
+    if (!SHOP.company && !adminMode()) return null;
+    var r = meetOwnRoom();
+    return r && meetRoomOwned(r.k) ? r : null;
+  }
   function meetOfficeGrade() {
     var g = HQ_RULES && HQ_RULES.grade && HQ_RULES.grade.office ? HQ_RULES.grade.office[SHOP.office || 'default'] : null;
     return g == null ? 1 : g;
@@ -350,30 +354,38 @@
   }
 
   /* ── 화면 그리기 ─────────────────────────────────────────────────────── */
+  function meetOtherOwned(k) {
+    return MEET_ROOMS.filter(function (r) { return r.k !== k && meetRoomOwned(r.k); });
+  }
+  function meetRoomNames(rooms) {
+    return rooms.map(function (r) { return r.nm; }).join(', ');
+  }
+  function meetPurchaseStatus(r) {
+    var adm = adminMode(), cost = adm ? 0 : hqNum(r.price);
+    var owned = meetRoomOwned(r.k), mine = meetNeedOk(r);
+    var company = !!SHOP.company || adm;
+    var others = company && mine && !owned ? meetOtherOwned(r.k) : [];
+    var balance = shopBalance();
+    var lack = !owned && company && mine && !others.length && !adm && cost > balance + 1e-9;
+    return { owned: owned, mine: mine, company: company, others: others, lack: lack, cost: cost, balance: balance,
+      ok: company && mine && !owned && !others.length && !lack };
+  }
   function meetRoomCardHTML(r) {
-    var s = meetState(), stored = meetRoomBy(s.grade), cur = meetRoom(), on = !!cur && cur.k === r.k;
-    var bal = shopBalance(), adm = adminMode();
-    var mine = meetRoomOffice(r) === meetOfficeKey();
-    var cost = on ? 0 : r.price;
-    var lockedCompany = !SHOP.company && !adm;
-    /* 🔒 사무실 1:1 — 관리자 모드여도 내 사무실과 다르면 잠근다 (#35147) */
-    var lockedOffice = !mine;
-    /* 이전 사무실에서 산 회의실 — 사무실을 옮기면 이월되지 않는다(70% 매각 → 새 사무실 회의실은 정가) */
-    var legacy = !on && !!stored && stored.k === r.k && !mine;
-    var lack = !on && !lockedCompany && !lockedOffice && !legacy && !adm && cost > bal + 1e-9;
-    var label, cls = '';
+    var st = meetPurchaseStatus(r), on = st.company && st.mine && st.owned;
+    var label, cls = '', tip = r.feat;
     if (on) { label = '사용 중'; cls = ' on'; }
-    else if (lockedCompany) { label = '🔒 회사 설립 후 해금'; cls = ' lock'; }
-    /* 🔒 사무실 전용 — 카드 폭이 좁아 긴 사무실 이름을 버튼에 다 넣으면 '…'으로 잘려
-       왜 잠겼는지가 사라진다(2026-12-01 전수 점검). 사무실 이름은 아래 tip 줄이 말한다. */
-    else if (lockedOffice) { label = '🔒 사무실 전용'; cls = ' lock'; }
-    else if (legacy) { label = '이전 회의실 · 새로 구매'; cls = ' lock'; }
-    else if (lack) { label = '잔액 부족 · ' + hqUSD(cost) + ' 필요'; cls = ' lack'; }
-    else { label = hqUSD(cost) + ' 구매'; }
-    var priceHtml = on ? '<b>사용 중</b>' : '<b>' + hqUSD(r.price) + '</b>';
-    var tip = r.feat;
-    if (legacy) tip = '사무실을 옮겨 이 회의실은 쓰지 않습니다 — 💸 매각(구매가 70% 회수)하고 지금 사무실의 회의실을 정가로 사세요 · ' + r.feat;
-    else if (lockedOffice) tip = meetOfficeNm(r) + '(으)로 이사하면 열립니다(사무실 1:1 전용) · ' + r.feat;
+    else if (st.owned) {
+      label = '보유 중'; cls = ' on';
+      tip = '매각하지 않고 해당 사무실로 돌아가면 추가 결제 없이 사용할 수 있습니다. · ' + r.feat;
+    } else if (!st.company) { label = '🔒 회사 설립 후 해금'; cls = ' lock'; }
+    else if (!st.mine) {
+      label = '🔒 사무실 전용'; cls = ' lock';
+      tip = meetOfficeNm(r) + '(으)로 이사하면 열립니다(사무실 1:1 전용) · ' + r.feat;
+    } else if (st.others.length) {
+      label = '🔒 기존 회의실 매각 필요'; cls = ' lock';
+      tip = '보유 중인 ' + meetRoomNames(st.others) + '의 카드에서 ‘매각’을 완료한 뒤 구매하세요. · ' + r.feat;
+    } else if (st.lack) { label = '잔액 부족 · ' + hqUSD(st.cost) + ' 필요'; cls = ' lack'; }
+    else { label = hqUSD(st.cost) + ' 구매'; }
     var buffs = [];
     if (r.profit) buffs.push('수익 +' + r.profit + '%');
     if (r.def) buffs.push('손실방어 +' + r.def + '%');
@@ -381,7 +393,7 @@
     return '<div class="mrc' + (on ? ' cur' : '') + '" data-mrc="' + r.k + '">'
       + '<div class="mrc-ph"><img alt="" src="' + (ASSETS[r.asset] || '') + '">'
       + '<span class="mrc-badge ' + r.k + '">' + r.k + ' · ' + esc(r.em) + '</span>'
-      + (on ? '<span class="mrc-cur">사용 중</span>' : (mine ? '<span class="mrc-mine">현재 사무실 전용</span>' : ''))
+      + (!on && st.mine ? '<span class="mrc-mine">현재 사무실 전용</span>' : '')
       + '<span class="mrc-nm">' + esc(r.nm) + '</span></div>'
       + '<div class="mrc-loc">📍 ' + esc(r.loc) + '</div>'
       + '<div class="mrc-rows">'
@@ -391,18 +403,18 @@
       + '<span>결론 카드 <b>1일 ' + r.cards + '회</b></span>'
       + '<span>자문 정밀도 <b>' + r.cap + '·' + r.src + '·' + r.cross + '</b></span>'
       + '</div>'
-      + '<div class="mrc-p">' + priceHtml + '</div>'
-      + '<button type="button" class="mrc-b' + cls + '" data-meetbuy="' + r.k + '"' + (lack ? ' disabled' : '')
+      + (st.owned ? '' : '<div class="mrc-p"><b>' + hqUSD(r.price) + '</b></div>')
+      + '<button type="button" class="mrc-b' + cls + '"' + (st.ok ? ' data-meetbuy="' + r.k + '"' : ' disabled')
       + ' title="' + escAttr(label + ' — ' + r.nm) + '">'
       + label + '</button>'
-      + (meetRoomOwned(r.k) ? '<button type="button" class="mrc-sell" data-meetsell="' + r.k + '" title="구매가 70% 현금 회수">💸 매각 ' + hqUSD(meetRoomSellValue(r.k)) + '</button>' : '')
-      + '<p class="mrc-tip' + (lockedCompany || lockedOffice || legacy ? ' warn' : '') + '">' + esc(tip) + '</p>'
+      + (st.owned ? '<button type="button" class="mrc-sell" data-meetsell="' + r.k + '" title="구매가 70% 현금 회수">💸 매각 ' + hqUSD(meetRoomSellValue(r.k)) + '</button>' : '')
+      + '<p class="mrc-tip' + (!st.owned && !st.ok ? ' warn' : '') + '">' + esc(tip) + '</p>'
       + '</div>';
   }
   function paintMeetShop() {
     var grid = document.querySelector('[data-meet-grid]');
     if (!grid) return;
-    var s = meetState(), cur = meetRoom(), mineR = meetOwnRoom(), offNm = meetOfficeNmOf(meetOfficeKey());
+    var cur = meetRoom(), mineR = meetOwnRoom(), offNm = meetOfficeNmOf(meetOfficeKey());
     /* 2026-12-01 — 지금 내 사무실의 전용 회의실이 무엇인지 머리말에서 바로 보이게 한다 */
     var capTxt = cur
       ? '현재 사무실 ' + offNm + ' → 전용 <b>' + cur.k + ' ' + esc(cur.nm) + '</b> · 소집 <b>' + meetCap() + '명</b> = min(사무실 ' + (crewCap() === Infinity ? '∞' : crewCap()) + ', 회의실 ' + cur.cap + ')'
@@ -444,6 +456,7 @@
     meetSyncFloor();
     var s = meetState(), room = meetRoom(), lock = document.getElementById('msLock');
     var on = !!room;
+    if (typeof hqSyncStaffRoomLock === 'function') hqSyncStaffRoomLock(!on);
     if (lock) lock.classList.toggle('on', !on);
     var staffNav = document.getElementById('msStaffNav');
     if (staffNav) staffNav.hidden = !on;
@@ -458,7 +471,7 @@
         if (t) t.textContent = mineR0 ? (mineR0.k + ' · ' + mineR0.nm + '을 먼저 구매해 주세요') : '내 회의실을 먼저 준비해 주세요';
         if (p) p.textContent = '현재 사무실 ' + offNm0 + '의 전용 회의실은 '
           + (mineR0 ? mineR0.k + ' · ' + mineR0.nm + ' (' + hqUSD(mineR0.price) + ')' : '—')
-          + ' 입니다. 사무실을 옮기면 그 사무실의 회의실을 새로 사야 합니다 · 내 팀원·비서·고문만 소집.';
+          + '입니다. 다른 회의실을 보유 중이라면 먼저 매각한 뒤 구매할 수 있습니다.';
         if (b) b.textContent = '🛍️ 상점에서 회의실 보기';
       }
       var bg0 = document.getElementById('msBg');
@@ -903,25 +916,19 @@
   /* ── 🔒 회의실 구매 — 사무실 1:1 전용 · 정가(차액 업그레이드 없음) ────
      2026-12-01 #35147 — 이전 사무실의 회의실은 💸 매각(70%)으로 회수하고,
      지금 사무실과 짝지어진 회의실만 정가로 산다. */
+  function meetPurchaseWarn(r, st) {
+    if (!st.company) hqToast('🔒 내 회의실은 회사 설립 후 해금됩니다', 'warn');
+    else if (st.owned) hqToast('🏢 ' + r.nm + '을(를) 이미 보유 중입니다', 'ok');
+    else if (!st.mine) hqToast('🔒 ' + r.nm + '은(는) ' + meetOfficeNm(r) + ' 사무실 전용입니다', 'warn');
+    else if (st.others.length) hqToast('🔒 ' + meetRoomNames(st.others) + ' 매각 후 구매할 수 있습니다', 'warn');
+    else if (st.lack) hqToast('잔액이 부족합니다 — ' + hqUSD(st.cost) + ' 필요 · 보유 ' + hqUSD(st.balance), 'warn');
+  }
   function meetBuy(k) {
     var r = meetRoomBy(k);
     if (!r) return;
-    var s = meetState(), cur = meetRoom();
-    if (!SHOP.company && !adminMode()) {
-      hqToast('🔒 내 회의실은 회사 설립 후 해금됩니다 — 🛍️ 상점에서 창업해 대표가 되어 주세요', 'warn');
-      return;
-    }
-    if (cur && cur.k === k) { hqToast('🏢 ' + r.nm + '을(를) 이미 사용 중입니다', 'ok'); return; }
-    if (!meetNeedOk(r)) {
-      hqToast('🔒 ' + r.nm + '은(는) ' + meetOfficeNm(r) + ' 사무실 전용입니다 — 사무실을 그 등급으로 옮긴 뒤 구매할 수 있습니다', 'warn');
-      return;
-    }
-    var cost = adminMode() ? 0 : r.price;
-    var bal = shopBalance();
-    if (!adminMode() && cost > bal + 1e-9) {
-      hqToast('잔액이 부족합니다 — ' + r.nm + ' ' + hqUSD(cost) + ' 필요 · 보유 ' + hqUSD(bal), 'warn');
-      return;
-    }
+    var st = meetPurchaseStatus(r);
+    if (!st.ok) { meetPurchaseWarn(r, st); return; }
+    var cost = st.cost, bal = st.balance;
     if (MEET_BUYING) return;
     /* 이전 사무실의 회의실은 그대로 보유(자산 70%로 계상) — 쓰지 않으면 카드의 💸 매각으로 70% 회수한다.
        (여기서 owned 를 지우면 회수 없이 자산만 사라져 회계가 틀어진다) */
@@ -930,7 +937,7 @@
       + '소집 ' + r.cap + '명 · 게스트석 ' + r.guest + '석 · 결론 카드 1일 ' + r.cards + '회<br>'
       + '실제 소집은 min(사무실 정원 ' + (crewCap() === Infinity ? '∞' : crewCap()) + ', 회의실 ' + r.cap + ')명입니다.<br>'
       + '구매 후 잔액 <b>' + hqUSD(Math.max(0, bal - cost)) + '</b>'
-      + '<br><span style="font-size:11px;opacity:.85">사무실을 옮기면 이 회의실은 쓰지 않습니다 — 💸 매각 70% 회수 후 새 사무실의 회의실을 정가로 삽니다.</span>';
+      + '<br><span style="font-size:11px;opacity:.85">사무실을 옮겨도 회의실은 보유됩니다. 다른 회의실을 사려면 기존 회의실을 먼저 매각해야 합니다 (구매가 70% 회수).</span>';
     MEET_BUYING = true;
     ckConfirm(msg, function () {
       try { meetBuyFinal(k, cost); } finally { MEET_BUYING = false; }
@@ -940,6 +947,9 @@
   function meetBuyFinal(k, cost) {
     var r = meetRoomBy(k);
     if (!r) return;
+    var st = meetPurchaseStatus(r);
+    if (!st.ok) { meetPurchaseWarn(r, st); return; }
+    if (cost !== st.cost) { hqToast('구매 조건이 바뀌었습니다 — 다시 확인해 주세요', 'warn'); return; }
     var s = meetState();
     if (cost > 0) SHOP.spent = Math.round((hqNum(SHOP.spent) + cost) * 100) / 100;
     s.grade = k;
@@ -950,7 +960,7 @@
     try { paintShop(); } catch (e) {}
     try { lbPush(true); } catch (e) {}
     paintMeetAll();
-    hqToast('🛍️ 내 회의실을 샀습니다 — ' + r.nm + ' (' + meetOfficeNm(r) + ' 사무실 전용). 내 회의실에서 팀원을 불러 회의할 수 있습니다. 하루 유효 카드는 1장입니다.', 'ok');
+    hqToast('🛍️ 내 회의실을 샀습니다 — ' + r.nm + ' (' + meetOfficeNm(r) + ' 사무실 전용). 내 회의실에서 팀원을 불러 회의할 수 있습니다. 하루 결론 카드는 ' + r.cards + '장입니다.', 'ok');
     try { meetEnter(); } catch (e) {}
   }
 
@@ -1437,7 +1447,7 @@
     if (!meetRoom() || (!SHOP.company && !adminMode())) {
       hqToast(!SHOP.company ? '🔒 회사 설립 후 내 회의실을 열 수 있습니다 — 🛍️ 상점에서 창업해 주세요'
         : '🏢 상점에서 내 회의실을 먼저 구매해 주세요', 'warn');
-      try { openRoom('shop'); } catch (e) {}
+      try { hqOpenLockShop(true, false, document.activeElement); } catch (e) {}
       return;
     }
     try { document.body.classList.add('meet-alt'); } catch (e) {}
@@ -1696,7 +1706,7 @@
             var cur = meetRoom();
             if (cur && cur.k === k) return;
             if (!meetNeedOk(r)) return;
-            var cost = r.price;
+            var cost = meetPurchaseStatus(r).cost;
             var before = meetState().grade;
             if (cost > shopBalance()) return;
             meetBuyFinal(k, cost);
@@ -2110,12 +2120,11 @@ try { paintBankSub(); } catch (e) {}
     try { if (localStorage.getItem('ckq.spoke')) document.body.classList.add('me-spoke'); } catch (e) {}
     /* ② 모바일 회의실 메뉴 — 핵심 4개 + 더보기 시트 */
     var nav = document.querySelector('.mroom');
-    var movedStore = [];
     function buildMore() {
       if (!nav || document.getElementById('mroomMorePanel')) return;
       var panel = document.createElement('div');
       panel.className = 'mroom-more-panel'; panel.id = 'mroomMorePanel';
-      var KEEP = { quest: 1, guest: 1, shop: 1 };
+      var KEEP = { quest: 1, guest: 1, shop: 1, company: 1 };
       var LABELS = { screenBtnM: '스크린', minutesBtnM: '회의록' };
       var moved = [];
       Array.prototype.slice.call(nav.children).forEach(function (b) {
@@ -2136,33 +2145,17 @@ try { paintBankSub(); } catch (e) {}
         moved.push(back);
       }
       if (!moved.length) return;
-      movedStore = moved.map(function (b) { return { el: b, parent: b.parentNode, next: b.nextSibling }; });
       moved.forEach(function (b) { b.classList.add('rm-in-more'); panel.appendChild(b); });
       var btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'rm rm-more'; btn.setAttribute('data-mroom-more', '1');
       btn.setAttribute('aria-expanded', 'false');
+      btn.setAttribute('aria-controls', panel.id);
       btn.innerHTML = '<em aria-hidden="true">⋯</em><span>더보기</span>';
       nav.appendChild(btn);
       nav.appendChild(panel);
     }
-    function unbuildMore() {
-      var panel = document.getElementById('mroomMorePanel');
-      if (!panel || !nav) return;
-      movedStore.forEach(function (m) {
-        m.el.classList.remove('rm-in-more');
-        try { if (m.next && m.next.parentNode === m.parent) m.parent.insertBefore(m.el, m.next); else m.parent.appendChild(m.el); } catch (e) { m.parent.appendChild(m.el); }
-      });
-      movedStore = [];
-      var btn = nav.querySelector('[data-mroom-more]');
-      if (btn) btn.parentNode.removeChild(btn);
-      if (panel.parentNode) panel.parentNode.removeChild(panel);
-      nav.classList.remove('more-open');
-    }
     window.__mroomBuild = buildMore;
-    window.__mroomUnbuild = unbuildMore;
-    try {
-      if (document.body.classList.contains('guest-first')) buildMore();
-    } catch (e) {}
+    try { buildMore(); } catch (e) {}
     if (nav) document.addEventListener('click', function (e) {
       var t = e.target.closest('[data-mroom-more]');
       if (t) {
@@ -2172,7 +2165,7 @@ try { paintBankSub(); } catch (e) {}
         return;
       }
       if (!nav.classList.contains('more-open')) return;
-      if (e.target.closest('#mroomMorePanel')) return;
+      if (e.target.closest('#mroomMorePanel') && !e.target.closest('#mroomMorePanel button, #mroomMorePanel a')) return;
       nav.classList.remove('more-open');
       var mb = nav.querySelector('[data-mroom-more]');
       if (mb) mb.setAttribute('aria-expanded', 'false');

@@ -1120,6 +1120,7 @@
     }
     syncOfficeScene();
     shopSave();
+    try { paintMeetStage(); } catch (e) {}
   }
   function officeBuy(k, conf) {
     var o = null;
@@ -1295,6 +1296,14 @@
   function paintCompany() {
     var nm = SHOP.company || '';
     var g = coGateOf(), cut = shopPnl() >= CO_TIER_PNL, price = g.price;
+    var guide = document.querySelector('[data-co-guide]');
+    if (guide) {
+      var guideText = '총수익 ' + hqUSD(CO_GATE_PNL) + ' 또는 총순자산 ' + hqUSD(CO_GATE_NET)
+        + ' 이상이고, 자유현금(현금에서 대출원리금을 뺀 금액)이 창업비 이상이어야 합니다. 창업비는 '
+        + hqUSD(CO_PRICE) + ', 총수익 ' + hqUSD(CO_TIER_PNL) + ' 이상이면 '
+        + hqUSD(CO_PRICE_DISCOUNT) + '입니다. 창업하면 기본 사무실이 생기며, 전용 회의실은 따로 구매합니다.';
+      if (guide.textContent !== guideText) guide.textContent = guideText;
+    }
     var sig = (nm || '_') + '|' + (g.admin ? 'A' : (g.ok ? 'Y' : 'N')) + '|' + (cut ? 1 : 0) + '|' + price + '|'
       + Math.round(g.free) + '|' + Math.round(g.pnl) + '|' + Math.round(g.net) + '|' + esc(g.miss.join('·'));
     Array.prototype.forEach.call(document.querySelectorAll('[data-company-box]'), function (el) {

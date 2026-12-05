@@ -865,7 +865,28 @@ function qstRoomReady() {
   function closeAllRooms() {
     Object.keys(HQ_ROOMS).forEach(function (k) { closeRoomEl(hqRoomEl(k)); });
   }
+  function hqStaffRoomLocked(k) {
+    return (k === 'sec' || k === 'adv') && (typeof meetRoom !== 'function' || !meetRoom());
+  }
+  function hqSyncStaffRoomLock(locked) {
+    ['sec', 'adv'].forEach(function (k) {
+      var room = hqRoomEl(k);
+      if (locked && room) closeRoomEl(room);
+      Array.prototype.forEach.call(document.querySelectorAll('[data-room-open="' + k + '"]'), function (b) {
+        if (locked) b.setAttribute('data-meet-locked', '');
+        else b.removeAttribute('data-meet-locked');
+      });
+    });
+  }
   function openRoom(k, opt) {
+    opt = opt || {};
+    if (hqStaffRoomLocked(k)) {
+      if (!opt.restore) {
+        hqToast('🔒 현재 사무실의 회의실을 먼저 구매해 주세요', 'warn');
+        hqOpenLockShop(true, !!opt.nav, opt.trigger);
+      }
+      return;
+    }
     if (k === 'admin' && !adminMode()) {      /* 👑 2026-12-01 #33534 — 이미 PIN 을 통과한 회장 기기(adm-known)는 다시 묻지 않는다 */
       var known = false;
       try { known = !!admKnownDevice(); } catch (e1) { known = false; }
@@ -904,9 +925,14 @@ function qstRoomReady() {
       var pe = hqRoomEl(x);
       if (pe && pe.classList.contains('open')) prevKey = x;
     });
-    if (opt && opt.nav) { try { HQ_ROOM_STACK.length = 0; } catch (e0) {} }
-    else if (prevKey && prevKey !== k && HQ_ROOM_STACK[HQ_ROOM_STACK.length - 1] !== prevKey) {
-      HQ_ROOM_STACK.push(prevKey);
+    if (opt.nav) { HQ_ROOM_STACK.length = 0; }
+    else if (!opt.restore && prevKey && prevKey !== k) {
+      var prev = hqRoomEl(prevKey), prevBody = prev.querySelector('.hq-body');
+      var opener = opt.trigger || document.activeElement;
+      HQ_ROOM_STACK.push({ key: prevKey, scroll: prevBody ? prevBody.scrollTop : 0,
+        focus: opener && prev.contains(opener) ? opener : null,
+        shopView: prevKey === 'shop' && SHOP_VIEW ? { big: SHOP_VIEW.big, pane: SHOP_VIEW.pane } : null,
+        shopSum: prevKey === 'shop' && SHOP_SUM ? SHOP_SUM.open : null });
     }
     HQ_HIST.switching = true;
     try {
@@ -923,8 +949,12 @@ function qstRoomReady() {
     el.setAttribute('aria-hidden', 'false');
     try {
       if (k === 'guest') { syncCustomizer(); paintBattles(); try { paintCharisma(); } catch (e) {} }
+      if (k === 'shop' && opt.restore && opt.restore.shopView) SHOP_VIEW = opt.restore.shopView;
       if (k === 'shop' || k === 'bank' || k === 'admin') paintShop();
-      if (k === 'shop') { try { shopSumInit(); } catch (e) {} }   /* 📱 상점 상단 요약 — 모바일 기본 접힘 */
+      if (k === 'shop') {
+        if (opt.restore && typeof opt.restore.shopSum === 'boolean') shopSumApply(opt.restore.shopSum);
+        else shopSumInit();
+      }
       if (k === 'bank') { try { paintBank(); paintBankSub(); } catch (e) {} }
       if (k === 'sec') { try { paintSecRoom(); } catch (e) {} }
       if (k === 'adv') { try { paintAdvRoom(); } catch (e) {} }
@@ -936,10 +966,12 @@ function qstRoomReady() {
     } catch (e) {}
     syncRoomBtns();
     var body = el.querySelector('.hq-body');
-    if (body) body.scrollTop = 0;
-    if (k === 'shop') { try { shopPinSync(); } catch (e) {} }   /* 🔒 상점을 열면 컴팩트 바는 숨김 */
     var sheet = el.querySelector('.hqsheet');
-    if (sheet) { try { sheet.focus(); } catch (e) {} }
+    var savedFocus = opt.restore && opt.restore.focus;
+    var focus = savedFocus && savedFocus.isConnected && el.contains(savedFocus) ? savedFocus : sheet;
+    if (focus) { try { focus.focus({ preventScroll: true }); } catch (e) {} }
+    if (body) body.scrollTop = opt.restore ? opt.restore.scroll : 0;
+    if (k === 'shop') { try { shopPinSync(); } catch (e) {} }
     try { hqSyncHist(); } catch (e) {}
   }
   
@@ -1366,42 +1398,75 @@ try {
     visit: 'visitModal', hall: 'hallModal' };
   HQ_ROOM_STACK = [];
   /* ── 🪜 ✕ · 배경 클릭 · ESC = '직전 부모 창으로' 복귀 (공통 처리) ──────────── */
+  function hqOpenLockShop(meeting, nav, trigger) {
+    var hasCo = !!(SHOP.company || adminMode());
+    openRoom('shop', { nav: nav, trigger: trigger });
+    var el = hqRoomEl('shop');
+    if (!el || !el.classList.contains('open')) return;
+    var toMeet = meeting && hasCo;
+    shopViewGo('company', toMeet ? 'meet' : 'office');
+    if (!toMeet) shopSumApply(true);
+    var body = el.querySelector('.hq-body');
+    if (!body) return;
+    var target = body.querySelector(toMeet ? '#meetShopSec' : '[data-company-box]');
+    if (toMeet) {
+      var mine = meetOwnRoom();
+      if (mine) Array.prototype.some.call(body.querySelectorAll('[data-mrc]'), function (card) {
+        if (card.getAttribute('data-mrc') !== mine.k) return false;
+        target = card;
+        return true;
+      });
+    }
+    if (target) {
+      var tabs = body.querySelector('#shopCat'), sub = body.querySelector('#shopSub');
+      body.scrollTop += target.getBoundingClientRect().top - body.getBoundingClientRect().top
+        - (toMeet ? ((tabs ? tabs.offsetHeight : 0) + (sub ? sub.offsetHeight : 0) + 8) : 8);
+    }
+  }
   function hqRoomCloseWithBack(el) {
     if (!el) return;
     var k = null;
     Object.keys(HQ_ROOMS).forEach(function (x) { if (hqRoomEl(x) === el) k = x; });
-    closeRoomEl(el);
     var parent = null;
     while (HQ_ROOM_STACK.length) {
       var p = HQ_ROOM_STACK.pop();
-      if (p && p !== k && HQ_ROOMS[p]) { parent = p; break; }
+      if (p && p.key !== k && HQ_ROOMS[p.key] && !hqStaffRoomLocked(p.key)) { parent = p; break; }
     }
-    if (parent) {
-      setTimeout(function () {
-        try {
-          openRoom(parent);
-          hqToast('↩︎ 직전 창으로 돌아왔습니다', 'ok');
-        } catch (e) {}
-      }, 160);
-    }
+    if (!parent) { closeRoomEl(el); return; }
+    HQ_HIST.switching = true;
+    try { closeRoomEl(el); } finally { HQ_HIST.switching = false; }
+    openRoom(parent.key, { restore: parent });
   }
-  window.__HQ_ROOM_STACK = function () { return HQ_ROOM_STACK.slice(); };
+  window.__HQ_ROOM_STACK = function () { return HQ_ROOM_STACK.map(function (p) { return p.key; }); };
   HQ_HIST = { armed: false, popping: false, switching: false };
-window.addEventListener('popstate', function () {
+  window.addEventListener('popstate', function () {
     if (!HQ_HIST.armed) return;
     HQ_HIST.armed = false;
     HQ_HIST.popping = true;
-    try { closeAllRooms(); } catch (e) {}
-    try { if (typeof closeConfirm === 'function') closeConfirm(false); } catch (e) {}
-    try { if (typeof closeVisit === 'function') closeVisit(); } catch (e) {}
-    try { if (typeof setSide === 'function') setSide(false); } catch (e) {}
-    HQ_HIST.popping = false;
+    try {
+      var confirm = document.getElementById('confirmModal'), detail = document.getElementById('vstModal');
+      if (confirm && confirm.classList.contains('open') && typeof closeConfirm === 'function') { closeConfirm(false); return; }
+      if (detail && detail.classList.contains('open') && typeof closeVisit === 'function') { closeVisit(); return; }
+      var active = null;
+      Object.keys(HQ_ROOMS).some(function (k) {
+        var el = hqRoomEl(k);
+        if (!el || !el.classList.contains('open')) return false;
+        active = el;
+        return true;
+      });
+      try { if (typeof setSide === 'function') setSide(false); } catch (e) {}
+      if (active) hqRoomCloseWithBack(active);
+    } finally {
+      HQ_HIST.popping = false;
+      hqSyncHist();
+    }
   });
 document.addEventListener('click', function (e) {
     var op = e.target.closest('[data-room-open]');
     if (op) {
       e.preventDefault();
       var opk = op.getAttribute('data-room-open');
+      if (opk === 'shop' && op.hasAttribute('data-lock-shop')) { hqOpenLockShop(true, false, op); return; }
       /* 🏢 내 회사 (#34219) — 회의실 창이 아니라 '내 사무실' 회사 화면을 연다.
          그 화면 안의 🏛️ 내 회의실 버튼이 전용 회의실로 들어간다. */
       if (opk === 'company') {
@@ -1409,12 +1474,12 @@ document.addEventListener('click', function (e) {
         try { HQ_ROOM_STACK.length = 0; } catch (e0b) {}
         var hasCo = false;
         try { hasCo = !!(SHOP.company || adminMode()); } catch (e2) {}
-        if (!hasCo) { hqToast('🔒 내 회사는 창업 후 열립니다 — 🛍️ 상점에서 회사를 설립해 주세요', 'warn'); try { openRoom('shop', { nav: true }); } catch (e3) {} return; }
+        if (!hasCo) { hqToast('🔒 내 회사는 창업 후 열립니다 — 🛍️ 상점에서 회사를 설립해 주세요', 'warn'); try { hqOpenLockShop(false, true, op); } catch (e3) {} return; }
         try { meetView('office'); } catch (e4) {}
         return;
       }
       /* 상단 메인 메뉴에서 직접 열면 스택을 비운다 — ✕ 는 곧바로 메인으로 닫힌다 */
-      openRoom(opk, { nav: !!op.closest('nav.mroom, nav.roommenu, .sidenav') });
+      openRoom(opk, { nav: !!op.closest('nav.mroom, nav.roommenu, .sidenav'), trigger: op });
       return;
     }
     var cl = e.target.closest('[data-room-close]');
@@ -1462,6 +1527,9 @@ document.addEventListener('keydown', function (e) {
       var el = hqRoomEl(k);
       if (el && el.classList.contains('open')) any = el;
     });
+    var confirm = document.getElementById('confirmModal'), detail = document.getElementById('vstModal');
+    if (confirm && confirm.classList.contains('open') && typeof closeConfirm === 'function') { closeConfirm(false); return; }
+    if (detail && detail.classList.contains('open') && typeof closeVisit === 'function') { closeVisit(); return; }
     if (any) { try { e.stopPropagation(); } catch (err) {} hqRoomCloseWithBack(any); }
   });
 document.addEventListener('click', function (e) {
