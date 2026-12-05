@@ -10,6 +10,14 @@ nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;bord
 #ckq-invest-board::backdrop{background:rgba(2,9,18,.68)}
 #ckq-invest-board .ib-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
 #ckq-invest-board h2{margin:0;font-size:1.15rem}
+.ib-actions{display:flex;flex-wrap:wrap;gap:6px}
+#ibStrategy{background:#142a3e;border:1px solid #456c87;border-radius:12px;padding:12px;margin:12px 0}
+#ibStrategy h3,#ibStrategy h4{margin:0 0 5px}#ibStrategy p{margin:6px 0;overflow-wrap:anywhere}
+#ibStrategy label{display:block;font-weight:700}#ibStrategy input{max-width:100%;margin:4px 0 2px;font:inherit}
+#ibStrategy .sg-compare{border-top:1px solid #456c87;margin-top:12px;padding-top:8px}
+#ibStrategy summary{cursor:pointer;font-weight:700}#ibStrategy .sg-confirm{font-weight:400;margin-top:8px}
+#ibStrategy article{margin-top:10px;padding:9px;border:1px solid #365570;border-radius:8px}
+html[data-theme=light] #ibStrategy{background:#edf5ff}
 #ckq-invest-board button{min-height:44px;border:1px solid #5784a4;border-radius:9px;background:#1d3955;color:inherit;padding:0 12px;font:inherit;cursor:pointer}
 #ckq-invest-board [data-ib-list]{padding:0;margin-top:10px;list-style:none}
 #ckq-invest-board li{display:grid;grid-template-columns:1fr minmax(0,1fr) minmax(0,1fr);column-gap:10px;row-gap:4px;border-top:1px solid #365570;padding:9px 0}
@@ -33,9 +41,27 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
 <main><nav aria-label="돌아가기"><a href="./">차트 검색기</a><a href="./hq/">가상사옥</a></nav>
 <button type="button" id="ckq-invest-data" hidden>가상투자 기록</button>
 <dialog id="ckq-invest-board" open aria-labelledby="ckq-invest-title" data-api="https://ysetufmhcimqtpwvewmw.supabase.co" data-key="sb_publishable_eQ0nKLJQIjJ2ZKNukvex3A_uMWUDADA">
-  <div class="ib-head"><h2 id="ckq-invest-title">회의실 가상투자 기록</h2><button type="button" data-ib-refresh>새로고침</button><button type="button" data-ib-close hidden>닫기</button></div>
+  <div class="ib-head"><h2 id="ckq-invest-title">회의실 가상투자 기록</h2><div class="ib-actions"><button type="button" data-ib-refresh>새로고침</button><button type="button" data-ib-strategy-open aria-expanded="false" aria-controls="ibStrategy">전략 생성기</button></div><button type="button" data-ib-close hidden>닫기</button></div>
   <p>AI팀원이 실제 시장 데이터와 실전 투자 전략을 바탕으로 진행한 <strong>가상투자 기록</strong>입니다.</p>
   <p><strong>실제 주문이나 실계좌 수익 기록은 아닙니다.</strong> 게임 보상은 포함하지 않아요.</p>
+  <section id="ibStrategy" aria-labelledby="ibStrategyTitle" hidden>
+    <h3 id="ibStrategyTitle">대회별 전략 후보 만들기</h3>
+    <p>한 대회의 체결기록 CSV를 올리면 앞 기간에서 후보 하나를 고르고, 뒤 기간에서 다시 확인합니다. 파일은 이 브라우저에서만 처리합니다.</p>
+    <p>공개 게시판의 체결 목록만으로는 전략 기준과 수수료 후 수익률을 확인할 수 없어, 현재는 CSV를 사용합니다. 결과는 별도 시뮬에서 다시 검증할 후보이며 투자 권유가 아닙니다.</p>
+    <label for="ibStrategyCsv">대회별 체결기록 CSV</label>
+    <input type="file" id="ibStrategyCsv" accept=".csv,text/csv">
+    <p data-sg-status role="status">체결기록 CSV를 선택하세요.</p>
+    <div data-sg-result></div>
+    <button type="button" data-sg-export hidden>후보 카드 내려받기</button>
+    <details class="sg-compare">
+      <summary>대회 후보 비교 · 최종판 후보 찾기</summary>
+      <p>대회마다 저장한 후보 카드를 선택하세요. 평균 실현수익률은 같은 검증 기간·조건에서만 순위를 매깁니다.</p>
+      <label for="ibStrategyCards">후보 카드 JSON 여러 개 선택</label>
+      <input type="file" id="ibStrategyCards" data-sg-compare-input accept=".json,application/json" multiple>
+      <label class="sg-confirm"><input type="checkbox" data-sg-same-conditions> 종목 범위·거래비용 등 검증 조건이 같아요</label>
+      <div data-sg-compare-result role="status"></div>
+    </details>
+  </section>
   <p data-ib-status role="status">확인된 체결을 불러오는 중…</p><ol data-ib-list aria-label="회의실 가상투자 체결"></ol>
 </dialog></main>
 <script>(function () {
@@ -84,4 +110,4 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
   board.addEventListener('close',()=>{if(job)job.abort();open.focus();});
 })();
 
-document.getElementById('ckq-invest-data').click();</script></body></html>
+document.getElementById('ckq-invest-data').click();</script><script src="scripts/board-strategy-generator.js?v=20261205contest1"></script></body></html>
