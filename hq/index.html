@@ -245,8 +245,6 @@
       <button class="rm" type="button" data-room-open="guest" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🛏️</em><span>게스트룸</span></button>
       <button class="rm" type="button" data-room-open="shop" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🛍️</em><span>상점</span></button>
       <button class="rm" type="button" data-room-open="company" aria-haspopup="dialog" aria-expanded="false" aria-label="🏢 내 회사 — 내 사무실 · 내 회의실"><em aria-hidden="true">🏢</em><span>내 회사</span></button>
-      <button class="rm" type="button" data-room-open="sec" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">💼</em><span>비서실</span></button>
-      <button class="rm" type="button" data-room-open="adv" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🎯</em><span>전략실</span></button>
       <button class="rm" type="button" data-room-open="bank" aria-haspopup="dialog" aria-expanded="false"><em aria-hidden="true">🏦</em><span>은행</span></button>
       <button class="rm" type="button" data-room-open="motors" aria-haspopup="dialog" aria-expanded="false" aria-label="🏎️ 모터스 — 전시장 · 내 차고"><em aria-hidden="true">🏎️</em><span>모터스</span></button>
       <button class="rm ck6-nav-visit" type="button" data-room-open="visit" aria-haspopup="dialog" aria-expanded="false" aria-label="🏢 회사 방문 — 다른 회사 구경 · 지분 투자 · M&A"><em aria-hidden="true">🏢</em><span>회사방문</span></button>
@@ -296,8 +294,6 @@
           <button class="rm" type="button" data-room-open="motors" aria-expanded="false" aria-haspopup="dialog" title="🏎️ 모터스 — 전시장 · 차량 8종 · 오토론 · 보험 · 내 차고"><em aria-hidden="true">🏎️</em><span>모터스</span></button>
           <button class="rm" type="button" data-room-open="bank" aria-expanded="false" aria-haspopup="dialog" title="🏦 은행 — 예금 · 대출 · 파산"><em aria-hidden="true">🏦</em><span>은행</span></button>
           <button class="rm ck6-nav-visit" type="button" data-room-open="visit" aria-expanded="false" aria-haspopup="dialog" title="🏢 회사방문 — 다른 회사 구경 · 지분 투자(배당) · 51% M&A"><em aria-hidden="true">🏢</em><span>회사방문</span></button>
-          <button class="rm" type="button" data-room-open="sec" aria-expanded="false" aria-haspopup="dialog" title="💼 비서실 — 전담 비서 1:1 · 4대 업그레이드"><em aria-hidden="true">💼</em><span>비서실</span></button>
-          <button class="rm" type="button" data-room-open="adv" aria-expanded="false" aria-haspopup="dialog" title="🎯 전략실 — 전략 고문 자문 · 인사 제의"><em aria-hidden="true">🎯</em><span>전략실</span></button>
           <div class="theme-dd" id="themeDdD">
             <button class="rm theme-dd-btn" type="button" data-theme-dd="d" aria-haspopup="true" aria-expanded="false" aria-label="🏛️ 대회의실 테마 — 1~8번"><em aria-hidden="true">🏛️</em><span>테마</span></button>
             <div class="theme-dd-pop" id="roomThemePickD" role="group" aria-label="대회의실 테마 (회장 전용)"></div>
@@ -379,7 +375,13 @@
       <button type="button" data-hqview="office">🏢 내 사무실</button>
       <button type="button" data-hqview="meet" class="on">🏢 내 회의실</button>
     </div>
+    <div class="ms-room-actions">
     <button type="button" class="ms-open" data-room-open="meet">📋 회의 열기</button>
+      <div class="ms-staff-nav" id="msStaffNav" role="group" aria-label="내 회의실 바로가기" hidden>
+        <button type="button" class="ms-open" data-room-open="sec" aria-haspopup="dialog" aria-expanded="false">💼 비서실</button>
+        <button type="button" class="ms-open" data-room-open="adv" aria-haspopup="dialog" aria-expanded="false">🎯 전략실</button>
+      </div>
+    </div>
     <!-- 2026-12-05 회장님 지시(IMG_3393) — 우상단 동그란 ✕ 닫기 버튼은 뺐다.
          화면 전환 탭(🏛️ 본사 · 🏢 내 사무실 · 🏢 내 회의실, 모바일은 하단 메뉴)으로 나간다. -->
   </div>
@@ -1251,7 +1253,7 @@
 <script src="js/hq_quest_ui.js?v=20261202w"></script>
 <script src="js/hq_gameroom_motors.js?v=20261205fit1"></script>
 <script src="js/hq_items_hall.js?v=20261205c"></script>
-<script src="js/hq_meetroom.js?v=20261205staffnav"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261205c"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_meetroom.js?v=20261205meetingstaff"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261205c"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">
@@ -1634,7 +1636,7 @@
 
 <link rel="stylesheet" href="css/hq_motors.css?v=20261205c">
 
-<link rel="stylesheet" href="css/hq_meetroom.css?v=20261205c">
+<link rel="stylesheet" href="css/hq_meetroom.css?v=20261205meetingstaff">
 
 <link rel="stylesheet" href="css/hq_mail.css?v=20261201">
 

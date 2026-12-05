@@ -392,6 +392,12 @@ body.meet-alt .scene{background:#050B14}
 .ms-switch button.on{color:#08131F;background:linear-gradient(180deg,#FFE7B0,#F6CD7A)}
 .ms-open{font:inherit;font-size:9px;font-weight:800;color:#08131F;border-radius:999px;padding:6px 10px;cursor:pointer;
   border:1px solid rgba(246,205,122,.8);background:linear-gradient(180deg,#FFE7B0,#F6CD7A);white-space:nowrap}
+.ms-room-actions,.ms-staff-nav{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto}
+.ms-staff-nav .ms-open:focus-visible{outline:2px solid #FFF0C8;outline-offset:2px}
+@media (max-width:760px){
+  .meet-stage .ms-top{flex-wrap:wrap}
+  .ms-room-actions{margin-left:auto}
+}
 /* ✕ — 내 회의실을 닫고 직전 화면(내 회사)으로 돌아간다 (2026-12-01 #34518) */
 .ms-x{font:inherit;font-size:11px;font-weight:900;line-height:1;color:#FFE9BE;cursor:pointer;
   width:26px;height:26px;flex:0 0 26px;display:inline-grid;place-items:center;border-radius:50%;

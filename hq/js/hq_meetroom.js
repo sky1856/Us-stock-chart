@@ -445,6 +445,8 @@
     var s = meetState(), room = meetRoom(), lock = document.getElementById('msLock');
     var on = !!room;
     if (lock) lock.classList.toggle('on', !on);
+    var staffNav = document.getElementById('msStaffNav');
+    if (staffNav) staffNav.hidden = !on;
     if (!on) {
       var t = document.getElementById('msLockT'), p = document.getElementById('msLockS'), b = document.getElementById('msLockB');
       if (!SHOP.company && !adminMode()) {
@@ -2113,7 +2115,7 @@ try { paintBankSub(); } catch (e) {}
       if (!nav || document.getElementById('mroomMorePanel')) return;
       var panel = document.createElement('div');
       panel.className = 'mroom-more-panel'; panel.id = 'mroomMorePanel';
-      var KEEP = { quest: 1, guest: 1, shop: 1, sec: 1, adv: 1 };
+      var KEEP = { quest: 1, guest: 1, shop: 1 };
       var LABELS = { screenBtnM: '스크린', minutesBtnM: '회의록' };
       var moved = [];
       Array.prototype.slice.call(nav.children).forEach(function (b) {
