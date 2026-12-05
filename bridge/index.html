@@ -251,6 +251,9 @@
   .fbtn.on em{color:#F6CD7A}
   .fbtn:focus-visible{outline:2px solid rgba(99,200,255,.7);outline-offset:2px}
   .fbtn.sm{font-size:11.5px;padding:5px 10px;min-height:31px;border-radius:9px;font-weight:800}
+  .fbtn.fc-reset{margin-left:auto;color:#FFD9DF;background:rgba(255,59,92,.08);border-color:rgba(255,59,92,.3)}
+  .fbtn.fc-reset:hover{background:rgba(255,59,92,.16);border-color:rgba(255,59,92,.46);color:#FFE4E8}
+  @media (max-width:420px){ .fbtn.fc-reset{margin-left:0} }
   .frow{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
   .frow .f-k{font-size:10.5px;font-weight:800;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;flex:0 0 auto}
 
@@ -273,7 +276,7 @@
   .fitcard:hover{border-color:rgba(99,200,255,.36);transform:translateY(-1px)}
   .fitcard:focus-visible{outline:2px solid rgba(99,200,255,.75);outline-offset:2px}
   .fitcard[aria-pressed="true"]{border-color:rgba(246,205,122,.72);box-shadow:0 0 0 1px rgba(246,205,122,.4),0 18px 34px -26px #000;background:linear-gradient(180deg,rgba(246,205,122,.13),rgba(246,205,122,.03))}
-  .fc-pair{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:rgba(146,190,255,.08);aspect-ratio:2/1.06;overflow:hidden}
+  .fc-pair{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:1px;background:rgba(146,190,255,.08);aspect-ratio:2/1.06;overflow:hidden}
   .fc-pair img{width:100%;height:100%;object-fit:cover;object-position:50% 20%;display:block;background:#0a1422}
   .fc-pair img.it{object-fit:contain;object-position:50% 50%;padding:6px;background:radial-gradient(circle at 50% 45%,rgba(246,205,122,.1),rgba(6,13,22,.9))}
   .fc-pair img.bad{opacity:0}
@@ -287,6 +290,17 @@
   .fc-nm{display:block;font-size:12.5px;font-weight:800;color:var(--ink);padding:8px 9px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}
   .fc-item{display:block;font-size:11px;font-weight:700;color:var(--muted);padding:1px 9px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .fitcard[aria-pressed="true"] .fc-item{color:#FFE7B6}
+
+  /* v2.1 · 작업 상태 (복사됨) 표시 */
+  .fitcell{display:flex;flex-direction:column;gap:5px;min-width:0}
+  .fitcell>.fitcard{flex:1 1 auto;width:100%}
+  .fitcard.cp{opacity:.8}
+  .fitcard.cp[aria-pressed="true"]{opacity:1}
+  .fc-copied{position:absolute;left:6px;bottom:6px;font-size:9.5px;font-weight:800;letter-spacing:.03em;padding:2px 6px;border-radius:6px;background:rgba(6,18,14,.86);border:1px solid rgba(123,231,176,.45);color:#B9F5D6;backdrop-filter:blur(4px);white-space:nowrap}
+  .fc-unmark{appearance:none;-webkit-appearance:none;border:1px solid rgba(255,59,92,.3);background:rgba(255,59,92,.09);color:#FFD9DF;font-family:inherit;font-size:10.5px;font-weight:800;border-radius:8px;padding:5px 6px;min-height:28px;cursor:pointer;transition:.15s;line-height:1.2}
+  .fc-unmark:hover{background:rgba(255,59,92,.18);border-color:rgba(255,59,92,.46)}
+  .fc-unmark:focus-visible{outline:2px solid rgba(255,59,92,.6);outline-offset:2px}
+  .fit-empty{grid-column:1/-1;margin:4px 2px;font-size:12.5px;color:var(--muted);line-height:1.6}
 
   .fit-more{width:100%;margin-top:11px;min-height:46px;font-size:13.5px}
 
@@ -422,7 +436,7 @@
     </button>
     <button class="mode-tab" type="button" role="tab" id="tabFit" aria-selected="false" aria-controls="panel-fit" data-mode="fit">
       <span class="m-ico" aria-hidden="true">👗</span>
-      <span class="m-txt"><b>비서 착용샷 작업팩</b><small>미제작 <span id="fitTabCount">–</span>건 · 원클릭</small></span>
+      <span class="m-txt"><b>비서 착용샷 작업팩</b><small>미작업 <span id="fitTabCount">–</span>건 · 원클릭</small></span>
     </button>
   </nav>
 
@@ -555,9 +569,17 @@
     <div class="card s2 fit-head">
       <div class="fit-sum">
         <h2>👗 비서 착용샷 작업팩<small>아직 만들지 않은 비서 × 의상 조합만 모았습니다</small></h2>
-        <div class="fit-count"><b id="fitRemain">–</b><span>남은 미제작</span></div>
+        <div class="fit-count"><b id="fitRemain">–</b><span>남은 미작업</span></div>
       </div>
-      <p class="fit-lead">조합을 고르면 <b>비서 원본 전신 + 의상 원본</b>이 나란히 뜨고, 위 두 이미지 주소와 생성 지시가 한 번에 복사됩니다. ChatGPT에서 만든 사진을 피클(초코) 채팅에 올리면 끊기지 않고 바로 등록됩니다.</p>
+      <p class="fit-lead">조합을 고르면 <b>비서 원본 전신 + 의상 원본</b>이 나란히 뜨고, 위 두 이미지 주소와 생성 지시가 한 번에 복사됩니다. ChatGPT에서 만든 사진을 피클(초코) 채팅에 올리면 끊기지 않고 바로 등록됩니다. <b>복사한 조합은 기본 목록에서 빠지니</b> 같은 조합을 두 번 만들 일이 없습니다.</p>
+
+      <div class="fgrades" id="statusRow" role="group" aria-label="작업 상태 필터">
+        <span class="f-k">상태</span>
+        <button class="fbtn on" type="button" data-status="todo">미작업만 <em>–</em></button>
+        <button class="fbtn" type="button" data-status="all">전체 <em>–</em></button>
+        <button class="fbtn" type="button" data-status="copied">📋 복사됨(작업 중) <em>–</em></button>
+        <button class="fbtn sm fc-reset" type="button" id="fitResetCopied" hidden>↺ 작업 중 전체 해제</button>
+      </div>
 
       <div class="fgrades" id="gradeRow" role="group" aria-label="등급 필터"></div>
       <div class="frow" id="slotRow" role="group" aria-label="종류 필터">
@@ -565,6 +587,12 @@
         <button class="fbtn sm on" type="button" data-slot="ALL">전체</button>
         <button class="fbtn sm" type="button" data-slot="fit">의상</button>
         <button class="fbtn sm" type="button" data-slot="acc">액세서리</button>
+      </div>
+      <div class="frow" id="genderRow" role="group" aria-label="성별 필터">
+        <span class="f-k">성별</span>
+        <button class="fbtn sm on" type="button" data-gender="ALL">전체 <em>–</em></button>
+        <button class="fbtn sm" type="button" data-gender="F">여 <em>–</em></button>
+        <button class="fbtn sm" type="button" data-gender="M">남 <em>–</em></button>
       </div>
 
       <div class="ftools">
@@ -630,7 +658,7 @@
     <div class="fl">
       <a href="../index.html">초코퀀트 분석기</a>
       <a href="../hq/">가상사옥</a>
-      <span>v2.0 · 2026-12-05</span>
+      <span>v2.1 · 2026-12-05</span>
     </div>
   </footer>
 </div>
@@ -1012,16 +1040,20 @@
   var $ = function(s){ return document.querySelector(s); };
   var KEY_MODE = "chokoGptBridge.mode.v2";
   var KEY_SEL  = "chokoGptBridge.fitSel.v1";
+  var KEY_COPIED = "ckq_bridge_copied_v1";
   var MAX_SEL  = 12;
   var PAGE     = 60;
 
-  var S = { data:null, grade:"ALL", slot:"ALL", q:"", sel:[], shown:PAGE, map:{}, loading:false, err:"", mode:"general" };
+  var S = { data:null, grade:"ALL", slot:"ALL", gender:"ALL", status:"todo", q:"", sel:[], copied:{}, shown:PAGE, map:{}, loading:false, err:"", mode:"general" };
   var els = {
     tabs: [].slice.call(document.querySelectorAll(".mode-tab")),
     tabCount: $("#fitTabCount"),
     remain: $("#fitRemain"),
+    statusRow: $("#statusRow"),
+    resetCopied: $("#fitResetCopied"),
     gradeRow: $("#gradeRow"),
     slotRow: $("#slotRow"),
+    genderRow: $("#genderRow"),
     search: $("#fitSearch"),
     clear: $("#fitClear"),
     state: $("#fitState"),
@@ -1055,6 +1087,16 @@
     m.className = "t-msg";
     m.textContent = msg;
     el.appendChild(m);
+    if(opt.label && typeof opt.fn === "function"){
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "t-act";
+      b.textContent = opt.label;
+      b.addEventListener("click", function(){
+        try{ opt.fn(); } finally { if(el.parentNode) el.parentNode.removeChild(el); }
+      });
+      el.appendChild(b);
+    }
     els.host.appendChild(el);
     setTimeout(function(){ if(el.parentNode) el.parentNode.removeChild(el); }, opt.ms || 3400);
   }
@@ -1087,6 +1129,34 @@
       toast(ok ? okMsg : failMsg, ok ? {gold:true} : {ms:5200});
       return ok;
     });
+  }
+
+  /* ── 작업 상태(복사됨) 저장 ───────────────────────
+     ckq_bridge_copied_v1 = { "sec__item": 복사시각(ms) } */
+  function pad2(n){ return (n < 10 ? "0" : "") + n; }
+  function cpStamp(key){
+    var t = S.copied[key];
+    if(!t) return "";
+    var d = new Date(t);
+    if(isNaN(d.getTime())) return "";
+    return pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+  function loadCopied(){
+    var o = {};
+    try{ o = JSON.parse(localStorage.getItem(KEY_COPIED) || "{}") || {}; }catch(e){ o = {}; }
+    if(!o || typeof o !== "object" || Array.isArray(o)) o = {};
+    S.copied = o;
+  }
+  function saveCopied(){
+    try{ localStorage.setItem(KEY_COPIED, JSON.stringify(S.copied)); }catch(e){}
+  }
+  /* 이미 등록되어 fit_queue.json 에서 빠진 키는 자동 정리 */
+  function pruneCopied(){
+    var changed = false;
+    Object.keys(S.copied).forEach(function(k){
+      if(!S.map[k]){ delete S.copied[k]; changed = true; }
+    });
+    if(changed) saveCopied();
   }
 
   /* ── 모드 탭 ──────────────────────────────────── */
@@ -1130,9 +1200,7 @@
       S.data.queue.forEach(function(q){ S.map[q.key] = q; });
       S.sel = S.sel.filter(function(k){ return !!S.map[k]; });
       S.loading = false;
-      var n = S.data.queue.length;
-      els.remain.textContent = n.toLocaleString();
-      els.tabCount.textContent = n.toLocaleString();
+      pruneCopied();
       buildGrades();
       render();
       renderPreview();
@@ -1146,16 +1214,27 @@
     });
   }
 
-  function filtered(){
-    if(!S.data) return [];
-    var q = S.q.trim().toLowerCase();
-    return S.data.queue.filter(function(x){
-      if(S.grade !== "ALL" && x.grade !== S.grade) return false;
+  /* 한 항목이 현재 필터를 통과하는가 — skip 에 넣은 축은 빼고 본다(칼 건수 계산용) */
+  function pass(x, skip){
+    if(skip !== "status"){
+      if(S.status === "todo" && S.copied[x.key]) return false;
+      if(S.status === "copied" && !S.copied[x.key]) return false;
+    }
+    if(skip !== "grade" && S.grade !== "ALL" && x.grade !== S.grade) return false;
+    if(skip !== "slot"){
       if(S.slot === "fit" && x.item_slot !== "fit") return false;
       if(S.slot === "acc" && x.item_slot === "fit") return false;
-      if(q && (String(x.sec_name) + " " + String(x.item_name) + " " + String(x.key)).toLowerCase().indexOf(q) < 0) return false;
-      return true;
-    });
+    }
+    if(skip !== "gender" && S.gender !== "ALL" && x.gender !== S.gender) return false;
+    if(skip !== "q" && S.q.trim()){
+      var q = S.q.trim().toLowerCase();
+      if((String(x.sec_name) + " " + String(x.item_name) + " " + String(x.key)).toLowerCase().indexOf(q) < 0) return false;
+    }
+    return true;
+  }
+  function filtered(){
+    if(!S.data) return [];
+    return S.data.queue.filter(function(x){ return pass(x, ""); });
   }
 
   /* ── 등급 칩 ─────────────────────────────────── */
@@ -1170,22 +1249,42 @@
     els.gradeRow.innerHTML = html;
   }
   function syncChips(){
-    var base = (S.data ? S.data.queue : []).filter(function(x){
-      if(S.slot === "fit" && x.item_slot !== "fit") return false;
-      if(S.slot === "acc" && x.item_slot === "fit") return false;
-      return true;
+    var list = (S.data ? S.data.queue : []);
+    var gc = {ALL:0}, gdc = {ALL:0}, stc = {todo:0, all:0, copied:0};
+    var remain = 0, cpAll = 0;
+    list.forEach(function(x){
+      if(pass(x, "grade")){ gc.ALL++; gc[x.grade] = (gc[x.grade] || 0) + 1; }
+      if(pass(x, "gender")){ gdc.ALL++; gdc[x.gender] = (gdc[x.gender] || 0) + 1; }
+      if(pass(x, "status")){
+        stc.all++;
+        if(S.copied[x.key]) stc.copied++; else stc.todo++;
+      }
+      if(S.copied[x.key]) cpAll++; else remain++;
     });
-    var counts = {ALL: base.length};
-    base.forEach(function(x){ counts[x.grade] = (counts[x.grade] || 0) + 1; });
     [].forEach.call(els.gradeRow.querySelectorAll("[data-grade]"), function(b){
       var g = b.getAttribute("data-grade");
       var em = b.querySelector("em");
-      if(em) em.textContent = (counts[g] || 0).toLocaleString();
+      if(em) em.textContent = (gc[g] || 0).toLocaleString();
       b.classList.toggle("on", g === S.grade);
     });
     [].forEach.call(els.slotRow.querySelectorAll("[data-slot]"), function(b){
       b.classList.toggle("on", b.getAttribute("data-slot") === S.slot);
     });
+    [].forEach.call(els.genderRow.querySelectorAll("[data-gender]"), function(b){
+      var g = b.getAttribute("data-gender");
+      var em = b.querySelector("em");
+      if(em) em.textContent = (gdc[g] || 0).toLocaleString();
+      b.classList.toggle("on", g === S.gender);
+    });
+    [].forEach.call(els.statusRow.querySelectorAll("[data-status]"), function(b){
+      var k = b.getAttribute("data-status");
+      var em = b.querySelector("em");
+      if(em) em.textContent = (k === "todo" ? stc.todo : (k === "copied" ? stc.copied : stc.all)).toLocaleString();
+      b.classList.toggle("on", k === S.status);
+    });
+    els.remain.textContent = remain.toLocaleString();
+    els.tabCount.textContent = remain.toLocaleString();
+    if(els.resetCopied) els.resetCopied.hidden = cpAll === 0;
   }
 
   /* ── 목록 ─────────────────────────────────────── */
@@ -1198,16 +1297,32 @@
 
   function cardHTML(x){
     var on = S.sel.indexOf(x.key) >= 0;
-    return '<button class="fitcard" type="button" data-key="' + esc(x.key) + '" aria-pressed="' + (on ? "true" : "false") + '" title="' + esc(x.sec_name + " × " + x.item_name) + '">'
+    var cp = !!S.copied[x.key];
+    var tip = x.sec_name + " × " + x.item_name + (cp ? " · 복사 " + cpStamp(x.key) + " (작업 중)" : "");
+    var html = '<button class="fitcard' + (cp ? " cp" : "") + '" type="button" data-key="' + esc(x.key) + '" aria-pressed="' + (on ? "true" : "false") + '" title="' + esc(tip) + '">'
       + '<span class="fc-badge g-' + esc(x.grade) + '">' + esc(x.grade) + '</span>'
       + '<span class="fc-pick" aria-hidden="true"></span>'
       + '<span class="fc-pair">'
       +   '<img src="' + esc(x.sec_face_url) + '" alt="' + esc(x.sec_name) + ' 전신" loading="lazy" decoding="async" onerror="this.classList.add(\'bad\')">'
       +   '<img class="it" src="' + esc(x.item_thumb_url) + '" alt="' + esc(x.item_name) + '" loading="lazy" decoding="async" onerror="this.classList.add(\'bad\')">'
+      +   (cp ? '<span class="fc-copied">📋 복사됨</span>' : '')
       + '</span>'
       + '<span class="fc-nm">' + esc(x.sec_name) + '</span>'
       + '<span class="fc-item">' + esc(x.item_name) + '</span>'
       + '</button>';
+    if(cp && S.status === "copied"){
+      html += '<button class="fc-unmark" type="button" data-unmark="' + esc(x.key) + '">↺ 작업 중 해제</button>';
+    }
+    return '<div class="fitcell">' + html + '</div>';
+  }
+
+  function emptyHTML(){
+    var msg = S.status === "copied"
+      ? "복사됨으로 표시한 조합이 아직 없어요. ‘프롬프트 복사’나 ‘ChatGPT 열기’를 하면 이 목록으로 옴겨집니다."
+      : (S.status === "todo"
+        ? "미작업 조합이 없어요 — 모두 작업 중이거나 조건에 맞는 게 없습니다. ‘전체’나 ‘📋 복사됨’에서 확인하세요."
+        : "조건에 맞는 조합이 없어요. 필터나 검색어를 바꿔 보세요.");
+    return '<p class="fit-empty">' + esc(msg) + '</p>';
   }
 
   function render(){
@@ -1215,15 +1330,18 @@
     var list = filtered();
     syncChips();
     var slice = list.slice(0, S.shown);
-    els.grid.innerHTML = slice.map(cardHTML).join("");
+    els.grid.innerHTML = slice.length ? slice.map(cardHTML).join("") : emptyHTML();
     els.more.hidden = list.length <= S.shown;
     if(!els.more.hidden) els.more.textContent = "더 보기 (" + (list.length - S.shown).toLocaleString() + "건 남음)";
     var grades = {};
     list.forEach(function(x){ grades[x.grade] = (grades[x.grade] || 0) + 1; });
     var cond = [];
+    if(S.status === "todo") cond.push("미작업만");
+    else if(S.status === "copied") cond.push("📋 복사됨(작업 중)");
     if(S.grade !== "ALL") cond.push(S.grade + "급");
     if(S.slot === "fit") cond.push("의상");
     if(S.slot === "acc") cond.push("액세서리");
+    if(S.gender !== "ALL") cond.push("성별 " + genderTxt(S.gender));
     if(S.q.trim()) cond.push("‘" + S.q.trim() + "’ 검색");
     els.state.className = "fstate";
     els.state.innerHTML = (cond.length ? cond.join(" · ") + " — " : "") + "<b>" + list.length.toLocaleString() + "건</b>"
@@ -1245,6 +1363,20 @@
     S.shown = PAGE;
     render();
   });
+  els.genderRow.addEventListener("click", function(ev){
+    var b = ev.target.closest("[data-gender]");
+    if(!b) return;
+    S.gender = b.getAttribute("data-gender");
+    S.shown = PAGE;
+    render();
+  });
+  els.statusRow.addEventListener("click", function(ev){
+    var b = ev.target.closest("[data-status]");
+    if(!b) return;
+    S.status = b.getAttribute("data-status");
+    S.shown = PAGE;
+    render();
+  });
   var sTimer = null;
   els.search.addEventListener("input", function(){
     if(sTimer) clearTimeout(sTimer);
@@ -1259,6 +1391,8 @@
     render();
   });
   els.grid.addEventListener("click", function(ev){
+    var un = ev.target.closest("[data-unmark]");
+    if(un){ unmarkOne(un.getAttribute("data-unmark")); return; }
     var c = ev.target.closest(".fitcard");
     if(!c) return;
     toggle(c.getAttribute("data-key"));
@@ -1375,20 +1509,70 @@
     return false;
   }
 
+  /* ── 복사 = 작업 시작 → 상태 기록 후 미작업 목록에서 뺀다 ── */
+  function markCopied(keys){
+    var now = Date.now();
+    (keys || []).forEach(function(k){ S.copied[k] = now; });
+    saveCopied();
+  }
+  function afterCopied(keys){
+    markCopied(keys);
+    S.sel = [];
+    try{ localStorage.setItem(KEY_SEL, "[]"); }catch(e){}
+    document.body.classList.remove("fit-on");
+    render();
+    renderPreview();
+    syncDock();
+  }
+  function unmarkOne(key){
+    if(!key || !S.copied[key]) return;
+    delete S.copied[key];
+    saveCopied();
+    render();
+    syncDock();
+    toast("‘작업 중’을 해제했어요 — 미작업 목록에 다시 나타납니다");
+  }
+  function unmarkAll(){
+    var n = Object.keys(S.copied).length;
+    if(!n){ toast("작업 중으로 표시된 조합이 없어요"); return; }
+    S.copied = {};
+    saveCopied();
+    render();
+    syncDock();
+    toast(n.toLocaleString() + "건의 ‘작업 중’ 표시를 모두 해제했어요 — 미작업 목록에 다시 나타납니다", {gold:true, ms:4200});
+  }
+
   function doCopyPrompt(){
     if(needSel()) return;
-    var t = buildPrompt(selected());
-    copyWith(t, "프롬프트를 복사했어요 — ChatGPT에 붙여넣고 ①·② 이미지를 첨부하세요", "복사가 막혔어요. 미리보기의 텍스트를 직접 선택해 복사해 주세요");
+    var list = selected();
+    var t = buildPrompt(list);
+    var keys = list.map(function(x){ return x.key; });
+    copyRaw(t).then(function(ok){
+      if(!ok){
+        toast("복사가 막혔어요. 미리보기의 텍스트를 직접 선택해 복사해 주세요 — 아직 작업 중으로 표시하지 않았어요", {ms:5200});
+        return;
+      }
+      afterCopied(keys);
+      toast(keys.length + "건 프롬프트를 복사했어요 — ‘📋 복사됨’으로 옮기고 미작업 목록에서 뺐습니다", {
+        gold:true, ms:4800, label:"작업 중 보기", fn:function(){ S.status = "copied"; S.shown = PAGE; render(); }
+      });
+    });
   }
   function doOpenGpt(){
     if(needSel()) return;
-    var t = buildPrompt(selected());
+    var list = selected();
+    var t = buildPrompt(list);
+    var keys = list.map(function(x){ return x.key; });
     var go = function(){
       var w = window.open("https://chatgpt.com/", "_blank");
       if(!w) location.href = "https://chatgpt.com/";
     };
     copyRaw(t).then(function(ok){
-      toast(ok ? "프롬프트 복사 완료 — ChatGPT가 열립니다. 붙여넣고 이미지를 첨부하세요" : "ChatGPT가 열립니다 — 프롬프트를 직접 복사해 붙여넣어 주세요", {gold:true, ms:4200});
+      if(ok) afterCopied(keys);
+      toast(ok
+        ? keys.length + "건 복사 완료 — ‘📋 복사됨’으로 옮겼습니다. ChatGPT에 붙여넣고 ①·② 이미지를 첨부하세요"
+        : "ChatGPT가 열립니다 — 복사가 막혔어요. 프롬프트 미리보기에서 직접 복사해 붙여넣어 주세요",
+        ok ? {gold:true, ms:4600} : {ms:5600});
       go();
     });
   }
@@ -1403,8 +1587,10 @@
   els.dkOpen.addEventListener("click", doOpenGpt);
   els.copyKey.addEventListener("click", doCopyKeys);
   els.copyKey2.addEventListener("click", doCopyKeys);
+  if(els.resetCopied) els.resetCopied.addEventListener("click", unmarkAll);
 
   /* ── 시작 ─────────────────────────────────────── */
+  loadCopied();
   try{ S.sel = JSON.parse(localStorage.getItem(KEY_SEL) || "[]") || []; }catch(e){ S.sel = []; }
   if(!Array.isArray(S.sel)) S.sel = [];
 
