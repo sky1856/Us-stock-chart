@@ -766,6 +766,14 @@ try {
   } catch (e) {}
 try { window.ckqShowScreen = function (spec) { return aiShowScreen(spec); }; } catch (e) {}
 try { dotAcceptInvite(); } catch (e) {}
+// A send tap in the mobile office must not take focus away from the keyboard.
+function keepOfficeComposerFocus(e) {
+  if (!e.cancelable || (typeof e.button === 'number' && e.button !== 0)) return;
+  if (document.activeElement !== input || !window.matchMedia('(max-width: 900px)').matches) return;
+  if (typeof hqPrivateScope === 'function' && hqPrivateScope() === 'office') e.preventDefault();
+}
+sendBtn.addEventListener('pointerdown', keepOfficeComposerFocus, { passive: false });
+sendBtn.addEventListener('mousedown', keepOfficeComposerFocus);
 sendBtn.addEventListener('click', function () { submitHQComposer(input.value); });
 input.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitHQComposer(input.value); }
