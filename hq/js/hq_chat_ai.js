@@ -305,6 +305,11 @@
   function dotBridgeSubmit(value) {
     var text = dotAddressed(value);
     if (text === null) return false;
+    var bridge = document.getElementById('dotBridgeLine');
+    if (!bridge || bridge.getAttribute('data-dot-bridge') !== 'on') {
+      dotBridgeLine('Dot 직접 연결은 준비 중입니다. 이 메시지는 GitHub이나 Gemini로 보내지 않았어요.');
+      return true;
+    }
     if (!text) { dotBridgeLine('Dot에게 건넬 말도 같이 적어 주세요. 예: 닷님 안녕하세요'); return true; }
     if (text.length > 600) { dotBridgeLine('Dot에게 보내는 내용은 600자 이내로 적어 주세요.'); return true; }
     if (dotBridgeBusy) { dotBridgeLine('앞서 보낸 말의 답을 확인하고 있어요.'); return true; }
