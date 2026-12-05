@@ -188,10 +188,12 @@
         <div><div class="nm">디자이너</div><div class="rl">전담 UI / UX</div></div>
         <div class="st">명도 보강 건의</div>
       </button>
-      <button class="member" data-author="qa" aria-pressed="false">
-        <div class="mav"><img data-av="qa" alt=""><span class="dot"></span></div>
-        <div><div class="nm">QA 팀장</div><div class="rl">전담 품질 검수</div></div>
-        <div class="st">넘침 0 · 에러 0</div>
+      <button class="member" data-author="qa" aria-pressed="false" aria-label="ChatGPT (Dot) · 기존 게임 기록 보기">
+        <div class="mav"><img data-av="qa" alt=""></div>
+        <div>
+          <div class="nm" style="display:flex;align-items:center;gap:6px"><img src="assets/brand/chatgpt-48.png" width="16" height="16" alt="" title="OpenAI 로고"><span>ChatGPT</span></div>
+          <div class="rl">(Dot)</div>
+        </div>
       </button>
       <button class="member" data-author="dev" aria-pressed="false">
         <div class="mav"><img data-av="dev" alt=""><span class="dot"></span></div>
@@ -763,6 +765,10 @@
           <span data-qst-manual>퀘스트 보상 정보를 불러오는 중…</span>
           <button class="gm-go" type="button" data-room-open="quest">🎯 오늘의 퀘스트 열기</button></div></div>
 
+        <div class="gm-note-card"><b>게임 오류 제보</b> · 문제가 난 화면, 누른 순서, 기대한 결과와 실제 결과를 적어 주세요. 공개 댓글에는 개인정보나 로그인 정보를 올리지 마세요.
+          <a class="gm-go" href="https://github.com/sky1856/Us-stock-chart/pull/1" target="_blank" rel="noopener noreferrer">GitHub에서 오류 제보</a>
+          <span>ChatGPT는 이 게임의 외부 QA를 돕습니다. 게임 내 자동 답변과는 별개입니다.</span>
+        </div>
         <div data-rank-tbl></div>
       </div>
 
