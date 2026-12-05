@@ -865,8 +865,28 @@ function qstRoomReady() {
   function closeAllRooms() {
     Object.keys(HQ_ROOMS).forEach(function (k) { closeRoomEl(hqRoomEl(k)); });
   }
+  function hqStaffRoomLocked(k) {
+    return (k === 'sec' || k === 'adv') && (typeof meetRoom !== 'function' || !meetRoom());
+  }
+  function hqSyncStaffRoomLock(locked) {
+    ['sec', 'adv'].forEach(function (k) {
+      var room = hqRoomEl(k);
+      if (locked && room) closeRoomEl(room);
+      Array.prototype.forEach.call(document.querySelectorAll('[data-room-open="' + k + '"]'), function (b) {
+        if (locked) b.setAttribute('data-meet-locked', '');
+        else b.removeAttribute('data-meet-locked');
+      });
+    });
+  }
   function openRoom(k, opt) {
     opt = opt || {};
+    if (hqStaffRoomLocked(k)) {
+      if (!opt.restore) {
+        hqToast('🔒 현재 사무실의 회의실을 먼저 구매해 주세요', 'warn');
+        hqOpenLockShop(true, !!opt.nav, opt.trigger);
+      }
+      return;
+    }
     if (k === 'admin' && !adminMode()) {      /* 👑 2026-12-01 #33534 — 이미 PIN 을 통과한 회장 기기(adm-known)는 다시 묻지 않는다 */
       var known = false;
       try { known = !!admKnownDevice(); } catch (e1) { known = false; }
@@ -1410,7 +1430,7 @@ try {
     var parent = null;
     while (HQ_ROOM_STACK.length) {
       var p = HQ_ROOM_STACK.pop();
-      if (p && p.key !== k && HQ_ROOMS[p.key]) { parent = p; break; }
+      if (p && p.key !== k && HQ_ROOMS[p.key] && !hqStaffRoomLocked(p.key)) { parent = p; break; }
     }
     if (!parent) { closeRoomEl(el); return; }
     HQ_HIST.switching = true;

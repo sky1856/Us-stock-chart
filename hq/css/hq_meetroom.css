@@ -863,3 +863,6 @@ button.mt-p[aria-pressed="false"]{opacity:.58;border-style:dashed}
 .mrc-b.on{box-shadow:0 0 0 1px rgba(246,205,122,.3) inset}
 .mt-start:active{filter:brightness(.92)}
 
+
+/* 회의실이 잠겨 있을 때는 기존 비서실·전략실 버튼이 해금 안내를 연다. */
+[data-meet-locked]::after{content:" 🔒";font-size:.9em}

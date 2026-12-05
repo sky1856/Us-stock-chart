@@ -1120,6 +1120,7 @@
     }
     syncOfficeScene();
     shopSave();
+    try { paintMeetStage(); } catch (e) {}
   }
   function officeBuy(k, conf) {
     var o = null;

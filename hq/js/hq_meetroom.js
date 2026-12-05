@@ -456,6 +456,7 @@
     meetSyncFloor();
     var s = meetState(), room = meetRoom(), lock = document.getElementById('msLock');
     var on = !!room;
+    if (typeof hqSyncStaffRoomLock === 'function') hqSyncStaffRoomLock(!on);
     if (lock) lock.classList.toggle('on', !on);
     var staffNav = document.getElementById('msStaffNav');
     if (staffNav) staffNav.hidden = !on;
