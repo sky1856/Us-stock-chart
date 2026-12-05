@@ -1,0 +1,24 @@
+import { PGlite } from '@electric-sql/pglite';
+import {readFile} from 'node:fs/promises';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { setup } from './adapter.test.mjs';
+test('append-only SQL atomic, role-restricted, idempotent and anonymous seven-field view',async()=>{
+ const db=new PGlite(); await db.exec(await readFile(new URL('./ledger-fixture.sql',import.meta.url),'utf8')); await db.exec(await readFile(new URL('./stage_board_append.sql',import.meta.url),'utf8'));
+ const imp=setup(); await imp.ok(); const {p_run:r,p_hash:h,p_rows:rows}=imp.writes[0];
+ const fn=async (rr=r,hh=h,ff=rows)=>{const v=await db.query('select public.ckq_import_verified_ai_historical_fills($1,$2,$3) x',[rr,hh,JSON.stringify(ff)]);return v.rows[0].x;};
+ await db.exec('set role anon'); await assert.rejects(fn(),/permission denied/);
+ assert.deepEqual((await db.query('select public.ckq_public_room_fills(30) a')).rows[0].a,[]);
+ await db.exec('set role authenticated'); await assert.rejects(fn(),/permission denied/);
+ await db.exec('set role service_role'); assert.deepEqual(await fn(),{inserted:2}); assert.deepEqual(await fn(),{inserted:0}); assert.deepEqual(await fn(r,h,rows.slice().reverse()),{inserted:0});
+ await assert.rejects(fn(r,'a'.repeat(64),rows),/historical_run_conflict/);
+ await assert.rejects(fn(r,h,[{...rows[0],price:999},rows[1]]),/historical_run_conflict/);
+ await assert.rejects(fn(r,h,[{...rows[0],id:'33333333-3333-4333-8333-333333333333'},rows[1]]),/historical_run_conflict/);
+ const nr='11111111-1111-4111-8111-111111111111', newRows=[{...rows[0],run_id:nr,id:'22222222-2222-4222-8222-222222222222'},{...rows[1],run_id:nr,id:'33333333-3333-4333-8333-333333333333',role:'guest'}];
+ await assert.rejects(fn(nr,h,newRows),/unverified_historical_fill/); assert.deepEqual(await fn(nr,h,[]),{inserted:0});
+ await db.exec('reset role'); const count=await db.query('select count(*)::int n,max(abs(realized_pnl))::float8 pnl from ckq_room_paper_private.fills');
+ assert.deepEqual(count.rows[0],{n:2,pnl:2.1});
+ await db.exec('set role anon');const v=(await db.query('select public.ckq_public_room_fills(60) a')).rows[0].a;assert.equal(v.length,2);
+ for(const f of v) assert.deepEqual(Object.keys(f).sort(),['currency','market_date','mode','price','role','side','ticker'].sort());
+ await db.close();
+});

@@ -1,0 +1,2 @@
+# Verified AI fill import (staging only)
+This is not an enabled route or an execution producer. Use a trusted admin session, a private immutable fill artifact and separately trusted manifest approval. Legacy aggregate ranking output and research strategy simulations must not be imported. Private verified P&L remains in the ledger. Anonymous output is limited to the fields used in the board. In a disposable database run `node --test tools/board-ingest/db.test.mjs` with `@electric-sql/pglite` installed.
