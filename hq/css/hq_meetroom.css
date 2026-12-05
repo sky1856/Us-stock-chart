@@ -652,17 +652,29 @@ button.mt-p:hover{border-color:rgba(255,224,150,.6)}
 /* ── 🎙️ 대표 가상인물 1명 + 단일 발언 카드 (2026-11-30 회장님 확정) ─────────
    · 무대에 팀원 5·8·12명 아바타를 늘어놓지 않는다 — 대표 진행자 1명만.
    · 말풍선 대신 무대 아래·모달 안에 단일 발언 카드 1칸. 이름표/직책만 3초마다 교체. */
-/* 🧍 전신 누끼 — 회의실 바닥에 서 있는 사람. 발밑 그림자가 바닥에 발을 붙여 준다. */
-.ms-figure{position:absolute;left:78%;right:auto;bottom:12%;transform:translateX(-50%);z-index:6;height:76%;max-height:430px;
+/* 🧍 전신 누끼 — 회의실 바닥에 서 있는 사람. 발밑 그림자가 바닥에 발을 붙여 준다.
+   🐛 2026-12-05 회장님 지적(IMG_3393) — 두 전신의 키·비율이 달라 보이고 발이 하단 띠에 잘렸다.
+   · 원인① 왼쪽 .ms-lead 만 .wear-box{height:88%} 라 오른쪽(100%)보다 12% 작게 그려졌다.
+   · 원인② 두 전신 모두 무대 높이를 꽉 채워 테이블·배경 대비 거인처럼 보였고, 발끝이 하단 띠(dock) 뒤로 들어갔다.
+   · 조치: 두 전신 모두 **같은 높이 변수(--ms-fig-h)** 를 쓰고(같은 비율), 발끝은 dock 바로 위 바닥선(--ms-floor)에
+     붙인다. 무대 높이의 66%(모바일 60%)로 줄여 테이블·의자와 사람의 비례를 맞춘다. */
+.meet-stage{--ms-dock-h:52px; --ms-floor:calc(var(--ms-dock-h) + 2px); --ms-fig-h:66%}
+.ms-figure{position:absolute;left:78%;right:auto;bottom:calc(var(--ms-floor) + 18px);transform:translateX(-50%);z-index:6;
+  height:var(--ms-fig-h);max-height:430px;
   display:flex;flex-direction:column;align-items:center;justify-content:flex-end;pointer-events:none}
 /* 🧍 2026-11-30 — 왼쪽 대표(내 캐릭터) 전신. 발끝에 이름·호칭 칩을 두되 하단 띠(dock)와는 분리 */
-.ms-lead{position:absolute;left:24%;right:auto;bottom:12%;transform:translateX(-50%);z-index:6;height:76%;max-height:430px;
+.ms-lead{position:absolute;left:24%;right:auto;bottom:calc(var(--ms-floor) + 18px);transform:translateX(-50%);z-index:6;
+  height:var(--ms-fig-h);max-height:430px;
   display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:1px;pointer-events:none}
+/* 두 전신의 키를 같은 기준으로 — 왼쪽 wear-box 88% 보정을 100% 로 되돌린다 */
+.ms-lead .wear-box{height:100%}
+.ms-lead .ms-leadfig{height:100%;width:100%;max-width:100%;display:flex;align-items:flex-end;justify-content:center}
 .ms-lead .ms-leadfig{position:relative;display:flex;align-items:flex-end;justify-content:center;height:100%;max-width:100%}
 .ms-lead img.ms-fig{height:100%;width:auto;max-width:24vw}
 .ms-lead .hs-acc{position:absolute;left:50%;transform:translateX(-50%);height:auto;z-index:4;pointer-events:none}
 .ms-lead .hs-acc svg{display:block;width:100%;height:auto}
-.ms-leadplate{position:absolute;left:24%;bottom:13%;transform:translate(-50%,100%);z-index:9;
+/* 🪪 이름표는 무대 안 바닥선 바로 위에 — 하단 띠(소집 · 결론 카드 안내)와 겹치지 않는다 */
+.ms-leadplate{position:absolute;left:24%;bottom:calc(var(--ms-floor) + 1px);transform:translateX(-50%);z-index:9;
   display:inline-flex;align-items:center;gap:4px;max-width:44%;overflow:hidden;
   padding:2px 8px;border-radius:999px;white-space:nowrap;font-size:8.6px;font-weight:800;color:#FFE9BE;
   background:linear-gradient(180deg,rgba(52,40,12,.94),rgba(20,16,6,.96));
@@ -733,11 +745,12 @@ button.mt-p:hover{border-color:rgba(255,224,150,.6)}
   /* 무대 상단은 한 줄만 — 화면 전환 탭은 아래 내비가 하므로 접는다 */
   .ms-switch{display:none}
   .ms-top{left:8px;right:8px;top:7px;gap:5px;flex-wrap:nowrap}
-  .ms-figure{left:73%;bottom:11%;height:calc(100% - 80px);max-height:none}
+  .meet-stage{--ms-fig-h:60%}
+  .ms-figure{left:73%;bottom:calc(var(--ms-floor) + 14px);height:var(--ms-fig-h);max-height:none}
   .ms-fig{max-width:36vw}
-  .ms-lead{left:27%;bottom:11%;height:calc(100% - 80px);max-height:none}
+  .ms-lead{left:27%;bottom:calc(var(--ms-floor) + 14px);height:var(--ms-fig-h);max-height:none}
   .ms-lead img.ms-fig{max-width:36vw}
-  .ms-leadplate{left:27%;bottom:12%;font-size:7.6px;padding:2px 7px;max-width:40%}
+  .ms-leadplate{left:27%;bottom:calc(var(--ms-floor) + 1px);font-size:7.6px;padding:2px 7px;max-width:40%}
   .ms-leadplate i{font-size:6.8px}
   .ms-figshadow{height:13px;bottom:-7px;width:76%}
   .ms-who{max-width:100%;padding:3px 9px 4px;gap:5px}
@@ -753,9 +766,9 @@ button.mt-p:hover{border-color:rgba(255,224,150,.6)}
 /* 💻 760~1100px — 발언 카드와 전신이 겹치지 않게 폭을 나눠 가진다 */
 @media (min-width:761px) and (max-width:1100px){
   .ms-card{width:min(380px,36%)}
-  .ms-figure{max-width:32vw;max-height:340px}
+  .ms-figure{max-width:32vw;max-height:340px;height:var(--ms-fig-h)}
   .ms-fig{max-width:30vw}
-  .ms-lead{max-width:32vw;max-height:340px}
+  .ms-lead{max-width:32vw;max-height:340px;height:var(--ms-fig-h)}
   .ms-lead img.ms-fig{max-width:30vw}
 }
 

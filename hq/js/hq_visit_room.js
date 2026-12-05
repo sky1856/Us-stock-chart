@@ -228,7 +228,7 @@
     o = o || {};
     return '<div class="ct-slot' + (o.me ? ' me' : '') + (o.cls ? ' ' + o.cls : '') + '"' + (o.attr || '') + '>'
       + (o.src
-          ? '<span class="ct-figwrap"><span class="ct-fig"><span class="wear-box"><img class="ct-body" src="' + escAttr(o.src) + '" alt="' + escAttr(o.alt || o.nm || '전신') + '" loading="lazy" onerror="this.style.display=\'none\'">' + (o.acc || '') + '</span></span></span>'
+          ? '<span class="ct-figwrap"><span class="ct-fig"><span class="wear-box"><img class="ct-body" src="' + escAttr(o.src) + '" alt="' + escAttr(o.alt || o.nm || '전신') + '" decoding="async" onerror="this.style.display=\'none\'">' + (o.acc || '') + '</span></span></span>'
           : '<span class="ct-figwrap">' + (o.empty || '') + '</span>')
       + (o.nm ? vrPlate(o.nm, o.role, o.me, o.tip) : '')
       + '</div>';

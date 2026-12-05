@@ -225,6 +225,9 @@
 .fit-item span{font-size:40px;line-height:1}
 .fit-who span,.fit-item b{font-size:9.6px;color:#CFE9FF;font-weight:800;text-align:center;overflow-wrap:anywhere}
 /* 🪞 실제 착용 전신샷(sec-fit) — 있으면 나란히 보기(.fit-stage) 대신 이 사진 하나를 크게 */
+/* 🐛 2026-12-05 회장님 지적(IMG_3396) — [hidden] 인데도 display:flex 가 이겨서 빈 ‘실제 착용 전신샷’
+   박스가 그대로 보였다(비서 조합에 sec-fit 사진이 없는 경우). [hidden] 을 항상 이긴다. */
+#fitModal .fit-worn[hidden]{display:none !important}
 .fit-worn{display:flex;flex-direction:column;align-items:center;gap:6px;margin:0 12px;padding:8px;border-radius:16px;
   background:linear-gradient(180deg,rgba(24,34,54,.9),rgba(10,16,28,.92));border:1px solid rgba(190,160,255,.28)}
 .fit-worn img{max-width:100%;max-height:44vh;object-fit:contain;border-radius:10px;filter:drop-shadow(0 10px 20px rgba(0,0,0,.6))}
@@ -247,6 +250,8 @@ html.is-m .fit-worn img{max-height:40vh}
 .fit-acts button{flex:1 1 auto;padding:11px 10px;border:0;border-radius:12px;font:inherit;font-size:12px;font-weight:900;cursor:pointer}
 .fit-acts .fit-buy{color:#2A1A02;background:linear-gradient(180deg,#FFE9A8,#FFC45E)}
 .fit-acts .fit-buy[disabled]{background:#33475C;color:#9FB3C6}
+/* 👗 이미 착용 중 — 해제 버튼은 차분한 회색 톤(실수로 지우는 버튼이 아니라 토글임을 알린다) */
+.fit-acts .fit-buy.fit-unwear{color:#EAF2FF;background:linear-gradient(180deg,#4C5A6E,#2C3848);border:1px solid rgba(170,200,235,.45)}
 .fit-acts .fit-nav{flex:0 0 44px;color:#EAF6FF;background:rgba(255,255,255,.09);border:1px solid rgba(146,190,255,.3);font-size:16px}
 @media(max-width:420px){.fit-who img{max-height:30vh}.fit-item img{max-height:18vh}.fit-h{margin:10px 12px 6px}}
 

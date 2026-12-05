@@ -1081,13 +1081,13 @@
       + ck5OwnStripHTML(['mall'], '👗 보유 의상·소품')
       + '<p class="m5-note" data-ck5-buff>📈 비서 · 아이템 버프 — 수익 +' + ck5Profit() + '% · 충성 +' + ck5Loyal() + '%</p>'
       /* 🛍️ 2026-12-01 회장님 지시 #35763·#35774 — 비서몰·비서실 소품은 일반 상점에서 빼고 **이 방 안에서만** 산다 */
-      + '<div class="hq-sec" id="secShopIn">🛍️ 비서실 상점 <em>비서몰 19종 · 비서실 인테리어 — 이 방에서 바로 구매·장착</em></div>'
+      + '<div class="hq-sec" id="secShopIn">🛍️ 비서실 상점 <em>비서몰 19종 · 비서실 인테리어 — 이 방에서 바로 구매·착용</em></div>'
       + '<div class="sec-in-shop" data-ck5-shop="mall"></div>'
       + '<div class="furn-zone-h">🪴 비서실 인테리어 <em>보유 소품이 친분·충성 보너스를 줍니다</em></div>'
       + (fur ? '<div class="roomfurn-strip">' + fur + '</div>' : '')
       + '<div data-furn-zone="sec" class="furn-grid"></div>'
       + '<div class="quote-b"><button type="button" class="alt" data-gift-open="sec:' + esc(s.nm) + ':' + esc(s.taste) + '">🎁 선물 주기</button>'
-      + '<button type="button" class="alt" data-fit-open="mall:' + (SEC_MALL[0] ? SEC_MALL[0].k : '') + '">✨ 착용해보기</button>'
+      + '<button type="button" class="alt" data-fit-open="mall:' + (SEC_MALL[0] ? SEC_MALL[0].k : '') + '">✨ 미리 입어보기</button>'
       + '<button type="button" class="ghost" data-room-scroll="secShopIn">🛍️ 비서몰 · 인테리어 (아래)</button>'
       + '<button type="button" class="ghost" data-sec-replace="1">🔁 비서 교체</button>'
       + '<button type="button" class="ghost" data-sec-fire="1">계약 종료</button></div>'
@@ -1535,7 +1535,7 @@
       + loyalManageHTML('adv', a.id, a.taste)
       + '<div class="quote-b"><button type="button" class="alt" data-ck5zoom="adv:' + a.id + '">🔍 전신 · 상세</button>'
       + '<button type="button" class="alt" data-gift-open="adv:' + esc(a.nm) + ':' + esc(a.taste) + '">🎁 선물</button>'
-      + '<button type="button" class="alt" data-fit-open="advroom:' + (ROOM_ADV[0] ? ROOM_ADV[0].k : '') + '">✨ 착용해보기</button>'
+      + '<button type="button" class="alt" data-fit-open="advroom:' + (ROOM_ADV[0] ? ROOM_ADV[0].k : '') + '">✨ 미리 입어보기</button>'
       + '<button type="button" class="ghost" data-adv-fire="' + a.id + '">계약 종료</button>'
       + '<button type="button" class="ghost" data-room-scroll="advHireIn">＋ 고문 더 영입 (' + list.length + '/' + advCap() + ')</button>'
       /* 👥 팀원 합석 토글 — 기본 OFF(대표+고문), 켜면 AI 팀원이 무대에 함께 선다 */

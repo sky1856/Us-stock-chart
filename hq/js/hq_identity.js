@@ -271,6 +271,26 @@
 
 
 
+  /* ── 🎭 고정 임직원 6명의 **공식 초상화 한 기준** (2026-12-05 회장님 지시) ─────────
+     초코 · 수석 고문 · 개발팀장 · 운영팀장 · QA 팀장 · 디자이너는 어느 목록(관리자 창 · 순위표 ·
+     회사방문 · 지금 발언 · 무대)에서든 각자 다른 게스트 룩(왕관 드레스 등)이 아니라 **같은 공식 사진**을 쓴다.
+     · 초코 = 최신 분홍 프로필(CHOKO_PINK.thumb) · 나머지 다섯 = PEOPLE[].img(assets/bank/*.jpeg)
+     · 이름이 다르면 '' 을 돌려주고, 부르는 쪽이 기존 룩 사진으로 폴백한다. */
+  function hqFaceSrc(nm) {
+    var n = String(nm == null ? '' : nm).trim();
+    if (!n) return '';
+    try { var pk = (typeof chokoPinkSrc === 'function') ? chokoPinkSrc(n, 'thumb') : ''; if (pk) return pk; } catch (e0) {}
+    try {
+      for (var k in PEOPLE) {
+        var p = PEOPLE[k];
+        if (!p || p.guest) continue;
+        if (String(p.name) === n && p.img && ASSETS[p.img]) return ASSETS[p.img];
+      }
+    } catch (e1) {}
+    return '';
+  }
+  function hqFaceIsStaff(nm) { return !!hqFaceSrc(nm) && String(nm || '').trim() !== ''; }
+
 /* ── 이 구간의 실행문 — hq_boot.js 가 원본 순서대로 실행한다 ──────────────── */
 (window.__HQ_BOOT = window.__HQ_BOOT || []).push(function () {
   PEOPLE = {

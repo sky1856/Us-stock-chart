@@ -428,9 +428,20 @@
     var ang = Math.PI * (1.055 + 0.89 * t);
     return { x: 50 + 41 * Math.cos(ang), y: 58 + 13.5 * Math.sin(ang) };
   }
+  /* 📏 2026-12-05 — 하단 띠(dock)의 실제 높이를 재서 전신·이름표의 바닥선(--ms-floor)을 맞춘다.
+     띠는 화면 폭에 따라 한 줄/두 줄로 바뀌므로 고정 px 을 쓰지 않는다. */
+  function meetSyncFloor() {
+    try {
+      var st = document.getElementById('meetStage');
+      if (!st) return;
+      var dk = st.querySelector('.ms-dock');
+      if (dk && dk.offsetHeight) st.style.setProperty('--ms-dock-h', Math.round(dk.offsetHeight) + 'px');
+    } catch (e) {}
+  }
   function paintMeetStage() {
     var st = document.getElementById('meetStage');
     if (!st) return;
+    meetSyncFloor();
     var s = meetState(), room = meetRoom(), lock = document.getElementById('msLock');
     var on = !!room;
     if (lock) lock.classList.toggle('on', !on);
@@ -487,7 +498,11 @@
     }
     paintMeetFigure();
     try { paintMeetLead(); } catch (e) {}
+    meetSyncFloor();
   }
+  try {
+    window.addEventListener('resize', meetSyncFloor, { passive: true });
+  } catch (e4) {}
 
   /* ── 🧍 무대 전신 누끼 ──────────────────────────────────────────────────
      · 💼 비서 · 🎯 고문 = 전용 누끼(secFull/advFull → *-full-transparent.webp)를 그대로 쓴다.

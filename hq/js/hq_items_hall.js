@@ -36,12 +36,12 @@
     if (it.rel) out.push(['💼 비서 친분도', '+' + it.rel]);
     if (it.profit) out.push(['📈 수익 버프', '+' + it.profit + '%']);
     if (it.loyal) out.push(['🤝 팀 충성', '+' + it.loyal + '%']);
-    if (k !== 'mall' && it.loyal) out.push(['✨ 매력', '+' + (hqNum(it.loyal) * 2) + ' (장착 시)']);
+    if (k !== 'mall' && it.loyal) out.push(['✨ 매력', '+' + (hqNum(it.loyal) * 2) + ' (착용 시)']);
     return out;
   }
   function ck5UnlockText(k, it) {
     if (k === 'ceo') {
-      return carCeoOk() ? '👑 대표 직급 이상 — 지금 구매·장착할 수 있습니다'
+      return carCeoOk() ? '👑 대표 직급 이상 — 지금 구매·착용할 수 있습니다'
         : '👑 대표 직급 이상 (현재 ' + myRank() + ') — 🏢 회사를 세우고 대표가 되면 열립니다';
     }
     if (k === 'guest') {
@@ -54,12 +54,12 @@
   }
   function ck5ItemDesc(k, it) {
     var kind = it.kind || '아이템';
-    if (k === 'ceo') return '대표 전용 ' + kind + '입니다. 장착하면 팀 수익과 충성이 함께 오르고 매력이 붙습니다. 매력은 스카우트 점수·이적료 할인·대출 한도·팀 충성 방어에 반영됩니다.';
-    if (k === 'guest') return it.rank + ' 직급 이상이면 살 수 있는 ' + kind + '입니다. 장착하면 팀 충성과 매력이 오르고, 내 캐릭터의 품격으로 표시됩니다.';
-    return '전담 비서에게 착용시키는 ' + kind + '입니다. 장착하면 비서 친분도와 비서 수익 버프가 오르고, 비서실 전신 사진에 스타일 배지가 붙습니다.';
+    if (k === 'ceo') return '대표 전용 ' + kind + '입니다. 착용하면 팀 수익과 충성이 함께 오르고 매력이 붙습니다. 매력은 스카우트 점수·이적료 할인·대출 한도·팀 충성 방어에 반영됩니다.';
+    if (k === 'guest') return it.rank + ' 직급 이상이면 살 수 있는 ' + kind + '입니다. 착용하면 팀 충성과 매력이 오르고, 내 캐릭터의 품격으로 표시됩니다.';
+    return '전담 비서에게 착용시키는 ' + kind + '입니다. 착용하면 비서 친분도와 비서 수익 버프가 오르고, 비서실 전신 사진에 스타일 배지가 붙습니다.';
   }
     var ck5ZoomKey;
-  /* 클릭 확대 팝업 — 실사 512 사진 + 품목명·가격·해금조건·버프/매력·설명 + 구매/장착 */
+  /* 클릭 확대 팝업 — 실사 512 사진 + 품목명·가격·해금조건·버프/매력·설명 + 구매/착용 */
   function ck5ItemZoom(k, id) {
     var it = ck5Info(k, id);
     var m = document.getElementById('itemZoom');
@@ -76,7 +76,7 @@
     if (bg) {
       bg.innerHTML = '<span class="iz-tag">' + CK5_ITEM_GRP[k] + '</span>'
         + (own ? '<span class="iz-tag ok">보유 중</span>' : '')
-        + (worn ? '<span class="iz-tag on">장착 중</span>' : '');
+        + (worn ? '<span class="iz-tag on">착용 중</span>' : '');
     }
     var body = document.getElementById('izBody');
     if (body) {
@@ -98,12 +98,12 @@
     }
     var acts = document.getElementById('izActs');
     if (acts) {
-      var tryBtn = (k === 'mall')
+      /* ✨ 미리보기 버튼은 **미보유** 아이템에서만 — 보유 중에는 착용하기/착용 해제 버튼 1개만 (2026-12-05 회장님 지시) */
+      var tryBtn = (k === 'mall' && !own)
         ? '<button type="button" class="try' + (CK5_TRY && CK5_TRY.id === id ? ' on' : '') + '" data-ck5try="' + k + ':' + id + '">'
-          + (CK5_TRY && CK5_TRY.id === id ? '✨ 착용해제' : '✨ 착용해보기') + '</button>' : '';
+          + (CK5_TRY && CK5_TRY.id === id ? '✨ 미리보기 끄기' : '✨ 미리 입어보기') + '</button>' : '';
       if (own) {
-        acts.innerHTML = '<button type="button" class="wear" data-ck5wear="' + k + ':' + id + '">' + (worn ? '장착 해제' : '지금 장착') + '</button>'
-          + tryBtn
+        acts.innerHTML = '<button type="button" class="wear" data-ck5wear="' + k + ':' + id + '">' + (worn ? '착용 해제' : '착용하기') + '</button>'
           + '<button type="button" class="off" data-iz-close="1">닫기</button>';
       } else {
         acts.innerHTML = '<button type="button" class="buy" data-ck5buy="' + k + ':' + id + '"' + ((gate || lack) ? ' disabled' : '') + '>'
@@ -124,10 +124,10 @@
             + (pv2.dRel > 0 ? '+' : '') + pv2.dRel + (pv2.dLoyal ? ' · 충성 ' + ck5Pct(pv2.dLoyal) : '') + '</b>'
             + (pv2.replaced ? ' (' + esc(pv2.replaced.nm) + ' 대체)' : '') + ' · 구매하면 실제 적용됩니다.'
           : (own
-            ? (worn ? '✅ 지금 장착 중 — 효과가 적용되고 있습니다. 다시 누르면 해제됩니다.'
-                    : '✅ 보유 중 — <b>지금 장착</b>을 누르면 효과가 바로 적용됩니다.')
-            : (k === 'mall' ? '✨ <b>착용해보기</b>로 구매 전에 비서가 착용한 모습과 예상 버프를 미리 확인하세요 — 구매 후 장착하면 스타일 배지·버프가 적용됩니다.'
-                            : '💡 구매하면 바로 장착할 수 있습니다 · 잔액에서 차감됩니다.')));
+            ? (worn ? '✅ 지금 착용 중 — 효과가 적용되고 있습니다. 다시 누르면 착용이 해제됩니다.'
+                    : '✅ 보유 중 — <b>착용하기</b>를 누르면 효과가 바로 적용됩니다.')
+            : (k === 'mall' ? '✨ <b>미리 입어보기</b>로 구매 전에 비서가 착용한 모습과 예상 버프를 미리 확인하세요 — 구매 후 착용하면 스타일 배지·버프가 적용됩니다.'
+                            : '💡 구매하면 바로 착용할 수 있습니다 · 잔액에서 차감됩니다.')));
     }
     m.classList.add('open');
     m.setAttribute('aria-hidden', 'false');
@@ -140,7 +140,7 @@
     m.classList.remove('open');
     m.setAttribute('aria-hidden', 'true');
   }
-  /* 구매·장착 뒤 팝업 내용을 같은 상품으로 다시 그린다 */
+  /* 구매·착용 뒤 팝업 내용을 같은 상품으로 다시 그린다 */
   function ck5ItemRefresh() {
     if (!ck5ZoomKey) return;
     var p = ck5ZoomKey.split(':');
@@ -162,19 +162,19 @@
             + ck5ThumbHTML(it)
             + '<b>' + esc(it.nm) + '</b>'
             + '<div class="m5-item-k">' + (it.kind ? '<span style="font-size:8.6px;color:#8FA6C0">' + esc(it.kind) + '</span>' : '')
-            + (worn ? '<span class="g5 g5-S">장착</span>' : '') + '</div></div>'
+            + (worn ? '<span class="g5 g5-S">착용</span>' : '') + '</div></div>'
             + '<i class="m5-nt">' + esc(it.note || '') + '</i>'
             + (it.rel ? '<i>💼 친분도 +' + it.rel + '</i>' : '')
             + (it.profit ? '<i style="color:#7BE7B0">📈 수익 +' + it.profit + '%' + (it.loyal ? ' · 충성 +' + it.loyal + '%' : '') + '</i>' : '')
             + '<u>' + (own ? '보유' : hqUSD(it.price)) + '</u>'
             + (gate ? '<span class="m5-lock">' + esc(gate) + '</span>' : '')
             + (own
-                ? '<button type="button" class="go" data-ck5wear="' + k + ':' + it.k + '">' + (worn ? '해제' : '장착') + '</button>'
+                ? '<button type="button" class="go" data-ck5wear="' + k + ':' + it.k + '">' + (worn ? '착용 해제' : '착용하기') + '</button>'
                 : '<button type="button" data-ck5buy="' + k + ':' + it.k + '"' + (gate || lack || !hqCan(k === 'mall' ? 'secItem' : (k === 'ceo' ? 'ceo' : 'guest')) ? ' aria-disabled="true" disabled' : '') + '>'
                   + (!hqCan(k === 'mall' ? 'secItem' : (k === 'ceo' ? 'ceo' : 'guest')) ? '🔒 회사 설립 후 해금' : (gate ? '🔒 해금 필요' : (lack ? '잔액 부족' : '구매'))) + '</button>')
             + (k === 'mall'
                 ? '<button type="button" class="m5-try' + (CK5_TRY && CK5_TRY.id === it.k ? ' on' : '') + '" data-ck5try="' + k + ':' + it.k + '"'
-                  + (ck5TryBlock(it) ? ' data-try-blocked="1"' : '') + '>✨ 착용해보기</button>'
+                  + (ck5TryBlock(it) ? ' data-try-blocked="1"' : '') + '>✨ 미리 입어보기</button>'
                 : '')
             + '</div>';
         }).join('') + '</div>';
@@ -186,9 +186,9 @@
       if (k === 'mall') {
         var sec = mySec();
         el.innerHTML = '<div class="m5-note">' + (sec ? '👗 지금 <b>' + esc(sec.nm) + '</b> 님(' + (sec.sex === 'f' ? '여성' : '남성') + ')에게 착용시킬 수 있는 의상·소품입니다.' : '👗 전담 비서를 고용하면 의상·소품을 착용시킬 수 있습니다.')
-          + ' 성별에 맞는 의상만 착용되며, 장착하면 <b>스타일 배지 + 수익 버프</b>가 붙습니다.</div>' + ck5ItemsHTML('mall');
+          + ' 성별에 맞는 의상만 착용되며, 착용하면 <b>스타일 배지 + 수익 버프</b>가 붙습니다.</div>' + ck5ItemsHTML('mall');
       } else if (k === 'ceo') {
-        el.innerHTML = '<div class="m5-note">👑 <b>대표 이상</b>만 구매·장착 · 하이엔드 시계 · 비스포크 수트 · 전용 집무실 아이템 — 장착하면 팀 수익·충성이 함께 오릅니다.</div>' + ck5ItemsHTML('ceo');
+        el.innerHTML = '<div class="m5-note">👑 <b>대표 이상</b>만 구매·착용 · 하이엔드 시계 · 비스포크 수트 · 전용 집무실 아이템 — 착용하면 팀 수익·충성이 함께 오릅니다.</div>' + ck5ItemsHTML('ceo');
       } else {
         el.innerHTML = '<div class="m5-note">🧳 <b>사원~부사장</b> 직급별 착용·소지 아이템 — 직급이 오르면 다음 아이템이 열립니다. (현재 ' + esc(myRank()) + ')</div>' + ck5ItemsHTML('guest');
       }
@@ -204,7 +204,7 @@
   /* ══════════════════════════════════════════════════════════════════════════
      ✨ 6차 안건 (2026-11-29) — ✨매력 · 📈지분/M&A · 🧾직원 거래일지 · 🏆명예의 전당 · 🏢회사방문
      · 모든 상태는 SHOP 안(ck6/equity)에만 둔다 → shopSave() 로 로컬 + hq_wallets 동기화.
-     · 매력은 저장값이 아니라 '지금 보유·장착한 것'에서 매번 계산한다(이중 집계 방지).
+     · 매력은 저장값이 아니라 '지금 보유·착용한 것'에서 매번 계산한다(이중 집계 방지).
      · 새 현금 항: 지분 배당은 SHOP.earn(현금성 수입), 지분 매수는 SHOP.spent(지출).
      ══════════════════════════════════════════════════════════════════════════ */
 
@@ -665,10 +665,11 @@
       var tierN = nameTier(nm, r.pnl, r.company);
       var offN = officeOf(String(r.office || 'default')).em + ' ' + officeOf(String(r.office || 'default')).nm;
       return '<div class="ck6-vh-c' + (e ? ' mine' : '') + (hasCoRow ? '' : ' noco') + '">'
-        /* 🩷 2026-12-02 회장님 지시 — 초코는 옛 왕관 사진(r.look)이 아니라 최신 분홍 프로필 */
+        /* 🩷 2026-12-02 — 초코는 옛 왕관 사진(r.look)이 아니라 최신 분홍 프로필
+           🎭 2026-12-05 — 고정 임직원 6명 모두 공식 초상화 한 기준(hqFaceSrc) */
         + '<span class="ck6-vh-av">' + (function () {
             var pk = '';
-            try { pk = (typeof chokoPinkSrc === 'function') ? chokoPinkSrc(nm, 'thumb') : ''; } catch (e0) { pk = ''; }
+            try { pk = (typeof hqFaceSrc === 'function') ? hqFaceSrc(nm) : ''; } catch (e0) { pk = ''; }
             var src = pk || ASSETS[r.look] || '';
             return src ? '<img alt="" src="' + src + '">' : '🏢';
           })() + '</span>'

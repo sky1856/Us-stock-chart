@@ -35,7 +35,7 @@
       var html = holoBodyHTML(modelAvatar(meModel), { mini: true, tag: 'HOLO FIT-ON' });
       host.innerHTML = html;
       host.setAttribute('data-sig', sig);
-      /* 🔒 위에 따라오는 컴팩트 바도 같은 전신 컷으로 즉시 바뀐다 — 착용해보기/입기 한 번에 반영 */
+      /* 🔒 위에 따라오는 컴팩트 바도 같은 전신 컷으로 즉시 바뀐다 — 미리 입어보기/입기 한 번에 반영 */
       var mini = document.getElementById('shopPrevMini');
       if (mini) { mini.innerHTML = html; mini.setAttribute('data-sig', sig); }
     }
@@ -51,12 +51,12 @@
     Array.prototype.forEach.call(document.querySelectorAll('#shopModal [data-shop-me="note"]'), function (note) {
       note.textContent = TRY
         ? '착용 전 미리보기 중입니다 — 구매하면 내 것이 됩니다'
-        : '✨ 착용해보기로 구매 전에 미리 착용해 볼 수 있습니다';
+        : '✨ 미리 입어보기로 구매 전에 착용 모습을 확인할 수 있습니다';
     });
     Array.prototype.forEach.call(document.querySelectorAll('#shopModal [data-shop-me="note-mini"]'), function (note) {
       note.textContent = TRY
         ? '착용 전 미리보기 중 — 구매하면 내 것이 됩니다'
-        : '👀 아래 카드에서 착용해보기 → 여기 바로 반영됩니다';
+        : '👀 아래 카드에서 미리 입어보기 → 여기 바로 반영됩니다';
     });
     Array.prototype.forEach.call(document.querySelectorAll('#shopModal [data-try-reset]'), function (rb) {
       rb.hidden = !TRY;
@@ -301,9 +301,9 @@
       act = '<button type="button" class="shop-b wear' + (onFit ? ' on' : '') + '" data-shopwear="fit:' + l.k + '"'
           + ' aria-pressed="' + (onFit ? 'true' : 'false') + '" title="' + (onFit ? '지금 착용 중' : '눌러서 바로 착용') + '">'
           + (onFit ? '착용 중' : '착용') + '</button>';
-    } else {                                     /* ✨ 착용해보기 + 구매 */
+    } else {                                     /* ✨ 미리 입어보기 + 구매 */
       act = '<button type="button" class="shop-b try' + (TRY && meTrying === l.k ? ' on' : '') + '" data-try="' + l.k
-          + '">✨ 착용해보기</button>'
+          + '">✨ 미리 입어보기</button>'
         + '<button type="button" class="shop-b buy" data-buy="' + l.k + '">' + hqUSD(l.price) + ' 구매</button>';
     }
     return '<div class="shop-c' + (own ? ' owned' : ' locked') + (TRY && meTrying === l.k ? ' trying' : '') + '" data-look="' + l.k + '">'
@@ -362,7 +362,7 @@
       + '<span class="set-p">' + hqUSD(st.price) + '<em>단품 ' + hqUSD(full) + '</em></span>'
       + (own ? '<button type="button" class="set-b wear" data-shopwear="set:' + st.k + '"'
           + ' title="세트를 바로 착용합니다">' + (String(meModel.fit || '') === st.fit ? '착용 중' : '착용') + '</button>'
-        : '<button type="button" class="set-b try" data-settry="' + st.k + '">✨ 세트 착용해보기</button>'
+        : '<button type="button" class="set-b try" data-settry="' + st.k + '">✨ 세트 미리 입어보기</button>'
           + '<button type="button" class="set-b buy" data-setbuy="' + st.k + '">세트 구매</button>')
       + '</div>';
   }
@@ -997,7 +997,9 @@
         + '<div class="cm-hd"><span></span><span>이름</span><span>성별/캐릭터</span><span>회사/직급</span><span>생성일</span></div>'
         + '<ul class="cm-list">' + rows.map(function (x) {
           var r = x.r, sex = admCharSex(r), av = '';
-          try { av = (typeof ASSETS !== 'undefined' && ASSETS && ASSETS[String(r.look || '')]) || ''; } catch (e) { av = ''; }
+          /* 🎭 2026-12-05 — 임직원 6명은 게스트 룩 사진(r.look)이 아니라 **공식 초상화 한 장**(hqFaceSrc) */
+          try { av = (typeof hqFaceSrc === 'function') ? hqFaceSrc(x.nm) : ''; } catch (e0) { av = ''; }
+          if (!av) { try { av = (typeof ASSETS !== 'undefined' && ASSETS && ASSETS[String(r.look || '')]) || ''; } catch (e) { av = ''; } }
           return '<li>' + '<span class="cm-av">' + (av
               ? '<img src="' + alEsc(av) + '" alt="">'
               : alEsc(x.nm.slice(0, 1)) ) + '</span>'

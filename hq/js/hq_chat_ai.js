@@ -254,6 +254,8 @@
     if (filterAuthor) { filterAuthor = null; syncAuthors(); }
     if (filterTag !== 'all' && filterTag !== tag) setTagFilter('all');
     render();
+    /* 📱 2026-12-05 — 전송 직후 모바일에서 화면이 위로 튕기지 않게 스크롤만 정리(강제 0 금지) */
+    try { if (window.__ckqSettleScroll) window.__ckqSettleScroll(); } catch (e0) {}
     queue = queue.then(function () { return simulate(text, tag); }).catch(function () {});
   }
   async function simulate(text, tag) {

@@ -9,10 +9,10 @@
 <link rel="stylesheet" href="css/hq_layout.css?v=20261202w">
 <link rel="stylesheet" href="css/hq_panels_shop.css?v=20261202w">
 <link rel="stylesheet" href="css/hq_room_head.css?v=20261205rooms">
-<link rel="stylesheet" href="css/hq_stage_seats.css?v=20261201">
-<link rel="stylesheet" href="css/hq_gameroom.css?v=20261201b">
+<link rel="stylesheet" href="css/hq_stage_seats.css?v=20261205b">
+<link rel="stylesheet" href="css/hq_gameroom.css?v=20261205b">
 <link rel="stylesheet" href="css/hq_pb_talk.css?v=20261202e">
-<script src="js/hq_mobile_viewport.js?v=20261201"></script>
+<script src="js/hq_mobile_viewport.js?v=20261205b"></script>
 <link rel="stylesheet" href="css/hq_quest.css?v=20261201">
 </head>
 <body>
@@ -378,7 +378,8 @@
       <button type="button" data-hqview="meet" class="on">🏢 내 회의실</button>
     </div>
     <button type="button" class="ms-open" data-room-open="meet">📋 회의 열기</button>
-    <button type="button" class="ms-x" id="msX" aria-label="닫기 — 내 회사로 돌아가기">✕</button>
+    <!-- 2026-12-05 회장님 지시(IMG_3393) — 우상단 동그란 ✕ 닫기 버튼은 뺐다.
+         화면 전환 탭(🏛️ 본사 · 🏢 내 사무실 · 🏢 내 회의실, 모바일은 하단 메뉴)으로 나간다. -->
   </div>
   <div class="ms-dock">
     <span class="ms-who" id="msWho" hidden><b id="msPlateNm"></b><i id="msPlateRl"></i><em id="msWhoLive">● 발언 중</em></span>
@@ -685,7 +686,7 @@
       </div>
 
       <!-- 🧬 2026-11-30 회장님 지시 "넣어줘" — 내 캐릭터(대표/사원) 종합 스탯 한 장 -->
-      <div class="hq-sec">🧬 내 캐릭터 종합 스탯 <em>직급 · 레벨 · 매력 · 장착 · 버프 한눈에</em></div>
+      <div class="hq-sec">🧬 내 캐릭터 종합 스탯 <em>직급 · 레벨 · 매력 · 착용 · 버프 한눈에</em></div>
       <div class="hq-card mestat" data-mestat>—</div>
 
       <!-- 📦 2026-12-01 회장님 지시(#33137) — 서적 보관함(구매한 경험치 책) -->
@@ -828,7 +829,7 @@
       <div class="shop-fitwrap">
       <div class="shop-me" id="shopMe">
         <div class="shop-me-prev holo-mini" id="shopPrev"></div>
-        <div class="shop-me-who"><b data-shop-me="look">내 캐릭터</b><span data-shop-me="note">✨ 착용해보기로 구매 전에 미리 착용해 볼 수 있습니다</span></div>
+        <div class="shop-me-who"><b data-shop-me="look">내 캐릭터</b><span data-shop-me="note">✨ 미리 입어보기로 구매 전에 착용 모습을 확인할 수 있습니다</span></div>
         <button class="hq-mini" type="button" data-try-reset="1" hidden>↩️ 원래대로</button>
       </div>
       <!-- 🔒 큰 단상이 위로 지나가면 내려오는 컴팩트 HOLO FIT-ON 바 (높이 130px · 왼쪽 전신 / 오른쪽 착장)
@@ -838,7 +839,7 @@
           <div class="shop-pin-prev holo-mini" id="shopPrevMini" data-mezoom="shop" role="button" tabindex="0" title="내 캐릭터 전신 크게 보기"></div>
           <div class="shop-pin-who">
             <b data-shop-me="look">내 캐릭터</b>
-            <span data-shop-me="note-mini">👀 아래 카드에서 착용해보기 → 여기 바로 반영됩니다</span>
+            <span data-shop-me="note-mini">👀 아래 카드에서 미리 입어보기 → 여기 바로 반영됩니다</span>
             <button class="hq-mini shop-pin-reset" type="button" data-try-reset="1" hidden>↩️ 원래대로</button>
           </div>
         </div>
@@ -863,7 +864,7 @@
       <div data-shop-pane="staff" class="hq-sec" id="sh-crew">👥 AI 팀원 채용 <em>회사 설립 후 · 사무실 정원만큼 · 매일 정산</em><span class="crew-capd" data-crew-cap></span></div>
       <div data-shop-pane="staff" class="crew-wrap"><div class="crew-guide" aria-label="사무실 등급별 최대 고용 정원"><b>🗺️ 사무실별 정원</b><span data-guide-office>—</span></div><div data-crew-list></div><div class="crew-hl" data-crew-hl-list></div></div>
 
-      <div data-shop-pane="lib" class="hq-sec" id="sh-book">📘 기법 교본 <em>1권 = 1명 장착 · 팀원 1명당 최대 3개</em></div>
+      <div data-shop-pane="lib" class="hq-sec" id="sh-book">📘 기법 교본 <em>1권 = 1명 장착 · 팀원 1명당 최대 3권</em></div>
       <div data-shop-pane="lib" class="book-wrap" data-books></div>
 
       <div data-shop-pane="lib" class="hq-sec" id="sh-item">🎒 보조 아이템 10종 <em>1개 = 1명 장착 · 팀원 1명당 최대 3개 · 공격형 수익 / 방어형 손실 감면</em></div>
@@ -893,10 +894,10 @@
 
       <!-- 👗 2026-12-01 회장님 지시 #35763·#35774·#35788 — 비서몰(비서 의상·소품)은 일반 상점에서 완전히 빼고
             💼 비서실 안에서만 보이고 구매된다. 일반 상점에는 위치 안내 카드만 남긴다. -->
-      <div data-shop-pane="ceo" class="shop-room-tip">👗 <b>비서몰 · 비서실 소품</b>은 일반 상점이 아니라 <b>💼 비서실</b> 안에서 구매·장착합니다.
+      <div data-shop-pane="ceo" class="shop-room-tip">👗 <b>비서몰 · 비서실 소품</b>은 일반 상점이 아니라 <b>💼 비서실</b> 안에서 구매·착용합니다.
         <button type="button" class="shop-room-go" data-room-open="sec">💼 비서실 열기</button></div>
 
-      <div data-shop-pane="ceo" class="hq-sec" id="sh-ceo">👔 대표몰 · 대표 전용 아이템 <em>하이엔드 시계 · 비스포크 수트 · 전용 집무실 — 대표 이상만 구매·장착 (의상·액세서리는 위 👔 대표몰)</em></div>
+      <div data-shop-pane="ceo" class="hq-sec" id="sh-ceo">👔 대표몰 · 대표 전용 아이템 <em>하이엔드 시계 · 비스포크 수트 · 전용 집무실 — 대표 이상만 구매·착용 (의상·액세서리는 위 👔 대표몰)</em></div>
       <div data-shop-pane="ceo" data-ck5-shop="ceo"></div>
 
       <div data-shop-pane="lib" class="hq-sec" id="sh-guest">🧳 게스트용 개인 아이템 <em>사원 ~ 부사장 직급별 착용·소지 아이템</em></div>
@@ -1233,22 +1234,22 @@
 <script src="js/hq_scan_snapshot.js?v=20261201"></script>
 
 <!-- hq/js 기능 모듈 17개 (로드 순서 고정 — 바꾸면 부팅 순서가 깨진다) --><script src="js/hq_data.js?v=20261205rooms"></script>
-<script src="js/hq_identity.js?v=20261202w"></script>
+<script src="js/hq_identity.js?v=20261205b"></script>
 <script src="js/hq_chat.js?v=20261202w"></script>
-<script src="js/hq_chat_ai.js?v=20261202w"></script>
-<script src="js/hq_look_shop.js?v=20261202w"></script>
-<script src="js/hq_admin_wallet.js?v=20261202w"></script>
-<script src="js/hq_crew.js?v=20261201"></script>
+<script src="js/hq_chat_ai.js?v=20261205b"></script>
+<script src="js/hq_look_shop.js?v=20261205b"></script>
+<script src="js/hq_admin_wallet.js?v=20261205b"></script>
+<script src="js/hq_crew.js?v=20261205b"></script>
 <script src="js/hq_bank_office.js?v=20261202a"></script>
 <script src="js/hq_race_sim.js?v=20261202w"></script>
-<script src="js/hq_talent_visit.js?v=20261201m"></script>
+<script src="js/hq_talent_visit.js?v=20261205b"></script>
 <script src="js/hq_guest_lobby.js?v=20261202w"></script>
 <script src="js/hq_stage_screen.js?v=20261202w"></script>
-<script src="js/hq_staff_shop.js?v=20261202w"></script>
+<script src="js/hq_staff_shop.js?v=20261205b"></script>
 <script src="js/hq_quest_ui.js?v=20261202w"></script>
-<script src="js/hq_gameroom_motors.js?v=20261202v"></script>
-<script src="js/hq_items_hall.js?v=20261202w"></script>
-<script src="js/hq_meetroom.js?v=20261202w"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261202x"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_gameroom_motors.js?v=20261205b"></script>
+<script src="js/hq_items_hall.js?v=20261205b"></script>
+<script src="js/hq_meetroom.js?v=20261205b"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261205b"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">
@@ -1504,7 +1505,7 @@
   </div>
 </div>
 
-<!-- ── 👗 피팅룸 — 인물 전신 실사 + 의상 실사 + 장착 시 버프 변화 ─────────── -->
+<!-- ── 👗 피팅룸 — 인물 전신 실사 + 의상 실사 + 착용 시 버프 변화 ─────────── -->
 <div class="pinm fitm" id="fitModal" aria-hidden="true">
   <div class="iz-s fit-s" role="dialog" aria-modal="true" aria-label="피팅룸 — 착용 전 미리보기">
     <button class="iz-x" id="fitX" type="button" aria-label="닫기">✕</button>
@@ -1567,7 +1568,7 @@
   </div>
 </div>
 
-<link rel="stylesheet" href="css/hq_staff_loyalty.css?v=20261202w">
+<link rel="stylesheet" href="css/hq_staff_loyalty.css?v=20261205b">
 
 <!-- ── 💼 비서실 (전담 AI 비서 · 제미나이 실시간 · 4대 업그레이드) ─────────── -->
 <div class="hqm" id="secModal" aria-hidden="true">
@@ -1629,13 +1630,13 @@
   </div>
 </div>
 
-<link rel="stylesheet" href="css/hq_motors.css?v=20261201">
+<link rel="stylesheet" href="css/hq_motors.css?v=20261205b">
 
-<link rel="stylesheet" href="css/hq_meetroom.css?v=20261202w">
+<link rel="stylesheet" href="css/hq_meetroom.css?v=20261205b">
 
 <link rel="stylesheet" href="css/hq_mail.css?v=20261201">
 
-<link rel="stylesheet" href="css/hq_visit_room.css?v=20261202w">
+<link rel="stylesheet" href="css/hq_visit_room.css?v=20261205b">
 
 <!-- ── 🏎️ 초코퀀트 모터스 (전시장 · 시승 · 옵션 · 오토론 · 보험) ───────────── -->
 <div class="hqm" id="motorsModal" aria-hidden="true">
@@ -1667,14 +1668,14 @@
      · 2026-11-30 회장님 지시(#29095) "티비 너무크고 공백이 많음 조금 작게" — 1440 기준
        241×183px → 183×110px 로 줄이고, 세로 여백을 네 줄 사이에 고르게 나눠(space-between)
        빈 공백 없이 딱 붙은 메뉴판으로 다듬었다. 테두리 링도 4/5px → 3/4px 로 얇게. -->
-<link rel="stylesheet" href="css/hq_wall_tv.css?v=20261202e">
+<link rel="stylesheet" href="css/hq_wall_tv.css?v=20261205b">
 
 <!-- ══ 📱 2026-11-30 회장님 제보(#30164 · #30178 · #30196 · #30208) ══════════════════
      · "2d 3d 변환하니깐 위에글자깨짐" — 모바일 상단헤더 버튼 라벨이 세로로 쪼개지고 브랜드와 겹치던 문제.
      · "중간에 결제안건이랑 참여자들 지우자" — 무대 아래 결재 진행 바(.bs-prog)·참여자 아바타 띠(.bs-dock) 제거.
      · "결제안건 다른방식으로 표시" + "몇건있는지는 알아야지" — 상단 📋 결재 알약(건수 항상 표시)으로 이동.
      ──────────────────────────────────────────────────────────────────────────────── -->
-<link rel="stylesheet" href="css/hq_narrow.css?v=20261205rooms">
+<link rel="stylesheet" href="css/hq_narrow.css?v=20261205b">
 
 </body>
 </html>

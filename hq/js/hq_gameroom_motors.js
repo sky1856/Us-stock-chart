@@ -24,7 +24,7 @@
   }
   /* ── 🧬 내 캐릭터 종합 스탯 카드 (2026-11-30 회장님 지시 "넣어줘") ─────
      게스트룸 🎨 내 프로필 바로 아래 한 장 — 직급 · 레벨 · XP 진행률 · 매력과 실제 보정 ·
-     장착 의상/액세서리/대표 아이템 · 버프 합계 · Lv.1~10 레벨표를 한 화면에. */
+     착용 의상/액세서리/대표 아이템 · 버프 합계 · Lv.1~10 레벨표를 한 화면에. */
   function meStatHTML() {
     var g = meFitLook(), src = ASSETS[fullBodyKey(g)] || '';
     var lv = myLvInfo(), ch = charisma(), cb = charismaBonus();
@@ -1261,7 +1261,7 @@
     return Math.round(v * 10) / 10;
   }
   /* 👗 비서 몰 입어보기 — 구매 전에 내 비서에게 입혀 보고 예상 버프를 미리 본다.
-     · 실제 구매·장착은 하지 않는다(지갑·보유 상태 그대로) — 화면 미리보기만.
+     · 실제 구매·착용은 하지 않는다(지갑·보유 상태 그대로) — 화면 미리보기만.
      · 성별 제한(여성/남성 전용)이면 안내하고 입혀 보지 않는다. */
     var CK5_TRY;                       /* { k: 'mall', id: 'm_f1', slot: 'fit' } */
   function ck5SecSex() { var s = mySec(); return s ? (s.sex === 'm' ? 'm' : 'f') : ''; }
@@ -1315,7 +1315,7 @@
     try { paintShop(); } catch (e) {}
     try { paintSecRoom(); } catch (e) {}
     try { ck5ItemRefresh(); } catch (e) {}
-    if (same) { hqToast('✨ 착용해제 — 기존 착용 상태는 그대로입니다', 'ok'); return; }
+    if (same) { hqToast('✨ 미리보기를 껐습니다 — 실제 착용 상태는 그대로입니다', 'ok'); return; }
     var pv = ck5TryPreview(k);
     hqToast('✨ ' + mySec().nm + ' 님께 ' + it.nm + ' 을(를) 착용해 봤습니다 — 수익 ' + ck5Pct(pv.dProfit)
       + ' · 친분 ' + (pv.dRel > 0 ? '+' : '') + pv.dRel
@@ -1324,8 +1324,8 @@
   }
   /* ══ 👗 피팅룸 ════════════════════════════════════════════════════════════
      · 비서몰(mall) · 비서실 소품(secroom) · 전략실 소품(advroom)을
-       '인물 전신 실사 + 아이템 실사'로 나란히 보여 주고, 장착하면 달라지는 버프를 계산한다.
-     · 구매·장착은 하지 않는다 — 실제 반영은 구매/장착 버튼으로만. */
+       '인물 전신 실사 + 아이템 실사'로 나란히 보여 주고, 착용하면 달라지는 버프를 계산한다.
+     · 구매·착용은 하지 않는다 — 실제 반영은 구매/착용 버튼으로만. */
     var FIT;                         /* { kind: 'mall'|'secroom'|'advroom', id: '...' } */
   /* 🪞 P0-12 (2026-11-30 → 2026-12-01) — 전설(SS) 비서 20조합 실제 착용 전신샷(assets/sec-fit).
      SS 6명 × 몰 의상 전 조합(여 4벌 · 남 3벌)을 다 만들어 두었으므로, 피팅룸에서는 나란히 보기 대신
@@ -1378,7 +1378,7 @@
     return { it: it, rows: [['📈 고문 수익 버프', ck5Pct(pNext - pNow), pNext],
       ['❤️ 충성', (lNext - lNow) ? ck5Pct(lNext - lNow) : '—', lNext]] };
   }
-  /* 창고(현재 장착) 상태에서 이 아이템으로 바꿨을 때의 예상값 — 상태를 건드리지 않고 계산만 */
+  /* 창고(현재 착용) 상태에서 이 아이템으로 바꿨을 때의 예상값 — 상태를 건드리지 않고 계산만 */
   function ck5TryPreviewCreate(it) {
     var slot = it.slot || 'acc';
     var cur = { profit: 0, rel: 0, loyal: 0 };
@@ -1433,7 +1433,7 @@
     var box = document.getElementById('fitStats');
     if (box) {
       var nowP = Math.round(furnProfit() * 10) / 10, nowL = Math.round(furnLoyal() * 10) / 10;
-      box.innerHTML = (st.pv && st.pv.replaced ? '<div class="fit-rep">↔ ' + esc(st.pv.replaced.nm) + ' 을(를) 대체합니다</div>' : '')
+      box.innerHTML = (st.pv && st.pv.replaced ? '<div class="fit-rep">↔ 기존 ' + esc(st.pv.replaced.nm) + ' 자리를 대체합니다</div>' : '')
         + st.rows.map(function (r) {
             return '<div class="fit-row"><span>' + r[0] + '</span><b class="' + (String(r[1]).charAt(0) === '−' ? 'dn' : 'up') + '">' + esc(String(r[1])) + '</b>'
               + (r[2] !== '' && r[1] !== '—' ? '<em>합계 ' + esc(typeof r[2] === 'number' ? String(Math.round(r[2] * 10) / 10) : String(r[2])) + '</em>' : '') + '</div>';
@@ -1444,9 +1444,13 @@
     if (acts) {
       var blocked = (FIT.kind === 'mall') ? ck5TryBlock(st.it) : '';
       var own = (FIT.kind === 'mall') ? ck5Own('mall', FIT.id) : roomHave(FIT.id);
+      /* 👗 2026-12-05 회장님 지적 — 이미 **착용 중**인 비서몰 아이템은 '착용하기'가 아니라 '착용 해제'로.
+         (누르면 ck5Wear 가 같은 슬롯이면 벗기는 토글이다) */
+      var wornNow = (FIT.kind === 'mall') && (ck5Worn('mall', st.it.slot || 'acc') === FIT.id);
       acts.innerHTML = '<button type="button" class="fit-nav" data-fit-nav="-1" aria-label="이전 아이템">‹</button>'
         + (blocked ? '<button type="button" class="fit-buy" disabled>🚫 ' + esc(blocked) + '</button>'
-          : (own ? '<button type="button" class="fit-buy" data-fit-apply="1">' + (FIT.kind === 'mall' ? '장착하기' : '이미 보유') + '</button>'
+          : (own ? '<button type="button" class="fit-buy' + (wornNow ? ' fit-unwear' : '') + '" data-fit-apply="1">'
+                    + (FIT.kind === 'mall' ? (wornNow ? '착용 해제' : '착용하기') : '이미 보유') + '</button>'
                  : '<button type="button" class="fit-buy" data-fit-apply="1">구매 · ' + (adminMode() ? '무료' : hqUSD(st.it.price)) + '</button>'))
         + '<button type="button" class="fit-nav" data-fit-nav="1" aria-label="다음 아이템">›</button>';
     }
@@ -1455,7 +1459,7 @@
       hint.innerHTML = (FIT.kind === 'mall')
         ? (ck5TryBlock(st.it) ? '🚫 ' + esc(ck5TryBlock(st.it)) + ' — 지금 전담 비서(' + esc(mySec() ? mySec().nm : '미고용') + ')에게는 착용해 볼 수 없습니다.'
           : (worn ? '🪞 실제로 입어 본 전신샷입니다 · 구매하면 스타일 배지와 위 버프가 실제로 적용됩니다.'
-                  : '✨ 왼쪽이 내 비서 전신, 오른쪽이 착용해 볼 아이템입니다 · 구매하면 스타일 배지와 위 버프가 실제로 적용됩니다.'))
+                  : '✨ 왼쪽은 내 비서 전신, 오른쪽은 착용해 볼 아이템입니다 · 구매하면 스타일 배지와 위 버프가 실제로 적용됩니다.'))
         : '🪴 소품을 배치하면 위 버프가 실제로 적용됩니다 · ‹ › 로 다른 소품도 미리 볼 수 있습니다.';
     }
     m.classList.add('open');
@@ -1496,6 +1500,8 @@
       if (!ck5Own('mall', id)) ck5Buy('mall', id, false);
       else ck5Wear('mall', id);
     } else roomBuy(id);
+    /* 버튼 이름(착용하기 ↔ 착용 해제)과 상단 미리보기를 바로 다시 그린다 */
+    try { fitRender(); } catch (e) {}
   }
   function ck5StyleChips(k) {
     var out = ck5WornList(k).map(function (it) {
@@ -1509,14 +1515,14 @@
         var pv = ck5TryPreview('mall');
         if (pv) tryChip = '<span class="ck5-trychip">✨ 착용 전 미리보기 ' + esc(pv.it.nm) + ' · 수익 ' + ck5Pct(pv.dProfit)
           + ' · 친분 ' + (pv.dRel > 0 ? '+' : '') + pv.dRel
-          + ' <button type="button" data-ck5try="mall:' + esc(pv.it.k) + '" aria-label="착용해제">✕</button></span>';
+          + ' <button type="button" data-ck5try="mall:' + esc(pv.it.k) + '" aria-label="미리보기 끄기">✕</button></span>';
       }
       if (!s) return '<span>👗 비서 고용 후 착용시킬 수 있습니다</span>';
       if (!out.length) return '<span>👗 아직 착용한 아이템이 없습니다 — 아래 몰에서 골라 주세요</span>' + tryChip;
       out.push('<span>💼 ' + esc(s.nm) + ' 스타일 적용 중</span>');
       if (tryChip) out.push(tryChip);
     }
-    if (k === 'ceo' && !out.length) return '<span>👑 아직 장착한 대표 아이템이 없습니다</span>';
+    if (k === 'ceo' && !out.length) return '<span>👑 아직 착용한 대표 아이템이 없습니다</span>';
     if (k === 'guest' && !out.length) return '<span>🧳 아직 소지한 개인 아이템이 없습니다</span>';
     return out.join('');
   }
@@ -1555,13 +1561,13 @@
     try { paintMotors(); } catch (e) {}
     try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
     try { ck5ItemRefresh(); } catch (e) {}
-    hqToast('🛍️ ' + it.nm + ' 구매 완료 — ' + hqUSD(price) + (k === 'mall' ? ' · 비서가 착용하면 스타일 배지가 붙습니다' : ' · 장착할 수 있습니다'), 'ok');
+    hqToast('🛍️ ' + it.nm + ' 구매 완료 — ' + hqUSD(price) + (k === 'mall' ? ' · 비서가 착용하면 스타일 배지가 붙습니다' : ' · 착용할 수 있습니다'), 'ok');
   }
   function ck5Wear(k, id) {
     var it = ck5Info(k, id), s = ck5Set(k);
     if (!it || !s.own[id]) return;
     var gate = ck5ItemGate(k, it);
-    if (gate) { hqToast(gate + ' — 장착할 수 없습니다', 'warn'); return; }
+    if (gate) { hqToast(gate + ' — 착용할 수 없습니다', 'warn'); return; }
     if (k === 'mall') {
       var sec = mySec();
       if (!sec) { hqToast('👗 전담 비서를 먼저 고용해 주세요 — 상점의 💼 전담 비서', 'warn'); return; }
@@ -1570,8 +1576,8 @@
       }
     }
     var slot = it.slot || 'acc';
-    if (s.wear[slot] === id) { s.wear[slot] = ''; hqToast('👗 ' + it.nm + ' 해제', 'warn'); }
-    else { s.wear[slot] = id; hqToast('✨ ' + it.nm + ' 장착 — ' + (it.profit ? '수익 +' + it.profit + '% ' : '') + (it.loyal ? '충성 +' + it.loyal + '%' : ''), 'ok'); }
+    if (s.wear[slot] === id) { s.wear[slot] = ''; hqToast('👗 ' + it.nm + ' 착용을 해제했습니다', 'warn'); }
+    else { s.wear[slot] = id; hqToast('✨ ' + it.nm + ' 착용했습니다 — ' + (it.profit ? '수익 +' + it.profit + '% ' : '') + (it.loyal ? '충성 +' + it.loyal + '%' : ''), 'ok'); }
     shopSave();
     try { paintShop(); } catch (e) {}
     try { paintSecRoom(); } catch (e) {}

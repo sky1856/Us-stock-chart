@@ -234,16 +234,74 @@
      착용 위치는 `transform: translate(-50%,-100%)` 로 잡아 액세서리마다 종횡비가 달라도
      아랫변만 머리에 고정된다(사진 비율이 달라도 안 틀어짐). */
     var WEAR_POS;
-  /* 전신 사진 위에 얹는 실사 액세서리 한 장. g={acc,sex,...} — 없으면 빈 문자열 */
+  /* 전신 사진 위에 얹는 실사 액세서리 한 장. g={acc,sex,...} — 없으면 빈 문자열
+     🕶️ 2026-12-05 회장님 지적(IMG_3393·3395) — 선글라스가 얼굴 폭보다 작고 눈보다 위에 2D 스티커처럼 떴다.
+     · 크기: 얼굴(눈높이 머리 폭)의 75~80% 까지 키웠다(남 26~27% · 여 30~31% → 실측 머리 폭 33%/41%).
+     · 위치: [아랫변] = 눈 중심 + 렌즈높이/2 → 렌즈 중심이 정확히 눈 높이에 온다.
+     · 질감: 시커먼 단색 → ** 반투명 틴트(opacity .92 · 밝기/채도 보정)** + 유리 반사광(글래스 오버레이) +
+              얇은 그림자로 슬림 프레임처럼 보이게.
+     반환 구조: .hs-wear-wrap(위치·크기) > img.hs-wear(제품컷) + i.hs-wear-gloss(반사광) */
   function accWearHTML(g) {
     var k = String((g && g.acc) || 'none');
     if (!ACC_PHOTO[k]) return '';
     var sx = lookSexOf(g);
     var p = (WEAR_POS[sx] || WEAR_POS.m)[k];
     if (!p) return '';
-    return '<img class="hs-wear wear-' + k + '" src="assets/items/' + ACC_PHOTO[k] + '-wear.webp" alt="" aria-hidden="true"'
-      + ' style="width:' + p[0] + '%;left:' + p[1] + '%;top:' + p[2] + '%" decoding="async">';
+    var pos = 'width:' + p[0] + '%;left:' + p[1] + '%;top:' + p[2] + '%';
+    return '<span class="hs-wear-wrap wear-' + k + '" aria-hidden="true" style="' + pos + '">'
+      + '<img class="hs-wear" src="assets/items/' + ACC_PHOTO[k] + '-wear.webp" alt="" decoding="async">'
+      + '<i class="hs-wear-gloss"></i></span>';
   }
+  /* ── 🌊 2026-12-05 회장님 지적(IMG_3395) — 게스트룸 홀로그램에서 사람이 원통 중앙에 서지 않던 문제.
+     무대 비율(aspect-ratio)마다 배경 사진이 object-fit:cover 로 **좌우 크롭**되는 양이 달라,
+     고정 %(--hs-x:63.2%) 하나로는 어느 비율에서도 원통 중심과 맞을 수 없다.
+     → 배경 사진(GUEST_STAGE.jpeg 900×736)의 **원통 중심 = 가로 63.0%** 를 기준으로,
+       지금 무대의 실제 가로/세로 비율에서 보이는 구간을 계산해 원통 중심이 무대의 몇 %에 오는지 매번 구한다.
+     (인물·후광이 모두 같은 --hs-x 를 쓰므로 발이 원통 바닥 중앙에 선다) */
+  var HOLO_BG_CYL = 0.63, HOLO_BG_AR = 900 / 736;
+  function holoStageFit(el) {
+    try {
+      if (!el || !el.classList || !el.classList.contains('holo-stage')) return;
+      var w = el.clientWidth, h = el.clientHeight;
+      if (!w || !h) return;
+      var r = w / h, x = HOLO_BG_CYL;
+      if (r < HOLO_BG_AR) {
+        /* 세로로 긴 무대 — 높이에 맞춰 그리므로 좌우가 잘린다. 보이는 구간 안에서의 상대 위치로 환산 */
+        var vis = r / HOLO_BG_AR;                       /* 보이는 배경 가로 비율 */
+        x = (HOLO_BG_CYL - (1 - vis) / 2) / vis;
+      }
+      el.style.setProperty('--hs-x', (Math.max(0.05, Math.min(0.95, x)) * 100).toFixed(2) + '%');
+    } catch (e) {}
+  }
+  function holoFitAll() {
+    try { Array.prototype.forEach.call(document.querySelectorAll('.holo-stage'), holoStageFit); } catch (e) {}
+  }
+  try { window.ckqHoloFit = holoFitAll; } catch (e) {}
+  try {
+    var _holoTick = 0;
+    function holoFitSoon() {
+      if (_holoTick) return;
+      var raf = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
+      _holoTick = raf(function () { _holoTick = 0; holoFitAll(); });
+    }
+    /* 새로 그려지는 단상(게스트룸·상점·확대 팝업·방문 창)을 모두 잡는다 — DOM 변화만 감시 */
+    if (window.MutationObserver) {
+      new MutationObserver(function (ms) {
+        for (var i = 0; i < ms.length; i++) {
+          var n = ms[i];
+          if (!n.addedNodes) continue;
+          for (var j = 0; j < n.addedNodes.length; j++) {
+            var a = n.addedNodes[j];
+            if (!a || a.nodeType !== 1) continue;
+            if ((a.classList && a.classList.contains('holo-stage')) || (a.querySelector && a.querySelector('.holo-stage'))) { holoFitSoon(); return; }
+          }
+        }
+      }).observe(document.documentElement, { childList: true, subtree: true });
+    }
+    window.addEventListener('resize', holoFitSoon, { passive: true });
+    window.addEventListener('orientationchange', function () { setTimeout(holoFitAll, 260); });
+    setTimeout(holoFitAll, 600); setTimeout(holoFitAll, 2000);
+  } catch (e) {}
   function holoBodyHTML(g, opt) {
     opt = opt || {};
     var key = fullBodyKey(g);
@@ -1327,11 +1385,11 @@
          남 눈 중심 8.3~8.5% · 여 눈 중심 8.0~8.1% → [아랫변] = 눈중심 + 렌즈높이/2
          (제품컷 종횡비가 달라 렌즈 높이가 다르므로 안경마다 값을 따로 잡는다:
           glasses 1.7% · goldrim 1.95% · sun 2.0% · aviator 2.2%). */
-    m: { crown: [15, 50.7, 3.0], tiara: [17, 50.7, 7.6], glasses: [16, 50.7, 9.2],
-         goldrim: [17, 50.7, 9.3], sun: [18, 50.7, 9.35], aviator: [18, 50.7, 9.45],
+    m: { crown: [15, 50.7, 3.0], tiara: [17, 50.7, 7.6], glasses: [26, 50.7, 9.62],
+         goldrim: [27, 50.7, 9.81], sun: [27, 50.7, 9.77], aviator: [26, 50.7, 9.87],
          headset: [18, 52.0, 17.2] },
-    f: { crown: [15, 48.0, 2.3], tiara: [16, 48.0, 7.4], glasses: [15, 48.0, 8.75],
-         goldrim: [16, 48.0, 8.85], sun: [17, 48.0, 8.9], aviator: [17, 48.0, 9.0],
+    f: { crown: [15, 48.0, 2.3], tiara: [16, 48.0, 7.4], glasses: [30, 48.0, 9.38],
+         goldrim: [31, 48.0, 9.57], sun: [31, 48.0, 9.53], aviator: [30, 48.0, 9.64],
          headset: [17, 48.0, 17.2] }
   };                                                                                            /* 주: helmet 은 그대로 */
   FACE_PORTRAIT = { '4': 'CF_FRESH', '5': 'CF_QUANT', '6': 'CF_WAVE', '7': 'CF_SWING',

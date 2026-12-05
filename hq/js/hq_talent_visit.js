@@ -618,7 +618,7 @@
     var look = lookPartsOf(r);
     var sexKey = lookSexOf(look);       /* 옷장 주인의 성별 그대로 (#34687 · #35064) */
     /* 🧥 2026-12-01 #34687·#34696·#34703 — 옷장 주인(초코 등)의 성별·착장을 기억해 둔다.
-       예전에는 카드의 '착용해보기'가 상점 버튼(data-try → shopTry)까지 타서 **내 캐릭터**의
+       예전에는 카드의 '미리 입어보기'가 상점 버튼(data-try → shopTry)까지 타서 **내 캐릭터**의
        옷을 바꿔 버렸다(내 성별 m 으로 렌더 → 여성 옷장에서 남자옷이 보임). */
     WRD_CTX = { nm: nm, look: { sex: sexKey, fit: look.fit, acc: look.acc, face: look.face }, try: '' };
     var t = document.getElementById('wrdTitle'), sub = document.getElementById('wrdSub');
@@ -637,7 +637,7 @@
       + '<div class="wrd-k wrd-tryline" hidden><span>입어보는 중</span><b></b></div>'
       + '<p class="wrd-note">상대가 공개한 착장만 보입니다 · 상대 보유 목록 전체는 공개되지 않습니다.</p>'
       + '</div></div>'
-      + '<div class="hq-sec">✨ 내가 없는 의상 <em>' + mineMissing.length + '벌 · 👨 남성용 · 👩 여성용 · 🤝 공용 · 착용해보기 / 바로 구매</em></div>'
+      + '<div class="hq-sec">✨ 내가 없는 의상 <em>' + mineMissing.length + '벌 · 👨 남성용 · 👩 여성용 · 🤝 공용 · 미리 입어보기 / 바로 구매</em></div>'
       + '<div class="wrd-grid-host" id="wrdGridHost"></div>';
     paintWardGrid();
     m.classList.add('open');
@@ -1262,7 +1262,7 @@
   function bookEff(k) { return crewBookMul(k); }
   function paintBooks() {
     var bal = shopBalance(), canBuy = !!SHOP.company || adminMode();   /* 교본도 대표/관리자 모드만 */
-    var html = '<div class="book-h">📘 투자 기법 교본 <em>1권 = 1명 장착 · 팀원 1명당 3칸</em>'
+    var html = '<div class="book-h">📘 투자 기법 교본 <em>1권 = 팀원 1명 장착 · 1명당 3칸</em>'
       + '' + '</div><div class="book-row">'
       + BOOKS.map(function (b) {
         var own = bookOwn(b.k), use = bookInUse(b.k), lack = !adminMode() && b.price > bal + 1e-9;

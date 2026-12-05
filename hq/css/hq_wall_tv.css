@@ -98,3 +98,12 @@
     text-shadow:0 1px 2px rgba(0,0,0,.9), 0 0 8px rgba(160,205,255,.14)}
   .wall-live-m .wl-m-ti{display:none !important}
 }
+
+/* 🏛️ 2026-12-05 회장님 지적(7·8번 방) — 사이버 미래형·애플 미니멀은 CK 마크가 무대 정중앙(x 42~58%)에
+   커서, 1~6번 좌표(right:51.0%)의 모바일 LIVE 1위 TV 가 마크를 가렸다.
+   · 두 방에서만 TV 오른쪽 끝을 마크 왼쪽 빈 벽(x 39%)으로 옮긴다 → 이름이 길어져도 왼쪽(창문)으로만 늘어난다.
+   · 1~6번 방 좌표(right:51.0%)는 그대로 둔다. */
+@media (max-width:760px){
+  html[data-roomtheme="cyberfuture"] .wall-live-m,
+  html[data-roomtheme="appleminimal"] .wall-live-m{right:61.0% !important}
+}

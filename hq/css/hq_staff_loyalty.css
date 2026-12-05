@@ -128,6 +128,24 @@
 .hs-wear{position:absolute;height:auto!important;max-height:none!important;z-index:6;pointer-events:none;user-select:none;
   transform:translate(-50%,-100%);
   filter:drop-shadow(0 2px 3px rgba(0,0,0,.55)) drop-shadow(0 0 6px rgba(0,0,0,.3))}
+/* 🕶️ 2026-12-05 — 액세서리 위치·크기를 담는 래퍼(아랫변을 머리에 고정) + 유리 반사광 한 겹 */
+.hs-wear-wrap{position:absolute;z-index:6;pointer-events:none;user-select:none;transform:translate(-50%,-100%);line-height:0}
+.hs-wear-wrap .hs-wear{position:relative;display:block;width:100%;height:auto!important;transform:none;
+  /* 반투명 틴트 렌즈 — 검은 판떼기 느낌을 없앤다(얼굴이 살짝 비친다) */
+  opacity:.92;
+  filter:brightness(1.14) contrast(.94) saturate(.85)
+         drop-shadow(0 1px 1.5px rgba(0,0,0,.45)) drop-shadow(0 0 4px rgba(0,0,0,.26))}
+.hs-wear-wrap .hs-wear-gloss{position:absolute;inset:0;display:block;pointer-events:none;border-radius:10% 10% 12% 12%;
+  background:linear-gradient(112deg, rgba(255,255,255,.42) 0 7%, rgba(255,255,255,.10) 16%, rgba(255,255,255,0) 34%,
+             rgba(255,255,255,0) 64%, rgba(186,224,255,.26) 100%);
+  mix-blend-mode:screen;opacity:.85}
+/* 왕관·티아라·헤드셋은 유리 반사광을 넣지 않는다(금속·패브릭) */
+.hs-wear-wrap.wear-crown .hs-wear-gloss,
+.hs-wear-wrap.wear-tiara .hs-wear-gloss,
+.hs-wear-wrap.wear-headset .hs-wear-gloss{display:none}
+.hs-wear-wrap.wear-crown .hs-wear,
+.hs-wear-wrap.wear-tiara .hs-wear,
+.hs-wear-wrap.wear-headset .hs-wear{opacity:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.55)) drop-shadow(0 0 6px rgba(0,0,0,.3))}
 /* 왕관·티아라는 머리 위로 솓아오르므로 사진 칸 위에 7% 여유를 둔다(전신 사진은 그만큼 작아짐) */
 .ct-fig .wear-box{height:93%}
 .mestat-fig .wear-box{height:88%}

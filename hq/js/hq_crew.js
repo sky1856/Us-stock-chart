@@ -974,7 +974,7 @@
             ? '<button type="button" class="crew-b free done" data-care="' + pid + '" aria-disabled="true" title="오늘 격려 완료 — 내일 다시 무료로 격려할 수 있습니다">☕ 격려 완료</button>'
             : '<button type="button" class="crew-b free" data-care="' + pid + '" title="☕ 무료 격려 — 하루 1회 · 충성도 +5% (돈 들지 않습니다)">☕ 격려</button>')
         + '<button type="button" class="crew-b talk" data-talk="' + pid + '" title="면담 · 연봉 협상">💬 면담</button>'
-        + '<button type="button" class="crew-b res" data-resume="' + pid + '" title="이력서 — 사진 · 장착 교본 · 능력 보너스 · 가구 버프">📄 이력서</button>'
+        + '<button type="button" class="crew-b res" data-resume="' + pid + '" title="이력서 — 사진 · 장착한 교본 · 능력 보너스 · 가구 버프">📄 이력서</button>'
         + '<button type="button" class="crew-b res" data-fire="' + pid + '" title="해고 — 정원 비우기 (되돌릴 수 없음)" style="color:#FFB4B4">🗑️ 해고</button>'
         + '</span></div>'
         + '<div class="om-pay" data-pay-panel="' + pid + '" hidden>'
@@ -1135,7 +1135,7 @@
     hqToast('☕ ' + personName(p) + '(' + (crewInfo(p.role) || {}).nm + ')에게 따뜻한 커피 한 잔과 칭찬을 — 충성도 +5% → '
       + Math.round(personLoyal(p)) + '% (무료 · 하루 1회)', 'ok');
   }
-  /* ── 📄 AI 팀원 이력서 — 사진 · 직급/Lv · 전공 · 장착 교본/능력 보너스 · 가구 버프 ── */
+  /* ── 📄 AI 팀원 이력서 — 사진 · 직급/Lv · 전공 · 장착한 교본/능력 보너스 · 가구 버프 ── */
   function resumeHTML(k) {
     var c = crewInfo(k);
     if (!c) return '<div class="rs-none">팀원 정보를 찾을 수 없습니다.</div>';

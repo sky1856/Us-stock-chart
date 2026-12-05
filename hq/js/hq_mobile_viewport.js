@@ -8,13 +8,26 @@
   function vpW() { return document.documentElement.clientWidth || window.innerWidth; }
   function mobile() { return vpW() <= 900; }
   function lock(h) { H = Math.max(200, Math.round(h)); root.style.setProperty('--app-h', H + 'px'); }
+  /* ①-2 2026-12-05 회장님 지적 — 3D·2D 채팅에서 전송하거나 키보드가 닫힌 뒤 화면이 맨 위로 튕기며
+     대화창이 아래로 내려가 보였다. 원인은 키보드가 닫힐 때(_kb-open 해제) .app.scrollTop 을 **무조건 0**
+     으로 되돌리던 것. 이제는 강제로 0 으로 돌리지 않고, 브라우저가 잘라 내는 범위만 정리해
+     보던 위치(대화창·입력창)를 그대로 둔다. */
+  function settleScroll() {
+    try {
+      var a = document.querySelector('.app');
+      if (!a) return;
+      var max = Math.max(0, a.scrollHeight - a.clientHeight);
+      if (a.scrollTop > max) a.scrollTop = max;
+      if (a.scrollTop < 0) a.scrollTop = 0;
+    } catch (e) {}
+  }
   function setKb(px) {
     px = Math.max(0, Math.round(px));
     if (Math.abs(px - kb) < 2) return;
     kb = px;
     root.style.setProperty('--kb-h', px + 'px');
     if (document.body) document.body.classList.toggle('kb-open', px > 110);
-    if (!(px > 110)) { try { var _a = document.querySelector('.app'); if (_a) _a.scrollTop = 0; } catch (e) {} }
+    if (!(px > 110)) settleScroll();          /* 키보드 닫힘 — 0 으로 튕기지 않고 제자리 유지 */
   }
   /* iOS/Safari 는 키보드가 올라오면 window.innerHeight 는 그대로 두고 visualViewport.height 만 줄이며
      offsetTop 으로 페이지를 위로 민다. .app 을 그 보이는 영역에 그대로 붙여(⓪ CSS) 밀림·빈 공백을 없앤다. */
@@ -136,6 +149,7 @@
     }, 140);
   }, true);
   try { window.__ckqFitComposer = fitComposer; } catch (e) {}
+  try { window.__ckqSettleScroll = settleScroll; } catch (e) {}
   /* visualViewport scroll/resize 는 1프레임에 여러 번 온다 — rAF 로 한 번만 반영 */
   function onVV() {
     if (vvTick) return;
@@ -186,7 +200,9 @@
     }
   }, true);
   document.addEventListener('focusout', function () {
-    setTimeout(resetScrollAndFit, 120);
+    /* 2026-12-05 — 전송 직후 포커스가 빠질 때도 화면을 맨 위로 되돌리지 않는다.
+       iOS 가 주소창·페이지 오프셋을 스스로 되돌리므로 여기서는 높이만 다시 재고 스크롤만 정리한다. */
+    setTimeout(function () { try { measure(); settleScroll(); } catch (e) {} }, 120);
   }, true);
   document.addEventListener('DOMContentLoaded', function () { syncW(); measure(); try { fitComposer(); } catch (e) {} });
   window.addEventListener('load', function () { syncW(); measure(); });

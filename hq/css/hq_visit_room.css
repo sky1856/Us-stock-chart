@@ -19,6 +19,16 @@
 /* 🔒 2026-12-01 — 미고용 회사의 비서실·전략실 칩(잠금) */
 .ck6-vh-vr.lock{color:#7E94A8;background:rgba(18,32,50,.8);border:1px dashed rgba(146,190,255,.24);cursor:default}
 .ck6-vh-vr.lock:hover{border-color:rgba(146,190,255,.24);color:#7E94A8}
+/* 🐛 2026-12-05 회장님 지적(IMG_3390) — 회사방문 목록의 회의실·비서실·전략실 칩이
+   모바일 390px 에서 부모 flex 줄에 밀려 오른쪽이 잘렸다.
+   · 좁은 화면에서는 버튼 줄(.ck6-vh-b)이 카드 폭 전체를 한 줄로 차지하고 안에서 줄바꿈한다.
+   · 칩은 절대 찌그러지지 않고(nowrap) 자기 폭을 지키며, 넘치면 다음 줄로 내려간다. */
+@media (max-width:760px){
+  .ck6-vh-c{flex-wrap:wrap; row-gap:6px}
+  .ck6-vh-b{flex:1 1 100%; justify-content:flex-start; gap:5px}
+  .ck6-vh-b .ck6-vh-vr{margin-left:0}
+  .ck6-vh-vr{flex:0 0 auto; max-width:100%}
+}
 /* 🔒 비서실·전략실 미고용 — 상단 메뉴 자물쇠 배지 */
 .rm-lock{font-style:normal;font-size:8.5px;line-height:1;margin-left:1px;opacity:.95;filter:drop-shadow(0 0 3px rgba(0,0,0,.6))}
 .rm.room-lock,.roommenu .rm.room-lock,.mroom .rm.room-lock{opacity:.66}
@@ -40,7 +50,10 @@
 #vrModal .vr-tabs button[disabled]{opacity:.38;cursor:not-allowed}
 #vrModal .vr-body{padding:10px 12px 14px}
 
+/* 🐛 2026-12-05 회장님 지적(IMG_3392) — 모바일에서 무대가 아래 정보/질문 목록에 밀려 ~90px로
+   찌그러지고 이름표만 남았다. flex 컨테이너 안의 자식이라 flex-shrink 로 줄어든 것 → 0 0 auto 로 고정. */
 .vr-stage{position:relative;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;
+  flex:0 0 auto; flex-shrink:0; min-height:346px;
   height:346px;padding:36px 8px 8px;border-radius:16px;overflow:hidden;background:#08111f;
   border:1px solid rgba(146,190,255,.22);box-shadow:inset 0 0 60px -30px #000}
 .vr-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 45%;z-index:0}
@@ -174,7 +187,7 @@
   #vrModal .vr-tabs{order:9;width:100%;margin:0;overflow-x:auto;-webkit-overflow-scrolling:touch}
   #vrModal .vr-tabs button{flex:1 0 auto;text-align:center}
   #vrModal .vr-tabs button{padding:3px 7px;font-size:9.5px}
-  .vr-stage{height:252px;padding:30px 6px 6px}
+  .vr-stage{height:252px;min-height:252px;padding:30px 6px 6px}
   .vr-cap{font-size:9px;left:7px;top:6px;max-width:56%}
   .vr-badge{font-size:8.5px;right:7px;top:6px;padding:2px 7px}
   #vrModal .vr-join{font-size:8.5px;right:7px;top:27px;padding:2px 7px}
