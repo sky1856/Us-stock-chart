@@ -244,6 +244,60 @@
     if (left > 0) await sleep(left);
   }
 
+  /* Dot 호명은 같은 대화창에서만 처리하고, 일반 채팅 또는 Gemini 답변에 섞지 않는다. */
+  var dotBridgeBusy = false;
+  function dotAddressed(text) {
+    var x = String(text || '').trim();
+    if (!/(?:^|[\s@,.;!?：:])닷(?:님)?(?=$|[\s,.;!?：:])/.test(x)) return null;
+    return x.replace(/^@?닷(?:님)?[\s,.;!?：:]*/, '').trim();
+  }
+  function dotBridgeLine(text) {
+    var el = document.getElementById('dotBridgeLine');
+    if (el) { el.hidden = !text; el.textContent = text || ''; }
+  }
+  async function dotBridgeCall(jwt, data) {
+    var res = await fetch(SB_URL + '/functions/v1/dot-qa-bridge', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + jwt, apikey: SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+    var reply = await res.json();
+    if (!res.ok) throw new Error(reply.error || 'unavailable');
+    return reply;
+  }
+  function dotBridgeSubmit(value) {
+    var text = dotAddressed(value);
+    if (text === null) return false;
+    if (!text) { dotBridgeLine('Dot에게 건넬 말도 같이 적어 주세요. 예: 닷님 안녕하세요'); return true; }
+    if (text.length > 600) { dotBridgeLine('Dot에게 보내는 내용은 600자 이내로 적어 주세요.'); return true; }
+    if (dotBridgeBusy) { dotBridgeLine('앞서 보낸 말의 답을 확인하고 있어요.'); return true; }
+    ckConfirm('아래 내용은 <b>공개 GitHub PR</b>을 거쳐 Dot에게 전달됩니다. 개인정보와 비밀번호는 넣지 마세요.<br><br>'
+      + esc(text).replace(/\n/g, '<br>'), async function () {
+      if (dotBridgeBusy) return;
+      dotBridgeBusy = true;
+      try {
+        var auth = LIVE && LIVE.client && LIVE.client.auth;
+        var session = auth && (await auth.getSession()).data.session;
+        if (!session || !session.access_token) { dotBridgeLine('Dot 연결에는 확인된 운영자 로그인 설정이 필요합니다. 아직 게시하지 않았어요.'); return; }
+        var jwt = session.access_token;
+        var sent = await dotBridgeCall(jwt, {action:'submit', text:text, public_confirmed:true});
+        if (input.value.trim() === String(value).trim()) { input.value = ''; input.style.height = ''; }
+        dotBridgeLine('Dot에게 전달했어요. 이 대화창에서 답을 기다리는 중입니다.');
+        for (var i = 0; i < 18; i++) {
+          await new Promise(function (resolve) { setTimeout(resolve, 8500); });
+          var result = await dotBridgeCall(jwt, {action:'status', request_id:sent.request_id, comment_id:sent.comment_id});
+          if (result.status === 'answered') { dotBridgeLine('Dot: ' + result.reply); return; }
+        }
+        dotBridgeLine('아직 Dot의 답이 오지 않았어요. 요청은 GitHub에 남아 있습니다.');
+      } catch (err) {
+        var reason = String(err && err.message || '');
+        if (reason === 'unsafe_or_unconfirmed') dotBridgeLine('공개하기 어려운 내용이 있어 전송하지 않았어요. 개인정보나 링크를 빼고 다시 적어 주세요.');
+        else if (reason === 'not_allowed' || reason === 'sign_in' || reason === 'setup_required') dotBridgeLine('Dot 연결이 설정되지 않았거나 이 계정에는 권한이 없습니다. 게시하지 않았어요.');
+        else dotBridgeLine('연결 상태를 확인하지 못했어요. 중복을 막기 위해 같은 내용은 바로 다시 보내지 마세요.');
+      } finally { dotBridgeBusy = false; }
+    }, {ok:'공개 전송', warn:true});
+    return true;
+  }
   function send(text) {
     text = (text || '').trim();
     if (!text) return;
@@ -622,9 +676,9 @@ try {
     };
   } catch (e) {}
 try { window.ckqShowScreen = function (spec) { return aiShowScreen(spec); }; } catch (e) {}
-sendBtn.addEventListener('click', function () { send(input.value); });
+sendBtn.addEventListener('click', function () { if (!dotBridgeSubmit(input.value)) send(input.value); });
 input.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!dotBridgeSubmit(input.value)) send(input.value); }
   });
 input.addEventListener('input', function () {
     input.style.height = 'auto';
