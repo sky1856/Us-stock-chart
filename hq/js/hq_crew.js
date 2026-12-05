@@ -934,6 +934,8 @@
   function paintOfficeTeam() {
     try { crewPeopleInit(); } catch (e) {}
     var owner = !!SHOP.company;
+    var rankHost = document.querySelector('[data-office-rank-tbl]');
+    if (rankHost && owner && !rankHost.firstElementChild) rankHost.innerHTML = rankTableHTML('om-rank');
     Array.prototype.forEach.call(document.querySelectorAll('[data-myoffice]'), function (el) {
       el.hidden = !owner;
     });
@@ -1004,7 +1006,7 @@
         }).join('')
       + '<button type="button" class="om-bulk-go" data-bulk-go="1">💰 전원 지급</button>'
       + '</div><span class="om-bulk-sum" data-bulk-sum>' + bulkSum(hqNum(SHOP.bulkPay)) + '</span></div>';
-    rows = rankTableHTML('om-rank') + deptPanelHTML() + bulk + '<div class="om-sum">👥 팀원 ' + crewHave_total() + '명 / 정원 ' + (crewCap() === Infinity ? '무제한' : crewCap() + '명')
+    rows = deptPanelHTML() + bulk + '<div class="om-sum">👥 팀원 ' + crewHave_total() + '명 / 정원 ' + (crewCap() === Infinity ? '무제한' : crewCap() + '명')
       + ' · 하루 운용 손익 ' + hqSigned(crewDaily())
       + ' · 하루 급여 ' + hqUSD(crewPayToday())
       + (crewPayToday() < crewSalaryAll() - 0.5 ? ' <em class="om-cut">(방어·손실일 감면)</em>' : '')
