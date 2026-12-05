@@ -486,11 +486,12 @@
     var match=candidates.values().next().value;
     return match.conflict?null:match;
   }
-  function ck6AffiliationHTML(name) {
+  function ck6AffiliationHTML(name, inVisitCard) {
     var p=ck6ParentCompany(name);
     if(!p)return '';
-    return '<div class="ck6-affiliation"><b>모회사</b> <span>'+esc(p.company||'회사명 확인 중')
-      +'</span><small>자회사 · 모회사 지분 '+esc(String(p.pct))+'%</small></div>';
+    var tag=inVisitCard?'span':'div';
+    return '<'+tag+' class="ck6-affiliation"><b>모회사</b> <span>'+esc(p.company||'회사명 확인 중')
+      +'</span><small>자회사 · 모회사 지분 '+esc(String(p.pct))+'%</small></'+tag+'>';
   }
   function ck6CompanyDayIncome(name) {
     var r = ck6RowOf(name);
@@ -670,7 +671,7 @@
       + '</b>' + (brk.meetK ? ' (' + esc(brk.meetK) + ')' : '') + ' · 🏎️ 차량 <b>' + hqUSD(brk.car)
       + '</b> · 💼 인재 <b>' + hqUSD(brk.talent) + '</b>' + (brk.talentN ? ' (' + esc(brk.talentN) + ')' : '') + '</div>'
       + '<div class="ck6-eq-bs">' + buttons + maBtn + '</div>'
-      + '<p class="ck6-eq-note">배당은 매일 출근 정산 때 내 지갑으로 들어옵니다 · 51%를 넘기면 자회사(계열사)로 편입됩니다</p></div>';
+      + '<p class="ck6-eq-note">배당은 매일 출근 정산 때 내 지갑으로 들어옵니다 · 51% 이상이면 자회사(계열사)로 편입됩니다</p></div>';
   }
   function paintVisitHub() {
     var host = document.querySelector('[data-visit-hub]');
@@ -728,6 +729,7 @@
             return '<span class="room' + (mk ? '' : ' zero') + '">🏢 회의실 <b>' + (mk || '—') + '</b></span>'; })()
         + '</em>'
         + (e ? '<em class="ck6-vh-eq">📈 내 지분 ' + pct + '%' + (pct >= 51 ? ' · 🤝 계열사' : '') + ' · 배당 ' + hqUSD(div) + '/일' : '')
+        + (hasCoRow ? ck6AffiliationHTML(nm, true) : '')
         + '</span>'
         + '<span class="ck6-vh-v"><em>기업가치</em><b>' + hqUSD(val) + '</b></span>'
         + '<span class="ck6-vh-b">'
