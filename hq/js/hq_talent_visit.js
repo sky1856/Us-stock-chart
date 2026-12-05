@@ -43,7 +43,10 @@
   }
   function talentValueMine() {
     var v = crewAssetMine();
-    try { var s = mySec(); if (s) v += hqNum(s.price); } catch (e) {}
+    try {
+      var secRoster = typeof hqSecRoster === 'function' ? hqSecRoster() : [mySec()].filter(Boolean);
+      secRoster.forEach(function (s) { v += hqNum(s.price); });
+    } catch (e) {}
     try { advHired().forEach(function (a) { v += hqNum(a.price); }); } catch (e) {}
     return Math.round(v * 50) / 100;
   }
@@ -550,7 +553,7 @@
     var hit0 = rankOf(nm), r0 = hit0 ? hit0.r : (hqStaffOf(nm) ? hqStaffRow(hqStaffOf(nm)) : null);
     var sec = mine ? mySec() : secOfCompany(nm);
     var advs = mine ? advHired() : advOfCompany(nm);
-    out += '<div class="sc-sec-h">💼 전담 비서 <i>회사당 1명 · ❤️ 충성심</i></div>';
+    out += '<div class="sc-sec-h">💼 전담 비서 <i>현재 근무 중 · ❤️ 충성심</i></div>';
     if (sec) {
       var mysec = mySec();
       var sLoy = mine ? secLoyal() : pubSecLoyal(r0, sec);

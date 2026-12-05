@@ -400,7 +400,7 @@
       + '<div class="mrc-loc">📍 ' + esc(r.loc) + '</div>'
       + '<div class="mrc-rows">'
       + '<span>소집 <b>' + r.cap + '명</b></span>'
-      + '<span>최대 고용 <b>비서 1명 · 고문 ' + advisorCap + '명</b></span>'
+      + '<span>최대 고용 <b>비서 ' + (typeof hqSecHireLimit === 'function' ? hqSecHireLimit(off) : 1) + '명 · 고문 ' + advisorCap + '명</b></span>'
       + '<span>게스트석 <b>' + r.guest + '석</b></span>'
       + '<span>상시 버프 <em>' + esc(buffs.join(' · ')) + '</em></span>'
       + '<span>결론 카드 <b>1일 ' + r.cards + '회</b></span>'
@@ -454,8 +454,9 @@
     } catch (e) {}
   }
   function meetHireSummary() {
-    return '고용 비서 ' + (mySec() ? 1 : 0) + '/1 · 고문 '
-      + advHired().length + '/' + advHireLimit();
+    var secCount = typeof hqSecRoster === 'function' ? hqSecRoster().length : (mySec() ? 1 : 0);
+    var secMax = typeof hqSecHireLimit === 'function' ? hqSecHireLimit() : 1;
+    return '고용 비서 ' + secCount + '/' + secMax + ' · 고문 ' + advHired().length + '/' + advHireLimit();
   }
   function paintMeetHireSummary() {
     var ppl = document.getElementById('msPeople');

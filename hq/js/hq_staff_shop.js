@@ -696,6 +696,10 @@
   function giftSend(k, conf, buy) {
     var g = giftInfo(k);
     if (!g || !GIFT_TARGET) return;
+    if (GIFT_TARGET.type === 'sec' && (!mySec() || mySec().nm !== GIFT_TARGET.name)) {
+      hqToast('전담 비서가 바뀌었습니다. 받을 비서를 다시 선택해 주세요.', 'warn');
+      return;
+    }
     if (buy || giftOwn(k) <= 0) { giftBuy(k, true); }
     if (giftOwn(k) <= 0) return;
     var tastes = GIFT_TARGET.tastes.split(',').map(function (s) { return s.trim(); });
@@ -868,6 +872,99 @@
     return o;
   }
   function mySec() { var s = secState(); return s.emp ? secInfo(s.emp) : null; }
+  /* SHOP.sec remains the active record for existing payroll, meetings and perk readers. */
+  function hqSecReserve() {
+    var st = SHOP.secReserve;
+    return st && !Array.isArray(st) && typeof st === 'object' && st.emp !== secState().emp && secInfo(st.emp) ? st : null;
+  }
+  function hqSecRoster() {
+    var active = mySec(), reserve = hqSecReserve();
+    if (!reserve) return active ? [active] : [];
+    return active ? [active, secInfo(reserve.emp)] : [secInfo(reserve.emp)];
+  }
+  function hqSecHireLimit(officeKey) {
+    var key = officeKey == null ? String(SHOP.office || 'default') : String(officeKey);
+    if (officeKey == null && key === 'default' && SHOP.company && typeof officeReturnKey === 'function') key = officeReturnKey();
+    return (OFFICE_GRADE[key] || 0) >= OFFICE_GRADE.sky ? 2 : 1;
+  }
+  function hqSecPlacement(id) {
+    var roster = hqSecRoster(), limit = hqSecHireLimit();
+    if (roster.some(function (s) { return s.id === id; })) return 'owned';
+    if (!roster.length) return 'active';
+    if (roster.length < limit) return 'reserve';
+    return limit === 1 && roster.length === 1 && !!mySec() ? 'replace' : 'full';
+  }
+  function hqSecPlacementKey(mode) {
+    return [mode, hqSecHireLimit(), secState().emp || '', (hqSecReserve() || {}).emp || ''].join('|');
+  }
+  function hqSecClearPreview() {
+    try { if (typeof CK5_TRY !== 'undefined') CK5_TRY = null; } catch (e) {}
+    try { if (GIFT_TARGET && GIFT_TARGET.type === 'sec') closeGift(); } catch (e) {}
+    try { if (FIT && FIT.kind === 'mall') fitClose(); } catch (e) {}
+    try { if (typeof ck5ItemClose === 'function') ck5ItemClose(); } catch (e) {}
+  }
+  function hqSecSetActive(record, wear) {
+    SHOP.sec = record;
+    ck5Set('mall').wear = Object.assign({}, wear || {});
+    hqSecClearPreview();
+  }
+  /* Detached DOM is private to this wallet and never serialized into public room state. */
+  var HQ_SEC_CHATS = new WeakMap();
+  function hqSecChatCache() {
+    var cache = HQ_SEC_CHATS.get(SHOP);
+    if (!cache) { cache = Object.create(null); HQ_SEC_CHATS.set(SHOP, cache); }
+    return cache;
+  }
+  function hqSecRefresh() {
+    shopSave();
+    try { if (typeof paintMeetHireSummary === 'function') paintMeetHireSummary(); } catch (e) {}
+    try { if (typeof paintMeetRoster === 'function') paintMeetRoster(); } catch (e) {}
+    try { if (typeof paintMeetStage === 'function') paintMeetStage(); } catch (e) {}
+    try { paintShop(); } catch (e) {}
+    try { paintSecRoom(); } catch (e) {}
+    try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+  }
+  function hqSecSelect(id) {
+    var current = mySec(), reserve = hqSecReserve();
+    if (!hqCan('sec')) return false;
+    if (current && current.id === id) return true;
+    if (!reserve || reserve.emp !== id) return false;
+    if (typeof MEET_RUN !== 'undefined' && MEET_RUN && MEET_RUN.busy) {
+      hqToast('회의 진행 중에는 전담 비서를 바꿀 수 없습니다', 'warn');
+      return false;
+    }
+    var old = secState(), next = Object.assign({}, reserve), wear = next.wear;
+    delete next.wear;
+    if (old.lDay && !SHOP.staffLoyalDay) SHOP.staffLoyalDay = old.lDay;
+    SHOP.secReserve = current ? Object.assign({}, old, { wear: Object.assign({}, ck5Set('mall').wear) }) : null;
+    hqSecSetActive(next, wear);
+    hqSecRefresh();
+    hqToast('💼 ' + secInfo(id).nm + ' 님을 전담 비서로 지정했습니다', 'ok');
+    return true;
+  }
+  function hqSecAssignHire(s, mode, rel) {
+    var record = { emp: s.id, hired: ck4Today(), rel: rel, loyal: STAFF_LOY0,
+      up: {}, care: {}, orders: [], gifts: 0 };
+    if (mode === 'reserve') { SHOP.secReserve = record; }
+    else {
+      var old = secState();
+      if (old.emp) delete hqSecChatCache()[old.emp];
+      if (old.lDay && !SHOP.staffLoyalDay) SHOP.staffLoyalDay = old.lDay;
+      hqSecSetActive(record, {});
+    }
+  }
+  function hqSecBusy() {
+    if (typeof MEET_RUN !== 'undefined' && MEET_RUN && MEET_RUN.busy) {
+      hqToast('회의 진행이 끝난 뒤 비서 계약을 변경해 주세요', 'warn');
+      return true;
+    }
+    return false;
+  }
+  function hqSecWarnPlacement(mode) {
+    if (mode === 'owned') hqToast('💼 이미 고용한 비서입니다', 'warn');
+    if (mode === 'full') hqToast('🔒 비서 정원 ' + hqSecHireLimit() + '명 — 기존 계약을 종료하거나 사무실을 올려 주세요', 'warn');
+    return mode === 'owned' || mode === 'full';
+  }
     var SEC_IMG;
     var SEC_STYLE_IMG;           /* 🖤 6차 — 시크 스타일 3인 전용 실사 */
     var SEC_STYLE2_IMG;         /* 🌟 7차 — 셀럽 스타일 5인 전용 실사 */
@@ -887,14 +984,16 @@
   function secFull(id) { return secImgBase(id) + 'full-transparent.webp'; }                                     /* 비서실 배치 — 누끼 전신 */
     var SEC_UP;
   function secUpOn(k) { return !!secState().up[k]; }
-  function secBuyUp(k, conf) {
+  function secBuyUp(k, conf, prior) {
     var u = null;
     SEC_UP.forEach(function (x) { if (x.k === k) u = x; });
     if (!u || !mySec()) { hqToast('💼 전담 비서를 먼저 고용해 주세요', 'warn'); return; }
+    var emp = mySec().id, wallet = SHOP;
+    if (prior && (prior.emp !== emp || prior.wallet !== wallet)) { hqToast('전담 비서가 바뀌었습니다. 다시 확인해 주세요.', 'warn'); return; }
     if (secUpOn(k)) return;
     var bal = shopBalance(), cost = adminMode() ? 0 : u.price;
     if (!conf) {
-      ckConfirm('💼 <b>' + u.nm + '</b> 업그레이드에 ' + hqUSD(cost) + '을(를) 쓰시겠습니까?<br>' + u.note, function () { secBuyUp(k, true); }, { ok: '업그레이드' });
+      ckConfirm('💼 <b>' + u.nm + '</b> 업그레이드에 ' + hqUSD(cost) + '을(를) 쓰시겠습니까?<br>' + u.note, function () { secBuyUp(k, true, { emp: emp, wallet: wallet }); }, { ok: '업그레이드' });
       return;
     }
     if (!adminMode() && cost > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + hqUSD(cost) + ' 필요', 'warn'); return; }
@@ -906,49 +1005,54 @@
     try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
     hqToast('💼 ' + u.nm + ' 완료 — ' + u.note, 'ok');
   }
-  function secHire(id, conf) {
+  function secHire(id, conf, prior) {
     var s = secInfo(id);
     if (!s) return;
+    if (!hqCan('sec')) { hqToast('💼 회사를 설립한 대표만 비서를 고용할 수 있습니다', 'warn'); return; }
     if (isUSgrade(s) && !usUnlock()) { hqToast('🔴 US급 전담 비서는 ' + spUnlockText() + ' (회사 설립 후)', 'warn'); return; }
-    if (!hqCan('sec')) { hqToast('💼 회사를 설립한 대표만 전담 비서를 고용할 수 있습니다', 'warn'); return; }
-    var cur = mySec();
-    if (cur && cur.id === id) { hqToast('💼 이미 고용한 전담 비서입니다', 'warn'); return; }
+    var mode = hqSecPlacement(id), key = hqSecPlacementKey(mode);
+    if (hqSecWarnPlacement(mode) || (mode !== 'reserve' && hqSecBusy())) return;
+    if (prior && (prior.wallet !== SHOP || prior.key !== key)) { hqToast('비서 정원이 바뀌었습니다. 다시 확인해 주세요.', 'warn'); return; }
     var cost = adminMode() ? 0 : s.price, bal = shopBalance();
+    if (prior && prior.cost !== cost) { hqToast('고용 비용이 바뀌었습니다. 다시 확인해 주세요.', 'warn'); return; }
     if (!conf) {
-      ckConfirm('💼 <b>' + s.nm + '</b> (' + s.role + ') 님을 전담 비서로 고용하시겠습니까?<br>'
+      var wallet = SHOP;
+      ckConfirm('💼 <b>' + esc(s.nm) + '</b> (' + esc(s.role) + ') 님을 고용하시겠습니까?<br>'
         + gradeBadge(secGrade(s)) + ' 고용가 <b>' + hqUSD(cost) + '</b> · 급여/일 <b>' + hqUSD(s.pay) + '</b><br>'
-        + '성격 ' + s.pers + ' · 능력 ' + s.abil + ' · 취향 ' + s.taste
-        + (s.buff ? '<br>고유 버프 ' + secBuffText(s) : '')
-        + (cur ? '<br><b>⚠ 기존 비서 ' + cur.nm + ' 님은 계약 종료됩니다 (회사당 1명)</b>' : ''),
-        function () { secHire(id, true); }, { ok: '고용' });
+        + '성격 ' + esc(s.pers) + ' · 능력 ' + esc(s.abil) + ' · 취향 ' + esc(s.taste)
+        + (s.buff ? '<br>고유 버프 ' + esc(secBuffText(s)) : '')
+        + (mode === 'replace' ? '<br><b>⚠ 기존 비서 ' + esc(mySec().nm) + ' 님은 계약이 종료됩니다 (현재 사무실 정원 1명).</b>' : '')
+        + (mode === 'reserve' ? '<br>대기 비서로 고용합니다. 전담과 효과는 비서실에서 전환할 수 있습니다.' : ''),
+        function () { secHire(id, true, { wallet: wallet, key: key, cost: cost }); }, { ok: '고용' });
       return;
     }
     if (!adminMode() && cost > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + hqUSD(cost), 'warn'); return; }
-    if (!adminMode()) SHOP.spent = ck4Round(hqNum(SHOP.spent) + cost);
-    var st = secState();
-    st.emp = id; st.hired = ck4Today(); st.rel = Math.max(st.rel, 10);
-    st.loyal = STAFF_LOY0;                       /* ❤️ 12차 — 새 비서는 충성심 75% 에서 출발 */
-    st.care = {};
-    shopSave();
-    try { if (typeof paintMeetHireSummary === "function") paintMeetHireSummary(); } catch (e) {}
-    try { paintShop(); } catch (e) {}
-    try { paintSecRoom(); } catch (e) {}
-    try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
-    hqToast('💼 ' + s.nm + ' 전담 비서 취임 — ' + hqUSD(cost) + ' · 💼 비서실에서 1:1로 대화하세요', 'ok');
+    if (cost > 0) SHOP.spent = ck4Round(hqNum(SHOP.spent) + cost);
+    hqSecAssignHire(s, mode, 10);
+    hqSecRefresh();
+    hqToast('💼 ' + s.nm + ' 님 ' + (mode === 'reserve' ? '대기 비서 고용' : '전담 비서 취임') + ' — ' + hqUSD(cost), 'ok');
   }
-  function secFire() {
-    var s = mySec();
-    if (!s) return;
-    ckConfirm('💼 <b>' + s.nm + '</b> 님과의 전담 비서 계약을 종료할까요?<br>업그레이드·친분도가 초기화됩니다.', function () {
-      var st = secState(); st.emp = ''; st.up = {}; st.rel = 0; st.gifts = 0;
-      st.loyal = 0; st.care = {}; st.badDays = 0; st.lDay = '';
-      shopSave();
-      try { if (typeof paintMeetHireSummary === "function") paintMeetHireSummary(); } catch (e) {}
-      try { paintSecRoom(); } catch (e) {}
-      try { paintShop(); } catch (e) {}
-      /* 💼 2026-12-02 — 비서가 없어도 비서실은 **빈 방 + 고용 목록**으로 남는다(닫지 않는다) */
-      try { paintSecRoom(); } catch (e2) {}
-      hqToast('💼 전담 비서 계약 종료 — 비서실에서 바로 새 비서를 고용할 수 있습니다', 'warn');
+  function secFire(id) {
+    var current = mySec(), reserve = hqSecReserve();
+    var s = id ? hqSecRoster().find(function (x) { return x.id === id; }) : current;
+    if (!s || (current && current.id === s.id && hqSecBusy())) return;
+    var wallet = SHOP;
+    ckConfirm('💼 <b>' + esc(s.nm) + '</b> 님의 계약을 종료할까요?<br>이 비서의 업그레이드·친분도·착용 설정이 초기화됩니다.', function () {
+      if (wallet !== SHOP) return;
+      var active = mySec(), latestReserve = hqSecReserve();
+      if (active && active.id === s.id) {
+        if (hqSecBusy()) return;
+        var old = secState();
+        if (old.lDay && !SHOP.staffLoyalDay) SHOP.staffLoyalDay = old.lDay;
+        var next = latestReserve ? Object.assign({}, latestReserve) : {}, wear = next.wear;
+        delete next.wear;
+        SHOP.secReserve = null;
+        hqSecSetActive(next, wear);
+      } else if (latestReserve && latestReserve.emp === s.id) SHOP.secReserve = null;
+      else return;
+      delete hqSecChatCache()[s.id];
+      hqSecRefresh();
+      hqToast('💼 ' + s.nm + ' 님 계약 종료', 'warn');
     }, { ok: '계약 종료', warn: true });
   }
   function secQs() {
@@ -1035,10 +1139,28 @@
       setTimeout(function () { try { el.classList.remove('hire-flash'); } catch (e) {} }, 2400);
     }, 90);
   }
+  function hqSecRosterHTML() {
+    var roster = hqSecRoster(), active = mySec(), limit = hqSecHireLimit();
+    return '<div class="hq-sec">👥 비서 ' + roster.length + '/' + limit + '명 <em>전담 1명만 대화·회의·효과 적용</em></div>'
+      + (roster.length > limit ? '<p class="m5-note">현재 정원을 넘지만 기존 계약은 유지됩니다. 새 고용은 정원 이하로 조정한 뒤 가능합니다.</p>' : '')
+      + '<div class="quote-b">' + roster.map(function (m) {
+        var on = active && active.id === m.id;
+        return (on ? '<span class="ins-tag">전담 · ' + esc(m.nm) + '</span>'
+          : '<button type="button" class="alt" data-sec-select="' + escAttr(m.id) + '">대기 · ' + esc(m.nm) + ' 전담으로</button>'
+            + '<button type="button" class="ghost" data-sec-fire="' + escAttr(m.id) + '">' + esc(m.nm) + ' 계약 종료</button>');
+      }).join('') + '</div>';
+  }
   function paintSecRoom() {
     var host = document.querySelector('[data-sec-room]');
     if (!host) return;
     /* 🔒 2026-12-01 #35752 — 미고용이면 방이 열리지 않으므로(openRoom 잠금) 이 화면은 고용 뒤에만 그려진다. */    var s = mySec(), st = secState();
+    var lastLog = host.querySelector('#secLog'), lastInput = host.querySelector('#secQIn');
+    var roster = hqSecRoster(), chat = hqSecChatCache();
+    var lastFor = lastLog && lastLog.getAttribute('data-sec-log-for');
+    if (host._hqSecWallet === SHOP && lastFor && roster.some(function (m) { return String(m.id) === lastFor; })) {
+      chat[lastFor] = { log: lastLog, input: lastInput };
+    }
+    host._hqSecWallet = SHOP;
     if (!s) {
       /* 🧍 비서가 없어도 '내 방'은 보인다 — 빈 비서실에 서 있는 내 캐릭터(대표/사원/회장)와 **이 방 안 고용 목록**
          (2026-12-02 회장님 지시 — 비서 고용은 💼 비서실에서, 상점은 카탈로그) */
@@ -1047,10 +1169,12 @@
         + '<div class="secroom-stage ct-stage solo">' + ctMeSlot({ mezoom: 'sec' }) + '</div></div>'
         + '<div class="ct-empty-note">'
         + '<b>💼 아직 전담 비서가 없습니다</b>'
-        + '<span>아래 전담 AI 비서 33명 중 한 명을 고용하면 이 방에서 1:1로 지시·보고를 받습니다.</span></div>'
-        + '<div class="hq-sec" id="secHireIn">👥 전담 비서 고용 <em>💼 비서실에서 바로 고용 — 회사당 1명</em></div>'
+        + '<span>비서를 고용하면 이 방에서 1:1로 지시·보고를 받습니다.</span></div>'
+        + hqSecRosterHTML()
+        + '<div class="hq-sec" id="secHireIn">👥 비서 고용 <em>오션뷰 스카이 라운지 이상에서 최대 2명</em></div>'
         + '<div data-sec-shop-room></div>';
       var t0 = document.getElementById('secSub'); if (t0) t0.textContent = '전담 AI 비서 · 미고용';
+      var tt0 = document.getElementById('secTitle'); if (tt0) tt0.textContent = '비서실';
       try { paintSecShop(); } catch (e0) {}
       return;
     }
@@ -1063,9 +1187,8 @@
               : '<button type="button" data-secup="' + u.k + '"' + ((adminMode() || u.price <= shopBalance()) ? '' : ' disabled') + '>' + hqUSD(u.price) + ' 업그레이드</button>')
         + '</div>';
     }).join('');
-    var oldLog = host.querySelector('#secLog');
-    var keepChat = oldLog && oldLog.getAttribute('data-sec-log-for') === String(s.id);
-    var oldInput = keepChat ? host.querySelector('#secQIn') : null;
+    var savedChat = chat[String(s.id)] || {};
+    var oldLog = savedChat.log, oldInput = savedChat.input, keepChat = !!oldLog;
     var hadFocus = oldInput && document.activeElement === oldInput;
     var orders = (st.orders || []);
     var baseSecPhoto = secFull(s.id);
@@ -1082,6 +1205,7 @@
       + '<span style="color:#FFB0C0">❤️ 충성심 ' + secLoyal() + '% ' + loyalWord(secLoyal()) + (staffLoyFire(secLoyal()) ? ' · 🔥 이직 유력' : '') + '</span>'
       + (s.buff ? '<span style="color:#FFD98A">🌟 고유 버프 ' + esc(secBuffText(s)) + '</span>' : '')
       + '<p>' + esc(secLine()) + '</p></div>'
+      + hqSecRosterHTML()
       + '<div class="hq-sec">💬 ' + esc(s.nm) + ' 비서와 대화</div>'
       + '<div class="pb-ask"><input type="text" id="secQIn" maxlength="120" autocomplete="off" placeholder="지시·질문 (예: 오늘 브리핑 정리해줘)" aria-label="전담 비서에게 지시">'
       + '<button type="button" data-sec-send="1">보내기</button></div>'
@@ -1108,10 +1232,10 @@
       + '<div class="quote-b"><button type="button" class="alt" data-gift-open="sec:' + esc(s.nm) + ':' + esc(s.taste) + '">🎁 선물 주기</button>'
       + '<button type="button" class="alt" data-fit-open="mall:' + (SEC_MALL[0] ? SEC_MALL[0].k : '') + '">✨ 미리 입어보기</button>'
       + '<button type="button" class="ghost" data-room-scroll="secShopIn">🛍️ 비서몰 · 인테리어 (아래)</button>'
-      + '<button type="button" class="ghost" data-sec-replace="1">🔁 비서 교체</button>'
-      + '<button type="button" class="ghost" data-sec-fire="1">계약 종료</button></div>'
+      + '<button type="button" class="ghost" data-sec-replace="1">' + (hqSecHireLimit() === 1 && roster.length === 1 ? '🔁 비서 교체' : '👥 비서 고용 목록') + '</button>'
+      + '<button type="button" class="ghost" data-sec-fire="' + escAttr(s.id) + '">전담 계약 종료</button></div>'
       /* 👥 2026-12-02 — 비서 교체도 **이 방 안**에서 (상점은 카탈로그만) */
-      + '<div class="hq-sec" id="secHireIn">🔁 전담 비서 교체 <em>다른 비서를 고르면 교체됩니다</em></div>'
+      + '<div class="hq-sec" id="secHireIn">👥 비서 고용 <em>' + (hqSecHireLimit() === 1 && roster.length === 1 ? '다른 비서를 고르면 교체됩니다' : '정원 ' + hqSecHireLimit() + '명') + '</em></div>'
       + '<div data-sec-shop-room></div>'
       + '<div class="hq-sec">🚀 비서 4대 업그레이드 <em>모닝 브리핑 · 위험 알림 · 회의실 요약 참석 · 일정·지시 100% 수행</em></div>'
       + '<div class="sec-up">' + ups + '</div>';
@@ -1158,8 +1282,9 @@
     var ctx = '비서 성격: ' + (s ? s.pers : '') + ' · 능력: ' + (s ? s.abil : '') + ' · 취향: ' + (s ? s.taste : '')
       + ' · 회사 ' + (SHOP.company || '미창업') + ' · 팀 ' + crewPeople().length + '명 · 총순자산 ' + hqSigned(hqTotalNet())
       + ' · 은행 예금 ' + hqUSD(bank().dep) + ' 대출 ' + hqUSD(bank().loan) + ' · 보험 ' + (insAct().length ? insAct().length + '건' : '없음');
+    var fallback = secAnswer(q);
     ck6AskAI({ who: (s ? s.nm + ' · ' + s.role : '전담 비서'), skill: (s ? s.abil : '비서'), rank: '비서', ctx: ctx, q: label })
-      .then(function (t) { paintPbLogInto(log, label, t ? esc(t) : secAnswer(q), false); });
+      .then(function (t) { paintPbLogInto(log, label, t ? esc(t) : fallback, false); });
     pbAddRel(0);
     if (s) { var st = secState(); st.rel = Math.min(100, hqNum(st.rel) + 1); shopSave(); }
     staffCare('sec', '', 1);                       /* 대화 +1, 비서 격려와 일일 한도를 공유 */
@@ -1361,10 +1486,11 @@
   function staffLoyalTick() {
     var st = secState(), a = advState(), today = quizToday();
     if (!st.emp && !(a.list || []).length) return 0;
-    if (st.lDay === today) return 0;
-    st.lDay = today;
+    if ((SHOP.staffLoyalDay || st.lDay) === today) return 0;
+    st.lDay = SHOP.staffLoyalDay = today;
     var day = hqNum(crewDaily());                       /* 오늘 팀 운용 손익 */
-    st.badDays = (day < 0) ? hqNum(st.badDays) + 1 : 0;
+    SHOP.staffLoyalBadDays = (day < 0) ? hqNum(SHOP.staffLoyalBadDays == null ? st.badDays : SHOP.staffLoyalBadDays) + 1 : 0;
+    st.badDays = SHOP.staffLoyalBadDays;
     var b = bank(), pay = crewPayToday();
     var d = 0, why = [];
     if (st.badDays >= 2) { d -= 2; why.push('실적 연속 부진'); }
@@ -1917,13 +2043,16 @@
   function secShopHTML(opt) {
     opt = opt || {};
     var hire = !!opt.hire;
-    var st = secState(), cur = mySec();
-    return (opt.gridOnly ? '' : '<div class="ins-act" style="margin-bottom:6px"><b>💼 전담 AI 비서 ' + SEC.length + '명</b> <em>' + gradeCountText(SEC, secGrade) + ' — B→A→S→SS→US 등급순 · 🔴 US는 오션뷰 스카이 라운지 이상 · 회사당 1명</em>'
-      + (cur ? '<span class="ins-tag">현재 ' + esc(cur.nm) + '</span>' : '') + '</div>'
+    var cur = mySec(), roster = hqSecRoster();
+    return (opt.gridOnly ? '' : '<div class="ins-act" style="margin-bottom:6px"><b>💼 전담 AI 비서 ' + SEC.length + '명</b> <em>' + gradeCountText(SEC, secGrade) + ' — B→A→S→SS→US 등급순 · 고용 ' + roster.length + '/' + hqSecHireLimit() + '명 · 오션뷰 스카이 라운지 이상 2명</em>'
+      + (cur ? '<span class="ins-tag">전담 ' + esc(cur.nm) + '</span>' : '') + '</div>'
       + gradeLegendHTML())
       + '<div class="hstaff-grid">' + staffSort(SEC, secGrade).map(function (s) {
-        var own = st.emp === s.id;
-        var lock = isUSgrade(s) && !usUnlock();   /* US만 잠금 · B/A/S/SS는 설립만으로 열린다 */
+        var active = !!cur && cur.id === s.id, mode = hqSecPlacement(s.id), own = mode === 'owned';
+        var lock = !own && isUSgrade(s) && !usUnlock();
+        var allowed = hqCan('sec'), blocked = own || lock || !allowed || mode === 'full';
+        var label = active ? '전담 중' : own ? '대기 중' : !allowed ? '🔒 설립 필요'
+          : lock ? '해금 필요' : mode === 'full' ? '정원 가득' : mode === 'replace' ? '교체' : '고용';
         return '<div class="hstaff-c' + (own ? ' own' : '') + (s.sp ? ' sp' : '') + (secGrade(s) === 'S' ? ' gS' : (secGrade(s) === 'A' ? ' gA' : (secGrade(s) === 'US' ? ' gUS' : ''))) + '">'
           + '<div class="hs-top"><span class="hs-ph" data-ck5zoom="sec:' + s.id + '" role="button" tabindex="0" title="' + escAttr(s.nm) + ' 전신 사진 · 등급 · 상세 보기"><img alt="' + esc(s.nm) + '" loading="lazy" src="' + secFace(s.id) + '"></span>'
           + '<span class="hs-nm"><b>' + esc(s.nm) + ' ' + gradeBadge(secGrade(s)) + '</b><span>' + esc(s.role) + '</span></span></div>'
@@ -1932,10 +2061,8 @@
           + '<span class="hs-buff">고용가 ' + hqUSD(s.price) + ' · 급여/일 ' + hqUSD(s.pay) + '</span>'
           + (lock ? '<span class="m5-lock">🔒 ' + esc(spUnlockText()) + '</span>' : '')
           + (hire
-              ? '<button type="button" data-sechire="' + s.id + '"' + ((own || lock || !hqCan('sec')) ? ' disabled' : '')
-                + (!hqCan('sec') ? ' title="🔒 회사 설립 필요"' : '') + '>'
-                + (own ? '전담 비서' : (lock ? '해금 필요' : (!hqCan('sec') ? '🔒 설립 필요' : (cur ? '교체' : '고용')))) + '</button>'
-              : '<span class="hstaff-src">' + (own ? '💼 현재 전담 비서' : (cur ? '🔒 비서 정원 가득' : '💼 비서실에서 고용')) + '</span>')
+              ? '<button type="button" data-sechire="' + escAttr(s.id) + '"' + (blocked ? ' disabled' : '') + '>' + label + '</button>'
+              : '<span class="hstaff-src">' + (own || blocked ? label : '💼 비서실에서 고용') + '</span>')
           + '</div>';
       }).join('') + '</div>';
   }
@@ -2178,23 +2305,27 @@
         }).join(' ') : '<span class="furn-none">미고용 · 모신 고문 없음</span>')
       + '</b></div>';
   }
-  function scoutSec(victim, conf) {
-    var sec = secOfCompany(victim), my = mySec();
+  function scoutSec(victim, conf, prior) {
+    var sec = secOfCompany(victim);
     if (!sec) { hqToast('💼 ' + victim + ' 님의 회사에는 채용된 전담 비서가 없습니다', 'warn'); return; }
     var hitS = rankOf(victim), rrowS = hitS ? hitS.r : (hqStaffOf(victim) ? hqStaffRow(hqStaffOf(victim)) : null);
     var loy = pubSecLoyal(rrowS, sec);                 /* ❤️ 12차 — 상대 비서의 공개 충성심 */
     var mul = staffScoutFeeMul(1.5, loy);              /* 충성심 낮을수록 이적료↓ */
     var chaD = (typeof charismaBonus === 'function') ? charismaBonus().disc : 0;   /* ✨ 매력 — 이적료 협상 */
     var fee = Math.round(sec.price * mul * (1 - chaD)), sal = sec.pay;
-    var bal = shopBalance();
-    if (scoutBlocked()) return;
-    if (my && my.id === sec.id) { hqToast('💼 이미 내 전담 비서입니다', 'warn'); return; }
+    var bal = shopBalance(), mode = hqSecPlacement(sec.id), key = hqSecPlacementKey(mode);
+    if (scoutBlocked() || hqSecWarnPlacement(mode) || (mode !== 'reserve' && hqSecBusy())) return;
+    if (isUSgrade(sec) && !usUnlock()) { hqToast('🔴 US급 전담 비서는 ' + spUnlockText() + ' (회사 설립 후)', 'warn'); return; }
+    if (prior && (prior.wallet !== SHOP || prior.id !== sec.id || prior.key !== key || prior.fee !== fee)) { hqToast('스카우트 조건이 바뀌었습니다. 다시 확인해 주세요.', 'warn'); return; }
     if (!conf) {
+      var wallet = SHOP;
       ckConfirm('💌 <b>' + esc(victim) + '</b> 님의 전담 비서 <b>' + sec.nm + '</b> 님을 스카우트하시겠습니까?<br>'
         + '이적료 <b>' + hqUSD(fee) + '</b> (몸값 × ' + mul.toFixed(2) + ') · 급여/일 <b>' + hqUSD(sal) + '</b><br>'
         + '❤️ 현재 충성심 <b>' + loy + '%</b> ' + loyalWord(loy) + (staffLoyFire(loy) ? ' · 🔥 이직 유력' : '')
-        + '<br>성격 ' + sec.pers + ' · 능력 ' + sec.abil + (my ? '<br>⚠ 기존 비서 ' + my.nm + ' 님은 계약 종료' : ''),
-        function () { scoutSec(victim, true); }, { ok: '스카우트' });
+        + '<br>성격 ' + sec.pers + ' · 능력 ' + sec.abil
+        + (mode === 'replace' ? '<br>⚠ 기존 비서 ' + esc(mySec().nm) + ' 님은 계약 종료' : '')
+        + (mode === 'reserve' ? '<br>대기 비서로 고용합니다.' : ''),
+        function () { scoutSec(victim, true, { wallet: wallet, id: sec.id, key: key, fee: fee }); }, { ok: '스카우트' });
       return;
     }
     if (fee > bal + 1e-9) { hqToast('이적료가 부족합니다 — ' + hqUSD(fee) + ' 필요 · 보유 ' + hqUSD(bal), 'warn'); return; }
@@ -2208,14 +2339,8 @@
       return;
     }
     SHOP.spent = ck4Round(hqNum(SHOP.spent) + fee);
-    var st = secState();
-    st.emp = sec.id; st.hired = ck4Today(); st.rel = Math.max(st.rel, 30);
-    st.loyal = STAFF_LOY0; st.care = {}; st.badDays = 0;   /* 스카우트해 온 비서도 75% 에서 출발 */
-    shopSave();
-    try { if (typeof paintMeetHireSummary === "function") paintMeetHireSummary(); } catch (e) {}
-    try { paintShop(); } catch (e) {}
-    try { paintSecRoom(); } catch (e) {}
-    try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+    hqSecAssignHire(sec, mode, 30);
+    hqSecRefresh();
     hqToast('💼 ' + sec.nm + ' 스카우트 성공 — ' + victim + ' 회사에서 옮겨왔습니다 (이적료 ' + hqUSD(fee) + ')', 'ok');
     try { openScout(victim); } catch (e) {}
   }
@@ -2506,7 +2631,8 @@ document.addEventListener('click', function (e) {
     if ((el = t.closest('[data-giftsend]'))) { e.preventDefault(); giftSend(el.getAttribute('data-giftsend')); return; }
     if ((el = t.closest('[data-sechire]'))) { e.preventDefault(); secHire(el.getAttribute('data-sechire')); return; }
     if ((el = t.closest('[data-secup]'))) { e.preventDefault(); secBuyUp(el.getAttribute('data-secup')); return; }
-    if ((el = t.closest('[data-sec-fire]'))) { e.preventDefault(); secFire(); return; }
+    if ((el = t.closest('[data-sec-select]'))) { e.preventDefault(); hqSecSelect(el.getAttribute('data-sec-select')); return; }
+    if ((el = t.closest('[data-sec-fire]'))) { e.preventDefault(); secFire(el.getAttribute('data-sec-fire')); return; }
     if ((el = t.closest('[data-sec-replace]'))) {      /* 🔁 비서 교체 — 상점이 아니라 이 방의 고용 목록으로 (2026-12-02) */
       e.preventDefault();
       var secH = document.getElementById('secHireIn');

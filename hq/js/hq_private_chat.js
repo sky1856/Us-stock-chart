@@ -4,15 +4,87 @@ function hqPrivateScope() {
   var cl = document.body.classList;
   return cl.contains('meet-alt') ? 'meeting' : cl.contains('office-alt') ? 'office' : '';
 }
+var HQ_OFFICE_VISITOR = null, HQ_OFFICE_PICKING = false;
+function hqOfficeRoster() {
+  if (typeof hqSecRoster === 'function') return hqSecRoster();
+  var active = typeof mySec === 'function' ? mySec() : null;
+  return active ? [active] : [];
+}
+function hqOfficeBase() {
+  try { return walletKeyOf(curSlot()); } catch (e) { return 'main'; }
+}
+function hqOfficeVisitor() {
+  if (hqPrivateScope() !== 'office' || !HQ_OFFICE_VISITOR || HQ_OFFICE_VISITOR.base !== hqOfficeBase()) return null;
+  var sec = typeof mySec === 'function' ? mySec() : null;
+  return sec && sec.id === HQ_OFFICE_VISITOR.id ? sec : null;
+}
+function hqOfficePaint() {
+  var btn = document.getElementById('hqOfficeSecretaryToggle');
+  var slot = document.getElementById('hqOfficeSecretary');
+  if (!btn || !slot) return;
+  var roster = hqPrivateScope() === 'office' ? hqOfficeRoster() : [];
+  var ready = roster.length > 0;
+  var sec = ready ? hqOfficeVisitor() : null;
+  var picker = document.getElementById('hqOfficeSecretaryChoice');
+  var choosing = !!(ready && !sec && HQ_OFFICE_PICKING && roster.length > 1);
+  btn.setAttribute('aria-expanded',choosing ? 'true' : 'false');
+  if (picker) {
+    picker.hidden = !choosing;
+    picker.textContent = '';
+    if (choosing) roster.forEach(function (member) {
+      var opt = document.createElement('button');
+      opt.type = 'button'; opt.textContent = member.nm + ' 비서';
+      opt.setAttribute('data-office-secretary',member.id); picker.appendChild(opt);
+    });
+  }
+  var img = slot.querySelector('img'), label = slot.querySelector('b');
+  btn.hidden = !ready;
+  btn.textContent = sec ? '비서 보내기' : '비서 호출';
+  btn.setAttribute('aria-pressed',sec ? 'true' : 'false');
+  slot.hidden = !sec;
+  if (!sec) { if (img) img.removeAttribute('src'); return; }
+  var pic = '';
+  try { pic = secEquippedFitSrc(sec,'full-transparent') || secFull(sec.id); }
+  catch (e) { try { pic = secFull(sec.id); } catch (e2) {} }
+  if (img && pic && img.getAttribute('src') !== pic) {
+    var original = ''; try { original = secFull(sec.id); } catch (e) {}
+    img.onerror = function () {
+      img.onerror = null;
+      if (original && img.getAttribute('src') !== original) img.src = original;
+    };
+    img.src = pic;
+  } else if (img && !pic) img.removeAttribute('src');
+  if (img) img.alt = sec.nm + ' 비서';
+  if (label) label.textContent = sec.nm + ' 비서';
+}
+function hqOfficeCall(id) {
+  if (hqPrivateScope() !== 'office' || !hqOfficeRoster().some(function (s) { return s.id === id; })) return;
+  var sec = typeof mySec === 'function' ? mySec() : null;
+  if (sec && sec.id !== id && typeof hqSecSelect === 'function') {
+    hqSecSelect(id);
+    sec = mySec();
+  }
+  if (!sec || sec.id !== id) return;
+  HQ_OFFICE_VISITOR = {base:hqOfficeBase(), id:sec.id};
+  HQ_OFFICE_PICKING = false;
+  hqPrivateSync();
+}
+function hqOfficeToggleSecretary() {
+  if (hqPrivateScope() !== 'office') return;
+  if (hqOfficeVisitor()) { HQ_OFFICE_VISITOR = null; HQ_OFFICE_PICKING = false; hqPrivateSync(); return; }
+  var roster = hqOfficeRoster();
+  if (roster.length === 1) { hqOfficeCall(roster[0].id); return; }
+  if (roster.length > 1) { HQ_OFFICE_PICKING = !HQ_OFFICE_PICKING; hqOfficePaint(); }
+}
 function hqPrivateKey(scope) {
-  var base = 'main';
-  try { base = walletKeyOf(curSlot()); } catch (e) {}
+  var base = hqOfficeBase();
   var room = null;
   if (scope === 'meeting') { try { room = meetRoom(); } catch (e) {} }
-  return 'ckq.private-chat.v1:' + base + ':' + scope + (room ? ':' + room.k : '');
+  var visitor = scope === 'office' ? hqOfficeVisitor() : null;
+  return 'ckq.private-chat.v1:' + base + ':' + scope + (room ? ':' + room.k : visitor ? ':secretary:' + visitor.id : '');
 }
-function hqPrivateRows(scope) {
-  var k = hqPrivateKey(scope);
+function hqPrivateRows(scope, key) {
+  var k = key || hqPrivateKey(scope);
   if (!HQ_PRIVATE_STORE[k]) {
     try {
       var r = JSON.parse(localStorage.getItem(k) || '[]');
@@ -33,7 +105,8 @@ function hqPrivateDraw() {
   panel.hidden = !scope;
   if (!scope) { log.textContent = ''; return; }
   var title = document.getElementById('hqPrivateTitle');
-  if (title) title.textContent = scope === 'office' ? '내 사무실 · 비공개' : '내 회의실 · 비공개';
+  var visitor = scope === 'office' ? hqOfficeVisitor() : null;
+  if (title) title.textContent = scope === 'office' ? (visitor ? visitor.nm + ' 비서 · 일상 대화' : '대표 메모 · 내 기기에 저장') : '내 회의실 · 비공개';
   var rows = hqPrivateRows(scope).slice(-15);
   if (scope === 'meeting' && typeof meetState === 'function') {
     try {
@@ -42,7 +115,7 @@ function hqPrivateDraw() {
   }
   log.innerHTML = rows.map(function (r) {
     return '<div class="hq-private-row'+ (r.kind === 'me' ? ' own' : '') +'"><b>' + esc(r.who || '') + '</b><span>' + esc(r.text || '') + '</span></div>';
-  }).join('') || '<p>' + (scope === 'office' ? '비서·고문과 일상 대화를 할 수 있어요. 일상 대화는 Gemini로 연결되고, ‘메모:’로 시작하면 내 기기에만 남아요.' : '참석한 비서·고문과 일상 대화를 할 수 있어요. 일상 대화는 Gemini로 연결되고, ‘메모:’로 시작하면 내 기기에만 남아요.') + '</p>';
+  }).join('') || '<p>' + (scope === 'office' ? (visitor ? '비서와 일상 대화를 나눠 보세요. 대화는 Gemini로 연결돼요.' : '혼자 있을 때 쓴 메모는 내 기기에만 남아요. 비서와 이야기하려면 비서 호출을 누르세요.') : '참석한 비서·고문과 일상 대화를 할 수 있어요. 일상 대화는 Gemini로 연결되고, ‘메모:’로 시작하면 내 기기에만 남아요.') + '</p>';
   var pending = HQ_PRIVATE_PENDING[hqPrivateKey(scope)];
   if (pending) log.insertAdjacentHTML('beforeend','<p role="status">' + esc(pending) + ' 답변 중…</p>');
   log.scrollTop = log.scrollHeight;
@@ -50,13 +123,15 @@ function hqPrivateDraw() {
 function hqPrivatePlaceholder() {
   var scope = hqPrivateScope(), box = document.getElementById('input');
   if (!scope || !box) return false;
-  var label = '일상 대화(Gemini) · 메모: 내 기기에 저장';
-  box.title = '일상 대화는 Gemini로 연결돼요. 메모:로 시작하면 내 기기에만 저장됩니다.';
+  var notes = scope === 'office' && !hqOfficeVisitor();
+  var label = notes ? '대표 메모 남기기 (기기에만 저장)' : '일상 대화(Gemini) · 메모: 내 기기에 저장';
+  box.title = notes ? '이 메모는 내 기기에만 저장돼요.' : '일상 대화는 Gemini로 연결돼요. 메모:로 시작하면 내 기기에만 저장됩니다.';
   if (box.placeholder !== label) box.placeholder = label;
   return true;
 }
 function hqPrivateSync() {
   var scope = hqPrivateScope(), box = document.getElementById('input');
+  if (scope !== 'office') { HQ_OFFICE_VISITOR = null; HQ_OFFICE_PICKING = false; }
   var key = scope ? hqPrivateKey(scope) : 'hq';
   if (!box) return;
   if (key !== HQ_PRIVATE_SPACE) {
@@ -73,18 +148,15 @@ function hqPrivateSync() {
   if (scope) document.body.setAttribute('data-ckq-private-chat',scope);
   else { document.body.removeAttribute('data-ckq-private-chat'); box.removeAttribute('title'); }
   hqPrivatePlaceholder();
+  hqOfficePaint();
 }
 function hqPrivateStaff(scope) {
   if (scope === 'meeting') {
     if (typeof meetInvited !== 'function') return [];
     return meetInvited().filter(function (m) { return m.kind === 'sec' || m.kind === 'adv'; });
   }
-  var sec = typeof mySec === 'function' ? mySec() : null;
-  var list = sec ? [{id:sec.id,nm:sec.nm,kind:'sec'}] : [];
-  if (typeof advHired === 'function') {
-    list = list.concat(advHired().map(function (a) { return {id:a.id,nm:a.nm,kind:'adv'}; }));
-  }
-  return list;
+  var sec = hqOfficeVisitor();
+  return sec ? [{id:sec.id,nm:sec.nm,kind:'sec'}] : [];
 }
 function hqPrivatePick(text, staff, previous) {
   var t = text.replace(/[\s@,.!?，。！？]/g,'');
@@ -137,7 +209,7 @@ function hqPrivateSubmit(value) {
   if (typeof MEET_GUEST !== 'undefined' && MEET_GUEST) { hqToast('참관 모드의 질문은 방문자 창을 이용해 주세요', 'warn'); return true; }
   var key = hqPrivateKey(scope);
   hqPrivateRows(scope);
-  var note = /^(?:메모\s*[:：]|\/메모(?:\s|$))/.test(text);
+  var note = (scope === 'office' && !hqOfficeVisitor()) || /^(?:메모\s*[:：]|\/메모(?:\s|$))/.test(text);
   var run = scope === 'meeting' && typeof MEET_RUN !== 'undefined' ? MEET_RUN : null;
   function clear() { if (box) { box.value = ''; box.style.height = ''; } }
   if (!note && run && run.paused && /^(계속|진행|이어|네[, ]?계속|ㄱㄱ)/.test(text)) {
@@ -150,6 +222,14 @@ function hqPrivateSubmit(value) {
   var missing = !note && !staff && /비서님|고문님|^(?:비서|고문)(?:\s|$)/.test(text);
   if (staff && HQ_PRIVATE_PENDING[key]) {
     hqToast('앞선 답변을 기다리는 중이에요. 지금 입력은 그대로 남겨뒀습니다.', 'warn');
+    return true;
+  }
+  if (note && scope === 'office' && hqOfficeVisitor()) {
+    var noteKey = 'ckq.private-chat.v1:' + hqOfficeBase() + ':office';
+    hqPrivateRows('office',noteKey);
+    hqPrivateAdd(noteKey,text.replace(/^(?:메모\s*[:：]|\/메모(?:\s|$))\s*/,''));
+    clear();
+    hqToast('대표 메모에 저장했어요.','ok');
     return true;
   }
   hqPrivateAdd(key, text);
@@ -169,6 +249,13 @@ function hqPrivateSubmit(value) {
 }
 (window.__HQ_BOOT = window.__HQ_BOOT || []).push(function () {
   var box = document.getElementById('input'), file = document.getElementById('filePick');
+  var caller = document.getElementById('hqOfficeSecretaryToggle');
+  if (caller) caller.addEventListener('click',hqOfficeToggleSecretary);
+  var choice = document.getElementById('hqOfficeSecretaryChoice');
+  if (choice) choice.addEventListener('click',function (event) {
+    var opt = event.target.closest('[data-office-secretary]');
+    if (opt && choice.contains(opt)) hqOfficeCall(opt.getAttribute('data-office-secretary'));
+  });
   if (typeof MutationObserver === 'function') {
     new MutationObserver(hqPrivateSync).observe(document.body,{attributes:true,attributeFilter:['class']});
     if (box) new MutationObserver(hqPrivatePlaceholder).observe(box,{attributes:true,attributeFilter:['placeholder']});
