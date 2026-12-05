@@ -512,7 +512,7 @@
     var last = (BS_FEED || [])[BS_FEED.length - 1];
     if (last && last.k === k && last.txt === txt) return;      /* 같은 발언을 여러 번 그리지 않는다 */
     BS_FEED = (BS_FEED || []).concat([{
-      k: k, name: p.name, role: p.role || '', mono: p.mono,
+      k: k, name: hqChatSpeaker(m, p.name), role: p.role || '', mono: p.mono,
       img: (p.img && ASSETS[p.img]) ? ASSETS[p.img] : '', txt: txt
     }]).slice(-10);
     bsFeedPaint();
@@ -534,7 +534,7 @@
         ? '<img src="' + ASSETS[p.img] + '" alt="">'
         : '<span style="display:grid;place-items:center;width:100%;height:100%;font-size:11px;font-weight:800;color:#2A1A02;background:linear-gradient(160deg,#F9D68C,#D99B3C)">' + esc(p.mono) + '</span>';
     }
-    var who = document.getElementById('bsWho'); if (who) who.textContent = p.name;
+    var who = document.getElementById('bsWho'); if (who) who.textContent = hqChatSpeaker(m, p.name);
     var role = document.getElementById('bsRole'); if (role) role.textContent = p.role || '';
     var msg = document.getElementById('bsMsg');
     if (msg) msg.textContent = (m && m.x) ? String(m.x) : '아직 발언이 없습니다';
@@ -809,7 +809,7 @@
     var vis = (p && p.img && ASSETS[p.img]) ? '<img src="' + ASSETS[p.img] + '" alt="">'
       : '<span class="ph">' + esc((p && p.boss ? myInitial() : (p && p.mono)) || (m.a === 'me' ? myInitial() : '?')) + '</span>';
     return '<div class="lv-row' + (isNew ? ' new' : '') + '"><span class="av">' + vis + '</span>'
-      + '<b>' + esc((p && p.name) || whoName(m.a)) + '</b><em>' + esc(m.t || '') + '</em>'
+      + '<b>' + esc(hqChatSpeaker(m, (p && p.name) || whoName(m.a))) + '</b><em>' + esc(m.t || '') + '</em>'
       + '<span>' + esc(oneLine(m.x, 400)) + '</span></div>';
   }
   function updateScreenLive() {
@@ -1221,8 +1221,10 @@
        회장님 결재 결과(‘[결재 ✅ 승인] …’)와 구분하려고 접두어까지 확인한다. */
     var isAg = row.role === 'decision' && /^\s*\[결재안건/.test(body);
     if (row.img) registerShot(row.img, String(row.sender || '') + ' 님 자료');   /* 스크린 보기용으로만 보관 */
+    var geminiQa = _rl === 'staff' && _snd === 'ChatGPT';
     var m = {
-      a: isSysRow ? 'sys' : livePerson(row.sender, row.role, row.look),
+      a: isSysRow ? 'sys' : (geminiQa ? 'qa' : livePerson(row.sender, row.role, row.look)),
+      source: geminiQa ? 'gemini-qa' : '',
       t: liveClock(row.created_at),
       tag: detect(body),
       kind: isQ ? 'question' : 'chat',

@@ -459,6 +459,7 @@
         <button data-say="모바일 QA 다시 점검해줘">QA 점검</button>
         <button data-say="지금 배포 상태 어때?">배포 상태</button>
       </div>
+      <div class="typing-note" id="dotBridgeLine" data-dot-bridge="off" role="status" hidden style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
       <div class="typing-note" id="typingNote" aria-live="polite"></div>
       <div class="crow">
         <button class="attach" id="attachBtn" type="button" aria-label="그림 첨부 — 브리핑 스크린에 띄우기"><svg class="ic"><use href="#ic-image"/></svg></button>
@@ -470,6 +471,19 @@
     </div>
   </main>
 </div>
+
+<dialog id="dotAuthDialog" aria-labelledby="dotAuthTitle" style="width:min(90vw,360px);padding:18px;border:1px solid #5180a1;border-radius:14px;background:#162c43;color:#f1f8ff">
+  <form id="dotAuthForm" style="display:grid;gap:10px">
+    <b id="dotAuthTitle">Dot 질문 로그인</b>
+    <span>등록된 운영자 또는 게스트만 질문할 수 있습니다.</span>
+    <label for="dotAuthEmail">이메일</label>
+    <input id="dotAuthEmail" type="email" autocomplete="username" maxlength="200" required>
+    <label for="dotAuthPassword">비밀번호</label>
+    <input id="dotAuthPassword" type="password" autocomplete="current-password" maxlength="256" required>
+    <small id="dotAuthNotice" role="status"></small>
+    <div style="display:flex;gap:8px"><button id="dotAuthClose" type="button">취소</button><button id="dotAuthSubmit" type="submit">로그인</button></div>
+  </form>
+</dialog>
 
 <div class="gmodal" id="gmodal" aria-hidden="true">
   <div class="gsheet" role="dialog" aria-modal="true" aria-labelledby="gtitle">
@@ -1247,8 +1261,8 @@
 
 <!-- hq/js 기능 모듈 17개 (로드 순서 고정 — 바꾸면 부팅 순서가 깨진다) --><script src="js/hq_data.js?v=20261205rooms"></script>
 <script src="js/hq_identity.js?v=20261205c"></script>
-<script src="js/hq_chat.js?v=20261202w"></script>
-<script src="js/hq_chat_ai.js?v=20261205c"></script>
+<script src="js/hq_chat.js?v=20261205names1"></script>
+<script src="js/hq_chat_ai.js?v=20261205names2"></script>
 <script src="js/hq_look_shop.js?v=20261205c"></script>
 <script src="js/hq_admin_wallet.js?v=20261205next1"></script>
 <script src="js/hq_crew.js?v=20261205c"></script>
@@ -1256,7 +1270,7 @@
 <script src="js/hq_race_sim.js?v=20261202w"></script>
 <script src="js/hq_talent_visit.js?v=20261205simple1"></script>
 <script src="js/hq_guest_lobby.js?v=20261202w"></script>
-<script src="js/hq_stage_screen.js?v=20261202w"></script>
+<script src="js/hq_stage_screen.js?v=20261205names1"></script>
 <script src="js/hq_staff_shop.js?v=20261205flows1"></script>
 <script src="js/hq_quest_ui.js?v=20261205flows1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261205flows1"></script>
