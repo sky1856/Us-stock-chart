@@ -1,0 +1,13 @@
+/* 내 회의실 전용: 우측에 비서·고문을 함께 세우고 중앙 발언/TV 영역은 비워 둔다. */
+body.meet-alt #meetStage.ms-group > :is(#msFigure, #msOtherNm){left:75%}
+body.meet-alt #meetStage.ms-group > :is(#msCompanion, #msCompanionNm){left:91%}
+body.meet-alt #meetStage.ms-group-primary-adv > :is(#msFigure, #msOtherNm){left:91%}
+body.meet-alt #meetStage.ms-group-primary-adv > :is(#msCompanion, #msCompanionNm){left:75%}
+body.meet-alt #meetStage.ms-group > :is(#msFigure,#msCompanion){width:14%;max-width:14%}
+body.meet-alt #meetStage.ms-group > :is(#msFigure,#msCompanion) .ms-fig{max-width:100%}
+body.meet-alt #meetStage.ms-group > :is(#msOtherNm,#msCompanionNm){
+  box-sizing:border-box;max-width:15%;pointer-events:none;
+  padding-inline:clamp(3px,1vw,8px)}
+body.meet-alt #meetStage.ms-group > :is(#msOtherNm,#msCompanionNm) b{
+  overflow:hidden;text-overflow:ellipsis;min-width:0}
+body.meet-alt #meetStage.ms-group > :is(#msOtherNm,#msCompanionNm) i{flex:0 0 auto}

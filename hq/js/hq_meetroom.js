@@ -500,6 +500,7 @@
       var ln0 = document.getElementById('msLeadNm');
       if (ln0) ln0.hidden = true;
       MEET_LEAD_SIG = '';
+      paintMeetCompanion(st, null);
       var wh0 = document.getElementById('msWho'); if (wh0) wh0.hidden = true;
       var other0 = document.getElementById('msOtherNm'); if (other0) other0.hidden = true;
       return;
@@ -588,27 +589,85 @@
     } catch (e) {}
     return out.filter(function (x) { return !!x; });
   }
-  /* 무대에 세울 사람 — ① 지금 발언자(전신 누끼가 있을 때) → ② 전담 비서 → ③ 전략 고문 → ④ 팀원 */
-  function meetFigure() {
+  /* 무대와 채팅의 참석 기준을 맞추되 기존 참석 상태는 건드리지 않는다. */
+  function meetStageStaff() {
+    var invited = meetInvited();
+    return { sec: invited.find(function (m) { return m.kind === 'sec'; }) || null,
+      adv: invited.find(function (m) { return m.kind === 'adv'; }) || null };
+  }
+  function meetStageFigure(m, role, live) {
+    if (!m) return null;
+    var cutouts = meetFullList(m.kind, m.id);
+    if (!cutouts.length) return null;
+    return { id: m.id, src: cutouts[0], alt: cutouts.slice(1), nm: m.nm,
+      role: role || m.role || '', kind: m.kind, live: !!live };
+  }
+  /* 발언자 교체는 기존대로 유지한다. 대기 중에는 참석 비서 → 참석 고문 → 팀원 순서. */
+  function meetFigure(staff) {
     var run = MEET_RUN || {}, shown = run.shown || [];
     var cur = shown.length ? shown[shown.length - 1] : null;
     if (cur && cur.seat && (run.busy || run.finished)) {
-      var a = meetFullList(cur.kind, cur.seat);
-      if (a.length) return { src: a[0], alt: a.slice(1), nm: cur.who, role: cur.role || '', kind: cur.kind, live: true };
+      var live = meetStageFigure({ id: cur.seat, nm: cur.who, kind: cur.kind }, cur.role, true);
+      if (live) return live;
     }
-    var sec = meetSecretary();
-    if (sec) { var b = meetFullList('sec', sec.id); if (b.length) return { src: b[0], alt: b.slice(1), nm: sec.nm, role: '💼 전담 비서 · 회의 진행', kind: 'sec', live: false }; }
-    var advs = advHired();
-    for (var i = 0; i < advs.length; i++) {
-      var c = meetFullList('adv', advs[i].id);
-      if (c.length) return { src: c[0], alt: c.slice(1), nm: advs[i].nm, role: '🎯 전략 고문 · 교차검증', kind: 'adv', live: false };
-    }
+    staff = staff || meetStageStaff();
+    var fixed = meetStageFigure(staff.sec, '💼 전담 비서 · 회의 진행')
+      || meetStageFigure(staff.adv, '🎯 전략 고문 · 교차검증');
+    if (fixed) return fixed;
     var crew = meetCrewAll();
     for (var j = 0; j < crew.length; j++) {
-      var d = meetFullList('crew', crew[j].id);
-      if (d.length) return { src: d[0], alt: d.slice(1), nm: crew[j].nm, role: crew[j].role || '', kind: 'crew', live: false };
+      var f = meetStageFigure(crew[j]);
+      if (f) return f;
     }
     return null;
+  }
+  function meetStageCompanion(staff, speaker) {
+    if (!speaker) return null;
+    var pick = speaker.kind === 'adv' ? staff.sec : speaker.kind === 'sec' ? staff.adv : (staff.sec || staff.adv);
+    return pick && pick.id !== speaker.id ? meetStageFigure(pick) : null;
+  }
+  function paintMeetCompanion(stage, f, speaker) {
+    if (!stage) return;
+    var box = document.getElementById('msCompanion'), plate = document.getElementById('msCompanionNm');
+    if (!f) {
+      stage.classList.remove('ms-group', 'ms-group-primary-adv');
+      if (box) box.hidden = true;
+      if (plate) plate.hidden = true;
+      return;
+    }
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'ms-figure ms-stage-companion';
+      box.id = 'msCompanion';
+      box.innerHTML = '<div class="ms-figwrap"><span class="ms-fighalo" aria-hidden="true"></span>'
+        + '<span class="ms-figpool" aria-hidden="true"></span><span class="ms-figshadow" aria-hidden="true"></span>'
+        + '<img class="ms-fig" alt=""></div>';
+      stage.appendChild(box);
+      plate = document.createElement('span');
+      plate.className = 'ms-leadplate ms-stage-companion-nm';
+      plate.id = 'msCompanionNm';
+      stage.appendChild(plate);
+    }
+    var img = box.querySelector('img'), key = [f.id, f.nm, f.src].join('|');
+    if (box.getAttribute('data-ms-person') !== key) {
+      box.setAttribute('data-ms-person', key);
+      box.removeAttribute('data-ms-missing');
+      var alts = f.alt.slice();
+      img.onerror = function () {
+        if (box.getAttribute('data-ms-person') !== key) return;
+        if (alts.length) { img.src = alts.shift(); return; }
+        box.setAttribute('data-ms-missing', '1');
+        paintMeetCompanion(stage, null);
+      };
+      img.alt = f.nm + ' 전신';
+      img.src = f.src;
+      plate.innerHTML = '<b>' + esc(f.nm) + '</b><i>' + (f.kind === 'sec' ? '비서' : '고문') + '</i>';
+    }
+    if (box.hasAttribute('data-ms-missing')) return;
+    box.hidden = false;
+    plate.hidden = false;
+    stage.classList.add('ms-group');
+    stage.classList.toggle('ms-group-primary-adv', speaker.kind === 'adv' || (speaker.kind !== 'sec' && f.kind === 'sec'));
   }
     var MEET_FIG_SRC;
   /* 🧍 2026-11-30 회장님 지시 "같이 세우자" — 왼쪽에 대표(내 캐릭터) 전신을 세운다.
@@ -641,7 +700,8 @@
     var box = document.getElementById('msFigure');
     if (!box) return;
     meetAssignCrewSex();
-    var f = meetFigure(), other = document.getElementById('msOtherNm');
+    var staff = meetStageStaff(), f = meetFigure(staff), other = document.getElementById('msOtherNm');
+    paintMeetCompanion(document.getElementById('meetStage'), meetStageCompanion(staff, f), f);
     if (other) {
       other.hidden = !(f && f.nm);
       other.innerHTML = f && f.nm ? '<b>' + esc(f.nm) + '</b><i>' + (f.kind === 'sec' ? '비서' : (f.kind === 'adv' ? '고문' : '팀원')) + '</i>' : '';
