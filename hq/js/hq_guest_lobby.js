@@ -920,6 +920,12 @@
     box.hidden = !src;
     var img = box.querySelector('img');
     if (img && src && img.getAttribute('src') !== src) img.src = src;
+    var plate = document.getElementById('hqOfficeOwnerPlate');
+    if (plate && src) {
+      var nm = plate.querySelector('b'), rank = plate.querySelector('i');
+      if (nm) nm.textContent = lbName() || '나';
+      if (rank) rank.textContent = meTitle() || '';
+    }
   }
 
   /* ── 모드 전환 ────────────────────────────────────────────────────── */
