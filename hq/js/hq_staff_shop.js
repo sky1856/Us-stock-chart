@@ -695,8 +695,10 @@
     var pos=body.scrollTop+item.getBoundingClientRect().top-body.getBoundingClientRect().top-8;
     body.scrollTop=Math.max(0,pos);
   }
-  function paintPbLogInto(el, qLabel, ansHTML, typing, who) {
+  var HQ_STAFF_REPLY_VERSION = new WeakMap();
+  function paintPbLogInto(el, qLabel, ansHTML, typing, who, allowNext) {
     if (!el) return;
+    HQ_STAFF_REPLY_VERSION.set(el, (HQ_STAFF_REPLY_VERSION.get(el) || 0) + 1);
     var lbl = who;
     if (!lbl) {
       try {
@@ -706,7 +708,7 @@
       } catch (e) { lbl = '💼 수석 PB'; }
     }
     var kind=el.id==='secLog'?'sec':el.id==='advLog'?'adv':'';
-    var action=kind && !typing && staffCanApproveNext(kind) ? secNextScreenKey(ansHTML) : '';
+    var action=allowNext!==false && kind && !typing && staffCanApproveNext(kind) ? secNextScreenKey(ansHTML) : '';
     var screen=action ? secNextScreen(action) : null;
     el.innerHTML = '<div class="pb-qa" data-pb-qa>'
       + (qLabel ? '<div class="pb-q-line"><b>🙋 내 질문</b><span>' + esc(qLabel) + '</span></div>' : '')
@@ -1213,7 +1215,9 @@
       return '✅ <b>지시 수행</b> — ' + (st.up.order ? '100% 수행 모드 ON' : '업그레이드 전(기본 알림만)') + '<br>'
         + (ord.length ? ord.map(function (o) { return (o.done ? '☑ ' : '☐ ') + esc(o.txt); }).join('<br>') : '등록된 지시가 없습니다 — 아래 입력창에 지시를 적으면 아침 보고에 체크됩니다.');
     }
-    return '📊 <b>계좌 요약</b> — 현금 ' + hqUSD(shopBalance()) + ' · 예금 ' + hqUSD(b.dep) + ' · 대출 ' + hqUSD(b.loan)
+    var m = ck4Market();
+    return '📊 <b>시장·계좌 요약</b><br>· 시장 — ' + esc(m.rating || '—')
+      + ' · QQQ ' + (Number(m.qqq) > 0 ? hqUSD(m.qqq) : '—') + '<br>· 계좌 — 현금 ' + hqUSD(shopBalance()) + ' · 예금 ' + hqUSD(b.dep) + ' · 대출 ' + hqUSD(b.loan)
       + ' · 주식 ' + hqUSD(hqInvestVal()) + ' · 총순자산 ' + hqSigned(tot);
   }
   /* ══ 💼 비서실·전략실 입장 안내 (2026-12-02 회장님 지시 — 잠금 해제) ═════════
@@ -1391,21 +1395,15 @@
     var tt = document.getElementById('secTitle'); if (tt) tt.textContent = '비서실 · ' + s.nm;
   }
   function secAsk(q) {
-    var log = document.getElementById('secLog');
-    if (!log) return;
-    var s = mySec();
-    var label = q;
-    try { secQs().forEach(function (x) { if (x[0] === q) label = x[1]; }); } catch (e) {}
-    /* 6차 — 비서실 빠른 질문도 hq-ai 실시간. 실패하면 로컬 비서 답변으로 폴백 */
-    paintPbLogInto(log, label, '<span class="tk-dots"><i></i><i></i><i></i></span><em>' + esc(s ? s.nm : '비서') + '가 처리 중입니다…</em>', true);
-    var ctx = '비서 성격: ' + (s ? s.pers : '') + ' · 능력: ' + (s ? s.abil : '') + ' · 취향: ' + (s ? s.taste : '')
-      + ' · 회사 ' + (SHOP.company || '미창업') + ' · 팀 ' + crewPeople().length + '명 · 총순자산 ' + hqSigned(hqTotalNet())
-      + ' · 은행 예금 ' + hqUSD(bank().dep) + ' 대출 ' + hqUSD(bank().loan) + ' · 보험 ' + (insAct().length ? insAct().length + '건' : '없음');
-    var fallback = secAnswer(q);
-    ck6AskAI({ who: (s ? s.nm + ' · ' + s.role : '전담 비서'), skill: (s ? s.abil : '비서'), rank: '비서', ctx: ctx, q: label })
-      .then(function (t) { paintPbLogInto(log, label, t ? esc(t) : fallback, false); });
+    var log = document.getElementById('secLog'), s = mySec();
+    if (!log || !s) return;
+    var choice = secQs().filter(function (x) { return x[0] === q; })[0];
+    if (!choice) return;
+    paintPbLogInto(log, choice[1], secAnswer(q), false, null, q === 'risk');
     pbAddRel(0);
-    if (s) { var st = secState(); st.rel = Math.min(100, hqNum(st.rel) + 1); shopSave(); }
+    var st = secState();
+    st.rel = Math.min(100, hqNum(st.rel) + 1);
+    shopSave();
     try { paintSecRoom(); } catch (e) {}
   }
   function secScoutRecommendation(q) {
@@ -1449,6 +1447,7 @@
     var s = mySec(), st = secState(), log = document.getElementById('secLog');
     if (st.up.order) { st.orders = (st.orders || []).concat([{ txt: q, done: 0, d: ck4Today() }]).slice(-6); shopSave(); }
     paintPbLogInto(log, q, '<span class="tk-dots"><i></i><i></i><i></i></span><em>' + esc(s ? s.nm : '비서') + '가 처리 중입니다…</em>', true);
+    var replyVersion = HQ_STAFF_REPLY_VERSION.get(log);
     var ctx = '비서 성격: ' + (s ? s.pers : '') + ' · 능력: ' + (s ? s.abil : '') + ' · 취향: ' + (s ? s.taste : '')
       + ' · 회사 ' + (SHOP.company || '미창업') + ' · 팀 ' + crewPeople().length + '명 · 총순자산 ' + hqSigned(hqTotalNet())
       + ' · 은행 예금 ' + hqUSD(bank().dep) + ' 대출 ' + hqUSD(bank().loan) + ' · 보험 ' + (insAct().length ? insAct().length + '건' : '없음');
@@ -1474,6 +1473,7 @@
       } catch (e) { done(null); }
     });
     p.then(function (txt) {
+      if (document.getElementById('secLog') !== log || HQ_STAFF_REPLY_VERSION.get(log) !== replyVersion) return;
       var ans = txt ? esc(txt) : ('✅ 접수했습니다, 회장님. ' + esc(q) + '<br><em style="font-style:normal;color:#8FA6C0;font-size:10px">(오프라인 — 지시를 목록에 저장했습니다)</em>');
       paintPbLogInto(log, q, ans, false);
       try { paintSecRoom(); } catch (e) {}
@@ -1925,18 +1925,29 @@
       + '<br>· 대출 ' + hqUSD(bank().loan) + ' · 하루 이자 ' + hqUSD(ck4Round(bank().loan * bankLoanRateNow()))
       + '<br>· 보험 ' + (insAct().length ? insAct().length + '건 진행' : '없음 — 은행 VIP 상담실의 PB 견적을 권합니다')
       + '<br>· 고문 버프 수익 +' + advBuffProfit() + '%';
-    if (q === 'hire') return '🎯 <b>고문 영입 의견</b><br>현재 ' + advHired().length + '/' + advHireLimit() + '명 · '
-      + (advHired().length >= advHireLimit() ? '정원이 찼습니다 — 더 큰 사무실로 이사하거나 한 분을 정리하세요.' : '정원 여유가 있습니다. 리스크가 큰 팀에는 리스크 총괄(정하린·임재원)을, 수익 극대화에는 테크 거장(하준호)을 권합니다.');
+    if (q === 'hire') {
+      var hired = advHired().length, limit = advHireLimit();
+      var open = '🎯 <b>고문 영입 의견</b><br>현재 ' + hired + '/' + limit + '명 · ';
+      if (hired >= limit) return open + '정원이 찼습니다. 지금은 추가 영입할 수 없습니다.';
+      var available = ADV.filter(function (a) {
+        return advState().list.indexOf(a.id) < 0 && advHireSpace(a) && !advGradeLocked(a);
+      });
+      return open + (available.length
+        ? '현재 영입 가능한 고문: ' + available.slice(0, 3).map(function(a){ return esc(a.nm) + ' (' + esc(a.field) + ')'; }).join(' · ')
+        : '정원은 남았지만 현재 조건을 충족한 후보가 없습니다.');
+    }
     return '🧑‍💼 <b>인사 제안</b><br>' + hrProposalText();
   }
   function hrProposalText() {
     var ppl = crewPeople();
     if (!ppl.length) return '팀원이 없습니다 — 채용부터 시작하세요.';
     var low = ppl.slice().sort(function (a, b) { return personLoyal(a) - personLoyal(b); })[0];
-    var top = ppl.slice().sort(function (a, b) { return hqNum(b.pnl) - hqNum(a.pnl); })[0];
+    var promotions = ppl.map(advTeamPromotionCandidate).filter(Boolean);
     var out = [];
     if (low && Math.round(personLoyal(low)) < 55) out.push('충성 ' + Math.round(personLoyal(low)) + '% — ' + personName(low) + ' 님은 격려·성과금으로 붙잡거나, 정원을 비우려면 해고를 권합니다.');
-    if (top && hqNum(top.pnl) > 0) out.push('최고 성과 ' + personName(top) + ' (' + hqSigned(hqNum(top.pnl)) + ') — 직급 상향·성과금으로 유지하세요.');
+    promotions.forEach(function (r) {
+      out.push(personName(r.p) + ' · Lv.' + r.lv + ' — ' + r.from + ' → ' + r.to + ' 승진 가능');
+    });
     if (advHired().length < advHireLimit()) out.push('전략 고문 정원 여유 ' + (advHireLimit() - advHired().length) + '명 — 리스크·테크 고문 영입을 권합니다.');
     if (!out.length) out.push('팀 상태가 안정적입니다 — 부서 배치를 다듬고 고문 자문을 받아 보세요.');
     return out.map(function (s) { return '· ' + esc(s); }).join('<br>');
@@ -1945,16 +1956,16 @@
     var ppl = crewPeople();
     if (!ppl.length) return '<div class="hr-c"><h4>🧑‍💼 인사 제의</h4><ul><li>팀원이 없습니다 — 상점에서 채용하면 여기에 제안이 뜹니다.</li></ul></div>';
     var low = ppl.slice().sort(function (a, b) { return personLoyal(a) - personLoyal(b); })[0];
-    var top = ppl.slice().sort(function (a, b) { return hqNum(b.pnl) - hqNum(a.pnl); })[0];
+    var promotion = ppl.map(advTeamPromotionCandidate).filter(Boolean)[0];
     var items = [], acts = [];
     if (low && Math.round(personLoyal(low)) < 60) {
       items.push('충성 ' + Math.round(personLoyal(low)) + '% — ' + esc(personName(low)) + ' 님: 성과금 $200 또는 해고(정원 비우기)');
       acts.push('<button type="button" data-hr-pay="' + low.id + '">💰 성과금 $200 지급</button>');
       acts.push('<button type="button" class="rs-fire" data-hr-fire="' + low.id + '">🗑️ 해고 (정원 비우기)</button>');
     }
-    if (top && hqNum(top.pnl) > 0) {
-      items.push('최고 성과 — ' + esc(personName(top)) + ' (' + hqSigned(hqNum(top.pnl)) + ') 직급 상향 권고');
-      acts.push('<button type="button" data-hr-promote="' + top.id + '">⬆️ 직급 상향</button>');
+    if (promotion) {
+      items.push('승진 추천 — ' + esc(personName(promotion.p)) + ' · Lv.' + promotion.lv + ' · ' + esc(promotion.from) + ' → ' + esc(promotion.to));
+      acts.push('<button type="button" data-hr-promote="' + escAttr(promotion.p.id) + '">⬆️ 승진 승인</button>');
     }
     if (advHired().length < advHireLimit()) {
       var pick = ADV.filter(function (a) {
@@ -2063,12 +2074,44 @@
       + ' · 부서 ' + depts().map(function (d) { return d.nm + (DEPT_TENDS[d.tend] || ''); }).join('/')
       + ' · 총순자산 ' + hqSigned(hqTotalNet()) + ' · 대출 ' + hqUSD(bank().loan) + ' · 보험 ' + insAct().length + '건';
   }
-  var HQ_ADV_TEAM_CHOICES=new WeakMap();
+  var HQ_ADV_TEAM_CHOICES = new WeakMap();
+  function advTeamContext() {
+    var log = document.getElementById('advLog'), staff = advHired(), a = staff[advSel] || staff[0];
+    return log && a && staffCanApproveNext('adv') ? { log: log, a: a, wallet: SHOP, company: SHOP.company } : null;
+  }
+  function advTeamDecisionValid(ctx) {
+    var current = advTeamContext();
+    return !!current && current.log === ctx.log && current.a.id === ctx.a.id &&
+      current.wallet === ctx.wallet && current.company === ctx.company &&
+      !(typeof MEET_RUN !== 'undefined' && MEET_RUN && MEET_RUN.busy);
+  }
+  function advTeamPromotionCandidate(p) {
+    var from = personRank(p), i = CREW_RANKS.indexOf(from), lv = personLv(p);
+    var to = i < 0 ? null : CREW_RANKS[i + 1];
+    return to && rankUnlocked(to, lv) ? { p: p, from: from, to: to, lv: lv } : null;
+  }
   function advTeamAutoProposal(question) {
-    var log=document.getElementById('advLog'), staff=advHired(), a=staff[advSel]||staff[0];
-    if(!log||!a||!staffCanApproveNext('adv')||typeof hqTeamAutoPlan!=='function')return;
-    var plan=hqTeamAutoPlan();
-    if(!plan)return;
+    var ctx = advTeamContext();
+    if (!ctx || typeof hqTeamAutoPlan !== 'function') return;
+    var proposals = crewPeople().map(advTeamPromotionCandidate).filter(Boolean);
+    if (!proposals.length) return advTeamShowPlacement(ctx, question);
+    var log = ctx.log;
+    var html = '<b>1단계 · 승진 추천</b><ul>' + proposals.map(function (r) {
+      return '<li><b>' + esc(personName(r.p)) + '</b> · Lv.' + r.lv
+        + ' · ' + esc(r.from) + ' → <b>' + esc(r.to) + '</b></li>';
+    }).join('') + '</ul><small>승진 여부를 먼저 정하면 확정된 직급으로 팀 배치안을 다시 만듭니다.</small>';
+    paintPbLogInto(log, question || '팀 구성·자동배치', html, false, '🎯 ' + esc(ctx.a.nm) + ' 고문', false);
+    log.insertAdjacentHTML('beforeend', '<div class="quote-b">'
+      + '<button type="button" class="alt" data-adv-team-approval="promote">승진 ' + proposals.length + '명 승인</button>'
+      + '<button type="button" class="ghost" data-adv-team-approval="skip">승진 없이 배치</button></div>');
+    var choice = { ctx: ctx, proposals: proposals, question: question, used: false };
+    Array.prototype.forEach.call(log.querySelectorAll('[data-adv-team-approval]'), function (btn) {
+      HQ_ADV_TEAM_CHOICES.set(btn, choice);
+    });
+  }
+  function advTeamShowPlacement(ctx, question, message) {
+    var log = ctx.log, a = ctx.a, plan = hqTeamAutoPlan();
+    if (!plan) return;
     var lines=plan.teams.filter(function(t){return plan.moves.some(function(m){return m.team===t.id;});}).map(function(t){
       var names=plan.moves.filter(function(m){return m.team===t.id;}).map(function(m){return esc(personName(plan.byId.get(m.person)));});
       var after=deptChemForMembers(t.members), newTeam=plan.newTeams.indexOf(t)>=0;
@@ -2078,18 +2121,40 @@
         +(items.some(function(v){return v>0;})?'<br><small>장착 아이템의 개인 보너스 합계 · 수익 +'+items[0].toFixed(1)+'% · 방어 +'+items[1].toFixed(1)+'% · 충성 +'+items[2].toFixed(1)+'%</small>':'')+'</li>';
     });
     var shortage=plan.shortages.map(function(t){return '<li>'+esc(t.team)+': '+esc(t.role)+' '+t.count+'명 필요</li>';});
-    var answer=(lines.length?'<b>미배치 팀원만 포함한 배치안</b><ul>'+lines.join('')+'</ul>':'지금 옮길 수 있는 미배치 팀원이 없어요.')
+    var answer=(message ? '<b>'+esc(message)+'</b><br>' : '') + '<b>팀 배치안</b><br>' + (lines.length?'<b>미배치 팀원만 포함한 배치안</b><ul>'+lines.join('')+'</ul>':'지금 옮길 수 있는 미배치 팀원이 없어요.')
       + (shortage.length?'<br><b>기존 팀 보강 후보 역할</b><ul>'+shortage.join('')+'</ul>':'')
       + '<small>기존 배치와 아이템은 유지합니다. 채용·해고·지출은 하지 않습니다.</small>';
-    paintPbLogInto(log,question||'팀 구성·자동배치',answer,false,'🎯 '+esc(a.nm)+' 고문');
+    paintPbLogInto(log,question||'팀 구성·자동배치',answer,false,'🎯 '+esc(a.nm)+' 고문',false);
     if (!plan.moves.length)return;
-    log.insertAdjacentHTML('beforeend','<div class="quote-b"><button type="button" class="alt" data-adv-team-approval>추천 승인</button></div>');
+    log.insertAdjacentHTML('beforeend','<div class="quote-b"><button type="button" class="alt" data-adv-team-approval="team">추천 승인</button></div>');
     var b=log.querySelector('[data-adv-team-approval]');
-    if(b)HQ_ADV_TEAM_CHOICES.set(b,{plan:plan,approved:false});
+    if(b)HQ_ADV_TEAM_CHOICES.set(b,{ctx:ctx,plan:plan,approved:false});
   }
   function advTeamApplyClick(btn) {
     var x=HQ_ADV_TEAM_CHOICES.get(btn);
-    if(!x||!btn.isConnected||!staffCanApproveNext('adv')||x.plan.wallet!==SHOP||x.plan.company!==SHOP.company)return;
+    if(!x||!btn.isConnected||x.used||!advTeamDecisionValid(x.ctx))return;
+    if(x.proposals) {
+      x.used = true;
+      var approve = btn.getAttribute('data-adv-team-approval') === 'promote';
+      if (approve) {
+        var roster = crewPeople();
+        if (x.proposals.some(function (r) {
+          var now = roster.indexOf(r.p) >= 0 && advTeamPromotionCandidate(r.p);
+          return !now || now.from !== r.from || now.to !== r.to || now.lv !== r.lv;
+        })) {
+          hqToast('팀원 상태가 바뀌어 승진을 적용하지 않았어요. 새 추천을 확인해 주세요.', 'warn');
+          advTeamAutoProposal(x.question);
+          return;
+        }
+        x.proposals.forEach(function (r) { r.p.rank = r.to; });
+        shopSave();
+        try { paintOfficeTeam(); } catch (e) {}
+        try { paintAdvRoom(); } catch (e) {}
+        try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
+      }
+      advTeamShowPlacement(x.ctx, x.question, approve ? x.proposals.length + '명 승진 완료' : '현재 직급으로 진행');
+      return;
+    }
     if(!x.approved){x.approved=true;btn.textContent='팀 배치 적용';return;}
     HQ_ADV_TEAM_CHOICES.delete(btn);
     var applied=hqTeamAutoApply(x.plan);
@@ -2097,20 +2162,11 @@
     hqToast(applied?'팀 신설과 배치를 반영했어요.':'팀 상태가 바뀌었거나 회의 중입니다. 새 배치안을 확인해 주세요.',applied?'ok':'warn');
   }
   function advAsk(q) {
-    if(q==='team') {advTeamAutoProposal();return;}
-    var list = advHired(), a = list[advSel] || list[0];
-    var label = { team: '👥 팀 구성 진단', risk: '🛡️ 리스크 점검', hire: '🎯 고문 추가 영입 의견', hr: '🧑‍💼 인사 제안' }[q] || q;
-    var log = document.getElementById('advLog');
-    if (!log) return;
-    /* 6차 — 빠른 질문도 hq-ai 실시간(Gemini). 실패하면 로컬 분석으로 폴백 */
-    paintPbLogInto(log, label, '<span class="tk-dots"><i></i><i></i><i></i></span><em>' + esc(a ? a.nm : '고문') + '가 검색기 수치와 웹 자료를 확인 중입니다…</em>', true);
-    var ctx = advCtx(a);
-    var src = [];
-    ck6AskAI({ who: (a ? a.nm + ' · ' + a.role : '전략 고문'), skill: (a ? a.field : '전략'),
-              rank: '고문', ctx: ctx, q: label, timeout: 22000, sources: src }).then(function (t) {
-      if (document.getElementById('advLog') !== log) return;
-      paintPbLogInto(log, label, (t ? esc(t) : advAnswer(q)) + advSrcHTML(src), false);
-    });
+    if (q === 'team') { advTeamAutoProposal(); return; }
+    var ctx = advTeamContext();
+    var label = { risk: '🛡️ 리스크 점검', hire: '🎯 고문 추가 영입 의견', hr: '🧑‍💼 인사 제안' }[q];
+    if (!ctx || !label) return;
+    paintPbLogInto(ctx.log, label, advAnswer(q), false, '🎯 ' + esc(ctx.a.nm) + ' 고문', false);
   }
   function advFreeAsk() {
     var inp = document.getElementById('advQIn');
@@ -2127,11 +2183,13 @@
         + '방법은 회의실 채팅에 초코가 방금 정리해 드렸어요.', false);
       return;
     }
+    if (/^(?:인사\s*제안|인사\s*제의|인사\s*추천)[.!?]?$/i.test(q)) { advAsk('hr'); return; }
     if (/팀\s*(?:자동\s*배치|자동\s*구성|구성안|배치안)|자동\s*(?:팀\s*)?배치/.test(q)) {advTeamAutoProposal(q);return;}
     var list = advHired(), a = list[advSel] || list[0];
     var log = document.getElementById('advLog');
     if (!log) return;
     paintPbLogInto(log, q, '<span class="tk-dots"><i></i><i></i><i></i></span><em>' + esc(a ? a.nm : '고문') + '가 검색기 수치와 웹 자료를 확인 중입니다…</em>', true);
+    var replyVersion = HQ_STAFF_REPLY_VERSION.get(log);
     var ctx = advCtx(a);
     var p = new Promise(function (resolve) {
       if (!HQ_AI_OK || typeof fetch !== 'function') { resolve(null); return; }
@@ -2155,7 +2213,7 @@
       } catch (e) { done(null); }
     });
     p.then(function (out) {
-      if (document.getElementById('advLog') !== log) return;
+      if (document.getElementById('advLog') !== log || HQ_STAFF_REPLY_VERSION.get(log) !== replyVersion) return;
       paintPbLogInto(log, q, (out && out.t ? esc(out.t) : advAnswer(q === 'hr' ? 'hr' : 'team')) + advSrcHTML(out && out.s), false);
     });
   }
