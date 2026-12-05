@@ -22,15 +22,15 @@
 #hqOfficeOwnerPlate{position:absolute;z-index:6;left:50%;bottom:1px;transform:translate(-50%,35%);width:max-content;max-width:min(38vw,170px);padding:2px 7px;gap:4px;border:1px solid rgba(246,205,122,.58);background:#252013;color:#fff0c8;white-space:nowrap;pointer-events:none}
 #hqOfficeOwnerPlate b{min-width:0;overflow:hidden;text-overflow:ellipsis}
 #hqOfficeOwnerPlate i{flex:0 0 auto;font-style:normal;color:#e5c583}
-#hqOfficeSecretary{display:none;position:absolute;z-index:5;left:70%;bottom:5%;width:clamp(50px,18%,190px);height:72%;transform:translateX(-50%);pointer-events:none}
+#hqOfficeSecretary{display:none;position:absolute;z-index:5;left:70%;bottom:5%;width:clamp(50px,18%,190px);height:80%;transform:translateX(-50%);pointer-events:none}
 body.office-alt.mode3d #hqOfficeSecretary:not([hidden]){display:block}
-#hqOfficeSecretary img{display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom}
+#hqOfficeSecretary img{display:block;position:absolute;left:50%;bottom:0;width:auto;max-width:none;height:100%;transform:translateX(-50%) translateY(var(--sec-fit-bottom,0%)) scale(var(--sec-fit-scale,1));transform-origin:50% 100%}
 #hqOfficeSecretary .ct-plate{position:absolute;left:50%;bottom:0;transform:translate(-50%,80%);width:max-content;max-width:112%}
 body.office-alt #hqOfficeSecretaryToggle{top:auto;bottom:7px;right:7px;min-height:34px;z-index:10}
 #hqOfficeSecretaryToggle[aria-pressed="true"]{border-color:#9ad8fa;color:#e7f5ff;background:#172c44}
 #hqOfficeSecretaryChoice{position:absolute;bottom:46px;right:7px;z-index:11;display:grid;gap:4px;max-width:50%;padding:5px;border:1px solid #37617e;border-radius:9px;background:#102338}
 #hqOfficeSecretaryChoice button{padding:3px 8px;min-height:34px;border:1px solid #37617e;border-radius:7px;background:#19354b;color:#e7f5ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media(max-width:520px){#hqOfficeSecretary{left:69%;height:64%;bottom:7%}}
+@media(max-width:760px){#hqOfficeSecretary{left:69%;height:74%;bottom:5%}}
 body[data-ckq-private-chat] #hqPrivateThread:not([hidden]){display:flex;flex-direction:column;min-height:78px;min-width:0;flex:1 1 auto;margin:6px 9px;padding:8px 10px;gap:6px;border:1px solid rgba(140,190,235,.24);border-radius:12px;background:#0d1a2c;color:#e9f4ff}
 body[data-ckq-private-chat] .room{display:flex;flex-direction:column}
 body[data-ckq-private-chat] .room.is3d>#hqPrivateThread{flex:0 1 clamp(100px,24dvh,205px);max-height:clamp(100px,24dvh,205px)}
@@ -894,7 +894,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button></div>
     <div class="hq-body">
       <div class="company-box" data-company-box></div>
-      <div class="myoffice-wrap" data-myoffice hidden><div class="myoffice-h"><b class="myoffice-t">🏢 내 사무실 · 회사 경영</b> <em>팀원 인사 · 보상 · 교본 장착</em><span class="om-co" data-co-name></span><button class="vip-back" type="button" data-room-open="sec" style="margin-left:auto">💼 비서실</button><button class="vip-back" type="button" data-room-open="adv">🎯 전략실</button></div><details data-ckq-alloc class="ckq-alloc"><summary>AI 팀원 투자금 설정</summary>
+      <div class="myoffice-wrap" data-myoffice hidden><div class="myoffice-h"><b class="myoffice-t">🏢 내 사무실 · 회사 경영</b> <em>팀원 인사 · 보상 · 교본 장착</em><span class="om-co" data-co-name></span><button class="vip-back" type="button" data-room-open="sec" style="margin-left:auto">💼 비서실</button><button class="vip-back" type="button" data-room-open="adv">🎯 전략실</button><button class="vip-back" id="ckqDinnerOpen" type="button">🍽️ 회식</button></div><details data-ckq-alloc class="ckq-alloc"><summary>AI 팀원 투자금 설정</summary>
 <p>대표가 한 번 저장한 비율을 다시 쓸 수 있어요. 기본은 현금 20%, 팀원 균등 배분입니다.</p>
 <form><div data-alloc-rows></div><p role="status" data-alloc-message></p><div class="ckq-alloc-actions">
 <button class="vip-back" type="button" data-alloc-equal>균등 배분</button><button class="vip-back" type="submit">저장</button>
@@ -1051,7 +1051,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
       <em id="meetSub">회사 설립 후 상점에서 구매 · 내가 고용한 팀원만 소집</em>
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button>
     </div>
-    <div class="hq-body">
+    <div class="hq-body" id="ckqDinnerNormal">
       <div class="mt-guestbar" id="mtGuestBar" hidden>👀 <b>참관 모드</b> — 읽기만 할 수 있습니다. 질문은 3개까지, 공개 범위는 대표가 정합니다.</div>
 
       <div class="mt-hero" id="mtHero">
@@ -1145,6 +1145,35 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
         <button type="button" id="mtGbGo">남기기</button>
       </div>
     </div>
+    <section class="hq-body ckq-dn" id="ckqDinner" hidden aria-label="우리 팀 회식">
+      <div class="ckq-dn-hero">
+        <img id="ckqDinnerBg" alt="" aria-hidden="true">
+        <div class="ckq-dn-vignette" aria-hidden="true"></div>
+        <p class="ckq-dn-kicker">CHO KO QUANT · AFTER HOURS</p>
+        <h2>퇴근 후, 우리 팀</h2>
+        <p id="ckqDinnerMeta"></p>
+        <div class="ckq-dn-faces" id="ckqDinnerFaces" aria-label="회식 참석자"></div>
+        <div class="ckq-dn-table" aria-hidden="true"><span>🍲</span><span>🍽️</span><span>🥤</span></div>
+      </div>
+      <div class="ckq-dn-play">
+        <p class="ckq-dn-cost" id="ckqDinnerCost"></p>
+        <h3 id="ckqDinnerTopic">오늘의 건배</h3>
+        <div class="ckq-dn-log" id="ckqDinnerLog" role="log" aria-label="회식 대화" aria-live="polite"></div>
+        <p id="ckqDinnerStatus" class="ckq-dn-status" role="status"></p>
+        <div id="ckqDinnerChoices" class="ckq-dn-choices"></div>
+        <form id="ckqDinnerForm" hidden>
+          <input type="text" id="ckqDinnerInput" aria-label="회식에서 할 말" placeholder="한마디 적기" maxlength="90" autocomplete="off" required>
+          <button class="ckq-dn-choice" type="submit">말하기</button>
+        </form>
+        <div class="ckq-dn-controls">
+          <button type="button" class="ckq-dn-small" id="ckqDinnerDraw">🎲 다시 뽑기</button>
+          <button type="button" class="ckq-dn-small" id="ckqDinnerCustom">직접 말하기</button>
+          <button type="button" class="ckq-dn-choice ckq-dn-finish" id="ckqDinnerFinish" hidden>회식 마치기</button>
+          <button type="button" class="ckq-dn-small" id="ckqDinnerLeave">나가기</button>
+        </div>
+        <div id="ckqDinnerActions"></div>
+      </div>
+    </section>
   </div>
 </div>
 
@@ -1706,7 +1735,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
   </div>
 </div>
 
-<link rel="stylesheet" href="css/hq_staff_loyalty.css?v=20261205crewplate1">
+<link rel="stylesheet" href="css/hq_staff_loyalty.css?v=20261205officefit1">
 
 <!-- ── 💼 비서실 (전담 AI 비서 · 제미나이 실시간 · 4대 업그레이드) ─────────── -->
 <div class="hqm" id="secModal" aria-hidden="true">
@@ -1772,6 +1801,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 <link rel="stylesheet" href="css/hq_motors.css?v=20261205simple1">
 
 <link rel="stylesheet" href="css/hq_meetroom.css?v=20261205plaques1">
+<link rel="stylesheet" href="css/hq_dinner.css?v=1">
 <link rel="stylesheet" href="css/hq_meet_stage_staff.css?v=20261205advscale1">
 
 <link rel="stylesheet" href="css/hq_mail.css?v=20261201">
@@ -2041,5 +2071,6 @@ const MAX=10000;
   }});
 })();
 </script>
+<script src="js/hq_dinner.js?v=1"></script>
 </body>
 </html>

@@ -125,25 +125,25 @@
 /* 비서실 착용샷은 원본 비서의 머리 높이와 발 위치에 정렬한다.
    투명 캔버스의 실루엣 경계(alpha > 32)로 환산한 값. 512 미리보기와
    다른 방은 그대로 둔다. 새 착용샷은 기본 전신과 같은 프레이밍으로 내보낸다. */
-.secroom-stage .ct-fig img.ct-body:is([src$="/sec-fit/sec-fit-us-sec-1-m_f1-full-transparent.webp"]){--sec-fit-scale:1.24062;--sec-fit-bottom:11.9495%}
-.secroom-stage .ct-fig img.ct-body:is([src$="/sec-fit/sec-fit-st3-m_f1-full-transparent.webp"],
+:is(.secroom-stage .ct-fig img.ct-body,#hqOfficeSecretary img):is([src$="/sec-fit/sec-fit-us-sec-1-m_f1-full-transparent.webp"]){--sec-fit-scale:1.24062;--sec-fit-bottom:11.9495%}
+:is(.secroom-stage .ct-fig img.ct-body,#hqOfficeSecretary img):is([src$="/sec-fit/sec-fit-st3-m_f1-full-transparent.webp"],
   [src$="/sec-fit/sec-fit-st3-m_f2-full-transparent.webp"],
   [src$="/sec-fit/sec-fit-st3-m_f4-full-transparent.webp"],
   [src$="/sec-fit/sec-fit-st3-m_f6-full-transparent.webp"]){--sec-fit-scale:1.07631;--sec-fit-bottom:3.9493%}
-.secroom-stage .ct-fig img.ct-body:is([src$="/sec-fit/sec-fit-spf3-m_f1-full-transparent.webp"],
+:is(.secroom-stage .ct-fig img.ct-body,#hqOfficeSecretary img):is([src$="/sec-fit/sec-fit-spf3-m_f1-full-transparent.webp"],
   [src$="/sec-fit/sec-fit-spf3-m_f2-full-transparent.webp"],
   [src$="/sec-fit/sec-fit-spf3-m_f4-full-transparent.webp"],
   [src$="/sec-fit/sec-fit-spf3-m_f6-full-transparent.webp"]){--sec-fit-scale:1.05842;--sec-fit-bottom:2.9688%}
-.secroom-stage .ct-fig img.ct-body:is([src$="/sec-fit/sec-fit-spm2-m_m1-full-transparent.webp"],
+:is(.secroom-stage .ct-fig img.ct-body,#hqOfficeSecretary img):is([src$="/sec-fit/sec-fit-spm2-m_m1-full-transparent.webp"],
   [src$="/sec-fit/sec-fit-spm2-m_m2-full-transparent.webp"],
   [src$="/sec-fit/sec-fit-spm2-m_m3-full-transparent.webp"]){--sec-fit-scale:1.05853;--sec-fit-bottom:2.9905%}
-.secroom-stage .ct-fig img.ct-body:is([src$="/sec-fit/sec-fit-spm3-m_m1-full-transparent.webp"],
+:is(.secroom-stage .ct-fig img.ct-body,#hqOfficeSecretary img):is([src$="/sec-fit/sec-fit-spm3-m_m1-full-transparent.webp"],
   [src$="/sec-fit/sec-fit-spm3-m_m2-full-transparent.webp"],
   [src$="/sec-fit/sec-fit-spm3-m_m3-full-transparent.webp"]){--sec-fit-scale:1.05794;--sec-fit-bottom:2.8944%}
-.secroom-stage .ct-fig img.ct-body:is([src$="/sec-fit/sec-fit-s2m2-m_m1-full-transparent.webp"],
+:is(.secroom-stage .ct-fig img.ct-body,#hqOfficeSecretary img):is([src$="/sec-fit/sec-fit-s2m2-m_m1-full-transparent.webp"],
   [src$="/sec-fit/sec-fit-s2m2-m_m2-full-transparent.webp"],
   [src$="/sec-fit/sec-fit-s2m2-m_m3-full-transparent.webp"]){--sec-fit-scale:1.07461;--sec-fit-bottom:3.7846%}
-.secroom-stage .ct-fig img.ct-body:is([src$="/sec-fit/sec-fit-s2m3-m_m1-full-transparent.webp"],
+:is(.secroom-stage .ct-fig img.ct-body,#hqOfficeSecretary img):is([src$="/sec-fit/sec-fit-s2m3-m_m1-full-transparent.webp"],
   [src$="/sec-fit/sec-fit-s2m3-m_m2-full-transparent.webp"],
   [src$="/sec-fit/sec-fit-s2m3-m_m3-full-transparent.webp"]){--sec-fit-scale:1.07526;--sec-fit-bottom:3.8474%}
 .secroom-stage .ct-fig img.ct-body[src*="/sec-fit/sec-fit-"]{
