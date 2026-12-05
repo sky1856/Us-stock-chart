@@ -35,6 +35,32 @@ const rows=(await db.query('select public.ckq_public_room_fills(30) a')).rows[0]
 assert.equal(rows.length,1);assert.equal(rows[0].ticker,testFill.symbol);assert.equal(rows[0].price,testFill.rawOpenUsd);
 assert.deepEqual(Object.keys(rows[0]).sort(),['currency','market_date','mode','price','role','side','ticker'].sort());
 console.log(JSON.stringify({verifiedSourceAsOf:market.asOf,testOnly:true,testFill,row:rows[0],totalReplayFills:run.fills.length},null,2));
-const csv=['구분,체결일,종목,매매,시가 기준 매매가(USD),수량,수수료(USD),실현손익(USD)',...run.fills.map(w=>['검증용 과거 시세 재생',w.session,w.symbol,w.side==='buy'?'매수':'매도',w.simulatedPriceUsd.toFixed(6),w.quantity,w.feeUsd.toFixed(6),w.realizedNetUsd===null?'':w.realizedNetUsd.toFixed(6)].join(','))].join('\r\n');
+// Report only research-replay fills and inputs available on the decision date.
+const signalText={above_sma20:'종가가 20일 이동평균 위',below_sma20:'종가가 20일 이동평균 아래'};
+const decisions=new Map(run.decisions.map(d=>[d.id,d]));
+const positions=new Map();
+const centralIndex=new Map(market.dates.map((d,i)=>[d,i]));
+const display=(n,d=4)=>Number.isFinite(n)?n.toFixed(d):'';
+function actualOpen(symbol,i) {
+ const s=market.series[symbol], j=i-s.off;
+ return market.dates[i]<=s.lastReal && s.v[j]>0 && s.o[j]>0?s.o[j]:null;
+}
+const csv=['구분,팀원 이름,전략 방법,전략 버전,판단 사유,판단일,판단 종가,판단 20일 이동평균,판단 시 5일 등락률(%),체결일,종목,매매,체결가(USD),수량,수수료(USD),실현손익(USD),실현수익률(%),보유 거래일,같은 기간 QQQ 등락률(%),손익 상태,시세 기준일',
+  ...run.fills.map(w=>{
+    const d=decisions.get(w.decisionId);
+    assert.ok(d&&signalText[d.reason]);
+    const i=centralIndex.get(w.session), posKey=w.participant+':'+w.symbol;
+    let held=null, bench=null;
+    if(w.side==='buy') positions.set(posKey,i);
+    if(w.side==='sell'){
+      const entry=positions.get(posKey);
+      assert.ok(Number.isInteger(entry)&&i>entry);
+      held=i-entry;
+      const q0=actualOpen('QQQ',entry),q1=actualOpen('QQQ',i);
+      if(q0&&q1)bench=100*(q1/q0-1);
+      positions.delete(posKey);
+    }
+    return ['검증용 과거 시세 재생','테스트 팀원 A','20일 이동평균 추세 · 다음 거래일 시가 체결',w.strategy,signalText[d.reason],d.session,display(d.features.close),display(d.features.sma20),display(100*d.features.change5),w.session,w.symbol,w.side==='buy'?'매수':'매도',display(w.simulatedPriceUsd,6),w.quantity,display(w.feeUsd,6),display(w.realizedNetUsd,6),w.realizedNetReturn===null?'':display(100*w.realizedNetReturn),held??'',display(bench),w.side==='sell'?'매도 확정':'매수 체결 · 손익 미확정',market.asOf].join(',');
+  })].join('\r\n');
 if (process.argv[3]) await writeFile(process.argv[3],'\uFEFF'+csv,{flag:'wx'});
 await db.close();
