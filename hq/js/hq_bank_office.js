@@ -1108,10 +1108,22 @@
     var alt = (SHOP.office || 'default') !== 'default';
     try { document.body.classList.toggle('office-alt', alt); } catch (e) {}
   }
+  function officeReturnKey() {
+    var keys = [SHOP.office, SHOP.lastPersonalOffice];
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      if (key && key !== 'default' && officeOf(key).k === key && officeHave(key)) return key;
+    }
+    return 'garage';
+  }
   function applyOffice(k) {
     var o = null;
     for (var i = 0; i < OFFICES.length; i++) if (OFFICES[i].k === k) o = OFFICES[i];
     if (!o) return;
+    if (k === 'default') {
+      var previous = SHOP.office;
+      if (previous && previous !== 'default' && officeOf(previous).k === previous && officeHave(previous)) SHOP.lastPersonalOffice = previous;
+    } else { SHOP.lastPersonalOffice = k; }
     SHOP.office = k;
     /* 본사(대회의실)는 모바일에서 ROOM_M(왼쪽 창문 CK 로고), 개인 사무실은 그 사무실 배경 */
     try { hqRoomBg(); } catch (e) {

@@ -954,6 +954,7 @@
     if (start && MEET_GUEST) start.disabled = true;
   }
   function paintMeetAll() {
+    if (MEET_SIM_ON) return;  /* Keep rendering bound to the real wallet. */
     paintMeetShop();
     paintMeetHero();
     paintMeetAgenda();
@@ -1010,6 +1011,7 @@
     meetOwnedMap()[k] = 1;                    /* 보유 기록 — 매각 회수의 근거 */
     s.lastBuy = meetToday();
     SHOP.at = new Date().toISOString();
+    if (MEET_SIM_ON) return;  /* Simulated purchases must not open or repaint the real room. */
     shopSave();
     try { paintShop(); } catch (e) {}
     try { lbPush(true); } catch (e) {}
@@ -1539,6 +1541,7 @@
 
   /* ── 방 전환 · 초대 · 공개범위 ───────────────────────────────────────── */
   function meetEnter() {
+    if (MEET_SIM_ON) return;
     if (!meetRoom() || (!SHOP.company && !adminMode())) {
       hqToast(!SHOP.company ? '🔒 회사 설립 후 내 회의실을 열 수 있습니다 — 🛍️ 상점에서 창업해 주세요'
         : '🏢 상점에서 내 회의실을 먼저 구매해 주세요', 'warn');
@@ -1566,9 +1569,8 @@
       try { applyOffice('default'); } catch (e) {}
       hqToast('🏛️ 본사 대회의실 — 본사 직원 10인과 게스트가 함께합니다', 'ok');
     } else {
-      var of = (SHOP.office && SHOP.office !== 'default') ? SHOP.office : '';
       if (!SHOP.company && !adminMode()) { hqToast('🔒 내 사무실은 창업 후 열립니다', 'warn'); return; }
-      try { applyOffice(of || 'garage'); } catch (e) {}
+      try { applyOffice(officeReturnKey()); } catch (e) {}
       hqToast('🏢 내 사무실 — 가구 배치와 회사 경영은 🛍️ 상점 · 🛏️ 게스트룸에서', 'ok');
     }
     try { paintMeetStage(); } catch (e) {}
@@ -1743,6 +1745,7 @@
     days = Math.max(10, Math.min(90, hqNum(days) || 40));
     if (MEET_SIM_ON) return { ok: false, error: '이미 시뮬레이션이 실행 중입니다' };
     MEET_SIM_ON = true;
+    var wasInMeeting = document.body.classList.contains('meet-alt');
     var out = document.getElementById('mtSimOut');
     var snapSHOP = null;
     try { snapSHOP = JSON.parse(JSON.stringify(SHOP)); } catch (e) { snapSHOP = null; }
@@ -1871,11 +1874,15 @@
     } finally {
       try { SHOP = snapSHOP || SHOP; } catch (e) {}
       meetToday = realToday; meetTick = realTick; shopSave = realSave; hqToast = realToast; lbPush = realLb;
-      try { meetLeaveStage(); } catch (e) {}
+      MEET_SIM_ON = false;
+      try {
+        document.body.classList.toggle('meet-alt', wasInMeeting);
+        syncOfficeScene();
+        hqRoomBg();
+      } catch (e) {}
       try { shopSave(); } catch (e) {}
       try { paintShop(); } catch (e) {}
       try { paintMeetAll(); } catch (e) {}
-      MEET_SIM_ON = false;
     }
     try {
       var lastRoom = null;
