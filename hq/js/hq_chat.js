@@ -394,6 +394,7 @@
     return m.source === 'gemini-qa' ? 'ChatGPT' : hqDisplayPersonName(fallback);
   }
   function renderChat() {
+    var prevTop=chat.scrollTop, sticky=chat.scrollHeight-chat.clientHeight-prevTop<28;
     var all = hqChatFeed();
     var out = '<div class="daydiv"><span>' + ck6TodayKr() + '</span></div>';
     var prev = null, shown = 0;
@@ -446,7 +447,7 @@
     }
     chat.innerHTML = out;
     updateCounts();
-    chat.scrollTop = chat.scrollHeight;
+    chat.scrollTop = sticky ? chat.scrollHeight : prevTop;
     if (document.body.classList.contains('screen-open')) fitScreenChat();
   }
   /* 브리핑 스크린에 도킹된 채팅창 — 최근 발언 2개가 온전히 들어갈 높이를 확보한다 */

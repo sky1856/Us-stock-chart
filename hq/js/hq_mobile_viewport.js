@@ -21,13 +21,26 @@
       if (a.scrollTop < 0) a.scrollTop = 0;
     } catch (e) {}
   }
+  var lastMainChat=false, preChatTop=null;
+  function isPrivate3D() {
+    return document.body && document.body.hasAttribute('data-ckq-private-chat') &&
+      document.body.classList.contains('mode3d') && !document.body.classList.contains('screen-open');
+  }
   function setKb(px) {
     px = Math.max(0, Math.round(px));
+    if (document.body) document.body.classList.toggle('kb-chat-focus', px>110 && lastMainChat);
     if (Math.abs(px - kb) < 2) return;
     kb = px;
     root.style.setProperty('--kb-h', px + 'px');
     if (document.body) document.body.classList.toggle('kb-open', px > 110);
-    if (!(px > 110)) settleScroll();          /* 키보드 닫힘 — 0 으로 튕기지 않고 제자리 유지 */
+    if (!(px > 110)) {
+      if (preChatTop!==null && isPrivate3D()) {
+        var app=document.querySelector('.app');
+        if(app) app.scrollTop=preChatTop;
+      }
+      preChatTop=null;
+      settleScroll();
+    }
   }
   /* iOS/Safari 는 키보드가 올라오면 window.innerHeight 는 그대로 두고 visualViewport.height 만 줄이며
      offsetTop 으로 페이지를 위로 민다. .app 을 그 보이는 영역에 그대로 붙여(⓪ CSS) 밀림·빈 공백을 없앤다. */
@@ -70,11 +83,11 @@
     var comp = document.querySelector('.room .composer') || document.querySelector('.composer');
     if (!app || !comp) return;
     if (app.scrollHeight <= app.clientHeight + 1) return;      /* 스크롤할 것이 없으면 그대로 */
-    var cTop = comp.offsetTop, cBot = cTop + comp.offsetHeight;
-    var pad = 8;
-    var need = (cBot + pad) - (app.scrollTop + app.clientHeight);
-    if (need > 0) app.scrollTop = Math.min(app.scrollHeight - app.clientHeight, app.scrollTop + need);
-    else if (cTop - pad < app.scrollTop) app.scrollTop = Math.max(0, cTop - pad);
+    if (document.activeElement!==document.getElementById('input')) return;
+    var r=comp.getBoundingClientRect(), a=app.getBoundingClientRect();
+    var top=a.top+app.clientTop+6, bottom=top+app.clientHeight-12;
+    if(r.bottom>bottom)app.scrollTop+=r.bottom-bottom;
+    else if(r.top<top && r.height<app.clientHeight)app.scrollTop-=top-r.top;
   }
   /* ③ 2026-11-29 (회장님 실기기 피드백) — 모달 안 입력창도 키보드 위로.
      iOS Safari 는 PB 상담·1:1 면담·방명록·비서실·전략실 입력창에 포커스하면
@@ -126,14 +139,11 @@
       sc.style.paddingBottom = kbNow ? '86px' : '';
     }
     if (!kbNow) return;                        /* 키보드가 없으면 스크롤만 잡아 두고 멈춘다 */
-    var lift = function () {
-      try { a.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { try { a.scrollIntoView(false); } catch (e2) {} }
-      if (!sc) return;
-      var r = a.getBoundingClientRect(), sr = sc.getBoundingClientRect();
-      if (r.bottom > sr.bottom - 14) sc.scrollTop += (r.bottom - sr.bottom) + 60;
-      else if (r.top < sr.top + 10) sc.scrollTop -= (sr.top - r.top) + 20;
-    };
-    setTimeout(lift, 40); setTimeout(lift, 180); setTimeout(lift, 420);
+    // Keep keyboard corrections inside the active modal, not the outer page.
+    if (!sc || !sc.contains(a) || !a.isConnected || document.activeElement!==a) return;
+    var r=a.getBoundingClientRect(), sr=sc.getBoundingClientRect();
+    if(r.bottom>sr.bottom-8)sc.scrollTop+=r.bottom-sr.bottom+8;
+    else if(r.top<sr.top+8)sc.scrollTop-=sr.top+8-r.top;
   }
   try { window.__ckqFitModal = fitModal; } catch (e) {}
   document.addEventListener('focusin', function (e) {
@@ -194,7 +204,19 @@
   /* 입력창 포커스 — iOS 가 페이지를 밀어 올리므로 즉시 원위치하고 화면에 다시 밀착 */
   document.addEventListener('focusin', function (e) {
     var t = e.target;
-    if (t && (t.id === 'input' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) {
+    if (!t) return;
+    var textField=t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable;
+    if(textField)lastMainChat=t.id==='input'&&!modalOf(t);
+    if (t.id==='input' && lastMainChat && mobile()) {
+      if(preChatTop===null && isPrivate3D() && !document.body.classList.contains('kb-open')) {
+        var app=document.querySelector('.app');
+        if(app)preChatTop=app.scrollTop;
+      }
+      onVV();
+      return;
+    }
+    if(mobile() && modalOf(t)) { onVV(); return; }
+    if(t.id==='input' || t.tagName==='TEXTAREA' || t.tagName==='SELECT') {
       resetScrollAndFit();
       /* 키보드가 올라오는 동안(약 300ms) 몇 번 더 맞춰 준다 — 입력창이 키보드 뒤로 숨지 않게 */
       setTimeout(function () { try { fitComposer(); } catch (e) {} }, 120);

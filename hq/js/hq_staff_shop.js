@@ -2724,7 +2724,7 @@ document.addEventListener('click', function (e) {
     }
   });
 document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Enter') return;
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
     var a = document.activeElement;
     if (!a) return;
     if (a.id === 'vipQIn') { e.preventDefault(); vipFreeAsk(); }

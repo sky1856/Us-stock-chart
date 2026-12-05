@@ -99,7 +99,7 @@ function hqPrivateAdd(key, text, who, kind) {
   while (rows.length > 50) rows.shift();
   try { localStorage.setItem(key, JSON.stringify(rows)); } catch (e) {}
 }
-function hqPrivateDraw() {
+function hqPrivateDraw(followNew) {
   var scope = hqPrivateScope(), panel = document.getElementById('hqPrivateThread'), log = document.getElementById('hqPrivateRows');
   if (!panel || !log) return;
   panel.hidden = !scope;
@@ -113,12 +113,13 @@ function hqPrivateDraw() {
       rows = (meetState().log || []).filter(function (row) { return row && row.kind !== 'sys'; }).slice(-16).concat(rows);
     } catch (e) {}
   }
+  var oldTop=log.scrollTop, sticky=followNew===true || log.scrollHeight-log.clientHeight-oldTop<28;
   log.innerHTML = rows.map(function (r) {
     return '<div class="hq-private-row'+ (r.kind === 'me' ? ' own' : '') +'"><b>' + esc(r.who || '') + '</b><span>' + esc(r.text || '') + '</span></div>';
   }).join('') || '<p>' + (scope === 'office' ? (visitor ? '비서와 일상 대화를 나눠 보세요. 대화는 Gemini로 연결돼요.' : '혼자 있을 때 쓴 메모는 내 기기에만 남아요. 비서와 이야기하려면 비서 호출을 누르세요.') : '참석한 비서·고문과 일상 대화를 할 수 있어요. 일상 대화는 Gemini로 연결되고, ‘메모:’로 시작하면 내 기기에만 남아요.') + '</p>';
   var pending = HQ_PRIVATE_PENDING[hqPrivateKey(scope)];
   if (pending) log.insertAdjacentHTML('beforeend','<p role="status">' + esc(pending) + ' 답변 중…</p>');
-  log.scrollTop = log.scrollHeight;
+  log.scrollTop = sticky ? log.scrollHeight : oldTop;
 }
 function hqPrivatePlaceholder() {
   var scope = hqPrivateScope(), box = document.getElementById('input');
@@ -244,7 +245,7 @@ function hqPrivateSubmit(value) {
       if (hqPrivateScope() === scope && hqPrivateKey(scope) === key) hqPrivateDraw();
     });
   }
-  hqPrivateDraw();
+  hqPrivateDraw(true);
   return true;
 }
 (window.__HQ_BOOT = window.__HQ_BOOT || []).push(function () {

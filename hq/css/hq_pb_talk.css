@@ -266,3 +266,6 @@ body{overscroll-behavior:none; touch-action:manipulation}
   filter:grayscale(1) brightness(.78)}
 #shopModal button[aria-disabled="true"]:not(.owned):not(.on):not(.done):not(.try) b,
 #shopModal button:disabled:not(.owned):not(.on):not(.done):not(.try) b{color:inherit !important}
+
+/* Leave room for the composer when a long mobile consultation reply arrives. */
+@media(max-width:760px){.pb-log{max-height:min(34dvh,240px);overflow:auto;overscroll-behavior:contain}}

@@ -464,6 +464,8 @@
   function bsFeedPaint() {
     var host = document.getElementById('bsFeed');
     if (!host) return;
+    var top=host.scrollTop, last=host.lastElementChild;
+    var sticky=!last || host.scrollHeight-host.clientHeight-top<28 || Math.abs(last.getBoundingClientRect().top-host.getBoundingClientRect().top)<8;
     host.innerHTML = (BS_FEED || []).map(function (x) {
       var av = x.img
         ? '<img src="' + x.img + '" alt="">'
@@ -475,36 +477,15 @@
     }).join('');
     var n = document.getElementById('bsLiveN');
     if (n) n.textContent = String((BS_FEED || []).length);
-    try { bsLatestScroll(); } catch (e) {}
+    if(sticky) { try { bsLatestScroll(); } catch (e) {} }
+    else host.scrollTop=top;
   }
-  /* 💬 2026-12-02 회장님 지시 — "지금발언 최근대화는 열때마다 최근글자가 보이게"
-     · '최근 대화'(.bsr-body): 최신 대화가 맨 아래에 쌓인다(rows.unshift → 위=오래된 순).
-       맨 아래로 붙여 최신 줄이 바로 보이게 한다(scrollTop = scrollHeight).
-     · '지금 발언'(.bs-feed): 최신 발언이 맨 아래에 **카드 한 장**으로 쌓인다.
-       긴 발언을 맨 아래로만 붙이면 **발언 첫 부분이 위로 잘려** 안 보인다 →
-       마지막 발언 카드의 **맨 위가 상자 맨 위에 오도록** 맞춘다(짧은 발언이면 자동으로 맨 아래).
-     · 아바타 사진 로딩·글줄바꿈으로 높이가 늦게 늘어나므로 rAF → 90ms → 320ms 세 번 맞춘다.
-     · 페이지 진입·2D↔3D 전환·새 메시지 갱신 시 모두 이 함수를 부른다. */
+  // Show the beginning of the latest card; do not force-scroll after keyboard or image timers.
   function bsLatestScroll() {
-    var feed = document.getElementById('bsFeed');
-    var rb = document.querySelector('.bs-recent .bsr-body');
-    var toEnd = function (el) { try { if (el.scrollHeight > el.clientHeight) el.scrollTop = el.scrollHeight; } catch (e) {} };
-    var toLastItem = function () {
-      try {
-        if (!feed || !feed.lastElementChild) return;
-        if (feed.scrollHeight <= feed.clientHeight + 1) { feed.scrollTop = 0; return; }
-        var a = feed.lastElementChild.getBoundingClientRect(), b = feed.getBoundingClientRect();
-        var top = (a.top - b.top) + feed.scrollTop - 2;
-        var max = feed.scrollHeight - feed.clientHeight;
-        feed.scrollTop = Math.max(0, Math.min(top, max));
-      } catch (e) {}
-    };
-    [toLastItem, function () { toEnd(rb); }].forEach(function (fn) {
-      fn();
-      if (window.requestAnimationFrame) requestAnimationFrame(fn);
-      setTimeout(fn, 90);
-      setTimeout(fn, 320);
-    });
+    var feed=document.getElementById('bsFeed');
+    if(!feed || !feed.lastElementChild || !feed.clientHeight)return;
+    var a=feed.lastElementChild.getBoundingClientRect(), b=feed.getBoundingClientRect();
+    feed.scrollTop=Math.max(0, Math.min(a.top-b.top+feed.scrollTop-2,feed.scrollHeight-feed.clientHeight));
   }
   function bsFeedPush(k, m) {
     var p = bsPersonOf(k);
