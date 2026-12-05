@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="css/hq_stage_seats.css?v=20261205c">
 <link rel="stylesheet" href="css/hq_gameroom.css?v=20261205c">
 <link rel="stylesheet" href="css/hq_pb_talk.css?v=20261202e">
-<script src="js/hq_mobile_viewport.js?v=20261205c"></script>
+<script src="js/hq_mobile_viewport.js?v=20261205composer1"></script>
 <link rel="stylesheet" href="css/hq_quest.css?v=20261201">
 
 <style>
@@ -57,6 +57,26 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 #companyModal .om-nm .lvg-t{min-width:0;white-space:normal;overflow-wrap:anywhere}
 #companyModal .om-nm .lvg-bar{min-width:0;width:100%}
 #companyModal .om-nm .lvg-x{grid-column:1/-1;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
+</style>
+<style>
+/* Public mobile boardroom: reserve the input row; scroll the dialogue above it. */
+@media(max-width:900px){
+  body.mode3d:not(.office-alt):not(.meet-alt):not(.screen-open):not(.kb-open) .app{
+    height:min(var(--vv-h,var(--app-h,100svh)),var(--ckq-visible-h,100dvh))!important;
+    max-height:var(--ckq-visible-h,100dvh)!important;min-height:0!important
+  }
+  body.mode3d:not(.office-alt):not(.meet-alt):not(.screen-open):not(.kb-open) .room.is3d>.stagewrap{
+    flex:0 1 auto!important;min-height:114px!important
+  }
+  body.mode3d:not(.office-alt):not(.meet-alt):not(.screen-open):not(.kb-open) .room.is3d>#bstage{
+    flex:1 1 150px!important;min-height:0!important;max-height:none!important;
+    overflow-y:auto!important;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;pointer-events:auto
+  }
+  body.mode3d:not(.office-alt):not(.meet-alt):not(.screen-open) .room.is3d>.composer{
+    flex:0 0 auto!important;min-height:0;margin-top:0;z-index:8
+  }
+  body.mode3d.kb-open:not(.office-alt):not(.meet-alt):not(.screen-open) #hqNext{display:none!important}
+}
 </style>
 </head>
 <body>

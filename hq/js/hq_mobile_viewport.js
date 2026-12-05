@@ -34,6 +34,7 @@
   function applyVV() {
     var v = vv();
     if (!mobile() || !v || (v.scale && v.scale > 1.02)) {
+      root.style.removeProperty('--ckq-visible-h');
       if (vvTop === 0 && vvH === H) return;
       vvTop = 0; vvH = H;
       root.style.setProperty('--vv-top', '0px');
@@ -42,6 +43,8 @@
     }
     var t = Math.max(0, Math.round(v.offsetTop || 0));
     var vh = Math.round(v.height || H);
+    var visibleCss = vh + 'px';
+    if (root.style.getPropertyValue('--ckq-visible-h') !== visibleCss) root.style.setProperty('--ckq-visible-h', visibleCss);
     var kbNow = (H - vh) > 110;          /* 키보드로 줄었을 때만 v.height 사용 — 툴바 접힘은 무시 */
     var h = (kbNow || t > 0) ? vh : H;
     if (Math.abs(t - vvTop) < 1 && Math.abs(h - vvH) < 1) return;
