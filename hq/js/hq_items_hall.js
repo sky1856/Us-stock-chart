@@ -152,7 +152,7 @@
     var bal = shopBalance();
     return '<div class="m5-style">' + ck5StyleChips(k) + '</div>'
       + '<div class="m5-items" style="margin-top:6px">' + list.map(function (it) {
-          var own = !!s.own[it.k], worn = s.wear[it.slot || 'acc'] === it.k;
+          var own = !!s.own[it.k], worn = own && s.wear[it.slot || 'acc'] === it.k;
           var gate = ck5ItemGate(k, it);
           var price = adminMode() ? 0 : hqNum(it.price);
           var lack = !adminMode() && price > bal + 1e-9;
@@ -162,11 +162,12 @@
             + ck5ThumbHTML(it)
             + '<b>' + esc(it.nm) + '</b>'
             + '<div class="m5-item-k">' + (it.kind ? '<span style="font-size:8.6px;color:#8FA6C0">' + esc(it.kind) + '</span>' : '')
-            + (worn ? '<span class="g5 g5-S">착용</span>' : '') + '</div></div>'
+            + (own ? '<span class="g5 g5-A">보유 중</span>' : '')
+            + (worn ? '<span class="g5 g5-S">착용 중</span>' : '') + '</div></div>'
             + '<i class="m5-nt">' + esc(it.note || '') + '</i>'
             + (it.rel ? '<i>💼 친분도 +' + it.rel + '</i>' : '')
             + (it.profit ? '<i style="color:#7BE7B0">📈 수익 +' + it.profit + '%' + (it.loyal ? ' · 충성 +' + it.loyal + '%' : '') + '</i>' : '')
-            + '<u>' + (own ? '보유' : hqUSD(it.price)) + '</u>'
+            + (own ? '' : '<u>' + hqUSD(it.price) + '</u>')
             + (gate ? '<span class="m5-lock">' + esc(gate) + '</span>' : '')
             + (own
                 ? '<button type="button" class="go" data-ck5wear="' + k + ':' + it.k + '">' + (worn ? '착용 해제' : '착용하기') + '</button>'
