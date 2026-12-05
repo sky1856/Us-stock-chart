@@ -30,9 +30,10 @@
   function paintShopPrev() {
     var host = document.getElementById('shopPrev');
     if (!host) return;
-    var sig = [meModel.sex, meModel.fit, meModel.acc, meModel.face, TRY ? 1 : 0].join('|');
+    var look = shopPreviewLook();
+    var sig = [look.sex, look.fit, look.acc, look.face, TRY ? 1 : 0].join('|');
     if (host.getAttribute('data-sig') !== sig) {
-      var html = holoBodyHTML(modelAvatar(meModel), { mini: true, tag: 'HOLO FIT-ON' });
+      var html = holoBodyHTML(look, { mini: true, tag: 'HOLO FIT-ON' });
       host.innerHTML = html;
       host.setAttribute('data-sig', sig);
       /* 🔒 위에 따라오는 컴팩트 바도 같은 전신 컷으로 즉시 바뀐다 — 미리 입어보기/입기 한 번에 반영 */
@@ -43,8 +44,8 @@
     host.setAttribute('role', 'button');
     host.setAttribute('tabindex', '0');
     host.setAttribute('title', '내 캐릭터 전신 크게 보기');
-    var lk = shopLook(meModel.fit);
-    var labTxt = lookLabel(lk, meModel.sex === 'f' ? 'f' : 'm') + (TRY ? ' · 미리 착용 중' : '');
+    var lk = shopLook(look.fit);
+    var labTxt = lookLabel(lk, look.sex) + (TRY ? ' · 착용 전 미리보기' : '');
     Array.prototype.forEach.call(document.querySelectorAll('#shopModal [data-shop-me="look"]'), function (lab) {
       lab.textContent = labTxt;
     });
@@ -243,49 +244,36 @@
   function shopTry(k) {
     var l = shopLook(k);
     if (!l || shopOwned(k)) return;
-    if (!TRY) TRY = { fit: meModel.fit, acc: meModel.acc };
-    customTarget = 'me';
-    meModel.fit = k;                     /* 의상만 — 액세서리는 그대로 유지 */
-    meTrying = k;
-    afterCustomize();
+    if (!TRY) TRY = {};
+    TRY.fit = k; meTrying = k;
     try { shopSumOpenForTry(); } catch (e) {}
     paintShop();
-    hqToast('✨ ' + outfitLabel(l, meModel.sex === 'f' ? 'f' : 'm') + ' 착용 전 미리보기 — 구매하면 내 옷이 됩니다 (' + hqUSD(l.price) + ')', 'ok');
+    hqToast('✨ ' + outfitLabel(l, meModel.sex === 'f' ? 'f' : 'm') + ' 착용 전 미리보기 — 실제 착장은 바뀌지 않아요', 'ok');
   }
-  /* 🕶️ 액세서리 입어보기 — 의상은 그대로 */
   function shopTryAcc(k) {
     var a = accOf(k);
-    if (!a || accOwned(k)) return;
-    if (!TRY) TRY = { fit: meModel.fit, acc: meModel.acc };
-    customTarget = 'me';
-    meModel.acc = k;
-    meAccTrying = k;
-    afterCustomize();
+    if (!a || a.k !== k || accOwned(k)) return;
+    if (!TRY) TRY = {};
+    TRY.acc = k; meAccTrying = k;
     try { shopSumOpenForTry(); } catch (e) {}
     paintShop();
-    hqToast('✨ ' + a.label + ' 착용 전 미리보기 — 구매하면 내 아이템이 됩니다 (' + hqUSD(a.price) + ')', 'ok');
+    hqToast('✨ ' + a.label + ' 착용 전 미리보기 — 실제 착장은 바뀌지 않아요', 'ok');
   }
-  /* ✨ 세트 입어보기 — 포함된 의상 + 대표 액세서리를 한 번에 */
   function shopTrySet(k) {
     var st = setOf(k);
-    if (!st) return;
-    if (!TRY) TRY = { fit: meModel.fit, acc: meModel.acc };
-    customTarget = 'me';
-    meModel.fit = st.fit;
-    meModel.acc = st.accs[0] || 'none';
+    if (!st || (shopOwned(st.fit) && st.accs.every(accOwned))) return;
+    TRY = { fit: st.fit, acc: st.accs[0] || 'none' };
     meTrying = st.fit; meAccTrying = st.accs[0] || '';
-    afterCustomize();
     try { shopSumOpenForTry(); } catch (e) {}
     paintShop();
-    hqToast('✨ ' + st.label + ' 착용 전 미리보기 — ' + st.note + ' (' + hqUSD(st.price) + ')', 'ok');
+    hqToast('✨ ' + st.label + ' 착용 전 미리보기 — 실제 착장은 바뀌지 않아요', 'ok');
+  }
+  function shopTryClear() {
+    TRY = null; meTrying = ''; meAccTrying = '';
   }
   function shopTryReset() {
     if (!TRY) return;
-    meModel.fit = TRY.fit;
-    meModel.acc = TRY.acc;
-    TRY = null;
-    meTrying = ''; meAccTrying = '';
-    afterCustomize();
+    shopTryClear();
     paintShop();
   }
   function shopCardHTML(sexKey, l, mode) {
@@ -350,7 +338,7 @@
     var own = shopOwned(st.fit) && st.accs.every(function (k) { return accOwned(k); });
     var full = hqNum((outfitOf(st.fit) || {}).price);
     st.accs.forEach(function (k) { full += hqNum(accOf(k).price); });
-    var trying = TRY && meTrying === st.fit && st.accs.indexOf(meModel.acc) >= 0;
+    var trying = TRY && meTrying === st.fit && (st.accs[0] || 'none') === shopPreviewLook().acc;
     return '<div class="set-c' + (own ? ' owned' : '') + (trying ? ' trying' : '') + '">'
       + (typeof sexBadgeHTML === 'function' ? sexBadgeHTML(st) : '')
       + '<span class="set-ph" data-setzoom="' + st.k + ':' + sx + '" role="button" tabindex="0"'
@@ -527,22 +515,22 @@
     var label = '';
     if (kind === 'set') {
       var st = setOf(k);
-      if (!st) return;
+      if (!st || !shopOwned(st.fit) || !st.accs.every(accOwned)) return;
       meModel.fit = st.fit;
       meModel.acc = st.accs[0] || 'none';
       label = st.label;
     } else if (kind === 'acc') {
       var a = accOf(k);
-      if (!a) return;
+      if (!a || a.k !== k || !accOwned(k)) return;
       meModel.acc = k;
       label = a.label;
     } else {
       var l = outfitOf(k);
-      if (!l) return;
+      if (!l || !shopOwned(k)) return;
       meModel.fit = k;
       label = outfitLabel(l, meModel.sex === 'f' ? 'f' : 'm');
     }
-    TRY = null; meTrying = ''; meAccTrying = '';
+    shopTryClear();
     customTarget = 'me';
     afterCustomize();
     try { paintShop(); } catch (e) {}
@@ -569,6 +557,8 @@
     SHOP.owned[k] = 1;
     SHOP.at = new Date().toISOString();
     shopSave();
+    shopTryClear();
+    paintShop();
     hqToast('🛍️ ' + l.label + ' 구매 완료 — ' + hqUSD(price) + ' 차감 · 지갑 ' + hqUSD(shopBalance()), 'ok');
     if (typeof lbPush === 'function') lbPush(true);
     return true;
@@ -598,6 +588,8 @@
     SHOP.accs = SHOP.accs || {}; SHOP.accs[k] = 1;
     SHOP.at = new Date().toISOString();
     shopSave();
+    shopTryClear();
+    paintShop();
     hqToast('🕶️ ' + a.label + ' 구매 완료 — ' + hqUSD(price) + ' 차감 · 지갑 ' + hqUSD(shopBalance()), 'ok');
     if (typeof lbPush === 'function') lbPush(true);
     return true;
@@ -624,6 +616,8 @@
     st.accs.forEach(function (a) { if (a !== 'none') SHOP.accs[a] = 1; });
     SHOP.at = new Date().toISOString();
     shopSave();
+    shopTryClear();
+    paintShop();
     hqToast('✨ ' + st.label + ' 구매 완료 — ' + hqUSD(price) + ' 차감 · ' + st.note + ' 해금', 'ok');
     if (typeof lbPush === 'function') lbPush(true);
     return true;
@@ -1234,9 +1228,10 @@ document.addEventListener('click', function (e) {
     var mz = e.target.closest('[data-mezoom]');
     if (mz) {
       e.preventDefault(); e.stopPropagation();
-      holoZoom(modelAvatar(meModel),
-        '내 캐릭터 · ' + lookLabel(shopLook(meModel.fit), meModel.sex === 'f' ? 'f' : 'm'),
-        '🛏️ 지금 착용한 의상과 액세서리 · 탭해서 크게 봤습니다');
+      var shop = mz.getAttribute('data-mezoom') === 'shop';
+      var look = shop ? shopPreviewLook() : meFitLook();
+      holoZoom(look, '내 캐릭터 · ' + lookLabel(shopLook(look.fit), look.sex),
+        shop && TRY ? '착용 전 미리보기 · 실제로 입은 옷은 바뀌지 않아요' : '🛏️ 지금 착용한 의상과 액세서리');
       return;
     }
   });

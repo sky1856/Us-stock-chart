@@ -52,10 +52,11 @@
   /* 게스트 자리 — 접속/초대된 게스트는 게스트 라운지에서 고른 실제 캐릭터(실사)가
      배경 사진의 빈 가죽의자 위에 앉는다. 미접속 친구는 자리 자체가 없어(초대 전)
      사진 속 빈 의자가 그대로 보인다. 테두리·원형 링 없이 마스크로만 녹인다. */
+  /* 3D keeps separate outfit-specific seated art; 2D keeps the saved face. */
   function guestFigure(s) {
     return '<div class="bust cut">'
       + gavHTML({ img: (s.img === 'guestF' ? 'guestF' : 'guestM'), fit: s.fit || 'black',
-                  acc: s.acc, face: s.face }, true)
+                  acc: s.acc, face: '1' }, true)
       + '</div>';
   }
   function figureHTML(s) { return s.boss ? chairFigure(s) : guestFigure(s); }

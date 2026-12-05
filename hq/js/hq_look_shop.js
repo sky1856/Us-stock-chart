@@ -348,6 +348,12 @@
              acc: ACC_ART[g.acc] ? g.acc : 'none', face: String(g.face || '1') };
   }
   /* 👤 내 호칭 — 창업 대표 '대표' · 미창업 사원 '사원' · 회장(박지훈) '회장' */
+  function shopPreviewLook() {
+    var g = meFitLook(), t = typeof TRY !== 'undefined' ? TRY : null;
+    if (t && t.fit) g.fit = t.fit;
+    if (t && t.acc) g.acc = t.acc;
+    return g;
+  }
   function meTitle() {
     var f = '';
     try { f = tierFixed(lbName()); } catch (e) {}

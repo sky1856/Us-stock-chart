@@ -585,10 +585,20 @@
   function meetAssignCrewSex() {
     meetCrewAll().forEach(function (m) { meetCrewSex(m.id); });
   }
+  function hqOwnEquippedSecStageSrc(id) {
+    try {
+      var sec = mySec();
+      return sec && sec.id === id ? secEquippedFitSrc(sec, 'full-transparent') : '';
+    } catch (e) { return ''; }
+  }
   function meetFullList(kind, id) {
     var out = [];
     try {
-      if (kind === 'sec' && id) out.push(secFull(id));
+      if (kind === 'sec' && id) {
+        var equipped = !MEET_GUEST && hqOwnEquippedSecStageSrc(id);
+        if (equipped) out.push(equipped);
+        out.push(secFull(id));
+      }
       else if (kind === 'adv' && id) out.push(advFull(id));
       else if (kind === 'crew' && id) {
         out.push(MEET_CREW_IMG + 'crew-' + meetCrewSex(id) + '-full-transparent.webp');

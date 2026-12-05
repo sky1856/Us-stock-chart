@@ -61,28 +61,26 @@
   /* ── 💼 전담 비서 · 🎯 고문 — 공개값(_sec·_adv) 우선, 없으면 그 회사 기본값 ── */
   function vrSecOf(r, nm) {
     var cs = (r && r.crew_stats && typeof r.crew_stats === 'object') ? r.crew_stats : {};
-    var pub = cs._sec, sec = null;
-    try {
+    var pub = cs._sec, sec = null, mine = vrMine(nm);
+    if (mine) {
+      try { sec = mySec(); } catch (e) {}
+    } else try {
       if (pub && pub.id && typeof secInfo === 'function') sec = secInfo(pub.id);
       if (!sec && pub && pub.nm) {
         (SEC || []).forEach(function (s) { if (s && s.nm === pub.nm) sec = s; });
       }
-      if (!sec) {
-        /* 🏛️ 내 회사 — 내가 고용한 비서(mySec)만 있다. 해시로 만든 가짜 비서를 세우지 않는다 (#697). */
-        var mine = false;
-        try { mine = vrMine(nm); } catch (e0) { mine = false; }
-        sec = mine ? (typeof mySec === 'function' ? mySec() : null) : secOfCompany(nm);
-      }
+      if (!sec) sec = secOfCompany(nm);
     } catch (e) { try { sec = secOfCompany(nm); } catch (e2) { sec = null; } }
     if (!sec) return null;
     var loy = 0;
     try { loy = pubSecLoyal(r, sec); } catch (e) {}
     var img = '';
     try { img = secFull(sec.id); } catch (e) { img = ''; }
+    var equipped = mine && typeof hqOwnEquippedSecStageSrc === 'function' ? hqOwnEquippedSecStageSrc(sec.id) : '';
     var g = '';
     try { g = secGrade(sec); } catch (e) {}
     return { id: sec.id, nm: sec.nm, role: sec.role || '전담 비서', grade: g, abil: sec.abil || '',
-             pers: sec.pers || '', loyal: Math.round(hqNum(loy)), img: img };
+             pers: sec.pers || '', loyal: Math.round(hqNum(loy)), img: equipped || img, fallback: equipped ? img : '' };
   }
   function vrAdvOf(r, nm) {
     var cs = (r && r.crew_stats && typeof r.crew_stats === 'object') ? r.crew_stats : {};
@@ -228,7 +226,8 @@
     o = o || {};
     return '<div class="ct-slot' + (o.me ? ' me' : '') + (o.cls ? ' ' + o.cls : '') + '"' + (o.attr || '') + '>'
       + (o.src
-          ? '<span class="ct-figwrap"><span class="ct-fig"><span class="wear-box"><img class="ct-body" src="' + escAttr(o.src) + '" alt="' + escAttr(o.alt || o.nm || '전신') + '" decoding="async" onerror="this.style.display=\'none\'">' + (o.acc || '') + '</span></span></span>'
+          ? '<span class="ct-figwrap"><span class="ct-fig"><span class="wear-box"><img class="ct-body" src="' + escAttr(o.src) + '" alt="' + escAttr(o.alt || o.nm || '전신') + '" decoding="async"' + (o.fallback ? ' data-fallback-src="' + escAttr(o.fallback) + '"' : '')
+            + ' onerror="const fallback=this.getAttribute(\'data-fallback-src\');if(fallback){this.removeAttribute(\'data-fallback-src\');this.src=fallback}else this.style.display=\'none\'">' + (o.acc || '') + '</span></span></span>'
           : '<span class="ct-figwrap">' + (o.empty || '') + '</span>')
       + (o.nm ? vrPlate(o.nm, o.role, o.me, o.tip) : '')
       + '</div>';
@@ -249,9 +248,9 @@
     if (!bg && VR.tab === 'adv') bg = (typeof ADV_IMG !== 'undefined' && ADV_IMG ? ADV_IMG : './assets/adv/') + 'adv-room-bg.webp';
     if (!bg) { try { bg = officeAsset(String(r.office || 'default')); } catch (e) { bg = ASSETS.room || ''; } }
     var look = null;
-    try { look = lookPartsOf(r); } catch (e) { look = { sex: 'm', fit: 'black', acc: 'none', face: '1' }; }
+    try { look = mine ? meFitLook() : lookPartsOf(r); } catch (e) { look = { sex: 'm', fit: 'black', acc: 'none', face: '1' }; }
     var hero = '';
-    try { hero = chokoPinkSrc(host, 'full') || ''; } catch (e) { hero = ''; }
+    if (!mine) try { hero = chokoPinkSrc(host, 'full') || ''; } catch (e) { hero = ''; }
     if (!hero && typeof fullBodyKey === 'function') hero = ASSETS[fullBodyKey(look)] || '';
     var acc = '';
     try { acc = (typeof accWearHTML === 'function') ? accWearHTML(look) : ''; } catch (e) {}
@@ -271,12 +270,12 @@
         empty: '<span class="vr-chair" aria-label="대표 자리 — 자리비움"><i>🪑</i><b>자리비움</b></span>' });
     }
     if (VR.tab === 'meet') {
-      if (o.sec) mem.push({ src: o.sec.img, nm: o.sec.nm, role: '💼 ' + o.sec.role + ' · ' + o.sec.grade + '급', alt: o.sec.nm + ' 전신' });
+      if (o.sec) mem.push({ src: o.sec.img, fallback: o.sec.fallback, nm: o.sec.nm, role: '💼 ' + o.sec.role + ' · ' + o.sec.grade + '급', alt: o.sec.nm + ' 전신' });
       o.adv.forEach(function (a) { mem.push({ src: a.img, nm: a.nm, role: '🎯 ' + a.role, alt: a.nm + ' 전신' }); });
       o.crew.forEach(function (c) { mem.push(vrCrewSlot(c)); });
     } else if (VR.tab === 'sec') {
       /* 💼 비서실은 **대표 + 전담 비서**만 참석한다(2026-12-02 회장님 지시 — 억지로 세우던 AI 팀원 제거) */
-      if (o.sec) mem.push({ src: o.sec.img, nm: o.sec.nm, role: '💼 ' + o.sec.role + ' · ' + o.sec.grade + '급', alt: o.sec.nm + ' 전신' });
+      if (o.sec) mem.push({ src: o.sec.img, fallback: o.sec.fallback, nm: o.sec.nm, role: '💼 ' + o.sec.role + ' · ' + o.sec.grade + '급', alt: o.sec.nm + ' 전신' });
     } else {
       /* 🎯 전략실 기본 = 대표 + 고문. `👥 팀원 합석`을 켜면 AI 팀원이 함께 선다 */
       o.adv.forEach(function (a) { mem.push({ src: a.img, nm: a.nm, role: '🎯 ' + a.role + ' · ' + a.grade + '급', alt: a.nm + ' 전신' }); });
