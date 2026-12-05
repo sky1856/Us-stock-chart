@@ -21,3 +21,9 @@ body.meet-alt #meetStage .ms-cast{position:absolute;z-index:6;left:0;right:0;top
 #meetStage .ms-cast[data-count="2"] .ms-cast-person{width:27%}
 #meetStage .ms-cast[data-count="3"] .ms-cast-person[data-kind="owner"]{width:28%}
 #meetStage .ms-cast-dressed>.ms-cast-art[src*="/sec-fit/sec-fit-"]{transform-origin:50% 100%;transform:translateY(var(--sec-fit-bottom,0%)) scale(var(--sec-fit-scale,1))}
+
+/* Set figure dimensions from the visible pixels, not the padded image box. */
+#meetStage .ms-cast-body{position:relative}
+#meetStage .ms-cast-dressed.ms-cast-normalized{position:absolute;display:block;max-width:none;overflow:visible}
+#meetStage .ms-cast-dressed.ms-cast-normalized > .ms-cast-art{position:absolute;inset:0;width:100%;height:100%;max-width:none;transform:none;filter:none}
+#meetStage .ms-cast-dressed.ms-cast-normalized > .ms-cast-accessory{position:absolute;inset:0}
