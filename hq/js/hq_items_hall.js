@@ -58,9 +58,9 @@
     if (k === 'guest') return it.rank + ' 직급 이상이면 살 수 있는 ' + kind + '입니다. 착용하면 팀 충성과 매력이 오르고, 내 캐릭터의 품격으로 표시됩니다.';
     return '전담 비서에게 착용시키는 ' + kind + '입니다. 착용하면 비서 친분도와 비서 수익 버프가 오르고, 비서실 전신 사진에 스타일 배지가 붙습니다.';
   }
-    var ck5ZoomKey;
+    var ck5ZoomKey, ck5ZoomFromShop;
   /* 클릭 확대 팝업 — 실사 512 사진 + 품목명·가격·해금조건·버프/매력·설명 + 구매/착용 */
-  function ck5ItemZoom(k, id) {
+  function ck5ItemZoom(k, id, fromShop) {
     var it = ck5Info(k, id);
     var m = document.getElementById('itemZoom');
     if (!it || !m) return;
@@ -69,7 +69,9 @@
     var price = adminMode() ? 0 : hqNum(it.price);
     var bal = shopBalance();
     var lack = !adminMode() && price > bal + 1e-9;
+    if (own && fromShop) { ck5ItemClose(); return; }
     ck5ZoomKey = k + ':' + id;
+    ck5ZoomFromShop = !!fromShop;
     var img = document.getElementById('izImg');
     if (img) { img.src = ck5Img(id, 512); img.alt = it.nm + ' 실사 상품 사진'; }
     var bg = document.getElementById('izBadge');
@@ -135,6 +137,7 @@
   }
   function ck5ItemClose() {
     ck5ZoomKey = '';
+    ck5ZoomFromShop = false;
     var m = document.getElementById('itemZoom');
     if (!m) return;
     m.classList.remove('open');
@@ -144,7 +147,7 @@
   function ck5ItemRefresh() {
     if (!ck5ZoomKey) return;
     var p = ck5ZoomKey.split(':');
-    ck5ItemZoom(p[0], p[1]);
+    ck5ItemZoom(p[0], p[1], ck5ZoomFromShop);
   }
   
   function ck5ItemsHTML(k) {
@@ -152,26 +155,27 @@
     var bal = shopBalance();
     return '<div class="m5-style">' + ck5StyleChips(k) + '</div>'
       + '<div class="m5-items" style="margin-top:6px">' + list.map(function (it) {
-          var own = !!s.own[it.k], worn = s.wear[it.slot || 'acc'] === it.k;
+          var own = !!s.own[it.k];
+          var hit = own ? ' style="cursor:default"' : ' role="button" tabindex="0" data-ck5item="' + k + ':' + it.k + '"'
+            + ' title="' + escAttr(it.nm + ' 실사 사진 크게 보기') + '" aria-label="' + escAttr(it.nm + ' 실사 사진 크게 보기') + '"';
+          var card = '<div class="m5-item' + (own ? ' own' : '') + '">'
+            + '<div class="m5-hit"' + hit + '>'
+            + ck5ThumbHTML(it, !own)
+            + '<b>' + esc(it.nm) + '</b>'
+            + '<div class="m5-item-k">' + (it.kind ? '<span style="font-size:8.6px;color:#8FA6C0">' + esc(it.kind) + '</span>' : '')
+            + (own ? '<span class="g5 g5-A">보유 중</span>' : '') + '</div></div>'
+            + '<i class="m5-nt">' + esc(it.note || '') + '</i>'
+            + (it.rel ? '<i>💼 친분도 +' + it.rel + '</i>' : '')
+            + (it.profit ? '<i style="color:#7BE7B0">📈 수익 +' + it.profit + '%' + (it.loyal ? ' · 충성 +' + it.loyal + '%' : '') + '</i>' : '');
+          if (own) return card + '</div>';
           var gate = ck5ItemGate(k, it);
           var price = adminMode() ? 0 : hqNum(it.price);
           var lack = !adminMode() && price > bal + 1e-9;
-          return '<div class="m5-item' + (own ? ' own' : '') + (worn ? ' worn' : '') + '">'
-            + '<div class="m5-hit" role="button" tabindex="0" data-ck5item="' + k + ':' + it.k + '"'
-            + ' title="' + escAttr(it.nm + ' 실사 사진 크게 보기') + '" aria-label="' + escAttr(it.nm + ' 실사 사진 크게 보기') + '">'
-            + ck5ThumbHTML(it)
-            + '<b>' + esc(it.nm) + '</b>'
-            + '<div class="m5-item-k">' + (it.kind ? '<span style="font-size:8.6px;color:#8FA6C0">' + esc(it.kind) + '</span>' : '')
-            + (worn ? '<span class="g5 g5-S">착용</span>' : '') + '</div></div>'
-            + '<i class="m5-nt">' + esc(it.note || '') + '</i>'
-            + (it.rel ? '<i>💼 친분도 +' + it.rel + '</i>' : '')
-            + (it.profit ? '<i style="color:#7BE7B0">📈 수익 +' + it.profit + '%' + (it.loyal ? ' · 충성 +' + it.loyal + '%' : '') + '</i>' : '')
-            + '<u>' + (own ? '보유' : hqUSD(it.price)) + '</u>'
+          var canBuy = hqCan(k === 'mall' ? 'secItem' : (k === 'ceo' ? 'ceo' : 'guest'));
+          return card + '<u>' + hqUSD(it.price) + '</u>'
             + (gate ? '<span class="m5-lock">' + esc(gate) + '</span>' : '')
-            + (own
-                ? '<button type="button" class="go" data-ck5wear="' + k + ':' + it.k + '">' + (worn ? '착용 해제' : '착용하기') + '</button>'
-                : '<button type="button" data-ck5buy="' + k + ':' + it.k + '"' + (gate || lack || !hqCan(k === 'mall' ? 'secItem' : (k === 'ceo' ? 'ceo' : 'guest')) ? ' aria-disabled="true" disabled' : '') + '>'
-                  + (!hqCan(k === 'mall' ? 'secItem' : (k === 'ceo' ? 'ceo' : 'guest')) ? '🔒 회사 설립 후 해금' : (gate ? '🔒 해금 필요' : (lack ? '잔액 부족' : '구매'))) + '</button>')
+            + '<button type="button" data-ck5buy="' + k + ':' + it.k + '"' + (gate || lack || !canBuy ? ' aria-disabled="true" disabled' : '') + '>'
+            + (!canBuy ? '🔒 회사 설립 후 해금' : (gate ? '🔒 해금 필요' : (lack ? '잔액 부족' : '구매'))) + '</button>'
             + (k === 'mall'
                 ? '<button type="button" class="m5-try' + (CK5_TRY && CK5_TRY.id === it.k ? ' on' : '') + '" data-ck5try="' + k + ':' + it.k + '"'
                   + (ck5TryBlock(it) ? ' data-try-blocked="1"' : '') + '>✨ 미리 입어보기</button>'
@@ -1047,7 +1051,7 @@ document.addEventListener('click', function (e) {
     if (iz) {
       e.preventDefault();
       var pz0 = String(iz.getAttribute('data-ck5item')).split(':');
-      ck5ItemZoom(pz0[0], pz0[1]);
+      ck5ItemZoom(pz0[0], pz0[1], !!iz.closest('[data-ck5-shop]'));
       return;
     }
     var zm = t.closest('[data-ck5zoom]');
