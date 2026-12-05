@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
+<script>(function(){var hash=location.hash;var m=/^#dot-invite=(dq1_[a-f0-9]{64})$/.exec(hash);if(!m)return;var token=m[1];try{history.replaceState(history.state,'',location.pathname+location.search);}catch(e){}window.ckqTakeDotInvite=function(){var out=token;token='';delete window.ckqTakeDotInvite;return out;};})();</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>ChoKo QUANT · 가상사옥 임직원 단체톡</title>
@@ -520,18 +521,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
   </main>
 </div>
 
-<dialog id="dotAuthDialog" aria-labelledby="dotAuthTitle" style="width:min(90vw,360px);padding:18px;border:1px solid #5180a1;border-radius:14px;background:#162c43;color:#f1f8ff">
-  <form id="dotAuthForm" style="display:grid;gap:10px">
-    <b id="dotAuthTitle">Dot 질문 로그인</b>
-    <span>등록된 운영자 또는 게스트만 질문할 수 있습니다.</span>
-    <label for="dotAuthEmail">이메일</label>
-    <input id="dotAuthEmail" type="email" autocomplete="username" maxlength="200" required>
-    <label for="dotAuthPassword">비밀번호</label>
-    <input id="dotAuthPassword" type="password" autocomplete="current-password" maxlength="256" required>
-    <small id="dotAuthNotice" role="status"></small>
-    <div style="display:flex;gap:8px"><button id="dotAuthClose" type="button">취소</button><button id="dotAuthSubmit" type="submit">로그인</button></div>
-  </form>
-</dialog>
+
 
 <div class="gmodal" id="gmodal" aria-hidden="true">
   <div class="gsheet" role="dialog" aria-modal="true" aria-labelledby="gtitle">
@@ -1327,7 +1317,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 <!-- hq/js 기능 모듈 17개 (로드 순서 고정 — 바꾸면 부팅 순서가 깨진다) --><script src="js/hq_data.js?v=20261205officestage1"></script>
 <script src="js/hq_identity.js?v=20261205qaname3"></script>
 <script src="js/hq_chat.js?v=20261205qaname3"></script>
-<script src="js/hq_chat_ai.js?v=20261205chatsplit1"></script>
+<script src="js/hq_chat_ai.js?v=20261205dotinvite1"></script>
 <script src="js/hq_look_shop.js?v=20261205equalrules1"></script>
 <script src="js/hq_admin_wallet.js?v=20261205qaname3"></script>
 <script src="js/hq_crew.js?v=20261205officeguide1"></script>
