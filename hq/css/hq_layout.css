@@ -686,3 +686,8 @@ body.office-alt .furn-toggle{display:inline-flex}
   .bo-row button{font-size:8.2px; padding:5px 6px}
   .bank-note{font-size:7.4px}
 }
+
+/* 외부 협업 임직원은 명단에만 표시하며 발언 필터나 접속 상태를 만들지 않는다. */
+.org .member.staff-profile{cursor:default}
+.org .member.staff-profile:hover{background:none}
+.org .member.staff-profile .mav.ph{color:#0C2340;background:linear-gradient(160deg,#D4EDFF,#82B8F2)}
