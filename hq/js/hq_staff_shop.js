@@ -1061,12 +1061,15 @@
         + '</div>';
     }).join('');
     var orders = (st.orders || []);
+    var baseSecPhoto = secFull(s.id);
+    var wornSecPhoto = secEquippedFitSrc(s, 'full-transparent');
+    var wornOutfit = ck5Worn('mall', 'fit');
     host.innerHTML =
       '<div class="secroom-bg" style="background-image:url(\'' + SEC_IMG + 'sec-office-bg.webp\')">'
       /* 🧍🧍 2026-11-30 회장님 지시 "같이 세우자" — 왼쪽 대표(내 캐릭터) · 오른쪽 전담 비서 */
       + '<div class="secroom-stage ct-stage">'
       + ctMeSlot({ mezoom: 'sec' })
-      + ctSlotHTML({ nm: s.nm, role: s.role, src: secFull(s.id), zoom: 'sec:' + s.id, alt: s.nm + ' 전신', extra: 'ct-you' })
+      + ctSlotHTML({ nm: s.nm, role: s.role, src: wornSecPhoto || baseSecPhoto, zoom: 'sec:' + s.id, alt: s.nm + ' 전신', extra: 'ct-you' })
       + '</div></div>'
       + '<div class="secroom-plate"><b>' + esc(s.nm) + ' ' + gradeBadge(secGrade(s)) + '</b><span>' + esc(s.role) + ' · 성격 ' + esc(s.pers) + '</span>'
       + '<span style="color:#FFB0C0">❤️ 충성심 ' + secLoyal() + '% ' + loyalWord(secLoyal()) + (staffLoyFire(secLoyal()) ? ' · 🔥 이직 유력' : '') + '</span>'
@@ -1078,6 +1081,7 @@
       + loyBarHTML(secLoyal(), { label: '❤️ 충성심', note: '선물·격려·성과금으로 관리' })
       + loyalManageHTML('sec', s.id, s.taste)
       + '<div class="m5-style" style="margin-top:6px">' + ck5StyleChips('mall') + '</div>'
+      + '<p class="m5-note" data-sec-fit-missing' + (wornOutfit && !wornSecPhoto ? '' : ' hidden') + '>장착은 적용됐지만 이 조합의 착용샷은 아직 없어요.</p>'
       + ck5OwnStripHTML(['mall'], '👗 보유 의상·소품')
       + '<p class="m5-note" data-ck5-buff>📈 비서 · 아이템 버프 — 수익 +' + ck5Profit() + '% · 충성 +' + ck5Loyal() + '%</p>'
       /* 🛍️ 2026-12-01 회장님 지시 #35763·#35774 — 비서몰·비서실 소품은 일반 상점에서 빼고 **이 방 안에서만** 산다 */
@@ -1104,6 +1108,15 @@
       + (orders.length ? '<div class="rs-note" style="font-size:10px">✅ 지시 목록 — ' + orders.map(function (o, i) {
           return '<button type="button" class="ins-tag" data-sec-order="' + i + '" style="margin:2px">' + (o.done ? '☑ ' : '☐ ') + esc(o.txt) + '</button>';
         }).join('') + '</div>' : '');
+    if (wornSecPhoto) {
+      var secPhoto = host.querySelector('.ct-you img.ct-body');
+      if (secPhoto) secPhoto.onerror = function () {
+        secPhoto.onerror = null;
+        secPhoto.src = baseSecPhoto;
+        var note = host.querySelector('[data-sec-fit-missing]');
+        if (note) { note.textContent = '착용샷을 불러오지 못해 기본 이미지를 표시합니다.'; note.hidden = false; }
+      };
+    }
     var qs = host.querySelector('[data-sec-qs]');
     if (qs) qs.innerHTML = secQs().map(function (q) { return '<button type="button" data-sec-ask="' + q[0] + '">' + q[1] + '</button>'; }).join('');
     /* 🛍️ 방 안 상품(비서몰·비서실 소품)을 지금 그린 뒤 바로 칠한다 */

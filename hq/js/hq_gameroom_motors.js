@@ -474,7 +474,7 @@
     var img = document.getElementById('czImg'), nm = document.getElementById('czName');
     var cap = document.getElementById('czCap'), info = document.getElementById('czInfo');
     var sheet = m.querySelector('.cz-s');
-    var src = '', name = '', role = '', pers = '', taste = '', grade = '', body = '';
+    var src = '', fallbackSrc = '', name = '', role = '', pers = '', taste = '', grade = '', body = '';
     var tagHTML = '', capText = '';      /* 9차-e — AI 팀원 상세(레벨·기법·성향·일급·몸값) */
     if (kind === 'pb') {
       src = './assets/bank/pb-seoyeon-full-transparent.webp';
@@ -526,7 +526,12 @@
     } else if (kind === 'sec') {
       var s = secInfo(id);
       if (!s) return;
-      src = secFullDark(s.id); name = s.nm; role = s.role; pers = s.pers; taste = s.taste; grade = secGrade(s);
+      fallbackSrc = secFullDark(s.id);
+      var currentSec = mySec();
+      var visit = window.__vstCtx;
+      var ownView = !visit || !visit.nm || String(visit.nm) === lbName();
+      src = (ownView && currentSec && currentSec.id === s.id && secEquippedFitSrc(s, '512')) || fallbackSrc;
+      name = s.nm; role = s.role; pers = s.pers; taste = s.taste; grade = secGrade(s);
       body = '고용가 <span class="czv">' + hqUSD(s.price) + '</span> · 급여/일 <span class="czv">' + hqUSD(s.pay) + '</span>/일<br>'
         + '🎯 능력 <span class="czv">' + esc(s.abil) + '</span>' + (s.buff ? '<br>🌟 고유 버프 <span class="czv">' + esc(secBuffText(s)) + '</span>' : '')
         + '<br>🎀 취향 ' + esc(s.taste) + ' — 같은 취향 선물은 친분도 +15'
@@ -558,7 +563,14 @@
     }
     if (!src) return;
     if (sheet) sheet.classList.add('full');
-    if (img) { img.src = src; img.alt = name + ' 전신'; }
+    if (img) {
+      img.onerror = fallbackSrc && src !== fallbackSrc ? function () {
+        img.onerror = null;
+        img.src = fallbackSrc;
+      } : null;
+      img.src = src;
+      img.alt = name + ' 전신';
+    }
     /* 등급 배지가 없는 인물(모터스 점장)은 이름만 — 빈 배지·기본 'B급' 폴백을 붙이지 않는다 */
     var badgeHTML = tagHTML || (grade ? gradeBadge(grade) : '');
     if (nm) nm.innerHTML = esc(name) + (badgeHTML ? ' <span class="cz-g5">' + badgeHTML + '</span>' : '');
@@ -1331,14 +1343,54 @@
      SS 6명 × 몰 의상 전 조합(여 4벌 · 남 3벌)을 다 만들어 두었으므로, 피팅룸에서는 나란히 보기 대신
      그 사진을 그대로 보여 준다. 사진이 없거나 경로가 틀리면 onerror 로 기존 나란히 보기로 폴백. */
     var SEC_FIT_SET;
+  function secFitAsset(sec, itemId, variant) {
+    if (!sec || !itemId || !SEC_FIT_SET) return '';
+    var set = SEC_FIT_SET[sec.id];
+    if (!set || !Object.prototype.hasOwnProperty.call(set, itemId)) return '';
+    return 'assets/sec-fit/sec-fit-' + sec.id + '-' + itemId + '-' + variant + '.webp';
+  }
+  function registerSecFitCombos(combos) {
+    if (!Array.isArray(combos)) return false;
+    var added = false;
+    combos.forEach(function (row) {
+      if (!row || !/^[a-z][a-z0-9-]*$/.test(row.sec) || !/^m_[a-z][0-9]+$/.test(row.item)) return;
+      var prefix = 'assets/sec-fit/sec-fit-' + row.sec + '-' + row.item + '-';
+      if (row.path_512 !== prefix + '512.webp' || row.path_transparent !== prefix + 'full-transparent.webp') return;
+      var set = Object.prototype.hasOwnProperty.call(SEC_FIT_SET, row.sec) ? SEC_FIT_SET[row.sec] : null;
+      if (!set) set = SEC_FIT_SET[row.sec] = Object.create(null);
+      if (!set[row.item]) { set[row.item] = 1; added = true; }
+    });
+    return added;
+  }
+  function loadSecFitManifest() {
+    if (typeof fetch !== 'function') return;
+    /* New pre-rendered pairs are registered in the manifest; no per-outfit JS changes. */
+    fetch('assets/sec-fit/sec-fit-manifest.json', { cache: 'no-cache' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (manifest) {
+        if (!manifest || !registerSecFitCombos(manifest.combos)) return;
+        if (FIT && FIT.kind === 'mall') fitRender();
+        var host = document.querySelector('[data-sec-room]');
+        if (host && host.closest('.open')) paintSecRoom();
+      }).catch(function () {}); /* Keep the shipped legacy registry available offline. */
+  }
   function secFitSrc(kind, id) {
     if (kind !== 'mall') return '';
-    var s = null;
-    try { s = mySec(); } catch (e) { s = null; }
-    if (!s || !s.id) return '';
-    var set = SEC_FIT_SET[s.id];
-    if (!set || !set[id]) return '';
-    return 'assets/sec-fit/sec-fit-' + s.id + '-' + id + '-512.webp';
+    return secFitAsset(mySec(), id, '512');
+  }
+  function secEquippedFitSrc(sec, variant) {
+    if (!sec) return '';
+    var equipped = ck5WornList('mall').filter(function (it) {
+      return ck5Own('mall', it.k) && (!it.sex || it.sex === 'u' || it.sex === sec.sex);
+    });
+    /* An outfit has priority; never show a preview as an equipped photo. */
+    var primary = equipped.filter(function (it) { return it.slot === 'fit'; })[0];
+    if (primary) return secFitAsset(sec, primary.k, variant);
+    for (var i = 0; i < equipped.length; i++) {
+      var shot = secFitAsset(sec, equipped[i].k, variant);
+      if (shot) return shot;
+    }
+    return '';
   }
   function fitList(kind) {
     if (kind === 'mall') return SEC_MALL;
@@ -1419,16 +1471,29 @@
     var stage = document.querySelector('#fitModal .fit-stage');
     var wornBox = document.getElementById('fitWorn');
     var wimg = document.getElementById('fitWornImg');
+    var hint = document.getElementById('fitHint');
+    var noShot = '이 조합의 착용샷은 아직 없어요. 비서 기본 이미지와 상품 사진을 나란히 표시합니다.';
     if (wornBox) wornBox.hidden = !worn;
     if (stage) stage.style.display = worn ? 'none' : '';
-    if (worn && wimg) {
-      wimg.src = worn;
-      wimg.alt = (who ? who.nm : '비서') + ' · ' + st.it.nm + ' 착용 전신';
-      wimg.style.display = '';
-      /* 사진이 없으면(경로 오류) 나란히 보기로 자동 폴백 */
-      wimg.onerror = function () {
-        try { wimg.onerror = null; wimg.style.display = 'none'; wornBox.hidden = true; if (stage) stage.style.display = ''; } catch (e) {}
-      };
+    if (wimg) {
+      wimg.onerror = null;
+      if (worn) {
+        var shotKind = FIT.kind, shotId = FIT.id;
+        wimg.alt = (who ? who.nm : '비서') + ' · ' + st.it.nm + ' 착용 전신';
+        wimg.style.display = '';
+        wimg.onerror = function () {
+          if (!FIT || FIT.kind !== shotKind || FIT.id !== shotId) return;
+          wimg.onerror = null;
+          wimg.style.display = 'none';
+          if (wornBox) wornBox.hidden = true;
+          if (stage) stage.style.display = '';
+          if (hint) hint.textContent = '착용샷을 불러오지 못했어요. 비서 기본 이미지와 상품 사진을 표시합니다.';
+        };
+        wimg.src = worn;
+      } else {
+        wimg.removeAttribute('src');
+        wimg.alt = '';
+      }
     }
     var box = document.getElementById('fitStats');
     if (box) {
@@ -1454,12 +1519,11 @@
                  : '<button type="button" class="fit-buy" data-fit-apply="1">구매 · ' + (adminMode() ? '무료' : hqUSD(st.it.price)) + '</button>'))
         + '<button type="button" class="fit-nav" data-fit-nav="1" aria-label="다음 아이템">›</button>';
     }
-    var hint = document.getElementById('fitHint');
     if (hint) {
       hint.innerHTML = (FIT.kind === 'mall')
         ? (ck5TryBlock(st.it) ? '🚫 ' + esc(ck5TryBlock(st.it)) + ' — 지금 전담 비서(' + esc(mySec() ? mySec().nm : '미고용') + ')에게는 착용해 볼 수 없습니다.'
-          : (worn ? '🪞 실제로 입어 본 전신샷입니다 · 구매하면 스타일 배지와 위 버프가 실제로 적용됩니다.'
-                  : '✨ 왼쪽은 내 비서 전신, 오른쪽은 착용해 볼 아이템입니다 · 구매하면 스타일 배지와 위 버프가 실제로 적용됩니다.'))
+          : (worn ? '🪞 착용 미리보기입니다. 구매 후 장착하면 비서실 전신 이미지가 바뀝니다.'
+                  : noShot))
         : '🪴 소품을 배치하면 위 버프가 실제로 적용됩니다 · ‹ › 로 다른 소품도 미리 볼 수 있습니다.';
     }
     m.classList.add('open');
@@ -1731,4 +1795,5 @@ document.addEventListener('click', function (e) {
     s2m2: { m_m1: 1, m_m2: 1, m_m3: 1 },               /* 유건우 3벌 (2026-12-01 추가) */
     s2m3: { m_m1: 1, m_m2: 1, m_m3: 1 }                /* 노윤재 3벌 (m_m1 2026-11-30 · 나머지 2026-12-01) */
   };
+  loadSecFitManifest();
 });
