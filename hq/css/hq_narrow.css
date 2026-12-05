@@ -412,3 +412,12 @@ body:not(.adm-known) [data-adm-win]{display:none !important}
    (실루엣·좌석·명패는 모두 .plane 의 자식이라 함께 움직인다 — 정합은 그대로) */
 html[data-roomtheme="cyberfuture"] .plane{--roomdy:-3%}
 html[data-roomtheme="appleminimal"] .plane{--roomdy:-10.5%}
+
+/* 모바일: 핵심 메뉴와 더보기 항목의 터치 영역을 확보한다. */
+@media (max-width:900px){
+  .mroom > .rm, .mroom > .theme-dd > .rm{min-height:36px; font-size:10.5px}
+  .mroom > .rm:focus-visible, .mroom-more-panel .rm-in-more:focus-visible{outline:2px solid #9FE4FF; outline-offset:2px}
+  .mroom .mroom-more-panel{max-height:min(50vh,360px); overflow-y:auto; overscroll-behavior:contain}
+  .mroom .mroom-more-panel .rm-in-more{min-height:44px; font-size:11px; justify-content:flex-start}
+  .mbar .mbar-tools .gmbtn-invest{min-height:34px !important; height:auto; font-size:10.5px}
+}

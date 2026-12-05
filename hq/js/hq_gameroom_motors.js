@@ -1287,24 +1287,7 @@
   function ck5TryPreview(k) {
     if (!CK5_TRY) return null;
     var it = ck5Info(k || 'mall', CK5_TRY.id);
-    if (!it) return null;
-    var slot = it.slot || 'acc';
-    var cur = { profit: 0, rel: 0, loyal: 0 };
-    ck5WornList('mall').forEach(function (x) {
-      cur.profit += hqNum(x.profit); cur.rel += hqNum(x.rel); cur.loyal += hqNum(x.loyal);
-    });
-    var nxt = { profit: cur.profit, rel: cur.rel, loyal: cur.loyal };
-    var rep = null;
-    ck5WornList('mall').forEach(function (x) { if ((x.slot || 'acc') === slot) rep = x; });
-    if (rep) { nxt.profit -= hqNum(rep.profit); nxt.rel -= hqNum(rep.rel); nxt.loyal -= hqNum(rep.loyal); }
-    nxt.profit += hqNum(it.profit); nxt.rel += hqNum(it.rel); nxt.loyal += hqNum(it.loyal);
-    return {
-      it: it, replaced: rep,
-      profit: Math.round(nxt.profit * 10) / 10, rel: Math.round(nxt.rel),
-      loyal: Math.round(nxt.loyal * 10) / 10,
-      dProfit: Math.round((nxt.profit - cur.profit) * 10) / 10,
-      dRel: Math.round(nxt.rel - cur.rel), dLoyal: Math.round((nxt.loyal - cur.loyal) * 10) / 10
-    };
+    return it ? ck5TryPreviewCreate(it) : null;
   }
   function ck5TryText(k) {
     var pv = ck5TryPreview(k);
@@ -1331,7 +1314,7 @@
     hqToast('✨ ' + mySec().nm + ' 님께 ' + it.nm + ' 을(를) 착용해 봤습니다 — 수익 ' + ck5Pct(pv.dProfit)
       + ' · 친분 ' + (pv.dRel > 0 ? '+' : '') + pv.dRel
       + (pv.dLoyal ? ' · 충성 ' + ck5Pct(pv.dLoyal) : '')
-      + (pv.replaced ? ' (' + pv.replaced.nm + ' 대체)' : '') + ' · 구매하면 실제 적용됩니다', 'ok', 'mall');
+      + (pv.replaced ? ' (' + pv.replaced.nm + ' 대체)' : '') + ' · 착용 효과는 구매 후 직접 착용해야 적용됩니다', 'ok', 'mall');
   }
   /* ══ 👗 피팅룸 ════════════════════════════════════════════════════════════
      · 비서몰(mall) · 비서실 소품(secroom) · 전략실 소품(advroom)을
@@ -1497,33 +1480,36 @@
     var box = document.getElementById('fitStats');
     if (box) {
       var nowP = Math.round(furnProfit() * 10) / 10, nowL = Math.round(furnLoyal() * 10) / 10;
-      box.innerHTML = (st.pv && st.pv.replaced ? '<div class="fit-rep">↔ 기존 ' + esc(st.pv.replaced.nm) + ' 자리를 대체합니다</div>' : '')
+      box.innerHTML = (st.pv && st.pv.replaced && st.pv.replaced.k !== st.it.k ? '<div class="fit-rep">↔ 기존 ' + esc(st.pv.replaced.nm) + ' 자리를 대체합니다</div>' : '')
         + st.rows.map(function (r) {
             return '<div class="fit-row"><span>' + r[0] + '</span><b class="' + (String(r[1]).charAt(0) === '−' ? 'dn' : 'up') + '">' + esc(String(r[1])) + '</b>'
               + (r[2] !== '' && r[1] !== '—' ? '<em>합계 ' + esc(typeof r[2] === 'number' ? String(Math.round(r[2] * 10) / 10) : String(r[2])) + '</em>' : '') + '</div>';
           }).join('')
         + (FIT.kind === 'mall' ? '<div class="fit-row fit-now"><span>현재 팀 전체</span><b>수익 +' + nowP + '% · 충성 +' + nowL + '%</b></div>' : '');
     }
+    var mallFit = FIT.kind === 'mall';
+    var unavailable = mallFit ? ck5TryBlock(st.it) : '';
+    var own = mallFit ? ck5Own('mall', FIT.id) : roomHave(FIT.id);
+    var wornNow = mallFit && ck5Worn('mall', st.it.slot || 'acc') === FIT.id;
     var acts = document.getElementById('fitActs');
     if (acts) {
-      var blocked = (FIT.kind === 'mall') ? ck5TryBlock(st.it) : '';
-      var own = (FIT.kind === 'mall') ? ck5Own('mall', FIT.id) : roomHave(FIT.id);
-      /* 👗 2026-12-05 회장님 지적 — 이미 **착용 중**인 비서몰 아이템은 '착용하기'가 아니라 '착용 해제'로.
-         (누르면 ck5Wear 가 같은 슬롯이면 벗기는 토글이다) */
-      var wornNow = (FIT.kind === 'mall') && (ck5Worn('mall', st.it.slot || 'acc') === FIT.id);
+      var disabled = !!unavailable || (!mallFit && own);
+      var action = unavailable ? '🚫 ' + esc(unavailable) : (own
+        ? (mallFit ? (wornNow ? '착용 해제' : '착용하기') : '보유 중')
+        : '구매 · ' + (adminMode() ? '무료' : hqUSD(st.it.price)));
       acts.innerHTML = '<button type="button" class="fit-nav" data-fit-nav="-1" aria-label="이전 아이템">‹</button>'
-        + (blocked ? '<button type="button" class="fit-buy" disabled>🚫 ' + esc(blocked) + '</button>'
-          : (own ? '<button type="button" class="fit-buy' + (wornNow ? ' fit-unwear' : '') + '" data-fit-apply="1">'
-                    + (FIT.kind === 'mall' ? (wornNow ? '착용 해제' : '착용하기') : '이미 보유') + '</button>'
-                 : '<button type="button" class="fit-buy" data-fit-apply="1">구매 · ' + (adminMode() ? '무료' : hqUSD(st.it.price)) + '</button>'))
+        + '<button type="button" class="fit-buy' + (wornNow ? ' fit-unwear' : '') + '"'
+        + (disabled ? ' disabled' : ' data-fit-apply="1"') + '>' + action + '</button>'
         + '<button type="button" class="fit-nav" data-fit-nav="1" aria-label="다음 아이템">›</button>';
     }
     if (hint) {
-      hint.innerHTML = (FIT.kind === 'mall')
-        ? (ck5TryBlock(st.it) ? '🚫 ' + esc(ck5TryBlock(st.it)) + ' — 지금 전담 비서(' + esc(mySec() ? mySec().nm : '미고용') + ')에게는 착용해 볼 수 없습니다.'
-          : (worn ? '🪞 착용 미리보기입니다. 구매 후 장착하면 비서실 전신 이미지가 바뀝니다.'
-                  : noShot))
-        : '🪴 소품을 배치하면 위 버프가 실제로 적용됩니다 · ‹ › 로 다른 소품도 미리 볼 수 있습니다.';
+      if (unavailable) hint.textContent = '🚫 ' + unavailable + ' — 지금 전담 비서에게는 착용해 볼 수 없습니다.';
+      else if (mallFit) {
+        var status = wornNow ? '현재 착용 중입니다.' : (own ? '보유 중입니다. 착용하면 외형과 착용 효과가 바뀝니다.' : '구매와 착용은 별도입니다. 구매 후 착용해야 외형과 착용 효과가 바뀝니다.');
+        hint.textContent = (worn ? (wornNow ? '' : '🪞 착용 미리보기입니다. ') : noShot + ' ') + status;
+      } else {
+        hint.textContent = own ? '🪴 이미 배치되어 효과가 적용 중입니다.' : '🪴 구매하면 바로 배치되어 효과가 적용됩니다. ‹ › 로 다른 소품을 미리 볼 수 있습니다.';
+      }
     }
     m.classList.add('open');
     m.setAttribute('aria-hidden', 'false');
@@ -1533,10 +1519,6 @@
     if (!list.length) return;
     if (!fitPerson(kind)) { hqToast('👗 ' + (kind === 'advroom' ? '전략 고문을 먼저 영입해 주세요' : '전담 비서를 먼저 고용해 주세요'), 'warn'); return; }
     FIT = { kind: kind, id: id || list[0].k };
-    if (kind === 'mall') {                       /* 미리보기 칩도 함께 켠다 */
-      var it = list.filter(function (x) { return x.k === FIT.id; })[0];
-      if (it && !ck5TryBlock(it)) { CK5_TRY = { k: 'mall', id: FIT.id, slot: it.slot || 'acc' }; try { paintShop(); } catch (e) {} }
-    }
     fitRender();
   }
   function fitNav(dir) {
@@ -1545,10 +1527,6 @@
     var idx = list.map(function (x) { return x.k; }).indexOf(FIT.id);
     idx = (idx + dir + list.length) % list.length;
     FIT.id = list[idx].k;
-    if (FIT.kind === 'mall') {
-      var it = list[idx];
-      if (!ck5TryBlock(it)) { CK5_TRY = { k: 'mall', id: FIT.id, slot: it.slot || 'acc' }; try { paintShop(); } catch (e) {} }
-    }
     fitRender();
   }
   function fitClose() {
@@ -1562,7 +1540,7 @@
     if (kind === 'mall') {
       if (!ck5Own('mall', id)) ck5Buy('mall', id, false);
       else ck5Wear('mall', id);
-    } else roomBuy(id);
+    } else if (!roomHave(id)) roomBuy(id);
     /* 버튼 이름(착용하기 ↔ 착용 해제)과 상단 미리보기를 바로 다시 그린다 */
     try { fitRender(); } catch (e) {}
   }
@@ -1624,6 +1602,7 @@
     try { paintMotors(); } catch (e) {}
     try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
     try { ck5ItemRefresh(); } catch (e) {}
+    if (FIT && FIT.kind === k && FIT.id === id) { try { fitRender(); } catch (e) {} }
     hqToast('🛍️ ' + it.nm + ' 구매 완료 — ' + hqUSD(price) + (k === 'mall' ? ' · 비서가 착용하면 스타일 배지가 붙습니다' : ' · 착용할 수 있습니다'), 'ok');
   }
   function ck5Wear(k, id) {

@@ -1829,6 +1829,7 @@
     try { paintShop(); } catch (e) {}
     try { paintSecRoom(); } catch (e) {}
     try { paintAdvRoom(); } catch (e) {}
+    if (typeof FIT !== 'undefined' && FIT && FIT.kind !== 'mall' && FIT.id === k) { try { fitRender(); } catch (e) {} }
     hqToast('🪴 ' + f.nm + ' 배치 완료 — ' + f.note, 'ok');
   }
   function paintRoomFurn() {
