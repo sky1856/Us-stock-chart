@@ -349,9 +349,14 @@
     }, {ok:'공개 테스트 전송', warn:true});
     return true;
   }
+  function submitHQComposer(text) {
+    if (typeof hqPrivateSubmit === 'function' && hqPrivateSubmit(text)) return;
+    if (!dotBridgeSubmit(text)) send(text);
+  }
   function send(text) {
     text = (text || '').trim();
     if (!text) return;
+    if (typeof hqPrivateSubmit === 'function' && hqPrivateSubmit(text)) return;
     var tag = detect(text);
     extra.push({ a:'me', t:nowLabel(), tag:tag, x:text });
     input.value = '';
@@ -625,6 +630,7 @@
   /* 브리핑 스크린 공개 훅 — 회의실 안 도구·검증에서 같은 화면을 띄울 때 쓴다 */
   
   function aiShowScreen(spec) {
+    if (typeof hqPrivateScope === 'function' && hqPrivateScope()) return;
     if (typeof openScreen !== 'function') return;
     var b = aiBriefOf(spec);
     if (b) {
@@ -725,9 +731,9 @@ try {
     };
   } catch (e) {}
 try { window.ckqShowScreen = function (spec) { return aiShowScreen(spec); }; } catch (e) {}
-sendBtn.addEventListener('click', function () { if (!dotBridgeSubmit(input.value)) send(input.value); });
+sendBtn.addEventListener('click', function () { submitHQComposer(input.value); });
 input.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!dotBridgeSubmit(input.value)) send(input.value); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitHQComposer(input.value); }
   });
 input.addEventListener('input', function () {
     input.style.height = 'auto';
@@ -737,7 +743,8 @@ document.getElementById('quick').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-say]');
     if (!b) return;
     var text = b.getAttribute('data-say');
-    if (!dotBridgeSubmit(text)) send(text);
+    if (typeof hqPrivateScope === 'function' && hqPrivateScope()) return;
+    submitHQComposer(text);
   });
 document.getElementById('pinned').addEventListener('click', function () {
     var d = document.querySelector('.meetdiv');

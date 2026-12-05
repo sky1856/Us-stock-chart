@@ -14,6 +14,27 @@
 <link rel="stylesheet" href="css/hq_pb_talk.css?v=20261202e">
 <script src="js/hq_mobile_viewport.js?v=20261205c"></script>
 <link rel="stylesheet" href="css/hq_quest.css?v=20261201">
+
+<style>
+#hqPrivateThread[hidden]{display:none!important}
+body[data-ckq-private-chat] #hqPrivateThread:not([hidden]){display:flex;flex-direction:column;min-height:78px;min-width:0;flex:1 1 auto;margin:6px 9px;padding:8px 10px;gap:6px;border:1px solid rgba(140,190,235,.24);border-radius:12px;background:#0d1a2c;color:#e9f4ff}
+body[data-ckq-private-chat] .room{display:flex;flex-direction:column}
+body[data-ckq-private-chat] .room.is3d>#hqPrivateThread{flex:0 1 clamp(100px,24dvh,205px);max-height:clamp(100px,24dvh,205px)}
+body[data-ckq-private-chat] .room.is3d>.stagewrap{margin-bottom:0}
+body[data-ckq-private-chat] :is(#chat,#pinned,#filters,#bstage,#holoLayer,#gholoLayer,#tpop,#typingNote,#dotBridgeLine,#quick,#attachBtn,.composer .hint){display:none!important}
+#hqPrivateThread header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;font-size:12px}
+#hqPrivateThread header div{display:flex;flex-wrap:wrap;gap:5px}
+#hqPrivateThread header button{min-height:32px;padding:3px 8px;color:#e9f4ff;background:#172b43;border:1px solid #385570;border-radius:7px;font:inherit;cursor:pointer}
+#hqPrivateRows{min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:5px;font-size:12px}
+#hqPrivateRows p{margin:2px 0 4px;color:#b6cce0}
+.hq-private-row{padding:5px 8px;background:#162942;border-radius:8px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.hq-private-row.own{background:#29334a}
+.hq-private-row b{margin-right:6px;color:#ffe5a8}
+body[data-ckq-private-chat] .composer .crow{grid-template-columns:minmax(0,1fr) auto}
+@media(max-width:900px){
+ body.kb-open[data-ckq-private-chat] .room.is3d>#hqPrivateThread{min-height:94px;max-height:128px;flex:0 1 122px}
+}
+</style>
 </head>
 <body>
 
@@ -448,6 +469,10 @@
       </div>
     </section>
 
+    <section id="hqPrivateThread" aria-label="방 전용 대화" hidden>
+      <header><b id="hqPrivateTitle"></b><div><button type="button" data-hqview="main">본사</button><button type="button" data-room-open="sec">비서실</button><button type="button" data-room-open="adv">전략실</button></div></header>
+      <div id="hqPrivateRows" role="log" aria-live="polite"></div>
+    </section>
     <div class="composer">
       <section class="hq-next" id="hqNext" aria-label="지금 할 일" hidden>
         <div class="hq-next-copy"><b>지금 할 일</b><span id="hqNextStatus"></span><small id="hqNextTrade" hidden></small></div>
@@ -1271,7 +1296,7 @@
 <!-- hq/js 기능 모듈 17개 (로드 순서 고정 — 바꾸면 부팅 순서가 깨진다) --><script src="js/hq_data.js?v=20261205officestage1"></script>
 <script src="js/hq_identity.js?v=20261205qaname3"></script>
 <script src="js/hq_chat.js?v=20261205qaname3"></script>
-<script src="js/hq_chat_ai.js?v=20261205qaname3"></script>
+<script src="js/hq_chat_ai.js?v=20261205chatsplit1"></script>
 <script src="js/hq_look_shop.js?v=20261205c"></script>
 <script src="js/hq_admin_wallet.js?v=20261205qaname3"></script>
 <script src="js/hq_crew.js?v=20261205care5"></script>
@@ -1284,7 +1309,7 @@
 <script src="js/hq_quest_ui.js?v=20261205flows1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261205flows1"></script>
 <script src="js/hq_items_hall.js?v=20261205flows1"></script>
-<script src="js/hq_meetroom.js?v=20261205officeback1"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261205qaname3"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_meetroom.js?v=20261205chatsplit1"></script><script src="js/hq_private_chat.js?v=20261205chatsplit1"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261205qaname3"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">

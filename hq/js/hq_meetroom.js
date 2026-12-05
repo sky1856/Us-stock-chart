@@ -771,6 +771,7 @@
     host.innerHTML = html;
   }
   function paintMeetLog() {
+    if (typeof hqPrivateScope === 'function' && hqPrivateScope() === 'meeting') hqPrivateDraw();
     var host = document.getElementById('mtLog');
     if (!host) return;
     var s = meetState();
@@ -2043,35 +2044,6 @@
       return _bankDeclareM.apply(null, arguments);
     };
 
-    /* 💬 회의 중 채팅 발언 — 3초 릴레이를 즉시 멈추고 답한 뒤 확인을 받아 이어간다.
-       · '계속/진행/이어서' 는 재개 명령으로 보고 채팅 전송은 막는다(명령이 대화로 남지 않게). */
-    function meetResumeCmd(v) { return /^\s*(계속|진행|이어|네[, ]?계속|ㄱㄱ)/.test(String(v || '')); }
-    document.addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
-      var t = e.target;
-      if (!t || t.id !== 'input') return;
-      var v = String(t.value || '');
-      if (MEET_RUN.paused && meetResumeCmd(v)) {
-        e.preventDefault(); e.stopPropagation();
-        try { t.value = ''; } catch (x) {}
-        meetResume();
-        return;
-      }
-      if (MEET_RUN.busy && !MEET_RUN.paused && v.trim()) meetPauseByChat(v.trim());
-    }, true);
-    document.addEventListener('click', function (e) {
-      var b = e.target.closest('#send');
-      if (!b) return;
-      var inp = document.getElementById('input');
-      var v = inp ? String(inp.value || '') : '';
-      if (MEET_RUN.paused && meetResumeCmd(v)) {
-        e.preventDefault(); e.stopPropagation();
-        try { inp.value = ''; } catch (x) {}
-        meetResume();
-        return;
-      }
-      if (MEET_RUN.busy && !MEET_RUN.paused && v.trim()) meetPauseByChat(v.trim());
-    }, true);
 
     meetState();
     if (MEET_GUEST) {
