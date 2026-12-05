@@ -1,0 +1,86 @@
+<!doctype html><html lang="ko" data-theme="dark"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>투자데이터 게시판 · ChoKo QUANT</title>
+<style>html{color-scheme:dark}body{margin:0;background:#081321;color:#eaf6ff;font:15px/1.55 system-ui,sans-serif}
+main{width:min(44rem,calc(100% - 24px));margin:0 auto;padding:16px 0}
+nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;border:1px solid #40617e;border-radius:10px;text-decoration:none;color:#cde7ff}
+.topbar .ckq-data-links{display:inline-flex;align-items:center;gap:6px;max-width:100%;flex:none}
+#ckq-invest-data{font-family:inherit;cursor:pointer}
+#ckq-invest-board{width:min(42rem,calc(100% - 22px));max-height:min(84vh,46rem);max-height:min(84dvh,46rem);overflow:auto;box-sizing:border-box;margin:auto;padding:16px;border:1px solid #44637b;border-radius:15px;background:#102135;color:#eaf6ff}
+#ckq-invest-board::backdrop{background:rgba(2,9,18,.68)}
+#ckq-invest-board .ib-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+#ckq-invest-board h2{margin:0;font-size:1.15rem}
+#ckq-invest-board button{min-height:44px;border:1px solid #5784a4;border-radius:9px;background:#1d3955;color:inherit;padding:0 12px;font:inherit;cursor:pointer}
+#ckq-invest-board [data-ib-list]{padding:0;margin-top:10px;list-style:none}
+#ckq-invest-board li{display:grid;grid-template-columns:1fr minmax(0,1fr) minmax(0,1fr);column-gap:10px;row-gap:4px;border-top:1px solid #365570;padding:9px 0}
+#ckq-invest-board li>*{min-width:0;overflow-wrap:anywhere}
+#ckq-invest-board li small{grid-column:1/-1}
+html[data-theme=light] #ckq-invest-board{background:#f8fbff;color:#18314b}
+html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
+@media(max-width:760px){
+  .topbar .ckq-data-links .hq-btn{min-height:44px}
+  .topbar #ckq-invest-data .th-tx{display:inline;font-size:11px}
+  #ckq-invest-board{padding:12px}
+}
+@media(max-width:400px){
+  .topbar .ckq-data-links{margin-left:auto}
+  #ckq-invest-board li{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  #ckq-invest-board li time{grid-column:1/-1}
+}
+
+#ckq-invest-board{position:static;width:100%;max-height:none;overflow:visible;padding:16px}
+</style></head><body>
+<main><nav aria-label="돌아가기"><a href="./">차트 검색기</a><a href="./hq/">가상사옥</a></nav>
+<button type="button" id="ckq-invest-data" hidden>투자데이터</button>
+<dialog id="ckq-invest-board" open aria-labelledby="ckq-invest-title" data-api="https://ysetufmhcimqtpwvewmw.supabase.co" data-key="sb_publishable_eQ0nKLJQIjJ2ZKNukvex3A_uMWUDADA">
+  <div class="ib-head"><h2 id="ckq-invest-title">투자데이터 게시판</h2><button type="button" data-ib-refresh>새로고침</button><button type="button" data-ib-close hidden>닫기</button></div>
+  <p>실제 시세를 사용한 회의실 가상투자 체결만 모읍니다. 게임 모의투자 보상과 실계좌 거래는 포함하지 않아요.</p>
+  <p data-ib-status role="status">확인된 체결을 불러오는 중…</p><ol data-ib-list aria-label="회의실 가상투자 체결"></ol>
+</dialog></main>
+<script>(function () {
+  'use strict';
+  const board=document.getElementById('ckq-invest-board'),open=document.getElementById('ckq-invest-data');
+  if (!board || !open) return;
+  const list=board.querySelector('[data-ib-list]'), status=board.querySelector('[data-ib-status]');
+  const refresh=board.querySelector('[data-ib-refresh]');
+  const TYPE={employee:'임직원',guest:'게스트',ai_crew:'AI 팀원',dot_sim:'닷'};
+  let job=null;
+  function node(tag,value){const x=document.createElement(tag);x.textContent=value;return x;}
+  function decode(row) {
+    if (!row || typeof row!=='object' || !/^[A-Z0-9.-]{1,15}$/.test(row.ticker) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(row.market_date) || !['USD','KRW','USDT'].includes(row.currency) ||
+        !['room_live','room_replay'].includes(row.mode) || !Object.hasOwn(TYPE,row.role) ||
+        !['buy','sell'].includes(row.side) || !(Number(row.price)>0) || !Number.isFinite(Number(row.price))) return null;
+    const li=node('li',''), date=node('time',row.market_date);date.dateTime=row.market_date;
+    const p=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:8}).format(Number(row.price));
+    const more=(row.mode==='room_replay'?'관리자 시뮬':'일반 플레이')+' · '+TYPE[row.role];
+    li.append(node('strong',row.ticker+' · '+(row.side==='buy'?'매수':'매도')),node('span',p+' '+row.currency),date,node('small',more));
+    return li;
+  }
+  async function load() {
+    if(job) return;
+    const endpoint=board.dataset.api, key=board.dataset.key;
+    if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(endpoint)||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)){
+      status.textContent='공개 체결 조회 연결이 아직 준비되지 않았어요.';return;
+    }
+    const ctrl=new AbortController();job=ctrl;refresh.disabled=true;
+    status.textContent='회의실 가상투자 체결을 불러오는 중…';
+    const timer=setTimeout(()=>ctrl.abort(),10000);
+    try {
+      const r=await fetch(endpoint+'/rest/v1/rpc/ckq_public_room_fills',{method:'POST',credentials:'omit',
+        headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify({p_limit:30}),signal:ctrl.signal});
+      if(!r.ok)throw Error('cannot read');
+      const rows=await r.json(); if(!Array.isArray(rows))throw Error('invalid records');
+      const items=rows.slice(0,30).map(decode).filter(Boolean);list.replaceChildren(...items);
+      status.textContent=items.length?'최근 확인된 가상 체결 '+items.length+'건':'아직 확인된 회의실 가상투자 체결 기록이 없어요.';
+    }catch(e){
+      if(board.open) status.textContent='체결 기록을 불러오지 못했어요. 새로고침을 눌러 주세요.';
+    }finally{clearTimeout(timer);job=null;refresh.disabled=false;}
+  }
+  open.onclick=function(){if(!board.open)board.showModal();load();};
+  board.querySelector('[data-ib-close]').onclick=function(){board.close();};
+  refresh.onclick=load;
+  board.addEventListener('close',()=>{if(job)job.abort();open.focus();});
+})();
+
+document.getElementById('ckq-invest-data').click();</script></body></html>
