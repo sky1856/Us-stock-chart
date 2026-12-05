@@ -188,11 +188,10 @@
         <div><div class="nm">디자이너</div><div class="rl">전담 UI / UX</div></div>
         <div class="st">명도 보강 건의</div>
       </button>
-      <button class="member" data-author="qa" aria-pressed="false" aria-label="ChatGPT (Dot) · 기존 게임 기록 보기">
+      <button class="member" data-author="qa" aria-pressed="false" aria-label="닷(GPT) · 기존 게임 기록 보기">
         <div class="mav"><img data-av="qa" alt=""></div>
         <div>
-          <div class="nm" style="display:flex;align-items:center;gap:6px"><img src="assets/brand/chatgpt-48.png" width="16" height="16" alt="" title="OpenAI 로고"><span>ChatGPT</span></div>
-          <div class="rl">(Dot)</div>
+          <div class="nm" style="display:flex;align-items:center;gap:6px"><img src="assets/brand/chatgpt-48.png" width="16" height="16" alt="" title="OpenAI 로고"><span>닷(GPT)</span></div>
         </div>
       </button>
       <button class="member" data-author="dev" aria-pressed="false">
@@ -260,7 +259,7 @@
       <button data-author="choko" aria-label="초코 대표"><img data-av="ceo" alt=""></button>
       <button data-author="advisor" aria-label="수석 고문"><img data-av="advisor" alt=""></button>
       <button data-author="designer" aria-label="디자이너"><img data-av="designer" alt=""></button>
-      <button data-author="qa" aria-label="Dot · QA 기록 보기"><img data-av="qa" alt=""></button>
+      <button data-author="qa" aria-label="닷(GPT) · QA 기록 보기"><img data-av="qa" alt=""></button>
       <button data-author="dev" aria-label="개발팀장"><img data-av="dev" alt=""></button>
       <button data-author="alba" aria-label="알바 3인방"><img data-av="alba2" alt=""></button>
     </div>
@@ -1260,22 +1259,22 @@
 <script src="js/hq_scan_snapshot.js?v=20261201"></script>
 
 <!-- hq/js 기능 모듈 17개 (로드 순서 고정 — 바꾸면 부팅 순서가 깨진다) --><script src="js/hq_data.js?v=20261205rooms"></script>
-<script src="js/hq_identity.js?v=20261205c"></script>
-<script src="js/hq_chat.js?v=20261205dotbubbles"></script>
-<script src="js/hq_chat_ai.js?v=20261205dotqa1"></script>
+<script src="js/hq_identity.js?v=20261205qaname3"></script>
+<script src="js/hq_chat.js?v=20261205qaname3"></script>
+<script src="js/hq_chat_ai.js?v=20261205qaname3"></script>
 <script src="js/hq_look_shop.js?v=20261205c"></script>
-<script src="js/hq_admin_wallet.js?v=20261205next1"></script>
+<script src="js/hq_admin_wallet.js?v=20261205qaname3"></script>
 <script src="js/hq_crew.js?v=20261205c"></script>
-<script src="js/hq_bank_office.js?v=20261205flows1"></script>
-<script src="js/hq_race_sim.js?v=20261202w"></script>
-<script src="js/hq_talent_visit.js?v=20261205simple1"></script>
+<script src="js/hq_bank_office.js?v=20261205qaname3"></script>
+<script src="js/hq_race_sim.js?v=20261205qaname3"></script>
+<script src="js/hq_talent_visit.js?v=20261205qaname3"></script>
 <script src="js/hq_guest_lobby.js?v=20261202w"></script>
-<script src="js/hq_stage_screen.js?v=20261205names1"></script>
+<script src="js/hq_stage_screen.js?v=20261205qaname3"></script>
 <script src="js/hq_staff_shop.js?v=20261205flows1"></script>
 <script src="js/hq_quest_ui.js?v=20261205flows1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261205flows1"></script>
 <script src="js/hq_items_hall.js?v=20261205flows1"></script>
-<script src="js/hq_meetroom.js?v=20261205next1"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261205c"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_meetroom.js?v=20261205next1"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261205qaname3"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">
@@ -1651,7 +1650,7 @@
       <div class="nb-sex" id="nameBannerSex" role="group" aria-label="성별 고르기"></div>
     </div>
     <div class="nb-looks" id="nameBannerLooks" role="group" aria-label="캐릭터 외형 고르기"></div>
-    <p class="nb-dot-intro" style="margin:0;line-height:1.45;overflow-wrap:anywhere"><b>ChatGPT (닷)</b>은 가상사옥의 게임 QA 도우미예요. 초대받은 게스트는 채팅에 <b>“닷님, 게임 규칙 알려줘”</b>라고 써 보세요.</p>
+    <p class="nb-dot-intro" style="margin:0;line-height:1.45;overflow-wrap:anywhere"><b>닷(GPT)</b>은 가상사옥의 게임 QA 도우미예요. 초대받은 게스트는 채팅에 <b>“닷님, 게임 규칙 알려줘”</b>라고 써 보세요.</p>
     <button type="button" id="nameBannerGo" data-nm-go="1">입장하기</button>
     <span class="nb-err" id="nameBannerErr" role="alert"></span>
   </div>

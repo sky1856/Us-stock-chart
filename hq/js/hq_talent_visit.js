@@ -202,7 +202,7 @@
     /* 🏢 2026-11-30 — 회사가 없는 사람은 '대표'가 아니다. 초코퀀트(회장 박지훈) 소속 사원으로 표기한다. */
     var hasCoVst = !!String(r.company || '');
     var rankTxt = isChairRow(r) ? '순위 제외' : (hit ? (hit.i + 1) + '위' : '—');
-    document.getElementById('vstName').textContent = nm;
+    document.getElementById('vstName').textContent = hqDisplayPersonName(nm);
     document.getElementById('vstSub').textContent = hasCoVst
       ? ('🏢 ' + r.company + ' · ' + (tier === '회장' || tier === '대표' ? tier : tier + ' · ' + rankTxt))
       : ('초코퀀트 · ' + tier + ' · 미창업 · ' + rankTxt);
@@ -347,7 +347,7 @@
     var nm = vstName;
     if (!nm) { host.innerHTML = ''; return; }
     var list = guestbookEntries(nm);
-    var head = '<div class="gb-h">💬 ' + esc(nm) + ' 님에게 남긴 방명록 <em>' + list.length + '건 · 실시간</em></div>';
+    var head = '<div class="gb-h">💬 ' + esc(hqDisplayPersonName(nm)) + ' 님에게 남긴 방명록 <em>' + list.length + '건 · 실시간</em></div>';
     if (!list.length) {
       host.innerHTML = head + '<div class="gb-empty">아직 방명록이 없습니다 — 첫 축하 메시지를 남겨 보세요 👋</div>';
       return;
@@ -631,7 +631,7 @@
       '<div class="wrd-top">'
       + '<div class="wrd-holo">' + holoBodyHTML(look, { tag: 'HOLO STAGE · ' + nm }) + '</div>'
       + '<div class="wrd-info">'
-      + '<div class="wrd-who"><b>' + esc(nm) + '</b><span>' + outfitLabel(outfitOf(look.fit), sexKey) + ' 착장</span></div>'
+      + '<div class="wrd-who"><b>' + esc(hqDisplayPersonName(nm)) + '</b><span>' + outfitLabel(outfitOf(look.fit), sexKey) + ' 착장</span></div>'
       + '<div class="wrd-k"><span>보유 의상</span><b>' + hqNum(r.outfits_count) + '벌</b></div>'
       + '<div class="wrd-k"><span>지금 입은 옷</span><b>' + outfitLabel(outfitOf(look.fit), sexKey) + '</b></div>'
       + '<div class="wrd-k wrd-tryline" hidden><span>입어보는 중</span><b></b></div>'

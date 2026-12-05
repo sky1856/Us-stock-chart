@@ -308,7 +308,7 @@
   function hqChatSpeaker(m, fallback) {
     if (!m || m.a !== 'qa') return fallback;
     if (m.source === 'dot-private') return 'Dot';
-    return m.source === 'gemini-qa' ? 'ChatGPT' : fallback;
+    return m.source === 'gemini-qa' ? 'ChatGPT' : hqDisplayPersonName(fallback);
   }
   function renderChat() {
     var all = hqChatFeed();
@@ -408,7 +408,7 @@
   
   function authorName(key) {
     if (key === 'alba') return '알바 3인방';
-    return (PEOPLE[key] && PEOPLE[key].name) || '';
+    return hqDisplayPersonName((PEOPLE[key] && PEOPLE[key].name) || '');
   }
   function syncAuthors() {
     document.querySelectorAll('[data-author]').forEach(function (b) {

@@ -334,9 +334,9 @@
       + '<div class="vr-status ' + (online ? 'on' : 'off') + '">'
       + (mine ? '🏛️ 내 회사 — 언제든 질문할 수 있습니다'
               : (online ? (vrIsAIHost(host)
-                  ? '🟢 <b>' + esc(host) + '</b> 대표님이 <b>집무 중</b>입니다 — 질문은 ' + vrProxyWho(o) + ' 바로 정리합니다'
-                  : '🟢 <b>' + esc(host) + '</b> 대표님이 <b>접속 중</b>입니다 — 질문을 보내면 대표가 직접 답장합니다')
-                        : '⚫ <b>' + esc(host) + '</b> 대표님은 <b>자리비움</b>입니다 — ' + vrProxyWho(o) + ' 대신 답합니다'))
+                  ? '🟢 <b>' + esc(hqDisplayPersonName(host)) + '</b> 대표님이 <b>집무 중</b>입니다 — 질문은 ' + vrProxyWho(o) + ' 바로 정리합니다'
+                  : '🟢 <b>' + esc(hqDisplayPersonName(host)) + '</b> 대표님이 <b>접속 중</b>입니다 — 질문을 보내면 대표가 직접 답장합니다')
+                        : '⚫ <b>' + esc(hqDisplayPersonName(host)) + '</b> 대표님은 <b>자리비움</b>입니다 — ' + vrProxyWho(o) + ' 대신 답합니다'))
       + '</div>'
       + '<div class="vr-rows">'
       + '<span>🏢 회사 <b>' + esc(String(r.company || '미창업 · 초코퀀트 소속')) + '</b></span>'
@@ -374,7 +374,7 @@
     var t = document.getElementById('vrTitle'), sub = document.getElementById('vrSub');
     var mine = vrMine(host);
     if (t) t.textContent = (mine ? '🏛️ 내 ' : '🏛️ ') + ({ meet: '회의실', sec: '비서실', adv: '전략실' }[VR.tab] || '회의실') + ' 구경';
-    if (sub) sub.textContent = host + (mine ? ' · 내 회사' : ' 님의 회사') + ' · 방문 질문 ' + (mine ? '무제한' : VR_QMAX + '회');
+    if (sub) sub.textContent = hqDisplayPersonName(host) + (mine ? ' · 내 회사' : ' 님의 회사') + ' · 방문 질문 ' + (mine ? '무제한' : VR_QMAX + '회');
     var tabs = document.getElementById('vrTabs');
     if (tabs) tabs.innerHTML = vrTabBtn('meet', '🏛️', '회의실', !!o.meet || mine)
       + vrTabBtn('sec', '💎', '비서실', !!o.sec)

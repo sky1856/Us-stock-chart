@@ -249,7 +249,7 @@
   var dotBridgeBusy = false;
   function dotAddressed(text) {
     var x = String(text || '').trim();
-    var qaAddress = /^@?(?:dot|qa(?:\s*팀장)?|큐에이(?:\s*팀장)?)(?:님)?(?=$|[\s,.;!?：:])[\s,.;!?：:]*/i;
+    var qaAddress = /^@?(?:닷\s*\(gpt\)|chatgpt\s*\((?:닷|dot)\)|dot|qa(?:\s*팀장)?|큐에이(?:\s*팀장)?)(?:님)?(?=$|[\s,.;!?：:])[\s,.;!?：:]*/i;
     if (qaAddress.test(x)) return x.replace(qaAddress, '').trim();
     if (!/(?:^|[\s@,.;!?：:])닷(?:님)?(?=$|[\s,.;!?：:])/.test(x)) return null;
     return x.replace(/^@?닷(?:님)?[\s,.;!?：:]*/, '').trim();
@@ -677,7 +677,7 @@
   HQ_AI_OK = true;
   HQ_STAFF_N = 7;   /* 🏛️ 2026-12-01 #33672 — 대회의실은 회장 1 + 임원 6 = 7명. 참석 표시 = 7 + 접속 게스트 */
   HQ_STAFF_KEY = {
-    '초코': 'choko', '수석 고문': 'advisor', '디자이너': 'designer', 'QA 팀장': 'qa',
+    '초코': 'choko', '수석 고문': 'advisor', '디자이너': 'designer', 'QA 팀장': 'qa', 'ChatGPT(닷)': 'qa', 'ChatGPT(닷)님': 'qa', '닷(GPT)': 'qa', '닷(GPT)님': 'qa',
     '개발팀장': 'dev', '운영팀장': 'ops', '알바 1호': 'alba1', '알바 2호': 'alba2', '알바 3호': 'alba3'
   };
   HQ_STAFF_NORM = (function () {

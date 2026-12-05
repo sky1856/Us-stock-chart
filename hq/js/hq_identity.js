@@ -276,6 +276,26 @@
      회사방문 · 지금 발언 · 무대)에서든 각자 다른 게스트 룩(왕관 드레스 등)이 아니라 **같은 공식 사진**을 쓴다.
      · 초코 = 최신 분홍 프로필(CHOKO_PINK.thumb) · 나머지 다섯 = PEOPLE[].img(assets/bank/*.jpeg)
      · 이름이 다르면 '' 을 돌려주고, 부르는 쪽이 기존 룩 사진으로 폴백한다. */
+  /* Display only: preserve persisted staff names, stock records and ranking keys. */
+  function hqDisplayPersonName(nm) {
+    var value = String(nm == null ? '' : nm);
+    if (value.trim() === '닷(시뮬)') return '닷';
+    return /^(?:QA\s*팀장|ChatGPT\s*\((?:Dot|닷)\))(?:님)?$/i.test(value.trim())
+      ? '닷(GPT)' : value;
+  }
+  function mountHqAdminDisplayAliases() {
+    var host = document.querySelector('[data-adm-char-list]');
+    if (!host || typeof MutationObserver !== 'function') return;
+    function paint() {
+      host.querySelectorAll('.cm-nm > b').forEach(function (node) {
+        var current = node.textContent, display = hqDisplayPersonName(current);
+        if (current !== display) node.textContent = display;
+      });
+    }
+    new MutationObserver(paint).observe(host,{childList:true,subtree:true});
+    paint();
+  }
+  document.addEventListener('DOMContentLoaded', mountHqAdminDisplayAliases, {once:true});
   function hqFaceSrc(nm) {
     var n = String(nm == null ? '' : nm).trim();
     if (!n) return '';

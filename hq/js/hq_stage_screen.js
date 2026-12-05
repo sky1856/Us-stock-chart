@@ -28,7 +28,7 @@
   function whoName(k) {
     if (k === 'me') return MY_NAME;
     if (k === 'sys') return '시스템';
-    return (PEOPLE[k] && PEOPLE[k].name) || k;
+    return hqDisplayPersonName((PEOPLE[k] && PEOPLE[k].name) || k);
   }
   function whoRole(k) {
     if (k === 'me') return myRoleLabel();
@@ -303,6 +303,7 @@
       try { if (isChairUser()) return '박지훈 회장'; } catch (e) {}
       return bn || '회장';
     }
+    if (s.k === 'qa') return hqDisplayPersonName(s.name);
     if (s.guest) return String(s.short || s.name || s.k).slice(0, 6);
     /* 명패에는 이름(직함)을 그대로 — '개발 · 개발' 같은 중복 표기 금지 */
     return String(s.name || s.short || s.k).slice(0, 7);
@@ -345,7 +346,7 @@
     var img = (s.boss ? ASSETS.plateGold : ASSETS.plateSilver) || (ASSETS.plateSilver || '');
     return '<button type="button" class="tplate' + (s.boss ? ' boss' : '') + (baked ? ' baked' : '') + (s.boss ? ' bossb' : '') + (s.guest ? ' guest' : '') + '" data-tp="' + s.k + '"'
       + ' style="--px:' + p.px + '%;--py:' + p.py + '%;--pw:' + plateWidth(s) + '%;--rz:' + t.rz + 'deg;--flip:' + t.flip + '"'
-      + ' aria-label="' + escAttr((s.name || s.k) + (s.boss ? ' · ' + myRoleLabel() : '')) + ' 명패 — 발언 보기">'
+      + ' aria-label="' + escAttr(hqDisplayPersonName(s.name || s.k) + (s.boss ? ' · ' + myRoleLabel() : '')) + ' 명패 — 발언 보기">'
       + '<span class="tpr" aria-hidden="true"></span>'
       + '<img class="tpi" alt="" src="' + img + '">'
       + '<span class="tpl">' + esc(nm) + bdg + '</span>'
@@ -362,7 +363,8 @@
     Array.prototype.forEach.call(host.querySelectorAll('.tplate'), function (el) {
       /* 구운 명패 자리는 사진에 이미 박혀 있다 — 흔들지 않고, 글자 크기만 사진에 맞춘다 */
       if (el.classList.contains('baked')) {
-        el.style.setProperty('--fs', Math.max(9, Math.round((el.offsetWidth || 100) * 0.155)) + 'px');
+        var isQa = el.getAttribute('data-tp') === 'qa';
+        el.style.setProperty('--fs', Math.max(isQa ? 5.5 : 9, Math.round((el.offsetWidth || 100) * (isQa ? 0.105 : 0.155))) + 'px');
         return;
       }
       var px = parseFloat(el.style.getPropertyValue('--px')) || 50;
@@ -404,7 +406,7 @@
     MSGS.concat(extra).forEach(function (x) {
       if (x && x.a === k && x.x && x.type !== 'sys') { m = x; count++; }
     });
-    document.getElementById('tpName').textContent = p.name;
+    document.getElementById('tpName').textContent = hqDisplayPersonName(p.name);
     document.getElementById('tpRole').textContent = p.role || '';
     document.getElementById('tpMsg').textContent = m ? m.x : '아직 발언이 없습니다';
     document.getElementById('tpMeta').textContent = (count ? count + '건 발언 · ' : '') + (m ? m.t : '');
@@ -468,7 +470,7 @@
         : '<i>' + esc(String(x.mono || '?')) + '</i>';
       return '<div class="bs-it' + (x.k === 'me' ? ' me' : '') + '">'
         + '<span class="av">' + av + '</span>'
-        + '<span class="tx"><b>' + esc(x.name) + '</b>' + (x.role ? '<em>' + esc(x.role) + '</em>' : '')
+        + '<span class="tx"><b>' + esc(hqDisplayPersonName(x.name)) + '</b>' + (x.role ? '<em>' + esc(x.role) + '</em>' : '')
         + '<span>' + esc(x.txt || '') + '</span></span></div>';
     }).join('');
     var n = document.getElementById('bsLiveN');
@@ -700,9 +702,9 @@
       pmScreenEl.innerHTML = '<div class="ms pm-brief">'
         + '<div class="ms-top"><span class="ms-k">CHO KO QUANT · ' + esc(it.role || '설명') + '</span>'
         + '<span class="ms-date">' + esc(it.t || '') + '</span></div>'
-        + '<div class="brf"><b>' + esc(it.name) + '</b><em>' + esc(it.role || '') + '</em>'
+        + '<div class="brf"><b>' + esc(hqDisplayPersonName(it.name)) + '</b><em>' + esc(it.role || '') + '</em>'
         + '<p>' + esc(it.msg) + '</p></div></div>';
-      document.getElementById('pmCap').textContent = it.name + ' 발표';
+      document.getElementById('pmCap').textContent = hqDisplayPersonName(it.name) + ' 발표';
       document.getElementById('pmMeta').textContent = '대회의실 프레젠테이션 · 직원 설명';
     } else {
       var s = it.s;
@@ -1633,7 +1635,7 @@
       + '<ul class="aw-list">' + rows.map(function (r) {
         var nm = String(r.name || '—');
         var upd = String(r.updated_at || '').replace('T', ' ').slice(0, 16);
-        return '<li><b>' + alEsc(nm) + (isChairRow(r) ? ' 🏛️' : '') + '</b>'
+        return '<li><b>' + alEsc(hqDisplayPersonName(nm)) + (isChairRow(r) ? ' 🏛️' : '') + '</b>'
           + '<i>' + alEsc(String(r.company || '미창업')) + '</i>'
           + '<span>' + hqUSD(rowNet(r)) + '</span>'
           + '<em>' + alEsc(upd || '—') + '</em></li>';

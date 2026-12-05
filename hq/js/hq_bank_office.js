@@ -1646,7 +1646,7 @@ lbPaint = function () {
       var mine = nm === me;
       return '<li' + (mine ? ' class="me"' : '') + ' data-visit="' + escAttr(nm) + '"><b>' + (i + 1) + '</b>'
         + (i === 0 ? '<span class="lb-crown">👑</span>' : '')
-        + '<span class="lb-n">' + esc(nm) + '<i class="tier">' + nameTier(nm, r.pnl, r.company) + '</i>'
+        + '<span class="lb-n">' + esc(hqDisplayPersonName(nm)) + '<i class="tier">' + nameTier(nm, r.pnl, r.company) + '</i>'
         + (r.company ? '<i class="lb-co">🏢' + esc(String(r.company)) + '</i>' : '') + '</span>'
         + '<span class="lb-b" title="총순자산 (현금+예금−대출+자산가치)">' + hqUSD(rowNet(r)) + '</span>'
         + '<span class="lb-p">' + hqSigned(r.pnl) + '</span>'
@@ -1659,7 +1659,7 @@ lbPaint = function () {
     Array.prototype.forEach.call(document.querySelectorAll('[data-lb]'), function (el) { el.innerHTML = list; });
     var tick = rows.length ? rows.map(function (r, i) {
       var nm = String(r.name == null ? '—' : r.name);
-      return (i === 0 ? '👑 ' : '') + (i + 1) + '위 ' + nm + ' [' + nameTier(nm, r.pnl, r.company) + ']'
+      return (i === 0 ? '👑 ' : '') + (i + 1) + '위 ' + hqDisplayPersonName(nm) + ' [' + nameTier(nm, r.pnl, r.company) + ']'
         + (r.company ? '·' + String(r.company) : '') + ' 순자산 ' + hqUSD(rowNet(r))
         + ' (' + hqSigned(r.pnl) + ')';
     }).join('   ·   ') : '순위를 불러오는 중…';

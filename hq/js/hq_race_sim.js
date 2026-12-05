@@ -65,8 +65,8 @@
           if (typeof mailNotify === 'function') {
             var mine = (LB.rows || []).filter(function (x) { return String(x.name) === lbName(); })[0];
             var meNet = mine ? hqNum(mine.net_worth || mine.balance) : 0;
-            mailNotify('🏆 시즌 정산 — 우승 ' + rec.name,
-              '시즌 정산일 ' + rec.date + ' · 우승 ' + rec.name + ' (' + hqUSD(rec.net) + ')\n'
+            mailNotify('🏆 시즌 정산 — 우승 ' + hqDisplayPersonName(rec.name),
+              '시즌 정산일 ' + rec.date + ' · 우승 ' + hqDisplayPersonName(rec.name) + ' (' + hqUSD(rec.net) + ')\n'
               + '내 최종 총순자산 ' + hqUSD(meNet) + (rec.name === lbName() ? ' — 🏆 시즌 챔피언 트로피를 받았습니다!' : '')
               + '\n새 시즌은 🏁 대회 시작을 누르면 전원 $10,000 에서 다시 출발합니다.',
               { from: '경영지원실 · 리그' });
@@ -293,8 +293,8 @@
       box.innerHTML = HQ_SIM_ORDER.map(function (nm) {
         var k = racePicked(nm);
         return '<label class="' + (k ? 'on' : '') + '"><input type="checkbox" data-race-emp="' + esc(nm) + '"'
-          + (k ? ' checked' : '') + ' aria-label="' + esc(nm) + ' 대회 참가"><span class="tx">'
-          + '<span class="nm">' + esc(nm) + '</span></span></label>';   /* 이름만 — 직급·금액 서브텍스트 제거(#30404 · #30433) */
+          + (k ? ' checked' : '') + ' aria-label="' + esc(hqDisplayPersonName(nm)) + ' 대회 참가"><span class="tx">'
+          + '<span class="nm">' + esc(hqDisplayPersonName(nm)) + '</span></span></label>';   /* 이름만 — 직급·금액 서브텍스트 제거(#30404 · #30433) */
       }).join('');
     }
   }
@@ -619,8 +619,8 @@
     var per = HQ_SIM[months] || HQ_SIM[3];
     var emp = HQ_SIM_ORDER.map(function (nm) {
       var on = simPicked(nm), r = (per.staff && per.staff[nm]) || {};
-      return '<label class="' + (on ? 'on' : '') + '"><input type="checkbox" data-sim-emp="' + esc(nm) + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(nm) + ' 시뮬레이션 포함">'
-        + '<span class="tx"><span class="nm">' + esc(nm) + '</span></span></label>';   /* 이름만 — 직급·금액 서브텍스트 제거(#30404) */
+      return '<label class="' + (on ? 'on' : '') + '"><input type="checkbox" data-sim-emp="' + esc(nm) + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(hqDisplayPersonName(nm)) + ' 시뮬레이션 포함">'
+        + '<span class="tx"><span class="nm">' + esc(hqDisplayPersonName(nm)) + '</span></span></label>';   /* 이름만 — 직급·금액 서브텍스트 제거(#30404) */
     }).join('');
     box.innerHTML = '<div class="adm-sim-emp">' + emp + '</div>'
       + '<div class="adm-sim-per">' + [3, 6, 9, 12].map(function (m) {
@@ -645,7 +645,7 @@
       body: JSON.stringify(rows)
     }).then(function (r) {
       if (!r || !r.ok) { hqToast('🧪 반영에 실패했습니다 — 서버 권한을 확인해 주세요', 'warn'); return; }
-      hqToast('🧪 ' + months + '개월 시뮬레이션 반영 — ' + names.join(' · ') + ' (' + rows.length + '명)', 'ok');
+      hqToast('🧪 ' + months + '개월 시뮬레이션 반영 — ' + names.map(hqDisplayPersonName).join(' · ') + ' (' + rows.length + '명)', 'ok');
       try { lbLoad(); } catch (e) {}
     }).catch(function () { hqToast('🧪 반영 중 네트워크 오류가 났습니다', 'warn'); });
   }
@@ -669,7 +669,7 @@
       var pnl = hqNum(top.pnl);
       body = '<span class="wl-hero">'
         + '<span class="wl-crown" aria-hidden="true">👑</span>'
-        + '<b class="wl-name">' + esc(nm) + '</b>'
+        + '<b class="wl-name">' + esc(hqDisplayPersonName(nm)) + '</b>'
         + '</span>'
         + '<span class="wl-menu">'
         + '<span class="wl-row"><em>자산</em><i class="wl-dots" aria-hidden="true"></i><b>' + hqUSD(rowNet(top)) + '</b></span>'
@@ -687,7 +687,7 @@
     if (em) {
       var nmM = top ? String(top.name == null ? '—' : top.name) : '—';
       em.innerHTML = '<span class="wl-m-scr"><span class="wl-m-h"><i></i>LIVE 1위</span>'
-        + '<b class="wl-m-nm">' + (top ? esc(nmM) + ' ' + esc(nameTier(nmM, top.pnl, top.company)) : '집계 중') + '</b></span>';
+        + '<b class="wl-m-nm">' + (top ? esc(hqDisplayPersonName(nmM)) + ' ' + esc(nameTier(nmM, top.pnl, top.company)) : '집계 중') + '</b></span>';
       /* 이름이 길면 **왼쪽으로 넓어지므로**(CSS width:auto · max 28%) 글자를 먼저 줄이지 않는다.
          카드가 최대 폭에 닿았을 때만 마지막 수단으로 폰트를 8 → 6.6px 까지 줄인다. */
       (function (nEl) {
@@ -738,7 +738,7 @@
     var top = rows[0] || null;
     var tname = top ? String(top.name == null ? '—' : top.name) : '—';
     var sum = top
-      ? '<div class="bl-sum r1"><em aria-hidden="true">👑</em><span>' + esc(tname) + '</span>'
+      ? '<div class="bl-sum r1"><em aria-hidden="true">👑</em><span>' + esc(hqDisplayPersonName(tname)) + '</span>'
         + '<i class="tier">' + nameTier(tname, top.pnl, top.company) + '</i>'
         + '<u>' + hqUSD(rowNet(top)) + '</u></div>'
       : '<div class="bl-sum ph"><em aria-hidden="true">👑</em><span>' + (LB.fails ? '순위 서버 연결 대기' : '순위 집계 중…') + '</span><u>—</u></div>';
@@ -747,7 +747,7 @@
       for (var i = 0; i < 5; i++) {
         var r = rows[i];
         list += '<div class="bl-row' + (i === 0 ? ' r1' : '') + (r ? '' : ' ph') + '"><em>' + (i + 1) + '</em>'
-          + '<span>' + (r ? esc(String(r.name == null ? '—' : r.name)) : '—') + '</span>'
+          + '<span>' + (r ? esc(hqDisplayPersonName(r.name == null ? '—' : r.name)) : '—') + '</span>'
           + (r ? '<i class="tier">' + nameTier(String(r.name == null ? '—' : r.name), r.pnl, r.company) + '</i>' : '')
           + '<u>' + (r ? hqUSD(rowNet(r)) : '—') + '</u></div>';
       }
@@ -788,7 +788,7 @@
     el.innerHTML = '<div class="bsr-h">💬 최근 대화</div><div class="bsr-body">' + (rows.length ? rows.map(function (m) {
       var p = null; try { p = bsPersonOf(m.a); } catch (e) {}
       var nm = (p && p.name) || whoName(m.a);
-      return '<div class="bsr-row"><b>' + esc(nm) + '</b><span>' + esc(String(m.x).replace(/\s+/g, ' ')) + '</span></div>';
+      return '<div class="bsr-row"><b>' + esc(hqDisplayPersonName(nm)) + '</b><span>' + esc(String(m.x).replace(/\s+/g, ' ')) + '</span></div>';
     }).join('') : '<div class="bsr-row"><span>아직 대화가 없습니다 — 아래에 한마디 남겨 보세요</span></div>')
       + '</div>'
       + '<div class="bsr-foot">💬 입력창에 한마디 남기면 초코·고문·QA가 답합니다</div>';
@@ -828,7 +828,7 @@
         var nm = String(r.name == null ? '—' : r.name);
         var pnl = hqNum(r.pnl), ret = (pnl / HQ_BASE) * 100;
         return '<div class="lgs-row"><b>' + (i + 1) + '</b>'
-          + '<span class="lgs-n">' + (i === 0 ? '👑 ' : '') + esc(nm) + '<i class="tier">' + nameTier(nm, pnl, r.company) + '</i></span>'
+          + '<span class="lgs-n">' + (i === 0 ? '👑 ' : '') + esc(hqDisplayPersonName(nm)) + '<i class="tier">' + nameTier(nm, pnl, r.company) + '</i></span>'
           + '<span class="lgs-b">' + hqUSD(rowNet(r)) + '</span>'
           + '<span class="lgs-p">' + hqSigned(pnl) + ' (' + (ret >= 0 ? '+' : '') + ret.toFixed(1) + '%)</span></div>';
       }).join('') + '</div>';
@@ -839,7 +839,7 @@
       + '<span class="ms-date">실시간 회의실 리그</span></div>'
       + '<div class="ms-lbl" style="margin:12px 0 6px">📊 실시간 회의실 리그 결산 · TOP 3</div>'
       + body
-      + '<div class="ms-foot"><span>최고 수익 게스트 · ' + esc(best) + '</span>'
+      + '<div class="ms-foot"><span>최고 수익 게스트 · ' + esc(hqDisplayPersonName(best)) + '</span>'
       + '<span>기본 $10,000 + 총수익금 = 총자산</span></div></div>';
   }
 
