@@ -461,16 +461,34 @@
      · 최근 발언 10건을 [사진 + 이름 + 직책 + 본문] 한 세트로 쌓고, 카드 안에서 함께 스크롤한다.
      · 배지 머리('지금 발언')만 고정, 가장 최신 발언이 보이게 자동으로 아래로 붙인다. */
     var BS_FEED;
-  function bsFeedPaint() {
+  var BS_FEED_KEYS = new WeakMap(), BS_FEED_SEQ=0;
+  function bsFeedKey(row) {
+    if(!BS_FEED_KEYS.has(row))BS_FEED_KEYS.set(row,++BS_FEED_SEQ);
+    return BS_FEED_KEYS.get(row);
+  }
+  function bsMobilePublic() {
+    return typeof matchMedia==='function' && matchMedia('(max-width:900px)').matches
+      && document.body.matches('body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open)');
+  }
+  function bsFeedPaint(forceLatest) {
     var host = document.getElementById('bsFeed');
     if (!host) return;
     var top=host.scrollTop, last=host.lastElementChild;
     var sticky=!last || host.scrollHeight-host.clientHeight-top<28 || Math.abs(last.getBoundingClientRect().top-host.getBoundingClientRect().top)<8;
+    var mobile=bsMobilePublic(), anchor=null, origin=host.getBoundingClientRect().top;
+    if(mobile && forceLatest)sticky=true;
+    if(mobile && !sticky) {
+      var old=host.querySelectorAll('[data-bs-row]');
+      for(var i=0;i<old.length;i++) {
+        var rect=old[i].getBoundingClientRect();
+        if(rect.bottom>origin) {anchor={id:old[i].dataset.bsRow,dy:rect.top-origin};break;}
+      }
+    }
     host.innerHTML = (BS_FEED || []).map(function (x) {
       var av = x.img
         ? '<img src="' + x.img + '" alt="">'
         : '<i>' + esc(String(x.mono || '?')) + '</i>';
-      return '<div class="bs-it' + (x.k === 'me' ? ' me' : '') + '">'
+      return '<div class="bs-it' + (x.k === 'me' ? ' me' : '') + '" data-bs-row="' + bsFeedKey(x) + '">'
         + '<span class="av">' + av + '</span>'
         + '<span class="tx"><b>' + esc(hqDisplayPersonName(x.name)) + '</b>' + (x.role ? '<em>' + esc(x.role) + '</em>' : '')
         + '<span>' + esc(x.txt || '') + '</span></span></div>';
@@ -478,7 +496,10 @@
     var n = document.getElementById('bsLiveN');
     if (n) n.textContent = String((BS_FEED || []).length);
     if(sticky) { try { bsLatestScroll(); } catch (e) {} }
-    else host.scrollTop=top;
+    else {
+      var row=anchor&&host.querySelector('[data-bs-row="'+anchor.id+'"]');
+      host.scrollTop=row?host.scrollTop+row.getBoundingClientRect().top-host.getBoundingClientRect().top-anchor.dy:top;
+    }
   }
   // Show the beginning of the latest card; do not force-scroll after keyboard or image timers.
   function bsLatestScroll() {
@@ -498,7 +519,7 @@
       k: k, name: hqChatSpeaker(m, p.name), role: p.role || '', mono: p.mono,
       img: (p.img && ASSETS[p.img]) ? ASSETS[p.img] : '', txt: txt
     }]).slice(-10);
-    bsFeedPaint();
+    bsFeedPaint(k==='me');
   }
   /* 첫 화면 — 최근 대화 몇 건으로 피드를 채워 둔다(빈 카드 방지) */
   function bsFeedSeed() {
