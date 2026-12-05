@@ -1371,7 +1371,6 @@
       .then(function (t) { paintPbLogInto(log, label, t ? esc(t) : fallback, false); });
     pbAddRel(0);
     if (s) { var st = secState(); st.rel = Math.min(100, hqNum(st.rel) + 1); shopSave(); }
-    staffCare('sec', '', 1);                       /* 대화 +1, 비서 격려와 일일 한도를 공유 */
     try { paintSecRoom(); } catch (e) {}
   }
   function secScoutRecommendation(q) {
@@ -1465,7 +1464,7 @@
   /* ══ ❤️ 12차 (2026-11-29) — 💼 전담 비서 · 🎯 전략 고문에게도 AI 팀원과 **같은 충성심 %** ══
      · 고용/영입 시 75% 에서 시작 · 0~100% · **40% 이하 = 🔥 이직 유력**
      · 저장: 비서 secState().loyal / 고문 advState().loyals[id] (각자 따로)
-     · 상승: 🎁 선물(일반 +6 · 취향 일치 +15) · 격려/대화(비서·고문 모두 합계 하루 5%까지) · 성과금(금액에 비례) · 높은 대우
+     · 상승: 🎁 선물(일반 +6 · 취향 일치 +15) · 격려(비서·고문 각각 하루 1회 +5%p) · 성과금(금액에 비례) · 높은 대우
      · 하락: 회사 실적 연속 부진(-2%/일) · 일일 급여 미지급·부채 구간(-2%/일) · 낮은 대우(단칸방 -1%/일)
      · 스카우트 창은 hq_wallets.crew_stats 의 _sec / _adv 를 그대로 읽는다 — 공개 전 구데이터는 65~75% 로 보인다 */
     var STAFF_LOY0, STAFF_LOY_FIRE;
@@ -1542,41 +1541,36 @@
       + '</div>';
   }
   /* 🧡 즉시 관리 — 선물 · 격려 · 성과금 (비서실·전략실 카드 아래) */
-  function staffCareDailyCap() { return 5; }
+  function staffCareDone(log, key, today) {
+    var rec = (log.care || {})[key];
+    return !!(rec && rec.d === today && (rec.done === true || hqNum(rec.n) >= hqEncouragePoints()));
+  }
   function loyalManageHTML(kind, id, tastes) {
     var sec = (kind === 'sec');
     var nm = sec ? (mySec() ? mySec().nm : '') : (advInfo(id) ? advInfo(id).nm : '');
     if (!nm) return '';
     var today = quizToday(), log = sec ? secState() : advState();
-    var rec = (log.care || {})[kind + ':' + (sec ? 'me' : id)];
-    var cap = staffCareDailyCap(kind);
-    var left = (rec && rec.d === today) ? Math.max(0, cap - hqNum(rec.n)) : cap;
-    var careLabel = left > 0 ? '💐 격려 +' + left + '%' : '💐 격려 · 오늘 완료';
+    var done = staffCareDone(log, kind + ':' + (sec ? 'me' : id), today);
+    var careLabel = done ? '💐 격려 · 오늘 완료' : '💐 격려 +' + hqEncouragePoints() + '%p';
     return '<div class="loy-mg">'
       + '<button type="button" data-gift-open="' + kind + ':' + esc(nm) + ':' + esc(tastes || '') + '">🎁 선물 (충성 +6 · 취향 +15)</button>'
-      + '<button type="button" data-loyal-care="' + kind + '" data-loyal-id="' + (sec ? '' : esc(id)) + '"' + (left > 0 ? '' : ' disabled') + '>' + careLabel + '</button>'
+      + '<button type="button" data-loyal-care="' + kind + '" data-loyal-id="' + (sec ? '' : esc(id)) + '"' + (done ? ' disabled' : '') + '>' + careLabel + '</button>'
       + '<input type="number" min="10" step="10" inputmode="numeric" placeholder="성과금 $" data-loyal-pay-in="' + kind + '" aria-label="' + esc(nm) + ' 성과금 금액">'
       + '<button type="button" data-loyal-pay="' + kind + '" data-loyal-id="' + (sec ? '' : esc(id)) + '">💰 성과금</button>'
       + '</div>';
   }
-  /* 💐 격려/대화 — 역할별 일일 한도 (무한 파밍 방지) */
-  function staffCare(kind, id, amt) {
+  /* 💐 격려 — 대화와 별개로 사람당 하루 1회. */
+  function staffCare(kind, id) {
     var today = quizToday(), sec = (kind === 'sec');
-    if (sec && !mySec()) return 0;
-    if (!sec && advState().list.indexOf(id) < 0) return 0;
+    if (sec ? !mySec() : (kind !== 'adv' || advState().list.indexOf(id) < 0)) return null;
     var log = sec ? secState() : advState();
     var key = kind + ':' + (sec ? 'me' : id);
+    if (staffCareDone(log, key, today)) return null;
     log.care = (log.care && typeof log.care === 'object') ? log.care : {};
-    var rec = log.care[key];
-    if (!rec || rec.d !== today) rec = { d: today, n: 0 };
-    var room = Math.max(0, staffCareDailyCap(kind) - hqNum(rec.n));
-    var add = Math.max(0, Math.min(hqNum(amt), room));
-    log.care[key] = rec;
-    if (!add) { shopSave(); return 0; }
-    rec.n = hqNum(rec.n) + add;
-    if (sec) setSecLoyal(add); else setAdvLoyal(id, add);
-    shopSave();
-    return add;
+    var before = sec ? secLoyal() : advLoyal(id);
+    log.care[key] = { d: today, n: hqEncouragePoints(), done: true };
+    var after = sec ? setSecLoyal(hqEncouragePoints()) : setAdvLoyal(id, hqEncouragePoints());
+    return after - before;
   }
   /* 💰 성과금 — 금액에 비례해 충성심 상승 (팀원과 같은 루트 곡선) */
   function staffPayBonus(kind, id, amount) {
@@ -2071,8 +2065,6 @@
     if(q==='team') {advTeamAutoProposal();return;}
     var list = advHired(), a = list[advSel] || list[0];
     var label = { team: '👥 팀 구성 진단', risk: '🛡️ 리스크 점검', hire: '🎯 고문 추가 영입 의견', hr: '🧑‍💼 인사 제안' }[q] || q;
-    /* ❤️ 자문 = 충성심 +1 을 먼저 반영한다 — 뒤에 paintAdvRoom 하면 방금 띄운 질문·답변이 지워진다 */
-    if (a) { staffCare('adv', a.id, 1); try { paintAdvRoom(); } catch (e) {} }
     var log = document.getElementById('advLog');
     if (!log) return;
     /* 6차 — 빠른 질문도 hq-ai 실시간(Gemini). 실패하면 로컬 분석으로 폴백 */
@@ -2102,8 +2094,6 @@
     }
     if (/팀\s*(?:자동\s*배치|자동\s*구성|구성안|배치안)|자동\s*(?:팀\s*)?배치/.test(q)) {advTeamAutoProposal(q);return;}
     var list = advHired(), a = list[advSel] || list[0];
-    /* 충성심 +1 반영을 먼저 — 나중에 paint 하면 방금 올린 질문·답변이 지워진다 */
-    if (a) { staffCare('adv', a.id, 1); try { paintAdvRoom(); } catch (e) {} }
     var log = document.getElementById('advLog');
     if (!log) return;
     paintPbLogInto(log, q, '<span class="tk-dots"><i></i><i></i><i></i></span><em>' + esc(a ? a.nm : '고문') + '가 검색기 수치와 웹 자료를 확인 중입니다…</em>', true);
@@ -2805,11 +2795,11 @@ document.addEventListener('click', function (e) {
     if ((el = t.closest('[data-loyal-care]'))) {
       e.preventDefault();
       var lk = el.getAttribute('data-loyal-care'), lid = el.getAttribute('data-loyal-id') || '';
-      var cap = staffCareDailyCap(lk), add = staffCare(lk, lid, cap);
+      var add = staffCare(lk, lid);
       if (lk === 'sec') { try { paintSecRoom(); } catch (e1) {} } else { try { paintAdvRoom(); } catch (e2) {} }
-      hqToast(add > 0
-        ? '💐 격려 완료 — 충성심 +' + add + '% → ' + (lk === 'sec' ? secLoyal() : advLoyal(lid)) + '% (오늘 격려는 여기까지)'
-        : '💐 오늘 격려는 이미 ' + cap + '% 채웠습니다 — 성과금이나 선물로 더 올릴 수 있습니다', add > 0 ? 'ok' : 'warn');
+      hqToast(add !== null
+        ? '💐 격려 완료 — 충성심 +' + add + '%p → ' + (lk === 'sec' ? secLoyal() : advLoyal(lid)) + '% (무료 · 하루 1회)'
+        : '💐 오늘 이미 격려했거나 현재 고용된 사람이 아닙니다', add !== null ? 'ok' : 'warn');
       return;
     }
     if ((el = t.closest('[data-loyal-pay]'))) {

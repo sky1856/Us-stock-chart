@@ -975,7 +975,7 @@
         + '<button type="button" class="crew-b gift" data-pay-toggle="' + pid + '" title="성과금 — 금액을 직접 정해 지급 · 충성도가 금액에 비례해 오릅니다">💰 성과금</button>'
         + (careDoneToday
             ? '<button type="button" class="crew-b free done" data-care="' + pid + '" aria-disabled="true" title="오늘 격려 완료 — 내일 다시 무료로 격려할 수 있습니다">☕ 격려 완료</button>'
-            : '<button type="button" class="crew-b free" data-care="' + pid + '" title="☕ 무료 격려 — 하루 1회 · 충성도 +5% (돈 들지 않습니다)">☕ 격려 +5%</button>')
+            : '<button type="button" class="crew-b free" data-care="' + pid + '" title="☕ 무료 격려 — 하루 1회 · 충성도 +' + hqEncouragePoints() + '%p (돈 들지 않습니다)">☕ 격려 +' + hqEncouragePoints() + '%p</button>')
         + '<button type="button" class="crew-b talk" data-talk="' + pid + '" title="면담 · 연봉 협상">💬 면담</button>'
         + '<button type="button" class="crew-b res" data-resume="' + pid + '" title="이력서 — 사진 · 장착한 교본 · 능력 보너스 · 가구 버프">📄 이력서</button>'
         + '<button type="button" class="crew-b res" data-fire="' + pid + '" title="해고 — 정원 비우기 (되돌릴 수 없음)" style="color:#FFB4B4">🗑️ 해고</button>'
@@ -1225,16 +1225,19 @@
     return cost;
   }
   /* ── ☕ 무료 격려 — 팀원당 하루 1회 · 충성도 +5% (돈 들지 않음, 2026-11-29 회장님 지시) ── */
+  function hqEncouragePoints() { return 5; }
   function careDone(k) { var p = resolvePerson(k); return !!(p && p.careDay === quizToday()); }
   function crewCareFree(k) {
     var p = resolvePerson(k);
     if (!p) return;
     if (p.careDay === quizToday()) { hqToast('☕ ' + personName(p) + '은(는) 오늘 이미 격려했습니다 — 내일 다시 무료로 격려할 수 있습니다', 'warn'); return; }
     p.careDay = quizToday();
-    setPersonLoyal(p, 5);
+    var before = personLoyal(p);
+    setPersonLoyal(p, hqEncouragePoints());
+    var added = Math.round((personLoyal(p) - before) * 100) / 100;
     SHOP.at = new Date().toISOString();
     afterBookChange(p.id);
-    hqToast('☕ ' + personName(p) + '(' + (crewInfo(p.role) || {}).nm + ')에게 따뜻한 커피 한 잔과 칭찬을 — 충성도 +5% → '
+    hqToast('☕ ' + personName(p) + '(' + (crewInfo(p.role) || {}).nm + ')에게 따뜻한 커피 한 잔과 칭찬을 — 충성도 +' + added + '%p → '
       + Math.round(personLoyal(p)) + '% (무료 · 하루 1회)', 'ok');
   }
   /* ── 📄 AI 팀원 이력서 — 사진 · 직급/Lv · 전공 · 장착한 교본/능력 보너스 · 가구 버프 ── */
