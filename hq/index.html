@@ -34,6 +34,21 @@ body[data-ckq-private-chat] .composer .crow{grid-template-columns:minmax(0,1fr) 
 @media(max-width:900px){
  body.kb-open[data-ckq-private-chat] .room.is3d>#hqPrivateThread{min-height:94px;max-height:128px;flex:0 1 122px}
 }
+
+/* Own meeting room only: use the secretary conversation's visual language. */
+body[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{background:#0d1a2c;max-height:clamp(115px,29dvh,250px);flex-basis:clamp(115px,29dvh,250px)}
+body[data-ckq-private-chat="meeting"] .room.is3d #hqPrivateRows{gap:9px;padding:1px;line-height:1.55}
+body[data-ckq-private-chat="meeting"] .room.is3d .hq-private-row{align-self:flex-start;max-width:100%;width:fit-content;padding:8px 11px;border:1px solid #31475d;border-radius:12px;background:#0b1422;color:#e8f2fc}
+body[data-ckq-private-chat="meeting"] .room.is3d .hq-private-row:not(.own) b{display:block;color:#8ed4ef;font-size:11px;margin:0 0 4px}
+body[data-ckq-private-chat="meeting"] .room.is3d .hq-private-row.own{align-self:flex-end;max-width:90%;background:linear-gradient(180deg,#ffe8a8,#e6b664);border-color:#f3cb7e;color:#271c0c}
+body[data-ckq-private-chat="meeting"] .room.is3d .hq-private-row.own b{color:#3a250c}
+body[data-ckq-private-chat="meeting"] .room.is3d #send{width:auto;min-width:62px;padding:0 10px;font-size:0}
+body[data-ckq-private-chat="meeting"] .room.is3d #send::after{content:'보내기';font-size:12px;font-weight:800}
+body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>.composer{order:1;margin-bottom:0}
+body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{order:2}
+@media(max-width:900px){
+  body.kb-open[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{min-height:94px;max-height:128px;flex-basis:122px}
+}
 </style>
 </head>
 <body>
