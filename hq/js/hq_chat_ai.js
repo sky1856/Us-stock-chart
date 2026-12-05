@@ -253,7 +253,44 @@
   }
   function dotBridgeLine(text) {
     var el = document.getElementById('dotBridgeLine');
-    if (el) { el.hidden = !text; el.textContent = text || ''; }
+    if (el) { el.hidden = !text; el.classList.toggle('on', !!text); el.textContent = text || ''; }
+  }
+  async function dotBridgeSession() {
+    var auth = LIVE && LIVE.client && LIVE.client.auth;
+    if (!auth) return '';
+    var holder = await auth.getSession(), session = holder.data && holder.data.session;
+    if (session && session.access_token) return session.access_token;
+    var dialog = document.getElementById('dotAuthDialog'), form = document.getElementById('dotAuthForm');
+    if (!dialog || typeof dialog.showModal !== 'function' || !form) return '';
+    var email = document.getElementById('dotAuthEmail'), pass = document.getElementById('dotAuthPassword');
+    var submit = document.getElementById('dotAuthSubmit'), notice = document.getElementById('dotAuthNotice');
+    return await new Promise(function (done) {
+      var busy = false, open = true;
+      function complete(token) {
+        if (!open) return;
+        open = false; form.onsubmit = null; dialog.onclose = null; pass.value = ''; submit.disabled = false;
+        if (dialog.open) dialog.close();
+        done(token || '');
+      }
+      notice.textContent = '';
+      dialog.onclose = function () { complete(''); };
+      form.onsubmit = async function (ev) {
+        ev.preventDefault();
+        if (busy) return;
+        busy = true; submit.disabled = true;
+        try {
+          var args = {email:email.value.trim(),password:pass.value};
+          pass.value = '';
+          var result = await auth.signInWithPassword(args); args.password = '';
+          if (!open) { if (result.data?.session) try { await auth.signOut({scope:'local'}); } catch (_) {} return; }
+          if (result.error || !result.data?.session?.access_token) { notice.textContent='등록된 운영자 또는 게스트 계정으로 로그인해 주세요.'; return; }
+          complete(result.data.session.access_token);
+        } catch (_) { if (open) notice.textContent='로그인에 실패했어요. 다시 확인해 주세요.'; }
+        finally { busy = false; submit.disabled = false; }
+      };
+      document.getElementById('dotAuthClose').onclick = function () { dialog.close(); };
+      try { dialog.showModal(); email.focus(); } catch (_) { complete(''); }
+    });
   }
   async function dotBridgeCall(jwt, data) {
     var res = await fetch(SB_URL + '/functions/v1/dot-qa-bridge', {
@@ -276,22 +313,21 @@
       if (dotBridgeBusy) return;
       dotBridgeBusy = true;
       try {
-        var auth = LIVE && LIVE.client && LIVE.client.auth;
-        var session = auth && (await auth.getSession()).data.session;
-        if (!session || !session.access_token) { dotBridgeLine('Dot 연결에는 확인된 운영자 로그인 설정이 필요합니다. 아직 게시하지 않았어요.'); return; }
-        var jwt = session.access_token;
+        var jwt = await dotBridgeSession();
+        if (!jwt) { dotBridgeLine('등록된 운영자 또는 게스트 로그인이 필요합니다. 아직 보내지 않았어요.'); return; }
         var sent = await dotBridgeCall(jwt, {action:'submit', text:text, public_confirmed:true});
         if (input.value.trim() === String(value).trim()) { input.value = ''; input.style.height = ''; }
         dotBridgeLine('Dot에게 전달했어요. 이 대화창에서 답을 기다리는 중입니다.');
         for (var i = 0; i < 18; i++) {
           await new Promise(function (resolve) { setTimeout(resolve, 8500); });
-          var result = await dotBridgeCall(jwt, {action:'status', request_id:sent.request_id, comment_id:sent.comment_id});
+          var result = await dotBridgeCall(jwt, {action:'status', request_id:sent.request_id, comment_id:sent.comment_id, ticket:sent.ticket});
           if (result.status === 'answered') { dotBridgeLine('Dot: ' + result.reply); return; }
         }
         dotBridgeLine('아직 Dot의 답이 오지 않았어요. 요청은 GitHub에 남아 있습니다.');
       } catch (err) {
         var reason = String(err && err.message || '');
         if (reason === 'unsafe_or_unconfirmed') dotBridgeLine('민감한 내용이 감지되어 전송하지 않았어요. 개인정보나 링크를 빼고 다시 적어 주세요.');
+        else if (reason === 'rate_limit') dotBridgeLine('지금은 질문 한도를 사용했어요. 잠시 뒤 다시 시도해 주세요.');
         else if (reason === 'not_allowed' || reason === 'sign_in' || reason === 'setup_required') dotBridgeLine('Dot 연결이 설정되지 않았거나 이 계정에는 권한이 없습니다. 게시하지 않았어요.');
         else dotBridgeLine('연결 상태를 확인하지 못했어요. 중복을 막기 위해 같은 내용은 바로 다시 보내지 마세요.');
       } finally { dotBridgeBusy = false; }
