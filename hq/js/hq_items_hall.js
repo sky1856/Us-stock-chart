@@ -1162,7 +1162,7 @@ window.addEventListener('resize', function () {
     { k: 'ma1', g: 'M&A', em: '🤝', nm: '첫 M&A · 자회사 편입', note: '타사 지분 51%', need: 1, get: function () { return ck6Subs().length; } },
     { k: 'ma3', g: 'M&A', em: '🌐', nm: '계열사 3개', note: '초코퀀트 그룹', need: 3, get: function () { return ck6Subs().length; } },
     { k: 'eq5', g: 'M&A', em: '📈', nm: '지분 투자 5곳', note: '5% 이상 지분 보유', need: 5, get: function () { return Object.keys(ck6EqMap()).filter(function (n) { return ck6EqPct(n) >= 5; }).length; } },
-    { k: 'spadv', g: '스페셜', em: '🎯', nm: '레전드 고문 영입', note: 'SS 등급 고문', need: 1, get: function () { var n = 0; advHired().forEach(function (a) { if (a.grade === 'SS') n++; }); return n; } },
+    { k: 'spadv', g: '스페셜', em: '🎯', nm: 'SS급 고문 영입', note: 'SS 등급 고문', need: 1, get: function () { var n = 0; advHired().forEach(function (a) { if (a.grade === 'SS') n++; }); return n; } },
     { k: 'spsec', g: '스페셜', em: '💼', nm: '스페셜 비서 영입', note: 'SS 등급 비서', need: 1, get: function () { var s = mySec(); return (s && s.grade === 'SS') ? 1 : 0; } },
     { k: 'cha5', g: '스페셜', em: '✨', nm: '매력 50', note: '차량·아이템·선물', need: 50, get: function () { return ck6ChaMax(); } },
     { k: 'cha8', g: '스페셜', em: '💫', nm: '매력 80', note: '초코퀀트의 얼굴', need: 80, get: function () { return ck6ChaMax(); } },

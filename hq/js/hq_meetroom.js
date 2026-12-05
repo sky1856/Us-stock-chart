@@ -388,8 +388,7 @@
     else { label = hqUSD(st.cost) + ' 구매'; }
     var buffs = [];
     var off = meetRoomOffice(r);
-    var grade = OFFICE_GRADE[off] || 0;
-    var advisorCap = (HQ_RULES.advCap[off] || 1) + (grade >= OFFICE_GRADE.salon ? 3 : (grade >= OFFICE_GRADE.cyber ? 2 : 1));
+    var advisorCap = advHireLimit(off);
     if (r.profit) buffs.push('수익 +' + r.profit + '%');
     if (r.def) buffs.push('손실방어 +' + r.def + '%');
     buffs.push('충성 +' + r.loyal);
@@ -462,7 +461,7 @@
     var ppl = document.getElementById('msPeople');
     if (ppl) {
       ppl.textContent = meetHireSummary();
-      ppl.title = '비서와 고문의 현재 고용 인원 / 최대 정원 (고문은 일반과 레전드 합계)';
+      ppl.title = '비서와 고문의 현재 고용 인원 / 최대 정원';
     }
   }
   function paintMeetStage() {
