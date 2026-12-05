@@ -1,5 +1,24 @@
 /* Private room composer. Only the current casual message goes to hq-ai; histories and notes stay local. */
 var HQ_PRIVATE_SPACE = '', HQ_PRIVATE_DRAFT = Object.create(null), HQ_PRIVATE_STORE = Object.create(null), HQ_PRIVATE_PENDING = Object.create(null), HQ_PRIVATE_LAST = Object.create(null);
+var HQ_PRIVATE_SCROLL = Object.create(null), HQ_PRIVATE_DRAW_KEY = '';
+var HQ_PRIVATE_ROW_ORDER = new WeakMap(), HQ_PRIVATE_SEQUENCE = 0;
+function hqPrivateRowOrder(row) {
+  if (!HQ_PRIVATE_ROW_ORDER.has(row)) HQ_PRIVATE_ROW_ORDER.set(row, ++HQ_PRIVATE_SEQUENCE);
+  return HQ_PRIVATE_ROW_ORDER.get(row);
+}
+function hqPrivateScrollState(key) {
+  return HQ_PRIVATE_SCROLL[key] || (HQ_PRIVATE_SCROLL[key] = { follow:true, top:0, height:-1, extent:-1 });
+}
+function hqPrivatePosition(log, state, top) {
+  if (!log.clientHeight) return;
+  log.scrollTop = top;
+  state.top = log.scrollTop; state.height = log.clientHeight; state.extent = log.scrollHeight;
+}
+function hqPrivateLayoutScroll(log) {
+  if (!HQ_PRIVATE_DRAW_KEY || !log.clientHeight) return;
+  var state = hqPrivateScrollState(HQ_PRIVATE_DRAW_KEY);
+  hqPrivatePosition(log,state,state.follow ? log.scrollHeight : state.top);
+}
 function hqPrivateScope() {
   var cl = document.body.classList;
   return cl.contains('meet-alt') ? 'meeting' : cl.contains('office-alt') ? 'office' : '';
@@ -95,7 +114,9 @@ function hqPrivateRows(scope, key) {
 }
 function hqPrivateAdd(key, text, who, kind) {
   var rows = HQ_PRIVATE_STORE[key] || (HQ_PRIVATE_STORE[key] = []);
-  rows.push({who:who || '나',text:text.slice(0, 800),kind:kind || 'me'});
+  var row = {who:who || '나',text:text.slice(0, 800),kind:kind || 'me'};
+  hqPrivateRowOrder(row);
+  rows.push(row);
   while (rows.length > 50) rows.shift();
   try { localStorage.setItem(key, JSON.stringify(rows)); } catch (e) {}
 }
@@ -103,23 +124,38 @@ function hqPrivateDraw(followNew) {
   var scope = hqPrivateScope(), panel = document.getElementById('hqPrivateThread'), log = document.getElementById('hqPrivateRows');
   if (!panel || !log) return;
   panel.hidden = !scope;
-  if (!scope) { log.textContent = ''; return; }
+  if (!scope) { HQ_PRIVATE_DRAW_KEY = ''; log.textContent = ''; return; }
+  var key = hqPrivateKey(scope), sameRoom = HQ_PRIVATE_DRAW_KEY === key;
+  var state = hqPrivateScrollState(key), anchor = null;
+  if (followNew === true) state.follow = true;
+  if (sameRoom && !state.follow && log.clientHeight) {
+    var top = log.getBoundingClientRect().top, old = log.querySelectorAll('[data-private-row]');
+    for (var i=0;i<old.length;i++) {
+      var pos = old[i].getBoundingClientRect();
+      if (pos.bottom > top) { anchor={id:old[i].getAttribute('data-private-row'),offset:pos.top-top}; break; }
+    }
+  }
+  HQ_PRIVATE_DRAW_KEY = key;
   var title = document.getElementById('hqPrivateTitle');
   var visitor = scope === 'office' ? hqOfficeVisitor() : null;
   if (title) title.textContent = scope === 'office' ? (visitor ? visitor.nm + ' 비서 · 일상 대화' : '대표 메모 · 내 기기에 저장') : '내 회의실 · 비공개';
-  var rows = hqPrivateRows(scope).slice(-15);
+  var rows = hqPrivateRows(scope,key).slice(-15).filter(function(r){return r && typeof r==='object';});
   if (scope === 'meeting' && typeof meetState === 'function') {
-    try {
-      rows = (meetState().log || []).filter(function (row) { return row && row.kind !== 'sys'; }).slice(-16).concat(rows);
-    } catch (e) {}
+    try { rows = (meetState().log || []).filter(function (row) { return row && typeof row==='object' && row.kind !== 'sys'; }).slice(-16).concat(rows); } catch (e) {}
   }
-  var oldTop=log.scrollTop, sticky=followNew===true || log.scrollHeight-log.clientHeight-oldTop<28;
+  rows.forEach(hqPrivateRowOrder);
+  rows.sort(function(a,b) { return hqPrivateRowOrder(a)-hqPrivateRowOrder(b); });
   log.innerHTML = rows.map(function (r) {
-    return '<div class="hq-private-row'+ (r.kind === 'me' ? ' own' : '') +'"><b>' + esc(r.who || '') + '</b><span>' + esc(r.text || '') + '</span></div>';
+    return '<div data-private-row="' + hqPrivateRowOrder(r) + '" class="hq-private-row'+ (r.kind === 'me' ? ' own' : '') +'"><b>' + esc(r.who || '') + '</b><span>' + esc(r.text || '') + '</span></div>';
   }).join('') || '<p>' + (scope === 'office' ? (visitor ? '비서와 일상 대화를 나눠 보세요. 대화는 Gemini로 연결돼요.' : '혼자 있을 때 쓴 메모는 내 기기에만 남아요. 비서와 이야기하려면 비서 호출을 누르세요.') : '참석한 비서·고문과 일상 대화를 할 수 있어요. 일상 대화는 Gemini로 연결되고, ‘메모:’로 시작하면 내 기기에만 남아요.') + '</p>';
-  var pending = HQ_PRIVATE_PENDING[hqPrivateKey(scope)];
+  var pending = HQ_PRIVATE_PENDING[key];
   if (pending) log.insertAdjacentHTML('beforeend','<p role="status">' + esc(pending) + ' 답변 중…</p>');
-  log.scrollTop = sticky ? log.scrollHeight : oldTop;
+  var saved = state.top;
+  if (anchor) {
+    var next = log.querySelector('[data-private-row="' + anchor.id + '"]');
+    if (next) saved = log.scrollTop + next.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+  }
+  hqPrivatePosition(log,state,state.follow ? log.scrollHeight : saved);
 }
 function hqPrivatePlaceholder() {
   var scope = hqPrivateScope(), box = document.getElementById('input');
@@ -135,7 +171,8 @@ function hqPrivateSync() {
   if (scope !== 'office') { HQ_OFFICE_VISITOR = null; HQ_OFFICE_PICKING = false; }
   var key = scope ? hqPrivateKey(scope) : 'hq';
   if (!box) return;
-  if (key !== HQ_PRIVATE_SPACE) {
+  var changed = key !== HQ_PRIVATE_SPACE;
+  if (changed) {
     if (HQ_PRIVATE_SPACE) HQ_PRIVATE_DRAFT[HQ_PRIVATE_SPACE] = box.value;
     box.value = HQ_PRIVATE_DRAFT[key] || '';
     box.style.height = '';
@@ -144,10 +181,10 @@ function hqPrivateSync() {
       try { if (document.body.classList.contains('screen-open')) closeScreen(); } catch (e) {}
       try { dockChatToScreen(false); } catch (e) {}
     } else { try { paintComposerHint(); } catch (e) {} }
-    hqPrivateDraw();
   }
   if (scope) document.body.setAttribute('data-ckq-private-chat',scope);
   else { document.body.removeAttribute('data-ckq-private-chat'); box.removeAttribute('title'); }
+  if (changed) hqPrivateDraw();
   hqPrivatePlaceholder();
   hqOfficePaint();
 }
@@ -217,7 +254,7 @@ function hqPrivateSubmit(value) {
     meetResume(); clear(); hqPrivateDraw(); return true;
   }
   if (!note && run && run.busy && !run.paused) {
-    meetPauseByChat(text); clear(); hqPrivateDraw(); return true;
+    if (meetPauseByChat(text)) { clear(); hqPrivateDraw(true); } return true;
   }
   var staff = note ? null : hqPrivatePick(text, hqPrivateStaff(scope), HQ_PRIVATE_LAST[key]);
   var missing = !note && !staff && /비서님|고문님|^(?:비서|고문)(?:\s|$)/.test(text);
@@ -250,6 +287,18 @@ function hqPrivateSubmit(value) {
 }
 (window.__HQ_BOOT = window.__HQ_BOOT || []).push(function () {
   var box = document.getElementById('input'), file = document.getElementById('filePick');
+  var log = document.getElementById('hqPrivateRows');
+  if (log) {
+    log.addEventListener('scroll',function () {
+      if (!HQ_PRIVATE_DRAW_KEY || !log.clientHeight) return;
+      var state = hqPrivateScrollState(HQ_PRIVATE_DRAW_KEY);
+      if (state.height !== log.clientHeight || state.extent !== log.scrollHeight || state.top === log.scrollTop) return;
+      state.top = log.scrollTop;
+      state.follow = log.scrollHeight - log.clientHeight - log.scrollTop < 24;
+    },{passive:true});
+    if (typeof ResizeObserver === 'function') new ResizeObserver(function () { hqPrivateLayoutScroll(log); }).observe(log);
+    else window.addEventListener('resize',function () { hqPrivateLayoutScroll(log); },{passive:true});
+  }
   var caller = document.getElementById('hqOfficeSecretaryToggle');
   if (caller) caller.addEventListener('click',hqOfficeToggleSecretary);
   var choice = document.getElementById('hqOfficeSecretaryChoice');

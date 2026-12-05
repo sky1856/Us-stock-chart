@@ -1416,7 +1416,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 <script src="js/hq_quest_ui.js?v=20261205textguard1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261205textguard1"></script>
 <script src="js/hq_items_hall.js?v=20261205unifiedadv1"></script>
-<script src="js/hq_meetroom.js?v=20261205advscale1"></script><script src="js/hq_private_chat.js?v=20261205chatsteady1"></script><script src="js/hq_mail.js?v=20261205textguard1"></script><script src="js/hq_visit_room.js?v=20261205qaname3"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_meet_cast.js?v=1"></script><script src="js/hq_meetroom.js?v=20261205cast1"></script><script src="js/hq_private_chat.js?v=20261205lastscroll1"></script><script src="js/hq_mail.js?v=20261205textguard1"></script><script src="js/hq_visit_room.js?v=20261205qaname3"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">
@@ -1802,7 +1802,8 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 
 <link rel="stylesheet" href="css/hq_meetroom.css?v=20261205plaques1">
 <link rel="stylesheet" href="css/hq_dinner.css?v=1">
-<link rel="stylesheet" href="css/hq_meet_stage_staff.css?v=20261205advscale1">
+<link rel="stylesheet" href="css/hq_meet_stage_staff.css?v=20261205meetheight1">
+<link rel="stylesheet" href="css/hq_meet_cast.css?v=1">
 
 <link rel="stylesheet" href="css/hq_mail.css?v=20261201">
 
@@ -1940,6 +1941,20 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
   body.mode3d .hq-next {min-height:0;margin:0 0 4px;padding:3px 7px;gap:4px}
   body.mode3d .hq-next-go {min-height:30px;padding:3px 7px;font-size:10px}
   body.mode3d .hq-next-copy {gap:0}
+}
+/* Office-only: one floor line, and plates below the shoes. */
+body.office-alt.mode3d:not(.meet-alt) .scene > :is(#officeOwner,#hqOfficeSecretary){
+  bottom:clamp(24px,7%,42px);height:80%;
+}
+body.office-alt.mode3d:not(.meet-alt) #officeOwner > img{
+  position:absolute;left:50%;bottom:0;width:auto;max-width:none;height:100%;transform:translateX(-50%);
+}
+body.office-alt.mode3d:not(.meet-alt) :is(#hqOfficeOwnerPlate,#hqOfficeSecretary .ct-plate){
+  top:calc(100% + 3px);bottom:auto;transform:translateX(-50%);box-sizing:border-box;
+  height:max-content;max-height:20px;white-space:nowrap;overflow:hidden;
+}
+@media(max-width:760px){
+  body.office-alt.mode3d:not(.meet-alt) .scene > :is(#officeOwner,#hqOfficeSecretary){height:74%}
 }
 </style>
 

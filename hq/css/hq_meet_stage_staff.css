@@ -16,3 +16,10 @@ body.meet-alt #meetStage.ms-group > :is(#msOtherNm,#msCompanionNm) i{flex:0 0 au
    aspect ratio and the existing positions; 91% + 17.5%/2 remains inside the frame. */
 body.meet-alt #meetStage.ms-group > :is(#msFigure,#msCompanion)[data-ms-kind="adv"]{
   width:17.5%;max-width:17.5%}
+
+/* Shared height stays within the group stage width; the seats, footline and labels stay put. */
+body.meet-alt #meetStage.ms-group{container-type:inline-size}
+body.meet-alt #meetStage.ms-group > :is(#msLead,#msFigure,#msCompanion){
+  height:min(var(--ms-fig-h),52vw);height:min(var(--ms-fig-h),52cqw)}
+body.meet-alt #meetStage.ms-group > :is(#msFigure,#msCompanion){transform:translateX(-50%)}
+body.meet-alt #meetStage.ms-group > :is(#msLead,#msFigure,#msCompanion) img.ms-fig{max-width:none}

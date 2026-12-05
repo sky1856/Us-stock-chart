@@ -1,0 +1,23 @@
+/* Only the owned 3D meeting stage. Side seats leave the central meeting card/TV clear. */
+#meetStage .ms-cast[hidden],#meetStage .ms-cast [hidden]{display:none!important}
+body.meet-alt #meetStage.ms-cast-on > :is(#msLead,#msLeadNm,#msFigure,#msOtherNm,#msCompanion,#msCompanionNm){display:none!important}
+body.meet-alt #meetStage .ms-cast{position:absolute;z-index:6;left:0;right:0;top:var(--cast-top,52px);bottom:calc(var(--cast-dock,52px) + 4px);pointer-events:none;overflow:hidden;contain:layout paint}
+#meetStage .ms-cast-person{position:absolute;display:grid;grid-template-rows:minmax(0,1fr) 20px;gap:3px;
+  width:14%;left:var(--cast-x);height:calc(100% / var(--cast-rows));bottom:calc(var(--cast-row) * 100% / var(--cast-rows));
+  transform:translateX(-50%);box-sizing:border-box;padding:0 0 3px;min-width:0;overflow:hidden}
+#meetStage .ms-cast-body{min-width:0;min-height:0;display:flex;justify-content:center;align-items:flex-end;overflow:hidden}
+#meetStage .ms-cast-dressed{height:calc(100% * var(--cast-depth));width:auto;max-width:100%;position:relative;display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
+#meetStage .ms-cast-art{display:block;height:100%;width:auto;max-width:100%;object-fit:contain;object-position:center bottom;filter:drop-shadow(0 4px 5px #0008)}
+#meetStage .ms-cast-accessory>.hs-acc{position:absolute}
+#meetStage .ms-cast-empty{display:grid;place-items:center;width:clamp(20px,5vw,42px);aspect-ratio:1;border:1px solid #8b7b637d;border-radius:50%;background:#241d22;color:#fff1d3;font-size:13px}
+#meetStage .ms-cast-tag{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:2px;height:20px;width:100%;padding:0 2px;min-width:0;overflow:hidden;
+  border:1px solid #c9a56d82;border-radius:7px;background:#201a1a;color:#fff4dd;line-height:1;font-size:clamp(8px,1.7vw,11px);white-space:nowrap}
+#meetStage .ms-cast-tag b{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#meetStage .ms-cast-tag i{flex:none;color:#e8ca9f;font-size:.86em;font-style:normal}
+#meetStage .ms-cast-speaking .ms-cast-tag{border-color:#ffe5a1;background:#493826;color:#fff;box-shadow:inset 0 0 0 1px #f6d57b87}
+@media(max-width:390px){#meetStage .ms-cast-tag{font-size:8px}}
+
+#meetStage .ms-cast[data-count="1"] .ms-cast-person{left:24%;width:28%}
+#meetStage .ms-cast[data-count="2"] .ms-cast-person{width:27%}
+#meetStage .ms-cast[data-count="3"] .ms-cast-person[data-kind="owner"]{width:28%}
+#meetStage .ms-cast-dressed>.ms-cast-art[src*="/sec-fit/sec-fit-"]{transform-origin:50% 100%;transform:translateY(var(--sec-fit-bottom,0%)) scale(var(--sec-fit-scale,1))}
