@@ -1060,6 +1060,8 @@
     }
   }
   function paintMeetGuest() {
+    var go = document.querySelector('#meetModal [data-meet-office-shortcut]');
+    if (go) go.hidden = !!MEET_GUEST || !SHOP.company;
     var bar = document.getElementById('mtGuestBar');
     if (bar) bar.hidden = MEET_GUEST === '';
     var sheet = document.querySelector('#meetModal .meet-sheet');
@@ -1713,6 +1715,19 @@
     try { meetLeaveStage(); } catch (e) {}
     try { meetView(window.__HQ_MEET_BACK || 'office'); } catch (e2) {}
   }
+  var MEET_MODAL_OPEN_REVISION = 0;
+  function meetGoOffice(shortcut) {
+    if (!SHOP.company || MEET_GUEST) return;
+    var modal = shortcut.closest('#meetModal');
+    if (modal) {
+      if (!modal.classList.contains('open') || modal.classList.contains('ckq-dinner-active')) return;
+      MEET_MODAL_OPEN_REVISION++;
+      // This is an explicit destination, not Back to a previous modal.
+      if (typeof HQ_ROOM_STACK !== 'undefined') HQ_ROOM_STACK.length = 0;
+      closeRoomEl(modal);
+    }
+    meetView('office');
+  }
   function meetView(which) {
     if (which === 'meet') { meetEnter(); return; }
     meetLeaveStage();
@@ -2063,6 +2078,8 @@
     /* 본사 대회의실(main)에서 내 직원 소집을 누르면 안내만 — 실제 소집은 내 회의실에서 */
     document.addEventListener('click', function (e) {
       if (e.target.closest('#msX')) { e.preventDefault(); meetBackToCompany(); return; }
+      var toOffice = e.target.closest('[data-meet-office-shortcut]');
+      if (toOffice) { e.preventDefault(); meetGoOffice(toOffice); return; }
       var v = e.target.closest('[data-hqview]');
       if (v) { e.preventDefault(); meetView(v.getAttribute('data-hqview')); return; }
       var b = e.target.closest('[data-meetbuy]');
@@ -2170,11 +2187,13 @@
     openRoom = function (k) {
       var r = _openRoomM.apply(null, arguments);
       if (k === 'meet') {
+        var revision = ++MEET_MODAL_OPEN_REVISION;
         try { paintMeetAll(); } catch (e) {}
         /* 🐛 상점 → 내 회의실로 바로 넘어갈 때, 상점을 닫는 순간의 history.back() 이
            popstate 로 회의실 창까지 닫아버리는 문제 — 한 박자 뒤에 확실히 다시 연다. */
         setTimeout(function () {
           try {
+            if (revision !== MEET_MODAL_OPEN_REVISION) return;
             var el = hqRoomEl('meet');
             if (el && !el.classList.contains('open')) { _openRoomM('meet'); paintMeetAll(); }
           } catch (e) {}

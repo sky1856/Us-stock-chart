@@ -879,3 +879,11 @@ button.mt-p[aria-pressed="false"]{opacity:.58;border-style:dashed}
 #mtTalk .mt-talk-entry{flex:0 0 auto;min-width:0}
 #mtTalk .mt-tl.prev{opacity:1}
 #mtTalk:focus-visible{outline:2px solid #94c8e8;outline-offset:2px}
+
+#meetModal .mt-office-go{flex:0 0 auto;min-height:34px;white-space:nowrap}
+#meetModal .mt-office-go[hidden],#meetModal.ckq-dinner-active .mt-office-go{display:none!important}
+@media (max-width:760px){
+  .meet-stage .ms-top{flex-wrap:wrap}
+  .meet-stage .ms-room-actions{flex-wrap:wrap;justify-content:flex-end;max-width:100%}
+  .meet-stage .ms-room-actions .ms-open{min-height:32px}
+}

@@ -472,13 +472,13 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
   <div class="ms-top">
     <span class="ms-grade" id="msGrade">C</span>
     <span class="ms-nm" id="msNm">내 회의실</span>
-    <div class="ms-switch" role="group" aria-label="화면 전환 — 본사 · 내 사무실 · 내 회의실">
+    <div class="ms-switch" role="group" aria-label="화면 전환 — 본사 · 내 회의실">
       <button type="button" data-hqview="main">🏛️ 본사</button>
-      <button type="button" data-hqview="office">🏢 내 사무실</button>
       <button type="button" data-hqview="meet" class="on">🏢 내 회의실</button>
     </div>
     <div class="ms-room-actions">
     <button type="button" class="ms-open" data-room-open="meet">📋 회의 열기</button>
+      <button type="button" class="ms-open ms-office-go" data-meet-office-shortcut>대표실</button>
       <div class="ms-staff-nav" id="msStaffNav" role="group" aria-label="내 회의실 바로가기" hidden>
         <button type="button" class="ms-open" data-room-open="sec" aria-haspopup="dialog" aria-expanded="false">💼 비서실</button>
         <button type="button" class="ms-open" data-room-open="adv" aria-haspopup="dialog" aria-expanded="false">🎯 전략실</button>
@@ -1051,6 +1051,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
       <span class="em" aria-hidden="true">🏢</span>
       <b id="meetTitle">내 회의실</b>
       <em id="meetSub">회사 설립 후 상점에서 구매 · 내가 고용한 팀원만 소집</em>
+      <button type="button" class="vip-back mt-office-go" data-meet-office-shortcut hidden>대표실</button>
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button>
     </div>
     <div class="hq-body" id="ckqDinnerNormal">
@@ -1074,9 +1075,8 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
         <button type="button" data-room-open="shop" data-lock-shop="meeting">🛍️ 상점 · 내 회의실 보기</button>
       </div>
 
-      <div class="mt-switch2" role="group" aria-label="화면 전환 — 본사 · 내 사무실 · 내 회의실">
+      <div class="mt-switch2" role="group" aria-label="화면 전환 — 본사 · 내 회의실">
         <button type="button" data-hqview="main">🏛️ 본사 대회의실</button>
-        <button type="button" data-hqview="office">🏢 내 사무실</button>
         <button type="button" data-hqview="meet" class="on">🏢 내 회의실</button>
       </div>
 
@@ -1423,7 +1423,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 <script src="js/hq_quest_ui.js?v=20261205insflow1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261205textguard1"></script>
 <script src="js/hq_items_hall.js?v=20261205raceoff2"></script>
-<script src="js/hq_meet_cast.js?v=20261205silhouette1"></script><script src="js/hq_meetroom.js?v=20261205talkscroll1"></script><script src="js/hq_private_chat.js?v=20261205nostore1"></script><script src="js/hq_mail.js?v=20261205textguard1"></script><script src="js/hq_visit_room.js?v=20261205lookfix2"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_meet_cast.js?v=20261205silhouette1"></script><script src="js/hq_meetroom.js?v=20261205officego1"></script><script src="js/hq_private_chat.js?v=20261205nostore1"></script><script src="js/hq_mail.js?v=20261205textguard1"></script><script src="js/hq_visit_room.js?v=20261205lookfix2"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">
@@ -1807,7 +1807,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 
 <link rel="stylesheet" href="css/hq_motors.css?v=20261205simple1">
 
-<link rel="stylesheet" href="css/hq_meetroom.css?v=20261205talkscroll1">
+<link rel="stylesheet" href="css/hq_meetroom.css?v=20261205officego1">
 <link rel="stylesheet" href="css/hq_dinner.css?v=20261205pocha1">
 <link rel="stylesheet" href="css/hq_meet_stage_staff.css?v=20261205meetheight1">
 <link rel="stylesheet" href="css/hq_meet_cast.css?v=20261205silhouette1">
