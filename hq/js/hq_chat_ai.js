@@ -271,7 +271,7 @@
     if (!text) { dotBridgeLine('Dot에게 건넬 말도 같이 적어 주세요. 예: 닷님 안녕하세요'); return true; }
     if (text.length > 600) { dotBridgeLine('Dot에게 보내는 내용은 600자 이내로 적어 주세요.'); return true; }
     if (dotBridgeBusy) { dotBridgeLine('앞서 보낸 말의 답을 확인하고 있어요.'); return true; }
-    ckConfirm('아래 내용은 <b>공개 GitHub PR</b>을 거쳐 Dot에게 전달됩니다. 개인정보와 비밀번호는 넣지 마세요.<br><br>'
+    ckConfirm('아래 내용은 <b>비공개 GitHub 기록</b>을 거쳐 Dot에게 전달됩니다. 비밀번호와 인증번호는 넣지 마세요.<br><br>'
       + esc(text).replace(/\n/g, '<br>'), async function () {
       if (dotBridgeBusy) return;
       dotBridgeBusy = true;
@@ -280,7 +280,7 @@
         var session = auth && (await auth.getSession()).data.session;
         if (!session || !session.access_token) { dotBridgeLine('Dot 연결에는 확인된 운영자 로그인 설정이 필요합니다. 아직 게시하지 않았어요.'); return; }
         var jwt = session.access_token;
-        var sent = await dotBridgeCall(jwt, {action:'submit', text:text, public_confirmed:true});
+        var sent = await dotBridgeCall(jwt, {action:'submit', text:text, storage_confirmed:true});
         if (input.value.trim() === String(value).trim()) { input.value = ''; input.style.height = ''; }
         dotBridgeLine('Dot에게 전달했어요. 이 대화창에서 답을 기다리는 중입니다.');
         for (var i = 0; i < 18; i++) {
@@ -291,11 +291,11 @@
         dotBridgeLine('아직 Dot의 답이 오지 않았어요. 요청은 GitHub에 남아 있습니다.');
       } catch (err) {
         var reason = String(err && err.message || '');
-        if (reason === 'unsafe_or_unconfirmed') dotBridgeLine('공개하기 어려운 내용이 있어 전송하지 않았어요. 개인정보나 링크를 빼고 다시 적어 주세요.');
-        else if (reason === 'not_allowed' || reason === 'sign_in' || reason === 'setup_required') dotBridgeLine('Dot 연결이 설정되지 않았거나 이 계정에는 권한이 없습니다. 게시하지 않았어요.');
+        if (reason === 'unsafe_or_unconfirmed') dotBridgeLine('민감한 내용이 감지되어 전송하지 않았어요. 개인정보나 링크를 빼고 다시 적어 주세요.');
+        else if (reason === 'not_allowed' || reason === 'sign_in' || reason === 'setup_required' || reason === 'private_required') dotBridgeLine('Dot 연결이 설정되지 않았거나 이 계정에는 권한이 없습니다. 게시하지 않았어요.');
         else dotBridgeLine('연결 상태를 확인하지 못했어요. 중복을 막기 위해 같은 내용은 바로 다시 보내지 마세요.');
       } finally { dotBridgeBusy = false; }
-    }, {ok:'공개 전송', warn:true});
+    }, {ok:'Dot에게 전송', warn:true});
     return true;
   }
   function send(text) {
