@@ -1344,6 +1344,19 @@
     });
     return added;
   }
+  function hqRefreshSecOutfitViews() {
+    // A modal may cover the current meeting stage without leaving it.
+    // Repaint from the committed wardrobe rather than waiting for a room transition.
+    try {
+      var meeting = document.getElementById('meetModal');
+      if (!MEET_GUEST && SHOP.company && (document.body.classList.contains('meet-alt') ||
+          (meeting && meeting.classList.contains('open'))) &&
+          typeof meetRoom === 'function' && meetRoom() && typeof paintMeetFigure === 'function') {
+        paintMeetFigure();
+      }
+    } catch (e) {}
+    try { if (typeof hqOfficePaint === 'function') hqOfficePaint(); } catch (e) {}
+  }
   function loadSecFitManifest() {
     if (typeof fetch !== 'function') return;
     /* New pre-rendered pairs are registered in the manifest; no per-outfit JS changes. */
@@ -1354,6 +1367,7 @@
         if (FIT && FIT.kind === 'mall') fitRender();
         var host = document.querySelector('[data-sec-room]');
         if (host && host.closest('.open')) paintSecRoom();
+        hqRefreshSecOutfitViews();
       }).catch(function () {}); /* Keep the shipped legacy registry available offline. */
   }
   function secFitSrc(kind, id) {
@@ -1437,7 +1451,7 @@
     var w = document.getElementById('fitWho'), wn = document.getElementById('fitWhoNm');
     var ii = document.getElementById('fitItemImg'), ie = document.getElementById('fitItemEm'), inn = document.getElementById('fitItemNm');
     var title = document.getElementById('fitTitle'), sub = document.getElementById('fitSub');
-    if (title) title.textContent = '✨ 피팅룸';
+    if (title) title.textContent = FIT.kind === 'mall' ? '✨ 피팅룸' : '🪴 소품 미리보기';
     if (sub) sub.textContent = (FIT.kind === 'mall' ? '🛍️ 비서 전용 몰' : (FIT.kind === 'secroom' ? '🪴 비서실 소품' : '🪴 전략실 소품'))
       + ' · ' + (idx + 1) + '/' + list.length;
     if (w) { w.src = who ? who.img : ''; w.alt = who ? who.nm : ''; }
@@ -1560,7 +1574,7 @@
       }
       if (!s) return '<span>👗 비서 고용 후 착용시킬 수 있습니다</span>';
       if (!out.length) return '<span>👗 아직 착용한 아이템이 없습니다 — 아래 몰에서 골라 주세요</span>' + tryChip;
-      out.push('<span>💼 ' + esc(s.nm) + ' 스타일 적용 중</span>');
+      out.push('<span title="실제 착용은 내 사무실과 내 회의실에도 적용됩니다">💼 ' + esc(s.nm) + ' 스타일 적용 중</span>');
       if (tryChip) out.push(tryChip);
     }
     if (k === 'ceo' && !out.length) return '<span>👑 아직 착용한 대표 아이템이 없습니다</span>';
@@ -1621,6 +1635,7 @@
     if (s.wear[slot] === id) { s.wear[slot] = ''; hqToast('👗 ' + it.nm + ' 착용을 해제했습니다', 'warn'); }
     else { s.wear[slot] = id; hqToast('✨ ' + it.nm + ' 착용했습니다 — ' + (it.profit ? '수익 +' + it.profit + '% ' : '') + (it.loyal ? '충성 +' + it.loyal + '%' : ''), 'ok'); }
     shopSave();
+    if (k === 'mall') hqRefreshSecOutfitViews();
     try { paintShop(); } catch (e) {}
     try { paintSecRoom(); } catch (e) {}
     try { paintGarage(); } catch (e) {}

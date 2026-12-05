@@ -1881,7 +1881,7 @@
       + loyalManageHTML('adv', a.id, a.taste)
       + '<div class="quote-b"><button type="button" class="alt" data-ck5zoom="adv:' + a.id + '">🔍 전신 · 상세</button>'
       + '<button type="button" class="alt" data-gift-open="adv:' + esc(a.nm) + ':' + esc(a.taste) + '">🎁 선물</button>'
-      + '<button type="button" class="alt" data-fit-open="advroom:' + (ROOM_ADV[0] ? ROOM_ADV[0].k : '') + '">✨ 미리 입어보기</button>'
+      + '<button type="button" class="alt" data-fit-open="advroom:' + (ROOM_ADV[0] ? ROOM_ADV[0].k : '') + '">🪴 소품 미리보기</button>'
       + '<button type="button" class="ghost" data-adv-fire="' + a.id + '">계약 종료</button>'
       + (list.length >= advHireLimit() ? '<button type="button" class="ghost" disabled>🔒 고문 정원 (' + list.length + '/' + advHireLimit() + ')</button>'
         : '<button type="button" class="ghost" data-room-scroll="advHireIn">＋ 고문 더 영입 (' + list.length + '/' + advHireLimit() + ')</button>')
