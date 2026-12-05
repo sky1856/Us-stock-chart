@@ -58,22 +58,6 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 #companyModal .om-nm .lvg-bar{min-width:0;width:100%}
 #companyModal .om-nm .lvg-x{grid-column:1/-1;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
 </style>
-<style>
-/* Public mobile boardroom: reserve the input row; scroll the dialogue above it. */
-@media(max-width:900px){
-  body.mode3d:not(.office-alt):not(.meet-alt):not(.screen-open):not(.kb-open) .app{
-    height:min(var(--vv-h,var(--app-h,100svh)),var(--ckq-visible-h,100dvh))!important;
-    max-height:var(--ckq-visible-h,100dvh)!important;min-height:0!important
-  }
-  body.mode3d:not(.office-alt):not(.meet-alt):not(.screen-open):not(.kb-open) .room.is3d>.stagewrap{
-    flex:0 1 auto!important;min-height:114px!important
-  }
-  body.mode3d:not(.office-alt):not(.meet-alt):not(.screen-open) .room.is3d>.composer{
-    flex:0 0 auto!important;min-height:0;margin-top:0;z-index:8
-  }
-  body.mode3d.kb-open:not(.office-alt):not(.meet-alt):not(.screen-open) #hqNext{display:none!important}
-}
-</style>
 </head>
 <body>
 
@@ -1779,6 +1763,41 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
   .mbar .mroom > .gmbtn-invest {width:auto;height:auto;min-height:34px;padding:0 9px;text-decoration:none;color:#ffe9be;background:rgba(255,214,138,.13)}
   .mbar .mbar-tools:not(:has(> :not(.gmbtn-me))) {display:none}
 }
+/* Shared mobile room layout: header + expandable stage + history + composer. */
+@media (max-width:900px) {
+  body.mode3d:not(.screen-open):not(.kb-open) .app {
+    height:min(var(--vv-h,var(--app-h,100svh)),var(--ckq-visible-h,100dvh))!important;
+    max-height:var(--ckq-visible-h,100dvh)!important;min-height:0!important
+  }
+  body.mode3d:not(.screen-open):not(.kb-open) .room.is3d > .stagewrap {
+    flex:1 1 0!important;height:auto!important;
+    min-height:clamp(104px,26dvh,160px)!important;max-height:none!important;margin-bottom:0
+  }
+  body.mode3d:not(.screen-open):not(.kb-open) .room.is3d > .composer {
+    flex:0 0 auto!important;min-height:0;order:2!important;margin-top:0;z-index:8
+  }
+  body.mode3d:not(.screen-open):not(.kb-open)[data-ckq-private-chat] .room.is3d > #hqPrivateThread {
+    flex:0 1 clamp(68px,15dvh,104px);min-height:62px;max-height:104px;order:1!important;
+    padding:4px 8px;gap:3px;margin:4px 8px
+  }
+  body.mode3d:not(.screen-open):not(.kb-open) #hqPrivateThread header {font-size:11px}
+  body.mode3d:not(.screen-open):not(.kb-open) #hqPrivateThread header button {min-height:28px;padding:2px 6px}
+  body.mode3d.kb-open:not(.screen-open) #hqNext {display:none!important}
+  /* The public avatars and TV share coordinates with the room image: preserve its aspect ratio. */
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage {
+    margin-top:auto;flex:0 1 auto;min-height:0;max-height:min(42%,clamp(74px,23dvh,162px));
+    overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;pointer-events:auto;padding:4px 8px;gap:4px
+  }
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d .scene-bg {display:block}
+  /* The private office has no seats anchored to the image; cover the full stage without stretching. */
+  body.office-alt.mode3d:not(.screen-open):not(.kb-open) .room.is3d .plane {
+    height:100%!important;aspect-ratio:auto;transform:none
+  }
+  body.office-alt.mode3d:not(.screen-open):not(.kb-open) .room.is3d .roomshot {object-position:38% 66%}
+  body.office-alt.mode3d:not(.screen-open):not(.kb-open) .room.is3d .stage43 {height:100%}
+  body.office-alt.mode3d:not(.screen-open):not(.kb-open) #officeOwner {bottom:5%;height:74%}
+}
+
 /* Compact phone controls without shrinking the message text or changing the desktop. */
 @media (max-width: 600px) {
   body .app .mbar {padding:4px 7px 3px}
@@ -1793,19 +1812,6 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
   }
   .app .mbar .mroom > .gmbtn-invest {color:#ffe9be;border-color:rgba(246,205,122,.42);background:rgba(255,214,138,.13)}
   .app .mbar .mbar-tools:not(:has(> :not(.gmbtn-me))) {display:none}
-  body.mode3d:not(.screen-open):not(.kb-open) .app {
-    height:min(var(--vv-h,var(--app-h,100svh)),var(--ckq-visible-h,100dvh))!important;
-    max-height:var(--ckq-visible-h,100dvh)!important;min-height:0!important;
-  }
-  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage {
-    flex:0 1 auto;min-height:0;max-height:clamp(74px,24dvh,170px);
-    overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;pointer-events:auto;
-    padding:4px 8px;gap:4px;
-  }
-  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d > .stagewrap {
-    flex:1 1 auto!important;max-height:none;
-  }
-  body.meet-alt.mode3d:not(.screen-open):not(.kb-open) .room.is3d > .stagewrap {min-height:0!important}
   body.meet-alt .meet-stage {--ms-sole:15px;--ms-fig-h:min(60%,calc(100% - var(--ms-floor) - var(--ms-sole) - 47px))}
   body.meet-alt .ms-top {top:5px;left:5px;right:5px;gap:4px}
   body.meet-alt .ms-top .ms-open {font-size:9px;min-height:28px;padding:3px 6px;white-space:nowrap}
@@ -1815,12 +1821,6 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
   body.mode3d .hq-next {min-height:0;margin:0 0 4px;padding:3px 7px;gap:4px}
   body.mode3d .hq-next-go {min-height:30px;padding:3px 7px;font-size:10px}
   body.mode3d .hq-next-copy {gap:0}
-  body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d > #hqPrivateThread {
-    flex:0 1 clamp(64px,17dvh,110px);min-height:64px;max-height:110px;
-    padding:4px 7px;gap:3px;margin:4px 7px;
-  }
-  body[data-ckq-private-chat="meeting"] #hqPrivateThread header button {min-height:28px;padding:2px 6px}
-  body[data-ckq-private-chat="meeting"] #hqPrivateThread header {font-size:11px}
 }
 </style>
 
