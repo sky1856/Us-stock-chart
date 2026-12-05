@@ -1212,7 +1212,7 @@
     }
     if (q === 'order') {
       var ord = (st.orders || []);
-      return '✅ <b>지시 수행</b> — ' + (st.up.order ? '100% 수행 모드 ON' : '업그레이드 전(기본 알림만)') + '<br>'
+      return '✅ <b>지시 수행</b> — ' + (st.up.order ? '지시 기록 사용 중' : '업그레이드 전(기본 알림만)') + '<br>'
         + (ord.length ? ord.map(function (o) { return (o.done ? '☑ ' : '☐ ') + esc(o.txt); }).join('<br>') : '등록된 지시가 없습니다 — 입력창에 ‘지시: 내용’으로 적으면 목록에 남습니다.');
     }
     var m = ck4Market();
@@ -1360,7 +1360,7 @@
       /* 👥 2026-12-02 — 비서 교체도 **이 방 안**에서 (상점은 카탈로그만) */
       + '<div class="hq-sec" id="secHireIn">👥 비서 고용 <em>' + (hqSecHireLimit() === 1 && roster.length === 1 ? '정원 1명 · 새로 고용하려면 기존 계약 종료' : '정원 ' + hqSecHireLimit() + '명') + '</em></div>'
       + '<div data-sec-shop-room></div>'
-      + '<div class="hq-sec">🚀 비서 4대 업그레이드 <em>모닝 브리핑 · 위험 알림 · 회의실 요약 참석 · 일정·지시 100% 수행</em></div>'
+      + '<div class="hq-sec">🚀 비서 4대 업그레이드 <em>모닝 브리핑 · 위험 알림 · 회의실 요약 참석 · 지시 기록·체크</em></div>'
       + '<div class="sec-up">' + ups + '</div>';
     if (wornSecPhoto) {
       var secPhoto = host.querySelector('.ct-you img.ct-body');
@@ -1895,7 +1895,7 @@
       + (fur ? '<div class="roomfurn-strip">' + fur + '</div>' : '')
       + '<div class="furn-zone-h">🪴 전략실 인테리어 <em>고문 수익·충성 버프 · 계약 종료 후에도 남습니다</em></div>'
       + '<div data-furn-zone="adv" class="furn-grid"></div>'
-      + '<div class="hq-sec">🧑‍💼 인사 제의 <em>팀원·부서·충성도 분석 → 원클릭 수락</em></div>'
+      + '<div class="hq-sec">🧑‍💼 인사 제의 <em>승진 조건·충성도·영입 정원 확인</em></div>'
       + hrProposalHTML();
     var qs = host.querySelector('[data-adv-qs]');
     if (qs) qs.innerHTML = [['team', '👥 팀 구성·자동배치'], ['risk', '🛡️ 리스크 점검'], ['hire', '🎯 고문 추가 영입 의견'], ['hr', '🧑‍💼 인사 제안']]
@@ -2775,7 +2775,7 @@
     { k: 'brief', em: '🌅', nm: '모닝 브리핑', price: 1500, note: '아침 보고에 오늘의 시장·은행·일정 한 줄을 올립니다' },
     { k: 'risk', em: '🚨', nm: '위험 알림', price: 2000, note: '총순자산 위험·충성도 40% 미만을 접속 즉시 알려 줍니다' },
     { k: 'memo', em: '📝', nm: '회의실 요약 참석', price: 2500, note: '회의록을 요약해 아침 보고에 참석 메모로 남깁니다' },
-    { k: 'order', em: '✅', nm: '일정·지시 100% 수행', price: 3000, note: '지시를 적으면 100% 수행 — 아침 보고에 완료 여부를 체크합니다' }
+    { k: 'order', em: '✅', nm: '지시 기록·체크', price: 3000, note: '비서실에서 ‘지시: 내용’으로 남기고, 완료 여부는 직접 체크합니다' }
   ];
   SEC_SAY = {
     f1: '회장님, 오늘 일정은 제가 정리했습니다. 결정만 해 주세요.', f2: '회장님, 자료 준비해 두었어요. 천천히 보셔도 됩니다.',
