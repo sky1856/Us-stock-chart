@@ -2190,6 +2190,10 @@ try { paintBankSub(); } catch (e) {}
       if (mb) mb.setAttribute('aria-expanded', 'false');
     });
     try { paintMyIdentity(); } catch (e) {}
+    try { paintHqNext(); } catch (e) {}
+    window.addEventListener('storage', function (e) {
+      if (e.key === 'ckq.hq.invest.v1') { try { paintHqNext(); } catch (err) {} }
+    });
     try { paintBsRecent(); } catch (e) {}
   })();
 try { maybeNameBanner(); } catch (e) {}
