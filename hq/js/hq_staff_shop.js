@@ -1544,7 +1544,8 @@
          무대 오른쪽을 고문 수만큼 **균등한 flex 칸**으로 나눠 한 칸에 한 명씩 세운다(칸이 겹치지 않으니 인물도 안 겹친다). */
       return '<button type="button" class="adv-fig' + (i === advSel ? ' on' : '') + '" data-adv-fig="' + i + '"'
         + ' title="' + esc(a.nm + ' · ' + a.role) + '" aria-label="' + esc(a.nm + ' · ' + a.role + ' 선택') + '">'
-        + '<img alt="' + esc(a.nm) + '" src="' + advFull(a.id) + '"></button>';
+        + '<img alt="" src="' + advFull(a.id) + '">'
+        + '<span class="ct-plate adv-nameplate" aria-hidden="true"><b>' + esc(a.nm) + '</b><i>고문</i></span></button>';
     }).join('') + advJoinFigsHTML(list);
     /* 🖼️ 15차 — 이름·등급은 배경 위가 아니라 배경 아래 카드에서 보여 준다(인물끼리 겹치지 않게) */
     var picks = list.map(function (a, i) {
@@ -1554,16 +1555,25 @@
         + '<i>' + esc(a.role) + '</i></button>';
     }).join('');
     var a = list[advSel];
+    var oldLog = host.querySelector('#advLog');
+    var keepChat = oldLog && oldLog.getAttribute('data-adv-log-for') === String(a.id);
+    var oldInput = keepChat ? host.querySelector('#advQIn') : null;
+    var hadFocus = oldInput && document.activeElement === oldInput;
     var rel = hqNum(advState().rel[a.nm]);
     var fur = ROOM_ADV.filter(function (f) { return advRoomHave(f.k); }).map(function (f) { return '<span>' + f.em + ' ' + f.nm + '</span>'; }).join('');
     host.innerHTML =
       /* 🧍🧍 2026-11-30 회장님 지시 "같이 세우자" — 왼쪽 대표(내 캐릭터) · 오른쪽 선택된 전략 고문 */
       '<div class="advroom-bg" style="background-image:url(\'' + ADV_IMG + 'adv-room-bg.webp\')"><div class="adv-stage">'
       + ctMeSlot({ mezoom: 'adv', extra: 'ct-adv-me' })
-      + '<div class="adv-stage-side">' + figs + '</div></div></div>'
+      + '<div class="adv-stage-side" data-dense="' + ((list.length > 3 || advJoinOn()) ? '1' : '0') + '">' + figs + '</div></div></div>'
       + '<div class="adv-pick">' + picks + '</div>'
       + '<div class="secroom-plate"><b>' + esc(a.nm) + ' ' + gradeBadge(advGrade(a)) + '</b><span>' + esc(a.role) + ' · ' + esc(a.field) + ' · ' + esc(a.pers) + '</span>'
       + '<p>고유 버프 ' + esc(advBuffText(a)) + ' · 친분도 ' + Math.round(rel) + '/100 · ❤️ 충성심 ' + advLoyal(a.id) + '% ' + loyalWord(advLoyal(a.id)) + (staffLoyFire(advLoyal(a.id)) ? ' · 🔥 이직 유력' : '') + ' · 취향 ' + esc(a.taste) + '</p></div>'
+      + '<div class="hq-sec">💬 ' + esc(a.nm) + ' 고문과 대화</div>'
+      + '<div class="pb-ask"><input type="text" id="advQIn" maxlength="120" autocomplete="off" placeholder="전략·인사·리스크 무엇이든 자문을 구하세요" aria-label="전략 고문 자문">'
+      + '<button type="button" data-adv-send="1">보내기</button></div>'
+      + '<div class="pb-q" data-adv-qs></div>'
+      + '<div class="pb-log" id="advLog" data-adv-log-for="' + escAttr(a.id) + '"></div>'
       + loyBarHTML(advLoyal(a.id), { label: '❤️ 충성심', note: '선물·격려·성과금으로 관리' })
       + loyalManageHTML('adv', a.id, a.taste)
       + '<div class="quote-b"><button type="button" class="alt" data-ck5zoom="adv:' + a.id + '">🔍 전신 · 상세</button>'
@@ -1581,11 +1591,6 @@
       + (fur ? '<div class="roomfurn-strip">' + fur + '</div>' : '')
       + '<div class="furn-zone-h">🪴 전략실 인테리어 <em>고문 수익·충성 버프 · 계약 종료 후에도 남습니다</em></div>'
       + '<div data-furn-zone="adv" class="furn-grid"></div>'
-      + '<div class="hq-sec">🎯 ' + esc(a.nm) + ' 자문 <em>검색기 실측·웹 자료·내 팀 근거 · 제미나이 실시간</em></div>'
-      + '<div class="pb-log" id="advLog"></div>'
-      + '<div class="pb-q" data-adv-qs></div>'
-      + '<div class="pb-ask"><input type="text" id="advQIn" maxlength="120" autocomplete="off" placeholder="전략·인사·리스크 무엇이든 자문을 구하세요" aria-label="전략 고문 자문">'
-      + '<button type="button" data-adv-send="1">자문</button></div>'
       + '<div class="hq-sec">🧑‍💼 인사 제의 <em>팀원·부서·충성도 분석 → 원클릭 수락</em></div>'
       + hrProposalHTML();
     var qs = host.querySelector('[data-adv-qs]');
@@ -1593,7 +1598,20 @@
       .map(function (q) { return '<button type="button" data-adv-ask="' + q[0] + '">' + q[1] + '</button>'; }).join('');
     try { paintRoomFurn(); } catch (e6) {}          /* 🪴 전략실 소품 구매 카드 */
     try { paintAdvShop(); } catch (e7) {}           /* 👥 방 안 고문 영입 그리드 */
-    paintPbLogInto(host.querySelector('#advLog'), '', '<b>' + esc(a.nm) + ' ' + esc(a.role) + '</b>입니다. ' + esc(advLine(a)));
+    var newLog = host.querySelector('#advLog');
+    if (keepChat && newLog) {
+      /* 대기 중인 답변과 초안은 같은 고문 화면을 다시 그릴 때만 보존한다. */
+      newLog.parentNode.replaceChild(oldLog, newLog);
+      var newInput = host.querySelector('#advQIn');
+      if (oldInput && newInput) {
+        newInput.parentNode.replaceChild(oldInput, newInput);
+        if (hadFocus) {
+          try { oldInput.focus({ preventScroll: true }); } catch (e8) {}
+        }
+      }
+    } else {
+      paintPbLogInto(newLog, '', '<b>' + esc(a.nm) + ' ' + esc(a.role) + '</b>입니다. ' + esc(advLine(a)));
+    }
     var t = document.getElementById('advSub'); if (t) t.textContent = list.length + '명 재임 · ' + a.nm + ' · 정원 ' + advCap() + '명';
     var tt = document.getElementById('advTitle'); if (tt) tt.textContent = '전략실';
   }
@@ -1765,7 +1783,8 @@
     var src = [];
     ck6AskAI({ who: (a ? a.nm + ' · ' + a.role : '전략 고문'), skill: (a ? a.field : '전략'),
               rank: '고문', ctx: ctx, q: label, timeout: 22000, sources: src }).then(function (t) {
-      paintPbLogInto(document.getElementById('advLog') || log, label, (t ? esc(t) : advAnswer(q)) + advSrcHTML(src), false);
+      if (document.getElementById('advLog') !== log) return;
+      paintPbLogInto(log, label, (t ? esc(t) : advAnswer(q)) + advSrcHTML(src), false);
     });
   }
   function advFreeAsk() {
@@ -1812,7 +1831,8 @@
       } catch (e) { done(null); }
     });
     p.then(function (out) {
-      paintPbLogInto(document.getElementById('advLog') || log, q, (out && out.t ? esc(out.t) : advAnswer(q === 'hr' ? 'hr' : 'team')) + advSrcHTML(out && out.s), false);
+      if (document.getElementById('advLog') !== log) return;
+      paintPbLogInto(log, q, (out && out.t ? esc(out.t) : advAnswer(q === 'hr' ? 'hr' : 'team')) + advSrcHTML(out && out.s), false);
     });
   }
 
