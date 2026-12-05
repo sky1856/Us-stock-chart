@@ -68,10 +68,6 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
   body.mode3d:not(.office-alt):not(.meet-alt):not(.screen-open):not(.kb-open) .room.is3d>.stagewrap{
     flex:0 1 auto!important;min-height:114px!important
   }
-  body.mode3d:not(.office-alt):not(.meet-alt):not(.screen-open):not(.kb-open) .room.is3d>#bstage{
-    flex:1 1 150px!important;min-height:0!important;max-height:none!important;
-    overflow-y:auto!important;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;pointer-events:auto
-  }
   body.mode3d:not(.office-alt):not(.meet-alt):not(.screen-open) .room.is3d>.composer{
     flex:0 0 auto!important;min-height:0;margin-top:0;z-index:8
   }
@@ -1346,11 +1342,11 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 <script src="js/hq_talent_visit.js?v=20261205equalrules1"></script>
 <script src="js/hq_guest_lobby.js?v=20261205officestage1"></script>
 <script src="js/hq_stage_screen.js?v=20261205qaname3"></script>
-<script src="js/hq_staff_shop.js?v=20261205equalcap1"></script>
+<script src="js/hq_staff_shop.js?v=20261205compactstaff1"></script>
 <script src="js/hq_quest_ui.js?v=20261205company1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261205equalcap1"></script>
 <script src="js/hq_items_hall.js?v=20261205flows1"></script>
-<script src="js/hq_meetroom.js?v=20261205equalrules1"></script><script src="js/hq_private_chat.js?v=20261205chatsplit1"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261205qaname3"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_meetroom.js?v=20261205compactstaff1"></script><script src="js/hq_private_chat.js?v=20261205chatsplit1"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261205qaname3"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">
@@ -1778,6 +1774,55 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
      · "결제안건 다른방식으로 표시" + "몇건있는지는 알아야지" — 상단 📋 결재 알약(건수 항상 표시)으로 이동.
      ──────────────────────────────────────────────────────────────────────────────── -->
 <link rel="stylesheet" href="css/hq_narrow.css?v=20261205flows1">
+<style>
+@media (min-width:601px) and (max-width:900px) {
+  .mbar .mroom > .gmbtn-invest {width:auto;height:auto;min-height:34px;padding:0 9px;text-decoration:none;color:#ffe9be;background:rgba(255,214,138,.13)}
+  .mbar .mbar-tools:not(:has(> :not(.gmbtn-me))) {display:none}
+}
+/* Compact phone controls without shrinking the message text or changing the desktop. */
+@media (max-width: 600px) {
+  body .app .mbar {padding:4px 7px 3px}
+  .app .mbar-top {gap:4px;row-gap:3px}
+  .app .mroom {gap:3px;margin-top:3px}
+  .app .mroom > .rm, .app .mroom > .theme-dd > .rm {
+    min-height:28px;padding:2px 5px;gap:3px;font-size:10px;white-space:nowrap;
+  }
+  .app .mroom > .rm em, .app .mroom > .theme-dd > .rm em {font-size:10px}
+  .app .mbar .mroom > .gmbtn-invest {
+    min-height:28px!important;width:auto;height:auto;margin:0;padding:0 6px;gap:3px;font-size:10px;text-decoration:none;
+  }
+  .app .mbar .mroom > .gmbtn-invest {color:#ffe9be;border-color:rgba(246,205,122,.42);background:rgba(255,214,138,.13)}
+  .app .mbar .mbar-tools:not(:has(> :not(.gmbtn-me))) {display:none}
+  body.mode3d:not(.screen-open):not(.kb-open) .app {
+    height:min(var(--vv-h,var(--app-h,100svh)),var(--ckq-visible-h,100dvh))!important;
+    max-height:var(--ckq-visible-h,100dvh)!important;min-height:0!important;
+  }
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage {
+    flex:0 1 auto;min-height:0;max-height:clamp(74px,24dvh,170px);
+    overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;pointer-events:auto;
+    padding:4px 8px;gap:4px;
+  }
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d > .stagewrap {
+    flex:1 1 auto!important;max-height:none;
+  }
+  body.meet-alt.mode3d:not(.screen-open):not(.kb-open) .room.is3d > .stagewrap {min-height:0!important}
+  body.meet-alt .meet-stage {--ms-sole:15px;--ms-fig-h:min(60%,calc(100% - var(--ms-floor) - var(--ms-sole) - 47px))}
+  body.meet-alt .ms-top {top:5px;left:5px;right:5px;gap:4px}
+  body.meet-alt .ms-top .ms-open {font-size:9px;min-height:28px;padding:3px 6px;white-space:nowrap}
+  body.meet-alt .ms-room-actions, body.meet-alt .ms-staff-nav {gap:3px}
+  body.meet-alt .ms-top .ms-nm {min-width:0}
+  body.meet-alt .ms-top .ms-grade {padding:3px 6px;white-space:nowrap}
+  body.mode3d .hq-next {min-height:0;margin:0 0 4px;padding:3px 7px;gap:4px}
+  body.mode3d .hq-next-go {min-height:30px;padding:3px 7px;font-size:10px}
+  body.mode3d .hq-next-copy {gap:0}
+  body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d > #hqPrivateThread {
+    flex:0 1 clamp(64px,17dvh,110px);min-height:64px;max-height:110px;
+    padding:4px 7px;gap:3px;margin:4px 7px;
+  }
+  body[data-ckq-private-chat="meeting"] #hqPrivateThread header button {min-height:28px;padding:2px 6px}
+  body[data-ckq-private-chat="meeting"] #hqPrivateThread header {font-size:11px}
+}
+</style>
 
 <style>
 .ckq-alloc{margin:10px 0;padding:10px 12px;border:1px solid rgba(110,181,226,.30);border-radius:11px}

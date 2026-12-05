@@ -930,6 +930,7 @@
     st.loyal = STAFF_LOY0;                       /* ❤️ 12차 — 새 비서는 충성심 75% 에서 출발 */
     st.care = {};
     shopSave();
+    try { if (typeof paintMeetHireSummary === "function") paintMeetHireSummary(); } catch (e) {}
     try { paintShop(); } catch (e) {}
     try { paintSecRoom(); } catch (e) {}
     try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
@@ -942,6 +943,7 @@
       var st = secState(); st.emp = ''; st.up = {}; st.rel = 0; st.gifts = 0;
       st.loyal = 0; st.care = {}; st.badDays = 0; st.lDay = '';
       shopSave();
+      try { if (typeof paintMeetHireSummary === "function") paintMeetHireSummary(); } catch (e) {}
       try { paintSecRoom(); } catch (e) {}
       try { paintShop(); } catch (e) {}
       /* 💼 2026-12-02 — 비서가 없어도 비서실은 **빈 방 + 고용 목록**으로 남는다(닫지 않는다) */
@@ -1421,6 +1423,15 @@
     return ADV_IMG + 'adv-' + id + '-full-transparent.webp';
   }
   function advHireLimit() { return advCap() + spAdvSlots(); }
+  function advQuotaText() {
+    var list = advHired();
+    var legend = list.filter(function (a) { return !!a.sp; }).length;
+    return '일반 ' + (list.length - legend) + '/' + advCap() + ' · 레전드 ' + legend + '/' + spAdvSlots();
+  }
+  function advQuotaLock(a) {
+    if (advHired().length >= advHireLimit()) return '전체 정원 가득';
+    return (a.sp ? '레전드' : '일반') + ' 정원 가득';
+  }
   function advHireSpace(a) {
     var list = advHired();
     if (!a || list.length >= advHireLimit()) return false;
@@ -1434,7 +1445,7 @@
     if (!hqCan('adv')) { hqToast('🎯 회사를 설립한 대표만 전략 고문을 영입할 수 있습니다', 'warn'); return; }
     if (advState().list.indexOf(id) >= 0) { hqToast('🎯 이미 모신 고문입니다', 'warn'); return; }
     if (!advHireSpace(a)) {
-      hqToast((advHired().length >= advHireLimit() ? '🔒 전체 고문 정원 ' + advHireLimit() + '명에 도달했습니다' : '🔒 ' + (a.sp ? '레전드' : '일반') + ' 고문 정원 ' + (a.sp ? spAdvSlots() : advCap()) + '명이 모두 찼습니다'), 'warn');
+      hqToast('🔒 ' + advQuotaLock(a) + ' · ' + advQuotaText(), 'warn');
       return;
     }
     var cost = adminMode() ? 0 : a.price, bal = shopBalance();
@@ -1450,6 +1461,7 @@
     advState().list.push(id);
     advState().loyals[id] = STAFF_LOY0;           /* ❤️ 12차 — 새 고문은 충성심 75% 에서 출발 */
     shopSave();
+    try { if (typeof paintMeetHireSummary === "function") paintMeetHireSummary(); } catch (e) {}
     try { paintShop(); } catch (e) {}
     try { paintAdvRoom(); } catch (e) {}
     try { paintOfficeTeam(); } catch (e) {}
@@ -1477,6 +1489,7 @@
       var o = advState();
       o.list = o.list.filter(function (x) { return x !== id; });
       shopSave();
+      try { if (typeof paintMeetHireSummary === "function") paintMeetHireSummary(); } catch (e) {}
       try { paintAdvRoom(); } catch (e) {}
       try { paintShop(); } catch (e) {}
       /* 🎯 2026-12-02 — 고문이 없어도 전략실은 **빈 방 + 영입 목록**으로 남는다 */
@@ -1940,23 +1953,24 @@
     opt = opt || {};
     var hire = !!opt.hire;
     var o = advState();
-    return (opt.gridOnly ? '' : '<div class="ins-act" style="margin-bottom:6px"><b>🎯 최고경력 전략 고문 ' + ADV.length + '명</b> <em>' + gradeCountText(ADV, advGrade) + ' — B→A→S→SS→US 등급순 · 🔴 US는 오션뷰 스카이 라운지 이상 · 정원 ' + advHired().filter(function (x) { return !x.sp; }).length + '/' + advCap() + '명 · 레전드 ' + spAdvHired().length + '/' + spAdvSlots() + '명</em></div>'
+    return (opt.gridOnly ? '' : '<div class="ins-act" style="margin-bottom:6px"><b>🎯 최고경력 전략 고문 ' + ADV.length + '명</b> <em>' + gradeCountText(ADV, advGrade) + ' — B→A→S→SS→US 등급순 · 🔴 US는 오션뷰 스카이 라운지 이상</em></div>'
       + gradeLegendHTML())
+      + '<div class="hq-sec">고문 정원 <em>' + advQuotaText() + '</em></div>'
       + '<div class="hstaff-grid">' + staffSort(ADV, advGrade).map(function (a) {
         var own = o.list.indexOf(a.id) >= 0;
         var full = !advHireSpace(a);
         var lock = isUSgrade(a) && !usUnlock();   /* US만 잠금 */
         return '<div class="hstaff-c' + (own ? ' own' : '') + (a.sp ? ' sp' : '') + (advGrade(a) === 'S' ? ' gS' : (advGrade(a) === 'A' ? ' gA' : (advGrade(a) === 'US' ? ' gUS' : ''))) + '">'
           + '<div class="hs-top"><span class="hs-ph" data-ck5zoom="adv:' + a.id + '" role="button" tabindex="0" title="' + escAttr(a.nm) + ' 전신 사진 · 등급 · 상세 보기"><img alt="' + esc(a.nm) + '" loading="lazy" src="' + advFace(a.id) + '"></span>'
-          + '<span class="hs-nm"><b>' + esc(a.nm) + ' ' + gradeBadge(advGrade(a)) + '</b><span>' + esc(a.role) + '</span></span></div>'
+          + '<span class="hs-nm"><b>' + esc(a.nm) + ' ' + gradeBadge(advGrade(a)) + '</b><span>' + (a.sp ? '레전드 · ' : '일반 · ') + esc(a.role) + '</span></span></div>'
           + '<i>🎀 ' + esc(a.taste) + '</i><i>' + esc(a.field) + ' · ' + esc(a.pers) + '</i>'
           + '<span class="hs-buff">' + esc(advBuffText(a)) + ' · ' + hqUSD(a.price) + '</span>'
           + (lock ? '<span class="m5-lock">🔒 ' + esc(spUnlockText()) + '</span>' : '')
           + (hire
               ? '<button type="button" data-advhire="' + a.id + '"' + ((own || lock || full || !hqCan('adv')) ? ' disabled' : '')
                 + (!hqCan('adv') ? ' title="🔒 회사 설립 필요"' : '') + '>'
-                + (own ? '재임 중' : (lock ? '해금 필요' : (!hqCan('adv') ? '🔒 설립 필요' : (full ? '🔒 정원 가득' : '영입')))) + '</button>'
-              : '<span class="hstaff-src">' + (own ? '🎯 재임 중' : (full ? '🔒 고문 정원 가득' : '🎯 전략실에서 영입')) + '</span>')
+                + (own ? '재임 중' : (lock ? '해금 필요' : (!hqCan('adv') ? '🔒 설립 필요' : (full ? '🔒 ' + advQuotaLock(a) : '영입')))) + '</button>'
+              : '<span class="hstaff-src">' + (own ? '🎯 재임 중' : (lock ? '🔒 해금 필요' : (!hqCan('adv') ? '🔒 설립 필요' : (full ? '🔒 ' + advQuotaLock(a) : '🎯 전략실에서 영입')))) + '</span>')
           + '</div>';
       }).join('') + '</div>';
   }
@@ -2208,6 +2222,7 @@
     st.emp = sec.id; st.hired = ck4Today(); st.rel = Math.max(st.rel, 30);
     st.loyal = STAFF_LOY0; st.care = {}; st.badDays = 0;   /* 스카우트해 온 비서도 75% 에서 출발 */
     shopSave();
+    try { if (typeof paintMeetHireSummary === "function") paintMeetHireSummary(); } catch (e) {}
     try { paintShop(); } catch (e) {}
     try { paintSecRoom(); } catch (e) {}
     try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}
@@ -2252,6 +2267,7 @@
     advState().list.push(a.id);
     advState().loyals[a.id] = STAFF_LOY0;          /* 스카우트해 온 고문도 75% 에서 출발 */
     shopSave();
+    try { if (typeof paintMeetHireSummary === "function") paintMeetHireSummary(); } catch (e) {}
     try { paintShop(); } catch (e) {}
     try { paintAdvRoom(); } catch (e) {}
     try { if (typeof lbPush === 'function') lbPush(true); } catch (e) {}

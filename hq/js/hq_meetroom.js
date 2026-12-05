@@ -458,6 +458,13 @@
     return '고용 비서 ' + (mySec() ? 1 : 0) + '/1 · 고문 '
       + advHired().length + '/' + advHireLimit();
   }
+  function paintMeetHireSummary() {
+    var ppl = document.getElementById('msPeople');
+    if (ppl) {
+      ppl.textContent = meetHireSummary();
+      ppl.title = '비서와 고문의 현재 고용 인원 / 최대 정원 (고문은 일반과 레전드 합계)';
+    }
+  }
   function paintMeetStage() {
     var st = document.getElementById('meetStage');
     if (!st) return;
@@ -510,11 +517,7 @@
     var hint = document.getElementById('msHint');
     var list = meetInvited();
     var crewN = list.filter(function (m) { return m.kind === 'crew'; }).length;
-    var ppl = document.getElementById('msPeople');
-    if (ppl) {
-      ppl.textContent = meetHireSummary();
-      ppl.title = '비서와 고문의 현재 고용 인원 / 최대 정원 (고문은 일반과 레전드 합계)';
-    }
+    paintMeetHireSummary();
     if (hint) hint.innerHTML = '소집 <b>' + list.length + '/' + meetCap() + '명</b> · 팀원 ' + crewN + ' · 오늘 결론 카드 <b>' + meetCardsLeft() + '/' + room.cards + '</b>';
     paintMeetFigure();
     try { paintMeetLead(); } catch (e) {}
@@ -2220,6 +2223,9 @@ try { paintBankSub(); } catch (e) {}
         moved.push(back);
       }
       if (!moved.length) return;
+      /* Keep the existing investing shortcut on the same compact menu as the room buttons. */
+      var invest = document.querySelector('.mbar .gmbtn-invest');
+      if (invest) { invest.classList.add('rm'); nav.insertBefore(invest, nav.firstChild); }
       moved.forEach(function (b) { b.classList.add('rm-in-more'); panel.appendChild(b); });
       var btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'rm rm-more'; btn.setAttribute('data-mroom-more', '1');
@@ -2258,7 +2264,7 @@ liveBoot();
 
 /* Personnel changes in the room dialogs are reflected on return to the stage. */
 if (typeof MutationObserver === 'function') {
-  ['secModal', 'advModal'].forEach(function (id) {
+  ['shopModal', 'secModal', 'advModal'].forEach(function (id) {
     var modal = document.getElementById(id);
     if (!modal) return;
     new MutationObserver(function () {
