@@ -1006,26 +1006,46 @@
     if (sec) return { nm: sec.nm, role: '💼 전담 비서 · 회의 진행', img: sec.img };
     return { nm: '한시온', role: '🎙️ AI 진행자 · 회의 사회', img: '' };
   }
-  function meetTalkRow(l, cls, prep) {
-    var h = meetHost();
-    var av = h.img
-      ? '<span class="mt-tl-av"><img alt="" src="' + escAttr(h.img) + '"></span>'
-      : '<span class="mt-tl-av">' + esc(String(h.nm).slice(0, 1)) + '</span>';
+  /* A speech row owns its portrait; never reuse the host photo for other speakers. */
+  function meetSpeechMember(l, members) {
+    if (!l || !l.seat || !l.kind) return null;
+    var key = String(l.seat), name = String(l.who || '').trim();
+    return members.find(function (m) {
+      return m.kind === l.kind && String(m.id) === key && String(m.nm || '').trim() === name;
+    }) || null;
+  }
+  function meetTalkRow(l, cls, prep, members) {
+    var m = meetSpeechMember(l, members);
+    var initial = String(l.who || '?').trim().slice(0, 1) || '?';
+    var av = '<span class="mt-tl-av">' + (m && m.img
+      ? '<img alt="" src="' + escAttr(m.img) + '" data-meet-face="' + escAttr(initial) + '">'
+      : esc(initial)) + '</span>';
+    var status = prep ? '💬 발언 준비 중' : cls === 'prev' || MEET_RUN.finished ? '발언 완료' : '● 발언 중';
     return '<div class="mt-tl ' + cls + (prep ? ' prepping' : '') + '">' + av
       + '<div class="mt-tl-b"><div class="nm"><b>' + esc(l.who) + '</b><i>' + esc(l.role || '') + '</i>'
-      + '<span class="live">' + (prep ? '💬 발언 준비 중' : '● 발언 중') + '</span></div>'
+      + '<span class="live">' + status + '</span></div>'
       + '<p>' + esc(l.text) + '</p></div></div>';
+  }
+  function meetRenderTalkInto(host, html) {
+    if (!host) return;
+    host.innerHTML = html;
+    host.querySelectorAll('img[data-meet-face]').forEach(function (img) {
+      function fallback() {
+        if (img.parentNode) img.parentNode.textContent = img.getAttribute('data-meet-face') || '?';
+      }
+      img.addEventListener('error', fallback, {once: true});
+      if (img.complete && !img.naturalWidth) fallback();
+    });
   }
   function meetRenderTalk(prepLine) {
     var shown = MEET_RUN.shown || [];
     var prev = (prepLine ? shown.slice(-1)[0] : shown.slice(-2, -1)[0]);
     var cur = prepLine || shown[shown.length - 1];
-    var html = '';
-    if (prev) html += meetTalkRow(prev, 'prev', false);
-    if (cur) html += meetTalkRow(cur, 'now', !!prepLine);
-    var a = document.getElementById('mtTalk'), b = document.getElementById('msTalk');
-    if (a) a.innerHTML = html;
-    if (b) b.innerHTML = html;
+    var html = '', members = prev || cur ? meetAllMembers() : [];
+    if (prev) html += meetTalkRow(prev, 'prev', false, members);
+    if (cur) html += meetTalkRow(cur, 'now', !!prepLine, members);
+    meetRenderTalkInto(document.getElementById('mtTalk'), html);
+    meetRenderTalkInto(document.getElementById('msTalk'), html);
     var card = document.getElementById('mtNowCard'); if (card) card.hidden = !cur;
     var sc = document.getElementById('msCard'); if (sc) sc.hidden = !cur;
     try { paintMeetFigure(); } catch (e) {}
@@ -1265,7 +1285,7 @@
     else if (/카드|결론|비중/.test(t)) text = '🧾 결론 카드는 ' + (card ? (card.sym + ' ' + card.action + ' · 비중 ' + card.weight + '%') : '아직 정리 중') + '입니다 — 남은 발언이 끝나면 확정해 드립니다.';
     else if (sym && sym.length >= 2) text = '📌 ' + sym + ' 말씀 접수했습니다 — 스캐너 점수와 함께 보고 남은 발언에 반영하겠습니다.';
     else text = '📝 "' + t.slice(0, 40) + '" 메모했습니다 — 남은 발언에 반영해서 정리하겠습니다.';
-    return { who: who, kind: 'sec', text: text };
+    return { who: who, kind: 'sec', seat: sec ? sec.id : '', text: text };
   }
   function meetGuardBlocked(txt) {
     try {
@@ -1292,16 +1312,17 @@
       if (!MEET_RUN.paused || MEET_RUN.ticket !== ticket || meetStopIfRoomChanged(meetRoom())) return;
       var rep = meetReplyFor(t);
       meetAppendLog(rep);
-      meetSay('', rep.who, '비서 · 답변', rep.text, 'sec');
+      meetSay(rep.seat, rep.who, '비서 · 답변', rep.text, 'sec');
       setTimeout(function () {
         if (!MEET_RUN.paused || MEET_RUN.ticket !== ticket || meetStopIfRoomChanged(meetRoom())) return;
         var nx = meetNextLine();
-        var askWho = nx ? nx.who : (meetSecretary() ? meetSecretary().nm : '비서');
+        var followSec = nx ? null : meetSecretary();
+        var askWho = nx ? nx.who : (followSec ? followSec.nm : '비서');
         var ask = (MEET_GUEST ? '게스트님' : '대표님') + ', '
           + (nx ? ('다음은 ' + nx.who + ' 차례입니다. ') : '이제 결론 카드를 정리할 차례입니다. ')
           + '이제 다음 발언 이어가도 될까요?';
         meetAppendLog({ who: askWho, kind: 'sec', text: ask });
-        meetSay(nx ? nx.seat : '', askWho, '진행 확인', ask, nx ? nx.kind : 'sec');
+        meetSay(nx ? nx.seat : (followSec ? followSec.id : ''), askWho, '진행 확인', ask, nx ? nx.kind : 'sec');
         var box = document.getElementById('mtResume');
         var tx = document.getElementById('mtResumeTxt');
         if (tx) tx.textContent = ask;
@@ -1328,6 +1349,7 @@
     if (!card) card = s.card;
     if (!card) return;
     MEET_RUN.busy = false; MEET_RUN.finished = true; MEET_RUN.ticket = null;
+    meetRenderTalk();
     var d = meetToday();
     s.used[d] = meetUsedToday() + 1;
     s.meets = hqNum(s.meets) + 1;
