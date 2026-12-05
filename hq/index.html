@@ -814,7 +814,11 @@
 
       <div class="hq-sec">🏢 내 회사 <em>설립 · 팀원 인사·보상 · 교본 장착</em></div>
       <div class="company-box" data-company-box></div>
-      <div class="myoffice-wrap" data-myoffice hidden><div class="myoffice-h"><b class="myoffice-t">🏢 내 사무실 · 회사 경영</b> <em>팀원 인사 · 보상 · 교본 장착</em><span class="om-co" data-co-name></span><button class="vip-back" type="button" data-room-open="sec" style="margin-left:auto">💼 비서실</button><button class="vip-back" type="button" data-room-open="adv">🎯 전략실</button></div><div data-crew-mgmt></div></div>
+      <div class="myoffice-wrap" data-myoffice hidden><div class="myoffice-h"><b class="myoffice-t">🏢 내 사무실 · 회사 경영</b> <em>팀원 인사 · 보상 · 교본 장착</em><span class="om-co" data-co-name></span><button class="vip-back" type="button" data-room-open="sec" style="margin-left:auto">💼 비서실</button><button class="vip-back" type="button" data-room-open="adv">🎯 전략실</button></div><details data-ckq-alloc class="ckq-alloc"><summary>AI 팀원 투자금 설정</summary>
+<p>대표가 한 번 저장한 비율을 다시 쓸 수 있어요. 기본은 현금 20%, 팀원 균등 배분입니다.</p>
+<form><div data-alloc-rows></div><p role="status" data-alloc-message></p><div class="ckq-alloc-actions">
+<button class="vip-back" type="button" data-alloc-equal>균등 배분</button><button class="vip-back" type="submit">저장</button>
+</div></form><small>다음 시뮬용 준비 설정입니다. 현재 운영 지갑과 순위에는 적용되지 않아요.</small></details><div data-crew-mgmt></div></div>
 
       <div class="hq-sec">⚔️ 내 기록 <em>수익률 배틀 · 실시간 자산 순위</em></div>
       <div class="battle-box" data-battle-box></div>
@@ -1703,5 +1707,133 @@
      ──────────────────────────────────────────────────────────────────────────────── -->
 <link rel="stylesheet" href="css/hq_narrow.css?v=20261205flows1">
 
+<style>
+.ckq-alloc{margin:10px 0;padding:10px 12px;border:1px solid rgba(110,181,226,.30);border-radius:11px}
+.ckq-alloc summary{min-height:44px;line-height:44px;cursor:pointer;font-weight:800}
+.ckq-alloc-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(3.5rem,5rem) 1rem;gap:8px;align-items:center;min-height:44px}
+.ckq-alloc-row input{box-sizing:border-box;width:100%;min-height:44px;font-size:16px;color:inherit;background:rgba(0,0,0,.18);border:1px solid rgba(110,181,226,.55);border-radius:8px;text-align:right;padding:0 8px}
+.ckq-alloc-row span{overflow-wrap:anywhere}.ckq-alloc-actions{display:flex;gap:8px;flex-wrap:wrap}.ckq-alloc-actions button{min-height:44px}
+.ckq-alloc small{display:block;margin-top:8px;line-height:1.5}
+</style><script>
+(function(){
+'use strict';
+const MAX=10000;
+  const idsFor=xs=>Array.from(new Set((Array.isArray(xs)?xs:[]).map(String).filter(x=>/^[a-zA-Z0-9_-]{1,96}$/.test(x)))).slice(0,100);
+  function percentToBps(s){
+    const x=String(s).trim().replace(',','.');
+    if(!/^(?:\d{1,3})(?:\.\d{1,2})?$/.test(x))return null;
+    const value=Math.round(Number(x)*100);
+    return value>=0&&value<=MAX?value:null;
+  }
+  function makePlan(mode,raw,team){
+    const ids=idsFor(team), entries=Object.create(null);
+    if(mode==='equal'){
+      const base=ids.length?Math.floor(8000/ids.length):0, extra=ids.length?8000-base*ids.length:0;
+      ids.forEach((id,i)=>entries[id]=base+(i<extra?1:0));
+      return {mode:'equal',entries,reserve:ids.length?2000:MAX};
+    }
+    let used=0;
+    for(const id of ids){
+      const p = raw&&Object.hasOwn(raw,id)?Number(raw[id]):0;
+      if(!Number.isSafeInteger(p)||p<0||p>MAX)throw Error('invalid_weight');
+      entries[id]=p;used+=p;
+    }
+    if(used>MAX)throw Error('over_cap');
+    return {mode:'custom',entries,reserve:MAX-used};
+  }
+  function resolve(totalCents, mode, raw, team){
+    if(!Number.isSafeInteger(totalCents)||totalCents<0||totalCents>100000000000)throw Error('invalid_total');
+    const plan=makePlan(mode,raw,team);
+    let used=0;
+    const teamCents=Object.entries(plan.entries).map(([id,bps])=>{
+      const cents=Math.floor(totalCents*bps/MAX);used+=cents;return {id,bps,cents};
+    });
+    return {teamCents,cashCents:totalCents-used};
+  }
+
+  const detail=document.querySelector('[data-ckq-alloc]');
+  if(!detail)return;
+  const rows=detail.querySelector('[data-alloc-rows]');
+  const status=detail.querySelector('[data-alloc-message]');
+  const form=detail.querySelector('form');
+  const save=form.querySelector('button[type="submit"]');
+  const key=()=>{
+    if(typeof SHOP==='undefined'||!SHOP||!SHOP.company||typeof walletKeyOf!=='function'||typeof curSlot!=='function')return '';
+    return 'ckq.crewalloc.v1.'+walletKeyOf(curSlot());
+  };
+  function roster(){
+    try{return crewPeople().filter(p=>p && idsFor([p.id]).length).slice(0,100).map(p=>({id:String(p.id),name:personName(p)}));}
+    catch(_){return [];}
+  }
+  function saved(k,team){
+    try{
+      const data=JSON.parse(localStorage.getItem(k)||'null');
+      if(data&&data.mode==='custom')return makePlan('custom',data.entries,team);
+    }catch(_){}
+    return makePlan('equal',null,team);
+  }
+  const fmt=v=>String(v/100);
+  let currentMode='equal', activeKey='', controls=[], sig='';
+  function row(p,bps){
+    const label=document.createElement('label');label.className='ckq-alloc-row';
+    const title=document.createElement('span');title.textContent=p.name||'AI 팀원';
+    const input=document.createElement('input');input.type='text';input.inputMode='decimal';
+    input.autocomplete='off';input.maxLength=6;input.value=fmt(bps);input.setAttribute('aria-label',title.textContent+' 투자금 비율(%)');
+    const percent=document.createElement('span');percent.textContent='%';label.append(title,input,percent);
+    rows.append(label);controls.push({id:p.id,input});
+  }
+  function readInputs(){
+    const current=Object.create(null);
+    for(const ctl of controls){
+      const bps=percentToBps(ctl.input.value);
+      if(bps===null)throw Error('invalid_weight');
+      current[ctl.id]=bps;
+    }
+    return makePlan(currentMode,current,controls.map(c=>c.id));
+  }
+  function updateMessage(prefix){
+    try{
+      const plan=readInputs();
+      const assigned=MAX-plan.reserve;
+      status.textContent=(prefix?prefix+' · ':'')+'팀원 '+fmt(assigned)+'% · 현금 '+fmt(plan.reserve)+'%';
+      save.disabled=!activeKey||!controls.length;
+    }catch(e){
+      status.textContent=e.message==='over_cap'?'비율 합계가 100%를 넘어요. 다른 팀원 몫을 줄여 주세요.':'비율을 0%부터 100%까지 숫자로 입력해 주세요.';
+      save.disabled=true;
+    }
+  }
+  function paint(override){
+    activeKey=key();const team=roster();
+    sig=activeKey+'|'+team.map(x=>x.id).join(',');
+    rows.replaceChildren();controls=[];
+    if(!activeKey||!team.length){save.disabled=true;status.textContent=!activeKey?'회사를 세운 뒤 설정할 수 있어요.':'AI 팀원을 채용하면 투자금을 배분할 수 있어요.';return;}
+    const plan=override||saved(activeKey,team.map(x=>x.id));
+    currentMode=plan.mode;for(const p of team)row(p,plan.entries[p.id]);
+    updateMessage();
+  }
+  form.addEventListener('input',function(){currentMode='custom';updateMessage();});
+  detail.addEventListener('toggle',function(){if(detail.open)paint();});
+  detail.querySelector('[data-alloc-equal]').addEventListener('click',function(){
+    paint(makePlan('equal',null,roster().map(p=>p.id)));updateMessage('균등 배분 미리보기');
+  });
+  form.addEventListener('submit',function(e){
+    e.preventDefault();
+    const team=roster(), now=key(), current=now+'|'+team.map(x=>x.id).join(',');
+    if(!now||current!==sig){paint();status.textContent='팀원 목록이 바뀌었어요. 확인한 뒤 다시 저장해 주세요.';return;}
+    try{
+      const p=readInputs();
+      const raw=JSON.stringify({mode:p.mode,entries:p.entries});
+      localStorage.setItem(now,raw);
+      if(localStorage.getItem(now)!==raw)throw Error('storage');
+      updateMessage('이 브라우저에 저장됨');
+    }catch(e){if(e.message==='invalid_weight'||e.message==='over_cap')updateMessage();else status.textContent='이 브라우저에 저장하지 못했어요.';}
+  });
+  window.ckqCrewAllocation=Object.freeze({snapshot:totalCents=>{
+    const k=key();if(!k)throw Error('requires_company');
+    const team=roster().map(p=>p.id), p=saved(k,team);
+    return resolve(totalCents,p.mode,p.entries,team);
+  }});
+})();
+</script>
 </body>
 </html>
