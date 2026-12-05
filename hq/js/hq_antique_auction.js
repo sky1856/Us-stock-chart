@@ -1,0 +1,135 @@
+(function(){
+ 'use strict';
+ const api='https://ysetufmhcimqtpwvewmw.supabase.co', key='sb_publishable_eQ0nKLJQIjJ2ZKNukvex3A_uMWUDADA';
+ const select=s=>document.querySelector(s);
+ const status=select('[data-auction-status]'), form=select('[data-bid-form]'), dialog=select('[data-bid-dialog]');
+ const confirm=select('[data-confirm-bid]'), input=select('#bidInput'), time=select('[data-time]');
+ if(!form){
+   const tile=select('[data-antique-teaser]'), shop=select('#shopModal');
+   if(!tile||!shop)return;
+   const clock=tile.querySelector('[data-antique-clock]');
+   const cabinet=select('[data-antique-cabinet]'), company=select('#companyModal');
+   if(cabinet&&company){
+     const block=cabinet.querySelector('[data-cabinet-state]'), button=cabinet.querySelector('[data-cabinet-toggle]'), image=cabinet.querySelector('img');
+     let item=null, cabinetBusy=false;
+     const redraw=async()=>{
+       if(cabinetBusy||!company.classList.contains('open'))return;
+       cabinetBusy=true;
+       try{
+         const token=await session();if(!token){item=null;return;}
+         const rows=await call('ckq_game_own_antique',{},token), found=Array.isArray(rows)&&rows[0];
+         item=found&&typeof found.lot_id==='string'&&found.collectible==='founders-watch-001'?found:null;
+       }catch(_){item=null;}finally{
+         button.hidden=!item;image.hidden=!item?.exhibited;
+         block.textContent=item?.exhibited?'황금 회중시계 001 전시 중 · 매력 +8':item?'회중시계 001 보관 중':'아직 전시품이 없습니다.';
+         button.textContent=item?.exhibited?'보관함으로 옮기기':'유리관에 전시하기';
+         cabinetBusy=false;
+       }
+     };
+     button.addEventListener('click',async()=>{
+       if(!item||cabinetBusy)return;
+       cabinetBusy=true;button.disabled=true;
+       try{
+         const token=await session();if(!token)throw Error('no_session');
+         if(await call('ckq_game_exhibit_antique',{p_lot:item.lot_id,p_exhibit:!item.exhibited},token)!==true)throw Error('not_saved');
+       }catch(_){block.textContent='전시 상태를 변경하지 못했어요.';return;}
+       finally{cabinetBusy=false;button.disabled=false;}
+       redraw();
+     });
+     new MutationObserver(redraw).observe(company,{attributes:true,attributeFilter:['class']});
+     redraw();
+   }
+
+   let latest=0, requestInFlight=false, target=0;
+   const update=()=>{
+     const secs=Math.max(0,Math.ceil((target-Date.now())/1000));
+     if(target&&secs)clock.textContent='마감까지 '+Math.floor(secs/3600)+'시간 '+('0'+Math.floor(secs%3600/60)).slice(-2)+'분';
+     else if(target)clock.textContent='마감 확인 중';
+   };
+   const fetchTeaser=async()=>{
+     if(!shop.classList.contains('open')||requestInFlight||Date.now()-latest<50000)return;
+     requestInFlight=true;latest=Date.now();
+     try{
+       const rows=await call('ckq_game_read_antique',{}), x=Array.isArray(rows)&&rows[0];
+       if(!x)return;
+       if(x.status==='open'&&Number.isFinite(Date.parse(x.closes_at))&&Number.isFinite(Date.parse(x.server_now))){
+         target=Date.now()+Date.parse(x.closes_at)-Date.parse(x.server_now);update();
+       }else{target=0;clock.textContent=x.status==='scheduled'?'입찰 시작 전':x.status==='unsold'?'유찰':x.status==='awarded'?'낙찰 완료':'마감 확인 중';}
+     }catch(_){}finally{requestInFlight=false;}
+   };
+   new MutationObserver(()=>{fetchTeaser();}).observe(shop,{attributes:true,attributeFilter:['class']});
+   setInterval(()=>{if(shop.classList.contains('open')){update();fetchTeaser();}},15000);
+   return;
+ }
+ const labels={scheduled:'시작 전',open:'입찰 중',settlement_pending:'낙찰 확인 중',awarded:'낙찰 완료',unsold:'유찰'};
+ const safe=/^[a-f0-9-]{36}$/i;
+ const money=x=>new Intl.NumberFormat('ko-KR',{style:'currency',currency:'USD',maximumFractionDigits:2}).format(x/100);
+ let lot=null, offer=null, pending=null, offset=0, busy=false;
+ async function call(fn, body, token){
+   const r=await fetch(api+'/rest/v1/rpc/'+fn,{method:'POST',cache:'no-store',credentials:'omit',
+     headers:{apikey:key,'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},
+     signal:AbortSignal.timeout(10000),body:JSON.stringify(body)});
+   if(!r.ok){let code='';try{code=(await r.json()).message||'';}catch(_){}throw Error(code||'unavailable');}
+   return r.json();
+ }
+ async function session(){
+   // Set by trusted game-session integration only; never use a local nickname or public key to bid.
+   if(typeof window.ckqGameAuctionSession!=='function')return null;
+   try{const s=await window.ckqGameAuctionSession();return typeof s==='string'&&/^[\w-]+\.[\w-]+\.[\w-]+$/.test(s)?s:null;}catch(_){return null;}
+ }
+ function tick(){
+   if(!lot||!['scheduled','open'].includes(lot.status)){time.textContent='—';return;}
+   const until=Date.parse(lot.status==='scheduled'?lot.starts_at:lot.closes_at);
+   let secs=Math.max(0,Math.ceil((until-Date.now()-offset)/1000));
+   time.textContent=secs?Math.floor(secs/3600)+'시간 '+('0'+Math.floor(secs%3600/60)).slice(-2)+'분 '+('0'+secs%60).slice(-2)+'초':'시간 종료';
+   if(!secs)form.hidden=true;
+ }
+ async function refresh(){
+   if(busy)return;
+   busy=true;
+   try{
+     const rows=await call('ckq_game_read_antique',{});
+     const r=Array.isArray(rows)&&rows[0];
+     if(!r||r.collectible!=='founders-watch-001'||!safe.test(r.lot_id)||!Object.hasOwn(labels,r.status)||
+       !Number.isSafeInteger(r.min_game_cents)||r.min_game_cents<=0||!Number.isFinite(Date.parse(r.server_now)))throw Error('unavailable');
+     lot=r;offset=Date.parse(r.server_now)-Date.now();
+     select('[data-state]').textContent=labels[r.status];
+     select('[data-high]').textContent=Number.isSafeInteger(r.top_game_cents)?money(r.top_game_cents):'첫 입찰 전';
+     select('[data-min]').textContent=money(r.min_game_cents);
+     input.min=String(r.min_game_cents/100); if(!input.value)input.value=input.min;
+     form.hidden=r.status!=='open'||!(await session());
+     status.textContent=r.status==='open'&&form.hidden?'게임 지갑 연결이 완료된 참가자만 입찰할 수 있어요.':'';
+     tick();
+   }catch(_){
+     form.hidden=true;lot=null;tick();
+     select('[data-state]').textContent='입찰 준비 중';status.textContent='첫 경매는 아직 열리지 않았어요. 미리보기만 할 수 있습니다.';
+   }finally{busy=false;}
+ }
+ form.addEventListener('submit',function(e){
+   e.preventDefault();
+   if(!lot||lot.status!=='open'||!form.reportValidity())return;
+   const amount=Math.round(Number(input.value)*100);
+   if(!Number.isSafeInteger(amount)||amount<lot.min_game_cents||amount>1000000000000)return;
+   offer={lot:lot.lot_id,amount};
+   if(!pending||pending.lot!==offer.lot||pending.amount!==offer.amount)pending={...offer,id:crypto.randomUUID()};
+   select('[data-confirm-text]').textContent=money(amount)+'의 게임머니로 입찰하시겠어요? 최고가가 바뀌면 입찰금이 돌아옵니다.';
+   dialog.showModal();
+ });
+ select('[data-cancel-bid]').addEventListener('click',()=>dialog.close());
+ confirm.addEventListener('click',async function(){
+   if(!offer||!pending||confirm.disabled)return;
+   confirm.disabled=true;
+   const token=await session();
+   if(!token){confirm.disabled=false;dialog.close();status.textContent='게임 지갑을 연결한 뒤 다시 확인해 주세요.';return;}
+   try{
+     await call('ckq_game_place_antique_bid',{p_lot:offer.lot,p_request:pending.id,p_amount:offer.amount},token);
+     dialog.close();pending=null;offer=null;input.value='';await refresh();status.textContent='입찰이 등록됐어요.';
+   }catch(err){
+     dialog.close();await refresh();
+     status.textContent=err.message==='insufficient_game_cash'?'입찰에 필요한 게임머니가 부족해요.':
+       err.message==='below_minimum'||err.message==='auction_closed'?'경매 상태가 바뀌었어요. 금액과 시간을 다시 확인해 주세요.':
+       '입찰이 등록됐는지 확인하지 못했어요. 같은 금액으로 다시 확인해 주세요.';
+   }finally{confirm.disabled=false;}
+ });
+ refresh();setInterval(tick,1000);setInterval(refresh,15000);
+})();
