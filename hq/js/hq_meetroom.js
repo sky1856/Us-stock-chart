@@ -111,6 +111,7 @@
     if (adminMode()) return r.cap;
     return Math.max(0, Math.min(crewCap(), r.cap));
   }
+  var MEET_DAILY_CARDS = 3;
   function meetUsedToday() {
     var s = meetState(), d = meetToday();
     return hqNum(s.used && s.used[d]);
@@ -508,10 +509,6 @@
     var nEl = document.getElementById('msNm');
     if (nEl) nEl.textContent = room.nm;
     var hint = document.getElementById('msHint');
-    if (hint) {
-      hint.innerHTML = '소집 <b>' + meetCap() + '명</b> · 오늘 결론 카드 <b>' + meetCardsLeft() + '/' + room.cards + '</b>'
-        + ' · 내 팀원·비서·고문만 · 하루 유효 카드는 1장';
-    }
     var list = meetInvited();
     var crewN = list.filter(function (m) { return m.kind === 'crew'; }).length;
     var ppl = document.getElementById('msPeople');
@@ -786,14 +783,14 @@
     }).join('');
     try { host.scrollTop = host.scrollHeight; } catch (e) {}
   }
-  function paintMeetCard() {
-    var s = meetState(), c = s.card, host = document.getElementById('mtCardHost');
-    if (!host) return;
-    if (!c) { host.innerHTML = ''; paintMeetWatch(); return; }
+  function meetCardHTML(c, interactive) {
     var badge = c.action === '축소' ? 'trim' : (c.action === '청산' ? 'exit' : (c.action === '보유' ? 'hold' : ''));
     var icon = c.action === '매수' ? '🟢' : (c.action === '추가' ? '➕' : (c.action === '축소' ? '🔻' : (c.action === '청산' ? '⛔' : '✋')));
-    var canApply = MEET_GUEST === '' && s.applied !== c.id;
-    var html = '<div class="mcc" data-mcc="' + escAttr(c.id) + '">'
+    var applied = interactive && meetState().applied === c.id;
+    var canApply = interactive && MEET_GUEST === '' && !applied;
+    var reasons = Array.isArray(c.reasons) ? c.reasons : [];
+    var roster = Array.isArray(c.roster) ? c.roster : [];
+    return '<div class="mcc"' + (interactive ? ' data-mcc="' + escAttr(c.id) + '"' : '') + '>'
       + '<div class="mcc-h"><span class="mcc-badge ' + badge + '">' + icon + ' ' + esc(c.action) + '</span>'
       + '<b class="mcc-sym">' + esc(c.sym) + '</b><span class="mcc-nm">' + esc(c.nm) + '</span>'
       + '<span class="mcc-conf"><span class="g"><i style="width:' + c.conf + '%"></i></span><em>확신 ' + c.conf + '%</em></span></div>'
@@ -803,24 +800,28 @@
       + '<span><i>손절</i><b>' + hqUSD(c.stop) + '</b></span>'
       + '<span><i>목표</i><b>' + hqUSD(c.target) + '</b></span>'
       + '</div>'
-      + '<ol class="mcc-why">' + c.reasons.map(function (r, i) {
+      + '<ol class="mcc-why">' + reasons.map(function (r, i) {
         var src = i === 0 ? '시장' : (i === 1 ? '스캐너' : '보유');
         return '<li>' + esc(r) + '<em>· ' + src + '</em></li>';
       }).join('') + '</ol>'
       + '<div class="mcc-dis"><b>🎯 반대 의견 (교차검증 ' + c.cross + '회)</b><br>' + esc(c.dissent) + '</div>'
-      + '<div class="mcc-foot">참석 <b>' + (c.roster.length ? c.roster.map(function (x) { return esc(x); }).join(' · ') : '—') + '</b>'
+      + '<div class="mcc-foot">참석 <b>' + (roster.length ? roster.map(function (x) { return esc(x); }).join(' · ') : '—') + '</b>'
       + ' · 근거 ' + c.srcs + '건 · ' + c.day + (c.note ? ' · ' + esc(c.note) : '') + '</div>'
       + '<div class="mcc-note">' + (c.src === 'ai'
         ? '🤖 hq-ai AI 회의(Gemini)가 실제 시세·지표로 검증해 확정한 카드입니다 · 이 기기에만 저장'
         : '🧩 hq-ai 연결이 지연되어 로컬 규칙 엔진으로 확정했습니다 — 다시 상정하면 AI 회의 카드로 갱신됩니다') + '</div>'
-      + '<div class="mcc-acts">'
+      + (interactive ? '<div class="mcc-acts">'
       + '<button type="button" data-mcwatch="1"' + (MEET_GUEST ? ' disabled' : '') + '>📌 워치리스트</button>'
       + '<button type="button" class="pri" data-mcapply="1"' + (canApply ? '' : ' disabled') + '>'
-      + (s.applied === c.id ? '✅ 적용됨' : '✅ 결론 적용') + '</button>'
+      + (applied ? '✅ 적용됨' : '✅ 결론 적용') + '</button>'
       + '<button type="button" data-mcagain="1"' + (MEET_GUEST || meetCardsLeft() <= 0 ? ' disabled' : '') + '>🔁 재상정</button>'
       + '<button type="button" data-mcsave="1"' + (MEET_GUEST ? ' disabled' : '') + '>🗄️ 회의록 저장</button>'
-      + '</div></div>';
-    host.innerHTML = html;
+      + '</div>' : '') + '</div>';
+  }
+  function paintMeetCard() {
+    var c = meetState().card, host = document.getElementById('mtCardHost');
+    if (!host) return;
+    host.innerHTML = c ? meetCardHTML(c, true) : '';
     paintMeetWatch();
   }
   function paintMeetWatch() {
@@ -850,7 +851,47 @@
     });
     host.innerHTML = html;
   }
+  var MEET_ARCHIVE_KEEP = 90;
+  function meetArchiveCards(s, added) {
+    var found = Object.create(null), cards = [];
+    var collected = (added ? [added] : []).concat(
+      Array.isArray(s.cardArchive) ? s.cardArchive : [],
+      (s.minutes || []).map(function (m) {
+        return m && m.card && { id: m.cid || m.card.id, day: m.day, time: m.time, card: m.card };
+      }));
+    collected.forEach(function (entry, index) {
+      if (!entry || !entry.card || typeof entry.card !== 'object' || !entry.id) return;
+      var id = String(entry.id);
+      if (found[id]) return;
+      found[id] = true;
+      cards.push({ id: id, day: entry.day || entry.card.day || '', time: entry.time || '', card: entry.card, index: index });
+    });
+    return cards.sort(function (x, y) {
+      return (String(y.day) + ' ' + y.time).localeCompare(String(x.day) + ' ' + x.time) || x.index - y.index;
+    }).slice(0, MEET_ARCHIVE_KEEP).map(function (x) { delete x.index; return x; });
+  }
+  function paintMeetCardArchive() {
+    var box = document.getElementById('mtCardArchive'), host = document.getElementById('mtCardArchiveList');
+    if (!box || !host) return;
+    box.hidden = MEET_GUEST !== '';
+    if (box.hidden) { host.textContent = ''; return; }
+    var rows = meetArchiveCards(meetState());
+    var openIds = Array.prototype.map.call(host.querySelectorAll('details[data-meet-archive-item][open]'), function (el) {
+      return el.getAttribute('data-meet-archive-item');
+    });
+    var n = document.getElementById('mtCardArchiveCount');
+    if (n) n.textContent = rows.length + '장';
+    if (!rows.length) { host.innerHTML = '<div class="mt-empty">회의를 마치면 결론 카드가 자동으로 보관됩니다.</div>'; return; }
+    host.innerHTML = rows.map(function (m) {
+      var c = m.card;
+      return '<details class="mt-min" data-meet-archive-item="' + escAttr(m.id) + '"' + (openIds.indexOf(m.id) >= 0 ? ' open' : '')
+        + '><summary style="cursor:pointer;padding:8px 0;overflow-wrap:anywhere"><b>' + esc(m.day) + '</b>'
+        + (m.time ? ' ' + esc(m.time) : '') + ' · ' + esc(c.sym || '—') + ' · ' + esc(c.action || '—') + '</summary>'
+        + meetCardHTML(c, false) + '</details>';
+    }).join('');
+  }
   function paintMeetMinutes() {
+    paintMeetCardArchive();
     var host = document.getElementById('mtMins');
     if (!host) return;
     var s = meetState();
@@ -1360,7 +1401,7 @@
     var got = meetTrophyCheck();
     paintMeetAll();
     var prog = document.getElementById('mtProg'), pt = document.getElementById('mtProgTxt');
-    if (pt) pt.textContent = '회의 완료 — 결론 카드 1장';
+    if (pt) pt.textContent = '회의 완료 · 오늘 결론 카드 ' + Math.min(room.cards, meetUsedToday()) + '/' + room.cards + '장 발행';
     if (prog) prog.hidden = false;
     paintMeetAgenda();
     hqToast('🧾 결론 카드가 나왔습니다 — ' + card.action + ' ' + card.sym + ' · 확신 ' + card.conf + '%'
@@ -1371,9 +1412,10 @@
     if (!c) return;
     var exists = s.minutes.some(function (m) { return m.cid === c.id; });
     if (exists) { if (!silent) hqToast('🗄️ 이미 저장된 회의록입니다', 'ok'); return; }
-    var d = new Date();
+    var d = new Date(), cardTime = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    s.cardArchive = meetArchiveCards(s, { id: c.id, day: c.day, time: cardTime, card: c });
     s.minutes.unshift({
-      cid: c.id, day: c.day, time: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'),
+      cid: c.id, day: c.day, time: cardTime,
       topic: c.title, sym: c.sym, action: c.action, lines: c.brief, acts: c.acts, roster: c.roster, card: c
     });
     s.minutes = s.minutes.slice(0, 30);
@@ -2069,19 +2111,19 @@
 /* ── 이 구간의 실행문 — hq_boot.js 가 원본 순서대로 실행한다 ──────────────── */
 (window.__HQ_BOOT = window.__HQ_BOOT || []).push(function () {
   MEET_ROOMS = [
-    { k: 'C', em: '🪑', nm: '문현 소호 회의실', price: 2500, cap: 3, guest: 1, profit: 0, def: 0, loyal: 3, cards: 1,
+    { k: 'C', em: '🪑', nm: '문현 소호 회의실', price: 2500, cap: 3, guest: 1, profit: 0, def: 0, loyal: 3, cards: MEET_DAILY_CARDS,
       asset: 'meet-c', off: 'garage', loc: '부산 문현동 소호 오피스', need: 0, needNm: '🏚️ 낡은 스타트업 단칸방',
       feat: '4인 월넛 원형 테이블 · 앰버 펜던트 · 부산 야경', src: 3, cross: 1 },
-    { k: 'B', em: '🏢', nm: 'BIFC 오피스 회의실', price: 6000, cap: 5, guest: 2, profit: 0.8, def: 0, loyal: 6, cards: 2,
+    { k: 'B', em: '🏢', nm: 'BIFC 오피스 회의실', price: 6000, cap: 5, guest: 2, profit: 0.8, def: 0, loyal: 6, cards: MEET_DAILY_CARDS,
       asset: 'meet-b', off: 'wall', loc: '부산 문현동 금융단지(BIFC)', need: 1, needNm: '📈 월가 트레이딩 플로어',
       feat: '8인 다크오크 테이블 · 유리 파티션 · BIFC 야경', src: 5, cross: 1 },
-    { k: 'A', em: '🌇', nm: '센텀 스카이 보드룸', price: 12000, cap: 8, guest: 4, profit: 1.5, def: 2, loyal: 10, cards: 3,
+    { k: 'A', em: '🌇', nm: '센텀 스카이 보드룸', price: 12000, cap: 8, guest: 4, profit: 1.5, def: 2, loyal: 10, cards: MEET_DAILY_CARDS,
       asset: 'meet-a', off: 'sky', loc: '부산 센텀시티 스카이타워', need: 2, needNm: '🌇 오션뷰 스카이 라운지',
       feat: '12인 대리석 타원 테이블 · 광안대교 오션뷰 · 선형 펜던트', src: 8, cross: 2 },
-    { k: 'S', em: '🏛️', nm: 'LCT 오션 이사회실', price: 26000, cap: 12, guest: 6, profit: 2.5, def: 4, loyal: 14, cards: 4,
+    { k: 'S', em: '🏛️', nm: 'LCT 오션 이사회실', price: 26000, cap: 12, guest: 6, profit: 2.5, def: 4, loyal: 14, cards: MEET_DAILY_CARDS,
       asset: 'meet-s', off: 'cyber', loc: '부산 해운대 LCT 65F', need: 3, needNm: '⚡ 사이버 퀀트 커맨드',
       feat: '14인 다크 마블 테이블 · 황동 샹들리에 · 파노라마 오션뷰', src: 10, cross: 3 },
-    { k: 'SS', em: '💎', nm: '광안리 오션 펜트하우스 이사회실', price: 50000, cap: 14, guest: 8, profit: 3.2, def: 5, loyal: 18, cards: 5,
+    { k: 'SS', em: '💎', nm: '광안리 오션 펜트하우스 이사회실', price: 50000, cap: 14, guest: 8, profit: 3.2, def: 5, loyal: 18, cards: MEET_DAILY_CARDS,
       asset: 'meet-ss', off: 'salon', loc: '부산 광안리 오션 펜트하우스', need: 4, needNm: '🏛️ 프라이빗 스위스 살롱',
       feat: '16인 다크 마블 테이블 · 크리스털 샹들리에 · 광안대교 파노라마', src: 12, cross: 4 }
   ];
