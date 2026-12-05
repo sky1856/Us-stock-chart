@@ -9,3 +9,8 @@ Items, bids and display use only closed game-money and inventory. No real money,
 Install/deploy into a test project with the game equity funding ledger migration first. Production release requires the game-owned wallet and authenticated session adapter, authoritative scouting settlement, first-lot approval and a live close/award worker. Until then the auction page is preview only and the bid form stays hidden when a verified game session is unavailable.
 
 Run `node tools/game-auction/test-auction.mjs` with Node 22+ and `@electric-sql/pglite`.
+
+## Linked beginner store
+One free reveal per game account per Seoul day. Same charm formula for humans and verified NPCs: rare chance 5% + 0.2 percentage points per charm (cap 100 charm, 25% rare). The store never draws limited auction lot 001. The price is locked upon reveal; confirmation is required and there is no charge for revealing. If a store collectible is displayed, any previously displayed auction award remains owned but is removed from the cabinet.
+
+Not live: trusted charm snapshots (excluding the cabinet) and authenticated game-wallet wiring are needed. Run `node tools/game-auction/test-store.mjs` for the store SQL fixture.

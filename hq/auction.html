@@ -20,10 +20,13 @@ form[hidden]{display:none}form{display:grid;gap:8px}input{background:#0c1524;col
 details{margin-top:16px;color:#d5c8b1}summary{min-height:44px;padding-top:10px;cursor:pointer}
 dialog{max-width:min(30rem,92vw);border:1px solid #a17a3e;border-radius:14px;background:#131d30;color:#f7e6c8;padding:18px}
 dialog::backdrop{background:#0009}dialog .row{display:flex;gap:8px;flex-wrap:wrap}dialog button{padding:0 12px}
+.store-nav{margin-left:12px;color:#ffe2a0}.store{margin-top:22px;padding:18px;border:1px solid #836437;border-radius:15px;background:#131d2f}
+.store-item{display:grid;grid-template-columns:40px 1fr;gap:8px;align-items:center;padding:10px;background:#202d45;border-radius:10px}
+.store-item[hidden],.store button[hidden]{display:none}.store-item span{font-size:24px}.store-item p{margin:2px 0;color:#e9dbc4}.store-item .bid{grid-column:1/-1}
 @media(max-width:650px){.lot{grid-template-columns:1fr}.lot img{aspect-ratio:1/1;height:auto}.info{padding:15px}}
 </style></head>
 <body><main>
-<nav><a href="./index.html">← 가상사옥으로</a></nav>
+<nav><a href="./index.html">← 가상사옥으로</a> <a class="store-nav" href="#antique-store">골동품 가게 ↓</a></nav>
 <span class="eyebrow">ChoKo QUANT · 오늘의 경매</span>
 <h1>골동품 경매장</h1>
 <article class="lot" aria-labelledby="lotTitle">
@@ -40,7 +43,21 @@ dialog::backdrop{background:#0009}dialog .row{display:flex;gap:8px;flex-wrap:wra
     <p class="status" role="status" data-auction-status></p>
     <details><summary>경매 규칙</summary>24시간 동안 게임머니로 입찰합니다. 마감 2분 안에 새 최고가가 나오면 2분씩, 최초 마감에서 최대 10분까지 연장됩니다. 최고가가 바뀌면 이전 입찰금은 바로 돌아옵니다.</details>
   </section>
-</article></main>
+</article>
+<section id="antique-store" class="store" aria-labelledby="storeTitle">
+  <span class="eyebrow">경매장 옆 골동품 가게</span><h2 id="storeTitle">오늘의 비밀 진열품</h2>
+  <p class="detail">하루에 한 번 무료로 공개합니다. 물건과 가격을 본 뒤 원하면 게임머니로 구매하세요.</p>
+  <p data-store-odds class="detail"></p>
+  <details><summary>매력과 발견 확률 안내</summary><p><b>매력 0: 5% · 매력 50: 15% · 매력 100: 25%</b></p></details>
+  <p data-store-status class="status" role="status"></p>
+  <button class="bid" type="button" data-store-reveal hidden>오늘의 물건 무료 공개</button>
+  <article class="store-item" data-store-item hidden>
+    <span data-store-icon aria-hidden="true"></span>
+    <div><b data-store-title></b><p data-store-effect></p></div>
+    <button type="button" class="bid" data-store-buy>구매 금액 확인</button>
+  </article>
+</section></main>
 <dialog data-bid-dialog><p data-confirm-text></p><div class="row"><button type="button" data-confirm-bid>이 금액으로 입찰</button><button type="button" data-cancel-bid>취소</button></div></dialog>
-<script src="./js/hq_antique_auction.js?v=stage1"></script>
+<dialog data-store-dialog><p data-store-confirm-text></p><div class="row"><button type="button" data-store-confirm>게임머니로 구매</button><button type="button" data-store-cancel>취소</button></div></dialog>
+<script src="./js/hq_antique_auction.js?v=stage2"></script>
 </body></html>

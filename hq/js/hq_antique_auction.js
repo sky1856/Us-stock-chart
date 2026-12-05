@@ -11,27 +11,45 @@
    const cabinet=select('[data-antique-cabinet]'), company=select('#companyModal');
    if(cabinet&&company){
      const block=cabinet.querySelector('[data-cabinet-state]'), button=cabinet.querySelector('[data-cabinet-toggle]'), image=cabinet.querySelector('img');
-     let item=null, cabinetBusy=false;
+     const picker=cabinet.querySelector('[data-cabinet-picked]'), gem=cabinet.querySelector('[data-cabinet-glyph]');
+     let item=null, inventory=[], chosen='', cabinetBusy=false;
+     const identify=x=>x.kind==='watch'?x.lot_id:x.key;
+     function paint(){
+       const displayed=inventory.find(x=>x.exhibited);
+       item=inventory.find(x=>identify(x)===chosen)||displayed||inventory[0]||null;
+       if(item)chosen=identify(item);
+       button.hidden=!item;image.hidden=displayed?.kind!=='watch';
+       if(gem)gem.textContent=displayed?.kind==='store'?({'old-postcard':'📜','brass-compass':'🧭','silver-inkwell':'✨'})[displayed.key]||'◇':'◇';
+       block.textContent=displayed ? displayed.title+' 전시 중 · 매력 +'+displayed.charm :
+         item?'소장품 보관 중 · 전시품을 선택하세요.':'아직 전시품이 없습니다.';
+       button.textContent=item?.exhibited?'보관함으로 옮기기':'유리관에 전시하기';
+       if(picker){
+         picker.hidden=inventory.length<2;
+         picker.replaceChildren(...inventory.map(x=>{const o=document.createElement('option');o.value=identify(x);o.textContent=x.title;return o;}));
+         picker.value=chosen;
+       }
+     }
      const redraw=async()=>{
        if(cabinetBusy||!company.classList.contains('open'))return;
        cabinetBusy=true;
        try{
-         const token=await session();if(!token){item=null;return;}
-         const rows=await call('ckq_game_own_antique',{},token), found=Array.isArray(rows)&&rows[0];
-         item=found&&typeof found.lot_id==='string'&&found.collectible==='founders-watch-001'?found:null;
-       }catch(_){item=null;}finally{
-         button.hidden=!item;image.hidden=!item?.exhibited;
-         block.textContent=item?.exhibited?'황금 회중시계 001 전시 중 · 매력 +8':item?'회중시계 001 보관 중':'아직 전시품이 없습니다.';
-         button.textContent=item?.exhibited?'보관함으로 옮기기':'유리관에 전시하기';
-         cabinetBusy=false;
-       }
+         const token=await session();if(!token){inventory=[];return;}
+         const out=await Promise.allSettled([call('ckq_game_own_antique',{},token),call('ckq_game_own_store_antique',{},token)]);
+         const arr=n=>out[n]?.status==='fulfilled'&&Array.isArray(out[n].value)?out[n].value:[];
+         inventory=arr(0).filter(i=>i?.collectible==='founders-watch-001'&&typeof i.lot_id==='string')
+           .map(i=>({...i,kind:'watch',title:'황금 회중시계 001',charm:8}))
+           .concat(arr(1).filter(i=>i&&typeof i.key==='string'&&typeof i.title==='string'&&Number.isSafeInteger(i.charm)).map(i=>({...i,kind:'store'})));
+       }catch(_){inventory=[];}finally{paint();cabinetBusy=false;}
      };
+     if(picker)picker.addEventListener('change',()=>{chosen=picker.value;paint();});
      button.addEventListener('click',async()=>{
        if(!item||cabinetBusy)return;
        cabinetBusy=true;button.disabled=true;
        try{
          const token=await session();if(!token)throw Error('no_session');
-         if(await call('ckq_game_exhibit_antique',{p_lot:item.lot_id,p_exhibit:!item.exhibited},token)!==true)throw Error('not_saved');
+         const action=item.kind==='watch'?'ckq_game_exhibit_antique':'ckq_game_exhibit_store_antique';
+         const payload=item.kind==='watch'?{p_lot:item.lot_id,p_exhibit:!item.exhibited}:{p_key:item.key,p_show:!item.exhibited};
+         if(await call(action,payload,token)!==true)throw Error('not_saved');
        }catch(_){block.textContent='전시 상태를 변경하지 못했어요.';return;}
        finally{cabinetBusy=false;button.disabled=false;}
        redraw();
@@ -131,5 +149,54 @@
        '입찰이 등록됐는지 확인하지 못했어요. 같은 금액으로 다시 확인해 주세요.';
    }finally{confirm.disabled=false;}
  });
+ const storeStatus=select('[data-store-status]'), reveal=select('[data-store-reveal]'), itemCard=select('[data-store-item]');
+ const storeDialog=select('[data-store-dialog]'), buyConfirm=select('[data-store-confirm]');
+ const icons={'old-postcard':'📜','brass-compass':'🧭','silver-inkwell':'✨'};
+ const rarity={common:'일반',uncommon:'고급',rare:'희귀'};
+ let dailyItem=null, purchase=null, storeBusy=false;
+ async function updateStore(makeReveal){
+   if(storeBusy||!storeStatus)return;
+   storeBusy=true;reveal.disabled=true;
+   try{
+     const token=await session();
+     if(!token){storeStatus.textContent='게임 지갑을 연결한 뒤 이용할 수 있어요.';return;}
+     const value=await call('ckq_game_antique_store',{p_reveal:!!makeReveal},token);
+     if(!value||!Number.isInteger(value.rare_bps)||!Number.isInteger(value.charm))throw Error('unavailable');
+     select('[data-store-odds]').textContent='매력 '+value.charm+' · 오늘 희귀품 확률 '+(value.rare_bps/100).toFixed(1)+'%';
+     dailyItem=value.offer||null;
+     reveal.hidden=!!dailyItem;itemCard.hidden=!dailyItem;
+     storeStatus.textContent='';
+     if(!dailyItem)return;
+     if(!Object.hasOwn(icons,dailyItem.key)||!safe.test(dailyItem.id)||!Number.isSafeInteger(dailyItem.game_cents))throw Error('unavailable');
+     select('[data-store-icon]').textContent=icons[dailyItem.key];
+     select('[data-store-title]').textContent=dailyItem.title+' · '+(rarity[dailyItem.rarity]||'');
+     select('[data-store-effect]').textContent='전시 매력 +'+dailyItem.charm+' · '+money(dailyItem.game_cents)+' 게임머니';
+     const b=select('[data-store-buy]');b.disabled=!!dailyItem.owned;b.textContent=dailyItem.owned?'보유 중':'구매 금액 확인';
+   }catch(err){
+     reveal.hidden=true;itemCard.hidden=true;
+     storeStatus.textContent=err.message==='charm_not_verified'?'게임의 매력 점수를 아직 확인할 수 없어요.':'오늘 가게를 불러오지 못했어요.';
+   }finally{storeBusy=false;reveal.disabled=false;}
+ }
+ if(reveal){
+   reveal.addEventListener('click',()=>updateStore(true));
+   select('[data-store-buy]').addEventListener('click',()=>{
+     if(!dailyItem||dailyItem.owned)return;
+     purchase={id:dailyItem.id,price:dailyItem.game_cents};
+     select('[data-store-confirm-text]').textContent=dailyItem.title+'을(를) '+money(purchase.price)+' 게임머니에 구매하시겠어요?';
+     storeDialog.showModal();
+   });
+   select('[data-store-cancel]').addEventListener('click',()=>storeDialog.close());
+   buyConfirm.addEventListener('click',async()=>{
+     if(!purchase||buyConfirm.disabled)return;
+     buyConfirm.disabled=true;
+     try{
+       const token=await session();if(!token)throw Error('no_session');
+       await call('ckq_game_buy_store_antique',{p_offer:purchase.id,p_price:purchase.price},token);
+       storeDialog.close();purchase=null;await updateStore(false);storeStatus.textContent='구매한 전시품을 내 회사 유리관에 전시할 수 있어요.';
+     }catch(e){storeDialog.close();storeStatus.textContent=e.message==='insufficient_game_cash'?'게임머니가 부족해요.':'구매 상태를 확인하지 못했어요.';}
+     finally{buyConfirm.disabled=false;}
+   });
+   updateStore(false);
+ }
  refresh();setInterval(tick,1000);setInterval(refresh,15000);
 })();
