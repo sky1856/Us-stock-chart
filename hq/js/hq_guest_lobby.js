@@ -606,7 +606,7 @@
       if (wrap) wrap.style.height = '';
       var wrapW = ((wrap && wrap.getBoundingClientRect().width) || r.width || window.innerWidth);
       w = wrapW; h = Math.round(w / A);
-      zeroPlaneTop();
+      planeEl.style.removeProperty('--poff');
     } else {
       var wrap2 = document.getElementById('stagewrap');
       if (wrap2) wrap2.style.height = '';
@@ -649,7 +649,9 @@
     var TAGLBL;
 
   function render3D() {
-    if (mode !== '3d' || !seatEls.choko) return;
+    if (mode !== '3d') return;
+    try { paintMyOfficeAvatar(); } catch (e) {}
+    if (!seatEls.choko) return;
     ensureTailLayer();
     if (tailSvg) tailSvg.innerHTML = '';
     var tails = [];
@@ -909,6 +911,16 @@
   /* 바깥 영역 클릭·ESC 로도 확실하게 닫는다(PC·모바일 공통) */
   
   
+
+  function paintMyOfficeAvatar() {
+    var box = document.getElementById('officeOwner');
+    if (!box) return;
+    var mine = typeof SHOP !== 'undefined' && SHOP && SHOP.office && SHOP.office !== 'default';
+    var src = mine ? (ASSETS[fullBodyKey(meFitLook())] || '') : '';
+    box.hidden = !src;
+    var img = box.querySelector('img');
+    if (img && src && img.getAttribute('src') !== src) img.src = src;
+  }
 
   /* ── 모드 전환 ────────────────────────────────────────────────────── */
   function setMode(m, silent) {

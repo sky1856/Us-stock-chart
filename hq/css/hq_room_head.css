@@ -419,6 +419,10 @@
   /* 4:3 회의실 스테이지 — 사진 아래로 테이블 앞면이 자연스럽게 이어지는 어두운 띠 */
   .room.is3d .scene{background:linear-gradient(180deg,#050b16 0%,#04080f 60%,#03060c 100%)}
   .room.is3d .scene-bg{display:none}
+  /* Pin the phone stage without the desktop perspective/compositing layer. */
+  .room.is3d .stage3d{transform:none;transform-style:flat;transition:none}
+  .room.is3d .plane{top:0;left:0;width:100%;height:var(--ph,auto);aspect-ratio:1672 / 941;
+    transform:translateY(var(--roomdy,0px));transform-style:flat}
   .stage43{display:none}
   /* 4:3 스테이지(100vw × 75vw) — 사진 아래 25%는 테이블 앞면으로 이어지는 어두운 띠 */
   .room.is3d .stage43{display:block; position:absolute; left:0; right:0; top:0; height:75vw; z-index:1; pointer-events:none;
@@ -766,8 +770,7 @@ body.office-alt .hq-return.hq-meet{display:inline-flex; top:92px; z-index:10}
   .bs-live .bl-row u{text-decoration:none; flex:0 0 auto; font-variant-numeric:tabular-nums; font-weight:800; color:#9FE7C0}
   /* ▾ 접기 / ▸ 펼치기 — 접으면 1위 1줄 요약만 남는다 (2026-11-29 회장님 지시) */
   .bs-live .bl-h .bl-tgl{margin-left:auto; font:inherit; font-size:9px; font-weight:800; color:#BFD6EC; cursor:pointer;
-    padding:2px 8px; border-radius:999px; border:1px solid rgba(146,190,255,.38); background:rgba(12,30,48,.72);
-    letter-spacing:-.01em; line-height:1.5}
+    padding:2px 8px; border-radius:999px; border:1px solid rgba(146,190,255,.38); background:rgba(12,30,48,.72);    letter-spacing:-.01em; line-height:1.5}
   .bs-live .bl-h .bl-tgl:hover{color:#EAF4FF; border-color:rgba(146,190,255,.65)}
   .bs-live .bl-body{display:block}
   .bs-live .bl-sum{display:flex; align-items:center; gap:6px; font-size:10.5px; line-height:1.5; min-width:0}
@@ -958,3 +961,8 @@ body.office-alt .hq-return.hq-meet{display:inline-flex; top:92px; z-index:10}
 @media (max-width:900px){ .wall-chip{display:none} }
 
 
+
+/* The office owner is independent of the shared boardroom seating. */
+#officeOwner{display:none;position:absolute;z-index:5;bottom:5%;left:29%;width:clamp(64px,21%,220px);height:80%;pointer-events:none}
+body.mode3d.office-alt:not(.meet-alt) #officeOwner:not([hidden]){display:block}
+#officeOwner img{display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom}

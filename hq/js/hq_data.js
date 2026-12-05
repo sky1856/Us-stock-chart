@@ -116,11 +116,20 @@
     if (of && of !== 'default') src = ASSETS['office-' + of] || ASSETS.room || '';
     /* 2026-11-29 회장님 지시 — 모바일도 원래 중앙 대리석 벽 로고(ROOM)를 그대로 쓴다.
        왼쪽 창문 로고(ROOM_M)는 노을에 묻혀 흐려지므로 쓰지 않는다. */
-    else src = roomThemeSrc() || '';
-    if (!src) return;
+    else src = roomThemeSrc() || ASSETS.room || '';
+    var fallback = ASSETS.room || '';
     Array.prototype.forEach.call(document.querySelectorAll('.roomshot, .scene-bg'), function (img) {
-      if (img.getAttribute('src') !== src) img.setAttribute('src', src);
+      img.onerror = function () {
+        if (fallback && img.getAttribute('src') !== fallback) img.src = fallback;
+      };
+      if (src && img.getAttribute('src') !== src && img.getAttribute('data-office-requested-src') !== src) {
+        img.setAttribute('data-office-requested-src', src);
+        img.setAttribute('src', src);
+      } else if (src && img.getAttribute('src') === src) {
+        img.setAttribute('data-office-requested-src', src);
+      }
     });
+    try { paintMyOfficeAvatar(); } catch (e) {}
     try { document.documentElement.setAttribute('data-roombg', m ? 'mobile' : 'desktop'); } catch (e) {}
   }
   
