@@ -1202,7 +1202,7 @@ window.addEventListener('resize', function () {
     { k: 'cha8', g: '스페셜', em: '💫', nm: '매력 80', note: '초코퀀트의 얼굴', need: 80, get: function () { return ck6ChaMax(); } },
     { k: 'office', g: '자산', em: '🏛️', nm: '스위스 살롱 사무실', note: '최고 등급 사무실', need: 1, get: function () { return String(SHOP.office || '') === 'salon' ? 1 : 0; } },
     { k: 'crew10', g: '자산', em: '👥', nm: 'AI 팀원 10명', note: '조직 확장', need: 10, get: function () { return crewPeople().length; } },
-    { k: 'rank1', g: '수익', em: '🥇', nm: '실시간 순위 1위', note: '총순자산 1위', need: 1, get: function () { var r = (LB.rows || [])[0]; return (r && String(r.name) === lbName()) ? 1 : 0; } }
+    { k: 'rank1', g: '수익', em: '🥇', nm: '실시간 순위 1위', note: '총순자산 1위', need: 1, get: function () { var r = lbCompetitionRows()[0]; return (r && String(r.name) === lbName()) ? 1 : 0; } }
   ];
 document.addEventListener('click', function (e) {
     var t = e.target;

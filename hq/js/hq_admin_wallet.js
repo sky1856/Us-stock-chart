@@ -702,6 +702,11 @@
      이 행이 없으면 순위표를 비운 직후 lbMergeStaff 가 AI 시드 6명을 다시 채워
      '등록된 참가자 전체'에 수석 고문·초코가 그대로 남는다(회장님 제보 IMG_3361).
      행 이름은 RACE_ROW('__race__') 이고 lbNormalizeRows 가 목록에서 숨긴다. */
+  function raceMarkRow(note) {
+    return { name: RACE_ROW, balance: 0, pnl: 0, outfits_count: 0, staff_count: 0,
+      company: '', office: 'default', look: '', furniture: '', crew_names: '', crew_stats: {},
+      deposit: 0, loan: 0, invest_val: 0, note: String(note || RACE_MARK), updated_at: new Date().toISOString() };
+  }
   function lgRaceMarkPost(note) {
     if (typeof SB_URL === 'undefined' || typeof fetch !== 'function') return Promise.resolve(false);
     return fetch(SB_URL + '/rest/v1/' + LB_TABLE + '?on_conflict=name', {
@@ -903,6 +908,9 @@
     if (typeof SB_URL === 'undefined' || typeof SB_KEY === 'undefined') return;
     if (LB.busy) return;
     LB.busy = true;
+    var revision = LB.raceRefresh || 0;
+    var marker = raceReadMark().then(function (row) { return { known: true, row: row }; })
+      .catch(function () { return { known: false }; });
     try {
       fetch(SB_URL + '/rest/v1/' + LB_TABLE +
         '?select=name,balance,pnl,outfits_count,staff_count,company,office,look,furniture,crew_names,note,crew_stats,deposit,loan,invest_val,updated_at&order=balance.desc&limit=100', {
@@ -915,10 +923,16 @@
           headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }
         }).then(function (r2) { return r2.ok ? r2.json() : null; });
       })
-        .then(function (rows) {
+        .then(function (rows) { return marker.then(function (result) { return [rows, result]; }); })
+        .then(function (snapshot) {
           LB.busy = false;
+          if (revision !== (LB.raceRefresh || 0)) { lbLoad(); return; }
+          var rows = snapshot[0], mark = snapshot[1];
+          if (mark.known) LB.racePaused = raceRanksPaused(mark.row && mark.row.note);
           if (Array.isArray(rows)) {
-            lbSetRows(lbMergeStaff(lbNormalizeRows(rows)));
+            var normalized = lbNormalizeRows(rows);
+            if (mark.known && mark.row) LB.raceMark = true;
+            lbSetRows(lbMergeStaff(normalized));
             LB.at = Date.now();
             try { resolveGuestName(); } catch (e) {}
             lbPaint();
@@ -933,7 +947,7 @@
   }
   function lbPaint() {
     var me = lbName();
-    var rows = (LB.rows || []).slice(0, 12);
+    var rows = lbCompetitionRows().slice(0, 12);
     var list = rows.map(function (r, i) {
       var mine = String(r.name) === me;
       return '<li' + (mine ? ' class="me"' : '') + '><b>' + (i + 1) + '</b>'
@@ -943,7 +957,7 @@
         + '<span class="lb-o">' + hqNum(r.outfits_count) + '벌</span></li>';
     }).join('');
     if (!list) {
-      list = '<li class="empty">' + (LB.fails ? '순위 서버에 연결하지 못했습니다' : '아직 기록이 없습니다 — 지갑을 열면 순위에 올라갑니다') + '</li>';
+      list = '<li class="empty">' + (LB.fails ? '순위 서버에 연결하지 못했습니다' : rankEmptyText()) + '</li>';
     }
     Array.prototype.forEach.call(document.querySelectorAll('[data-lb]'), function (el) { el.innerHTML = list; });
     var tick = rows.length ? rows.map(function (r, i) {
