@@ -50,6 +50,13 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
   body.kb-open[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{min-height:94px;max-height:128px;flex-basis:122px}
 }
 </style>
+<style>
+/* Give team experience totals their own line so they never collide with staff action buttons. */
+#companyModal .om-nm .lvg{display:grid;grid-template-columns:minmax(0,max-content) minmax(18px,1fr);column-gap:7px;row-gap:3px;align-items:center;width:100%;min-width:0}
+#companyModal .om-nm .lvg-t{min-width:0;white-space:normal;overflow-wrap:anywhere}
+#companyModal .om-nm .lvg-bar{min-width:0;width:100%}
+#companyModal .om-nm .lvg-x{grid-column:1/-1;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
+</style>
 </head>
 <body>
 
@@ -854,17 +861,26 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
         </div>
       </div>
 
-      <div class="hq-sec">🏢 내 회사 <em>설립 · 팀원 인사·보상 · 교본 장착</em></div>
+      <div class="hq-sec">⚔️ 내 기록 <em>수익률 배틀 · 실시간 자산 순위</em></div>
+      <div class="battle-box" data-battle-box></div>
+      <div class="lb-box"><div class="lb-h">🏆 실시간 자산 순위 <em>총순자산 = 현금+예금−대출+자산가치</em></div><ol class="lb-list" data-lb><li class="empty">순위를 불러오는 중…</li></ol></div>
+    </div>
+  </div>
+</div>
+
+<!-- 내 회사: 기존 게스트룸 경영 패널을 같은 기능 그대로 이동. -->
+<div class="hqm" id="companyModal" aria-hidden="true">
+  <div class="hqsheet" role="dialog" aria-modal="true" aria-labelledby="companyTitle" tabindex="-1">
+    <div class="hq-h"><span class="em" aria-hidden="true">🏢</span><b id="companyTitle">내 회사</b>
+      <em>사무실 · 팀원 인사 · 보상</em>
+      <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button></div>
+    <div class="hq-body">
       <div class="company-box" data-company-box></div>
       <div class="myoffice-wrap" data-myoffice hidden><div class="myoffice-h"><b class="myoffice-t">🏢 내 사무실 · 회사 경영</b> <em>팀원 인사 · 보상 · 교본 장착</em><span class="om-co" data-co-name></span><button class="vip-back" type="button" data-room-open="sec" style="margin-left:auto">💼 비서실</button><button class="vip-back" type="button" data-room-open="adv">🎯 전략실</button></div><details data-ckq-alloc class="ckq-alloc"><summary>AI 팀원 투자금 설정</summary>
 <p>대표가 한 번 저장한 비율을 다시 쓸 수 있어요. 기본은 현금 20%, 팀원 균등 배분입니다.</p>
 <form><div data-alloc-rows></div><p role="status" data-alloc-message></p><div class="ckq-alloc-actions">
 <button class="vip-back" type="button" data-alloc-equal>균등 배분</button><button class="vip-back" type="submit">저장</button>
 </div></form><small>다음 시뮬용 준비 설정입니다. 현재 운영 지갑과 순위에는 적용되지 않아요.</small></details><div data-crew-mgmt></div></div>
-
-      <div class="hq-sec">⚔️ 내 기록 <em>수익률 배틀 · 실시간 자산 순위</em></div>
-      <div class="battle-box" data-battle-box></div>
-      <div class="lb-box"><div class="lb-h">🏆 실시간 자산 순위 <em>총순자산 = 현금+예금−대출+자산가치</em></div><ol class="lb-list" data-lb><li class="empty">순위를 불러오는 중…</li></ol></div>
     </div>
   </div>
 </div>
@@ -1321,7 +1337,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 <script src="js/hq_guest_lobby.js?v=20261205officestage1"></script>
 <script src="js/hq_stage_screen.js?v=20261205qaname3"></script>
 <script src="js/hq_staff_shop.js?v=20261205equalcap1"></script>
-<script src="js/hq_quest_ui.js?v=20261205equalrules1"></script>
+<script src="js/hq_quest_ui.js?v=20261205company1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261205equalcap1"></script>
 <script src="js/hq_items_hall.js?v=20261205flows1"></script>
 <script src="js/hq_meetroom.js?v=20261205equalrules1"></script><script src="js/hq_private_chat.js?v=20261205chatsplit1"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261205qaname3"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>

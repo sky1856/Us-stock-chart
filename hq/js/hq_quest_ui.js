@@ -880,6 +880,10 @@ function qstRoomReady() {
   }
   function openRoom(k, opt) {
     opt = opt || {};
+    if (k === 'company' && !SHOP.company) {
+      if (!opt.restore) hqOpenLockShop(false, !!opt.nav, opt.trigger);
+      return;
+    }
     if (hqStaffRoomLocked(k)) {
       if (!opt.restore) {
         hqToast('🔒 현재 사무실의 회의실을 먼저 구매해 주세요', 'warn');
@@ -949,6 +953,7 @@ function qstRoomReady() {
     el.setAttribute('aria-hidden', 'false');
     try {
       if (k === 'guest') { syncCustomizer(); paintBattles(); try { paintCharisma(); } catch (e) {} }
+      if (k === 'company') { paintCompany(); paintOfficeTeam(); }
       if (k === 'shop' && opt.restore && opt.restore.shopView) SHOP_VIEW = opt.restore.shopView;
       if (k === 'shop' || k === 'bank' || k === 'admin') paintShop();
       if (k === 'shop') {
@@ -1394,7 +1399,7 @@ try {
       openVisit: openVisit, vstName: function () { return vstName; }
     };
   } catch (e) {}
-  HQ_ROOMS = { guest: 'grModal', shop: 'shopModal', bank: 'bankModal', admin: 'admModal', sec: 'secModal', adv: 'advModal', motors: 'motorsModal', garage: 'garageModal',
+  HQ_ROOMS = { guest: 'grModal', company: 'companyModal', shop: 'shopModal', bank: 'bankModal', admin: 'admModal', sec: 'secModal', adv: 'advModal', motors: 'motorsModal', garage: 'garageModal',
     visit: 'visitModal', hall: 'hallModal' };
   HQ_ROOM_STACK = [];
   /* ── 🪜 ✕ · 배경 클릭 · ESC = '직전 부모 창으로' 복귀 (공통 처리) ──────────── */
@@ -1476,6 +1481,7 @@ document.addEventListener('click', function (e) {
         try { hasCo = !!SHOP.company; } catch (e2) {}
         if (!hasCo) { hqToast('🔒 내 회사는 창업 후 열립니다 — 🛍️ 상점에서 회사를 설립해 주세요', 'warn'); try { hqOpenLockShop(false, true, op); } catch (e3) {} return; }
         try { meetView('office'); } catch (e4) {}
+        openRoom('company', { nav: true, trigger: op });
         return;
       }
       /* 상단 메인 메뉴에서 직접 열면 스택을 비운다 — ✕ 는 곧바로 메인으로 닫힌다 */
