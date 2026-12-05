@@ -1430,6 +1430,13 @@ try {
   }
   function hqRoomCloseWithBack(el) {
     if (!el) return;
+    // The bank and its embedded VIP view share a modal. Treat VIP as its own
+    // back step, without consuming the room stack or closing the bank.
+    if (el.id === 'bankModal' && el.classList.contains('open') &&
+        el.querySelector('.hqsheet.vip-on') && typeof closeVip === 'function') {
+      closeVip(true);
+      return;
+    }
     var k = null;
     Object.keys(HQ_ROOMS).forEach(function (x) { if (hqRoomEl(x) === el) k = x; });
     var parent = null;

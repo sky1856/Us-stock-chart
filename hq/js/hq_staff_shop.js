@@ -581,17 +581,40 @@
         + '<br><em style="font-style:normal;color:#8FA6C0;font-size:10px">VIP 라운지 1:1 상담실입니다 — 견적은 위 카드에서 바로 가입, 질문은 아래에서 제미나이가 실시간으로 답합니다.</em>');
     }
   }
+  var VIP_PARENT_NAV = null;
   function openVip() {
     var sheet = document.querySelector('#bankModal .hqsheet');
-    if (sheet) sheet.classList.add('vip-on');
+    if (!sheet) return;
+    var fresh = !sheet.classList.contains('vip-on');
+    var body = sheet.querySelector('.hq-body'), back = sheet.querySelector('.hq-h [data-room-close]');
+    if (fresh) {
+      var target = document.activeElement;
+      var trigger = target && sheet.contains(target) && target.closest ? target.closest('[data-pb-open]') : null;
+      VIP_PARENT_NAV = { top:body?body.scrollTop:0, trigger:trigger };
+      sheet.classList.add('vip-on');
+    }
+    if (back) back.setAttribute('aria-label','은행으로 돌아가기');
     try { paintVip(); } catch (e) {}
-    pbAddRel(1, '상담');
-    var body = document.querySelector('#bankModal .hq-body');
-    if (body) body.scrollTop = 0;
+    if (fresh) {
+      pbAddRel(1, '상담');
+      if (body) body.scrollTop = 0;
+    }
   }
-  function closeVip() {
+  function closeVip(restoreParent) {
     var sheet = document.querySelector('#bankModal .hqsheet');
-    if (sheet) sheet.classList.remove('vip-on');
+    if (!sheet) return;
+    var state=VIP_PARENT_NAV, wasVip=sheet.classList.contains('vip-on');
+    sheet.classList.remove('vip-on');
+    VIP_PARENT_NAV=null;
+    var back=sheet.querySelector('.hq-h [data-room-close]');
+    if(back)back.setAttribute('aria-label','닫기');
+    if(restoreParent!==true || !wasVip || !state) return;
+    var trigger=state.trigger && state.trigger.isConnected ? state.trigger : sheet.querySelector('[data-bank] [data-pb-open]');
+    if (trigger && typeof trigger.focus==='function') {
+      try { trigger.focus({preventScroll:true}); } catch (e) {}
+    }
+    var body=sheet.querySelector('.hq-body');
+    if (body) body.scrollTop=state.top;
   }
   // A recommendation is scoped to this answer and wallet. Approval only unlocks navigation.
   var HQ_STAFF_NEXT_APPROVAL = new WeakMap();
@@ -2738,7 +2761,7 @@ document.addEventListener('click', function (e) {
     if (!t || !t.closest) return;
     var el;
     if ((el = t.closest('[data-pb-open]'))) { e.preventDefault(); openVip(); return; }
-    if ((el = t.closest('[data-vip-back]'))) { e.preventDefault(); closeVip(); return; }
+    if ((el = t.closest('[data-vip-back]'))) { e.preventDefault(); closeVip(true); return; }
     if ((el = t.closest('[data-vip-send]'))) { e.preventDefault(); vipFreeAsk(); return; }
     if ((el = t.closest('[data-ins-open]'))) { e.preventDefault(); openInsQuote(el.getAttribute('data-ins-open')); return; }
     if ((el = t.closest('[data-ins-buy]'))) {
