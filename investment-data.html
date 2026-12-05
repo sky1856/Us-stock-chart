@@ -1,5 +1,5 @@
 <!doctype html><html lang="ko" data-theme="dark"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>투자데이터 게시판 · ChoKo QUANT</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>회의실 가상투자 기록 · ChoKo QUANT</title>
 <style>html{color-scheme:dark}body{margin:0;background:#081321;color:#eaf6ff;font:15px/1.55 system-ui,sans-serif}
 main{width:min(44rem,calc(100% - 24px));margin:0 auto;padding:16px 0}
 nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
@@ -31,10 +31,10 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
 #ckq-invest-board{position:static;width:100%;max-height:none;overflow:visible;padding:16px}
 </style></head><body>
 <main><nav aria-label="돌아가기"><a href="./">차트 검색기</a><a href="./hq/">가상사옥</a></nav>
-<button type="button" id="ckq-invest-data" hidden>투자데이터</button>
+<button type="button" id="ckq-invest-data" hidden>가상투자 기록</button>
 <dialog id="ckq-invest-board" open aria-labelledby="ckq-invest-title" data-api="https://ysetufmhcimqtpwvewmw.supabase.co" data-key="sb_publishable_eQ0nKLJQIjJ2ZKNukvex3A_uMWUDADA">
-  <div class="ib-head"><h2 id="ckq-invest-title">투자데이터 게시판</h2><button type="button" data-ib-refresh>새로고침</button><button type="button" data-ib-close hidden>닫기</button></div>
-  <p>실제 시세를 사용한 회의실 가상투자 체결만 모읍니다. 게임 모의투자 보상과 실계좌 거래는 포함하지 않아요.</p>
+  <div class="ib-head"><h2 id="ckq-invest-title">회의실 가상투자 기록</h2><button type="button" data-ib-refresh>새로고침</button><button type="button" data-ib-close hidden>닫기</button></div>
+  <p><strong>가상투자 기록입니다. 실제 주문이나 실계좌 수익 기록이 아닙니다.</strong> 실제 시세를 사용한 회의실 모의 체결만 모으며 게임 보상은 포함하지 않아요.</p>
   <p data-ib-status role="status">확인된 체결을 불러오는 중…</p><ol data-ib-list aria-label="회의실 가상투자 체결"></ol>
 </dialog></main>
 <script>(function () {
