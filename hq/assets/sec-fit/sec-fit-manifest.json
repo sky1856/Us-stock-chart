@@ -83,6 +83,15 @@
       "buff": "수익 +4.0% · 충성 +11",
       "base": "assets/sec-style2/sec-style2-m3-full.webp",
       "folder": "sec-style2"
+    },
+    {
+      "id": "us-sec-1",
+      "nm": "서유진",
+      "role": "시티 시크 수석 비서",
+      "grade": "US",
+      "sex": "F",
+      "base": "assets/us-sec/us-sec-1-full.webp",
+      "folder": "us-sec"
     }
   ],
   "items": [
@@ -597,6 +606,28 @@
         926
       ],
       "key": "sec-fit-s2m3-m_m3"
+    },
+    {
+      "sec": "us-sec-1",
+      "sec_nm": "서유진",
+      "item": "m_f1",
+      "item_nm": "시크 네이비 수트",
+      "path_full": "assets/sec-fit/sec-fit-us-sec-1-m_f1-full.webp",
+      "path_transparent": "assets/sec-fit/sec-fit-us-sec-1-m_f1-full-transparent.webp",
+      "path_512": "assets/sec-fit/sec-fit-us-sec-1-m_f1-512.webp",
+      "full_size": [
+        420,
+        760
+      ],
+      "transparent_size": [
+        420,
+        760
+      ],
+      "size_512": [
+        512,
+        926
+      ],
+      "key": "sec-fit-us-sec-1-m_f1"
     }
   ]
 }

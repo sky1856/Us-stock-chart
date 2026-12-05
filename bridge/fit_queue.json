@@ -23,10 +23,10 @@
   "secretaries": 33,
   "items": 19,
   "pairs_total": 444,
-  "produced": 20,
-  "remaining": 424,
+  "produced": 21,
+  "remaining": 423,
   "by_grade": {
-   "US": 48,
+   "US": 47,
    "SS": 52,
    "S": 162,
    "A": 84,
@@ -529,22 +529,6 @@
   }
  ],
  "queue": [
-  {
-   "sec_id": "us-sec-1",
-   "sec_name": "서유진",
-   "grade": "US",
-   "gender": "F",
-   "sec_img_url": "https://sky1856.github.io/Us-stock-chart/hq/assets/us-sec/us-sec-1-full.webp",
-   "sec_face_url": "https://sky1856.github.io/Us-stock-chart/hq/assets/us-sec/us-sec-1-512.webp",
-   "item_id": "m_f1",
-   "item_name": "시크 네이비 수트",
-   "item_gender": "F",
-   "item_slot": "fit",
-   "item_kind": "정장",
-   "item_img_url": "https://sky1856.github.io/Us-stock-chart/hq/assets/items/m_f1-512.webp",
-   "item_thumb_url": "https://sky1856.github.io/Us-stock-chart/hq/assets/items/m_f1-256.webp",
-   "key": "us-sec-1__m_f1"
-  },
   {
    "sec_id": "us-sec-1",
    "sec_name": "서유진",
