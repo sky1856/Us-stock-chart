@@ -301,3 +301,27 @@
   .adv-stage-side[data-dense="1"] .adv-nameplate{display:flex;flex-direction:column;gap:0;padding:1px 2px;white-space:normal;text-align:center;width:max-content;max-width:100%}
   .adv-stage-side[data-dense="1"] .adv-nameplate b,.adv-stage-side[data-dense="1"] .adv-nameplate i{font-size:7px;overflow:visible;overflow-wrap:anywhere}
 }
+
+/* Selection cards reflow; neither the name nor the grade is clipped. */
+.adv-pick{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr))}
+.adv-card b{flex-wrap:wrap;white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.adv-card b .g5{flex:0 0 auto;white-space:nowrap}
+.adv-card i{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+/* Four or more people: equal columns, a shared portrait height and a shared floor. */
+.advroom-bg{container-type:inline-size}
+.adv-stage.adv-stage-group{display:grid;grid-template-columns:repeat(var(--adv-cols),minmax(0,1fr));grid-template-rows:minmax(0,1fr);gap:4px;--adv-fit-height:72%;--adv-plate-pad:34px}
+@supports (width:1cqw){
+  .adv-stage.adv-stage-group{--adv-fit-height:min(76%,calc((100cqw - 16px - (var(--adv-cols) - 1) * 4px) / var(--adv-cols) * 2.25))}
+}
+.adv-stage-group .adv-stage-side{display:contents}
+.adv-stage-group .ct-slot.ct-adv-me{height:var(--adv-fit-height);margin-bottom:var(--adv-plate-pad)}
+.adv-stage-group .adv-stage-side .adv-fig,.adv-stage-group .adv-stage-side[data-dense="1"] .adv-fig:not(.crew){height:var(--adv-fit-height);margin-bottom:var(--adv-plate-pad)}
+.adv-stage-group .ct-adv-me .ct-figwrap{flex:1 1 auto}
+.adv-stage-group .ct-adv-me .ct-fig .wear-box{height:100%;min-width:0;max-width:100%}
+.adv-stage-group .adv-fig img,.adv-stage-group .ct-adv-me img.ct-body{height:100%;width:100%;object-fit:contain;object-position:center bottom}
+.adv-stage-group .ct-adv-me>.ct-plate{position:absolute;top:100%;left:50%;transform:translateX(-50%)}
+.adv-stage-group .adv-nameplate,.adv-stage-group .ct-adv-me>.ct-plate{max-width:100%}
+@media(max-width:760px){
+  .adv-stage-group .ct-adv-me>.ct-plate{display:flex;flex-direction:column;gap:0;padding:1px 2px;white-space:normal;text-align:center;width:max-content}
+  .adv-stage-group .ct-adv-me>.ct-plate b,.adv-stage-group .ct-adv-me>.ct-plate i{font-size:7px;overflow:visible;overflow-wrap:anywhere}
+}

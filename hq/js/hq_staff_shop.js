@@ -1503,22 +1503,31 @@
     var advSel;
     /* 👥 2026-12-02 회장님 지시 — 전략실에 AI 팀원을 합석시킬지 (기본 OFF = 대표+고문) */
     var ADV_JOIN;
+    var ADV_JOIN_PERSON = null;
   function advJoinOn() { return !!ADV_JOIN; }
   function advJoinToggle() {
     ADV_JOIN = !ADV_JOIN;
+    ADV_JOIN_PERSON = null;
     try { paintAdvRoom(); } catch (e) {}
-    try { hqToast(ADV_JOIN ? '👥 AI 팀원을 전략실에 합석시켰습니다' : '👤 대표와 고문만 남겼습니다', 'ok'); } catch (e2) {}
+    try { hqToast(ADV_JOIN ? '👥 팀원 한 명이 무작위로 합석합니다' : '👤 대표와 고문만 남았습니다', 'ok'); } catch (e2) {}
   }
-  function advJoinFigsHTML(list) {
+  function advJoinFigsHTML() {
     if (!advJoinOn()) return '';
     var crew = [];
-    try { crew = crewPeople().map(function (p) { return personName(p); }); } catch (e) { crew = []; }
-    return crew.slice(0, 6).map(function (nm) {
-      var src = '';
-      try { src = (typeof vrCrewFigure === 'function') ? vrCrewFigure(nm) : ''; } catch (e2) { src = ''; }
-      if (!src) return '';
-      return '<span class="adv-fig crew" title="' + escAttr(nm + ' · AI 팀원') + '"><img alt="' + escAttr(nm + ' · AI 팀원') + '" src="' + src + '"></span>';
-    }).join('');
+    try {
+      crew = crewPeople().map(function (p) {
+        var nm = personName(p), src = typeof vrCrewFigure === 'function' ? vrCrewFigure(nm) : '';
+        return { key: p.id || nm, name: nm, src: src };
+      }).filter(function (p) { return !!p.src; });
+    } catch (e) { crew = []; }
+    if (!crew.length) { ADV_JOIN_PERSON = null; return ''; }
+    var pick = crew.find(function (p) { return p.key === ADV_JOIN_PERSON; });
+    if (!pick) {
+      pick = crew[Math.floor(Math.random() * crew.length)];
+      ADV_JOIN_PERSON = pick.key;
+    }
+    return '<span class="adv-fig crew" title="' + escAttr(pick.name + ' · AI 팀원') + '"><img alt="'
+      + escAttr(pick.name + ' · AI 팀원') + '" src="' + escAttr(pick.src) + '"></span>';
   }
   function paintAdvRoom() {
     var host = document.querySelector('[data-adv-room]');
@@ -1546,7 +1555,10 @@
         + ' title="' + esc(a.nm + ' · ' + a.role) + '" aria-label="' + esc(a.nm + ' · ' + a.role + ' 선택') + '">'
         + '<img alt="" src="' + advFull(a.id) + '">'
         + '<span class="ct-plate adv-nameplate" aria-hidden="true"><b>' + esc(a.nm) + '</b><i>고문</i></span></button>';
-    }).join('') + advJoinFigsHTML(list);
+    }).join('');
+    var joinedFigs = advJoinFigsHTML();
+    var advCols = 1 + list.length + ((joinedFigs.match(/class="adv-fig crew"/g) || []).length);
+    figs += joinedFigs;
     /* 🖼️ 15차 — 이름·등급은 배경 위가 아니라 배경 아래 카드에서 보여 준다(인물끼리 겹치지 않게) */
     var picks = list.map(function (a, i) {
       return '<button type="button" class="adv-card' + (i === advSel ? ' on' : '') + '" data-adv-fig="' + i + '"'
@@ -1563,9 +1575,10 @@
     var fur = ROOM_ADV.filter(function (f) { return advRoomHave(f.k); }).map(function (f) { return '<span>' + f.em + ' ' + f.nm + '</span>'; }).join('');
     host.innerHTML =
       /* 🧍🧍 2026-11-30 회장님 지시 "같이 세우자" — 왼쪽 대표(내 캐릭터) · 오른쪽 선택된 전략 고문 */
-      '<div class="advroom-bg" style="background-image:url(\'' + ADV_IMG + 'adv-room-bg.webp\')"><div class="adv-stage">'
+      '<div class="advroom-bg" style="background-image:url(\'' + ADV_IMG + 'adv-room-bg.webp\')"><div class="adv-stage'
+      + (advCols >= 4 ? ' adv-stage-group' : '') + '" style="--adv-cols:' + advCols + '">'
       + ctMeSlot({ mezoom: 'adv', extra: 'ct-adv-me' })
-      + '<div class="adv-stage-side" data-dense="' + ((list.length > 3 || advJoinOn()) ? '1' : '0') + '">' + figs + '</div></div></div>'
+      + '<div class="adv-stage-side" data-dense="' + ((advCols >= 4) ? '1' : '0') + '">' + figs + '</div></div></div>'
       + '<div class="adv-pick">' + picks + '</div>'
       + '<div class="secroom-plate"><b>' + esc(a.nm) + ' ' + gradeBadge(advGrade(a)) + '</b><span>' + esc(a.role) + ' · ' + esc(a.field) + ' · ' + esc(a.pers) + '</span>'
       + '<p>고유 버프 ' + esc(advBuffText(a)) + ' · 친분도 ' + Math.round(rel) + '/100 · ❤️ 충성심 ' + advLoyal(a.id) + '% ' + loyalWord(advLoyal(a.id)) + (staffLoyFire(advLoyal(a.id)) ? ' · 🔥 이직 유력' : '') + ' · 취향 ' + esc(a.taste) + '</p></div>'
