@@ -11,3 +11,8 @@ body.meet-alt #meetStage.ms-group > :is(#msOtherNm,#msCompanionNm){
 body.meet-alt #meetStage.ms-group > :is(#msOtherNm,#msCompanionNm) b{
   overflow:hidden;text-overflow:ellipsis;min-width:0}
 body.meet-alt #meetStage.ms-group > :is(#msOtherNm,#msCompanionNm) i{flex:0 0 auto}
+
+/* A wider outfit must not shrink an advisor in the shared 3D stage. Keep identical footline,
+   aspect ratio and the existing positions; 91% + 17.5%/2 remains inside the frame. */
+body.meet-alt #meetStage.ms-group > :is(#msFigure,#msCompanion)[data-ms-kind="adv"]{
+  width:17.5%;max-width:17.5%}

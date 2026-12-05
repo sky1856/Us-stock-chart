@@ -632,7 +632,7 @@
     var box = document.getElementById('msCompanion'), plate = document.getElementById('msCompanionNm');
     if (!f) {
       stage.classList.remove('ms-group', 'ms-group-primary-adv');
-      if (box) box.hidden = true;
+      if (box) { box.hidden = true; box.removeAttribute('data-ms-kind'); }
       if (plate) plate.hidden = true;
       return;
     }
@@ -649,6 +649,7 @@
       plate.id = 'msCompanionNm';
       stage.appendChild(plate);
     }
+    box.setAttribute('data-ms-kind', f.kind);
     var img = box.querySelector('img'), key = [f.id, f.nm, f.src].join('|');
     if (box.getAttribute('data-ms-person') !== key) {
       box.setAttribute('data-ms-person', key);
@@ -708,10 +709,12 @@
       other.innerHTML = f && f.nm ? '<b>' + esc(f.nm) + '</b><i>' + (f.kind === 'sec' ? '비서' : (f.kind === 'adv' ? '고문' : '팀원')) + '</i>' : '';
     }
     if (!f) {
+      box.removeAttribute('data-ms-kind');
       box.hidden = true; MEET_FIG_SRC = '';
       var w0 = document.getElementById('msWho'); if (w0) w0.hidden = true;
       return;
     }
+    box.setAttribute('data-ms-kind', f.kind);
     box.hidden = false;
     box.classList.toggle('live', !!f.live);
     var img = document.getElementById('msFig');
