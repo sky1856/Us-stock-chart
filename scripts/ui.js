@@ -8360,6 +8360,7 @@
     }
     return fetch(url, {
       method: opts.body ? 'POST' : 'GET', headers: headers,
+      cache: opts.body ? 'default' : 'no-store',
       body: opts.body ? JSON.stringify(opts.body) : undefined
     });
   }
@@ -8460,6 +8461,8 @@
   function hqDisplayName(name, tier) {
     var n = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
     var suf = hqTierSuffix(n);
+    if (/^(?:QA(?: ?팀장)?|ChatGPT\(닷\))$/i.test(n)) return '닷(GPT)';
+    if (n === '닷(시뮬)' || n === '닷(게스트)') return '닷';
     if (suf && suf === String(tier || '')) return n.slice(0, -suf.length).trim();
     return n;
   }
@@ -8498,39 +8501,39 @@
     s += (note ? ' · ' + note : '');
     return s;
   }
-  function hqPull(cb) {
-    /* 이미 읽는 중이면 콜백을 대기열에 넣는다 — 곧 끝날 요청의 '예전 행'으로 새로고침이 끝나지 않게 */
-    if (hq.busy) { if (cb) hq.q.push(cb); return; }
+  function hqPull(cb, force) {
+    if (hq.busy) {
+      if (cb) hq.q.push({cb:cb, force:!!force});
+      return;
+    }
     hq.busy = true;
-    var flush = function () {
+    function done(ok) {
       hq.busy = false;
-      var q = hq.q || []; hq.q = [];
-      q.forEach(function (f) { try { f(); } catch (e) {} });
-    };
+      var pending = hq.q || []; hq.q = [];
+      if (cb) { try { cb(ok); } catch (e) {} }
+      pending.forEach(function (job) {
+        if (job.force) hqPull(job.cb, true);
+        else { try { job.cb(ok); } catch (e) {} }
+      });
+    }
     try {
-      /* select=* 로 읽는 이유(P1-7) — hq_wallets 에 invest_val 컬럼이 있는지 '있는 컬럼만 골라 읽기'로는
-         알 수 없다. 없는 컬럼을 select 하면 400(42703)이 나고 순위판이 통째로 죽으므로,
-         전부 읽어 행의 키로 컬럼 유무를 판단한다(400 요청 자체를 만들지 않는다). */
       hqSrv({ query: '?select=*&order=balance.desc&limit=50' })
-        .then(function (r) { return r && r.ok ? r.json() : null; })
+        .then(function (res) { return res && res.ok ? res.json() : null; })
         .then(function (rows) {
-          if (Array.isArray(rows)) {
-            hq.rows = rows; hq.at = Date.now();
-            if (rows.length && !hq.colDenied) {
-              var has = function (k) {
-                return rows.some(function (x) { return x && Object.prototype.hasOwnProperty.call(x, k); });
-              };
-              hq.colInvest = has('invest_val');
-              hq.colBank = has('deposit') && has('loan');
-            }
-            hqStatus(hqStatusHtml(''));
-            hqRankLine();
+          if (!Array.isArray(rows)) { done(false); return; }
+          hq.rows = rows; hq.at = Date.now(); hq.rankSyncAt = hqClock();
+          if (rows.length && !hq.colDenied) {
+            var has = function (k) {
+              return rows.some(function (x) { return x && Object.prototype.hasOwnProperty.call(x, k); });
+            };
+            hq.colInvest = has('invest_val');
+            hq.colBank = has('deposit') && has('loan');
           }
-          if (cb) cb();
-          flush();
-        })
-        .catch(function () { hqStatus(hqStatusHtml('서버 연결 실패 · 로컬 지갑으로만 동작')); if (cb) cb(); flush(); });
-    } catch (e) { if (cb) cb(); flush(); }
+          hqStatus(hqStatusHtml(''));
+          hqRankLine();
+          done(true);
+        }).catch(function () { done(false); });
+    } catch (e) { done(false); }
   }
   /* 실시간 자산 순위 미니 전광판 — 회의실 순위표와 같은 기준(총순자산) */
   function hqRankLine() {
@@ -8540,7 +8543,8 @@
     var list = hqSortedRows();
     /* 회장 계정만 있는 상태 — 빈 라벨만 남기지 않고 왜 비었는지 알려준다 */
     if (!list.length) { box.innerHTML = '<span class="hqr-l">회의실 순위 · 총순자산</span><span class="hqr-e">👑 회장 계정은 순위에서 제외 — 표시할 참가자가 없습니다</span>'; return; }
-    box.innerHTML = '<span class="hqr-l" title="현금+예금−대출+주식평가+자산가치">회의실 순위 · 총순자산</span>' +
+    box.innerHTML = '<span class="hqr-l" title="현금+예금−대출+주식평가+자산가치">회의실 순위 · 총순자산</span>'
+      + (hq.rankSyncAt ? '<span class="hqr-e" aria-label="순위 마지막 확인">↻ ' + mhEsc(hq.rankSyncAt) + '</span>' : '') +
       list.slice(0, 5).map(function (r, i) {
         var me = hq.verified && String(r.name) === hq.name;
         var co = String(r.company || '').trim();
@@ -8720,11 +8724,11 @@
     /* ① 메모리 지갑을 버리고 저장소의 최신값을 다시 읽는다 — 회의실 탭에서 바뀐 상점·은행·차량·회사 */
     hqInvLoad();
     hqWallet = hqWalletLoad();
-    var stamp = hqClock();
     var finish = function (kind, extra) {
+      var stamp = hqClock();
       hq.refreshing = false;
       hqPullBtn(false);
-      hq.syncAt = stamp;
+      if (kind !== 'warn') hq.syncAt = stamp;
       hqRender();                            /* 현금·총자산·평가/실현·순위 칩을 한 번에 */
       if (kind === 'ok') hqMsg('✓ 최신 반영됨 (' + stamp + ')' + (extra ? ' · ' + extra : ''), 'ok');
       else if (kind === 'warn') hqMsg('⚠ ' + (extra || '서버에 연결하지 못했습니다 — 로컬 지갑 값으로 표시') + ' (' + stamp + ')', 'warn');
@@ -8732,14 +8736,26 @@
       else hqMsg('✓ 최신 반영됨 (' + stamp + ')', 'ok');
       hqStatus(hqStatusHtml(''));
     };
-    if (!hqWallet) {
-      hq.verified = false; hq.gateKind = 'nowallet';
-      hqPull(function () { finish('gate', '이 브라우저에는 회의실 지갑이 없습니다'); });
+    var nm = hqOwnName();
+    if (hqIsChairName(nm || hq.name)) {
+      hq.name = nm || hq.name; hq.verified = false;
+      hqPull(function (ok) {
+        if (ok) finish('ok', '회의실 순위 갱신 · 회장 지갑은 순위에서 제외');
+        else finish('warn', '최신 순위를 불러오지 못해 마지막 순위를 표시합니다');
+      }, true);
       return;
     }
-    hqGuard();                              /* 회의실에서 초기화·파산됐는지 먼저 판단 */
-    var nm = hqOwnName();
-    hqPull(function () {
+    if (!hqWallet) {
+      hq.verified = false; hq.gateKind = 'nowallet';
+      hqPull(function (ok) {
+        if (ok) finish('ok', '회의실 순위 갱신 · 이 브라우저에는 내 지갑이 없음');
+        else finish('warn', '최신 순위를 불러오지 못해 마지막 순위를 표시합니다');
+      }, true);
+      return;
+    }
+    hqGuard();
+    hqPull(function (rankOK) {
+      if (!rankOK) { finish('warn', '최신 순위를 불러오지 못해 마지막 순위를 표시합니다'); return; }
       if (!nm) {                             /* 이름이 없을 때만 지문 대조 */
         var f = hqFingerprint();
         if (f) nm = String(f.name);
@@ -8767,7 +8783,7 @@
           : '현금 ' + usd(hqBalance(hqWallet)) + ' · 총 자산 ' + usd(hqTotal(hqWallet))
             + ' · 서버 잔액 ' + usd(row.balance));
       });
-    });
+    }, true);
   }
   /* 탭을 열 때·새로고침할 때 — 이 브라우저의 내 지갑을 찾아 등록을 확인한다 */
   function hqBoot() {

@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """scripts/ 의 조각 파일들을 하나의 배포용 index.html 로 합칩니다.
 
-    python scripts/build.py
+    python scripts/build.py             # standalone HTML
+    python scripts/build.py --external  # small Pages HTML with same-origin assets
 
 template.html 의 __CSS__ / __DATA__ / __ENGINE__ / __UI__ / __UPDATED__ 토큰을
 ui.css / data.js / engine.js / ui.js / data.js 의 updatedAt(KST) 으로 치환해
 저장소 루트의 index.html 로 씁니다.
 """
+import argparse
+import hashlib
 import os
 import re
 import sys
@@ -27,6 +30,9 @@ def updated_stamp(data_js):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--external', action='store_true', help='Reference same-origin versioned assets instead of embedding them')
+    args = parser.parse_args()
     tpl = read('template.html')
     for token, fname in (('__CSS__', 'ui.css'), ('__DATA__', 'data.js'), ('__WFDATA__', 'wfdata.js'),
                          ('__ENGINE__', 'engine.js'), ('__ACCT__', 'acct.js'),
@@ -38,7 +44,20 @@ def main():
         if token not in tpl:
             print('ERROR: token %s missing in template' % token)
             return 1
-        tpl = tpl.replace(token, body)
+        if args.external:
+            revision = hashlib.sha256(body.encode('utf-8')).hexdigest()[:12]
+            if fname.endswith('.css'):
+                old = '<style>%s</style>' % token
+                new = '<link rel="stylesheet" href="./scripts/%s?v=%s">' % (fname, revision)
+            else:
+                old = '<script>%s</script>' % token
+                new = '<script src="./scripts/%s?v=%s"></script>' % (fname, revision)
+            if tpl.count(old) != 1:
+                print('ERROR: unexpected wrapper for %s' % token)
+                return 1
+            tpl = tpl.replace(old, new)
+        else:
+            tpl = tpl.replace(token, body)
     if '__UPDATED__' in tpl:
         stamp = updated_stamp(read('data.js'))
         tpl = tpl.replace('__UPDATED__', stamp or '')
