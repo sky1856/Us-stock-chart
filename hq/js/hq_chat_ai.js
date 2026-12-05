@@ -322,17 +322,24 @@
         if (!jwt) { dotBridgeLine('등록된 운영자 또는 게스트 로그인이 필요합니다. 아직 보내지 않았어요.'); return; }
         var sent = await dotBridgeCall(jwt, {action:'submit', text:text, public_confirmed:true});
         if (input.value.trim() === String(value).trim()) { input.value = ''; input.style.height = ''; }
-        dotBridgeLine('Dot에게 전달했어요. 이 대화창에서 답을 기다리는 중입니다.');
+        if (typeof hqDotChatBubble === 'function') hqDotChatBubble('me', String(value).trim());
+        dotBridgeLine('Dot에게 전달했어요. 답을 기다리는 중입니다.');
         for (var i = 0; i < 18; i++) {
           await new Promise(function (resolve) { setTimeout(resolve, 8500); });
           var result = await dotBridgeCall(jwt, {action:'status', request_id:sent.request_id, comment_id:sent.comment_id, ticket:sent.ticket});
-          if (result.status === 'answered') { dotBridgeLine('Dot: ' + result.reply); return; }
+          if (result.status === 'answered') {
+            if (typeof hqDotChatBubble === 'function') {
+              hqDotChatBubble('qa', result.reply);
+              dotBridgeLine('');
+            } else dotBridgeLine('Dot: ' + result.reply);
+            return;
+          }
         }
         dotBridgeLine('아직 Dot의 답이 오지 않았어요. 요청은 GitHub에 남아 있습니다.');
       } catch (err) {
         var reason = String(err && err.message || '');
         if (reason === 'unsafe_or_unconfirmed') dotBridgeLine('민감한 내용이 감지되어 전송하지 않았어요. 개인정보나 링크를 빼고 다시 적어 주세요.');
-        else if (reason === 'rate_limit') dotBridgeLine('지금은 질문 한도를 사용했어요. 잠시 뒤 다시 시도해 주세요.');
+        else if (reason === 'rate_limit') dotBridgeLine('게스트 질문은 5분 간격, 하루 3회까지 가능해요.');
         else if (reason === 'not_allowed' || reason === 'sign_in' || reason === 'setup_required') dotBridgeLine('Dot 연결이 설정되지 않았거나 이 계정에는 권한이 없습니다. 게시하지 않았어요.');
         else dotBridgeLine('연결 상태를 확인하지 못했어요. 중복을 막기 위해 같은 내용은 바로 다시 보내지 마세요.');
       } finally { dotBridgeBusy = false; }
