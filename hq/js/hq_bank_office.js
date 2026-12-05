@@ -1675,7 +1675,7 @@ document.addEventListener('click', function (e) {
   _lbPaint0 = lbPaint;
 lbPaint = function () {
     var me = lbName();
-    var rows = (LB.rows || []).slice(0, 12);
+    var rows = lbCompetitionRows().slice(0, 12);
     var list = rows.map(function (r, i) {
       var nm = String(r.name == null ? '—' : r.name);
       var mine = nm === me;
@@ -1689,7 +1689,7 @@ lbPaint = function () {
         + (hqNum(r.staff_count) ? ' · 👥' + hqNum(r.staff_count) : '') + '</span></li>';
     }).join('');
     if (!list) {
-      list = '<li class="empty">' + (LB.fails ? '순위 서버에 연결하지 못했습니다' : '아직 기록이 없습니다 — 지갑을 열면 순위에 올라갑니다') + '</li>';
+      list = '<li class="empty">' + (LB.fails ? '순위 서버에 연결하지 못했습니다' : rankEmptyText()) + '</li>';
     }
     Array.prototype.forEach.call(document.querySelectorAll('[data-lb]'), function (el) { el.innerHTML = list; });
     var tick = rows.length ? rows.map(function (r, i) {

@@ -6,10 +6,6 @@
      모든 모듈의 선언이 준비된 뒤 원래 순서대로 실행한다(원본 IIFE 와 같은 실행 시점). */
 'use strict';
 
-  /* ══ 🏁 대회 초기화 (2026-11-29 2차 안건 ②) ═══════════════════════════════════
-     · 서버 순위표(hq_wallets)의 전원 행(게스트·임직원·내 계정 포함)을 지운다.
-     · 내 로컬 지갑 $10,000 · 회사·직원·교본·아이템·부서·예금·대출까지 처음 상태로 되돌린다.
-     · 두 번 눌러 실행(4초 안에 한 번 더) — 되돌릴 수 없다. */
   /* ══ 🏆 시즌 챔피언 트로피 ═════════════════════════════════════════════════
      · 대회 초기화 순간의 1위에게 '시즌 챔피언' 트로피를 수여한다(달성일 · 최종 총순자산).
      · 내가 1위였다면 SHOP.hall.champs 에 영구 소장하고, 동시에 서버(hq_messages)에
@@ -79,10 +75,42 @@
   }
 
   /* ⚖️ 2026-12-02 회장님 지시 — 대회 초기화 '범위' 상태.
-     rank = 순위만 초기화(캐릭터·회사·아이템 유지 · 전원 $10,000)
+     rank = 순위 표시만 비우고 게스트 데이터는 보존
      all  = 게스트 정보(지갑·회사·캐릭터·팀원)까지 모두 삭제 */
   var RACE_SCOPE;
   var RACE_SCOPE_KEY;
+  var RACE_PAUSED = '[순위 집계 대기]';
+  var RACE_BUSY = false;
+  var RACE_ARM_TIMER;
+  function raceMarkNote(paused) {
+    return RACE_MARK + ' ' + quizToday() + (paused ? ' ' + RACE_PAUSED : ' 순위 다시 집계');
+  }
+  function raceRanksPaused(note) {
+    note = String(note || '');
+    return note.indexOf(RACE_MARK + ' ') === 0 && note.endsWith(' ' + RACE_PAUSED);
+  }
+  function lbCompetitionRows() { return LB.racePaused ? [] : (LB.rows || []); }
+  function rankEmptyText() {
+    return LB.racePaused ? '순위표 초기화 완료 · 시뮬레이션 후 다시 표시됩니다' : '아직 기록이 없습니다 — 지갑을 열면 순위에 올라갑니다';
+  }
+  function raceReadMark() {
+    return fetch(SB_URL + '/rest/v1/' + LB_TABLE + '?name=eq.' + encodeURIComponent(RACE_ROW) + '&select=name,note', {
+      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, cache: 'no-store'
+    }).then(function (r) {
+      if (!r || !r.ok) throw new Error('race marker unavailable');
+      return r.json();
+    }).then(function (rows) {
+      if (!Array.isArray(rows)) throw new Error('invalid race marker');
+      return rows[0] || null;
+    });
+  }
+  function raceRefreshRanks(paused) {
+    LB.racePaused = paused;
+    // Invalidate a poll already in flight with the previous marker.
+    LB.raceRefresh = (LB.raceRefresh || 0) + 1;
+    try { lbPaint(); } catch (e) {}
+    try { lbLoad(); } catch (e) {}
+  }
   function raceScope() { return RACE_SCOPE === 'all' ? 'all' : 'rank'; }
   function paintRaceScope() {
     var sc = raceScope();
@@ -97,56 +125,14 @@
     });
     var note = document.querySelector('[data-race-scope-note]');
     if (note) note.innerHTML = sc === 'all'
-      ? '🗑️ <b>게스트 정보 삭제 ON</b> — 🏁 대회 초기화가 <b>지갑·회사·캐릭터·팀원까지</b> 지웁니다(되돌릴 수 없음).'
-      : '🗑️ <b>게스트 정보 삭제 OFF</b> — 순위표만 <b>$10,000</b> 으로 되돌립니다(캐릭터·회사·아이템 유지).';
+      ? '🗑️ <b>게스트 정보 삭제 ON</b> — 🏁 대회 초기화가 <b>서버에 등록된 게스트 기록과 순위</b>를 삭제합니다(되돌릴 수 없음). 게스트 기기에 저장된 정보는 이 버튼으로 삭제되지 않습니다.'
+      : '🗑️ <b>게스트 정보 삭제 OFF</b> — 순위표만 비웁니다. 지갑·대출·예금·회사·캐릭터 등 게스트 정보는 그대로 두고, 시뮬 후 순위를 다시 표시합니다.';
     var rb = document.querySelector('[data-race-reset]');
     if (rb) rb.title = sc === 'all'
-      ? '서버 순위표 전원 + 게스트 정보(지갑·회사·캐릭터·팀원)까지 삭제 — 되돌릴 수 없습니다'
-      : '서버 순위표 전원을 $10,000 로 되돌립니다 — 캐릭터·회사·아이템은 유지';
+      ? '서버 순위와 등록된 게스트 기록 삭제 (되돌릴 수 없음)'
+      : '순위표만 비웁니다. 지갑·대출·예금 등 모든 게스트 정보는 유지합니다';
   }
-  /* 🟢 순위만 초기화 — 행은 그대로 두고 돈(현금·예금·대출·투자·수익)만 $10,000 출발로 되돌린다.
-     · hq_wallets 는 name PK 라 UPSERT(merge-duplicates)로 같은 행을 덮어쓴다 — 새 권한이 필요 없다.
-     · 캐릭터(look·outfits)·회사·사무실·팀원·가구는 payload 에 그대로 실어 보존한다. */
-  function raceRankResetPost() {
-    if (typeof SB_URL === 'undefined' || typeof SB_KEY === 'undefined') return Promise.resolve(null);
-    var rows = (LB.allRows || LB.rows || []).filter(function (r) {
-      return r && r.name && String(r.name) !== RACE_ROW;
-    }).map(function (r) {
-      var o = {};
-      ['name', 'outfits_count', 'staff_count', 'company', 'office', 'look', 'furniture', 'crew_names', 'crew_stats']
-        .forEach(function (k) { if (r[k] != null) o[k] = r[k]; });
-      o.balance = HQ_BASE; o.pnl = 0; o.deposit = 0; o.loan = 0; o.invest_val = 0; o.note = '';
-      o.updated_at = new Date().toISOString();
-      return o;
-    });
-    if (!rows.length) return Promise.resolve({ ok: true });
-    return fetch(SB_URL + '/rest/v1/' + LB_TABLE + '?on_conflict=name', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY,
-        Prefer: 'resolution=merge-duplicates,return=minimal'
-      },
-      body: JSON.stringify(rows)
-    });
-  }
-  function localRaceReset(keepProfile) {
-    var nm = lbName();
-    /* 🟢 순위만 초기화 — 돈만 처음으로. 캐릭터·회사·직원·교본·아이템·사무실·회의실·차고·명예의 전당은 그대로. */
-    if (keepProfile) {
-      try { if (!SHOP || typeof SHOP !== 'object') SHOP = {}; } catch (e) {}
-      SHOP.v = 1; SHOP.granted = true;
-      SHOP.spent = 0; SHOP.bonus = 0; SHOP.prize = 0; SHOP.pnlCut = 0; SHOP.earn = 0; SHOP.cashAdj = 0;
-      SHOP.bank = { dep: 0, loan: 0, cash: 0, exempt: 0, hist: [] };
-      SHOP.quizLast = quizToday(); SHOP.at = new Date().toISOString(); SHOP.name = nm;
-      try { if (window.__ck6bal) window.__ck6bal = 0; } catch (e) {}
-      try { shopSave(); } catch (e) {}
-      try { paintShop(); } catch (e) {}
-      try { paintBankSub(); } catch (e) {}
-      try { ck6PaintToday(); } catch (e) {}
-      try { paintAdminDash(); } catch (e) {}
-      try { render(); } catch (e) {}
-      return;
-    }
+  function localRaceReset() {
     var nm = lbName();
     /* 🏆 명예의 전당(hall)과 시즌 챔피언(champs)은 누적 기록 — 대회 초기화에서도 영구 보존한다. */
     var keepHall = {};
@@ -181,36 +167,41 @@
     try { paintAdminDash(); } catch (e) {}
     try { render(); } catch (e) {}
   }
-  function raceResetNow(scope) {
-    var nm = lbName();
-    var all = scope === 'all';
-    var after = function (ok) {
-      localRaceReset(!all);
-      if (!ok) {
-        hqToast(all
-          ? '🏁 서버 순위표 삭제에 실패했습니다 — 내 지갑·회사는 초기화했습니다(RLS DELETE 권한 확인)'
-          : '🟢 서버 순위표 되돌리기에 실패했습니다 — 내 지갑은 $10,000 로 초기화했습니다(서버 연결·RLS 확인)', 'warn');
-        return;
-      }
-      /* 새 대회 기준 행 — 표식(note)을 남겨 다른 브라우저도 시드 6행을 되살리지 않게 한다.
-         🏁 2026-12-01 #33769 — 회장 행(name='박지훈')은 쓰기 가드가 막으므로 **전용 표식 행(RACE_ROW)**
-         에 남긴다. 이 행은 lbNormalizeRows 가 목록에서 숨기므로 참가자·순위는 0명으로 보인다. */
-      try {
-        lgRaceMarkPost(RACE_MARK + ' ' + quizToday() + ' 새 대회 시작').then(function () { try { lbLoad(); } catch (e) {} });
-      } catch (e) { try { lbLoad(); } catch (e2) {} }
-      hqToast(all
-        ? '🏁 대회 초기화 완료 — 서버 순위표 전원과 게스트 정보(지갑·회사·캐릭터·팀원)를 모두 지웠습니다'
-        : '🟢 순위만 초기화 완료 — 서버 순위표 전원과 내 지갑을 $10,000 출발로 되돌렸습니다(캐릭터·회사·아이템 유지)', 'ok');
-    };
-    if (typeof SB_URL === 'undefined') { after(false); return; }
-    /* ① 먼저 직전 1위에게 시즌 챔피언 트로피를 수여(서버 삭제 전에 읽어야 한다) */
-    champAward().then(function () {
-      var p = all ? lbDelQuery('?name=not.is.null') : raceRankResetPost();
-      p.then(function (r) { after(!!(r && r.ok)); })
-        .catch(function () { after(false); });
-    });
+  function clearRaceResetConfirm() {
+    clearTimeout(RACE_ARM_TIMER);
+    var b = document.querySelector('[data-race-reset]');
+    if (b) { b.removeAttribute('data-armed'); b.removeAttribute('data-armed-scope'); b.classList.remove('on'); }
   }
-  
+  function raceResetNow(scope) {
+    if (!shopIsAdmin() || RACE_BUSY) return Promise.resolve(false);
+    if (typeof SB_URL === 'undefined' || typeof SB_KEY === 'undefined') {
+      hqToast('초기화에 실패했습니다. 저장된 게스트 정보는 변경하지 않았습니다.', 'warn');
+      return Promise.resolve(false);
+    }
+    var all = scope === 'all';
+    RACE_BUSY = true;
+    var removed = false;
+    // OFF writes only the control row. Never rewrite participant rows or local wallets.
+    var p = all ? lbDelQuery('?name=not.is.null').then(function (r) {
+      if (!r || !r.ok) throw new Error('delete rejected');
+      removed = true;
+      return lgRaceMarkPost(raceMarkNote(true));
+    }) : lgRaceMarkPost(raceMarkNote(true));
+    return p.then(function (ok) {
+      if (!ok) throw new Error('marker rejected');
+      if (all) lbSetRows([]);
+      raceRefreshRanks(true);
+      hqToast(all
+        ? '🏁 서버의 게스트 기록과 순위를 삭제했습니다. 게스트 기기의 저장 정보는 별도입니다.'
+        : '🟢 순위표만 비웠습니다. 게스트 정보는 그대로이며 시뮬 후 다시 집계합니다.', 'ok');
+      return true;
+    }).catch(function () {
+      if (removed) { lbSetRows([]); raceRefreshRanks(true); }
+      hqToast(removed ? '서버 기록은 삭제됐지만 순위 초기화 표시를 저장하지 못했습니다.'
+        : '초기화 완료를 확인하지 못했습니다. 게스트 기기의 저장 정보는 변경하지 않았습니다.', 'warn');
+      return false;
+    }).finally(function () { RACE_BUSY = false; });
+  }
 
   /* ══ 🏁 대회 시작 — 새 시즌 개시 + AI 참가자 선택 (2026-11-30 회장님 지시) ══════
      · 관리자 창의 [🏁 대회 관리] 카드에서 🏁 대회 초기화와 나란히 놓인다.
@@ -638,19 +629,28 @@
     if (!names.length) { hqToast('🧪 시뮬레이션할 임직원을 한 명 이상 체크해 주세요', 'warn'); return; }
     var rows = names.map(function (nm) { return simRow(nm, months); }).filter(Boolean);
     if (!rows.length) { hqToast('🧪 해당 기간 결과가 없습니다', 'warn'); return; }
-    fetch(SB_URL + '/rest/v1/' + LB_TABLE + '?on_conflict=name', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY,
-                 Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify(rows)
+    if (RACE_BUSY) return Promise.resolve(false);
+    RACE_BUSY = true;
+    return raceReadMark().then(function (mark) {
+      var payload = raceRanksPaused(mark && mark.note) ? rows.concat([raceMarkRow(raceMarkNote(false))]) : rows;
+      return fetch(SB_URL + '/rest/v1/' + LB_TABLE + '?on_conflict=name', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY,
+                   Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(payload)
+      });
     }).then(function (r) {
-      if (!r || !r.ok) { hqToast('🧪 반영에 실패했습니다 — 서버 권한을 확인해 주세요', 'warn'); return; }
-      hqToast('🧪 ' + months + '개월 시뮬레이션 반영 — ' + names.map(hqDisplayPersonName).join(' · ') + ' (' + rows.length + '명)', 'ok');
+      if (!r || !r.ok) throw new Error('simulation write rejected');
+      // If a reset was waiting, the same write opens the ranking again without rewriting any guest.
+      hqToast('🧪 ' + months + '개월 시뮬레이션 반영 — 임직원 ' + rows.length + '명과 보존된 게스트의 순위를 다시 집계합니다.', 'ok');
+      LB.raceRefresh = (LB.raceRefresh || 0) + 1;
       try { lbLoad(); } catch (e) {}
-    }).catch(function () { hqToast('🧪 반영 중 네트워크 오류가 났습니다', 'warn'); });
+      return true;
+    }).catch(function () {
+      hqToast('🧪 반영을 확인하지 못했습니다. 서버 연결을 확인해 주세요.', 'warn');
+      return false;
+    }).finally(function () { RACE_BUSY = false; });
   }
-  
-  
 
   /* ── 🏆 벽면 순위 전광판 — 2026-11-29 회장님 지시:
      복잡한 5줄 대신 '👑 1위' 이름과 직급만, 콤팩트한 크기로 또렷하게.
@@ -660,7 +660,7 @@
   function paintWallLive() {
     var el = document.getElementById('wallLive');
     if (!el) return;
-    var top = (LB.rows || [])[0] || null;
+    var top = lbCompetitionRows()[0] || null;
     var head = '<span class="wl-bezel" aria-hidden="true"></span>'
       + '<span class="wl-scr"><span class="wl-h"><i></i><b>LIVE 1위</b><em>RANKING</em></span>';
     var body;
@@ -729,7 +729,7 @@
   function paintBsLive() {
     var el = document.getElementById('bsLive');
     if (!el) return;
-    var rows = (LB.rows || []).slice(0, 5);
+    var rows = lbCompetitionRows().slice(0, 5);
     /* 🪄 C안 — 게스트 첫 화면은 LIVE TOP 5 를 접은 상태로 시작(직접 고른 적이 없을 때만) */
     var min = bsLiveMin();
     try {
@@ -803,13 +803,13 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-npname]'), function (el) {
       var nm = el.getAttribute('data-npname');
       var hit = idx[nm];
-      var txt = (hit && hit.i === 0 ? '👑 ' : '') + nameTier(nm, hit ? hit.r.pnl : 0, hit ? hit.r.company : '')
+      var txt = (hit && hit.i === 0 && !LB.racePaused ? '👑 ' : '') + nameTier(nm, hit ? hit.r.pnl : 0, hit ? hit.r.company : '')
         + (hit && hqNum(hit.r.staff_count) ? ' · 👥' + hqNum(hit.r.staff_count) : '')
         + (hit && hit.r.company ? ' · 🏢' + String(hit.r.company) : '');
       var b = el.querySelector('.nbdg');
       if (!b) { b = document.createElement('i'); b.className = 'nbdg'; el.appendChild(b); }
       b.textContent = txt;
-      b.classList.toggle('gold', !!(hit && hit.i === 0));
+      b.classList.toggle('gold', !!(hit && hit.i === 0 && !LB.racePaused));
     });
   }
 
@@ -819,7 +819,7 @@
 
   /* ── 📊 주간 회의실 리그 결산 슬라이드 ─────────────────────────────── */
   function leagueSlide() {
-    var rows = (LB.rows || []).slice(0, 3);
+    var rows = lbCompetitionRows().slice(0, 3);
     var body;
     if (!rows.length) {
       body = '<div class="ms-empty"><b>리그 기록을 불러오는 중…</b><span>참석자가 지갑을 열면 순위가 채워집니다.</span></div>';
@@ -890,16 +890,19 @@ document.addEventListener('click', function (e) {
     e.preventDefault(); e.stopPropagation();
     /* 🛡️ P1 (2026-11-30) — 서버·지갑을 지우는 버튼은 실행 직전에 관리자임을 다시 확인한다 */
     if (!shopIsAdmin()) { hqToast('👑 관리자 모드에서만 대회를 초기화할 수 있습니다', 'warn'); return; }
-    if (b.getAttribute('data-armed') === '1') {
-      b.removeAttribute('data-armed'); b.classList.remove('on');
+    if (RACE_BUSY) return;
+    if (b.getAttribute('data-armed') === '1' && b.getAttribute('data-armed-scope') === raceScope()) {
+      clearRaceResetConfirm();
       raceResetNow(raceScope());
       return;
     }
     b.setAttribute('data-armed', '1'); b.classList.add('on');
+    b.setAttribute('data-armed-scope', raceScope());
     hqToast(raceScope() === 'all'
-      ? '🔴 한 번 더 누르면 실행 — 서버 순위표 전원과 게스트 정보(지갑·회사·캐릭터·팀원)까지 모두 삭제합니다. 되돌릴 수 없습니다'
-      : '🟢 한 번 더 누르면 실행 — 서버 순위표 전원을 $10,000 로 되돌립니다(캐릭터·회사·아이템 유지)', 'warn');
-    setTimeout(function () { b.removeAttribute('data-armed'); b.classList.remove('on'); }, 4000);
+      ? '🔴 한 번 더 누르면 서버의 게스트 기록과 순위를 삭제합니다. 되돌릴 수 없습니다.'
+      : '🟢 한 번 더 누르면 순위표만 비웁니다. 게스트 정보는 그대로입니다.', 'warn');
+    clearTimeout(RACE_ARM_TIMER);
+    RACE_ARM_TIMER = setTimeout(clearRaceResetConfirm, 4000);
   });
   SEASON_KEY = 'ckq-hq-season-v1';
   START_MARK = '[대회 시작]';
@@ -912,12 +915,13 @@ document.addEventListener('click', function (e) {
     if (!tg) return;
     e.preventDefault(); e.stopPropagation();
     if (!shopIsAdmin()) { hqToast('👑 관리자 모드에서만 초기화 범위를 고를 수 있습니다', 'warn'); return; }
+    clearRaceResetConfirm();
     RACE_SCOPE = (raceScope() === 'all') ? 'rank' : 'all';
     try { localStorage.setItem(RACE_SCOPE_KEY, RACE_SCOPE); } catch (e2) {}
     paintRaceScope();
     hqToast(RACE_SCOPE === 'all'
-      ? '🔴 게스트 정보까지 삭제 — 🏁 대회 초기화가 지갑·회사·캐릭터·팀원까지 지웁니다'
-      : '🟢 순위만 초기화 — 캐릭터·회사·아이템은 그대로 두고 전원 $10,000 으로', RACE_SCOPE === 'all' ? 'warn' : 'ok');
+      ? '🔴 서버에 등록된 게스트 기록까지 삭제합니다'
+      : '🟢 순위표만 비웁니다. 게스트 정보는 그대로입니다.', RACE_SCOPE === 'all' ? 'warn' : 'ok');
   });
   ADM_RACE = { pick: null };
   SIM_BUY_BUFFER = 1500;
@@ -991,7 +995,7 @@ paintShop = function () {
     _paintShop0.apply(null, arguments);
     var tier = nameTier(lbName(), shopPnl(), SHOP.company);
     Array.prototype.forEach.call(document.querySelectorAll('[data-tier]'), function (el) {
-      var top = (LB.rows && LB.rows[0] && String(LB.rows[0].name) === lbName()) ? '👑 ' : '';
+      var top = (lbCompetitionRows()[0] && String(lbCompetitionRows()[0].name) === lbName()) ? '👑 ' : '';
       el.innerHTML = top + '내 직급 <b>' + tier + '</b> · '
         + (tierFixed(lbName()) ? '관리자 · 일급 지급 제외'
             : (SHOP.company ? '대표 · 일급 지급 제외(회사 수익으로 보상)' : '일급 <b>' + hqUSD(myDailyPay()) + '</b>/일'))
