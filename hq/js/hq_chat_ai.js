@@ -356,6 +356,7 @@
     var aiAgenda = (raw && raw.agenda) ? raw.agenda : [];
     var aiScreen = (raw && raw.screen) ? raw.screen : null;
     var turns = (raw && raw.length) ? raw : null;
+    var geminiAnswer = !!turns;
     if (!turns && !aiAgenda.length) turns = hqLocalTurns(text);
     if (!turns) turns = [];
     /* 🎫 게스트 발언은 결재 안건·실행으로 절대 올리지 않는다(회장님 전용) */
@@ -364,17 +365,18 @@
     turns = albaProxyTurns(turns);
     for (var k = 0; k < turns.length; k++) {
       var person = turns[k].a, msg = hqTone(turns[k].x);
-      typing.push({ a: person });
+      var origin = geminiAnswer && person === 'qa' ? 'gemini-qa' : '';
+      typing.push({ a: person, source: origin });
       render();
       var wait = k ? 420 : (620 + Math.min(msg.length * 14, 1100));
       await sleep(wait);
       await holdSpeechGap();
       typing = typing.filter(function (t) { return t.a !== person; });
-      extra.push({ a: person, t: nowLabel(), tag: tag, x: msg });
+      extra.push({ a: person, t: nowLabel(), tag: tag, x: msg, source: origin });
       lastSpokeAt = Date.now();
       render();
       /* 회의실 접속자 모두에게 같은 답변이 보이도록 hq_messages에도 남긴다 */
-      liveInsertRow(msg, 'staff', turns[k].name || (PEOPLE[person] && PEOPLE[person].name));
+      liveInsertRow(msg, 'staff', origin === 'gemini-qa' ? 'ChatGPT' : turns[k].name || (PEOPLE[person] && PEOPLE[person].name));
       await sleep(160);
     }
     /* ④ 결재 안건 — 2026-11-30 회장님 지시(#31416)

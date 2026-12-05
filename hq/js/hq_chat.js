@@ -287,6 +287,9 @@
     var B = buildMinutes();
     paintAgendaPill(B.sec.agenda.length, decAggregate(B.sec.agenda).pending);
   }
+  function hqChatSpeaker(m, fallback) {
+    return m && m.a === 'qa' && m.source === 'gemini-qa' ? 'ChatGPT' : fallback;
+  }
   function renderChat() {
     var all = MSGS.concat(extra);
     var out = '<div class="daydiv"><span>' + ck6TodayKr() + '</span></div>';
@@ -302,13 +305,13 @@
         prev = null; shown++; return;
       }
       var p = PEOPLE[m.a], me = m.a === 'me';
-      var first = !prev || prev.a !== m.a || prev.type === 'divider' || m.photo;
+      var first = !prev || prev.a !== m.a || !!prev.source !== !!m.source || prev.type === 'divider' || m.photo;
       out += '<div class="msg' + (first ? ' first' : '') + (me ? ' me' : '') + (m.photo ? ' photo' : '')
         /* 🛡️ P1 (2026-11-30) — data-a/data-tag 는 서버 sender 에서 온다. 속성도 이스케이프(따옴표 탈출 차단) */
         + (m.kind === 'guide' ? ' gcard' : '') + (m.gd ? ' gd' : '') + '" data-tag="' + escAttr(m.tag) + '" data-a="' + escAttr(m.a) + '">';
       out += me ? '' : (first ? avHTML(p) : '<div class="av" style="visibility:hidden"></div>');
       out += '<div class="body">';
-      if (!me && first) out += '<div class="who" style="color:' + p.accent + '">' + esc(p.name) + '</div>';
+      if (!me && first) out += '<div class="who" style="color:' + p.accent + '">' + esc(hqChatSpeaker(m, p.name)) + '</div>';
       out += '<div class="line">';
       if (me) out += '<div class="ts">' + esc(m.t) + '</div>';
       if (m.kind === 'guide') {
@@ -332,7 +335,7 @@
       var p = PEOPLE[ty.a];
       if (!p) return;
       out += '<div class="msg typing first">' + avHTML(p) +
-             '<div class="body"><div class="who" style="color:' + p.accent + '">' + esc(p.name) + ' <span>입력 중…</span></div>' +
+             '<div class="body"><div class="who" style="color:' + p.accent + '">' + esc(hqChatSpeaker(ty, p.name)) + ' <span>입력 중…</span></div>' +
              '<div class="line"><div class="bubble"><i></i><i></i><i></i></div></div></div></div>';
     });
     if (!shown && !typing.length) {
