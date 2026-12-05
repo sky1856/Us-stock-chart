@@ -167,16 +167,15 @@
             + '<i class="m5-nt">' + esc(it.note || '') + '</i>'
             + (it.rel ? '<i>💼 친분도 +' + it.rel + '</i>' : '')
             + (it.profit ? '<i style="color:#7BE7B0">📈 수익 +' + it.profit + '%' + (it.loyal ? ' · 충성 +' + it.loyal + '%' : '') + '</i>' : '');
-          if (own) return card + '<button type="button" class="m5-owned" disabled>보유 중</button></div>';
-          var gate = ck5ItemGate(k, it);
-          var price = adminMode() ? 0 : hqNum(it.price);
-          var lack = !adminMode() && price > bal + 1e-9;
-          var canBuy = hqCan(k === 'mall' ? 'secItem' : (k === 'ceo' ? 'ceo' : 'guest'));
-          return card + '<u>' + hqUSD(it.price) + '</u>'
-            + (gate ? '<span class="m5-lock">' + esc(gate) + '</span>' : '')
-            + '<button type="button" data-ck5buy="' + k + ':' + it.k + '"' + (gate || lack || !canBuy ? ' aria-disabled="true" disabled' : '') + '>'
-            + (!canBuy ? '🔒 회사 설립 후 해금' : (gate ? '🔒 해금 필요' : (lack ? '잔액 부족' : '구매'))) + '</button>'
-            + (k === 'mall'
+          var gate = own ? '' : ck5ItemGate(k, it);
+          var lack = !own && !adminMode() && hqNum(it.price) > bal + 1e-9;
+          var canBuy = !own && hqCan(k === 'mall' ? 'secItem' : (k === 'ceo' ? 'ceo' : 'guest'));
+          var buttonText = own ? '보유 중' : (!canBuy ? '🔒 회사 설립 후 해금' : (gate ? '🔒 해금 필요' : (lack ? '잔액 부족' : '구매')));
+          return card
+            + (own ? '' : '<u>' + hqUSD(it.price) + '</u>' + (gate ? '<span class="m5-lock">' + esc(gate) + '</span>' : ''))
+            + '<button type="button"' + (own ? ' class="m5-owned" disabled' : ' data-ck5buy="' + k + ':' + it.k + '"'
+              + (gate || lack || !canBuy ? ' aria-disabled="true" disabled' : '')) + '>' + buttonText + '</button>'
+            + (!own && k === 'mall'
                 ? '<button type="button" class="m5-try' + (CK5_TRY && CK5_TRY.id === it.k ? ' on' : '') + '" data-ck5try="' + k + ':' + it.k + '"'
                   + (ck5TryBlock(it) ? ' data-try-blocked="1"' : '') + '>✨ 미리 입어보기</button>'
                 : '')
