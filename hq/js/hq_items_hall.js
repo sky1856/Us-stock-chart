@@ -163,11 +163,11 @@
             + ck5ThumbHTML(it, !own)
             + '<b>' + esc(it.nm) + '</b>'
             + '<div class="m5-item-k">' + (it.kind ? '<span style="font-size:8.6px;color:#8FA6C0">' + esc(it.kind) + '</span>' : '')
-            + (own ? '<span class="g5 g5-A">보유 중</span>' : '') + '</div></div>'
+            + '</div></div>'
             + '<i class="m5-nt">' + esc(it.note || '') + '</i>'
             + (it.rel ? '<i>💼 친분도 +' + it.rel + '</i>' : '')
             + (it.profit ? '<i style="color:#7BE7B0">📈 수익 +' + it.profit + '%' + (it.loyal ? ' · 충성 +' + it.loyal + '%' : '') + '</i>' : '');
-          if (own) return card + '</div>';
+          if (own) return card + '<button type="button" class="m5-owned" disabled>보유 중</button></div>';
           var gate = ck5ItemGate(k, it);
           var price = adminMode() ? 0 : hqNum(it.price);
           var lack = !adminMode() && price > bal + 1e-9;

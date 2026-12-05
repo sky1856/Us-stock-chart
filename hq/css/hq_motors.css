@@ -302,6 +302,8 @@ html.is-m .fit-worn img{max-height:40vh}
 /* 9차 — 구매 가능한 카드는 밝게 불이 들어오고, 잠긴 카드는 확실히 어둡게(잔액 부족과 구분) */
 .m5-item button:not([disabled]){background:linear-gradient(180deg,#B7E0FF,#4E9AE6);color:#04121F;
   box-shadow:0 0 0 1px rgba(170,220,255,.55),0 5px 14px -8px rgba(78,154,230,.95)}
+.m5-item button.m5-owned:disabled{background:linear-gradient(180deg,#467F77,#28544E);color:#E9FBF4;
+  box-shadow:0 0 0 1px rgba(135,208,187,.55),0 5px 14px -8px rgba(84,174,151,.95);cursor:default}
 .m5-item button:not([disabled]):hover{background:linear-gradient(180deg,#CBE9FF,#63A9EE)}
 .m5-item .m5-item-k{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
 .m5-lock{display:inline-flex;align-items:center;gap:3px;font-size:8.6px;color:#FFC9C9}
