@@ -233,6 +233,7 @@
   @media (max-width:420px){.mode-tab{min-height:52px;gap:7px;padding:8px 9px}.m-txt b{font-size:12px}.m-txt small{font-size:9.5px}}
 
   /* ══ v2 · 착용샷 작업팩 ═════════════════════════════ */
+  [hidden]{display:none!important}
   .panel{margin-top:16px}
   .fit-sum{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
   .fit-sum h2{margin:0;font-size:18px;font-weight:800;letter-spacing:-.025em;line-height:1.35}
@@ -297,7 +298,7 @@
   .prev-list{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
   .prev-list[hidden]{display:none}
   .pcard{flex:0 0 auto;width:206px;border:1px solid var(--line);border-radius:13px;background:rgba(255,255,255,.03);overflow:hidden}
-  .pcard .pp{display:grid;grid-template-columns:1.15fr .85fr;gap:1px;background:rgba(146,190,255,.09);height:158px}
+  .pcard .pp{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:rgba(146,190,255,.09);height:168px}
   .pcard .pp img{width:100%;height:100%;object-fit:contain;object-position:50% 50%;padding:5px;background:radial-gradient(circle at 50% 42%,rgba(99,200,255,.09),rgba(6,13,22,.92));display:block}
   .pcard .pp img.it{background:radial-gradient(circle at 50% 45%,rgba(246,205,122,.11),rgba(6,13,22,.92))}
   .pcard .pm{padding:8px 9px 9px}
@@ -421,7 +422,7 @@
     </button>
     <button class="mode-tab" type="button" role="tab" id="tabFit" aria-selected="false" aria-controls="panel-fit" data-mode="fit">
       <span class="m-ico" aria-hidden="true">👗</span>
-      <span class="m-txt"><b>비서 착용샷 작업팩</b><small>미제작 <span id="fitTabCount">–</span>건 · 원클릭 프롬프트</small></span>
+      <span class="m-txt"><b>비서 착용샷 작업팩</b><small>미제작 <span id="fitTabCount">–</span>건 · 원클릭</small></span>
     </button>
   </nav>
 
