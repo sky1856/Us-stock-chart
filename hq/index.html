@@ -1099,8 +1099,8 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
       <div class="mt-now" id="mtNow" hidden><i></i><b>—</b></div>
       <div class="mt-prog" id="mtProg" hidden><span id="mtProgTxt">회의 준비</span><span class="bar"><i id="mtProgBar"></i></span></div>
 
-      <div class="mt-sec">🎙️ 회의 진행 <em>최근 2명 발언 카드 · 이름표만 3초마다 교체</em></div>
-      <div class="mt-nowcard" id="mtNowCard" hidden><div class="mt-talk" id="mtTalk"></div></div>
+      <div class="mt-sec">🎙️ 회의 진행 <em>현재 회의 발언 · 위로 스크롤하면 이전 발언</em></div>
+      <div class="mt-nowcard" id="mtNowCard" hidden><div class="mt-talk" id="mtTalk" role="region" aria-label="현재 회의 발언, 위로 스크롤하여 이전 발언 보기" tabindex="0"></div></div>
       <button type="button" class="mt-logtog" id="mtLogTog" aria-expanded="false">📜 회의록 보기</button>
       <div class="mt-log" id="mtLog" hidden><div class="mt-empty">안건을 고르고 🗣️ 회의 소집을 누르면 회의가 시작됩니다.</div></div>
       <div class="mt-resume" id="mtResume" hidden>
@@ -1127,9 +1127,9 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
       <div class="mt-sec">🏆 성과 트로피 <em>비화폐 보상 — 충성·XP·트로피</em></div>
       <div class="mt-trophies" id="mtTrophies"></div>
 
-      <div class="mt-sec">🧪 AI 대표 시뮬레이션 <em>창업 AI가 C→B→A→S 구매·회의·카드 고정까지 직접 사용해 봅니다</em>
+      <div class="mt-sec">🧪 AI 대표 시뮬레이션 <em>테스트용 대표로 구매·회의·결론 카드 흐름을 점검합니다</em>
         <span class="mt-side"><button type="button" id="mtSimBtn">▶ 40일 시뮬 실행</button></span></div>
-      <div class="mt-sim" id="mtSimOut">아직 실행 전 — 시뮬레이션은 실제 회의실 규칙(사무실 1:1·정원·하루 카드 한도·손절 고정)을 그대로 씁니다. 내 지갑·회의록은 건드리지 않습니다.</div>
+      <div class="mt-sim" id="mtSimOut">아직 실행 전 — 테스트용 시세를 쓰는 기능 점검입니다. 내 지갑·회의록·대회 순위에 반영하지 않습니다.</div>
 
       <div class="mt-sec">👀 게스트 참관 · 방명록 <em>기본 비공개 · 대표가 켜야 참관</em></div>
       <div class="mt-pub" id="mtPub">
@@ -1423,7 +1423,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 <script src="js/hq_quest_ui.js?v=20261205insflow1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261205textguard1"></script>
 <script src="js/hq_items_hall.js?v=20261205raceoff2"></script>
-<script src="js/hq_meet_cast.js?v=20261205silhouette1"></script><script src="js/hq_meetroom.js?v=20261205lookfix2"></script><script src="js/hq_private_chat.js?v=20261205nostore1"></script><script src="js/hq_mail.js?v=20261205textguard1"></script><script src="js/hq_visit_room.js?v=20261205lookfix2"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_meet_cast.js?v=20261205silhouette1"></script><script src="js/hq_meetroom.js?v=20261205talkscroll1"></script><script src="js/hq_private_chat.js?v=20261205nostore1"></script><script src="js/hq_mail.js?v=20261205textguard1"></script><script src="js/hq_visit_room.js?v=20261205lookfix2"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">
@@ -1807,7 +1807,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 
 <link rel="stylesheet" href="css/hq_motors.css?v=20261205simple1">
 
-<link rel="stylesheet" href="css/hq_meetroom.css?v=20261205plaques1">
+<link rel="stylesheet" href="css/hq_meetroom.css?v=20261205talkscroll1">
 <link rel="stylesheet" href="css/hq_dinner.css?v=20261205pocha1">
 <link rel="stylesheet" href="css/hq_meet_stage_staff.css?v=20261205meetheight1">
 <link rel="stylesheet" href="css/hq_meet_cast.css?v=20261205silhouette1">

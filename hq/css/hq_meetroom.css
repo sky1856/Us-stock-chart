@@ -872,3 +872,10 @@ button.mt-p[aria-pressed="false"]{opacity:.58;border-style:dashed}
 .meet-stage .ms-otherplate[hidden]{display:none}
 .meet-stage .ms-otherplate b{overflow:hidden;text-overflow:ellipsis}
 @media (max-width:760px){.meet-stage .ms-otherplate{left:73%}}
+
+/* Only the in-modal speech history scrolls; the 3D stage sticks to two cards. */
+#mtTalk{max-height:clamp(150px,34dvh,300px);overflow-y:auto;overflow-x:hidden;
+  overscroll-behavior-y:contain;overflow-anchor:none;scrollbar-gutter:stable;box-sizing:border-box}
+#mtTalk .mt-talk-entry{flex:0 0 auto;min-width:0}
+#mtTalk .mt-tl.prev{opacity:1}
+#mtTalk:focus-visible{outline:2px solid #94c8e8;outline-offset:2px}

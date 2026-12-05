@@ -1196,23 +1196,55 @@
       if (img.complete && !img.naturalWidth) fallback();
     });
   }
+  var MEET_TALK_IDS = new WeakMap(), MEET_TALK_ID = 0;
+  function meetTalkKey(line) {
+    if (!MEET_TALK_IDS.has(line)) MEET_TALK_IDS.set(line, ++MEET_TALK_ID);
+    return MEET_TALK_IDS.get(line);
+  }
+  function meetRenderTalkHistory(host, shown, prepLine, members) {
+    if (!host) return;
+    var oldTop = host.scrollTop;
+    var follow = !host.clientHeight || host.scrollHeight - host.clientHeight - oldTop <= 18;
+    var top = host.getBoundingClientRect().top, anchor = null;
+    if (!follow) {
+      Array.prototype.some.call(host.children, function (el) {
+        var r = el.getBoundingClientRect();
+        if (r.bottom <= top) return false;
+        anchor = { id: el.getAttribute('data-meet-turn'), offset: r.top - top };
+        return true;
+      });
+    }
+    var rows = prepLine ? shown.concat([prepLine]) : shown;
+    var html = rows.map(function (line, i) {
+      var current = i === rows.length - 1;
+      var key = meetTalkKey(line);
+      return '<div class="mt-talk-entry" data-meet-turn="' + key + '">'
+        + meetTalkRow(line, current ? 'now' : 'prev', line === prepLine, members) + '</div>';
+    }).join('');
+    if (host.meetTalkHTML === html) return;
+    host.meetTalkHTML = html;
+    meetRenderTalkInto(host, html);
+    if (follow) { host.scrollTop = host.scrollHeight; return; }
+    var same = anchor && host.querySelector('[data-meet-turn="' + anchor.id + '"]');
+    host.scrollTop = same ? host.scrollTop + same.getBoundingClientRect().top - host.getBoundingClientRect().top - anchor.offset : oldTop;
+  }
   function meetRenderTalk(prepLine) {
     var shown = MEET_RUN.shown || [];
     var prev = (prepLine ? shown.slice(-1)[0] : shown.slice(-2, -1)[0]);
     var cur = prepLine || shown[shown.length - 1];
-    var html = '', members = prev || cur ? meetAllMembers() : [];
+    var html = '', members = cur ? meetAllMembers() : [];
     if (prev) html += meetTalkRow(prev, 'prev', false, members);
     if (cur) html += meetTalkRow(cur, 'now', !!prepLine, members);
-    meetRenderTalkInto(document.getElementById('mtTalk'), html);
-    meetRenderTalkInto(document.getElementById('msTalk'), html);
     var card = document.getElementById('mtNowCard'); if (card) card.hidden = !cur;
+    meetRenderTalkHistory(document.getElementById('mtTalk'), shown, prepLine, members);
+    meetRenderTalkInto(document.getElementById('msTalk'), html);
     var sc = document.getElementById('msCard'); if (sc) sc.hidden = !cur;
     try { paintMeetFigure(cur); } catch (e) {}
   }
   function meetPrep(l) { meetRenderTalk(l); }
   function meetSay(seat, who, role, text, kind) {
     var l = { who: who, role: role, text: text, seat: seat, kind: kind || '' };
-    MEET_RUN.shown = (MEET_RUN.shown || []).concat([l]).slice(-2);
+    MEET_RUN.shown = (MEET_RUN.shown || []).concat([l]);
     meetRenderTalk(null);
   }
   /* ── 🤖 hq-ai 실제 AI 회의 (mode:'meeting') ─────────────────────────────── */
