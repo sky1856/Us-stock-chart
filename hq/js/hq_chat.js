@@ -287,11 +287,31 @@
     var B = buildMinutes();
     paintAgendaPill(B.sec.agenda.length, decAggregate(B.sec.agenda).pending);
   }
+  /* Dot messages stay in this tab, outside shared room storage and Gemini history. */
+  var dotChatRows = [];
+  function hqDotChatBubble(a, text) {
+    dotChatRows.push({ index: extra.length, message: { a: a, t: nowLabel(), tag: 'qa', x: text, source: 'dot-private' } });
+    if (dotChatRows.length > 100) dotChatRows.shift();
+    if (filterAuthor) { filterAuthor = null; syncAuthors(); }
+    if (filterTag !== 'all' && filterTag !== 'qa') setTagFilter('all');
+    render();
+  }
+  function hqChatFeed() {
+    var all = MSGS.slice(), from = 0;
+    dotChatRows.forEach(function (row) {
+      var at = Math.max(from, Math.min(row.index, extra.length));
+      all = all.concat(extra.slice(from, at), row.message);
+      from = at;
+    });
+    return all.concat(extra.slice(from));
+  }
   function hqChatSpeaker(m, fallback) {
-    return m && m.a === 'qa' && m.source === 'gemini-qa' ? 'ChatGPT' : fallback;
+    if (!m || m.a !== 'qa') return fallback;
+    if (m.source === 'dot-private') return 'Dot';
+    return m.source === 'gemini-qa' ? 'ChatGPT' : fallback;
   }
   function renderChat() {
-    var all = MSGS.concat(extra);
+    var all = hqChatFeed();
     var out = '<div class="daydiv"><span>' + ck6TodayKr() + '</span></div>';
     var prev = null, shown = 0;
     all.forEach(function (m) {
@@ -305,7 +325,7 @@
         prev = null; shown++; return;
       }
       var p = PEOPLE[m.a], me = m.a === 'me';
-      var first = !prev || prev.a !== m.a || !!prev.source !== !!m.source || prev.type === 'divider' || m.photo;
+      var first = !prev || prev.a !== m.a || (prev.source || '') !== (m.source || '') || prev.type === 'divider' || m.photo;
       out += '<div class="msg' + (first ? ' first' : '') + (me ? ' me' : '') + (m.photo ? ' photo' : '')
         /* 🛡️ P1 (2026-11-30) — data-a/data-tag 는 서버 sender 에서 온다. 속성도 이스케이프(따옴표 탈출 차단) */
         + (m.kind === 'guide' ? ' gcard' : '') + (m.gd ? ' gd' : '') + '" data-tag="' + escAttr(m.tag) + '" data-a="' + escAttr(m.a) + '">';
@@ -371,7 +391,7 @@
     pane.style.maxHeight = small ? '28vh' : '60vh';
   }
   function updateCounts() {
-    var all = MSGS.concat(extra), c = { all: 0, strategy: 0, design: 0, qa: 0, general: 0 };
+    var all = hqChatFeed(), c = { all: 0, strategy: 0, design: 0, qa: 0, general: 0 };
     all.forEach(function (m) { if (m.type === 'divider' || m.type === 'sys') return; c.all++; if (c[m.tag] !== undefined) c[m.tag]++; });
     document.getElementById('c-all').textContent = c.all;
     document.getElementById('c-strategy').textContent = c.strategy;
