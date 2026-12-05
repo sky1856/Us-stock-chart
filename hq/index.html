@@ -1785,9 +1785,20 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
   body.mode3d:not(.screen-open):not(.kb-open) #hqPrivateThread header button {min-height:28px;padding:2px 6px}
   body.mode3d.kb-open:not(.screen-open) #hqNext {display:none!important}
   /* The public avatars and TV share coordinates with the room image: preserve its aspect ratio. */
+  /* Keep both chat cards on screen; each message list scrolls inside its own card. */
   body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage {
-    margin-top:auto;flex:0 1 auto;min-height:0;max-height:min(42%,clamp(74px,23dvh,162px));
-    overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;pointer-events:auto;padding:4px 8px;gap:4px
+    margin-top:auto;flex:0 1 clamp(112px,47%,224px);min-height:0;max-height:56%;
+    overflow:hidden;padding:4px 8px;gap:4px
+  }
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage > :is(.bs-now,.bs-recent:not([hidden])) {
+    display:flex!important;flex:1 1 0;flex-direction:column;align-items:stretch;
+    min-height:0;max-height:none;overflow:hidden!important;pointer-events:auto;
+    padding:5px 8px;gap:3px
+  }
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage :is(.bs-hd,.bsr-h,.bsr-foot) {flex:0 0 auto}
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage :is(.bs-feed,.bsr-body) {
+    flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto!important;
+    overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch
   }
   body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d .scene-bg {display:block}
   /* The private office has no seats anchored to the image; cover the full stage without stretching. */
