@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>초코 ↔ ChatGPT 브리지 · ChoKo QUANT</title>
-<meta name="description" content="초코가 준 작업 브리프를 ChatGPT로 넘기고, ChatGPT 답변을 초코에게 바로 되돌려주는 원클릭 중계 페이지.">
+<meta name="description" content="초코가 준 작업 브리프를 ChatGPT로 넘기고, ChatGPT 답변을 초코에게 바로 되돌려주는 원클릭 중계 페이지. v2 — 비서 착용샷 작업팩(미제작 조합 → 원클릭 프롬프트 → 초코 등록).">
 <meta name="theme-color" content="#04080f">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23081224'/%3E%3Cpath d='M17 21h17l-6 7H24l-2 4 2 4h4l6 7H17l-5-11z' fill='%23e9f2ff'/%3E%3Cpath d='M41 21h8l-9 22h-8z' fill='%23ff3b5c'/%3E%3C/svg%3E">
@@ -218,6 +218,124 @@
   .tip{margin:0;font-size:12px;color:var(--muted);line-height:1.6;padding:11px 13px;border-radius:12px;border:1px dashed rgba(146,190,255,.22);background:rgba(99,200,255,.04)}
   .tip b{color:#CFEBFF}
 
+  /* ══ v2 · 모드 전환 탭 ══════════════════════════════ */
+  .modes{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:20px;padding:6px;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.028)}
+  .mode-tab{appearance:none;-webkit-appearance:none;display:flex;align-items:center;gap:9px;min-height:56px;padding:9px 11px;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--ink-2);font-family:inherit;text-align:left;cursor:pointer;transition:.16s;min-width:0}
+  .mode-tab:hover{background:rgba(255,255,255,.045)}
+  .mode-tab:focus-visible{outline:2px solid rgba(99,200,255,.7);outline-offset:2px}
+  .mode-tab.on{background:linear-gradient(180deg,rgba(99,200,255,.16),rgba(99,200,255,.05));border-color:rgba(99,200,255,.42);box-shadow:0 14px 28px -22px #54BCEE}
+  .mode-tab[data-mode="fit"].on{background:linear-gradient(180deg,rgba(246,205,122,.17),rgba(246,205,122,.05));border-color:rgba(246,205,122,.44);box-shadow:0 14px 28px -22px #E2A23F}
+  .m-ico{font-size:18px;line-height:1;flex:0 0 auto}
+  .m-txt{min-width:0;display:flex;flex-direction:column;gap:1px}
+  .m-txt b{font-size:13px;font-weight:800;letter-spacing:-.01em;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .m-txt small{font-size:10.5px;font-weight:700;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+  .mode-tab.on .m-txt b{color:#fff}
+  @media (max-width:420px){.mode-tab{min-height:52px;gap:7px;padding:8px 9px}.m-txt b{font-size:12px}.m-txt small{font-size:9.5px}}
+
+  /* ══ v2 · 착용샷 작업팩 ═════════════════════════════ */
+  .panel{margin-top:16px}
+  .fit-sum{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+  .fit-sum h2{margin:0;font-size:18px;font-weight:800;letter-spacing:-.025em;line-height:1.35}
+  .fit-sum h2 small{display:block;font-size:11.5px;font-weight:700;color:var(--muted);letter-spacing:.01em;margin-top:3px}
+  .fit-count{display:flex;align-items:baseline;gap:7px;padding:7px 13px;border-radius:13px;border:1px solid rgba(246,205,122,.34);background:rgba(246,205,122,.09)}
+  .fit-count b{font-size:23px;font-weight:800;color:#FFE7B6;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1}
+  .fit-count span{font-size:11px;font-weight:800;color:var(--muted)}
+  .fit-lead{margin:10px 0 0;font-size:12.5px;color:var(--ink-2);line-height:1.6;max-width:70ch}
+
+  .fgrades{display:flex;flex-wrap:wrap;gap:6px;margin-top:13px}
+  .fbtn{appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.035);color:var(--ink-2);font-family:inherit;font-size:12px;font-weight:800;padding:7px 11px;border-radius:10px;cursor:pointer;transition:.15s;display:inline-flex;align-items:center;gap:6px;min-height:36px}
+  .fbtn em{font-style:normal;font-size:10.5px;font-weight:800;color:var(--muted);font-variant-numeric:tabular-nums}
+  .fbtn:hover{background:rgba(99,200,255,.09);border-color:rgba(99,200,255,.3);color:#DDF3FF}
+  .fbtn.on{background:linear-gradient(180deg,rgba(246,205,122,.22),rgba(246,205,122,.09));border-color:rgba(246,205,122,.5);color:#FFE7B6}
+  .fbtn.on em{color:#F6CD7A}
+  .fbtn:focus-visible{outline:2px solid rgba(99,200,255,.7);outline-offset:2px}
+  .fbtn.sm{font-size:11.5px;padding:5px 10px;min-height:31px;border-radius:9px;font-weight:800}
+  .frow{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .frow .f-k{font-size:10.5px;font-weight:800;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;flex:0 0 auto}
+
+  .ftools{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:12px}
+  .ftools input{width:100%;min-height:42px;padding:0 13px;border-radius:12px;border:1px solid var(--line);background:rgba(3,9,16,.72);color:var(--ink);font-family:inherit;font-size:14px;outline:none}
+  .ftools input::placeholder{color:#61748c}
+  .ftools input:focus{border-color:rgba(99,200,255,.55);box-shadow:0 0 0 3px rgba(99,200,255,.13)}
+  .ftools .btn{min-height:42px;font-size:13px;padding:0 12px}
+
+  .fstate{margin-top:10px;font-size:11.5px;color:var(--muted);line-height:1.5}
+  .fstate b{color:#CFEBFF}
+  .fstate.err{color:#FFC2CC}
+
+  .fitgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+  @media (min-width:560px){.fitgrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}}
+  @media (min-width:900px){.fitgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+  @media (min-width:1120px){.fitgrid{grid-template-columns:repeat(5,minmax(0,1fr))}}
+
+  .fitcard{appearance:none;position:relative;display:flex;flex-direction:column;gap:0;padding:0;border:1px solid var(--line);border-radius:14px;background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.014));cursor:pointer;font-family:inherit;text-align:left;overflow:hidden;transition:.15s;min-width:0}
+  .fitcard:hover{border-color:rgba(99,200,255,.36);transform:translateY(-1px)}
+  .fitcard:focus-visible{outline:2px solid rgba(99,200,255,.75);outline-offset:2px}
+  .fitcard[aria-pressed="true"]{border-color:rgba(246,205,122,.72);box-shadow:0 0 0 1px rgba(246,205,122,.4),0 18px 34px -26px #000;background:linear-gradient(180deg,rgba(246,205,122,.13),rgba(246,205,122,.03))}
+  .fc-pair{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:rgba(146,190,255,.08);aspect-ratio:2/1.06;overflow:hidden}
+  .fc-pair img{width:100%;height:100%;object-fit:cover;object-position:50% 20%;display:block;background:#0a1422}
+  .fc-pair img.it{object-fit:contain;object-position:50% 50%;padding:6px;background:radial-gradient(circle at 50% 45%,rgba(246,205,122,.1),rgba(6,13,22,.9))}
+  .fc-pair img.bad{opacity:0}
+  .fc-badge{position:absolute;top:7px;left:7px;font-size:9.5px;font-weight:800;letter-spacing:.06em;padding:2px 6px;border-radius:6px;background:rgba(4,10,18,.82);border:1px solid var(--line);color:#DCE9F8;backdrop-filter:blur(4px)}
+  .fc-badge.g-US{color:#0A0F14;background:linear-gradient(180deg,#FFF0C4,#F6CD7A);border-color:transparent}
+  .fc-badge.g-SS{color:#FFE7B6;border-color:rgba(246,205,122,.5);background:rgba(246,205,122,.16)}
+  .fc-badge.g-S{color:#BFE8FF;border-color:rgba(99,200,255,.42);background:rgba(99,200,255,.14)}
+  .fc-pick{position:absolute;top:7px;right:7px;width:21px;height:21px;border-radius:7px;border:1.5px solid rgba(146,190,255,.45);background:rgba(4,10,18,.7);display:grid;place-items:center;transition:.15s}
+  .fitcard[aria-pressed="true"] .fc-pick{background:linear-gradient(180deg,#FCE0A6,#E2A23F);border-color:transparent}
+  .fitcard[aria-pressed="true"] .fc-pick::after{content:"";width:10px;height:6px;border-left:2.2px solid #2A1A02;border-bottom:2.2px solid #2A1A02;transform:rotate(-45deg) translate(1px,-1px)}
+  .fc-nm{display:block;font-size:12.5px;font-weight:800;color:var(--ink);padding:8px 9px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}
+  .fc-item{display:block;font-size:11px;font-weight:700;color:var(--muted);padding:1px 9px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fitcard[aria-pressed="true"] .fc-item{color:#FFE7B6}
+
+  .fit-more{width:100%;margin-top:11px;min-height:46px;font-size:13.5px}
+
+  /* 선택 미리보기 */
+  .prev{margin-top:14px}
+  .prev-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+  .prev-head h3{margin:0;font-size:14px;font-weight:800;letter-spacing:-.01em}
+  .prev-head h3 span{color:var(--gold)}
+  .prev-list{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+  .prev-list[hidden]{display:none}
+  .pcard{flex:0 0 auto;width:206px;border:1px solid var(--line);border-radius:13px;background:rgba(255,255,255,.03);overflow:hidden}
+  .pcard .pp{display:grid;grid-template-columns:1.15fr .85fr;gap:1px;background:rgba(146,190,255,.09);height:158px}
+  .pcard .pp img{width:100%;height:100%;object-fit:contain;object-position:50% 50%;padding:5px;background:radial-gradient(circle at 50% 42%,rgba(99,200,255,.09),rgba(6,13,22,.92));display:block}
+  .pcard .pp img.it{background:radial-gradient(circle at 50% 45%,rgba(246,205,122,.11),rgba(6,13,22,.92))}
+  .pcard .pm{padding:8px 9px 9px}
+  .pcard .pm b{display:block;font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pcard .pm span{display:block;font-size:10.5px;font-weight:700;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pcard .pm .pkey{font-family:var(--mono);font-size:9.5px;color:#8FB6D8;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pcard .pa{display:flex;gap:5px;padding:0 9px 9px}
+  .pcard .pa a{flex:1;font-size:10px;font-weight:800;text-align:center;text-decoration:none;color:#9DD9FF;border:1px solid var(--line);border-radius:7px;padding:4px 0}
+  .pcard .pa a:hover{background:rgba(99,200,255,.1)}
+  .prev-empty{margin:0;font-size:12px;color:var(--muted)}
+
+  .prax{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+  .prax .span2{grid-column:1/-1}
+  @media (min-width:640px){.prax{grid-template-columns:1.4fr 1fr 1fr}}
+  .prax .btn{min-height:48px;font-size:13.5px}
+
+  details.promptbox{margin-top:11px;border:1px solid var(--line-soft);border-radius:12px;background:rgba(255,255,255,.022);overflow:hidden}
+  details.promptbox>summary{cursor:pointer;list-style:none;padding:11px 13px;font-size:12.5px;font-weight:800;color:var(--ink-2);display:flex;align-items:center;justify-content:space-between;gap:8px}
+  details.promptbox>summary::-webkit-details-marker{display:none}
+  details.promptbox>summary::after{content:"▾";color:var(--muted);font-size:11px}
+  details.promptbox[open]>summary::after{transform:rotate(180deg)}
+  details.promptbox pre{margin:0;padding:0 13px 13px;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);font-size:11.5px;line-height:1.66;color:#B9CCE2;max-height:300px;overflow:auto}
+
+  .step2{margin-top:14px}
+  .step2 .stage-head{margin-bottom:6px}
+  .step2 p{margin:0;font-size:12.5px;color:var(--ink-2);line-height:1.65}
+  .step2 .keyline{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px}
+  .keyline code{font-family:var(--mono);font-size:10.5px;color:#FFE7B6;background:rgba(246,205,122,.08);border:1px solid rgba(246,205,122,.26);border-radius:7px;padding:3px 7px}
+
+  /* 하단 고정 액션 바 */
+  .dock{position:fixed;left:0;right:0;bottom:0;z-index:80;padding:9px 12px calc(9px + env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(4,8,15,0),rgba(4,8,15,.86) 32%,rgba(4,8,15,.97));pointer-events:none}
+  .dock-in{pointer-events:auto;max-width:1180px;margin:0 auto;display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;padding:8px;border:1px solid rgba(246,205,122,.3);border-radius:15px;background:rgba(8,17,29,.96);box-shadow:0 20px 40px -22px #000}
+  .dk-info{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:50px;padding:0 4px}
+  .dk-info b{font-size:17px;font-weight:800;color:#FFE7B6;line-height:1.1;font-variant-numeric:tabular-nums}
+  .dk-info span{font-size:9.5px;font-weight:800;color:var(--muted)}
+  .dock .btn{min-height:44px;font-size:13px;padding:0 12px}
+  body.fit-on{padding-bottom:84px}
+
   /* ── 푸터 ─────────────────────────────────────────── */
   footer{margin-top:26px;padding-top:16px;border-top:1px solid var(--line-soft);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--muted)}
   footer .fl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
@@ -254,6 +372,11 @@
     .guide-body{grid-template-columns:repeat(3,1fr)}
     .guide-foot{flex-direction:row;align-items:center;gap:12px}
     .tip{flex:1}
+    .modes{margin-top:24px}
+    .mode-tab{min-height:62px;padding:10px 15px;gap:11px}
+    .m-txt b{font-size:14px}
+    .m-txt small{font-size:11px}
+    .fit-sum h2{font-size:20px}
     textarea{min-height:170px;font-size:15.5px}
     #brief{min-height:196px}
   }
@@ -290,6 +413,19 @@
       <span class="chip">③ 답변 정리해 초코에게</span>
     </div>
   </header>
+
+  <nav class="modes" role="tablist" aria-label="브리지 모드">
+    <button class="mode-tab on" type="button" role="tab" id="tabGeneral" aria-selected="true" aria-controls="panel-general" data-mode="general">
+      <span class="m-ico" aria-hidden="true">💬</span>
+      <span class="m-txt"><b>일반 작업 중계</b><small>브리프 → ChatGPT → 초코</small></span>
+    </button>
+    <button class="mode-tab" type="button" role="tab" id="tabFit" aria-selected="false" aria-controls="panel-fit" data-mode="fit">
+      <span class="m-ico" aria-hidden="true">👗</span>
+      <span class="m-txt"><b>비서 착용샷 작업팩</b><small>미제작 <span id="fitTabCount">–</span>건 · 원클릭 프롬프트</small></span>
+    </button>
+  </nav>
+
+  <div class="panel" id="panel-general" role="tabpanel" aria-labelledby="tabGeneral">
 
   <div class="stages">
 
@@ -410,6 +546,82 @@
     </div>
   </details>
 
+  </div><!-- /panel-general -->
+
+  <!-- ═══ 👗 비서 착용샷 작업팩 (v2) ═══ -->
+  <section class="panel" id="panel-fit" role="tabpanel" aria-labelledby="tabFit" hidden>
+
+    <div class="card s2 fit-head">
+      <div class="fit-sum">
+        <h2>👗 비서 착용샷 작업팩<small>아직 만들지 않은 비서 × 의상 조합만 모았습니다</small></h2>
+        <div class="fit-count"><b id="fitRemain">–</b><span>남은 미제작</span></div>
+      </div>
+      <p class="fit-lead">조합을 고르면 <b>비서 원본 전신 + 의상 원본</b>이 나란히 뜨고, 위 두 이미지 주소와 생성 지시가 한 번에 복사됩니다. ChatGPT에서 만든 사진을 피클(초코) 채팅에 올리면 끊기지 않고 바로 등록됩니다.</p>
+
+      <div class="fgrades" id="gradeRow" role="group" aria-label="등급 필터"></div>
+      <div class="frow" id="slotRow" role="group" aria-label="종류 필터">
+        <span class="f-k">종류</span>
+        <button class="fbtn sm on" type="button" data-slot="ALL">전체</button>
+        <button class="fbtn sm" type="button" data-slot="fit">의상</button>
+        <button class="fbtn sm" type="button" data-slot="acc">액세서리</button>
+      </div>
+
+      <div class="ftools">
+        <input id="fitSearch" type="search" inputmode="search" autocomplete="off" placeholder="비서 · 의상 이름으로 찾기" aria-label="비서 또는 의상 이름 검색">
+        <button class="btn btn-ghost" type="button" id="fitClear">선택 해제</button>
+      </div>
+      <p class="fstate" id="fitState">목록을 불러오는 중…</p>
+    </div>
+
+    <div class="card prev" id="fitPrev">
+      <div class="prev-head">
+        <h3>선택한 조합 <span id="prevCount">0</span></h3>
+        <span class="cnt" style="font-size:11px;font-weight:700;color:var(--muted)">최대 12건까지 한 번에 복사</span>
+      </div>
+      <p class="prev-empty" id="prevEmpty">아래 목록에서 조합을 눌러 고르세요. 여러 개를 고르면 한 번에 프롬프트가 만들어집니다.</p>
+      <div class="prev-list" id="prevList" hidden></div>
+
+      <div class="prax">
+        <button class="btn btn-cyan" type="button" id="fitCopyPrompt"><span class="ico" aria-hidden="true">📋</span>프롬프트 복사</button>
+        <button class="btn btn-primary" type="button" id="fitOpenGpt"><span class="ico" aria-hidden="true">🚀</span>ChatGPT 열기</button>
+        <button class="btn btn-ghost span2" type="button" id="fitCopyKey"><span class="ico" aria-hidden="true">📝</span>초코에게 등록 요청 문구 복사</button>
+      </div>
+
+      <details class="promptbox">
+        <summary>복사될 프롬프트 미리보기</summary>
+        <pre id="fitPromptPreview">조합을 고르면 여기에 프롬프트가 나타납니다.</pre>
+      </details>
+      <p class="hint">「ChatGPT 열기」는 프롬프트를 먼저 복사한 뒤 <b>chatgpt.com</b>을 엽니다 — 입력창에 붙여넣고 ①·② 이미지를 첨부하면 끝.</p>
+    </div>
+
+    <div class="fitgrid" id="fitGrid"></div>
+    <button class="btn btn-ghost fit-more" type="button" id="fitMore" hidden>더 보기</button>
+
+    <div class="card step2">
+      <div class="stage-head">
+        <div class="step gd" aria-hidden="true">2</div>
+        <div>
+          <h2 class="stage-title" id="fitT2">ChatGPT 결과 → 초코 등록<small>사진만 올리면 등록까지 끝</small></h2>
+        </div>
+      </div>
+      <p>ChatGPT에서 생성된 이미지를 저장해 피클(초코) 채팅에 올려주시면 자동으로 누끼·정규화·WebP 등록까지 완료됩니다. 함께 올릴 등록 문구는 아래 버튼으로 복사하세요.</p>
+      <div class="keyline" id="keyLine"></div>
+      <div class="prax" style="grid-template-columns:1fr">
+        <button class="btn btn-primary" type="button" id="fitCopyKey2"><span class="ico" aria-hidden="true">📝</span>{sec_id}__{item_id} 착용샷 등록해줘 — 문구 복사</button>
+      </div>
+      <p class="hint">등록 파일 이름 규칙은 <b>{sec_id}__{item_id}.webp</b> 입니다(예: <code>us-sec-1__m_f1.webp</code>). 초코가 그 이름으로 <code>hq/assets/sec-fit/</code> 에 넣으면 피팅룸·상점에 바로 나타납니다.</p>
+    </div>
+
+  </section>
+
+  <div class="dock" id="fitDock" hidden>
+    <div class="dock-in">
+      <div class="dk-info"><b id="dkCount">0</b><span>건 선택</span></div>
+      <button class="btn btn-cyan" type="button" id="dkCopy"><span class="ico" aria-hidden="true">📋</span>프롬프트 복사</button>
+      <button class="btn btn-primary" type="button" id="dkOpen"><span class="ico" aria-hidden="true">🚀</span>ChatGPT</button>
+    </div>
+  </div>
+
   <footer>
     <div class="fl">
       <span class="lock">🔒 입력한 내용은 이 기기 브라우저에만 저장돼요 (서버 전송 없음)</span>
@@ -417,7 +629,7 @@
     <div class="fl">
       <a href="../index.html">초코퀀트 분석기</a>
       <a href="../hq/">가상사옥</a>
-      <span>v1.0 · 2026-12-01</span>
+      <span>v2.0 · 2026-12-05</span>
     </div>
   </footer>
 </div>
@@ -785,6 +997,419 @@
     var p = readParam();
     if(p.task){ brief.value = p.task; banner.classList.add("on"); syncCounts(); }
   });
+})();
+</script>
+
+<script>
+/* ═══ v2 — 👗 비서 착용샷 작업팩 ═══════════════════════════════════════════
+   · fit_queue.json (build_fit_queue.py 생성) 만 읽는다 — 페이지에서 아무것도 쓰지 않는다.
+   · 선택한 조합의 전신·의상 URL + 생성 지시를 한 번에 복사해 ChatGPT로 넘기고,
+     돌아온 사진을 초코에게 올릴 때 쓸 등록 문구까지 같이 복사한다. */
+(function(){
+  "use strict";
+
+  var $ = function(s){ return document.querySelector(s); };
+  var KEY_MODE = "chokoGptBridge.mode.v2";
+  var KEY_SEL  = "chokoGptBridge.fitSel.v1";
+  var MAX_SEL  = 12;
+  var PAGE     = 60;
+
+  var S = { data:null, grade:"ALL", slot:"ALL", q:"", sel:[], shown:PAGE, map:{}, loading:false, err:"", mode:"general" };
+  var els = {
+    tabs: [].slice.call(document.querySelectorAll(".mode-tab")),
+    tabCount: $("#fitTabCount"),
+    remain: $("#fitRemain"),
+    gradeRow: $("#gradeRow"),
+    slotRow: $("#slotRow"),
+    search: $("#fitSearch"),
+    clear: $("#fitClear"),
+    state: $("#fitState"),
+    grid: $("#fitGrid"),
+    more: $("#fitMore"),
+    prevList: $("#prevList"),
+    prevEmpty: $("#prevEmpty"),
+    prevCount: $("#prevCount"),
+    preview: $("#fitPromptPreview"),
+    keyLine: $("#keyLine"),
+    dock: $("#fitDock"),
+    dkCount: $("#dkCount"),
+    copy: $("#fitCopyPrompt"),
+    open: $("#fitOpenGpt"),
+    copyKey: $("#fitCopyKey"),
+    copyKey2: $("#fitCopyKey2"),
+    dkCopy: $("#dkCopy"),
+    dkOpen: $("#dkOpen"),
+    host: $("#toastHost")
+  };
+
+  /* ── 토스트 (v1 과 같은 모양, 별도 클로저) ─────────── */
+  function toast(msg, opt){
+    opt = opt || {};
+    if(!els.host) return;
+    var old = els.host.firstChild;
+    if(old) els.host.removeChild(old);
+    var el = document.createElement("div");
+    el.className = "toast" + (opt.gold ? " gold" : "");
+    var m = document.createElement("span");
+    m.className = "t-msg";
+    m.textContent = msg;
+    el.appendChild(m);
+    els.host.appendChild(el);
+    setTimeout(function(){ if(el.parentNode) el.parentNode.removeChild(el); }, opt.ms || 3400);
+  }
+
+  /* ── 복사 ─────────────────────────────────────── */
+  function copyRaw(text){
+    return new Promise(function(resolve){
+      var done = function(ok){ resolve(!!ok); };
+      try{
+        if(navigator.clipboard && window.isSecureContext && navigator.clipboard.writeText){
+          navigator.clipboard.writeText(text).then(function(){ done(true); }, function(){ done(legacy(text)); });
+          return;
+        }
+      }catch(e){}
+      done(legacy(text));
+    });
+  }
+  function legacy(text){
+    var ok = false;
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.setAttribute("aria-hidden", "true");
+    ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;";
+    document.body.appendChild(ta);
+    try{ ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); ok = document.execCommand("copy"); }catch(e){ ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+  function copyWith(text, okMsg, failMsg){
+    return copyRaw(text).then(function(ok){
+      toast(ok ? okMsg : failMsg, ok ? {gold:true} : {ms:5200});
+      return ok;
+    });
+  }
+
+  /* ── 모드 탭 ──────────────────────────────────── */
+  function setMode(m){
+    S.mode = m;
+    els.tabs.forEach(function(t){
+      var on = t.getAttribute("data-mode") === m;
+      t.classList.toggle("on", on);
+      t.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    $("#panel-general").hidden = (m !== "general");
+    $("#panel-fit").hidden = (m !== "fit");
+    document.body.classList.toggle("fit-on", m === "fit" && S.sel.length > 0);
+    syncDock();
+    try{ localStorage.setItem(KEY_MODE, m); }catch(e){}
+    if(m === "fit" && !S.data && !S.loading) load();
+  }
+  els.tabs.forEach(function(t){
+    t.addEventListener("click", function(){ setMode(t.getAttribute("data-mode")); });
+    t.addEventListener("keydown", function(ev){
+      if(ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+      ev.preventDefault();
+      var i = ev.key === "ArrowRight" ? 1 : -1;
+      var next = els.tabs[(els.tabs.indexOf(t) + i + els.tabs.length) % els.tabs.length];
+      next.focus(); next.click();
+    });
+  });
+
+  /* ── 데이터 ───────────────────────────────────── */
+  function load(){
+    S.loading = true; S.err = "";
+    els.state.className = "fstate";
+    els.state.textContent = "목록을 불러오는 중…";
+    fetch("fit_queue.json", {cache:"no-store"}).then(function(r){
+      if(!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function(d){
+      S.data = d || {};
+      S.data.queue = d.queue || [];
+      S.map = {};
+      S.data.queue.forEach(function(q){ S.map[q.key] = q; });
+      S.sel = S.sel.filter(function(k){ return !!S.map[k]; });
+      S.loading = false;
+      var n = S.data.queue.length;
+      els.remain.textContent = n.toLocaleString();
+      els.tabCount.textContent = n.toLocaleString();
+      buildGrades();
+      render();
+      renderPreview();
+    }).catch(function(e){
+      S.loading = false;
+      S.err = String(e && e.message || e);
+      els.state.className = "fstate err";
+      els.state.textContent = "작업팩 목록을 불러오지 못했습니다 (" + S.err + "). 새로고침하거나 잠시 뒤 다시 열어 주세요.";
+      els.remain.textContent = "–";
+    });
+  }
+
+  function filtered(){
+    if(!S.data) return [];
+    var q = S.q.trim().toLowerCase();
+    return S.data.queue.filter(function(x){
+      if(S.grade !== "ALL" && x.grade !== S.grade) return false;
+      if(S.slot === "fit" && x.item_slot !== "fit") return false;
+      if(S.slot === "acc" && x.item_slot === "fit") return false;
+      if(q && (String(x.sec_name) + " " + String(x.item_name) + " " + String(x.key)).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+  }
+
+  /* ── 등급 칩 ─────────────────────────────────── */
+  function buildGrades(){
+    var order = (S.data && S.data.grade_order) || ["US","SS","S","A","B"];
+    var labels = {US:"US", SS:"SS", S:"S", A:"A", B:"B"};
+    var html = '<span class="f-k">등급</span>' +
+      '<button class="fbtn on" type="button" data-grade="ALL">전체 <em>0</em></button>' +
+      order.map(function(g){
+        return '<button class="fbtn" type="button" data-grade="' + g + '">' + (labels[g] || g) + ' <em>0</em></button>';
+      }).join("");
+    els.gradeRow.innerHTML = html;
+  }
+  function syncChips(){
+    var base = (S.data ? S.data.queue : []).filter(function(x){
+      if(S.slot === "fit" && x.item_slot !== "fit") return false;
+      if(S.slot === "acc" && x.item_slot === "fit") return false;
+      return true;
+    });
+    var counts = {ALL: base.length};
+    base.forEach(function(x){ counts[x.grade] = (counts[x.grade] || 0) + 1; });
+    [].forEach.call(els.gradeRow.querySelectorAll("[data-grade]"), function(b){
+      var g = b.getAttribute("data-grade");
+      var em = b.querySelector("em");
+      if(em) em.textContent = (counts[g] || 0).toLocaleString();
+      b.classList.toggle("on", g === S.grade);
+    });
+    [].forEach.call(els.slotRow.querySelectorAll("[data-slot]"), function(b){
+      b.classList.toggle("on", b.getAttribute("data-slot") === S.slot);
+    });
+  }
+
+  /* ── 목록 ─────────────────────────────────────── */
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function genderTxt(g){ return g === "F" ? "여" : (g === "M" ? "남" : "공용"); }
+
+  function cardHTML(x){
+    var on = S.sel.indexOf(x.key) >= 0;
+    return '<button class="fitcard" type="button" data-key="' + esc(x.key) + '" aria-pressed="' + (on ? "true" : "false") + '" title="' + esc(x.sec_name + " × " + x.item_name) + '">'
+      + '<span class="fc-badge g-' + esc(x.grade) + '">' + esc(x.grade) + '</span>'
+      + '<span class="fc-pick" aria-hidden="true"></span>'
+      + '<span class="fc-pair">'
+      +   '<img src="' + esc(x.sec_face_url) + '" alt="' + esc(x.sec_name) + ' 전신" loading="lazy" decoding="async" onerror="this.classList.add(\'bad\')">'
+      +   '<img class="it" src="' + esc(x.item_thumb_url) + '" alt="' + esc(x.item_name) + '" loading="lazy" decoding="async" onerror="this.classList.add(\'bad\')">'
+      + '</span>'
+      + '<span class="fc-nm">' + esc(x.sec_name) + '</span>'
+      + '<span class="fc-item">' + esc(x.item_name) + '</span>'
+      + '</button>';
+  }
+
+  function render(){
+    if(!S.data) return;
+    var list = filtered();
+    syncChips();
+    var slice = list.slice(0, S.shown);
+    els.grid.innerHTML = slice.map(cardHTML).join("");
+    els.more.hidden = list.length <= S.shown;
+    if(!els.more.hidden) els.more.textContent = "더 보기 (" + (list.length - S.shown).toLocaleString() + "건 남음)";
+    var grades = {};
+    list.forEach(function(x){ grades[x.grade] = (grades[x.grade] || 0) + 1; });
+    var cond = [];
+    if(S.grade !== "ALL") cond.push(S.grade + "급");
+    if(S.slot === "fit") cond.push("의상");
+    if(S.slot === "acc") cond.push("액세서리");
+    if(S.q.trim()) cond.push("‘" + S.q.trim() + "’ 검색");
+    els.state.className = "fstate";
+    els.state.innerHTML = (cond.length ? cond.join(" · ") + " — " : "") + "<b>" + list.length.toLocaleString() + "건</b>"
+      + (list.length > slice.length ? " 중 " + slice.length.toLocaleString() + "건 표시" : "")
+      + (Object.keys(grades).length ? " · " + Object.keys(grades).map(function(g){ return g + " " + grades[g]; }).join(" / ") : "");
+  }
+
+  els.gradeRow.addEventListener("click", function(ev){
+    var b = ev.target.closest("[data-grade]");
+    if(!b) return;
+    S.grade = b.getAttribute("data-grade");
+    S.shown = PAGE;
+    render();
+  });
+  els.slotRow.addEventListener("click", function(ev){
+    var b = ev.target.closest("[data-slot]");
+    if(!b) return;
+    S.slot = b.getAttribute("data-slot");
+    S.shown = PAGE;
+    render();
+  });
+  var sTimer = null;
+  els.search.addEventListener("input", function(){
+    if(sTimer) clearTimeout(sTimer);
+    sTimer = setTimeout(function(){
+      S.q = els.search.value || "";
+      S.shown = PAGE;
+      render();
+    }, 140);
+  });
+  els.more.addEventListener("click", function(){
+    S.shown += PAGE;
+    render();
+  });
+  els.grid.addEventListener("click", function(ev){
+    var c = ev.target.closest(".fitcard");
+    if(!c) return;
+    toggle(c.getAttribute("data-key"));
+  });
+
+  /* ── 선택 ─────────────────────────────────────── */
+  function toggle(key){
+    if(!key) return;
+    var i = S.sel.indexOf(key);
+    if(i >= 0){
+      S.sel.splice(i, 1);
+    }else{
+      if(S.sel.length >= MAX_SEL){
+        toast("한 번에 " + MAX_SEL + "건까지만 고를 수 있어요 — 한 건씩 나눠서 복사해 주세요", {ms:4200});
+        return;
+      }
+      S.sel.push(key);
+    }
+    var card = els.grid.querySelector('.fitcard[data-key="' + (window.CSS && CSS.escape ? CSS.escape(key) : key) + '"]');
+    if(card) card.setAttribute("aria-pressed", S.sel.indexOf(key) >= 0 ? "true" : "false");
+    try{ localStorage.setItem(KEY_SEL, JSON.stringify(S.sel)); }catch(e){}
+    document.body.classList.toggle("fit-on", S.mode === "fit" && S.sel.length > 0);
+    renderPreview();
+    syncDock();
+  }
+  function clearSel(){
+    if(!S.sel.length){ toast("고른 조합이 없어요"); return; }
+    S.sel = [];
+    try{ localStorage.setItem(KEY_SEL, "[]"); }catch(e){}
+    [].forEach.call(els.grid.querySelectorAll('.fitcard[aria-pressed="true"]'), function(c){ c.setAttribute("aria-pressed", "false"); });
+    document.body.classList.remove("fit-on");
+    renderPreview();
+    syncDock();
+    toast("선택을 비웠어요");
+  }
+  els.clear.addEventListener("click", clearSel);
+
+  function selected(){ return S.sel.map(function(k){ return S.map[k]; }).filter(Boolean); }
+
+  /* ── 미리보기 ─────────────────────────────────── */
+  function renderPreview(){
+    var list = selected();
+    els.prevCount.textContent = list.length;
+    els.prevEmpty.hidden = list.length > 0;
+    els.prevList.hidden = list.length === 0;
+    els.prevList.innerHTML = list.map(function(x){
+      return '<div class="pcard">'
+        + '<div class="pp">'
+        +   '<img src="' + esc(x.sec_img_url) + '" alt="' + esc(x.sec_name) + ' 전신 원본" loading="lazy" decoding="async" onerror="this.classList.add(\'bad\')">'
+        +   '<img class="it" src="' + esc(x.item_img_url) + '" alt="' + esc(x.item_name) + ' 상품 원본" loading="lazy" decoding="async" onerror="this.classList.add(\'bad\')">'
+        + '</div>'
+        + '<div class="pm"><b>' + esc(x.sec_name) + ' <span style="color:#F6CD7A">' + esc(x.grade) + '</span></b>'
+        +   '<span>' + esc(x.item_name) + ' · ' + genderTxt(x.gender) + '</span>'
+        +   '<span class="pkey">' + esc(x.key) + '</span>'
+        + '</div>'
+        + '<div class="pa"><a href="' + esc(x.sec_img_url) + '" target="_blank" rel="noopener noreferrer">① 전신 열기</a>'
+        +   '<a href="' + esc(x.item_img_url) + '" target="_blank" rel="noopener noreferrer">② 의상 열기</a></div>'
+        + '</div>';
+    }).join("");
+    var p = buildPrompt(list);
+    els.preview.textContent = p || "조합을 고르면 여기에 프롬프트가 나타납니다.";
+    els.keyLine.innerHTML = list.length
+      ? list.slice(0, 12).map(function(x){ return '<code>' + esc(x.key) + '</code>'; }).join("")
+      : '<code>등록 키가 여기에 표시됩니다</code>';
+  }
+
+  function syncDock(){
+    var on = S.sel.length > 0 && S.mode === "fit";
+    els.dock.hidden = !on;
+    els.dkCount.textContent = S.sel.length;
+    document.body.classList.toggle("fit-on", on);
+  }
+
+  /* ── 프롬프트 ─────────────────────────────────── */
+  function instruction(){
+    var d = (S.data && S.data.prompt) || {};
+    return d.instruction || "첫 번째 사진의 인물 얼굴·헤어·체형·포즈를 그대로 유지하고, 두 번째 사진의 의상/액세서리를 자연스럽게 착용한 전신 실사 스튜디오 사진. 순백색(#FFFFFF) 단색 배경, 전신 머리끝부터 발끝까지 여백 포함, 정면 시선, 고해상도";
+  }
+  function buildPrompt(list){
+    if(!list.length) return "";
+    var one = list.length === 1;
+    var L = [];
+    L.push(one ? "[초코퀀트 비서 착용샷 생성 요청]" : "[초코퀀트 비서 착용샷 생성 요청 · " + list.length + "건]");
+    L.push("");
+    list.forEach(function(x, i){
+      if(!one) L.push("── " + (i + 1) + "/" + list.length + " · " + x.sec_name + " (" + x.grade + "·" + genderTxt(x.gender) + ") × " + x.item_name + " ──");
+      L.push("① 인물 원본 전신 사진 — 얼굴·헤어·체형·포즈 기준");
+      L.push(x.sec_img_url);
+      L.push("");
+      L.push("② " + (x.item_slot === "fit" ? "의상" : "아이템") + " 원본 상품 사진");
+      L.push(x.item_img_url);
+      L.push("");
+      L.push("③ 생성 지시");
+      L.push(instruction() + " (세로 전신 · 1024x1536)");
+      L.push("");
+      L.push("④ 등록 키 — 생성한 사진을 이 이름으로 초코에게 등록 요청");
+      L.push(x.key);
+      if(!one) L.push("");
+    });
+    L.push("※ 두 이미지를 첨부한 뒤 ③을 실행해 주세요. 링크가 자동으로 열리지 않으면 ①·② 링크를 열어 이미지를 저장해 첨부하면 됩니다.");
+    if(!one) L.push("※ 조합마다 따로 생성해 주세요 — 한 장에 여러 명을 합성하지 마세요.");
+    return L.join("\n");
+  }
+  function buildKeys(){
+    var list = selected();
+    if(!list.length) return "";
+    return list.map(function(x){ return x.key + " 착용샷 등록해줘"; }).join("\n");
+  }
+
+  function needSel(){
+    if(!S.data){ toast("목록을 먼저 불러와 주세요"); return true; }
+    if(!S.sel.length){ toast("조합을 먼저 하나 이상 골라 주세요"); return true; }
+    return false;
+  }
+
+  function doCopyPrompt(){
+    if(needSel()) return;
+    var t = buildPrompt(selected());
+    copyWith(t, "프롬프트를 복사했어요 — ChatGPT에 붙여넣고 ①·② 이미지를 첨부하세요", "복사가 막혔어요. 미리보기의 텍스트를 직접 선택해 복사해 주세요");
+  }
+  function doOpenGpt(){
+    if(needSel()) return;
+    var t = buildPrompt(selected());
+    var go = function(){
+      var w = window.open("https://chatgpt.com/", "_blank");
+      if(!w) location.href = "https://chatgpt.com/";
+    };
+    copyRaw(t).then(function(ok){
+      toast(ok ? "프롬프트 복사 완료 — ChatGPT가 열립니다. 붙여넣고 이미지를 첨부하세요" : "ChatGPT가 열립니다 — 프롬프트를 직접 복사해 붙여넣어 주세요", {gold:true, ms:4200});
+      go();
+    });
+  }
+  function doCopyKeys(){
+    if(needSel()) return;
+    copyWith(buildKeys(), "등록 요청 문구를 복사했어요 — 사진과 함께 초코 채팅에 올리면 끝", "복사가 막혔어요. 등록 키를 직접 적어 주세요");
+  }
+
+  els.copy.addEventListener("click", doCopyPrompt);
+  els.dkCopy.addEventListener("click", doCopyPrompt);
+  els.open.addEventListener("click", doOpenGpt);
+  els.dkOpen.addEventListener("click", doOpenGpt);
+  els.copyKey.addEventListener("click", doCopyKeys);
+  els.copyKey2.addEventListener("click", doCopyKeys);
+
+  /* ── 시작 ─────────────────────────────────────── */
+  try{ S.sel = JSON.parse(localStorage.getItem(KEY_SEL) || "[]") || []; }catch(e){ S.sel = []; }
+  if(!Array.isArray(S.sel)) S.sel = [];
+
+  (function boot(){
+    var m = "general";
+    try{ m = localStorage.getItem(KEY_MODE) || "general"; }catch(e){}
+    setMode(m === "fit" ? "fit" : "general");
+  })();
 })();
 </script>
 </body>
