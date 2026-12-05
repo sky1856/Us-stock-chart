@@ -31,6 +31,7 @@ begin
     or jsonb_typeof(p_artifact->'decisions') is distinct from 'array'
     or jsonb_typeof(p_artifact->'fills') is distinct from 'array'
     or jsonb_typeof(p_artifact->'skipped') is distinct from 'array'
+    or jsonb_typeof(p_artifact->'summary') is distinct from 'array'
   then raise exception 'invalid_artifact'; end if;
   if to_char((s->>'from')::date,'YYYY-MM-DD') <> s->>'from'
     or to_char((s->>'to')::date,'YYYY-MM-DD') <> s->>'to'
@@ -40,6 +41,12 @@ begin
     or m->>'fillCount' is distinct from jsonb_array_length(p_artifact->'fills')::text
     or m->>'skippedCount' is distinct from jsonb_array_length(p_artifact->'skipped')::text
   then raise exception 'invalid_artifact_counts'; end if;
+  if exists (
+    select 1 from jsonb_array_elements(p_artifact->'summary') x
+    where coalesce(x->>'strategy','') not in ('trend-v1','pullback-v1','benchmark-v1')
+      or jsonb_typeof(x->'realizedNetUsd') is distinct from 'number'
+      or coalesce(jsonb_typeof(x->'unrealizedNetUsd'),'') not in ('number','null')
+  ) or jsonb_array_length(p_artifact->'summary')<1 then raise exception 'invalid_profit_summary'; end if;
   insert into ckq_research_private.runs(run_id,artifact) values(rid,p_artifact) on conflict(run_id) do nothing;
   if found then return 'saved'; end if;
   select r.artifact into strict existing from ckq_research_private.runs r where r.run_id=rid;
@@ -55,7 +62,18 @@ returns jsonb language sql stable security definer set search_path = pg_catalog 
     'to', artifact#>>'{manifest,spec,to}', 'received_at', received_at,
     'decisions', (artifact#>>'{manifest,decisionCount}')::integer,
     'fills', (artifact#>>'{manifest,fillCount}')::integer,
-    'skipped', (artifact#>>'{manifest,skippedCount}')::integer)
+    'skipped', (artifact#>>'{manifest,skippedCount}')::integer,
+    'strategies', (
+      select jsonb_agg(jsonb_build_object('id', strategy, 'realized_usd', round(realized,2),
+        'unrealized_usd', case when complete then round(unrealized,2) end) order by strategy)
+      from (
+        select x->>'strategy' as strategy,
+          sum((x->>'realizedNetUsd')::numeric) as realized,
+          sum((x->>'unrealizedNetUsd')::numeric) as unrealized,
+          bool_and(x->>'unrealizedNetUsd' is not null) as complete
+        from jsonb_array_elements(artifact->'summary') x group by x->>'strategy'
+      ) summed
+    ))
   from ckq_research_private.runs order by sequence_id desc limit 1
 $$;
 revoke all on function public.ckq_latest_strategy_replay() from public;

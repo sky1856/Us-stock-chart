@@ -77,6 +77,17 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
         const x=await r.json(), d=/^\d{4}-\d{2}-\d{2}$/;
         if(!x||!d.test(x.from)||!d.test(x.to)||![x.decisions,x.fills,x.skipped].every(n=>Number.isSafeInteger(n)&&n>=0))return;
         summary.textContent='최신 전략 시뮬 · '+x.from+' ~ '+x.to+' · 판단 '+x.decisions+'건 · 체결 '+x.fills+'건';
+        const names={'trend-v1':'추세','pullback-v1':'눌림목','benchmark-v1':'비교 기준'};
+        const usd=new Intl.NumberFormat('ko-KR',{style:'currency',currency:'USD',signDisplay:'exceptZero',minimumFractionDigits:2});
+        if(Array.isArray(x.strategies)){
+          for(const row of x.strategies.slice(0,3)){
+            if(!row||!Object.hasOwn(names,row.id)||!Number.isFinite(row.realized_usd)||
+                !(row.unrealized_usd===null||Number.isFinite(row.unrealized_usd)))continue;
+            summary.append(document.createElement('br'),document.createTextNode(
+              names[row.id]+' · 확정손익 '+usd.format(row.realized_usd)+' · 평가손익 '+
+              (row.unrealized_usd===null?'시세 없음':usd.format(row.unrealized_usd))));
+          }
+        }
         summary.hidden=false;
       }).catch(()=>{});
       const r=await fetch(endpoint+'/rest/v1/rpc/ckq_public_room_fills',{method:'POST',credentials:'omit',

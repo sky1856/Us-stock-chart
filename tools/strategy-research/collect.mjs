@@ -51,7 +51,7 @@ export function collect(m,config,provenance){
   for(const p of people){
     for(const symbol of symbols){
       const s=inputs.get(symbol), perSymbolBudget=Math.floor(spec.initialUsd*100/symbols.length)/100;
-      let cash=perSymbolBudget, units=0, openCost=0, pending=null, markedClose=null;
+      let cash=perSymbolBudget, units=0, openCost=0, pending=null, markedClose=null, realizedNetUsd=0;
       const get=(k,i)=>i<s.off||m.dates[i]>s.lastReal?null:s[k][i-s.off];
       // Use only bars with positive observed volume and a corresponding price. No carry-forward.
       const observed=(k,i)=>num(get('v',i))&&num(get(k,i))?get(k,i):null;
@@ -70,7 +70,7 @@ export function collect(m,config,provenance){
               const net=buy?null:value-feeUsd-openCost;
               const ret=buy?null:net/openCost;
               if(buy){openCost=value+feeUsd;cash-=openCost;units=quantity;}
-              else{cash+=value-feeUsd;units=0;openCost=0;}
+              else{cash+=value-feeUsd;realizedNetUsd+=net;units=0;openCost=0;}
               fills.push({executionId:hash(pending.id+':open'),decisionId:pending.id,
                 participant:p.id,strategy:p.strategy,symbol,side:pending.action,session,
                 rawOpenUsd:open,simulatedPriceUsd,quantity,feeUsd,realizedNetUsd:net,realizedNetReturn:ret});
@@ -92,7 +92,8 @@ export function collect(m,config,provenance){
       }
       const equityUsd=units>0&&markedClose===null?null:cash+units*(markedClose??0);
       summary.push({participant:p.id,strategy:p.strategy,symbol,initialUsd:perSymbolBudget,
-        closingUnits:units,closingEquityUsd:equityUsd,endingNetReturn:equityUsd===null?null:equityUsd/perSymbolBudget-1});
+        closingUnits:units,closingEquityUsd:equityUsd,realizedNetUsd,
+        unrealizedNetUsd:units===0?0:markedClose===null?null:units*markedClose-openCost,endingNetReturn:equityUsd===null?null:equityUsd/perSymbolBudget-1});
     }
   }
   return {manifest:{runId,spec,provenance,mode:'historical_paper',decisionCount:decisions.length,

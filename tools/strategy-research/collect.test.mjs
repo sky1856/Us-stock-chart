@@ -20,6 +20,8 @@ test('uses next session open, records hold and realized net only on sell',()=>{
   assert.equal(a.realizedNetUsd,null);
   assert.equal(b.side,'sell');
   assert.equal(b.quantity,a.quantity);
+  assert.equal(r.summary[0].realizedNetUsd,b.realizedNetUsd);
+  assert.equal(r.summary[0].unrealizedNetUsd,0);
   assert(Math.abs(b.realizedNetUsd-((b.simulatedPriceUsd-a.simulatedPriceUsd)*a.quantity-a.feeUsd-b.feeUsd))<1e-8);
 });
 test('future mutations do not affect previous decisions and fills',()=>{
@@ -60,4 +62,13 @@ test('scanner market snapshot sample', {skip:!process.env.CKQ_TEST_MARKET},()=>{
     assert.equal(f.rawOpenUsd,m.series[f.symbol].o[index]);
   }
   console.log('scanner decisions/fills/skipped:',r.decisions.length,r.fills.length,r.skipped.length);
+});
+
+test('open positions report unrealized separately; missing final close stays null',()=>{
+  const cfg2={...cfg,to:'2026-01-23',participants:[{id:'trial',strategy:'benchmark-v1'}]};
+  const changed=structuredClone(base), r=collect(changed,cfg2,prov), buy=r.fills[0];
+  assert.equal(r.summary[0].realizedNetUsd,0);
+  assert(Math.abs(r.summary[0].unrealizedNetUsd-(buy.quantity*changed.series.AAPL.c[22]-buy.simulatedPriceUsd*buy.quantity-buy.feeUsd))<1e-8);
+  changed.series.AAPL.c[22]=null;
+  assert.equal(collect(changed,cfg2,prov).summary[0].unrealizedNetUsd,null);
 });
