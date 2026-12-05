@@ -2771,7 +2771,7 @@
   }
 
   /* ---------------- selection ---------------- */
-  function select(t, first) {
+  function select(t, first, keepDrawer) {
     var a = A[t];
     if (!a) return;
     state.cur = t;
@@ -2808,7 +2808,7 @@
     var pbb = $('#ptBars'); if (pbb) pbb.textContent = (a.dates ? a.dates.length : M.dates.length).toLocaleString('en-US');
     var pbu = $('#ptBarsU'); if (pbu) pbu.textContent = barUnit(state.cur);
     ptRender();
-    if (window.innerWidth <= 900) closeDrawer();
+    if (!keepDrawer && window.innerWidth <= 900) closeDrawer();
     /* 자동 선택(첫 접속 기본 종목)은 주소에 #종목을 남기지 않는다 — 북마크·주소창에 그 종목이 굳어
        다음 접속에 점수 1위가 아니라 옛 종목이 뜨는 일을 막는다. 직접 고른 종목은 지금처럼 링크가 된다. */
     if (!autoPick) {
@@ -6713,19 +6713,19 @@
       if (!b || !b.dataset.f) return;
       toggleScanPreset(b.dataset.f);
     };
-    /* 자산군 카테고리 — 🇺🇸 미국주식 ↔ 🪙 가상화폐 (BTC-USD) */
+    /* 자산군 카테고리 — 목록 안에서 탭을 바꾸면 자동 종목 선택은 서랍의 현재 상태를 유지한다. */
     function setAsset(a) {
       state.asset = (a === 'crypto') ? 'crypto' : 'us';
       if (state.asset === 'crypto') {
         var cr = cryptoList();
         var cc = $('#cCrypto'); if (cc) cc.textContent = String(cr.length);
         var cur = info(state.cur);
-        if ((!cur || cur.kind !== 'crypto') && cr.length) select(cr[0].t);
+        if ((!cur || cur.kind !== 'crypto') && cr.length) select(cr[0].t, false, true);
       } else {
         var ici = info(state.cur);
         if (ici && ici.kind === 'crypto') {
           var top = topScoreT();
-          if (top) select(top);
+          if (top) select(top, false, true);
         }
       }
       renderUnivHead();
