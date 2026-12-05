@@ -1,0 +1,9 @@
+# Administrator companion strategy collection
+
+The existing ranking is a precomputed game result. This update does not label it as the source of verified fills. On successful admin ranking submission, an already authenticated and independently authorized research administrator can trigger a separate rules-based replay. The public board labels this track as strategy validation; it shows only latest totals and strategy-level P&L. A guest session must not trigger collection. Ranking remains independent of research archive availability.
+
+Deploy only after the two stage archive migrations, using the CKQ research project. Set `CKQ_STRATEGY_RESEARCH_ENABLED=true` only after provisioning an owner-confirmed, non-anonymous Supabase Auth account with immutable server-managed app metadata `ckq_strategy_research_admin=true`. No login is introduced for ordinary visitors. Never grant this role based on client admin mode, relative ordering of Auth users, browser ID or the Dot chat invite.
+
+Set `CKQ_STRATEGY_MARKET_COMMIT`, `CKQ_STRATEGY_MARKET_SHA256`, and `CKQ_STRATEGY_ENGINE_SHA256` to independently verified source and engine hashes before enabling the endpoint. The trusted publishing pipeline must refresh market commit and digest together when scanner data changes. A source older than seven days, a future-dated source, or a digest mismatch does not create a run. Never fill gaps with game balances or create duplicate records by replaying unresolved requests. The source is stored privately by hash before a run can become visible; board refresh retains the previous run if a new run fails.
+
+`node --test tools/strategy-research/edge.test.mjs tools/strategy-research/collect.test.mjs` tests the staged code. For a production acceptance test use one authorized test request and compare the persisted source hash, completed record and displayed counts; do not reset the archive or any game balance.

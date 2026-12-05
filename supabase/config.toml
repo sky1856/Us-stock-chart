@@ -4,3 +4,7 @@ project_id = "ysetufmhcimqtpwvewmw"
 [functions.hq-ai]
 # 라이브 hq-ai 와 동일하게 JWT 검증을 끈다(클라이언트가 anon key 를 Bearer 로 보내지만 기존 동작 유지).
 verify_jwt = false
+
+[functions.ckq-strategy-research]
+# Handler verifies the Supabase Auth actor and a dedicated app role.
+verify_jwt = false

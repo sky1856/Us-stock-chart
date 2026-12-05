@@ -629,6 +629,32 @@
       + '<div class="adm-sim-sum">' + simSummary(months) + '</div>'
       + '<div class="adm-row"><button class="adm-b1 gold" type="button" data-sim-run="1">🧪 선택한 임직원 시뮬레이션 반영</button></div>';
   }
+  // Research sample is a separate rules-based replay; never infer fills from leaderboard totals.
+  async function archiveAdmResearch(months, names) {
+    const auth = typeof LIVE !== 'undefined' && LIVE && LIVE.client && LIVE.client.auth;
+    if (!auth || !crypto.randomUUID) return;
+    const session = (await auth.getSession())?.data?.session;
+    if (!session?.access_token || session.user?.app_metadata?.ckq_strategy_research_admin !== true) return;
+    const crew = names.map(name => HQ_SIM_ORDER.indexOf(name) + 1).filter(i => i >= 1 && i <= 6).map(i => 'crew-' + i);
+    if (!crew.length) return;
+    const body = JSON.stringify({months, crew, request_id:crypto.randomUUID()});
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const r = await fetch(SB_URL + '/functions/v1/ckq-strategy-research', {
+          method:'POST', headers:{apikey:SB_KEY, authorization:'Bearer ' + session.access_token,
+            'content-type':'application/json'}, body, cache:'no-store', signal:AbortSignal.timeout(27000)
+        });
+        if (r.ok) {
+          const receipt=await r.json();
+          if (!['saved','unchanged'].includes(receipt?.status)) throw Error('unknown_receipt');
+          return;
+        }
+        if (r.status<500) break;
+      } catch (_) {}
+      if (!attempt) await new Promise(resolve => setTimeout(resolve,600));
+    }
+    hqToast('순위는 반영됐지만 전략 검증 기록은 저장하지 못했습니다.', 'warn');
+  }
   function runAdmSim() {
     /* 🛡️ P1 (2026-11-30) — 시뮬 결과를 서버 순위표에 쓰는 버튼도 관리자 재확인 */
     if (!shopIsAdmin()) { hqToast('👑 관리자 모드에서만 시뮬레이션을 반영할 수 있습니다', 'warn'); return; }
@@ -647,6 +673,7 @@
       if (!r || !r.ok) { hqToast('🧪 반영에 실패했습니다 — 서버 권한을 확인해 주세요', 'warn'); return; }
       hqToast('🧪 ' + months + '개월 시뮬레이션 반영 — ' + names.map(hqDisplayPersonName).join(' · ') + ' (' + rows.length + '명)', 'ok');
       try { lbLoad(); } catch (e) {}
+      archiveAdmResearch(months, names).catch(function () { hqToast('순위는 반영됐지만 전략 검증 기록은 저장하지 못했습니다.', 'warn'); });
     }).catch(function () { hqToast('🧪 반영 중 네트워크 오류가 났습니다', 'warn'); });
   }
   

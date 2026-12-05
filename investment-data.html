@@ -36,6 +36,7 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
   <div class="ib-head"><h2 id="ckq-invest-title">회의실 가상투자 기록</h2><button type="button" data-ib-refresh>새로고침</button><button type="button" data-ib-close hidden>닫기</button></div>
   <p>AI팀원이 실제 시장 데이터와 실전 투자 전략을 바탕으로 진행한 <strong>가상투자 기록</strong>입니다.</p>
   <p><strong>실제 주문이나 실계좌 수익 기록은 아닙니다.</strong> 게임 보상은 포함하지 않아요.</p>
+  <p>전략 검증 요약은 관리자 순위와 별도로 같은 실제 시세에서 규칙을 비교한 결과입니다.</p>
   <p data-ib-run hidden role="status"></p>
   <p data-ib-status role="status">확인된 체결을 불러오는 중…</p><ol data-ib-list aria-label="회의실 가상투자 체결"></ol>
 </dialog></main>
@@ -76,7 +77,7 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
         if(!r.ok)return;
         const x=await r.json(), d=/^\d{4}-\d{2}-\d{2}$/;
         if(!x||!d.test(x.from)||!d.test(x.to)||![x.decisions,x.fills,x.skipped].every(n=>Number.isSafeInteger(n)&&n>=0))return;
-        summary.textContent='최신 전략 시뮬 · '+x.from+' ~ '+x.to+' · 판단 '+x.decisions+'건 · 체결 '+x.fills+'건';
+        summary.textContent='최신 전략 검증 · '+x.from+' ~ '+x.to+' · 판단 '+x.decisions+'건 · 체결 '+x.fills+'건';
         const names={'trend-v1':'추세','pullback-v1':'눌림목','benchmark-v1':'비교 기준'};
         const usd=new Intl.NumberFormat('ko-KR',{style:'currency',currency:'USD',signDisplay:'exceptZero',minimumFractionDigits:2});
         if(Array.isArray(x.strategies)){
