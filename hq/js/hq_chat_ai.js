@@ -47,7 +47,7 @@
       + '④ 공격형×스윙형: 손절 -15% · 재진입 대기 0일 · 시장 필터와 극단 공포 예외는 ②와 같다. '
       + '⑤ 계좌 슬롯: 집중 1 · 분산 3 · 분산 10종목(이 3가지가 전부) / 보조 타점: W쌍바닥 · VCP · 삼각수렴 · 다이버전스 · 거래량 돌파 · 6M 모멘텀 · 승률 70%+. '
       + '[역할 범위] ①~⑤를 넘나들며 검색기 전체 경우의 수를 종합해 설명하는 사람은 대회의실 "수석 고문" 한 명뿐이다. '
-      + '다른 AI 직원(운영팀장·개발팀장·QA 팀장·디자이너·알바)과 전략실 개별 고문은 자기 담당·전문 범위의 규칙만 말하고, 전체 조합이 걸린 질문은 수석 고문에게 넘긴다. '
+      + '다른 AI 직원(운영팀장·개발팀장·디자이너·알바)과 전략실 개별 고문은 자기 담당만 답한다. 대회의실 QA 담당은 외부 Dot이며, Gemini는 QA 팀장·ChatGPT·Dot을 대신해 발언하거나 안건을 내지 않는다. '
       + '[답변 지침] 공포 구간 매수처럼 시장 필터가 걸린 질문에 "QQQ 100일선 아래라 무조건 안 된다"로만 답하지 말고, 극단 공포 예외(QQQ RSI(2) < 5)와 ①~④ 중 질문에 해당하는 기준을 함께 짚어 설명한다(전부 나열하지는 않는다).';
   }
 
@@ -219,7 +219,8 @@
 
   /* AI 답변이 늦거나 실패하면 쓰는 기존 로컬 답변(키워드 라우팅) */
   function hqLocalTurns(text) {
-    var who = routeSpeakers(text), out = [];
+    var who = routeSpeakers(text).filter(function (k) { return k !== 'qa'; }), out = [];
+    if (!who.length) who = ['choko'];
     who.forEach(function (k, i) {
       var msg = (i === 0) ? smartReply(k, text)
               : (matchReply(k, text) || (k === 'choko' ? nextOf(ACK_GENERIC, 'ack-gen') : HONEST));
@@ -248,6 +249,8 @@
   var dotBridgeBusy = false;
   function dotAddressed(text) {
     var x = String(text || '').trim();
+    var qaAddress = /^@?(?:dot|qa(?:\s*팀장)?|큐에이(?:\s*팀장)?)(?:님)?(?=$|[\s,.;!?：:])[\s,.;!?：:]*/i;
+    if (qaAddress.test(x)) return x.replace(qaAddress, '').trim();
     if (!/(?:^|[\s@,.;!?：:])닷(?:님)?(?=$|[\s,.;!?：:])/.test(x)) return null;
     return x.replace(/^@?닷(?:님)?[\s,.;!?：:]*/, '').trim();
   }
@@ -365,30 +368,30 @@
        ② 서버·네트워크가 안 되면 기존 키워드 라우팅 답변으로 폴백
        ③ 답변과 함께 온 결재안건·브리핑 스크린 지시를 실제 화면에 반영한다 */
     var raw = await hqAskAI(text);
-    var aiAgenda = (raw && raw.agenda) ? raw.agenda : [];
+    var aiAgenda = ((raw && raw.agenda) || []).filter(function (item) {
+      var owner = String(item && item.owner || '').trim();
+      return hqStaffKey(owner) !== 'qa' && !/^(?:닷|Dot|ChatGPT)(?:님)?$/i.test(owner);
+    });
     var aiScreen = (raw && raw.screen) ? raw.screen : null;
-    var turns = (raw && raw.length) ? raw : null;
-    var geminiAnswer = !!turns;
-    if (!turns && !aiAgenda.length) turns = hqLocalTurns(text);
-    if (!turns) turns = [];
+    var turns = (raw || []).filter(function (turn) { return turn && turn.a !== 'qa'; });
+    if (!turns.length && !aiAgenda.length) turns = hqLocalTurns(text);
     /* 🎫 게스트 발언은 결재 안건·실행으로 절대 올리지 않는다(회장님 전용) */
     if (!hqChair()) aiAgenda = [];
     /* 알바 3인 답변 → 담당 팀장이 대리 발표 */
-    turns = albaProxyTurns(turns);
+    turns = albaProxyTurns(turns).filter(function (turn) { return turn && turn.a !== 'qa'; });
     for (var k = 0; k < turns.length; k++) {
       var person = turns[k].a, msg = hqTone(turns[k].x);
-      var origin = geminiAnswer && person === 'qa' ? 'gemini-qa' : '';
-      typing.push({ a: person, source: origin });
+      typing.push({ a: person });
       render();
       var wait = k ? 420 : (620 + Math.min(msg.length * 14, 1100));
       await sleep(wait);
       await holdSpeechGap();
       typing = typing.filter(function (t) { return t.a !== person; });
-      extra.push({ a: person, t: nowLabel(), tag: tag, x: msg, source: origin });
+      extra.push({ a: person, t: nowLabel(), tag: tag, x: msg });
       lastSpokeAt = Date.now();
       render();
       /* 회의실 접속자 모두에게 같은 답변이 보이도록 hq_messages에도 남긴다 */
-      liveInsertRow(msg, 'staff', origin === 'gemini-qa' ? 'ChatGPT' : turns[k].name || (PEOPLE[person] && PEOPLE[person].name));
+      liveInsertRow(msg, 'staff', turns[k].name || (PEOPLE[person] && PEOPLE[person].name));
       await sleep(160);
     }
     /* ④ 결재 안건 — 2026-11-30 회장님 지시(#31416)
@@ -471,8 +474,8 @@
   
   /* ══ 📋 2026-12-02 회장님 지시 — 임직원이 하루 1건씩 결재함에 안건을 올린다 ══════
      · 예전에는 회장님이 직접 시켜야만 [결재안건] 이 올라와, 평소 결재함이 `📋 0` 으로 비어 있었다.
-     · 지금은 **KST 하루 1회** 임직원 5명(수석 고문 · QA 팀장 · 개발팀장 · 운영팀장 · 디자이너)이
-       날짜 순번대로 돌아가며 실제 업무 안건(시황 리스크 · QA · 개발 · 운영 · 디자인)을 하나 상정한다.
+     · 지금은 **KST 하루 1회** 임직원 4명(수석 고문 · 개발팀장 · 운영팀장 · 디자이너)이
+       날짜 순번대로 돌아가며 실제 업무 안건(시황 리스크 · 개발 · 운영 · 디자인)을 하나 상정한다.
      · 같은 날 중복 상정 금지 — ① 이 기기 localStorage 날짜표 ② 오늘 자 안건(수동 포함) 존재
        ③ 서버 hq_messages(role=decision)에 오늘 [결재안건] 이 이미 있음(다른 기기) — 세 겹으로 막는다.
      · 회장님이 직접 올리는 기존 안건 기능과 충돌하지 않는다(같은 결재함·같은 카운터를 쓴다). */
@@ -494,15 +497,13 @@
       return s;
     } catch (e) { return ''; }
   }
-  /* 결재 안건 로테이션 10종 — 5명이 번갈아 오른다(10일 주기) */
+  /* 결재 안건 로테이션 8종 — AI가 Dot 명의로 자동 상정하지 않는다. */
   function dailyAgendaTemplates() {
     var mkt = dailyAgendaMarket();
     var m = mkt ? mkt + ' — ' : '';
     return [
       { owner: '수석 고문', title: '시황 리스크 점검 — QQQ 100·200일선 구간 대응',
         summary: m + '안정형 추세 진입 여부와 극단 공포 예외(QQQ RSI(2) < 5) 적용 기준을 오늘도 같은 기준표로 확인합니다.' },
-      { owner: 'QA 팀장', title: 'QA — 결재함 · 상점 화면 겹침 3건 재검수',
-        summary: '모바일 390px에서 결재 안건 카드·상점 가격 버튼 겹침 0을 확인하고, 지난 배포분 회귀 점검을 오늘 마무리합니다.' },
       { owner: '개발팀장', title: '개발 — 대회의실 LIVE 1위 TV 와이드 모니터 교체',
         summary: '모바일 벽면 TV를 검은 베젤 와이드 모니터로 바꾸고, 이름이 길면 왼쪽으로만 확장되는지 3개 CSS 파일에서 대조합니다.' },
       { owner: '운영팀장', title: '운영 — 미창업 사원 일급 · 퀴즈 리워드 밸런스 조정',
@@ -513,8 +514,6 @@
         summary: '최근 6개월 구간에서 손절폭·재진입 대기 규칙을 바꿨을 때 승률과 MDD가 어떻게 달라지는지 비교합니다.' },
       { owner: '개발팀장', title: '개발 — 시뮬 1·3·6·12개월 최신 시세 재생성',
         summary: '시세 기준일과 시뮬 종료일이 어긋나면 순위표 수익이 틀어집니다 — 재생성 후 네 구간 종료일을 대조합니다.' },
-      { owner: 'QA 팀장', title: 'QA — 창업 조건 잠금(팀장 · 자유현금) 검수',
-        summary: '일반 게스트 계정에서 창업 버튼 잠금·부족 조건 문구·관리자 통과를 계정 3종으로 확인합니다.' },
       { owner: '운영팀장', title: '운영 — AI 팀원 운용액(총순자산 2.6~6배) 점검',
         summary: '팀원 손익이 회사 총순자산과 어긋나지 않는지 시뮬 4구간에서 대조하고 보정치를 제안합니다.' },
       { owner: '디자이너', title: '디자인 — 게스트룸 첫 3분 화면 밀도 정리',
@@ -701,7 +700,7 @@ try { window.__ckqStaffKey = function (n) { return hqStaffKey(n); }; } catch (e)
   lastSpokeAt = 0;
   ALBA_PROXY = {
     alba1: { k: 'designer', nm: '디자이너' },
-    alba2: { k: 'qa', nm: 'QA 팀장' },
+    alba2: { k: 'dev', nm: '개발팀장' },
     alba3: { k: 'advisor', nm: '수석 고문' }
   };
   AGENDA_PROP = [];
@@ -736,7 +735,9 @@ input.addEventListener('input', function () {
   });
 document.getElementById('quick').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-say]');
-    if (b) send(b.getAttribute('data-say'));
+    if (!b) return;
+    var text = b.getAttribute('data-say');
+    if (!dotBridgeSubmit(text)) send(text);
   });
 document.getElementById('pinned').addEventListener('click', function () {
     var d = document.querySelector('.meetdiv');
