@@ -1330,10 +1330,9 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
         <div class="adm-card adm-wide">
           <h4>🗑️ 초기화 <em>되돌릴 수 없습니다</em></h4>
           <div class="adm-row">
-            <button class="adm-b1 danger" type="button" id="resetBtn" title="회의록·채팅 기록을 첫 화면으로 초기화">🧹 회의록·채팅 초기화</button>
-            <button class="adm-b1 danger" type="button" data-srv-reset="1" title="회의록·채팅 서버 기록까지 삭제">🗑️ 서버 초기화</button>
+            <button class="adm-b1 danger" type="button" data-srv-reset="1" title="현재 대회의실의 공유 채팅·회의 기록을 삭제">🗑️ 현재 대회의실 기록 삭제</button>
           </div>
-          <p class="adm-note">관리자 모드 ON이면 <b>서버 기록(hq_messages)</b>까지 지웁니다. 일반 화면 초기화는 회의록 창의 🗑️ 버튼도 같은 역할입니다.</p>
+          <p class="adm-note">관리자 PIN 확인 후 <b>현재 대회의실</b>의 서버 채팅·회의 기록 삭제를 시도합니다. 순위·지갑·내 회의실 기록은 건드리지 않습니다. 회의록 창의 <b>내 화면 초기화</b>는 서버 기록을 삭제하지 않습니다.</p>
         </div>
       </div>
     </div>
@@ -1355,7 +1354,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
     <div class="min-body" id="minBody"></div>
     <div class="min-foot">
       <span class="min-stat" id="minStat">—</span>
-      <button class="min-btn min-btn-reset" id="minReset" type="button" title="회의록·채팅 기록을 첫 화면으로 초기화">🗑️ 초기화</button>
+      <button class="min-btn min-btn-reset" id="minReset" type="button" title="이 기기에서만 이전 발언을 숨깁니다. 서버 기록은 유지됩니다.">🧹 내 화면 초기화</button>
       <button class="min-btn primary" id="minCopy" type="button">📋 텍스트 복사</button>
       <button class="min-btn" id="minSave" type="button">📄 Markdown 저장</button>
     </div>
@@ -1418,7 +1417,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 <script src="js/hq_race_sim.js?v=20261205raceoff2"></script>
 <script src="js/hq_talent_visit.js?v=20261205textguard1"></script>
 <script src="js/hq_guest_lobby.js?v=20261205lookfix2"></script>
-<script src="js/hq_stage_screen.js?v=20261205hqboard1"></script>
+<script src="js/hq_stage_screen.js?v=20261205resetlabel1"></script>
 <script src="js/hq_staff_shop.js?v=20261205rolehelp1"></script>
 <script src="js/hq_quest_ui.js?v=20261205insflow1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261205textguard1"></script>

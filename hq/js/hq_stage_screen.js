@@ -1881,11 +1881,13 @@
   function resetRoom(allowServer) {
     var go = true;
     try {
-      go = window.confirm('회의록과 채팅 기록을 초기화할까요?\n\n'
-        + '· 결재·안건 상태와 채팅 화면이 첫 화면(제1회 회의 시작)으로 돌아갑니다\n'
-        + '· 실시간 서버 기록 삭제를 시도합니다(권한이 없으면 이 화면에서 지금부터 새 발언만 표시)\n\n'
-        + '되돌릴 수 없습니다.');
-    } catch (e) { go = true; }
+      go = window.confirm(allowServer
+        ? '현재 대회의실의 공유 채팅·회의 기록을 삭제할까요?\n\n'
+          + '서버 삭제를 시도하고, 이 기기의 결재·안건 상태도 초기화합니다.\n'
+          + '순위·지갑·내 회의실 기록은 건드리지 않습니다.\n\n되돌릴 수 없습니다.'
+        : '이 기기의 대회의실 화면만 초기화할까요?\n\n'
+          + '이전 발언을 숨기고 이 기기의 결재·안건 상태를 초기화합니다. 서버 기록은 지우지 않습니다.');
+    } catch (e) { go = false; }
     if (!go) return;
 
     /* ① 이 브라우저 기록 — 결재·안건 상태 */
@@ -1925,11 +1927,11 @@
       hqToast('화면 기록을 초기화했습니다 · 실시간 서버 미연결(로컬 모드)이라 서버 기록은 그대로입니다', 'warn');
       return;
     }
-    LIVE.client.from('hq_messages').delete().eq('room', LIVE_ROOM).then(function (res) {
-      if (res && res.error) {
-        hqToast('화면 초기화 완료 · 서버 기록은 삭제 권한이 없어(공개 키) 지금부터 새 발언만 표시합니다', 'warn');
+    LIVE.client.from('hq_messages').delete().eq('room', LIVE_ROOM).select('id').then(function (res) {
+      if (!res || res.error || !Array.isArray(res.data) || !res.data.length) {
+        hqToast('내 화면 초기화 완료 · 서버에서 삭제된 기록은 확인되지 않았습니다', 'warn');
       } else {
-        hqToast('회의록·채팅·서버 기록을 모두 초기화했습니다 ✓', 'ok');
+        hqToast('현재 대회의실의 서버 기록 삭제를 확인했습니다', 'ok');
       }
     }).catch(function () {
       hqToast('화면 초기화 완료 · 서버 삭제는 네트워크 오류로 실패했습니다', 'warn');
@@ -1982,7 +1984,7 @@
     if (ps) {
       var reset = /초기화|삭제/.test(String(title || '') + ' ' + String(okLabel || ''));
       ps.innerHTML = reset
-        ? '회장님 PIN 4자리를 입력하면 <b>서버 기록(hq_messages)까지 삭제</b>합니다. 되돌릴 수 없습니다.'
+        ? '회장님 PIN 4자리를 입력하면 <b>현재 대회의실의 서버 기록 삭제</b>를 시도합니다. 삭제된 기록은 되돌릴 수 없습니다.'
         : '회장님 PIN 4자리를 입력해 주세요. 통과하면 이 브라우저에서 관리자 패널이 열립니다.';
     }
     /* 👑 관리자 창을 열 때는 '🔓 관리자 창 열기', 🗑️ 초기화로 열 때만 '🗑️ 초기화 실행' */
@@ -2583,7 +2585,7 @@ document.addEventListener('click', function (e) {
     if (!sr) return;
     e.preventDefault(); e.stopPropagation();
     if (!adminMode()) { hqToast('👑 관리자 모드 ON에서만 서버 초기화가 열립니다', 'warn'); return; }
-    askReset(true, '🗑️ 서버 초기화 (회의록·채팅)');
+    askReset(true, '🗑️ 현재 대회의실 기록 삭제');
   });
 document.addEventListener('click', function (e) {
     if (e.target.closest('[data-pin-change]')) { e.preventDefault(); e.stopPropagation(); openPinChange(); return; }
@@ -2614,8 +2616,7 @@ document.addEventListener('keydown', function (e) {
     if (!b) return;
     b.addEventListener('click', function (e) {
       e.preventDefault(); e.stopPropagation();
-      if (!adminMode()) { resetRoom(false); return; }      /* 일반 사용자 — 내 화면만 */
-      askReset(true, '🗑️ 초기화 — 회의록·채팅(서버 포함)');  /* 👑 관리자 — PIN 확인 후 서버까지 */
+      resetRoom(false);  /* 회의록 창은 관리자도 내 화면만. 공유 기록 삭제는 관리창 한 곳에서만. */
     });
   });
 (function moveBStage() {
