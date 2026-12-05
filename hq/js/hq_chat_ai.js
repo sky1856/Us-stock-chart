@@ -260,7 +260,7 @@
   }
   var DOT_ACCESS_STORAGE = 'ckq.dot.invite-access.v1';
   var dotAccessMemo = null, dotInviteReady = null, dotChecking = false;
-  var dotInviteRejected = false;
+  var dotInviteRejected = false, dotInviteUnavailable = false;
   function dotAccessValid(record) {
     return !!(record && /^ds1_[a-f0-9]{64}$/.test(record.access || '') && Date.parse(record.expires_at) > Date.now());
   }
@@ -278,8 +278,11 @@
   }
   function dotAcceptInvite() {
     if (dotInviteReady) return dotInviteReady;
-    var token = typeof window.ckqTakeDotInvite === 'function' ? window.ckqTakeDotInvite() : '';
     dotInviteReady = (async function () {
+      // The shared Supabase URL/key are assigned by a later callback in __HQ_BOOT.
+      // Wait for the synchronous boot queue before consuming the one-time URL token.
+      await Promise.resolve();
+      var token = typeof window.ckqTakeDotInvite === 'function' ? window.ckqTakeDotInvite() : '';
       if (!token) return;
       try {
         var grant = await dotBridgeCall(null, {action:'redeem_invite',invite:token});
@@ -288,8 +291,11 @@
         try { localStorage.setItem(DOT_ACCESS_STORAGE, JSON.stringify(dotAccessMemo)); } catch (e) {}
         dotBridgeLine('닷이 연결됐어요. 이제 같은 기기에서 로그인 없이 부를 수 있어요.');
       } catch (e) {
-        dotInviteRejected = true;
-        if (!dotReadAccess()) dotBridgeLine('초대 링크를 연결하지 못했어요. 이미 사용했거나 만료된 링크라면 새 초대 링크가 필요해요.');
+        dotInviteRejected = !!(e && e.message === 'invite_invalid');
+        dotInviteUnavailable = !dotInviteRejected;
+        if (!dotReadAccess()) dotBridgeLine(dotInviteRejected
+          ? '이 초대 링크는 만료됐거나 이미 사용됐어요. 유효한 초대 링크가 필요해요.'
+          : '닷 연결을 시작하지 못했어요. 잠시 뒤 원래 초대 링크를 다시 열어 주세요.');
       } finally { token = ''; }
     })();
     return dotInviteReady;
@@ -333,7 +339,9 @@
     dotBridgeCredential().then(function (cred) {
       dotChecking = false;
       if (!cred) {
-        dotBridgeLine(dotInviteRejected ? '이 초대 링크로는 연결되지 않았어요. 새 닷 초대 링크가 필요해요.' : '이 기기는 아직 닷과 연결되지 않았어요. 닷 초대 링크를 한 번 열어 주세요.');
+        dotBridgeLine(dotInviteRejected ? '이 초대 링크는 만료됐거나 이미 사용됐어요. 유효한 초대 링크가 필요해요.'
+          : dotInviteUnavailable ? '닷 연결을 시작하지 못했어요. 잠시 뒤 원래 초대 링크를 다시 열어 주세요.'
+          : '이 기기는 아직 닷과 연결되지 않았어요. 닷 초대 링크를 한 번 열어 주세요.');
         return;
       }
       ckConfirm('아래 내용은 기존 <b>공개 GitHub PR #11</b>을 거쳐 Dot에게 전달됩니다. 개인정보나 인증정보는 보내지 마세요.<br><br>'
