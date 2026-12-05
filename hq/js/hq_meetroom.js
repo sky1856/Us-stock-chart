@@ -387,6 +387,9 @@
     } else if (st.lack) { label = '잔액 부족 · ' + hqUSD(st.cost) + ' 필요'; cls = ' lack'; }
     else { label = hqUSD(st.cost) + ' 구매'; }
     var buffs = [];
+    var off = meetRoomOffice(r);
+    var grade = OFFICE_GRADE[off] || 0;
+    var advisorCap = (HQ_RULES.advCap[off] || 1) + (grade >= OFFICE_GRADE.salon ? 3 : (grade >= OFFICE_GRADE.cyber ? 2 : 1));
     if (r.profit) buffs.push('수익 +' + r.profit + '%');
     if (r.def) buffs.push('손실방어 +' + r.def + '%');
     buffs.push('충성 +' + r.loyal);
@@ -398,6 +401,7 @@
       + '<div class="mrc-loc">📍 ' + esc(r.loc) + '</div>'
       + '<div class="mrc-rows">'
       + '<span>소집 <b>' + r.cap + '명</b></span>'
+      + '<span>최대 고용 <b>비서 1명 · 고문 ' + advisorCap + '명</b></span>'
       + '<span>게스트석 <b>' + r.guest + '석</b></span>'
       + '<span>상시 버프 <em>' + esc(buffs.join(' · ')) + '</em></span>'
       + '<span>결론 카드 <b>1일 ' + r.cards + '회</b></span>'
@@ -450,6 +454,10 @@
       if (dk && dk.offsetHeight) st.style.setProperty('--ms-dock-h', Math.round(dk.offsetHeight) + 'px');
     } catch (e) {}
   }
+  function meetHireSummary() {
+    return '고용 비서 ' + (meetSecretary() ? 1 : 0) + '/1 · 고문 '
+      + advHired().length + '/' + (advCap() + spAdvSlots());
+  }
   function paintMeetStage() {
     var st = document.getElementById('meetStage');
     if (!st) return;
@@ -487,6 +495,7 @@
       if (ln0) ln0.hidden = true;
       MEET_LEAD_SIG = '';
       var wh0 = document.getElementById('msWho'); if (wh0) wh0.hidden = true;
+      var other0 = document.getElementById('msOtherNm'); if (other0) other0.hidden = true;
       return;
     }
     var bg = ASSETS[room.asset] || ASSETS.room || '';
@@ -505,13 +514,12 @@
     }
     var list = meetInvited();
     var crewN = list.filter(function (m) { return m.kind === 'crew'; }).length;
-    var secN = list.filter(function (m) { return m.kind === 'sec'; }).length;
-    var advN = list.filter(function (m) { return m.kind === 'adv'; }).length;
     var ppl = document.getElementById('msPeople');
     if (ppl) {
-      ppl.innerHTML = '👥 소집 ' + list.length + '명'
-        + (list.length ? ' · 비서 ' + secN + ' · 팀원 ' + crewN + ' · 고문 ' + advN : ' — 팀원을 먼저 채용해 주세요');
+      ppl.textContent = meetHireSummary();
+      ppl.title = '비서와 고문의 현재 고용 인원 / 최대 정원 (고문은 일반과 레전드 합계)';
     }
+    if (hint) hint.innerHTML = '소집 <b>' + list.length + '/' + meetCap() + '명</b> · 팀원 ' + crewN + ' · 오늘 결론 카드 <b>' + meetCardsLeft() + '/' + room.cards + '</b>';
     paintMeetFigure();
     try { paintMeetLead(); } catch (e) {}
     meetSyncFloor();
@@ -588,19 +596,19 @@
     var cur = shown.length ? shown[shown.length - 1] : null;
     if (cur && cur.seat && (run.busy || run.finished)) {
       var a = meetFullList(cur.kind, cur.seat);
-      if (a.length) return { src: a[0], alt: a.slice(1), nm: cur.who, role: cur.role || '', live: true };
+      if (a.length) return { src: a[0], alt: a.slice(1), nm: cur.who, role: cur.role || '', kind: cur.kind, live: true };
     }
     var sec = meetSecretary();
-    if (sec) { var b = meetFullList('sec', sec.id); if (b.length) return { src: b[0], alt: b.slice(1), nm: sec.nm, role: '💼 전담 비서 · 회의 진행', live: false }; }
+    if (sec) { var b = meetFullList('sec', sec.id); if (b.length) return { src: b[0], alt: b.slice(1), nm: sec.nm, role: '💼 전담 비서 · 회의 진행', kind: 'sec', live: false }; }
     var advs = advHired();
     for (var i = 0; i < advs.length; i++) {
       var c = meetFullList('adv', advs[i].id);
-      if (c.length) return { src: c[0], alt: c.slice(1), nm: advs[i].nm, role: '🎯 전략 고문 · 교차검증', live: false };
+      if (c.length) return { src: c[0], alt: c.slice(1), nm: advs[i].nm, role: '🎯 전략 고문 · 교차검증', kind: 'adv', live: false };
     }
     var crew = meetCrewAll();
     for (var j = 0; j < crew.length; j++) {
       var d = meetFullList('crew', crew[j].id);
-      if (d.length) return { src: d[0], alt: d.slice(1), nm: crew[j].nm, role: crew[j].role || '', live: false };
+      if (d.length) return { src: d[0], alt: d.slice(1), nm: crew[j].nm, role: crew[j].role || '', kind: 'crew', live: false };
     }
     return null;
   }
@@ -635,7 +643,11 @@
     var box = document.getElementById('msFigure');
     if (!box) return;
     meetAssignCrewSex();
-    var f = meetFigure();
+    var f = meetFigure(), other = document.getElementById('msOtherNm');
+    if (other) {
+      other.hidden = !(f && f.nm);
+      other.innerHTML = f && f.nm ? '<b>' + esc(f.nm) + '</b><i>' + (f.kind === 'sec' ? '비서' : (f.kind === 'adv' ? '고문' : '팀원')) + '</i>' : '';
+    }
     if (!f) {
       box.hidden = true; MEET_FIG_SRC = '';
       var w0 = document.getElementById('msWho'); if (w0) w0.hidden = true;
@@ -649,7 +661,7 @@
       var alts = (f.alt || []).slice();
       img.onerror = function () {
         if (alts.length) { var nx = alts.shift(); try { img.src = nx; } catch (e) {} return; }
-        try { box.hidden = true; } catch (e) {}
+        try { box.hidden = true; if (other) other.hidden = true; } catch (e) {}
       };
       img.src = f.src;
     }
@@ -2199,3 +2211,16 @@ try { paintBankSub(); } catch (e) {}
 try { maybeNameBanner(); } catch (e) {}
 liveBoot();
 });
+
+/* Personnel changes in the room dialogs are reflected on return to the stage. */
+if (typeof MutationObserver === 'function') {
+  ['secModal', 'advModal'].forEach(function (id) {
+    var modal = document.getElementById(id);
+    if (!modal) return;
+    new MutationObserver(function () {
+      if (modal.getAttribute('aria-hidden') === 'true' && document.body.classList.contains('meet-alt')) {
+        try { paintMeetStage(); } catch (e) {}
+      }
+    }).observe(modal, {attributes: true, attributeFilter: ['aria-hidden']});
+  });
+}

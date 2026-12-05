@@ -912,6 +912,7 @@
     if (isUSgrade(s) && !usUnlock()) { hqToast('🔴 US급 전담 비서는 ' + spUnlockText() + ' (회사 설립 후)', 'warn'); return; }
     if (!hqCan('sec')) { hqToast('💼 회사를 설립한 대표만 전담 비서를 고용할 수 있습니다', 'warn'); return; }
     var cur = mySec();
+    if (cur && cur.id === id) { hqToast('💼 이미 고용한 전담 비서입니다', 'warn'); return; }
     var cost = adminMode() ? 0 : s.price, bal = shopBalance();
     if (!conf) {
       ckConfirm('💼 <b>' + s.nm + '</b> (' + s.role + ') 님을 전담 비서로 고용하시겠습니까?<br>'
@@ -1220,7 +1221,7 @@
   /* ══ ❤️ 12차 (2026-11-29) — 💼 전담 비서 · 🎯 전략 고문에게도 AI 팀원과 **같은 충성심 %** ══
      · 고용/영입 시 75% 에서 시작 · 0~100% · **40% 이하 = 🔥 이직 유력**
      · 저장: 비서 secState().loyal / 고문 advState().loyals[id] (각자 따로)
-     · 상승: 🎁 선물(일반 +6 · 취향 일치 +15) · 격려/대화(합계 하루 비서 5% · 고문 2%까지) · 성과금(금액에 비례) · 높은 대우
+     · 상승: 🎁 선물(일반 +6 · 취향 일치 +15) · 격려/대화(비서·고문 모두 합계 하루 5%까지) · 성과금(금액에 비례) · 높은 대우
      · 하락: 회사 실적 연속 부진(-2%/일) · 일일 급여 미지급·부채 구간(-2%/일) · 낮은 대우(단칸방 -1%/일)
      · 스카우트 창은 hq_wallets.crew_stats 의 _sec / _adv 를 그대로 읽는다 — 공개 전 구데이터는 65~75% 로 보인다 */
     var STAFF_LOY0, STAFF_LOY_FIRE;
@@ -1297,7 +1298,7 @@
       + '</div>';
   }
   /* 🧡 즉시 관리 — 선물 · 격려 · 성과금 (비서실·전략실 카드 아래) */
-  function staffCareDailyCap(kind) { return kind === 'sec' ? 5 : 2; }
+  function staffCareDailyCap() { return 5; }
   function loyalManageHTML(kind, id, tastes) {
     var sec = (kind === 'sec');
     var nm = sec ? (mySec() ? mySec().nm : '') : (advInfo(id) ? advInfo(id).nm : '');
@@ -1306,8 +1307,7 @@
     var rec = (log.care || {})[kind + ':' + (sec ? 'me' : id)];
     var cap = staffCareDailyCap(kind);
     var left = (rec && rec.d === today) ? Math.max(0, cap - hqNum(rec.n)) : cap;
-    var careLabel = sec ? (left > 0 ? '💐 격려 +' + left + '%' : '💐 격려 · 오늘 완료')
-      : ('💐 격려 +2%' + (left > 0 ? '' : ' · 오늘 완료'));
+    var careLabel = left > 0 ? '💐 격려 +' + left + '%' : '💐 격려 · 오늘 완료';
     return '<div class="loy-mg">'
       + '<button type="button" data-gift-open="' + kind + ':' + esc(nm) + ':' + esc(tastes || '') + '">🎁 선물 (충성 +6 · 취향 +15)</button>'
       + '<button type="button" data-loyal-care="' + kind + '" data-loyal-id="' + (sec ? '' : esc(id)) + '"' + (left > 0 ? '' : ' disabled') + '>' + careLabel + '</button>'
@@ -1421,19 +1421,18 @@
     if (isSpId(id)) return CK5_IMG.adv + 'sp-adv-' + String(id).slice(2) + '-full-transparent.webp';
     return ADV_IMG + 'adv-' + id + '-full-transparent.webp';
   }
+  function advHireSpace(a) {
+    return a.sp ? spAdvHired().length < spAdvSlots()
+      : advHired().filter(function (x) { return !x.sp; }).length < advCap();
+  }
   function advHire(id, conf) {
     var a = advInfo(id);
     if (!a) return;
     if (isUSgrade(a) && !usUnlock()) { hqToast('🔴 US급 전략 고문은 ' + spUnlockText() + ' (회사 설립 후)', 'warn'); return; }
     if (!hqCan('adv')) { hqToast('🎯 회사를 설립한 대표만 전략 고문을 영입할 수 있습니다', 'warn'); return; }
     if (advState().list.indexOf(id) >= 0) { hqToast('🎯 이미 모신 고문입니다', 'warn'); return; }
-    if (a.sp) {
-      if (spAdvHired().length >= spAdvSlots()) {
-        hqToast('🌟 레전드 고문은 ' + spAdvSlots() + '명까지 모실 수 있습니다 — 한 분을 정리해 주세요', 'warn');
-        return;
-      }
-    } else if (advHired().filter(function (x) { return !x.sp; }).length >= advCap()) {
-      hqToast('🎯 사무실 정원이 가득 찼습니다 — ' + officeOf(SHOP.office || 'default').nm + ' 정원 ' + advCap() + '명 (스카이·사이버 2명 · 스위스 살롱 3명) · 한 분을 해고하거나 이사하세요', 'warn');
+    if (!advHireSpace(a)) {
+      hqToast('🔒 ' + (a.sp ? '레전드' : '일반') + ' 고문 정원 ' + (a.sp ? spAdvSlots() : advCap()) + '명이 모두 찼습니다', 'warn');
       return;
     }
     var cost = adminMode() ? 0 : a.price, bal = shopBalance();
@@ -1894,8 +1893,8 @@
           + (hire
               ? '<button type="button" data-sechire="' + s.id + '"' + ((own || lock || !hqCan('sec')) ? ' disabled' : '')
                 + (!hqCan('sec') ? ' title="🔒 회사 설립 필요"' : '') + '>'
-                + (own ? '전담 비서' : (lock ? '해금 필요' : (!hqCan('sec') ? '🔒 설립 필요' : '고용'))) + '</button>'
-              : '<span class="hstaff-src">' + (own ? '💼 현재 전담 비서' : '💼 비서실에서 고용') + '</span>')
+                + (own ? '전담 비서' : (lock ? '해금 필요' : (!hqCan('sec') ? '🔒 설립 필요' : (cur ? '교체' : '고용')))) + '</button>'
+              : '<span class="hstaff-src">' + (own ? '💼 현재 전담 비서' : (cur ? '🔒 비서 정원 가득' : '💼 비서실에서 고용')) + '</span>')
           + '</div>';
       }).join('') + '</div>';
   }
@@ -1907,6 +1906,7 @@
       + gradeLegendHTML())
       + '<div class="hstaff-grid">' + staffSort(ADV, advGrade).map(function (a) {
         var own = o.list.indexOf(a.id) >= 0;
+        var full = !advHireSpace(a);
         var lock = isUSgrade(a) && !usUnlock();   /* US만 잠금 */
         return '<div class="hstaff-c' + (own ? ' own' : '') + (a.sp ? ' sp' : '') + (advGrade(a) === 'S' ? ' gS' : (advGrade(a) === 'A' ? ' gA' : (advGrade(a) === 'US' ? ' gUS' : ''))) + '">'
           + '<div class="hs-top"><span class="hs-ph" data-ck5zoom="adv:' + a.id + '" role="button" tabindex="0" title="' + escAttr(a.nm) + ' 전신 사진 · 등급 · 상세 보기"><img alt="' + esc(a.nm) + '" loading="lazy" src="' + advFace(a.id) + '"></span>'
@@ -1915,10 +1915,10 @@
           + '<span class="hs-buff">' + esc(advBuffText(a)) + ' · ' + hqUSD(a.price) + '</span>'
           + (lock ? '<span class="m5-lock">🔒 ' + esc(spUnlockText()) + '</span>' : '')
           + (hire
-              ? '<button type="button" data-advhire="' + a.id + '"' + ((own || lock || !hqCan('adv')) ? ' disabled' : '')
+              ? '<button type="button" data-advhire="' + a.id + '"' + ((own || lock || full || !hqCan('adv')) ? ' disabled' : '')
                 + (!hqCan('adv') ? ' title="🔒 회사 설립 필요"' : '') + '>'
-                + (own ? '재임 중' : (lock ? '해금 필요' : (!hqCan('adv') ? '🔒 설립 필요' : '영입'))) + '</button>'
-              : '<span class="hstaff-src">' + (own ? '🎯 재임 중' : '🎯 전략실에서 영입') + '</span>')
+                + (own ? '재임 중' : (lock ? '해금 필요' : (!hqCan('adv') ? '🔒 설립 필요' : (full ? '🔒 정원 가득' : '영입')))) + '</button>'
+              : '<span class="hstaff-src">' + (own ? '🎯 재임 중' : (full ? '🔒 고문 정원 가득' : '🎯 전략실에서 영입')) + '</span>')
           + '</div>';
       }).join('') + '</div>';
   }

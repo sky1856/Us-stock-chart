@@ -866,3 +866,9 @@ button.mt-p[aria-pressed="false"]{opacity:.58;border-style:dashed}
 
 /* 회의실이 잠겨 있을 때는 기존 비서실·전략실 버튼이 해금 안내를 연다. */
 [data-meet-locked]::after{content:" 🔒";font-size:.9em}
+
+/* Match the right-side character's foot position without changing either figure. */
+.meet-stage .ms-otherplate{left:78%;pointer-events:none}
+.meet-stage .ms-otherplate[hidden]{display:none}
+.meet-stage .ms-otherplate b{overflow:hidden;text-overflow:ellipsis}
+@media (max-width:760px){.meet-stage .ms-otherplate{left:73%}}

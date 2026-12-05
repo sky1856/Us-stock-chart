@@ -858,12 +858,13 @@
         + '</span>'
         + '<span class="crew-have">' + have + '명</span>'
         + (owner
-          ? '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q1 + '"'
+          ? (room <= 0 ? '<button type="button" class="crew-b" disabled>🔒 정원 가득</button>'
+          : '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q1 + '"'
             + ((b1 && q1 > 0 && hqCan('crew')) ? '' : ' aria-disabled="true" disabled') + ' title="1명 채용 · ' + cTag
             + ((b1 && q1 > 0) ? '' : ' · 잔액 부족') + '">+1 ' + cTag + '</button>'
             + '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q10 + '"'
             + ((b10 && q10 > 0 && hqCan('crew')) ? '' : ' aria-disabled="true" disabled') + ' title="10명 채용'
-            + ((b10 && q10 > 0) ? '' : ' · 잔액 부족') + '">+10</button>'
+            + ((b10 && q10 > 0) ? '' : ' · 잔액 부족') + '">+10</button>')
           : '<span class="crew-lockf">🔒 회사 설립 후 해금</span>')
         + '</div>';
     }).join('');
@@ -900,12 +901,13 @@
         + '</span>'
         + '<span class="crew-have">' + have + '명</span>'
         + (owner
-          ? '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q1 + '"'
+          ? (room <= 0 ? '<button type="button" class="crew-b" disabled>🔒 정원 가득</button>'
+          : '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q1 + '"'
             + ((b1 && q1 > 0) ? '' : ' aria-disabled="true" disabled') + ' title="1명 채용 · ' + cTag
             + ((b1 && q1 > 0) ? '' : ' · 잔액 부족') + '">+1 ' + cTag + '</button>'
             + '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q10 + '"'
             + ((b10 && q10 > 0) ? '' : ' aria-disabled="true" disabled') + ' title="10명 채용'
-            + ((b10 && q10 > 0) ? '' : ' · 잔액 부족') + '">+10</button>'
+            + ((b10 && q10 > 0) ? '' : ' · 잔액 부족') + '">+10</button>')
           : '<span class="crew-lockf">🔒 회사 설립 후 해금</span>')
         + '</div>';
     }).join('');
@@ -972,7 +974,7 @@
         + '<button type="button" class="crew-b gift" data-pay-toggle="' + pid + '" title="성과금 — 금액을 직접 정해 지급 · 충성도가 금액에 비례해 오릅니다">💰 성과금</button>'
         + (careDoneToday
             ? '<button type="button" class="crew-b free done" data-care="' + pid + '" aria-disabled="true" title="오늘 격려 완료 — 내일 다시 무료로 격려할 수 있습니다">☕ 격려 완료</button>'
-            : '<button type="button" class="crew-b free" data-care="' + pid + '" title="☕ 무료 격려 — 하루 1회 · 충성도 +5% (돈 들지 않습니다)">☕ 격려</button>')
+            : '<button type="button" class="crew-b free" data-care="' + pid + '" title="☕ 무료 격려 — 하루 1회 · 충성도 +5% (돈 들지 않습니다)">☕ 격려 +5%</button>')
         + '<button type="button" class="crew-b talk" data-talk="' + pid + '" title="면담 · 연봉 협상">💬 면담</button>'
         + '<button type="button" class="crew-b res" data-resume="' + pid + '" title="이력서 — 사진 · 장착한 교본 · 능력 보너스 · 가구 버프">📄 이력서</button>'
         + '<button type="button" class="crew-b res" data-fire="' + pid + '" title="해고 — 정원 비우기 (되돌릴 수 없음)" style="color:#FFB4B4">🗑️ 해고</button>'
@@ -1294,7 +1296,9 @@
     if (!c) return;
     if (!hqCan('crew')) { hqToast('👥 AI 팀원은 회사 설립 후 채용할 수 있습니다', 'warn'); return; }
     if (!conf) {
-      var q0 = Math.max(1, Number(qty) || 1), cost0 = adminMode() ? 0 : c.price * q0, bal0 = shopBalance();
+      var avail = crewRoom();
+      if (avail <= 0) { hqToast('🔒 AI 팀원 고용 정원이 가득 찼습니다', 'warn'); return; }
+      var q0 = Math.max(1, Math.min(Math.floor(Number(qty) || 1), avail)), cost0 = adminMode() ? 0 : c.price * q0, bal0 = shopBalance();
       ckConfirm('👥 <b>' + esc(c.nm) + '</b> ' + q0 + '명을 채용하시겠습니까?<br>'
         + (q0 > 1 ? '총 <b>' + hqUSD(cost0) + '</b> (' + hqUSD(c.price) + ' × ' + q0 + ') · ' : '총 <b>' + hqUSD(cost0) + '</b> · ')
         + '채용 후 잔액 <b>' + hqUSD(Math.max(0, bal0 - cost0)) + '</b><br>급여/일 <b>'
@@ -1312,7 +1316,7 @@
       hqToast('👥 사무실 정원(' + (crewCap() === Infinity ? '무제한' : crewCap() + '명') + ')이 가득 찼습니다 — 🏛️ 더 큰 사무실로 이사하면 정원이 늘어납니다', 'warn');
       return;
     }
-    qty = Math.max(1, Math.min(Number(qty) || 1, room));
+    qty = Math.max(1, Math.min(Math.floor(Number(qty) || 1), room));
     var cost = adminMode() ? 0 : c.price * qty, bal = shopBalance();
     if (cost > bal + 1e-9) {
       hqToast('잔액이 부족합니다 — ' + c.nm + ' ' + qty + '명 ' + hqUSD(cost) + ' · 보유 ' + hqUSD(bal), 'warn');
