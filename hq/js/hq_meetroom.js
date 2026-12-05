@@ -456,6 +456,7 @@
     meetSyncFloor();
     var s = meetState(), room = meetRoom(), lock = document.getElementById('msLock');
     var on = !!room;
+    meetStopIfRoomChanged(room);
     if (typeof hqSyncStaffRoomLock === 'function') hqSyncStaffRoomLock(!on);
     if (lock) lock.classList.toggle('on', !on);
     var staffNav = document.getElementById('msStaffNav');
@@ -969,6 +970,19 @@
     MEET_RUN.timers.forEach(function (t) { clearTimeout(t); });
     MEET_RUN.timers = [];
   }
+  function meetStopIfRoomChanged(room) {
+    if (!MEET_RUN || !MEET_RUN.busy || (room && room.k === MEET_RUN.roomKey)) return false;
+    meetClearTimers();
+    MEET_RUN.busy = false; MEET_RUN.paused = false; MEET_RUN.finished = false;
+    MEET_RUN.ticket = null; MEET_RUN.roomKey = ''; MEET_RUN.card = null;
+    MEET_RUN.lines = []; MEET_RUN.shown = []; MEET_RUN.idx = 0;
+    var resume = document.getElementById('mtResume');
+    if (resume) resume.hidden = true;
+    meetRenderTalk();
+    paintMeetAgenda();
+    hqToast('🔒 사용할 수 있는 회의실이 바뀌어 진행 중인 회의를 종료했습니다', 'warn');
+    return true;
+  }
   function meetAppendLog(line) {
     var s = meetState();
     s.log.push(line);
@@ -1152,6 +1166,8 @@
     var card = meetBuildCard();
     if (!card) { hqToast('📋 안건에 쓸 종목 데이터가 없습니다 — 티커를 확인해 주세요', 'warn'); return; }
     s.log = [];
+    var ticket = {};
+    MEET_RUN.ticket = ticket; MEET_RUN.roomKey = room.k;
     MEET_RUN.busy = true; MEET_RUN.finished = false; MEET_RUN.paused = false;
     MEET_RUN.lines = []; MEET_RUN.idx = 0; MEET_RUN.card = card; MEET_RUN.shown = []; MEET_RUN.ai = '';
     meetClearTimers();
@@ -1166,7 +1182,7 @@
     /* ① 안건·명단·실시간 데이터를 hq-ai 로 보내 회의 발언과 결론 카드를 받는다.
        ② 응답이 오면 그 발언으로 3초 릴레이를 진행하고, 네트워크 실패일 때만 로컬 규칙 카드로 폴백한다. */
     meetAskAI(card).then(function (ai) {
-      if (!MEET_RUN.busy) return;
+      if (!MEET_RUN.busy || MEET_RUN.ticket !== ticket || meetStopIfRoomChanged(meetRoom())) return;
       if (ai) {
         MEET_RUN.card = ai.card;
         MEET_RUN.lines = ai.lines;
@@ -1192,6 +1208,7 @@
     MEET_RUN.timers.push(setTimeout(meetRunTurn, 260));
   }
   function meetRunTurn() {
+    if (meetStopIfRoomChanged(meetRoom())) return;
     var card = MEET_RUN.card;
     if (!MEET_RUN.busy || MEET_RUN.paused || !card) return;
     var pt = document.getElementById('mtProgTxt'), bar = document.getElementById('mtProgBar');
@@ -1253,18 +1270,19 @@
     var t = String(txt || '').trim();
     if (!t) return false;
     if (meetGuardBlocked(t)) return false;
+    var ticket = MEET_RUN.ticket;
     MEET_RUN.paused = true;
     meetClearTimers();
     var whoNm = MEET_GUEST ? '참관 손님' : lbName();
     meetAppendLog({ who: whoNm, kind: 'me', text: t });
     meetSay('', whoNm, '발언', t, 'me');
     setTimeout(function () {
-      if (!MEET_RUN.paused) return;
+      if (!MEET_RUN.paused || MEET_RUN.ticket !== ticket || meetStopIfRoomChanged(meetRoom())) return;
       var rep = meetReplyFor(t);
       meetAppendLog(rep);
       meetSay('', rep.who, '비서 · 답변', rep.text, 'sec');
       setTimeout(function () {
-        if (!MEET_RUN.paused) return;
+        if (!MEET_RUN.paused || MEET_RUN.ticket !== ticket || meetStopIfRoomChanged(meetRoom())) return;
         var nx = meetNextLine();
         var askWho = nx ? nx.who : (meetSecretary() ? meetSecretary().nm : '비서');
         var ask = (MEET_GUEST ? '게스트님' : '대표님') + ', '
@@ -1282,7 +1300,7 @@
     return true;
   }
   function meetResume() {
-    if (!MEET_RUN.paused) return;
+    if (!MEET_RUN.paused || meetStopIfRoomChanged(meetRoom())) return;
     MEET_RUN.paused = false;
     var box = document.getElementById('mtResume');
     if (box) box.hidden = true;
@@ -1294,9 +1312,10 @@
   }
   function meetFinish(card) {
     var s = meetState(), room = meetRoom();
+    if (meetStopIfRoomChanged(room) || !room || !MEET_RUN.busy) return;
     if (!card) card = s.card;
     if (!card) return;
-    MEET_RUN.busy = false; MEET_RUN.finished = true;
+    MEET_RUN.busy = false; MEET_RUN.finished = true; MEET_RUN.ticket = null;
     var d = meetToday();
     s.used[d] = meetUsedToday() + 1;
     s.meets = hqNum(s.meets) + 1;
