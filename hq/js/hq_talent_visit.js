@@ -1448,11 +1448,10 @@
       var tLock = !have && !furnTierOk(f.k);                 /* 사무실 등급 미달 */
       var locked = !have && (!canBuy || tLock);
       var why = (tLock && canBuy) ? ('🔒 ' + furnNeedNm(f.k) + ' 이상 해금') : '🔒 회사 설립 후 해금';
-      return '<button type="button" class="furn-b' + (have ? ' owned' : '') + (locked ? ' locked' : '') + '" data-furn-buy="' + f.k + '"'
-        + ((!have && (lack || locked)) ? ' aria-disabled="true" disabled' : '') + ' title="' + f.note
+      return '<button type="button" class="furn-b' + (have ? ' owned' : '') + (locked ? ' locked' : '') + '"' + (have ? ' disabled' : ' data-furn-buy="' + f.k + '"' + ((lack || locked) ? ' aria-disabled="true" disabled' : '')) + ' title="' + f.note
         + (tLock ? ' · ' + furnNeedNm(f.k) + ' 이상 해금' : '') + ((!have && lack && !locked) ? ' · 잔액 부족' : '') + '">'
         + '<em>' + f.em + '</em><b>' + f.nm + '</b><i>' + f.note + '</i>'
-        + '<u>' + (have ? '보유' : (locked ? why : hqUSD(f.price))) + '</u></button>';
+        + '<u>' + (have ? '보유 중' : (locked ? why : hqUSD(f.price))) + '</u></button>';
     }).join('');
     Array.prototype.forEach.call(document.querySelectorAll('[data-furn]'), function (el) { el.innerHTML = html; });
     Array.prototype.forEach.call(document.querySelectorAll('[data-furn-cap]'), function (el) {

@@ -370,7 +370,7 @@
     else if (legacy) { label = '이전 회의실 · 새로 구매'; cls = ' lock'; }
     else if (lack) { label = '잔액 부족 · ' + hqUSD(cost) + ' 필요'; cls = ' lack'; }
     else { label = hqUSD(cost) + ' 구매'; }
-    var priceHtml = on ? '<b>사용 중</b>' : '<b>' + hqUSD(r.price) + '</b>';
+
     var tip = r.feat;
     if (legacy) tip = '사무실을 옮겨 이 회의실은 쓰지 않습니다 — 💸 매각(구매가 70% 회수)하고 지금 사무실의 회의실을 정가로 사세요 · ' + r.feat;
     else if (lockedOffice) tip = meetOfficeNm(r) + '(으)로 이사하면 열립니다(사무실 1:1 전용) · ' + r.feat;
@@ -381,7 +381,7 @@
     return '<div class="mrc' + (on ? ' cur' : '') + '" data-mrc="' + r.k + '">'
       + '<div class="mrc-ph"><img alt="" src="' + (ASSETS[r.asset] || '') + '">'
       + '<span class="mrc-badge ' + r.k + '">' + r.k + ' · ' + esc(r.em) + '</span>'
-      + (on ? '<span class="mrc-cur">사용 중</span>' : (mine ? '<span class="mrc-mine">현재 사무실 전용</span>' : ''))
+      + (!on && mine ? '<span class="mrc-mine">현재 사무실 전용</span>' : '')
       + '<span class="mrc-nm">' + esc(r.nm) + '</span></div>'
       + '<div class="mrc-loc">📍 ' + esc(r.loc) + '</div>'
       + '<div class="mrc-rows">'
@@ -391,8 +391,8 @@
       + '<span>결론 카드 <b>1일 ' + r.cards + '회</b></span>'
       + '<span>자문 정밀도 <b>' + r.cap + '·' + r.src + '·' + r.cross + '</b></span>'
       + '</div>'
-      + '<div class="mrc-p">' + priceHtml + '</div>'
-      + '<button type="button" class="mrc-b' + cls + '" data-meetbuy="' + r.k + '"' + (lack ? ' disabled' : '')
+      + (on ? '' : '<div class="mrc-p"><b>' + hqUSD(r.price) + '</b></div>')
+      + '<button type="button" class="mrc-b' + cls + '"' + (on ? ' disabled' : ' data-meetbuy="' + r.k + '"' + (lack ? ' disabled' : ''))
       + ' title="' + escAttr(label + ' — ' + r.nm) + '">'
       + label + '</button>'
       + (meetRoomOwned(r.k) ? '<button type="button" class="mrc-sell" data-meetsell="' + r.k + '" title="구매가 70% 현금 회수">💸 매각 ' + hqUSD(meetRoomSellValue(r.k)) + '</button>' : '')

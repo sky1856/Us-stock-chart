@@ -1832,20 +1832,15 @@
     hqToast('🪴 ' + f.nm + ' 배치 완료 — ' + f.note, 'ok');
   }
   function paintRoomFurn() {
-    Array.prototype.forEach.call(document.querySelectorAll('[data-furn-zone="sec"]'), function (el) {
-      el.innerHTML = ROOM_SEC.map(function (f) {
-        var have = roomHave(f.k), lack = !adminMode() && f.price > shopBalance() + 1e-9;
-        return '<button type="button" class="furn-b' + (have ? ' owned' : '') + '" data-roombuy="' + f.k + '"'
-          + ((!have && lack) ? ' aria-disabled="true" disabled' : '') + ' title="' + esc(f.note) + '">'
-          + '<em>' + f.em + '</em><b>' + f.nm + '</b><i>' + esc(f.note) + '</i><u>' + (have ? '보유' : hqUSD(f.price)) + '</u></button>';
-      }).join('');
-    });
-    Array.prototype.forEach.call(document.querySelectorAll('[data-furn-zone="adv"]'), function (el) {
-      el.innerHTML = ROOM_ADV.map(function (f) {
-        var have = roomHave(f.k), lack = !adminMode() && f.price > shopBalance() + 1e-9;
-        return '<button type="button" class="furn-b' + (have ? ' owned' : '') + '" data-roombuy="' + f.k + '"'
-          + ((!have && lack) ? ' aria-disabled="true" disabled' : '') + ' title="' + esc(f.note) + '">'
-          + '<em>' + f.em + '</em><b>' + f.nm + '</b><i>' + esc(f.note) + '</i><u>' + (have ? '보유' : hqUSD(f.price)) + '</u></button>';
+    var bal = shopBalance(), adm = adminMode();
+    Array.prototype.forEach.call(document.querySelectorAll('[data-furn-zone="sec"],[data-furn-zone="adv"]'), function (el) {
+      var list = el.getAttribute('data-furn-zone') === 'sec' ? ROOM_SEC : ROOM_ADV;
+      el.innerHTML = list.map(function (f) {
+        var have = roomHave(f.k), lack = !adm && f.price > bal + 1e-9;
+        return '<button type="button" class="furn-b' + (have ? ' owned' : '') + '"'
+          + (have ? ' disabled' : ' data-roombuy="' + f.k + '"' + (lack ? ' aria-disabled="true" disabled' : ''))
+          + ' title="' + esc(f.note) + '">'
+          + '<em>' + f.em + '</em><b>' + f.nm + '</b><i>' + esc(f.note) + '</i><u>' + (have ? '보유 중' : hqUSD(f.price)) + '</u></button>';
       }).join('');
     });
   }

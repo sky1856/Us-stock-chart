@@ -1101,10 +1101,9 @@
             return '<div class="m5-facrow' + (own ? ' on' : '') + '">'
               + '<span class="m5-facem">' + u.em + '</span>'
               + '<span class="m5-factxt"><b>' + esc(u.nm) + '</b><i>' + esc(u.note) + '</i></span>'
-              + (own ? '<span class="m5-facown">✓ 장착</span>'
-                     : (carCeoOk()
-                         ? '<button type="button" class="m5-facbuy" data-garage-upg="' + u.k + '">' + hqUSD(u.price) + ' 구매</button>'
-                         : '<span class="m5-faclock">👑 대표 전용</span>'))
+              + (own || carCeoOk()
+                 ? '<button type="button" class="m5-facbuy"' + (own ? ' disabled>장착 완료' : ' data-garage-upg="' + u.k + '">' + hqUSD(u.price) + ' 구매') + '</button>'
+                 : '<span class="m5-faclock">👑 대표 전용</span>')
               + '</div>';
           }).join('') + '</div>';
     } else if (facs.length) {
