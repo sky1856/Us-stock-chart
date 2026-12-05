@@ -1,0 +1,36 @@
+/* Staged game-only replay panel. No global layout changes. */
+.hq-game-replay{
+  color:#eaf4ff;background:linear-gradient(150deg,#182b44,#0b1627);
+  border:1px solid #42617f;border-radius:16px;margin:12px auto;padding:14px;
+  max-width:44rem;inline-size:100%;min-inline-size:0;box-sizing:border-box;
+  display:grid;gap:12px;overflow-wrap:anywhere
+}
+.hq-game-replay [hidden]{display:none!important}
+.hq-game-replay .gr-header{display:grid;gap:4px;margin:0}
+.hq-game-replay h2{font-size:clamp(17px,3vw,21px);line-height:1.3;margin:0}
+.hq-game-replay p{margin:0}
+.hq-game-replay .gr-header p,.hq-game-replay .gr-rules,.hq-game-replay .gr-bar-info{
+  color:#a7bfd6;font-size:13px;line-height:1.5
+}
+.hq-game-replay .gr-status{min-block-size:1.4em;color:#ffe4a3;font-size:13px;line-height:1.5}
+.hq-game-replay .gr-meta{color:#d8ebff;font-size:13px;font-weight:750}
+.hq-game-replay .gr-work{display:grid;gap:8px;min-width:0}
+.hq-game-replay svg{display:block;width:100%;height:auto;max-height:240px;border:1px solid #3a536b;
+  box-sizing:border-box;border-radius:10px;background:#0b1727}
+.hq-game-replay .gr-gridline{stroke:#263c50;stroke-width:1}
+.hq-game-replay .gr-candle.up{fill:#85e0c3;stroke:#85e0c3}
+.hq-game-replay .gr-candle.down{fill:#ff9d9d;stroke:#ff9d9d}
+.hq-game-replay .gr-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:4px}
+.hq-game-replay button{
+  min-width:0;min-height:44px;inline-size:100%;padding:8px 6px;border:1px solid #6a8ca8;
+  border-radius:9px;background:#25415e;color:#eef7ff;font:inherit;font-size:14px;font-weight:750;cursor:pointer
+}
+.hq-game-replay button:focus-visible{outline:2px solid #ffeead;outline-offset:2px}
+.hq-game-replay button.gr-primary{background:#a8ddff;border-color:#c4e9ff;color:#0c2740}
+.hq-game-replay button.gr-buy{background:#154d43;border-color:#449e89;color:#e2fbf5}
+.hq-game-replay button.gr-sell{background:#612d3b;border-color:#a95870;color:#fff0f2}
+.hq-game-replay button:disabled{opacity:.55;cursor:default}
+@media(max-width:400px){
+  .hq-game-replay{padding:10px;gap:9px}
+  .hq-game-replay .gr-actions{gap:5px}
+}
