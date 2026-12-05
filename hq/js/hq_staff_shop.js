@@ -619,6 +619,7 @@
     var inp = document.getElementById('vipQIn');
     var q = String((inp && inp.value) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
     if (!q) { hqToast('💼 PB에게 물어볼 내용을 먼저 적어 주세요', 'warn'); return; }
+    if (!hqAcceptPlayerText(inp ? inp.value : q, inp)) return;
     if (inp) inp.value = '';
     var log = document.getElementById('vipLog');
     paintPbLogInto(log, q, '<span class="tk-dots"><i></i><i></i><i></i></span><em>김서연 PB가 답변을 준비하고 있습니다…</em>', true);
@@ -1294,6 +1295,7 @@
     var inp = document.getElementById('secQIn');
     var q = String((inp && inp.value) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
     if (!q) { hqToast('💼 비서에게 지시할 내용을 적어 주세요', 'warn'); return; }
+    if (!hqAcceptPlayerText(inp ? inp.value : q, inp)) return;
     if (inp) inp.value = '';
     var s = mySec(), st = secState(), log = document.getElementById('secLog');
     if (st.up.order) { st.orders = (st.orders || []).concat([{ txt: q, done: 0, d: ck4Today() }]).slice(-6); shopSave(); }

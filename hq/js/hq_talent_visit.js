@@ -1002,6 +1002,7 @@
     var c = crewInfo(k);
     if (!c) return;
     var inp = document.querySelector('[data-talk-msg="' + k + '"]');
+    if (inp && !hqAcceptPlayerText(inp.value, inp)) return;
     var msg = inp ? String(inp.value || '').trim().slice(0, 160) : '';
     if (!msg) {
       hqToast('✍️ 팀원에게 전할 말을 먼저 적어 주세요', 'warn');
@@ -1094,6 +1095,7 @@
     var me = lbName(), txt = '', quote = '', icon = '💬', actionType = act;
     var ppl = crewPeopleOf(k), who = ppl[0] || c.nm;
     var msgIn = document.querySelector('[data-talk-msg="' + k + '"]');
+    if (msgIn && !hqAcceptPlayerText(msgIn.value, msgIn)) return;
     var msgText = msgIn ? String(msgIn.value || '').trim().slice(0, 160) : '';
     var decision = null;
     if (act === 'up' || act === 'down') {
@@ -1956,13 +1958,7 @@ document.addEventListener('click', function (e) {
       return;
     }
     if (e.target.closest('[data-cofound]')) { e.preventDefault(); companyFound(); return; }
-    if (e.target.closest('[data-coclear]')) {
-      e.preventDefault();
-      if (!window.confirm('회사명을 변경하면 지금 회사 이름이 순위표에서 사라집니다. 계속할까요?')) return;
-      SHOP.company = ''; shopSave(); paintShop(); lbPush(true);
-      hqToast('회사명을 비웠습니다 — 새 이름으로 다시 설립할 수 있어요', 'warn');
-      return;
-    }
+    if (e.target.closest('[data-coclear]')) { e.preventDefault(); companyRename(); return; }
     if (e.target.closest('[data-del]')) { e.preventDefault(); shopDelete(); return; }
   });
 });

@@ -1357,13 +1357,16 @@
     });
   }
   function companyFound() {
+    if (SHOP.company) return;
     /* 상점·라운지 두 모달에 같은 박스가 있으므로 '지금 보이는' 박스의 입력칸을 쓴다 */
     var boxes = document.querySelectorAll('[data-company-box]'), box = null;
     Array.prototype.forEach.call(boxes, function (b) { if (!box && b.offsetParent !== null) box = b; });
     if (!box) box = boxes[0];
     var inp = box ? box.querySelector('[data-co-in]') : null;
-    var nm = String((inp && inp.value) || '').replace(/\s+/g, ' ').trim().slice(0, 16);
+    var raw = String((inp && inp.value) || '').replace(/\s+/g, ' ').trim();
+    var nm = raw.slice(0, 16);
     if (nm.length < 2) { hqToast('회사명을 2자 이상 적어주세요 (예: 정우 퀀트)', 'warn'); if (inp) inp.focus(); return; }
+    if (!hqAcceptPlayerText(raw, inp)) return;
     var g = coGateOf();
     var price = g.price, bal = shopBalance(), free = g.free;
     if (!g.tierOk) {
@@ -1385,6 +1388,23 @@
     hqToast('🏢 «' + nm + '» 설립 완료 — ' + hqUSD(price) + ' 납부'
       + (price === CO_PRICE_DISCOUNT ? ' (팀장 할인 ' + hqUSD(CO_PRICE - CO_PRICE_DISCOUNT) + ')' : '')
       + ' · 🏚️ 낡은 스타트업 단칸방을 선물로 드렸습니다 · 이제 AI 팀원을 채용하세요', 'ok');
+  }
+
+  /* 이름만 변경한다. 창업·결제·사무실 이동은 하지 않는다. */
+  function companyRename() {
+    var old = String(SHOP.company || '');
+    if (!old) return;
+    var requested = window.prompt('새 회사명 (최대 16자)', old);
+    if (requested == null) return;
+    var raw = String(requested).replace(/\s+/g, ' ').trim(), nm = raw.slice(0, 16);
+    if (nm.length < 2) { hqToast('회사명을 2자 이상 적어 주세요', 'warn'); return; }
+    if (nm === old || !hqAcceptPlayerText(raw)) return;
+    SHOP.company = nm;
+    SHOP.at = new Date().toISOString();
+    shopSave();
+    try { paintShop(); } catch (e) {}
+    try { lbPush(true); } catch (e) {}
+    hqToast('🏢 회사명을 ' + nm + '(으)로 변경했습니다', 'ok');
   }
 
   /* ── 🏆 순위·전광판 (직급·왕관 포함) ───────────────────────────────── */

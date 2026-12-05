@@ -205,7 +205,7 @@ function hqPrivateSubmit(value) {
   var scope = hqPrivateScope();
   if (!scope) return false;
   var text = String(value || '').trim(), box = document.getElementById('input');
-  if (!text) return true;
+  if (!text || !hqAcceptPlayerText(text,box)) return true;
   if (typeof MEET_GUEST !== 'undefined' && MEET_GUEST) { hqToast('참관 모드의 질문은 방문자 창을 이용해 주세요', 'warn'); return true; }
   var key = hqPrivateKey(scope);
   hqPrivateRows(scope);

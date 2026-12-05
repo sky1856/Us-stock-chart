@@ -105,6 +105,7 @@
   }
 
   function inviteGuest(name, role) {
+    if (!hqAcceptPlayerText(name) || !hqAcceptPlayerText(role)) return false;
     name = String(name || '').trim().slice(0, 14);
     role = String(role || '').trim().slice(0, 20) || '외부 손님';
     if (!name || guests.length >= GUEST_MAX) return false;

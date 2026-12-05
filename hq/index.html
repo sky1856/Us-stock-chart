@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="css/hq_quest.css?v=20261201">
 
 <style>
+[data-hq-text-rejected]{outline:1px solid #ef8f8f;outline-offset:-1px}
 #hqPrivateThread[hidden],#hqOfficeSecretary[hidden],#hqOfficeSecretaryToggle[hidden],#hqOfficeSecretaryChoice[hidden]{display:none!important}
 #hqOfficeOwnerPlate{position:absolute;z-index:6;left:50%;bottom:1px;transform:translate(-50%,35%);width:max-content;max-width:min(38vw,170px);padding:2px 7px;gap:4px;border:1px solid rgba(246,205,122,.58);background:#252013;color:#fff0c8;white-space:nowrap;pointer-events:none}
 #hqOfficeOwnerPlate b{min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -1331,21 +1332,21 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 
 <!-- hq/js 기능 모듈 17개 (로드 순서 고정 — 바꾸면 부팅 순서가 깨진다) --><script src="js/hq_data.js?v=20261205officestage1"></script>
 <script src="js/hq_identity.js?v=20261205qaname3"></script>
-<script src="js/hq_chat.js?v=20261205dotspeech1"></script>
-<script src="js/hq_chat_ai.js?v=20261205dotboot2"></script>
-<script src="js/hq_look_shop.js?v=20261205equalrules1"></script>
-<script src="js/hq_admin_wallet.js?v=20261205qaname3"></script>
-<script src="js/hq_crew.js?v=20261205officeguide1"></script>
-<script src="js/hq_bank_office.js?v=20261205equalrules1"></script>
+<script src="js/hq_chat.js?v=20261205textguard1"></script>
+<script src="js/hq_chat_ai.js?v=20261205textguard1"></script>
+<script src="js/hq_look_shop.js?v=20261205textguard1"></script>
+<script src="js/hq_admin_wallet.js?v=20261205textguard1"></script>
+<script src="js/hq_crew.js?v=20261205textguard1"></script>
+<script src="js/hq_bank_office.js?v=20261205textguard1"></script>
 <script src="js/hq_race_sim.js?v=20261205dotspeech1"></script>
-<script src="js/hq_talent_visit.js?v=20261205twoSec1"></script>
-<script src="js/hq_guest_lobby.js?v=20261205officeplate1"></script>
-<script src="js/hq_stage_screen.js?v=20261205dotspeech1"></script>
-<script src="js/hq_staff_shop.js?v=20261205twoSec1"></script>
-<script src="js/hq_quest_ui.js?v=20261205company1"></script>
-<script src="js/hq_gameroom_motors.js?v=20261205equalcap1"></script>
+<script src="js/hq_talent_visit.js?v=20261205textguard1"></script>
+<script src="js/hq_guest_lobby.js?v=20261205textguard1"></script>
+<script src="js/hq_stage_screen.js?v=20261205textguard1"></script>
+<script src="js/hq_staff_shop.js?v=20261205textguard1"></script>
+<script src="js/hq_quest_ui.js?v=20261205textguard1"></script>
+<script src="js/hq_gameroom_motors.js?v=20261205textguard1"></script>
 <script src="js/hq_items_hall.js?v=20261205unifiedadv1"></script>
-<script src="js/hq_meetroom.js?v=20261205officecall1"></script><script src="js/hq_private_chat.js?v=20261205officecall1"></script><script src="js/hq_mail.js?v=20261201"></script><script src="js/hq_visit_room.js?v=20261205qaname3"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_meetroom.js?v=20261205officecall1"></script><script src="js/hq_private_chat.js?v=20261205textguard1"></script><script src="js/hq_mail.js?v=20261205textguard1"></script><script src="js/hq_visit_room.js?v=20261205qaname3"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">

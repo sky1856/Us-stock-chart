@@ -982,6 +982,7 @@
   }
   function motorAskSend() {
     var inp = document.getElementById('motorQIn');
+    if (inp && !hqAcceptPlayerText(inp.value, inp)) return;
     var q = String((inp && inp.value) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
     if (!q) { hqToast('점장에게 물어볼 내용을 먼저 적어 주세요', 'warn'); return; }
     if (inp) inp.value = '';

@@ -125,6 +125,89 @@
     var HQ_GUARD_MASK;
     var HQ_GUARD;
   function hqBadWordCheck(text) { return HQ_GUARD.check(text); }
+  var HQ_PLAYER_TEXT_WARNING = '욕설이나 비방 표현은 사용할 수 없어요. 문구를 바꿔 주세요.';
+  function hqPlayerTextBlocked(value) {
+    var txt = String(value == null ? '' : value);
+    if (!txt.trim() || !HQ_GUARD) return false;
+    if (hqBadWordCheck(txt).blocked) return true;
+    var folded = typeof txt.normalize === 'function' ? txt.normalize('NFKC') : txt;
+    return folded !== txt && hqBadWordCheck(folded).blocked;
+  }
+  function hqPlayerTextMark(input, blocked) {
+    if (!input || typeof input.setAttribute !== 'function') return;
+    if (blocked) {
+      if (!input.hasAttribute('data-hq-text-rejected')) {
+        input.setAttribute('data-hq-text-rejected',input.getAttribute('aria-invalid') || '');
+      }
+      input.setAttribute('aria-invalid','true');
+      if (typeof input.setCustomValidity === 'function') input.setCustomValidity(HQ_PLAYER_TEXT_WARNING);
+    } else if (input.hasAttribute('data-hq-text-rejected')) {
+      var prior = input.getAttribute('data-hq-text-rejected');
+      input.removeAttribute('data-hq-text-rejected');
+      if (prior) input.setAttribute('aria-invalid',prior); else input.removeAttribute('aria-invalid');
+      if (typeof input.setCustomValidity === 'function') input.setCustomValidity('');
+    }
+  }
+  function hqAcceptPlayerText(value, input) {
+    var blocked = hqPlayerTextBlocked(value);
+    hqPlayerTextMark(input,blocked);
+    if (!blocked) return true;
+    if (typeof hqToast === 'function') hqToast(HQ_PLAYER_TEXT_WARNING,'warn');
+    return false;
+  }
+  function hqGameTextField(el) {
+    if (!el || !el.matches || !el.matches('input:not([type]),input[type="text"],textarea,[contenteditable="true"]')) return false;
+    if (el.disabled || el.readOnly || el.closest('[data-hq-guard-exempt]')) return false;
+    var mode = (el.getAttribute('inputmode') || '').toLowerCase();
+    if (/^(numeric|decimal|tel|email|url|search)$/.test(mode)) return false;
+    var ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    if (/password|one-time-code|email|cc-/.test(ac)) return false;
+    var id = String(el.id || '');
+    if (/^pin|password|secret|token|apikey|search|ticker|^mtSymIn$|^mtLinkIn$|^bkAmount|passcode/i.test(id)) return false;
+    return true;
+  }
+  function hqGameTextValue(el) { return el.value == null ? el.textContent : el.value; }
+  function hqGuardTextRegion(region, event) {
+    if (!region || !region.querySelectorAll) return;
+    var fields = Array.prototype.slice.call(region.querySelectorAll('input,textarea,[contenteditable="true"]'));
+    var bad = fields.find(function (el) {
+      return hqGameTextField(el) && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden' && hqPlayerTextBlocked(hqGameTextValue(el));
+    });
+    if (bad) hqStopPlayerText(event,bad);
+  }
+  function hqStopPlayerText(event, field) {
+    if (hqAcceptPlayerText(hqGameTextValue(field),field)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+  function hqInstallTextGuard() {
+    document.addEventListener('input',function (event) {
+      if (event.isComposing || !hqGameTextField(event.target)) return;
+      hqPlayerTextMark(event.target,hqPlayerTextBlocked(hqGameTextValue(event.target)));
+    },true);
+    document.addEventListener('compositionend',function(event) {
+      if (hqGameTextField(event.target)) hqPlayerTextMark(event.target,hqPlayerTextBlocked(hqGameTextValue(event.target)));
+    },true);
+    document.addEventListener('keydown',function(event) {
+      if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+      if (hqGameTextField(event.target)) hqStopPlayerText(event,event.target);
+    },true);
+    document.addEventListener('submit',function(event){hqGuardTextRegion(event.target,event);},true);
+    document.addEventListener('click',function(event) {
+      var btn = event.target && event.target.closest && event.target.closest('button,input[type="submit"],[role="button"]');
+      if (!btn) return;
+      if (btn.type === 'submit' && btn.form) { hqGuardTextRegion(btn.form,event); return; }
+      var key = String(btn.id || '');
+      var label = String(btn.textContent || btn.value || '').trim();
+      var save = /^(?:send|ggo|lgo|nameBannerGo|mtGbGo|minSave)$/.test(key)
+        || Array.prototype.some.call(btn.attributes || [],function (a) {return /^data-(?:[\w-]+-)?(?:send|save|reply|post|submit|rename|cofound)$/.test(a.name);})
+        || /(?:^|\s)(?:보내기|전송|글쓰기|글\s*등록|저장|이름\s*변경|창업하기|작성\s*완료)$/.test(label);
+      if (!save) return;
+      var scope = btn.closest('form,.composer,.pb-ask,.co-row,.gs-box,.hqm,.gmodal,[role="dialog"]');
+      hqGuardTextRegion(scope || btn.parentElement,event);
+    },true);
+  }
+
 
   /* ── 🛡️ 이미 쌓인 글 — 내용을 가려서 담는다(관리자 모드에서 원문·삭제) ───── */
   function hqGuardMaskMsg(m, body) {
@@ -612,6 +695,7 @@
     }
     return { check: check, reasonOf: reasonOf, fold: fold, squash: squash, SAFE: SAFE, PACK: PACK };
   })();
+  hqInstallTextGuard();
   HQ_SEX_LINE = '앗, 성적인 농담은 하시면 안 돼요! 여긴 주식 이야기하는 회의실이니까 우리 편하게 다른 이야기 해요 😊';
   HQ_BAD_LINE = '앗, 욕설이나 비방은 하시면 안 돼요! 기분 좋게 이야기 나눠요 😊';
   hqGuideAt = 0; hqSpamAt = 0; hqGuideLine = '';

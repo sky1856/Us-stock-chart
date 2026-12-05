@@ -831,6 +831,7 @@
   function slotCreate(name) {
     if (!adminMode()) { hqToast('👑 관리자 모드 ON에서만 보조 캐릭터를 만들 수 있습니다', 'warn'); return; }
     /* 🪪 2026-12-02 회장님 지시 — 캐릭터 이름은 종류(메인·보조)를 가리지 않고 5자까지 */
+    if (!hqAcceptPlayerText(name, document.getElementById('slotNameIn'))) return;
     var raw = (typeof hqNameTrim === 'function') ? hqNameTrim(name) : String(name || '').replace(/\s+/g, ' ').trim();
     if (typeof hqNameLong === 'function' && hqNameLong(raw)) {
       var el = document.getElementById('slotNameIn');

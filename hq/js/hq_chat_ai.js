@@ -383,12 +383,13 @@
     return true;
   }
   function submitHQComposer(text) {
+    if (!hqAcceptPlayerText(text, input)) return;
     if (typeof hqPrivateSubmit === 'function' && hqPrivateSubmit(text)) return;
     if (!dotBridgeSubmit(text)) send(text);
   }
   function send(text) {
     text = (text || '').trim();
-    if (!text) return;
+    if (!text || !hqAcceptPlayerText(text)) return;
     if (typeof hqPrivateSubmit === 'function' && hqPrivateSubmit(text)) return;
     var tag = detect(text);
     extra.push({ a:'me', t:nowLabel(), tag:tag, x:text });

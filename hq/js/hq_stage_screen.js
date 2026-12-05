@@ -1021,8 +1021,9 @@
   }
 
   /* 결재 상태를 바꾼다. 같은 버튼을 다시 누르면 대기로 되돌린다. */
-  function decideAgenda(key, label, state, comment) {
+  function decideAgenda(key, label, state, comment, input) {
     try { if (typeof adminMode === 'function' && !adminMode()) { hqToast('👑 결재(승인·재상정·반려)는 회장님(관리자 모드 ON)만 할 수 있습니다', 'warn'); return; } } catch (e) {}
+    if (comment !== undefined && !hqAcceptPlayerText(comment, input)) return;
     var d = DECISIONS[key] || {};
     if (label) d.label = label;
     d.state = state;
@@ -1507,7 +1508,8 @@
     try { var o = JSON.parse(localStorage.getItem(ALIAS_KEY) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; }
   }
   function aliasOf(nm) { return String(aliasMap()[String(nm)] || ''); }
-  function setAlias(nm, v) {
+  function setAlias(nm, v, input) {
+    if (!hqAcceptPlayerText(v, input)) return;
     var m = aliasMap();
     var t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 16);
     if (t) m[String(nm)] = t; else delete m[String(nm)];
@@ -2416,15 +2418,17 @@ try { DECISIONS = JSON.parse(localStorage.getItem(DEC_KEY_LS) || '{}') || {}; } 
         var k = b.getAttribute('data-k'), label = b.getAttribute('data-l');
         var want = b.getAttribute('data-dec');
         var cur = (DECISIONS[k] || {}).state || 'pending';
-        decideAgenda(k, label, cur === want ? 'pending' : want, note ? note.value.trim() : undefined);
+        decideAgenda(k, label, cur === want ? 'pending' : want, note ? note.value.trim() : undefined, note);
         return;
       }
       var sv = e.target.closest('[data-save]');
       if (sv) {
         try { if (typeof adminMode === 'function' && !adminMode()) { hqToast('👑 결재 코멘트는 회장님(관리자 모드 ON)만 저장할 수 있습니다', 'warn'); return; } } catch (e2) {}
+        var comment = note ? note.value.trim() : '';
+        if (!hqAcceptPlayerText(comment, note)) return;
         var k2 = sv.getAttribute('data-save');
         var d2 = DECISIONS[k2] || { state: 'pending' };
-        d2.comment = note ? note.value.trim() : '';
+        d2.comment = comment;
         d2.at = new Date().toISOString();
         DECISIONS[k2] = d2;
         decSaveLS();
@@ -2448,14 +2452,16 @@ try { DECISIONS = JSON.parse(localStorage.getItem(DEC_KEY_LS) || '{}') || {}; } 
       }
     });
     body.addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter') return;
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
       var note = e.target.closest('.dec-note');
       if (!note) return;
       e.preventDefault();
       try { if (typeof adminMode === 'function' && !adminMode()) { hqToast('👑 결재 코멘트는 회장님(관리자 모드 ON)만 저장할 수 있습니다', 'warn'); return; } } catch (e4) {}
+      var comment = note.value.trim();
+      if (!hqAcceptPlayerText(comment, note)) return;
       var k = note.getAttribute('data-k');
       var d = DECISIONS[k] || { state: 'pending' };
-      d.comment = note.value.trim();
+      d.comment = comment;
       d.at = new Date().toISOString();
       DECISIONS[k] = d;
       decSaveLS();
@@ -2495,7 +2501,7 @@ try { DECISIONS = JSON.parse(localStorage.getItem(DEC_KEY_LS) || '{}') || {}; } 
 document.addEventListener('change', function (e) {
     var inp = e.target.closest('[data-al-alias]');
     if (!inp) return;
-    setAlias(inp.getAttribute('data-al-alias'), inp.value);
+    setAlias(inp.getAttribute('data-al-alias'), inp.value, inp);
     LIVE.accessAt = 0;
     try { paintAccessLog(true); } catch (err) {}
     try { hqToast('📝 메모를 저장했습니다', 'ok'); } catch (err) {}

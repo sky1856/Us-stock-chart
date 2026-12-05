@@ -1049,6 +1049,7 @@
   function createDept() {
     if (!canManageCrew()) { hqToast('🏢 회사 설립 후 부서를 만들 수 있습니다', 'warn'); return; }
     var nmIn = document.getElementById('deptNameIn'), tendIn = document.getElementById('deptTendIn');
+    if (nmIn && !hqAcceptPlayerText(nmIn.value, nmIn)) return;
     var nm = String((nmIn && nmIn.value) || '').replace(/\s+/g, ' ').trim().slice(0, 12);
     var tend = (tendIn && tendIn.value) || 'bal';
     if (!nm) { hqToast('🏢 부서명을 적어 주세요 (예: 1팀)', 'warn'); return; }

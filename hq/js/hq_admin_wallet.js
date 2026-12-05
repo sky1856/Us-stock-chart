@@ -635,13 +635,16 @@
     if (!el) return;
     var txt = String(el.value || '').replace(/\s+/g, ' ').trim();
     if (!txt) { hqToast('요청하실 의상·스타일을 먼저 적어주세요', 'warn'); try { el.focus(); } catch (e) {} return; }
-    var name = String((typeof LIVE !== 'undefined' && LIVE.myName) || '게스트').slice(0, 14);
+    if (!hqAcceptPlayerText(txt, el)) return;
+    var name = String((typeof LIVE !== 'undefined' && LIVE.myName) || '게스트');
     var ln = document.getElementById('lname');
-    if (inputId === 'lreq' && ln && String(ln.value || '').trim()) name = String(ln.value).trim().slice(0, 14);
-    var line = '[옷장 요청 · ' + name + '] ' + txt.slice(0, 160);
-    var key = (typeof livePerson === 'function') ? livePerson(name, '', (typeof liveLook === 'function' ? liveLook() : null)) : 'me';
+    var override = inputId === 'lreq' && ln ? String(ln.value || '').trim() : '';
+    if (override) name = override;
+    if (!hqAcceptPlayerText(name, override ? ln : null)) return;
+    var line = '[옷장 요청 · ' + name.slice(0, 14) + '] ' + txt.slice(0, 160);
+    var key = (typeof livePerson === 'function') ? livePerson(name.slice(0, 14), '', (typeof liveLook === 'function' ? liveLook() : null)) : 'me';
     extra.push({ a: key, t: nowLabel(), tag: detect(line), kind: 'chat', x: line });
-    if (typeof liveInsertRow === 'function') liveInsertRow(line, 'question', name);
+    if (typeof liveInsertRow === 'function') liveInsertRow(line, 'question', name.slice(0, 14));
     if (typeof render === 'function') render();
     if (typeof updateCounts === 'function') updateCounts();
     el.value = '';

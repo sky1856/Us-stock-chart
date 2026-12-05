@@ -303,6 +303,9 @@ function mailSend() {
   var title = String((document.getElementById('mailTitleIn') || {}).value || '').trim();
   var body = String((document.getElementById('mailBodyIn') || {}).value || '').trim();
   if (!title) { hqToast('메일 제목을 적어 주세요', 'warn'); return; }
+  if (!hqAcceptPlayerText(title, document.getElementById('mailTitleIn')) ||
+      !hqAcceptPlayerText(body, document.getElementById('mailBodyIn')) ||
+      (scope === 'one' && !hqAcceptPlayerText(to, document.getElementById('mailToName')))) return;
   if (!body) body = title;
   var kind = (document.getElementById('mailGiftKind') || {}).value || 'none';
   var gift = { kind: 'none' };

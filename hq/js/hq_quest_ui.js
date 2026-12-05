@@ -1003,7 +1003,7 @@ function qstRoomReady() {
     if (!p) return;
     if (!canManageCrew()) { hqToast('🏢 대표(창업)만 직원 이름을 바꿀 수 있습니다', 'warn'); return; }
     var nm = window.prompt('👤 ' + personName(p) + ' 님의 새 이름 (최대 10자)', personName(p));
-    if (nm == null) return;
+    if (nm == null || !hqAcceptPlayerText(nm)) return;
     nm = String(nm).replace(/\s+/g, ' ').trim().slice(0, 10);
     if (!nm) { hqToast('이름을 적어 주세요', 'warn'); return; }
     if (crewPeople().some(function (q) { return q.id !== pid && q.name === nm; })) { hqToast('같은 이름의 팀원이 있습니다 — 다른 이름을 써 주세요', 'warn'); return; }
