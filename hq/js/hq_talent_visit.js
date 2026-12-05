@@ -1261,7 +1261,7 @@
   }
   function bookEff(k) { return crewBookMul(k); }
   function paintBooks() {
-    var bal = shopBalance(), canBuy = !!SHOP.company || adminMode();   /* 교본도 대표/관리자 모드만 */
+    var bal = shopBalance(), canBuy = !!SHOP.company;   /* 교본도 대표/관리자 모드만 */
     var html = '<div class="book-h">📘 투자 기법 교본 <em>1권 = 팀원 1명 장착 · 1명당 3칸</em>'
       + '' + '</div><div class="book-row">'
       + BOOKS.map(function (b) {
@@ -1386,7 +1386,6 @@
     var FURN_MIN;
     var FURN_TIER_NM;
   function furnTierOk(k) {
-    if (adminMode()) return true;
     var need = FURN_MIN[k], g = OFFICE_GRADE[need];
     if (g == null) return true;
     return myOfficeGrade() >= g;
@@ -1441,7 +1440,7 @@
   }
   
   function paintFurn() {
-    var canBuy = !!SHOP.company || adminMode();
+    var canBuy = !!SHOP.company;
     var bal = shopBalance();
     var html = FURN.map(function (f) {
       var have = furnHave(f.k), lack = !adminMode() && f.price > bal + 1e-9;
@@ -1463,7 +1462,7 @@
   function buyFurn(k, conf) {
     var f = furnInfo(k);
     if (!f || furnHave(k)) return;
-    if (!SHOP.company && !adminMode()) { hqToast('🔒 회사 설립 후 해금 — 먼저 창업해 대표가 되어 주세요', 'warn'); return; }
+    if (!SHOP.company) { hqToast('🔒 회사 설립 후 해금 — 먼저 창업해 대표가 되어 주세요', 'warn'); return; }
     if (!furnTierOk(k)) { hqToast('🔒 ' + f.nm + ' — ' + furnNeedNm(k) + ' 이상 사무실에서 해금됩니다', 'warn'); return; }
     var bal = shopBalance(), cost = adminMode() ? 0 : f.price;
     if (!conf) {
@@ -1496,7 +1495,7 @@
   function scoutOffer(k, mult) {
     var c = crewInfo(k);
     if (!c || !vstName || vstName === lbName()) return;
-    if (!SHOP.company && !adminMode()) { hqToast('먼저 🏢 내 회사를 설립해야 스카웃할 수 있습니다', 'warn'); return; }
+    if (!SHOP.company) { hqToast('먼저 🏢 내 회사를 설립해야 스카웃할 수 있습니다', 'warn'); return; }
     mult = Number(mult) || 1.2;
     var base = crewValue(k), fee = Math.round(base * mult), bal = shopBalance();
     if (fee > bal + 1e-9) { hqToast('이적료가 부족합니다 — ' + hqUSD(fee) + ' 필요 · 보유 ' + hqUSD(bal), 'warn'); return; }
@@ -1790,7 +1789,7 @@ document.addEventListener('change', function (e) {
     var p = personById(pid);
     if (p) {
       var need = rankNeedLv(nm);
-      if (!adminMode() && personLv(p) < need) {
+      if (personLv(p) < need) {
         hqToast('🔒 ' + nm + ' 은(는) Lv.' + need + ' 부터 해금됩니다 — 지금은 Lv.' + personLv(p)
           + ' · 해금된 직급 중에서 골라 주세요', 'warn');
         try { sel.value = personRank(p); } catch (e) {}      /* 표시도 원래 직급으로 되돌린다 */

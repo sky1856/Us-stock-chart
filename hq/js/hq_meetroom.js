@@ -88,7 +88,7 @@
     return null;
   }
   function meetRoom() {
-    if (!SHOP.company && !adminMode()) return null;
+    if (!SHOP.company) return null;
     var r = meetOwnRoom();
     return r && meetRoomOwned(r.k) ? r : null;
   }
@@ -108,7 +108,6 @@
   function meetCap() {
     var r = meetRoom();
     if (!r) return 0;
-    if (adminMode()) return r.cap;
     return Math.max(0, Math.min(crewCap(), r.cap));
   }
   var MEET_DAILY_CARDS = 3;
@@ -364,7 +363,7 @@
   function meetPurchaseStatus(r) {
     var adm = adminMode(), cost = adm ? 0 : hqNum(r.price);
     var owned = meetRoomOwned(r.k), mine = meetNeedOk(r);
-    var company = !!SHOP.company || adm;
+    var company = !!SHOP.company;
     var others = company && mine && !owned ? meetOtherOwned(r.k) : [];
     var balance = shopBalance();
     var lack = !owned && company && mine && !others.length && !adm && cost > balance + 1e-9;
@@ -456,8 +455,8 @@
     } catch (e) {}
   }
   function meetHireSummary() {
-    return '고용 비서 ' + (meetSecretary() ? 1 : 0) + '/1 · 고문 '
-      + advHired().length + '/' + (advCap() + spAdvSlots());
+    return '고용 비서 ' + (mySec() ? 1 : 0) + '/1 · 고문 '
+      + advHired().length + '/' + advHireLimit();
   }
   function paintMeetStage() {
     var st = document.getElementById('meetStage');
@@ -472,7 +471,7 @@
     if (staffNav) staffNav.hidden = !on;
     if (!on) {
       var t = document.getElementById('msLockT'), p = document.getElementById('msLockS'), b = document.getElementById('msLockB');
-      if (!SHOP.company && !adminMode()) {
+      if (!SHOP.company) {
         if (t) t.textContent = '회사가 없습니다';
         if (p) p.textContent = '본사 대회의실에서는 개인 팀원을 부를 수 없습니다. 창업 후 상점에서 내 회의실을 사면 내 팀원을 불러 결론 카드를 뽑을 수 있습니다.';
         if (b) b.textContent = '🛍️ 상점에서 창업·회의실 보기';
@@ -1010,6 +1009,8 @@
     if (cost > 0) SHOP.spent = Math.round((hqNum(SHOP.spent) + cost) * 100) / 100;
     s.grade = k;
     meetOwnedMap()[k] = 1;                    /* 보유 기록 — 매각 회수의 근거 */
+    s.paid = s.paid || {};
+    s.paid[k] = cost;
     s.lastBuy = meetToday();
     SHOP.at = new Date().toISOString();
     if (MEET_SIM_ON) return;  /* Simulated purchases must not open or repaint the real room. */
@@ -1236,7 +1237,7 @@
     if (MEET_GUEST) { hqToast('👀 참관 모드입니다 — 읽기만 할 수 있습니다', 'warn'); return; }
     var s = meetState(), room = meetRoom();
     if (!room) { hqToast('🏢 내 회의실을 먼저 구매해 주세요', 'warn'); return; }
-    if (!SHOP.company && !adminMode()) { hqToast('🏢 회사 설립 후 내 회의실을 열 수 있습니다', 'warn'); return; }
+    if (!SHOP.company) { hqToast('🏢 회사 설립 후 내 회의실을 열 수 있습니다', 'warn'); return; }
     if (!meetCrewAll().length) { hqToast('👥 팀원을 먼저 채용해 주세요 — 🛍️ 상점 · AI 팀원', 'warn'); return; }
     if (meetCardsLeft() <= 0) { hqToast('🗓️ 오늘 결론 카드를 모두 사용했습니다 — 내일 다시 상정해 주세요', 'warn'); return; }
     var card = meetBuildCard();
@@ -1543,7 +1544,7 @@
   /* ── 방 전환 · 초대 · 공개범위 ───────────────────────────────────────── */
   function meetEnter() {
     if (MEET_SIM_ON) return;
-    if (!meetRoom() || (!SHOP.company && !adminMode())) {
+    if (!meetRoom() || (!SHOP.company)) {
       hqToast(!SHOP.company ? '🔒 회사 설립 후 내 회의실을 열 수 있습니다 — 🛍️ 상점에서 창업해 주세요'
         : '🏢 상점에서 내 회의실을 먼저 구매해 주세요', 'warn');
       try { hqOpenLockShop(true, false, document.activeElement); } catch (e) {}
@@ -1570,7 +1571,7 @@
       try { applyOffice('default'); } catch (e) {}
       hqToast('🏛️ 본사 대회의실 — 본사 직원 10인과 게스트가 함께합니다', 'ok');
     } else {
-      if (!SHOP.company && !adminMode()) { hqToast('🔒 내 사무실은 창업 후 열립니다', 'warn'); return; }
+      if (!SHOP.company) { hqToast('🔒 내 사무실은 창업 후 열립니다', 'warn'); return; }
       try { applyOffice(officeReturnKey()); } catch (e) {}
       hqToast('🏢 내 사무실 — 가구 배치와 회사 경영은 🛍️ 상점 · 🛏️ 게스트룸에서', 'ok');
     }

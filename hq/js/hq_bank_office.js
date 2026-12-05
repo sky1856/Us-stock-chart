@@ -1055,7 +1055,6 @@
   }
   function officeHave(k) {
     if (k === 'default') return true;
-    if (adminMode()) return true;                       /* 관리자 모드 — 모든 사무실 사용 가능 */
     if (k === 'garage') return !!SHOP.company;          /* 창업 축하 선물 */
     return !!(SHOP.offices && SHOP.offices[k]);
   }
@@ -1080,10 +1079,11 @@
     }
   }
   function paintOffice() {
-    var cur = SHOP.office || 'default', bal = shopBalance();
-    var canBuy = !!SHOP.company || adminMode();     /* 회사를 설립한 대표 또는 관리자 모드만 */
+    var cur = SHOP.office || 'default', bal = shopBalance(), admin = adminMode();
+    var canBuy = hqCan('office');
     var html = OFFICES.map(function (o) {
-      var have = officeHave(o.k), on = cur === o.k, lack = o.price > bal + 1e-9;                 
+      var cost = admin ? 0 : o.price;
+      var have = officeHave(o.k), on = cur === o.k && have, lack = !admin && cost > bal + 1e-9;                 
       var lock = !have && !on && !canBuy && !o.gift && o.price > 0;   /* 미창업 게스트 — 구매 잠금 */
       var a = ASSETS[o.asset] || '';
       return '<div class="office-c' + (on ? ' cur' : '') + '">'
@@ -1096,7 +1096,7 @@
         + ((lock || (!have && lack)) ? ' aria-disabled="true" disabled' : '') + ' title="'
         + (lock ? '🏢 회사 설립 후 구매 가능' : ((!have && lack) ? '잔액 부족 · ' + hqUSD(o.price) + ' 필요' : o.nm)) + '">'
         + (on ? '사용 중' : (have ? (o.gift ? '창업 선물' : '이 사무실로')
-            : (lock ? '🏢 회사 설립 후 구매 가능' : (o.gift ? '회사 설립 시' : hqUSD(o.price))))) + '</button>'
+            : (lock ? '🏢 회사 설립 후 구매 가능' : (o.gift ? '회사 설립 시' : hqUSD(cost))))) + '</button>'
         + (officeOwned(o.k) ? '<button type="button" class="office-sell" data-officesell="' + o.k + '" title="구매가 70% 현금 회수 · 전용 회의실도 함께 정리">💸 매각 '
             + hqUSD(officeSellValue(o.k)) + (meetRoomOfOffice(o.k) ? ' + 회의실' : '') + '</button>' : '')
         + '</div>';
@@ -1108,7 +1108,16 @@
     var alt = (SHOP.office || 'default') !== 'default';
     try { document.body.classList.toggle('office-alt', alt); } catch (e) {}
   }
+  function officeAdoptLegacyActive() {
+    var k = SHOP.office;
+    if (!SHOP.company || !adminMode() || !k || k === 'default' || k === 'garage' || officeOf(k).k !== k || officeOwned(k)) return;
+    SHOP.offices = SHOP.offices || {};
+    SHOP.officePaid = SHOP.officePaid || {};
+    SHOP.offices[k] = 1;
+    SHOP.officePaid[k] = 0;  /* Previously active admin office was acquired without charge. */
+  }
   function officeReturnKey() {
+    officeAdoptLegacyActive();
     var keys = [SHOP.office, SHOP.lastPersonalOffice];
     for (var i = 0; i < keys.length; i++) {
       var key = keys[i];
@@ -1120,6 +1129,10 @@
     var o = null;
     for (var i = 0; i < OFFICES.length; i++) if (OFFICES[i].k === k) o = OFFICES[i];
     if (!o) return;
+    officeAdoptLegacyActive();
+    if (k !== 'default' && (!SHOP.company || !officeHave(k))) k = officeReturnKey();
+    if (k !== 'default' && (!SHOP.company || !officeHave(k))) k = 'default';
+    o = officeOf(k);
     if (k === 'default') {
       var previous = SHOP.office;
       if (previous && previous !== 'default' && officeOf(previous).k === previous && officeHave(previous)) SHOP.lastPersonalOffice = previous;
@@ -1138,29 +1151,30 @@
     var o = null;
     for (var i = 0; i < OFFICES.length; i++) if (OFFICES[i].k === k) o = OFFICES[i];
     if (!o) return;
+    officeAdoptLegacyActive();
     if (officeHave(k)) { applyOffice(k); return; }
-    if (!conf && (SHOP.company || adminMode()) && !adminMode()) {
-      var bp = o.price, bb = shopBalance();
+    if (!hqCan('office')) { hqToast(hqNeedCompanyText(), 'warn'); return; }
+    var admin = adminMode(), cost = admin ? 0 : o.price;
+    if (!conf) {
+      var bp = cost, bb = shopBalance();
       ckConfirm('🏛️ <b>' + esc(o.nm) + '</b>' + (josa(o.nm) === '을' ? '으로' : '로') + ' 이사하시겠습니까?<br>비용 <b>' + hqUSD(bp) + '</b> · 이사 후 잔액 <b>'
         + hqUSD(Math.max(0, bb - bp)) + '</b><br>정원 ' + (CREW_CAP[k] === Infinity ? '무제한' : CREW_CAP[k] + '명')
         + ' · ' + esc(o.loc || ''), function () { officeBuy(k, true); }, { ok: '이사' });
       return;
     }
-    if (!hqCan('office')) {                              /* 대표 또는 관리자 모드만 사무실 구매 */
-      hqToast(hqNeedCompanyText(), 'warn');
-      return;
-    }
     var bal = shopBalance();
-    if (o.price > bal + 1e-9) {
+    if (!admin && cost > bal + 1e-9) {
       hqToast('잔액이 부족합니다 — ' + o.nm + ' ' + hqUSD(o.price) + ' · 보유 ' + hqUSD(bal), 'warn');
       return;
     }
-    SHOP.spent = Math.round((hqNum(SHOP.spent) + o.price) * 100) / 100;
+    SHOP.spent = Math.round((hqNum(SHOP.spent) + cost) * 100) / 100;
     SHOP.offices = SHOP.offices || {};
+    SHOP.officePaid = SHOP.officePaid || {};
     SHOP.offices[k] = 1;
+    SHOP.officePaid[k] = cost;
     SHOP.at = new Date().toISOString();
     shopSave(); applyOffice(k); paintShop(); lbPush(true);
-    hqToast('🏛️ ' + o.nm + ' 구매 완료 — ' + hqUSD(o.price) + ' 차감 · 내 회의실 배경을 바꿨습니다', 'ok');
+    hqToast('🏛️ ' + o.nm + ' 구매 완료 — ' + hqUSD(cost) + ' 차감 · 내 사무실 배경을 바꿨습니다', 'ok');
   }
 
   /* ══ 💸 사무실·전용 회의실 매각 — 구매가의 70% 현금 회수 (2026-12-01 회장님 확정 #32220·#32228·#32240)
@@ -1179,7 +1193,8 @@
   function officeSellValue(k) {
     if (!officeOwned(k)) return 0;
     var o = officeOf(k);
-    return (o && hqNum(o.price) > 0) ? sell70(o.price) : 0;
+    var basis = SHOP.officePaid && SHOP.officePaid[k];
+    return o ? sell70(basis == null ? o.price : basis) : 0;
   }
   function meetOwnedMap() {
     var s = meetState();
@@ -1193,7 +1208,8 @@
   function meetRoomSellValue(k) {
     if (!meetRoomOwned(k)) return 0;
     var r = meetRoomBy(k);
-    return (r && hqNum(r.price) > 0) ? sell70(r.price) : 0;
+    var paid = meetState().paid;
+    return r ? sell70(paid && paid[k] != null ? paid[k] : r.price) : 0;
   }
   /* 회수금은 cashAdj 로 넣는다 — spent(지출)를 되돌리면 다른 회계(수익률·파산)가 흔들린다 */
   function hqRefund(amount) {
@@ -1224,18 +1240,17 @@
     if (!r) return 0;
     if (!meetRoomOwned(k)) { hqToast('🏢 ' + r.nm + '을(를) 보유하고 있지 않습니다', 'warn'); return 0; }
     var pay = meetRoomSellValue(k);
-    if (!(pay > 0)) { hqToast('이 회의실은 매각할 수 없습니다', 'warn'); return 0; }
     if (!conf) {
-      ckConfirm('💸 <b>' + esc(r.nm) + '</b> 매각<br>회수 <b>' + hqUSD(pay) + '</b> (구매가 ' + hqUSD(r.price) + '의 70%)<br>'
+      ckConfirm('💸 <b>' + esc(r.nm) + '</b> 매각<br>회수 <b>' + hqUSD(pay) + '</b> (실제 구매액의 70%)<br>'
         + '매각 후 같은 사무실에서 다시 사려면 정가 ' + hqUSD(r.price) + '를 냅니다.',
         function () { meetSellRoom(k, true); }, { ok: '매각', warn: true });
       return 0;
     }
     var s = meetState();
     delete meetOwnedMap()[k];                 /* 먼저 지운다 — 두 번 회수 금지 */
+    if (s.paid) delete s.paid[k];
     if (s.grade === k) s.grade = '';
     var got = hqRefund(pay);
-    if (!got) return 0;
     SHOP.at = new Date().toISOString();
     try { shopSave(); } catch (e) {}
     try { paintShop(); } catch (e) {}
@@ -1248,9 +1263,8 @@
     var o = officeOf(k);
     if (!o || !officeOwned(k)) { hqToast('🏛️ 매각할 사무실이 없습니다', 'warn'); return 0; }
     var payO = officeSellValue(k), room = meetRoomOfOffice(k), payR = room ? meetRoomSellValue(room.k) : 0;
-    if (!(payO > 0)) { hqToast('🏚️ ' + o.nm + '은(는) 무료 창업 선물이라 매각할 수 없습니다', 'warn'); return 0; }
     if (!conf) {
-      ckConfirm('💸 <b>' + esc(o.nm) + '</b> 매각<br>사무실 회수 <b>' + hqUSD(payO) + '</b> (구매가 ' + hqUSD(o.price) + '의 70%)'
+      ckConfirm('💸 <b>' + esc(o.nm) + '</b> 매각<br>사무실 회수 <b>' + hqUSD(payO) + '</b> (실제 구매액의 70%)'
         + (room ? '<br>전용 회의실 <b>' + esc(room.nm) + '</b>도 함께 정리 — 회수 <b>' + hqUSD(payR) + '</b>' : '')
         + '<br>합계 <b>' + hqUSD(payO + payR) + '</b> 현금 회수'
         + '<br>' + (SHOP.office === k ? '지금 사용 중인 사무실이라, 팔면 보유 중 가장 높은 사무실(없으면 🏚️ 문현동 골목 소호실)로 옮깁니다.' : '보관 중인 사무실을 정리합니다.'),
@@ -1258,7 +1272,8 @@
       return 0;
     }
     delete SHOP.offices[k];                   /* 먼저 지운다 — 두 번 회수 금지 */
-    if (room) { delete meetOwnedMap()[room.k]; if (meetState().grade === room.k) meetState().grade = ''; }
+    if (SHOP.officePaid) delete SHOP.officePaid[k];
+    if (room) { delete meetOwnedMap()[room.k]; if (meetState().paid) delete meetState().paid[room.k]; if (meetState().grade === room.k) meetState().grade = ''; }
     var got = hqRefund(payO) + hqRefund(payR);
     if (SHOP.office === k) {
       var nk = bestOwnedOfficeKey();
@@ -1298,12 +1313,12 @@
     try { free = freeCash(); } catch (e) { free = 0; }
     var needPnl = hqNum(CO_GATE_PNL) || 5000, needNet = hqNum(CO_GATE_NET) || 15000;
     var tierOk = pnl >= needPnl || net >= needNet;
-    var cashOk = free + 1e-9 >= price;
+    var cashOk = admin || free + 1e-9 >= price;
     var miss = [];
     if (!tierOk) miss.push(CO_GATE_TIER + ' 직급 필요 (총수익 ' + hqUSD(needPnl) + ' 또는 총순자산 ' + hqUSD(needNet) + ')');
     if (!cashOk) miss.push('자유현금 부족 (' + hqUSD(free) + ' / ' + hqUSD(price) + ')');
     return { admin: admin, price: price, pnl: pnl, net: net, free: free,
-             tierOk: tierOk, cashOk: cashOk, ok: admin ? true : (tierOk && cashOk), miss: miss };
+             tierOk: tierOk, cashOk: cashOk, ok: tierOk && cashOk, miss: miss };
   }
   function paintCompany() {
     var nm = SHOP.company || '';
@@ -1330,13 +1345,13 @@
           + '<button type="button" class="co-b" data-cofound="1"' + (g.ok ? '' : ' disabled aria-disabled="true"') + '>'
           + (g.ok ? '' : '🔒 ') + '창업 ' + (g.admin ? '$0' : hqUSD(price)) + (!g.admin && cut ? ' · 팀장 할인' : '') + '</button></div>'
           + '<span class="co-note">' + (g.admin
-              ? '👑 관리자 모드 — 직급·창업비 조건 없이 바로 창업합니다 (창업비 $0) · 창업하면 🏚️ 단칸방을 드립니다'
+              ? '👑 관리자 모드 — 창업 조건은 동일하고 창업비만 $0입니다 · 창업하면 🏚️ 단칸방을 드립니다'
               : '정가 ' + hqUSD(CO_PRICE) + ' · ' + CO_GATE_TIER + '(총수익 ' + hqUSD(CO_TIER_PNL) + ') 이상이면 ' + hqUSD(CO_PRICE_DISCOUNT) + '로 창업'
                 + ' · 창업하면 🏚️ 단칸방을 선물로 드립니다')
           + '<br>🏦 창업 가능 금액 <b>' + hqUSD(g.free) + '</b> (현금 ' + hqUSD(shopBalance())
           + ' − 대출 ' + hqUSD(bank().loan) + ') · 빌린 돈으로는 창업할 수 없습니다'
-          + (g.admin ? '' : '<br>' + (g.ok ? '✅ 창업 조건 충족 — 바로 창업할 수 있습니다'
-              : '🔒 창업 조건 미달 — ' + esc(g.miss.join(' · '))))
+          + '<br>' + (g.ok ? '✅ 창업 조건 충족 — 바로 창업할 수 있습니다'
+              : '🔒 창업 조건 미달 — ' + esc(g.miss.join(' · ')))
           + '</span>';
       }
     });
@@ -1351,13 +1366,12 @@
     if (nm.length < 2) { hqToast('회사명을 2자 이상 적어주세요 (예: 정우 퀀트)', 'warn'); if (inp) inp.focus(); return; }
     var g = coGateOf();
     var price = g.price, bal = shopBalance(), free = g.free;
-    /* 🚪 직급 조건 — 일반 게스트만. 회장(관리자)은 예전처럼 조건 없이 창업한다. */
-    if (!g.admin && !g.tierOk) {
+    if (!g.tierOk) {
       hqToast('🔒 창업은 ' + CO_GATE_TIER + ' 직급부터 가능합니다 — 총수익 ' + hqUSD(g.pnl) + ' / ' + hqUSD(CO_GATE_PNL)
         + ' 또는 총순자산 ' + hqUSD(g.net) + ' / ' + hqUSD(CO_GATE_NET) + ' 이상 (상점에서 창업 조건을 확인하세요)', 'warn');
       return;
     }
-    if (price > bal + 1e-9) { hqToast('창업비가 부족합니다 — ' + hqUSD(price) + ' 필요 · 보유 ' + hqUSD(bal), 'warn'); return; }
+    if (!g.admin && price > bal + 1e-9) { hqToast('창업비가 부족합니다 — ' + hqUSD(price) + ' 필요 · 보유 ' + hqUSD(bal), 'warn'); return; }
     /* 🏦 창업 가능 금액 = (현금 − 미상환 대출원리금) — 대출로 창업하는 꼼수를 막는다 */
     if (!g.admin && price > free + 1e-9) {
       hqToast('🏦 대출 원리금을 빼면 창업 가능 금액이 ' + hqUSD(free) + '입니다 — 필요 ' + hqUSD(price)

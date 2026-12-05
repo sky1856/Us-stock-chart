@@ -1206,21 +1206,20 @@
       + '<span>· 고용가·급여·능력치가 등급대로 차등됩니다</span></div>';
   }
   /* 🔓 2026-11-30 — SS 이하는 회사 설립만으로 해금, **US만 오션뷰 스카이 라운지($7,000) 이상** */
-  function spSecUnlock() { return !!SHOP.company || adminMode(); }
+  function spSecUnlock() { return !!SHOP.company; }
   function spAdvHired() { return advHired().filter(function (x) { return x.sp; }); }
   function spAdvSlots() {
-    /* 🌟 레전드 고문은 사무실 정원과 별도 — 기본 1명 · 스카이(2)+ 사이버 2명 · 스위스 살롱 3명 */
-    if (adminMode()) return 3;                     /* 🏛️ 회장(개발자) — 등급 무관 최대 3 */
+    /* 레전드 고문 별도 정원: 기본 1명, 사이버 2명, 스위스 살롱 3명. */
     var g = myOfficeGrade();
     return g >= OFFICE_GRADE.salon ? 3 : (g >= OFFICE_GRADE.cyber ? 2 : 1);
   }
-  function spAdvUnlock() { return !!SHOP.company || adminMode(); }
+  function spAdvUnlock() { return !!SHOP.company; }
   /* 🔓 2026-11-30 — 해금 규칙 개편 (#27913 · #27929)
      · B · A · S · SS = 회사 설립(단칸방) 후 바로 고용 가능 (기존 SS의 사무실 잠금 해제)
      · 🔴 US(비서 3 + 고문 3)만 🌇 오션뷰 스카이 라운지($7,000) 이상 사무실에서 해금 */
   function isSSgrade(x) { return String((x && x.grade) || '') === 'SS'; }
   function isUSgrade(x) { return String((x && x.grade) || '') === 'US'; }
-  function usUnlock() { return adminMode() || (!!SHOP.company && myOfficeGrade() >= OFFICE_GRADE.sky); }
+  function usUnlock() { return !!SHOP.company && myOfficeGrade() >= OFFICE_GRADE.sky; }
   function spUnlockText() { return '🌇 오션뷰 스카이 라운지 이상에서 해금'; }
 
   /* ══ ⑤ 🛍️ 비서 전용 몰 · ⑥ 👑 대표 / 🧳 게스트 아이템 ════════════════════ */

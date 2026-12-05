@@ -1399,7 +1399,7 @@ try {
   HQ_ROOM_STACK = [];
   /* ── 🪜 ✕ · 배경 클릭 · ESC = '직전 부모 창으로' 복귀 (공통 처리) ──────────── */
   function hqOpenLockShop(meeting, nav, trigger) {
-    var hasCo = !!(SHOP.company || adminMode());
+    var hasCo = !!SHOP.company;
     openRoom('shop', { nav: nav, trigger: trigger });
     var el = hqRoomEl('shop');
     if (!el || !el.classList.contains('open')) return;
@@ -1473,7 +1473,7 @@ document.addEventListener('click', function (e) {
         try { closeAllRooms(); } catch (e1) {}
         try { HQ_ROOM_STACK.length = 0; } catch (e0b) {}
         var hasCo = false;
-        try { hasCo = !!(SHOP.company || adminMode()); } catch (e2) {}
+        try { hasCo = !!SHOP.company; } catch (e2) {}
         if (!hasCo) { hqToast('🔒 내 회사는 창업 후 열립니다 — 🛍️ 상점에서 회사를 설립해 주세요', 'warn'); try { hqOpenLockShop(false, true, op); } catch (e3) {} return; }
         try { meetView('office'); } catch (e4) {}
         return;

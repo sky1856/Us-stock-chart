@@ -471,7 +471,6 @@
   /* 사무실 등급별 '총 채용 정원' — 더 큰 사무실로 이사하면 늘어난다 */
     var CREW_CAP;
   function crewCap() {
-    if (shopIsAdmin()) return Infinity;                  /* 회장·초코는 무제한 */
     var c = CREW_CAP[SHOP.office || 'default'];
     return (c == null) ? 5 : c;
   }
@@ -821,7 +820,7 @@
     return (SHOP.crew || []).filter(function (x) { return x === k; }).length;
   }
   /* ── 창업한 대표(company) 또는 관리자(회장·초코)만 인사·채용 권한을 가진다 ── */
-  function canManageCrew() { return !!SHOP.company || shopIsAdmin(); }
+  function canManageCrew() { return !!SHOP.company; }
   /* ── 직급별 일급 — 아직 회사를 세우지 않은 직원도 1일 1회 출근 급여 ── */
     var RANK_PAY;
   function myRank() { return nameTier(lbName(), shopPnl(), SHOP.company); }
@@ -962,7 +961,7 @@
         + lvBarHTML(pXp(p), 'ai')
         + '<i class="om-eq"><span class="om-pair">직급 <select data-rank="' + pid + '" aria-label="' + esc(personName(p)) + ' 직급 — 레벨이 오르면 직급이 해금됩니다">'
         + CREW_RANKS.map(function (r) {
-            var un = adminMode() || rankUnlocked(r, personLv(p));
+            var un = rankUnlocked(r, personLv(p));
             return '<option value="' + esc(r) + '"' + (personRank(p) === r ? ' selected' : '')
               + (un ? '' : ' disabled') + '>' + (un ? esc(r) : '🔒 ' + esc(r) + ' · Lv.' + rankNeedLv(r) + ' 필요') + '</option>';
           }).join('')

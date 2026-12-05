@@ -427,10 +427,10 @@
      · 방문 대상도 같다 : 회사가 없는 사람에게는 팀원·비서·고문·지분이 '없음'.
      ══════════════════════════════════════════════════════════════════════════ */
     var HQ_RULES;
-  /* 현재 플레이어가 그 행동을 할 수 있는가 — 관리자 모드는 대표 전용만 통과시킨다(상위 조건은 유지) */
+  /* 관리자도 창업·해금 조건은 일반 플레이어와 동일하다. */
   function hqCan(what) {
     var w = String(what || '');
-    if (HQ_RULES.founderOnly.indexOf(w) >= 0) return !!SHOP.company || adminMode();
+    if (HQ_RULES.founderOnly.indexOf(w) >= 0) return !!SHOP.company;
     if (HQ_RULES.staffOk.indexOf(w) >= 0) return true;
     return false;
   }
