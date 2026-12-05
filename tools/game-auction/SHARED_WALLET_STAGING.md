@@ -1,0 +1,4 @@
+# Shared game wallet proof (not a production migration)
+Apply the fixture in a disposable PGlite instance only. No existing wallets, accounts, or lots are imported or created by the overlay. After the prototype auction and store schema, it requires an already provisioned canonical replay account for every funding wallet ID and rejects any nonzero shadow balance. Auction holds/refunds and store debits lock and update the replay ledger's account rather than syncing two balances. Equity funding mutations remain disabled in this pilot until linked to the same wallet.
+Run `node tools/game-auction/test-shared-wallet.mjs` and `node tools/game-auction/test-shared-store.mjs`.
+Before deployment: real verified identity provider, admin-approved stage/live separation, explicit new test balances (no legacy local balance import), no automatic scout perk until the fee and successful scout share the transaction, and a browser test from session through final inventory.
