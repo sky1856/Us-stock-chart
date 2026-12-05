@@ -657,16 +657,24 @@ button.mt-p:hover{border-color:rgba(255,224,150,.6)}
    · 원인① 왼쪽 .ms-lead 만 .wear-box{height:88%} 라 오른쪽(100%)보다 12% 작게 그려졌다.
    · 원인② 두 전신 모두 무대 높이를 꽉 채워 테이블·배경 대비 거인처럼 보였고, 발끝이 하단 띠(dock) 뒤로 들어갔다.
    · 조치: 두 전신 모두 **같은 높이 변수(--ms-fig-h)** 를 쓰고(같은 비율), 발끝은 dock 바로 위 바닥선(--ms-floor)에
-     붙인다. 무대 높이의 66%(모바일 60%)로 줄여 테이블·의자와 사람의 비례를 맞춘다. */
-.meet-stage{--ms-dock-h:52px; --ms-floor:calc(var(--ms-dock-h) + 2px); --ms-fig-h:66%}
-.ms-figure{position:absolute;left:78%;right:auto;bottom:calc(var(--ms-floor) + 18px);z-index:6;
+     붙인다. 무대 높이의 66%(모바일 60%)로 줄여 테이블·의자와 사람의 비례를 맞춘다.
+   🐛 2026-12-05 두 번째 지적(390 라이브) — "회의실 캐릭터 발이 짤려보이네".
+   · 원인① 바닥선 바로 위 18px 에 세워 "구두 밑창"이 하단 띠(dock) 경계에 물렸다.
+   · 원인② 대표 이름표(≈20px)가 발끝과 같은 높이에 놓여 구두 앞코를 덮었다.
+   · 원인③ 앞쪽 책상 띠(.ms-fg)가 무대 아래 22%를 다시 덮어, 그 위에 서 있던 정강이·구두를 잘랐다.
+   · 조치: 발끝을 **바닥선 + --ms-sole(34px)** 위로 올리고, 이름표는 그 아래(바닥선 + 1px)에 따로 둔다.
+     책상 띠는 전신을 가리지 않도록 뺀다(사람이 탁자 앞에 서 있는 구도). */
+.meet-stage{--ms-dock-h:52px; --ms-floor:calc(var(--ms-dock-h) + 2px);
+  /* 발끝 ~ 하단 띠 사이 여백 — 이름표(≈20px) + 구두가 물리지 않을 틈(≈14px) */
+  --ms-sole:34px; --ms-fig-h:66%}
+.ms-figure{position:absolute;left:78%;right:auto;bottom:calc(var(--ms-floor) + var(--ms-sole));z-index:6;
   height:var(--ms-fig-h);max-height:430px;
   /* 🧍 발언자 쪽 전신(비서·고문·팀원 누끼)은 대표 컷보다 머리~발 비율이 조금 길게 그려져 있다
      (US 비서 아트). 발끝을 기준으로 0.97 만 줄여 **눈높이를 대표와 맞춘다**(발은 그대로). */
   transform:translateX(-50%) scale(.97);transform-origin:50% 100%;
   display:flex;flex-direction:column;align-items:center;justify-content:flex-end;pointer-events:none}
 /* 🧍 2026-11-30 — 왼쪽 대표(내 캐릭터) 전신. 발끝에 이름·호칭 칩을 두되 하단 띠(dock)와는 분리 */
-.ms-lead{position:absolute;left:24%;right:auto;bottom:calc(var(--ms-floor) + 18px);transform:translateX(-50%);z-index:6;
+.ms-lead{position:absolute;left:24%;right:auto;bottom:calc(var(--ms-floor) + var(--ms-sole));transform:translateX(-50%);z-index:6;
   height:var(--ms-fig-h);max-height:430px;
   display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:1px;pointer-events:none}
 /* 두 전신의 키를 같은 기준으로 — 왼쪽 wear-box 88% 보정을 100% 로 되돌린다 */
@@ -676,7 +684,8 @@ button.mt-p:hover{border-color:rgba(255,224,150,.6)}
 .ms-lead img.ms-fig{height:100%;width:auto;max-width:24vw}
 .ms-lead .hs-acc{position:absolute;left:50%;transform:translateX(-50%);height:auto;z-index:4;pointer-events:none}
 .ms-lead .hs-acc svg{display:block;width:100%;height:auto}
-/* 🪪 이름표는 무대 안 바닥선 바로 위에 — 하단 띠(소집 · 결론 카드 안내)와 겹치지 않는다 */
+/* 🪪 이름표는 무대 안 바닥선 바로 위에 — 하단 띠(소집 · 결론 카드 안내)와도, 발끝과도 겹치지 않는다.
+   발끝은 바닥선 +34px, 이름표 윗변은 바닥선 +20px → 구두 밑창 아래로 14px 틈이 남는다. */
 .ms-leadplate{position:absolute;left:24%;bottom:calc(var(--ms-floor) + 1px);transform:translateX(-50%);z-index:9;
   display:inline-flex;align-items:center;gap:4px;max-width:44%;overflow:hidden;
   padding:2px 8px;border-radius:999px;white-space:nowrap;font-size:8.6px;font-weight:800;color:#FFE9BE;
@@ -690,8 +699,8 @@ button.mt-p:hover{border-color:rgba(255,224,150,.6)}
 .ms-fig{height:100%;width:auto;max-width:34vw;object-fit:contain;object-position:50% 100%;display:block;
   filter:drop-shadow(0 22px 26px rgba(0,0,0,.62)) drop-shadow(0 2px 3px rgba(0,0,0,.45))
          drop-shadow(0 0 12px rgba(110,200,255,.22))}
-.ms-figshadow{position:absolute;left:50%;bottom:-2px;transform:translateX(-50%);width:120%;height:24px;border-radius:50%;
-  background:radial-gradient(50% 50% at 50% 45%,rgba(0,0,0,.82),rgba(0,0,0,0) 72%);filter:blur(4px)}
+.ms-figshadow{position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);width:140%;height:30px;border-radius:50%;
+  background:radial-gradient(50% 50% at 50% 45%,rgba(0,0,0,.92),rgba(0,0,0,0) 72%);filter:blur(6px)}
 .ms-figpool{position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);width:170%;height:40px;pointer-events:none;
   background:radial-gradient(50% 50% at 50% 50%,rgba(120,205,255,.18),rgba(120,205,255,0) 72%)}
 /* 사진이 복잡해도 전신이 배경에 묻히지 않게 — 인물 뒤 홀로그램 빛기둥(게스트룸 .hs-glow 와 같은 방식) */
@@ -699,12 +708,10 @@ button.mt-p:hover{border-color:rgba(255,224,150,.6)}
   background:radial-gradient(52% 50% at 50% 64%,rgba(80,180,255,.22),rgba(80,180,255,0) 72%);
   filter:blur(3px)}
 /* 앞쪽 책상 앞면 — 배경 사진과 똑같은 그림을 아래 띠만 남기고 위에 덮어 인물의 발목을 가린다.
-   · 같은 사진을 같은 방식(object-fit:cover · 같은 object-position)으로 그리므로 픽셀이 정확히 맞는다. */
-.ms-fg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 48%;
-  z-index:7;pointer-events:none;transform:scale(1.005);
-  clip-path:inset(78% 0 0 0);
-  -webkit-mask-image:linear-gradient(180deg,transparent 78%,#000 80%);
-  mask-image:linear-gradient(180deg,transparent 78%,#000 80%)}
+   · 같은 사진을 같은 방식(object-fit:cover · 같은 object-position)으로 그리므로 픽셀이 정확히 맞는다.
+   🐛 2026-12-05 — 이 띠(무대 아래 22%)가 전신의 정강이·구두를 잘라 "발이 짤려 보인다"는 지적의 주범이었다.
+   두 전신이 이제 책상 앞(=관람자 쪽)에 서므로, 발을 가리지 않도록 띠 자체를 그리지 않는다. */
+#meetStage > img.ms-fg{display:none}
 /* 인물 이름·역할 칩 — 전신과 겹치지 않게 하단 띠 안에 */
 .ms-who{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
   padding:4px 11px 5px;border-radius:999px;max-width:52%;overflow:hidden;
@@ -749,9 +756,9 @@ button.mt-p:hover{border-color:rgba(255,224,150,.6)}
   .ms-switch{display:none}
   .ms-top{left:8px;right:8px;top:7px;gap:5px;flex-wrap:nowrap}
   .meet-stage{--ms-fig-h:60%}
-  .ms-figure{left:73%;bottom:calc(var(--ms-floor) + 14px);height:var(--ms-fig-h);max-height:none}
+  .ms-figure{left:73%;bottom:calc(var(--ms-floor) + var(--ms-sole));height:var(--ms-fig-h);max-height:none}
   .ms-fig{max-width:36vw}
-  .ms-lead{left:27%;bottom:calc(var(--ms-floor) + 14px);height:var(--ms-fig-h);max-height:none}
+  .ms-lead{left:27%;bottom:calc(var(--ms-floor) + var(--ms-sole));height:var(--ms-fig-h);max-height:none}
   .ms-lead img.ms-fig{max-width:36vw}
   .ms-leadplate{left:27%;bottom:calc(var(--ms-floor) + 1px);font-size:7.6px;padding:2px 7px;max-width:40%}
   .ms-leadplate i{font-size:6.8px}
