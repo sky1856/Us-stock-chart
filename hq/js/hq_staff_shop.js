@@ -1018,13 +1018,20 @@
     if (prior && prior.cost !== cost) { hqToast('고용 비용이 바뀌었습니다. 다시 확인해 주세요.', 'warn'); return; }
     if (!conf) {
       var wallet = SHOP;
-      ckConfirm('💼 <b>' + esc(s.nm) + '</b> (' + esc(s.role) + ') 님을 고용하시겠습니까?<br>'
-        + gradeBadge(secGrade(s)) + ' 고용가 <b>' + hqUSD(cost) + '</b> · 급여/일 <b>' + hqUSD(s.pay) + '</b><br>'
+      var replacing = mode === 'replace', old = replacing ? mySec() : null;
+      var summary = replacing
+        ? '<b>계약 종료: ' + esc(old.nm) + '</b><br><b>새 비서: ' + esc(s.nm) + ' · 고용비 ' + hqUSD(cost) + '</b><br>'
+          + '기존 비서의 친분도·개인 업그레이드·착용 설정은 이어지지 않습니다.<br>'
+          + '구매한 옷·액세서리는 회사에 남습니다. 기존 고용비는 환불되지 않습니다.<br>'
+        : '💼 <b>' + esc(s.nm) + '</b> (' + esc(s.role) + ') 님을 고용하시겠습니까?<br>';
+      ckConfirm(summary
+        + gradeBadge(secGrade(s)) + (replacing ? '' : ' 고용가 <b>' + hqUSD(cost) + '</b>')
+        + ' · 급여/일 <b>' + hqUSD(s.pay) + '</b><br>'
         + '성격 ' + esc(s.pers) + ' · 능력 ' + esc(s.abil) + ' · 취향 ' + esc(s.taste)
         + (s.buff ? '<br>고유 버프 ' + esc(secBuffText(s)) : '')
-        + (mode === 'replace' ? '<br><b>⚠ 기존 비서 ' + esc(mySec().nm) + ' 님은 계약이 종료됩니다 (현재 사무실 정원 1명).</b>' : '')
-        + (mode === 'reserve' ? '<br>대기 비서로 고용합니다. 전담과 효과는 비서실에서 전환할 수 있습니다.' : ''),
-        function () { secHire(id, true, { wallet: wallet, key: key, cost: cost }); }, { ok: '고용' });
+        + (mode === 'reserve' ? '<br>대기 비서로 고용합니다. 전담은 비서실에서 변경할 수 있습니다.' : ''),
+        function () { secHire(id, true, { wallet: wallet, key: key, cost: cost }); },
+        { ok: replacing ? '계약 종료 후 고용' : '고용', warn: replacing });
       return;
     }
     if (!adminMode() && cost > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + hqUSD(cost), 'warn'); return; }
@@ -1147,7 +1154,7 @@
       + '<div class="quote-b">' + roster.map(function (m) {
         var on = active && active.id === m.id;
         return (on ? '<span class="ins-tag">전담 · ' + esc(m.nm) + '</span>'
-          : '<button type="button" class="alt" data-sec-select="' + escAttr(m.id) + '">대기 · ' + esc(m.nm) + ' 전담으로</button>'
+          : '<button type="button" class="alt" data-sec-select="' + escAttr(m.id) + '">' + esc(m.nm) + ' · 전담 변경</button>'
             + '<button type="button" class="ghost" data-sec-fire="' + escAttr(m.id) + '">' + esc(m.nm) + ' 계약 종료</button>');
       }).join('') + '</div>';
   }
@@ -1233,10 +1240,10 @@
       + '<div class="quote-b"><button type="button" class="alt" data-gift-open="sec:' + esc(s.nm) + ':' + esc(s.taste) + '">🎁 선물 주기</button>'
       + '<button type="button" class="alt" data-fit-open="mall:' + (SEC_MALL[0] ? SEC_MALL[0].k : '') + '">✨ 미리 입어보기</button>'
       + '<button type="button" class="ghost" data-room-scroll="secShopIn">🛍️ 비서몰 · 인테리어 (아래)</button>'
-      + '<button type="button" class="ghost" data-sec-replace="1">' + (hqSecHireLimit() === 1 && roster.length === 1 ? '🔁 비서 교체' : '👥 비서 고용 목록') + '</button>'
+      + '<button type="button" class="ghost" data-sec-replace="1">👥 비서 고용 목록</button>'
       + '<button type="button" class="ghost" data-sec-fire="' + escAttr(s.id) + '">전담 계약 종료</button></div>'
       /* 👥 2026-12-02 — 비서 교체도 **이 방 안**에서 (상점은 카탈로그만) */
-      + '<div class="hq-sec" id="secHireIn">👥 비서 고용 <em>' + (hqSecHireLimit() === 1 && roster.length === 1 ? '다른 비서를 고르면 교체됩니다' : '정원 ' + hqSecHireLimit() + '명') + '</em></div>'
+      + '<div class="hq-sec" id="secHireIn">👥 비서 고용 <em>' + (hqSecHireLimit() === 1 && roster.length === 1 ? '정원 1명 · 새로 고용하려면 기존 계약 종료' : '정원 ' + hqSecHireLimit() + '명') + '</em></div>'
       + '<div data-sec-shop-room></div>'
       + '<div class="hq-sec">🚀 비서 4대 업그레이드 <em>모닝 브리핑 · 위험 알림 · 회의실 요약 참석 · 일정·지시 100% 수행</em></div>'
       + '<div class="sec-up">' + ups + '</div>';
@@ -2054,7 +2061,7 @@
         var lock = !own && isUSgrade(s) && !usUnlock();
         var allowed = hqCan('sec'), blocked = own || lock || !allowed || mode === 'full';
         var label = active ? '전담 중' : own ? '대기 중' : !allowed ? '🔒 설립 필요'
-          : lock ? '해금 필요' : mode === 'full' ? '정원 가득' : mode === 'replace' ? '교체' : '고용';
+          : lock ? '해금 필요' : mode === 'full' ? '정원 가득' : mode === 'replace' ? '계약 종료 후 고용' : '고용';
         return '<div class="hstaff-c' + (own ? ' own' : '') + (s.sp ? ' sp' : '') + (secGrade(s) === 'S' ? ' gS' : (secGrade(s) === 'A' ? ' gA' : (secGrade(s) === 'US' ? ' gUS' : ''))) + '">'
           + '<div class="hs-top"><span class="hs-ph" data-ck5zoom="sec:' + s.id + '" role="button" tabindex="0" title="' + escAttr(s.nm) + ' 전신 사진 · 등급 · 상세 보기"><img alt="' + esc(s.nm) + '" loading="lazy" src="' + secFace(s.id) + '"></span>'
           + '<span class="hs-nm"><b>' + esc(s.nm) + ' ' + gradeBadge(secGrade(s)) + '</b><span>' + esc(s.role) + '</span></span></div>'
