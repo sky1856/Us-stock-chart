@@ -67,9 +67,10 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
 #blind-refresh{min-height:37px;font-size:.76rem;padding:4px .6rem}
 @media(min-width:670px){.desk-layout{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:start}.desk-records{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.desk-realized{grid-column:1/-1}.blind-room-chip{top:14px;left:14px}}
 @media(max-width:420px){.blind-story-image{aspect-ratio:1.82}.blind-story-info{padding:10px 12px 12px}.blind-story-info h1{font-size:1.48rem}.blind-desk{padding:9px}.desk-module{padding:9px}}
+@media(max-width:669px){.blind-desk[data-order-locked=true] .desk-ticket{order:-1}}
 </style>
 <script src="js/hq_blind_admin_wallet.js?v=20261206-adminwallet1" defer></script>
-<script src="js/hq_blind_paper_status.js?v=20261207-nextlock1" defer></script>
+<script src="js/hq_blind_paper_status.js?v=20261207-stableorder1" defer></script>
 </head><body><main>
 <nav aria-label="가상사옥 이동"><a class="btn hq-back" href="./"><span aria-hidden="true">‹</span> 가상사옥 돌아가기</a></nav>
 <header class="blind-story">
@@ -94,18 +95,18 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
 </section>
 <section class="card" id="blind-round-panel" aria-labelledby="round-status"><h2 id="round-status">회차 상태</h2><p id="blind-status" role="status" aria-live="polite">회차를 확인하고 있습니다.</p>
 <div class="actions"><button class="btn" id="blind-refresh" type="button">상태 다시 확인</button></div></section>
-<section class="card blind-desk" id="blind-trading" hidden aria-label="블라인드 매매">
-<div class="split" id="blind-wallet"></div>
-<div class="desk-layout"><div class="desk-module" id="blind-market-panel"><p class="desk-kicker">종목 · 차트</p><div class="asset-grid" id="blind-aliases" aria-label="블라인드 종목 A부터 J"></div>
+<section class="card blind-desk" id="blind-trading" data-order-only="true" data-order-locked="true" aria-label="블라인드 매매">
+<div class="split" id="blind-wallet" hidden></div>
+<div class="desk-layout"><div class="desk-module" id="blind-market-panel" hidden><p class="desk-kicker">종목 · 차트</p><div class="asset-grid" id="blind-aliases" aria-label="블라인드 종목 A부터 J"></div>
 <div class="desk-instrument"><h2 id="blind-asset-title">종목 A</h2><p class="muted" id="blind-quote"></p></div>
 <canvas class="chart" id="blind-candles" width="610" height="250" aria-label="종목 캔들과 5·20·60·120·240일 이동평균선"></canvas><div id="blind-ma" class="ma-key" hidden></div></div>
-<div class="order-row desk-module desk-ticket" id="blind-order"><p class="desk-kicker">다음 시가 주문</p><p id="blind-order-lock" data-order-lock hidden></p><p id="blind-next-round" class="muted" role="status" hidden></p>
- <div class="split desk-order-mode"><button class="btn" id="blind-buy-mode" type="button" aria-pressed="true">매수</button><button class="btn" id="blind-sell-mode" type="button" aria-pressed="false">매도</button></div>
- <div class="split desk-order-qty"><label>수량 <input id="blind-qty" type="number" min="1" step="1" inputmode="numeric" placeholder="1"></label><button class="btn" id="blind-all" type="button">전량</button><button class="btn" id="blind-submit" type="button">다음 시가 주문</button></div>
+<div class="order-row desk-module desk-ticket" id="blind-order"><p class="desk-kicker">다음 시가 주문</p><p id="blind-order-lock" data-order-lock>회차 상태를 확인하는 중입니다. 지금은 주문이 잠겨 있습니다.</p><p id="blind-next-round" class="muted" role="status" hidden></p>
+ <div class="split desk-order-mode"><button class="btn" id="blind-buy-mode" disabled type="button" aria-pressed="true">매수</button><button class="btn" id="blind-sell-mode" disabled type="button" aria-pressed="false">매도</button></div>
+ <div class="split desk-order-qty"><label>수량 <input id="blind-qty" disabled type="number" min="1" step="1" inputmode="numeric" placeholder="1"></label><button class="btn" id="blind-all" disabled type="button">전량</button><button class="btn" id="blind-submit" disabled type="button">다음 시가 주문</button></div>
  <p class="muted">종목별 첫 시가를 10 G로 맞춥니다. 다음 시가가 달라지면 잔액·한도 초과 주문은 체결되지 않습니다.</p>
 </div></div>
 <p id="blind-order-status" role="status" aria-live="polite"></p>
-<div class="desk-stack desk-records" id="blind-records">
+<div class="desk-stack desk-records" id="blind-records" hidden>
 <section class="desk-module"><h3>보유 종목</h3><ul class="order-list" id="blind-holdings"></ul></section>
 <section class="desk-module"><h3>주문·매도 기록</h3><ul class="order-list" id="blind-orders"></ul>
 <section class="desk-realized" id="blind-realized" hidden aria-labelledby="blind-realized-title">

@@ -4,7 +4,7 @@
  var key='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlzZXR1Zm1oY2ltcXRwd3Zld213Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NjEzOTcsImV4cCI6MjExMTQzNzM5N30.pxAOLoIZgfFhNfowz4Y0xgS5HbPJnKsxL-ydoI4ExOQ';
  var endpoint='https://ysetufmhcimqtpwvewmw.supabase.co/functions/v1/';
  var adminView=new URLSearchParams(location.search).get('admin')==='1';
- var market=null, own=null, alias='A', side='buy', busy=false, refreshing=false, retry=null;
+ var market=null, own=null, alias='A', side='buy', busy=false, refreshing=false, retry=null, marketFailed=false;
  var ma=['#f2c952','#60bef7','#f88c90','#be9cf1','#65d9a9'];
  var texts={unavailable:'현재 열린 블라인드 모의투자 회차가 없습니다.',waiting:'다음 회차가 시작되기 전입니다.',ended:'이 회차는 종료됐습니다. 종목명과 전체 차트를 확인할 수 있어요.'};
  var outcomes={submitted:'다음 시가 주문이 접수됐어요.',cancelled:'주문을 취소했습니다.',daily_limit:'하루 매수 한도를 초과했습니다.',round_limit:'이 회차의 매수 한도를 초과했습니다.',day_changed:'한국시간 날짜가 바뀌어 매수가 취소됐습니다.',orders_closed:'이 회차의 주문 접수가 끝났어요.',insufficient_shares:'매도할 보유 수량이 부족합니다.',insufficient_g:'게임머니가 부족합니다.',balance_limit:'잔액 상한을 넘는 주문입니다.',order_limit:'이 회차의 주문 횟수 한도에 도달했습니다.',cannot_cancel:'이미 체결됐거나 취소할 수 없는 주문입니다.'};
@@ -88,7 +88,7 @@
   }
  }
  function walletStat(label,value){var n=node('span','');n.className='stat';if(value==null){n.textContent=label;return n;}var l=node('span',label+' '),v=node('strong',value);l.className='stat-label';v.className='stat-value';n.append(l,v);return n;}
- function orderAllowed(){return market?.status==='open'&&!!own?.order_open&&!!h();}
+ function orderAllowed(){return !marketFailed&&market?.status==='open'&&!!own?.order_open&&!!h();}
  function roundQuota(){return (own?.quota_scope??market?.quota_scope??'round')==='round';}
  function renderRules(){
   var local=roundQuota();
@@ -113,17 +113,18 @@
   var show=['open','ended'].includes(market?.status)&&Array.isArray(market?.symbols)&&market.symbols.length>0;
   const area=get('blind-trading');
   const status=market?.status;
-  area.hidden=!['open','ended','waiting','unavailable'].includes(status);
+  area.hidden=false;
   area.dataset.orderOnly=String(!show);
   get('blind-market-panel').hidden=!show;
   get('blind-wallet').hidden=!show;
   get('blind-records').hidden=!show;
-  get('blind-status').textContent=status==='open'?'진행 중 · '+market.day+' / 20 거래일':texts[status]??'회차를 확인할 수 없어요.';
+  get('blind-status').textContent=marketFailed?'회차 상태를 확인하지 못했습니다. 다시 확인해 주세요.':status==='open'?'진행 중 · '+market.day+' / 20 거래일':texts[status]??'회차를 확인할 수 없어요.';
   const locked=!orderAllowed();
+  area.dataset.orderLocked=String(locked);
   const why=get('blind-order-lock');
   why.hidden=!locked;
-  why.textContent=locked?({ended:'회차가 끝나 주문할 수 없습니다.',waiting:'회차가 시작되면 주문할 수 있습니다.',unavailable:'열린 회차가 없어 주문할 수 없습니다.'}[status]||
-    (market?.day>=20?'마지막 거래일에는 다음 시가 주문을 받지 않습니다.':!h()?'G 지갑을 연결하면 주문할 수 있습니다.':!own?'G 지갑 확인 후 주문할 수 있습니다.':'이 회차의 주문 접수가 끝났습니다.')):'';
+  why.textContent=locked?(marketFailed?'회차 연결을 확인하는 중이라 주문할 수 없습니다.':({ended:'회차가 끝나 주문할 수 없습니다.',waiting:'회차가 시작되면 주문할 수 있습니다.',unavailable:'열린 회차가 없어 주문할 수 없습니다.'}[status]||
+    (market?.day>=20?'마지막 거래일에는 다음 시가 주문을 받지 않습니다.':!h()?'G 지갑을 연결하면 주문할 수 있습니다.':!own?'G 지갑 확인 후 주문할 수 있습니다.':'이 회차의 주문 접수가 끝났습니다.'))):'';
   const next=get('blind-next-round');
   next.hidden=!locked;
   const nextText=locked?nextRoundText():'';
@@ -170,14 +171,14 @@
   try{
    const m=await api('ckq-blind-market');
    if(m.status!==market?.status||m.season_id!==market?.season_id){own=null;retry=null;}
-   market=m;
+   market=m;marketFailed=false;
    var credential=h();
    if(credential&&m.season_id&&['open','ended'].includes(m.status)){
      try{var a=await api('ckq-device-blind-orders',{...credential,season_id:m.season_id,action:'status'});own=Number.isSafeInteger(a.game_cents)?a:null;}
      catch(_){own=null;}
    }
    render();
-  }catch(_){get('blind-status').textContent='회차 상태를 불러오지 못했습니다. 다시 확인해 주세요.';}
+  }catch(_){marketFailed=true;render();}
   finally{refreshing=false;}
  }
  async function send(action,details){
