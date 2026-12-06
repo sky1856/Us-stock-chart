@@ -12,3 +12,24 @@ No separate hosting project is required. The verified receipt goes to the existi
 Use the controlled server loader and a server-authenticated caller to call `connectCompetitionBundle`. Do not attach it to the public browser or to the legacy rank simulation until that engine emits the trusted artifacts. A read-only board refresh must show the first exact verified trade once after two identical submissions. No reset is required. If the owner wants to test a new engine independently, label it as a separate research replay rather than asserting it produced the legacy ranking.
 
 `CKQ_TEST_SCANNER=/path/to/scripts/data.js node --test tools/board-ingest/competition-source.test.mjs` runs the executable contract in a disposable database. Default tests use synthetic data; the optional scanner case validates actual recorded open prices without writing to the public environment.
+
+## New per-trade producer (staging)
+This is a new, separate historical competition-replay path. It does not publish,
+read an old rank table, replace any existing team's strategy, or modify live
+leaderboards. Supply a trusted server-side round roster (approved game aliases,
+participant ID and engine strategy version per participant) and a scanner
+snapshot whose SHA-256 was pinned independently:
+
+```sh
+node tools/board-ingest/competition-producer.mjs scripts/data.js PINNED_SHA256 TRUSTED_ROUND_JSON PRIVATE_ARCHIVE_DIR
+node --test tools/board-ingest/competition-producer.test.mjs
+```
+
+The JSON requires competitionId, from, to, symbols, initialUsd, feeBps,
+slippageBps, and participants [{id,alias,strategy}]. Current strategies are
+trend-v1, pullback-v1, and benchmark-v1, which must be selected explicitly.
+Keep publicBoardApproved unset for a dry run. Review the candidate and pin its
+manifest separately before using the server-only receiver. The producer writes
+one immutable directory with manifest, exact fills, and private decision history.
+Existing operator authorization, roster approval and the production UI trigger
+are not provided by this staging tool.
