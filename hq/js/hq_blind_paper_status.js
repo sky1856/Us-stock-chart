@@ -22,7 +22,20 @@
  function button(t,click){var n=node('button',t);n.type='button';n.className='btn';n.addEventListener('click',click);return n;}
  function pick(){return market?.symbols?.find(row=>row.alias===alias);}
  function money(s,v){var base=s?.history?.[0]?.open??s?.open;return Number.isFinite(v)&&Number.isFinite(base)&&base>0?Math.max(1,Math.round(1000*v/base)):null;}
- function held(){return own?.holdings?.find(x=>x.alias===alias)?.qty??0;}
+ function holdingText(hold){
+  if(!hold)return '보유 종목이 없습니다.';
+  var item=market.symbols.find(x=>x.alias===hold.alias);
+  var mark=item?money(item,market.status==='open'?item.open:item.history?.at(-1)?.close):null;
+  var t=hold.alias+' · '+hold.qty+'주 · 매입가 합계 '+g(hold.basis);
+  if(!Number.isSafeInteger(mark)||!Number.isSafeInteger(hold.qty)||hold.qty<1||
+     !Number.isSafeInteger(hold.basis)||hold.basis<1)return t+' · 평가손익 —';
+  var value=mark*hold.qty, diff=value-hold.basis;
+  if(!Number.isSafeInteger(value)||!Number.isSafeInteger(diff))return t+' · 평가손익 —';
+  var sign=diff>0?'+':diff<0?'−':'';
+  var pct=(Math.abs(diff)/hold.basis*100).toLocaleString('ko-KR',{maximumFractionDigits:2});
+  return t+' · 평가액 '+g(value)+' · 평가손익 '+sign+g(Math.abs(diff))+' ('+sign+pct+'%)';
+ }
+  function held(){return own?.holdings?.find(x=>x.alias===alias)?.qty??0;}
  function available(){
   var price=money(pick(),pick()?.open),hold=held();
   if(side==='sell')return Math.max(0,hold-(own?.orders||[]).filter(o=>o.alias===alias&&o.state==='queued'&&o.side==='sell').reduce((s,o)=>s+o.qty,0));
@@ -72,7 +85,7 @@
   get('blind-submit').disabled=busy;
   var list=get('blind-holdings');
   list.replaceChildren(...((own?.holdings?.length?own.holdings:[null]).map(hold=>{
-   var n=node('li',hold?hold.alias+' · '+hold.qty+'주 · 매입가 합계 '+g(hold.basis):'보유 종목이 없습니다.');
+   var n=node('li',holdingText(hold));
    if(hold&&own.order_open)n.append(button('매도',()=>{alias=hold.alias;side='sell';render();get('blind-qty').value=available()||'';}));
    return n;
   })));
@@ -126,3 +139,4 @@
  refresh();
  setInterval(()=>{if(market?.status==='open'||market?.status==='waiting')refresh();},4000);
 })();
+
