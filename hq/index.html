@@ -1246,6 +1246,19 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
             </details>
           </div>
         </div>
+<div class="adm-card adm-wide" aria-label="블라인드 모의주식 관리">
+<h3>📈 블라인드 모의주식</h3>
+<section data-ckq-blind-launch hidden>
+<div class="adm-row"><button class="adm-b1 gold" type="button" data-blind-launch-preview>블라인드 모의주식 실행</button></div>
+<div data-blind-launch-confirm-panel hidden><button class="adm-b1 gold" type="button" data-blind-launch-confirm>회차 시작 확인</button><button class="adm-b1" type="button" data-blind-launch-cancel>취소</button></div>
+<p class="adm-note" data-blind-launch-status role="status"></p>
+</section>
+<section data-ckq-blind-reset>
+<div class="adm-row"><button class="adm-b1 danger" type="button" data-blind-reset-preview aria-controls="ckqBlindResetConfirm" aria-expanded="false">블라인드 모의주식 초기화</button></div>
+<div id="ckqBlindResetConfirm" data-blind-reset-confirm-panel hidden><button class="adm-b1 danger" type="button" data-blind-reset-confirm>블라인드 완전초기화 실행</button><button class="adm-b1" type="button" data-blind-reset-cancel>취소</button></div>
+<p class="adm-note" data-blind-reset-status role="status"></p>
+</section>
+</div>
 <div class="adm-card adm-wide" data-auction-admin>
   <h3>🏛️ 특별품 경매</h3>
   <p class="adm-note">관리자 최초 출품 전용입니다. 미리보기만 열면 공개되지 않습니다.</p>
@@ -2001,5 +2014,7 @@ const MAX=10000;
 <script src="js/hq_auction_admin.js?v=20261206-featured1"></script>
 <script src="js/hq_device_trade_review.js?v=20261206-blindquest1"></script>
 <script src="js/hq_blind_admin_wallet.js?v=20261206-walletclean2"></script>
+<script src="js/hq_blind_launch.js?v=20261207-controls1" defer></script>
+<script src="js/hq_blind_reset.js?v=20261207-controls1" defer></script>
 </body>
 </html>
