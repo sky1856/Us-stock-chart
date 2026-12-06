@@ -7,7 +7,7 @@
   var dialog = document.createElement('dialog'), frame = null, timer = null, opener = null;
   dialog.className = 'hq-paper-dialog';
   dialog.setAttribute('aria-labelledby', 'hqPaperDialogTitle');
-  dialog.innerHTML = '<header class="hq-paper-head"><div><h2 id="hqPaperDialogTitle">게임 내 모의투자</h2><p>가상 거래 · 최신 종가 기준</p></div><button type="button">닫기</button></header><div class="hq-paper-state" role="status"></div>';
+  dialog.innerHTML = '<header class="hq-paper-head"><div><h2 id="hqPaperDialogTitle">게임 내 모의투자</h2><p>기존 달러($) 모의매매 · 게임머니(G)와 별도</p></div><button type="button">닫기</button></header><div class="hq-paper-state" role="status"></div>';
   var status = dialog.querySelector('[role="status"]');
   var close = dialog.querySelector('button');
   document.body.append(dialog);
@@ -159,10 +159,10 @@
       opener = button;
       tradeURL.searchParams.set('gameSlot', typeof curSlot === 'function' ? curSlot() : 'main');
       if (typeof dialog.showModal !== 'function') { location.assign(tradeURL.href); return; }
-      status.textContent = '기존 게임 지갑과 종가를 불러오는 중…'; status.hidden = false;
+      status.textContent = '기존 모의매매 지갑과 종가를 불러오는 중…'; status.hidden = false;
       var next = document.createElement('iframe');
       next.className = 'hq-paper-frame';
-      next.title = '게임머니 모의 매수·매도';
+      next.title = '기존 달러 모의 매수·매도';
       next.hidden = true;
       frame = next;
       next.addEventListener('load', function () {
