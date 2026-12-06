@@ -254,7 +254,7 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
     <nav class="mroom" aria-label="회의실 메뉴 — 게스트룸 · 상점 · 은행">
       <div class="mroom-invest-pair" role="group" aria-label="투자 메뉴">
         <a class="rm mroom-invest-control" href="../?mtab=room" target="_blank" rel="noopener" aria-label="실전투자 — 검색기 가상투자 탭 열기"><em aria-hidden="true">💼</em><span>실전투자</span></a>
-        <button class="rm mroom-invest-control hq-room-paper-open" type="button" data-hq-paper-open aria-haspopup="dialog" aria-label="모의투자 — 게임머니 전용"><em aria-hidden="true">📈</em><span>모의투자</span></button>
+        <button class="rm mroom-invest-control hq-room-paper-open" type="button" data-hq-blind-open aria-haspopup="dialog" aria-label="블라인드 모의투자 — 게임머니 전용"><em aria-hidden="true">📈</em><span>모의투자</span></button>
       </div>
       <button class="rm" type="button" data-room-open="quest" aria-haspopup="dialog" aria-expanded="false" aria-label="🎯 오늘의 퀘스트 — 출석 · 차트 퀴즈 · 장 예측"><em aria-hidden="true">🎯</em><span>퀘스트</span></button>
       <!-- ✉️ 인게임 메일함 (2026-12-01) — 안 읽은/미수령 메일은 빨간 숫자 배지 -->
@@ -300,9 +300,9 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
         <a class="hq-back" href="../" aria-label="차트분석기 검색기로 돌아가기" title="차트분석기 검색기로 돌아가기"><svg class="ic"><use href="#ic-chart"/></svg><span>검색기</span></a>
         <button class="gbtn gbtn-min" id="screenBtn" type="button" aria-haspopup="dialog" aria-label="브리핑 스크린 열기"><svg class="ic"><use href="#ic-screen"/></svg><span>스크린</span></button>
         <button class="gbtn gbtn-min" id="minutesBtn" type="button" aria-haspopup="dialog" aria-label="회의록 · 결재안 정리 열기"><svg class="ic"><use href="#ic-doc"/></svg><span>회의록</span></button>
-        <!-- 실전투자는 검색기 링크, 모의투자는 게임 안에서 기존 게임 지갑을 사용합니다. -->
+        <!-- 실전투자는 검색기 달러 연습, 블라인드는 게임머니(G) 전용 팝업입니다. -->
         <a class="gbtn gbtn-min hq-invest" href="../?mtab=room" target="_blank" rel="noopener" title="💼 실전투자 — 실제 시세와 가상 자금 · 검색기의 회의실 가상투자 탭을 새 창으로 엽니다"><span aria-hidden="true">💼</span><span>실전투자</span></a>
-        <button class="gbtn gbtn-min hq-invest hq-room-paper-open" type="button" data-hq-paper-open aria-haspopup="dialog"><span aria-hidden="true">📈</span><span>모의투자</span></button>
+        <button class="gbtn gbtn-min hq-invest hq-room-paper-open" type="button" data-hq-blind-open aria-haspopup="dialog" aria-label="블라인드 모의투자 — 게임머니 전용"><span aria-hidden="true">📈</span><span>모의투자</span></button>
         <button class="gbtn gbtn-min dec-pill" id="agendaBtn" type="button" aria-haspopup="dialog" aria-label="결재 안건 — 0건"><span aria-hidden="true">📋</span><span class="dec-pill-t">결재</span><b class="dec-pill-n" id="agendaBtnN">0</b></button>
         <nav class="roommenu" aria-label="회의실 메뉴 — 게스트룸 · 상점 · 은행">
           <button class="rm" type="button" data-room-open="quest" aria-expanded="false" aria-haspopup="dialog" title="🎯 오늘의 퀘스트 — 출석 스트릭 · 일일 퀘스트 3종 · 🧩 차트 퀴즈 · 🌙 장 예측"><em aria-hidden="true">🎯</em><span>퀘스트</span></button>
@@ -766,7 +766,8 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
         <div class="gm-step"><span class="gm-no">2</span><div>
           <b>② 검색기 🏢 회의실 가상투자 탭에서 미국주식·비트코인으로 법니다</b>
           <span>검색기의 <b>회의실 가상투자</b>는 기존 달러 연습 기록을 사용합니다. <b>블라인드 모의투자</b>는 별도 G 지갑을 쓰며 검색기 거래와 섞이지 않습니다.</span>
-          <a class="gm-go" href="../?mtab=room" target="_blank" rel="noopener noreferrer">🏢 검색기 · 회의실 가상투자 열기</a></div></div>
+          <a class="gm-go" href="../?mtab=room" target="_blank" rel="noopener noreferrer">🏢 검색기 · 회의실 가상투자 열기</a>
+          <a class="gm-go" href="./blind-paper.html" data-hq-blind-open aria-haspopup="dialog">📈 블라인드 모의투자 바로가기</a></div></div>
         <div class="gm-step"><span class="gm-no">3</span><div>
           <b>③ 직급과 은행 지갑을 확인합니다</b>
           <span>현재 승진·일급은 <b>기존 회사 운용 기준</b>입니다. 출석·데일리 차트 퀴즈 등 연결된 보상은 <b>G 지갑</b>으로만 지급되며 승진에 합산되지 않습니다. 은행 예금·대출은 아직 기존 지갑 기준입니다. <b data-bank-rate>—</b> · <b data-bank-tax>—</b>.</span>
@@ -1417,7 +1418,7 @@ Promise.all([
 .app .mbar .mroom-invest-pair .mroom-invest-control:focus-visible{outline:2px solid #ffe1a4;outline-offset:2px}
 @media(max-width:600px){.app .mbar .mroom-invest-pair .mroom-invest-control{min-height:28px;padding:2px 6px;gap:3px;font-size:10px}.app .mbar .mroom-invest-pair .mroom-invest-control em{font-size:10px}}
 </style>
-<script src="js/hq_room_paper.js?v=20261206-walletlabel1" defer></script>
+<script src="js/hq_blind_popup.js?v=20261206-blind-route1" defer></script>
 <script src="js/hq_staff_shop.js?v=20261206-staff-paper"></script>
 <script src="js/hq_device_wallet.js?v=20261206-walletclean2"></script>
 <script src="js/hq_device_game_bank.js?v=20261206-gbank3"></script>
