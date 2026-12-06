@@ -1128,18 +1128,6 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
     </div>
     <div class="hq-body">
       <div class="bank-vip" data-vip-view></div>
-      <section class="wallet-basis-note ckq-g-bank" data-ckq-g-bank hidden>
-        <strong>🏦 게임머니(G) 보통예금</strong>
-        <p data-ckq-g-bank-info role="status">잔액 확인 중</p>
-        <div class="bk-row">
-          <input type="text" inputmode="decimal" maxlength="12" placeholder="금액 (G)" aria-label="입출금 금액(G)" disabled>
-          <button class="hq-mini" type="button" data-g-bank-do="deposit" disabled>입금</button>
-          <button class="hq-mini" type="button" data-g-bank-do="withdraw" disabled>출금</button>
-        </div>
-        <p data-ckq-g-bank-notice role="status"></p>
-        <button type="button" class="hq-mini" data-g-bank-retry hidden>같은 요청 다시 확인</button>
-        <small>일 0.02% · 이자세 15.4% · 입금 한도 50,000 G. 한국시간 날짜 변경 후 다시 확인하면 이자가 반영됩니다(최대 30일). 대출·보험은 별도입니다.</small>
-      </section>
       <details data-ckq-old-bank open>
       <summary class="wallet-basis-note">기존 은행 기록과 기능 (G 지갑과 별도)</summary>
       <div class="bank-wrap solo" data-bank></div>
@@ -1436,7 +1424,7 @@ Promise.all([
 <script src="js/hq_staff_shop.js?v=20261207-bankdesk1"></script>
 <script src="js/hq_device_wallet.js?v=20261206-walletclean2"></script>
 <script src="js/hq_device_game_bank.js?v=20261207-bankdesk1"></script>
-<script src="js/hq_bank_navigation.js?v=20261207-bankdirect1"></script>
+<script src="js/hq_bank_navigation.js?v=20261207-bankplain1"></script>
 <script src="js/hq_quest_ui.js?v=20261207-bankdesk1"></script>
 <script src="js/hq_device_shop.js?v=20261206-gset4"></script>
 <script src="js/hq_gameroom_motors.js?v=20261206-walletbasis2"></script>
