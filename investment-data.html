@@ -223,7 +223,7 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
         !['room_live','room_replay'].includes(row.mode) || !Object.hasOwn(TYPE,row.role) ||
         !['buy','sell'].includes(row.side) || !(Number(row.price)>0) || !Number.isFinite(Number(row.price))) return null;
     const li=node('li',''), date=node('time',row.market_date);date.dateTime=row.market_date;
-    const p=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:8}).format(Number(row.price));
+    const p=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:row.currency==='USD'?0:8}).format(Number(row.price));
     const more=(row.mode==='room_replay'?'관리자 시뮬':'일반 플레이')+' · '+TYPE[row.role];
     const actor=row.mode==='room_replay'&&typeof row.simulation_actor==='string'?
       row.simulation_actor.trim().slice(0,100):'';
@@ -239,7 +239,7 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
       const numeric=typeof net==='number'?net:
         (typeof net==='string' && /^-?\d+(?:\.\d+)?$/.test(net.trim())?Number(net):NaN);
       li.append(node('small',Number.isFinite(numeric)?
-        '실현 순손익(비용 차감 후) '+new Intl.NumberFormat('ko-KR',{maximumFractionDigits:8,signDisplay:'exceptZero'}).format(numeric)+' '+row.currency:
+        '실현 순손익(비용 차감 후) '+new Intl.NumberFormat('ko-KR',{maximumFractionDigits:row.currency==='USD'?0:8,signDisplay:'exceptZero'}).format(numeric)+' '+row.currency:
         '실현 순손익 확인되지 않음'));
     }
     return {element:li,role:row.role,category};
@@ -303,7 +303,7 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
   const research=board.querySelector('#ibResearch'), researchStatus=research.querySelector('[data-ir-status]'),
     researchResult=research.querySelector('[data-ir-result]');
   const RULES={'trend-v1':'추세 전략','pullback-v1':'눌림목 전략','benchmark-v1':'비교 기준'};
-  const usd=new Intl.NumberFormat('ko-KR',{style:'currency',currency:'USD',signDisplay:'exceptZero'});
+  const usd=new Intl.NumberFormat('ko-KR',{style:'currency',currency:'USD',minimumFractionDigits:0,maximumFractionDigits:0,signDisplay:'exceptZero'});
   function dateString(x){return typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x);}
   function renderResearch(row){
     if(!row||typeof row!=='object'||Array.isArray(row)||!dateString(row.from)||!dateString(row.to)||
@@ -888,7 +888,7 @@ for(const field of [amount,start,end]){
   field.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();runBtn.click();}});
 }
 const numFmt=new Intl.NumberFormat('ko-KR'), usableFx=new Intl.NumberFormat('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2}),
-  usdFmt=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}), pct=value=>(100*value).toFixed(2)+'%';
+  usdFmt=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:0,maximumFractionDigits:0}), pct=value=>(100*value).toFixed(2)+'%';
 const fxValue=by('pilotFxValue'), fxRefresh=by('pilotFxRefresh');
 let fxFlight=null, fxRecent=null;
 function koreaDay(){
