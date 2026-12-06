@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """scripts/ 의 조각 파일들을 하나의 배포용 index.html 로 합칩니다.
 
-    python scripts/build.py             # standalone HTML
-    python scripts/build.py --external  # small Pages HTML with same-origin assets
+    python scripts/build.py             # lightweight Pages HTML (default)
+    python scripts/build.py --standalone  # single-file offline HTML
 
 template.html 의 __CSS__ / __DATA__ / __ENGINE__ / __UI__ / __UPDATED__ 토큰을
 ui.css / data.js / engine.js / ui.js / data.js 의 updatedAt(KST) 으로 치환해
@@ -31,7 +31,10 @@ def updated_stamp(data_js):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--external', action='store_true', help='Reference same-origin versioned assets instead of embedding them')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--external', dest='external', action='store_true', help='Use same-origin versioned assets (default)')
+    mode.add_argument('--standalone', dest='external', action='store_false', help='Embed assets for an offline single-file copy')
+    parser.set_defaults(external=True)
     parser.add_argument('--room-sheet', action='store_true', help='Build the game’s same-origin, active-character order sheet')
     args = parser.parse_args()
     tpl = read('template.html')
