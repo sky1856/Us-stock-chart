@@ -1004,11 +1004,37 @@
   }
     var garageMode;          /* grid = 📋 한눈에 보기(격자) · show = 🖼️ 쇼룸 크게 보기(스포트라이트) */
     var garageIdx;                /* 쇼룸에서 지금 보고 있는 차량 번호 */
+  function garagePublishedValue(who) {
+    var found = rankOf(who), row = found && found.r;
+    var stats = row && row.crew_stats;
+    var v = stats && stats._car;
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) v = stats && stats._garage && stats._garage.val;
+    return { value: typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null,
+      updated: String(row && row.updated_at || '') };
+  }
+  var garageRefreshKey = '', garageRefreshInstalled = false;
+  function garageValueKey(who, valuation) {
+    return who ? JSON.stringify([who, valuation.value, valuation.updated]) : 'mine:' + ck4Today();
+  }
+  function garageRefreshIfChanged() {
+    if (document.visibilityState === 'hidden') return;
+    var modal = document.getElementById('garageModal');
+    if (!modal || modal.getAttribute('aria-hidden') !== 'false') return;
+    var who = garageView && garageView !== lbName() ? garageView : '';
+    if (garageValueKey(who, who ? garagePublishedValue(who) : null) !== garageRefreshKey) paintGarage();
+  }
   function paintGarage(nm) {
     var host = document.querySelector('[data-garage-room]');
     if (!host) return;
     if (nm != null) garageView = String(nm || '');
     var who = garageView && garageView !== lbName() ? garageView : '';
+    var valuation = who ? garagePublishedValue(who) : { value: motorsValue(), updated: ck4Today() };
+    garageRefreshKey = garageValueKey(who, valuation);
+    if (!garageRefreshInstalled) {
+      garageRefreshInstalled = true;
+      setInterval(garageRefreshIfChanged, 30000);
+      document.addEventListener('visibilitychange', garageRefreshIfChanged);
+    }
     var list = garageCarsOf(who || '');
     var n = list.length;
     garageIdx = n ? (((Math.round(garageIdx) % n) + n) % n) : 0;
@@ -1090,7 +1116,8 @@
       + '</div>' : '';
     var body = !n ? emptyHTML : (garageMode === 'show' ? showHTML() : gridHTML);
 
-    var val = who ? list.reduce(function (s, x) { var c = carInfo(x.id); return s + (c ? c.price * 0.78 : 0); }, 0) : motorsValue();
+    var val = valuation.value;
+    var publishedDay = /^\d{4}-\d{2}-\d{2}/.test(valuation.updated) ? valuation.updated.slice(0, 10) : '';
     /* 🏗️ 시설 — 본인이면 구매 카드 3종 · 게스트면 장착된 시설 배지 */
     var facs = garageFacilitiesOf(who);
     var facBox = '';
@@ -1116,9 +1143,9 @@
       + tabs
       + '<div class="m5-garage" style="background-image:url(\'' + CK5_IMG.cars + 'garage-bg.webp\')">'
       + body + '</div>'
-      + '<div class="m5-sec">📊 차고 가치 <b style="color:#FFD98A">' + hqUSD(Math.round(val)) + '</b><em>'
-      + (who ? '잔존가 78% 기준 · 총순자산 자산가치에 반영'
-             : '보험·옵션·보유일 감가 반영 · 총순자산 차량 자산 = 매각 회수금') + '</em></div>'
+      + '<div class="m5-sec">📊 차고 매각가 <b style="color:#FFD98A">' + (val === null ? '미공개' : hqUSD(val)) + '</b><em>'
+      + (who ? (val === null ? '공개된 매각가가 없습니다' : '최근 공개 매각가' + (publishedDay ? ' · ' + publishedDay : ''))
+             : '오늘 기준 · 보험·옵션·보유일 감가 반영') + '</em></div>'
       + (who ? '' : ck5OwnStripHTML(['ceo', 'mall'], '🛍️ 보유 아이템'))
       + (n ? '<div class="m5-strip">' + list.map(function (x) { var c = carInfo(x.id); return c ? '<span>🏎️ ' + esc(c.nm) + '</span>' : ''; }).join('') + '</div>' : '')
       + '<div class="m5-opts" style="margin-top:8px">'
