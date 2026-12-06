@@ -49,7 +49,7 @@ export async function handleBlindRoundControl(req:Request,d:Deps){
    if(!uuid.test(out.candidate_id??'')||!rev.test(out.revision??''))return reply(503,{status:'unavailable'});
    const expires=Math.floor(d.now()/1000)+180;
    const sig=hex(await crypto.subtle.sign('HMAC',hmac,proofMessage(hash,x.character_id,out.candidate_id,out.revision,expires)));
-   return reply(200,{status:'ready',candidate_id:out.candidate_id,revision:out.revision,confirmation:expires+'.'+sig,market_count:10,wait_seconds:60,duration_seconds:600});
+   return reply(200,{status:'ready',candidate_id:out.candidate_id,revision:out.revision,confirmation:expires+'.'+sig,market_count:10,wait_seconds:60,duration_seconds:[600,1200].includes(out.duration_seconds)?out.duration_seconds:600});
   }
   if(['active','launched','already_launched'].includes(out.status))return reply(200,{status:out.status,
    ...(typeof out.season_id==='string'?{season_id:out.season_id}:{}),starts_at:out.starts_at,ends_at:out.ends_at});

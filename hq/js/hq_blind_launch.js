@@ -36,7 +36,7 @@
    if(r.status==='ready'){
     draft=explain?{candidate_id:r.candidate_id,revision:r.revision,confirmation:r.confirmation}:null;
     panel.hidden=!draft;
-    note.textContent=draft?'확인하면 1분 뒤 A–J 10종목의 블라인드 회차가 모두에게 10분간 열립니다. 이름과 날짜는 종료 전까지 숨기며, 주문은 게임머니(G)만 사용합니다.':'실행할 회차 데이터가 준비됐습니다.';
+    note.textContent=draft?'확인하면 1분 뒤 A–J 10종목이 '+([600,1200].includes(r.duration_seconds)?r.duration_seconds/60:20)+'분간 열립니다. 종목명과 날짜는 종료 전까지 숨기며, 주문은 게임머니(G)만 사용합니다.':'실행할 회차 데이터가 준비됐습니다.';
     return;
    }
    draft=null;panel.hidden=true;
