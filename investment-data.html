@@ -97,8 +97,13 @@ html[data-theme=light] #pilotCrew{background:#e7f4ff}
 html[data-theme=light] #pilotCapital{background:#e7f4ff}
 #pilotResult article{padding:7px 9px;margin:6px 0;border:1px solid #456c87;border-radius:8px}
 #pilotResult p{margin:4px 0}
-.pilot-fx{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:8px;margin:9px 0;border:1px solid #456c87;border-radius:8px}
-.pilot-fx p{margin:3px 0}
+.pilot-fx{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:6px;margin:9px 0 5px}
+.pilot-fx .ib-fx-card{width:100%;margin:0}
+#pilotFxRefresh{margin:0 0 7px}
+#ckq-invest-board .ib-qqq-card p{font-size:10px;overflow-wrap:anywhere;margin:4px 0 0}
+#ckq-invest-board .ib-qqq-card [data-qqq-note]{color:var(--board-muted)}
+.ib-fx-label .ib-qqq-tag{margin:0;font-size:9px}
+@media(max-width:359px){.pilot-fx .ib-fx-card{padding:7px 6px}.pilot-fx .ib-fx-label{font-size:11px}.pilot-fx .ib-fx-top{flex-wrap:wrap;gap:2px}.pilot-fx .ib-fx-rate{font-size:14px}}
 .pilot-dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:8px}
 .pilot-dates label{min-width:0}.pilot-dates input{display:block;min-width:0;width:100%;box-sizing:border-box;padding:8px;margin:4px 0;border:1px solid #5784a4;border-radius:8px;background:#142a3e;color:inherit;font:inherit;font-size:16px}
 html[data-theme=light] .pilot-dates input{background:#e7f4ff}
@@ -128,7 +133,7 @@ main>nav a{font-size:.8rem;min-height:38px;border-color:var(--board-edge);color:
 .ib-filters{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0}
 .ib-filters label{font-size:.7rem;color:var(--board-muted)}
 #ckq-invest-board .ib-filters select{color:var(--board-text);background:var(--board-surface);border-color:var(--board-edge);border-radius:8px;padding:0 4px}
-#ckq-invest-board [data-ib-status],#ckq-invest-board [data-ib-fx]{font-size:.75rem;color:var(--board-muted);margin:5px 0;overflow-wrap:anywhere}
+#ckq-invest-board [data-ib-status]{font-size:.75rem;color:var(--board-muted);margin:5px 0;overflow-wrap:anywhere}
 #ckq-invest-board [data-ib-status]{color:var(--board-text)}
 .ib-perf{background:var(--board-surface);border-color:var(--board-edge);border-radius:13px;padding:0 9px 8px;margin:10px 0 13px}
 .ib-perf caption{padding:7px 0 6px;font-size:1rem}
@@ -157,6 +162,44 @@ main>nav a{font-size:.8rem;min-height:38px;border-color:var(--board-edge);color:
 #dot-equipped-strategy,.ib-guide,#ibResearch{background:var(--board-surface);border-color:var(--board-edge)}
 @media(max-width:370px){body>main{width:calc(100% - 16px)}.ib-perf{padding:0 5px 6px}.ib-perf th,.ib-perf td{padding-inline:2px}.ib-filters select{font-size:14px}}
 #ckq-invest-board .ib-krw-total{display:block;white-space:nowrap;font-size:.92em}
+</style>
+<script>
+function renderFxCard(card,fx,emptyLabel){
+  const rate=card.querySelector('[data-fx-rate]'), change=card.querySelector('[data-fx-change]'), meta=card.querySelector('[data-fx-meta]');
+  const display=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:0});
+  const exact=new Intl.NumberFormat('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  rate.textContent=fx?display.format(fx.rate)+'원':'—';
+  if(fx)rate.title='1 USD = '+exact.format(fx.rate)+'원';else rate.removeAttribute('title');
+  meta.textContent=fx?fx.date+' · 검색기 기준':emptyLabel;
+  if(!fx||!Number.isFinite(fx.previous)||fx.previous<=0){change.hidden=true;change.textContent='';return;}
+  const delta=fx.rate-fx.previous,pct=delta/fx.previous;
+  const arrow=delta>0?'▲':delta<0?'▼':'–';
+  change.dataset.move=delta>0?'up':delta<0?'down':'flat';
+  change.title='직전 기준일 대비';
+  const amount=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:1});
+  const percent=new Intl.NumberFormat('ko-KR',{style:'percent',minimumFractionDigits:1,maximumFractionDigits:1,signDisplay:'exceptZero'});
+  change.textContent=arrow+' '+amount.format(Math.abs(delta))+'원 ('+percent.format(pct)+')';
+  change.hidden=false;
+}
+</script>
+<style id="ckq-board-fx-style">
+#ckq-invest-board .ib-fx-card{box-sizing:border-box;min-width:0;width:min(100%,22rem);margin:8px 0;color:var(--board-text);border:1px solid #3b5669;border-radius:12px;padding:9px 11px;background:linear-gradient(143deg,#112b3d 0%,#0c1927 45%,#080f1a 100%);box-shadow:inset 0 1px 0 #b7e4ff16}
+#ckq-invest-board .pilot-fx .ib-fx-card{margin:0}
+.ib-fx-top,.ib-fx-bottom{display:flex;justify-content:space-between;align-items:center;gap:5px 8px}
+.ib-fx-top{min-height:21px}
+.ib-fx-bottom{flex-wrap:wrap;margin-top:4px}
+.ib-fx-label{font-size:13px;font-weight:650;white-space:nowrap;letter-spacing:.025em}
+.ib-fx-label span{color:#83adc5;font-size:11px;margin-right:2px}
+.ib-fx-rate{font:750 17px/1.25 ui-monospace,SFMono-Regular,monospace;white-space:nowrap;letter-spacing:-.035em}
+.ib-fx-change{padding:2px 6px;border-radius:6px;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;color:#bfcede;background:#263344}
+.ib-fx-change[data-move="down"]{background:#12362f;color:#72ebc5}
+.ib-fx-change[data-move="up"]{background:#3d2232;color:#ffa5b8}
+.ib-fx-bottom small{margin-left:auto;color:var(--board-muted);font-size:10px;text-align:right;overflow-wrap:anywhere}
+html[data-theme="light"] #ckq-invest-board .ib-fx-card{border-color:#c9d1c2;background:linear-gradient(150deg,#f1f5e9,#fffdfa 70%);box-shadow:inset 0 1px 0 #ffffff;color:#202923}
+html[data-theme="light"] .ib-fx-label span{color:#496a58}
+html[data-theme="light"] .ib-fx-change{background:#e7ebe3;color:#455849}
+html[data-theme="light"] .ib-fx-change[data-move="down"]{background:#e2f0e8;color:#126040}
+html[data-theme="light"] .ib-fx-change[data-move="up"]{background:#f7e8e3;color:#9d372e}
 </style>
 <style id="ckq-board-dark">:root{--board-canvas:#071424;--board-surface:#102138;--board-raised:#152e48;--board-edge:#395675;--board-edge-soft:#2b425d;--board-text:#f2f7ff;--board-muted:#b0c7de;--board-accent:#ffd284;--board-soft:#223a51;--board-up:#68dfc0;--board-down:#ff9ba9}
 body{background:radial-gradient(ellipse at top right,#203a5c 0%,#0c1c30 40%,#071424 74%)}
@@ -224,6 +267,37 @@ button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible{
 #ckq-invest-board .ib-perf th,#ckq-invest-board .ib-perf td{padding:6px 3px!important;white-space:normal}
 #ckq-invest-board .ib-side-chip{background:#e8efe8;color:#244b39;border-color:#c1cfbf}
 #ckq-invest-board .ib-side-chip[data-side=sell]{background:#f2e7e2;color:#84372e;border-color:#e0cbc3}
+</style>
+<style id="ckq-board-premium-buttons">
+#ckq-invest-board button{
+  --btn-metal:linear-gradient(135deg,#6791aa,#b4c0ce65 44%,#4b93ad 75%,#4b6f88);
+  --btn-glass:radial-gradient(125% 165% at 15% 0%,#3b88ae44,transparent 60%),linear-gradient(180deg,#192f48,#0b1726);
+  --btn-ink:#e8f3fe;
+  border:1px solid transparent!important;border-radius:9px!important;
+  background:var(--btn-glass) padding-box,var(--btn-metal) border-box!important;
+  color:var(--btn-ink)!important;box-shadow:inset 0 1px 0 #ffffff20,0 5px 12px -8px #000b;
+  transition:box-shadow .18s,filter .18s;
+}
+#ckq-invest-board button:is([data-ib-strategy-open],#pilotRun,[aria-expanded=true],[aria-pressed=true]){
+  --btn-metal:linear-gradient(140deg,#eacb72,#eee4bd70 43%,#72bfdb 75%,#d1ac62);
+  --btn-ink:#ffdfa1;
+}
+html[data-theme=light] #ckq-invest-board button{
+  --btn-metal:linear-gradient(135deg,#829c88,#d5ddce 45%,#699491 75%,#9aa990);
+  --btn-glass:radial-gradient(125% 165% at 15% 0%,#a0cdbd44,transparent 62%),linear-gradient(180deg,#fffdf4,#eef2e6);
+  --btn-ink:#254739;box-shadow:inset 0 1px 0 #fff,0 5px 12px -8px #24483777;
+}
+html[data-theme=light] #ckq-invest-board button:is([data-ib-strategy-open],#pilotRun,[aria-expanded=true],[aria-pressed=true]){
+  --btn-metal:linear-gradient(140deg,#a6864a,#a2ac93 49%,#557e78 75%,#ac854d);
+  --btn-glass:radial-gradient(120% 150% at 10% 0%,#dfbd6d38,transparent 65%),linear-gradient(180deg,#fffaf0,#f3e8cd);
+  --btn-ink:#694913;
+}
+@media(hover:hover){#ckq-invest-board button:not(:disabled):hover{filter:brightness(1.12)}}
+#ckq-invest-board button:not(:disabled):active{filter:brightness(.92)}
+#ckq-invest-board button:focus-visible{outline:2px solid var(--board-accent);outline-offset:2px}
+#ckq-invest-board button:disabled{opacity:.55;cursor:not-allowed}
+#ckq-invest-board .ib-actions button{min-height:44px}
+@media(prefers-reduced-motion:reduce){#ckq-invest-board button{transition:none}}
 </style>
 <script>
 (function () {
@@ -317,9 +391,17 @@ button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible{
     <select id="pilotCrew" aria-describedby="pilotCrewRule"></select>
     <p id="pilotCrewRule" role="status"></p>
     <div class="pilot-fx">
-      <div><strong>오늘 확인한 원·달러 기준환율</strong><p id="pilotFxValue" role="status">기준환율을 불러오는 중…</p></div>
-      <button type="button" id="pilotFxRefresh">환율 새로고침</button>
+      <div id="pilotFxValue" class="ib-fx-card" role="status" aria-label="원·달러 기준환율">
+    <div class="ib-fx-top"><span class="ib-fx-label"><span aria-hidden="true">₩</span> 원/달러</span><strong class="ib-fx-rate" data-fx-rate>—</strong></div>
+    <div class="ib-fx-bottom"><span class="ib-fx-change" data-fx-change hidden></span><small data-fx-meta>검색기 기준환율 확인 중…</small></div>
+  </div>
+      <div id="pilotQqq" class="ib-fx-card ib-qqq-card" role="status" aria-label="QQQ 전 기간 보유 참고">
+        <div class="ib-fx-top"><span class="ib-fx-label">QQQ 보유 <span class="ib-qqq-tag">참고</span></span><strong class="ib-fx-rate" data-qqq-return>—</strong></div>
+        <div class="ib-fx-bottom"><small data-qqq-dates>모의검증 실행 후 표시</small></div>
+        <p data-qqq-value hidden></p><p data-qqq-note hidden></p>
+      </div>
     </div>
+    <button type="button" id="pilotFxRefresh">환율 새로고침</button>
     <label for="pilotCapital">모의 투자금액 (원)</label>
     <input id="pilotCapital" type="text" inputmode="numeric" maxlength="19" value="10,000,000" aria-describedby="pilotCapitalHint">
     <p id="pilotCapitalHint">위에 표시된 검색기의 최신 기준환율로 모의 달러로 바꿉니다. 실제 환전은 하지 않아요.</p>
@@ -346,7 +428,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible{
       <option value="benchmark">비교 기준</option><option value="short_rebound">급락 반등 전담</option><option value="short_breakout">단기 박스 돌파 전담</option><option value="short_engulfing">캔들 반전 전담</option><option value="short_pullback">상승 추세 눌림목 전담</option><option value="legend_turtle">터틀 추세추종가</option><option value="legend_vcp">VCP 압축 돌파가</option><option value="unknown">확인되지 않음</option>
     </select></label>
   </div>
-  <p data-ib-fx class="ib-perf-note" aria-live="polite">원화 환산 기준을 확인하는 중…</p>
+  <div data-ib-fx class="ib-fx-card" role="status" aria-label="원·달러 기준환율">
+    <div class="ib-fx-top"><span class="ib-fx-label"><span aria-hidden="true">₩</span> 원/달러</span><strong class="ib-fx-rate" data-fx-rate>—</strong></div>
+    <div class="ib-fx-bottom"><span class="ib-fx-change" data-fx-change hidden></span><small data-fx-meta>검색기 기준환율 확인 중…</small></div>
+  </div>
   <p data-ib-status role="status">확인된 체결을 불러오는 중…</p><div data-ib-performance class="ib-perf" hidden></div><h3 class="ib-section-title">전략별 체결 내역</h3><div data-ib-list role="region" aria-label="전략별 가상투자 체결"></div>
   <button type="button" data-ib-more hidden>더 보기</button>
   <section id="dot-equipped-strategy" aria-labelledby="dot-equip-title">
@@ -383,8 +468,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible{
   let nextOffset=0,hasMore=false,legacy=false,performanceSort='pnl';
   function node(tag,value){const x=document.createElement(tag);x.textContent=value;return x;}
   let boardFx=null;
-  const fxHint=board.querySelector('[data-ib-fx]'), money0=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:0,signDisplay:'exceptZero'}),
-    fxFmt=new Intl.NumberFormat('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const fxHint=board.querySelector('[data-ib-fx]'), money0=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:0,signDisplay:'exceptZero'});
   function pnlLabel(value,currency){
     const money=currency==='USD'||currency==='KRW'?money0:new Intl.NumberFormat('ko-KR',{maximumFractionDigits:8,signDisplay:'exceptZero'});
     const krw=currency==='USD'&&boardFx?value*boardFx.rate:NaN;
@@ -393,8 +477,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible{
   board.addEventListener('ckq-board-fx',event=>{
     const fx=event.detail;
     boardFx=fx&&Number.isFinite(fx.rate)&&fx.rate>0&&/^20\d{2}-\d{2}-\d{2}$/.test(fx.date)?fx:null;
-    fxHint.textContent=boardFx?'원화는 검색기 기준환율로 환산한 참고값 · '+boardFx.date+' · 1 USD = '+fxFmt.format(boardFx.rate)+'원':
-      '검색기 기준환율을 확인하지 못해 달러만 표시합니다.';
+    renderFxCard(fxHint,boardFx,'기준환율 없음 · 달러만 표시');
     renderFills();
   });
   function holdingDays(entry,exit){
@@ -1059,6 +1142,17 @@ function runPaper(rows,from,to,signals,initial){
   const equity=cash+units*rows[to-1].c;
   return {net:equity/initial-1,drawdown,trades,profitUsd:equity-initial, realizedUsdByYear:[...realized.values()]};
 }
+function runQqqHold(rows,start,end,initial){
+  if(!(initial>0)||!rows.length)return null;
+  const period=rows.filter(r=>(!start||r.day>=start)&&(!end||r.day<=end));
+  if(!period.length)return null;
+  const first=period[0], last=period.at(-1), units=initial/(first.o*1.0005*1.0003);
+  if(!Number.isFinite(units)||!(units>0))return null;
+  let peak=initial, drawdown=0;
+  for(const row of period){const equity=units*row.c;peak=Math.max(peak,equity);drawdown=Math.max(drawdown,1-equity/peak);}
+  const equity=units*last.c;
+  return {first:first.day,last:last.day,equity,profitUsd:equity-initial,net:equity/initial-1,drawdown};
+}
 function runComparison(rows,start,end,initial,key='analyst'){
   if(!(initial>0)||!Object.hasOwn(crewStrategies,key)||!crewStrategies[key].warm)return null;
   const first=rows.findIndex(r=>!start||r.day>=start);
@@ -1077,14 +1171,19 @@ function scannerFx(m,today){
     const date=dates[series.off+i],rate=series.c[i];
     if(!Number.isFinite(rate)||rate<=0||!/^20\d{2}-\d{2}-\d{2}$/.test(date)||date>today||(series.lastReal&&date>series.lastReal))continue;
     if(Date.parse(today)-Date.parse(date)>7*86400000)return null;
-    return {date,rate};
+    let previous=null;
+    for(let j=i-1;j>=0;j--){
+      const priorDate=dates[series.off+j],priorRate=series.c[j];
+      if(/^20\d{2}-\d{2}-\d{2}$/.test(priorDate)&&priorDate<date&&Number.isFinite(priorRate)&&priorRate>0){previous=priorRate;break;}
+    }
+    return {date,rate,previous};
   }
   return null;
 }
 function estimateStockTax(realizedUsdByYear,rate){
   return Math.round(realizedUsdByYear.reduce((sum,pnl)=>sum+Math.max(0,pnl*rate-2500000)*.22,0));
 }
-if(typeof module==='object'&&module.exports)module.exports={parse,tickerOf,candlesOf,select,runPaper,runComparison,scannerFx,estimateStockTax,crewStrategies,buildSignals};
+if(typeof module==='object'&&module.exports)module.exports={parse,tickerOf,candlesOf,select,runPaper,runComparison,runQqqHold,scannerFx,estimateStockTax,crewStrategies,buildSignals};
 if(!root.document)return;
 const d=root.document, by=id=>d.getElementById(id), panel=by('scChartPanel'), draft=by('scDraft');
 const status=by('scChartStatus'), plot=by('scChartPlot'), legend=by('scChartLegend'), title=by('scChartTitle');
@@ -1200,12 +1299,23 @@ pilotBtn.addEventListener('click',()=>{
   if(!pilot.hidden){amount.focus();showFx();}
 });
 for(const field of [amount,start,end]){
-  field.addEventListener('input',()=>{output.replaceChildren();note.textContent='';});
+  field.addEventListener('input',()=>{output.replaceChildren();note.textContent='';paintQqq(null);});
   field.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();runBtn.click();}});
 }
 const numFmt=new Intl.NumberFormat('ko-KR'), usableFx=new Intl.NumberFormat('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2}),
   usdFmt=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:0,maximumFractionDigits:0}), pct=value=>(100*value).toFixed(2)+'%';
-const fxValue=by('pilotFxValue'), fxRefresh=by('pilotFxRefresh');
+const fxValue=by('pilotFxValue'), fxRefresh=by('pilotFxRefresh'), qqqCard=by('pilotQqq');
+function paintQqq(v,rate,empty='모의검증 실행 후 표시'){
+  const ret=qqqCard.querySelector('[data-qqq-return]'), dates=qqqCard.querySelector('[data-qqq-dates]'),
+    value=qqqCard.querySelector('[data-qqq-value]'), note=qqqCard.querySelector('[data-qqq-note]');
+  const signed=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:0,signDisplay:'exceptZero'});
+  ret.textContent=v?new Intl.NumberFormat('ko-KR',{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:'exceptZero'}).format(v.net):'—';
+  ret.dataset.sign=v?(v.net>0?'positive':v.net<0?'negative':'flat'):'flat';
+  dates.textContent=v?v.first+' ~ '+v.last:empty;
+  value.hidden=note.hidden=!v;
+  value.textContent=v?'평가금 '+numFmt.format(Math.round(v.equity*rate))+'원 · 손익 '+signed.format(Math.round(v.profitUsd*rate))+'원':'';
+  note.textContent=v?'최대낙폭 '+pct(v.drawdown)+' · 미매도 · 세금·별도 배당금 제외':'';
+}
 let fxFlight=null, fxRecent=null;
 function koreaDay(){
   const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
@@ -1214,16 +1324,12 @@ function koreaDay(){
 }
 function paintFx(v){
   by('ckq-invest-board').dispatchEvent(new CustomEvent('ckq-board-fx',{detail:v}));
-  if(!v){fxValue.textContent='기준환율을 확인하지 못했어요. 새로고침해 주세요.';return;}
-  const day=v.date===koreaDay()?'오늘 기준':'최근 기준';
-  fxValue.textContent='1 USD = '+usableFx.format(v.rate)+'원 · '+day+' '+v.date+' · ';
-  const link=d.createElement('a');link.href='./';link.target='_blank';link.rel='noopener noreferrer';link.textContent='차트 검색기';
-  fxValue.append(link);
+  renderFxCard(fxValue,v,'기준환율 없음 · 새로고침');
 }
 function getFx(force=false){
   if(fxFlight)return fxFlight;
   if(!force&&fxRecent&&fxRecent.day===koreaDay()&&Date.now()-fxRecent.at<300000)return Promise.resolve(fxRecent.data);
-  fxRefresh.disabled=true;fxValue.textContent='기준환율을 불러오는 중…';
+  fxRefresh.disabled=true;renderFxCard(fxValue,null,'기준환율 확인 중…');
   fxFlight=(async()=>{
     try{
       const m=await source(force);
@@ -1239,7 +1345,7 @@ function showFx(force=false){getFx(force).then(paintFx).catch(()=>{});}
 fxRefresh.addEventListener('click',()=>showFx(true));
 showFx();
 runBtn.addEventListener('click',async()=>{
-  output.replaceChildren();note.textContent='';
+  output.replaceChildren();note.textContent='';paintQqq(null);
   const crewKey=crewSelect.value, team=crewStrategies[crewKey];
   if(!team||team.missing){paintCrew();return;}
   const text=amount.value.trim();
@@ -1270,6 +1376,12 @@ runBtn.addEventListener('click',async()=>{
     if(!(capitalUsd>0)){note.textContent='이 환율에서 0.01달러 이상이 되도록 금액을 올려 주세요.';return;}
     const r=runComparison(rows,since,until,capitalUsd,crewKey);
     if(!r){note.textContent='전략에 필요한 지표 준비 뒤 비교·검증 일봉이 부족해요. 기간을 늘려 주세요.';return;}
+    const qqqRows=candlesOf(m,'QQQ'), qqqFrom=since||r.first, qqqUntil=until||r.last;
+    // Permit market holidays at the edges, but never silently present an early or incomplete data range.
+    const withinEdge=(a,b)=>Math.abs(Date.parse(a)-Date.parse(b))<=7*86400000;
+    const qqq=runQqqHold(qqqRows,qqqFrom,qqqUntil,capitalUsd);
+    const complete=qqq&&withinEdge(qqqFrom,qqq.first)&&withinEdge(qqqUntil,qqq.last)?qqq:null;
+    paintQqq(complete,rate.rate,'해당 기간 QQQ 일봉 부족');
     note.textContent=ticker+' · 사용 일봉 '+r.first+'~'+r.last+' · 최종 검증 '+r.holdout+'~'+r.last;
     const labels=['기본 20일선(비교 기준)',team.name+' · '+team.title];
     const p=value=>{const e=d.createElement('p');e.textContent=value;return e;};
@@ -1302,6 +1414,7 @@ runBtn.addEventListener('click',async()=>{
     const why=revised.trades<4?'검증 구간의 체결이 적어요.':positive?profitLabel+'은 높고 최대낙폭은 낮았어요.':profitLabel+' 개선과 최대낙폭 감소가 함께 확인되지 않았어요.';
     output.append(p((positive?'추가 검증 후보':'보류')+' · '+why),
       p('앞 구간 '+r.start+'~'+r.developEnd+'은 검증 성적에서 제외합니다. 다음 일봉 시가 체결 · 매수·매도 각각 수수료 0.03%와 슬리피지 0.05% · 마지막 종가 평가.'),
+      p('QQQ는 입력한 전체 기간의 참고값입니다. 첫 거래일 시가에 한 번 사고 마지막 종가로 평가하며, 전략의 최종 검증 구간 성적과는 기간이 다릅니다.'),
       p('검색기의 최신 기준환율을 시작·요약에 동일하게 사용합니다. 실시간 환율, 과거 환차손익과 환전비는 반영하지 않아요. 예시 규칙의 모의 결과이며 자동 전략 채택은 하지 않습니다.'));
   }catch(e){note.textContent='시세를 불러오지 못했어요. 잠시 후 다시 눌러 주세요.';}
   finally{for(const field of [amount,start,end,runBtn,crewSelect])field.disabled=false;paintCrew();}
