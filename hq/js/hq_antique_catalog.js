@@ -60,7 +60,7 @@
     if(pending)parent.append(button('같은 입찰 요청 다시 보내기',()=>sendBid()));
     if(listPending)parent.append(button('같은 출품 요청 다시 보내기',()=>sendListing()));
   }
-  function itemName(key){return key==='founder-pocketwatch'?'창립자의 황금 회중시계':'일반 골동품';}
+  function itemName(key){var names={'founder-pocketwatch':'창립자의 황금 회중시계','old-postcard':'초대 사옥 기념엽서','brass-compass':'황동 나침반','silver-inkwell':'은제 잉크병'};return Object.hasOwn(names,key)?names[key]:'일반 골동품';}
   function addInventory(parent,items){
     parent.append(element('h3','내 골동품'));
     if(!items.length){parent.append(element('p','아직 경매에 올릴 골동품이 없습니다.'));return;}
