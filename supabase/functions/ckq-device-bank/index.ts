@@ -31,7 +31,8 @@ export async function handleGuestBank(req:Request,d:Deps){
   if(out?.ok===false&&out.status==='invalid_session')return reply(403,out);
   if(out?.ok===false&&out.status==='invalid_input')return reply(400,out);
   if(out?.ok===false&&out.status==='balance_limit'&&out.character_id==null)return reply(409,out);
-  if(!['ok','insufficient_game_money','insufficient_deposit','request_conflict','balance_limit'].includes(out?.status)||out?.wallet_scope!==scope||out?.character_id!==p.character_id||out.ok!==(out.status==='ok')||typeof out.applied!=='boolean'||!Number.isSafeInteger(out.game_cents)||out.game_cents<0||!Number.isSafeInteger(out.deposited_cents)||out.deposited_cents<0)return reply(503,{ok:false,status:'unavailable'});
+  if(!['ok','insufficient_game_money','insufficient_deposit','request_conflict','balance_limit','deposit_limit'].includes(out?.status)||out?.wallet_scope!==scope||out?.character_id!==p.character_id||out.ok!==(out.status==='ok')||typeof out.applied!=='boolean'||!Number.isSafeInteger(out.game_cents)||out.game_cents<0||!Number.isSafeInteger(out.deposited_cents)||out.deposited_cents<0)return reply(503,{ok:false,status:'unavailable'});
+  if(out.accepted_cents!=null&&(!Number.isSafeInteger(out.accepted_cents)||out.accepted_cents<=0||out.accepted_cents>(p.amount_cents??0)))return reply(503,{ok:false,status:'unavailable'});
   return reply(200,out);
  }catch{return reply(503,{ok:false,status:'unavailable'});}
 }

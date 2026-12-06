@@ -37,7 +37,7 @@
    const result=await response.json();
    if(scope()?.character_id!==owner.character_id||scope()?.wallet_scope!==owner.wallet_scope)throw Error('scope');
    if(result.ok===true&&result.character_id===owner.character_id&&result.wallet_scope===owner.wallet_scope&&Number.isSafeInteger(result.game_cents)&&result.game_cents>=0&&Number.isSafeInteger(result.deposited_cents)&&result.deposited_cents>=0)return result;
-   if(['insufficient_game_money','insufficient_deposit','request_conflict','invalid_session','balance_limit'].includes(result.status??result.error))return {...result,error:result.status??result.error};
+   if(['insufficient_game_money','insufficient_deposit','request_conflict','invalid_session','balance_limit','deposit_limit'].includes(result.status??result.error))return {...result,error:result.status??result.error};
    throw Error('network');
  }
  function draw(r){
@@ -60,7 +60,7 @@
    controls();
    try{
      const r=await rpc(owner,{action:'status'});
-     if(since===seq&&!busy&&r.ok===true)draw(r);
+     if(since===seq&&!busy&&r.ok===true){draw(r);if(!pending&&r.interest_gross_cents>0)say('세후 이자 '+fmt(r.interest_gross_cents-r.interest_tax_cents)+'가 예금에 반영됐습니다.');}
    }catch(_){if(since===seq&&!busy&&!active)info.textContent='잔액을 확인하지 못했습니다. 은행을 다시 열어 주세요.';}
    finally{controls();}
  }
@@ -80,10 +80,11 @@
      const r=await rpc(owner,payload);
      if(r.ok===true){
        draw(r);clearPending();amount.value='';
-       say(fmt(payload.amount_cents)+(payload.action==='deposit'?' 입금 완료':' 출금 완료'));
+       var accepted=r.accepted_cents??payload.amount_cents;
+       say(fmt(accepted)+(payload.action==='deposit'?' 입금 완료':' 출금 완료')+(accepted<payload.amount_cents?' · 예금 한도까지만 입금':''));
      }else{
        clearPending();
-       say(({insufficient_game_money:'사용 가능한 게임머니가 부족합니다.',insufficient_deposit:'예금 잔액이 부족합니다.',invalid_session:'G 지갑을 다시 연결해 주세요.',request_conflict:'이 요청을 처리할 수 없습니다.',balance_limit:'보관할 수 있는 금액 한도를 초과했습니다.'})[r.error]);
+       say(({insufficient_game_money:'사용 가능한 게임머니가 부족합니다.',insufficient_deposit:'예금 잔액이 부족합니다.',invalid_session:'G 지갑을 다시 연결해 주세요.',request_conflict:'이 요청을 처리할 수 없습니다.',balance_limit:'보관할 수 있는 금액 한도를 초과했습니다.',deposit_limit:'보통예금 입금 한도 50,000 G에 도달했습니다.'})[r.error]);
      }
    }catch(_){say('처리 결과를 확인하지 못했습니다. 아래 버튼으로 같은 요청을 확인해 주세요.');}
    finally{busy=false;controls();}
