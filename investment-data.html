@@ -71,6 +71,8 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
 #scChartLegend b{width:16px;height:3px;display:inline-block}
 #ibPilot{margin:12px 0;padding:12px;border:1px solid #456c87;border-radius:10px;background:rgba(15,72,109,.12);overflow-wrap:anywhere}
 #ibPilot h3{margin:0}#ibPilot label{display:block;font-weight:700}
+#pilotCrew{display:block;width:100%;min-height:44px;font:inherit;color:inherit;background:#142a3e;border:1px solid #5784a4;border-radius:8px;padding:5px;margin:4px 0;box-sizing:border-box}
+html[data-theme=light] #pilotCrew{background:#e7f4ff}
 #pilotCapital{display:block;box-sizing:border-box;width:min(100%,18rem);padding:8px;margin:4px 0;border:1px solid #5784a4;border-radius:8px;background:#142a3e;color:inherit;font:inherit;font-size:16px}
 html[data-theme=light] #pilotCapital{background:#e7f4ff}
 #pilotResult article{padding:7px 9px;margin:6px 0;border:1px solid #456c87;border-radius:8px}
@@ -156,7 +158,10 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
   </section>
   <section id="ibPilot" aria-labelledby="pilotTitle" hidden>
     <h3 id="pilotTitle">전략기 테스트</h3>
-    <p>검색기 일봉으로 기본 20일선 규칙과 60일선 진입 조건을 추가한 예시를 비교합니다. 상의 중인 종목을 사용하고, 정하지 않았으면 QQQ로 테스트합니다.</p>
+    <p>상점 팀원의 대표 매매 규칙을 기본 20일선 전략과 비교합니다. 상의 중인 종목을 쓰고, 정하지 않았으면 QQQ로 테스트합니다.</p>
+    <label for="pilotCrew">테스트할 AI 팀원 전략</label>
+    <select id="pilotCrew" aria-describedby="pilotCrewRule"></select>
+    <p id="pilotCrewRule" role="status"></p>
     <div class="pilot-fx">
       <div><strong>오늘 확인한 원·달러 기준환율</strong><p id="pilotFxValue" role="status">기준환율을 불러오는 중…</p></div>
       <button type="button" id="pilotFxRefresh">환율 새로고침</button>
@@ -649,7 +654,66 @@ function select(req,market,fallback){
   if(items.length>180)return {error:'한 번에 180개 일봉까지 표시합니다. 더 좁은 구간을 적어 주세요.'};
   return {items,ticker,basis,last};
 }
-function runPaper(rows,from,to,withFilter,initial){
+const crewStrategies=Object.freeze({
+  analyst:{name:'추세 애널리스트',title:'20일·60일선 추세',rule:'종가가 20일선과 60일선 위면 진입하고, 20일선 아래면 청산합니다.',warm:60},
+  value:{name:'실적·밸류 리서처',title:'실적·밸류',missing:'당시 공개된 실적과 밸류 지표의 과거 이력이 필요합니다.'},
+  candle:{name:'캔들 패턴 스캐너',title:'상승 장악형',rule:'전일 음봉 몸통을 오늘 양봉 몸통이 감싸면 진입하고, 20일선 아래면 청산합니다.',warm:20},
+  scout:{name:'스윙 스카우터',title:'RSI(2) 단기 반등',rule:'60일선 위에서 RSI(2)가 10을 상향 돌파하면 진입하고, RSI(2) 70 이상 또는 60일선 아래면 청산합니다.',warm:60},
+  elliott:{name:'엘리어트 파동가',title:'엘리어트 파동',missing:'나중 봉을 보지 않고 파동을 확정하는 규칙을 먼저 검증해야 합니다.'},
+  ichimoku:{name:'일목균형표 마스터',title:'일목 구름대',rule:'당일 이미 보이는 구름대 위이고 전환선이 기준선 위면 진입, 구름대 아래로 내려가거나 전환선이 역전되면 청산합니다.',warm:78},
+  momentum:{name:'모멘텀 트레이더',title:'52주 신고가',rule:'종가가 직전 252개 일봉의 최고가를 넘으면 진입하고, 60일선 아래면 청산합니다.',warm:253},
+  vcp:{name:'VCP·쌍바닥헌터',title:'변동성 수축 돌파 예시',rule:'직전 10개 봉의 고저 폭이 그 전 10개보다 25% 이상 좁고, 종가가 직전 20개 봉의 최고가를 넘으면 진입합니다. 20일선 아래에서 청산합니다.',warm:21},
+  macro:{name:'거시·공포탐욕 매니저',title:'거시·공포탐욕',missing:'당시 발표 시각을 확인할 수 있는 공포탐욕·거시 데이터 이력이 필요합니다.'},
+  factor:{name:'퀀트 팩터 엔지니어',title:'퀀트 팩터',missing:'당시 공개된 밸류·퀄리티와 종목군 이력이 필요합니다.'}
+});
+function span(rows,a,b){
+  if(a<0||b>=rows.length||b<a)return null;
+  let lo=Infinity,hi=-Infinity;
+  for(let i=a;i<=b;i++){lo=Math.min(lo,rows[i].l);hi=Math.max(hi,rows[i].h);}
+  return {lo,hi,mid:(lo+hi)/2};
+}
+function buildSignals(rows,key){
+  const entry=[],exit=[];
+  let g=0,l=0;
+  const mids=(i,n)=>span(rows,i-n+1,i)?.mid;
+  for(let i=0;i<rows.length;i++){
+    const r=rows[i],prev=rows[i-1],m20=r.ma[1],m60=r.ma[2];
+    let rsi=null, priorRsi=null;
+    if(i>0){
+      const val=()=>l===0?(g>0?100:50):100-100/(1+g/l);
+      if(i>2)priorRsi=val();
+      const diff=r.c-prev.c;
+      if(i<=2){g+=Math.max(0,diff)/2;l+=Math.max(0,-diff)/2;}else{g=(g+Math.max(0,diff))/2;l=(l+Math.max(0,-diff))/2;}
+      if(i>=2)rsi=val();
+    }
+    let buy=false,sell=false;
+    if(key==='reference'||key==='analyst'){
+      buy=m20!==null&&r.c>m20&&(key==='reference'||(m60!==null&&r.c>m60));sell=m20!==null&&r.c<m20;
+    }else if(key==='candle'){
+      buy=!!prev&&prev.c<prev.o&&r.c>r.o&&r.o<=prev.c&&r.c>=prev.o;
+      sell=m20!==null&&r.c<m20;
+    }else if(key==='scout'){
+      buy=m60!==null&&r.c>m60&&priorRsi!==null&&priorRsi<=10&&rsi>10;
+      sell=(rsi!==null&&rsi>=70)||(m60!==null&&r.c<m60);
+    }else if(key==='ichimoku'){
+      const idx=i-26, base=mids(i,26),turn=mids(i,9), b=mids(idx,52), lagTurn=mids(idx,9),lagBase=mids(idx,26);
+      if([base,turn,b,lagTurn,lagBase].every(Number.isFinite)){
+        const a=(lagTurn+lagBase)/2;
+        buy=r.c>Math.max(a,b)&&turn>base;sell=r.c<Math.min(a,b)||turn<base;
+      }
+    }else if(key==='momentum'){
+      const prior=span(rows,i-252,i-1);
+      buy=!!prior&&r.c>prior.hi;sell=m60!==null&&r.c<m60;
+    }else if(key==='vcp'){
+      const recent=span(rows,i-10,i-1),earlier=span(rows,i-20,i-11);
+      buy=!!recent&&!!earlier&&(earlier.hi-earlier.lo)>0&&(recent.hi-recent.lo)<=(earlier.hi-earlier.lo)*.75&&r.c>Math.max(recent.hi,earlier.hi);
+      sell=m20!==null&&r.c<m20;
+    }
+    entry.push(buy);exit.push(sell);
+  }
+  return {entry,exit};
+}
+function runPaper(rows,from,to,signals,initial){
   const fee=.0003, slip=.0005;
   let cash=initial,units=0,peak=initial,drawdown=0,pending=null,trades=0, basis=0;
   const realized=new Map();
@@ -666,24 +730,22 @@ function runPaper(rows,from,to,withFilter,initial){
     pending=null;
     const equity=cash+units*row.c;
     peak=Math.max(equity,peak);drawdown=Math.max(drawdown,1-equity/peak);
-    const baseline=row.ma[1], filter=row.ma[2];
-    if(!Number.isFinite(baseline))continue;
-    if(units&&row.c<baseline)pending='sell';
-    if(!units&&row.c>baseline&&(!withFilter||(Number.isFinite(filter)&&row.c>filter)))pending='buy';
+    if(units&&signals.exit[i])pending='sell';
+    if(!units&&signals.entry[i])pending='buy';
   }
   const equity=cash+units*rows[to-1].c;
   return {net:equity/initial-1,drawdown,trades,profitUsd:equity-initial, realizedUsdByYear:[...realized.values()]};
 }
-function runComparison(rows,start,end,initial){
-  if(!(initial>0))return null;
+function runComparison(rows,start,end,initial,key='analyst'){
+  if(!(initial>0)||!Object.hasOwn(crewStrategies,key)||!crewStrategies[key].warm)return null;
   const first=rows.findIndex(r=>!start||r.day>=start);
   if(first<0)return null;
   const limit=rows.findIndex(r=>end&&r.day>end),to=limit<0?rows.length:limit;
-  const warm=rows.findIndex((r,i)=>i>=first&&Number.isFinite(r.ma[2]));
+  const warm=Math.max(first,crewStrategies[key].warm-1);
   const cut=warm+Math.floor((to-warm)*.7);
   if(warm<0||cut-warm<30||to-cut<15)return null;
   return {first:rows[first].day,start:rows[warm].day,developEnd:rows[cut-1].day,holdout:rows[cut].day,last:rows[to-1].day,
-    validation:[runPaper(rows,cut,to,false,initial),runPaper(rows,cut,to,true,initial)]};
+    validation:[runPaper(rows,cut,to,buildSignals(rows,'reference'),initial),runPaper(rows,cut,to,buildSignals(rows,key),initial)]};
 }
 function scannerFx(m,today){
   const series=m?.series?.KRW, dates=series?.cal?m.cals?.[series.cal]?.dates:m?.dates;
@@ -699,7 +761,7 @@ function scannerFx(m,today){
 function estimateStockTax(realizedUsdByYear,rate){
   return Math.round(realizedUsdByYear.reduce((sum,pnl)=>sum+Math.max(0,pnl*rate-2500000)*.22,0));
 }
-if(typeof module==='object'&&module.exports)module.exports={parse,tickerOf,candlesOf,select,runPaper,runComparison,scannerFx,estimateStockTax};
+if(typeof module==='object'&&module.exports)module.exports={parse,tickerOf,candlesOf,select,runPaper,runComparison,scannerFx,estimateStockTax,crewStrategies,buildSignals};
 if(!root.document)return;
 const d=root.document, by=id=>d.getElementById(id), panel=by('scChartPanel'), draft=by('scDraft');
 const status=by('scChartStatus'), plot=by('scChartPlot'), legend=by('scChartLegend'), title=by('scChartTitle');
@@ -799,6 +861,17 @@ root.addEventListener('ckq:strategy-public-chat',e=>{
 });
 by('scChartClose').addEventListener('click',()=>{dismissed=current;current='';seq++;lastResult=null;panel.hidden=true;});
 const pilot=by('ibPilot'),pilotBtn=by('pilotOpen'),runBtn=by('pilotRun'),amount=by('pilotCapital'),start=by('pilotStart'),end=by('pilotEnd'),note=by('pilotStatus'),output=by('pilotResult');
+const crewSelect=by('pilotCrew'),crewRule=by('pilotCrewRule');
+for(const [key,rule] of Object.entries(crewStrategies)){
+  const option=d.createElement('option');option.value=key;option.textContent=rule.name+(rule.missing?' · 검증 준비 중':'');crewSelect.append(option);
+}
+function paintCrew(){
+  const rule=crewStrategies[crewSelect.value];
+  runBtn.disabled=!rule||!!rule.missing;
+  crewRule.textContent=rule?.missing?'검증 보류: '+rule.missing:'대표 규칙: '+(rule?.rule||'');
+}
+crewSelect.addEventListener('change',()=>{output.replaceChildren();note.textContent='';paintCrew();});
+paintCrew();
 pilotBtn.addEventListener('click',()=>{
   pilot.hidden=!pilot.hidden;pilotBtn.setAttribute('aria-expanded',String(!pilot.hidden));
   if(!pilot.hidden){amount.focus();showFx();}
@@ -842,6 +915,8 @@ function showFx(force=false){getFx(force).then(paintFx).catch(()=>{});}
 fxRefresh.addEventListener('click',()=>showFx(true));
 runBtn.addEventListener('click',async()=>{
   output.replaceChildren();note.textContent='';
+  const crewKey=crewSelect.value, team=crewStrategies[crewKey];
+  if(!team||team.missing){paintCrew();return;}
   const text=amount.value.trim();
   if(!/^(?:[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)$/.test(text)){
     note.textContent='투자금액은 1원 이상, 원 단위 숫자로 적어 주세요.';amount.focus();return;
@@ -852,7 +927,7 @@ runBtn.addEventListener('click',async()=>{
     note.textContent='시작일과 종료일 순서를 확인해 주세요.';start.focus();return;
   }
   amount.value=numFmt.format(capital);
-  for(const field of [amount,start,end,runBtn])field.disabled=true;
+  for(const field of [amount,start,end,runBtn,crewSelect])field.disabled=true;
   note.textContent='검색기 일봉과 최신 기준환율을 확인하는 중…';
   try{
     const [m,rate]=await Promise.all([source(),getFx().catch(()=>null)]);
@@ -868,10 +943,10 @@ runBtn.addEventListener('click',async()=>{
     }
     const capitalUsd=Math.round(capital/rate.rate*100)/100;
     if(!(capitalUsd>0)){note.textContent='이 환율에서 0.01달러 이상이 되도록 금액을 올려 주세요.';return;}
-    const r=runComparison(rows,since,until,capitalUsd);
-    if(!r){note.textContent='60일선 준비 이후 비교 기간 30개와 검증 기간 15개 이상의 일봉이 필요해요. 기간을 늘려 주세요.';return;}
+    const r=runComparison(rows,since,until,capitalUsd,crewKey);
+    if(!r){note.textContent='전략에 필요한 지표 준비 뒤 비교·검증 일봉이 부족해요. 기간을 늘려 주세요.';return;}
     note.textContent=ticker+' · 사용 일봉 '+r.first+'~'+r.last+' · 최종 검증 '+r.holdout+'~'+r.last;
-    const labels=['기본 20일선','60일선 진입 조건 추가'];
+    const labels=['기본 20일선(비교 기준)',team.name+' · '+team.title];
     const p=value=>{const e=d.createElement('p');e.textContent=value;return e;};
     const mk=(title,detail)=>{
       const box=d.createElement('article'),h=d.createElement('strong');h.textContent=title;box.append(h,p(detail));return box;
@@ -904,7 +979,7 @@ runBtn.addEventListener('click',async()=>{
       p('앞 구간 '+r.start+'~'+r.developEnd+'은 검증 성적에서 제외합니다. 다음 일봉 시가 체결 · 매수·매도 각각 수수료 0.03%와 슬리피지 0.05% · 마지막 종가 평가.'),
       p('검색기의 최신 기준환율을 시작·요약에 동일하게 사용합니다. 실시간 환율, 과거 환차손익과 환전비는 반영하지 않아요. 예시 규칙의 모의 결과이며 자동 전략 채택은 하지 않습니다.'));
   }catch(e){note.textContent='시세를 불러오지 못했어요. 잠시 후 다시 눌러 주세요.';}
-  finally{for(const field of [amount,start,end,runBtn])field.disabled=false;}
+  finally{for(const field of [amount,start,end,runBtn,crewSelect])field.disabled=false;paintCrew();}
 });
 if(root.ResizeObserver)new ResizeObserver(()=>{if(lastResult&&!panel.hidden)paint(lastResult);}).observe(panel);
 })(typeof window==='object'?window:globalThis);
