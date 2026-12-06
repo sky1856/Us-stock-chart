@@ -82,8 +82,9 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
     <h3 id="ibStrategyTitle">전략 만들기</h3>
     <p class="sc-steps"><strong>1. 상의</strong><span>2. 별도 모의검증</span><span>3. 최종 전략 확정</span></p>
     <section id="ibStrategyChat" aria-labelledby="scTitle">
-      <h4 id="scTitle">전략 대화 · 지훈님, 닷, 초코</h4>
+      <h4 id="scTitle" tabindex="-1">전략 대화 · 지훈님, 닷, 초코</h4>
       <p>매수·매도 기준, 제외할 조건, 검증할 기간을 먼저 정합니다. 공개 표시를 붙인 전략 대화만 여기 보입니다.</p>
+      <p id="scRevisionJump" hidden><a href="#revTitle">수정할 규칙 적기 ↓</a></p>
       <div id="scMessages" aria-label="공개 전략 대화"></div>
       <p id="scStatus" role="status">전략 대화를 불러오는 중…</p>
       <div class="sc-actions"><button id="scReload" type="button">대화 새로고침</button>
@@ -376,6 +377,11 @@ document.getElementById('ckq-invest-data').click();</script><script src="scripts
   let readVersion=0;
   btn.addEventListener('click',()=>{
     stage.hidden=!stage.hidden;btn.setAttribute('aria-expanded',String(!stage.hidden));
+    by('scRevisionJump').hidden=stage.hidden;
+    if(!stage.hidden){
+      if(panel.hidden)strategy.click();
+      by('scTitle').focus();
+    }
   });
   by('revFile').addEventListener('change',async event=>{
     const seq=++readVersion,f=event.target.files?.[0];
