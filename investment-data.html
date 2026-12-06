@@ -75,6 +75,8 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
 html[data-theme=light] #pilotCapital{background:#e7f4ff}
 #pilotResult article{padding:7px 9px;margin:6px 0;border:1px solid #456c87;border-radius:8px}
 #pilotResult p{margin:4px 0}
+.pilot-fx{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:8px;margin:9px 0;border:1px solid #456c87;border-radius:8px}
+.pilot-fx p{margin:3px 0}
 .pilot-dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:8px}
 .pilot-dates label{min-width:0}.pilot-dates input{display:block;min-width:0;width:100%;box-sizing:border-box;padding:8px;margin:4px 0;border:1px solid #5784a4;border-radius:8px;background:#142a3e;color:inherit;font:inherit;font-size:16px}
 html[data-theme=light] .pilot-dates input{background:#e7f4ff}
@@ -156,9 +158,13 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
   <section id="ibPilot" aria-labelledby="pilotTitle" hidden>
     <h3 id="pilotTitle">전략기 테스트</h3>
     <p>검색기 일봉으로 기본 20일선 규칙과 60일선 진입 조건을 추가한 예시를 비교합니다. 상의 중인 종목을 사용하고, 정하지 않았으면 QQQ로 테스트합니다.</p>
+    <div class="pilot-fx">
+      <div><strong>오늘 확인한 원·달러 기준환율</strong><p id="pilotFxValue" role="status">기준환율을 불러오는 중…</p></div>
+      <button type="button" id="pilotFxRefresh">환율 새로고침</button>
+    </div>
     <label for="pilotCapital">모의 투자금액 (원)</label>
     <input id="pilotCapital" type="text" inputmode="numeric" maxlength="19" value="10,000,000" aria-describedby="pilotCapitalHint">
-    <p id="pilotCapitalHint">실행할 때 조회한 최신 기준환율로 모의 달러로 바꿉니다. 실제 환전은 하지 않아요.</p>
+    <p id="pilotCapitalHint">위에 표시된 검색기의 최신 기준환율로 모의 달러로 바꿉니다. 실제 환전은 하지 않아요.</p>
     <div class="pilot-dates">
       <label for="pilotStart">시작일<input type="date" id="pilotStart"></label>
       <label for="pilotEnd">종료일<input type="date" id="pilotEnd"></label>
@@ -679,33 +685,28 @@ function runComparison(rows,start,end,initial){
   return {first:rows[first].day,start:rows[warm].day,developEnd:rows[cut-1].day,holdout:rows[cut].day,last:rows[to-1].day,
     validation:[runPaper(rows,cut,to,false,initial),runPaper(rows,cut,to,true,initial)]};
 }
-function parseEcbRates(csv,today){
-  const byDay=new Map();
-  const [header,...lines]=String(csv).trim().split(/\r?\n/);
-  const names=header?.replace(/^\uFEFF/,'').split(',')||[];
-  const cur=names.indexOf('CURRENCY'),d=names.indexOf('TIME_PERIOD'),v=names.indexOf('OBS_VALUE'),den=names.indexOf('CURRENCY_DENOM');
-  if([cur,d,v,den].some(x=>x<0))return null;
-  for(const line of lines){
-    const cols=line.split(','),code=cols[cur],day=cols[d],rate=Number(cols[v]);
-    if(cols[den]!=='EUR'||!['USD','KRW'].includes(code)||!/^20\d{2}-\d{2}-\d{2}$/.test(day)||day>today||!(rate>0)||!Number.isFinite(rate))continue;
-    if(!byDay.has(day))byDay.set(day,{});
-    byDay.get(day)[code]=rate;
+function scannerFx(m,today){
+  const series=m?.series?.KRW, dates=series?.cal?m.cals?.[series.cal]?.dates:m?.dates;
+  if(!Array.isArray(series?.c)||!Array.isArray(dates)||!Number.isInteger(series.off)||series.off<0)return null;
+  for(let i=series.c.length-1;i>=0;i--){
+    const date=dates[series.off+i],rate=series.c[i];
+    if(!Number.isFinite(rate)||rate<=0||!/^20\d{2}-\d{2}-\d{2}$/.test(date)||date>today||(series.lastReal&&date>series.lastReal))continue;
+    if(Date.parse(today)-Date.parse(date)>7*86400000)return null;
+    return {date,rate};
   }
-  const date=[...byDay.keys()].sort().reverse().find(k=>byDay.get(k).USD&&byDay.get(k).KRW);
-  if(!date||Date.parse(today)-Date.parse(date)>7*86400000)return null;
-  const e=byDay.get(date);return {date,rate:e.KRW/e.USD};
+  return null;
 }
-
 function estimateStockTax(realizedUsdByYear,rate){
   return Math.round(realizedUsdByYear.reduce((sum,pnl)=>sum+Math.max(0,pnl*rate-2500000)*.22,0));
 }
-if(typeof module==='object'&&module.exports)module.exports={parse,tickerOf,candlesOf,select,runPaper,runComparison,parseEcbRates,estimateStockTax};
+if(typeof module==='object'&&module.exports)module.exports={parse,tickerOf,candlesOf,select,runPaper,runComparison,scannerFx,estimateStockTax};
 if(!root.document)return;
 const d=root.document, by=id=>d.getElementById(id), panel=by('scChartPanel'), draft=by('scDraft');
 const status=by('scChartStatus'), plot=by('scChartPlot'), legend=by('scChartLegend'), title=by('scChartTitle');
 let cache=null, market=null, seq=0, timer, thread=[], dismissed='', current='';
-function source(){
-  if(!cache)cache=fetch(new URL('./scripts/data.js',location.href),{signal:AbortSignal.timeout(16000)})
+function source(force=false){
+  if(force)cache=null;
+  if(!cache)cache=fetch(new URL('./scripts/data.js',location.href),{signal:AbortSignal.timeout(16000),cache:force?'reload':'default'})
     .then(r=>{if(!r.ok)throw Error('market');return r.text();})
     .then(s=>{
       const t=s.trim().match(/^window\.MARKET\s*=\s*({[\s\S]*});?$/);
@@ -800,7 +801,7 @@ by('scChartClose').addEventListener('click',()=>{dismissed=current;current='';se
 const pilot=by('ibPilot'),pilotBtn=by('pilotOpen'),runBtn=by('pilotRun'),amount=by('pilotCapital'),start=by('pilotStart'),end=by('pilotEnd'),note=by('pilotStatus'),output=by('pilotResult');
 pilotBtn.addEventListener('click',()=>{
   pilot.hidden=!pilot.hidden;pilotBtn.setAttribute('aria-expanded',String(!pilot.hidden));
-  if(!pilot.hidden)amount.focus();
+  if(!pilot.hidden){amount.focus();showFx();}
 });
 for(const field of [amount,start,end]){
   field.addEventListener('input',()=>{output.replaceChildren();note.textContent='';});
@@ -808,13 +809,37 @@ for(const field of [amount,start,end]){
 }
 const numFmt=new Intl.NumberFormat('ko-KR'), usableFx=new Intl.NumberFormat('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2}),
   usdFmt=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}), pct=value=>(100*value).toFixed(2)+'%';
-const fxSource='https://data-api.ecb.europa.eu/service/data/EXR/D.USD+KRW.EUR.SP00.A?lastNObservations=5&detail=dataonly&format=csvdata';
-async function getFx(){
-  const fx=await fetch(fxSource,{signal:AbortSignal.timeout(10000),credentials:'omit',referrerPolicy:'no-referrer'});
-  if(!fx.ok)throw Error('fx');
-  const today=new Date().toISOString().slice(0,10), parsed=parseEcbRates(await fx.text(),today);
-  if(!parsed)throw Error('fx');return parsed;
+const fxValue=by('pilotFxValue'), fxRefresh=by('pilotFxRefresh');
+let fxFlight=null, fxRecent=null;
+function koreaDay(){
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const get=type=>parts.find(x=>x.type===type)?.value;
+  return get('year')+'-'+get('month')+'-'+get('day');
 }
+function paintFx(v){
+  if(!v){fxValue.textContent='기준환율을 확인하지 못했어요. 새로고침해 주세요.';return;}
+  const day=v.date===koreaDay()?'오늘 기준':'최근 기준';
+  fxValue.textContent='1 USD = '+usableFx.format(v.rate)+'원 · '+day+' '+v.date+' · ';
+  const link=d.createElement('a');link.href='./';link.target='_blank';link.rel='noopener noreferrer';link.textContent='차트 검색기';
+  fxValue.append(link);
+}
+function getFx(force=false){
+  if(fxFlight)return fxFlight;
+  if(!force&&fxRecent&&fxRecent.day===koreaDay()&&Date.now()-fxRecent.at<300000)return Promise.resolve(fxRecent.data);
+  fxRefresh.disabled=true;fxValue.textContent='기준환율을 불러오는 중…';
+  fxFlight=(async()=>{
+    try{
+      const m=await source(force);
+      const day=koreaDay(), data=scannerFx(m,day);
+      if(!data)throw Error('fx');
+      fxRecent={at:Date.now(),day,data};paintFx(data);return data;
+    }catch(e){fxRecent=null;paintFx(null);throw e;}
+    finally{fxRefresh.disabled=false;fxFlight=null;}
+  })();
+  return fxFlight;
+}
+function showFx(force=false){getFx(force).then(paintFx).catch(()=>{});}
+fxRefresh.addEventListener('click',()=>showFx(true));
 runBtn.addEventListener('click',async()=>{
   output.replaceChildren();note.textContent='';
   const text=amount.value.trim();
@@ -852,7 +877,7 @@ runBtn.addEventListener('click',async()=>{
       const box=d.createElement('article'),h=d.createElement('strong');h.textContent=title;box.append(h,p(detail));return box;
     };
     const fx=p(numFmt.format(capital)+'원 → '+usdFmt.format(capitalUsd)+' · 1 USD = '+usableFx.format(rate.rate)+'원 · '+rate.date+' ');
-    const link=d.createElement('a');link.href='https://data.ecb.europa.eu/methodology/exchange-rates';link.target='_blank';link.rel='noopener noreferrer';link.textContent='ECB 기준환율';fx.append(link);output.append(fx);
+    const link=d.createElement('a');link.href='./';link.target='_blank';link.rel='noopener noreferrer';link.textContent='검색기 기준환율';fx.append(link);output.append(fx);
     const isCrypto=m.series[ticker]?.cal==='crypto';
     const report=r.validation.map(v=>{
       const krw=Math.round(v.profitUsd*rate.rate),tax=isCrypto?null:estimateStockTax(v.realizedUsdByYear,rate.rate);
@@ -877,7 +902,7 @@ runBtn.addEventListener('click',async()=>{
     const why=revised.trades<4?'검증 구간의 체결이 적어요.':positive?profitLabel+'은 높고 최대낙폭은 낮았어요.':profitLabel+' 개선과 최대낙폭 감소가 함께 확인되지 않았어요.';
     output.append(p((positive?'추가 검증 후보':'보류')+' · '+why),
       p('앞 구간 '+r.start+'~'+r.developEnd+'은 검증 성적에서 제외합니다. 다음 일봉 시가 체결 · 매수·매도 각각 수수료 0.03%와 슬리피지 0.05% · 마지막 종가 평가.'),
-      p('최신 공표 기준환율을 시작·요약에 동일하게 사용합니다. 실시간 환율, 과거 환차손익과 환전비는 반영하지 않아요. 예시 규칙의 모의 결과이며 자동 전략 채택은 하지 않습니다.'));
+      p('검색기의 최신 기준환율을 시작·요약에 동일하게 사용합니다. 실시간 환율, 과거 환차손익과 환전비는 반영하지 않아요. 예시 규칙의 모의 결과이며 자동 전략 채택은 하지 않습니다.'));
   }catch(e){note.textContent='시세를 불러오지 못했어요. 잠시 후 다시 눌러 주세요.';}
   finally{for(const field of [amount,start,end,runBtn])field.disabled=false;}
 });
