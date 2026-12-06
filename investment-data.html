@@ -100,9 +100,8 @@ html[data-theme=light] #pilotCapital{background:#e7f4ff}
 .pilot-fx{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:6px;margin:9px 0 5px}
 .pilot-fx .ib-fx-card{width:100%;margin:0}
 #pilotFxRefresh{margin:1px 0 0}
-#ibMarketReference{margin-top:15px;padding:10px 0 1px;border-top:1px solid var(--board-edge-soft);scroll-margin-top:12px}
-#ibMarketReference>p{font-size:12px;color:var(--board-muted);margin:3px 0}
-#ibMarketReference .ib-section-title{margin-top:0}
+#ibMarketReference{margin:8px 0 5px;scroll-margin-top:12px}
+#ibMarketReference .pilot-fx{margin:0}
 #ckq-invest-board .ib-qqq-card p{font-size:10px;overflow-wrap:anywhere;margin:4px 0 0}
 #ckq-invest-board .ib-qqq-card [data-qqq-note]{color:var(--board-muted)}
 .ib-fx-label .ib-qqq-tag{margin:0;font-size:9px}
@@ -329,6 +328,19 @@ html[data-theme=light] #ckq-invest-board button:is([data-ib-strategy-open],#pilo
     <p class="ib-disclaimer">실제 시세 기반 · 실제 주문·실계좌 수익·게임 보상 제외</p>
     <div class="ib-actions"><button type="button" data-ib-refresh>새로고침</button><button type="button" data-ib-strategy-open aria-expanded="false" aria-controls="ibStrategy">전략 만들기</button><button type="button" id="revOpen" aria-expanded="false" aria-controls="ibRevision">전략 수정</button><button type="button" id="pilotOpen" aria-expanded="false" aria-controls="ibPilot">전략기 테스트</button></div><button type="button" data-ib-close hidden>닫기</button>
   </div>
+  <section id="ibMarketReference" aria-label="시장 참고">
+    <div class="pilot-fx">
+      <div id="pilotFxValue" class="ib-fx-card" role="status" aria-label="원·달러 기준환율">
+    <div class="ib-fx-top"><span class="ib-fx-label"><span aria-hidden="true">₩</span> 원/달러</span><strong class="ib-fx-rate" data-fx-rate>—</strong></div>
+    <div class="ib-fx-bottom"><span class="ib-fx-change" data-fx-change hidden></span><small data-fx-meta>검색기 기준환율 확인 중…</small></div>
+  </div>
+      <div id="pilotQqq" class="ib-fx-card ib-qqq-card" role="status" aria-label="QQQ 전 기간 보유 참고">
+        <div class="ib-fx-top"><span class="ib-fx-label">QQQ 보유 <span class="ib-qqq-tag">참고</span></span><strong class="ib-fx-rate" data-qqq-return>—</strong></div>
+        <div class="ib-fx-bottom"><small data-qqq-dates>모의검증 실행 후 표시</small></div>
+        <p data-qqq-value hidden></p><p data-qqq-note hidden></p>
+      </div>
+    </div>
+  </section>
   <section id="ibStrategy" aria-labelledby="ibStrategyTitle" hidden>
     <h3 id="ibStrategyTitle">전략 만들기</h3>
     <p class="sc-steps"><strong>1. 상의</strong><span>2. 별도 모의검증</span><span>3. 최종 전략 확정</span></p>
@@ -393,9 +405,10 @@ html[data-theme=light] #ckq-invest-board button:is([data-ib-strategy-open],#pilo
     <label for="pilotCrew">테스트할 AI 팀원 전략</label>
     <select id="pilotCrew" aria-describedby="pilotCrewRule"></select>
     <p id="pilotCrewRule" role="status"></p>
+    <button type="button" id="pilotFxRefresh">환율 새로고침</button>
     <label for="pilotCapital">모의 투자금액 (원)</label>
     <input id="pilotCapital" type="text" inputmode="numeric" maxlength="19" value="10,000,000" aria-describedby="pilotCapitalHint">
-    <p id="pilotCapitalHint">게시판 하단 ‘시장 참고’의 검색기 기준환율로 모의 달러를 계산합니다. 실제 환전은 하지 않아요.</p>
+    <p id="pilotCapitalHint">게시판 상단의 검색기 기준환율로 모의 달러를 계산합니다. 실제 환전은 하지 않아요.</p>
     <div class="pilot-dates">
       <label for="pilotStart">시작일<input type="date" id="pilotStart"></label>
       <label for="pilotEnd">종료일<input type="date" id="pilotEnd"></label>
@@ -440,22 +453,6 @@ html[data-theme=light] #ckq-invest-board button:is([data-ib-strategy-open],#pilo
     <p data-ir-status role="status">열면 공개된 연구 요약을 불러옵니다.</p>
     <div data-ir-result></div>
   </details>
-  <section id="ibMarketReference" aria-labelledby="ibMarketRefTitle">
-    <h3 id="ibMarketRefTitle" class="ib-section-title">시장 참고</h3>
-    <p>대회 순위와 전략 성과에는 반영하지 않아요. QQQ는 전략기 테스트에서 입력한 투자금과 전체 기간을 사용합니다.</p>
-    <div class="pilot-fx">
-      <div id="pilotFxValue" class="ib-fx-card" role="status" aria-label="원·달러 기준환율">
-    <div class="ib-fx-top"><span class="ib-fx-label"><span aria-hidden="true">₩</span> 원/달러</span><strong class="ib-fx-rate" data-fx-rate>—</strong></div>
-    <div class="ib-fx-bottom"><span class="ib-fx-change" data-fx-change hidden></span><small data-fx-meta>검색기 기준환율 확인 중…</small></div>
-  </div>
-      <div id="pilotQqq" class="ib-fx-card ib-qqq-card" role="status" aria-label="QQQ 전 기간 보유 참고">
-        <div class="ib-fx-top"><span class="ib-fx-label">QQQ 보유 <span class="ib-qqq-tag">참고</span></span><strong class="ib-fx-rate" data-qqq-return>—</strong></div>
-        <div class="ib-fx-bottom"><small data-qqq-dates>모의검증 실행 후 표시</small></div>
-        <p data-qqq-value hidden></p><p data-qqq-note hidden></p>
-      </div>
-    </div>
-    <button type="button" id="pilotFxRefresh">환율 새로고침</button>
-  </section>
 </dialog></main>
 <script>(function () {
   'use strict';
