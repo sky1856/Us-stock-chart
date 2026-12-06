@@ -16,7 +16,10 @@
   var linked=!!a&&!panel&&guestRoom.classList.contains('open')&&allow()&&token(false)&&get(idKey)===a.character_id;
   guestGold.hidden=!linked;
   guestGold.textContent=linked?'관리자 테스트 게임머니 '+fmt(a.game_cents):'';
-  if(guestDollars)guestDollars.textContent=linked?'관리자 달러 테스트 잔액':'기존 달러 잔액 (참고)';
+  if(guestDollars){
+    guestDollars.textContent='관리자 달러 테스트 잔액';
+    guestDollars.closest('[data-gr-wallet]')?.classList.toggle('ckq-hidden-legacy',!linked);
+  }
  }
  function get(k){try{return localStorage.getItem(k);}catch(_){return null;}}
  function set(k,v){localStorage.setItem(k,v);if(localStorage.getItem(k)!==v)throw Error('storage');}

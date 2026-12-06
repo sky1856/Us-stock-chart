@@ -126,7 +126,11 @@
         var amount=function(c){return (c/100).toLocaleString('ko-KR',{maximumFractionDigits:2});};
         var game=document.createElement('b');
         game.textContent='게임머니 '+amount(a.game_cents)+' G';
-        info.replaceChildren(game);
+        if(scope.modal==='#grModal'){
+          var cash=document.createElement('b');
+          cash.textContent=a.investment_cash_cents===null?'실전투자금 미확인':'실전투자금 $'+amount(a.investment_cash_cents);
+          info.replaceChildren(cash,document.createTextNode(' · '),game);
+        }else info.replaceChildren(game);
         info.hidden=false;
       });
     }
