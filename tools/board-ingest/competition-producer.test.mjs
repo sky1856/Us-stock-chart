@@ -43,3 +43,24 @@ test('new runner through board receiver in disposable database, exact duplicate 
   console.log('Verified fills:',a.fillCount);
  }finally{await db.close();}
 });
+
+test('operator does not publish on check, bad approval, or archive error',async()=>{
+ const {receiveRound}=await import('./competition-operator.mjs');
+ const a=await produceCompetition(input), bundle={...a,trustedManifestSha256:a.manifestSha256};
+ let posts=0, archived=0;
+ const opts={approvedRunId:a.runId,serviceKey:'local-mock-only',
+   archive:async csv=>{assert.match(csv,/검증용 팀원 A/);archived++;},
+   fetcher:async (url,request)=>{
+     assert.match(url,/ysetufmhcimqtpwvewmw.supabase.co\/rest\/v1\/rpc\/ckq_import_verified_ai_historical_fills$/);
+     assert.equal(request.redirect,'error');assert.equal(archived,1);
+     const data=JSON.parse(request.body);assert.equal(data.p_rows.length,a.fillCount);
+     assert.doesNotMatch(request.body,/검증용 팀원/);posts++;
+     return Response.json({inserted:a.fillCount});
+   }};
+ assert.equal((await receiveRound(bundle,opts)).published,false);
+ await assert.rejects(receiveRound(bundle,{...opts,publish:true,approvedRunId:'f'.repeat(64)}),/approved_run_id_required/);
+ await assert.rejects(receiveRound(bundle,{...opts,publish:true,archive:async()=>{throw Error('disk_full')}}),/disk_full/);
+ assert.equal(posts,0);
+ assert.equal((await receiveRound(bundle,{...opts,publish:true})).inserted,a.fillCount);
+ assert.equal(posts,1);
+});

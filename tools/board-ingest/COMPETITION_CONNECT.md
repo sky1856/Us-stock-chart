@@ -33,3 +33,12 @@ manifest separately before using the server-only receiver. The producer writes
 one immutable directory with manifest, exact fills, and private decision history.
 Existing operator authorization, roster approval and the production UI trigger
 are not provided by this staging tool.
+
+The trusted operator can run a no-write check using
+`node tools/board-ingest/competition-operator.mjs check SCANNER_JS PRIVATE_RUN_DIR TRUSTED_MANIFEST_SHA256`.
+After the round is approved for publication, one separate opt-in `publish`
+action additionally requires the exact approved run ID and a server-only
+`CKQ_BOARD_OPERATOR_KEY` secret. It writes a private CSV before publishing the
+anonymous board projection. It never publishes to any other project, and it
+does not change rankings, start a competition, or reset a season. Do not store
+the secret in the repository or provide it to a game browser.
