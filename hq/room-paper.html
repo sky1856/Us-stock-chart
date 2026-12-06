@@ -3,6 +3,11 @@
 <head>
 <base href="../">
 <meta charset="utf-8">
+<style id="ckqGamePaperNoSearch">
+  /* The separate game window reuses the scanner shell, but never its search UI. */
+  .search:has(#globalSearch), .fp-search:has(#favSearch), #favAdd, #listSearch,
+  #msearchSlot, label:has(> #hqOrderSym), label:has(> #mhSym) { display:none!important; }
+</style>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="theme-color" content="#0B0E14">
 <script>
