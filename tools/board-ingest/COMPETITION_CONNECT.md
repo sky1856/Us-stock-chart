@@ -42,3 +42,13 @@ action additionally requires the exact approved run ID and a server-only
 anonymous board projection. It never publishes to any other project, and it
 does not change rankings, start a competition, or reset a season. Do not store
 the secret in the repository or provide it to a game browser.
+
+## Separate HQ control (staging)
+The recording-only control shows only for a non-anonymous account whose
+server-controlled application metadata explicitly grants
+`ckq_game_competition_admin`. The verified owner sees a date/number preview
+first and must confirm it before publishing. The edge route uses a pinned
+scanner commit and digest, a separately measured engine digest, and a trusted
+server-only round configuration. It starts disabled; do not reuse research-only
+authorization or a game PIN to publish official records. Deployment and the
+first real run are separate from this staging work.

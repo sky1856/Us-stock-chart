@@ -628,6 +628,7 @@
         }).join('') + '</div>'
       + '<div class="adm-sim-sum">' + simSummary(months) + '</div>'
       + '<div class="adm-row"><button class="adm-b1 gold" type="button" data-sim-run="1">🧪 선택한 임직원 시뮬레이션 반영</button></div>';
+    if (typeof hqMountCompetitionRound === 'function') hqMountCompetitionRound(box);
   }
   // Research sample is a separate rules-based replay; never infer fills from leaderboard totals.
   async function archiveAdmResearch(months, names) {

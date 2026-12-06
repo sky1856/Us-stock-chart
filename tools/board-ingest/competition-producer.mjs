@@ -29,15 +29,16 @@ function openUtc(day){
   throw Error('market_open_timezone_unresolved');
 }
 
-export async function produceCompetition({scannerBytes,expectedScannerSha256,config}){
+export async function produceCompetition({scannerBytes,expectedScannerSha256,config,trustedEngineSha256}){
   if(!(scannerBytes instanceof Uint8Array)||scannerBytes.length>18000000||
      sha(scannerBytes)!==expectedScannerSha256)throw Error('scanner_digest_mismatch');
   if(!validId.test(config?.competitionId??'')||!Array.isArray(config?.participants)||
      config.participants.some(p=>!Object.hasOwn(labels,p?.strategy)||typeof p?.alias!=='string'||
          !p.alias.trim()||p.alias.length>60||/[\u0000-\u001f\u007f]/.test(p.alias)))
     throw Error('invalid_competition_roster');
-  const components=[engine,import.meta.url].map(p=>readFile(new URL(p)));
-  const engineSha256=sha(bytes((await Promise.all(components)).map(sha)));
+  const components=[engine,import.meta.url].map(p=>()=>readFile(new URL(p)));
+  const engineSha256=trustedEngineSha256 ?? sha(bytes((await Promise.all(components.map(read=>read()))).map(sha)));
+  if(!/^[a-f0-9]{64}$/.test(engineSha256))throw Error("invalid_engine_digest");
   const datasetSha256=expectedScannerSha256;
   const {competitionId,participants,from,to,symbols,initialUsd,feeBps,slippageBps}=config;
   const teams=participants.map(({id,alias,strategy})=>({id,teamName:alias.trim(),
