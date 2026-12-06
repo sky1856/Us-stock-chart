@@ -5,6 +5,7 @@
  var endpoint='https://ysetufmhcimqtpwvewmw.supabase.co/functions/v1/';
  var adminView=new URLSearchParams(location.search).get('admin')==='1';
  var market=null, own=null, alias='A', side='buy', busy=false, refreshing=false, retry=null, marketFailed=false;
+ var quick=Array.from(document.querySelectorAll('[data-blind-pct]'));
  var ma=['#f2c952','#60bef7','#f88c90','#be9cf1','#65d9a9'];
  var texts={unavailable:'현재 열린 블라인드 모의투자 회차가 없습니다.',waiting:'다음 회차가 시작되기 전입니다.',ended:'이 회차는 종료됐습니다. 종목명과 전체 차트를 확인할 수 있어요.'};
  var outcomes={submitted:'다음 시가 주문이 접수됐어요.',cancelled:'주문을 취소했습니다.',daily_limit:'하루 매수 한도를 초과했습니다.',round_limit:'이 회차의 매수 한도를 초과했습니다.',day_changed:'한국시간 날짜가 바뀌어 매수가 취소됐습니다.',orders_closed:'이 회차의 주문 접수가 끝났어요.',insufficient_shares:'매도할 보유 수량이 부족합니다.',insufficient_g:'게임머니가 부족합니다.',balance_limit:'잔액 상한을 넘는 주문입니다.',order_limit:'이 회차의 주문 횟수 한도에 도달했습니다.',cannot_cancel:'이미 체결됐거나 취소할 수 없는 주문입니다.'};
@@ -41,10 +42,16 @@
   if(side==='sell')return Math.max(0,hold-(own?.orders||[]).filter(o=>o.alias===alias&&o.state==='queued'&&o.side==='sell').reduce((s,o)=>s+o.qty,0));
   return price>0&&own?Math.max(0,Math.floor(Math.min(own.game_cents,own.remaining_cents)/price)):0;
  }
+ function quickQty(p){return Math.min(100000,Math.floor(available()*p/100));}
  function draw(s){
   var cv=get('blind-candles'),ctx=cv.getContext('2d'),all=s?.history??[];
   var curr=market.status==='open'&&Number.isFinite(s.open)?[{open:s.open,high:s.open,low:s.open,close:s.open,current:true}]:[];
-  var bars=all.concat(curr);
+  var lead=Array.isArray(s?.prehistory)?s.prehistory.slice(-10):[];
+  var bars=lead.concat(all,curr);
+  var note=get('blind-history-note');
+  note.hidden=!lead.length;
+  note.textContent=lead.length?'왼쪽 '+lead.length+'개: 회차 시작 전 거래일':'';
+  cv.setAttribute('aria-label',(lead.length?'시작 전 '+lead.length+'거래일과 ':'')+'종목 캔들, 5·20·60·120·240일 이동평균선');
   ctx.clearRect(0,0,cv.width,cv.height);
   if(!bars.length)return;
   var vals=bars.flatMap(x=>[x.high,x.low,...(Array.isArray(x.averages)?x.averages:[])]).filter(Number.isFinite);
@@ -52,6 +59,7 @@
   var x=i=>25+(i+.5)*560/Math.max(6,bars.length),y=v=>220-(v-lo)*180/(hi-lo);
   ctx.lineWidth=1;
   for(var line=0;line<4;line++){ctx.strokeStyle='#2b415b';ctx.beginPath();ctx.moveTo(23,48+line*54);ctx.lineTo(590,48+line*54);ctx.stroke();}
+  if(lead.length){ctx.save();ctx.setLineDash([5,5]);ctx.strokeStyle='#8197af';ctx.beginPath();var divider=(x(lead.length-1)+x(lead.length))/2;ctx.moveTo(divider,24);ctx.lineTo(divider,228);ctx.stroke();ctx.restore();}
   for(var k=0;k<5;k++){
    ctx.strokeStyle=ma[k];ctx.beginPath();var started=false;
    bars.forEach((row,i)=>{var v=row.averages?.[k];if(Number.isFinite(v)){if(started)ctx.lineTo(x(i),y(v));else{ctx.moveTo(x(i),y(v));started=true;}}});ctx.stroke();
@@ -132,7 +140,7 @@
   if(locked)get('blind-order').setAttribute('aria-describedby','blind-order-lock blind-next-round');
   else get('blind-order').removeAttribute('aria-describedby');
   for(const id of ['blind-buy-mode','blind-sell-mode','blind-qty'])get(id).disabled=locked||busy;
-  get('blind-all').disabled=locked||busy||!available();
+  quick.forEach(n=>{n.disabled=locked||busy||!quickQty(Number(n.dataset.blindPct));});
   get('blind-submit').disabled=locked||busy;
   if(!show)return;
   var s=pick()??market.symbols[0];alias=s.alias;
@@ -196,7 +204,7 @@
  get('blind-refresh').addEventListener('click',refresh);
  get('blind-buy-mode').addEventListener('click',()=>{side='buy';render();});
  get('blind-sell-mode').addEventListener('click',()=>{side='sell';render();});
- get('blind-all').addEventListener('click',()=>{get('blind-qty').value=Math.min(100000,available())||'';});
+ quick.forEach(n=>n.addEventListener('click',()=>{if(!orderAllowed()||busy)return;var qty=quickQty(Number(n.dataset.blindPct));if(qty)get('blind-qty').value=qty;}));
  get('blind-submit').addEventListener('click',()=>{
   if(!orderAllowed())return;
   var q=Number(get('blind-qty').value);
