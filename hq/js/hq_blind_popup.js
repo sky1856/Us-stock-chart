@@ -3,7 +3,18 @@
   'use strict';
   var buttons = document.querySelectorAll('[data-hq-blind-open]');
   if (!buttons.length) return;
-  var url = new URL('blind-paper.html', window.location.href);
+  function targetUrl() {
+    var path = new URL('blind-paper.html', window.location.href);
+    try {
+      var admin = typeof adminMode === 'function' && adminMode();
+      var key = localStorage.getItem('ckq.game.blind-admin.device.v1') || '';
+      var id = localStorage.getItem('ckq.game.blind-admin.character.v1') || '';
+      if (admin && /^[0-9a-f]{64}$/.test(key) && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) {
+        path.searchParams.set('admin', '1');
+      }
+    } catch (_) {}
+    return path;
+  }
   var dialog = document.createElement('dialog');
   dialog.className = 'hq-paper-dialog';
   dialog.setAttribute('aria-labelledby', 'hqBlindPopupTitle');
@@ -19,7 +30,7 @@
     frame = null;
     if (opener && opener.isConnected) opener.focus();
   });
-  function unavailable(next) {
+  function unavailable(next, url) {
     if (!dialog.open || frame !== next) return;
     clearTimeout(timer);
     next.remove();
@@ -33,11 +44,16 @@
   }
   buttons.forEach(function (button) {
     button.addEventListener('click', function (event) {
-      if (typeof dialog.showModal !== 'function') {
-        if (button.tagName !== 'A') window.location.assign(url.href);
+      var url = targetUrl();
+      if (button.tagName === 'A' && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) {
+        button.href = url.href;
         return;
       }
-      if (button.tagName === 'A' && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
+      if (typeof dialog.showModal !== 'function') {
+        event.preventDefault();
+        window.location.assign(url.href);
+        return;
+      }
       event.preventDefault();
       if (dialog.open) return;
       opener = button;
@@ -51,18 +67,18 @@
         if (!dialog.open || frame !== next) return;
         try {
           var doc = next.contentDocument;
-          if (!doc || next.contentWindow.location.origin !== url.origin || !doc.getElementById('blind-status')) return unavailable(next);
+          if (!doc || next.contentWindow.location.origin !== url.origin || !doc.getElementById('blind-status')) return unavailable(next, url);
           var back = doc.querySelector('nav .hq-back');
           if (back) back.addEventListener('click', function (e) { e.preventDefault(); dialog.close(); });
           clearTimeout(timer);
           next.hidden = false;
           status.hidden = true;
-        } catch (e) { unavailable(next); }
+        } catch (e) { unavailable(next, url); }
       });
       frame = next;
       dialog.showModal();
       next.src = url.href;
-      timer = setTimeout(function () { unavailable(next); }, 15000);
+      timer = setTimeout(function () { unavailable(next, url); }, 15000);
       dialog.append(next);
       close.focus();
     });
