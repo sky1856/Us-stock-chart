@@ -186,7 +186,7 @@ function qstTask(key, st) {          /* st: 1 = 완료(미수령) · 2 = 수령�
   try { qstBadge(); } catch (e) {}
 }
 var qstMissionBonusBusy=false;
-function qstTaskAmount(key,v){return key==='quiz'&&qstDeviceAttendance()?'35 G':hqUSD(v);}
+function qstTaskAmount(key,v){return qstDeviceAttendance()&&['quiz','check'].includes(key)?(key==='quiz'?'35 G':'30 G'):hqUSD(v);}
 async function qstClaimQuizGold(){
   var device=qstQuizDevice();
   if(!device||qstMissionBonusBusy||qstState().tasks.quiz!==1)return 0;
@@ -209,7 +209,36 @@ async function qstClaimQuizGold(){
   }catch(_){hqToast('보상을 확인하지 못했습니다. 다시 눌러도 G가 중복 지급되지 않습니다.','warn');return 0;}
   finally{qstMissionBonusBusy=false;paintQuest();}
 }
+var qstChartCheckBusy=false;
+async function qstChartCheckGold(claim){
+  var device=qstQuizDevice();
+  if(!device||qstChartCheckBusy)return 0;
+  if(!claim&&!Object.keys(window.CKQ_SCAN?.tickers||{}).length){
+    hqToast('차트 목록을 불러오지 못했습니다. 목록이 보이면 다시 점검해 주세요.','warn');return 0;
+  }
+  qstChartCheckBusy=true;paintQuest();
+  try{
+    var r=await fetch('https://ysetufmhcimqtpwvewmw.supabase.co/functions/v1/ckq-device-quiz',{
+      method:'POST',signal:AbortSignal.timeout(8500),credentials:'omit',cache:'no-store',
+      headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY,'Content-Type':'application/json'},
+      body:JSON.stringify({action:claim?'chart_check_claim':'chart_check_mark',character_id:device.id,device_key:device.token})
+    });
+    var a=await r.json();
+    if(qstQuizDevice()?.id!==device.id)return 0;
+    if(a.status==='check_required'){qstState().tasks.check=0;shopSave();hqToast('오늘 차트 목록을 먼저 열어 주세요.','warn');return 0;}
+    if(!r.ok||a.status!=='chart_check'||a.character_id!==device.id||a.day!==qstAttendanceDay()||a.reward_cents!==3000||typeof a.applied!=='boolean'||typeof a.claimed!=='boolean'||!Number.isSafeInteger(a.game_cents)||a.game_cents<0||(claim&&!a.claimed))throw Error('chart');
+    if(a.claimed){
+      qstState().tasks.check=2;
+      qstPay(0,a.applied?30:0);
+      if(claim)window.ckqDeviceWallet.showGameBalance(a.game_cents);
+      if(claim)hqToast(a.applied?'차트 점검 완료 · 30 G · +30 XP':'오늘의 차트 점검 보상은 이미 받았습니다.','ok');
+    }else qstTask('check',1);
+    return a.applied?30:0;
+  }catch(_){hqToast('서버 확인이 안 됐습니다. 다시 눌러도 G는 한 번만 지급됩니다.','warn');return 0;}
+  finally{qstChartCheckBusy=false;paintQuest();}
+}
 function qstClaim(key) {
+  if(key==='check'&&qstDeviceAttendance())return qstChartCheckGold(true);
   if(key==='quiz'&&qstDeviceAttendance())return qstClaimQuizGold();
   var q = qstState();
   if (q.tasks[key] !== 1) return 0;
@@ -572,7 +601,7 @@ function qstManualHTML() {
     + '<b>🧩 실전 차트 퀴즈</b> — 실제 미국주식 일봉(종목·날짜를 가린 블라인드 차트)을 보고 '
     + '“다음 10거래일 방향”을 ① 상승 돌파 · ② 하락 이탈 · ③ 박스권 횡보 중에 고릅니다. '
     + '정답 <b>+' + qstQuizAmount(qstDeviceAttendance()?60:QV.quizWin[0]) + ' · +' + QV.quizWin[1] + ' XP</b>, 오답도 <b>+' + qstQuizAmount(qstDeviceAttendance()?15:QV.quizLose[0]) + ' · +' + QV.quizLose[1] + ' XP</b> (1일 1회).'
-    + '<br><b>✅ 일일 미션 3종</b> — 🔍 차트·종목 1회 점검(+' + hqUSD(QV.task.check[0]) + ') · 🏢 회의실 참여 1회(+' + hqUSD(QV.task.meet[0]) + ') · 🧩 오늘의 차트 퀴즈(+' + qstTaskAmount('quiz',QV.task.quiz[0]) + '). '
+    + '<br><b>✅ 일일 미션 3종</b> — 🔍 차트·종목 1회 점검(+' + qstTaskAmount('check',QV.task.check[0]) + ') · 🏢 회의실 참여 1회(+' + hqUSD(QV.task.meet[0]) + ') · 🧩 오늘의 차트 퀴즈(+' + qstTaskAmount('quiz',QV.task.quiz[0]) + '). '
     + '3종을 모두 수령하면 <b>🎉 올클리어 +' + hqUSD(QV.clear[0]) + ' · +' + QV.clear[1] + ' XP</b> (매일 리셋).'
     + '<br><b>🔥 연속 출석</b> — 매일 첫 출석으로 1일 ' + qstAttendAmount(a[0]) + ' → 7일 ' + qstAttendAmount(a[6]) + ' (7일마다 한 바퀴). '
     + '<b>🎖️ 승진 성과급</b> — 선임 ' + hqUSD(QV.promo['선임']) + ' · 책임 ' + hqUSD(QV.promo['책임']) + ' · 수석 ' + hqUSD(QV.promo['수석']) + ' · 팀장 ' + hqUSD(QV.promo['팀장']) + ' (직급에 처음 오를 때 1회).'
@@ -639,7 +668,7 @@ function qstTaskRow(key, em, nm, sub, q, extra, label) {
   var p = QV.task[key] || [0, 0];
   var right = '';
   if (st === 2) right = '<button class="qst-claim done" type="button" disabled>✓ 수령</button>';
-  else if (st === 1) right = '<button class="qst-claim" type="button" data-qst-claim="' + key + '"' + (key==='quiz'&&qstMissionBonusBusy?' disabled':'') + '>수령 +' + qstTaskAmount(key,p[0]) + '</button>';
+  else if (st === 1) right = '<button class="qst-claim" type="button" data-qst-claim="' + key + '"' + ((key==='quiz'&&qstMissionBonusBusy)||(key==='check'&&qstChartCheckBusy)?' disabled':'') + '>수령 +' + qstTaskAmount(key,p[0]) + '</button>';
   else right = '<button class="qst-go" type="button" ' + (extra || '') + '>' + (label || '진행') + '</button>';
   return '<div class="qst-task' + (st === 2 ? ' fin' : '') + '">'
     + '<span class="qst-em">' + em + '</span>'
@@ -1440,7 +1469,7 @@ document.addEventListener('click', function (e) {
     return;
   }
   if ((b = t.closest('[data-qst="check"]'))) {
-    e.preventDefault(); QST_UI.scan = 1; qstTask('check', 1); paintQuest(); return;
+    e.preventDefault(); QST_UI.scan = 1; if(qstDeviceAttendance())qstChartCheckGold(false);else qstTask('check', 1); paintQuest(); return;
   }
   if ((b = t.closest('[data-qst-go]'))) {
     e.preventDefault();
