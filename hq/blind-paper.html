@@ -56,7 +56,7 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
 .btn:disabled{cursor:default;opacity:.5}
 #blind-order-status:not(:empty){margin:10px 0 0;padding:8px;border:1px solid #415b70;border-radius:8px;background:#13293b}
 .desk-records{margin-top:10px}.desk-records .order-list{margin:6px 0 0;color:#dde8f6}
-.desk-records h3{margin:0;color:#f3ddba;font-size:.9rem}
+.desk-records h3{margin:0;color:#f3ddba;font-size:.9rem}.desk-holdings-head{display:flex;align-items:center;gap:7px}.desk-holdings-count{color:#a5e9c8;font-size:.75rem;font-weight:600;white-space:nowrap}.desk-holdings-count::before{content:'';display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:50%;background:#69d9a4;vertical-align:1px;box-shadow:0 0 6px #62dca380}
 .desk-records .order-list li{font-size:.82rem;overflow-wrap:anywhere}
 #blind-holdings .desk-position{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 0}
 .desk-position strong,.desk-position small{display:block}.desk-position strong{font-variant-numeric:tabular-nums}.desk-position small{margin-top:3px;color:#c6d1df;font-size:.75rem}
@@ -73,7 +73,7 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
 @media(max-width:420px){.blind-story-image{aspect-ratio:1.82}.blind-story-info{padding:10px 12px 12px}.blind-story-info h1{font-size:1.48rem}.blind-desk{padding:9px}.desk-module{padding:9px}}
 @media(max-width:669px){.blind-desk[data-order-locked=true] .desk-ticket{order:-1}}
 </style>
-<script src="js/hq_blind_paper_status.js?v=20261207-ordertotal1" defer></script>
+<script src="js/hq_blind_paper_status.js?v=20261207-holdings1" defer></script>
 </head><body><main>
 <nav aria-label="가상사옥 이동"><a class="btn hq-back" href="./"><span aria-hidden="true">‹</span> 가상사옥 돌아가기</a></nav>
 <header class="blind-story">
@@ -104,7 +104,7 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
 </div></div>
 <p id="blind-order-status" role="status" aria-live="polite"></p>
 <div class="desk-stack desk-records" id="blind-records" hidden>
-<section class="desk-module"><h3>보유 종목</h3><ul class="order-list" id="blind-holdings"></ul></section>
+<section class="desk-module"><h3 class="desk-holdings-head">보유 종목 <span id="blind-holdings-count" class="desk-holdings-count" hidden></span></h3><ul class="order-list" id="blind-holdings"></ul></section>
 <section class="desk-module"><h3>주문·매도 기록</h3><ul class="order-list" id="blind-orders"></ul>
 <section class="desk-realized" id="blind-realized" hidden aria-labelledby="blind-realized-title">
 <h4 id="blind-realized-title">매도 확정 손익</h4><strong id="blind-realized-total" hidden></strong>

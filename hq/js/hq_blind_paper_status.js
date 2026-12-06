@@ -166,8 +166,15 @@
   get('blind-buy-mode').setAttribute('aria-pressed',String(side==='buy'));
   get('blind-sell-mode').setAttribute('aria-pressed',String(side==='sell'));
   var list=get('blind-holdings');
-  list.replaceChildren(...((own?.holdings?.length?own.holdings:[null]).map(hold=>{
-   if(!hold)return node('li','보유 종목이 없습니다.');
+  const positions=(own?.holdings??[]).filter(row=>/^[A-J]$/.test(row.alias)&&Number.isSafeInteger(row.qty)&&row.qty>0);
+  const count=get('blind-holdings-count');
+  count.hidden=!positions.length;
+  const countText=positions.length?positions.length+'종목':'';
+  if(count.textContent!==countText)count.textContent=countText;
+  const pendingBuy=own?.orders?.some(o=>o.state==='queued'&&o.side==='buy');
+  const emptyText=!own?(h()?'보유 종목을 확인 중입니다.':'G 지갑을 연결하면 보유 종목이 표시됩니다.'):pendingBuy?'매수 체결 대기 중입니다. 체결되면 보유 종목에 표시됩니다.':'보유 종목이 없습니다.';
+  list.replaceChildren(...((positions.length?positions:[null]).map(hold=>{
+   if(!hold)return node('li',emptyText);
    var n=node('li',''),body=node('div',''),head=node('strong',hold.alias+' · '+hold.qty+'주'),details=node('small',holdingText(hold));
    n.className='desk-position';body.append(head,details);n.append(body);
    if(own.order_open&&/^[A-J]$/.test(hold.alias)){var sell=button('매도',()=>{
