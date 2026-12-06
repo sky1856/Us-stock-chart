@@ -150,11 +150,11 @@ async def case(b, url, w, h, shot):
     ok(any('월가 트레이딩 플로어' in n for n in names) and any('오션뷰 스카이 라운지' in n for n in names),
        '%d×%d 두 사무실 이름' % (w, h), names)
     by = {c['key']: c for c in cards}
-    ok('$3,000' in by['wall']['btn'], '%d×%d 3단계 월가 = $3,000' % (w, h), by['wall']['btn'])
-    ok('$7,000' in by['sky']['btn'], '%d×%d 4단계 오션뷰 = $7,000' % (w, h), by['sky']['btn'])
+    ok('3,000 G' in by['wall']['btn'], '%d×%d 3단계 월가 = 3,000 G' % (w, h), by['wall']['btn'])
+    ok('7,000 G' in by['sky']['btn'], '%d×%d 4단계 오션뷰 = 7,000 G' % (w, h), by['sky']['btn'])
     ok(by['wall']['imgOk'] and by['sky']['imgOk'], '%d×%d 사진 = 이름에 맞는 원본(월가=BIFC · 오션뷰=스카이)' % (w, h),
        (by['wall']['imgOk'], by['sky']['imgOk']))
-    ok(by['cyber']['btn'] == '$14,000' and by['salon']['btn'] == '$28,000', '%d×%d 5·6단계 가격 그대로' % (w, h),
+    ok(by['cyber']['btn'] == '14,000 G' and by['salon']['btn'] == '28,000 G', '%d×%d 5·6단계 가격 그대로' % (w, h),
        (by['cyber']['btn'], by['salon']['btn']))
     # 정원 안내 — 월가 15명 → 오션뷰 30명 순서
     go = s['guideOffice'].replace(' ', '')

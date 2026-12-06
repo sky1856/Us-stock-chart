@@ -1643,7 +1643,7 @@
         var upd = String(r.updated_at || '').replace('T', ' ').slice(0, 16);
         return '<li><b>' + alEsc(hqDisplayPersonName(nm)) + (isChairRow(r) ? ' 🏛️' : '') + '</b>'
           + '<i>' + alEsc(String(r.company || '미창업')) + '</i>'
-          + '<span>' + hqUSD(rowNet(r)) + '</span>'
+          + '<span>' + hqGold(rowNet(r)) + '</span>'
           + '<em>' + alEsc(upd || '—') + '</em></li>';
       }).join('') + '</ul>';
   }
@@ -2088,7 +2088,7 @@
 
   
 
-  /* 상점 지갑 초기화 — 첫 입장 $10,000 1회 지급(이미 받았으면 유지) */
+  /* 상점 지갑 초기화 — 첫 입장 10,000 G 1회 지급(이미 받았으면 유지) */
   /* '지금 발언' 바를 회의실 사진(.scene) 바깥, 입력창 바로 위로 옮긴다 —
      사진 속 명패를 절대 가리지 않게(회장님 지시). */
   
@@ -2665,7 +2665,7 @@ document.addEventListener('keydown', function (e) {
       var _hasNm = '';
       try { _hasNm = localStorage.getItem('ckq.my.name') || ''; } catch (e) {}
       if (_hasNm) setTimeout(function () {
-        hqToast('🎁 첫 입장 기념 — 지갑에 ' + hqUSD(HQ_BASE) + ' 지급! 상점에서 의상을 구매해 보세요', 'ok');
+        hqToast('🎁 첫 입장 기념 — 지갑에 ' + hqGold(HQ_BASE) + ' 지급! 상점에서 의상을 구매해 보세요', 'ok');
       }, 1400);
     }
     ['lname', 'gname'].forEach(function (id) {

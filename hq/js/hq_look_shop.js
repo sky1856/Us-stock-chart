@@ -131,7 +131,7 @@
 
   /* ── 실사 완성 프리셋 — 의상·액세서리가 실제로 착용된 사진을 그대로 쓴다 ──
      (도형 얹기 없음. SVG 합성은 사진 자산이 없을 때만 쓰는 예비 경로로 남긴다) */
-  /* 남여 각 10종(총 20종) — 무료 3종 + 프리미엄 7종($500~$3,000) */
+  /* 남여 각 10종(총 20종) — 무료 3종 + 프리미엄 7종(500~3,000 G) */
   /* ── 👕 의상 8종 · 🕶️ 액세서리 8종 · ✨ 세트 6종 (2026-11-29 분리) ────────
      · 의상 슬롯(fit)과 액세서리 슬롯(acc)을 완전히 분리 — 자유롭게 조합 착용
      · 전신 홀로그램은 의상 컷 + 액세서리 오버레이 + 얼굴 스타일 오버레이로 그린다 */
@@ -413,7 +413,7 @@
 
   /* ══ 🛍️ 초코퀀트 상점(부티크) — 지갑 · 20종 의상 · 요청 ══════════════════════
      지갑은 검색기 '🧪 모의투자'(apex.paper.v1)와 **완전히 분리**한다 — 검색기 손익은 읽지도 쓰지도 않는다.
-       잔액 = 기본 $10,000 + 회의실 활동 수익(퀴즈·직급 일급·AI 팀원 운용·배틀) − 상점 구매 누적 + 관리자 보너스
+       잔액 = 기본 10,000 G + 회의실 활동 수익(퀴즈·직급 일급·AI 팀원 운용·배틀) − 상점 구매 누적 + 관리자 보너스
      · 검색기 모의투자는 순수 전략 테스트용으로 그대로 독립 유지된다.
      · 잔액은 게스트에게 읽기 전용 — 오직 회의실 활동과 상점 구매로만 변한다.
      · 회장(박지훈)·초코 대표만 보너스 지급·잔액 조정·잔액 리셋 버튼을 본다. */
@@ -423,11 +423,11 @@
      · 미창업(사원) = 회사 없음 : 대표 전용(사무실·팀원·교본·보조템·가구·비서·고문·
        대표템·차량 출고·스카우트·지분/M&A·회사 사무실 꾸미기) 전부 불가.
      · 창업(대표) = 회사 있음 : 위 전부 해금. 단 상위 조건은 그대로 —
-       고문 정원 1~3명(사무실 등급) · B·A·S·SS는 회사 설립만으로 고용, 🔴 US 비서·US 고문만 오션뷰 스카이 라운지($7,000) 이상.
+       고문 정원 1~3명(사무실 등급) · B·A·S·SS는 회사 설립만으로 고용, 🔴 US 비서·US 고문만 오션뷰 스카이 라운지(7,000 G) 이상.
      · 2026-11-30 회장님 지시 — 3단계와 4단계를 통째로 맞바꿨다.
-       $3,000 = 📈 월가 트레이딩 플로어(BIFC) · $7,000 = 🌇 오션뷰 스카이 라운지(센텀시티).
+       3,000 G = 📈 월가 트레이딩 플로어(BIFC) · 7,000 G = 🌇 오션뷰 스카이 라운지(센텀시티).
        → 이 표의 정원·해금·등급과 OFFICES·FURN_MIN·OFFICE_GRADE·MEET_ROOMS 가 모두 같은 순서를 본다.
-       (해금: $3,000 월가 = 황소상·소파 · $7,000 오션뷰 = 🔴 US 비서·고문 + 아쿠아리움·바)
+       (해금: 3,000 G 월가 = 황소상·소파 · 7,000 G 오션뷰 = 🔴 US 비서·고문 + 아쿠아리움·바)
      · 사원도 가능 : 모의투자(회의실 가상투자)·게스트룸·은행(예금·정기·대출·보험)·
        부티크 의상/액세서리/세트·선물·경험치 책·1일 일급.
      · 방문 대상도 같다 : 회사가 없는 사람에게는 팀원·비서·고문·지분이 '없음'.
@@ -445,30 +445,35 @@
   
     var HQB_KEY;     // 회의실 상점 지갑(구매·보너스만 저장)
     var PAPER_KEY;      // 검색기 모의투자 — 회의실 지갑과 무관(합산하지 않음)
-    var HQ_BASE;                  // 최초 지급 $10,000 (1회)
+    var HQ_BASE;                  // 최초 지급 10,000 G (1회)
   /* prize = 운용 실현손익(주식·코인·AI 팀원) 만 · earn = 현금성 수입(일급·퀴즈·이자)
      → 직급 승진은 오직 prize(=pnl) 로만 오른다 (일급→승진→일급 무한루프 차단) */
     var SHOP;
 
   function hqNum(v) { var n = Number(v); return isFinite(n) ? n : 0; }
-  function hqUSD(v) {
+  /* 화폐 표기 두 가지 — 게임 머니는 골드(G), 실전·모의투자 주식 시세는 달러($).
+     2026-12-07 회장님 지시 — 게임 안 달러($) 표기를 골드(G)로 통일(숫자는 그대로, 단위만 바꾼다).
+     · 골드 형식은 신형 G 지갑(골동품·블라인드 모의투자·기기 상점)과 같은 '1,234 G' 한 가지로 맞춘다. */
+  function hqMoney(v) {
     var n = Math.round(hqNum(v) * 100) / 100;
-    var s = (Math.abs(n - Math.round(n)) < 0.005)
+    return (Math.abs(n - Math.round(n)) < 0.005)
       ? Math.round(n).toLocaleString('en-US')
       : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return '$' + s;
   }
-  function hqSigned(v) { var n = hqNum(v); return (n >= 0 ? '+' : '\u2212') + hqUSD(Math.abs(n)); }
+  function hqGold(v) { return hqMoney(v) + ' G'; }            /* 게임 머니 — 지갑·창업비·일급·은행·차량·자산 */
+  function hqUSD(v) { return '$' + hqMoney(v); }              /* 주식 시세·실전투자금 — 달러 그대로 */
+  function hqSigned(v) { var n = hqNum(v); return (n >= 0 ? '+' : '\u2212') + hqGold(Math.abs(n)); }
+  function hqSignedUsd(v) { var n = hqNum(v); return (n >= 0 ? '+' : '\u2212') + hqUSD(Math.abs(n)); }
 
   /* ══════════════════════════════════════════════════════════════════════
      ⭐ v5 (2026-11-29) — 레벨 · 수량 인벤토리 · 보조 아이템 · 부서/인연도
      ══════════════════════════════════════════════════════════════════════ */
   /* ── ⭐ 레벨 시스템 — 내 캐릭터 Lv.1~10 MAX · AI 팀원 Lv.1~10 MAX (누적수익 1XP) ──
-     AI 팀원은 누적수익 $50,000 에서 Lv.10 MAX — 레벨이 오를수록 수익 보너스 +40% 까지.
+     AI 팀원은 누적수익 50,000 G 에서 Lv.10 MAX — 레벨이 오를수록 수익 보너스 +40% 까지.
      (2026-11-29 회장님 지시: Lv.10 MAX 확장 + 레벨별 직급 해금)
      (2026-11-30 회장님 지시 "대표 레벨 10까지 확장": 내 캐릭터도 Lv.5→Lv.10 · 수익 보너스 +25% 까지.
       · 1~5 구간은 옛 값(0/1,500/4,500/10,000/25,000) 그대로 — 이미 오른 레벨이 내려가지 않는다.
-      · 6~10 은 같은 간격(약 1.7~1.8배)으로 늘려 Lv.10 = 누적수익 $250,000. */
+      · 6~10 은 같은 간격(약 1.7~1.8배)으로 늘려 Lv.10 = 누적수익 250,000 G. */
     var LV_TBL;
     var LV_BONUS;
   /* 🏅 내 캐릭터 Lv.1~10 칭호 — 직급(사원~부사장)과 별개인 '성장 단계' 이름.
@@ -495,7 +500,7 @@
   /* 게이지바 — 현재/다음 목표 XP (카드 · 이력서 · 게스트룸 공용) */
   function lvBarHTML(xp, kind, cls) {
     var i = lvInfo(xp, kind);
-    var cur = i.max ? 'MAX' : (hqUSD(i.xp) + ' / ' + hqUSD(i.next));
+    var cur = i.max ? 'MAX' : (hqGold(i.xp) + ' / ' + hqGold(i.next));
     return '<div class="lvg' + (i.max ? ' max' : '') + (cls ? ' ' + cls : '') + '">'
       + '<span class="lvg-t">Lv.' + i.lv + (i.max ? ' MAX' : '') + (i.bonus ? '<i>+' + Math.round(i.bonus * 100) + '%</i>' : '') + '</span>'
       + '<span class="lvg-bar"><i style="width:' + i.pct.toFixed(1) + '%"></i></span>'
@@ -736,8 +741,8 @@
     var b = xpBookInfo(k);
     if (!b) return;
     var bal = shopBalance(), price = adminMode() ? 0 : b.price;
-    if (price > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + b.nm + ' ' + hqUSD(price) + ' · 보유 ' + hqUSD(bal), 'warn'); return; }
-    ckConfirm(b.em + ' <b>' + b.nm + '</b>' + josa(b.nm) + ' <b>' + hqUSD(price) + '</b>에 구매하시겠습니까?<br>'
+    if (price > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + b.nm + ' ' + hqGold(price) + ' · 보유 ' + hqGold(bal), 'warn'); return; }
+    ckConfirm(b.em + ' <b>' + b.nm + '</b>' + josa(b.nm) + ' <b>' + hqGold(price) + '</b>에 구매하시겠습니까?<br>'
       + '구매하면 <b>📦 서적 보관함</b>에 들어갑니다 — 원할 때 꺼내 <b>내 캐릭터 또는 AI 팀원 1명</b>에게 적립하세요.',
       function () {
         SHOP.spent = Math.round((hqNum(SHOP.spent) + price) * 100) / 100;
@@ -828,7 +833,7 @@
   function slotSaveList(a) { try { localStorage.setItem(SLOTS_KEY, JSON.stringify(a)); } catch (e) {} }
   function slotSwitch(id) {
     try { shopSave(); } catch (e) {}
-    /* ⑧ 캐릭터가 바뀌면 관리자 인증·모드도 함께 초기화 — 보조는 항상 사원·$10,000 일반 게스트로 시작 */
+    /* ⑧ 캐릭터가 바뀌면 관리자 인증·모드도 함께 초기화 — 보조는 항상 사원·10,000 G 일반 게스트로 시작 */
     try { ADM_ON_MEM = false; ADM_OK_MEM = false; } catch (e) {}
     try { localStorage.removeItem(ADMIN_MODE_KEY); localStorage.removeItem(ADM_OK_KEY); } catch (e) {}
     try { localStorage.setItem(SLOT_KEY, id || 'main'); } catch (e) {}
@@ -898,7 +903,7 @@
       + (cur !== 'main' ? '<button type="button" class="slot-main" data-slot-sw="main">👑 메인 캐릭터로 복귀</button>' : '')
       + '<div class="slot-new"><input id="slotNameIn" maxlength="5" placeholder="보조 캐릭터 이름 (2~5자)" aria-label="보조 캐릭터 이름">'
       + '<button type="button" data-slot-new="1">🎭 추가</button></div>'
-      + '<p class="slot-note">보조 캐릭터는 <b>항상 일반 게스트(사원 · $10,000)로 시작</b>하고, 관리자 모드와 완전히 분리됩니다. 지갑·회사·팀원은 따로 쌓이고, 👑 메인으로 돌아가면 회장 상태 그대로입니다.</p>';
+      + '<p class="slot-note">보조 캐릭터는 <b>항상 일반 게스트(사원 · 10,000 G)로 시작</b>하고, 관리자 모드와 완전히 분리됩니다. 지갑·회사·팀원은 따로 쌓이고, 👑 메인으로 돌아가면 회장 상태 그대로입니다.</p>';
   }
   function shopLoad() {
     try {
@@ -986,7 +991,7 @@
     SHOP = { v: 1, granted: true, spent: 0, bonus: 0, prize: 0, pnlCut: 0, crew: [], battles: [],
              owned: shopFree(), quizLast: '', crewDay: '', at: new Date().toISOString() };
     shopSave();
-    return true;                     // 첫 입장 — $10,000 지급
+    return true;                     // 첫 입장 — 10,000 G 지급
   }
 
   /* (참고용 · 미사용) 검색기 모의투자 계좌의 누적 실현손익 — 회의실 지갑과는 완전히 분리되어 더 이상 합산하지 않는다 */
@@ -1043,7 +1048,7 @@
   function setAdminVerified() { ADM_OK_MEM = true; markAdmKnown(); }   /* PIN 통과 = 이 기기는 '관리자인 줄 아는 기기' */
   function clearAdminVerified() { ADM_OK_MEM = false; }
   /* ── 👑 관리자 모드 — 헤더·상점 토글로 ON/OFF · PIN(4자리) 1회 인증 유지 ─────
-     · ON  : 지갑 수정(+$1,000 · 임의 잔액 · 리셋) · 창업/사무실/정원/팀원/교본 무제한 · 서버 초기화(🗑️)
+     · ON  : 지갑 수정(+1,000 G · 임의 잔액 · 리셋) · 창업/사무실/정원/팀원/교본 무제한 · 서버 초기화(🗑️)
      · OFF : 일반 사용자와 똑같은 모든 제한·규칙이 그대로 적용된다. */
     var ADMIN_MODE_KEY;   /* 옛 키 — 자동 유지 금지(시작할 때 지운다) */
   /* 🔑 관리자 인증 이력 — 이 기기에서 한 번이라도 PIN 을 통과했거나 회장 지갑으로 확인됐다면 '1'.
@@ -1411,7 +1416,7 @@
     /* 사무실 등급별 상한 */
     crewCap: { default: 5, garage: 5, wall: 15, sky: 30, cyber: 50, salon: Infinity },
     advCap: { garage: 1, default: 1, wall: 1, sky: 2, cyber: 2, salon: 3 },
-    specialMinOffice: 'sky',           /* 🔴 US 비서·US 고문 해금 사무실 = $7,000 오션뷰 스카이 라운지 (B·A·S·SS는 회사 설립만) */
+    specialMinOffice: 'sky',           /* 🔴 US 비서·US 고문 해금 사무실 = 7,000 G 오션뷰 스카이 라운지 (B·A·S·SS는 회사 설립만) */
     grade: { office: { garage: 0, default: 1, wall: 2, sky: 3, cyber: 4, salon: 5 } }
   };
 try { window.HQ_RULES = HQ_RULES; window.hqCan = hqCan; } catch (e) {}
@@ -1522,7 +1527,7 @@ function devChairEntry() {
    로고 진입로는 logoSecret() 하나로 통일했으므로 이 리스너는 없뱄다(중복 핸들러 = PIN 창 두 번·무단 통과). */
 
 /* 🔄 2026-12-01 회장님 지시(#32973) — '내 테스트 초기화'
-   회장 본인 브라우저의 **로컬 테스트 데이터만** $10,000 · 사원 · 단칸방 첫 출발 상태로 되돌린다.
+   회장 본인 브라우저의 **로컬 테스트 데이터만** 10,000 G · 사원 · 단칸방 첫 출발 상태로 되돌린다.
    · 유지: 회장 권한 adm-known(ckq.adm.known) · 내 이름(박지훈) · PIN 해시 → 다시 PIN 을 묻지 않는다.
    · 삭제: 이 브라우저의 게임 상태(지갑·사무실·회의실·차량·팀원·아이템·지분·의상·퀘스트·슬롯…)
    · 서버(hq_wallets·hq_messages)와 다른 사람 데이터는 절대 건드리지 않는다. */
@@ -1562,7 +1567,7 @@ function devTestReset() {
     }
     b.removeAttribute('data-armed');
     b.textContent = '🔄 내 테스트 초기화';
-    ckConfirm('🔄 <b>내 테스트 초기화</b><br>이 브라우저의 로컬 테스트 데이터만 $10,000 · 사원 · 단칸방 첫 출발 상태로 되돌립니다.<br>회장 권한은 그대로 유지되고, <b>서버 기록·다른 사람 데이터는 건드리지 않습니다.</b>',
+    ckConfirm('🔄 <b>내 테스트 초기화</b><br>이 브라우저의 로컬 테스트 데이터만 10,000 G · 사원 · 단칸방 첫 출발 상태로 되돌립니다.<br>회장 권한은 그대로 유지되고, <b>서버 기록·다른 사람 데이터는 건드리지 않습니다.</b>',
       function () { devTestReset(); }, { ok: '🔄 초기화', warn: true });
   }, true);
 })();
