@@ -40,6 +40,13 @@ html[data-theme=light] #ckq-invest-board .ib-filters select{background:#e7f4ff}
 .ib-fill-group summary span{min-width:0;overflow-wrap:anywhere}
 .ib-fill-group summary small{margin-left:auto;white-space:nowrap;font-weight:600}
 .ib-fill-group ol{list-style:none;padding:0;margin:0}
+.ib-perf{margin:12px 0;padding:0 8px 6px;border:1px solid #456c87;border-radius:10px}
+.ib-perf table{width:100%;border-collapse:collapse;font-size:.84rem}
+.ib-perf caption{text-align:left;font-size:.96rem;font-weight:750;padding:8px 0}
+.ib-perf th,.ib-perf td{border-top:1px solid #365570;padding:7px 4px;text-align:right}
+.ib-perf th:first-child,.ib-perf td:first-child{text-align:left;overflow-wrap:anywhere}
+.ib-perf td:not(:first-child){font-variant-numeric:tabular-nums}
+.ib-perf .ib-perf-note{margin:6px 0 0;font-size:.77rem}
 #ckq-invest-board li{display:grid;grid-template-columns:1fr minmax(0,1fr) minmax(0,1fr);column-gap:10px;row-gap:4px;border-top:1px solid #365570;padding:9px 0}
 #ckq-invest-board li>*{min-width:0;overflow-wrap:anywhere}
 #ckq-invest-board li small{grid-column:1/-1}
@@ -202,7 +209,7 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
       <option value="benchmark">비교 기준</option><option value="short_rebound">급락 반등 전담</option><option value="short_breakout">단기 박스 돌파 전담</option><option value="short_engulfing">캔들 반전 전담</option><option value="short_pullback">상승 추세 눌림목 전담</option><option value="legend_turtle">터틀 추세추종가</option><option value="legend_vcp">VCP 압축 돌파가</option><option value="unknown">확인되지 않음</option>
     </select></label>
   </div>
-  <p data-ib-status role="status">확인된 체결을 불러오는 중…</p><div data-ib-list role="region" aria-label="전략별 가상투자 체결"></div>
+  <p data-ib-status role="status">확인된 체결을 불러오는 중…</p><div data-ib-performance class="ib-perf" hidden></div><div data-ib-list role="region" aria-label="전략별 가상투자 체결"></div>
   <button type="button" data-ib-more hidden>더 보기</button>
   <details id="ibResearch">
     <summary>전략 연구 결과 · 대회 기록 아님</summary>
@@ -215,7 +222,7 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
   'use strict';
   const board=document.getElementById('ckq-invest-board'),open=document.getElementById('ckq-invest-data');
   if (!board || !open) return;
-  const list=board.querySelector('[data-ib-list]'), status=board.querySelector('[data-ib-status]');
+  const list=board.querySelector('[data-ib-list]'), status=board.querySelector('[data-ib-status]'), performance=board.querySelector('[data-ib-performance]');
   const refresh=board.querySelector('[data-ib-refresh]'),more=board.querySelector('[data-ib-more]');
   const PAGE_SIZE=60,LEGACY_LIMIT=30,INITIAL_PAGES=5;
   const TYPE={employee:'임직원',guest:'게스트',ai_crew:'AI 팀원',dot_sim:'닷'};
@@ -241,15 +248,47 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
     li.append(node('strong',row.ticker+' · '+(row.side==='buy'?'매수':'매도')),node('span',p+' '+row.currency),date,
       node('small',more+(actor?' · 실험 참가자: '+actor:'')+(strategy?' · 전략: '+strategy:(rule?'':' · 전략 유형 확인되지 않음'))));
     if(rule)li.append(node('small','전략 기준: '+rule));
+    const net=row.realized_pnl;
+    const numeric=row.side!=='sell'?NaN:typeof net==='number'?net:
+      (typeof net==='string' && /^-?\d+(?:\.\d+)?$/.test(net.trim())?Number(net):NaN);
     if(row.side==='sell'){
-      const net=row.realized_pnl;
-      const numeric=typeof net==='number'?net:
-        (typeof net==='string' && /^-?\d+(?:\.\d+)?$/.test(net.trim())?Number(net):NaN);
       li.append(node('small',Number.isFinite(numeric)?
         '실현 순손익(비용 차감 후) '+new Intl.NumberFormat('ko-KR',{maximumFractionDigits:row.currency==='USD'?0:8,signDisplay:'exceptZero'}).format(numeric)+' '+row.currency:
         '실현 순손익 확인되지 않음'));
     }
-    return {element:li,role:row.role,category};
+    return {element:li,role:row.role,category, side:row.side,currency:row.currency,realized:Number.isFinite(numeric)?numeric:null};
+  }
+  function renderPerformance(groups,ordered){
+    performance.hidden=!ordered.length;
+    performance.replaceChildren();
+    if(!ordered.length)return;
+    const table=node('table',''), caption=node('caption','전략별 총 성과'), head=node('thead',''), hr=node('tr',''), body=node('tbody','');
+    ['전략','체결','총 실현손익','승률'].forEach(label=>{
+      const th=node('th',label);th.scope='col';hr.append(th);
+    });
+    head.append(hr);
+    for(const key of ordered){
+      const trades=groups.get(key), sums=new Map();let won=0, closed=0, missing=0;
+      for(const t of trades){
+        if(t.side!=='sell')continue;
+        if(t.realized===null){missing++;continue;}
+        closed++;if(t.realized>0)won++;
+        sums.set(t.currency,(sums.get(t.currency)||0)+t.realized);
+      }
+      const tr=node('tr',''), name=node('th',CATEGORY[key]||'전략 미확인');name.scope='row';
+      const money=node('td','');
+      if(!sums.size)money.textContent='—';
+      for(const [currency,val] of sums){
+        const fmt=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:currency==='USD'?0:8,signDisplay:'exceptZero'});
+        money.append(node('div',fmt.format(val)+' '+currency));
+      }
+      if(missing)money.append(node('div','손익 미확인 '+missing+'건'));
+      const win=closed?new Intl.NumberFormat('ko-KR',{style:'percent',maximumFractionDigits:1}).format(won/closed)+' ('+won+'/'+closed+')':'—';
+      tr.append(name,node('td',trades.length+'건'),money,node('td',win));body.append(tr);
+    }
+    table.append(caption,head,body);
+    const note=node('p',(hasMore||legacy?'불러온 기록만 집계했습니다. ':'')+'비용 차감 후 종결된 매도 기준입니다. 미청산 손익은 포함하지 않습니다.');
+    note.className='ib-perf-note';performance.append(table,note);
   }
   function renderFills(){
     more.hidden=!hasMore;
@@ -263,6 +302,7 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
       groups.get(row.category).push(row);
     }
     const ordered=[...Object.keys(CATEGORY),'unknown'].filter(k=>groups.has(k));
+    renderPerformance(groups,ordered);
     list.replaceChildren(...ordered.map(key=>{
       const trades=groups.get(key), section=node('details',''), summary=node('summary','');
       section.className='ib-fill-group';section.dataset.strategy=key;
