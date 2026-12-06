@@ -1,0 +1,37 @@
+{
+  "kind": "isolated_dot_equipment_test",
+  "productionApplied": false,
+  "noWalletOrRankingWrites": true,
+  "round": 2,
+  "scope": "test-only",
+  "selectedStrategy": {
+    "label": "20·60일선 추세 테스트",
+    "id": "checkout-ma20-60-test",
+    "version": "ckq08.analyst.ma20-60.close.v1",
+    "receiptId": "ckq08-isolated-qa-7450361419"
+  },
+  "scannerCommit": "d393e8a4dba192a7d967d7125b861cd1cf4e0fb0",
+  "scannerSha256": "193ad906a186d510b282fbe4f4192497ed3b98d9856d61151864a06edeaa69e8",
+  "window": {
+    "from": "2025-12-05",
+    "to": "2026-12-04",
+    "sessions": 251
+  },
+  "symbols": [
+    "AAPL",
+    "MSFT",
+    "NVDA",
+    "QQQ"
+  ],
+  "participants": 6,
+  "excludedGameBuffs": true,
+  "initialUsd": 10000,
+  "feePerSide": 0.0003,
+  "slippagePerSide": 0.0005,
+  "verified": {
+    "fillCount": 112,
+    "firstFillDate": "2025-12-08",
+    "allFillsAfterDecision": true,
+    "sameReceiptOnRetry": true
+  }
+}
