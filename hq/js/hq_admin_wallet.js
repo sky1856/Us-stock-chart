@@ -334,12 +334,20 @@
       + act + '</div>';
   }
   /* ✨ 세트 상품 카드 */
+  function shopSetLegacy(st){
+    var g=fashionGold();
+    return (!!outfitOf(st.fit)?.price&&!!SHOP.owned?.[st.fit]&&!g?.has('fashion','fashion_'+st.fit))||st.accs.some(function(k){return !!accOf(k)?.price&&!!SHOP.accs?.[k]&&!g?.has('acc','acc_'+k);});
+  }
+  function shopSetPurchasable(st){
+    var g=fashionGold();
+    if(!g?.ready()||shopSetLegacy(st))return false;
+    return !(!!outfitOf(st.fit)?.price&&shopOwned(st.fit))&&!st.accs.some(function(k){return !!accOf(k)?.price&&accOwned(k);});
+  }
   function setCardHTML(sexKey, st) {
     var sx = sexKey === 'f' ? 'f' : 'm';
     var ph = ASSETS[fullBodyKey({ sex: sx, fit: st.fit })] || '';
     var own = shopOwned(st.fit) && st.accs.every(function (k) { return accOwned(k); });
-    var full = hqNum((outfitOf(st.fit) || {}).price);
-    st.accs.forEach(function (k) { full += hqNum(accOf(k).price); });
+    var can=shopSetPurchasable(st),gold=fashionGold();
     var trying = TRY && meTrying === st.fit && (st.accs[0] || 'none') === shopPreviewLook().acc;
     return '<div class="set-c' + (own ? ' owned' : '') + (trying ? ' trying' : '') + '">'
       + (typeof sexBadgeHTML === 'function' ? sexBadgeHTML(st) : '')
@@ -349,11 +357,11 @@
       + '<span class="shop-ph-z">🔍 전신</span></span>'
       + '<b class="set-nm">' + st.label + ' <i class="ck6-cha-b">✨ 매력 +' + hqNum(st.cha) + '</i></b>'
       + '<i class="set-note">' + st.note + '</i>'
-      + '<span class="set-p">' + (own?'구성품 보유':'세트 구매 준비 중 · 단품 구매 가능') + '</span>'
+      + '<span class="set-p">' + (own?'구성품 보유':can?fashionPrice(st):gold?.ready()?'일부 구성품 보유 · 필요한 단품 구매':'게임머니 지갑 확인 필요') + '</span>'
       + (own ? '<button type="button" class="set-b wear" data-shopwear="set:' + st.k + '"'
           + ' title="세트를 바로 착용합니다">' + (String(meModel.fit || '') === st.fit ? '착용 중' : '착용') + '</button>'
         : '<button type="button" class="set-b try" data-settry="' + st.k + '">✨ 세트 미리 입어보기</button>'
-          )
+          + (can?'<button type="button" class="set-b buy" data-setbuy="'+st.k+'">'+fashionPrice(st)+' 구매</button>':''))
       + '</div>';
   }
 
@@ -484,7 +492,7 @@
       var skey = 'shop-buy-set';
       var setList = (typeof sexFilterList === 'function') ? sexFilterList(SETS, skey, sexKey) : SETS;
       var ssx = (typeof SEX_FILTER === 'object') ? String(SEX_FILTER[skey] || 'all') : 'all';
-      var ssig = 'set|' + sexKey + '|' + ssx + '|' + String(meModel.fit || '') + '|' + shopVer() + '|' + (TRY ? 't' + meTrying + meAccTrying : '');
+      var ssig = 'set|'+String(!!fashionGold()?.ready())+'|' + sexKey + '|' + ssx + '|' + String(meModel.fit || '') + '|' + shopVer() + '|' + (TRY ? 't' + meTrying + meAccTrying : '');
       if (grid.getAttribute('data-sig') !== ssig) {
         grid.innerHTML = setList.map(function (st) { return setCardHTML(sexKey, st); }).join('');
         grid.setAttribute('data-sig', ssig);
@@ -548,7 +556,7 @@
   }
   /* 🕶️ 액세서리 구매 · 착용 */
   function shopAccBuy(k,conf){var item=accOf(k);if(!item)return false;if(accOwned(k))return true;return fashionBuy('acc',item,conf);}
-  function shopSetBuy(k) {var set=setOf(k);if(set&&shopOwned(set.fit)&&set.accs.every(accOwned))return true;hqToast('세트는 G 결제 연결 전까지 구매할 수 없습니다.','warn');return false;}
+  function shopSetBuy(k){var st=setOf(k);if(!st)return false;if(shopOwned(st.fit)&&st.accs.every(accOwned))return true;if(!shopSetPurchasable(st)){hqToast('세트 구매 조건을 다시 확인해 주세요. 보유 구성품은 다시 결제하지 않습니다.','warn');return false;}fashionGold().bundlePurchase(st,function(){return shopSetLegacy(st);});return false;}
 
   /* ✨ 상점 요청 — 회의록 + hq_messages '[옷장 요청 · 작성자] …' */
   function shopRequest(inputId) {
