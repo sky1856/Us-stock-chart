@@ -1,0 +1,6 @@
+
+/* Give team experience totals their own line so they never collide with staff action buttons. */
+#companyModal .om-nm .lvg{display:grid;grid-template-columns:minmax(0,max-content) minmax(18px,1fr);column-gap:7px;row-gap:3px;align-items:center;width:100%;min-width:0}
+#companyModal .om-nm .lvg-t{min-width:0;white-space:normal;overflow-wrap:anywhere}
+#companyModal .om-nm .lvg-bar{min-width:0;width:100%}
+#companyModal .om-nm .lvg-x{grid-column:1/-1;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}

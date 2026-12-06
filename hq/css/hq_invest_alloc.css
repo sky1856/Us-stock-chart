@@ -1,0 +1,7 @@
+
+.ckq-alloc{margin:10px 0;padding:10px 12px;border:1px solid rgba(110,181,226,.30);border-radius:11px}
+.ckq-alloc summary{min-height:44px;line-height:44px;cursor:pointer;font-weight:800}
+.ckq-alloc-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(3.5rem,5rem) 1rem;gap:8px;align-items:center;min-height:44px}
+.ckq-alloc-row input{box-sizing:border-box;width:100%;min-height:44px;font-size:16px;color:inherit;background:rgba(0,0,0,.18);border:1px solid rgba(110,181,226,.55);border-radius:8px;text-align:right;padding:0 8px}
+.ckq-alloc-row span{overflow-wrap:anywhere}.ckq-alloc-actions{display:flex;gap:8px;flex-wrap:wrap}.ckq-alloc-actions button{min-height:44px}
+.ckq-alloc small{display:block;margin-top:8px;line-height:1.5}

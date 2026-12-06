@@ -1,0 +1,117 @@
+
+@media (min-width:601px) and (max-width:900px) {
+  .mbar .mroom > .gmbtn-invest {width:auto;height:auto;min-height:34px;padding:0 9px;text-decoration:none;color:#ffe9be;background:rgba(255,214,138,.13)}
+  .mbar .mbar-tools:not(:has(> :not(.gmbtn-me))) {display:none}
+}
+/* Shared mobile room layout: header + expandable stage + history + composer. */
+@media (max-width:900px) {
+  body.mode3d:not(.screen-open):not(.kb-open) .app {
+    height:min(var(--vv-h,var(--app-h,100svh)),var(--ckq-visible-h,100dvh))!important;
+    max-height:var(--ckq-visible-h,100dvh)!important;min-height:0!important
+  }
+  body.mode3d:not(.screen-open):not(.kb-open) .room.is3d > .stagewrap {
+    flex:1 1 0!important;height:auto!important;
+    min-height:clamp(104px,26dvh,160px)!important;max-height:none!important;margin-bottom:0
+  }
+  body.mode3d:not(.screen-open):not(.kb-open) .room.is3d > .composer {
+    flex:0 0 auto!important;min-height:0;order:2!important;margin-top:0;z-index:8
+  }
+  body.mode3d:not(.screen-open):not(.kb-open)[data-ckq-private-chat] .room.is3d > #hqPrivateThread {
+    flex:0 1 clamp(68px,15dvh,104px);min-height:62px;max-height:104px;order:1!important;
+    padding:4px 8px;gap:3px;margin:4px 8px
+  }
+  body.mode3d:not(.screen-open):not(.kb-open) #hqPrivateThread header {font-size:11px}
+  body.mode3d:not(.screen-open):not(.kb-open) #hqPrivateThread header button {min-height:28px;padding:2px 6px}
+  body.mode3d.kb-open:not(.screen-open) #hqNext {display:none!important}
+  /* The public avatars and TV share coordinates with the room image: preserve its aspect ratio. */
+  /* Public mobile stage, chat cards and composer are separate flex siblings. */
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d > .stagewrap {
+    min-height:clamp(100px,23dvh,145px)!important;
+  }
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d > #bstage {
+    position:relative;inset:auto;order:1!important;flex:0 1 auto;
+    box-sizing:border-box;margin:0;min-height:0;max-height:clamp(120px,37dvh,252px);
+    overflow:hidden;padding:4px 8px;gap:4px;
+  }
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d > #bstage > :is(.bs-now,.bs-recent:not([hidden])) {
+    display:flex!important;flex:0 1 auto!important;flex-direction:column;align-items:stretch;
+    min-height:0;overflow:hidden!important;pointer-events:auto;padding:5px 8px;gap:3px;
+  }
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d > #bstage > .bs-now {
+    min-height:44px;max-height:clamp(84px,25dvh,168px);
+  }
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d > #bstage > .bs-recent:not([hidden]) {
+    min-height:32px;max-height:74px;
+  }
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage .bsr-body {
+    font-size:11px;line-height:1.4;max-height:4.2em!important;
+  }
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage .bsr-row {font-size:inherit;line-height:inherit}
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage .bsr-h {font-size:9px;line-height:11px;margin:0}
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage .bsr-foot {display:none}
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage :is(.bs-hd,.bsr-h,.bsr-foot) {flex:0 0 auto}
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage :is(.bs-feed,.bsr-body) {
+    flex:0 1 auto;min-height:0;max-height:none;overflow-y:auto!important;overflow-x:hidden;
+    overflow-anchor:none;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;
+  }
+  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d .scene-bg {display:block}
+  /* The private office has no seats anchored to the image; cover the full stage without stretching. */
+  body.office-alt.mode3d:not(.screen-open):not(.kb-open) .room.is3d .plane {
+    height:100%!important;aspect-ratio:auto;transform:none
+  }
+  body.office-alt.mode3d:not(.screen-open):not(.kb-open) .room.is3d .roomshot {object-position:38% 66%}
+  body.office-alt.mode3d:not(.screen-open):not(.kb-open) .room.is3d .stage43 {height:100%}
+  body.office-alt.mode3d:not(.screen-open):not(.kb-open) #officeOwner {bottom:5%;height:74%}
+}
+
+/* The More menu combines buttons and a link; keep all of them the same shape and size. */
+@media (max-width:900px) {
+  .mbar .mroom > .rm-more {border-radius:8px}
+  .mbar .mroom .mroom-more-panel > .rm-in-more {
+    box-sizing:border-box;display:flex;align-items:center;justify-content:flex-start;
+    width:100%;min-width:0;min-height:40px!important;height:40px!important;
+    padding:0 9px;margin:0;gap:5px;border-radius:8px;
+    border:1px solid rgba(104,167,214,.40);background:rgba(21,47,68,.62);color:#e9f4ff;
+    font-size:11px;white-space:nowrap;text-decoration:none
+  }
+  .mbar .mroom .mroom-more-panel > .rm-in-more:hover {background:rgba(55,98,129,.72)}
+}
+
+/* Compact phone controls without shrinking the message text or changing the desktop. */
+@media (max-width: 600px) {
+  body .app .mbar {padding:4px 7px 3px}
+  .app .mbar-top {gap:4px;row-gap:3px}
+  .app .mroom {gap:3px;margin-top:3px}
+  .app .mroom > .rm, .app .mroom > .theme-dd > .rm {
+    min-height:28px;padding:2px 5px;gap:3px;font-size:10px;white-space:nowrap;
+  }
+  .app .mroom > .rm em, .app .mroom > .theme-dd > .rm em {font-size:10px}
+  .app .mbar .mroom > .gmbtn-invest {
+    min-height:28px!important;width:auto;height:auto;margin:0;padding:0 6px;gap:3px;font-size:10px;text-decoration:none;
+  }
+  .app .mbar .mroom > .gmbtn-invest {color:#ffe9be;border-color:rgba(246,205,122,.42);background:rgba(255,214,138,.13)}
+  .app .mbar .mbar-tools:not(:has(> :not(.gmbtn-me))) {display:none}
+  body.meet-alt .meet-stage {--ms-sole:15px;--ms-fig-h:min(60%,calc(100% - var(--ms-floor) - var(--ms-sole) - 47px))}
+  body.meet-alt .ms-top {top:5px;left:5px;right:5px;gap:4px}
+  body.meet-alt .ms-top .ms-open {font-size:9px;min-height:28px;padding:3px 6px;white-space:nowrap}
+  body.meet-alt .ms-room-actions, body.meet-alt .ms-staff-nav {gap:3px}
+  body.meet-alt .ms-top .ms-nm {min-width:0}
+  body.meet-alt .ms-top .ms-grade {padding:3px 6px;white-space:nowrap}
+  body.mode3d .hq-next {min-height:0;margin:0 0 4px;padding:3px 7px;gap:4px}
+  body.mode3d .hq-next-go {min-height:30px;padding:3px 7px;font-size:10px}
+  body.mode3d .hq-next-copy {gap:0}
+}
+/* Office-only: one floor line, and plates below the shoes. */
+body.office-alt.mode3d:not(.meet-alt) .scene > :is(#officeOwner,#hqOfficeSecretary){
+  bottom:clamp(24px,7%,42px);height:80%;
+}
+body.office-alt.mode3d:not(.meet-alt) #officeOwner > img{
+  position:absolute;left:50%;bottom:0;width:auto;max-width:none;height:100%;transform:translateX(-50%);
+}
+body.office-alt.mode3d:not(.meet-alt) :is(#hqOfficeOwnerPlate,#hqOfficeSecretary .ct-plate){
+  top:calc(100% + 3px);bottom:auto;transform:translateX(-50%);box-sizing:border-box;
+  height:max-content;max-height:20px;white-space:nowrap;overflow:hidden;
+}
+@media(max-width:760px){
+  body.office-alt.mode3d:not(.meet-alt) .scene > :is(#officeOwner,#hqOfficeSecretary){height:74%}
+}

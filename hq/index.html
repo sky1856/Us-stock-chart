@@ -16,102 +16,9 @@
 <script src="js/hq_mobile_viewport.js?v=20261205chatsteady1"></script>
 <link rel="stylesheet" href="css/hq_quest.css?v=20261201">
 
-<style>
-[data-hq-text-rejected]{outline:1px solid #ef8f8f;outline-offset:-1px}
-#hqPrivateThread[hidden],#hqOfficeSecretary[hidden],#hqOfficeSecretaryToggle[hidden],#hqOfficeSecretaryChoice[hidden]{display:none!important}
-#hqOfficeOwnerPlate{position:absolute;z-index:6;left:50%;bottom:1px;transform:translate(-50%,35%);width:max-content;max-width:min(38vw,170px);padding:2px 7px;gap:4px;border:1px solid rgba(246,205,122,.58);background:#252013;color:#fff0c8;white-space:nowrap;pointer-events:none}
-#hqOfficeOwnerPlate b{min-width:0;overflow:hidden;text-overflow:ellipsis}
-#hqOfficeOwnerPlate i{flex:0 0 auto;font-style:normal;color:#e5c583}
-#hqOfficeSecretary{display:none;position:absolute;z-index:5;left:70%;bottom:5%;width:clamp(50px,18%,190px);height:80%;transform:translateX(-50%);pointer-events:none}
-body.office-alt.mode3d #hqOfficeSecretary:not([hidden]){display:block}
-#hqOfficeSecretary img{display:block;position:absolute;left:50%;bottom:0;width:auto;max-width:none;height:100%;transform:translateX(-50%) translateY(var(--sec-fit-bottom,0%)) scale(var(--sec-fit-scale,1));transform-origin:50% 100%}
-#hqOfficeSecretary .ct-plate{position:absolute;left:50%;bottom:0;transform:translate(-50%,80%);width:max-content;max-width:112%}
-body.office-alt #hqOfficeSecretaryToggle{top:auto;bottom:7px;right:7px;min-height:34px;z-index:10}
-#hqOfficeSecretaryToggle[aria-pressed="true"]{border-color:#9ad8fa;color:#e7f5ff;background:#172c44}
-#hqOfficeSecretaryChoice{position:absolute;bottom:46px;right:7px;z-index:11;display:grid;gap:4px;max-width:50%;padding:5px;border:1px solid #37617e;border-radius:9px;background:#102338}
-#hqOfficeSecretaryChoice button{padding:3px 8px;min-height:34px;border:1px solid #37617e;border-radius:7px;background:#19354b;color:#e7f5ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media(max-width:760px){#hqOfficeSecretary{left:69%;height:74%;bottom:5%}}
-body[data-ckq-private-chat] #hqPrivateThread:not([hidden]){display:flex;flex-direction:column;min-height:78px;min-width:0;flex:1 1 auto;margin:6px 9px;padding:8px 10px;gap:6px;border:1px solid rgba(140,190,235,.24);border-radius:12px;background:#0d1a2c;color:#e9f4ff}
-body[data-ckq-private-chat] .room{display:flex;flex-direction:column}
-body[data-ckq-private-chat] .room.is3d>#hqPrivateThread{flex:0 1 clamp(100px,24dvh,205px);max-height:clamp(100px,24dvh,205px)}
-body[data-ckq-private-chat] .room.is3d>.stagewrap{margin-bottom:0}
-body[data-ckq-private-chat] :is(#chat,#pinned,#filters,#bstage,#holoLayer,#gholoLayer,#tpop,#typingNote,#dotBridgeLine,#quick,#attachBtn,.composer .hint){display:none!important}
-#hqPrivateThread header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;font-size:12px}
-#hqPrivateThread header div{display:flex;flex-wrap:wrap;gap:5px}
-#hqPrivateThread header button{min-height:32px;padding:3px 8px;color:#e9f4ff;background:#172b43;border:1px solid #385570;border-radius:7px;font:inherit;cursor:pointer}
-#hqPrivateRows{min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:5px;font-size:12px}
-#hqPrivateRows p{margin:2px 0 4px;color:#b6cce0}
-.hq-private-row{padding:5px 8px;background:#162942;border-radius:8px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
-.hq-private-row.own{background:#29334a}
-.hq-private-row b{margin-right:6px;color:#ffe5a8}
-body[data-ckq-private-chat] .composer .crow{grid-template-columns:minmax(0,1fr) auto}
-@media(max-width:900px){
- body.kb-open[data-ckq-private-chat] .room.is3d>#hqPrivateThread{min-height:94px;max-height:128px;flex:0 1 122px}
-}
-
-/* Own meeting room only: use the secretary conversation's visual language. */
-body[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{background:#0d1a2c;max-height:clamp(115px,29dvh,250px);flex-basis:clamp(115px,29dvh,250px)}
-body[data-ckq-private-chat="meeting"] .room.is3d #hqPrivateRows{gap:9px;padding:1px;line-height:1.55}
-body[data-ckq-private-chat="meeting"] .room.is3d .hq-private-row{align-self:flex-start;max-width:100%;width:fit-content;padding:8px 11px;border:1px solid #31475d;border-radius:12px;background:#0b1422;color:#e8f2fc}
-body[data-ckq-private-chat="meeting"] .room.is3d .hq-private-row:not(.own) b{display:block;color:#8ed4ef;font-size:11px;margin:0 0 4px}
-body[data-ckq-private-chat="meeting"] .room.is3d .hq-private-row.own{align-self:flex-end;max-width:90%;background:linear-gradient(180deg,#ffe8a8,#e6b664);border-color:#f3cb7e;color:#271c0c}
-body[data-ckq-private-chat="meeting"] .room.is3d .hq-private-row.own b{color:#3a250c}
-body[data-ckq-private-chat="meeting"] .room.is3d #send{width:auto;min-width:62px;padding:0 10px;font-size:0}
-body[data-ckq-private-chat="meeting"] .room.is3d #send::after{content:'보내기';font-size:12px;font-weight:800}
-body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>.composer{order:1;margin-bottom:0}
-body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{order:2}
-@media(max-width:900px){
-  body.kb-open[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{min-height:94px;max-height:128px;flex-basis:122px}
-}
-</style>
-<style>
-/* Give team experience totals their own line so they never collide with staff action buttons. */
-#companyModal .om-nm .lvg{display:grid;grid-template-columns:minmax(0,max-content) minmax(18px,1fr);column-gap:7px;row-gap:3px;align-items:center;width:100%;min-width:0}
-#companyModal .om-nm .lvg-t{min-width:0;white-space:normal;overflow-wrap:anywhere}
-#companyModal .om-nm .lvg-bar{min-width:0;width:100%}
-#companyModal .om-nm .lvg-x{grid-column:1/-1;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
-</style>
-<style>
-@media (max-width:900px) {
-  /* Chat takes the actual Safari-visible viewport; browser controls remain outside the page. */
-  body.kb-open.mode3d[data-ckq-private-chat]:not(.screen-open):not(.kb-modal):is(.kb-chat-focus,:has(.composer #input:focus)) .app {
-    position:fixed!important;top:var(--vv-top,0px)!important;left:0!important;right:0!important;bottom:auto!important;
-    width:100%!important;max-width:none!important;height:var(--ckq-visible-h,var(--vv-h,100dvh))!important;
-    max-height:var(--ckq-visible-h,var(--vv-h,100dvh))!important;min-height:0!important;
-    margin:0!important;padding:0!important;gap:0!important;box-sizing:border-box;
-    display:flex!important;flex-direction:column!important;overflow:hidden!important;transform:none!important;background:#0b1422
-  }
-  body.kb-open.mode3d[data-ckq-private-chat]:not(.screen-open):not(.kb-modal):is(.kb-chat-focus,:has(.composer #input:focus)) .app > :not(.room),
-  body.kb-open.mode3d[data-ckq-private-chat]:not(.screen-open):not(.kb-modal):is(.kb-chat-focus,:has(.composer #input:focus)) .app > .room.is3d > :not(#hqPrivateThread,.composer),
-  body.kb-open.mode3d[data-ckq-private-chat]:not(.screen-open):not(.kb-modal):is(.kb-chat-focus,:has(.composer #input:focus)) #hqPrivateThread > header > div {display:none!important}
-  body.kb-open.mode3d[data-ckq-private-chat]:not(.screen-open):not(.kb-modal):is(.kb-chat-focus,:has(.composer #input:focus)) .app > .room.is3d {
-    display:flex!important;flex:1 1 0!important;flex-direction:column!important;position:relative!important;
-    inset:auto!important;width:100%!important;height:100%!important;max-height:none!important;min-height:0!important;
-    margin:0!important;padding:0!important;gap:0!important;box-sizing:border-box;border:0!important;
-    border-radius:0!important;overflow:hidden!important;background:#0b1422
-  }
-  body.kb-open.mode3d[data-ckq-private-chat]:not(.screen-open):not(.kb-modal):is(.kb-chat-focus,:has(.composer #input:focus)) .room.is3d > #hqPrivateThread {
-    order:1!important;flex:1 1 0!important;min-height:0!important;max-height:none!important;
-    margin:0!important;padding:8px 12px!important;border:0!important;border-radius:0!important;overflow:hidden
-  }
-  body.kb-open.mode3d[data-ckq-private-chat]:not(.screen-open):not(.kb-modal):is(.kb-chat-focus,:has(.composer #input:focus)) #hqPrivateThread > header {
-    flex:0 0 auto;padding:5px 0 8px;border-bottom:1px solid #263b51
-  }
-  body.kb-open.mode3d[data-ckq-private-chat]:not(.screen-open):not(.kb-modal):is(.kb-chat-focus,:has(.composer #input:focus)) .room.is3d > .composer {
-    order:2!important;flex:0 0 auto!important;position:relative!important;inset:auto!important;
-    margin:0!important;padding:6px 8px 8px!important
-  }
-  /* In conversation lists the composer fade covered the final lines on a short viewport. */
-  body .room > .composer::before {display:none!important}
-  body .room:not(.is3d) > #chat,
-  body[data-ckq-private-chat] .room #hqPrivateRows {padding-bottom:8px}
-  /* Keep the text readable in Safari even during an intermediate keyboard frame. */
-  body.kb-open[data-ckq-private-chat] .room.is3d > #hqPrivateThread:not([hidden]) {
-    min-height:108px
-  }
-  body[data-ckq-private-chat] #hqPrivateRows {flex:1 1 0;min-height:0;overscroll-behavior:contain}
-}
-</style>
+<link rel="stylesheet" href="css/hq_private_surfaces.css?v=ckq03a">
+<link rel="stylesheet" href="css/hq_team_xp.css?v=ckq03a">
+<link rel="stylesheet" href="css/hq_private_viewport.css?v=ckq03a">
 </head>
 <body>
 
@@ -1406,7 +1313,7 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
 <script src="js/hq_market_fallback.js?v=20261201"></script>
 <script src="js/hq_scan_snapshot.js?v=20261201"></script>
 
-<!-- hq/js 기능 모듈 17개 (로드 순서 고정 — 바꾸면 부팅 순서가 깨진다) --><script src="js/hq_data.js?v=20261205officestage1"></script>
+<!-- hq/js 기능 모듈 (로드 순서 고정 — 바꾸면 부팅 순서가 깨진다) --><script src="js/hq_data.js?v=20261205officestage1"></script>
 <script src="js/hq_identity.js?v=20261205qaname3"></script>
 <script src="js/hq_chat.js?v=20261205chatsteady1"></script>
 <script src="js/hq_chat_ai.js?v=20261205officefocus1"></script>
@@ -1853,133 +1760,9 @@ body:not(.kb-open)[data-ckq-private-chat="meeting"] .room.is3d>#hqPrivateThread{
      · "결제안건 다른방식으로 표시" + "몇건있는지는 알아야지" — 상단 📋 결재 알약(건수 항상 표시)으로 이동.
      ──────────────────────────────────────────────────────────────────────────────── -->
 <link rel="stylesheet" href="css/hq_narrow.css?v=20261205flows1">
-<style>
-@media (min-width:601px) and (max-width:900px) {
-  .mbar .mroom > .gmbtn-invest {width:auto;height:auto;min-height:34px;padding:0 9px;text-decoration:none;color:#ffe9be;background:rgba(255,214,138,.13)}
-  .mbar .mbar-tools:not(:has(> :not(.gmbtn-me))) {display:none}
-}
-/* Shared mobile room layout: header + expandable stage + history + composer. */
-@media (max-width:900px) {
-  body.mode3d:not(.screen-open):not(.kb-open) .app {
-    height:min(var(--vv-h,var(--app-h,100svh)),var(--ckq-visible-h,100dvh))!important;
-    max-height:var(--ckq-visible-h,100dvh)!important;min-height:0!important
-  }
-  body.mode3d:not(.screen-open):not(.kb-open) .room.is3d > .stagewrap {
-    flex:1 1 0!important;height:auto!important;
-    min-height:clamp(104px,26dvh,160px)!important;max-height:none!important;margin-bottom:0
-  }
-  body.mode3d:not(.screen-open):not(.kb-open) .room.is3d > .composer {
-    flex:0 0 auto!important;min-height:0;order:2!important;margin-top:0;z-index:8
-  }
-  body.mode3d:not(.screen-open):not(.kb-open)[data-ckq-private-chat] .room.is3d > #hqPrivateThread {
-    flex:0 1 clamp(68px,15dvh,104px);min-height:62px;max-height:104px;order:1!important;
-    padding:4px 8px;gap:3px;margin:4px 8px
-  }
-  body.mode3d:not(.screen-open):not(.kb-open) #hqPrivateThread header {font-size:11px}
-  body.mode3d:not(.screen-open):not(.kb-open) #hqPrivateThread header button {min-height:28px;padding:2px 6px}
-  body.mode3d.kb-open:not(.screen-open) #hqNext {display:none!important}
-  /* The public avatars and TV share coordinates with the room image: preserve its aspect ratio. */
-  /* Public mobile stage, chat cards and composer are separate flex siblings. */
-  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d > .stagewrap {
-    min-height:clamp(100px,23dvh,145px)!important;
-  }
-  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d > #bstage {
-    position:relative;inset:auto;order:1!important;flex:0 1 auto;
-    box-sizing:border-box;margin:0;min-height:0;max-height:clamp(120px,37dvh,252px);
-    overflow:hidden;padding:4px 8px;gap:4px;
-  }
-  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d > #bstage > :is(.bs-now,.bs-recent:not([hidden])) {
-    display:flex!important;flex:0 1 auto!important;flex-direction:column;align-items:stretch;
-    min-height:0;overflow:hidden!important;pointer-events:auto;padding:5px 8px;gap:3px;
-  }
-  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d > #bstage > .bs-now {
-    min-height:44px;max-height:clamp(84px,25dvh,168px);
-  }
-  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d > #bstage > .bs-recent:not([hidden]) {
-    min-height:32px;max-height:74px;
-  }
-  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage .bsr-body {
-    font-size:11px;line-height:1.4;max-height:4.2em!important;
-  }
-  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage .bsr-row {font-size:inherit;line-height:inherit}
-  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage .bsr-h {font-size:9px;line-height:11px;margin:0}
-  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage .bsr-foot {display:none}
-  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage :is(.bs-hd,.bsr-h,.bsr-foot) {flex:0 0 auto}
-  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d #bstage :is(.bs-feed,.bsr-body) {
-    flex:0 1 auto;min-height:0;max-height:none;overflow-y:auto!important;overflow-x:hidden;
-    overflow-anchor:none;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;
-  }
-  body.mode3d:not(.meet-alt):not(.office-alt):not(.screen-open):not(.kb-open) .room.is3d .scene-bg {display:block}
-  /* The private office has no seats anchored to the image; cover the full stage without stretching. */
-  body.office-alt.mode3d:not(.screen-open):not(.kb-open) .room.is3d .plane {
-    height:100%!important;aspect-ratio:auto;transform:none
-  }
-  body.office-alt.mode3d:not(.screen-open):not(.kb-open) .room.is3d .roomshot {object-position:38% 66%}
-  body.office-alt.mode3d:not(.screen-open):not(.kb-open) .room.is3d .stage43 {height:100%}
-  body.office-alt.mode3d:not(.screen-open):not(.kb-open) #officeOwner {bottom:5%;height:74%}
-}
+<link rel="stylesheet" href="css/hq_invest_controls.css?v=ckq03a">
 
-/* The More menu combines buttons and a link; keep all of them the same shape and size. */
-@media (max-width:900px) {
-  .mbar .mroom > .rm-more {border-radius:8px}
-  .mbar .mroom .mroom-more-panel > .rm-in-more {
-    box-sizing:border-box;display:flex;align-items:center;justify-content:flex-start;
-    width:100%;min-width:0;min-height:40px!important;height:40px!important;
-    padding:0 9px;margin:0;gap:5px;border-radius:8px;
-    border:1px solid rgba(104,167,214,.40);background:rgba(21,47,68,.62);color:#e9f4ff;
-    font-size:11px;white-space:nowrap;text-decoration:none
-  }
-  .mbar .mroom .mroom-more-panel > .rm-in-more:hover {background:rgba(55,98,129,.72)}
-}
-
-/* Compact phone controls without shrinking the message text or changing the desktop. */
-@media (max-width: 600px) {
-  body .app .mbar {padding:4px 7px 3px}
-  .app .mbar-top {gap:4px;row-gap:3px}
-  .app .mroom {gap:3px;margin-top:3px}
-  .app .mroom > .rm, .app .mroom > .theme-dd > .rm {
-    min-height:28px;padding:2px 5px;gap:3px;font-size:10px;white-space:nowrap;
-  }
-  .app .mroom > .rm em, .app .mroom > .theme-dd > .rm em {font-size:10px}
-  .app .mbar .mroom > .gmbtn-invest {
-    min-height:28px!important;width:auto;height:auto;margin:0;padding:0 6px;gap:3px;font-size:10px;text-decoration:none;
-  }
-  .app .mbar .mroom > .gmbtn-invest {color:#ffe9be;border-color:rgba(246,205,122,.42);background:rgba(255,214,138,.13)}
-  .app .mbar .mbar-tools:not(:has(> :not(.gmbtn-me))) {display:none}
-  body.meet-alt .meet-stage {--ms-sole:15px;--ms-fig-h:min(60%,calc(100% - var(--ms-floor) - var(--ms-sole) - 47px))}
-  body.meet-alt .ms-top {top:5px;left:5px;right:5px;gap:4px}
-  body.meet-alt .ms-top .ms-open {font-size:9px;min-height:28px;padding:3px 6px;white-space:nowrap}
-  body.meet-alt .ms-room-actions, body.meet-alt .ms-staff-nav {gap:3px}
-  body.meet-alt .ms-top .ms-nm {min-width:0}
-  body.meet-alt .ms-top .ms-grade {padding:3px 6px;white-space:nowrap}
-  body.mode3d .hq-next {min-height:0;margin:0 0 4px;padding:3px 7px;gap:4px}
-  body.mode3d .hq-next-go {min-height:30px;padding:3px 7px;font-size:10px}
-  body.mode3d .hq-next-copy {gap:0}
-}
-/* Office-only: one floor line, and plates below the shoes. */
-body.office-alt.mode3d:not(.meet-alt) .scene > :is(#officeOwner,#hqOfficeSecretary){
-  bottom:clamp(24px,7%,42px);height:80%;
-}
-body.office-alt.mode3d:not(.meet-alt) #officeOwner > img{
-  position:absolute;left:50%;bottom:0;width:auto;max-width:none;height:100%;transform:translateX(-50%);
-}
-body.office-alt.mode3d:not(.meet-alt) :is(#hqOfficeOwnerPlate,#hqOfficeSecretary .ct-plate){
-  top:calc(100% + 3px);bottom:auto;transform:translateX(-50%);box-sizing:border-box;
-  height:max-content;max-height:20px;white-space:nowrap;overflow:hidden;
-}
-@media(max-width:760px){
-  body.office-alt.mode3d:not(.meet-alt) .scene > :is(#officeOwner,#hqOfficeSecretary){height:74%}
-}
-</style>
-
-<style>
-.ckq-alloc{margin:10px 0;padding:10px 12px;border:1px solid rgba(110,181,226,.30);border-radius:11px}
-.ckq-alloc summary{min-height:44px;line-height:44px;cursor:pointer;font-weight:800}
-.ckq-alloc-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(3.5rem,5rem) 1rem;gap:8px;align-items:center;min-height:44px}
-.ckq-alloc-row input{box-sizing:border-box;width:100%;min-height:44px;font-size:16px;color:inherit;background:rgba(0,0,0,.18);border:1px solid rgba(110,181,226,.55);border-radius:8px;text-align:right;padding:0 8px}
-.ckq-alloc-row span{overflow-wrap:anywhere}.ckq-alloc-actions{display:flex;gap:8px;flex-wrap:wrap}.ckq-alloc-actions button{min-height:44px}
-.ckq-alloc small{display:block;margin-top:8px;line-height:1.5}
-</style><script>
+<link rel="stylesheet" href="css/hq_invest_alloc.css?v=ckq03a"><script>
 (function(){
 'use strict';
 const MAX=10000;

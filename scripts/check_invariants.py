@@ -9,6 +9,8 @@
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -31,7 +33,7 @@ def check(name, cond, detail=''):
 def read_hq_bundle(hqp):
     """hq/index.html + 그것이 <link>/<script src> 로 불러오는 모듈을 **문서 순서 그대로** 이어붙인다.
 
-    2026-12-01 연계모듈 분리 이후 hq/index.html 은 껍데기만 남았다(CSS 14 · JS 20 파일).
+    2026-12-01 연계모듈 분리 이후 hq/index.html 은 외부 스타일과 모듈을 로드한다.
     이 함수로 예전과 같은 '한 덩어리 문자열'을 만들어 기존 검사 항목을 그대로 쓴다.
     """
     html = read(hqp)
@@ -126,6 +128,219 @@ def js_invariants(eng, acct, data):
                 '웜 1건 + 창 1건을 넣었을 때 closed=%s warmClosed=%s entries=%s (기대 1/1/1)' %
                 (a.get('closed'), a.get('warmClosed'), a.get('entries'))))
     return out
+
+
+def hq_checks(html, base):
+    """Check local assets and queue order; independent late modules need not use the queue."""
+    from html.parser import HTMLParser
+
+    class Assets(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.styles = []
+            self.scripts = []
+            self.inline_style = False
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == 'style':
+                self.inline_style = True
+            if tag == 'link' and 'stylesheet' in (attrs.get('rel') or '').lower().split():
+                self.styles.append(attrs.get('href') or '')
+            if tag == 'script' and attrs.get('src'):
+                self.scripts.append(attrs['src'])
+
+    def local(refs):
+        return [re.split('[?#]', ref, maxsplit=1)[0] for ref in refs
+                if not re.match(r'^(?:[\w+.-]+:|//)', ref)]
+
+    parser = Assets()
+    parser.feed(html)
+    styles, scripts = local(parser.styles), local(parser.scripts)
+    missing = [x for x in styles + scripts if not os.path.isfile(os.path.join(base, x))]
+    check('🧩 HQ = 외부 스타일과 실제 파일', not parser.inline_style
+          and 'css/hq_layout.css' in styles and not missing, ', '.join(missing))
+    boot = 'js/hq_boot.js'
+    modules = [x for x in scripts if x.startswith('js/hq_')]
+    check('🧩 HQ 모듈 = 중복 없이 필수 진입점 로드', len(modules) == len(set(modules))
+          and all('js/' + x + '.js' in modules for x in
+                  ('hq_data', 'hq_chat', 'hq_quest_ui', 'hq_meetroom', 'hq_private_chat', 'hq_boot')))
+    queued = [x for x in modules if x != boot and os.path.isfile(os.path.join(base, x))
+              and re.search(r'__HQ_BOOT[^\n]*?\.\s*push\s*\(', read(os.path.join(base, x)))]
+    check('🧩 HQ 부트 큐 = 등록 이후 실행', modules.count(boot) == 1 and bool(queued)
+          and all(modules.index(x) < modules.index(boot) for x in queued),
+          '독립 실행 모듈은 부트 뒤에도 로드할 수 있다')
+
+
+def hq_runtime(base):
+    """Run exact handler bodies in isolated fixtures: no DOM, wallet or server writes."""
+    def bodies(module, *names):
+        source = read(os.path.join(base, 'js', module + '.js'))
+        out = []
+        for name in names:
+            start = re.search(r'^  function ' + name + r'\(', source, re.M)
+            if not start:
+                raise ValueError(module + ': missing ' + name)
+            tail = source[start.start():]
+            end = re.search(r'^  }$|^  function ', tail[tail.index('\n'):] if '\n' in tail else '', re.M)
+            first = tail.split('\n', 1)[0]
+            if first.rstrip().endswith('}'):
+                out.append(first)
+            elif end:
+                out.append(tail[:tail.index('\n') + end.end() - (len(end.group()) if end.group() != '  }' else 0)])
+            else:
+                raise ValueError(module + ': unterminated ' + name)
+        return '\n'.join(out)
+
+    def thresholds(module, pattern):
+        source = read(os.path.join(base, 'js', module + '.js'))
+        return '\n'.join(re.findall(pattern, source))
+
+    try:
+        blocks = [
+            bodies('hq_quest_ui', 'openRoom', 'hqRoomCloseWithBack'),
+            bodies('hq_meetroom', 'meetRoomOffice', 'meetOfficeKey', 'meetNeedOk', 'meetPurchaseStatus'),
+            bodies('hq_bank_office', 'coPriceNow', 'coGateOf', 'paintCompany', 'companyFound'),
+            bodies('hq_chat_ai', 'dailyAgendaDay', 'dailyAgendaTemplates', 'dailyAgendaPick',
+                   'dailyAgendaDone', 'dailyAgendaStamp', 'dailyAgendaTick'),
+            thresholds('hq_bank_office', r'\bCO_(?:PRICE|PRICE_DISCOUNT|TIER_PNL|GATE_PNL|GATE_NET)\s*=\s*\w+;'),
+        ]
+        expression = '(function () {\n' + '\n'.join(blocks) + '\n' + HQ_FIXTURES + '\n})()'
+        try:
+            import quickjs
+        except ImportError:
+            node = shutil.which('node')
+            if not node:
+                raise RuntimeError('HQ 동작 검증에 quickjs 또는 Node.js가 필요합니다')
+            result = subprocess.run([node], input='console.log(JSON.stringify(' + expression + '));',
+                                    capture_output=True, text=True, timeout=20, check=True).stdout
+        else:
+            result = quickjs.Context().eval('JSON.stringify(' + expression + ')')
+        for title, ok, detail in json.loads(result):
+            check(title, ok, detail)
+    except subprocess.CalledProcessError as exc:
+        check('HQ 동작 검사 실행', False, exc.stderr[:500])
+    except Exception as exc:
+        check('HQ 동작 검사 실행', False, str(exc)[:500])
+
+
+HQ_FIXTURES = r"""
+var checks = [];
+function test(title, fn) {
+  try { fn(); checks.push([title, true, '']); }
+  catch (e) { checks.push([title, false, String(e)]); }
+}
+function require(ok, detail) { if (!ok) throw new Error(detail); }
+
+var SHOP = { company: '회사', office: 'garage' }, HQ_ROOMS = { guest: 1, hall: 1, visit: 1 },
+    HQ_HIST = {}, HQ_ROOM_STACK = [], rooms = {};
+function fakeRoom() {
+  var n = { open: false, body: { scrollTop: 0 } };
+  n.classList = { contains: function () { return n.open; }, add: function () { n.open = true; } };
+  n.querySelector = function (sel) { return sel === '.hq-body' ? n.body : null; };
+  n.setAttribute = function () {};
+  return n;
+}
+Object.keys(HQ_ROOMS).forEach(function (key) { rooms[key] = fakeRoom(); });
+function hqRoomEl(key) { return rooms[key]; }
+function hqStaffRoomLocked() { return false; }
+function closeRoomEl(el) { el.open = false; }
+function syncRoomBtns() {}
+var document = { activeElement: null };
+test('🪜 하위 창 닫기 = 부모 스크롤 복원 · 상단 메뉴 = 상위 스택 초기화', function () {
+  openRoom('guest', { nav: true });
+  rooms.guest.body.scrollTop = 78;
+  openRoom('hall');
+  hqRoomCloseWithBack(rooms.hall);
+  require(rooms.guest.open && !rooms.hall.open && rooms.guest.body.scrollTop === 78, '게스트룸 복귀 및 스크롤 복원');
+  openRoom('hall');
+  openRoom('visit', { nav: true });
+  hqRoomCloseWithBack(rooms.visit);
+  require(!rooms.guest.open && !rooms.hall.open && !rooms.visit.open, '상단 메뉴 이후 닫으면 이전 방 복귀 금지');
+});
+
+var adm = false, owned = false, other = [], balance = 1000;
+function adminMode() { return adm; }
+function meetRoomOwned() { return owned; }
+function meetOtherOwned() { return other; }
+function hqNum(x) { return Number(x) || 0; }
+function shopBalance() { return balance; }
+test('🏢 회의실 = 사무실 1:1 전용 · 기존 회의실 매각 전 구매 금지', function () {
+  var room = { k: 'B', off: 'large', price: 1200 };
+  adm = true;
+  require(!meetPurchaseStatus(room).ok, '관리자도 타 사무실 전용 구매 금지');
+  SHOP.office = 'large'; other = ['X'];
+  require(!meetPurchaseStatus(room).ok, '기존 방은 먼저 매각');
+  other = []; owned = true;
+  require(!meetPurchaseStatus(room).ok, '보유 중인 방 재구매 금지');
+  owned = false;
+  require(meetPurchaseStatus(room).ok, '관리자는 자기 사무실 방만 구매 가능');
+  adm = false;
+  require(!meetPurchaseStatus(room).ok, '일반 잔액 부족');
+  balance = 1200;
+  require(meetPurchaseStatus(room).ok && meetPurchaseStatus(room).cost === 1200, '일반인은 차액이 아닌 정가');
+  SHOP.company = '';
+  require(!meetPurchaseStatus(room).ok, '회사 없는 방 구매 금지');
+});
+
+var pnl = 0, net = 0, free = 0, CO_GATE_TIER = '팀장';
+function shopPnl() { return pnl; }
+function hqTotalNet() { return net; }
+function freeCash() { return free; }
+function hqUSD(x) { return '$' + x; }
+function bank() { return {loan: balance - free}; }
+function hqToast() {}
+function hqAcceptPlayerText() { return true; }
+function shopSave() {}
+function applyOffice() {}
+function paintShop() {}
+function lbPush() {}
+function esc(x) { return x; }
+var box = { markup: '', offsetParent: {}, getAttribute: function () {}, setAttribute: function () {},
+  querySelector: function () { return { value: '검증회사' }; } };
+document.querySelector = function () { return null; };
+document.querySelectorAll = function () { return [box]; };
+test('🚪 창업 = 총수익 또는 총순자산 + 자유현금 · 관리자도 기준 유지, 비용만 0', function () {
+  SHOP.company = ''; SHOP.spent = 0; balance = 10000; adm = true;
+  pnl = 4999; net = 14999; free = 0;
+  paintCompany(); require(box.innerHTML.indexOf('aria-disabled="true"') >= 0, '관리자 미충족 버튼 잠금');
+  companyFound(); require(!SHOP.company && SHOP.spent === 0, '관리자 자격 우회 금지');
+  net = 15000;
+  paintCompany(); require(box.innerHTML.indexOf('aria-disabled="true"') < 0, '관리자 자격 충족');
+  companyFound(); require(SHOP.company && SHOP.spent === 0, '관리자 창업비 면제');
+  SHOP.company = ''; adm = false; net = 14999; pnl = 5000; free = 1999;
+  companyFound(); require(!SHOP.company && SHOP.spent === 0, '게스트 자유현금 검증');
+  free = 2000;
+  companyFound(); require(SHOP.company && SHOP.spent === 2000, '게스트 수익 자격 및 팀장 할인');
+  SHOP.company = ''; SHOP.spent = 0; pnl = 4999; net = 15000; free = 3000;
+  companyFound(); require(SHOP.company && SHOP.spent === 3000, '게스트 총순자산 자격 및 정가');
+});
+
+var DAILY_AG_KEY = 'fixture', DAILY_AG_LAST, day = '2026-12-06', chair = false, local = {}, registered = [],
+    remote = false, reads = 0, PEOPLE = {}, MSGS = [], extra = [];
+var localStorage = { getItem: function (k) { return local[k]; },
+  setItem: function (k, v) { local[k] = v; } };
+function hqChair() { return chair; }
+function quizToday() { return day; }
+function dailyAgendaMarket() { return ''; }
+function dailyAgendaServerHas(d, cb) { reads++; cb(remote); }
+function hqStaffKey(k) { return k; }
+function registerAgenda(item) { registered.push(item); return true; }
+test('📋 결재안건 = 현재 네 역할 순환 · 회장 기기에서 중복 상정 방지', function () {
+  var ts = dailyAgendaTemplates(), owners = ts.map(function (x) { return x.owner; });
+  var roles = ['디자이너', '수석 고문', '운영팀장', '개발팀장'];
+  require(roles.every(function (r) { return owners.indexOf(r) >= 0; }) &&
+          owners.every(function (r) { return roles.indexOf(r) >= 0; }), '지정 역할로만 자동 상정');
+  require(dailyAgendaPick(day).title === dailyAgendaPick(day).title, '날짜별 결정적 선택');
+  dailyAgendaTick(); require(reads === 0 && registered.length === 0, '게스트 금지');
+  chair = true; remote = true;
+  dailyAgendaTick(); require(reads === 1 && registered.length === 0, '서버의 기존 안건 감지');
+  remote = false; day = '2026-12-07';
+  dailyAgendaTick(); dailyAgendaTick();
+  require(registered.length === 1 && registered[0].day === day, '같은 날 재진입에서 중복 금지');
+});
+return checks;
+"""
 
 
 def main():
@@ -389,15 +604,8 @@ def main():
           '6석 명패 이름과 프로필 아바타가 1:1 로 맞아야 한다 — 초코만 분홍 프로필')
 
     # ---------- 14. 2026-12-01 연계모듈 분리 · 회장 진입/무대 정리 ----------
-    check('🧩 hq/index.html = 껍데기 + 외부 모듈', 'href="css/hq_layout.css' in read(hqp)
-          and 'src="js/hq_data.js' in read(hqp) and 'src="js/hq_boot.js' in read(hqp)
-          and '<style>' not in read(hqp),
-          '6.9MB 단일 파일을 CSS·JS 모듈로 나눴다 — index.html 에 <style> 이 남아 있으면 안 된다')
-    check('🧩 JS 모듈 19개 + 부트 1개', len(re.findall(r'<script src="js/hq_[a-z0-9_]+\.js', read(hqp))) == 23,
-          '기능 모듈 19(✉️ hq_mail · 🏛️ hq_visit_room 포함) · 부팅/스냅샷 3 · hq_boot 1')
-    check('🧩 부트 큐 = 마지막 실행', 'hq_boot.js' in read(hqp).split('hq_meetroom.js')[-1]
-          and 'window.__HQ_BOOT' in hqs,
-          '모든 모듈의 선언이 준비된 뒤 실행문이 원래 순서대로 돌아야 한다')
+    hq_checks(read(hqp), os.path.dirname(hqp))
+    hq_runtime(os.path.dirname(hqp))
     check('👑 상석 명패(.tplate.bossb) 없음 — 전 화면', 'if (s.boss) return \'\';' in hqs
           and '.tplate.boss, .tplate.bossb{display:none' in hqs,
           '#32674 · 상석에는 금빛 실루엣만 남긴다')
@@ -533,15 +741,6 @@ def main():
           '#34478·#34493·#34498 — LIVE 1위 TV 를 가리던 바를 걷어내고 고르면 자동으로 1개 버튼으로 접힌다')
 
     # ④ #34518·#34523·#34528 — 하위 창 ✕ → 직전 부모 창 복귀
-    check('🪜 하위 창 ✕ = 직전 부모 창 복귀 · 메인 메뉴는 스택 비움 (#34518·#34523·#34528)',
-          'HQ_ROOM_STACK = [];' in hqs
-          and 'function hqRoomCloseWithBack(el)' in hqs
-          and "openRoom(opk, { nav: !!op.closest('nav.mroom, nav.roommenu, .sidenav') });" in hqs
-          and 'if (opt && opt.nav) { try { HQ_ROOM_STACK.length = 0; }' in hqs
-          and 'hqRoomCloseWithBack(cl.closest(\'.hqm\'))' in hqs
-          and 'function meetBackToCompany()' in hqs,
-          '#34518·#34523·#34528 — 게스트룸→명예의 전당→✕→게스트룸 · 내 회사→내 회의실→✕→내 회사')
-
     # ⑤ #34547 — 모바일 빠른 질문 5개 제거 → 💬 최근 대화 확대
     check('📱 모바일 빠른 질문 5개 제거 → 최근 대화 확대 (#34547)',
           '.composer .quick{display:none !important}' in hqs
@@ -645,25 +844,10 @@ def main():
           and 'data-shopwear="acc:' in hqs and 'data-shopwear="set:' in hqs
           and '\'착용 중\'' in hqs,
           '#35298 — "보유 중" 막힌 표시 대신 착용/착용 중 버튼(대표몰·비서몰 동일)')
-    check('🏢 회의실 = 사무실 1:1 잠금(관리자 우회 제거) · 차액 업그레이드 없음',
-          'if (adminMode()) return true;' not in hqs.split('function meetNeedOk(r) {')[1].split('}')[0]
-          and 'var lockedOffice = !mine;' in hqs
-          and '차액 업그레이드' not in read(hqp) and '업그레이드 — 차액' not in hqs,
-          '#35136·#35147 — 내 사무실과 짝지어진 회의실만 정가 구매, 이전 회의실은 70% 매각')
+    check('🏢 회의실 = 차액 업그레이드 문구 없음',
+          '차액 업그레이드' not in html_hq and '업그레이드 — 차액' not in hqs)
 
     # ---------- 17. 2026-12-02 3건 일괄(창업 조건 · 일일 결재안건 · 모바일 와이드 TV) + 이름 5자 ----------
-    check('🚪 창업 조건 = 팀장(총수익 $5,000) 또는 총순자산 $15,000 + 자유현금 ≥ 창업비 (일반 게스트)',
-          'function coGateOf()' in hqs and 'CO_GATE_PNL = CO_TIER_PNL; CO_GATE_NET = 15000;' in hqs
-          and "CO_GATE_TIER = (function () { try { return tierOf(CO_GATE_PNL); } catch (e) { return '팀장'; } })();" in hqs
-          and 'if (!g.admin && !g.tierOk) {' in hqs and 'aria-disabled="true"' in hqs,
-          '직급표는 hq_crew TIERS 에서 계산 · 화면 잠금(paintCompany)과 실행(companyFound)이 같은 함수 · 관리자는 예전처럼 무조건 창업')
-    check('🚪 창업 조건 판정은 한 함수(coGateOf)만 본다', hqs.count('coGateOf()') >= 3,
-          'paintCompany · companyFound · 검수 훅이 같은 기준표를 쓰지 않으면 화면과 실행이 갈라진다')
-    check('📋 하루 1건 임직원 결재안건(수석 고문·QA 팀장·개발팀장·운영팀장·디자이너)',
-          'function dailyAgendaTick()' in hqs and 'ckq.hq.daily.agenda.v1' in hqs
-          and "owner: '수석 고문'" in hqs and "owner: 'QA 팀장'" in hqs and "owner: '개발팀장'" in hqs
-          and "owner: '운영팀장'" in hqs and "owner: '디자이너'" in hqs,
-          'KST 하루 1회 · 10종 로테이션 · 회장 기기에서만 상정(안건·결재 회장 전용 규칙 유지)')
     check('📋 같은 날 중복 상정 금지 = 로컬 날짜표 + 오늘 자 안건 + 서버(role=decision)',
           'function dailyAgendaDone(day)' in hqs and 'm.day === day' in hqs and 'function dailyAgendaServerHas(day, cb)' in hqs
           and "role=eq.decision" in hqs,
