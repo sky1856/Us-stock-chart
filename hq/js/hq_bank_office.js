@@ -1314,7 +1314,7 @@
     var g = coGateOf(), cut = shopPnl() >= CO_TIER_PNL, price = g.price;
     var guide = document.querySelector('[data-co-guide]');
     if (guide) {
-      var guideText = '총수익 ' + hqUSD(CO_GATE_PNL) + ' 또는 총순자산 ' + hqUSD(CO_GATE_NET)
+      var guideText = g.admin ? '관리자는 창업비가 면제됩니다(0 G). 창업 자격은 일반과 동일하며, 창업하면 기본 사무실이 생깁니다.' : '총수익 ' + hqUSD(CO_GATE_PNL) + ' 또는 총순자산 ' + hqUSD(CO_GATE_NET)
         + ' 이상이고, 자유현금(현금에서 대출원리금을 뺀 금액)이 창업비 이상이어야 합니다. 창업비는 '
         + hqUSD(CO_PRICE) + ', 총수익 ' + hqUSD(CO_TIER_PNL) + ' 이상이면 '
         + hqUSD(CO_PRICE_DISCOUNT) + '입니다. 창업하면 기본 사무실이 생기며, 전용 회의실은 따로 구매합니다.';
@@ -1332,15 +1332,15 @@
         el.innerHTML = '<div class="co-h">🏢 내 회사 설립 <em>대표가 되어 AI 팀원을 채용·관리합니다</em></div>'
           + '<div class="co-row"><input class="co-i" maxlength="16" placeholder="회사명 (예: 정우 퀀트)" data-co-in aria-label="회사명">'
           + '<button type="button" class="co-b" data-cofound="1"' + (g.ok ? '' : ' disabled aria-disabled="true"') + '>'
-          + (g.ok ? '' : '🔒 ') + '창업 ' + (g.admin ? '$0' : hqUSD(price)) + (!g.admin && cut ? ' · 팀장 할인' : '') + '</button></div>'
+          + (g.ok ? '' : '🔒 ') + '창업 ' + (g.admin ? '0 G' : hqUSD(price)) + (!g.admin && cut ? ' · 팀장 할인' : '') + '</button></div>'
           + '<span class="co-note">' + (g.admin
-              ? '👑 관리자 모드 — 창업 조건은 동일하고 창업비만 $0입니다 · 창업하면 🏚️ 단칸방을 드립니다'
+              ? '👑 관리자 모드 — 창업 자격은 동일하며 창업비는 면제됩니다(0 G) · 창업하면 🏚️ 단칸방을 드립니다'
               : '정가 ' + hqUSD(CO_PRICE) + ' · ' + CO_GATE_TIER + '(총수익 ' + hqUSD(CO_TIER_PNL) + ') 이상이면 ' + hqUSD(CO_PRICE_DISCOUNT) + '로 창업'
                 + ' · 창업하면 🏚️ 단칸방을 선물로 드립니다')
-          + '<br>🏦 창업 가능 금액 <b>' + hqUSD(g.free) + '</b> (현금 ' + hqUSD(shopBalance())
-          + ' − 대출 ' + hqUSD(bank().loan) + ') · 빌린 돈으로는 창업할 수 없습니다'
+          + (g.admin ? '' : '<br>🏦 창업 가능 금액 <b>' + hqUSD(g.free) + '</b> (현금 ' + hqUSD(shopBalance())
+          + ' − 대출 ' + hqUSD(bank().loan) + ') · 빌린 돈으로는 창업할 수 없습니다')
           + '<br>' + (g.ok ? '✅ 창업 조건 충족 — 바로 창업할 수 있습니다'
-              : '🔒 창업 조건 미달 — ' + esc(g.miss.join(' · ')))
+              : '🔒 창업 조건 미달 — ' + esc(g.admin ? '창업에 필요한 직급 또는 순자산 기준을 아직 충족하지 않았습니다' : g.miss.join(' · ')))
           + '</span>';
       }
     });
@@ -1359,6 +1359,7 @@
     var g = coGateOf();
     var price = g.price, bal = shopBalance(), free = g.free;
     if (!g.tierOk) {
+      if (g.admin) { hqToast('🔒 창업에 필요한 직급 또는 순자산 기준을 아직 충족하지 않았습니다', 'warn'); return; }
       hqToast('🔒 창업은 ' + CO_GATE_TIER + ' 직급부터 가능합니다 — 총수익 ' + hqUSD(g.pnl) + ' / ' + hqUSD(CO_GATE_PNL)
         + ' 또는 총순자산 ' + hqUSD(g.net) + ' / ' + hqUSD(CO_GATE_NET) + ' 이상 (상점에서 창업 조건을 확인하세요)', 'warn');
       return;
@@ -1374,8 +1375,8 @@
     SHOP.company = nm;
     SHOP.at = new Date().toISOString();
     shopSave(); applyOffice('garage'); paintShop(); lbPush(true);
-    hqToast('🏢 «' + nm + '» 설립 완료 — ' + hqUSD(price) + ' 납부'
-      + (price === CO_PRICE_DISCOUNT ? ' (팀장 할인 ' + hqUSD(CO_PRICE - CO_PRICE_DISCOUNT) + ')' : '')
+    hqToast('🏢 «' + nm + '» 설립 완료 — ' + (g.admin ? '창업비 면제(0 G)' : hqUSD(price) + ' 납부')
+      + (!g.admin && price === CO_PRICE_DISCOUNT ? ' (팀장 할인 ' + hqUSD(CO_PRICE - CO_PRICE_DISCOUNT) + ')' : '')
       + ' · 🏚️ 낡은 스타트업 단칸방을 선물로 드렸습니다 · 이제 AI 팀원을 채용하세요', 'ok');
   }
 
