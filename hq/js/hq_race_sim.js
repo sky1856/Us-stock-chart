@@ -627,6 +627,7 @@
         }).join('') + '</div>'
       + '<div class="adm-sim-sum">' + simSummary(months) + '</div>'
       + '<div class="adm-row"><button class="adm-b1 gold" type="button" data-sim-run="1">🧪 선택한 임직원 시뮬레이션 반영</button></div>';
+    if (typeof hqMountCompetitionRound === 'function') hqMountCompetitionRound(box);
   }
   function runAdmSim() {
     /* 🛡️ P1 (2026-11-30) — 시뮬 결과를 서버 순위표에 쓰는 버튼도 관리자 재확인 */
