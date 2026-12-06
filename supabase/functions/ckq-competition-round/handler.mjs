@@ -1,5 +1,6 @@
 import {produceCompetition} from '../../../tools/board-ingest/competition-producer.mjs';
 import {loadCompetitionBundle,connectCompetitionBundle} from '../../../tools/board-ingest/competition-source.mjs';
+const allowedRounds=new Set(['chart_crew','chart_crew_2y','chart_crew_3y','chart_crew_5y']);
 const hex=/^[a-f0-9]{64}$/;
 const origin='https://sky1856.github.io';
 const headers={'content-type':'application/json','cache-control':'no-store','access-control-allow-origin':origin,
@@ -35,7 +36,7 @@ export function makeCompetitionHandler(deps){
   try{
    p=await small(req);
    const hasRound=Object.hasOwn(p,'round');
-   if(hasRound&&p.round!=='chart_crew')throw Error('invalid_request');
+   if(hasRound&&!allowedRounds.has(p.round))throw Error('invalid_request');
    const keys=Object.keys(p).filter(k=>k!=='round').sort().join(',');
    if(!(p.action==='preview'&&keys==='action')&&
      !(p.action==='publish'&&keys==='action,manifest_sha256,run_id'&&hex.test(p.run_id)&&hex.test(p.manifest_sha256)))
@@ -54,7 +55,7 @@ export function makeCompetitionHandler(deps){
    const bundle={...x,trustedManifestSha256:p.manifest_sha256};
    const checked=loadCompetitionBundle(bundle);
    await deps.archive(x,checked.csv);
-   const r=await connectCompetitionBundle(bundle,{authorizeAdmin:async k=>k===user,requestAuth:user,appendBatch:deps.appendBatch,includeContext:deps.includeContext===true});
+   const r=await connectCompetitionBundle(bundle,{authorizeAdmin:async k=>k===user,requestAuth:user,appendBatch:rows=>deps.appendBatch(rows,p.round),includeContext:deps.includeContext===true});
    return reply({...preview,status:'saved',inserted:r.receipt.inserted},200);
   }catch{return reply({error:'competition_unavailable'},503);}
  };

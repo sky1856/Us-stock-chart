@@ -66,7 +66,7 @@
     var description=document.createElement('p');description.className='adm-note';
     description.setAttribute('role','status');description.setAttribute('aria-live','polite');
     var selected='chart_crew', pending=null;
-    var selections=[['chart_crew','AI 팀원 6인 · 12개월'],['','기존 기록형']];
+    var selections=[['chart_crew','1년'],['chart_crew_2y','2년'],['chart_crew_3y','3년'],['chart_crew_5y','5년'],['','기존 기록형']];
     var buttons=selections.map(function(pair){
       var button=document.createElement('button');button.type='button';button.textContent=pair[1];
       button.addEventListener('click',function(){
@@ -82,7 +82,7 @@
         var on=selections[i][0]===selected;b.className=on?'on':'';
         b.setAttribute('aria-pressed',String(on));
       });
-      description.textContent='저장 승인 후 게시판에 표시됩니다. 순위·지갑은 그대로예요.';
+      description.textContent='AI 팀원 6인 기준. 저장 승인 후 게시판에 표시되며 순위·지갑은 변경되지 않아요.';
     }
     actionRow.append(action);row.append(title,picker,actionRow,description);panel.append(row);
     resetSelection();
@@ -95,7 +95,7 @@
         if(!current?.access_token||current?.user?.is_anonymous!==false)
           throw Error('admin_session_required');
         var payload=pending?{action:'publish',run_id:pending.run_id,manifest_sha256:pending.manifest_sha256}:{action:'preview'};
-        if(selected==='chart_crew')payload.round=selected;
+        if(selected)payload.round=selected;
         var r=await fetch(SB_URL+'/functions/v1/ckq-competition-round',{method:'POST',cache:'no-store',
           headers:{apikey:SB_KEY,authorization:'Bearer '+current.access_token,'content-type':'application/json'},
           signal:AbortSignal.timeout(32000),body:JSON.stringify(payload)});

@@ -28,7 +28,7 @@ export function collect(m,config,provenance){
       !Number.isSafeInteger(config.initialUsd)||config.initialUsd<100||config.initialUsd>1000000||
       ![config.feeBps,config.slippageBps].every(x=>Number.isInteger(x)&&x>=0&&x<=100)) fail('invalid_config');
   const first=m.dates.indexOf(config.from),last=m.dates.indexOf(config.to);
-  if(first<0||last<=first||last-first>800||!dayOK(config.to)) fail('invalid_period');
+  if(first<0||last<=first||last-first>1300||!dayOK(config.to)) fail('invalid_period');
   const symbols=[...new Set(config.symbols)].sort();
   const people=config.participants.map(p=>{
     if(!p||typeof p.id!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(p.id)||!(Object.hasOwn(strategies,p.strategy)||Object.hasOwn(crewRules,p.strategy))) fail('invalid_participant');

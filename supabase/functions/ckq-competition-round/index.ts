@@ -1,5 +1,5 @@
 import {makeCompetitionHandler} from './handler.mjs';
-import {release,crewRound,crewEngineSha256} from './release-config.ts';
+import {release,crewRound,crewLongRounds,crewEngineSha256,crewLongEngineSha256} from './release-config.ts';
 
 const base=Deno.env.get('SUPABASE_URL'), anon=Deno.env.get('SUPABASE_ANON_KEY');
 const serviceKey=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -35,15 +35,30 @@ async function preserve(path:string,bytes:Bytes){
  const existing=await bounded(await fetch(prefix+'authenticated/'+bucket+'/'+path,{headers,redirect:'error',signal:AbortSignal.timeout(12000)}));
  if(existing.length!==bytes.length||await hash(existing)!==await hash(bytes))throw Error('archive_conflict');
 }
-let pinned:ReturnType<typeof load> | undefined, pinnedCrew:ReturnType<typeof load> | undefined;
-async function load(chart=false){
+type CrewSelection='chart_crew'|keyof typeof crewLongRounds;
+const pinned=new Map<string,ReturnType<typeof load>>();
+const snapshots=new Map<string,Promise<Bytes>>();
+function snapshot(ref:string,sha:string){
+ const key=ref+':'+sha;
+ let hit=snapshots.get(key);
+ if(!hit){
+  hit=(async()=>{
+   const bytes=await bounded(await fetch('https://raw.githubusercontent.com/sky1856/Us-stock-chart/'+ref+'/scripts/data.js',
+    {redirect:'error',signal:AbortSignal.timeout(12000)}));
+   if(await hash(bytes)!==sha)throw Error('scanner_hash_mismatch');
+   return bytes;
+  })().catch(err=>{snapshots.delete(key);throw err;});
+  snapshots.set(key,hit);
+ }
+ return hit;
+}
+async function load(selection?:CrewSelection){
+ const chart=selection!==undefined;
  const selectedPin=chart?release.scannerSha256:pin, selectedCommit=chart?release.scannerCommit:commit;
- if(!settings||settings.length>10000||!selectedCommit||!/^[a-f0-9]{40}$/.test(selectedCommit))throw Error('configured_round_unavailable');
- const config=chart?crewRound:JSON.parse(settings);
- const scannerBytes=await bounded(await fetch('https://raw.githubusercontent.com/sky1856/Us-stock-chart/'+selectedCommit+'/scripts/data.js',
-  {redirect:'error',signal:AbortSignal.timeout(12000)}));
- if(await hash(scannerBytes)!==selectedPin)throw Error('scanner_hash_mismatch');
- return {scannerBytes,expectedScannerSha256:selectedPin,trustedEngineSha256:chart?crewEngineSha256:enginePin,config};
+ if(!settings||settings.length>10000||!selectedPin||!selectedCommit||!/^[a-f0-9]{40}$/.test(selectedCommit))throw Error('configured_round_unavailable');
+ const config=selection===undefined?JSON.parse(settings):selection==='chart_crew'?crewRound:crewLongRounds[selection];
+ const scannerBytes=await snapshot(selectedCommit,selectedPin);
+ return {scannerBytes,expectedScannerSha256:selectedPin,trustedEngineSha256:!chart?enginePin:selection==='chart_crew'?crewEngineSha256:crewLongEngineSha256,config};
 }
 Deno.serve(makeCompetitionHandler({
  includeContext:true,
@@ -55,8 +70,13 @@ Deno.serve(makeCompetitionHandler({
   return r.json();
  },
  async loadPinnedRound(selection?:string){
-  if(selection==='chart_crew') return pinnedCrew??(pinnedCrew=load(true).catch(err=>{pinnedCrew=undefined;throw err;}));
-  return pinned??(pinned=load().catch(err=>{pinned=undefined;throw err;}));
+  const key=selection??'legacy';
+  let result=pinned.get(key);
+  if(!result){
+   result=load(selection as CrewSelection|undefined).catch(err=>{pinned.delete(key);throw err;});
+   pinned.set(key,result);
+  }
+  return result;
  },
  async archive(x:RoundFiles,csv:string){
   const prefix='competition/'+x.runId+'/';
@@ -67,9 +87,11 @@ Deno.serve(makeCompetitionHandler({
    preserve(prefix+'analysis.json',data),preserve(prefix+'strategy-review.csv',enc.encode(csv))
   ]);
  },
- async appendBatch(payload:unknown){
-  const r=await fetch(base+'/rest/v1/rpc/ckq_import_verified_ai_historical_fills',{method:'POST',redirect:'error',
-    headers:{...headers,'content-type':'application/json'},signal:AbortSignal.timeout(12000),body:JSON.stringify(payload)});
+ async appendBatch(payload:Record<string,unknown>,selection?:string){
+  const years=selection==='chart_crew_2y'?2:selection==='chart_crew_3y'?3:selection==='chart_crew_5y'?5:0;
+  const rpc=years?'ckq_import_verified_ai_historical_fills_years':'ckq_import_verified_ai_historical_fills';
+  const r=await fetch(base+'/rest/v1/rpc/'+rpc,{method:'POST',redirect:'error',
+    headers:{...headers,'content-type':'application/json'},signal:AbortSignal.timeout(12000),body:JSON.stringify(years?{...payload,p_years:years}:payload)});
   if(!r.ok)throw Error('board_receiver_rejected');
   return r.json();
  }

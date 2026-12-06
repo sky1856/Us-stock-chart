@@ -28,3 +28,11 @@ export const crewRound={
   {id:'lg_vcp',alias:'VCP 압축 돌파가',role:'ai_crew',strategy:'vcp-inspired-long-3-stage-v1'},
  ],initialUsd:10000,feeBps:3,slippageBps:5,publicBoardApproved:true
 };
+
+// All durations share the same immutable market snapshot and closing session.
+export const crewLongEngineSha256='7a09c6b497f55bf80d9ec2e6662eac0e2711606f16ccaa395dc9e4befc03fd94';
+export const crewLongRounds={
+ chart_crew_2y:{...crewRound,competitionId:'ckq-chart-crew-2y-20261204',from:'2024-12-05'},
+ chart_crew_3y:{...crewRound,competitionId:'ckq-chart-crew-3y-20261204',from:'2023-12-05'},
+ chart_crew_5y:{...crewRound,competitionId:'ckq-chart-crew-5y-20261204',from:'2021-12-06'},
+};
