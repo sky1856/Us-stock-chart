@@ -26,7 +26,7 @@
   if(!hold)return '보유 종목이 없습니다.';
   var item=market.symbols.find(x=>x.alias===hold.alias);
   var mark=item?money(item,market.status==='open'?item.open:item.history?.at(-1)?.close):null;
-  var t=hold.alias+' · '+hold.qty+'주 · 매입가 합계 '+g(hold.basis);
+  var t='매입 '+g(hold.basis);
   if(!Number.isSafeInteger(mark)||!Number.isSafeInteger(hold.qty)||hold.qty<1||
      !Number.isSafeInteger(hold.basis)||hold.basis<1)return t+' · 평가손익 —';
   var value=mark*hold.qty, diff=value-hold.basis;
@@ -65,6 +65,29 @@
   });
  }
  function priceText(s){return market.status==='open'?'현재 시가 '+g(money(s,s.open)):'마감 가격 '+g(money(s,s.history?.at(-1)?.close));}
+ function signedG(c){return (c>0?'+':c<0?'−':'')+g(Math.abs(c));}
+ function renderRealized(){
+  var box=get('blind-realized'),total=get('blind-realized-total'),note=get('blind-realized-note'),list=get('blind-realized-auto');
+  var r=own?.realized;
+  box.hidden=!r||!['tracked','legacy_partial'].includes(r.coverage);
+  total.hidden=true;note.textContent='';list.hidden=true;list.replaceChildren();
+  if(box.hidden)return;
+  var ended=market.status==='ended';
+  if(r.coverage==='legacy_partial'){note.textContent='이전 회차는 일부 손익 기록만 확인할 수 있습니다.';}
+  else if(ended&&!r.settlement_complete){note.textContent='자동 매도 정산이 끝나면 최종 손익을 표시합니다.';}
+  else if(Number.isSafeInteger(r.net_cents)){
+    total.textContent=(ended?'최종 확정 손익 ':'현재까지 ')+signedG(r.net_cents);
+    total.hidden=false;
+    if(Number.isSafeInteger(r.manual_net_cents)&&Number.isSafeInteger(r.auto_net_cents))
+      note.textContent='직접 매도 '+signedG(r.manual_net_cents)+' · 자동 매도 '+signedG(r.auto_net_cents);
+  }
+  var rows=Array.isArray(r.auto_liquidations)?r.auto_liquidations.filter(x=>/^[A-J]$/.test(x?.alias)&&Number.isSafeInteger(x.qty)&&x.qty>0&&[x.unit_cents,x.proceeds_cents,x.basis_cents,x.net_cents].every(Number.isSafeInteger)):[];
+  if(ended&&rows.length){
+    list.hidden=false;
+    list.replaceChildren(...rows.map(x=>node('li',x.alias+' · 자동 매도 '+x.qty+'주 · 주당 '+g(x.unit_cents)+' · 매입 '+g(x.basis_cents)+' → 매도 '+g(x.proceeds_cents)+' · '+signedG(x.net_cents))));
+  }
+ }
+ function walletStat(label,value){var n=node('span','');n.className='stat';if(value==null){n.textContent=label;return n;}var l=node('span',label+' '),v=node('strong',value);l.className='stat-label';v.className='stat-value';n.append(l,v);return n;}
  function render(){
   var show=['open','ended'].includes(market?.status)&&Array.isArray(market?.symbols)&&market.symbols.length>0;
   get('blind-trading').hidden=!show;
@@ -77,7 +100,10 @@
   get('blind-asset-title').textContent='종목 '+alias+(market.status==='ended'&&s.ticker?' · '+s.ticker+' '+(s.name??''):'');
   get('blind-quote').textContent=priceText(s);draw(s);get('blind-ma').hidden=false;
   get('blind-ma').replaceChildren(...[5,20,60,120,240].map((day,i)=>{var n=node('span',day+'일선');n.style.color=ma[i];return n;}));
-  get('blind-wallet').replaceChildren(...(own&&Number.isSafeInteger(own.game_cents)?['게임머니 '+g(own.game_cents),'오늘 남은 매수 한도 '+g(own.remaining_cents)]:[h()?'지갑을 확인하는 중입니다.':adminView?'관리자 테스트 지갑을 연결해 주세요.':'게임 캐릭터를 등록하면 G로 주문할 수 있어요.']).map(t=>{var n=node('span',t);n.className='stat';return n;}));
+  get('blind-wallet').replaceChildren(...(own&&Number.isSafeInteger(own.game_cents)
+    ?[walletStat('게임머니',g(own.game_cents)),walletStat('오늘 남은 매수 한도',g(own.remaining_cents))]
+    :[walletStat(h()?'지갑을 확인하는 중입니다.':adminView?'관리자 테스트 지갑을 연결해 주세요.':'게임 캐릭터를 등록하면 G로 주문할 수 있어요.')]));
+  renderRealized();
   get('blind-order').hidden=!own?.order_open||market.status!=='open';
   get('blind-buy-mode').setAttribute('aria-pressed',String(side==='buy'));
   get('blind-sell-mode').setAttribute('aria-pressed',String(side==='sell'));
@@ -85,8 +111,13 @@
   get('blind-submit').disabled=busy;
   var list=get('blind-holdings');
   list.replaceChildren(...((own?.holdings?.length?own.holdings:[null]).map(hold=>{
-   var n=node('li',holdingText(hold));
-   if(hold&&own.order_open)n.append(button('매도',()=>{alias=hold.alias;side='sell';render();get('blind-qty').value=available()||'';}));
+   if(!hold)return node('li','보유 종목이 없습니다.');
+   var n=node('li',''),body=node('div',''),head=node('strong',hold.alias+' · '+hold.qty+'주'),details=node('small',holdingText(hold));
+   n.className='desk-position';body.append(head,details);n.append(body);
+   if(own.order_open&&/^[A-J]$/.test(hold.alias)){var sell=button('매도',()=>{
+    alias=hold.alias;side='sell';render();var input=get('blind-qty');input.value=available()||'';
+    get('blind-order').scrollIntoView({block:'nearest'});get('blind-sell-mode').focus({preventScroll:true});
+   });sell.setAttribute('aria-label',hold.alias+' 매도');n.append(sell);}
    return n;
   })));
   var log=get('blind-orders');var states={queued:'대기',filled:'체결',rejected:'거절',cancelled:'취소'};
@@ -137,6 +168,6 @@
   send('submit',retry);
  });
  refresh();
- setInterval(()=>{if(market?.status==='open'||market?.status==='waiting')refresh();},4000);
+ setInterval(()=>{if(market?.status==='open'||market?.status==='waiting'||(market?.status==='ended'&&own?.realized?.coverage==='tracked'&&!own.realized.settlement_complete))refresh();},4000);
 })();
 
