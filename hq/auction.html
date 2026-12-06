@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
+<title>오늘의 골동품 경매 | ChoKo QUANT</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f5ecdb;background:radial-gradient(ellipse at top,#1d2945,#0a101e 65%);font:16px/1.55 system-ui,sans-serif}
+main{width:min(1040px,100%);margin:auto;padding:22px 16px 38px}nav{margin:0 0 16px}
+a,button{min-height:44px;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;font:inherit}
+a{color:#ead6a9}.eyebrow{text-transform:uppercase;letter-spacing:.18em;color:#dfb86d;font-size:.78rem;font-weight:800}
+h1{line-height:1.22;margin:.35rem 0 1rem;font-size:clamp(1.5rem,4vw,2.25rem)}
+.lot{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);border:1px solid #836437;border-radius:20px;background:#111a2b;overflow:hidden;box-shadow:0 20px 65px #0006}
+.lot img{width:100%;height:100%;min-height:0;object-fit:cover;display:block}
+.info{padding:clamp(14px,3vw,30px)}h2{margin:6px 0;font-size:clamp(1.3rem,3vw,1.75rem);line-height:1.3}
+.detail{color:#d6cbba}.seal{display:inline-block;border:1px solid #9b7441;border-radius:20px;padding:3px 11px;color:#ffe2a1;background:#332617;font-size:.85rem}
+dl{margin:20px 0;display:grid;gap:8px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+dl div{border:1px solid #3c465d;border-radius:9px;padding:9px 11px}dt{font-size:.81rem;color:#c8c6cb}dd{margin:2px 0 0;font-weight:800;font-variant-numeric:tabular-nums}
+.bid{width:100%;border:1px solid #f1cd80;background:linear-gradient(180deg,#f5d992,#bd8b37);color:#21170d;font-weight:800;gap:9px}
+.bid:disabled{background:#263145;color:#ccc6bd;border-color:#6a675d}.status{min-height:1.7em;color:#dfcda8;font-size:.9rem}
+.locked{margin:12px 0 0;padding:9px 12px;border:1px dashed #8b6a37;border-radius:10px;background:#1b1a24;color:#e8cf9f;font-size:.86rem;line-height:1.45}
+.locked b{color:#ffdf9b}
+form[hidden]{display:none}form{display:grid;gap:8px}input{background:#0c1524;color:#fff;border:1px solid #7d705a;border-radius:8px;font:inherit;padding:9px}
+details{margin-top:16px;color:#d5c8b1}summary{min-height:44px;padding-top:10px;cursor:pointer}
+dialog{max-width:min(30rem,92vw);border:1px solid #a17a3e;border-radius:14px;background:#131d30;color:#f7e6c8;padding:18px}
+dialog::backdrop{background:#0009}dialog .row{display:flex;gap:8px;flex-wrap:wrap}dialog button{padding:0 12px}
+.store-nav{margin-left:12px;color:#ffe2a0}.store{margin-top:22px;padding:18px;border:1px solid #836437;border-radius:15px;background:#131d2f}
+.store-item{display:grid;grid-template-columns:40px 1fr;gap:8px;align-items:center;padding:10px;background:#202d45;border-radius:10px}
+.store-item[hidden],.store button[hidden]{display:none}.store-item span{font-size:24px}.store-item p{margin:2px 0;color:#e9dbc4}.store-item .bid{grid-column:1/-1}
+@media(max-width:650px){.lot{grid-template-columns:1fr}.lot img{aspect-ratio:1/1;height:auto}.info{padding:15px}}
+</style></head>
+<body><main>
+<nav><a href="./index.html">← 가상사옥으로</a> <a class="store-nav" href="#antique-store">골동품 가게 ↓</a></nav>
+<span class="eyebrow">ChoKo QUANT · 오늘의 경매</span>
+<h1>골동품 경매장</h1>
+<article class="lot" aria-labelledby="lotTitle">
+  <img src="./assets/auction/founders-watch-001.webp" alt="짙은 벨벳 위에 놓인 황금 회중시계와 001번 각인" width="900" height="900">
+  <section class="info">
+    <span class="seal">창립자 컬렉션 · 001번 · 1점</span>
+    <h2 id="lotTitle">창립자의 황금 회중시계</h2>
+    <p class="detail">초코퀀트 최초 경매품. 낙찰받은 한 사람만 소장할 수 있습니다.</p>
+    <p><b>고유 효과 · 창립자의 품격</b><br>대표방 전시 효과: 매력 +8<br>그날 첫 스카우트 성사 시 이적료 25% 할인 · 기존 할인과 중복 없음</p>
+    <dl><div><dt>현재 최고가</dt><dd data-high>—</dd></div><div><dt>다음 입찰가</dt><dd data-min>—</dd></div>
+      <div><dt>경매 상태</dt><dd data-state>확인 중</dd></div><div><dt>남은 시간</dt><dd data-time aria-live="off">—</dd></div></dl>
+    <p class="locked" data-bid-lock><b>입찰 잠금</b> — 동시 입찰·예약금 환불·마감 1회 낙찰 정산 검증이 끝날 때까지 실제 입찰은 열지 않습니다. 지금은 물건과 규칙만 미리 보실 수 있어요.</p>
+    <form hidden data-bid-form><label for="bidInput">입찰 금액 (게임머니)</label><input id="bidInput" type="number" step="0.01" inputmode="decimal" autocomplete="off" required>
+    <button class="bid" type="submit">입찰 금액 확인</button></form>
+    <p class="status" role="status" data-auction-status></p>
+    <details><summary>경매 규칙</summary>24시간 동안 게임머니로 입찰합니다. 마감 2분 안에 새 최고가가 나오면 2분씩, 최초 마감에서 최대 10분까지 연장됩니다. 최고가가 바뀌면 이전 입찰금은 바로 돌아옵니다.</details>
+  </section>
+</article>
+<section id="antique-store" class="store" aria-labelledby="storeTitle">
+  <span class="eyebrow">경매장 옆 골동품 가게</span><h2 id="storeTitle">오늘의 비밀 진열품</h2>
+  <p class="detail">하루에 한 번 무료로 공개합니다. 물건과 가격을 본 뒤 원하면 게임머니로 구매하세요.</p>
+  <p data-store-odds class="detail"></p>
+  <details><summary>매력과 발견 확률 안내</summary><p><b>매력 0: 5% · 매력 50: 15% · 매력 100: 25%</b></p></details>
+  <p data-store-status class="status" role="status"></p>
+  <p class="locked" data-store-lock><b>구매 잠금</b> — 가게의 게임머니 결제도 같은 정산 검증이 끝난 뒤에 열립니다.</p>
+  <button class="bid" type="button" data-store-reveal hidden>오늘의 물건 무료 공개</button>
+  <article class="store-item" data-store-item hidden>
+    <span data-store-icon aria-hidden="true"></span>
+    <div><b data-store-title></b><p data-store-effect></p></div>
+    <button type="button" class="bid" data-store-buy>구매 금액 확인</button>
+  </article>
+</section></main>
+<dialog data-bid-dialog><p data-confirm-text></p><div class="row"><button type="button" data-confirm-bid>이 금액으로 입찰</button><button type="button" data-cancel-bid>취소</button></div></dialog>
+<dialog data-store-dialog><p data-store-confirm-text></p><div class="row"><button type="button" data-store-confirm>게임머니로 구매</button><button type="button" data-store-cancel>취소</button></div></dialog>
+<script src="./js/hq_antique_auction.js?v=ckq11a"></script>
+</body></html>

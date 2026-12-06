@@ -806,6 +806,12 @@
 <form><div data-alloc-rows></div><p role="status" data-alloc-message></p><div class="ckq-alloc-actions">
 <button class="vip-back" type="button" data-alloc-equal>균등 배분</button><button class="vip-back" type="submit">저장</button>
 </div></form><small>다음 시뮬용 준비 설정입니다. 현재 운영 지갑과 순위에는 적용되지 않아요.</small></details>
+        <section class="ckq-antique-cabinet" data-antique-cabinet aria-labelledby="ckqAntiqueCabinetTitle">
+          <div class="ckq-antique-glass"><img src="./assets/auction/founders-watch-001.webp" alt="전시된 황금 회중시계 001" width="96" height="96" hidden><span aria-hidden="true" data-cabinet-glyph>◇</span></div>
+          <div><b id="ckqAntiqueCabinetTitle">유리 진열장 · 1칸</b><p data-cabinet-state role="status">아직 전시품이 없습니다.</p>
+          <a href="./auction.html">오늘의 경매 보기</a><select aria-label="전시할 골동품" data-cabinet-picked hidden></select>
+          <button class="vip-back" type="button" data-cabinet-toggle hidden>전시하기</button></div>
+        </section>
         <div data-rank-tbl data-office-rank-tbl></div>
         <details class="ckq-alloc"><summary>대표·비서·고문·AI 팀원 역할 안내</summary>
       <div class="ck6-help">
@@ -867,6 +873,11 @@
            가로 스크롤 없이 390px 에서도 세 탭이 한눈에 들어오고, 소탭 화면은 짧고 단정하다. -->
       <nav class="shop-cat shop-views" id="shopCat" aria-label="상점 큰 탭 — 패션 · 회사 · 아이템"></nav>
       <nav class="shop-sub" id="shopSub" aria-label="상점 소탭"></nav>
+      <a class="ckq-antique-tile" data-antique-teaser href="./auction.html">
+        <span aria-hidden="true" class="ckq-antique-icon">⚒</span>
+        <span><b>오늘의 골동품 경매</b><small>창립자 컬렉션 · 한 점 한정</small></span>
+        <span data-antique-clock class="ckq-antique-clock">경매 준비 중</span>
+      </a>
       <!-- 👕 2026-11-30 회장님 지시 — 의상·액세서리·세트 구역은 한 덩어리로 묶어,
            그 구역을 스크롤하는 동안만 HOLO FIT-ON 이 맨 위에 붙어 따라오게 한다(sticky). -->
       <div class="shop-fitwrap">
@@ -1345,6 +1356,7 @@ Promise.all([
 <script src="js/hq_quest_ui.js?v=20261205insflow1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261205secfitlive1"></script>
 <script src="js/hq_items_hall.js?v=20261206supportavg1"></script>
+<script src="js/hq_antique_auction.js?v=ckq11a"></script>
 <script src="js/hq_meet_cast.js?v=20261205silhouette1"></script><script src="js/hq_meetroom.js?v=20261205officego1"></script><script src="js/hq_private_chat.js?v=20261205nostore1"></script><script src="js/hq_mail.js?v=20261205textguard1"></script><script src="js/hq_visit_room.js?v=20261205lookfix2"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_boot.js?v=20261201"></script>
 
 
@@ -1769,6 +1781,7 @@ Promise.all([
        241×183px → 183×110px 로 줄이고, 세로 여백을 네 줄 사이에 고르게 나눠(space-between)
        빈 공백 없이 딱 붙은 메뉴판으로 다듬었다. 테두리 링도 4/5px → 3/4px 로 얇게. -->
 <link rel="stylesheet" href="css/hq_wall_tv.css?v=20261205c">
+<link rel="stylesheet" href="css/hq_antique_auction.css?v=ckq11a">
 
 <!-- ══ 📱 2026-11-30 회장님 제보(#30164 · #30178 · #30196 · #30208) ══════════════════
      · "2d 3d 변환하니깐 위에글자깨짐" — 모바일 상단헤더 버튼 라벨이 세로로 쪼개지고 브랜드와 겹치던 문제.
