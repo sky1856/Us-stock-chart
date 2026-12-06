@@ -30,6 +30,7 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
 <link rel="stylesheet" href="css/hq_company_showcase.css?v=20261206-case1">
 <link rel="stylesheet" href="css/hq_bank_navigation.css?v=20261207-bankdirect1">
 <style id="ckqWalletProofStyle">.ckq-g-bank[hidden],[data-g-bank-retry][hidden]{display:none!important}.ckq-g-bank .bk-row{display:flex;gap:6px;align-items:center}.ckq-g-bank input{min-width:0;flex:1;padding:8px}.ckq-hidden-legacy{display:none!important}[data-ckq-device-wallet-status][hidden],[data-ckq-admin-game-balance][hidden],[data-ckq-shop-wallet-status][hidden]{display:none!important}.wallet-basis-note{margin:8px 0;padding:9px 12px;border:1px solid #344c68;border-radius:9px;color:#b9cde3;font-size:.8rem}[data-ckq-shop-wallet-status],[data-ckq-device-wallet-status],[data-ckq-admin-game-balance]{max-width:100%;white-space:normal;overflow-wrap:anywhere}</style>
+<style>[data-blind-auto-off][hidden]{display:none!important}</style>
 </head>
 <body>
 
@@ -1241,7 +1242,11 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
 <div data-blind-launch-confirm-panel hidden><button class="adm-b1 gold" type="button" data-blind-launch-confirm>회차 시작 확인</button><button class="adm-b1" type="button" data-blind-launch-cancel>취소</button></div>
 <p class="adm-note" data-blind-launch-status role="status"></p>
 </section>
-<section data-ckq-blind-reset>
+<section data-ckq-blind-auto hidden>
+  <p class="adm-note" data-blind-auto-status role="status"></p>
+  <div class="adm-row"><button class="adm-b1" type="button" data-blind-auto-off hidden>자동 실행 끄기</button></div>
+ </section>
+ <section data-ckq-blind-reset>
 <div class="adm-row"><button class="adm-b1 danger" type="button" data-blind-reset-preview aria-controls="ckqBlindResetConfirm" aria-expanded="false">블라인드 모의주식 초기화</button></div>
 <div id="ckqBlindResetConfirm" data-blind-reset-confirm-panel hidden><button class="adm-b1 danger" type="button" data-blind-reset-confirm>블라인드 완전초기화 실행</button><button class="adm-b1" type="button" data-blind-reset-cancel>취소</button></div>
 <p class="adm-note" data-blind-reset-status role="status"></p>
@@ -2002,8 +2007,9 @@ const MAX=10000;
 <script src="js/hq_auction_admin.js?v=20261206-featured1"></script>
 <script src="js/hq_device_trade_review.js?v=20261206-blindquest1"></script>
 <script src="js/hq_blind_admin_wallet.js?v=20261206-walletclean2"></script>
-<script src="js/hq_blind_launch.js?v=20261207-duration1" defer></script>
+<script src="js/hq_blind_launch.js?v=20261207-auto1" defer></script>
 <script src="js/hq_blind_reset.js?v=20261207-controls1" defer></script>
 <script src="js/hq_bank_admin_savings.js?v=20261207-admin-savings1" defer></script>
+<script src="js/hq_blind_auto.js?v=20261207-auto1" defer></script>
 </body>
 </html>

@@ -36,7 +36,7 @@
    if(r.status==='ready'){
     draft=explain?{candidate_id:r.candidate_id,revision:r.revision,confirmation:r.confirmation}:null;
     panel.hidden=!draft;
-    note.textContent=draft?'확인하면 1분 뒤 A–J 10종목이 '+([600,1200].includes(r.duration_seconds)?r.duration_seconds/60:20)+'분간 열립니다. 종목명과 날짜는 종료 전까지 숨기며, 주문은 게임머니(G)만 사용합니다.':'실행할 회차 데이터가 준비됐습니다.';
+    note.textContent=draft?'확인하면 1분 뒤 A–J 10종목이 '+([600,1200].includes(r.duration_seconds)?r.duration_seconds/60:20)+'분간 열립니다. 게임머니(G) 전용입니다. 첫 회차를 예약하면서 자동모드가 켜집니다 (한국시간 12:30·19:00·22:00).':'실행할 회차 데이터가 준비됐습니다.';
     return;
    }
    draft=null;panel.hidden=true;
@@ -55,7 +55,7 @@
   async function run(action,explain){
    if(busy||(action==='launch'&&!draft))return;
    busy=true;preview.disabled=confirm.disabled=cancel.disabled=true;
-   try{paint(await api(action,action==='launch'?draft:null),explain);}
+   try{var r=await api(action,action==='launch'?draft:null);paint(r,explain);if(action==='launch'&&['launched','already_launched'].includes(r.status))window.dispatchEvent(new Event('ckq-blind-auto-change'));}
    catch(_){if(!root.hidden)note.textContent=action==='launch'?'실행 결과를 확인하지 못했습니다. 다시 확인해도 같은 회차는 중복 실행되지 않습니다.':'상태를 불러오지 못했습니다. 다시 확인해 주세요.';}
    finally{busy=false;preview.disabled=confirm.disabled=cancel.disabled=false;if(action==='preview'&&explain&&draft)confirm.focus();}
   }
