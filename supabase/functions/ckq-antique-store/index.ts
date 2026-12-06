@@ -22,6 +22,7 @@ export async function handleAntiqueStore(req:Request,d:Deps){
  if(!p||typeof p!=='object'||Array.isArray(p)||!['inventory','reveal','buy','reroll'].includes(p.action)
   ||typeof p.device_key!=='string'||!/^[a-f0-9]{64}$/.test(p.device_key)
   ||typeof p.character_id!=='string'||!uuid.test(p.character_id)
+  ||(p.wallet_scope!==undefined && p.wallet_scope!=='guest' && (p.wallet_scope!=='admin-test'||p.catalog_version!==2))
   ||(p.action==='buy'&&(typeof p.sku!=='string'||!sku.test(p.sku)))
   ||(['buy','reroll'].includes(p.action)&&(typeof p.offer_id!=='string'||!uuid.test(p.offer_id)
      ||typeof p.request_id!=='string'||!uuid.test(p.request_id)
@@ -30,7 +31,7 @@ export async function handleAntiqueStore(req:Request,d:Deps){
  try{
   const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(p.device_key)));
   const hash=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
-  const res=await d.fetcher(new URL('/rest/v1/rpc/ckq_antique_store_device'+(p.catalog_version===2?'_v2':''),d.url),{method:'POST',signal:AbortSignal.timeout(6000),
+  const res=await d.fetcher(new URL('/rest/v1/rpc/'+(p.wallet_scope==='admin-test'?'ckq_admin_antique_store_test':('ckq_antique_store_device'+(p.catalog_version===2?'_v2':''))),d.url),{method:'POST',signal:AbortSignal.timeout(6000),
   headers:{'Content-Type':'application/json',apikey:d.key,Authorization:'Bearer '+d.key},
   body:JSON.stringify({p_device_hash:hash,p_character_id:p.character_id,p_action:p.action,p_sku:p.action==='buy'?p.sku:null,
   p_revision:['buy','reroll'].includes(p.action)?p.offer_id:null,p_shown_cents:['buy','reroll'].includes(p.action)?p.shown_cents:null,p_request:['buy','reroll'].includes(p.action)?p.request_id:null})});

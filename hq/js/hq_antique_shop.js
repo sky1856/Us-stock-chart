@@ -13,11 +13,12 @@ function catalogRows(entries){
  }
  id('storeCatalogCount').textContent=count?'현재 진열 후보 '+count+'종. 같은 등급 안에서는 모두 같은 확률입니다.':'';
 }
+const adminTest=new URLSearchParams(location.search).get('wallet')==='test';
 const validUUID=s=>typeof s==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s);
 let offer=null,done=false,busy=false,authenticated=false,pending=null,walletOwner=null,confirmAction=null;
 const fmt=n=>(n/100).toLocaleString('ko-KR',{maximumFractionDigits:2})+' G';
 function auth(){
- try{const character_id=localStorage.getItem('ckq.game.device-character.v1'),device_key=localStorage.getItem('ckq.game.device-wallet.v1');if(validUUID(character_id)&&/^[a-f0-9]{64}$/.test(device_key||''))return {character_id,device_key};}catch(_){}return null;
+ try{const character_id=localStorage.getItem(adminTest?'ckq.game.blind-admin.character.v1':'ckq.game.device-character.v1'),device_key=localStorage.getItem(adminTest?'ckq.game.blind-admin.device.v1':'ckq.game.device-wallet.v1');if(validUUID(character_id)&&/^[a-f0-9]{64}$/.test(device_key||''))return {character_id,device_key,wallet_scope:adminTest?'admin-test':'guest'};}catch(_){}return null;
 }
 function pendingKey(){return 'ckq.game.antique-store.pending.v1:'+walletOwner.character_id;}
 function restorePending(){
@@ -36,13 +37,13 @@ function refreshButtons(){
  reroll.hidden=!offer||done||!offer.next_reroll_fee_cents;reroll.disabled=!authenticated||busy||!!pending;
  retry.hidden=!pending;retry.disabled=busy||!authenticated;
 }
-function refreshGold(n){if(Number.isSafeInteger(n)&&n>=0)id('storeBalance').textContent='내 게임머니 '+fmt(n);}
+function refreshGold(n){if(Number.isSafeInteger(n)&&n>=0)id('storeBalance').textContent=(adminTest?'관리자 테스트 G: ':'내 게임머니 ')+fmt(n);}
 async function api(body){
  if(auth()?.character_id!==walletOwner?.character_id||auth()?.device_key!==walletOwner?.device_key)throw Error('session');
  const r=await fetch(API,{method:'POST',signal:AbortSignal.timeout(9000),credentials:'omit',cache:'no-store',
  headers:{'Content-Type':'application/json',apikey:KEY,Authorization:'Bearer '+KEY},body:JSON.stringify({...walletOwner,catalog_version:2,...body})});
  const v=await r.json();if(!r.ok||typeof v?.status!=='string')throw Error('network');
- if(auth()?.character_id!==walletOwner.character_id||auth()?.device_key!==walletOwner.device_key)throw Error('changed');
+ if(auth()?.character_id!==walletOwner.character_id||auth()?.device_key!==walletOwner.device_key||v.wallet_scope!==walletOwner.wallet_scope)throw Error('changed');
  return v;
 }
 function changeOffer(v){
@@ -111,7 +112,15 @@ function ask(action){
 }
 dialog.addEventListener('close',()=>{const fn=confirmAction;confirmAction=null;if(dialog.returnValue==='yes')fn?.();});
 reveal.addEventListener('click',openOffer);buy.addEventListener('click',()=>ask('buy'));reroll.addEventListener('click',()=>ask('reroll'));retry.addEventListener('click',runPending);
+if(adminTest){
+ id('offer-heading').textContent='관리자 테스트 · 오늘의 발견';
+ id('storeMode').textContent='테스트 G와 테스트 보유품만 사용합니다. 일반 경매·지갑에는 반영되지 않습니다.';
+ id('storeMode').hidden=false;
+ id('storeGalleryLink').hidden=true;
+}else try{
+ if(validUUID(localStorage.getItem('ckq.game.blind-admin.character.v1'))&&/^[a-f0-9]{64}$/.test(localStorage.getItem('ckq.game.blind-admin.device.v1')||''))id('adminTestLink').hidden=false;
+}catch(_){}
 walletOwner=auth();
 if(walletOwner){pending=restorePending();loadInventory().then(()=>{if(pending)notice.textContent='처리를 확인하지 못한 요청이 남아 있습니다.';}).catch(()=>{notice.textContent='G 지갑을 확인하지 못했습니다. 기존 잔액은 바뀌지 않습니다.';}).finally(refreshButtons);}
-else{id('storeBalance').textContent='캐릭터 G 지갑 연결 필요';id('storeOwned').replaceChildren();notice.textContent='가상사옥에서 캐릭터 지갑을 연결한 뒤 돌아오세요.';refreshButtons();}
+else{id('storeBalance').textContent=adminTest?'관리자 테스트 G 연결 필요':'캐릭터 G 지갑 연결 필요';id('storeOwned').replaceChildren();notice.textContent=adminTest?'같은 브라우저에서 가상사옥의 관리자 테스트 지갑을 먼저 연결해 주세요.':'가상사옥에서 처음 만든 게스트 캐릭터의 G 지갑을 사용합니다.';refreshButtons();}
 })();
