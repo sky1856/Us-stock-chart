@@ -1,0 +1,75 @@
+(function(){
+ 'use strict';
+ var mode=new URLSearchParams(location.search).get('admin')==='1';
+ var panel=document.getElementById('blind-admin-wallet'), access=panel?.querySelector('form');
+ var code=panel?.querySelector('input'),linkBtn=access?.querySelector('button');
+ var note=document.querySelector('[data-blind-admin-note]');
+ var idKey='ckq.game.blind-admin.character.v1',devKey='ckq.game.blind-admin.device.v1';
+ var apiKey='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlzZXR1Zm1oY2ltcXRwd3Zld213Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NjEzOTcsImV4cCI6MjExMTQzNzM5N30.pxAOLoIZgfFhNfowz4Y0xgS5HbPJnKsxL-ydoI4ExOQ';
+ var tasks=Array.from(document.querySelectorAll('[data-blind-admin-gold]'));
+ var busy=false, receipt=null;
+ function get(k){try{return localStorage.getItem(k);}catch(_){return null;}}
+ function set(k,v){localStorage.setItem(k,v);if(localStorage.getItem(k)!==v)throw Error('storage');}
+ function token(create){
+  var d=get(devKey);if(/^[a-f0-9]{64}$/.test(d||''))return d;
+  if(!create)return null;
+  d=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+  set(devKey,d);return d;
+ }
+ function allow(){return panel?mode:typeof adminMode==='function'&&adminMode();}
+ function fmt(c){return (c/100).toLocaleString('ko-KR',{maximumFractionDigits:2})+' G';}
+ function say(s){if(note)note.textContent=s;}
+ function paint(a){
+   if(!a||!['linked','credited'].includes(a.status)||!Number.isSafeInteger(a.game_cents)||!Number.isSafeInteger(a.remaining_cents)||typeof a.character_id!=='string')return false;
+   set(idKey,a.character_id);
+   if(access)access.hidden=true;
+   tasks.forEach(b=>{if(panel)b.hidden=false;});
+   say('관리자 테스트 잔액 '+fmt(a.game_cents)+' · 오늘 남은 매수 한도 '+fmt(a.remaining_cents)+(a.status==='credited'?' · 1,000,000 G 지급 완료':''));
+   window.dispatchEvent(new Event('ckq-admin-blind-wallet'));
+   return true;
+ }
+ async function call(data){
+   var r=await fetch('https://ysetufmhcimqtpwvewmw.supabase.co/functions/v1/ckq-blind-admin-link',{
+    method:'POST',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(8500),
+    headers:{apikey:apiKey,Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},body:JSON.stringify(data)
+   });
+   if(!r.ok)throw Error('request');return r.json();
+ }
+ function setBusy(v){busy=v;tasks.forEach(b=>b.disabled=v);if(linkBtn)linkBtn.disabled=v;}
+ async function check(){
+   if(busy||!allow()||!token(false))return;
+   setBusy(true);
+   try{var a=await call({device_key:token(false),code:null});if(!paint(a)&&panel)say('일회용 연결 코드를 입력해 주세요.');}
+   catch(_){say('테스트 지갑을 확인하지 못했어요. 다시 열어 주세요.');}
+   finally{setBusy(false);}
+ }
+ async function topup(){
+   if(busy||!allow())return;
+   var dev=token(false),id=get(idKey);
+   if(!dev||!id){if(!panel)location.assign('blind-paper.html?admin=1#admin-test-wallet');return;}
+   if(!receipt)receipt=crypto.randomUUID();
+   setBusy(true);
+   try{
+    var a=await call({action:'topup',device_key:dev,character_id:id,request_id:receipt});
+    if(paint(a)){receipt=null;return;}
+    if(a.status==='balance_limit'){receipt=null;return say('테스트 지갑의 최대 잔액을 초과합니다.');}
+    say('이 기기의 관리자 테스트 지갑 연결을 다시 확인해 주세요.');
+   }catch(_){say('지급 결과를 확인하지 못했어요. 다시 눌러도 같은 요청은 중복 지급되지 않습니다.');}
+   finally{setBusy(false);}
+ }
+ tasks.forEach(b=>b.addEventListener('click',topup));
+ if(panel&&mode){
+   panel.hidden=false;
+   access.addEventListener('submit',async e=>{
+    e.preventDefault();if(busy)return;
+    var c=code.value.trim().toLowerCase();if(!/^[a-f0-9]{40}$/.test(c)){say('일회용 연결 코드를 확인해 주세요.');return;}
+    code.value='';setBusy(true);
+    try{var a=await call({device_key:token(true),code:c});if(!paint(a))say('사용할 수 없는 코드입니다. 이미 다른 기기에 연결됐거나 만료됐는지 확인해 주세요.');}
+    catch(_){say('연결을 확인하지 못했어요. 같은 코드로 다시 시도해 주세요.');}finally{setBusy(false);}
+   });
+   check();
+ }else if(!panel&&tasks.length){
+   var modal=tasks[0].closest('.hqm');
+   if(modal)new MutationObserver(()=>{if(modal.classList.contains('open'))check();}).observe(modal,{attributes:true,attributeFilter:['class']});
+ }
+})();

@@ -3,12 +3,13 @@
  var get=id=>document.getElementById(id);
  var key='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlzZXR1Zm1oY2ltcXRwd3Zld213Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NjEzOTcsImV4cCI6MjExMTQzNzM5N30.pxAOLoIZgfFhNfowz4Y0xgS5HbPJnKsxL-ydoI4ExOQ';
  var endpoint='https://ysetufmhcimqtpwvewmw.supabase.co/functions/v1/';
+ var adminView=new URLSearchParams(location.search).get('admin')==='1';
  var market=null, own=null, alias='A', side='buy', busy=false, refreshing=false, retry=null;
  var ma=['#f2c952','#60bef7','#f88c90','#be9cf1','#65d9a9'];
  var texts={unavailable:'현재 열린 블라인드 모의투자 회차가 없습니다.',waiting:'다음 회차가 시작되기 전입니다.',ended:'이 회차는 종료됐습니다. 종목명과 전체 차트를 확인할 수 있어요.'};
  var outcomes={submitted:'다음 시가 주문이 접수됐어요.',cancelled:'주문을 취소했습니다.',daily_limit:'하루 매수 한도를 초과했습니다.',day_changed:'한국시간 날짜가 바뀌어 매수가 취소됐습니다.',orders_closed:'이 회차의 주문 접수가 끝났어요.',insufficient_shares:'매도할 보유 수량이 부족합니다.',insufficient_g:'게임머니가 부족합니다.',balance_limit:'잔액 상한을 넘는 주문입니다.',order_limit:'이 회차의 주문 횟수 한도에 도달했습니다.',cannot_cancel:'이미 체결됐거나 취소할 수 없는 주문입니다.'};
  function g(c){return typeof c==='number'?(c/100).toLocaleString('ko-KR',{maximumFractionDigits:2})+' G':'—';}
- function h(){try{var d=localStorage.getItem('ckq.game.device-wallet.v1'),c=localStorage.getItem('ckq.game.device-character.v1');return /^[a-f0-9]{64}$/.test(d||'')&&/^[a-f0-9-]{36}$/i.test(c||'')?{device_key:d,character_id:c}:null;}catch(_){return null;}}
+ function h(){try{var d=localStorage.getItem(adminView?'ckq.game.blind-admin.device.v1':'ckq.game.device-wallet.v1'),c=localStorage.getItem(adminView?'ckq.game.blind-admin.character.v1':'ckq.game.device-character.v1');return /^[a-f0-9]{64}$/.test(d||'')&&/^[a-f0-9-]{36}$/i.test(c||'')?{device_key:d,character_id:c}:null;}catch(_){return null;}}
  async function api(path,data){
   var heads={apikey:key,Authorization:'Bearer '+key};
   if(data)heads['Content-Type']='application/json';
@@ -63,7 +64,7 @@
   get('blind-asset-title').textContent='종목 '+alias+(market.status==='ended'&&s.ticker?' · '+s.ticker+' '+(s.name??''):'');
   get('blind-quote').textContent=priceText(s);draw(s);get('blind-ma').hidden=false;
   get('blind-ma').replaceChildren(...[5,20,60,120,240].map((day,i)=>{var n=node('span',day+'일선');n.style.color=ma[i];return n;}));
-  get('blind-wallet').replaceChildren(...(own&&Number.isSafeInteger(own.game_cents)?['게임머니 '+g(own.game_cents),'오늘 남은 매수 한도 '+g(own.remaining_cents)]:[h()?'지갑을 확인하는 중입니다.':'게임 캐릭터를 등록하면 G로 주문할 수 있어요.']).map(t=>{var n=node('span',t);n.className='stat';return n;}));
+  get('blind-wallet').replaceChildren(...(own&&Number.isSafeInteger(own.game_cents)?['게임머니 '+g(own.game_cents),'오늘 남은 매수 한도 '+g(own.remaining_cents)]:[h()?'지갑을 확인하는 중입니다.':adminView?'관리자 테스트 지갑을 연결해 주세요.':'게임 캐릭터를 등록하면 G로 주문할 수 있어요.']).map(t=>{var n=node('span',t);n.className='stat';return n;}));
   get('blind-order').hidden=!own?.order_open||market.status!=='open';
   get('blind-buy-mode').setAttribute('aria-pressed',String(side==='buy'));
   get('blind-sell-mode').setAttribute('aria-pressed',String(side==='sell'));
@@ -108,6 +109,7 @@
   }catch(_){message('주문 결과를 확인하지 못했어요. 같은 수량과 방향으로 다시 누르면 중복되지 않습니다.');}
   finally{busy=false;render();}
  }
+ window.addEventListener('ckq-admin-blind-wallet',refresh);
  get('blind-refresh').addEventListener('click',refresh);
  get('blind-buy-mode').addEventListener('click',()=>{side='buy';render();});
  get('blind-sell-mode').addEventListener('click',()=>{side='sell';render();});

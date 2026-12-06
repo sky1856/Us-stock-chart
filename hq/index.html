@@ -1171,8 +1171,8 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
         <div class="adm-card">
           <h4>🧪 테스트 도구 <em>회장 전용 · 이 브라우저만</em></h4>
           <div class="adm-stat"><span>💰 현재 테스트 잔액</span><b data-test-balance>—</b></div>
-          <div class="adm-row"><button class="adm-b1 gold" type="button" data-test-money="1">💰 테스트 자금 +$1,000,000</button></div>
-          <div class="adm-row" aria-label="관리자 은행 테스트">
+          <div class="adm-row"><button class="adm-b1 gold" type="button" data-test-money="1">💰 테스트 자금 +$1,000,000</button><button class="adm-b1 gold" type="button" data-blind-admin-gold>🪙 테스트 골드 +1,000,000 G</button></div>
+          <p class="adm-note" data-blind-admin-note role="status"></p><div class="adm-row" aria-label="관리자 은행 테스트">
             <button class="adm-b1 danger" type="button" data-adm-bank="ruintest" title="현재 내 게임 지갑의 파산·청산을 시험합니다">💀 파산 테스트</button>
             <button class="adm-b1" type="button" data-adm-bank="exempt">🛡️ 파산 면제</button>
             <button class="adm-b1" type="button" data-adm-bank="clear">🧹 대출·예금 초기화</button>
@@ -1977,5 +1977,6 @@ const MAX=10000;
 <script src="js/hq_dinner.js?v=20261205daily1"></script>
 <script src="js/hq_auction_admin.js?v=20261206-featured1"></script>
 <script src="js/hq_device_trade_review.js?v=20261206-blindquest1"></script>
+<script src="js/hq_blind_admin_wallet.js?v=20261206-adminwallet1"></script>
 </body>
 </html>

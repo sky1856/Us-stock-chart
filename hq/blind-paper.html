@@ -6,12 +6,21 @@
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#193852,#101929 60%);color:#e7f0ff;font:15px/1.55 system-ui,sans-serif;min-height:100svh}main{max-width:680px;margin:auto;padding:22px 16px}.eyebrow{color:#85d3f8;letter-spacing:.16em;font-size:.72rem;font-weight:800}h1{margin:4px 0 6px;font-size:clamp(26px,6vw,42px)}p{margin:0 0 12px}nav{margin-bottom:27px}.actions{display:flex;gap:8px;flex-wrap:wrap}.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:9px;padding:6px 14px;background:#20304c;border:1px solid #5d789b;color:#e7efff;text-decoration:none;font:inherit;font-weight:700;cursor:pointer}.btn:focus-visible{outline:2px solid #9ddef9;outline-offset:3px}.card{margin:16px 0;padding:16px;border:1px solid #3e5472;background:#152237;border-radius:14px}.muted{color:#bfd0e7}dl{margin:0;display:grid;gap:8px}dl>div{padding:9px 0;border-top:1px solid #36475e}dt{color:#a2d7f3;font-weight:700}dd{margin:2px 0}
 [hidden]{display:none!important}.asset-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0}.asset-grid button{min-width:0;padding:0}.asset-grid [aria-pressed=true]{background:#275981;border-color:#90dcff}.split{display:flex;gap:8px;flex-wrap:wrap}.stat{display:inline-block;border-radius:6px;background:#1c3652;padding:5px 8px}.order-row{display:grid;gap:7px}.order-row input{min-height:44px;width:8em;border-radius:7px;border:1px solid #567598;background:#102640;color:#eef6ff;padding:4px 8px;font:inherit}.chart{width:100%;display:block;height:auto;background:#101d30;border-radius:10px}.ma-key{display:flex;flex-wrap:wrap;gap:10px;font-size:.72rem;margin:7px 0;color:#dbe5f7}.order-list{padding:0;list-style:none}.order-list li{display:flex;align-items:center;gap:7px;flex-wrap:wrap;border-top:1px solid #334b66;padding:7px 0}.muted{font-size:.91rem}
 </style>
-<script src="js/hq_blind_paper_status.js?v=20261206-orders1" defer></script>
+<script src="js/hq_blind_admin_wallet.js?v=20261206-adminwallet1" defer></script>
+<script src="js/hq_blind_paper_status.js?v=20261206-adminwallet1" defer></script>
 </head><body><main>
 <nav><a class="btn" href="./">← 가상사옥</a></nav>
 <p class="eyebrow">CHOKO QUANT · TRADING FLOOR</p>
 <h1>블라인드 모의투자</h1>
 <p class="muted">종목명과 날짜를 가린 차트로 매매를 연습하는 게임머니(G) 전용 모드입니다.</p>
+<section class="card" id="blind-admin-wallet" hidden aria-labelledby="admin-test-wallet">
+ <h2 id="admin-test-wallet">관리자 테스트 지갑</h2>
+ <p class="muted">이 지갑은 블라인드 모의투자 전용입니다. 달러, 일반 게스트 지갑, 경매와 연결되지 않습니다.</p>
+ <form><label>일회용 연결 코드 <input type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" required></label>
+ <button type="submit" class="btn">테스트 지갑 연결</button></form>
+ <p data-blind-admin-note role="status" aria-live="polite"></p>
+ <button type="button" class="btn" data-blind-admin-gold hidden>테스트 골드 +1,000,000 G</button>
+</section>
 <section class="card" aria-labelledby="round-status"><h2 id="round-status">회차 상태</h2><p id="blind-status" role="status" aria-live="polite">회차를 확인하고 있습니다.</p>
 <div class="actions"><button class="btn" id="blind-refresh" type="button">상태 다시 확인</button></div></section>
 <section class="card" id="blind-trading" hidden aria-label="블라인드 매매">
