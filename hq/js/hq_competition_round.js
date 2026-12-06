@@ -55,31 +55,47 @@
       }
     }catch{return;}
     if(!panel.isConnected||panel.querySelector('[data-competition-record]'))return;
-    var row=document.createElement('div');
-    row.className='adm-row';row.dataset.competitionRecord='1';
+    var row=document.createElement('section');
+    row.className='adm-scope';row.dataset.competitionRecord='1';
+    var title=document.createElement('h4');title.textContent='📒 체결 기록';
+    var picker=document.createElement('div');picker.className='adm-sim-per';
+    picker.setAttribute('role','group');picker.setAttribute('aria-label','기록형 시뮬 참가 팀');
+    var actionRow=document.createElement('div');actionRow.className='adm-row';
     var action=document.createElement('button');action.className='adm-b1';
-    action.type='button';action.textContent='기록형 시뮬 미리보기';
-    var description=document.createElement('span');
+    action.type='button';action.textContent='체결 미리보기';
+    var description=document.createElement('p');description.className='adm-note';
     description.setAttribute('role','status');description.setAttribute('aria-live','polite');
-    description.textContent='개별 체결을 게시판에 남깁니다. 순위와 지갑은 그대로 유지됩니다.';
-    var picker=document.createElement('select');picker.setAttribute('aria-label','기록형 시뮬 참가 팀');
-    var chart=document.createElement('option');chart.value='chart_crew';chart.textContent='단기·전설 AI 팀원 6인 · 12개월';
-    var original=document.createElement('option');original.value='';original.textContent='기존 기록형 시뮬 · 임직원·AI 팀원';
-    picker.append(chart,original);
-    row.append(picker,action,description);panel.append(row);
-    var pending=null;
-    picker.addEventListener('change',function(){
-      pending=null;action.textContent='기록형 시뮬 미리보기';
-      description.textContent='선택한 참가 팀의 개별 체결을 미리 봅니다. 순위와 지갑은 그대로 유지됩니다.';
+    var selected='chart_crew', pending=null;
+    var selections=[['chart_crew','AI 팀원 6인 · 12개월'],['','기존 기록형']];
+    var buttons=selections.map(function(pair){
+      var button=document.createElement('button');button.type='button';button.textContent=pair[1];
+      button.addEventListener('click',function(){
+        if(action.disabled||selected===pair[0])return;
+        selected=pair[0];resetSelection();
+      });
+      picker.append(button);
+      return button;
     });
+    function resetSelection(){
+      pending=null;action.className='adm-b1';action.textContent='체결 미리보기';
+      buttons.forEach(function(b,i){
+        var on=selections[i][0]===selected;b.className=on?'on':'';
+        b.setAttribute('aria-pressed',String(on));
+      });
+      description.textContent='저장 승인 후 게시판에 표시됩니다. 순위·지갑은 그대로예요.';
+    }
+    actionRow.append(action);row.append(title,picker,actionRow,description);panel.append(row);
+    resetSelection();
     action.addEventListener('click',async function(){
-      action.disabled=true;picker.disabled=true;
+      var saving=!!pending;
+      action.disabled=true;buttons.forEach(function(b){b.disabled=true;});
+      description.textContent=saving?'게시판에 저장하는 중…':'가상 체결을 확인하는 중…';
       try{
         var current=(await auth.getSession())?.data?.session;
         if(!current?.access_token||current?.user?.is_anonymous!==false)
           throw Error('admin_session_required');
         var payload=pending?{action:'publish',run_id:pending.run_id,manifest_sha256:pending.manifest_sha256}:{action:'preview'};
-        if(picker.value==='chart_crew')payload.round=picker.value;
+        if(selected==='chart_crew')payload.round=selected;
         var r=await fetch(SB_URL+'/functions/v1/ckq-competition-round',{method:'POST',cache:'no-store',
           headers:{apikey:SB_KEY,authorization:'Bearer '+current.access_token,'content-type':'application/json'},
           signal:AbortSignal.timeout(32000),body:JSON.stringify(payload)});
@@ -88,19 +104,19 @@
         if(payload.action==='preview'&&data.status==='preview'&&hex.test(data.run_id)&&hex.test(data.manifest_sha256)&&
            Number.isSafeInteger(data.fill_count)&&data.fill_count>=0&&/^\d{4}-\d{2}-\d{2}$/.test(data.from)&&/^\d{4}-\d{2}-\d{2}$/.test(data.to)){
            if(data.fill_count&&data.publishable===true){
-             pending=data;action.textContent='게시판 저장 승인';
+             pending=data;action.className='adm-b1 gold';action.textContent='게시판 저장 승인';
              description.textContent=data.from+' ~ '+data.to+' · 가상 체결 '+data.fill_count+'건. 승인해야 게시됩니다.';
            }else description.textContent=data.fill_count?'체결 '+data.fill_count+'건 확인. 아직 게시할 수 없는 대회입니다.':'이 기간에 기록할 체결이 없습니다.';
         }else if(payload.action==='publish'&&data.status==='saved'&&Number.isSafeInteger(data.inserted)&&data.inserted>=0){
-           pending=null;action.textContent='기록형 시뮬 다시 확인';
+           pending=null;action.className='adm-b1';action.textContent='체결 다시 확인';
            description.textContent=data.inserted?'게시판에 '+data.inserted+'건 저장했습니다.':'이미 저장된 기록입니다. 중복 저장하지 않았습니다.';
         }else throw Error('unavailable');
       }catch(e){
-        pending=null;action.textContent='기록형 시뮬 미리보기';
+        resetSelection();
         description.textContent=e.message==='round_changed_preview_again'?'설정이 바뀌었습니다. 다시 미리보기를 눌러 주세요.':
           e.message==='admin_session_required'||e.message==='competition_admin_required'?'기록형 대회 관리자만 사용할 수 있습니다.':
-          '기록을 확인하지 못했습니다. 게시판을 확인한 뒤 다시 시도해 주세요.';
-      }finally{action.disabled=false;picker.disabled=false;}
+          saving?'저장 결과를 확인하지 못했어요. 게시판을 먼저 확인해 주세요.':'미리보기에 실패했어요. 아직 저장되지 않았습니다.';
+      }finally{action.disabled=false;buttons.forEach(function(b){b.disabled=false;});}
     });
   }
   window.hqMountCompetitionRound=mount;

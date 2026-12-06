@@ -16,7 +16,7 @@ export const release={
 };
 
 /* New named round of chart strategies, independently saved by an existing authorized operator. */
-export const crewEngineSha256='bc0285f0d9eb9fe8fb9580fe45e9a559cb4c5444230ae71e7fde54ab961283d6';
+export const crewEngineSha256='6cc0d936066e695e78617667400a850fc54e4ed517496d93f3c7b80706209f63';
 export const crewRound={
  competitionId:'ckq-chart-crew-recorded-20261204',from:'2025-12-05',to:'2026-12-04',
  symbols:['AAPL','MSFT','NVDA','QQQ'],participants:[

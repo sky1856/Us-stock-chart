@@ -15,7 +15,7 @@ const strategies={
 const crewRules=Object.freeze({'crew-short-rebound-v1':'rebound','crew-short-breakout-v1':'breakout','crew-short-engulfing-v1':'engulfing','crew-short-pullback-v1':'pullback','turtle-style-long-55-20-v1':'turtle55','vcp-inspired-long-3-stage-v1':'vcp3'});
 const dayOK=d=>typeof d==='string'&&DAY.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
 export function parseMarket(raw){
-  const source=raw.toString('utf8').trim();
+  const source=(typeof raw==='string'?raw:new TextDecoder('utf-8',{fatal:true}).decode(raw)).trim();
   if(!source.startsWith('window.MARKET=')) fail('invalid_scanner_snapshot');
   return JSON.parse(source.slice(14).replace(/;$/,''));
 }

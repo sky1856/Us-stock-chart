@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {makeCompetitionHandler} from '../../supabase/functions/ckq-competition-round/handler.mjs';
-const scannerBytes=await readFile(new URL('../../scripts/data.js',import.meta.url));
+// Supabase fetch returns Uint8Array, not a Node Buffer.
+const scannerBytes=new Uint8Array(await readFile(new URL('../../scripts/data.js',import.meta.url)));
 const expectedScannerSha256=createHash('sha256').update(scannerBytes).digest('hex');
 const config={competitionId:'http-check-test-only',from:'2026-10-01',to:'2026-12-04',symbols:['AAPL','MSFT'],
  participants:[{id:'test-ai',alias:'가상 검증',strategy:'trend-v1'}],initialUsd:10000,feeBps:3,slippageBps:5,publicBoardApproved:true};

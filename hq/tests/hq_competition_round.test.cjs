@@ -26,13 +26,19 @@ test('hidden for guests, does not write on preview, after second click publishes
  assert.equal(unauthed.children.length,0);assert.equal(requests.length,0);
  user={is_anonymous:false,app_metadata:{ckq_game_competition_admin:true}};
  await window.hqMountCompetitionRound(authed);
- const [picker,button,status]=authed.children[0].children;
- picker.value='chart_crew';
- assert.equal(button.textContent,'기록형 시뮬 미리보기');
+ const [title,picker,actions,status]=authed.children[0].children;
+ const [button]=actions.children;
+ assert.equal(title.textContent,'📒 체결 기록');
+ assert.equal(picker.className,'adm-sim-per');
+ assert.equal(status.className,'adm-note');
+ assert.equal(button.textContent,'체결 미리보기');
  await button.click();
  assert.match(status.textContent,/체결 4건/);assert.deepEqual(requests,[{action:'preview',round:'chart_crew'}]);
  await button.click();
  assert.match(status.textContent,/4건 저장/);assert.deepEqual(requests[1],{action:'publish',run_id:a,manifest_sha256:b,round:'chart_crew'});
+ picker.children[1].click();
+ await button.click();
+ assert.deepEqual(requests[2],{action:'preview'});
 });
 
 test('only the existing admin view offers a separate sign-in, without sending a request',async()=>{

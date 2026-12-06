@@ -1,5 +1,6 @@
 // Runs only in the operator environment, never in the public HQ browser.
 import {createHash} from 'node:crypto';
+import {Buffer} from 'node:buffer';
 import {readFile,mkdir,rename,rm,writeFile,mkdtemp} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
