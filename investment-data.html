@@ -32,7 +32,14 @@ html[data-theme=light] #ibStrategy{background:#edf5ff}
 .ib-filters label{min-width:0;font-weight:700}
 .ib-filters select{display:block;width:100%;min-height:44px;margin-top:3px;border:1px solid #5784a4;border-radius:8px;background:#142a3e;color:inherit;padding:0 6px;font:inherit;font-size:16px}
 html[data-theme=light] #ckq-invest-board .ib-filters select{background:#e7f4ff}
-#ckq-invest-board [data-ib-list]{padding:0;margin-top:10px;list-style:none}
+#ckq-invest-board [data-ib-list]{padding:0;margin-top:10px}
+.ib-fill-group{margin:8px 0;padding:0 10px;border:1px solid #456c87;border-radius:9px}
+.ib-fill-group summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;font-weight:700;list-style:none}
+.ib-fill-group summary::-webkit-details-marker{display:none}
+.ib-fill-group summary::before{content:"▸";flex:none}.ib-fill-group[open] summary::before{content:"▾"}
+.ib-fill-group summary span{min-width:0;overflow-wrap:anywhere}
+.ib-fill-group summary small{margin-left:auto;white-space:nowrap;font-weight:600}
+.ib-fill-group ol{list-style:none;padding:0;margin:0}
 #ckq-invest-board li{display:grid;grid-template-columns:1fr minmax(0,1fr) minmax(0,1fr);column-gap:10px;row-gap:4px;border-top:1px solid #365570;padding:9px 0}
 #ckq-invest-board li>*{min-width:0;overflow-wrap:anywhere}
 #ckq-invest-board li small{grid-column:1/-1}
@@ -195,7 +202,7 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
       <option value="benchmark">비교 기준</option><option value="short_rebound">급락 반등 전담</option><option value="short_breakout">단기 박스 돌파 전담</option><option value="short_engulfing">캔들 반전 전담</option><option value="short_pullback">상승 추세 눌림목 전담</option><option value="legend_turtle">터틀 추세추종가</option><option value="legend_vcp">VCP 압축 돌파가</option><option value="unknown">확인되지 않음</option>
     </select></label>
   </div>
-  <p data-ib-status role="status">확인된 체결을 불러오는 중…</p><ol data-ib-list aria-label="회의실 가상투자 체결"></ol>
+  <p data-ib-status role="status">확인된 체결을 불러오는 중…</p><div data-ib-list role="region" aria-label="전략별 가상투자 체결"></div>
   <button type="button" data-ib-more hidden>더 보기</button>
   <details id="ibResearch">
     <summary>전략 연구 결과 · 대회 기록 아님</summary>
@@ -210,7 +217,7 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
   if (!board || !open) return;
   const list=board.querySelector('[data-ib-list]'), status=board.querySelector('[data-ib-status]');
   const refresh=board.querySelector('[data-ib-refresh]'),more=board.querySelector('[data-ib-more]');
-  const PAGE_SIZE=60,LEGACY_LIMIT=30;
+  const PAGE_SIZE=60,LEGACY_LIMIT=30,INITIAL_PAGES=5;
   const TYPE={employee:'임직원',guest:'게스트',ai_crew:'AI 팀원',dot_sim:'닷'};
   const CATEGORY={trend:'추세',pullback:'눌림목',benchmark:'비교 기준',short_rebound:'급락 반등 전담',short_breakout:'단기 박스 돌파 전담',short_engulfing:'캔들 반전 전담',short_pullback:'상승 추세 눌림목 전담',legend_turtle:'터틀 추세추종가',legend_vcp:'VCP 압축 돌파가'};
   const roleFilter=board.querySelector('#ibRole'),categoryFilter=board.querySelector('#ibCategory');
@@ -249,9 +256,23 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
     if(loadedRows===null)return;
     const items=loadedRows.filter(row=>(!roleFilter.value||roleFilter.value===row.role)&&
       (!categoryFilter.value||categoryFilter.value===row.category));
-    list.replaceChildren(...items.map(x=>x.element));
+    const expanded=new Set(Array.from(list.querySelectorAll('details[open]'),x=>x.dataset.strategy));
+    const groups=new Map();
+    for(const row of items){
+      if(!groups.has(row.category))groups.set(row.category,[]);
+      groups.get(row.category).push(row);
+    }
+    const ordered=[...Object.keys(CATEGORY),'unknown'].filter(k=>groups.has(k));
+    list.replaceChildren(...ordered.map(key=>{
+      const trades=groups.get(key), section=node('details',''), summary=node('summary','');
+      section.className='ib-fill-group';section.dataset.strategy=key;
+      section.open=ordered.length===1||expanded.has(key);
+      summary.append(node('span',CATEGORY[key]||'전략 미확인'),node('small',trades.length+'건'));
+      const rows=node('ol',''); rows.append(...trades.map(t=>t.element));
+      section.append(summary,rows);return section;
+    }));
     status.textContent=!loadedRows.length?(hasMore?'아직 표시할 공개 체결이 없어요.':'아직 확인된 회의실 가상투자 체결 기록이 없어요.'):
-      (items.length?'불러온 공개 체결 '+loadedRows.length+'건 중 '+items.length+'건':'불러온 공개 체결 중 선택한 조건과 맞는 기록이 없어요.');
+      (items.length?(hasMore||legacy?'불러온 ':'')+'공개 체결 '+items.length+'건 · 전략 '+groups.size+'개':'불러온 공개 체결 중 선택한 조건과 맞는 기록이 없어요.');
     if(hasMore)status.append(' 더 이전 기록은 ‘더 보기’를 눌러 확인할 수 있어요.');
     if(!loadedRows.length&&!hasMore)status.append(' 순위표에 결과를 반영하는 것만으로는 체결이 추가되지 않아요.');
     if(legacy)status.append(' 현재는 최근 '+LEGACY_LIMIT+'건까지 보여요.');
@@ -285,11 +306,28 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
       const rows=await response.json();
       if(!Array.isArray(rows))throw Error('invalid records');
       const limit=useLegacy?LEGACY_LIMIT:PAGE_SIZE;
-      const page=rows.slice(0,limit).map(decode).filter(Boolean);
-      loadedRows=append?loadedRows.concat(page):page;
-      nextOffset=offset+limit;
-      hasMore=!useLegacy&&rows.length===limit;
-      legacy=useLegacy;loadFailed=false;renderFills();
+      let pageRows=rows, cursor=offset+limit;
+      const fresh=rows.slice(0,limit).map(decode).filter(Boolean);
+      let partial='';
+      if(!append&&!useLegacy){
+        for(let i=1;i<INITIAL_PAGES&&pageRows.length===PAGE_SIZE;i++){
+          try{
+            const extra=await request('ckq_public_room_fills_page',{p_limit:PAGE_SIZE,p_offset:cursor});
+            if(!extra.ok)throw Error('cannot read');
+            const decoded=await extra.json();
+            if(!Array.isArray(decoded)||decoded.length>PAGE_SIZE)throw Error('invalid records');
+            pageRows=decoded;
+            fresh.push(...decoded.map(decode).filter(Boolean));cursor+=PAGE_SIZE;
+          }catch{
+            partial='일부 이전 기록을 불러오지 못했어요. ‘더 보기’로 다시 시도할 수 있습니다.';
+            break;
+          }
+        }
+      }
+      loadedRows=append?loadedRows.concat(fresh):fresh;
+      nextOffset=cursor;
+      hasMore=!useLegacy&&(!!partial||pageRows.length===limit);
+      legacy=useLegacy;loadFailed=partial;renderFills();
     }catch(e){
       loadFailed=append?'이전 기록을 더 불러오지 못했어요. ‘더 보기’를 다시 눌러 주세요.':
         '새 기록을 불러오지 못해 이전 조회 결과를 표시하고 있어요.';
