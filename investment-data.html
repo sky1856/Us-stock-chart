@@ -23,6 +23,15 @@ nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;bord
 #ibStrategy article{margin-top:10px;padding:9px;border:1px solid #365570;border-radius:8px}
 html[data-theme=light] #ibStrategy{background:#edf5ff}
 #ckq-invest-board button{min-height:44px;border:1px solid #5784a4;border-radius:9px;background:#1d3955;color:inherit;padding:0 12px;font:inherit;cursor:pointer}
+.ib-guide{margin:12px 0;padding:8px 10px;border:1px solid #456c87;border-radius:9px}
+.ib-guide summary{display:flex;align-items:center;gap:6px;min-height:44px;cursor:pointer;font-weight:700;list-style:none}
+.ib-guide summary::-webkit-details-marker{display:none}
+.ib-guide summary::before{content:"▸"} .ib-guide[open] summary::before{content:"▾"}
+.ib-guide dl{margin:4px 0 8px}.ib-guide dt{font-weight:700}.ib-guide dd{margin:0 0 7px}
+.ib-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));gap:8px;margin:12px 0}
+.ib-filters label{min-width:0;font-weight:700}
+.ib-filters select{display:block;width:100%;min-height:44px;margin-top:3px;border:1px solid #5784a4;border-radius:8px;background:#142a3e;color:inherit;padding:0 6px;font:inherit;font-size:16px}
+html[data-theme=light] #ckq-invest-board .ib-filters select{background:#e7f4ff}
 #ckq-invest-board [data-ib-list]{padding:0;margin-top:10px;list-style:none}
 #ckq-invest-board li{display:grid;grid-template-columns:1fr minmax(0,1fr) minmax(0,1fr);column-gap:10px;row-gap:4px;border-top:1px solid #365570;padding:9px 0}
 #ckq-invest-board li>*{min-width:0;overflow-wrap:anywhere}
@@ -46,12 +55,21 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
 <button type="button" id="ckq-invest-data" hidden>가상투자 기록</button>
 <dialog id="ckq-invest-board" open aria-labelledby="ckq-invest-title" data-api="https://ysetufmhcimqtpwvewmw.supabase.co" data-key="sb_publishable_eQ0nKLJQIjJ2ZKNukvex3A_uMWUDADA">
   <div class="ib-head"><h2 id="ckq-invest-title">회의실 가상투자 기록</h2><div class="ib-actions"><button type="button" data-ib-refresh>새로고침</button><button type="button" data-ib-strategy-open aria-expanded="false" aria-controls="ibStrategy">전략 생성기</button></div><button type="button" data-ib-close hidden>닫기</button></div>
-  <p>AI팀원이 실제 시장 데이터와 실전 투자 전략을 바탕으로 진행한 <strong>가상투자 기록</strong>입니다.</p>
+  <p>실제 시세를 바탕으로 회의실에서 진행한 <strong>가상투자 체결</strong>을 공개합니다.</p>
   <p><strong>실제 주문이나 실계좌 수익 기록은 아닙니다.</strong> 게임 보상은 포함하지 않아요.</p>
+  <details class="ib-guide">
+    <summary>처음 보는 분을 위한 전략 안내</summary>
+    <dl>
+      <dt>추세</dt><dd>가격이 일정한 방향으로 움직일 때 그 흐름을 따라가는 방식이에요.</dd>
+      <dt>눌림목</dt><dd>상승 흐름 안에서 가격이 잠시 내려왔을 때 다시 오를 가능성을 살펴보는 방식이에요.</dd>
+      <dt>비교 기준</dt><dd>다른 전략의 결과와 나란히 볼 수 있도록 기준으로 삼는 방식이에요.</dd>
+    </dl>
+    <p>위 설명은 전략 유형의 뜻이에요. 각 체결에는 확인되어 공개된 전략과 기준만 표시합니다.</p>
+  </details>
   <section id="ibStrategy" aria-labelledby="ibStrategyTitle" hidden>
     <h3 id="ibStrategyTitle">대회별 전략 후보 만들기</h3>
     <p>한 대회의 체결기록 CSV를 올리면 앞 기간에서 후보 하나를 고르고, 뒤 기간에서 다시 확인합니다. 파일은 이 브라우저에서만 처리합니다.</p>
-    <p>공개 게시판의 체결 목록만으로는 전략 기준과 수수료 후 수익률을 확인할 수 없어, 현재는 CSV를 사용합니다. 결과는 별도 시뮬에서 다시 검증할 후보이며 투자 권유가 아닙니다.</p>
+    <p>게시판에는 개별 공개 체결만 나오므로, 후보를 고를 때는 대회 전체의 체결과 비용을 담은 CSV가 필요합니다. 결과는 별도 시뮬에서 다시 검증할 후보이며 투자 권유가 아닙니다.</p>
     <label for="ibStrategyCsv">대회별 체결기록 CSV</label>
     <input type="file" id="ibStrategyCsv" accept=".csv,text/csv">
     <p data-sg-status role="status">체결기록 CSV를 선택하세요.</p>
@@ -66,6 +84,16 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
       <div data-sg-compare-result role="status"></div>
     </details>
   </section>
+  <div class="ib-filters" aria-label="최근 공개 체결 필터">
+    <label for="ibRole">참여자 유형<select id="ibRole">
+      <option value="">전체</option><option value="employee">임직원</option><option value="guest">게스트</option>
+      <option value="ai_crew">AI 팀원</option><option value="dot_sim">닷</option>
+    </select></label>
+    <label for="ibCategory">전략 유형<select id="ibCategory">
+      <option value="">전체</option><option value="trend">추세</option><option value="pullback">눌림목</option>
+      <option value="benchmark">비교 기준</option><option value="unknown">확인되지 않음</option>
+    </select></label>
+  </div>
   <p data-ib-status role="status">확인된 체결을 불러오는 중…</p><ol data-ib-list aria-label="회의실 가상투자 체결"></ol>
   <details id="ibResearch">
     <summary>전략 연구 결과 · 대회 기록 아님</summary>
@@ -81,7 +109,9 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
   const list=board.querySelector('[data-ib-list]'), status=board.querySelector('[data-ib-status]');
   const refresh=board.querySelector('[data-ib-refresh]');
   const TYPE={employee:'임직원',guest:'게스트',ai_crew:'AI 팀원',dot_sim:'닷'};
-  let job=null, researchJob=null;
+  const CATEGORY={trend:'추세',pullback:'눌림목',benchmark:'비교 기준'};
+  const roleFilter=board.querySelector('#ibRole'),categoryFilter=board.querySelector('#ibCategory');
+  let job=null, researchJob=null, loadedRows=null, loadFailed=false;
   function node(tag,value){const x=document.createElement(tag);x.textContent=value;return x;}
   function decode(row) {
     if (!row || typeof row!=='object' || !/^[A-Z0-9.-]{1,15}$/.test(row.ticker) ||
@@ -91,9 +121,35 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
     const li=node('li',''), date=node('time',row.market_date);date.dateTime=row.market_date;
     const p=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:8}).format(Number(row.price));
     const more=(row.mode==='room_replay'?'관리자 시뮬':'일반 플레이')+' · '+TYPE[row.role];
-    li.append(node('strong',row.ticker+' · '+(row.side==='buy'?'매수':'매도')),node('span',p+' '+row.currency),date,node('small',more));
-    return li;
+    const category=Object.hasOwn(CATEGORY,row.strategy_category)?row.strategy_category:'unknown';
+    const label=typeof row.strategy_label==='string'?row.strategy_label.trim().slice(0,100):'';
+    const rule=typeof row.strategy_rule==='string'?row.strategy_rule.trim().slice(0,500):'';
+    const strategy=label||(category==='unknown'?'':CATEGORY[category]);
+    li.append(node('strong',row.ticker+' · '+(row.side==='buy'?'매수':'매도')),node('span',p+' '+row.currency),date,
+      node('small',more+(strategy?' · 전략: '+strategy:(rule?'':' · 전략 유형 확인되지 않음'))));
+    if(rule)li.append(node('small','전략 기준: '+rule));
+    if(row.side==='sell'){
+      const net=row.realized_pnl;
+      const numeric=typeof net==='number'?net:
+        (typeof net==='string' && /^-?\d+(?:\.\d+)?$/.test(net.trim())?Number(net):NaN);
+      li.append(node('small',Number.isFinite(numeric)?
+        '실현 순손익(비용 차감 후) '+new Intl.NumberFormat('ko-KR',{maximumFractionDigits:8,signDisplay:'exceptZero'}).format(numeric)+' '+row.currency:
+        '실현 순손익 확인되지 않음'));
+    }
+    return {element:li,role:row.role,category};
   }
+  function renderFills(){
+    if(loadedRows===null)return;
+    const items=loadedRows.filter(row=>(!roleFilter.value||roleFilter.value===row.role)&&
+      (!categoryFilter.value||categoryFilter.value===row.category));
+    list.replaceChildren(...items.map(x=>x.element));
+    status.textContent=!loadedRows.length?'아직 확인된 회의실 가상투자 체결 기록이 없어요.':
+      (items.length?'최근 공개 체결 '+loadedRows.length+'건 중 '+items.length+'건':'최근 공개 체결 중 선택한 조건과 맞는 기록이 없어요.');
+    if(!loadedRows.length) status.append(' 순위표에 결과를 반영하는 것만으로는 체결이 추가되지 않아요.');
+    if(loadFailed)status.append(' 새 기록을 불러오지 못해 이전 조회 결과를 표시하고 있어요.');
+  }
+  roleFilter.addEventListener('change',renderFills);
+  categoryFilter.addEventListener('change',renderFills);
   async function load() {
     if(job) return;
     const endpoint=board.dataset.api, key=board.dataset.key;
@@ -108,11 +164,14 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
         headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify({p_limit:30}),signal:ctrl.signal});
       if(!r.ok)throw Error('cannot read');
       const rows=await r.json(); if(!Array.isArray(rows))throw Error('invalid records');
-      const items=rows.slice(0,30).map(decode).filter(Boolean);list.replaceChildren(...items);
-      status.textContent=items.length?'최근 확인된 가상 체결 '+items.length+'건':'아직 확인된 회의실 가상투자 체결 기록이 없어요.';
-      if (!items.length) status.append(' 순위표에 결과를 반영하는 것만으로는 여기에 체결 기록이 추가되지 않아요.');
+      loadedRows=rows.slice(0,30).map(decode).filter(Boolean);
+      loadFailed=false;renderFills();
     }catch(e){
-      if(board.open) status.textContent='체결 기록을 불러오지 못했어요. 새로고침을 눌러 주세요.';
+      loadFailed=true;
+      if(board.open){
+        if(loadedRows!==null)renderFills();
+        else status.textContent='체결 기록을 불러오지 못했어요. 새로고침을 눌러 주세요.';
+      }
     }finally{clearTimeout(timer);job=null;refresh.disabled=false;}
   }
   const research=board.querySelector('#ibResearch'), researchStatus=research.querySelector('[data-ir-status]'),
