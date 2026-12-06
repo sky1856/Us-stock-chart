@@ -28,7 +28,7 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
 <link rel="stylesheet" href="css/hq_team_xp.css?v=ckq03a">
 <link rel="stylesheet" href="css/hq_private_viewport.css?v=ckq03a">
 <link rel="stylesheet" href="css/hq_company_showcase.css?v=20261206-case1">
-<style id="ckqWalletProofStyle">.ckq-hidden-legacy{display:none!important}[data-ckq-device-wallet-status][hidden],[data-ckq-admin-game-balance][hidden],[data-ckq-shop-wallet-status][hidden]{display:none!important}.wallet-basis-note{margin:8px 0;padding:9px 12px;border:1px solid #344c68;border-radius:9px;color:#b9cde3;font-size:.8rem}[data-ckq-shop-wallet-status],[data-ckq-device-wallet-status],[data-ckq-admin-game-balance]{max-width:100%;white-space:normal;overflow-wrap:anywhere}</style>
+<style id="ckqWalletProofStyle">.ckq-g-bank[hidden],[data-g-bank-retry][hidden]{display:none!important}.ckq-g-bank .bk-row{display:flex;gap:6px;align-items:center}.ckq-g-bank input{min-width:0;flex:1;padding:8px}.ckq-hidden-legacy{display:none!important}[data-ckq-device-wallet-status][hidden],[data-ckq-admin-game-balance][hidden],[data-ckq-shop-wallet-status][hidden]{display:none!important}.wallet-basis-note{margin:8px 0;padding:9px 12px;border:1px solid #344c68;border-radius:9px;color:#b9cde3;font-size:.8rem}[data-ckq-shop-wallet-status],[data-ckq-device-wallet-status],[data-ckq-admin-game-balance]{max-width:100%;white-space:normal;overflow-wrap:anywhere}</style>
 </head>
 <body>
 
@@ -1125,14 +1125,28 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button>
     </div>
     <div class="hq-body">
-      <p class="wallet-basis-note">예금·대출·파산은 기존 운영 지갑 기준입니다. 새 서버 G·실전투자금 잔액과 별개입니다.</p>
       <div class="bank-vip" data-vip-view></div>
+      <section class="wallet-basis-note ckq-g-bank" data-ckq-g-bank hidden>
+        <strong>🏦 게임머니(G) 보통예금</strong>
+        <p data-ckq-g-bank-info role="status">잔액 확인 중</p>
+        <div class="bk-row">
+          <input type="text" inputmode="decimal" maxlength="12" placeholder="금액 (G)" aria-label="입출금 금액(G)" disabled>
+          <button class="hq-mini" type="button" data-g-bank-do="deposit" disabled>입금</button>
+          <button class="hq-mini" type="button" data-g-bank-do="withdraw" disabled>출금</button>
+        </div>
+        <p data-ckq-g-bank-notice role="status"></p>
+        <button type="button" class="hq-mini" data-g-bank-retry hidden>같은 요청 다시 확인</button>
+        <small>G 지갑과 예금 사이에서만 옮깁니다. 이자·대출·보험은 이 예금에 적용되지 않습니다.</small>
+      </section>
+      <details data-ckq-old-bank open>
+      <summary class="wallet-basis-note">기존 은행 기록과 기능 (G 지갑과 별도)</summary>
       <div class="bank-wrap solo" data-bank></div>
       <div class="bk-apply">
         <div class="bk-apply-h">🏳️ 파산 신청 <em>워크아웃 재기</em></div>
         <p>기존 운영 지갑의 회사와 재산을 정리하고 <b>회생 지원금 $3,000</b>으로 다시 시작합니다. 회사·사무실·가구·AI 팀원·교본·대출/예금이 <b>전액 청산</b>되며 되돌릴 수 없습니다.</p>
         <button type="button" class="bk-apply-b" data-bank-ruin="1">🏳️ 파산 신청 (워크아웃 재기)</button>
       </div>
+      </details>
     </div>
   </div>
 </div>
@@ -1406,6 +1420,7 @@ Promise.all([
 <script src="js/hq_room_paper.js?v=20261206-walletlabel1" defer></script>
 <script src="js/hq_staff_shop.js?v=20261206-staff-paper"></script>
 <script src="js/hq_device_wallet.js?v=20261206-walletclean2"></script>
+<script src="js/hq_device_game_bank.js?v=20261206-gbank1"></script>
 <script src="js/hq_quest_ui.js?v=20261206-blindquest1"></script>
 <script src="js/hq_device_shop.js?v=20261206-gshop1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261206-walletbasis2"></script>
