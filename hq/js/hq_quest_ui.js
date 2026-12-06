@@ -206,6 +206,74 @@ function qstClearClaim() {
 }
 
 /* ── 🧩 데일리 차트 퀴즈 ───────────────────────────────────────────────── */
+var qstServerQuiz, qstServerQuizBusy, qstServerQuizError, qstServerQuizTry;
+function qstQuizDevice() {
+  try {
+    if (!qstDeviceAttendance()) return null;
+    var id = localStorage.getItem('ckq.game.device-character.v1');
+    var token = localStorage.getItem('ckq.game.device-wallet.v1');
+    return id && /^[a-f0-9]{64}$/.test(token || '') ? {id:id, token:token} : null;
+  } catch (_) {return null;}
+}
+function qstQuizAmount(v) {return qstDeviceAttendance() ? Number(v).toLocaleString('ko-KR') + ' G' : hqUSD(v);}
+async function qstServerQuizRequest(device, choice) {
+  var action=choice==null?'load':'submit';
+  var body={action:action,character_id:device.id,device_key:device.token};
+  if(choice!=null){body.day=qstServerQuiz.day;body.quiz_id=qstServerQuiz.quiz_id;body.answer=choice;}
+  var r=await fetch('https://ysetufmhcimqtpwvewmw.supabase.co/functions/v1/ckq-device-quiz',{
+    method:'POST',signal:AbortSignal.timeout(8500),credentials:'omit',cache:'no-store',
+    headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY,'Content-Type':'application/json'},
+    body:JSON.stringify(body)
+  });
+  var a=await r.json();
+  if(!r.ok||a.status!=='quiz'||a.character_id!==device.id||qstQuizDevice()?.id!==device.id||
+      !/^\d{4}-\d{2}-\d{2}$/.test(a.day)||typeof a.quiz_id!=='string'||
+      !Number.isSafeInteger(a.game_cents)||a.game_cents<0||
+      ![null,0,1,2].includes(a.answer)||![0,1500,6000].includes(a.reward_cents)||
+      !a.chart||!['o','h','l','c'].every(function(k){return Array.isArray(a.chart[k])&&a.chart[k].length===45&&a.chart[k].every(Number.isFinite);})) throw Error(a.status);
+  qstServerQuiz=a;
+  if(a.answer!=null){
+    var q=qstState();
+    var marker='ckq.game.quiz-xp.v1:'+device.id;
+    if(localStorage.getItem(marker)!==a.day){
+      localStorage.setItem(marker,a.day);
+      try {qstPay(0,a.reward_cents===6000?60:20);} catch (_) {}
+    }
+    // The preexisting optional quiz mission is separate from the quiz payout.
+    if (q.tasks.quiz===0) qstTask('quiz',1);
+    var balance=document.querySelector('[data-ckq-device-game-balance]');
+    if(a.applied && window.ckqDeviceWallet?.showGameBalance) window.ckqDeviceWallet.showGameBalance(a.game_cents);
+    else if(a.applied && balance)balance.textContent='게임머니 '+(a.game_cents/100).toLocaleString('ko-KR',{maximumFractionDigits:2})+' G';
+  }
+  return a;
+}
+function qstServerQuizLoad(force) {
+  var device=qstQuizDevice();
+  if(!device||qstServerQuizBusy)return;
+  var localDay=qstAttendanceDay();
+  if(!force&&qstServerQuizTry===localDay)return;
+  qstServerQuiz=null;qstServerQuizError=false;
+  qstServerQuizTry=localDay;
+  qstServerQuizBusy=true;
+  qstServerQuizRequest(device,null).catch(function(){qstServerQuizError=true;}).finally(function(){qstServerQuizBusy=false;paintQuest();});
+}
+function qstServerQuizAnswer(choice) {
+  var device=qstQuizDevice();
+  if(!device||qstServerQuizBusy||!qstServerQuiz||qstServerQuiz.answer!==null||![0,1,2].includes(choice))return;
+  qstServerQuizBusy=true;
+  document.querySelectorAll('[data-qst-quiz]').forEach(function(b){b.disabled=true;});
+  return qstServerQuizRequest(device,choice).then(function(a){
+    var ok=a.reward_cents===6000;
+    if(a.applied)hqToast((ok?'정답! +':'참여 보상 +')+qstQuizAmount(a.reward_cents/100),ok?'ok':'warn');
+  }).catch(function(e){
+    if(e.message==='stale_or_invalid'){
+      qstServerQuiz=null;
+      qstServerQuizError=true;
+      hqToast('출제일이 바뀌었습니다. 새 문제를 불러와 주세요.','warn');
+    }else hqToast('퀴즈 결과를 확인하지 못했어요. 다시 눌러 주세요.','warn');
+  }).finally(function(){qstServerQuizBusy=false;paintQuest();});
+}
+
 function qstQuizItem() {
   var n = QST_CHARTS.length;
   if (!n) return null;
@@ -328,6 +396,7 @@ function qstQuizWhy(c) {
     + '(10거래일 종가 ' + (c.pct >= 0 ? '+' : '') + c.pct + '%). 박스 안에서는 관망이 정답 — 상·하단을 깰 때만 움직입니다.';
 }
 function qstQuizAnswer(i) {
+  if (qstDeviceAttendance()) return qstServerQuizAnswer(i);
   var q = qstState(), day = qstToday();
   if (q.quizDay === day) return;
   var c = qstQuizItem(); if (!c) return;
@@ -476,7 +545,7 @@ function qstManualHTML() {
   var a = qstAttendRewards();
   return '<b>🧩 실전 차트 퀴즈</b> — 실제 미국주식 일봉(종목·날짜를 가린 블라인드 차트)을 보고 '
     + '“다음 10거래일 방향”을 ① 상승 돌파 · ② 하락 이탈 · ③ 박스권 횡보 중에 고릅니다. '
-    + '정답 <b>+' + hqUSD(QV.quizWin[0]) + ' · +' + QV.quizWin[1] + ' XP</b>, 오답도 <b>+' + hqUSD(QV.quizLose[0]) + ' · +' + QV.quizLose[1] + ' XP</b> (1일 1회).'
+    + '정답 <b>+' + qstQuizAmount(qstDeviceAttendance()?60:QV.quizWin[0]) + ' · +' + QV.quizWin[1] + ' XP</b>, 오답도 <b>+' + qstQuizAmount(qstDeviceAttendance()?15:QV.quizLose[0]) + ' · +' + QV.quizLose[1] + ' XP</b> (1일 1회).'
     + '<br><b>✅ 일일 미션 3종</b> — 🔍 차트·종목 1회 점검(+' + hqUSD(QV.task.check[0]) + ') · 🏢 회의실 참여 1회(+' + hqUSD(QV.task.meet[0]) + ') · 🧩 오늘의 차트 퀴즈(+' + hqUSD(QV.task.quiz[0]) + '). '
     + '3종을 모두 수령하면 <b>🎉 올클리어 +' + hqUSD(QV.clear[0]) + ' · +' + QV.clear[1] + ' XP</b> (매일 리셋).'
     + '<br><b>🔥 연속 출석</b> — 매일 첫 출석으로 1일 ' + qstAttendAmount(a[0]) + ' → 7일 ' + qstAttendAmount(a[6]) + ' (7일마다 한 바퀴). '
@@ -484,7 +553,7 @@ function qstManualHTML() {
     + '<br><b>🌙 오늘 밤 장 예측 챌린지</b> — 밤 11시(KST) 정규장 개장 전까지, 시총 상위에서 매일 새로 뽑히는 <b>3종목</b> 중 '
     + '상승 1위를 고르거나(1위 <b>2.0배</b> · 2위 <b>1.2배</b> · 3위 <b>꽝</b>) <b>QQQ 업/다운</b>(적중 <b>2.0배</b>)에 참가비 $100 / $300 / $500 으로 참여합니다. '
     + '다음 날 시세 데이터가 갱신되면 <b>실제 등락률로 자동 정산</b>됩니다.'
-    + (qstDeviceAttendance() ? '<br>※ 출석 보상은 <b>게임머니 지갑</b>에만 들어갑니다. 실전투자금은 바뀌지 않습니다.'
+    + (qstDeviceAttendance() ? '<br>※ 출석·차트 퀴즈 보상은 <b>게임머니 지갑</b>에만 들어갑니다. 실전투자금은 바뀌지 않습니다.'
       : '<br>※ 퀴즈·미션·출석·예측 당첨금은 <b>현금(지갑)에만</b> 들어가고, <b>직급 승진(총수익)에는 반영되지 않습니다</b>.');
 }
 function qstPaintManual() {
@@ -598,16 +667,23 @@ function qstTasksHTML(q) {
   return h;
 }
 function qstQuizHTML(q) {
-  var c = qstQuizItem();
+  var server=qstDeviceAttendance(), device=qstQuizDevice();
+  if (server && !device) return '<p class="qst-note">게임머니 지갑을 확인할 수 없습니다.</p>';
+  if (server && qstServerQuiz?.character_id!==device.id) {
+    return qstServerQuizError
+      ? '<p class="qst-note">퀴즈를 불러오지 못했어요.</p><button class="qst-btn gold" type="button" data-qst-quiz-reload="1">다시 불러오기</button>'
+      : '<p class="qst-note">오늘의 문제를 불러오는 중…</p>';
+  }
+  var c = server ? qstServerQuiz.chart : qstQuizItem();
   if (!c) return '<p class="qst-note">문제 데이터가 없습니다</p>';
-  var answered = (q.quizDay === qstToday());
-  var my = qstNum(q.quizAns, -1);
+  var answered = server ? qstServerQuiz.answer!==null : (q.quizDay === qstToday());
+  var my = server ? qstServerQuiz.answer : qstNum(q.quizAns, -1);
   var blind = !answered;
   var h = '<div class="qst-qcard">';
-  h += '<div class="qst-qh"><b>🧩 데일리 차트 퀴즈</b><span>' + (answered ? '오늘 완료' : '1일 1회 · 정답 +' + hqUSD(QV.quizWin[0]) + ' · +' + QV.quizWin[1] + ' XP') + '</span></div>';
+  h += '<div class="qst-qh"><b>🧩 데일리 차트 퀴즈</b><span>' + (answered ? '오늘 완료' : '1일 1회 · 정답 +' + qstQuizAmount(qstDeviceAttendance()?60:QV.quizWin[0]) + ' · +' + QV.quizWin[1] + ' XP') + '</span></div>';
   h += qstChartSVG(c, answered);
   h += '<div class="qst-blind">' + (answered
-    ? '<b>' + esc(qstSymName(c.t)) + ' (' + c.t + ')</b><span>' + c.d + ' 기준 · 45봉</span>'
+    ? '<b>' + esc(qstSymName(c.t)) + ' (' + esc(c.t) + ')</b><span>' + esc(c.d) + ' 기준 · 45봉</span>'
     : '<b>종목 ??? · 날짜 ????-??-??</b><span>실제 미국주식 일봉 45개 · 캔들 + 5·20·60·120·240일선</span>') + '</div>';
   h += '<p class="qst-q">다음 10거래일 방향은?</p><div class="qst-opts">';
   QST_ANS.forEach(function (t, i) {
@@ -620,7 +696,7 @@ function qstQuizHTML(q) {
   h += '</div>';
   if (answered) {
     var ok = (my === c.a);
-    h += '<div class="qst-res ' + (ok ? 'ok' : 'no') + '"><b>' + (ok ? '✅ 정답 +' + hqUSD(QV.quizWin[0]) + ' · +' + QV.quizWin[1] + ' XP' : '❌ 아쉽습니다 +' + hqUSD(QV.quizLose[0]) + ' · +' + QV.quizLose[1] + ' XP')
+    h += '<div class="qst-res ' + (ok ? 'ok' : 'no') + '"><b>' + (ok ? '✅ 정답 +' + qstQuizAmount(qstDeviceAttendance()?60:QV.quizWin[0]) + ' · +' + QV.quizWin[1] + ' XP' : '❌ 아쉽습니다 +' + qstQuizAmount(qstDeviceAttendance()?15:QV.quizLose[0]) + ' · +' + QV.quizLose[1] + ' XP')
       + '</b><p>' + esc(qstQuizWhy(c)) + '</p></div>';
   }
   h += '</div>';
@@ -708,6 +784,7 @@ function qstTabsHTML() {
 function paintQuest() {
   var host = document.getElementById('qstBody');
   if (!host) return;
+  if (qstDeviceAttendance()) qstServerQuizLoad(false);
   var wallet = qstDeviceAttendance();
   if (wallet && !wallet.attendanceState(qstAttendanceDay())) {
     var status = wallet.attendanceStatus();
@@ -1325,6 +1402,7 @@ document.addEventListener('click', function (e) {
   var m = t.closest('#questModal');
   if (!m) return;
   var b;
+  if ((b = t.closest('[data-qst-quiz-reload]'))) { e.preventDefault(); qstServerQuizLoad(true); return; }
   if ((b = t.closest('[data-qst-att]'))) { e.preventDefault(); qstAttend(); return; }
   if ((b = t.closest('[data-qst-tab]'))) {
     e.preventDefault();
