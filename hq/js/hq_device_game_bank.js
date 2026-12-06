@@ -14,11 +14,12 @@
  const say=s=>{notice.textContent=s;};
  function scope(){
    try{
-     if(!w.ckqDeviceWallet?.hasAttendance())return null;
-     const character_id=localStorage.getItem('ckq.game.device-character.v1');
-     const device_key=localStorage.getItem('ckq.game.device-wallet.v1');
+     const wallet_scope=typeof adminMode==='function'&&adminMode()?'admin':'guest';
+     if(wallet_scope==='guest'&&!w.ckqDeviceWallet?.hasAttendance())return null;
+     const character_id=localStorage.getItem(wallet_scope==='admin'?'ckq.game.blind-admin.character.v1':'ckq.game.device-character.v1');
+     const device_key=localStorage.getItem(wallet_scope==='admin'?'ckq.game.blind-admin.device.v1':'ckq.game.device-wallet.v1');
      if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(character_id||'')||!/^[a-f0-9]{64}$/.test(device_key||''))return null;
-     return {character_id,device_key};
+     return {character_id,device_key,wallet_scope};
    }catch(_){return null;}
  }
  function controls(){
@@ -34,15 +35,16 @@
      body:JSON.stringify({...owner,...payload})
    });
    const result=await response.json();
-   if(scope()?.character_id!==owner.character_id)throw Error('scope');
-   if(result.ok===true&&result.character_id===owner.character_id&&Number.isSafeInteger(result.game_cents)&&result.game_cents>=0&&Number.isSafeInteger(result.deposited_cents)&&result.deposited_cents>=0)return result;
+   if(scope()?.character_id!==owner.character_id||scope()?.wallet_scope!==owner.wallet_scope)throw Error('scope');
+   if(result.ok===true&&result.character_id===owner.character_id&&result.wallet_scope===owner.wallet_scope&&Number.isSafeInteger(result.game_cents)&&result.game_cents>=0&&Number.isSafeInteger(result.deposited_cents)&&result.deposited_cents>=0)return result;
    if(['insufficient_game_money','insufficient_deposit','request_conflict','invalid_session','balance_limit'].includes(result.status??result.error))return {...result,error:result.status??result.error};
    throw Error('network');
  }
  function draw(r){
    active=r;
+   pane.querySelector('strong').textContent=r.wallet_scope==='admin'?'🏦 관리자 테스트 G 보통예금':'🏦 게임머니(G) 보통예금';
    info.textContent='사용 가능 '+fmt(r.game_cents)+' · 보통예금 '+fmt(r.deposited_cents);
-   w.ckqDeviceWallet.showGameBalance(r.game_cents);
+   if(r.wallet_scope==='guest')w.ckqDeviceWallet.showGameBalance(r.game_cents);
    if(detail&&!detail.dataset.gReady){detail.dataset.gReady='1';detail.open=false;}
  }
  async function refresh(){
@@ -50,7 +52,7 @@
    const owner=scope(),since=++seq;
    pane.hidden=!owner;
    if(!owner){active=null;pending=null;if(detail){delete detail.dataset.gReady;detail.open=true;}controls();return;}
-   if(active?.character_id!==owner.character_id){active=null;info.textContent='잔액 확인 중';say('');}
+   if(active?.character_id!==owner.character_id||active?.wallet_scope!==owner.wallet_scope){active=null;info.textContent='잔액 확인 중';say('');}
    if(pending?.actor!==owner.character_id){
      pending=null;
      try{const prior=JSON.parse(localStorage.getItem(pendingKey(owner.character_id))||'null');if(prior?.actor===owner.character_id&&['deposit','withdraw'].includes(prior.action)&&typeof prior.request_id==='string'&&Number.isSafeInteger(prior.amount_cents)&&prior.amount_cents>0){pending=prior;say('이전 요청의 처리 결과를 확인해 주세요.');}}catch(_){}
@@ -90,5 +92,6 @@
  showRetry.addEventListener('click',()=>transact(null,true));
  new MutationObserver(refresh).observe(bank,{attributes:true,attributeFilter:['class']});
  w.addEventListener('focus',refresh);
+ w.addEventListener('ckq-admin-blind-wallet',refresh);
  refresh();
 })(window);
