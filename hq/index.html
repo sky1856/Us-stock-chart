@@ -242,13 +242,14 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
         <a class="gmbtn gmbtn-back" href="../" aria-label="차트분석기 검색기로 돌아가기"><svg class="ic"><use href="#ic-chart"/></svg><span>검색기</span></a>
         <button class="gmbtn gmbtn-min" id="screenBtnM" type="button" aria-haspopup="dialog" aria-label="브리핑 스크린 열기"><svg class="ic"><use href="#ic-screen"/></svg><span>스크린</span></button>
         <button class="gmbtn gmbtn-min" id="minutesBtnM" type="button" aria-haspopup="dialog" aria-label="회의록 · 결재안 정리 열기"><svg class="ic"><use href="#ic-doc"/></svg><span>회의록</span></button>
-        <!-- 실전투자는 검색기 링크, 모의투자는 게임 안에서 기존 게임 지갑을 사용합니다. -->
-        <a class="gmbtn gmbtn-min gmbtn-invest" href="../?mtab=room" target="_blank" rel="noopener" aria-label="실전투자 — 실제 시세와 가상 자금 · 검색기 회의실 가상투자 탭 열기"><span aria-hidden="true">💼</span><span>실전투자</span></a>
-        <button class="gmbtn gmbtn-min hq-room-paper-open" type="button" data-hq-paper-open aria-haspopup="dialog"><span aria-hidden="true">📈</span><span>모의투자</span></button>
         <button class="gmbtn gmbtn-me" type="button" data-room-open="guest" aria-label="🛏️ 게스트룸 — 내 캐릭터 · 자산"><svg class="ic"><use href="#ic-user-pen"/></svg></button>
       </div>
     </div>
     <nav class="mroom" aria-label="회의실 메뉴 — 게스트룸 · 상점 · 은행">
+      <div class="mroom-invest-pair" role="group" aria-label="투자 메뉴">
+        <a class="rm mroom-invest-control" href="../?mtab=room" target="_blank" rel="noopener" aria-label="실전투자 — 검색기 가상투자 탭 열기"><em aria-hidden="true">💼</em><span>실전투자</span></a>
+        <button class="rm mroom-invest-control hq-room-paper-open" type="button" data-hq-paper-open aria-haspopup="dialog" aria-label="모의투자 — 게임머니 전용"><em aria-hidden="true">📈</em><span>모의투자</span></button>
+      </div>
       <button class="rm" type="button" data-room-open="quest" aria-haspopup="dialog" aria-expanded="false" aria-label="🎯 오늘의 퀘스트 — 출석 · 차트 퀴즈 · 장 예측"><em aria-hidden="true">🎯</em><span>퀘스트</span></button>
       <!-- ✉️ 인게임 메일함 (2026-12-01) — 안 읽은/미수령 메일은 빨간 숫자 배지 -->
       <button class="rm rm-mail" type="button" data-hq-mail="1" aria-haspopup="dialog"><em aria-hidden="true">✉️</em><span>메일</span><b class="mail-badge" data-mail-badge hidden>0</b></button>
@@ -293,7 +294,7 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
         <button class="gbtn gbtn-min" id="minutesBtn" type="button" aria-haspopup="dialog" aria-label="회의록 · 결재안 정리 열기"><svg class="ic"><use href="#ic-doc"/></svg><span>회의록</span></button>
         <!-- 실전투자는 검색기 링크, 모의투자는 게임 안에서 기존 게임 지갑을 사용합니다. -->
         <a class="gbtn gbtn-min hq-invest" href="../?mtab=room" target="_blank" rel="noopener" title="💼 실전투자 — 실제 시세와 가상 자금 · 검색기의 회의실 가상투자 탭을 새 창으로 엽니다"><span aria-hidden="true">💼</span><span>실전투자</span></a>
-        <button class="gbtn gbtn-min hq-room-paper-open" type="button" data-hq-paper-open aria-haspopup="dialog"><span aria-hidden="true">📈</span><span>모의투자</span></button>
+        <button class="gbtn gbtn-min hq-invest hq-room-paper-open" type="button" data-hq-paper-open aria-haspopup="dialog"><span aria-hidden="true">📈</span><span>모의투자</span></button>
         <button class="gbtn gbtn-min dec-pill" id="agendaBtn" type="button" aria-haspopup="dialog" aria-label="결재 안건 — 0건"><span aria-hidden="true">📋</span><span class="dec-pill-t">결재</span><b class="dec-pill-n" id="agendaBtnN">0</b></button>
         <nav class="roommenu" aria-label="회의실 메뉴 — 게스트룸 · 상점 · 은행">
           <button class="rm" type="button" data-room-open="quest" aria-expanded="false" aria-haspopup="dialog" title="🎯 오늘의 퀘스트 — 출석 스트릭 · 일일 퀘스트 3종 · 🧩 차트 퀴즈 · 🌙 장 예측"><em aria-hidden="true">🎯</em><span>퀘스트</span></button>
@@ -1348,6 +1349,14 @@ Promise.all([
 <script src="js/hq_guest_lobby.js?v=20261205lookfix2"></script>
 <script src="js/hq_stage_screen.js?v=20261205resetlabel1"></script>
 <link rel="stylesheet" href="css/hq_room_paper.css?v=1">
+<style id="ckq-room-invest-pair">
+.mbar .mroom-invest-pair{display:inline-flex;flex:0 0 auto;align-items:center;gap:4px;white-space:nowrap}
+.app .mbar .mroom-invest-pair .mroom-invest-control{display:inline-flex;align-items:center;justify-content:center;gap:4px;box-sizing:border-box;min-height:30px;width:auto;padding:2px 7px;margin:0;border:1px solid rgba(246,205,122,.42);border-radius:999px;color:#ffe9be;background:rgba(255,214,138,.13);font:inherit;font-size:11px;font-weight:700;line-height:1.1;white-space:nowrap;text-decoration:none;cursor:pointer}
+.app .mbar .mroom-invest-pair .mroom-invest-control em{font-style:normal;font-size:11px}
+.app .mbar .mroom-invest-pair .mroom-invest-control:hover{border-color:rgba(255,224,150,.8);background:rgba(255,214,138,.2)}
+.app .mbar .mroom-invest-pair .mroom-invest-control:focus-visible{outline:2px solid #ffe1a4;outline-offset:2px}
+@media(max-width:600px){.app .mbar .mroom-invest-pair .mroom-invest-control{min-height:28px;padding:2px 6px;gap:3px;font-size:10px}.app .mbar .mroom-invest-pair .mroom-invest-control em{font-size:10px}}
+</style>
 <script src="js/hq_room_paper.js?v=2" defer></script>
 <script src="js/hq_staff_shop.js?v=20261206-staff-paper"></script>
 <script src="js/hq_quest_ui.js?v=20261206-staff-paper"></script>
