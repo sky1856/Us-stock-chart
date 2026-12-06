@@ -237,6 +237,15 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
   let job=null, researchJob=null, loadedRows=null, loadFailed=false;
   let nextOffset=0,hasMore=false,legacy=false,performanceSort='pnl';
   function node(tag,value){const x=document.createElement(tag);x.textContent=value;return x;}
+  function holdingDays(entry,exit){
+    const marketDay=value=>{
+      if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return NaN;
+      const time=Date.parse(value+'T00:00:00Z');
+      return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===value?time:NaN;
+    };
+    const days=(marketDay(exit)-marketDay(entry))/86400000;
+    return Number.isInteger(days)&&days>=0?days:null;
+  }
   function decode(row) {
     if (!row || typeof row!=='object' || !/^[A-Z0-9.-]{1,15}$/.test(row.ticker) ||
         !/^\d{4}-\d{2}-\d{2}$/.test(row.market_date) || !['USD','KRW','USDT'].includes(row.currency) ||
@@ -270,15 +279,19 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
         return line;
       };
       const entryPrice=Number(row.entry_price),entryUnits=Number(row.entry_units);
+      let days=null;
       if(row.side==='sell'){
         if(typeof row.entry_market_date==='string' && /^\d{4}-\d{2}-\d{2}$/.test(row.entry_market_date) &&
            row.entry_market_date<row.market_date && Number.isFinite(entryPrice) && entryPrice>0 && entryUnits===units){
+          days=holdingDays(row.entry_market_date,row.market_date);
           legs.append(leg('매수',row.entry_market_date,entryPrice,entryUnits));
         }else{
           legs.append(node('small','연결된 매수 기록이 확인되지 않아요.'));
         }
       }
-      legs.append(leg(row.side==='buy'?'매수':'매도','',Number(row.price),units));li.append(legs);
+      legs.append(leg(row.side==='buy'?'매수':'매도','',Number(row.price),units));
+      if(days!==null)legs.append(node('small','보유일수 '+days+'일 (달력일)'));
+      li.append(legs);
     }
     if(row.side==='sell'){
       li.append(node('small',Number.isFinite(numeric)?
