@@ -185,7 +185,32 @@ function qstTask(key, st) {          /* st: 1 = 완료(미수령) · 2 = 수령�
   if (st === 1 && cur === 0) { q.tasks[key] = 1; shopSave(); }
   try { qstBadge(); } catch (e) {}
 }
+var qstMissionBonusBusy=false;
+function qstTaskAmount(key,v){return key==='quiz'&&qstDeviceAttendance()?'35 G':hqUSD(v);}
+async function qstClaimQuizGold(){
+  var device=qstQuizDevice();
+  if(!device||qstMissionBonusBusy||qstState().tasks.quiz!==1)return 0;
+  qstMissionBonusBusy=true;paintQuest();
+  try {
+    var r=await fetch('https://ysetufmhcimqtpwvewmw.supabase.co/functions/v1/ckq-device-quiz',{
+      method:'POST',signal:AbortSignal.timeout(8500),credentials:'omit',cache:'no-store',
+      headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY,'Content-Type':'application/json'},
+      body:JSON.stringify({action:'mission_bonus',character_id:device.id,device_key:device.token})
+    });
+    var a=await r.json();
+    if(qstQuizDevice()?.id!==device.id)return 0;
+    if(a.status==='quiz_required'){hqToast('먼저 오늘의 차트 퀴즈를 풀어 주세요.','warn');return 0;}
+    if(!r.ok||a.status!=='mission_bonus'||a.character_id!==device.id||a.day!==qstAttendanceDay()||a.reward_cents!==3500||typeof a.applied!=='boolean'||!Number.isSafeInteger(a.game_cents)||a.game_cents<0)throw Error('mission');
+    qstState().tasks.quiz=2;
+    qstPay(0,a.applied?40:0);
+    window.ckqDeviceWallet.showGameBalance(a.game_cents);
+    hqToast(a.applied?'차트 퀴즈 미션 완료 · 35 G · +40 XP':'오늘의 차트 퀴즈 미션 보상은 이미 수령했습니다.','ok');
+    return a.applied?35:0;
+  }catch(_){hqToast('보상을 확인하지 못했습니다. 다시 눌러도 G가 중복 지급되지 않습니다.','warn');return 0;}
+  finally{qstMissionBonusBusy=false;paintQuest();}
+}
 function qstClaim(key) {
+  if(key==='quiz'&&qstDeviceAttendance())return qstClaimQuizGold();
   var q = qstState();
   if (q.tasks[key] !== 1) return 0;
   q.tasks[key] = 2;
@@ -547,7 +572,7 @@ function qstManualHTML() {
     + '<b>🧩 실전 차트 퀴즈</b> — 실제 미국주식 일봉(종목·날짜를 가린 블라인드 차트)을 보고 '
     + '“다음 10거래일 방향”을 ① 상승 돌파 · ② 하락 이탈 · ③ 박스권 횡보 중에 고릅니다. '
     + '정답 <b>+' + qstQuizAmount(qstDeviceAttendance()?60:QV.quizWin[0]) + ' · +' + QV.quizWin[1] + ' XP</b>, 오답도 <b>+' + qstQuizAmount(qstDeviceAttendance()?15:QV.quizLose[0]) + ' · +' + QV.quizLose[1] + ' XP</b> (1일 1회).'
-    + '<br><b>✅ 일일 미션 3종</b> — 🔍 차트·종목 1회 점검(+' + hqUSD(QV.task.check[0]) + ') · 🏢 회의실 참여 1회(+' + hqUSD(QV.task.meet[0]) + ') · 🧩 오늘의 차트 퀴즈(+' + hqUSD(QV.task.quiz[0]) + '). '
+    + '<br><b>✅ 일일 미션 3종</b> — 🔍 차트·종목 1회 점검(+' + hqUSD(QV.task.check[0]) + ') · 🏢 회의실 참여 1회(+' + hqUSD(QV.task.meet[0]) + ') · 🧩 오늘의 차트 퀴즈(+' + qstTaskAmount('quiz',QV.task.quiz[0]) + '). '
     + '3종을 모두 수령하면 <b>🎉 올클리어 +' + hqUSD(QV.clear[0]) + ' · +' + QV.clear[1] + ' XP</b> (매일 리셋).'
     + '<br><b>🔥 연속 출석</b> — 매일 첫 출석으로 1일 ' + qstAttendAmount(a[0]) + ' → 7일 ' + qstAttendAmount(a[6]) + ' (7일마다 한 바퀴). '
     + '<b>🎖️ 승진 성과급</b> — 선임 ' + hqUSD(QV.promo['선임']) + ' · 책임 ' + hqUSD(QV.promo['책임']) + ' · 수석 ' + hqUSD(QV.promo['수석']) + ' · 팀장 ' + hqUSD(QV.promo['팀장']) + ' (직급에 처음 오를 때 1회).'
@@ -614,12 +639,12 @@ function qstTaskRow(key, em, nm, sub, q, extra, label) {
   var p = QV.task[key] || [0, 0];
   var right = '';
   if (st === 2) right = '<button class="qst-claim done" type="button" disabled>✓ 수령</button>';
-  else if (st === 1) right = '<button class="qst-claim" type="button" data-qst-claim="' + key + '">수령 +' + hqUSD(p[0]) + '</button>';
+  else if (st === 1) right = '<button class="qst-claim" type="button" data-qst-claim="' + key + '"' + (key==='quiz'&&qstMissionBonusBusy?' disabled':'') + '>수령 +' + qstTaskAmount(key,p[0]) + '</button>';
   else right = '<button class="qst-go" type="button" ' + (extra || '') + '>' + (label || '진행') + '</button>';
   return '<div class="qst-task' + (st === 2 ? ' fin' : '') + '">'
     + '<span class="qst-em">' + em + '</span>'
     + '<div class="qst-tx"><b>' + nm + '</b><i>' + sub + '</i>'
-    + '<em>+' + hqUSD(p[0]) + ' · +' + p[1] + ' XP</em></div>' + right + '</div>';
+    + '<em>+' + qstTaskAmount(key,p[0]) + ' · +' + p[1] + ' XP</em></div>' + right + '</div>';
 }
 function qstTasksHTML(q) {
   var h = '';
