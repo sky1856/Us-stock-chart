@@ -1,7 +1,7 @@
 /* ChoKo QUANT 가상사옥 — hq_mail
    ✉️ 인게임 메일함 (2026-12-01 회장님 지시)
    · 게스트·유저 메일함 — 상단 ✉️ 메일 + 안 읽은/미수령 빨간 배지 · 목록(보낸이·제목·시각·선물) · 본문 · [🎁 선물 받기]
-   · 선물 수령 — 현금($)=SHOP.earn(지갑) / 서적=📦 SHOP.bookBag / 아이템=SHOP.ck5[cat].own
+   · 선물 수령 — 현금(G)=SHOP.earn(지갑) / 서적=📦 SHOP.bookBag / 아이템=SHOP.ck5[cat].own
    · 회장(개발자) 발송 — 👑 관리자 창 안 ✉️ 메일 발송 (전체 게스트 / 특정 1명 · 제목·본문·선물)
    · 저장 — Supabase hq_messages 의 전용 방(room='__mail__', role='mail')에 행 하나 = 메일 하나(JSON 본문).
      수령 완료는 role='mail_claim' 행 + 로컬 claimed 로 두 곳에 남긴다(다른 기기에서도 중복 수령 없음).
@@ -101,7 +101,7 @@ function paintMailBadge() {
 }
 function mailGiftText(g) {
   if (!g || !g.kind || g.kind === 'none') return '';
-  if (g.kind === 'cash') return '💵 ' + hqUSD(hqNum(g.amount));
+  if (g.kind === 'cash') return '💵 ' + hqGold(hqNum(g.amount));
   if (g.kind === 'book') return '📗 ' + (g.nm || '경험치 책');
   if (g.kind === 'item') return '🎁 ' + (g.nm || '아이템');
   return '';
@@ -159,7 +159,7 @@ function mailGiveGift(g) {
     try { paintShop(); } catch (e) {}
     try { paintGrRoom(); } catch (e) {}
     try { if (typeof paintWallet === 'function') paintWallet(); } catch (e) {}
-    return '💵 ' + hqUSD(amt) + ' 지갑에 입금';
+    return '💵 ' + hqGold(amt) + ' 지갑에 입금';
   }
   if (g.kind === 'book') {
     var k = String(g.key || '');

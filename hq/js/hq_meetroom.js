@@ -391,8 +391,8 @@
     } else if (st.others.length) {
       label = '🔒 기존 회의실 매각 필요'; cls = ' lock';
       tip = '보유 중인 ' + meetRoomNames(st.others) + '의 카드에서 ‘매각’을 완료한 뒤 구매하세요. · ' + r.feat;
-    } else if (st.lack) { label = '잔액 부족 · ' + hqUSD(st.cost) + ' 필요'; cls = ' lack'; }
-    else { label = hqUSD(st.cost) + ' 구매'; }
+    } else if (st.lack) { label = '잔액 부족 · ' + hqGold(st.cost) + ' 필요'; cls = ' lack'; }
+    else { label = hqGold(st.cost) + ' 구매'; }
     var buffs = [];
     var off = meetRoomOffice(r);
     var advisorCap = advHireLimit(off);
@@ -413,11 +413,11 @@
       + '<span>결론 카드 <b>1일 ' + r.cards + '회</b></span>'
       + '<span>자문 정밀도 <b>' + r.cap + '·' + r.src + '·' + r.cross + '</b></span>'
       + '</div>'
-      + (st.owned ? '' : '<div class="mrc-p"><b>' + hqUSD(r.price) + '</b></div>')
+      + (st.owned ? '' : '<div class="mrc-p"><b>' + hqGold(r.price) + '</b></div>')
       + '<button type="button" class="mrc-b' + cls + '"' + (st.ok ? ' data-meetbuy="' + r.k + '"' : ' disabled')
       + ' title="' + escAttr(label + ' — ' + r.nm) + '">'
       + label + '</button>'
-      + (st.owned ? '<button type="button" class="mrc-sell" data-meetsell="' + r.k + '" title="구매가 70% 현금 회수">💸 매각 ' + hqUSD(meetRoomSellValue(r.k)) + '</button>' : '')
+      + (st.owned ? '<button type="button" class="mrc-sell" data-meetsell="' + r.k + '" title="구매가 70% 현금 회수">💸 매각 ' + hqGold(meetRoomSellValue(r.k)) + '</button>' : '')
       + '<p class="mrc-tip' + (!st.owned && !st.ok ? ' warn' : '') + '">' + esc(tip) + '</p>'
       + '</div>';
   }
@@ -428,7 +428,7 @@
     /* 2026-12-01 — 지금 내 사무실의 전용 회의실이 무엇인지 머리말에서 바로 보이게 한다 */
     var capTxt = cur
       ? '현재 사무실 ' + offNm + ' → 전용 <b>' + cur.k + ' ' + esc(cur.nm) + '</b> · 소집 <b>' + meetCap() + '명</b> = min(사무실 ' + (crewCap() === Infinity ? '∞' : crewCap()) + ', 회의실 ' + cur.cap + ')'
-      : '현재 사무실 ' + offNm + ' → 전용 회의실 <b>' + (mineR ? mineR.k + ' · ' + esc(mineR.nm) + ' ' + hqUSD(mineR.price) : '—') + '</b>를 사면 열립니다';
+      : '현재 사무실 ' + offNm + ' → 전용 회의실 <b>' + (mineR ? mineR.k + ' · ' + esc(mineR.nm) + ' ' + hqGold(mineR.price) : '—') + '</b>를 사면 열립니다';
     var head = document.getElementById('meetShopSec');
     if (head) {
       var em = head.querySelector('em');
@@ -493,7 +493,7 @@
         var mineR0 = meetOwnRoom(), offNm0 = meetOfficeNmOf(meetOfficeKey());
         if (t) t.textContent = mineR0 ? (mineR0.k + ' · ' + mineR0.nm + '을 먼저 구매해 주세요') : '내 회의실을 먼저 준비해 주세요';
         if (p) p.textContent = '현재 사무실 ' + offNm0 + '의 전용 회의실은 '
-          + (mineR0 ? mineR0.k + ' · ' + mineR0.nm + ' (' + hqUSD(mineR0.price) + ')' : '—')
+          + (mineR0 ? mineR0.k + ' · ' + mineR0.nm + ' (' + hqGold(mineR0.price) + ')' : '—')
           + '입니다. 다른 회의실을 보유 중이라면 먼저 매각한 뒤 구매할 수 있습니다.';
         if (b) b.textContent = '🛍️ 상점에서 회의실 보기';
       }
@@ -1092,7 +1092,7 @@
     else if (st.owned) hqToast('🏢 ' + r.nm + '을(를) 이미 보유 중입니다', 'ok');
     else if (!st.mine) hqToast('🔒 ' + r.nm + '은(는) ' + meetOfficeNm(r) + ' 사무실 전용입니다', 'warn');
     else if (st.others.length) hqToast('🔒 ' + meetRoomNames(st.others) + ' 매각 후 구매할 수 있습니다', 'warn');
-    else if (st.lack) hqToast('잔액이 부족합니다 — ' + hqUSD(st.cost) + ' 필요 · 보유 ' + hqUSD(st.balance), 'warn');
+    else if (st.lack) hqToast('잔액이 부족합니다 — ' + hqGold(st.cost) + ' 필요 · 보유 ' + hqGold(st.balance), 'warn');
   }
   function meetBuy(k) {
     var r = meetRoomBy(k);
@@ -1104,10 +1104,10 @@
     /* 이전 사무실의 회의실은 그대로 보유(자산 70%로 계상) — 쓰지 않으면 카드의 💸 매각으로 70% 회수한다.
        (여기서 owned 를 지우면 회수 없이 자산만 사라져 회계가 틀어진다) */
     var msg = '🏢 <b>' + esc(r.nm) + '</b> 구매<br>'
-      + '가격 <b>' + hqUSD(cost) + '</b> (' + meetOfficeNm(r) + ' 사무실 전용)<br>'
+      + '가격 <b>' + hqGold(cost) + '</b> (' + meetOfficeNm(r) + ' 사무실 전용)<br>'
       + '소집 ' + r.cap + '명 · 게스트석 ' + r.guest + '석 · 결론 카드 1일 ' + r.cards + '회<br>'
       + '실제 소집은 min(사무실 정원 ' + (crewCap() === Infinity ? '∞' : crewCap()) + ', 회의실 ' + r.cap + ')명입니다.<br>'
-      + '구매 후 잔액 <b>' + hqUSD(Math.max(0, bal - cost)) + '</b>'
+      + '구매 후 잔액 <b>' + hqGold(Math.max(0, bal - cost)) + '</b>'
       + '<br><span style="font-size:11px;opacity:.85">사무실을 옮겨도 회의실은 보유됩니다. 다른 회의실을 사려면 기존 회의실을 먼저 매각해야 합니다 (구매가 70% 회수).</span>';
     MEET_BUYING = true;
     ckConfirm(msg, function () {
@@ -1892,8 +1892,8 @@
     return {
       v: 1, name: 'AI 대표', granted: true, spent: 0, bonus: 0, prize: 0, pnlCut: 0, earn: 0, cashAdj: 0,
       /* 🏁 2026-11-30 회장님 지시(#30421 "시작하면 다같은 조건에서 시작해야지")
-         · 시뮬도 실제 참가자와 똑같이 **현금 $10,000 · 빈 손**에서 출발한다(prize 0).
-         · 차이는 성향·전략(play)뿐 — 예전의 prize 80,000($90,000 시드)은 조건이 달랐다. */
+         · 시뮬도 실제 참가자와 똑같이 **현금 10,000 G · 빈 손**에서 출발한다(prize 0).
+         · 차이는 성향·전략(play)뿐 — 예전의 prize 80,000(90,000 G 시드)은 조건이 달랐다. */
       company: 'AI 시뮬 회사', office: 'garage',
       owned: { black: 1, navy: 1, hood: 1 }, accs: { none: 1 },
       crew: roles.slice(), crewDay: '', people: people,
@@ -2060,9 +2060,9 @@
         + '<b>' + (rep.ok ? '✅ 정상 완료' : '⚠️ 에러 ' + rep.errors.length + '건') + '</b> · ' + rep.days + '일 · '
         + '회의 <b>' + rep.meetings + '</b>회 · 카드 <b>' + rep.cards + '</b>장 · 적중 <b>' + rep.hits + '</b>건'
         + (rep.cards ? ' (' + Math.round(rep.hits / Math.max(1, rep.cards) * 100) + '%)' : '') + ' · '
-        + '회의실 지출 <b>' + hqUSD(rep.spend) + '</b> · 카드 가상손익 <b>' + hqSigned(rep.cardPnlUsd) + '</b>\n'
-        + '경로: ' + (rep.rooms.length ? rep.rooms.map(function (x) { return 'D+' + x.day + ' ' + x.k + '(' + hqUSD(x.cost) + ')'; }).join(' → ') : '구매 없음')
-        + '\n잔액: ' + hqUSD(rep.start) + ' → <b>' + hqUSD(rep.end) + '</b> · 평균 충성 '
+        + '회의실 지출 <b>' + hqGold(rep.spend) + '</b> · 카드 가상손익 <b>' + hqSigned(rep.cardPnlUsd) + '</b>\n'
+        + '경로: ' + (rep.rooms.length ? rep.rooms.map(function (x) { return 'D+' + x.day + ' ' + x.k + '(' + hqGold(x.cost) + ')'; }).join(' → ') : '구매 없음')
+        + '\n잔액: ' + hqGold(rep.start) + ' → <b>' + hqGold(rep.end) + '</b> · 평균 충성 '
         + (rep.loyalty.length ? Math.round(rep.loyalty.reduce(function (a, b) { return a + b; }, 0) / rep.loyalty.length) + '%' : '—')
         + (typeof qstSimReportHTML === 'function' ? qstSimReportHTML(rep) : '')
         + (rep.errors.length ? '\n<span class="bad">' + esc(rep.errors.slice(0, 3).join(' · ')) + '</span>' : '')

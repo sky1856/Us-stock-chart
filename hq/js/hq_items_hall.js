@@ -67,7 +67,7 @@
     var s = ck5Set(k), own = ck5Own(k,id), worn = String(s.wear[it.slot || 'acc'] || '') === id;
     var g=window.ckqGShop?.active()?window.ckqGShop:null;
     var gate = g&&!own ? g.gate(k,id) : ck5ItemGate(k,it);
-    var displayPrice = g ? (g.supports(k,id) ? g.fmt(g.price(k,id)) : 'G 결제 미연결') : (adminMode() ? '관리자 · 무료' : hqUSD(it.price));
+    var displayPrice = g ? (g.supports(k,id) ? g.fmt(g.price(k,id)) : 'G 결제 미연결') : (adminMode() ? '관리자 · 무료' : hqGold(it.price));
     var price = adminMode() ? 0 : hqNum(it.price);
     var bal = shopBalance();
     var lack = !g && !adminMode() && price > bal + 1e-9;
@@ -91,7 +91,7 @@
             return esc(kk) + (sl && sl !== kk ? ' · ' + esc(sl) : '');
           })() + '</span>'
         + '<span class="iz-price"><b>' + displayPrice + '</b>'
-        + (own ? '보유 중' : '보유 잔액 ' + (g ? (g.ready() ? g.fmt(g.balance()) : '확인 중') : hqUSD(bal)) + (lack ? ' · <b style="font-size:10.5px;color:#FF9C86">잔액 부족</b>' : ''))
+        + (own ? '보유 중' : '보유 잔액 ' + (g ? (g.ready() ? g.fmt(g.balance()) : '확인 중') : hqGold(bal)) + (lack ? ' · <b style="font-size:10.5px;color:#FF9C86">잔액 부족</b>' : ''))
         + '</span>'
         + (st.length ? '<div class="iz-stats">' + st.map(function (r) {
             return '<div class="iz-st"><span>' + r[0] + '</span><b>' + r[1] + '</b></div>';
@@ -111,7 +111,7 @@
           + '<button type="button" class="off" data-iz-close="1">닫기</button>';
       } else {
         acts.innerHTML = '<button type="button" class="buy" data-ck5buy="' + k + ':' + id + '"' + ((gate || lack) ? ' disabled' : '') + '>'
-          + (gate ? '🔒 ' + esc(gate) : (lack ? '잔액 부족' : '바로 구매 · ' + (g ? displayPrice : adminMode() ? '무료' : hqUSD(it.price))))
+          + (gate ? '🔒 ' + esc(gate) : (lack ? '잔액 부족' : '바로 구매 · ' + (g ? displayPrice : adminMode() ? '무료' : hqGold(it.price))))
           + '</button>'
           + tryBtn
           + '<button type="button" class="off" data-iz-close="1">닫기</button>';
@@ -174,7 +174,7 @@
           var canBuy = !own && hqCan(k === 'mall' ? 'secItem' : (k === 'ceo' ? 'ceo' : 'guest'));
           var buttonText = own ? '보유 중' : (!canBuy ? '🔒 회사 설립 후 해금' : (gate ? (g ? esc(gate) : '🔒 해금 필요') : (lack ? '잔액 부족' : '구매')));
           return card
-            + (own ? '' : '<u>' + (g ? (g.supports(k,it.k) ? g.fmt(g.price(k,it.k)) : 'G 결제 미연결') : hqUSD(it.price)) + '</u>' + (gate ? '<span class="m5-lock">' + esc(gate) + '</span>' : ''))
+            + (own ? '' : '<u>' + (g ? (g.supports(k,it.k) ? g.fmt(g.price(k,it.k)) : 'G 결제 미연결') : hqGold(it.price)) + '</u>' + (gate ? '<span class="m5-lock">' + esc(gate) + '</span>' : ''))
             + '<button type="button"' + (own ? ' class="m5-owned" disabled' : ' data-ck5buy="' + k + ':' + it.k + '"'
               + (gate || lack || !canBuy ? ' aria-disabled="true" disabled' : '')) + '>' + buttonText + '</button>'
             + (!own && k === 'mall'
@@ -428,7 +428,7 @@
   function ck6AssetBreakdown(name) {
     /* 🧮 2026-12-01 #34863·#34880 IMG_3370 — **한 기준표(rowAssetTable)** 만 쓴다.
        예전에는 crew_stats._off 만 읽어서, 그 키를 안 싣는 시뮬 직원 행(초코 알파 캐피탈 · 프라이빗
-       스위스 살롱)이 '🏢 사무실 $0' 으로 보였다. 이제 사무실 70% · 전용 회의실 70% · 차량 잔존 ·
+       스위스 살롱)이 '🏢 사무실 0 G' 으로 보였다. 이제 사무실 70% · 전용 회의실 70% · 차량 잔존 ·
        인재(팀원+비서+고문 몸값 50%)를 회사방문·총순자산·기업가치와 같은 식으로 계산한다. */
     var r = (typeof name === 'string') ? ck6RowOf(name) : name;
     if (typeof rowAssetTable === 'function') return rowAssetTable(r);
@@ -551,19 +551,19 @@
     if (!r) { hqToast('회사 정보를 불러오지 못했습니다 — 잠시 뒤 다시 시도해 주세요', 'warn'); return; }
     var price = ck6Price(name, add), bal = shopBalance(), val = ck6Valuation(r);
     if (price > bal + 1e-9) {
-      hqToast('지분 매수 자금이 부족합니다 — ' + hqUSD(price) + ' 필요 · 보유 ' + hqUSD(bal), 'warn');
+      hqToast('지분 매수 자금이 부족합니다 — ' + hqGold(price) + ' 필요 · 보유 ' + hqGold(bal), 'warn');
       return;
     }
     var after = cur + add, div = Math.round(ck6CompanyDayIncome(name) * after / 100 * 100) / 100;
     if (!conf) {
       var brk0 = ck6AssetBreakdown(name);
       ckConfirm('📈 <b>' + esc(r.company || name) + '</b> 지분 <b>' + add + '%</b>를 매수하시겠습니까?<br>'
-        + '기업가치 <b>' + hqUSD(val) + '</b> × ' + add + '% = <b>' + hqUSD(price) + '</b> · 매수 후 잔액 <b>'
-        + hqUSD(Math.max(0, bal - price)) + '</b><br>내 지분 <b>' + cur + '% → ' + after + '%</b> · 하루 배당 <b>'
-        + hqUSD(div) + '</b> (상대 회사 하루 수익 ' + hqUSD(ck6CompanyDayIncome(name)) + '의 ' + after + '%)'
-        + '<br><span style="font-size:11px;opacity:.85">인수가에 포함 — 🏢 사무실 ' + hqUSD(brk0.off)
-        + ' · 🏢 전용 회의실 ' + hqUSD(brk0.meet) + (brk0.meetK ? ' (' + esc(brk0.meetK) + (brk0.meetNm ? ' ' + esc(brk0.meetNm) : '') + ')' : '')
-        + ' · 🏎️ 차량 ' + hqUSD(brk0.car) + ' · 💼 인재 ' + hqUSD(brk0.talent) + '</span>'
+        + '기업가치 <b>' + hqGold(val) + '</b> × ' + add + '% = <b>' + hqGold(price) + '</b> · 매수 후 잔액 <b>'
+        + hqGold(Math.max(0, bal - price)) + '</b><br>내 지분 <b>' + cur + '% → ' + after + '%</b> · 하루 배당 <b>'
+        + hqGold(div) + '</b> (상대 회사 하루 수익 ' + hqGold(ck6CompanyDayIncome(name)) + '의 ' + after + '%)'
+        + '<br><span style="font-size:11px;opacity:.85">인수가에 포함 — 🏢 사무실 ' + hqGold(brk0.off)
+        + ' · 🏢 전용 회의실 ' + hqGold(brk0.meet) + (brk0.meetK ? ' (' + esc(brk0.meetK) + (brk0.meetNm ? ' ' + esc(brk0.meetNm) : '') + ')' : '')
+        + ' · 🏎️ 차량 ' + hqGold(brk0.car) + ' · 💼 인재 ' + hqGold(brk0.talent) + '</span>'
         + (after >= 51 ? '<br>🤝 <b>51% 이상 — 자회사로 편입됩니다(M&A)</b>' + (brk0.meet ? ' · 보유 회의실도 함께 승계' : '') : ''),
         function () { ck6Buy(name, add, true); }, { ok: '지분 매수' });
       return;
@@ -585,7 +585,7 @@
         var became = (e.pct >= 51);
         mailSendTo(name, became ? '🤝 M&A 인수 통보 — ' + (e.nm || name) : '📈 지분 투자 통보 — ' + (e.nm || name),
           lbName() + ' 님이 ' + (e.nm || name) + ' 지분 ' + (became ? '51% 이상을 인수했습니다(M&A)' : add + '%를 매수했습니다') + '.\n'
-          + '내 지분 ' + e.pct + '% · 투자금 ' + hqUSD(price) + '.\n'
+          + '내 지분 ' + e.pct + '% · 투자금 ' + hqGold(price) + '.\n'
           + (became ? '51% 이상이면 자회사(계열사)로 편입됩니다.' : '배당은 상대 회사 하루 수익의 지분만큼 매일 정산됩니다.'),
           { kind: 'none' });
       }
@@ -604,7 +604,7 @@
       try { ck6HallTick(); } catch (err) {}
     } else {
       hqToast('📈 ' + (e.nm || name) + ' 지분 ' + add + '% 매수 — 내 지분 ' + e.pct + '% · 하루 배당 '
-        + hqUSD(ck6Dividend(name)) + ' (' + hqUSD(price) + ' 지출)', 'ok');
+        + hqGold(ck6Dividend(name)) + ' (' + hqGold(price) + ' 지출)', 'ok');
     }
     try { if (typeof vstName !== 'undefined' && vstName === name) openVisit(name); } catch (err) {}
   }
@@ -655,25 +655,25 @@
       var price = ck6Price(name, x[0]);
       var dis = (pct + x[0] > 100) || !hqCan('equity');   /* 9차 — 미창업은 지분·M&A 잠금 */
       return '<button type="button" class="ck6-eq-b" data-eq-buy="' + escAttr(name) + ':' + x[0] + '"'
-        + (dis ? ' aria-disabled="true" disabled' : '') + ' title="지분 ' + x[1] + ' 매수 · ' + hqUSD(price) + '">'
-        + x[1] + ' <b>' + hqUSD(price) + '</b></button>';
+        + (dis ? ' aria-disabled="true" disabled' : '') + ' title="지분 ' + x[1] + ' 매수 · ' + hqGold(price) + '">'
+        + x[1] + ' <b>' + hqGold(price) + '</b></button>';
     }).join('');
     var maPrice = ck6Price(name, 51);
     var maBtn = (pct >= 51)
       ? '<button type="button" class="ck6-eq-ma on" disabled>🤝 자회사 · 지분 ' + pct + '%</button>'
-      : '<button type="button" class="ck6-eq-ma" data-eq-buy="' + escAttr(name) + ':' + (51 - pct) + '"' + (!hqCan('equity') ? ' aria-disabled="true" disabled' : '') + ' title="51%까지 채워 자회사로 편입 · ' + hqUSD(maPrice) + '">🤝 51% 인수 <b>'
-        + hqUSD(maPrice) + '</b></button>';
+      : '<button type="button" class="ck6-eq-ma" data-eq-buy="' + escAttr(name) + ':' + (51 - pct) + '"' + (!hqCan('equity') ? ' aria-disabled="true" disabled' : '') + ' title="51%까지 채워 자회사로 편입 · ' + hqGold(maPrice) + '">🤝 51% 인수 <b>'
+        + hqGold(maPrice) + '</b></button>';
     /* 이미 받은 행(r)이 있으면 그 행으로 계산 — 이름으로 다시 찾을 때와 값이 갈리지 않게 */
     var brk = ck6AssetBreakdown(r || name);
     return '<div class="ck6-eq"><div class="ck6-eq-h"><b>📈 지분 투자</b>'
-      + '<i>기업가치 ' + hqUSD(val) + ' · 하루 수익 ' + hqUSD(day) + ' · 순위 ' + rank + '위</i></div>'
+      + '<i>기업가치 ' + hqGold(val) + ' · 하루 수익 ' + hqGold(day) + ' · 순위 ' + rank + '위</i></div>'
       + ck6AffiliationHTML(name)
       + '<div class="ck6-eq-now">내 지분 <b>' + (pct ? pct + '%' : '—') + '</b> · 하루 배당 <b>'
-      + (pct ? hqUSD(div) : '$0') + '</b>'
-      + (e ? ' · 투자원금 ' + hqUSD(e.cost) : '') + '</div>'
-      + '<div class="ck6-eq-assets">🏢 사무실 <b>' + hqUSD(brk.off) + '</b> · 🏢 회의실 <b>' + hqUSD(brk.meet)
-      + '</b>' + (brk.meetK ? ' (' + esc(brk.meetK) + ')' : '') + ' · 🏎️ 차량 <b>' + hqUSD(brk.car)
-      + '</b> · 💼 인재 <b>' + hqUSD(brk.talent) + '</b>' + (brk.talentN ? ' (' + esc(brk.talentN) + ')' : '') + '</div>'
+      + (pct ? hqGold(div) : '0 G') + '</b>'
+      + (e ? ' · 투자원금 ' + hqGold(e.cost) : '') + '</div>'
+      + '<div class="ck6-eq-assets">🏢 사무실 <b>' + hqGold(brk.off) + '</b> · 🏢 회의실 <b>' + hqGold(brk.meet)
+      + '</b>' + (brk.meetK ? ' (' + esc(brk.meetK) + ')' : '') + ' · 🏎️ 차량 <b>' + hqGold(brk.car)
+      + '</b> · 💼 인재 <b>' + hqGold(brk.talent) + '</b>' + (brk.talentN ? ' (' + esc(brk.talentN) + ')' : '') + '</div>'
       + '<div class="ck6-eq-bs">' + buttons + maBtn + '</div>'
       + '<p class="ck6-eq-note">배당은 매일 출근 정산 때 내 지갑으로 들어옵니다 · 51% 이상이면 자회사(계열사)로 편입됩니다</p></div>';
   }
@@ -688,7 +688,7 @@
       + '<div class="ck6-vh-k"><span>🏢 회사 방문</span><b>' + rows.length + '곳</b>'
       + '<em>회사 ' + coN + ' · 🏢 미창업 직원 ' + (rows.length - coN) + ' (초코퀀트 소속) · 기업가치 순</em></div>'
       + '<div class="ck6-vh-sum"><span>내 지분 <b>' + Object.keys(ck6EqMap()).filter(function (n) { return ck6EqPct(n) > 0; }).length + '곳</b></span>'
-      + '<span>하루 배당 <b>' + hqUSD(Object.keys(ck6EqMap()).reduce(function (s, n) { return s + ck6Dividend(n); }, 0)) + '</b></span>'
+      + '<span>하루 배당 <b>' + hqGold(Object.keys(ck6EqMap()).reduce(function (s, n) { return s + ck6Dividend(n); }, 0)) + '</b></span>'
       + '<span>계열사 <b>' + subs.length + '개</b></span></div></div>';
     if (!rows.length) { host.innerHTML = head + '<div class="ck6-vh-empty">회사 목록을 불러오는 중입니다 — 잠시 뒤 다시 열어 주세요.</div>'; return; }
     var list = rows.map(function (r) {
@@ -727,21 +727,21 @@
             ? '<span>💼 비서 ' + (secG ? '<b>' + esc(secG) + '</b>급' : '미고용') + ' · 🎯 고문 <b>' + advN + '</b>명</span>'
             : '<span class="noco">🏢 회사 미설립 — 팀원·비서·고문·지분 없음</span>')
         + '<span>📈 누적 손익 <b class="' + (hqNum(r.pnl) >= 0 ? 'up' : 'dn') + '">' + hqSigned(r.pnl) + '</b></span>'
-        + '<span>💰 배당 5% <b>' + hqUSD(day5) + '</b>/일</span>'
+        + '<span>💰 배당 5% <b>' + hqGold(day5) + '</b>/일</span>'
         + '<span class="car' + (carsN ? '' : ' zero') + '">🏎️ <b>' + carsN + '</b>대</span>'
         + (function () { var mk = (r.crew_stats && r.crew_stats._meet && r.crew_stats._meet.k) || '';
             return '<span class="room' + (mk ? '' : ' zero') + '">🏢 회의실 <b>' + (mk || '—') + '</b></span>'; })()
         + '</em>'
-        + (e ? '<em class="ck6-vh-eq">📈 내 지분 ' + pct + '%' + (pct >= 51 ? ' · 🤝 계열사' : '') + ' · 배당 ' + hqUSD(div) + '/일' : '')
+        + (e ? '<em class="ck6-vh-eq">📈 내 지분 ' + pct + '%' + (pct >= 51 ? ' · 🤝 계열사' : '') + ' · 배당 ' + hqGold(div) + '/일' : '')
         + (hasCoRow ? ck6AffiliationHTML(nm, true) : '')
         + '</span>'
-        + '<span class="ck6-vh-v"><em>기업가치</em><b>' + hqUSD(val) + '</b></span>'
+        + '<span class="ck6-vh-v"><em>기업가치</em><b>' + hqGold(val) + '</b></span>'
         + '<span class="ck6-vh-b">'
         + '<button type="button" class="ck6-vh-go" data-vst-go="' + escAttr(nm) + '">🚪 방문</button>'
         /* 🏛️ 2026-12-01 — 전용 회의실(_meet)·비서·고문이 있는 회사는 목록에서 바로 구경 */
         + (typeof visitRoomChipsHTML === 'function' ? visitRoomChipsHTML(nm) : '')
         + (hasCoRow
-            ? '<button type="button" class="ck6-vh-eq-b" data-eq-buy="' + escAttr(nm) + ':5"' + (!hqCan('equity') ? ' aria-disabled="true" disabled title="🔒 회사 설립 필요"' : '') + '>📈 5% ' + hqUSD(ck6Price(nm, 5)) + '</button>'
+            ? '<button type="button" class="ck6-vh-eq-b" data-eq-buy="' + escAttr(nm) + ':5"' + (!hqCan('equity') ? ' aria-disabled="true" disabled title="🔒 회사 설립 필요"' : '') + '>📈 5% ' + hqGold(ck6Price(nm, 5)) + '</button>'
               + (pct >= 51 ? '' : '<button type="button" class="ck6-vh-ma" data-eq-buy="' + escAttr(nm) + ':' + (51 - pct) + '"' + (!hqCan('equity') ? ' aria-disabled="true" disabled title="🔒 회사 설립 필요"' : '') + '>🤝 51%</button>')
             : '<span class="ck6-vh-lock">🔒 회사 미설립 — 지분 없음</span>')
         + '</span></div>';
@@ -873,7 +873,7 @@
       + '<div class="ck6-champ-list">' + l.slice(0, 8).map(function (c, i) {
           return '<div class="ck6-champ"><span class="ck6-champ-em">🏆</span>'
             + '<span class="ck6-champ-t"><b>' + esc(c.name) + '</b>'
-            + '<i>' + esc(String(c.date || '')) + ' · 최종 총순자산 ' + hqUSD(c.net) + '</i></span>'
+            + '<i>' + esc(String(c.date || '')) + ' · 최종 총순자산 ' + hqGold(c.net) + '</i></span>'
             + (i === 0 ? '<span class="ck6-champ-b">최신</span>' : '') + '</div>';
         }).join('') + '</div></div>';
   }
@@ -906,14 +906,14 @@
       + '<div class="ck6-hall-k"><span>🏆 명예의 전당</span><b>' + got + ' / ' + total + ' 트로피</b>'
       + '<em>자산 · 레벨 · 수익 · 차량 · M&A · 스페셜 영입</em></div>'
       + '<div class="ck6-hall-sum"><span>🏆 우승 <b>' + champCount() + '회</b></span>'
-      + '<span>🌐 그룹 총자산 <b>' + hqUSD(ck6GroupNet()) + '</b></span>'
+      + '<span>🌐 그룹 총자산 <b>' + hqGold(ck6GroupNet()) + '</b></span>'
       + '<span>👑 계열사 <b>' + subs.length + '개</b></span>'
       + '<span>✨ 매력 <b>' + charisma() + ' · ' + charismaTier() + '</b></span></div></div>'
       + (subs.length ? '<div class="ck6-hall-subs">🌐 계열사 ' + subs.map(function (s) {
         var b = ck6AssetBreakdown(s.name);
         return '<span class="ck6-sub">🤝 ' + esc(s.e.nm || s.name) + ' · ' + hqNum(s.e.pct) + '%'
-          + (b.meet ? ' · 🏢 회의실 ' + esc(b.meetK || '—') + ' ' + hqUSD(b.meet) : '')
-          + (b.car ? ' · 🏎️ ' + hqUSD(b.car) : '') + '</span>';
+          + (b.meet ? ' · 🏢 회의실 ' + esc(b.meetK || '—') + ' ' + hqGold(b.meet) : '')
+          + (b.car ? ' · 🏎️ ' + hqGold(b.car) : '') + '</span>';
       }).join(' ') + '</div>' : '')
       + champBlock()
       + body
@@ -962,7 +962,7 @@
     return total;
   }
   /* ══ 💰 2026-11-29 6차 — 전체 경제 밸런스 조정 ══════════════════════════
-     성장 곡선(사원 $10,000 → 창업·일반 팀원 → 월가·스페셜·모터스·M&A)을 기준으로
+     성장 곡선(사원 10,000 G → 창업·일반 팀원 → 월가·스페셜·모터스·M&A)을 기준으로
      '회수 기간'이 지나치게 긴 항목만 아래 배율로 다듬는다. (데이터 원본은 그대로 두고
      화면에 로드될 때 한 번만 보정 → 모든 카드·견적·구매가 같은 가격을 쓴다)
        · ⭐ 고레벨 즉시전력 12종 : 정가의 1.9/3.2/5.0배 → ×0.65 (1.24/2.08/3.25배)
@@ -1185,18 +1185,18 @@ window.addEventListener('resize', function () {
   CK6_CAR_CHA = { 'car-1': 2, 'car-2': 3, 'car-3': 5, 'car-4': 6, 'car-5': 8, 'car-6': 10, 'car-7': 11, 'car-8': 14 };
   CK6_YIELD = 0.0018;
   CK6_TROPHY = [
-    { k: 'net3', g: '자산', em: '💰', nm: '총순자산 $30,000', note: '현금+예금−대출+주식+자산', need: 30000, get: function () { return hqTotalNet(); } },
-    { k: 'net6', g: '자산', em: '💎', nm: '총순자산 $60,000', note: '한 단계 위 자산가', need: 60000, get: function () { return hqTotalNet(); } },
-    { k: 'net12', g: '자산', em: '👑', nm: '총순자산 $120,000', note: '초코퀀트 톱 자산', need: 120000, get: function () { return hqTotalNet(); } },
-    { k: 'dep3', g: '자산', em: '🏦', nm: '예금 $30,000', note: '은행에 맡긴 현금', need: 30000, get: function () { return bankDep(); } },
+    { k: 'net3', g: '자산', em: '💰', nm: '총순자산 30,000 G', note: '현금+예금−대출+주식+자산', need: 30000, get: function () { return hqTotalNet(); } },
+    { k: 'net6', g: '자산', em: '💎', nm: '총순자산 60,000 G', note: '한 단계 위 자산가', need: 60000, get: function () { return hqTotalNet(); } },
+    { k: 'net12', g: '자산', em: '👑', nm: '총순자산 120,000 G', note: '초코퀀트 톱 자산', need: 120000, get: function () { return hqTotalNet(); } },
+    { k: 'dep3', g: '자산', em: '🏦', nm: '예금 30,000 G', note: '은행에 맡긴 현금', need: 30000, get: function () { return bankDep(); } },
     { k: 'lv3', g: '레벨', em: '⭐', nm: '내 캐릭터 Lv.3', note: '누적수익 XP', need: 3, get: function () { return myLvInfo().lv; } },
     { k: 'lv5', g: '레벨', em: '🌟', nm: '내 캐릭터 Lv.5', note: '누적수익 XP', need: 5, get: function () { return myLvInfo().lv; } },
     { k: 'lv10', g: '레벨', em: '👑', nm: '내 캐릭터 Lv.10 MAX', note: '최고 레벨 · 월가 레전드', need: 10, get: function () { return myLvInfo().lv; } },
     { k: 'tlv7', g: '레벨', em: '🎖️', nm: '팀원 Lv.7 달성', note: '부서장급 성장', need: 7, get: function () { var m = 1; crewPeople().forEach(function (p) { if (personLv(p) > m) m = personLv(p); }); return m; } },
     { k: 'tlv10', g: '레벨', em: '🏅', nm: '팀원 Lv.10 MAX', note: '부사장급 성장', need: 10, get: function () { var m = 1; crewPeople().forEach(function (p) { if (personLv(p) > m) m = personLv(p); }); return m; } },
-    { k: 'pnl1', g: '수익', em: '📈', nm: '총수익 $1,000', note: '실현 손익', need: 1000, get: function () { return shopPnl(); } },
-    { k: 'pnl5', g: '수익', em: '📊', nm: '총수익 $5,000', note: '실현 손익', need: 5000, get: function () { return shopPnl(); } },
-    { k: 'pnl20', g: '수익', em: '🚀', nm: '총수익 $20,000', note: '실현 손익', need: 20000, get: function () { return shopPnl(); } },
+    { k: 'pnl1', g: '수익', em: '📈', nm: '총수익 1,000 G', note: '실현 손익', need: 1000, get: function () { return shopPnl(); } },
+    { k: 'pnl5', g: '수익', em: '📊', nm: '총수익 5,000 G', note: '실현 손익', need: 5000, get: function () { return shopPnl(); } },
+    { k: 'pnl20', g: '수익', em: '🚀', nm: '총수익 20,000 G', note: '실현 손익', need: 20000, get: function () { return shopPnl(); } },
     { k: 'car1', g: '차량', em: '🏎️', nm: '첫 차량', note: '모터스에서 인도', need: 1, get: function () { var n = 0; try { n = (motorsState().cars || []).length; } catch (e) {} return n; } },
     { k: 'car5', g: '차량', em: '🏁', nm: '슈퍼카 보유', note: '미드십·하이퍼·럭셔리', need: 1, get: function () { return ck6HasCar(['car-5', 'car-6', 'car-7']); } },
     { k: 'car8', g: '차량', em: '🏆', nm: '한정판 하이퍼 로드스터', note: '최고가 차량', need: 1, get: function () { return ck6HasCar(['car-8']); } },

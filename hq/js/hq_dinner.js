@@ -151,7 +151,7 @@
     g('ckqDinnerFinish').hidden=true;g('ckqDinnerDraw').hidden=false;g('ckqDinnerCustom').hidden=false;
     g('ckqDinnerLeave').textContent='나가기';
     g('ckqDinnerMeta').textContent=x.company+' · 참석 '+x.people.length+'명';
-    g('ckqDinnerCost').textContent='마칠 때 게임돈 '+hqUSD(session.cost)+' · 참석자 충성도 최대 +5%p · 하루 한 번 (한국시간)';
+    g('ckqDinnerCost').textContent='마칠 때 게임돈 '+hqGold(session.cost)+' · 참석자 충성도 최대 +5%p · 하루 한 번 (한국시간)';
     var faces=g('ckqDinnerFaces');faces.replaceChildren();
     roster.slice(0,6).forEach(function(p){var chip=node('span','ckq-dn-face'); if(p.photo){var im=node('img');im.src=p.photo;im.alt='';chip.append(im);}else chip.append(node('i','','👤'));
       chip.append(node('b','',p.name));faces.append(chip);});
@@ -218,7 +218,7 @@
     },0);
     shopSave();try{lbPush(false);}catch(e){}
     opt.replaceChildren();form.hidden=true;g('ckqDinnerCustom').hidden=true;g('ckqDinnerFinish').hidden=true;
-    tip.textContent='회식 완료 · '+hqUSD(s.cost)+' 사용 · '+changed+'명 충성도 상승 (최대 +5%p)';
+    tip.textContent='회식 완료 · '+hqGold(s.cost)+' 사용 · '+changed+'명 충성도 상승 (최대 +5%p)';
     g('ckqDinnerLeave').textContent='내 회사로';
     if(s.meetingLink){var b=node('button','ckq-dn-choice','내 회의실에서 합석 설정 보기');b.type='button';b.addEventListener('click',function(){go('meet');});g('ckqDinnerActions').append(b);}
     focus('ckqDinnerLeave');

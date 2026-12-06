@@ -14,7 +14,7 @@
    · 팀원당 전략 하나로 잠근다(cross_strategy_forbidden). 다른 전략으로 대신 거래할 수 없다.
    · 판단은 그날 일봉 종가까지, 체결은 **다음 실제 관측 일봉 시가**. 게임 버프(아이템·레벨)는 손익에 넣지 않는다.
    · **QQQ 공통 등락 대체 지급은 금지.** 이 6인의 하루 손익은 오직
-     `settleDay()` 가 계산한 **실제 체결(매도 실현손익)** 이다. 체결이 없는 관망일은 $0.
+     `settleDay()` 가 계산한 **실제 체결(매도 실현손익)** 이다. 체결이 없는 관망일은 0 G.
      엔진은 '오늘 시장 등락' 값을 읽는 코드·토큰을 두지 않는다(시장 스냅샷을 참조하지 않는다).
    · 정산 멱등 키는 **거래일(barDate)** 이다 — 같은 봉은 몇 번을 다시 계산해도 한 번만 지급한다.
    · 상점 카드(레벨1 6인 + 고레벨 6인)는 hq_crew.js 의 CREW 에 `roster()` 로 붙는다.
@@ -55,7 +55,7 @@
     pinnedDefaults: Object.freeze({ capital: 10000, fee: 0.0003, slippage: 0.0005 }),
     gameBuff: 'forbidden',               /* 아이템·레벨 버프는 게임머니 계산에만 */
     settlement: 'realized_fills_of_bar', /* 정산 = 그 거래일에 실제 체결된 매도 실현손익 합 */
-    idleDay: 0                           /* 관망일(체결 없음) = $0 */
+    idleDay: 0                           /* 관망일(체결 없음) = 0 G */
   });
 
   var LEDGER_KEY = 'ckq.crew.paper.ledger.v1';       /* 실행(재생) 멱등 원장 — 감사·QA용 */
@@ -70,7 +70,7 @@
   /* ── 3. 팀원 6인 — 식별자 · 담당 전략 하나 · 규칙 버전 ────────────────
      price·alloc·pay 는 기존 팀원(hq_crew.js) 밸런스에 맞춘 상점 값.
        · 정가 1,250~2,600 = 중급(1,100~1,700)과 상급(1,950~2,750) 사이
-       · 운용 44,000~104,000 · 일급(카드 표시) = pay × 25% = $8~$18/일
+       · 운용 44,000~104,000 · 일급(카드 표시) = pay × 25% = 8~18 G/일
      grade 는 두지 않는다 — 레벨1 기본 라인업(고레벨 hl_* 는 아래 highCards()). */
   var CREWS = Object.freeze([
     Object.freeze({
@@ -78,7 +78,7 @@
       strategyKey: 'rebound', reason: 'two_down_then_rebound',
       ruleVersion: 'ckq09.sh_rebound@crew-short-daily-v1', minBars: 3,
       price: 1300, alloc: 48000, beta: 1.2, pay: 36,
-      cap: '운용 $48,000 · 1~3거래일 · 일급 $9',
+      cap: '운용 48,000 G · 1~3거래일 · 일급 9 G',
       skill: '2일 연속 급락 · 3% 이탈 · 전일 고가 돌파',
       say: '급락 뒤 첫 반등 신호만 봅니다 — 종가로 판단하고 다음 시가에 들어갑니다.'
     }),
@@ -87,7 +87,7 @@
       strategyKey: 'breakout', reason: 'range_breakout',
       ruleVersion: 'ckq09.sh_breakout@crew-short-daily-v1', minBars: 10,
       price: 1450, alloc: 56000, beta: 1.35, pay: 40,
-      cap: '운용 $56,000 · 1~3거래일 · 일급 $10',
+      cap: '운용 56,000 G · 1~3거래일 · 일급 10 G',
       skill: '직전 10봉 8% 박스 · 종가 상단 돌파',
       say: '10봉 박스가 조여든 자리, 상단을 종가로 넘으면 다음 시가에 갑니다.'
     }),
@@ -96,7 +96,7 @@
       strategyKey: 'engulfing', reason: 'bullish_engulfing',
       ruleVersion: 'ckq09.sh_engulfing@crew-short-daily-v1', minBars: 1,
       price: 1250, alloc: 44000, beta: 1.15, pay: 32,
-      cap: '운용 $44,000 · 1~3거래일 · 일급 $8',
+      cap: '운용 44,000 G · 1~3거래일 · 일급 8 G',
       skill: '전일 음봉 몸통 장악 양봉',
       say: '전일 몸통을 오늘 양봉이 감싸면 그 자리만 봅니다.'
     }),
@@ -105,7 +105,7 @@
       strategyKey: 'pullback', reason: 'trend_pullback_resumes',
       ruleVersion: 'ckq09.sh_pullback@crew-short-daily-v1', minBars: 24,
       price: 1600, alloc: 72000, beta: 1.4, pay: 48,
-      cap: '운용 $72,000 · 1~3거래일 · 일급 $12',
+      cap: '운용 72,000 G · 1~3거래일 · 일급 12 G',
       skill: '20일선 상승 · 2일 눌림 후 반등 · 박스 상단 미돌파',
       say: '20일선이 오르는 종목에서 이틀 눌린 반등만 받습니다.'
     }),
@@ -114,7 +114,7 @@
       strategyKey: 'turtle55', ruleVersionSuffix: 'turtle-style-long-55-20-v1',
       ruleVersion: 'ckq10.lg_turtle@turtle-style-long-55-20-v1', minBars: 55, usesVolume: false,
       price: 2400, alloc: 96000, beta: 1.5, pay: 64,
-      cap: '운용 $96,000 · 신호 청산 · 일급 $16',
+      cap: '운용 96,000 G · 신호 청산 · 일급 16 G',
       skill: '직전 55봉 고점 돌파 · 직전 20봉 저점 이탈 청산',
       say: '55봉 고점을 넘으면 사고, 20봉 저점을 깨면 팝니다 — 추세는 길게 태웁니다.'
     }),
@@ -123,7 +123,7 @@
       strategyKey: 'vcp3', ruleVersionSuffix: 'vcp-inspired-long-3-stage-v1',
       ruleVersion: 'ckq10.lg_vcp@vcp-inspired-long-3-stage-v1', minBars: 24, usesVolume: true,
       price: 2600, alloc: 104000, beta: 1.55, pay: 72,
-      cap: '운용 $104,000 · 신호 청산 · 일급 $18',
+      cap: '운용 104,000 G · 신호 청산 · 일급 18 G',
       skill: '3단 변동성 수축 85% · 거래량 감소 · 돌파 거래량 1.3배',
       say: '변동성이 세 번 조여든 뒤 거래량과 함께 넘는 자리만 봅니다.'
     })
@@ -159,7 +159,7 @@
     enabled: true,
     listedInShop: true,
     reason: 'strategy_fill_settlement',
-    settlement: '그 거래일에 실제 체결된 매도 실현손익만 지급 · 체결 없는 관망일 $0'
+    settlement: '그 거래일에 실제 체결된 매도 실현손익만 지급 · 체결 없는 관망일 0 G'
   });
 
   var EXISTING_ANALYST_KEYS = Object.freeze(['analyst', 'hl_analyst3', 'hl_analyst5', 'hl_analyst7']);

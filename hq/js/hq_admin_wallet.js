@@ -370,10 +370,10 @@
       ? { key: 'room', label: '내 회의실 열기', status: '전용 회의실 준비 완료' }
       : { key: 'meet', label: '내 회의실 준비하기', status: '사무실은 준비됐어요. 전용 회의실은 따로 구매해요.' };
     if (gate.ok) return { key: 'found', label: '내 회사 만들기', status: rank + ' · 창업 조건 충족' };
-    if (gate.tierOk) return { key: 'found', label: '창업 조건 확인', status: rank + ' · 창업비까지 자유현금 ' + hqUSD(Math.max(0, gate.price - gate.free)) + ' 필요' };
+    if (gate.tierOk) return { key: 'found', label: '창업 조건 확인', status: rank + ' · 창업비까지 자유현금 ' + hqGold(Math.max(0, gate.price - gate.free)) + ' 필요' };
     var next = (tiers || []).slice().reverse().find(function (r) { return r[0] > pnl; });
     return { key: 'trade', label: '가상투자 시작', status: rank + (next
-      ? ' · ' + next[1] + '까지 수익 ' + hqUSD(Math.ceil((next[0] - pnl) * 100) / 100) + ' 남음'
+      ? ' · ' + next[1] + '까지 수익 ' + hqGold(Math.ceil((next[0] - pnl) * 100) / 100) + ' 남음'
       : ' · 확정 손익은 지갑과 직급에 반영돼요.') };
   }
   function hqFirstTradeNote(data, name) {
@@ -384,7 +384,7 @@
     if (!/^[A-Z0-9.-]{1,18}$/.test(String(f.t || ''))) return '';
     if (pnl === 0) return '초코 한마디: ' + f.t + ' 첫 가상 매도는 본전이에요. 다음에는 매수 전에 목표가를 정해 보세요.';
     return '초코 한마디: ' + f.t + '을(를) 평균 매수가보다 ' + (pnl > 0 ? '높게 팔아 수익 ' : '낮게 팔아 손실 ')
-      + hqUSD(Math.abs(pnl)) + '이 확정됐어요.';
+      + hqGold(Math.abs(pnl)) + '이 확정됐어요.';
   }
   function paintHqNext() {
     var panel = document.getElementById('hqNext'), quick = document.getElementById('quick');
@@ -425,20 +425,20 @@
         el.classList.add('on-debt');
         el.setAttribute('title', '기존 운영 지갑의 잔액이 음수입니다. 새 서버 G·실전투자금 잔액과 별개입니다.');
       } else {
-        el.textContent = hqUSD(bal);
+        el.textContent = hqGold(bal);
         el.classList.remove('on-debt');
         el.removeAttribute('title');
       }
     });
     Array.prototype.forEach.call(document.querySelectorAll('[data-wbreak]'), function (el) {
       var bk = bank();
-      el.innerHTML = '기존 운영 지갑 산정(참고) · 기본 <b>' + hqUSD(HQ_BASE) + '</b> + 운용손익 <i>' + hqSigned(pnl) + '</i>'
+      el.innerHTML = '기존 운영 지갑 산정(참고) · 기본 <b>' + hqGold(HQ_BASE) + '</b> + 운용손익 <i>' + hqSigned(pnl) + '</i>'
         + (hqNum(SHOP.earn) ? ' <em>(기존 보상·수입 ' + hqSigned(SHOP.earn) + ')</em>' : '')
-        + ' \u2212 구매 <u>' + hqUSD(spent) + '</u>'
-        + (bonus ? ' + 보너스 <b>' + hqUSD(bonus) + '</b>' : '')
-        + (hqNum(SHOP.cashAdj) ? ' + 회생지원 <b>' + hqUSD(hqNum(SHOP.cashAdj)) + '</b>' : '')
-        + ' · 🏦 예금 <u>' + hqUSD(bk.dep) + '</u> 대출 <u>' + hqUSD(bk.loan) + '</u>'
-        + ' = <b>' + hqUSD(bal) + '</b>';
+        + ' \u2212 구매 <u>' + hqGold(spent) + '</u>'
+        + (bonus ? ' + 보너스 <b>' + hqGold(bonus) + '</b>' : '')
+        + (hqNum(SHOP.cashAdj) ? ' + 회생지원 <b>' + hqGold(hqNum(SHOP.cashAdj)) + '</b>' : '')
+        + ' · 🏦 예금 <u>' + hqGold(bk.dep) + '</u> 대출 <u>' + hqGold(bk.loan) + '</u>'
+        + ' = <b>' + hqGold(bal) + '</b>';
     });
     Array.prototype.forEach.call(document.querySelectorAll('[data-admin]'), function (el) {
       el.hidden = !adm;
@@ -608,7 +608,7 @@
      서버(hq_wallets)에 같은 행이 있으면 서버 값이 우선이고, 없거나 오프라인이면 이 시드로 채운다. */
     var HQ_STAFF;
   /* ══ 🧪 임직원 시뮬레이션 — 3·6·9·12개월 결과 (2026-11-29 9차 밸런스 재시뮬) ═════
-     · 팀원 운용액 = 내 총순자산 연동(회사 전체 2.6~6.0배) · 교본/레벨 대칭 캡처 · 창업비 $3,000
+     · 팀원 운용액 = 내 총순자산 연동(회사 전체 2.6~6.0배) · 교본/레벨 대칭 캡처 · 창업비 3,000 G
      work/simfull/sim_full.py 엔진 — 8차 최신 가격·버프·등급표(hq/index.html)를 그대로 옮겨
      일급·은행(예금·정기예금·대출·하락장 보험)·창업·사무실 5단계·AI 팀원(교본·보조템·가구)·
      전담 비서(B~SS)+비서몰·전략 고문(B~SS)+전략실·모터스(차량·오토론·보험·유지비)·매력·
@@ -887,7 +887,7 @@
       var mine = String(r.name) === me;
       return '<li' + (mine ? ' class="me"' : '') + '><b>' + (i + 1) + '</b>'
         + '<span class="lb-n">' + esc(String(r.name == null ? '—' : r.name)) + '</span>'
-        + '<span class="lb-b">' + hqUSD(r.balance) + '</span>'
+        + '<span class="lb-b">' + hqGold(r.balance) + '</span>'
         + '<span class="lb-p">' + hqSigned(r.pnl) + '</span>'
         + '<span class="lb-o">' + hqNum(r.outfits_count) + '벌</span></li>';
     }).join('');
@@ -896,7 +896,7 @@
     }
     Array.prototype.forEach.call(document.querySelectorAll('[data-lb]'), function (el) { el.innerHTML = list; });
     var tick = rows.length ? rows.map(function (r, i) {
-      return (i + 1) + '위 ' + String(r.name == null ? '—' : r.name) + ' ' + hqUSD(r.balance)
+      return (i + 1) + '위 ' + String(r.name == null ? '—' : r.name) + ' ' + hqGold(r.balance)
         + ' (' + hqSigned(r.pnl) + ')';
     }).join('   ·   ') : '순위를 불러오는 중…';
     Array.prototype.forEach.call(document.querySelectorAll('[data-lbtick]'), function (el) {
@@ -1222,7 +1222,7 @@ document.addEventListener('click', function (e) {
       }
       return;
     }
-    /* 🧪 테스트 도구 — 💰 테스트 자금 +$1,000,000 · 🔓 올오픈 무료 테스트 ON/OFF (#33559 · #33686) */
+    /* 🧪 테스트 도구 — 💰 테스트 자금 +1,000,000 G · 🔓 올오픈 무료 테스트 ON/OFF (#33559 · #33686) */
     var tmoney = e.target.closest('[data-test-money]');
     if (tmoney) {
       e.preventDefault();
@@ -1231,7 +1231,7 @@ document.addEventListener('click', function (e) {
       shopSave();
       try { paintShop(); } catch (e1) {}
       try { paintAdminDash(); } catch (e2) {}
-      hqToast('💰 테스트 자금 +$1,000,000 — 현재 잔액 ' + hqUSD(shopBalance()) + ' (이 기기 로컬)', 'ok');
+      hqToast('💰 테스트 자금 +1,000,000 G — 현재 잔액 ' + hqGold(shopBalance()) + ' (이 기기 로컬)', 'ok');
       return;
     }
     var allopen = e.target.closest('[data-allopen]');
@@ -1250,7 +1250,7 @@ document.addEventListener('click', function (e) {
       var add = hqNum(bon.getAttribute('data-wbonus'));
       SHOP.bonus = Math.round((hqNum(SHOP.bonus) + add) * 100) / 100;
       shopSave(); paintShop();
-      hqToast('관리자 보너스 ' + hqUSD(add) + ' 지급 · 지갑 ' + hqUSD(shopBalance()), 'ok');
+      hqToast('관리자 보너스 ' + hqGold(add) + ' 지급 · 지갑 ' + hqGold(shopBalance()), 'ok');
       return;
     }
     var wset = e.target.closest('[data-wset]');
@@ -1263,7 +1263,7 @@ document.addEventListener('click', function (e) {
       SHOP.bonus = Math.round((want - HQ_BASE - shopPnl() + hqNum(SHOP.spent)
         - hqNum(SHOP.cashAdj) - bank().cash) * 100) / 100;
       shopSave(); if (inp) inp.value = ''; paintShop();
-      hqToast('잔액을 ' + hqUSD(shopBalance()) + ' (으)로 조정했습니다', 'ok');
+      hqToast('잔액을 ' + hqGold(shopBalance()) + ' (으)로 조정했습니다', 'ok');
       return;
     }
     var wres = e.target.closest('[data-wreset]');
@@ -1272,7 +1272,7 @@ document.addEventListener('click', function (e) {
       SHOP.bonus = 0; SHOP.spent = 0; SHOP.at = new Date().toISOString();
       SHOP.cashAdj = 0; SHOP.bank = { dep: 0, loan: 0, cash: 0, hist: [] };
       shopSave(); paintShop();
-      hqToast('잔액을 기본 ' + hqUSD(HQ_BASE) + ' ± 회의실 활동 수익 기준으로 리셋했습니다', 'ok');
+      hqToast('잔액을 기본 ' + hqGold(HQ_BASE) + ' ± 회의실 활동 수익 기준으로 리셋했습니다', 'ok');
       return;
     }
     var req = e.target.closest('[data-req]');
@@ -1330,37 +1330,37 @@ window.addEventListener('storage', function (e) {
       company: '초코 알파 캐피탈', office: 'default', play: '공격·스윙 (RSI2 반등 · MA20 익절)',
       staff: ['추세 애널리스트', '실적·밸류 리서처', '스윙 스카우터', '리스크 가드', '일목균형표 마스터'],
       furn: ['황금 황소 트로피', 'VIP 가죽 소파', '6모니터 트레이딩 데스크'],
-      note: '매매 +$268 · 일급 없음(대표 고정) · AI 팀원 −$6,285 (하락장 방어 35%·성과급 구조)',
+      note: '매매 +268 G · 일급 없음(대표 고정) · AI 팀원 −6,285 G (하락장 방어 35%·성과급 구조)',
       /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
       crew_stats: { analyst:{nm:'추세 애널리스트',pnl:-712.7,loyal:41,lv:1,sal:10,days:63,word:'불만'}, value:{nm:'실적·밸류 리서처',pnl:-857,loyal:42,lv:1,sal:12.5,days:63,word:'불만'}, scout:{nm:'스윙 스카우터',pnl:-1503.7,loyal:38,lv:2,sal:17.5,days:63,word:'이직 희망'}, guard:{nm:'리스크 가드',pnl:-1674.2,loyal:42,lv:1,sal:25,days:63,word:'불만'}, ichimoku:{nm:'일목균형표 마스터',pnl:-1537.2,loyal:41,lv:1,sal:21.25,days:63,word:'불만'} } },
     { name: '수석 고문', balance: 8195, pnl: -1806, outfits: 3, look: 'gm-tux',
       company: '월가 오션 캐피털', office: 'sky', play: '공격·추세 (MA60 눌림 · 20일 돌파)',
       staff: ['모멘텀 트레이더'], furn: ['6모니터 트레이딩 데스크', '황금 황소 트로피'],
-      note: '매매 +$70 · AI 팀원 −$1,875 · 스카이 라운지·모멘텀 유지',
+      note: '매매 +70 G · AI 팀원 −1,875 G · 스카이 라운지·모멘텀 유지',
       /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
       crew_stats: { momentum:{nm:'모멘텀 트레이더',pnl:-1875.1,loyal:39,lv:2,sal:22.5,days:63,word:'이직 희망'} } },
     { name: '운영팀장', balance: 6841, pnl: -3406, outfits: 3, look: 'gm-beige',
       company: '그린 오퍼레이션 파트너스', office: 'garage', play: '균형 (MA50 추세 · 3종목 분산)',
       staff: ['실적·밸류 리서처', '리스크 가드'], furn: ['6모니터 트레이딩 데스크', '에스프레소 머신'],
-      note: '매매 −$879 · AI 팀원 −$2,526 · 예금 이자 +$246',
+      note: '매매 −879 G · AI 팀원 −2,526 G · 예금 이자 +246 G',
       /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
       crew_stats: { value:{nm:'실적·밸류 리서처',pnl:-855,loyal:40,lv:1,sal:12.5,days:63,word:'불만'}, guard:{nm:'리스크 가드',pnl:-1671.4,loyal:40,lv:1,sal:25,days:63,word:'불만'} } },
     { name: '개발팀장', balance: 8411, pnl: -1961, outfits: 3, look: 'gm-black',
       company: '코드 알파 테크', office: 'garage', play: '균형 (MA50 추세 · 60% 예금)',
       staff: ['추세 애널리스트', '실적·밸류 리서처'], furn: ['6모니터 트레이딩 데스크', '에스프레소 머신'],
-      note: '매매 −$395 · AI 팀원 −$1,565 · 예금 이자 +$372',
+      note: '매매 −395 G · AI 팀원 −1,565 G · 예금 이자 +372 G',
       /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
       crew_stats: { analyst:{nm:'추세 애널리스트',pnl:-710.4,loyal:39,lv:1,sal:10,days:63,word:'이직 희망'}, value:{nm:'실적·밸류 리서처',pnl:-855,loyal:40,lv:1,sal:12.5,days:63,word:'불만'} } },
     { name: '디자이너', balance: 13923, pnl: 3923, outfits: 3, look: 'gf-beige',
       company: '', office: 'default', play: '보수 (RSI2 저점 · 6% 익절)',
       staff: [], furn: [],
-      note: '매매 +$59 · 일급 +$3,150 · 예금 이자 +$714 (미창업 직원)',
+      note: '매매 +59 G · 일급 +3,150 G · 예금 이자 +714 G (미창업 직원)',
       /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
       crew_stats: {} },
     { name: 'QA 팀장', balance: 13921, pnl: 3921, outfits: 3, look: 'gf-black',
       company: '', office: 'default', play: '보수·초보 (RSI2 저점 · 4일 만기)',
       staff: [], furn: [],
-      note: '매매 −$92 · 일급 +$3,150 · 예금 이자 +$863 (미창업 직원)',
+      note: '매매 −92 G · 일급 +3,150 G · 예금 이자 +863 G (미창업 직원)',
       /* 63일(2026-08-31~27) 실제 계산값 — 팀원별 누적손익·충성도 (work/sim63/sim_result.json) */
       crew_stats: {} }
   ];

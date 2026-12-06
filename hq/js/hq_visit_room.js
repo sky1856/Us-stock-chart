@@ -326,7 +326,7 @@
     var host = VR.host, r = VR.row || vrRowOf(host), o = vrRoomsOf(host), mine = vrMine(host);
     var online = vrHostOnline(host);
     var net = '';
-    try { net = hqSigned(rowNet(r)); } catch (e) { net = hqUSD(0); }
+    try { net = hqSigned(rowNet(r)); } catch (e) { net = hqGold(0); }
     var secLine = o.sec ? ('💼 ' + esc(o.sec.nm) + ' · ' + esc(o.sec.role) + ' · ' + esc(o.sec.grade) + '급 · ❤️ ' + o.sec.loyal + '%') : '💼 전담 비서 없음';
     var advLine = o.adv.length ? o.adv.map(function (a) { return '🎯 ' + esc(a.nm) + '(' + esc(a.field) + ' · ' + esc(a.grade) + '급)'; }).join(' · ') : '🎯 전략 고문 없음';
     return '<div class="vr-info">'
@@ -487,7 +487,7 @@
     return String(who || '').replace(/\s*·\s*(대리 답변|대표 응답 전 우선 정리)\s*$/, '').trim();
   }
   function vrLocalAnswer(host, r, q, who) {
-    var net = ''; try { net = hqSigned(rowNet(r)); } catch (e) { net = hqUSD(0); }
+    var net = ''; try { net = hqSigned(rowNet(r)); } catch (e) { net = hqGold(0); }
     var n = vrCrewNames(r).length;
     return (who ? who + '입니다. ' : '')
       + host + ' 대표님은 지금 자리에 없어 제가 먼저 정리해 드립니다. '

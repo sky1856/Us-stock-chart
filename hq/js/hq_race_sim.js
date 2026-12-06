@@ -22,9 +22,9 @@
     try { shopSave(); } catch (e) {}
     return true;
   }
-  function champText(rec) { return '[🏆 시즌 우승 · ' + rec.name + '] ' + rec.date + ' · ' + hqUSD(rec.net); }
+  function champText(rec) { return '[🏆 시즌 우승 · ' + rec.name + '] ' + rec.date + ' · ' + hqGold(rec.net); }
   function champParse(txt) {
-    var m = String(txt || '').match(/^\[🏆\s*시즌\s*우승\s*·\s*([^\]]+?)\]\s*(\d{4}-\d{2}-\d{2})?\s*·?\s*\$?([\d,\.]+)?/);
+    var m = String(txt || '').match(/^\[🏆\s*시즌\s*우승\s*·\s*([^\]]+?)\]\s*(\d{4}-\d{2}-\d{2})?\s*·?\s*(?:\$)?([\d,\.]+)?/);
     if (!m) return null;
     return { name: m[1].trim(), date: m[2] || '', net: hqNum(String(m[3] || '0').replace(/,/g, '')) };
   }
@@ -62,9 +62,9 @@
             var mine = (LB.rows || []).filter(function (x) { return String(x.name) === lbName(); })[0];
             var meNet = mine ? hqNum(mine.net_worth || mine.balance) : 0;
             mailNotify('🏆 시즌 정산 — 우승 ' + hqDisplayPersonName(rec.name),
-              '시즌 정산일 ' + rec.date + ' · 우승 ' + hqDisplayPersonName(rec.name) + ' (' + hqUSD(rec.net) + ')\n'
-              + '내 최종 총순자산 ' + hqUSD(meNet) + (rec.name === lbName() ? ' — 🏆 시즌 챔피언 트로피를 받았습니다!' : '')
-              + '\n새 시즌은 🏁 대회 시작을 누르면 전원 $10,000 에서 다시 출발합니다.',
+              '시즌 정산일 ' + rec.date + ' · 우승 ' + hqDisplayPersonName(rec.name) + ' (' + hqGold(rec.net) + ')\n'
+              + '내 최종 총순자산 ' + hqGold(meNet) + (rec.name === lbName() ? ' — 🏆 시즌 챔피언 트로피를 받았습니다!' : '')
+              + '\n새 시즌은 🏁 대회 시작을 누르면 전원 10,000 G 에서 다시 출발합니다.',
               { from: '경영지원실 · 리그' });
           }
         } catch (e) {}
@@ -214,7 +214,7 @@
   /* ══ 🏁 대회 시작 — 새 시즌 개시 + AI 참가자 선택 (2026-11-30 회장님 지시) ══════
      · 관리자 창의 [🏁 대회 관리] 카드에서 🏁 대회 초기화와 나란히 놓인다.
      · 누르면 ① 시즌 번호·시작일 기록 ② 선택한 AI 임직원 + 내 계정으로 순위표를 새로 열고
-       ③ 전원 $10,000 출발 ④ 대회 공지를 자동 등록 — 네 가지를 한 번에 한다.
+       ③ 전원 10,000 G 출발 ④ 대회 공지를 자동 등록 — 네 가지를 한 번에 한다.
      · 직전 1위는 대회 초기화와 똑같이 🏆 시즌 챔피언으로 남긴다(시즌 승계).
      · 시즌 기록은 이 브라우저(localStorage)와 서버 순위표 note('[대회 시작] 시즌 N · 날짜 시작')
        두 곳에 남겨 다른 기기에서도 같은 시즌 번호를 읽는다. 명예의 전당·시즌 챔피언은 지우지 않는다.
@@ -223,7 +223,7 @@
     var SEASON_KEY;
     var START_MARK;
     var ADM_RACE;          /* null = 전원 선택 · {이름:true/false} */
-    var SIM_BUY_BUFFER;    /* 시뮬 AI 구매 여유 현금 — 사무실과 같은 $1,500 운영 여유 (2026-12-01) */
+    var SIM_BUY_BUFFER;    /* 시뮬 AI 구매 여유 현금 — 사무실과 같은 1,500 G 운영 여유 (2026-12-01) */
   function racePicked(nm) { return !ADM_RACE.pick || ADM_RACE.pick[nm] !== false; }
   function racePickedList() { return HQ_SIM_ORDER.filter(racePicked); }
   function raceSeasonNote(n, start) { return START_MARK + ' 시즌 ' + n + ' · ' + start + ' 시작'; }
@@ -253,7 +253,7 @@
     return String(raceStaffSim(nm).play || '').split('(')[0].trim() || '균형';
   }
   /* 🎲 2026-11-30 회장님 지시(#30445) — 대회·시뮬레이션을 시작할 때마다 임직원 성향·능력을 **랜덤 배정**한다.
-     · 출발 조건은 전원 똑같다: 사원 · $10,000 · 미창업(회사·사무실·직원 없음).
+     · 출발 조건은 전원 똑같다: 사원 · 10,000 G · 미창업(회사·사무실·직원 없음).
      · 다른 것은 판마다 새로 뽑는 성향(play)과 운용효율·판단력·운 수치뿐 — 매 판 전개가 달라진다. */
     var RACE_ABIL_KEY;
     var RACE_PLAYS;
@@ -327,7 +327,7 @@
       deposit: 0, loan: 0, invest_val: 0, updated_at: new Date().toISOString() };
     var rows = [myRow].concat(picked.map(function (s) {
       /* 🏁 2026-11-30 회장님 지시(#30421 · #30433 "게임시작하면 다 사원이야")
-         · AI 참가자도 나와 똑같이 **사원 · $10,000 · 미창업(회사·사무실·직원 없음)** 에서 출발한다.
+         · AI 참가자도 나와 똑같이 **사원 · 10,000 G · 미창업(회사·사무실·직원 없음)** 에서 출발한다.
          · 지난 시즌/시뮬에서 생긴 회사·사무실·직원 수는 가져오지 않는다 — 게임을 돌려 번 돈으로만 승격. */
       var st = hqStaffOf(s) || {};
       var ab = (abil && abil[s]) || { play: '균형' };
@@ -337,12 +337,12 @@
         deposit: 0, loan: 0, invest_val: 0, updated_at: new Date().toISOString() };
     }));
     var finish = function (ok) {
-      localRaceReset();                      /* 내 지갑 $10,000 · 회사·직원·교본·아이템·예금·대출 초기 */
+      localRaceReset();                      /* 내 지갑 10,000 G · 회사·직원·교본·아이템·예금·대출 초기 */
       raceSeasonSave(season);
       try { paintAdmRace(); } catch (e) {}
       try { paintAdminDash(); } catch (e) {}
       var text = '🏁 시즌 ' + season.n + ' 개시 — ' + season.start + ' 시작 · 참가 ' + total + '명 ('
-        + [nm].concat(picked).join(' · ') + ') · 전원 $10,000 출발로 순위표를 새로 열었습니다.';
+        + [nm].concat(picked).join(' · ') + ') · 전원 10,000 G 출발로 순위표를 새로 열었습니다.';
       var posted = raceNotice(text);
       try { lbLoad(); } catch (e) {}
       if (!ok) {
@@ -351,7 +351,7 @@
         return;
       }
       hqToast('🏁 시즌 ' + season.n + ' 시작 완료 — ' + season.start + ' · 참가 ' + total + '명(나 + AI ' + picked.length
-        + '명) · 전원 $10,000 출발 · 대회 공지 등록', 'ok');
+        + '명) · 전원 10,000 G 출발 · 대회 공지 등록', 'ok');
     };
     if (typeof SB_URL === 'undefined' || typeof fetch !== 'function') { finish(false); return; }
     /* ① 직전 1위에게 시즌 챔피언 트로피(서버 삭제 전에 읽어야 한다) ② 순위표를 지우고 ③ 새 참가자만 올린다 */
@@ -465,7 +465,7 @@
   /* ══ 🏢 다른 회사의 자산 4종 — 회사방문·지분 투자·기업가치가 **같은 기준표**를 본다 ═══
      · 사무실 = 보유 유료 사무실의 매각가(70%) — 서버에 _off 가 없으면 r.office 로 계산한다.
        (2026-12-01 #34863 IMG_3370 — 시뮬 직원 행은 crew_stats._off 를 싣지 않아
-        프라이빗 스위스 살롱($28,000)을 보유한 초코 알파 캐피탈이 '🏢 사무실 $0' 으로 보였다)
+        프라이빗 스위스 살롱(28,000 G)을 보유한 초코 알파 캐피탈이 '🏢 사무실 0 G' 으로 보였다)
      · 전용 회의실 = _meet.v (매각가 70%) · 차량 = _car (잔존가) · 인재 = 팀원·비서·고문 몸값 50%
      · 인테리어(가구)는 지분 투자 줄에는 없지만 rowNet(총순자산)·기업가치에 그대로 포함된다. */
   function rowOfficeAsset(r) {
@@ -518,9 +518,9 @@
              talentN: talentN.join('·') };
   }
   /* ══ 🏢 시뮬 AI 대표의 전용 회의실 자동 구매 (2026-12-01 #34663·#34673) ═══════
-     · 회사를 세우고 사무실을 가진 AI 대표가 **여유 현금**(구매가 + $1,500 운영 여유)이 있으면
+     · 회사를 세우고 사무실을 가진 AI 대표가 **여유 현금**(구매가 + 1,500 G 운영 여유)이 있으면
        자기 사무실 등급과 1:1 인 전용 회의실(MEET_ROOMS)을 산다 — 사람의 사무실 구매 판단과 같은 규칙.
-       · 단칸방(garage) 사무실은 C(문현 소호 회의실 $2,500) 전용 — 게임의 meetNeedOk 와 같은 1:1 표.
+       · 단칸방(garage) 사무실은 C(문현 소호 회의실 2,500 G) 전용 — 게임의 meetNeedOk 와 같은 1:1 표.
      · 값은 그날 현금에서 빼고 자산은 **매각가 70%**(sell70)로 계상 — 총순자산은 30%만 줄어든다.
      · 산 회의실은 crew_stats._meet 로 공개 → 회사방문·지분 투자·기업가치가 함께 본다. */
   function simMeetBuy(r) {
@@ -539,10 +539,10 @@
     var per = HQ_SIM[months] || HQ_SIM[3], r = per && per.staff && per.staff[nm];
     if (!r) return null;
     /* 🏁 2026-12-01 #34453 — 직급(nameTier)은 '누적 수익 pnl' 로 승진한다.
-       예전에는 pnl 에 매매 손익만 담아(디자이너 +$59) 총순자산 $13,923(시작 $10,000 대비 +$3,923)인
+       예전에는 pnl 에 매매 손익만 담아(디자이너 +59 G) 총순자산 13,923 G(시작 10,000 G 대비 +3,923 G)인
        미창업 직원이 [사원]으로 남았다(일급·예금 이자가 빠져 있었다).
-       → 저장할 때 pnl = 총순자산 − 시작자본($10,000) = 실제 시뮬 누적 손익으로 넣어
-         +$3,000 이상 [수석] · +$5,000 이상 [팀장] 으로 정상 진급하게 한다. */
+       → 저장할 때 pnl = 총순자산 − 시작자본(10,000 G) = 실제 시뮬 누적 손익으로 넣어
+         +3,000 G 이상 [수석] · +5,000 G 이상 [팀장] 으로 정상 진급하게 한다. */
     var cs = simCrewStatsRet(r.cs || {});
     /* 🏢 2026-12-01 — 자산 3종(사무실 70% · 전용 회의실 70% · 차량 잔존)을 crew_stats 에 실어
        회사방문·지분 투자 창이 사람 대표와 **같은 기준표**로 읽게 한다. */
@@ -583,7 +583,7 @@
     }
     /* 📊 총순자산 = 회사방문·순위표·지분 투자와 **같은 기준표**(사무실·회의실 70% · 차량 잔존 · 몸값)로 계산.
        (2026-12-01 #34863·#34880 — 예전에는 시뮬 원장의 사무실 100%·레벨 몸값이 그대로라
-        같은 화면의 지분 투자 카드($49,423)와 note 총순자산($83,662)이 서로 다른 숫자로 보였다) */
+        같은 화면의 지분 투자 카드(49,423 G)와 note 총순자산(83,662 G)이 서로 다른 숫자로 보였다) */
     var rowTmp = { name: nm, balance: bal, deposit: r.dep || 0, loan: r.loan || 0, invest_val: 0,
       office: r.off || 'default', crew_names: (r.crew || []).join('|'), furniture: (r.furn || []).join('|'),
       note: '[' + months + '개월 시뮬]', crew_stats: cs };
@@ -593,12 +593,12 @@
     if (hqNum(r.sal)) parts.push('일급 ' + hqSigned(r.sal));
     parts.push('AI 팀원 ' + hqSigned(r.cnet));
     if (hqNum(r.dint)) parts.push('예금 이자 ' + hqSigned(r.dint));
-    if (meet) parts.push('전용 회의실 ' + meet.k + ' ' + hqUSD(meet.price));
+    if (meet) parts.push('전용 회의실 ' + meet.k + ' ' + hqGold(meet.price));
     return { name: nm, balance: bal, pnl: gain, outfits_count: 3, staff_count: (r.crew || []).length,
       company: r.comp || '', office: r.off || 'default', look: r.look || 'gm-black',
       furniture: (r.furn || []).join('|'), crew_names: (r.crew || []).join('|'),
       note: parts.join(' · ') + ' · ' + nameTier(nm, gain, r.comp || '') + ' · ' + r.offNm
-        + (meet ? ' · 🏢 ' + meet.nm : '') + ' · 총순자산 ' + hqUSD(net),
+        + (meet ? ' · 🏢 ' + meet.nm : '') + ' · 총순자산 ' + hqGold(net),
       crew_stats: cs, deposit: r.dep || 0, loan: r.loan || 0, invest_val: 0,
       updated_at: new Date().toISOString() };
   }
@@ -681,9 +681,9 @@
         + '<b class="wl-name">' + esc(hqDisplayPersonName(nm)) + '</b>'
         + '</span>'
         + '<span class="wl-menu">'
-        + '<span class="wl-row"><em>자산</em><i class="wl-dots" aria-hidden="true"></i><b>' + hqUSD(rowNet(top)) + '</b></span>'
+        + '<span class="wl-row"><em>자산</em><i class="wl-dots" aria-hidden="true"></i><b>' + hqGold(rowNet(top)) + '</b></span>'
         + '<span class="wl-row"><em>등락</em><i class="wl-dots" aria-hidden="true"></i><b class="' + (pnl < 0 ? 'down' : 'up') + '">'
-        + (pnl < 0 ? '▼ ' : '▲ ') + hqUSD(Math.abs(pnl)) + '</b></span>'
+        + (pnl < 0 ? '▼ ' : '▲ ') + hqGold(Math.abs(pnl)) + '</b></span>'
         + '</span>'
         + '<span class="wl-foot">' + esc(nameTier(nm, top.pnl, top.company)) + ' · ChoKo QUANT</span>';
     } else {
@@ -720,7 +720,7 @@
     }
     el.title = top
       ? '👑 1위 ' + String(top.name) + ' [' + nameTier(String(top.name), top.pnl, top.company) + ']'
-        + ' · 총순자산 ' + hqUSD(rowNet(top)) + ' — 눌러서 순위표 열기'
+        + ' · 총순자산 ' + hqGold(rowNet(top)) + ' — 눌러서 순위표 열기'
       : '실시간 리그 순위 — 집계 중';
     paintBsLive();
   }
@@ -749,7 +749,7 @@
     var sum = top
       ? '<div class="bl-sum r1"><em aria-hidden="true">👑</em><span>' + esc(hqDisplayPersonName(tname)) + '</span>'
         + '<i class="tier">' + nameTier(tname, top.pnl, top.company) + '</i>'
-        + '<u>' + hqUSD(rowNet(top)) + '</u></div>'
+        + '<u>' + hqGold(rowNet(top)) + '</u></div>'
       : '<div class="bl-sum ph"><em aria-hidden="true">👑</em><span>' + (LB.fails ? '순위 서버 연결 대기' : '순위 집계 중…') + '</span><u>—</u></div>';
     var list = '';
     if (!min) {
@@ -758,7 +758,7 @@
         list += '<div class="bl-row' + (i === 0 ? ' r1' : '') + (r ? '' : ' ph') + '"><em>' + (i + 1) + '</em>'
           + '<span>' + (r ? esc(hqDisplayPersonName(r.name == null ? '—' : r.name)) : '—') + '</span>'
           + (r ? '<i class="tier">' + nameTier(String(r.name == null ? '—' : r.name), r.pnl, r.company) + '</i>' : '')
-          + '<u>' + (r ? hqUSD(rowNet(r)) : '—') + '</u></div>';
+          + '<u>' + (r ? hqGold(rowNet(r)) : '—') + '</u></div>';
       }
     }
     el.innerHTML = '<span class="bl-h"><i></i>LIVE TOP 5 · 실시간 자산'
@@ -838,7 +838,7 @@
         var pnl = hqNum(r.pnl), ret = (pnl / HQ_BASE) * 100;
         return '<div class="lgs-row"><b>' + (i + 1) + '</b>'
           + '<span class="lgs-n">' + (i === 0 ? '👑 ' : '') + esc(hqDisplayPersonName(nm)) + '<i class="tier">' + nameTier(nm, pnl, r.company) + '</i></span>'
-          + '<span class="lgs-b">' + hqUSD(rowNet(r)) + '</span>'
+          + '<span class="lgs-b">' + hqGold(rowNet(r)) + '</span>'
           + '<span class="lgs-p">' + hqSigned(pnl) + ' (' + (ret >= 0 ? '+' : '') + ret.toFixed(1) + '%)</span></div>';
       }).join('') + '</div>';
     }
@@ -849,7 +849,7 @@
       + '<div class="ms-lbl" style="margin:12px 0 6px">📊 실시간 회의실 리그 결산 · TOP 3</div>'
       + body
       + '<div class="ms-foot"><span>최고 수익 게스트 · ' + esc(hqDisplayPersonName(best)) + '</span>'
-      + '<span>기본 $10,000 + 총수익금 = 총자산</span></div></div>';
+      + '<span>기본 10,000 G + 총수익금 = 총자산</span></div></div>';
   }
 
   /* ── 🚪 회사 방문하기 — 순위에서 남의 사무실·캐릭터·직급 구경 + 방명록 ──── */
@@ -969,7 +969,7 @@ document.addEventListener('click', function (e) {
     });
     b.setAttribute('data-armed', '1'); b.classList.add('on');
     var cur = raceSeason(), on = racePickedList();
-    hqToast('🏁 한 번 더 누르면 시즌 ' + (cur.n + 1) + ' 시작 — 참가 ' + (on.length + 1) + '명(나 포함) · 전원 $10,000 출발 · 순위표를 새로 엽니다', 'warn');
+    hqToast('🏁 한 번 더 누르면 시즌 ' + (cur.n + 1) + ' 시작 — 참가 ' + (on.length + 1) + '명(나 포함) · 전원 10,000 G 출발 · 순위표를 새로 엽니다', 'warn');
     setTimeout(function () { b.removeAttribute('data-armed'); b.classList.remove('on'); }, 4000);
   });
 document.addEventListener('click', function (e) {
@@ -1007,7 +1007,7 @@ paintShop = function () {
       var top = (lbCompetitionRows()[0] && String(lbCompetitionRows()[0].name) === lbName()) ? '👑 ' : '';
       el.innerHTML = top + '내 직급 <b>' + tier + '</b> · '
         + (tierFixed(lbName()) ? '관리자 · 일급 지급 제외'
-            : (SHOP.company ? '대표 · 일급 지급 제외(회사 수익으로 보상)' : '일급 <b>' + hqUSD(myDailyPay()) + '</b>/일'))
+            : (SHOP.company ? '대표 · 일급 지급 제외(회사 수익으로 보상)' : '일급 <b>' + hqGold(myDailyPay()) + '</b>/일'))
         + (SHOP.company ? ' · 🏢 ' + esc(String(SHOP.company)) : '')
         + (crewCount() ? ' · 👥 ' + crewCount() + '명' : '');
     });

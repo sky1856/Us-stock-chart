@@ -214,15 +214,15 @@
     var furnNames = String(r.furniture || '') || (sd ? (sd.furn || []).join('·') : '');
     var pnlNote = String(r.note || '') || (sd ? sd.note : '');
     // Do not show numbers from the obsolete asset basis a second time.
-    pnlNote = pnlNote.replace(/총순자산\s*[+−-]?\s*\$[\d,.]+\s*(?:[·|]\s*)?/g, '').trim();
+    pnlNote = pnlNote.replace(/총순자산\s*[+−-]?\s*(?:\$)?[\d,.]+\s*(?:G)?\s*(?:[·|]\s*)?/g, '').trim();
     var playNote = sd ? sd.play : '';
     var oGrade = onm === 'garage' ? '🏚️ 창업 단칸방' : (onm === 'default' ? '🏛️ 대회의실' :
       (onm === 'salon' ? '🏛️ 최상급 살롱' : (onm === 'wall' ? '📈 월가 플로어' : (onm === 'cyber' ? '⚡ 사이버 커맨드' : '🌇 스카이'))));
     document.getElementById('vstCells').innerHTML =
       '<div class="vst-cell main vst-net"><span>📊 기존 순자산 · 참고</span><b>' + (hit ? hqSigned(rowNet(r)) : '—') + '</b></div>'
       + '<div class="vst-cell main"><span>기존 총수익금</span><b>' + (hit ? hqSigned(r.pnl) : '—') + '</b></div>'
-      + '<div class="vst-cell main"><span>기존 지갑 잔액</span><b>' + (hit ? hqUSD(r.balance) : '—') + '</b></div>'
-      + '<div class="vst-cell"><span>🏦 예금 · 💳 대출</span><b>' + (hit ? hqUSD(r.deposit) + ' · ' + hqUSD(r.loan) : '—') + '</b></div>'
+      + '<div class="vst-cell main"><span>기존 지갑 잔액</span><b>' + (hit ? hqGold(r.balance) : '—') + '</b></div>'
+      + '<div class="vst-cell"><span>🏦 예금 · 💳 대출</span><b>' + (hit ? hqGold(r.deposit) + ' · ' + hqGold(r.loan) : '—') + '</b></div>'
       + '<div class="vst-cell vst-note" style="grid-column:1/-1"><span>자산 평가 기준</span><b>실전투자금($)과 게임머니(G)는 별도 · 보유자산은 현재 매각가 · 대출 차감</b></div>'
       + '<div class="vst-cell main"><span>' + (hasCoVst ? '대표 직급' : '🎖️ 직급 · 소속') + '</span><b>'
       + (hasCoVst ? nameTier(nm, r.pnl, r.company) : nameTier(nm, r.pnl, '') + ' · 🏢 초코퀀트') + '</b></div>'
@@ -273,9 +273,9 @@
     var vb = document.getElementById('vstBattle');
     if (vb) {
       vb.innerHTML = (nm === lbName()) ? '' :
-        '<div class="vb-h">⚔️ 1:1 수익률 배틀 <em>$500 · 7일 총수익률</em></div>'
-        + '<button type="button" class="vb-b" data-battle="' + escAttr(nm) + '">⚔️ $500 수익률 배틀 신청</button>'
-        + '<span class="vb-note">7일 뒤 총수익률이 높은 쪽이 상대 지갑에서 $500을 받습니다 · 회의실에 대결 카드가 등록됩니다</span>';
+        '<div class="vb-h">⚔️ 1:1 수익률 배틀 <em>500 G · 7일 총수익률</em></div>'
+        + '<button type="button" class="vb-b" data-battle="' + escAttr(nm) + '">⚔️ 500 G 수익률 배틀 신청</button>'
+        + '<span class="vb-note">7일 뒤 총수익률이 높은 쪽이 상대 지갑에서 500 G을 받습니다 · 회의실에 대결 카드가 등록됩니다</span>';
     }
     m.classList.add('open');
     m.setAttribute('aria-hidden', 'false');
@@ -468,9 +468,9 @@
       body.innerHTML =
         (can ? '<div class="sc-sal"><b>💌 스카웃 제의</b><span>연봉(일급) 선택</span>'
           + '<select id="vstSal" class="vst-salsel" aria-label="제시 연봉">'
-          + [100, 150, 200, 300].map(function (v) { return '<option value="' + v + '">' + hqUSD(v) + '/일</option>'; }).join('')
+          + [100, 150, 200, 300].map(function (v) { return '<option value="' + v + '">' + hqGold(v) + '/일</option>'; }).join('')
           + '</select>'
-          + '<input type="number" id="vstSalIn" min="10" step="10" inputmode="numeric" placeholder="$ 직접 입력" aria-label="제시 연봉 직접 입력">'
+          + '<input type="number" id="vstSalIn" min="10" step="10" inputmode="numeric" placeholder="G 직접 입력" aria-label="제시 연봉 직접 입력">'
           + '<em>이적료 = 몸값 × 배율 · 충성도가 낮을수록 성사 · 거절당하면 금액을 올려 다시 제의</em></div>' : '')
         + '<div class="sc-list">' + (function () {
           /* 내 회사는 사람 수만큼 줄을 만들고, 남의 회사는 그 직종 인원(crew_stats.n)만큼 줄을 만든다 */
@@ -510,7 +510,7 @@
                         ? '<span class="crew-bks">' + ((st.bgs && st.bgs.length) ? st.bgs : [st.bg]).filter(function (b) { return bookInfo(b); })
                             .slice(0, CREW_BOOK_MAX).map(function (b) { return '<b class="crew-bk sc">📘 ' + esc(bookName(b)) + '</b>'; }).join('') + '</span>'
                         : ''))
-            + '<i>몸값 ' + hqUSD(mine ? crewValue(k) : c.price) + ' · 연봉 ' + hqUSD(sal) + '/일</i>'
+            + '<i>몸값 ' + hqGold(mine ? crewValue(k) : c.price) + ' · 연봉 ' + hqGold(sal) + '/일</i>'
             + '<i class="sc-ret">' + crewTendText(row.pid || k) + ' · 📈 ' + (mine
                 ? personRetText(personById(row.pid) || resolvePerson(k))
                 : (st && st.ret && hqNum(st.ret.n)
@@ -558,8 +558,8 @@
         + '<i>' + esc(sec.role) + '</i>'
         + '<i>🎀 ' + esc(sec.taste) + ' · ' + esc(sec.abil) + '</i>'
         + '<span class="hs-buff">' + esc(secBuffText(sec)) + '</span>'
-        + '<i>고용가 ' + hqUSD(sec.price) + ' · 급여/일 ' + hqUSD(sec.pay) + '</i></span>'
-        + '<span class="sc-pnl"><em>이적료</em><b>' + hqUSD(sFee) + '</b><i>×' + sMul.toFixed(2) + '</i></span>'
+        + '<i>고용가 ' + hqGold(sec.price) + ' · 급여/일 ' + hqGold(sec.pay) + '</i></span>'
+        + '<span class="sc-pnl"><em>이적료</em><b>' + hqGold(sFee) + '</b><i>×' + sMul.toFixed(2) + '</i></span>'
         + scLoyCellHTML(sLoy)
         + '<span class="sc-b">' + (mine || !ok
             ? '<button type="button" class="sc-offer ghost" disabled>' + (mine ? '내 비서' : '🔒 잠금') + '</button>'
@@ -581,7 +581,7 @@
         + '<i>' + esc(a.role) + ' · ' + esc(a.field) + '</i>'
         + '<i>🎀 ' + esc(a.taste) + ' · ' + esc(a.pers) + '</i>'
         + '<span class="hs-buff">' + esc(advBuffText(a)) + '</span></span>'
-        + '<span class="sc-pnl"><em>이적료</em><b>' + hqUSD(Math.round(a.price * aMul)) + '</b><i>×' + aMul.toFixed(2) + '</i></span>'
+        + '<span class="sc-pnl"><em>이적료</em><b>' + hqGold(Math.round(a.price * aMul)) + '</b><i>×' + aMul.toFixed(2) + '</i></span>'
         + scLoyCellHTML(aLoy)
         + '<span class="sc-b">' + (hired || !ok
             ? '<button type="button" class="sc-offer ghost" disabled>' + (hired ? '재임 중' : '🔒 잠금') + '</button>'
@@ -655,7 +655,7 @@
             + '<img alt="" loading="lazy" src="' + (ASSETS[fullBodyKey({ sex: sexKey, fit: o.k })] || '') + '">'
             + '<span class="shop-ph-z">🔍 전신</span></span>'
             + '<span class="shop-nm">' + o.em + ' ' + outfitLabel(o, sexKey) + '</span>'
-            + '<span class="shop-tag">' + hqUSD(o.price) + '</span>'
+            + '<span class="shop-tag">' + hqGold(o.price) + '</span>'
             + '<span class="ck6-cha-b">✨ 매력 +' + hqNum(o.cha) + '</span>'
             + '<button type="button" class="shop-b try" data-wrd-try="' + o.k + '" aria-pressed="false">✨ 입어보기</button>'
             + '<button type="button" class="shop-b buy" data-buy="' + o.k + '">🛍️ 나도 사기</button></div>';
@@ -698,11 +698,11 @@
     var p0 = resolvePerson(k);
     if (!c || !p0) return;
     var cost = 100, bal = shopBalance();
-    if (cost > bal + 1e-9) { hqToast('성과금이 부족합니다 — ' + hqUSD(cost) + ' 필요', 'warn'); return; }
+    if (cost > bal + 1e-9) { hqToast('성과금이 부족합니다 — ' + hqGold(cost) + ' 필요', 'warn'); return; }
     SHOP.spent = Math.round((hqNum(SHOP.spent) + cost) * 100) / 100;
     setPersonLoyal(p0, 15);
     shopSave(); paintShop(); lbPush(true);
-    hqToast('🎁 ' + personName(p0) + '에게 성과금 ' + hqUSD(cost) + ' — 충성도 ' + Math.round(personLoyal(p0)) + '%', 'ok');
+    hqToast('🎁 ' + personName(p0) + '에게 성과금 ' + hqGold(cost) + ' — 충성도 ' + Math.round(personLoyal(p0)) + '%', 'ok');
   }
   /* ☕ 격려 — 2026-11-29 회장님 지시: 돈이 들지 않는 커피·칭찬 격려(팀원당 하루 1회 · 충성도 +5%) */
   function crewCare(k) { crewCareFree(k); }
@@ -723,14 +723,14 @@
       setLoyal(k, -8);
       shopSave(); try { lbPush(true); } catch (e) {}
       line = '[' + '면담 · ' + me + '] 💬 ' + c.nm + ': "이번 기간 손익 ' + hqSigned(pnl)
-        + '이라 할 말이 없네요. 일급 ' + hqUSD(cur) + ' → ' + hqUSD(cut) + ' 삭감 받아들이겠습니다. 다음엔 만회하죠."';
-      hqToast('💬 면담 성사 — ' + c.nm + ' 급여/일 ' + hqUSD(cur) + ' → ' + hqUSD(cut) + ' (20% 삭감)', 'ok');
+        + '이라 할 말이 없네요. 일급 ' + hqGold(cur) + ' → ' + hqGold(cut) + ' 삭감 받아들이겠습니다. 다음엔 만회하죠."';
+      hqToast('💬 면담 성사 — ' + c.nm + ' 급여/일 ' + hqGold(cur) + ' → ' + hqGold(cut) + ' (20% 삭감)', 'ok');
     } else {
       setLoyal(k, -25);
       shopSave(); try { lbPush(true); } catch (e) {}
       var up = Math.round(crewValue(k) * 1.1);
       line = '[' + '면담 · ' + me + '] 💬 ' + c.nm + ': "대표님, 저 지금 누적 ' + hqSigned(pnl)
-        + ' 벌어다 주고 있는데 삭감은 좀… 몸값도 ' + hqUSD(up) + '는 됩니다. 재고해 주세요."';
+        + ' 벌어다 주고 있는데 삭감은 좀… 몸값도 ' + hqGold(up) + '는 됩니다. 재고해 주세요."';
       hqToast('💬 ' + c.nm + '이(가) 삭감에 반발했습니다 — 실적이 좋아 협상이 어렵습니다', 'warn');
     }
     var key = (typeof livePerson === 'function') ? livePerson(me, '', (typeof liveLook === 'function' ? liveLook() : null)) : 'me';
@@ -824,7 +824,7 @@
     if (m < 1) m = 1;
     return m;
   }
-  function talkMoney(v) { var n = hqNum(v); return (n >= 0 ? '+' : '\u2212') + hqUSD(Math.abs(n)); }
+  function talkMoney(v) { var n = hqNum(v); return (n >= 0 ? '+' : '\u2212') + hqGold(Math.abs(n)); }
   /* ⑧ 현재 → 변경 후 · ±금액 · ±% · 예상 충성도 · ⚠️ 이직 위험 미리보기 */
   function talkCmp(k, pct, pay) {
     var p = talkPlan(k, pct, pay), loy = Math.round(crewLoyal(k));
@@ -835,11 +835,11 @@
     var afterCut = Math.max(0, loy - gCut);
     var afterForce = Math.max(0, loy - gCut - gForce);
     return '<div class="tk-cmp">'
-      + '<div class="tk-cmp-r"><span>📈 인상</span><span>현재 <b>' + hqUSD(p.cur) + '</b>/일 → 변경 후 <b>' + hqUSD(p.up) + '</b>/일</span>'
+      + '<div class="tk-cmp-r"><span>📈 인상</span><span>현재 <b>' + hqGold(p.cur) + '</b>/일 → 변경 후 <b>' + hqGold(p.up) + '</b>/일</span>'
         + '<span class="up">(' + talkMoney(p.up - p.cur) + ', +' + p.pctUp + '%)</span>'
         + '<span>충성도 <b class="up">+' + gUp + '%</b> → ' + afterUp + '%</span>'
         + (afterUp < 40 ? '<span class="tk-warn">⚠️ 이직 위험</span>' : '') + '</div>'
-      + '<div class="tk-cmp-r"><span>📉 삭감</span><span>현재 <b>' + hqUSD(p.cur) + '</b>/일 → 변경 후 <b>' + hqUSD(p.dn) + '</b>/일</span>'
+      + '<div class="tk-cmp-r"><span>📉 삭감</span><span>현재 <b>' + hqGold(p.cur) + '</b>/일 → 변경 후 <b>' + hqGold(p.dn) + '</b>/일</span>'
         + '<span class="dn">(' + talkMoney(p.dn - p.cur) + ', −' + p.pctDn + '%)</span>'
         + (push
             ? '<span>충성도 <b class="dn">반발 · 재협상</b></span><span class="tk-warn">🤝 역제안</span>'
@@ -874,7 +874,7 @@
       + '<div class="tk-who"><h3>' + c.em + ' 👤 ' + esc(p0) + ' <b class="rs-rank">' + esc(crewRank(k)) + '</b> <b class="crew-lv">Lv.' + crewLevel(k) + '</b>'
         + (plist.length > 1 ? ' <b class="crew-lv">' + c.nm + ' ×' + plist.length + '명</b>' : ' <b class="crew-lv">' + esc(c.nm) + '</b>') + '</h3>'
       + '<div class="tk-meta"><span>📈 누적 수익 <b>' + hqSigned(pnl) + '</b></span>'
-        + '<span>📅 일급 ' + hqUSD(cur) + '/일</span>'
+        + '<span>📅 일급 ' + hqGold(cur) + '/일</span>'
         + '<span>❤️ 충성심 ' + loy + '% ' + loyalWord(loy) + '</span>'
         + '<span>' + crewHave(k) + '명 고용</span></div>'
       + '</div></div>'
@@ -892,10 +892,10 @@
       + '<input type="number" min="-90" max="300" step="1" inputmode="numeric" placeholder="% (예: 15, -20)" data-talk-pct="' + k + '" aria-label="연봉 조정 비율 퍼센트">'
       + '<button type="button" class="pay-q" data-talk-quick="p-20" data-talk-k="' + k + '" title="20% 삭감">−20%</button>'
       + '<button type="button" class="pay-q" data-talk-quick="p-10" data-talk-k="' + k + '" title="10% 삭감">−10%</button>'
-      + '<button type="button" class="pay-q" data-talk-quick="amt+2" data-talk-k="' + k + '" title="일급 +$2">+$2</button>'
-      + '<button type="button" class="pay-q" data-talk-quick="amt+5" data-talk-k="' + k + '" title="일급 +$5">+$5</button>'
+      + '<button type="button" class="pay-q" data-talk-quick="amt+2" data-talk-k="' + k + '" title="일급 +2 G">+2 G</button>'
+      + '<button type="button" class="pay-q" data-talk-quick="amt+5" data-talk-k="' + k + '" title="일급 +5 G">+5 G</button>'
       + '<span class="tk-or">또는</span>'
-      + '<input type="number" min="1" step="1" inputmode="numeric" placeholder="변경 후 일급 $/일" data-talk-pay="' + k + '" aria-label="변경 후 일급 금액">'
+      + '<input type="number" min="1" step="1" inputmode="numeric" placeholder="변경 후 일급 G/일" data-talk-pay="' + k + '" aria-label="변경 후 일급 금액">'
       + '</div>'
       + '<div class="tk-prev" data-talk-prev="' + k + '">' + talkCmp(k, '', '') + '</div>'
       + '<div class="tk-pay-btns">'
@@ -923,11 +923,11 @@
         : '적자라 할 말은 없지만 ' + pct + '%는 너무 큽니다');
     return '<div class="tk-nego">'
       + '<b>🤝 ' + esc(c.nm) + ' — 삭감 반발 · 역제안</b>'
-      + '<p>“' + esc(why) + '. 최소 <b>' + hqUSD(ask) + '/일</b>은 지켜 주셔야 합니다.”</p>'
-      + '<em>근거 — 누적 수익 ' + hqSigned(pnl) + ' · 몸값 ' + hqUSD(crewValue(k)) + ' · 충성도 ' + loy + '% (' + loyalWord(loy) + ')'
-      + ' · 요청 삭감 ' + pct + '% (' + hqUSD(cur) + ' → ' + hqUSD(N.plan.dn) + ')</em>'
+      + '<p>“' + esc(why) + '. 최소 <b>' + hqGold(ask) + '/일</b>은 지켜 주셔야 합니다.”</p>'
+      + '<em>근거 — 누적 수익 ' + hqSigned(pnl) + ' · 몸값 ' + hqGold(crewValue(k)) + ' · 충성도 ' + loy + '% (' + loyalWord(loy) + ')'
+      + ' · 요청 삭감 ' + pct + '% (' + hqGold(cur) + ' → ' + hqGold(N.plan.dn) + ')</em>'
       + '<div class="tk-nego-b">'
-      + '<button type="button" data-talk-nego="accept" data-talk-k="' + k + '">역제안 수락 (' + hqUSD(ask) + ')</button>'
+      + '<button type="button" data-talk-nego="accept" data-talk-k="' + k + '">역제안 수락 (' + hqGold(ask) + ')</button>'
       + '<button type="button" class="keep" data-talk-nego="force" data-talk-k="' + k + '">강행 (추가 충성도 하락)</button>'
       + '<button type="button" class="cancel" data-talk-nego="cancel" data-talk-k="' + k + '">철회</button>'
       + '</div></div>';
@@ -1029,9 +1029,9 @@
     TALK_NEGO = null;
     var me = lbName(), pnl = crewPnlOf(k);
     if (choice === 'cancel') {
-      TALK_RES = { k: k, text: '<b>↩️ 연봉 삭감 철회</b><br>일급 <b>' + hqUSD(crewSalary(k)) + '/일</b> 그대로 · 충성도 변화 없음', say: '알겠습니다. 다음에 다시 차분히 이야기하죠.', pending: false, ai: false };
+      TALK_RES = { k: k, text: '<b>↩️ 연봉 삭감 철회</b><br>일급 <b>' + hqGold(crewSalary(k)) + '/일</b> 그대로 · 충성도 변화 없음', say: '알겠습니다. 다음에 다시 차분히 이야기하죠.', pending: false, ai: false };
       paintTalk(k);
-      hqToast('↩️ 연봉 삭감을 철회했습니다 — 일급 ' + hqUSD(crewSalary(k)) + '/일 유지', 'warn');
+      hqToast('↩️ 연봉 삭감을 철회했습니다 — 일급 ' + hqGold(crewSalary(k)) + '/일 유지', 'warn');
       return;
     }
     var target, g, txt, quote, label, decision;
@@ -1044,11 +1044,11 @@
       decision = true;
       label = '역제안 수락';
       txt = target >= cur
-        ? '<b>🤝 역제안 수락 — 일급 유지</b><br>일급 <b>' + hqUSD(cur) + '/일</b> 그대로 (삭감 철회) · 충성도 <b>−' + g + '% → ' + crewLoyal(k) + '%</b>'
-        : '<b>🤝 역제안 수락</b><br>일급 <b>' + hqUSD(cur) + ' → ' + hqUSD(target) + '/일</b> (−' + pc + '%) · 충성도 <b>−' + g + '% → ' + crewLoyal(k) + '%</b>';
+        ? '<b>🤝 역제안 수락 — 일급 유지</b><br>일급 <b>' + hqGold(cur) + '/일</b> 그대로 (삭감 철회) · 충성도 <b>−' + g + '% → ' + crewLoyal(k) + '%</b>'
+        : '<b>🤝 역제안 수락</b><br>일급 <b>' + hqGold(cur) + ' → ' + hqGold(target) + '/일</b> (−' + pc + '%) · 충성도 <b>−' + g + '% → ' + crewLoyal(k) + '%</b>';
       quote = target >= cur
         ? '대표님, 제 말을 들어 주셔서 감사합니다. 이번 기간엔 꼭 성과로 보답하겠습니다.'
-        : '대표님 배려에 감사합니다. ' + hqUSD(target) + '/일이면 다시 힘을 내 보겠습니다.';
+        : '대표님 배려에 감사합니다. ' + hqGold(target) + '/일이면 다시 힘을 내 보겠습니다.';
     } else {
       target = dn;
       var pf = cur ? Math.round((cur - target) / cur * 100) : 0;
@@ -1057,7 +1057,7 @@
       setLoyal(k, -g);
       decision = false;
       label = '삭감 강행';
-      txt = '<b>📉 삭감 강행</b><br>일급 <b>' + hqUSD(cur) + ' → ' + hqUSD(target) + '/일</b> (−' + pf + '%) · 충성도 <b>−' + g + '% → ' + crewLoyal(k) + '%</b>'
+      txt = '<b>📉 삭감 강행</b><br>일급 <b>' + hqGold(cur) + ' → ' + hqGold(target) + '/일</b> (−' + pf + '%) · 충성도 <b>−' + g + '% → ' + crewLoyal(k) + '%</b>'
         + (crewLoyal(k) < 40 ? '<br><b>⚠️ 이직 위험 — 타사 이력서 투척 가능</b>' : '');
       quote = '…알겠습니다. 대표님 결정을 따르겠습니다.';
     }
@@ -1065,12 +1065,12 @@
     afterBookChange(k);
     TALK_RES = { k: k, text: txt, say: quote, pending: true, ai: false };
     paintTalk(k);
-    hqToast('💵 ' + c.nm + ' — ' + label + ' · 일급 ' + hqUSD(crewSalary(k)) + '/일 · 충성도 ' + crewLoyal(k) + '%', decision ? 'ok' : 'warn');
+    hqToast('💵 ' + c.nm + ' — ' + label + ' · 일급 ' + hqGold(crewSalary(k)) + '/일 · 충성도 ' + crewLoyal(k) + '%', decision ? 'ok' : 'warn');
     hqNegotiate({
       kind: 'interview', crewName: c.nm, crewSkill: c.skill || '', rank: crewRank(k), lv: crewLevel(k),
       pnl: Math.round(pnl * 100) / 100, loyal: Math.round(crewLoyal(k)),
       curSalary: cur, newSalary: target, actionType: 'renegotiate', companyName: SHOP.company || '',
-      message: label + ' — 일급 ' + hqUSD(cur) + ' → ' + hqUSD(target) + '/일', decision: decision
+      message: label + ' — 일급 ' + hqGold(cur) + ' → ' + hqGold(target) + '/일', decision: decision
     }).then(function (d) {
       if (TALK_RES && TALK_RES.k === k) {
         if (d && d.reply) { TALK_RES.say = d.reply; TALK_RES.ai = true; }
@@ -1098,10 +1098,10 @@
         setLoyal(k, gUp);
         decision = true;
         icon = '📈';
-        txt = '<b>📈 연봉 인상 +' + plan.pctUp + '%</b><br>일급 <b>' + hqUSD(plan.cur) + ' → ' + hqUSD(plan.up)
+        txt = '<b>📈 연봉 인상 +' + plan.pctUp + '%</b><br>일급 <b>' + hqGold(plan.cur) + ' → ' + hqGold(plan.up)
           + '</b> · 충성도 <b>+' + gUp + '% → ' + crewLoyal(k) + '%</b>'
           + (crewLoyal(k) < 40 ? '<br><b>⚠️ 이직 위험 — 타사 이력서 투척 가능</b>' : '');
-        quote = '감사합니다! ' + hqUSD(plan.up) + '/일이면 충분합니다. 다음 분기에 더 벌어오겠습니다.';
+        quote = '감사합니다! ' + hqGold(plan.up) + '/일이면 충분합니다. 다음 분기에 더 벌어오겠습니다.';
       } else if (talkPushback(k, plan.pctDn)) {
         /* ⑨ 흑자 · 충성도 60% 미만 · 삭감 20% 이상 → 즉시 깎지 않고 반발·역제안 패널 */
         TALK_NEGO = { k: k, plan: plan, ask: negoAsk(k, plan.dn) };
@@ -1115,10 +1115,10 @@
         setLoyal(k, -gDn);
         decision = true;
         icon = '📉';
-        txt = '<b>📉 연봉 삭감 −' + plan.pctDn + '% · 수긍</b><br>일급 <b>' + hqUSD(plan.cur) + ' → ' + hqUSD(plan.dn)
+        txt = '<b>📉 연봉 삭감 −' + plan.pctDn + '% · 수긍</b><br>일급 <b>' + hqGold(plan.cur) + ' → ' + hqGold(plan.dn)
           + '</b> · 충성도 <b>−' + gDn + '% → ' + crewLoyal(k) + '%</b>'
           + (crewLoyal(k) < 40 ? '<br><b>⚠️ 이직 위험 — 타사 이력서 투척 가능</b>' : '');
-        quote = '이번 기간 손익 ' + hqSigned(pnl) + '이라 할 말이 없네요. 일급 ' + hqUSD(plan.cur) + ' → ' + hqUSD(plan.dn) + ' 삭감 받아들이겠습니다.';
+        quote = '이번 기간 손익 ' + hqSigned(pnl) + '이라 할 말이 없네요. 일급 ' + hqGold(plan.cur) + ' → ' + hqGold(plan.dn) + ' 삭감 받아들이겠습니다.';
       }
     } else if (act === 'fb') {
       if ((SHOP.fbDay === quizToday()) && !!(SHOP.fbed && SHOP.fbed[k])) {
@@ -1157,14 +1157,14 @@
     /* ① 규칙 결과를 먼저 보여 주고(멈추지 않게) ② AI 협상 대사를 비동기로 받아 교체한다 */
     TALK_RES = { k: k, text: txt, say: quote, pending: true, ai: false };
     paintTalk(k);
-    hqToast('💬 면담 — ' + c.nm + ' · 충성도 ' + crewLoyal(k) + '% · 일급 ' + hqUSD(crewSalary(k)) + '/일', 'ok');
+    hqToast('💬 면담 — ' + c.nm + ' · 충성도 ' + crewLoyal(k) + '% · 일급 ' + hqGold(crewSalary(k)) + '/일', 'ok');
     var actName = act === 'up' ? '연봉 인상' : (act === 'down' ? '연봉 삭감' : '전략 피드백');
     hqNegotiate({
       kind: 'interview', crewName: c.nm, crewSkill: c.skill || '', rank: crewRank(k), lv: crewLevel(k),
       pnl: Math.round(pnl * 100) / 100, loyal: Math.round(crewLoyal(k)),
       curSalary: cur, newSalary: crewSalary(k), actionType: actionType, companyName: SHOP.company || '',
-      message: msgText || (actName + ' — ' + (act === 'up' ? '일급 ' + hqUSD(crewSalary(k)) + '/일로 올려 준다'
-        : act === 'down' ? '일급 ' + hqUSD(crewSalary(k)) + '/일로 조정한다' : '전공 기법 목표를 다시 세우자')),
+      message: msgText || (actName + ' — ' + (act === 'up' ? '일급 ' + hqGold(crewSalary(k)) + '/일로 올려 준다'
+        : act === 'down' ? '일급 ' + hqGold(crewSalary(k)) + '/일로 조정한다' : '전공 기법 목표를 다시 세우자')),
       decision: decision
     }).then(function (d) {
       if (TALK_RES && TALK_RES.k === k) {
@@ -1266,8 +1266,8 @@
         var locked = !canBuy;
         return '<button type="button" class="book-b' + (own ? ' owned' : (locked ? ' locked' : '')) + '" data-book="' + b.k + '"'
           + ((lack || locked) ? ' aria-disabled="true" disabled' : '') + ' title="'
-          + (locked ? '🔒 회사 설립 후 해금' : (lack ? '잔액 부족 · ' + hqUSD(b.price) + ' 필요 · ' : '') + esc(bookEffOf(b.k))) + '">'
-          + b.nm + ' <b>' + (own ? ('사용 중 ' + use + '/보유 ' + own) : (locked ? '🔒 해금' : hqUSD(b.price))) + '</b></button>';
+          + (locked ? '🔒 회사 설립 후 해금' : (lack ? '잔액 부족 · ' + hqGold(b.price) + ' 필요 · ' : '') + esc(bookEffOf(b.k))) + '">'
+          + b.nm + ' <b>' + (own ? ('사용 중 ' + use + '/보유 ' + own) : (locked ? '🔒 해금' : hqGold(b.price))) + '</b></button>';
       }).join('') + '</div>';
     Array.prototype.forEach.call(document.querySelectorAll('[data-books]'), function (el) { el.innerHTML = html; });
     try { paintItems(); } catch (e) {}
@@ -1278,9 +1278,9 @@
     if (!b) return;
     if (!hqCan('book')) { hqToast('🔒 교본은 회사 설립 후 해금 — 먼저 창업해 대표가 되어 주세요', 'warn'); return; }
     var bal = shopBalance(), adm = adminMode(), price = adm ? 0 : hqNum(b.price);
-    if (price > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + hqUSD(price) + ' 필요', 'warn'); return; }
+    if (price > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + hqGold(price) + ' 필요', 'warn'); return; }
     if (!conf) {
-      ckConfirm('📘 <b>' + esc(b.nm) + '</b>' + josa(b.nm) + ' <b>' + hqUSD(price) + '</b>에 구매하시겠습니까?<br>'
+      ckConfirm('📘 <b>' + esc(b.nm) + '</b>' + josa(b.nm) + ' <b>' + hqGold(price) + '</b>에 구매하시겠습니까?<br>'
         + '1권 = 팀원 1명 장착 · 현재 보유 <b>' + bookOwn(k) + '권</b> (사용 중 ' + bookInUse(k) + ')',
         function () { bookBuy(k, true); }, { ok: '구매' });
       return;
@@ -1289,7 +1289,7 @@
     SHOP.booksOwn = SHOP.booksOwn || {};
     SHOP.booksOwn[k] = bookOwn(k) + 1;
     shopSave(); paintShop(); paintBooks(); lbPush(true);
-    hqToast('📘 ' + b.nm + ' 구매 — ' + hqUSD(price) + ' 차감 · 보유 ' + bookOwn(k) + '권 (사용 중 '
+    hqToast('📘 ' + b.nm + ' 구매 — ' + hqGold(price) + ' 차감 · 보유 ' + bookOwn(k) + '권 (사용 중 '
       + bookInUse(k) + ') — 1권당 팀원 1명 장착', 'ok');
   }
 
@@ -1299,16 +1299,16 @@
     if (!it) return;
     if (!hqCan('item')) { hqToast('🔒 보조 아이템은 회사 설립 후 해금 — 먼저 창업해 대표가 되어 주세요', 'warn'); return; }
     var price = adminMode() ? 0 : hqNum(it.price), bal = shopBalance();
-    if (price > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + it.nm + ' ' + hqUSD(price) + ' · 보유 ' + hqUSD(bal), 'warn'); return; }
+    if (price > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + it.nm + ' ' + hqGold(price) + ' · 보유 ' + hqGold(bal), 'warn'); return; }
     if (!conf) {
-      ckConfirm(it.em + ' <b>' + esc(it.nm) + '</b>' + josa(it.nm) + ' <b>' + hqUSD(price) + '</b>에 구매하시겠습니까?<br>'
+      ckConfirm(it.em + ' <b>' + esc(it.nm) + '</b>' + josa(it.nm) + ' <b>' + hqGold(price) + '</b>에 구매하시겠습니까?<br>'
         + esc(it.note) + ' · 1개 = 팀원 1명 장착 (현재 보유 ' + itemOwn(k) + '개)', function () { itemBuy(k, true); }, { ok: '구매' });
       return;
     }
     SHOP.spent = Math.round((hqNum(SHOP.spent) + price) * 100) / 100;
     itemsOwn()[k] = itemOwn(k) + 1;
     shopSave(); paintShop(); paintItems(); lbPush(true);
-    hqToast(it.em + ' ' + it.nm + ' 구매 — ' + hqUSD(price) + ' 차감 · 보유 ' + itemOwn(k) + '개 — 이력서에서 팀원에게 장착하세요', 'ok');
+    hqToast(it.em + ' ' + it.nm + ' 구매 — ' + hqGold(price) + ' 차감 · 보유 ' + itemOwn(k) + '개 — 이력서에서 팀원에게 장착하세요', 'ok');
   }
   function equipItem(pid, k) {
     var p = personById(pid), it = itemInfo(k);
@@ -1341,8 +1341,8 @@
       + '<b>' + esc(it.nm) + '</b><i>' + esc(it.note) + '</i>'
       + '<i class="it-use">사용 중 ' + use + ' / 보유 ' + own + '</i>'
       + '<button type="button" data-itembuy="' + it.k + '"' + ((lack || !hqCan('item')) ? ' aria-disabled="true" disabled' : '')
-      + ' title="' + (!hqCan('item') ? '🔒 회사 설립 필요' : (lack ? '잔액 부족' : hqUSD(it.price) + ' 구매')) + '">'
-      + (!hqCan('item') ? '🔒 회사 설립 필요' : hqUSD(it.price) + ' 구매') + '</button></div>';
+      + ' title="' + (!hqCan('item') ? '🔒 회사 설립 필요' : (lack ? '잔액 부족' : hqGold(it.price) + ' 구매')) + '">'
+      + (!hqCan('item') ? '🔒 회사 설립 필요' : hqGold(it.price) + ' 구매') + '</button></div>';
   }
   function paintItems() {
     var host = document.querySelector('[data-items]');
@@ -1353,11 +1353,11 @@
         var price = adminMode() ? 0 : b.price, lack = !adminMode() && price > shopBalance() + 1e-9;
         var have = (typeof bagCount === 'function') ? bagCount(b.k) : 0;
         return '<div class="xp-c"><b>' + b.em + ' ' + esc(b.nm) + '</b><i>+' + b.xp.toLocaleString('en-US') + ' XP 적립</i>'
-          + '<i>' + hqUSD(price) + ' · 구매하면 📦 보관함으로</i>'
+          + '<i>' + hqGold(price) + ' · 구매하면 📦 보관함으로</i>'
           + (have ? '<i class="xp-baghave">📦 보관함 ' + have + '권</i>' : '')
           + '<button type="button" data-xpbook="' + b.k + '"' + (lack ? ' aria-disabled="true" disabled' : '') + ' title="'
-          + (lack ? '잔액 부족 · ' + hqUSD(price) + ' 필요' : hqUSD(price) + ' 구매 · 📦 보관함에 넣기') + '">'
-          + hqUSD(price) + ' 구매</button>'
+          + (lack ? '잔액 부족 · ' + hqGold(price) + ' 필요' : hqGold(price) + ' 구매 · 📦 보관함에 넣기') + '">'
+          + hqGold(price) + ' 구매</button>'
           + (have ? '<button class="xp-use" type="button" data-xpuse="' + b.k + '" title="📦 보관함에서 꺼내 쓰기 (추가 비용 0원)">📦 사용하기</button>' : '')
           + '</div>';
       }).join('');
@@ -1447,7 +1447,7 @@
       return '<button type="button" class="furn-b' + (have ? ' owned' : '') + (locked ? ' locked' : '') + '"' + (have ? ' disabled' : ' data-furn-buy="' + f.k + '"' + ((lack || locked) ? ' aria-disabled="true" disabled' : '')) + ' title="' + f.note
         + (tLock ? ' · ' + furnNeedNm(f.k) + ' 이상 해금' : '') + ((!have && lack && !locked) ? ' · 잔액 부족' : '') + '">'
         + '<em>' + f.em + '</em><b>' + f.nm + '</b><i>' + f.note + '</i>'
-        + '<u>' + (have ? '보유 중' : (locked ? why : hqUSD(f.price))) + '</u></button>';
+        + '<u>' + (have ? '보유 중' : (locked ? why : hqGold(f.price))) + '</u></button>';
     }).join('');
     Array.prototype.forEach.call(document.querySelectorAll('[data-furn]'), function (el) { el.innerHTML = html; });
     Array.prototype.forEach.call(document.querySelectorAll('[data-furn-cap]'), function (el) {
@@ -1463,12 +1463,12 @@
     if (!furnTierOk(k)) { hqToast('🔒 ' + f.nm + ' — ' + furnNeedNm(k) + ' 이상 사무실에서 해금됩니다', 'warn'); return; }
     var bal = shopBalance(), cost = adminMode() ? 0 : f.price;
     if (!conf) {
-      ckConfirm('🛋️ <b>' + esc(f.nm) + '</b>' + josa(f.nm) + ' <b>' + hqUSD(cost) + '</b>에 구매하시겠습니까?<br>'
-        + esc(f.note) + ' · 구매 후 잔액 <b>' + hqUSD(Math.max(0, bal - cost)) + '</b>',
+      ckConfirm('🛋️ <b>' + esc(f.nm) + '</b>' + josa(f.nm) + ' <b>' + hqGold(cost) + '</b>에 구매하시겠습니까?<br>'
+        + esc(f.note) + ' · 구매 후 잔액 <b>' + hqGold(Math.max(0, bal - cost)) + '</b>',
         function () { buyFurn(k, true); }, { ok: '구매' });
       return;
     }
-    if (cost > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + f.nm + ' ' + hqUSD(cost) + ' 필요', 'warn'); return; }
+    if (cost > bal + 1e-9) { hqToast('잔액이 부족합니다 — ' + f.nm + ' ' + hqGold(cost) + ' 필요', 'warn'); return; }
     SHOP.spent = Math.round((hqNum(SHOP.spent) + cost) * 100) / 100;
     SHOP.furn = SHOP.furn || {};
     SHOP.furn[k] = 1;
@@ -1476,7 +1476,7 @@
     var lv = f.loyal || 0;
     if (lv) CREW.forEach(function (c) { if (crewHave(c.k) > 0) setLoyal(c.k, lv); });
     shopSave(); paintShop(); lbPush(true);
-    hqToast('🛋️ ' + f.nm + ' 구매 완료 — ' + (cost ? hqUSD(cost) + ' 차감 · ' : '') + f.note, 'ok');
+    hqToast('🛋️ ' + f.nm + ' 구매 완료 — ' + (cost ? hqGold(cost) + ' 차감 · ' : '') + f.note, 'ok');
   }
   
 
@@ -1495,7 +1495,7 @@
     if (!SHOP.company) { hqToast('먼저 🏢 내 회사를 설립해야 스카웃할 수 있습니다', 'warn'); return; }
     mult = Number(mult) || 1.2;
     var base = crewValue(k), fee = Math.round(base * mult), bal = shopBalance();
-    if (fee > bal + 1e-9) { hqToast('이적료가 부족합니다 — ' + hqUSD(fee) + ' 필요 · 보유 ' + hqUSD(bal), 'warn'); return; }
+    if (fee > bal + 1e-9) { hqToast('이적료가 부족합니다 — ' + hqGold(fee) + ' 필요 · 보유 ' + hqGold(bal), 'warn'); return; }
     var hit = rankOf(vstName);
     var their = hit ? hit.r : {};
     var theirPnl = hqNum(their.pnl), myPnl = shopPnl();
@@ -1553,10 +1553,10 @@
       } catch (e) {}
     }
     var quote = yes
-      ? ('조건이 좋네요 — ' + c.em + ' ' + c.nm + '입니다. 이적료 ' + hqUSD(fee) + ' 확인했고, ' + me + ' 대표님 회사로 옮기겠습니다.'
+      ? ('조건이 좋네요 — ' + c.em + ' ' + c.nm + '입니다. 이적료 ' + hqGold(fee) + ' 확인했고, ' + me + ' 대표님 회사로 옮기겠습니다.'
           + (newNm ? ' (새 이름 ' + newNm + ')' : ''))
       : ('죄송합니다 — 지금 회사(' + (their.company || vstName) + ')에서 ' + (theirPnl >= myPnl ? '성과가 더 좋고' : '안정적이라')
-        + ', 이적료 ' + hqUSD(fee) + '로는 옮기기 어렵습니다. 조금 더 얹어주시면 다시 생각해볼게요.');
+        + ', 이적료 ' + hqGold(fee) + '로는 옮기기 어렵습니다. 조금 더 얹어주시면 다시 생각해볼게요.');
     /* 🤖 hq-ai 협상 모드 — 실제 AI 팀원이 자기 누적 수익·충성도·제시 연봉을 보고 답한다.
        로딩 표시 → 응답(또는 지연 시 규칙 대사)으로 교체. 채팅 기록은 최종 대사로 한 번만 남긴다. */
     var scBody = document.getElementById('scBody');
@@ -1566,7 +1566,7 @@
       scBody.insertAdjacentHTML('afterbegin', '<div class="sc-res pending" id="scResult">'
         + '<b>💬 ' + esc(c.nm) + ' · 🤖 협상 중</b><span class="tk-dots"><i></i><i></i><i></i></span></div>');
     }
-    var offerMsg = '이적료 ' + hqUSD(fee) + ' · 제시 연봉 ' + hqUSD(mySal) + '/일 — ' + me + ' 대표 회사로 오시겠습니까?';
+    var offerMsg = '이적료 ' + hqGold(fee) + ' · 제시 연봉 ' + hqGold(mySal) + '/일 — ' + me + ' 대표 회사로 오시겠습니까?';
     hqNegotiate({
       kind: 'scout', crewName: c.nm, crewSkill: c.skill || '', rank: 'Lv.' + Math.max(1, hqNum(theirSt && theirSt.lv) || 1),
       lv: Math.max(1, hqNum(theirSt && theirSt.lv) || 1), pnl: theirPnl, loyal: Math.round(theirLoyal),
@@ -1582,7 +1582,7 @@
         el2.innerHTML = '<b>💬 ' + esc(c.nm) + (d && d.reply ? ' · 🤖 실시간 협상' : ' · 기본 대사') + '</b><span>“' + esc(finalQuote) + '”</span>';
       }
       var fin = (yes ? '[스카웃 성사 · ' + me + ' → ' + vstName + '] ' : '[스카웃 거절 · ' + me + ' → ' + vstName + '] ')
-        + k + ' 1명 · 이적료 ' + hqUSD(fee) + ' · ' + c.em + ' ' + c.nm + ': "' + finalQuote + '"';
+        + k + ' 1명 · 이적료 ' + hqGold(fee) + ' · ' + c.em + ' ' + c.nm + ': "' + finalQuote + '"';
       var fkey = (typeof livePerson === 'function') ? livePerson(me, '', (typeof liveLook === 'function' ? liveLook() : null)) : 'me';
       extra.push({ a: fkey, t: nowLabel(), tag: 'general', kind: 'chat', x: fin });
       if (typeof liveInsertRow === 'function') liveInsertRow(fin, 'question', me);
@@ -1590,7 +1590,7 @@
     });
     if (typeof updateCosts === 'function') updateCosts();
     hqToast(yes
-      ? '🤝 ' + c.nm + ' 영입 성공! 이적료 ' + hqUSD(fee) + ' 지불 — ' + vstName + ' 대표 회사에서 옮겨왔습니다'
+      ? '🤝 ' + c.nm + ' 영입 성공! 이적료 ' + hqGold(fee) + ' 지불 — ' + vstName + ' 대표 회사에서 옮겨왔습니다'
       : '🙅 ' + c.nm + '이(가) 제의를 정중히 거절했습니다 — 이적료를 높이거나 회사 등급을 올려보세요',
       yes ? 'ok' : 'warn');
   }
@@ -1842,7 +1842,7 @@ document.addEventListener('click', function (e) {
       }
       return;
     }
-    /* ⑧ 빠른 증감 칩 — −20% · −10% · +$2 · +$5 (누르면 입력값에 바로 반영) */
+    /* ⑧ 빠른 증감 칩 — −20% · −10% · +2 G · +5 G (누르면 입력값에 바로 반영) */
     var tq = e.target.closest('[data-talk-quick]');
     if (tq) {
       e.preventDefault(); e.stopPropagation();

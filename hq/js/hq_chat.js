@@ -241,10 +241,10 @@
       + '<strong>초코퀀트 리그</strong>라는 게임장이거든요 😄 실제 미국주식 시세로 굴러가는 시뮬레이션이니, '
       + '그 기세를 돈 버는 쪽으로 써 보시죠! 이렇게 하면 됩니다.</p>'
       + '<ol class="gg-steps">'
-      + '<li><b>①</b><span><strong>$10,000</strong>로 시작 — 회의실에 처음 들어오면 지갑에 기본 자금 $10,000이 1회 지급됩니다.</span></li>'
+      + '<li><b>①</b><span><strong>10,000 G</strong>로 시작 — 회의실에 처음 들어오면 지갑에 기본 자금 10,000 G이 1회 지급됩니다.</span></li>'
       + '<li><b>②</b><span><strong>검색기 가상투자</strong> — 차트분석기(검색기)의 <strong>🏢 회의실 가상투자</strong> 탭에서 미국주식·비트코인을 매수·매도. 확정 수익이 지갑·순위·직급에 그대로 반영됩니다.</span></li>'
       + '<li><b>③</b><span><strong>은행·승진</strong> — 🏦 은행에서 예금·대출을 쓰고, 수익이 쌓이면 직급과 일급이 올라갑니다.</span></li>'
-      + '<li><b>④</b><span><strong>회사 설립</strong> — 현금 <strong>$3,000</strong>(팀장 이상 $2,000)을 모으면 내 회사를 세울 수 있어요.</span></li>'
+      + '<li><b>④</b><span><strong>회사 설립</strong> — 현금 <strong>3,000 G</strong>(팀장 이상 2,000 G)을 모으면 내 회사를 세울 수 있어요.</span></li>'
       + '<li><b>⑤</b><span><strong>AI 팀과 자문</strong> — 🛍️ 상점에서 AI 팀원을 채용하고, 💼 비서실·🎯 전략실의 AI 비서·고문에게 자문을 받아 회사를 키웁니다.</span></li>'
       + '</ol>'
       + '<div class="gg-note">학습·체험용으로 만든 게임입니다 — 실제 매매·투자 권유가 아니고, 게임 속 수익은 실제 돈이 아닙니다.</div>'
@@ -306,7 +306,7 @@
     if (now - hqSpamAt < 15000) return;
     hqSpamAt = now;
     extra.push({ a: 'choko', t: nowLabel(), tag: 'general', kind: 'guide',
-                 x: '게임 안내 — 초코퀀트 리그 하는 방법(실제 미국주식 시세 · $10,000 시작)' });
+                 x: '게임 안내 — 초코퀀트 리그 하는 방법(실제 미국주식 시세 · 10,000 G 시작)' });
     try { lastSpokeAt = Date.now(); } catch (e) {}
     hqGuidePop();
     render();

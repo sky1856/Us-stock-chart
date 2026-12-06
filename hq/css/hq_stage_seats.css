@@ -428,7 +428,7 @@ body.screen-open .wall-tv{opacity:0; pointer-events:none}
 /* 🛠️ P0-10 — 상점 맨 위 창업 카드 (미창업 게스트가 바로 보는 회사명 입력 + 창업 버튼) */
 .shop-co{margin:8px 0 4px; padding:10px 11px; border-radius:13px; flex-direction:column; align-items:stretch; gap:7px;
   background:linear-gradient(180deg,rgba(246,205,122,.12),rgba(246,205,122,.03)); border:1px solid rgba(246,205,122,.35)}
-/* 📱 2026-11-30 — 390px·360px 에서 '창업 $3,000' 버튼이 오른쪽에서 잘리지 않게.
+/* 📱 2026-11-30 — 390px·360px 에서 '창업 3,000 G' 버튼이 오른쪽에서 잘리지 않게.
    .co-row 가 자기 최소폭(input 기본 20자 ≈ 281px)을 버티면 행 자체가 49px 넘쳤다.
    → 행에 min-width:0 · 입력칸은 flex:1 1 0 으로 줄어들게, 버튼이 한 줄에 안 들어가면 다음 줄로(tidy wrap). */
 .shop-co .co-row{min-width:0; flex-wrap:wrap}

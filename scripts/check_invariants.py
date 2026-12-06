@@ -290,6 +290,7 @@ function shopPnl() { return pnl; }
 function hqTotalNet() { return net; }
 function freeCash() { return free; }
 function hqUSD(x) { return '$' + x; }
+function hqGold(x) { return x + ' G'; }   /* 게임 머니 표기(골드) — 2026-12-07 $→G 통일 */
 function bank() { return {loan: balance - free}; }
 function hqToast() {}
 function hqAcceptPlayerText() { return true; }
@@ -707,10 +708,10 @@ def main():
           'admWinHead' not in html_hq and 'mbarAdm' not in html_hq and 'data-adm-win="1"' not in html_hq
           and 'if (adminMode() || known) {' in hqs and "known = !!admKnownDevice();" in hqs,
           '#33534·#33559 — 상단 👑 하나가 PIN 없이 관리자 창을 연다')
-    check('🧪 관리자 창 테스트 도구 = 현재 잔액 · +$1,000,000 · 올오픈 · 초기화($10,000)',
+    check('🧪 관리자 창 테스트 도구 = 현재 잔액 · +1,000,000 G · 올오픈 · 초기화(10,000 G)',
           'data-test-balance' in html_hq and 'data-test-money="1"' in html_hq
           and 'data-allopen="1"' in html_hq and 'data-dev-reset="1"' in html_hq
-          and 'hqNum(SHOP.bonus) + 1000000' in hqs and '($10,000)' in html_hq,
+          and 'hqNum(SHOP.bonus) + 1000000' in hqs and '(10,000 G)' in html_hq,
           '#33559·#33641·#33686 — 누를 때마다 현재 테스트 잔액이 바로 바뀐다')
     check('🏛️ 참석 인원 = 7명(회장 1 + 임원 6) + 게스트',
           'HQ_STAFF_N = 7;' in hqs and '사진 속 임직원 10명' not in hqs,

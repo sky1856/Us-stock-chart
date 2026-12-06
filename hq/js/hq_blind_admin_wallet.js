@@ -16,7 +16,7 @@
   guestGold.hidden=!linked;
   guestGold.textContent=linked?'관리자 테스트 게임머니 '+fmt(a.game_cents):'';
   if(guestDollars){
-    guestDollars.textContent='관리자 달러 테스트 잔액';
+    guestDollars.textContent='관리자 방 지갑 테스트 잔액';
     guestDollars.closest('[data-gr-wallet]')?.classList.toggle('ckq-hidden-legacy',!linked);
   }
  }

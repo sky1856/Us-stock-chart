@@ -19,7 +19,7 @@
   function tierFixed(name) {
     var n = String(name || '');
     /* 🛠️ P0-2 — 게스트 고유 번호(게스트1·게스트2…)는 절대 고정 직급이 아니다.
-       이름 사다리(사원~부사장)를 그대로 타고 일급 $25/일부터 정상 지급된다. */
+       이름 사다리(사원~부사장)를 그대로 타고 일급 25 G/일부터 정상 지급된다. */
     if (isGuestName(n)) return '';
     if (/박지훈/.test(n)) return '회장';
     return '';
@@ -351,9 +351,9 @@
     shopSave();
     var c = low[0], me = lbName();
     var line = '[이력서 투척 · ' + c.em + ' ' + c.nm + '] ' + crewRank(c.k) + ' Lv.' + crewLevel(c.k) + ' ' + c.em + ' ' + c.nm
-      + ' | 누적수익 ' + hqSigned((SHOP.crewPnl || {})[c.k]) + ' | 현재 일급 ' + hqUSD(crewSalary(c.k))
+      + ' | 누적수익 ' + hqSigned((SHOP.crewPnl || {})[c.k]) + ' | 현재 일급 ' + hqGold(crewSalary(c.k))
       + ' | 전공: ' + c.skill + (booksOf(c.k).length ? ' + ' + bookOfName(c.k) : '') + ' | ' + me + ' 회사 충성도 ' + crewLoyal(c.k)
-      + '% — 정가 ' + hqUSD(crewValue(c.k)) + '에 프리미엄 없이 이적 가능합니다.';
+      + '% — 정가 ' + hqGold(crewValue(c.k)) + '에 프리미엄 없이 이적 가능합니다.';
     if (typeof liveInsertRow === 'function') liveInsertRow(line, 'question', me);
     var key = (typeof livePerson === 'function') ? livePerson(c.nm, 'AI 팀원') : 'me';
     extra.push({ a: key, t: nowLabel(), tag: 'general', kind: 'chat', x: line });
@@ -456,7 +456,7 @@
      이 12명은 상점에서 **정식 고용**되고, 하루 손익은 **실제 일봉 신호→다음 시가 체결**로만 잡힌다.
        · strategy: true 카드는 personDay() 의 `운용액 × beta × QQQ 등락` 식으로 **절대** 지급하지 않는다.
        · 정산 = hq/js/hq_crew_strategy_paper.js `settleDay()` — 그 거래일에 실제 체결된 매도 실현손익만,
-         체결 없는 관망일은 $0. QQQ 공통 등락 복사 · 대체 지급 금지(`registerFallback` = 예외). */
+         체결 없는 관망일은 0 G. QQQ 공통 등락 복사 · 대체 지급 금지(`registerFallback` = 예외). */
   function crewIsAnalyst(k) { return crewBaseKey(k) === 'analyst'; }
   function crewPaperOf(k) { var c = crewInfo(k); return (c && c.strategy) ? c : null; }
   function crewPayoutBlocked(k) { return !!crewPaperOf(k); }   /* true = QQQ 등락 지급 금지(실체결 정산으로만) */
@@ -497,8 +497,8 @@
     var c = crewInfo(k);
     return (c && c.base) || k;
   }
-  /* 카드 설명문(cap)의 '일급 $X' 를 실제 카드 급여(crewCardPay)와 같은 값으로 맞춘다.
-     · P1-4 (2026-11-29) — 같은 카드에 '일급 $40'과 '급여/일 $10'이 4배 차이로 같이 찍히던 문제. */
+  /* 카드 설명문(cap)의 '일급 N G' 를 실제 카드 급여(crewCardPay)와 같은 값으로 맞춘다.
+     · P1-4 (2026-11-29) — 같은 카드에 '일급 40 G'과 '급여/일 10 G'이 4배 차이로 같이 찍히던 문제. */
   /* Research support earns an in-game contribution, never a trade or research-board fill. */
   function crewIsResearchSupport(k) {
     var base = crewBaseKey(k);
@@ -521,14 +521,14 @@
   }
   function crewCapDesc(c) {
     if (!c) return '';
-    var pay = hqUSD(crewCardPay(c));
+    var pay = hqGold(crewCardPay(c));
     if (crewIsResearchSupport(c.k)) return '리서치 지원 · 소속팀 평균, 미배정 시 회사 평균 · 일급 ' + pay;
     /* 8차 — 운용 단위(alloc)도 실제 값으로 다시 쓴다(카드 설명문 하드코딩 방지) */
     var g = Math.max(1, hqNum(c.grade) || 1);
-    var alloc = hqUSD((hqNum(c.alloc) || 0) * (1 + 0.1 * (g - 1)));
+    var alloc = hqGold((hqNum(c.alloc) || 0) * (1 + 0.1 * (g - 1)));
     return String(c.cap || '')
-      .replace(/일급 \$[\d,]+/g, function () { return '일급 ' + pay; })
-      .replace(/운용 \$[\d,]+/g, function () { return '운용 ' + alloc; });
+      .replace(/일급 [\d,]+ G/g, function () { return '일급 ' + pay; })
+      .replace(/운용 [\d,]+ G/g, function () { return '운용 ' + alloc; });
   }
   /* 카드에 보여 줄 일급 — 레벨이 오르면 실제 personSal 과 같은 식으로 오른다 */
   function crewCardPay(c) {
@@ -863,7 +863,7 @@
     var cap = document.getElementById('czCap'); if (cap) cap.textContent = crewCapDesc(c);
     var info = document.getElementById('czInfo');
     if (info) {
-      info.innerHTML = '고용 <b>' + hqUSD(c.price) + '</b> · 급여/일 <b>' + hqUSD(crewCardPay(c)) + '/일</b> · ' + crewCommText(c)
+      info.innerHTML = '고용 <b>' + hqGold(c.price) + '</b> · 급여/일 <b>' + hqGold(crewCardPay(c)) + '/일</b> · ' + crewCommText(c)
         + ((typeof crewHave === 'function' && crewHave(c.k)) ? ' · 현재 <b>' + crewHave(c.k) + '명</b>' : '')
         + ((typeof crewRoom === 'function') ? ' · 정원 ' + crewRoom() + '명' : '')
         + (c.skill ? '<br>🎯 ' + c.skill : '');
@@ -915,7 +915,7 @@
     var canBuy = hqCan('crew');
     var b1 = q1 > 0 && canBuy && (free || c.price * q1 <= bal + 1e-9);
     var b10 = q10 > 0 && canBuy && (free || c.price * q10 <= bal + 1e-9);
-    var cTag = free ? '무료' : hqUSD(c.price);
+    var cTag = free ? '무료' : hqGold(c.price);
     var lv = hqNum(c.grade) || 1;
     return '<div class="crew-c' + (c.grade ? ' hl' : '') + (owner ? '' : ' locked') + '"><span class="crew-em" title="' + c.nm + '">'
       + (crewFaceOf(c.k) ? '<img class="crew-ph" alt="' + c.nm + ' 초상화 확대" title="눌러서 크게 보기" data-crew-zoom="' + c.k + '" src="' + crewFaceOf(c.k) + '">' : c.em) + '</span>'
@@ -924,8 +924,8 @@
       + '<em>' + crewCapDesc(c) + '</em>'
       + '<i class="crew-skill">🎯 ' + c.skill + '</i>'
       + (c.grade ? '<i class="crew-live">레벨 보너스 +' + Math.round((LV_BONUS.ai[lv - 1] || 0) * 100) + '%</i>' : '')
-      + (c.strategy ? '<i class="crew-live">🧭 실체결 정산 · 관망일 $0</i>' : '')
-      + '<i class="crew-price">고용가 <b>' + hqUSD(c.price) + '</b> · 급여/일 <b>' + hqUSD(crewCardPay(c)) + '</b> · ' + crewCommText(c) + '</i>'
+      + (c.strategy ? '<i class="crew-live">🧭 실체결 정산 · 관망일 0 G</i>' : '')
+      + '<i class="crew-price">고용가 <b>' + hqGold(c.price) + '</b> · 급여/일 <b>' + hqGold(crewCardPay(c)) + '</b> · ' + crewCommText(c) + '</i>'
       + '</span>'
       + '<span class="crew-have">' + have + '명</span>'
       + (owner
@@ -953,8 +953,8 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-crew-cap]'), function (el) { el.textContent = crewCapText(); });
     var basePrices = CREW.filter(function (c) { return !c.grade; }).map(function (c) { return c.price; });
     html += '<div class="crew-sum">👥 내 팀원 ' + n + '명 · 정원 ' + (crewCap() === Infinity ? '∞' : crewCap() + '명')
-      + ' · 1명당 ' + hqUSD(Math.min.apply(null, basePrices))
-      + '~' + hqUSD(Math.max.apply(null, basePrices))
+      + ' · 1명당 ' + hqGold(Math.min.apply(null, basePrices))
+      + '~' + hqGold(Math.max.apply(null, basePrices))
       + ' · 전문가 15종 + 전략 6종 + 고레벨 15종</div>';
     /* ② 🧭 전략 체결 팀원 6인(레벨1) — 회장님 지시로 **정식 고용**. 하루 손익 = 실제 체결 실현손익. */
     var strat = CREW.filter(function (c) { return c.strategy && !c.grade; }).map(function (c) {
@@ -962,7 +962,7 @@
     }).join('');
     if (strat) {
       html += '<div class="crew-hl-h"><b>🧭 전략 체결 팀원 6인</b>'
-        + '<em>닷 검증 룰 · 일봉 종가 판단 → 다음 시가 체결 · 그 거래일 실제 체결 손익만 정산(관망일 $0)</em></div>' + strat;
+        + '<em>닷 검증 룰 · 일봉 종가 판단 → 다음 시가 체결 · 그 거래일 실제 체결 손익만 정산(관망일 0 G)</em></div>' + strat;
     }
     Array.prototype.forEach.call(document.querySelectorAll('[data-crew-list]'), function (el) { el.innerHTML = html; });
     /* ③ ⭐ 고레벨 즉시전력 15종(기존 9 + 전략 6) — 같은 카드 모양, 등급(Lv.3·5·7)이 박혀 있다 */
@@ -975,7 +975,7 @@
     /* hq-ai 컨텍스트 — 내가 채용한 팀원과 전공 기법 */
     var mine = CREW.filter(function (c) { return crewHave(c.k) > 0; }).map(function (c) {
       return c.em + ' ' + c.nm + ' ' + crewHave(c.k) + '명(' + c.skill + ') 직급 ' + crewRank(c.k)
-        + ' 일급 ' + hqUSD(crewSalary(c.k)) + (booksOf(c.k).length ? ' 교본 ' + bookOfName(c.k) : '');
+        + ' 일급 ' + hqGold(crewSalary(c.k)) + (booksOf(c.k).length ? ' 교본 ' + bookOfName(c.k) : '');
     });
     window.CKQ_CREW = {
       count: n,
@@ -1013,7 +1013,7 @@
         + '<span class="crew-em">'
         + (crewFaceOf(pid) ? '<img class="crew-ph" alt="' + esc(personName(p)) + ' 초상화 확대" title="눌러서 크게 보기" data-crew-zoom="' + pid + '" src="' + crewFaceOf(pid) + '">' : c.em) + '</span>'
         + '<span class="om-nm">👤 ' + esc(personName(p)) + ' <b class="om-xn">' + c.nm + '</b>'
-        + '<i>Lv.' + personLv(p) + ' · ' + esc(personRank(p)) + ' · 급여/일 ' + hqUSD(personSal(p)) + ' · ' + loy + '% '
+        + '<i>Lv.' + personLv(p) + ' · ' + esc(personRank(p)) + ' · 급여/일 ' + hqGold(personSal(p)) + ' · ' + loy + '% '
         + (loy < 40 ? '📄 이적 희망' : loyalWord(loy)) + ' · 누적 ' + hqSigned(hqNum(p.pnl)) + '</i>'
         + '<i class="om-tend">' + (crewIsResearchSupport(p.role)
           ? '리서치 지원 · ' + (deptOfPerson(p) ? '소속팀' : '회사') + ' 평균 손익 · 게임머니 전용'
@@ -1046,7 +1046,7 @@
         + '<div class="om-pay-row">'
         + '<input type="number" min="10" step="10" inputmode="numeric" placeholder="금액 (예: 300)" data-pay-in="' + pid + '" aria-label="' + esc(personName(p)) + ' 성과금">'
         + [100, 300, 500, 1000].map(function (v) {
-            return '<button type="button" class="pay-q" data-pay-quick="' + v + '" data-pay-k="' + pid + '">$' + v.toLocaleString('en-US') + '</button>';
+            return '<button type="button" class="pay-q" data-pay-quick="' + v + '" data-pay-k="' + pid + '">' + v.toLocaleString('en-US') + ' G</button>';
           }).join('')
         + '<button type="button" class="om-pay-go" data-pay-go="' + pid + '">💰 지급</button>'
         + '</div><span class="om-pay-h2" data-pay-hint="' + pid + '">' + payHint(pid, 0) + '</span></div>'
@@ -1063,13 +1063,13 @@
       + '<input type="number" min="10" step="10" inputmode="numeric" placeholder="1인당 금액 (예: 300)" id="bulkPayIn" value="'
         + (hqNum(SHOP.bulkPay) > 0 ? Math.round(hqNum(SHOP.bulkPay)) : '') + '" aria-label="일괄 지급 1인당 금액">'
       + [100, 300, 500, 1000].map(function (v) {
-          return '<button type="button" class="pay-q" data-bulk-quick="' + v + '">$' + v.toLocaleString('en-US') + '</button>';
+          return '<button type="button" class="pay-q" data-bulk-quick="' + v + '">' + v.toLocaleString('en-US') + ' G</button>';
         }).join('')
       + '<button type="button" class="om-bulk-go" data-bulk-go="1">💰 전원 지급</button>'
       + '</div><span class="om-bulk-sum" data-bulk-sum>' + bulkSum(hqNum(SHOP.bulkPay)) + '</span></div>';
     rows = deptPanelHTML() + bulk + '<div class="om-sum">👥 팀원 ' + crewHave_total() + '명 / 정원 ' + (crewCap() === Infinity ? '무제한' : crewCap() + '명')
       + ' · 하루 운용 손익 ' + hqSigned(crewDaily())
-      + ' · 하루 급여 ' + hqUSD(crewPayToday())
+      + ' · 하루 급여 ' + hqGold(crewPayToday())
       + (crewPayToday() < crewSalaryAll() - 0.5 ? ' <em class="om-cut">(방어·손실일 감면)</em>' : '')
       + ' · 순 ' + hqSigned(crewDaily() - crewPayToday()) + '</div>' + furnRow + rows;
     Array.prototype.forEach.call(document.querySelectorAll('[data-crew-mgmt]'), function (el) { el.innerHTML = rows; });
@@ -1230,10 +1230,10 @@
     var p = resolvePerson(k), a = Math.round(hqNum(amount)), g = bonusLoyalty(a);
     var cost = adminMode() ? 0 : a;
     var now = p ? Math.round(personLoyal(p)) : 0;
-    return '필요 <b>' + hqUSD(cost) + '</b>'
+    return '필요 <b>' + hqGold(cost) + '</b>'
       + (p ? ' · ' + esc(personName(p)) : '')
       + (a > 0 ? ' · 충성도 <b>+' + g + '%</b> → ' + Math.min(100, now + g) + '%' : '')
-      + ' · 보유 <b>' + hqUSD(shopBalance()) + '</b>'
+      + ' · 보유 <b>' + hqGold(shopBalance()) + '</b>'
       + (cost > shopBalance() + 1e-9 ? ' · <b class="dn">잔액 부족</b>' : '');
   }
   function bulkSum(amount) {
@@ -1242,9 +1242,9 @@
     var cost = adminMode() ? 0 : a * heads;
     var g = bonusLoyalty(a);
     if (!heads) return '지급할 AI 팀원이 없습니다';
-    return '총 필요 <b>' + hqUSD(cost) + '</b> (' + heads + '명 × ' + hqUSD(a) + ')'
+    return '총 필요 <b>' + hqGold(cost) + '</b> (' + heads + '명 × ' + hqGold(a) + ')'
       + (heads ? ' · 전원 충성도 <b>+' + g + '%</b>' : '')
-      + ' · 보유 <b>' + hqUSD(shopBalance()) + '</b>'
+      + ' · 보유 <b>' + hqGold(shopBalance()) + '</b>'
       + (cost > shopBalance() + 1e-9 ? ' · <b class="dn">잔액 부족</b>' : '');
   }
   function payCrew(k, amount) {
@@ -1254,7 +1254,7 @@
     if (!(a > 0)) { hqToast('💰 성과금 금액을 입력해 주세요', 'warn'); return 0; }
     var cost = adminMode() ? 0 : a;
     if (cost > shopBalance() + 1e-9) {
-      hqToast('💰 잔액이 부족합니다 — 필요 ' + hqUSD(cost) + ' · 보유 ' + hqUSD(shopBalance()), 'warn');
+      hqToast('💰 잔액이 부족합니다 — 필요 ' + hqGold(cost) + ' · 보유 ' + hqGold(shopBalance()), 'warn');
       return 0;
     }
     SHOP.spent = Math.round((hqNum(SHOP.spent) + cost) * 100) / 100;
@@ -1262,7 +1262,7 @@
     setPersonLoyal(p, gain);
     SHOP.at = new Date().toISOString();
     afterBookChange(p.id);
-    hqToast('💰 ' + personName(p) + '에게 성과금 ' + hqUSD(a) + ' — 충성도 +' + gain + '% → ' + Math.round(personLoyal(p)) + '%', 'ok');
+    hqToast('💰 ' + personName(p) + '에게 성과금 ' + hqGold(a) + ' — 충성도 +' + gain + '% → ' + Math.round(personLoyal(p)) + '%', 'ok');
     return cost;
   }
   function payCrewAll(amount) {
@@ -1273,7 +1273,7 @@
     var heads = ppl.length;
     var cost = adminMode() ? 0 : a * heads;
     if (cost > shopBalance() + 1e-9) {
-      hqToast('💰 잔액이 부족합니다 — 필요 ' + hqUSD(cost) + ' (' + heads + '명 × ' + hqUSD(a) + ') · 보유 ' + hqUSD(shopBalance()), 'warn');
+      hqToast('💰 잔액이 부족합니다 — 필요 ' + hqGold(cost) + ' (' + heads + '명 × ' + hqGold(a) + ') · 보유 ' + hqGold(shopBalance()), 'warn');
       return 0;
     }
     SHOP.spent = Math.round((hqNum(SHOP.spent) + cost) * 100) / 100;
@@ -1282,7 +1282,7 @@
     ppl.forEach(function (p) { setPersonLoyal(p, gain); });
     SHOP.at = new Date().toISOString();
     afterBookChange('');
-    hqToast('💰 전 직원 성과금 — ' + heads + '명에게 1인 ' + hqUSD(a) + ' · 총 ' + hqUSD(cost) + ' · 전원 충성도 +' + gain + '%', 'ok');
+    hqToast('💰 전 직원 성과금 — ' + heads + '명에게 1인 ' + hqGold(a) + ' · 총 ' + hqGold(cost) + ' · 전원 충성도 +' + gain + '%', 'ok');
     return cost;
   }
   /* ── ☕ 무료 격려 — 팀원당 하루 1회 · 충성도 +5% (돈 들지 않음, 2026-11-29 회장님 지시) ── */
@@ -1368,12 +1368,12 @@
       + '</div></div>'
       + rankTableHTML('rs-rank')
       + '<div class="rs-grid">'
-      + '<div class="rs-k"><span>💰 몸값</span><b>' + hqUSD(val) + '</b></div>'
-      + '<div class="rs-k"><span>📅 급여/일</span><b>' + hqUSD(sal) + '/일</b></div>'
+      + '<div class="rs-k"><span>💰 몸값</span><b>' + hqGold(val) + '</b></div>'
+      + '<div class="rs-k"><span>📅 급여/일</span><b>' + hqGold(sal) + '/일</b></div>'
       + '<div class="rs-k"><span>📈 누적 수익</span><b class="' + cls + '">' + hqSigned(pnl) + '</b></div>'
       + '<div class="rs-k"><span>❤️ 충성심</span><b>' + loy + '% · ' + loyalWord(loy) + '</b></div>'
       + '<div class="rs-k"><span>🌤️ 오늘 예상 손익</span><b class="' + (day >= 0 ? 'up' : 'dn') + '">' + hqSigned(day) + '</b></div>'
-      + '<div class="rs-k"><span>⚡ 오늘 실제 일급</span><b>' + hqUSD(payToday) + ' <em>(' + (crewPayMul(day, def) < 1 ? '감면 · ' + crewRegime() : '정상') + ')</em></b></div>'
+      + '<div class="rs-k"><span>⚡ 오늘 실제 일급</span><b>' + hqGold(payToday) + ' <em>(' + (crewPayMul(day, def) < 1 ? '감면 · ' + crewRegime() : '정상') + ')</em></b></div>'
       + '</div>'
       + '<div class="rs-sec"><div class="rs-sec-h">🎯 투자 성향 <em>직종·성격에 맞춘 운용 스타일</em></div>'
       + '<div class="rs-ret">' + crewTendText(k) + ' · <b>📈 ' + personRetText(rsP) + '</b></div></div>'
@@ -1464,10 +1464,10 @@
       if (avail <= 0) { hqToast('🔒 AI 팀원 고용 정원이 가득 찼습니다', 'warn'); return; }
       var q0 = Math.max(1, Math.min(Math.floor(Number(qty) || 1), avail)), cost0 = adminMode() ? 0 : c.price * q0, bal0 = shopBalance();
       ckConfirm('👥 <b>' + esc(c.nm) + '</b> ' + q0 + '명을 채용하시겠습니까?<br>'
-        + (q0 > 1 ? '총 <b>' + hqUSD(cost0) + '</b> (' + hqUSD(c.price) + ' × ' + q0 + ') · ' : '총 <b>' + hqUSD(cost0) + '</b> · ')
-        + '채용 후 잔액 <b>' + hqUSD(Math.max(0, bal0 - cost0)) + '</b><br>급여/일 <b>'
-        + hqUSD(crewCardPay(c) * q0) + '</b> · ' + crewCommText(c)
-        + (c.strategy ? '<br>🧭 정산 — 그 거래일(일봉 종가 판단 → 다음 시가) <b>실제 체결 손익</b>만 · 관망일 <b>$0</b>' : ''),
+        + (q0 > 1 ? '총 <b>' + hqGold(cost0) + '</b> (' + hqGold(c.price) + ' × ' + q0 + ') · ' : '총 <b>' + hqGold(cost0) + '</b> · ')
+        + '채용 후 잔액 <b>' + hqGold(Math.max(0, bal0 - cost0)) + '</b><br>급여/일 <b>'
+        + hqGold(crewCardPay(c) * q0) + '</b> · ' + crewCommText(c)
+        + (c.strategy ? '<br>🧭 정산 — 그 거래일(일봉 종가 판단 → 다음 시가) <b>실제 체결 손익</b>만 · 관망일 <b>0 G</b>' : ''),
         function () { crewBuy(k, q0, true); }, { ok: '채용' });
       return;
     }
@@ -1484,7 +1484,7 @@
     qty = Math.max(1, Math.min(Math.floor(Number(qty) || 1), room));
     var cost = adminMode() ? 0 : c.price * qty, bal = shopBalance();
     if (cost > bal + 1e-9) {
-      hqToast('잔액이 부족합니다 — ' + c.nm + ' ' + qty + '명 ' + hqUSD(cost) + ' · 보유 ' + hqUSD(bal), 'warn');
+      hqToast('잔액이 부족합니다 — ' + c.nm + ' ' + qty + '명 ' + hqGold(cost) + ' · 보유 ' + hqGold(bal), 'warn');
       return;
     }
     SHOP.spent = Math.round((hqNum(SHOP.spent) + cost) * 100) / 100;
@@ -1495,8 +1495,8 @@
     SHOP.at = new Date().toISOString();
     shopSave(); paintShop(); lbPush(true);
     hqToast('👥 ' + (got.length === 1 ? '👤 ' + got[0] + ' · ' + c.nm + ' 채용'
-        : got.join(' · ') + ' · ' + c.nm + ' ' + qty + '명 채용') + ' — ' + hqUSD(cost) + ' 차감 · '
-        + (c.strategy ? '🧭 실체결 정산(그 거래일 체결 손익 · 관망일 $0)' : ('오늘 손익 ' + hqSigned(crewOneDay(c) * qty)))
+        : got.join(' · ') + ' · ' + c.nm + ' ' + qty + '명 채용') + ' — ' + hqGold(cost) + ' 차감 · '
+        + (c.strategy ? '🧭 실체결 정산(그 거래일 체결 손익 · 관망일 0 G)' : ('오늘 손익 ' + hqSigned(crewOneDay(c) * qty)))
         + ' · 보유 ' + crewHave(k) + '명 · 정원 ' + (crewCap() === Infinity ? '무제한' : crewCap() + '명'), 'ok');
   }
   /* 🛡️ P1 (2026-11-29) — 급여 감면 배율.
@@ -1612,10 +1612,10 @@
     try { staffLoyalTick(); } catch (e) {}        /* ❤️ 12차 — 비서·고문 하루 충성심 정산 */
     setTimeout(function () {
       try { paintShop(); lbPush(true); } catch (e) {}
-      var cutTxt = (base - pay) > 0.5 ? ' · 급여 감면 −' + hqUSD(base - pay) : '';
+      var cutTxt = (base - pay) > 0.5 ? ' · 급여 감면 −' + hqGold(base - pay) : '';
       hqToast(gain >= 0
-        ? '💼 내 팀원들이 오늘 리서치 수익 ' + hqSigned(gain) + '을 벌어왔습니다! (운용 ' + hqSigned(gross) + ' − 급여 ' + hqUSD(pay) + cutTxt + ')'
-        : '💼 오늘 장이 밀려 팀원 손익 ' + hqSigned(gain) + ' — 내일 만회하겠습니다 (운용 ' + hqSigned(gross) + ' − 급여 ' + hqUSD(pay) + cutTxt + ')',
+        ? '💼 내 팀원들이 오늘 리서치 수익 ' + hqSigned(gain) + '을 벌어왔습니다! (운용 ' + hqSigned(gross) + ' − 급여 ' + hqGold(pay) + cutTxt + ')'
+        : '💼 오늘 장이 밀려 팀원 손익 ' + hqSigned(gain) + ' — 내일 만회하겠습니다 (운용 ' + hqSigned(gross) + ' − 급여 ' + hqGold(pay) + cutTxt + ')',
         gain >= 0 ? 'ok' : 'warn');
     }, 3200);
     return gain;
@@ -1657,14 +1657,14 @@
       + '<div class="mr-grid">'
       + '<div class="mr-c"><span>' + (SHOP.company ? '🏢 내 회사 수익' : '💼 내 직급 일급') + '</span>'
       + '<b class="' + (pay >= 0 ? 'up' : 'down') + '">' + hqSigned(pay) + '</b>'
-      + '<i>' + esc(tier) + (SHOP.company ? ' · 🏢 ' + esc(SHOP.company) : ' · ' + hqUSD(myDailyPay()) + '/일') + '</i></div>'
+      + '<i>' + esc(tier) + (SHOP.company ? ' · 🏢 ' + esc(SHOP.company) : ' · ' + hqGold(myDailyPay()) + '/일') + '</i></div>'
       + '<div class="mr-c"><span>👥 AI 팀원 손익</span>'
       + '<b class="' + (gain >= 0 ? 'up' : 'down') + '">' + hqSigned(gain) + '</b>'
-      + '<i>운용 ' + hqSigned(hqNum(rep.gross)) + ' − 급여 ' + hqUSD(hqNum(rep.crewPay)) + '</i></div>'
-      + '<div class="mr-c"><span>🪙 지갑 잔액</span><b>' + hqUSD(shopBalance()) + '</b>'
+      + '<i>운용 ' + hqSigned(hqNum(rep.gross)) + ' − 급여 ' + hqGold(hqNum(rep.crewPay)) + '</i></div>'
+      + '<div class="mr-c"><span>🪙 지갑 잔액</span><b>' + hqGold(shopBalance()) + '</b>'
       + '<i>총수익 ' + hqSigned(shopPnl()) + '</i></div>'
       + '<div class="mr-c"><span>🎖️ 내 직급</span><b>' + esc(tier) + '</b>'
-      + '<i>' + (SHOP.company ? '대표 · 팀원 ' + crewCount() + '명' : '일급 ' + hqUSD(myDailyPay()) + '/일 · 창업하면 대표') + '</i></div>'
+      + '<i>' + (SHOP.company ? '대표 · 팀원 ' + crewCount() + '명' : '일급 ' + hqGold(myDailyPay()) + '/일 · 창업하면 대표') + '</i></div>'
       + '</div>'
       + bankMorningHTML(rep)
       + '<p class="mr-foot">' + (SHOP.company
@@ -1712,64 +1712,64 @@
   };
   CREW = [
     { k: 'analyst', strategy: true, em: '📊', nm: '추세 애널리스트', price: 1100, alloc: 40000, beta: 1.0, pay: 32,
-      cap: '운용 $1,000 · 안정 추세형 · 일급 $40',
+      cap: '운용 1,000 G · 안정 추세형 · 일급 40 G',
       skill: '20일선·60일선 위 진입 · 20일선 아래 청산 · 다음 일봉 시가 체결',
       say: '리서치 노트 정리해 뒀습니다 — 오늘은 거래량이 붙은 돌파 종목부터 보시죠.' },
     { k: 'value', em: '🔍', nm: '실적·밸류 리서처', price: 1400, alloc: 56000, beta: 0.6, pay: 40,
-      cap: '운용 $1,400 · 저변동 가치주 · 일급 $50',
+      cap: '운용 1,400 G · 저변동 가치주 · 일급 50 G',
       skill: '실적 서프라이즈 · PER/PBR 밸류 · 현금흐름',
       say: '실적이 좋은데 아직 싼 종목부터 추렸습니다 — 변동성이 낮아 마음이 편합니다.' },
     { k: 'candle', em: '🕯️', nm: '캔들 패턴 스캐너', price: 1550, alloc: 64000, beta: 1.3, pay: 44,
-      cap: '운용 $1,600 · 단기 패턴 · 일급 $55',
+      cap: '운용 1,600 G · 단기 패턴 · 일급 55 G',
       skill: '망치형 · 장악형 · 적삼병 · 갭 패턴',
       say: '오늘 캔들 세 개가 장악형으로 잡혔습니다 — 다음 봉 시가가 관건입니다.' },
     { k: 'scout', em: '⚡', nm: '스윙 스카우터', price: 1950, alloc: 100000, beta: 1.8, pay: 56,
-      cap: '운용 $2,500 · 공격 스윙 · 일급 $70',
+      cap: '운용 2,500 G · 공격 스윙 · 일급 70 G',
       skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등',
       say: '스윙 후보 3종 스캔했습니다 — 20일선 위, 거래량 1.5배 조건으로 추렸어요.' },
     { k: 'elliott', em: '🌊', nm: '엘리어트 파동가', price: 2200, alloc: 88000, beta: 1.6, pay: 64,
-      cap: '운용 $2,200 · 3파 반등 포착 · 일급 $80',
+      cap: '운용 2,200 G · 3파 반등 포착 · 일급 80 G',
       skill: '엘리어트 1·3·5파 · ABC 조정 · 피보나치 되돌림',
       say: '지금 2파 조정 끝자리로 보입니다 — 3파 진입 자리를 노려볼 만합니다.' },
     { k: 'ichimoku', em: '☁️', nm: '일목균형표 마스터', price: 2300, alloc: 80000, beta: 1.2, pay: 68,
-      cap: '운용 $2,000 · 구름대 추세 · 일급 $85',
+      cap: '운용 2,000 G · 구름대 추세 · 일급 85 G',
       skill: '구름대 돌파 · 기준선/전환선 교차 · 삼역신호',
       say: '구름대 위로 올라선 종목만 골랐습니다 — 삼역신호가 뜬 자리입니다.' },
     { k: 'momentum', em: '📈', nm: '모멘텀 트레이더', price: 2500, alloc: 104000, beta: 2.0, pay: 72,
-      cap: '운용 $2,600 · 상승장 가속 · 일급 $90',
+      cap: '운용 2,600 G · 상승장 가속 · 일급 90 G',
       skill: '상대강도(RS) · 52주 신고가 · 거래량 폭발',
       say: '상승장에서는 강한 놈이 더 강합니다 — 상대강도 상위로만 갑니다.' },
     { k: 'vcp', em: '💎', nm: 'VCP·쌍바닥헌터', price: 2650, alloc: 96000, beta: 1.5, pay: 76,
-      cap: '운용 $2,400 · 수축 돌파 · 일급 $95',
+      cap: '운용 2,400 G · 수축 돌파 · 일급 95 G',
       skill: 'VCP 변동성 수축 · W쌍바둑 · 넥라인 돌파',
       say: '변동성이 조여든 자리 세 곳 — 거래량 붙어 넥라인 넘으면 바로 갑니다.' },
     { k: 'guard', em: '🛡️', nm: '리스크 가드', price: 2750, alloc: 160000, beta: 0.3, pay: 80,
-      cap: '운용 $4,000 · 현금4%+헷지 · 일급 $100',
+      cap: '운용 4,000 G · 현금4%+헷지 · 일급 100 G',
       skill: 'QQQ 100/200일선 · 패닉 70% 비중 · MDD 방어 · 헷지',
       say: '손절선과 비중 먼저 점검했습니다 — -10% 상한, 손절 후 10일 재진입 금지 유지 중입니다.' },
     { k: 'macro', em: '🌐', nm: '거시·공포탐욕 매니저', price: 3050, alloc: 120000, beta: 0.8, pay: 88,
-      cap: '운용 $3,000 · 심리 역발상 · 일급 $110',
+      cap: '운용 3,000 G · 심리 역발상 · 일급 110 G',
       skill: 'CNN 공포탐욕 · 금리/연준 · 달러·원자재',
       say: '공포탐욕 24.9, 극단적 공포 구간입니다 — 이 자리는 사는 자리로 봅니다.' },
     { k: 'factor', em: '🤖', nm: '퀀트 팩터 엔지니어', price: 3300, alloc: 128000, beta: 1.1, pay: 96,
-      cap: '운용 $3,200 · 팀 시너지 · 일급 $120',
+      cap: '운용 3,200 G · 팀 시너지 · 일급 120 G',
       skill: '모멘텀·밸류·퀄리티 팩터 · 워크포워드 검증',
       say: '팩터 조합을 다시 돌렸습니다 — 팀 전체 운용 효율이 올라갑니다.' },
     { k: 'pm', em: '👑', nm: '수석 AI 포트폴리오 매니저', price: 4400, alloc: 200000, beta: 1.4, pay: 128,
-      cap: '운용 $5,000 · 전체 총괄 · 일급 $160',
+      cap: '운용 5,000 G · 전체 총괄 · 일급 160 G',
       skill: '자산배분 · 리밸런싱 · 팀 총괄 리스크',
       say: '팀 전체 포지션을 정리했습니다 — 오늘은 현금 비중을 조금 늘려 두겠습니다.' },
     /* ── 🌱 신입 3종 — 저렴한 입문용(작은 운용 자금 · 낮은 일급) ── */
     { k: 'intern1', em: '🌱', nm: '리서치 인턴', price: 450, alloc: 20000, beta: 0.7, pay: 12,
-      cap: '운용 $500 · 리서치 보조 · 일급 $15',
+      cap: '운용 500 G · 리서치 보조 · 일급 15 G',
       skill: '뉴스·공시 요약 · 종목 기초 리서치 · 체크리스트',
       say: '회장님, 오늘 뉴스·공시 요약 정리해 왔습니다 — 확인해 보시겠어요?' },
     { k: 'intern2', em: '🐣', nm: '차트 루키', price: 660, alloc: 28000, beta: 0.9, pay: 20,
-      cap: '운용 $700 · 차트 연습 · 일급 $25',
+      cap: '운용 700 G · 차트 연습 · 일급 25 G',
       skill: '이평선·거래량 기초 · 지지/저항 표시 · 패턴 스캔',
       say: '차트 루키입니다! 20일선 위에 있는 종목 표시해 봤어요.' },
     { k: 'intern3', em: '📋', nm: '공시·뉴스 막내', price: 830, alloc: 36000, beta: 0.5, pay: 24,
-      cap: '운용 $900 · 공시 모니터 · 일급 $30',
+      cap: '운용 900 G · 공시 모니터 · 일급 30 G',
       skill: 'DART 공시·실적 일정 · 뉴스 모니터 · 이벤트 캘린더',
       say: '공시·뉴스 막내입니다 — 이번 주 실적 발표 일정 정리했습니다.' },
     /* ── ⭐ 고레벨 즉시전력 9종 (2026-11-29 3차 ⑤) — 상점에서 바로 데려오는 경력·시니어·마스터
@@ -1777,31 +1777,31 @@
        · base = 원 직종 — 사진·성향·기법은 원 직종을 그대로 쓰고, 고용가만 등급에 맞춰 올린다.
        · 성과 보수는 Lv.3 15% · Lv.5 18% · Lv.7 20% (신입·일반 Lv.1 은 0%). */
     { k: 'hl_analyst3', strategy: true, base: 'analyst', grade: 3, em: '📊', nm: '추세 애널리스트 · 경력', price: 2100, alloc: 40000, beta: 1.0, pay: 32,
-      cap: 'Lv.3 경력 영입 · 운용 $1,200 · 일급 $12', skill: '20일선·60일선 위 진입 · 20일선 아래 청산 · 다음 일봉 시가 체결',
+      cap: 'Lv.3 경력 영입 · 운용 1,200 G · 일급 12 G', skill: '20일선·60일선 위 진입 · 20일선 아래 청산 · 다음 일봉 시가 체결',
       say: '3년 차 추세 애널리스트입니다 — 입사 첫날부터 전력에 넣으셔도 됩니다.' },
     { k: 'hl_analyst5', strategy: true, base: 'analyst', grade: 5, em: '📊', nm: '추세 애널리스트 · 시니어', price: 3500, alloc: 40000, beta: 1.0, pay: 32,
-      cap: 'Lv.5 시니어 영입 · 운용 $1,400 · 일급 $14', skill: '20일선·60일선 위 진입 · 20일선 아래 청산 · 다음 일봉 시가 체결',
+      cap: 'Lv.5 시니어 영입 · 운용 1,400 G · 일급 14 G', skill: '20일선·60일선 위 진입 · 20일선 아래 청산 · 다음 일봉 시가 체결',
       say: '시니어 추세 애널리스트입니다 — 팀장급으로 바로 일하겠습니다.' },
     { k: 'hl_analyst7', strategy: true, base: 'analyst', grade: 7, em: '📊', nm: '추세 애널리스트 · 마스터', price: 5500, alloc: 40000, beta: 1.0, pay: 32,
-      cap: 'Lv.7 마스터 영입 · 운용 $1,600 · 일급 $16', skill: '20일선·60일선 위 진입 · 20일선 아래 청산 · 다음 일봉 시가 체결',
+      cap: 'Lv.7 마스터 영입 · 운용 1,600 G · 일급 16 G', skill: '20일선·60일선 위 진입 · 20일선 아래 청산 · 다음 일봉 시가 체결',
       say: '마스터 추세 애널리스트입니다 — 부서장으로서 부서를 이끌겠습니다.' },
     { k: 'hl_scout3', base: 'scout', grade: 3, em: '⚡', nm: '스윙 스카우터 · 경력', price: 3650, alloc: 100000, beta: 1.8, pay: 56,
-      cap: 'Lv.3 경력 영입 · 운용 $3,000 · 일급 $21', skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등 · 3년 차',
+      cap: 'Lv.3 경력 영입 · 운용 3,000 G · 일급 21 G', skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등 · 3년 차',
       say: '스윙 3년 차입니다 — 오늘부터 후보를 올리겠습니다.' },
     { k: 'hl_scout5', base: 'scout', grade: 5, em: '⚡', nm: '스윙 스카우터 · 시니어', price: 6200, alloc: 100000, beta: 1.8, pay: 56,
-      cap: 'Lv.5 시니어 영입 · 운용 $3,500 · 일급 $24', skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등 · 스윙 팀 리드',
+      cap: 'Lv.5 시니어 영입 · 운용 3,500 G · 일급 24 G', skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등 · 스윙 팀 리드',
       say: '시니어 스윙 스카우터입니다 — 단기 반등 자리를 넓게 보겠습니다.' },
     { k: 'hl_scout7', base: 'scout', grade: 7, em: '⚡', nm: '스윙 스카우터 · 마스터', price: 9600, alloc: 100000, beta: 1.8, pay: 56,
-      cap: 'Lv.7 마스터 영입 · 운용 $4,000 · 일급 $28', skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등 · 부서장급 스윙',
+      cap: 'Lv.7 마스터 영입 · 운용 4,000 G · 일급 28 G', skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등 · 부서장급 스윙',
       say: '스윙 마스터입니다 — 부서장으로 손실 관리까지 맡겠습니다.' },
     { k: 'hl_guard3', base: 'guard', grade: 3, em: '🛡️', nm: '리스크 가드 · 경력', price: 5200, alloc: 160000, beta: 0.3, pay: 80,
-      cap: 'Lv.3 경력 영입 · 운용 $4,800 · 일급 $30', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 3년 차',
+      cap: 'Lv.3 경력 영입 · 운용 4,800 G · 일급 30 G', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 3년 차',
       say: '리스크 3년 차입니다 — 손절선부터 다시 세우겠습니다.' },
     { k: 'hl_guard5', base: 'guard', grade: 5, em: '🛡️', nm: '리스크 가드 · 시니어', price: 8800, alloc: 160000, beta: 0.3, pay: 80,
-      cap: 'Lv.5 시니어 영입 · 운용 $5,600 · 일급 $35', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 팀 리스크 총괄',
+      cap: 'Lv.5 시니어 영입 · 운용 5,600 G · 일급 35 G', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 팀 리스크 총괄',
       say: '시니어 리스크 가드입니다 — 팀 전체 위험 한도를 관리하겠습니다.' },
     { k: 'hl_guard7', base: 'guard', grade: 7, em: '🛡️', nm: '리스크 가드 · 마스터', price: 13800, alloc: 160000, beta: 0.3, pay: 80,
-      cap: 'Lv.7 마스터 영입 · 운용 $6,400 · 일급 $40', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 부서장급 리스크',
+      cap: 'Lv.7 마스터 영입 · 운용 6,400 G · 일급 40 G', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 부서장급 리스크',
       say: '리스크 마스터입니다 — 부서장으로 회사의 마지막 방어선을 맡겠습니다.' }
   ];
   /* 🧭 전략 체결 팀원 12장(단기 4 · 전설 2 → 레벨1 6 + 고레벨 6) — 식별자·전략 잠금·규칙 버전의 **단일 정의**는
