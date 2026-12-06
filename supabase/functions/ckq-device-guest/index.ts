@@ -24,13 +24,13 @@ export async function handleGuestWallet(req:Request,d:Deps){
     const bytes=new TextEncoder().encode(data.device_key);
     const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
     const h=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
-    const r=await d.fetcher(new URL('/rest/v1/rpc/ckq_device_guest_wallet',d.url),{
+    const r=await d.fetcher(new URL('/rest/v1/rpc/ckq_device_guest_balances',d.url),{
       method:'POST',signal:AbortSignal.timeout(6000),headers:{'Content-Type':'application/json',apikey:d.key,Authorization:'Bearer '+d.key},
       body:JSON.stringify({p_device_hash:h,p_create_name:data.action==='create'?data.nickname.trim():null})});
     if(!r.ok)return reply(503,{status:'unavailable'});
     const x=await r.json();
     if(x?.status==='linked'&&typeof x.character_id==='string'&&typeof x.display_name==='string'&&Number.isSafeInteger(x.game_cents)){
-      return reply(200,{status:x.status,character_id:x.character_id,display_name:x.display_name,game_cents:x.game_cents});
+      return reply(200,{status:x.status,character_id:x.character_id,display_name:x.display_name,game_cents:x.game_cents,investment_cash_cents:Number.isSafeInteger(x.investment_cash_cents)&&x.investment_cash_cents>=0?x.investment_cash_cents:null});
     }
     if(x?.status==='try_again')return reply(429,{status:'try_again'});
     return reply(200,{status:['name_unavailable','invalid_name','device_already_bound','unavailable'].includes(x?.status)?x.status:'unavailable'});

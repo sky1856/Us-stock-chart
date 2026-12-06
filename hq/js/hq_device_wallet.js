@@ -55,7 +55,11 @@
     try{
       if(!info||!localStorage.getItem(BOUND)||(typeof curSlot==='function'&&curSlot()!=='main'))return;
       var answer=await request('wallet');if(!answer)return;
-      info.textContent='서버 게임머니 지갑 · $'+(answer.game_cents/100).toLocaleString('ko-KR',{maximumFractionDigits:2});
+      var amount=function(cents){return (cents/100).toLocaleString('ko-KR',{maximumFractionDigits:2});};
+      var investment=document.createElement('b'), game=document.createElement('b');
+      investment.textContent=Number.isSafeInteger(answer.investment_cash_cents)?'실전투자금 $'+amount(answer.investment_cash_cents):'실전투자금 미연결';
+      game.textContent='게임머니 '+amount(answer.game_cents)+' G';
+      info.replaceChildren(investment,document.createTextNode(' · '),game);
       info.hidden=false;
     }catch(_){ /* Never display stale or fabricated balances. */ }
   },{once:true});
