@@ -6233,6 +6233,18 @@
       '</div><div class="s">' + s + '</div></div>';
   }
 
+  // Only order inputs change; fractional lots from older records stay in holdings.
+  function wholeOrderQty(value) {
+    var n = Math.floor(Number(value));
+    return Number.isSafeInteger(n) && n >= 0 ? n : 0;
+  }
+
+  function wholeQtyInput(input) {
+    input.step = '1';
+    input.inputMode = 'numeric';
+    if (input.value !== '') input.value = String(wholeOrderQty(input.value));
+  }
+
   function ptEstimate() {
     var el = $('#ptEst');
     if (!el) return;
@@ -6263,7 +6275,7 @@
         '<div class="tk">' + r.t + '<i>' + qty2(r.sh) + '\uC8FC</i></div>' +
         '<div class="vv"><b>' + usd(r.val) + '</b><span>\uD3C9\uB2E8 ' + usd(r.cost) + ' \u00B7 \uD604\uC7AC ' + usd(r.px) + '</span></div>' +
         '<div class="rp ' + cls(r.pnl) + '">' + pct(r.ret, 2) + '<i>' + sgn(r.pnl) + '</i></div>' +
-        '<div class="ac"><button data-sell="' + r.t + '">\uC804\uB7C9\uB9E4\uB3C4</button><button data-chart="' + r.t + '">\uCC28\uD2B8</button></div>' +
+        '<div class="ac"><button data-sell="' + r.t + '"' + (wholeOrderQty(r.sh) < 1 ? ' disabled title="\uC815\uC218 \uB9E4\uB3C4 \uAC00\uB2A5 \uC218\uB7C9 \uC5C6\uC74C"' : '') + '>' + (Number.isInteger(r.sh) ? '\uC804\uB7C9\uB9E4\uB3C4' : '\uBAA8\uB4E0 \uC628\uC8FC \uB9E4\uB3C4') + '</button><button data-chart="' + r.t + '">\uCC28\uD2B8</button></div>' +
         '</div>';
     }).join('');
   }
@@ -6292,7 +6304,7 @@
     var a = A[t];
     if (!a) return ptMsg('\uC885\uBAA9 \uB370\uC774\uD130\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4', 'err');
     qty = Number(qty);
-    if (!(qty > 0)) return ptMsg('\uC218\uB7C9\uC744 \uC785\uB825\uD558\uC138\uC694', 'err');
+    if (!Number.isSafeInteger(qty) || qty < 1) return ptMsg('\uC218\uB7C9\uC740 1\uC8FC \uB2E8\uC704\uB85C \uC785\uB825\uD558\uC138\uC694.', 'err');
     var i = idxOf(a), px = a.close[i], d = a.dates[i];
     var amt = qty * px, fee = feeOn ? amt * 0.0003 : 0;
     var st = ptAsOf();
@@ -6374,16 +6386,17 @@
         var hh = st.rows.filter(function (r) { return r.t === state.cur; })[0];
         q = (hh ? hh.sh : 0) * pct0;
       }
-      $('#ptQty').value = String(Math.floor(q * 10000) / 10000);
+      $('#ptQty').value = String(wholeOrderQty(q));
       ptEstimate();
     };
-    $('#ptQty').oninput = ptEstimate;
+    wholeQtyInput($('#ptQty'));
+    $('#ptQty').oninput = function () { wholeQtyInput(this); ptEstimate(); };
     $('#ptFee').onchange = ptEstimate;
     $$('.pt-stepper button').forEach(function (b) {
       b.onclick = function () {
         var v = Number($('#ptQty').value) || 0;
         v = Math.max(0, v + Number(b.dataset.step));
-        $('#ptQty').value = String(round4(v));
+        $('#ptQty').value = String(wholeOrderQty(v));
         ptEstimate();
       };
     });
@@ -6423,7 +6436,7 @@
         var t = b.dataset.sell, h = ptAsOf().holdings[t];
         if (!h) return;
         if (state.cur !== t) select(t);
-        ptExecute(t, 'sell', h.sh, $('#ptFee').checked);
+        ptExecute(t, 'sell', wholeOrderQty(h.sh), $('#ptFee').checked);
       }
     };
   }
@@ -8846,7 +8859,7 @@
     var px = hqPrice(t);
     if (!(px > 0)) return hqMsg(t + ' 현재가가 없습니다', 'err');
     var qty = Number((($('#hqQty') || {}).value || ''));
-    if (!(qty > 0)) return hqMsg('수량을 입력해 주세요', 'err');
+    if (!Number.isSafeInteger(qty) || qty < 1) return hqMsg('수량은 1주 단위로 입력하세요.', 'err');
     var amt = hqR2(qty * px);
     var pos = hqInv.positions[t] || { q: 0, avg: 0 };
     var realized = 0;
@@ -9044,18 +9057,21 @@
       if (!px) return;
       var bk = hqBook(), pctv = Number(b.getAttribute('data-pct')) || 0;
       var q = hq.side === 'buy'
-        ? Math.floor((bk.cash * pctv) / px * 10000) / 10000
-        : Math.round((hqInv.positions[hqOrdSym()] || { q: 0 }).q * pctv * 10000) / 10000;
-      if (!(q > 0)) return hqMsg(hq.side === 'buy' ? '살 수 있는 현금이 부족합니다 (수량 0)' : '보유 수량이 없습니다', 'err');
+        ? wholeOrderQty(bk.cash * pctv / px)
+        : wholeOrderQty((hqInv.positions[hqOrdSym()] || { q: 0 }).q * pctv);
       var qi = $('#hqQty'); if (qi) qi.value = String(q);
       hqEst();
+      if (!(q > 0)) hqMsg(hq.side === 'buy' ? '1주를 살 수 있는 현금이 부족합니다.' : '매도할 수 있는 정수 수량이 없습니다.', 'err');
     };
     var sub = $('#hqSubmit');
     if (sub) sub.onclick = function () { hqTrade(hq.side); };
     var pull = $('#hqPull');
     if (pull) pull.onclick = hqRefresh;
     var qi2 = $('#hqQty');
-    if (qi2) qi2.oninput = hqEst;
+    if (qi2) {
+      wholeQtyInput(qi2);
+      qi2.oninput = function () { wholeQtyInput(this); hqEst(); };
+    }
     var os = $('#hqOrderSym');
     if (os) {
       os.oninput = function () { os.value = os.value.toUpperCase(); hqEst(); };
@@ -9066,7 +9082,7 @@
       var s = e.target.closest('button[data-hqsell]');
       if (s) { hq.side = 'sell'; var t = s.getAttribute('data-hqsell'); var p = hqInv.positions[t];
         var oi = $('#hqOrderSym'); if (oi) oi.value = t; var qv = $('#hqQty');
-        if (qv && p) qv.value = String(p.q); hqRender(); hqMsg(t + ' 전량매도를 준비했습니다 — [매도]를 누르면 체결됩니다', ''); return; }
+        if (qv && p) qv.value = String(wholeOrderQty(p.q)); hqRender(); hqMsg(t + ' 매도 수량을 확인해 주세요.', ''); return; }
       var c = e.target.closest('button[data-hqchart]');
       if (c) { select(c.getAttribute('data-hqchart')); }
     };
