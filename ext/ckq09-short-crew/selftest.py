@@ -8,7 +8,9 @@
   · 팀원당 전략 1개로 잠긴다 — 다른 전략 key 로 바꾸거나 대체 거래할 수 없다
   · 규칙 버전이 원본(`crew-short-daily-v1`)과 다르면 세션을 만들지 않는다
   · 체결은 판단 다음 날, 청산 보유는 진입일 포함 3거래일 이내만 통과한다
-  · 판단·체결·비용·손익 원장은 팀원별로 분리되고, 공유하는 것은 같은 봉 배열뿐이다
+  · 판단·체결·비용·손익 원장은 팀원별로 분리되고, 공유하는 것은 같은 봉 배열·같은 기간뿐이다
+  · [CKQ-09-FIX] 같은 실행 재시도는 멱등 키로 원장(체결 수·비용·순손익)을 다시 더하지 않는다
+  · [CKQ-09-FIX] 기간은 요청 from/to 키로 판별한다 — 같은 배열의 다른 from/to 는 기간이 다르다
   · QQQ 공통 등락으로 대신 지급하는 경로가 없다(지급 함수가 시장값을 읽지 않는다)
   · 상점 등록 계획은 반환만 하고 채용은 꺼져 있다
 이 스크립트는 읽기 전용이다 — 파일·지갑·서버를 쓰지 않는다.
@@ -44,10 +46,17 @@ HARNESS = r"""
   function err(fn) { try { fn(); return ''; } catch (e) { return String((e && e.message) || e); } }
   function rows(n) {
     var a = [];
-    for (var i = 0; i < n; i++) a.push({ date: '2025-01-' + (10 + i), open: 100 + i, high: 101 + i, low: 99 + i, close: 100 + i });
+    var d0 = Date.UTC(2025, 0, 2);
+    for (var i = 0; i < n; i++) {
+      var ds = new Date(d0 + i * 86400000).toISOString().slice(0, 10);
+      a.push({ date: ds, open: 100 + i, high: 101 + i, low: 99 + i, close: 100 + i });
+    }
     return a;
   }
   var R30 = rows(30), R31 = rows(31);
+  /* 요청 기간은 배열 전체가 아니라 그 안의 창을 명시한다 */
+  var PERIOD = { from: '2025-01-05', to: '2025-01-28' };
+  function p(o) { var x = { from: PERIOD.from, to: PERIOD.to }; for (var k in (o || {})) x[k] = o[k]; return x; }
   function reply() {
     return {
       decisions: [], endingEquity: 10030, openPosition: false, unfilled: null,
@@ -60,6 +69,7 @@ HARNESS = r"""
   function mkRules(cfg) {
     cfg = cfg || {};
     var calls = [];
+    var optsLog = [];
     var strat = cfg.strategies || {
       rebound: { label: '급락 반등형', reason: 'two_down_then_rebound' },
       breakout: { label: '단기 박스 돌파형', reason: 'range_breakout' },
@@ -70,12 +80,14 @@ HARNESS = r"""
       ruleVersion: cfg.ruleVersion || 'crew-short-daily-v1',
       strategies: strat,
       calls: calls,
+      optsLog: optsLog,
       entrySignal: function (rs, i, key) {
         calls.push('entry:' + key + ':' + i);
         return { enter: key === 'breakout' && i === 12, reason: key === 'breakout' ? 'range_breakout' : 'entry_condition_not_met' };
       },
       replay: function (rs, key, opts) {
         calls.push('replay:' + key);
+        optsLog.push(opts);
         return (cfg.reply ? cfg.reply(rs, key) : reply());
       }
     };
@@ -104,9 +116,12 @@ HARNESS = r"""
   /* 판단은 세션에 잠긴 전략 key 로만 나간다 */
   var rules1 = mkRules();
   var S = CKQ09.createSession('sh_pullback', rules1);
-  var judgment = S.judge(R30, 30);
+  var judgment = S.judge(R30, 20, PERIOD);
   out.judgeCall = rules1.calls.filter(function (x) { return x.indexOf('entry:') === 0; })[0] || '';
   out.judgeStrategy = judgment.strategyKey;
+  out.judgePeriod = judgment.period.key;
+  out.judgeBars = judgment.bars.from + '-' + judgment.bars.toExclusive;
+  out.judgeOutOfPeriod = err(function () { S.judge(R30, 2, PERIOD); });
   out.judgeRuleVersion = judgment.ruleVersion;
   out.sameStrategyOk = (function () { try { return S.assertSameStrategy('pullback') === true; } catch (e) { return false; } })();
   out.crossStrategyThrows = err(function () { S.assertSameStrategy('breakout'); });
@@ -115,9 +130,12 @@ HARNESS = r"""
   var rules2 = mkRules();
   var S2 = CKQ09.createSession('sh_pullback', rules2);
   var before = JSON.stringify(R30);
-  var ok = S2.replay(R30, {});
+  var ok = S2.replay(R30, p());
   out.okReplayStrategy = ok.strategyKey;
   out.okReplayCalls = rules2.calls.join(',');
+  out.okSourceWindow = rules2.optsLog.length ? [rules2.optsLog[0].from, rules2.optsLog[0].to].join('-') : '';
+  out.okPeriodInResult = ok.period.key;
+  out.okBarsInResult = ok.bars.from + '-' + ok.bars.toExclusive;
   out.okFillCount = ok.fills.length;
   out.okLedgerFees = ok.ledger.fees;
   out.okLedgerPnl = ok.ledger.netPnl;
@@ -128,7 +146,7 @@ HARNESS = r"""
   function replayErr(mut) {
     var rr = mkRules({ reply: function () { return mut(reply()); } });
     var ss = CKQ09.createSession('sh_breakout', rr);
-    return err(function () { ss.replay(R30, {}); });
+    return err(function () { ss.replay(R30, p()); });
   }
   out.sameDayFill = replayErr(function (x) { x.fills[0].fillDate = x.fills[0].decisionDate; return x; });
   out.hold4 = replayErr(function (x) { x.fills[1].holdingSessions = 4; return x; });
@@ -141,26 +159,103 @@ HARNESS = r"""
   out.marketMutated = (function () {
     var rr = mkRules({ reply: function (rs) { rs[0].close = 999; return reply(); } });
     var ss = CKQ09.createSession('sh_breakout', rr);
-    return err(function () { ss.replay(R30, {}); });
+    return err(function () { ss.replay(R30, p()); });
   })();
   out.marketMismatch = (function () {
     var ss = CKQ09.createSession('sh_engulfing', mkRules());
-    ss.judge(R30, 5);
-    return err(function () { ss.judge(R31, 5); });
+    ss.judge(R30, 5, PERIOD);
+    return err(function () { ss.judge(R31, 5, { from: '2025-01-05', to: '2025-01-30' }); });
   })();
+  /* 같은 모양(길이·날짜 동일)에 값만 다른 배열도 다른 시세로 거부 */
+  out.valueMutationMismatch = (function () {
+    var ss = CKQ09.createSession('sh_engulfing', mkRules());
+    ss.judge(R30, 5, PERIOD);
+    var R30b = JSON.parse(JSON.stringify(R30));
+    R30b[7].close = 777;
+    return err(function () { ss.judge(R30b, 5, PERIOD); });
+  })();
+
+  /* ── CKQ-09-FIX ① 재시도 멱등성 — 같은 실행 2·3회에 체결 합계 불변 ── */
+  var rr3 = mkRules();
+  var S3 = CKQ09.createSession('sh_breakout', rr3);
+  var e1 = S3.replay(R30, p());
+  var e2 = S3.replay(R30, p());
+  var e3 = S3.replay(R30, p());
+  out.exec1Fills = e1.ledger.fills;
+  out.exec1Duplicate = e1.duplicate;
+  out.exec2Fills = e2.ledger.fills;
+  out.exec3Fills = e3.ledger.fills;
+  out.exec2Duplicate = e2.duplicate;
+  out.exec2Applied = e2.ledgerApplied;
+  out.exec2FillsSameAsFirst = e2.fills.length === e1.fills.length;
+  out.execKeySame = (e1.idempotencyKey === e2.idempotencyKey && e2.idempotencyKey === e3.idempotencyKey);
+  out.replayRuleCalls = rr3.calls.filter(function (x) { return x.indexOf('replay:') === 0; }).length;
+  out.executionsApplied = S3.ledger().executions;
+  out.duplicateCalls = e3.duplicateCalls;
+  out.execLog = S3.executions().map(function (x) { return x.duplicate ? 'dup' : 'run'; }).join(',');
+  /* 재시도가 첫 결과를 바꾸지 않는다(반환 배열 사본) */
+  e2.fills[0].price = -1;
+  out.retryDoesNotMutateStored = S3.replay(R30, p()).fills[0].price === 101;
+
+  /* 명시 멱등 키 — 같은 키 재시도 무적립, 다른 키는 별도 실행 */
+  var rr4 = mkRules();
+  var S4 = CKQ09.createSession('sh_rebound', rr4);
+  var k1 = S4.replay(R30, p({ idempotencyKey: 'run-42' }));
+  var k2 = S4.replay(R30, p({ idempotencyKey: 'run-42' }));
+  var k3 = S4.replay(R30, p({ idempotencyKey: 'run-43' }));
+  out.k1Fills = k1.ledger.fills;
+  out.k2Fills = k2.ledger.fills;
+  out.k3Fills = k3.ledger.fills;
+  out.k1k2SameKey = k1.idempotencyKey === k2.idempotencyKey && k2.duplicate === true;
+  out.k3Distinct = k3.idempotencyKey !== k1.idempotencyKey && k3.duplicate === false;
+  out.keyConflict = err(function () { S4.replay(R30, p({ idempotencyKey: 'run-43', fee: 0.001 })); });
+  out.keyInId = k1.idempotencyKey.indexOf('id:run-42') > 0;
+  out.emptyKey = err(function () { S4.replay(R30, p({ idempotencyKey: ' ' })); });
+
+  /* ── CKQ-09-FIX ② 기간 키 — 같은 배열·다른 from/to 는 다른 기간 ── */
+  var S5 = CKQ09.createSession('sh_pullback', mkRules());
+  var f5 = S5.replay(R30, { from: '2025-01-05', to: '2025-01-20' });
+  out.period1 = f5.period.key;
+  out.periodMismatch = err(function () { S5.replay(R30, { from: '2025-01-05', to: '2025-01-21' }); });
+  out.periodMismatchFromOnly = err(function () { S5.judge(R30, 6, { from: '2025-01-06', to: '2025-01-20' }); });
+  out.sameArraySamePeriod = (function () { try { S5.replay(R30, { from: '2025-01-05', to: '2025-01-20' }); return 'accepted'; } catch (e) { return String(e.message); } })();
+  /* 같은 배열이라도 세션을 나누면 각 기간이 각자 통과하고 키가 다르다 */
+  var S6 = CKQ09.createSession('sh_pullback', mkRules());
+  var f6 = S6.replay(R30, { from: '2025-01-05', to: '2025-01-21' });
+  out.period2 = f6.period.key;
+  out.periodKeysDiffer = f5.period.key !== f6.period.key;
+  out.periodInSnapshot = S6.snapshot().periodKey;
+  out.periodRequiredReplay = err(function () { CKQ09.createSession('sh_breakout', mkRules()).replay(R30, {}); });
+  out.periodRequiredJudge = err(function () { CKQ09.createSession('sh_breakout', mkRules()).judge(R30, 3); });
+  out.periodOutOfRange = err(function () { CKQ09.createSession('sh_breakout', mkRules()).replay(R30, { from: '2024-12-01', to: '2025-01-10' }); });
+  out.periodOutOfRangeTo = err(function () { CKQ09.createSession('sh_breakout', mkRules()).replay(R30, { from: '2025-01-05', to: '2025-02-10' }); });
+  out.periodInverted = err(function () { CKQ09.createSession('sh_breakout', mkRules()).replay(R30, { from: '2025-01-20', to: '2025-01-10' }); });
+  out.periodBadFormat = err(function () { CKQ09.createSession('sh_breakout', mkRules()).replay(R30, { from: 'Jan 5', to: '2025-01-20' }); });
+  out.periodOfRows = CKQ09.periodOf(R30).key;
+  out.judgePeriodInRecord = CKQ09.createSession('sh_breakout', mkRules()).judge(R30, 12, PERIOD).period.key;
 
   /* 네 세션 — 같은 봉 배열, 분리된 원장 */
   var snaps = CKQ09.CREWS.map(function (c) {
     var ss = CKQ09.createSession(c.key, mkRules());
-    ss.replay(R30, {});
+    ss.replay(R30, p());
     return ss.snapshot();
   });
   var share = CKQ09.sharedMarketCheck(snaps);
   out.sharedOk = share.ok;
   out.sharedProblems = share.problems.join(',');
+  out.sharedPeriodKey = share.periodKey;
   out.ledgerIds = snaps.map(function (s) { return s.ledgerId; });
   out.distinctLedgers = (new Set(out.ledgerIds)).size === snaps.length;
   out.ledgerVersions = snaps.map(function (s) { return s.ledger.ruleVersion; });
+  /* 한 세션만 다른 기간을 쓰면 공유 시세·기간 검사가 잡는다 */
+  var mixed = CKQ09.CREWS.map(function (c, i) {
+    var ss = CKQ09.createSession(c.key, mkRules());
+    ss.replay(R30, i === 2 ? { from: '2025-01-06', to: '2025-01-28' } : p());
+    return ss.snapshot();
+  });
+  var mixedShare = CKQ09.sharedMarketCheck(mixed);
+  out.mixedShareOk = mixedShare.ok;
+  out.mixedShareProblems = mixedShare.problems.join(',');
 
   /* 지급 가드 — 시장값 접근 자체가 없어야 한다 */
   var reads = 0;
@@ -236,9 +331,15 @@ def main():
     check('없는 팀원 key 는 세션 생성 거부', 'unknown short crew' in r['unknownCrewThrows'], r['unknownCrewThrows'])
     check('규칙 버전이 다르면 세션 생성 거부', 'rules_version_mismatch' in r['badVersionThrows'], r['badVersionThrows'])
     check('전략 사유가 원본과 다르면 세션 생성 거부', 'strategy_reason_mismatch' in r['reasonMismatchThrows'], r['reasonMismatchThrows'])
-    check('판단 함수는 잠긴 전략 key 로만 호출', r['judgeCall'] == 'entry:pullback:30', r['judgeCall'])
+    check('판단 함수는 잠긴 전략 key 로만 호출', r['judgeCall'] == 'entry:pullback:20', r['judgeCall'])
     check('판단 기록에 팀원·전략·규칙 버전', r['judgeStrategy'] == 'pullback' and 'ckq09.sh_pullback@' in r['judgeRuleVersion'],
           r['judgeStrategy'] + ' / ' + r['judgeRuleVersion'])
+    check('판단 기록에 기간·봉 창(날짜→인덱스)', r['judgePeriod'] == 'period:2025-01-05..2025-01-28' and r['judgeBars'] == '3-27',
+          '%s / %s' % (r['judgePeriod'], r['judgeBars']))
+    check('기간 밖 봉 판단은 거부', 'judge_out_of_period' in r['judgeOutOfPeriod'], r['judgeOutOfPeriod'])
+    check('원본 모듈에는 봉 인덱스 창 [3,27) 을 넘긴다', r['okSourceWindow'] == '3-27', str(r['okSourceWindow']))
+    check('재생 결과에 날짜 기간 + 봉 창 기록', r['okPeriodInResult'] == 'period:2025-01-05..2025-01-28' and r['okBarsInResult'] == '3-27',
+          '%s / %s' % (r['okPeriodInResult'], r['okBarsInResult']))
     check('같은 전략 key 는 통과', r['sameStrategyOk'] is True)
     check('다른 전략 key 는 결합 금지로 거부', 'cross_strategy_forbidden' in r['crossStrategyThrows'], r['crossStrategyThrows'])
     check('체결 재생도 잠긴 전략 key 로만 호출', r['okReplayStrategy'] == 'pullback' and 'replay:pullback' in r['okReplayCalls'],
@@ -258,10 +359,53 @@ def main():
     # ── 시세 공유 / 원장 분리 ─────────────────────────────────
     check('공유 봉 배열을 고치면 거부(읽기 전용)', 'market_mutated' in r['marketMutated'], r['marketMutated'])
     check('다른 기간 봉을 넣으면 거부', 'market_mismatch' in r['marketMismatch'], r['marketMismatch'])
+    check('같은 모양·값만 다른 봉 배열도 다른 시세로 거부', 'market_mismatch' in r['valueMutationMismatch'], r['valueMutationMismatch'])
     check('체결 후에도 봉 배열 불변', r['rowsUnchanged'] is True)
     check('네 세션이 같은 시세·기간을 공유', r['sharedOk'] is True, r['sharedProblems'])
     check('네 세션의 원장은 서로 다른 객체', r['distinctLedgers'] is True, str(r['ledgerIds']))
     check('원장마다 자기 규칙 버전을 가짐', len(set(r['ledgerVersions'])) == 4, str(r['ledgerVersions']))
+    check('네 세션의 기간 키도 동일', r['sharedPeriodKey'] is not None and r['sharedPeriodKey'] == 'period:2025-01-05..2025-01-28',
+          str(r['sharedPeriodKey']))
+    check('한 세션만 다른 기간이면 공유 검사에서 잡힌다', r['mixedShareOk'] is False and 'period_differs:sh_engulfing' in r['mixedShareProblems'],
+          r['mixedShareProblems'])
+
+    # ── CKQ-09-FIX ① 재시도 멱등성 ──────────────────────────
+    check('[FIX1] 같은 실행 첫 호출 체결 합계 = 2', r['exec1Fills'] == 2, str(r['exec1Fills']))
+    check('[FIX1] 같은 실행 2·3회째 체결 합계가 2로 불변(2→4 중복 제거)',
+          r['exec2Fills'] == 2 and r['exec3Fills'] == 2, '%s / %s' % (r['exec2Fills'], r['exec3Fills']))
+    check('[FIX1] 재시도 응답은 duplicate=true · ledgerApplied=false',
+          r['exec2Duplicate'] is True and r['exec2Applied'] is False, '%s / %s' % (r['exec2Duplicate'], r['exec2Applied']))
+    check('[FIX1] 재시도 응답의 체결 배열도 같은 실행 결과',
+          r['exec2FillsSameAsFirst'] is True and r['exec1Duplicate'] is False)
+    check('[FIX1] 세 호출의 멱등 키가 모두 같다', r['execKeySame'] is True)
+    check('[FIX1] 실제 규칙 재생은 1회만 실행', r['replayRuleCalls'] == 1, str(r['replayRuleCalls']))
+    check('[FIX1] 원장 적용 실행 수 = 1', r['executionsApplied'] == 1, str(r['executionsApplied']))
+    check('[FIX1] 중복 호출 횟수 기록(2회)', r['duplicateCalls'] == 2, str(r['duplicateCalls']))
+    check('[FIX1] 실행 로그 = run,dup,dup', r['execLog'] == 'run,dup,dup', r['execLog'])
+    check('[FIX1] 재시도 반환값을 고쳐도 저장된 실행 결과는 불변', r['retryDoesNotMutateStored'] is True)
+    check('[FIX1] 명시 멱등 키 재시도도 체결 합계 불변(2)',
+          r['k1Fills'] == 2 and r['k2Fills'] == 2, '%s / %s' % (r['k1Fills'], r['k2Fills']))
+    check('[FIX1] 다른 멱등 키는 별도 실행으로 적립(4)', r['k3Fills'] == 4, str(r['k3Fills']))
+    check('[FIX1] 같은 키·다른 옵션은 idempotency_conflict', 'idempotency_conflict' in r['keyConflict'], r['keyConflict'])
+    check('[FIX1] 실행 키에 호출부 시행 ID 포함', r['keyInId'] is True)
+    check('[FIX1] 빈 멱등 키는 거부', 'idempotency_key_invalid' in r['emptyKey'], r['emptyKey'])
+
+    # ── CKQ-09-FIX ② 기간 키 ─────────────────────────────────
+    check('[FIX2] 기간 키 = period:from..to', r['period1'] == 'period:2025-01-05..2025-01-20', str(r['period1']))
+    check('[FIX2] 같은 배열·다른 to 재생은 period_mismatch', 'period_mismatch' in r['periodMismatch'], r['periodMismatch'])
+    check('[FIX2] 같은 배열·다른 from 판단도 period_mismatch', 'period_mismatch' in r['periodMismatchFromOnly'], r['periodMismatchFromOnly'])
+    check('[FIX2] 같은 기간 재시도는 통과(멱등)', r['sameArraySamePeriod'] == 'accepted', r['sameArraySamePeriod'])
+    check('[FIX2] 세션을 나눈 다른 기간은 각자 통과하고 키가 다르다',
+          r['period2'] == 'period:2025-01-05..2025-01-21' and r['periodKeysDiffer'] is True, str(r['period2']))
+    check('[FIX2] 스냅샷에 기간 키 기록', r['periodInSnapshot'] == 'period:2025-01-05..2025-01-21', str(r['periodInSnapshot']))
+    check('[FIX2] from/to 없이는 재생 거부(period_required)', 'period_required' in r['periodRequiredReplay'], r['periodRequiredReplay'])
+    check('[FIX2] from/to 없이는 판단 거부(period_required)', 'period_required' in r['periodRequiredJudge'], r['periodRequiredJudge'])
+    check('[FIX2] 요청 기간이 배열 앞으로 벗어나면 거부', 'period_out_of_range' in r['periodOutOfRange'], r['periodOutOfRange'])
+    check('[FIX2] 요청 기간이 배열 뒤로 벗어나면 거부', 'period_out_of_range' in r['periodOutOfRangeTo'], r['periodOutOfRangeTo'])
+    check('[FIX2] from > to 는 거부', 'period_invalid' in r['periodInverted'], r['periodInverted'])
+    check('[FIX2] 날짜 형식이 아니면 거부', 'period_invalid' in r['periodBadFormat'], r['periodBadFormat'])
+    check('[FIX2] periodOf(배열) = 배열 전체를 명시한 기간', r['periodOfRows'] == 'period:2025-01-02..2025-01-31', str(r['periodOfRows']))
+    check('[FIX2] 판단 기록에도 기간 키 포함', r['judgePeriodInRecord'] == 'period:2025-01-05..2025-01-28', str(r['judgePeriodInRecord']))
 
     # ── QQQ 대체 지급 금지 ────────────────────────────────────
     check('지급 함수가 시장값을 읽지 않음', r['marketReads'] == 0, str(r['marketReads']))

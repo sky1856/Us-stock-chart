@@ -2,6 +2,7 @@
 
 기준: `origin/main` `44fa1ff` (2026-12-06 12:09 KST) · 격리 브랜치 **`choco/ckq-09-short-crew-scaffold`**
 요청: PR #1 `DOT ASK CKQ-09` (comment `7450337002`)
+검수 반영: PR #1 `DOT ACK CKQ-09` (comment `7450531840`) — ① 재시도 체결 합계 중복 ② 같은 배열의 다른 `from/to` 통과
 규칙 원본: `dot/ckq-08-short-rules` 커밋 `fd707e2` 의 `hq/js/hq_crew_short_paper.mjs` (규칙 버전 `crew-short-daily-v1`)
 
 ## 결론
@@ -87,10 +88,47 @@
 - **규칙 버전 고정**: 주입 모듈의 `ruleVersion` 이 `crew-short-daily-v1` 이 아니거나, `strategies[key].reason` 이
   팀원의 사유(`two_down_then_rebound` 등)와 다르면 세션을 만들지 않습니다.
 - **판단·체결·비용·손익 분리**: 세션마다 `ledger`(체결 수·비용 합·순손익·규칙 버전)를 따로 쌓습니다.
-- **같은 시세·기간만 공유**: 첫 호출의 봉 배열 지문(`행수|첫날|끝날`)을 기억하고, 다른 배열이 들어오면
-  `market_mismatch`, 재생 중 배열이 바뀌면 `market_mutated` 로 거부합니다(공유 배열은 읽기 전용).
+- **같은 시세·기간만 공유**: 첫 호출의 봉 배열 지문(행수·첫날·끝날·내용 해시)과 **요청 `from`/`to` 기간 키**를
+  기억하고, 다른 배열이면 `market_mismatch`, 다른 기간이면 `period_mismatch`, 재생 중 배열이 바뀌면
+  `market_mutated` 로 거부합니다(공유 배열은 읽기 전용).
 - **체결 계약 검사** `checkFillContract()`: 체결일 > 판단일(같은 날 체결 금지), 청산 보유 1~3거래일,
   체결마다 규칙 버전, 가격·수량·비용 유효, 게임 버프 미적용(`gameBuffApplied !== true`).
+
+### 5-1. CKQ-09-FIX — 재시도 멱등 키 · 기간 키
+
+닷 독립 검수에서 재현된 두 결함을 다음처럼 고쳤습니다.
+
+**(1) 실행별 멱등 키 — 재시도가 원장을 다시 더하지 않는다**
+
+| 항목 | 값 |
+|---|---|
+| 실행 키 | `팀원key · period:from..to · id:호출부키` 또는 `팀원key · period:from..to · auto:옵션 지문` |
+| 실행 지문 | `시세 지문 · 기간 키 · 옵션 지문(정렬 직렬화)` |
+| 같은 실행 재호출 | 저장된 결과 + `duplicate:true` · `ledgerApplied:false` 반환, **원장(체결 수·비용·순손익) 불변**, 실제 규칙 `replay()` 호출도 1회뿐 |
+| 같은 키·다른 시세/기간/옵션 | `idempotency_conflict` |
+| 빈 문자열 키 | `idempotency_key_invalid` |
+| 옵션 생략 시 | 옵션 지문으로 자동 키 — 같은 인자 재시도는 자동으로 멱등 |
+
+호출부가 시행(실행) ID를 못 줄 때도 `같은 인자 = 같은 실행`으로 보고 자동 키를 만듭니다.
+`replay(rows, {from, to, idempotencyKey:'run-42', fee, slippage})` 처럼 명시 키를 주면 재시도·재전송을
+호출부가 통제할 수 있고, **다른 키는 별도 실행**으로 원장에 적립됩니다(합산은 호출부 책임).
+
+**(2) 기간 키 — 요청 `from`/`to` 를 명시**
+
+| 항목 | 값 |
+|---|---|
+| 기간 키 | `period:{from}..{to}` (날짜는 `YYYY-MM-DD` 로 정규화) |
+| 필수 | `replay()`·`judge()` 모두 `{from,to}` 없으면 `period_required` |
+| 같은 배열·다른 `from`/`to` | `period_mismatch` (한 세션은 한 기간에 잠김) |
+| 요청 기간이 배열 밖 | `period_out_of_range` (라벨만 바꿔 통과 방지) |
+| `from > to`·날짜 형식 오류 | `period_invalid` |
+| 원본 모듈에 넘기는 값 | 날짜를 봉 창 `[from, to)` **정수 인덱스**로 바꿔서 넘김 — 닷 `hq_crew_short_paper.mjs` 의 `replay()` 는 `from`/`to` 가 봉 인덱스이고 `invalid replay bounds` 로 검증한다. 호출부는 날짜만 준다 |
+| 판단 봉이 기간 밖 | `judge_out_of_period` |
+| 배열 전체를 기간으로 | `CKQ09.periodOf(rows)` 로 **명시** (암묵 기본값 없음) |
+| 다른 기간이 필요하면 | 세션을 새로 만든다 — 기간별 원장·실행 기록이 분리됨 |
+
+기록에도 기간 키가 남습니다 — `judge()` 결과의 `period.key`, `replay()` 결과의 `period`, `snapshot().periodKey`,
+`sharedMarketCheck()` 가 네 세션의 **시세 지문 + 기간 키**를 함께 비교(`period_differs`).
 
 ## 6. 체결 계약 요약
 
@@ -113,7 +151,10 @@
 
 | 검사 | 결과 |
 |---|---|
-| `python3 ext/ckq09-short-crew/selftest.py` | **45 pass · 0 fail** (식별자·전략 잠금·규칙 버전·체결 계약·시세 공유·원장 분리·지급 가드·등록 계획·게임 소스 정적 확인) |
+| `python3 ext/ckq09-short-crew/selftest.py` | **82 pass · 0 fail** (식별자·전략 잠금·규칙 버전·체결 계약·시세/기간 공유·원장 분리·재시도 멱등성·기간 키·지급 가드·등록 계획·게임 소스 정적 확인) |
+| 재시도 멱등성 (닷 지적 재현→수정) | 같은 실행 3회 호출 시 체결 합계 **2 · 2 · 2** (수정 전 **2 → 4**), 규칙 `replay()` 실행 1회, `duplicate:true`·`ledgerApplied:false` |
+| 기간 키 (닷 지적 재현→수정) | 같은 배열에 `2025-01-05..01-20` 후 `01-05..01-21`/`01-06..01-20` → **`period_mismatch`** (수정 전 둘 다 통과), 배열 밖 기간 `period_out_of_range` |
+| 실제 원본 모듈 통합(스크래치) | `fd707e2` `hq_crew_short_paper.mjs` + 실제 `scripts/data.js` **NVDA·AAPL·MSFT·QQQ 1,505봉**, 기간 `2024-01-02..2025-12-31` → 봉 창 `[770,1272)` 502봉 판단. 4전략×4종목 **16회 모두** 같은 실행 3회 재호출에 체결 합계 불변(NVDA `sh_pullback` 38·38·38 등), 청산 보유 최대 3거래일, 배열은 불변. 같은 배열의 `to` 를 하루 당기면 `period_mismatch`. **구현 확인이며 성과 주장이 아니다** |
 | 실제 규칙 모듈 연결 확인(스크래치) | 원본 `hq_crew_short_paper.mjs`(`fd707e2`)로 4전략 × NVDA·AAPL·MSFT·QQQ 1,505봉 = **16회 실행 · 계약 위반 0**. 최대 보유 3거래일, 첫 체결은 모두 판단 다음 날 시가 (예: `sh_pullback` NVDA 판단 2021-02-19 → 체결 2021-02-22 @14.78). **구현 확인용 1회 실행이며 성과 주장이 아닙니다** |
 | `python3 scripts/check_invariants.py` | **150 pass · 0 fail** (이 브랜치 작업본) |
 
@@ -132,3 +173,6 @@
 2. **상점 경제값** — `price`·`alloc`·`beta`·`pay` 제안값(1,250~1,600 / 44,000~72,000) 검토. beta 는 실제 체결 손익이 붙을 때 의미가 생깁니다.
 3. **채용 활성 시점** — 신호→체결→지급 경로가 게임에 연결되고 검수된 뒤에만 `CREW` 등록·`RECRUIT.enabled` 전환(별도 승인).
 4. **지급 산식** — 실제 체결 원장의 순손익을 어떤 주기(일별/거래별)로 게임머니에 반영할지. 이번 브랜치에서는 **지급 코드를 만들지 않았습니다**.
+5. **멱등 키 운용** — 재전송·재시도가 생기는 실제 실행 경로(예: 일일 배치 재실행)에서 시행 ID를 누가 발급할지.
+   지금은 `idempotencyKey` 를 주면 그 키를, 안 주면 같은 인자 지문을 자동 키로 씁니다. 같은 키에 다른 옵션을
+   재사용하면 `idempotency_conflict` 로 멈춥니다 — 키 발급 주체가 정해지면 그 규칙에 맞춰 조입니다.

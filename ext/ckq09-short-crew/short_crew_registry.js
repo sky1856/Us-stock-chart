@@ -13,7 +13,12 @@
    · 팀원당 전략 하나로 고정 — 세션은 생성 시 전략 key 가 잠기고,
      다른 전략 key 로 진입·청산을 바꾸거나 미충족 신호를 대체할 수 없다.
    · 판단·체결·비용·손익·규칙 버전은 팀원별로 분리한다. 공유하는 것은
-     같은 시세·기간(같은 봉 배열)뿐이다.
+     같은 시세·기간(같은 봉 배열 + 같은 요청 from/to)뿐이다.
+   · 기간은 봉 배열의 길이·첫날·끝날이 아니라 호출부가 넘긴 from/to 로
+     판별한다. 같은 배열이라도 from/to 가 다르면 다른 기간이고,
+     그 조합은 세션에서 period_mismatch 로 거부한다.
+   · 재생(replay)은 실행마다 멱등 키를 남긴다. 같은 실행을 다시 부르면
+     저장된 결과를 돌려주고 원장(체결 수·비용·순손익)은 다시 더하지 않는다.
    · 기존 QQQ 일일 등락으로 대신 지급하는 경로를 두지 않는다.
      지급 함수는 '지급 불가'만 돌려주고, 대체 지급 등록은 예외로 막는다.
    · 전략 아이템 효과는 게임머니 계산에만 쓴다(연구용 주문·손익·비교 미적용).
@@ -40,7 +45,9 @@
     exitDeadline: 'entry_day_plus_2_open',
     timeframe: 'daily',                      /* 분봉·초단타 제외 */
     pinnedModuleDefaults: Object.freeze({ fee: 0.0003, slippage: 0.0005 }),
-    comparisonBasis: 'unsettled'             /* 닷 ACK: 슬리피지·투자금 기준은 비교 전 확정 */
+    comparisonBasis: 'unsettled',            /* 닷 ACK: 슬리피지·투자금 기준은 비교 전 확정 */
+    periodIdentity: 'explicit_from_to',      /* CKQ-09-FIX: 기간 키 = 요청 from/to 명시 */
+    retryIdentity: 'per_execution_idempotency_key' /* CKQ-09-FIX: 재시도는 원장 불변 */
   });
 
   /* ── 3. 전략 아이템 효과 범위 — 게임머니 계산에만 ─────────────── */
@@ -211,11 +218,107 @@
     if (SOURCE.strategies.indexOf(crew.strategyKey) < 0) throw new Error('strategy_not_in_source: ' + crew.strategyKey);
   }
 
+  function seriesHash(rows) {
+    var s = '';
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i] || {};
+      s += r.date + '|' + r.open + '|' + r.high + '|' + r.low + '|' + r.close + ';';
+    }
+    var h = 0x811c9dc5;
+    for (var j = 0; j < s.length; j++) {
+      h ^= s.charCodeAt(j);
+      h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+    }
+    return ('00000000' + h.toString(16)).slice(-8);
+  }
+
+  /* 시세 신원 = 봉 수 · 첫날 · 끝날 · 내용 해시(같은 모양에 값만 다른 배열도 구분) */
   function rowSignature(rows) {
     if (!Array.isArray(rows) || !rows.length) throw new Error('rows_required');
     var a = rows[0], b = rows[rows.length - 1];
-    return [rows.length, a && a.date, b && b.date].join('|');
+    return [rows.length, a && a.date, b && b.date, 'h:' + seriesHash(rows)].join('|');
   }
+
+  /* ── 7-b. 기간 키 — 요청된 from/to 를 실행 신원에 명시 ──────────────
+     닷 검수: 같은 봉 배열의 다른 from/to 가 '같은 기간'으로 통과했다.
+     배열 전체(길이·첫날·끝날)는 시세 신원일 뿐 기간 신원이 아니다.
+     기간은 호출부가 넘긴 from/to 로만 판별하고, 요청 기간이 봉 배열
+     범위 밖이면 period_out_of_range 로 거부한다(라벨만 바꿔 통과 방지). */
+  var DATE_RE = /^(\d{4}-\d{2}-\d{2})/;
+
+  function normDate(v, what) {
+    if (typeof v !== 'string' || !v.trim()) throw new Error('period_invalid: ' + what + ' date required');
+    var m = DATE_RE.exec(v.trim());
+    if (!m) throw new Error('period_invalid: ' + what + ' must be YYYY-MM-DD, got ' + v);
+    return m[1];
+  }
+
+  function makePeriodKey(period) {
+    if (!period || typeof period !== 'object') throw new Error('period_required: {from, to}');
+    if (period.from === undefined || period.from === null || period.to === undefined || period.to === null) {
+      throw new Error('period_required: from and to are required');
+    }
+    var from = normDate(period.from, 'from');
+    var to = normDate(period.to, 'to');
+    if (from > to) throw new Error('period_invalid: from ' + from + ' > to ' + to);
+    return { from: from, to: to, key: 'period:' + from + '..' + to };
+  }
+
+  /* 배열 전체를 기간으로 쓰려면 호출부가 이 함수로 **명시**한다(암묵 기본값 없음). */
+  function periodOf(rows) {
+    if (!Array.isArray(rows) || !rows.length) throw new Error('rows_required');
+    return makePeriodKey({ from: String(rows[0].date || ''), to: String(rows[rows.length - 1].date || '') });
+  }
+
+  function assertPeriodCovered(rows, period) {
+    var first = String((rows[0] && rows[0].date) || '').slice(0, 10);
+    var last = String((rows[rows.length - 1] && rows[rows.length - 1].date) || '').slice(0, 10);
+    if (!DATE_RE.test(first) || !DATE_RE.test(last)) throw new Error('rows_date_required');
+    if (period.from < first || period.to > last) {
+      throw new Error('period_out_of_range: ' + period.key + ' not covered by ' + first + '..' + last);
+    }
+  }
+
+  /* 기간(날짜) → 원본 모듈의 봉 창(정수 인덱스).
+     원본 `replay(rows, key, {from, to, ...})` 의 from/to 는 날짜가 아니라
+     봉 인덱스다(닷 `hq_crew_short_paper.mjs` `invalid replay bounds` 가드).
+     호출부는 from/to 를 날짜로만 주고, 이 함수로 [from, to) 창을 만들어 넘긴다.
+     원본이 배열 전체에서 지표 이력을 보고 창 안에서만 판단·체결하게 된다. */
+  function periodBounds(rows, period) {
+    assertPeriodCovered(rows, period);
+    var from = -1, to = -1;
+    for (var i = 0; i < rows.length; i++) {
+      var d = String((rows[i] && rows[i].date) || '').slice(0, 10);
+      if (from < 0 && d >= period.from) from = i;
+      if (d <= period.to) to = i + 1;
+    }
+    if (from < 0 || to <= from) throw new Error('period_empty: ' + period.key + ' has no bars');
+    return { from: from, to: to };
+  }
+
+  /* ── 7-c. 멱등 키 — 같은 실행의 재시도는 원장을 다시 더하지 않는다 ──
+     실행 키 = 팀원 | 기간 키 | (호출부 idempotencyKey 또는 옵션 지문)
+     같은 키·같은 지문이면 저장된 결과를 재사용하고, 같은 키에 다른
+     시세/기간/옵션이 오면 idempotency_conflict 로 거부한다. */
+  function stableKey(v) {
+    if (v === undefined || v === null) return 'null';
+    if (v instanceof Date) return JSON.stringify(v.toISOString());
+    if (typeof v === 'function') return 'null';
+    if (typeof v === 'object') {
+      if (Array.isArray(v)) return '[' + v.map(stableKey).join(',') + ']';
+      var ks = Object.keys(v).filter(function (k) { return v[k] !== undefined && typeof v[k] !== 'function'; }).sort();
+      return '{' + ks.map(function (k) { return JSON.stringify(k) + ':' + stableKey(v[k]); }).join(',') + '}';
+    }
+    return JSON.stringify(v);
+  }
+
+  function optsWithoutIdempotency(opts) {
+    var out = {}, o = opts || {};
+    Object.keys(o).forEach(function (k) { if (k !== 'idempotencyKey') out[k] = o[k]; });
+    return out;
+  }
+
+  function cloneJson(v) { return v === null || v === undefined ? v : JSON.parse(JSON.stringify(v)); }
 
   function checkFillContract(result, crew) {
     var bad = [];
@@ -245,33 +348,84 @@
     var crew = crewByKey(crewKey);
     if (!crew) throw new Error('unknown short crew: ' + crewKey);
     assertRules(rules, crew);
-    var ledger = { crewKey: crewKey, strategyKey: crew.strategyKey, ruleVersion: crew.ruleVersion, fills: 0, fees: 0, netPnl: 0, endingEquity: null, gameBuffApplied: false };
-    var sig = null;
+    var ledger = { crewKey: crewKey, strategyKey: crew.strategyKey, ruleVersion: crew.ruleVersion, fills: 0, fees: 0, netPnl: 0, endingEquity: null, gameBuffApplied: false, executions: 0 };
+    var sig = null, sessionPeriod = null;
+    var executions = {};          /* idempotencyKey → {fingerprint, result, duplicateCalls} */
+    var execLog = [];             /* 적용·중복 순서 기록 */
     var ledgerId = crewKey + ':' + (++SESSION_SEQ);
 
-    function sameMarket(rows) {
+    function ledgerView() {
+      return { fills: ledger.fills, fees: ledger.fees, netPnl: ledger.netPnl, ruleVersion: crew.ruleVersion, executions: ledger.executions };
+    }
+
+    function sameMarket(rows, period) {
       var s = rowSignature(rows);
-      if (sig === null) { sig = s; return; }
-      if (s !== sig) throw new Error('market_mismatch: ' + sig + ' vs ' + s);
+      if (sig === null) { sig = s; } else if (s !== sig) { throw new Error('market_mismatch: ' + sig + ' vs ' + s); }
+      if (sessionPeriod === null) { sessionPeriod = period; }
+      else if (period.key !== sessionPeriod.key) { throw new Error('period_mismatch: ' + sessionPeriod.key + ' vs ' + period.key); }
+      return { signature: sig, period: sessionPeriod };
+    }
+
+    function requirePeriod(args) {
+      if (!args || typeof args !== 'object') throw new Error('period_required: {from, to}');
+      return makePeriodKey(args);
     }
 
     return {
       crewKey: crewKey,
       strategyKey: crew.strategyKey,
       ruleVersion: crew.ruleVersion,
-      marketSignature: function (rows) { sameMarket(rows); return sig; },
-      judge: function (rows, i) {
-        sameMarket(rows);
+      marketSignature: function (rows, period) { sameMarket(rows, requirePeriod(period)); return sig; },
+      judge: function (rows, i, period) {
+        var p = requirePeriod(period);
+        sameMarket(rows, p);
+        var win = periodBounds(rows, p);
+        if (!Number.isInteger(i) || i < win.from || i >= win.to) {
+          throw new Error('judge_out_of_period: bar ' + i + ' not in ' + p.key + ' [' + win.from + ',' + win.to + ')');
+        }
         var e = rules.entrySignal(rows, i, crew.strategyKey);
         return {
           crewKey: crewKey, strategyKey: crew.strategyKey, ruleVersion: crew.ruleVersion,
-          bar: i, enter: !!(e && e.enter), reason: (e && e.reason) || 'no_signal', gameBuffApplied: false
+          bar: i, enter: !!(e && e.enter), reason: (e && e.reason) || 'no_signal',
+          period: { from: p.from, to: p.to, key: p.key },
+          bars: { from: win.from, toExclusive: win.to }, gameBuffApplied: false
         };
       },
+      /* replay(rows, {from, to, idempotencyKey?, ...옵션})
+         from/to 는 필수 날짜다. 원본에는 [from, to) 봉 창으로 바꿔 넘긴다.
+         옵션 전체가 실행 지문에 들어가며, 같은 실행을 다시 부르면 저장된
+         결과 + duplicate:true 를 돌려주고 원장은 그대로다. */
       replay: function (rows, opts) {
-        sameMarket(rows);
+        var o = opts || {};
+        var p = requirePeriod(o);
+        sameMarket(rows, p);
+        var win = periodBounds(rows, p);
+        var explicit = (o.idempotencyKey === undefined || o.idempotencyKey === null) ? null : String(o.idempotencyKey);
+        if (explicit !== null && !explicit.trim()) throw new Error('idempotency_key_invalid: empty');
+        var optsFp = stableKey(optsWithoutIdempotency(o));
+        var execKey = crewKey + '|' + p.key + '|' + (explicit !== null ? 'id:' + explicit : 'auto:' + optsFp);
+        var fingerprint = sig + '|' + p.key + '|' + win.from + '-' + win.to + '|' + optsFp;
+
+        var hit = executions[execKey];
+        if (hit) {
+          if (hit.fingerprint !== fingerprint) {
+            throw new Error('idempotency_conflict: ' + execKey + ' reused with different series/period/options');
+          }
+          hit.duplicateCalls++;
+          execLog.push({ idempotencyKey: execKey, duplicate: true });
+          var again = cloneJson(hit.result);
+          again.duplicate = true;
+          again.ledgerApplied = false;
+          again.duplicateCalls = hit.duplicateCalls;
+          again.ledger = ledgerView();
+          return again;
+        }
+
+        var sourceOpts = optsWithoutIdempotency(o);
+        sourceOpts.from = win.from;          /* 원본 모듈은 봉 인덱스를 받는다 */
+        sourceOpts.to = win.to;
         var before = JSON.stringify(rows);
-        var r = rules.replay(rows, crew.strategyKey, opts || {});
+        var r = rules.replay(rows, crew.strategyKey, sourceOpts);
         if (JSON.stringify(rows) !== before) throw new Error('market_mutated: shared series must stay read-only');
         var bad = checkFillContract(r, crew);
         if (bad.length) throw new Error('fill_contract_violation: ' + bad.join('; '));
@@ -279,25 +433,37 @@
         ledger.fees += r.fills.reduce(function (s, f) { return s + (Number(f.fee) || 0); }, 0);
         ledger.netPnl += r.fills.reduce(function (s, f) { return s + (f.side === 'sell' ? (Number(f.netPnl) || 0) : 0); }, 0);
         ledger.endingEquity = r.endingEquity;
-        return {
+        ledger.executions += 1;
+
+        var out = {
           crewKey: crewKey, strategyKey: crew.strategyKey, ruleVersion: crew.ruleVersion,
+          period: { from: p.from, to: p.to, key: p.key },
+          bars: { from: win.from, toExclusive: win.to },
+          idempotencyKey: execKey,
+          duplicate: false, ledgerApplied: true, duplicateCalls: 0,
           decisions: r.decisions, fills: r.fills, endingEquity: r.endingEquity,
           openPosition: r.openPosition, unfilled: r.unfilled || null,
-          ledger: { fills: ledger.fills, fees: ledger.fees, netPnl: ledger.netPnl, ruleVersion: crew.ruleVersion },
+          ledger: ledgerView(),
           gameBuffApplied: false
         };
+        executions[execKey] = { fingerprint: fingerprint, result: cloneJson(out), duplicateCalls: 0 };
+        execLog.push({ idempotencyKey: execKey, duplicate: false });
+        return out;
       },
+      executions: function () { return execLog.slice(); },
+      period: function () { return sessionPeriod ? { from: sessionPeriod.from, to: sessionPeriod.to, key: sessionPeriod.key } : null; },
+      idempotencyKeys: function () { return Object.keys(executions); },
       /* 다른 전략 key 를 끼워 넣는 시도는 구조적으로 막는다. */
       assertSameStrategy: function (other) {
         if (other !== crew.strategyKey) throw new Error('cross_strategy_forbidden: ' + crew.strategyKey + ' vs ' + other);
         return true;
       },
-      ledger: function () { return { fills: ledger.fills, fees: ledger.fees, netPnl: ledger.netPnl, ruleVersion: crew.ruleVersion }; },
+      ledger: function () { return ledgerView(); },
       snapshot: function () {
         return {
           crewKey: crewKey, strategyKey: crew.strategyKey, ruleVersion: crew.ruleVersion,
-          signature: sig, ledgerId: ledgerId,
-          ledger: { fills: ledger.fills, fees: ledger.fees, netPnl: ledger.netPnl, ruleVersion: crew.ruleVersion }
+          signature: sig, periodKey: sessionPeriod ? sessionPeriod.key : null, ledgerId: ledgerId,
+          ledger: ledgerView()
         };
       }
     };
@@ -310,7 +476,7 @@
     if (!Array.isArray(sessions) || sessions.length !== CREWS.length) {
       return { ok: false, problems: ['need_four_sessions'], signature: null };
     }
-    var keys = {}, ledgers = {}, sig = null;
+    var keys = {}, ledgers = {}, sig = null, per = null;
     sessions.forEach(function (s) {
       if (keys[s.crewKey]) bad.push('duplicate_session:' + s.crewKey);
       keys[s.crewKey] = 1;
@@ -318,9 +484,11 @@
       ledgers[s.ledgerId] = 1;
       if (sig === null) sig = s.signature; else if (s.signature !== sig) bad.push('signature_differs:' + s.crewKey);
       if (s.signature == null) bad.push('no_market:' + s.crewKey);
+      if (per === null) per = s.periodKey; else if (s.periodKey !== per) bad.push('period_differs:' + s.crewKey);
+      if (s.periodKey == null) bad.push('no_period:' + s.crewKey);
     });
     if (Object.keys(keys).length !== CREWS.length) bad.push('missing_crew_session');
-    return { ok: bad.length === 0, problems: bad, signature: sig };
+    return { ok: bad.length === 0, problems: bad, signature: sig, periodKey: per };
   }
 
   var API = Object.freeze({
@@ -340,6 +508,10 @@
     createSession: createSession,
     checkFillContract: checkFillContract,
     rowSignature: rowSignature,
+    makePeriodKey: makePeriodKey,
+    periodOf: periodOf,
+    periodBounds: periodBounds,
+    stableKey: stableKey,
     sharedMarketCheck: sharedMarketCheck
   });
 
