@@ -1,21 +1,21 @@
 (function(w){'use strict';
- var registry=Object.freeze({g_1:5500,g_2:7200}),state=null,inflight=null,busy=false,attempt=0,serial=0;
+ var registry=Object.freeze({g_1:5500,g_2:7200,fashion_tux:54000}),state=null,inflight=null,busy=false,attempt=0,serial=0;
  function active(){return !!w.ckqDeviceWallet?.hasAttendance();}
  function id(){return active()?localStorage.getItem('ckq.game.device-character.v1'):null;}
- function supports(k,sku){return k==='guest'&&Object.hasOwn(registry,sku);}
+ function supports(k,sku){return Object.hasOwn(registry,sku)&&((k==='guest'&&sku!=='fashion_tux')||(k==='fashion'&&sku==='fashion_tux'));}
  function ready(){return !!state&&state.character_id===id();}
  function has(k,sku){return ready()&&supports(k,sku)&&state.owned.includes(sku);}
  function fmt(cents){return (cents/100).toLocaleString('ko-KR',{maximumFractionDigits:2})+' G';}
  function refresh(){
-  try{paintCk5Shop();}catch(_){}try{ck5ItemRefresh();}catch(_){}
+  try{paintShop();}catch(_){}try{paintCk5Shop();}catch(_){}try{ck5ItemRefresh();}catch(_){}
  }
  async function rpc(action,sku){
   var actor=id();if(!actor)throw Error('unavailable');
   var key=localStorage.getItem('ckq.game.device-wallet.v1');if(!/^[a-f0-9]{64}$/.test(key||''))throw Error('unavailable');
-  var res=await fetch('https://ysetufmhcimqtpwvewmw.supabase.co/functions/v1/ckq-device-shop',{method:'POST',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(8500),headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY,'Content-Type':'application/json'},body:JSON.stringify({action:action,device_key:key,character_id:actor,sku:sku,shown_cents:registry[sku]})});
+  var res=await fetch('https://ysetufmhcimqtpwvewmw.supabase.co/functions/v1/ckq-device-shop',{method:'POST',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(8500),headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY,'Content-Type':'application/json'},body:JSON.stringify({action:action,device_key:key,character_id:actor,catalog_version:2,sku:sku,shown_cents:registry[sku]})});
   if(!res.ok)throw Error('unavailable');
   var v=await res.json();
-  if(id()!==actor||v.character_id!==actor||!Number.isSafeInteger(v.game_cents)||v.game_cents<0||!Array.isArray(v.owned)||v.owned.some(function(x){return !supports('guest',x);}))throw Error('unavailable');
+  if(id()!==actor||v.character_id!==actor||!Number.isSafeInteger(v.game_cents)||v.game_cents<0||!Array.isArray(v.owned)||v.owned.some(function(x){return !Object.hasOwn(registry,x);}))throw Error('unavailable');
   if(!['ready','owned','insufficient','purchased'].includes(v.status))throw Error('unavailable');
   return v;
  }

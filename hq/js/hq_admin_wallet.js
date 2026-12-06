@@ -18,11 +18,13 @@
   function shopIsAdmin() { return adminMode(); }
   /* shopLook = 의상, accLook = 액세서리 (옛 이름 호환용) */
   function shopLook(k) { return outfitOf(k); }
-  function shopOwned(k) { return !!(SHOP.owned && SHOP.owned[k]) || !!(outfitOf(k) && !outfitOf(k).price); }
+  function fashionGold(k) { return k==='tux' ? window.ckqGShop : null; }
+  function fashionPrice(l) { return l.k==='tux' ? '540 G' : hqUSD(l.price); }
+  function shopOwned(k) { return !!fashionGold(k)?.has('fashion','fashion_tux') || !!(SHOP.owned && SHOP.owned[k]) || !!(outfitOf(k) && !outfitOf(k).price); }
   function accOwned(k) { return k === 'none' || !!(SHOP.accs && SHOP.accs[k]) || !!(accOf(k) && !accOf(k).price); }
   function shopVer() {
     return [Object.keys(SHOP.owned || {}).length, Object.keys(SHOP.accs || {}).length,
-      Math.round(hqNum(SHOP.spent)), Math.round(hqNum(SHOP.bonus)), Math.round(shopPnl())].join('|');
+      Math.round(hqNum(SHOP.spent)), Math.round(hqNum(SHOP.bonus)), Math.round(shopPnl()),!!fashionGold('tux')?.has('fashion','fashion_tux')].join('|');
   }
 
   /* 👀 입어보기 — 구매 전 미리 착용 상태(상점에서만) */
@@ -292,7 +294,7 @@
     } else {                                     /* ✨ 미리 입어보기 + 구매 */
       act = '<button type="button" class="shop-b try' + (TRY && meTrying === l.k ? ' on' : '') + '" data-try="' + l.k
           + '">✨ 미리 입어보기</button>'
-        + '<button type="button" class="shop-b buy" data-buy="' + l.k + '">' + hqUSD(l.price) + ' 구매</button>';
+        + '<button type="button" class="shop-b buy" data-buy="' + l.k + '">' + fashionPrice(l) + ' 구매</button>';
     }
     return '<div class="shop-c' + (own ? ' owned' : ' locked') + (TRY && meTrying === l.k ? ' trying' : '') + '" data-look="' + l.k + '">'
       + (typeof sexBadgeHTML === 'function' ? sexBadgeHTML(l) : '')
@@ -301,7 +303,7 @@
       + (ph ? '<img alt="" loading="lazy" src="' + ph + '">' : '')
       + '<span class="shop-ph-z">🔍 전신</span></span>'
       + '<span class="shop-nm">' + outfitLabel(l, sexKey) + '</span>'
-      + '<span class="shop-tag' + (l.price ? '' : ' free') + '">' + (l.price ? hqUSD(l.price) : '무료') + '</span>'
+      + '<span class="shop-tag' + (l.price ? '' : ' free') + '">' + (l.price ? fashionPrice(l) : '무료') + '</span>'
       + '<span class="ck6-cha-b">✨ 매력 +' + hqNum(l.cha) + '</span>'
       + act + '</div>';
   }
@@ -347,11 +349,11 @@
       + '<span class="shop-ph-z">🔍 전신</span></span>'
       + '<b class="set-nm">' + st.label + ' <i class="ck6-cha-b">✨ 매력 +' + hqNum(st.cha) + '</i></b>'
       + '<i class="set-note">' + st.note + '</i>'
-      + '<span class="set-p">' + hqUSD(st.price) + '<em>단품 ' + hqUSD(full) + '</em></span>'
+      + '<span class="set-p">' + (st.fit==='tux' ? (own?'보유 중':'세트 판매 준비 중')+'<em>턱시도 단품 540 G</em>' : hqUSD(st.price)+'<em>단품 '+hqUSD(full)+'</em>') + '</span>'
       + (own ? '<button type="button" class="set-b wear" data-shopwear="set:' + st.k + '"'
           + ' title="세트를 바로 착용합니다">' + (String(meModel.fit || '') === st.fit ? '착용 중' : '착용') + '</button>'
         : '<button type="button" class="set-b try" data-settry="' + st.k + '">✨ 세트 미리 입어보기</button>'
-          + '<button type="button" class="set-b buy" data-setbuy="' + st.k + '">세트 구매</button>')
+          + '<button type="button" class="set-b buy" data-setbuy="' + st.k + '"' + (st.fit==='tux'?' disabled aria-disabled="true">세트 준비 중':'>세트 구매') + '</button>')
       + '</div>';
   }
 
@@ -400,6 +402,7 @@
     note.hidden = !detail;
   }
   function paintShop() {
+    window.ckqGShop?.load();
     try { paintHqNext(); } catch (e) {}
     try { paintShopViews(); } catch (e0) {}
     var sexKey = (curModel() && curModel().sex === 'f') ? 'f' : 'm';
@@ -457,6 +460,11 @@
           if (card && card.classList) card.classList.toggle('on', on);
         });
         Array.prototype.forEach.call(grid.querySelectorAll('[data-buy]'), function (b) {
+          if(b.getAttribute('data-buy')==='tux'){
+            var gold=fashionGold('tux');
+            var note=!gold?.active()?'캐릭터 게임머니 지갑 연결 필요':!gold.ready()?'게임머니 잔액 확인 중':gold.balance()<54000?'잔액 부족 · 540 G 필요':'';
+            b.classList.toggle('lack',!!note);b.setAttribute('aria-disabled',String(!!note));b.disabled=!!note;b.title=note||'540 G 구매';return;
+          }
           var p = hqNum((shopLook(b.getAttribute('data-buy')) || {}).price);
           var lack = !adminMode() && p > bal + 1e-9;   /* 관리자 모드는 무료라 항상 활성 */
           b.classList.toggle('lack', lack);
@@ -497,8 +505,9 @@
       }
       if (typeof paintSexBar === 'function') paintSexBar(grid, skey, sexKey, SETS);
       Array.prototype.forEach.call(grid.querySelectorAll('[data-setbuy]'), function (b) {
-        var p = hqNum(setOf(b.getAttribute('data-setbuy')).price);
-        var lack = !adminMode() && p > bal + 1e-9;
+        var set=setOf(b.getAttribute('data-setbuy'));
+        var p=hqNum(set.price);
+        var lack=set.fit==='tux'||(!adminMode()&&p>bal+1e-9);
         b.classList.toggle('lack', lack);
         b.setAttribute('aria-disabled', lack ? 'true' : 'false');
         b.disabled = !!lack;
@@ -543,6 +552,7 @@
     var l = shopLook(k);
     if (!l) return false;
     if (shopOwned(k)) return true;
+    if(k==='tux'){var gold=fashionGold(k);if(!gold?.active()){hqToast('캐릭터 게임머니 지갑을 연결해야 구매할 수 있습니다.','warn');return false;}gold.buy('fashion',{k:'fashion_tux',nm:l.label},conf);return false;}
     var price = adminMode() ? 0 : hqNum(l.price), bal = shopBalance();
     if (!conf) {
       ckConfirm('👕 <b>' + esc(l.label) + '</b>' + josa(l.label) + ' <b>' + hqUSD(price) + '</b>에 구매하시겠습니까?<br>'
@@ -598,6 +608,7 @@
   function shopSetBuy(k, conf) {
     var st = setOf(k);
     if (!st) return false;
+    if(st.fit==='tux'){hqToast('이 세트는 G 결제 연결 전까지 구매할 수 없습니다.','warn');return false;}
     if (!conf) {
       var p0 = adminMode() ? 0 : hqNum(st.price), b0 = shopBalance();
       ckConfirm('✨ <b>' + esc(st.label) + '</b> 세트를 <b>' + hqUSD(p0) + '</b>에 구매하시겠습니까?<br>'
