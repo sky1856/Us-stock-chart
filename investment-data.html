@@ -59,11 +59,14 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
 .sc-compose{margin-top:10px}.sc-compose summary{min-height:40px;align-content:center}
 #scDraft{display:block;box-sizing:border-box;width:100%;margin:4px 0 8px;padding:8px;background:transparent;color:inherit;border:1px solid #5784a4;border-radius:8px;font:inherit;font-size:16px}
 .sc-next{padding-top:5px}
+#ibRevision{margin:12px 0;padding:12px;border:1px solid #456c87;border-radius:10px;background:rgba(15,72,109,.12);overflow-wrap:anywhere}
+#ibRevision h3{margin:0}#ibRevision label{display:block;margin-top:9px;font-weight:bold}
+#ibRevision input,#ibRevision textarea{display:block;box-sizing:border-box;width:100%;margin:4px 0 8px;padding:8px;background:transparent;color:inherit;border:1px solid #5784a4;border-radius:8px;font:inherit;font-size:16px}
 </style></head><body>
 <main><nav aria-label="돌아가기"><a href="./">차트 검색기</a><a href="./hq/">가상사옥</a></nav>
 <button type="button" id="ckq-invest-data" hidden>가상투자 기록</button>
 <dialog id="ckq-invest-board" open aria-labelledby="ckq-invest-title" data-api="https://ysetufmhcimqtpwvewmw.supabase.co" data-key="sb_publishable_eQ0nKLJQIjJ2ZKNukvex3A_uMWUDADA">
-  <div class="ib-head"><h2 id="ckq-invest-title">회의실 가상투자 기록</h2><div class="ib-actions"><button type="button" data-ib-refresh>새로고침</button><button type="button" data-ib-strategy-open aria-expanded="false" aria-controls="ibStrategy">전략 만들기</button></div><button type="button" data-ib-close hidden>닫기</button></div>
+  <div class="ib-head"><h2 id="ckq-invest-title">회의실 가상투자 기록</h2><div class="ib-actions"><button type="button" data-ib-refresh>새로고침</button><button type="button" data-ib-strategy-open aria-expanded="false" aria-controls="ibStrategy">전략 만들기</button><button type="button" id="revOpen" aria-expanded="false" aria-controls="ibRevision">전략 수정</button></div><button type="button" data-ib-close hidden>닫기</button></div>
   <p>실제 시세를 바탕으로 회의실에서 진행한 <strong>가상투자 체결</strong>을 공개합니다.</p>
   <p><strong>실제 주문이나 실계좌 수익 기록은 아닙니다.</strong> 게임 보상은 포함하지 않아요.</p>
   <details class="ib-guide">
@@ -112,6 +115,18 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
       <label class="sg-confirm"><input type="checkbox" data-sg-same-conditions> 종목 범위·거래비용 등 검증 조건이 같아요</label>
       <div data-sg-compare-result role="status"></div>
     </details>
+  </section>
+  <section id="ibRevision" aria-labelledby="revTitle" hidden>
+    <h3 id="revTitle">완성 전략 수정</h3>
+    <p>기존 전략은 그대로 둡니다. 원본 버전을 기준으로 수정안을 만들고, 새 구간의 시뮬에서 원본과 다시 비교하세요.</p>
+    <label for="revFile">기존 전략 카드 가져오기 (선택)</label>
+    <input type="file" id="revFile" accept=".json,application/json">
+    <label for="revBase">원본 전략과 버전</label>
+    <input type="text" id="revBase" maxlength="180" placeholder="예: 눌림목 전략 v1">
+    <label for="revChange">바꿀 규칙과 이유</label>
+    <textarea id="revChange" maxlength="1150" rows="3" placeholder="예: 횡보장 진입 제외. 원본보다 큰 손실이 줄었는지 비교."></textarea>
+    <div class="sc-actions"><button id="revDiscuss" type="button">수정안 상의하기</button><button id="revSave" type="button">수정안 내려받기</button></div>
+    <p id="revStatus" role="status"></p>
   </section>
   <div class="ib-filters" aria-label="최근 공개 체결 필터">
     <label for="ibRole">참여자 유형<select id="ibRole">
@@ -350,6 +365,52 @@ document.getElementById('ckq-invest-data').click();</script><script src="scripts
     try{await navigator.clipboard.writeText(formatted);
       copyStatus.textContent='복사했어요. 협업 대화 원문에 댓글로 붙여 넣어 주세요.';
     }catch(e){copyStatus.textContent='자동 복사가 안 됐어요. 원문에 첫 줄 OWNER STRATEGY, 둘째 줄 [공개 전략], 그 아래 의견을 붙여 넣어 주세요.'; draft.focus();draft.select();}
+  });
+})();
+</script><script>
+(function(){
+  'use strict';
+  const d=document, by=id=>d.getElementById(id);
+  const btn=by('revOpen'), stage=by('ibRevision'), base=by('revBase'), change=by('revChange'), status=by('revStatus');
+  const strategy=d.querySelector('[data-ib-strategy-open]'), panel=by('ibStrategy');
+  let readVersion=0;
+  btn.addEventListener('click',()=>{
+    stage.hidden=!stage.hidden;btn.setAttribute('aria-expanded',String(!stage.hidden));
+  });
+  by('revFile').addEventListener('change',async event=>{
+    const seq=++readVersion,f=event.target.files?.[0];
+    if(!f)return;
+    try{
+      if(f.size>65536)throw Error('size');
+      const card=JSON.parse(await f.text());
+      if(seq!==readVersion)return;
+      const c=card?.candidate;
+      if(card?.kind!=='paper_research_hypothesis'||card.format!==1||typeof c?.method!=='string'||typeof c?.version!=='string'||!c.method.trim()||!c.version.trim())throw Error('shape');
+      base.value=(c.method+' / '+c.version).slice(0,180);
+      status.textContent='원본 카드의 전략과 버전을 불러왔어요. 원본 파일에는 손대지 않았습니다.';
+    }catch(e){if(seq===readVersion)status.textContent='이 게시판에서 내려받은 64KB 이하의 전략 후보 카드를 사용하거나 원본 이름과 버전을 직접 입력하세요.';}
+  });
+  const get=()=>{
+    const b=base.value.trim(),c=change.value.trim();
+    if(!b||!c){status.textContent='원본 전략과 버전, 바꿀 규칙과 이유를 적어 주세요.';(!b?base:change).focus();return null;}
+    return {format:1,kind:'paper_strategy_revision_draft',base:b,change:c,verification:'pending'};
+  };
+  by('revDiscuss').addEventListener('click',()=>{
+    const v=get();if(!v)return;
+    const draft=by('scDraft');
+    if(draft.value.trim()){status.textContent='기존 대화 초안이 있어요. 복사하거나 지운 뒤 수정안을 옮겨 주세요.';if(panel.hidden)strategy.click();draft.closest('details').open=true;draft.focus();return;}
+    if(panel.hidden)strategy.click();
+    draft.closest('details').open=true;
+    draft.value='전략 수정안\n원본: '+v.base+'\n변경: '+v.change+'\n별도 구간에서 원본과 비교해 주세요.';
+    draft.focus();
+    status.textContent='상의용 초안에 옮겼어요. 아직 게시되거나 시뮬이 실행되지는 않았습니다.';
+  });
+  by('revSave').addEventListener('click',()=>{
+    const v=get();if(!v)return;
+    const url=URL.createObjectURL(new Blob([JSON.stringify(v,null,2)],{type:'application/json'}));
+    const a=d.createElement('a');a.href=url;a.download='전략-수정안-검증대기.json';d.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    status.textContent='새 수정안을 내려받았어요. 원본은 그대로이고 수정안은 검증 대기 상태입니다.';
   });
 })();
 </script></body></html>
