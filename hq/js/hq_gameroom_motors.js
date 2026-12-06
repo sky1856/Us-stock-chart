@@ -1268,17 +1268,21 @@
     for (var i = 0; i < l.length; i++) if (l[i].k === id) return l[i];
     return null;
   }
-  function ck5Own(k, id) { return !!ck5Set(k).own[id]; }
+  function ck5Own(k, id) {
+    var g=window.ckqGShop;
+    if (g && g.active() && g.supports(k,id)) return g.has(k,id);
+    return !!ck5Set(k).own[id];
+  }
   function ck5Worn(k, slot) { return String(ck5Set(k).wear[slot] || ''); }
   function ck5WornList(k) {
     var s = ck5Set(k), out = [];
-    Object.keys(s.wear).forEach(function (slot) { var it = ck5Info(k, s.wear[slot]); if (it) out.push(it); });
+    Object.keys(s.wear).forEach(function (slot) { var it = ck5Info(k, s.wear[slot]); if (it && ck5Own(k,it.k)) out.push(it); });
     return out;
   }
   function ck5Profit() {
     var v = 0;
     ['mall', 'ceo', 'guest'].forEach(function (k) {
-      ck5WornList(k).forEach(function (it) { if (it.profit) v += it.profit; });
+      ck5WornList(k).forEach(function (it) { if (it.profit && !(window.ckqGShop?.active() && window.ckqGShop.supports(k,it.k))) v += it.profit; });
     });
     var s = mySec();
     if (s && s.buff && s.buff.profit) v += s.buff.profit;   /* 6차 — S급 시크 비서 등 고유 버프도 반영 */
@@ -1619,6 +1623,7 @@
   }
   function ck5Buy(k, id, conf) {
     var it = ck5Info(k, id);
+    if (it && window.ckqGShop?.active()) return window.ckqGShop.buy(k,it,conf);
     if (!it || ck5Own(k, id)) return;
     var gate = ck5ItemGate(k, it);
     if (gate) { hqToast(gate + ' — 지금은 구매할 수 없습니다', 'warn'); return; }
@@ -1648,7 +1653,7 @@
   }
   function ck5Wear(k, id) {
     var it = ck5Info(k, id), s = ck5Set(k);
-    if (!it || !s.own[id]) return;
+    if (!it || !ck5Own(k,id)) return;
     var gate = ck5ItemGate(k, it);
     if (gate) { hqToast(gate + ' — 착용할 수 없습니다', 'warn'); return; }
     if (k === 'mall') {
@@ -1660,7 +1665,7 @@
     }
     var slot = it.slot || 'acc';
     if (s.wear[slot] === id) { s.wear[slot] = ''; hqToast('👗 ' + it.nm + ' 착용을 해제했습니다', 'warn'); }
-    else { s.wear[slot] = id; hqToast('✨ ' + it.nm + ' 착용했습니다 — ' + (it.profit ? '수익 +' + it.profit + '% ' : '') + (it.loyal ? '충성 +' + it.loyal + '%' : ''), 'ok'); }
+    else { s.wear[slot] = id; hqToast('✨ ' + it.nm + ' 착용했습니다 — ' + (it.profit && !(window.ckqGShop?.active() && window.ckqGShop.supports(k,id)) ? '수익 +' + it.profit + '% ' : '') + (it.loyal ? '충성 +' + it.loyal + '%' : ''), 'ok'); }
     shopSave();
     if (k === 'mall') hqRefreshSecOutfitViews();
     try { paintShop(); } catch (e) {}

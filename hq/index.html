@@ -816,8 +816,8 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button></div>
     <div class="hq-body">
       <div class="company-box" data-company-box></div>
-      <div class="myoffice-wrap" data-myoffice hidden><div class="myoffice-h"><b class="myoffice-t">🏢 내 사무실 · 회사 경영</b> <em>팀원 인사 · 보상 · 교본 장착</em><span class="om-co" data-co-name></span><button class="vip-back" type="button" data-room-open="sec" style="margin-left:auto">💼 비서실</button><button class="vip-back" type="button" data-room-open="adv">🎯 전략실</button><button class="vip-back" id="ckqDinnerOpen" type="button">🍽️ 회식</button></div><details data-ckq-alloc class="ckq-alloc"><summary>AI 팀원 투자금 설정</summary>
-<p>대표가 한 번 저장한 비율을 다시 쓸 수 있어요. 기본은 현금 20%, 팀원 균등 배분입니다.</p>
+      <div class="myoffice-wrap" data-myoffice hidden><div class="myoffice-h"><b class="myoffice-t">🏢 내 사무실 · 회사 경영</b> <em>팀원 인사 · 보상 · 교본 장착</em><span class="om-co" data-co-name></span><button class="vip-back" type="button" data-room-open="sec" style="margin-left:auto">💼 비서실</button><button class="vip-back" type="button" data-room-open="adv">🎯 전략실</button><button class="vip-back" id="ckqDinnerOpen" type="button">🍽️ 회식</button></div><details data-ckq-alloc class="ckq-alloc"><summary>AI 팀원 실전투자금 배분</summary>
+<p>매매용 실전투자금($)만 배분합니다. 게임머니(G)와는 별개입니다. 기본은 현금 20%, 나머지는 팀원에게 균등 배분합니다.</p>
 <form><div data-alloc-rows></div><p role="status" data-alloc-message></p><div class="ckq-alloc-actions">
 <button class="vip-back" type="button" data-alloc-equal>균등 배분</button><button class="vip-back" type="submit">저장</button>
 </div></form><small>다음 시뮬용 준비 설정입니다. 현재 운영 지갑과 순위에는 적용되지 않아요.</small></details>
@@ -1367,10 +1367,11 @@ Promise.all([
 </style>
 <script src="js/hq_room_paper.js?v=3" defer></script>
 <script src="js/hq_staff_shop.js?v=20261206-staff-paper"></script>
-<script src="js/hq_device_wallet.js?v=20261206-attendance1"></script>
+<script src="js/hq_device_wallet.js?v=20261206-gshop1"></script>
 <script src="js/hq_quest_ui.js?v=20261206-attendance1"></script>
-<script src="js/hq_gameroom_motors.js?v=20261206-garage-resale"></script>
-<script src="js/hq_items_hall.js?v=20261206analyst1"></script>
+<script src="js/hq_device_shop.js?v=20261206-gshop1"></script>
+<script src="js/hq_gameroom_motors.js?v=20261206-gshop1"></script>
+<script src="js/hq_items_hall.js?v=20261206-gshop1"></script>
 <script src="js/hq_meet_cast.js?v=20261205silhouette1"></script><script src="js/hq_meetroom.js?v=20261206-staff-paper"></script><script src="js/hq_private_chat.js?v=20261205nostore1"></script><script src="js/hq_mail.js?v=20261205textguard1"></script><script src="js/hq_visit_room.js?v=20261205lookfix2"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_character_names.js?v=20261206-device1"></script><script src="js/hq_boot.js?v=20261201"></script>
 
 

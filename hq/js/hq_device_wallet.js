@@ -65,6 +65,10 @@
     hasAttendance:function(){return !!currentBinding();},
     attendanceState:function(day){return attendance&&attendance.character_id===currentBinding()&&attendance.day===day?attendance:null;},
     attendanceRewards:rewards,
+    showGameBalance:function(cents){
+      if(attendance&&attendance.character_id===currentBinding())attendance.game_cents=cents;
+      showGameBalance(cents);
+    },
     attendanceStatus:function(){
       if(statusRequest||!currentBinding()||Date.now()-lastStatus<15000)return statusRequest;
       lastStatus=Date.now();statusRequest=manageAttendance(false).finally(function(){statusRequest=null;});return statusRequest;

@@ -64,11 +64,13 @@
     var it = ck5Info(k, id);
     var m = document.getElementById('itemZoom');
     if (!it || !m) return;
-    var s = ck5Set(k), own = !!s.own[id], worn = String(s.wear[it.slot || 'acc'] || '') === id;
-    var gate = ck5ItemGate(k, it);
+    var s = ck5Set(k), own = ck5Own(k,id), worn = String(s.wear[it.slot || 'acc'] || '') === id;
+    var g=window.ckqGShop?.active()?window.ckqGShop:null;
+    var gate = g&&!own ? g.gate(k,id) : ck5ItemGate(k,it);
+    var displayPrice = g ? (g.supports(k,id) ? g.fmt(g.price(k,id)) : 'G 결제 미연결') : (adminMode() ? '관리자 · 무료' : hqUSD(it.price));
     var price = adminMode() ? 0 : hqNum(it.price);
     var bal = shopBalance();
-    var lack = !adminMode() && price > bal + 1e-9;
+    var lack = !g && !adminMode() && price > bal + 1e-9;
     if (own && fromShop) { ck5ItemClose(); return; }
     ck5ZoomKey = k + ':' + id;
     ck5ZoomFromShop = !!fromShop;
@@ -82,14 +84,14 @@
     }
     var body = document.getElementById('izBody');
     if (body) {
-      var st = ck5ItemStats(k, it);
+      var st = ck5ItemStats(k, g?.supports(k,id) ? Object.assign({},it,{profit:0}) : it);
       body.innerHTML = '<b class="iz-name">' + esc(it.nm) + '</b>'
         + '<span class="iz-kind">' + (function () {
             var kk = it.kind || '', sl = it.slot ? (CK5_SLOT_KR[it.slot] || it.slot) : '';
             return esc(kk) + (sl && sl !== kk ? ' · ' + esc(sl) : '');
           })() + '</span>'
-        + '<span class="iz-price"><b>' + (adminMode() ? '관리자 · 무료' : hqUSD(it.price)) + '</b>'
-        + (own ? '보유 중' : '보유 잔액 ' + hqUSD(bal) + (lack ? ' · <b style="font-size:10.5px;color:#FF9C86">잔액 부족</b>' : ''))
+        + '<span class="iz-price"><b>' + displayPrice + '</b>'
+        + (own ? '보유 중' : '보유 잔액 ' + (g ? (g.ready() ? g.fmt(g.balance()) : '확인 중') : hqUSD(bal)) + (lack ? ' · <b style="font-size:10.5px;color:#FF9C86">잔액 부족</b>' : ''))
         + '</span>'
         + (st.length ? '<div class="iz-stats">' + st.map(function (r) {
             return '<div class="iz-st"><span>' + r[0] + '</span><b>' + r[1] + '</b></div>';
@@ -109,7 +111,7 @@
           + '<button type="button" class="off" data-iz-close="1">닫기</button>';
       } else {
         acts.innerHTML = '<button type="button" class="buy" data-ck5buy="' + k + ':' + id + '"' + ((gate || lack) ? ' disabled' : '') + '>'
-          + (gate ? '🔒 ' + esc(gate) : (lack ? '잔액 부족' : '바로 구매 · ' + (adminMode() ? '무료' : hqUSD(it.price))))
+          + (gate ? '🔒 ' + esc(gate) : (lack ? '잔액 부족' : '바로 구매 · ' + (g ? displayPrice : adminMode() ? '무료' : hqUSD(it.price))))
           + '</button>'
           + tryBtn
           + '<button type="button" class="off" data-iz-close="1">닫기</button>';
@@ -152,10 +154,10 @@
   
   function ck5ItemsHTML(k) {
     var s = ck5Set(k), list = CK5_CAT[k] || [];
-    var bal = shopBalance();
+    var bal = shopBalance(), g=window.ckqGShop?.active()?window.ckqGShop:null;
     return '<div class="m5-style">' + ck5StyleChips(k) + '</div>'
       + '<div class="m5-items" style="margin-top:6px">' + list.map(function (it) {
-          var own = !!s.own[it.k];
+          var own = ck5Own(k,it.k);
           var hit = own ? ' style="cursor:default"' : ' role="button" tabindex="0" data-ck5item="' + k + ':' + it.k + '"'
             + ' title="' + escAttr(it.nm + ' 실사 사진 크게 보기') + '" aria-label="' + escAttr(it.nm + ' 실사 사진 크게 보기') + '"';
           var card = '<div class="m5-item' + (own ? ' own' : '') + '">'
@@ -166,13 +168,13 @@
             + '</div></div>'
             + '<i class="m5-nt">' + esc(it.note || '') + '</i>'
             + (it.rel ? '<i>💼 친분도 +' + it.rel + '</i>' : '')
-            + (it.profit ? '<i style="color:#7BE7B0">📈 수익 +' + it.profit + '%' + (it.loyal ? ' · 충성 +' + it.loyal + '%' : '') + '</i>' : '');
-          var gate = own ? '' : ck5ItemGate(k, it);
-          var lack = !own && !adminMode() && hqNum(it.price) > bal + 1e-9;
+            + (it.profit && !g?.supports(k,it.k) ? '<i style="color:#7BE7B0">📈 수익 +' + it.profit + '%' + (it.loyal ? ' · 충성 +' + it.loyal + '%' : '') + '</i>' : '');
+          var gate = own ? '' : g ? g.gate(k,it.k) : ck5ItemGate(k,it);
+          var lack = !g && !own && !adminMode() && hqNum(it.price) > bal + 1e-9;
           var canBuy = !own && hqCan(k === 'mall' ? 'secItem' : (k === 'ceo' ? 'ceo' : 'guest'));
-          var buttonText = own ? '보유 중' : (!canBuy ? '🔒 회사 설립 후 해금' : (gate ? '🔒 해금 필요' : (lack ? '잔액 부족' : '구매')));
+          var buttonText = own ? '보유 중' : (!canBuy ? '🔒 회사 설립 후 해금' : (gate ? (g ? esc(gate) : '🔒 해금 필요') : (lack ? '잔액 부족' : '구매')));
           return card
-            + (own ? '' : '<u>' + hqUSD(it.price) + '</u>' + (gate ? '<span class="m5-lock">' + esc(gate) + '</span>' : ''))
+            + (own ? '' : '<u>' + (g ? (g.supports(k,it.k) ? g.fmt(g.price(k,it.k)) : 'G 결제 미연결') : hqUSD(it.price)) + '</u>' + (gate ? '<span class="m5-lock">' + esc(gate) + '</span>' : ''))
             + '<button type="button"' + (own ? ' class="m5-owned" disabled' : ' data-ck5buy="' + k + ':' + it.k + '"'
               + (gate || lack || !canBuy ? ' aria-disabled="true" disabled' : '')) + '>' + buttonText + '</button>'
             + (!own && k === 'mall'
@@ -184,6 +186,8 @@
   }
   function paintCk5Shop() {
     var hosts = document.querySelectorAll('[data-ck5-shop]');
+    var g=window.ckqGShop?.active()?window.ckqGShop:null;
+    if(g && hosts.length)g.load();
     Array.prototype.forEach.call(hosts, function (el) {
       var k = el.getAttribute('data-ck5-shop');
       if (k === 'mall') {
@@ -193,7 +197,7 @@
       } else if (k === 'ceo') {
         el.innerHTML = '<div class="m5-note">👑 <b>대표 이상</b>만 구매·착용 · 하이엔드 시계 · 비스포크 수트 · 전용 집무실 아이템 — 착용하면 팀 수익·충성이 함께 오릅니다.</div>' + ck5ItemsHTML('ceo');
       } else {
-        el.innerHTML = '<div class="m5-note">🧳 <b>사원~부사장</b> 직급별 착용·소지 아이템 — 직급이 오르면 다음 아이템이 열립니다. (현재 ' + esc(myRank()) + ')</div>' + ck5ItemsHTML('guest');
+        el.innerHTML = '<div class="m5-note">🧳 <b>사원~부사장</b> 직급별 착용·소지 아이템 — 직급이 오르면 다음 아이템이 열립니다. (현재 ' + esc(myRank()) + ')</div>' + (g ? '<div class="m5-note">게임머니 잔액 · ' + (g.ready() ? g.fmt(g.balance()) : '확인 중') + '</div>' : '') + ck5ItemsHTML('guest');
       }
     });
   }
