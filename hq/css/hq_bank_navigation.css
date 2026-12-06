@@ -1,19 +1,13 @@
-#bankModal [data-ckq-bank-desk]{padding:14px 0 10px}
-#bankModal [data-ckq-bank-desk] h2{margin:0 0 4px;color:#f0f6ff;font-size:16px}
-#bankModal [data-ckq-bank-desk] p{margin:0 0 12px;color:#a9bad1;font-size:12px}
-#bankModal .ckq-bank-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-#bankModal .ckq-bank-choices button{display:grid;gap:4px;text-align:left;padding:10px 8px;border:1px solid #395773;border-radius:8px;background:#12243a;color:#edf5ff;cursor:pointer;min-width:0}
-#bankModal .ckq-bank-choices button[aria-pressed=true]{background:#174064;border-color:#8fc9ff}
-#bankModal .ckq-bank-choices button b{font-size:12px}
-#bankModal .ckq-bank-choices button span{color:#bdd0e6;font-size:11px}
 #bankModal[data-bank-desk] [data-ckq-old-bank] > summary{display:none}
-#bankModal[data-bank-desk]:not([data-bank-desk=legacy]) [data-ckq-old-bank],
 #bankModal[data-bank-desk]:not([data-bank-desk=gold]) [data-ckq-g-bank],
 #bankModal[data-bank-desk] [data-ckq-bank-no-proof]{display:none!important}
 #bankModal[data-bank-desk=gold] [data-ckq-g-bank][hidden]+[data-ckq-bank-no-proof]{display:block!important;padding:10px;color:#bdd0e6}
 #bankModal[data-bank-desk] .hqsheet.vip-on>.hq-body>:not([data-vip-view]){display:none!important}
+#bankModal .pb-acts{flex-wrap:wrap}
+#bankModal .pb-acts [data-ckq-bank-g-toggle]{white-space:nowrap}
+#bankModal .pb-acts [data-ckq-bank-g-toggle][aria-expanded=true]{background:#174064;border-color:#8fc9ff;color:#edf5ff}
 #bankModal [data-ckq-g-bank] input,#bankModal [data-bank-in],#ckqAuctionOpening,#ckqAuctionStep{appearance:none;-webkit-appearance:none;color-scheme:dark;background:#0b1a2b;color:#edf5ff;border:1px solid #446382;border-radius:7px;min-height:38px;padding:7px 9px;font:inherit}
 #bankModal [data-ckq-g-bank] input::placeholder,#bankModal [data-bank-in]::placeholder,#ckqAuctionOpening::placeholder,#ckqAuctionStep::placeholder{color:#9fb5cf;opacity:1}
-#bankModal [data-ckq-g-bank] input:focus-visible,#bankModal [data-bank-in]:focus-visible,#bankModal .ckq-bank-choices button:focus-visible,#ckqAuctionOpening:focus-visible,#ckqAuctionStep:focus-visible{outline:2px solid #9dd0ff;outline-offset:2px}
+#bankModal [data-ckq-g-bank] input:focus-visible,#bankModal [data-bank-in]:focus-visible,#bankModal [data-ckq-bank-g-toggle]:focus-visible,#ckqAuctionOpening:focus-visible,#ckqAuctionStep:focus-visible{outline:2px solid #9dd0ff;outline-offset:2px}
 #bankModal [data-ckq-g-bank] input:disabled{background:#101e30;color:#a9bdd5;-webkit-text-fill-color:#a9bdd5;opacity:1}
-@media(max-width:430px){#bankModal .ckq-bank-choices{grid-template-columns:1fr}#bankModal [data-ckq-g-bank] input,#bankModal [data-bank-in]{font-size:16px}}
+@media(max-width:430px){#bankModal [data-ckq-g-bank] input,#bankModal [data-bank-in]{font-size:16px}}
