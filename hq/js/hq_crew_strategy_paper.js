@@ -32,6 +32,10 @@
       ruleVersion: 'crew-short-daily-v1',
       strategies: Object.freeze(['rebound', 'breakout', 'engulfing', 'pullback'])
     }),
+    analyst: Object.freeze({
+      ruleVersion: 'ckq08.analyst.ma20-60.close.v1',
+      sha256: '80c83cbf538cfd8609b90e5b859d5fa9fa31b0dab324d1f1f17e933dc8a38f77'
+    }),
     legend: Object.freeze({
       path: 'hq/js/hq_crew_chart_legend.mjs',
       branch: 'dot/crew-chart-legend',
@@ -158,7 +162,14 @@
     settlement: '그 거래일에 실제 체결된 매도 실현손익만 지급 · 체결 없는 관망일 $0'
   });
 
+  var EXISTING_ANALYST_KEYS = Object.freeze(['analyst', 'hl_analyst3', 'hl_analyst5', 'hl_analyst7']);
   function crewByKey(k) {
+    if (EXISTING_ANALYST_KEYS.indexOf(k) >= 0) return {
+      k: k, module: 'analyst', strategyKey: 'ma20_60',
+      ruleVersion: SOURCE.analyst.ruleVersion,
+      ruleVersionSuffix: SOURCE.analyst.ruleVersion,
+      minBars: 59, usesVolume: false
+    };
     for (var i = 0; i < CREWS.length; i++) if (CREWS[i].k === k) return CREWS[i];
     for (var j = 0; j < HIGHS.length; j++) if (HIGHS[j].k === k) return HIGHS[j];
     return null;
@@ -238,6 +249,7 @@
 
   function rulesFor(crew) {
     if (!rulesReady()) throw new Error('rules_not_installed: ' + RULES.problems.join(','));
+    if (crew.module === 'analyst') return {replayLegend: replayAnalyst};
     var R = RULES[crew.module];
     if (!R) throw new Error('rules_module_missing: ' + crew.module);
     return R;
@@ -415,6 +427,41 @@
 
   /* ── 9. 한 번의 재생 계산(원장 쓰기 없음) ────────────────────────────
      run() 과 settleDay() 가 **같은 함수**를 쓴다 — 화면·정산·감사가 같은 숫자를 본다. */
+  // CKQ-08 thresholds, with the same cash and cost convention as the six game strategies.
+  function replayAnalyst(rows, key, o) {
+    var from = o.from, to = o.to, cap = Number(o.capital ?? CONTRACT.pinnedDefaults.capital),
+        fee = Number(o.fee ?? CONTRACT.pinnedDefaults.fee), slip = Number(o.slippage ?? CONTRACT.pinnedDefaults.slippage);
+    if (key !== 'ma20_60' || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= to || to > rows.length ||
+        ![cap, fee, slip].every(Number.isFinite) || cap <= 0 || fee < 0 || fee >= 1 || slip < 0 || slip >= 1) throw Error('invalid_analyst_replay');
+    var cash=cap, units=0, basis=0, order=null, sum20=0, sum60=0, fills=[], decisions=[];
+    var start = Math.max(0, from-59);
+    for (var i=start; i<to; i++) {
+      var r=rows[i], nd=i-start+1;
+      if (!r || ![r.open, r.close].every(function(v){return Number.isFinite(v) && v>0;}) ||
+          (i>start && r.date<=rows[i-1].date)) throw Error('invalid_analyst_market');
+      sum20+=r.close;sum60+=r.close;
+      if(nd>20)sum20-=rows[i-20].close;
+      if(nd>60)sum60-=rows[i-60].close;
+      if (i<from) continue;
+      if (order) {
+        var buy=order.side==='buy', price=r.open*(1+(buy?slip:-slip));
+        if(buy){basis=cash;units=cash/(price*(1+fee));cash=0;}
+        var charge=units*price*fee, fill={
+          side:order.side,decisionDate:order.decisionDate,fillDate:r.date,price:price,units:units,
+          fee:charge,observedOpen:r.open,reason:order.reason,ruleVersion:SOURCE.analyst.ruleVersion
+        };
+        if(!buy){cash=units*price-charge;fill.netPnl=cash-basis;units=0;basis=0;}
+        fills.push(fill);order=null;
+      }
+      var ma20=sum20/20,ma60=sum60/60;
+      if(nd>=60){
+        if(units>0 && r.close<ma20)order={side:'sell',reason:'below_ma20',decisionDate:r.date};
+        else if(units===0 && r.close>ma20 && r.close>ma60)order={side:'buy',reason:'above_ma20_ma60',decisionDate:r.date};
+      }
+      decisions.push(order || {side:'hold',decisionDate:r.date});
+    }
+    return {fills:fills,decisions:decisions,endingEquity:cash+units*rows[to-1].close,openPosition:units>0,gameBuffApplied:false};
+  }
   function compute(crew, ticker, rows, opts) {
     var rules = rulesFor(crew);
     var o = opts || {};
@@ -642,10 +689,19 @@
       /* 창 = 최근 300봉(터틀 55봉 워밍업 포함) ~ 오늘 봉 */
       var win = rows.slice(Math.max(0, rows.length - 300));
       if (String(win[win.length - 1].date).slice(0, 10) !== barDate) { skipped.push(sym + ':bar_mismatch'); return; }
+      var fromDay=win[0].date;
+      if(crew.module==='analyst'){
+        var activation=String(o.analystAfter||'2026-12-06').slice(0,10);
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(activation)) return;
+        if(barDate<=activation){used.push(sym);return;} // No trades predating rollout or hiring.
+        var first=win.findIndex(function(r){return r.date>activation;});
+        if(first<59){skipped.push(sym+':analyst_start_history_unavailable');return;}
+        fromDay=win[first].date;
+      }
       var out;
       try {
         out = compute(crew, sym, win, {
-          from: win[0].date, to: barDate, capital: per,
+          from: fromDay, to: barDate, capital: per,
           fee: o.fee, slippage: o.slippage
         });
       } catch (e) {

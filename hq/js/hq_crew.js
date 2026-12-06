@@ -458,6 +458,7 @@
        · strategy: true 카드는 personDay() 의 `운용액 × beta × QQQ 등락` 식으로 **절대** 지급하지 않는다.
        · 정산 = hq/js/hq_crew_strategy_paper.js `settleDay()` — 그 거래일에 실제 체결된 매도 실현손익만,
          체결 없는 관망일은 $0. QQQ 공통 등락 복사 · 대체 지급 금지(`registerFallback` = 예외). */
+  function crewIsAnalyst(k) { return crewBaseKey(k) === 'analyst'; }
   function crewPaperOf(k) { var c = crewInfo(k); return (c && c.strategy) ? c : null; }
   function crewPayoutBlocked(k) { return !!crewPaperOf(k); }   /* true = QQQ 등락 지급 금지(실체결 정산으로만) */
   /* 그 사람의 마지막 정산 기록(거래일 기준) — 화면·일급 미리보기가 같은 값을 쓴다 */
@@ -475,7 +476,18 @@
     var P = window.CKQ_CREW_PAPER;
     if (!P || !p) return null;
     try {
-      return P.settleDay(p.id, p.role, { capital: personAlloc(p) });
+      var options={capital:personAlloc(p)};
+      if(crewIsAnalyst(p.role)){
+        var hired=String(p.hiredAt||'').slice(0,10);
+        // Days are exchange sessions; use the market date of the actual hiring instant.
+        if (p.hiredAt && Number.isFinite(Date.parse(p.hiredAt))) {
+          var iso=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+          var d=Object.fromEntries(iso.formatToParts(new Date(p.hiredAt)).map(function(x){return [x.type,x.value];}));
+          hired=d.year+'-'+d.month+'-'+d.day;
+        }
+        options.analystAfter=/^\d{4}-\d{2}-\d{2}$/.test(hired)&&hired>'2026-12-06' ? hired : '2026-12-06';
+      }
+      return P.settleDay(p.id, p.role, options);
     } catch (e) {
       try { console.error('strategySettle', e && (e.stack || e)); } catch (_) {}
       return null;
@@ -1700,9 +1712,9 @@
     lg_vcp:       ['gf-silver', 'cm-data', 'cf-fresh', 'gm-tux']
   };
   CREW = [
-    { k: 'analyst', em: '📊', nm: '추세 애널리스트', price: 1100, alloc: 40000, beta: 1.0, pay: 32,
+    { k: 'analyst', strategy: true, em: '📊', nm: '추세 애널리스트', price: 1100, alloc: 40000, beta: 1.0, pay: 32,
       cap: '운용 $1,000 · 안정 추세형 · 일급 $40',
-      skill: '이평선 정배열 · 일목균형표 · 추세 6ATR/10ATR',
+      skill: '20일선·60일선 위 진입 · 20일선 아래 청산 · 다음 일봉 시가 체결',
       say: '리서치 노트 정리해 뒀습니다 — 오늘은 거래량이 붙은 돌파 종목부터 보시죠.' },
     { k: 'value', em: '🔍', nm: '실적·밸류 리서처', price: 1400, alloc: 56000, beta: 0.6, pay: 40,
       cap: '운용 $1,400 · 저변동 가치주 · 일급 $50',
@@ -1765,14 +1777,14 @@
        · grade = 시작 레벨. 그 레벨의 시작 누적수익(XP)·레벨 보너스%·몸값·해금 직급이 그대로 적용된다.
        · base = 원 직종 — 사진·성향·기법은 원 직종을 그대로 쓰고, 고용가만 등급에 맞춰 올린다.
        · 성과 보수는 Lv.3 15% · Lv.5 18% · Lv.7 20% (신입·일반 Lv.1 은 0%). */
-    { k: 'hl_analyst3', base: 'analyst', grade: 3, em: '📊', nm: '추세 애널리스트 · 경력', price: 2100, alloc: 40000, beta: 1.0, pay: 32,
-      cap: 'Lv.3 경력 영입 · 운용 $1,200 · 일급 $12', skill: '이평선 정배열 · 일목균형표 · 추세 6ATR/10ATR · 3년 차 실전',
+    { k: 'hl_analyst3', strategy: true, base: 'analyst', grade: 3, em: '📊', nm: '추세 애널리스트 · 경력', price: 2100, alloc: 40000, beta: 1.0, pay: 32,
+      cap: 'Lv.3 경력 영입 · 운용 $1,200 · 일급 $12', skill: '20일선·60일선 위 진입 · 20일선 아래 청산 · 다음 일봉 시가 체결',
       say: '3년 차 추세 애널리스트입니다 — 입사 첫날부터 전력에 넣으셔도 됩니다.' },
-    { k: 'hl_analyst5', base: 'analyst', grade: 5, em: '📊', nm: '추세 애널리스트 · 시니어', price: 3500, alloc: 40000, beta: 1.0, pay: 32,
-      cap: 'Lv.5 시니어 영입 · 운용 $1,400 · 일급 $14', skill: '이평선 정배열 · 일목균형표 · 추세 6ATR/10ATR · 팀 리드 경험',
+    { k: 'hl_analyst5', strategy: true, base: 'analyst', grade: 5, em: '📊', nm: '추세 애널리스트 · 시니어', price: 3500, alloc: 40000, beta: 1.0, pay: 32,
+      cap: 'Lv.5 시니어 영입 · 운용 $1,400 · 일급 $14', skill: '20일선·60일선 위 진입 · 20일선 아래 청산 · 다음 일봉 시가 체결',
       say: '시니어 추세 애널리스트입니다 — 팀장급으로 바로 일하겠습니다.' },
-    { k: 'hl_analyst7', base: 'analyst', grade: 7, em: '📊', nm: '추세 애널리스트 · 마스터', price: 5500, alloc: 40000, beta: 1.0, pay: 32,
-      cap: 'Lv.7 마스터 영입 · 운용 $1,600 · 일급 $16', skill: '이평선 정배열 · 일목균형표 · 추세 6ATR/10ATR · 부서장급 운용',
+    { k: 'hl_analyst7', strategy: true, base: 'analyst', grade: 7, em: '📊', nm: '추세 애널리스트 · 마스터', price: 5500, alloc: 40000, beta: 1.0, pay: 32,
+      cap: 'Lv.7 마스터 영입 · 운용 $1,600 · 일급 $16', skill: '20일선·60일선 위 진입 · 20일선 아래 청산 · 다음 일봉 시가 체결',
       say: '마스터 추세 애널리스트입니다 — 부서장으로서 부서를 이끌겠습니다.' },
     { k: 'hl_scout3', base: 'scout', grade: 3, em: '⚡', nm: '스윙 스카우터 · 경력', price: 3650, alloc: 100000, beta: 1.8, pay: 56,
       cap: 'Lv.3 경력 영입 · 운용 $3,000 · 일급 $21', skill: 'RSI(2) · VCP · W쌍바닥 · 다이버전스 단기 반등 · 3년 차',
