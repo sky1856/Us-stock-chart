@@ -52,7 +52,7 @@ export function makeCompetitionHandler(deps){
    const bundle={...x,trustedManifestSha256:p.manifest_sha256};
    const checked=loadCompetitionBundle(bundle);
    await deps.archive(x,checked.csv);
-   const r=await connectCompetitionBundle(bundle,{authorizeAdmin:async k=>k===user,requestAuth:user,appendBatch:deps.appendBatch});
+   const r=await connectCompetitionBundle(bundle,{authorizeAdmin:async k=>k===user,requestAuth:user,appendBatch:deps.appendBatch,includeContext:deps.includeContext===true});
    return reply({...preview,status:'saved',inserted:r.receipt.inserted},200);
   }catch{return reply({error:'competition_unavailable'},503);}
  };

@@ -34,14 +34,14 @@ export async function produceCompetition({scannerBytes,expectedScannerSha256,con
      sha(scannerBytes)!==expectedScannerSha256)throw Error('scanner_digest_mismatch');
   if(!validId.test(config?.competitionId??'')||!Array.isArray(config?.participants)||
      config.participants.some(p=>!Object.hasOwn(labels,p?.strategy)||typeof p?.alias!=='string'||
-         !p.alias.trim()||p.alias.length>60||/[\u0000-\u001f\u007f]/.test(p.alias)))
+         !p.alias.trim()||p.alias.length>60||!['ai_crew','employee','dot_sim'].includes(p.role??'ai_crew')||/[\u0000-\u001f\u007f]/.test(p.alias)))
     throw Error('invalid_competition_roster');
   const components=[engine,import.meta.url].map(p=>()=>readFile(new URL(p)));
   const engineSha256=trustedEngineSha256 ?? sha(bytes((await Promise.all(components.map(read=>read()))).map(sha)));
   if(!/^[a-f0-9]{64}$/.test(engineSha256))throw Error("invalid_engine_digest");
   const datasetSha256=expectedScannerSha256;
   const {competitionId,participants,from,to,symbols,initialUsd,feeBps,slippageBps}=config;
-  const teams=participants.map(({id,alias,strategy})=>({id,teamName:alias.trim(),
+  const teams=participants.map(({id,alias,strategy,role='ai_crew'})=>({id,role,teamName:alias.trim(),
     strategy:labels[strategy],strategyVersion:strategy,feeBps,slippageBps})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
   const run=collect(parseMarket(scannerBytes),{simulationId:competitionId,participants,from,to,
       symbols,initialUsd,feeBps,slippageBps},{engineSha256,datasetSha256,rosterSha256:sha(bytes(teams))});

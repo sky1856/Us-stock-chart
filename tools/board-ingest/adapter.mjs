@@ -1,6 +1,9 @@
 import { mapVerifiedAiHistoricalFills } from '../../supabase/functions/_shared/ckq_ai_historical_fill_ingest_draft.mjs';
 
 const RUN_KEY = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
+const PUBLIC_CATEGORY=Object.freeze({'trend-v1':'trend','pullback-v1':'pullback','benchmark-v1':'benchmark'});
+const PUBLIC_ACTORS=new Set(['dot-replay','emp-operations','emp-development','emp-design','ai-trend','ai-pullback']);
+const ROLES=['ai_crew','employee','dot_sim'];
 const SHA_HEX = /^[a-f0-9]{64}$/;
 const enc = new TextEncoder();
 const dec = new TextDecoder('utf-8',{fatal:true});
@@ -35,7 +38,7 @@ function pnlOf(source) {
  * loadPrivateArtifact returns { bytes:Uint8Array, manifest } from write-protected storage.
  * manifest.artifactSha256 and publicBoardApproved must be persisted independently of the raw runtime request.
  */
-export function makeBoardImporter({ authorizeAdmin, loadPrivateArtifact, appendBatch }) {
+export function makeBoardImporter({ authorizeAdmin, loadPrivateArtifact, appendBatch, includeContext=false }) {
   if ([authorizeAdmin, loadPrivateArtifact, appendBatch].some(x => typeof x !== 'function')) bad('missing_trusted_dependencies');
   return async function importByRunId(request, requestAuth) {
     // A browser can send only the opaque ID; no quote, balances, records, or role fields.
@@ -52,16 +55,25 @@ export function makeBoardImporter({ authorizeAdmin, loadPrivateArtifact, appendB
     if (digest !== manifest.artifactSha256) bad('artifact_digest_mismatch');
     const input = JSON.parse(dec.decode(bytes));
     const mapped = mapVerifiedAiHistoricalFills(input, manifest);
+    const teamContext=new Map((manifest.teams??[]).map(t=>[t.id,t]));
     const originals = new Map(input.fills.map(fill => [fill.executionId, fill]));
     const runId = await stableUuid('ckq.ai-team-historical.run.v1', manifest.source, request.runId);
     const rows = await Promise.all(mapped.map(async fill => {
       const raw = originals.get(fill.execution_id);
       if (fill.symbol.length > 15) bad('ticker_outside_board_schema');
+      const team=teamContext.get(raw.teamId);
+      let projection={role:'ai_crew'};
+      if(includeContext){
+        if(!team||!ROLES.includes(team.role??'ai_crew')||
+           !Object.hasOwn(PUBLIC_CATEGORY,team.strategyVersion))bad('unverified_public_context');
+        projection={role:team.role??'ai_crew',strategy_category:PUBLIC_CATEGORY[team.strategyVersion]};
+        if(PUBLIC_ACTORS.has(team.id))projection.actor_code=team.id;
+      }
       return {
         id: await stableUuid('ckq.ai-team-historical.execution.v1', runId, fill.execution_id),
         run_id: runId, source_hash: digest,
         market_date: sessionDate(raw.marketDate, fill.executed_at),
-        origin:'room_paper', mode:'room_replay', role:'ai_crew', currency:'USD',
+        origin:'room_paper', mode:'room_replay', ...projection, currency:'USD',
         ticker:fill.symbol, side:fill.side, units:fill.quantity_micros/1e6,
         price:fill.price_micros_usd/1e6, fee:fill.fee_micros_usd/1e6, realized_pnl:pnlOf(raw)
       };

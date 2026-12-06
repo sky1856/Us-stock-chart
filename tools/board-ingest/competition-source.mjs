@@ -53,7 +53,7 @@ export function loadCompetitionBundle({manifestBytes,fillBytes,scannerBytes,trus
   const {m,index}=scopedScanner(scannerBytes,manifest.datasetSha256);
   const teams=new Map();
   manifest.teams.forEach(team=>{
-    if(!team||!ID.test(team.id??'')||teams.has(team.id)||!ID.test(team.strategyVersion??'')||
+    if(!team||!ID.test(team.id??'')||teams.has(team.id)||!ID.test(team.strategyVersion??'')||!['ai_crew','employee','dot_sim'].includes(team.role??'ai_crew')||
        !Number.isInteger(team.feeBps)||team.feeBps<0||team.feeBps>100||
        !Number.isInteger(team.slippageBps)||team.slippageBps<0||team.slippageBps>100)fail('invalid_team_rules');
     teams.set(team.id,{...team,teamName:label(team.teamName,60),strategy:label(team.strategy,140)});
@@ -99,11 +99,11 @@ export function loadCompetitionBundle({manifestBytes,fillBytes,scannerBytes,trus
 
 /* The production operator injects the same independently authorized server
  * receiver as before. No browser route, untrusted balance, or tournament reset. */
-export async function connectCompetitionBundle(bundle, { authorizeAdmin, requestAuth, appendBatch }) {
+export async function connectCompetitionBundle(bundle, { authorizeAdmin, requestAuth, appendBatch, includeContext=false }) {
   // Never trust a caller-supplied verified bundle object: verify the signed files again.
   const checked=loadCompetitionBundle(bundle);
   const run=makeBoardImporter({authorizeAdmin,loadPrivateArtifact:async id=>id===checked.manifest.runId?
-     {bytes:checked.fillBytes,manifest:checked.manifest}:undefined,appendBatch});
+     {bytes:checked.fillBytes,manifest:checked.manifest}:undefined,appendBatch,includeContext});
   const receipt=await run({runId:checked.manifest.runId},requestAuth);
   return {receipt,csv:checked.csv,competitionId:checked.manifest.competitionId};
 }

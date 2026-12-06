@@ -45,6 +45,7 @@ async function load(){
  return {scannerBytes,expectedScannerSha256:pin,trustedEngineSha256:enginePin,config};
 }
 Deno.serve(makeCompetitionHandler({
+ includeContext:true,
  enabled:!!(base&&anon&&serviceKey)&&Deno.env.get('CKQ_GAME_COMPETITION_ENABLED')!=='false',
  async verifyUser(authorization:string){
   const r=await fetch(base+'/auth/v1/user',{redirect:'error',signal:AbortSignal.timeout(5000),headers:{apikey:anon||'',authorization}});

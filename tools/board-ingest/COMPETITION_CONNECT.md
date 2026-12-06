@@ -52,3 +52,21 @@ scanner commit and digest, a separately measured engine digest, and a trusted
 server-only round configuration. It starts disabled; do not reuse research-only
 authorization or a game PIN to publish official records. Deployment and the
 first real run are separate from this staging work.
+
+## Public information and internal collection
+The owner-approved internal recorded round replays three staff character slots,
+two AI teammates, and Dot against the same pinned market snapshot and cost rules.
+These are simulated decisions, not trades made by the people who use the game.
+Guests are not a prerequisite and previously recorded guest fills are preserved.
+
+On the shared board, every visitor can read verified prices, realized net P&L,
+role, curated in-game simulation labels and the actual published strategy rules.
+Only new verified runs contain strategy context; old rows are never guessed.
+Private decision history remains archived; usernames, tokens, and internal IDs
+are never part of the public projection. The first internal run generated 155
+paper fills in the isolated test: staff 59, AI teammates 55, Dot 41. This is not
+a production result until the owner explicitly publishes it.
+
+Use `CKQ_PINNED_SCANNER=... node --test tools/board-ingest/cohort-public.test.mjs`
+with the snapshot pinned by the release config and installed PGlite to verify
+the actual 155-fill round and three public pages without writing to production.
