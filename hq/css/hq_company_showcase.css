@@ -1,0 +1,20 @@
+/* Company office: one glass display case, no inventory or gameplay mutations. */
+.co-case{--case-gold:#efcf8e;--case-line:#ad8a505e;box-sizing:border-box;display:grid;grid-template-columns:116px minmax(0,1fr);align-items:center;gap:14px;margin:10px 0 12px;padding:12px;border:1px solid var(--case-line);border-radius:14px;background:radial-gradient(ellipse at 8% 0,#3d352a82,transparent 68%),linear-gradient(145deg,#18202d,#111824);box-shadow:inset 0 1px #e4c68721;text-align:left;color:#f5eddc}
+.co-case *{box-sizing:border-box}
+.co-case-display{margin:0;position:relative;display:grid;place-items:center;min-height:104px;overflow:hidden;border:1px solid #bd9c6a8a;border-radius:10px;background:radial-gradient(ellipse at 50% 3%,#cba85665,transparent 58%),linear-gradient(121deg,#20334a 0%,#101c2b 63%,#243f4d);box-shadow:inset 0 0 14px #0b101bc2,0 5px 10px #06070a90}
+.co-case-display::before{content:"";position:absolute;inset:5px 5px 19px;border:1px solid #c0d7e735;border-radius:6px;background:linear-gradient(118deg,transparent 16%,#e1f6ff15 30%,transparent 36%,transparent 61%,#c9ebfd12 70%,transparent 74%)}
+.co-case-display::after{content:"";position:absolute;inset:auto 10px 12px;height:10px;border-radius:50% 50% 18% 18%;background:linear-gradient(180deg,#715b42,#2a2424);box-shadow:0 5px 0 #171618,0 7px 0 #d1a05c50}
+.co-case-display span{z-index:1;display:grid;place-items:center;width:36px;height:36px;margin-bottom:6px;border:1px dashed #dcbf8073;border-radius:50%;font-size:20px;font-weight:400;color:#ddbf85;background:#141b26a8}
+.co-case-copy{min-width:0}
+.co-case-kicker,.co-case h3,.co-case p{margin:0}
+.co-case-kicker{display:block;color:var(--case-gold);font-size:10px;letter-spacing:.07em;font-weight:750}
+.co-case h3{font-size:16px;line-height:1.35;margin-top:2px;color:#f8efde}
+.co-case p{margin:4px 0 7px;font-size:12px;line-height:1.45;overflow-wrap:anywhere;color:#c3cbd5}
+.co-case p strong{font-weight:700;color:#fff1cd}
+.co-case-link{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;padding:4px 9px;border:1px solid #b9975f92;border-radius:8px;background:linear-gradient(180deg,#493a29,#2c241d);color:#ffe1a0;text-decoration:none!important;white-space:nowrap;max-width:100%;font-size:12px;font-weight:750;line-height:1.2}
+.co-case-link:hover{border-color:#e2bf7e;background:#53412b}
+.co-case-link:focus-visible{outline:2px solid #fff1be;outline-offset:2px}
+.co-case-display img{position:absolute;inset:6px 7px 19px;width:calc(100% - 14px);height:calc(100% - 25px);object-fit:cover;border-radius:6px}
+@media(max-width:420px){.co-case{grid-template-columns:78px minmax(0,1fr);gap:9px;padding:9px}.co-case-display{min-height:96px}.co-case h3{font-size:15px}.co-case p{font-size:11px}}
+
+[data-auction-admin] [hidden]{display:none!important}[data-auction-admin] label{display:inline-flex;flex-direction:column;gap:5px;max-width:100%;font-size:.83rem}[data-auction-admin] input,[data-auction-admin] select{max-width:100%;min-height:44px;padding:7px 10px;border:1px solid #685b4d;border-radius:8px;background:#121a27;color:#f4e5cf}[data-auction-admin] .adm-row{flex-wrap:wrap}

@@ -27,6 +27,7 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
 <link rel="stylesheet" href="css/hq_private_surfaces.css?v=ckq03a">
 <link rel="stylesheet" href="css/hq_team_xp.css?v=ckq03a">
 <link rel="stylesheet" href="css/hq_private_viewport.css?v=ckq03a">
+<link rel="stylesheet" href="css/hq_company_showcase.css?v=20261206-case1">
 </head>
 <body>
 
@@ -816,7 +817,16 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button></div>
     <div class="hq-body">
       <div class="company-box" data-company-box></div>
-      <div class="myoffice-wrap" data-myoffice hidden><div class="myoffice-h"><b class="myoffice-t">🏢 내 사무실 · 회사 경영</b> <em>팀원 인사 · 보상 · 교본 장착</em><span class="om-co" data-co-name></span><button class="vip-back" type="button" data-room-open="sec" style="margin-left:auto">💼 비서실</button><button class="vip-back" type="button" data-room-open="adv">🎯 전략실</button><button class="vip-back" id="ckqDinnerOpen" type="button">🍽️ 회식</button></div><details data-ckq-alloc class="ckq-alloc"><summary>AI 팀원 실전투자금 배분</summary>
+      <div class="myoffice-wrap" data-myoffice hidden><div class="myoffice-h"><b class="myoffice-t">🏢 내 사무실 · 회사 경영</b> <em>팀원 인사 · 보상 · 교본 장착</em><span class="om-co" data-co-name></span><button class="vip-back" type="button" data-room-open="sec" style="margin-left:auto">💼 비서실</button><button class="vip-back" type="button" data-room-open="adv">🎯 전략실</button><button class="vip-back" id="ckqDinnerOpen" type="button">🍽️ 회식</button></div><section class="co-case" data-company-showcase aria-labelledby="coCaseTitle">
+  <figure class="co-case-display" aria-hidden="true"><span>◇</span></figure>
+  <div class="co-case-copy">
+    <span class="co-case-kicker">회사 컬렉션 · 0 / 1</span>
+    <h3 id="coCaseTitle">유리 진열장</h3>
+    <p><strong>비어 있음</strong> · 회사당 골동품 한 점을 전시하는 공간입니다.</p>
+    <a class="co-case-link" href="antique-gallery.html">경매장 보기 <span aria-hidden="true">›</span></a>
+  </div>
+</section>
+<details data-ckq-alloc class="ckq-alloc"><summary>AI 팀원 실전투자금 배분</summary>
 <p>매매용 실전투자금($)만 배분합니다. 게임머니(G)와는 별개입니다. 기본은 현금 20%, 나머지는 팀원에게 균등 배분합니다.</p>
 <form><div data-alloc-rows></div><p role="status" data-alloc-message></p><div class="ckq-alloc-actions">
 <button class="vip-back" type="button" data-alloc-equal>균등 배분</button><button class="vip-back" type="submit">저장</button>
@@ -1215,6 +1225,29 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
             </details>
           </div>
         </div>
+<div class="adm-card adm-wide" data-auction-admin>
+  <h3>🏛️ 특별품 경매</h3>
+  <p class="adm-note">관리자 최초 출품 전용입니다. 미리보기만 열면 공개되지 않습니다.</p>
+  <div class="adm-row"><button type="button" class="adm-b1 gold" data-auction-form-open aria-controls="ckqAuctionAdminPanel" aria-expanded="false">🏛️ 경매 등록</button></div>
+  <section hidden id="ckqAuctionAdminPanel" aria-label="특별품 경매 등록">
+    <form data-auction-terms>
+      <div class="adm-row"><label for="ckqAuctionItem">경매품 <select id="ckqAuctionItem" name="item"><option value="founder-pocketwatch">001 · 창립자의 황금 회중시계</option></select></label></div>
+      <div class="adm-row"><label for="ckqAuctionOpening">시작가 (G) <input id="ckqAuctionOpening" name="opening" type="number" inputmode="numeric" min="1" max="100000" step="1" required></label>
+      <label for="ckqAuctionStep">최소 인상폭 (G) <input id="ckqAuctionStep" name="step" type="number" inputmode="numeric" min="1" max="100000" step="1" required></label></div>
+      <div class="adm-row"><label for="ckqAuctionStart">시작 시간 (한국시간) <input id="ckqAuctionStart" name="starts" type="datetime-local"></label></div>
+      <p class="adm-note">시작 시간을 비우면 공개 즉시 시작합니다. 시작 후 24시간 동안 입찰할 수 있습니다.</p>
+      <div class="adm-row"><button type="submit" class="adm-b1">미리보기</button></div>
+    </form>
+    <div class="adm-card" data-auction-preview hidden>
+      <b>공개 전 미리보기</b>
+      <p data-auction-summary></p>
+      <label for="ckqAuctionCode">관리자 일회용 공개 코드 <input id="ckqAuctionCode" type="password" name="ckq-auction-code" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40"></label>
+      <div class="adm-row"><button type="button" class="adm-b1 gold" data-auction-publish>경매 공개</button></div>
+    </div>
+    <p class="adm-note" data-auction-admin-status role="status" aria-live="polite"></p>
+  </section>
+</div>
+
         <div class="adm-card adm-wide" data-adm-wallets>
           <h4>👥 등록된 참가자 전체 <em>hq_wallets · 회사·총자산·최근 갱신</em></h4>
           <div data-adm-wallet-list><p class="adm-note">불러오는 중…</p></div>
@@ -1927,5 +1960,6 @@ const MAX=10000;
 })();
 </script>
 <script src="js/hq_dinner.js?v=20261205daily1"></script>
+<script src="js/hq_auction_admin.js?v=20261206-featured1"></script>
 </body>
 </html>
