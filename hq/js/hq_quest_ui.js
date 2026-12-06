@@ -44,8 +44,21 @@ function qstYday(day) {
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
 }
+function qstDeviceAttendance() {
+  var w = window.ckqDeviceWallet;
+  return w && w.hasAttendance() ? w : null;
+}
+function qstAttendAmount(v) { return qstDeviceAttendance() ? Number(v).toLocaleString('ko-KR') + ' G' : hqUSD(v); }
+function qstAttendRewards() { var w = qstDeviceAttendance(); return w ? w.attendanceRewards : QV.att; }
+var qstAttendanceBusy;
 function qstAttendanceStatus(q, day) {
   day = day || qstAttendanceDay();
+  var w = qstDeviceAttendance();
+  if (w) {
+    var a = w.attendanceState(day);
+    return a ? { day: day, done: a.done, streak: a.streak, next: a.streak % 7, best: a.best, balance: a.game_cents/100 }
+      : { day: day, pending: true, done: false, streak: 0, next: 0, best: 0 };
+  }
   var done = q.attDay === day;
   var streak = (done || q.attDay === qstYday(day)) ? Math.max(0, Math.floor(qstNum(q.streak))) : 0;
   return { day: day, done: done, streak: streak, next: streak % 7 };
@@ -104,6 +117,24 @@ function qstPay(usd, xp) {
 
 /* ── 🔥 연속 출석 ─────────────────────────────────────────────────────── */
 function qstAttend() {
+  var wallet = qstDeviceAttendance();
+  if (wallet) {
+    if (qstAttendanceBusy) return 0;
+    qstAttendanceBusy = true;
+    var b = document.querySelector('[data-qst-att]');
+    if (b) b.disabled = true;
+    return wallet.claimAttendance().then(function(a) {
+      hqToast(a.reward_cents ? '연속 ' + a.streak + '일 출석 · ' + qstAttendAmount(a.reward_cents / 100) + ' 지급'
+        : '오늘 출석은 이미 완료했습니다', a.reward_cents ? 'ok' : 'warn');
+      return a.reward_cents / 100;
+    }).catch(function() {
+      hqToast('출석을 확인하지 못했어요. 다시 눌러 주세요.', 'warn');
+      return 0;
+    }).finally(function() {
+      qstAttendanceBusy = false;
+      paintQuest();
+    });
+  }
   var q = qstState(), att = qstAttendanceStatus(q);
   if (att.done) { hqToast('오늘 출석은 이미 완료했습니다 — 내일 또 만나요', 'warn'); return 0; }
   q.streak = att.streak + 1;
@@ -442,18 +473,19 @@ function qstHints(tri) {
 
 /* ── 📖 게임 설명서 ⑦단계 — 보상 숫자를 QV 에서 그대로 뽑아 쓴다 ───────── */
 function qstManualHTML() {
-  var a = QV.att;
+  var a = qstAttendRewards();
   return '<b>🧩 실전 차트 퀴즈</b> — 실제 미국주식 일봉(종목·날짜를 가린 블라인드 차트)을 보고 '
     + '“다음 10거래일 방향”을 ① 상승 돌파 · ② 하락 이탈 · ③ 박스권 횡보 중에 고릅니다. '
     + '정답 <b>+' + hqUSD(QV.quizWin[0]) + ' · +' + QV.quizWin[1] + ' XP</b>, 오답도 <b>+' + hqUSD(QV.quizLose[0]) + ' · +' + QV.quizLose[1] + ' XP</b> (1일 1회).'
     + '<br><b>✅ 일일 미션 3종</b> — 🔍 차트·종목 1회 점검(+' + hqUSD(QV.task.check[0]) + ') · 🏢 회의실 참여 1회(+' + hqUSD(QV.task.meet[0]) + ') · 🧩 오늘의 차트 퀴즈(+' + hqUSD(QV.task.quiz[0]) + '). '
     + '3종을 모두 수령하면 <b>🎉 올클리어 +' + hqUSD(QV.clear[0]) + ' · +' + QV.clear[1] + ' XP</b> (매일 리셋).'
-    + '<br><b>🔥 연속 출석</b> — 매일 첫 출석으로 1일 ' + hqUSD(a[0]) + ' → 7일 ' + hqUSD(a[6]) + ' (7일마다 한 바퀴). '
+    + '<br><b>🔥 연속 출석</b> — 매일 첫 출석으로 1일 ' + qstAttendAmount(a[0]) + ' → 7일 ' + qstAttendAmount(a[6]) + ' (7일마다 한 바퀴). '
     + '<b>🎖️ 승진 성과급</b> — 선임 ' + hqUSD(QV.promo['선임']) + ' · 책임 ' + hqUSD(QV.promo['책임']) + ' · 수석 ' + hqUSD(QV.promo['수석']) + ' · 팀장 ' + hqUSD(QV.promo['팀장']) + ' (직급에 처음 오를 때 1회).'
     + '<br><b>🌙 오늘 밤 장 예측 챌린지</b> — 밤 11시(KST) 정규장 개장 전까지, 시총 상위에서 매일 새로 뽑히는 <b>3종목</b> 중 '
     + '상승 1위를 고르거나(1위 <b>2.0배</b> · 2위 <b>1.2배</b> · 3위 <b>꽝</b>) <b>QQQ 업/다운</b>(적중 <b>2.0배</b>)에 참가비 $100 / $300 / $500 으로 참여합니다. '
     + '다음 날 시세 데이터가 갱신되면 <b>실제 등락률로 자동 정산</b>됩니다.'
-    + '<br>※ 퀴즈·미션·출석·예측 당첨금은 <b>현금(지갑)에만</b> 들어가고, <b>직급 승진(총수익)에는 반영되지 않습니다</b>.';
+    + (qstDeviceAttendance() ? '<br>※ 출석 보상은 <b>게임머니 지갑</b>에만 들어갑니다. 실전투자금은 바뀌지 않습니다.'
+      : '<br>※ 퀴즈·미션·출석·예측 당첨금은 <b>현금(지갑)에만</b> 들어가고, <b>직급 승진(총수익)에는 반영되지 않습니다</b>.');
 }
 function qstPaintManual() {
   var el = document.querySelector('[data-qst-manual]');
@@ -489,21 +521,22 @@ function qstChipHTML(att) {
     var lit = i < completed, next = i === att.next && !lit;
     out += '<span class="qst-chip' + (lit ? ' on' : '') + (next ? ' next' : '') + '"'
       + (lit ? ' aria-label="' + (i + 1) + '일 출석 완료"' : next ? ' aria-label="' + (i + 1) + '일 ' + (done ? '다음 보상' : '출석 가능') + '"' : '') + '>'
-      + '<b>' + (i + 1) + '일</b><i>' + hqUSD(QV.att[i]) + '</i></span>';
+      + '<b>' + (i + 1) + '일</b><i>' + qstAttendAmount(qstAttendRewards()[i]) + '</i></span>';
   }
   return out;
 }
 function qstHeroHTML(q) {
   var att = qstAttendanceStatus(q), done = att.done, st = att.streak;
-  var next = QV.att[att.next];
+  var rewards = qstAttendRewards(), next = rewards[att.next];
+  var server = qstDeviceAttendance();
   return '<div class="qst-hero">'
     + '<div class="qst-hero-top"><span class="qst-fire">🔥</span>'
-    + '<div class="qst-hero-tx"><b>연속 출석 ' + st + '일</b>'
-    + '<i>최고 ' + qstNum(q.best) + '일 · 7일마다 한 바퀴 (1일 ' + hqUSD(QV.att[0]) + ' → 7일 ' + hqUSD(QV.att[6]) + ')</i></div>'
-    + '<span class="qst-wal">🪙 ' + hqUSD(shopBalance()) + '</span></div>'
+    + '<div class="qst-hero-tx"><b>' + (att.pending ? '연속 출석' : '연속 출석 ' + st + '일') + '</b>'
+    + '<i>최고 ' + qstNum(server ? att.best : q.best) + '일 · 7일마다 한 바퀴 (1일 ' + qstAttendAmount(rewards[0]) + ' → 7일 ' + qstAttendAmount(rewards[6]) + ')</i></div>'
+    + '<span class="qst-wal">🪙 ' + (server ? (att.pending ? '게임머니 지갑' : qstAttendAmount(att.balance)) : hqUSD(shopBalance())) + '</span></div>'
     + '<div class="qst-chips">' + qstChipHTML(att) + '</div>'
-    + '<button class="qst-btn ' + (done ? 'done' : 'gold') + '" type="button" data-qst-att="1"' + (done ? ' disabled' : '') + '>'
-    + (done ? '✓ 오늘 출석 완료 — 내일 +' + hqUSD(next) : '🔥 출석 체크 +' + hqUSD(next)) + '</button>'
+    + '<button class="qst-btn ' + (done ? 'done' : 'gold') + '" type="button" data-qst-att="1"' + (done || qstAttendanceBusy ? ' disabled' : '') + '>'
+    + (done ? '✓ 오늘 출석 완료 · 내일 +' + qstAttendAmount(next) : att.pending ? '🔥 출석 체크' : '🔥 출석 체크 +' + qstAttendAmount(next)) + '</button>'
     + '</div>';
 }
 function qstTaskRow(key, em, nm, sub, q, extra, label) {
@@ -675,6 +708,11 @@ function qstTabsHTML() {
 function paintQuest() {
   var host = document.getElementById('qstBody');
   if (!host) return;
+  var wallet = qstDeviceAttendance();
+  if (wallet && !wallet.attendanceState(qstAttendanceDay())) {
+    var status = wallet.attendanceStatus();
+    if (status) status.then(function(a) { if (a && a.day === qstAttendanceDay()) paintQuest(); }).catch(function(){});
+  }
   try { qstRoomReady(); } catch (e) {}
   try { qstPromoSync(true); } catch (e) {}
   try { qstSettlePred(); } catch (e) {}
