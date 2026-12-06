@@ -36,10 +36,19 @@ function qstHash(str) {
 }
 function qstRand(key) { return (qstHash(key) % 10000) / 10000; }
 function qstToday() { return quizToday(); }
+function qstAttendanceDay(now) {
+  return new Date((now == null ? Date.now() : now) + 9 * 3600000).toISOString().slice(0, 10);
+}
 function qstYday(day) {
-  var d = new Date(String(day) + 'T00:00:00');
-  d.setDate(d.getDate() - 1);
+  var d = new Date(String(day) + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
+}
+function qstAttendanceStatus(q, day) {
+  day = day || qstAttendanceDay();
+  var done = q.attDay === day;
+  var streak = (done || q.attDay === qstYday(day)) ? Math.max(0, Math.floor(qstNum(q.streak))) : 0;
+  return { day: day, done: done, streak: streak, next: streak % 7 };
 }
 function qstKstMin() {
   var d = new Date();
@@ -95,10 +104,10 @@ function qstPay(usd, xp) {
 
 /* ── 🔥 연속 출석 ─────────────────────────────────────────────────────── */
 function qstAttend() {
-  var q = qstState(), day = qstToday();
-  if (q.attDay === day) { hqToast('오늘 출석은 이미 완료했습니다 — 내일 또 만나요', 'warn'); return 0; }
-  q.streak = (q.attDay === qstYday(day)) ? qstNum(q.streak) + 1 : 1;
-  q.attDay = day;
+  var q = qstState(), att = qstAttendanceStatus(q);
+  if (att.done) { hqToast('오늘 출석은 이미 완료했습니다 — 내일 또 만나요', 'warn'); return 0; }
+  q.streak = att.streak + 1;
+  q.attDay = att.day;
   q.best = Math.max(qstNum(q.best), q.streak);
   var pay = QV.att[(q.streak - 1) % 7];
   qstPay(pay, 0);
@@ -454,7 +463,7 @@ function qstPaintManual() {
 /* ── 배지 · 화면 ──────────────────────────────────────────────────────── */
 function qstClaimable() {
   var q = qstState(), day = qstToday(), n = 0;
-  if (q.attDay !== day) n++;
+  if (!qstAttendanceStatus(q).done) n++;
   if (q.tasks.check === 1 || q.tasks.meet === 1 || q.tasks.quiz === 1) n++;
   if (!q.clear && q.tasks.check === 2 && q.tasks.meet === 2 && q.tasks.quiz === 2) n++;
   if (q.quizDay !== day) n++;
@@ -471,26 +480,28 @@ function qstBadge() {
   var t = document.querySelector('[data-qst-banner]');
   if (t) t.classList.toggle('qbadge', on);
 }
-function qstChipHTML() {
-  var q = qstState(), day = qstToday(), done = (q.attDay === day), st = qstNum(q.streak);
-  var pos = done ? ((st - 1) % 7) : (st % 7);
+function qstChipHTML(att) {
+  var done = att.done, st = att.streak;
+  var completed = st ? ((st - 1) % 7) + 1 : 0;
+  if (!done && att.next === 0) completed = 0;
   var out = '';
   for (var i = 0; i < 7; i++) {
-    var lit = done ? (i <= pos) : (i < pos);
-    out += '<span class="qst-chip' + (lit ? ' on' : '') + (i === pos && !done ? ' next' : '') + '">'
+    var lit = i < completed, next = i === att.next && !lit;
+    out += '<span class="qst-chip' + (lit ? ' on' : '') + (next ? ' next' : '') + '"'
+      + (lit ? ' aria-label="' + (i + 1) + '일 출석 완료"' : next ? ' aria-label="' + (i + 1) + '일 ' + (done ? '다음 보상' : '출석 가능') + '"' : '') + '>'
       + '<b>' + (i + 1) + '일</b><i>' + hqUSD(QV.att[i]) + '</i></span>';
   }
   return out;
 }
 function qstHeroHTML(q) {
-  var day = qstToday(), done = (q.attDay === day), st = qstNum(q.streak);
-  var next = QV.att[done ? (st % 7) : ((st % 7))];
+  var att = qstAttendanceStatus(q), done = att.done, st = att.streak;
+  var next = QV.att[att.next];
   return '<div class="qst-hero">'
     + '<div class="qst-hero-top"><span class="qst-fire">🔥</span>'
     + '<div class="qst-hero-tx"><b>연속 출석 ' + st + '일</b>'
     + '<i>최고 ' + qstNum(q.best) + '일 · 7일마다 한 바퀴 (1일 ' + hqUSD(QV.att[0]) + ' → 7일 ' + hqUSD(QV.att[6]) + ')</i></div>'
     + '<span class="qst-wal">🪙 ' + hqUSD(shopBalance()) + '</span></div>'
-    + '<div class="qst-chips">' + qstChipHTML() + '</div>'
+    + '<div class="qst-chips">' + qstChipHTML(att) + '</div>'
     + '<button class="qst-btn ' + (done ? 'done' : 'gold') + '" type="button" data-qst-att="1"' + (done ? ' disabled' : '') + '>'
     + (done ? '✓ 오늘 출석 완료 — 내일 +' + hqUSD(next) : '🔥 출석 체크 +' + hqUSD(next)) + '</button>'
     + '</div>';
@@ -678,7 +689,7 @@ function paintQuest() {
   host.scrollTop = keep;
   qstBadge();
   var sub = document.getElementById('qstSub');
-  if (sub) sub.textContent = '일일 퀘스트 3종 · 차트 퀴즈 · 연속 출석 ' + qstNum(q.streak) + '일 · 장 예측';
+  if (sub) sub.textContent = '일일 퀘스트 3종 · 차트 퀴즈 · 연속 출석 ' + qstAttendanceStatus(q).streak + '일 · 장 예측';
 }
 
 /* ── 이벤트 ──────────────────────────────────────────────────────────── */
@@ -1347,7 +1358,7 @@ qstRoomReady();
       var bs = document.querySelector('[data-qst-banner-sub]');
       if (bs) {
         var q = qstState(), n = qstClaimable();
-        bs.textContent = '연속 출석 ' + qstNum(q.streak) + '일 · 일일 퀘스트 3종 · 🧩 차트 퀴즈 · 🌙 장 예측'
+        bs.textContent = '연속 출석 ' + qstAttendanceStatus(q).streak + '일 · 일일 퀘스트 3종 · 🧩 차트 퀴즈 · 🌙 장 예측'
           + (n ? ' · 미수령 ' + n + '건' : '');
       }
     } catch (e) {}
