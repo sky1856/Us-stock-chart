@@ -56,6 +56,7 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
 #blind-holdings .desk-position{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 0}
 .desk-position strong,.desk-position small{display:block}.desk-position strong{font-variant-numeric:tabular-nums}.desk-position small{margin-top:3px;color:#c6d1df;font-size:.75rem}
 .desk-position .btn{padding:4px 10px;color:#f0d6ae;border-color:#666375}
+.desk-realized{margin-top:10px;border-top:1px solid #40536a;padding-top:10px}.desk-realized h4{margin:0;color:#f3ddba;font-size:.86rem}
 .desk-realized strong{display:block;font-size:1rem;color:#f8ddb0;margin:.3rem 0}
 .desk-realized p{margin:0;font-size:.82rem;color:#d2dfee}
 #blind-round-panel{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 8px}
@@ -67,7 +68,7 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
 @media(max-width:420px){.blind-story-image{aspect-ratio:1.82}.blind-story-info{padding:10px 12px 12px}.blind-story-info h1{font-size:1.48rem}.blind-desk{padding:9px}.desk-module{padding:9px}}
 </style>
 <script src="js/hq_blind_admin_wallet.js?v=20261206-adminwallet1" defer></script>
-<script src="js/hq_blind_paper_status.js?v=20261206-trading-desk1" defer></script>
+<script src="js/hq_blind_paper_status.js?v=20261206-sell-record1" defer></script>
 </head><body><main>
 <nav aria-label="가상사옥 이동"><a class="btn hq-back" href="./"><span aria-hidden="true">‹</span> 가상사옥 돌아가기</a></nav>
 <header class="blind-story">
@@ -105,11 +106,11 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
 <p id="blind-order-status" role="status" aria-live="polite"></p>
 <div class="desk-stack desk-records">
 <section class="desk-module"><h3>보유 종목</h3><ul class="order-list" id="blind-holdings"></ul></section>
-<section class="desk-module"><h3>주문 기록</h3><ul class="order-list" id="blind-orders"></ul></section>
-<section class="desk-module desk-realized" id="blind-realized" hidden aria-labelledby="blind-realized-title">
-<h3 id="blind-realized-title">확정 손익</h3><strong id="blind-realized-total" hidden></strong>
+<section class="desk-module"><h3>주문·매도 기록</h3><ul class="order-list" id="blind-orders"></ul>
+<section class="desk-realized" id="blind-realized" hidden aria-labelledby="blind-realized-title">
+<h4 id="blind-realized-title">매도 확정 손익</h4><strong id="blind-realized-total" hidden></strong>
 <p id="blind-realized-note"></p><ul class="order-list" id="blind-realized-auto" hidden></ul>
-</section></div>
+</section></section></div>
 </section>
 <section class="card" aria-label="모의투자 규칙"><dl>
 <div><dt>하루 매수 한도</dt><dd>한국시간 자정 G 잔액의 30%를 모든 종목 합산으로 적용합니다. 매도해도 당일 한도는 돌아오지 않습니다.</dd></div>
