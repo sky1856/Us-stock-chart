@@ -8013,8 +8013,22 @@
      · P1-7(2026-11-29): 보유 평가액(invest_val)을 지갑과 hq_wallets 에 함께 적는다
        (서버 컬럼이 아직 없으면 400 없이 로컬 값만 유지).
      ============================================================ */
-  var HQW_KEY = 'ckq.hq.wallet.v1';       /* 회의실 상점 지갑 (읽기·쓰기 공용) */
-  var HQI_KEY = 'ckq.hq.invest.v1';       /* 이 카드의 보유·체결 기록 */
+  var HQS_KEY = 'ckq.hq.slot';
+  var HQ_EMBED = /\/hq\/room-paper\.html$/.test(location.pathname);
+  var HQ_SLOT = HQ_EMBED ? new URLSearchParams(location.search).get('gameSlot') : 'main';
+  function hqRoomSlotMatches() {
+    if (!HQ_EMBED) return true;
+    try {
+      if (!HQ_SLOT || (localStorage.getItem(HQS_KEY) || 'main') !== HQ_SLOT) return false;
+      if (HQ_SLOT === 'main') return true;
+      if (!/^c[a-z0-9]{1,24}$/.test(HQ_SLOT)) return false;
+      var slots = JSON.parse(localStorage.getItem('ckq.hq.slots') || '[]');
+      return Array.isArray(slots) && slots.some(function (slot) { return slot && slot.id === HQ_SLOT; });
+    } catch (e) { return false; }
+  }
+  var HQ_SUFFIX = HQ_SLOT === 'main' ? '' : '.' + HQ_SLOT;
+  var HQW_KEY = 'ckq.hq.wallet.v1' + HQ_SUFFIX;
+  var HQI_KEY = 'ckq.hq.invest.v1' + HQ_SUFFIX;
   var HQ_BASE = 10000;                    /* 회의실 최초 지급 $10,000 */
   var HQ_SB_URL = 'https://ysetufmhcimqtpwvewmw.supabase.co';
   var HQ_SB_KEY = 'sb_publishable_eQ0nKLJQIjJ2ZKNukvex3A_uMWUDADA';
@@ -8037,6 +8051,7 @@
 
   function hqInvLoad() {
     hqInv = { v: 1, name: '', realized: 0, positions: {}, fills: [], guardAt: '', bankrupts: 0, wiped: 0, resets: [] };
+    if (!hqRoomSlotMatches()) return;
     try {
       var o = JSON.parse(localStorage.getItem(HQI_KEY) || 'null');
       if (!o || typeof o !== 'object') return;
@@ -8055,9 +8070,11 @@
     } catch (e) { /* 저장소 차단 */ }
   }
   function hqInvSave() {
+    if (!hqRoomSlotMatches()) return;
     try { localStorage.setItem(HQI_KEY, JSON.stringify(hqInv)); } catch (e) {}
   }
   function hqWalletLoad() {
+    if (!hqRoomSlotMatches()) return null;
     try {
       var o = JSON.parse(localStorage.getItem(HQW_KEY) || 'null');
       if (o && typeof o === 'object') return o;
@@ -8065,7 +8082,7 @@
     return null;
   }
   function hqWalletSave() {
-    if (!hqWallet) return;
+    if (!hqWallet || !hqRoomSlotMatches()) return;
     hqWallet.at = new Date().toISOString();
     try { localStorage.setItem(HQW_KEY, JSON.stringify(hqWallet)); } catch (e) {}
   }
@@ -8234,6 +8251,13 @@
   }
   /* 지금 이 화면이 보고 있는 계정이 회장(개발자) 계정인가 — 연결된 이름, 없으면 이 브라우저 지갑 이름 */
   function hqChair() { return hqIsChairName(hq.name || hqOwnName()); }
+  function hqChairMayPlay() {
+    if (!HQ_EMBED || HQ_SLOT !== 'main' || !hqRoomSlotMatches() || !hqChair() || !hqWallet) return false;
+    try {
+      return parent !== window && parent.location.origin === location.origin &&
+        typeof parent.adminMode === 'function' && parent.adminMode() === true;
+    } catch (e) { return false; }
+  }
   /* 회의실 순위표와 같은 정렬 — 총순자산 내림차순(동률이면 잔액) · 회장 행 제외 */
   function hqSortedRows() {
     return (hq.rows || []).filter(function (r) { return !hqIsChairRow(r); }).sort(function (a, b) {
@@ -8273,7 +8297,7 @@
   /* 보유 평가액을 'ckq.hq.wallet.v1' 에 함께 적는다 — 회의실은 모르는 칸을 그대로 보존한다.
      · 변화가 1센트 미만이면 쓰지 않는다(다른 탭 storage 이벤트로 화면을 계속 다시 그리지 않도록) */
   function hqWalletInvestSync(force) {
-    if (!hqWallet) return 0;
+    if (!hqWallet || !hqRoomSlotMatches()) return 0;
     if (hqChair()) return 0;          /* 👑 회장 계정은 지갑을 건드리지 않는다(#30974) */
     var v = hqInvestVal();
     var had = hqWallet.invest_val != null;
@@ -8367,7 +8391,7 @@
   /* 내 행을 UPSERT — 다른 칸(의상 수·팀원·회사·사무실·룩)은 서버에 있던 값을 그대로 다시 써서 지우지 않는다
      · 등록이 확인된 내 지갑(hq.verified)일 때만 보낸다 — 남의 행을 건드릴 길을 남기지 않는다 */
   function hqPush() {
-    if (!hq.verified || !hq.name || !hqWallet) return;
+    if (!hq.verified || !hq.name || !hqWallet || !hqRoomSlotMatches()) return;
     if (hqChair()) return;            /* 👑 회장 계정은 서버(hq_wallets) 로 쓰지 않는다(#30974) */
     var b = hqBook();
     var mv = hqWalletInvestSync(true);                 /* 로컬 지갑에도 평가액을 적어 둔다(P1-7) */
@@ -8717,6 +8741,7 @@
     });
   }
   function hqRefresh() {
+    if (hqChairMayPlay()) { hqInvLoad(); hqBoot(); hqMsg('관리자 모의투자 잔액을 새로 읽었습니다. 순위에는 반영되지 않아요.', 'ok'); return; }
     if (hq.refreshing) return;                 /* 연타 — 한 번만 돈다 */
     hq.refreshing = true;
     hqPullBtn(true);
@@ -8757,7 +8782,7 @@
     hqPull(function (rankOK) {
       if (!rankOK) { finish('warn', '최신 순위를 불러오지 못해 마지막 순위를 표시합니다'); return; }
       if (!nm) {                             /* 이름이 없을 때만 지문 대조 */
-        var f = hqFingerprint();
+        var f = HQ_EMBED ? null : hqFingerprint();
         if (f) nm = String(f.name);
       }
       if (!nm) { hq.verified = false; hq.gateKind = 'nomatch'; finish('gate', '내 지갑을 서버의 어느 행과 연결할지 확인하지 못했습니다'); return; }
@@ -8791,10 +8816,14 @@
     if (!hqWallet) { hq.verified = false; hq.gateKind = 'nowallet'; hqRender(); hqPull(); return; }
     hqGuard();                         /* 새로고침 첫 판단 — spent·bankrupts·resetAt 대조 */
     var nm = hqOwnName();
+    if (HQ_EMBED && hqIsChairName(nm)) {
+      hq.name = nm; hq.verified = hqChairMayPlay();
+      hqRender(); return;              /* 관리자 회장: 내 게임 지갑만, 서버 순위 기록은 금지 */
+    }
     /* 순위 목록을 먼저 읽는다 — 이름 표기가 바뀌었을 때 같은 사람 행을 찾는 데 쓴다 */
     hqPull(function () {
       if (nm) { hqCheckName(nm); return; }
-      var row = hqFingerprint();
+      var row = HQ_EMBED ? null : hqFingerprint();
       if (row) hqCheckName(String(row.name));
       else { hq.verified = false; hq.gateKind = 'nomatch'; hqRender(); }
     });
@@ -8802,8 +8831,11 @@
 
   /* ── 매수 · 매도 ── */
   function hqTrade(side) {
-    if (hqChair()) return hqMsg('👑 박지훈 회장님(개발자) 계정은 지갑 매매에서 제외됩니다 — 테스트용 보조 캐릭터로 전환해 주세요', 'warn');
+    var currentWallet = HQ_EMBED ? hqWalletLoad() : hqWallet;
+    if (!hqRoomSlotMatches() || (HQ_EMBED && (!currentWallet || hqPlainName(currentWallet.name || '') !== hqPlainName(hq.name || '')))) return hqMsg('활성 캐릭터가 바뀌었습니다. 게임에서 모의투자를 다시 열어 주세요.', 'warn');
+    if (hqChair() && !hqChairMayPlay()) return hqMsg('👑 박지훈 회장님(개발자) 계정은 지갑 매매에서 제외됩니다 — 테스트용 보조 캐릭터로 전환해 주세요', 'warn');
     if (!hq.verified || !hq.name || !hqWallet) return hqMsg('이 브라우저에 등록된 내 회의실 지갑으로만 매매할 수 있습니다 — 아래 안내대로 회의실에서 내 캐릭터로 먼저 입장(등록)해 주세요', 'err');
+    if (HQ_EMBED) { hqWallet = currentWallet; hqInvLoad(); }
     /* 매매 직전 가드 — 초기화된 지갑으로 옛 보유를 매도해 원금을 되살리는 길을 먼저 막는다 */
     var gd = hqGuard();
     if (gd.reset) { hqRender(); return hqMsg(hqGuardNote + ' — 다시 눌러 주세요', 'warn'); }
@@ -8866,8 +8898,8 @@
         '</div><div class="s">' + s + '</div></div>';
     };
     /* 👑 회장 계정 — 연결은 끝났어도 지갑 숫자는 한 줄도 그리지 않는다(#30974·#30977) */
-    var chair = hqChair();
-    var con = hq.verified && !!hqWallet && !chair;   /* 연결 전에는 숫자 대신 — (0 으로 보이면 잔액이 0인 줄 안다) */
+    var chair = hqChair() && !hqChairMayPlay();
+    var con = hq.verified && !!hqWallet && !chair && hqRoomSlotMatches();   /* 연결 전에는 숫자 대신 — (0 으로 보이면 잔액이 0인 줄 안다) */
     /* 총 자산 내역 — 회의실 hqTotalNet() 과 같은 식(예금·대출·자산가치 포함) */
     var wb = (hqWallet && hqWallet.bank && typeof hqWallet.bank === 'object') ? hqWallet.bank : {};
     var dep = Number(wb.dep) || 0, loan = Number(wb.loan) || 0, ast = hqAssetsMine(hqWallet);
@@ -8975,7 +9007,7 @@
     var qty = Number((($('#hqQty') || {}).value || '')) || 0;
     var amt = qty * px, b = hqBook();
     var pos = hqInv.positions[t] || { q: 0, avg: 0 };
-    if (!hq.verified || hqChair()) {      /* 잠금 상태 — 0을 잔액처럼 보여주지 않는다 */
+    if (!hq.verified || (hqChair() && !hqChairMayPlay())) {      /* 잠금 상태 — 0을 잔액처럼 보여주지 않는다 */
       el.innerHTML = '주문금액 <b>' + usd(amt) + '</b><br>' + (hqChair()
         ? '👑 회장 계정은 지갑 매매에서 제외됩니다 — 테스트용 보조 캐릭터로 전환해 주세요'
         : '이 브라우저에 등록된 내 지갑을 연결하면 매수·매도할 수 있습니다');
@@ -9040,12 +9072,12 @@
     };
     /* 다른 탭(회의실)에서 지갑이 바뀌면 즉시 반영 — 지갑이 사라지면 연결도 풀린다 */
     window.addEventListener('storage', function (e) {
-      if (!e || e.key !== HQW_KEY) return;
+      if (!e || (e.key !== HQW_KEY && !(HQ_EMBED && e.key === HQS_KEY))) return;
       var w = hqWalletLoad();
       if (!w) { hqWallet = null; hq.verified = false; hq.gateKind = 'nowallet'; hqRender(); return; }
       hqWallet = w;
       hqGuard();                       /* 회의실 탭에서 초기화·파산이 일어났으면 이 자리에서 정산 */
-      if (hq.verified) hqRender(); else hqBoot();
+      if (hq.verified && !hqChairMayPlay()) hqRender(); else hqBoot();
     });
     hqBoot();
   }

@@ -32,8 +32,14 @@ def updated_stamp(data_js):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--external', action='store_true', help='Reference same-origin versioned assets instead of embedding them')
+    parser.add_argument('--room-sheet', action='store_true', help='Build the game’s same-origin, active-character order sheet')
     args = parser.parse_args()
     tpl = read('template.html')
+    output = OUT
+    if args.room_sheet:
+        args.external = True
+        output = os.path.join(os.path.dirname(OUT), 'hq', 'room-paper.html')
+        tpl = tpl.replace('<head>', '<head>\n<base href="../">', 1)
     for token, fname in (('__CSS__', 'ui.css'), ('__DATA__', 'data.js'), ('__WFDATA__', 'wfdata.js'),
                          ('__ENGINE__', 'engine.js'), ('__ACCT__', 'acct.js'),
                          ('__EDUFIG__', 'edufig.js'), ('__UI__', 'ui.js')):
@@ -62,9 +68,9 @@ def main():
         stamp = updated_stamp(read('data.js'))
         tpl = tpl.replace('__UPDATED__', stamp or '')
         print('updatedAt(KST): %s' % (stamp or '—'))
-    with open(OUT, 'w', encoding='utf-8') as f:
+    with open(output, 'w', encoding='utf-8') as f:
         f.write(tpl)
-    print('wrote %s (%.2f MB)' % (OUT, len(tpl.encode()) / 1e6))
+    print('wrote %s (%.2f MB)' % (output, len(tpl.encode()) / 1e6))
     # 문서·화면·상수 드리프트 자동 대조 (실패하면 빌드 실패로 본다)
     import subprocess
     chk = os.path.join(HERE, 'check_invariants.py')

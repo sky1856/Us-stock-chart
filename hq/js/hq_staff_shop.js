@@ -68,7 +68,7 @@
   /* 보유 종목 스냅샷 — 검색기 회의실 가상투자(같은 오리진)의 수량·평단 */
   function ck4Positions() {
     var o = null;
-    try { o = JSON.parse(localStorage.getItem('ckq.hq.invest.v1') || 'null'); } catch (e) { o = null; }
+    try { o = JSON.parse(localStorage.getItem(investKeyOf(curSlot())) || 'null'); } catch (e) { o = null; }
     if (!o || !o.positions || typeof o.positions !== 'object') return {};
     if (o.name && String(o.name) !== String(lbName())) return {};
     return o.positions;

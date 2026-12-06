@@ -1115,10 +1115,10 @@ function qstRoomReady() {
     /* 검색기 회의실 가상투자 기록(ckq.hq.invest.v1)의 이름도 같이 바꿔 준다.
        안 바꾸면 이름을 바꾼 순간 내 보유 주식 평가액이 0 이 되어 총순자산이 폭락한다(P0-9). */
     try {
-      var o = JSON.parse(localStorage.getItem('ckq.hq.invest.v1') || 'null');
+      var o = JSON.parse(localStorage.getItem(investKeyOf(curSlot())) || 'null');
       if (o && typeof o === 'object') {
         o.name = nm;                                  /* 이름을 바꾸면 보유 주식 평가액이 0 이 되지 않게 함께 바꾼다 */
-        localStorage.setItem('ckq.hq.invest.v1', JSON.stringify(o));
+        localStorage.setItem(investKeyOf(curSlot()), JSON.stringify(o));
       }
     } catch (e) {}
     /* 🪄 B안 — 첫 입장이면 새로고침 뒤 전면 출근 리포트 대신 환영 토스트 1개만 띄운다 */

@@ -2421,7 +2421,7 @@ try { paintBankSub(); } catch (e) {}
     try { paintMyIdentity(); } catch (e) {}
     try { paintHqNext(); } catch (e) {}
     window.addEventListener('storage', function (e) {
-      if (e.key === 'ckq.hq.invest.v1') { try { paintHqNext(); } catch (err) {} }
+      if (e.key === investKeyOf(curSlot())) { try { paintHqNext(); } catch (err) {} }
     });
     try { paintBsRecent(); } catch (e) {}
   })();

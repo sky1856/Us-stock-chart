@@ -1,7 +1,7 @@
 /* Game UI only: reuse the first-party simulator, wallet, registration checks and trade math. */
 (function () {
   'use strict';
-  var tradeURL = new URL('../?mtab=room', window.location.href);
+  var tradeURL = new URL('room-paper.html?mtab=room', window.location.href);
   var buttons = Array.from(document.querySelectorAll('[data-hq-paper-open]'));
   if (!buttons.length) return;
   var dialog = document.createElement('dialog'), frame = null, timer = null, opener = null;
@@ -25,6 +25,19 @@
     direct.textContent = '기존 모의투자 화면 열기';
     status.append(direct);
   }
+  addEventListener('storage', function (event) {
+    // The legacy main-slot listener already handles the default character.
+    if (typeof curSlot !== 'function' || curSlot() === 'main' || event.key !== walletKeyOf(curSlot()) || !dialog.open) return;
+    try {
+      var wallet = shopLoad();
+      if (!wallet) return;
+      SHOP.spent = hqNum(wallet.spent);
+      SHOP.prize = hqNum(wallet.prize);
+      SHOP.pnlCut = hqNum(wallet.pnlCut);
+      SHOP.invest_val = hqNum(wallet.invest_val);
+      paintShop();
+    } catch (e) {}
+  });
   var embeddedCSS = [
     'html,body{margin:0!important;min-width:0!important;padding:0!important;overflow-x:hidden!important}',
     'body>:not(.shell):not(#bootLoad):not(#bootTip){display:none!important}',
@@ -40,17 +53,9 @@
   buttons.forEach(function (button) {
     button.addEventListener('click', function () {
       if (dialog.open) return;
-      if (typeof dialog.showModal !== 'function') { location.assign(tradeURL.href); return; }
       opener = button;
-      // The existing scanner order screen is bound to the main game wallet.
-      // Never send orders to that wallet while an alternate game slot is active.
-      if (typeof curSlot === 'function' && curSlot() !== 'main') {
-        status.textContent = '이 화면은 기본 캐릭터 지갑과 연결됩니다. 기본 캐릭터로 전환한 뒤 열어 주세요.';
-        status.hidden = false;
-        dialog.showModal();
-        close.focus();
-        return;
-      }
+      tradeURL.searchParams.set('gameSlot', typeof curSlot === 'function' ? curSlot() : 'main');
+      if (typeof dialog.showModal !== 'function') { location.assign(tradeURL.href); return; }
       status.textContent = '기존 게임 지갑과 종가를 불러오는 중…'; status.hidden = false;
       var next = document.createElement('iframe');
       next.className = 'hq-paper-frame';

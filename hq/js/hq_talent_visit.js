@@ -146,7 +146,7 @@
   }
   function hqInvestVal(name) {
     var o = null;
-    try { o = JSON.parse(localStorage.getItem('ckq.hq.invest.v1') || 'null'); } catch (e) { o = null; }
+    try { o = JSON.parse(localStorage.getItem(investKeyOf(curSlot())) || 'null'); } catch (e) { o = null; }
     if (!o || !o.positions || typeof o.positions !== 'object') return 0;
     var nm = String(name == null ? lbName() : name);
     if (o.name && String(o.name) !== nm) return 0;        /* 다른 사람 기록이면 계산하지 않는다 */
