@@ -28,7 +28,10 @@
    root.hidden=r.status!=='ready';
    if(root.hidden){off.hidden=true;return;}
    off.hidden=!r.enabled;
-   var clock='한국시간 12:30 · 19:00 · 22:00';
+   var fallback=['10:30','13:30','15:30','17:30','19:30','21:30'];
+   var configured=Array.isArray(r.slots)&&r.slots.length===fallback.length&&
+    new Set(r.slots).size===fallback.length&&r.slots.every(t=>typeof t==='string'&&/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(t));
+   var clock='한국시간 '+(configured?r.slots:fallback).join(' · ');
    if(!r.enabled){
     note.textContent=justOff?'자동 실행 OFF. 이미 예약되거나 시작한 회차는 그대로 진행합니다.':'자동 실행 OFF · '+clock+' · 블라인드 모의주식 실행을 확인하면 켜집니다.';
     return;

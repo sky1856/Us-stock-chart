@@ -34,7 +34,7 @@ export async function handleBlindAutoControl(req:Request,d:Deps){
   if(out?.status==='unavailable')return reply(200,{status:'unavailable'});
   if(out?.status!=='ready'||typeof out.enabled!=='boolean'||!Number.isSafeInteger(out.remaining)||out.remaining<0)
    return reply(503,{status:'unavailable'});
-  return reply(200,{status:'ready',enabled:out.enabled,remaining:out.remaining,timezone:'Asia/Seoul',slots:['12:30','19:00','22:00'],
+  return reply(200,{status:'ready',enabled:out.enabled,remaining:out.remaining,timezone:'Asia/Seoul',slots:Array.isArray(out.slots)&&out.slots.length<=6?out.slots.filter((s:unknown)=>typeof s==='string'&&/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(s)):[],
    last_outcome:['launched','skipped_overlap','no_candidate'].includes(out.last_outcome)?out.last_outcome:null,
    last_planned_at:typeof out.last_planned_at==='string'?out.last_planned_at:null});
  }catch{return reply(503,{status:'unavailable'});}

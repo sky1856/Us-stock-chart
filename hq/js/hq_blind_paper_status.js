@@ -7,7 +7,7 @@
  var market=null, own=null, alias='A', side='buy', busy=false, refreshing=false, retry=null;
  var ma=['#f2c952','#60bef7','#f88c90','#be9cf1','#65d9a9'];
  var texts={unavailable:'현재 열린 블라인드 모의투자 회차가 없습니다.',waiting:'다음 회차가 시작되기 전입니다.',ended:'이 회차는 종료됐습니다. 종목명과 전체 차트를 확인할 수 있어요.'};
- var outcomes={submitted:'다음 시가 주문이 접수됐어요.',cancelled:'주문을 취소했습니다.',daily_limit:'하루 매수 한도를 초과했습니다.',day_changed:'한국시간 날짜가 바뀌어 매수가 취소됐습니다.',orders_closed:'이 회차의 주문 접수가 끝났어요.',insufficient_shares:'매도할 보유 수량이 부족합니다.',insufficient_g:'게임머니가 부족합니다.',balance_limit:'잔액 상한을 넘는 주문입니다.',order_limit:'이 회차의 주문 횟수 한도에 도달했습니다.',cannot_cancel:'이미 체결됐거나 취소할 수 없는 주문입니다.'};
+ var outcomes={submitted:'다음 시가 주문이 접수됐어요.',cancelled:'주문을 취소했습니다.',daily_limit:'하루 매수 한도를 초과했습니다.',round_limit:'이 회차의 매수 한도를 초과했습니다.',day_changed:'한국시간 날짜가 바뀌어 매수가 취소됐습니다.',orders_closed:'이 회차의 주문 접수가 끝났어요.',insufficient_shares:'매도할 보유 수량이 부족합니다.',insufficient_g:'게임머니가 부족합니다.',balance_limit:'잔액 상한을 넘는 주문입니다.',order_limit:'이 회차의 주문 횟수 한도에 도달했습니다.',cannot_cancel:'이미 체결됐거나 취소할 수 없는 주문입니다.'};
  function g(c){return typeof c==='number'?(c/100).toLocaleString('ko-KR',{maximumFractionDigits:2})+' G':'—';}
  function h(){try{var d=localStorage.getItem(adminView?'ckq.game.blind-admin.device.v1':'ckq.game.device-wallet.v1'),c=localStorage.getItem(adminView?'ckq.game.blind-admin.character.v1':'ckq.game.device-character.v1');return /^[a-f0-9]{64}$/.test(d||'')&&/^[a-f0-9-]{36}$/i.test(c||'')?{device_key:d,character_id:c}:null;}catch(_){return null;}}
  async function api(path,data){
@@ -88,7 +88,15 @@
   }
  }
  function walletStat(label,value){var n=node('span','');n.className='stat';if(value==null){n.textContent=label;return n;}var l=node('span',label+' '),v=node('strong',value);l.className='stat-label';v.className='stat-value';n.append(l,v);return n;}
+ function roundQuota(){return (own?.quota_scope??market?.quota_scope??'round')==='round';}
+ function renderRules(){
+  var local=roundQuota();
+  get('blind-budget-title').textContent=local?'회차당 매수 한도':'하루 매수 한도 (이 회차)';
+  get('blind-budget-rule').textContent=local?'회차 시작 시 G 잔액의 30%까지 모든 종목을 합쳐 살 수 있습니다. 매도해도 그 회차 한도는 돌아오지 않습니다.':'이 회차는 한국시간 자정 G 잔액의 30%를 모든 종목에 합산 적용합니다. 매도해도 당일 한도는 돌아오지 않습니다.';
+  get('blind-duration-rule').textContent=(market?.duration_seconds===600?'이 회차는 기존 규칙대로 10분입니다. 새 회차는 20분입니다.':'한 회차는 20분입니다.')+' 자동모드가 켜져 있으면 한국시간 10:30·13:30·15:30·17:30·19:30·21:30에 열립니다.';
+ }
  function render(){
+  renderRules();
   var show=['open','ended'].includes(market?.status)&&Array.isArray(market?.symbols)&&market.symbols.length>0;
   get('blind-trading').hidden=!show;
   get('blind-status').textContent=market?.status==='open'?'진행 중 · '+market.day+' / 20 거래일':texts[market?.status]??'회차를 확인할 수 없어요.';
@@ -101,7 +109,7 @@
   get('blind-quote').textContent=priceText(s);draw(s);get('blind-ma').hidden=false;
   get('blind-ma').replaceChildren(...[5,20,60,120,240].map((day,i)=>{var n=node('span',day+'일선');n.style.color=ma[i];return n;}));
   get('blind-wallet').replaceChildren(...(own&&Number.isSafeInteger(own.game_cents)
-    ?[walletStat('게임머니',g(own.game_cents)),walletStat('오늘 남은 매수 한도',g(own.remaining_cents))]
+    ?[walletStat('게임머니',g(own.game_cents)),walletStat(roundQuota()?'이 회차 남은 매수 한도':'오늘 남은 매수 한도',g(own.remaining_cents))]
     :[walletStat(h()?'지갑을 확인하는 중입니다.':adminView?'관리자 테스트 지갑을 연결해 주세요.':'게임 캐릭터를 등록하면 G로 주문할 수 있어요.')]));
   renderRealized();
   get('blind-order').hidden=!own?.order_open||market.status!=='open';
@@ -162,7 +170,7 @@
   var q=Number(get('blind-qty').value);
   if(!Number.isSafeInteger(q)||q<1||q>100000){message('수량은 1주 이상 정수로 적어 주세요.');return;}
   if(!(retry&&retry.alias===alias&&retry.side===side&&retry.qty===q)){
-    if(q>available()){message(side==='buy'?'현재 잔액 또는 하루 한도를 넘어요.':'매도 가능한 수량을 넘어요.');return;}
+    if(q>available()){message(side==='buy'?(roundQuota()?'현재 잔액 또는 회차 한도를 넘어요.':'현재 잔액 또는 하루 한도를 넘어요.'):'매도 가능한 수량을 넘어요.');return;}
     retry={alias,side,qty:q,request_id:crypto.randomUUID()};
   }
   send('submit',retry);

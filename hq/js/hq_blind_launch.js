@@ -36,7 +36,7 @@
    if(r.status==='ready'){
     draft=explain?{candidate_id:r.candidate_id,revision:r.revision,confirmation:r.confirmation}:null;
     panel.hidden=!draft;
-    note.textContent=draft?'확인하면 1분 뒤 A–J 10종목이 '+([600,1200].includes(r.duration_seconds)?r.duration_seconds/60:20)+'분간 열립니다. 게임머니(G) 전용입니다. 첫 회차를 예약하면서 자동모드가 켜집니다 (한국시간 12:30·19:00·22:00).':'실행할 회차 데이터가 준비됐습니다.';
+    note.textContent=draft?'확인하면 1분 뒤 A–J 10종목이 '+([600,1200].includes(r.duration_seconds)?r.duration_seconds/60:20)+'분간 열립니다. 게임머니(G) 전용입니다. 첫 회차를 예약하면서 자동모드가 켜집니다 (한국시간 10:30·13:30·15:30·17:30·19:30·21:30).':'실행할 회차 데이터가 준비됐습니다.';
     return;
    }
    draft=null;panel.hidden=true;
