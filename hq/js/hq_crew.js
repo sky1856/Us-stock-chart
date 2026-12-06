@@ -436,9 +436,12 @@
   function crewDaily() {          /* 하루 손익 합계 — 팀원 한 명 한 명의 손익을 더한다 */
     var sum = 0;
     crewPeople().forEach(function (p) {
+      if (crewIsResearchSupport(p.role)) return;
       if (crewPayoutBlocked(p.role)) { sum += strategyPnlOf(p); return; }   /* 🧭 실체결 정산(기록된 거래일) */
       sum += personDayNet(p);
     });
+    var m = SHOP.morning;
+    if (m && m.day === quizToday()) sum += hqNum(m.crewSupport);
     return Math.round(sum * 100) / 100;
   }
   function scoutQuizBonus() { return Math.min(500, crewHave('scout') * 50); }
@@ -485,9 +488,30 @@
   }
   /* 카드 설명문(cap)의 '일급 $X' 를 실제 카드 급여(crewCardPay)와 같은 값으로 맞춘다.
      · P1-4 (2026-11-29) — 같은 카드에 '일급 $40'과 '급여/일 $10'이 4배 차이로 같이 찍히던 문제. */
+  /* Research support earns an in-game contribution, never a trade or research-board fill. */
+  function crewIsResearchSupport(k) {
+    var base = crewBaseKey(k);
+    return base === 'intern1' || base === 'intern2' || base === 'intern3';
+  }
+  function crewResearchAverages(parts, deptIds) {
+    var teams = new Map(), total = 0, count = 0;
+    parts.forEach(function(x) {
+      if (x.support || x.available === false || !Number.isFinite(x.v)) return;
+      total += x.v; count++;
+      var dept = x.p.dept;
+      if (!deptIds.has(dept)) return;
+      var row = teams.get(dept) || {total:0, count:0};
+      row.total += x.v; row.count++; teams.set(dept, row);
+    });
+    return function(p) {
+      var row = deptIds.has(p.dept) ? teams.get(p.dept) : {total:total, count:count};
+      return row && row.count ? Math.round(row.total / row.count * 100) / 100 : 0;
+    };
+  }
   function crewCapDesc(c) {
     if (!c) return '';
     var pay = hqUSD(crewCardPay(c));
+    if (crewIsResearchSupport(c.k)) return '리서치 지원 · 소속팀 평균, 미배정 시 회사 평균 · 일급 ' + pay;
     /* 8차 — 운용 단위(alloc)도 실제 값으로 다시 쓴다(카드 설명문 하드코딩 방지) */
     var g = Math.max(1, hqNum(c.grade) || 1);
     var alloc = hqUSD((hqNum(c.alloc) || 0) * (1 + 0.1 * (g - 1)));
@@ -694,29 +718,29 @@
      상한이 없으면 상승일마다 순자산의 10~20%가 새 돈으로 찍혀 3개월에 경제가 무너진다. */
     var CREW_DAY_CAP;
   function crewLevNow() {
-    var n = Math.max(1, crewPeople().length);
+    var n = Math.max(1, crewPeople().filter(function(p) { return !crewIsResearchSupport(p.role); }).length);
     return Math.min(CREW_LEV.max, CREW_LEV.base + CREW_LEV.step * (n - 1));
   }
   function crewAllocW(c) { return Math.sqrt(hqNum(c.alloc) / 40000) * hqNum(c.beta); }
   function crewAllocOf(c) {
-    if (!c) return 0;
+    if (!c || crewIsResearchSupport(c.k)) return 0;
     var nw = Math.max(0, hqTotalNet());
     if (!(nw > 0)) return 0;
     var capv = hqNum(c.alloc) * (1 + 0.1 * ((crewLevel(c.k) || 1) - 1));
     var tot = 0;
-    crewPeople().forEach(function (p) { var cp = crewInfo(p.role); if (cp) tot += crewAllocW(cp); });
+    crewPeople().forEach(function (p) { var cp = crewInfo(p.role); if (cp && !crewIsResearchSupport(cp.k)) tot += crewAllocW(cp); });
     if (!(tot > 0)) return 0;
     var a = nw * crewLevNow() * (crewAllocW(c) / tot) / Math.max(0.05, hqNum(c.beta));
     return Math.max(0, Math.min(capv, Math.round(a * 100) / 100));
   }
   function personAlloc(p) {
     var c = p ? crewInfo(p.role) : null;
-    if (!c) return 0;
+    if (!c || crewIsResearchSupport(c.k)) return 0;
     var nw = Math.max(0, hqTotalNet());
     if (!(nw > 0)) return 0;
     var capv = hqNum(c.alloc) * (1 + 0.1 * (personLv(p) - 1));
     var tot = 0;
-    crewPeople().forEach(function (q) { var cq = crewInfo(q.role); if (cq) tot += crewAllocW(cq); });
+    crewPeople().forEach(function (q) { var cq = crewInfo(q.role); if (cq && !crewIsResearchSupport(cq.k)) tot += crewAllocW(cq); });
     if (!(tot > 0)) return 0;
     var a = nw * crewLevNow() * (crewAllocW(c) / tot) / Math.max(0.05, hqNum(c.beta));
     return Math.max(0, Math.min(capv, Math.round(a * 100) / 100));
@@ -724,10 +748,12 @@
   function personDay(p) {
     var c = p ? crewInfo(p.role) : null;
     if (!c) return 0;
+    if (crewIsResearchSupport(p.role)) return 0;
     if (c.strategy) return 0;          /* 🧭 전략 팀원 — QQQ 공통 등락 대체 지급 금지(settleDay 로만) */
     return personAlloc(p) * c.beta * marketChg() * personBookMul(p) * (1 + furnProfit() / 100);
   }
   function personDayNet(p) {
+    if (p && crewIsResearchSupport(p.role)) return 0;
     if (p && crewPayoutBlocked(p.role)) return 0;   /* 🧭 가드 — 시장 등락을 읽지 않는다(실체결 정산) */
     var v = personDay(p), buf = equipBuff(p);
     v = v * (1 + hqNum(buf.profit) / 100);                       /* 🎒 보조템 · 💞 팀 케미 수익 가산 */
@@ -978,8 +1004,10 @@
         + '<span class="om-nm">👤 ' + esc(personName(p)) + ' <b class="om-xn">' + c.nm + '</b>'
         + '<i>Lv.' + personLv(p) + ' · ' + esc(personRank(p)) + ' · 급여/일 ' + hqUSD(personSal(p)) + ' · ' + loy + '% '
         + (loy < 40 ? '📄 이적 희망' : loyalWord(loy)) + ' · 누적 ' + hqSigned(hqNum(p.pnl)) + '</i>'
-        + '<i class="om-tend">' + crewTendText(pid) + ' · 📈 ' + personRetText(p) + '</i>'
-        + (typeof ck6TradeLine === 'function' ? ck6TradeLine(p) : '')
+        + '<i class="om-tend">' + (crewIsResearchSupport(p.role)
+          ? '리서치 지원 · ' + (deptOfPerson(p) ? '소속팀' : '회사') + ' 평균 손익 · 게임머니 전용'
+          : crewTendText(pid) + ' · 📈 ' + personRetText(p)) + '</i>'
+        + (!crewIsResearchSupport(p.role) && typeof ck6TradeLine === 'function' ? ck6TradeLine(p) : '')
         + (coupleOf(p) ? '<i class="om-tend"><span class="couple-b">' + coupleText(p) + '</span></i>' : '')
         + equipBadges(p, 'om')
         + lvBarHTML(pXp(p), 'ai')
@@ -1474,6 +1502,12 @@
   function crewPayToday() {
     var def = crewDefense(), sum = 0;
     crewPeople().forEach(function (p) {
+      if (crewIsResearchSupport(p.role)) {
+        var m = SHOP.morning;
+        var actual = (m && m.day === quizToday() && m.crewSupportPay) || {};
+        sum += Object.hasOwn(actual, p.id) ? hqNum(actual[p.id]) : personSal(p);
+        return;
+      }
       if (crewPayoutBlocked(p.role)) {          /* 🧭 전략 팀원 — 시장 배율 없이 오늘 정산된 손익의 감면만 */
         sum += personSal(p) * strategyPayMul(strategyPnlOf(p));
         return;
@@ -1492,6 +1526,10 @@
     var gross = 0, pay = 0, base = 0, parts = [];
     crewPeople().forEach(function (p) {
       var v, rec = null, mul = null;
+      if (crewIsResearchSupport(p.role)) {
+        parts.push({p:p, v:0, pay:0, support:true});
+        return;
+      }
       if (crewPayoutBlocked(p.role)) {
         /* 🧭 전략 팀원 — 하루 손익 = 그 거래일 실제 체결 실현손익(settleDay). QQQ 등락을 읽지 않는다.
            · 같은 거래일을 두 번 정산하지 않는다(duplicate = 이미 지급된 봉 → 이 사람은 건너뛴다).
@@ -1506,7 +1544,18 @@
       }
       var sal = personSal(p), pp = Math.round(sal * mul * 100) / 100;
       gross += v; pay += pp; base += sal;
-      parts.push({ p: p, v: v, pay: pp, strat: (rec && rec.ok) ? rec : null });
+      parts.push({ p: p, v: v, pay: pp, strat: (rec && rec.ok) ? rec : null,
+        available: !crewPayoutBlocked(p.role) || !!(rec && rec.ok) });
+    });
+    var researchAvg = crewResearchAverages(parts, new Set(depts().map(function(d) { return d.id; })));
+    var supportPay = Object.create(null);
+    parts.forEach(function(x) {
+      if (!x.support) return;
+      x.v = researchAvg(x.p);
+      var sal = personSal(x.p);
+      x.pay = Math.round(sal * strategyPayMul(x.v) * 100) / 100;
+      supportPay[x.p.id] = x.pay;
+      gross += x.v; pay += x.pay; base += sal;
     });
     gross = Math.round(gross * 100) / 100;
     pay = Math.round(pay * 100) / 100;
@@ -1526,7 +1575,7 @@
     SHOP.prize = Math.round((hqNum(SHOP.prize) + gain) * 100) / 100;
     /* 팀원 개인 누적 수익·경험치 — 한 명 한 명 따로 쌓인다 */
     parts.forEach(function (x) {
-      personRetTick(x.p, x.v);
+      if (!x.support) personRetTick(x.p, x.v);
       var v = Math.round((x.v - x.pay - crewFeeOf(x.p, x.v)) * 100) / 100;
       x.p.pnl = Math.round((hqNum(x.p.pnl) + v) * 100) / 100;
       if (v > 0) {
@@ -1544,6 +1593,8 @@
       crewFee: fee, crewBase: Math.round(base * 100) / 100,
       crewCut: Math.round((base - pay) * 100) / 100, def: def,
       crewStrategy: strat,
+      crewSupport: Math.round(parts.reduce(function(sum,x) { return sum + (x.support ? x.v : 0); }, 0) * 100) / 100,
+      crewSupportPay: supportPay,
       pay: hqNum((SHOP.morning || {}).pay) };
     shopSave();
     loyalOfficeTick(); resumeTick();

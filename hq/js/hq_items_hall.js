@@ -760,12 +760,13 @@
   }
   function ck6PickSym(seed) { var a = ck6ScanList(); return a[ck6Hash(seed) % a.length]; }
   function ck6TradesOf(p) {
+    if (p && crewIsResearchSupport(p.role)) return [];
     var P = ck6P(), id = (p && p.id) ? p.id : '';
     return (id && Array.isArray(P.trades[id])) ? P.trades[id] : [];
   }
   /* 정산 1회 = 거래 1~2건 기록 (그날 실제 손익을 종목별로 나눠 담는다) */
   function ck6TradeTick(p, dayV, day) {
-    if (!p || !p.id) return;
+    if (!p || !p.id || crewIsResearchSupport(p.role)) return;
     day = day || ck4Today();
     var P = ck6P();
     var arr = P.trades[p.id] = Array.isArray(P.trades[p.id]) ? P.trades[p.id] : [];
@@ -788,7 +789,7 @@
     var ppl = [];
     try { ppl = crewPeople(); } catch (e) { return; }
     ppl.forEach(function (p) {
-      if (!p || !p.id) return;
+      if (!p || !p.id || crewIsResearchSupport(p.role)) return;
       if (ck6TradesOf(p).length) return;
       var pnl = hqNum(p.pnl);
       if (!pnl) return;
