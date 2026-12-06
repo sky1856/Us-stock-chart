@@ -850,10 +850,6 @@
         + '<em>' + crewCapDesc(c) + '</em>'
         + '<i class="crew-skill">🎯 ' + c.skill + '</i>'
         + '<i class="crew-price">고용가 <b>' + hqUSD(c.price) + '</b> · 급여/일 <b>' + hqUSD(crewCardPay(c)) + '</b> · ' + crewCommText(c) + '</i>'
-        + '<i class="crew-live">오늘 실적/일 ' + hqSigned(crewOneDay(c))
-        + ' · 운용 ' + hqUSD(crewAllocOf(c))
-        + ' · 기대 생산/일 ' + hqSigned(Math.round(crewAllocOf(c) * c.beta * marketChg() * 100) / 100)
-        + ' · 몸값 ' + hqUSD(crewValue(c.k)) + '</i>'
         + '</span>'
         + '<span class="crew-have">' + have + '명</span>'
         + (owner
@@ -874,8 +870,7 @@
     }
     Array.prototype.forEach.call(document.querySelectorAll('[data-crew-cap]'), function (el) { el.textContent = crewCapText(); });
     html += '<div class="crew-sum">👥 내 팀원 ' + n + '명 · 정원 ' + (crewCap() === Infinity ? '∞' : crewCap() + '명')
-      + (n ? ' · ' + crewRegime() : '') + ' · 오늘 손익 ' + hqSigned(crewDaily())
-      + ' (시황 연동 · 수익도 손실도 실시간) · 1명당 ' + hqUSD(Math.min.apply(null, CREW.map(function (c) { return c.price; })))
+      + ' · 1명당 ' + hqUSD(Math.min.apply(null, CREW.map(function (c) { return c.price; })))
       + '~' + hqUSD(Math.max.apply(null, CREW.filter(function (c) { return !c.grade; }).map(function (c) { return c.price; })))
       + ' · 전문가 15종 + 고레벨 9종</div>';
     Array.prototype.forEach.call(document.querySelectorAll('[data-crew-list]'), function (el) { el.innerHTML = html; });
@@ -894,9 +889,7 @@
         + '<em>' + crewCapDesc(c) + '</em>'
         + '<i class="crew-skill">🎯 ' + c.skill + '</i>'
         + '<i class="crew-price">고용가 <b>' + hqUSD(c.price) + '</b> · 급여/일 <b>' + hqUSD(crewCardPay(c)) + '</b> · ' + crewCommText(c) + '</i>'
-        + '<i class="crew-live">오늘 실적/일 ' + hqSigned(crewOneDay(c))
-        + ' · 레벨 보너스 +' + Math.round((LV_BONUS.ai[(hqNum(c.grade) || 1) - 1] || 0) * 100) + '%'
-        + ' · 몸값 ' + hqUSD(crewValue(c.k)) + '</i>'
+        + '<i class="crew-live">레벨 보너스 +' + Math.round((LV_BONUS.ai[(hqNum(c.grade) || 1) - 1] || 0) * 100) + '%</i>'
         + '</span>'
         + '<span class="crew-have">' + have + '명</span>'
         + (owner
