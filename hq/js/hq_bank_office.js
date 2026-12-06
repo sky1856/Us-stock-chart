@@ -1291,6 +1291,40 @@
     var CO_PRICE, CO_PRICE_DISCOUNT, CO_TIER_PNL;
     var CO_GATE_PNL, CO_GATE_NET, CO_GATE_TIER;
   function coPriceNow() { return shopPnl() >= CO_TIER_PNL ? CO_PRICE_DISCOUNT : CO_PRICE; }
+  /* ══ 🔒 본사 공식 사명 중복 창업 방지 — 2026-12-06 회장님 승인(#43063) ═════════════
+     · 2026-12-06 13:12 실제 게스트 '하늘'이 회사명을 '초코퀀트'로 적고 창업해 본사와 헷갈렸다.
+       (그 지갑 행은 회장님 지시 전까지 그대로 두고 **앞으로의 입력만** 막는다 — DB 수정·삭제 없음.)
+     · 창업(companyFound)과 회사명 변경(companyRename)이 같은 함수 하나를 본다(조건을 두 곳에 적지 않는다).
+     · 비교 키 = NFKC 정규화 → 소문자 → 문자·숫자만 남김:
+         '초코 퀀트' · '초코-퀀트' · 'ＣＨＯＫＯＱＵＡＮＴ' · 'Choko Quant' → 모두 '초코퀀트' / 'chokoquant'.
+     · 공식 사명 조각을 '포함'하면 막는다 → '초코퀀트2' · '초코퀀트 본사' · '초코퀀트 리그' · '가짜 초코퀀트' 모두 차단.
+     · 예외 = 회장 본인 기기(hqChair) · 초코 본사(AI 대표, 이름 '초코'). 게스트는 이름 규칙상 두 이름을 쓸 수 없다. */
+    var CO_OFFICIAL_KEYS;                 /* 부트에서 채운다 — 정규화된 키의 '부분 문자열'로 비교 */
+  function coNameKey(v) {
+    var s = String(v == null ? '' : v);
+    try { if (typeof s.normalize === 'function') s = s.normalize('NFKC'); } catch (e) {}
+    s = s.toLowerCase();
+    try { return s.replace(/[^\p{L}\p{N}]+/gu, ''); } catch (e) {}
+    return s.replace(/[\s\-_.,·'"`~!@#$%^&*()\[\]{}<>\/\\|:;+=?…]+/g, '');
+  }
+  function coNameOwner() {
+    try { if (typeof hqChair === 'function' && hqChair()) return true; } catch (e) {}
+    var nm = '';
+    try { nm = String(typeof lbName === 'function' ? lbName() : '').trim(); } catch (e2) { nm = ''; }
+    return nm === '초코';                 /* 초코 본사(AI 대표)만 — 게스트가 이 이름을 쓰려 하면 이름 규칙이 먼저 막는다 */
+  }
+  function coNameReserved(v) {
+    if (coNameOwner()) return false;
+    var key = coNameKey(v);
+    if (!key) return false;
+    var keys = CO_OFFICIAL_KEYS || ['초코퀀트', 'chokoquant'];
+    for (var i = 0; i < keys.length; i++) if (key.indexOf(keys[i]) !== -1) return true;
+    return false;
+  }
+  function coNameNotice(nm, what) {
+    hqToast('🔒 «' + String(nm == null ? '' : nm).slice(0, 16) + '» 은(는) 초코퀀트 본사 공식 사명과 같거나 비슷해 '
+      + (what || '창업') + '할 수 없어요 — 다른 회사명을 적어 주세요 (예: 정우 퀀트)', 'warn');
+  }
   /* 🚪 창업 조건 한 번에 계산 — 화면(paintCompany)과 실행(companyFound)이 같은 함수를 본다 */
   function coGateOf() {
     var admin = false;
@@ -1341,7 +1375,8 @@
           + ' − 대출 ' + hqUSD(bank().loan) + ') · 빌린 돈으로는 창업할 수 없습니다')
           + '<br>' + (g.ok ? '✅ 창업 조건 충족 — 바로 창업할 수 있습니다'
               : '🔒 창업 조건 미달 — ' + esc(g.admin ? '창업에 필요한 직급 또는 순자산 기준을 아직 충족하지 않았습니다' : g.miss.join(' · ')))
-          + '</span>';
+          + '</span>'
+          + '<span class="co-warn" data-co-warn hidden>🔒 초코퀀트 본사 공식 사명은 쓸 수 없어요 — 다른 회사명을 적어 주세요</span>';
       }
     });
   }
@@ -1356,6 +1391,8 @@
     var nm = raw.slice(0, 16);
     if (nm.length < 2) { hqToast('회사명을 2자 이상 적어주세요 (예: 정우 퀀트)', 'warn'); if (inp) inp.focus(); return; }
     if (!hqAcceptPlayerText(raw, inp)) return;
+    /* 🔒 본사 공식 사명(초코퀀트·ChoKo QUANT 등)은 창업 이름으로 쓸 수 없다 — 검증 통과 뒤 돈이 나가기 전에 막는다 */
+    if (coNameReserved(nm)) { coNameNotice(nm, '창업'); if (inp && inp.focus) inp.focus(); return; }
     var g = coGateOf();
     var price = g.price, bal = shopBalance(), free = g.free;
     if (!g.tierOk) {
@@ -1389,6 +1426,8 @@
     var raw = String(requested).replace(/\s+/g, ' ').trim(), nm = raw.slice(0, 16);
     if (nm.length < 2) { hqToast('회사명을 2자 이상 적어 주세요', 'warn'); return; }
     if (nm === old || !hqAcceptPlayerText(raw)) return;
+    /* 🔒 본사 공식 사명으로의 사명 변경도 같은 기준표로 막는다(창업 가드와 한 함수) */
+    if (coNameReserved(nm)) { coNameNotice(nm, '회사명을 변경'); return; }
     SHOP.company = nm;
     SHOP.at = new Date().toISOString();
     shopSave();
@@ -1461,6 +1500,17 @@
   BANK_TAX = 0.154;
   BANK_TD = [ { d: 7, r: 0.00035, min: 500 }, { d: 30, r: 0.0005, min: 2000 } ];
   BANK_TD_BREAK = 0.0001;
+  /* 🔒 본사 공식 사명 키 — 정규화(소문자·공백/특수문자 제거) 뒤 부분 일치로 비교한다 */
+  CO_OFFICIAL_KEYS = ['초코퀀트', 'chokoquant'];
+  /* 🔒 입력하는 동안 바로 빨간 테두리 + 안내 — 창업 버튼을 누르기 전에 알 수 있게 */
+  document.addEventListener('input', function (e) {
+    var inp = e.target && e.target.closest ? e.target.closest('[data-co-in]') : null;
+    if (!inp) return;
+    var bad = coNameReserved(inp.value);
+    var box = inp.closest('[data-company-box]'), warn = box ? box.querySelector('[data-co-warn]') : null;
+    if (bad) inp.setAttribute('data-co-bad', '1'); else inp.removeAttribute('data-co-bad');
+    if (warn) warn.hidden = !bad;
+  }, true);
 document.addEventListener('click', function (e) {
     var tdo = e.target.closest('[data-bank-td]');
     if (tdo) { e.preventDefault(); tdOpen(tdo.getAttribute('data-bank-td'), tdo.closest('[data-bank]')); return; }

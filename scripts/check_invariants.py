@@ -200,10 +200,12 @@ def hq_runtime(base):
         blocks = [
             bodies('hq_quest_ui', 'openRoom', 'hqRoomCloseWithBack'),
             bodies('hq_meetroom', 'meetRoomOffice', 'meetOfficeKey', 'meetNeedOk', 'meetPurchaseStatus'),
-            bodies('hq_bank_office', 'coPriceNow', 'coGateOf', 'paintCompany', 'companyFound'),
+            bodies('hq_bank_office', 'coPriceNow', 'coGateOf', 'paintCompany', 'companyFound', 'companyRename',
+                   'coNameKey', 'coNameOwner', 'coNameReserved', 'coNameNotice'),
             bodies('hq_chat_ai', 'dailyAgendaDay', 'dailyAgendaTemplates', 'dailyAgendaPick',
                    'dailyAgendaDone', 'dailyAgendaStamp', 'dailyAgendaTick'),
             thresholds('hq_bank_office', r'\bCO_(?:PRICE|PRICE_DISCOUNT|TIER_PNL|GATE_PNL|GATE_NET)\s*=\s*\w+;'),
+            thresholds('hq_bank_office', r'\bCO_OFFICIAL_KEYS\s*=\s*\[[^\]]*\];'),
         ]
         expression = '(function () {\n' + '\n'.join(blocks) + '\n' + HQ_FIXTURES + '\n})()'
         try:
@@ -296,8 +298,9 @@ function applyOffice() {}
 function paintShop() {}
 function lbPush() {}
 function esc(x) { return x; }
+var boxValue = '검증회사';
 var box = { markup: '', offsetParent: {}, getAttribute: function () {}, setAttribute: function () {},
-  querySelector: function () { return { value: '검증회사' }; } };
+  querySelector: function () { return { value: boxValue }; } };
 document.querySelector = function () { return null; };
 document.querySelectorAll = function () { return [box]; };
 test('🚪 창업 = 총수익 또는 총순자산 + 자유현금 · 관리자도 기준 유지, 비용만 0', function () {
@@ -314,6 +317,32 @@ test('🚪 창업 = 총수익 또는 총순자산 + 자유현금 · 관리자도
   companyFound(); require(SHOP.company && SHOP.spent === 2000, '게스트 수익 자격 및 팀장 할인');
   SHOP.company = ''; SHOP.spent = 0; pnl = 4999; net = 15000; free = 3000;
   companyFound(); require(SHOP.company && SHOP.spent === 3000, '게스트 총순자산 자격 및 정가');
+});
+
+/* 🔒 2026-12-06 회장님 승인 #43063 — 본사 공식 사명 중복 창업·사명 변경 차단 */
+var window = { prompt: function () { return ''; } };
+test('🔒 창업 = 본사 공식 사명(변형 포함) 차단 · 일반 사명 통과', function () {
+  chair = false; adm = false; pnl = 5000; net = 15000; free = 3000;
+  var bad = ['초코퀀트', '초코 퀀트', '초코-퀀트', 'Choko QUANT', 'chokoquantleague',
+             'ＣＨＯＫＯＱＵＡＮＴ', '초코퀀트 본사', '초코퀀트 리그', '초코퀀트2'];
+  bad.forEach(function (n) {
+    SHOP.company = ''; SHOP.spent = 0; boxValue = n;
+    companyFound();
+    require(!SHOP.company && SHOP.spent === 0, '차단 «' + n + '»');
+  });
+  boxValue = '정우 퀀트'; companyFound();
+  require(SHOP.company === '정우 퀀트' && SHOP.spent === 2000, '일반 사명 통과');
+  boxValue = '초코 리서치'; SHOP.company = ''; SHOP.spent = 0;
+  companyFound(); require(SHOP.company === '초코 리서치', '초코 단독 이름은 허용');
+});
+test('🔒 회사명 변경 = 같은 기준표로 차단 · 일반 사명 변경 통과', function () {
+  chair = false;
+  var asked = 'Choko-Quant';
+  window.prompt = function () { return asked; };
+  SHOP.company = '정우 퀀트';
+  companyRename(); require(SHOP.company === '정우 퀀트', '사명 변경 차단 «Choko-Quant»');
+  asked = '문현 퀀트';
+  companyRename(); require(SHOP.company === '문현 퀀트', '일반 사명 변경 통과');
 });
 
 var DAILY_AG_KEY = 'fixture', DAILY_AG_LAST, day = '2026-12-06', chair = false, local = {}, registered = [],
@@ -602,6 +631,13 @@ def main():
           and 'data-key="face-qa"' in hqs and 'data-key="face-designer"' in hqs
           and 'data-key="choko-pink-thumb"' in read(hqp),
           '6석 명패 이름과 프로필 아바타가 1:1 로 맞아야 한다 — 초코만 분홍 프로필')
+
+    # ---------- 15. 2026-12-06 본사 공식 사명 중복 창업 방지 (회장님 승인 #43063) ----------
+    check('🔒 회사명 = 본사 공식 사명 차단(창업·사명 변경 한 기준표)',
+          'function coNameKey(' in hqs and 'function coNameReserved(' in hqs
+          and "CO_OFFICIAL_KEYS = ['초코퀀트', 'chokoquant'];" in hqs
+          and hqs.count('coNameReserved(nm)') == 2,
+          '#43063 — 게스트가 초코퀀트·ChoKo QUANT(공백·특수문자·대소문자 변형)로 창업·사명 변경 못 하게')
 
     # ---------- 14. 2026-12-01 연계모듈 분리 · 회장 진입/무대 정리 ----------
     hq_checks(read(hqp), os.path.dirname(hqp))
