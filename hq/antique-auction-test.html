@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>경매 테스트실 · ChoKo Quant</title>
+<style>
+:root{color-scheme:dark;--ink:#f5eee2;--sub:#c4bdaf;--line:#806746;--panel:#171c26;--gold:#f1d397;--warn:#ffd1ad}[hidden]{display:none!important}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#3d2c23 0%,#101722 53%);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif}
+main{width:min(100%,780px);padding:18px clamp(14px,4vw,32px) 32px;margin:auto}header{margin-bottom:16px}header p,.muted{color:var(--sub);margin:6px 0}h1{margin:5px 0;font-size:clamp(24px,6vw,38px);line-height:1.15}h2{margin:0 0 8px;font-size:18px}a,button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:7px 12px;font:inherit;font-weight:650;text-decoration:none;border-radius:9px;border:1px solid var(--line);color:var(--ink);background:#262833;cursor:pointer}button:disabled{opacity:.46;cursor:not-allowed}button[aria-pressed=true],.gold{background:#3c3024;border-color:#bc9459;color:var(--gold)}button:focus-visible,a:focus-visible{outline:2px solid var(--gold);outline-offset:2px}.danger{background:#3d2325;border-color:#ac6767;color:#ffd1cc}nav,.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}nav{justify-content:space-between}.flag{color:var(--warn);font-size:13px;font-weight:700;border:1px solid #ab7853;padding:2px 8px;border-radius:20px}.grid{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:14px;border:1px solid #664d397a;border-radius:14px;background:var(--panel);min-width:0}.full{grid-column:1/-1}.ledger{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:9px}.ledger b{color:var(--gold)}ul,ol{margin:5px 0;padding-left:23px}li{padding:3px 0;overflow-wrap:anywhere}.hist{max-height:240px;overflow:auto}.status{min-height:26px;color:var(--gold);margin:9px 0 0}.controls{margin-top:9px}select{min-height:44px;max-width:100%;padding:4px 8px;font:inherit;border:1px solid var(--line);border-radius:8px;background:#262833;color:var(--ink)}@media(max-width:610px){.grid{grid-template-columns:1fr}.full{grid-column:auto}}
+</style></head><body><main>
+<header><nav><a href="./">← 가상사옥</a><span class="flag">격리 테스트 · 본편 미반영</span></nav><h1>골동품 경매 테스트실</h1><p>이 탭에서만 동작하는 시험용 경매입니다. 본편 경매, 캐릭터 또는 실제 G 잔액에는 연결되지 않습니다.</p></header>
+<div class="grid">
+<section class="card full"><h2>테스트 계정</h2><div class="actions" id="roles" aria-label="테스트 역할"></div><div class="ledger" id="balances"></div></section>
+<section class="card"><h2>보관함 및 등록</h2><div id="inventory"></div><div class="actions controls"><select id="items" aria-label="등록할 테스트 골동품"></select><button class="gold" type="button" id="list">테스트 물품 등록</button><button type="button" id="seed">일반 골동품 지급</button></div></section>
+<section class="card"><h2>현재 테스트 경매</h2><div id="lot"></div><div class="actions controls"><button class="gold" type="button" id="bid">테스트 입찰</button><button type="button" id="settle">테스트 마감·정산</button></div></section>
+<section class="card full"><h2>테스트 기록</h2><ol class="hist" id="history"></ol><div class="actions controls"><button class="danger" type="button" id="reset">테스트 경매장 초기화</button></div>
+<p class="muted">초기화하면 회중시계는 관리자 보관으로 돌아오고, 테스트 일반 골동품·경매·입찰 기록만 사라집니다. 두 게스트의 테스트 잔액은 각각 200 G로 돌아갑니다.</p><p id="status" class="status" role="status" aria-live="polite"></p></section>
+</div></main>
+<script>
+(function(){
+'use strict';
+const KEY='ckq.antique.test-harness.v1', roles={admin:'관리자',a:'게스트 A',b:'게스트 B'}, watch='featured';
+const fresh=()=>({actor:'admin',balances:{a:200,b:200},items:[{id:watch,title:'창립자의 황금 회중시계',owner:'admin'}],lot:null,history:[]});
+const msg=(s,n)=>s.history.unshift(n);
+function act(s,action,arg){
+ const a=s.actor;
+ if(action==='role'){if(Object.hasOwn(roles,arg))s.actor=arg;return '테스트 계정을 전환했습니다.';}
+ if(action==='seed'){
+  if(a!=='admin')return '관리자 모드에서만 지급할 수 있습니다.';
+  if(s.items.some(i=>i.id==='coin'))return '이미 일반 골동품을 지급했습니다.';
+  s.items.push({id:'coin',title:'은빛 기념주화',owner:'a'});msg(s,'게스트 A에게 테스트용 은빛 기념주화를 지급했습니다.');return '게스트 A 보관함을 확인하세요.';
+ }
+ if(action==='list'){
+  if(s.lot)return '현재 경매를 먼저 마감하세요.';
+  const item=s.items.find(i=>i.id===arg&&i.owner===a);
+  if(!item)return '이 계정이 보유한 물품만 등록할 수 있어요.';
+  s.lot={id:item.id,seller:a,top:0,buyer:null};
+  msg(s,roles[a]+' · '+item.title+' 등록');return '테스트 경매가 열렸습니다.';
+ }
+ if(action==='bid'){
+  const l=s.lot;
+  if(a==='admin'||!l)return '게스트의 열린 테스트 경매에서만 입찰할 수 있어요.';
+  if(a===l.seller)return '내 물품에는 입찰할 수 없습니다.';
+  if(a===l.buyer)return '이미 최고 입찰자입니다.';
+  const next=l.top?l.top+10:30;
+  if(s.balances[a]<next)return '테스트 게임머니가 부족합니다.';
+  if(l.buyer)s.balances[l.buyer]+=l.top;
+  s.balances[a]-=next;l.top=next;l.buyer=a;
+  msg(s,roles[a]+' · '+next+' G 입찰');return '테스트 입찰이 접수되었습니다.';
+ }
+ if(action==='settle'){
+  if(a!=='admin'||!s.lot)return '관리자 모드에서 열린 경매만 마감할 수 있습니다.';
+  const l=s.lot,item=s.items.find(i=>i.id===l.id);
+  if(l.buyer){
+   item.owner=l.buyer;
+   if(l.seller!=='admin')s.balances[l.seller]+=l.top;
+   msg(s,item.title+' · '+roles[l.buyer]+' 낙찰 ('+l.top+' G)');
+  }else msg(s,item.title+' · 유찰, 기존 보유자에게 반환');
+  s.lot=null;return '테스트 경매를 정산했습니다.';
+ }
+ return '알 수 없는 테스트 요청입니다.';
+}
+function load(){try{const x=JSON.parse(sessionStorage.getItem(KEY)||'null');if(x&&Object.hasOwn(roles,x.actor)&&Array.isArray(x.items)&&Array.isArray(x.history)&&x.balances)return x;}catch{}return fresh();}
+let state=load();
+const $=id=>document.getElementById(id);
+const el=(name,content)=>{const n=document.createElement(name);n.textContent=content;return n;};
+function save(){try{sessionStorage.setItem(KEY,JSON.stringify(state));}catch{}}
+function render(note){
+ $('roles').replaceChildren(...Object.keys(roles).map(id=>{const b=el('button',roles[id]);b.type='button';b.setAttribute('aria-pressed',String(state.actor===id));b.onclick=()=>doIt('role',id);return b;}));
+ $('balances').replaceChildren(...['a','b'].map(k=>{const n=el('span',roles[k]+' · ');n.append(el('b',state.balances[k]+' G'));return n;}));
+ const contents=state.items.filter(i=>i.owner===state.actor);
+ $('inventory').replaceChildren(...(contents.length?contents.map(i=>el('p',i.title+(state.lot?.id===i.id?' · 경매 중':' · 보유 중'))):[el('p','아직 테스트 보유물이 없습니다.')]));
+ const available=contents.filter(i=>state.lot?.id!==i.id);
+ $('items').replaceChildren(...(available.length?available.map(i=>{const o=el('option',i.title);o.value=i.id;return o;}):[el('option','등록 가능한 물품 없음')]));
+ $('items').disabled=!available.length;
+ $('list').disabled=!!state.lot||!available.length;
+ $('seed').hidden=state.actor!=='admin';
+ const l=state.lot,item=l&&state.items.find(i=>i.id===l.id);
+ $('lot').replaceChildren(...(l&&item?[el('p',item.title+' · 판매자 '+roles[l.seller]),el('p',l.buyer?'최고 입찰 '+l.top+' G · '+roles[l.buyer]:'아직 입찰이 없습니다.')]:[el('p','열린 테스트 경매가 없습니다.')]));
+ const next=l&&(l.top?l.top+10:30);
+ $('bid').textContent=next?next+' G 테스트 입찰':'테스트 입찰';
+ $('bid').disabled=!l||state.actor==='admin'||l.buyer===state.actor||l.seller===state.actor;
+ $('settle').disabled=!l||state.actor!=='admin';
+ $('history').replaceChildren(...(state.history.length?state.history.slice(0,30).map(x=>el('li',x)):[el('li','테스트 기록이 없습니다.')]));
+ $('status').textContent=note||'';
+}
+function doIt(action,arg){const note=act(state,action,arg);save();render(note);}
+$('list').onclick=()=>doIt('list',$('items').value);
+$('seed').onclick=()=>doIt('seed');
+$('bid').onclick=()=>doIt('bid');
+$('settle').onclick=()=>doIt('settle');
+$('reset').onclick=()=>{
+ if(!window.confirm('이 탭의 테스트 경매만 초기화할까요? 본편은 바뀌지 않습니다.'))return;
+ state=fresh();try{sessionStorage.removeItem(KEY);}catch{}render('테스트 경매장만 초기화했습니다.');
+};
+render();
+if(window.location?.hash==='#reset')$('reset').focus();
+})();
+</script></body></html>
