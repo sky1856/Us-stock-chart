@@ -8,7 +8,7 @@
 
   /* ══ 🏆 리그 · 직급 · 🎓 퀴즈 · 👥 AI 팀원 · 🏛️ 사무실 · 🗑️ 캐릭터 삭제 ═══════
      · 직급은 **총수익금(pnl = 퀴즈·직급 일급·AI 팀원 운용·배틀 수입 − 초기화 차감)** 기준이라
-       상점에서 옷을 사도 강등되지 않는다. (박지훈=회장 · 초코=대표 고정)
+       상점에서 옷을 사도 강등되지 않는다. (회장만 고정)
      · hq_wallets(name PK)와 실시간 순위를 맞추고, 잔액 수정은 관리자만. */
     var TIERS;
   function tierOf(pnl) {
@@ -22,16 +22,15 @@
        이름 사다리(사원~부사장)를 그대로 타고 일급 $25/일부터 정상 지급된다. */
     if (isGuestName(n)) return '';
     if (/박지훈/.test(n)) return '회장';
-    if (/초코/.test(n)) return '대표';
     return '';
   }
-  /* ── 직급 — 회장(박지훈) · 대표(초코) 고정, 회사(company)가 있으면 무조건 '대표',
+  /* ── 직급 — 회장만 고정, 실제 회사(company)가 있으면 무조건 '대표',
      나머지는 운용 손익(pnl) 사다리(사원~부사장). 일급·퀴즈·이자는 승진에 쓰지 않는다. */
   function companyOf(name) {
     var nm = String(name == null ? '' : name);
     if (nm === lbName()) return String(SHOP.company || '');
-    var sd = hqStaffOf(nm);
-    if (sd) return String(sd.company || '');
+    // The current game row is authoritative, including a deliberate empty company.
+    // Staff portraits and historical rosters are not evidence of a founded company.
     var hit = rankOf(nm);
     return hit && hit.r ? String(hit.r.company || '') : '';
   }
