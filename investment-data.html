@@ -47,6 +47,9 @@ html[data-theme=light] #ckq-invest-board .ib-filters select{background:#e7f4ff}
 .ib-perf th:first-child,.ib-perf td:first-child{text-align:left;overflow-wrap:anywhere}
 .ib-perf td:not(:first-child){font-variant-numeric:tabular-nums}
 .ib-perf .ib-perf-note{margin:6px 0 0;font-size:.77rem}
+.ib-perf-sort{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0 2px}
+#ckq-invest-board .ib-perf-sort button{font-size:.82rem;padding:0 8px}
+#ckq-invest-board .ib-perf-sort button[aria-pressed="true"]{border-color:#83c8f4;background:#245878;color:#fff}
 #ckq-invest-board li{display:grid;grid-template-columns:1fr minmax(0,1fr) minmax(0,1fr);column-gap:10px;row-gap:4px;border-top:1px solid #365570;padding:9px 0}
 #ckq-invest-board li>*{min-width:0;overflow-wrap:anywhere}
 #ckq-invest-board li small{grid-column:1/-1}
@@ -229,7 +232,7 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
   const CATEGORY={trend:'추세',pullback:'눌림목',benchmark:'비교 기준',short_rebound:'급락 반등 전담',short_breakout:'단기 박스 돌파 전담',short_engulfing:'캔들 반전 전담',short_pullback:'상승 추세 눌림목 전담',legend_turtle:'터틀 추세추종가',legend_vcp:'VCP 압축 돌파가'};
   const roleFilter=board.querySelector('#ibRole'),categoryFilter=board.querySelector('#ibCategory');
   let job=null, researchJob=null, loadedRows=null, loadFailed=false;
-  let nextOffset=0,hasMore=false,legacy=false;
+  let nextOffset=0,hasMore=false,legacy=false,performanceSort='pnl';
   function node(tag,value){const x=document.createElement(tag);x.textContent=value;return x;}
   function decode(row) {
     if (!row || typeof row!=='object' || !/^[A-Z0-9.-]{1,15}$/.test(row.ticker) ||
@@ -267,7 +270,7 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
       const th=node('th',label);th.scope='col';hr.append(th);
     });
     head.append(hr);
-    for(const key of ordered){
+    const results=ordered.map(key=>{
       const trades=groups.get(key), sums=new Map();let won=0, closed=0, missing=0;
       for(const t of trades){
         if(t.side!=='sell')continue;
@@ -275,6 +278,25 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
         closed++;if(t.realized>0)won++;
         sums.set(t.currency,(sums.get(t.currency)||0)+t.realized);
       }
+      return {key,count:trades.length,sums,won,closed,missing};
+    });
+    const currencies=new Set(results.flatMap(r=>[...r.sums.keys()]));
+    const common=currencies.size===1?[...currencies][0]:'USD';
+    const controls=node('div','');controls.className='ib-perf-sort';
+    controls.setAttribute('role','group');controls.setAttribute('aria-label','전략 성과 정렬');
+    for(const [key,label] of [['pnl','실현손익순'],['win','승률순'],['count','체결 많은 순']]){
+      const button=node('button',label);button.type='button';button.dataset.performanceSort=key;
+      button.setAttribute('aria-pressed',String(performanceSort===key));
+      button.addEventListener('click',()=>{
+        if(performanceSort===key)return;
+        performanceSort=key;renderPerformance(groups,ordered);
+        performance.querySelector('[data-performance-sort="'+key+'"]')?.focus();
+      });controls.append(button);
+    }
+    const rankValue=r=>performanceSort==='count'?r.count:performanceSort==='win'?(r.closed?r.won/r.closed:-Infinity):
+      (r.missing===0&&r.sums.size===1&&r.sums.has(common)?r.sums.get(common):-Infinity);
+    results.sort((a,b)=>rankValue(b)-rankValue(a)||ordered.indexOf(a.key)-ordered.indexOf(b.key));
+    for(const {key,count,sums,won,closed,missing} of results){
       const tr=node('tr',''), name=node('th',CATEGORY[key]||'전략 미확인');name.scope='row';
       const money=node('td','');
       if(!sums.size)money.textContent='—';
@@ -284,11 +306,12 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
       }
       if(missing)money.append(node('div','손익 미확인 '+missing+'건'));
       const win=closed?new Intl.NumberFormat('ko-KR',{style:'percent',maximumFractionDigits:1}).format(won/closed)+' ('+won+'/'+closed+')':'—';
-      tr.append(name,node('td',trades.length+'건'),money,node('td',win));body.append(tr);
+      tr.append(name,node('td',count+'건'),money,node('td',win));body.append(tr);
     }
     table.append(caption,head,body);
-    const note=node('p',(hasMore||legacy?'불러온 기록만 집계했습니다. ':'')+'비용 차감 후 종결된 매도 기준입니다. 미청산 손익은 포함하지 않습니다.');
-    note.className='ib-perf-note';performance.append(table,note);
+    const note=node('p',(hasMore||legacy?'불러온 기록만 집계했습니다. ':'')+'비용 차감 후 종결된 매도 기준입니다. 미청산 손익은 포함하지 않습니다.'+
+      (currencies.size>1?' 통화가 여러 종류면 달러 단일 전략만 손익순으로 비교합니다.':''));
+    note.className='ib-perf-note';performance.append(controls,table,note);
   }
   function renderFills(){
     more.hidden=!hasMore;
