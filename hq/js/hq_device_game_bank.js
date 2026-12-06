@@ -3,7 +3,6 @@
  const bank=document.getElementById('bankModal');
  const pane=bank?.querySelector('[data-ckq-g-bank]');
  if(!pane)return;
- const detail=bank.querySelector('[data-ckq-old-bank]');
  const amount=pane.querySelector('input'), info=pane.querySelector('[data-ckq-g-bank-info]'), notice=pane.querySelector('[data-ckq-g-bank-notice]');
  const showRetry=pane.querySelector('[data-g-bank-retry]');
  const buttons=[...pane.querySelectorAll('[data-g-bank-do]')];
@@ -45,13 +44,12 @@
    pane.querySelector('strong').textContent=r.wallet_scope==='admin'?'🏦 관리자 테스트 G 보통예금':'🏦 게임머니(G) 보통예금';
    info.textContent='사용 가능 '+fmt(r.game_cents)+' · 보통예금 '+fmt(r.deposited_cents);
    if(r.wallet_scope==='guest')w.ckqDeviceWallet.showGameBalance(r.game_cents);
-   if(detail&&!detail.dataset.gReady){detail.dataset.gReady='1';detail.open=false;}
  }
  async function refresh(){
    if(!bank.classList.contains('open')||busy)return;
    const owner=scope(),since=++seq;
    pane.hidden=!owner;
-   if(!owner){active=null;pending=null;if(detail){delete detail.dataset.gReady;detail.open=true;}controls();return;}
+   if(!owner){active=null;pending=null;controls();return;}
    if(active?.character_id!==owner.character_id||active?.wallet_scope!==owner.wallet_scope){active=null;info.textContent='잔액 확인 중';say('');}
    if(pending?.actor!==owner.character_id){
      pending=null;

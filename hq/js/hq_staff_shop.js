@@ -594,13 +594,13 @@
     }
   }
   var VIP_PARENT_NAV = null;
-  function openVip() {
+  function openVip(opener) {
     var sheet = document.querySelector('#bankModal .hqsheet');
     if (!sheet) return;
     var fresh = !sheet.classList.contains('vip-on');
     var body = sheet.querySelector('.hq-body'), back = sheet.querySelector('.hq-h [data-room-close]');
     if (fresh) {
-      var target = document.activeElement;
+      var target = opener || document.activeElement;
       var trigger = target && sheet.contains(target) && target.closest ? target.closest('[data-pb-open]') : null;
       VIP_PARENT_NAV = { top:body?body.scrollTop:0, trigger:trigger };
       sheet.classList.add('vip-on');
@@ -687,6 +687,7 @@
     if (!next || typeof openRoom !== 'function') return;
     openRoom(next.room,{trigger:trigger});
     if (!next.target) return;
+    if(next.room==='bank')window.ckqBankDesk?.select('legacy');
     var modal=document.getElementById('bankModal');
     if (!modal || !modal.classList.contains('open')) return;
     var body=modal.querySelector('.hq-body'), item=body && body.querySelector(next.target);

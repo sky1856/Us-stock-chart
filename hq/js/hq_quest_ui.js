@@ -1129,7 +1129,7 @@ function qstRoomReady() {
     } finally { HQ_HIST.switching = false; }
     if (k === 'guest') customTarget = 'me';        /* 게스트룸 = 내 캐릭터 꾸미기 */
     /* 9차-fix — 은행 창은 열 때마다 항상 기본 은행 화면(VIP 상담실 해제)으로 시작 */
-    if (k === 'bank') { try { closeVip(); } catch (e) { var _bs = document.querySelector('#bankModal .hqsheet'); if (_bs) _bs.classList.remove('vip-on'); } }
+    if (k === 'bank') { window.ckqBankDesk?.reset(); try { closeVip(); } catch (e) { var _bs = document.querySelector('#bankModal .hqsheet'); if (_bs) _bs.classList.remove('vip-on'); } }
     el.classList.add('open');
     el.setAttribute('aria-hidden', 'false');
     try {
@@ -1758,7 +1758,8 @@ document.addEventListener('click', function (e) {
     if (e.target.closest('[data-dept-new]')) { e.preventDefault(); createDept(); return; }
     var rn = e.target.closest('[data-rn]');
     if (rn) { e.preventDefault(); renamePerson(rn.getAttribute('data-rn')); return; }
-    if (e.target.closest('[data-pb-open]')) { e.preventDefault(); try { openVip(); } catch (err) { openPbModal(); } return; }
+    var pbOpener=e.target.closest('[data-pb-open]');
+    if (pbOpener) { e.preventDefault(); try { openVip(pbOpener); } catch (err) { openPbModal(); } return; }
     if (e.target.closest('[data-pb-close]') || e.target.id === 'pbModal') { closePbModal(); return; }
     var pa = e.target.closest('[data-pb-ask]');
     if (pa) {
