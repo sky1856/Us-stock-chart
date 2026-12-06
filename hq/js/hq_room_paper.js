@@ -50,50 +50,6 @@
     '#hqPane #hqSubmit{min-height:44px}',
     '#hqPane button,#hqPane a{touch-action:manipulation}'
   ].join('\n') + "\nhtml:root:has(#ckqPaperHero),html:root:has(#ckqPaperHero) body{background:#081320!important;color:#eef6ff!important}\n#hqPane{--pt:#eef6ff;--pm:#b4c5d9;color:var(--pt);background:#0c1726!important;border-color:#33465d!important;max-width:560px;margin:auto!important;box-shadow:0 14px 54px #0006;overflow:hidden}\n#ckqPaperHero{padding:15px 14px 16px;min-height:164px;display:flex;flex-direction:column;justify-content:space-between;color:#f4f7ff;background:linear-gradient(180deg,#081320a3,transparent 36%,#081320e8),url(\"__FLOOR__\") center 54%/cover,#142136;border-bottom:1px solid #997b52}\n#ckqPaperHero b{font-size:10px;font-weight:850;letter-spacing:.13em;color:#f7d99b;text-shadow:0 1px 6px #000}\n#ckqPaperHero h2{margin:0;color:#f4f7ff;font-size:24px;letter-spacing:-.05em;text-shadow:0 2px 9px #000}\n#ckqPaperHero p{margin:0;color:#ffdfa2;font-size:11px;text-shadow:0 1px 6px #000}\n#hqPane .hq-top,#hqPane .hq-order,#hqPane .hq-col,#hqPane .hq-sum .c,#ckqPaperChart{background:linear-gradient(153deg,#1c2a3c,#101c2b)!important;border-color:#51658072!important;color:var(--pt)!important;box-shadow:inset 0 1px 0 #e6f3ff12}\n#hqPane .hq-body{display:flex!important;flex-direction:column;gap:8px}\n#hqPane .hq-body .hq-order{order:1}\n#hqPane .hq-sum{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}\n#hqPane .hq-sum .k,#hqPane .hq-sum .s,#hqPane .hq-hrow .vv span,#hqPane .hq-state,#hqPane .hq-f span,#hqPane .hq-px,#hqPane #hqPx{color:var(--pm)!important}\n#hqPane .hq-hrow .tk,#hqPane .hq-hrow .vv b,#hqPane .hq-h,#hqPane #hqSym,#hqPane .hq-sum .v{color:var(--pt)}\n#hqPane .hq-hrow{grid-template-columns:minmax(0,.9fr) minmax(0,1.6fr) minmax(0,1fr) auto}\n#hqPane .hq-hrow button[data-hqsell],#ckqPaperFull{padding:3px 8px;min-height:40px;color:#dcecff;background:#234268;border:1px solid #668ab8;border-radius:8px;white-space:nowrap}\n#hqPane #hqSubmit.buy,#hqPane #hqSide [data-side=buy].on{color:white;background:#a2324a;border-color:#d46b80}\n#hqPane #hqSubmit.sell,#hqPane #hqSide [data-side=sell].on{color:white;background:#26578d;border-color:#71a7dd}\n#hqPane #hqQty,#hqPane #hqOrderSym{background:#0a1728!important;color:#f3f8ff!important}\n#hqPane .ckq-paper-qty{display:flex;align-items:end;gap:7px}\n#hqPane .ckq-paper-qty .hq-f{flex:1 1 auto;min-width:0;margin:0}\n#ckqPaperChart{margin:8px 0;padding:8px 8px 3px;border:1px solid;border-radius:10px;font-size:11px}\n#ckqPaperChart header,#ckqPaperChart .legend{display:flex;gap:8px;flex-wrap:wrap;align-items:center}\n#ckqPaperChart header{justify-content:space-between}\n#ckqPaperChart header span{color:var(--pm)}\n#ckqPaperChart canvas{display:block;width:100%;height:145px}\n#ckqPaperChart .legend span{white-space:nowrap}\n#ckqPaperChart p{margin:9px 0;color:var(--pm)}\n#hqPane .hq-col:has(#hqFills){order:2}\n#hqPane .hq-hrow button[data-hqsell],#ckqPaperFull{min-height:44px}\n#hqPane .hq-hrow .ac{min-width:0}\n#hqPane .hq-hrow .vv span{overflow-wrap:anywhere}\n#hqPane .hq-sum .c .v{overflow-wrap:anywhere}\n";
-  function mountSymbolPicker(doc, chart, view) {
-    var order = doc.getElementById('hqOrderSym');
-    if (!order) return function () {};
-    var box = doc.createElement('section');
-    box.id = 'ckqPaperSymbols';
-    box.innerHTML = '<div class="top"><b>투자 종목</b><span>종목을 고르면 차트가 바뀝니다</span></div><div class="picks" role="group" aria-label="빠른 종목 선택"></div><select aria-label="전체 투자 종목"></select><p role="status" hidden>종목 데이터를 불러오는 중입니다.</p>';
-    chart.before(box);
-    var select = box.querySelector('select'), picks = box.querySelector('.picks'), empty = box.querySelector('p'), rendered = [];
-    function setSymbol(t) {
-      if (rendered.indexOf(t) < 0) return;
-      order.value = t;
-      order.dispatchEvent(new view.Event('input', {bubbles:true}));
-    }
-    select.addEventListener('change', function () { setSymbol(select.value); });
-    picks.addEventListener('click', function (e) {
-      var btn = e.target.closest('button[data-symbol]');
-      if (btn) setSymbol(btn.dataset.symbol);
-    });
-    function paint(ticker) {
-      var m = view.MARKET, list = m && m.tickers, series = m && m.series;
-      var rows = Array.isArray(list) && series ? list.filter(function (x) {
-        return x && typeof x.t === 'string' && Object.prototype.hasOwnProperty.call(series,x.t)
-          && Array.isArray(series[x.t].c) && series[x.t].c.length > 0;
-      }) : [];
-      var symbols = rows.map(function (x) { return x.t; });
-      if (symbols.join('|') !== rendered.join('|')) {
-        rendered = symbols;
-        select.replaceChildren();
-        picks.replaceChildren();
-        var prompt = doc.createElement('option');prompt.value='';prompt.textContent='전체 종목 선택';prompt.disabled=true;select.append(prompt);
-        rows.forEach(function (x) {
-          var opt = doc.createElement('option'), name = x.nk || x.n || '';
-          opt.value=x.t;opt.textContent=x.t+(name&&name!==x.t?' · '+name:'');select.append(opt);
-        });
-        ['QQQ','NVDA','AAPL','MSFT','TSLA'].filter(function (t) { return symbols.indexOf(t)>=0; }).forEach(function (t) {
-          var b = doc.createElement('button');b.type='button';b.dataset.symbol=t;b.textContent=t;picks.append(b);
-        });
-      }
-      select.hidden = !symbols.length; picks.hidden = !picks.childElementCount; empty.hidden = !!symbols.length;
-      select.value = symbols.indexOf(ticker)>=0 ? ticker : '';
-      picks.querySelectorAll('button').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.symbol===ticker));});
-    }
-    return paint;
-  }
   function enhancePaper(doc, pane, view) {
     if (doc.getElementById('ckqPaperHero')) return;
     var hero = doc.createElement('header');
@@ -145,13 +101,11 @@
     chart.id = 'ckqPaperChart';
     chart.innerHTML = '<header><b></b><span></span></header><div class="legend"></div><canvas role="img" aria-label="선택 종목 일봉과 이동평균선"></canvas><p hidden>차트 데이터가 없습니다.</p>';
     anchor.after(chart);
-    var paintSymbols = mountSymbolPicker(doc, chart, view);
     var cn = chart.querySelector('canvas'), ctx = cn.getContext('2d'), head = chart.querySelector('header'), legend = chart.querySelector('.legend'), note = chart.querySelector('p');
     if (!ctx) return;
     var periods = [5,20,60,120,240], colors = ['#f6c875','#92d4ff','#b3a5ff','#f5a5bd','#c7dd8b'];
     function draw() {
       var ticker = sym.textContent.trim(), market = view.MARKET, m = market && market.series && market.series[ticker];
-      paintSymbols(ticker);
       head.firstChild.textContent = (ticker === '—' ? '종목' : ticker) + ' · 일봉';
       head.lastChild.textContent = price ? price.textContent : '';
       var valid = m && ['o','h','l','c'].every(function (k) { return Array.isArray(m[k]) && m[k].length === m.c.length; }) && m.c.length > 0;
@@ -217,7 +171,7 @@
           var style = doc.getElementById('ckqRoomPaperEmbedStyle');
           if (!style) {
             style = doc.createElement('style'); style.id = 'ckqRoomPaperEmbedStyle';
-            style.textContent = embeddedCSS.replace('__FLOOR__', new URL('assets/game/paper-trading-floor-v1.webp', tradeURL).href) + "\n#ckqPaperSymbols{margin:8px 0;padding:8px;border:1px solid #51658072;border-radius:10px;background:linear-gradient(153deg,#1c2a3c,#101c2b);color:#eef6ff}\n#ckqPaperSymbols .top{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px}\n#ckqPaperSymbols .top span,#ckqPaperSymbols p{font-size:11px;color:#b4c5d9}\n#ckqPaperSymbols .picks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-bottom:6px}\n#ckqPaperSymbols .picks[hidden]{display:none}\n#ckqPaperSymbols button,#ckqPaperSymbols select{min-height:44px;border:1px solid #46617c;border-radius:7px;color:#eef6ff;background:#14243a}\n#ckqPaperSymbols button{font-size:clamp(10px,3vw,12px);font-weight:800;padding:0 2px;min-width:0;touch-action:manipulation}\n#ckqPaperSymbols button[aria-pressed=true]{color:#ffdfa2;border-color:#cba46f;background:#3c3340}\n#ckqPaperSymbols select{width:100%;font-size:16px;padding:1px 7px;color-scheme:dark}\n#ckqPaperSymbols select:focus-visible,#ckqPaperSymbols button:focus-visible{outline:2px solid #97c9ff;outline-offset:1px}\n"; doc.head.append(style);
+            style.textContent = embeddedCSS.replace('__FLOOR__', new URL('assets/game/paper-trading-floor-v1.webp', tradeURL).href); doc.head.append(style);
           }
           var pane = doc.getElementById('hqPane');
           pane.removeAttribute('aria-labelledby');
@@ -237,5 +191,4 @@
     });
   });
 })();
-
 
