@@ -47,6 +47,7 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
 .desk-order-mode{display:grid;grid-template-columns:1fr 1fr}#blind-buy-mode{background:#542433;border-color:#b76b7b;color:#ffe5eb}#blind-buy-mode[aria-pressed=true]{background:#993d50;border-color:#f69eab;color:#fff}
 #blind-sell-mode{background:#203e66;border-color:#6c92c4;color:#e7f1ff}#blind-sell-mode[aria-pressed=true]{background:#2c5d94;border-color:#a2c6f4;color:#fff}
 .desk-order-quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.desk-order-quick .btn{padding:4px 2px;min-height:38px;font-size:.84rem}
+.desk-order-estimate{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:7px 9px;border-radius:8px;background:#152b40;color:#d5e5f2;font-size:.82rem}.desk-order-estimate strong{color:#ffe3ad;font-variant-numeric:tabular-nums;white-space:nowrap}
 #blind-history-note{font-size:.73rem;color:#b8cddd;margin:.36rem 0 0}
 .desk-order-qty{display:grid;grid-template-columns:minmax(0,1fr) auto}
 #blind-submit{grid-column:1/-1;background:linear-gradient(180deg,#f1cf98,#cfaa72);color:#20180e;border-color:#f8dfb6}
@@ -72,7 +73,7 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
 @media(max-width:420px){.blind-story-image{aspect-ratio:1.82}.blind-story-info{padding:10px 12px 12px}.blind-story-info h1{font-size:1.48rem}.blind-desk{padding:9px}.desk-module{padding:9px}}
 @media(max-width:669px){.blind-desk[data-order-locked=true] .desk-ticket{order:-1}}
 </style>
-<script src="js/hq_blind_paper_status.js?v=20261207-trader1" defer></script>
+<script src="js/hq_blind_paper_status.js?v=20261207-ordertotal1" defer></script>
 </head><body><main>
 <nav aria-label="가상사옥 이동"><a class="btn hq-back" href="./"><span aria-hidden="true">‹</span> 가상사옥 돌아가기</a></nav>
 <header class="blind-story">
@@ -98,7 +99,8 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
  <div class="split desk-order-mode"><button class="btn" id="blind-buy-mode" disabled type="button" aria-pressed="true">매수</button><button class="btn" id="blind-sell-mode" disabled type="button" aria-pressed="false">매도</button></div>
  <div class="split desk-order-qty"><label>수량 <input id="blind-qty" disabled type="number" min="1" step="1" inputmode="numeric" placeholder="1"></label><button class="btn" id="blind-submit" disabled type="button">다음 시가 주문</button></div>
  <div class="desk-order-quick" role="group" aria-label="주문 수량 빠른 입력"><button class="btn" data-blind-pct="10" disabled type="button">10%</button><button class="btn" data-blind-pct="25" disabled type="button">25%</button><button class="btn" data-blind-pct="50" disabled type="button">50%</button><button class="btn" id="blind-all" data-blind-pct="100" disabled type="button">전량</button></div>
- <p class="muted">종목별 첫 시가를 10 G로 맞춥니다. 다음 시가가 달라지면 잔액·한도 초과 주문은 체결되지 않습니다.</p>
+ <p class="desk-order-estimate" id="blind-estimate" hidden aria-live="polite"><span id="blind-estimate-label">예상 매수금액</span><strong id="blind-estimate-value">—</strong></p>
+ <p class="muted">예상 금액은 현재 시가 기준입니다. 실제 다음 시가에 잔액·한도를 넘으면 체결되지 않습니다.</p>
 </div></div>
 <p id="blind-order-status" role="status" aria-live="polite"></p>
 <div class="desk-stack desk-records" id="blind-records" hidden>

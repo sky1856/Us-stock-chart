@@ -43,6 +43,15 @@
   return price>0&&own?Math.max(0,Math.floor(Math.min(own.game_cents,own.remaining_cents)/price)):0;
  }
  function quickQty(p){return Math.min(100000,Math.floor(available()*p/100));}
+ function renderEstimate(){
+  const box=get('blind-estimate'),label=get('blind-estimate-label'),value=get('blind-estimate-value');
+  box.hidden=!orderAllowed();
+  const title=side==='buy'?'예상 매수금액':'예상 매도금액';
+  if(label.textContent!==title)label.textContent=title;
+  const qty=Number(get('blind-qty').value),price=money(pick(),pick()?.open),total=price*qty;
+  const display=!box.hidden&&Number.isSafeInteger(qty)&&qty>=1&&qty<=100000&&Number.isSafeInteger(price)&&price>0&&Number.isSafeInteger(total)?g(total):'—';
+  if(value.textContent!==display)value.textContent=display;
+ }
  function draw(s){
   var cv=get('blind-candles'),ctx=cv.getContext('2d'),all=s?.history??[];
   var curr=market.status==='open'&&Number.isFinite(s.open)?[{open:s.open,high:s.open,low:s.open,close:s.open,current:true}]:[];
@@ -142,8 +151,8 @@
   for(const id of ['blind-buy-mode','blind-sell-mode','blind-qty'])get(id).disabled=locked||busy;
   quick.forEach(n=>{n.disabled=locked||busy||!quickQty(Number(n.dataset.blindPct));});
   get('blind-submit').disabled=locked||busy;
-  if(!show)return;
-  var s=pick()??market.symbols[0];alias=s.alias;
+  if(!show){renderEstimate();return;}
+  var s=pick()??market.symbols[0];alias=s.alias;renderEstimate();
   get('blind-aliases').replaceChildren(...market.symbols.map(x=>{
     var n=button(x.alias,()=>{alias=x.alias;render();});n.setAttribute('aria-pressed',String(x.alias===alias));return n;
   }));
@@ -162,7 +171,7 @@
    var n=node('li',''),body=node('div',''),head=node('strong',hold.alias+' · '+hold.qty+'주'),details=node('small',holdingText(hold));
    n.className='desk-position';body.append(head,details);n.append(body);
    if(own.order_open&&/^[A-J]$/.test(hold.alias)){var sell=button('매도',()=>{
-    alias=hold.alias;side='sell';render();var input=get('blind-qty');input.value=available()||'';
+    alias=hold.alias;side='sell';render();var input=get('blind-qty');input.value=available()||'';renderEstimate();
     get('blind-order').scrollIntoView({block:'nearest'});get('blind-sell-mode').focus({preventScroll:true});
    });sell.setAttribute('aria-label',hold.alias+' 매도');n.append(sell);}
    return n;
@@ -204,7 +213,8 @@
  get('blind-refresh').addEventListener('click',refresh);
  get('blind-buy-mode').addEventListener('click',()=>{side='buy';render();});
  get('blind-sell-mode').addEventListener('click',()=>{side='sell';render();});
- quick.forEach(n=>n.addEventListener('click',()=>{if(!orderAllowed()||busy)return;var qty=quickQty(Number(n.dataset.blindPct));if(qty)get('blind-qty').value=qty;}));
+ quick.forEach(n=>n.addEventListener('click',()=>{if(!orderAllowed()||busy)return;var qty=quickQty(Number(n.dataset.blindPct));if(qty){get('blind-qty').value=qty;renderEstimate();}}));
+ get('blind-qty').addEventListener('input',renderEstimate);
  get('blind-submit').addEventListener('click',()=>{
   if(!orderAllowed())return;
   var q=Number(get('blind-qty').value);
