@@ -1,5 +1,5 @@
 import {makeCompetitionHandler} from './handler.mjs';
-import {release} from './release-config.ts';
+import {release,crewRound,crewEngineSha256} from './release-config.ts';
 
 const base=Deno.env.get('SUPABASE_URL'), anon=Deno.env.get('SUPABASE_ANON_KEY');
 const serviceKey=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -35,14 +35,15 @@ async function preserve(path:string,bytes:Bytes){
  const existing=await bounded(await fetch(prefix+'authenticated/'+bucket+'/'+path,{headers,redirect:'error',signal:AbortSignal.timeout(12000)}));
  if(existing.length!==bytes.length||await hash(existing)!==await hash(bytes))throw Error('archive_conflict');
 }
-let pinned:ReturnType<typeof load> | undefined;
-async function load(){
- if(!settings||settings.length>10000||!commit||!/^[a-f0-9]{40}$/.test(commit))throw Error('configured_round_unavailable');
- const config=JSON.parse(settings);
- const scannerBytes=await bounded(await fetch('https://raw.githubusercontent.com/sky1856/Us-stock-chart/'+commit+'/scripts/data.js',
+let pinned:ReturnType<typeof load> | undefined, pinnedCrew:ReturnType<typeof load> | undefined;
+async function load(chart=false){
+ const selectedPin=chart?release.scannerSha256:pin, selectedCommit=chart?release.scannerCommit:commit;
+ if(!settings||settings.length>10000||!selectedCommit||!/^[a-f0-9]{40}$/.test(selectedCommit))throw Error('configured_round_unavailable');
+ const config=chart?crewRound:JSON.parse(settings);
+ const scannerBytes=await bounded(await fetch('https://raw.githubusercontent.com/sky1856/Us-stock-chart/'+selectedCommit+'/scripts/data.js',
   {redirect:'error',signal:AbortSignal.timeout(12000)}));
- if(await hash(scannerBytes)!==pin)throw Error('scanner_hash_mismatch');
- return {scannerBytes,expectedScannerSha256:pin,trustedEngineSha256:enginePin,config};
+ if(await hash(scannerBytes)!==selectedPin)throw Error('scanner_hash_mismatch');
+ return {scannerBytes,expectedScannerSha256:selectedPin,trustedEngineSha256:chart?crewEngineSha256:enginePin,config};
 }
 Deno.serve(makeCompetitionHandler({
  includeContext:true,
@@ -53,12 +54,15 @@ Deno.serve(makeCompetitionHandler({
   if(!r.ok)throw Error('auth_unavailable');
   return r.json();
  },
- loadPinnedRound:()=>pinned??(pinned=load().catch(err=>{pinned=undefined;throw err;})),
+ async loadPinnedRound(selection?:string){
+  if(selection==='chart_crew') return pinnedCrew??(pinnedCrew=load(true).catch(err=>{pinnedCrew=undefined;throw err;}));
+  return pinned??(pinned=load().catch(err=>{pinned=undefined;throw err;}));
+ },
  async archive(x:RoundFiles,csv:string){
   const prefix='competition/'+x.runId+'/';
   const data=enc.encode(JSON.stringify({decisions:x.decisions,skipped:x.skipped,summary:x.summary}));
   await Promise.all([
-   preserve('competition/snapshots/'+pin+'.js',x.scannerBytes),
+   preserve('competition/snapshots/'+await hash(x.scannerBytes)+'.js',x.scannerBytes),
    preserve(prefix+'manifest.json',x.manifestBytes),preserve(prefix+'fills.json',x.fillBytes),
    preserve(prefix+'analysis.json',data),preserve(prefix+'strategy-review.csv',enc.encode(csv))
   ]);

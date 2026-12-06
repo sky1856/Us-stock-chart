@@ -1,4 +1,6 @@
 import {createHash} from 'node:crypto';
+import {entrySignal} from '../../../hq/js/hq_crew_short_paper.mjs';
+import {judge} from '../../../hq/js/hq_crew_chart_legend.mjs';
 
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const DAY=/^\d{4}-\d{2}-\d{2}$/;
@@ -10,6 +12,7 @@ const strategies={
   'pullback-v1':({close,sma20,change5,held})=>close>sma20&&change5<-.02&&!held?['buy','pullback_above_sma20']:held&&(close<sma20||change5>.03)?['sell','trend_break_or_rebound']:['hold','no_pullback_change'],
   'benchmark-v1':({held})=>held?['hold','benchmark_hold']:['buy','benchmark_entry']
 };
+const crewRules=Object.freeze({'crew-short-rebound-v1':'rebound','crew-short-breakout-v1':'breakout','crew-short-engulfing-v1':'engulfing','crew-short-pullback-v1':'pullback','turtle-style-long-55-20-v1':'turtle55','vcp-inspired-long-3-stage-v1':'vcp3'});
 const dayOK=d=>typeof d==='string'&&DAY.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
 export function parseMarket(raw){
   const source=raw.toString('utf8').trim();
@@ -28,7 +31,7 @@ export function collect(m,config,provenance){
   if(first<0||last<=first||last-first>800||!dayOK(config.to)) fail('invalid_period');
   const symbols=[...new Set(config.symbols)].sort();
   const people=config.participants.map(p=>{
-    if(!p||typeof p.id!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(p.id)||!Object.hasOwn(strategies,p.strategy)) fail('invalid_participant');
+    if(!p||typeof p.id!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(p.id)||!(Object.hasOwn(strategies,p.strategy)||Object.hasOwn(crewRules,p.strategy))) fail('invalid_participant');
     return {id:p.id,strategy:p.strategy};
   }).sort((a,b)=>a.id<b.id?-1:1);
   if(people.length!==new Set(people.map(p=>p.id)).size) fail('duplicate_participant');
@@ -49,9 +52,21 @@ export function collect(m,config,provenance){
     for(const symbol of symbols){
       const s=inputs.get(symbol), perSymbolBudget=Math.floor(spec.initialUsd*100/symbols.length)/100;
       let cash=perSymbolBudget, units=0, openCost=0, pending=null, markedClose=null, realizedNetUsd=0;
+      let entryIndex=-1, signalLow=0;
+      const rule=crewRules[p.strategy];
       const get=(k,i)=>i<s.off||m.dates[i]>s.lastReal?null:s[k][i-s.off];
       // Use only bars with positive observed volume and a corresponding price. No carry-forward.
       const observed=(k,i)=>num(get('v',i))&&num(get(k,i))?get(k,i):null;
+      // Build a continuous, observed OHLCV prefix for the approved chart rules.
+      // Reject gaps instead of silently shifting the next-session open.
+      const begin=Math.max(0,first-55);
+      const bars=rule?m.dates.slice(begin,last+1).map((date,j)=>{
+        const i=begin+j, open=observed('o',i),high=observed('h',i),low=observed('l',i),close=observed('c',i),volume=observed('v',i);
+        if(![open,high,low,close,volume].every(num)||high<Math.max(open,close)||low>Math.min(open,close))
+          fail('missing_crew_market_bar');
+        return {date,open,high,low,close,volume};
+      }):null;
+      if(rule&&first-begin<55)fail('insufficient_crew_history');
       for(let i=first;i<=last;i++){
         const session=m.dates[i];
         if(pending){
@@ -66,7 +81,7 @@ export function collect(m,config,provenance){
               const value=quantity*simulatedPriceUsd, feeUsd=value*spec.feeBps/10000;
               const net=buy?null:value-feeUsd-openCost;
               const ret=buy?null:net/openCost;
-              if(buy){openCost=value+feeUsd;cash-=openCost;units=quantity;}
+              if(buy){openCost=value+feeUsd;cash-=openCost;units=quantity;entryIndex=i;signalLow=pending.features?.signalLow??0;}
               else{cash+=value-feeUsd;realizedNetUsd+=net;units=0;openCost=0;}
               fills.push({executionId:hash(pending.id+':open'),decisionId:pending.id,
                 participant:p.id,strategy:p.strategy,symbol,side:pending.action,session,
@@ -78,7 +93,20 @@ export function collect(m,config,provenance){
         markedClose=observed('c',i);
         const history=Array.from({length:20},(_,j)=>observed('c',i-19+j));
         const features=history.every(num)?{close:markedClose,sma20:mean(history),change5:markedClose/history[14]-1,held:units>0}:null;
-        const [action,reason]=features?strategies[p.strategy](features):['hold','missing_or_unwarmed_history'];
+        let action,reason;
+        if(rule){
+          const j=i-begin, held=units>0, here=bars[j];
+          if(rule==='turtle55'||rule==='vcp3'){
+            const d=judge(bars,j,rule,held);action=d.side;reason=d.reason;
+          }else if(held){
+            if(here.close<signalLow){action='sell';reason='signal_low_broken';}
+            else if(i-entryIndex>=1){action='sell';reason='time_exit';}
+            else{action='hold';reason='position_held';}
+          }else{
+            const d=entrySignal(bars,j,rule);action=d.enter?'buy':'hold';reason=d.reason;
+          }
+          Object.assign(features??{}, {signalLow:here.low});
+        }else [action,reason]=features?strategies[p.strategy](features):['hold','missing_or_unwarmed_history'];
         const row={id:hash(JSON.stringify([runId,p.id,symbol,session])),participant:p.id,strategy:p.strategy,symbol,
           session,action,reason,features};
         decisions.push(row);

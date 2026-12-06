@@ -34,13 +34,15 @@ export function makeCompetitionHandler(deps){
   let p;
   try{
    p=await small(req);
-   const keys=Object.keys(p).sort().join(',');
+   const hasRound=Object.hasOwn(p,'round');
+   if(hasRound&&p.round!=='chart_crew')throw Error('invalid_request');
+   const keys=Object.keys(p).filter(k=>k!=='round').sort().join(',');
    if(!(p.action==='preview'&&keys==='action')&&
      !(p.action==='publish'&&keys==='action,manifest_sha256,run_id'&&hex.test(p.run_id)&&hex.test(p.manifest_sha256)))
     return reply({error:'invalid_request'},400);
   }catch{return reply({error:'invalid_request'},400);}
   try{
-   const {scannerBytes,expectedScannerSha256,config,trustedEngineSha256}=await deps.loadPinnedRound();
+   const {scannerBytes,expectedScannerSha256,config,trustedEngineSha256}=await deps.loadPinnedRound(p.round);
    if(!hex.test(trustedEngineSha256??'')||!hex.test(expectedScannerSha256??''))throw Error('missing_source_pin');
    const x=await produceCompetition({scannerBytes,expectedScannerSha256,config,trustedEngineSha256});
    const preview={run_id:x.runId,manifest_sha256:x.manifestSha256,fill_count:x.fillCount,

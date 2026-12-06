@@ -192,7 +192,7 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
     </select></label>
     <label for="ibCategory">전략 유형<select id="ibCategory">
       <option value="">전체</option><option value="trend">추세</option><option value="pullback">눌림목</option>
-      <option value="benchmark">비교 기준</option><option value="unknown">확인되지 않음</option>
+      <option value="benchmark">비교 기준</option><option value="short_rebound">급락 반등 전담</option><option value="short_breakout">단기 박스 돌파 전담</option><option value="short_engulfing">캔들 반전 전담</option><option value="short_pullback">상승 추세 눌림목 전담</option><option value="legend_turtle">터틀 추세추종가</option><option value="legend_vcp">VCP 압축 돌파가</option><option value="unknown">확인되지 않음</option>
     </select></label>
   </div>
   <p data-ib-status role="status">확인된 체결을 불러오는 중…</p><ol data-ib-list aria-label="회의실 가상투자 체결"></ol>
@@ -212,7 +212,7 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
   const refresh=board.querySelector('[data-ib-refresh]'),more=board.querySelector('[data-ib-more]');
   const PAGE_SIZE=60,LEGACY_LIMIT=30;
   const TYPE={employee:'임직원',guest:'게스트',ai_crew:'AI 팀원',dot_sim:'닷'};
-  const CATEGORY={trend:'추세',pullback:'눌림목',benchmark:'비교 기준'};
+  const CATEGORY={trend:'추세',pullback:'눌림목',benchmark:'비교 기준',short_rebound:'급락 반등 전담',short_breakout:'단기 박스 돌파 전담',short_engulfing:'캔들 반전 전담',short_pullback:'상승 추세 눌림목 전담',legend_turtle:'터틀 추세추종가',legend_vcp:'VCP 압축 돌파가'};
   const roleFilter=board.querySelector('#ibRole'),categoryFilter=board.querySelector('#ibCategory');
   let job=null, researchJob=null, loadedRows=null, loadFailed=false;
   let nextOffset=0,hasMore=false,legacy=false;

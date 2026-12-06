@@ -1,8 +1,8 @@
 import { mapVerifiedAiHistoricalFills } from '../../supabase/functions/_shared/ckq_ai_historical_fill_ingest_draft.mjs';
 
 const RUN_KEY = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
-const PUBLIC_CATEGORY=Object.freeze({'trend-v1':'trend','pullback-v1':'pullback','benchmark-v1':'benchmark'});
-const PUBLIC_ACTORS=new Set(['dot-replay','emp-operations','emp-development','emp-design','ai-trend','ai-pullback']);
+const PUBLIC_CATEGORY=Object.freeze({'trend-v1':'trend','pullback-v1':'pullback','benchmark-v1':'benchmark','crew-short-rebound-v1':'short_rebound','crew-short-breakout-v1':'short_breakout','crew-short-engulfing-v1':'short_engulfing','crew-short-pullback-v1':'short_pullback','turtle-style-long-55-20-v1':'legend_turtle','vcp-inspired-long-3-stage-v1':'legend_vcp'});
+const PUBLIC_ACTORS=new Set(['dot-replay','emp-operations','emp-development','emp-design','ai-trend','ai-pullback','sh_rebound','sh_breakout','sh_engulfing','sh_pullback','lg_turtle','lg_vcp']);
 const ROLES=['ai_crew','employee','dot_sim'];
 const SHA_HEX = /^[a-f0-9]{64}$/;
 const enc = new TextEncoder();

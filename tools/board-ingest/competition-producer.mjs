@@ -16,12 +16,28 @@ const micros=v=>Math.round(v*1e6);
 const reasons={
  above_sma20:'종가가 20일 이동평균 위',below_sma20:'종가가 20일 이동평균 아래',
  pullback_above_sma20:'20일선 위에서 5일간 2% 초과 하락',trend_break_or_rebound:'20일선 이탈 또는 5일간 3% 초과 반등',
- benchmark_entry:'비교 기준 고정 보유 진입'
+ benchmark_entry:'비교 기준 고정 보유 진입',
+ two_down_then_rebound:'급락 이후 반등 확인',
+ range_breakout:'단기 박스 고점 돌파',
+ bullish_engulfing:'상승 장악형 확인',
+ trend_pullback_resumes:'추세 중 눌림 후 반등',
+ signal_low_broken:'신호봉 저가 이탈',
+ time_exit:'단기 보유 기한 도달',
+ prior_55_high_broken:'55거래일 고점 돌파',
+ prior_20_low_broken:'20거래일 저점 이탈',
+ close_below_ma20:'종가가 20일선 아래',
+ three_stage_contraction_breakout:'세 구간 수축과 거래량 돌파 확인'
 };
 const labels={
  'trend-v1':'20일 이동평균 추세',
  'pullback-v1':'20일선과 5일 수익률을 이용한 눌림목',
- 'benchmark-v1':'비교용 매수 후 보유'
+ 'benchmark-v1':'비교용 매수 후 보유',
+ 'crew-short-rebound-v1':'직전 이틀 하락과 3% 이상 낙폭 뒤 직전 고점을 넘고 양봉으로 마감하면 진입. 신호봉 저가 이탈 또는 최대 3거래일 안에 청산.',
+ 'crew-short-breakout-v1':'직전 10거래일 고저폭 8% 이하 박스 상단을 종가로 넘으면 진입. 신호봉 저가 이탈 또는 최대 3거래일 안에 청산.',
+ 'crew-short-engulfing-v1':'양봉 몸통이 직전 음봉 몸통을 감싸면 진입. 신호봉 저가 이탈 또는 최대 3거래일 안에 청산.',
+ 'crew-short-pullback-v1':'상승하는 20일선 위에서 연속 하락 뒤 반등하고 직전 10일 고점을 넘지 않았을 때 진입. 신호봉 저가 이탈 또는 최대 3거래일 안에 청산.',
+ 'turtle-style-long-55-20-v1':'직전 55거래일 고점을 종가로 돌파하면 진입, 직전 20거래일 저점을 종가로 이탈하면 청산. 롱 전용 변형.',
+ 'vcp-inspired-long-3-stage-v1':'세 구간 고저폭 축소와 거래량 감소를 확인한 뒤 거래량을 동반한 고점 돌파에 진입. 20일선 이탈에 청산.'
 };
 function openUtc(day){
   const early=day+'T13:30:00.000Z', late=day+'T14:30:00.000Z';

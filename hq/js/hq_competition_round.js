@@ -62,15 +62,24 @@
     var description=document.createElement('span');
     description.setAttribute('role','status');description.setAttribute('aria-live','polite');
     description.textContent='개별 체결을 게시판에 남깁니다. 순위와 지갑은 그대로 유지됩니다.';
-    row.append(action,description);panel.append(row);
+    var picker=document.createElement('select');picker.setAttribute('aria-label','기록형 시뮬 참가 팀');
+    var chart=document.createElement('option');chart.value='chart_crew';chart.textContent='단기·전설 AI 팀원 6인 · 12개월';
+    var original=document.createElement('option');original.value='';original.textContent='기존 기록형 시뮬 · 임직원·AI 팀원';
+    picker.append(chart,original);
+    row.append(picker,action,description);panel.append(row);
     var pending=null;
+    picker.addEventListener('change',function(){
+      pending=null;action.textContent='기록형 시뮬 미리보기';
+      description.textContent='선택한 참가 팀의 개별 체결을 미리 봅니다. 순위와 지갑은 그대로 유지됩니다.';
+    });
     action.addEventListener('click',async function(){
-      action.disabled=true;
+      action.disabled=true;picker.disabled=true;
       try{
         var current=(await auth.getSession())?.data?.session;
         if(!current?.access_token||current?.user?.is_anonymous!==false)
           throw Error('admin_session_required');
         var payload=pending?{action:'publish',run_id:pending.run_id,manifest_sha256:pending.manifest_sha256}:{action:'preview'};
+        if(picker.value==='chart_crew')payload.round=picker.value;
         var r=await fetch(SB_URL+'/functions/v1/ckq-competition-round',{method:'POST',cache:'no-store',
           headers:{apikey:SB_KEY,authorization:'Bearer '+current.access_token,'content-type':'application/json'},
           signal:AbortSignal.timeout(32000),body:JSON.stringify(payload)});
@@ -91,7 +100,7 @@
         description.textContent=e.message==='round_changed_preview_again'?'설정이 바뀌었습니다. 다시 미리보기를 눌러 주세요.':
           e.message==='admin_session_required'||e.message==='competition_admin_required'?'기록형 대회 관리자만 사용할 수 있습니다.':
           '기록을 확인하지 못했습니다. 게시판을 확인한 뒤 다시 시도해 주세요.';
-      }finally{action.disabled=false;}
+      }finally{action.disabled=false;picker.disabled=false;}
     });
   }
   window.hqMountCompetitionRound=mount;

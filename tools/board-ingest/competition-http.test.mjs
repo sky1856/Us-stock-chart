@@ -28,3 +28,25 @@ test('only dedicated admin can preview or publish a pinned run; archive comes fi
  const good=await (await h(http(payload))).json();
  assert.equal(good.inserted,p.fill_count);assert.deepEqual(events,['archive','append']);
 });
+
+test('new six strategy cohort only publishes its own confirmed manifest',async()=>{
+ const {release,crewRound,crewEngineSha256}=await import('../../supabase/functions/ckq-competition-round/release-config.ts');
+ let count=0;
+ const handler=makeCompetitionHandler({enabled:true,includeContext:true,verifyUser:async()=>owner,
+  loadPinnedRound:async r=>({scannerBytes,expectedScannerSha256,config:r==='chart_crew'?crewRound:release.round,
+   trustedEngineSha256:r==='chart_crew'?crewEngineSha256:release.engineSha256}),
+  archive:async(x,csv)=>{assert.equal(x.fillCount,255);assert.match(csv,/VCP 압축 돌파가/);},
+  appendBatch:async b=>{
+   assert.equal(b.p_rows.length,255);
+   assert.equal(new Set(b.p_rows.map(r=>r.actor_code)).size,6);
+   assert.ok(b.p_rows.every(r=>r.role==='ai_crew'&&/^(short_|legend_)/.test(r.strategy_category)));
+   return {inserted:count++?0:255};
+  }});
+ assert.equal((await handler(http({action:'preview',round:'user_supplied'}))).status,400);
+ const p=await (await handler(http({action:'preview',round:'chart_crew'}))).json();
+ assert.equal(p.fill_count,255);assert.equal(count,0);
+ const req={action:'publish',run_id:p.run_id,manifest_sha256:p.manifest_sha256};
+ assert.equal((await handler(http(req))).status,409);assert.equal(count,0);
+ assert.equal((await (await handler(http({...req,round:'chart_crew'}))).json()).inserted,255);
+ assert.equal((await (await handler(http({...req,round:'chart_crew'}))).json()).inserted,0);
+});

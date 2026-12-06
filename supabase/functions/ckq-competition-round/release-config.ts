@@ -14,3 +14,17 @@ export const release={
   ],
   initialUsd:10000,feeBps:3,slippageBps:5,publicBoardApproved:true}
 };
+
+/* New named round of chart strategies, independently saved by an existing authorized operator. */
+export const crewEngineSha256='bc0285f0d9eb9fe8fb9580fe45e9a559cb4c5444230ae71e7fde54ab961283d6';
+export const crewRound={
+ competitionId:'ckq-chart-crew-recorded-20261204',from:'2025-12-05',to:'2026-12-04',
+ symbols:['AAPL','MSFT','NVDA','QQQ'],participants:[
+  {id:'sh_rebound',alias:'급락 반등 전담',role:'ai_crew',strategy:'crew-short-rebound-v1'},
+  {id:'sh_breakout',alias:'단기 박스 돌파 전담',role:'ai_crew',strategy:'crew-short-breakout-v1'},
+  {id:'sh_engulfing',alias:'캔들 반전 전담',role:'ai_crew',strategy:'crew-short-engulfing-v1'},
+  {id:'sh_pullback',alias:'상승 추세 눌림목 전담',role:'ai_crew',strategy:'crew-short-pullback-v1'},
+  {id:'lg_turtle',alias:'터틀 추세추종가',role:'ai_crew',strategy:'turtle-style-long-55-20-v1'},
+  {id:'lg_vcp',alias:'VCP 압축 돌파가',role:'ai_crew',strategy:'vcp-inspired-long-3-stage-v1'},
+ ],initialUsd:10000,feeBps:3,slippageBps:5,publicBoardApproved:true
+};
