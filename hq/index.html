@@ -238,8 +238,9 @@
         <a class="gmbtn gmbtn-back" href="../" aria-label="차트분석기 검색기로 돌아가기"><svg class="ic"><use href="#ic-chart"/></svg><span>검색기</span></a>
         <button class="gmbtn gmbtn-min" id="screenBtnM" type="button" aria-haspopup="dialog" aria-label="브리핑 스크린 열기"><svg class="ic"><use href="#ic-screen"/></svg><span>스크린</span></button>
         <button class="gmbtn gmbtn-min" id="minutesBtnM" type="button" aria-haspopup="dialog" aria-label="회의록 · 결재안 정리 열기"><svg class="ic"><use href="#ic-doc"/></svg><span>회의록</span></button>
-        <!-- 💼🏢 2026-12-02 회장님 지시(#37588·#37599·#37636·#37652·#37663) — 💼 실전투자 = 검색기 회의실 가상투자(?mtab=room) 새 창 · 🏢 가상투자 = 연결 전(무반응) -->
+        <!-- 실전투자는 검색기 링크, 모의투자는 게임 안에서 기존 게임 지갑을 사용합니다. -->
         <a class="gmbtn gmbtn-min gmbtn-invest" href="../?mtab=room" target="_blank" rel="noopener" aria-label="실전투자 — 실제 시세와 가상 자금 · 검색기 회의실 가상투자 탭 열기"><span aria-hidden="true">💼</span><span>실전투자</span></a>
+        <button class="gmbtn gmbtn-min hq-room-paper-open" type="button" data-hq-paper-open aria-haspopup="dialog"><span aria-hidden="true">📈</span><span>모의투자</span></button>
         <button class="gmbtn gmbtn-me" type="button" data-room-open="guest" aria-label="🛏️ 게스트룸 — 내 캐릭터 · 자산"><svg class="ic"><use href="#ic-user-pen"/></svg></button>
       </div>
     </div>
@@ -286,8 +287,9 @@
         <a class="hq-back" href="../" aria-label="차트분석기 검색기로 돌아가기" title="차트분석기 검색기로 돌아가기"><svg class="ic"><use href="#ic-chart"/></svg><span>검색기</span></a>
         <button class="gbtn gbtn-min" id="screenBtn" type="button" aria-haspopup="dialog" aria-label="브리핑 스크린 열기"><svg class="ic"><use href="#ic-screen"/></svg><span>스크린</span></button>
         <button class="gbtn gbtn-min" id="minutesBtn" type="button" aria-haspopup="dialog" aria-label="회의록 · 결재안 정리 열기"><svg class="ic"><use href="#ic-doc"/></svg><span>회의록</span></button>
-        <!-- 💼🏢 2026-12-02 회장님 지시(#37588·#37599·#37636·#37652·#37663) — 💼 실전투자 = 검색기 회의실 가상투자(?mtab=room) 새 창 · 🏢 가상투자 = 연결 전(무반응) -->
+        <!-- 실전투자는 검색기 링크, 모의투자는 게임 안에서 기존 게임 지갑을 사용합니다. -->
         <a class="gbtn gbtn-min hq-invest" href="../?mtab=room" target="_blank" rel="noopener" title="💼 실전투자 — 실제 시세와 가상 자금 · 검색기의 회의실 가상투자 탭을 새 창으로 엽니다"><span aria-hidden="true">💼</span><span>실전투자</span></a>
+        <button class="gbtn gbtn-min hq-room-paper-open" type="button" data-hq-paper-open aria-haspopup="dialog"><span aria-hidden="true">📈</span><span>모의투자</span></button>
         <button class="gbtn gbtn-min dec-pill" id="agendaBtn" type="button" aria-haspopup="dialog" aria-label="결재 안건 — 0건"><span aria-hidden="true">📋</span><span class="dec-pill-t">결재</span><b class="dec-pill-n" id="agendaBtnN">0</b></button>
         <nav class="roommenu" aria-label="회의실 메뉴 — 게스트룸 · 상점 · 은행">
           <button class="rm" type="button" data-room-open="quest" aria-expanded="false" aria-haspopup="dialog" title="🎯 오늘의 퀘스트 — 출석 스트릭 · 일일 퀘스트 3종 · 🧩 차트 퀴즈 · 🌙 장 예측"><em aria-hidden="true">🎯</em><span>퀘스트</span></button>
@@ -1341,6 +1343,8 @@ Promise.all([
 <script src="js/hq_talent_visit.js?v=20261205textguard1"></script>
 <script src="js/hq_guest_lobby.js?v=20261205lookfix2"></script>
 <script src="js/hq_stage_screen.js?v=20261205resetlabel1"></script>
+<link rel="stylesheet" href="css/hq_room_paper.css?v=1">
+<script src="js/hq_room_paper.js?v=1" defer></script>
 <script src="js/hq_staff_shop.js?v=20261205secfitlive1"></script>
 <script src="js/hq_quest_ui.js?v=20261205insflow1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261205secfitlive1"></script>
