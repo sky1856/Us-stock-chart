@@ -867,7 +867,7 @@ runBtn.addEventListener('click',async()=>{
       output.append(box);
     });
     if(!isCrypto){
-      const taxInfo=p('모의 세금: 일반 해외 상장주식·ETF를 보유한 한국 거주 개인 가정. 이 테스트에서 매도한 연도별 실현 순손익에 기본공제 250만 원, 초과분 22%(지방세 포함)를 적용했습니다. 잔여 보유분, 다른 계좌 손익, 실제 결제일 환율, 배당과 특례는 제외합니다. 세금을 기간 중 투자금에서 차감하지는 않았습니다. 실제 신고 계산이 아닙니다. ');
+      const taxInfo=p('모의 세금: 미국 상장 주식·ETF에 투자하는 한국 거주 개인을 가정합니다. 이 테스트에서 매도한 연도별 실현 순손익에 기본공제 250만 원, 초과분 22%(지방세 포함)를 적용했습니다. 잔여 보유분, 다른 계좌 손익, 실제 결제일 환율, 배당과 특례는 제외합니다. 세금을 기간 중 투자금에서 차감하지는 않았습니다. 실제 신고 계산이 아닙니다. ');
       const taxLink=d.createElement('a');taxLink.href='https://nts.go.kr/nts/na/ntt/selectNttInfo.do?mi=&nttSn=1350890';taxLink.target='_blank';taxLink.rel='noopener noreferrer';taxLink.textContent='국세청 안내';
       taxInfo.append(taxLink);output.append(taxInfo);
     }
