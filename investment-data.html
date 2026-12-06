@@ -294,6 +294,11 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
       li.append(legs);
     }
     if(row.side==='sell'){
+      const rawReturn=row.realized_return;
+      const rate=typeof rawReturn==='number'||(typeof rawReturn==='string'&&/^-?\d+(?:\.\d+)?$/.test(rawReturn.trim()))?Number(rawReturn):NaN;
+      if(Number.isFinite(rate)&&Number.isFinite(numeric)){
+        li.append(node('small','순수익률 '+new Intl.NumberFormat('ko-KR',{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:'exceptZero'}).format(rate)));
+      }
       li.append(node('small',Number.isFinite(numeric)?
         '실현 순손익(비용 차감 후) '+new Intl.NumberFormat('ko-KR',{maximumFractionDigits:row.currency==='USD'?0:8,signDisplay:'exceptZero'}).format(numeric)+' '+row.currency:
         '실현 순손익 확인되지 않음'));
