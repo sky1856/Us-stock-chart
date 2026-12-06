@@ -866,6 +866,44 @@ def main():
           and 'if (typeof hqNameLong === \'function\' && hqNameLong(v))' in hqs,
           '입장 배너 · ✏️ 이름 변경 · 게스트 라운지 · 게스트 초대 · 보조 캐릭터(#slotNameIn) — 초과 입력은 자르지 않고 안내 후 차단')
 
+    # ---------- 🧭 전략 체결 팀원 12장 (레벨1 6 + 고레벨 6) 본편 연결 ----------
+    #   2026-12-06 회장님 지시 — "팀원으로 만들어 넣어" · "#42774 12개월 돌리기 삭제" · "#42791 레벨1 6명 고레벨 6명"
+    #   QQQ 공통 등락 대체 지급은 절대 금지(실제 체결 실현손익만) — 이 규칙은 계속 유지한다.
+    paper_engine = read(os.path.join(ROOT, 'hq', 'js', 'hq_crew_strategy_paper.js')) \
+        if os.path.exists(os.path.join(ROOT, 'hq', 'js', 'hq_crew_strategy_paper.js')) else ''
+    paper_panel = os.path.join(ROOT, 'hq', 'js', 'hq_crew_paper_replay.mjs')
+    check('🧭 전략 체결 팀원 12장 = 룰 단일 소스(hq_crew_short_paper.mjs · hq_crew_chart_legend.mjs) 연결',
+          'js/hq_crew_strategy_paper.js' in html_hq and 'hq_crew_short_paper.mjs' in html_hq
+          and 'hq_crew_chart_legend.mjs' in html_hq
+          and os.path.exists(os.path.join(ROOT, 'hq', 'js', 'hq_crew_short_paper.mjs'))
+          and os.path.exists(os.path.join(ROOT, 'hq', 'js', 'hq_crew_chart_legend.mjs'))
+          and 'install({ short: m[0], legend: m[1] })' in html_hq,
+          '닷 검증 모듈을 복사하지 않고 import 로 주입 — 버전·사유가 다르면 install 거부')
+    check('🗑️ 12개월 모의 패널 = 완전 삭제(상점 회사 탭은 팀원 카드만)',
+          not os.path.exists(paper_panel) and 'hq_crew_paper_replay.mjs' not in html_hq
+          and 'data-crew-paper-replay' not in html_hq and '12개월' not in html_hq,
+          'hq/js/hq_crew_paper_replay.mjs · index.html <details> · module 호출 모두 제거')
+    check('🧭 전략 체결 팀원 = QQQ 공통 등락 대체 지급 하드 가드(유지)',
+          'function crewPayoutBlocked(k)' in hqs and 'if (c.strategy) return 0;' in hqs
+          and 'crewPayoutBlocked(p.role)) return 0' in hqs
+          and 'qqq_fallback_forbidden' in paper_engine and 'realized_fills_of_bar' in paper_engine
+          and 'marketChg' not in paper_engine and 'CKQ_WALL' not in paper_engine
+          and 'CKQ_MARKET' not in paper_engine,
+          'personDayNet 은 시장 등락을 읽기 전에 0 · 지급은 settleDay() 실체결만 · registerFallback 은 예외')
+    check('🧭 전략 체결 팀원 = 레벨1 6인 + 고레벨 6인 채용·정산 연결',
+          'RECRUIT' in paper_engine and 'enabled: true' in paper_engine
+          and "k: 'hl_' + c.k" in paper_engine and 'HIGH_GRADE' in paper_engine
+          and 'function crewStrategySettle(p)' in hqs and 'crewStrategySettle(p)' in hqs
+          and 'function crewCardHTML(c, owner, bal)' in hqs and 'data-crewbuy=' in hqs
+          and 'c.strategy && !c.grade' in hqs and '!!c.grade' in hqs
+          and 'ckq.crew.strategy.days.v1' in paper_engine and 'idempotency_conflict' in paper_engine,
+          '상점 카드(레벨1 6 · 고레벨 6)가 같은 함수로 data-crewbuy 를 그리고, 정산은 거래일 멱등')
+    check('🧭 전략 체결 팀원 정산 = 검색기와 같은 일봉(CKQ_CREW_BARS) · 일일 갱신기에 포함',
+          'window.CKQ_CREW_BARS' in read(os.path.join(ROOT, 'hq', 'ckq_market.js'))
+          and 'CREW_BARS' in read(os.path.join(ROOT, 'scripts', 'hq_market.js'))
+          and 'SYMBOLS' in paper_engine and 'settleDay' in paper_engine,
+          'scripts/hq_market.js 가 data.js 에서 4종목 최근 300봉을 생성 — 임의 시세로 대신하지 않는다')
+
     if not quiet:
         for n, d in PASS:
             print('  ok   %s' % n)

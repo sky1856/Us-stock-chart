@@ -197,6 +197,7 @@
   }
   function crewOneDay(c) {
     if (!c) return 0;
+    if (c.strategy) return 0;       /* 🧭 전략 팀원 — 시장 등락 예측치 없음(실체결 정산만) */
     return crewAllocOf(c) * c.beta * marketChg() * crewCapture(booksOf(c.k))
       * (1 + furnProfit() / 100);   /* 지갑 연동 운용액 · 추세 캡처 · 가구 반영 (음수 가능) */
   }
@@ -434,7 +435,10 @@
   }
   function crewDaily() {          /* 하루 손익 합계 — 팀원 한 명 한 명의 손익을 더한다 */
     var sum = 0;
-    crewPeople().forEach(function (p) { sum += personDayNet(p); });
+    crewPeople().forEach(function (p) {
+      if (crewPayoutBlocked(p.role)) { sum += strategyPnlOf(p); return; }   /* 🧭 실체결 정산(기록된 거래일) */
+      sum += personDayNet(p);
+    });
     return Math.round(sum * 100) / 100;
   }
   function scoutQuizBonus() { return Math.min(500, crewHave('scout') * 50); }
@@ -444,6 +448,35 @@
     if (p) k = p.role;
     for (var i = 0; i < CREW.length; i++) if (CREW[i].k === k) return CREW[i];
     return null;
+  }
+  /* ══ 🧭 전략 체결 팀원 12장(레벨1 6인 + 고레벨 6인) — 실체결 정산 ══════════════
+     2026-12-06 회장님 지시 — "팀원으로 만들어 넣어" · "레벨1 6명 고레벨 6명".
+     이 12명은 상점에서 **정식 고용**되고, 하루 손익은 **실제 일봉 신호→다음 시가 체결**로만 잡힌다.
+       · strategy: true 카드는 personDay() 의 `운용액 × beta × QQQ 등락` 식으로 **절대** 지급하지 않는다.
+       · 정산 = hq/js/hq_crew_strategy_paper.js `settleDay()` — 그 거래일에 실제 체결된 매도 실현손익만,
+         체결 없는 관망일은 $0. QQQ 공통 등락 복사 · 대체 지급 금지(`registerFallback` = 예외). */
+  function crewPaperOf(k) { var c = crewInfo(k); return (c && c.strategy) ? c : null; }
+  function crewPayoutBlocked(k) { return !!crewPaperOf(k); }   /* true = QQQ 등락 지급 금지(실체결 정산으로만) */
+  /* 그 사람의 마지막 정산 기록(거래일 기준) — 화면·일급 미리보기가 같은 값을 쓴다 */
+  function strategyDayOf(p) {
+    var P = window.CKQ_CREW_PAPER;
+    if (!P || !p || !crewPayoutBlocked(p.role)) return null;
+    try { return P.dayRecord(p.id, p.role); } catch (e) { return null; }
+  }
+  function strategyPnlOf(p) { var r = strategyDayOf(p); return r ? hqNum(r.realized) : 0; }
+  /* 전략 팀원 일급 배율 — QQQ 방어 배율을 쓰지 않는다(그들의 돈 계산에 시장 등락이 섞이지 않게).
+     손실 거래일에는 기존 팀원과 같은 40% 감면만 적용한다. */
+  function strategyPayMul(dayPnl) { return hqNum(dayPnl) < 0 ? 0.4 : 1; }
+  /* 오늘(그 거래일) 정산 실행 — 사람 id · 직종 · 실제 자본(운용액)을 넘긴다 */
+  function crewStrategySettle(p) {
+    var P = window.CKQ_CREW_PAPER;
+    if (!P || !p) return null;
+    try {
+      return P.settleDay(p.id, p.role, { capital: personAlloc(p) });
+    } catch (e) {
+      try { console.error('strategySettle', e && (e.stack || e)); } catch (_) {}
+      return null;
+    }
   }
   /* 고레벨 라인업(hl_*)은 원 직종(base)의 사진·성향·기법을 그대로 쓴다 */
   function crewBaseKey(k) {
@@ -691,9 +724,11 @@
   function personDay(p) {
     var c = p ? crewInfo(p.role) : null;
     if (!c) return 0;
+    if (c.strategy) return 0;          /* 🧭 전략 팀원 — QQQ 공통 등락 대체 지급 금지(settleDay 로만) */
     return personAlloc(p) * c.beta * marketChg() * personBookMul(p) * (1 + furnProfit() / 100);
   }
   function personDayNet(p) {
+    if (p && crewPayoutBlocked(p.role)) return 0;   /* 🧭 가드 — 시장 등락을 읽지 않는다(실체결 정산) */
     var v = personDay(p), buf = equipBuff(p);
     v = v * (1 + hqNum(buf.profit) / 100);                       /* 🎒 보조템 · 💞 팀 케미 수익 가산 */
     v = v * (1 + aiLvBonus(p));      /* ⭐ 9차 — 레벨 보너스는 손익 양쪽에 똑같이(대칭)
@@ -833,35 +868,45 @@
 
   /* 상점 — 의상 · 교본 · 사무실 · 창업 · (대표만) AI 팀원 채용.
      인사·보상(성과금·격려·면담·직급·교본 장착)은 🏢 내 사무실(paintOfficeTeam)에만 둔다. */
+  /* ── 팀원 카드 한 장 — 기본 15 · 전략 6 · 고레벨 15 가 **같은 함수**로 그려진다 ──
+     (화면마다 버튼 조건을 따로 걸지 않는다 — 회장님 "로직 기준을 정하고 만들어야해") */
+  function crewCardHTML(c, owner, bal) {
+    var have = crewHave(c.k);
+    var room = crewRoom();                       /* 사무실 정원에서만 제한 (종류별 상한 없음) */
+    var free = adminMode();
+    var q1 = Math.min(1, room), q10 = Math.min(10, room);
+    var canBuy = hqCan('crew');
+    var b1 = q1 > 0 && canBuy && (free || c.price * q1 <= bal + 1e-9);
+    var b10 = q10 > 0 && canBuy && (free || c.price * q10 <= bal + 1e-9);
+    var cTag = free ? '무료' : hqUSD(c.price);
+    var lv = hqNum(c.grade) || 1;
+    return '<div class="crew-c' + (c.grade ? ' hl' : '') + (owner ? '' : ' locked') + '"><span class="crew-em" title="' + c.nm + '">'
+      + (crewFaceOf(c.k) ? '<img class="crew-ph" alt="' + c.nm + ' 초상화 확대" title="눌러서 크게 보기" data-crew-zoom="' + c.k + '" src="' + crewFaceOf(c.k) + '">' : c.em) + '</span>'
+      + '<span class="crew-nm">' + c.nm
+      + ' <b class="crew-lv' + (c.grade ? ' hl-lv' : '') + '">Lv.' + lv + '</b>'
+      + '<em>' + crewCapDesc(c) + '</em>'
+      + '<i class="crew-skill">🎯 ' + c.skill + '</i>'
+      + (c.grade ? '<i class="crew-live">레벨 보너스 +' + Math.round((LV_BONUS.ai[lv - 1] || 0) * 100) + '%</i>' : '')
+      + (c.strategy ? '<i class="crew-live">🧭 실체결 정산 · 관망일 $0</i>' : '')
+      + '<i class="crew-price">고용가 <b>' + hqUSD(c.price) + '</b> · 급여/일 <b>' + hqUSD(crewCardPay(c)) + '</b> · ' + crewCommText(c) + '</i>'
+      + '</span>'
+      + '<span class="crew-have">' + have + '명</span>'
+      + (owner
+        ? (room <= 0 ? '<button type="button" class="crew-b" disabled>🔒 정원 가득</button>'
+        : '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q1 + '"'
+          + (b1 ? '' : ' aria-disabled="true" disabled') + ' title="1명 채용 · ' + cTag
+          + (b1 ? '' : (canBuy ? ' · 잔액 부족' : ' · 회사 설립 후')) + '">+1 ' + cTag + '</button>'
+          + '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q10 + '"'
+          + (b10 ? '' : ' aria-disabled="true" disabled') + ' title="10명 채용'
+          + (b10 ? '' : (canBuy ? ' · 잔액 부족' : ' · 회사 설립 후')) + '">+10</button>')
+        : '<span class="crew-lockf">🔒 회사 설립 후 해금</span>')
+      + '</div>';
+  }
   function paintCrew() {
     var n = crewCount(), bal = shopBalance(), owner = canManageCrew();
-    var html = CREW.filter(function (c) { return !c.grade; }).map(function (c) {
-      var have = crewHave(c.k);
-      var room = crewRoom();                       /* 사무실 정원에서만 제한 (종류별 상한 없음) */
-      var q1 = Math.min(1, room), q10 = Math.min(10, room), free = adminMode();
-      var b1 = q1 > 0 && (free || c.price * q1 <= bal + 1e-9);
-      var b10 = q10 > 0 && (free || c.price * q10 <= bal + 1e-9);
-      var cTag = free ? '무료' : hqUSD(c.price);
-      return '<div class="crew-c' + (owner ? '' : ' locked') + '"><span class="crew-em" title="' + c.nm + '">'
-        + (crewFaceOf(c.k) ? '<img class="crew-ph" alt="' + c.nm + ' 초상화 확대" title="눌러서 크게 보기" data-crew-zoom="' + c.k + '" src="' + crewFaceOf(c.k) + '">' : c.em) + '</span>'
-        + '<span class="crew-nm">' + c.nm
-        + ''   /* 9차 — 제목 옆 잠금 배지는 아래 버튼과 중복이라 제거(버튼 1곳만 남긴다) */
-        + ' <b class="crew-lv">Lv.' + (hqNum(c.grade) || 1) + '</b>'
-        + '<em>' + crewCapDesc(c) + '</em>'
-        + '<i class="crew-skill">🎯 ' + c.skill + '</i>'
-        + '<i class="crew-price">고용가 <b>' + hqUSD(c.price) + '</b> · 급여/일 <b>' + hqUSD(crewCardPay(c)) + '</b> · ' + crewCommText(c) + '</i>'
-        + '</span>'
-        + '<span class="crew-have">' + have + '명</span>'
-        + (owner
-          ? (room <= 0 ? '<button type="button" class="crew-b" disabled>🔒 정원 가득</button>'
-          : '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q1 + '"'
-            + ((b1 && q1 > 0 && hqCan('crew')) ? '' : ' aria-disabled="true" disabled') + ' title="1명 채용 · ' + cTag
-            + ((b1 && q1 > 0) ? '' : ' · 잔액 부족') + '">+1 ' + cTag + '</button>'
-            + '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q10 + '"'
-            + ((b10 && q10 > 0 && hqCan('crew')) ? '' : ' aria-disabled="true" disabled') + ' title="10명 채용'
-            + ((b10 && q10 > 0) ? '' : ' · 잔액 부족') + '">+10</button>')
-          : '<span class="crew-lockf">🔒 회사 설립 후 해금</span>')
-        + '</div>';
+    /* ① 기본 15종(Lv.1) */
+    var html = CREW.filter(function (c) { return !c.grade && !c.strategy; }).map(function (c) {
+      return crewCardHTML(c, owner, bal);
     }).join('');
     if (!owner) {
       html = '<div class="crew-gate"><b>🏢 회사를 설립한 대표만 AI 팀원을 채용할 수 있습니다</b>'
@@ -869,39 +914,23 @@
         + '<button type="button" class="crew-gate-b" data-cogoto="1">🏢 회사 설립하고 채용하기</button></div>' + html;
     }
     Array.prototype.forEach.call(document.querySelectorAll('[data-crew-cap]'), function (el) { el.textContent = crewCapText(); });
+    var basePrices = CREW.filter(function (c) { return !c.grade; }).map(function (c) { return c.price; });
     html += '<div class="crew-sum">👥 내 팀원 ' + n + '명 · 정원 ' + (crewCap() === Infinity ? '∞' : crewCap() + '명')
-      + ' · 1명당 ' + hqUSD(Math.min.apply(null, CREW.map(function (c) { return c.price; })))
-      + '~' + hqUSD(Math.max.apply(null, CREW.filter(function (c) { return !c.grade; }).map(function (c) { return c.price; })))
-      + ' · 전문가 15종 + 고레벨 9종</div>';
+      + ' · 1명당 ' + hqUSD(Math.min.apply(null, basePrices))
+      + '~' + hqUSD(Math.max.apply(null, basePrices))
+      + ' · 전문가 15종 + 전략 6종 + 고레벨 15종</div>';
+    /* ② 🧭 전략 체결 팀원 6인(레벨1) — 회장님 지시로 **정식 고용**. 하루 손익 = 실제 체결 실현손익. */
+    var strat = CREW.filter(function (c) { return c.strategy && !c.grade; }).map(function (c) {
+      return crewCardHTML(c, owner, bal);
+    }).join('');
+    if (strat) {
+      html += '<div class="crew-hl-h"><b>🧭 전략 체결 팀원 6인</b>'
+        + '<em>닷 검증 룰 · 일봉 종가 판단 → 다음 시가 체결 · 그 거래일 실제 체결 손익만 정산(관망일 $0)</em></div>' + strat;
+    }
     Array.prototype.forEach.call(document.querySelectorAll('[data-crew-list]'), function (el) { el.innerHTML = html; });
-    /* ⭐ 고레벨 즉시전력 9종 — 기본 15종과 같은 카드 모양, 등급(Lv.3·5·7)이 박혀 있다 */
+    /* ③ ⭐ 고레벨 즉시전력 15종(기존 9 + 전략 6) — 같은 카드 모양, 등급(Lv.3·5·7)이 박혀 있다 */
     var hl = CREW.filter(function (c) { return !!c.grade; }).map(function (c) {
-      var have = crewHave(c.k), room = crewRoom(), free = adminMode();
-      var q1 = Math.min(1, room), q10 = Math.min(10, room);
-      var b1 = q1 > 0 && (free || c.price * q1 <= bal + 1e-9);
-      var b10 = q10 > 0 && (free || c.price * q10 <= bal + 1e-9);
-      var cTag = free ? '무료' : hqUSD(c.price);
-      return '<div class="crew-c hl' + (owner ? '' : ' locked') + '"><span class="crew-em" title="' + c.nm + '">'
-        + (crewFaceOf(c.k) ? '<img class="crew-ph" alt="' + c.nm + ' 초상화 확대" title="눌러서 크게 보기" data-crew-zoom="' + c.k + '" src="' + crewFaceOf(c.k) + '">' : c.em) + '</span>'
-        + '<span class="crew-nm">' + c.nm
-        + ''   /* 9차 — 제목 옆 잠금 배지는 아래 버튼과 중복이라 제거(버튼 1곳만 남긴다) */
-        + ' <b class="crew-lv hl-lv">Lv.' + (hqNum(c.grade) || 1) + '</b>'
-        + '<em>' + crewCapDesc(c) + '</em>'
-        + '<i class="crew-skill">🎯 ' + c.skill + '</i>'
-        + '<i class="crew-price">고용가 <b>' + hqUSD(c.price) + '</b> · 급여/일 <b>' + hqUSD(crewCardPay(c)) + '</b> · ' + crewCommText(c) + '</i>'
-        + '<i class="crew-live">레벨 보너스 +' + Math.round((LV_BONUS.ai[(hqNum(c.grade) || 1) - 1] || 0) * 100) + '%</i>'
-        + '</span>'
-        + '<span class="crew-have">' + have + '명</span>'
-        + (owner
-          ? (room <= 0 ? '<button type="button" class="crew-b" disabled>🔒 정원 가득</button>'
-          : '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q1 + '"'
-            + ((b1 && q1 > 0) ? '' : ' aria-disabled="true" disabled') + ' title="1명 채용 · ' + cTag
-            + ((b1 && q1 > 0) ? '' : ' · 잔액 부족') + '">+1 ' + cTag + '</button>'
-            + '<button type="button" class="crew-b" data-crewbuy="' + c.k + '" data-qty="' + q10 + '"'
-            + ((b10 && q10 > 0) ? '' : ' aria-disabled="true" disabled') + ' title="10명 채용'
-            + ((b10 && q10 > 0) ? '' : ' · 잔액 부족') + '">+10</button>')
-          : '<span class="crew-lockf">🔒 회사 설립 후 해금</span>')
-        + '</div>';
+      return crewCardHTML(c, owner, bal);
     }).join('');
     Array.prototype.forEach.call(document.querySelectorAll('[data-crew-hl-list]'), function (el) {
       el.innerHTML = '<div class="crew-hl-h"><b>⭐ 고레벨 즉시전력</b><em>바로 데려오는 경력·시니어·마스터 — 시작 레벨의 보너스·직급이 그대로 적용 · 성과 보수 15~20%</em></div>' + hl;
@@ -1398,7 +1427,8 @@
       ckConfirm('👥 <b>' + esc(c.nm) + '</b> ' + q0 + '명을 채용하시겠습니까?<br>'
         + (q0 > 1 ? '총 <b>' + hqUSD(cost0) + '</b> (' + hqUSD(c.price) + ' × ' + q0 + ') · ' : '총 <b>' + hqUSD(cost0) + '</b> · ')
         + '채용 후 잔액 <b>' + hqUSD(Math.max(0, bal0 - cost0)) + '</b><br>급여/일 <b>'
-        + hqUSD(crewCardPay(c) * q0) + '</b> · ' + crewCommText(c),
+        + hqUSD(crewCardPay(c) * q0) + '</b> · ' + crewCommText(c)
+        + (c.strategy ? '<br>🧭 정산 — 그 거래일(일봉 종가 판단 → 다음 시가) <b>실제 체결 손익</b>만 · 관망일 <b>$0</b>' : ''),
         function () { crewBuy(k, q0, true); }, { ok: '채용' });
       return;
     }
@@ -1426,8 +1456,9 @@
     SHOP.at = new Date().toISOString();
     shopSave(); paintShop(); lbPush(true);
     hqToast('👥 ' + (got.length === 1 ? '👤 ' + got[0] + ' · ' + c.nm + ' 채용'
-        : got.join(' · ') + ' · ' + c.nm + ' ' + qty + '명 채용') + ' — ' + hqUSD(cost) + ' 차감 · 오늘 손익 '
-      + hqSigned(crewOneDay(c) * qty) + ' · 보유 ' + crewHave(k) + '명 · 정원 ' + (crewCap() === Infinity ? '무제한' : crewCap() + '명'), 'ok');
+        : got.join(' · ') + ' · ' + c.nm + ' ' + qty + '명 채용') + ' — ' + hqUSD(cost) + ' 차감 · '
+        + (c.strategy ? '🧭 실체결 정산(그 거래일 체결 손익 · 관망일 $0)' : ('오늘 손익 ' + hqSigned(crewOneDay(c) * qty)))
+        + ' · 보유 ' + crewHave(k) + '명 · 정원 ' + (crewCap() === Infinity ? '무제한' : crewCap() + '명'), 'ok');
   }
   /* 🛡️ P1 (2026-11-29) — 급여 감면 배율.
      · 하락장 방어(운용 35% 노출)인 날은 일급도 같은 비율로 줄인다.
@@ -1442,7 +1473,13 @@
   /* 오늘 실제로 나갈 일급 합계 — 정산과 같은 식(방어·손실일 감면 반영) */
   function crewPayToday() {
     var def = crewDefense(), sum = 0;
-    crewPeople().forEach(function (p) { sum += personSal(p) * crewPayMul(personDayNet(p), def); });
+    crewPeople().forEach(function (p) {
+      if (crewPayoutBlocked(p.role)) {          /* 🧭 전략 팀원 — 시장 배율 없이 오늘 정산된 손익의 감면만 */
+        sum += personSal(p) * strategyPayMul(strategyPnlOf(p));
+        return;
+      }
+      sum += personSal(p) * crewPayMul(personDayNet(p), def);
+    });
     return Math.round(sum * 100) / 100;
   }
   /* 매일 1회 — 팀원들이 벌어온 수입을 총수익금에 더한다 */
@@ -1454,10 +1491,22 @@
     var def = crewDefense();
     var gross = 0, pay = 0, base = 0, parts = [];
     crewPeople().forEach(function (p) {
-      var v = personDayNet(p);
-      var sal = personSal(p), mul = crewPayMul(v, def), pp = Math.round(sal * mul * 100) / 100;
+      var v, rec = null, mul = null;
+      if (crewPayoutBlocked(p.role)) {
+        /* 🧭 전략 팀원 — 하루 손익 = 그 거래일 실제 체결 실현손익(settleDay). QQQ 등락을 읽지 않는다.
+           · 같은 거래일을 두 번 정산하지 않는다(duplicate = 이미 지급된 봉 → 이 사람은 건너뛴다).
+           · 체결이 없는 관망일·아직 봉이 없으면 realized 0 — 일급만 나간다(기존 팀원과 같은 급여 규칙). */
+        rec = crewStrategySettle(p);
+        if (rec && rec.duplicate) return;
+        v = (rec && rec.ok) ? hqNum(rec.realized) : 0;
+        mul = strategyPayMul(v);
+      } else {
+        v = personDayNet(p);
+        mul = crewPayMul(v, def);
+      }
+      var sal = personSal(p), pp = Math.round(sal * mul * 100) / 100;
       gross += v; pay += pp; base += sal;
-      parts.push({ p: p, v: v, pay: pp });
+      parts.push({ p: p, v: v, pay: pp, strat: (rec && rec.ok) ? rec : null });
     });
     gross = Math.round(gross * 100) / 100;
     pay = Math.round(pay * 100) / 100;
@@ -1486,9 +1535,15 @@
       }
     });
     SHOP.crewDay = today;
+    /* 🧭 전략 팀원 오늘 정산 요약 — 거래일·실현손익·체결 수(정산 기록 그대로) */
+    var strat = parts.filter(function (x) { return x.strat && x.strat.ok; }).map(function (x) {
+      return { name: personName(x.p), crewKey: x.p.role, barDate: x.strat.barDate,
+        realized: hqNum(x.strat.realized), fills: hqNum(x.strat.fillsCount), idle: !!x.strat.idle };
+    });
     SHOP.morning = { day: today, crewGain: gain, crewCap: capScale < 1 ? 1 : 0, gross: gross, crewPay: pay,
       crewFee: fee, crewBase: Math.round(base * 100) / 100,
       crewCut: Math.round((base - pay) * 100) / 100, def: def,
+      crewStrategy: strat,
       pay: hqNum((SHOP.morning || {}).pay) };
     shopSave();
     loyalOfficeTick(); resumeTick();
@@ -1584,7 +1639,14 @@
     pm:       ['gf-crown', 'cm-risk', 'gm-crown', 'cf-quant'],
     intern1:  ['cf-fresh', 'cm-fresh', 'gf-navy', 'gm-navy'],
     intern2:  ['cm-fresh', 'cf-fresh', 'gm-navy', 'gf-navy'],
-    intern3:  ['gf-navy', 'gm-navy', 'cf-fresh', 'cm-data']
+    intern3:  ['gf-navy', 'gm-navy', 'cf-fresh', 'cm-data'],
+    /* 🧭 전략 체결 팀원 12장(레벨1 6 + 고레벨 6) — 초상화 세트(상점 카드·이력서·스카우트 공통) */
+    sh_rebound:   ['cm-risk', 'gf-black', 'cf-swing', 'gm-navy'],
+    sh_breakout:  ['gm-glasses', 'cf-quant', 'cm-data', 'gf-navy'],
+    sh_engulfing: ['cf-swing', 'gm-black', 'gf-gold', 'cm-fresh'],
+    sh_pullback:  ['cf-quant', 'gm-beige', 'cm-risk', 'gf-beige'],
+    lg_turtle:    ['gm-silver', 'cf-wave', 'gf-silver', 'cm-macro'],
+    lg_vcp:       ['gf-silver', 'cm-data', 'cf-fresh', 'gm-tux']
   };
   CREW = [
     { k: 'analyst', em: '📊', nm: '추세 애널리스트', price: 1100, alloc: 40000, beta: 1.0, pay: 32,
@@ -1680,6 +1742,12 @@
       cap: 'Lv.7 마스터 영입 · 운용 $6,400 · 일급 $40', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 부서장급 리스크',
       say: '리스크 마스터입니다 — 부서장으로 회사의 마지막 방어선을 맡겠습니다.' }
   ];
+  /* 🧭 전략 체결 팀원 12장(단기 4 · 전설 2 → 레벨1 6 + 고레벨 6) — 식별자·전략 잠금·규칙 버전의 **단일 정의**는
+     hq/js/hq_crew_strategy_paper.js 의 CREWS/HIGHS 이고, 여기서는 그 카드를 그대로 받아 붙인다.
+     (strategy:true 카드는 personDay() 대신 settleDay() 실체결 실현손익으로만 정산된다 — QQQ 등락 금지) */
+  try {
+    if (window.CKQ_CREW_PAPER) window.CKQ_CREW_PAPER.roster().forEach(function (c) { CREW.push(c); });
+  } catch (e) { try { console.error('strategyRoster@boot', e && (e.stack || e)); } catch (_) {} }
   MARKET_MAX_AGE = 3;
 try {
     if (/[?&]qa3=1/.test(location.search)) {
@@ -1691,6 +1759,9 @@ try {
         adminMode: adminMode, adminVerified: adminVerified, curSlot: curSlot, slotCreate: slotCreate,
         pbContextText: pbContextText, hqTotalNet: hqTotalNet, bank: bank, bankLimit: bankLimit,
         crewSettle: crewSettle, quizToday: quizToday, crewPayToday: crewPayToday,
+        crewDaily: crewDaily, personDayNet: personDayNet, personLv: personLv,
+        personAlloc: personAlloc, strategyPnlOf: strategyPnlOf, strategyDayOf: strategyDayOf,
+        crewStrategySettle: crewStrategySettle, crewPeople: crewPeople,
         charisma: function () { return (typeof charisma === 'function') ? charisma() : -1; },
         charismaParts: function () { return (typeof charismaParts === 'function') ? charismaParts() : null; },
         charismaBonus: function () { return (typeof charismaBonus === 'function') ? charismaBonus() : null; },
@@ -1761,7 +1832,9 @@ try {
   CREW_TEND = {
     analyst: 'bal', value: 'safe', candle: 'hot', scout: 'hot', elliott: 'hot', ichimoku: 'bal',
     momentum: 'hot', vcp: 'hot', guard: 'safe', macro: 'bal', factor: 'bal', pm: 'bal',
-    intern1: 'safe', intern2: 'bal', intern3: 'safe'
+    intern1: 'safe', intern2: 'bal', intern3: 'safe',
+    sh_rebound: 'hot', sh_breakout: 'hot', sh_engulfing: 'hot', sh_pullback: 'bal',
+    lg_turtle: 'bal', lg_vcp: 'hot'
   };
   TEND_LABEL = { safe: '🛡️ 안정·방어형', bal: '⚖️ 균형·추세형', hot: '🔥 공격·모멘텀형' };
 document.addEventListener('click', function (e) {
