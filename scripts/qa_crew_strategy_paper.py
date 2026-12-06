@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""🔬 전략 체결 팀원 6인 본편 연결 회귀 검사 (quickjs · 실제 일봉 data.js)
+"""🧭 전략 체결 팀원 12장(레벨1 6 + 고레벨 6) 본편 회귀 검사 (quickjs · 실제 일봉 data.js)
 
     python3 scripts/qa_crew_strategy_paper.py [--quiet]
 
 검사 범위
   A. 룰 단일 소스 — hq/js/hq_crew_short_paper.mjs · hq_crew_chart_legend.mjs 가 닷 커밋 그대로인지(SHA-256)
-  B. 규칙 주입 — 버전·사유·최소봉·거래량 사용 여부가 어긋나면 install 이 거부
-  C. 기간 키 — from/to 필수 · 배열 밖 기간 거부 · 같은 배열의 다른 기간은 다른 실행(조용히 합쳐지지 않음)
+  B. 상점 카드 12장 — 레벨1 6인(단기 4 · 전설 2) + 고레벨 6인(단기 Lv.5 · 전설 Lv.7, base = 원 직종)
+     · 정가·운용·일급 밸런스 · RECRUIT.enabled(정식 채용)
+  C. 기간 키 — from/to 필수 · 배열 밖 기간 거부 · 같은 배열의 다른 기간은 다른 실행
   D. 실제 일봉 신호→다음 시가 체결 — 6인 × NVDA·AAPL·MSFT·QQQ, 계약 위반 0
-     (판단 다음 실제 관측 봉 시가 / 단기 4인 보유 1~3거래일 / 전설 2인 신호 청산 / 게임 버프 미적용)
   E. 실행 멱등 키 — 같은 실행 재시도는 원장 불변(duplicate:true) · 다른 옵션 재사용은 idempotency_conflict
-  F. 단일 멱등 원장(localStorage) — 페이지를 새로 열어도(엔진 재평가) 같은 실행은 다시 쌓이지 않는다
-  G. 지급 가드 — dailyPnl 항상 payable:false · registerFallback 예외 · 엔진에 시장 등락 토큰 0
-  H. 본편 가드 — hq_crew.js 정산·일급·채용에서 paper 카드 하드 제외(소스 순서 확인)
+  F. 단일 멱등 원장(localStorage) — 페이지를 새로 열어도 같은 실행은 다시 쌓이지 않는다
+  G. QQQ 공통 등락 대체 지급 금지 — 엔진 소스에 시장 등락 토큰 0 · registerFallback 예외
+  H. 본편 정산 가드 — personDayNet 0 · crewSettle = settleDay() 실체결만 · 채용 열림
+  I. 하루 정산 — 실제 체결 매도 netPnl 합 · 관망일 $0 · 같은 거래일 중복 지급 없음 · 자본 그대로
+  J. 일봉 스냅샷 — hq/ckq_market.js 의 CKQ_CREW_BARS(4종목 · 날짜 정렬 · asOf 일치)
 """
 import json
 import os
@@ -30,9 +32,14 @@ LEGEND = os.path.join(HQ, 'js', 'hq_crew_chart_legend.mjs')
 CREW_JS = os.path.join(HQ, 'js', 'hq_crew.js')
 INDEX = os.path.join(HQ, 'index.html')
 DATA = os.path.join(HERE, 'data.js')
+MARKET_JS = os.path.join(HQ, 'ckq_market.js')
+PANEL = os.path.join(HQ, 'js', 'hq_crew_paper_replay.mjs')
 
 SHORT_SHA = '741ba3d6e6ff71448c9ea41952c72e60fa6e44bea9ba266ee4f370b200cf7e6b'
 LEGEND_SHA = 'fb1cbf41fcbbd9e91362148fed4ed3970bca88da93268e4dbcb77b8c0f407683'
+
+BASE_KEYS = ['sh_rebound', 'sh_breakout', 'sh_engulfing', 'sh_pullback', 'lg_turtle', 'lg_vcp']
+HIGH_KEYS = ['hl_' + k for k in BASE_KEYS]
 
 PASS, FAIL = [], []
 
@@ -118,7 +125,7 @@ function rowsOfMarket(market, ticker) {
 
 def main():
     quiet = '--quiet' in sys.argv
-    for p in (ENGINE, SHORT, LEGEND, CREW_JS, INDEX, DATA):
+    for p in (ENGINE, SHORT, LEGEND, CREW_JS, INDEX, DATA, MARKET_JS):
         if not os.path.exists(p):
             print('FAIL 파일 없음: %s' % p)
             return 1
@@ -140,11 +147,30 @@ def main():
     load_engine(ctx)
     roster = json.loads(ctx.eval('JSON.stringify(window.CKQ_CREW_PAPER.roster())'))
     keys = [r['k'] for r in roster]
-    check('B1 신규 6인 = 단기 4 + 전설 2',
-          keys == ['sh_rebound', 'sh_breakout', 'sh_engulfing', 'sh_pullback', 'lg_turtle', 'lg_vcp'], ','.join(keys))
-    check('B2 모든 카드 paper:true(지급 경로 없음)', all(r.get('paper') is True for r in roster))
-    check('B3 팀원당 전략 1개 고정 + 규칙 버전 표기',
-          all(r.get('strategyKey') and r.get('ruleVersion') for r in roster))
+    check('B1 상점 카드 = 레벨1 6인 + 고레벨 6인(12장)', keys == BASE_KEYS + HIGH_KEYS, ','.join(keys))
+    check('B2 12장 모두 strategy:true (실체결 정산 대상)', all(r.get('strategy') is True for r in roster))
+    check('B3 레벨1 6인 = grade 없음(Lv.1) · 팀원당 전략 1개 고정 + 규칙 버전', all(
+        (not r.get('grade')) and r.get('strategyKey') and r.get('ruleVersion')
+        for r in roster[:6]))
+    highs = roster[6:]
+    check('B4 고레벨 6인 = 단기 Lv.5 · 전설 Lv.7 (회장님 #42808)',
+          [r.get('grade') for r in highs] == [5, 5, 5, 5, 7, 7],
+          ','.join(str(r.get('grade')) for r in highs))
+    check('B5 고레벨 6인 = base 가 각 원 직종(사진·성향·전략 엔진 그대로)',
+          [r.get('base') for r in highs] == BASE_KEYS, ','.join(str(r.get('base')) for r in highs))
+    check('B6 고레벨 고용가 = 원가 ×3.2(Lv.5) · ×5.0(Lv.7)',
+          [r['price'] for r in highs] == [4160, 4640, 4000, 5120, 12000, 13000],
+          ','.join(str(r['price']) for r in highs))
+    check('B7 레벨1 고용가 = 1,200~2,700(기존 중급~상급 사이)',
+          all(1200 <= r['price'] <= 2700 for r in roster[:6]),
+          ','.join(str(r['price']) for r in roster[:6]))
+    check('B8 운용·일급 = 기존 팀원 밸런스 범위(운용 44,000~104,000 · pay 32~72)',
+          all(44000 <= r['alloc'] <= 104000 and 32 <= r['pay'] <= 72 for r in roster[:6]))
+    rec = json.loads(ctx.eval('JSON.stringify(window.CKQ_CREW_PAPER.RECRUIT)'))
+    check('B9 채용 잠금 해제 = RECRUIT.enabled · listedInShop', rec.get('enabled') is True and rec.get('listedInShop') is True,
+          json.dumps(rec, ensure_ascii=False))
+    rb = json.loads(ctx.eval("JSON.stringify(window.CKQ_CREW_PAPER.recruitBlocked('hl_lg_vcp'))"))
+    check('B10 고레벨 카드도 채용 가능(canRecruit:true)', rb.get('canRecruit') is True, json.dumps(rb, ensure_ascii=False))
 
     # 3) 규칙 주입 거부 — 버전·사유가 어긋나면 열지 않는다
     bad = json.loads(ctx.eval("""
@@ -155,10 +181,10 @@ def main():
                   judge: function(){}, replayLegend: function(){} }
       }))
     """))
-    check('B4 규칙 버전이 다르면 install 거부(안전측 비활성)', bad.get('ok') is False and bad.get('problems'))
+    check('B11 규칙 버전이 다르면 install 거부(안전측 비활성)', bad.get('ok') is False and bad.get('problems'))
     ok = json.loads(install(ctx))
-    check('B5 닷 원본 모듈을 그대로 넣으면 install 성공', ok.get('ok') is True, json.dumps(ok, ensure_ascii=False)[:200])
-    check('B6 install 뒤 rulesReady = true', ctx.eval('window.CKQ_CREW_PAPER.rulesReady()') is True)
+    check('B12 닷 원본 모듈을 그대로 넣으면 install 성공', ok.get('ok') is True, json.dumps(ok, ensure_ascii=False)[:200])
+    check('B13 install 뒤 rulesReady = true', ctx.eval('window.CKQ_CREW_PAPER.rulesReady()') is True)
 
     # C) 기간 키
     ctx.eval(ROWS_JS)
@@ -183,7 +209,7 @@ def main():
     universe = {'NVDA': 'nvda', 'AAPL': 'aapl', 'MSFT': 'msft', 'QQQ': 'qqq'}
     period = "{from:'2024-01-02',to:'2025-12-31'}"
     runs, totals, viol = 0, {}, []
-    for crew in keys:
+    for crew in BASE_KEYS:
         for tk, var in universe.items():
             js = ("window.CKQ_CREW_PAPER.run('%s','%s',%s,{from:'2024-01-02',to:'2025-12-31',idempotencyKey:'qa-%s-%s'})"
                   % (crew, tk, var, crew, tk))
@@ -203,9 +229,14 @@ def main():
                     if not (1 <= (f['holdingSessions'] or 0) <= 3):
                         viol.append('%s/%s holding=%s' % (crew, tk, f['holdingSessions']))
     check('D1 6인 × 4종목 24회 재생 · 계약 위반 0', runs == 24 and not viol, '; '.join(viol)[:300])
-    check('D2 6인 모두 실제 체결 발생', all(totals.get(k, 0) > 0 for k in keys), json.dumps(totals, ensure_ascii=False))
-    check('D3 단기 4인 체결에 보유 1~3거래일 표기',
-          all(totals.get(k, 0) > 0 for k in keys[:4]))
+    check('D2 6인 모두 실제 체결 발생', all(totals.get(k, 0) > 0 for k in BASE_KEYS), json.dumps(totals, ensure_ascii=False))
+    check('D3 단기 4인 체결에 보유 1~3거래일 표기', all(totals.get(k, 0) > 0 for k in BASE_KEYS[:4]))
+    # 고레벨(hl_*)도 base 의 전략 엔진으로 같은 체결이 나오는지
+    hl_fill = 0
+    for hk in ('hl_sh_engulfing', 'hl_lg_turtle'):
+        res = eng("window.CKQ_CREW_PAPER.run('%s','NVDA',nvda,{from:'2024-01-02',to:'2025-12-31',idempotencyKey:'qa-%s'})" % (hk, hk))
+        hl_fill += (res.get('totals') or {}).get('fills', 0)
+    check('D4 고레벨 카드도 원 직종 전략 엔진으로 체결', hl_fill > 0, str(hl_fill))
 
     # E) 실행 멱등 키
     before = eng("window.CKQ_CREW_PAPER.ledgerSummary().totals")
@@ -220,7 +251,6 @@ def main():
     check('E4 같은 키·다른 기간 = 별도 실행 기록(원장 분리 · 조용히 합치지 않음)',
           'error' not in r and r.get('period', {}).get('from') == '2024-01-03'
           and r.get('executionKey', '').find('period:2024-01-03..2025-12-31') > 0, str(r)[:160])
-    # 같은 배열·다른 기간은 '다른 실행'으로 각자의 기간 키를 남긴다(조용히 합쳐지지 않음)
     p1 = eng("window.CKQ_CREW_PAPER.run('sh_rebound','AAPL',aapl,{from:'2024-01-02',to:'2025-12-31',idempotencyKey:'p1'})")
     p2 = eng("window.CKQ_CREW_PAPER.run('sh_rebound','AAPL',aapl,{from:'2024-06-03',to:'2025-12-31',idempotencyKey:'p2'})")
     check('E5 같은 배열·다른 기간 = 서로 다른 period 키로 분리 기록',
@@ -245,17 +275,16 @@ def main():
     check('F2 새 페이지에서도 원장 합계 유지', summary2 == before, '%s vs %s' % (summary2, before))
     check('F3 새 페이지에서 같은 실행 = duplicate:true(재지급 없음)', replay2.get('duplicate') is True, str(replay2)[:160])
 
-    # G) 지급 가드
-    g = json.loads(ctx.eval("JSON.stringify(window.CKQ_CREW_PAPER.dailyPnl('sh_rebound'))"))
-    check('G1 dailyPnl = payable:false · pnl 0 · qqqFallbackUsed:false',
-          g.get('payable') is False and g.get('pnl') == 0 and g.get('qqqFallbackUsed') is False, json.dumps(g, ensure_ascii=False))
+    # G) QQQ 공통 등락 대체 지급 금지
     r = eng("window.CKQ_CREW_PAPER.registerFallback(function(){})")
-    check('G2 registerFallback 은 qqq_fallback_forbidden 예외', 'qqq_fallback_forbidden' in str(r.get('error')), str(r)[:160])
+    check('G1 registerFallback 은 qqq_fallback_forbidden 예외', 'qqq_fallback_forbidden' in str(r.get('error')), str(r)[:160])
     src = read(ENGINE)
     toks = [t for t in ('marketChg', 'CKQ_MARKET', 'CKQ_WALL', 'qqq.chg', 'W.qqq') if t in src]
-    check('G3 엔진 소스에 QQQ 공통 등락 토큰 0', not toks, ','.join(toks))
+    check('G2 엔진 소스에 QQQ 공통 등락 토큰 0', not toks, ','.join(toks))
+    check('G3 정산 계약 = realized_fills_of_bar · 관망일 0 · 게임버프 금지',
+          "'realized_fills_of_bar'" in src and 'idleDay: 0' in src and "gameBuff: 'forbidden'" in src)
 
-    # H) 본편 가드 — 정산·일급·채용에서 paper 카드 제외
+    # H) 본편 정산 가드
     js = read(CREW_JS)
 
     def body(name):
@@ -273,36 +302,135 @@ def main():
         return js[m.end():i]
 
     pdn = body('personDayNet')
-    check('H1 personDayNet = paper 팀원이면 시장 계산 전에 0 반환',
+    check('H1 personDayNet = 전략 팀원이면 시장 계산 전에 0 반환',
           'crewPayoutBlocked(p.role)) return 0' in pdn and pdn.index('crewPayoutBlocked') < pdn.index('personDay('), pdn[:120])
     st = body('crewSettle')
-    check('H2 crewSettle = paper 팀원 정산·일급에서 하드 제외',
-          'if (crewPayoutBlocked(p.role)) return;' in st, st[:160])
+    check('H2 crewSettle = 전략 팀원은 settleDay() 실체결만 정산(QQQ 경로 없음)',
+          'crewStrategySettle(p)' in st and 'rec.duplicate' in st and 'hqNum(rec.realized)' in st, st[:200])
     pt = body('crewPayToday')
-    check('H3 crewPayToday = paper 팀원 일급 합계 제외', 'crewPayoutBlocked(p.role)) return;' in pt, pt[:160])
+    check('H3 crewPayToday = 전략 팀원도 같은 급여식(시장 배율 없음)',
+          'strategyPayMul' in pt and 'strategyPnlOf' in pt, pt[:160])
     cb = body('crewBuy')
-    check('H4 crewBuy = paper 팀원 채용 잠금(첫 줄에서 차단)',
-          'if (c.paper)' in cb and cb.index('if (c.paper)') < cb.index('hqCan('), cb[:160])
-    pc = body('paintCrew')
-    check('H5 상점 = paper 카드는 채용 버튼 없이 "검수 대기"로만 노출',
-          '!c.grade && !c.paper' in pc and '검수 대기' in pc, '')
-    # I) 닷 12개월 모의 패널과의 겹침 정리 — 룰을 복사하지 않고 같은 단일 소스를 import
-    panel_path = os.path.join(HQ, 'js', 'hq_crew_paper_replay.mjs')
-    panel = read(panel_path) if os.path.exists(panel_path) else ''
-    check('I1 닷 모의 패널 = 룰 단일 소스 import(인라인 복사 없음)',
-          "from './hq_crew_short_paper.mjs'" in panel and "from './hq_crew_chart_legend.mjs'" in panel
-          and 'const strategies = Object.freeze' not in panel and 'const legendRules = Object.freeze' not in panel,
-          '두 모듈 모두 최상위 avg 를 정의 — 한 파일에 이어붙이면 pullback 0체결')
-    check('I2 닷 모의 패널 = export API 유지(runCrewReplay · SYMBOLS)',
-          'export const SYMBOLS' in panel and 'export function runCrewReplay' in panel)
-    check('I3 모의 패널 = 정산·순위·게시판 미반영 명시(지갑 쓰기 없음)',
-          '정산·순위·게시판에는 반영하지 않습니다' in panel and 'localStorage' not in panel)
+    check('H4 crewBuy = 채용 잠금 없음(대표·회사 조건만)', 'if (c.paper)' not in cb and 'hqCan(\'crew\')' in cb, cb[:160])
+    check('H5 상점 카드 = 기본·전략·고레벨이 같은 함수(crewCardHTML)로 data-crewbuy 렌더',
+          'function crewCardHTML(c, owner, bal)' in js and 'data-crewbuy=' in js
+          and '!c.grade && !c.strategy' in js and 'c.strategy && !c.grade' in js and '!!c.grade' in js)
+    check('H6 옛 paper 잠금 흔적 없음', '.paper' not in re.sub(r'apex\.paper|paperRosterFree', '', js))
     idx = read(INDEX)
-    check('H6 hq/index.html = 엔진·룰 모듈 로드(단일 소스 주입)',
-          'js/hq_crew_strategy_paper.js' in idx and 'hq_crew_short_paper.mjs' in idx and 'hq_crew_chart_legend.mjs' in idx
-          and 'js/hq_crew_paper_replay.mjs' in idx)
-    check('H7 hq_crew.js = roster 로 paper 카드 등록(별도 정의 없음)',
-          'CKQ_CREW_PAPER.roster()' in js and "k: 'sh_rebound'" not in js, '')
+    check('H7 hq/index.html = 엔진·룰 모듈 로드 · 12개월 모의 패널 제거',
+          'js/hq_crew_strategy_paper.js' in idx and 'hq_crew_short_paper.mjs' in idx
+          and 'hq_crew_chart_legend.mjs' in idx and 'hq_crew_paper_replay.mjs' not in idx
+          and 'data-crew-paper-replay' not in idx and '12개월' not in idx)
+    check('H8 12개월 패널 파일 삭제', not os.path.exists(PANEL))
+
+    # I) 하루 정산 — 실제 체결 매도 netPnl 합 · 관망일 0 · 중복 없음
+    #   결정적 합성 일봉(3봉 = 음봉 → 장악형 양봉 → 음봉)으로 '마지막 봉에 매도 체결'을 만든다.
+    ctx.eval("""
+      function synthBars(n) {
+        var rows = [], d = new Date(Date.UTC(2024, 0, 2));
+        for (var k = 0; k < n; k++) {
+          var g = Math.floor(k / 3), base = 100 + g * 0.5, j = k % 3;
+          var trio = [[base, base - 4], [base - 4.5, base + 1], [base + 1, base + 0.5]];
+          var o = trio[j][0], c = trio[j][1];
+          rows.push({ date: d.toISOString().slice(0, 10), open: o, close: c,
+            high: Math.max(o, c) + 0.6, low: Math.min(o, c) - 0.6, volume: 1000000 + g * 3000 + j * 1000 });
+          d = new Date(d.getTime() + 86400000);
+          while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d = new Date(d.getTime() + 86400000);
+        }
+        return rows;
+      }
+      function setBars(rows) {
+        var o = [], h = [], l = [], c = [], v = [];
+        rows.forEach(function (r) { o.push(r.open); h.push(r.high); l.push(r.low); c.push(r.close); v.push(r.volume); });
+        globalThis.CKQ_CREW_BARS = { asOf: rows[rows.length - 1].date,
+          dates: rows.map(function (r) { return r.date; }), symbols: { SYN: { o: o, h: h, l: l, c: c, v: v } } };
+      }
+    """)
+    # 마지막 봉이 '매도 체결일'이 되는 봉 수를 찾는다
+    pick = None
+    for nb in range(24, 70):
+        ctx.eval('setBars(synthBars(%d));' % nb)
+        out = eng("window.CKQ_CREW_PAPER.compute(window.CKQ_CREW_PAPER.crewByKey('sh_engulfing'),'SYN',"
+                  "window.CKQ_CREW_PAPER.rowsOfBars(globalThis.CKQ_CREW_BARS,'SYN'),"
+                  "{from:globalThis.CKQ_CREW_BARS.dates[0],to:globalThis.CKQ_CREW_BARS.asOf,capital:44000})")
+        fills = out.get('fills') or []
+        lastday = ctx.eval("globalThis.CKQ_CREW_BARS.asOf")
+        if fills and fills[-1]['side'] == 'sell' and fills[-1]['fillDate'] == lastday:
+            pick = (nb, out, fills[-1])
+            break
+    check('I1 합성 일봉에서 마지막 봉 = 실제 매도 체결일', pick is not None)
+    if pick:
+        nb, out, last = pick
+        s1 = eng("window.CKQ_CREW_PAPER.settleDay('p1','sh_engulfing',{capital:44000,symbols:['SYN'],barDate:%s})"
+                 % json.dumps(last['fillDate']))
+        check('I2 정산 = 그 거래일 매도 실현손익(netPnl) 그대로',
+              abs((s1.get('realized') or 0) - round(last['netPnl'], 2)) < 0.011,
+              '%s vs %s (%s)' % (s1.get('realized'), last['netPnl'], last['fillDate']))
+        check('I3 정산 기록 = 거래일·체결 수·자본·룰 버전 명시',
+              s1.get('barDate') == last['fillDate'] and s1.get('fillsCount') == 1
+              and s1.get('capital') == 44000 and s1.get('sourceHash') == SHORT_SHA,
+              json.dumps(s1, ensure_ascii=False)[:220])
+        s2 = eng("window.CKQ_CREW_PAPER.settleDay('p1','sh_engulfing',{capital:44000,symbols:['SYN'],barDate:%s})"
+                 % json.dumps(last['fillDate']))
+        check('I4 같은 거래일 재정산 = duplicate:true(두 번 지급 없음)',
+              s2.get('duplicate') is True and s2.get('realized') == s1.get('realized'), str(s2.get('duplicate')))
+        prev = eng("window.CKQ_CREW_PAPER.dayRecord('p1','sh_engulfing')")
+        check('I5 dayRecord = 그 사람·전략의 마지막 정산 기록',
+              bool(prev) and prev.get('barDate') == last['fillDate'], str(prev and prev.get('barDate')))
+        # 자본을 바꾸면 손익도 자본 비례 — 임의 배율 없음
+        s4 = eng("window.CKQ_CREW_PAPER.settleDay('p2','sh_engulfing',{capital:88000,symbols:['SYN'],barDate:%s})"
+                 % json.dumps(last['fillDate']))
+        ratio = (s4.get('realized') or 0) / (s1.get('realized') or 1) if (s1.get('realized') or 0) else 0
+        check('I6 자본 2배 = 손익도 2배(자본을 그대로 엔진에 넣는다)', 1.9 <= ratio <= 2.1, '%.3f' % ratio)
+    # 관망일 = 0 — 마지막 봉에 매도 체결이 없는 구성
+    idle_ok = None
+    for nb in range(24, 70):
+        ctx.eval('setBars(synthBars(%d));' % nb)
+        out = eng("window.CKQ_CREW_PAPER.compute(window.CKQ_CREW_PAPER.crewByKey('sh_engulfing'),'SYN',"
+                  "window.CKQ_CREW_PAPER.rowsOfBars(globalThis.CKQ_CREW_BARS,'SYN'),"
+                  "{from:globalThis.CKQ_CREW_BARS.dates[0],to:globalThis.CKQ_CREW_BARS.asOf,capital:44000})")
+        fills = out.get('fills') or []
+        lastday = ctx.eval("globalThis.CKQ_CREW_BARS.asOf")
+        if not [f for f in fills if f['side'] == 'sell' and f['fillDate'] == lastday]:
+            idle_ok = lastday
+            break
+    check('I7 마지막 봉에 매도 체결이 없는 관망일 구성 확보', idle_ok is not None, str(idle_ok))
+    if idle_ok:
+        s3 = eng("window.CKQ_CREW_PAPER.settleDay('p3','sh_engulfing',{capital:44000,symbols:['SYN'],barDate:%s})"
+                 % json.dumps(idle_ok))
+        check('I8 관망일 정산 = $0 · 지급 체결 0', s3.get('realized') == 0 and s3.get('idle') is True
+              and s3.get('fillsCount') == 0, '%s %s' % (idle_ok, s3.get('realized')))
+    dp = eng("window.CKQ_CREW_PAPER.dailyPnl('sh_engulfing')")
+    check('I9 dailyPnl = strategy_fills · payable · QQQ 대체 없음',
+          dp.get('status') == 'strategy_fills' and dp.get('payable') is True and dp.get('qqqFallbackUsed') is False
+          and dp.get('marketContextRead') is False, json.dumps(dp, ensure_ascii=False))
+    ds = eng("window.CKQ_CREW_PAPER.daysSummary()")
+    check('I10 정산 기록 = localStorage 단일 키(거래일 멱등)',
+          ds.get('storage') == 'localStorage' and ds.get('totals', {}).get('records', 0) >= 3
+          and 'ckq.crew.strategy.days.v1' in json.loads(ctx.eval('JSON.stringify(globalThis.__store)')),
+          json.dumps(ds.get('totals')))
+
+    # J) 일봉 스냅샷
+    mkt = read(MARKET_JS)
+    m = re.search(r'window\.CKQ_CREW_BARS = (\{.*?\});\n', mkt, re.S)
+    check('J1 hq/ckq_market.js 에 CKQ_CREW_BARS 존재', bool(m))
+    if m:
+        barsd = json.loads(m.group(1))
+        check('J2 일봉 스냅샷 = AAPL·MSFT·NVDA·QQQ 4종목 · 300봉 · asOf 일치',
+              sorted(barsd['symbols'].keys()) == ['AAPL', 'MSFT', 'NVDA', 'QQQ']
+              and len(barsd['dates']) == 300
+              and all(len(v['c']) == 300 for v in barsd['symbols'].values())
+              and barsd['asOf'] == barsd['dates'][-1],
+              '%s · %s · %s' % (sorted(barsd['symbols'].keys()), len(barsd['dates']), barsd.get('asOf')))
+        ok_bar = True
+        for t, v in barsd['symbols'].items():
+            for i in range(300):
+                if not (v['h'][i] >= max(v['o'][i], v['c'][i]) and v['l'][i] <= min(v['o'][i], v['c'][i]) and v['c'][i] > 0):
+                    ok_bar = False
+                    break
+        check('J3 일봉 = 고가/저가/종가 정합(임의 시세 아님)', ok_bar)
+        check('J4 asOf = CKQ_MARKET.asOf(같은 기준일)',
+              ('"asOf":"%s"' % barsd['asOf']) in mkt, barsd.get('asOf'))
 
     if not quiet:
         for n, d in PASS:

@@ -3,19 +3,21 @@
    ------------------------------------------------------------
    단기 4인(sh_rebound · sh_breakout · sh_engulfing · sh_pullback)
    전설 2인(lg_turtle · lg_vcp)
+   고레벨 즉시전력 6인(hl_sh_* 4 · hl_lg_turtle · hl_lg_vcp)
 
-   원칙 (닷 검수 기준)
+   원칙 (회장님 지시 2026-12-06 — "팀원으로 만들어 넣어" · "#42774 12개월 돌리기 삭제" ·
+          "#42791 레벨1 6명 고레벨 6명" · "#42808 전설은 7레벨")
    · 규칙은 새로 만들지 않는다 — 닷이 검증한 두 모듈을 **단일 소스**로 그대로 쓴다.
        hq/js/hq_crew_short_paper.mjs   (dot/ckq-08-short-rules `fd707e2`, 규칙 버전 crew-short-daily-v1)
        hq/js/hq_crew_chart_legend.mjs  (dot/crew-chart-legend `8ced09e`)
      이 파일은 규칙을 복사하지 않고 주입(install)받아 쓰며, 규칙 버전·사유가 다르면 세션을 열지 않는다.
    · 팀원당 전략 하나로 잠근다(cross_strategy_forbidden). 다른 전략으로 대신 거래할 수 없다.
-   · 판단은 그날 일봉 종가까지, 체결은 **다음 실제 관측 일봉 시가**. 게임 버프는 손익에 넣지 않는다.
-   · 기간 키(period) + 실행 멱등 키(idempotency)를 실행마다 남기고,
-     같은 실행은 다시 원장에 더하지 않는다 — 원장은 localStorage 단일 장부(ckq.crew.paper.ledger.v1).
-   · **QQQ 공통 등락 대체 지급은 금지.** 지급 함수는 항상 payable:false 를 돌려주고
-     대체 지급 등록은 예외로 막는다(payout_path_not_ready — 닷 검수·영속 원장 확정 전).
-   · 이 파일은 게임에 로드되지만, 위 지급 가드 때문에 게임머니를 만들지 않는다.
+   · 판단은 그날 일봉 종가까지, 체결은 **다음 실제 관측 일봉 시가**. 게임 버프(아이템·레벨)는 손익에 넣지 않는다.
+   · **QQQ 공통 등락 대체 지급은 금지.** 이 6인의 하루 손익은 오직
+     `settleDay()` 가 계산한 **실제 체결(매도 실현손익)** 이다. 체결이 없는 관망일은 $0.
+     엔진은 '오늘 시장 등락' 값을 읽는 코드·토큰을 두지 않는다(시장 스냅샷을 참조하지 않는다).
+   · 정산 멱등 키는 **거래일(barDate)** 이다 — 같은 봉은 몇 번을 다시 계산해도 한 번만 지급한다.
+   · 상점 카드(레벨1 6인 + 고레벨 6인)는 hq_crew.js 의 CREW 에 `roster()` 로 붙는다.
    ============================================================ */
 (function (root) {
   'use strict';
@@ -47,16 +49,25 @@
     shortMaxHoldingSessions: 3,          /* CKQ-09: 진입일 포함 세 번째 거래일 시가 청산 */
     legendHoldingCap: null,              /* CKQ-10: 신호 청산 — 보유 상한 없음 */
     pinnedDefaults: Object.freeze({ capital: 10000, fee: 0.0003, slippage: 0.0005 }),
-    comparisonBasis: 'unsettled',        /* 슬리피지·자본 기준 = 닷 확정 대기(기록만) */
-    gameBuff: 'forbidden'                /* 아이템·레벨 버프는 게임머니 계산에만 */
+    gameBuff: 'forbidden',               /* 아이템·레벨 버프는 게임머니 계산에만 */
+    settlement: 'realized_fills_of_bar', /* 정산 = 그 거래일에 실제 체결된 매도 실현손익 합 */
+    idleDay: 0                           /* 관망일(체결 없음) = $0 */
   });
 
-  var LEDGER_KEY = 'ckq.crew.paper.ledger.v1';
+  var LEDGER_KEY = 'ckq.crew.paper.ledger.v1';       /* 실행(재생) 멱등 원장 — 감사·QA용 */
   var LEDGER_VERSION = 1;
+  var DAY_KEY = 'ckq.crew.strategy.days.v1';         /* 정산 기록 — 사람·전략·거래일 단위 */
+  var DAY_VERSION = 1;
 
-  /* ── 3. 신규 팀원 6인 — 식별자 · 담당 전략 하나 · 규칙 버전 ────────────
-     price·alloc·beta·pay 는 상점 반영 전 **제안값**(닷 검수 항목).
-     beta 는 실제 체결 손익 지급식이 정해지기 전까지 표시용 자리값이며 어떤 계산에도 쓰지 않는다. */
+  /* 정산에 쓰는 종목 — scripts/hq_market.js 가 hq/ckq_market.js 에 같은 4종목·최근 300봉을 넣는다. */
+  var SYMBOLS = Object.freeze(['AAPL', 'MSFT', 'NVDA', 'QQQ']);
+  var BARS_GLOBAL = 'CKQ_CREW_BARS';
+
+  /* ── 3. 팀원 6인 — 식별자 · 담당 전략 하나 · 규칙 버전 ────────────────
+     price·alloc·pay 는 기존 팀원(hq_crew.js) 밸런스에 맞춘 상점 값.
+       · 정가 1,250~2,600 = 중급(1,100~1,700)과 상급(1,950~2,750) 사이
+       · 운용 44,000~104,000 · 일급(카드 표시) = pay × 25% = $8~$18/일
+     grade 는 두지 않는다 — 레벨1 기본 라인업(고레벨 hl_* 는 아래 highCards()). */
   var CREWS = Object.freeze([
     Object.freeze({
       k: 'sh_rebound', em: '🔁', nm: '급락 반등 전담', module: 'short',
@@ -114,34 +125,70 @@
     })
   ]);
 
-  /* ── 4. 채용·지급 가드 — 실제 체결 원장 검수 전에는 열지 않는다 ──────── */
+  /* ── 4. 고레벨 즉시전력 6인 — 원 직종(base)의 사진·성향·전략 엔진 그대로, 시작 레벨만 높다 ──
+     회장님 지시 #42808: 전설 2인은 **반드시 Lv.7**, 단기 4인은 기존 체계의 Lv.5(경력×3.2 배수).
+     성과 보수는 기존 hl_* 와 같은 등급식(Lv.5 18% · Lv.7 20%)을 hq_crew.js 가 그대로 적용한다. */
+  var HIGH_GRADE = Object.freeze({ short: 5, legend: 7 });
+  var HIGH_MULT = Object.freeze({ 5: 3.2, 7: 5.0 });
+
+  function highCards() {
+    return CREWS.map(function (c) {
+      var g = HIGH_GRADE[c.module];
+      var nm = c.nm + (g >= 7 ? ' · 마스터' : ' · 시니어');
+      return ({
+        k: 'hl_' + c.k, base: c.k, grade: g, em: c.em, nm: nm,
+        price: Math.round(c.price * HIGH_MULT[g] / 10) * 10,
+        alloc: c.alloc, beta: c.beta, pay: c.pay,
+        cap: (g >= 7 ? 'Lv.7 전설 영입' : 'Lv.5 경력 영입') + ' · ' + c.cap,
+        skill: c.skill + (g >= 7 ? ' · 전설 등급 즉시전력' : ' · 고레벨 즉시전력'),
+        say: c.say,
+        strategy: true, module: c.module, strategyKey: c.strategyKey,
+        ruleVersion: c.ruleVersion, minBars: c.minBars, usesVolume: c.usesVolume
+      });
+    });
+  }
+
+  var HIGHS = highCards();
+
+  /* ── 5. 채용 — 이제 실제로 열려 있다(회장님 지시). QQQ 대체 지급 금지는 그대로 ── */
   var RECRUIT = Object.freeze({
-    enabled: false,
-    listedInShop: false,
-    reason: 'payout_path_not_ready',
-    requires: 'verified fill → payout path (Dot review + server ledger)'
+    enabled: true,
+    listedInShop: true,
+    reason: 'strategy_fill_settlement',
+    settlement: '그 거래일에 실제 체결된 매도 실현손익만 지급 · 체결 없는 관망일 $0'
   });
 
   function crewByKey(k) {
     for (var i = 0; i < CREWS.length; i++) if (CREWS[i].k === k) return CREWS[i];
+    for (var j = 0; j < HIGHS.length; j++) if (HIGHS[j].k === k) return HIGHS[j];
     return null;
   }
 
-  /* hq_crew.js 의 CREW 에 그대로 push 할 카드 — paper:true = 정산 경로 없음(하드 가드) */
+  /* hq_crew.js 의 CREW 에 그대로 push 할 카드 — strategy:true = 실체결 정산(QQQ 등락 지급 금지) */
   function roster() {
-    return CREWS.map(function (c) {
+    var base = CREWS.map(function (c) {
       return {
         k: c.k, em: c.em, nm: c.nm,
         price: c.price, alloc: c.alloc, beta: c.beta, pay: c.pay,
         cap: c.cap, skill: c.skill, say: c.say,
-        paper: true, locked: RECRUIT.reason,
+        strategy: true, locked: '',
         strategyKey: c.strategyKey, ruleVersion: c.ruleVersion, minBars: c.minBars,
-        base: null, grade: 0
+        base: null
       };
     });
+    var high = HIGHS.map(function (c) {
+      return {
+        k: c.k, em: c.em, nm: c.nm, base: c.base, grade: c.grade,
+        price: c.price, alloc: c.alloc, beta: c.beta, pay: c.pay,
+        cap: c.cap, skill: c.skill, say: c.say,
+        strategy: true, locked: '',
+        strategyKey: c.strategyKey, ruleVersion: c.ruleVersion, minBars: c.minBars
+      };
+    });
+    return base.concat(high);
   }
 
-  /* ── 5. 규칙 주입 — 단일 소스 검증 ─────────────────────────────────── */
+  /* ── 6. 규칙 주입 — 단일 소스 검증 ─────────────────────────────────── */
   var RULES = { short: null, legend: null, problems: ['rules_not_installed'] };
 
   function installShort(R) {
@@ -196,7 +243,7 @@
     return R;
   }
 
-  /* ── 6. 시세·기간 키 ─────────────────────────────────────────────── */
+  /* ── 7. 시세·기간 키 ─────────────────────────────────────────────── */
   var DATE_RE = /^(\d{4}-\d{2}-\d{2})/;
 
   function normDate(v, what) {
@@ -280,7 +327,7 @@
     return out;
   }
 
-  /* ── 7. 체결 계약 검사 — 판단 다음 **실제 관측 봉** 시가 체결인지까지 본다 ── */
+  /* ── 8. 체결 계약 검사 — 판단 다음 **실제 관측 봉** 시가 체결인지까지 본다 ── */
   function dateIndex(rows) {
     var m = {};
     for (var i = 0; i < rows.length; i++) m[String(rows[i].date).slice(0, 10)] = i;
@@ -366,27 +413,60 @@
     return t;
   }
 
-  /* ── 8. 실행 — 한 번의 재생 = 한 원장 기록 ──────────────────────────
-     run(crewKey, ticker, rows, {from,to,idempotencyKey?, fee?, slippage?, capital?})
-     · 같은 실행을 다시 부르면 저장된 결과를 돌려주고 원장은 그대로(duplicate:true)
-     · 같은 키에 다른 시세·기간·옵션이 오면 idempotency_conflict
-     · 지급은 하지 않는다 — 결과는 '검수 대기 원장'으로만 쌓인다. */
-  function run(crewKey, ticker, rows, opts) {
-    var crew = crewByKey(crewKey);
-    if (!crew) throw new Error('unknown_crew: ' + crewKey);
+  /* ── 9. 한 번의 재생 계산(원장 쓰기 없음) ────────────────────────────
+     run() 과 settleDay() 가 **같은 함수**를 쓴다 — 화면·정산·감사가 같은 숫자를 본다. */
+  function compute(crew, ticker, rows, opts) {
     var rules = rulesFor(crew);
     var o = opts || {};
     var p = makePeriodKey(o);
     var win = periodBounds(rows, p);
-    var sig = rowSignature(rows);
     var sym = String(ticker || '').trim().toUpperCase();
     if (!sym) throw new Error('ticker_required');
+    var src = optsWithoutIdempotency(o);
+    src.from = win.from;
+    src.to = win.to;
+    var before = JSON.stringify(rows);
+    var r = (crew.module === 'short')
+      ? rules.replay(rows, crew.strategyKey, src)
+      : rules.replayLegend(rows, crew.strategyKey, src);
+    if (JSON.stringify(rows) !== before) throw new Error('market_mutated: shared series must stay read-only');
+    var bad = checkFills(rows, crew, r);
+    if (bad.length) throw new Error('fill_contract_violation: ' + bad.join('; '));
+    var fills = normalizeFills(r, rows, crew);
+    return {
+      crewKey: crew.k, ticker: sym, strategyKey: crew.strategyKey, ruleVersion: crew.ruleVersion,
+      period: { from: p.from, to: p.to, key: p.key },
+      bars: { from: win.from, toExclusive: win.to },
+      marketSignature: rowSignature(rows), sourceHash: SOURCE[crew.module].sha256,
+      decidedBars: (r.decisions || []).length,
+      fills: fills, totals: totalsOf(fills),
+      endingEquity: Number(r.endingEquity),
+      openPosition: !!r.openPosition,
+      maxDrawdown: (r.maxDrawdown == null) ? null : Number(r.maxDrawdown),
+      capital: Number((opts || {}).capital || CONTRACT.pinnedDefaults.capital),
+      gameBuffApplied: false, settlement: CONTRACT.settlement
+    };
+  }
+
+  /* ── 10. 실행 — 한 번의 재생 = 한 원장 기록 ─────────────────────────
+     run(crewKey, ticker, rows, {from,to,idempotencyKey?, fee?, slippage?, capital?})
+     · 같은 실행을 다시 부르면 저장된 결과를 돌려주고 원장은 그대로(duplicate:true)
+     · 같은 키에 다른 시세·기간·옵션이 오면 idempotency_conflict
+     · 이 함수 자체는 지급하지 않는다 — 지급은 settleDay() 의 거래일 기록으로만. */
+  function run(crewKey, ticker, rows, opts) {
+    var crew = crewByKey(crewKey);
+    if (!crew) throw new Error('unknown_crew: ' + crewKey);
+    var o = opts || {};
+    var p = makePeriodKey(o);
     var explicit = (o.idempotencyKey == null) ? null : String(o.idempotencyKey);
     if (explicit !== null && !explicit.trim()) throw new Error('idempotency_key_invalid: empty');
     var optsFp = stableKey(optsWithoutIdempotency(o));
+    var sym = String(ticker || '').trim().toUpperCase();
+    if (!sym) throw new Error('ticker_required');
+    var win = periodBounds(rows, p);
     var base = crewKey + '|' + sym + '|' + p.key;
     var execKey = base + '|' + (explicit !== null ? 'id:' + explicit : 'auto:' + optsFp);
-    var fingerprint = sig + '|' + p.key + '|' + win.from + '-' + win.to + '|' + optsFp + '|' + crew.ruleVersion;
+    var fingerprint = rowSignature(rows) + '|' + p.key + '|' + win.from + '-' + win.to + '|' + optsFp + '|' + crew.ruleVersion;
 
     var store = readLedger();
     var hit = store.executions[execKey];
@@ -400,34 +480,12 @@
       return again;
     }
 
-    var src = optsWithoutIdempotency(o);
-    src.from = win.from;
-    src.to = win.to;
-    var before = JSON.stringify(rows);
-    var r;
-    if (crew.module === 'short') r = rules.replay(rows, crew.strategyKey, src);
-    else r = rules.replayLegend(rows, crew.strategyKey, src);
-    if (JSON.stringify(rows) !== before) throw new Error('market_mutated: shared series must stay read-only');
-
-    var bad = checkFills(rows, crew, r);
-    if (bad.length) throw new Error('fill_contract_violation: ' + bad.join('; '));
-
-    var fills = normalizeFills(r, rows, crew);
-    var out = {
-      crewKey: crewKey, ticker: sym, strategyKey: crew.strategyKey, ruleVersion: crew.ruleVersion,
-      period: { from: p.from, to: p.to, key: p.key },
-      bars: { from: win.from, toExclusive: win.to },
-      executionKey: execKey, fingerprint: fingerprint,
-      marketSignature: sig, sourceHash: SOURCE[crew.module].sha256,
-      decidedBars: (r.decisions || []).length,
-      fills: fills, totals: totalsOf(fills),
-      endingEquity: Number(r.endingEquity),
-      openPosition: !!r.openPosition,
-      maxDrawdown: (r.maxDrawdown == null) ? null : Number(r.maxDrawdown),
-      gameBuffApplied: false, payable: false, payoutReason: RECRUIT.reason,
-      recordedAt: new Date().toISOString(),
-      duplicate: false, ledgerApplied: true
-    };
+    var out = compute(crew, sym, rows, o);
+    out.executionKey = execKey;
+    out.fingerprint = fingerprint;
+    out.recordedAt = new Date().toISOString();
+    out.duplicate = false;
+    out.ledgerApplied = true;
     store.executions[execKey] = out;
     store.order.push(execKey);
     store.updatedAt = out.recordedAt;
@@ -435,7 +493,7 @@
     return clone(out);
   }
 
-  /* ── 9. localStorage 단일 멱등 원장 ──────────────────────────────── */
+  /* ── 11. localStorage 원장 — 실행 원장 + 정산 기록(거래일 키) ────────── */
   function storage() {
     try {
       var s = root.localStorage;
@@ -445,6 +503,7 @@
   }
 
   var MEM = null;         /* localStorage 가 없는 환경(파일 직접 열기·테스트)의 단일 메모리 장부 */
+  var MEM_DAY = null;
 
   function emptyLedger() { return { v: LEDGER_VERSION, updatedAt: null, executions: {}, order: [] }; }
 
@@ -467,7 +526,189 @@
     try { s.setItem(LEDGER_KEY, JSON.stringify(L)); return true; } catch (e) { MEM = clone(L); return false; }
   }
 
+  function emptyDays() { return { v: DAY_VERSION, updatedAt: null, days: {}, order: [] }; }
+
+  function readDays() {
+    var s = storage();
+    if (!s) return MEM_DAY ? clone(MEM_DAY) : emptyDays();
+    try {
+      var raw = s.getItem(DAY_KEY);
+      if (!raw) return emptyDays();
+      var o = JSON.parse(raw);
+      if (!o || o.v !== DAY_VERSION || typeof o.days !== 'object') return emptyDays();
+      if (!Array.isArray(o.order)) o.order = Object.keys(o.days);
+      return o;
+    } catch (e) { return emptyDays(); }
+  }
+
+  function writeDays(D) {
+    var s = storage();
+    if (!s) { MEM_DAY = clone(D); return true; }
+    try { s.setItem(DAY_KEY, JSON.stringify(D)); return true; } catch (e) { MEM_DAY = clone(D); return false; }
+  }
+
   function clone(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+  function r2(v) { return Math.round(Number(v) * 100) / 100; }
+
+  /* ── 12. 정산용 일봉 — 검색기와 같은 data.js 봉(hq/ckq_market.js 의 CKQ_CREW_BARS) ──
+     window.MARKET(series/dates)이 있는 검색기·QA 환경도 그대로 받는다. */
+  function barsSource() {
+    var b = root[BARS_GLOBAL];
+    if (b && Array.isArray(b.dates) && b.dates.length && b.symbols && typeof b.symbols === 'object') return b;
+    var M = root.MARKET;
+    if (M && Array.isArray(M.dates) && M.series) return { fromMarket: true, dates: M.dates, series: M.series, asOf: M.asOf };
+    return null;
+  }
+
+  function barsInfo() {
+    var b = barsSource();
+    if (!b) return { ready: false, reason: 'bars_unavailable' };
+    var dates = b.dates || [];
+    return {
+      ready: dates.length > 0, asOf: String(b.asOf || (dates[dates.length - 1] || '')).slice(0, 10),
+      bars: dates.length, symbols: b.fromMarket ? Object.keys(b.series).filter(function (t) { return SYMBOLS.indexOf(t) >= 0; }) : Object.keys(b.symbols),
+      source: b.fromMarket ? 'MARKET' : ('window.' + BARS_GLOBAL)
+    };
+  }
+
+  function rowsOfBars(b, sym) {
+    if (b.fromMarket) {
+      var s = b.series[sym];
+      if (!s || !Array.isArray(s.c)) return null;
+      var off = Number(s.off) || 0, out = [];
+      for (var i = 0; i < s.c.length; i++) {
+        out.push({
+          date: b.dates[off + i], open: s.o[i], high: s.h[i], low: s.l[i],
+          close: s.c[i], volume: (s.v ? s.v[i] : null)
+        });
+      }
+      return out;
+    }
+    var x = b.symbols[sym];
+    if (!x || !Array.isArray(x.c) || !x.c.length) return null;
+    var rows = [];
+    for (var k = 0; k < x.c.length; k++) {
+      rows.push({
+        date: String(b.dates[k] || '').slice(0, 10),
+        open: x.o[k], high: x.h[k], low: x.l[k], close: x.c[k], volume: x.v ? x.v[k] : null
+      });
+    }
+    return rows;
+  }
+
+  /* ── 13. 하루 정산 — 그 거래일에 실제로 체결된 매도 실현손익만 ──────────
+     settleDay(personId, crewKey, {capital, symbols?, barDate?, fee?, slippage?, record=true})
+       · 종목마다 capital/종목수 만큼 실제 자본을 넣고 엔진을 돌린다(임의 배율 없음).
+       · realized = fillDate == barDate 인 **매도** 체결의 netPnl 합. 매수만 있었던 날 = 0.
+       · 기록 키 = personId|crewKey|barDate — 같은 봉은 몇 번을 다시 계산해도 한 번만.
+       · record:false 는 계산만(미리보기) — 기록을 남기지 않는다. */
+  function settleDay(personId, crewKey, opts) {
+    var crew = crewByKey(crewKey);
+    if (!crew) return { ok: false, reason: 'unknown_crew', realized: 0, fills: [] };
+    var o = opts || {};
+    var pid = String(personId == null ? '' : personId);
+    if (!pid) return { ok: false, reason: 'person_required', realized: 0, fills: [] };
+    var b = barsSource();
+    if (!b) return { ok: false, reason: 'bars_unavailable', realized: 0, fills: [], crewKey: crewKey };
+    if (!rulesReady()) return { ok: false, reason: 'rules_not_installed', realized: 0, fills: [], crewKey: crewKey, problems: RULES.problems.slice() };
+
+    var dates = b.dates || [];
+    var barDate = String(o.barDate || dates[dates.length - 1] || '').slice(0, 10);
+    var di = dates.map(function (d) { return String(d).slice(0, 10); }).indexOf(barDate);
+    if (di < 0) return { ok: false, reason: 'bar_date_not_in_bars', barDate: barDate, realized: 0, fills: [] };
+
+    var capital = Number(o.capital);
+    if (!isFinite(capital) || capital <= 0) {
+      return { ok: false, reason: 'capital_required', barDate: barDate, realized: 0, fills: [], crewKey: crewKey };
+    }
+    var syms = (Array.isArray(o.symbols) && o.symbols.length ? o.symbols : SYMBOLS)
+      .map(function (t) { return String(t).toUpperCase(); });
+
+    var key = pid + '|' + crew.k + '|' + barDate;
+    var store = readDays();
+    var hit = store.days[key];
+    if (hit) {
+      var dup = clone(hit);
+      dup.duplicate = true;
+      dup.recorded = true;
+      return dup;
+    }
+
+    var per = capital / syms.length;
+    var fills = [], realized = 0, used = [], skipped = [];
+    syms.forEach(function (sym) {
+      var rows = rowsOfBars(b, sym);
+      if (!rows || !rows.length) { skipped.push(sym + ':no_bars'); return; }
+      /* 창 = 최근 300봉(터틀 55봉 워밍업 포함) ~ 오늘 봉 */
+      var win = rows.slice(Math.max(0, rows.length - 300));
+      if (String(win[win.length - 1].date).slice(0, 10) !== barDate) { skipped.push(sym + ':bar_mismatch'); return; }
+      var out;
+      try {
+        out = compute(crew, sym, win, {
+          from: win[0].date, to: barDate, capital: per,
+          fee: o.fee, slippage: o.slippage
+        });
+      } catch (e) {
+        skipped.push(sym + ':' + String((e && e.message) || e).slice(0, 60));
+        return;
+      }
+      used.push(sym);
+      out.fills.forEach(function (f) {
+        if (f.side !== 'sell' || f.fillDate !== barDate) return;
+        var v = Number(f.netPnl);
+        if (!isFinite(v)) return;
+        realized += v;
+        fills.push({
+          symbol: sym, side: 'sell', decisionDate: f.decisionDate, fillDate: f.fillDate,
+          price: f.price, units: f.units, fee: r2(f.fee), netPnl: r2(v),
+          holdingSessions: f.holdingSessions, reason: f.reason
+        });
+      });
+    });
+
+    if (!used.length) {
+      return { ok: false, reason: 'no_symbol_available', barDate: barDate, realized: 0, fills: [], skipped: skipped, crewKey: crew.k };
+    }
+
+    var rec = {
+      ok: true, personId: pid, crewKey: crew.k, strategyKey: crew.strategyKey, ruleVersion: crew.ruleVersion,
+      barDate: barDate, capital: r2(capital), perSymbol: r2(per), symbols: used, skipped: skipped,
+      realized: r2(realized), fills: fills, fillsCount: fills.length,
+      idle: fills.length === 0, sourceHash: SOURCE[crew.module].sha256,
+      settlement: CONTRACT.settlement, gameBuffApplied: false,
+      qqqFallbackUsed: false, marketContextRead: false,
+      recordedAt: new Date().toISOString(), duplicate: false, recorded: false
+    };
+    if (o.record !== false) {
+      store.days[key] = rec;
+      store.order.push(key);
+      while (store.order.length > 600) {           /* 오래된 기록 정리 — 개인·전략·거래일당 1건 */
+        var old = store.order.shift();
+        delete store.days[old];
+      }
+      store.updatedAt = rec.recordedAt;
+      writeDays(store);
+      rec.recorded = true;
+    }
+    return clone(rec);
+  }
+
+  /* 그 사람·그 전략의 가장 최근 정산 기록(오늘 봉이 아니어도 '마지막 지급' 확인용) */
+  function dayRecord(personId, crewKey) {
+    var D = readDays(), pid = String(personId == null ? '' : personId), best = null;
+    D.order.forEach(function (k) {
+      var e = D.days[k];
+      if (!e || e.personId !== pid || e.crewKey !== crewKey) return;
+      if (!best || String(e.barDate) >= String(best.barDate)) best = e;
+    });
+    return best ? clone(best) : null;
+  }
+
+  function dayRecordForBar(personId, crewKey, barDate) {
+    var D = readDays();
+    var e = D.days[String(personId) + '|' + crewKey + '|' + String(barDate).slice(0, 10)];
+    return e ? clone(e) : null;
+  }
 
   function ledgerSummary() {
     var L = readLedger(), per = {}, tot = { executions: 0, fills: 0, netPnl: 0, fees: 0 };
@@ -479,22 +720,47 @@
       a.last = e.recordedAt; a.period = e.period.key; a.ticker = e.ticker;
       tot.executions++; tot.fills += e.totals.fills; tot.netPnl += e.totals.netPnl; tot.fees += e.totals.fees;
     });
-    tot.netPnl = Math.round(tot.netPnl * 1e6) / 1e6;
-    tot.fees = Math.round(tot.fees * 1e6) / 1e6;
+    tot.netPnl = r2(tot.netPnl); tot.fees = r2(tot.fees);
     return { storage: storage() ? 'localStorage' : 'memory', key: LEDGER_KEY, updatedAt: L.updatedAt,
-      totals: tot, crews: CREWS.map(function (c) { return per[c.k] || { crewKey: c.k, executions: 0, fills: 0, netPnl: 0, fees: 0, last: null, period: null, ticker: null }; }),
+      totals: tot, crews: CREWS.concat(HIGHS).map(function (c) { return per[c.k] || { crewKey: c.k, executions: 0, fills: 0, netPnl: 0, fees: 0, last: null, period: null, ticker: null }; }),
       executions: L.order.slice() };
   }
 
-  /* ── 10. 지급 가드 — QQQ 공통 등락 대체 지급 금지 ────────────────────
-     ctx 에 시장 등락이 들어와도 읽지 않는다. 실제 체결 원장 검수 전에는 0. */
-  function dailyPnl(key) {
-    var crew = crewByKey(key);
+  /* 정산 기록 요약 — 오늘 지급된(그 거래일) 실현손익 */
+  function daysSummary() {
+    var D = readDays(), tot = { records: 0, realized: 0, paidFills: 0 }, list = [];
+    D.order.forEach(function (k) {
+      var e = D.days[k];
+      if (!e) return;
+      tot.records++; tot.realized += Number(e.realized) || 0; tot.paidFills += Number(e.fillsCount) || 0;
+      list.push({ key: k, personId: e.personId, crewKey: e.crewKey, barDate: e.barDate, realized: e.realized, fills: e.fillsCount });
+    });
+    tot.realized = r2(tot.realized);
+    return { storage: storage() ? 'localStorage' : 'memory', key: DAY_KEY, updatedAt: D.updatedAt, totals: tot, days: list };
+  }
+
+  /* ── 14. 지급 가드 — QQQ 공통 등락 대체 지급 금지는 그대로 ────────────
+     바깥에서 시장 등락을 넘겨도 이 파일은 시장 스냅샷을 참조하지 않는다.
+     값은 settleDay() 기록에서만 온다. */
+  function dailyPnl(crewKey) {
+    var crew = crewByKey(crewKey);
+    var rec = null;
+    if (crew) {
+      var D = readDays();
+      D.order.forEach(function (k) {
+        var e = D.days[k];
+        if (!e || e.crewKey !== crew.k) return;
+        if (!rec || String(e.barDate) >= String(rec.barDate)) rec = e;
+      });
+    }
     return {
-      crewKey: key,
+      crewKey: crewKey,
       ruleVersion: crew ? crew.ruleVersion : null,
-      status: crew ? 'not_payable' : 'unknown_crew',
-      payable: false, pnl: 0,
+      status: crew ? 'strategy_fills' : 'unknown_crew',
+      payable: !!crew,
+      pnl: rec ? Number(rec.realized) : 0,
+      barDate: rec ? rec.barDate : null,
+      fills: rec ? rec.fillsCount : 0,
       reason: crew ? RECRUIT.reason : 'unknown_crew',
       qqqFallbackUsed: false, marketContextRead: false
     };
@@ -505,10 +771,14 @@
   }
 
   function recruitBlocked(key) {
-    return { crewKey: key, canRecruit: false, listedInShop: false, payoutEligible: false, reason: RECRUIT.reason };
+    var crew = crewByKey(key);
+    return {
+      crewKey: key, canRecruit: !!crew && RECRUIT.enabled, listedInShop: RECRUIT.listedInShop,
+      payoutEligible: !!crew, reason: crew ? RECRUIT.reason : 'unknown_crew'
+    };
   }
 
-  /* ── 11. 분석기(MARKET) 봉 → rows ────────────────────────────────── */
+  /* ── 15. 분석기(MARKET) 봉 → rows ────────────────────────────────── */
   function rowsOf(market, ticker) {
     var M = market || root.MARKET || null;
     if (!M || !M.series || !Array.isArray(M.dates)) throw new Error('market_unavailable');
@@ -522,14 +792,16 @@
   }
 
   var API = Object.freeze({
-    SOURCE: SOURCE, CONTRACT: CONTRACT, CREWS: CREWS, RECRUIT: RECRUIT,
-    LEDGER_KEY: LEDGER_KEY,
+    SOURCE: SOURCE, CONTRACT: CONTRACT, CREWS: CREWS, HIGHS: HIGHS, RECRUIT: RECRUIT,
+    SYMBOLS: SYMBOLS, LEDGER_KEY: LEDGER_KEY, DAY_KEY: DAY_KEY,
     crewByKey: crewByKey, roster: roster,
     install: install, rulesReady: rulesReady, rulesState: rulesState,
     makePeriodKey: makePeriodKey, periodOf: periodOf, periodBounds: periodBounds,
     rowSignature: rowSignature, stableKey: stableKey,
-    checkFills: checkFills, normalizeFills: normalizeFills,
-    run: run, ledgerSummary: ledgerSummary, readLedger: readLedger,
+    checkFills: checkFills, normalizeFills: normalizeFills, compute: compute,
+    run: run, settleDay: settleDay, dayRecord: dayRecord, dayRecordForBar: dayRecordForBar,
+    ledgerSummary: ledgerSummary, readLedger: readLedger, daysSummary: daysSummary,
+    barsInfo: barsInfo, rowsOfBars: rowsOfBars,
     dailyPnl: dailyPnl, registerFallback: registerFallback, recruitBlocked: recruitBlocked,
     rowsOf: rowsOf
   });

@@ -227,6 +227,47 @@ var WALL = {
 };
 var SCAN = { asOf: M.asOf || '', count: Object.keys(tickers).length, tickers: tickers };
 
+/* ── 🧭 전략 팀원 정산용 일봉 창 ─────────────────────────────────────────
+   6인(단기 4 · 전설 2) 전략 엔진(hq/js/hq_crew_short_paper.mjs · hq_crew_chart_legend.mjs)이
+   하루 정산을 계산할 때 쓰는 **실제 일봉**이다. 원천은 위와 같은 scripts/data.js — 검색기·모의투자와
+   같은 봉을 쓴다(임의 시세로 대신하지 않는다).
+     · 종목 = Dot 검증 패널·QA 와 같은 AAPL · MSFT · NVDA · QQQ 4종목
+     · 봉 수 = 최근 300봉(터틀 55봉 워밍업 + 1년치 신호) — 통째 data.js(7MB)를 폰에서 받지 않게 한다.
+     · 컬럼 배열(o/h/l/c/v)은 dates 와 끝에서 맞춘다(data.js 의 series[t].off 규칙과 같다).
+   종목·봉 수를 바꾸면 hq/js/hq_crew_strategy_paper.js 의 SYMBOLS 와 QA 기대값도 함께 맞춘다. */
+var CREW_SYMBOLS = ['AAPL', 'MSFT', 'NVDA', 'QQQ'];
+var CREW_BARS_MAX = 300;
+function crewBars(syms, max) {
+  var dates = M.dates.slice(-max);
+  var start = M.dates.length - dates.length;
+  var out = { asOf: M.asOf || '', dates: dates, symbols: {} };
+  function r2(v) { return Math.round(Number(v) * 100) / 100; }
+  syms.forEach(function (t) {
+    var s = M.series[t];
+    if (!s || !Array.isArray(s.c)) return;
+    var off = Number(s.off) || 0, o = [], h = [], l = [], c = [], v = [], k;
+    for (k = 0; k < dates.length; k++) {
+      var i = start + k - off;
+      if (i < 0 || i >= s.c.length) continue;
+      o.push(r2(s.o[i])); h.push(r2(s.h[i])); l.push(r2(s.l[i])); c.push(r2(s.c[i]));
+      v.push(Math.round(Number(s.v ? s.v[i] : 0)) || 0);
+    }
+    /* 끝에서 맞춘다 — 앞쪽이 모자라면 날짜도 같은 수만큼 줄인다 */
+    out.symbols[t] = { o: o, h: h, l: l, c: c, v: v };
+  });
+  var minLen = dates.length;
+  Object.keys(out.symbols).forEach(function (t) { minLen = Math.min(minLen, out.symbols[t].c.length); });
+  if (minLen < dates.length) {
+    out.dates = dates.slice(dates.length - minLen);
+    Object.keys(out.symbols).forEach(function (t) {
+      var x = out.symbols[t];
+      ['o', 'h', 'l', 'c', 'v'].forEach(function (f) { x[f] = x[f].slice(x[f].length - minLen); });
+    });
+  }
+  return out;
+}
+var CREW_BARS = crewBars(CREW_SYMBOLS, CREW_BARS_MAX);
+
 /* ── 파일 쓰기 ────────────────────────────────────────────────────────── */
 var head = '/* 자동 생성 파일 — 손으로 고치지 마세요.\n'
   + '   생성: node scripts/hq_market.js   (일일 갱신: work/stock_daily_update.sh)\n'
@@ -235,7 +276,8 @@ var head = '/* 자동 생성 파일 — 손으로 고치지 마세요.\n'
   + '   window.CKQ_MARKET = hq/index.html 이 읽는 이름 — 시장(공포탐욕·QQQ·추천 1위) + 종목 tickers(최신 종가·등락·점수)\n'
   + '   window.CKQ_WALL   = 같은 값(옛 이름 · hq 내장 스냅샷과 같은 모양)\n'
   + '   window.CKQ_SCAN   = 종목 스캔 스냅샷(Top 150) — hq/index.html 에 2026-11-27 내장 블록이 남아 있으면\n'
-  + '                       그 블록이 나중에 실행되어 이 값을 덮어쓴다. 그래서 아래에서 한 번 더 제자리 갱신한다. */\n';
+  + '                       그 블록이 나중에 실행되어 이 값을 덮어쓴다. 그래서 아래에서 한 번 더 제자리 갱신한다.\n'
+  + '   window.CKQ_CREW_BARS = 전략 팀원 6인 정산용 실제 일봉(AAPL·MSFT·NVDA·QQQ 최근 ' + CREW_BARS.dates.length + '봉) */\n';
 var MARKET = {
   asOf: WALL.asOf, fg: WALL.fg, qqq: WALL.qqq, spark: WALL.spark, picks: WALL.picks,
   count: SCAN.count, tickers: SCAN.tickers        /* hqScanPrice 가 CKQ_MARKET.tickers 를 먼저 본다 */
@@ -243,6 +285,7 @@ var MARKET = {
 var body = 'window.CKQ_MARKET = ' + JSON.stringify(MARKET) + ';\n'
   + 'window.CKQ_WALL = window.CKQ_MARKET;\n'
   + 'window.CKQ_SCAN = ' + JSON.stringify(SCAN) + ';\n'
+  + 'window.CKQ_CREW_BARS = ' + JSON.stringify(CREW_BARS) + ';\n'
   /* hq/index.html 의 내장 CKQ_SCAN(2026-11-27) 블록이 이 파일 뒤에 실행되면 위 값을 덮어쓴다.
      그 블록은 그대로 두고(다른 작업 소관) — 파싱이 끝나는 시점(DOMContentLoaded·load)에 **같은 객체를
      제자리에서** 최신값으로 맞춘다. 객체를 새로 만들지 않으므로 hq 코드가 들고 있는 참조도 함께 갱신된다.

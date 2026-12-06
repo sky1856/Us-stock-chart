@@ -906,7 +906,6 @@
 
       <div data-shop-pane="staff" class="hq-sec" id="sh-crew">👥 AI 팀원 채용 <em>회사 설립 후 · 사무실 정원만큼 · 매일 정산</em><span class="crew-capd" data-crew-cap></span></div>
       <div data-shop-pane="staff" class="crew-wrap"><div class="crew-guide" aria-label="사무실 등급별 최대 고용 정원"><b>🗺️ 사무실별 정원</b><span data-guide-office>—</span></div><div data-crew-list></div><div class="crew-hl" data-crew-hl-list></div></div>
-      <details data-shop-pane="staff" class="crew-wrap"><summary>AI 팀원 전략 모의 운용 · 단기 4종 / 전설 2종</summary><div data-crew-paper-replay></div></details>
 
       <div data-shop-pane="lib" class="hq-sec" id="sh-book">📘 기법 교본 <em>1권 = 1명 장착 · 팀원 1명당 최대 3권</em></div>
       <div data-shop-pane="lib" class="book-wrap" data-books></div>
@@ -1310,7 +1309,7 @@
   </div>
 </div>
 
-<script src="ckq_market.js?v=20261130"></script>
+<script src="ckq_market.js?v=20261206crew1"></script>
 <script src="js/hq_market_fallback.js?v=20261201"></script>
 <script src="js/hq_scan_snapshot.js?v=20261201"></script>
 
@@ -1320,13 +1319,12 @@
 <script src="js/hq_chat_ai.js?v=20261205officefocus1"></script>
 <script src="js/hq_look_shop.js?v=20261205lookfix2"></script>
 <script src="js/hq_admin_wallet.js?v=20261205raceoff2"></script>
-<script src="js/hq_crew.js?v=20261206paper2"></script>
-<!-- 🔬 전략 체결 팀원 6인 — 룰 단일 소스(hq/js/hq_crew_*.mjs) 주입 + 실행 멱등·기간 키 원장 + 지급 가드 -->
-<script src="js/hq_crew_strategy_paper.js?v=20261206paper2"></script>
+<script src="js/hq_crew.js?v=20261206crew1"></script>
+<!-- 🧭 전략 체결 팀원 12장 — 룰 단일 소스(hq/js/hq_crew_*.mjs) 주입 + 실체결 정산(거래일 멱등) + QQQ 대체 지급 금지 -->
+<script src="js/hq_crew_strategy_paper.js?v=20261206crew1"></script>
 <script type="module">
-/* 🔬 룰 단일 소스 주입 — 닷 검증 ESM 모듈을 그대로 읽어 엔진에 넘긴다(규칙 복사 없음).
-   버전·사유가 어긋나면 install 이 거부하고 엔진은 재생·지급을 열지 않는다.
-   같은 두 모듈을 쓰는 닷의 12개월 모의 패널(hq_crew_paper_replay.mjs)도 이 파일을 import 한다. */
+/* 🧭 룰 단일 소스 주입 — 닷 검증 ESM 모듈을 그대로 읽어 엔진에 넘긴다(규칙 복사 없음).
+   버전·사유가 어긋나면 install 이 거부하고 엔진은 재생·정산을 열지 않는다. */
 Promise.all([
   import("./js/hq_crew_short_paper.mjs"),
   import("./js/hq_crew_chart_legend.mjs")
@@ -1337,7 +1335,6 @@ Promise.all([
   window.CKQ_CREW_PAPER_STATE = { ok: false, error: String((e && e.message) || e) };
 });
 </script>
-<script type="module" src="js/hq_crew_paper_replay.mjs?v=20261206paper2"></script>
 <script src="js/hq_bank_office.js?v=20261205raceoff2"></script>
 <script src="js/hq_race_sim.js?v=20261206-recorded1"></script>
 <script src="js/hq_competition_round.js?v=20261206-recorded1"></script>
