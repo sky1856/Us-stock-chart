@@ -1075,7 +1075,7 @@ function qstRoomReady() {
     NB_LOOK = { sex: p[0] === 'f' ? 'f' : 'm', fit: outfitOf(p[1]) ? p[1] : 'black' };
     paintNameBannerLooks();
   }
-  function applyMyName(v) {
+  async function applyMyName(v) {
     /* 🪪 2026-12-02 회장님 지시 — 캐릭터 이름은 5자까지. 넘치면 자르지 않고 안내하고 멈춘다. */
     var nmRaw = (typeof hqNameTrim === 'function') ? hqNameTrim(v) : String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
     var nm = (typeof hqNameClean === 'function') ? hqNameClean(v) : nmRaw.slice(0, 5);
@@ -1113,6 +1113,16 @@ function qstRoomReady() {
           || (typeof ADV_LIST !== 'undefined' && ADV_LIST.some(function (x) { return x.nm === nm; }));
         if (advHit) { fail('사용할 수 없는 이름입니다 — 임직원 이름은 쓸 수 없어요'); return; }
       } catch (e) {}
+    }
+    if (!hadName && typeof curSlot === 'function' && curSlot() === 'main' && !(typeof looksLikeOwner === 'function' && looksLikeOwner())) {
+      if (!window.ckqDeviceWallet) { fail('지갑을 준비하지 못했어요. 새로고침 후 다시 시도해 주세요.'); return; }
+      try { await window.ckqDeviceWallet.create(nm); }
+      catch (e) {
+        fail(e && e.message === 'name_unavailable' ? '이미 사용 중인 이름입니다. 다른 이름을 적어 주세요.'
+          : e && e.message === 'device_already_bound' ? '이 기기에 이미 서버 캐릭터가 있습니다. 처음 등록한 이름으로 다시 시도해 주세요.'
+          : '게임 지갑을 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
     }
     /* 🪪 고유 이름을 적었으면 그 이름 그대로 쓴다 — 게스트N 은 '이름 없이 들어온 사람'에게만 붙는다. */
     try { localStorage.setItem('ckq.my.name', nm); localStorage.removeItem('ckq.my.name.skip'); } catch (e) {}

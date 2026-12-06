@@ -44,6 +44,8 @@
       return report(context, '이미 사용 중인 캐릭터 이름입니다. 다른 이름을 적어 주세요.');
     saving = true;
     try {
+      // First entry is checked atomically by the device wallet server, including retries.
+      if (context === 'main' && w.ckqDeviceWallet && w.ckqDeviceWallet.isFirstEntry()) return await call(supplied);
       var r = await fetch(SB_URL + '/rest/v1/rpc/ckq_character_name_in_use', {
         method: 'POST', signal: AbortSignal.timeout(7000),
         headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY },

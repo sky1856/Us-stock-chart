@@ -642,6 +642,7 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
             <button type="button" class="hq-mini" data-name-edit="1" title="내 이름 수정">✏️ 이름 변경</button>
             <span>대회의실 상석 캐릭터 · 이름은 입장 이름으로 저장됩니다</span>
             <span class="gr-wallet" data-gr-wallet>🪙 내 지갑 <b data-wallet>—</b></span>
+            <span class="gr-wallet" data-ckq-device-wallet-status role="status" hidden></span>
             <span class="gr-wallet">이름·캐릭터는 ✏️ 이름 변경에서</span>
           </div>
         </div>
@@ -1366,10 +1367,11 @@ Promise.all([
 </style>
 <script src="js/hq_room_paper.js?v=3" defer></script>
 <script src="js/hq_staff_shop.js?v=20261206-staff-paper"></script>
-<script src="js/hq_quest_ui.js?v=20261206-attendance1"></script>
+<script src="js/hq_device_wallet.js?v=20261206-device1"></script>
+<script src="js/hq_quest_ui.js?v=20261206-device1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261206-garage-resale"></script>
 <script src="js/hq_items_hall.js?v=20261206analyst1"></script>
-<script src="js/hq_meet_cast.js?v=20261205silhouette1"></script><script src="js/hq_meetroom.js?v=20261206-staff-paper"></script><script src="js/hq_private_chat.js?v=20261205nostore1"></script><script src="js/hq_mail.js?v=20261205textguard1"></script><script src="js/hq_visit_room.js?v=20261205lookfix2"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_character_names.js?v=20261206dupn"></script><script src="js/hq_boot.js?v=20261201"></script>
+<script src="js/hq_meet_cast.js?v=20261205silhouette1"></script><script src="js/hq_meetroom.js?v=20261206-staff-paper"></script><script src="js/hq_private_chat.js?v=20261205nostore1"></script><script src="js/hq_mail.js?v=20261205textguard1"></script><script src="js/hq_visit_room.js?v=20261205lookfix2"></script><!-- 모든 모듈의 선언이 준비된 뒤, 모듈별 실행문(__HQ_BOOT 큐)을 원래 순서대로 실행 --><script src="js/hq_character_names.js?v=20261206-device1"></script><script src="js/hq_boot.js?v=20261201"></script>
 
 
 <div class="hqm" id="mapModal" aria-hidden="true">
