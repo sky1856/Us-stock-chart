@@ -47,6 +47,7 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
 .desk-order-mode{display:grid;grid-template-columns:1fr 1fr}.desk-order-mode [aria-pressed=true]{background:#1e3f55;border-color:#8cb9ce}
 .desk-order-qty{display:grid;grid-template-columns:minmax(0,1fr) auto}
 #blind-submit{grid-column:1/-1;background:linear-gradient(180deg,#f1cf98,#cfaa72);color:#20180e;border-color:#f8dfb6}
+.desk-ticket [data-order-lock]{color:#f4d6ab;font-size:.78rem;margin:0 0 2px}.blind-desk[data-order-only=true] .desk-layout{grid-template-columns:minmax(0,1fr)}
 .desk-ticket .muted{margin:0;color:#c6d1df;font-size:.78rem}
 .btn:disabled{cursor:default;opacity:.5}
 #blind-order-status:not(:empty){margin:10px 0 0;padding:8px;border:1px solid #415b70;border-radius:8px;background:#13293b}
@@ -68,7 +69,7 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
 @media(max-width:420px){.blind-story-image{aspect-ratio:1.82}.blind-story-info{padding:10px 12px 12px}.blind-story-info h1{font-size:1.48rem}.blind-desk{padding:9px}.desk-module{padding:9px}}
 </style>
 <script src="js/hq_blind_admin_wallet.js?v=20261206-adminwallet1" defer></script>
-<script src="js/hq_blind_paper_status.js?v=20261207-roundquota1" defer></script>
+<script src="js/hq_blind_paper_status.js?v=20261207-nextlock1" defer></script>
 </head><body><main>
 <nav aria-label="가상사옥 이동"><a class="btn hq-back" href="./"><span aria-hidden="true">‹</span> 가상사옥 돌아가기</a></nav>
 <header class="blind-story">
@@ -95,16 +96,16 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
 <div class="actions"><button class="btn" id="blind-refresh" type="button">상태 다시 확인</button></div></section>
 <section class="card blind-desk" id="blind-trading" hidden aria-label="블라인드 매매">
 <div class="split" id="blind-wallet"></div>
-<div class="desk-layout"><div class="desk-module"><p class="desk-kicker">종목 · 차트</p><div class="asset-grid" id="blind-aliases" aria-label="블라인드 종목 A부터 J"></div>
+<div class="desk-layout"><div class="desk-module" id="blind-market-panel"><p class="desk-kicker">종목 · 차트</p><div class="asset-grid" id="blind-aliases" aria-label="블라인드 종목 A부터 J"></div>
 <div class="desk-instrument"><h2 id="blind-asset-title">종목 A</h2><p class="muted" id="blind-quote"></p></div>
 <canvas class="chart" id="blind-candles" width="610" height="250" aria-label="종목 캔들과 5·20·60·120·240일 이동평균선"></canvas><div id="blind-ma" class="ma-key" hidden></div></div>
-<div class="order-row desk-module desk-ticket" id="blind-order" hidden><p class="desk-kicker">다음 시가 주문</p>
+<div class="order-row desk-module desk-ticket" id="blind-order"><p class="desk-kicker">다음 시가 주문</p><p id="blind-order-lock" data-order-lock hidden></p><p id="blind-next-round" class="muted" role="status" hidden></p>
  <div class="split desk-order-mode"><button class="btn" id="blind-buy-mode" type="button" aria-pressed="true">매수</button><button class="btn" id="blind-sell-mode" type="button" aria-pressed="false">매도</button></div>
  <div class="split desk-order-qty"><label>수량 <input id="blind-qty" type="number" min="1" step="1" inputmode="numeric" placeholder="1"></label><button class="btn" id="blind-all" type="button">전량</button><button class="btn" id="blind-submit" type="button">다음 시가 주문</button></div>
  <p class="muted">종목별 첫 시가를 10 G로 맞춥니다. 다음 시가가 달라지면 잔액·한도 초과 주문은 체결되지 않습니다.</p>
 </div></div>
 <p id="blind-order-status" role="status" aria-live="polite"></p>
-<div class="desk-stack desk-records">
+<div class="desk-stack desk-records" id="blind-records">
 <section class="desk-module"><h3>보유 종목</h3><ul class="order-list" id="blind-holdings"></ul></section>
 <section class="desk-module"><h3>주문·매도 기록</h3><ul class="order-list" id="blind-orders"></ul>
 <section class="desk-realized" id="blind-realized" hidden aria-labelledby="blind-realized-title">

@@ -88,6 +88,7 @@
   }
  }
  function walletStat(label,value){var n=node('span','');n.className='stat';if(value==null){n.textContent=label;return n;}var l=node('span',label+' '),v=node('strong',value);l.className='stat-label';v.className='stat-value';n.append(l,v);return n;}
+ function orderAllowed(){return market?.status==='open'&&!!own?.order_open&&!!h();}
  function roundQuota(){return (own?.quota_scope??market?.quota_scope??'round')==='round';}
  function renderRules(){
   var local=roundQuota();
@@ -95,11 +96,43 @@
   get('blind-budget-rule').textContent=local?'회차 시작 시 G 잔액의 30%까지 모든 종목을 합쳐 살 수 있습니다. 매도해도 그 회차 한도는 돌아오지 않습니다.':'이 회차는 한국시간 자정 G 잔액의 30%를 모든 종목에 합산 적용합니다. 매도해도 당일 한도는 돌아오지 않습니다.';
   get('blind-duration-rule').textContent=(market?.duration_seconds===600?'이 회차는 기존 규칙대로 10분입니다. 새 회차는 20분입니다.':'한 회차는 20분입니다.')+' 자동모드가 켜져 있으면 한국시간 10:30·13:30·15:30·17:30·19:30·21:30에 열립니다.';
  }
+ function nextRoundText(){
+  const when=market?.next_starts_at??(market?.status==='waiting'?market.starts_at:null);
+  if(when){
+   const d=new Date(when);
+   if(Number.isFinite(d.getTime())){
+    const msg=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:market?.next_state==='automatic'?undefined:'2-digit',hourCycle:'h23'}).format(d);
+    return (market?.next_state==='automatic'?'다음 자동 개설 예정: ':'다음 회차 시작: ')+msg+' (한국시간)';
+   }
+  }
+  if(market?.next_state==='no_data')return '다음 회차 미예약 · 준비된 회차 데이터가 없습니다.';
+  return '다음 회차 미예약';
+ }
  function render(){
   renderRules();
   var show=['open','ended'].includes(market?.status)&&Array.isArray(market?.symbols)&&market.symbols.length>0;
-  get('blind-trading').hidden=!show;
-  get('blind-status').textContent=market?.status==='open'?'진행 중 · '+market.day+' / 20 거래일':texts[market?.status]??'회차를 확인할 수 없어요.';
+  const area=get('blind-trading');
+  const status=market?.status;
+  area.hidden=!['open','ended','waiting','unavailable'].includes(status);
+  area.dataset.orderOnly=String(!show);
+  get('blind-market-panel').hidden=!show;
+  get('blind-wallet').hidden=!show;
+  get('blind-records').hidden=!show;
+  get('blind-status').textContent=status==='open'?'진행 중 · '+market.day+' / 20 거래일':texts[status]??'회차를 확인할 수 없어요.';
+  const locked=!orderAllowed();
+  const why=get('blind-order-lock');
+  why.hidden=!locked;
+  why.textContent=locked?({ended:'회차가 끝나 주문할 수 없습니다.',waiting:'회차가 시작되면 주문할 수 있습니다.',unavailable:'열린 회차가 없어 주문할 수 없습니다.'}[status]||
+    (market?.day>=20?'마지막 거래일에는 다음 시가 주문을 받지 않습니다.':!h()?'G 지갑을 연결하면 주문할 수 있습니다.':!own?'G 지갑 확인 후 주문할 수 있습니다.':'이 회차의 주문 접수가 끝났습니다.')):'';
+  const next=get('blind-next-round');
+  next.hidden=!locked;
+  const nextText=locked?nextRoundText():'';
+  if(next.textContent!==nextText)next.textContent=nextText;
+  if(locked)get('blind-order').setAttribute('aria-describedby','blind-order-lock blind-next-round');
+  else get('blind-order').removeAttribute('aria-describedby');
+  for(const id of ['blind-buy-mode','blind-sell-mode','blind-qty'])get(id).disabled=locked||busy;
+  get('blind-all').disabled=locked||busy||!available();
+  get('blind-submit').disabled=locked||busy;
   if(!show)return;
   var s=pick()??market.symbols[0];alias=s.alias;
   get('blind-aliases').replaceChildren(...market.symbols.map(x=>{
@@ -112,11 +145,8 @@
     ?[walletStat('게임머니',g(own.game_cents)),walletStat(roundQuota()?'이 회차 남은 매수 한도':'오늘 남은 매수 한도',g(own.remaining_cents))]
     :[walletStat(h()?'지갑을 확인하는 중입니다.':adminView?'관리자 테스트 지갑을 연결해 주세요.':'게임 캐릭터를 등록하면 G로 주문할 수 있어요.')]));
   renderRealized();
-  get('blind-order').hidden=!own?.order_open||market.status!=='open';
   get('blind-buy-mode').setAttribute('aria-pressed',String(side==='buy'));
   get('blind-sell-mode').setAttribute('aria-pressed',String(side==='sell'));
-  get('blind-all').disabled=busy||!available();
-  get('blind-submit').disabled=busy;
   var list=get('blind-holdings');
   list.replaceChildren(...((own?.holdings?.length?own.holdings:[null]).map(hold=>{
    if(!hold)return node('li','보유 종목이 없습니다.');
@@ -151,7 +181,7 @@
   finally{refreshing=false;}
  }
  async function send(action,details){
-  if(busy||!h()||!market?.season_id)return;
+  if(busy||!h()||!market?.season_id||(action==='submit'&&!orderAllowed()))return;
   busy=true;render();
   try{
    var a=await api('ckq-device-blind-orders',{...h(),season_id:market.season_id,action,...details});
@@ -167,6 +197,7 @@
  get('blind-sell-mode').addEventListener('click',()=>{side='sell';render();});
  get('blind-all').addEventListener('click',()=>{get('blind-qty').value=Math.min(100000,available())||'';});
  get('blind-submit').addEventListener('click',()=>{
+  if(!orderAllowed())return;
   var q=Number(get('blind-qty').value);
   if(!Number.isSafeInteger(q)||q<1||q>100000){message('수량은 1주 이상 정수로 적어 주세요.');return;}
   if(!(retry&&retry.alias===alias&&retry.side===side&&retry.qty===q)){
@@ -177,5 +208,6 @@
  });
  refresh();
  setInterval(()=>{if(market?.status==='open'||market?.status==='waiting'||(market?.status==='ended'&&own?.realized?.coverage==='tracked'&&!own.realized.settlement_complete))refresh();},4000);
+ setInterval(()=>{if(!market||market.status==='unavailable'||market.status==='ended')refresh();},20000);
 })();
 
