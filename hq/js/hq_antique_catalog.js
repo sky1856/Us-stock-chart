@@ -17,7 +17,49 @@
 
   var requestStatus=element('p','');
   requestStatus.setAttribute('role','status');
-  var pending=null,busy=false,listPending=null,listBusy=false;
+  var idPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+  function pendingKey(kind){return body.character_id?'ckq.game.auction.pending.v1:'+body.character_id+':'+kind:null;}
+  function readPending(kind){
+    var key=pendingKey(kind);if(!key)return null;
+    try{
+      var x=JSON.parse(localStorage.getItem(key)||'null');
+      if(!x||x.action!==kind||!idPattern.test(x.request_id||''))return null;
+      if(kind==='bid'&&idPattern.test(x.lot_id||'')&&Number.isSafeInteger(x.amount_cents)&&x.amount_cents>=1&&x.amount_cents<=1e12)
+        return Object.assign({},body,{action:kind,request_id:x.request_id,lot_id:x.lot_id,amount_cents:x.amount_cents});
+      if(kind==='list_owned'&&idPattern.test(x.item_id||'')&&Number.isSafeInteger(x.opening_cents)&&x.opening_cents>=100&&x.opening_cents<=1e7&&x.opening_cents%100===0&&Number.isSafeInteger(x.step_cents)&&x.step_cents>=100&&x.step_cents<=x.opening_cents&&x.step_cents%100===0)
+        return Object.assign({},body,{action:kind,request_id:x.request_id,item_id:x.item_id,opening_cents:x.opening_cents,step_cents:x.step_cents});
+    }catch(_){}
+    return null;
+  }
+  function writePending(p){
+    var key=pendingKey(p.action);if(!key)return false;
+    try{
+      var record=p.action==='bid'?{action:p.action,request_id:p.request_id,lot_id:p.lot_id,amount_cents:p.amount_cents}
+       :{action:p.action,request_id:p.request_id,item_id:p.item_id,opening_cents:p.opening_cents,step_cents:p.step_cents};
+      localStorage.setItem(key,JSON.stringify(record));return true;
+    }catch(_){return false;}
+  }
+  function clearPending(p){
+    var key=pendingKey(p.action);if(!key)return;
+    try{var latest=readPending(p.action);if(latest&&latest.request_id===p.request_id)localStorage.removeItem(key);}catch(_){}
+  }
+  var pending=readPending('bid'),busy=false,listPending=readPending('list_owned'),listBusy=false;
+  async function sendListing(submit){
+    if(!listPending||listBusy)return;
+    listBusy=true;if(submit)submit.disabled=true;
+    const p=listPending;
+    try{
+      var result=await api(p);
+      var msgs={listed:'경매에 등록됐습니다.',not_owned:'보유권을 확인하지 못했습니다.',exhibited:'진열장에서 내린 뒤 출품할 수 있습니다.',already_listed:'이미 경매에 등록된 물건입니다.',invalid_input:'가격을 다시 확인해 주세요.',request_conflict:'기존 등록 요청을 다시 확인해 주세요.'};
+      if(!Object.hasOwn(msgs,result.status))throw Error('unavailable');
+      clearPending(p);listPending=null;requestStatus.textContent=msgs[result.status];await load();
+    }catch(_){requestStatus.textContent='등록 결과를 확인하지 못했습니다. 저장된 같은 요청을 다시 보낼 수 있습니다.';await load();}
+    finally{listBusy=false;if(submit)submit.disabled=false;}
+  }
+  function addRetries(parent){
+    if(pending)parent.append(button('같은 입찰 요청 다시 보내기',()=>sendBid()));
+    if(listPending)parent.append(button('같은 출품 요청 다시 보내기',()=>sendListing()));
+  }
   function itemName(key){return key==='founder-pocketwatch'?'창립자의 황금 회중시계':'일반 골동품';}
   function addInventory(parent,items){
     parent.append(element('h3','내 골동품'));
@@ -38,21 +80,14 @@
         var submit=element('button','24시간 경매 등록');submit.className='auction-action';submit.type='submit';form.append(submit);
         form.addEventListener('submit',async function(ev){
           ev.preventDefault();if(listBusy)return;
-          if(listPending&&listPending.item_id!==item.item_id){requestStatus.textContent='이전 출품 결과부터 확인해 주세요.';return;}
+          listPending=listPending||readPending('list_owned');
+          if(listPending){requestStatus.textContent='먼저 이전 출품 결과를 확인해 주세요.';return;}
           var a=Number(opening.value),b=Number(step.value);
           if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<1||a>100000||b<1||b>a){requestStatus.textContent='인상폭은 시작가 이하의 양의 정수로 입력해 주세요.';return;}
-          if(!listPending){
-            if(!window.confirm(name+'을 시작가 '+g(a*100)+'로 24시간 경매에 올릴까요?'))return;
-            listPending=Object.assign({},body,{action:'list_owned',item_id:item.item_id,request_id:crypto.randomUUID(),opening_cents:a*100,step_cents:b*100});
-          }
-          listBusy=true;submit.disabled=true;
-          try {
-            var result=await api(listPending);
-            var msgs={listed:'경매에 등록됐습니다.',not_owned:'보유권을 확인하지 못했습니다.',exhibited:'진열장에서 내린 뒤 출품할 수 있습니다.',already_listed:'이미 경매에 등록된 물건입니다.',invalid_input:'가격을 다시 확인해 주세요.',request_conflict:'기존 등록 요청을 다시 확인해 주세요.'};
-            if(!Object.hasOwn(msgs,result.status))throw Error('unavailable');
-            listPending=null;requestStatus.textContent=msgs[result.status];await load();
-          }catch(_){requestStatus.textContent='등록 결과를 확인하지 못했습니다. 같은 버튼으로 다시 확인해 주세요.';}
-          finally{listBusy=false;submit.disabled=false;}
+          if(!window.confirm(name+'을 시작가 '+g(a*100)+'로 24시간 경매에 올릴까요?'))return;
+          var draft=Object.assign({},body,{action:'list_owned',item_id:item.item_id,request_id:crypto.randomUUID(),opening_cents:a*100,step_cents:b*100});
+          if(!writePending(draft)){requestStatus.textContent='이 기기에 요청을 저장할 수 없어 출품하지 않았습니다.';return;}
+          listPending=draft;await sendListing(submit);
         });
         box.append(form);
       }));
@@ -72,22 +107,26 @@
     n.addEventListener('click',run);return n;
   }
   async function bid(lot,title){
-    var amount=lot.minimum_cents;
-    // Before any new request, retry the exact same bid if its earlier response was lost.
     if(busy)return;
-    var carry=pending&&pending.lot_id===lot.lot_id;
-    if(pending&&!carry){requestStatus.textContent='이전 입찰 결과부터 확인해 주세요.';return;}
-    if(!carry&&!window.confirm(title+'에 '+g(amount)+'를 입찰할까요? 더 높은 입찰이 들어오면 게임머니를 돌려받습니다.'))return;
-    if(!carry)pending={...body,action:'bid',lot_id:lot.lot_id,request_id:crypto.randomUUID(),amount_cents:amount};
+    pending=pending||readPending('bid');
+    if(pending){requestStatus.textContent='먼저 이전 입찰 결과를 확인해 주세요.';await load();return;}
+    var amount=lot.minimum_cents;
+    if(!window.confirm(title+'에 '+g(amount)+'를 입찰할까요? 더 높은 입찰이 들어오면 게임머니를 돌려받습니다.'))return;
+    var draft=Object.assign({},body,{action:'bid',lot_id:lot.lot_id,request_id:crypto.randomUUID(),amount_cents:amount});
+    if(!writePending(draft)){requestStatus.textContent='이 기기에 요청을 저장할 수 없어 입찰하지 않았습니다.';return;}
+    pending=draft;await sendBid();
+  }
+  async function sendBid(){
+    if(!pending||busy)return;
     busy=true;
+    const p=pending;
     try{
-      var result=await api(pending);
+      var result=await api(p);
       const msg={accepted:'입찰이 접수됐습니다.',closed:'경매가 마감됐습니다.',bid_too_low:'최고가가 바뀌었습니다. 새 최소 입찰가를 확인해 주세요.',insufficient_game_money:'게임머니가 부족합니다.',request_conflict:'이 입찰 요청이 이미 처리됐습니다.',self_bid:'내가 등록한 골동품에는 입찰할 수 없습니다.'};
       if(!Object.hasOwn(msg,result.status))throw Error('unavailable');
-      pending=null;requestStatus.textContent=msg[result.status];
-      await load();
+      clearPending(p);pending=null;requestStatus.textContent=msg[result.status];await load();
     }catch(_){
-      requestStatus.textContent='입찰 결과를 확인하지 못했습니다. 같은 버튼으로 다시 확인해 주세요.';
+      requestStatus.textContent='입찰 결과를 확인하지 못했습니다. 저장된 같은 요청을 다시 보낼 수 있습니다.';await load();
     }finally{busy=false;}
   }
   async function load(){
@@ -115,9 +154,13 @@
           if(own.status==='inventory'&&Array.isArray(own.items))addInventory(card,own.items);
         }catch(_){card.append(element('p','내 골동품을 확인하지 못했습니다. 새로고침해 주세요.'));}
       }
+      addRetries(card);
       card.append(requestStatus);
       root.replaceChildren(card);
-    }catch(_){root.replaceChildren(element('p','경매 일정을 불러오지 못했습니다.'),button('다시 확인',load));}
+    }catch(_){
+      var card=document.createDocumentFragment();card.append(element('p','경매 일정을 불러오지 못했습니다.'),button('다시 확인',load));
+      addRetries(card);card.append(requestStatus);root.replaceChildren(card);
+    }
   }
   load();
 })();
