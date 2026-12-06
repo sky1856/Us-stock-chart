@@ -5,6 +5,27 @@
   var DEVICE='ckq.game.device-wallet.v1', BOUND='ckq.game.device-character.v1';
   var project='https://ysetufmhcimqtpwvewmw.supabase.co';
   var running, attendance, statusRequest, lastStatus=0;
+  var verified=null,pendingWallet=null,walletRevision=0;
+  function getVerifiedBalances(){return verified&&verified.character_id===currentBinding()?Object.assign({},verified):null;}
+  function publishVerified(id,game,invest){
+    if(!id||id!==currentBinding()||!Number.isSafeInteger(game)||game<0)return null;
+    verified={character_id:id,game_cents:game,investment_cash_cents:Number.isSafeInteger(invest)&&invest>=0?invest:null};
+    w.dispatchEvent(new Event('ckq-device-wallet-updated'));
+    return getVerifiedBalances();
+  }
+  async function refreshVerifiedBalances(){
+    var id=currentBinding();if(!id)return null;
+    if(pendingWallet&&pendingWallet.id===id)return pendingWallet.promise;
+    var revision=walletRevision;
+    var promise=request('wallet').then(function(a){
+      if(!a||a.character_id!==id||currentBinding()!==id)return null;
+      var newer=revision!==walletRevision?getVerifiedBalances():null;
+      return publishVerified(id,newer?newer.game_cents:a.game_cents,a.investment_cash_cents);
+    }).catch(function(){return null;}).finally(function(){
+      if(pendingWallet&&pendingWallet.promise===promise)pendingWallet=null;
+    });
+    pendingWallet={id:id,promise:promise};return promise;
+  }
   var rewards=[20,30,50,60,80,100,140];
   function currentBinding(){
     try{return typeof curSlot==='function'&&curSlot()!=='main'?null:localStorage.getItem(BOUND);}catch(_){return null;}
@@ -12,6 +33,8 @@
   function showGameBalance(cents){
     var game=document.querySelector('[data-ckq-device-game-balance]');
     if(game)game.textContent='게임머니 '+(cents/100).toLocaleString('ko-KR',{maximumFractionDigits:2})+' G';
+    walletRevision++;
+    var old=getVerifiedBalances();publishVerified(currentBinding(),cents,old?old.investment_cash_cents:null);
   }
   function credential(create) {
     var old=localStorage.getItem(DEVICE);
@@ -35,7 +58,7 @@
     if(r.status===429)throw Error('try_again');
     if(!r.ok)throw Error('unavailable');
     var result=await r.json();
-    if(id){
+    if(action==='attendance_status'||action==='attendance_claim'){
       if(result.status!=='attendance'||result.character_id!==id||!/^\d{4}-\d{2}-\d{2}$/.test(result.day)
         ||typeof result.done!=='boolean'||!['streak','best','reward_cents','next_cents','game_cents'].every(function(k){
           return Number.isSafeInteger(result[k])&&result[k]>=0;
@@ -45,7 +68,7 @@
     if(result.status!=='linked')throw Error(result.status||'unavailable');
     if(typeof result.character_id!=='string'||!/^[0-9a-f-]{36}$/i.test(result.character_id)
       ||!Number.isSafeInteger(result.game_cents)||result.game_cents<0||typeof result.display_name!=='string')throw Error('unavailable');
-    localStorage.setItem(BOUND,result.character_id);
+    if(action==='create')localStorage.setItem(BOUND,result.character_id);
     return result;
   }
   async function manageAttendance(claim){
@@ -62,6 +85,7 @@
     return result;
   }
   w.ckqDeviceWallet={
+    getVerifiedBalances:getVerifiedBalances,refreshVerifiedBalances:refreshVerifiedBalances,
     hasAttendance:function(){return !!currentBinding();},
     attendanceState:function(day){return attendance&&attendance.character_id===currentBinding()&&attendance.day===day?attendance:null;},
     attendanceRewards:rewards,
@@ -90,18 +114,35 @@
     if(w.ckqDeviceWallet.isFirstEntry())return;
     return pushLegacyRank.apply(this,arguments);
   };
-  document.addEventListener('DOMContentLoaded',async function(){
-    var info=document.querySelector('[data-ckq-device-wallet-status]');
-    try{
-      if(!info||!localStorage.getItem(BOUND)||(typeof curSlot==='function'&&curSlot()!=='main'))return;
-      var answer=await request('wallet');if(!answer)return;
-      var amount=function(cents){return (cents/100).toLocaleString('ko-KR',{maximumFractionDigits:2});};
-      var investment=document.createElement('b'), game=document.createElement('b');
-      investment.textContent=Number.isSafeInteger(answer.investment_cash_cents)?'실전투자금 $'+amount(answer.investment_cash_cents):'실전투자금 미연결';
-      game.setAttribute('data-ckq-device-game-balance','');
-      game.textContent='게임머니 '+amount(attendance?.done&&attendance.character_id===answer.character_id?attendance.game_cents:answer.game_cents)+' G';
-      info.replaceChildren(investment,document.createTextNode(' · '),game);
-      info.hidden=false;
-    }catch(_){ /* Never display stale or fabricated balances. */ }
+  document.addEventListener('DOMContentLoaded',function(){
+    var scopes=[{modal:'#grModal',target:'[data-ckq-device-wallet-status]'},
+      {modal:'#shopModal',target:'[data-ckq-shop-wallet-status]'}];
+    function paint(){
+      var a=getVerifiedBalances();
+      scopes.forEach(function(scope){
+        var info=document.querySelector(scope.target),room=document.querySelector(scope.modal);
+        if(!info||!room)return;
+        if(!a||!room.classList.contains('open')){info.hidden=true;return;}
+        var amount=function(c){return (c/100).toLocaleString('ko-KR',{maximumFractionDigits:2});};
+        var game=document.createElement('b');
+        game.textContent='게임머니 '+amount(a.game_cents)+' G';
+        info.replaceChildren(game);
+        info.hidden=false;
+      });
+    }
+    function refresh(){
+      paint();
+      if(!scopes.some(scope=>document.querySelector(scope.modal)?.classList.contains('open')))return;
+      refreshVerifiedBalances().then(function(a){
+        if(a)paint();
+        else scopes.forEach(function(scope){var info=document.querySelector(scope.target);if(info)info.hidden=true;});
+      });
+    }
+    w.addEventListener('ckq-device-wallet-updated',paint);
+    scopes.forEach(function(scope){var room=document.querySelector(scope.modal);if(room)new MutationObserver(refresh).observe(room,{attributes:true,attributeFilter:['class']});});
+    window.addEventListener('focus',refresh);
+    window.addEventListener('pageshow',refresh);
+    window.addEventListener('storage',function(e){if(e.key===BOUND)refresh();});
+    refresh();
   },{once:true});
 })(window);

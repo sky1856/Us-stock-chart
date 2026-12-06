@@ -412,7 +412,7 @@
       if (cashRaw < 0) {
         el.textContent = hqSigned(cashRaw) + ' · 부채';
         el.classList.add('on-debt');
-        el.setAttribute('title', '현금이 마이너스입니다 — 총순자산(현금+예금−대출+자산)으로 판정합니다');
+        el.setAttribute('title', '기존 운영 지갑의 잔액이 음수입니다. 새 서버 G·실전투자금 잔액과 별개입니다.');
       } else {
         el.textContent = hqUSD(bal);
         el.classList.remove('on-debt');
@@ -421,8 +421,8 @@
     });
     Array.prototype.forEach.call(document.querySelectorAll('[data-wbreak]'), function (el) {
       var bk = bank();
-      el.innerHTML = '기본 <b>' + hqUSD(HQ_BASE) + '</b> + 운용손익 <i>' + hqSigned(pnl) + '</i>'
-        + (hqNum(SHOP.earn) ? ' <em>(일급·퀴즈 ' + hqSigned(SHOP.earn) + ')</em>' : '')
+      el.innerHTML = '기존 운영 지갑 산정(참고) · 기본 <b>' + hqUSD(HQ_BASE) + '</b> + 운용손익 <i>' + hqSigned(pnl) + '</i>'
+        + (hqNum(SHOP.earn) ? ' <em>(기존 보상·수입 ' + hqSigned(SHOP.earn) + ')</em>' : '')
         + ' \u2212 구매 <u>' + hqUSD(spent) + '</u>'
         + (bonus ? ' + 보너스 <b>' + hqUSD(bonus) + '</b>' : '')
         + (hqNum(SHOP.cashAdj) ? ' + 회생지원 <b>' + hqUSD(hqNum(SHOP.cashAdj)) + '</b>' : '')

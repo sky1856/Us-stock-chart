@@ -8,6 +8,16 @@
  var apiKey='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlzZXR1Zm1oY2ltcXRwd3Zld213Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NjEzOTcsImV4cCI6MjExMTQzNzM5N30.pxAOLoIZgfFhNfowz4Y0xgS5HbPJnKsxL-ydoI4ExOQ';
  var tasks=Array.from(document.querySelectorAll('[data-blind-admin-gold]'));
  var busy=false, receipt=null;
+ var guestRoom=document.getElementById('grModal');
+ var guestGold=guestRoom?.querySelector('[data-ckq-admin-game-balance]');
+ var guestDollars=guestRoom?.querySelector('[data-ckq-legacy-dollar-label]');
+ function showGuestAdmin(a){
+  if(!guestGold)return;
+  var linked=!!a&&!panel&&guestRoom.classList.contains('open')&&allow()&&token(false)&&get(idKey)===a.character_id;
+  guestGold.hidden=!linked;
+  guestGold.textContent=linked?'관리자 테스트 게임머니 '+fmt(a.game_cents):'';
+  if(guestDollars)guestDollars.textContent=linked?'관리자 달러 테스트 잔액':'기존 달러 잔액 (참고)';
+ }
  function get(k){try{return localStorage.getItem(k);}catch(_){return null;}}
  function set(k,v){localStorage.setItem(k,v);if(localStorage.getItem(k)!==v)throw Error('storage');}
  function token(create){
@@ -25,6 +35,7 @@
    if(access)access.hidden=true;
    tasks.forEach(b=>{if(panel)b.hidden=false;});
    say('관리자 테스트 잔액 '+fmt(a.game_cents)+' · 오늘 남은 매수 한도 '+fmt(a.remaining_cents)+(a.status==='credited'?' · 1,000,000 G 지급 완료':''));
+   showGuestAdmin(a);
    window.dispatchEvent(new Event('ckq-admin-blind-wallet'));
    return true;
  }
@@ -37,10 +48,10 @@
  }
  function setBusy(v){busy=v;tasks.forEach(b=>b.disabled=v);if(linkBtn)linkBtn.disabled=v;}
  async function check(){
-   if(busy||!allow()||!token(false))return;
-   setBusy(true);
-   try{var a=await call({device_key:token(false),code:null});if(!paint(a)&&panel)say('일회용 연결 코드를 입력해 주세요.');}
-   catch(_){say('테스트 지갑을 확인하지 못했어요. 다시 열어 주세요.');}
+   if(!allow()||!token(false)){showGuestAdmin(null);return;} if(busy)return;
+   setBusy(true);var dev=token(false);
+   try{var a=await call({device_key:dev,code:null});if(!allow()||token(false)!==dev||!paint(a)){showGuestAdmin(null);if(panel)say('일회용 연결 코드를 입력해 주세요.');}}
+   catch(_){showGuestAdmin(null);say('테스트 지갑을 확인하지 못했어요. 다시 열어 주세요.');}
    finally{setBusy(false);}
  }
  async function topup(){
@@ -56,6 +67,12 @@
     say('이 기기의 관리자 테스트 지갑 연결을 다시 확인해 주세요.');
    }catch(_){say('지급 결과를 확인하지 못했어요. 다시 눌러도 같은 요청은 중복 지급되지 않습니다.');}
    finally{setBusy(false);}
+ }
+ if(!panel&&guestRoom&&guestGold){
+  var checkGuest=function(){if(!guestRoom.classList.contains('open')){showGuestAdmin(null);return;}check();};
+  var observer=new MutationObserver(checkGuest);observer.observe(guestRoom,{attributes:true,attributeFilter:['class']});
+  observer.observe(document.body,{attributes:true,attributeFilter:['class']});checkGuest();
+  window.addEventListener('focus',checkGuest);
  }
  tasks.forEach(b=>b.addEventListener('click',topup));
  if(panel&&mode){

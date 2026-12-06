@@ -690,16 +690,16 @@
         + (on ? ' <b class="ck6-ins-on">가입</b>' : '') + '</div>'
         + '<div class="ck6-ins-p">보험료 <b>' + hqUSD(prem) + '</b><em>/년 1회</em></div>'
         + '<div class="ck6-ins-r"><span>🛡️ 보장</span><b>' + esc(x.cover) + '</b></div>'
-        + '<div class="ck6-ins-r"><span>🏎️ 차량 자산가치</span><b>' + Math.round(x.resale * 100) + '%</b></div>'
+        + '<div class="ck6-ins-r"><span>🏎️ 보험 기준 잔존율</span><b>' + Math.round(x.resale * 100) + '%</b></div>'
         + '<div class="ck6-ins-r"><span>💳 오토론 금리</span><b>' + (x.aprCut ? '−' + (x.aprCut * 100).toFixed(2) + '%p' : '우대 없음') + '</b></div>'
         + '<div class="ck6-ins-r"><span>🔧 돌발 수리비</span><b>' + (x.repair >= 1 ? '100% 보장(자기부담 0)' : (x.repair > 0 ? Math.round(x.repair * 100) + '% 보장' : '자기부담 100%')) + '</b></div>'
         + '</div>';
     }).join('');
     var myCarVal = Math.round(q.carTotal * carInsOf(o.cfg.ins).resale);
     var insCmpBox = '<div class="ck6-ins"><div class="ck6-ins-h">🛡️ 보험 3종 — 실제 혜택 비교'
-      + '<em>고른 보험에 따라 차고 자산가치·오토론 금리·수리비가 그대로 달라집니다</em></div>'
+      + '<em>보험 효과는 차량 매각가에 반영됩니다. 보험료와 보장 한도는 자산에 따로 더하지 않습니다.</em></div>'
       + '<div class="ck6-ins-grid">' + insCmp + '</div>'
-      + '<p class="ck6-ins-note">이 차 기준 예상 보유 자산가치 <b>' + hqUSD(myCarVal) + '</b> ('
+      + '<p class="ck6-ins-note">예상 차량 매각가 <b>' + hqUSD(myCarVal) + '</b> ('
       + Math.round(carInsOf(o.cfg.ins).resale * 100) + '%) · 일일 유지비는 차량가의 <b>0.01%</b>(연료·세금), '
       + '하루 <b>8% 확률</b>의 돌발 수리비(차량가 0.8%)는 보험 보장률만큼 회사가 대신 냅니다 · PB 친분도·점장 할인은 보험료에 별도 적용</p></div>';
     var need = Math.max(0, carQuote().total - bal);
@@ -744,7 +744,7 @@
       + '<div class="m5-swatches">' + swatches + '</div>'
       + '<div class="m5-opts">' + trims + pkgBtn + '</div>'
       + curOpt
-      + '<div class="m5-sec" style="margin-top:10px">🛡️ 자동차 보험<em>출고 시 가입 — 보장 범위·잔존가·금리 우대가 실제로 적용</em></div>'
+      + '<div class="m5-sec" style="margin-top:10px">🛡️ 자동차 보험<em>출고 시 가입 · 보장 범위와 차량 잔존가에 반영</em></div>'
       + '<div class="m5-opts">' + insHTML + '</div>'
       + insCmpBox
       + '<p class="m5-note">' + esc(q.ins.note) + ' · 보험료 ' + hqUSD(q.insBase) + ' → <b>' + hqUSD(q.insPrem) + '</b>'
@@ -1152,7 +1152,7 @@
       + '<button type="button" class="m5-buy2" data-room-open="motors">🏎️ 모터스 전시장 가기</button>'
       + (who ? '<button type="button" class="m5-buy2" data-garage-mine="1">🔑 내 차고로</button>' : '')
       + '</div>'
-      + (who ? '' : '<p class="m5-note">📉 차량은 보유 하루마다 <b>잔존율 −0.5%p</b>씩 감가됩니다(최저 35%). '
+      + (who ? '' : '<p class="m5-note">📉 차량 매각가는 보유 기간에 따라 내려가며, 가입 보험·옵션·차고 효과가 이미 반영된 값입니다. 보험은 별도 자산이 아닙니다. '
           + '오래 두면 [🚗 매각] 회수금이 줄어듭니다. 매각 대금은 🪙 내 지갑 <b>현금</b>으로 들어오고, '
           + '총순자산은 차량 자산 → 현금으로 그대로 보존됩니다(운용손익에는 잡히지 않습니다).</p>')
       + '<p class="m5-note">🔑 차고는 회사 방문 화면에서도 볼 수 있습니다 — 게스트가 대표의 차량을 구경하고 방명록을 남깁니다.</p></div>';
