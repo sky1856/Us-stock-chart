@@ -69,11 +69,20 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
 #scChartLegend{display:flex;flex-wrap:wrap;gap:5px 9px}
 #scChartLegend span{display:inline-flex;align-items:center;gap:4px}
 #scChartLegend b{width:16px;height:3px;display:inline-block}
+#ibPilot{margin:12px 0;padding:12px;border:1px solid #456c87;border-radius:10px;background:rgba(15,72,109,.12);overflow-wrap:anywhere}
+#ibPilot h3{margin:0}#ibPilot label{display:block;font-weight:700}
+#pilotCapital{display:block;box-sizing:border-box;width:min(100%,18rem);padding:8px;margin:4px 0;border:1px solid #5784a4;border-radius:8px;background:#142a3e;color:inherit;font:inherit;font-size:16px}
+html[data-theme=light] #pilotCapital{background:#e7f4ff}
+#pilotResult article{padding:7px 9px;margin:6px 0;border:1px solid #456c87;border-radius:8px}
+#pilotResult p{margin:4px 0}
+.pilot-dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:8px}
+.pilot-dates label{min-width:0}.pilot-dates input{display:block;min-width:0;width:100%;box-sizing:border-box;padding:8px;margin:4px 0;border:1px solid #5784a4;border-radius:8px;background:#142a3e;color:inherit;font:inherit;font-size:16px}
+html[data-theme=light] .pilot-dates input{background:#e7f4ff}
 </style></head><body>
 <main><nav aria-label="돌아가기"><a href="./">차트 검색기</a><a href="./hq/">가상사옥</a></nav>
 <button type="button" id="ckq-invest-data" hidden>가상투자 기록</button>
 <dialog id="ckq-invest-board" open aria-labelledby="ckq-invest-title" data-api="https://ysetufmhcimqtpwvewmw.supabase.co" data-key="sb_publishable_eQ0nKLJQIjJ2ZKNukvex3A_uMWUDADA">
-  <div class="ib-head"><h2 id="ckq-invest-title">회의실 가상투자 기록</h2><div class="ib-actions"><button type="button" data-ib-refresh>새로고침</button><button type="button" data-ib-strategy-open aria-expanded="false" aria-controls="ibStrategy">전략 만들기</button><button type="button" id="revOpen" aria-expanded="false" aria-controls="ibRevision">전략 수정</button></div><button type="button" data-ib-close hidden>닫기</button></div>
+  <div class="ib-head"><h2 id="ckq-invest-title">회의실 가상투자 기록</h2><div class="ib-actions"><button type="button" data-ib-refresh>새로고침</button><button type="button" data-ib-strategy-open aria-expanded="false" aria-controls="ibStrategy">전략 만들기</button><button type="button" id="revOpen" aria-expanded="false" aria-controls="ibRevision">전략 수정</button><button type="button" id="pilotOpen" aria-expanded="false" aria-controls="ibPilot">전략기 테스트</button></div><button type="button" data-ib-close hidden>닫기</button></div>
   <p>실제 시세를 바탕으로 회의실에서 진행한 <strong>가상투자 체결</strong>을 공개합니다.</p>
   <p><strong>실제 주문이나 실계좌 수익 기록은 아닙니다.</strong> 게임 보상은 포함하지 않아요.</p>
   <details class="ib-guide">
@@ -143,6 +152,21 @@ html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
     <textarea id="revChange" maxlength="1150" rows="3" placeholder="예: 횡보장 진입 제외. 원본보다 큰 손실이 줄었는지 비교."></textarea>
     <div class="sc-actions"><button id="revDiscuss" type="button">수정안 상의하기</button><button id="revSave" type="button">수정안 내려받기</button></div>
     <p id="revStatus" role="status"></p>
+  </section>
+  <section id="ibPilot" aria-labelledby="pilotTitle" hidden>
+    <h3 id="pilotTitle">전략기 테스트</h3>
+    <p>검색기 일봉으로 기본 20일선 규칙과 60일선 진입 조건을 추가한 예시를 비교합니다. 상의 중인 종목을 사용하고, 정하지 않았으면 QQQ로 테스트합니다.</p>
+    <label for="pilotCapital">모의 투자금액 (원)</label>
+    <input id="pilotCapital" type="text" inputmode="numeric" maxlength="19" value="10,000,000" aria-describedby="pilotCapitalHint">
+    <p id="pilotCapitalHint">실행할 때 조회한 최신 기준환율로 모의 달러로 바꿉니다. 실제 환전은 하지 않아요.</p>
+    <div class="pilot-dates">
+      <label for="pilotStart">시작일<input type="date" id="pilotStart"></label>
+      <label for="pilotEnd">종료일<input type="date" id="pilotEnd"></label>
+    </div>
+    <p>기간을 비워 두면 검색기의 실제 일봉 약 6년을 사용합니다.</p>
+    <button id="pilotRun" type="button">모의검증 실행</button>
+    <p id="pilotStatus" role="status"></p>
+    <div id="pilotResult" aria-label="모의검증 결과 요약"></div>
   </section>
   <div class="ib-filters" aria-label="최근 공개 체결 필터">
     <label for="ibRole">참여자 유형<select id="ibRole">
@@ -619,7 +643,63 @@ function select(req,market,fallback){
   if(items.length>180)return {error:'한 번에 180개 일봉까지 표시합니다. 더 좁은 구간을 적어 주세요.'};
   return {items,ticker,basis,last};
 }
-if(typeof module==='object'&&module.exports)module.exports={parse,tickerOf,candlesOf,select};
+function runPaper(rows,from,to,withFilter,initial){
+  const fee=.0003, slip=.0005;
+  let cash=initial,units=0,peak=initial,drawdown=0,pending=null,trades=0, basis=0;
+  const realized=new Map();
+  for(let i=from;i<to;i++){
+    const row=rows[i];
+    if(pending==='buy'&&!units&&cash>0){
+      basis=cash;units=cash/(row.o*(1+slip)*(1+fee));cash=0;trades++;
+    }else if(pending==='sell'&&units){
+      cash=units*row.o*(1-slip)*(1-fee);
+      const year=row.day.slice(0,4);
+      realized.set(year,(realized.get(year)||0)+cash-basis);
+      units=0;basis=0;trades++;
+    }
+    pending=null;
+    const equity=cash+units*row.c;
+    peak=Math.max(equity,peak);drawdown=Math.max(drawdown,1-equity/peak);
+    const baseline=row.ma[1], filter=row.ma[2];
+    if(!Number.isFinite(baseline))continue;
+    if(units&&row.c<baseline)pending='sell';
+    if(!units&&row.c>baseline&&(!withFilter||(Number.isFinite(filter)&&row.c>filter)))pending='buy';
+  }
+  const equity=cash+units*rows[to-1].c;
+  return {net:equity/initial-1,drawdown,trades,profitUsd:equity-initial, realizedUsdByYear:[...realized.values()]};
+}
+function runComparison(rows,start,end,initial){
+  if(!(initial>0))return null;
+  const first=rows.findIndex(r=>!start||r.day>=start);
+  if(first<0)return null;
+  const limit=rows.findIndex(r=>end&&r.day>end),to=limit<0?rows.length:limit;
+  const warm=rows.findIndex((r,i)=>i>=first&&Number.isFinite(r.ma[2]));
+  const cut=warm+Math.floor((to-warm)*.7);
+  if(warm<0||cut-warm<30||to-cut<15)return null;
+  return {first:rows[first].day,start:rows[warm].day,developEnd:rows[cut-1].day,holdout:rows[cut].day,last:rows[to-1].day,
+    validation:[runPaper(rows,cut,to,false,initial),runPaper(rows,cut,to,true,initial)]};
+}
+function parseEcbRates(csv,today){
+  const byDay=new Map();
+  const [header,...lines]=String(csv).trim().split(/\r?\n/);
+  const names=header?.replace(/^\uFEFF/,'').split(',')||[];
+  const cur=names.indexOf('CURRENCY'),d=names.indexOf('TIME_PERIOD'),v=names.indexOf('OBS_VALUE'),den=names.indexOf('CURRENCY_DENOM');
+  if([cur,d,v,den].some(x=>x<0))return null;
+  for(const line of lines){
+    const cols=line.split(','),code=cols[cur],day=cols[d],rate=Number(cols[v]);
+    if(cols[den]!=='EUR'||!['USD','KRW'].includes(code)||!/^20\d{2}-\d{2}-\d{2}$/.test(day)||day>today||!(rate>0)||!Number.isFinite(rate))continue;
+    if(!byDay.has(day))byDay.set(day,{});
+    byDay.get(day)[code]=rate;
+  }
+  const date=[...byDay.keys()].sort().reverse().find(k=>byDay.get(k).USD&&byDay.get(k).KRW);
+  if(!date||Date.parse(today)-Date.parse(date)>7*86400000)return null;
+  const e=byDay.get(date);return {date,rate:e.KRW/e.USD};
+}
+
+function estimateStockTax(realizedUsdByYear,rate){
+  return Math.round(realizedUsdByYear.reduce((sum,pnl)=>sum+Math.max(0,pnl*rate-2500000)*.22,0));
+}
+if(typeof module==='object'&&module.exports)module.exports={parse,tickerOf,candlesOf,select,runPaper,runComparison,parseEcbRates,estimateStockTax};
 if(!root.document)return;
 const d=root.document, by=id=>d.getElementById(id), panel=by('scChartPanel'), draft=by('scDraft');
 const status=by('scChartStatus'), plot=by('scChartPlot'), legend=by('scChartLegend'), title=by('scChartTitle');
@@ -717,6 +797,90 @@ root.addEventListener('ckq:strategy-public-chat',e=>{
   }
 });
 by('scChartClose').addEventListener('click',()=>{dismissed=current;current='';seq++;lastResult=null;panel.hidden=true;});
+const pilot=by('ibPilot'),pilotBtn=by('pilotOpen'),runBtn=by('pilotRun'),amount=by('pilotCapital'),start=by('pilotStart'),end=by('pilotEnd'),note=by('pilotStatus'),output=by('pilotResult');
+pilotBtn.addEventListener('click',()=>{
+  pilot.hidden=!pilot.hidden;pilotBtn.setAttribute('aria-expanded',String(!pilot.hidden));
+  if(!pilot.hidden)amount.focus();
+});
+for(const field of [amount,start,end]){
+  field.addEventListener('input',()=>{output.replaceChildren();note.textContent='';});
+  field.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();runBtn.click();}});
+}
+const numFmt=new Intl.NumberFormat('ko-KR'), usableFx=new Intl.NumberFormat('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2}),
+  usdFmt=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}), pct=value=>(100*value).toFixed(2)+'%';
+const fxSource='https://data-api.ecb.europa.eu/service/data/EXR/D.USD+KRW.EUR.SP00.A?lastNObservations=5&detail=dataonly&format=csvdata';
+async function getFx(){
+  const fx=await fetch(fxSource,{signal:AbortSignal.timeout(10000),credentials:'omit',referrerPolicy:'no-referrer'});
+  if(!fx.ok)throw Error('fx');
+  const today=new Date().toISOString().slice(0,10), parsed=parseEcbRates(await fx.text(),today);
+  if(!parsed)throw Error('fx');return parsed;
+}
+runBtn.addEventListener('click',async()=>{
+  output.replaceChildren();note.textContent='';
+  const text=amount.value.trim();
+  if(!/^(?:[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)$/.test(text)){
+    note.textContent='투자금액은 1원 이상, 원 단위 숫자로 적어 주세요.';amount.focus();return;
+  }
+  const capital=Number(text.replace(/,/g,'')), since=start.value, until=end.value;
+  if(!Number.isSafeInteger(capital)||capital>1e12){note.textContent='1원부터 1조 원까지 입력할 수 있어요.';amount.focus();return;}
+  if((since&&!/^20\d{2}-\d{2}-\d{2}$/.test(since))||(until&&!/^20\d{2}-\d{2}-\d{2}$/.test(until))||(since&&until&&since>until)){
+    note.textContent='시작일과 종료일 순서를 확인해 주세요.';start.focus();return;
+  }
+  amount.value=numFmt.format(capital);
+  for(const field of [amount,start,end,runBtn])field.disabled=true;
+  note.textContent='검색기 일봉과 최신 기준환율을 확인하는 중…';
+  try{
+    const [m,rate]=await Promise.all([source(),getFx().catch(()=>null)]);
+    if(!rate){note.textContent='최신 기준환율을 확인하지 못했어요. 임의 환율로 실행하지 않습니다.';return;}
+    const ticker=(window.ckqStrategyTextBlocked(draft.value)?null:tickerOf(draft.value,m))||prior?.ticker||[...thread].reverse().map(t=>tickerOf(t,m)).find(Boolean)||'QQQ';
+    const rows=candlesOf(m,ticker);
+    const annual=m.series[ticker]?.cal==='crypto'?365:252;
+    if(!rows.length||(!since&&!until&&rows.length<annual*5.7)){
+      note.textContent=ticker+'의 일봉이 기본 약 6년 기간에 부족해요. 보유 중인 기간 안에서 시작일과 종료일을 적어 주세요.';return;
+    }
+    if((since&&since<rows[0].day)||(until&&until>rows.at(-1).day)){
+      note.textContent=ticker+' 일봉 범위는 '+rows[0].day+'~'+rows.at(-1).day+'입니다.';return;
+    }
+    const capitalUsd=Math.round(capital/rate.rate*100)/100;
+    if(!(capitalUsd>0)){note.textContent='이 환율에서 0.01달러 이상이 되도록 금액을 올려 주세요.';return;}
+    const r=runComparison(rows,since,until,capitalUsd);
+    if(!r){note.textContent='60일선 준비 이후 비교 기간 30개와 검증 기간 15개 이상의 일봉이 필요해요. 기간을 늘려 주세요.';return;}
+    note.textContent=ticker+' · 사용 일봉 '+r.first+'~'+r.last+' · 최종 검증 '+r.holdout+'~'+r.last;
+    const labels=['기본 20일선','60일선 진입 조건 추가'];
+    const p=value=>{const e=d.createElement('p');e.textContent=value;return e;};
+    const mk=(title,detail)=>{
+      const box=d.createElement('article'),h=d.createElement('strong');h.textContent=title;box.append(h,p(detail));return box;
+    };
+    const fx=p(numFmt.format(capital)+'원 → '+usdFmt.format(capitalUsd)+' · 1 USD = '+usableFx.format(rate.rate)+'원 · '+rate.date+' ');
+    const link=d.createElement('a');link.href='https://data.ecb.europa.eu/methodology/exchange-rates';link.target='_blank';link.rel='noopener noreferrer';link.textContent='ECB 기준환율';fx.append(link);output.append(fx);
+    const isCrypto=m.series[ticker]?.cal==='crypto';
+    const report=r.validation.map(v=>{
+      const krw=Math.round(v.profitUsd*rate.rate),tax=isCrypto?null:estimateStockTax(v.realizedUsdByYear,rate.rate);
+      return {...v,krw,tax,after:tax===null?krw:krw-tax};
+    });
+    const won=n=>(n>0?'+':'')+numFmt.format(n)+'원';
+    report.forEach((v,i)=>{
+      const detail='세전 순수익률 '+pct(v.net)+' · '+(v.krw<0?'손실금 ':'수익금 ')+won(v.krw)+' · 최대낙폭 '+pct(v.drawdown);
+      const box=mk(labels[i],detail);
+      box.append(p(v.tax===null?'가상자산 세금은 이 테스트에서 계산하지 않아요.':
+        '예상 세금 '+numFmt.format(v.tax)+'원 · 세후 손익 '+won(v.after)));
+      output.append(box);
+    });
+    if(!isCrypto){
+      const taxInfo=p('모의 세금: 일반 해외 상장주식·ETF를 보유한 한국 거주 개인 가정. 이 테스트에서 매도한 연도별 실현 순손익에 기본공제 250만 원, 초과분 22%(지방세 포함)를 적용했습니다. 잔여 보유분, 다른 계좌 손익, 실제 결제일 환율, 배당과 특례는 제외합니다. 세금을 기간 중 투자금에서 차감하지는 않았습니다. 실제 신고 계산이 아닙니다. ');
+      const taxLink=d.createElement('a');taxLink.href='https://nts.go.kr/nts/na/ntt/selectNttInfo.do?mi=&nttSn=1350890';taxLink.target='_blank';taxLink.rel='noopener noreferrer';taxLink.textContent='국세청 안내';
+      taxInfo.append(taxLink);output.append(taxInfo);
+    }
+    const [original,revised]=report;
+    const positive=revised.after>original.after&&revised.drawdown<original.drawdown&&revised.trades>=4;
+    const profitLabel=isCrypto?'순수익':'추정 세후 손익';
+    const why=revised.trades<4?'검증 구간의 체결이 적어요.':positive?profitLabel+'은 높고 최대낙폭은 낮았어요.':profitLabel+' 개선과 최대낙폭 감소가 함께 확인되지 않았어요.';
+    output.append(p((positive?'추가 검증 후보':'보류')+' · '+why),
+      p('앞 구간 '+r.start+'~'+r.developEnd+'은 검증 성적에서 제외합니다. 다음 일봉 시가 체결 · 매수·매도 각각 수수료 0.03%와 슬리피지 0.05% · 마지막 종가 평가.'),
+      p('최신 공표 기준환율을 시작·요약에 동일하게 사용합니다. 실시간 환율, 과거 환차손익과 환전비는 반영하지 않아요. 예시 규칙의 모의 결과이며 자동 전략 채택은 하지 않습니다.'));
+  }catch(e){note.textContent='시세를 불러오지 못했어요. 잠시 후 다시 눌러 주세요.';}
+  finally{for(const field of [amount,start,end,runBtn])field.disabled=false;}
+});
 if(root.ResizeObserver)new ResizeObserver(()=>{if(lastResult&&!panel.hidden)paint(lastResult);}).observe(panel);
 })(typeof window==='object'?window:globalThis);
 </script></body></html>
