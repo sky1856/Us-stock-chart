@@ -213,22 +213,17 @@
     try { window.__vstCtx = { nm: nm, row: r }; } catch (e) {}   /* 9차-e — 팀원 상세 팝업이 '누구 회사'인지 안다 */
     var furnNames = String(r.furniture || '') || (sd ? (sd.furn || []).join('·') : '');
     var pnlNote = String(r.note || '') || (sd ? sd.note : '');
-    /* 📊 2026-12-01 #34880 — note 의 '총순자산 $X' 는 **그 행을 쓴 시점**의 값이라, 지금 기준표로
-       다시 계산한 총순자산(바로 위 카드·순위표)과 다르게 보였다. 저장 문자열은 그대로 두고
-       화면에 보일 때만 현재 값으로 맞춘다 — 한 화면에 두 개의 총순자산이 뜨지 않게. */
-    try {
-      var netNow = hqUSD(rowNet(r));
-      pnlNote = pnlNote.replace(/총순자산\s*\$[\d,\.]+/g, function () { return '총순자산 ' + netNow; });
-    } catch (e) {}
+    // Do not show numbers from the obsolete asset basis a second time.
+    pnlNote = pnlNote.replace(/총순자산\s*[+−-]?\s*\$[\d,.]+\s*(?:[·|]\s*)?/g, '').trim();
     var playNote = sd ? sd.play : '';
     var oGrade = onm === 'garage' ? '🏚️ 창업 단칸방' : (onm === 'default' ? '🏛️ 대회의실' :
       (onm === 'salon' ? '🏛️ 최상급 살롱' : (onm === 'wall' ? '📈 월가 플로어' : (onm === 'cyber' ? '⚡ 사이버 커맨드' : '🌇 스카이'))));
     document.getElementById('vstCells').innerHTML =
-      '<div class="vst-cell main vst-net"><span>📊 총순자산 <i class="vst-go-i">현금+예금−대출+주식+자산</i></span><b>'
-      + hqSigned(rowNet(r)) + '</b></div>'
-      + '<div class="vst-cell main"><span>총수익금</span><b>' + hqSigned(r.pnl) + '</b></div>'
-      + '<div class="vst-cell main"><span>현재 잔액</span><b>' + hqUSD(r.balance) + '</b></div>'
-      + '<div class="vst-cell"><span>🏦 예금 · 💳 대출</span><b>' + hqUSD(r.deposit) + ' · ' + hqUSD(r.loan) + '</b></div>'
+      '<div class="vst-cell main vst-net"><span>📊 기존 순자산 · 참고</span><b>' + (hit ? hqSigned(rowNet(r)) : '—') + '</b></div>'
+      + '<div class="vst-cell main"><span>기존 총수익금</span><b>' + (hit ? hqSigned(r.pnl) : '—') + '</b></div>'
+      + '<div class="vst-cell main"><span>기존 지갑 잔액</span><b>' + (hit ? hqUSD(r.balance) : '—') + '</b></div>'
+      + '<div class="vst-cell"><span>🏦 예금 · 💳 대출</span><b>' + (hit ? hqUSD(r.deposit) + ' · ' + hqUSD(r.loan) : '—') + '</b></div>'
+      + '<div class="vst-cell vst-note" style="grid-column:1/-1"><span>자산 평가 기준</span><b>실전투자금($)과 게임머니(G)는 별도 · 보유자산은 현재 매각가 · 대출 차감</b></div>'
       + '<div class="vst-cell main"><span>' + (hasCoVst ? '대표 직급' : '🎖️ 직급 · 소속') + '</span><b>'
       + (hasCoVst ? nameTier(nm, r.pnl, r.company) : nameTier(nm, r.pnl, '') + ' · 🏢 초코퀀트') + '</b></div>'
       + '<div class="vst-cell main vst-go' + (canScoutNow() ? '' : ' locked') + '" data-vst-scout="' + escAttr(nm) + '" role="button" tabindex="0"'
@@ -251,7 +246,7 @@
                 + (av ? '<img class="chip-av" alt="" loading="lazy" src="' + av + '">' : '🤖') + ' ' + esc(x) + ' <i class="chip-z">🔍</i></span>';
             }).join(' ')
           + '</span></b></div>' : '')
-      + (pnlNote ? '<div class="vst-cell main vst-note"><span>📊 수익 구성 · 플레이</span><b>' + esc(pnlNote)
+      + (pnlNote ? '<div class="vst-cell main vst-note"><span>📊 시뮬 수익 구성 · 참고</span><b>' + esc(pnlNote)
           + (playNote ? '<i>' + esc(playNote) + '</i>' : '') + '</b></div>' : '')
       + (typeof ck6EqCellHTML === 'function' ? ck6EqCellHTML(nm, r) : '')
       /* 🏛️ 2026-12-01 — 전용 회의실(_meet) 보유 시 🏛️ 회의실 구경 · 비서·고문 고용 시 각각 구경 (#34916·#34921·#35022) */
