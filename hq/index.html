@@ -1401,7 +1401,7 @@ Promise.all([
 <script src="js/hq_room_paper.js?v=20261206-walletlabel1" defer></script>
 <script src="js/hq_staff_shop.js?v=20261206-staff-paper"></script>
 <script src="js/hq_device_wallet.js?v=20261206-gshop1"></script>
-<script src="js/hq_quest_ui.js?v=20261206-gquiz1"></script>
+<script src="js/hq_quest_ui.js?v=20261206-blindquest1"></script>
 <script src="js/hq_device_shop.js?v=20261206-gshop1"></script>
 <script src="js/hq_gameroom_motors.js?v=20261206-gshop1"></script>
 <script src="js/hq_items_hall.js?v=20261206-gshop1"></script>
@@ -1549,7 +1549,22 @@ Promise.all([
       <em id="qstSub">일일 퀘스트 3종 · 차트 퀴즈 · 연속 출석 · 장 예측</em>
       <button class="hq-x" type="button" data-room-close="1" aria-label="닫기">✕</button>
     </div>
-    <div class="hq-body" id="qstBody"></div>
+    <div data-ckq-paper-review class="adm-card" hidden style="margin:0 12px 8px">
+  <b>블라인드 모의투자 복기 · +20 G</b>
+  <p role="status" class="adm-note"></p>
+  <form hidden>
+    <label style="display:grid;gap:5px">다음 매매에 남길 교훈 한 줄
+    <textarea rows="2" maxlength="280" required placeholder="예: 첫 진입이 빨랐고, 다음엔 돌파 후 확인하겠다." style="width:100%;font:inherit"></textarea></label>
+    <button type="submit" class="adm-b1 gold">복기 보상 받기</button>
+  </form>
+</div>
+
+<div data-ckq-paper-profit class="adm-card" hidden style="margin:0 12px 8px">
+  <b>블라인드 모의투자 일일 보너스 · 서로 다른 3종목</b>
+  <p role="status" class="adm-note"></p>
+  <button type="button" class="adm-b1 gold" hidden>보너스 받기 · 20 G</button>
+</div>
+<div class="hq-body" id="qstBody"></div>
   </div>
 </div>
 
@@ -1961,5 +1976,6 @@ const MAX=10000;
 </script>
 <script src="js/hq_dinner.js?v=20261205daily1"></script>
 <script src="js/hq_auction_admin.js?v=20261206-featured1"></script>
+<script src="js/hq_device_trade_review.js?v=20261206-blindquest1"></script>
 </body>
 </html>

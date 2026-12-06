@@ -543,7 +543,8 @@ function qstHints(tri) {
 /* ── 📖 게임 설명서 ⑦단계 — 보상 숫자를 QV 에서 그대로 뽑아 쓴다 ───────── */
 function qstManualHTML() {
   var a = qstAttendRewards();
-  return '<b>🧩 실전 차트 퀴즈</b> — 실제 미국주식 일봉(종목·날짜를 가린 블라인드 차트)을 보고 '
+  return '<p><a class="qst-btn gold" style="display:inline-flex;align-items:center;min-height:44px;text-decoration:none" href="blind-paper.html">블라인드 모의투자 바로가기</a></p>'
+    + '<b>🧩 실전 차트 퀴즈</b> — 실제 미국주식 일봉(종목·날짜를 가린 블라인드 차트)을 보고 '
     + '“다음 10거래일 방향”을 ① 상승 돌파 · ② 하락 이탈 · ③ 박스권 횡보 중에 고릅니다. '
     + '정답 <b>+' + qstQuizAmount(qstDeviceAttendance()?60:QV.quizWin[0]) + ' · +' + QV.quizWin[1] + ' XP</b>, 오답도 <b>+' + qstQuizAmount(qstDeviceAttendance()?15:QV.quizLose[0]) + ' · +' + QV.quizLose[1] + ' XP</b> (1일 1회).'
     + '<br><b>✅ 일일 미션 3종</b> — 🔍 차트·종목 1회 점검(+' + hqUSD(QV.task.check[0]) + ') · 🏢 회의실 참여 1회(+' + hqUSD(QV.task.meet[0]) + ') · 🧩 오늘의 차트 퀴즈(+' + hqUSD(QV.task.quiz[0]) + '). '
