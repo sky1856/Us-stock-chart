@@ -86,10 +86,7 @@
     /* 사무실 자산 = 매각가(구매가 70%) — 팔면 이 값이 그대로 현금이 되므로 총순자산이 보존된다 */
     var v = 0;
     try {
-      OFFICES.forEach(function (o) {
-        if (o.k === 'default' || o.k === 'garage') return;
-        if (officeOwned(o.k)) v += sell70(o.price);
-      });
+      OFFICES.forEach(function (o) { v += officeSellValue(o.k); });
     } catch (e) {}
     return Math.round(v * 100) / 100;
   }
@@ -97,7 +94,7 @@
     var v = 0;
     try {
       if (typeof MEET_ROOMS !== 'undefined' && MEET_ROOMS) {
-        MEET_ROOMS.forEach(function (r) { if (meetRoomOwned(r.k)) v += sell70(r.price); });
+        MEET_ROOMS.forEach(function (r) { v += meetRoomSellValue(r.k); });
       }
     } catch (e) {}
     return Math.round(v * 100) / 100;
@@ -107,7 +104,7 @@
     var owned = [], v = 0;
     try {
       if (typeof MEET_ROOMS !== 'undefined' && MEET_ROOMS) {
-        MEET_ROOMS.forEach(function (r) { if (meetRoomOwned(r.k)) { owned.push(r.k); v += sell70(r.price); } });
+        MEET_ROOMS.forEach(function (r) { if (meetRoomOwned(r.k)) { owned.push(r.k); v += meetRoomSellValue(r.k); } });
       }
     } catch (e) {}
     var cur = null;
