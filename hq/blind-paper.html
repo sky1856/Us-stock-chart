@@ -69,8 +69,7 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
 @media(max-width:420px){.blind-story-image{aspect-ratio:1.82}.blind-story-info{padding:10px 12px 12px}.blind-story-info h1{font-size:1.48rem}.blind-desk{padding:9px}.desk-module{padding:9px}}
 @media(max-width:669px){.blind-desk[data-order-locked=true] .desk-ticket{order:-1}}
 </style>
-<script src="js/hq_blind_admin_wallet.js?v=20261206-adminwallet1" defer></script>
-<script src="js/hq_blind_paper_status.js?v=20261207-stableorder1" defer></script>
+<script src="js/hq_blind_paper_status.js?v=20261207-walletonly1" defer></script>
 </head><body><main>
 <nav aria-label="가상사옥 이동"><a class="btn hq-back" href="./"><span aria-hidden="true">‹</span> 가상사옥 돌아가기</a></nav>
 <header class="blind-story">
@@ -85,14 +84,6 @@ nav{margin:0 0 13px}.hq-back{gap:.5rem;padding:0 .9rem;border-radius:30px;backgr
     <ul class="blind-tags" aria-label="모의투자 방식"><li>종목 A–J</li><li>게임머니 G</li><li>다음 시가 주문</li></ul>
   </div>
 </header>
-<section class="card" id="blind-admin-wallet" hidden aria-labelledby="admin-test-wallet">
- <h2 id="admin-test-wallet">관리자 테스트 지갑</h2>
- <p class="muted">이 지갑은 블라인드 모의투자 전용입니다. 달러, 일반 게스트 지갑, 경매와 연결되지 않습니다.</p>
- <form><label>일회용 연결 코드 <input type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" required></label>
- <button type="submit" class="btn">테스트 지갑 연결</button></form>
- <p data-blind-admin-note role="status" aria-live="polite"></p>
- <button type="button" class="btn" data-blind-admin-gold hidden>테스트 골드 +1,000,000 G</button>
-</section>
 <section class="card" id="blind-round-panel" aria-labelledby="round-status"><h2 id="round-status">회차 상태</h2><p id="blind-status" role="status" aria-live="polite">회차를 확인하고 있습니다.</p>
 <div class="actions"><button class="btn" id="blind-refresh" type="button">상태 다시 확인</button></div></section>
 <section class="card blind-desk" id="blind-trading" data-order-only="true" data-order-locked="true" aria-label="블라인드 매매">

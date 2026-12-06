@@ -144,7 +144,7 @@
   get('blind-ma').replaceChildren(...[5,20,60,120,240].map((day,i)=>{var n=node('span',day+'일선');n.style.color=ma[i];return n;}));
   get('blind-wallet').replaceChildren(...(own&&Number.isSafeInteger(own.game_cents)
     ?[walletStat('게임머니',g(own.game_cents)),walletStat(roundQuota()?'이 회차 남은 매수 한도':'오늘 남은 매수 한도',g(own.remaining_cents))]
-    :[walletStat(h()?'지갑을 확인하는 중입니다.':adminView?'관리자 테스트 지갑을 연결해 주세요.':'게임 캐릭터를 등록하면 G로 주문할 수 있어요.')]));
+    :[walletStat(h()?'지갑을 확인하는 중입니다.':adminView?'관리자창에서 지갑을 연결해 주세요.':'게임 캐릭터를 등록하면 G로 주문할 수 있어요.')]));
   renderRealized();
   get('blind-buy-mode').setAttribute('aria-pressed',String(side==='buy'));
   get('blind-sell-mode').setAttribute('aria-pressed',String(side==='sell'));

@@ -5,7 +5,7 @@
   if (!buttons.length) return;
   function targetUrl() {
     var path = new URL('blind-paper.html', window.location.href);
-    path.searchParams.set('v','20261207-stableorder1');
+    path.searchParams.set('v','20261207-walletonly1');
     try {
       var admin = typeof adminMode === 'function' && adminMode();
       var key = localStorage.getItem('ckq.game.blind-admin.device.v1') || '';
