@@ -53,6 +53,9 @@ html[data-theme=light] #ckq-invest-board .ib-filters select{background:#e7f4ff}
 #ckq-invest-board li{display:grid;grid-template-columns:1fr minmax(0,1fr) minmax(0,1fr);column-gap:10px;row-gap:4px;border-top:1px solid #365570;padding:9px 0}
 #ckq-invest-board li>*{min-width:0;overflow-wrap:anywhere}
 #ckq-invest-board li small{grid-column:1/-1}
+#ckq-invest-board .ib-legs{grid-column:1/-1;display:grid;gap:4px;padding:6px 8px;border-left:2px solid #5784a4;background:rgba(36,88,120,.13);border-radius:4px}
+#ckq-invest-board .ib-legs small{display:block}
+#ckq-invest-board .ib-legs b{margin-right:6px}
 html[data-theme=light] #ckq-invest-board{background:#f8fbff;color:#18314b}
 html[data-theme=light] #ckq-invest-board button{background:#e7f4ff}
 @media(max-width:760px){
@@ -254,6 +257,29 @@ html[data-theme=light] .pilot-dates input{background:#e7f4ff}
     const net=row.realized_pnl;
     const numeric=row.side!=='sell'?NaN:typeof net==='number'?net:
       (typeof net==='string' && /^-?\d+(?:\.\d+)?$/.test(net.trim())?Number(net):NaN);
+    const units=Number(row.units);
+    if(Number.isFinite(units)&&units>0){
+      const byCurrency=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:row.currency==='USD'?0:8});
+      const qty=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:8});
+      const legs=node('div','');legs.className='ib-legs';
+      const leg=(tag,day,price,amount)=>{
+        const line=node('small','');
+        line.append(node('b',tag),document.createTextNode(
+          (day?day+' · ':'')+'단가 '+byCurrency.format(price)+' '+row.currency+
+          ' · 수량 '+qty.format(amount)+' · 체결금액 '+byCurrency.format(price*amount)+' '+row.currency));
+        return line;
+      };
+      const entryPrice=Number(row.entry_price),entryUnits=Number(row.entry_units);
+      if(row.side==='sell'){
+        if(typeof row.entry_market_date==='string' && /^\d{4}-\d{2}-\d{2}$/.test(row.entry_market_date) &&
+           row.entry_market_date<row.market_date && Number.isFinite(entryPrice) && entryPrice>0 && entryUnits===units){
+          legs.append(leg('매수',row.entry_market_date,entryPrice,entryUnits));
+        }else{
+          legs.append(node('small','연결된 매수 기록이 확인되지 않아요.'));
+        }
+      }
+      legs.append(leg(row.side==='buy'?'매수':'매도','',Number(row.price),units));li.append(legs);
+    }
     if(row.side==='sell'){
       li.append(node('small',Number.isFinite(numeric)?
         '실현 순손익(비용 차감 후) '+new Intl.NumberFormat('ko-KR',{maximumFractionDigits:row.currency==='USD'?0:8,signDisplay:'exceptZero'}).format(numeric)+' '+row.currency:
