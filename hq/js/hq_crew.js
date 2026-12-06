@@ -445,6 +445,14 @@
     for (var i = 0; i < CREW.length; i++) if (CREW[i].k === k) return CREW[i];
     return null;
   }
+  /* ══ 🔬 전략 체결 팀원(단기 4 · 전설 2) — 하드 가드 ══════════════════════════
+     2026-12-06 CKQ-08·09·10 본편 연결. 이 6인은 **실제 일봉 신호→다음 시가 체결 원장**으로만
+     손익이 잡히고, 기존 personDay() 의 `운용액 × beta × QQQ 등락` 식으로는 **절대** 지급하지 않는다.
+       · paper: true 카드는 채용·일급·정산 경로를 모두 막는다(crewBuy·crewSettle·crewPayToday·personDayNet).
+       · 지급식(주기·영속 원장)은 닷 검수 뒤 별도 승인으로 연다 — hq/js/hq_crew_strategy_paper.js
+         `dailyPnl()` 은 항상 payable:false, `registerFallback()` 은 qqq_fallback_forbidden 예외. */
+  function crewPaperOf(k) { var c = crewInfo(k); return (c && c.paper) ? c : null; }
+  function crewPayoutBlocked(k) { return !!crewPaperOf(k); }   /* true = QQQ 대체 지급 금지 */
   /* 고레벨 라인업(hl_*)은 원 직종(base)의 사진·성향·기법을 그대로 쓴다 */
   function crewBaseKey(k) {
     var c = crewInfo(k);
@@ -691,9 +699,11 @@
   function personDay(p) {
     var c = p ? crewInfo(p.role) : null;
     if (!c) return 0;
+    if (c.paper) return 0;          /* 🔬 전략 체결 팀원 — QQQ 공통 등락 대체 지급 금지 */
     return personAlloc(p) * c.beta * marketChg() * personBookMul(p) * (1 + furnProfit() / 100);
   }
   function personDayNet(p) {
+    if (p && crewPayoutBlocked(p.role)) return 0;   /* 🔬 가드 — 시장 등락을 읽지 않는다 */
     var v = personDay(p), buf = equipBuff(p);
     v = v * (1 + hqNum(buf.profit) / 100);                       /* 🎒 보조템 · 💞 팀 케미 수익 가산 */
     v = v * (1 + aiLvBonus(p));      /* ⭐ 9차 — 레벨 보너스는 손익 양쪽에 똑같이(대칭)
@@ -835,7 +845,7 @@
      인사·보상(성과금·격려·면담·직급·교본 장착)은 🏢 내 사무실(paintOfficeTeam)에만 둔다. */
   function paintCrew() {
     var n = crewCount(), bal = shopBalance(), owner = canManageCrew();
-    var html = CREW.filter(function (c) { return !c.grade; }).map(function (c) {
+    var html = CREW.filter(function (c) { return !c.grade && !c.paper; }).map(function (c) {
       var have = crewHave(c.k);
       var room = crewRoom();                       /* 사무실 정원에서만 제한 (종류별 상한 없음) */
       var q1 = Math.min(1, room), q10 = Math.min(10, room), free = adminMode();
@@ -870,12 +880,26 @@
     }
     Array.prototype.forEach.call(document.querySelectorAll('[data-crew-cap]'), function (el) { el.textContent = crewCapText(); });
     html += '<div class="crew-sum">👥 내 팀원 ' + n + '명 · 정원 ' + (crewCap() === Infinity ? '∞' : crewCap() + '명')
-      + ' · 1명당 ' + hqUSD(Math.min.apply(null, CREW.map(function (c) { return c.price; })))
-      + '~' + hqUSD(Math.max.apply(null, CREW.filter(function (c) { return !c.grade; }).map(function (c) { return c.price; })))
+      + ' · 1명당 ' + hqUSD(Math.min.apply(null, CREW.filter(function (c) { return !c.paper; }).map(function (c) { return c.price; })))
+      + '~' + hqUSD(Math.max.apply(null, CREW.filter(function (c) { return !c.grade && !c.paper; }).map(function (c) { return c.price; })))
       + ' · 전문가 15종 + 고레벨 9종</div>';
+    /* 🔬 전략 체결 팀원 6인 — 닷 검증 룰을 본편에 연결했지만 채용·지급은 검수 뒤에 열린다.
+       카드는 보여 주고 채용 버튼을 만들지 않는다(누를 수 있는 곳이 없어야 한다). */
+    var paper = CREW.filter(function (c) { return !!c.paper; }).map(function (c) {
+      return '<div class="crew-c locked"><span class="crew-em" title="' + c.nm + '">'
+        + (crewFaceOf(c.k) ? '<img class="crew-ph" alt="' + c.nm + ' 초상화 확대" title="눌러서 크게 보기" data-crew-zoom="' + c.k + '" src="' + crewFaceOf(c.k) + '">' : c.em) + '</span>'
+        + '<span class="crew-nm">' + c.nm + ' <b class="crew-lv">NEW</b><em>' + crewCapDesc(c) + '</em>'
+        + '<i class="crew-skill">🎯 ' + c.skill + '</i>'
+        + '<i class="crew-price">고용가 ' + hqUSD(c.price) + ' · 검수 대기</i></span>'
+        + '<span class="crew-have">—</span><span class="crew-lockf">🔬 검수 대기</span></div>';
+    }).join('');
+    if (paper) {
+      html += '<div class="crew-hl-h"><b>🔬 전략 체결 팀원 6인</b>'
+        + '<em>닷 검증 룰 · 일봉 종가 판단 → 다음 시가 체결 · 채용·지급은 체결 원장 검수 뒤</em></div>' + paper;
+    }
     Array.prototype.forEach.call(document.querySelectorAll('[data-crew-list]'), function (el) { el.innerHTML = html; });
     /* ⭐ 고레벨 즉시전력 9종 — 기본 15종과 같은 카드 모양, 등급(Lv.3·5·7)이 박혀 있다 */
-    var hl = CREW.filter(function (c) { return !!c.grade; }).map(function (c) {
+    var hl = CREW.filter(function (c) { return !!c.grade && !c.paper; }).map(function (c) {
       var have = crewHave(c.k), room = crewRoom(), free = adminMode();
       var q1 = Math.min(1, room), q10 = Math.min(10, room);
       var b1 = q1 > 0 && (free || c.price * q1 <= bal + 1e-9);
@@ -1390,6 +1414,10 @@
   function crewBuy(k, qty, conf) {
     var c = crewInfo(k);
     if (!c) return;
+    if (c.paper) {                  /* 🔬 채용 잠금 — 실제 체결→지급 경로 검수 전 */
+      hqToast('🔬 ' + c.nm + ' — 전략 체결 원장 검수 중입니다 · 채용·지급은 검수 후 열립니다', 'warn');
+      return;
+    }
     if (!hqCan('crew')) { hqToast('👥 AI 팀원은 회사 설립 후 채용할 수 있습니다', 'warn'); return; }
     if (!conf) {
       var avail = crewRoom();
@@ -1442,7 +1470,10 @@
   /* 오늘 실제로 나갈 일급 합계 — 정산과 같은 식(방어·손실일 감면 반영) */
   function crewPayToday() {
     var def = crewDefense(), sum = 0;
-    crewPeople().forEach(function (p) { sum += personSal(p) * crewPayMul(personDayNet(p), def); });
+    crewPeople().forEach(function (p) {
+      if (crewPayoutBlocked(p.role)) return;    /* 🔬 전략 체결 팀원 — 일급 계산에서 제외 */
+      sum += personSal(p) * crewPayMul(personDayNet(p), def);
+    });
     return Math.round(sum * 100) / 100;
   }
   /* 매일 1회 — 팀원들이 벌어온 수입을 총수익금에 더한다 */
@@ -1454,6 +1485,9 @@
     var def = crewDefense();
     var gross = 0, pay = 0, base = 0, parts = [];
     crewPeople().forEach(function (p) {
+      /* 🔬 전략 체결 팀원 6인 — 실제 체결 원장 지급 경로가 열리기 전까지 정산·일급·경험치에서 하드 제외.
+         (QQQ 공통 등락으로 대신 지급하지 않는다 — 닷 검수·영속 원장 확정 후 별도 승인) */
+      if (crewPayoutBlocked(p.role)) return;
       var v = personDayNet(p);
       var sal = personSal(p), mul = crewPayMul(v, def), pp = Math.round(sal * mul * 100) / 100;
       gross += v; pay += pp; base += sal;
@@ -1584,7 +1618,14 @@
     pm:       ['gf-crown', 'cm-risk', 'gm-crown', 'cf-quant'],
     intern1:  ['cf-fresh', 'cm-fresh', 'gf-navy', 'gm-navy'],
     intern2:  ['cm-fresh', 'cf-fresh', 'gm-navy', 'gf-navy'],
-    intern3:  ['gf-navy', 'gm-navy', 'cf-fresh', 'cm-data']
+    intern3:  ['gf-navy', 'gm-navy', 'cf-fresh', 'cm-data'],
+    /* 🔬 전략 체결 팀원 6인 — 초상화 세트(상점 '검수 대기' 카드·이력서 미리보기용) */
+    sh_rebound:   ['cm-risk', 'gf-black', 'cf-swing', 'gm-navy'],
+    sh_breakout:  ['gm-glasses', 'cf-quant', 'cm-data', 'gf-navy'],
+    sh_engulfing: ['cf-swing', 'gm-black', 'gf-gold', 'cm-fresh'],
+    sh_pullback:  ['cf-quant', 'gm-beige', 'cm-risk', 'gf-beige'],
+    lg_turtle:    ['gm-silver', 'cf-wave', 'gf-silver', 'cm-macro'],
+    lg_vcp:       ['gf-silver', 'cm-data', 'cf-fresh', 'gm-tux']
   };
   CREW = [
     { k: 'analyst', em: '📊', nm: '추세 애널리스트', price: 1100, alloc: 40000, beta: 1.0, pay: 32,
@@ -1680,6 +1721,12 @@
       cap: 'Lv.7 마스터 영입 · 운용 $6,400 · 일급 $40', skill: 'QQQ 100/200일선 · 패닉 비중 · MDD 방어 · 헷지 · 부서장급 리스크',
       say: '리스크 마스터입니다 — 부서장으로 회사의 마지막 방어선을 맡겠습니다.' }
   ];
+  /* 🔬 전략 체결 팀원 6인(단기 4 · 전설 2) — 식별자·전략 잠금·규칙 버전의 **단일 정의**는
+     hq/js/hq_crew_strategy_paper.js 의 CREWS 이고, 여기서는 그 카드를 그대로 받아 붙인다.
+     (paper:true 카드는 crewPayoutBlocked() 로 채용·일급·정산에서 빠진다 — QQQ 대체 지급 금지) */
+  try {
+    if (window.CKQ_CREW_PAPER) window.CKQ_CREW_PAPER.roster().forEach(function (c) { CREW.push(c); });
+  } catch (e) { try { console.error('paperRoster@boot', e && (e.stack || e)); } catch (_) {} }
   MARKET_MAX_AGE = 3;
 try {
     if (/[?&]qa3=1/.test(location.search)) {
@@ -1761,7 +1808,9 @@ try {
   CREW_TEND = {
     analyst: 'bal', value: 'safe', candle: 'hot', scout: 'hot', elliott: 'hot', ichimoku: 'bal',
     momentum: 'hot', vcp: 'hot', guard: 'safe', macro: 'bal', factor: 'bal', pm: 'bal',
-    intern1: 'safe', intern2: 'bal', intern3: 'safe'
+    intern1: 'safe', intern2: 'bal', intern3: 'safe',
+    sh_rebound: 'hot', sh_breakout: 'hot', sh_engulfing: 'hot', sh_pullback: 'bal',
+    lg_turtle: 'bal', lg_vcp: 'hot'
   };
   TEND_LABEL = { safe: '🛡️ 안정·방어형', bal: '⚖️ 균형·추세형', hot: '🔥 공격·모멘텀형' };
 document.addEventListener('click', function (e) {

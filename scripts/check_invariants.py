@@ -866,6 +866,32 @@ def main():
           and 'if (typeof hqNameLong === \'function\' && hqNameLong(v))' in hqs,
           '입장 배너 · ✏️ 이름 변경 · 게스트 라운지 · 게스트 초대 · 보조 캐릭터(#slotNameIn) — 초과 입력은 자르지 않고 안내 후 차단')
 
+    # ---------- 🔬 전략 체결 팀원 6인 (단기 4 · 전설 2) 본편 연결 ----------
+    #   CKQ-08·09·10: 닷 검증 룰을 본편에 연결하되 QQQ 공통 등락 대체 지급은 절대 금지.
+    paper_engine = read(os.path.join(ROOT, 'hq', 'js', 'hq_crew_strategy_paper.js')) \
+        if os.path.exists(os.path.join(ROOT, 'hq', 'js', 'hq_crew_strategy_paper.js')) else ''
+    paper_panel = read(os.path.join(ROOT, 'hq', 'js', 'hq_crew_paper_replay.mjs')) \
+        if os.path.exists(os.path.join(ROOT, 'hq', 'js', 'hq_crew_paper_replay.mjs')) else ''
+    check('🔬 전략 체결 팀원 6인 = 룰 단일 소스(hq_crew_short_paper.mjs · hq_crew_chart_legend.mjs) 연결',
+          'js/hq_crew_strategy_paper.js' in html_hq and 'hq_crew_short_paper.mjs' in html_hq
+          and 'hq_crew_chart_legend.mjs' in html_hq
+          and os.path.exists(os.path.join(ROOT, 'hq', 'js', 'hq_crew_short_paper.mjs'))
+          and os.path.exists(os.path.join(ROOT, 'hq', 'js', 'hq_crew_chart_legend.mjs'))
+          and "from './hq_crew_short_paper.mjs'" in paper_panel,
+          '닷 검증 모듈을 복사하지 않고 import 로 주입(12개월 모의 패널도 같은 소스) — 버전·사유가 다르면 install 거부')
+    check('🔬 전략 체결 팀원 = QQQ 공통 등락 대체 지급 하드 가드',
+          'function crewPayoutBlocked(k)' in hqs and 'if (c.paper) return 0;' in hqs
+          and 'crewPayoutBlocked(p.role)) return 0' in hqs
+          and 'if (crewPayoutBlocked(p.role)) return;' in hqs
+          and "payable: false, pnl: 0" in paper_engine and 'qqq_fallback_forbidden' in paper_engine
+          and 'marketChg' not in paper_engine and 'CKQ_WALL' not in paper_engine,
+          '정산·일급·채용·personDayNet 전 경로에서 paper 카드 제외 · 지급 함수는 항상 payable:false')
+    check('🔬 전략 체결 팀원 = 실행 멱등·기간 키 + 단일 원장 · 상점은 검수 대기만',
+          'period:' in paper_engine and 'idempotency_conflict' in paper_engine
+          and 'ckq.crew.paper.ledger.v1' in paper_engine
+          and '!c.grade && !c.paper' in hqs and '검수 대기' in hqs,
+          '같은 실행 재시도는 원장 불변(localStorage 단일 장부) · 채용 버튼 없는 카드로만 노출')
+
     if not quiet:
         for n, d in PASS:
             print('  ok   %s' % n)
