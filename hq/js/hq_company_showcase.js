@@ -731,8 +731,19 @@
     var stageW = scene.clientWidth || sr.width, stageH = scene.clientHeight || sr.height;
     var sx = stageW / sr.width, sy = stageH / sr.height;
     var proposedLabel = rect(labelLeft,labelTop,labelWidth,labelHeight);
-    // The recessed stage is deliberately unlabelled; the detail view keeps the readable name.
-    var label = !pos.plaqueY && hasLabelRoom && labelHeight >= minLabelHeight - .01 && !overlaps(proposedLabel) ? proposedLabel : null;
+    // Size the brass plate to the cabinet, not to the caption. Long titles
+    // stay available in the button label and detail view without swelling the plate.
+    if (pos.plaqueY) {
+      labelWidth = shownWidth * .55;
+      labelHeight = clamp(shownWidth * .124, 5, 14);
+      labelFont = clamp(labelHeight * .51, 3, 7);
+      labelLeft = standX - labelWidth / 2;
+      labelTop = ir.top + (dy + pos.plaqueY * photoH) * ky - labelHeight / 2;
+      proposedLabel = rect(labelLeft, labelTop, labelWidth, labelHeight);
+      hasLabelRoom = !!choice && labelWidth >= 16 && area(intersect(proposedLabel, visible)) >= area(proposedLabel) - .05;
+      minLabelHeight = labelHeight;
+    }
+    var label = hasLabelRoom && labelHeight >= minLabelHeight - .01 && !overlaps(proposedLabel) ? proposedLabel : null;
     if (el.parentNode !== scene) scene.appendChild(el);
     var a = auth();
     var mm = choice && meta(choice.sku,choice.title);
@@ -776,6 +787,7 @@
       plate.style.left = (label.left - target.left) * sx + 'px';
       plate.style.top = (label.top - target.top) * sy + 'px';
       plate.style.width = labelWidth * sx + 'px';
+      plate.style.height = pos.plaqueY ? labelHeight * sy + 'px' : '';
       plate.style.maxHeight = labelHeight * sy + 'px';
       plate.style.fontSize = labelFont+'px';
       plate.classList.toggle('is-single',labelHeight < Math.ceil(labelFont * 2.16 + 2));

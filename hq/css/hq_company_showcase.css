@@ -183,11 +183,16 @@
   .co-stage-case.is-wide-case .co-stage-ic .co-antique-art.co-stage-placing{transform:var(--case-art-view,none);will-change:auto}
 }
 
-/* Brushed brass nameplate lives on the stone below the cabinet, not over the glass. */
+/* Bevel and short contact shadow seat the brass on the marble below the glass. */
 .co-stage-case.is-recessed-case .co-stage-plate{
-  border-color:#ad874c;color:#ffefd2;
-  background:linear-gradient(108deg,#3f2a17,#6b4a2a 52%,#3f2915);
-  box-shadow:inset 0 1px #fbd79557,0 1px 2px #160d08b8
+  border:1px solid #69451fcc;border-radius:1px;
+  padding:0 1px;color:#33200f;line-height:1;
+  background:linear-gradient(110deg,#ce9e562b,#ffe8ac40 39%,transparent 70%),
+    repeating-linear-gradient(0deg,#ffecb414 0 1px,transparent 1px 2px),
+    linear-gradient(180deg,#d6b075,#ac8049 48%,#825828);
+  box-shadow:inset 0 1px #ffdd9e92,0 1px 1px #241508b0;
+  text-shadow:0 .3px #ffe6b060;
+  align-content:center;transform:skewY(1deg)
 }
 /* The same scene coordinates must drive the background and overlay. On desktop
    convert only the approved room to a straight photo plane, with the room's
