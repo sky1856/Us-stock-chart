@@ -411,7 +411,7 @@
     frame.title = '초대 사옥 기념엽서 · 3D 진열장';
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.referrerPolicy = 'no-referrer';
-    frame.src = new URL('salon-showcase-3d.html?v=1#embed', d.baseURI).href;
+    frame.src = new URL('salon-showcase-3d.html?v=2#embed', d.baseURI).href;
     host.replaceChildren(frame);
     host.hidden = false;
     button.textContent = '3D 보기 접기';

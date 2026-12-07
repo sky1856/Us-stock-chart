@@ -34,9 +34,9 @@ html:has(#embed:target),body:has(#embed:target){height:100%;overflow:hidden;back
     paper:[.55,.36,.21],black:[.12,.07,.047],name:[.17,.086,.032]
   };
   // Model contact locations are shared by the meshes and the shelf shader.
-  const cardSeat={halfWidth:.596, bottomY:-.497, frontZ:.050, thickness:.015};
-  const upperStand={z:-.052, width:1.23, depth:.21, topY:-.496};
-  const lowerStand={z:-.085, width:1.38, depth:.35};
+  const cardSeat={halfWidth:.790, bottomY:-.497, frontZ:.050, thickness:.015, topY:.333, topZ:-.109};
+  const upperStand={z:-.052, width:1.63, depth:.21, topY:-.496};
+  const lowerStand={z:-.085, width:1.78, depth:.35};
   const glslNumber=n=>n.toFixed(5);
   let state={available:false, frames:0, angle:0, pitch:.08, panes:0};
   Object.defineProperty(window,'showcaseGraphics',{get:()=>({...state})});
@@ -146,7 +146,7 @@ html:has(#embed:target),body:has(#embed:target){height:100%;overflow:hidden;back
           float zc=${glslNumber(cardSeat.frontZ-cardSeat.thickness*.47)};
           float contact=(1.-smoothstep(${glslNumber(cardSeat.halfWidth-.015)},${glslNumber(cardSeat.halfWidth+.022)},xi))*
                         (1.-smoothstep(.006,.025,abs(P.z-zc)));
-          float falloff=(1.-smoothstep(.545,.684,abs(P.x-.018)))*
+          float falloff=(1.-smoothstep(${glslNumber(cardSeat.halfWidth-.051)},${glslNumber(cardSeat.halfWidth+.088)},abs(P.x-.018)))*
                         (1.-smoothstep(.014,.118,abs(P.z-(zc-.047))));
           confidence=min(.80,contact*.57+falloff*.31);
         }else{
@@ -246,21 +246,24 @@ html:has(#embed:target),body:has(#embed:target){height:100%;overflow:hidden;back
     box([0,-.553,lowerStand.z],[lowerStand.width,.046,lowerStand.depth],'black',1);
     box([0,upperStand.topY-.021,upperStand.z],[upperStand.width,.042,upperStand.depth],'black',7);
     const m=[];
-    const {halfWidth,bottomY,frontZ,thickness}=cardSeat;
-    const p=[[-halfWidth,bottomY,frontZ],[halfWidth,bottomY,frontZ],[halfWidth,.13,-.07],[-halfWidth,.13,-.07]];
+    const {halfWidth,bottomY,frontZ,thickness,topY,topZ}=cardSeat;
+    const p=[[-halfWidth,bottomY,frontZ],[halfWidth,bottomY,frontZ],[halfWidth,topY,topZ],[-halfWidth,topY,topZ]];
     const pBack=p.map(v=>[v[0],v[1],v[2]-thickness]);
     quad(m,pBack[1],pBack[0],pBack[3],pBack[2],[0,-.188,-.982]);
     quad(m,pBack[0],p[0],p[3],pBack[3],[-1,0,0]);
     quad(m,p[1],pBack[1],pBack[2],p[2],[1,0,0]);
     quad(m,p[3],p[2],pBack[2],pBack[3],[0,.982,-.188]);
     add(m,'paper',1);textured(...p,[0,.188,.982],paperTex);
-    box([0,-.890,.336],[1.15,.154,.047],'name',1);
-    box([0,-.890,.362],[1.12,.124,.019],'brass',2);
-    const label=document.createElement('canvas');label.width=640;label.height=92;
+    // Enlarge the plate below the opening, leaving the physical gap above it clear.
+    const plaque={x:.779,y:-.938,h:.164,z:.373};
+    box([0,plaque.y,.336],[1.62,.205,.047],'name',1);
+    box([0,plaque.y,.362],[1.59,.180,.019],'brass',2);
+    const label=document.createElement('canvas');label.width=800;label.height=136;
     const lk=label.getContext('2d');
-    const grd=lk.createLinearGradient(0,0,640,92);grd.addColorStop(0,'#9f7846');grd.addColorStop(.52,'#e4b874');grd.addColorStop(1,'#ac8150');
-    lk.fillStyle=grd;lk.fillRect(0,0,640,92);lk.fillStyle='#342318';lk.font='bold 49px system-ui';lk.textAlign='center';lk.textBaseline='middle';lk.fillText('초대 사옥 기념엽서',320,48);
-    textured([-.552,-.947,.373],[.552,-.947,.373],[.552,-.833,.373],[-.552,-.833,.373],[0,0,1],texture(label),6);
+    const grd=lk.createLinearGradient(0,0,800,136);grd.addColorStop(0,'#9f7846');grd.addColorStop(.52,'#e4b874');grd.addColorStop(1,'#ac8150');
+    lk.fillStyle=grd;lk.fillRect(0,0,800,136);lk.fillStyle='#281a10';lk.font='bold 81px system-ui';lk.textAlign='center';lk.textBaseline='middle';lk.fillText('초대 사옥 기념엽서',400,70,744);
+    const py=plaque.y-plaque.h/2, pt=plaque.y+plaque.h/2;
+    textured([-plaque.x,py,plaque.z],[plaque.x,py,plaque.z],[plaque.x,pt,plaque.z],[-plaque.x,pt,plaque.z],[0,0,1],texture(label),6);
     frameGeometryCreated=true;
   }
   function draw(){
