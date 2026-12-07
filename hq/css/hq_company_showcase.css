@@ -62,13 +62,55 @@
 .co-stage-case:hover .co-stage-ic,.co-stage-case:focus-visible .co-stage-ic{color:#fff6df;border-color:#fff0c7;text-shadow:0 0 16px #ffe2a3cc,0 2px 4px #000c}
 .co-stage-case:focus-visible{outline:2px solid #fff1be;outline-offset:2px;border-radius:8px}
 
-/* Match the five existing room photos to their actual cabinet positions without stretching.
-   Desktop keeps the original framing. A mobile-only crop preserves each cabinet's full width. */
-@media(max-width:760px){
-  #scene .roomshot[src*="office-garage"], #msBg[src*="office-garage"]{object-position:25% 50%;}
-  #scene .roomshot[src*="office-wall"], #msBg[src*="office-wall"]{object-position:30% 50%;}
-  #scene .roomshot[src*="office-sky"], #msBg[src*="office-sky"],
-  #scene .roomshot[src*="office-cyber"], #msBg[src*="office-cyber"],
-  #scene .roomshot[src*="office-salon"], #msBg[src*="office-salon"]{object-position:100% 50%;}
+/* Match the wide visit portrait: the whole original room photo, no center crop. */
+.ckq-office-nav{display:contents}
+@media(max-width:900px) and (orientation:portrait){
+  body.office-alt.mode3d:not(.meet-alt):not(.screen-open):not(.kb-open) .room.is3d > .stagewrap{
+    flex:0 0 auto!important;width:100%;height:auto!important;min-height:0!important;
+    max-height:none!important;aspect-ratio:1672 / 941;margin:0!important;
+  }
+  body.office-alt.mode3d:not(.meet-alt) #scene #stage3d{transform:none;transform-style:flat}
+  body.office-alt.mode3d:not(.meet-alt) #scene #plane{inset:0;width:100%;height:100%!important;transform:none}
+  body.office-alt.mode3d:not(.meet-alt) #scene .roomshot{
+    object-fit:contain;object-position:50% 50%;-webkit-mask-image:none;mask-image:none;
+    filter:saturate(1.03) contrast(1.02) brightness(.98)
+  }
+  body.office-alt.mode3d:not(.meet-alt) #scene::after{
+    background:linear-gradient(0deg,#03081060 0%,transparent 22%,transparent 78%,#03081036 100%)
+  }
+  body.office-alt.mode3d:not(.meet-alt) #scene .plane-vig{display:none}
+  body.office-alt.mode3d:not(.meet-alt) #scene :is(#officeOwner,#hqOfficeSecretary){height:75%;bottom:8%}
+  body.office-alt.mode3d:not(.meet-alt) #scene #wallLiveM{left:8px;top:43px;right:auto!important;width:45px}
+  body.office-alt.mode3d:not(.meet-alt) #scene .ckq-office-nav{
+    position:absolute;z-index:10;top:7px;left:7px;right:7px;
+    display:flex;gap:4px;align-items:center;justify-content:space-between;pointer-events:none
+  }
+  body.office-alt.mode3d:not(.meet-alt) #scene .ckq-office-nav :is(.hq-return,.furn-toggle){
+    position:static;inset:auto;min-height:30px;padding:4px 7px;white-space:nowrap;
+    font-size:clamp(8px,2.45vw,11px);pointer-events:auto;border-radius:8px;
+    background:linear-gradient(155deg,#241d14ed,#100d0aeb)
+  }
+  body.office-alt.mode3d:not(.meet-alt):not(.kb-open) .room.is3d > #hqPrivateThread{
+    flex:1 1 0;max-height:none
+  }
 }
-.co-stage-case:not(.is-empty) .co-stage-ic{border-color:transparent;background:none;box-shadow:none;text-shadow:0 0 7px #ffe1a666,0 2px 4px #000;}
+/* The merchandise reads as an object and a small museum caption, not a floating app badge. */
+.co-stage-case:not(.is-empty) .co-stage-ic{
+  width:var(--case-icon,23px);height:var(--case-icon,23px);font-size:var(--case-icon,23px);
+  box-sizing:border-box;border:0;background:none;box-shadow:none;
+  text-shadow:0 0 5px #fed78a75,0 1px 3px #000;
+}
+.co-stage-case .co-stage-plate{
+  max-height:none;padding:0 2px;border:1px solid #b98b458e;border-radius:3px;
+  background:linear-gradient(170deg,#392716fa 0%,#1b130ff5 58%,#100e0df5 100%);
+  color:#ffe8bd;box-shadow:inset 0 1px #f4cf882d,0 1px 2px #000a;
+  font-size:8px;font-weight:700;letter-spacing:-.035em;line-height:1.08;
+  overflow:hidden;overflow-wrap:anywhere;text-wrap:balance
+}
+
+.co-stage-case .co-stage-plate{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2
+}
+.co-stage-case .co-stage-plate.is-single{
+  display:block;white-space:nowrap;text-overflow:ellipsis
+}

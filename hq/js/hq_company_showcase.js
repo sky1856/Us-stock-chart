@@ -492,7 +492,8 @@
     var standY = ir.top + (dy + pos.standY * photoH) * ky;
     if (shown.right - shown.left < (cabinet.right - cabinet.left) * .75 ||
         standX < shown.left || standX > shown.right || standY < shown.top || standY > shown.bottom) { hide(); return; }
-    var cx = standX, cy = standY - (choice ? 18 : 12);
+    var iconSize = clamp(Math.round((cabinet.right - cabinet.left) * .42),16,30);
+    var cx = standX, cy = standY - (choice ? iconSize / 2 : 12);
     var size = clamp(Math.round(cabinet.right - cabinet.left),46,54);
     if (visible.right - visible.left < size || visible.bottom - visible.top < size) { hide(); return; }
     var blocked = blockingRects(scene);
@@ -510,18 +511,27 @@
     if (!target) { hide(); return; }
     var stageW = scene.clientWidth || sr.width, stageH = scene.clientHeight || sr.height;
     var sx = stageW / sr.width, sy = stageH / sr.height;
-    var labelWidth = Math.min(choice ? 102 : 82,visible.right - visible.left);
-    var labelLeft = clamp((target.left + target.right - labelWidth) / 2,visible.left,visible.right - labelWidth);
-    var labelUnder = rect(labelLeft,target.bottom + 2,labelWidth,28);
-    var labelOver = rect(labelLeft,target.top - 30,labelWidth,28);
-    var label = labelUnder.bottom <= visible.bottom && !overlaps(labelUnder) ? labelUnder
-      : labelOver.top >= visible.top && !overlaps(labelOver) ? labelOver : null;
+    /* An engraved caption sits inside the visible glass, never outside the frame. */
+    var inset = Math.max(2, (shown.right - shown.left) * .10);
+    var innerLeft = shown.left + inset, innerRight = shown.right - inset;
+    var labelWidth = Math.max(0, Math.min(choice ? 88 : 72,innerRight - innerLeft));
+    var labelLeft = clamp(standX - labelWidth / 2,innerLeft,innerRight - labelWidth);
+    var labelFont = clamp(labelWidth / 6, 7, 9);
+    var minLabelHeight = Math.ceil(labelFont * 1.08 + 2);
+    var labelTop = standY;
+    var labelHeight = Math.min(minLabelHeight * 2,shown.bottom - 1 - labelTop);
+    if (labelHeight < minLabelHeight) {
+      labelHeight = Math.min(minLabelHeight,cy - iconSize / 2 - shown.top - 2);
+      labelTop = cy - iconSize / 2 - labelHeight - 1;
+    }
+    var proposedLabel = rect(labelLeft,labelTop,labelWidth,labelHeight);
+    var label = labelWidth >= 17 && labelHeight >= minLabelHeight && !overlaps(proposedLabel) ? proposedLabel : null;
     if (el.parentNode !== scene) scene.appendChild(el);
     var a = auth();
     var mm = choice && meta(choice.sku,choice.title);
     var labelText = mm ? mm.title : (a ? '골동품 전시' : '진열장');
     var layout = [target.left - sr.left,target.top - sr.top,size,sx,sy,cx,cy,label && label.left,
-      label && label.top,labelWidth,!!mm,labelText,mm && mm.icon].join('|');
+      label && label.top,labelWidth,labelHeight,labelFont,iconSize,!!mm,labelText,mm && mm.icon].join('|');
     if (layout === lastLayout && !el.hidden) return;
     lastLayout = layout;
     el.hidden = false;
@@ -531,6 +541,7 @@
     el.style.height = size * sy + 'px';
     el.style.setProperty('--case-pin-x', clamp((cx-target.left)*sx,7,(size-7)*sx)+'px');
     el.style.setProperty('--case-pin-y', clamp((cy-target.top)*sy,7,(size-7)*sy)+'px');
+    el.style.setProperty('--case-icon', iconSize+'px');
     var ic = el.querySelector('.co-stage-ic');
     var plate = el.querySelector('.co-stage-plate');
     el.classList.toggle('is-empty', !mm);
@@ -541,6 +552,9 @@
       plate.style.left = (label.left - target.left) * sx + 'px';
       plate.style.top = (label.top - target.top) * sy + 'px';
       plate.style.width = labelWidth * sx + 'px';
+      plate.style.maxHeight = labelHeight * sy + 'px';
+      plate.style.fontSize = labelFont+'px';
+      plate.classList.toggle('is-single',labelHeight < Math.ceil(labelFont * 2.16 + 2));
     }
     el.setAttribute('aria-label', mm ? '진열장 · ' + mm.title + ' 전시 중 — 눌러서 바꾸거나 빼기'
       : '빈 유리 진열장 — 눌러서 골동품 전시');

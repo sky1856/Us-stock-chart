@@ -25,7 +25,7 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
 <link rel="stylesheet" href="css/hq_private_surfaces.css?v=ckq03a">
 <link rel="stylesheet" href="css/hq_team_xp.css?v=ckq03a">
 <link rel="stylesheet" href="css/hq_private_viewport.css?v=ckq03a">
-<link rel="stylesheet" href="css/hq_company_showcase.css?v=20261207case4">
+<link rel="stylesheet" href="css/hq_company_showcase.css?v=20261207case5">
 <link rel="stylesheet" href="css/hq_crew_results.css?v=20261207-results1">
 <link rel="stylesheet" href="css/hq_bank_navigation.css?v=20261207-bankdirect1">
 <link rel="stylesheet" href="css/hq_wallet_visibility.css?v=20261207-refresh1">
@@ -435,10 +435,12 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
           </span>
         </div>
         <div class="stage-hint">마우스를 움직이면 시점이 따라옵니다 · 자리 말풍선을 누르면 2D에서 그 발언만 봅니다</div>
+        <div class="ckq-office-nav">
         <button class="hq-return" id="hqReturn" type="button" aria-label="본사 대회의실로 돌아가기"><span aria-hidden="true">🏛️</span><b>본사 대회의실로 돌아가기</b></button>
         <!-- 🏢 내 회사 화면 안의 내 회의실 입장 버튼 (2026-12-01 #34219) — 회사(사무실) 화면에서만 보인다 -->
         <button class="hq-return hq-meet" id="hqMeetBtn" type="button" aria-label="내 회의실 입장" data-hqview="meet"><span aria-hidden="true">🏛️</span><b>내 회의실</b></button>
         <button class="furn-toggle" id="furnToggle" type="button" aria-pressed="true" aria-label="가구 배치 켜기/끄기"><span aria-hidden="true">🛋️</span><b data-furn-tgl>가구 배치 ON</b></button>
+        </div>
         <div class="furn-layer" id="furnLayer" aria-hidden="true"></div>
         <div class="stage-foot">
           <!-- 2026-12-02 회장님 지시 — 오른쪽 캐피션이 디자이너 소매·태블릿 위에 얹혔다.
@@ -2012,6 +2014,6 @@ const MAX=10000;
 <script src="js/hq_blind_reset.js?v=20261207-controls1" defer></script>
 <script src="js/hq_bank_admin_savings.js?v=20261207-admin-savings1" defer></script>
 <script src="js/hq_blind_auto.js?v=20261207-six1" defer></script>
-<script src="js/hq_company_showcase.js?v=20261207case4" defer></script>
+<script src="js/hq_company_showcase.js?v=20261207case5" defer></script>
 </body>
 </html>
