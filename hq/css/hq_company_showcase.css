@@ -175,12 +175,12 @@
 
 /* Visual exhibit motion only. The stage button, glass and plaque never move. */
 .co-stage-case.is-wide-case .co-stage-ic .co-antique-art.co-stage-placing{
-  transform:translate(var(--case-place-x,0px),var(--case-place-y,0px)) scale(var(--case-place-depth,1));
+  transform:translate(var(--case-place-x,0px),var(--case-place-y,0px)) scale(var(--case-place-depth,1)) var(--case-art-view,scale(1));
   transform-origin:center;
   will-change:transform
 }
 @media(prefers-reduced-motion:reduce){
-  .co-stage-case.is-wide-case .co-stage-ic .co-antique-art.co-stage-placing{transform:none;will-change:auto}
+  .co-stage-case.is-wide-case .co-stage-ic .co-antique-art.co-stage-placing{transform:var(--case-art-view,none);will-change:auto}
 }
 
 /* Brushed brass nameplate lives on the stone below the cabinet, not over the glass. */
@@ -220,4 +220,12 @@
     28%{opacity:1}
     to{opacity:.8}
   }
+}
+/* Photograph is seen just left of the recessed glass. Calibrate the resting
+   artifact orientation to the frame in this one scene, not the viewport. */
+.co-stage-case.is-recessed-case{
+  --case-art-view:perspective(420px) rotateY(-8deg) rotateX(4deg) rotateZ(-1.3deg) scale(.94)
+}
+.co-stage-case.is-recessed-case .co-stage-ic .co-antique-art:not(.co-stage-placing){
+  transform:var(--case-art-view)
 }

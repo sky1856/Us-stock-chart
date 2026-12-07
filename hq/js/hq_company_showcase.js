@@ -69,7 +69,7 @@
     wall:   { x0:.362, x1:.508, y0:.433, y1:.595, standX:.435, standY:.536, glassY:.541, wide:true },
     sky:    { x0:.824, x1:.929, y0:.480, y1:.591, standX:.878, standY:.555, glassY:.560, wide:true },
     cyber:  { x0:.803, x1:.966, y0:.679, y1:.812, standX:.882, standY:.768, glassY:.772, wide:true },
-    salon:  { x0:.862, x1:.961, y0:.553, y1:.800, standX:.912, standY:.656, glassY:.660, plaqueY:.697, wide:true, physics:true }
+    salon:  { x0:.862, x1:.961, y0:.463, y1:.750, standX:.912, standY:.568, glassY:.570, plaqueY:.609, wide:true, physics:true }
   };
 
   var items = null;        /* 마지막으로 확인한 보유 목록 */
@@ -633,13 +633,14 @@
       var glassBottom = shown.bottom - clearance;
       var displayFloor = pos.glassY ? Math.min(glassBottom, ir.top + (dy + pos.glassY * photoH) * ky) : glassBottom;
       cx = (shown.left + shown.right) / 2;
-      labelWidth = Math.min(122, shownWidth - 2 * clearance);
+      var interiorWidth = shownWidth - 2 * clearance;
+      labelWidth = Math.min(122, pos.plaqueY ? Math.max(interiorWidth, photoW * kx * .135) : interiorWidth);
       labelLeft = cx - labelWidth / 2;
       var caption = choice ? itemName(choice) : '골동품 전시';
-      labelFont = clamp(labelWidth / 8, 7, 12);
+      labelFont = clamp(labelWidth / 8, pos.plaqueY ? 7.5 : 7, 12);
       var measure = canvasMeasure(caption, labelFont);
       if (measure > labelWidth - 5) {
-        labelFont = Math.max(6.5, labelFont * (labelWidth - 5) / measure);
+        labelFont = Math.max(pos.plaqueY ? 7.5 : 6.5, labelFont * (labelWidth - 5) / measure);
       }
       minLabelHeight = labelHeight = Math.ceil(labelFont * 1.08 + 2);
       if (canvasMeasure(caption, labelFont) > labelWidth - 5 &&
@@ -655,7 +656,7 @@
       hasLabelRoom = true;
       if (photoItem) {
         var bounds = ART_BOUNDS[tileIndex];
-        var scale = Math.min(labelWidth / bounds[2], pictureHeight / bounds[3], 1.4);
+        var scale = Math.min(interiorWidth / bounds[2], pictureHeight / bounds[3], 1.4);
         tightArt = [bounds[0],bounds[1],scale];
         iconSize = bounds[2] * scale;
         iconHeight = bounds[3] * scale;
