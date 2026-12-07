@@ -116,6 +116,9 @@ button:is(.on,[aria-pressed="true"],[aria-selected="true"]):not(.adm-toggle):not
   font-size:9.5px; font-weight:800; color:#FFE7B6; background:linear-gradient(90deg, rgba(246,205,122,.18), rgba(246,205,122,.05));
   border:1px solid rgba(246,205,122,.4); border-radius:999px; padding:4px 10px; white-space:nowrap}
 .gr-wallet b{font-size:13px; color:#FFF3D6}
+.gr-dealer-name{display:flex; align-items:center; gap:6px; flex-wrap:wrap}
+.gr-dealer-name [data-dealer-profile-title]{margin-top:0; color:#ffe7b6}
+.gr-dealer-name [hidden]{display:none!important}
 .gr-assets{display:grid; grid-template-columns:1fr 1fr; gap:5px}
 .gr-a{display:flex; justify-content:space-between; align-items:baseline; gap:6px; padding:6px 8px; border-radius:10px;
   background:rgba(255,255,255,.04); border:1px solid rgba(146,190,255,.14)}
@@ -542,6 +545,9 @@ button:is(.on,[aria-pressed="true"],[aria-selected="true"]):not(.adm-toggle):not
   border:1px solid rgba(246,205,122,.26)}
 .lb-h{display:flex; align-items:center; gap:6px; font-size:9.5px; font-weight:800; color:#FFE7B6; margin-bottom:6px}
 .lb-h em{font-style:normal; font-size:8.5px; font-weight:600; color:#8FA6C0; margin-left:auto}
+.lb-h .lb-review-go{display:inline-flex; align-items:center; flex:none; margin-left:auto; min-height:28px; padding:0 8px;
+  border:1px solid #7a6747; border-radius:8px; background:#25283b; color:#ffe7b6; font-size:11px; text-decoration:none}
+.lb-h .lb-review-go:focus-visible{outline:2px solid #ffd680; outline-offset:2px}
 .lb-list{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:2px; max-height:132px; overflow-y:auto}
 .lb-list li{display:flex; align-items:center; gap:6px; font-size:9.5px; color:#C6D8EC; padding:2px 0; border-bottom:1px solid rgba(255,255,255,.04)}
 .lb-list li:last-child{border-bottom:0}
