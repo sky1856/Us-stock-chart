@@ -229,3 +229,11 @@
 .co-stage-case.is-recessed-case .co-stage-ic .co-antique-art:not(.co-stage-placing){
   transform:var(--case-art-view)
 }
+
+/* Open the optional WebGL detail on demand without moving the wall display or item controls. */
+#showcaseModal .case-3d[hidden],#showcaseModal .case-3d-host[hidden]{display:none!important}
+#showcaseModal .case-3d{display:grid;gap:8px}
+#showcaseModal .case-3d-toggle{justify-self:start;min-height:44px}
+#showcaseModal .case-3d-toggle:focus-visible{outline:2px solid #fff1be;outline-offset:2px}
+#showcaseModal .case-3d-host{overflow:hidden;border-radius:8px;background:#17130f}
+#showcaseModal .case-3d-host iframe{display:block;width:100%;height:clamp(248px,72vw,333px);border:0}

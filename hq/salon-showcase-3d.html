@@ -1,0 +1,329 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>전시관 3D 자세히 보기</title><style>
+*{box-sizing:border-box}html{background:#101016;color:#fff0d4;color-scheme:dark;font:15px system-ui,-apple-system,sans-serif}body{margin:0;background:radial-gradient(ellipse at 50% 0,#2a2421,#101016 67%)}
+main{max-width:980px;margin:auto;padding:clamp(18px,4vw,35px)}header{margin-bottom:15px}.eyebrow{font-size:11px;font-weight:800;letter-spacing:.11em;color:#e4ba7a}
+h1{font-size:clamp(24px,4vw,40px);letter-spacing:-.05em;margin:4px 0;line-height:1.2}p{margin:5px 0;color:#cec0af;line-height:1.4}
+.shell{background:#17130f;border:1px solid #80684979;border-radius:14px;overflow:hidden;box-shadow:0 20px 80px #0008}
+canvas,figure{width:100%;display:block;aspect-ratio:1.77;margin:0}canvas{touch-action:pan-y;cursor:grab}canvas:active{cursor:grabbing}[hidden]{display:none!important}
+figure{background:#1b1410;overflow:hidden;position:relative}figure img{display:block;width:100%;height:100%;object-fit:cover}figcaption{position:absolute;inset:auto 0 0;padding:9px 12px;background:#100b0980}
+.bar{display:grid;grid-template-columns:auto minmax(90px,1fr) auto;align-items:center;gap:10px;padding:8px 12px;background:#211b16;border-top:1px solid #66533c55;color:#f7deaf}
+.bar label{font-weight:750;font-size:12px}.bar input{width:100%;min-height:44px;accent-color:#e4b777;cursor:ew-resize;margin:0}.bar button{min-height:44px;background:#312419;color:#ffdfab;border:1px solid #9d7e50;border-radius:8px;font:inherit;font-size:13px;font-weight:700;padding:4px 9px}.bar button:focus-visible{outline:2px solid #f9d8a4;outline-offset:2px}
+#status{margin-top:9px;font-size:12px}
+@media(max-width:520px){canvas,figure{aspect-ratio:1.28}}
+
+#embed{position:absolute;left:0;top:0}
+html:has(#embed:target),body:has(#embed:target){height:100%;overflow:hidden;background:#17130f}
+#embed:target+main{height:100%;max-width:none;padding:0}
+#embed:target+main>header,#embed:target+main>#status{position:absolute;width:1px;height:1px;top:0;left:0;margin:0;padding:0;overflow:hidden;clip-path:inset(50%)}
+#embed:target+main .shell{height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto;box-shadow:none}
+#embed:target+main :is(canvas,figure){height:100%;min-height:0;aspect-ratio:auto}
+</style></head><body><span id="embed" aria-hidden="true"></span><main>
+<header><div class="eyebrow">ChoKo QUANT · 그래픽 엔진 시연</div><h1>전시관 3D 자세히 보기</h1><p>유리관을 좌우로 돌려 프레임의 깊이와 각도에 따라 달라지는 유리 반사를 확인해 보세요.</p></header>
+<section class="shell"><canvas id="display" role="img" aria-label="마우스나 터치로 돌려 볼 수 있는 3차원 월넛 유리관"></canvas>
+<figure id="fallback" hidden><img src="data:image/webp;base64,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" alt="살롱 벽면 유리관"><figcaption>고정 참고 이미지</figcaption></figure>
+<div class="bar"><label for="angle">보기 각도</label><input id="angle" type="range" min="-27" max="27" value="0" step="1"><button type="button" id="center">정면 보기</button></div></section>
+<p id="status" role="status">직접 드래그하거나 슬라이더로 각도를 바꿀 수 있어요.</p>
+<div hidden id="texture" data-image="data:image/webp;base64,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"></div>
+</main><script>(() => {
+  'use strict';
+  const canvas=document.querySelector('#display'),fallback=document.querySelector('#fallback'),slider=document.querySelector('#angle');
+  const status=document.querySelector('#status'), gl=canvas.getContext('webgl',{alpha:false,antialias:true,preserveDrawingBuffer:true});
+  const colors={
+    wood:[.27,.135,.066],dark:[.14,.070,.038],shelf:[.19,.097,.050],
+    brass:[.60,.41,.21],glass:[.53,.67,.75],stone:[.32,.249,.190],
+    paper:[.55,.36,.21],black:[.12,.07,.047],name:[.17,.086,.032]
+  };
+  // Model contact locations are shared by the meshes and the shelf shader.
+  const cardSeat={halfWidth:.596, bottomY:-.497, frontZ:.050, thickness:.015};
+  const upperStand={z:-.052, width:1.23, depth:.21, topY:-.496};
+  const lowerStand={z:-.085, width:1.38, depth:.35};
+  const glslNumber=n=>n.toFixed(5);
+  let state={available:false, frames:0, angle:0, pitch:.08, panes:0};
+  Object.defineProperty(window,'showcaseGraphics',{get:()=>({...state})});
+  function staticFallback(message){
+    canvas.hidden=true;fallback.hidden=false;slider.disabled=true;
+    document.querySelector('#center').disabled=true;
+    status.textContent=message;state.available=false;
+  }
+  if(!gl){staticFallback('이 기기는 3D 렌더링을 지원하지 않아 고정 이미지를 표시합니다.');return}
+  function compile(kind, source){
+    const shader=gl.createShader(kind);gl.shaderSource(shader,source);gl.compileShader(shader);
+    if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
+    return shader;
+  }
+  const vertex=`
+    attribute vec3 aPos,aNorm;
+    attribute vec2 aUV;
+    uniform mat4 uMatrix;
+    varying vec3 P,N;
+    varying vec2 uv;
+    void main(){P=aPos;N=aNorm;uv=aUV;gl_Position=uMatrix*vec4(aPos,1.0);}
+  `;
+  const fragment=`
+    precision mediump float;
+    varying vec3 P,N;
+    varying vec2 uv;
+    uniform vec3 uEye,uTint;
+    uniform int uMaterial;
+    uniform sampler2D uPaper;
+    vec3 tone(vec3 c){return pow(max(c,0.0),vec3(.80));}
+    float scatter(vec2 p){return fract(sin(dot(p,vec2(123.1,297.8)))*14568.7);}
+    float variable(vec2 p){
+      vec2 w=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+      return mix(mix(scatter(w),scatter(w+vec2(1,0)),f.x),mix(scatter(w+vec2(0,1)),scatter(w+vec2(1,1)),f.x),f.y);
+    }
+    void main(){
+      vec3 n=normalize(N), v=normalize(uEye-P);
+      vec3 nearLight=vec3(-.25,.93,.43)-P;
+      vec3 l=normalize(nearLight), key=normalize(vec3(-.48,.82,.51));
+      float s=length(nearLight), spot=max(dot(n,l),0.)/(1.+s*s*1.8);
+      vec3 leftLamp=vec3(-.73,.68,.085)-P,rightLamp=vec3(.73,.68,.085)-P;
+      float warm=0.;
+      if(abs(P.x)<1.51&&P.y<.7&&P.y>-.66&&P.z<.19){
+        vec3 nl=normalize(leftLamp),nr=normalize(rightLamp);
+        warm=max(dot(n,nl),0.)*smoothstep(.53,.83,nl.y)/(1.+dot(leftLamp,leftLamp)*5.8);
+        warm+=max(dot(n,nr),0.)*smoothstep(.53,.83,nr.y)/(1.+dot(rightLamp,rightLamp)*5.8);
+      }
+      float direct=max(dot(n,key),0.);
+      if(uMaterial==5){
+        n=faceforward(n,-v,n);
+        float ndv=clamp(dot(n,v),0.,1.);
+        float grazing=1.-ndv, g2=grazing*grazing;
+        float fresnel=.042+.958*g2*g2*grazing;
+        // Reflected rays sample a fixed room, so the cool windows and warm ceiling
+        // highlights slide across the panes with the camera instead of the texture.
+        vec3 ray=reflect(-v,n);
+        vec3 w=normalize(vec3(-.36,.11,.94));
+        vec3 t=normalize(vec3(w.z,0.,-w.x));
+        vec3 b=cross(w,t);
+        vec2 windowUV=vec2(dot(ray,t),dot(ray,b));
+        float windowBand=(1.-smoothstep(.15,.36,abs(windowUV.x)))*
+                         (1.-smoothstep(.24,.46,abs(windowUV.y)))*smoothstep(.32,.88,dot(ray,w));
+        float mullion=smoothstep(.018,.042,abs(windowUV.x+.09))*
+                      smoothstep(.014,.033,abs(windowUV.x-.118));
+        float windowLight=windowBand*(.24+.76*mullion);
+        float rail=(1.-smoothstep(.027,.13,abs(ray.y+ray.x*.12-.27)))*
+                   (1.-smoothstep(.19,.58,abs(ray.x-.13)))*smoothstep(.2,.83,ray.z);
+        float edgeDistance=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
+        float edge=1.-smoothstep(.002,.034,edgeDistance);
+        vec3 col=mix(uTint,vec3(.70,.83,.96),.56*windowLight);
+        col=mix(col,vec3(1.,.75,.47),.68*rail);
+        float opacity=.009+fresnel*.34+(.015+.055*ndv)*windowLight+
+                      .074*rail+edge*(.021+.026*grazing);
+        gl_FragColor=vec4(col,min(.37,opacity));return;
+      }
+      vec3 c=uTint;
+      if(uMaterial==1||uMaterial==8){
+        float y=P.y, x=P.x,z=P.z;
+        float bends=variable(vec2(x*2.1+z*3.1,y*5.6));
+        float grain=.94+.035*sin(100.*y+5.*bends)+.023*sin(229.*y+2.*bends)+.06*bends;
+        float recess=abs(P.x)<1.48&&P.y<.69&&P.y>-.62&&P.z<.18 ? .74+.26*smoothstep(0.,.30,min(1.48-abs(P.x),.69-P.y)) : 1.;
+        c*=grain*recess;
+      }else if(uMaterial==3){
+        float haze=variable(P.xy*4.5)+.35*variable(P.xy*14.);
+        float vein=sin(P.y*5.8+P.x*1.35+6.*variable(P.xy*1.5));
+        c*=.81+.145*haze+.055*smoothstep(.86,.99,vein);
+      }else if(uMaterial==4){
+        vec4 tex=texture2D(uPaper,uv);
+        if(tex.a<.2)discard;
+        c=tex.rgb;
+      }else if(uMaterial==6){
+        vec4 tex=texture2D(uPaper,uv);
+        if(tex.a<.6)discard;
+        c=mix(c,tex.rgb,.93);
+      }
+      float finish=uMaterial==2 ? 32. : uMaterial==4 ? 53. : 18.;
+      float spec=pow(max(dot(n,normalize(key+v)),0.),finish);
+      float lip=pow(1.-max(dot(n,v),0.),2.);
+      vec3 light=vec3(.37,.32,.25)+direct*vec3(.55,.49,.40)+spot*vec3(.50,.34,.18)+warm*vec3(.87,.52,.24);
+      vec3 specularColor=vec3(1.,.78,.51) * spec * (uMaterial==2?.40:uMaterial==4?.035:.069);
+      if(n.y>.9&&(uMaterial==7||uMaterial==8)){
+        // A tight on-surface contact plus a softer shadow away from the key light.
+        // Receiver materials restrict it to the stand/shelf; no floating shadow quad.
+        float confidence;
+        if(uMaterial==7){
+          float xi=abs(P.x);
+          float zc=${glslNumber(cardSeat.frontZ-cardSeat.thickness*.47)};
+          float contact=(1.-smoothstep(${glslNumber(cardSeat.halfWidth-.015)},${glslNumber(cardSeat.halfWidth+.022)},xi))*
+                        (1.-smoothstep(.006,.025,abs(P.z-zc)));
+          float falloff=(1.-smoothstep(.545,.684,abs(P.x-.018)))*
+                        (1.-smoothstep(.014,.118,abs(P.z-(zc-.047))));
+          confidence=min(.80,contact*.57+falloff*.31);
+        }else{
+          float dx=abs(P.x)-${glslNumber(lowerStand.width/2)};
+          float dz=abs(P.z-(${glslNumber(lowerStand.z)}))-${glslNumber(lowerStand.depth/2)};
+          float dist=length(max(vec2(dx,dz),0.));
+          confidence=.58*(1.-smoothstep(.001,.077,dist));
+        }
+        light*=1.-confidence;
+        specularColor*=1.-confidence*.85;
+      }
+      gl_FragColor=vec4(tone(c*light + specularColor + c*lip*.05),1.);
+    }
+  `;
+  const sub=(a,b)=>a.map((v,i)=>v-b[i]),dot=(a,b)=>a.reduce((x,v,i)=>x+v*b[i],0);
+  const norm=a=>{const k=Math.hypot(...a)||1;return a.map(v=>v/k)};
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  function view(eye,target){
+    const z=norm(sub(eye,target)), x=norm(cross([0,1,0],z)), y=cross(z,x);
+    return [x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1];
+  }
+  function perspective(fov,aspect,near,far){
+    const f=1/Math.tan(fov/2);return [f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,2*far*near/(near-far),0];
+  }
+  function mm(a,b){
+    const out=[];
+    for(let i=0;i<4;i++)for(let j=0;j<4;j++)out[i*4+j]=a[j]*b[i*4]+a[j+4]*b[i*4+1]+a[j+8]*b[i*4+2]+a[j+12]*b[i*4+3];
+    return out;
+  }
+  const solid=[],pane=[];
+  function quad(o,a,b,c,d,n){
+    const xy=[[0,0],[1,0],[1,1],[0,1]];
+    [0,1,2,0,2,3].forEach(i=>o.push(...[a,b,c,d][i],...n,...xy[i]));
+  }
+  function add(data,col,mat,texture,isGlass,mid){
+    const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+    (isGlass?pane:solid).push({buffer,count:data.length/8,col:colors[col],mat,texture,mid});
+  }
+  function box(center,size,col,mat){
+    const [x,y,z]=center,[a,b,c]=size.map(v=>v/2),m=[];
+    const f=(i,j,k)=>[x+i*a,y+j*b,z+k*c];
+    quad(m,f(-1,-1,1),f(1,-1,1),f(1,1,1),f(-1,1,1),[0,0,1]);
+    quad(m,f(1,-1,-1),f(-1,-1,-1),f(-1,1,-1),f(1,1,-1),[0,0,-1]);
+    quad(m,f(1,-1,1),f(1,-1,-1),f(1,1,-1),f(1,1,1),[1,0,0]);
+    quad(m,f(-1,-1,-1),f(-1,-1,1),f(-1,1,1),f(-1,1,-1),[-1,0,0]);
+    quad(m,f(-1,1,1),f(1,1,1),f(1,1,-1),f(-1,1,-1),[0,1,0]);
+    quad(m,f(-1,-1,-1),f(1,-1,-1),f(1,-1,1),f(-1,-1,1),[0,-1,0]);
+    add(m,col,mat);
+  }
+  function glass(a,b,c,d,n){
+    const m=[];quad(m,a,b,c,d,n);
+    add(m,'glass',5,null,true,a.map((v,i)=>(v+c[i])/2));
+  }
+  function textured(a,b,c,d,n,tex,mat=4){
+    const m=[];quad(m,a,b,c,d,n);add(m,'paper',mat,tex);
+  }
+  function texture(source){
+    const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+    if(source)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
+    else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([146,108,74,255]));
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    return t;
+  }
+  let program,loc,paperTex,frameGeometryCreated=false;
+  function geometry(){
+    /* Draw continuity past the camera bounds, then a true open aperture and returns. */
+    box([0,0,-.58],[28,18,.17],'stone',3);
+    /* Walnut recess runs back .51 m from the flush brass lip. */
+    box([0,-.05,-.34],[3.00,1.53,.10],'wood',1);
+    box([-1.53,-.05,-.09],[.17,1.53,.59],'dark',1);
+    box([1.53,-.05,-.09],[.17,1.53,.59],'dark',1);
+    box([0,.72,-.09],[3.12,.10,.59],'wood',1);
+    box([0,-.69,-.07],[3.10,.17,.61],'shelf',1);
+    box([0,-.59,-.06],[2.84,.045,.54],'wood',8);
+    box([-4.833,-.015,.06],[6.46,9,.50],'stone',3);box([4.833,-.015,.06],[6.46,9,.50],'stone',3);
+    box([0,3.278,.06],[3.206,5.06,.50],'stone',3);box([0,-3.321,.06],[3.206,5.06,.50],'stone',3);
+    for(const x of [-1.55,1.55]){
+      box([x,-.03,.232],[.060,1.60,.085],'brass',2);
+      box([x*.969,-.03,.231],[.025,1.52,.045],'black',0);
+    }
+    for(const y of [.745,-.77]){
+      box([0,y,.232],[3.16,.057,.085],'brass',2);
+      box([0,y*.95,.231],[3.02,.021,.053],'black',0);
+    }
+    /* Two depth returns, plus the flush glass panel. The joins are actual geometry. */
+    glass([-1.49,-.64,.192],[-1.49,-.64,-.22],[-1.49,.697,-.22],[-1.49,.697,.192],[-1,0,0]);
+    glass([1.49,-.64,-.22],[1.49,-.64,.192],[1.49,.697,.192],[1.49,.697,-.22],[1,0,0]);
+    glass([-1.485,-.64,.192],[1.485,-.64,.192],[1.485,.697,.192],[-1.485,.697,.192],[0,0,1]);
+    for(const x of [-.77,.77]){
+      box([x,.684,.004],[.125,.024,.088],'brass',2);
+    }
+    // Low velvet stand, wood-backed card and print texture.
+    box([0,-.553,lowerStand.z],[lowerStand.width,.046,lowerStand.depth],'black',1);
+    box([0,upperStand.topY-.021,upperStand.z],[upperStand.width,.042,upperStand.depth],'black',7);
+    const m=[];
+    const {halfWidth,bottomY,frontZ,thickness}=cardSeat;
+    const p=[[-halfWidth,bottomY,frontZ],[halfWidth,bottomY,frontZ],[halfWidth,.13,-.07],[-halfWidth,.13,-.07]];
+    const pBack=p.map(v=>[v[0],v[1],v[2]-thickness]);
+    quad(m,pBack[1],pBack[0],pBack[3],pBack[2],[0,-.188,-.982]);
+    quad(m,pBack[0],p[0],p[3],pBack[3],[-1,0,0]);
+    quad(m,p[1],pBack[1],pBack[2],p[2],[1,0,0]);
+    quad(m,p[3],p[2],pBack[2],pBack[3],[0,.982,-.188]);
+    add(m,'paper',1);textured(...p,[0,.188,.982],paperTex);
+    box([0,-.890,.336],[1.15,.154,.047],'name',1);
+    box([0,-.890,.362],[1.12,.124,.019],'brass',2);
+    const label=document.createElement('canvas');label.width=640;label.height=92;
+    const lk=label.getContext('2d');
+    const grd=lk.createLinearGradient(0,0,640,92);grd.addColorStop(0,'#9f7846');grd.addColorStop(.52,'#e4b874');grd.addColorStop(1,'#ac8150');
+    lk.fillStyle=grd;lk.fillRect(0,0,640,92);lk.fillStyle='#342318';lk.font='bold 49px system-ui';lk.textAlign='center';lk.textBaseline='middle';lk.fillText('초대 사옥 기념엽서',320,48);
+    textured([-.552,-.947,.373],[.552,-.947,.373],[.552,-.833,.373],[-.552,-.833,.373],[0,0,1],texture(label),6);
+    frameGeometryCreated=true;
+  }
+  function draw(){
+    if(!state.available||!frameGeometryCreated||canvas.hidden)return;
+    const r=canvas.getBoundingClientRect();if(r.width<1||r.height<1)return;
+    const ratio=Math.min(devicePixelRatio||1,1.8), width=Math.round(r.width*ratio), height=Math.round(r.height*ratio);
+    if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
+    // A slight left bias matches the salon viewpoint. The slider remains an
+    // offset from this centered framing, and its public state is unchanged.
+    const aspect=width/height, narrow=aspect<1.6;
+    const orbit=state.angle-.10472, distance=narrow?6.02:5.88;
+    const eye=[Math.sin(orbit)*distance,.18+state.pitch*4.8,Math.cos(orbit)*distance];
+    const v=view(eye,[0,-.112,.015]);
+    gl.viewport(0,0,width,height);
+    gl.clearColor(.079,.055,.043,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(program);gl.uniform3fv(loc.uEye,eye);
+    const fov=narrow?.52:.46;
+    gl.uniformMatrix4fv(loc.uMatrix,false,new Float32Array(mm(perspective(fov,aspect,.7,30),v)));
+    function drawMesh(o){
+      gl.bindBuffer(gl.ARRAY_BUFFER,o.buffer);
+      [[loc.aPos,3,0],[loc.aNorm,3,12],[loc.aUV,2,24]].forEach(([i,n,p])=>{
+        gl.vertexAttribPointer(i,n,gl.FLOAT,false,32,p);gl.enableVertexAttribArray(i);
+      });
+      gl.uniform3fv(loc.uTint,o.col);gl.uniform1i(loc.uMaterial,o.mat);
+      gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,o.texture||paperTex);
+      gl.drawArrays(gl.TRIANGLES,0,o.count);
+    }
+    gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.depthMask(true);
+    solid.forEach(drawMesh);
+    gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+    const zz=o=>-(v[2]*o.mid[0]+v[6]*o.mid[1]+v[10]*o.mid[2]+v[14]);
+    [...pane].sort((a,b)=>zz(b)-zz(a)).forEach(drawMesh);
+    gl.depthMask(true);gl.flush();state.frames++;
+  }
+  function init(){
+    try{
+      program=gl.createProgram();gl.attachShader(program,compile(gl.VERTEX_SHADER,vertex));gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);
+      if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+      loc={};['aPos','aNorm','aUV'].forEach(n=>loc[n]=gl.getAttribLocation(program,n));
+      ['uEye','uMatrix','uTint','uMaterial','uPaper'].forEach(n=>loc[n]=gl.getUniformLocation(program,n));
+      gl.useProgram(program);gl.uniform1i(loc.uPaper,0);
+      paperTex=texture();geometry();
+      state.available=true;state.panes=pane.length;
+      draw();
+    }catch(e){staticFallback('3D 장면을 열지 못해 고정 이미지를 표시합니다.');console.error(e)}
+  }
+  function setAngle(deg){
+    const clamped=Math.max(-27,Math.min(27,deg));state.angle=clamped*Math.PI/180;
+    slider.value=clamped;draw();
+  }
+  slider.addEventListener('input',()=>setAngle(+slider.value));
+  document.querySelector('#center').addEventListener('click',()=>{state.pitch=.08;setAngle(0)});
+  let drag=null;
+  canvas.addEventListener('pointerdown',e=>{if(!state.available||e.button!==0||drag)return;canvas.setPointerCapture(e.pointerId);drag={id:e.pointerId,x:e.clientX,angle:+slider.value}});
+  canvas.addEventListener('pointermove',e=>{if(drag?.id===e.pointerId)setAngle(drag.angle+(e.clientX-drag.x)*.21)});
+  for(const k of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(k,e=>{if(drag?.id===e.pointerId)drag=null});
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();staticFallback('그래픽 연결이 끊어져 고정 이미지를 표시합니다.')});
+  if(window.ResizeObserver)new ResizeObserver(draw).observe(canvas);
+  else window.addEventListener('resize',draw);
+  init();
+  const image=new Image();image.onload=()=>{
+    if(state.available){gl.bindTexture(gl.TEXTURE_2D,paperTex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);draw()}
+  };
+  image.src=document.querySelector('#texture').dataset.image;
+})();
+</script></body></html>

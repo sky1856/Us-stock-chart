@@ -381,6 +381,42 @@
 
   /* ── 선택 창 ───────────────────────────────────────────────────────── */
   function modal() { return d.getElementById('showcaseModal'); }
+  function canViewSalon3D() {
+    // The released model is the founder-office postcard, not a stand-in for other antiques.
+    return menuKey() === 'salon' && d.body.classList.contains('office-alt') &&
+      !d.body.classList.contains('meet-alt') && !!choice && choice.sku === 'old-postcard';
+  }
+  function closeSalon3D(m) {
+    var host = m.querySelector('[data-case-3d-host]');
+    var button = m.querySelector('[data-case-3d-toggle]');
+    if (!host || !button) return;
+    if (host.firstChild) host.replaceChildren();
+    host.hidden = true;
+    button.textContent = '3D로 자세히 보기';
+    button.setAttribute('aria-expanded', 'false');
+  }
+  function syncSalon3D(m) {
+    var panel = m.querySelector('[data-case-3d]');
+    if (!panel) return;
+    var shown = m.classList.contains('open') && canViewSalon3D();
+    if (panel.hidden !== !shown) panel.hidden = !shown;
+    if (!shown && !m.querySelector('[data-case-3d-host]').hidden) closeSalon3D(m);
+  }
+  function toggleSalon3D(m) {
+    if (!m.classList.contains('open') || !canViewSalon3D()) return;
+    var button = m.querySelector('[data-case-3d-toggle]');
+    var host = m.querySelector('[data-case-3d-host]');
+    if (!host.hidden) { closeSalon3D(m); return; }
+    var frame = d.createElement('iframe');
+    frame.title = '초대 사옥 기념엽서 · 3D 진열장';
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.referrerPolicy = 'no-referrer';
+    frame.src = new URL('salon-showcase-3d.html?v=1#embed', d.baseURI).href;
+    host.replaceChildren(frame);
+    host.hidden = false;
+    button.textContent = '3D 보기 접기';
+    button.setAttribute('aria-expanded', 'true');
+  }
   function ensureModal() {
     var m = modal();
     if (m) return m;
@@ -393,6 +429,8 @@
       + '<button class="hq-x" type="button" data-case-close aria-label="닫기">✕</button></div>'
       + '<div class="hq-body"><p class="case-note" data-case-note role="status"></p>'
       + '<div data-case-current></div>'
+      + '<div class="case-3d" data-case-3d hidden><button type="button" class="case-act case-3d-toggle" data-case-3d-toggle aria-expanded="false" aria-controls="salonCaseViewer">3D로 자세히 보기</button>'
+      + '<div class="case-3d-host" data-case-3d-host id="salonCaseViewer" hidden></div></div>'
       + '<h4 class="case-sub">보유 골동품 <span data-case-count></span></h4>'
       + '<ul class="case-list" data-case-list></ul>'
       + '<p class="case-foot">전시는 이 기기에 저장됩니다. 경매에 출품한 골동품은 진열할 수 없고, 진열 중인 골동품은 경매에 올릴 수 없습니다.</p>'
@@ -402,6 +440,8 @@
       if (e.target === m) closeSheet();
       var x = e.target.closest('[data-case-close]');
       if (x) { e.preventDefault(); closeSheet(); }
+      var view3D = e.target.closest('[data-case-3d-toggle]');
+      if (view3D) { e.preventDefault(); toggleSalon3D(m); return; }
       var rm = e.target.closest('[data-case-remove]');
       if (rm) { e.preventDefault(); remove(); }
       var pk = e.target.closest('[data-case-pick]');
@@ -426,6 +466,7 @@
   function closeSheet() {
     var m = modal();
     if (!m) return;
+    closeSalon3D(m);
     m.classList.remove('open');
     m.setAttribute('aria-hidden', 'true');
     if (placement) layoutStage();
@@ -438,6 +479,7 @@
     var listEl = m.querySelector('[data-case-list]');
     var cntEl = m.querySelector('[data-case-count]');
     var a = activeWallet();
+    syncSalon3D(m);
     if (noteEl) {
       var missing = isAdminCase() ? '관리자창에서 테스트 G 지갑을 먼저 연결해 주세요.' : '가상사옥에서 게스트 지갑을 먼저 연결해 주세요.';
       noteEl.textContent = a ? (loading ? '보유 골동품을 확인하는 중입니다…' : note || (a.wallet_scope === 'admin-test' ? '관리자 테스트 G 지갑의 보유품입니다.' : '')) : missing;
@@ -559,6 +601,8 @@
     return labelMeasure.measureText(label).width;
   }
   function layoutStage() {
+    var m = modal();
+    if (m && m.classList.contains('open')) syncSalon3D(m);
     var scene = stageScene();
     var el = ensureStage();
     if (!el) return;
