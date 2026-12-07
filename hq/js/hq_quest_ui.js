@@ -114,6 +114,19 @@ function qstPay(usd, xp) {
   if (after > before) hqToast('⭐ 레벨업 — 내 캐릭터 Lv.' + after + ' (보너스 +' + Math.round(myLvInfo().bonus * 100) + '%)', 'ok');
   return v;
 }
+/* 🔀 기기 지갑 게스트의 퀘스트 보상 정합 — 2026-12-08 (표준안: 창업 게이트 13,000 G + 지갑 이원화 유지)
+   · 기기 지갑이 연결된 신규 게스트는 출석·퀴즈·점검 보상이 서버 게임머니(game_cents)로만 들어가
+     회의실 지갑(SHOP.earn)이 비어 창업 53일이 걸리던 문제가 있었다.
+   · 서버가 applied:true(또는 출석 reward_cents>0)로 **확정한 보상만** 같은 G액을 회의실 지갑에도 넣는다.
+     단위는 1:1 그대로(센트/100) — 출석 20~140 · 퀴즈 60/15 · 퀴즈 미션 35 · 차트 점검 30 G.
+   · 지급 여부는 서버가 하루 1회로 판정하므로 이중 지급이 아니고, 로컬 초기화 뒤 재수령도 applied:false 로 막힌다.
+   · 역할은 그대로 나눈다: 게임머니 = 서버 검증 상점(의상·가구) / 회의실 지갑 = 창업·직급·순위 재원.
+     상점 가격·기존 게스트 잔액·배틀·예측은 건드리지 않는다. 직급 승진 기준(prize)도 불변. */
+function qstPayVerified(cents, xp) {
+  var g = Math.round(qstNum(cents)) / 100;
+  if (g > 0) return qstPay(g, xp);
+  return xp ? qstPay(0, xp) : 0;
+}
 
 /* ── 🔥 연속 출석 ─────────────────────────────────────────────────────── */
 function qstAttend() {
@@ -124,6 +137,7 @@ function qstAttend() {
     var b = document.querySelector('[data-qst-att]');
     if (b) b.disabled = true;
     return wallet.claimAttendance().then(function(a) {
+      qstPayVerified(a.reward_cents, 0);      /* 서버가 지급한 출석 보상을 회의실 지갑에도 같은 G로 */
       hqToast(a.reward_cents ? '연속 ' + a.streak + '일 출석 · ' + qstAttendAmount(a.reward_cents / 100) + ' 지급'
         : '오늘 출석은 이미 완료했습니다', a.reward_cents ? 'ok' : 'warn');
       return a.reward_cents / 100;
@@ -202,7 +216,7 @@ async function qstClaimQuizGold(){
     if(a.status==='quiz_required'){hqToast('먼저 오늘의 차트 퀴즈를 풀어 주세요.','warn');return 0;}
     if(!r.ok||a.status!=='mission_bonus'||a.character_id!==device.id||a.day!==qstAttendanceDay()||a.reward_cents!==3500||typeof a.applied!=='boolean'||!Number.isSafeInteger(a.game_cents)||a.game_cents<0)throw Error('mission');
     qstState().tasks.quiz=2;
-    qstPay(0,a.applied?40:0);
+    qstPayVerified(a.applied?a.reward_cents:0,a.applied?40:0);
     window.ckqDeviceWallet.showGameBalance(a.game_cents);
     hqToast(a.applied?'차트 퀴즈 미션 완료 · 35 G · +40 XP':'오늘의 차트 퀴즈 미션 보상은 이미 수령했습니다.','ok');
     return a.applied?35:0;
@@ -229,7 +243,7 @@ async function qstChartCheckGold(claim){
     if(!r.ok||a.status!=='chart_check'||a.character_id!==device.id||a.day!==qstAttendanceDay()||a.reward_cents!==3000||typeof a.applied!=='boolean'||typeof a.claimed!=='boolean'||!Number.isSafeInteger(a.game_cents)||a.game_cents<0||(claim&&!a.claimed))throw Error('chart');
     if(a.claimed){
       qstState().tasks.check=2;
-      qstPay(0,a.applied?30:0);
+      qstPayVerified(a.applied?a.reward_cents:0,a.applied?30:0);
       if(claim)window.ckqDeviceWallet.showGameBalance(a.game_cents);
       if(claim)hqToast(a.applied?'차트 점검 완료 · 30 G · +30 XP':'오늘의 차트 점검 보상은 이미 받았습니다.','ok');
     }else qstTask('check',1);
@@ -293,6 +307,8 @@ async function qstServerQuizRequest(device, choice) {
       localStorage.setItem(marker,a.day);
       try {qstPay(0,a.reward_cents===6000?60:20);} catch (_) {}
     }
+    /* 서버가 확정한 퀴즈 보상만 회의실 지갑에도 같은 G로 — applied 는 서버의 하루 1회 지급 판정 */
+    if(a.applied){ try {qstPayVerified(a.reward_cents,0);} catch (_) {} }
     // The preexisting optional quiz mission is separate from the quiz payout.
     if (q.tasks.quiz===0) qstTask('quiz',1);
     var balance=document.querySelector('[data-ckq-device-game-balance]');

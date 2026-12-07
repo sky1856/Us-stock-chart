@@ -306,24 +306,24 @@ document.querySelector = function () { return null; };
 document.querySelectorAll = function () { return [box]; };
 test('🚪 창업 = 총수익 또는 총순자산 + 자유현금 · 관리자도 기준 유지, 비용만 0', function () {
   SHOP.company = ''; SHOP.spent = 0; balance = 10000; adm = true;
-  pnl = 4999; net = 14999; free = 0;
+  pnl = 4999; net = 12999; free = 0;
   paintCompany(); require(box.innerHTML.indexOf('aria-disabled="true"') >= 0, '관리자 미충족 버튼 잠금');
   companyFound(); require(!SHOP.company && SHOP.spent === 0, '관리자 자격 우회 금지');
-  net = 15000;
+  net = 13000;
   paintCompany(); require(box.innerHTML.indexOf('aria-disabled="true"') < 0, '관리자 자격 충족');
   companyFound(); require(SHOP.company && SHOP.spent === 0, '관리자 창업비 면제');
-  SHOP.company = ''; adm = false; net = 14999; pnl = 5000; free = 1999;
+  SHOP.company = ''; adm = false; net = 12999; pnl = 5000; free = 1999;
   companyFound(); require(!SHOP.company && SHOP.spent === 0, '게스트 자유현금 검증');
   free = 2000;
   companyFound(); require(SHOP.company && SHOP.spent === 2000, '게스트 수익 자격 및 팀장 할인');
-  SHOP.company = ''; SHOP.spent = 0; pnl = 4999; net = 15000; free = 3000;
+  SHOP.company = ''; SHOP.spent = 0; pnl = 4999; net = 13000; free = 3000;
   companyFound(); require(SHOP.company && SHOP.spent === 3000, '게스트 총순자산 자격 및 정가');
 });
 
 /* 🔒 2026-12-06 회장님 승인 #43063 — 본사 공식 사명 중복 창업·사명 변경 차단 */
 var window = { prompt: function () { return ''; } };
 test('🔒 창업 = 본사 공식 사명(변형 포함) 차단 · 일반 사명 통과', function () {
-  chair = false; adm = false; pnl = 5000; net = 15000; free = 3000;
+  chair = false; adm = false; pnl = 5000; net = 13000; free = 3000;
   var bad = ['초코퀀트', '초코 퀀트', '초코-퀀트', 'Choko QUANT', 'chokoquantleague',
              'ＣＨＯＫＯＱＵＡＮＴ', '초코퀀트 본사', '초코퀀트 리그', '초코퀀트2'];
   bad.forEach(function (n) {
