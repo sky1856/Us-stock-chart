@@ -418,7 +418,8 @@ html[data-theme=light] #ckq-invest-board button:is([data-ib-strategy-open],#pilo
     <p id="pilotStatus" role="status"></p>
     <div id="pilotResult" aria-label="모의검증 결과 요약"></div>
   </section>
-  <h3 class="ib-section-title">기록 조회</h3>
+  <h3 class="ib-section-title" id="ibRecords" tabindex="-1">기록 조회</h3>
+  <p id="ibReviewScope" class="ib-disclaimer" hidden>별도 모의 체결을 복기하는 화면입니다. 현재 리그 순위를 만든 공식 매매는 아직 조회할 수 없습니다. <a href="./hq/">가상사옥으로</a> · <a href="./investment-data.html">전체 투자기록</a></p>
   <div class="ib-filters" aria-label="최근 공개 체결 필터">
     <label for="ibYears">시뮬 기간<select id="ibYears">
       <option value="0">기존·1년</option><option value="2">2년</option><option value="3">3년</option><option value="5">5년</option>
@@ -464,6 +465,9 @@ html[data-theme=light] #ckq-invest-board button:is([data-ib-strategy-open],#pilo
   const TYPE={employee:'임직원',guest:'게스트',ai_crew:'AI 팀원',dot_sim:'닷'};
   const CATEGORY={trend:'추세',pullback:'눌림목',benchmark:'비교 기준',short_rebound:'급락 반등 전담',short_breakout:'단기 박스 돌파 전담',short_engulfing:'캔들 반전 전담',short_pullback:'상승 추세 눌림목 전담',legend_turtle:'터틀 추세추종가',legend_vcp:'VCP 압축 돌파가'};
   const roleFilter=board.querySelector('#ibRole'),categoryFilter=board.querySelector('#ibCategory'),yearsFilter=board.querySelector('#ibYears');
+  const reviewMode=new URLSearchParams(location.search).get('view')==='review';
+  const reviewHeading=board.querySelector('#ibRecords');
+  if(reviewMode){reviewHeading.textContent='전략 복기 · 모의 체결';board.querySelector('#ibReviewScope').hidden=false;}
   let job=null, researchJob=null, loadedRows=null, loadFailed=false;
   let nextOffset=0,hasMore=false,legacy=false,performanceSort='pnl';
   function node(tag,value){const x=document.createElement(tag);x.textContent=value;return x;}
@@ -507,6 +511,12 @@ html[data-theme=light] #ckq-invest-board button:is([data-ib-strategy-open],#pilo
     li.append(tradeTitle,node('span',p+' '+row.currency),date,
       node('small',more+(actor&&actor!==strategy?' · 실험 참가자: '+actor:'')+(strategy?' · 전략: '+strategy:(rule?'':' · 전략 유형 확인되지 않음'))));
     if(rule)li.append(node('small','전략 기준: '+rule));
+    if(reviewMode&&row.mode==='room_replay'&&row.currency==='USD'){
+      const a=node('a','종목 차트 보기');
+      a.href='./?t='+encodeURIComponent(row.ticker);a.target='_blank';a.rel='noopener noreferrer';
+      a.setAttribute('aria-label',row.ticker+' 종목 차트 보기 (새 탭)');
+      const action=node('small','');action.append(a);li.append(action);
+    }
     const net=row.realized_pnl;
     const numeric=row.side!=='sell'?NaN:typeof net==='number'?net:
       (typeof net==='string' && /^-?\d+(?:\.\d+)?$/.test(net.trim())?Number(net):NaN);
@@ -549,7 +559,7 @@ html[data-theme=light] #ckq-invest-board button:is([data-ib-strategy-open],#pilo
         '실현 순손익(비용 차감 후) '+pnlLabel(numeric,row.currency):'실현 순손익 확인되지 않음');
       pnlLine.className='ib-trade-pnl';pnlLine.dataset.tone=numeric>0?'up':numeric<0?'down':'';li.append(pnlLine);
     }
-    return {element:li,pnlLine,role:row.role,category, side:row.side,currency:row.currency,realized:Number.isFinite(numeric)?numeric:null};
+    return {element:li,pnlLine,role:row.role,mode:row.mode,category, side:row.side,currency:row.currency,realized:Number.isFinite(numeric)?numeric:null};
   }
   function renderPerformance(groups,ordered){
     performance.hidden=!ordered.length;
@@ -605,7 +615,7 @@ html[data-theme=light] #ckq-invest-board button:is([data-ib-strategy-open],#pilo
   function renderFills(){
     more.hidden=!hasMore;
     if(loadedRows===null)return;
-    const items=loadedRows.filter(row=>(!roleFilter.value||roleFilter.value===row.role)&&
+    const items=loadedRows.filter(row=>(!reviewMode||row.mode==='room_replay')&&(!roleFilter.value||roleFilter.value===row.role)&&
       (!categoryFilter.value||categoryFilter.value===row.category));
     const expanded=new Set(Array.from(list.querySelectorAll('details[open]'),x=>x.dataset.strategy));
     const groups=new Map();
@@ -625,7 +635,8 @@ html[data-theme=light] #ckq-invest-board button:is([data-ib-strategy-open],#pilo
       section.append(summary,rows);return section;
     }));
     status.textContent=!loadedRows.length?(hasMore?'아직 표시할 공개 체결이 없어요.':(Number(yearsFilter.value)?yearsFilter.value+'년 시뮬은 아직 게시된 기록이 없어요.':'아직 확인된 회의실 가상투자 체결 기록이 없어요.')):
-      (items.length?(hasMore||legacy?'불러온 ':'')+'공개 체결 '+items.length+'건 · 전략 '+groups.size+'개':'불러온 공개 체결 중 선택한 조건과 맞는 기록이 없어요.');
+      (items.length?(hasMore||legacy?'불러온 ':'')+(reviewMode?'모의 체결 ':'공개 체결 ')+items.length+'건 · 전략 '+groups.size+'개':'불러온 공개 체결 중 선택한 조건과 맞는 기록이 없어요.');
+    if(reviewMode&&!items.length)status.textContent='불러온 기록 중 선택 조건에 맞는 모의 체결이 없어요.';
     if(hasMore)status.append(' 더 이전 기록은 ‘더 보기’를 눌러 확인할 수 있어요.');
     if(!loadedRows.length&&!hasMore)status.append(' 순위표에 결과를 반영하는 것만으로는 체결이 추가되지 않아요.');
     if(legacy)status.append(' 현재는 최근 '+LEGACY_LIMIT+'건까지 보여요.');
@@ -741,7 +752,11 @@ html[data-theme=light] #ckq-invest-board button:is([data-ib-strategy-open],#pilo
   }
   research.addEventListener('toggle',loadResearch);
   refresh.addEventListener('click',loadResearch);
-  open.onclick=function(){if(!board.open)board.showModal();load();};
+  open.onclick=function(){
+    if(!board.open)board.showModal();
+    if(reviewMode)requestAnimationFrame(()=>{reviewHeading.focus({preventScroll:true});reviewHeading.scrollIntoView({block:'start'});});
+    load();
+  };
   board.querySelector('[data-ib-close]').onclick=function(){board.close();};
   refresh.onclick=()=>load();
   board.addEventListener('close',()=>{if(job)job.abort();open.focus();});
