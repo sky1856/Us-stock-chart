@@ -766,6 +766,32 @@
     return e ? clone(e) : null;
   }
 
+  // Read settled strategy sells only. The replay ledger and game-G log are separate.
+  function settledSells(personId, crewKey) {
+    var crew = crewByKey(crewKey), pid = String(personId || '');
+    if (!pid || !crew || crew.k !== crewKey) return [];
+    var D = readDays(), rows = [], seen = new Set();
+    D.order.forEach(function (key) {
+      if (seen.has(key)) return;
+      seen.add(key);
+      var e = D.days[key];
+      if (!e || e.ok !== true || e.personId !== pid || e.crewKey !== crewKey ||
+          e.settlement !== CONTRACT.settlement || e.gameBuffApplied !== false ||
+          e.qqqFallbackUsed !== false || !Array.isArray(e.fills) ||
+          key !== pid + '|' + crewKey + '|' + e.barDate) return;
+      e.fills.forEach(function (f) {
+        if (!f || f.side !== 'sell' || f.fillDate !== e.barDate ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(f.fillDate) ||
+            !/^[A-Z][A-Z0-9.\-]{0,11}$/.test(f.symbol) ||
+            !Number.isFinite(f.netPnl) || !Number.isFinite(f.price) || f.price <= 0 ||
+            !Number.isFinite(f.units) || f.units <= 0) return;
+        rows.push({ date: f.fillDate, symbol: f.symbol, price: f.price, units: f.units,
+          netPnl: f.netPnl, ruleVersion: e.ruleVersion });
+      });
+    });
+    return rows.sort(function (a,b) { return b.date.localeCompare(a.date); });
+  }
+
   function ledgerSummary() {
     var L = readLedger(), per = {}, tot = { executions: 0, fills: 0, netPnl: 0, fees: 0 };
     L.order.forEach(function (k) {
@@ -855,7 +881,7 @@
     makePeriodKey: makePeriodKey, periodOf: periodOf, periodBounds: periodBounds,
     rowSignature: rowSignature, stableKey: stableKey,
     checkFills: checkFills, normalizeFills: normalizeFills, compute: compute,
-    run: run, settleDay: settleDay, dayRecord: dayRecord, dayRecordForBar: dayRecordForBar,
+    run: run, settleDay: settleDay, dayRecord: dayRecord, dayRecordForBar: dayRecordForBar, settledSells: settledSells,
     ledgerSummary: ledgerSummary, readLedger: readLedger, daysSummary: daysSummary,
     barsInfo: barsInfo, rowsOfBars: rowsOfBars,
     dailyPnl: dailyPnl, registerFallback: registerFallback, recruitBlocked: recruitBlocked,

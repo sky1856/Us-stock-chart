@@ -1,0 +1,15 @@
+.ckq-crew-results { margin: 8px 0 10px; min-width: 0; }
+.ckq-crew-results [hidden] { display: none !important; }
+#crewResultsPanel { margin-top: 8px; padding: 12px; border: 1px solid #355572; border-radius: 12px; background: linear-gradient(155deg,#152735,#0c1824); color: #dce9f6; }
+#crewResultsPanel h3 { margin: 0; color: #ffe9be; font-size: .98rem; }
+#crewResultsPanel p { margin: 6px 0 10px; font-size: .75rem; line-height: 1.4; color: #b5c8da; }
+#crewResultsPanel table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .8rem; }
+#crewResultsPanel th, #crewResultsPanel td { padding: 7px 4px; border-bottom: 1px solid #283f54; text-align: right; vertical-align: middle; overflow-wrap: anywhere; }
+#crewResultsPanel th:first-child { width: 49%; text-align: left; }
+#crewResultsPanel thead th { font-size: .72rem; color: #b5c8da; }
+#crewResultsPanel small { display: block; margin-top: 2px; font-size: .72rem; color: #b5c8da; }
+#crewResultsPanel .ckqr-member { padding: 3px 6px; max-width: 100%; white-space: normal; text-align: left; }
+#crewResultsPanel .ckqr-profit { color: #ffc1b8; }
+#crewResultsPanel .ckqr-loss { color: #a8d3ff; }
+#crewResultsPanel .ckqr-history { margin: 0; padding: 0; max-height: 210px; overflow: auto; list-style: none; }
+#crewResultsPanel .ckqr-history li { display: flex; justify-content: space-between; gap: 7px; padding: 6px; background: #0d1c29; border-bottom: 1px solid #283f54; text-align: left; }

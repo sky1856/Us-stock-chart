@@ -26,6 +26,7 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
 <link rel="stylesheet" href="css/hq_team_xp.css?v=ckq03a">
 <link rel="stylesheet" href="css/hq_private_viewport.css?v=ckq03a">
 <link rel="stylesheet" href="css/hq_company_showcase.css?v=20261207case1">
+<link rel="stylesheet" href="css/hq_crew_results.css?v=20261207-results1">
 <link rel="stylesheet" href="css/hq_bank_navigation.css?v=20261207-bankdirect1">
 <link rel="stylesheet" href="css/hq_wallet_visibility.css?v=20261207-refresh1">
 </head>
@@ -829,6 +830,14 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
     <div class="co-case-actions"><a class="co-case-link" href="antique-gallery.html">경매장 보기 <span aria-hidden="true">›</span></a></div>
   </div>
 </section>
+<div class="ckq-crew-results">
+  <button type="button" class="vip-back" data-crew-results-toggle aria-expanded="false" aria-controls="crewResultsPanel">📊 AI팀원 투자 실적</button>
+  <section id="crewResultsPanel" aria-labelledby="crewResultsTitle" hidden>
+    <h3 id="crewResultsTitle">AI팀원 투자 실적</h3>
+    <p>실제 시세 기반 모의투자 · 이 브라우저에 기록된 매도 체결 기준. 수수료를 뺀 손익이며 급여·보상(G)은 제외합니다.</p>
+    <div data-crew-results-list></div>
+  </section>
+</div>
 <details data-ckq-alloc class="ckq-alloc"><summary>AI 팀원 실전투자금 배분</summary>
 <p>매매용 실전투자금($)만 배분합니다. 게임머니(G)와는 별개입니다. 기본은 현금 20%, 나머지는 팀원에게 균등 배분합니다.</p>
 <form><div data-alloc-rows></div><p role="status" data-alloc-message></p><div class="ckq-alloc-actions">
@@ -1394,7 +1403,8 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
 <script src="js/hq_admin_wallet.js?v=20261207-gold1"></script>
 <script src="js/hq_crew.js?v=20261207-gold1"></script>
 <!-- 🧭 전략 체결 팀원 12장 — 룰 단일 소스(hq/js/hq_crew_*.mjs) 주입 + 실체결 정산(거래일 멱등) + QQQ 대체 지급 금지 -->
-<script src="js/hq_crew_strategy_paper.js?v=20261207-gold1"></script>
+<script src="js/hq_crew_strategy_paper.js?v=20261207-results1"></script>
+<script src="js/hq_crew_results.js?v=20261207-results1" defer></script>
 <script type="module">
 /* 🧭 룰 단일 소스 주입 — 닷 검증 ESM 모듈을 그대로 읽어 엔진에 넘긴다(규칙 복사 없음).
    버전·사유가 어긋나면 install 이 거부하고 엔진은 재생·정산을 열지 않는다. */
