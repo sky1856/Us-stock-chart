@@ -18,3 +18,47 @@
 @media(max-width:420px){.co-case{grid-template-columns:78px minmax(0,1fr);gap:9px;padding:9px}.co-case-display{min-height:96px}.co-case h3{font-size:15px}.co-case p{font-size:11px}}
 
 [data-auction-admin] [hidden]{display:none!important}[data-auction-admin] label{display:inline-flex;flex-direction:column;gap:5px;max-width:100%;font-size:.83rem}[data-auction-admin] input,[data-auction-admin] select{max-width:100%;min-height:44px;padding:7px 10px;border:1px solid #685b4d;border-radius:8px;background:#121a27;color:#f4e5cf}[data-auction-admin] .adm-row{flex-wrap:wrap}
+
+/* ── 대표실 유리 진열장 · 골동품 전시/회수 (2026-12-07) ───────────────── */
+.co-case-actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:1px}
+.co-case-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;min-width:0;max-width:100%;padding:4px 11px;border:1px solid #e6c47f;border-radius:8px;background:linear-gradient(180deg,#7a5f31,#4a3820);color:#fff3d6;font:inherit;font-size:12px;font-weight:800;line-height:1.2;cursor:pointer;white-space:nowrap;box-shadow:inset 0 1px #ffe9b338,0 2px 6px #0000004d}
+.co-case-btn:hover{background:linear-gradient(180deg,#8d6d38,#57411f);border-color:#f6d79a}
+.co-case-btn:active{background:#3c2d19}
+.co-case-btn:focus-visible{outline:2px solid #fff1be;outline-offset:2px}
+.co-case-btn[disabled]{opacity:.62;cursor:progress}
+.co-case-display.is-full{background:radial-gradient(ellipse at 50% 6%,#d8b5667d,transparent 62%),linear-gradient(121deg,#243a52 0%,#0f1b29 63%,#28495a)}
+.co-case-glyph{z-index:1;display:grid;place-items:center;width:44px;height:44px;margin-bottom:12px;border:1px solid #e7cd8e73;border-radius:50%;font-size:23px;line-height:1;color:#ffe7b4;background:radial-gradient(circle at 50% 32%,#5d472680,#141b26cc);box-shadow:0 0 14px #f0cf8c40,inset 0 0 8px #00000080;text-shadow:0 1px 4px #000}
+.co-case-plate{position:absolute;left:6px;right:6px;bottom:3px;z-index:2;overflow:hidden;text-align:center;text-overflow:ellipsis;white-space:nowrap;font-size:8.5px;font-style:normal;font-weight:800;letter-spacing:.01em;color:#ffe3ad}
+@media(max-width:420px){.co-case-btn{font-size:11px;padding:4px 8px}.co-case-glyph{width:36px;height:36px;font-size:19px;margin-bottom:8px}}
+
+/* ── 선택 창 ─────────────────────────────────────────────────────────── */
+#showcaseModal{z-index:137}
+#showcaseModal .hqsheet{width:min(520px,100%)}
+.case-note{margin:0;font-size:12px;line-height:1.5;color:#f3d9a4;overflow-wrap:anywhere}
+.case-cur{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;padding:10px 11px;border:1px solid #b9975f66;border-radius:11px;background:radial-gradient(ellipse at 12% 0,#4c3f2b6b,transparent 70%),linear-gradient(150deg,#1b2433,#121a26)}
+.case-cur.is-empty{border-style:dashed;border-color:#8f8f8f59;background:linear-gradient(150deg,#161e2b,#111823)}
+.case-ic{display:grid;place-items:center;flex:0 0 auto;width:32px;height:32px;border:1px solid #dcbf8073;border-radius:50%;font-size:17px;line-height:1;color:#ffe1a6;background:#131b27}
+.case-tx{display:grid;min-width:0;gap:1px}
+.case-tx b{font-size:13px;line-height:1.35;color:#f8efde;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.case-tx i{font-size:11px;font-style:normal;color:#adb8c6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.case-act{flex:0 0 auto;min-height:40px;padding:5px 12px;border:1px solid #d9b878;border-radius:8px;background:linear-gradient(180deg,#4c3a24,#2e2419);color:#ffe6b4;font:inherit;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}
+.case-act:hover{border-color:#f0cf8c;background:#5a4527}
+.case-act[disabled]{opacity:.5;cursor:default}
+.case-take{border-color:#e2a98a99;background:linear-gradient(180deg,#4a2f27,#2d1d19);color:#ffd9c6}
+.case-sub{margin:2px 0 0;font-size:12px;color:#e6d3ad;letter-spacing:.02em}
+.case-sub span{color:#9fb0c4;font-weight:600}
+.case-list{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.case-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;padding:7px 9px;border:1px solid #9facbf30;border-radius:10px;background:#141c29}
+.case-row.is-empty{grid-template-columns:minmax(0,1fr);color:#9fb0c4;font-size:12px}
+.case-foot{margin:2px 0 0;font-size:11px;line-height:1.5;color:#93a1b3}
+@media(max-width:420px){.case-cur{grid-template-columns:auto minmax(0,1fr);row-gap:7px}.case-cur .case-act{grid-column:1 / -1;width:100%}.case-row{grid-template-columns:auto minmax(0,1fr);row-gap:6px}.case-row .case-act{grid-column:1 / -1;width:100%}}
+
+/* ── 대표실 무대 위 진열장 자리 ──────────────────────────────────────── */
+.co-stage-case{position:absolute;z-index:7;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:1px;margin:0;padding:0;border:0;background:none;cursor:pointer;overflow:visible;line-height:1}
+.co-stage-case[hidden]{display:none}
+.co-stage-ic{display:grid;place-items:center;width:100%;height:72%;font-size:var(--case-glyph,20px);line-height:1;color:#ffe6b4;text-shadow:0 0 12px #ffd88c8c,0 2px 4px #000000cc;filter:drop-shadow(0 1px 2px #000a)}
+.co-stage-plate{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 5px;border-radius:5px;font-size:var(--case-label,9px);font-weight:800;color:#ffe3ad;background:#0b1220b8;box-shadow:0 1px 3px #0009}
+.co-stage-case.is-empty .co-stage-ic{width:62%;height:56%;border:1px dashed #f2d9a191;border-radius:50%;font-size:calc(var(--case-glyph,20px) * .7);color:#f4dfb4cc;text-shadow:none;background:#0b122055}
+.co-stage-case:hover .co-stage-ic,.co-stage-case:focus-visible .co-stage-ic{color:#fff6df;text-shadow:0 0 16px #ffe2a3cc,0 2px 4px #000c}
+.co-stage-case:focus-visible{outline:2px solid #fff1be;outline-offset:3px;border-radius:8px}
+@media(max-width:760px){.co-stage-plate{font-size:8px;padding:0 4px}}

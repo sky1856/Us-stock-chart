@@ -1,0 +1,556 @@
+/* ChoKo QUANT 가상사옥 — 유리 진열장(골동품 전시·회수)
+   ─────────────────────────────────────────────────────────────────────────
+   · 보유 골동품은 서버가 원장이다: `ckq-antique-store` 의 action:'inventory'
+     → owned[] { item_id, sku, title, exhibited, listed_lot_id }.
+     (기기 지갑 자격 = localStorage ckq.game.device-wallet.v1 + ckq.game.device-character.v1)
+   · 서버에는 전시 필드(owned_items.exhibited_company_id)만 있고 전시를 쓰는
+     RPC/엣지 액션이 아직 없다. 그래서 '어느 골동품을 진열장에 올렸는지'는
+     이 기기에 저장한다 — ckq.game.showcase.exhibit.v1:<character_id>.
+     · 서버가 exhibited:true 로 알려 주면 그 값을 그대로 채택한다.
+     · 사용자가 회수한 물건을 서버가 아직 전시 중이라고 하면 되살아나지 않도록
+       dismissed 목록에 남긴다.
+   · 내 회사(companyModal) 카드의 진열장에는 액션 버튼을 딱 하나만 둔다.
+     비어 있으면 '골동품 넣기', 전시 중이면 '골동품 빼기' — 둘 다 같은 창을 연다.
+   · 대표실(사무실 배경 위) 진열장 자리에도 전시품이 얹혀 보이고, 그 자리를
+     누르면 같은 창이 열린다. 좌표는 방별 이미지 비율(CASE_POS)로 잡는다.
+   · 머니 표기는 항상 골드(G)다. */
+(function (w, d) {
+  'use strict';
+
+  var API = 'https://ysetufmhcimqtpwvewmw.supabase.co/functions/v1/ckq-antique-store';
+  var PUBLISHABLE = 'sb_publishable_eQ0nKLJQIjJ2ZKNukvex3A_uMWUDADA';
+  var CHOICE = 'ckq.game.showcase.exhibit.v1';
+  var CACHE = 'ckq.game.showcase.inventory.v1';
+  var UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+  var GRADE = { common: '일반', uncommon: '고급', rare: '희귀' };
+
+  /* sku → [글리프, 등급, 이름] — 서버가 title 을 주지 않을 때의 대체값 */
+  var ITEM = {
+    'old-postcard': ['✉', 'common', '초대 사옥 기념엽서'], 'seal-stamp': ['◈', 'common', '봉인 인장'],
+    'brass-bookmark': ['♧', 'common', '황동 책갈피'], 'wood-card-case': ['▣', 'common', '나무 명함함'],
+    'ceramic-desk-tray': ['◌', 'common', '도자기 문구 받침'], 'linen-guestbook': ['▤', 'common', '린넨 방명록'],
+    'brass-paper-clip': ['⌇', 'common', '황동 서류 집게'], 'oak-letter-opener': ['✧', 'common', '참나무 편지개봉기'],
+    'vintage-ink-blotter': ['▦', 'common', '빈티지 잉크 흡수지'], 'retro-key-tag': ['◇', 'common', '옛 사옥 열쇠표'],
+    'wooden-coaster': ['◎', 'common', '자작나무 컵받침'], 'pressed-flower-frame': ['❀', 'common', '압화 액자'],
+    'leather-ticket-holder': ['▥', 'common', '가죽 승차권 지갑'], 'antique-calling-bell': ['♢', 'common', '옛날 안내 데스크 종'],
+    'ledger-pencil-box': ['✎', 'common', '회계실 나무 필통'], 'brass-compass': ['✥', 'uncommon', '황동 나침반'],
+    'brass-telescope': ['◉', 'uncommon', '황동 단안 망원경'], 'ceramic-desk-clock': ['◷', 'uncommon', '청화 도자기 탁상시계'],
+    'old-market-map': ['▧', 'uncommon', '구시가지 상권 지도'], 'walnut-document-box': ['▣', 'uncommon', '호두나무 문서함'],
+    'leaded-glass-card-holder': ['◈', 'uncommon', '스테인드글라스 카드꽂이'], 'leather-visitor-ledger': ['▤', 'uncommon', '가죽 표지 방문자 명부'],
+    'engine-turn-lighter-box': ['◇', 'uncommon', '기하 무늬 황동 소품함'], 'railway-pocket-calendar': ['▦', 'uncommon', '철도 회사 포켓 달력'],
+    'enamel-office-sign': ['▥', 'uncommon', '법랑 사무실 명패'], 'silver-inkwell': ['✒', 'rare', '은제 잉크병'],
+    'silver-fountain-pen': ['✒', 'rare', '은제 만년필'], 'art-deco-desk-clock': ['◴', 'rare', '아르데코 탁상시계'],
+    'crystal-compass': ['✥', 'rare', '수정 덮개 나침반'], 'mother-of-pearl-case': ['◈', 'rare', '자개 문서함'],
+    'founder-pocketwatch': ['◷', 'rare', '창립자의 황금 회중시계']
+  };
+
+  /* 대표실 5종 — 진열장 안에서 골동품이 놓이는 자리(이미지 대비 비율).
+     x0,x1 = 가로, y0,y1 = 세로. 2026-12-07 새 배경(office-*.webp) 기준 실측. */
+  var CASE_POS = {
+    garage: { x0: 0.287, x1: 0.333, y0: 0.335, y1: 0.435 },
+    wall: { x0: 0.435, x1: 0.475, y0: 0.415, y1: 0.515 },
+    sky: { x0: 0.828, x1: 0.878, y0: 0.418, y1: 0.523 },
+    cyber: { x0: 0.835, x1: 0.895, y0: 0.435, y1: 0.565 },
+    salon: { x0: 0.882, x1: 0.922, y0: 0.500, y1: 0.605 }
+  };
+
+  var items = null;        /* 마지막으로 확인한 보유 목록 */
+  var choice = null;       /* { item_id, sku, title, at } | null */
+  var dismissed = [];      /* 이 기기에서 회수한 item_id (서버가 아직 전시 중이어도 되살리지 않는다) */
+  var loading = false;
+  var note = '';
+  var lastLayout = '';
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function auth() {
+    try {
+      var key = localStorage.getItem('ckq.game.device-wallet.v1');
+      var ch = localStorage.getItem('ckq.game.device-character.v1');
+      if (/^[a-f0-9]{64}$/.test(key || '') && UUID.test(ch || '')) return { device_key: key, character_id: ch };
+    } catch (_) {}
+    return null;
+  }
+  function storeKey(base, ch) { return base + ':' + ch; }
+  function readStore(base, ch) {
+    try {
+      var x = JSON.parse(localStorage.getItem(storeKey(base, ch)) || 'null');
+      return x && typeof x === 'object' ? x : null;
+    } catch (_) { return null; }
+  }
+  function writeStore(base, ch, value) {
+    try { localStorage.setItem(storeKey(base, ch), JSON.stringify(value)); return true; } catch (_) { return false; }
+  }
+  function loadChoice(ch) {
+    var x = readStore(CHOICE, ch);
+    choice = null; dismissed = [];
+    if (!x) return;
+    var it = x.item;
+    if (it && UUID.test(it.item_id || '')) choice = { item_id: it.item_id, sku: String(it.sku || ''), title: String(it.title || ''), at: String(it.at || '') };
+    if (Array.isArray(x.dismissed)) dismissed = x.dismissed.filter(function (id) { return UUID.test(id || ''); });
+  }
+  function saveChoice(ch) {
+    return writeStore(CHOICE, ch, { item: choice, dismissed: dismissed });
+  }
+  function meta(sku, title) {
+    var m = ITEM[sku];
+    return {
+      icon: (m && m[0]) || '◇',
+      grade: (m && m[1]) || '',
+      gradeKo: (m && GRADE[m[1]]) || '',
+      title: title || (m && m[2]) || '골동품'
+    };
+  }
+  function itemName(x) { return meta(x && x.sku, x && x.title).title; }
+  /* 받침에 따라 을/를 — '시계을(를)' 같은 어색한 문구를 만들지 않는다 */
+  function eul(word) {
+    var t = String(word || '').trim();
+    if (!t) return '을';
+    var c = t.charCodeAt(t.length - 1);
+    if (c < 0xac00 || c > 0xd7a3) return '을';
+    return (c - 0xac00) % 28 ? '을' : '를';
+  }
+
+  function menuKey() { try { return String((w.SHOP && w.SHOP.office) || 'default'); } catch (_) { return 'default'; } }
+
+  /* ── 보유 목록 ─────────────────────────────────────────────────────── */
+  function normalize(owned) {
+    var out = [];
+    (Array.isArray(owned) ? owned : []).forEach(function (x) {
+      if (!x || !UUID.test(x.item_id || '')) return;
+      out.push({
+        item_id: x.item_id,
+        sku: String(x.sku || ''),
+        title: String(x.title || ''),
+        exhibited: x.exhibited === true,
+        listed: typeof x.listed_lot_id === 'string' && UUID.test(x.listed_lot_id)
+      });
+    });
+    return out;
+  }
+  async function fetchInventory() {
+    var a = auth();
+    if (!a) return null;
+    var key = (typeof w.SB_KEY === 'string' && w.SB_KEY) || PUBLISHABLE;
+    var r = await fetch(API, {
+      method: 'POST', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(9000),
+      headers: { 'Content-Type': 'application/json', apikey: key, Authorization: 'Bearer ' + key },
+      body: JSON.stringify({ action: 'inventory', catalog_version: 2, device_key: a.device_key, character_id: a.character_id })
+    });
+    if (!r.ok) throw Error('http');
+    var v = await r.json();
+    if (!v || v.status !== 'ready' || !Array.isArray(v.owned)) throw Error('shape');
+    return normalize(v.owned);
+  }
+  function reconcile(list) {
+    var a = auth();
+    if (!a) { items = list; return; }
+    loadChoice(a.character_id);
+    var byId = {};
+    list.forEach(function (x) { byId[x.item_id] = x; });
+    var ch = choice;
+    if (ch && (!byId[ch.item_id] || byId[ch.item_id].listed)) {
+      note = byId[ch.item_id] ? '전시하던 골동품이 경매에 출품되어 진열장에서 내렸습니다.' : '전시하던 골동품을 보유 목록에서 찾지 못해 진열장을 비웠습니다.';
+      choice = null;
+      saveChoice(a.character_id);
+    } else if (ch) {
+      /* 서버가 준 최신 이름으로 맞춘다 */
+      var live = byId[ch.item_id];
+      if (live && live.title && live.title !== ch.title) { ch.title = live.title; saveChoice(a.character_id); }
+    }
+    if (!choice) {
+      var srv = list.filter(function (x) { return x.exhibited && !x.listed && dismissed.indexOf(x.item_id) === -1; })[0];
+      if (srv) {
+        choice = { item_id: srv.item_id, sku: srv.sku, title: srv.title, at: new Date().toISOString() };
+        saveChoice(a.character_id);
+      }
+    }
+    items = list;
+  }
+  function cachedInventory() {
+    var a = auth();
+    if (!a) return null;
+    var x = readStore(CACHE, a.character_id);
+    if (!x || !Array.isArray(x.owned)) return null;
+    return normalize(x.owned);
+  }
+  function saveCache(list) {
+    var a = auth();
+    if (a) writeStore(CACHE, a.character_id, { at: new Date().toISOString(), owned: list });
+  }
+
+  var pending = null;
+  function refresh(quiet) {
+    if (pending) return pending;
+    if (!auth()) { paint(); fillSheet(); return Promise.resolve(); }
+    loading = true;
+    if (!quiet) note = '';
+    paint(); fillSheet();
+    pending = fetchInventory().then(function (list) {
+      saveCache(list);
+      reconcile(list);
+    }).catch(function () {
+      var cached = cachedInventory();
+      if (cached) { reconcile(cached); note = '서버에 연결하지 못해 이 기기에 남아 있던 보유 목록을 보여 줍니다.'; }
+      else note = '보유 골동품을 불러오지 못했습니다. 잠시 뒤 다시 확인해 주세요.';
+    }).finally(function () {
+      loading = false; pending = null;
+      paint(); fillSheet(); layoutStage();
+    });
+    return pending;
+  }
+
+  function pick(item) {
+    var a = auth();
+    if (!a || !item || !UUID.test(item.item_id || '')) return;
+    choice = { item_id: item.item_id, sku: item.sku, title: item.title, at: new Date().toISOString() };
+    dismissed = dismissed.filter(function (id) { return id !== item.item_id; });
+    saveChoice(a.character_id);
+    note = itemName(item) + eul(itemName(item)) + ' 진열장에 전시했습니다.';
+    paint(); fillSheet(); layoutStage();
+  }
+  function remove() {
+    var a = auth();
+    if (!a || !choice) return;
+    dismissed = dismissed.indexOf(choice.item_id) === -1 ? dismissed.concat([choice.item_id]) : dismissed;
+    note = itemName(choice) + eul(itemName(choice)) + ' 진열장에서 회수했습니다.';
+    choice = null;
+    saveChoice(a.character_id);
+    paint(); fillSheet(); layoutStage();
+  }
+
+  /* ── 내 회사 카드 ──────────────────────────────────────────────────── */
+  function card() { return d.querySelector('[data-company-showcase]'); }
+  function paint() {
+    var box = card();
+    if (!box) return;
+    var fig = box.querySelector('.co-case-display');
+    var kicker = box.querySelector('.co-case-kicker');
+    var copy = box.querySelector('.co-case-copy > p');
+    var btn = box.querySelector('[data-case-open]');
+    var ex = choice;
+    var m = ex ? meta(ex.sku, ex.title) : null;
+    if (fig) {
+      if (ex) {
+        fig.innerHTML = '<span class="co-case-glyph">' + esc(m.icon) + '</span><em class="co-case-plate">' + esc(m.title) + '</em>';
+        fig.classList.add('is-full');
+      } else {
+        fig.innerHTML = '<span>◇</span>';
+        fig.classList.remove('is-full');
+      }
+    }
+    if (kicker) kicker.textContent = '회사 컬렉션 · ' + (ex ? '1' : '0') + ' / 1';
+    if (copy) {
+      copy.innerHTML = ex
+        ? '<strong>' + esc(m.title) + '</strong>' + (m.gradeKo ? ' · ' + m.gradeKo : '') + ' · 전시 중입니다.'
+        : '<strong>비어 있음</strong> · 회사당 골동품 한 점을 전시하는 공간입니다.';
+    }
+    if (btn) {
+      btn.hidden = false;
+      btn.textContent = ex ? '골동품 빼기' : '골동품 넣기';
+      btn.setAttribute('aria-label', ex ? m.title + '을 진열장에서 빼기' : '진열장에 전시할 골동품 고르기');
+      btn.disabled = loading;
+      btn.title = loading ? '보유 골동품을 확인하는 중입니다' : (ex ? '전시를 빼거나 다른 골동품으로 바꿉니다' : '보유한 골동품을 진열장에 전시합니다');
+    }
+  }
+
+  /* ── 선택 창 ───────────────────────────────────────────────────────── */
+  function modal() { return d.getElementById('showcaseModal'); }
+  function ensureModal() {
+    var m = modal();
+    if (m) return m;
+    m = d.createElement('div');
+    m.className = 'hqm';
+    m.id = 'showcaseModal';
+    m.setAttribute('aria-hidden', 'true');
+    m.innerHTML = '<div class="hqsheet" role="dialog" aria-modal="true" aria-labelledby="showcaseTitle" tabindex="-1">'
+      + '<div class="hq-h"><span class="em" aria-hidden="true">🏛️</span><b id="showcaseTitle">유리 진열장</b><em>보유 골동품 전시 · 회수</em>'
+      + '<button class="hq-x" type="button" data-case-close aria-label="닫기">✕</button></div>'
+      + '<div class="hq-body"><p class="case-note" data-case-note role="status"></p>'
+      + '<div data-case-current></div>'
+      + '<h4 class="case-sub">보유 골동품 <span data-case-count></span></h4>'
+      + '<ul class="case-list" data-case-list></ul>'
+      + '<p class="case-foot">전시는 이 기기에 저장됩니다. 경매에 출품한 골동품은 진열할 수 없고, 진열 중인 골동품은 경매에 올릴 수 없습니다.</p>'
+      + '</div></div>';
+    d.body.appendChild(m);
+    m.addEventListener('click', function (e) {
+      if (e.target === m) closeSheet();
+      var x = e.target.closest('[data-case-close]');
+      if (x) { e.preventDefault(); closeSheet(); }
+      var rm = e.target.closest('[data-case-remove]');
+      if (rm) { e.preventDefault(); remove(); }
+      var pk = e.target.closest('[data-case-pick]');
+      if (pk) {
+        e.preventDefault();
+        var id = pk.getAttribute('data-case-pick');
+        var hit = (items || []).filter(function (it) { return it.item_id === id; })[0];
+        if (hit) pick(hit);
+      }
+    });
+    return m;
+  }
+  function openSheet() {
+    var m = ensureModal();
+    m.classList.add('open');
+    m.setAttribute('aria-hidden', 'false');
+    fillSheet();
+    refresh(true); /* 화면을 열 때마다 보유 목록을 새로 확인한다 */
+    var sheet = m.querySelector('.hqsheet');
+    if (sheet) { try { sheet.focus({ preventScroll: true }); } catch (_) {} }
+  }
+  function closeSheet() {
+    var m = modal();
+    if (!m) return;
+    m.classList.remove('open');
+    m.setAttribute('aria-hidden', 'true');
+  }
+  function fillSheet() {
+    var m = modal();
+    if (!m) return;
+    var noteEl = m.querySelector('[data-case-note]');
+    var curEl = m.querySelector('[data-case-current]');
+    var listEl = m.querySelector('[data-case-list]');
+    var cntEl = m.querySelector('[data-case-count]');
+    if (noteEl) {
+      noteEl.textContent = auth() ? (loading ? '보유 골동품을 확인하는 중입니다…' : note) : '가상사옥에서 게스트 지갑을 먼저 연결해 주세요.';
+      noteEl.hidden = !noteEl.textContent;
+    }
+    if (curEl) {
+      if (choice) {
+        var cm = meta(choice.sku, choice.title);
+        curEl.innerHTML = '<div class="case-cur"><span class="case-ic" aria-hidden="true">' + esc(cm.icon) + '</span>'
+          + '<span class="case-tx"><b>' + esc(cm.title) + '</b><i>' + (cm.gradeKo || '보유') + ' · 전시 중</i></span>'
+          + '<button type="button" class="case-act case-take" data-case-remove>전시 빼기</button></div>';
+      } else {
+        curEl.innerHTML = '<div class="case-cur is-empty"><span class="case-ic" aria-hidden="true">◇</span>'
+          + '<span class="case-tx"><b>진열장이 비어 있습니다</b><i>아래 보유 골동품에서 한 점을 골라 전시하세요.</i></span></div>';
+      }
+    }
+    if (listEl) {
+      listEl.replaceChildren();
+      var list = items || [];
+      var shown = 0;
+      list.forEach(function (it) {
+        if (choice && it.item_id === choice.item_id) return;
+        var li = d.createElement('li');
+        var mm = meta(it.sku, it.title);
+        li.className = 'case-row';
+        var ic = d.createElement('span'); ic.className = 'case-ic'; ic.setAttribute('aria-hidden', 'true'); ic.textContent = mm.icon;
+        var tx = d.createElement('span'); tx.className = 'case-tx';
+        var b = d.createElement('b'); b.textContent = mm.title;
+        var i = d.createElement('i'); i.textContent = (mm.gradeKo || '보유') + (it.listed ? ' · 경매 출품 중' : ' · 보유 중');
+        tx.append(b, i);
+        li.append(ic, tx);
+        var act = d.createElement('button');
+        act.type = 'button'; act.className = 'case-act'; act.textContent = '전시';
+        act.setAttribute('data-case-pick', it.item_id);
+        act.setAttribute('aria-label', mm.title + '을 진열장에 전시');
+        if (it.listed) { act.disabled = true; act.textContent = '전시 불가'; act.title = '경매에 출품한 골동품은 진열할 수 없습니다'; }
+        li.append(act);
+        listEl.append(li);
+        shown++;
+      });
+      if (!shown) {
+        var empty = d.createElement('li');
+        empty.className = 'case-row is-empty';
+        empty.textContent = items ? '전시할 수 있는 다른 골동품이 없습니다.' : '보유 골동품을 확인하고 있습니다.';
+        listEl.append(empty);
+      }
+      if (cntEl) cntEl.textContent = items ? '(' + shown + '점)' : '';
+    }
+  }
+
+  /* ── 대표실 무대 위 진열장 ─────────────────────────────────────────────
+     · 무대 사진은 두 곳에 그려진다 — 본사/사무실 무대(.plane .roomshot)와
+       내 회의실 무대(#meetStage #msBg). 보이는 쪽에만 얹는다.
+     · 좌표 계산은 **화면에 그려진 사진 사각형** 기준이라 3D 변형·크롭이 있어도 맞는다.
+     · 사진이 잘리거나(무대 높이 0) 서 있는 캐릭터가 진열장 자리를 가리면 얹지 않는다. */
+  function stageScene() { return d.getElementById('scene'); }
+  function stageCandidates() {
+    var out = [];
+    var ms = d.getElementById('meetStage'), bg = d.getElementById('msBg');
+    if (ms && bg) out.push({ host: ms, img: bg });
+    var pl = d.getElementById('plane'), shot = pl && pl.querySelector('.roomshot');
+    if (pl && shot) out.push({ host: pl, img: shot });
+    return out;
+  }
+  function ensureStage() {
+    var scene = stageScene();
+    if (!scene) return null;
+    var el = scene.querySelector('[data-co-stage-case]');
+    if (!el) {
+      el = d.createElement('button');
+      el.type = 'button';
+      el.className = 'co-stage-case';
+      el.setAttribute('data-co-stage-case', '');
+      el.innerHTML = '<span class="co-stage-ic" aria-hidden="true"></span><span class="co-stage-plate"></span>';
+      el.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openSheet(); });
+      scene.appendChild(el);
+    }
+    return el;
+  }
+  function ratio(str, fallback) {
+    var m = /(-?\d+(?:\.\d+)?)%/.exec(String(str || ''));
+    return m ? Number(m[1]) / 100 : fallback;
+  }
+  function layoutStage() {
+    var el = ensureStage();
+    if (!el) return;
+    var key = menuKey();
+    var pos = CASE_POS[key];
+    var scene = stageScene();
+    if (!pos || !scene) { if (!el.hidden) el.hidden = true; return; }
+    var host = null, img = null;
+    var list = stageCandidates();
+    var sr = scene.getBoundingClientRect();
+    if (sr.height < 40 || sr.width < 40) { if (!el.hidden) el.hidden = true; return; }
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      var src = c.img.getAttribute('src') || '';
+      if (src.indexOf('office-' + key) === -1) continue;      /* 이 방 사진이 아니면 넘긴다 */
+      if (!c.img.naturalWidth) continue;
+      var hr0 = c.host.getBoundingClientRect();
+      if (hr0.height < 40 || hr0.width < 40) continue;        /* 무대가 접혀 있으면 얹지 않는다 */
+      var l = Math.max(hr0.left, sr.left), r = Math.min(hr0.right, sr.right);
+      var t = Math.max(hr0.top, sr.top), bt = Math.min(hr0.bottom, sr.bottom);
+      if (r - l < 40 || bt - t < 40) continue;                /* 화면 밖으로 잘린 무대 */
+      host = c.host; img = c.img;
+      break;
+    }
+    if (!host) { if (!el.hidden) el.hidden = true; return; }
+    /* 사진은 무대 안에서 object-fit:cover 로 그려진다 — 잘라낸 만큼을 빼고 자리를 잡는다.
+       3D 기울기(rotateX)는 무대 자식으로 넣어 함께 받는다(그래야 사진과 같이 눕는다). */
+    var W = img.offsetWidth || img.clientWidth, H = img.offsetHeight || img.clientHeight;
+    if (!W || !H) { el.hidden = true; return; }
+    var iw = img.naturalWidth || 1672, ih = img.naturalHeight || 941;
+    var sc = Math.max(W / iw, H / ih);
+    var op = String((w.getComputedStyle(img) || {}).objectPosition || '50% 50%').split(' ');
+    var px = ratio(op[0], 0.5), py = ratio(op[1] !== undefined ? op[1] : op[0], 0.5);
+    var dx = (W - iw * sc) * px, dy = (H - ih * sc) * py;
+    var x0 = (img.offsetLeft || 0) + dx + pos.x0 * iw * sc;
+    var x1 = (img.offsetLeft || 0) + dx + pos.x1 * iw * sc;
+    var y0 = (img.offsetTop || 0) + dy + pos.y0 * ih * sc;
+    var y1 = (img.offsetTop || 0) + dy + pos.y1 * ih * sc;
+    if (x1 - x0 < 14 || y1 - y0 < 14) { el.hidden = true; return; }
+    /* 화면에 보이는 자리(변형 반영)로 옮겨 잘림·캐릭터 가림을 판단한다 */
+    var hr = host.getBoundingClientRect();
+    var kx = hr.width / (host.offsetWidth || W), ky = hr.height / (host.offsetHeight || H);
+    var vx0 = hr.left - sr.left + x0 * kx, vx1 = hr.left - sr.left + x1 * kx;
+    var vy0 = hr.top - sr.top + y0 * ky, vy1 = hr.top - sr.top + y1 * ky;
+    var visW = Math.max(0, Math.min(vx1, sr.width) - Math.max(vx0, 0));
+    var visH = Math.max(0, Math.min(vy1, sr.height) - Math.max(vy0, 0));
+    if (visW * visH < (vx1 - vx0) * (vy1 - vy0) * 0.9) { el.hidden = true; return; }
+    /* 서 있는 캐릭터가 진열장을 가리면 얹지 않는다 — 허공에 뜬 물건이 되지 않게 */
+    var own = d.getElementById('officeOwner');
+    if (own && !own.hidden && own.getClientRects().length) {
+      /* #officeOwner 는 object-fit:contain 이라 요소 폭이 인물 폭보다 훨씬 넓다.
+         실제로 서 있는 몸통(가운데 55%)만 가림 판정에 쓴다. */
+      var oi = own.querySelector('img');
+      var ob = (oi || own).getBoundingClientRect();
+      var ow = ob.width * 0.55;
+      var orr = { left: ob.left + (ob.width - ow) / 2, right: ob.left + (ob.width + ow) / 2,
+                  top: ob.top, bottom: ob.bottom, height: ob.height };
+      var ix = Math.max(0, Math.min(sr.left + vx1, orr.right) - Math.max(sr.left + vx0, orr.left));
+      var iy = Math.max(0, Math.min(sr.top + vy1, orr.bottom) - Math.max(sr.top + vy0, orr.top));
+      var inter = (ix * iy) / Math.max(1, (vx1 - vx0) * (vy1 - vy0));
+      var cx = sr.left + (vx0 + vx1) / 2, cy = sr.top + (vy0 + vy1) / 2;
+      var inCenter = cx > orr.left && cx < orr.right && cy > orr.top + orr.height * 0.25 && cy < orr.bottom;
+      if (inter > 0.35 || inCenter) { el.hidden = true; return; }
+    }
+    var box = [Math.round(x0), Math.round(y0), Math.round(x1 - x0), Math.round(y1 - y0)].join(',');
+    if (el.parentNode !== host) host.appendChild(el);
+    if (box === lastLayout && !el.hidden) return;
+    lastLayout = box;
+    el.hidden = false;
+    el.style.left = Math.round(x0) + 'px';
+    el.style.top = Math.round(y0) + 'px';
+    el.style.width = Math.round(x1 - x0) + 'px';
+    el.style.height = Math.round(y1 - y0) + 'px';
+    var h = Math.max(24, (y1 - y0) * ky);
+    el.style.setProperty('--case-glyph', Math.round(Math.min(h * 0.62, 72)) + 'px');
+    el.style.setProperty('--case-label', Math.round(Math.min(Math.max(h * 0.13, 8), 12)) + 'px');
+    var ic = el.querySelector('.co-stage-ic');
+    var plate = el.querySelector('.co-stage-plate');
+    var a = auth();
+    if (choice) {
+      var mm = meta(choice.sku, choice.title);
+      el.classList.remove('is-empty');
+      ic.textContent = mm.icon;
+      plate.textContent = mm.title;
+      plate.hidden = false;
+      el.setAttribute('aria-label', '진열장 · ' + mm.title + ' 전시 중 — 눌러서 바꾸거나 빼기');
+      el.title = mm.title + ' · 진열장 관리';
+    } else {
+      el.classList.add('is-empty');
+      ic.textContent = '+';
+      plate.textContent = a ? '골동품 전시' : '진열장';
+      plate.hidden = false;
+      el.setAttribute('aria-label', '빈 유리 진열장 — 눌러서 골동품 전시');
+      el.title = '빈 유리 진열장 · 골동품 전시하기';
+    }
+  }
+
+  /* ── 연결 ──────────────────────────────────────────────────────────── */
+  function initCard() {
+    var box = card();
+    if (!box) return;
+    if (!box.querySelector('[data-case-open]')) {
+      var actions = box.querySelector('.co-case-actions');
+      var link = box.querySelector('.co-case-link');
+      if (!actions) {
+        actions = d.createElement('div');
+        actions.className = 'co-case-actions';
+        if (link && link.parentNode) link.parentNode.insertBefore(actions, link);
+        else (box.querySelector('.co-case-copy') || box).appendChild(actions);
+        if (link) actions.appendChild(link);
+      }
+      var btn = d.createElement('button');
+      btn.type = 'button';
+      btn.className = 'co-case-btn';
+      btn.setAttribute('data-case-open', '');
+      btn.hidden = true;
+      btn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openSheet(); });
+      actions.insertBefore(btn, actions.firstChild);
+    }
+    paint();
+  }
+  function boot() {
+    initCard();
+    ensureModal();
+    fillSheet();
+    paint();
+    layoutStage();
+    if (auth()) refresh(true);
+    d.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' && e.key !== 'Esc') return;
+      var m = modal();
+      if (m && m.classList.contains('open')) { e.preventDefault(); closeSheet(); }
+    });
+    if (w.MutationObserver) {
+      var mo = new MutationObserver(function () { layoutStage(); });
+      ['.roomshot', '#msBg'].forEach(function (sel) {
+        var shot = d.querySelector(sel);
+        if (shot) mo.observe(shot, { attributes: true, attributeFilter: ['src', 'style'] });
+      });
+      mo.observe(d.body, { attributes: true, attributeFilter: ['class'] });
+    }
+    var t = 0;
+    w.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(layoutStage, 120); });
+    w.addEventListener('orientationchange', function () { setTimeout(layoutStage, 260); });
+    w.addEventListener('ckq-device-wallet-updated', function () { if (auth() && !items) refresh(true); });
+    /* 사무실을 바꾸면 배경이 곧바로 바뀌므로 몇 번 더 맞춰 본다 */
+    setInterval(function () { if (!d.hidden) layoutStage(); }, 1600);
+  }
+  if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', boot);
+  else boot();
+
+  w.ckqShowcase = {
+    open: openSheet,
+    close: closeSheet,
+    state: function () { return { choice: choice, items: items, loading: loading, note: note }; },
+    refresh: function () { return refresh(true); }
+  };
+})(window, document);

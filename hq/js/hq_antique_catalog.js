@@ -2,7 +2,7 @@
   'use strict';
   var root=document.querySelector('[data-ckq-auction-catalog]');
   if(!root)return;
-  var anon="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlzZXR1Zm1oY2ltcXRwd3Zld213Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NjEzOTcsImV4cCI6MjExMTQzNzM5N30.pxAOLoIZgfFhNfowz4Y0xgS5HbPJnKsxL-ydoI4ExOQ";
+  var anon="sb_publishable_eQ0nKLJQIjJ2ZKNukvex3A_uMWUDADA";
   var body={action:'catalog'};
   try{
     var key=localStorage.getItem('ckq.game.device-wallet.v1');
