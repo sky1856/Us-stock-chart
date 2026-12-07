@@ -411,7 +411,7 @@
     frame.title = '초대 사옥 기념엽서 · 3D 진열장';
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.referrerPolicy = 'no-referrer';
-    frame.src = new URL('salon-showcase-3d.html?v=3#embed', d.baseURI).href;
+    frame.src = new URL('salon-showcase-3d.html?v=4#embed', d.baseURI).href;
     host.replaceChildren(frame);
     host.hidden = false;
     button.textContent = '3D 보기 접기';
@@ -731,7 +731,8 @@
     var stageW = scene.clientWidth || sr.width, stageH = scene.clientHeight || sr.height;
     var sx = stageW / sr.width, sy = stageH / sr.height;
     var proposedLabel = rect(labelLeft,labelTop,labelWidth,labelHeight);
-    var label = hasLabelRoom && labelHeight >= minLabelHeight - .01 && !overlaps(proposedLabel) ? proposedLabel : null;
+    // The recessed stage is deliberately unlabelled; the detail view keeps the readable name.
+    var label = !pos.plaqueY && hasLabelRoom && labelHeight >= minLabelHeight - .01 && !overlaps(proposedLabel) ? proposedLabel : null;
     if (el.parentNode !== scene) scene.appendChild(el);
     var a = auth();
     var mm = choice && meta(choice.sku,choice.title);
