@@ -1755,6 +1755,8 @@ document.addEventListener('click', function (e) {
     var xt = e.target.closest('[data-xp-to]');
     if (xt) { e.preventDefault(); xpApplyTo(xt.getAttribute('data-xp-to')); return; }
     if (e.target.closest('[data-xp-close]') || e.target.id === 'xpModal') { closeXpModal(); return; }
+    var lock = e.target.closest('[data-dept-auto-lock]');
+    if (lock) { e.preventDefault(); toggleDeptAutoLock(lock.getAttribute('data-dept-auto-lock')); return; }
     if (e.target.closest('[data-dept-new]')) { e.preventDefault(); createDept(); return; }
     var rn = e.target.closest('[data-rn]');
     if (rn) { e.preventDefault(); renamePerson(rn.getAttribute('data-rn')); return; }

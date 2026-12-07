@@ -2119,7 +2119,7 @@
       + '<button type="button" class="alt" data-adv-team-approval="promote">승진 ' + proposals.length + '명 승인</button>'
       + '<button type="button" class="ghost" data-adv-team-approval="skip">승진 없이 배치</button></div>');
     var choice = { ctx: ctx, proposals: proposals, question: question, used: false };
-    Array.prototype.forEach.call(log.querySelectorAll('[data-adv-team-approval]'), function (btn) {
+    Array.prototype.forEach.call(log.lastElementChild.querySelectorAll('[data-adv-team-approval]'), function (btn) {
       HQ_ADV_TEAM_CHOICES.set(btn, choice);
     });
   }
@@ -2127,21 +2127,24 @@
     var log = ctx.log, a = ctx.a, plan = hqTeamAutoPlan();
     if (!plan) return;
     var lines=plan.teams.filter(function(t){return plan.moves.some(function(m){return m.team===t.id;});}).map(function(t){
-      var names=plan.moves.filter(function(m){return m.team===t.id;}).map(function(m){return esc(personName(plan.byId.get(m.person)));});
+      var names=plan.moves.filter(function(m){return m.team===t.id;}).map(function(m){
+        var p=plan.byId.get(m.person), from=deptById(p.dept);
+        return esc(personName(p))+' ('+esc(from?from.nm:'미배치')+' → '+esc(t.nm)+')';
+      });
       var after=deptChemForMembers(t.members), newTeam=plan.newTeams.indexOf(t)>=0;
       var items=t.members.map(function(p){return plan.state.items(p);}).reduce(function(a,b){return a.map(function(v,i){return v+b[i];});},[0,0,0]);
-      return '<li><b>'+esc(t.nm)+'</b>'+(newTeam?' (신설)':'')+' · '+names.join(', ')
+      return '<li><b>'+esc(t.nm)+'</b>'+(newTeam?' (신설)':'')+' · 편성 후 '+t.members.length+'명<br>'+names.join('<br>')
         +(after.tags.length?'<br><small>'+after.tags.map(esc).join(' · ')+'</small>':'')
         +(items.some(function(v){return v>0;})?'<br><small>장착 아이템의 개인 보너스 합계 · 수익 +'+items[0].toFixed(1)+'% · 방어 +'+items[1].toFixed(1)+'% · 충성 +'+items[2].toFixed(1)+'%</small>':'')+'</li>';
     });
     var shortage=plan.shortages.map(function(t){return '<li>'+esc(t.team)+': '+esc(t.role)+' '+t.count+'명 필요</li>';});
-    var answer=(message ? '<b>'+esc(message)+'</b><br>' : '') + '<b>팀 배치안</b><br>' + (lines.length?'<b>미배치 팀원만 포함한 배치안</b><ul>'+lines.join('')+'</ul>':'지금 옮길 수 있는 미배치 팀원이 없어요.')
+    var answer=(message ? '<b>'+esc(message)+'</b><br>' : '') + '<b>팀 배치안</b><br>' + (lines.length?'<b>미배치·기존 팀원 이동 내역</b><ul>'+lines.join('')+'</ul>':'현재 배치보다 나은 이동을 찾지 못했어요.')
       + (shortage.length?'<br><b>기존 팀 보강 후보 역할</b><ul>'+shortage.join('')+'</ul>':'')
-      + '<small>기존 배치와 아이템은 유지합니다. 채용·해고·지출은 하지 않습니다.</small>';
+      + '<small>잠근 팀과 장착 아이템은 그대로 유지합니다. 채용·해고·지출 없이 대표 승인 후 반영합니다.</small>';
     paintPbLogInto(log,question||'팀 구성·자동배치',answer,false,'🎯 '+esc(a.nm)+' 고문',false);
     if (!plan.moves.length)return;
     log.insertAdjacentHTML('beforeend','<div class="quote-b"><button type="button" class="alt" data-adv-team-approval="team">추천 승인</button></div>');
-    var b=log.querySelector('[data-adv-team-approval]');
+    var b=log.lastElementChild.querySelector('[data-adv-team-approval]');
     if(b)HQ_ADV_TEAM_CHOICES.set(b,{ctx:ctx,plan:plan,approved:false});
   }
   function advTeamApplyClick(btn) {

@@ -786,7 +786,7 @@
             !Number.isFinite(f.netPnl) || !Number.isFinite(f.price) || f.price <= 0 ||
             !Number.isFinite(f.units) || f.units <= 0) return;
         rows.push({ date: f.fillDate, symbol: f.symbol, price: f.price, units: f.units,
-          netPnl: f.netPnl, ruleVersion: e.ruleVersion });
+          netPnl: f.netPnl, fee: Number.isFinite(f.fee) && f.fee >= 0 ? f.fee : null, ruleVersion: e.ruleVersion });
       });
     });
     return rows.sort(function (a,b) { return b.date.localeCompare(a.date); });
