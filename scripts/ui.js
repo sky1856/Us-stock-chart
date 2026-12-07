@@ -183,6 +183,11 @@
     ewShow: { sub: true, ch: true, clu: true },
     watch: [], strategy: 'trend', risk: 'safe', invest: 'div10', asset: 'us'
   };
+  /* Each category keeps its own list controls and last analyzed symbol for this visit. */
+  var scanAssetState = {
+    us: { ticker: '', query: '', filter: 'all', preset: '', sort: 'rec', scroll: 0 },
+    crypto: { ticker: '', query: '', filter: 'all', preset: '', sort: 'rec', scroll: 0 }
+  };
   watchRestore();
 
   /* ---------------- W 쌍바닥 지표 토글 (기본 ON · 개인 브라우저 localStorage 저장) ---------------- */
@@ -2775,6 +2780,7 @@
     var a = A[t];
     if (!a) return;
     state.cur = t;
+    scanAssetState[isCryptoA(a) ? 'crypto' : 'us'].ticker = t;
     /* 리플레이 위치 — 저장된 날짜가 이 종목 캘린더에 있으면 그 봉(가상화폐 주말 날짜 포함),
        저장된 리플레이가 없으면 이 종목의 마지막 봉. 부팅 때 simIdx 는 주식 캘린더 길이로 잡혀 있어
        가상화폐(주말 포함 봉이 더 많음)를 열면 과거로 밀리므로 종목을 고를 때마다 맞춘다. */
@@ -6726,28 +6732,39 @@
       if (!b || !b.dataset.f) return;
       toggleScanPreset(b.dataset.f);
     };
-    /* 자산군 카테고리 — 목록 안에서 탭을 바꾸면 자동 종목 선택은 서랍의 현재 상태를 유지한다. */
+    /* Keep the drawer open and pick up each list where the user left it. */
     function setAsset(a) {
-      state.asset = (a === 'crypto') ? 'crypto' : 'us';
-      if (state.asset === 'crypto') {
-        var cr = cryptoList();
-        var cc = $('#cCrypto'); if (cc) cc.textContent = String(cr.length);
-        var cur = info(state.cur);
-        if ((!cur || cur.kind !== 'crypto') && cr.length) select(cr[0].t, false, true);
-      } else {
-        var ici = info(state.cur);
-        if (ici && ici.kind === 'crypto') {
-          var top = topScoreT();
-          if (top) select(top, false, true);
-        }
+      var next = a === 'crypto' ? 'crypto' : 'us';
+      var list = $('#scanList'), input = $('#listSearch'), old = scanAssetState[state.asset];
+      old.query = state.listQ;
+      old.filter = state.filter;
+      old.preset = state.preset;
+      old.sort = state.sort;
+      old.scroll = list.scrollTop;
+      var saved = scanAssetState[next];
+      state.asset = next;
+      state.listQ = saved.query;
+      state.filter = saved.filter;
+      state.preset = saved.preset;
+      state.sort = saved.sort;
+      input.value = saved.query;
+      syncScanTabs();
+      var cur = info(state.cur);
+      if (!cur || isCryptoMeta(cur) !== (next === 'crypto')) {
+        var candidates = next === 'crypto' ? cryptoList() : null;
+        var ticker = saved.ticker && A[saved.ticker] ? saved.ticker : (candidates
+          ? (candidates[0] || {}).t : topScoreT());
+        if (ticker) select(ticker, false, true);
       }
       renderUnivHead();
       renderScanner();
+      list.scrollTop = saved.scroll;
     }
     var aTabs = $('#assetTabs');
     if (aTabs) aTabs.onclick = function (e) {
       var b = e.target.closest('button');
       if (!b || !b.dataset.a) return;
+      if (b.dataset.a === state.asset && isCryptoT(state.cur) === (state.asset === 'crypto')) return;
       setAsset(b.dataset.a);
     };
     syncScanTabs();   /* 초기 상태(전체 · 프리셋 없음)를 aria·data 속성에도 반영 */
