@@ -493,7 +493,21 @@
     if (shown.right - shown.left < (cabinet.right - cabinet.left) * .75 ||
         standX < shown.left || standX > shown.right || standY < shown.top || standY > shown.bottom) { hide(); return; }
     var iconSize = clamp(Math.round((cabinet.right - cabinet.left) * .42),16,30);
-    var cx = standX, cy = standY - (choice ? iconSize / 2 : 12);
+    /* Mount the engraved plate low on the pedestal; in shallow cabinets it
+       shares the top of the stand, so both the piece and plate fit behind glass. */
+    var inset = Math.max(2, (shown.right - shown.left) * .10);
+    var innerLeft = shown.left + inset, innerRight = shown.right - inset;
+    var labelWidth = Math.max(0, Math.min(choice ? 88 : 72,innerRight - innerLeft));
+    var labelLeft = clamp(standX - labelWidth / 2,innerLeft,innerRight - labelWidth);
+    var labelFont = clamp(labelWidth / 6, 7, 9);
+    var minLabelHeight = Math.ceil(labelFont * 1.08 + 2);
+    var labelFloor = shown.bottom - 1;
+    var spare = labelFloor - standY - minLabelHeight;
+    var labelTop = Math.min(labelFloor - minLabelHeight,standY + Math.min(11, Math.max(0, spare) * .72));
+    var labelHeight = Math.min(minLabelHeight * 2,labelFloor - labelTop);
+    var hasLabelRoom = labelWidth >= 17 && labelTop >= shown.top + 1;
+    var footY = choice && hasLabelRoom ? Math.min(standY,labelTop - 2) : standY;
+    var cx = standX, cy = footY - (choice ? iconSize / 2 : 12);
     var size = clamp(Math.round(cabinet.right - cabinet.left),46,54);
     if (visible.right - visible.left < size || visible.bottom - visible.top < size) { hide(); return; }
     var blocked = blockingRects(scene);
@@ -511,21 +525,8 @@
     if (!target) { hide(); return; }
     var stageW = scene.clientWidth || sr.width, stageH = scene.clientHeight || sr.height;
     var sx = stageW / sr.width, sy = stageH / sr.height;
-    /* An engraved caption sits inside the visible glass, never outside the frame. */
-    var inset = Math.max(2, (shown.right - shown.left) * .10);
-    var innerLeft = shown.left + inset, innerRight = shown.right - inset;
-    var labelWidth = Math.max(0, Math.min(choice ? 88 : 72,innerRight - innerLeft));
-    var labelLeft = clamp(standX - labelWidth / 2,innerLeft,innerRight - labelWidth);
-    var labelFont = clamp(labelWidth / 6, 7, 9);
-    var minLabelHeight = Math.ceil(labelFont * 1.08 + 2);
-    var labelTop = standY;
-    var labelHeight = Math.min(minLabelHeight * 2,shown.bottom - 1 - labelTop);
-    if (labelHeight < minLabelHeight) {
-      labelHeight = Math.min(minLabelHeight,cy - iconSize / 2 - shown.top - 2);
-      labelTop = cy - iconSize / 2 - labelHeight - 1;
-    }
     var proposedLabel = rect(labelLeft,labelTop,labelWidth,labelHeight);
-    var label = labelWidth >= 17 && labelHeight >= minLabelHeight && !overlaps(proposedLabel) ? proposedLabel : null;
+    var label = hasLabelRoom && labelHeight >= minLabelHeight - .01 && !overlaps(proposedLabel) ? proposedLabel : null;
     if (el.parentNode !== scene) scene.appendChild(el);
     var a = auth();
     var mm = choice && meta(choice.sku,choice.title);

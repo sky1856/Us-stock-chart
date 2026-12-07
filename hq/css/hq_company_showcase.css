@@ -101,10 +101,12 @@
   text-shadow:0 0 5px #fed78a75,0 1px 3px #000;
 }
 .co-stage-case .co-stage-plate{
-  max-height:none;padding:0 2px;border:1px solid #b98b458e;border-radius:3px;
-  background:linear-gradient(170deg,#392716fa 0%,#1b130ff5 58%,#100e0df5 100%);
-  color:#ffe8bd;box-shadow:inset 0 1px #f4cf882d,0 1px 2px #000a;
-  font-size:8px;font-weight:700;letter-spacing:-.035em;line-height:1.08;
+  max-height:none;padding:0 2px;border:1px solid #b18a54cc;border-radius:2px;
+  background:linear-gradient(102deg,transparent 21%,#e5ba7130 47%,transparent 76%),
+    repeating-linear-gradient(0deg,#ffffff09 0 1px,transparent 1px 3px),
+    linear-gradient(180deg,#71502c 0%,#382718 55%,#24190f 100%);
+  color:#fff0cc;text-shadow:0 1px #180f08;box-shadow:inset 0 1px #ffe1a75c,0 1px 2px #000b;
+  font-size:8px;font-weight:700;letter-spacing:-.025em;line-height:1.08;
   overflow:hidden;overflow-wrap:anywhere;text-wrap:balance
 }
 
