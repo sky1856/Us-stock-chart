@@ -123,3 +123,18 @@ body.office-alt.mode3d:not(.meet-alt) :is(#hqOfficeOwnerPlate,#hqOfficeSecretary
 @media (min-width:901px){
   body.office-alt .room.is3d > .stagewrap{min-height:min(46vw,52vh)!important;height:auto!important}
 }
+
+/* Private meeting shortcuts use the same dark enamel and gold edge as the office. */
+body.meet-alt #meetStage .ms-room-actions .ms-open{
+  box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  min-height:26px;padding:1px 7px;border:1px solid #f6cd7a8c;border-radius:8px;
+  background:linear-gradient(155deg,#241d14ed,#100d0aeb);color:#ffebc2;
+  box-shadow:inset 0 1px #ffe3a51c,0 2px 5px #0006;line-height:1
+}
+body.meet-alt #meetStage .ms-room-actions .ms-open svg{width:1.1em;height:1.1em;margin:0!important;vertical-align:middle!important}
+body.meet-alt #meetStage .ms-room-actions .ms-open:hover:not(:disabled),
+body.meet-alt #meetStage .ms-room-actions .ms-open:focus-visible{
+  border-color:#f8db9f;background:linear-gradient(155deg,#3b2d18,#1c150d);color:#fff3d9
+}
+body.meet-alt #meetStage .ms-room-actions .ms-open:focus-visible{outline:2px solid #fff0c8;outline-offset:2px}
+body.meet-alt #meetStage .ms-room-actions .ms-open:is(:disabled,[aria-disabled="true"]){opacity:.55;cursor:default}
