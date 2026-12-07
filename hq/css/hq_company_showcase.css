@@ -114,3 +114,32 @@
 .co-stage-case .co-stage-plate.is-single{
   display:block;white-space:nowrap;text-overflow:ellipsis
 }
+
+/* Give both character plates a reserved floor margin, and make the empty
+   space below the panorama usable for the private conversation instead. */
+@media(max-width:900px) and (orientation:portrait){
+  body.office-alt.mode3d:not(.meet-alt) #scene :is(#officeOwner,#hqOfficeSecretary){
+    height:min(75%,calc(100% - 67px));bottom:25px
+  }
+  body.office-alt.mode3d:not(.meet-alt) #scene :is(#hqOfficeOwnerPlate,#hqOfficeSecretary .ct-plate){
+    top:calc(100% + 3px);bottom:auto;max-height:19px;line-height:1.15;padding:2px 5px;
+  }
+  body.office-alt.mode3d[data-ckq-private-chat]:not(.meet-alt):not(.screen-open):not(.kb-open) .room.is3d > #hqPrivateThread:not([hidden]){
+    flex:1 1 0!important;min-height:0!important;max-height:none!important;order:1!important
+  }
+  body.office-alt.mode3d[data-ckq-private-chat]:not(.meet-alt):not(.screen-open):not(.kb-open) .room.is3d > .composer{
+    margin-top:auto!important;order:2!important
+  }
+}
+@media(max-width:900px) and (orientation:portrait){
+  body.office-alt.mode3d:not(.meet-alt) #scene .ckq-office-nav :is(.hq-return,.furn-toggle){
+    flex:1 1 0;min-width:0;box-sizing:border-box;min-height:28px;height:28px;padding:2px 7px;
+    justify-content:center;gap:4px;font-weight:800;line-height:1;
+  }
+  body.office-alt.mode3d:not(.meet-alt) #scene .ckq-office-nav #hqReturn b{display:none}
+  body.office-alt.mode3d:not(.meet-alt) #scene .ckq-office-nav #hqReturn::after{content:"본사로";font-weight:800}
+  body.office-alt.mode3d:not(.meet-alt) #scene #hqOfficeSecretaryToggle{
+    height:28px;min-height:28px;padding:2px 9px;font-size:clamp(8px,2.45vw,11px);
+    border-radius:8px;box-sizing:border-box;line-height:1
+  }
+}
