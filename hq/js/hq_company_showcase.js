@@ -44,6 +44,15 @@
     'founder-pocketwatch': ['◷', 'rare', '창립자의 황금 회중시계']
   };
 
+  /* Each fixed SKU uses a real-object tile from the common transparent artwork atlas. */
+  var ART_SKUS = [
+    'old-postcard','seal-stamp','brass-bookmark','wood-card-case','ceramic-desk-tray','linen-guestbook','brass-paper-clip',
+    'oak-letter-opener','vintage-ink-blotter','retro-key-tag','wooden-coaster','pressed-flower-frame','leather-ticket-holder',
+    'antique-calling-bell','ledger-pencil-box','brass-compass','brass-telescope','ceramic-desk-clock','old-market-map',
+    'walnut-document-box','leaded-glass-card-holder','leather-visitor-ledger','engine-turn-lighter-box','railway-pocket-calendar','enamel-office-sign',
+    'silver-inkwell','silver-fountain-pen','art-deco-desk-clock','crystal-compass','mother-of-pearl-case','founder-pocketwatch'
+  ];
+
   /* Image-relative cabinet bounds and center of the top of each display stand. */
   var CASE_POS = {
     garage: { x0:.265, x1:.364, y0:.255, y1:.464, standX:.316, standY:.408 },
@@ -124,6 +133,11 @@
     };
   }
   function itemName(x) { return meta(x && x.sku, x && x.title).title; }
+  function artifact(sku, glyph) {
+    var tile = ART_SKUS.indexOf(sku);
+    return tile < 0 ? esc(glyph) : '<span class="co-antique-art" aria-hidden="true" data-art-tile="'+tile+
+      '" style="background-position:'+((tile % 6)*20)+'% '+(Math.floor(tile/6)*20)+'%"></span>';
+  }
   /* 받침에 따라 을/를 — '시계을(를)' 같은 어색한 문구를 만들지 않는다 */
   function eul(word) {
     var t = String(word || '').trim();
@@ -254,7 +268,7 @@
     var m = ex ? meta(ex.sku, ex.title) : null;
     if (fig) {
       if (ex) {
-        fig.innerHTML = '<span class="co-case-glyph">' + esc(m.icon) + '</span><em class="co-case-plate">' + esc(m.title) + '</em>';
+        fig.innerHTML = '<span class="co-case-glyph">' + artifact(choice.sku,m.icon) + '</span><em class="co-case-plate">' + esc(m.title) + '</em>';
         fig.classList.add('is-full');
       } else {
         fig.innerHTML = '<span>◇</span>';
@@ -342,7 +356,7 @@
     if (curEl) {
       if (choice) {
         var cm = meta(choice.sku, choice.title);
-        curEl.innerHTML = '<div class="case-cur"><span class="case-ic" aria-hidden="true">' + esc(cm.icon) + '</span>'
+        curEl.innerHTML = '<div class="case-cur"><span class="case-ic" aria-hidden="true">' + artifact(choice.sku,cm.icon) + '</span>'
           + '<span class="case-tx"><b>' + esc(cm.title) + '</b><i>' + (cm.gradeKo || '보유') + ' · 전시 중</i></span>'
           + '<button type="button" class="case-act case-take" data-case-remove>전시 빼기</button></div>';
       } else {
@@ -359,7 +373,7 @@
         var li = d.createElement('li');
         var mm = meta(it.sku, it.title);
         li.className = 'case-row';
-        var ic = d.createElement('span'); ic.className = 'case-ic'; ic.setAttribute('aria-hidden', 'true'); ic.textContent = mm.icon;
+        var ic = d.createElement('span'); ic.className = 'case-ic'; ic.setAttribute('aria-hidden', 'true'); ic.innerHTML = artifact(it.sku,mm.icon);
         var tx = d.createElement('span'); tx.className = 'case-tx';
         var b = d.createElement('b'); b.textContent = mm.title;
         var i = d.createElement('i'); i.textContent = (mm.gradeKo || '보유') + (it.listed ? ' · 경매 출품 중' : ' · 보유 중');
@@ -492,7 +506,11 @@
     var standY = ir.top + (dy + pos.standY * photoH) * ky;
     if (shown.right - shown.left < (cabinet.right - cabinet.left) * .75 ||
         standX < shown.left || standX > shown.right || standY < shown.top || standY > shown.bottom) { hide(); return; }
-    var iconSize = clamp(Math.round((cabinet.right - cabinet.left) * .42),16,30);
+    var photoItem = choice && ART_SKUS.indexOf(choice.sku) >= 0;
+    var shownWidth = shown.right - shown.left;
+    var artRoom = Math.min((standY - shown.top - 3) / .74, 2 * (standX - shown.left - 2), 2 * (shown.right - standX - 2));
+    var iconSize = photoItem ? Math.max(10,Math.floor(Math.min(shownWidth * .91, artRoom, 54)))
+      : clamp(Math.round((cabinet.right - cabinet.left) * .42),16,30);
     /* Mount the engraved plate low on the pedestal; in shallow cabinets it
        shares the top of the stand, so both the piece and plate fit behind glass. */
     var inset = Math.max(2, (shown.right - shown.left) * .10);
@@ -506,8 +524,9 @@
     var labelTop = Math.min(labelFloor - minLabelHeight,standY + Math.min(11, Math.max(0, spare) * .72));
     var labelHeight = Math.min(minLabelHeight * 2,labelFloor - labelTop);
     var hasLabelRoom = labelWidth >= 17 && labelTop >= shown.top + 1;
-    var footY = choice && hasLabelRoom ? Math.min(standY,labelTop - 2) : standY;
-    var cx = standX, cy = footY - (choice ? iconSize / 2 : 12);
+    var iconHeight = photoItem ? Math.round(iconSize * .74) : iconSize;
+    var footY = choice && hasLabelRoom ? Math.min(standY+(photoItem?3:0),labelTop - 2) : standY;
+    var cx = standX, cy = footY - (choice ? iconHeight / 2 : 12);
     var size = clamp(Math.round(cabinet.right - cabinet.left),46,54);
     if (visible.right - visible.left < size || visible.bottom - visible.top < size) { hide(); return; }
     var blocked = blockingRects(scene);
@@ -532,7 +551,7 @@
     var mm = choice && meta(choice.sku,choice.title);
     var labelText = mm ? mm.title : (a ? '골동품 전시' : '진열장');
     var layout = [target.left - sr.left,target.top - sr.top,size,sx,sy,cx,cy,label && label.left,
-      label && label.top,labelWidth,labelHeight,labelFont,iconSize,!!mm,labelText,mm && mm.icon].join('|');
+      label && label.top,labelWidth,labelHeight,labelFont,iconSize,!!mm,labelText,mm && mm.icon,choice && choice.sku,!!photoItem].join('|');
     if (layout === lastLayout && !el.hidden) return;
     lastLayout = layout;
     el.hidden = false;
@@ -546,7 +565,8 @@
     var ic = el.querySelector('.co-stage-ic');
     var plate = el.querySelector('.co-stage-plate');
     el.classList.toggle('is-empty', !mm);
-    ic.textContent = mm ? mm.icon : '+';
+    ic.style.height = photoItem ? iconHeight+'px' : '';
+    ic.innerHTML = artifact(choice && choice.sku,mm ? mm.icon : '+');
     plate.textContent = labelText;
     plate.hidden = !label;
     if (label) {

@@ -152,3 +152,10 @@
     content:"";position:absolute;inset:-4px -2px;pointer-events:auto
   }
 }
+
+/* Photographed objects are wide and low; the existing case dialog doubles as the detail view. */
+.co-antique-art{display:block;width:100%;aspect-ratio:4/3;max-height:100%;pointer-events:none;background-image:url('../assets/items/antique-exhibits.webp');background-size:600% 600%;background-repeat:no-repeat;filter:drop-shadow(0 1.5px 2px #24170caa)}
+.case-cur .case-ic:has(.co-antique-art){
+  width:clamp(76px,24vw,118px);height:clamp(49px,16vw,72px);padding:4px;
+  border-radius:7px;background:radial-gradient(ellipse at 50% 22%,#6a4b315a,#131b27 85%)
+}
