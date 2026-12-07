@@ -1,6 +1,6 @@
 /* ChoKo QUANT 가상사옥 — 유리 진열장(골동품 전시·회수)
    ─────────────────────────────────────────────────────────────────────────
-   · 보유 골동품은 서버가 원장이다: `ckq-antique-store` 의 action:'inventory'
+   · 보유 골동품은 현재 지갑(관리자 테스트 또는 게스트)의 서버 원장을 읽는다: `ckq-antique-store` 의 action:'inventory'
      → owned[] { item_id, sku, title, exhibited, listed_lot_id }.
      (기기 지갑 자격 = localStorage ckq.game.device-wallet.v1 + ckq.game.device-character.v1)
    · 서버에는 전시 필드(owned_items.exhibited_company_id)만 있고 전시를 쓰는
@@ -66,13 +66,33 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  function isAdminCase() {
+    try { return typeof w.adminMode === 'function' && w.adminMode() === true; }
+    catch (_) { return false; }
+  }
   function auth() {
     try {
-      var key = localStorage.getItem('ckq.game.device-wallet.v1');
-      var ch = localStorage.getItem('ckq.game.device-character.v1');
-      if (/^[a-f0-9]{64}$/.test(key || '') && UUID.test(ch || '')) return { device_key: key, character_id: ch };
+      var admin = isAdminCase();
+      var key = localStorage.getItem(admin ? 'ckq.game.blind-admin.device.v1' : 'ckq.game.device-wallet.v1');
+      var ch = localStorage.getItem(admin ? 'ckq.game.blind-admin.character.v1' : 'ckq.game.device-character.v1');
+      if (/^[a-f0-9]{64}$/.test(key || '') && UUID.test(ch || '')) {
+        return { device_key: key, character_id: ch, wallet_scope: admin ? 'admin-test' : 'guest',
+          slot: admin ? 'admin-test:' + ch : ch };
+      }
     } catch (_) {}
     return null;
+  }
+  function sameWallet(a, b) {
+    return !a || !b ? a === b : a.slot === b.slot && a.device_key === b.device_key;
+  }
+  var current = null;
+  function activeWallet() {
+    var a = auth();
+    if (!sameWallet(a, current)) {
+      current = a; pending = null; items = null; loading = false; note = '';
+      choice = null; dismissed = [];
+    }
+    return a;
   }
   function storeKey(base, ch) { return base + ':' + ch; }
   function readStore(base, ch) {
@@ -131,100 +151,100 @@
     });
     return out;
   }
-  async function fetchInventory() {
-    var a = auth();
-    if (!a) return null;
-    var key = (typeof w.SB_KEY === 'string' && w.SB_KEY) || PUBLISHABLE;
+  async function fetchInventory(a) {
+    var key = PUBLISHABLE;
     var r = await fetch(API, {
       method: 'POST', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(9000),
       headers: { 'Content-Type': 'application/json', apikey: key, Authorization: 'Bearer ' + key },
-      body: JSON.stringify({ action: 'inventory', catalog_version: 2, device_key: a.device_key, character_id: a.character_id })
+      body: JSON.stringify({ action: 'inventory', catalog_version: 2, device_key: a.device_key, character_id: a.character_id, wallet_scope: a.wallet_scope })
     });
     if (!r.ok) throw Error('http');
     var v = await r.json();
-    if (!v || v.status !== 'ready' || !Array.isArray(v.owned)) throw Error('shape');
+    if (!v || v.status !== 'ready' || v.wallet_scope !== a.wallet_scope || !Array.isArray(v.owned)) throw Error('shape');
     return normalize(v.owned);
   }
-  function reconcile(list) {
-    var a = auth();
-    if (!a) { items = list; return; }
-    loadChoice(a.character_id);
+  function reconcile(list, a) {
+    loadChoice(a.slot);
     var byId = {};
     list.forEach(function (x) { byId[x.item_id] = x; });
     var ch = choice;
     if (ch && (!byId[ch.item_id] || byId[ch.item_id].listed)) {
       note = byId[ch.item_id] ? '전시하던 골동품이 경매에 출품되어 진열장에서 내렸습니다.' : '전시하던 골동품을 보유 목록에서 찾지 못해 진열장을 비웠습니다.';
       choice = null;
-      saveChoice(a.character_id);
+      saveChoice(a.slot);
     } else if (ch) {
       /* 서버가 준 최신 이름으로 맞춘다 */
       var live = byId[ch.item_id];
-      if (live && live.title && live.title !== ch.title) { ch.title = live.title; saveChoice(a.character_id); }
+      if (live && live.title && live.title !== ch.title) { ch.title = live.title; saveChoice(a.slot); }
     }
     if (!choice) {
       var srv = list.filter(function (x) { return x.exhibited && !x.listed && dismissed.indexOf(x.item_id) === -1; })[0];
       if (srv) {
         choice = { item_id: srv.item_id, sku: srv.sku, title: srv.title, at: new Date().toISOString() };
-        saveChoice(a.character_id);
+        saveChoice(a.slot);
       }
     }
     items = list;
   }
-  function cachedInventory() {
-    var a = auth();
-    if (!a) return null;
-    var x = readStore(CACHE, a.character_id);
+  function cachedInventory(a) {
+    var x = readStore(CACHE, a.slot);
     if (!x || !Array.isArray(x.owned)) return null;
     return normalize(x.owned);
   }
-  function saveCache(list) {
-    var a = auth();
-    if (a) writeStore(CACHE, a.character_id, { at: new Date().toISOString(), owned: list });
+  function saveCache(list, a) {
+    writeStore(CACHE, a.slot, { at: new Date().toISOString(), owned: list });
   }
 
   var pending = null;
   function refresh(quiet) {
+    var a = activeWallet();
     if (pending) return pending;
-    if (!auth()) { paint(); fillSheet(); return Promise.resolve(); }
+    if (!a) { paint(); fillSheet(); return Promise.resolve(); }
     loading = true;
     if (!quiet) note = '';
     paint(); fillSheet();
-    pending = fetchInventory().then(function (list) {
-      saveCache(list);
-      reconcile(list);
+    var task = fetchInventory(a).then(function (list) {
+      if (!sameWallet(a, activeWallet()) || pending !== task) return;
+      saveCache(list, a);
+      reconcile(list, a);
     }).catch(function () {
-      var cached = cachedInventory();
-      if (cached) { reconcile(cached); note = '서버에 연결하지 못해 이 기기에 남아 있던 보유 목록을 보여 줍니다.'; }
+      if (!sameWallet(a, activeWallet()) || pending !== task) return;
+      var cached = cachedInventory(a);
+      if (cached) { reconcile(cached, a); note = '서버에 연결하지 못해 이 기기에 남아 있던 보유 목록을 보여 줍니다.'; }
       else note = '보유 골동품을 불러오지 못했습니다. 잠시 뒤 다시 확인해 주세요.';
     }).finally(function () {
+      if (pending !== task) return;
+      activeWallet();
       loading = false; pending = null;
       paint(); fillSheet(); layoutStage();
     });
-    return pending;
+    pending = task;
+    return task;
   }
 
   function pick(item) {
-    var a = auth();
-    if (!a || !item || !UUID.test(item.item_id || '')) return;
+    var a = activeWallet();
+    if (!a || !item || !(items || []).includes(item) || item.listed || !UUID.test(item.item_id || '')) return;
     choice = { item_id: item.item_id, sku: item.sku, title: item.title, at: new Date().toISOString() };
     dismissed = dismissed.filter(function (id) { return id !== item.item_id; });
-    saveChoice(a.character_id);
+    saveChoice(a.slot);
     note = itemName(item) + eul(itemName(item)) + ' 진열장에 전시했습니다.';
     paint(); fillSheet(); layoutStage();
   }
   function remove() {
-    var a = auth();
+    var a = activeWallet();
     if (!a || !choice) return;
     dismissed = dismissed.indexOf(choice.item_id) === -1 ? dismissed.concat([choice.item_id]) : dismissed;
     note = itemName(choice) + eul(itemName(choice)) + ' 진열장에서 회수했습니다.';
     choice = null;
-    saveChoice(a.character_id);
+    saveChoice(a.slot);
     paint(); fillSheet(); layoutStage();
   }
 
   /* ── 내 회사 카드 ──────────────────────────────────────────────────── */
   function card() { return d.querySelector('[data-company-showcase]'); }
   function paint() {
+    activeWallet();
     var box = card();
     if (!box) return;
     var fig = box.querySelector('.co-case-display');
@@ -314,8 +334,10 @@
     var curEl = m.querySelector('[data-case-current]');
     var listEl = m.querySelector('[data-case-list]');
     var cntEl = m.querySelector('[data-case-count]');
+    var a = activeWallet();
     if (noteEl) {
-      noteEl.textContent = auth() ? (loading ? '보유 골동품을 확인하는 중입니다…' : note) : '가상사옥에서 게스트 지갑을 먼저 연결해 주세요.';
+      var missing = isAdminCase() ? '관리자창에서 테스트 G 지갑을 먼저 연결해 주세요.' : '가상사옥에서 게스트 지갑을 먼저 연결해 주세요.';
+      noteEl.textContent = a ? (loading ? '보유 골동품을 확인하는 중입니다…' : note || (a.wallet_scope === 'admin-test' ? '관리자 테스트 G 지갑의 보유품입니다.' : '')) : missing;
       noteEl.hidden = !noteEl.textContent;
     }
     if (curEl) {
@@ -356,7 +378,7 @@
       if (!shown) {
         var empty = d.createElement('li');
         empty.className = 'case-row is-empty';
-        empty.textContent = items ? '전시할 수 있는 다른 골동품이 없습니다.' : '보유 골동품을 확인하고 있습니다.';
+        empty.textContent = items ? '전시할 수 있는 다른 골동품이 없습니다.' : !a ? '지갑 연결 후 보유품이 표시됩니다.' : loading ? '보유 골동품을 확인하고 있습니다.' : '표시할 보유 목록이 없습니다.';
         listEl.append(empty);
       }
       if (cntEl) cntEl.textContent = items ? '(' + shown + '점)' : '';
@@ -540,9 +562,16 @@
     var t = 0;
     w.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(layoutStage, 120); });
     w.addEventListener('orientationchange', function () { setTimeout(layoutStage, 260); });
-    w.addEventListener('ckq-device-wallet-updated', function () { if (auth() && !items) refresh(true); });
+    function onWalletChange() { if (activeWallet() && !items) refresh(true); else { paint(); fillSheet(); layoutStage(); } }
+    w.addEventListener('ckq-device-wallet-updated', onWalletChange);
+    w.addEventListener('ckq-admin-blind-wallet', onWalletChange);
+    w.addEventListener('storage', function (e) { if (!e.key || /^ckq\.game\.(device-|blind-admin\.)/.test(e.key)) onWalletChange(); });
     /* 사무실을 바꾸면 배경이 곧바로 바뀌므로 몇 번 더 맞춰 본다 */
-    setInterval(function () { if (!d.hidden) layoutStage(); }, 1600);
+    setInterval(function () {
+      if (d.hidden) return;
+      if (!sameWallet(current, auth())) onWalletChange();
+      else layoutStage();
+    }, 1600);
   }
   if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', boot);
   else boot();
@@ -550,7 +579,7 @@
   w.ckqShowcase = {
     open: openSheet,
     close: closeSheet,
-    state: function () { return { choice: choice, items: items, loading: loading, note: note }; },
+    state: function () { activeWallet(); return { choice: choice, items: items, loading: loading, note: note }; },
     refresh: function () { return refresh(true); }
   };
 })(window, document);
