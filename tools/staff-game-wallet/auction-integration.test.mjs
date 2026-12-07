@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const {PGlite}=await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
+const db=new PGlite();
+const m=name=>new URL('../../supabase/migrations/'+name,import.meta.url);
+const fixture=sql=>db.exec(sql);
+const one=async(sql,args=[])=> (await db.query(sql,args)).rows[0];
+const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const lot=uuid(30), guest=uuid(11), guestAccount=uuid(12), signed=uuid(13), signedAccount=uuid(14), owner=uuid(15);
+const staff=(key,request,amount,id=lot)=>one('select public.ckq_antique_staff_bid($1,$2,$3,$4) as r',[key,id,uuid(request),amount]).then(x=>x.r);
+const device=(request,amount)=>one('select public.ckq_antique_device_bid($1,$2,$3,$4,$5) r',['fixture',guest,lot,uuid(request),amount]).then(x=>x.r);
+const member=(request,amount)=>one('select public.ckq_antique_bid_game_money($1,$2,$3,$4,$5) r',[owner,signed,lot,uuid(request),amount]).then(x=>x.r);
+const balance=key=>one('select a.game_cents from ckq_replay_private.accounts a join ckq_game_round_private.hq_staff_wallet_bindings b on b.game_account_id=a.id where b.staff_key=$1',[key]).then(x=>x.game_cents);
+try{
+  await fixture(`create role anon;create role authenticated;create role service_role;
+    create schema ckq_replay_private; create schema ckq_game_round_private;create schema ckq_room_paper_private;
+    create table ckq_replay_private.accounts(id uuid primary key,game_cents bigint not null check(game_cents>=0));
+    create table ckq_room_paper_private.character_bindings(character_id uuid primary key,owner_id uuid not null);
+    create table ckq_game_round_private.wallet_bindings(character_id uuid primary key,game_account_id uuid not null unique references ckq_replay_private.accounts(id));
+    create table ckq_game_round_private.device_guest_wallets(character_id uuid primary key,device_hash text,game_account_id uuid not null unique references ckq_replay_private.accounts(id));
+    insert into ckq_replay_private.accounts values('${guestAccount}',9000),('${signedAccount}',9000),('${uuid(901)}',12345);
+    insert into ckq_room_paper_private.character_bindings values('${signed}','${owner}');
+    insert into ckq_game_round_private.wallet_bindings values('${signed}','${signedAccount}');
+    insert into ckq_game_round_private.device_guest_wallets values('${guest}','fixture','${guestAccount}');`);
+  for(const name of ['20261206085400_antique_auction_shared_game_ledger.sql','20261206121902_ckq_antique_device_guest_payment_and_catalog.sql','20261206122950_ckq_antique_close_expired_auctions.sql','20261206124453_ckq_antique_featured_admin_publish.sql','20261206124815_ckq_antique_verified_guest_resale.sql'])await fixture(await readFile(m(name),'utf8'));
+  await fixture(await readFile(m('20261207150827_ckq_hq_staff_auction_wallet_link.sql'),'utf8'));
+  assert.deepEqual(await one('select count(*)::int n,count(distinct game_account_id)::int distinct_wallets, sum(game_cents)::int balance from ckq_game_round_private.hq_staff_wallet_bindings join ckq_replay_private.accounts a on a.id=game_account_id'),{n:6,distinct_wallets:6,balance:0});
+  for (const role of ['anon','authenticated']){
+    await fixture('set role '+role);
+    await assert.rejects(staff('qa',101,2000),e=>e.code==='42501');
+    await assert.rejects(one('select * from ckq_antique_private.staff_bid_receipts'),e=>e.code==='42501');
+    await fixture('reset role');
+  }
+  await fixture(`insert into ckq_antique_private.lots(lot_id,item_key,starts_at,ends_at,opening_cents,increment_cents,published)
+    values('${lot}','founder-pocketwatch',clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour',2000,500,true);`);
+  await fixture('set role service_role');
+  assert.equal((await staff('qa',101,2000)).status,'insufficient_game_money');
+  assert.equal((await staff('not-a-staff-key',101,2000)).status,'unavailable');
+  assert.equal(await staff('qa',105,2000,uuid(999)),null);
+  await fixture('reset role');
+  await fixture("update ckq_replay_private.accounts set game_cents=7000 where id=(select game_account_id from ckq_game_round_private.hq_staff_wallet_bindings where staff_key='qa')");
+  await fixture('set role service_role');
+  assert.equal((await staff('qa',101,2000)).status,'accepted');
+  assert.equal((await staff('qa',101,2000)).status,'accepted');
+  assert.equal((await staff('qa',101,2500)).status,'request_conflict');
+  await fixture('reset role');
+  assert.equal(await balance('qa'),5000);
+  await fixture('set role service_role');
+  assert.equal((await device(102,2500)).status,'accepted');
+  await fixture('reset role');assert.equal(await balance('qa'),7000);
+  await fixture('set role service_role');
+  assert.equal((await member(103,3000)).status,'accepted');
+  assert.equal((await staff('qa',104,3500)).status,'accepted');
+  assert.equal((await staff('qa',105,4000)).status,'accepted');
+  await fixture('reset role');assert.equal(await balance('qa'),3000);
+  assert.equal((await one('select game_cents from ckq_replay_private.accounts where id=$1',[guestAccount])).game_cents,9000);
+  assert.equal((await one('select game_cents from ckq_replay_private.accounts where id=$1',[signedAccount])).game_cents,9000);
+  assert.equal((await one('select game_cents from ckq_replay_private.accounts where id=$1',[uuid(901)])).game_cents,12345);
+  await fixture(`update ckq_antique_private.lots set ends_at=clock_timestamp()-interval '1 second' where lot_id='${lot}'`);
+  assert.equal((await staff('qa',106,4500)).status,'closed');
+  assert.equal((await staff('qa',105,4000)).status,'accepted');
+  assert.equal((await one('select ckq_antique_private.settle_due() n')).n,1);
+  assert.equal((await one('select ckq_antique_private.settle_due() n')).n,0);
+  assert.deepEqual(await one('select staff_key,paid_cents from ckq_antique_private.staff_awards where lot_id=$1',[lot]),{staff_key:'qa',paid_cents:4000});
+  assert.deepEqual(await one(`select count(*)::int n,bool_and(b.staff_key='qa') as right_owner from ckq_antique_private.owned_items i
+   join ckq_game_round_private.hq_staff_wallet_bindings b on b.game_account_id=i.owner_account_id where first_lot_id=$1`,[lot]),{n:1,right_owner:true});
+  assert.equal(await balance('qa'),3000);
+  assert.deepEqual((await one('select public.ckq_link_hq_staff_game_wallets() r')).r,{status:'linked',count:6,created:0});
+  assert.equal(await balance('qa'),3000);
+  console.log('PASS staff wallets, anonymous denial, closed/no funds, idempotent bid and award, human/device refund and parity, unchanged unrelated balance');
+}finally{await db.close();}
