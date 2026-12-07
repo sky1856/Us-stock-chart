@@ -1285,7 +1285,7 @@
        하락 분기에 창업자가 미창업 사원보다 4배 불리해지던 문제를 절반으로 줄였다. */
   /* 🚪 2026-12-02 회장님 지시 — 창업 조건 게이트(게스트·관리자 공통)
      · 단일 기준표: hq_crew.js 의 TIERS 사다리와 같은 값 하나만 본다.
-       **팀장(총수익 5,000 G) 이상 또는 총순자산 15,000 G 이상** + **자유현금(현금 − 대출원리금) ≥ 창업비**.
+       **팀장(총수익 5,000 G) 이상 또는 총순자산 13,000 G 이상** + **자유현금(현금 − 대출원리금) ≥ 창업비**.
      · CO_GATE_TIER 는 TIERS 에서 계산한다(tierOf(5000) = '팀장') — 직급 이름을 두 곳에 적지 않는다.
      · 관리자 모드(회장님 개발자 계정)도 총수익 또는 총순자산 조건을 충족해야 하며, 창업비만 면제된다. */
     var CO_PRICE, CO_PRICE_DISCOUNT, CO_TIER_PNL;
@@ -1334,7 +1334,7 @@
     try { pnl = shopPnl(); } catch (e) { pnl = 0; }
     try { net = (typeof hqTotalNet === 'function') ? hqTotalNet() : shopBalance(); } catch (e) { net = 0; }
     try { free = freeCash(); } catch (e) { free = 0; }
-    var needPnl = hqNum(CO_GATE_PNL) || 5000, needNet = hqNum(CO_GATE_NET) || 15000;
+    var needPnl = hqNum(CO_GATE_PNL) || 5000, needNet = hqNum(CO_GATE_NET) || 13000;
     var tierOk = pnl >= needPnl || net >= needNet;
     var cashOk = admin || free + 1e-9 >= price;
     var miss = [];
@@ -1720,8 +1720,10 @@ document.addEventListener('click', function (e) {
     hqToast('🏛️ 본사 대회의실로 돌아왔습니다 — 명패·직원 실루엣·벽 스크린이 모두 돌아옵니다', 'ok');
   });
   CO_PRICE = 3000; CO_PRICE_DISCOUNT = 2000; CO_TIER_PNL = 5000;
-  /* 🚪 창업 조건 단일 기준표 — TIERS 사다리와 같은 값(팀장 = 총수익 5,000 G) · 총순자산 대체 경로 15,000 G */
-  CO_GATE_PNL = CO_TIER_PNL; CO_GATE_NET = 15000;
+  /* 🚪 창업 조건 단일 기준표 — TIERS 사다리와 같은 값(팀장 = 총수익 5,000 G) · 총순자산 대체 경로 13,000 G
+     · 2026-12-08 회장님 승인(#907 실측 · 표준안): 대체 게이트 15,000 → 13,000 G. 팀장(총수익 5,000) 요건과
+       창업비(3,000 G / 팀장 2,000 G)는 그대로 — 트레이더 경로는 바꾸지 않고 퀘스트 경로만 16일 → 10일로 당긴다. */
+  CO_GATE_PNL = CO_TIER_PNL; CO_GATE_NET = 13000;
   CO_GATE_TIER = (function () { try { return tierOf(CO_GATE_PNL); } catch (e) { return '팀장'; } })();
   _lbPaint0 = lbPaint;
 lbPaint = function () {
