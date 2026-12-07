@@ -115,3 +115,11 @@ body.office-alt.mode3d:not(.meet-alt) :is(#hqOfficeOwnerPlate,#hqOfficeSecretary
 @media(max-width:760px){
   body.office-alt.mode3d:not(.meet-alt) .scene > :is(#officeOwner,#hqOfficeSecretary){height:74%}
 }
+
+/* ── 2026-12-07 대표실(office-alt) PC 무대 — 사무실 배경이 보이도록 ─────────────
+   · 증상: 901px 이상에서 사무실로 들어가면 .stagewrap 높이가 0으로 접혀
+     사무실 사진(office-*.webp)이 화면에 전혀 그려지지 않았다(같은 상태가 main 에서도 재현).
+   · 모바일과 같은 비율(폭 기준 46vw, 높이 52vh 상한)로 무대를 세운다. */
+@media (min-width:901px){
+  body.office-alt .room.is3d > .stagewrap{min-height:min(46vw,52vh)!important;height:auto!important}
+}
