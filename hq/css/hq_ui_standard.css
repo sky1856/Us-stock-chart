@@ -1,0 +1,8 @@
+/* ChoKo QUANT UI standard — compact room shortcuts.
+   Scope: representative office and private meeting room, not primary actions. */
+:root{
+  --ckq-room-shortcut-height:26px;
+  --ckq-room-shortcut-radius:8px;
+  --ckq-room-shortcut-icon-gap:4px;
+  --ckq-room-shortcut-background:linear-gradient(155deg,#241d14ed,#100d0aeb);
+}

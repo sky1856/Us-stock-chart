@@ -126,9 +126,9 @@ body.office-alt.mode3d:not(.meet-alt) :is(#hqOfficeOwnerPlate,#hqOfficeSecretary
 
 /* Private meeting shortcuts use the same dark enamel and gold edge as the office. */
 body.meet-alt #meetStage .ms-room-actions .ms-open{
-  box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;
-  min-height:26px;padding:1px 7px;border:1px solid #f6cd7a8c;border-radius:8px;
-  background:linear-gradient(155deg,#241d14ed,#100d0aeb);color:#ffebc2;
+  box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:var(--ckq-room-shortcut-icon-gap);
+  min-height:var(--ckq-room-shortcut-height);padding:1px 7px;border:1px solid #f6cd7a8c;border-radius:var(--ckq-room-shortcut-radius);
+  background:var(--ckq-room-shortcut-background);color:#ffebc2;
   box-shadow:inset 0 1px #ffe3a51c,0 2px 5px #0006;line-height:1
 }
 body.meet-alt #meetStage .ms-room-actions .ms-open svg{width:1.1em;height:1.1em;margin:0!important;vertical-align:middle!important}
