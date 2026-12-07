@@ -129,6 +129,56 @@
       requestStatus.textContent='입찰 결과를 확인하지 못했습니다. 저장된 같은 요청을 다시 보낼 수 있습니다.';await load();
     }finally{busy=false;}
   }
+  var watch=null, observedLot='', history=[];
+  var field=function(id){return document.getElementById('watch-'+id);};
+  function watchText(id,value){var n=field(id);if(n&&n.textContent!==value)n.textContent=value;}
+  function setWatchStatus(state,label){var n=field('status');if(n)n.dataset.state=state;watchText('state',label);}
+  function paintClock(){
+    if(!watch||!Number.isFinite(watch.server))return;
+    var elapsed=performance.now()-watch.stamp, now=watch.server+elapsed;
+    var end=watch.state==='scheduled'?watch.opens:watch.ends;
+    var remain=Math.max(0,Math.ceil((end-now)/1000));
+    var h=String(Math.floor(remain/3600)).padStart(2,'0'),m=String(Math.floor(remain/60)%60).padStart(2,'0'),s=String(remain%60).padStart(2,'0');
+    watchText('clock',h+':'+m+':'+s);
+    if(!remain&&watch.state==='open')setWatchStatus('idle','마감 · 정산 확인 중');
+    else if(!remain&&watch.state==='scheduled')setWatchStatus('idle','개장 상태 확인 중');
+    else if(elapsed>45000)setWatchStatus('idle','최근 상태 · 갱신 대기');
+  }
+  function paintWatch(result){
+    if(!field('status'))return;
+    var lot=result.lots.find(x=>x.item_key==='founder-pocketwatch'&&idPattern.test(x.lot_id||'')
+      &&['open','scheduled'].includes(x.state)&&Number.isFinite(Date.parse(x.starts_at))&&Number.isFinite(Date.parse(x.ends_at)));
+    if(!lot){
+      if(watch&&watch.state==='open')setWatchStatus('idle','마감 · 목록 확인');
+      else if(watch||!observedLot)setWatchStatus('idle','현재 진행 중인 출품 없음');
+      watch=null;
+      watchText('clock','—');field('min').hidden=field('link').hidden=true;
+      return;
+    }
+    if(lot.lot_id!==observedLot){history=[];observedLot=lot.lot_id;}
+    var server=Date.parse(result.server_time);
+    watch={state:lot.state,server:server,stamp:performance.now(),opens:Date.parse(lot.starts_at),ends:Date.parse(lot.ends_at)};
+    setWatchStatus(lot.state,lot.state==='open'?'경매 진행 중':'개장 예정');
+    watchText('ends',(lot.state==='open'?'마감 ':'개장 ')+date(lot.state==='open'?lot.ends_at:lot.starts_at));
+    var hasTop=Number.isSafeInteger(lot.top_cents)&&lot.top_cents>=0;
+    watchText('top',hasTop&&lot.top_cents>0?g(lot.top_cents):hasTop?'입찰 없음':'—');
+    watchText('time-label',lot.state==='open'?'남은 시간':'개장까지');
+    if(!Number.isFinite(server))watchText('clock','—');
+    else paintClock();
+    var validMin=Number.isSafeInteger(lot.minimum_cents)&&lot.minimum_cents>0;
+    field('min').hidden=!validMin;
+    watchText('next',validMin?g(lot.minimum_cents):'—');
+    field('link').hidden=lot.state!=='open';field('flow').hidden=false;
+    if(hasTop&&lot.top_cents>0&&Number.isFinite(server)&&(!history.length||history[0].top!==lot.top_cents)){
+      history.unshift({top:lot.top_cents,stamp:new Date(server)}); if(history.length>5)history.pop();
+      field('record').replaceChildren(...history.map(x=>{
+        var li=element('li','');li.append(element('time',date(x.stamp)),element('b',g(x.top)));return li;
+      }));
+    }
+    if(!history.length)field('record').replaceChildren();
+    field('empty').hidden=!!history.length;
+    if(!history.length)watchText('empty',hasTop&&lot.top_cents===0?'아직 입찰이 없습니다.':'가격 변화가 확인되면 표시됩니다.');
+  }
   var loadVersion=0, lastCatalog='';
   function canRefresh(){return document.visibilityState==='visible'&&!busy&&!listBusy&&!pending&&!listPending
     &&!root.querySelector('form')&&!root.contains(document.activeElement);}
@@ -141,6 +191,7 @@
       var result=await api(body);
       if(result.status!=='catalog'||!Array.isArray(result.lots))throw Error('unavailable');
       if(version!==loadVersion || (passive&&!canRefresh()))return;
+      paintWatch(result);
       var fingerprint=JSON.stringify([result.lots,result.my_awards,result.game_cents]);
       if(passive&&lastCatalog===fingerprint)return;
       var card=document.createDocumentFragment(), owned=Number.isSafeInteger(result.game_cents)&&result.game_cents>=0;
@@ -181,11 +232,13 @@
     }catch(_){
       if(version!==loadVersion || passive)return;
       lastCatalog='';
+      if(!watch)setWatchStatus('idle','경매 정보를 불러오지 못했습니다');
       var card=document.createDocumentFragment();card.append(element('p','경매 일정을 불러오지 못했습니다.'),button('다시 확인',load));
       addRetries(card);card.append(requestStatus);root.replaceChildren(card);
     }
   }
   load();
   window.setInterval(refreshVisible,15000);
+  window.setInterval(paintClock,1000);
   document.addEventListener('visibilitychange',refreshVisible);
 })();
