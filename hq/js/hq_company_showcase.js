@@ -69,7 +69,7 @@
     wall:   { x0:.362, x1:.508, y0:.433, y1:.595, standX:.435, standY:.536, glassY:.541, wide:true },
     sky:    { x0:.824, x1:.929, y0:.480, y1:.591, standX:.878, standY:.555, glassY:.560, wide:true },
     cyber:  { x0:.803, x1:.966, y0:.679, y1:.812, standX:.882, standY:.768, glassY:.772, wide:true },
-    salon:  { x0:.787, x1:.950, y0:.603, y1:.805, standX:.871, standY:.730, glassY:.741, wide:true }
+    salon:  { x0:.862, x1:.961, y0:.553, y1:.800, standX:.912, standY:.656, glassY:.660, plaqueY:.697, wide:true, physics:true }
   };
 
   var items = null;        /* 마지막으로 확인한 보유 목록 */
@@ -78,6 +78,80 @@
   var loading = false;
   var note = '';
   var lastLayout = '';
+  var placement = null, placementFrame = 0, placementNode = null;
+  var placementStep = 1 / 120;
+
+  function stopPlacement(dropPending) {
+    if (placementFrame) w.cancelAnimationFrame(placementFrame);
+    placementFrame = 0;
+    if (placementNode) {
+      placementNode.style.removeProperty('--case-place-x');
+      placementNode.style.removeProperty('--case-place-y');
+      placementNode.style.removeProperty('--case-place-depth');
+      placementNode.classList.remove('co-stage-placing');
+    }
+    placementNode = null;
+    if (dropPending) placement = null;
+  }
+  /* A short, visual-only inset placement. A projected artwork box stays inside
+     the surveyed glass at every step; contact with the shelf is damped. */
+  function releasePlacement(el, glass, kx, ky) {
+    if (!placement || !glass || !choice || placement.id !== choice.item_id) return;
+    var m = modal();
+    if (m && m.classList.contains('open')) return; // don't run behind the picker
+    if (el.hidden || !w.requestAnimationFrame || d.hidden ||
+        (w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      stopPlacement(true); return;
+    }
+    var node = el.querySelector('.co-stage-ic .co-antique-art');
+    if (!node) { stopPlacement(true); return; }
+    var artwork = el.querySelector('.co-stage-ic').getBoundingClientRect();
+    var cx = (artwork.left + artwork.right) / 2;
+    var cy = (artwork.top + artwork.bottom) / 2;
+    var halfW = artwork.width / 2, halfH = artwork.height / 2;
+    if (halfH < 5 || !Number.isFinite(cx + cy) || artwork.left < glass.left - .75 ||
+        artwork.right > glass.right + .75 || artwork.top < glass.top - .75 ||
+        artwork.bottom > glass.bottom + .75) { stopPlacement(true); return; }
+    placement = null;
+    placementNode = node;
+    var depth = .83;
+    var x = clamp(cx - Math.min(halfW * .22, 13), glass.left + halfW * depth, glass.right - halfW * depth);
+    var y = clamp(cy - Math.min(halfH * .45, 17), glass.top + halfH * depth, glass.bottom - halfH * depth);
+    var vx = 0, vy = 0, speed = Math.max(130, halfH * 15);
+    var t = 0, previous = null, remainder = 0, contact = false;
+    var reduced = w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)');
+    function render() {
+      node.style.setProperty('--case-place-x', ((x - cx) * kx).toFixed(3) + 'px');
+      node.style.setProperty('--case-place-y', ((y - cy) * ky).toFixed(3) + 'px');
+      node.style.setProperty('--case-place-depth', depth.toFixed(4));
+    }
+    function frame(now) {
+      if (d.hidden || el.hidden || !node.isConnected || (reduced && reduced.matches)) { stopPlacement(false); return; }
+      if (previous !== null) remainder += Math.min(.045, (now - previous) / 1000);
+      previous = now;
+      while (remainder >= placementStep) {
+        var dt = placementStep;
+        remainder -= dt; t += dt;
+        depth = 1 - .17 * Math.pow(1 - Math.min(1, t / .28), 2);
+        vx += (110 * (cx - x) - 18 * vx) * dt;
+        vy += speed * dt;
+        x += vx * dt; y += vy * dt;
+        var left = glass.left + halfW * depth, right = glass.right - halfW * depth;
+        if (x < left || x > right) { x = clamp(x, left, right); vx *= -.15; }
+        var ceiling = glass.top + halfH * depth, shelf = glass.bottom - halfH * depth;
+        if (y < ceiling) { y = ceiling; vy = Math.max(0, vy); }
+        if (y >= shelf) { y = shelf; vy = Math.abs(vy) > 17 ? -.18 * Math.abs(vy) : 0; contact = true; }
+      }
+      if (t >= .65 || (t >= .34 && contact && Math.abs(x - cx) < .35 && Math.abs(y - cy) < .35 && Math.abs(vy) < 4)) {
+        stopPlacement(false); return;
+      }
+      render();
+      placementFrame = w.requestAnimationFrame(frame);
+    }
+    node.classList.add('co-stage-placing');
+    render();
+    placementFrame = w.requestAnimationFrame(frame);
+  }
 
   function esc(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
@@ -107,6 +181,7 @@
   function activeWallet() {
     var a = auth();
     if (!sameWallet(a, current)) {
+      stopPlacement(true);
       current = a; pending = null; items = null; loading = false; note = '';
       choice = null; dismissed = [];
     }
@@ -248,6 +323,9 @@
   function pick(item) {
     var a = activeWallet();
     if (!a || !item || !(items || []).includes(item) || item.listed || !UUID.test(item.item_id || '')) return;
+    stopPlacement(true);
+    var key = menuKey();
+    if (CASE_POS[key] && CASE_POS[key].physics) placement = { id: item.item_id, office: key };
     choice = { item_id: item.item_id, sku: item.sku, title: item.title, at: new Date().toISOString() };
     dismissed = dismissed.filter(function (id) { return id !== item.item_id; });
     saveChoice(a.slot);
@@ -257,6 +335,7 @@
   function remove() {
     var a = activeWallet();
     if (!a || !choice) return;
+    stopPlacement(true);
     dismissed = dismissed.indexOf(choice.item_id) === -1 ? dismissed.concat([choice.item_id]) : dismissed;
     note = itemName(choice) + eul(itemName(choice)) + ' 진열장에서 회수했습니다.';
     choice = null;
@@ -349,6 +428,7 @@
     if (!m) return;
     m.classList.remove('open');
     m.setAttribute('aria-hidden', 'true');
+    if (placement) layoutStage();
   }
   function fillSheet() {
     var m = modal();
@@ -483,8 +563,9 @@
     var el = ensureStage();
     if (!el) return;
     var key = menuKey();
-    var pos = CASE_POS[key];
-    function hide() { if (!el.hidden) el.hidden = true; }
+    var pos = CASE_POS[key], glass = null;
+    if (placement && placement.office !== key) stopPlacement(true);
+    function hide() { if (!el.hidden) el.hidden = true; if (placementNode) stopPlacement(false); }
     if (!pos || !scene) { hide(); return; }
     var sr = scene.getBoundingClientRect();
     if (sr.height < 40 || sr.width < 40) { hide(); return; }
@@ -565,8 +646,10 @@
           glassBottom - glassTop >= labelHeight * 3) {
         labelHeight = Math.ceil(labelFont * 2.16 + 2);
       }
-      labelTop = glassBottom - labelHeight;
-      var objectBottom = Math.min(displayFloor, labelTop - 1);
+      labelTop = pos.plaqueY
+        ? Math.max(shown.top, Math.min(glassBottom - labelHeight, ir.top + (dy + pos.plaqueY * photoH) * ky))
+        : glassBottom - labelHeight;
+      var objectBottom = Math.min(displayFloor - (pos.plaqueY ? Math.min(3, shownWidth * .038) : 0), labelTop - 1);
       var pictureHeight = objectBottom - glassTop;
       if (labelWidth < 20 || pictureHeight < 8) { hide(); return; }
       hasLabelRoom = true;
@@ -580,6 +663,9 @@
         iconSize = iconHeight = Math.floor(Math.min(24, pictureHeight));
       }
       cy = objectBottom - iconHeight / 2;
+      if (pos.physics && photoItem) {
+        glass = { left: shown.left + clearance, right: shown.right - clearance, top: glassTop, bottom: objectBottom };
+      }
     }
     var size = pos.wide ? clamp(Math.round(Math.min(shownWidth, 76)),46,76)
       : clamp(Math.round(cabinet.right - cabinet.left),46,54);
@@ -607,7 +693,10 @@
     var labelText = mm ? mm.title : (a ? '골동품 전시' : '진열장');
     var layout = [target.left - sr.left,target.top - sr.top,size,sx,sy,cx,cy,label && label.left,
       label && label.top,labelWidth,labelHeight,labelFont,iconSize,iconHeight,!!pos.wide,!!mm,labelText,mm && mm.icon,choice && choice.sku,!!photoItem].join('|');
-    if (layout === lastLayout && !el.hidden) return;
+    if (layout === lastLayout && !el.hidden) {
+      releasePlacement(el, glass, sx, sy); return;
+    }
+    if (placementNode) stopPlacement(false);
     lastLayout = layout;
     el.hidden = false;
     el.style.left = (target.left - sr.left) * sx + 'px';
@@ -621,6 +710,13 @@
     var plate = el.querySelector('.co-stage-plate');
     el.classList.toggle('is-empty', !mm);
     el.classList.toggle('is-wide-case', !!pos.wide);
+    el.classList.toggle('is-recessed-case', !!pos.plaqueY);
+    if (pos.plaqueY && glass) {
+      el.style.setProperty('--case-glass-x', (glass.left - target.left) * sx + 'px');
+      el.style.setProperty('--case-glass-y', (glass.top - target.top) * sy + 'px');
+      el.style.setProperty('--case-glass-width', (glass.right - glass.left) * sx + 'px');
+      el.style.setProperty('--case-glass-height', (glass.bottom - glass.top) * sy + 'px');
+    }
     ic.style.height = photoItem || pos.wide ? iconHeight+'px' : '';
     ic.innerHTML = artifact(choice && choice.sku,mm ? mm.icon : '+');
     if (tightArt) {
@@ -641,6 +737,7 @@
     el.setAttribute('aria-label', mm ? '진열장 · ' + mm.title + ' 전시 중 — 눌러서 바꾸거나 빼기'
       : '빈 유리 진열장 — 눌러서 골동품 전시');
     el.title = mm ? mm.title + ' · 진열장 관리' : '빈 유리 진열장 · 골동품 전시하기';
+    releasePlacement(el, glass, sx, sy);
   }
 
   /* ── 연결 ──────────────────────────────────────────────────────────── */

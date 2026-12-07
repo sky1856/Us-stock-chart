@@ -172,3 +172,52 @@
 .co-stage-case.is-wide-case .co-stage-ic .co-antique-art{
   width:100%;height:100%;aspect-ratio:auto
 }
+
+/* Visual exhibit motion only. The stage button, glass and plaque never move. */
+.co-stage-case.is-wide-case .co-stage-ic .co-antique-art.co-stage-placing{
+  transform:translate(var(--case-place-x,0px),var(--case-place-y,0px)) scale(var(--case-place-depth,1));
+  transform-origin:center;
+  will-change:transform
+}
+@media(prefers-reduced-motion:reduce){
+  .co-stage-case.is-wide-case .co-stage-ic .co-antique-art.co-stage-placing{transform:none;will-change:auto}
+}
+
+/* Brushed brass nameplate lives on the stone below the cabinet, not over the glass. */
+.co-stage-case.is-recessed-case .co-stage-plate{
+  border-color:#ad874c;color:#ffefd2;
+  background:linear-gradient(108deg,#3f2a17,#6b4a2a 52%,#3f2915);
+  box-shadow:inset 0 1px #fbd79557,0 1px 2px #160d08b8
+}
+/* The same scene coordinates must drive the background and overlay. On desktop
+   convert only the approved room to a straight photo plane, with the room's
+   3D depth still visible in the art. Unchanged offices keep their current setup. */
+@media(min-width:901px), (orientation:landscape){
+  body.office-alt.mode3d:not(.meet-alt) #scene:has(#plane img.roomshot[src*="office-salon-recess.webp"]) #stage3d{
+    transform:none;transform-style:flat
+  }
+  body.office-alt.mode3d:not(.meet-alt) #scene:has(#plane img.roomshot[src*="office-salon-recess.webp"]) #plane{
+    inset:0;width:100%;height:100%!important;transform:none
+  }
+  body.office-alt.mode3d:not(.meet-alt) #scene #plane img.roomshot[src*="office-salon-recess.webp"]{
+    object-fit:cover;object-position:50% 65%;-webkit-mask-image:none;mask-image:none
+  }
+}
+/* A faint front-glass reflection passes in front of the antique, not behind it. */
+.co-stage-case.is-recessed-case:not(.is-empty)::after{
+  content:"";position:absolute;pointer-events:none;z-index:1;
+  left:var(--case-glass-x);top:var(--case-glass-y);
+  width:var(--case-glass-width);height:var(--case-glass-height);
+  background:linear-gradient(117deg,transparent 20%,#f9e6ba0e 37%,transparent 42%,
+      transparent 72%,#fff7db10 80%,transparent 82%)
+}
+@media(prefers-reduced-motion:no-preference){
+  .co-stage-case.is-recessed-case:has(.co-stage-placing)::after{
+    animation:co-recess-glass-light 560ms ease-out both
+  }
+  @keyframes co-recess-glass-light{
+    from{opacity:.45}
+    28%{opacity:1}
+    to{opacity:.8}
+  }
+}
