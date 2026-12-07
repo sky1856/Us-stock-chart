@@ -34,6 +34,29 @@ function scopedScanner(scanner,sha){
   return {m,index:new Map(m.dates.map((x,i)=>[x,i]))};
 }
 
+// The current round contract is long-only: one position per team and ticker,
+// sold in full. Rebuild fee-inclusive cost from the preceding verified buy.
+function verifyRoundPositions(fills) {
+  const holding=new Map(), latestDay=new Map();
+  const ordered=[...fills].sort((a,b)=>a.marketDate.localeCompare(b.marketDate));
+  for(const fill of ordered){
+    const key=JSON.stringify([fill.teamId,fill.symbol]), p=holding.get(key);
+    if(latestDay.get(key)===fill.marketDate)fail('multiple_fills_same_open');
+    latestDay.set(key,fill.marketDate);
+    const gross=Math.round(fill.priceMicrosUsd*(fill.quantityMicros/1e6));
+    if(!Number.isSafeInteger(gross))fail('invalid_fill_notional');
+    if(fill.side==='buy'){
+      if(p||!Number.isSafeInteger(gross+fill.feeMicrosUsd))fail('verified_position_already_open');
+      holding.set(key,{units:fill.quantityMicros,cost:gross+fill.feeMicrosUsd});
+    }else{
+      if(!p||p.units!==fill.quantityMicros)fail('verified_matching_buy_required');
+      if(fill.entryCostMicrosUsd!==p.cost)fail('verified_entry_cost_mismatch');
+      if(fill.realizedPnlMicrosUsd!==gross-fill.feeMicrosUsd-p.cost)fail('verified_realized_pnl_mismatch');
+      holding.delete(key);
+    }
+  }
+}
+
 /*
  trustedManifestSha256 is set independently by the trusted publisher/operator; it
  is not accepted from the browser or derived from the submitted artifact.
@@ -92,6 +115,7 @@ export function loadCompetitionBundle({manifestBytes,fillBytes,scannerBytes,trus
       f.side==='sell'?f.realizedPnlMicrosUsd/f.entryCostMicrosUsd*100:null,t.feeBps,t.slippageBps,
       manifest.datasetSha256,m.asOf];
   });
+  verifyRoundPositions(input.fills);
   const fields=['대회 ID','팀원 이름','전략 방법','전략 버전','판단 사유','판단일','판단 종가','판단 20일 이동평균','판단 시 5일 등락률(%)',
     '체결일','종목','매매','체결가(USD)','수량','수수료(USD)','실현손익(USD)','실현수익률(%)','수수료율(bp)','슬리피지(bp)','시세 해시','시세 기준일'];
   return {manifest,fillBytes,csv:'\uFEFF'+[fields,...enriched].map(r=>r.map(csv).join(',')).join('\r\n')};

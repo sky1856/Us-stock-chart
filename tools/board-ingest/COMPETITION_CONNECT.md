@@ -70,3 +70,19 @@ a production result until the owner explicitly publishes it.
 Use `CKQ_PINNED_SCANNER=... node --test tools/board-ingest/cohort-public.test.mjs`
 with the snapshot pinned by the release config and installed PGlite to verify
 the actual 155-fill round and three public pages without writing to production.
+
+## Keep the regular standings and recorded USD replay separate
+
+The existing regular standings action maps static `HQ_SIM` aggregates into
+`hq_wallets`. Its published data does not include an execution ID, position,
+price, quantity, decision date, or original order for an individual fill. Its
+game-economy totals must not be repackaged as USD trades. The adjacent 1/2/3/5
+year recording-only controls still run their own distinct approved historical
+replays and must not be counted as regular competition records.
+
+The artifact importer now rebuilds the long-only position within each approved
+team and symbol: the close must match an earlier verified buy in the same run,
+using its quantity and fee-inclusive cost. Open ending positions are valid.
+The first actual regular competition import still requires an authoritative
+producer connected to the same round, then an isolated double-submit acceptance
+test against the existing public projection before enabling production writes.

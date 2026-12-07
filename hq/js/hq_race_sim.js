@@ -609,7 +609,7 @@
     return '기간 <b>' + esc(per.start) + ' ~ ' + esc(per.asOf) + '</b> (' + per.days + '거래일 실제 시세) · QQQ <b class="'
       + (q >= 0 ? 'up' : 'dn') + '">' + (q >= 0 ? '+' : '−') + Math.abs(q).toFixed(2) + '%</b> · 선택 <b>'
       + on.length + '명</b> / 6명 · 누르면 순위표(hq_wallets)에 바로 반영됩니다.'
-      + '<br>· 기간이 길수록 AI 팀원 급여·예금 이자가 누적돼 회사형 임직원의 총순자산이 크게 달라집니다.';
+      + '<br>· 이 시뮬레이션은 순위만 반영하며 투자기록 게시판에는 매수·매도 체결을 남기지 않습니다.';
   }
   function paintAdmSim() {
     var box = document.querySelector('[data-sim-panel]');

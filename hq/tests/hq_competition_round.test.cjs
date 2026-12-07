@@ -38,7 +38,12 @@ test('hidden for guests, does not write on preview, after second click publishes
  assert.match(status.textContent,/4건 저장/);assert.deepEqual(requests[1],{action:'publish',run_id:a,manifest_sha256:b,round:'chart_crew'});
  picker.children[1].click();
  await button.click();
- assert.deepEqual(requests[2],{action:'preview'});
+ assert.deepEqual(requests[2],{action:'preview',round:'chart_crew_2y'});
+ picker.children[4].click();
+ await button.click();
+ assert.deepEqual(requests[3],{action:'preview'});
+ await button.click();
+ assert.deepEqual(requests[4],{action:'publish',run_id:a,manifest_sha256:b});
 });
 
 test('only the existing admin view offers a separate sign-in, without sending a request',async()=>{
