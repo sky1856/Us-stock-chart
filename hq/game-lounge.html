@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101823">
+<title>휴게 라운지 · ChoKo QUANT</title>
+<style>
+:root{color-scheme:dark;--bg:#101823;--panel:#172332;--ink:#f1f4f8;--muted:#b4c3d1;--gold:#edc982;--line:#354756;--felt:#103a39}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#1f2d3a,var(--bg) 65%);color:var(--ink);font:inherit;font-family:system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif;min-height:100vh}
+a{color:inherit}button,a{touch-action:manipulation}a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #f5ddaa;outline-offset:3px}
+main{width:min(100% - 2rem,39rem);margin-inline:auto;padding:1rem 0 2rem}.back{display:inline-flex;align-items:center;min-height:44px;font-size:.9rem;color:var(--muted);text-underline-offset:.2em}
+header{margin:1rem 0 1.2rem}header p{margin:.35rem 0;color:var(--muted);line-height:1.55}.kicker{font-size:.75rem;font-weight:800;color:var(--gold);letter-spacing:.18em}h1{font-size:clamp(1.8rem,5.6vw,2.7rem);margin:.25rem 0 .4rem;letter-spacing:-.04em}h2{font-size:1rem;margin:0}
+.score{display:grid;grid-template-columns:repeat(3,1fr);gap:.45rem;margin:0;padding:0;list-style:none}.score li{text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:.7rem;padding:.55rem .2rem;font-size:.79rem;color:var(--muted)}.score strong{display:block;font-size:1.15rem;color:var(--ink);font-variant-numeric:tabular-nums}
+.table{margin-top:.8rem;padding:clamp(.75rem,3vw,1.3rem);border:1px solid #527575;border-radius:1rem;background:radial-gradient(ellipse at top,#1d5451,var(--felt) 70%);box-shadow:0 .7rem 2rem #0004}.hand+.hand{margin-top:.75rem;padding-top:.75rem;border-top:1px solid #6aa09a55}.hand-title{display:flex;align-items:center;justify-content:space-between;gap:.65rem}.total{color:#c9e9e2;font-size:.83rem;font-variant-numeric:tabular-nums}
+.cards{display:flex;flex-wrap:wrap;gap:.35rem;min-height:4rem;align-items:center;list-style:none;margin:.55rem 0 0;padding:0}.card{display:grid;place-content:center;min-width:2.5rem;width:clamp(2.5rem,11vw,3.35rem);aspect-ratio:3/4;background:#fff9ee;color:#18212c;text-align:center;border:1px solid #fff;border-radius:.43rem;line-height:1.05;box-shadow:0 .2rem .25rem #0005;font-weight:850}.card span{display:block;font-size:.9em}.card.red{color:#a3283d}.card.backcard{background:repeating-linear-gradient(45deg,#172332 0 5px,#2d4150 5px 10px);border-color:#c2a871;color:#f5daaa}.empty{list-style:none;color:#d2e5e3;font-size:.84rem}
+#message{display:flex;align-items:center;min-height:2.9rem;margin:.85rem 0 .6rem;color:#e8edf2;line-height:1.4;font-size:.88rem}#message[data-tone="win"]{color:#b1f1db}#message[data-tone="loss"]{color:#ffccd2}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}button{min-height:44px;border-radius:.65rem;border:1px solid #4f6477;background:#1b2a3a;color:var(--ink);font:inherit;font-weight:750;cursor:pointer;padding:.45rem .55rem}button.primary{background:#ebcb8a;border-color:#ffe0a0;color:#241c0e}button:disabled{opacity:.45;cursor:default}button[hidden]{display:none}.wide{grid-column:1/-1}
+.title-box{margin-top:.85rem}.title-list{list-style:none;margin:.2rem 0 0;padding:0;display:grid;gap:.45rem}.title-list li{display:grid;grid-template-columns:1.5rem minmax(0,1fr) auto;align-items:center;gap:.55rem;padding:.35rem .45rem;border:1px solid #7a644666;border-radius:.55rem;background:#222b35}.title-list small{display:block;color:var(--muted);line-height:1.4}.title-list strong{color:#f5daaa;font-size:.88rem}.title-list button{min-height:44px;min-width:4.6rem;font-size:.76rem}.title-list button[aria-pressed="true"]{background:#f1d39a;color:#261d13;border-color:#ffe1a7}
+.player-plate{display:flex;align-items:center;gap:.15rem;position:relative}.badge-emblem{width:1.5rem;height:1.5rem;display:block;flex:none}.plate-badge{position:relative;margin:0;border:0;padding:0;background:none}.plate-badge[hidden]{display:none}.plate-badge summary{display:grid;place-content:center;min-height:36px;min-width:36px;padding:0;list-style:none;border-radius:.4rem}.plate-badge summary::-webkit-details-marker{display:none}.plate-badge .badge-emblem{width:1.16rem;height:1.16rem}.plate-badge p{position:absolute;z-index:1;top:100%;left:50%;transform:translateX(-50%);white-space:nowrap;background:#18232e;border:1px solid #7a6446;border-radius:.45rem;padding:.3rem .5rem;color:#f5daaa;margin:0;font-size:.77rem}
+.sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+details{margin-top:.9rem;padding:.65rem .8rem;color:var(--muted);border:1px solid var(--line);border-radius:.65rem;font-size:.84rem;line-height:1.55}summary{cursor:pointer;min-height:30px;padding-top:.2rem;color:#e3eaf1}details p{margin:.35rem 0}.footer{font-size:.78rem;color:var(--muted);margin:.85rem 0 0;line-height:1.55}
+</style>
+<script src="js/hq_game_lounge.js?v=20261207titles3" defer></script>
+</head>
+<body>
+<main>
+<a class="back" href="./">← 가상사옥</a>
+<header>
+<div class="kicker">CHOKO QUANT · BREAK ROOM</div>
+<h1>휴게 라운지</h1>
+<p>딜러와 카드 21 한 판. 베팅 없이 5라운드를 즐겨 보세요.</p>
+</header>
+<ul class="score" aria-label="현재 세션 기록">
+<li><strong id="round">0 / 5</strong>완료</li>
+<li><strong id="wins">0</strong>승리</li>
+<li><strong id="ties">0</strong>무승부</li>
+</ul>
+<section class="table" aria-label="카드 테이블">
+<div class="hand">
+<div class="hand-title"><h2>딜러</h2><span class="total" id="dealerTotal"></span></div>
+<ol class="cards" id="dealer" aria-label="딜러 카드"></ol>
+</div>
+<div class="hand">
+<div class="hand-title"><div class="player-plate"><h2>내 카드</h2><details class="plate-badge" id="badge" hidden><summary id="badgeIcon" aria-label="칭호"></summary><p id="badgeName"></p></details></div><span class="total" id="playerTotal"></span></div>
+<ol class="cards" id="player" aria-label="내 카드"></ol>
+</div>
+</section>
+<p id="message" role="status" aria-atomic="true">시작하면 카드 두 장을 받습니다.</p>
+<div class="actions">
+<button type="button" class="primary wide" id="deal">게임 시작</button>
+<button type="button" id="hit" hidden>한 장 더</button>
+<button type="button" id="stand" hidden>여기서 멈춤</button>
+</div>
+<details class="title-box" open>
+<summary>칭호 · 장식</summary>
+<ul class="title-list"><li><svg viewBox="0 0 24 24" class="badge-emblem brass" aria-hidden="true"><path d="M12 1.7 21.3 7v10L12 22.3 2.7 17V7Z" fill="#523b25" stroke="#bc935a"/><path d="m12 4.6 2.1 4.9 5.3.5-4 3.6 1.2 5.2-4.6-2.7-4.6 2.7 1.2-5.2-4-3.6 5.3-.5Z" fill="#cfad72"/></svg><div><strong>라운지 단골</strong><small id="rule-regular"></small></div><button id="equip-regular" type="button" aria-label="라운지 단골 장식" aria-describedby="rule-regular" aria-pressed="false" disabled>잠김</button></li><li><svg viewBox="0 0 24 24" class="badge-emblem navy" aria-hidden="true"><rect x="2" y="4" width="11" height="15" rx="2" transform="rotate(-16 7 11)" fill="#131d33" stroke="#9aaec6"/><rect x="9" y="4" width="11" height="16" rx="2" transform="rotate(12 14 11)" fill="#213854" stroke="#c5d7ed"/><path d="m14.3 8 2.8 4.5-3.4 3.7-2.8-4.4Z" fill="#d2e4f2"/></svg><div><strong>첫 패의 21</strong><small id="rule-natural"></small></div><button id="equip-natural" type="button" aria-label="첫 패의 21 장식" aria-describedby="rule-natural" aria-pressed="false" disabled>잠김</button></li><li><svg viewBox="0 0 24 24" class="badge-emblem sable" aria-hidden="true"><path d="M12 1.9 21.5 5v7.4c0 5-4.5 8.2-9.5 9.7-5-1.5-9.5-4.7-9.5-9.7V5Z" fill="#15141a" stroke="#c79e55"/><path d="M12 5.5c1.5 2.7 5.8 5.2 5.8 8 0 2.2-2.9 3.4-4.5 1.9.1 1 .5 2 1.4 2.9H9.3c.9-.9 1.3-1.9 1.4-2.9-1.6 1.5-4.5.3-4.5-1.9 0-2.8 4.3-5.3 5.8-8Z" fill="#edc982"/></svg><div><strong>딜러의 라이벌</strong><small id="rule-rival"></small></div><button id="equip-rival" type="button" aria-label="딜러의 라이벌 장식" aria-describedby="rule-rival" aria-pressed="false" disabled>잠김</button></li></ul>
+<template id="icon-regular"><svg viewBox="0 0 24 24" class="badge-emblem brass" aria-hidden="true"><path d="M12 1.7 21.3 7v10L12 22.3 2.7 17V7Z" fill="#523b25" stroke="#bc935a"/><path d="m12 4.6 2.1 4.9 5.3.5-4 3.6 1.2 5.2-4.6-2.7-4.6 2.7 1.2-5.2-4-3.6 5.3-.5Z" fill="#cfad72"/></svg></template><template id="icon-natural"><svg viewBox="0 0 24 24" class="badge-emblem navy" aria-hidden="true"><rect x="2" y="4" width="11" height="15" rx="2" transform="rotate(-16 7 11)" fill="#131d33" stroke="#9aaec6"/><rect x="9" y="4" width="11" height="16" rx="2" transform="rotate(12 14 11)" fill="#213854" stroke="#c5d7ed"/><path d="m14.3 8 2.8 4.5-3.4 3.7-2.8-4.4Z" fill="#d2e4f2"/></svg></template><template id="icon-rival"><svg viewBox="0 0 24 24" class="badge-emblem sable" aria-hidden="true"><path d="M12 1.9 21.5 5v7.4c0 5-4.5 8.2-9.5 9.7-5-1.5-9.5-4.7-9.5-9.7V5Z" fill="#15141a" stroke="#c79e55"/><path d="M12 5.5c1.5 2.7 5.8 5.2 5.8 8 0 2.2-2.9 3.4-4.5 1.9.1 1 .5 2 1.4 2.9H9.3c.9-.9 1.3-1.9 1.4-2.9-1.6 1.5-4.5.3-4.5-1.9 0-2.8 4.3-5.3 5.8-8Z" fill="#edc982"/></svg></template>
+</details>
+<details>
+<summary>게임 방법</summary>
+<p>21을 넘지 않고 딜러보다 21에 가까우면 승리합니다. A는 1 또는 11, J·Q·K는 10으로 계산합니다. 딜러는 16 이하면 뽑고 17 이상이면 멈춥니다. 같은 점수는 무승부입니다.</p>
+<p>칭호 장식은 한 번에 하나만 달 수 있습니다. 내 카드 제목 옆 장식을 누르면 이름이 나오며, 장착 상태는 이 브라우저의 라운지에만 저장됩니다.</p>
+</details>
+<p class="footer">게임 결과는 라운지 안에서만 집계됩니다. 현금·G·자산·순위에는 영향이 없습니다.</p>
+<noscript><p>카드 게임을 하려면 JavaScript를 켜 주세요.</p></noscript>
+</main>
+</body>
+</html>
