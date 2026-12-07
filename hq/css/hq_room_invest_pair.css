@@ -1,0 +1,6 @@
+.mbar .mroom-invest-pair{display:inline-flex;flex:0 0 auto;align-items:center;gap:4px;white-space:nowrap}
+.app .mbar .mroom-invest-pair .mroom-invest-control{display:inline-flex;align-items:center;justify-content:center;gap:4px;box-sizing:border-box;min-height:30px;width:auto;padding:2px 7px;margin:0;border:1px solid rgba(246,205,122,.42);border-radius:999px;color:#ffe9be;background:rgba(255,214,138,.13);font:inherit;font-size:11px;font-weight:700;line-height:1.1;white-space:nowrap;text-decoration:none;cursor:pointer}
+.app .mbar .mroom-invest-pair .mroom-invest-control em{font-style:normal;font-size:11px}
+.app .mbar .mroom-invest-pair .mroom-invest-control:hover{border-color:rgba(255,224,150,.8);background:rgba(255,214,138,.2)}
+.app .mbar .mroom-invest-pair .mroom-invest-control:focus-visible{outline:2px solid #ffe1a4;outline-offset:2px}
+@media(max-width:600px){.app .mbar .mroom-invest-pair .mroom-invest-control{min-height:28px;padding:2px 6px;gap:3px;font-size:10px}.app .mbar .mroom-invest-pair .mroom-invest-control em{font-size:10px}}

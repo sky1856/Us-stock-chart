@@ -603,8 +603,21 @@ def main():
     check('💸 매각 중복 회수 차단 = 보유 플래그 먼저 삭제',
           'delete meetOwnedMap()[k];' in hqs and 'delete SHOP.offices[k];' in hqs,
           '회수 전에 보유를 지우지 않으면 같은 자산을 두 번 판다')
-    check('💸 총순자산 = 사무실·회의실 70% 잔존가',
-          'if (officeOwned(o.k)) v += sell70(o.price);' in hqs and 'if (meetRoomOwned(r.k)) v += sell70(r.price);' in hqs)
+    def hq_function(name):
+        # Match one top-level HQ function, not similar calls elsewhere in the bundle.
+        hit = re.search(r'^  function ' + re.escape(name) + r'\([^\n]*?\) \{(.*?)^  \}', hqs, re.M | re.S)
+        return hit.group(1) if hit else ''
+
+    def has_all(body, *parts):
+        return all(part in body for part in parts)
+
+    check('💸 총순자산 = 보유 사무실·회의실 구매가의 70%',
+          has_all(hq_function('assetValueMine'), 'v += officeAssetValueMine();', 'v += meetAssetValueMine();')
+          and has_all(hq_function('officeAssetValueMine'), 'OFFICES.forEach(', 'v += officeSellValue(o.k);')
+          and has_all(hq_function('meetAssetValueMine'), 'MEET_ROOMS.forEach(', 'v += meetRoomSellValue(r.k);')
+          and has_all(hq_function('officeSellValue'), 'if (!officeOwned(k)) return 0;', 'SHOP.officePaid', 'sell70(basis == null ? o.price : basis)')
+          and has_all(hq_function('meetRoomSellValue'), 'if (!meetRoomOwned(k)) return 0;', 'meetState().paid', 'sell70(paid && paid[k] != null ? paid[k] : r.price)')
+          and 'return Math.round(hqNum(price) * SELL_RATE * 100) / 100;' in hqs)
     check('📈 기업가치 = 인재가치(팀원·비서·고문 몸값 50%)',
           'function talentValueMine()' in hqs and 'function talentValueOfRow(r)' in hqs
           and 'return Math.round(v * 50) / 100;' in hqs)
