@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
+const db=new PGlite();
+const file=p=>readFile(new URL(p,import.meta.url),'utf8');
+const migration=p=>file('../../supabase/migrations/'+p);
+const uid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const season=uid(22), guest=uid(23), wallet=uid(24);
+const exec=sql=>db.exec(sql);
+const value=async(sql,p=[])=> (await db.query(sql,p)).rows[0].r;
+const staff=(action,no=null,alias=null,side=null,qty=null,key='qa')=>value('select public.ckq_hq_staff_blind_orders($1,$2,$3,$4,$5,$6,$7) r',[key,season,action,no===null?null:uid(no),alias,side,qty]);
+const device=(action,no=null,alias=null,side=null,qty=null,key='fixture')=>value('select public.ckq_device_blind_orders($1,$2,$3,$4,$5,$6,$7,$8) r',[key,guest,season,action,no===null?null:uid(no),alias,side,qty]);
+const pair=async(...v)=>{
+ const a=await staff(...v),args=v.slice();if(Number.isInteger(args[1]))args[1]+=100;
+ const b=await device(...args);
+ const normalize=x=>!x.orders?x:{...x,orders:x.orders.map(({id,...rest})=>rest)};
+ assert.deepEqual(normalize(a),normalize(b));return a;
+};
+const fixtureAge=age=>db.query("update ckq_game_round_private.seasons set starts_at=clock_timestamp()-make_interval(secs=>$1) where season_id=$2",[age,season]);
+try{
+ await exec(`create role anon;create role authenticated;create role service_role;
+ create schema ckq_game_round_private;create schema ckq_replay_private;
+ create table ckq_replay_private.accounts(id uuid primary key,game_cents bigint not null check(game_cents>=0));
+ create table ckq_game_round_private.device_guest_wallets(character_id uuid primary key,device_hash text,game_account_id uuid not null unique references ckq_replay_private.accounts(id));
+ create table ckq_game_round_private.admin_blind_wallet(character_id uuid primary key,device_hash text,account_id uuid references ckq_replay_private.accounts(id));
+ create table ckq_game_round_private.seasons(season_id uuid primary key,starts_at timestamptz not null);
+ create table ckq_game_round_private.market_rounds(season_id uuid primary key references ckq_game_round_private.seasons(season_id),payload jsonb not null,published boolean not null,day_seconds int not null);
+ create function ckq_game_round_private.use_paper_buy_budget(uuid,uuid,bigint) returns jsonb language plpgsql as $$begin raise exception 'daily path not expected in published round fixture';end;$$;
+ insert into ckq_replay_private.accounts values('${wallet}',10000);
+ insert into ckq_game_round_private.device_guest_wallets values('${guest}','fixture','${wallet}');`);
+ await exec(await file('./enrollment.sql'));
+ await value('select public.ckq_link_hq_staff_game_wallets() r');
+ await exec("update ckq_replay_private.accounts set game_cents=10000 where id=(select game_account_id from ckq_game_round_private.hq_staff_wallet_bindings where staff_key='qa')");
+ const original=await migration('20261206131727_ckq_blind_live_game_money_orders.sql');
+ await exec(original.slice(0,original.indexOf('create function ckq_game_round_private.blind_live_process(')));
+ const closes=await migration('20261206153000_ckq_blind_realized_auto_liquidations.sql');
+ await exec(closes.slice(closes.indexOf('alter table '),closes.indexOf('revoke all on function ckq_game_round_private.blind_live_realized') )+'revoke all on function ckq_game_round_private.blind_live_realized(uuid) from public,anon,authenticated,service_role;');
+ const latest=await migration('20261206165000_ckq_blind_auto_six_slots_and_round_quota.sql');
+ await exec(latest.slice(latest.indexOf('alter table ckq_game_round_private.market_rounds'),latest.indexOf('CREATE OR REPLACE FUNCTION public.ckq_blind_game_market_view')));
+ await exec(latest.slice(latest.indexOf('CREATE OR REPLACE FUNCTION ckq_game_round_private.blind_live_process'),latest.indexOf('CREATE OR REPLACE FUNCTION public.ckq_blind_admin_reset')));
+ await exec(await migration('20261207152214_ckq_shared_staff_guest_blind_orders.sql'));
+ await db.query("insert into ckq_game_round_private.seasons values($1,clock_timestamp()+interval '5 minutes')",[season]);
+ const payload={symbols:[{ticker:'FIXTURE',candles:Array.from({length:20},(_,i)=>({open:i>=2?110:100,close:i>=2?110:100}))}]};
+ await db.query('insert into ckq_game_round_private.market_rounds values($1,$2,true,60,true)',[season,payload]);
+ for(const role of ['anon','authenticated']){
+  await exec('set role '+role);await assert.rejects(staff('status'),e=>e.code==='42501');await exec('reset role');
+ }
+ await exec('set role service_role');
+ assert.deepEqual(await staff('status',null,null,null,null,'company-hire'),{status:'unavailable'});
+ assert.deepEqual(await device('status',null,null,null,null,'wrong'),{status:'unavailable'});
+ assert.equal((await pair('submit',31,'A','buy',2)).status,'orders_closed');
+ await exec('reset role');await fixtureAge(1);
+ await exec('set role service_role');
+ let q=await pair('status');assert.equal(q.quota_scope,'round');assert.equal(q.cap_cents,3000);
+ assert.equal((await pair('submit',31,'A','buy',2)).status,'submitted');
+ assert.equal((await pair('submit',31,'A','buy',2)).orders.length,1);
+ assert.equal((await pair('submit',31,'A','buy',1)).status,'request_conflict');
+ assert.equal((await pair('submit',32,'A','buy',2)).status,'submitted');
+ await exec('reset role');await fixtureAge(61);await exec('set role service_role');
+ q=await pair('status');assert.equal(q.orders[0].reason,'round_limit');
+ assert.equal(q.holdings[0].qty,2);assert.equal(q.remaining_cents,1000);assert.equal(q.game_cents,8000);
+ assert.equal((await pair('submit',33,'A','sell',2)).status,'submitted');
+ await exec('reset role');await fixtureAge(121);await exec('set role service_role');
+ q=await pair('status');assert.equal(q.game_cents,10200);assert.equal(q.remaining_cents,1000);
+ assert.equal(q.realized.manual_net_cents,200);assert.deepEqual(q.holdings,[]);
+ await exec('reset role');
+ assert.equal(await value(`select count(*)::int r from ckq_game_round_private.hq_staff_wallet_bindings b
+   join ckq_replay_private.accounts a on a.id=b.game_account_id where b.staff_key<>'qa' and a.game_cents=0`),5);
+ console.log('PASS guest/employee same open gates, queue, repeat, 30% grouped cap, sell realized and no cap refill; denied unsigned and hired AI');
+}finally{await db.close();}
