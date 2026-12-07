@@ -236,4 +236,5 @@
 #showcaseModal .case-3d-toggle{justify-self:start;min-height:44px}
 #showcaseModal .case-3d-toggle:focus-visible{outline:2px solid #fff1be;outline-offset:2px}
 #showcaseModal .case-3d-host{overflow:hidden;border-radius:8px;background:#17130f}
-#showcaseModal .case-3d-host iframe{display:block;width:100%;height:clamp(248px,72vw,333px);border:0}
+#showcaseModal .case-3d-host iframe{display:block;width:100%;height:clamp(270px,82vw,438px);border:0}
+#showcaseModal .hqsheet:has(.case-3d-host:not([hidden])){width:min(748px,100%)}
