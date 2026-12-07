@@ -79,16 +79,88 @@
 
   if (typeof document === 'undefined') return;
   const byId = id => document.getElementById(id);
+  const SESSION = 'ckq.hq.game-lounge.play-scope.v1';
+  const BINDING = 'ckq.game.device-character.v1';
+  function read(key) {
+    try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (_) { return null; }
+  }
+  function scopeStillApplies(scope) {
+    try {
+      const slot = localStorage.getItem('ckq.hq.slot') || 'main';
+      if (/^local:c[a-z0-9]+$/.test(scope)) {
+        const slots = read('ckq.hq.slots');
+        return scope === 'local:' + slot && Array.isArray(slots) && slots.some(s => s && s.id === slot);
+      }
+      if (slot !== 'main') return false;
+      if (scope === 'chair:main') return localStorage.getItem('ckq.adm.known') === '1';
+      return /^device:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(scope)
+        && scope === 'device:' + localStorage.getItem(BINDING);
+    } catch (_) { return false; }
+  }
+  function currentHqScope() {
+    try {
+      const slot = localStorage.getItem('ckq.hq.slot') || 'main';
+      if (slot !== 'main') return scopeStillApplies('local:' + slot) ? 'local:' + slot : '';
+      if (scopeStillApplies('chair:main')) return 'chair:main';
+      const wallet = window.ckqDeviceWallet?.getVerifiedBalances();
+      const scope = 'device:' + (wallet?.character_id || '');
+      return scopeStillApplies(scope) ? scope : '';
+    } catch (_) { return ''; }
+  }
+  function enabled(key, state) {
+    return !!state && (key === 'regular' ? Number.isInteger(state.progress) && state.progress >= BADGE_GOAL
+      : (key === 'natural' || key === 'rival') && state[key] === true);
+  }
+  function keyOf(scope) { return scope ? BADGE_KEY + ':' + scope : BADGE_KEY; }
+  const launch = document.querySelector('[data-dealer-lounge]');
+  if (launch) {
+    const badge = document.querySelector('[data-dealer-profile-title]');
+    function paint() {
+      if (!badge) return;
+      const scope = currentHqScope();
+      const state = scope ? read(keyOf(scope)) : null;
+      const key = state?.equipped;
+      const name = enabled(key, state) ? titles[key].name : '';
+      badge.textContent = name ? '♠ ' + name : '';
+      badge.hidden = !name;
+    }
+    function launchAsCharacter(event) {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      try {
+        const scope = currentHqScope();
+        if (!scope) { sessionStorage.removeItem(SESSION); return; }
+        sessionStorage.setItem(SESSION, scope);
+        const href = new URL(launch.href);
+        href.searchParams.set('profile', '1');
+        event.preventDefault();
+        location.assign(href.href);
+      } catch (_) {}
+    }
+    launch.addEventListener('click', launchAsCharacter);
+    window.addEventListener('ckq-device-wallet-updated', paint);
+    window.addEventListener('pageshow', paint);
+    window.addEventListener('storage', evt => { if (!evt.key || evt.key === BINDING || evt.key === 'ckq.hq.slot' || evt.key.startsWith(BADGE_KEY)) paint(); });
+    paint();
+    return;
+  }
+  if (!byId('deal')) return;
+  let playScope = '';
+  try {
+    const scope = sessionStorage.getItem(SESSION);
+    if (new URLSearchParams(location.search).get('profile') === '1' && scopeStillApplies(scope)) playScope = scope;
+  } catch (_) {}
+  byId('loungeTitleScope').textContent = playScope
+    ? '이 캐릭터로 해금하고 장착한 칭호는 같은 브라우저의 게스트룸에 표시됩니다.'
+    : '이 브라우저의 라운지에만 저장됩니다. 캐릭터 칭호는 게스트룸에서 라운지에 들어가 획득하세요.';
   const game = createGame();
   let title = { progress: 0, natural: false, rival: false, equipped: '' };
   let countedRounds = 0;
   function unlocked(key) {
-    return key === 'regular' ? title.progress >= BADGE_GOAL
-      : (key === 'natural' || key === 'rival') && title[key] === true;
+    return enabled(key, title);
   }
   try {
-    const saved = JSON.parse(localStorage.getItem(BADGE_KEY) || 'null');
-    const old = saved ? null : JSON.parse(localStorage.getItem(OLD_TITLE_KEY) || 'null');
+    const saved = read(keyOf(playScope));
+    const old = saved || playScope ? null : read(OLD_TITLE_KEY);
     if (saved && Number.isInteger(saved.progress)) {
       title.progress = Math.min(BADGE_GOAL, Math.max(0, saved.progress));
       title.natural = saved.natural === true;
@@ -97,13 +169,13 @@
     } else if (old && Number.isInteger(old.progress)) {
       title.progress = Math.min(BADGE_GOAL, Math.max(0, old.progress));
       if (old.visible === true && unlocked('regular')) title.equipped = 'regular';
-    } else if (localStorage.getItem(LEGACY_BADGE) === '1') {
+    } else if (!playScope && localStorage.getItem(LEGACY_BADGE) === '1') {
       title.progress = BADGE_GOAL;
       title.equipped = 'regular';
     }
   } catch (_) {}
   function saveTitle() {
-    try { localStorage.setItem(BADGE_KEY, JSON.stringify(title)); } catch (_) {}
+    try { if (!playScope || scopeStillApplies(playScope)) localStorage.setItem(keyOf(playScope), JSON.stringify(title)); } catch (_) {}
   }
   function renderTitle() {
     for (const [key, def] of Object.entries(titles)) {

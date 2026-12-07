@@ -31,6 +31,7 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
 <link rel="stylesheet" href="css/hq_bank_navigation.css?v=20261207-bankdirect1">
 <link rel="stylesheet" href="css/hq_wallet_visibility.css?v=20261207-refresh1">
 <style>.lb-h .lb-review-go{display:inline-flex;align-items:center;flex:none;margin-left:auto;min-height:28px;padding:0 8px;border:1px solid #7a6747;border-radius:8px;background:#25283b;color:#ffe7b6;font-size:11px;text-decoration:none}.lb-h .lb-review-go:focus-visible{outline:2px solid #ffd680;outline-offset:2px}</style>
+<style>.gr-dealer-name{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.gr-dealer-name [data-dealer-profile-title]{margin-top:0;color:#ffe7b6}.gr-dealer-name [hidden]{display:none!important}</style>
 </head>
 <body>
 
@@ -644,7 +645,7 @@ function investKeyOf(slot) { return 'ckq.hq.invest.v1' + (!slot || slot === 'mai
       <div class="gr-top">
         <div class="gr-card gr-hero">
           <div class="gr-who">
-            <b data-gr="name">박지훈</b>
+            <div class="gr-dealer-name"><b data-gr="name">박지훈</b><span class="gr-wallet" data-dealer-profile-title hidden></span></div>
             <button type="button" class="hq-mini" data-name-edit="1" title="내 이름 수정">✏️ 이름 변경</button>
             <span>대회의실 상석 캐릭터 · 이름은 입장 이름으로 저장됩니다</span>
             <span class="gr-wallet ckq-hidden-legacy" data-gr-wallet>🪙 <span data-ckq-legacy-dollar-label>관리자 방 지갑 테스트 잔액</span> <b data-wallet>—</b></span>
@@ -1434,6 +1435,7 @@ Promise.all([
 <script src="js/hq_blind_popup.js?v=20261207-holdings1" defer></script>
 <script src="js/hq_staff_shop.js?v=20261207-sscard1"></script>
 <script src="js/hq_device_wallet.js?v=20261206-walletclean2"></script>
+<script src="js/hq_game_lounge.js?v=20261207titleprofile1" defer></script>
 <script src="js/hq_device_game_bank.js?v=20261207-bankdesk1"></script>
 <script src="js/hq_bank_navigation.js?v=20261207-bankplain1"></script>
 <script src="js/hq_quest_ui.js?v=20261207-teamlock1"></script>

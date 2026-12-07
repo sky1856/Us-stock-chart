@@ -20,7 +20,7 @@ header{margin:1rem 0 1.2rem}header p{margin:.35rem 0;color:var(--muted);line-hei
 .sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 details{margin-top:.9rem;padding:.65rem .8rem;color:var(--muted);border:1px solid var(--line);border-radius:.65rem;font-size:.84rem;line-height:1.55}summary{cursor:pointer;min-height:30px;padding-top:.2rem;color:#e3eaf1}details p{margin:.35rem 0}.footer{font-size:.78rem;color:var(--muted);margin:.85rem 0 0;line-height:1.55}
 </style>
-<script src="js/hq_game_lounge.js?v=20261207titles3" defer></script>
+<script src="js/hq_game_lounge.js?v=20261207titleprofile1" defer></script>
 </head>
 <body>
 <main>
@@ -52,7 +52,9 @@ details{margin-top:.9rem;padding:.65rem .8rem;color:var(--muted);border:1px soli
 <button type="button" id="stand" hidden>여기서 멈춤</button>
 </div>
 <details class="title-box" open>
+
 <summary>칭호 · 장식</summary>
+<p class="sub" id="loungeTitleScope"></p>
 <ul class="title-list"><li><svg viewBox="0 0 24 24" class="badge-emblem brass" aria-hidden="true"><path d="M12 1.7 21.3 7v10L12 22.3 2.7 17V7Z" fill="#523b25" stroke="#bc935a"/><path d="m12 4.6 2.1 4.9 5.3.5-4 3.6 1.2 5.2-4.6-2.7-4.6 2.7 1.2-5.2-4-3.6 5.3-.5Z" fill="#cfad72"/></svg><div><strong>라운지 단골</strong><small id="rule-regular"></small></div><button id="equip-regular" type="button" aria-label="라운지 단골 장식" aria-describedby="rule-regular" aria-pressed="false" disabled>잠김</button></li><li><svg viewBox="0 0 24 24" class="badge-emblem navy" aria-hidden="true"><rect x="2" y="4" width="11" height="15" rx="2" transform="rotate(-16 7 11)" fill="#131d33" stroke="#9aaec6"/><rect x="9" y="4" width="11" height="16" rx="2" transform="rotate(12 14 11)" fill="#213854" stroke="#c5d7ed"/><path d="m14.3 8 2.8 4.5-3.4 3.7-2.8-4.4Z" fill="#d2e4f2"/></svg><div><strong>첫 패의 21</strong><small id="rule-natural"></small></div><button id="equip-natural" type="button" aria-label="첫 패의 21 장식" aria-describedby="rule-natural" aria-pressed="false" disabled>잠김</button></li><li><svg viewBox="0 0 24 24" class="badge-emblem sable" aria-hidden="true"><path d="M12 1.9 21.5 5v7.4c0 5-4.5 8.2-9.5 9.7-5-1.5-9.5-4.7-9.5-9.7V5Z" fill="#15141a" stroke="#c79e55"/><path d="M12 5.5c1.5 2.7 5.8 5.2 5.8 8 0 2.2-2.9 3.4-4.5 1.9.1 1 .5 2 1.4 2.9H9.3c.9-.9 1.3-1.9 1.4-2.9-1.6 1.5-4.5.3-4.5-1.9 0-2.8 4.3-5.3 5.8-8Z" fill="#edc982"/></svg><div><strong>딜러의 라이벌</strong><small id="rule-rival"></small></div><button id="equip-rival" type="button" aria-label="딜러의 라이벌 장식" aria-describedby="rule-rival" aria-pressed="false" disabled>잠김</button></li></ul>
 <template id="icon-regular"><svg viewBox="0 0 24 24" class="badge-emblem brass" aria-hidden="true"><path d="M12 1.7 21.3 7v10L12 22.3 2.7 17V7Z" fill="#523b25" stroke="#bc935a"/><path d="m12 4.6 2.1 4.9 5.3.5-4 3.6 1.2 5.2-4.6-2.7-4.6 2.7 1.2-5.2-4-3.6 5.3-.5Z" fill="#cfad72"/></svg></template><template id="icon-natural"><svg viewBox="0 0 24 24" class="badge-emblem navy" aria-hidden="true"><rect x="2" y="4" width="11" height="15" rx="2" transform="rotate(-16 7 11)" fill="#131d33" stroke="#9aaec6"/><rect x="9" y="4" width="11" height="16" rx="2" transform="rotate(12 14 11)" fill="#213854" stroke="#c5d7ed"/><path d="m14.3 8 2.8 4.5-3.4 3.7-2.8-4.4Z" fill="#d2e4f2"/></svg></template><template id="icon-rival"><svg viewBox="0 0 24 24" class="badge-emblem sable" aria-hidden="true"><path d="M12 1.9 21.5 5v7.4c0 5-4.5 8.2-9.5 9.7-5-1.5-9.5-4.7-9.5-9.7V5Z" fill="#15141a" stroke="#c79e55"/><path d="M12 5.5c1.5 2.7 5.8 5.2 5.8 8 0 2.2-2.9 3.4-4.5 1.9.1 1 .5 2 1.4 2.9H9.3c.9-.9 1.3-1.9 1.4-2.9-1.6 1.5-4.5.3-4.5-1.9 0-2.8 4.3-5.3 5.8-8Z" fill="#edc982"/></svg></template>
 </details>
