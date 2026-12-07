@@ -1145,8 +1145,15 @@
       roster.map(function(p){return [p.id,p.dept||'',p.love||'',deptTendOf(p),personRank(p),items(p),locked(p)];})
     ])};
   }
-  function hqTeamAutoPlan() {
+  // One planner for all advisors: profiles change scoring, never eligibility or locks.
+  function hqTeamProfile(key) {
+    if(key==='hot') return {key:'hot',label:'수익 우선',note:'팀 수익 시너지를 더 높게 평가합니다.',weights:[4,1,1]};
+    if(key==='safe') return {key:'safe',label:'방어 우선',note:'팀 방어 시너지를 더 높게 평가합니다.',weights:[1,4,1]};
+    return {key:'bal',label:'균형 편성',note:'팀 수익과 방어를 함께 평가합니다.',weights:[2,2,1]};
+  }
+  function hqTeamAutoPlan(profileKey) {
     if (!canManageCrew() || !SHOP.company) return null;
+    var profile=hqTeamProfile(profileKey), w=profile.weights;
     var state=hqTeamAutoSnapshot(), roster=state.roster, byId=new Map(), seen=new Set();
     var teams=state.teams.map(function(d){
       var m=roster.filter(function(p){return p.dept===d.id;});
@@ -1173,7 +1180,7 @@
       units.push({members:q?[p,q]:[p],team:origin(p)});
     });
     var names=new Set(teams.map(function(t){return t.nm;})), added=[], next=1;
-    function synergy(c){return c.profit*2+c.guard*2+c.loyal;}
+    function synergy(c){return c.profit*w[0]+c.guard*w[1]+c.loyal*w[2];}
     function score(t,m){
       var n=m.length;
       if(!n)return 0;
@@ -1250,12 +1257,12 @@
       }).sort(function(a,b){return b.score-a.score;})[0];
       shortages.push({team:t.nm,count:2-t.members.length,role:kindLabel[role.kind]});
     });
-    return {wallet:SHOP,company:SHOP.company,stamp:state.stamp,newTeams:added,moves:moves,teams:teams,shortages:shortages,byId:byId,state:state};
+    return {wallet:SHOP,company:SHOP.company,stamp:state.stamp,profile:profile,newTeams:added,moves:moves,teams:teams,shortages:shortages,byId:byId,state:state};
   }
   function hqTeamAutoApply(plan) {
     if (!plan || plan.wallet!==SHOP || plan.company!==SHOP.company || !canManageCrew() ||
         (typeof MEET_RUN!=='undefined' && MEET_RUN && MEET_RUN.busy))return false;
-    var now=hqTeamAutoPlan();
+    var now=hqTeamAutoPlan(plan.profile && plan.profile.key);
     if (!now || !plan.moves.length || now.stamp!==plan.stamp || JSON.stringify(now.moves)!==JSON.stringify(plan.moves))return false;
     var target=new Map(), oldIds=new Set(depts().map(function(d){return d.id;})), seed=Date.now().toString(36);
     var newRows=now.newTeams.map(function(t,i){
