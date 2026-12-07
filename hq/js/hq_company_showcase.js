@@ -44,14 +44,13 @@
     'founder-pocketwatch': ['◷', 'rare', '창립자의 황금 회중시계']
   };
 
-  /* 대표실 5종 — 진열장 안에서 골동품이 놓이는 자리(이미지 대비 비율).
-     x0,x1 = 가로, y0,y1 = 세로. 2026-12-07 새 배경(office-*.webp) 기준 실측. */
+  /* Image-relative cabinet bounds and center of the top of each display stand. */
   var CASE_POS = {
-    garage: { x0: 0.287, x1: 0.333, y0: 0.335, y1: 0.435 },
-    wall: { x0: 0.435, x1: 0.475, y0: 0.415, y1: 0.515 },
-    sky: { x0: 0.828, x1: 0.878, y0: 0.418, y1: 0.523 },
-    cyber: { x0: 0.835, x1: 0.895, y0: 0.435, y1: 0.565 },
-    salon: { x0: 0.882, x1: 0.922, y0: 0.500, y1: 0.605 }
+    garage: { x0:.265, x1:.364, y0:.255, y1:.464, standX:.316, standY:.408 },
+    wall:   { x0:.386, x1:.504, y0:.217, y1:.550, standX:.448, standY:.516 },
+    sky:    { x0:.826, x1:.906, y0:.241, y1:.579, standX:.861, standY:.515 },
+    cyber:  { x0:.773, x1:.960, y0:.106, y1:.840, standX:.865, standY:.582 },
+    salon:  { x0:.836, x1:.969, y0:.230, y1:.816, standX:.897, standY:.610 }
   };
 
   var items = null;        /* 마지막으로 확인한 보유 목록 */
@@ -486,16 +485,15 @@
     var cabinet = rect(ir.left + (dx + pos.x0 * photoW) * kx,
       ir.top + (dy + pos.y0 * photoH) * ky,
       (pos.x1 - pos.x0) * photoW * kx, (pos.y1 - pos.y0) * photoH * ky);
-    /* On a narrow crop the actual cabinet can be outside the photo. Keep the
-       existing occupied exhibit accessible at the nearest edge, not on other furniture. */
+    /* Never substitute an edge badge for a cropped cabinet. The mobile photo
+       framing keeps the physical cabinet visible and the item on its pedestal. */
     var shown = intersect(cabinet, visible);
-    var cropped = area(shown) < area(cabinet) * .25;
-    if (cropped && !choice) { hide(); return; }
-    var cx = cropped ? clamp((cabinet.left + cabinet.right) / 2, visible.left + 12, visible.right - 12)
-      : (shown.left + shown.right) / 2;
-    var cy = cropped ? clamp((cabinet.top + cabinet.bottom) / 2, visible.top + 12, visible.bottom - 12)
-      : (shown.top + shown.bottom) / 2;
-    var size = clamp(Math.round(Math.max(cabinet.right - cabinet.left, cabinet.bottom - cabinet.top)),46,54);
+    var standX = ir.left + (dx + pos.standX * photoW) * kx;
+    var standY = ir.top + (dy + pos.standY * photoH) * ky;
+    if (shown.right - shown.left < (cabinet.right - cabinet.left) * .75 ||
+        standX < shown.left || standX > shown.right || standY < shown.top || standY > shown.bottom) { hide(); return; }
+    var cx = standX, cy = standY - (choice ? 18 : 12);
+    var size = clamp(Math.round(cabinet.right - cabinet.left),46,54);
     if (visible.right - visible.left < size || visible.bottom - visible.top < size) { hide(); return; }
     var blocked = blockingRects(scene);
     function overlaps(r) { return blocked.some(function (b) { return area(intersect(r,b)) > 0; }); }
@@ -503,12 +501,11 @@
     /* A slight adjustment keeps the hit box off a character or control while still touching
        the same cabinet. The overlay disappears only when there is no safe nearby placement. */
     var nudges = [[0,0],[0,-10],[0,10],[-10,0],[10,0],[0,-18],[0,18],[-18,0],[18,0],[-12,-12],[12,-12],[-12,12],[12,12]];
-    if (cropped) nudges = nudges.concat([[0,-34],[0,34],[0,-54],[0,54]]);
     for (var n = 0; n < nudges.length; n++) {
       var tx = clamp(cx + nudges[n][0] - size / 2, visible.left, visible.right - size);
       var ty = clamp(cy + nudges[n][1] - size / 2, visible.top, visible.bottom - size);
       var box = rect(tx,ty,size,size);
-      if ((cropped || area(intersect(box,shown))) && !overlaps(box)) { target = box; break; }
+      if (cx >= box.left + 7 && cx <= box.right - 7 && cy >= box.top + 7 && cy <= box.bottom - 7 && !overlaps(box)) { target = box; break; }
     }
     if (!target) { hide(); return; }
     var stageW = scene.clientWidth || sr.width, stageH = scene.clientHeight || sr.height;
@@ -523,7 +520,7 @@
     var a = auth();
     var mm = choice && meta(choice.sku,choice.title);
     var labelText = mm ? mm.title : (a ? '골동품 전시' : '진열장');
-    var layout = [target.left - sr.left,target.top - sr.top,size,sx,sy,label && label.left,
+    var layout = [target.left - sr.left,target.top - sr.top,size,sx,sy,cx,cy,label && label.left,
       label && label.top,labelWidth,!!mm,labelText,mm && mm.icon].join('|');
     if (layout === lastLayout && !el.hidden) return;
     lastLayout = layout;

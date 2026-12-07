@@ -61,3 +61,14 @@
 .co-stage-case.is-empty .co-stage-ic{width:24px;height:24px;border:1px dashed #f2d9a191;border-radius:50%;font-size:16px;color:#f4dfb4cc;text-shadow:none;background:#0b122099}
 .co-stage-case:hover .co-stage-ic,.co-stage-case:focus-visible .co-stage-ic{color:#fff6df;border-color:#fff0c7;text-shadow:0 0 16px #ffe2a3cc,0 2px 4px #000c}
 .co-stage-case:focus-visible{outline:2px solid #fff1be;outline-offset:2px;border-radius:8px}
+
+/* Match the five existing room photos to their actual cabinet positions without stretching.
+   Desktop keeps the original framing. A mobile-only crop preserves each cabinet's full width. */
+@media(max-width:760px){
+  #scene .roomshot[src*="office-garage"], #msBg[src*="office-garage"]{object-position:25% 50%;}
+  #scene .roomshot[src*="office-wall"], #msBg[src*="office-wall"]{object-position:30% 50%;}
+  #scene .roomshot[src*="office-sky"], #msBg[src*="office-sky"],
+  #scene .roomshot[src*="office-cyber"], #msBg[src*="office-cyber"],
+  #scene .roomshot[src*="office-salon"], #msBg[src*="office-salon"]{object-position:100% 50%;}
+}
+.co-stage-case:not(.is-empty) .co-stage-ic{border-color:transparent;background:none;box-shadow:none;text-shadow:0 0 7px #ffe1a666,0 2px 4px #000;}
