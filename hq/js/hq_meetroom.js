@@ -897,6 +897,14 @@
     }).join('');
     try { host.scrollTop = host.scrollHeight; } catch (e) {}
   }
+  function meetCardSymbolHTML(symbol) {
+    var sym = typeof symbol === 'string' ? symbol : '';
+    var safe = /^[A-Z0-9][A-Z0-9.-]{0,5}$/.test(sym);
+    var listed = safe && (Object.prototype.hasOwnProperty.call(meetScanMap(), sym) || (sym === 'QQQ' && meetTick(sym)));
+    if (!listed) return '<b class="mcc-sym">' + esc(sym) + '</b>';
+    return '<a class="mcc-sym mcc-chart" href="../?t=' + encodeURIComponent(sym) + '" target="_blank" rel="noopener"'
+      + ' aria-label="' + escAttr(sym + ' 검색기 차트 (새 탭)') + '">' + esc(sym) + '</a>';
+  }
   function meetCardHTML(c, interactive) {
     var badge = c.action === '축소' ? 'trim' : (c.action === '청산' ? 'exit' : (c.action === '보유' ? 'hold' : ''));
     var icon = c.action === '매수' ? '🟢' : (c.action === '추가' ? '➕' : (c.action === '축소' ? '🔻' : (c.action === '청산' ? '⛔' : '✋')));
@@ -906,7 +914,7 @@
     var roster = Array.isArray(c.roster) ? c.roster : [];
     return '<div class="mcc"' + (interactive ? ' data-mcc="' + escAttr(c.id) + '"' : '') + '>'
       + '<div class="mcc-h"><span class="mcc-badge ' + badge + '">' + icon + ' ' + esc(c.action) + '</span>'
-      + '<b class="mcc-sym">' + esc(c.sym) + '</b><span class="mcc-nm">' + esc(c.nm) + '</span>'
+      + meetCardSymbolHTML(c.sym) + '<span class="mcc-nm">' + esc(c.nm) + '</span>'
       + '<span class="mcc-conf"><span class="g"><i style="width:' + c.conf + '%"></i></span><em>확신 ' + c.conf + '%</em></span></div>'
       + '<div class="mcc-grid">'
       + '<span><i>비중</i><b>' + c.weight + '%</b></span>'

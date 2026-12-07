@@ -531,6 +531,8 @@ button.mt-p:hover{border-color:rgba(255,224,150,.6)}
 .mcc-badge.exit{background:linear-gradient(180deg,#FFC3CE,#FF8CA6);color:#fff}
 .mcc-badge.hold{background:linear-gradient(180deg,#D8E6F6,#A9C2DC)}
 .mcc-sym{font-size:14px;font-weight:900;color:#fff;letter-spacing:.02em}
+.mcc-chart{color:#f6cd7a;text-decoration:underline;text-underline-offset:3px}
+.mcc-chart:focus-visible{outline:2px solid #f6cd7a;outline-offset:3px;border-radius:2px}
 .mcc-nm{font-size:9.4px;color:#CFE9FF}
 .mcc-conf{margin-left:auto;display:flex;align-items:center;gap:5px;min-width:96px}
 .mcc-conf .g{width:56px;height:5px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden}
