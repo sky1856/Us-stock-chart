@@ -129,10 +129,20 @@
       requestStatus.textContent='입찰 결과를 확인하지 못했습니다. 저장된 같은 요청을 다시 보낼 수 있습니다.';await load();
     }finally{busy=false;}
   }
-  async function load(){
+  var loadVersion=0, lastCatalog='';
+  function canRefresh(){return document.visibilityState==='visible'&&!busy&&!listBusy&&!pending&&!listPending
+    &&!root.querySelector('form')&&!root.contains(document.activeElement);}
+  function refreshVisible(){if(canRefresh())void load(true);}
+  async function load(passive){
+    passive=passive===true;
+    if(passive&&!canRefresh())return;
+    var version=++loadVersion;
     try{
       var result=await api(body);
       if(result.status!=='catalog'||!Array.isArray(result.lots))throw Error('unavailable');
+      if(version!==loadVersion || (passive&&!canRefresh()))return;
+      var fingerprint=JSON.stringify([result.lots,result.my_awards,result.game_cents]);
+      if(passive&&lastCatalog===fingerprint)return;
       var card=document.createDocumentFragment(), owned=Number.isSafeInteger(result.game_cents)&&result.game_cents>=0;
       if(owned)card.append(element('p','내 게임머니 '+g(result.game_cents)));
       if(result.lots.length===0)card.append(element('p','현재 진행 중이거나 예정된 경매가 없습니다.'));
@@ -141,7 +151,16 @@
         const title=itemName(lot.item_key);
         var box=element('article','');
         box.append(element('p',title+' · '+(lot.state==='scheduled'?'예정':'진행 중')+(lot.leading?' · 현재 내 입찰이 최고가':'')+' · 최소 '+g(lot.minimum_cents)+' · '+date(lot.starts_at)+' ~ '+date(lot.ends_at)+' (한국시간)'));
-        if(owned&&lot.state==='open'&&!lot.leading&&typeof lot.lot_id==='string')box.append(button(g(lot.minimum_cents)+' 입찰',()=>bid(lot,title)));
+        if(lot.state==='open'&&idPattern.test(lot.lot_id||'')){
+          var bidLabel=g(lot.minimum_cents)+' 입찰';
+          if(owned&&!lot.leading)box.append(button(bidLabel,()=>bid(lot,title)));
+          else {
+            var control=element('button',lot.leading?'내 입찰이 최고가':bidLabel);
+            control.type='button';control.className='auction-action';control.disabled=true;
+            box.append(control);
+            if(!owned)box.append(element('p','입찰은 이 브라우저에 연결된 일반 캐릭터 G 지갑으로 가능합니다. 관리자 테스트 G는 사용할 수 없습니다.'));
+          }
+        }
         card.append(box);
       }
       if(Array.isArray(result.my_awards)&&result.my_awards.length){
@@ -154,13 +173,19 @@
           if(own.status==='inventory'&&Array.isArray(own.items))addInventory(card,own.items);
         }catch(_){card.append(element('p','내 골동품을 확인하지 못했습니다. 새로고침해 주세요.'));}
       }
+      if(version!==loadVersion || (passive&&!canRefresh()))return;
       addRetries(card);
-      card.append(requestStatus);
+      card.append(button('경매 새로고침',()=>load()),requestStatus);
       root.replaceChildren(card);
+      lastCatalog=fingerprint;
     }catch(_){
+      if(version!==loadVersion || passive)return;
+      lastCatalog='';
       var card=document.createDocumentFragment();card.append(element('p','경매 일정을 불러오지 못했습니다.'),button('다시 확인',load));
       addRetries(card);card.append(requestStatus);root.replaceChildren(card);
     }
   }
   load();
+  window.setInterval(refreshVisible,15000);
+  document.addEventListener('visibilitychange',refreshVisible);
 })();
