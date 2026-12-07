@@ -53,13 +53,23 @@
     'silver-inkwell','silver-fountain-pen','art-deco-desk-clock','crystal-compass','mother-of-pearl-case','founder-pocketwatch'
   ];
 
+  // Nontransparent pixel bounds in the atlas, for a snug fit behind wide glass.
+  var ART_BOUNDS = [
+    [2,16,156,87],[183,2,113,116],[341,2,117,116],[482,5,156,109],[642,13,156,94],[802,7,156,105],
+    [13,122,133,116],[162,139,156,82],[322,122,156,115],[482,140,156,80],[647,122,146,116],[835,122,89,116],
+    [2,246,156,107],[180,242,119,116],[322,248,156,103],[508,242,104,116],[642,247,156,106],[825,242,109,116],
+    [4,362,151,116],[162,368,156,104],[327,362,145,116],[493,362,134,116],[642,364,156,112],[827,362,105,116],
+    [2,513,156,54],[176,482,127,116],[322,496,156,87],[483,482,154,116],[658,482,124,116],[802,492,156,96],
+    [13,602,134,116]
+  ];
+
   /* Image-relative cabinet bounds and center of the top of each display stand. */
   var CASE_POS = {
-    garage: { x0:.265, x1:.364, y0:.255, y1:.464, standX:.316, standY:.408 },
-    wall:   { x0:.386, x1:.504, y0:.217, y1:.550, standX:.448, standY:.516 },
-    sky:    { x0:.826, x1:.906, y0:.241, y1:.579, standX:.861, standY:.515 },
-    cyber:  { x0:.773, x1:.960, y0:.106, y1:.840, standX:.865, standY:.582 },
-    salon:  { x0:.836, x1:.969, y0:.230, y1:.816, standX:.897, standY:.610 }
+    garage: { x0:.257, x1:.380, y0:.355, y1:.486, standX:.320, standY:.452, glassY:.455, wide:true },
+    wall:   { x0:.362, x1:.508, y0:.433, y1:.595, standX:.435, standY:.536, glassY:.541, wide:true },
+    sky:    { x0:.824, x1:.929, y0:.480, y1:.591, standX:.878, standY:.555, glassY:.560, wide:true },
+    cyber:  { x0:.803, x1:.966, y0:.679, y1:.812, standX:.882, standY:.768, glassY:.772, wide:true },
+    salon:  { x0:.787, x1:.950, y0:.603, y1:.805, standX:.871, standY:.730, glassY:.741, wide:true }
   };
 
   var items = null;        /* 마지막으로 확인한 보유 목록 */
@@ -461,6 +471,13 @@
     });
     return blocked;
   }
+  var labelMeasure = null;
+  function canvasMeasure(label, fontSize) {
+    labelMeasure = labelMeasure || d.createElement('canvas').getContext('2d');
+    if (!labelMeasure) return label.length * fontSize;
+    labelMeasure.font = '700 '+fontSize+'px system-ui, sans-serif';
+    return labelMeasure.measureText(label).width;
+  }
   function layoutStage() {
     var scene = stageScene();
     var el = ensureStage();
@@ -506,7 +523,8 @@
     var standY = ir.top + (dy + pos.standY * photoH) * ky;
     if (shown.right - shown.left < (cabinet.right - cabinet.left) * .75 ||
         standX < shown.left || standX > shown.right || standY < shown.top || standY > shown.bottom) { hide(); return; }
-    var photoItem = choice && ART_SKUS.indexOf(choice.sku) >= 0;
+    var tileIndex = choice ? ART_SKUS.indexOf(choice.sku) : -1;
+    var photoItem = tileIndex >= 0, tightArt = null;
     var shownWidth = shown.right - shown.left;
     var artRoom = Math.min((standY - shown.top - 3) / .74, 2 * (standX - shown.left - 2), 2 * (shown.right - standX - 2));
     var iconSize = photoItem ? Math.max(10,Math.floor(Math.min(shownWidth * .91, artRoom, 54)))
@@ -527,7 +545,44 @@
     var iconHeight = photoItem ? Math.round(iconSize * .74) : iconSize;
     var footY = choice && hasLabelRoom ? Math.min(standY+(photoItem?3:0),labelTop - 2) : standY;
     var cx = standX, cy = footY - (choice ? iconHeight / 2 : 12);
-    var size = clamp(Math.round(cabinet.right - cabinet.left),46,54);
+    if (pos.wide) {
+      // Fit the artwork and engraved plate into the visible glass opening, not the furniture's outer frame.
+      var clearance = Math.max(1.4, Math.min(5, shownWidth * .027));
+      var glassTop = shown.top + clearance;
+      var glassBottom = shown.bottom - clearance;
+      var displayFloor = pos.glassY ? Math.min(glassBottom, ir.top + (dy + pos.glassY * photoH) * ky) : glassBottom;
+      cx = (shown.left + shown.right) / 2;
+      labelWidth = Math.min(122, shownWidth - 2 * clearance);
+      labelLeft = cx - labelWidth / 2;
+      var caption = choice ? itemName(choice) : '골동품 전시';
+      labelFont = clamp(labelWidth / 8, 7, 12);
+      var measure = canvasMeasure(caption, labelFont);
+      if (measure > labelWidth - 5) {
+        labelFont = Math.max(6.5, labelFont * (labelWidth - 5) / measure);
+      }
+      minLabelHeight = labelHeight = Math.ceil(labelFont * 1.08 + 2);
+      if (canvasMeasure(caption, labelFont) > labelWidth - 5 &&
+          glassBottom - glassTop >= labelHeight * 3) {
+        labelHeight = Math.ceil(labelFont * 2.16 + 2);
+      }
+      labelTop = glassBottom - labelHeight;
+      var objectBottom = Math.min(displayFloor, labelTop - 1);
+      var pictureHeight = objectBottom - glassTop;
+      if (labelWidth < 20 || pictureHeight < 8) { hide(); return; }
+      hasLabelRoom = true;
+      if (photoItem) {
+        var bounds = ART_BOUNDS[tileIndex];
+        var scale = Math.min(labelWidth / bounds[2], pictureHeight / bounds[3], 1.4);
+        tightArt = [bounds[0],bounds[1],scale];
+        iconSize = bounds[2] * scale;
+        iconHeight = bounds[3] * scale;
+      } else {
+        iconSize = iconHeight = Math.floor(Math.min(24, pictureHeight));
+      }
+      cy = objectBottom - iconHeight / 2;
+    }
+    var size = pos.wide ? clamp(Math.round(Math.min(shownWidth, 76)),46,76)
+      : clamp(Math.round(cabinet.right - cabinet.left),46,54);
     if (visible.right - visible.left < size || visible.bottom - visible.top < size) { hide(); return; }
     var blocked = blockingRects(scene);
     function overlaps(r) { return blocked.some(function (b) { return area(intersect(r,b)) > 0; }); }
@@ -551,7 +606,7 @@
     var mm = choice && meta(choice.sku,choice.title);
     var labelText = mm ? mm.title : (a ? '골동품 전시' : '진열장');
     var layout = [target.left - sr.left,target.top - sr.top,size,sx,sy,cx,cy,label && label.left,
-      label && label.top,labelWidth,labelHeight,labelFont,iconSize,!!mm,labelText,mm && mm.icon,choice && choice.sku,!!photoItem].join('|');
+      label && label.top,labelWidth,labelHeight,labelFont,iconSize,iconHeight,!!pos.wide,!!mm,labelText,mm && mm.icon,choice && choice.sku,!!photoItem].join('|');
     if (layout === lastLayout && !el.hidden) return;
     lastLayout = layout;
     el.hidden = false;
@@ -565,8 +620,14 @@
     var ic = el.querySelector('.co-stage-ic');
     var plate = el.querySelector('.co-stage-plate');
     el.classList.toggle('is-empty', !mm);
-    ic.style.height = photoItem ? iconHeight+'px' : '';
+    el.classList.toggle('is-wide-case', !!pos.wide);
+    ic.style.height = photoItem || pos.wide ? iconHeight+'px' : '';
     ic.innerHTML = artifact(choice && choice.sku,mm ? mm.icon : '+');
+    if (tightArt) {
+      var tile = ic.firstElementChild, scale = tightArt[2];
+      tile.style.backgroundSize = (960 * scale)+'px '+(720 * scale)+'px';
+      tile.style.backgroundPosition = (-tightArt[0] * scale)+'px '+(-tightArt[1] * scale)+'px';
+    }
     plate.textContent = labelText;
     plate.hidden = !label;
     if (label) {
