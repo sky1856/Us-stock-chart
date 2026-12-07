@@ -53,12 +53,11 @@
 .case-foot{margin:2px 0 0;font-size:11px;line-height:1.5;color:#93a1b3}
 @media(max-width:420px){.case-cur{grid-template-columns:auto minmax(0,1fr);row-gap:7px}.case-cur .case-act{grid-column:1 / -1;width:100%}.case-row{grid-template-columns:auto minmax(0,1fr);row-gap:6px}.case-row .case-act{grid-column:1 / -1;width:100%}}
 
-/* ── 대표실 무대 위 진열장 자리 ──────────────────────────────────────── */
-.co-stage-case{position:absolute;z-index:7;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:1px;margin:0;padding:0;border:0;background:none;cursor:pointer;overflow:visible;line-height:1}
-.co-stage-case[hidden]{display:none}
-.co-stage-ic{display:grid;place-items:center;width:100%;height:72%;font-size:var(--case-glyph,20px);line-height:1;color:#ffe6b4;text-shadow:0 0 12px #ffd88c8c,0 2px 4px #000000cc;filter:drop-shadow(0 1px 2px #000a)}
-.co-stage-plate{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 5px;border-radius:5px;font-size:var(--case-label,9px);font-weight:800;color:#ffe3ad;background:#0b1220b8;box-shadow:0 1px 3px #0009}
-.co-stage-case.is-empty .co-stage-ic{width:62%;height:56%;border:1px dashed #f2d9a191;border-radius:50%;font-size:calc(var(--case-glyph,20px) * .7);color:#f4dfb4cc;text-shadow:none;background:#0b122055}
-.co-stage-case:hover .co-stage-ic,.co-stage-case:focus-visible .co-stage-ic{color:#fff6df;text-shadow:0 0 16px #ffe2a3cc,0 2px 4px #000c}
-.co-stage-case:focus-visible{outline:2px solid #fff1be;outline-offset:3px;border-radius:8px}
-@media(max-width:760px){.co-stage-plate{font-size:8px;padding:0 4px}}
+/* ── 대표실 무대 위 진열장: 사진의 위치에 고정된 46px 이상 조작 영역 ── */
+.co-stage-case{position:absolute;z-index:7;display:block;margin:0;padding:0;border:0;background:none;cursor:pointer;overflow:visible;line-height:1;touch-action:manipulation}
+.co-stage-case[hidden],.co-stage-case [hidden]{display:none!important}
+.co-stage-ic{position:absolute;display:grid;place-items:center;left:var(--case-pin-x,50%);top:var(--case-pin-y,50%);transform:translate(-50%,-50%);width:36px;height:36px;border:1px solid #dcb66fb8;border-radius:10px;font-size:30px;font-weight:650;line-height:1;color:#ffe5a7;background:radial-gradient(ellipse at 35% 15%,#624d28 0%,#2e251cbf 64%,#161414ed 100%);box-shadow:inset 0 1px #fff2c444,0 0 13px #ffd88c66,0 2px 6px #000b;text-shadow:0 0 6px #ffd88c88,0 1px 2px #000;pointer-events:none}
+.co-stage-plate{box-sizing:border-box;position:absolute;display:block;padding:2px 4px;border:1px solid #b58b4c9c;border-radius:5px;font-size:11px;line-height:1.15;font-weight:800;letter-spacing:-.02em;text-align:center;color:#fff1d4;background:#1b1717ef;box-shadow:0 1px 4px #000b;overflow:hidden;overflow-wrap:anywhere;max-height:30px;pointer-events:none}
+.co-stage-case.is-empty .co-stage-ic{width:24px;height:24px;border:1px dashed #f2d9a191;border-radius:50%;font-size:16px;color:#f4dfb4cc;text-shadow:none;background:#0b122099}
+.co-stage-case:hover .co-stage-ic,.co-stage-case:focus-visible .co-stage-ic{color:#fff6df;border-color:#fff0c7;text-shadow:0 0 16px #ffe2a3cc,0 2px 4px #000c}
+.co-stage-case:focus-visible{outline:2px solid #fff1be;outline-offset:2px;border-radius:8px}

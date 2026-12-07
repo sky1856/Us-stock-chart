@@ -389,7 +389,7 @@
      · 무대 사진은 두 곳에 그려진다 — 본사/사무실 무대(.plane .roomshot)와
        내 회의실 무대(#meetStage #msBg). 보이는 쪽에만 얹는다.
      · 좌표 계산은 **화면에 그려진 사진 사각형** 기준이라 3D 변형·크롭이 있어도 맞는다.
-     · 사진이 잘리거나(무대 높이 0) 서 있는 캐릭터가 진열장 자리를 가리면 얹지 않는다. */
+     · 사진 속 진열장을 기준으로 하되, 작은 화면에서도 누를 수 있는 크기로 표시한다. */
   function stageScene() { return d.getElementById('scene'); }
   function stageCandidates() {
     var out = [];
@@ -418,101 +418,136 @@
     var m = /(-?\d+(?:\.\d+)?)%/.exec(String(str || ''));
     return m ? Number(m[1]) / 100 : fallback;
   }
+  function intersect(a, b) {
+    return { left: Math.max(a.left, b.left), top: Math.max(a.top, b.top),
+      right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) };
+  }
+  function area(r) {
+    return Math.max(0, r.right - r.left) * Math.max(0, r.bottom - r.top);
+  }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function rect(x, y, W, H) { return { left:x, top:y, right:x + W, bottom:y + H }; }
+  function blockingRects(scene) {
+    var blocked = [];
+    /* Use the inner silhouette rather than the wide transparent canvas of the room character. */
+    var actors = scene.querySelectorAll('#officeOwner, #hqOfficeSecretary, #msLead, #msFigure');
+    actors.forEach(function (actor) {
+      if (actor.hidden || !actor.getClientRects().length) return;
+      var b = (actor.querySelector('img') || actor).getBoundingClientRect();
+      var padding = b.width * 0.225;
+      var core = { left:b.left + padding, right:b.right - padding,
+        top:b.top + b.height * .20, bottom:b.bottom };
+      if (area(core)) blocked.push(core);
+    });
+    scene.querySelectorAll('button:not([data-co-stage-case]), .ms-lock, #msCard, #hqOfficeSecretaryChoice').forEach(function (control) {
+      if (control.hidden || !control.getClientRects().length) return;
+      var s = w.getComputedStyle(control);
+      if (s.visibility === 'hidden' || s.pointerEvents === 'none') return;
+      var b = control.getBoundingClientRect();
+      if (area(b)) blocked.push(b);
+    });
+    return blocked;
+  }
   function layoutStage() {
+    var scene = stageScene();
     var el = ensureStage();
     if (!el) return;
     var key = menuKey();
     var pos = CASE_POS[key];
-    var scene = stageScene();
-    if (!pos || !scene) { if (!el.hidden) el.hidden = true; return; }
-    var host = null, img = null;
-    var list = stageCandidates();
+    function hide() { if (!el.hidden) el.hidden = true; }
+    if (!pos || !scene) { hide(); return; }
     var sr = scene.getBoundingClientRect();
-    if (sr.height < 40 || sr.width < 40) { if (!el.hidden) el.hidden = true; return; }
+    if (sr.height < 40 || sr.width < 40) { hide(); return; }
+    var list = stageCandidates(), img = null, visible = null;
     for (var i = 0; i < list.length; i++) {
       var c = list[i];
       var src = c.img.getAttribute('src') || '';
-      if (src.indexOf('office-' + key) === -1) continue;      /* 이 방 사진이 아니면 넘긴다 */
-      if (!c.img.naturalWidth) continue;
-      var hr0 = c.host.getBoundingClientRect();
-      if (hr0.height < 40 || hr0.width < 40) continue;        /* 무대가 접혀 있으면 얹지 않는다 */
-      var l = Math.max(hr0.left, sr.left), r = Math.min(hr0.right, sr.right);
-      var t = Math.max(hr0.top, sr.top), bt = Math.min(hr0.bottom, sr.bottom);
-      if (r - l < 40 || bt - t < 40) continue;                /* 화면 밖으로 잘린 무대 */
-      host = c.host; img = c.img;
-      break;
+      if (src.indexOf('office-' + key) === -1 || !c.img.naturalWidth || !c.img.naturalHeight) continue;
+      var h = c.host.getBoundingClientRect();
+      var r = intersect(intersect(h, sr), c.img.getBoundingClientRect());
+      if (r.right - r.left < 40 || r.bottom - r.top < 40) continue;
+      img = c.img; visible = r; break;
     }
-    if (!host) { if (!el.hidden) el.hidden = true; return; }
-    /* 사진은 무대 안에서 object-fit:cover 로 그려진다 — 잘라낸 만큼을 빼고 자리를 잡는다.
-       3D 기울기(rotateX)는 무대 자식으로 넣어 함께 받는다(그래야 사진과 같이 눕는다). */
+    if (!img) { hide(); return; }
+    /* Convert the cabinet from photo coordinates to scene pixels. A flat overlay keeps a
+       usable finger target even when the picture is perspective-transformed or tightly cropped. */
+    var ir = img.getBoundingClientRect();
     var W = img.offsetWidth || img.clientWidth, H = img.offsetHeight || img.clientHeight;
-    if (!W || !H) { el.hidden = true; return; }
-    var iw = img.naturalWidth || 1672, ih = img.naturalHeight || 941;
-    var sc = Math.max(W / iw, H / ih);
-    var op = String((w.getComputedStyle(img) || {}).objectPosition || '50% 50%').split(' ');
-    var px = ratio(op[0], 0.5), py = ratio(op[1] !== undefined ? op[1] : op[0], 0.5);
-    var dx = (W - iw * sc) * px, dy = (H - ih * sc) * py;
-    var x0 = (img.offsetLeft || 0) + dx + pos.x0 * iw * sc;
-    var x1 = (img.offsetLeft || 0) + dx + pos.x1 * iw * sc;
-    var y0 = (img.offsetTop || 0) + dy + pos.y0 * ih * sc;
-    var y1 = (img.offsetTop || 0) + dy + pos.y1 * ih * sc;
-    if (x1 - x0 < 14 || y1 - y0 < 14) { el.hidden = true; return; }
-    /* 화면에 보이는 자리(변형 반영)로 옮겨 잘림·캐릭터 가림을 판단한다 */
-    var hr = host.getBoundingClientRect();
-    var kx = hr.width / (host.offsetWidth || W), ky = hr.height / (host.offsetHeight || H);
-    var vx0 = hr.left - sr.left + x0 * kx, vx1 = hr.left - sr.left + x1 * kx;
-    var vy0 = hr.top - sr.top + y0 * ky, vy1 = hr.top - sr.top + y1 * ky;
-    var visW = Math.max(0, Math.min(vx1, sr.width) - Math.max(vx0, 0));
-    var visH = Math.max(0, Math.min(vy1, sr.height) - Math.max(vy0, 0));
-    if (visW * visH < (vx1 - vx0) * (vy1 - vy0) * 0.9) { el.hidden = true; return; }
-    /* 서 있는 캐릭터가 진열장을 가리면 얹지 않는다 — 허공에 뜬 물건이 되지 않게 */
-    var own = d.getElementById('officeOwner');
-    if (own && !own.hidden && own.getClientRects().length) {
-      /* #officeOwner 는 object-fit:contain 이라 요소 폭이 인물 폭보다 훨씬 넓다.
-         실제로 서 있는 몸통(가운데 55%)만 가림 판정에 쓴다. */
-      var oi = own.querySelector('img');
-      var ob = (oi || own).getBoundingClientRect();
-      var ow = ob.width * 0.55;
-      var orr = { left: ob.left + (ob.width - ow) / 2, right: ob.left + (ob.width + ow) / 2,
-                  top: ob.top, bottom: ob.bottom, height: ob.height };
-      var ix = Math.max(0, Math.min(sr.left + vx1, orr.right) - Math.max(sr.left + vx0, orr.left));
-      var iy = Math.max(0, Math.min(sr.top + vy1, orr.bottom) - Math.max(sr.top + vy0, orr.top));
-      var inter = (ix * iy) / Math.max(1, (vx1 - vx0) * (vy1 - vy0));
-      var cx = sr.left + (vx0 + vx1) / 2, cy = sr.top + (vy0 + vy1) / 2;
-      var inCenter = cx > orr.left && cx < orr.right && cy > orr.top + orr.height * 0.25 && cy < orr.bottom;
-      if (inter > 0.35 || inCenter) { el.hidden = true; return; }
+    if (!W || !H) { hide(); return; }
+    var iw = img.naturalWidth, ih = img.naturalHeight;
+    var style = w.getComputedStyle(img);
+    var sc = style.objectFit === 'contain' ? Math.min(W / iw,H / ih) : Math.max(W / iw,H / ih);
+    var photoW = style.objectFit === 'fill' ? W : iw * sc;
+    var photoH = style.objectFit === 'fill' ? H : ih * sc;
+    var op = String(style.objectPosition || '50% 50%').split(' ');
+    var px = ratio(op[0], .5), py = ratio(op[1], .5);
+    var dx = (W - photoW) * px, dy = (H - photoH) * py;
+    var kx = ir.width / W, ky = ir.height / H;
+    var cabinet = rect(ir.left + (dx + pos.x0 * photoW) * kx,
+      ir.top + (dy + pos.y0 * photoH) * ky,
+      (pos.x1 - pos.x0) * photoW * kx, (pos.y1 - pos.y0) * photoH * ky);
+    /* On a narrow crop the actual cabinet can be outside the photo. Keep the
+       existing occupied exhibit accessible at the nearest edge, not on other furniture. */
+    var shown = intersect(cabinet, visible);
+    var cropped = area(shown) < area(cabinet) * .25;
+    if (cropped && !choice) { hide(); return; }
+    var cx = cropped ? clamp((cabinet.left + cabinet.right) / 2, visible.left + 12, visible.right - 12)
+      : (shown.left + shown.right) / 2;
+    var cy = cropped ? clamp((cabinet.top + cabinet.bottom) / 2, visible.top + 12, visible.bottom - 12)
+      : (shown.top + shown.bottom) / 2;
+    var size = clamp(Math.round(Math.max(cabinet.right - cabinet.left, cabinet.bottom - cabinet.top)),46,54);
+    if (visible.right - visible.left < size || visible.bottom - visible.top < size) { hide(); return; }
+    var blocked = blockingRects(scene);
+    function overlaps(r) { return blocked.some(function (b) { return area(intersect(r,b)) > 0; }); }
+    var target = null;
+    /* A slight adjustment keeps the hit box off a character or control while still touching
+       the same cabinet. The overlay disappears only when there is no safe nearby placement. */
+    var nudges = [[0,0],[0,-10],[0,10],[-10,0],[10,0],[0,-18],[0,18],[-18,0],[18,0],[-12,-12],[12,-12],[-12,12],[12,12]];
+    if (cropped) nudges = nudges.concat([[0,-34],[0,34],[0,-54],[0,54]]);
+    for (var n = 0; n < nudges.length; n++) {
+      var tx = clamp(cx + nudges[n][0] - size / 2, visible.left, visible.right - size);
+      var ty = clamp(cy + nudges[n][1] - size / 2, visible.top, visible.bottom - size);
+      var box = rect(tx,ty,size,size);
+      if ((cropped || area(intersect(box,shown))) && !overlaps(box)) { target = box; break; }
     }
-    var box = [Math.round(x0), Math.round(y0), Math.round(x1 - x0), Math.round(y1 - y0)].join(',');
-    if (el.parentNode !== host) host.appendChild(el);
-    if (box === lastLayout && !el.hidden) return;
-    lastLayout = box;
+    if (!target) { hide(); return; }
+    var stageW = scene.clientWidth || sr.width, stageH = scene.clientHeight || sr.height;
+    var sx = stageW / sr.width, sy = stageH / sr.height;
+    var labelWidth = Math.min(choice ? 102 : 82,visible.right - visible.left);
+    var labelLeft = clamp((target.left + target.right - labelWidth) / 2,visible.left,visible.right - labelWidth);
+    var labelUnder = rect(labelLeft,target.bottom + 2,labelWidth,28);
+    var labelOver = rect(labelLeft,target.top - 30,labelWidth,28);
+    var label = labelUnder.bottom <= visible.bottom && !overlaps(labelUnder) ? labelUnder
+      : labelOver.top >= visible.top && !overlaps(labelOver) ? labelOver : null;
+    if (el.parentNode !== scene) scene.appendChild(el);
+    var a = auth();
+    var mm = choice && meta(choice.sku,choice.title);
+    var labelText = mm ? mm.title : (a ? '골동품 전시' : '진열장');
+    var layout = [target.left - sr.left,target.top - sr.top,size,sx,sy,label && label.left,
+      label && label.top,labelWidth,!!mm,labelText,mm && mm.icon].join('|');
+    if (layout === lastLayout && !el.hidden) return;
+    lastLayout = layout;
     el.hidden = false;
-    el.style.left = Math.round(x0) + 'px';
-    el.style.top = Math.round(y0) + 'px';
-    el.style.width = Math.round(x1 - x0) + 'px';
-    el.style.height = Math.round(y1 - y0) + 'px';
-    var h = Math.max(24, (y1 - y0) * ky);
-    el.style.setProperty('--case-glyph', Math.round(Math.min(h * 0.62, 72)) + 'px');
-    el.style.setProperty('--case-label', Math.round(Math.min(Math.max(h * 0.13, 8), 12)) + 'px');
+    el.style.left = (target.left - sr.left) * sx + 'px';
+    el.style.top = (target.top - sr.top) * sy + 'px';
+    el.style.width = size * sx + 'px';
+    el.style.height = size * sy + 'px';
+    el.style.setProperty('--case-pin-x', clamp((cx-target.left)*sx,7,(size-7)*sx)+'px');
+    el.style.setProperty('--case-pin-y', clamp((cy-target.top)*sy,7,(size-7)*sy)+'px');
     var ic = el.querySelector('.co-stage-ic');
     var plate = el.querySelector('.co-stage-plate');
-    var a = auth();
-    if (choice) {
-      var mm = meta(choice.sku, choice.title);
-      el.classList.remove('is-empty');
-      ic.textContent = mm.icon;
-      plate.textContent = mm.title;
-      plate.hidden = false;
-      el.setAttribute('aria-label', '진열장 · ' + mm.title + ' 전시 중 — 눌러서 바꾸거나 빼기');
-      el.title = mm.title + ' · 진열장 관리';
-    } else {
-      el.classList.add('is-empty');
-      ic.textContent = '+';
-      plate.textContent = a ? '골동품 전시' : '진열장';
-      plate.hidden = false;
-      el.setAttribute('aria-label', '빈 유리 진열장 — 눌러서 골동품 전시');
-      el.title = '빈 유리 진열장 · 골동품 전시하기';
+    el.classList.toggle('is-empty', !mm);
+    ic.textContent = mm ? mm.icon : '+';
+    plate.textContent = labelText;
+    plate.hidden = !label;
+    if (label) {
+      plate.style.left = (label.left - target.left) * sx + 'px';
+      plate.style.top = (label.top - target.top) * sy + 'px';
+      plate.style.width = labelWidth * sx + 'px';
     }
+    el.setAttribute('aria-label', mm ? '진열장 · ' + mm.title + ' 전시 중 — 눌러서 바꾸거나 빼기'
+      : '빈 유리 진열장 — 눌러서 골동품 전시');
+    el.title = mm ? mm.title + ' · 진열장 관리' : '빈 유리 진열장 · 골동품 전시하기';
   }
 
   /* ── 연결 ──────────────────────────────────────────────────────────── */
@@ -555,7 +590,10 @@
       var mo = new MutationObserver(function () { layoutStage(); });
       ['.roomshot', '#msBg'].forEach(function (sel) {
         var shot = d.querySelector(sel);
-        if (shot) mo.observe(shot, { attributes: true, attributeFilter: ['src', 'style'] });
+        if (shot) {
+          mo.observe(shot, { attributes: true, attributeFilter: ['src', 'style'] });
+          shot.addEventListener('load', layoutStage);
+        }
       });
       mo.observe(d.body, { attributes: true, attributeFilter: ['class'] });
     }
