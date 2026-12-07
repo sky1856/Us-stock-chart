@@ -2335,7 +2335,7 @@
         var own = o.list.indexOf(a.id) >= 0;
         var full = !advHireSpace(a);
         var lock = advGradeLocked(a);   /* US만 잠금 */
-        return '<div class="hstaff-c' + (own ? ' own' : '') + (advGrade(a) === 'S' ? ' gS' : (advGrade(a) === 'A' ? ' gA' : (advGrade(a) === 'US' ? ' gUS' : ''))) + '">'
+        return '<div class="hstaff-c' + (own ? ' own' : '') + (advGrade(a) === 'SS' ? ' sp' : '') + (advGrade(a) === 'S' ? ' gS' : (advGrade(a) === 'A' ? ' gA' : (advGrade(a) === 'US' ? ' gUS' : ''))) + '">'
           + '<div class="hs-top"><span class="hs-ph" data-ck5zoom="adv:' + a.id + '" role="button" tabindex="0" title="' + escAttr(a.nm) + ' 전신 사진 · 등급 · 상세 보기"><img alt="' + esc(a.nm) + '" loading="lazy" src="' + advFace(a.id) + '"></span>'
           + '<span class="hs-nm"><b>' + esc(a.nm) + ' ' + gradeBadge(advGrade(a)) + '</b><span>' + esc(a.role) + '</span></span></div>'
           + '<i>🎀 ' + esc(a.taste) + '</i><i>' + esc(a.field) + ' · ' + esc(a.pers) + '</i>'
