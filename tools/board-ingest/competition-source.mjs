@@ -61,12 +61,12 @@ function verifyRoundPositions(fills) {
  trustedManifestSha256 is set independently by the trusted publisher/operator; it
  is not accepted from the browser or derived from the submitted artifact.
 */
-export function loadCompetitionBundle({manifestBytes,fillBytes,scannerBytes,trustedManifestSha256}){
+function verifyCompetitionBundle({manifestBytes,fillBytes,scannerBytes,trustedManifestSha256}, expectedPublication){
   if(!HASH.test(trustedManifestSha256??'')||!(manifestBytes instanceof Uint8Array)||
      manifestBytes.length>262144||digest(manifestBytes)!==trustedManifestSha256)fail('competition_manifest_not_trusted');
   const manifest=json(manifestBytes,262144),input=json(fillBytes,16777216);
   if(manifest.source!==SOURCE||manifest.kind!=='competition_replay_v1'||manifest.verifiedMarketRun!==true||
-     manifest.publicBoardApproved!==true||!ID.test(manifest.competitionId??'')||
+     manifest.publicBoardApproved!==expectedPublication||!ID.test(manifest.competitionId??'')||
      !HASH.test(manifest.datasetSha256??'')||!HASH.test(manifest.engineSha256??'')||
      !HASH.test(manifest.artifactSha256??'')||digest(fillBytes)!==manifest.artifactSha256||
      !ID.test(manifest.runId??'')||input.runId!==manifest.runId||input.competitionId!==manifest.competitionId||
@@ -119,6 +119,16 @@ export function loadCompetitionBundle({manifestBytes,fillBytes,scannerBytes,trus
   const fields=['대회 ID','팀원 이름','전략 방법','전략 버전','판단 사유','판단일','판단 종가','판단 20일 이동평균','판단 시 5일 등락률(%)',
     '체결일','종목','매매','체결가(USD)','수량','수수료(USD)','실현손익(USD)','실현수익률(%)','수수료율(bp)','슬리피지(bp)','시세 해시','시세 기준일'];
   return {manifest,fillBytes,csv:'\uFEFF'+[fields,...enriched].map(r=>r.map(csv).join(',')).join('\r\n')};
+}
+
+// Operator validation before publication. This path has no write dependency and
+// does not convert an unapproved manifest into an approved/importable one.
+export function inspectPrivateCompetitionBundle(bundle) {
+  return verifyCompetitionBundle(bundle, false);
+}
+
+export function loadCompetitionBundle(bundle) {
+  return verifyCompetitionBundle(bundle, true);
 }
 
 /* The production operator injects the same independently authorized server

@@ -86,3 +86,19 @@ using its quantity and fee-inclusive cost. Open ending positions are valid.
 The first actual regular competition import still requires an authoritative
 producer connected to the same round, then an isolated double-submit acceptance
 test against the existing public projection before enabling production writes.
+
+## Regular-league private fill intake
+The legacy 3/6/9/12-month standings come from aggregate output. Its source
+comment names a historical simulator, but the simulator and individual fill
+archive are not in the public repository. Do not derive fills from those
+totals or label separate historical strategies as legacy league trades.
+
+When a server-controlled league run emits actual simulated fills, call
+`intakeRegularRound` with its private artifact (`publicBoardApproved: false`),
+an independently pinned manifest digest, and a separately approved server
+configuration: exact round ID, date range, roster IDs, market snapshot digest,
+and engine digest. Never accept those approval inputs from the game browser
+or from the candidate itself. The function verifies same-team matched fills
+and exact next-session pricing and returns an idempotent, private count receipt.
+The existing public importer rejects the private artifact. This intake step
+does not add a production route, change standings, or publish fills.
