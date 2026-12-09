@@ -6,7 +6,8 @@ const m=name=>new URL('../../supabase/migrations/'+name,import.meta.url);
 const fixture=sql=>db.exec(sql);
 const one=async(sql,args=[])=> (await db.query(sql,args)).rows[0];
 const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
-const lot=uuid(30), guest=uuid(11), guestAccount=uuid(12), signed=uuid(13), signedAccount=uuid(14), owner=uuid(15);
+const firstFixtureLot=uuid(30), guest=uuid(11), guestAccount=uuid(12), signed=uuid(13), signedAccount=uuid(14), owner=uuid(15);
+let lot=firstFixtureLot;
 const staff=(key,request,amount,id=lot)=>one('select public.ckq_antique_staff_bid($1,$2,$3,$4) as r',[key,id,uuid(request),amount]).then(x=>x.r);
 const device=(request,amount)=>one('select public.ckq_antique_device_bid($1,$2,$3,$4,$5) r',['fixture',guest,lot,uuid(request),amount]).then(x=>x.r);
 const member=(request,amount)=>one('select public.ckq_antique_bid_game_money($1,$2,$3,$4,$5) r',[owner,signed,lot,uuid(request),amount]).then(x=>x.r);
@@ -31,8 +32,21 @@ try{
     await assert.rejects(one('select * from ckq_antique_private.staff_bid_receipts'),e=>e.code==='42501');
     await fixture('reset role');
   }
-  await fixture(`insert into ckq_antique_private.lots(lot_id,item_key,starts_at,ends_at,opening_cents,increment_cents,published)
-    values('${lot}','founder-pocketwatch',clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour',2000,500,true);`);
+  const oldLot=uuid(29), code1='a'.repeat(64), code2='b'.repeat(64);
+  await fixture(`insert into ckq_antique_private.lots(lot_id,item_key,starts_at,ends_at,opening_cents,increment_cents,published,settled_at)
+    values('${oldLot}','founder-pocketwatch',clock_timestamp()-interval '2 hours',clock_timestamp()-interval '1 hour',2000,500,true,clock_timestamp()-interval '1 hour');
+    insert into ckq_antique_private.featured_publish_codes(code_hash,expires_at) values
+    ('${code1}',clock_timestamp()+interval '5 minutes'),('${code2}',clock_timestamp()+interval '5 minutes');`);
+  const publish=code=>one('select public.ckq_antique_publish_featured($1,$2,$3,$4,null) r',[code,'founder-pocketwatch',2000,500]).then(x=>x.r);
+  assert.equal((await publish(code1)).status,'already_listed');
+  await fixture(await readFile(m('20261209120349_ckq_antique_featured_relist_unsold.sql'),'utf8'));
+  const retry=await publish(code1);
+  assert.equal(retry.status,'published');
+  assert.notEqual(retry.lot_id,oldLot);
+  assert.deepEqual(await publish(code1),retry);
+  assert.equal((await publish(code2)).status,'already_listed');
+  assert.equal((await one('select count(*)::int n from ckq_antique_private.lots where lot_id=$1 and published and settled_at is not null and top_cents=0',[oldLot])).n,1);
+  lot=retry.lot_id;
   await fixture('set role service_role');
   assert.equal((await staff('qa',101,2000)).status,'insufficient_game_money');
   assert.equal((await staff('not-a-staff-key',101,2000)).status,'unavailable');
@@ -56,7 +70,7 @@ try{
   assert.equal((await one('select game_cents from ckq_replay_private.accounts where id=$1',[guestAccount])).game_cents,9000);
   assert.equal((await one('select game_cents from ckq_replay_private.accounts where id=$1',[signedAccount])).game_cents,9000);
   assert.equal((await one('select game_cents from ckq_replay_private.accounts where id=$1',[uuid(901)])).game_cents,12345);
-  await fixture(`update ckq_antique_private.lots set ends_at=clock_timestamp()-interval '1 second' where lot_id='${lot}'`);
+  await fixture(`update ckq_antique_private.lots set starts_at=clock_timestamp()-interval '2 minutes', ends_at=clock_timestamp()-interval '1 second' where lot_id='${lot}'`);
   assert.equal((await staff('qa',106,4500)).status,'closed');
   assert.equal((await staff('qa',105,4000)).status,'accepted');
   assert.equal((await one('select ckq_antique_private.settle_due() n')).n,1);
@@ -65,6 +79,7 @@ try{
   assert.deepEqual(await one(`select count(*)::int n,bool_and(b.staff_key='qa') as right_owner from ckq_antique_private.owned_items i
    join ckq_game_round_private.hq_staff_wallet_bindings b on b.game_account_id=i.owner_account_id where first_lot_id=$1`,[lot]),{n:1,right_owner:true});
   assert.equal(await balance('qa'),3000);
+  assert.equal((await publish(code2)).status,'already_listed');
   assert.deepEqual((await one('select public.ckq_link_hq_staff_game_wallets() r')).r,{status:'linked',count:6,created:0});
   assert.equal(await balance('qa'),3000);
   // Guest-owned ordinary collectible: one listing, one transfer, one seller payout.
