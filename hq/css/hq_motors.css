@@ -397,7 +397,7 @@ html.is-m .fit-worn img{max-height:40vh}
 .hstaff-c.sp{border-color:rgba(255,217,138,.62);background:linear-gradient(180deg,rgba(46,38,14,.78),rgba(26,22,10,.84))}
 .hstaff-c.sp .hs-nm b{color:#FFE9B8}
 .hstaff-c.sp .hs-buff{color:#FFD98A}
-.hstaff-c.sp button{background:linear-gradient(180deg,#FFE9A8,#FFC45E);color:#1A1200}
+.hstaff-c.sp button:enabled{background:linear-gradient(180deg,#FFE9A8,#FFC45E);color:#1A1200}
 /* 🟦 9차 — A급 = 은은한 딥 블루 (B 네이비 → A 블루 → S 퍼플 → SS 골드 4단계) */
 .hstaff-c.gA{border-color:rgba(96,165,250,.8);
   background:linear-gradient(178deg,rgba(30,64,175,.62),rgba(23,52,140,.87) 58%,rgba(10,22,52,.94));
@@ -435,7 +435,7 @@ html.is-m .fit-worn img{max-height:40vh}
   background:linear-gradient(178deg,rgba(90,64,164,.82),rgba(44,34,86,.9) 58%,rgba(26,24,54,.95))}
 .hstaff-c.sp.gS .hs-nm b{color:#F1E8FF}
 .hstaff-c.sp.gS .hs-buff{color:#CDEBDA}
-.hstaff-c.sp.gS button{background:linear-gradient(180deg,#C7AEFF,#8A63EA);color:#120720}
+.hstaff-c.sp.gS button:enabled{background:linear-gradient(180deg,#C7AEFF,#8A63EA);color:#120720}
 .hstaff-c.gS.own,.hstaff-c.sp.gS.own{border-color:rgba(120,255,190,.6)}
 .secroom-plate .m5-plate-badges{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}
 
