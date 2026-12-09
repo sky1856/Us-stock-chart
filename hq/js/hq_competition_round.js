@@ -65,6 +65,27 @@
     action.type='button';action.textContent='체결 미리보기';
     var description=document.createElement('p');description.className='adm-note';
     description.setAttribute('role','status');description.setAttribute('aria-live','polite');
+    var score=document.createElement('div');score.className='adm-note';score.hidden=true;
+    function renderScore(card){
+      score.replaceChildren();score.hidden=true;
+      if(card?.kind!=='same_run_usd_preview'||!Array.isArray(card.teams)||!card.teams.length||card.teams.length>20)return;
+      var marks=card.teams.filter(function(t){
+        return t&&typeof t.team_name==='string'&&t.team_name.length>0&&t.team_name.length<=60&&
+          Number.isSafeInteger(t.buys)&&t.buys>=0&&Number.isSafeInteger(t.sells)&&t.sells>=0&&
+          Number.isFinite(t.realized_usd)&&(t.return_pct===null||Number.isFinite(t.return_pct));
+      });
+      if(marks.length!==card.teams.length)return;
+      var h=document.createElement('b');h.textContent='같은 회차의 팀별 달러 모의 성적 · 게임 순위에는 미반영';
+      var list=document.createElement('ul');
+      var usd=new Intl.NumberFormat('ko-KR',{style:'currency',currency:'USD',maximumFractionDigits:2});
+      marks.forEach(function(t){
+        var item=document.createElement('li');
+        item.textContent=t.team_name+' · 매수 '+t.buys+' / 매도 '+t.sells+' · 실현 '+usd.format(t.realized_usd)+
+          ' · 종료 수익률 '+(t.return_pct===null?'시세 미확인':t.return_pct.toFixed(2)+'%');
+        list.append(item);
+      });
+      score.append(h,list);score.hidden=false;
+    }
     var selected='chart_crew', pending=null;
     var selections=[['chart_crew','1년'],['chart_crew_2y','2년'],['chart_crew_3y','3년'],['chart_crew_5y','5년'],['','기존 기록형']];
     var buttons=selections.map(function(pair){
@@ -77,14 +98,14 @@
       return button;
     });
     function resetSelection(){
-      pending=null;action.className='adm-b1';action.textContent='체결 미리보기';
+      pending=null;renderScore(null);action.className='adm-b1';action.textContent='체결 미리보기';
       buttons.forEach(function(b,i){
         var on=selections[i][0]===selected;b.className=on?'on':'';
         b.setAttribute('aria-pressed',String(on));
       });
       description.textContent='AI 팀원 6인 기준. 저장 승인 후 게시판에 표시되며 순위·지갑은 변경되지 않아요.';
     }
-    actionRow.append(action);row.append(title,picker,actionRow,description);panel.append(row);
+    actionRow.append(action);row.append(title,picker,actionRow,description,score);panel.append(row);
     resetSelection();
     action.addEventListener('click',async function(){
       var saving=!!pending;
@@ -103,6 +124,7 @@
         if(!r.ok)throw Error(data.error||'unavailable');
         if(payload.action==='preview'&&data.status==='preview'&&hex.test(data.run_id)&&hex.test(data.manifest_sha256)&&
            Number.isSafeInteger(data.fill_count)&&data.fill_count>=0&&/^\d{4}-\d{2}-\d{2}$/.test(data.from)&&/^\d{4}-\d{2}-\d{2}$/.test(data.to)){
+           renderScore(data.scorecard);
            if(data.fill_count&&data.publishable===true){
              pending=data;action.className='adm-b1 gold';action.textContent='게시판 저장 승인';
              description.textContent=data.from+' ~ '+data.to+' · 가상 체결 '+data.fill_count+'건. 승인해야 게시됩니다.';

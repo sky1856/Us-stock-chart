@@ -1,5 +1,6 @@
 import {produceCompetition} from '../../../tools/board-ingest/competition-producer.mjs';
 import {loadCompetitionBundle,connectCompetitionBundle} from '../../../tools/board-ingest/competition-source.mjs';
+import {buildCompetitionScorecard} from '../../../tools/board-ingest/competition-scorecard.mjs';
 const allowedRounds=new Set(['chart_crew','chart_crew_2y','chart_crew_3y','chart_crew_5y']);
 const hex=/^[a-f0-9]{64}$/;
 const origin='https://sky1856.github.io';
@@ -48,7 +49,7 @@ export function makeCompetitionHandler(deps){
    const x=await produceCompetition({scannerBytes,expectedScannerSha256,config,trustedEngineSha256});
    const preview={run_id:x.runId,manifest_sha256:x.manifestSha256,fill_count:x.fillCount,
       competition_id:config.competitionId,from:config.from,to:config.to,publishable:config.publicBoardApproved===true};
-   if(p.action==='preview')return reply({...preview,status:'preview'},200);
+   if(p.action==='preview')return reply({...preview,status:'preview',scorecard:buildCompetitionScorecard(x,config)},200);
    if(p.run_id!==x.runId||p.manifest_sha256!==x.manifestSha256)return reply({error:'round_changed_preview_again'},409);
    if(!preview.publishable)return reply({error:'round_not_approved'},403);
    if(!x.fillCount)return reply({...preview,status:'no_fills'},200);

@@ -24,6 +24,11 @@ test('only dedicated admin can preview or publish a pinned run; archive comes fi
  assert.equal((await h(http({action:'preview',price:100}))).status,400);
  const p=await (await h(http({action:'preview'}))).json();
  assert.equal(p.status,'preview');assert.ok(p.fill_count>0);assert.equal(events.length,0);
+ assert.equal(p.scorecard.kind,'same_run_usd_preview');
+ assert.equal(p.scorecard.initial_usd,10000);
+ assert.equal(p.scorecard.teams[0].team_name,'가상 검증');
+ assert.equal(p.scorecard.teams[0].buys+p.scorecard.teams[0].sells,p.fill_count);
+ assert.ok(!JSON.stringify(p.scorecard).includes('test-ai'));
  const payload={action:'publish',run_id:p.run_id,manifest_sha256:p.manifest_sha256};
  assert.equal((await h(http({...payload,manifest_sha256:'b'.repeat(64)}))).status,409);assert.equal(events.length,0);
  const good=await (await h(http(payload))).json();
@@ -46,6 +51,8 @@ test('new six strategy cohort only publishes its own confirmed manifest',async()
  assert.equal((await handler(http({action:'preview',round:'user_supplied'}))).status,400);
  const p=await (await handler(http({action:'preview',round:'chart_crew'}))).json();
  assert.equal(p.fill_count,255);assert.equal(count,0);
+ assert.equal(p.scorecard.teams.length,6);
+ assert.equal(p.scorecard.teams.reduce((total,t)=>total+t.buys+t.sells,0),255);
  const req={action:'publish',run_id:p.run_id,manifest_sha256:p.manifest_sha256};
  assert.equal((await handler(http(req))).status,409);assert.equal(count,0);
  assert.equal((await (await handler(http({...req,round:'chart_crew'}))).json()).inserted,255);
