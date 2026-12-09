@@ -67,5 +67,52 @@ try{
   assert.equal(await balance('qa'),3000);
   assert.deepEqual((await one('select public.ckq_link_hq_staff_game_wallets() r')).r,{status:'linked',count:6,created:0});
   assert.equal(await balance('qa'),3000);
-  console.log('PASS staff wallets, anonymous denial, closed/no funds, idempotent bid and award, human/device refund and parity, unchanged unrelated balance');
+  // Guest-owned ordinary collectible: one listing, one transfer, one seller payout.
+  // Run this after the original premium lot scenario; it uses entirely isolated G accounts.
+  const resaleItem=uuid(31), unsoldItem=uuid(32);
+  const listing=(item,req,opening=3000)=>one(
+   'select public.ckq_antique_device_list_owned($1,$2,$3,$4,$5,$6) r',
+   ['fixture',guest,item,uuid(req),opening,500]).then(x=>x.r);
+  const moneyId=id=>one('select game_cents from ckq_replay_private.accounts where id=$1',[id]).then(x=>x.game_cents);
+  const ownerOf=id=>one('select owner_account_id, escrow_lot_id from ckq_antique_private.owned_items where item_id=$1',[id]);
+  const expire=id=>db.query("update ckq_antique_private.lots set starts_at=clock_timestamp()-interval '2 minutes', ends_at=clock_timestamp()-interval '1 second' where lot_id=$1",[id]);
+  const settle=()=>one('select ckq_antique_private.settle_due() as n').then(x=>x.n);
+  await fixture(`insert into ckq_antique_private.owned_items(item_id,item_key,owner_account_id) values
+    ('${resaleItem}','commemorative-postcard','${guestAccount}'),('${unsoldItem}','commemorative-postcard','${guestAccount}');`);
+  await fixture('set role service_role');
+  const sale=await listing(resaleItem,201);
+  assert.equal(sale.status,'listed');
+  assert.deepEqual(await listing(resaleItem,201),sale);
+  assert.equal((await listing(resaleItem,201,3500)).status,'request_conflict');
+  assert.equal((await listing(resaleItem,202)).status,'already_listed');
+  const self=await one('select public.ckq_antique_device_bid($1,$2,$3,$4,$5) r',
+   ['fixture',guest,sale.lot_id,uuid(203),3000]);
+  assert.equal(self.r.status,'self_bid');
+  const memberResaleBid=()=>one('select public.ckq_antique_bid_game_money($1,$2,$3,$4,$5) r',
+   [owner,signed,sale.lot_id,uuid(204),3000]).then(x=>x.r);
+  assert.equal((await memberResaleBid()).status,'accepted');
+  assert.equal((await memberResaleBid()).status,'accepted');
+  await fixture('reset role');
+  assert.equal(await moneyId(guestAccount),9000);
+  assert.equal(await moneyId(signedAccount),6000);
+  assert.deepEqual(await ownerOf(resaleItem),{owner_account_id:guestAccount,escrow_lot_id:sale.lot_id});
+  await expire(sale.lot_id);
+  assert.equal(await settle(),1);
+  assert.equal(await settle(),0);
+  assert.equal(await moneyId(guestAccount),12000);
+  assert.equal(await moneyId(signedAccount),6000);
+  assert.deepEqual(await ownerOf(resaleItem),{owner_account_id:signedAccount,escrow_lot_id:null});
+  assert.equal((await one("select count(*)::int n from ckq_antique_private.owned_items where item_key='commemorative-postcard'")).n,2);
+  await fixture('set role service_role');
+  assert.equal((await listing(resaleItem,205)).status,'not_owned');
+  const unsold=await listing(unsoldItem,206);
+  assert.equal(unsold.status,'listed');
+  await fixture('reset role');
+  await expire(unsold.lot_id);
+  assert.equal(await settle(),1);
+  assert.equal(await settle(),0);
+  assert.deepEqual(await ownerOf(unsoldItem),{owner_account_id:guestAccount,escrow_lot_id:null});
+  assert.equal(await moneyId(guestAccount),12000);
+  assert.equal(await moneyId(uuid(901)),12345);
+  console.log('PASS original staff award, guest resale transfer/payout once, unsold return, G wallet isolation');
 }finally{await db.close();}
