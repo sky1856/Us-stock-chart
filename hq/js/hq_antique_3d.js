@@ -9,6 +9,12 @@
      진열장에 다가가는 방식이며, 그 점은 상태 문구와 PR 본문에도 적혀 있습니다.
    · 가격·확률은 이 파일이 정하지 않습니다. 기존 카운터·가격표·규칙은 그대로 두고,
      캡션만 페이지에 이미 표시된 오늘의 발견 제목(#storeTitle)을 그대로 읽어옵니다.
+   · 정보 패널: 3D와 무관하게 동작합니다. 오늘의 발견 제목·등급·가격·탐색 횟수는
+     카운터에 이미 표시된 값만 그대로 읽고, 보유 요약은 보유 목록의 실제 행 수만 셉니다.
+     합계 금액은 가게 화면에 표시되지 않으므로 만들지 않습니다. WebGL 폴백에서도
+     정보 패널은 그대로 보이며 접기 버튼도 계속 동작합니다.
+   · 다듬은 타이틀: 장면 위 얇은 금선 명판(세리프 서체·작은 매병 문양·투명 다크 글라스)과
+     작고 차분한 G 잔액 표시. 잔액 문구는 카운터(#storeBalance)의 값을 그대로 비춥니다.
 */
 (() => {
   'use strict';
@@ -19,6 +25,56 @@
   if (!canvas || !slider || !statusEl) return;
   const gl = canvas.getContext('webgl', { alpha: false, antialias: true, preserveDrawingBuffer: true });
   const reduced = (() => { try { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
+
+  /* 정보 패널 + 잔액 비추기: WebGL 여부와 무관하게 동작합니다. 폴백에서도 이 부분은
+     실행되도록 WebGL 검사보다 앞에 둡니다. 값은 카운터에 이미 표시된 것만 그대로 읽습니다. */
+  const infoStage = $('antique3dStage'), infoToggle = $('antique3dInfoToggle'),
+    infoTitle = $('antique3dInfoTitle'), infoGrade = $('antique3dInfoGrade'),
+    infoPrice = $('antique3dInfoPrice'), infoRoll = $('antique3dInfoRoll'),
+    infoOwned = $('antique3dInfoOwned'), balanceMirror = $('antique3dBalance');
+  function syncInfoOffer() {
+    if (!infoTitle) return;
+    const t = ($('storeTitle') || {}).textContent, g = $('storeGrade'),
+      p = $('storePrice'), r = $('storeRoll');
+    const title = (t || '').trim();
+    infoTitle.textContent = title || '오늘의 제안을 확인해 주세요';
+    if (infoGrade && g) { infoGrade.className = g.className || 'item-grade'; infoGrade.textContent = (g.textContent || '').trim(); }
+    if (infoPrice) infoPrice.textContent = ((p && p.textContent) || '').trim() || '—';
+    if (infoRoll) infoRoll.textContent = ((r && r.textContent) || '').trim();
+  }
+  function syncInfoOwned() {
+    if (!infoOwned) return;
+    const list = $('storeOwned');
+    if (!list) { infoOwned.textContent = '보유품을 확인하는 중입니다.'; return; }
+    const items = list.querySelectorAll('li');
+    if (items.length === 1 && /확인 중/.test(items[0].textContent || '')) {
+      infoOwned.textContent = '보유품을 확인하는 중입니다.'; return;
+    }
+    const rows = list.querySelectorAll('li .item-grade');
+    if (!rows.length) { infoOwned.textContent = '아직 보유한 골동품이 없습니다.'; return; }
+    infoOwned.textContent = '보유 ' + rows.length + '점 · 자세한 목록은 아래 ‘내 골동품’에서 확인하세요.';
+  }
+  function syncBalance() {
+    if (!balanceMirror) return;
+    const b = $('storeBalance');
+    const t = (b && b.textContent || '').trim();
+    balanceMirror.textContent = t || 'G 지갑 확인 중';
+  }
+  if (infoToggle && infoStage) infoToggle.addEventListener('click', () => {
+    const closed = infoStage.classList.toggle('info-closed');
+    infoToggle.textContent = closed ? '펼치기' : '접기';
+    infoToggle.setAttribute('aria-expanded', String(!closed));
+  });
+  if (window.MutationObserver) {
+    const offerObs = new MutationObserver(() => { syncInfoOffer(); syncBalance(); });
+    ['storeTitle', 'storeGrade', 'storePrice', 'storeRoll', 'storeBalance'].forEach((id) => {
+      const el = $(id);
+      if (el) offerObs.observe(el, { childList: true, characterData: true, subtree: true, attributes: true });
+    });
+    const ownedEl = $('storeOwned');
+    if (ownedEl) new MutationObserver(syncInfoOwned).observe(ownedEl, { childList: true, subtree: true });
+  }
+  syncInfoOffer(); syncInfoOwned(); syncBalance();
 
   /* 재질 번호: 0 기본 / 1 목재 / 2 황동 / 3 바닥·석재 / 4 종이·책 / 5 유리 / 6 청자 / 7 램프(발광) */
   const colors = {
@@ -41,7 +97,8 @@
 
   function staticFallback(message) {
     canvas.hidden = true; fallback.hidden = false; slider.disabled = true;
-    document.querySelectorAll('#antique3dStage button').forEach((b) => { b.disabled = true; });
+    /* 정보 패널 접기 버튼은 폴백에서도 계속 동작합니다. 텍스트 정보는 사진 위에도 보입니다. */
+    document.querySelectorAll('#antique3dStage button:not(#antique3dInfoToggle)').forEach((b) => { b.disabled = true; });
     statusEl.textContent = message; state.available = false;
   }
   if (!gl) { staticFallback('이 기기는 3D 렌더링을 지원하지 않아 가게 내부 사진으로 보여드립니다.'); return; }
