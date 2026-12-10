@@ -16,7 +16,7 @@
   /* 성향(🛡️ 안정형 / 🔥 공격형)도 첫 페인트 전에 적용 — 공격형 테마 깜박임 방지 */
   try { if (localStorage.getItem('apex.risk.v1') === 'aggr') document.documentElement.setAttribute('data-risk', 'aggr'); } catch (e) {}
 </script>
-<meta name="apex-data-updated" content="2026-12-06 10:17">
+<meta name="apex-data-updated" content="2026-12-10 07:17">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>ChoKo QUANT · 미국주식 차트분석기</title>
@@ -881,7 +881,7 @@
           </div>
           <div class="pt-qty-row">
             <label>수량</label>
-            <input id="ptQty" type="number" min="0" step="1" value="1" inputmode="numeric">
+            <input id="ptQty" type="number" min="0" step="0.0001" value="1" inputmode="decimal">
             <div class="pt-stepper">
               <button data-step="-1">−</button><button data-step="1">+</button>
             </div>
@@ -938,7 +938,7 @@
               <button type="button" data-side="buy" class="on">매수</button><button type="button" data-side="sell">매도</button>
             </div>
             <label class="hq-f"><span>수량</span>
-              <input id="hqQty" type="number" min="0" step="1" value="1" inputmode="numeric">
+              <input id="hqQty" type="number" min="0" step="0.0001" value="1" inputmode="decimal">
             </label>
             <div class="hq-allocs" id="hqAllocs">
               <button type="button" data-pct="0.1">10%</button><button type="button" data-pct="0.25">25%</button>
@@ -1009,11 +1009,12 @@
 <div class="backdrop" id="backdrop"></div>
 <div class="toast" id="toast"></div>
 
-<script src="./scripts/data.js?v=930fa92256de"></script>
+<script src="./scripts/data.js?v=df5f2af3b91c"></script>
 <script src="./scripts/wfdata.js?v=4561eb76bc6e"></script>
 <script src="./scripts/engine.js?v=c43065f972bc"></script>
 <script src="./scripts/acct.js?v=f0fc02208b6b"></script>
 <script src="./scripts/edufig.js?v=b4ad4ba8d4f7"></script>
-<script src="./scripts/ui.js?v=a9ca5b0e9067"></script>
+<script src="./scripts/ui.js?v=a4aea146f2fd"></script>
+<script src="./scripts/search-enhance.js?v=c2b16a3a193a"></script>
 </body>
 </html>

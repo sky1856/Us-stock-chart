@@ -43,6 +43,20 @@ def main():
         args.external = True
         output = os.path.join(os.path.dirname(OUT), 'hq', 'room-paper.html')
         tpl = tpl.replace('<head>', '<head>\n<base href="../">', 1)
+        # 게임 전용 창은 검색기 셸을 재사용하지만 검색 UI 는 쓰지 않는다.
+        # (2026-12-06 `3d7d9c2` 에서 hq/room-paper.html 에 직접 넣었던 스타일을 빌드로 옮겨,
+        #  --room-sheet 재생성 때 사라지지 않게 한다.)
+        no_search = (
+            '<style id="ckqGamePaperNoSearch">\n'
+            '  /* The separate game window reuses the scanner shell, but never its search UI. */\n'
+            '  .search:has(#globalSearch), .fp-search:has(#favSearch), #favAdd, #listSearch,\n'
+            '  #msearchSlot, label:has(> #hqOrderSym), label:has(> #mhSym) { display:none!important; }\n'
+            '</style>\n'
+        )
+        if '<meta name="viewport"' not in tpl:
+            print('ERROR: viewport meta missing for room-sheet no-search style')
+            return 1
+        tpl = tpl.replace('<meta name="viewport"', no_search + '<meta name="viewport"', 1)
     ui_tag = None                     # external 모드에서 ui.js <script> 태그 — 검색 확장 로딩 위치
     for token, fname in (('__CSS__', 'ui.css'), ('__DATA__', 'data.js'), ('__WFDATA__', 'wfdata.js'),
                          ('__ENGINE__', 'engine.js'), ('__ACCT__', 'acct.js'),
