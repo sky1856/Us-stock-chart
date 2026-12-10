@@ -15,10 +15,14 @@ main>nav{margin-bottom:.65rem}.hq-home-button{background:linear-gradient(140deg,
 .stage3d-view canvas:active{cursor:grabbing}
 .stage3d-view figure{background:#1b1410;position:relative}
 .stage3d-view figure img{display:block;width:100%;height:100%;object-fit:cover}
-.stage3d-title{position:absolute;left:0;right:0;bottom:0;padding:1.1rem clamp(.95rem,4vw,2rem) .85rem;background:linear-gradient(0deg,#130d09f0 0%,#130d0900 100%);pointer-events:none}
-.stage3d-title .k{display:block;color:#f3d795;font-size:.67rem;font-weight:800;letter-spacing:.16em;text-shadow:0 1px 3px #000}
-.stage3d-title h1{color:#fff6e6;font-size:clamp(1.9rem,6vw,3.1rem);line-height:1.1;margin:.2rem 0 .15rem;text-shadow:0 2px 5px #110c07}
-.stage3d-title p{margin:0;color:#f4e5d1;text-shadow:0 1px 3px #000;font-size:clamp(.8rem,2.5vw,.95rem)}
+/* 다듬은 타이틀: 3D 장면 위에 얇은 금선 테두리의 투명 다크 글라스 명판. 두꺼운 알약 바 대신 장면에 스며든다. */
+.stage3d-plaque{position:absolute;top:.75rem;left:.75rem;z-index:2;display:flex;align-items:center;gap:.55rem;padding:.5rem .85rem .55rem .7rem;border:1px solid #c9a45e66;border-radius:.6rem;background:rgba(19,13,9,.55);box-shadow:0 .3rem 1rem #00000080}
+.stage3d-plaque svg{width:1.5rem;height:1.5rem;flex:none}
+.stage3d-plaque .pq-k{display:block;font-size:.58rem;font-weight:800;letter-spacing:.2em;color:#d8b878}
+.stage3d-plaque h2{margin:0;font-family:Georgia,'Times New Roman','Noto Serif KR',serif;font-size:1.22rem;line-height:1.15;color:#f7ead0;font-weight:600}
+.stage3d-balance{position:absolute;top:.75rem;right:.75rem;z-index:2;padding:.4rem .65rem;border:1px solid #c9a45e44;border-radius:.55rem;background:rgba(19,13,9,.5);color:#e6d3a8;font-size:.78rem;font-weight:600;white-space:nowrap}
+.stage3d-title{position:absolute;left:0;right:0;bottom:0;padding:1rem clamp(.95rem,4vw,2rem) .7rem;background:linear-gradient(0deg,#130d09e6 0%,#130d0900 100%);pointer-events:none}
+.stage3d-title p{margin:0;color:#f4e5d1;text-shadow:0 1px 3px #000;font-size:.85rem}
 .stage3d-bar{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;padding:.6rem .8rem;background:#211a13;border-top:1px solid #66533c55}
 .stage3d-bar label{font-weight:760;font-size:.82rem;color:#f7deaf;white-space:nowrap}
 .stage3d-bar input[type=range]{flex:1 1 10rem;min-height:44px;accent-color:#e4b777;cursor:ew-resize;margin:0}
@@ -27,6 +31,29 @@ main>nav{margin-bottom:.65rem}.hq-home-button{background:linear-gradient(140deg,
 .stage3d-focus button{flex:1 1 8rem}
 .stage3d-focus button[aria-pressed=true]{background:#e7c587;color:#2d2013;border-color:#fadd9d}
 #antique3dStatus{margin:.55rem .2rem 0;font-size:.85rem;color:var(--quiet)}
+/* 정보 패널: 3D 장면 오른쪽에 붙는 접이식 패널. 접으면 좁은 레일로 줄어 3D 조작을 가리지 않는다. */
+@media(min-width:760px){.stage3d{display:flex;align-items:stretch}.stage3d-main{flex:1 1 auto;min-width:0}.stage3d-info{flex:0 0 19rem;border-left:1px solid #66533c55}}
+.stage3d-info{background:#211a13;display:flex;flex-direction:column}
+.stage3d-info-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.7rem .9rem;border-bottom:1px solid #66533c55}
+.stage3d-info-head h2{margin:0;font-size:.95rem;color:#f7deaf}
+.stage3d-info-head button{min-height:40px;padding:.3rem .7rem;font-size:.82rem}
+.stage3d-info-body{padding:.9rem;overflow-y:auto}
+.stage3d-info-body section{margin-bottom:1rem}
+.stage3d-info-body h3{margin:0 0 .45rem;font-size:.85rem;color:#cba577;letter-spacing:.04em}
+.stage3d-info-body .info-title{margin:.1rem 0;font-size:1.02rem}
+.stage3d-info-body .info-price{margin:.2rem 0;font-size:1rem;color:var(--gold);font-weight:800}
+.stage3d-info-body .info-price .quiet{font-weight:400}
+.info-table{width:100%;border-collapse:collapse;font-size:.86rem}
+.info-table th,.info-table td{padding:.32rem .3rem;border-bottom:1px solid #a38b5b33;text-align:left}
+.info-table th{color:#cba577;font-size:.78rem}
+.info-table td{font-variant-numeric:tabular-nums}
+.info-list{margin:.2rem 0;padding-left:1.1rem;font-size:.86rem;color:var(--quiet)}
+.info-list li{margin:.25rem 0}
+.stage3d-info .item-grade:empty{display:none}
+.stage3d.info-closed .stage3d-info{flex-basis:2.9rem}
+.stage3d.info-closed .stage3d-info-body,.stage3d.info-closed .stage3d-info-head h2{display:none}
+.stage3d.info-closed .stage3d-info-head{padding:.6rem .35rem;justify-content:center}
+@media(max-width:759px){.stage3d-info{border-top:1px solid #66533c55}.stage3d.info-closed .stage3d-info{flex-basis:auto}}
 @media(max-width:520px){main{width:calc(100% - 1.35rem)}.stage3d-view canvas,.stage3d-view figure{aspect-ratio:4/3}}
 .panel,details,dialog{background:linear-gradient(152deg,#32261d,#231c17);border-color:var(--edge);box-shadow:0 .32rem 1rem #130c0850}
 .counter{border-top:3px solid #ad7f47;background:linear-gradient(110deg,#8954340c,#ddaf6505 52%,transparent),linear-gradient(165deg,#39291d,#2a2018);padding:clamp(.82rem,3vw,1.25rem)}
@@ -39,7 +66,7 @@ button{background:#473425;border-color:#976e48}button.primary{background:#e7c587
 @media(max-width:520px){main{width:calc(100% - 1.35rem)}.counter .controls>*{min-width:0;flex-basis:8rem}}
 </style><script src="js/hq_antique_shop.js?v=20261207-case1" defer></script><script src="js/hq_antique_3d.js?v=20261210-3d1" defer></script></head><body>
 <main><nav aria-label="가상사옥으로 돌아가기"><a class="back hq-home-button" href="./"><span aria-hidden="true">‹</span><b>가상사옥</b></a></nav>
-<section class="stage3d" id="antique3dStage" aria-label="3D 골동품 가게"><div class="stage3d-view"><canvas id="antique3d" role="img" aria-label="드래그로 둘러볼 수 있는 3차원 골동품 가게. 가운데 유리 진열장 안에 청자 매병이 있습니다."></canvas><figure id="antique3dFallback" hidden><img src="assets/antique-store-interior.webp" alt="골동품 가게 내부"><figcaption>가게 내부 사진</figcaption></figure><div class="stage3d-title"><span class="k">CHOKO QUANT · CABINET OF CURIOSITIES</span><h1>골동품 가게</h1><p id="antique3dCaption">오늘의 발견 · 청자 매병</p></div></div><div class="stage3d-bar"><label for="antique3dAngle">둘러보기</label><input id="antique3dAngle" type="range" min="-63" max="63" value="0" step="1"><button type="button" id="antique3dCenter">정면 보기</button><button type="button" id="antique3dFull">전체 화면</button></div><div class="stage3d-focus"><button type="button" data-focus="center" aria-pressed="false">중앙 진열장 · 매병</button><button type="button" data-focus="left" aria-pressed="false">왼쪽 선반 · 나침반</button><button type="button" data-focus="right" aria-pressed="false">오른쪽 선반 · 고서</button><button type="button" id="antique3dApproach">진열장 가까이</button><button type="button" id="antique3dWide">가게 전체 보기</button><button type="button" id="antique3dSpin" aria-pressed="true">회전 멈추기</button><button type="button" id="antique3dCounter" class="primary">카운터로 이동</button></div><p id="antique3dStatus" role="status">가게를 여는 중입니다…</p></section>
+<section class="stage3d" id="antique3dStage" aria-label="3D 골동품 가게"><div class="stage3d-main"><div class="stage3d-view"><div class="stage3d-plaque"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.2 2.5h3.6l.3 1.4c1 .4 1.7 1.2 1.7 2.4 0 1-.6 1.7-1 2.6-.4 1 .9 1.8 1.1 3.4.3 2.1-.7 5.6-2 7.2-.7 1-1.4 1.5-1.9 1.5s-1.2-.5-1.9-1.5c-1.3-1.6-2.3-5.1-2-7.2.2-1.6 1.5-2.4 1.1-3.4-.4-.9-1-1.6-1-2.6 0-1.2.7-2 1.7-2.4l.3-1.4Z" fill="rgba(120,170,150,.35)" stroke="#e9cc8b" stroke-width="1.1" stroke-linejoin="round"/></svg><div><span class="pq-k">CHOKO QUANT</span><h2>골동품 가게</h2></div></div><span class="stage3d-balance" id="antique3dBalance">G 지갑 확인 중</span><canvas id="antique3d" role="img" aria-label="드래그로 둘러볼 수 있는 3차원 골동품 가게. 가운데 유리 진열장 안에 청자 매병이 있습니다."></canvas><figure id="antique3dFallback" hidden><img src="assets/antique-store-interior.webp" alt="골동품 가게 내부"><figcaption>가게 내부 사진</figcaption></figure><div class="stage3d-title"><p id="antique3dCaption">오늘의 발견 · 청자 매병</p></div></div><div class="stage3d-bar"><label for="antique3dAngle">둘러보기</label><input id="antique3dAngle" type="range" min="-63" max="63" value="0" step="1"><button type="button" id="antique3dCenter">정면 보기</button><button type="button" id="antique3dFull">전체 화면</button></div><div class="stage3d-focus"><button type="button" data-focus="center" aria-pressed="false">중앙 진열장 · 매병</button><button type="button" data-focus="left" aria-pressed="false">왼쪽 선반 · 나침반</button><button type="button" data-focus="right" aria-pressed="false">오른쪽 선반 · 고서</button><button type="button" id="antique3dApproach">진열장 가까이</button><button type="button" id="antique3dWide">가게 전체 보기</button><button type="button" id="antique3dSpin" aria-pressed="true">회전 멈추기</button><button type="button" id="antique3dCounter" class="primary">카운터로 이동</button></div><p id="antique3dStatus" role="status">가게를 여는 중입니다…</p></div><aside class="stage3d-info" id="antique3dInfo" aria-label="오늘의 발견 정보"><div class="stage3d-info-head"><h2>오늘의 발견 · 정보</h2><button type="button" id="antique3dInfoToggle" aria-expanded="true" aria-controls="antique3dInfoBody">접기</button></div><div class="stage3d-info-body" id="antique3dInfoBody"><section aria-label="오늘의 발견 상세"><h3>오늘의 발견</h3><p class="info-title"><strong id="antique3dInfoTitle">오늘의 제안을 확인해 주세요</strong> <span class="item-grade" id="antique3dInfoGrade"></span></p><p class="info-price"><span id="antique3dInfoPrice">—</span> <span class="quiet" id="antique3dInfoRoll"></span></p><p class="quiet">감정 카운터에서 오늘의 제안을 확인하면 여기에 표시됩니다.</p></section><section aria-label="가격과 발견 확률"><h3>가격 · 확률</h3><table class="info-table"><thead><tr><th>등급</th><th>가격</th><th>확률</th></tr></thead><tbody><tr><td><span class="item-grade common">일반</span></td><td>90 G</td><td>70%</td></tr><tr><td><span class="item-grade uncommon">고급</span></td><td>240 G</td><td>25%</td></tr><tr><td><span class="item-grade rare">희귀</span></td><td>650 G</td><td>5%</td></tr></tbody></table></section><section aria-label="거래 조건"><h3>거래 조건</h3><ul class="info-list"><li>첫 발견 무료 · 두 번째 20 G · 세 번째 35 G</li><li>한국시간 자정 기준 하루 최대 3회 탐색 · 1점 구매</li><li>게임머니(G)는 현금으로 바꿀 수 없습니다</li></ul></section><section aria-label="내 골동품 요약"><h3>내 골동품</h3><p id="antique3dInfoOwned">보유품을 확인하는 중입니다.</p></section></div></aside></section>
 <section class="panel hero counter" aria-labelledby="offer-heading"><div class="counter-head"><div><span class="counter-kicker">감정 카운터</span><h2 id="offer-heading">오늘의 발견</h2></div><p id="storeBalance" class="balance">G 지갑 확인 중</p></div>
 <p id="storeMode" class="quiet" hidden></p><p id="storeNotice" class="quiet" role="status"></p>
 <div id="storeOffer" class="find" hidden><span id="storeIcon" class="seal" aria-hidden="true"></span><div><span id="storeRoll" class="badge"></span><strong id="storeTitle"></strong> <span id="storeGrade" class="item-grade"></span><p id="storePrice" class="balance"></p></div></div>
