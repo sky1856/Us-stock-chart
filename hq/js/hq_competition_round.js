@@ -66,7 +66,29 @@
     var description=document.createElement('p');description.className='adm-note';
     description.setAttribute('role','status');description.setAttribute('aria-live','polite');
     var score=document.createElement('div');score.className='adm-note';score.hidden=true;
-    function renderScore(card){
+    var PREV_KEY='ckq-round-prev-v1:';
+    function readPrevRanks(roundKey){
+      try{
+        var raw=sessionStorage.getItem(PREV_KEY+roundKey);
+        if(!raw)return null;
+        var o=JSON.parse(raw);
+        return o&&typeof o==='object'?o:null;
+      }catch(e){return null;}
+    }
+    function savePrevRanks(roundKey,ranked){
+      try{
+        var o={};
+        ranked.forEach(function(t,i){o[t.team_name]=i+1;});
+        sessionStorage.setItem(PREV_KEY+roundKey,JSON.stringify(o));
+      }catch(e){}
+    }
+    function el(tag,text,cls){
+      var n=document.createElement(tag);
+      if(text!=null)n.textContent=text;
+      if(cls)n.className=cls;
+      return n;
+    }
+    function renderScore(card,roundLabel){
       score.replaceChildren();score.hidden=true;
       if(card?.kind!=='same_run_usd_preview'||!Array.isArray(card.teams)||!card.teams.length||card.teams.length>20)return;
       var marks=card.teams.filter(function(t){
@@ -75,18 +97,75 @@
           Number.isFinite(t.realized_usd)&&(t.return_pct===null||Number.isFinite(t.return_pct));
       });
       if(marks.length!==card.teams.length)return;
-      var h=document.createElement('b');h.textContent='같은 회차의 팀별 달러 모의 성적 · 게임 순위에는 미반영';
-      var list=document.createElement('ul');
+      var ranked=marks.slice().sort(function(a,b){
+        if(a.return_pct===null&&b.return_pct===null)return a.team_name<b.team_name?-1:1;
+        if(a.return_pct===null)return 1;
+        if(b.return_pct===null)return -1;
+        if(b.return_pct!==a.return_pct)return b.return_pct-a.return_pct;
+        return a.team_name<b.team_name?-1:1;
+      });
+      var prev=readPrevRanks(selected);
+      var maxAbs=0;
+      ranked.forEach(function(t){if(t.return_pct!==null)maxAbs=Math.max(maxAbs,Math.abs(t.return_pct));});
+      if(maxAbs<=0)maxAbs=1;
+      var rets=ranked.filter(function(t){return t.return_pct!==null;}).map(function(t){return t.return_pct;});
+      var best=rets.length?Math.max.apply(null,rets):null;
+      var avg=rets.length?rets.reduce(function(s,v){return s+v;},0)/rets.length:null;
+      var fills=ranked.reduce(function(s,t){return s+t.buys+t.sells;},0);
       var usd=new Intl.NumberFormat('ko-KR',{style:'currency',currency:'USD',maximumFractionDigits:2});
-      marks.forEach(function(t){
-        var item=document.createElement('li');
-        item.textContent=t.team_name+' · 매수 '+t.buys+' / 매도 '+t.sells+' · 실현 '+usd.format(t.realized_usd)+
-          ' · 종료 수익률 '+(t.return_pct===null?'시세 미확인':t.return_pct.toFixed(2)+'%');
+      var wrap=el('div',null,'ckq-rr');
+      var head=el('div',null,'ckq-rr-head');
+      head.append(el('b','같은 회차의 팀별 달러 모의 성적 · 게임 순위에는 미반영'));
+      if(roundLabel)head.append(el('span','회차: '+roundLabel,'ckq-rr-tag'));
+      wrap.append(head);
+      var sum=el('div',null,'ckq-rr-summary');
+      sum.append(el('span','참가 팀 '+ranked.length+'팀','ckq-rr-stat'));
+      sum.append(el('span',best===null?'최고 수익률 —':'최고 수익률 '+(best>0?'+':'')+best.toFixed(2)+'%','ckq-rr-stat'));
+      sum.append(el('span',avg===null?'평균 수익률 —':'평균 수익률 '+(avg>0?'+':'')+avg.toFixed(2)+'%','ckq-rr-stat'));
+      sum.append(el('span','총 체결 '+fills+'건','ckq-rr-stat'));
+      wrap.append(sum);
+      var podiumTops=ranked.filter(function(t){return t.return_pct!==null;}).slice(0,3);
+      if(podiumTops.length){
+        var podium=el('div',null,'ckq-rr-podium');
+        [1,0,2].forEach(function(idx){
+          var t=podiumTops[idx];if(!t)return;
+          var item=el('article',null,'ckq-rr-podium-item ckq-rr-p'+(idx+1));
+          item.append(el('span',String(idx+1),'ckq-rr-p-rank'));
+          item.append(el('b',t.team_name,'ckq-rr-p-name'));
+          item.append(el('span',(t.return_pct>0?'+':'')+t.return_pct.toFixed(2)+'%','ckq-rr-p-ret'+(t.return_pct>0?' ckq-rr-profit':t.return_pct<0?' ckq-rr-loss':'')));
+          podium.append(item);
+        });
+        wrap.append(podium);
+      }
+      var list=el('ol',null,'ckq-rr-list');
+      ranked.forEach(function(t,i){
+        var item=el('li',null,'ckq-rr-card');
+        item.append(el('span',String(i+1),'ckq-rr-rank'));
+        var who=el('span',null,'ckq-rr-who');
+        who.append(el('b',t.team_name,'ckq-rr-name'));
+        who.append(el('small','매수 '+t.buys+' / 매도 '+t.sells+' · 실현 '+usd.format(t.realized_usd),'ckq-rr-fills'));
+        item.append(who);
+        var move='—';
+        if(prev&&prev[t.team_name]!=null){
+          var d=prev[t.team_name]-(i+1);
+          move=d>0?'▲'+d:d<0?'▼'+(-d):'—';
+        }
+        item.append(el('span',move,'ckq-rr-move'));
+        var ret=el('span',t.return_pct===null?'시세 미확인':(t.return_pct>0?'+':'')+t.return_pct.toFixed(2)+'%','ckq-rr-ret'+(t.return_pct===null?'':t.return_pct>0?' ckq-rr-profit':t.return_pct<0?' ckq-rr-loss':''));
+        item.append(ret);
+        var bar=el('span',null,'ckq-rr-bar');
+        var fill=el('i',null,t.return_pct===null?'':t.return_pct>0?'ckq-rr-bar-fill ckq-rr-profit':t.return_pct<0?'ckq-rr-bar-fill ckq-rr-loss':'ckq-rr-bar-fill');
+        if(t.return_pct!==null)fill.style.width=Math.max(4,Math.round(Math.abs(t.return_pct)/maxAbs*100))+'%';
+        bar.append(fill);bar.title='종료 수익률';
+        item.append(bar);
         list.append(item);
       });
-      score.append(h,list);score.hidden=false;
+      wrap.append(list);
+      score.append(wrap);score.hidden=false;
+      savePrevRanks(selected,ranked);
     }
     var selected='chart_crew', pending=null;
+    function roundLabel(){var f=selections.filter(function(p){return p[0]===selected;})[0];return f?f[1]:'';}
     var selections=[['chart_crew','1년'],['chart_crew_2y','2년'],['chart_crew_3y','3년'],['chart_crew_5y','5년'],['','기존 기록형']];
     var buttons=selections.map(function(pair){
       var button=document.createElement('button');button.type='button';button.textContent=pair[1];
@@ -98,7 +177,7 @@
       return button;
     });
     function resetSelection(){
-      pending=null;renderScore(null);action.className='adm-b1';action.textContent='체결 미리보기';
+      pending=null;renderScore(null,roundLabel());action.className='adm-b1';action.textContent='체결 미리보기';
       buttons.forEach(function(b,i){
         var on=selections[i][0]===selected;b.className=on?'on':'';
         b.setAttribute('aria-pressed',String(on));
@@ -124,7 +203,7 @@
         if(!r.ok)throw Error(data.error||'unavailable');
         if(payload.action==='preview'&&data.status==='preview'&&hex.test(data.run_id)&&hex.test(data.manifest_sha256)&&
            Number.isSafeInteger(data.fill_count)&&data.fill_count>=0&&/^\d{4}-\d{2}-\d{2}$/.test(data.from)&&/^\d{4}-\d{2}-\d{2}$/.test(data.to)){
-           renderScore(data.scorecard);
+           renderScore(data.scorecard,roundLabel());
            if(data.fill_count&&data.publishable===true){
              pending=data;action.className='adm-b1 gold';action.textContent='게시판 저장 승인';
              description.textContent=data.from+' ~ '+data.to+' · 가상 체결 '+data.fill_count+'건. 승인해야 게시됩니다.';
