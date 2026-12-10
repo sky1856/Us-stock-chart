@@ -41,6 +41,8 @@
 
   /* 현재 드롭다운에 뜬 선택 가능 종목 (키보드 이동·Enter 선택용) */
   var items = [], hiIndex = -1;
+  /* 전역 검색을 시작하기 직전의 목록 검색어 — 선택 후 목록을 원상복구하는 기준 */
+  var preListQ = null;
 
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -241,7 +243,9 @@
   }
   function pick(t) {
     var gs = $('#globalSearch'), pop = $('#searchPop'), ls = $('#listSearch');
-    var prevListQ = ls ? ls.value : '';
+    /* 검색 세션 시작 전 목록 검색어로 되돌린다 (onInput 이 덮어쓰기 전 값) */
+    var prevListQ = preListQ != null ? preListQ : (ls ? ls.value : '');
+    preListQ = null;
     recentAdd(t);
     if (pop) pop.classList.remove('on');
     if (gs) gs.value = '';
@@ -269,6 +273,8 @@
   /* ---------------- 핸들러 (ui.js wire() 가 단 프로퍼티 핸들러를 교체) ---------------- */
   function onInput() {
     var gs = $('#globalSearch'), ls = $('#listSearch'), q = gs.value;
+    if (!q.trim()) preListQ = null;
+    else if (preListQ == null) preListQ = ls ? ls.value : '';
     /* 전역 검색 → 사이드바 목록도 함께 거른다 (통합 검색) */
     if (ls && ls.value !== q) {
       ls.value = q;
@@ -285,7 +291,7 @@
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (!items.length) return;
-      hiIndex = (hiIndex + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      hiIndex = hiIndex < 0 ? (e.key === 'ArrowDown' ? 0 : items.length - 1) : (hiIndex + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
       $$('.hit', pop).forEach(function (h, i) { h.classList.toggle('act', i === hiIndex); });
     } else if (e.key === 'Enter') {
       if (items.length) pick(items[hiIndex >= 0 ? hiIndex : 0].t);
