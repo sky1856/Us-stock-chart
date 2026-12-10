@@ -15,6 +15,13 @@
      정보 패널은 그대로 보이며 접기 버튼도 계속 동작합니다.
    · 다듬은 타이틀: 장면 위 얇은 금선 명판(세리프 서체·작은 매병 문양·투명 다크 글라스)과
      작고 차분한 G 잔액 표시. 잔액 문구는 카운터(#storeBalance)의 값을 그대로 비춥니다.
+   · P1 수정(초코 검수, PR #18): CSS display:block이 [hidden]을 덮어 3D 캔버스와 폴백
+     사진이 겹치던 결함 — hq/antique-shop.html에 `.stage3d-view [hidden]{display:none!important}`
+     규칙을 추가했고, 이 파일도 성공 시 폴백을 hidden으로, 폴백 시 캔버스를 hidden +
+     display:none으로 명시해 한쪽만 보이게 합니다.
+   · P2 보완: 전체 화면은 .stage3d-view만 들어가고 닫기 버튼이 전체 화면일 때만 보임,
+     휠 줌은 Ctrl/핀치 제스처일 때만(그 외 휠은 페이지 스크롤), 좌/우 선반 포커스 프레이밍 보정,
+     조명·유리·청자 셰이딩을 실사 배경 톤에 맞춰 소폭 보강.
 */
 (() => {
   'use strict';
@@ -87,8 +94,8 @@
   const FOCUS = {
     wide:   { target: [0, 0.10, -0.80], dist: 4.8, label: '가게 전체를 보고 있습니다. 드래그하면 둘러볼 수 있어요.' },
     center: { target: [0, 0.15, 0.00],  dist: 2.3, label: '중앙 진열장 · 청자 매병을 가까이서 보고 있습니다.' },
-    left:   { target: [-1.90, 0.50, -1.95], dist: 2.1, label: '왼쪽 선반 · 황동 나침반과 책들을 보고 있습니다.' },
-    right:  { target: [1.90, 0.50, -1.95],  dist: 2.1, label: '오른쪽 선반 · 고서와 작은 항아리를 보고 있습니다.' }
+    left:   { target: [-1.90, 0.62, -1.95], dist: 1.9, label: '왼쪽 선반 · 황동 나침반과 책들을 보고 있습니다.' },
+    right:  { target: [1.90, 0.05, -1.95],  dist: 1.9, label: '오른쪽 선반 · 고서와 작은 항아리를 보고 있습니다.' }
   };
   const targetNow = { pos: [0, 0.10, -0.80], dist: 4.8 };
   Object.defineProperty(window, 'CKQ_ANTIQUE_3D', {
@@ -96,7 +103,9 @@
   });
 
   function staticFallback(message) {
-    canvas.hidden = true; fallback.hidden = false; slider.disabled = true;
+    /* P1 수정: hidden 속성과 함께 display:none도 명시해, 어떤 CSS가 [hidden]을
+       덮어써도 빈 캔버스가 폴백 사진 위에 남지 않게 합니다. */
+    canvas.hidden = true; canvas.style.display = 'none'; fallback.hidden = false; slider.disabled = true;
     /* 정보 패널 접기 버튼은 폴백에서도 계속 동작합니다. 텍스트 정보는 사진 위에도 보입니다. */
     document.querySelectorAll('#antique3dStage button:not(#antique3dInfoToggle)').forEach((b) => { b.disabled = true; });
     statusEl.textContent = message; state.available = false;
@@ -144,8 +153,8 @@
       float spot = max(dot(n, normalize(caseLight)), 0.) / (1. + cd * cd * 1.4);
       vec3 lampL = vec3(-1.2, 1.7, -.6) - P, lampR = vec3(1.2, 1.7, -.6) - P;
       float warm = 0.;
-      warm += max(dot(n, normalize(lampL)), 0.) / (1. + dot(lampL, lampL) * 2.2);
-      warm += max(dot(n, normalize(lampR)), 0.) / (1. + dot(lampR, lampR) * 2.2);
+      warm += max(dot(n, normalize(lampL)), 0.) / (1. + dot(lampL, lampL) * 1.8);
+      warm += max(dot(n, normalize(lampR)), 0.) / (1. + dot(lampR, lampR) * 1.8);
       if (uMaterial == 5) {
         n = faceforward(n, -v, n);
         float ndv = clamp(dot(n, v), 0., 1.);
@@ -153,7 +162,7 @@
         vec3 col = mix(uTint, vec3(.75, .85, .95), .35);
         float edge = min(min(uv.x, 1. - uv.x), min(uv.y, 1. - uv.y));
         float edgeHi = 1. - smoothstep(.0, .05, edge);
-        gl_FragColor = vec4(col + vec3(.9, .7, .4) * edgeHi * .25, .06 + fres * .22 + edgeHi * .05);
+        gl_FragColor = vec4(col + vec3(.9, .7, .4) * edgeHi * .3, .08 + fres * .26 + edgeHi * .05);
         return;
       }
       if (uMaterial == 7) { gl_FragColor = vec4(uTint * 1.15, 1.); return; }
@@ -165,9 +174,9 @@
         float g = .94 + .06 * noise(P.xy * 6.);
         c *= g;
       }
-      float finish = uMaterial == 2 ? 48. : uMaterial == 6 ? 60. : 14.;
+      float finish = uMaterial == 2 ? 64. : uMaterial == 6 ? 80. : 14.;
       float spec = pow(max(dot(n, normalize(key + v)), 0.), finish);
-      vec3 light = vec3(.34, .30, .25) + direct * vec3(.55, .48, .38)
+      vec3 light = vec3(.36, .32, .27) + direct * vec3(.55, .48, .38)
         + spot * vec3(.65, .50, .30) + warm * vec3(.50, .32, .16);
       vec3 lit = tone(c * light + spec * (uMaterial == 2 ? .5 : .12) * vec3(1., .8, .55)
         + c * pow(1. - max(dot(n, v), 0.), 2.) * .04);
@@ -358,6 +367,8 @@
       ['uEye', 'uMatrix', 'uTint', 'uMaterial', 'uRot'].forEach((n) => { loc[n] = gl.getUniformLocation(program, n); });
       gl.useProgram(program);
       geometry();
+      /* P1 수정: 3D 성공 시 폴백 사진이 확실히 숨겨지도록 명시합니다. */
+      fallback.hidden = true; canvas.hidden = false;
       state.available = true;
       setFocus('wide');
       requestAnimationFrame(frame);
@@ -379,11 +390,22 @@
     spinBtn.textContent = state.spinning ? '회전 멈추기' : '매병 회전하기';
     spinBtn.setAttribute('aria-pressed', String(state.spinning));
   });
-  const fullBtn = $('antique3dFull');
+  /* P2 보완: 전체 화면은 스테이지 전체가 아니라 3D 장면(.stage3d-view)만 들어가고,
+     버튼을 다시 누르거나 장면 안 닫기 버튼으로 나갈 수 있습니다(Esc 의존 해소). */
+  const fullBtn = $('antique3dFull'), exitFullBtn = $('antique3dExitFull'),
+    stageView = canvas.parentElement;
+  function syncFullBtn() {
+    const on = !!document.fullscreenElement;
+    if (fullBtn) fullBtn.textContent = on ? '전체 화면 닫기' : '전체 화면';
+  }
   if (fullBtn) fullBtn.addEventListener('click', () => {
-    const stage = $('antique3dStage');
-    if (stage && stage.requestFullscreen) stage.requestFullscreen().catch(() => { statusEl.textContent = '전체 화면을 열 수 없어 그대로 보여드립니다.'; });
+    if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+    if (stageView && stageView.requestFullscreen) stageView.requestFullscreen().catch(() => { statusEl.textContent = '전체 화면을 열 수 없어 그대로 보여드립니다.'; });
   });
+  if (exitFullBtn) exitFullBtn.addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  });
+  document.addEventListener('fullscreenchange', syncFullBtn);
   const counterBtn = $('antique3dCounter');
   if (counterBtn) counterBtn.addEventListener('click', () => {
     const head = $('offer-heading');
@@ -416,7 +438,10 @@
     }
   };
   for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(k, endDrag);
+  /* P2 보완: 휠 줌은 Ctrl 키(트랙패드 핀치) 제스처일 때만 적용하고, 일반 휠은
+     preventDefault 없이 페이지 스크롤이 그대로 되게 합니다. */
   canvas.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
     e.preventDefault();
     const f = FOCUS[state.focus];
     f.dist = Math.max(1.6, Math.min(5.4, f.dist + (e.deltaY > 0 ? 0.25 : -0.25)));
