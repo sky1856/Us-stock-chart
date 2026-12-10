@@ -81,15 +81,16 @@ p{margin:.45rem 0}
 .aq-stage:fullscreen .aq-view canvas,.aq-stage:fullscreen .aq-view figure{height:min(68vh,800px);aspect-ratio:auto}
 .aq-stage:fullscreen .aq-bar{position:sticky;bottom:0;z-index:3}
 /* ---------- 정보 패널 ---------- */
-.aq-info{border-top:1px solid #6b4e2c;background:#241a11;padding:.8rem}
+.aq-info{border-top:1px solid #6b4e2c;background:#241a11;padding:.8rem .8rem 1.05rem}
 .aq-info-head{display:flex;align-items:center;justify-content:space-between;gap:.6rem}
 .aq-info-head h2{margin:0}
 .aq-info-body section{margin-top:.8rem}
+.aq-info-bridge{border-top:1px solid rgba(239,211,146,.45);padding-top:.6rem}
 .aq-info-body section:first-child{margin-top:.6rem}
 .aq-info-title{font-size:1rem}
 .aq-info-price{font-size:1.05rem}
 .aq-info-table{width:100%;border-collapse:collapse;font-size:.92rem;color:#f0e2c4}
-.aq-info-table th,.aq-info-table td{padding:.45rem .25rem;border-bottom:1px solid rgba(163,139,91,.33);text-align:left}
+.aq-info-table th,.aq-info-table td{padding:.68rem .25rem;border-bottom:1px solid rgba(163,139,91,.33);text-align:left}
 .aq-info-table th{color:#e8d5a8}
 .aq-info-table td:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}
 .aq-info-list{margin:.4rem 0;padding-left:1.2rem;font-size:.9rem;color:var(--quiet)}
@@ -156,7 +157,7 @@ ul{margin:.5rem 0;padding-left:1.3rem}
   .aq-focus{margin-bottom:.35rem}
   .aq-status{margin-bottom:.35rem}
   .aq-info-table{font-size:.95rem}
-  .aq-info-table th,.aq-info-table td{padding:.5rem .25rem}
+  .aq-info-table th,.aq-info-table td{padding:.75rem .25rem}
 }
 dialog{color:var(--ink);background:var(--box);border:1px solid var(--edge);border-radius:.9rem;width:min(100% - 2rem,28rem)}
 dialog::backdrop{background:rgba(5,9,9,.79)}
@@ -203,10 +204,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 <aside class="aq-info" id="aqInfo" aria-label="오늘의 발견 정보">
 <div class="aq-info-head"><h2>오늘의 발견 · 정보</h2><button type="button" class="aq-btn aq-info-toggle" id="aqInfoToggle" aria-expanded="true" aria-controls="aqInfoBody">접기</button></div>
 <div class="aq-info-body" id="aqInfoBody">
+<section class="aq-info-bridge" aria-label="내 골동품 요약"><h3>내 골동품</h3><p id="aqInfoOwned">보유품을 확인하는 중입니다.</p></section>
 <section aria-label="오늘의 발견 상세"><h3>오늘의 발견</h3><p class="aq-info-title"><strong id="aqInfoTitle">오늘의 제안을 확인해 주세요</strong> <span class="aq-item-grade" id="aqInfoGrade"></span></p><p class="aq-info-price"><span id="aqInfoPrice">—</span> <span class="quiet" id="aqInfoRoll"></span></p><p class="quiet">감정 카운터에서 오늘의 제안을 확인하면 여기에 표시됩니다.</p></section>
 <section aria-label="가격과 발견 확률"><h3>가격 · 확률</h3><table class="aq-info-table"><thead><tr><th>등급</th><th>가격</th><th>확률</th></tr></thead><tbody><tr><td><span class="aq-item-grade common">일반</span></td><td>90 G</td><td>70%</td></tr><tr><td><span class="aq-item-grade uncommon">고급</span></td><td>240 G</td><td>25%</td></tr><tr><td><span class="aq-item-grade rare">희귀</span></td><td>650 G</td><td>5%</td></tr></tbody></table></section>
 <section aria-label="거래 조건"><h3>거래 조건</h3><ul class="aq-info-list"><li>첫 발견 무료 · 두 번째 20 G · 세 번째 35 G</li><li>한국시간 자정 기준 하루 최대 3회 탐색 · 1점 구매</li><li>게임머니(G)는 현금으로 바꿀 수 없습니다</li></ul></section>
-<section aria-label="내 골동품 요약"><h3>내 골동품</h3><p id="aqInfoOwned">보유품을 확인하는 중입니다.</p></section>
 </div>
 </aside>
 </section>
