@@ -58,7 +58,7 @@ const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
 const COLORS = {
   wood: [0.40, 0.24, 0.12], dark: [0.24, 0.14, 0.08], floor: [0.34, 0.21, 0.11],
   shelf: [0.34, 0.20, 0.11], brass: [0.78, 0.58, 0.30], glass: [0.55, 0.68, 0.75],
-  celadon: [0.68, 0.84, 0.78], paper: [0.60, 0.44, 0.27], book2: [0.44, 0.30, 0.38],
+  celadon: [0.68, 0.84, 0.78], paper: [0.60, 0.44, 0.27], paperOld: [0.52, 0.40, 0.26], book2: [0.44, 0.30, 0.38],
   stone: [0.40, 0.37, 0.33], rug: [0.48, 0.23, 0.16], lamp: [1.0, 0.82, 0.52],
   wainscot: [0.30, 0.17, 0.09]
 };
@@ -141,43 +141,81 @@ const fragmentSrc = `
     float warm = 0.;
     warm += max(dot(n, normalize(lampL)), 0.) / (1. + dot(lampL, lampL) * 1.8);
     warm += max(dot(n, normalize(lampR)), 0.) / (1. + dot(lampR, lampR) * 1.8);
+    /* 광택 표면의 램프 반사: 마루·황동·청자에 따뜻한 하이라이트 띠 */
+    vec3 R = reflect(-v, n);
+    float lampGloss = 0.;
+    lampGloss += pow(max(dot(R, normalize(lampL)), 0.), 42.) / (1. + dot(lampL, lampL) * 1.2);
+    lampGloss += pow(max(dot(R, normalize(lampR)), 0.), 42.) / (1. + dot(lampR, lampR) * 1.2);
+    /* 바닥 근처 접촉 음영(가짜 AO): 바닥·받침대 하단이 자연스럽게 어두워진다 */
+    float ao = clamp(.72 + .28 * smoothstep(-1.05, .1, P.y), 0., 1.);
     if (uMaterial == 5) {
       n = faceforward(n, -v, n);
       float ndv = clamp(dot(n, v), 0., 1.);
       float fres = .04 + .96 * pow(1. - ndv, 5.);
+      /* 유리는 가장자리에서 두께감이 느껴지는 옅은 녹색, 램프 반사 줄무늬 */
       vec3 col = mix(uTint, vec3(.78, .86, .95), .35);
+      col = mix(col, vec3(.52, .70, .63), pow(1. - ndv, 2.) * .45);
       float edge = min(min(uv.x, 1. - uv.x), min(uv.y, 1. - uv.y));
       float edgeHi = 1. - smoothstep(.0, .05, edge);
-      gl_FragColor = vec4(col + vec3(.95, .75, .42) * edgeHi * .35, .07 + fres * .22 + edgeHi * .06);
+      float streak = pow(max(dot(R, normalize(key + vec3(0., .3, 0.))), 0.), 32.);
+      gl_FragColor = vec4(col + vec3(.95, .75, .42) * edgeHi * .35 + vec3(1., .85, .6) * streak * .25, .07 + fres * .22 + edgeHi * .06);
       return;
     }
     if (uMaterial == 7) { gl_FragColor = vec4(uTint * 1.2, 1.); return; }
     vec3 c = uTint;
+    float roughVar = 1.;
     if (uMaterial == 1) {
-      float g = .92 + .05 * sin(P.y * 90. + 6. * noise(P.xy * 3.)) + .03 * sin(P.x * 160.);
-      c *= g;
+      /* 목재: 결이 뚜렷한 나뭇결 + 판재마다 다른 톤 */
+      float grain = sin(P.y * 64. + 9. * noise(P.xy * 2.5) + 3. * noise(P.yx * 5.));
+      float fine = sin(P.y * 180. + 5. * noise(P.xy * 6.));
+      float panel = hash(floor(P.xy * vec2(1.5, .8)));
+      c *= (.86 + .09 * grain + .03 * fine) * (.94 + .10 * panel);
+      roughVar = .85 + .3 * noise(P.xy * 4.);
     } else if (uMaterial == 6) {
-      /* 청자 유약: 미세한 얼음균열 무늬 + 세로 광택 줄무늬 */
-      float crackle = noise(P.xy * 9.) * .5 + noise(P.xy * 23.) * .5;
+      /* 청자 유약: 얼음균열 그물 + 유약이 고인 옅은 부분 + 세로 광택 */
+      float web = noise(P.xy * 13.) * noise(P.xy * 27.);
+      float webLine = smoothstep(.30, .42, web) * (1. - smoothstep(.42, .55, web));
+      float pool = noise(P.xy * 3. + 7.);
       float streak = .5 + .5 * sin(P.x * 40. + P.y * 6.);
-      c *= .93 + .07 * crackle;
+      c = mix(c, vec3(.78, .90, .84), pool * .35);
+      c *= .96 + .04 * web;
+      c -= vec3(.05, .06, .05) * webLine;
       c += vec3(.02, .04, .03) * streak;
     } else if (uMaterial == 3) {
-      /* 광택 마루: 나뭇결 + 램프 반사 띠 */
-      float g = .94 + .06 * sin(P.x * 55. + 3. * noise(P.xz * 2.));
-      c *= g;
+      /* 광택 마루: 판재 이음선 + 판재마다 다른 톤 + 결 */
+      float px = fract((P.x + 3.75) * 2.2);
+      float seam = (1. - smoothstep(0., .035, px)) + smoothstep(.965, 1., px);
+      float plankTone = hash(vec2(floor((P.x + 3.75) * 2.2), 0.));
+      float g = .94 + .05 * sin(P.z * 48. + 3. * noise(P.xz * 2.)) + .03 * sin(P.z * 130.);
+      c *= g * (.90 + .16 * plankTone);
+      c *= 1. - .28 * clamp(seam, 0., 1.);
+      roughVar = .7 + .5 * noise(P.xz * 3.);
+    } else if (uMaterial == 4) {
+      /* 종이·책·러그: 섬유 질감 + 가장자리 낡은 톤 */
+      float fibre = noise(P.xy * 24.) * .6 + noise(P.xy * 57.) * .4;
+      float edge = min(min(uv.x, 1. - uv.x), min(uv.y, 1. - uv.y));
+      c *= .93 + .07 * fibre;
+      c *= .86 + .14 * smoothstep(.0, .14, edge);
+    } else if (uMaterial == 2) {
+      /* 황동: 자연스러운 녹·변색 얼룩 + 광택 편차 */
+      float pat = noise(P.xy * 4. + 3.);
+      c = mix(c, c * vec3(.68, .60, .48), smoothstep(.58, .82, pat) * .55);
+      roughVar = .6 + .8 * pat;
     } else if (uMaterial == 8) {
       c *= .92 + .08 * noise(P.xy * 7.);
     }
     float finish = uMaterial == 2 ? 64. : uMaterial == 6 ? 90. : uMaterial == 3 ? 48. : 14.;
     float spec = pow(max(dot(n, normalize(key + v)), 0.), finish);
     float specAmt = uMaterial == 2 ? .45 : uMaterial == 6 ? .30 : uMaterial == 3 ? .28 : .12;
-    vec3 light = vec3(.58, .53, .46) + direct * vec3(.68, .58, .45)
-      + spot * vec3(.85, .66, .40) + warm * vec3(.62, .42, .22);
-    vec3 lit = tone(c * light + spec * specAmt * vec3(1., .8, .55)
+    /* 평평한 주변광을 줄이고 방향광·스포트·램프를 키워 입체감을 살린다 */
+    vec3 light = vec3(.46, .42, .37) + direct * vec3(.78, .66, .50)
+      + spot * vec3(.95, .74, .44) + warm * vec3(.70, .48, .25);
+    float glossAmt = uMaterial == 2 ? .5 : uMaterial == 3 ? .45 : uMaterial == 6 ? .4 : .1;
+    vec3 lit = tone(c * light * ao + (spec * specAmt + lampGloss * glossAmt * roughVar) * vec3(1., .8, .55)
       + c * pow(1. - max(dot(n, v), 0.), 2.) * .05);
-    /* 청자 림라이트: 가장자리가 따뜻하게 빛난다 */
-    if (uMaterial == 6) lit += vec3(.10, .08, .04) * pow(1. - max(dot(n, v), 0.), 3.);
+    /* 청자 림라이트: 가장자리가 따뜻하게, 안쪽은 옅은 청록으로 빛난다 */
+    if (uMaterial == 6) lit += vec3(.10, .08, .04) * pow(1. - max(dot(n, v), 0.), 3.)
+      + vec3(.04, .07, .07) * pow(1. - max(dot(n, v), 0.), 2.);
     gl_FragColor = vec4(lit, 1.);
   }
 `;
@@ -266,10 +304,20 @@ function geometry() {
   box([0, -0.55, -2.11], [7.5, 0.9, 0.06], 'wainscot', 1);
   box([0, -0.08, -2.09], [7.5, 0.07, 0.09], 'brass', 2);
   for (const x of [-2.5, -1.25, 0, 1.25, 2.5]) box([x, -0.55, -2.10], [0.07, 0.9, 0.05], 'dark', 1);
-  /* 액자 지도(뒷벽 중앙 위) */
+  /* 액자 지도(뒷벽 중앙 위) — 오래된 지도: 옅은 종이에 그려진 길과 위치 표시 */
   box([0, 1.45, -2.1], [1.3, 0.85, 0.05], 'dark', 1);
   box([0, 1.45, -2.06], [1.15, 0.7, 0.03], 'paper', 4);
-  box([0, 1.45, -2.04], [0.9, 0.5, 0.02], 'brass', 2);
+  box([0, 1.45, -2.04], [0.95, 0.55, 0.02], 'paperOld', 4);
+  box([0, 1.52, -2.028], [0.7, 0.018, 0.012], 'dark', 0);
+  box([-0.18, 1.42, -2.028], [0.018, 0.34, 0.012], 'dark', 0);
+  box([0.28, 1.38, -2.028], [0.05, 0.05, 0.012], 'book2', 0);
+  /* 천장 들보 2개 — 목재 천장의 입체감 */
+  box([0, 2.26, -1.6], [7.5, 0.14, 0.3], 'dark', 1);
+  box([0, 2.26, 0.6], [7.5, 0.14, 0.3], 'dark', 1);
+  /* 왼쪽 벽 작은 액자 그림 */
+  box([-3.31, 1.0, -0.5], [0.04, 0.72, 0.92], 'dark', 1);
+  box([-3.29, 1.0, -0.5], [0.02, 0.58, 0.78], 'paperOld', 4);
+  box([-3.28, 1.0, -0.5], [0.02, 0.4, 0.6], 'paper', 4);
   /* 펜던트 램프 2개 — 따뜻한 전구 */
   for (const x of [-1.2, 1.2]) {
     box([x, 1.95, -0.6], [0.03, 0.5, 0.03], 'dark', 0);
@@ -287,9 +335,14 @@ function geometry() {
   lathe([-1.35, 0.58, -1.95], [[0.001, 0], [0.16, 0], [0.16, 0.03], [0.001, 0.03]], 20, 'brass', 2);
   box([-1.35, 0.62, -1.95], [0.2, 0.015, 0.03], 'dark', 0);
   box([-1.35, 0.66, -1.95], [0.03, 0.06, 0.015], 'brass', 2);
+  /* 아래 선반: 왼쪽은 황동 그릇 + 눕힌 책 더미, 오른쪽은 고서 + 작은 항아리 2개 */
+  lathe([-2.5, -0.12, -1.95], [[0.001, 0], [0.12, 0], [0.14, 0.05], [0.10, 0.10], [0.001, 0.10]], 20, 'brass', 2);
+  box([-1.5, -0.095, -1.95], [0.4, 0.05, 0.3], 'book2', 4);
+  box([-1.48, -0.045, -1.95], [0.36, 0.05, 0.28], 'paper', 4);
   for (let i = 0; i < 3; i++)
-    box([1.45 + i * 0.24, -0.12 + (i % 2) * 0.02, -1.95], [0.18, 0.1, 0.32], i % 2 ? 'paper' : 'book2', 4);
+    box([1.45 + i * 0.24, -0.07 + (i % 2) * 0.02, -1.95], [0.18, 0.1, 0.32], i % 2 ? 'paper' : 'book2', 4);
   lathe([2.35, -0.12, -1.95], [[0.001, 0], [0.1, 0], [0.13, 0.08], [0.11, 0.2], [0.07, 0.26], [0.09, 0.3], [0.001, 0.3]], 20, 'celadon', 6);
+  lathe([2.12, -0.12, -1.95], [[0.001, 0], [0.06, 0], [0.07, 0.05], [0.05, 0.12], [0.06, 0.15], [0.001, 0.15]], 20, 'celadon', 6);
   /* 중앙 받침대 + 유리 진열장 + 청자 매병 */
   box([0, -0.62, 0], [1.35, 0.55, 1.10], 'dark', 1);
   box([0, -0.36, 0], [1.42, 0.05, 1.17], 'brass', 2);
