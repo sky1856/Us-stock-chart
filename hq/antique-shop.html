@@ -55,9 +55,6 @@ p{margin:.45rem 0}
 .aq-view figure{background:#1b1410;position:relative}
 .aq-view figure img{display:block;width:100%;height:100%;object-fit:cover}
 .aq-view figure figcaption{position:absolute;left:.6rem;bottom:.5rem;color:#e8dcc4;font-size:.78rem;text-shadow:0 1px 4px #000}
-.aq-glow{position:absolute;inset:0;z-index:1;pointer-events:none;
-  background:radial-gradient(ellipse 60% 55% at 50% 18%,rgba(255,196,110,.20),rgba(255,196,110,0) 70%),
-  radial-gradient(ellipse 120% 100% at 50% 50%,rgba(0,0,0,0) 55%,rgba(10,6,3,.45) 100%)}
 .aq-plaque{position:absolute;top:.75rem;left:.75rem;z-index:2;display:flex;align-items:center;gap:.55rem;
   padding:.5rem .85rem .55rem .7rem;border:1px solid rgba(201,164,94,.4);border-radius:.6rem;
   background:rgba(19,13,9,.55);box-shadow:0 .3rem 1rem rgba(0,0,0,.5)}
@@ -150,7 +147,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 <span class="aq-balance" id="aqBalance">G 지갑 확인 중</span>
 <canvas hidden id="aqCanvas" role="img" aria-label="드래그로 둘러볼 수 있는 3차원 골동품 가게. 가운데 유리 진열장 안에 청자 매병이 있습니다."></canvas>
 <figure id="aqFallback"><img src="assets/antique-store-interior.webp" alt="골동품 가게 내부"><figcaption>가게 내부 사진</figcaption></figure>
-<div class="aq-glow" aria-hidden="true"></div>
 <p class="aq-caption" id="aqCaption">중앙 진열장 · 청자 매병</p>
 </div>
 <div class="aq-bar"><label for="aqAngle">둘러보기</label><input id="aqAngle" type="range" min="-63" max="63" value="0" step="1"><button type="button" class="aq-btn" id="aqCenter">정면 보기</button><button type="button" class="aq-btn" id="aqFull">전체 화면</button></div>
