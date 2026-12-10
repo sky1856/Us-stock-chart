@@ -8,10 +8,10 @@
 <style>
 /* ChoKo QUANT 골동품 가게 — 처음부터 새로 작성한 스타일입니다.
    어두운 목재 · 황동 · 얇은 금선 · 세리프 제목 · 따뜻한 전등. */
-:root{color-scheme:dark;--bg:#171410;--box:#2a211a;--ink:#fff4e2;--quiet:#dbccba;--gold:#efd392;--edge:#815f41;--deep:#120c07}
+:root{color-scheme:dark;--bg:#171410;--box:#2a211a;--ink:#f0e2c4;--quiet:#d6c3a5;--gold:#efd392;--edge:#815f41;--deep:#120c07}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(ellipse at 52% 0,#39271c 0,var(--bg) 55%);min-height:100vh}
+body{margin:0;color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;background:linear-gradient(rgba(23,20,16,.86),rgba(23,20,16,.9)),url("assets/antique-store-interior.webp") center/cover fixed,radial-gradient(ellipse at 52% 0,#39271c 0,var(--bg) 55%);min-height:100vh}
 main{width:min(calc(100% - 2rem),56rem);margin:auto;padding:clamp(.65rem,2vw,1.25rem) 0 2rem}
 a{color:var(--gold)}
 h1,h2,h3{font-family:Georgia,"Times New Roman","Noto Serif KR",serif}
@@ -25,7 +25,7 @@ p{margin:.45rem 0}
 .aq-btn{--face1:#5a422b;--face2:#3a2a1a;--face3:#2b1e12;--ed:#9c784b;--dp:#150e07;
   appearance:none;border:1px solid var(--ed);border-radius:.7rem;min-height:44px;padding:.5rem .9rem;
   background:linear-gradient(180deg,var(--face1) 0%,var(--face2) 45%,var(--face3) 100%);
-  color:#f3e3bd;font:inherit;font-weight:750;cursor:pointer;touch-action:manipulation;
+  color:#eed9a8;font:inherit;font-weight:750;cursor:pointer;touch-action:manipulation;
   box-shadow:0 4px 0 var(--dp),0 8px 16px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,225,160,.35),inset 0 -2px 4px rgba(0,0,0,.35);
   transition:transform .08s ease,box-shadow .08s ease,filter .15s ease}
 .aq-btn:hover{filter:brightness(1.14)}
@@ -37,37 +37,40 @@ p{margin:.45rem 0}
 .aq-btn.primary{background:linear-gradient(180deg,#f6dd9e 0%,#e2bd6d 55%,#c79c4e 100%);color:#2b1d0c;border-color:#f8e2a8;
   box-shadow:0 4px 0 #7a5c22,0 8px 16px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 4px rgba(120,80,20,.4)}
 .aq-btn.primary:active{box-shadow:0 1px 0 #7a5c22,0 3px 8px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.4)}
-.aq-home{display:inline-flex;align-items:center;gap:.55rem;min-height:44px;padding:.46rem .95rem;border:1px solid #ae9159;border-radius:.65rem;background:linear-gradient(140deg,#3b2e21,#2a2119);color:#f3dfad;text-decoration:none;box-shadow:0 4px 0 #150e07,0 6px 14px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,225,160,.3)}
+.aq-home{display:inline-flex;align-items:center;gap:.55rem;min-height:44px;padding:.46rem .95rem;border:1px solid #ae9159;border-radius:.65rem;background:linear-gradient(140deg,#3b2e21,#2a2119);color:#eed9a8;text-decoration:none;box-shadow:0 4px 0 #150e07,0 6px 14px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,225,160,.3)}
 .aq-home:hover{filter:brightness(1.12)}
 .aq-home:active{transform:translateY(3px);box-shadow:0 1px 0 #150e07,0 3px 8px rgba(0,0,0,.4)}
 .aq-home span{font-size:1.35rem;font-weight:800;line-height:1}
 /* ---------- 머리말 ---------- */
 .aq-head{padding:.4rem 0 .9rem}
+.aq-head h1{font-size:clamp(1.5rem,6vw,2rem)}
 .aq-kicker{color:var(--gold);font-size:.73rem;font-weight:800;letter-spacing:.2em}
-.aq-sub{color:var(--quiet);margin:.3rem 0 0}
+.aq-sub{color:var(--quiet);margin:.3rem 0 0;font-size:.9rem}
 /* ---------- 매병 회전 영상 쇼케이스 ---------- */
-.aq-showcase{margin-bottom:.85rem;border:1px solid #a37e4c;border-radius:.9rem;overflow:hidden;background:#1b130c;box-shadow:0 .85rem 2rem rgba(16,11,7,.5)}
+.aq-showcase{margin:0;border:1px solid #a37e4c;border-radius:.9rem;overflow:hidden;background:#1b130c;box-shadow:0 .85rem 2rem rgba(16,11,7,.5)}
+.aq-case{margin:.85rem .8rem 0;border:2px solid #a37e4c;outline:1px solid rgba(239,211,146,.45);outline-offset:3px;background:linear-gradient(rgba(27,19,12,.55),rgba(27,19,12,.55)),url("assets/antique-store-interior.webp") center/cover}
 .aq-showcase video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#1b130c}
 .aq-showcase-cap{margin:0;padding:.55rem .8rem;font-size:.85rem;color:var(--quiet);background:#241a11;border-top:1px solid #6b4e2c}
+.aq-case .aq-showcase-cap{color:#e8d5a8}
 /* ---------- 3D 무대 ---------- */
-.aq-stage{margin-bottom:.85rem;border:1px solid #a37e4c;border-radius:.9rem;overflow:hidden;background:#1b130c;box-shadow:0 .85rem 2rem rgba(16,11,7,.5)}
-.aq-view{position:relative}
+.aq-stage{margin-bottom:.85rem;border:1px solid #a37e4c;border-radius:.9rem;overflow:hidden;background:linear-gradient(rgba(27,19,12,.68),rgba(27,19,12,.74)),url("assets/antique-store-interior.webp") center/cover;box-shadow:0 .85rem 2rem rgba(16,11,7,.5)}
+.aq-view{position:relative;background:linear-gradient(rgba(18,12,7,.42),rgba(18,12,7,.52)),url("assets/antique-store-interior.webp") center/cover}
 .aq-view canvas,.aq-view figure{width:100%;display:block;aspect-ratio:16/9;margin:0}
 .aq-view canvas{touch-action:pan-y;cursor:grab}
 .aq-view canvas:active{cursor:grabbing}
 .aq-view canvas[hidden],.aq-view figure[hidden]{display:none!important}
 .aq-view figure{background:#1b1410;position:relative}
-.aq-view figure img{display:block;width:100%;height:100%;object-fit:cover}
+.aq-view figure img{display:block;width:100%;height:100%;object-fit:cover;object-position:center}
 .aq-view figure figcaption{position:absolute;left:.6rem;bottom:.5rem;color:#e8dcc4;font-size:.78rem;text-shadow:0 1px 4px #000}
-.aq-plaque{position:absolute;top:.75rem;left:.75rem;z-index:2;display:flex;align-items:center;gap:.55rem;
-  padding:.5rem .85rem .55rem .7rem;border:1px solid rgba(201,164,94,.4);border-radius:.6rem;
+.aq-plaque{position:absolute;top:.75rem;left:.75rem;z-index:2;display:flex;align-items:center;gap:.55rem;white-space:nowrap;max-width:calc(100% - 1.5rem);
+  padding:.5rem .85rem .55rem .7rem;border:1px solid rgba(239,211,146,.65);border-radius:.6rem;
   background:rgba(19,13,9,.55);box-shadow:0 .3rem 1rem rgba(0,0,0,.5)}
 .aq-plaque svg{width:1.5rem;height:1.5rem;flex:none}
 .aq-plaque .aq-pk{display:block;font-size:.58rem;font-weight:800;letter-spacing:.2em;color:#d8b878}
-.aq-plaque h2{margin:0;font-size:1.22rem;line-height:1.15;color:#f7ead0;font-weight:600}
+.aq-plaque h2{margin:0;font-size:1.22rem;line-height:1.15;color:#f0e2c4;font-weight:600}
 .aq-balance{position:absolute;top:.75rem;right:.75rem;z-index:2;padding:.4rem .55rem;border:1px solid rgba(201,164,94,.4);
-  border-radius:.55rem;background:rgba(19,13,9,.55);color:#f3e3bd;font-size:.78rem;font-weight:750;max-width:45%;text-align:right}
-.aq-caption{position:absolute;left:.75rem;bottom:.55rem;z-index:2;margin:0;color:#f0e2c2;font-size:.82rem;text-shadow:0 1px 4px #000}
+  border-radius:.55rem;background:rgba(19,13,9,.55);color:#eed9a8;font-size:.78rem;font-weight:750;max-width:45%;text-align:right}
+.aq-caption{position:absolute;left:.75rem;bottom:.55rem;z-index:2;margin:0;color:#e8d5a8;font-size:.82rem;text-shadow:0 1px 4px #000}
 .aq-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;padding:.7rem .8rem;border-top:1px solid #6b4e2c;background:#241a11}
 .aq-bar label{font-size:.85rem;font-weight:750;color:#e8d5a8}
 .aq-bar input[type="range"]{flex:1 1 10rem;accent-color:#e9cc8b;min-height:44px}
@@ -85,8 +88,9 @@ p{margin:.45rem 0}
 .aq-info-body section:first-child{margin-top:.6rem}
 .aq-info-title{font-size:1rem}
 .aq-info-price{font-size:1.05rem}
-.aq-info-table{width:100%;border-collapse:collapse;font-size:.9rem}
-.aq-info-table th,.aq-info-table td{padding:.32rem .2rem;border-bottom:1px solid rgba(163,139,91,.33);text-align:left}
+.aq-info-table{width:100%;border-collapse:collapse;font-size:.92rem;color:#f0e2c4}
+.aq-info-table th,.aq-info-table td{padding:.45rem .25rem;border-bottom:1px solid rgba(163,139,91,.33);text-align:left}
+.aq-info-table th{color:#e8d5a8}
 .aq-info-table td:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}
 .aq-info-list{margin:.4rem 0;padding-left:1.2rem;font-size:.9rem;color:var(--quiet)}
 .aq-info-list li{margin:.25rem 0}
@@ -127,6 +131,33 @@ ul{margin:.5rem 0;padding-left:1.3rem}
 .aq-catalog{columns:2;column-gap:1.5rem}
 .aq-catalog li{break-inside:avoid;font-size:.82rem;padding:.15rem 0;color:var(--quiet)}
 @media(max-width:390px){.aq-catalog{columns:1}}
+/* ---------- 모바일 세로 레이아웃 (390px 기준): 위에서 아래로 쌓는다 ---------- */
+@media(max-width:520px){
+  body{background-attachment:scroll}
+  main{width:calc(100% - 1rem)}
+  .aq-head h1{font-size:1.45rem}
+  .aq-sub{font-size:.85rem}
+  .aq-stage{display:block}
+  .aq-case{margin:.7rem .6rem 0}
+  .aq-case video{aspect-ratio:16/9}
+  .aq-plaque{top:.5rem;left:.5rem;padding:.3rem .5rem;gap:.4rem;white-space:nowrap}
+  .aq-plaque svg{width:1rem;height:1rem}
+  .aq-plaque .aq-pk{font-size:.52rem}
+  .aq-plaque h2{font-size:.95rem}
+  .aq-balance{top:.5rem;right:.5rem;font-size:.68rem;padding:.25rem .4rem;max-width:38%}
+  .aq-view canvas,.aq-view figure{aspect-ratio:16/10}
+  .aq-bar{gap:.55rem;padding:.6rem}
+  .aq-focus{gap:.65rem;padding:.6rem}
+  .aq-focus .aq-btn,.aq-bar .aq-btn{min-height:52px;padding:.7rem .8rem;font-size:1rem;flex:1 1 44%}
+  .aq-controls>*{flex:1 1 44%;min-height:52px}
+  .aq-btn{min-height:48px}
+  .aq-info{border-top:1px solid #6b4e2c;border-left:none;padding:1rem .7rem .7rem;margin-top:1.15rem}
+  .aq-stage-main{padding-bottom:.35rem}
+  .aq-focus{margin-bottom:.35rem}
+  .aq-status{margin-bottom:.35rem}
+  .aq-info-table{font-size:.95rem}
+  .aq-info-table th,.aq-info-table td{padding:.5rem .25rem}
+}
 dialog{color:var(--ink);background:var(--box);border:1px solid var(--edge);border-radius:.9rem;width:min(100% - 2rem,28rem)}
 dialog::backdrop{background:rgba(5,9,9,.79)}
 button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4db9b;outline-offset:3px}
@@ -144,11 +175,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 <p class="aq-sub">오래된 물건이 새 주인을 기다리는 곳. 오늘의 발견을 살펴보세요.</p>
 </header>
 
-<section class="aq-showcase" aria-label="청자 매병 360도 회전 영상 쇼케이스">
-<video src="assets/antique-vase-turntable.mp4" autoplay muted loop playsinline preload="metadata" aria-label="유리 진열장 안 청자 매병이 360도로 회전하는 영상"></video>
-<p class="aq-showcase-cap">청자 매병 · 360° 회전 쇼케이스</p>
-</section>
-
 <section class="aq-stage" id="aqStage" aria-label="3D 골동품 가게">
 <div class="aq-stage-main">
 <div class="aq-view">
@@ -158,6 +184,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 <figure id="aqFallback"><img src="assets/antique-store-interior.webp" alt="골동품 가게 내부"><figcaption>가게 내부 사진</figcaption></figure>
 <p class="aq-caption" id="aqCaption">중앙 진열장 · 청자 매병</p>
 </div>
+<section class="aq-showcase aq-case" aria-label="중앙 유리 진열장 · 청자 매병 360도 회전 영상">
+<video src="assets/antique-vase-turntable.mp4" autoplay muted loop playsinline preload="metadata" aria-label="유리 진열장 안 청자 매병이 360도로 회전하는 영상"></video>
+<p class="aq-showcase-cap">유리 진열장 · 청자 매병 360° 회전</p>
+</section>
 <div class="aq-bar"><label for="aqAngle">둘러보기</label><input id="aqAngle" type="range" min="-63" max="63" value="0" step="1"><button type="button" class="aq-btn" id="aqCenter">정면 보기</button><button type="button" class="aq-btn" id="aqFull">전체 화면</button></div>
 <div class="aq-focus">
 <button type="button" class="aq-btn" data-aq-focus="center" aria-pressed="false">중앙 진열장 · 매병</button>
