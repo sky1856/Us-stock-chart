@@ -56,22 +56,22 @@ syncOffer(); syncOwned(); syncBalance();
 /* ---------- WebGL 장면 ---------- */
 const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
 const COLORS = {
-  wood: [0.30, 0.17, 0.08], dark: [0.16, 0.09, 0.05], floor: [0.24, 0.15, 0.07],
-  shelf: [0.25, 0.14, 0.07], brass: [0.66, 0.47, 0.23], glass: [0.55, 0.68, 0.75],
-  celadon: [0.58, 0.74, 0.68], paper: [0.48, 0.34, 0.20], book2: [0.34, 0.23, 0.30],
-  stone: [0.30, 0.27, 0.24], rug: [0.38, 0.17, 0.12], lamp: [1.0, 0.76, 0.42],
-  wainscot: [0.22, 0.12, 0.06]
+  wood: [0.40, 0.24, 0.12], dark: [0.24, 0.14, 0.08], floor: [0.34, 0.21, 0.11],
+  shelf: [0.34, 0.20, 0.11], brass: [0.78, 0.58, 0.30], glass: [0.55, 0.68, 0.75],
+  celadon: [0.68, 0.84, 0.78], paper: [0.60, 0.44, 0.27], book2: [0.44, 0.30, 0.38],
+  stone: [0.40, 0.37, 0.33], rug: [0.48, 0.23, 0.16], lamp: [1.0, 0.82, 0.52],
+  wainscot: [0.30, 0.17, 0.09]
 };
-const state = { available: false, frames: 0, focus: 'wide', yaw: 0, pitch: 0.35, vase: 0, spinning: !reduced };
+const state = { available: false, frames: 0, focus: 'wide', yaw: 0, pitch: 0.30, vase: 0, spinning: !reduced, framing: null };
 const FOCUS = {
-  wide:   { target: [0, 0.10, -0.80], dist: 4.8, label: '가게 전체를 보고 있습니다. 드래그하면 둘러볼 수 있어요.' },
-  center: { target: [0, 0.13, 0.00],  dist: 2.7, label: '중앙 진열장 · 청자 매병을 가까이서 보고 있습니다.' },
+  wide:   { target: [0, 0.05, -0.40], dist: 5.6, label: '가게 전체를 보고 있습니다. 드래그하면 둘러볼 수 있어요.' },
+  center: { target: [0, 0.15, 0.00],  dist: 3.0, label: '중앙 진열장 · 청자 매병을 가까이서 보고 있습니다.' },
   left:   { target: [-1.72, 0.66, -1.94], dist: 2.5, label: '왼쪽 선반 · 황동 나침반과 책들을 보고 있습니다.' },
   right:  { target: [1.96, 0.04, -1.93],  dist: 2.5, label: '오른쪽 선반 · 고서와 작은 항아리를 보고 있습니다.' }
 };
-const targetNow = { pos: [0, 0.10, -0.80], dist: 4.8 };
+const targetNow = { pos: [0, 0.05, -0.40], dist: 5.6 };
 Object.defineProperty(window, 'CKQ_ANTIQUE_3D', {
-  get: () => ({ available: state.available, frames: state.frames, focus: state.focus, angle: state.yaw, spinning: state.spinning })
+  get: () => ({ available: state.available, frames: state.frames, focus: state.focus, angle: state.yaw, spinning: state.spinning, framing: state.framing })
 });
 
 function showFallback(message) {
@@ -133,7 +133,7 @@ const fragmentSrc = `
     vec3 key = normalize(vec3(-.45, .8, .5));
     float direct = max(dot(n, key), 0.);
     /* 진열장 위 스포트라이트 — 매병을 비추는 따뜻한 빛 */
-    vec3 caseLight = vec3(0., 1.35, .15) - P;
+    vec3 caseLight = vec3(0., 1.5, .3) - P;
     float cd = length(caseLight);
     float spot = max(dot(n, normalize(caseLight)), 0.) / (1. + cd * cd * 1.4);
     /* 펜던트 램프 두 개 — 따뜻한 전등 */
@@ -172,8 +172,8 @@ const fragmentSrc = `
     float finish = uMaterial == 2 ? 64. : uMaterial == 6 ? 90. : uMaterial == 3 ? 48. : 14.;
     float spec = pow(max(dot(n, normalize(key + v)), 0.), finish);
     float specAmt = uMaterial == 2 ? .45 : uMaterial == 6 ? .30 : uMaterial == 3 ? .28 : .12;
-    vec3 light = vec3(.38, .34, .28) + direct * vec3(.55, .48, .38)
-      + spot * vec3(.70, .54, .32) + warm * vec3(.52, .34, .17);
+    vec3 light = vec3(.58, .53, .46) + direct * vec3(.68, .58, .45)
+      + spot * vec3(.85, .66, .40) + warm * vec3(.62, .42, .22);
     vec3 lit = tone(c * light + spec * specAmt * vec3(1., .8, .55)
       + c * pow(1. - max(dot(n, v), 0.), 2.) * .05);
     /* 청자 림라이트: 가장자리가 따뜻하게 빛난다 */
@@ -291,10 +291,10 @@ function geometry() {
     box([1.45 + i * 0.24, -0.12 + (i % 2) * 0.02, -1.95], [0.18, 0.1, 0.32], i % 2 ? 'paper' : 'book2', 4);
   lathe([2.35, -0.12, -1.95], [[0.001, 0], [0.1, 0], [0.13, 0.08], [0.11, 0.2], [0.07, 0.26], [0.09, 0.3], [0.001, 0.3]], 20, 'celadon', 6);
   /* 중앙 받침대 + 유리 진열장 + 청자 매병 */
-  box([0, -0.62, 0], [1.15, 0.55, 0.95], 'dark', 1);
-  box([0, -0.36, 0], [1.22, 0.05, 1.02], 'brass', 2);
-  box([0, -0.36, 0.51], [0.5, 0.04, 0.02], 'brass', 2);
-  const y0 = -0.34, y1 = 0.62, x0 = -0.48, x1 = 0.48, z0 = -0.36, z1 = 0.36;
+  box([0, -0.62, 0], [1.35, 0.55, 1.10], 'dark', 1);
+  box([0, -0.36, 0], [1.42, 0.05, 1.17], 'brass', 2);
+  box([0, -0.36, 0.59], [0.5, 0.04, 0.02], 'brass', 2);
+  const y0 = -0.34, y1 = 0.85, x0 = -0.60, x1 = 0.60, z0 = -0.48, z1 = 0.48;
   glassPane([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1]);
   glassPane([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], [1, 0, 0]);
   glassPane([x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [-1, 0, 0]);
@@ -302,13 +302,13 @@ function geometry() {
   glassPane([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], [0, 1, 0]);
   for (const cx of [x0, x1]) for (const cz of [z0, z1])
     box([cx, (y0 + y1) / 2, cz], [0.05, y1 - y0, 0.05], 'brass', 2);
-  for (const cz of [z0, z1]) box([0, y1 + 0.015, cz], [1.02, 0.04, 0.045], 'brass', 2);
-  for (const cx of [x0, x1]) box([cx, y1 + 0.015, 0], [0.045, 0.04, 0.73], 'brass', 2);
+  for (const cz of [z0, z1]) box([0, y1 + 0.015, cz], [1.26, 0.04, 0.045], 'brass', 2);
+  for (const cx of [x0, x1]) box([cx, y1 + 0.015, 0], [0.045, 0.04, 0.97], 'brass', 2);
   /* 청자 매병 — 회전 대칭 프로파일, 자동 회전 대상 */
   lathe([0, -0.335, 0], [
-    [0.001, 0], [0.20, 0], [0.26, 0.02], [0.30, 0.10], [0.32, 0.22],
-    [0.30, 0.38], [0.24, 0.52], [0.16, 0.62], [0.13, 0.70], [0.14, 0.76],
-    [0.18, 0.80], [0.17, 0.84], [0.001, 0.84]
+    [0.001, 0], [0.27, 0], [0.35, 0.03], [0.41, 0.13], [0.43, 0.28],
+    [0.41, 0.48], [0.32, 0.65], [0.22, 0.78], [0.18, 0.88], [0.19, 0.95],
+    [0.24, 1.00], [0.23, 1.05], [0.001, 1.05]
   ], 48, 'celadon', 6, true);
   geometryDone = true;
 }
@@ -321,14 +321,16 @@ function draw() {
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
   const aspect = width / height, narrow = aspect < 1.4;
   const t = targetNow.pos, d = targetNow.dist;
-  const eye = [Math.max(-3.17, Math.min(3.17, t[0] + Math.sin(state.yaw) * d)), t[1] + 0.55 + state.pitch, t[2] + Math.cos(state.yaw) * d];
+  const eye = [Math.max(-3.17, Math.min(3.17, t[0] + Math.sin(state.yaw) * d)), t[1] + 0.45 + state.pitch, t[2] + Math.cos(state.yaw) * d];
   const v = view(eye, t);
   gl.viewport(0, 0, width, height);
-  gl.clearColor(0.07, 0.05, 0.04, 1);
+  gl.clearColor(0.10, 0.08, 0.06, 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.useProgram(program);
   gl.uniform3fv(loc.uEye, eye);
-  gl.uniformMatrix4fv(loc.uMatrix, false, new Float32Array(mm(perspective(narrow ? 0.58 : 0.5, aspect, 0.1, 30), v)));
+  const fovNow = narrow ? 0.66 : 0.58;
+  state.framing = { eye: eye.slice(), target: t.slice(), dist: d, fov: fovNow, aspect, w: width, h: height };
+  gl.uniformMatrix4fv(loc.uMatrix, false, new Float32Array(mm(perspective(fovNow, aspect, 0.1, 30), v)));
   const drawMesh = (o) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, o.buffer);
     [[loc.aPos, 3, 0], [loc.aNorm, 3, 12], [loc.aUV, 2, 24]].forEach(([i, n, p]) => {
@@ -400,7 +402,9 @@ function init() {
     canvas.hidden = false; canvas.style.display = '';
     fallback.hidden = true;
     setFocus('wide');
+    draw();
     scheduleDraw();
+    if (document.readyState !== 'complete') window.addEventListener('load', draw, { once: true });
   } catch (e) {
     showFallback('3D 장면을 열지 못해 가게 내부 사진으로 보여드립니다.');
     if (window.console && console.error) console.error(e);
@@ -409,7 +413,7 @@ function init() {
 /* 조작: 드래그 둘러보기 · 휠 줌 · 클릭 포커스 · 슬라이더 · 버튼 */
 if (slider) slider.addEventListener('input', () => setYaw(+slider.value));
 const centerBtn = $('aqCenter');
-if (centerBtn) centerBtn.addEventListener('click', () => { setYaw(0); state.pitch = 0.35; });
+if (centerBtn) centerBtn.addEventListener('click', () => { setYaw(0); state.pitch = 0.30; });
 const approachBtn = $('aqApproach');
 if (approachBtn) approachBtn.addEventListener('click', () => setFocus('center'));
 const wideBtn = $('aqWide');
