@@ -45,6 +45,10 @@ p{margin:.45rem 0}
 .aq-head{padding:.4rem 0 .9rem}
 .aq-kicker{color:var(--gold);font-size:.73rem;font-weight:800;letter-spacing:.2em}
 .aq-sub{color:var(--quiet);margin:.3rem 0 0}
+/* ---------- 매병 회전 영상 쇼케이스 ---------- */
+.aq-showcase{margin-bottom:.85rem;border:1px solid #a37e4c;border-radius:.9rem;overflow:hidden;background:#1b130c;box-shadow:0 .85rem 2rem rgba(16,11,7,.5)}
+.aq-showcase video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#1b130c}
+.aq-showcase-cap{margin:0;padding:.55rem .8rem;font-size:.85rem;color:var(--quiet);background:#241a11;border-top:1px solid #6b4e2c}
 /* ---------- 3D 무대 ---------- */
 .aq-stage{margin-bottom:.85rem;border:1px solid #a37e4c;border-radius:.9rem;overflow:hidden;background:#1b130c;box-shadow:0 .85rem 2rem rgba(16,11,7,.5)}
 .aq-view{position:relative}
@@ -139,6 +143,11 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 <h1>골동품 가게</h1>
 <p class="aq-sub">오래된 물건이 새 주인을 기다리는 곳. 오늘의 발견을 살펴보세요.</p>
 </header>
+
+<section class="aq-showcase" aria-label="청자 매병 360도 회전 영상 쇼케이스">
+<video src="assets/antique-vase-turntable.mp4" autoplay muted loop playsinline preload="metadata" aria-label="유리 진열장 안 청자 매병이 360도로 회전하는 영상"></video>
+<p class="aq-showcase-cap">청자 매병 · 360° 회전 쇼케이스</p>
+</section>
 
 <section class="aq-stage" id="aqStage" aria-label="3D 골동품 가게">
 <div class="aq-stage-main">
