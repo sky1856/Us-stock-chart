@@ -15,6 +15,10 @@
      정보 패널은 그대로 보이며 접기 버튼도 계속 동작합니다.
    · 다듬은 타이틀: 장면 위 얇은 금선 명판(세리프 서체·작은 매병 문양·투명 다크 글라스)과
      작고 차분한 G 잔액 표시. 잔액 문구는 카운터(#storeBalance)의 값을 그대로 비춥니다.
+   · PR #18 리베이스(main ea7b343c — 초코 통합본을 기준으로 삼음): main에 이미 3D 장면과
+     P1 CSS 규칙(canvas/figure[hidden]{display:none!important}), 성공·폴백 hidden 전환,
+     Shift+휠 줌, 전체 화면 토글이 들어 있어, 이 커밋은 그 위에만 얹습니다 —
+     폴백 시 캔버스 display:none 보강, Ctrl(핀치) 휠 줌 추가, 조명·유리·청자 셰이딩 소폭 보강.
 */
 (() => {
   'use strict';
@@ -106,7 +110,9 @@
   });
 
   function staticFallback(message) {
-    canvas.hidden = true; fallback.hidden = false; slider.disabled = true;
+    /* P1 보강: hidden 속성과 함께 display:none도 명시해, 어떤 CSS가 [hidden]을
+       덮어써도 빈 캔버스가 폴백 사진 위에 남지 않게 합니다. */
+    canvas.hidden = true; canvas.style.display = 'none'; fallback.hidden = false; slider.disabled = true;
     /* 정보 패널 접기 버튼은 폴백에서도 계속 동작합니다. 텍스트 정보는 사진 위에도 보입니다. */
     document.querySelectorAll('#antique3dStage button:not(#antique3dInfoToggle):not(#antique3dCounter)').forEach((b) => { b.disabled = true; });
     statusEl.textContent = message; state.available = false;
@@ -165,8 +171,8 @@
       float spot = max(dot(n, normalize(caseLight)), 0.) / (1. + cd * cd * 1.4);
       vec3 lampL = vec3(-1.2, 1.7, -.6) - P, lampR = vec3(1.2, 1.7, -.6) - P;
       float warm = 0.;
-      warm += max(dot(n, normalize(lampL)), 0.) / (1. + dot(lampL, lampL) * 2.2);
-      warm += max(dot(n, normalize(lampR)), 0.) / (1. + dot(lampR, lampR) * 2.2);
+      warm += max(dot(n, normalize(lampL)), 0.) / (1. + dot(lampL, lampL) * 1.8);
+      warm += max(dot(n, normalize(lampR)), 0.) / (1. + dot(lampR, lampR) * 1.8);
       if (uMaterial == 5) {
         n = faceforward(n, -v, n);
         float ndv = clamp(dot(n, v), 0., 1.);
@@ -174,7 +180,7 @@
         vec3 col = mix(uTint, vec3(.75, .85, .95), .35);
         float edge = min(min(uv.x, 1. - uv.x), min(uv.y, 1. - uv.y));
         float edgeHi = 1. - smoothstep(.0, .05, edge);
-        gl_FragColor = vec4(col + vec3(.9, .7, .4) * edgeHi * .25, .032 + fres * .16 + edgeHi * .045);
+        gl_FragColor = vec4(col + vec3(.9, .7, .4) * edgeHi * .3, .06 + fres * .20 + edgeHi * .05);
         return;
       }
       if (uMaterial == 7) { gl_FragColor = vec4(uTint * 1.15, 1.); return; }
@@ -190,9 +196,9 @@
         vec2 contact = P.xz / vec2(.27, .24);
         c *= 1. - .48 * exp(-dot(contact, contact) * 1.65);
       }
-      float finish = uMaterial == 2 ? 48. : uMaterial == 6 ? 60. : 14.;
+      float finish = uMaterial == 2 ? 64. : uMaterial == 6 ? 80. : 14.;
       float spec = pow(max(dot(n, normalize(key + v)), 0.), finish);
-      vec3 light = vec3(.34, .30, .25) + direct * vec3(.55, .48, .38)
+      vec3 light = vec3(.36, .32, .27) + direct * vec3(.55, .48, .38)
         + spot * vec3(.65, .50, .30) + warm * vec3(.50, .32, .16);
       vec3 lit = tone(c * light + spec * (uMaterial == 2 ? .43 : uMaterial == 6 ? .24 : .12) * vec3(1., .8, .55)
         + c * pow(1. - max(dot(n, v), 0.), 2.) * .04);
@@ -473,7 +479,9 @@
   };
   for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(k, endDrag);
   canvas.addEventListener('wheel', (e) => {
-    if (!e.shiftKey) return;
+    /* P2 보완: 휠 줌은 Shift 또는 Ctrl(트랙패드 핀치)일 때만 적용하고, 일반 휠은
+       preventDefault 없이 페이지 스크롤이 그대로 되게 합니다. */
+    if (!e.shiftKey && !e.ctrlKey) return;
     e.preventDefault();
     const f = FOCUS[state.focus];
     f.dist = Math.max(2.2, Math.min(5.4, f.dist + (e.deltaY > 0 ? 0.25 : -0.25)));
