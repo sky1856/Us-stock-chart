@@ -43,6 +43,7 @@ def main():
         args.external = True
         output = os.path.join(os.path.dirname(OUT), 'hq', 'room-paper.html')
         tpl = tpl.replace('<head>', '<head>\n<base href="../">', 1)
+    ui_tag = None                     # external 모드에서 ui.js <script> 태그 — 검색 확장 로딩 위치
     for token, fname in (('__CSS__', 'ui.css'), ('__DATA__', 'data.js'), ('__WFDATA__', 'wfdata.js'),
                          ('__ENGINE__', 'engine.js'), ('__ACCT__', 'acct.js'),
                          ('__EDUFIG__', 'edufig.js'), ('__UI__', 'ui.js')):
@@ -61,12 +62,33 @@ def main():
             else:
                 old = '<script>%s</script>' % token
                 new = '<script src="./scripts/%s?v=%s"></script>' % (fname, revision)
+                if fname == 'ui.js':
+                    ui_tag = new
             if tpl.count(old) != 1:
                 print('ERROR: unexpected wrapper for %s' % token)
                 return 1
             tpl = tpl.replace(old, new)
         else:
             tpl = tpl.replace(token, body)
+    # 검색 개선(search-enhance.js) — ui.js 클로저 밖 DOM 레벨 확장은 별도 토큰 없이
+    # build.py 가 ui.js 스크립트 바로 뒤에 붙인다. template.html·ui.js 를 건드리지
+    # 않기 위한 최소 훅이다. 정식 토큰(__SEARCH__)으로 옮기려면 template.html 에
+    # <script>__SEARCH__</script> 를 추가하고 이 블록을 걷어내면 된다.
+    search_body = read('search-enhance.js')
+    if '</script>' in search_body:
+        print('ERROR: search-enhance.js contains </script>')
+        return 1
+    if args.external:
+        if not ui_tag or tpl.count(ui_tag) != 1:
+            print('ERROR: ui.js script tag not found for search-enhance hook')
+            return 1
+        srev = hashlib.sha256(search_body.encode('utf-8')).hexdigest()[:12]
+        tpl = tpl.replace(ui_tag, ui_tag + '\n<script src="./scripts/search-enhance.js?v=%s"></script>' % srev, 1)
+    else:
+        if tpl.count('</body>') != 1:
+            print('ERROR: </body> not unique for search-enhance hook')
+            return 1
+        tpl = tpl.replace('</body>', '<script>' + search_body + '</script>\n</body>', 1)
     if '__UPDATED__' in tpl:
         stamp = updated_stamp(read('data.js'))
         tpl = tpl.replace('__UPDATED__', stamp or '')
