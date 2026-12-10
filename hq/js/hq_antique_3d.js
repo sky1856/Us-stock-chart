@@ -15,22 +15,19 @@
      정보 패널은 그대로 보이며 접기 버튼도 계속 동작합니다.
    · 다듬은 타이틀: 장면 위 얇은 금선 명판(세리프 서체·작은 매병 문양·투명 다크 글라스)과
      작고 차분한 G 잔액 표시. 잔액 문구는 카운터(#storeBalance)의 값을 그대로 비춥니다.
-   · P1 수정(초코 검수, PR #18): CSS display:block이 [hidden]을 덮어 3D 캔버스와 폴백
-     사진이 겹치던 결함 — hq/antique-shop.html에 `.stage3d-view [hidden]{display:none!important}`
-     규칙을 추가했고, 이 파일도 성공 시 폴백을 hidden으로, 폴백 시 캔버스를 hidden +
-     display:none으로 명시해 한쪽만 보이게 합니다.
-   · P2 보완: 전체 화면은 .stage3d-view만 들어가고 닫기 버튼이 전체 화면일 때만 보임,
-     휠 줌은 Ctrl/핀치 제스처일 때만(그 외 휠은 페이지 스크롤), 좌/우 선반 포커스 프레이밍 보정,
-     조명·유리·청자 셰이딩을 실사 배경 톤에 맞춰 소폭 보강.
+   · PR #18 리베이스(main ea7b343c — 초코 통합본을 기준으로 삼음): main에 이미 3D 장면과
+     P1 CSS 규칙(canvas/figure[hidden]{display:none!important}), 성공·폴백 hidden 전환,
+     Shift+휠 줌, 전체 화면 토글이 들어 있어, 이 커밋은 그 위에만 얹습니다 —
+     폴백 시 캔버스 display:none 보강, Ctrl(핀치) 휠 줌 추가, 조명·유리·청자 셰이딩 소폭 보강.
 */
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
   const canvas = $('antique3d'), fallback = $('antique3dFallback'),
-    slider = $('antique3dAngle'), statusEl = $('antique3dStatus'),
-    captionEl = $('antique3dCaption');
+    slider = $('antique3dAngle'), statusEl = $('antique3dStatus');
   if (!canvas || !slider || !statusEl) return;
-  const gl = canvas.getContext('webgl', { alpha: false, antialias: true, preserveDrawingBuffer: true });
+  let gl;
+  try { gl = canvas.getContext('webgl', { alpha: false, antialias: true }); } catch (_) { gl = null; }
   const reduced = (() => { try { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
 
   /* 정보 패널 + 잔액 비추기: WebGL 여부와 무관하게 동작합니다. 폴백에서도 이 부분은
@@ -43,6 +40,13 @@
     if (!infoTitle) return;
     const t = ($('storeTitle') || {}).textContent, g = $('storeGrade'),
       p = $('storePrice'), r = $('storeRoll');
+    if ($('storeOffer')?.hidden) {
+      infoTitle.textContent = '오늘의 제안을 확인해 주세요';
+      if (infoGrade) { infoGrade.className = 'item-grade'; infoGrade.textContent = ''; }
+      if (infoPrice) infoPrice.textContent = '—';
+      if (infoRoll) infoRoll.textContent = '';
+      return;
+    }
     const title = (t || '').trim();
     infoTitle.textContent = title || '오늘의 제안을 확인해 주세요';
     if (infoGrade && g) { infoGrade.className = g.className || 'item-grade'; infoGrade.textContent = (g.textContent || '').trim(); }
@@ -54,6 +58,7 @@
     const list = $('storeOwned');
     if (!list) { infoOwned.textContent = '보유품을 확인하는 중입니다.'; return; }
     const items = list.querySelectorAll('li');
+    if (!items.length) { infoOwned.textContent = '카운터에서 G 지갑을 확인해 주세요.'; return; }
     if (items.length === 1 && /확인 중/.test(items[0].textContent || '')) {
       infoOwned.textContent = '보유품을 확인하는 중입니다.'; return;
     }
@@ -78,6 +83,8 @@
       const el = $(id);
       if (el) offerObs.observe(el, { childList: true, characterData: true, subtree: true, attributes: true });
     });
+    const offerEl = $('storeOffer');
+    if (offerEl) offerObs.observe(offerEl, { attributes: true, attributeFilter: ['hidden'] });
     const ownedEl = $('storeOwned');
     if (ownedEl) new MutationObserver(syncInfoOwned).observe(ownedEl, { childList: true, subtree: true });
   }
@@ -93,9 +100,9 @@
   const state = { available: false, frames: 0, focus: 'wide', yaw: 0, pitch: 0.35, dist: 4.8, vase: 0, spinning: !reduced };
   const FOCUS = {
     wide:   { target: [0, 0.10, -0.80], dist: 4.8, label: '가게 전체를 보고 있습니다. 드래그하면 둘러볼 수 있어요.' },
-    center: { target: [0, 0.15, 0.00],  dist: 2.3, label: '중앙 진열장 · 청자 매병을 가까이서 보고 있습니다.' },
-    left:   { target: [-1.90, 0.62, -1.95], dist: 1.9, label: '왼쪽 선반 · 황동 나침반과 책들을 보고 있습니다.' },
-    right:  { target: [1.90, 0.05, -1.95],  dist: 1.9, label: '오른쪽 선반 · 고서와 작은 항아리를 보고 있습니다.' }
+    center: { target: [0, 0.13, 0.00],  dist: 2.75, label: '중앙 진열장 · 청자 매병을 가까이서 보고 있습니다.' },
+    left:   { target: [-1.72, 0.66, -1.94], dist: 2.55, label: '왼쪽 선반 · 황동 나침반과 책들을 보고 있습니다.' },
+    right:  { target: [1.96, 0.04, -1.93],  dist: 2.55, label: '오른쪽 선반 · 고서와 작은 항아리를 보고 있습니다.' }
   };
   const targetNow = { pos: [0, 0.10, -0.80], dist: 4.8 };
   Object.defineProperty(window, 'CKQ_ANTIQUE_3D', {
@@ -103,12 +110,23 @@
   });
 
   function staticFallback(message) {
-    /* P1 수정: hidden 속성과 함께 display:none도 명시해, 어떤 CSS가 [hidden]을
+    /* P1 보강: hidden 속성과 함께 display:none도 명시해, 어떤 CSS가 [hidden]을
        덮어써도 빈 캔버스가 폴백 사진 위에 남지 않게 합니다. */
     canvas.hidden = true; canvas.style.display = 'none'; fallback.hidden = false; slider.disabled = true;
     /* 정보 패널 접기 버튼은 폴백에서도 계속 동작합니다. 텍스트 정보는 사진 위에도 보입니다. */
-    document.querySelectorAll('#antique3dStage button:not(#antique3dInfoToggle)').forEach((b) => { b.disabled = true; });
+    document.querySelectorAll('#antique3dStage button:not(#antique3dInfoToggle):not(#antique3dCounter)').forEach((b) => { b.disabled = true; });
     statusEl.textContent = message; state.available = false;
+  }
+  const counterBtn = $('antique3dCounter');
+  if (counterBtn) counterBtn.addEventListener('click', () => {
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().then(goToCounter).catch(goToCounter);
+    } else goToCounter();
+  });
+  function goToCounter() {
+    const head = $('offer-heading');
+    if (head) head.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    statusEl.textContent = '감정 카운터로 이동했습니다. 오늘의 발견을 확인하고 구매할 수 있어요.';
   }
   if (!gl) { staticFallback('이 기기는 3D 렌더링을 지원하지 않아 가게 내부 사진으로 보여드립니다.'); return; }
 
@@ -162,7 +180,7 @@
         vec3 col = mix(uTint, vec3(.75, .85, .95), .35);
         float edge = min(min(uv.x, 1. - uv.x), min(uv.y, 1. - uv.y));
         float edgeHi = 1. - smoothstep(.0, .05, edge);
-        gl_FragColor = vec4(col + vec3(.9, .7, .4) * edgeHi * .3, .08 + fres * .26 + edgeHi * .05);
+        gl_FragColor = vec4(col + vec3(.9, .7, .4) * edgeHi * .3, .06 + fres * .20 + edgeHi * .05);
         return;
       }
       if (uMaterial == 7) { gl_FragColor = vec4(uTint * 1.15, 1.); return; }
@@ -174,11 +192,15 @@
         float g = .94 + .06 * noise(P.xy * 6.);
         c *= g;
       }
+      if (uMaterial == 2 && abs(P.y + .335) < .003 && n.y > .8) {
+        vec2 contact = P.xz / vec2(.27, .24);
+        c *= 1. - .48 * exp(-dot(contact, contact) * 1.65);
+      }
       float finish = uMaterial == 2 ? 64. : uMaterial == 6 ? 80. : 14.;
       float spec = pow(max(dot(n, normalize(key + v)), 0.), finish);
       vec3 light = vec3(.36, .32, .27) + direct * vec3(.55, .48, .38)
         + spot * vec3(.65, .50, .30) + warm * vec3(.50, .32, .16);
-      vec3 lit = tone(c * light + spec * (uMaterial == 2 ? .5 : .12) * vec3(1., .8, .55)
+      vec3 lit = tone(c * light + spec * (uMaterial == 2 ? .43 : uMaterial == 6 ? .24 : .12) * vec3(1., .8, .55)
         + c * pow(1. - max(dot(n, v), 0.), 2.) * .04);
       gl_FragColor = vec4(lit, 1.);
     }
@@ -238,7 +260,14 @@
       for (let i = 0; i < profile.length - 1; i++) {
         const [r0, y0] = profile[i], [r1, y1] = profile[i + 1];
         const dr = r1 - r0, dy = y1 - y0, len = Math.hypot(dr, dy) || 1;
-        const n0 = [dy / len, -dr / len], n1 = n0;
+        const flat = [dy / len, -dr / len];
+        const smooth = (k) => {
+          if (!spin || k <= 1 || k >= profile.length - 2) return flat;
+          const a = profile[k - 1], b = profile[k + 1], ry = b[1] - a[1], rr = b[0] - a[0];
+          const d = Math.hypot(ry, rr) || 1;
+          return [ry / d, -rr / d];
+        };
+        const n0 = smooth(i), n1 = smooth(i + 1);
         const v = (r, y, p, n) => [cx + r * p[0], cy + y, cz + r * p[1], n[0] * p[0], n[1], n[0] * p[1], s / segments, y];
         const A = v(r0, y0, p0, n0), B = v(r0, y0, p1, n0), C = v(r1, y1, p1, n1), D = v(r1, y1, p0, n1);
         data.push(...A, ...B, ...C, ...A, ...C, ...D);
@@ -289,13 +318,14 @@
     glassPane([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], [0, 1, 0]);
     for (const cx of [x0, x1]) for (const cz of [z0, z1])
       box([cx, (y0 + y1) / 2, cz], [0.05, y1 - y0, 0.05], 'brass', 2);
-    box([0, y1 + 0.02, 0], [1.02, 0.05, 0.78], 'brass', 2);
+    for (const cz of [z0, z1]) box([0, y1 + .015, cz], [1.02, .04, .045], 'brass', 2);
+    for (const cx of [x0, x1]) box([cx, y1 + .015, 0], [.045, .04, .73], 'brass', 2);
     /* 청자 매병 — 회전 대칭 프로파일, 자동 회전 대상 */
-    lathe([0, -0.34, 0], [
+    lathe([0, -0.335, 0], [
       [0.001, 0], [0.20, 0], [0.26, 0.02], [0.30, 0.10], [0.32, 0.22],
       [0.30, 0.38], [0.24, 0.52], [0.16, 0.62], [0.13, 0.70], [0.14, 0.76],
       [0.18, 0.80], [0.17, 0.84], [0.001, 0.84]
-    ], 28, 'celadon', 6, true);
+    ], 48, 'celadon', 6, true);
     geometryDone = true;
   }
   function draw() {
@@ -307,7 +337,7 @@
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     const aspect = width / height, narrow = aspect < 1.4;
     const t = targetNow.pos, d = targetNow.dist;
-    const eye = [t[0] + Math.sin(state.yaw) * d, t[1] + 0.55 + state.pitch, t[2] + Math.cos(state.yaw) * d];
+    const eye = [Math.max(-3.17, Math.min(3.17, t[0] + Math.sin(state.yaw) * d)), t[1] + 0.55 + state.pitch, t[2] + Math.cos(state.yaw) * d];
     const v = view(eye, t);
     gl.viewport(0, 0, width, height);
     gl.clearColor(0.07, 0.05, 0.04, 1);
@@ -334,8 +364,20 @@
     gl.depthMask(true); gl.flush(); state.frames++;
   }
   let lastT = 0;
+  let inView = true, nextFrame = null;
+  function scheduleDraw() {
+    if (state.available && inView && !document.hidden && nextFrame === null) {
+      nextFrame = requestAnimationFrame(frame);
+    }
+  }
+  if (window.IntersectionObserver) new IntersectionObserver(([entry]) => {
+    inView = entry.isIntersecting;
+    if (inView) scheduleDraw();
+  }).observe(canvas);
+  document.addEventListener('visibilitychange', scheduleDraw);
   function frame(t) {
-    if (!state.available) return;
+    nextFrame = null;
+    if (!state.available || !inView || document.hidden) { lastT = t; return; }
     const dt = Math.min(0.05, (t - lastT) / 1000 || 0.016);
     lastT = t;
     if (state.spinning) state.vase += dt * 0.45;
@@ -343,17 +385,20 @@
     for (let i = 0; i < 3; i++) targetNow.pos[i] += (f.target[i] - targetNow.pos[i]) * 0.07;
     targetNow.dist += (f.dist - targetNow.dist) * 0.07;
     draw();
-    requestAnimationFrame(frame);
+    const moving = Math.abs(f.dist - targetNow.dist) > .002 || f.target.some((x, i) => Math.abs(x - targetNow.pos[i]) > .002);
+    if (state.spinning || moving) scheduleDraw();
   }
   function setFocus(name) {
     if (!FOCUS[name]) return;
     state.focus = name;
+    scheduleDraw();
     statusEl.textContent = FOCUS[name].label;
     document.querySelectorAll('[data-focus]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.focus === name)));
   }
   function setYaw(deg) {
     state.yaw = Math.max(-1.1, Math.min(1.1, deg * Math.PI / 180));
     slider.value = Math.round(state.yaw * 180 / Math.PI);
+    scheduleDraw();
   }
   function init() {
     try {
@@ -367,11 +412,11 @@
       ['uEye', 'uMatrix', 'uTint', 'uMaterial', 'uRot'].forEach((n) => { loc[n] = gl.getUniformLocation(program, n); });
       gl.useProgram(program);
       geometry();
-      /* P1 수정: 3D 성공 시 폴백 사진이 확실히 숨겨지도록 명시합니다. */
-      fallback.hidden = true; canvas.hidden = false;
       state.available = true;
+      canvas.hidden = false;
+      fallback.hidden = true;
       setFocus('wide');
-      requestAnimationFrame(frame);
+      scheduleDraw();
     } catch (e) {
       staticFallback('3D 장면을 열지 못해 가게 내부 사진으로 보여드립니다.');
       console.error(e);
@@ -387,31 +432,25 @@
   const spinBtn = $('antique3dSpin');
   if (spinBtn) spinBtn.addEventListener('click', () => {
     state.spinning = !state.spinning;
+    scheduleDraw();
     spinBtn.textContent = state.spinning ? '회전 멈추기' : '매병 회전하기';
     spinBtn.setAttribute('aria-pressed', String(state.spinning));
   });
-  /* P2 보완: 전체 화면은 스테이지 전체가 아니라 3D 장면(.stage3d-view)만 들어가고,
-     버튼을 다시 누르거나 장면 안 닫기 버튼으로 나갈 수 있습니다(Esc 의존 해소). */
-  const fullBtn = $('antique3dFull'), exitFullBtn = $('antique3dExitFull'),
-    stageView = canvas.parentElement;
-  function syncFullBtn() {
-    const on = !!document.fullscreenElement;
-    if (fullBtn) fullBtn.textContent = on ? '전체 화면 닫기' : '전체 화면';
+  const fullBtn = $('antique3dFull');
+  if (fullBtn) {
+    const stage = $('antique3dStage');
+    fullBtn.addEventListener('click', async () => {
+      try {
+        if (document.fullscreenElement === stage) await document.exitFullscreen();
+        else if (stage.requestFullscreen) await stage.requestFullscreen();
+        else throw Error('fullscreen unsupported');
+      } catch (_) { statusEl.textContent = '이 브라우저에서는 전체 화면을 열 수 없습니다.'; }
+    });
+    document.addEventListener('fullscreenchange', () => {
+      fullBtn.textContent = document.fullscreenElement === stage ? '전체 화면 닫기' : '전체 화면';
+      if (state.available) draw();
+    });
   }
-  if (fullBtn) fullBtn.addEventListener('click', () => {
-    if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
-    if (stageView && stageView.requestFullscreen) stageView.requestFullscreen().catch(() => { statusEl.textContent = '전체 화면을 열 수 없어 그대로 보여드립니다.'; });
-  });
-  if (exitFullBtn) exitFullBtn.addEventListener('click', () => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  });
-  document.addEventListener('fullscreenchange', syncFullBtn);
-  const counterBtn = $('antique3dCounter');
-  if (counterBtn) counterBtn.addEventListener('click', () => {
-    const head = $('offer-heading');
-    if (head) head.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
-    statusEl.textContent = '감정 카운터로 이동했습니다. 오늘의 발견을 확인하고 구매할 수 있어요.';
-  });
   let drag = null, moved = 0;
   canvas.addEventListener('pointerdown', (e) => {
     if (!state.available || e.button !== 0 || drag) return;
@@ -426,11 +465,12 @@
       state.yaw = Math.max(-1.1, Math.min(1.1, drag.yaw + dx * 0.005));
       state.pitch = Math.max(-0.2, Math.min(0.9, drag.pitch - dy * 0.004));
       slider.value = Math.round(state.yaw * 180 / Math.PI);
+      scheduleDraw();
     }
   });
   const endDrag = (e) => {
     if (drag && drag.id === e.pointerId) {
-      if (moved < 6) {
+      if (e.type === 'pointerup' && moved < 6) {
         const r = canvas.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width;
         setFocus(fx < 0.33 ? 'left' : fx > 0.66 ? 'right' : 'center');
       }
@@ -438,13 +478,14 @@
     }
   };
   for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(k, endDrag);
-  /* P2 보완: 휠 줌은 Ctrl 키(트랙패드 핀치) 제스처일 때만 적용하고, 일반 휠은
-     preventDefault 없이 페이지 스크롤이 그대로 되게 합니다. */
   canvas.addEventListener('wheel', (e) => {
-    if (!e.ctrlKey) return;
+    /* P2 보완: 휠 줌은 Shift 또는 Ctrl(트랙패드 핀치)일 때만 적용하고, 일반 휠은
+       preventDefault 없이 페이지 스크롤이 그대로 되게 합니다. */
+    if (!e.shiftKey && !e.ctrlKey) return;
     e.preventDefault();
     const f = FOCUS[state.focus];
-    f.dist = Math.max(1.6, Math.min(5.4, f.dist + (e.deltaY > 0 ? 0.25 : -0.25)));
+    f.dist = Math.max(2.2, Math.min(5.4, f.dist + (e.deltaY > 0 ? 0.25 : -0.25)));
+    scheduleDraw();
   }, { passive: false });
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
@@ -452,15 +493,6 @@
   });
   if (window.ResizeObserver) new ResizeObserver(draw).observe(canvas);
   else window.addEventListener('resize', draw);
-  /* 캡션: 페이지에 이미 표시된 오늘의 발견 제목만 그대로 읽어옵니다. */
-  const offerTitle = $('storeTitle');
-  if (offerTitle && window.MutationObserver) {
-    const syncCaption = () => {
-      const t = (offerTitle.textContent || '').trim();
-      if (captionEl) captionEl.textContent = t ? '오늘의 발견 · ' + t : '오늘의 발견 · 청자 매병';
-    };
-    new MutationObserver(syncCaption).observe(offerTitle, { childList: true, characterData: true, subtree: true });
-    syncCaption();
-  }
+  /* 고정 전시품 이름은 판매 제안과 분리합니다. */
   init();
 })();
