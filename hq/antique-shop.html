@@ -77,6 +77,15 @@ p{margin:.45rem 0}
 .aq-focus{display:flex;flex-wrap:wrap;gap:.5rem;padding:.7rem .8rem;background:#241a11}
 .aq-focus .aq-btn{flex:1 1 9rem}
 .aq-status{margin:0;padding:.55rem .8rem;font-size:.85rem;color:var(--quiet);background:#241a11;border-top:1px solid #4a3520}
+/* ---------- 중간 띠: 오늘의 발견 요약 (버튼 그룹과 정보 테이블 사이) ---------- */
+.aq-strip{display:flex;align-items:center;gap:.7rem;margin:.35rem .8rem .8rem;padding:.55rem .8rem;border-top:1px solid rgba(239,211,146,.45);border-bottom:1px solid rgba(239,211,146,.45);background:rgba(19,13,9,.45)}
+.aq-strip-vase{width:1.6rem;height:1.6rem;flex:none}
+.aq-strip-mid{margin:0;min-width:0;flex:1;display:flex;flex-direction:column;line-height:1.3}
+.aq-strip-kicker{font-size:.68rem;font-weight:800;letter-spacing:.18em;color:#d8b878}
+.aq-strip-mid strong{font-family:Georgia,"Times New Roman","Noto Serif KR",serif;font-size:.98rem;font-weight:600;color:#f0e2c4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aq-strip-dots{margin:0;display:flex;gap:.4rem;flex:none}
+.aq-dot{width:.55rem;height:.55rem;border-radius:50%;border:1px solid #a37e4c;background:transparent}
+.aq-dot.on{background:#efd392;border-color:#efd392}
 .aq-stage:fullscreen{width:100%;height:100%;overflow:auto;margin:0;border-radius:0;background:#1b130c}
 .aq-stage:fullscreen .aq-view canvas,.aq-stage:fullscreen .aq-view figure{height:min(68vh,800px);aspect-ratio:auto}
 .aq-stage:fullscreen .aq-bar{position:sticky;bottom:0;z-index:3}
@@ -156,6 +165,7 @@ ul{margin:.5rem 0;padding-left:1.3rem}
   .aq-stage-main{padding-bottom:.35rem}
   .aq-focus{margin-bottom:.35rem}
   .aq-status{margin-bottom:.35rem}
+  .aq-strip{margin:.35rem .6rem .7rem;padding:.5rem .6rem}
   .aq-info-table{font-size:.95rem}
   .aq-info-table th,.aq-info-table td{padding:.75rem .25rem}
 }
@@ -164,7 +174,7 @@ dialog::backdrop{background:rgba(5,9,9,.79)}
 button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4db9b;outline-offset:3px}
 </style>
 <script src="js/hq_antique_shop.js?v=20261207-case1" defer></script>
-<script src="js/hq_antique_3d.js?v=20261211-aq2" defer></script>
+<script src="js/hq_antique_3d.js?v=20261211-aq3" defer></script>
 </head>
 <body>
 <main class="aq">
@@ -200,6 +210,11 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 <button type="button" class="aq-btn primary" id="aqCounter">카운터로 이동</button>
 </div>
 <p id="aqStatus" class="aq-status" role="status">가게를 여는 중입니다…</p>
+<div class="aq-strip" aria-label="오늘의 발견 요약">
+<svg class="aq-strip-vase" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.2 2.5h3.6l.3 1.4c1 .4 1.7 1.2 1.7 2.4 0 1-.6 1.7-1 2.6-.4 1 .9 1.8 1.1 3.4.3 2.1-.7 5.6-2 7.2-.7 1-1.4 1.5-1.9 1.5s-1.2-.5-1.9-1.5c-1.3-1.6-2.3-5.1-2-7.2.2-1.6 1.5-2.4 1.1-3.4-.4-.9-1-1.6-1-2.6 0-1.2.7-2 1.7-2.4l.3-1.4Z" fill="rgba(120,170,150,.35)" stroke="#e9cc8b" stroke-width="1.1" stroke-linejoin="round"/></svg>
+<p class="aq-strip-mid"><span class="aq-strip-kicker">오늘의 발견</span><strong id="aqStripTitle">오늘의 제안을 확인해 주세요</strong></p>
+<p class="aq-strip-dots" id="aqStripDots" aria-label="오늘 탐색 횟수"><span class="aq-dot" aria-hidden="true"></span><span class="aq-dot" aria-hidden="true"></span><span class="aq-dot" aria-hidden="true"></span></p>
+</div>
 </div>
 <aside class="aq-info" id="aqInfo" aria-label="오늘의 발견 정보">
 <div class="aq-info-head"><h2>오늘의 발견 · 정보</h2><button type="button" class="aq-btn aq-info-toggle" id="aqInfoToggle" aria-expanded="true" aria-controls="aqInfoBody">접기</button></div>

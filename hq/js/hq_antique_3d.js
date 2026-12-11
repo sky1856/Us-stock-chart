@@ -35,13 +35,24 @@ function syncBalance() {
   const b = $('storeBalance'), t = $('aqBalance');
   if (b && t) t.textContent = (b.textContent || '').trim() || 'G 지갑 확인 중';
 }
+function syncStrip() {
+  const titleEl = $('aqStripTitle'), dotsEl = $('aqStripDots'), rollEl = $('storeRoll'), t = $('storeTitle');
+  if (!titleEl) return;
+  const title = t ? (t.textContent || '').trim() : '';
+  titleEl.textContent = title || '오늘의 제안을 확인해 주세요';
+  if (!dotsEl) return;
+  const m = rollEl ? (/오늘\s*(\d+)\s*\//.exec(rollEl.textContent || '') || null) : null;
+  const used = m ? Math.min(3, Math.max(0, parseInt(m[1], 10) || 0)) : 0;
+  dotsEl.querySelectorAll('.aq-dot').forEach((d, i) => d.classList.toggle('on', i < used));
+  dotsEl.setAttribute('aria-label', m ? ('오늘 탐색 ' + used + ' / 3회') : '오늘 탐색 횟수');
+}
 if (infoToggle && infoStage) infoToggle.addEventListener('click', () => {
   const closed = infoStage.classList.toggle('aq-info-closed');
   infoToggle.setAttribute('aria-expanded', String(!closed));
   infoToggle.textContent = closed ? '펼치기' : '접기';
 });
 if (window.MutationObserver) {
-  const obs = new MutationObserver(() => { syncOffer(); syncBalance(); });
+  const obs = new MutationObserver(() => { syncOffer(); syncBalance(); syncStrip(); });
   ['storeTitle', 'storeGrade', 'storePrice', 'storeRoll', 'storeBalance'].forEach((id) => {
     const el = $(id);
     if (el) obs.observe(el, { childList: true, characterData: true, subtree: true });
@@ -51,7 +62,7 @@ if (window.MutationObserver) {
   const ownedEl = $('storeOwned');
   if (ownedEl) new MutationObserver(syncOwned).observe(ownedEl, { childList: true, subtree: true });
 }
-syncOffer(); syncOwned(); syncBalance();
+syncOffer(); syncOwned(); syncBalance(); syncStrip();
 
 /* ---------- WebGL 장면 ---------- */
 const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
