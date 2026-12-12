@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#171410">
 <title>골동품 가게 · ChoKo QUANT</title>
 <style>
@@ -221,6 +221,84 @@ ul{margin:.5rem 0;padding-left:1.3rem}
 dialog{color:var(--ink);background:var(--box);border:1px solid var(--edge);border-radius:.9rem;width:min(100% - 2rem,28rem)}
 dialog::backdrop{background:rgba(5,9,9,.79)}
 button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4db9b;outline-offset:3px}
+
+/* ---------- 한 화면 고정 장면: 스크롤 없이 입장·점원·진열장이 한 화면에 ---------- */
+html,body{height:100%}
+body{height:100vh;height:100dvh;overflow:hidden;overscroll-behavior:none}
+main{height:100vh;height:100dvh;width:min(100%,56rem);margin:auto;display:flex;flex-direction:column;
+  padding:calc(.45rem + env(safe-area-inset-top)) .5rem calc(.45rem + env(safe-area-inset-bottom))}
+main>nav{flex:none}
+.aq-home{min-height:38px;padding:.3rem .7rem}
+.aq-entrance{flex:1;min-height:0;width:min(100%,30rem,calc((100dvh - 4.2rem) * 9 / 16));margin:.45rem auto 0}
+#aqShop{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+.aq-head{display:none}
+.aq-stage{flex:1;min-height:0;display:flex;flex-direction:column;margin-bottom:.45rem;position:relative}
+.aq-stage-main{flex:1;min-height:0;display:flex;flex-direction:column}
+.aq-shop-head{flex:none;padding:.5rem .6rem 0;position:relative;z-index:6}
+.aq-scene{flex:1;min-height:0;aspect-ratio:auto;max-height:none;margin:.45rem .55rem 0}
+.aq-strip{flex:none;margin:.45rem .55rem .55rem;padding:.4rem .6rem}
+.aq-menu{flex:none;display:flex;gap:.45rem;margin:0 0 .45rem}
+.aq-menu .aq-btn{flex:1;min-height:40px;padding:.35rem .3rem;font-size:.88rem}
+.aq-counter{flex:none;margin:0;padding:.5rem .6rem}
+.aq-counter-head{display:none}
+.aq-counter .aq-find{display:none}
+#storeNotice{margin:0;font-size:.82rem}
+#storeNotice:empty{display:none}
+.aq-counter .aq-controls{margin-top:.35rem;flex-wrap:nowrap}
+.aq-counter .aq-controls>*{flex:1 1 0;min-height:48px;padding:.45rem .35rem;font-size:.92rem}
+/* 긴 내용은 한 화면 안에서 여는 시트로 */
+.aq-info,.aq-sheet{position:absolute;left:.4rem;right:.4rem;bottom:.4rem;z-index:30;margin:0;
+  max-height:min(74dvh,38rem);overflow:auto;-webkit-overflow-scrolling:touch;
+  border:1px solid #a37e4c;border-radius:.9rem;box-shadow:0 -1rem 3rem rgba(0,0,0,.6);
+  transform:translateY(calc(100% + 1.2rem));visibility:hidden;
+  transition:transform .38s cubic-bezier(.32,.72,.24,1),visibility 0s .38s}
+.aq-stage:not(.aq-info-closed) .aq-info,.aq-sheet.aq-sheet-open{transform:none;visibility:visible;
+  transition:transform .38s cubic-bezier(.32,.72,.24,1)}
+@media(min-width:760px){.aq-info,.aq-sheet{left:auto;width:min(24rem,92%)}}
+@media(max-height:700px){
+  .aq-strip{display:none}
+  .aq-speech{font-size:.8rem}
+  .aq-menu .aq-btn{min-height:36px}
+  .aq-counter .aq-controls>*{min-height:44px}
+}
+/* ---------- 깊이감: 배경/중경/전경 레이어 패럴랙스 ---------- */
+.aq-scene{box-shadow:inset 0 0 4.5rem rgba(0,0,0,.55)}
+.aq-panorama-bg{position:absolute;inset:0 auto 0 0;width:190%;height:100%;z-index:0;
+  background:var(--aq-interior) left center/cover no-repeat;
+  filter:blur(7px) brightness(.5) saturate(.85);
+  transform:translateX(0) scale(1.14);transform-origin:50% 50%;
+  transition:transform 1.45s cubic-bezier(.45,.02,.2,1);will-change:transform}
+.aq-scene[data-view="item"] .aq-panorama-bg{transform:translateX(-36%) scale(1.14)}
+.aq-panorama{z-index:1;filter:saturate(1.05) contrast(1.03);
+  box-shadow:-2.5rem 0 4rem rgba(0,0,0,.45),2.5rem 0 4rem rgba(0,0,0,.45)}
+.aq-fg{position:absolute;inset:0;z-index:2;pointer-events:none;
+  background:
+    radial-gradient(ellipse 55% 34% at 24% -6%,rgba(255,196,110,.20),rgba(255,196,110,0) 70%),
+    radial-gradient(ellipse 55% 34% at 82% -6%,rgba(255,196,110,.16),rgba(255,196,110,0) 70%),
+    linear-gradient(180deg,rgba(8,5,2,.34),rgba(8,5,2,0) 18%,rgba(8,5,2,0) 68%,rgba(10,6,3,.52)),
+    radial-gradient(ellipse 118% 92% at 50% 46%,rgba(0,0,0,0) 58%,rgba(5,3,1,.5) 100%);
+  transform:translateX(0);transition:transform 1.45s cubic-bezier(.45,.02,.2,1);will-change:transform}
+.aq-scene[data-view="item"] .aq-fg{transform:translateX(2.6%)}
+.aq-speech,.aq-item-card{filter:drop-shadow(0 .8rem 1.4rem rgba(0,0,0,.5))}
+@media(prefers-reduced-motion:reduce){.aq-panorama-bg,.aq-fg,.aq-info,.aq-sheet{transition:none}}
+
+/* ---------- 시점 컨트롤 버튼 + 카메라 패럴랙스 ---------- */
+.aq-cam{position:absolute;z-index:5;left:.55rem;bottom:.55rem;display:flex;gap:.35rem}
+.aq-cam button{width:40px;height:40px;border-radius:50%;border:1px solid rgba(239,211,146,.65);
+  background:rgba(19,13,9,.72);color:#eed9a8;font-size:1.15rem;line-height:1;cursor:pointer;
+  touch-action:manipulation;box-shadow:0 .4rem 1rem rgba(0,0,0,.45)}
+.aq-cam button:active{transform:translateY(2px);background:rgba(58,42,26,.85)}
+.aq-panorama{transform:translateX(var(--aq-cam-x,0%)) rotateY(2.5deg) scale(calc(1.03 * var(--aq-cam-z,1)));
+  transition:transform 1.1s cubic-bezier(.3,.7,.25,1)}
+.aq-scene[data-view="item"] .aq-panorama{transform:translateX(calc(-47.4% + var(--aq-cam-x,0%))) rotateY(-2.5deg) scale(calc(1.03 * var(--aq-cam-z,1)))}
+.aq-panorama-bg{transform:translateX(calc(var(--aq-cam-x,0%) * .55)) scale(calc(1.14 * var(--aq-cam-z,1)));
+  transition:transform 1.1s cubic-bezier(.3,.7,.25,1)}
+.aq-scene[data-view="item"] .aq-panorama-bg{transform:translateX(calc(-36% + var(--aq-cam-x,0%) * .55)) scale(calc(1.14 * var(--aq-cam-z,1)))}
+.aq-fg{transform:translateX(calc(var(--aq-cam-x,0%) * -.35));
+  transition:transform 1.1s cubic-bezier(.3,.7,.25,1)}
+.aq-scene[data-view="item"] .aq-fg{transform:translateX(calc(2.6% + var(--aq-cam-x,0%) * -.35))}
+@media(prefers-reduced-motion:reduce){.aq-panorama,.aq-panorama-bg,.aq-fg{transition:none}}
+.aq-menu .aq-exit{display:flex;align-items:center;justify-content:center;text-decoration:none}
 </style>
 <script src="js/hq_antique_shop.js?v=20261207-case1" defer></script>
 </head>
@@ -244,14 +322,16 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 <p class="aq-sub">오래된 물건이 새 주인을 기다리는 곳. 오늘의 발견을 살펴보세요.</p>
 </header>
 
-<section class="aq-stage" id="aqStage" aria-label="골동품 가게">
+<section class="aq-stage aq-info-closed" id="aqStage" aria-label="골동품 가게">
 <div class="aq-stage-main">
 <div class="aq-shop-head">
 <div class="aq-plaque"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.2 2.5h3.6l.3 1.4c1 .4 1.7 1.2 1.7 2.4 0 1-.6 1.7-1 2.6-.4 1 .9 1.8 1.1 3.4.3 2.1-.7 5.6-2 7.2-.7 1-1.4 1.5-1.9 1.5s-1.2-.5-1.9-1.5c-1.3-1.6-2.3-5.1-2-7.2.2-1.6 1.5-2.4 1.1-3.4-.4-.9-1-1.6-1-2.6 0-1.2.7-2 1.7-2.4l.3-1.4Z" fill="rgba(120,170,150,.35)" stroke="#e9cc8b" stroke-width="1.1" stroke-linejoin="round"/></svg><div><span class="aq-pk">CHOKO QUANT</span><h2>골동품 가게</h2></div></div>
 <span class="aq-balance" id="aqBalance">G 지갑 확인 중</span>
 </div>
 <section class="aq-scene" id="aqScene" data-view="clerk" aria-label="골동품 가게 내부">
+<div class="aq-panorama-bg" aria-hidden="true"></div>
 <div class="aq-panorama" aria-hidden="true"></div>
+<div class="aq-fg" aria-hidden="true"></div>
 <p class="aq-speech" id="aqSpeech" role="status"><small>점원</small><span id="aqSpeechText">어서 오십시오. 오늘은 어떤 물건을 찾으십니까?</span></p>
 <div class="aq-item-card" id="aqItemCard" hidden>
 <div class="aq-glass"><span class="aq-item-icon" id="aqItemIcon" aria-hidden="true"></span></div>
@@ -262,6 +342,13 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 <p class="aq-item-balance" id="aqItemBalance"></p>
 </div>
 </div>
+<div class="aq-cam" role="group" aria-label="시점 컨트롤">
+<button type="button" id="aqCamLeft" aria-label="왼쪽 보기">‹</button>
+<button type="button" id="aqCamRight" aria-label="오른쪽 보기">›</button>
+<button type="button" id="aqCamOut" aria-label="축소">−</button>
+<button type="button" id="aqCamIn" aria-label="확대">+</button>
+<button type="button" id="aqCamReset" aria-label="원래대로">⟲</button>
+</div>
 <button type="button" class="aq-btn aq-view-toggle" id="aqViewToggle" hidden>점원에게 돌아가기</button>
 </section>
 <div class="aq-strip" aria-label="오늘의 발견 요약">
@@ -270,7 +357,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 </div>
 </div>
 <aside class="aq-info" id="aqInfo" aria-label="오늘의 발견 정보">
-<div class="aq-info-head"><h2>오늘의 발견 · 정보</h2><button type="button" class="aq-btn aq-info-toggle" id="aqInfoToggle" aria-expanded="true" aria-controls="aqInfoBody">접기</button></div>
+<div class="aq-info-head"><h2>오늘의 발견 · 정보</h2><button type="button" class="aq-btn aq-info-toggle" id="aqInfoToggle" aria-expanded="false" aria-controls="aqInfoBody">펼치기</button></div>
 <div class="aq-info-body" id="aqInfoBody">
 <section class="aq-info-bridge" aria-label="내 골동품 요약"><h3>내 골동품</h3><p id="aqInfoOwned">보유품을 확인하는 중입니다.</p></section>
 <section aria-label="오늘의 발견 상세"><h3>오늘의 발견</h3><p class="aq-info-title"><strong id="aqInfoTitle">오늘의 제안을 확인해 주세요</strong> <span class="aq-item-grade" id="aqInfoGrade"></span></p><p class="aq-info-price"><span id="aqInfoPrice">—</span> <span class="quiet" id="aqInfoRoll"></span></p><p class="quiet">감정 카운터에서 오늘의 제안을 확인하면 여기에 표시됩니다.</p></section>
@@ -280,7 +367,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 </aside>
 </section>
 
-<section class="aq-panel" aria-labelledby="offer-heading">
+<nav class="aq-menu" aria-label="가게 메뉴"><button type="button" class="aq-btn" id="aqMenuInfo">정보</button><button type="button" class="aq-btn" id="aqMenuPrice">가격 · 목록</button><button type="button" class="aq-btn" id="aqMenuOwned">내 골동품</button><a class="aq-btn aq-exit" href="./">나가기</a></nav>
+<section class="aq-panel aq-counter" aria-labelledby="offer-heading">
 <div class="aq-counter-head"><div><span class="aq-counter-kicker">감정 카운터</span><h2 id="offer-heading">오늘의 발견</h2></div><p id="storeBalance" class="balance">G 지갑 확인 중</p></div>
 <p id="storeMode" class="quiet" hidden></p>
 <p id="storeNotice" class="quiet" role="status"></p>
@@ -289,7 +377,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 <a id="adminTestLink" class="aq-home" href="?wallet=test" hidden>관리자 테스트 G 가게 열기</a>
 </section>
 
-<details><summary>가격과 발견 확률</summary>
+<details class="aq-sheet" id="aqPriceSheet"><summary>가격과 발견 확률</summary>
 <dl><dt><span class="aq-item-grade common">일반</span></dt><dd>90 G · 70%</dd><dt><span class="aq-item-grade uncommon">고급</span></dt><dd>240 G · 25%</dd><dt><span class="aq-item-grade rare">희귀</span></dt><dd>650 G · 5%</dd></dl>
 <p id="storeCatalogCount" class="quiet"></p>
 <ul id="storeCatalog" class="aq-catalog"></ul>
@@ -297,7 +385,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 <p class="quiet">다시 탐색하면 앞 제안은 사라집니다. 한국시간 자정 기준 하루 최대 3회 탐색·1점 구매입니다. 게임머니(G)는 현금으로 바꿀 수 없습니다.</p>
 </details>
 
-<section class="aq-panel" aria-labelledby="owned-heading">
+<section class="aq-panel aq-owned-panel aq-sheet" id="aqOwnedSheet" aria-labelledby="owned-heading">
 <h2 id="owned-heading">내 골동품</h2>
 <ul id="storeOwned"><li>보유품 확인 중</li></ul>
 <nav class="aq-controls" aria-label="골동품 가게에서 이동"><a class="aq-home" href="./">가상사옥 돌아가기</a><a id="storeGalleryLink" class="aq-home" href="antique-gallery.html">경매장으로 이동 <span aria-hidden="true">›</span></a></nav>
@@ -329,7 +417,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const items = list.querySelectorAll('li');
     if (!items.length) { el.textContent = '보유품을 확인하는 중입니다.'; return; }
     if (!rows.length) { el.textContent = '아직 보유한 골동품이 없습니다.'; return; }
-    el.textContent = '보유 ' + rows.length + '개 · 자세한 목록은 아래 ‘내 골동품’을 보세요.';
+    el.textContent = '보유 ' + rows.length + '개 · 자세한 목록은 메뉴의 ‘내 골동품’에서 보세요.';
   }
   function syncBalance() {
     const b = $('storeBalance'), t = $('aqBalance');
@@ -463,6 +551,45 @@ window.addEventListener('DOMContentLoaded', () => {
     const ownedEl = $('storeOwned');
     if (ownedEl) new MutationObserver(syncOwned).observe(ownedEl, { childList: true, subtree: true });
   }
+
+  /* 한 화면 시트 메뉴: 정보/가격·목록/내 골동품 */
+  const priceSheet = $('aqPriceSheet'), ownedSheet = $('aqOwnedSheet');
+  function closeSheets(except) {
+    [priceSheet, ownedSheet].forEach((el) => {
+      if (el && el !== except) { el.classList.remove('aq-sheet-open'); if (el.tagName === 'DETAILS') el.open = false; }
+    });
+    if (except !== 'info' && stage && !stage.classList.contains('aq-info-closed') && infoToggle) infoToggle.click();
+  }
+  function toggleSheet(el) {
+    if (!el) return;
+    const willOpen = !el.classList.contains('aq-sheet-open');
+    closeSheets(el);
+    el.classList.toggle('aq-sheet-open', willOpen);
+    if (el.tagName === 'DETAILS') el.open = willOpen;
+  }
+  const menuInfo = $('aqMenuInfo'), menuPrice = $('aqMenuPrice'), menuOwned = $('aqMenuOwned');
+  if (menuInfo) menuInfo.addEventListener('click', () => { closeSheets('info'); if (infoToggle) infoToggle.click(); });
+  if (menuPrice) menuPrice.addEventListener('click', () => toggleSheet(priceSheet));
+  if (menuOwned) menuOwned.addEventListener('click', () => toggleSheet(ownedSheet));
+  if (priceSheet) {
+    const summary = priceSheet.querySelector('summary');
+    if (summary) summary.addEventListener('click', (ev) => { ev.preventDefault(); toggleSheet(priceSheet); });
+  }
+
+  /* 시점 컨트롤: 좌/우 이동·확대/축소·원래대로 (레이어 패럴랙스 동기화) */
+  const sceneEl = $('aqScene');
+  let camX = 0, camZ = 1;
+  function applyCam() {
+    if (!sceneEl) return;
+    sceneEl.style.setProperty('--aq-cam-x', camX.toFixed(2) + '%');
+    sceneEl.style.setProperty('--aq-cam-z', camZ.toFixed(3));
+  }
+  function bindCam(id, fn) { const el = $(id); if (el) el.addEventListener('click', () => { fn(); applyCam(); }); }
+  bindCam('aqCamLeft', () => { camX = Math.min(12, camX + 6); });
+  bindCam('aqCamRight', () => { camX = Math.max(-12, camX - 6); });
+  bindCam('aqCamIn', () => { camZ = Math.min(1.45, camZ + 0.15); });
+  bindCam('aqCamOut', () => { camZ = Math.max(1, camZ - 0.15); });
+  bindCam('aqCamReset', () => { camX = 0; camZ = 1; });
   const enterBtn = $('aqEnter');
   let entering = false;
   if (enterBtn) enterBtn.addEventListener('click', () => {
