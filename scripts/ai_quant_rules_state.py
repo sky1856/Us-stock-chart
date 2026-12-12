@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""AI 퀀트 규칙 상태판 — 규칙 5종이 오늘 각각 어떤 신호를 내는지 한 파일로 모은다.
+
+    python3 scripts/ai_quant_rules_state.py            # ai-quant/data/rules_state.json 생성
+    python3 scripts/ai_quant_rules_state.py --print     # 화면에 요약만 (파일 쓰지 않음)
+
+목적: 하나의 답을 강요하지 않는다. 규칙마다 답이 갈릴 때가 사람이 판단할 지점이다.
+      그래서 규칙별로 '지금 할 일 / 룰 설명 / 주의문구'를 함께 남긴다.
+
+원천
+  · ^IXIC(나스닥 종합) · ^VIX — yfinance 일봉 (없으면 unknown 처리, 추측하지 않음)
+  · QQQ 종가·100/200일선, 공포탐욕 점수 — hq/ckq_market.js (검색기와 같은 data.js·같은 엔진)
+
+규칙 계산은 아침 브리핑의 rules.py · masam.py 와 같은 기준(임계값·대기일수)을 쓴다.
+종료코드: 0 정상(일부 규칙 unknown 포함), 1 파일 생성 실패
+"""
+import json
+import os
+import re
+import sys
+from datetime import timedelta
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+MARKET_JS = os.path.join(ROOT, "hq", "ckq_market.js")
+OUT_PATH = os.path.join(ROOT, "ai-quant", "data", "rules_state.json")
+
+THRESHOLD = -3.0      # 마삼일 기준 (^IXIC 전일 대비 %)
+RULE_WAIT = 30        # 기본 대기(달력일)
+PANIC_WAIT = 60       # 공황 변형 대기
+PANIC_COUNT = 4       # 최근 30일 마삼일 4회 이상이면 공황
+NOTE = "참고 지표이며 투자 권유 아님"
+
+WARNINGS = []
+
+
+def warn(msg):
+    WARNINGS.append(msg)
+    print("[ai_quant_rules_state] " + msg, file=sys.stderr)
+
+
+# ── 원천 읽기 ────────────────────────────────────────────────────────────
+def read_ckq():
+    """hq/ckq_market.js 의 window.CKQ_MARKET = {...}; 를 그대로 읽는다."""
+    try:
+        with open(MARKET_JS, encoding="utf-8") as f:
+            s = f.read()
+        m = re.search(r"window\.CKQ_MARKET\s*=\s*(\{.*?\});", s, re.S)
+        if m:
+            return json.loads(m.group(1))
+        warn("hq/ckq_market.js 에서 CKQ_MARKET 을 찾지 못했습니다 (QQQ·공포탐욕 확인 불가)")
+    except Exception as e:  # noqa: BLE001
+        warn(f"hq/ckq_market.js 읽기 실패: {e} (QQQ·공포탐욕 확인 불가)")
+    return None
+
+
+def read_index(symbol, period="8mo"):
+    """yfinance 로 일봉 종가 시리즈를 받는다. 실패하면 None."""
+    try:
+        import yfinance as yf
+    except Exception as e:  # noqa: BLE001
+        warn(f"yfinance 없음: {e} ({symbol} 확인 불가)")
+        return None
+    try:
+        df = yf.download(symbol, period=period, progress=False, auto_adjust=False)
+    except Exception as e:  # noqa: BLE001
+        warn(f"{symbol} 조회 실패: {e} (확인 불가)")
+        return None
+    if df is None or len(df) < 5:
+        warn(f"{symbol} 데이터 부족 (확인 불가)")
+        return None
+    if hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
+        df.columns = df.columns.get_level_values(0)
+    closes = df["Close"].dropna()
+    if len(closes) < 5:
+        warn(f"{symbol} 종가 부족 (확인 불가)")
+        return None
+    return closes
+
+
+def d(ts):
+    return ts.date() if hasattr(ts, "date") else ts
+
+
+# ── 규칙 1) 마삼룰 ───────────────────────────────────────────────────────
+def rule_masam(closes):
+    if closes is None:
+        return {
+            "id": "masam", "name": "마삼룰", "state": "unknown", "label": "확인 불가", "tone": "unknown",
+            "detail": "^IXIC 일봉을 받지 못해 오늘은 계산하지 않았습니다",
+            "action": "지수 데이터가 없어 이 규칙은 오늘 판단에서 뺐습니다. 연결이 돌아오면 자동으로 다시 표시됩니다.",
+            "rule": "나스닥 종합지수(^IXIC)가 전일 종가보다 -3% 이상 떨어진 날을 '마삼일'로 봅니다. 마삼일이 나면 전량 청산하고, 마지막 마삼일로부터 30일 동안 마삼일이 없어야 다시 들어갑니다. 최근 30일 안에 마삼일이 4회 이상이면 대기는 60일로 늘어납니다.",
+            "caution": "지수 한 줄만 보는 규칙이라 종목 사정과 무관하게 팔게 됩니다. 재진입일에 기계적으로 사지 말고 그날 시세를 다시 확인하세요.",
+        }
+
+    rets = closes.pct_change() * 100.0
+    masam_days = [(d(i), float(v)) for i, v in rets.items() if v <= THRESHOLD]
+    last_close = float(closes.iloc[-1])
+    last_market = d(closes.index[-1])
+
+    base = {
+        "id": "masam", "name": "마삼룰",
+        "rule": "나스닥 종합지수(^IXIC)가 전일 종가보다 -3% 이상 떨어진 날을 '마삼일'로 봅니다. 마삼일이 나면 전량 청산하고, 마지막 마삼일로부터 30일 동안 마삼일이 없어야 다시 들어갑니다. 최근 30일 안에 마삼일이 4회 이상이면 대기는 60일로 늘어납니다.",
+        "caution": "지수 한 줄만 보는 규칙이라 종목 사정과 무관하게 팔게 됩니다. 재진입일에 기계적으로 사지 말고 그날 시세를 다시 확인하세요.",
+    }
+
+    if not masam_days:
+        base.update({
+            "state": "hold", "label": "보유", "tone": "ok",
+            "detail": f"최근 8개월 마삼일 없음 · 나스닥 {last_close:,.2f} ({last_market:%Y-%m-%d})",
+            "action": "규칙상 매수 가능 구간입니다. 다만 다른 규칙이 방어 신호를 내면 비중부터 확인하세요.",
+        })
+        return base
+
+    last_date, last_ret = masam_days[-1]
+    days_since = (last_market - last_date).days
+    window_start = last_date - timedelta(days=30)
+    recent = [x for x, _ in masam_days if window_start <= x <= last_date]
+    panic = len(recent) >= PANIC_COUNT
+    wait = PANIC_WAIT if panic else RULE_WAIT
+    remain = wait - days_since
+    flag = " · 공황 변형(30일 내 4회 이상)" if panic else ""
+
+    if remain > 0:
+        reentry = last_date + timedelta(days=wait)
+        base.update({
+            "state": "cash", "label": "현금", "tone": "risk",
+            "detail": f"마지막 마삼일 {last_date:%Y-%m-%d}({last_ret:+.2f}%) · {days_since}일 경과 · 재진입 {reentry:%Y-%m-%d}({remain}일 남음){flag}",
+            "action": "신규 매수는 보류하고 보유분은 규칙대로 청산 상태를 유지하세요. 재진입일 전에 마삼일이 또 나오면 대기 기간이 처음부터 다시 시작됩니다.",
+        })
+    else:
+        base.update({
+            "state": "hold", "label": "보유", "tone": "ok",
+            "detail": f"마지막 마삼일 {last_date:%Y-%m-%d}({last_ret:+.2f}%) 이후 {days_since}일 무마삼일 · 재진입 조건 충족{flag}",
+            "action": "재진입 조건이 채워졌습니다. 한 번에 다 들어가지 말고 다른 규칙의 방어 신호와 함께 비중을 정하세요.",
+        })
+    return base
+
+
+# ── 규칙 2)·3) QQQ 이동평균 ──────────────────────────────────────────────
+def rule_qqq_ma(ckq, days):
+    rid = f"qqq{days}"
+    name = f"QQQ {days}일선"
+    rule_txt = {
+        100: "QQQ(나스닥100 ETF) 종가가 100일 이동평균 위에 있으면 중기 상승 추세, 아래면 조정으로 봅니다. 검색기는 이 선 아래일 때 신규 진입을 제한합니다.",
+        200: "QQQ 종가가 200일 이동평균 위에 있으면 장기 상승, 아래면 장기 조정으로 봅니다. 추세 판단에 가장 널리 쓰이는 장기선입니다.",
+    }[days]
+    caution_txt = {
+        100: "이동평균은 뒤를 보는 지표라 이미 크게 빠진 뒤에 이탈로 잡힙니다. 이탈 자체보다 이탈 뒤 회복 여부를 함께 보세요.",
+        200: "장기선이라 신호가 늦습니다. 반등 초입에는 여전히 아래에 있을 수 있어 이것만으로 바닥을 판단하지 마세요.",
+    }[days]
+
+    q = (ckq or {}).get("qqq") or {}
+    last = q.get("last")
+    ma = q.get(f"ma{days}")
+    above = q.get(f"above{days}")
+
+    if last is None or ma is None:
+        return {
+            "id": rid, "name": name, "state": "unknown", "label": "확인 불가", "tone": "unknown",
+            "detail": "QQQ 시세 스냅샷이 없어 오늘은 계산하지 않았습니다",
+            "action": "시세 스냅샷이 없어 이 규칙은 오늘 판단에서 뺐습니다. 다음 갱신에서 다시 표시됩니다.",
+            "rule": rule_txt, "caution": caution_txt,
+        }
+
+    gap = (last / ma - 1) * 100 if ma else 0
+    if above is False or (above is None and last < ma):
+        return {
+            "id": rid, "name": name, "state": "below", "label": "이탈", "tone": "risk",
+            "detail": f"{last:,.2f} < {ma:,.2f} ({gap:+.1f}%) · " + ("중기 추세선 아래" if days == 100 else "장기 추세선 아래"),
+            "action": ("검색기 기준 '진입 제한' 구간입니다. 신규 진입은 미루고 보유분은 손절선부터 확인하세요."
+                       if days == 100 else
+                       "장기 추세가 꺾인 자리입니다. 비중을 늘리기 전에 이 선을 다시 회복하는지 확인하세요."),
+            "rule": rule_txt, "caution": caution_txt,
+        }
+    return {
+        "id": rid, "name": name, "state": "above", "label": "위", "tone": "ok",
+        "detail": f"{last:,.2f} > {ma:,.2f} ({gap:+.1f}%) · 추세선 위",
+        "action": "추세는 살아 있는 구간입니다. 다만 변동성·공포 지표가 방어 신호면 비중을 한 번 더 점검하세요.",
+        "rule": rule_txt, "caution": caution_txt,
+    }
+
+
+# ── 규칙 4) 공포탐욕 ────────────────────────────────────────────────────
+def rule_feargreed(ckq):
+    rule_txt = "공포탐욕지수는 시장 참여 심리를 0~100으로 나타냅니다. 25 이하는 극단적 공포, 75 이상은 탐욕(과열)으로 봅니다."
+    caution_txt = "심리 지표는 시점을 맞히지 못합니다. 극단적 공포가 오래 이어질 수 있고, 탐욕도 더 과열될 수 있습니다."
+    fg = (ckq or {}).get("fg") or {}
+    score = fg.get("score")
+    rating = fg.get("rating") or ""
+    if score is None:
+        return {
+            "id": "feargreed", "name": "공포탐욕", "state": "unknown", "label": "확인 불가", "tone": "unknown",
+            "detail": "공포탐욕 점수가 없어 오늘은 표시하지 않습니다",
+            "action": "점수가 없어 이 규칙은 오늘 판단에서 뺐습니다. 다음 갱신에서 다시 표시됩니다.",
+            "rule": rule_txt, "caution": caution_txt,
+        }
+    score = float(score)
+    if score <= 25:
+        state, label, tone = "extreme_fear", "극단적 공포", "risk"
+        action = "공포가 극단입니다. 규칙상 매수 쪽 신호지만, 지수 추세 규칙이 이탈이면 '떨어지는 칼'이 될 수 있어 분할로만 접근하세요."
+    elif score <= 45:
+        state, label, tone = "fear", "공포", "warn"
+        action = "심리가 얼어붙은 구간입니다. 신규 진입은 나눠서, 손절선은 미리 정해두세요."
+    elif score < 75:
+        state, label, tone = "neutral", "중립", "ok"
+        action = "심리 지표는 중립입니다. 방향은 추세·변동성 규칙 쪽을 더 보세요."
+    else:
+        state, label, tone = "greed", "탐욕", "warn"
+        action = "과열 구간입니다. 추격 매수보다 보유분의 이익 보호(분할 청산·손절선 상향)를 먼저 보세요."
+    return {
+        "id": "feargreed", "name": "공포탐욕", "state": state, "label": label, "tone": tone,
+        "detail": f"{score:.1f} {rating}".strip() + " · 0~100 (25 이하 공포 / 75 이상 탐욕)",
+        "action": action, "rule": rule_txt, "caution": caution_txt,
+    }
+
+
+# ── 규칙 5) VIX ─────────────────────────────────────────────────────────
+def rule_vix(closes):
+    rule_txt = "VIX는 S&P500 옵션 가격으로 계산한 30일 기대 변동성입니다. 20 아래는 안정, 20~30은 경계, 30 이상은 공포 구간으로 봅니다."
+    caution_txt = "VIX는 방향이 아니라 흔들림의 크기입니다. 높다고 바닥이 아니고, 낮다고 안전하지도 않습니다."
+    if closes is None:
+        return {
+            "id": "vix", "name": "VIX", "state": "unknown", "label": "확인 불가", "tone": "unknown",
+            "detail": "^VIX 일봉을 받지 못해 오늘은 계산하지 않았습니다",
+            "action": "변동성 데이터가 없어 이 규칙은 오늘 판단에서 뺐습니다. 연결이 돌아오면 다시 표시됩니다.",
+            "rule": rule_txt, "caution": caution_txt,
+        }
+    v = float(closes.iloc[-1])
+    chg = ""
+    if len(closes) >= 2:
+        prev = float(closes.iloc[-2])
+        chg = f" · 전일 대비 {v - prev:+.2f}"
+    if v >= 30:
+        state, label, tone = "panic", "공포(30↑)", "risk"
+        action = "변동성이 공포 구간입니다. 신규 진입은 멈추고 보유분의 손절선·비중을 먼저 점검하세요."
+    elif v >= 20:
+        state, label, tone = "wary", "경계(20~30)", "risk"
+        action = "변동성이 커지는 구간입니다. 진입은 나눠서 하고, 손절선을 넓히지 마세요."
+    else:
+        state, label, tone = "calm", "안정(20↓)", "ok"
+        action = "변동성은 낮은 구간입니다. 다만 낮은 변동성이 오래가면 급변동 전조일 수 있어 지수 추세를 함께 보세요."
+    return {
+        "id": "vix", "name": "VIX", "state": state, "label": label, "tone": tone,
+        "detail": f"{v:.2f}{chg} · 20 미만 안정 / 20~30 경계 / 30 이상 공포",
+        "action": action, "rule": rule_txt, "caution": caution_txt,
+    }
+
+
+# ── 조립 ────────────────────────────────────────────────────────────────
+def build():
+    ckq = read_ckq()
+    ixic = read_index("^IXIC")
+    vix = read_index("^VIX")
+
+    rules = [
+        rule_masam(ixic),
+        rule_qqq_ma(ckq, 100),
+        rule_qqq_ma(ckq, 200),
+        rule_feargreed(ckq),
+        rule_vix(vix),
+    ]
+
+    risk = sum(1 for r in rules if r["tone"] == "risk")
+    total = sum(1 for r in rules if r["state"] != "unknown")
+
+    dates = []
+    if ckq and ckq.get("asOf"):
+        dates.append(str(ckq["asOf"]))
+    for c in (ixic, vix):
+        if c is not None:
+            dates.append(f"{d(c.index[-1]):%Y-%m-%d}")
+    as_of = max(dates) if dates else None
+    if len(set(dates)) > 1:
+        warn(f"원천 기준일이 다릅니다: {sorted(set(dates))} — asOf 는 가장 최근 날짜({as_of})로 적었습니다")
+
+    return {
+        "asOf": as_of,
+        "source": {
+            "market": {"file": "hq/ckq_market.js", "asOf": (ckq or {}).get("asOf")},
+            "index": {"symbol": "^IXIC", "asOf": f"{d(ixic.index[-1]):%Y-%m-%d}" if ixic is not None else None},
+            "vix": {"symbol": "^VIX", "asOf": f"{d(vix.index[-1]):%Y-%m-%d}" if vix is not None else None},
+        },
+        "summary": {
+            "risk": risk,
+            "total": total,
+            "text": f"위험 신호 {risk} / 점검 규칙 {total}",
+            "hint": "규칙끼리 답이 갈릴 때가 판단할 지점입니다",
+        },
+        "note": NOTE,
+        "rules": rules,
+        "warnings": WARNINGS,
+    }
+
+
+def main() -> int:
+    # 이 스크립트는 저장소 체크아웃에서 돈다. 화면(ai-quant/index.html)이 아직 없는
+    # 체크아웃(main 에 PR 이 머지되기 전)에서 데이터만 만들면 러너가 그 파일만 커밋해
+    # main 에 화면 없는 JSON 이 생긴다 — 그래서 화면이 있을 때만 만든다.
+    if not os.path.exists(os.path.join(ROOT, "ai-quant", "index.html")):
+        print("[ai_quant_rules_state] ai-quant 화면이 없는 체크아웃 — 건너뜀", file=sys.stderr)
+        return 0
+
+    state = build()
+    if "--print" in sys.argv:
+        print(f"asOf {state['asOf']} · {state['summary']['text']}")
+        for r in state["rules"]:
+            print(f"· {r['name']:<12} {r['label']:<10} {r['detail']}")
+        print(NOTE)
+        return 0
+
+    # 모든 규칙이 확인 불가면 직전 정상 스냅샷을 지우지 않는다(기준일이 화면에 남아 오래된 값임을 알 수 있다).
+    if state["summary"]["total"] == 0 and os.path.exists(OUT_PATH):
+        print("[ai_quant_rules_state] 모든 규칙 확인 불가 — 기존 rules_state.json 유지(덮어쓰지 않음)", file=sys.stderr)
+        return 2
+
+    try:
+        os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
+        with open(OUT_PATH, "w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+    except Exception as e:  # noqa: BLE001
+        print(f"[ai_quant_rules_state] 쓰기 실패: {e}", file=sys.stderr)
+        return 1
+
+    print(f"[ai_quant_rules_state] {os.path.relpath(OUT_PATH, ROOT)} asOf={state['asOf']} "
+          f"{state['summary']['text']} unknown={len(state['rules']) - state['summary']['total']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

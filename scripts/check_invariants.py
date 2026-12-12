@@ -954,6 +954,49 @@ def main():
           and 'SYMBOLS' in paper_engine and 'settleDay' in paper_engine,
           'scripts/hq_market.js 가 data.js 에서 4종목 최근 300봉을 생성 — 임의 시세로 대신하지 않는다')
 
+    # ---------- 🧭 AI 퀀트 규칙 상태판 (ai-quant/) ----------
+    #   2026-12-12 — 규칙 5종이 오늘 각각 다른 답을 낼 수 있다. 데이터가 깨진 채 배포되면
+    #   화면이 조용히 틀린 신호를 보여주므로, 배포 전에 스키마를 여기서 막는다.
+    #   확인 불가(unknown)는 숫자를 지어내지 않았다는 표시이므로 실패가 아니다.
+    rs_path = os.path.join(ROOT, 'ai-quant', 'data', 'rules_state.json')
+    try:
+        with open(rs_path, encoding='utf-8') as f:
+            rs = json.load(f)
+    except Exception:
+        rs = None
+    RULE_IDS = ['masam', 'qqq100', 'qqq200', 'feargreed', 'vix']
+    RULE_FIELDS = ['id', 'name', 'state', 'label', 'tone', 'detail', 'action', 'rule', 'caution']
+    RULE_STATES = {
+        'masam': {'cash', 'hold', 'unknown'},
+        'qqq100': {'above', 'below', 'unknown'},
+        'qqq200': {'above', 'below', 'unknown'},
+        'feargreed': {'extreme_fear', 'fear', 'neutral', 'greed', 'unknown'},
+        'vix': {'panic', 'wary', 'calm', 'unknown'},
+    }
+    TONES = {'risk', 'warn', 'ok', 'unknown'}
+    rl = (rs or {}).get('rules') or []
+    check('🧭 AI 퀀트 규칙 상태판 = 데이터 파일 존재 · 규칙 5종 · 필수 필드',
+          isinstance(rs, dict) and [r.get('id') for r in rl] == RULE_IDS
+          and all(all(isinstance(r.get(k), str) and r.get(k).strip() for k in RULE_FIELDS) for r in rl),
+          'ai-quant/data/rules_state.json — id·name·state·label·tone·detail·action·rule·caution')
+    check('🧭 AI 퀀트 규칙 상태판 = asOf 형식 · state·tone 열거값 · 집계 정합',
+          bool(re.match(r'^\d{4}-\d{2}-\d{2}$', str((rs or {}).get('asOf', ''))))
+          and all(r.get('state') in RULE_STATES.get(r.get('id'), set()) for r in rl)
+          and all(r.get('tone') in TONES for r in rl)
+          and all((r.get('tone') == 'unknown') == (r.get('state') == 'unknown') for r in rl)
+          and (rs or {}).get('summary', {}).get('total') == sum(1 for r in rl if r.get('state') != 'unknown')
+          and (rs or {}).get('summary', {}).get('risk') == sum(1 for r in rl if r.get('tone') == 'risk')
+          and (rs or {}).get('note') == '참고 지표이며 투자 권유 아님',
+          'asOf YYYY-MM-DD · unknown 만 확인 불가 · 위험/점검 집계는 규칙 상태에서 계산된다')
+    aq = read(os.path.join(ROOT, 'ai-quant', 'index.html'))
+    check('🧭 AI 퀀트 규칙 상태판 = 화면이 같은 데이터를 읽고 배지 5개 · 고정 문구 유지',
+          "fetch('data/rules_state.json'" in aq
+          and all(('data-id="%s"' % i) in aq for i in RULE_IDS)
+          and aq.count('class="rb"') == 5
+          and '참고 지표이며 투자 권유 아님' in aq
+          and '규칙끼리 답이 갈릴 때가 판단할 지점' in aq,
+          'ai-quant/index.html — 배지 5개 · 펼침 패널 · 위험/점검 한 줄 · 투자 권유 아님 문구')
+
     if not quiet:
         for n, d in PASS:
             print('  ok   %s' % n)

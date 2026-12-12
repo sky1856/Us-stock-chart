@@ -402,6 +402,83 @@ a{color:inherit;text-decoration:none}
 .foot .sep{width:1px;height:10px;background:var(--line2)}
 .foot .pv{display:inline-flex;align-items:center;gap:6px;border:1px dashed rgba(150,180,212,.22);border-radius:5px;padding:2px 7px;letter-spacing:.06em}
 
+/* ── 규칙 상태판 (rule status board) ──────────────────────────────────
+   규칙 5종이 오늘 각각 다른 답을 낼 수 있다. 하나의 답을 강요하지 않고
+   갈리는 지점을 보여주는 것이 목적 — 위험/방어는 차분한 경고색, 정상은 중립. */
+.rules{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:var(--r-sm);
+  background:linear-gradient(180deg,rgba(13,20,31,.92),rgba(8,13,21,.94));box-shadow:var(--shadow)}
+.rules::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;
+  background:linear-gradient(180deg,rgba(214,183,124,.55),rgba(214,183,124,0))}
+.rules-h{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:10px 14px 0}
+.rules-t{font-size:9.5px;letter-spacing:.16em;color:var(--txt4);font-weight:700;text-transform:uppercase;white-space:nowrap}
+.rules-as{margin-left:auto;font-size:10px;color:var(--txt4);white-space:nowrap}
+.rules-as b{font-family:var(--mono);font-size:10px;font-weight:600;color:var(--txt3)}
+.rules-row{display:flex;flex-wrap:wrap;gap:7px;padding:9px 14px 0}
+.rb{display:inline-flex;align-items:center;gap:7px;height:29px;padding:0 9px;border-radius:8px;max-width:100%;
+  border:1px solid var(--line);background:rgba(11,18,28,.72);color:var(--txt2);
+  font:inherit;font-size:11.5px;line-height:1;cursor:pointer;white-space:nowrap;
+  transition:border-color .16s ease,background .16s ease,color .16s ease}
+.rb:hover{border-color:rgba(89,203,239,.30);color:var(--txt)}
+.rb:focus-visible{outline:2px solid rgba(89,203,239,.45);outline-offset:1px}
+.rb .d{flex:0 0 auto;width:5px;height:5px;border-radius:50%;background:var(--txt4)}
+.rb .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.rb .sp{font-size:9px;color:var(--txt4);opacity:.75}
+.rb .sv{font-family:var(--mono);font-size:10.5px;color:var(--txt3);letter-spacing:.01em}
+.rb .cv{flex:0 0 auto;width:9px;height:9px;opacity:.5;transition:transform .18s ease,opacity .18s ease}
+.rb[data-tone="risk"]{border-color:rgba(198,118,128,.32);background:linear-gradient(180deg,rgba(198,118,128,.11),rgba(198,118,128,.025))}
+.rb[data-tone="risk"] .d{background:#C67680}
+.rb[data-tone="risk"] .sv{color:#E0B0B6}
+.rb[data-tone="warn"]{border-color:rgba(214,183,124,.30);background:linear-gradient(180deg,rgba(214,183,124,.10),rgba(214,183,124,.02))}
+.rb[data-tone="warn"] .d{background:var(--gold)}
+.rb[data-tone="warn"] .sv{color:#E3C99B}
+.rb[data-tone="ok"] .d{background:#5FB8A4}
+.rb[data-tone="unknown"]{border-style:dashed}
+.rb[data-tone="unknown"] .sv{color:var(--txt4)}
+.rb[aria-expanded="true"]{border-color:rgba(89,203,239,.36);background:rgba(20,33,47,.9);color:var(--txt)}
+.rb[aria-expanded="true"] .cv{transform:rotate(180deg);opacity:.9}
+.rule-panel{margin:10px 14px 0;border:1px solid var(--line2);border-radius:9px;background:rgba(9,15,23,.62);overflow:hidden}
+.rule-panel[hidden]{display:none}
+.rp-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--line3)}
+.rp-h b{font-size:12px;font-weight:600;color:var(--txt)}
+.rp-h .st{font-family:var(--mono);font-size:10px;color:var(--txt3);border:1px solid var(--line2);border-radius:5px;padding:1px 6px}
+.rp-h .st[data-tone="risk"]{color:#E0B0B6;border-color:rgba(198,118,128,.32)}
+.rp-h .st[data-tone="warn"]{color:#E3C99B;border-color:rgba(214,183,124,.30)}
+.rp-h .as{margin-left:auto;font-size:10px;color:var(--txt4);line-height:1.5;text-align:right;min-width:0}
+.rp-body{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;padding:11px 12px 12px}
+.rp-item{min-width:0;padding-left:11px;border-left:1px solid var(--line3)}
+.rp-item:first-child{padding-left:0;border-left:0}
+.rp-item .k{font-size:8.8px;letter-spacing:.14em;color:var(--txt4);font-weight:700;text-transform:uppercase;margin-bottom:5px;white-space:nowrap}
+.rp-item .v{font-size:11px;line-height:1.62;color:var(--txt3);word-break:keep-all}
+.rp-item.act .k{color:var(--gold)}
+.rp-item.act .v{color:var(--txt2)}
+.rules-sum{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px 0;font-size:10.5px;color:var(--txt3)}
+.rules-sum .cnt{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10.5px;color:var(--txt2);
+  border:1px solid var(--line2);border-radius:6px;padding:2px 7px;background:rgba(255,255,255,.018)}
+.rules-sum .cnt s{text-decoration:none;color:var(--txt4);font-family:var(--sans)}
+.rules-sum .cnt b{font-weight:600;color:var(--txt)}
+.rules-sum .hint{color:var(--txt4);line-height:1.5}
+.rules-note{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:9px;padding:9px 14px 11px;
+  border-top:1px solid var(--line3);font-size:10px;color:var(--txt4);line-height:1.5}
+.rules-note .dot{flex:0 0 auto;width:3px;height:3px;border-radius:50%;background:var(--txt4)}
+.rules-note .hi{color:var(--txt3)}
+@media (max-width:900px){
+  .rp-body{grid-template-columns:minmax(0,1fr);gap:9px}
+  .rp-item{padding-left:0;border-left:0}
+  .break-m{display:none}
+}
+@media (max-width:560px){
+  .rules-h{padding:9px 12px 0}
+  .rules-row{padding:8px 12px 0;gap:6px}
+  .rb{height:27px;font-size:10.5px;padding:0 8px;gap:6px}
+  .rb .sv{font-size:10px}
+  .rule-panel{margin:9px 12px 0}
+  .rp-h{padding:9px 11px}
+  .rp-h .as{width:100%;margin-left:0;text-align:left}
+  .rp-body{padding:10px 11px 11px}
+  .rules-sum{padding:9px 12px 0;font-size:10px}
+  .rules-note{padding:8px 12px 10px;font-size:9.5px}
+}
+
 /* ── 반응형 ───────────────────────────────────────────────────────────── */
 @media (max-width:1240px){
   .statusbar{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -518,6 +595,56 @@ a{color:inherit;text-decoration:none}
 </header>
 
 <div class="shell">
+
+  <!-- ══ 규칙 상태판 — 규칙마다 다른 답, 갈리는 지점이 사람이 판단할 지점 ══ -->
+  <section class="rules" id="rules-board" aria-label="규칙 상태판">
+    <div class="rules-h">
+      <span class="rules-t">규칙 상태판 · Rule Status</span>
+      <span class="rules-as">기준일 <b id="rules-asof">—</b></span>
+    </div>
+    <div class="rules-row" id="rules-row" role="group" aria-label="규칙별 오늘 상태 — 누르면 지금 할 일·룰 설명·주의가 펼쳐집니다">
+      <button class="rb" type="button" data-id="masam" data-tone="unknown" aria-expanded="false" aria-controls="rule-panel">
+        <span class="d" aria-hidden="true"></span><span class="nm">마삼룰</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span>
+        <svg class="cv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+      <button class="rb" type="button" data-id="qqq100" data-tone="unknown" aria-expanded="false" aria-controls="rule-panel">
+        <span class="d" aria-hidden="true"></span><span class="nm">QQQ 100일선</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span>
+        <svg class="cv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+      <button class="rb" type="button" data-id="qqq200" data-tone="unknown" aria-expanded="false" aria-controls="rule-panel">
+        <span class="d" aria-hidden="true"></span><span class="nm">QQQ 200일선</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span>
+        <svg class="cv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+      <button class="rb" type="button" data-id="feargreed" data-tone="unknown" aria-expanded="false" aria-controls="rule-panel">
+        <span class="d" aria-hidden="true"></span><span class="nm">공포탐욕</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span>
+        <svg class="cv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+      <button class="rb" type="button" data-id="vix" data-tone="unknown" aria-expanded="false" aria-controls="rule-panel">
+        <span class="d" aria-hidden="true"></span><span class="nm">VIX</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span>
+        <svg class="cv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+    </div>
+    <div class="rule-panel" id="rule-panel" role="region" aria-live="polite" hidden>
+      <div class="rp-h">
+        <b id="rp-name">—</b>
+        <span class="st" id="rp-state" data-tone="unknown">—</span>
+        <span class="as" id="rp-detail">—</span>
+      </div>
+      <div class="rp-body">
+        <div class="rp-item act"><div class="k">지금 할 일</div><div class="v" id="rp-action">—</div></div>
+        <div class="rp-item"><div class="k">룰 설명</div><div class="v" id="rp-rule">—</div></div>
+        <div class="rp-item"><div class="k">주의</div><div class="v" id="rp-caution">—</div></div>
+      </div>
+    </div>
+    <div class="rules-sum">
+      <span class="cnt"><s>위험 신호</s><b id="rules-risk">—</b><s>/ 점검 규칙</s><b id="rules-total">—</b></span>
+      <span class="hint">규칙끼리 답이 갈릴 때가 판단할 지점입니다.</span>
+    </div>
+    <div class="rules-note">
+      <span class="dot" aria-hidden="true"></span><span class="hi">참고 지표이며 투자 권유 아님</span>
+      <span class="break-m" aria-hidden="true">·</span><span>배지를 누르면 룰 설명·주의가 펼쳐집니다</span>
+    </div>
+  </section>
 
   <!-- ══ 시장 국면 · 권장 현금 비중 · 모델 검증 상태 + 자동 파이프라인 ══ -->
   <section class="statusbar" aria-label="시장 국면과 모델 상태">
@@ -933,6 +1060,88 @@ a{color:inherit;text-decoration:none}
     <span class="mono" style="color:var(--txt4)">ChoKo QUANT · AI Quant Tree Engine</span>
   </div>
 </div>
+<script>
+/* 규칙 상태판 — ai-quant/data/rules_state.json 을 읽어 배지·펼침 패널을 채운다.
+   데이터가 없거나 못 읽으면 숫자를 지어내지 않고 '확인 불가'로 남긴다. */
+(function () {
+  var row = document.getElementById('rules-row');
+  if (!row) return;
+  var panel = document.getElementById('rule-panel');
+  var badges = Array.prototype.slice.call(row.querySelectorAll('.rb'));
+  var byId = {};
+  var current = null;
+  var data = null;
+
+  function badgeOf(id) {
+    for (var i = 0; i < badges.length; i++) { if (badges[i].dataset.id === id) return badges[i]; }
+    return null;
+  }
+
+  function setBadge(b, r) {
+    b.dataset.tone = r.tone || 'unknown';
+    b.querySelector('.sv').textContent = r.label || '확인 불가';
+    b.title = r.name + ' · ' + (r.label || '확인 불가') + ' — ' + (r.detail || '');
+  }
+
+  function closeAll() {
+    badges.forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+    panel.hidden = true;
+    current = null;
+  }
+
+  function open(r, b) {
+    document.getElementById('rp-name').textContent = r.name;
+    var st = document.getElementById('rp-state');
+    st.textContent = r.label || '확인 불가';
+    st.dataset.tone = r.tone || 'unknown';
+    document.getElementById('rp-detail').textContent = r.detail || '';
+    document.getElementById('rp-action').textContent = r.action || '—';
+    document.getElementById('rp-rule').textContent = r.rule || '—';
+    document.getElementById('rp-caution').textContent = r.caution || '—';
+    badges.forEach(function (x) { x.setAttribute('aria-expanded', x === b ? 'true' : 'false'); });
+    panel.hidden = false;
+    current = r.id;
+  }
+
+  row.addEventListener('click', function (ev) {
+    var b = ev.target.closest ? ev.target.closest('.rb') : null;
+    if (!b) return;
+    var id = b.dataset.id;
+    if (current === id) { closeAll(); return; }
+    if (data && byId[id]) open(byId[id], b);
+  });
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && current) closeAll();
+  });
+
+  function markUnknown() {
+    badges.forEach(function (b) { b.querySelector('.sv').textContent = '확인 불가'; b.dataset.tone = 'unknown'; });
+  }
+
+  fetch('data/rules_state.json', { cache: 'no-store' })
+    .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+    .then(function (d) {
+      if (!d || !Array.isArray(d.rules)) throw new Error('rules missing');
+      data = d;
+      (d.rules || []).forEach(function (r) {
+        byId[r.id] = r;
+        var b = badgeOf(r.id);
+        if (b) setBadge(b, r);
+      });
+      document.getElementById('rules-asof').textContent = d.asOf || '—';
+      if (d.summary) {
+        document.getElementById('rules-risk').textContent = d.summary.risk;
+        document.getElementById('rules-total').textContent = d.summary.total;
+      }
+      document.getElementById('rules-board').dataset.loaded = '1';
+    })
+    .catch(function () {
+      markUnknown();
+      document.getElementById('rules-asof').textContent = '—';
+    });
+})();
+</script>
 
 </body>
 </html>
