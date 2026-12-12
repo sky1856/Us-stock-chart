@@ -176,11 +176,11 @@ ul{margin:.5rem 0;padding-left:1.3rem}
 .aq-entrance-ui{position:relative;z-index:6;display:flex;flex-direction:column;align-items:center;transition:opacity .4s ease,transform .6s ease}
 /* 손잡이 반대쪽(왼쪽) 경첩을 축으로 사용자 쪽(바깥쪽)으로 연다.
    프레임을 촘촘히 넣어 실제 문처럼 천천히 풀리고, 가속했다가, 끝에서 감속한다.
-   최종 각도 78°까지 주되 열리는 전 과정에서 문짝 면·손잡이·두께가 계속 보인다. */
-.aq-entrance.aq-opening .aq-door-slab{animation:aqDoorOpen 2.15s both}
-.aq-entrance.aq-opening .aq-door-slab::after{animation:aqDoorShade 2.15s both}
-.aq-entrance.aq-opening .aq-door-light{animation:aqDoorLight 2.15s both}
-.aq-entrance.aq-opening .aq-doorway{animation:aqDoorwayIn 2.15s both}
+   최종 각도 80°까지 주되 열리는 전 과정에서 문짝 면·손잡이·두께가 계속 보인다. */
+.aq-entrance.aq-opening .aq-door-slab{animation:aqDoorOpen 2.3s both}
+.aq-entrance.aq-opening .aq-door-slab::after{animation:aqDoorShade 2.3s both}
+.aq-entrance.aq-opening .aq-door-light{animation:aqDoorLight 2.3s both}
+.aq-entrance.aq-opening .aq-doorway{animation:aqDoorwayIn 2.3s both}
 @keyframes aqDoorOpen{
  0%{transform:rotateY(0deg);box-shadow:inset -2px 0 0 rgba(20,11,5,.55),inset 2px 0 0 rgba(255,220,170,.08);animation-timing-function:cubic-bezier(.55,0,.85,.35)}
  4%{transform:rotateY(-.6deg);animation-timing-function:cubic-bezier(.55,.02,.8,.4)}
@@ -189,14 +189,19 @@ ul{margin:.5rem 0;padding-left:1.3rem}
  18%{transform:rotateY(-8.5deg);box-shadow:-5px 3px 12px rgba(0,0,0,.24),inset -2px 0 0 rgba(20,11,5,.55);animation-timing-function:cubic-bezier(.45,.05,.4,.85)}
  25%{transform:rotateY(-15deg);box-shadow:-8px 4px 16px rgba(0,0,0,.3),inset -2px 0 0 rgba(20,11,5,.55);animation-timing-function:cubic-bezier(.42,.03,.32,.95)}
  33%{transform:rotateY(-23deg);box-shadow:-11px 5px 20px rgba(0,0,0,.35),inset -2px 0 0 rgba(20,11,5,.55);animation-timing-function:cubic-bezier(.4,.02,.28,1)}
+ 37%{transform:rotateY(-28deg);animation-timing-function:cubic-bezier(.38,.03,.27,1)}
  42%{transform:rotateY(-33deg);box-shadow:-14px 6px 24px rgba(0,0,0,.39),inset -2px 0 0 rgba(20,11,5,.55);animation-timing-function:cubic-bezier(.36,.04,.26,1)}
  52%{transform:rotateY(-44deg);box-shadow:-17px 7px 28px rgba(0,0,0,.43),inset -2px 0 0 rgba(20,11,5,.55);animation-timing-function:cubic-bezier(.32,.08,.24,1)}
+ 57%{transform:rotateY(-49.5deg);animation-timing-function:cubic-bezier(.3,.11,.23,1)}
  62%{transform:rotateY(-55deg);box-shadow:-20px 8px 31px rgba(0,0,0,.46),inset -2px 0 0 rgba(20,11,5,.55);animation-timing-function:cubic-bezier(.28,.14,.22,1)}
  72%{transform:rotateY(-65deg);box-shadow:-23px 9px 34px rgba(0,0,0,.48),inset -2px 0 0 rgba(20,11,5,.55);animation-timing-function:cubic-bezier(.25,.25,.22,1)}
- 82%{transform:rotateY(-72.5deg);box-shadow:-25px 10px 36px rgba(0,0,0,.5),inset -2px 0 0 rgba(20,11,5,.55);animation-timing-function:cubic-bezier(.22,.4,.24,1)}
- 90%{transform:rotateY(-76.5deg);animation-timing-function:cubic-bezier(.2,.55,.3,1)}
- 96%{transform:rotateY(-77.8deg);animation-timing-function:cubic-bezier(.2,.7,.35,1)}
- 100%{transform:rotateY(-78deg);box-shadow:-27px 11px 38px rgba(0,0,0,.52),inset -2px 0 0 rgba(20,11,5,.55)}}
+ 78%{transform:rotateY(-69.5deg);animation-timing-function:cubic-bezier(.24,.32,.22,1)}
+ 82%{transform:rotateY(-73.5deg);box-shadow:-25px 10px 36px rgba(0,0,0,.5),inset -2px 0 0 rgba(20,11,5,.55);animation-timing-function:cubic-bezier(.22,.4,.24,1)}
+ 86%{transform:rotateY(-76.5deg);animation-timing-function:cubic-bezier(.21,.48,.26,1)}
+ 90%{transform:rotateY(-78.5deg);animation-timing-function:cubic-bezier(.2,.55,.3,1)}
+ 94%{transform:rotateY(-79.6deg);animation-timing-function:cubic-bezier(.2,.65,.33,1)}
+ 97%{transform:rotateY(-79.95deg);animation-timing-function:cubic-bezier(.2,.75,.38,1)}
+ 100%{transform:rotateY(-80deg);box-shadow:-28px 11px 39px rgba(0,0,0,.53),inset -2px 0 0 rgba(20,11,5,.55)}}
 @keyframes aqDoorShade{0%{opacity:0}12%{opacity:.05}25%{opacity:.1}42%{opacity:.16}62%{opacity:.22}82%{opacity:.3}100%{opacity:.35}}
 @keyframes aqDoorLight{
  0%{opacity:0;transform:scaleX(.08)}
@@ -512,8 +517,8 @@ window.addEventListener('DOMContentLoaded', () => {
     };
     if (reduced || !entrance) { finish(); return; }
     entrance.classList.add('aq-opening');
-    window.setTimeout(() => entrance.classList.add('aq-entering'), 2150);
-    window.setTimeout(finish, 3070);
+    window.setTimeout(() => entrance.classList.add('aq-entering'), 2300);
+    window.setTimeout(finish, 3220);
   });
   const viewToggle = $('aqViewToggle');
   if (viewToggle) viewToggle.addEventListener('click', () => {
