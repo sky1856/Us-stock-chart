@@ -6,19 +6,26 @@
 
 목적: 하나의 답을 강요하지 않는다. 규칙마다 답이 갈릴 때가 사람이 판단할 지점이다.
       그래서 규칙별로 '지금 할 일 / 룰 설명 / 주의문구'를 함께 남긴다.
+      그리고 규칙마다 '원천 기준일(asOf)'을 같이 남겨, 값이 언제 것인지 화면에서 바로 보이게 한다.
+
+집계 규칙(화면에도 같은 문장을 적는다)
+  · 분자·분모: state 가 unknown 이 아니고, 원천 기준일이 '최신 원천 기준일'보다
+    STALE_DAYS(3)일 이상 뒤처지지 않은 규칙만 센다. 확인 불가·오래된 값은 빼고 제외 건수를 따로 적는다.
+  · 분자(경계 신호): tone == risk 인 규칙. 공포탐욕의 '극단적 공포'도 규칙상 경계(매수 참고) 단계라
+    여기에 포함된다 — 그래서 '위험 신호'가 아니라 '경계 신호'라 부르고, 방향 신호가 아님을 함께 적는다.
 
 원천
   · ^IXIC(나스닥 종합) · ^VIX — yfinance 일봉 (없으면 unknown 처리, 추측하지 않음)
   · QQQ 종가·100/200일선, 공포탐욕 점수 — hq/ckq_market.js (검색기와 같은 data.js·같은 엔진)
 
 규칙 계산은 아침 브리핑의 rules.py · masam.py 와 같은 기준(임계값·대기일수)을 쓴다.
-종료코드: 0 정상(일부 규칙 unknown 포함), 1 파일 생성 실패
+종료코드: 0 정상(일부 규칙 unknown 포함), 1 파일 생성 실패, 2 전부 확인 불가로 기존 파일 유지
 """
 import json
 import os
 import re
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -29,8 +36,13 @@ THRESHOLD = -3.0      # 마삼일 기준 (^IXIC 전일 대비 %)
 RULE_WAIT = 30        # 기본 대기(달력일)
 PANIC_WAIT = 60       # 공황 변형 대기
 PANIC_COUNT = 4       # 최근 30일 마삼일 4회 이상이면 공황
+STALE_DAYS = 3        # 최신 원천 기준일보다 이만큼(달력일) 이상 뒤처지면 '오래된 값' → 집계 제외
+LAG_WARN_DAYS = 4     # 최신 원천 기준일이 오늘(KST)보다 이만큼 지나면 '갱신 멈춤' 경고
 NOTE = "참고 지표이며 투자 권유 아님"
+BASIS = ("주의·위험 단계(극단적 공포 포함)를 합산한 경계 신호 수이며 매수/매도 방향 신호가 아닙니다. "
+         f"확인 불가이거나 기준일이 최신 원천 기준일보다 {STALE_DAYS}일 이상 뒤처진 규칙은 집계에서 뺍니다.")
 
+KST = timezone(timedelta(hours=9))
 WARNINGS = []
 
 
@@ -82,11 +94,17 @@ def d(ts):
     return ts.date() if hasattr(ts, "date") else ts
 
 
+def ymd(day):
+    return f"{day:%Y-%m-%d}" if day else ""
+
+
 # ── 규칙 1) 마삼룰 ───────────────────────────────────────────────────────
 def rule_masam(closes):
+    src = "^IXIC 일봉"
     if closes is None:
         return {
             "id": "masam", "name": "마삼룰", "state": "unknown", "label": "확인 불가", "tone": "unknown",
+            "asOf": "", "source": src,
             "detail": "^IXIC 일봉을 받지 못해 오늘은 계산하지 않았습니다",
             "action": "지수 데이터가 없어 이 규칙은 오늘 판단에서 뺐습니다. 연결이 돌아오면 자동으로 다시 표시됩니다.",
             "rule": "나스닥 종합지수(^IXIC)가 전일 종가보다 -3% 이상 떨어진 날을 '마삼일'로 봅니다. 마삼일이 나면 전량 청산하고, 마지막 마삼일로부터 30일 동안 마삼일이 없어야 다시 들어갑니다. 최근 30일 안에 마삼일이 4회 이상이면 대기는 60일로 늘어납니다.",
@@ -100,6 +118,7 @@ def rule_masam(closes):
 
     base = {
         "id": "masam", "name": "마삼룰",
+        "asOf": ymd(last_market), "source": src,
         "rule": "나스닥 종합지수(^IXIC)가 전일 종가보다 -3% 이상 떨어진 날을 '마삼일'로 봅니다. 마삼일이 나면 전량 청산하고, 마지막 마삼일로부터 30일 동안 마삼일이 없어야 다시 들어갑니다. 최근 30일 안에 마삼일이 4회 이상이면 대기는 60일로 늘어납니다.",
         "caution": "지수 한 줄만 보는 규칙이라 종목 사정과 무관하게 팔게 됩니다. 재진입일에 기계적으로 사지 말고 그날 시세를 다시 확인하세요.",
     }
@@ -141,6 +160,7 @@ def rule_masam(closes):
 def rule_qqq_ma(ckq, days):
     rid = f"qqq{days}"
     name = f"QQQ {days}일선"
+    src = "hq/ckq_market.js · QQQ 종가·이동평균"
     rule_txt = {
         100: "QQQ(나스닥100 ETF) 종가가 100일 이동평균 위에 있으면 중기 상승 추세, 아래면 조정으로 봅니다. 검색기는 이 선 아래일 때 신규 진입을 제한합니다.",
         200: "QQQ 종가가 200일 이동평균 위에 있으면 장기 상승, 아래면 장기 조정으로 봅니다. 추세 판단에 가장 널리 쓰이는 장기선입니다.",
@@ -154,10 +174,12 @@ def rule_qqq_ma(ckq, days):
     last = q.get("last")
     ma = q.get(f"ma{days}")
     above = q.get(f"above{days}")
+    as_of = str((ckq or {}).get("asOf") or "")
 
     if last is None or ma is None:
         return {
             "id": rid, "name": name, "state": "unknown", "label": "확인 불가", "tone": "unknown",
+            "asOf": as_of, "source": src,
             "detail": "QQQ 시세 스냅샷이 없어 오늘은 계산하지 않았습니다",
             "action": "시세 스냅샷이 없어 이 규칙은 오늘 판단에서 뺐습니다. 다음 갱신에서 다시 표시됩니다.",
             "rule": rule_txt, "caution": caution_txt,
@@ -167,6 +189,7 @@ def rule_qqq_ma(ckq, days):
     if above is False or (above is None and last < ma):
         return {
             "id": rid, "name": name, "state": "below", "label": "이탈", "tone": "risk",
+            "asOf": as_of, "source": src,
             "detail": f"{last:,.2f} < {ma:,.2f} ({gap:+.1f}%) · " + ("중기 추세선 아래" if days == 100 else "장기 추세선 아래"),
             "action": ("검색기 기준 '진입 제한' 구간입니다. 신규 진입은 미루고 보유분은 손절선부터 확인하세요."
                        if days == 100 else
@@ -175,6 +198,7 @@ def rule_qqq_ma(ckq, days):
         }
     return {
         "id": rid, "name": name, "state": "above", "label": "위", "tone": "ok",
+        "asOf": as_of, "source": src,
         "detail": f"{last:,.2f} > {ma:,.2f} ({gap:+.1f}%) · 추세선 위",
         "action": "추세는 살아 있는 구간입니다. 다만 변동성·공포 지표가 방어 신호면 비중을 한 번 더 점검하세요.",
         "rule": rule_txt, "caution": caution_txt,
@@ -183,14 +207,17 @@ def rule_qqq_ma(ckq, days):
 
 # ── 규칙 4) 공포탐욕 ────────────────────────────────────────────────────
 def rule_feargreed(ckq):
-    rule_txt = "공포탐욕지수는 시장 참여 심리를 0~100으로 나타냅니다. 25 이하는 극단적 공포, 75 이상은 탐욕(과열)으로 봅니다."
+    rule_txt = "공포탐욕지수는 시장 참여 심리를 0~100으로 나타냅니다. 25 이하는 극단적 공포, 75 이상은 탐욕(과열)로 봅니다."
     caution_txt = "심리 지표는 시점을 맞히지 못합니다. 극단적 공포가 오래 이어질 수 있고, 탐욕도 더 과열될 수 있습니다."
+    src = "hq/ckq_market.js · 공포탐욕 점수"
     fg = (ckq or {}).get("fg") or {}
     score = fg.get("score")
     rating = fg.get("rating") or ""
+    as_of = str((ckq or {}).get("asOf") or "")
     if score is None:
         return {
             "id": "feargreed", "name": "공포탐욕", "state": "unknown", "label": "확인 불가", "tone": "unknown",
+            "asOf": as_of, "source": src,
             "detail": "공포탐욕 점수가 없어 오늘은 표시하지 않습니다",
             "action": "점수가 없어 이 규칙은 오늘 판단에서 뺐습니다. 다음 갱신에서 다시 표시됩니다.",
             "rule": rule_txt, "caution": caution_txt,
@@ -210,6 +237,7 @@ def rule_feargreed(ckq):
         action = "과열 구간입니다. 추격 매수보다 보유분의 이익 보호(분할 청산·손절선 상향)를 먼저 보세요."
     return {
         "id": "feargreed", "name": "공포탐욕", "state": state, "label": label, "tone": tone,
+        "asOf": as_of, "source": src,
         "detail": f"{score:.1f} {rating}".strip() + " · 0~100 (25 이하 공포 / 75 이상 탐욕)",
         "action": action, "rule": rule_txt, "caution": caution_txt,
     }
@@ -219,14 +247,17 @@ def rule_feargreed(ckq):
 def rule_vix(closes):
     rule_txt = "VIX는 S&P500 옵션 가격으로 계산한 30일 기대 변동성입니다. 20 아래는 안정, 20~30은 경계, 30 이상은 공포 구간으로 봅니다."
     caution_txt = "VIX는 방향이 아니라 흔들림의 크기입니다. 높다고 바닥이 아니고, 낮다고 안전하지도 않습니다."
+    src = "^VIX 일봉"
     if closes is None:
         return {
             "id": "vix", "name": "VIX", "state": "unknown", "label": "확인 불가", "tone": "unknown",
+            "asOf": "", "source": src,
             "detail": "^VIX 일봉을 받지 못해 오늘은 계산하지 않았습니다",
             "action": "변동성 데이터가 없어 이 규칙은 오늘 판단에서 뺐습니다. 연결이 돌아오면 다시 표시됩니다.",
             "rule": rule_txt, "caution": caution_txt,
         }
     v = float(closes.iloc[-1])
+    as_of = ymd(d(closes.index[-1]))
     chg = ""
     if len(closes) >= 2:
         prev = float(closes.iloc[-2])
@@ -242,12 +273,51 @@ def rule_vix(closes):
         action = "변동성은 낮은 구간입니다. 다만 낮은 변동성이 오래가면 급변동 전조일 수 있어 지수 추세를 함께 보세요."
     return {
         "id": "vix", "name": "VIX", "state": state, "label": label, "tone": tone,
+        "asOf": as_of, "source": src,
         "detail": f"{v:.2f}{chg} · 20 미만 안정 / 20~30 경계 / 30 이상 공포",
         "action": action, "rule": rule_txt, "caution": caution_txt,
     }
 
 
 # ── 조립 ────────────────────────────────────────────────────────────────
+def mark_freshness(rules):
+    """최신 원천 기준일을 찾아 규칙마다 stale/excluded 를 정한다.
+
+    · asOf 가 비어 있으면(원천 없음) → state 가 unknown 이어야 하고, 집계에서 빠진다.
+    · (최신 기준일 - 규칙 기준일).days >= STALE_DAYS 이면 '오래된 값'으로 보고 집계에서 뺀다.
+      주말·휴장으로 1~2일 벌어지는 것은 정상이라 3일부터 오래된 값으로 본다.
+    """
+    dates = [r.get("asOf") or "" for r in rules]
+    valid_dates = [x for x in dates if re.match(r"^\d{4}-\d{2}-\d{2}$", x)]
+    ref = max(valid_dates) if valid_dates else None
+    ref_day = datetime.strptime(ref, "%Y-%m-%d").date() if ref else None
+
+    for r in rules:
+        as_of = r.get("asOf") or ""
+        r["stale"] = False
+        r["excluded"] = False
+        r["excludeReason"] = None
+        if r.get("state") == "unknown" or not as_of:
+            r["excluded"] = True
+            r["excludeReason"] = "확인 불가"
+            continue
+        if ref_day is None:
+            continue
+        try:
+            lag = (ref_day - datetime.strptime(as_of, "%Y-%m-%d").date()).days
+        except ValueError:
+            r.update({"stale": True, "excluded": True, "excludeReason": "기준일 형식 오류"})
+            warn(f"{r['name']}: 기준일 형식 오류({as_of}) — 집계에서 제외")
+            continue
+        r["lagDays"] = lag
+        if lag >= STALE_DAYS:
+            r["stale"] = True
+            r["excluded"] = True
+            r["excludeReason"] = f"기준일 오래됨({lag}일)"
+            warn(f"{r['name']}: 기준일 {as_of} 가 최신 기준일 {ref} 보다 {lag}일 뒤 — 집계에서 제외")
+    return ref, ref_day
+
+
 def build():
     ckq = read_ckq()
     ixic = read_index("^IXIC")
@@ -261,31 +331,52 @@ def build():
         rule_vix(vix),
     ]
 
-    risk = sum(1 for r in rules if r["tone"] == "risk")
-    total = sum(1 for r in rules if r["state"] != "unknown")
+    as_of, ref_day = mark_freshness(rules)
 
-    dates = []
-    if ckq and ckq.get("asOf"):
-        dates.append(str(ckq["asOf"]))
-    for c in (ixic, vix):
-        if c is not None:
-            dates.append(f"{d(c.index[-1]):%Y-%m-%d}")
-    as_of = max(dates) if dates else None
-    if len(set(dates)) > 1:
-        warn(f"원천 기준일이 다릅니다: {sorted(set(dates))} — asOf 는 가장 최근 날짜({as_of})로 적었습니다")
+    counted = [r for r in rules if not r["excluded"]]
+    risk = sum(1 for r in counted if r["tone"] == "risk")
+    total = len(counted)
+    excluded = len(rules) - total
+    stale_n = sum(1 for r in rules if r["stale"])
+    unknown_n = sum(1 for r in rules if r.get("state") == "unknown")
+
+    now = datetime.now(KST)
+    lag_days = (now.date() - ref_day).days if ref_day else None
+    if lag_days is not None and lag_days >= LAG_WARN_DAYS:
+        warn(f"최신 원천 기준일 {as_of} 가 오늘보다 {lag_days}일 지났습니다 — 자동 갱신이 멈췄는지 확인하세요")
+
+    if excluded == 0:
+        text = f"경계 신호 {risk} / 유효 {total}"
+    else:
+        parts = []
+        if stale_n:
+            parts.append(f"오래됨 {stale_n}")
+        if unknown_n:
+            parts.append(f"확인 불가 {unknown_n}")
+        text = f"경계 신호 {risk} / 유효 {total} · 제외 {excluded}({', '.join(parts)})"
 
     return {
         "asOf": as_of,
+        "generatedAt": now.isoformat(timespec="seconds"),
+        "generatedAtKst": f"{now:%Y-%m-%d %H:%M} KST",
+        "lagDays": lag_days,
+        "staleDays": STALE_DAYS,
+        "runner": "stock_daily_update.sh · 매일 07:15 KST",
         "source": {
             "market": {"file": "hq/ckq_market.js", "asOf": (ckq or {}).get("asOf")},
-            "index": {"symbol": "^IXIC", "asOf": f"{d(ixic.index[-1]):%Y-%m-%d}" if ixic is not None else None},
-            "vix": {"symbol": "^VIX", "asOf": f"{d(vix.index[-1]):%Y-%m-%d}" if vix is not None else None},
+            "index": {"symbol": "^IXIC", "asOf": ymd(d(ixic.index[-1])) if ixic is not None else None},
+            "vix": {"symbol": "^VIX", "asOf": ymd(d(vix.index[-1])) if vix is not None else None},
         },
         "summary": {
             "risk": risk,
             "total": total,
-            "text": f"위험 신호 {risk} / 점검 규칙 {total}",
+            "checked": len(rules),
+            "excluded": excluded,
+            "excludedStale": stale_n,
+            "excludedUnknown": unknown_n,
+            "text": text,
             "hint": "규칙끼리 답이 갈릴 때가 판단할 지점입니다",
+            "basis": BASIS,
         },
         "note": NOTE,
         "rules": rules,
@@ -303,9 +394,11 @@ def main() -> int:
 
     state = build()
     if "--print" in sys.argv:
-        print(f"asOf {state['asOf']} · {state['summary']['text']}")
+        print(f"asOf {state['asOf']} · 생성 {state['generatedAtKst']} · {state['summary']['text']}")
         for r in state["rules"]:
-            print(f"· {r['name']:<12} {r['label']:<10} {r['detail']}")
+            mark = " (집계 제외)" if r["excluded"] else ""
+            print(f"· {r['name']:<12} {r['label']:<10} 기준일 {r['asOf'] or '—':<10} {r['detail']}{mark}")
+        print(BASIS)
         print(NOTE)
         return 0
 
@@ -324,7 +417,8 @@ def main() -> int:
         return 1
 
     print(f"[ai_quant_rules_state] {os.path.relpath(OUT_PATH, ROOT)} asOf={state['asOf']} "
-          f"{state['summary']['text']} unknown={len(state['rules']) - state['summary']['total']}")
+          f"생성={state['generatedAtKst']} {state['summary']['text']} "
+          f"unknown={state['summary']['excludedUnknown']} stale={state['summary']['excludedStale']}")
     return 0
 
 

@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -965,7 +966,7 @@ def main():
     except Exception:
         rs = None
     RULE_IDS = ['masam', 'qqq100', 'qqq200', 'feargreed', 'vix']
-    RULE_FIELDS = ['id', 'name', 'state', 'label', 'tone', 'detail', 'action', 'rule', 'caution']
+    RULE_FIELDS = ['id', 'name', 'state', 'label', 'tone', 'detail', 'action', 'rule', 'caution', 'source']
     RULE_STATES = {
         'masam': {'cash', 'hold', 'unknown'},
         'qqq100': {'above', 'below', 'unknown'},
@@ -975,27 +976,68 @@ def main():
     }
     TONES = {'risk', 'warn', 'ok', 'unknown'}
     rl = (rs or {}).get('rules') or []
-    check('🧭 AI 퀀트 규칙 상태판 = 데이터 파일 존재 · 규칙 5종 · 필수 필드',
+    sumry = (rs or {}).get('summary') or {}
+    ymd_ok = lambda v: bool(re.match(r'^\d{4}-\d{2}-\d{2}$', str(v or '')))
+    stale_days = (rs or {}).get('staleDays')
+    # 원천 기준일이 최신 기준일보다 stale_days(3)일 이상 뒤처지면 집계에서 뺀다 — 화면과 같은 규칙.
+    ref = str((rs or {}).get('asOf') or '')
+    ref_d = datetime.strptime(ref, '%Y-%m-%d').date() if ymd_ok(ref) else None
+
+    def lag_of(r):
+        v = str(r.get('asOf') or '')
+        if not (ref_d and ymd_ok(v)):
+            return None
+        return (ref_d - datetime.strptime(v, '%Y-%m-%d').date()).days
+
+    def stale_of(r):
+        lg = lag_of(r)
+        return bool(isinstance(stale_days, int) and stale_days > 0 and lg is not None and lg >= stale_days)
+
+    valid = [r for r in rl if r.get('state') != 'unknown' and not stale_of(r)]
+    check('🧭 AI 퀀트 규칙 상태판 = 데이터 파일 존재 · 규칙 5종 · 필수 필드 + 원천 기준일',
           isinstance(rs, dict) and [r.get('id') for r in rl] == RULE_IDS
-          and all(all(isinstance(r.get(k), str) and r.get(k).strip() for k in RULE_FIELDS) for r in rl),
-          'ai-quant/data/rules_state.json — id·name·state·label·tone·detail·action·rule·caution')
-    check('🧭 AI 퀀트 규칙 상태판 = asOf 형식 · state·tone 열거값 · 집계 정합',
-          bool(re.match(r'^\d{4}-\d{2}-\d{2}$', str((rs or {}).get('asOf', ''))))
+          and all(all(isinstance(r.get(k), str) and r.get(k).strip() for k in RULE_FIELDS) for r in rl)
+          and all((r.get('asOf') == '' if r.get('state') == 'unknown' else ymd_ok(r.get('asOf'))) for r in rl),
+          'ai-quant/data/rules_state.json — 규칙마다 asOf(원천 기준일)·source, 확인 불가 규칙은 asOf 없음')
+    check('🧭 AI 퀀트 규칙 상태판 = asOf·생성시각 형식 · 집계는 확인 불가/오래된 값 제외',
+          ymd_ok((rs or {}).get('asOf'))
+          and bool(re.match(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$', str((rs or {}).get('generatedAt', ''))))
+          and ymd_ok(str((rs or {}).get('generatedAt', ''))[:10])
           and all(r.get('state') in RULE_STATES.get(r.get('id'), set()) for r in rl)
           and all(r.get('tone') in TONES for r in rl)
           and all((r.get('tone') == 'unknown') == (r.get('state') == 'unknown') for r in rl)
-          and (rs or {}).get('summary', {}).get('total') == sum(1 for r in rl if r.get('state') != 'unknown')
-          and (rs or {}).get('summary', {}).get('risk') == sum(1 for r in rl if r.get('tone') == 'risk')
-          and (rs or {}).get('note') == '참고 지표이며 투자 권유 아님',
-          'asOf YYYY-MM-DD · unknown 만 확인 불가 · 위험/점검 집계는 규칙 상태에서 계산된다')
+          and all(isinstance(r.get('stale'), bool) and isinstance(r.get('excluded'), bool) for r in rl)
+          and all(r.get('stale') == stale_of(r) for r in rl)
+          and all(r.get('excluded') == (r.get('state') == 'unknown' or stale_of(r)) for r in rl)
+          and sumry.get('total') == len(valid)
+          and sumry.get('risk') == sum(1 for r in valid if r.get('tone') == 'risk')
+          and sumry.get('checked') == len(rl)
+          and sumry.get('excluded') == len(rl) - len(valid)
+          and sumry.get('excludedStale') == sum(1 for r in rl if stale_of(r))
+          and sumry.get('excludedUnknown') == sum(1 for r in rl if r.get('state') == 'unknown')
+          and (rs or {}).get('note') == '참고 지표이며 투자 권유 아님'
+          and '매수/매도 방향 신호가 아닙니다' in str(sumry.get('basis') or ''),
+          'asOf YYYY-MM-DD · generatedAt ISO(KST) · 분모=확인 불가/기준일 오래됨 제외 · basis 문구 고정')
     aq = read(os.path.join(ROOT, 'ai-quant', 'index.html'))
-    check('🧭 AI 퀀트 규칙 상태판 = 화면이 같은 데이터를 읽고 배지 5개 · 고정 문구 유지',
+    check('🧭 AI 퀀트 규칙 상태판 = 화면이 같은 데이터를 읽고 배지 5개 · 기준일·집계 기준 표시',
           "fetch('data/rules_state.json'" in aq
           and all(('data-id="%s"' % i) in aq for i in RULE_IDS)
           and aq.count('class="rb"') == 5
+          and aq.count('class="af"') == 5
+          and 'id="rules-asof"' in aq and 'id="rules-gen"' in aq and 'id="rp-asof"' in aq
+          and 'id="rules-excl"' in aq and 'id="rules-basis"' in aq
+          and '경계 신호' in aq
           and '참고 지표이며 투자 권유 아님' in aq
-          and '규칙끼리 답이 갈릴 때가 판단할 지점' in aq,
-          'ai-quant/index.html — 배지 5개 · 펼침 패널 · 위험/점검 한 줄 · 투자 권유 아님 문구')
+          and '규칙끼리 답이 갈릴 때가 판단할 지점' in aq
+          and '매수/매도 방향 신호가 아닙니다' in aq
+          and '3일 이상 뒤처진 규칙은 집계에서 뺍니다' in aq,
+          'ai-quant/index.html — 배지 5개(원천 기준일 포함) · 생성 시각 · 경계 신호/유효/제외 · 집계 기준 한 줄')
+    check('🧭 AI 퀀트 = 공개 배포 문구(시안 제거) · 자동 갱신 시각은 실제 러너(07:15 KST)와 일치',
+          '<title>ChoKo QUANT — AI 퀀트 V2.0</title>' in aq
+          and '시안' not in aq
+          and '07:15' in aq
+          and '16:10' not in aq,
+          'ai-quant/index.html — title 공개 문구 · 시안 문구 0건 · 러너 실제 실행 07:15 KST 표기')
 
     if not quiet:
         for n, d in PASS:

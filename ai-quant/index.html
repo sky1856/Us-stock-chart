@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#05080E">
-<title>ChoKo QUANT · AI Quant Tree Engine — 독립 새 창 시안 V2.0</title>
+<title>ChoKo QUANT — AI 퀀트 V2.0</title>
 <style>
 :root{
   --bg:#05080E; --bg2:#070C15;
@@ -413,6 +413,11 @@ a{color:inherit;text-decoration:none}
 .rules-t{font-size:9.5px;letter-spacing:.16em;color:var(--txt4);font-weight:700;text-transform:uppercase;white-space:nowrap}
 .rules-as{margin-left:auto;font-size:10px;color:var(--txt4);white-space:nowrap}
 .rules-as b{font-family:var(--mono);font-size:10px;font-weight:600;color:var(--txt3)}
+.rules-as .gen{margin-left:7px;padding-left:7px;border-left:1px solid var(--line2)}
+.rules-as .gen b{color:var(--txt4)}
+.rules-lag{display:block;margin:7px 14px 0;padding:6px 9px;border:1px solid rgba(198,118,128,.28);border-radius:6px;
+  background:rgba(198,118,128,.08);font-size:10px;color:#E0B0B6;line-height:1.5}
+.rules-lag[hidden]{display:none}
 .rules-row{display:flex;flex-wrap:wrap;gap:7px;padding:9px 14px 0}
 .rb{display:inline-flex;align-items:center;gap:7px;height:29px;padding:0 9px;border-radius:8px;max-width:100%;
   border:1px solid var(--line);background:rgba(11,18,28,.72);color:var(--txt2);
@@ -424,6 +429,8 @@ a{color:inherit;text-decoration:none}
 .rb .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .rb .sp{font-size:9px;color:var(--txt4);opacity:.75}
 .rb .sv{font-family:var(--mono);font-size:10.5px;color:var(--txt3);letter-spacing:.01em}
+.rb .af{font-family:var(--mono);font-size:9px;color:var(--txt4);letter-spacing:0;padding-left:6px;margin-left:-1px;border-left:1px solid var(--line2)}
+.rb[data-stale="1"] .af{color:#C67680;border-left-color:rgba(198,118,128,.4)}
 .rb .cv{flex:0 0 auto;width:9px;height:9px;opacity:.5;transition:transform .18s ease,opacity .18s ease}
 .rb[data-tone="risk"]{border-color:rgba(198,118,128,.32);background:linear-gradient(180deg,rgba(198,118,128,.11),rgba(198,118,128,.025))}
 .rb[data-tone="risk"] .d{background:#C67680}
@@ -444,6 +451,12 @@ a{color:inherit;text-decoration:none}
 .rp-h .st[data-tone="risk"]{color:#E0B0B6;border-color:rgba(198,118,128,.32)}
 .rp-h .st[data-tone="warn"]{color:#E3C99B;border-color:rgba(214,183,124,.30)}
 .rp-h .as{margin-left:auto;font-size:10px;color:var(--txt4);line-height:1.5;text-align:right;min-width:0}
+.rp-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 12px;border-bottom:1px solid var(--line3);
+  background:rgba(255,255,255,.014);font-size:10px;color:var(--txt4);line-height:1.5}
+.rp-meta b{font-family:var(--mono);font-weight:600;color:var(--txt3)}
+.rp-meta .sp{opacity:.55}
+.rp-meta .ex{border:1px solid rgba(198,118,128,.30);border-radius:5px;padding:1px 6px;color:#E0B0B6;white-space:nowrap}
+.rp-meta .ex[hidden]{display:none}
 .rp-body{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;padding:11px 12px 12px}
 .rp-item{min-width:0;padding-left:11px;border-left:1px solid var(--line3)}
 .rp-item:first-child{padding-left:0;border-left:0}
@@ -457,6 +470,10 @@ a{color:inherit;text-decoration:none}
 .rules-sum .cnt s{text-decoration:none;color:var(--txt4);font-family:var(--sans)}
 .rules-sum .cnt b{font-weight:600;color:var(--txt)}
 .rules-sum .hint{color:var(--txt4);line-height:1.5}
+.rules-sum .cnt.ex{border-color:rgba(198,118,128,.26);background:rgba(198,118,128,.06)}
+.rules-sum .cnt.ex b{color:#E0B0B6}
+.rules-sum .cnt.ex[hidden]{display:none}
+.rules-basis{padding:0 14px 11px;font-size:9.5px;color:var(--txt4);line-height:1.6;word-break:keep-all}
 .rules-note{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:9px;padding:9px 14px 11px;
   border-top:1px solid var(--line3);font-size:10px;color:var(--txt4);line-height:1.5}
 .rules-note .dot{flex:0 0 auto;width:3px;height:3px;border-radius:50%;background:var(--txt4)}
@@ -476,6 +493,7 @@ a{color:inherit;text-decoration:none}
   .rp-h .as{width:100%;margin-left:0;text-align:left}
   .rp-body{padding:10px 11px 11px}
   .rules-sum{padding:9px 12px 0;font-size:10px}
+  .rules-basis{padding:0 12px 10px;font-size:9.5px}
   .rules-note{padding:8px 12px 10px;font-size:9.5px}
 }
 
@@ -581,15 +599,15 @@ a{color:inherit;text-decoration:none}
       <em>AI Quant Tree Engine · V2.0</em>
     </div>
     <span class="bar-sep" aria-hidden="true"></span>
-    <span class="auto-chip" title="매일 장 마감 후 자동 실행 — 수집 → 피처 → 추론/재학습 → 검증 → 반영">
-      <span class="d" aria-hidden="true"></span>완전 자동 <i>DAILY 16:10</i>
+    <span class="auto-chip" title="매일 07:15 KST 자동 실행 — 시세 수집 → 규칙 상태판 갱신 (AI 추론·재학습 단계는 검증 전)">
+      <span class="d" aria-hidden="true"></span>규칙판 자동 <i>DAILY 07:15</i>
     </span>
     <div class="bar-right">
       <a class="back-link" href="../index.html" title="기존 검색기로 돌아갑니다">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
         기존 검색기
       </a>
-      <span class="auto-note">자동 실행 · 매일 16:10 KST</span>
+      <span class="auto-note">데이터·규칙판 자동 갱신 · 매일 07:15 KST</span>
     </div>
   </div>
 </header>
@@ -600,27 +618,28 @@ a{color:inherit;text-decoration:none}
   <section class="rules" id="rules-board" aria-label="규칙 상태판">
     <div class="rules-h">
       <span class="rules-t">규칙 상태판 · Rule Status</span>
-      <span class="rules-as">기준일 <b id="rules-asof">—</b></span>
+      <span class="rules-as">원천 기준일 <b id="rules-asof">—</b><span class="gen">생성 <b id="rules-gen">—</b></span></span>
     </div>
+    <span class="rules-lag" id="rules-lag" hidden></span>
     <div class="rules-row" id="rules-row" role="group" aria-label="규칙별 오늘 상태 — 누르면 지금 할 일·룰 설명·주의가 펼쳐집니다">
       <button class="rb" type="button" data-id="masam" data-tone="unknown" aria-expanded="false" aria-controls="rule-panel">
-        <span class="d" aria-hidden="true"></span><span class="nm">마삼룰</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span>
+        <span class="d" aria-hidden="true"></span><span class="nm">마삼룰</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span><span class="af" title="원천 기준일">—</span>
         <svg class="cv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
       </button>
       <button class="rb" type="button" data-id="qqq100" data-tone="unknown" aria-expanded="false" aria-controls="rule-panel">
-        <span class="d" aria-hidden="true"></span><span class="nm">QQQ 100일선</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span>
+        <span class="d" aria-hidden="true"></span><span class="nm">QQQ 100일선</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span><span class="af" title="원천 기준일">—</span>
         <svg class="cv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
       </button>
       <button class="rb" type="button" data-id="qqq200" data-tone="unknown" aria-expanded="false" aria-controls="rule-panel">
-        <span class="d" aria-hidden="true"></span><span class="nm">QQQ 200일선</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span>
+        <span class="d" aria-hidden="true"></span><span class="nm">QQQ 200일선</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span><span class="af" title="원천 기준일">—</span>
         <svg class="cv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
       </button>
       <button class="rb" type="button" data-id="feargreed" data-tone="unknown" aria-expanded="false" aria-controls="rule-panel">
-        <span class="d" aria-hidden="true"></span><span class="nm">공포탐욕</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span>
+        <span class="d" aria-hidden="true"></span><span class="nm">공포탐욕</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span><span class="af" title="원천 기준일">—</span>
         <svg class="cv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
       </button>
       <button class="rb" type="button" data-id="vix" data-tone="unknown" aria-expanded="false" aria-controls="rule-panel">
-        <span class="d" aria-hidden="true"></span><span class="nm">VIX</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span>
+        <span class="d" aria-hidden="true"></span><span class="nm">VIX</span><span class="sp" aria-hidden="true">·</span><span class="sv">—</span><span class="af" title="원천 기준일">—</span>
         <svg class="cv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
       </button>
     </div>
@@ -630,6 +649,11 @@ a{color:inherit;text-decoration:none}
         <span class="st" id="rp-state" data-tone="unknown">—</span>
         <span class="as" id="rp-detail">—</span>
       </div>
+      <div class="rp-meta">
+        <span>원천 기준일</span><b id="rp-asof">—</b>
+        <span class="sp" aria-hidden="true">·</span><span id="rp-source">—</span>
+        <span class="ex" id="rp-excl" hidden>집계 제외</span>
+      </div>
       <div class="rp-body">
         <div class="rp-item act"><div class="k">지금 할 일</div><div class="v" id="rp-action">—</div></div>
         <div class="rp-item"><div class="k">룰 설명</div><div class="v" id="rp-rule">—</div></div>
@@ -637,13 +661,15 @@ a{color:inherit;text-decoration:none}
       </div>
     </div>
     <div class="rules-sum">
-      <span class="cnt"><s>위험 신호</s><b id="rules-risk">—</b><s>/ 점검 규칙</s><b id="rules-total">—</b></span>
+      <span class="cnt"><s>경계 신호</s><b id="rules-risk">—</b><s>/ 유효</s><b id="rules-total">—</b></span>
+      <span class="cnt ex" id="rules-excl-wrap" hidden><s>집계 제외</s><b id="rules-excl">0</b><s id="rules-excl-why"></s><s>· 전체</s><b id="rules-checked">—</b></span>
       <span class="hint">규칙끼리 답이 갈릴 때가 판단할 지점입니다.</span>
     </div>
     <div class="rules-note">
       <span class="dot" aria-hidden="true"></span><span class="hi">참고 지표이며 투자 권유 아님</span>
       <span class="break-m" aria-hidden="true">·</span><span>배지를 누르면 룰 설명·주의가 펼쳐집니다</span>
     </div>
+    <div class="rules-basis" id="rules-basis">주의·위험 단계(극단적 공포 포함)를 합산한 경계 신호 수이며 매수/매도 방향 신호가 아닙니다. 확인 불가이거나 기준일이 최신 원천 기준일보다 3일 이상 뒤처진 규칙은 집계에서 뺍니다.</div>
   </section>
 
   <!-- ══ 시장 국면 · 권장 현금 비중 · 모델 검증 상태 + 자동 파이프라인 ══ -->
@@ -688,7 +714,7 @@ a{color:inherit;text-decoration:none}
       <div class="run">
         <span>최근 실행 <b>—</b></span>
         <span class="sep"></span>
-        <span>다음 실행 <b>오늘 16:10 KST</b></span>
+        <span>다음 실행 <b>매일 07:15 KST</b></span>
         <span class="sep hide-m"></span>
         <span class="hide-m">사이클 <b>#—</b></span>
       </div>
@@ -980,7 +1006,7 @@ a{color:inherit;text-decoration:none}
       <div class="sc-foot">
         <div><span>기준선</span><b>—</b></div>
         <div><span>통과 기준</span><b>—</b></div>
-        <div><span>다음 사이클</span><b class="lit">오늘 16:10</b></div>
+        <div><span>다음 사이클</span><b class="lit">매일 07:15</b></div>
       </div>
       <div class="sc-note">
         <span class="dot"></span>
@@ -994,7 +1020,7 @@ a{color:inherit;text-decoration:none}
     <summary>
       <span class="dt">상세 검증 · Learning <span class="tag">AUTO</span></span>
       <span class="sum-right">
-        <span>완전 자동 사이클 · 매일 16:10</span>
+        <span>데이터·규칙판 자동 갱신 · 매일 07:15 KST</span>
         <span class="chip">로그 —</span>
         <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
       </span>
@@ -1005,7 +1031,7 @@ a{color:inherit;text-decoration:none}
           <div class="n"><s>01</s>COLLECT</div>
           <b>자동 수집</b>
           <p>장 마감 후 시세·거래량·섹터 데이터를 무인 수집합니다. 실패하면 3회 재시도 후 다음 사이클로 넘깁니다.</p>
-          <span class="st"><span class="d"></span>매일 16:10</span>
+          <span class="st"><span class="d"></span>매일 07:15</span>
         </div>
         <div class="learn on">
           <div class="n"><s>02</s>FEATURES</div>
@@ -1053,7 +1079,7 @@ a{color:inherit;text-decoration:none}
 
   <div class="foot">
     <span class="pv">PREVIEW</span>
-    <span>UI 시안 — AI 수치는 연동·검증 전 <b class="tbd">—</b>로 표시됩니다.</span>
+    <span>AI 수치는 연동·검증 전 <b class="tbd">—</b>로 표시됩니다.</span>
     <span class="sep"></span>
     <span>매수·매도 권유가 아닙니다.</span>
     <span class="sep"></span>
@@ -1077,9 +1103,21 @@ a{color:inherit;text-decoration:none}
     return null;
   }
 
+  function shortDate(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    return m ? m[2] + '/' + m[3] : '—';
+  }
+
   function setBadge(b, r) {
     b.dataset.tone = r.tone || 'unknown';
+    b.dataset.stale = r.stale ? '1' : '0';
     b.querySelector('.sv').textContent = r.label || '확인 불가';
+    var af = b.querySelector('.af');
+    if (af) {
+      af.textContent = r.asOf ? shortDate(r.asOf) + (r.stale ? ' 오래됨' : '') : '—';
+      af.title = (r.asOf ? '원천 기준일 ' + r.asOf : '원천 기준일 없음') + (r.source ? ' · ' + r.source : '')
+        + (r.excludeReason ? ' · ' + r.excludeReason + ' → 집계 제외' : '');
+    }
     b.title = r.name + ' · ' + (r.label || '확인 불가') + ' — ' + (r.detail || '');
   }
 
@@ -1098,6 +1136,11 @@ a{color:inherit;text-decoration:none}
     document.getElementById('rp-action').textContent = r.action || '—';
     document.getElementById('rp-rule').textContent = r.rule || '—';
     document.getElementById('rp-caution').textContent = r.caution || '—';
+    document.getElementById('rp-asof').textContent = r.asOf || '없음';
+    document.getElementById('rp-source').textContent = r.source || '—';
+    var ex = document.getElementById('rp-excl');
+    ex.hidden = !r.excluded;
+    ex.textContent = '집계 제외 — ' + (r.excludeReason || '확인 불가');
     badges.forEach(function (x) { x.setAttribute('aria-expanded', x === b ? 'true' : 'false'); });
     panel.hidden = false;
     current = r.id;
@@ -1116,7 +1159,43 @@ a{color:inherit;text-decoration:none}
   });
 
   function markUnknown() {
-    badges.forEach(function (b) { b.querySelector('.sv').textContent = '확인 불가'; b.dataset.tone = 'unknown'; });
+    badges.forEach(function (b) {
+      b.querySelector('.sv').textContent = '확인 불가';
+      b.dataset.tone = 'unknown';
+      b.dataset.stale = '0';
+      var af = b.querySelector('.af');
+      if (af) { af.textContent = '—'; af.title = '원천 기준일 없음'; }
+    });
+  }
+
+  function setMeans(d) {
+    var s = d.summary || {};
+    document.getElementById('rules-risk').textContent = s.risk === undefined ? '—' : s.risk;
+    document.getElementById('rules-total').textContent = s.total === undefined ? '—' : s.total;
+    document.getElementById('rules-checked').textContent = s.checked === undefined ? (d.rules || []).length : s.checked;
+    var wrap = document.getElementById('rules-excl-wrap');
+    var n = s.excluded === undefined ? 0 : s.excluded;
+    if (wrap) {
+      wrap.hidden = !n;
+      if (n) {
+        var why = [];
+        if (s.excludedStale) why.push('오래됨 ' + s.excludedStale);
+        if (s.excludedUnknown) why.push('확인 불가 ' + s.excludedUnknown);
+        document.getElementById('rules-excl').textContent = n;
+        document.getElementById('rules-excl-why').textContent = why.length ? '(' + why.join(' · ') + ')' : '';
+      }
+    }
+    if (s.basis) document.getElementById('rules-basis').textContent = s.basis;
+    var lag = document.getElementById('rules-lag');
+    if (lag) {
+      var lagDays = d.lagDays;
+      if (typeof lagDays === 'number' && lagDays >= 4) {
+        lag.hidden = false;
+        lag.textContent = '원천 기준일 ' + (d.asOf || '—') + ' 이 오늘보다 ' + lagDays + '일 지났습니다 — 자동 갱신이 멈췄는지 확인하세요. 아래 값은 그 기준일의 값입니다.';
+      } else {
+        lag.hidden = true;
+      }
+    }
   }
 
   fetch('data/rules_state.json', { cache: 'no-store' })
@@ -1130,15 +1209,18 @@ a{color:inherit;text-decoration:none}
         if (b) setBadge(b, r);
       });
       document.getElementById('rules-asof').textContent = d.asOf || '—';
-      if (d.summary) {
-        document.getElementById('rules-risk').textContent = d.summary.risk;
-        document.getElementById('rules-total').textContent = d.summary.total;
-      }
+      document.getElementById('rules-gen').textContent = d.generatedAtKst || '—';
+      setMeans(d);
       document.getElementById('rules-board').dataset.loaded = '1';
     })
     .catch(function () {
       markUnknown();
       document.getElementById('rules-asof').textContent = '—';
+      document.getElementById('rules-gen').textContent = '—';
+      document.getElementById('rules-risk').textContent = '—';
+      document.getElementById('rules-total').textContent = '—';
+      document.getElementById('rules-checked').textContent = '—';
+      document.getElementById('rules-excl-wrap').hidden = true;
     });
 })();
 </script>
