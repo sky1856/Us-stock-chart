@@ -166,7 +166,7 @@ ul{margin:.5rem 0;padding-left:1.3rem}
 .aq-door-slab{position:absolute;z-index:5;left:37.2%;top:15.9%;width:30%;height:54.4%;background:var(--aq-door) 53.14% 34.87%/333.34% 183.83% no-repeat;transform-origin:0 50%;transform-style:preserve-3d;backface-visibility:hidden;box-shadow:inset -2px 0 0 rgba(20,11,5,.55),inset 2px 0 0 rgba(255,220,170,.08);will-change:transform}
 /* 문짝 두께: 손잡이 쪽 가장자리 면 */
 .aq-door-slab::before{content:"";position:absolute;top:0;right:0;width:14px;height:100%;background:linear-gradient(90deg,#1d1108,#4a2e18);transform-origin:100% 50%;transform:rotateY(-90deg)}
-.aq-door-slab::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.04),rgba(255,196,110,.14) 78%,rgba(0,0,0,.22));opacity:0}
+.aq-door-slab::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.02),rgba(255,196,110,.035) 78%,rgba(0,0,0,.1));opacity:0}
 .aq-facade{position:absolute;z-index:4;background:var(--aq-door) no-repeat}
 .aq-facade.top{left:0;top:0;width:100%;height:15.9%;background-size:100% 628.94%;background-position:0 0}
 .aq-facade.bottom{left:0;top:70.3%;width:100%;height:29.7%;background-size:100% 336.7%;background-position:0 100%}
@@ -197,15 +197,15 @@ ul{margin:.5rem 0;padding-left:1.3rem}
  90%{transform:rotateY(-76.5deg);animation-timing-function:cubic-bezier(.2,.55,.3,1)}
  96%{transform:rotateY(-77.8deg);animation-timing-function:cubic-bezier(.2,.7,.35,1)}
  100%{transform:rotateY(-78deg);box-shadow:-27px 11px 38px rgba(0,0,0,.52),inset -2px 0 0 rgba(20,11,5,.55)}}
-@keyframes aqDoorShade{0%{opacity:0}12%{opacity:.12}25%{opacity:.28}42%{opacity:.48}62%{opacity:.68}82%{opacity:.88}100%{opacity:1}}
+@keyframes aqDoorShade{0%{opacity:0}12%{opacity:.05}25%{opacity:.1}42%{opacity:.16}62%{opacity:.22}82%{opacity:.3}100%{opacity:.35}}
 @keyframes aqDoorLight{
  0%{opacity:0;transform:scaleX(.08)}
- 8%{opacity:.18;transform:scaleX(.14)}
- 18%{opacity:.3;transform:scaleX(.26)}
- 33%{opacity:.42;transform:scaleX(.44)}
- 52%{opacity:.5;transform:scaleX(.66)}
- 72%{opacity:.48;transform:scaleX(.86)}
- 100%{opacity:.4;transform:scaleX(1)}}
+ 8%{opacity:.1;transform:scaleX(.14)}
+ 18%{opacity:.16;transform:scaleX(.26)}
+ 33%{opacity:.22;transform:scaleX(.44)}
+ 52%{opacity:.26;transform:scaleX(.66)}
+ 72%{opacity:.24;transform:scaleX(.86)}
+ 100%{opacity:.2;transform:scaleX(1)}}
 @keyframes aqDoorwayIn{
  0%{transform:scale(1.08) translateX(1.6%);filter:brightness(.68) saturate(.88)}
  18%{transform:scale(1.065) translateX(1.3%);filter:brightness(.76) saturate(.92)}
@@ -217,13 +217,13 @@ ul{margin:.5rem 0;padding-left:1.3rem}
 /* 문이 다 열린 뒤, 문 안으로 들어가듯 화면이 확대되며 점원 화면으로 이어진다 */
 .aq-door{transform-origin:52% 43%}
 .aq-entrance.aq-entering .aq-door{transform:scale(2.35);opacity:0;transition:transform .92s cubic-bezier(.55,.06,.35,1),opacity .72s cubic-bezier(.4,0,.7,1) .2s}
-.aq-entrance.aq-entering .aq-door-light{animation:none;opacity:.4;transform:scaleX(1)}
+.aq-entrance.aq-entering .aq-door-light{animation:none;opacity:.2;transform:scaleX(1)}
 .aq-shop-enter{animation:aqShopIn .65s cubic-bezier(.22,.61,.36,1) both}
 @keyframes aqShopIn{from{opacity:0;transform:scale(1.035) translateY(6px)}to{opacity:1;transform:scale(1) translateY(0)}}
 @media(prefers-reduced-motion:reduce){.aq-entrance.aq-opening .aq-door-slab,.aq-entrance.aq-opening .aq-door-slab::after,.aq-entrance.aq-opening .aq-door-light,.aq-entrance.aq-opening .aq-doorway{animation:none}.aq-entrance.aq-entering .aq-door{transition:none}.aq-entrance-shade,.aq-entrance-ui{transition:none}.aq-shop-enter{animation:none}}
 .aq-scene{position:relative;margin:.85rem .8rem 0;border:2px solid #a37e4c;outline:1px solid rgba(239,211,146,.45);outline-offset:3px;overflow:hidden;aspect-ratio:4/5;max-height:38rem;background:#17110b;perspective:900px}
-.aq-panorama{position:absolute;inset:0 auto 0 0;width:245%;height:100%;background:var(--aq-interior) left center/cover no-repeat;transform:translateX(0) rotateY(2.5deg) scale(1.05);transform-origin:50% 50%;transition:transform 1.45s cubic-bezier(.45,.02,.2,1);will-change:transform}
-.aq-scene[data-view="item"] .aq-panorama{transform:translateX(-59.2%) rotateY(-2.5deg) scale(1.05)}
+.aq-panorama{position:absolute;inset:0 auto 0 0;width:190%;height:100%;background:var(--aq-interior) left center/cover no-repeat;transform:translateX(0) rotateY(2.5deg) scale(1.03);transform-origin:50% 50%;transition:transform 1.45s cubic-bezier(.45,.02,.2,1);will-change:transform}
+.aq-scene[data-view="item"] .aq-panorama{transform:translateX(-47.4%) rotateY(-2.5deg) scale(1.03)}
 .aq-speech{position:absolute;z-index:3;top:.5rem;left:55%;right:.5rem;margin:0;padding:.45rem .65rem;border:1px solid rgba(239,211,146,.65);border-radius:.8rem;background:rgba(19,13,9,.82);color:#f0e2c4;font-family:Georgia,"Times New Roman","Noto Serif KR",serif;font-size:.88rem;line-height:1.4;word-break:keep-all;overflow-wrap:break-word;box-shadow:0 .6rem 1.4rem rgba(0,0,0,.45);transition:opacity .35s ease}
 .aq-speech::before{content:"";position:absolute;left:-.42rem;bottom:.85rem;width:.8rem;height:.8rem;background:rgba(19,13,9,.82);border-left:1px solid rgba(239,211,146,.65);border-bottom:1px solid rgba(239,211,146,.65);transform:rotate(45deg)}
 .aq-speech small{display:block;font-family:system-ui,sans-serif;font-size:.68rem;font-weight:800;letter-spacing:.18em;color:#d8b878;margin-bottom:.2rem}
