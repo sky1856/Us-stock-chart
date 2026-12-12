@@ -161,10 +161,10 @@ ul{margin:.5rem 0;padding-left:1.3rem}
    벽·창문은 아래 네 조각으로 고정되고, 문틈 뒤에는 점원 없이 따뜻한 실내 빛만 보인다. */
 .aq-doorway{position:absolute;z-index:1;left:37.2%;top:15.9%;width:30%;height:54.4%;background:radial-gradient(120% 90% at 78% 42%,rgba(255,196,110,.5),rgba(122,74,32,.32) 42%,rgba(24,14,7,.96) 78%),linear-gradient(180deg,#2a1a0d,#120b06 72%,#0b0704);box-shadow:inset 0 0 2.4rem rgba(0,0,0,.85),inset -.6rem 0 1.4rem rgba(255,190,100,.14)}
 .aq-door-light{position:absolute;z-index:2;left:37.2%;top:15.9%;width:30%;height:54.4%;background:linear-gradient(90deg,rgba(255,214,140,0) 18%,rgba(255,214,140,.16) 62%,rgba(255,226,170,.42));filter:blur(6px);opacity:0;transform:scaleX(.12);transform-origin:100% 50%;will-change:transform,opacity}
-.aq-door-slab{position:absolute;z-index:3;left:37.2%;top:15.9%;width:30%;height:54.4%;background:var(--aq-door) 53.14% 34.87%/333.34% 183.83% no-repeat;transform-origin:0 50%;transform-style:preserve-3d;backface-visibility:hidden;box-shadow:inset -2px 0 0 rgba(20,11,5,.55),inset 2px 0 0 rgba(255,220,170,.08);will-change:transform}
+.aq-door-slab{position:absolute;z-index:5;left:37.2%;top:15.9%;width:30%;height:54.4%;background:var(--aq-door) 53.14% 34.87%/333.34% 183.83% no-repeat;transform-origin:0 50%;transform-style:preserve-3d;backface-visibility:hidden;box-shadow:inset -2px 0 0 rgba(20,11,5,.55),inset 2px 0 0 rgba(255,220,170,.08);will-change:transform}
 /* 문짝 두께: 손잡이 쪽 가장자리 면 */
-.aq-door-slab::before{content:"";position:absolute;top:0;right:0;width:10px;height:100%;background:linear-gradient(90deg,#3a2413,#1d1108);transform-origin:100% 50%;transform:rotateY(90deg)}
-.aq-door-slab::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.06),rgba(0,0,0,.5));opacity:0}
+.aq-door-slab::before{content:"";position:absolute;top:0;right:0;width:12px;height:100%;background:linear-gradient(90deg,#1d1108,#4a2e18);transform-origin:100% 50%;transform:rotateY(-90deg)}
+.aq-door-slab::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.04),rgba(255,196,110,.14) 78%,rgba(0,0,0,.22));opacity:0}
 .aq-facade{position:absolute;z-index:4;background:var(--aq-door) no-repeat}
 .aq-facade.top{left:0;top:0;width:100%;height:15.9%;background-size:100% 628.94%;background-position:0 0}
 .aq-facade.bottom{left:0;top:70.3%;width:100%;height:29.7%;background-size:100% 336.7%;background-position:0 100%}
@@ -172,29 +172,30 @@ ul{margin:.5rem 0;padding-left:1.3rem}
 .aq-facade.right{left:67.2%;top:15.9%;width:32.8%;height:54.4%;background-size:304.88% 183.83%;background-position:100% 34.87%}
 .aq-entrance-shade{position:absolute;z-index:5;left:0;right:0;bottom:0;height:38%;background:linear-gradient(rgba(10,7,4,0),rgba(10,7,4,.72) 78%);transition:opacity .5s ease}
 .aq-entrance-ui{position:relative;z-index:6;display:flex;flex-direction:column;align-items:center;transition:opacity .4s ease,transform .6s ease}
-/* 손잡이 반대쪽(왼쪽) 경첩을 축으로, 실제 문처럼 풀리고 가속했다가 감속하며 열린다 */
+/* 손잡이 반대쪽(왼쪽) 경첩을 축으로 사용자 쪽(바깥쪽)으로 연다.
+   최종 각도를 64°로 제한해 열리는 전 과정에서 문짝 면·손잡이·두께가 계속 보인다. */
 .aq-entrance.aq-opening .aq-door-slab{animation:aqDoorOpen 1.9s both}
 .aq-entrance.aq-opening .aq-door-slab::after{animation:aqDoorShade 1.9s both}
 .aq-entrance.aq-opening .aq-door-light{animation:aqDoorLight 1.9s both}
 @keyframes aqDoorOpen{
- 0%{transform:rotateY(0deg);animation-timing-function:cubic-bezier(.5,0,.8,.4)}
- 10%{transform:rotateY(2.5deg);animation-timing-function:cubic-bezier(.55,.06,.35,1)}
- 34%{transform:rotateY(24deg);animation-timing-function:cubic-bezier(.45,.02,.25,1)}
- 62%{transform:rotateY(57deg);animation-timing-function:cubic-bezier(.3,.1,.2,1)}
- 84%{transform:rotateY(78deg);animation-timing-function:cubic-bezier(.22,.61,.36,1)}
- 100%{transform:rotateY(86deg)}}
-@keyframes aqDoorShade{0%{opacity:0}35%{opacity:.35}70%{opacity:.75}100%{opacity:1}}
+ 0%{transform:rotateY(0deg);box-shadow:inset -2px 0 0 rgba(20,11,5,.55),inset 2px 0 0 rgba(255,220,170,.08);animation-timing-function:cubic-bezier(.5,0,.8,.4)}
+ 10%{transform:rotateY(-2.5deg);animation-timing-function:cubic-bezier(.55,.06,.35,1)}
+ 34%{transform:rotateY(-18deg);box-shadow:-10px 4px 18px rgba(0,0,0,.32),inset -2px 0 0 rgba(20,11,5,.55);animation-timing-function:cubic-bezier(.45,.02,.25,1)}
+ 62%{transform:rotateY(-40deg);box-shadow:-18px 6px 26px rgba(0,0,0,.42),inset -2px 0 0 rgba(20,11,5,.55);animation-timing-function:cubic-bezier(.3,.1,.2,1)}
+ 84%{transform:rotateY(-57deg);animation-timing-function:cubic-bezier(.22,.61,.36,1)}
+ 100%{transform:rotateY(-64deg);box-shadow:-22px 8px 30px rgba(0,0,0,.46),inset -2px 0 0 rgba(20,11,5,.55)}}
+@keyframes aqDoorShade{0%{opacity:0}35%{opacity:.45}70%{opacity:.8}100%{opacity:1}}
 @keyframes aqDoorLight{
  0%{opacity:0;transform:scaleX(.12)}
- 18%{opacity:.5;transform:scaleX(.3)}
- 55%{opacity:.85;transform:scaleX(.72)}
- 100%{opacity:.55;transform:scaleX(1)}}
+ 18%{opacity:.35;transform:scaleX(.3)}
+ 55%{opacity:.55;transform:scaleX(.72)}
+ 100%{opacity:.45;transform:scaleX(1)}}
 .aq-entrance.aq-opening .aq-entrance-shade{opacity:0}
 .aq-entrance.aq-opening .aq-entrance-ui{opacity:0;transform:translateY(10px);pointer-events:none}
 /* 문이 다 열린 뒤, 문 안으로 들어가듯 화면이 확대되며 점원 화면으로 이어진다 */
 .aq-door{transform-origin:52% 43%}
-.aq-entrance.aq-entering .aq-door{transform:scale(2.9);opacity:0;transition:transform .9s cubic-bezier(.55,.06,.35,1),opacity .9s cubic-bezier(.4,0,.7,1)}
-.aq-entrance.aq-entering .aq-door-light{animation:none;opacity:.9;transform:scaleX(1)}
+.aq-entrance.aq-entering .aq-door{transform:scale(2.35);opacity:0;transition:transform .92s cubic-bezier(.55,.06,.35,1),opacity .72s cubic-bezier(.4,0,.7,1) .2s}
+.aq-entrance.aq-entering .aq-door-light{animation:none;opacity:.6;transform:scaleX(1)}
 .aq-shop-enter{animation:aqShopIn .65s cubic-bezier(.22,.61,.36,1) both}
 @keyframes aqShopIn{from{opacity:0;transform:scale(1.035) translateY(6px)}to{opacity:1;transform:scale(1) translateY(0)}}
 @media(prefers-reduced-motion:reduce){.aq-entrance.aq-opening .aq-door-slab,.aq-entrance.aq-opening .aq-door-slab::after,.aq-entrance.aq-opening .aq-door-light{animation:none}.aq-entrance.aq-entering .aq-door{transition:none}.aq-entrance-shade,.aq-entrance-ui{transition:none}.aq-shop-enter{animation:none}}
