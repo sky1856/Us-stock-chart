@@ -1,0 +1,3775 @@
+[
+ {
+  "ticker":"A",
+  "name":"Agilent Technologies",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"AAPL",
+  "name":"Apple Inc.",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"ABBV",
+  "name":"AbbVie",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"ABNB",
+  "name":"Airbnb",
+  "sector":"Consumer Discretionary",
+  "source":"SP500+NDX",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"ABT",
+  "name":"Abbott Laboratories",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"ACGL",
+  "name":"Arch Capital Group",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"ACN",
+  "name":"Accenture",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"ADBE",
+  "name":"Adobe Inc.",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"ADI",
+  "name":"Analog Devices",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"ADM",
+  "name":"Archer Daniels Midland",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"ADP",
+  "name":"Automatic Data Processing",
+  "sector":"Industrials",
+  "source":"SP500+NDX",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"ADSK",
+  "name":"Autodesk",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"AEE",
+  "name":"Ameren",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"AEP",
+  "name":"American Electric Power",
+  "sector":"Utilities",
+  "source":"SP500+NDX",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"AFL",
+  "name":"Aflac",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"AIG",
+  "name":"American International Group",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"AIZ",
+  "name":"Assurant",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"AJG",
+  "name":"Arthur J. Gallagher & Co.",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"AKAM",
+  "name":"Akamai Technologies",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"ALAB",
+  "name":"Astera Labs",
+  "sector":"Information Technology",
+  "source":"NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"ALB",
+  "name":"Albemarle Corporation",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"ALGN",
+  "name":"Align Technology",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"ALL",
+  "name":"Allstate",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"ALLE",
+  "name":"Allegion",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"ALNY",
+  "name":"Alnylam Pharmaceuticals",
+  "sector":"Health Care",
+  "source":"NDX",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"AMAT",
+  "name":"Applied Materials",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"AMCR",
+  "name":"Amcor",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"AMD",
+  "name":"Advanced Micro Devices",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"AME",
+  "name":"Ametek",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"AMGN",
+  "name":"Amgen",
+  "sector":"Health Care",
+  "source":"SP500+NDX",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"AMP",
+  "name":"Ameriprise Financial",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"AMT",
+  "name":"American Tower",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"AMZN",
+  "name":"Amazon",
+  "sector":"Consumer Discretionary",
+  "source":"SP500+NDX",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"ANET",
+  "name":"Arista Networks",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"AON",
+  "name":"Aon plc",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"AOS",
+  "name":"A. O. Smith",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"APA",
+  "name":"APA Corporation",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"APD",
+  "name":"Air Products",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"APH",
+  "name":"Amphenol",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"APO",
+  "name":"Apollo Global Management",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"APP",
+  "name":"AppLovin",
+  "sector":"Communication Services",
+  "source":"SP500+NDX",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"APTV",
+  "name":"Aptiv",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"ARE",
+  "name":"Alexandria Real Estate Equities",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"ARES",
+  "name":"Ares Management",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"ARM",
+  "name":"Arm Holdings",
+  "sector":"Information Technology",
+  "source":"NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"ASML",
+  "name":"ASML Holding",
+  "sector":"Information Technology",
+  "source":"NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"ATO",
+  "name":"Atmos Energy",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"AVGO",
+  "name":"Broadcom",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"AVY",
+  "name":"Avery Dennison",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"AWK",
+  "name":"American Water Works",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"AXON",
+  "name":"Axon Enterprise",
+  "sector":"Industrials",
+  "source":"SP500+NDX",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"AXP",
+  "name":"American Express",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"AZO",
+  "name":"AutoZone",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"BA",
+  "name":"Boeing",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"BAC",
+  "name":"Bank of America",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"BALL",
+  "name":"Ball Corporation",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"BAX",
+  "name":"Baxter International",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"BBY",
+  "name":"Best Buy",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"BDX",
+  "name":"Becton Dickinson",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"BE",
+  "name":"Bloom Energy",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"BEN",
+  "name":"Franklin Resources",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"BF-B",
+  "name":"Brown–Forman",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"BG",
+  "name":"Bunge Global",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"BIIB",
+  "name":"Biogen",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"BKNG",
+  "name":"Booking Holdings",
+  "sector":"Consumer Discretionary",
+  "source":"SP500+NDX",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"BKR",
+  "name":"Baker Hughes",
+  "sector":"Energy",
+  "source":"SP500+NDX",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"BLK",
+  "name":"BlackRock",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"BMY",
+  "name":"Bristol Myers Squibb",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"BNY",
+  "name":"BNY Mellon",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"BR",
+  "name":"Broadridge Financial Solutions",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"BRK-B",
+  "name":"Berkshire Hathaway",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"BRO",
+  "name":"Brown & Brown",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"BSX",
+  "name":"Boston Scientific",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"BX",
+  "name":"Blackstone Inc.",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"BXP",
+  "name":"BXP, Inc.",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"C",
+  "name":"Citigroup",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"CAH",
+  "name":"Cardinal Health",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"CARR",
+  "name":"Carrier Global",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"CASY",
+  "name":"Casey's",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"CAT",
+  "name":"Caterpillar Inc.",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"CB",
+  "name":"Chubb Limited",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"CBOE",
+  "name":"Cboe Global Markets",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"CBRE",
+  "name":"CBRE Group",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"CCEP",
+  "name":"Coca-Cola Europacific Partners",
+  "sector":"Consumer Staples",
+  "source":"NDX",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"CCI",
+  "name":"Crown Castle",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"CCL",
+  "name":"Carnival Corporation",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"CDNS",
+  "name":"Cadence Design Systems",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"CDW",
+  "name":"CDW Corporation",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"CEG",
+  "name":"Constellation Energy",
+  "sector":"Utilities",
+  "source":"SP500+NDX",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"CF",
+  "name":"CF Industries",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"CFG",
+  "name":"Citizens Financial Group",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"CHD",
+  "name":"Church & Dwight",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"CHRW",
+  "name":"C.H. Robinson",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"CHTR",
+  "name":"Charter Communications",
+  "sector":"Communication Services",
+  "source":"SP500",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"CI",
+  "name":"Cigna",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"CIEN",
+  "name":"Ciena",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"CINF",
+  "name":"Cincinnati Financial",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"CL",
+  "name":"Colgate-Palmolive",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"CLX",
+  "name":"Clorox",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"CMCSA",
+  "name":"Comcast",
+  "sector":"Communication Services",
+  "source":"SP500+NDX",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"CME",
+  "name":"CME Group",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"CMG",
+  "name":"Chipotle Mexican Grill",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"CMI",
+  "name":"Cummins",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"CMS",
+  "name":"CMS Energy",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"CNC",
+  "name":"Centene Corporation",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"CNP",
+  "name":"CenterPoint Energy",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"COF",
+  "name":"Capital One",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"COHR",
+  "name":"Coherent Corp.",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"COIN",
+  "name":"Coinbase",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"COO",
+  "name":"Cooper Companies (The)",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"COP",
+  "name":"ConocoPhillips",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"COR",
+  "name":"Cencora",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"COST",
+  "name":"Costco",
+  "sector":"Consumer Staples",
+  "source":"SP500+NDX",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"CPAY",
+  "name":"Corpay",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"CPRT",
+  "name":"Copart",
+  "sector":"Industrials",
+  "source":"SP500+NDX",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"CPT",
+  "name":"Camden Property Trust",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"CRH",
+  "name":"CRH plc",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"CRL",
+  "name":"Charles River Laboratories",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"CRM",
+  "name":"Salesforce",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"CRWD",
+  "name":"CrowdStrike",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"CRWV",
+  "name":"CoreWeave",
+  "sector":"Information Technology",
+  "source":"NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"CSCO",
+  "name":"Cisco",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"CSGP",
+  "name":"CoStar Group",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"CSX",
+  "name":"CSX Corporation",
+  "sector":"Industrials",
+  "source":"SP500+NDX",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"CTAS",
+  "name":"Cintas",
+  "sector":"Industrials",
+  "source":"SP500+NDX",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"CTSH",
+  "name":"Cognizant",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"CVNA",
+  "name":"Carvana",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"CVS",
+  "name":"CVS Health",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"CVX",
+  "name":"Chevron Corporation",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"D",
+  "name":"Dominion Energy",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"DAL",
+  "name":"Delta Air Lines",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"DASH",
+  "name":"DoorDash",
+  "sector":"Consumer Discretionary",
+  "source":"SP500+NDX",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"DD",
+  "name":"DuPont",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"DDOG",
+  "name":"Datadog",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"DE",
+  "name":"Deere & Company",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"DECK",
+  "name":"Deckers Brands",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"DELL",
+  "name":"Dell Technologies",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"DG",
+  "name":"Dollar General",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"DGX",
+  "name":"Quest Diagnostics",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"DHI",
+  "name":"D. R. Horton",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"DHR",
+  "name":"Danaher Corporation",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"DIS",
+  "name":"Walt Disney Company (The)",
+  "sector":"Communication Services",
+  "source":"SP500",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"DLR",
+  "name":"Digital Realty",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"DLTR",
+  "name":"Dollar Tree",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"DOC",
+  "name":"Healthpeak Properties",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"DOV",
+  "name":"Dover Corporation",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"DOW",
+  "name":"Dow Inc.",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"DPZ",
+  "name":"Domino's",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"DRI",
+  "name":"Darden Restaurants",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"DTE",
+  "name":"DTE Energy",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"DUK",
+  "name":"Duke Energy",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"DVA",
+  "name":"DaVita",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"DVN",
+  "name":"Devon Energy",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"DXCM",
+  "name":"Dexcom",
+  "sector":"Health Care",
+  "source":"SP500+NDX",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"EBAY",
+  "name":"eBay Inc.",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"ECHO",
+  "name":"EchoStar",
+  "sector":"Communication Services",
+  "source":"SP500",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"ECL",
+  "name":"Ecolab",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"ED",
+  "name":"Consolidated Edison",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"EFX",
+  "name":"Equifax",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"EG",
+  "name":"Everest Group",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"EIX",
+  "name":"Edison International",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"EL",
+  "name":"Estée Lauder Companies (The)",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"ELV",
+  "name":"Elevance Health",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"EME",
+  "name":"Emcor",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"EMR",
+  "name":"Emerson Electric",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"EOG",
+  "name":"EOG Resources",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"EQIX",
+  "name":"Equinix",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"EQT",
+  "name":"EQT Corporation",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"ERIE",
+  "name":"Erie Indemnity",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"ES",
+  "name":"Eversource Energy",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"ESS",
+  "name":"Essex Property Trust",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"ETN",
+  "name":"Eaton Corporation",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"ETR",
+  "name":"Entergy",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"EVRG",
+  "name":"Evergy",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"EW",
+  "name":"Edwards Lifesciences",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"EXC",
+  "name":"Exelon",
+  "sector":"Utilities",
+  "source":"SP500+NDX",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"EXE",
+  "name":"Expand Energy",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"EXPD",
+  "name":"Expeditors International",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"EXPE",
+  "name":"Expedia Group",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"EXR",
+  "name":"Extra Space Storage",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"F",
+  "name":"Ford Motor Company",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"FANG",
+  "name":"Diamondback Energy",
+  "sector":"Energy",
+  "source":"SP500+NDX",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"FAST",
+  "name":"Fastenal",
+  "sector":"Industrials",
+  "source":"SP500+NDX",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"FCX",
+  "name":"Freeport-McMoRan",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"FDS",
+  "name":"FactSet",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"FDX",
+  "name":"FedEx",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"FDXF",
+  "name":"FedEx Freight",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"FE",
+  "name":"FirstEnergy",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"FER",
+  "name":"Ferrovial",
+  "sector":"Industrials",
+  "source":"NDX",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"FERG",
+  "name":"Ferguson Enterprises",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"FFIV",
+  "name":"F5, Inc.",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"FICO",
+  "name":"Fair Isaac",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"FIS",
+  "name":"Fidelity National Information Services",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"FISV",
+  "name":"Fiserv",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"FITB",
+  "name":"Fifth Third Bancorp",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"FIX",
+  "name":"Comfort Systems USA",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"FLEX",
+  "name":"Flex Ltd.",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"FOX",
+  "name":"Fox Corporation (Class B)",
+  "sector":"Communication Services",
+  "source":"SP500",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"FOXA",
+  "name":"Fox Corporation (Class A)",
+  "sector":"Communication Services",
+  "source":"SP500",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"FRT",
+  "name":"Federal Realty Investment Trust",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"FSLR",
+  "name":"First Solar",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"FTNT",
+  "name":"Fortinet",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"FTV",
+  "name":"Fortive",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"GD",
+  "name":"General Dynamics",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"GDDY",
+  "name":"GoDaddy",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"GE",
+  "name":"GE Aerospace",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"GEHC",
+  "name":"GE HealthCare",
+  "sector":"Health Care",
+  "source":"SP500+NDX",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"GEN",
+  "name":"Gen Digital",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"GEV",
+  "name":"GE Vernova",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"GILD",
+  "name":"Gilead Sciences",
+  "sector":"Health Care",
+  "source":"SP500+NDX",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"GIS",
+  "name":"General Mills",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"GL",
+  "name":"Globe Life",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"GLW",
+  "name":"Corning Inc.",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"GM",
+  "name":"General Motors",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"GNRC",
+  "name":"Generac",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"GOOG",
+  "name":"Alphabet Inc. (Class C)",
+  "sector":"Communication Services",
+  "source":"SP500+NDX",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"GOOGL",
+  "name":"Alphabet Inc. (Class A)",
+  "sector":"Communication Services",
+  "source":"SP500+NDX",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"GPC",
+  "name":"Genuine Parts Company",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"GPN",
+  "name":"Global Payments",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"GRMN",
+  "name":"Garmin",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"GS",
+  "name":"Goldman Sachs",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"GWW",
+  "name":"W. W. Grainger",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"HAL",
+  "name":"Halliburton",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"HAS",
+  "name":"Hasbro",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"HBAN",
+  "name":"Huntington Bancshares",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"HCA",
+  "name":"HCA Healthcare",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"HD",
+  "name":"Home Depot (The)",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"HIG",
+  "name":"Hartford (The)",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"HII",
+  "name":"Huntington Ingalls Industries",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"HLT",
+  "name":"Hilton Worldwide",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"HON",
+  "name":"Honeywell Technologies",
+  "sector":"Industrials",
+  "source":"SP500+NDX",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"HONA",
+  "name":"Honeywell Aerospace",
+  "sector":"Industrials",
+  "source":"SP500+NDX",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"HOOD",
+  "name":"Robinhood Markets",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"HPE",
+  "name":"Hewlett Packard Enterprise",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"HPQ",
+  "name":"HP Inc.",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"HRL",
+  "name":"Hormel Foods",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"HSIC",
+  "name":"Henry Schein",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"HST",
+  "name":"Host Hotels & Resorts",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"HSY",
+  "name":"Hershey Company (The)",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"HUBB",
+  "name":"Hubbell Incorporated",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"HUM",
+  "name":"Humana",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"HWM",
+  "name":"Howmet Aerospace",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"IBKR",
+  "name":"Interactive Brokers",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"IBM",
+  "name":"IBM",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"ICE",
+  "name":"Intercontinental Exchange",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"IDXX",
+  "name":"Idexx Laboratories",
+  "sector":"Health Care",
+  "source":"SP500+NDX",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"IEX",
+  "name":"IDEX Corporation",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"IFF",
+  "name":"International Flavors & Fragrances",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"ILMN",
+  "name":"Illumina, Inc.",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"INCY",
+  "name":"Incyte",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"INTC",
+  "name":"Intel",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"INTU",
+  "name":"Intuit",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"INVH",
+  "name":"Invitation Homes",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"IP",
+  "name":"International Paper",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"IQV",
+  "name":"IQVIA",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"IR",
+  "name":"Ingersoll Rand",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"IRM",
+  "name":"Iron Mountain",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"ISRG",
+  "name":"Intuitive Surgical",
+  "sector":"Health Care",
+  "source":"SP500+NDX",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"IT",
+  "name":"Gartner",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"ITW",
+  "name":"Illinois Tool Works",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"IVZ",
+  "name":"Invesco",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"J",
+  "name":"Jacobs Solutions",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"JBHT",
+  "name":"J.B. Hunt",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"JBL",
+  "name":"Jabil",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"JCI",
+  "name":"Johnson Controls",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"JKHY",
+  "name":"Jack Henry & Associates",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"JNJ",
+  "name":"Johnson & Johnson",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"JPM",
+  "name":"JPMorgan Chase",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"KDP",
+  "name":"Keurig Dr Pepper",
+  "sector":"Consumer Staples",
+  "source":"SP500+NDX",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"KEY",
+  "name":"KeyCorp",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"KEYS",
+  "name":"Keysight Technologies",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"KHC",
+  "name":"Kraft Heinz",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"KIM",
+  "name":"Kimco Realty",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"KKR",
+  "name":"KKR & Co.",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"KLAC",
+  "name":"KLA Corporation",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"KMB",
+  "name":"Kimberly-Clark",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"KMI",
+  "name":"Kinder Morgan",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"KO",
+  "name":"Coca-Cola Company (The)",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"KR",
+  "name":"Kroger",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"L",
+  "name":"Loews Corporation",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"LDOS",
+  "name":"Leidos",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"LEN",
+  "name":"Lennar",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"LH",
+  "name":"Labcorp",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"LHX",
+  "name":"L3Harris",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"LII",
+  "name":"Lennox International",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"LIN",
+  "name":"Linde plc",
+  "sector":"Materials",
+  "source":"SP500+NDX",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"LITE",
+  "name":"Lumentum",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"LLY",
+  "name":"Lilly (Eli)",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"LMT",
+  "name":"Lockheed Martin",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"LNT",
+  "name":"Alliant Energy",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"LOW",
+  "name":"Lowe's",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"LRCX",
+  "name":"Lam Research",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"LULU",
+  "name":"Lululemon Athletica",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"LUV",
+  "name":"Southwest Airlines",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"LVS",
+  "name":"Las Vegas Sands",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"LYB",
+  "name":"LyondellBasell",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"LYV",
+  "name":"Live Nation Entertainment",
+  "sector":"Communication Services",
+  "source":"SP500",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"MA",
+  "name":"Mastercard",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"MAA",
+  "name":"Mid-America Apartment Communities",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"MAR",
+  "name":"Marriott International",
+  "sector":"Consumer Discretionary",
+  "source":"SP500+NDX",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"MAS",
+  "name":"Masco",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"MCD",
+  "name":"McDonald's",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"MCHP",
+  "name":"Microchip Technology",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"MCK",
+  "name":"McKesson",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"MCO",
+  "name":"Moody's Corporation",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"MDLZ",
+  "name":"Mondelez International",
+  "sector":"Consumer Staples",
+  "source":"SP500+NDX",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"MDT",
+  "name":"Medtronic",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"MELI",
+  "name":"Mercado Libre",
+  "sector":"Consumer Discretionary",
+  "source":"NDX",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"MET",
+  "name":"MetLife",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"META",
+  "name":"Meta Platforms",
+  "sector":"Communication Services",
+  "source":"SP500+NDX",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"MGM",
+  "name":"MGM Resorts",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"MKC",
+  "name":"McCormick & Company",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"MLM",
+  "name":"Martin Marietta Materials",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"MMM",
+  "name":"3M",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"MNST",
+  "name":"Monster Beverage",
+  "sector":"Consumer Staples",
+  "source":"SP500+NDX",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"MO",
+  "name":"Altria",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"MOS",
+  "name":"Mosaic Company (The)",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"MPC",
+  "name":"Marathon Petroleum",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"MPWR",
+  "name":"Monolithic Power Systems",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"MRK",
+  "name":"Merck & Co.",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"MRNA",
+  "name":"Moderna",
+  "sector":"Health Care",
+  "source":"SP500+NDX",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"MRSH",
+  "name":"Marsh McLennan",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"MRVL",
+  "name":"Marvell Technology",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"MS",
+  "name":"Morgan Stanley",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"MSCI",
+  "name":"MSCI",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"MSFT",
+  "name":"Microsoft",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"MSI",
+  "name":"Motorola Solutions",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"MSTR",
+  "name":"MicroStrategy",
+  "sector":"Information Technology",
+  "source":"NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"MTB",
+  "name":"M&T Bank",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"MTD",
+  "name":"Mettler Toledo",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"MU",
+  "name":"Micron Technology",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"NBIS",
+  "name":"Nebius Group",
+  "sector":"Information Technology",
+  "source":"NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"NCLH",
+  "name":"Norwegian Cruise Line Holdings",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"NDAQ",
+  "name":"Nasdaq, Inc.",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"NDSN",
+  "name":"Nordson Corporation",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"NEE",
+  "name":"NextEra Energy",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"NEM",
+  "name":"Newmont",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"NFLX",
+  "name":"Netflix",
+  "sector":"Communication Services",
+  "source":"SP500+NDX",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"NI",
+  "name":"NiSource",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"NKE",
+  "name":"Nike, Inc.",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"NOC",
+  "name":"Northrop Grumman",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"NOW",
+  "name":"ServiceNow",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"NRG",
+  "name":"NRG Energy",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"NSC",
+  "name":"Norfolk Southern",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"NTAP",
+  "name":"NetApp",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"NTRS",
+  "name":"Northern Trust",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"NUE",
+  "name":"Nucor",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"NVDA",
+  "name":"Nvidia",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"NVR",
+  "name":"NVR, Inc.",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"NWS",
+  "name":"News Corp (Class B)",
+  "sector":"Communication Services",
+  "source":"SP500",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"NWSA",
+  "name":"News Corp (Class A)",
+  "sector":"Communication Services",
+  "source":"SP500",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"NXPI",
+  "name":"NXP Semiconductors",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"O",
+  "name":"Realty Income",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"ODFL",
+  "name":"Old Dominion",
+  "sector":"Industrials",
+  "source":"SP500+NDX",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"OKE",
+  "name":"Oneok",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"OKTA",
+  "name":"Okta, Inc.",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"OMC",
+  "name":"Omnicom Group",
+  "sector":"Communication Services",
+  "source":"SP500",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"ON",
+  "name":"ON Semiconductor",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"ORCL",
+  "name":"Oracle Corporation",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"ORLY",
+  "name":"O'Reilly Automotive",
+  "sector":"Consumer Discretionary",
+  "source":"SP500+NDX",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"OTIS",
+  "name":"Otis Worldwide",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"OXY",
+  "name":"Occidental Petroleum",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"P",
+  "name":"Everpure",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"PANW",
+  "name":"Palo Alto Networks",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"PAYX",
+  "name":"Paychex",
+  "sector":"Industrials",
+  "source":"SP500+NDX",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"PCAR",
+  "name":"Paccar",
+  "sector":"Industrials",
+  "source":"SP500+NDX",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"PCG",
+  "name":"PG&E Corporation",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"PDD",
+  "name":"PDD Holdings",
+  "sector":"Information Technology",
+  "source":"NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"PEG",
+  "name":"Public Service Enterprise Group",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"PEP",
+  "name":"PepsiCo",
+  "sector":"Consumer Staples",
+  "source":"SP500+NDX",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"PFE",
+  "name":"Pfizer",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"PFG",
+  "name":"Principal Financial Group",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"PG",
+  "name":"Procter & Gamble",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"PGR",
+  "name":"Progressive Corporation",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"PH",
+  "name":"Parker Hannifin",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"PHM",
+  "name":"PulteGroup",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"PKG",
+  "name":"Packaging Corporation of America",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"PLD",
+  "name":"Prologis",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"PLTR",
+  "name":"Palantir Technologies",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"PM",
+  "name":"Philip Morris International",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"PNC",
+  "name":"PNC Financial Services",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"PNR",
+  "name":"Pentair",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"PNW",
+  "name":"Pinnacle West Capital",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"PODD",
+  "name":"Insulet Corporation",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"PPG",
+  "name":"PPG Industries",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"PPL",
+  "name":"PPL Corporation",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"PRU",
+  "name":"Prudential Financial",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"PSA",
+  "name":"Public Storage",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"PSX",
+  "name":"Phillips 66",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"PTC",
+  "name":"PTC Inc.",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"PWR",
+  "name":"Quanta Services",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"PYPL",
+  "name":"PayPal",
+  "sector":"Financials",
+  "source":"SP500+NDX",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"Q",
+  "name":"Qnity Electronics",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"QCOM",
+  "name":"Qualcomm",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"RCL",
+  "name":"Royal Caribbean Group",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"RDDT",
+  "name":"Reddit",
+  "sector":"Communication Services",
+  "source":"SP500",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"REG",
+  "name":"Regency Centers",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"REGN",
+  "name":"Regeneron Pharmaceuticals",
+  "sector":"Health Care",
+  "source":"SP500+NDX",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"RF",
+  "name":"Regions Financial Corporation",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"RJF",
+  "name":"Raymond James Financial",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"RKLB",
+  "name":"Rocket Lab",
+  "sector":"Industrials",
+  "source":"NDX",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"RKT",
+  "name":"Rocket Companies",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"RL",
+  "name":"Ralph Lauren Corporation",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"RMD",
+  "name":"ResMed",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"ROK",
+  "name":"Rockwell Automation",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"ROL",
+  "name":"Rollins, Inc.",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"ROP",
+  "name":"Roper Technologies",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"ROST",
+  "name":"Ross Stores",
+  "sector":"Consumer Discretionary",
+  "source":"SP500+NDX",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"RSG",
+  "name":"Republic Services",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"RTX",
+  "name":"RTX Corporation",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"RVTY",
+  "name":"Revvity",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"SBAC",
+  "name":"SBA Communications",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"SBUX",
+  "name":"Starbucks",
+  "sector":"Consumer Discretionary",
+  "source":"SP500+NDX",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"SCHW",
+  "name":"Charles Schwab Corporation",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"SHOP",
+  "name":"Shopify",
+  "sector":"Information Technology",
+  "source":"NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"SHW",
+  "name":"Sherwin-Williams",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"SJM",
+  "name":"J.M. Smucker Company (The)",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"SKYD",
+  "name":"Skydance",
+  "sector":"Communication Services",
+  "source":"SP500",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"SLB",
+  "name":"Schlumberger",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"SMCI",
+  "name":"Supermicro",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"SN",
+  "name":"SharkNinja",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"SNA",
+  "name":"Snap-on",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"SNDK",
+  "name":"Sandisk",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"SNPS",
+  "name":"Synopsys",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"SO",
+  "name":"Southern Company",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"SOLV",
+  "name":"Solventum",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"SPCX",
+  "name":"SpaceX",
+  "sector":"Communication Services",
+  "source":"NDX",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"SPG",
+  "name":"Simon Property Group",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"SPGI",
+  "name":"S&P Global",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"SRE",
+  "name":"Sempra",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"STE",
+  "name":"Steris",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"STLD",
+  "name":"Steel Dynamics",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"STT",
+  "name":"State Street Corporation",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"STX",
+  "name":"Seagate Technology",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"STZ",
+  "name":"Constellation Brands",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"SW",
+  "name":"Smurfit Westrock",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"SWK",
+  "name":"Stanley Black & Decker",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"SWKS",
+  "name":"Skyworks Solutions",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"SYF",
+  "name":"Synchrony Financial",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"SYK",
+  "name":"Stryker Corporation",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"SYY",
+  "name":"Sysco",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"T",
+  "name":"AT&T",
+  "sector":"Communication Services",
+  "source":"SP500",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"TDG",
+  "name":"TransDigm Group",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"TDY",
+  "name":"Teledyne Technologies",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"TEL",
+  "name":"TE Connectivity",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"TER",
+  "name":"Teradyne",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"TFC",
+  "name":"Truist Financial",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"TGT",
+  "name":"Target Corporation",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"TJX",
+  "name":"TJX Companies",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"TKO",
+  "name":"TKO Group Holdings",
+  "sector":"Communication Services",
+  "source":"SP500",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"TMO",
+  "name":"Thermo Fisher Scientific",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"TMUS",
+  "name":"T-Mobile US",
+  "sector":"Communication Services",
+  "source":"SP500+NDX",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"TPL",
+  "name":"Texas Pacific Land Corporation",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"TPR",
+  "name":"Tapestry, Inc.",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"TRGP",
+  "name":"Targa Resources",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"TRI",
+  "name":"Thomson Reuters",
+  "sector":"Information Technology",
+  "source":"NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"TRMB",
+  "name":"Trimble Inc.",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"TROW",
+  "name":"T. Rowe Price",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"TRV",
+  "name":"Travelers Companies (The)",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"TSCO",
+  "name":"Tractor Supply",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"TSLA",
+  "name":"Tesla, Inc.",
+  "sector":"Consumer Discretionary",
+  "source":"SP500+NDX",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"TSN",
+  "name":"Tyson Foods",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"TT",
+  "name":"Trane Technologies",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"TTWO",
+  "name":"Take-Two Interactive",
+  "sector":"Communication Services",
+  "source":"SP500+NDX",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"TWLO",
+  "name":"Twilio",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"TXN",
+  "name":"Texas Instruments",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"TXT",
+  "name":"Textron",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"TYL",
+  "name":"Tyler Technologies",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"UAL",
+  "name":"United Airlines Holdings",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"UBER",
+  "name":"Uber",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"UDR",
+  "name":"UDR, Inc.",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"UHS",
+  "name":"Universal Health Services",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"ULTA",
+  "name":"Ulta Beauty",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"UNH",
+  "name":"UnitedHealth Group",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"UNP",
+  "name":"Union Pacific Corporation",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"UPS",
+  "name":"United Parcel Service",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"URI",
+  "name":"United Rentals",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"USB",
+  "name":"U.S. Bancorp",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"V",
+  "name":"Visa Inc.",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"VEEV",
+  "name":"Veeva Systems",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"VICI",
+  "name":"Vici Properties",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"VLO",
+  "name":"Valero Energy",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"VLTO",
+  "name":"Veralto",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"VMC",
+  "name":"Vulcan Materials Company",
+  "sector":"Materials",
+  "source":"SP500",
+  "sector_etf":"XLB"
+ },
+ {
+  "ticker":"VMRK",
+  "name":"Vivmark Residential",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"VRSK",
+  "name":"Verisk Analytics",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"VRSN",
+  "name":"Verisign",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"VRT",
+  "name":"Vertiv",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"VRTX",
+  "name":"Vertex Pharmaceuticals",
+  "sector":"Health Care",
+  "source":"SP500+NDX",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"VST",
+  "name":"Vistra Corp.",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"VTR",
+  "name":"Ventas",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"VTRS",
+  "name":"Viatris",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"VYLR",
+  "name":"Vylor",
+  "sector":"Consumer Staples",
+  "source":"SP500",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"VZ",
+  "name":"Verizon",
+  "sector":"Communication Services",
+  "source":"SP500",
+  "sector_etf":"XLC"
+ },
+ {
+  "ticker":"WAB",
+  "name":"Wabtec",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"WAT",
+  "name":"Waters Corporation",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"WDAY",
+  "name":"Workday, Inc.",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"WDC",
+  "name":"Western Digital",
+  "sector":"Information Technology",
+  "source":"SP500+NDX",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"WEC",
+  "name":"WEC Energy Group",
+  "sector":"Utilities",
+  "source":"SP500",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"WELL",
+  "name":"Welltower",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"WFC",
+  "name":"Wells Fargo",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"WM",
+  "name":"Waste Management",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"WMB",
+  "name":"Williams Companies",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"WMT",
+  "name":"Walmart",
+  "sector":"Consumer Staples",
+  "source":"SP500+NDX",
+  "sector_etf":"XLP"
+ },
+ {
+  "ticker":"WRB",
+  "name":"W. R. Berkley Corporation",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"WSM",
+  "name":"Williams-Sonoma, Inc.",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"WST",
+  "name":"West Pharmaceutical Services",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"WTW",
+  "name":"Willis Towers Watson",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"WY",
+  "name":"Weyerhaeuser",
+  "sector":"Real Estate",
+  "source":"SP500",
+  "sector_etf":"XLRE"
+ },
+ {
+  "ticker":"WYNN",
+  "name":"Wynn Resorts",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"XEL",
+  "name":"Xcel Energy",
+  "sector":"Utilities",
+  "source":"SP500+NDX",
+  "sector_etf":"XLU"
+ },
+ {
+  "ticker":"XOM",
+  "name":"ExxonMobil",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
+ },
+ {
+  "ticker":"XYL",
+  "name":"Xylem Inc.",
+  "sector":"Industrials",
+  "source":"SP500",
+  "sector_etf":"XLI"
+ },
+ {
+  "ticker":"XYZ",
+  "name":"Block, Inc.",
+  "sector":"Financials",
+  "source":"SP500",
+  "sector_etf":"XLF"
+ },
+ {
+  "ticker":"YUM",
+  "name":"Yum! Brands",
+  "sector":"Consumer Discretionary",
+  "source":"SP500",
+  "sector_etf":"XLY"
+ },
+ {
+  "ticker":"ZBH",
+  "name":"Zimmer Biomet",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"ZBRA",
+  "name":"Zebra Technologies",
+  "sector":"Information Technology",
+  "source":"SP500",
+  "sector_etf":"XLK"
+ },
+ {
+  "ticker":"ZTS",
+  "name":"Zoetis",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"XLK",
+  "name":"XLK 섹터ETF",
+  "sector":"ETF",
+  "source":"ETF",
+  "sector_etf":null
+ },
+ {
+  "ticker":"XLF",
+  "name":"XLF 섹터ETF",
+  "sector":"ETF",
+  "source":"ETF",
+  "sector_etf":null
+ },
+ {
+  "ticker":"XLE",
+  "name":"XLE 섹터ETF",
+  "sector":"ETF",
+  "source":"ETF",
+  "sector_etf":null
+ },
+ {
+  "ticker":"XLV",
+  "name":"XLV 섹터ETF",
+  "sector":"ETF",
+  "source":"ETF",
+  "sector_etf":null
+ },
+ {
+  "ticker":"XLI",
+  "name":"XLI 섹터ETF",
+  "sector":"ETF",
+  "source":"ETF",
+  "sector_etf":null
+ },
+ {
+  "ticker":"XLY",
+  "name":"XLY 섹터ETF",
+  "sector":"ETF",
+  "source":"ETF",
+  "sector_etf":null
+ },
+ {
+  "ticker":"XLP",
+  "name":"XLP 섹터ETF",
+  "sector":"ETF",
+  "source":"ETF",
+  "sector_etf":null
+ },
+ {
+  "ticker":"XLU",
+  "name":"XLU 섹터ETF",
+  "sector":"ETF",
+  "source":"ETF",
+  "sector_etf":null
+ },
+ {
+  "ticker":"XLB",
+  "name":"XLB 섹터ETF",
+  "sector":"ETF",
+  "source":"ETF",
+  "sector_etf":null
+ },
+ {
+  "ticker":"XLRE",
+  "name":"XLRE 섹터ETF",
+  "sector":"ETF",
+  "source":"ETF",
+  "sector_etf":null
+ },
+ {
+  "ticker":"XLC",
+  "name":"XLC 섹터ETF",
+  "sector":"ETF",
+  "source":"ETF",
+  "sector_etf":null
+ },
+ {
+  "ticker":"QQQ",
+  "name":"QQQ 벤치마크",
+  "sector":"Benchmark",
+  "source":"BENCH",
+  "sector_etf":null
+ },
+ {
+  "ticker":"SPY",
+  "name":"SPY 벤치마크",
+  "sector":"Benchmark",
+  "source":"BENCH",
+  "sector_etf":null
+ },
+ {
+  "ticker":"BTC-USD",
+  "name":"Bitcoin",
+  "sector":"Crypto",
+  "source":"CRYPTO",
+  "sector_etf":null
+ },
+ {
+  "ticker":"^VIX",
+  "name":"VIX",
+  "sector":"Macro",
+  "source":"MACRO",
+  "sector_etf":null
+ },
+ {
+  "ticker":"^TNX",
+  "name":"US10Y",
+  "sector":"Macro",
+  "source":"MACRO",
+  "sector_etf":null
+ },
+ {
+  "ticker":"^IRX",
+  "name":"US3M",
+  "sector":"Macro",
+  "source":"MACRO",
+  "sector_etf":null
+ },
+ {
+  "ticker":"^FVX",
+  "name":"US5Y",
+  "sector":"Macro",
+  "source":"MACRO",
+  "sector_etf":null
+ },
+ {
+  "ticker":"DX-Y.NYB",
+  "name":"DXY",
+  "sector":"Macro",
+  "source":"MACRO",
+  "sector_etf":null
+ },
+ {
+  "ticker":"KRW=X",
+  "name":"USDKRW",
+  "sector":"Macro",
+  "source":"MACRO",
+  "sector_etf":null
+ },
+ {
+  "ticker":"CL=F",
+  "name":"WTI",
+  "sector":"Macro",
+  "source":"MACRO",
+  "sector_etf":null
+ }
+]
