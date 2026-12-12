@@ -200,6 +200,25 @@ def download_prices(tickers: list[str], force: bool = False) -> pd.DataFrame:
     return prices
 
 
+def freshness(prices: pd.DataFrame, key=("^VIX", "SPY", "QQQ", "XLK")) -> dict:
+    """핵심 심볼의 마지막 날짜가 전체 최신일과 3거래일 이상 벌어지면 경고.
+
+    (실제 사고: 캐시된 ^VIX 청크가 오래된 스냅샷을 물고 있어 시장 피처가
+     9월 상태로 ffill 된 채 '상승장'으로 잘못 판정된 적이 있다.)
+    """
+    mx = prices["date"].max()
+    last = prices.groupby("ticker")["date"].max()
+    out = {t: str(last[t].date()) for t in key if t in last.index}
+    stale = [t for t in key if t in last.index and (mx - last[t]).days > 4]
+    out["_max_date"] = str(mx.date())
+    out["_stale"] = stale
+    if stale:
+        log(f"!! 데이터 신선도 경고: {stale} 의 마지막 날짜가 최신일 {mx.date()} 보다 오래됨")
+    else:
+        log(f"데이터 신선도 OK: 핵심 심볼 마지막 날짜 {out}")
+    return out
+
+
 def coverage(prices: pd.DataFrame, tickers: list[str]) -> dict:
     last = prices.groupby("ticker")["date"].max()
     n = prices.groupby("ticker").size()
@@ -277,6 +296,10 @@ def main() -> None:
     log(f"수집률 {cov['rate']}% ({cov['collected']}/{cov['requested']}) "
         f"실패 {len(cov['missing'])}개")
     (C.DATA_DIR / "coverage.json").write_text(json.dumps(cov, ensure_ascii=False, indent=1))
+    fresh = freshness(px)
+    (C.DATA_DIR / "freshness.json").write_text(json.dumps(fresh, ensure_ascii=False, indent=1))
+    if fresh["_stale"]:
+        log("!! 수집을 --force 로 다시 실행하세요(캐시가 오래된 응답을 물고 있음)")
 
     if "--earnings" in sys.argv:
         eq = [t for t in tickers if t in set(uni.loc[uni.source.str.contains("SP500|NDX"), "ticker"])]

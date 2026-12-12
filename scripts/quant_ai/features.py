@@ -147,6 +147,18 @@ def build(cutoff: pd.Timestamp | None = None, last_only: bool = False) -> dict:
         mk["spread_10y_3m"] = close[:, col["^TNX"]] - close[:, col["^IRX"]]
         mk["spread_chg20"] = mk["spread_10y_3m"].diff(20)
 
+    # ---------------- 거래 불가 심볼 제외 (지수·선물·환율)
+    # ^VIX·^TNX·^IRX·^FVX·DX-Y.NYB·KRW=X·CL=F 는 매수 대상이 아니고,
+    # CL=F 는 2020-04 유가 음수로 수익률 계산이 깨진다 → 시장 피처에만 쓰고 종목 패널에서 뺀다.
+    n_all = len(tickers)
+    keep = [j for j, t in enumerate(tickers) if t not in C.MACRO]
+    tickers = [tickers[j] for j in keep]
+    close, open_, high, low, vol = (m[:, keep] for m in (close, open_, high, low, vol))
+    a = a[:, keep]
+    T, N = close.shape
+    col = {t: j for j, t in enumerate(tickers)}
+    _log(f"거래 가능 심볼 {N}개 (지수·선물·환율 {n_all - N}개 제외)")
+
     # ---------------- 패스0: 횡단면 기준 피처 + 브레드스
     eq_tks = [t for t in uni.loc[uni["source"].astype(str).str.contains("SP500|NDX"), "ticker"]
               if t in col]

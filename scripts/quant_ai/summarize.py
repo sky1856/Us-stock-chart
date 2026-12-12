@@ -27,10 +27,8 @@ LEGACY = {
 }
 
 FILES = {
-    "AI앙상블(전체피처)": "nav_wf_2017_2026.csv",
-    "AI앙상블(시장피처 제외)": "nav_wf_nomkt_2017_2026.csv",
-    "봉인표본외(전체피처)": "nav_sealed_2022_2026.csv",
-    "봉인표본외(시장피처 제외)": "nav_sealed_nomkt_2022_2026.csv",
+    "AI앙상블(연도별 재학습)": "nav_wf_2017_2026.csv",
+    "봉인표본외(2021말 학습)": "nav_sealed_2022_2026.csv",
 }
 
 
@@ -82,8 +80,7 @@ def main() -> None:
         if not p.exists():
             continue
         cur = pd.read_csv(p, index_col=0, parse_dates=True)
-        short = {"AI앙상블(전체피처)": "WF·전체", "AI앙상블(시장피처 제외)": "WF·제외",
-                 "봉인표본외(전체피처)": "봉인·전체", "봉인표본외(시장피처 제외)": "봉인·제외"}[name]
+        short = {"AI앙상블(연도별 재학습)": "WF", "봉인표본외(2021말 학습)": "봉인"}[name]
         for col in cur.columns:
             if col in ("QQQ", "SPY", "UNIVERSE_EW"):
                 if col == "QQQ":
@@ -109,8 +106,8 @@ def main() -> None:
         md.append("")
 
     md.append("## 연도별 수익률(%)\n")
-    order = ["AI_TOP10|WF·전체", "AI_TOP10_REGIME|WF·전체", "MOM60_TOP10|WF·전체",
-             "AI_TOP10|봉인·전체", "AI_TOP10_REGIME|봉인·전체", "QQQ", "UNIVERSE_EW"]
+    order = ["AI_TOP10|WF", "AI_TOP10_REGIME|WF", "MOM60_TOP10|WF",
+             "AI_TOP10|봉인", "AI_TOP10_REGIME|봉인", "QQQ", "UNIVERSE_EW"]
     cols = [c for c in order if c in years]
     md.append("| 연도 | " + " | ".join(c.replace("|", " ") for c in cols) + " | 기존 추세형 |")
     md.append("|---" * (len(cols) + 2) + "|")
