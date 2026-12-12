@@ -46,13 +46,15 @@ p{margin:.45rem 0}
 .aq-head h1{font-size:clamp(1.5rem,6vw,2rem)}
 .aq-kicker{color:var(--gold);font-size:.73rem;font-weight:800;letter-spacing:.2em}
 .aq-sub{color:var(--quiet);margin:.3rem 0 0;font-size:.9rem}
-/* ---------- 매병 회전 영상 쇼케이스 ---------- */
-.aq-showcase{margin:0;border:1px solid #a37e4c;border-radius:.9rem;overflow:hidden;background:#1b130c;box-shadow:0 .85rem 2rem rgba(16,11,7,.5)}
-.aq-case{margin:.85rem .8rem 0;border:2px solid #a37e4c;outline:1px solid rgba(239,211,146,.45);outline-offset:3px;background:linear-gradient(rgba(27,19,12,.55),rgba(27,19,12,.55)),url("assets/antique-store-interior.webp") center/cover}
-.aq-showcase video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#1b130c}
-.aq-showcase-cap{margin:0;padding:.55rem .8rem;font-size:.85rem;color:var(--quiet);background:#241a11;border-top:1px solid #6b4e2c}
-.aq-case .aq-showcase-cap{color:#e8d5a8}
-/* ---------- 가게 진열: 사진 배경 + 매병 동영상 ---------- */
+/* ---------- 중앙 진열장: 뽑은 아이템 표시 ---------- */
+.aq-case{margin:.85rem .8rem 0;border:2px solid #a37e4c;outline:1px solid rgba(239,211,146,.45);outline-offset:3px;background:linear-gradient(rgba(27,19,12,.62),rgba(27,19,12,.62)),url("assets/antique-store-interior.webp") center/cover}
+.aq-item-stage{aspect-ratio:16/9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.45rem;text-align:center;padding:1rem}
+.aq-item-icon{font-size:clamp(3.6rem,14vw,5.6rem);line-height:1;color:#efd392;text-shadow:0 .35rem 1.2rem rgba(0,0,0,.65)}
+.aq-item-empty{font-size:clamp(2.4rem,9vw,3.4rem);line-height:1;color:rgba(239,211,146,.55)}
+.aq-item-title{margin:0;font-family:Georgia,"Times New Roman","Noto Serif KR",serif;font-size:clamp(1.35rem,5.5vw,1.9rem);font-weight:600;color:#f0e2c4}
+.aq-item-meta{margin:0;display:flex;align-items:center;gap:.55rem;color:#e8d5a8;font-weight:750}
+.aq-item-hint{margin:0;color:var(--quiet);font-size:.92rem}
+/* ---------- 가게 진열: 사진 배경 + 중앙 진열장 ---------- */
 .aq-stage{margin-bottom:.85rem;border:1px solid #a37e4c;border-radius:.9rem;overflow:hidden;background:linear-gradient(rgba(27,19,12,.68),rgba(27,19,12,.74)),url("assets/antique-store-interior.webp") center/cover;box-shadow:0 .85rem 2rem rgba(16,11,7,.5)}
 .aq-shop-head{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.75rem .8rem 0}
 .aq-plaque{display:flex;align-items:center;gap:.55rem;white-space:nowrap;min-width:0;
@@ -63,9 +65,8 @@ p{margin:.45rem 0}
 .aq-plaque h2{margin:0;font-size:1.22rem;line-height:1.15;color:#f0e2c4;font-weight:600}
 .aq-balance{padding:.4rem .55rem;border:1px solid rgba(201,164,94,.4);
   border-radius:.55rem;background:rgba(19,13,9,.55);color:#eed9a8;font-size:.78rem;font-weight:750;max-width:45%;text-align:right}
-/* ---------- 중간 띠: 오늘의 발견 요약 (동영상과 정보 테이블 사이) ---------- */
+/* ---------- 중간 띠: 오늘의 발견 요약 (진열장과 정보 테이블 사이) ---------- */
 .aq-strip{display:flex;align-items:center;gap:.7rem;margin:.8rem .8rem .8rem;padding:.55rem .8rem;border-top:1px solid rgba(239,211,146,.45);border-bottom:1px solid rgba(239,211,146,.45);background:rgba(19,13,9,.45)}
-.aq-strip-vase{width:1.6rem;height:1.6rem;flex:none}
 .aq-strip-mid{margin:0;min-width:0;flex:1;display:flex;flex-direction:column;line-height:1.3}
 .aq-strip-kicker{font-size:.68rem;font-weight:800;letter-spacing:.18em;color:#d8b878}
 .aq-strip-mid strong{font-family:Georgia,"Times New Roman","Noto Serif KR",serif;font-size:.98rem;font-weight:600;color:#f0e2c4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -132,7 +133,6 @@ ul{margin:.5rem 0;padding-left:1.3rem}
   .aq-sub{font-size:.85rem}
   .aq-stage{display:block}
   .aq-case{margin:.7rem .6rem 0}
-  .aq-case video{aspect-ratio:16/9}
   .aq-shop-head{padding:.6rem .6rem 0}
   .aq-plaque{padding:.3rem .5rem;gap:.4rem;white-space:nowrap}
   .aq-plaque svg{width:1rem;height:1rem}
@@ -169,12 +169,16 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 <div class="aq-plaque"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.2 2.5h3.6l.3 1.4c1 .4 1.7 1.2 1.7 2.4 0 1-.6 1.7-1 2.6-.4 1 .9 1.8 1.1 3.4.3 2.1-.7 5.6-2 7.2-.7 1-1.4 1.5-1.9 1.5s-1.2-.5-1.9-1.5c-1.3-1.6-2.3-5.1-2-7.2.2-1.6 1.5-2.4 1.1-3.4-.4-.9-1-1.6-1-2.6 0-1.2.7-2 1.7-2.4l.3-1.4Z" fill="rgba(120,170,150,.35)" stroke="#e9cc8b" stroke-width="1.1" stroke-linejoin="round"/></svg><div><span class="aq-pk">CHOKO QUANT</span><h2>골동품 가게</h2></div></div>
 <span class="aq-balance" id="aqBalance">G 지갑 확인 중</span>
 </div>
-<section class="aq-showcase aq-case" aria-label="중앙 유리 진열장 · 청자 매병 360도 회전 영상">
-<video src="assets/antique-vase-turntable.mp4" autoplay muted loop playsinline preload="metadata" aria-label="유리 진열장 안 청자 매병이 360도로 회전하는 영상"></video>
-<p class="aq-showcase-cap">유리 진열장 · 청자 매병 360° 회전</p>
+<section class="aq-case" aria-label="중앙 진열장 · 오늘의 발견">
+<div class="aq-item-stage" id="aqItemStage">
+<span class="aq-item-empty" id="aqItemEmpty" aria-hidden="true">✦</span>
+<span class="aq-item-icon" id="aqItemIcon" aria-hidden="true" hidden></span>
+<p class="aq-item-title" id="aqItemTitle" hidden></p>
+<p class="aq-item-meta" id="aqItemMeta" hidden><span class="aq-item-grade" id="aqItemGrade"></span><span id="aqItemPrice"></span></p>
+<p class="aq-item-hint" id="aqItemHint">탐색하면 발견한 아이템이 여기 나타납니다</p>
+</div>
 </section>
 <div class="aq-strip" aria-label="오늘의 발견 요약">
-<svg class="aq-strip-vase" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.2 2.5h3.6l.3 1.4c1 .4 1.7 1.2 1.7 2.4 0 1-.6 1.7-1 2.6-.4 1 .9 1.8 1.1 3.4.3 2.1-.7 5.6-2 7.2-.7 1-1.4 1.5-1.9 1.5s-1.2-.5-1.9-1.5c-1.3-1.6-2.3-5.1-2-7.2.2-1.6 1.5-2.4 1.1-3.4-.4-.9-1-1.6-1-2.6 0-1.2.7-2 1.7-2.4l.3-1.4Z" fill="rgba(120,170,150,.35)" stroke="#e9cc8b" stroke-width="1.1" stroke-linejoin="round"/></svg>
 <p class="aq-strip-mid"><span class="aq-strip-kicker">오늘의 발견</span><strong id="aqStripTitle">오늘의 제안을 확인해 주세요</strong></p>
 <p class="aq-strip-dots" id="aqStripDots" aria-label="오늘 탐색 횟수"><span class="aq-dot" aria-hidden="true"></span><span class="aq-dot" aria-hidden="true"></span><span class="aq-dot" aria-hidden="true"></span></p>
 </div>
@@ -255,14 +259,28 @@ window.addEventListener('DOMContentLoaded', () => {
     dotsEl.querySelectorAll('.aq-dot').forEach((d, i) => d.classList.toggle('on', i < used));
     dotsEl.setAttribute('aria-label', m ? ('오늘 탐색 ' + used + ' / 3회') : '오늘 탐색 횟수');
   }
+  function syncItemShowcase() {
+    const offerEl = $('storeOffer'), iconEl = $('storeIcon'), t = $('storeTitle'), g = $('storeGrade'), p = $('storePrice');
+    const empty = $('aqItemEmpty'), icon = $('aqItemIcon'), title = $('aqItemTitle'), meta = $('aqItemMeta'), hint = $('aqItemHint');
+    if (!empty || !icon || !title || !meta || !hint) return;
+    const shown = !!(offerEl && !offerEl.hidden && t && (t.textContent || '').trim());
+    empty.hidden = shown; hint.hidden = shown;
+    icon.hidden = !shown; title.hidden = !shown; meta.hidden = !shown;
+    if (!shown) return;
+    icon.textContent = iconEl ? (iconEl.textContent || '').trim() : '';
+    title.textContent = (t.textContent || '').trim();
+    const ig = $('aqItemGrade'), ip = $('aqItemPrice');
+    if (ig && g) { ig.className = g.className; ig.textContent = g.textContent || ''; }
+    if (ip && p) ip.textContent = (p.textContent || '').trim();
+  }
   if (infoToggle && stage) infoToggle.addEventListener('click', () => {
     const closed = stage.classList.toggle('aq-info-closed');
     infoToggle.setAttribute('aria-expanded', String(!closed));
     infoToggle.textContent = closed ? '펼치기' : '접기';
   });
   if (window.MutationObserver) {
-    const obs = new MutationObserver(() => { syncOffer(); syncBalance(); syncStrip(); });
-    ['storeTitle', 'storeGrade', 'storePrice', 'storeRoll', 'storeBalance'].forEach((id) => {
+    const obs = new MutationObserver(() => { syncOffer(); syncBalance(); syncStrip(); syncItemShowcase(); });
+    ['storeTitle', 'storeGrade', 'storePrice', 'storeRoll', 'storeBalance', 'storeIcon'].forEach((id) => {
       const el = $(id);
       if (el) obs.observe(el, { childList: true, characterData: true, subtree: true });
     });
@@ -271,7 +289,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const ownedEl = $('storeOwned');
     if (ownedEl) new MutationObserver(syncOwned).observe(ownedEl, { childList: true, subtree: true });
   }
-  syncOffer(); syncOwned(); syncBalance(); syncStrip();
+  syncOffer(); syncOwned(); syncBalance(); syncStrip(); syncItemShowcase();
 });
 </script>
 </body>
