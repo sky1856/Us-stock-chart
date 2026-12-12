@@ -8,10 +8,16 @@
   모델별로 **별도 프로세스**에서 학습한다. LightGBM·XGBoost가 잡은 대용량 메모리를
   같은 프로세스에서 회수하지 못해(2GB data-segment 한계) CatBoost 가 abort 되기 때문.
 
+PHASE 2 추가
+  --horizon H     : 라벨 보유기간(5/10/20거래일). 10 이 아니면 data/labels_h{H}.parquet 사용
+  --variant V     : 피처 구성(base=49 / nomkt=46 / nomkt_noearn=43)
+  --suffix S      : 태그 접미사(예: _h10_A) → fold_2017_h10_A.parquet 처럼 저장
+
 사용:
-  python3 scripts/quant_ai/train_wf.py                  # 빠진 폴드 전부(2017~2026)
+  python3 scripts/quant_ai/train_wf.py                              # 빠진 폴드 전부(2017~2026)
   python3 scripts/quant_ai/train_wf.py --folds 2017 2018
-  python3 scripts/quant_ai/train_wf.py --sealed         # 봉인 표본외
+  python3 scripts/quant_ai/train_wf.py --sealed --variant nomkt --suffix _h10_A
+  python3 scripts/quant_ai/train_wf.py --final  --variant nomkt --suffix _h10_A
 """
 from __future__ import annotations
 
@@ -41,6 +47,17 @@ COLS_KEEP = ["date", "ticker", "close", "dollar_vol20", "label", "label_pos",
              "fwd_ret", "label_end"]
 MODELS = ("lgb", "xgb", "cat")
 
+# PHASE 2 — 피처 변형(ablation 이 시사한 제거 조합)
+MKT_FEATS = ["mkt_breadth50", "mkt_breadth200", "mkt_fear_greed"]        # 날짜 단위 → 순위 모델에서 제외
+EARN_FEATS = ["earn_days_since", "earn_recent5", "earn_days_to_est"]     # 실적 D-day
+VARIANTS = {
+    "base": [],                                   # PHASE 1 (49)
+    "nomkt": MKT_FEATS,                           # A안 (46)
+    "nomkt_noearn": MKT_FEATS + EARN_FEATS,       # B안 (43)
+}
+
+_LABEL_CACHE: dict[int, pd.DataFrame] = {}
+
 
 def log(msg: str) -> None:
     line = f"[{time.strftime('%H:%M:%S')}] {msg}"
@@ -62,38 +79,67 @@ def liquid(df: pd.DataFrame) -> pd.DataFrame:
 
 
 FINAL_DAYS = 5      # 최종 모델: 마지막 5거래일 예측(오늘 후보 산출용)
-MKT_FEATS = ["mkt_breadth50", "mkt_breadth200", "mkt_fear_greed"]   # 날짜 단위 → 순위 모델에서 제외(ablation)
 
 
-def _split(year: int | None, final: bool = False, drop_mkt: bool = False):
-    """(학습 df, 검증 df) — final 이면 전체 라벨로 학습 후 마지막 거래일 예측."""
+def horizon_labels(h: int) -> pd.DataFrame:
+    """보유기간 h 라벨(5·20일). 10일은 패널에 이미 들어 있어 쓰지 않는다."""
+    if h == 10:
+        raise ValueError("h=10 은 패널 라벨을 쓴다")
+    if h not in _LABEL_CACHE:
+        p = C.DATA_DIR / f"labels_h{h}.parquet"
+        d = pd.read_parquet(p)
+        d["date"] = pd.to_datetime(d["date"])
+        d["ticker"] = d["ticker"].astype(str)
+        _LABEL_CACHE[h] = d
+    return _LABEL_CACHE[h]
+
+
+def apply_horizon(df: pd.DataFrame, h: int) -> pd.DataFrame:
+    """패널 라벨(h=10)을 h 라벨로 교체하고, 라벨 없는 행을 떨어뜨린다."""
+    if h == 10:
+        return df[df["label"].notna()]
+    lab = horizon_labels(h)
+    df = df.drop(columns=["label", "label_pos", "fwd_ret", "label_end"])
+    out = df.merge(lab, on=["date", "ticker"], how="left")
+    return out[out["label"].notna()]
+
+
+def feature_list(variant: str) -> list[str]:
     feats = json.loads((C.DATA_DIR / "feature_meta.json").read_text())["features"]
-    if drop_mkt:
-        feats = [f for f in feats if f not in MKT_FEATS]
+    drop = set(VARIANTS[variant])
+    return [f for f in feats if f not in drop]
+
+
+def _split(year: int | None, final: bool = False, variant: str = "base", horizon: int = 10):
+    """(학습 df, 검증 df, 피처 목록)"""
+    feats = feature_list(variant)
     if final:
         meta = json.loads((C.DATA_DIR / "feature_meta.json").read_text())
         last = pd.Timestamp(meta["date_max"])
         tr = load_panel(C.TRAIN_START, str(last.date()), COLS_KEEP + feats)
-        tr = tr[tr["label"].notna() & (tr["label_end"] <= last)]
+        tr = apply_horizon(tr, horizon)
+        tr = tr[tr["label_end"] <= last]
         va = load_panel(str((last - pd.Timedelta(days=14)).date()), str(last.date()),
                         COLS_KEEP + feats)
         return liquid(tr), liquid(va), feats
     if year is None:
         tr = load_panel(C.TRAIN_START, C.SEALED_TRAIN_END, COLS_KEEP + feats)
-        tr = tr[tr["label"].notna() & (tr["label_end"] <= pd.Timestamp(C.SEALED_TRAIN_END))]
+        tr = apply_horizon(tr, horizon)
+        tr = tr[tr["label_end"] <= pd.Timestamp(C.SEALED_TRAIN_END)]
         va = load_panel(C.SEALED_TEST_START, "2026-12-31", COLS_KEEP + feats)
     else:
         t0 = pd.Timestamp(f"{year}-01-01")
         tr = load_panel(C.TRAIN_START, str((t0 - pd.Timedelta(days=1)).date()), COLS_KEEP + feats)
-        tr = tr[tr["label"].notna() & (tr["label_end"] < t0)]
+        tr = apply_horizon(tr, horizon)
+        tr = tr[tr["label_end"] < t0]
         va = load_panel(str(t0.date()), f"{year}-12-31", COLS_KEEP + feats)
     return liquid(tr), liquid(va), feats
 
 
 def train_single(kind: str, year: int | None, tag: str, seed: int = C.SEED,
-                 final: bool = False, drop_mkt: bool = False) -> None:
-    tr, va, feats = _split(year, final=final, drop_mkt=drop_mkt)
-    log(f"  [{tag}/{kind}] 학습 {len(tr):,}행 · 검증 {len(va):,}행")
+                 final: bool = False, variant: str = "base", horizon: int = 10) -> None:
+    tr, va, feats = _split(year, final=final, variant=variant, horizon=horizon)
+    log(f"  [{tag}/{kind}] 학습 {len(tr):,}행 · 검증 {len(va):,}행 · 피처 {len(feats)}")
     if len(tr) < 50000 or len(va) == 0:
         log(f"  [{tag}/{kind}] 데이터 부족 — 건너뜀")
         return
@@ -129,6 +175,9 @@ def train_single(kind: str, year: int | None, tag: str, seed: int = C.SEED,
         from catboost import CatBoostRegressor
         p = dict(C.CAT_PARAMS)
         p["random_seed"] = seed
+        if os.environ.get("CAT_LOWMEM") == "1":     # 메모리 한도(2GB VmData)에 걸린 폴드 재시도용
+            p["used_ram_limit"] = "600mb"
+            p["thread_count"] = 1
         m = CatBoostRegressor(**p)
         m.fit(Xtr, ytr, verbose=False)
         pred = m.predict(Xva)
@@ -144,7 +193,7 @@ def train_single(kind: str, year: int | None, tag: str, seed: int = C.SEED,
     imp.to_frame("gain").to_parquet(PRED_DIR / f"imp_{tag}_{kind}.parquet")
 
 
-def combine(tag: str) -> None:
+def combine(tag: str, horizon: int = 10) -> None:
     files = [PRED_DIR / f"{tag}_{k}.parquet" for k in MODELS]
     if not all(f.exists() for f in files):
         log(f"  [{tag}] 아직 없는 모델 있음 — 건너뜀")
@@ -155,9 +204,14 @@ def combine(tag: str) -> None:
         base = d if base is None else base.merge(d, on=["date", "ticker"], how="outer")
     base["pred_ens"] = base[[f"pred_{k}" for k in MODELS]].mean(axis=1)
     meta = _meta_for(tag)
+    if horizon != 10:      # 보유기간 h 라벨로 교체(IC·적중률을 그 타겟 기준으로 계산하려고)
+        meta = meta.drop(columns=["label", "label_pos", "fwd_ret", "label_end"])
     out = base.merge(meta, on=["date", "ticker"], how="left")
-    path = PRED_DIR / (f"{tag}.parquet" if tag.startswith("sealed") else
-                       f"{tag}.parquet" if tag.startswith("final") else f"fold_{tag}.parquet")
+    if horizon != 10:
+        out = out.merge(horizon_labels(horizon), on=["date", "ticker"], how="left")
+    path = PRED_DIR / (f"sealed{tag[6:]}.parquet" if tag.startswith("sealed") else
+                       f"final{tag[5:]}.parquet" if tag.startswith("final") else
+                       f"fold_{tag}.parquet")
     out.to_parquet(path, index=False)
     log(f"  [{tag}] 병합 완료 {len(out):,}행 → {path}")
 
@@ -167,33 +221,31 @@ def _meta_for(tag: str) -> pd.DataFrame:
         meta = json.loads((C.DATA_DIR / "feature_meta.json").read_text())
         last = pd.Timestamp(meta["date_max"])
         d = load_panel(str((last - pd.Timedelta(days=14)).date()), str(last.date()), COLS_KEEP)
-        return liquid(d)[["date", "ticker", "close", "dollar_vol20", "label", "label_pos",
-                          "fwd_ret", "label_end"]]
+        return liquid(d)[COLS_KEEP]
     if tag.startswith("sealed"):
         d = load_panel(C.SEALED_TEST_START, "2026-12-31", COLS_KEEP)
     else:
         y = tag[:4]
         d = load_panel(f"{y}-01-01", f"{y}-12-31", COLS_KEEP)
     d = liquid(d)
-    return d[["date", "ticker", "close", "dollar_vol20", "label", "label_pos",
-              "fwd_ret", "label_end"]]
+    return d[COLS_KEEP]
 
 
-def run_via_subprocess(tag: str, year: int | None, kinds=MODELS, drop_mkt: bool = False) -> None:
-    final = tag in ("final", "final_nomkt")
+def run_via_subprocess(tag: str, year: int | None, kinds=MODELS, variant: str = "base",
+                       horizon: int = 10) -> None:
+    final = tag.startswith("final")
     env = dict(os.environ)
     env["LD_LIBRARY_PATH"] = "/workspace/.local/lib:" + env.get("LD_LIBRARY_PATH", "")
     for k in kinds:
         if (PRED_DIR / f"{tag}_{k}.parquet").exists():
             log(f"  [{tag}/{k}] 캐시 있음 — 건너뜀")
             continue
-        cmd = [sys.executable, str(Path(__file__).resolve()), "--single", k, "--tag", tag]
+        cmd = [sys.executable, str(Path(__file__).resolve()), "--single", k, "--tag", tag,
+               "--variant", variant, "--horizon", str(horizon)]
         if year is not None:
             cmd += ["--year", str(year)]
         if final:
             cmd += ["--final"]
-        if drop_mkt:
-            cmd += ["--drop-mkt"]
         t0 = time.time()
         r = subprocess.run(cmd, env=env, capture_output=True, text=True)
         with open(C.LOG_DIR / "train_wf.log", "a") as f:
@@ -202,7 +254,7 @@ def run_via_subprocess(tag: str, year: int | None, kinds=MODELS, drop_mkt: bool 
             log(f"  [{tag}/{k}] 실패 rc={r.returncode}: {r.stderr.strip()[-300:]}")
         else:
             log(f"  [{tag}/{k}] 서브프로세스 완료 {time.time() - t0:.0f}s")
-    combine(tag)
+    combine(tag, horizon=horizon)
 
 
 def main() -> None:
@@ -213,23 +265,23 @@ def main() -> None:
     ap.add_argument("--year", type=int, default=None)
     ap.add_argument("--tag", default=None)
     ap.add_argument("--final", action="store_true")
-    ap.add_argument("--drop-mkt", action="store_true")
+    ap.add_argument("--variant", choices=list(VARIANTS), default="base")
+    ap.add_argument("--horizon", type=int, default=10)
     ap.add_argument("--suffix", default="")
     a = ap.parse_args()
 
     if a.single:
         year = a.year
         tag = a.tag or ("sealed" if year is None else str(year))
-        train_single(a.single, year, tag, final=a.final, drop_mkt=a.drop_mkt)
+        train_single(a.single, year, tag, final=a.final, variant=a.variant, horizon=a.horizon)
         return
 
     if a.final:
-        tag = "final" + a.suffix
-        run_via_subprocess(tag, None, kinds=MODELS, drop_mkt=a.drop_mkt)
+        run_via_subprocess("final" + a.suffix, None, variant=a.variant, horizon=a.horizon)
         return
 
     if a.sealed:
-        run_via_subprocess("sealed" + a.suffix, None, drop_mkt=a.drop_mkt)
+        run_via_subprocess("sealed" + a.suffix, None, variant=a.variant, horizon=a.horizon)
         return
 
     years = a.folds if a.folds else C.WF_YEARS
@@ -238,7 +290,7 @@ def main() -> None:
         if (PRED_DIR / f"fold_{tag}.parquet").exists():
             log(f"폴드 {tag}: 캐시 있음 — 건너뜀")
             continue
-        run_via_subprocess(tag, y, drop_mkt=a.drop_mkt)
+        run_via_subprocess(tag, y, variant=a.variant, horizon=a.horizon)
 
 
 if __name__ == "__main__":

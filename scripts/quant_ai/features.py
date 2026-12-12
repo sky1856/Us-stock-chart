@@ -348,8 +348,11 @@ def build(cutoff: pd.Timestamp | None = None, last_only: bool = False) -> dict:
         del tdf
 
     out = PARTS
-    mk.reset_index().rename(columns={"index": "date"}).to_parquet(
-        C.DATA_DIR / "market.parquet", index=False)
+    # 주의(PHASE 2 수정): cutoff 재계산(신선도·미래참조 검증)일 때는 실제 market.parquet 을 덮어쓰지 않는다.
+    # PHASE 1 에서 --leakcheck 의 마지막 cutoff(2024-03-15) 가 시장 피처 파일을 잘라 저장해
+    # 커밋본 market.parquet 의 마지막 날짜가 2024-03-15 로 남는 사고가 있었다.
+    mk_path = C.DATA_DIR / ("market_cut.parquet" if cutoff is not None else "market.parquet")
+    mk.reset_index().rename(columns={"index": "date"}).to_parquet(mk_path, index=False)
 
     meta = dict(rows=int(rows), tickers=len(tkset),
                 date_min=str(pd.Timestamp(dmin).date()), date_max=str(pd.Timestamp(dmax).date()),
