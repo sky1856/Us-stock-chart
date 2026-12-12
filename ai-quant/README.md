@@ -71,15 +71,17 @@
 |---|---|---|
 | 시장 국면 카드 | `market.ai_regime` · `breadth_above_ma50/200` | 국면 라벨 + `노출 N%` + 브레드스 |
 | 권장 현금 비중 | `1 - market.ai_recommended_exposure` | %(반올림) · 아래 줄에 검색기 규칙(`ckq_regime`) 병기 |
-| 모델 검증 상태 | `validation.WF/SEALED` | 둘 다 있으면 `검증 완료` + `워크포워드 2017-2026 · 봉인 2022-2026` |
+| 모델 검증 상태 | `validation.WF/SEALED` | 둘 다 있으면 `백테스트 결과` + `내부 백테스트 실측 · 워크포워드 2017-2026 · 봉인 2022-2026` (독립 재검증 전) |
 | 파이프라인·SCAN | `generated_at` · `model.universe_size/top_n/features` | 후보 528 · 상위 10 · 잔여 518 |
-| 후보 리스트 | `picks[]` | rank · ticker · name / `score`(4자리) / `hist_hit_rate`(상승 확률) / `expected_20d_excess_pct` / `liqGrade`·`dolvol20` |
+| 후보 리스트 | `picks[]` | rank · ticker · name / `score`(4자리) / `hist_hit_rate`(구간 적중률) / `expected_20d_excess_pct` / `liqGrade`·`dolvol20` |
 | 선택 종목 | `picks[]` + `../scripts/data.js` | 종가·기준일 칩, 가격 차트(수록 종목만, 120봉), 없으면 `—` |
 | AI 판단 근거 | `model_split` (+ `top_features` 있으면 함께) | 모델별 예측 분해 3행, 피처 기여도는 없으면 문구로 고지 |
 | 표본외 성적표 | `validation.*.port.total/mdd` · `trade.excess_mean/profit_factor/hit` | ×배수·MDD, 거래당 초과·PF·승률 |
 | 푸터 | `as_of` · `generated_at` | `AI 후보 기준일 …` + `매일 자동 재추론은 미연결` |
 
 - **점수 표기 원칙**: `score`·`expected_20d_excess_pct`는 **보정 전 순위용**이다. 리스트 하단에 그 문구를 고정한다.
+- **적중률 표기 원칙**: `hist_hit_rate`는 **그 종목이 오를 확률이 아니라, 같은 점수 구간이 과거에 SPY를 이긴 비율**이다(표 전체에서 같은 값 — 예: 상위 1% 구간 0.524). 화면에는 표 헤더 `구간 적중률`, 상세 칩 `과거 구간 적중률(vs SPY)`, 하단 안내 `동일 점수 구간 과거 SPY 초과 적중률(종목별 확률 아님)`로만 적는다.
+- **검증 표기 원칙**: 숫자가 있다는 것만으로 `검증 완료`라고 적지 않는다. 현재 값은 내부 표본외 백테스트이므로 `백테스트 결과`(노트: `독립 재검증 전`)로 구분한다.
 - **폴백**: `fetch('data/ai_latest.json')` 실패·필드 누락 시 숫자를 만들지 않고 전부 `—` 로 남기며,
   `document.documentElement[data-aiq="fallback"]` 로 상태를 남긴다. (`=live` 이면 정상 렌더)
 - **규칙 상태판**은 `fetch('data/rules_state.json')` — 별개 스크립트·별개 파일. `ai_latest.json` 이 없어도 배지는 그대로 뜬다.
@@ -98,6 +100,6 @@
 
 ## 숫자를 읽을 때
 - `picks` 는 **후보 목록**이다. 1종목 매수 신호가 아니고 20거래일마다 재선정된다(고정 보유는 비교용 실험 설정).
-- `hist_hit_rate`(52.4%)는 표본외에서 그 점수 구간이 SPY를 이긴 비율 — "절반은 지수에 진다"는 뜻이다.
-- `port.mdd` 가 -57%/−40% 로 크다. 100% 투입 기준이며, 화면 검증 카드의 '검증 완료'는 **과거 표본외 검증**이지 실전 성과가 아니다.
+- `hist_hit_rate`(52.4%)는 표본외에서 그 점수 구간이 SPY를 이긴 비율 — 종목별 확률이 아니고, "절반은 지수에 진다"는 뜻이다.
+- `port.mdd` 가 -57%/−40% 로 크다. 100% 투입 기준이며, 화면 카드의 `백테스트 결과`는 **내부 표본외 백테스트**이고 독립 재검증 전이라 실전 성과가 아니다.
 - `validation` 상세 표·그림은 `scripts/quant_ai/REPORT_HOLD_GRID.md` · `REPORT_EXITS.md` · `REPORT_PHASE2.md`.
