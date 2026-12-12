@@ -1,8 +1,8 @@
 {
   "asOf": "2026-12-11",
-  "generatedAt": "2026-12-12T23:39:31+09:00",
-  "generatedAtKst": "2026-12-12 23:39 KST",
-  "lagDays": 1,
+  "generatedAt": "2026-12-13T07:18:09+09:00",
+  "generatedAtKst": "2026-12-13 07:18 KST",
+  "lagDays": 2,
   "staleDays": 3,
   "runner": "stock_daily_update.sh · 매일 07:15 KST",
   "source": {
@@ -13,7 +13,7 @@
     "fearGreed": {
       "file": "hq/ckq_market.js",
       "field": "fg.observedAt",
-      "observedAt": "2026-12-11T21:58:30+00:00",
+      "observedAt": "2026-12-11T23:59:50+00:00",
       "asOf": "2026-12-11"
     },
     "index": {
@@ -98,7 +98,7 @@
       "tone": "risk",
       "asOf": "2026-12-11",
       "source": "hq/ckq_market.js · 공포탐욕 점수 · 관측시각(fg.observedAt ← CNN Fear & Greed timestamp)",
-      "observedAt": "2026-12-11T21:58:30+00:00",
+      "observedAt": "2026-12-11T23:59:50+00:00",
       "detail": "24.5 극단적 공포 · 관측 2026-12-11 · 0~100 (25 이하 공포 / 75 이상 탐욕)",
       "action": "공포가 극단입니다. 규칙상 매수 쪽 신호지만, 지수 추세 규칙이 이탈이면 '떨어지는 칼'이 될 수 있어 분할로만 접근하세요.",
       "rule": "공포탐욕지수는 시장 참여 심리를 0~100으로 나타냅니다. 25 이하는 극단적 공포, 75 이상은 탐욕(과열)로 봅니다.",
