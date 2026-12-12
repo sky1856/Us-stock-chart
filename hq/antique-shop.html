@@ -164,6 +164,23 @@ ul{margin:.5rem 0;padding-left:1.3rem}
 @media(min-width:760px){.aq-scene{aspect-ratio:16/10}.aq-speech{right:auto;max-width:24rem}}
 @media(max-width:520px){.aq-scene{margin:.7rem .6rem 0;aspect-ratio:4/5}.aq-item-card{min-width:10rem;padding:.9rem .7rem}.aq-entrance{min-height:76vh}}
 @media(prefers-reduced-motion:reduce){.aq-panorama{transition:none}}
+
+/* ---------- 뽑은 아이템 공개: 진열장 클로즈업 + 어두운 카드 ---------- */
+.aq-item-card{width:16.5%;min-width:13rem;padding:0;border:none;background:transparent;box-shadow:none}
+.aq-glass{position:relative;padding:1.4rem .6rem 1rem;border:2px solid rgba(239,211,146,.85);border-radius:.55rem;background:linear-gradient(160deg,rgba(255,235,190,.16),rgba(30,20,10,.28) 55%,rgba(255,215,140,.12));box-shadow:0 0 2.2rem rgba(255,205,110,.45),inset 0 0 2rem rgba(255,220,150,.28)}
+.aq-glass::before,.aq-glass::after{content:"✦";position:absolute;color:#ffe9ad;text-shadow:0 0 .8rem rgba(255,215,130,.95)}
+.aq-glass::before{top:.55rem;left:.8rem}
+.aq-glass::after{right:.8rem;bottom:.55rem}
+.aq-item-card .aq-item-icon{font-size:clamp(4.6rem,16vw,7rem);filter:drop-shadow(0 0 1.1rem rgba(255,214,130,.85));animation:aqGlow 2.4s ease-in-out infinite}
+@keyframes aqGlow{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
+.aq-item-info{margin-top:.75rem;padding:1rem .9rem;border:1px solid rgba(239,211,146,.55);border-radius:.85rem;background:rgba(12,9,6,.84);box-shadow:0 .9rem 2rem rgba(0,0,0,.55)}
+.aq-item-info .aq-item-title{font-size:clamp(1.3rem,5vw,1.75rem)}
+.aq-item-info .aq-item-meta{justify-content:center;margin:.45rem 0 .8rem}
+.aq-stars{color:#f2cd72;letter-spacing:.18em}
+.aq-item-buy{width:100%;min-height:52px;border-radius:999px;font-size:1.02rem}
+.aq-item-balance{margin:.65rem 0 0;color:#d6c3a5;font-size:.88rem}
+@media(max-width:520px){.aq-item-card{min-width:12rem}}
+@media(prefers-reduced-motion:reduce){.aq-item-card .aq-item-icon{animation:none}}
 dialog{color:var(--ink);background:var(--box);border:1px solid var(--edge);border-radius:.9rem;width:min(100% - 2rem,28rem)}
 dialog::backdrop{background:rgba(5,9,9,.79)}
 button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4db9b;outline-offset:3px}
@@ -197,9 +214,13 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 <div class="aq-panorama" aria-hidden="true"></div>
 <p class="aq-speech" id="aqSpeech" role="status"><small>점원</small><span id="aqSpeechText">어서 오십시오. 오늘은 어떤 물건을 찾으십니까?</span></p>
 <div class="aq-item-card" id="aqItemCard" hidden>
-<span class="aq-item-icon" id="aqItemIcon" aria-hidden="true"></span>
+<div class="aq-glass"><span class="aq-item-icon" id="aqItemIcon" aria-hidden="true"></span></div>
+<div class="aq-item-info">
 <p class="aq-item-title" id="aqItemTitle"></p>
-<p class="aq-item-meta" id="aqItemMeta"><span class="aq-item-grade" id="aqItemGrade"></span><span id="aqItemPrice"></span></p>
+<p class="aq-item-meta" id="aqItemMeta"><span>등급:</span><span class="aq-item-grade" id="aqItemGrade"></span><span class="aq-stars" id="aqItemStars" aria-hidden="true"></span></p>
+<button type="button" class="aq-btn primary aq-item-buy" id="aqItemBuy">구매하기</button>
+<p class="aq-item-balance" id="aqItemBalance"></p>
+</div>
 </div>
 <button type="button" class="aq-btn aq-view-toggle" id="aqViewToggle" hidden>점원에게 돌아가기</button>
 </section>
@@ -323,9 +344,17 @@ window.addEventListener('DOMContentLoaded', () => {
     const name = (t.textContent || '').trim();
     icon.textContent = iconEl ? (iconEl.textContent || '').trim() : '';
     title.textContent = name;
-    const ig = $('aqItemGrade'), ip = $('aqItemPrice');
+    const ig = $('aqItemGrade');
     if (ig && g) { ig.className = g.className; ig.textContent = g.textContent || ''; }
-    if (ip && p) ip.textContent = (p.textContent || '').trim();
+    const stars = $('aqItemStars'), gradeText = g ? (g.textContent || '') : '';
+    if (stars) stars.textContent = gradeText.indexOf('희귀') !== -1 ? '★★★' : gradeText.indexOf('고급') !== -1 ? '★★' : '★';
+    const buyProxy = $('aqItemBuy'), realBuy = $('storeBuy'), bal = $('aqItemBalance'), realBal = $('storeBalance');
+    if (buyProxy) {
+      buyProxy.hidden = !realBuy || realBuy.hidden;
+      buyProxy.disabled = !realBuy || realBuy.disabled;
+      buyProxy.textContent = '구매하기 ' + ((p && p.textContent) || '').trim();
+    }
+    if (bal && realBal) bal.textContent = '보유 ' + ((realBal.textContent || '').trim() || 'G 지갑 확인 중');
     if (name !== lastItemTitle) {
       lastItemTitle = name;
       setSpeech(gradeLine(g ? (g.textContent || '') : ''));
@@ -345,6 +374,8 @@ window.addEventListener('DOMContentLoaded', () => {
     });
     const offerEl = $('storeOffer');
     if (offerEl) obs.observe(offerEl, { attributes: true });
+    const buyEl = $('storeBuy');
+    if (buyEl) obs.observe(buyEl, { attributes: true });
     const ownedEl = $('storeOwned');
     if (ownedEl) new MutationObserver(syncOwned).observe(ownedEl, { childList: true, subtree: true });
   }
@@ -364,6 +395,8 @@ window.addEventListener('DOMContentLoaded', () => {
     setView(next);
     setSpeech(next === 'clerk' ? '다른 물건도 살펴보시겠습니까?' : gradeLine(($('storeGrade') || {}).textContent || ''));
   });
+  const itemBuy = $('aqItemBuy');
+  if (itemBuy) itemBuy.addEventListener('click', () => { const b = $('storeBuy'); if (b && !b.hidden && !b.disabled) b.click(); });
   const buyBtn = $('storeBuy');
   if (buyBtn) buyBtn.addEventListener('click', () => { boughtFlag = true; });
   syncOffer(); syncOwned(); syncBalance(); syncStrip(); syncItemShowcase();
