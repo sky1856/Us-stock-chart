@@ -1,0 +1,28 @@
+{
+ "requested": 539,
+ "collected": 518,
+ "rate": 96.1,
+ "missing": [
+  "ALAB",
+  "APP",
+  "ARM",
+  "CEG",
+  "COIN",
+  "CRWV",
+  "EXE",
+  "FDXF",
+  "GEHC",
+  "GEV",
+  "HONA",
+  "HOOD",
+  "NBIS",
+  "Q",
+  "RDDT",
+  "SN",
+  "SNDK",
+  "SOLV",
+  "SPCX",
+  "VLTO",
+  "VYLR"
+ ]
+}

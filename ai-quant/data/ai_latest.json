@@ -1,0 +1,321 @@
+{
+ "schema_version": "0.2",
+ "generated_at": "2026-12-12T16:12:35+09:00",
+ "as_of": "2026-12-11",
+ "adopted": {
+  "variant": "A (시장 피처 제외 46피처)",
+  "horizon_days": 20,
+  "rebalance_days": 20,
+  "reason": "거래당 평균 초과수익 1위(워크포워드 +2.505% · 봉인 +2.963%), 프로핏팩터 1.72/1.70, 승률 51.6%/52.5%"
+ },
+ "model": {
+  "name": "CHOKO-QUANT-AI-ENSEMBLE-P2",
+  "members": [
+   "LightGBM",
+   "XGBoost",
+   "CatBoost"
+  ],
+  "target": "20거래일 SPY 대비 초과수익",
+  "entry": "신호일 다음 거래일 시가",
+  "exit": "진입 후 20거래일째 시가(고정 보유 — 비교용 실험 설정, 실전 규칙 아님)",
+  "universe_size": 528,
+  "features": 46,
+  "top_n": 10
+ },
+ "market": {
+  "ai_regime": "하락장(보통)",
+  "ai_recommended_exposure": 0.5,
+  "ckq_regime": "진입 제한 · 비중 0%",
+  "ckq_recommended_exposure": 0.0,
+  "breadth_above_ma50": 0.415,
+  "breadth_above_ma200": 0.504,
+  "spy_vs_ma200_pct": -3.81,
+  "vix": 23.25,
+  "fear_greed_proxy": 33.9,
+  "opportunityCost": null
+ },
+ "picks": [
+  {
+   "rank": 1,
+   "ticker": "ALAB",
+   "name": "Astera Labs",
+   "sector": "Information Technology",
+   "price": 187.07,
+   "score": 0.0938,
+   "expected_20d_excess_pct": 9.38,
+   "model_split": {
+    "lgb": 0.0438,
+    "xgb": 0.1251,
+    "cat": 0.1127
+   },
+   "liqGrade": "A",
+   "dolvol20": 1065.7,
+   "dolvol5_20": 0.66,
+   "hist_hit_rate": 0.524
+  },
+  {
+   "rank": 2,
+   "ticker": "HPE",
+   "name": "Hewlett Packard Enterprise",
+   "sector": "Information Technology",
+   "price": 42.14,
+   "score": 0.0874,
+   "expected_20d_excess_pct": 8.74,
+   "model_split": {
+    "lgb": 0.0472,
+    "xgb": 0.1307,
+    "cat": 0.0843
+   },
+   "liqGrade": "A",
+   "dolvol20": 934.5,
+   "dolvol5_20": 0.921,
+   "hist_hit_rate": 0.524
+  },
+  {
+   "rank": 3,
+   "ticker": "CIEN",
+   "name": "Ciena",
+   "sector": "Information Technology",
+   "price": 243.01,
+   "score": 0.0739,
+   "expected_20d_excess_pct": 7.39,
+   "model_split": {
+    "lgb": 0.0459,
+    "xgb": 0.1024,
+    "cat": 0.0733
+   },
+   "liqGrade": "A",
+   "dolvol20": 857.3,
+   "dolvol5_20": 1.407,
+   "hist_hit_rate": 0.524
+  },
+  {
+   "rank": 4,
+   "ticker": "TER",
+   "name": "Teradyne",
+   "sector": "Information Technology",
+   "price": 225.77,
+   "score": 0.0723,
+   "expected_20d_excess_pct": 7.23,
+   "model_split": {
+    "lgb": 0.043,
+    "xgb": 0.1125,
+    "cat": 0.0616
+   },
+   "liqGrade": "A",
+   "dolvol20": 766.9,
+   "dolvol5_20": 0.864,
+   "hist_hit_rate": 0.524
+  },
+  {
+   "rank": 5,
+   "ticker": "DELL",
+   "name": "Dell Technologies",
+   "sector": "Information Technology",
+   "price": 300.8,
+   "score": 0.0691,
+   "expected_20d_excess_pct": 6.91,
+   "model_split": {
+    "lgb": 0.0381,
+    "xgb": 0.1133,
+    "cat": 0.0559
+   },
+   "liqGrade": "A",
+   "dolvol20": 3366.4,
+   "dolvol5_20": 0.802,
+   "hist_hit_rate": 0.524
+  },
+  {
+   "rank": 6,
+   "ticker": "DDOG",
+   "name": "Datadog",
+   "sector": "Information Technology",
+   "price": 165.35,
+   "score": 0.0647,
+   "expected_20d_excess_pct": 6.47,
+   "model_split": {
+    "lgb": 0.0397,
+    "xgb": 0.0954,
+    "cat": 0.0591
+   },
+   "liqGrade": "A",
+   "dolvol20": 1009.7,
+   "dolvol5_20": 1.376,
+   "hist_hit_rate": 0.524
+  },
+  {
+   "rank": 7,
+   "ticker": "CRWV",
+   "name": "CoreWeave",
+   "sector": "Information Technology",
+   "price": 40.75,
+   "score": 0.0638,
+   "expected_20d_excess_pct": 6.38,
+   "model_split": {
+    "lgb": 0.0292,
+    "xgb": 0.087,
+    "cat": 0.0753
+   },
+   "liqGrade": "A",
+   "dolvol20": 2794.6,
+   "dolvol5_20": 0.766,
+   "hist_hit_rate": 0.524
+  },
+  {
+   "rank": 8,
+   "ticker": "FLEX",
+   "name": "Flex Ltd.",
+   "sector": "Information Technology",
+   "price": 70.91,
+   "score": 0.0632,
+   "expected_20d_excess_pct": 6.32,
+   "model_split": {
+    "lgb": 0.0417,
+    "xgb": 0.0879,
+    "cat": 0.0599
+   },
+   "liqGrade": "B",
+   "dolvol20": 357.3,
+   "dolvol5_20": 0.797,
+   "hist_hit_rate": 0.524
+  },
+  {
+   "rank": 9,
+   "ticker": "STX",
+   "name": "Seagate Technology",
+   "sector": "Information Technology",
+   "price": 509.54,
+   "score": 0.0605,
+   "expected_20d_excess_pct": 6.05,
+   "model_split": {
+    "lgb": 0.0354,
+    "xgb": 0.0997,
+    "cat": 0.0465
+   },
+   "liqGrade": "A",
+   "dolvol20": 2093.8,
+   "dolvol5_20": 0.74,
+   "hist_hit_rate": 0.524
+  },
+  {
+   "rank": 10,
+   "ticker": "GLW",
+   "name": "Corning Inc.",
+   "sector": "Information Technology",
+   "price": 101.88,
+   "score": 0.0604,
+   "expected_20d_excess_pct": 6.04,
+   "model_split": {
+    "lgb": 0.0327,
+    "xgb": 0.0963,
+    "cat": 0.0523
+   },
+   "liqGrade": "A",
+   "dolvol20": 887.9,
+   "dolvol5_20": 0.819,
+   "hist_hit_rate": 0.524
+  }
+ ],
+ "top_features": [],
+ "hit_rate_by_score_bucket": {
+  "0-50%": {
+   "n": 621105,
+   "hit": 0.486,
+   "avg_excess_pct": -0.08
+  },
+  "50-80%": {
+   "n": 374095,
+   "hit": 0.495,
+   "avg_excess_pct": 0.15
+  },
+  "80-90%": {
+   "n": 124647,
+   "hit": 0.508,
+   "avg_excess_pct": 0.63
+  },
+  "90-95%": {
+   "n": 62372,
+   "hit": 0.505,
+   "avg_excess_pct": 0.84
+  },
+  "95-99%": {
+   "n": 49708,
+   "hit": 0.509,
+   "avg_excess_pct": 1.53
+  },
+  "99-100%": {
+   "n": 13876,
+   "hit": 0.524,
+   "avg_excess_pct": 3.35
+  }
+ },
+ "validation": {
+  "WF": {
+   "trade": {
+    "n": 1240,
+    "excess_mean": 0.02505,
+    "excess_median": 0.00544,
+    "excess_std": 0.18284,
+    "abs_mean": 0.03504,
+    "abs_std": 0.19503,
+    "hit": 0.51613,
+    "loss_rate": 0.48387,
+    "avg_win": 0.16181,
+    "avg_loss": -0.10018,
+    "payoff": 1.61522,
+    "profit_factor": 1.7229,
+    "expectancy": 0.03504,
+    "excess_expectancy": 0.02505,
+    "max_loss": -0.64466,
+    "p5_loss": -0.24032,
+    "max_consec_loss": 12,
+    "sl_exits": 0,
+    "loss_rate_down_months": 0.56154,
+    "loss_rate_up_months": 0.44824,
+    "worst_quarter_loss_share": 0.06221,
+    "avg_days": 19.99194
+   },
+   "port": {
+    "total": 37.82026,
+    "cagr": 0.44522,
+    "mdd": -0.57089,
+    "sharpe": 0.97921,
+    "vol": 0.43121
+   }
+  },
+  "SEALED": {
+   "trade": {
+    "n": 610,
+    "excess_mean": 0.02963,
+    "excess_median": 0.00902,
+    "excess_std": 0.19495,
+    "abs_mean": 0.0378,
+    "abs_std": 0.20673,
+    "hit": 0.52459,
+    "loss_rate": 0.47541,
+    "avg_win": 0.1745,
+    "avg_loss": -0.11305,
+    "payoff": 1.5436,
+    "profit_factor": 1.70328,
+    "expectancy": 0.0378,
+    "excess_expectancy": 0.02963,
+    "max_loss": -0.56661,
+    "p5_loss": -0.23523,
+    "max_consec_loss": 6,
+    "sl_exits": 0,
+    "loss_rate_down_months": 0.59048,
+    "loss_rate_up_months": 0.415,
+    "worst_quarter_loss_share": 0.08451,
+    "avg_days": 20.0
+   },
+   "port": {
+    "total": 6.11052,
+    "cagr": 0.48791,
+    "mdd": -0.39539,
+    "sharpe": 1.01083,
+    "vol": 0.45863
+   }
+  }
+ },
+ "disclaimer": "백테스트·전진검증 수치는 과거 데이터 기준이며 미래 수익을 보장하지 않습니다. 유니버스가 현재 지수 구성종목이라 생존편향이 포함되어 있습니다. 라이브 연동은 하지 않았고 이 파일만 갱신했습니다."
+}

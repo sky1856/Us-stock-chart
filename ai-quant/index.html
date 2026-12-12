@@ -379,6 +379,8 @@ a{color:inherit;text-decoration:none}
   border:1px solid var(--line2);border-radius:99px;padding:2px 8px;white-space:nowrap}
 .log-list .r i{width:4px;height:4px;border-radius:50%;background:var(--txt4)}
 .log-list .r.wait{color:rgba(214,183,124,.85);border-color:rgba(214,183,124,.22)}
+.log-list .r.done{color:#B6EEDD;border-color:rgba(63,211,164,.28)}
+.log-list .r.done i{background:var(--emerald)}
 .gate-rules{border:1px solid var(--line2);border-radius:var(--r-sm);padding:12px 13px;background:rgba(10,16,25,.55)}
 .gate-rules .h{font-size:9.5px;letter-spacing:.14em;color:var(--txt4);text-transform:uppercase;font-weight:700}
 .gate-rules ul{margin:9px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
@@ -497,6 +499,24 @@ a{color:inherit;text-decoration:none}
   .rules-note{padding:8px 12px 10px;font-size:9.5px}
 }
 
+/* ── 실데이터(ai_latest.json) 연동 보강 ─────────────────────────────── */
+.st-gauge i.on{background:linear-gradient(90deg,rgba(89,203,239,.78),rgba(89,203,239,.30))}
+.st-card.gold .st-gauge i.on{background:linear-gradient(90deg,rgba(214,183,124,.80),rgba(214,183,124,.30))}
+.st-card.violet .st-gauge i.on{background:linear-gradient(90deg,rgba(143,136,239,.80),rgba(143,136,239,.30))}
+.tbl tbody tr{cursor:pointer;transition:background .15s ease}
+.tbl tbody tr:hover td{background:rgba(89,203,239,.05)}
+.tbl td.pos{color:var(--up)}
+.tbl td.neg{color:var(--dn)}
+.tbl td .unit{font-size:9.5px;color:var(--txt4)}
+.chart-ph[hidden]{display:none}
+#sel-line{fill:none;stroke:rgba(89,203,239,.92);stroke-width:1.5;vector-effect:non-scaling-stroke}
+#sel-area{fill:url(#fade2)}
+.ai-meta{flex-wrap:wrap;justify-content:flex-end}
+.shap-track .bar{position:absolute;left:0;top:0;bottom:0;border-radius:99px;
+  background:linear-gradient(90deg,rgba(89,203,239,.70),rgba(143,136,239,.45))}
+.shap-row .v.lit{color:var(--txt2)}
+.shap-row .k.nm{font-family:var(--mono);font-size:10.5px;color:var(--txt3)}
+
 /* ── 반응형 ───────────────────────────────────────────────────────────── */
 @media (max-width:1240px){
   .statusbar{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -599,7 +619,7 @@ a{color:inherit;text-decoration:none}
       <em>AI Quant Tree Engine · V2.0</em>
     </div>
     <span class="bar-sep" aria-hidden="true"></span>
-    <span class="auto-chip" title="매일 07:15 KST 자동 실행 — 시세 수집 → 규칙 상태판 갱신 (AI 추론·재학습 단계는 검증 전)">
+    <span class="auto-chip" title="매일 07:15 KST 자동 실행 — 시세 수집 → 규칙 상태판 갱신 (AI 추론·재학습 단계는 별도·미연결)">
       <span class="d" aria-hidden="true"></span>규칙판 자동 <i>DAILY 07:15</i>
     </span>
     <div class="bar-right">
@@ -607,7 +627,7 @@ a{color:inherit;text-decoration:none}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
         기존 검색기
       </a>
-      <span class="auto-note">데이터·규칙판 자동 갱신 · 매일 07:15 KST</span>
+      <span class="auto-note">시세·규칙판 매일 07:15 자동 · AI 후보 <b id="bar-snap">—</b> 스냅샷</span>
     </div>
   </div>
 </header>
@@ -676,21 +696,21 @@ a{color:inherit;text-decoration:none}
   <section class="statusbar" aria-label="시장 국면과 모델 상태">
     <div class="st-card">
       <div class="st-k"><span class="mini"></span>시장 국면</div>
-      <div class="st-v"><b class="dash">—</b><span>산출 대기</span></div>
-      <div class="st-sub">추세 · 변동성 · 브레드스 종합</div>
-      <div class="st-gauge" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="st-v"><b class="dash" id="mk-regime">—</b><span id="mk-regime-sub">산출 대기</span></div>
+      <div class="st-sub" id="mk-regime-note">추세 · 변동성 · 브레드스 종합</div>
+      <div class="st-gauge" id="sg-regime" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </div>
     <div class="st-card gold">
       <div class="st-k"><span class="mini" style="background:var(--gold)"></span>권장 현금 비중</div>
-      <div class="st-v"><b class="dash">—</b><span>%</span></div>
-      <div class="st-sub">모델 검증 통과 후 자동 산출</div>
-      <div class="st-gauge" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="st-v"><b class="dash" id="mk-cash">—</b><span>%</span></div>
+      <div class="st-sub" id="mk-cash-note">AI 권장 노출 기준</div>
+      <div class="st-gauge" id="sg-cash" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </div>
     <div class="st-card violet">
       <div class="st-k"><span class="mini" style="background:var(--violet)"></span>모델 검증 상태</div>
-      <div class="st-v"><b class="dash">—</b><span>미검증</span></div>
-      <div class="st-sub">표본외 게이트 대기 중</div>
-      <div class="st-gauge" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="st-v"><b class="dash" id="md-state">—</b><span id="md-state-unit">미검증</span></div>
+      <div class="st-sub" id="md-state-note">표본외 게이트 대기 중</div>
+      <div class="st-gauge" id="sg-model" aria-hidden="true"><i></i><i></i><i></i></div>
     </div>
     <div class="st-card auto-card">
       <div class="st-k"><span class="mini" style="background:var(--emerald)"></span>자동 파이프라인</div>
@@ -701,7 +721,7 @@ a{color:inherit;text-decoration:none}
         <span class="auto-step"><b>04</b>검증</span><span class="auto-arrow">›</span>
         <span class="auto-step"><b>05</b>반영</span>
       </div>
-      <div class="hint">매일 장 마감 후 무인 실행 · <b>검증 통과 시에만 자동 반영</b> · 실패하면 직전 모델 유지</div>
+      <div class="hint" id="auto-pipe-hint">①~② 매일 07:15 자동 · ③~⑤ <b>이번 스냅샷에서 수동 1회</b></div>
     </div>
   </section>
 
@@ -709,46 +729,46 @@ a{color:inherit;text-decoration:none}
   <section class="pipe-card" aria-label="AI 자동 탐색 파이프라인">
     <div class="pipe-head">
       <div class="pipe-title">AI AUTO PIPELINE
-        <span class="live"><span class="d"></span>가동 중</span>
+        <span class="live"><span class="d"></span>수집·규칙판 가동</span>
       </div>
       <div class="run">
-        <span>최근 실행 <b>—</b></span>
+        <span>최근 실행 <b id="pl-run">—</b></span>
         <span class="sep"></span>
-        <span>다음 실행 <b>매일 07:15 KST</b></span>
+        <span>다음 실행 <b id="pl-next">매일 07:15 KST</b></span>
         <span class="sep hide-m"></span>
-        <span class="hide-m">사이클 <b>#—</b></span>
+        <span class="hide-m">채택안 <b id="pl-cycle">—</b></span>
       </div>
     </div>
     <ol class="steps">
       <li class="step done">
         <span class="node">01</span>
-        <span class="txt"><b>데이터 수집</b><i>유니버스 102종목 · —</i></span>
+        <span class="txt"><b>데이터 수집</b><i id="st1-note">유니버스 —종목 · —</i></span>
         <span class="beam" aria-hidden="true"></span>
       </li>
       <li class="step done">
         <span class="node">02</span>
-        <span class="txt"><b>피처 42축 연산</b><i>추세·변동성·수급 · —</i></span>
+        <span class="txt"><b>피처 연산</b><i id="st2-note">추세·변동성·수급 · —</i></span>
         <span class="beam" aria-hidden="true"></span>
       </li>
-      <li class="step on">
+      <li class="step done">
         <span class="node">03</span>
-        <span class="txt"><b>트리 앙상블 탐색</b><i>후보 탐색 중 · —</i></span>
+        <span class="txt"><b>트리 앙상블 추론</b><i id="st3-note">후보 산출 · —</i></span>
         <span class="beam" aria-hidden="true"></span>
       </li>
-      <li class="step">
+      <li class="step done">
         <span class="node">04</span>
-        <span class="txt"><b>리스크 필터링</b><i>대기 · —</i></span>
+        <span class="txt"><b>리스크 필터링</b><i id="st4-note">유동성 등급 · —</i></span>
         <span class="beam" aria-hidden="true"></span>
       </li>
       <li class="step">
         <span class="node">05</span>
-        <span class="txt"><b>자동 배포 / 대기</b><i>검증 게이트 · —</i></span>
+        <span class="txt"><b>화면 반영</b><i id="st5-note">자동 반영 미연결 · 스냅샷</i></span>
       </li>
     </ol>
     <div class="scanbar">
       <span class="lb">SCAN</span>
       <span class="track" aria-hidden="true"></span>
-      <span class="val">후보 <b>—</b> · 통과 <b>—</b> · 잔여 <b>—</b></span>
+      <span class="val">후보 <b id="sc-cand">—</b> · 상위 <b id="sc-pass">—</b> · 잔여 <b id="sc-left">—</b></span>
     </div>
   </section>
 
@@ -761,8 +781,8 @@ a{color:inherit;text-decoration:none}
         <h2>AI 선별 후보</h2>
         <span class="en">Tree Ensemble Ranking</span>
         <div class="right">
-          <span class="scan-badge"><span class="p"></span>스캐너 가동</span>
-          <span class="chip">후보 —</span>
+          <span class="scan-badge"><span class="p"></span>스캐너 완료</span>
+          <span class="chip" id="pick-count">후보 —</span>
         </div>
       </div>
       <div class="list-progress" aria-hidden="true"></div>
@@ -773,43 +793,11 @@ a{color:inherit;text-decoration:none}
             <th>종목</th>
             <th class="ai">AI 점수</th>
             <th class="ai">상승 확률</th>
-            <th class="ai">기대수익</th>
-            <th class="ai c-rot">회전율</th>
+            <th class="ai" title="20거래일 SPY 대비 기대 초과수익">기대 초과</th>
+            <th class="ai c-rot">유동성</th>
           </tr>
         </thead>
-        <tbody>
-          <tr class="sel">
-            <td><span class="rk">01</span><span class="tk"><i class="sk" style="width:54px"></i><i class="sk sm" style="width:72px"></i></span></td>
-            <td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd c-rot">—</td>
-          </tr>
-          <tr>
-            <td><span class="rk">02</span><span class="tk"><i class="sk" style="width:46px"></i><i class="sk sm" style="width:64px"></i></span></td>
-            <td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd c-rot">—</td>
-          </tr>
-          <tr>
-            <td><span class="rk">03</span><span class="tk"><i class="sk" style="width:58px"></i><i class="sk sm" style="width:78px"></i></span></td>
-            <td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd c-rot">—</td>
-          </tr>
-          <tr>
-            <td><span class="rk">04</span><span class="tk"><i class="sk" style="width:50px"></i><i class="sk sm" style="width:68px"></i></span></td>
-            <td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd c-rot">—</td>
-          </tr>
-          <tr>
-            <td><span class="rk">05</span><span class="tk"><i class="sk" style="width:56px"></i><i class="sk sm" style="width:74px"></i></span></td>
-            <td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd c-rot">—</td>
-          </tr>
-          <tr>
-            <td><span class="rk">06</span><span class="tk"><i class="sk" style="width:44px"></i><i class="sk sm" style="width:62px"></i></span></td>
-            <td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd c-rot">—</td>
-          </tr>
-          <tr>
-            <td><span class="rk">07</span><span class="tk"><i class="sk" style="width:52px"></i><i class="sk sm" style="width:70px"></i></span></td>
-            <td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd c-rot">—</td>
-          </tr>
-          <tr>
-            <td><span class="rk">08</span><span class="tk"><i class="sk" style="width:48px"></i><i class="sk sm" style="width:66px"></i></span></td>
-            <td class="tbd">—</td><td class="tbd">—</td><td class="tbd">—</td><td class="tbd c-rot">—</td>
-          </tr>
+        <tbody id="pick-body">
         </tbody>
       </table>
       </div>
@@ -820,17 +808,17 @@ a{color:inherit;text-decoration:none}
           <span class="blip b1"></span><span class="blip b2"></span><span class="blip b3"></span>
         </div>
         <div class="radar-meta">
-          <b>AI 스캐너 · 자동 탐색 중</b>
-          <p>42축 피처를 훑어 후보를 좁히고 있습니다. 점수는 검증을 통과한 뒤에만 표시됩니다.</p>
+          <b>AI 스캐너 · <span id="radar-when">—</span> 실행</b>
+          <p>46축 피처로 유니버스 전체를 울리고 상위 10종목을 고랐습니다. 점수는 순위 비교용입니다.</p>
           <div class="kv">
-            <span>스캔 깊이 <b>—</b></span>
-            <span>필터 통과 <b>—</b></span>
-            <span>마지막 갱신 <b>—</b></span>
+            <span>스캔 깊이 <b id="radar-depth">—</b></span>
+            <span>유동성 통과 <b id="radar-pass">—</b></span>
+            <span>마지막 갱신 <b id="radar-upd">—</b></span>
           </div>
         </div>
       </div>
       <div class="list-foot">
-        <span>AI 산출값은 전부 <b class="tbd">—</b> · 0건 · 미검증 상태</span>
+        <span id="list-note">AI 점수 절대값은 보정 전 순위용 — 순위 비교에만 쓰세요.</span>
         <span class="right"><span class="chip">정렬 · AI 점수</span></span>
       </div>
     </section>
@@ -842,12 +830,12 @@ a{color:inherit;text-decoration:none}
           <h2>선택 종목</h2>
           <span class="en">Chart</span>
           <div class="right">
-            <div class="tabs" aria-hidden="true"><span>1M</span><span class="on">3M</span><span>6M</span><span>1Y</span></div>
-            <span class="chip">—</span>
+            <div class="tabs" aria-hidden="true"><span>1M</span><span>3M</span><span class="on">6M</span><span>1Y</span></div>
+            <span class="chip" id="sel-chip">—</span>
           </div>
         </div>
         <div class="chart-body">
-          <svg viewBox="0 0 720 220" preserveAspectRatio="none" aria-hidden="true">
+          <svg viewBox="0 0 720 220" preserveAspectRatio="none" aria-hidden="true" id="sel-svg">
             <defs>
               <pattern id="g" width="72" height="44" patternUnits="userSpaceOnUse">
                 <path d="M72 0H0V44" fill="none" stroke="rgba(150,180,212,.07)" stroke-width="1"></path>
@@ -856,62 +844,65 @@ a{color:inherit;text-decoration:none}
                 <stop offset="0" stop-color="rgba(89,203,239,.05)"></stop>
                 <stop offset="1" stop-color="rgba(89,203,239,0)"></stop>
               </linearGradient>
+              <linearGradient id="fade2" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="rgba(89,203,239,.24)"></stop>
+                <stop offset="1" stop-color="rgba(89,203,239,0)"></stop>
+              </linearGradient>
             </defs>
             <rect width="720" height="220" fill="url(#g)"></rect>
             <rect width="720" height="220" fill="url(#fade)"></rect>
             <line x1="0" y1="110" x2="720" y2="110" stroke="rgba(150,180,212,.16)" stroke-width="1" stroke-dasharray="3 5"></line>
+            <path id="sel-area" d=""></path>
+            <polyline id="sel-line" points=""></polyline>
           </svg>
           <div class="chart-scan" aria-hidden="true"></div>
           <div class="chart-hud" aria-hidden="true"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i></div>
-          <div class="chart-yax" aria-hidden="true"><span>—</span><span>—</span><span>—</span><span>—</span><span>—</span></div>
-          <div class="chart-ph">
+          <div class="chart-yax" id="chart-yax" aria-hidden="true"><span id="y1">—</span><span id="y2">—</span><span id="y3">—</span><span id="y4">—</span><span id="y5">—</span></div>
+          <div class="chart-ph" id="chart-ph">
             <div class="box">
               <span class="ico" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M3.5 19.5h17"></path><path d="M6.5 16V10"></path><path d="M11 16V6.5"></path><path d="M15.5 16v-4"></path><path d="M20 16V8"></path>
                 </svg>
               </span>
-              <b>실데이터 연동 대기</b>
-              <div class="q">—</div>
-              <p>검증 전 종목은 차트를 그리지 않습니다</p>
+              <b id="chart-ph-b">종목을 선택하세요</b>
+              <div class="q" id="chart-ph-q">—</div>
+              <p id="chart-ph-p">선택한 종목의 가격 흐름을 표시합니다</p>
             </div>
           </div>
         </div>
-        <div class="chart-axis"><span>—</span><span>—</span><span>—</span><span>—</span><span>—</span></div>
+        <div class="chart-axis" id="chart-axis"><span id="x1">—</span><span id="x2">—</span><span id="x3">—</span><span id="x4">—</span><span id="x5">—</span></div>
       </section>
 
       <section class="card ai-card">
         <div class="card-h">
           <h2>AI 판단 근거</h2>
-          <span class="en">SHAP Contribution</span>
+          <span class="en">Ensemble Evidence</span>
           <div class="right"><span class="chip violet">Tree Ensemble</span></div>
         </div>
         <div class="ai-top">
-          <div class="ai-score"><span class="k">AI 점수</span><span class="v">—</span></div>
+          <div class="ai-score"><span class="k">AI 점수</span><span class="v" id="ai-score-v">—</span></div>
           <div class="ai-meta">
-            <span class="chip">상승 확률 —</span>
-            <span class="chip">신뢰도 —</span>
+            <span class="chip" id="ai-hit">상승 확률 —</span>
+            <span class="chip" id="ai-exp">기대 초과(20일) —</span>
+            <span class="chip" id="ai-liq">유동성 —</span>
           </div>
         </div>
-        <div class="shap">
-          <div class="shap-row"><span class="k"><s></s>모멘텀</span><span class="shap-track" aria-hidden="true"></span><span class="v">—</span></div>
-          <div class="shap-row"><span class="k"><s></s>변동성</span><span class="shap-track" aria-hidden="true"></span><span class="v">—</span></div>
-          <div class="shap-row"><span class="k"><s></s>거래량</span><span class="shap-track" aria-hidden="true"></span><span class="v">—</span></div>
-          <div class="shap-row"><span class="k"><s></s>추세 지속</span><span class="shap-track" aria-hidden="true"></span><span class="v">—</span></div>
-          <div class="shap-row"><span class="k"><s></s>섹터 상대강도</span><span class="shap-track" aria-hidden="true"></span><span class="v">—</span></div>
+        <div class="shap" id="shap-body">
+          <div class="shap-row"><span class="k"><s></s>—</span><span class="shap-track" aria-hidden="true"></span><span class="v">—</span></div>
         </div>
         <div class="shap-foot">
-          <span>기여도는 5개 축의 상대 비중 · 검증 전 <b class="tbd">—</b></span>
-          <span class="right"><span class="chip">모델 —</span></span>
+          <span id="shap-note">모델별 예측 분해 · 피처 기여도(top_features)는 이 스냅샷에 없습니다</span>
+          <span class="right"><span class="chip" id="shap-model">모델 —</span></span>
         </div>
       </section>
 
       <section class="card eng-card" aria-label="AI 엔진 상태">
         <div class="eng-row">
-          <div class="eng"><span class="k">모델 버전</span><b>—</b></div>
-          <div class="eng"><span class="k">마지막 학습</span><b>—</b></div>
-          <div class="eng"><span class="k">피처</span><b class="lit">42축</b></div>
-          <div class="eng"><span class="k">드리프트</span><b>—</b></div>
+          <div class="eng"><span class="k">모델</span><b id="eng-ver">—</b></div>
+          <div class="eng"><span class="k">기준일</span><b id="eng-asof">—</b></div>
+          <div class="eng"><span class="k">피처</span><b class="lit" id="eng-feat">—</b></div>
+          <div class="eng"><span class="k">보유기간</span><b id="eng-hold">—</b></div>
         </div>
         <div class="eng-bar" aria-hidden="true"><i></i></div>
       </section>
@@ -926,7 +917,7 @@ a{color:inherit;text-decoration:none}
         <h2>AI 최적 분산</h2>
         <span class="en">Allocation Sim</span>
         <div class="right">
-          <span class="chip gold">자동 배분 · 대기</span>
+          <span class="chip gold">비중 시뮬 미연동</span>
           <span class="chip">기간 6M</span>
         </div>
       </div>
@@ -960,6 +951,10 @@ a{color:inherit;text-decoration:none}
           <div class="alloc" aria-hidden="true"></div>
         </div>
       </div>
+    <div class="sc-note">
+        <span class="dot"></span>
+        집중 1 · 분산 3 · 분산 10 · AI 최적 분산의 계좌 시뮬은 이번 스냅샷에 없습니다 — 숫자를 채우지 않고 — 로 둡니다.
+      </div>
     </section>
 
     <section class="card">
@@ -988,29 +983,29 @@ a{color:inherit;text-decoration:none}
             <td>실측</td>
           </tr>
           <tr class="ai-row">
-            <td>AI 최적 분산</td>
-            <td class="hide-m">—</td>
-            <td class="tbd">—</td>
-            <td class="tbd">—</td>
-            <td>미검증</td>
+            <td>AI 앙상블 A·20일 · WF</td>
+            <td class="hide-m">2017-2026</td>
+            <td class="pos" id="wf-ret">—</td>
+            <td id="wf-mdd">—</td>
+            <td>실측</td>
           </tr>
           <tr class="ai-row">
-            <td>AI 트리 앙상블</td>
-            <td class="hide-m">—</td>
-            <td class="tbd">—</td>
-            <td class="tbd">—</td>
-            <td>미검증</td>
+            <td>AI 앙상블 A·20일 · 봉인</td>
+            <td class="hide-m">2022-2026</td>
+            <td class="pos" id="se-ret">—</td>
+            <td id="se-mdd">—</td>
+            <td>실측</td>
           </tr>
         </tbody>
       </table>
       <div class="sc-foot">
-        <div><span>기준선</span><b>—</b></div>
-        <div><span>통과 기준</span><b>—</b></div>
-        <div><span>다음 사이클</span><b class="lit">매일 07:15</b></div>
+        <div><span>거래당 초과 (WF·봉인)</span><b id="sf-excess">—</b></div>
+        <div><span>프로핏팩터</span><b id="sf-pf">—</b></div>
+        <div><span>승률 (WF·봉인)</span><b class="lit" id="sf-hit">—</b></div>
       </div>
       <div class="sc-note">
         <span class="dot"></span>
-        기존 두 행은 라이브 실측값입니다. AI 행은 <b class="tbd">—</b> 유지 — 검증 게이트를 통과한 뒤에만 숫자가 채워집니다.
+        AI 두 행은 과거 데이터 워크포워드·봉인 실측 — 고정 20거래일 보유 · 상위 10종목 100% 투입 · 거래비용 반영. 기존 두 행과 기간·비중이 달라 직접 비교는 아니며, 참고 지표이며 투자 권유 아님.
       </div>
     </section>
   </div>
@@ -1021,7 +1016,7 @@ a{color:inherit;text-decoration:none}
       <span class="dt">상세 검증 · Learning <span class="tag">AUTO</span></span>
       <span class="sum-right">
         <span>데이터·규칙판 자동 갱신 · 매일 07:15 KST</span>
-        <span class="chip">로그 —</span>
+        <span class="chip" id="drawer-chip">로그 —</span>
         <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
       </span>
     </summary>
@@ -1030,38 +1025,38 @@ a{color:inherit;text-decoration:none}
         <div class="learn on">
           <div class="n"><s>01</s>COLLECT</div>
           <b>자동 수집</b>
-          <p>장 마감 후 시세·거래량·섹터 데이터를 무인 수집합니다. 실패하면 3회 재시도 후 다음 사이클로 넘깁니다.</p>
+          <p>장 마감 후 시세·거래량·섹터 데이터를 매일 07:15 무인 수집합니다. 실패하면 직전 데이터를 유지합니다.</p>
           <span class="st"><span class="d"></span>매일 07:15</span>
         </div>
         <div class="learn on">
           <div class="n"><s>02</s>FEATURES</div>
-          <b>피처 42축 연산</b>
-          <p>추세·변동성·모멘텀·수급·섹터 상대강도를 42개 축으로 자동 계산합니다.</p>
+          <b>피처 46축 연산</b>
+          <p>추세·변동성·모멘텀·수급·섹터 상대강도를 채택안 A 기준 46개 축으로 계산합니다.</p>
           <span class="st"><span class="d"></span>자동 계산</span>
         </div>
         <div class="learn">
           <div class="n"><s>03</s>LEARN</div>
           <b>추론 · 재학습</b>
-          <p>트리 앙상블이 후보를 탐색하고, 드리프트가 감지되면 주간 재학습을 자동으로 겁니다.</p>
-          <span class="st"><span class="d"></span>대기</span>
+          <p>트리 앙상블(LightGBM·XGBoost·CatBoost)이 20거래일 초과수익을 예측해 후보를 고릅니다.</p>
+          <span class="st"><span class="d"></span>2026-12-11 실행</span>
         </div>
         <div class="learn">
           <div class="n"><s>04</s>GATE</div>
           <b>검증 게이트</b>
-          <p>표본외 성적과 MDD 기준을 통과한 모델만 자동 반영합니다. 실패하면 직전 모델을 그대로 씁니다.</p>
-          <span class="st"><span class="d"></span>미통과 —</span>
+          <p>워크포워드(2017-2026)·봉인(2022-2026) 표본외 성적으로 검증합니다. 자동 반영 게이트는 아직 연결되지 않았습니다.</p>
+          <span class="st"><span class="d"></span>검증 완료</span>
         </div>
       </div>
 
       <div class="gate">
         <div class="log-wrap">
-          <div class="log-head"><b>Learning 로그</b><span>최근 사이클 —</span></div>
+          <div class="log-head"><b>Learning 로그</b><span id="lg-cycle">최근 사이클 —</span></div>
           <ul class="log-list">
-            <li><span class="t">—</span><span class="s">가격·거래량 자동 수집</span><span class="r wait"><i></i>대기</span></li>
-            <li><span class="t">—</span><span class="s">피처 42축 재계산</span><span class="r wait"><i></i>대기</span></li>
-            <li><span class="t">—</span><span class="s">트리 앙상블 추론 · 재학습</span><span class="r wait"><i></i>대기</span></li>
-            <li><span class="t">—</span><span class="s">표본외 검증 게이트</span><span class="r wait"><i></i>판정 대기</span></li>
-            <li><span class="t">—</span><span class="s">모델 반영 / 롤백</span><span class="r wait"><i></i>미반영</span></li>
+            <li><span class="t" id="lg-t">—</span><span class="s">가격·거래량 수집 (유니버스)</span><span class="r done" id="lg-1"><i></i>완료</span></li>
+            <li><span class="t"></span><span class="s">피처 46축 계산</span><span class="r done"><i></i>완료</span></li>
+            <li><span class="t"></span><span class="s">트리 앙상블 추론 · 후보 Top10</span><span class="r done"><i></i>완료</span></li>
+            <li><span class="t"></span><span class="s">표본외 검증 (WF·봉인)</span><span class="r done"><i></i>통과</span></li>
+            <li><span class="t"></span><span class="s">화면 반영</span><span class="r wait"><i></i>수동 스냅샷</span></li>
           </ul>
         </div>
         <div class="gate-rules">
@@ -1078,10 +1073,10 @@ a{color:inherit;text-decoration:none}
   </details>
 
   <div class="foot">
-    <span class="pv">PREVIEW</span>
-    <span>AI 수치는 연동·검증 전 <b class="tbd">—</b>로 표시됩니다.</span>
+    <span class="pv" id="foot-tag">AI 후보 기준일 —</span>
+    <span>AI 후보·검증 수치는 <b id="foot-asof">—</b> 종가 데이터 기준 스냅샷 · 매일 자동 재추론은 미연결</span>
     <span class="sep"></span>
-    <span>매수·매도 권유가 아닙니다.</span>
+    <span>참고 지표이며 투자 권유 아님 · 매수·매도 권유가 아닙니다.</span>
     <span class="sep"></span>
     <span class="mono" style="color:var(--txt4)">ChoKo QUANT · AI Quant Tree Engine</span>
   </div>
@@ -1223,6 +1218,262 @@ a{color:inherit;text-decoration:none}
       document.getElementById('rules-total').textContent = '—';
       document.getElementById('rules-checked').textContent = '—';
       document.getElementById('rules-excl-wrap').hidden = true;
+    });
+})();
+</script>
+
+<script>
+/* AI 실데이터 연동 — ai-quant/data/ai_latest.json (PHASE 2 채택안 A · 20거래일 스냅샷)
+   · 파일을 못 읽거나 값이 없으면 숫자를 지어내지 않고 — 로 남긴다(규칙 상태판과 파일·경로 분리).
+   · 가격 차트만 검색기 데이터(../scripts/data.js)를 처음 한 번 지연 로드한다 — 수록된 종목만 그린다. */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var DATA = null, cur = null, loading = false, waiting = [], chartFail = false;
+
+  function isNum(v) { return typeof v === 'number' && isFinite(v); }
+  function num(v, d) { return isNum(v) ? v.toFixed(d) : '—'; }
+  function pct(v, d) { return isNum(v) ? (v * 100).toFixed(d === undefined ? 1 : d) + '%' : '—'; }
+  function signed(v, d) { return isNum(v) ? (v >= 0 ? '+' : '') + v.toFixed(d === undefined ? 2 : d) + '%' : '—'; }
+  function mmdd(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? m[2] + '/' + m[3] : '—'; }
+  function stamp(s) { var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(s || ''); return m ? m[2] + '/' + m[3] + ' ' + m[4] + ':' + m[5] : '—'; }
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]; }); }
+  function set(id, v) { var e = $(id); if (e) e.textContent = v; }
+  function gauge(id, frac) {
+    var el = $(id); if (!el) return;
+    var bars = el.querySelectorAll('i');
+    var n = Math.round(bars.length * Math.max(0, Math.min(1, frac || 0)));
+    for (var i = 0; i < bars.length; i++) bars[i].className = i < n ? 'on' : '';
+  }
+
+  /* ── 상태 카드 · 파이프라인 ─────────────────────────────────────────── */
+  function fillTop(d) {
+    var m = d.market || {}, md = d.model || {}, ad = d.adopted || {}, v = d.validation || {};
+    if (m.ai_regime) { var rg = $('mk-regime'); rg.textContent = m.ai_regime; rg.classList.remove('dash'); }
+    set('mk-regime-sub', isNum(m.ai_recommended_exposure) ? '노출 ' + Math.round(m.ai_recommended_exposure * 100) + '%' : '산출 대기');
+    set('mk-regime-note', '50일선 위 ' + pct(m.breadth_above_ma50) + ' · 200일선 위 ' + pct(m.breadth_above_ma200));
+    gauge('sg-regime', isNum(m.ai_recommended_exposure) ? m.ai_recommended_exposure : 0);
+    var cash = isNum(m.ai_recommended_exposure) ? 1 - m.ai_recommended_exposure : null;
+    if (cash !== null) { var cb = $('mk-cash'); cb.textContent = String(Math.round(cash * 100)); cb.classList.remove('dash'); }
+    set('mk-cash-note', 'AI 노출 ' + (isNum(m.ai_recommended_exposure) ? Math.round(m.ai_recommended_exposure * 100) + '%' : '—') + ' · 검색기 ' + (m.ckq_regime || '—'));
+    gauge('sg-cash', cash || 0);
+    var okv = !!(v.WF && v.WF.port && v.SEALED && v.SEALED.port);
+    if (okv) { var ms = $('md-state'); ms.textContent = '검증 완료'; ms.classList.remove('dash'); set('md-state-unit', ''); }
+    set('md-state-note', okv ? '워크포워드 2017-2026 · 봉인 2022-2026 실측' : '표본외 게이트 대기 중');
+    gauge('sg-model', okv ? 1 : 0);
+
+    set('pl-run', stamp(d.generated_at));
+    set('pl-cycle', isNum(ad.horizon_days) ? ('A안 · ' + ad.horizon_days + '거래일') : '—');
+    set('st1-note', '유니버스 ' + num(md.universe_size, 0) + '종목 · ' + mmdd(d.as_of));
+    set('st2-note', '피처 ' + num(md.features, 0) + '축 · ' + mmdd(d.as_of) + ' 스냅샷');
+    set('st3-note', num((md.members || []).length, 0) + '모델 앙상블 · Top ' + num(md.top_n, 0));
+    set('st4-note', '유동성 등급 A~D · 상위 ' + num(md.top_n, 0));
+    var uni = isNum(md.universe_size) ? md.universe_size : null;
+    var top = isNum(md.top_n) ? md.top_n : null;
+    set('sc-cand', num(uni, 0));
+    set('sc-pass', num(top, 0));
+    set('sc-left', (uni !== null && top !== null) ? String(uni - top) : '—');
+    set('radar-depth', num(uni, 0));
+    set('radar-pass', num(top, 0));
+    set('radar-upd', mmdd(d.as_of));
+    set('radar-when', mmdd(d.as_of));
+    set('bar-snap', mmdd(d.as_of));
+    set('foot-tag', 'AI 후보 기준일 ' + (d.as_of || '—'));
+    set('foot-asof', d.as_of || '—');
+    set('eng-ver', String(md.name || '—').replace(/^CHOKO-QUANT-AI-/, ''));
+    set('eng-asof', mmdd(d.as_of));
+    set('eng-feat', isNum(md.features) ? md.features + '축' : '—');
+    set('eng-hold', isNum(ad.horizon_days) ? ad.horizon_days + '거래일' : '—');
+    set('shap-model', String(md.name || '—').replace(/^CHOKO-QUANT-AI-/, ''));
+    set('lg-t', stamp(d.generated_at));
+    set('lg-cycle', '최근 사이클 ' + stamp(d.generated_at));
+    set('drawer-chip', '로그 ' + mmdd(d.as_of));
+  }
+
+  /* ── 후보 리스트 ────────────────────────────────────────────────────── */
+  function fillList(d) {
+    var tb = $('pick-body'); if (!tb) return;
+    var ps = d.picks || [];
+    tb.innerHTML = '';
+    ps.forEach(function (p, i) {
+      var tr = document.createElement('tr');
+      tr.setAttribute('data-ticker', p.ticker || '');
+      var dv = p.dolvol20;
+      tr.innerHTML = '<td><span class="rk">' + String(p.rank || i + 1).replace(/^(\d)$/, '0$1') + '</span>'
+        + '<span class="tk"><b>' + esc(p.ticker || '—') + '</b><span>' + esc(p.name || '') + '</span></span></td>'
+        + '<td>' + num(p.score, 4) + '</td>'
+        + '<td>' + pct(p.hist_hit_rate) + '</td>'
+        + '<td class="' + (isNum(p.expected_20d_excess_pct) && p.expected_20d_excess_pct < 0 ? 'neg' : 'pos') + '">'
+        + signed(p.expected_20d_excess_pct, 2) + '</td>'
+        + '<td class="c-rot">' + esc(p.liqGrade || '—')
+        + (isNum(dv) ? ' · $' + Math.round(dv).toLocaleString('en-US') + 'M' : '') + '</td>';
+      tr.addEventListener('click', function () { select(p, tr, true); });
+      tb.appendChild(tr);
+    });
+    set('pick-count', ps.length ? '후보 ' + ps.length : '후보 —');
+    if (ps.length) {
+      var first = tb.querySelector('tr');
+      if (first) first.classList.add('sel');
+      select(ps[0], first, false);
+    }
+  }
+
+  /* ── 선택 종목 · 근거 ───────────────────────────────────────────────── */
+  function fillShap(p) {
+    var box = $('shap-body'); if (!box) return;
+    var names = { lgb: 'LightGBM', xgb: 'XGBoost', cat: 'CatBoost' };
+    var ms = p.model_split || {}, rows = [], mx = 0;
+    Object.keys(names).forEach(function (k) {
+      if (isNum(ms[k])) { rows.push([names[k], ms[k]]); mx = Math.max(mx, Math.abs(ms[k])); }
+    });
+    var tf = ((DATA || {}).top_features) || [];
+    box.innerHTML = '';
+    if (!rows.length && !tf.length) {
+      box.innerHTML = '<div class="shap-row"><span class="k"><s></s>기여도</span><span class="shap-track" aria-hidden="true"></span><span class="v">—</span></div>';
+    }
+    rows.forEach(function (r) {
+      var w = mx > 0 ? Math.max(2, Math.round(Math.abs(r[1]) / mx * 100)) : 0;
+      var row = document.createElement('div');
+      row.className = 'shap-row';
+      row.innerHTML = '<span class="k nm"><s></s>' + r[0] + '</span>'
+        + '<span class="shap-track" aria-hidden="true"><i class="bar" style="width:' + w + '%"></i></span>'
+        + '<span class="v lit">' + num(r[1], 4) + '</span>';
+      box.appendChild(row);
+    });
+    if (tf.length) {
+      var tmx = 0;
+      tf.forEach(function (f) { if (isNum(f.importance)) tmx = Math.max(tmx, f.importance); });
+      tf.slice(0, 6).forEach(function (f) {
+        var w2 = tmx > 0 ? Math.max(2, Math.round((f.importance || 0) / tmx * 100)) : 0;
+        var row2 = document.createElement('div');
+        row2.className = 'shap-row';
+        row2.innerHTML = '<span class="k"><s></s>' + esc(f.name || '—') + '</span>'
+          + '<span class="shap-track" aria-hidden="true"><i class="bar" style="width:' + w2 + '%"></i></span>'
+          + '<span class="v lit">' + num(f.importance, 3) + '</span>';
+        box.appendChild(row2);
+      });
+    }
+    set('shap-note', tf.length
+      ? '피처 기여도 ' + tf.length + '개 · 모델별 예측 분해'
+      : '앙상블 모델별 예측(20거래일 초과) · 피처별 SHAP 기여도는 이 스냅샷에 미포함');
+  }
+
+  function select(p, tr, withChart) {
+    if (!p) return;
+    cur = p;
+    var rows = document.querySelectorAll('#pick-body tr');
+    for (var i = 0; i < rows.length; i++) rows[i].classList.remove('sel');
+    if (tr) tr.classList.add('sel');
+    set('sel-chip', (p.ticker || '—') + ' · ' + (isNum(p.price) ? '$' + num(p.price, 2) : '—') + ' · ' + mmdd((DATA || {}).as_of));
+    var sv = $('ai-score-v');
+    if (sv) { sv.textContent = num(p.score, 4); sv.style.color = 'var(--txt)'; }
+    set('ai-hit', '상승 확률 ' + pct(p.hist_hit_rate));
+    set('ai-exp', '기대 초과(20일) ' + signed(p.expected_20d_excess_pct, 2));
+    set('ai-liq', '유동성 ' + (p.liqGrade || '—'));
+    fillShap(p);
+    if (!withChart) { clearChart(p, '가격 시계열', '종목을 누르면 차트가 표시됩니다'); return; }
+    if (window.MARKET && window.MARKET.series) drawChart(p);
+    else { clearChart(p, '가격 시계열', '차트 데이터를 불러오는 중…'); loadMarket(function () { drawChart(cur); }); }
+  }
+
+  /* ── 차트 (검색기 data.js 지연 로드) ────────────────────────────────── */
+  function loadMarket(cb) {
+    if (window.MARKET && window.MARKET.series) { cb(); return; }
+    waiting.push(cb);
+    if (loading) return;
+    loading = true;
+    var sc = document.createElement('script');
+    sc.src = '../scripts/data.js';
+    sc.async = true;
+    function done() {
+      loading = false;
+      var q = waiting; waiting = [];
+      q.forEach(function (f) { try { f(); } catch (e) { } });
+    }
+    sc.onload = done;
+    sc.onerror = function () { chartFail = true; done(); };
+    document.head.appendChild(sc);
+  }
+
+  function axisOff() {
+    ['y1', 'y2', 'y3', 'y4', 'y5', 'x1', 'x2', 'x3', 'x4', 'x5'].forEach(function (k) { set(k, '—'); });
+  }
+
+  function clearChart(p, title, note) {
+    var line = $('sel-line'), area = $('sel-area');
+    if (line) line.setAttribute('points', '');
+    if (area) area.setAttribute('d', '');
+    var ph = $('chart-ph'); if (ph) ph.hidden = false;
+    set('chart-ph-b', chartFail ? '차트 데이터를 불러오지 못했습니다' : title);
+    set('chart-ph-q', p && p.ticker ? p.ticker : '—');
+    set('chart-ph-p', chartFail ? '검색기 데이터.js 응답 없음 — 숫자를 지어내지 않습니다' : note);
+    axisOff();
+  }
+
+  function drawChart(p) {
+    if (!p) return;
+    var M = window.MARKET || {};
+    var ser = (M.series || {})[p.ticker];
+    if (!ser || !ser.c || ser.c.length < 10) {
+      clearChart(p, '가격 시계열 미수록', '검색기 데이터에 없는 종목 — 차트를 그리지 않고 — 로 둡니다');
+      return;
+    }
+    var N = Math.min(120, ser.c.length);
+    var arr = ser.c.slice(-N);
+    var hi = Math.max.apply(null, arr), lo = Math.min.apply(null, arr);
+    var pad = (hi - lo) * 0.08 || Math.max(hi * 0.02, 0.5);
+    hi += pad; lo -= pad;
+    var W = 720, T = 14, B = 204, pts = [];
+    for (var i = 0; i < N; i++) {
+      var x = (i * W / (N - 1)).toFixed(1);
+      var y = (B - ((arr[i] - lo) / (hi - lo)) * (B - T)).toFixed(1);
+      pts.push(x + ',' + y);
+    }
+    var line = $('sel-line'), area = $('sel-area');
+    if (line) line.setAttribute('points', pts.join(' '));
+    if (area) area.setAttribute('d', 'M0,' + B + ' L' + pts.join(' L') + ' L' + W + ',' + B + ' Z');
+    var ph = $('chart-ph'); if (ph) ph.hidden = true;
+    for (var k = 0; k < 5; k++) set('y' + (k + 1), (hi - (hi - lo) * 0.25 * k).toFixed(2));
+    var dates = (M.dates || []).slice(-N);
+    var idx = [0, Math.round((N - 1) * 0.25), Math.round((N - 1) * 0.5), Math.round((N - 1) * 0.75), N - 1];
+    for (var k2 = 0; k2 < 5; k2++) {
+      var dd = dates[idx[k2]] || '';
+      set('x' + (k2 + 1), dd ? dd.slice(5) : '—');
+    }
+  }
+
+  /* ── 표본외 성적표 ──────────────────────────────────────────────────── */
+  function fillScore(d) {
+    var v = d.validation || {}, wf = v.WF || {}, se = v.SEALED || {};
+    if (wf.port) { set('wf-ret', '×' + num(wf.port.total, 1)); set('wf-mdd', signed(wf.port.mdd * 100, 1)); }
+    if (se.port) { set('se-ret', '×' + num(se.port.total, 1)); set('se-mdd', signed(se.port.mdd * 100, 1)); }
+    var t1 = wf.trade || {}, t2 = se.trade || {};
+    if (isNum(t1.excess_mean) && isNum(t2.excess_mean)) {
+      set('sf-excess', signed(t1.excess_mean * 100, 3) + ' · ' + signed(t2.excess_mean * 100, 3));
+    }
+    if (isNum(t1.profit_factor) && isNum(t2.profit_factor)) {
+      set('sf-pf', num(t1.profit_factor, 2) + ' · ' + num(t2.profit_factor, 2));
+    }
+    if (isNum(t1.hit) && isNum(t2.hit)) {
+      set('sf-hit', pct(t1.hit) + ' · ' + pct(t2.hit));
+    }
+  }
+
+  /* ── 로드 ───────────────────────────────────────────────────────────── */
+  fetch('data/ai_latest.json', { cache: 'no-store' })
+    .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+    .then(function (d) {
+      if (!d || !Array.isArray(d.picks)) throw new Error('picks missing');
+      DATA = d;
+      fillTop(d);
+      fillScore(d);
+      fillList(d);
+      document.documentElement.setAttribute('data-aiq', 'live');
+    })
+    .catch(function () {
+      document.documentElement.setAttribute('data-aiq', 'fallback');
+      set('list-note', 'AI 후보 데이터(ai_latest.json)를 읽지 못했습니다 — 숫자를 채우지 않고 — 로 표시합니다.');
+      set('foot-tag', 'AI 후보 데이터 없음');
     });
 })();
 </script>

@@ -1085,6 +1085,54 @@ def main():
           and '16:10' not in aq,
           'ai-quant/index.html — title 공개 문구 · 시안 문구 0건 · 러너 실제 실행 07:15 KST 표기')
 
+    # 2026-12-13 — PHASE 2 실데이터 연동: ai_latest.json 스키마와 화면 연결을 배포 전에 막는다.
+    #   파일을 못 읽거나 값이 비면 화면이 — 를 유지해야 하고, 숫자를 지어내면 안 된다.
+    try:
+        with open(os.path.join(ROOT, 'ai-quant', 'data', 'ai_latest.json'), encoding='utf-8') as f:
+            al = json.load(f)
+    except Exception:
+        al = None
+    apicks = (al or {}).get('picks') or []
+    a_num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    check('🧭 AI 퀀트 실데이터 = ai_latest.json 스키마 · 후보 10 · 실제 필드',
+          isinstance(al, dict) and str((al or {}).get('schema_version', ''))[:1] == '0'
+          and ymd_ok((al or {}).get('as_of'))
+          and bool(re.match(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$', str((al or {}).get('generated_at', ''))))
+          and ymd_ok(str((al or {}).get('generated_at', ''))[:10])
+          and len(apicks) == 10
+          and [p.get('rank') for p in apicks] == list(range(1, 11))
+          and all(isinstance(p.get('ticker'), str) and p.get('ticker') for p in apicks)
+          and all(a_num(p.get('score')) and a_num(p.get('expected_20d_excess_pct')) for p in apicks)
+          and all(isinstance(p.get('model_split'), dict)
+                  and {'lgb', 'xgb', 'cat'} <= set(p.get('model_split') or {}) for p in apicks)
+          and all(p.get('liqGrade') in (None, 'A', 'B', 'C', 'D') for p in apicks)
+          and ((al or {}).get('model') or {}).get('top_n') == len(apicks),
+          'as_of YYYY-MM-DD · generated_at ISO(KST) · picks 10(rank 1..10 · score · expected_20d_excess_pct · model_split) · top_n=10')
+    amkt = (al or {}).get('market') or {}
+    aval = (al or {}).get('validation') or {}
+    check('🧭 AI 퀀트 실데이터 = 시장 국면 · 검증(WF·봉인) 실측 · 고지 문구',
+          a_num(amkt.get('ai_recommended_exposure')) and 0 <= amkt['ai_recommended_exposure'] <= 1
+          and isinstance(amkt.get('ai_regime'), str) and bool(amkt.get('ai_regime'))
+          and isinstance(amkt.get('ckq_regime'), str) and bool(amkt.get('ckq_regime'))
+          and all(isinstance(aval.get(w), dict) and isinstance(aval[w].get('port'), dict)
+                  and a_num(aval[w]['port'].get('total')) and a_num(aval[w]['port'].get('mdd'))
+                  and isinstance(aval[w].get('trade'), dict) and a_num(aval[w]['trade'].get('hit'))
+                  and a_num(aval[w]['trade'].get('profit_factor')) for w in ('WF', 'SEALED'))
+          and isinstance((al or {}).get('hit_rate_by_score_bucket'), dict)
+          and '미래 수익을 보장하지 않습니다' in str((al or {}).get('disclaimer', ''))
+          and '생존편향' in str((al or {}).get('disclaimer', '')),
+          'ai_recommended_exposure 0~1 · WF/SEALED port(total·mdd)·trade(hit·profit_factor) · disclaimer 고지')
+    check('🧭 AI 퀀트 = 화면이 ai_latest.json 을 읽어 렌더링 · 실패 시 — 폴백 · 규칙판과 파일 분리',
+          "fetch('data/ai_latest.json'" in aq
+          and "fetch('data/rules_state.json'" in aq
+          and 'id="pick-body"' in aq and 'id="ai-score-v"' in aq
+          and 'id="wf-ret"' in aq and 'id="se-ret"' in aq
+          and 'clearChart' in aq and "data-aiq" in aq
+          and '참고 지표이며 투자 권유 아님' in aq
+          and '보정 전 순위용' in aq
+          and 'PREVIEW' not in aq,
+          'ai-quant/index.html — ai_latest.json fetch · 후보/근거/성적표 렌더 · 실패 시 — 유지 · rules_state.json 과 별도 경로')
+
     if not quiet:
         for n, d in PASS:
             print('  ok   %s' % n)
