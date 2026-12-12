@@ -21,7 +21,7 @@ h3{margin:0 0 .4rem;font-size:.98rem;color:var(--gold)}
 p{margin:.45rem 0}
 .quiet{color:var(--quiet);font-size:.85rem}
 .balance{color:var(--gold);font-weight:800}
-/* ---------- 3D 버튼: 깊이·베벨·황동 — 눌리면 내려간다 ---------- */
+/* ---------- 입체 버튼: 깊이·베벨·황동 — 눌리면 내려간다 ---------- */
 .aq-btn{--face1:#5a422b;--face2:#3a2a1a;--face3:#2b1e12;--ed:#9c784b;--dp:#150e07;
   appearance:none;border:1px solid var(--ed);border-radius:.7rem;min-height:44px;padding:.5rem .9rem;
   background:linear-gradient(180deg,var(--face1) 0%,var(--face2) 45%,var(--face3) 100%);
@@ -52,33 +52,19 @@ p{margin:.45rem 0}
 .aq-showcase video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#1b130c}
 .aq-showcase-cap{margin:0;padding:.55rem .8rem;font-size:.85rem;color:var(--quiet);background:#241a11;border-top:1px solid #6b4e2c}
 .aq-case .aq-showcase-cap{color:#e8d5a8}
-/* ---------- 3D 무대 ---------- */
+/* ---------- 가게 진열: 사진 배경 + 매병 동영상 ---------- */
 .aq-stage{margin-bottom:.85rem;border:1px solid #a37e4c;border-radius:.9rem;overflow:hidden;background:linear-gradient(rgba(27,19,12,.68),rgba(27,19,12,.74)),url("assets/antique-store-interior.webp") center/cover;box-shadow:0 .85rem 2rem rgba(16,11,7,.5)}
-.aq-view{position:relative;background:linear-gradient(rgba(18,12,7,.42),rgba(18,12,7,.52)),url("assets/antique-store-interior.webp") center/cover}
-.aq-view canvas,.aq-view figure{width:100%;display:block;aspect-ratio:16/9;margin:0}
-.aq-view canvas{touch-action:pan-y;cursor:grab}
-.aq-view canvas:active{cursor:grabbing}
-.aq-view canvas[hidden],.aq-view figure[hidden]{display:none!important}
-.aq-view figure{background:#1b1410;position:relative}
-.aq-view figure img{display:block;width:100%;height:100%;object-fit:cover;object-position:center}
-.aq-view figure figcaption{position:absolute;left:.6rem;bottom:.5rem;color:#e8dcc4;font-size:.78rem;text-shadow:0 1px 4px #000}
-.aq-plaque{position:absolute;top:.75rem;left:.75rem;z-index:2;display:flex;align-items:center;gap:.55rem;white-space:nowrap;max-width:calc(100% - 1.5rem);
+.aq-shop-head{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.75rem .8rem 0}
+.aq-plaque{display:flex;align-items:center;gap:.55rem;white-space:nowrap;min-width:0;
   padding:.5rem .85rem .55rem .7rem;border:1px solid rgba(239,211,146,.65);border-radius:.6rem;
   background:rgba(19,13,9,.55);box-shadow:0 .3rem 1rem rgba(0,0,0,.5)}
 .aq-plaque svg{width:1.5rem;height:1.5rem;flex:none}
 .aq-plaque .aq-pk{display:block;font-size:.58rem;font-weight:800;letter-spacing:.2em;color:#d8b878}
 .aq-plaque h2{margin:0;font-size:1.22rem;line-height:1.15;color:#f0e2c4;font-weight:600}
-.aq-balance{position:absolute;top:.75rem;right:.75rem;z-index:2;padding:.4rem .55rem;border:1px solid rgba(201,164,94,.4);
+.aq-balance{padding:.4rem .55rem;border:1px solid rgba(201,164,94,.4);
   border-radius:.55rem;background:rgba(19,13,9,.55);color:#eed9a8;font-size:.78rem;font-weight:750;max-width:45%;text-align:right}
-.aq-caption{position:absolute;left:.75rem;bottom:.55rem;z-index:2;margin:0;color:#e8d5a8;font-size:.82rem;text-shadow:0 1px 4px #000}
-.aq-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;padding:.7rem .8rem;border-top:1px solid #6b4e2c;background:#241a11}
-.aq-bar label{font-size:.85rem;font-weight:750;color:#e8d5a8}
-.aq-bar input[type="range"]{flex:1 1 10rem;accent-color:#e9cc8b;min-height:44px}
-.aq-focus{display:flex;flex-wrap:wrap;gap:.5rem;padding:.7rem .8rem;background:#241a11}
-.aq-focus .aq-btn{flex:1 1 9rem}
-.aq-status{margin:0;padding:.55rem .8rem;font-size:.85rem;color:var(--quiet);background:#241a11;border-top:1px solid #4a3520}
-/* ---------- 중간 띠: 오늘의 발견 요약 (버튼 그룹과 정보 테이블 사이) ---------- */
-.aq-strip{display:flex;align-items:center;gap:.7rem;margin:.35rem .8rem .8rem;padding:.55rem .8rem;border-top:1px solid rgba(239,211,146,.45);border-bottom:1px solid rgba(239,211,146,.45);background:rgba(19,13,9,.45)}
+/* ---------- 중간 띠: 오늘의 발견 요약 (동영상과 정보 테이블 사이) ---------- */
+.aq-strip{display:flex;align-items:center;gap:.7rem;margin:.8rem .8rem .8rem;padding:.55rem .8rem;border-top:1px solid rgba(239,211,146,.45);border-bottom:1px solid rgba(239,211,146,.45);background:rgba(19,13,9,.45)}
 .aq-strip-vase{width:1.6rem;height:1.6rem;flex:none}
 .aq-strip-mid{margin:0;min-width:0;flex:1;display:flex;flex-direction:column;line-height:1.3}
 .aq-strip-kicker{font-size:.68rem;font-weight:800;letter-spacing:.18em;color:#d8b878}
@@ -86,9 +72,6 @@ p{margin:.45rem 0}
 .aq-strip-dots{margin:0;display:flex;gap:.4rem;flex:none}
 .aq-dot{width:.55rem;height:.55rem;border-radius:50%;border:1px solid #a37e4c;background:transparent}
 .aq-dot.on{background:#efd392;border-color:#efd392}
-.aq-stage:fullscreen{width:100%;height:100%;overflow:auto;margin:0;border-radius:0;background:#1b130c}
-.aq-stage:fullscreen .aq-view canvas,.aq-stage:fullscreen .aq-view figure{height:min(68vh,800px);aspect-ratio:auto}
-.aq-stage:fullscreen .aq-bar{position:sticky;bottom:0;z-index:3}
 /* ---------- 정보 패널 ---------- */
 .aq-info{border-top:1px solid #6b4e2c;background:#241a11;padding:.8rem .8rem 1.05rem}
 .aq-info-head{display:flex;align-items:center;justify-content:space-between;gap:.6rem}
@@ -114,10 +97,10 @@ p{margin:.45rem 0}
   .aq-stage.aq-info-closed .aq-info-toggle{writing-mode:vertical-rl;min-height:8rem}
 }
 @media(max-width:520px){
-  .aq-plaque{top:.5rem;left:.5rem;padding:.35rem .55rem}
+  .aq-plaque{padding:.35rem .55rem}
   .aq-plaque svg{width:1.05rem;height:1.05rem}
   .aq-plaque h2{font-size:1rem}
-  .aq-balance{top:.5rem;right:.5rem;font-size:.7rem;padding:.28rem .45rem}
+  .aq-balance{font-size:.7rem;padding:.28rem .45rem}
 }
 /* ---------- 카운터 · 목록 · 대화상자 ---------- */
 .aq-panel{background:var(--box);border:1px solid var(--edge);border-radius:.9rem;padding:1rem;margin-bottom:.8rem}
@@ -150,22 +133,17 @@ ul{margin:.5rem 0;padding-left:1.3rem}
   .aq-stage{display:block}
   .aq-case{margin:.7rem .6rem 0}
   .aq-case video{aspect-ratio:16/9}
-  .aq-plaque{top:.5rem;left:.5rem;padding:.3rem .5rem;gap:.4rem;white-space:nowrap}
+  .aq-shop-head{padding:.6rem .6rem 0}
+  .aq-plaque{padding:.3rem .5rem;gap:.4rem;white-space:nowrap}
   .aq-plaque svg{width:1rem;height:1rem}
   .aq-plaque .aq-pk{font-size:.52rem}
   .aq-plaque h2{font-size:.95rem}
-  .aq-balance{top:.5rem;right:.5rem;font-size:.68rem;padding:.25rem .4rem;max-width:38%}
-  .aq-view canvas,.aq-view figure{aspect-ratio:16/10}
-  .aq-bar{gap:.55rem;padding:.6rem}
-  .aq-focus{gap:.65rem;padding:.6rem}
-  .aq-focus .aq-btn,.aq-bar .aq-btn{min-height:52px;padding:.7rem .8rem;font-size:1rem;flex:1 1 44%}
+  .aq-balance{font-size:.68rem;padding:.25rem .4rem;max-width:38%}
   .aq-controls>*{flex:1 1 44%;min-height:52px}
   .aq-btn{min-height:48px}
   .aq-info{border-top:1px solid #6b4e2c;border-left:none;padding:1rem .7rem .7rem;margin-top:1.15rem}
   .aq-stage-main{padding-bottom:.35rem}
-  .aq-focus{margin-bottom:.35rem}
-  .aq-status{margin-bottom:.35rem}
-  .aq-strip{margin:.35rem .6rem .7rem;padding:.5rem .6rem}
+  .aq-strip{margin:.7rem .6rem .7rem;padding:.5rem .6rem}
   .aq-info-table{font-size:.95rem}
   .aq-info-table th,.aq-info-table td{padding:.75rem .25rem}
 }
@@ -174,7 +152,6 @@ dialog::backdrop{background:rgba(5,9,9,.79)}
 button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4db9b;outline-offset:3px}
 </style>
 <script src="js/hq_antique_shop.js?v=20261207-case1" defer></script>
-<script src="js/hq_antique_3d.js?v=20261211-aq3" defer></script>
 </head>
 <body>
 <main class="aq">
@@ -186,30 +163,16 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 <p class="aq-sub">오래된 물건이 새 주인을 기다리는 곳. 오늘의 발견을 살펴보세요.</p>
 </header>
 
-<section class="aq-stage" id="aqStage" aria-label="3D 골동품 가게">
+<section class="aq-stage" id="aqStage" aria-label="골동품 가게">
 <div class="aq-stage-main">
-<div class="aq-view">
+<div class="aq-shop-head">
 <div class="aq-plaque"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.2 2.5h3.6l.3 1.4c1 .4 1.7 1.2 1.7 2.4 0 1-.6 1.7-1 2.6-.4 1 .9 1.8 1.1 3.4.3 2.1-.7 5.6-2 7.2-.7 1-1.4 1.5-1.9 1.5s-1.2-.5-1.9-1.5c-1.3-1.6-2.3-5.1-2-7.2.2-1.6 1.5-2.4 1.1-3.4-.4-.9-1-1.6-1-2.6 0-1.2.7-2 1.7-2.4l.3-1.4Z" fill="rgba(120,170,150,.35)" stroke="#e9cc8b" stroke-width="1.1" stroke-linejoin="round"/></svg><div><span class="aq-pk">CHOKO QUANT</span><h2>골동품 가게</h2></div></div>
 <span class="aq-balance" id="aqBalance">G 지갑 확인 중</span>
-<canvas hidden id="aqCanvas" role="img" aria-label="드래그로 둘러볼 수 있는 3차원 골동품 가게. 가운데 유리 진열장 안에 청자 매병이 있습니다."></canvas>
-<figure id="aqFallback"><img src="assets/antique-store-interior.webp" alt="골동품 가게 내부"><figcaption>가게 내부 사진</figcaption></figure>
-<p class="aq-caption" id="aqCaption">중앙 진열장 · 청자 매병</p>
 </div>
 <section class="aq-showcase aq-case" aria-label="중앙 유리 진열장 · 청자 매병 360도 회전 영상">
 <video src="assets/antique-vase-turntable.mp4" autoplay muted loop playsinline preload="metadata" aria-label="유리 진열장 안 청자 매병이 360도로 회전하는 영상"></video>
 <p class="aq-showcase-cap">유리 진열장 · 청자 매병 360° 회전</p>
 </section>
-<div class="aq-bar"><label for="aqAngle">둘러보기</label><input id="aqAngle" type="range" min="-63" max="63" value="0" step="1"><button type="button" class="aq-btn" id="aqCenter">정면 보기</button><button type="button" class="aq-btn" id="aqFull">전체 화면</button></div>
-<div class="aq-focus">
-<button type="button" class="aq-btn" data-aq-focus="center" aria-pressed="false">중앙 진열장 · 매병</button>
-<button type="button" class="aq-btn" data-aq-focus="left" aria-pressed="false">왼쪽 선반 · 나침반</button>
-<button type="button" class="aq-btn" data-aq-focus="right" aria-pressed="false">오른쪽 선반 · 고서</button>
-<button type="button" class="aq-btn" id="aqApproach">진열장 가까이</button>
-<button type="button" class="aq-btn" id="aqWide">가게 전체 보기</button>
-<button type="button" class="aq-btn" id="aqSpin" aria-pressed="true">회전 멈추기</button>
-<button type="button" class="aq-btn primary" id="aqCounter">카운터로 이동</button>
-</div>
-<p id="aqStatus" class="aq-status" role="status">가게를 여는 중입니다…</p>
 <div class="aq-strip" aria-label="오늘의 발견 요약">
 <svg class="aq-strip-vase" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.2 2.5h3.6l.3 1.4c1 .4 1.7 1.2 1.7 2.4 0 1-.6 1.7-1 2.6-.4 1 .9 1.8 1.1 3.4.3 2.1-.7 5.6-2 7.2-.7 1-1.4 1.5-1.9 1.5s-1.2-.5-1.9-1.5c-1.3-1.6-2.3-5.1-2-7.2.2-1.6 1.5-2.4 1.1-3.4-.4-.9-1-1.6-1-2.6 0-1.2.7-2 1.7-2.4l.3-1.4Z" fill="rgba(120,170,150,.35)" stroke="#e9cc8b" stroke-width="1.1" stroke-linejoin="round"/></svg>
 <p class="aq-strip-mid"><span class="aq-strip-kicker">오늘의 발견</span><strong id="aqStripTitle">오늘의 제안을 확인해 주세요</strong></p>
@@ -253,5 +216,63 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4
 <dialog id="storeConfirm" aria-labelledby="confirmTitle"><h2 id="confirmTitle"></h2><p id="confirmBody"></p><form method="dialog" class="aq-controls"><button type="submit" class="aq-btn" value="cancel">취소</button><button type="submit" class="aq-btn primary" value="yes">확인</button></form></dialog>
 <noscript><p>가게 이용에는 JavaScript가 필요합니다.</p></noscript>
 </main>
+<script>
+/* 정보 패널·중간 띠 동기화: 카운터에 이미 표시된 값만 그대로 읽습니다. */
+window.addEventListener('DOMContentLoaded', () => {
+  const $ = (id) => document.getElementById(id);
+  const stage = $('aqStage'), infoToggle = $('aqInfoToggle');
+  function syncOffer() {
+    const t = $('storeTitle'), g = $('storeGrade'), p = $('storePrice'), r = $('storeRoll');
+    const it = $('aqInfoTitle'), ig = $('aqInfoGrade'), ip = $('aqInfoPrice'), ir = $('aqInfoRoll');
+    if (!it || !t) return;
+    const title = (t.textContent || '').trim();
+    it.textContent = title || '오늘의 제안을 확인해 주세요';
+    if (ig && g) { ig.className = g.className; ig.textContent = g.textContent || ''; }
+    if (ip && p) ip.textContent = (p.textContent || '').trim() || '—';
+    if (ir && r) ir.textContent = (r.textContent || '').trim();
+  }
+  function syncOwned() {
+    const el = $('aqInfoOwned'), list = $('storeOwned');
+    if (!el || !list) return;
+    const rows = list.querySelectorAll('li .item-grade');
+    const items = list.querySelectorAll('li');
+    if (!items.length) { el.textContent = '보유품을 확인하는 중입니다.'; return; }
+    if (!rows.length) { el.textContent = '아직 보유한 골동품이 없습니다.'; return; }
+    el.textContent = '보유 ' + rows.length + '개 · 자세한 목록은 아래 ‘내 골동품’을 보세요.';
+  }
+  function syncBalance() {
+    const b = $('storeBalance'), t = $('aqBalance');
+    if (b && t) t.textContent = (b.textContent || '').trim() || 'G 지갑 확인 중';
+  }
+  function syncStrip() {
+    const titleEl = $('aqStripTitle'), dotsEl = $('aqStripDots'), rollEl = $('storeRoll'), t = $('storeTitle');
+    if (!titleEl) return;
+    const title = t ? (t.textContent || '').trim() : '';
+    titleEl.textContent = title || '오늘의 제안을 확인해 주세요';
+    if (!dotsEl) return;
+    const m = rollEl ? (/오늘\s*(\d+)\s*\//.exec(rollEl.textContent || '') || null) : null;
+    const used = m ? Math.min(3, Math.max(0, parseInt(m[1], 10) || 0)) : 0;
+    dotsEl.querySelectorAll('.aq-dot').forEach((d, i) => d.classList.toggle('on', i < used));
+    dotsEl.setAttribute('aria-label', m ? ('오늘 탐색 ' + used + ' / 3회') : '오늘 탐색 횟수');
+  }
+  if (infoToggle && stage) infoToggle.addEventListener('click', () => {
+    const closed = stage.classList.toggle('aq-info-closed');
+    infoToggle.setAttribute('aria-expanded', String(!closed));
+    infoToggle.textContent = closed ? '펼치기' : '접기';
+  });
+  if (window.MutationObserver) {
+    const obs = new MutationObserver(() => { syncOffer(); syncBalance(); syncStrip(); });
+    ['storeTitle', 'storeGrade', 'storePrice', 'storeRoll', 'storeBalance'].forEach((id) => {
+      const el = $(id);
+      if (el) obs.observe(el, { childList: true, characterData: true, subtree: true });
+    });
+    const offerEl = $('storeOffer');
+    if (offerEl) obs.observe(offerEl, { attributes: true });
+    const ownedEl = $('storeOwned');
+    if (ownedEl) new MutationObserver(syncOwned).observe(ownedEl, { childList: true, subtree: true });
+  }
+  syncOffer(); syncOwned(); syncBalance(); syncStrip();
+});
+</script>
 </body>
 </html>
