@@ -181,6 +181,7 @@ ul{margin:.5rem 0;padding-left:1.3rem}
 .aq-item-balance{margin:.65rem 0 0;color:#d6c3a5;font-size:.88rem}
 @media(max-width:520px){.aq-item-card{min-width:12rem}}
 @media(prefers-reduced-motion:reduce){.aq-item-card .aq-item-icon{animation:none}}
+.aq-item-icon svg{width:clamp(6rem,22vw,8.5rem);height:auto;display:block;margin:auto}
 dialog{color:var(--ink);background:var(--box);border:1px solid var(--edge);border-radius:.9rem;width:min(100% - 2rem,28rem)}
 dialog::backdrop{background:rgba(5,9,9,.79)}
 button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #f4db9b;outline-offset:3px}
@@ -306,6 +307,49 @@ window.addEventListener('DOMContentLoaded', () => {
     dotsEl.querySelectorAll('.aq-dot').forEach((d, i) => d.classList.toggle('on', i < used));
     dotsEl.setAttribute('aria-label', m ? ('오늘 탐색 ' + used + ' / 3회') : '오늘 탐색 횟수');
   }
+
+  /* 실제 아이템 이름별 비주얼: hq_antique_shop.js의 30종 제목과 1:1 매핑 */
+  const AQ_SVG = {
+    postcard:'<rect x="12" y="24" width="76" height="52"/><path d="M12 32l38 24 38-24"/><rect x="70" y="30" width="12" height="14"/>',
+    seal:'<circle cx="50" cy="26" r="10"/><path d="M50 36v22M28 66h44M22 78h56M28 66v12M72 66v12"/>',
+    bookmark:'<path d="M34 12h32v76l-16-13-16 13z"/><circle cx="50" cy="34" r="8"/>',
+    box:'<rect x="16" y="38" width="68" height="42"/><path d="M12 38h76M16 52h68M42 52h16v10H42z"/>',
+    tray:'<ellipse cx="50" cy="58" rx="38" ry="16"/><ellipse cx="50" cy="52" rx="30" ry="11"/><path d="M34 72h32"/>',
+    book:'<path d="M28 14h44v72H28zM28 14c-6 8-6 64 0 72M72 14c6 8 6 64 0 72M38 34h24M38 48h24"/>',
+    clip:'<path d="M38 78V34a12 12 0 0 1 24 0v36a8 8 0 0 1-16 0V38"/>',
+    opener:'<path d="M18 82L66 34l16-18-6 22L34 82zM18 82l8-2-6-6z"/>',
+    blotter:'<rect x="16" y="26" width="68" height="48"/><path d="M26 40h48M26 52h48M26 64h32"/>',
+    key:'<circle cx="34" cy="38" r="16"/><path d="M46 50l34 34M68 72l10-10M58 62l8-8"/>',
+    coaster:'<circle cx="50" cy="50" r="34"/><circle cx="50" cy="50" r="24"/><circle cx="50" cy="50" r="5"/>',
+    flower:'<rect x="20" y="14" width="60" height="72"/><circle cx="50" cy="42" r="7"/><circle cx="38" cy="52" r="7"/><circle cx="62" cy="52" r="7"/><path d="M50 58v18"/>',
+    ticket:'<rect x="12" y="30" width="76" height="40"/><path d="M62 30v40M24 46h26M24 58h18" stroke-dasharray="4 5"/>',
+    bell:'<path d="M28 70a22 22 0 0 1 44 0zM18 76h64"/><circle cx="50" cy="40" r="6"/><path d="M50 82v6"/>',
+    pencils:'<path d="M28 44h44l-6 42H34zM38 44L34 18l8-6 6 32M54 44l4-28 8 4-4 24"/>',
+    compass:'<circle cx="50" cy="50" r="36"/><path d="M50 24l8 26-8 26-8-26zM24 50h52"/>',
+    telescope:'<path d="M20 66L72 26l8 10L30 76zM62 34l14-10 6 8-14 10M42 62L30 88M54 54l14 30"/>',
+    clock:'<circle cx="50" cy="46" r="32"/><path d="M50 28v18l14 8M34 84h32M50 78v6"/>',
+    map:'<path d="M16 24l22-8 24 8 22-8v60l-22 8-24-8-22 8zM38 16v60M62 24v60"/>',
+    stained:'<path d="M28 86V34a22 22 0 0 1 44 0v52zM28 52h44M50 14v72M34 30l32 22M66 30L34 52"/>',
+    calendar:'<rect x="18" y="22" width="64" height="60"/><path d="M18 38h64M34 14v16M66 14v16M30 52h12M46 52h12M30 66h12"/>',
+    sign:'<rect x="14" y="28" width="72" height="40"/><rect x="22" y="36" width="56" height="24"/><path d="M38 82h24"/>',
+    inkwell:'<path d="M32 86V54l8-12h20l8 12v32zM40 42h20M28 86h44"/><path d="M64 18l14 34-8 4L58 24z"/>',
+    pen:'<path d="M66 12l22 22-44 44-24 8 8-24zM58 20l22 22M28 72l-6 14 14-6"/>',
+    crystal:'<circle cx="50" cy="52" r="34"/><path d="M50 18l10 34-10 34-10-34zM16 52h68M30 28l40 48M70 28L30 76"/>',
+    pearl:'<rect x="16" y="38" width="68" height="42"/><path d="M12 38h76M28 64a22 14 0 0 1 44 0M36 64a14 9 0 0 1 28 0"/>'
+  };
+  const AQ_ITEM_VISUAL = {
+    '초대 사옥 기념엽서':'postcard','봉인 인장':'seal','황동 책갈피':'bookmark','나무 명함함':'box','도자기 문구 받침':'tray',
+    '린넨 방명록':'book','황동 서류 집게':'clip','참나무 편지개봉기':'opener','빈티지 잉크 흡수지':'blotter','옛 사옥 열쇠표':'key',
+    '자작나무 컵받침':'coaster','압화 액자':'flower','가죽 승차권 지갑':'ticket','옛날 안내 데스크 종':'bell','회계실 나무 필통':'pencils',
+    '황동 나침반':'compass','황동 단안 망원경':'telescope','청화 도자기 탁상시계':'clock','구시가지 상권 지도':'map','호두나무 문서함':'box',
+    '스테인드글라스 카드꽂이':'stained','가죽 표지 방문자 명부':'book','기하 무늬 황동 소품함':'pearl','철도 회사 포켓 달력':'calendar','법랑 사무실 명패':'sign',
+    '은제 잉크병':'inkwell','은제 만년필':'pen','아르데코 탁상시계':'clock','수정 덮개 나침반':'crystal','자개 문서함':'pearl'
+  };
+  function itemVisualSvg(name) {
+    const key = AQ_ITEM_VISUAL[name];
+    if (!key || !AQ_SVG[key]) return '';
+    return '<svg viewBox="0 0 100 100" fill="rgba(239,211,146,.14)" stroke="#efd392" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + AQ_SVG[key] + '</svg>';
+  }
   let lastItemTitle = '';
   let boughtFlag = false;
   function setSpeech(text) {
@@ -342,7 +386,8 @@ window.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const name = (t.textContent || '').trim();
-    icon.textContent = iconEl ? (iconEl.textContent || '').trim() : '';
+    const svg = itemVisualSvg(name);
+    if (svg) icon.innerHTML = svg; else icon.textContent = iconEl ? (iconEl.textContent || '').trim() : '';
     title.textContent = name;
     const ig = $('aqItemGrade');
     if (ig && g) { ig.className = g.className; ig.textContent = g.textContent || ''; }
