@@ -721,12 +721,17 @@
   /* ══ 💰 9차 — 팀원 운용액을 '내 실제 총순자산'에 연동 ══════════════════════
      · 회사 전체 운용 = 총순자산 × (2.6 + 0.7 × (팀원수 − 1)) [최대 6.0배]
      · 그 풀을 팀원별 '√직종운용 × 베타' 비중으로 나눈다 — 큰 직종·높은 베타가 더 많이 굴린다
+     · 🧪 #913 3안 — 비중은 합이 1 이므로 **한 번 더 β 로 나누지 않는다**. 예전엔 w 를 자기 β 로
+       또 나눠 β 가 약분되고, 저베타(가드 0.3·밸류 0.6) 편성은 7~8배 · 고베타(모멘텀 2.0) 단독은
+       1.3배로 밴드를 벗어났다. 이제 팀원 운용액 합계 = 총순자산 × 2.6~6.0배(개인 천장 전).
      · 각자 천장 = 그 직종의 설계 운용액 × 레벨배율 (8차 고정값) → 146배 폭주를 막는 상한
      · 지갑이 줄면 운용도 같이 줄어 파산 나선이 없다 (총순자산 0 이하 → 운용 0)
      · 사무실·팀원·가구를 사면 총순자산이 그대로라 운용도 유지된다(지출이 아니라 자산) */
     var CREW_LEV;
-  /* 🛡️ P1 (2026-11-30) — AI 팀원이 하루에 벌어올 수 있는 최대치 = 총순자산의 3%.
-     상한이 없으면 상승일마다 순자산의 10~20%가 새 돈으로 찍혀 3개월에 경제가 무너진다. */
+  /* 🛡️ P1 (2026-11-30) — AI 팀원이 하루에 벌거나 잃을 수 있는 최대치 = 총순자산의 6%.
+     상한이 없으면 상승일마다 순자산의 10~20%가 새 돈으로 찍혀 3개월에 경제가 무너진다.
+     🧪 #913 3안 — 3% 이익 전용 상한은 손실을 그대로 둬 팀원 손익이 4구간 전부 마이너스였고,
+     하한 2.6배도 캡에 눌렸다. 이제 6%를 **이익·손실에 똑같이(대칭)** 적용한다. */
     var CREW_DAY_CAP;
   function crewLevNow() {
     var n = Math.max(1, crewPeople().filter(function(p) { return !crewIsResearchSupport(p.role); }).length);
@@ -741,7 +746,7 @@
     var tot = 0;
     crewPeople().forEach(function (p) { var cp = crewInfo(p.role); if (cp && !crewIsResearchSupport(cp.k)) tot += crewAllocW(cp); });
     if (!(tot > 0)) return 0;
-    var a = nw * crewLevNow() * (crewAllocW(c) / tot) / Math.max(0.05, hqNum(c.beta));
+    var a = nw * crewLevNow() * (crewAllocW(c) / tot);   /* 🧪 #913 — β 이중 나눗셈 제거(정규화) */
     return Math.max(0, Math.min(capv, Math.round(a * 100) / 100));
   }
   function personAlloc(p) {
@@ -753,7 +758,7 @@
     var tot = 0;
     crewPeople().forEach(function (q) { var cq = crewInfo(q.role); if (cq && !crewIsResearchSupport(cq.k)) tot += crewAllocW(cq); });
     if (!(tot > 0)) return 0;
-    var a = nw * crewLevNow() * (crewAllocW(c) / tot) / Math.max(0.05, hqNum(c.beta));
+    var a = nw * crewLevNow() * (crewAllocW(c) / tot);   /* 🧪 #913 — β 이중 나눗셈 제거(정규화) */
     return Math.max(0, Math.min(capv, Math.round(a * 100) / 100));
   }
   function personDay(p) {
@@ -1655,8 +1660,8 @@
     pay = Math.round(pay * 100) / 100;
     var fee = crewBonusFee(gross, parts);
     var gain = Math.round((gross - pay - fee) * 100) / 100;
-    /* 🛡️ P1 — 하루 수익 상한(총순자산 3%). 걸리면 팀원별 순수익·경험치도 같은 비율로 줄여
-       화면 숫자와 지갑이 어긋나지 않게 한다. */
+    /* 🛡️ P1 — 하루 손익 상한(총순자산 6% · 이익/손실 대칭). 걸리면 팀원별 순수익·경험치도 같은
+       비율로 줄여 화면 숫자와 지갑이 어긋나지 않게 한다. */
     var capGain = Math.round(Math.max(0, hqTotalNet()) * CREW_DAY_CAP * 100) / 100;
     var capScale = 1;
     if (gain > capGain && gain > 0) {
@@ -1665,6 +1670,13 @@
       gross = Math.round(gross * capScale * 100) / 100;
       fee = crewBonusFee(gross, parts);
       gain = Math.min(capGain, Math.round((gross - pay - fee) * 100) / 100);
+    } else if (gain < -capGain && gain < 0) {
+      /* 🧪 #913 — 손실에도 같은 상한. 예전엔 이익만 깎아 손실일엔 캡이 아무 일도 하지 않았다. */
+      capScale = -capGain / gain;
+      parts.forEach(function (x) { x.v = Math.round(hqNum(x.v) * capScale * 100) / 100; });
+      gross = Math.round(gross * capScale * 100) / 100;
+      fee = crewBonusFee(gross, parts);
+      gain = Math.max(-capGain, Math.round((gross - pay - fee) * 100) / 100);
     }
     SHOP.prize = Math.round((hqNum(SHOP.prize) + gain) * 100) / 100;
     /* 팀원 개인 누적 수익·경험치 — 한 명 한 명 따로 쌓인다 */
@@ -1973,7 +1985,7 @@ try {
   ];
   CREW_NAME_POOL = CREW_NAME_M.concat(CREW_NAME_F);
   CREW_LEV = { base: 2.6, step: 0.7, max: 6.0 };
-  CREW_DAY_CAP = 0.03;
+  CREW_DAY_CAP = 0.06;      /* 🧪 #913 3안 — 3% 이익 전용 → 6% 손익 대칭 */
   CREW_TEND = {
     analyst: 'bal', value: 'safe', candle: 'hot', scout: 'hot', elliott: 'hot', ichimoku: 'bal',
     momentum: 'hot', vcp: 'hot', guard: 'safe', macro: 'bal', factor: 'bal', pm: 'bal',
