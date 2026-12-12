@@ -1,13 +1,19 @@
 {
   "asOf": "2026-12-11",
-  "generatedAt": "2026-12-12T23:27:10+09:00",
-  "generatedAtKst": "2026-12-12 23:27 KST",
+  "generatedAt": "2026-12-12T23:39:31+09:00",
+  "generatedAtKst": "2026-12-12 23:39 KST",
   "lagDays": 1,
   "staleDays": 3,
   "runner": "stock_daily_update.sh · 매일 07:15 KST",
   "source": {
     "market": {
       "file": "hq/ckq_market.js",
+      "asOf": "2026-12-11"
+    },
+    "fearGreed": {
+      "file": "hq/ckq_market.js",
+      "field": "fg.observedAt",
+      "observedAt": "2026-12-11T21:58:30+00:00",
       "asOf": "2026-12-11"
     },
     "index": {
@@ -26,9 +32,10 @@
     "excluded": 0,
     "excludedStale": 0,
     "excludedUnknown": 0,
+    "excludedNoAsOf": 0,
     "text": "경계 신호 5 / 유효 5",
     "hint": "규칙끼리 답이 갈릴 때가 판단할 지점입니다",
-    "basis": "주의·위험 단계(극단적 공포 포함)를 합산한 경계 신호 수이며 매수/매도 방향 신호가 아닙니다. 확인 불가이거나 기준일이 최신 원천 기준일보다 3일 이상 뒤처진 규칙은 집계에서 뺍니다."
+    "basis": "주의·위험 단계(극단적 공포 포함)를 합산한 경계 신호 수이며 매수/매도 방향 신호가 아닙니다. 확인 불가이거나 자체 관측일이 없는 규칙, 기준일이 최신 원천 기준일보다 3일 이상 뒤처진 규칙은 집계에서 뺍니다."
   },
   "note": "참고 지표이며 투자 권유 아님",
   "rules": [
@@ -90,8 +97,9 @@
       "label": "극단적 공포",
       "tone": "risk",
       "asOf": "2026-12-11",
-      "source": "hq/ckq_market.js · 공포탐욕 점수",
-      "detail": "24.5 극단적 공포 · 0~100 (25 이하 공포 / 75 이상 탐욕)",
+      "source": "hq/ckq_market.js · 공포탐욕 점수 · 관측시각(fg.observedAt ← CNN Fear & Greed timestamp)",
+      "observedAt": "2026-12-11T21:58:30+00:00",
+      "detail": "24.5 극단적 공포 · 관측 2026-12-11 · 0~100 (25 이하 공포 / 75 이상 탐욕)",
       "action": "공포가 극단입니다. 규칙상 매수 쪽 신호지만, 지수 추세 규칙이 이탈이면 '떨어지는 칼'이 될 수 있어 분할로만 접근하세요.",
       "rule": "공포탐욕지수는 시장 참여 심리를 0~100으로 나타냅니다. 25 이하는 극단적 공포, 75 이상은 탐욕(과열)로 봅니다.",
       "caution": "심리 지표는 시점을 맞히지 못합니다. 극단적 공포가 오래 이어질 수 있고, 탐욕도 더 과열될 수 있습니다.",

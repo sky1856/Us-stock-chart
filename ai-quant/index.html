@@ -669,7 +669,7 @@ a{color:inherit;text-decoration:none}
       <span class="dot" aria-hidden="true"></span><span class="hi">참고 지표이며 투자 권유 아님</span>
       <span class="break-m" aria-hidden="true">·</span><span>배지를 누르면 룰 설명·주의가 펼쳐집니다</span>
     </div>
-    <div class="rules-basis" id="rules-basis">주의·위험 단계(극단적 공포 포함)를 합산한 경계 신호 수이며 매수/매도 방향 신호가 아닙니다. 확인 불가이거나 기준일이 최신 원천 기준일보다 3일 이상 뒤처진 규칙은 집계에서 뺍니다.</div>
+    <div class="rules-basis" id="rules-basis">주의·위험 단계(극단적 공포 포함)를 합산한 경계 신호 수이며 매수/매도 방향 신호가 아닙니다. 확인 불가이거나 자체 관측일이 없는 규칙, 기준일이 최신 원천 기준일보다 3일 이상 뒤처진 규칙은 집계에서 뺍니다.</div>
   </section>
 
   <!-- ══ 시장 국면 · 권장 현금 비중 · 모델 검증 상태 + 자동 파이프라인 ══ -->
@@ -1114,8 +1114,9 @@ a{color:inherit;text-decoration:none}
     b.querySelector('.sv').textContent = r.label || '확인 불가';
     var af = b.querySelector('.af');
     if (af) {
-      af.textContent = r.asOf ? shortDate(r.asOf) + (r.stale ? ' 오래됨' : '') : '—';
-      af.title = (r.asOf ? '원천 기준일 ' + r.asOf : '원천 기준일 없음') + (r.source ? ' · ' + r.source : '')
+      /* asOf 가 없으면: 확인 불가 규칙은 '—', 값은 있는데 관측일을 모르는 규칙(공포탐욕)은 '미확인' */
+      af.textContent = r.asOf ? shortDate(r.asOf) + (r.stale ? ' 오래됨' : '') : (r.state === 'unknown' ? '—' : '미확인');
+      af.title = (r.asOf ? '원천 기준일 ' + r.asOf : (r.state === 'unknown' ? '원천 기준일 없음' : '관측일 미확인')) + (r.source ? ' · ' + r.source : '')
         + (r.excludeReason ? ' · ' + r.excludeReason + ' → 집계 제외' : '');
     }
     b.title = r.name + ' · ' + (r.label || '확인 불가') + ' — ' + (r.detail || '');
@@ -1136,7 +1137,7 @@ a{color:inherit;text-decoration:none}
     document.getElementById('rp-action').textContent = r.action || '—';
     document.getElementById('rp-rule').textContent = r.rule || '—';
     document.getElementById('rp-caution').textContent = r.caution || '—';
-    document.getElementById('rp-asof').textContent = r.asOf || '없음';
+    document.getElementById('rp-asof').textContent = r.asOf || (r.state === 'unknown' ? '없음' : '관측일 미확인');
     document.getElementById('rp-source').textContent = r.source || '—';
     var ex = document.getElementById('rp-excl');
     ex.hidden = !r.excluded;
@@ -1181,6 +1182,7 @@ a{color:inherit;text-decoration:none}
         var why = [];
         if (s.excludedStale) why.push('오래됨 ' + s.excludedStale);
         if (s.excludedUnknown) why.push('확인 불가 ' + s.excludedUnknown);
+        if (s.excludedNoAsOf) why.push('관측일 없음 ' + s.excludedNoAsOf);
         document.getElementById('rules-excl').textContent = n;
         document.getElementById('rules-excl-why').textContent = why.length ? '(' + why.join(' · ') + ')' : '';
       }
