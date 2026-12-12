@@ -212,19 +212,38 @@ def simulate_exit(pred: pd.DataFrame, h: int, exit_mode: str = "fixed", cost: fl
                opp=TE.opp_metrics(pd.Series(cashws, index=dates), TE.bench_returns(c, "SPY")),
                opp_qqq=TE.opp_metrics(pd.Series(cashws, index=dates), TE.bench_returns(c, "QQQ")))
     if exit_mode == "masan":
-        # 마삼 청산 후 재매수 가격 비교(몇 번 팔았는지 / 몇 번을 더 비싸게 되샀는지)
+        # 마삼 청산 → 다음 재진입 가격 비교(몇 번 팔았는지 / 몇 번을 더 비싸게 되샀는지)
         ex = tr[tr["reason"] == "masan"]
-        res["masan"] = dict(exits=int(len(ex)), days=int(len(masan_days)))
+        dates_sorted = sorted(tr["entry_date"].unique())
+        higher = lower = pairs = 0
+        diffs = []
+        for d_exit, g in ex.groupby("exit_date"):
+            nxt = [x for x in dates_sorted if x > d_exit]
+            if not nxt:
+                continue
+            re_entry = tr[tr["entry_date"] == nxt[0]].set_index("ticker")
+            for _, row in g.iterrows():
+                if row["ticker"] in re_entry.index:
+                    px = float(re_entry.loc[row["ticker"], "entry_px"])
+                    pairs += 1
+                    diffs.append(px / row["exit_px"] - 1)
+                    if px > row["exit_px"]:
+                        higher += 1
+                    else:
+                        lower += 1
+        res["masan"] = dict(exits=int(len(ex)), masan_days=int(len(masan_days)),
+                            rebuy_pairs=pairs, rebought_higher=higher, rebought_lower=lower,
+                            avg_rebuy_diff_pct=float(np.mean(diffs) * 100) if diffs else None)
     return dict(**res, trades=tr, nav=nav_s)
 
 
 # ---------------------------------------------------------------- 실행
 def estimate() -> None:
     print("""[실행 계획 — 아직 돌리지 않음]
-- 대상: 채택안 1개 (예: h10_A) 예측 26개 파일 재사용, 재학습 없음
+- 대상: 채택안 A·20일(h20_A) 예측 26개 파일 재사용, 재학습 없음
 - 변형: fixed / atr_trail / ma20 / masan / masan+panic = 5종 × 비용 2단(0.08%·0.25%) = 10회
 - 구간: 워크포워드 2017~2026 + 봉인 2022~2026 = 20회 시뮬레이션
-- 연산: 시뮬레이션 1회 약 3~6초(2,500거래일 × ~500거래) → **총 1~2분** (데이터 로드 포함 3분 이내)
+- 연산: 시뮬레이션 1회 약 5~10초(2,500거래일 × ~600거래, 40일 캡 스캔) → **총 20회 = 3~4분**
 - 추가 연산 없음(재학습·피처 재계산 없음). ^IXIC는 data/nasdaq.parquet(3,089행) 사용.""")
 
 
