@@ -508,6 +508,9 @@ a{color:inherit;text-decoration:none}
 .tbl td.pos{color:var(--up)}
 .tbl td.neg{color:var(--dn)}
 .tbl td .unit{font-size:9.5px;color:var(--txt4)}
+/* 표기 정정(2026-12-13, Dot 리뷰) — 구간 적중률은 종목별 확률이 아니다. 하단 안내가 모바일에서도 줄바꿈되도록 flex 축소 허용 */
+.list-foot #list-note{min-width:0;flex:1 1 auto;line-height:1.5}
+.list-foot #list-hit-note{font-weight:600;color:var(--txt3)}
 .chart-ph[hidden]{display:none}
 #sel-line{fill:none;stroke:rgba(89,203,239,.92);stroke-width:1.5;vector-effect:non-scaling-stroke}
 #sel-area{fill:url(#fade2)}
@@ -708,7 +711,7 @@ a{color:inherit;text-decoration:none}
     </div>
     <div class="st-card violet">
       <div class="st-k"><span class="mini" style="background:var(--violet)"></span>모델 검증 상태</div>
-      <div class="st-v"><b class="dash" id="md-state">—</b><span id="md-state-unit">미검증</span></div>
+      <div class="st-v"><b class="dash" id="md-state" title="내부 백테스트 결과 — 독립 재검증 전">—</b><span id="md-state-unit">미검증</span></div>
       <div class="st-sub" id="md-state-note">표본외 게이트 대기 중</div>
       <div class="st-gauge" id="sg-model" aria-hidden="true"><i></i><i></i><i></i></div>
     </div>
@@ -792,7 +795,7 @@ a{color:inherit;text-decoration:none}
           <tr>
             <th>종목</th>
             <th class="ai">AI 점수</th>
-            <th class="ai">상승 확률</th>
+            <th class="ai" title="동일 점수 구간의 과거 SPY 초과 적중률(종목별 확률 아님)">구간 적중률</th>
             <th class="ai" title="20거래일 SPY 대비 기대 초과수익">기대 초과</th>
             <th class="ai c-rot">유동성</th>
           </tr>
@@ -818,7 +821,7 @@ a{color:inherit;text-decoration:none}
         </div>
       </div>
       <div class="list-foot">
-        <span id="list-note">AI 점수 절대값은 보정 전 순위용 — 순위 비교에만 쓰세요.</span>
+        <span id="list-note">AI 점수 절대값은 보정 전 순위용 — 순위 비교에만 쓰세요. · <b id="list-hit-note">구간 적중률 = 동일 점수 구간 과거 SPY 초과 적중률(종목별 확률 아님)</b></span>
         <span class="right"><span class="chip">정렬 · AI 점수</span></span>
       </div>
     </section>
@@ -883,7 +886,7 @@ a{color:inherit;text-decoration:none}
         <div class="ai-top">
           <div class="ai-score"><span class="k">AI 점수</span><span class="v" id="ai-score-v">—</span></div>
           <div class="ai-meta">
-            <span class="chip" id="ai-hit">상승 확률 —</span>
+            <span class="chip" id="ai-hit" title="동일 점수 구간의 과거 SPY 초과 적중률(종목별 확률 아님)">과거 구간 적중률(vs SPY) —</span>
             <span class="chip" id="ai-exp">기대 초과(20일) —</span>
             <span class="chip" id="ai-liq">유동성 —</span>
           </div>
@@ -1043,8 +1046,8 @@ a{color:inherit;text-decoration:none}
         <div class="learn">
           <div class="n"><s>04</s>GATE</div>
           <b>검증 게이트</b>
-          <p>워크포워드(2017-2026)·봉인(2022-2026) 표본외 성적으로 검증합니다. 자동 반영 게이트는 아직 연결되지 않았습니다.</p>
-          <span class="st"><span class="d"></span>검증 완료</span>
+          <p>워크포워드(2017-2026)·봉인(2022-2026) 표본외 성적을 냅니다. 자동 반영 게이트는 아직 연결되지 않았습니다.</p>
+          <span class="st"><span class="d"></span>백테스트 결과 · 독립 재검증 전</span>
         </div>
       </div>
 
@@ -1055,7 +1058,7 @@ a{color:inherit;text-decoration:none}
             <li><span class="t" id="lg-t">—</span><span class="s">가격·거래량 수집 (유니버스)</span><span class="r done" id="lg-1"><i></i>완료</span></li>
             <li><span class="t"></span><span class="s">피처 46축 계산</span><span class="r done"><i></i>완료</span></li>
             <li><span class="t"></span><span class="s">트리 앙상블 추론 · 후보 Top10</span><span class="r done"><i></i>완료</span></li>
-            <li><span class="t"></span><span class="s">표본외 검증 (WF·봉인)</span><span class="r done"><i></i>통과</span></li>
+            <li><span class="t"></span><span class="s">표본외 백테스트 (WF·봉인)</span><span class="r done"><i></i>백테스트</span></li>
             <li><span class="t"></span><span class="s">화면 반영</span><span class="r wait"><i></i>수동 스냅샷</span></li>
           </ul>
         </div>
@@ -1074,7 +1077,7 @@ a{color:inherit;text-decoration:none}
 
   <div class="foot">
     <span class="pv" id="foot-tag">AI 후보 기준일 —</span>
-    <span>AI 후보·검증 수치는 <b id="foot-asof">—</b> 종가 데이터 기준 스냅샷 · 매일 자동 재추론은 미연결</span>
+    <span>AI 후보·백테스트 수치는 <b id="foot-asof">—</b> 종가 데이터 기준 스냅샷 · 매일 자동 재추론은 미연결</span>
     <span class="sep"></span>
     <span>참고 지표이며 투자 권유 아님 · 매수·매도 권유가 아닙니다.</span>
     <span class="sep"></span>
@@ -1258,7 +1261,7 @@ a{color:inherit;text-decoration:none}
     set('mk-cash-note', 'AI 노출 ' + (isNum(m.ai_recommended_exposure) ? Math.round(m.ai_recommended_exposure * 100) + '%' : '—') + ' · 검색기 ' + (m.ckq_regime || '—'));
     gauge('sg-cash', cash || 0);
     var okv = !!(v.WF && v.WF.port && v.SEALED && v.SEALED.port);
-    if (okv) { var ms = $('md-state'); ms.textContent = '검증 완료'; ms.classList.remove('dash'); set('md-state-unit', ''); }
+    if (okv) { var ms = $('md-state'); ms.textContent = '백테스트 결과'; ms.classList.remove('dash'); set('md-state-unit', '독립 재검증 전'); }
     set('md-state-note', okv ? '워크포워드 2017-2026 · 봉인 2022-2026 실측' : '표본외 게이트 대기 중');
     gauge('sg-model', okv ? 1 : 0);
 
@@ -1367,7 +1370,7 @@ a{color:inherit;text-decoration:none}
     set('sel-chip', (p.ticker || '—') + ' · ' + (isNum(p.price) ? '$' + num(p.price, 2) : '—') + ' · ' + mmdd((DATA || {}).as_of));
     var sv = $('ai-score-v');
     if (sv) { sv.textContent = num(p.score, 4); sv.style.color = 'var(--txt)'; }
-    set('ai-hit', '상승 확률 ' + pct(p.hist_hit_rate));
+    set('ai-hit', '과거 구간 적중률(vs SPY) ' + pct(p.hist_hit_rate));
     set('ai-exp', '기대 초과(20일) ' + signed(p.expected_20d_excess_pct, 2));
     set('ai-liq', '유동성 ' + (p.liqGrade || '—'));
     fillShap(p);

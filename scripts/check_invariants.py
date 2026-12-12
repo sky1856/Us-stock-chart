@@ -1132,6 +1132,19 @@ def main():
           and '보정 전 순위용' in aq
           and 'PREVIEW' not in aq,
           'ai-quant/index.html — ai_latest.json fetch · 후보/근거/성적표 렌더 · 실패 시 — 유지 · rules_state.json 과 별도 경로')
+    # 2026-12-13 — Dot 리뷰: 두 표기를 의미에 맞게 고정한다.
+    #   ① hist_hit_rate 는 종목별 상승 확률이 아니라 동일 점수 구간의 과거 SPY 초과 적중률이다.
+    #   ② 검증 숫자가 있다는 것만으로 '검증 완료'처럼 적지 않는다(독립 재검증 전 = 백테스트 결과).
+    check('🧭 AI 퀀트 표기 = 구간 적중률(종목별 확률 아님) · 백테스트 결과(독립 재검증 전)',
+          '상승 확률' not in aq
+          and '검증 완료' not in aq
+          and '구간 적중률' in aq
+          and '동일 점수 구간 과거 SPY 초과 적중률(종목별 확률 아님)' in aq
+          and '과거 구간 적중률(vs SPY)' in aq
+          and aq.count('과거 구간 적중률(vs SPY)') >= 2
+          and '백테스트 결과' in aq
+          and '독립 재검증 전' in aq,
+          'ai-quant/index.html — 상승 확률·검증 완료 0건 · 표 헤더=구간 적중률 · 상세 칩=과거 구간 적중률(vs SPY) · 상태=백테스트 결과(독립 재검증 전)')
 
     if not quiet:
         for n, d in PASS:
