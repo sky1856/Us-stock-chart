@@ -167,12 +167,12 @@ ul{margin:.5rem 0;padding-left:1.3rem}
 
 /* ---------- 뽑은 아이템 공개: 진열장 클로즈업 + 어두운 카드 ---------- */
 .aq-item-card{width:16.5%;min-width:13rem;padding:0;border:none;background:transparent;box-shadow:none}
-.aq-glass{position:relative;padding:1.4rem .6rem 1rem;border:2px solid rgba(239,211,146,.85);border-radius:.55rem;background:linear-gradient(160deg,rgba(255,235,190,.16),rgba(30,20,10,.28) 55%,rgba(255,215,140,.12));box-shadow:0 0 2.2rem rgba(255,205,110,.45),inset 0 0 2rem rgba(255,220,150,.28)}
+.aq-glass{position:relative;perspective:700px;padding:1.4rem .6rem 1rem;border:2px solid rgba(239,211,146,.85);border-radius:.55rem;background:linear-gradient(160deg,rgba(255,235,190,.16),rgba(30,20,10,.28) 55%,rgba(255,215,140,.12));box-shadow:0 0 2.2rem rgba(255,205,110,.45),inset 0 0 2rem rgba(255,220,150,.28)}
 .aq-glass::before,.aq-glass::after{content:"✦";position:absolute;color:#ffe9ad;text-shadow:0 0 .8rem rgba(255,215,130,.95)}
 .aq-glass::before{top:.55rem;left:.8rem}
 .aq-glass::after{right:.8rem;bottom:.55rem}
-.aq-item-card .aq-item-icon{font-size:clamp(4.6rem,16vw,7rem);filter:drop-shadow(0 0 1.1rem rgba(255,214,130,.85));animation:aqGlow 2.4s ease-in-out infinite}
-@keyframes aqGlow{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
+.aq-item-card .aq-item-icon{font-size:clamp(4.6rem,16vw,7rem);filter:drop-shadow(0 0 1.1rem rgba(255,214,130,.85));animation:aqSpin360 6s linear infinite;transform-style:preserve-3d;backface-visibility:visible;display:inline-block}
+@keyframes aqSpin360{from{transform:rotateY(0deg)}to{transform:rotateY(360deg)}}
 .aq-item-info{margin-top:.75rem;padding:1rem .9rem;border:1px solid rgba(239,211,146,.55);border-radius:.85rem;background:rgba(12,9,6,.84);box-shadow:0 .9rem 2rem rgba(0,0,0,.55)}
 .aq-item-info .aq-item-title{font-size:clamp(1.3rem,5vw,1.75rem)}
 .aq-item-info .aq-item-meta{justify-content:center;margin:.45rem 0 .8rem}
