@@ -16,6 +16,7 @@ trade_eval.simulate 를 그대로 쓴다(동일성 검증 포함).
 사용
   python3 scripts/quant_ai/exit_verify.py --validate   # 기준선 동일성 검사만
   python3 scripts/quant_ai/exit_verify.py --all        # 20회 시뮬레이션 + JSON
+  python3 scripts/quant_ai/exit_verify.py --grid       # 보유기간 격자 5·10·20·40·60일 (부가: hold_grid_extras.py)
 """
 from __future__ import annotations
 
@@ -89,7 +90,7 @@ def masan_gate(dates: pd.DatetimeIndex, panic: bool = False) -> pd.Series:
 
 # ---------------------------------------------------------------- 오버레이 시뮬레이터
 def sim_overlay(pred: pd.DataFrame, mode: str, cost: float, window: str, panic: bool = False,
-                max_hold: int | None = None) -> dict:
+                max_hold: int | None = None, first_offset: int | None = None) -> dict:
     """슬롯(최대 TOP_N) 포트폴리오 + 청산 오버레이. 신호 t 종가 → t+1 시가 진입/청산."""
     d0, d1 = TE.WINDOWS[window]
     d1 = str(pred["date"].max().date())
@@ -118,7 +119,7 @@ def sim_overlay(pred: pd.DataFrame, mode: str, cost: float, window: str, panic: 
     cash_d = C.CASH_RATE / 252
     nav, navs, cashws = 1.0, [], []
     positions, trades = [], []
-    first = j0 + FIRST_ENTRY_OFFSET
+    first = j0 + (FIRST_ENTRY_OFFSET if first_offset is None else first_offset)
 
     for j in range(j0, n):
         d = dates[j]
@@ -303,6 +304,88 @@ def run_all() -> dict:
     return res
 
 
+HOLD_CAPS = (5, 10, 20, 40, 60)
+REF_SIGNALS = ("h5_A", "h10_A")     # 이미 저장된 예측(재학습 없음) — 타겟 자체를 바꾼 대조행
+REF_CAPS = (5, 10, 20)
+COSTS = (0.0008, 0.0025)
+
+
+def yearly_stats(nav: pd.Series, tr: pd.DataFrame) -> dict:
+    """연도별 수익률·MDD(연중 고점 대비)·거래 통계."""
+    out = {}
+    for y in sorted({d.year for d in nav.index}):
+        nv = nav[nav.index.year == y]
+        if not len(nv):
+            continue
+        prev = nav[nav.index < nv.index[0]]
+        base = float(prev.iloc[-1]) if len(prev) else 1.0
+        rel = nv / base
+        d = dict(total=float(rel.iloc[-1] - 1),
+                 mdd=float((rel / rel.cummax() - 1).min()))
+        ty = tr[pd.to_datetime(tr["entry_date"]).dt.year == y] if len(tr) else tr
+        if len(ty):
+            d.update(n=int(len(ty)), excess_mean=float(ty["excess_net"].mean()),
+                     hit=float((ty["excess_net"] > 0).mean()))
+        out[int(y)] = d
+    return out
+
+
+def run_grid() -> dict:
+    """5·10·20·40·60거래일 고정 보유 격자 — 동일 신호(h20_A) · 비용 2단 · 구간 2개."""
+    res = {"grid": {}, "reference": {}, "meta": {}}
+
+    def one(pred, window, cap, cost, sig_tag):
+        d0, d1 = TE.WINDOWS[window]
+        d1 = str(pred["date"].max().date())
+        t0 = time.time()
+        sim = sim_overlay(pred, "none", cost, window, max_hold=cap)
+        nav, tr, cw = sim["nav"], sim["trades"], sim["cash_w"]
+        pm, tm = TE.port_metrics(nav), TE.trade_metrics(tr)
+        opp = TE.opp_metrics(cw, sim["bench"])
+        tv = turnover(tr, nav)
+        row = dict(signal=sig_tag, window=window, cap=cap, cost=cost, port=pm, trade=tm,
+                   opp=opp, turnover=tv,
+                   avg_days=float(tr["days"].mean()) if len(tr) else None,
+                   yearly=yearly_stats(nav, tr))
+        print(f"{window:7} {sig_tag:6} cap={cap:<3} cost={cost:.4f} n={tm['n']:>5} "
+              f"ex={tm['excess_mean']*100:+.3f}% med={tm['excess_median']*100:+.3f}% "
+              f"hit={tm['hit']:.3f} PF={tm['profit_factor']:.2f} avgL={tm['avg_loss']*100:+.2f}% "
+              f"p5={tm['p5_loss']*100:+.2f}% seq={tm['max_consec_loss']} "
+              f"tot={pm['total']*100:+.1f}% cagr={pm['cagr']*100:+.1f}% mdd={pm['mdd']*100:.1f}% "
+              f"sh={pm['sharpe']:.2f} turns={tv['trades_per_year']:.0f} "
+              f"days={row['avg_days']:.1f} ({time.time()-t0:.0f}s)", flush=True)
+        return row
+
+    for window in ("WF", "SEALED"):
+        pred = TE.load_preds("h20_A", window)
+        if pred.empty:
+            print(f"h20_A/{window}: 예측 없음")
+            continue
+        res["meta"][window] = dict(pred_first=str(pred["date"].min().date()),
+                                   pred_last=str(pred["date"].max().date()),
+                                   pred_days=int(pred["date"].nunique()),
+                                   pred_rows=int(len(pred)))
+        for cap in HOLD_CAPS:
+            for cost in COSTS:
+                res["grid"][f"{window}|h20_A|{cap}|{cost}"] = one(pred, window, cap, cost, "h20_A")
+
+    for window in ("WF", "SEALED"):
+        for sig in REF_SIGNALS:
+            pred = TE.load_preds(sig, window)
+            if pred.empty:
+                print(f"{sig}/{window}: 예측 없음(참고행 생략)")
+                continue
+            for cap in REF_CAPS:
+                for cost in COSTS:
+                    res["reference"][f"{window}|{sig}|{cap}|{cost}"] = one(
+                        pred, window, cap, cost, sig)
+
+    (OUT / "phase2_hold_grid.json").write_text(
+        json.dumps(res, ensure_ascii=False, indent=1, default=float))
+    print("saved", OUT / "phase2_hold_grid.json")
+    return res
+
+
 def validate() -> None:
     """고정 20일 기준선이 PHASE 2 결과와 같은지 확인."""
     base = json.loads((OUT / "phase2_matrix.json").read_text())
@@ -330,10 +413,13 @@ def validate() -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--all", action="store_true")
+    ap.add_argument("--grid", action="store_true")
     ap.add_argument("--validate", action="store_true")
     a = ap.parse_args()
     if a.validate:
         validate()
+    elif a.grid:
+        run_grid()
     elif a.all:
         run_all()
     else:
