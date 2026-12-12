@@ -188,8 +188,9 @@ ul{margin:.5rem 0;padding-left:1.3rem}
 .aq-shop-enter{animation:aqShopIn .65s cubic-bezier(.22,.61,.36,1) both}
 @keyframes aqShopIn{from{opacity:0;transform:scale(1.035) translateY(6px)}to{opacity:1;transform:scale(1) translateY(0)}}
 @media(prefers-reduced-motion:reduce){.aq-entrance.aq-entering .aq-door{transition:none}.aq-entrance-shade,.aq-entrance-ui{transition:none}.aq-shop-enter{animation:none}}
-.aq-scene{position:relative;margin:.85rem .8rem 0;border:2px solid #a37e4c;outline:1px solid rgba(239,211,146,.45);outline-offset:3px;overflow:hidden;aspect-ratio:4/5;max-height:38rem;background:#17110b;perspective:900px}
-.aq-panorama{position:absolute;inset:0 auto 0 0;width:190%;height:100%;background:var(--aq-interior) left center/cover no-repeat;transform:translateX(0) rotateY(2.5deg) scale(1.03);transform-origin:50% 50%;transition:transform 1.45s cubic-bezier(.45,.02,.2,1);will-change:transform}
+.aq-scene{position:relative;margin:.85rem .8rem 0;border:2px solid #a37e4c;outline:1px solid rgba(239,211,146,.45);outline-offset:3px;overflow:hidden;aspect-ratio:4/5;max-height:38rem;background-color:#241a11;background-image:var(--aq-interior);background-position:left center;background-size:cover;background-repeat:no-repeat;perspective:900px}
+.aq-scene[data-view="item"]{background-position:right center}
+.aq-panorama{position:absolute;top:0;left:0;width:190%;height:100%;background-color:#241a11;background-image:var(--aq-interior);background-position:left center;background-size:cover;background-repeat:no-repeat;transform:translateX(0) rotateY(2.5deg) scale(1.03);transform-origin:50% 50%;transition:transform 1.45s cubic-bezier(.45,.02,.2,1)}
 .aq-scene[data-view="item"] .aq-panorama{transform:translateX(-47.4%) rotateY(-2.5deg) scale(1.03)}
 .aq-speech{position:absolute;z-index:3;top:.5rem;left:55%;right:.5rem;margin:0;padding:.45rem .65rem;border:1px solid rgba(239,211,146,.65);border-radius:.8rem;background:rgba(19,13,9,.82);color:#f0e2c4;font-family:Georgia,"Times New Roman","Noto Serif KR",serif;font-size:.88rem;line-height:1.4;word-break:keep-all;overflow-wrap:break-word;box-shadow:0 .6rem 1.4rem rgba(0,0,0,.45);transition:opacity .35s ease}
 .aq-speech::before{content:"";position:absolute;left:-.42rem;bottom:.85rem;width:.8rem;height:.8rem;background:rgba(19,13,9,.82);border-left:1px solid rgba(239,211,146,.65);border-bottom:1px solid rgba(239,211,146,.65);transform:rotate(45deg)}
@@ -263,14 +264,13 @@ main>nav{flex:none}
 }
 /* ---------- 깊이감: 배경/중경/전경 레이어 패럴랙스 ---------- */
 .aq-scene{box-shadow:inset 0 0 4.5rem rgba(0,0,0,.55)}
-.aq-panorama-bg{position:absolute;inset:0 auto 0 0;width:190%;height:100%;z-index:0;
-  background:var(--aq-interior) left center/cover no-repeat;
-  filter:blur(7px) brightness(.5) saturate(.85);
+.aq-panorama-bg{position:absolute;top:0;left:0;width:190%;height:100%;z-index:0;
+  background-color:#1d140d;background-image:var(--aq-interior);background-position:left center;background-size:cover;background-repeat:no-repeat;
+  filter:brightness(.55) saturate(.9);
   transform:translateX(0) scale(1.14);transform-origin:50% 50%;
-  transition:transform 1.45s cubic-bezier(.45,.02,.2,1);will-change:transform}
+  transition:transform 1.45s cubic-bezier(.45,.02,.2,1)}
 .aq-scene[data-view="item"] .aq-panorama-bg{transform:translateX(-36%) scale(1.14)}
-.aq-panorama{z-index:1;filter:saturate(1.05) contrast(1.03);
-  box-shadow:-2.5rem 0 4rem rgba(0,0,0,.45),2.5rem 0 4rem rgba(0,0,0,.45)}
+.aq-panorama{z-index:1}
 .aq-fg{position:absolute;inset:0;z-index:2;pointer-events:none;
   background:
     radial-gradient(ellipse 55% 34% at 24% -6%,rgba(255,196,110,.20),rgba(255,196,110,0) 70%),
