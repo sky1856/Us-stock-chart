@@ -299,6 +299,33 @@ main>nav{flex:none}
 .aq-scene[data-view="item"] .aq-fg{transform:translateX(calc(2.6% + var(--aq-cam-x,0%) * -.35))}
 @media(prefers-reduced-motion:reduce){.aq-panorama,.aq-panorama-bg,.aq-fg{transition:none}}
 .aq-menu .aq-exit{display:flex;align-items:center;justify-content:center;text-decoration:none}
+
+/* ---------- 아이디어: 벨 · 돋보기 · 시점 프리셋 · 빛 먼지 ---------- */
+.aq-presets{position:absolute;z-index:5;left:.55rem;top:.55rem;display:flex;gap:.35rem}
+.aq-presets button{min-height:36px;padding:.3rem .6rem;border-radius:999px;border:1px solid rgba(239,211,146,.65);
+  background:rgba(19,13,9,.72);color:#eed9a8;font:inherit;font-size:.82rem;font-weight:700;cursor:pointer;touch-action:manipulation}
+.aq-presets button:active{transform:translateY(2px);background:rgba(58,42,26,.85)}
+.aq-presets #aqBell{width:36px;padding:0;border-radius:50%}
+.aq-presets #aqBell.aq-ring{animation:aqRing .55s ease}
+@keyframes aqRing{0%,100%{transform:rotate(0)}25%{transform:rotate(-14deg)}55%{transform:rotate(11deg)}80%{transform:rotate(-6deg)}}
+.aq-speech.aq-attention{animation:aqAttention .55s ease}
+@keyframes aqAttention{0%,100%{transform:translateY(0)}35%{transform:translateY(-4px)}70%{transform:translateY(1px)}}
+.aq-dust{position:absolute;inset:-6%;z-index:2;pointer-events:none;opacity:.55;
+  background-image:
+    radial-gradient(circle,rgba(255,226,170,.75) 1px,rgba(255,226,170,0) 1.8px),
+    radial-gradient(circle,rgba(255,214,150,.55) 1px,rgba(255,214,150,0) 1.6px),
+    radial-gradient(circle,rgba(255,236,200,.45) 1.4px,rgba(255,236,200,0) 2.2px);
+  background-size:130px 170px,190px 230px,260px 310px;
+  background-position:12px 30px,70px 90px,140px 40px;
+  animation:aqDust 16s linear infinite alternate}
+@keyframes aqDust{from{background-position:12px 30px,70px 90px,140px 40px}
+  to{background-position:34px -46px,44px 6px,112px -58px}}
+.aq-zoom-btn{position:absolute;right:.45rem;top:.45rem;width:38px;height:38px;border-radius:50%;
+  border:1px solid rgba(239,211,146,.7);background:rgba(19,13,9,.72);font-size:1rem;cursor:pointer;touch-action:manipulation}
+.aq-item-card .aq-item-icon{transition:transform .6s cubic-bezier(.3,.7,.25,1)}
+.aq-glass{transition:transform .6s cubic-bezier(.3,.7,.25,1)}
+.aq-item-card.aq-zoomed .aq-glass{transform:scale(1.18);box-shadow:0 0 3rem rgba(255,214,130,.55)}
+@media(prefers-reduced-motion:reduce){.aq-dust,.aq-presets #aqBell.aq-ring,.aq-speech.aq-attention{animation:none}}
 </style>
 <script src="js/hq_antique_shop.js?v=20261207-case1" defer></script>
 </head>
@@ -332,15 +359,22 @@ main>nav{flex:none}
 <div class="aq-panorama-bg" aria-hidden="true"></div>
 <div class="aq-panorama" aria-hidden="true"></div>
 <div class="aq-fg" aria-hidden="true"></div>
+<div class="aq-dust" aria-hidden="true"></div>
 <p class="aq-speech" id="aqSpeech" role="status"><small>점원</small><span id="aqSpeechText">어서 오십시오. 오늘은 어떤 물건을 찾으십니까?</span></p>
 <div class="aq-item-card" id="aqItemCard" hidden>
-<div class="aq-glass"><span class="aq-item-icon" id="aqItemIcon" aria-hidden="true"></span></div>
+<div class="aq-glass"><span class="aq-item-icon" id="aqItemIcon" aria-hidden="true"></span><button type="button" class="aq-zoom-btn" id="aqZoom" aria-label="돋보기로 확대해 보기" aria-pressed="false">🔍</button></div>
 <div class="aq-item-info">
 <p class="aq-item-title" id="aqItemTitle"></p>
 <p class="aq-item-meta" id="aqItemMeta"><span>등급:</span><span class="aq-item-grade" id="aqItemGrade"></span><span class="aq-stars" id="aqItemStars" aria-hidden="true"></span></p>
 <button type="button" class="aq-btn primary aq-item-buy" id="aqItemBuy">구매하기</button>
 <p class="aq-item-balance" id="aqItemBalance"></p>
 </div>
+</div>
+<div class="aq-presets" role="group" aria-label="시점 프리셋">
+<button type="button" id="aqPresetClerk">점원</button>
+<button type="button" id="aqPresetCase">진열장</button>
+<button type="button" id="aqPresetAll">전체</button>
+<button type="button" id="aqBell" aria-label="카운터 벨 누르기">🔔</button>
 </div>
 <div class="aq-cam" role="group" aria-label="시점 컨트롤">
 <button type="button" id="aqCamLeft" aria-label="왼쪽 보기">‹</button>
@@ -590,6 +624,38 @@ window.addEventListener('DOMContentLoaded', () => {
   bindCam('aqCamIn', () => { camZ = Math.min(1.45, camZ + 0.15); });
   bindCam('aqCamOut', () => { camZ = Math.max(1, camZ - 0.15); });
   bindCam('aqCamReset', () => { camX = 0; camZ = 1; });
+
+  /* 아이디어: 카운터 벨 · 돋보기 · 시점 프리셋 */
+  const bellLines = [
+    '네, 부르셨습니까? 천천히 둘러보십시오.',
+    '오늘 물건은 제가 직접 감정한 것들입니다.',
+    '궁금한 물건이 있으면 말씀해 주십시오.',
+    '좋은 물건은 서두르지 않는 분께 갑니다.'
+  ];
+  let bellIdx = 0;
+  const bell = $('aqBell');
+  if (bell) bell.addEventListener('click', () => {
+    setSpeech(bellLines[bellIdx % bellLines.length]); bellIdx++;
+    bell.classList.remove('aq-ring'); void bell.offsetWidth; bell.classList.add('aq-ring');
+    const sp = $('aqSpeech');
+    if (sp) { sp.classList.remove('aq-attention'); void sp.offsetWidth; sp.classList.add('aq-attention'); }
+  });
+  const zoomBtn = $('aqZoom');
+  if (zoomBtn) zoomBtn.addEventListener('click', () => {
+    const card = $('aqItemCard');
+    if (!card) return;
+    const on = card.classList.toggle('aq-zoomed');
+    zoomBtn.setAttribute('aria-pressed', String(on));
+    const icon = $('aqItemIcon');
+    if (icon) icon.style.transform = on ? 'scale(1.55)' : '';
+  });
+  const presetClerk = $('aqPresetClerk'), presetCase = $('aqPresetCase'), presetAll = $('aqPresetAll');
+  if (presetClerk) presetClerk.addEventListener('click', () => { camX = 0; camZ = 1.12; applyCam(); setView('clerk'); });
+  if (presetCase) presetCase.addEventListener('click', () => {
+    if (lastItemTitle) { camX = 0; camZ = 1.12; applyCam(); setView('item'); }
+    else { camX = -9; camZ = 1.05; applyCam(); setSpeech('진열장은 이쪽입니다. 탐색하면 물건을 올려드리겠습니다.'); }
+  });
+  if (presetAll) presetAll.addEventListener('click', () => { camX = 0; camZ = 1; applyCam(); setView('clerk'); });
   const enterBtn = $('aqEnter');
   let entering = false;
   if (enterBtn) enterBtn.addEventListener('click', () => {
