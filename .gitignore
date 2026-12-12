@@ -7,3 +7,14 @@ scripts/wf_harness.html
 scripts/wf_dbg.html
 downloads/
 scripts/_tmp/
+
+# AI QUANT PHASE 1 — 대용량 재현 데이터는 커밋하지 않는다
+scripts/quant_ai/data/cache/
+scripts/quant_ai/data/panel/
+scripts/quant_ai/data/panel_cut/
+scripts/quant_ai/data/parts/
+scripts/quant_ai/data/preds/
+scripts/quant_ai/data/prices.parquet
+scripts/quant_ai/data/logs/
+scripts/quant_ai/data/models/
+catboost_info/

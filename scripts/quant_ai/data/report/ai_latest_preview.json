@@ -1,0 +1,421 @@
+{
+ "schema_version": "0.1",
+ "generated_at": "2026-12-12T14:15:11+09:00",
+ "as_of": "2026-12-11",
+ "model": {
+  "name": "CHOKO-QUANT-AI-ENSEMBLE",
+  "members": [
+   "LightGBM",
+   "XGBoost",
+   "CatBoost"
+  ],
+  "target": "10거래일 SPY 대비 초과수익",
+  "entry": "신호일 다음 거래일 시가",
+  "universe_size": 529,
+  "features": 49,
+  "top_n": 10,
+  "rebalance_days": 5
+ },
+ "market": {
+  "regime": "상승장(강)",
+  "recommended_equity_exposure": 1.0,
+  "breadth_above_ma50": 0.731,
+  "breadth_above_ma200": 0.811,
+  "spy_vs_ma200_pct": 12.49,
+  "vix": 14.41,
+  "fear_greed_proxy": 75.1
+ },
+ "picks": [
+  {
+   "rank": 1,
+   "ticker": "MRNA",
+   "name": "Moderna",
+   "sector": "Health Care",
+   "price": 235.11,
+   "score": 0.0436,
+   "expected_10d_excess_pct": 4.36,
+   "model_split": {
+    "lgb": 0.0162,
+    "xgb": 0.0582,
+    "cat": 0.0566
+   },
+   "rs_sector_20_pct": 6.08,
+   "mom_60_pct": 48.74,
+   "rsi14": 50.7,
+   "atr_pct": 7.41,
+   "hist_hit_rate": 0.514
+  },
+  {
+   "rank": 2,
+   "ticker": "OKTA",
+   "name": "Okta, Inc.",
+   "sector": "Information Technology",
+   "price": 195.5,
+   "score": 0.0413,
+   "expected_10d_excess_pct": 4.13,
+   "model_split": {
+    "lgb": 0.0139,
+    "xgb": 0.059,
+    "cat": 0.0511
+   },
+   "rs_sector_20_pct": 17.29,
+   "mom_60_pct": 2.88,
+   "rsi14": 46.7,
+   "atr_pct": 8.63,
+   "hist_hit_rate": 0.514
+  },
+  {
+   "rank": 3,
+   "ticker": "DELL",
+   "name": "Dell Technologies",
+   "sector": "Information Technology",
+   "price": 300.8,
+   "score": 0.0335,
+   "expected_10d_excess_pct": 3.35,
+   "model_split": {
+    "lgb": 0.0112,
+    "xgb": 0.0475,
+    "cat": 0.0417
+   },
+   "rs_sector_20_pct": -8.77,
+   "mom_60_pct": -48.81,
+   "rsi14": 39.7,
+   "atr_pct": 10.48,
+   "hist_hit_rate": 0.514
+  },
+  {
+   "rank": 4,
+   "ticker": "HPE",
+   "name": "Hewlett Packard Enterprise",
+   "sector": "Information Technology",
+   "price": 42.14,
+   "score": 0.0319,
+   "expected_10d_excess_pct": 3.19,
+   "model_split": {
+    "lgb": 0.0105,
+    "xgb": 0.0481,
+    "cat": 0.0371
+   },
+   "rs_sector_20_pct": -5.5,
+   "mom_60_pct": -30.71,
+   "rsi14": 41.4,
+   "atr_pct": 8.07,
+   "hist_hit_rate": 0.514
+  },
+  {
+   "rank": 5,
+   "ticker": "PANW",
+   "name": "Palo Alto Networks",
+   "sector": "Information Technology",
+   "price": 439.82,
+   "score": 0.031,
+   "expected_10d_excess_pct": 3.1,
+   "model_split": {
+    "lgb": 0.0113,
+    "xgb": 0.0497,
+    "cat": 0.032
+   },
+   "rs_sector_20_pct": 46.5,
+   "mom_60_pct": 17.27,
+   "rsi14": 61.8,
+   "atr_pct": 5.71,
+   "hist_hit_rate": 0.514
+  },
+  {
+   "rank": 6,
+   "ticker": "BE",
+   "name": "Bloom Energy",
+   "sector": "Industrials",
+   "price": 175.94,
+   "score": 0.0217,
+   "expected_10d_excess_pct": 2.17,
+   "model_split": {
+    "lgb": 0.0071,
+    "xgb": 0.0357,
+    "cat": 0.0224
+   },
+   "rs_sector_20_pct": -9.38,
+   "mom_60_pct": -37.33,
+   "rsi14": 44.1,
+   "atr_pct": 10.96,
+   "hist_hit_rate": 0.514
+  },
+  {
+   "rank": 7,
+   "ticker": "ALAB",
+   "name": "Astera Labs",
+   "sector": "Information Technology",
+   "price": 187.07,
+   "score": 0.0206,
+   "expected_10d_excess_pct": 2.06,
+   "model_split": {
+    "lgb": 0.0112,
+    "xgb": 0.0224,
+    "cat": 0.0284
+   },
+   "rs_sector_20_pct": -7.69,
+   "mom_60_pct": -36.28,
+   "rsi14": 42.5,
+   "atr_pct": 11.47,
+   "hist_hit_rate": 0.514
+  },
+  {
+   "rank": 8,
+   "ticker": "FTNT",
+   "name": "Fortinet",
+   "sector": "Information Technology",
+   "price": 173.11,
+   "score": 0.0204,
+   "expected_10d_excess_pct": 2.04,
+   "model_split": {
+    "lgb": 0.006,
+    "xgb": 0.0296,
+    "cat": 0.0255
+   },
+   "rs_sector_20_pct": 43.82,
+   "mom_60_pct": 0.31,
+   "rsi14": 61.7,
+   "atr_pct": 5.81,
+   "hist_hit_rate": 0.514
+  },
+  {
+   "rank": 9,
+   "ticker": "P",
+   "name": "Everpure",
+   "sector": "Information Technology",
+   "price": 105.23,
+   "score": 0.0185,
+   "expected_10d_excess_pct": 1.85,
+   "model_split": {
+    "lgb": 0.0093,
+    "xgb": 0.0227,
+    "cat": 0.0234
+   },
+   "rs_sector_20_pct": 5.76,
+   "mom_60_pct": 1.19,
+   "rsi14": 46.5,
+   "atr_pct": 7.93,
+   "hist_hit_rate": 0.514
+  },
+  {
+   "rank": 10,
+   "ticker": "MU",
+   "name": "Micron Technology",
+   "sector": "Information Technology",
+   "price": 756.75,
+   "score": 0.0185,
+   "expected_10d_excess_pct": 1.85,
+   "model_split": {
+    "lgb": 0.0046,
+    "xgb": 0.0368,
+    "cat": 0.014
+   },
+   "rs_sector_20_pct": 4.96,
+   "mom_60_pct": -22.57,
+   "rsi14": 51.6,
+   "atr_pct": 8.27,
+   "hist_hit_rate": 0.514
+  }
+ ],
+ "top_features": [
+  {
+   "name": "mkt_breadth200",
+   "importance": 0.08081
+  },
+  {
+   "name": "mkt_breadth50",
+   "importance": 0.06959
+  },
+  {
+   "name": "mkt_fear_greed",
+   "importance": 0.05919
+  },
+  {
+   "name": "atr_pct",
+   "importance": 0.04512
+  },
+  {
+   "name": "earn_days_since",
+   "importance": 0.04223
+  },
+  {
+   "name": "ret_240",
+   "importance": 0.03954
+  },
+  {
+   "name": "log_dolvol20",
+   "importance": 0.03797
+  },
+  {
+   "name": "ma60_slope20",
+   "importance": 0.03765
+  },
+  {
+   "name": "ret_120",
+   "importance": 0.03279
+  },
+  {
+   "name": "ret_60",
+   "importance": 0.03241
+  }
+ ],
+ "hit_rate_by_score_bucket": {
+  "0-50%": {
+   "n": 624851,
+   "hit": 0.488,
+   "avg_excess_pct": -0.05
+  },
+  "50-80%": {
+   "n": 376471,
+   "hit": 0.497,
+   "avg_excess_pct": 0.09
+  },
+  "80-90%": {
+   "n": 125490,
+   "hit": 0.507,
+   "avg_excess_pct": 0.3
+  },
+  "90-95%": {
+   "n": 62734,
+   "hit": 0.51,
+   "avg_excess_pct": 0.46
+  },
+  "95-99%": {
+   "n": 50050,
+   "hit": 0.511,
+   "avg_excess_pct": 0.83
+  },
+  "99-100%": {
+   "n": 13959,
+   "hit": 0.514,
+   "avg_excess_pct": 1.46
+  }
+ },
+ "validation": {
+  "wf_2017_2026": {
+   "AI Top10 (100% 투입)": {
+    "label": "AI Top10 (100% 투입)",
+    "total": 15.5202,
+    "cagr": 0.3261,
+    "mdd": -0.5781,
+    "sharpe": 0.7661,
+    "sortino": 0.9946,
+    "vol": 0.453,
+    "n_trades": 499.0
+   },
+   "AI Top10 + 국면 오버레이": {
+    "label": "AI Top10 + 국면 오버레이",
+    "total": 19.4635,
+    "cagr": 0.355,
+    "mdd": -0.4049,
+    "sharpe": 0.9138,
+    "sortino": 1.2919,
+    "vol": 0.3604,
+    "n_trades": 499.0
+   },
+   "단순 60일 모멘텀 Top10": {
+    "label": "단순 60일 모멘텀 Top10",
+    "total": 30.9592,
+    "cagr": 0.4172,
+    "mdd": -0.4392,
+    "sharpe": 1.1034,
+    "sortino": 1.5024,
+    "vol": 0.3302,
+    "n_trades": 499.0
+   },
+   "유니버스 동일가중(참고)": {
+    "label": "유니버스 동일가중(참고)",
+    "total": 3.2563,
+    "cagr": 0.1569,
+    "mdd": -0.3831,
+    "sharpe": 0.6592,
+    "sortino": 0.8014,
+    "vol": 0.1879,
+    "n_trades": 0.0
+   },
+   "QQQ 보유": {
+    "label": "QQQ 보유",
+    "total": 4.3586,
+    "cagr": 0.1841,
+    "mdd": -0.3562,
+    "sharpe": 0.676,
+    "sortino": 0.8686,
+    "vol": 0.2308,
+    "n_trades": 0.0
+   },
+   "SPY 보유": {
+    "label": "SPY 보유",
+    "total": 2.1313,
+    "cagr": 0.1217,
+    "mdd": -0.341,
+    "sharpe": 0.5025,
+    "sortino": 0.6112,
+    "vol": 0.1829,
+    "n_trades": 0.0
+   }
+  },
+  "sealed_2022_2026": {
+   "AI Top10 (100% 투입)": {
+    "label": "AI Top10 (100% 투입)",
+    "total": 4.688,
+    "cagr": 0.4221,
+    "mdd": -0.4934,
+    "sharpe": 0.8842,
+    "sortino": 1.3968,
+    "vol": 0.4882,
+    "n_trades": 248.0
+   },
+   "AI Top10 + 국면 오버레이": {
+    "label": "AI Top10 + 국면 오버레이",
+    "total": 3.8558,
+    "cagr": 0.3773,
+    "mdd": -0.38,
+    "sharpe": 0.8918,
+    "sortino": 1.3719,
+    "vol": 0.4079,
+    "n_trades": 248.0
+   },
+   "단순 60일 모멘텀 Top10": {
+    "label": "단순 60일 모멘텀 Top10",
+    "total": 4.648,
+    "cagr": 0.4201,
+    "mdd": -0.4227,
+    "sharpe": 1.0167,
+    "sortino": 1.4879,
+    "vol": 0.3769,
+    "n_trades": 248.0
+   },
+   "유니버스 동일가중(참고)": {
+    "label": "유니버스 동일가중(참고)",
+    "total": 0.686,
+    "cagr": 0.1116,
+    "mdd": -0.2148,
+    "sharpe": 0.4719,
+    "sortino": 0.6749,
+    "vol": 0.1713,
+    "n_trades": 0.0
+   },
+   "QQQ 보유": {
+    "label": "QQQ 보유",
+    "total": 0.5947,
+    "cagr": 0.0992,
+    "mdd": -0.3525,
+    "sharpe": 0.3493,
+    "sortino": 0.4937,
+    "vol": 0.238,
+    "n_trades": 0.0
+   },
+   "SPY 보유": {
+    "label": "SPY 보유",
+    "total": 0.4764,
+    "cagr": 0.0821,
+    "mdd": -0.2536,
+    "sharpe": 0.3104,
+    "sortino": 0.4276,
+    "vol": 0.1761,
+    "n_trades": 0.0
+   }
+  }
+ },
+ "disclaimer": "백테스트·전진검증 수치는 과거 데이터 기준이며 미래 수익을 보장하지 않습니다. 유니버스가 현재 지수 구성종목이라 생존편향이 포함되어 있습니다."
+}
