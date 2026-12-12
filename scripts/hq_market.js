@@ -19,6 +19,9 @@
      · 스윙 적합도     swingRankOf 포팅               (= ui.js:1470, RSI(2) 깊이 + W 단계 + 종합점수×0.3)
      · 추천 1위        trendRankOf/swingRankOf 정렬    (= ui.js:1467 recCmp: 단계 → 적합도 → 점수)
      · 공포탐욕        MARKET.fearGreed + ui.js 구간표(0~25 극단적 공포 … 75~100 극단적 탐욕)
+                        (공포탐욕은 자기 관측 시각(fg.observedAt ← fearGreed.timestamp)을 따로 싣는다 —
+                         CNN 수집 실패 시 update_data.py 가 직전 값을 이어 쓰므로, 전체 asOf 로 날짜를 빌리면
+                         옛 점수가 최신처럼 보인다)
      · QQQ 레짐        QE.marketRegimeMap() 의 tw → QE.marketStageText()
    ui.js 쪽 규칙이 바뀌면 이 파일의 sigOf/sigChip/스윙적합도/정렬도 같이 고쳐야 한다.
    ============================================================ */
@@ -220,7 +223,13 @@ function pickOf(rankFn) {
 var fg = (M.fearGreed && typeof M.fearGreed === 'object') ? M.fearGreed : {};
 var WALL = {
   asOf: M.asOf || '',
-  fg: { score: (fg.score == null ? null : Number(fg.score)), rating: fgRating(fg.score) },
+  /* observedAt = 공포탐욕 자체 관측 시각(CNN 원천 timestamp). 값이 없으면 null 로 두고,
+     쓰는 쪽(ai_quant_rules_state.py)이 '관측일 없음 → 집계 제외'로 처리한다. asOf 로 대신 채우지 않는다. */
+  fg: {
+    score: (fg.score == null ? null : Number(fg.score)),
+    rating: fgRating(fg.score),
+    observedAt: fg.timestamp || null
+  },
   qqq: qqq,
   spark: spark,
   picks: { trend: pickOf(trendRank), swing: pickOf(swingRank) }

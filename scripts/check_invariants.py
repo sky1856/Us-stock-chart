@@ -12,6 +12,13 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import datetime, timezone
+
+try:                                      # 관측 시각(ISO) → 美 동부 날짜 — 규칙 스크립트와 같은 기준
+    from zoneinfo import ZoneInfo
+    US_EAST = ZoneInfo('America/New_York')
+except Exception:  # noqa: BLE001
+    US_EAST = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -953,6 +960,130 @@ def main():
           and 'CREW_BARS' in read(os.path.join(ROOT, 'scripts', 'hq_market.js'))
           and 'SYMBOLS' in paper_engine and 'settleDay' in paper_engine,
           'scripts/hq_market.js 가 data.js 에서 4종목 최근 300봉을 생성 — 임의 시세로 대신하지 않는다')
+
+    # ---------- 🧭 AI 퀀트 규칙 상태판 (ai-quant/) ----------
+    #   2026-12-12 — 규칙 5종이 오늘 각각 다른 답을 낼 수 있다. 데이터가 깨진 채 배포되면
+    #   화면이 조용히 틀린 신호를 보여주므로, 배포 전에 스키마를 여기서 막는다.
+    #   확인 불가(unknown)는 숫자를 지어내지 않았다는 표시이므로 실패가 아니다.
+    rs_path = os.path.join(ROOT, 'ai-quant', 'data', 'rules_state.json')
+    try:
+        with open(rs_path, encoding='utf-8') as f:
+            rs = json.load(f)
+    except Exception:
+        rs = None
+    RULE_IDS = ['masam', 'qqq100', 'qqq200', 'feargreed', 'vix']
+    RULE_FIELDS = ['id', 'name', 'state', 'label', 'tone', 'detail', 'action', 'rule', 'caution', 'source']
+    RULE_STATES = {
+        'masam': {'cash', 'hold', 'unknown'},
+        'qqq100': {'above', 'below', 'unknown'},
+        'qqq200': {'above', 'below', 'unknown'},
+        'feargreed': {'extreme_fear', 'fear', 'neutral', 'greed', 'unknown'},
+        'vix': {'panic', 'wary', 'calm', 'unknown'},
+    }
+    TONES = {'risk', 'warn', 'ok', 'unknown'}
+    rl = (rs or {}).get('rules') or []
+    sumry = (rs or {}).get('summary') or {}
+    ymd_ok = lambda v: bool(re.match(r'^\d{4}-\d{2}-\d{2}$', str(v or '')))
+    stale_days = (rs or {}).get('staleDays')
+    # 원천 기준일이 최신 기준일보다 stale_days(3)일 이상 뒤처지면 집계에서 뺀다 — 화면과 같은 규칙.
+    ref = str((rs or {}).get('asOf') or '')
+    ref_d = datetime.strptime(ref, '%Y-%m-%d').date() if ymd_ok(ref) else None
+
+    def lag_of(r):
+        v = str(r.get('asOf') or '')
+        if not (ref_d and ymd_ok(v)):
+            return None
+        return (ref_d - datetime.strptime(v, '%Y-%m-%d').date()).days
+
+    def stale_of(r):
+        lg = lag_of(r)
+        return bool(isinstance(stale_days, int) and stale_days > 0 and lg is not None and lg >= stale_days)
+
+    # 자체 관측일이 없어 제외된 규칙(공포탐욕) — 값은 표시하되 집계에서만 뺏다.
+    NO_ASOF = '자체 관측일 없음'
+
+    def noasof_of(r):
+        return r.get('excludeReason') == NO_ASOF
+
+    valid = [r for r in rl if r.get('state') != 'unknown' and not noasof_of(r) and not stale_of(r)]
+    check('🧭 AI 퀀트 규칙 상태판 = 데이터 파일 존재 · 규칙 5종 · 필수 필드 + 원천 기준일',
+          isinstance(rs, dict) and [r.get('id') for r in rl] == RULE_IDS
+          and all(all(isinstance(r.get(k), str) and r.get(k).strip() for k in RULE_FIELDS) for r in rl)
+          and all((r.get('asOf') == '' if (r.get('state') == 'unknown' or noasof_of(r))
+                   else ymd_ok(r.get('asOf'))) for r in rl),
+          'ai-quant/data/rules_state.json — 규칙마다 asOf(원천 기준일)·source, 확인 불가·관측일 없음 규칙은 asOf 없음')
+    check('🧭 AI 퀀트 규칙 상태판 = asOf·생성시각 형식 · 집계는 확인 불가/오래된 값 제외',
+          ymd_ok((rs or {}).get('asOf'))
+          and bool(re.match(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$', str((rs or {}).get('generatedAt', ''))))
+          and ymd_ok(str((rs or {}).get('generatedAt', ''))[:10])
+          and all(r.get('state') in RULE_STATES.get(r.get('id'), set()) for r in rl)
+          and all(r.get('tone') in TONES for r in rl)
+          and all((r.get('tone') == 'unknown') == (r.get('state') == 'unknown') for r in rl)
+          and all(isinstance(r.get('stale'), bool) and isinstance(r.get('excluded'), bool) for r in rl)
+          and all(r.get('stale') == stale_of(r) for r in rl)
+          and all(r.get('excluded') == (r.get('state') == 'unknown' or noasof_of(r) or stale_of(r)) for r in rl)
+          and all((r.get('excludeReason') == NO_ASOF) == (noasof_of(r) and r.get('state') != 'unknown') for r in rl)
+          and sumry.get('total') == len(valid)
+          and sumry.get('risk') == sum(1 for r in valid if r.get('tone') == 'risk')
+          and sumry.get('checked') == len(rl)
+          and sumry.get('excluded') == len(rl) - len(valid)
+          and sumry.get('excludedStale') == sum(1 for r in rl if stale_of(r))
+          and sumry.get('excludedUnknown') == sum(1 for r in rl if r.get('state') == 'unknown')
+          and sumry.get('excludedNoAsOf') == sum(1 for r in rl if noasof_of(r))
+          and (rs or {}).get('note') == '참고 지표이며 투자 권유 아님'
+          and '매수/매도 방향 신호가 아닙니다' in str(sumry.get('basis') or '')
+          and '자체 관측일이 없는 규칙' in str(sumry.get('basis') or ''),
+          'asOf YYYY-MM-DD · generatedAt ISO(KST) · 분모=확인 불가/관측일 없음/기준일 오래됨 제외 · basis 문구 고정')
+    aq = read(os.path.join(ROOT, 'ai-quant', 'index.html'))
+    # 공포탐욕 날짜는 ckq 전체 asOf 가 아니라 **자기 관측시각(fg.observedAt = CNN timestamp)** 에서 나와야 한다.
+    #   update_data.py 는 CNN 수집 실패 시 직전 값을 이어 쓰므로, asOf 를 빌리면 옛 점수가 최신으로 보인다(Dot 리뷰).
+    try:
+        mkt = json.loads(re.search(r'window\.CKQ_MARKET\s*=\s*(\{.*?\});',
+                                   read(os.path.join(ROOT, 'hq', 'ckq_market.js')), re.S).group(1))
+    except Exception:
+        mkt = {}
+    fg = mkt.get('fg') if isinstance(mkt.get('fg'), dict) else {}
+    fg_obs = str((fg or {}).get('observedAt') or '')
+    try:
+        ts = datetime.fromisoformat(fg_obs.replace('Z', '+00:00'))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        fg_day = (ts.astimezone(US_EAST) if US_EAST else ts.astimezone(timezone.utc)).strftime('%Y-%m-%d')
+    except Exception:
+        fg_day = ''
+    rg = next((r for r in rl if r.get('id') == 'feargreed'), {})
+    rs_src = read(os.path.join(HERE, 'ai_quant_rules_state.py'))
+    fg_block = rs_src.split('def rule_feargreed')[1].split('def rule_vix')[0] if 'def rule_feargreed' in rs_src else ''
+    check('🧭 AI 퀀트 공포탐욕 = 자기 관측일(fg.observedAt) 사용 · 없으면 집계 제외',
+          'observedAt' in (fg or {})
+          and ((fg.get('score') is None and rg.get('state') == 'unknown')
+               or (fg_day and rg.get('asOf') == fg_day)
+               or (not fg_day and noasof_of(rg)))
+          and 'fg.observedAt' in fg_block and 'observed_day(' in fg_block
+          and "(ckq or {}).get('asOf')" not in fg_block and '(ckq or {}).get("asOf")' not in fg_block
+          and 'NO_ASOF_REASON' in rs_src,
+          'hq/ckq_market.js fg.observedAt(CNN timestamp) → 美 동부 날짜 → feargreed.asOf · 규칙 스크립트가 ckq 전체 asOf 를 빌리지 않아야 한다')
+    check('🧭 AI 퀀트 규칙 상태판 = 화면이 같은 데이터를 읽고 배지 5개 · 기준일·집계 기준 표시',
+          "fetch('data/rules_state.json'" in aq
+          and all(('data-id="%s"' % i) in aq for i in RULE_IDS)
+          and aq.count('class="rb"') == 5
+          and aq.count('class="af"') == 5
+          and 'id="rules-asof"' in aq and 'id="rules-gen"' in aq and 'id="rp-asof"' in aq
+          and 'id="rules-excl"' in aq and 'id="rules-basis"' in aq
+          and '경계 신호' in aq
+          and '참고 지표이며 투자 권유 아님' in aq
+          and '규칙끼리 답이 갈릴 때가 판단할 지점' in aq
+          and '매수/매도 방향 신호가 아닙니다' in aq
+          and '3일 이상 뒤처진 규칙은 집계에서 뺍니다' in aq
+          and '자체 관측일이 없는 규칙' in aq
+          and '관측일 미확인' in aq and 'excludedNoAsOf' in aq,
+          'ai-quant/index.html — 배지 5개(원천 기준일 포함) · 생성 시각 · 경계 신호/유효/제외 · 집계 기준 한 줄')
+    check('🧭 AI 퀀트 = 공개 배포 문구(시안 제거) · 자동 갱신 시각은 실제 러너(07:15 KST)와 일치',
+          '<title>ChoKo QUANT — AI 퀀트 V2.0</title>' in aq
+          and '시안' not in aq
+          and '07:15' in aq
+          and '16:10' not in aq,
+          'ai-quant/index.html — title 공개 문구 · 시안 문구 0건 · 러너 실제 실행 07:15 KST 표기')
 
     if not quiet:
         for n, d in PASS:
