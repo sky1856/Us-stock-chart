@@ -602,6 +602,65 @@ a{color:inherit;text-decoration:none}
   .learn b{font-size:11px}
   .foot{font-size:9.5px}
 }
+
+/* ── 모바일 레이아웃 보정 (2026-12-13 라이브 확인) ─────────────────────
+   고정 헤더 비침·부제 줄바꿈 겹침, 선택 행/차트 빈 영역 대비,
+   성적표 하단 열 간격을 바로잡는다. 데이터·수치·로직 무변경. */
+.appbar{background:linear-gradient(180deg,#070C14,#05090F)}
+.tbl tbody tr{-webkit-tap-highlight-color:transparent}
+.tbl tbody tr.sel{background:linear-gradient(90deg,rgba(89,203,239,.16),rgba(89,203,239,.05) 55%,rgba(89,203,239,.01))}
+.tbl tbody tr.sel td{color:var(--txt2)}
+.tbl tbody tr.sel td.pos{color:var(--up)}
+.tbl tbody tr.sel td.neg{color:var(--dn)}
+.chart-body{background:linear-gradient(180deg,rgba(8,13,21,.72),rgba(6,10,17,.9))}
+.chart-ph .box b{color:var(--txt2)}
+.chart-ph .box .q{color:rgba(190,220,245,.62)}
+.chart-ph .box p{color:var(--txt3)}
+.chart-scan{opacity:.45}
+.sc-foot{gap:0}
+.sc-foot div{padding:11px 13px}
+.sc-foot b{white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+@media (max-width:560px){
+  .appbar{backdrop-filter:none;-webkit-backdrop-filter:none}
+  .bar-right{align-items:center}
+  .auto-note{flex:1 1 auto;min-width:0;line-height:1.45;word-break:keep-all}
+  .auto-note b{white-space:nowrap}
+  .back-link{flex:0 0 auto}
+  .sc-foot div{padding:10px 10px}
+  .sc-foot span{white-space:normal;line-height:1.35}
+  .sc-foot b{font-size:10.5px}
+}
+
+/* ── 미래형 AI 연출 (2026-12-13 시안 반영) ───────────────────────────
+   어두운 네이비 + 청록 홀로그램. 실제 데이터/표기 문구는 그대로 두고
+   배경 신경망 노드·스캔 라인·게이지·레이더·등장 연출만 입힌다. */
+body{background-color:#030711}
+body::before{content:"";position:fixed;inset:-12%;z-index:-1;pointer-events:none;opacity:.55;
+  background:
+    radial-gradient(circle at 18% 22%,rgba(89,203,239,.20) 0 2px,transparent 3px),
+    radial-gradient(circle at 72% 14%,rgba(63,211,164,.16) 0 2px,transparent 3px),
+    radial-gradient(circle at 84% 46%,rgba(89,203,239,.18) 0 2px,transparent 3px),
+    radial-gradient(circle at 28% 68%,rgba(143,136,239,.16) 0 2px,transparent 3px),
+    radial-gradient(circle at 58% 86%,rgba(89,203,239,.14) 0 2px,transparent 3px),
+    linear-gradient(115deg,transparent 42%,rgba(89,203,239,.05) 50%,transparent 58%),
+    linear-gradient(65deg,transparent 46%,rgba(63,211,164,.04) 52%,transparent 60%);
+  background-size:340px 340px,420px 420px,380px 380px,460px 460px,400px 400px,720px 720px,820px 820px;
+  animation:neuralDrift 26s ease-in-out infinite alternate}
+@keyframes neuralDrift{from{transform:translate3d(-1.2%,-.8%,0)}to{transform:translate3d(1.2%,.8%,0)}}
+.card,.st-card,.rules{border-color:rgba(89,203,239,.24);
+  box-shadow:0 0 0 1px rgba(89,203,239,.06) inset,0 18px 44px -34px rgba(89,203,239,.75),var(--shadow)}
+.card-h h2,.brand b{text-shadow:0 0 18px rgba(89,203,239,.35)}
+.table-wrap::after{height:54px;background:linear-gradient(180deg,transparent,rgba(89,203,239,.10) 52%,transparent)}
+.st-gauge i.on{transform-origin:left center;animation:gaugeFill 1.1s cubic-bezier(.22,.8,.24,1) both}
+@keyframes gaugeFill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.shap-track .bar{transition:width .8s cubic-bezier(.22,.8,.24,1)}
+.radar{box-shadow:0 0 24px -8px rgba(89,203,239,.65) inset,0 0 18px -10px rgba(89,203,239,.8)}
+.ai-card.aq-in{animation:aiIn .55s cubic-bezier(.22,.8,.24,1) both}
+@keyframes aiIn{from{opacity:.35;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@media (prefers-reduced-motion: reduce){
+  body::before,.st-gauge i.on,.ai-card.aq-in{animation:none!important}
+  .shap-track .bar{transition:none}
+}
 </style>
 </head>
 <body>
@@ -1367,6 +1426,8 @@ a{color:inherit;text-decoration:none}
     var rows = document.querySelectorAll('#pick-body tr');
     for (var i = 0; i < rows.length; i++) rows[i].classList.remove('sel');
     if (tr) tr.classList.add('sel');
+    var ac = document.querySelector('.ai-card');
+    if (ac) { ac.classList.remove('aq-in'); void ac.offsetWidth; ac.classList.add('aq-in'); }
     set('sel-chip', (p.ticker || '—') + ' · ' + (isNum(p.price) ? '$' + num(p.price, 2) : '—') + ' · ' + mmdd((DATA || {}).as_of));
     var sv = $('ai-score-v');
     if (sv) { sv.textContent = num(p.score, 4); sv.style.color = 'var(--txt)'; }
