@@ -835,6 +835,44 @@ button{font:inherit;color:inherit}
 @media (prefers-reduced-motion: reduce){.arc3d::before{animation:none}}
 .arc-meta{position:absolute;z-index:4;left:14px;bottom:10px;font-family:var(--mono);font-size:7.5px;letter-spacing:.18em;color:rgba(160,232,255,.72);pointer-events:none}
 @media (max-width:600px){.arc-meta{left:10px;bottom:8px;font-size:6.5px;letter-spacing:.12em}}
+
+/* ══ 참고 이미지 테두리·색감 정합 (J.A.R.V.I.S // QUANT) ══ */
+:root{
+  --ink:#03070A; --ink1:#05090C; --ink2:#080F15; --ink3:#091016;
+  --line:rgba(70,211,239,.42); --line2:rgba(70,211,239,.26); --line3:rgba(70,211,239,.14);
+  --txt:#DFF4F8; --txt2:#A8CBD4; --txt3:#7FA8B5; --txt4:#4E7280;
+  --aqua:#8FEAF7; --cyan:#46D3EF; --sky:#2AA8C8; --ice:#CFF6FC; --violet:#46D3EF;
+}
+body{background-color:#03070A;background-image:
+  radial-gradient(900px 520px at 50% -10%, rgba(28,120,150,.16), transparent 62%),
+  radial-gradient(1100px 640px at 50% 116%, rgba(16,90,120,.12), transparent 66%),
+  linear-gradient(rgba(70,180,210,.028) 1px, transparent 1px),
+  linear-gradient(90deg, rgba(70,180,210,.028) 1px, transparent 1px);
+  background-size:auto,auto,26px 26px,26px 26px}
+.panel,.rules{
+  background:linear-gradient(180deg, rgba(8,15,21,.78), rgba(3,7,10,.86));
+  border:1px solid rgba(110,220,240,.48);
+  clip-path:polygon(14px 0,calc(100% - 14px) 0,100% 14px,100% calc(100% - 14px),calc(100% - 14px) 100%,14px 100%,0 calc(100% - 14px),0 14px);
+  box-shadow:inset 0 0 0 1px rgba(70,211,239,.06), inset 0 1px 0 rgba(180,240,250,.14), 0 0 34px -22px rgba(70,211,239,.85);
+}
+.panel::before{inset:5px;border:1px solid rgba(110,220,240,.20);
+  clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px);
+  background-image:linear-gradient(rgba(70,180,210,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(70,180,210,.045) 1px,transparent 1px);
+  background-size:28px 28px}
+.panel::after{left:18px;right:18px;background:linear-gradient(90deg,transparent,rgba(143,234,247,.8) 28%,rgba(70,211,239,.45) 62%,transparent)}
+.rules::before{width:1px;background:linear-gradient(180deg,rgba(143,234,247,.75),rgba(143,234,247,0))}
+.hero-card{border:1px solid rgba(110,220,240,.42);background:linear-gradient(160deg,rgba(8,18,24,.86),rgba(3,8,12,.84));
+  clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px);
+  box-shadow:inset 0 0 0 1px rgba(70,211,239,.08),0 0 26px -16px rgba(70,211,239,.9)}
+/* 모서리 브래킷 + 노치 */
+.crn{width:20px;height:20px}
+.crn::before,.crn::after{background:rgba(143,234,247,.92);box-shadow:0 0 6px rgba(70,211,239,.85)}
+.crn::before{width:20px;height:1px}
+.crn::after{width:1px;height:20px}
+.crn.tl{left:1px;top:1px}.crn.tr{right:1px;top:1px}.crn.bl{left:1px;bottom:1px}.crn.br{right:1px;bottom:1px}
+.top{border-bottom:1px solid rgba(110,220,240,.40);background:linear-gradient(180deg,rgba(6,13,18,.96),rgba(3,7,10,.90))}
+.top::after{background:linear-gradient(90deg,transparent,rgba(70,211,239,.65) 26%,rgba(70,211,239,.30) 70%,transparent)}
+.hero-stage{background:radial-gradient(640px 340px at 50% 44%,rgba(24,110,140,.30),transparent 66%),linear-gradient(180deg,rgba(2,6,9,.25),rgba(1,4,7,.88))}
 </style>
 </head>
 <body>
