@@ -2712,11 +2712,12 @@ button{font:inherit;color:inherit}
       wire.rotation.y=t*.3;wire.rotation.x=t*.12;wire2.rotation.y=-t*.5;wire.scale.setScalar(1+burst*.07);core.scale.setScalar(1+burst*.05);core.rotation.y=t*.12;
       ticks.rotation.z=t*.3;pts.rotation.y=t*.08;pts.rotation.x=Math.sin(t*.3)*.1;
       const pulse=1+Math.sin(t*2)*.05+burst*.2;g1.scale.set(3*pulse,3*pulse,1);g2.scale.set(1*pulse,1*pulse,1);
+      const arcSig=window.__arcSignal||{},arcPw=isFinite(arcSig.power)?arcSig.power:.4,arcTint=arcSig.negative?0xf2a05a:0xffffff;g1.material.opacity=.28+arcPw*.3;g2.material.opacity=.5+arcPw*.4;g1.material.color.setHex(arcTint);g2.material.color.setHex(arcTint);g3.material.color.setHex(arcTint);
       labels.forEach(s=>{s.position.y=s.userData.y+Math.sin(t+s.userData.ph)*.1;s.material.opacity=.45+.35*Math.sin(t*3+s.userData.ph*5);});
       waves.forEach(w=>{const q=cyc<1.5?1:Math.max(0,cyc-1.5-w.userData.o*.6)/2.2;w.visible=q<1;w.scale.setScalar(.3+q*6);w.material.opacity=(1-q)*.5;});
       floor.children.forEach((c,i)=>{if(i<16)c.material.opacity=Math.min(.95,Math.max(.06,.4-i*.02+.5*Math.max(0,1-Math.abs(cyc*12-i)*.6)));});
       fl.material.opacity=.08+.25*Math.max(0,1-cyc/.6);
-      if(bloom)bloom.strength=.45+burst*.15;
+      if(bloom)bloom.strength=.35+arcPw*.25+burst*.15;
       holoU.t.value=t;
       const ign=cyc<1.5?0:Math.exp(-(cyc-1.5)*3);
       streak.scale.set(1+14*ign,.05+.5*ign,1);streak.material.opacity=Math.min(1,ign*1.2);
@@ -2790,8 +2791,10 @@ button{font:inherit;color:inherit}
   }
   fetch('data/ai_latest.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(d){
     var picks=Array.isArray(d.picks)?d.picks:[], p1=picks[0]||{}, m=d.market||{};
-    renderCoreLink(p1.ticker,Number(p1.expected_20d_excess_pct),Number(m.ai_recommended_exposure));
-  }).catch(function(){renderCoreLink(null,NaN,NaN);});
+    var sig=Number(p1.expected_20d_excess_pct);
+    window.__arcSignal={power:isFinite(sig)?Math.min(1,Math.abs(sig)/10):.4,negative:isFinite(sig)&&sig<0};
+    renderCoreLink(p1.ticker,sig,Number(m.ai_recommended_exposure));
+  }).catch(function(){window.__arcSignal={power:.4,negative:false};renderCoreLink(null,NaN,NaN);});
 })();
 </script>
 </body>
