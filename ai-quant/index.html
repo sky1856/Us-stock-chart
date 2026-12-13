@@ -2598,9 +2598,10 @@ button{font:inherit;color:inherit}
   }
   fetch('data/ai_latest.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(d){
     var picks=Array.isArray(d.picks)?d.picks:[], p1=picks[0]||{}, m=d.market||{};
-    var sig=Number(p1.expected_20d_excess_pct);
+    function numOrNaN(v){return (typeof v==='number'&&isFinite(v))?v:NaN;}
+    var sig=numOrNaN(p1.expected_20d_excess_pct);
     window.__arcSignal={power:isFinite(sig)?Math.min(1,Math.abs(sig)/10):.4,negative:isFinite(sig)&&sig<0};
-    renderCoreLink(p1.ticker,sig,Number(m.ai_recommended_exposure));
+    renderCoreLink(p1.ticker,sig,numOrNaN(m.ai_recommended_exposure));
   }).catch(function(){window.__arcSignal={power:.4,negative:false};renderCoreLink(null,NaN,NaN);});
 })();
 </script>
