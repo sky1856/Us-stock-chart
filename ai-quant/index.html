@@ -957,95 +957,6 @@ button{font:inherit;color:inherit}
     <div class="hero-meta"><span>ENSEMBLE <b>LGB · XGB · CAT</b></span><span>구간 적중률 <b id="hero-hit">—</b></span><span>성적표 <b>재계산 중</b></span><span>독립 재검증 전</span></div>
   </section>
 
-  <!-- ══ PERFORMANCE ═════════════════════════════════════════════════ -->
-  <section class="panel perf" aria-label="성적표 요약">
-    <i class="crn tl" aria-hidden="true"></i><i class="crn br" aria-hidden="true"></i>
-    <div class="p-h">
-      <span class="p-t"><i aria-hidden="true"></i>PERFORMANCE <b>//</b> 신호·구간 통계</span>
-      <span class="right">
-        <span class="tag live" id="pf-state"><span class="d"></span>WF</span>
-        <span class="tag" id="pf-span">2017-2026</span>
-      </span>
-    </div>
-    <div class="perf-body">
-      <div class="pf-l">
-        <div class="pf-kicker"><s aria-hidden="true"></s><span id="pf-kicker">CAGR · 워크포워드</span></div>
-        <div class="pf-num">
-          <b id="pf-cagr">—</b>
-          <span class="cap"><span id="pf-cap">연평균 성장률</span><b id="pf-total">누적 —</b></span>
-        </div>
-        <div class="pf-sub" id="pf-sub">AI 앙상블 A · 20거래일 · 상위 10종목 · 100% 투입. <b>백테스트 결과(독립 재검증 전)</b>이며 실전 성과가 아닙니다.</div>
-        <div class="kpis" id="pf-kpis">
-          <span class="kpi">MDD <b id="pf-mdd">—</b></span>
-          <span class="kpi">SHARPE <b id="pf-sharpe">—</b></span>
-          <span class="kpi">승률 <b id="pf-hit">—</b></span>
-          <span class="kpi">PF <b id="pf-pf">—</b></span>
-          <span class="kpi gold">거래당 초과 <b id="pf-excess">—</b></span>
-        </div>
-        <div class="pf-meta-line" id="pf-meta-line">채택안 <b>—</b><s>·</s>재선정 <b>—</b><s>·</s>모델 <b id="pf-models">—</b></div>
-      </div>
-      <div class="pf-r">
-        <div class="pf-chartwrap">
-          <svg id="pf-svg" viewBox="0 0 560 186" aria-hidden="true">
-            <g id="pf-grid"></g>
-            <path id="pf-area" d="" fill="url(#gArea)"></path>
-            <path id="pf-line" d="" fill="none" stroke="url(#gLine)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" filter="url(#fGlow)"></path>
-            <g id="pf-dots"></g>
-          </svg>
-          <div class="pf-yax" aria-hidden="true"><span id="pf-y1">—</span><span id="pf-y2">—</span></div>
-        </div>
-        <div class="pf-xax" id="pf-ticks" aria-hidden="true"></div>
-        <div class="pf-cap">
-          <span>점수 구간별 평균 초과수익 · vs SPY (%)</span>
-          <span class="pf-last" id="pf-last"><span class="d"></span>—</span>
-        </div>
-      </div>
-    </div>
-    <div class="bars">
-      <div>
-        <div class="bar-k">AI 권장 노출 <b id="bar-expo-v">—</b></div>
-        <div class="bar" id="bar-expo" data-wave="1" aria-hidden="true"></div>
-        <div class="bar-note" id="bar-expo-note">시장 국면 판단 기준 권장 노출 — 현금 비중은 그 반대입니다.</div>
-      </div>
-      <div>
-        <div class="bar-k">신호 강도 · 경계 <b id="bar-sig-v">—</b></div>
-        <div class="bar risk" id="bar-sig" aria-hidden="true"></div>
-        <div class="bar-note" id="bar-sig-note">규칙 5종 중 주의·위험 단계로 판정된 수 — 매수/매도 방향 신호가 아닙니다.</div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ══ NEURAL NETWORK · DATA FLOW ══════════════════════════════════ -->
-  <section class="panel flow-card" aria-label="모델 데이터 흐름 시각화">
-    <i class="crn tl" aria-hidden="true"></i><i class="crn br" aria-hidden="true"></i>
-    <div class="p-h">
-      <span class="p-t"><i aria-hidden="true"></i>NEURAL NETWORK <b>//</b> DATA FLOW</span>
-      <span class="right">
-        <span class="tag" id="flow-univ">유니버스 —</span>
-        <span class="tag" id="flow-feat">피처 —</span>
-        <span class="tag live"><span class="d"></span>3-MODEL ENSEMBLE</span>
-      </span>
-    </div>
-    <div class="flow">
-      <div class="flow-grid" aria-hidden="true"></div>
-      <canvas id="flow" aria-hidden="true"></canvas>
-      <div class="flow-scan" aria-hidden="true"></div>
-      <div class="flow-tag" aria-hidden="true"><span>LGB</span><span>XGB</span><span>CAT</span></div>
-      <div class="flow-hud" aria-hidden="true">
-        <span class="a">INPUT<b id="flow-in">—</b></span>
-        <span class="b">ENSEMBLE<b id="flow-mid">—</b></span>
-        <span class="c">OUTPUT<b id="flow-out">—</b></span>
-      </div>
-    </div>
-    <div class="flow-foot">
-      <span>흐름 그림은 은유용 장식 — 수치는 화면의 실제 값만 사용합니다.</span>
-      <span class="r" id="flow-asof">기준일 —</span>
-    </div>
-  </section>
-
-  <!-- ══ 후보 + 레이더/상세 ══════════════════════════════════════════ -->
-  <div class="grid2">
-
     <section class="panel list-card" aria-label="AI 선별 후보 Top 10">
       <i class="crn tl" aria-hidden="true"></i><i class="crn br" aria-hidden="true"></i>
       <div class="p-h">
@@ -1055,118 +966,12 @@ button{font:inherit;color:inherit}
           <span class="tag" id="list-scan">스캔 —</span>
         </span>
       </div>
-      <div class="list-wrap"><div class="card-b" id="pick-body" aria-label="후보 종목 — 누르면 오른쪽 상세가 바뀝니다"></div></div>
+      <div class="list-wrap"><div class="card-b" id="pick-body" aria-label="후보 종목"></div></div>
       <div class="list-foot">
         <span>AI 점수 절대값은 <b>보정 전 순위용</b> — 순위 비교에만 쓰세요. · <b id="list-hit-note" title="동일 점수 구간 과거 SPY 초과 적중률(종목별 확률 아님)">구간 적중률 = 동일 점수 구간 과거 SPY 초과 적중률(종목별 확률 아님)</b></span>
         <span class="right tag" id="list-asof">기준일 —</span>
       </div>
     </section>
-
-    <div>
-      <section class="panel" aria-label="시장 국면 레이더">
-        <i class="crn tl" aria-hidden="true"></i><i class="crn br" aria-hidden="true"></i>
-        <div class="p-h">
-          <span class="p-t"><i aria-hidden="true"></i>MARKET PHASE <b>//</b> RADAR</span>
-          <span class="right"><span class="tag" id="radar-regime">국면 —</span></span>
-        </div>
-        <div class="radar-body">
-          <div class="rd-wrap">
-            <svg id="radar-svg" viewBox="0 0 300 262" role="img" aria-label="시장 국면 5축 레이더 — 모멘텀·브레드스·변동성·공포탐욕·노출"></svg>
-          </div>
-          <div class="rd-leg" id="radar-leg">
-            <div class="row"><span class="k">모멘텀</span><b id="rd-mom">—</b></div>
-            <div class="row"><span class="k">브레드스</span><b id="rd-brd">—</b></div>
-            <div class="row"><span class="k">변동성</span><b id="rd-vol">—</b></div>
-            <div class="row"><span class="k">공포탐욕</span><b id="rd-fg">—</b></div>
-            <div class="row"><span class="k">노출</span><b id="rd-expo">—</b></div>
-          </div>
-        </div>
-        <div class="rd-phase">
-          <span>PHASE</span><b id="rd-phase">—</b>
-          <span class="sep" aria-hidden="true"></span>
-          <span>검색기 규칙</span><b class="risk" id="rd-ckq">—</b>
-        </div>
-      </section>
-
-      <section class="panel detail-card" aria-label="선택 종목 상세">
-        <i class="crn tl" aria-hidden="true"></i><i class="crn br" aria-hidden="true"></i>
-        <div class="p-h">
-          <span class="p-t"><i aria-hidden="true"></i>SELECTED <b>//</b> 종목 상세</span>
-          <span class="right"><span class="tag" id="sel-chip">—</span></span>
-        </div>
-        <div class="dt-head">
-          <div class="dt-id"><b id="sel-ticker">—</b><span id="sel-name">—</span><span class="px" id="sel-price">—</span></div>
-          <div class="dt-score"><span class="k">AI 점수</span><span class="v" id="ai-score-v">—</span></div>
-        </div>
-        <div class="dt-chips">
-          <span class="chip" id="ai-hit" title="동일 점수 구간의 과거 SPY 초과 적중률(종목별 확률 아님)">과거 구간 적중률(vs SPY) —</span>
-          <span class="chip" id="ai-exp">기대 초과(20일) —</span>
-          <span class="chip" id="ai-liq">유동성 —</span>
-          <span class="chip" id="ai-dolvol">거래대금 —</span>
-          <span class="chip violet" id="ai-split-note">모델 3종</span>
-        </div>
-        <div class="dt-chart">
-          <svg id="dt-svg" viewBox="0 0 720 238" aria-hidden="true">
-            <g id="dt-grid"></g>
-            <path id="dt-area" d="" fill="url(#gArea)"></path>
-            <path id="dt-line" d="" fill="none" stroke="url(#gLine)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" filter="url(#fSoft)"></path>
-            <g id="dt-dots"></g>
-          </svg>
-          <span class="dt-alt" id="dt-alt" hidden></span>
-          <div class="chart-yax" id="dt-yax" aria-hidden="true"><span id="dy1">—</span><span id="dy2">—</span><span id="dy3">—</span><span id="dy4">—</span><span id="dy5">—</span></div>
-          <div class="dt-ph" id="chart-ph">
-            <div>
-              <b id="chart-ph-b">종목을 선택하세요</b>
-              <span id="chart-ph-q">—</span>
-              <p id="chart-ph-p">선택한 종목의 최근 120봉 종가 흐름</p>
-            </div>
-          </div>
-        </div>
-        <div class="chart-xax" id="dt-xax"><span id="dx1">—</span><span id="dx2">—</span><span id="dx3">—</span><span id="dx4">—</span><span id="dx5">—</span></div>
-        <div class="msplit">
-          <div class="cap">ENSEMBLE SPLIT <b id="msplit-mean">—</b></div>
-          <div id="msplit-body">
-            <div class="mrow"><span class="k">LightGBM</span><span class="mtrack"><i style="width:0"></i></span><span class="v">—</span></div>
-            <div class="mrow"><span class="k">XGBoost</span><span class="mtrack"><i style="width:0"></i></span><span class="v">—</span></div>
-            <div class="mrow"><span class="k">CatBoost</span><span class="mtrack"><i style="width:0"></i></span><span class="v">—</span></div>
-          </div>
-          <div class="note" id="msplit-note">모델별 20거래일 초과수익 예측(소수). 피처별 기여도는 이 스냅샷에 없습니다 — 숫자를 지어내지 않고 — 로 둡니다.</div>
-        </div>
-      </section>
-    </div>
-  </div>
-
-  <!-- ══ 하단 요약 ═══════════════════════════════════════════════════ -->
-  <div class="footer-grid">
-    <section class="panel" aria-label="백테스트 요약 수치">
-      <i class="crn tl" aria-hidden="true"></i><i class="crn br" aria-hidden="true"></i>
-      <div class="p-h"><span class="p-t"><i aria-hidden="true"></i>BACKTEST <b>//</b> 성적표</span><span class="right"><span class="tag" id="bt-mode">WF · 2017-2026</span></span></div>
-      <div class="stats">
-        <div class="stat"><span class="k">WIN RATE · 승률</span><b id="bt-hit">—</b><span id="bt-hit-sub">거래 —</span></div>
-        <div class="stat"><span class="k">SHARPE · 샤프</span><b id="bt-sharpe">—</b><span id="bt-sharpe-sub">변동성 대비</span></div>
-        <div class="stat"><span class="k">DRAWDOWN · MDD</span><b id="bt-mdd">—</b><span id="bt-mdd-sub">최대 낙폭</span></div>
-      </div>
-      <div class="stat-note" id="bt-note">전략 선택에 사용한 기간(2022-2026) — 승률 — · 샤프 — · MDD —. 두 성적 모두 과거 데이터 기준 <b>백테스트 결과</b>이고 <b>독립 재검증 전</b>입니다.</div>
-    </section>
-
-    <section class="panel verif" aria-label="표본외 검증 성적표">
-      <i class="crn tl" aria-hidden="true"></i><i class="crn br" aria-hidden="true"></i>
-      <div class="p-h"><span class="p-t"><i aria-hidden="true"></i>VALIDATION <b>//</b> 워크포워드 · 전략 선택 기간</span><span class="right"><span class="tag" id="vtag">고정 20거래일 · 100% 투입</span></span></div>
-      <table class="vt">
-        <thead><tr><th>구간</th><th>누적</th><th>MDD</th><th>샤프</th><th>승률</th></tr></thead>
-        <tbody>
-          <tr><td>워크포워드 (2017-2026)</td><td class="up" id="wf-ret">—</td><td class="dn" id="wf-mdd">—</td><td id="wf-sharpe">—</td><td id="wf-hit">—</td></tr>
-          <tr><td>전략 선택에 사용한 기간 (2022-2026)</td><td class="up" id="se-ret">—</td><td class="dn" id="se-mdd">—</td><td id="se-sharpe">—</td><td id="se-hit">—</td></tr>
-        </tbody>
-      </table>
-      <div class="vf">
-        <div><span>거래당 초과 (WF·선택기간)</span><b id="sf-excess">—</b></div>
-        <div><span>프로핏팩터</span><b id="sf-pf">—</b></div>
-        <div><span>거래 수 (WF·선택기간)</span><b id="sf-n">—</b></div>
-      </div>
-      <div class="vnote" id="vnote">과거 데이터 워크포워드·전략 선택 기간(2022-2026) 검증 결과 — 참고 지표이며 투자 권유 아님. 유니버스가 현재 지수 구성종목이라 생존편향이 포함되어 있습니다.</div>
-    </section>
-  </div>
 
   <!-- ══ 규칙 상태판 상세 ════════════════════════════════════════════ -->
   <details class="rules" id="rules-board" aria-label="규칙 상태판 상세">
@@ -1507,7 +1312,7 @@ button{font:inherit;color:inherit}
     var p1 = (d.picks || [])[0] || {};
     if (NAV_RECALC) {
       set('pf-kicker', 'TOP EXPECTED EXCESS · 20D');
-      if (isNum(p1.expected_20d_excess_pct)) $('pf-cagr').textContent = signed(p1.expected_20d_excess_pct, 2);
+      if (isNum(p1.expected_20d_excess_pct)) set('pf-cagr', signed(p1.expected_20d_excess_pct, 2));
       set('pf-cap', '1위 후보 · AI 점수 ' + num(p1.score, 4));
       set('pf-total', (p1.ticker || '—') + ' · ' + mmdd(d.as_of));
       set('pf-sub', 'AI 앙상블 A · 20거래일 · 상위 ' + num(((d.model || {}).top_n), 0) + '종목 · 100% 투입. '
@@ -1521,7 +1326,7 @@ button{font:inherit;color:inherit}
         + '<span class="kpi">채택안 <b>' + esc(String(((d.adopted || {}).variant) || '—').replace(/\s*\(.*\)$/, '')) + ' · ' + num(((d.adopted || {}).horizon_days), 0) + '일</b></span>'
         + '<span class="kpi pending">성적표 <b>재계산 중</b></span>';
     }
-    if (!NAV_RECALC && isNum(wp.cagr)) $('pf-cagr').textContent = signed(wp.cagr * 100, 1);
+    if (!NAV_RECALC && isNum(wp.cagr)) set('pf-cagr', signed(wp.cagr * 100, 1));
     if (!NAV_RECALC && isNum(wp.total)) set('pf-total', '누적 ×' + num(wp.total, 1));
     if (!NAV_RECALC && isNum(wp.mdd)) set('pf-mdd', signed(wp.mdd * 100, 1));
     if (!NAV_RECALC && isNum(wp.sharpe)) set('pf-sharpe', num(wp.sharpe, 2));
@@ -1562,6 +1367,7 @@ button{font:inherit;color:inherit}
   }
 
   function chartPerf(d) {
+    if (!$('pf-svg')) return;
     var hb = d.hit_rate_by_score_bucket || {};
     var order = ['0-50%', '50-80%', '80-90%', '90-95%', '95-99%', '99-100%'];
     var pts = [];
@@ -1697,6 +1503,7 @@ button{font:inherit;color:inherit}
     set('ai-liq', '유동성 ' + (p.liqGrade || '—'));
     set('ai-dolvol', '거래대금 ' + (isNum(p.dolvol20) ? '$' + Math.round(p.dolvol20).toLocaleString('en-US') + 'M' : '—'));
     fillSplit(p);
+    if (!$('dt-svg')) return;
     if (!withChart) { clearChart(p, '가격 시계열', '종목을 누르면 차트가 표시됩니다'); return; }
     if (window.MARKET && window.MARKET.series) drawChart(p, true);
     else { clearChart(p, '가격 시계열', '차트 데이터를 불러오는 중…'); loadMarket(function () { drawChart(cur, true); }); }
@@ -1737,7 +1544,7 @@ button{font:inherit;color:inherit}
     axisOff();
   }
   function drawChart(p, animate) {
-    if (!p) return;
+    if (!p || !$('dt-svg')) return;
     var M = window.MARKET || {};
     var ser = (M.series || {})[p.ticker];
     var alt = false;
@@ -1827,11 +1634,11 @@ button{font:inherit;color:inherit}
     if (isNum(wt.profit_factor) && isNum(st.profit_factor)) set('sf-pf', num(wt.profit_factor, 2) + ' · ' + num(st.profit_factor, 2));
     if (isNum(wt.n) && isNum(st.n)) set('sf-n', Math.round(wt.n).toLocaleString('en-US') + ' · ' + Math.round(st.n).toLocaleString('en-US'));
 
-    if (isNum(wt.hit)) { var h = $('bt-hit'); h.textContent = pct(wt.hit); h.classList.add('lit'); }
+    if (isNum(wt.hit) && $('bt-hit')) { var h = $('bt-hit'); h.textContent = pct(wt.hit); h.classList.add('lit'); }
     if (isNum(wt.n)) set('bt-hit-sub', '거래 ' + Math.round(wt.n).toLocaleString('en-US') + '건 · 워크포워드');
-    if (isNum(wp.sharpe)) { var s2 = $('bt-sharpe'); s2.textContent = num(wp.sharpe, 2); s2.classList.add('lit'); }
+    if (isNum(wp.sharpe) && $('bt-sharpe')) { var s2 = $('bt-sharpe'); s2.textContent = num(wp.sharpe, 2); s2.classList.add('lit'); }
     if (isNum(wp.vol)) set('bt-sharpe-sub', '연 변동성 ' + pct(wp.vol) + ' 기준');
-    if (isNum(wp.mdd)) { var m2 = $('bt-mdd'); m2.textContent = signed(wp.mdd * 100, 1); m2.classList.add('lit', 'risk'); }
+    if (isNum(wp.mdd) && $('bt-mdd')) { var m2 = $('bt-mdd'); m2.textContent = signed(wp.mdd * 100, 1); m2.classList.add('lit', 'risk'); }
     set('bt-note', '전략 선택에 사용한 기간(2022-2026) — 승률 ' + pct(st.hit) + ' · 샤프 ' + num(sp.sharpe, 2) + ' · MDD ' + signed(sp.mdd * 100, 1)
       + '. 두 성적 모두 과거 데이터 기준 백테스트 결과이고 독립 재검증 전입니다 — 실전 성과가 아닙니다.');
     set('bt-mode', 'WF · 2017-2026');
