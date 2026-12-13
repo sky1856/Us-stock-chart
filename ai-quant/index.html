@@ -2595,6 +2595,30 @@ button{font:inherit;color:inherit}
 .hero-meta .core-link b{color:#2ad8ee}
 @media (max-width:600px){.hero-meta span{flex:1 1 42%;box-sizing:border-box}}
 </style>
+<style id="jarvis-frame-style">
+/* J.A.R.V.I.S // QUANT frame tone — thin cyan hologram borders, cut corners.
+   Panel borders/colors only; core rendering untouched. */
+:root{--line:rgba(94,234,255,.34);--line2:rgba(94,234,255,.20);--line3:rgba(94,234,255,.11)}
+.top{border-bottom:1px solid rgba(94,234,255,.28);box-shadow:inset 0 -1px 0 rgba(94,234,255,.08),0 18px 44px -34px rgba(42,216,238,.85)}
+.panel,.rules{
+  border:1px solid rgba(94,234,255,.36);
+  background:linear-gradient(180deg,rgba(7,24,42,.92),rgba(2,9,18,.96));
+  box-shadow:inset 0 0 0 1px rgba(94,234,255,.05),inset 0 1px 0 rgba(191,247,255,.10),inset 0 0 42px -30px rgba(42,216,238,.9);
+}
+.hero-card{
+  border:1px solid rgba(127,243,255,.42);
+  background:linear-gradient(160deg,rgba(6,26,46,.92),rgba(2,9,18,.90));
+  box-shadow:inset 0 0 0 1px rgba(94,234,255,.06),inset 0 0 26px -18px rgba(42,216,238,.95),0 0 34px -20px rgba(42,216,238,.95);
+}
+.cand{border:1px solid rgba(94,234,255,.14);background:linear-gradient(90deg,rgba(8,28,48,.62),rgba(3,12,22,.72))}
+.cand:hover{border-color:rgba(94,234,255,.38)}
+.cand.on{border-color:rgba(127,243,255,.58)}
+.rb,.telemetry,.tag,.rule-panel{border-color:rgba(94,234,255,.22)}
+.rb{background:linear-gradient(180deg,rgba(9,32,54,.94),rgba(3,13,24,.94));box-shadow:inset 0 0 18px -14px rgba(42,216,238,.9)}
+.telemetry{background:linear-gradient(90deg,rgba(6,26,46,.78),rgba(2,10,20,.62));box-shadow:inset 0 0 22px -18px rgba(42,216,238,.9)}
+.hero-top,.hero-meta{border-color:rgba(94,234,255,.14)}
+.p-t{color:rgba(191,247,255,.94);letter-spacing:.18em}
+</style>
 <script>
 (function(){
   function signed(v){return (v>=0?'+':'')+Number(v).toFixed(2)+'%';}
