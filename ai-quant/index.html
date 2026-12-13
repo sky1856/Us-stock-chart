@@ -591,60 +591,6 @@ button{font:inherit;color:inherit}
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
-
-/* ══ J.A.R.V.I.S HUD 히어로 (시안 재구성) ═══════════════════════════ */
-.top{background:#03070F}
-.jv{padding:14px 16px 16px;overflow:hidden}
-.jv-top{display:flex;align-items:center;gap:10px;border:1px solid var(--line2);padding:9px 12px;background:rgba(4,12,24,.72);clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
-.jv-top .hex{width:26px;height:26px;flex:0 0 auto;color:var(--aqua);filter:drop-shadow(0 0 6px rgba(42,216,238,.8))}
-.jv-top b{font-family:var(--mono);letter-spacing:.22em;font-size:13px;color:var(--ice);white-space:nowrap}
-.jv-top .r{margin-left:auto;font-family:var(--mono);font-size:9px;letter-spacing:.14em;color:var(--txt3);white-space:nowrap}
-.jv-top .r i{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px rgba(42,216,238,.95);margin-right:6px;animation:hudPulse 2.2s ease-in-out infinite}
-.jv-title{display:flex;align-items:center;gap:10px;margin-top:12px;border:1px solid var(--line2);padding:11px 14px;background:linear-gradient(90deg,rgba(10,30,54,.85),rgba(4,12,24,.6));clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
-.jv-title h1{margin:0;font-size:17px;font-weight:650;letter-spacing:.02em;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.jv-title .live{margin-left:auto;font-family:var(--mono);font-size:9px;letter-spacing:.2em;color:var(--aqua);white-space:nowrap}
-.jv-core{position:relative;display:grid;place-items:center;padding:18px 0 6px}
-.jv-core::before{content:"";position:absolute;inset:0;background:radial-gradient(46% 62% at 50% 50%,rgba(42,216,238,.20),transparent 70%)}
-.jv-core svg{position:relative;width:min(88vw,520px);height:auto;display:block}
-.jv-core .spin{transform-box:fill-box;transform-origin:center;animation:hudSpin 46s linear infinite}
-.jv-core .spin-r{transform-box:fill-box;transform-origin:center;animation:hudSpin 30s linear infinite reverse}
-.jv-core .spin-f{transform-box:fill-box;transform-origin:center;animation:hudSpin 16s linear infinite}
-.jv-core .breathe{animation:coreBreathe 2.6s ease-in-out infinite}
-.jv-wave{margin-top:8px;border:1px solid var(--line2);padding:12px 14px 9px;background:rgba(4,12,24,.66);clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
-.jv-wave .bars2{display:flex;align-items:center;gap:2px;height:54px;overflow:hidden}
-.jv-wave .bars2 i{flex:1 1 0;min-width:1px;background:linear-gradient(180deg,var(--ice),var(--cyan));box-shadow:0 0 6px rgba(42,216,238,.75);animation:jvWave 1.6s ease-in-out infinite alternate}
-@keyframes jvWave{from{transform:scaleY(.35)}to{transform:scaleY(1)}}
-.jv-wave .cap{margin-top:7px;font-size:9px;color:var(--txt3);letter-spacing:.06em}
-.jv-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:12px}
-.jv-card{border:1px solid var(--line2);padding:13px 14px;background:rgba(4,12,24,.66);clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);min-width:0}
-.jv-card h2{margin:0 0 12px;font-size:12.5px;font-weight:650;color:var(--txt)}
-.jv-gauge{margin:0 0 13px}
-.jv-gauge:last-child{margin-bottom:2px}
-.jv-gauge .row{display:flex;align-items:baseline;gap:8px;font-size:12px;color:var(--txt2)}
-.jv-gauge .row b{color:var(--txt);font-family:var(--mono);letter-spacing:.04em;white-space:nowrap}
-.jv-gauge .row .dots{flex:1;border-bottom:1px dotted rgba(104,196,236,.35);transform:translateY(-3px)}
-.jv-gauge .row .v{font-family:var(--mono);color:var(--ice);white-space:nowrap}
-.jv-gauge .track{height:9px;margin-top:6px;background:rgba(86,150,190,.16);overflow:hidden}
-.jv-gauge .track i{display:block;height:100%;width:0;background:repeating-linear-gradient(90deg,var(--cyan) 0 10px,rgba(42,216,238,.55) 10px 12px);box-shadow:0 0 10px rgba(42,216,238,.8);transition:width .9s ease}
-.jv-radar{position:relative;width:min(100%,230px);aspect-ratio:1;margin:2px auto 4px;border-radius:50%;border:1px solid rgba(104,196,236,.35);background:radial-gradient(circle,transparent 24%,rgba(104,196,236,.14) 25%,transparent 26%,transparent 49%,rgba(104,196,236,.14) 50%,transparent 51%,transparent 74%,rgba(104,196,236,.14) 75%,transparent 76%),linear-gradient(rgba(104,196,236,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(104,196,236,.12) 1px,transparent 1px);background-size:auto,28px 28px,28px 28px;overflow:hidden}
-.jv-radar::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(64,224,166,.55),rgba(64,224,166,.08) 18%,transparent 26%);animation:hudSpin 5.5s linear infinite}
-.jv-radar i{position:absolute;width:7px;height:7px;border-radius:50%;border:1px solid var(--up);box-shadow:0 0 8px rgba(64,224,166,.9)}
-.jv-neural{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;margin-top:12px;border:1px solid var(--line2);padding:13px 14px;background:rgba(4,12,24,.66);clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
-.jv-neural h2{margin:0 0 8px;font-size:12.5px;font-weight:650}
-.jv-neural svg{width:100%;height:auto;display:block}
-.jv-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;align-content:center;min-width:0}
-.jv-stats .k{font-size:10.5px;color:var(--txt2);white-space:nowrap}
-.jv-stats .v{font-family:var(--mono);font-size:22px;color:var(--aqua);line-height:1.15;white-space:nowrap}
-@media (max-width:600px){
-  .jv{padding:11px 11px 13px}
-  .jv-top b{font-size:11px;letter-spacing:.16em}
-  .jv-title h1{font-size:15px}
-  .jv-core svg{width:min(92vw,420px)}
-  .jv-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px}
-  .jv-card{padding:11px 11px}
-  .jv-neural{grid-template-columns:minmax(0,1fr);gap:8px}
-  .jv-stats .v{font-size:19px}
-}
 </style>
 </head>
 <body>
@@ -738,49 +684,6 @@ button{font:inherit;color:inherit}
 </header>
 
 <div class="wrap">
-
-  <!-- ══ J.A.R.V.I.S HUD ═════════════════════════════════════════════ -->
-  <section class="panel jv" aria-label="자비스 홀로그램 HUD">
-    <div class="jv-top">
-      <svg class="hex" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 2.6l8.1 4.7v9.4L12 21.4 3.9 16.7V7.3z"/><circle cx="12" cy="12" r="3.2"/></svg>
-      <b>J.A.R.V.I.S // QUANT</b>
-      <span class="r"><i aria-hidden="true"></i><span id="jv-snap">SNAPSHOT</span></span>
-    </div>
-    <div class="jv-title"><h1>AI 퀀트 분석 — 스캔중</h1><span class="live">● LIVE</span></div>
-    <div class="jv-core" aria-hidden="true">
-      <svg viewBox="0 0 400 400" role="presentation">
-        <g fill="none" stroke="rgba(104,196,236,.35)"><line x1="200" y1="6" x2="200" y2="394"/><line x1="6" y1="200" x2="394" y2="200"/></g>
-        <g class="spin"><circle cx="200" cy="200" r="188" fill="none" stroke="rgba(42,216,238,.5)" stroke-width="10" stroke-dasharray="3 9"/><circle cx="200" cy="200" r="172" fill="none" stroke="rgba(127,243,255,.65)" stroke-width="2" stroke-dasharray="90 26 30 18"/></g>
-        <g class="spin-r"><circle cx="200" cy="200" r="152" fill="none" stroke="rgba(59,167,240,.55)" stroke-width="16" stroke-dasharray="2 7"/><circle cx="200" cy="200" r="134" fill="none" stroke="rgba(191,247,255,.8)" stroke-width="2.5" stroke-dasharray="120 34 46 22"/></g>
-        <g class="spin-f"><circle cx="200" cy="200" r="112" fill="none" stroke="rgba(42,216,238,.7)" stroke-width="8" stroke-dasharray="4 6"/><circle cx="200" cy="200" r="94" fill="none" stroke="rgba(127,243,255,.85)" stroke-width="2" stroke-dasharray="70 20 24 14"/></g>
-        <circle cx="200" cy="200" r="76" fill="rgba(10,50,80,.35)" stroke="rgba(127,243,255,.7)"/>
-        <g class="spin-r" stroke="rgba(191,247,255,.8)" fill="none"><polygon points="200,142 250,229 150,229"/><polygon points="200,258 150,171 250,171"/></g>
-        <circle class="breathe" cx="200" cy="200" r="34" fill="rgba(127,243,255,.28)"/>
-        <circle cx="200" cy="200" r="17" fill="#DFFBFF"/>
-        <circle cx="200" cy="200" r="17" fill="none" stroke="#7FF3FF" stroke-width="3"/>
-      </svg>
-    </div>
-    <div class="jv-wave" aria-hidden="true"><div class="bars2"><i style="height:22%;animation-delay:0.00s"></i><i style="height:38%;animation-delay:0.10s"></i><i style="height:55%;animation-delay:0.20s"></i><i style="height:80%;animation-delay:0.05s"></i><i style="height:100%;animation-delay:0.15s"></i><i style="height:64%;animation-delay:0.25s"></i><i style="height:42%;animation-delay:0.30s"></i><i style="height:72%;animation-delay:0.12s"></i><i style="height:92%;animation-delay:0.22s"></i><i style="height:58%;animation-delay:0.08s"></i><i style="height:34%;animation-delay:0.18s"></i><i style="height:66%;animation-delay:0.28s"></i><i style="height:88%;animation-delay:0.02s"></i><i style="height:48%;animation-delay:0.32s"></i><i style="height:76%;animation-delay:0.14s"></i><i style="height:98%;animation-delay:0.24s"></i><i style="height:60%;animation-delay:0.06s"></i><i style="height:40%;animation-delay:0.26s"></i><i style="height:70%;animation-delay:0.16s"></i><i style="height:84%;animation-delay:0.34s"></i><i style="height:52%;animation-delay:0.04s"></i><i style="height:30%;animation-delay:0.20s"></i><i style="height:62%;animation-delay:0.30s"></i><i style="height:94%;animation-delay:0.10s"></i><i style="height:74%;animation-delay:0.22s"></i><i style="height:46%;animation-delay:0.12s"></i><i style="height:68%;animation-delay:0.36s"></i><i style="height:86%;animation-delay:0.18s"></i><i style="height:56%;animation-delay:0.28s"></i><i style="height:36%;animation-delay:0.08s"></i><i style="height:78%;animation-delay:0.20s"></i><i style="height:100%;animation-delay:0.30s"></i><i style="height:64%;animation-delay:0.14s"></i><i style="height:44%;animation-delay:0.24s"></i><i style="height:72%;animation-delay:0.04s"></i><i style="height:90%;animation-delay:0.16s"></i><i style="height:58%;animation-delay:0.26s"></i><i style="height:38%;animation-delay:0.34s"></i><i style="height:66%;animation-delay:0.06s"></i><i style="height:82%;animation-delay:0.22s"></i></div><div class="cap">신호 입력 · 스캔 감지</div></div>
-    <div class="jv-grid">
-      <div class="jv-card"><h2>후보 종목 게이지</h2><div id="jv-gauges">
-        <div class="jv-gauge"><div class="row"><b>—</b><span class="dots"></span><span class="v">—</span></div><div class="track"><i></i></div></div>
-        <div class="jv-gauge"><div class="row"><b>—</b><span class="dots"></span><span class="v">—</span></div><div class="track"><i></i></div></div>
-        <div class="jv-gauge"><div class="row"><b>—</b><span class="dots"></span><span class="v">—</span></div><div class="track"><i></i></div></div>
-      </div></div>
-      <div class="jv-card"><h2>레이더 · 타겟 스캔</h2><div class="jv-radar" aria-hidden="true"><i style="left:58%;top:52%"></i><i style="left:66%;top:66%"></i><i style="left:46%;top:38%"></i></div></div>
-    </div>
-    <div class="jv-neural">
-      <div><h2>신경망 노드</h2>
-        <svg viewBox="0 0 320 130" aria-hidden="true"><g stroke="rgba(104,196,236,.45)" fill="none"><path d="M30 90 L80 45 L130 80 L180 35 L235 70 L290 40 M80 45 L130 110 L235 70 M30 90 L130 110 L180 35 M130 80 L235 105 L290 40 M180 35 L235 105"/></g><g fill="#7FF3FF"><circle cx="30" cy="90" r="3.5"/><circle cx="80" cy="45" r="4"/><circle cx="130" cy="80" r="3.5"/><circle cx="130" cy="110" r="3"/><circle cx="180" cy="35" r="4.5"/><circle cx="235" cy="70" r="3.5"/><circle cx="235" cy="105" r="3"/><circle cx="290" cy="40" r="4"/></g></svg>
-      </div>
-      <div class="jv-stats">
-        <div><div class="k">구간 적중률</div><div class="v" id="jv-hit">—</div></div>
-        <div><div class="k">유니버스</div><div class="v" id="jv-univ">—</div></div>
-        <div><div class="k">1위 기대 초과</div><div class="v" id="jv-top">—</div></div>
-        <div><div class="k">성적표</div><div class="v" style="font-size:15px;padding-top:5px">재계산 중</div></div>
-      </div>
-    </div>
-  </section>
 
   <!-- ══ PERFORMANCE ═════════════════════════════════════════════════ -->
   <section class="panel perf" aria-label="성적표 요약">
@@ -2218,31 +2121,5 @@ button{font:inherit;color:inherit}
 })();
 </script>
 
-
-<script>
-/* J.A.R.V.I.S HUD — 기존 화면의 실제 값을 그대로 비춘다(새 수치 없음) */
-(function(){
-  function txt(id){var e=document.getElementById(id);return e?e.textContent.trim():'';}
-  function sync(){
-    var top=txt('pf-cagr'); if(top&&top!=='—')document.getElementById('jv-top').textContent=top;
-    var univ=txt('tel-univ'); if(univ&&univ!=='—')document.getElementById('jv-univ').textContent=univ;
-    var kpis=document.querySelectorAll('#pf-kpis .kpi b');
-    if(kpis.length&&kpis[0].textContent.trim()!=='—')document.getElementById('jv-hit').textContent=kpis[0].textContent.trim();
-    var snap=document.querySelector('.status');
-    if(snap)document.getElementById('jv-snap').textContent=snap.textContent.trim();
-    var cards=document.querySelectorAll('#pick-body .cand');
-    var gauges=document.querySelectorAll('#jv-gauges .jv-gauge');
-    for(var i=0;i<Math.min(3,cards.length,gauges.length);i++){
-      var t=cards[i].querySelector('.id b'), sc=cards[i].querySelector('.sc b'), rv=cards[i].querySelector('.rv');
-      if(t)gauges[i].querySelector('.row b').textContent=t.textContent.trim();
-      if(sc)gauges[i].querySelector('.row .v').textContent=sc.textContent.trim();
-      var idx=rv?parseFloat(rv.textContent):NaN;
-      if(isFinite(idx))gauges[i].querySelector('.track i').style.width=Math.max(0,Math.min(100,idx))+'%';
-    }
-  }
-  sync();
-  var n=0,iv=setInterval(function(){sync();if(++n>24)clearInterval(iv);},500);
-})();
-</script>
 </body>
 </html>
