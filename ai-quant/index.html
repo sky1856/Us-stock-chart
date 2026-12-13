@@ -661,6 +661,90 @@ body::before{content:"";position:fixed;inset:-12%;z-index:-1;pointer-events:none
   body::before,.st-gauge i.on,.ai-card.aq-in{animation:none!important}
   .shap-track .bar{transition:none}
 }
+
+/* ── 라이브 실화면 후속 보정 (2026-12-13, 393px 확인) ─────────────────
+   헤더 완전 불투명, 스캔 얇은 라인, 선택 행/차트 빈 영역 어두운 배경,
+   신경망 노드 가시성, '스냅샷' 단어 줄바꿈 방지. 데이터·수치·문구 무변경. */
+.appbar{background:#05090F;background-color:#05090F;z-index:200;
+  backdrop-filter:none;-webkit-backdrop-filter:none}
+.shell{position:relative;z-index:1}
+body::before{z-index:0;opacity:.9;
+  background:
+    radial-gradient(circle at 18% 22%,rgba(120,225,255,.55) 0 2.5px,transparent 4px),
+    radial-gradient(circle at 72% 14%,rgba(99,235,190,.45) 0 2.5px,transparent 4px),
+    radial-gradient(circle at 84% 46%,rgba(120,225,255,.50) 0 2.5px,transparent 4px),
+    radial-gradient(circle at 28% 68%,rgba(175,168,255,.45) 0 2.5px,transparent 4px),
+    radial-gradient(circle at 58% 86%,rgba(120,225,255,.42) 0 2.5px,transparent 4px),
+    linear-gradient(115deg,transparent 42%,rgba(89,203,239,.07) 50%,transparent 58%),
+    linear-gradient(65deg,transparent 46%,rgba(63,211,164,.06) 52%,transparent 60%);
+  background-size:260px 260px,320px 320px,290px 290px,350px 350px,310px 310px,720px 720px,820px 820px}
+.table-wrap::after{height:2px;top:0;
+  background:linear-gradient(90deg,transparent,rgba(120,225,255,.55) 18%,rgba(120,225,255,.55) 82%,transparent);
+  box-shadow:0 0 10px rgba(89,203,239,.45)}
+.tbl tbody tr.sel{background:#0A1726}
+.tbl tbody tr.sel td{background:#0A1726;color:var(--txt);
+  border-top:1px solid rgba(89,203,239,.38);border-bottom:1px solid rgba(89,203,239,.38)}
+.tbl tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--cyan)}
+.tbl tbody tr.sel td.pos{color:var(--up)}
+.tbl tbody tr.sel td.neg{color:var(--dn)}
+.tbl tbody tr.sel .tk b{color:#fff}
+.tbl tbody tr.sel .tk span{color:var(--txt2)}
+.chart-body{background:#060B13}
+.chart-ph{background:transparent}
+.chart-ph .box{padding:14px 18px;border:1px solid rgba(89,203,239,.30);border-radius:12px;
+  background:rgba(5,10,17,.88)}
+.chart-ph .box b{color:var(--txt)}
+.chart-ph .box .q{color:rgba(190,230,250,.85)}
+.chart-ph .box p{color:var(--txt2)}
+.chart-scan{width:14%;opacity:.5;
+  background:linear-gradient(90deg,transparent,rgba(89,203,239,.07));
+  border-right:1px solid rgba(120,225,255,.45)}
+.auto-note .nowrap{white-space:nowrap;word-break:keep-all}
+@media (max-width:560px){
+  .auto-note{font-size:9.5px;word-break:keep-all;overflow-wrap:normal}
+  body::before{background-size:210px 210px,260px 260px,235px 235px,285px 285px,250px 250px,560px 560px,640px 640px}
+}
+/* 미래형 연출 가시성 강화 — 신경망 연결선·레이더 스윕·게이지·등장 */
+body::after{content:"";position:fixed;inset:-8%;z-index:0;pointer-events:none;opacity:.75;
+  background:
+    radial-gradient(circle at 42% 30%,rgba(140,232,255,.65) 0 2px,transparent 3.5px),
+    radial-gradient(circle at 64% 62%,rgba(120,240,200,.55) 0 2px,transparent 3.5px),
+    radial-gradient(circle at 12% 84%,rgba(140,232,255,.5) 0 2px,transparent 3.5px),
+    repeating-linear-gradient(28deg,transparent 0 118px,rgba(89,203,239,.055) 118px 119px,transparent 119px 238px),
+    repeating-linear-gradient(-38deg,transparent 0 142px,rgba(63,211,164,.045) 142px 143px,transparent 143px 286px);
+  background-size:300px 300px,340px 340px,280px 280px,420px 420px,460px 460px;
+  animation:neuralPulse 7s ease-in-out infinite alternate}
+@keyframes neuralPulse{from{opacity:.45}to{opacity:.85}}
+.radar{border-color:rgba(120,225,255,.55);
+  background:radial-gradient(circle,rgba(89,203,239,.20),rgba(89,203,239,.05) 62%,transparent 74%);
+  box-shadow:0 0 28px -6px rgba(89,203,239,.85) inset,0 0 22px -8px rgba(89,203,239,.95)}
+.radar::before,.radar::after{border-color:rgba(120,225,255,.32)}
+.radar .ring i{background:conic-gradient(from 0deg,rgba(140,232,255,.85),rgba(89,203,239,.28) 52deg,transparent 110deg);
+  animation-duration:3.6s}
+.radar .cross{background:rgba(120,225,255,.28)}
+.radar .blip{width:5px;height:5px;background:#DFF7FF;box-shadow:0 0 10px rgba(160,235,255,1)}
+.st-gauge i{height:4px}
+.st-gauge i.on{background:linear-gradient(90deg,rgba(120,225,255,.95),rgba(63,211,164,.75));
+  box-shadow:0 0 8px rgba(89,203,239,.65);animation-duration:1.25s}
+.st-gauge i.on:nth-child(2){animation-delay:.07s}.st-gauge i.on:nth-child(3){animation-delay:.14s}
+.st-gauge i.on:nth-child(4){animation-delay:.21s}.st-gauge i.on:nth-child(5){animation-delay:.28s}
+.st-gauge i.on:nth-child(6){animation-delay:.35s}.st-gauge i.on:nth-child(n+7){animation-delay:.42s}
+.shap-track{height:7px}
+.shap-track .bar{background:linear-gradient(90deg,rgba(120,225,255,.95),rgba(143,136,239,.75));
+  box-shadow:0 0 10px rgba(89,203,239,.55);animation:barFill .85s cubic-bezier(.22,.8,.24,1) both}
+@keyframes barFill{from{width:0}}
+.ai-card.aq-in{animation:aiIn2 .6s cubic-bezier(.22,.8,.24,1) both}
+@keyframes aiIn2{0%{opacity:.25;transform:translateY(12px) scale(.995);
+  box-shadow:0 0 0 1px rgba(120,225,255,.55),0 0 34px -8px rgba(89,203,239,.9)}
+  100%{opacity:1;transform:translateY(0) scale(1)}}
+.ai-card.aq-in .shap-row{animation:rise .5s cubic-bezier(.22,.8,.24,1) both}
+.ai-card.aq-in .shap-row:nth-child(2){animation-delay:.08s}
+.ai-card.aq-in .shap-row:nth-child(3){animation-delay:.16s}
+.ai-card.aq-in .shap-row:nth-child(n+4){animation-delay:.24s}
+@media (prefers-reduced-motion: reduce){
+  body::before,body::after,.radar .ring i,.st-gauge i.on,.shap-track .bar,
+  .ai-card.aq-in,.ai-card.aq-in .shap-row{animation:none!important}
+}
 </style>
 </head>
 <body>
@@ -689,7 +773,7 @@ body::before{content:"";position:fixed;inset:-12%;z-index:-1;pointer-events:none
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
         기존 검색기
       </a>
-      <span class="auto-note">시세·규칙판 매일 07:15 자동 · AI 후보 <b id="bar-snap">—</b> 스냅샷</span>
+      <span class="auto-note">시세·규칙판 매일 07:15 자동 · AI 후보 <span class="nowrap"><b id="bar-snap">—</b> 스냅샷</span></span>
     </div>
   </div>
 </header>
