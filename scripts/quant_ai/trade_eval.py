@@ -4,7 +4,8 @@
   신호일 t 종가에 점수 상위 N → t+1 시가 진입 → t+1+H 시가 청산(보유 H거래일)
   리밸런스 주기 R(기본=H, 즉 겹치지 않는 보유)마다 새 거래
   손절(SL): 보유 중 종가가 진입가 대비 −SL 이하로 이탈하면 **다음 거래일 시가 청산**(보수적)
-  수익률: 총수익(비용 전)과 비용 후(왕복 2×cost), 벤치마크는 SPY 동일 구간(같은 진입·청산일 시가)
+  수익률: 총수익(비용 전)과 비용 후(진입·청산 비용 각 1회), 벤치마크는 SPY/QQQ 동일 구간·동일 비용
+  NAV: 갭/장중 수익률 합산이 아니라 현금 + 보유 수량 × 종가로 평가한다 (AIQ-NAV)
 
 사용:
   python3 scripts/quant_ai/trade_eval.py matrix     # A/B × 타겟 5·10·20
@@ -27,6 +28,11 @@ import config as C
 OUT = C.DATA_DIR / "report"
 OUT.mkdir(parents=True, exist_ok=True)
 WINDOWS = {"WF": ("2017-01-01", "2026-12-31"), "SEALED": ("2022-01-01", "2026-12-31")}
+# 2022–26은 A·20일 선택에 쓰인 구간이라 완전 미사용 검증이 아니다 (AIQ-NAV, 닷 검수)
+WINDOW_LABELS = {
+    "WF": "워크포워드 2017–2026",
+    "SEALED": "2022–2026 선택 사용 구간 (완전 미사용 검증 아님)",
+}
 VARIANTS = {"A": "nomkt", "B": "nomkt_noearn"}
 TARGETS = (5, 10, 20)
 LIQ_GRADES = [("A", 472e6), ("B", 227e6), ("C", 122e6), ("D", 0.0)]   # 유니버스 분포 75/50/25% 분위
@@ -106,67 +112,91 @@ def simulate(pred: pd.DataFrame, o: pd.DataFrame, c: pd.DataFrame, horizon: int,
     reb_set = set(range(0, n, rebalance))
     cash_d = C.CASH_RATE / 252
 
+    # --- AIQ-NAV: 현금 + 보유 수량으로 평가한다 ---
+    # 갭 수익률과 장중 수익률을 더하면 100→50→100 같은 경로에서 실현수익 0%인데
+    # NAV가 +50%로 부풀 수 있다. 수량 기반으로 바꾸면 그런 왜곡이 사라진다.
     positions: list[dict] = []
     trades: list[dict] = []
-    nav, navs, cashws = 1.0, [], []
+    cash = 1.0
+    navs, cashws = [], []
+
+    def mark(px_row, fallback_close_row):
+        total = cash
+        for p in positions:
+            px = px_row[p["i"]]
+            if not (np.isfinite(px) and px > 0):
+                px = fallback_close_row[p["i"]] if fallback_close_row is not None else np.nan
+            if not (np.isfinite(px) and px > 0):
+                px = p["last_px"]
+            total += p["qty"] * float(px)
+        return total
 
     for j, d in enumerate(dates):
-        r = 0.0
-        # 1) 전일 종가 → 당일 시가 갭
-        for p in positions:
-            if p["entry"] < j <= p["exit"]:
-                a, b = cm[j - 1, p["i"]], om[j, p["i"]]
-                if np.isfinite(a) and np.isfinite(b) and a > 0:
-                    r += p["w"] * (b / a - 1)
-        # 2) 시가 청산(예정·손절 모두) — 매일 확인
+        # 1) 시가 청산(예정·손절 모두) — 매일 확인.
+        #    시가가 없으면 진입가/직전가로 청산하지 않고 다음 거래일로 미룬다.
         keep = []
         for p in positions:
             if p["exit"] <= j:
-                px = om[j, p["i"]] if np.isfinite(om[j, p["i"]]) else p["last_px"]
-                p["exit_px"], p["exit_date"] = float(px), d
-                r -= p["w"] * cost
-                trades.append(p)
+                px = om[j, p["i"]]
+                if np.isfinite(px) and px > 0:
+                    cash += p["qty"] * float(px) * (1 - cost)   # 청산 비용 1회
+                    p["exit_px"], p["exit_date"] = float(px), d
+                    trades.append(p)
+                elif j + 1 < n:
+                    p["exit"] = j + 1
+                    p["deferred_no_open"] = p.get("deferred_no_open", 0) + 1
+                    keep.append(p)
+                else:
+                    keep.append(p)  # 마지막 날까지 시가 없음 → 종가 평가로 남김
             else:
                 keep.append(p)
         positions = keep
-        # 3) 시가 진입(리밸런스일)
+        # 2) 시가 진입(리밸런스일) — 진입 시점 NAV 대비 비중만큼 수량을 산다
         if j in reb_set and j + 1 < n:
             e = float(expo.loc[d])
             lst = picks.get(dates[j - 1], []) if j > 0 else []
             if e > 0 and lst:
+                nav_open = mark(om[j], cm[j - 1] if j > 0 else None)
                 w = e / len(lst)
                 for t in lst:
                     i = tk[t]
                     px = om[j, i]
                     if not (np.isfinite(px) and px > 0):
                         continue
+                    notional = nav_open * w
+                    spend = notional * (1 + cost)               # 진입 비용 1회
+                    if spend > cash:                            # 현금 부족 시 축소
+                        if cash <= 0:
+                            continue
+                        notional = cash / (1 + cost)
+                        spend = cash
+                    cash -= spend
                     positions.append(dict(ticker=t, i=i, entry=j, exit=min(j + rebalance, n - 1),
                                           entry_px=float(px), last_px=float(px), w=w,
+                                          qty=notional / float(px), notional=float(notional),
                                           entry_date=d, reason="hold", sig_date=dates[j - 1]))
-                    r -= w * cost
-        # 4) 손절 판정(종가) → 다음 거래일 시가 청산 예약
+        # 3) 손절 판정(종가) → 다음 거래일 시가 청산 예약
         if stop_loss is not None:
             for p in positions:
                 if p["exit"] > j + 1 and p["reason"] == "hold":
                     px = cm[j, p["i"]]
                     if np.isfinite(px) and px / p["entry_px"] - 1 <= -stop_loss:
                         p["exit"], p["reason"] = j + 1, "sl"
-        # 5) 당일 시가 → 종가
+        # 4) 종가 평가: NAV = 현금 + Σ 수량 × 종가. 현금은 하루치 이자 반영.
         for p in positions:
-            if p["entry"] <= j < p["exit"]:
-                a, b = om[j, p["i"]], cm[j, p["i"]]
-                if np.isfinite(a) and np.isfinite(b) and a > 0:
-                    r += p["w"] * (b / a - 1)
-        held = sum(p["w"] for p in positions)
-        cw = float(max(0.0, 1.0 - min(held, 1.0)))
-        r += cw * cash_d
-        cashws.append(cw)
-        nav *= (1 + r)
+            px = cm[j, p["i"]]
+            if np.isfinite(px) and px > 0:
+                p["last_px"] = float(px)
+        cash *= (1 + cash_d)
+        nav = mark(cm[j], None)
+        held_value = nav - cash
+        cashws.append(float(cash / nav) if nav > 0 else 1.0)
         navs.append(nav)
 
-    for p in positions:      # 마지막 날 남은 포지션은 종가 평가
+    for p in positions:      # 마지막 날 남은 포지션은 종가 평가(청산 아님을 표시)
         px = cm[-1, p["i"]] if np.isfinite(cm[-1, p["i"]]) else p["last_px"]
         p["exit_px"], p["exit_date"] = float(px), dates[-1]
+        p["marked_not_exited"] = True
         trades.append(p)
 
     di = {d: k for k, d in enumerate(dates)}
@@ -174,14 +204,25 @@ def simulate(pred: pd.DataFrame, o: pd.DataFrame, c: pd.DataFrame, horizon: int,
                             exit_date=p["exit_date"], entry_px=p["entry_px"], exit_px=p["exit_px"],
                             w=p["w"], reason=p["reason"],
                             ret_gross=p["exit_px"] / p["entry_px"] - 1,
+                            marked_not_exited=bool(p.get("marked_not_exited", False)),
+                            deferred_no_open=int(p.get("deferred_no_open", 0)),
                             days=di[p["exit_date"]] - di[p["entry_date"]]) for p in trades])
     if len(tr):
-        spy_e = np.array([om[di[t], spy_i] for t in tr["entry_date"]])
-        spy_x = np.array([om[di[t], spy_i] for t in tr["exit_date"]])
-        tr["spy_ret"] = spy_x / spy_e - 1
+        # 비용은 진입·청산 각 1회: 순수익 = (청산가/진입가)·(1−cost)/(1+cost) − 1
+        cost_factor = (1 - cost) / (1 + cost)
+        tr["ret_net"] = (tr["exit_px"] / tr["entry_px"]) * cost_factor - 1
+        for col, name in (("SPY", "spy"), ("QQQ", "qqq")):
+            if col in tk:
+                bi = tk[col]
+                b_e = np.array([om[di[t], bi] for t in tr["entry_date"]], dtype=float)
+                b_x = np.array([om[di[t], bi] for t in tr["exit_date"]], dtype=float)
+                tr[f"{name}_ret"] = b_x / b_e - 1
+                tr[f"{name}_ret_net"] = (b_x / b_e) * cost_factor - 1
+            else:
+                tr[f"{name}_ret"] = np.nan
+                tr[f"{name}_ret_net"] = np.nan
         tr["excess_gross"] = tr["ret_gross"] - tr["spy_ret"]
-        tr["ret_net"] = tr["ret_gross"] - 2 * cost
-        tr["excess_net"] = tr["excess_gross"] - 2 * cost
+        tr["excess_net"] = tr["ret_net"] - tr["spy_ret_net"]
         tr = tr.sort_values("entry_date").reset_index(drop=True)
     return dict(trades=tr, nav=pd.Series(navs, index=dates),
                 cash_w=pd.Series(cashws, index=dates))
@@ -204,19 +245,27 @@ def port_metrics(nav: pd.Series) -> dict:
                 vol=float(ret.std() * np.sqrt(252)), yearly=yearly)
 
 
+def _pf(values: np.ndarray) -> float:
+    gains = values[values > 0].sum()
+    losses = values[values <= 0].sum()
+    if losses == 0:
+        return float(np.inf) if gains > 0 else float("nan")
+    return float(gains / abs(losses))
+
+
 def trade_metrics(tr: pd.DataFrame) -> dict:
     if not len(tr):
         return {}
-    ex = tr["excess_net"].to_numpy(float)
-    rt = tr["ret_net"].to_numpy(float)
+    ex = tr["excess_net"].to_numpy(float)   # 벤치마크 초과수익 기준
+    rt = tr["ret_net"].to_numpy(float)      # 절대수익 기준 — PF를 섞지 않는다
     win = ex > 0
-    gains = rt[win]
-    losses = rt[~win]
-    avg_w = float(gains.mean()) if len(gains) else 0.0
-    avg_l = float(losses.mean()) if len(losses) else 0.0
+    win_abs = rt > 0
+    avg_w = float(ex[win].mean()) if win.any() else 0.0
+    avg_l = float(ex[~win].mean()) if (~win).any() else 0.0
+    avg_w_abs = float(rt[win_abs].mean()) if win_abs.any() else 0.0
+    avg_l_abs = float(rt[~win_abs].mean()) if (~win_abs).any() else 0.0
     hit = float(win.mean())
-    pf = float(gains.sum() / abs(losses.sum())) if len(losses) and losses.sum() != 0 else np.inf
-    # 연속 손실 최대 길이(진입일 순)
+    # 연속 손실 최대 길이(진입일 순, 초과수익 기준)
     s = pd.Series((~win).astype(int))
     grp = (s != s.shift()).cumsum()
     max_consec = int(s.groupby(grp).sum().max()) if len(s) else 0
@@ -234,15 +283,21 @@ def trade_metrics(tr: pd.DataFrame) -> dict:
         n=int(len(tr)),
         excess_mean=float(ex.mean()), excess_median=float(np.median(ex)), excess_std=float(ex.std()),
         abs_mean=float(rt.mean()), abs_std=float(rt.std()),
-        hit=hit, loss_rate=1 - hit,
+        hit=hit, loss_rate=1 - hit, hit_abs=float(win_abs.mean()),
         avg_win=avg_w, avg_loss=avg_l,
+        avg_win_abs=avg_w_abs, avg_loss_abs=avg_l_abs,
         payoff=float(avg_w / abs(avg_l)) if avg_l != 0 else np.inf,
-        profit_factor=pf,
+        payoff_abs=float(avg_w_abs / abs(avg_l_abs)) if avg_l_abs != 0 else np.inf,
+        # PF 분리: 절대수익 PF와 초과수익 PF를 각각 일관되게 계산한다
+        profit_factor_abs=_pf(rt),
+        profit_factor_excess=_pf(ex),
+        profit_factor=_pf(ex),   # 하위 호환 별칭 = 초과수익 PF
         expectancy=float(hit * avg_w + (1 - hit) * avg_l),
         excess_expectancy=float(ex.mean()),
         max_loss=float(rt.min()), p5_loss=float(np.percentile(rt, 5)),
         max_consec_loss=max_consec,
         sl_exits=int((tr["reason"] == "sl").sum()),
+        marked_not_exited=int(tr.get("marked_not_exited", pd.Series(dtype=bool)).sum()),
         loss_rate_down_months=loss_in_down, loss_rate_up_months=loss_in_up,
         worst_quarter_loss_share=worst_q_share,
         avg_days=float(tr["days"].mean()),
@@ -334,6 +389,27 @@ def opp_metrics(cash_w: pd.Series, bench_ret: pd.Series) -> dict:
                 net_effect=avoided - drag)
 
 
+def bench_buy_hold(o: pd.DataFrame, c: pd.DataFrame, col: str,
+                   cost: float = C.FEE + C.SLIP) -> dict:
+    """같은 기간·같은 비용(진입·청산 각 1회)의 벤치마크 보유 NAV 지표."""
+    if col not in c.columns or col not in o.columns:
+        return {}
+    oo = o[col].reindex(c.index)
+    cc = c[col]
+    valid = oo[(oo > 0) & np.isfinite(oo)]
+    if len(valid) < 2:
+        return {}
+    entry_day = valid.index[0]
+    entry_px = float(valid.iloc[0])
+    qty = 1.0 / (entry_px * (1 + cost))       # 진입 비용 1회
+    nav = qty * cc.ffill()
+    nav.loc[:entry_day] = 1.0
+    # 마지막 날 청산 비용 1회 반영
+    last_px = float(cc.ffill().iloc[-1])
+    nav.iloc[-1] = qty * last_px * (1 - cost)
+    return port_metrics(nav.astype(float))
+
+
 def bench_returns(c: pd.DataFrame, col: str = "SPY") -> pd.Series:
     return c[col].pct_change() if col in c.columns else pd.Series(dtype=float)
 
@@ -364,8 +440,11 @@ def run_one(v: str, h: int, window: str, cost: float = C.FEE + C.SLIP,
     tm = trade_metrics(sim["trades"])
     om = opp_metrics(sim["cash_w"], bench_returns(c, "SPY"))
     om_q = opp_metrics(sim["cash_w"], bench_returns(c, "QQQ"))
-    return dict(combo=f"{v}_h{h}", window=window, horizon=h, cost=cost,
+    return dict(combo=f"{v}_h{h}", window=window, window_label=WINDOW_LABELS.get(window, window),
+                horizon=h, cost=cost,
                 port=pm, trade=tm, opp=om, opp_qqq=om_q,
+                bench_spy=bench_buy_hold(o, c, "SPY", cost),
+                bench_qqq=bench_buy_hold(o, c, "QQQ", cost),
                 trade_dist=dict(mean=float(sim["trades"]["excess_net"].mean()),
                                 median=float(sim["trades"]["excess_net"].median()),
                                 std=float(sim["trades"]["excess_net"].std()))
@@ -387,7 +466,8 @@ def run_matrix() -> None:
             print(f"{v}_h{h:<3} {window:<7} n={r['trade'].get('n', 0):>5} "
                   f"excess={r['trade'].get('excess_mean', np.nan)*100:+.3f}% "
                   f"hit={r['trade'].get('hit', np.nan):.3f} "
-                  f"PF={r['trade'].get('profit_factor', np.nan):.2f} "
+                  f"PFex={r['trade'].get('profit_factor_excess', np.nan):.2f} "
+                  f"PFabs={r['trade'].get('profit_factor_abs', np.nan):.2f} "
                   f"tot={r['port']['total']*100:+.1f}% mdd={r['port']['mdd']*100:.1f}% "
                   f"sharpe={r['port']['sharpe']:.2f} | sig1%={ss.get('top_excess', np.nan)*100:+.2f}% "
                   f"n={ss.get('top_n', 0)} IC={ss.get('ic', np.nan):.4f}", flush=True)
