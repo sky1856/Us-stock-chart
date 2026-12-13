@@ -343,6 +343,75 @@ button{font:inherit;color:inherit}
 #radar-svg .rot{transform-box:view-box;transform-origin:150px 126px;animation:hudSpin 18s linear infinite}
 #radar-svg .rot2{transform-box:view-box;transform-origin:150px 126px;animation:hudSpin 11s linear infinite reverse}
 /* 스캐너 빔(#radar-sweep)은 JS 가 30fps 로 회전 각도를 잡고 축 꼭짓점 하이라이트를 동기화한다 */
+
+/* ══ JARVIS TERMINAL HERO (MUSE 도전) ═══════════════════════════════ */
+.hero{overflow:hidden;padding:0}
+.hero-top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:stretch;border-bottom:1px solid var(--line3);background:rgba(3,9,17,.72)}
+.hero-top>div{padding:10px 14px;min-width:0}
+.hero-rank{border-right:1px solid var(--line3);font-family:var(--mono);text-align:center}
+.hero-rank span{display:block;font-size:7.5px;letter-spacing:.24em;color:var(--txt4)}
+.hero-rank b{display:block;font-size:22px;line-height:1.05;color:var(--ice);text-shadow:0 0 16px rgba(42,216,238,.65)}
+.hero-id{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.hero-id b{font-family:var(--mono);font-size:19px;letter-spacing:.14em;color:#F2FDFF}
+.hero-id span{font-size:10px;color:var(--txt3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+.hero-id .hp{font-family:var(--mono);color:var(--txt2)}
+.hero-score{border-left:1px solid var(--line3);text-align:right;font-family:var(--mono)}
+.hero-score span{display:block;font-size:7.5px;letter-spacing:.22em;color:var(--txt4)}
+.hero-score b{display:block;font-size:19px;color:var(--up);line-height:1.15;text-shadow:0 0 16px rgba(64,224,166,.45)}
+.hero-score small{color:var(--txt3);font-size:9px}
+.hero-stage{position:relative;height:430px;overflow:hidden;background:
+ radial-gradient(560px 300px at 50% 46%,rgba(20,110,170,.30),transparent 68%),
+ radial-gradient(300px 180px at 12% 78%,rgba(42,216,238,.14),transparent 70%),
+ radial-gradient(300px 180px at 88% 22%,rgba(80,90,220,.13),transparent 70%),
+ linear-gradient(180deg,rgba(2,7,15,.25),rgba(1,4,10,.78))}
+.hero-stage::before{content:"";position:absolute;inset:0;opacity:.85;background-image:
+ radial-gradient(1.4px 1.4px at 8% 24%,rgba(210,248,255,.95),transparent 60%),
+ radial-gradient(1px 1px at 18% 66%,rgba(127,243,255,.75),transparent 60%),
+ radial-gradient(1.2px 1.2px at 31% 14%,rgba(210,248,255,.8),transparent 60%),
+ radial-gradient(1px 1px at 68% 18%,rgba(127,243,255,.7),transparent 60%),
+ radial-gradient(1.4px 1.4px at 84% 58%,rgba(210,248,255,.85),transparent 60%),
+ radial-gradient(1px 1px at 93% 30%,rgba(127,243,255,.65),transparent 60%),
+ radial-gradient(1px 1px at 45% 84%,rgba(127,243,255,.6),transparent 60%),
+ radial-gradient(1px 1px at 58% 8%,rgba(210,248,255,.7),transparent 60%)}
+.hero-core{position:absolute;left:50%;top:47%;width:min(62vw,330px);aspect-ratio:1;transform:translate(-50%,-50%)}
+.hero-core i{position:absolute;inset:0;border-radius:50%;border:1px solid rgba(127,243,255,.34);box-shadow:0 0 34px -8px rgba(42,216,238,.75),inset 0 0 34px -12px rgba(42,216,238,.8)}
+.hero-core .r1{inset:4%;border-style:dashed;animation:hudSpin 34s linear infinite}
+.hero-core .r2{inset:13%;border-width:5px;border-color:rgba(42,216,238,.20);border-top-color:rgba(191,247,255,.95);border-bottom-color:rgba(59,167,240,.75);animation:hudSpin 13s linear infinite reverse}
+.hero-core .r3{inset:24%;border-style:dotted;border-color:rgba(191,247,255,.55);animation:hudSpin 22s linear infinite}
+.hero-core .r4{inset:34%;border-width:8px;border-color:rgba(20,90,140,.35);border-left-color:rgba(127,243,255,.95);border-right-color:rgba(242,192,120,.55);animation:hudSpin 9s linear infinite}
+.hero-core .r5{inset:43%;background:radial-gradient(circle,#F4FEFF 0,#9FF5FF 24%,rgba(42,216,238,.72) 48%,transparent 72%);border:0;box-shadow:0 0 44px 12px rgba(42,216,238,.55);animation:coreBreathe 2.6s ease-in-out infinite}
+.hero-orbit{position:absolute;left:50%;top:47%;width:min(88vw,470px);height:150px;transform:translate(-50%,-50%) rotate(-9deg);border:1px solid rgba(127,243,255,.28);border-radius:50%;box-shadow:0 0 24px -8px rgba(42,216,238,.8)}
+.hero-orbit.b{transform:translate(-50%,-50%) rotate(13deg);height:118px;border-color:rgba(59,167,240,.22)}
+.hero-ripple{position:absolute;left:50%;bottom:18px;width:min(92vw,560px);height:112px;transform:translateX(-50%);border-radius:50%;background:repeating-radial-gradient(ellipse at center,transparent 0 17px,rgba(127,243,255,.24) 18px,transparent 20px);-webkit-mask-image:linear-gradient(180deg,transparent,#000 45%,transparent);mask-image:linear-gradient(180deg,transparent,#000 45%,transparent);opacity:.75}
+.hero-beam{position:absolute;left:50%;bottom:34px;width:2px;height:128px;transform:translateX(-50%);background:linear-gradient(180deg,transparent,rgba(191,247,255,.95));box-shadow:0 0 18px rgba(42,216,238,.95)}
+.hero-card{position:absolute;z-index:3;width:148px;padding:11px 12px;border:1px solid rgba(127,243,255,.28);background:linear-gradient(160deg,rgba(8,28,48,.88),rgba(3,10,20,.82));clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px);box-shadow:0 0 30px -16px rgba(42,216,238,.95)}
+.hero-card .k{font-family:var(--mono);font-size:7.5px;letter-spacing:.22em;color:var(--txt4)}
+.hero-signal{left:14px;top:42px}
+.hero-signal b{display:block;margin-top:5px;font-family:var(--mono);font-size:27px;line-height:1;color:#F2FDFF;text-shadow:0 0 18px rgba(42,216,238,.6)}
+.hero-signal span{display:block;margin-top:6px;font-size:9px;color:var(--txt3);line-height:1.5}
+.hero-expo{right:14px;top:42px;text-align:center}
+.hero-gauge{--p:0;width:82px;height:82px;margin:8px auto 4px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--cyan) calc(var(--p)*1%),rgba(86,150,190,.16) 0);box-shadow:0 0 26px -8px rgba(42,216,238,.9)}
+.hero-gauge i{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:#04101E;font-style:normal;font-family:var(--mono);font-size:19px;color:var(--ice)}
+.hero-expo span{font-size:9px;color:var(--txt3)}
+.hero-meta{display:flex;gap:0;flex-wrap:wrap;border-top:1px solid var(--line3);background:rgba(3,9,17,.78);font-family:var(--mono);font-size:8px;letter-spacing:.14em;color:var(--txt4)}
+.hero-meta span{padding:7px 11px;border-right:1px solid var(--line3);white-space:nowrap}
+.hero-meta b{color:rgba(191,247,255,.92)}
+.hero-scan{position:absolute;left:0;right:0;top:0;height:1px;z-index:2;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(127,243,255,.45),transparent);animation:hudScan 9s linear infinite}
+@media (max-width:600px){
+ .top{background:#040A13;backdrop-filter:none;-webkit-backdrop-filter:none}
+ .hero-stage{height:382px}
+ .hero-core{width:min(72vw,286px);top:50%}
+ .hero-orbit{width:96vw;height:126px;top:50%}
+ .hero-card{width:118px;padding:9px 10px}
+ .hero-signal{left:9px;top:18px}.hero-expo{right:9px;top:18px}
+ .hero-signal b{font-size:22px}
+ .hero-gauge{width:66px;height:66px}.hero-gauge i{width:52px;height:52px;font-size:16px}
+ .hero-top>div{padding:8px 9px}.hero-id b{font-size:16px}.hero-id span{max-width:86px}
+ .hero-score b{font-size:16px}
+ .cand.on::after{height:10%;opacity:.55}
+ .telemetry::after{opacity:.45}
+}
+
 @media (prefers-reduced-motion: reduce){#radar-svg .rot,#radar-svg .rot2,#radar-svg .sweepG{animation:none}}
 .rd-leg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;border-top:1px solid var(--line3);margin:8px 2px 0;padding:11px 2px 3px}
 .rd-leg .row{display:flex;flex-direction:column;gap:4px;min-width:0}
@@ -684,6 +753,25 @@ button{font:inherit;color:inherit}
 </header>
 
 <div class="wrap">
+
+
+  <!-- ══ JARVIS TERMINAL HERO ═══════════════════════════════════════ -->
+  <section class="panel hero" aria-label="자비스 터미널 — 1위 후보와 앙상블 코어">
+    <div class="hero-top">
+      <div class="hero-rank"><span>TOP</span><b>01</b></div>
+      <div class="hero-id"><b id="hero-ticker">—</b><span id="hero-name">—</span><span class="hp" id="hero-price">—</span><span id="hero-asof">SNAPSHOT —</span></div>
+      <div class="hero-score"><span>AI SCORE</span><b id="hero-signal-top">—</b><small id="hero-score">—</small></div>
+    </div>
+    <div class="hero-stage">
+      <div class="hero-orbit" aria-hidden="true"></div><div class="hero-orbit b" aria-hidden="true"></div>
+      <div class="hero-ripple" aria-hidden="true"></div><div class="hero-beam" aria-hidden="true"></div>
+      <div class="hero-core" aria-hidden="true"><i class="r1"></i><i class="r2"></i><i class="r3"></i><i class="r4"></i><i class="r5"></i></div>
+      <div class="hero-card hero-signal"><span class="k">● AI SIGNAL</span><b id="hero-signal">—</b><span id="hero-signal-sub">1위 후보 · 기대 초과 20D</span></div>
+      <div class="hero-card hero-expo"><span class="k">AI EXPOSURE</span><div class="hero-gauge" id="hero-gauge"><i id="hero-expo">—</i></div><span id="hero-regime">국면 —</span></div>
+      <div class="hero-scan" aria-hidden="true"></div>
+    </div>
+    <div class="hero-meta"><span>ENSEMBLE <b>LGB · XGB · CAT</b></span><span>구간 적중률 <b id="hero-hit">—</b></span><span>성적표 <b>재계산 중</b></span><span>독립 재검증 전</span></div>
+  </section>
 
   <!-- ══ PERFORMANCE ═════════════════════════════════════════════════ -->
   <section class="panel perf" aria-label="성적표 요약">
@@ -1208,7 +1296,28 @@ button{font:inherit;color:inherit}
   }
 
   /* ── PERFORMANCE ────────────────────────────────────────────────── */
+
+  function fillHero(d) {
+    var p1 = (d.picks || [])[0] || {}, m = d.market || {};
+    set('hero-ticker', p1.ticker || '—');
+    set('hero-name', p1.name || '—');
+    set('hero-price', isNum(p1.price) ? '$' + num(p1.price, 2) : '—');
+    set('hero-asof', 'SNAPSHOT ' + mmdd(d.as_of));
+    set('hero-signal-top', signed(p1.expected_20d_excess_pct, 2));
+    set('hero-signal', signed(p1.expected_20d_excess_pct, 2));
+    set('hero-score', num(p1.score, 4));
+    set('hero-signal-sub', '1위 ' + (p1.ticker || '—') + ' · 기대 초과 20D · 구간 적중률 ' + pct(p1.hist_hit_rate));
+    set('hero-hit', pct(p1.hist_hit_rate));
+    if (isNum(m.ai_recommended_exposure)) {
+      var v = Math.round(m.ai_recommended_exposure * 100);
+      set('hero-expo', v + '%');
+      var g = $('hero-gauge'); if (g) g.style.setProperty('--p', v);
+    }
+    set('hero-regime', '국면 ' + (m.ai_regime || '—'));
+  }
+
   function fillPerf(d) {
+    fillHero(d);
     var v = d.validation || {}, wf = v.WF || {}, se = v.SEALED || {};
     var wp = wf.port || {}, sp = se.port || {}, wt = wf.trade || {}, st = se.trade || {};
     var p1 = (d.picks || [])[0] || {};
