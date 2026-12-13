@@ -719,6 +719,40 @@ button{font:inherit;color:inherit}
  .hero-signal b{font-size:24px}
  .p-t{letter-spacing:.26em}
 }
+/* ══ JARVIS v3 (참고 이미지 대조: 3D 구형 코어) ═══════════════════ */
+@keyframes orbit3d{from{transform:rotateX(72deg) rotateZ(0)}to{transform:rotateX(72deg) rotateZ(360deg)}}
+@keyframes orbit3dB{from{transform:rotateY(68deg) rotateZ(0)}to{transform:rotateY(68deg) rotateZ(-360deg)}}
+@keyframes orbit3dC{from{transform:rotateX(58deg) rotateY(24deg) rotateZ(0)}to{transform:rotateX(58deg) rotateY(24deg) rotateZ(360deg)}}
+@keyframes streamPulse{0%,100%{opacity:.35}50%{opacity:.95}}
+.hero-stage{perspective:900px;background:
+ radial-gradient(720px 380px at 50% 42%,rgba(28,140,215,.5),transparent 64%),
+ radial-gradient(420px 220px at 6% 86%,rgba(42,216,238,.26),transparent 70%),
+ radial-gradient(420px 220px at 94% 12%,rgba(90,110,255,.22),transparent 70%),
+ linear-gradient(180deg,#02060F,#01030A 78%)}
+.hero-core{transform-style:preserve-3d}
+.hero-core .r6,.hero-core .r7,.hero-core .r8,.hero-core .r9{inset:-4%;border-width:2px;border-color:rgba(127,243,255,.55);
+ border-top-color:#DFF9FF;border-bottom-color:rgba(59,167,240,.9);box-shadow:0 0 30px -4px rgba(42,216,238,.95),inset 0 0 30px -8px rgba(42,216,238,.8)}
+.hero-core .r6{animation:orbit3d 16s linear infinite}
+.hero-core .r7{inset:2%;animation:orbit3dB 21s linear infinite;border-style:dashed}
+.hero-core .r8{inset:-9%;animation:orbit3dC 26s linear infinite;border-color:rgba(96,190,255,.4)}
+.hero-core .r9{inset:8%;animation:orbit3d 12s linear infinite reverse;border-width:4px;border-left-color:transparent;border-right-color:transparent}
+.hero-stream{position:absolute;width:130%;height:90px;left:-15%;pointer-events:none;opacity:.8;animation:streamPulse 5s ease-in-out infinite;
+ background:radial-gradient(2px 2px at 8% 60%,#EAFBFF,transparent 60%),radial-gradient(1.6px 1.6px at 22% 48%,rgba(127,243,255,.95),transparent 60%),
+ radial-gradient(2.2px 2.2px at 38% 38%,#EAFBFF,transparent 60%),radial-gradient(1.5px 1.5px at 55% 30%,rgba(127,243,255,.9),transparent 60%),
+ radial-gradient(2px 2px at 72% 22%,#EAFBFF,transparent 60%),radial-gradient(1.6px 1.6px at 88% 14%,rgba(127,243,255,.9),transparent 60%),
+ linear-gradient(174deg,transparent 44%,rgba(127,243,255,.16) 50%,transparent 56%)}
+.hero-stream.a{top:16%;transform:rotate(-13deg)}
+.hero-stream.b{bottom:6%;transform:rotate(11deg) scaleX(-1);animation-delay:2.2s}
+.hero-tag{position:absolute;z-index:3;top:9px;font-family:var(--mono);font-size:7.5px;letter-spacing:.3em;color:rgba(191,247,255,.75)}
+.hero-tag.l{left:14px}.hero-tag.r{right:14px}
+.hero-signal .chev{display:block;margin-top:7px;color:var(--cyan);font-size:13px;line-height:.62;letter-spacing:0;text-shadow:0 0 14px rgba(42,216,238,.9)}
+.hero-ripple{background:
+ repeating-radial-gradient(ellipse at center,transparent 0 10px,rgba(150,240,255,.42) 11px,transparent 13px),
+ radial-gradient(ellipse at center,rgba(42,216,238,.34),transparent 60%)}
+@media (max-width:600px){
+ .hero-tag{font-size:6.5px;letter-spacing:.2em}
+ .hero-card{top:34px}
+}
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
@@ -825,10 +859,12 @@ button{font:inherit;color:inherit}
       <div class="hero-score"><span>AI SCORE</span><b id="hero-signal-top">—</b><small id="hero-score">—</small></div>
     </div>
     <div class="hero-stage">
+      <div class="hero-stream a" aria-hidden="true"></div><div class="hero-stream b" aria-hidden="true"></div>
+      <span class="hero-tag l">ARC REACTOR // ENSEMBLE CORE</span><span class="hero-tag r">SIGNAL LOCK // 20D</span>
       <div class="hero-orbit" aria-hidden="true"></div><div class="hero-orbit b" aria-hidden="true"></div>
       <div class="hero-ripple" aria-hidden="true"></div><div class="hero-beam" aria-hidden="true"></div>
-      <div class="hero-core" aria-hidden="true"><i class="r1"></i><i class="r2"></i><i class="r3"></i><i class="r4"></i><i class="r5"></i></div>
-      <div class="hero-card hero-signal"><span class="k">● AI SIGNAL</span><b id="hero-signal">—</b><span id="hero-signal-sub">1위 후보 · 기대 초과 20D</span></div>
+      <div class="hero-core" aria-hidden="true"><i class="r8"></i><i class="r1"></i><i class="r6"></i><i class="r7"></i><i class="r2"></i><i class="r9"></i><i class="r3"></i><i class="r4"></i><i class="r5"></i></div>
+      <div class="hero-card hero-signal"><span class="k">● AI SIGNAL</span><b id="hero-signal">—</b><span id="hero-signal-sub">1위 후보 · 기대 초과 20D</span><span class="chev" aria-hidden="true">⌃<br>⌃</span></div>
       <div class="hero-card hero-expo"><span class="k">AI EXPOSURE</span><div class="hero-gauge" id="hero-gauge"><i id="hero-expo">—</i></div><span id="hero-regime">국면 —</span></div>
       <div class="hero-scan" aria-hidden="true"></div>
     </div>
