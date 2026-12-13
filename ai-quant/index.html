@@ -2769,40 +2769,13 @@ button{font:inherit;color:inherit}
 </script>
 
 
-<style id="arc-upgrade-style">
-.hero-stage{--core-power:.45;--core-expo:.5;--core-rgb:42,216,238}
-.arc-upgrade-glow{position:absolute;left:50%;top:47%;width:min(76vw,420px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;z-index:1;background:radial-gradient(circle,rgba(var(--core-rgb),calc(.10 + var(--core-power)*.22)) 0,rgba(var(--core-rgb),calc(.05 + var(--core-power)*.10)) 38%,transparent 68%);mix-blend-mode:screen;transition:opacity .6s}
-.arc-upgrade-ring{position:absolute;left:50%;top:47%;width:calc(min(62vw,330px) * (0.82 + var(--core-expo)*.36));aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;border:1px solid rgba(var(--core-rgb),.45);box-shadow:0 0 calc(18px + var(--core-power)*36px) rgba(var(--core-rgb),.45),inset 0 0 24px rgba(var(--core-rgb),.18);pointer-events:none;z-index:1}
-.arc-ticker{position:absolute;z-index:2;pointer-events:none;font-family:var(--mono);font-size:8px;letter-spacing:.08em;color:rgba(191,247,255,.88);text-shadow:0 0 10px rgba(var(--core-rgb),.8);white-space:nowrap;animation:arcTicker 7s linear infinite}
-@keyframes arcTicker{0%{opacity:0;transform:translate(0,0)}18%{opacity:.95}82%{opacity:.75}100%{opacity:0;transform:translate(var(--tx),var(--ty)) scale(.82)}}
-.hero-meta .core-link b{color:rgb(var(--core-rgb))}
-@media (max-width:600px){.hero-card{max-width:calc(50vw - 18px)}.hero-meta span{flex:1 1 42%;box-sizing:border-box}.arc-ticker{font-size:7px}.arc-ticker:nth-child(n+7){display:none}}
-@media (prefers-reduced-motion:reduce){.arc-ticker{animation:none;opacity:.75}.arc-upgrade-glow{transition:none}}
+<style id="core-link-style">
+.hero-meta .core-link b{color:#2ad8ee}
+@media (max-width:600px){.hero-meta span{flex:1 1 42%;box-sizing:border-box}}
 </style>
 <script>
 (function(){
-  var stage=document.querySelector('.hero-stage'); if(!stage) return;
-  var glow=document.createElement('div'); glow.className='arc-upgrade-glow'; glow.setAttribute('aria-hidden','true'); stage.appendChild(glow);
-  var ring=document.createElement('div'); ring.className='arc-upgrade-ring'; ring.setAttribute('aria-hidden','true'); stage.appendChild(ring);
   function signed(v){return (v>=0?'+':'')+Number(v).toFixed(2)+'%';}
-  fetch('data/ai_latest.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(d){
-    var picks=Array.isArray(d.picks)?d.picks:[], p1=picks[0]||{}, m=d.market||{};
-    var sig=Number(p1.expected_20d_excess_pct), expo=Number(m.ai_recommended_exposure);
-    if(isFinite(sig)) stage.style.setProperty('--core-power',Math.max(.18,Math.min(1,Math.abs(sig)/10)).toFixed(3));
-    if(isFinite(expo)) stage.style.setProperty('--core-expo',Math.max(0,Math.min(1,expo)).toFixed(3));
-    stage.style.setProperty('--core-rgb',(!isFinite(sig)||sig>=0)?'42,216,238':'242,160,90');
-    picks.slice(0,10).forEach(function(p,i){
-      if(!p||!p.ticker) return;
-      var el=document.createElement('span'); el.className='arc-ticker'; el.setAttribute('aria-hidden','true');
-      el.textContent=p.ticker+(isFinite(Number(p.expected_20d_excess_pct))?' '+signed(p.expected_20d_excess_pct):'');
-      var left=i%2===0; el.style.left=left?'4%':'auto'; el.style.right=left?'auto':'4%';
-      el.style.top=(16+((i*13)%58))+'%';
-      el.style.setProperty('--tx',(left?1:-1)*(70+(i%3)*24)+'px');
-      el.style.setProperty('--ty',((i%5)-2)*18+'px');
-      el.style.animationDelay=(-i*0.7)+'s'; stage.appendChild(el);
-    });
-    renderCoreLink(p1.ticker,sig,expo);
-  }).catch(function(){renderCoreLink(null,NaN,NaN);});
   function renderCoreLink(ticker,sig,expo){
     var meta=document.querySelector('.hero-meta');
     if(!meta||meta.querySelector('.core-link')) return;
@@ -2815,6 +2788,10 @@ button{font:inherit;color:inherit}
     sp.appendChild(document.createTextNode(' · 노출 '+(isFinite(expo)?Math.round(expo*100)+'%':'—')));
     meta.appendChild(sp);
   }
+  fetch('data/ai_latest.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(d){
+    var picks=Array.isArray(d.picks)?d.picks:[], p1=picks[0]||{}, m=d.market||{};
+    renderCoreLink(p1.ticker,Number(p1.expected_20d_excess_pct),Number(m.ai_recommended_exposure));
+  }).catch(function(){renderCoreLink(null,NaN,NaN);});
 })();
 </script>
 </body>
