@@ -103,3 +103,15 @@
 - `hist_hit_rate`(52.4%)는 표본외에서 그 점수 구간이 SPY를 이긴 비율 — 종목별 확률이 아니고, "절반은 지수에 진다"는 뜻이다.
 - `port.mdd` 가 -57%/−40% 로 크다. 100% 투입 기준이며, 화면 카드의 `백테스트 결과`는 **내부 표본외 백테스트**이고 독립 재검증 전이라 실전 성과가 아니다.
 - `validation` 상세 표·그림은 `scripts/quant_ai/REPORT_HOLD_GRID.md` · `REPORT_EXITS.md` · `REPORT_PHASE2.md`.
+
+## HUD 화면 (2026-12-13)
+
+`ai-quant/index.html` 의 미래형 HUD 터미널 화면. 이전 시안 HUD 화면(MUSE PR #49~#52)을 대체해 `main`에 반영된 버전이다.
+
+- **상단**: 규칙 5종 배지(누르면 하단 규칙 상태판에 룰 설명) · 텔레메트리(UNIVERSE/ENSEMBLE/FEATURES/WATCHLIST/CYCLE/STATUS) · 히어로는 1위 후보의 기대 초과(20D), 오른쪽은 `hit_rate_by_score_bucket.avg_excess_pct` 6점 곡선.
+- **성적표(NAV 재계산 중)**: #52 AIQ-NAV 1단계에 맞춰 누적수익률·MDD·샤프·PF·승률은 화면에 올리지 않고 `재계산 중`으로 둔다(스크립트 상단 `NAV_RECALC` 상수). 재계산이 확정되면 이 값을 `false` 로 바꾸면 같은 자리에 수치가 그대로 나타난다.
+- **NEURAL NETWORK · DATA FLOW**: 장식용 `<canvas>`(수치 없음). 30fps 제한, 화면 밖·탭 비활성·`prefers-reduced-motion` 에서 정지.
+- **후보 링 게이지**: `score / 1위 score` = **1위 대비 점수 지수(1위=100)**. 실제 점수(4자리)는 카드에 병기 — 종목별 상승 확률 아님.
+- **종목 상세 차트**: 검색기 `scripts/data.js` 에 수록된 종목만 그 종목 시세를 그린다. 미수록 종목(ALAB·HPE 등)은 **같은 기간 QQQ 벤치마크**를 그리고 `QQQ · 벤치마크 120봉 (종목 시세 미수록)` 라벨을 붙인다 — 종목 시세로 오해되지 않게.
+- **MARKET PHASE RADAR**: 5축 실값 정규화(코드 주석에 매핑 고정) — 모멘텀(SPY vs 200일 ±8%)·브레드스(MA50 위 비율)·변동성(VIX 12~35 역산)·공포탐욕(0~100)·노출(0~1).
+- **동작**: 값이 없거나 파일을 못 읽으면 전부 `—`(폴백 `data-aiq="fallback"`). 진입·종목 전환 시 커브 드로잉·링 카운트업은 `prefers-reduced-motion` 에서 생략된다.
