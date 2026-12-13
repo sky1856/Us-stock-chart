@@ -1022,8 +1022,8 @@ body::after{opacity:.9}
     </div>
     <div class="st-card violet">
       <div class="st-k"><span class="mini" style="background:var(--violet)"></span>모델 검증 상태</div>
-      <div class="st-v"><b class="dash" id="md-state" title="내부 백테스트 결과 — 독립 재검증 전">—</b><span id="md-state-unit">미검증</span></div>
-      <div class="st-sub" id="md-state-note">표본외 게이트 대기 중</div>
+      <div class="st-v"><b class="dash" id="md-state" title="성적표 재계산 중 — 독립 재검증 전">재계산 중</b><span id="md-state-unit">독립 재검증 전</span></div>
+      <div class="st-sub" id="md-state-note">성적표 재계산 중 · 우열 비교 없음</div>
       <div class="st-gauge" id="sg-model" aria-hidden="true"><i></i><i></i><i></i></div>
     </div>
     <div class="st-card auto-card">
@@ -1275,7 +1275,7 @@ body::after{opacity:.9}
       <div class="card-h">
         <h2>표본외 성적표</h2>
         <span class="en">Out-of-Sample</span>
-        <div class="right"><span class="chip">2014-12-01 ~ 2026-11-27</span></div>
+        <div class="right"><span class="chip gold">재계산 중</span></div>
       </div>
       <table class="sc-table">
         <thead>
@@ -1284,42 +1284,42 @@ body::after{opacity:.9}
         <tbody>
           <tr>
             <td>QQQ 동일가중</td>
-            <td class="hide-m">전체</td>
-            <td class="pos">+63.1%</td>
+            <td class="hide-m">—</td>
             <td>—</td>
-            <td>실측</td>
+            <td>—</td>
+            <td>재계산 중</td>
           </tr>
           <tr>
             <td>추세형 · 안정</td>
-            <td class="hide-m">전체</td>
-            <td class="pos">+57.3%</td>
+            <td class="hide-m">—</td>
             <td>—</td>
-            <td>실측</td>
+            <td>—</td>
+            <td>재계산 중</td>
           </tr>
           <tr class="ai-row">
-            <td>AI 앙상블 A·20일 · WF</td>
-            <td class="hide-m">2017-2026</td>
-            <td class="pos" id="wf-ret">—</td>
+            <td>AI 앙상블 A·20일</td>
+            <td class="hide-m">—</td>
+            <td id="wf-ret">—</td>
             <td id="wf-mdd">—</td>
-            <td>실측</td>
+            <td>재계산 중</td>
           </tr>
           <tr class="ai-row">
-            <td>AI 앙상블 A·20일 · 봉인</td>
-            <td class="hide-m">2022-2026</td>
-            <td class="pos" id="se-ret">—</td>
+            <td>AI 앙상블 A·20일 · 선택 구간</td>
+            <td class="hide-m">—</td>
+            <td id="se-ret">—</td>
             <td id="se-mdd">—</td>
-            <td>실측</td>
+            <td>재계산 중</td>
           </tr>
         </tbody>
       </table>
       <div class="sc-foot">
-        <div><span>거래당 초과 (WF·봉인)</span><b id="sf-excess">—</b></div>
-        <div><span>프로핏팩터</span><b id="sf-pf">—</b></div>
-        <div><span>승률 (WF·봉인)</span><b class="lit" id="sf-hit">—</b></div>
+        <div><span>거래당 초과</span><b id="sf-excess">재계산 중</b></div>
+        <div><span>프로핏팩터</span><b id="sf-pf">재계산 중</b></div>
+        <div><span>승률</span><b id="sf-hit">재계산 중</b></div>
       </div>
       <div class="sc-note">
         <span class="dot"></span>
-        AI 두 행은 과거 데이터 워크포워드·봉인 실측 — 고정 20거래일 보유 · 상위 10종목 100% 투입 · 거래비용 반영. 기존 두 행과 기간·비중이 달라 직접 비교는 아니며, 참고 지표이며 투자 권유 아님.
+        성적표는 현금과 보유 수량으로 계좌 평가액(NAV)을 다시 계산하는 중입니다. 재계산이 끝나기 전에는 기존 누적수익률·최대낙폭·프로핏팩터를 표시하지 않으며, 기간이 다른 QQQ·추세형 수치와 우열을 비교하지 않습니다. 참고 지표이며 투자 권유 아님.
       </div>
     </section>
   </div>
@@ -1357,8 +1357,8 @@ body::after{opacity:.9}
         <div class="learn">
           <div class="n"><s>04</s>GATE</div>
           <b>검증 게이트</b>
-          <p>워크포워드(2017-2026)·봉인(2022-2026) 표본외 성적을 냅니다. 자동 반영 게이트는 아직 연결되지 않았습니다.</p>
-          <span class="st"><span class="d"></span>백테스트 결과 · 독립 재검증 전</span>
+          <p>성적표는 NAV 방식으로 재계산 중입니다. 자동 반영 게이트는 아직 연결되지 않았습니다.</p>
+          <span class="st"><span class="d"></span>재계산 중 · 독립 재검증 전</span>
         </div>
       </div>
 
@@ -1369,7 +1369,7 @@ body::after{opacity:.9}
             <li><span class="t" id="lg-t">—</span><span class="s">가격·거래량 수집 (유니버스)</span><span class="r done" id="lg-1"><i></i>완료</span></li>
             <li><span class="t"></span><span class="s">피처 46축 계산</span><span class="r done"><i></i>완료</span></li>
             <li><span class="t"></span><span class="s">트리 앙상블 추론 · 후보 Top10</span><span class="r done"><i></i>완료</span></li>
-            <li><span class="t"></span><span class="s">표본외 백테스트 (WF·봉인)</span><span class="r done"><i></i>백테스트</span></li>
+            <li><span class="t"></span><span class="s">성적표 NAV 재계산</span><span class="r wait"><i></i>재계산 중</span></li>
             <li><span class="t"></span><span class="s">화면 반영</span><span class="r wait"><i></i>수동 스냅샷</span></li>
           </ul>
         </div>
@@ -1388,7 +1388,7 @@ body::after{opacity:.9}
 
   <div class="foot">
     <span class="pv" id="foot-tag">AI 후보 기준일 —</span>
-    <span>AI 후보·백테스트 수치는 <b id="foot-asof">—</b> 종가 데이터 기준 스냅샷 · 매일 자동 재추론은 미연결</span>
+    <span>AI 후보 수치는 <b id="foot-asof">—</b> 종가 데이터 기준 스냅샷 · 성적표 재계산 중 · 매일 자동 재추론은 미연결</span>
     <span class="sep"></span>
     <span>참고 지표이며 투자 권유 아님 · 매수·매도 권유가 아닙니다.</span>
     <span class="sep"></span>
@@ -1571,10 +1571,11 @@ body::after{opacity:.9}
     if (cash !== null) { var cb = $('mk-cash'); cb.textContent = String(Math.round(cash * 100)); cb.classList.remove('dash'); }
     set('mk-cash-note', 'AI 노출 ' + (isNum(m.ai_recommended_exposure) ? Math.round(m.ai_recommended_exposure * 100) + '%' : '—') + ' · 검색기 ' + (m.ckq_regime || '—'));
     gauge('sg-cash', cash || 0);
-    var okv = !!(v.WF && v.WF.port && v.SEALED && v.SEALED.port);
-    if (okv) { var ms = $('md-state'); ms.textContent = '백테스트 결과'; ms.classList.remove('dash'); set('md-state-unit', '독립 재검증 전'); }
-    set('md-state-note', okv ? '워크포워드 2017-2026 · 봉인 2022-2026 실측' : '표본외 게이트 대기 중');
-    gauge('sg-model', okv ? 1 : 0);
+    /* AIQ-NAV 1단계: 성적표 재계산 중 — 기존 검증 수치·표기를 화면에 되살리지 않는다. */
+    set('md-state', '재계산 중');
+    set('md-state-unit', '독립 재검증 전');
+    set('md-state-note', '성적표 재계산 중 · 우열 비교 없음');
+    gauge('sg-model', 0);
 
     set('pl-run', stamp(d.generated_at));
     set('pl-cycle', isNum(ad.horizon_days) ? ('A안 · ' + ad.horizon_days + '거래일') : '—');
@@ -1760,19 +1761,13 @@ body::after{opacity:.9}
 
   /* ── 표본외 성적표 ──────────────────────────────────────────────────── */
   function fillScore(d) {
-    var v = d.validation || {}, wf = v.WF || {}, se = v.SEALED || {};
-    if (wf.port) { set('wf-ret', '×' + num(wf.port.total, 1)); set('wf-mdd', signed(wf.port.mdd * 100, 1)); }
-    if (se.port) { set('se-ret', '×' + num(se.port.total, 1)); set('se-mdd', signed(se.port.mdd * 100, 1)); }
-    var t1 = wf.trade || {}, t2 = se.trade || {};
-    if (isNum(t1.excess_mean) && isNum(t2.excess_mean)) {
-      set('sf-excess', signed(t1.excess_mean * 100, 3) + ' · ' + signed(t2.excess_mean * 100, 3));
-    }
-    if (isNum(t1.profit_factor) && isNum(t2.profit_factor)) {
-      set('sf-pf', num(t1.profit_factor, 2) + ' · ' + num(t2.profit_factor, 2));
-    }
-    if (isNum(t1.hit) && isNum(t2.hit)) {
-      set('sf-hit', pct(t1.hit) + ' · ' + pct(t2.hit));
-    }
+    /* AIQ-NAV 1단계: NAV 재계산 전에는 기존 누적수익률·MDD·PF·승률을 표시하지 않는다.
+       데이터 파일에 옛 검증 값이 남아 있어도 화면에는 '재계산 중'만 남긴다. */
+    set('wf-ret', '—'); set('wf-mdd', '—');
+    set('se-ret', '—'); set('se-mdd', '—');
+    set('sf-excess', '재계산 중');
+    set('sf-pf', '재계산 중');
+    set('sf-hit', '재계산 중');
   }
 
   /* ── 로드 ───────────────────────────────────────────────────────────── */
