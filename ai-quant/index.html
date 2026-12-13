@@ -745,6 +745,106 @@ body::after{content:"";position:fixed;inset:-8%;z-index:0;pointer-events:none;op
   body::before,body::after,.radar .ring i,.st-gauge i.on,.shap-track .bar,
   .ai-card.aq-in,.ai-card.aq-in .shap-row{animation:none!important}
 }
+
+/* ── 시안 HUD 재구성 (2026-12-13) ─────────────────────────────────────
+   시안 핵심: 전체 신경망 스트림, PERFORMANCE 히어로, NEURAL NETWORK 패널,
+   후보 카드+원형 게이지, MARKET PHASE RADAR, HUD 절단 모서리 프레임.
+   실제 데이터/표기 문구는 그대로, 시안 예시 숫자 미사용. */
+body{background:#020610}
+body::before{opacity:1;background:
+ radial-gradient(circle at 8% 18%,rgba(120,240,255,.9) 0 2px,transparent 4px),
+ radial-gradient(circle at 92% 30%,rgba(120,240,255,.8) 0 2px,transparent 4px),
+ radial-gradient(circle at 16% 72%,rgba(90,220,255,.75) 0 2px,transparent 4px),
+ radial-gradient(circle at 84% 82%,rgba(120,255,220,.7) 0 2px,transparent 4px),
+ repeating-linear-gradient(102deg,transparent 0 54px,rgba(70,210,255,.10) 54px 55px,transparent 55px 130px),
+ repeating-linear-gradient(-64deg,transparent 0 76px,rgba(70,210,255,.07) 76px 77px,transparent 77px 170px),
+ radial-gradient(700px 420px at 50% 0%,rgba(0,150,220,.20),transparent 65%);
+ background-size:300px 300px,340px 340px,280px 280px,320px 320px,520px 520px,620px 620px,auto}
+body::after{opacity:.9}
+.shell{max-width:1080px;padding:14px 14px 44px;gap:14px}
+.card,.st-card,.rules,.pipe-card{background:linear-gradient(160deg,rgba(6,22,38,.82),rgba(3,10,20,.88));
+ border:1px solid rgba(90,225,255,.42);border-radius:6px;
+ clip-path:polygon(14px 0,calc(100% - 14px) 0,100% 14px,100% calc(100% - 14px),calc(100% - 14px) 100%,14px 100%,0 calc(100% - 14px),0 14px);
+ box-shadow:0 0 24px -10px rgba(0,210,255,.75),inset 0 0 32px rgba(0,140,220,.08)}
+.card-h h2{letter-spacing:.14em;text-transform:uppercase;color:#DFF7FF}
+.chart-body{background:#030B16!important}
+#sel-svg{background:#030B16}
+.chart-ph .box{background:rgba(3,12,22,.92)!important;border-color:rgba(90,225,255,.45)}
+.chart-scan{width:2px;opacity:.8;background:rgba(140,240,255,.75);box-shadow:0 0 12px rgba(0,220,255,.8)}
+.tbl tbody tr.sel,.tbl tbody tr.sel td{background:#08233A!important}
+.hud{position:relative;display:flex;flex-direction:column;gap:14px}
+.hud-top{display:flex;align-items:center;gap:12px;padding:4px 2px 0}
+.hud-top .t{font-size:20px;font-weight:700;letter-spacing:.18em;color:#AEEFFF;text-shadow:0 0 18px rgba(0,220,255,.8);white-space:nowrap}
+.hud-top .ready{margin-left:auto;font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:#9FD8EA;white-space:nowrap}
+.hud-top .ready i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#43F2A7;box-shadow:0 0 10px #43F2A7;margin:0 5px}
+.hud-mini{width:92px;height:44px;flex:0 1 auto;filter:drop-shadow(0 0 8px rgba(0,220,255,.8))}
+.hud-panel{position:relative;overflow:hidden;padding:18px;background:linear-gradient(155deg,rgba(5,24,42,.86),rgba(2,9,18,.90));
+ border:1px solid rgba(110,235,255,.55);border-radius:6px;
+ clip-path:polygon(20px 0,calc(100% - 20px) 0,100% 20px,100% calc(100% - 20px),calc(100% - 20px) 100%,20px 100%,0 calc(100% - 20px),0 20px);
+ box-shadow:0 0 34px -12px rgba(0,220,255,.95),inset 0 0 44px rgba(0,150,230,.12)}
+.hud-panel::before{content:"";position:absolute;inset:7px;border:1px solid rgba(110,235,255,.16);pointer-events:none;
+ clip-path:polygon(16px 0,calc(100% - 16px) 0,100% 16px,100% calc(100% - 16px),calc(100% - 16px) 100%,16px 100%,0 calc(100% - 16px),0 16px)}
+.hud-k{font-size:13px;font-weight:700;letter-spacing:.28em;color:#EAF9FF}
+.hud-perf{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:10px;align-items:end}
+.hud-big{font-family:var(--mono);font-size:clamp(44px,11vw,76px);line-height:1;font-weight:700;color:#8FF4FF;text-shadow:0 0 26px rgba(0,225,255,.9);white-space:nowrap}
+.hud-big small{display:block;font-size:13px;letter-spacing:.2em;color:#BFEFFF;margin-bottom:6px}
+.hud-top-tk{margin-top:10px;font-family:var(--mono);font-size:12px;color:#9FD8EA;letter-spacing:.14em}
+.hud-spark{width:100%;height:128px;filter:drop-shadow(0 0 10px rgba(0,225,255,.85))}
+.hud-conf{margin-top:16px;border-top:1px solid rgba(110,235,255,.25);padding-top:12px}
+.hud-conf .row{display:flex;justify-content:space-between;letter-spacing:.22em;font-size:11px;color:#CDEFFF}
+.hud-conf .row b{font-family:var(--mono);font-size:20px;letter-spacing:0}
+.hud-segs{display:flex;gap:3px;margin-top:8px}
+.hud-segs i{flex:1;height:16px;background:rgba(90,200,240,.14);transform:skewX(-18deg)}
+.hud-segs i.on{background:linear-gradient(90deg,#19D8F2,#7FFFE0);box-shadow:0 0 10px rgba(0,225,255,.75)}
+.hud-neural{text-align:center}
+.hud-neural svg{width:100%;height:210px;display:block}
+.hud-flow{stroke-dasharray:5 7;animation:hudFlow 2.6s linear infinite}
+@keyframes hudFlow{to{stroke-dashoffset:-48}}
+.hud-node{animation:pulseDot 2.4s ease-in-out infinite}
+.hud-grid{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);gap:14px;align-items:stretch}
+.hud-cands{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.hud-cand{display:flex;align-items:center;gap:12px;width:100%;text-align:left;color:var(--txt);cursor:pointer;
+ padding:13px 14px;background:linear-gradient(150deg,rgba(7,28,46,.88),rgba(3,12,22,.9));
+ border:1px solid rgba(110,235,255,.42);border-radius:6px;
+ clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}
+.hud-cand:hover{border-color:rgba(160,245,255,.85)}
+.hud-cand .rk2{font-family:var(--mono);font-size:11px;color:#8FE4FA}
+.hud-cand .tk2{min-width:0;flex:1}
+.hud-cand .tk2 b{display:block;font-size:19px;letter-spacing:.08em;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-cand .tk2 span{display:block;font-size:10px;color:#9FC6D8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-ring{--p:70;width:66px;height:66px;flex:0 0 auto;border-radius:50%;display:grid;place-items:center;
+ background:conic-gradient(#39E6FF calc(var(--p)*1%),rgba(90,200,240,.16) 0);box-shadow:0 0 18px -4px rgba(0,225,255,.9)}
+.hud-ring i{width:52px;height:52px;border-radius:50%;background:#04101E;display:grid;place-items:center;font-style:normal;
+ font-family:var(--mono);font-size:13px;font-weight:700;color:#EAF9FF;text-align:center;line-height:1.1}
+.hud-ring i small{display:block;font-size:7px;letter-spacing:.18em;color:#8FE4FA}
+.hud-radarbox{text-align:center}
+.hud-radar{position:relative;width:min(260px,100%);aspect-ratio:1;margin:14px auto 4px}
+.hud-radar svg{width:100%;height:100%;filter:drop-shadow(0 0 14px rgba(0,220,255,.65))}
+.hud-sweep{position:absolute;inset:9%;border-radius:50%;pointer-events:none;
+ background:conic-gradient(from 0deg,rgba(120,240,255,.55),transparent 70deg);animation:radarSpin 4s linear infinite}
+.hud-phase{font-family:var(--mono);letter-spacing:.18em;color:#8FF4FF;font-size:12px;margin-top:8px}
+.hud-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;padding:16px 8px}
+.hud-stats div+div{border-left:1px solid rgba(110,235,255,.28)}
+.hud-stats span{display:block;font-size:10px;letter-spacing:.24em;color:#CDEFFF}
+.hud-stats b{display:block;margin-top:6px;font-family:var(--mono);font-size:clamp(20px,5vw,32px);color:#8FF4FF;text-shadow:0 0 16px rgba(0,225,255,.8)}
+@media (max-width:560px){
+ .shell{padding:10px 10px 40px;gap:11px}
+ .bar-in{flex-wrap:wrap;padding:9px 12px;gap:8px}
+ .bar-right{flex:1 1 100%;justify-content:space-between;min-width:0}
+ .auto-note{display:block!important;flex:1 1 auto;min-width:0;text-align:right;font-size:9px;white-space:normal}
+ .hud-top .t{font-size:16px}.hud-mini{width:62px;height:34px}.hud-top .ready{font-size:9px}
+ .hud-panel{padding:14px}
+ .hud-perf{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .hud-spark{height:92px}
+ .hud-neural svg{height:150px}
+ .hud-grid{gap:10px}
+ .hud-cand{padding:10px;gap:8px}.hud-cand .tk2 b{font-size:15px}
+ .hud-ring{width:54px;height:54px}.hud-ring i{width:42px;height:42px;font-size:11px}
+ .hud-k{font-size:10px;letter-spacing:.18em}
+}
+@media (prefers-reduced-motion: reduce){
+ .hud-flow,.hud-node,.hud-sweep{animation:none!important}
+}
 </style>
 </head>
 <body>
@@ -779,6 +879,74 @@ body::after{content:"";position:fixed;inset:-8%;z-index:0;pointer-events:none;op
 </header>
 
 <div class="shell">
+  <!-- ══ 시안 HUD 콘솔 — 실제 스냅샷 값만 표시 ══ -->
+  <section class="hud" aria-label="AI 퀀트 HUD">
+    <div class="hud-top">
+      <span class="t">AI QUANT · LIVE</span>
+      <svg class="hud-mini" viewBox="0 0 120 56" aria-hidden="true"><g stroke="rgba(110,235,255,.75)" stroke-width="1"><path d="M10 42L34 18 58 34 82 10 108 30M34 18L58 48 82 10M10 42L58 48 108 30M58 34L58 48" fill="none"/></g><g fill="#BFF6FF"><circle cx="10" cy="42" r="3"/><circle cx="34" cy="18" r="3"/><circle cx="58" cy="34" r="3"/><circle cx="82" cy="10" r="3"/><circle cx="108" cy="30" r="3"/><circle cx="58" cy="48" r="3"/></g></svg>
+      <span class="ready"><span id="hud-date">—</span><i></i>READY</span>
+    </div>
+
+    <div class="hud-panel">
+      <div class="hud-k">PERFORMANCE · AI SIGNAL</div>
+      <div class="hud-perf">
+        <div>
+          <div class="hud-big"><small>TOP EXPECTED EXCESS · 20D</small><span id="hud-big">—</span></div>
+          <div class="hud-top-tk" id="hud-top-tk">—</div>
+        </div>
+        <svg class="hud-spark" viewBox="0 0 320 140" preserveAspectRatio="none" aria-hidden="true">
+          <g stroke="rgba(110,235,255,.16)"><path d="M0 35H320M0 70H320M0 105H320M64 0V140M128 0V140M192 0V140M256 0V140"/></g>
+          <polyline id="hud-spark-line" points="" fill="none" stroke="#7FF4FF" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+          <g id="hud-spark-dots" fill="#DFFBFF"></g>
+        </svg>
+      </div>
+      <div class="hud-conf">
+        <div class="row"><span>구간 적중률</span><b id="hud-hit">—</b></div>
+        <div class="hud-segs" id="hud-segs" aria-hidden="true"></div>
+      </div>
+    </div>
+
+    <div class="hud-panel hud-neural">
+      <div class="hud-k">NEURAL NETWORK · DATA FLOW</div>
+      <svg viewBox="0 0 640 220" preserveAspectRatio="none" aria-hidden="true">
+        <path class="hud-flow" d="M0 150 C120 60 210 190 320 110 S520 40 640 130" fill="none" stroke="rgba(110,235,255,.55)" stroke-width="2"/>
+        <path class="hud-flow" d="M0 90 C140 180 240 40 360 130 S540 190 640 80" fill="none" stroke="rgba(90,255,220,.4)" stroke-width="2"/>
+        <g stroke="rgba(110,235,255,.65)" stroke-width="1.2">
+          <path d="M40 160L120 80 210 140 300 60 400 130 500 55 600 120M120 80L210 175 400 130M300 60L360 175 500 55M40 160L210 175 360 175 600 120M210 140L300 60M400 130L500 150 600 120" fill="none"/>
+        </g>
+        <g fill="#CFF9FF">
+          <circle class="hud-node" cx="40" cy="160" r="5"/><circle class="hud-node" cx="120" cy="80" r="5"/><circle class="hud-node" cx="210" cy="140" r="5"/><circle class="hud-node" cx="300" cy="60" r="5"/><circle class="hud-node" cx="400" cy="130" r="5"/><circle class="hud-node" cx="500" cy="55" r="5"/><circle class="hud-node" cx="600" cy="120" r="5"/><circle class="hud-node" cx="210" cy="175" r="4"/><circle class="hud-node" cx="360" cy="175" r="4"/><circle class="hud-node" cx="500" cy="150" r="4"/>
+        </g>
+      </svg>
+      <div class="hud-top-tk" id="hud-net-note">—</div>
+    </div>
+
+    <div class="hud-grid">
+      <div class="hud-panel">
+        <div class="hud-k">CANDIDATE LIST</div>
+        <div class="hud-cands" id="hud-cands"></div>
+      </div>
+      <div class="hud-panel hud-radarbox">
+        <div class="hud-k">MARKET PHASE RADAR</div>
+        <div class="hud-radar">
+          <svg viewBox="0 0 260 260" aria-hidden="true">
+            <g fill="none" stroke="rgba(110,235,255,.45)"><circle cx="130" cy="130" r="104"/><circle cx="130" cy="130" r="78"/><circle cx="130" cy="130" r="52"/><circle cx="130" cy="130" r="26"/><path d="M130 18V242M18 130H242M51 51L209 209M209 51L51 209"/></g>
+            <polygon id="hud-poly" points="130,48 205,105 178,198 82,198 55,105" fill="rgba(60,220,255,.28)" stroke="#8FF4FF" stroke-width="2"/>
+            <circle cx="130" cy="130" r="6" fill="#DFFBFF"/>
+          </svg>
+          <span class="hud-sweep" aria-hidden="true"></span>
+        </div>
+        <div class="hud-phase" id="hud-phase">PHASE · —</div>
+      </div>
+    </div>
+
+    <div class="hud-panel hud-stats">
+      <div><span>구간 적중률</span><b id="hud-stat-hit">—</b></div>
+      <div><span>유니버스</span><b id="hud-stat-uni">—</b></div>
+      <div><span>경계 신호</span><b id="hud-stat-risk">—</b></div>
+    </div>
+  </section>
+
 
   <!-- ══ 규칙 상태판 — 규칙마다 다른 답, 갈리는 지점이 사람이 판단할 지점 ══ -->
   <section class="rules" id="rules-board" aria-label="규칙 상태판">
@@ -1626,5 +1794,68 @@ body::after{content:"";position:fixed;inset:-8%;z-index:0;pointer-events:none;op
 })();
 </script>
 
+
+<script>
+/* 시안 HUD 채우기 — 화면에 이미 표시된 실제 스냅샷 값만 읽어 옮긴다. */
+(function(){
+  function txt(id){var e=document.getElementById(id);return e?e.textContent.trim():'';}
+  function set(id,v){var e=document.getElementById(id);if(e&&v)e.textContent=v;}
+  var done=false;
+  function fill(){
+    var rows=document.querySelectorAll('#pick-body tr');
+    if(!rows.length) return false;
+    var data=[];
+    rows.forEach(function(tr){
+      var td=tr.querySelectorAll('td');
+      var tk=tr.querySelector('.tk b'), nm=tr.querySelector('.tk span'), rk=tr.querySelector('.rk');
+      data.push({tr:tr,rank:rk?rk.textContent.trim():'',ticker:tk?tk.textContent.trim():'—',
+        name:nm?nm.textContent.trim():'',score:parseFloat(td[1]?td[1].textContent:''),
+        hit:td[2]?td[2].textContent.trim():'—',exp:td[3]?td[3].textContent.trim():'—'});
+    });
+    var top=data[0];
+    set('hud-big',top.exp); set('hud-top-tk','01 · '+top.ticker+' · AI '+top.score.toFixed(4));
+    set('hud-hit',top.hit); set('hud-stat-hit',top.hit);
+    var hitN=parseFloat(top.hit);
+    var segs=document.getElementById('hud-segs');
+    if(segs&&!segs.children.length){for(var i=0;i<24;i++){var b=document.createElement('i');if(i<Math.round(24*(isNaN(hitN)?0:hitN/100)))b.className='on';segs.appendChild(b);}}
+    var scores=data.map(function(d){return d.score;}).filter(function(v){return !isNaN(v);}).reverse();
+    if(scores.length>1){
+      var mn=Math.min.apply(null,scores),mx=Math.max.apply(null,scores),pts=[];
+      scores.forEach(function(v,i){var x=8+i*(304/(scores.length-1));var y=122-((v-mn)/Math.max(mx-mn,1e-9))*104;pts.push(x.toFixed(1)+','+y.toFixed(1));});
+      var line=document.getElementById('hud-spark-line'); if(line)line.setAttribute('points',pts.join(' '));
+      var dots=document.getElementById('hud-spark-dots');
+      if(dots){dots.innerHTML=pts.map(function(pt){var a=pt.split(',');return '<circle cx="'+a[0]+'" cy="'+a[1]+'" r="3.5"/>';}).join('');}
+    }
+    var box=document.getElementById('hud-cands');
+    if(box&&!box.children.length){
+      var maxScore=Math.max.apply(null,data.slice(0,3).map(function(d){return d.score||0;}));
+      data.slice(0,3).forEach(function(d){
+        var btn=document.createElement('button');btn.type='button';btn.className='hud-cand';
+        var p=maxScore>0?Math.round((d.score/maxScore)*100):0;
+        btn.innerHTML='<span class="rk2">'+d.rank+'</span><span class="tk2"><b></b><span></span></span>'
+          +'<span class="hud-ring" style="--p:'+p+'"><i><span>'+d.exp.replace('%','')+'<small>SCORE</small></span></i></span>';
+        btn.querySelector('.tk2 b').textContent=d.ticker;
+        btn.querySelector('.tk2 span').textContent=d.name;
+        btn.addEventListener('click',function(){d.tr.click();d.tr.scrollIntoView({behavior:'smooth',block:'center'});});
+        box.appendChild(btn);
+      });
+    }
+    set('hud-date',txt('bar-snap')?txt('bar-snap')+' SNAPSHOT':'');
+    set('hud-stat-uni',txt('radar-depth'));
+    set('hud-net-note',(txt('radar-depth')||'—')+'종목 · '+(txt('st2-note')||'—')+' · '+(txt('st3-note')||'—'));
+    var regime=txt('mk-regime'); if(regime&&regime!=='—')set('hud-phase','PHASE · '+regime);
+    var risk=txt('rules-risk'),total=txt('rules-total');
+    if(risk&&risk!=='—')set('hud-stat-risk',risk+' / '+total);
+    return true;
+  }
+  var tries=0;
+  var timer=setInterval(function(){tries++;var ok=fill();
+    var regime=txt('mk-regime'),risk=txt('rules-risk');
+    if(regime&&regime!=='—')set('hud-phase','PHASE · '+regime);
+    if(risk&&risk!=='—')set('hud-stat-risk',risk+' / '+txt('rules-total'));
+    if((ok&&regime&&regime!=='—'&&risk&&risk!=='—')||tries>40)clearInterval(timer);
+  },400);
+})();
+</script>
 </body>
 </html>
