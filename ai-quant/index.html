@@ -657,6 +657,68 @@ button{font:inherit;color:inherit}
   .telemetry>span:nth-child(3),.telemetry>span:nth-child(4){display:none}
   .telemetry .ticks{padding:0 6px}
 }
+/* ══ JARVIS TERMINAL POLISH v2 (시안 밀도 강화) ═══════════════════════ */
+.panel{clip-path:polygon(26px 0,100% 0,100% calc(100% - 26px),calc(100% - 26px) 100%,0 100%,0 26px);
+  box-shadow:inset 0 0 0 1px rgba(127,243,255,.07),inset 0 1px 0 rgba(196,242,255,.22),inset 0 -1px 0 rgba(0,0,0,.55),0 46px 90px -66px #000,0 0 72px -30px rgba(42,216,238,.8)}
+.p-t{letter-spacing:.38em;font-size:9.5px}
+.p-h{border-bottom:1px solid rgba(104,196,236,.10);padding-bottom:11px;margin:0 4px}
+.hero-top{background:linear-gradient(90deg,rgba(10,34,58,.92),rgba(3,9,17,.85) 42%,rgba(8,28,50,.9));
+  box-shadow:inset 0 -1px 0 rgba(127,243,255,.22),inset 0 1px 0 rgba(191,247,255,.14)}
+.hero-rank{background:linear-gradient(180deg,rgba(42,216,238,.16),rgba(42,216,238,.03))}
+.hero-rank b{font-size:26px;text-shadow:0 0 22px rgba(42,216,238,.95)}
+.hero-id b{font-size:21px;letter-spacing:.2em;text-shadow:0 0 18px rgba(127,243,255,.55)}
+.hero-score b{font-size:22px;text-shadow:0 0 20px rgba(64,224,166,.7)}
+.hero-stage{height:470px;background:
+ radial-gradient(680px 360px at 50% 44%,rgba(24,130,200,.42),transparent 66%),
+ radial-gradient(340px 200px at 10% 80%,rgba(42,216,238,.2),transparent 70%),
+ radial-gradient(340px 200px at 90% 18%,rgba(90,100,240,.18),transparent 70%),
+ linear-gradient(180deg,rgba(2,7,15,.2),rgba(1,4,10,.85))}
+.hero-stage::before{opacity:1;background-image:
+ radial-gradient(1.6px 1.6px at 6% 18%,#EAFBFF,transparent 60%),radial-gradient(1px 1px at 12% 44%,rgba(127,243,255,.9),transparent 60%),
+ radial-gradient(1.3px 1.3px at 17% 72%,#DFF9FF,transparent 60%),radial-gradient(1px 1px at 24% 28%,rgba(127,243,255,.85),transparent 60%),
+ radial-gradient(1.5px 1.5px at 30% 10%,#EAFBFF,transparent 60%),radial-gradient(1px 1px at 36% 86%,rgba(127,243,255,.8),transparent 60%),
+ radial-gradient(1.2px 1.2px at 44% 16%,#DFF9FF,transparent 60%),radial-gradient(1px 1px at 56% 8%,rgba(210,248,255,.9),transparent 60%),
+ radial-gradient(1.4px 1.4px at 64% 88%,#EAFBFF,transparent 60%),radial-gradient(1px 1px at 70% 22%,rgba(127,243,255,.85),transparent 60%),
+ radial-gradient(1.3px 1.3px at 78% 66%,#DFF9FF,transparent 60%),radial-gradient(1px 1px at 84% 34%,rgba(127,243,255,.9),transparent 60%),
+ radial-gradient(1.6px 1.6px at 90% 78%,#EAFBFF,transparent 60%),radial-gradient(1px 1px at 95% 16%,rgba(210,248,255,.85),transparent 60%),
+ radial-gradient(1px 1px at 50% 94%,rgba(127,243,255,.75),transparent 60%),radial-gradient(1px 1px at 4% 88%,rgba(127,243,255,.7),transparent 60%)}
+.hero-stage::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.55;background:
+ linear-gradient(115deg,transparent 42%,rgba(127,243,255,.10) 50%,transparent 58%),
+ linear-gradient(62deg,transparent 46%,rgba(59,167,240,.08) 52%,transparent 60%)}
+.hero-core{width:min(70vw,384px);top:45%;filter:drop-shadow(0 0 34px rgba(42,216,238,.55))}
+.hero-core::before{content:"";position:absolute;inset:-7%;border-radius:50%;
+  background:repeating-conic-gradient(from 0deg,rgba(191,247,255,.75) 0 1deg,transparent 1deg 9deg);
+  -webkit-mask-image:radial-gradient(circle,transparent 63%,#000 64%,#000 66%,transparent 67%);
+  mask-image:radial-gradient(circle,transparent 63%,#000 64%,#000 66%,transparent 67%);
+  animation:hudSpin 46s linear infinite}
+.hero-core::after{content:"";position:absolute;inset:17%;border-radius:50%;
+  background:repeating-conic-gradient(from 20deg,rgba(127,243,255,.9) 0 14deg,transparent 14deg 46deg);
+  -webkit-mask-image:radial-gradient(circle,transparent 70%,#000 71%,#000 78%,transparent 79%);
+  mask-image:radial-gradient(circle,transparent 70%,#000 71%,#000 78%,transparent 79%);
+  animation:hudSpin 17s linear infinite reverse}
+.hero-core i{box-shadow:0 0 46px -6px rgba(42,216,238,.95),inset 0 0 44px -10px rgba(42,216,238,.95)}
+.hero-core .r2{border-width:7px}
+.hero-core .r4{border-width:11px}
+.hero-core .r5{inset:41%;box-shadow:0 0 64px 18px rgba(42,216,238,.75)}
+.hero-orbit{width:min(96vw,540px);height:172px;border-color:rgba(127,243,255,.42);box-shadow:0 0 34px -6px rgba(42,216,238,.95)}
+.hero-orbit.b{height:136px;border-color:rgba(96,190,255,.34)}
+.hero-ripple{bottom:8px;width:min(98vw,640px);height:140px;opacity:.95;background:
+ repeating-radial-gradient(ellipse at center,transparent 0 13px,rgba(127,243,255,.34) 14px,transparent 16px),
+ radial-gradient(ellipse at center,rgba(42,216,238,.22),transparent 62%)}
+.hero-beam{bottom:22px;height:168px;width:3px;box-shadow:0 0 26px rgba(42,216,238,1)}
+.hero-card{border-color:rgba(127,243,255,.42);box-shadow:0 0 40px -14px rgba(42,216,238,1),inset 0 0 24px -14px rgba(42,216,238,.8)}
+.hero-signal b{font-size:31px;text-shadow:0 0 24px rgba(42,216,238,.85)}
+.hero-gauge{box-shadow:0 0 36px -6px rgba(42,216,238,1)}
+.hero-meta{letter-spacing:.2em;background:linear-gradient(90deg,rgba(8,28,50,.9),rgba(3,9,17,.85))}
+@media (max-width:600px){
+ .hero-stage{height:420px}
+ .hero-core{width:min(80vw,318px);top:48%}
+ .hero-orbit{height:146px;top:48%}
+ .hero-ripple{height:118px}
+ .hero-card{width:112px}
+ .hero-signal b{font-size:24px}
+ .p-t{letter-spacing:.26em}
+}
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
