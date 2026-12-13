@@ -2265,9 +2265,17 @@ body{background-color:#03070A;background-image:
   var clock = document.getElementById('hud-clock');
   function tick() {
     if (!clock) return;
-    var d = new Date();
     var p = function (v) { return (v < 10 ? '0' : '') + v; };
-    clock.innerHTML = 'KST <b>' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + '</b>';
+    var t;
+    try {
+      var parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date());
+      var m = {}; parts.forEach(function (x) { m[x.type] = x.value; });
+      t = p(+m.hour % 24) + ':' + m.minute + ':' + m.second;
+    } catch (e) {
+      var d = new Date(Date.now() + 9 * 3600 * 1000);
+      t = p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) + ':' + p(d.getUTCSeconds());
+    }
+    clock.innerHTML = 'KST <b>' + t + '</b>';
   }
   tick(); setInterval(tick, 1000);
 })();
@@ -2656,6 +2664,36 @@ body{background-color:#03070A;background-image:
 .telemetry{background:linear-gradient(90deg,rgba(6,26,46,.78),rgba(2,10,20,.62));box-shadow:inset 0 0 22px -18px rgba(42,216,238,.9)}
 .hero-top,.hero-meta{border-color:rgba(94,234,255,.14)}
 .p-t{color:rgba(191,247,255,.94);letter-spacing:.18em}
+</style>
+<style id="hud-mood-style">
+/* 분위기 정합 — 스캔 밝기 하향, 텔레메트리 빈 칸 정리, 규칙 카드 붉은 대비 완화.
+   청록 HUD 톤 유지, 원본 코어 렌더링 무변경. */
+/* 스캔 밴드: 밝은 띠가 텍스트를 덮지 않게 은은하게 */
+.cand.on::after{background:linear-gradient(180deg,rgba(127,243,255,0),rgba(127,243,255,.05) 52%,rgba(214,250,255,.09) 88%,rgba(127,243,255,0))}
+.hero-scan{background:linear-gradient(90deg,transparent,rgba(127,243,255,.16),transparent)}
+.flow-scan{background:linear-gradient(90deg,transparent,rgba(127,243,255,.28),transparent)}
+.telemetry::after{background:linear-gradient(90deg,transparent,rgba(42,216,238,.04),transparent)}
+.list-wrap::after{background:linear-gradient(180deg,rgba(42,216,238,.03),rgba(42,216,238,0))}
+@media (max-width:600px){.cand.on::after{opacity:.35}.telemetry::after{opacity:.3}}
+/* 텔레메트리: 칸이 고르게 차도록, 눈금 빈 영역 축소 */
+.telemetry>span{flex:1 1 auto;justify-content:center}
+.telemetry .ticks{flex:0 0 72px;margin-left:0}
+@media (max-width:600px){.telemetry .ticks{display:none}.telemetry>span{padding:6px 4px}}
+/* KST 시계: HUD 톤으로 또렷하게 */
+.clock{color:rgba(127,243,255,.55)}
+.clock b{color:#CFF6FC;text-shadow:0 0 10px rgba(42,216,238,.45)}
+/* 규칙 카드: 붉은 배경 대비를 청록 베이스 + 옅은 장미 액센트로 완화 */
+.rb[data-tone="risk"]{border-color:rgba(216,167,180,.30);background:linear-gradient(180deg,rgba(10,32,52,.94),rgba(4,15,26,.94))}
+.rb[data-tone="risk"] .d{background:#D8A7B4;box-shadow:0 0 7px rgba(216,167,180,.55)}
+.rb[data-tone="risk"] .sv{color:#E3C3CC}
+.rb[data-tone="warn"]{border-color:rgba(242,192,120,.22);background:linear-gradient(180deg,rgba(10,32,52,.94),rgba(4,15,26,.94))}
+.rb[data-tone="warn"] .d{box-shadow:0 0 7px rgba(242,192,120,.5)}
+.rb[data-stale="1"] .af{color:#D8A7B4;border-left-color:rgba(216,167,180,.35)}
+.rules-lag{border-color:rgba(216,167,180,.24);background:rgba(216,167,180,.05);color:#E3C3CC}
+.rp-h .st[data-tone="risk"]{color:#E3C3CC;border-color:rgba(216,167,180,.28)}
+.rp-meta .ex{border-color:rgba(216,167,180,.26);color:#E3C3CC}
+.rules-sum .cnt.ex{border-color:rgba(216,167,180,.22);background:rgba(216,167,180,.04)}
+.rules-sum .cnt.ex b{color:#E3C3CC}
 </style>
 <script>
 (function(){
