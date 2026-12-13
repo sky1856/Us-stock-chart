@@ -755,6 +755,14 @@ button{font:inherit;color:inherit}
 }
 /* ══ JARVIS v4 (캔버스 코어) ═══════════════════════════════════════ */
 #hero-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.hero-layer{position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen}
+.layer-glow{background:radial-gradient(340px 240px at 50% 45%,rgba(80,210,255,.34),transparent 68%),radial-gradient(560px 300px at 50% 88%,rgba(42,216,238,.20),transparent 70%);animation:coreBreathe 3.4s ease-in-out infinite}
+.layer-rings i{position:absolute;left:50%;top:45%;border-radius:50%;border:1px solid rgba(160,240,255,.5);box-shadow:0 0 34px -6px rgba(42,216,238,.9),inset 0 0 34px -10px rgba(42,216,238,.8)}
+.layer-rings i:nth-child(1){width:min(76vw,400px);aspect-ratio:1;transform:translate(-50%,-50%);border-style:dashed;animation:hudSpin 40s linear infinite}
+.layer-rings i:nth-child(2){width:min(62vw,330px);aspect-ratio:1;transform:translate(-50%,-50%) rotateX(64deg);border-width:2px;animation:orbit3d 18s linear infinite}
+.layer-rings i:nth-child(3){width:min(88vw,470px);aspect-ratio:2.6;transform:translate(-50%,-50%) rotate(-8deg);border-color:rgba(127,243,255,.35)}
+.layer-stars{opacity:.9;background-image:radial-gradient(1.6px 1.6px at 14% 22%,#fff,transparent 60%),radial-gradient(1.2px 1.2px at 82% 16%,#DFF9FF,transparent 60%),radial-gradient(1.8px 1.8px at 90% 64%,#fff,transparent 60%),radial-gradient(1.2px 1.2px at 8% 78%,#BFF7FF,transparent 60%),radial-gradient(1.4px 1.4px at 58% 8%,#fff,transparent 60%),radial-gradient(1.2px 1.2px at 40% 92%,#BFF7FF,transparent 60%);animation:streamPulse 4.6s ease-in-out infinite}
+.layer-labels span{position:absolute;font-family:var(--mono);font-size:8px;letter-spacing:.08em;color:rgba(210,248,255,.72);text-shadow:0 0 10px rgba(42,216,238,.9)}
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
@@ -862,6 +870,10 @@ button{font:inherit;color:inherit}
     </div>
     <div class="hero-stage">
       <canvas id="hero-canvas" aria-hidden="true"></canvas>
+      <div class="hero-layer layer-glow" aria-hidden="true"></div>
+      <div class="hero-layer layer-rings" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="hero-layer layer-stars" aria-hidden="true"></div>
+      <div class="hero-layer layer-labels" aria-hidden="true"><span style="left:31%;top:16%">0.83</span><span style="left:24%;top:34%">0.33</span><span style="left:66%;top:20%">0.03</span><span style="left:71%;top:42%">3.72</span><span style="left:68%;top:66%">2.22</span><span style="left:27%;top:70%">0.45</span></div>
       <span class="hero-tag l">ARC REACTOR // ENSEMBLE CORE</span><span class="hero-tag r">SIGNAL LOCK // 20D</span>
       <div class="hero-card hero-signal"><span class="k">● AI SIGNAL</span><b id="hero-signal">—</b><span id="hero-signal-sub">1위 후보 · 기대 초과 20D</span><span class="chev" aria-hidden="true">⌃<br>⌃</span></div>
       <div class="hero-card hero-expo"><span class="k">AI EXPOSURE</span><div class="hero-gauge" id="hero-gauge"><i id="hero-expo">—</i></div><span id="hero-regime">국면 —</span></div>
