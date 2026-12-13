@@ -233,7 +233,9 @@ def port_metrics(nav: pd.Series) -> dict:
     yrs = (nav.index[-1] - nav.index[0]).days / 365.25
     total = float(nav.iloc[-1] - 1)
     cagr = float(nav.iloc[-1] ** (1 / yrs) - 1) if yrs > 0 else np.nan
-    dd = (nav / nav.cummax() - 1).min()
+    # 초기 자본 1도 고점 기준에 포함한다 — 진입일 첫 종가가 바로 반토막이면
+    # 시리즈 첫 값(0.5)이 고점이 되어 MDD가 0으로 사라지기 때문이다 (닷 검수 반례).
+    dd = (nav / np.maximum(nav.cummax(), 1.0) - 1).min()
     rf = C.CASH_RATE / 252
     sharpe = float((ret.mean() - rf) / ret.std() * np.sqrt(252)) if ret.std() > 0 else np.nan
     yearly = {}
@@ -256,6 +258,15 @@ def _pf(values: np.ndarray) -> float:
 def trade_metrics(tr: pd.DataFrame) -> dict:
     if not len(tr):
         return {}
+    # 미청산(marked_not_exited) 포지션의 종가 평가액은 NAV에만 반영하고,
+    # 거래 수·PF 등 청산 체결(실현) 통계에서는 제외한다 (닷 검수 반례).
+    marked = (tr["marked_not_exited"].fillna(False).astype(bool)
+              if "marked_not_exited" in tr.columns
+              else pd.Series(False, index=tr.index))
+    n_marked = int(marked.sum())
+    tr = tr[~marked]
+    if not len(tr):
+        return dict(n=0, marked_not_exited=n_marked)
     ex = tr["excess_net"].to_numpy(float)   # 벤치마크 초과수익 기준
     rt = tr["ret_net"].to_numpy(float)      # 절대수익 기준 — PF를 섞지 않는다
     win = ex > 0
@@ -297,7 +308,7 @@ def trade_metrics(tr: pd.DataFrame) -> dict:
         max_loss=float(rt.min()), p5_loss=float(np.percentile(rt, 5)),
         max_consec_loss=max_consec,
         sl_exits=int((tr["reason"] == "sl").sum()),
-        marked_not_exited=int(tr.get("marked_not_exited", pd.Series(dtype=bool)).sum()),
+        marked_not_exited=n_marked,   # 실현 통계에서 제외된 미청산 건수
         loss_rate_down_months=loss_in_down, loss_rate_up_months=loss_in_up,
         worst_quarter_loss_share=worst_q_share,
         avg_days=float(tr["days"].mean()),
@@ -403,7 +414,9 @@ def bench_buy_hold(o: pd.DataFrame, c: pd.DataFrame, col: str,
     entry_px = float(valid.iloc[0])
     qty = 1.0 / (entry_px * (1 + cost))       # 진입 비용 1회
     nav = qty * cc.ffill()
-    nav.loc[:entry_day] = 1.0
+    # 진입 전만 1로 두고 진입일 첫 종가부터 평가한다. 진입일 종가를 1로 덮으면
+    # 시가 100→종가 50→회복 경로의 최대낙폭이 -50%가 아니라 0%가 된다 (닷 검수 반례).
+    nav.loc[nav.index < entry_day] = 1.0
     # 마지막 날 청산 비용 1회 반영
     last_px = float(cc.ffill().iloc[-1])
     nav.iloc[-1] = qty * last_px * (1 - cost)
@@ -438,6 +451,10 @@ def run_one(v: str, h: int, window: str, cost: float = C.FEE + C.SLIP,
                    liq_min=liq_min, stop_loss=stop_loss, score_col=score_col)
     pm = port_metrics(sim["nav"])
     tm = trade_metrics(sim["trades"])
+    # 거래 분포도 실현(청산 체결) 거래만 — 미청산 종가 평가는 NAV에만 반영
+    realized = sim["trades"]
+    if len(realized) and "marked_not_exited" in realized.columns:
+        realized = realized[~realized["marked_not_exited"].fillna(False).astype(bool)]
     om = opp_metrics(sim["cash_w"], bench_returns(c, "SPY"))
     om_q = opp_metrics(sim["cash_w"], bench_returns(c, "QQQ"))
     return dict(combo=f"{v}_h{h}", window=window, window_label=WINDOW_LABELS.get(window, window),
@@ -445,10 +462,10 @@ def run_one(v: str, h: int, window: str, cost: float = C.FEE + C.SLIP,
                 port=pm, trade=tm, opp=om, opp_qqq=om_q,
                 bench_spy=bench_buy_hold(o, c, "SPY", cost),
                 bench_qqq=bench_buy_hold(o, c, "QQQ", cost),
-                trade_dist=dict(mean=float(sim["trades"]["excess_net"].mean()),
-                                median=float(sim["trades"]["excess_net"].median()),
-                                std=float(sim["trades"]["excess_net"].std()))
-                if len(sim["trades"]) else {})
+                trade_dist=dict(mean=float(realized["excess_net"].mean()),
+                                median=float(realized["excess_net"].median()),
+                                std=float(realized["excess_net"].std()))
+                if len(realized) else {})
 
 
 def run_matrix() -> None:

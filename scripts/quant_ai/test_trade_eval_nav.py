@@ -81,6 +81,42 @@ def test_bench_buy_hold_same_cost():
     assert abs(m["total"] - (1.1 * 0.99 / 1.01 - 1)) < 1e-9
 
 
+def test_marked_not_exited_excluded_from_realized_stats():
+    # 닷 검수 반례 ①: 마지막 날 시가 없어 미청산인 포지션은 NAV 종가 평가에만
+    # 들어가고 거래 수·PF 등 실현 통계에서는 빠져야 한다.
+    sim = _run([100, 100, 100, 100, np.nan], [100, 100, 100, 100, 150])
+    tr = sim["trades"].iloc[0]
+    assert bool(tr["marked_not_exited"]) is True
+    assert abs(sim["nav"].iloc[-1] - 1.5) < 1e-9          # NAV에는 종가 평가 반영
+    m = T.trade_metrics(sim["trades"])
+    assert m["n"] == 0 and m["marked_not_exited"] == 1     # 실현 통계에는 미포함
+    # 실현 거래와 섞여도 미청산의 큰 평가이익이 PF를 부풀리지 않는다
+    mixed = pd.DataFrame({
+        "ret_net": [0.10, -0.05, 0.50],
+        "excess_net": [0.10, -0.05, 0.50],
+        "spy_ret": [0.0, 0.0, 0.0],
+        "entry_date": pd.bdate_range("2024-01-01", periods=3),
+        "reason": ["hold"] * 3, "days": [20] * 3,
+        "marked_not_exited": [False, False, True],
+    })
+    m2 = T.trade_metrics(mixed)
+    assert m2["n"] == 2 and m2["marked_not_exited"] == 1
+    assert abs(m2["profit_factor_abs"] - 0.10 / 0.05) < 1e-9
+    assert abs(m2["profit_factor_excess"] - 0.10 / 0.05) < 1e-9
+
+
+def test_bench_entry_day_close_evaluated_mdd():
+    # 닷 검수 반례 ②: QQQ/SPY 진입일 시가 100 → 당일 종가 50 → 회복.
+    # 진입일 종가를 1로 덮으면 MDD 0%, 첫 종가부터 평가하면 MDD -50%.
+    dates = pd.bdate_range("2024-01-01", periods=3)
+    for col in ("QQQ", "SPY"):
+        o = pd.DataFrame({col: [100.0, 100.0, 100.0]}, index=dates)
+        c = pd.DataFrame({col: [50.0, 100.0, 100.0]}, index=dates)
+        m = T.bench_buy_hold(o, c, col, cost=0.0)
+        assert abs(m["mdd"] - (-0.5)) < 1e-9, (col, m)
+        assert abs(m["total"]) < 1e-9, (col, m)
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
