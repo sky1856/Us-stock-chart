@@ -335,6 +335,9 @@ dialog{border:0;padding:0;color:var(--ink);background:linear-gradient(180deg,#0d
     padding:7px max(8px,calc((100% - 560px)/2)) calc(7px + env(safe-area-inset-bottom));
     border-top:1px solid var(--line);border-bottom:0;background:rgba(7,11,20,.94);backdrop-filter:blur(20px);
     box-shadow:0 -14px 34px rgba(0,0,0,.55)}
+  /* 고정 탭바(안전영역 포함)가 버튼을 덮지 않도록 스크롤 여백을 실제 탭바 높이에 맞춘다 */
+  html{scroll-padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+  .gp-actions,.gp-done .gp-btn{scroll-margin-bottom:calc(74px + env(safe-area-inset-bottom))}
   .gp-tab{flex-direction:column;gap:3px;padding:7px 2px 6px;min-height:52px;font-size:10.5px;border-radius:11px}
   .gp-tab svg{width:18px;height:18px}
   .gp-tab.is-on{background:rgba(212,175,55,.1)}
@@ -801,9 +804,47 @@ function syncAll(){
   }
 }
 
+/* 고정 탭바에 가려진 버튼을 화면 안으로 올린다.
+   뽑기·구매 완료로 버튼이 새로 나타났을 때만 한 번 동작하고,
+   이미 다 보이는 화면(데스크톱·큰 폰)에서는 스크롤하지 않는다. */
+var ctaTimer=0,ctaBusy=0;
+function scheduleCta(){
+  if(ctaBusy)return;
+  clearTimeout(ctaTimer);
+  ctaTimer=setTimeout(function(){
+    ctaBusy=1;keepCtaVisible();
+    setTimeout(function(){ctaBusy=0;},700);   /* 한 번 스크롤이 끝난 뒤에 다음 요청을 받는다 */
+  },90);
+}
+function keepCtaVisible(){
+  try{
+    if(!window.matchMedia||!window.matchMedia('(max-width:900px)').matches)return;
+    var dock=document.querySelector('.gp-tabs');if(!dock)return;
+    var done=$('gpDoneCard'),el=null;
+    if(done&&!done.hidden&&done.getBoundingClientRect().height)el=done.querySelector('button');
+    if(!el){
+      [ $('storeReroll'),$('storeBuy'),$('storeReveal'),$('storeRetry') ].some(function(b){
+        if(b&&!b.hidden&&b.getBoundingClientRect().height){el=b;return true;}return false;
+      });
+    }
+    if(!el)return;
+    var gap=12,need=el.getBoundingClientRect().bottom-(dock.getBoundingClientRect().top-gap);
+    if(need<=0)return;
+    var calm=window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+    window.scrollBy({top:need,left:0,behavior:calm?'auto':'smooth'});
+  }catch(_){}
+}
+
 /* 값이 바뀌는 자리만 지켜본다 */
 if(window.MutationObserver){
   var obs=new MutationObserver(function(){syncAll();});
+  var ctaObs=new MutationObserver(function(rs){
+    /* 숨김이 풀려 새로 보이게 된 버튼만 대상 (로드 시 잠금 해제·숨김 재적용은 무시) */
+    for(var i=0;i<rs.length;i++){var t=rs[i].target;if(t&&!t.hidden){scheduleCta();return;}}
+  });
+  ['storeBuy','storeReroll','storeRetry','gpDoneCard'].forEach(function(id){
+    var el=$(id);if(el)ctaObs.observe(el,{attributes:true,attributeFilter:['hidden']});
+  });
   ['storeBalance','storeNotice','storeTitle','storeGrade','storePrice','storeRoll','storeOwned','storeCatalog','storeCatalogCount'].forEach(function(id){
     var el=$(id);if(el)obs.observe(el,{childList:true,characterData:true,subtree:true});
   });
