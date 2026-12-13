@@ -61,6 +61,14 @@ button{font:inherit;color:inherit}
 @keyframes hudSpin{to{transform:rotate(360deg)}}
 @keyframes hudBreathe{0%,100%{opacity:.35}50%{opacity:.85}}
 @keyframes hudDash{to{stroke-dashoffset:-120}}
+/* 자비스 생동감 — 심박 LIVE PING · 끝점 확산 링 · 노출 바 빛줄기 · 선택 카드 스캔 */
+@keyframes lpBeat{0%,100%{transform:scale(.72);opacity:.55}8%{transform:scale(1.3);opacity:1}18%{transform:scale(.9);opacity:.85}28%{transform:scale(1.12);opacity:.95}46%{transform:scale(.78);opacity:.6}}
+@keyframes lpRing{0%{transform:scale(.45);opacity:.85}60%{opacity:.20}100%{transform:scale(2.9);opacity:0}}
+@keyframes ptPulse{0%{transform:scale(.40);opacity:.9}68%{opacity:.14}100%{transform:scale(2.6);opacity:0}}
+@keyframes barWave{0%{transform:translateX(-130%)}52%{transform:translateX(330%)}100%{transform:translateX(330%)}}
+@keyframes candScan{0%{transform:translateY(-170%);opacity:0}16%{opacity:1}78%{opacity:1}100%{transform:translateY(640%);opacity:0}}
+@keyframes candGlow{0%,100%{box-shadow:0 0 26px -18px rgba(42,216,238,.95),inset 0 0 0 1px rgba(127,243,255,.12),inset 0 0 18px -10px rgba(42,216,238,.5)}50%{box-shadow:0 0 44px -12px rgba(42,216,238,1),inset 0 0 0 1px rgba(127,243,255,.24),inset 0 0 26px -8px rgba(42,216,238,.7)}}
+@keyframes coreBreathe{0%,100%{opacity:.42}50%{opacity:1}}
 
 /* ══ 공통 패널 크롬 ═══════════════════════════════════════════════════ */
 .wrap{position:relative;z-index:1;max-width:1420px;margin:0 auto;padding:20px 24px 46px;display:flex;flex-direction:column;gap:18px}
@@ -131,6 +139,15 @@ button{font:inherit;color:inherit}
 .ttl b{font-family:var(--mono);font-size:14px;font-weight:600;letter-spacing:.24em;white-space:nowrap;
   background:linear-gradient(92deg,#F4FDFF,#7FE4F8 62%,#4FB6DC);-webkit-background-clip:text;background-clip:text;color:transparent}
 .ttl span{font-family:var(--mono);font-size:8.5px;letter-spacing:.22em;color:var(--txt4);margin-top:5px;white-space:nowrap;text-transform:uppercase}
+.ttl-top{display:flex;align-items:center;gap:8px;min-width:0}
+/* LIVE PING — 심박처럼 두 번 뛰며 링이 퍼지는 도트 */
+.lp{position:relative;flex:0 0 auto;width:7px;height:7px;border-radius:50%;
+  background:radial-gradient(circle at 42% 38%, #F4FEFF 0%, #9FF5FF 42%, #2AD8EE 100%);
+  box-shadow:0 0 9px rgba(127,243,255,.95),0 0 20px rgba(42,216,238,.6);
+  animation:lpBeat 2.4s ease-in-out infinite}
+.lp::before,.lp::after{content:"";position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;
+  border-radius:50%;border:1px solid rgba(127,243,255,.75);animation:lpRing 2.4s ease-out infinite}
+.lp::after{animation-delay:1.2s;border-color:rgba(59,167,240,.6)}
 .status{display:inline-flex;align-items:center;gap:7px;height:25px;padding:0 9px;border-radius:2px;
   border:1px solid rgba(42,216,238,.30);background:rgba(42,216,238,.07);
   font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:#A9F0FF;white-space:nowrap}
@@ -227,16 +244,27 @@ button{font:inherit;color:inherit}
 .pf-last{margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:#BFF7FF;font-size:9px;
   border:1px solid rgba(42,216,238,.26);background:rgba(42,216,238,.07);border-radius:2px;padding:2px 7px}
 .pf-last .d{width:4px;height:4px;border-radius:50%;background:var(--aqua);box-shadow:0 0 7px rgba(127,243,255,.9)}
+/* 차트 최신 끝점 — 홀로그램 펄스 링(숨 쉬듯 퍼졌다 사라짐). transform-origin 은 JS 가 점 좌표로 지정 */
+.ppr{fill:none;stroke:rgba(127,243,255,.55);stroke-width:1;pointer-events:none;transform-box:view-box;
+  animation:ptPulse 2.7s cubic-bezier(.2,.7,.3,1) infinite}
+.ppr.b{stroke:rgba(59,167,240,.42);animation-delay:.9s}
+.ppr.c{stroke:rgba(191,247,255,.34);animation-delay:1.8s}
+.pg-core{transform-box:view-box;animation:coreBreathe 2.2s ease-in-out infinite;pointer-events:none}
 .bars{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border-top:1px solid var(--line3);margin-top:14px;background:linear-gradient(180deg, rgba(4,12,23,.55), rgba(4,10,19,.3))}
 .bars>div{padding:12px 24px 14px;min-width:0}
 .bars>div+div{border-left:1px solid var(--line3)}
 .bar-k{display:flex;align-items:baseline;gap:8px;font-family:var(--mono);font-size:8.5px;letter-spacing:.22em;color:var(--txt4);text-transform:uppercase}
 .bar-k b{margin-left:auto;font-family:var(--mono);font-size:13px;color:var(--txt);letter-spacing:.01em;font-weight:600}
-.bar{display:flex;gap:3px;margin-top:9px;height:7px}
+.bar{display:flex;gap:3px;margin-top:9px;height:7px;position:relative}
 .bar i{flex:1 1 0;height:100%;border-radius:1px;background:rgba(86,140,180,.13);
   box-shadow:inset 0 0 0 1px rgba(96,176,218,.06)}
 .bar i.on{background:linear-gradient(180deg,#A9F7FF,#2AD8EE 70%,#1F9EC0);box-shadow:0 0 8px rgba(42,216,238,.55), inset 0 0 0 1px rgba(191,247,255,.25)}
 .bar.risk i.on{background:linear-gradient(180deg,#FFC2D0,#E8758F 70%,#B84C66);box-shadow:0 0 7px rgba(255,126,155,.4), inset 0 0 0 1px rgba(255,200,214,.2)}
+/* AI 권장 노출 — 세그먼트 위로 빛줄기가 흐르는 에너지 웨이브 */
+.bar.wave{overflow:hidden;border-radius:1px;box-shadow:0 0 16px -6px rgba(42,216,238,.55)}
+.bar.wave::after{content:"";position:absolute;top:-1px;bottom:-1px;left:0;width:36%;pointer-events:none;z-index:2;
+  background:linear-gradient(90deg,rgba(191,247,255,0),rgba(230,254,255,.62) 42%,rgba(127,243,255,.34) 68%,rgba(42,216,238,0));
+  mix-blend-mode:screen;animation:barWave 5.4s cubic-bezier(.45,0,.55,1) infinite}
 .bar-note{margin-top:7px;font-size:9px;color:var(--txt4);line-height:1.55}
 
 /* ══ NEURAL ══════════════════════════════════════════════════════════ */
@@ -275,15 +303,19 @@ button{font:inherit;color:inherit}
 .list-wrap::after{content:"";position:absolute;left:0;right:0;top:0;height:26px;pointer-events:none;z-index:2;
   background:linear-gradient(180deg,rgba(42,216,238,.07),rgba(42,216,238,0));animation:hudBreathe 6s ease-in-out infinite}
 .cand{position:relative;display:grid;grid-template-columns:24px minmax(0,1fr) auto 58px;align-items:center;gap:11px;
-  padding:8px 12px 8px 10px;border:1px solid rgba(104,196,236,.09);border-radius:2px;
+  padding:8px 12px 8px 10px;border:1px solid rgba(104,196,236,.09);border-radius:2px;overflow:hidden;
   background:linear-gradient(90deg, rgba(10,28,48,.72), rgba(5,14,26,.7));
   cursor:pointer;text-align:left;min-width:0;
   transition:border-color .16s ease,background .16s ease,box-shadow .16s ease,transform .16s ease}
 .cand::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:rgba(42,216,238,0);transition:background .16s ease}
 .cand:hover{border-color:rgba(42,216,238,.3);background:linear-gradient(90deg, rgba(14,40,64,.8), rgba(6,17,31,.8))}
 .cand.on{border-color:rgba(127,243,255,.5);background:linear-gradient(90deg, rgba(20,72,104,.62), rgba(6,20,36,.85) 62%);
-  box-shadow:0 0 30px -16px rgba(42,216,238,1), inset 0 0 0 1px rgba(127,243,255,.12)}
+  box-shadow:0 0 30px -16px rgba(42,216,238,1), inset 0 0 0 1px rgba(127,243,255,.12);animation:candGlow 3.6s ease-in-out infinite}
 .cand.on::before{background:linear-gradient(180deg,rgba(127,243,255,.95),rgba(42,216,238,.15))}
+/* 선택 카드 — 청록 글로우 위로 훑고 지나가는 스캔 밴드 */
+.cand.on::after{content:"";position:absolute;left:1px;right:1px;top:0;height:26%;pointer-events:none;z-index:2;opacity:0;
+  background:linear-gradient(180deg,rgba(127,243,255,0),rgba(127,243,255,.16) 52%,rgba(214,250,255,.30) 88%,rgba(127,243,255,0));
+  animation:candScan 3.6s cubic-bezier(.4,0,.6,1) infinite}
 .cand .rk{font-family:var(--mono);font-size:9px;color:var(--txt4);letter-spacing:.06em}
 .cand.on .rk{color:rgba(191,247,255,.9)}
 .cand .id{display:flex;flex-direction:column;line-height:1.2;gap:4px;min-width:0}
@@ -310,7 +342,7 @@ button{font:inherit;color:inherit}
 .rd-wrap{position:relative}
 #radar-svg .rot{transform-box:view-box;transform-origin:150px 126px;animation:hudSpin 18s linear infinite}
 #radar-svg .rot2{transform-box:view-box;transform-origin:150px 126px;animation:hudSpin 11s linear infinite reverse}
-#radar-svg .sweepG{transform-box:view-box;transform-origin:150px 126px;animation:hudSpin 9s linear infinite}
+/* 스캐너 빔(#radar-sweep)은 JS 가 30fps 로 회전 각도를 잡고 축 꼭짓점 하이라이트를 동기화한다 */
 @media (prefers-reduced-motion: reduce){#radar-svg .rot,#radar-svg .rot2,#radar-svg .sweepG{animation:none}}
 .rd-leg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;border-top:1px solid var(--line3);margin:8px 2px 0;padding:11px 2px 3px}
 .rd-leg .row{display:flex;flex-direction:column;gap:4px;min-width:0}
@@ -608,7 +640,7 @@ button{font:inherit;color:inherit}
         </svg>
       </a>
       <div class="ttl">
-        <b>AI QUANT · LIVE</b>
+        <span class="ttl-top"><i class="lp" aria-hidden="true"></i><b>AI QUANT · LIVE</b></span>
         <span>ChoKo QUANT · Tree Ensemble Terminal</span>
       </div>
       <span class="status" title="화면은 매일 07:15 KST 규칙판 갱신 · AI 후보는 2026-12-11 종가 스냅샷입니다 — 실시간 시세가 아닙니다">
@@ -700,7 +732,7 @@ button{font:inherit;color:inherit}
     <div class="bars">
       <div>
         <div class="bar-k">AI 권장 노출 <b id="bar-expo-v">—</b></div>
-        <div class="bar" id="bar-expo" aria-hidden="true"></div>
+        <div class="bar" id="bar-expo" data-wave="1" aria-hidden="true"></div>
         <div class="bar-note" id="bar-expo-note">시장 국면 판단 기준 권장 노출 — 현금 비중은 그 반대입니다.</div>
       </div>
       <div>
@@ -842,25 +874,25 @@ button{font:inherit;color:inherit}
         <div class="stat"><span class="k">SHARPE · 샤프</span><b id="bt-sharpe">—</b><span id="bt-sharpe-sub">변동성 대비</span></div>
         <div class="stat"><span class="k">DRAWDOWN · MDD</span><b id="bt-mdd">—</b><span id="bt-mdd-sub">최대 낙폭</span></div>
       </div>
-      <div class="stat-note" id="bt-note">봉인(2022-2026) — 승률 — · 샤프 — · MDD —. 두 성적 모두 과거 데이터 기준 <b>백테스트 결과</b>이고 <b>독립 재검증 전</b>입니다.</div>
+      <div class="stat-note" id="bt-note">전략 선택에 사용한 기간(2022-2026) — 승률 — · 샤프 — · MDD —. 두 성적 모두 과거 데이터 기준 <b>백테스트 결과</b>이고 <b>독립 재검증 전</b>입니다.</div>
     </section>
 
     <section class="panel verif" aria-label="표본외 검증 성적표">
       <i class="crn tl" aria-hidden="true"></i><i class="crn br" aria-hidden="true"></i>
-      <div class="p-h"><span class="p-t"><i aria-hidden="true"></i>VALIDATION <b>//</b> 워크포워드 · 봉인</span><span class="right"><span class="tag" id="vtag">고정 20거래일 · 100% 투입</span></span></div>
+      <div class="p-h"><span class="p-t"><i aria-hidden="true"></i>VALIDATION <b>//</b> 워크포워드 · 전략 선택 기간</span><span class="right"><span class="tag" id="vtag">고정 20거래일 · 100% 투입</span></span></div>
       <table class="vt">
         <thead><tr><th>구간</th><th>누적</th><th>MDD</th><th>샤프</th><th>승률</th></tr></thead>
         <tbody>
           <tr><td>워크포워드 (2017-2026)</td><td class="up" id="wf-ret">—</td><td class="dn" id="wf-mdd">—</td><td id="wf-sharpe">—</td><td id="wf-hit">—</td></tr>
-          <tr><td>봉인 (2022-2026)</td><td class="up" id="se-ret">—</td><td class="dn" id="se-mdd">—</td><td id="se-sharpe">—</td><td id="se-hit">—</td></tr>
+          <tr><td>전략 선택에 사용한 기간 (2022-2026)</td><td class="up" id="se-ret">—</td><td class="dn" id="se-mdd">—</td><td id="se-sharpe">—</td><td id="se-hit">—</td></tr>
         </tbody>
       </table>
       <div class="vf">
-        <div><span>거래당 초과 (WF·봉인)</span><b id="sf-excess">—</b></div>
+        <div><span>거래당 초과 (WF·선택기간)</span><b id="sf-excess">—</b></div>
         <div><span>프로핏팩터</span><b id="sf-pf">—</b></div>
-        <div><span>거래 수 (WF·봉인)</span><b id="sf-n">—</b></div>
+        <div><span>거래 수 (WF·선택기간)</span><b id="sf-n">—</b></div>
       </div>
-      <div class="vnote" id="vnote">과거 데이터 워크포워드·봉인 실측 — 참고 지표이며 투자 권유 아님. 유니버스가 현재 지수 구성종목이라 생존편향이 포함되어 있습니다.</div>
+      <div class="vnote" id="vnote">과거 데이터 워크포워드·전략 선택 기간(2022-2026) 검증 결과 — 참고 지표이며 투자 권유 아님. 유니버스가 현재 지수 구성종목이라 생존편향이 포함되어 있습니다.</div>
     </section>
   </div>
 
@@ -1085,6 +1117,14 @@ button{font:inherit;color:inherit}
     return d;
   }
   var mqRM = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  /* 차트 최신 끝점 펄스 — 같은 중심으로 퍼지는 링 3겹(장식). 좌표는 viewBox 단위(=CSS px) */
+  function pulseRings(x, y, r) {
+    var ox = ' style="transform-origin:' + x.toFixed(1) + 'px ' + y.toFixed(1) + 'px"';
+    var rr = ' r="' + r + '"';
+    return '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '"' + rr + ' class="ppr"' + ox + '></circle>'
+      + '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '"' + rr + ' class="ppr b"' + ox + '></circle>'
+      + '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '"' + rr + ' class="ppr c"' + ox + '></circle>';
+  }
   function reduce() { return !!(mqRM && mqRM.matches); }
   /* SVG 패스 드로잉 — 진입/전환 시 선이 그려지는 퍼포먼스 */
   function revealPath(el, dur) {
@@ -1164,7 +1204,7 @@ button{font:inherit;color:inherit}
       if (i < k) b.className = 'on';
       el.appendChild(b);
     }
-    el.className = 'bar' + (risk ? ' risk' : '');
+    el.className = 'bar' + (risk ? ' risk' : '') + (el.getAttribute('data-wave') ? ' wave' : '');
   }
 
   /* ── PERFORMANCE ────────────────────────────────────────────────── */
@@ -1198,7 +1238,7 @@ button{font:inherit;color:inherit}
     set('pf-span', '2017-2026');
     if (!NAV_RECALC && (isNum(sp.cagr) || isNum(wp.cagr))) {
       set('pf-sub', 'AI 앙상블 A · 20거래일 · 상위 ' + num(((d.model || {}).top_n), 0) + '종목 · 100% 투입. '
-        + '봉인 구간 CAGR ' + signed(sp.cagr * 100, 1) + ' · MDD ' + signed(sp.mdd * 100, 1) + '. '
+        + '전략 선택 기간(2022-2026) CAGR ' + signed(sp.cagr * 100, 1) + ' · MDD ' + signed(sp.mdd * 100, 1) + '. '
         + '백테스트 결과(독립 재검증 전)이며 실전 성과가 아닙니다.');
     }
     var m = d.market || {};
@@ -1273,6 +1313,7 @@ button{font:inherit;color:inherit}
       dd += '<circle cx="' + P[k2][0].toFixed(1) + '" cy="' + P[k2][1].toFixed(1) + '" r="' + (last ? 3.4 : 2.1) + '" fill="' + (last ? '#EAFFFF' : 'rgba(191,247,255,.85)') + '" stroke="rgba(4,14,26,.9)" stroke-width="1"></circle>';
       if (last) {
         dd += '<circle cx="' + P[k2][0].toFixed(1) + '" cy="' + P[k2][1].toFixed(1) + '" r="8" fill="none" stroke="rgba(127,243,255,.55)" stroke-width="1" class="pf-halo"></circle>';
+        dd += pulseRings(P[k2][0], P[k2][1], 5);
         dd += '<text x="' + (P[k2][0] - 4).toFixed(1) + '" y="' + (P[k2][1] - 12).toFixed(1) + '" text-anchor="end" fill="#BFF7FF" font-family="ui-monospace,monospace" font-size="9">' + signed(pts[pts.length - 1].v, 2) + '</text>';
       }
     }
@@ -1444,7 +1485,8 @@ button{font:inherit;color:inherit}
     if (animate) { revealPath($('dt-line'), 760); fadeArea($('dt-area'), 700); }
     var lp = P[P.length - 1];
     $('dt-dots').innerHTML = '<circle cx="' + lp[0].toFixed(1) + '" cy="' + lp[1].toFixed(1) + '" r="3" fill="#EAFFFF" stroke="rgba(4,14,26,.9)" stroke-width="1"></circle>'
-      + '<circle cx="' + lp[0].toFixed(1) + '" cy="' + lp[1].toFixed(1) + '" r="7.5" fill="none" stroke="rgba(127,243,255,.5)" stroke-width="1"></circle>';
+      + '<circle cx="' + lp[0].toFixed(1) + '" cy="' + lp[1].toFixed(1) + '" r="7.5" fill="none" stroke="rgba(127,243,255,.5)" stroke-width="1"></circle>'
+      + pulseRings(lp[0], lp[1], 4.4);
     var ph = $('chart-ph'); if (ph) ph.hidden = true;
     var altEl = $('dt-alt');
     if (altEl) { altEl.hidden = !alt; altEl.textContent = alt ? 'QQQ · 벤치마크 120봉 (종목 시세 미수록)' : ''; }
@@ -1497,7 +1539,7 @@ button{font:inherit;color:inherit}
     if (isNum(wp.sharpe)) { var s2 = $('bt-sharpe'); s2.textContent = num(wp.sharpe, 2); s2.classList.add('lit'); }
     if (isNum(wp.vol)) set('bt-sharpe-sub', '연 변동성 ' + pct(wp.vol) + ' 기준');
     if (isNum(wp.mdd)) { var m2 = $('bt-mdd'); m2.textContent = signed(wp.mdd * 100, 1); m2.classList.add('lit', 'risk'); }
-    set('bt-note', '봉인(2022-2026) — 승률 ' + pct(st.hit) + ' · 샤프 ' + num(sp.sharpe, 2) + ' · MDD ' + signed(sp.mdd * 100, 1)
+    set('bt-note', '전략 선택에 사용한 기간(2022-2026) — 승률 ' + pct(st.hit) + ' · 샤프 ' + num(sp.sharpe, 2) + ' · MDD ' + signed(sp.mdd * 100, 1)
       + '. 두 성적 모두 과거 데이터 기준 백테스트 결과이고 독립 재검증 전입니다 — 실전 성과가 아닙니다.');
     set('bt-mode', 'WF · 2017-2026');
   }
@@ -1546,21 +1588,81 @@ button{font:inherit;color:inherit}
         + '" stroke="rgba(127,243,255,' + (big ? .4 : .16) + ')" stroke-width="1"></line>';
     }
     rings += '</g>';
-    var sw = -0.40;
-    var sweep = '<g class="sweepG" opacity=".55">'
-      + '<path d="M' + cx + ',' + cy + ' L' + (cx + R) + ',' + cy + ' A' + R + ',' + R + ' 0 0 0 '
-      + (cx + Math.cos(sw) * R).toFixed(1) + ',' + (cy + Math.sin(sw) * R).toFixed(1) + ' Z" fill="rgba(127,243,255,.085)"></path>'
-      + '<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + R) + '" y2="' + cy + '" stroke="rgba(191,247,255,.5)" stroke-width="1"></line>'
+    var sw = -0.42;
+    var lead = [cx + R, cy];
+    var trail = [cx + Math.cos(sw) * R, cy + Math.sin(sw) * R];
+    /* 원추형 스캐너 빔 — 뒤쪽으로 갈수록 옅어지는 부채꼴 + 밝은 선단 + 잔상 선 */
+    var sweep = '<g class="sweepG" id="radar-sweep" opacity=".92">'
+      + '<path d="M' + cx + ',' + cy + ' L' + lead[0].toFixed(1) + ',' + lead[1].toFixed(1)
+      + ' A' + R + ',' + R + ' 0 0 0 ' + trail[0].toFixed(1) + ',' + trail[1].toFixed(1) + ' Z" fill="url(#gScan)"></path>'
+      + '<line x1="' + cx + '" y1="' + cy + '" x2="' + lead[0].toFixed(1) + '" y2="' + lead[1].toFixed(1) + '" stroke="rgba(230,254,255,.92)" stroke-width="1.7" stroke-linecap="round"></line>'
+      + '<line x1="' + cx + '" y1="' + cy + '" x2="' + trail[0].toFixed(1) + '" y2="' + trail[1].toFixed(1) + '" stroke="rgba(59,167,240,.45)" stroke-width=".9"></line>'
+      + '<circle cx="' + cx + '" cy="' + cy + '" r="2.2" fill="#EAFFFF"></circle>'
       + '</g>';
+    var defs = '<defs><radialGradient id="gScan" gradientUnits="userSpaceOnUse" cx="' + cx + '" cy="' + cy + '" r="' + R + '">'
+      + '<stop offset="0" stop-color="rgba(191,247,255,.34)"></stop>'
+      + '<stop offset=".55" stop-color="rgba(127,243,255,.15)"></stop>'
+      + '<stop offset="1" stop-color="rgba(42,216,238,.03)"></stop>'
+      + '</radialGradient></defs>';
+    /* 축 꼭짓점 라이트 — 빔이 지나갈 때 하이라이트 펄스(JS) */
+    var tips = '<g id="radar-tips" pointer-events="none">';
+    for (i = 0; i < n; i++) {
+      var a4 = (-90 + i * 72) * Math.PI / 180;
+      var tx = (cx + Math.cos(a4) * R).toFixed(1), ty = (cy + Math.sin(a4) * R).toFixed(1);
+      tips += '<g class="tip"><circle cx="' + tx + '" cy="' + ty + '" r="6" fill="rgba(127,243,255,.18)" opacity="0"></circle>'
+        + '<circle cx="' + tx + '" cy="' + ty + '" r="2.4" fill="#EAFFFF" opacity=".42"></circle></g>';
+    }
+    tips += '</g>';
+    parts.push(defs);
     parts.unshift(rings);
     parts.push(sweep);
-    parts.push('<polygon id="radar-poly" points="" opacity="0" fill="url(#gRadar)" stroke="#7FF3FF" stroke-width="1.3" stroke-linejoin="round" filter="url(#fSoft)"></polygon><g id="radar-dots"></g><circle cx="' + cx + '" cy="' + cy + '" r="1.6" fill="#BFF7FF"></circle>');
+    parts.push('<polygon id="radar-poly" points="" opacity="0" fill="url(#gRadar)" stroke="#7FF3FF" stroke-width="1.3" stroke-linejoin="round" filter="url(#fSoft)"></polygon><g id="radar-dots"></g>' + tips + '<circle cx="' + cx + '" cy="' + cy + '" r="1.6" fill="#BFF7FF"></circle>');
     svg.innerHTML = parts.join('');
     radarBuilt = true;
+  }
+  /* 레이더 스캐너 빔 — 원추형 부채꼴이 360° 연속 회전하고, 5축 꼭짓점을 지날 때마다 그 노드가 반짝인다.
+     · 30fps 제한 · 탭 비활성 시 정지 · prefers-reduced-motion: reduce 면 회전·점멸 없이 고정 */
+  var sweepInit = false;
+  function radarSweep() {
+    var g = $('radar-sweep');
+    if (!g || sweepInit) return;
+    sweepInit = true;
+    var tips = Array.prototype.slice.call(document.querySelectorAll('#radar-tips .tip'));
+    var cx = 150, cy = 126, ang = 0, lastT = 0, raf = 0, run = false;
+    function paint(a) {
+      g.setAttribute('transform', 'rotate(' + a.toFixed(2) + ' ' + cx + ' ' + cy + ')');
+      for (var i = 0; i < tips.length; i++) {
+        var ta = -90 + i * 72;
+        var diff = (((ta - a) % 360) + 540) % 360 - 180;
+        var k = Math.max(0, 1 - Math.abs(diff) / 26);
+        k = k * k * (3 - 2 * k);
+        var halo = tips[i].children[0], dot = tips[i].children[1];
+        if (halo) { halo.setAttribute('opacity', (k * 0.85).toFixed(3)); halo.setAttribute('r', (5 + k * 6).toFixed(2)); }
+        if (dot) { dot.setAttribute('opacity', (0.40 + k * 0.60).toFixed(3)); dot.setAttribute('r', (2.2 + k * 1.7).toFixed(2)); }
+      }
+    }
+    function frame(now) {
+      if (!run) return;
+      raf = requestAnimationFrame(frame);
+      if (document.hidden) return;
+      if (now - lastT < 33) return;
+      lastT = now;
+      ang = (ang + 1.35) % 360;   /* 30fps 에서 약 9초에 한 바퀴 */
+      paint(ang);
+    }
+    function start() { if (run) return; run = true; lastT = 0; raf = requestAnimationFrame(frame); }
+    function stop() { run = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
+    if (reduce()) { paint(0); return; }
+    paint(ang); start();
+    if (mqRM && mqRM.addEventListener) mqRM.addEventListener('change', function (e) {
+      if (e.matches) { stop(); ang = 0; paint(0); } else start();
+    });
+    document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); else start(); });
   }
   function clamp01(v) { return Math.max(0, Math.min(1, v)); }
   function drawRadar(m) {
     radarGrid();
+    radarSweep();
     var poly = $('radar-poly'); if (!poly) return;
     var cx = 150, cy = 126, R = 88;
     /* 정규화 기준 — 모멘텀: SPY vs 200일선 ±8% / 브레드스: 50일선 위 비율 / 변동성: VIX 12~35 역산(낮을수록 바깥) / 공포탐욕: 0~100 / 노출: 0~1 */
@@ -1642,39 +1744,109 @@ button{font:inherit;color:inherit}
 
 <script>
 /* NEURAL NETWORK · DATA FLOW — 장식용 캔버스(수치 없음).
-   3밴드 노드 네트워크 + 흐르는 패킷 + 수평 스캔 빔 + 동심원 스캐너.
-   30fps 제한 · 화면 밖/탭 비활성/감속 모드에서 정지. */
+   청록(#22d3ee) + 앰버(#f59e0b/#fbbf24) 이중 색상 아크 리액터 코어(서로 반대 방향으로 도는 세그먼트 아크·눈금·발광 코어)와
+   코어 좌우로 물결치는 3D 메쉬 웨이브를 타고 코어로 흘러드는 데이터 패킷, 주기적인 수평 홀로그램 스캔 빔.
+   30fps 제한 · 화면 밖/탭 비활성/감속 모드에서 정지. 정적 링·눈금은 오프스크린에 1회 렌더해 매 프레임 복사. */
 (function () {
   var cv = document.getElementById('flow');
   if (!cv) return;
   var ctx = cv.getContext('2d');
   var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-  var W = 0, H = 0, DPR = 1, t = 0, last = 0, raf = 0, running = false, onScreen = true;
-  var bands = 3, nodes = [], links = [], cols = 0;
+  var W = 0, H = 0, DPR = 1, t = 0, last = 0, raf = 0, running = false, onScreen = true, GEO = null;
+  var plate = document.createElement('canvas');
+  var CYAN = '34,211,238', GOLD = '251,191,36', AMBER = '245,158,11';
 
-  function waveY(x, k, tt) {
-    return H * (0.28 + k * 0.22)
-      + Math.sin(x / (96 + k * 30) + tt * (0.82 + k * 0.26) + k * 1.9) * H * (0.082 - k * 0.008)
-      + Math.sin(x / (39 + k * 11) + tt * 1.45 + k) * H * 0.017;
-  }
+  /* 링 정의 — 반지름·선 두께·세그먼트 수·회전 속도(부호 = 방향)와 골드 액센트 세그먼트 */
+  var RINGS = [
+    { f: 0.320, w: 0.8, n: 2, spd: 0.62, gold: [] },
+    { f: 0.470, w: 1.0, n: 3, spd: -0.42, gold: [0] },
+    { f: 0.600, w: 0.9, n: 4, spd: 0.34, gold: [] },
+    { f: 0.730, w: 1.0, n: 4, spd: -0.26, gold: [1, 3] },
+    { f: 0.870, w: 1.1, n: 3, spd: 0.22, gold: [] },
+    { f: 1.000, w: 1.2, n: 6, spd: -0.16, gold: [0, 3] }
+  ];
+  function colOf(gold) { return gold ? GOLD : CYAN; }
+  function ticksOf(f) { return f > 0.88 ? 60 : (f > 0.62 ? 42 : 28); }
+
   function build() {
-    nodes = []; links = [];
-    cols = Math.max(9, Math.min(24, Math.round(W / 46))) + 1;
-    var k, i;
-    for (k = 0; k < bands; k++) {
-      for (i = 0; i < cols; i++) {
-        nodes.push({ k: k, x: (i / (cols - 1)) * W, ph: i * 0.62 + k * 2.2, r: 1.3 + ((i + k) % 3) * 0.45 });
+    var cxx = W * 0.5, cyy = H * 0.48;
+    var R = Math.min(H * 0.34, W * 0.17);
+    var nx = Math.max(9, Math.min(17, Math.round(W / 40)));
+    var nz = 4, sides = [];
+    [-1, 1].forEach(function (dir) {
+      var edge = dir < 0 ? 0 : W;
+      var inner = cxx + dir * R * 0.86;
+      var span = inner - edge;
+      var rows = [];
+      for (var d = 0; d < nz; d++) {
+        var p = d / (nz - 1);
+        var row = [];
+        for (var i = 0; i < nx; i++) {
+          var u = i / (nx - 1);
+          var k = 0.84 + p * 0.16;
+          row.push({
+            u: u, p: p,
+            x: edge + span * (u * k + (1 - k) * 0.5),
+            yb: cyy + (p - 0.5) * H * 0.42 * (0.80 + 0.20 * p),
+            ax: 0.55 + p * 0.45
+          });
+        }
+        rows.push(row);
       }
-    }
-    function id(kk, ii) { return kk * cols + ii; }
-    for (k = 0; k < bands; k++) {
-      for (i = 0; i < cols; i++) {
-        if (i < cols - 1) links.push([id(k, i), id(k, i + 1), 0]);
-        if (k < bands - 1) links.push([id(k, i), id(k + 1, i), 1]);
-        if (k < bands - 1 && i < cols - 1 && (i + k) % 2 === 0) links.push([id(k, i), id(k + 1, i + 1), 2]);
-      }
-    }
+      sides.push({ dir: dir, rows: rows, nx: nx });
+    });
+    GEO = { cx: cxx, cy: cyy, R: R, sides: sides, nx: nx };
   }
+
+  /* 3D 메쉬 물결 — 먼 줄(위·작게)과 가까운 줄(아래·크게)이 겹쳐 입체로 흐른다 */
+  function waveY(n, tt) {
+    var amp = H * (0.028 + n.p * 0.050) * n.ax;
+    return n.yb
+      + Math.sin(n.u * 6.2 + tt * (0.85 + n.p * 0.40) + n.p * 2.2) * amp
+      + Math.sin(n.u * 14.5 - tt * 1.45 + n.p * 4.1) * amp * 0.32;
+  }
+
+  /* 정적 판 — 기준 원·눈금은 시간과 무관하므로 한 번만 그려 매 프레임 복사 */
+  function paintPlate() {
+    if (!GEO) return;
+    plate.width = Math.max(1, Math.round(W * DPR));
+    plate.height = Math.max(1, Math.round(H * DPR));
+    var p = plate.getContext('2d');
+    p.setTransform(DPR, 0, 0, DPR, 0, 0);
+    p.clearRect(0, 0, W, H);
+    var cx = GEO.cx, cy = GEO.cy, R = GEO.R;
+    for (var i = 0; i < RINGS.length; i++) {
+      var R0 = RINGS[i], rr = R * R0.f, acc = R0.gold.length > 0;
+      p.beginPath(); p.arc(cx, cy, rr, 0, Math.PI * 2);
+      p.strokeStyle = 'rgba(' + (acc ? AMBER : '59,167,240') + ',' + (acc ? .10 : (R0.f > 0.95 ? .10 : .055)) + ')';
+      p.lineWidth = 0.8; p.stroke();
+      var tk = ticksOf(R0.f), tl = R0.f > 0.88 ? 4 : (R0.f > 0.62 ? 3.2 : 2.4);
+      for (var k = 0; k < tk; k++) {
+        var a = k / tk * Math.PI * 2, big = k % 5 === 0;
+        var r2 = rr - (big ? tl : tl * 0.5);
+        p.beginPath();
+        p.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+        p.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+        p.strokeStyle = 'rgba(127,243,255,' + (big ? .30 : .10) + ')';
+        p.lineWidth = 0.8; p.stroke();
+      }
+    }
+    /* 외곽 코일 밴드 — 두 바깥 링 사이에 촘촘한 방사형 슬랫(청록·앰버 교차) */
+    var rIn = R * RINGS[RINGS.length - 2].f, rOut = R * RINGS[RINGS.length - 1].f;
+    for (var s = 0; s < 72; s++) {
+      var sa = s / 72 * Math.PI * 2, gold = s % 4 === 0;
+      p.beginPath();
+      p.moveTo(cx + Math.cos(sa) * rIn, cy + Math.sin(sa) * rIn);
+      p.lineTo(cx + Math.cos(sa) * rOut, cy + Math.sin(sa) * rOut);
+      p.strokeStyle = 'rgba(' + (gold ? GOLD : CYAN) + ',' + (gold ? .20 : .13) + ')';
+      p.lineWidth = s % 6 === 0 ? 1.1 : 0.7;
+      p.stroke();
+    }
+    /* 가장 바깥 위체 — 아주 옅은 글로우 링 */
+    p.beginPath(); p.arc(cx, cy, rOut + 4, 0, Math.PI * 2);
+    p.strokeStyle = 'rgba(127,243,255,.10)'; p.lineWidth = 3; p.stroke();
+  }
+
   function resize() {
     var r = cv.getBoundingClientRect();
     DPR = Math.min(2, window.devicePixelRatio || 1);
@@ -1684,142 +1856,222 @@ button{font:inherit;color:inherit}
     cv.height = Math.round(H * DPR);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     build();
+    paintPlate();
     draw(true);
   }
-  function strokeGrad(alpha) {
-    var g = ctx.createLinearGradient(0, 0, W, 0);
-    g.addColorStop(0, 'rgba(42,216,238,0)');
-    g.addColorStop(0.16, 'rgba(59,167,240,' + alpha + ')');
-    g.addColorStop(0.5, 'rgba(127,243,255,' + (alpha * 1.3) + ')');
-    g.addColorStop(0.84, 'rgba(59,167,240,' + alpha + ')');
-    g.addColorStop(1, 'rgba(42,216,238,0)');
-    return g;
+
+  function ptAt(P, row, f) {
+    var nx = P[row].length;
+    var idx = Math.max(0, Math.min(nx - 1, f * (nx - 1)));
+    var i0 = Math.floor(idx), i1 = Math.min(nx - 1, i0 + 1), fr = idx - i0;
+    var A = P[row][i0], B = P[row][i1];
+    return { x: A.x + (B.x - A.x) * fr, y: A.y + (B.y - A.y) * fr };
   }
-  function draw(still) {
-    ctx.clearRect(0, 0, W, H);
 
-    /* 중앙 발광 */
-    var halo = ctx.createRadialGradient(W * 0.5, H * 0.5, 0, W * 0.5, H * 0.5, W * 0.42);
-    halo.addColorStop(0, 'rgba(42,216,238,.11)');
-    halo.addColorStop(1, 'rgba(42,216,238,0)');
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 0, W, H);
-
-    /* 동심원 + 회전 호 + 바깥 눈금 (자비스 스캐너) */
-    var cxx = W * 0.5, cyy = H * 0.52, Rmax = Math.min(H * 0.52, W * 0.34);
-    for (var rgi = 1; rgi <= 3; rgi++) {
-      ctx.beginPath();
-      ctx.arc(cxx, cyy, Rmax * (0.42 + rgi * 0.19), 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(42,216,238,' + (0.05 + rgi * 0.012) + ')';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-    if (!still) {
-      var a0 = t * 0.40, a1 = t * -0.26;
-      ctx.beginPath(); ctx.arc(cxx, cyy, Rmax, a0, a0 + 1.05);
-      ctx.strokeStyle = 'rgba(127,243,255,.34)'; ctx.lineWidth = 1.3; ctx.stroke();
-      ctx.beginPath(); ctx.arc(cxx, cyy, Rmax * 0.78, a1, a1 + 0.62);
-      ctx.strokeStyle = 'rgba(59,167,240,.30)'; ctx.lineWidth = 1; ctx.stroke();
-    }
-    for (var tk = 0; tk < 72; tk++) {
-      var ang = tk / 72 * Math.PI * 2, big = tk % 6 === 0;
-      var r1 = Rmax, r2 = Rmax + (big ? 6 : 3);
-      ctx.beginPath();
-      ctx.moveTo(cxx + Math.cos(ang) * r1, cyy + Math.sin(ang) * r1);
-      ctx.lineTo(cxx + Math.cos(ang) * r2, cyy + Math.sin(ang) * r2);
-      ctx.strokeStyle = 'rgba(127,243,255,' + (big ? 0.18 : 0.07) + ')';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-
-    /* 파동선 */
-    for (var b = 0; b < bands; b++) {
-      ctx.beginPath();
-      for (var x = 0; x <= W; x += 6) {
-        var y = waveY(x, b, t);
-        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  function drawMesh(tt, still) {
+    if (!GEO) return;
+    var S = GEO.sides;
+    for (var s = 0; s < S.length; s++) {
+      var side = S[s], rows = side.rows, nx = side.nx;
+      var P = [], d, i;
+      for (d = 0; d < rows.length; d++) {
+        var pr = [];
+        for (i = 0; i < nx; i++) pr.push({ x: rows[d][i].x, y: waveY(rows[d][i], tt), p: rows[d][i].p });
+        P.push(pr);
       }
-      ctx.strokeStyle = strokeGrad(b === 1 ? 0.34 : 0.22);
-      ctx.lineWidth = b === 1 ? 1.25 : 0.9;
-      ctx.stroke();
-      if (b === 1) {
-        ctx.save();
-        ctx.globalAlpha = 0.30;
-        ctx.translate(0, 1.4);
-        ctx.strokeStyle = strokeGrad(0.12);
-        ctx.lineWidth = 3.4;
+      /* 가장 가까운 줄 밑으로 옅은 면 발광 — 메쉬가 공중에 떠 있는 입체감 */
+      var lastRow = P[P.length - 1];
+      ctx.beginPath();
+      for (i = 0; i < nx; i++) {
+        if (i) ctx.lineTo(lastRow[i].x, lastRow[i].y); else ctx.moveTo(lastRow[i].x, lastRow[i].y);
+      }
+      ctx.lineTo(lastRow[nx - 1].x, H); ctx.lineTo(lastRow[0].x, H); ctx.closePath();
+      var fg = ctx.createLinearGradient(0, GEO.cy, 0, H);
+      fg.addColorStop(0, 'rgba(34,211,238,.085)');
+      fg.addColorStop(0.55, 'rgba(34,211,238,.025)');
+      fg.addColorStop(1, 'rgba(34,211,238,0)');
+      ctx.fillStyle = fg; ctx.fill();
+      /* 가로 파동선 — 가까운 줄일수록 밝고 두껍게 */
+      for (d = 0; d < P.length; d++) {
+        ctx.beginPath();
+        for (i = 0; i < nx; i++) {
+          if (i) ctx.lineTo(P[d][i].x, P[d][i].y); else ctx.moveTo(P[d][i].x, P[d][i].y);
+        }
+        ctx.strokeStyle = 'rgba(74,204,238,' + (0.15 + d * 0.075).toFixed(3) + ')';
+        ctx.lineWidth = 0.6 + d * 0.22;
         ctx.stroke();
-        ctx.restore();
+        /* 마루 발광 — 가장 가까운 줄 밑으로 옅은 빛 번짐 */
+        if (d === P.length - 1) {
+          ctx.save();
+          ctx.globalAlpha = 0.22; ctx.translate(0, 1.5);
+          ctx.strokeStyle = 'rgba(127,243,255,.5)'; ctx.lineWidth = 2.8;
+          ctx.stroke();
+          ctx.restore();
+        }
       }
-    }
-
-    /* 노드 좌표 */
-    var pts = nodes.map(function (n) {
-      return { x: n.x, y: waveY(n.x, n.k, t) + Math.sin(t * 1.25 + n.ph) * 1.4, r: n.r };
-    });
-
-    /* 연결선 + 흐르는 패킷 */
-    for (var li = 0; li < links.length; li++) {
-      var a = pts[links[li][0]], c = pts[links[li][1]], kind = links[li][2];
-      var dx = c.x - a.x, dy = c.y - a.y;
-      var d = Math.sqrt(dx * dx + dy * dy);
-      if (d > W * 0.22) continue;
-      var al = Math.max(0, (kind === 1 ? 0.30 : 0.24) - d / (W * 1.3)) * (0.62 + 0.38 * Math.sin(t * 1.5 + li));
-      ctx.strokeStyle = 'rgba(74,204,238,' + al.toFixed(3) + ')';
-      ctx.lineWidth = kind === 1 ? 0.7 : 0.6;
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(c.x, c.y); ctx.stroke();
-      if (!still && li % 9 === 0) {
-        var f = (t * 0.34 + li * 0.17) % 1;
-        var qx = a.x + dx * f, qy = a.y + dy * f;
-        var pg = ctx.createRadialGradient(qx, qy, 0, qx, qy, 5.5);
-        pg.addColorStop(0, 'rgba(230,254,255,.95)');
-        pg.addColorStop(1, 'rgba(127,243,255,0)');
-        ctx.fillStyle = pg;
-        ctx.beginPath(); ctx.arc(qx, qy, 5.5, 0, Math.PI * 2); ctx.fill();
+      /* 세로 메쉬 연결 — 3칸마다 밝게, 나머지는 옅게(입체 그물) */
+      for (i = 0; i < nx; i++) {
+        ctx.beginPath();
+        for (d = 0; d < P.length; d++) {
+          if (d) ctx.lineTo(P[d][i].x, P[d][i].y); else ctx.moveTo(P[d][i].x, P[d][i].y);
+        }
+        var strong = i % 3 === 0;
+        ctx.strokeStyle = strong ? 'rgba(96,214,244,.17)' : 'rgba(59,167,240,.07)';
+        ctx.lineWidth = strong ? 0.7 : 0.55;
+        ctx.stroke();
       }
-    }
-
-    /* 노드 */
-    for (var n = 0; n < pts.length; n++) {
-      var p = pts[n];
-      var pulse = still ? 0.7 : 0.5 + 0.5 * Math.sin(t * 1.8 + nodes[n].ph);
-      ctx.beginPath();
-      ctx.fillStyle = 'rgba(127,243,255,' + (0.09 * pulse).toFixed(3) + ')';
-      ctx.arc(p.x, p.y, p.r * 3.8, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath();
-      ctx.fillStyle = 'rgba(222,252,255,' + (0.42 + 0.52 * pulse).toFixed(3) + ')';
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
-    }
-
-    /* 수평 스캔 빔 */
-    if (!still) {
-      var bx = ((t * 0.24) % 1) * (W + 300) - 150;
-      var lg = ctx.createLinearGradient(bx - 84, 0, bx + 84, 0);
-      lg.addColorStop(0, 'rgba(42,216,238,0)');
-      lg.addColorStop(0.5, 'rgba(127,243,255,.08)');
-      lg.addColorStop(1, 'rgba(42,216,238,0)');
-      ctx.fillStyle = lg;
-      ctx.fillRect(bx - 84, 0, 168, H);
-      ctx.strokeStyle = 'rgba(191,247,255,.20)';
-      ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(bx, 0); ctx.lineTo(bx, H); ctx.stroke();
-    }
-
-    /* 밴드를 따라 흐르는 입자 */
-    if (!still) {
-      for (var bk = 0; bk < bands; bk++) {
-        for (var q = 0; q < 3; q++) {
-          var px = ((t * (54 + bk * 16) + q * (W / 3) + bk * 50) % (W + 60)) - 30;
-          var py = waveY(px, bk, t);
-          var gg = ctx.createRadialGradient(px, py, 0, px, py, 7.5);
-          gg.addColorStop(0, 'rgba(230,254,255,.9)');
-          gg.addColorStop(1, 'rgba(127,243,255,0)');
-          ctx.fillStyle = gg;
-          ctx.beginPath(); ctx.arc(px, py, 7.5, 0, Math.PI * 2); ctx.fill();
+      /* 교차점 입자 — 가까운 줄일수록 크고 밝게, 일부는 반짝임 */
+      for (d = 0; d < P.length; d++) {
+        for (i = 0; i < nx; i++) {
+          var q = P[d][i];
+          var tw = 0.5 + 0.5 * Math.sin(t * 1.9 + i * 0.62 + d * 1.7);
+          var sz = 0.9 + q.p * 1.35;
+          ctx.beginPath();
+          ctx.fillStyle = 'rgba(169,240,255,' + (0.20 + q.p * 0.30).toFixed(3) + ')';
+          ctx.arc(q.x, q.y, sz, 0, Math.PI * 2); ctx.fill();
+          if (!still && tw > 0.86) {
+            ctx.beginPath();
+            ctx.fillStyle = 'rgba(236,254,255,.70)';
+            ctx.arc(q.x, q.y, sz * 1.6, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      }
+      /* 코어로 흘러드는 패킷 — 줄 위를 코어 방향으로 이동(꼬리 달린 펄스) */
+      if (still) continue;
+      for (d = 0; d < P.length; d++) {
+        for (var pk = 0; pk < 2; pk++) {
+          var seed = ((d * 7 + pk * 13 + (side.dir > 0 ? 5 : 0)) % 17) / 17;
+          var f = (t * (0.26 + seed * 0.30) + seed) % 1;
+          var hp = ptAt(P, d, f);
+          for (var tl = 1; tl <= 3; tl++) {
+            var tp = ptAt(P, d, Math.max(0, f - tl * 0.055));
+            ctx.beginPath();
+            ctx.fillStyle = 'rgba(150,238,255,' + (0.26 - tl * 0.07).toFixed(3) + ')';
+            ctx.arc(tp.x, tp.y, 2.6 - tl * 0.5, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.beginPath();
+          ctx.fillStyle = 'rgba(127,243,255,.18)';
+          ctx.arc(hp.x, hp.y, 4.6, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath();
+          ctx.fillStyle = 'rgba(240,254,255,.95)';
+          ctx.arc(hp.x, hp.y, 1.5, 0, Math.PI * 2); ctx.fill();
         }
       }
     }
   }
+
+  /* 회전 대시 링 — 짧은 호들을 한 path 로 그려 질감만 더한다 */
+  function dashRing(rr, count, len, alpha, gold, off) {
+    var cx = GEO.cx, cy = GEO.cy;
+    ctx.beginPath();
+    for (var k = 0; k < count; k++) {
+      var a = off + k / count * Math.PI * 2;
+      ctx.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+      ctx.arc(cx, cy, rr, a, a + len);
+    }
+    ctx.strokeStyle = 'rgba(' + (gold ? GOLD : CYAN) + ',' + alpha + ')';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+
+  /* 아크 리액터 — 청록·골드 세그먼트 아크가 서로 반대 방향으로 돌고 중심 코어가 숨쉰다 */
+  function drawReactor(tt, still) {
+    var cx = GEO.cx, cy = GEO.cy, R = GEO.R;
+    var beat = still ? 0.6 : 0.5 + 0.5 * Math.sin(tt * 1.7);
+
+    var core = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 0.66);
+    core.addColorStop(0, 'rgba(232,254,255,' + (0.24 + beat * 0.18).toFixed(3) + ')');
+    core.addColorStop(0.20, 'rgba(34,211,238,' + (0.16 + beat * 0.10).toFixed(3) + ')');
+    core.addColorStop(0.60, 'rgba(34,211,238,.055)');
+    core.addColorStop(1, 'rgba(34,211,238,0)');
+    ctx.fillStyle = core;
+    ctx.beginPath(); ctx.arc(cx, cy, R * 0.66, 0, Math.PI * 2); ctx.fill();
+
+    if (!still) {
+      /* 회전 대시 링 — 기계적 질감(한 번의 stroke 로 48/60개 대시) */
+      dashRing(R * 0.545, 44, 0.028, 0.30, 0, tt * 0.10);
+      dashRing(R * 0.935, 54, 0.018, 0.22, 1, -tt * 0.07);
+      for (var i = 0; i < RINGS.length; i++) {
+        var R0 = RINGS[i], rr = R * R0.f, n = R0.n;
+        for (var sg = 0; sg < n; sg++) {
+          var gold = R0.gold.indexOf(sg) >= 0;
+          var a0 = tt * R0.spd + sg * (Math.PI * 2 / n) + i * 0.7;
+          var frac = gold ? 0.55 : 0.42;
+          var span = (Math.PI * 2 / n) * (frac + 0.10 * Math.sin(tt * 0.9 + sg + i));
+          var dirBack = R0.spd < 0;
+          var aEnd = a0 + (dirBack ? -span : span);
+          ctx.beginPath(); ctx.arc(cx, cy, rr, a0, aEnd, dirBack);
+          ctx.strokeStyle = 'rgba(' + colOf(gold) + ',.09)';
+          ctx.lineWidth = R0.w * 4.2; ctx.lineCap = 'round'; ctx.stroke();
+          ctx.beginPath(); ctx.arc(cx, cy, rr, a0, aEnd, dirBack);
+          ctx.strokeStyle = 'rgba(' + colOf(gold) + (gold ? ',.90)' : ',.82)');
+          ctx.lineWidth = R0.w * 1.9; ctx.stroke();
+          var he = aEnd;
+          ctx.beginPath(); ctx.fillStyle = 'rgba(255,255,255,.72)';
+          ctx.arc(cx + Math.cos(he) * rr, cy + Math.sin(he) * rr, 1.05, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+
+    var coreR = R * 0.13;
+    var g2 = ctx.createRadialGradient(cx - coreR * 0.28, cy - coreR * 0.32, 0, cx, cy, coreR);
+    g2.addColorStop(0, 'rgba(255,255,255,.98)');
+    g2.addColorStop(0.30, 'rgba(191,247,255,.92)');
+    g2.addColorStop(0.65, 'rgba(34,211,238,.58)');
+    g2.addColorStop(1, 'rgba(34,211,238,0)');
+    ctx.fillStyle = g2;
+    ctx.beginPath(); ctx.arc(cx, cy, coreR * (0.92 + beat * 0.10), 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy, coreR * 1.30, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(191,247,255,' + (0.26 + beat * 0.24).toFixed(2) + ')';
+    ctx.lineWidth = 1; ctx.stroke();
+    if (!still) {
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(tt * 0.6);
+      ctx.strokeStyle = 'rgba(191,247,255,.20)'; ctx.lineWidth = 0.9;
+      for (var cr = 0; cr < 3; cr++) {
+        ctx.beginPath(); ctx.moveTo(coreR * 1.55, 0); ctx.lineTo(coreR * 2.6, 0); ctx.stroke();
+        ctx.rotate(Math.PI * 2 / 3);
+      }
+      ctx.restore();
+    }
+  }
+
+  /* 수평 홀로그램 스캔 빔 — 캔버스를 주기적으로 훑고 지나간다 */
+  function drawBeam(tt) {
+    var bx = ((tt * 0.24) % 1) * (W + 300) - 150;
+    var lg = ctx.createLinearGradient(bx - 96, 0, bx + 96, 0);
+    lg.addColorStop(0, 'rgba(34,211,238,0)');
+    lg.addColorStop(0.42, 'rgba(127,243,255,.06)');
+    lg.addColorStop(0.5, 'rgba(191,247,255,.15)');
+    lg.addColorStop(0.58, 'rgba(127,243,255,.06)');
+    lg.addColorStop(1, 'rgba(34,211,238,0)');
+    ctx.fillStyle = lg;
+    ctx.fillRect(bx - 96, 0, 192, H);
+    for (var bl = 1; bl <= 3; bl++) {
+      ctx.strokeStyle = 'rgba(127,243,255,' + (0.11 / bl).toFixed(3) + ')';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(bx - bl * 9, 0); ctx.lineTo(bx - bl * 9, H); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(127,243,255,.14)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(bx, 0); ctx.lineTo(bx, H); ctx.stroke();
+    ctx.strokeStyle = 'rgba(223,251,255,.42)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(bx, 0); ctx.lineTo(bx, H); ctx.stroke();
+  }
+
+  function draw(still) {
+    if (!GEO) return;
+    ctx.clearRect(0, 0, W, H);
+    var halo = ctx.createRadialGradient(GEO.cx, GEO.cy, 0, GEO.cx, GEO.cy, W * 0.46);
+    halo.addColorStop(0, 'rgba(34,211,238,.10)');
+    halo.addColorStop(0.55, 'rgba(34,211,238,.030)');
+    halo.addColorStop(1, 'rgba(34,211,238,0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, W, H);
+    drawMesh(t, still);
+    if (plate.width) ctx.drawImage(plate, 0, 0, W, H);
+    drawReactor(t, still);
+    if (!still) drawBeam(t);
+  }
+
   function frame(now) {
     raf = requestAnimationFrame(frame);
     if (!onScreen || document.hidden) return;
