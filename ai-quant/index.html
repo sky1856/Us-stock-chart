@@ -931,9 +931,9 @@ button{font:inherit;color:inherit}
 
 
   <!-- ══ JARVIS TERMINAL HERO ═══════════════════════════════════════ -->
-  <section class="panel hero" aria-label="자비스 터미널 — 1위 후보와 앙상블 코어">
+  <section class="panel hero" aria-label="자비스 터미널 — 선택 후보와 앙상블 코어">
     <div class="hero-top">
-      <div class="hero-rank"><span>TOP</span><b>01</b></div>
+      <div class="hero-rank"><span>TOP</span><b id="hero-rank-num">01</b></div>
       <div class="hero-id"><b id="hero-ticker">—</b><span id="hero-name">—</span><span class="hp" id="hero-price">—</span><span id="hero-asof">SNAPSHOT —</span></div>
       <div class="hero-score"><span>AI SCORE</span><b id="hero-signal-top">—</b><small id="hero-score">—</small></div>
     </div>
@@ -949,7 +949,7 @@ button{font:inherit;color:inherit}
       <div class="hero-layer layer-labels" aria-hidden="true"><span style="left:31%;top:16%">0.83</span><span style="left:24%;top:34%">0.33</span><span style="left:66%;top:20%">0.03</span><span style="left:71%;top:42%">3.72</span><span style="left:68%;top:66%">2.22</span><span style="left:27%;top:70%">0.45</span></div>
       <div class="hero-layer layer-vignette" aria-hidden="true"></div>
       <span class="hero-tag l">ARC REACTOR // ENSEMBLE CORE</span><span class="hero-tag r">SIGNAL LOCK // 20D</span>
-      <div class="hero-card hero-signal"><span class="k">● AI SIGNAL</span><b id="hero-signal">—</b><span id="hero-signal-sub">1위 후보 · 기대 초과 20D</span><span class="chev" aria-hidden="true">⌃<br>⌃</span></div>
+      <div class="hero-card hero-signal"><span class="k">● AI SIGNAL</span><b id="hero-signal">—</b><span id="hero-signal-sub">선택 후보 · 기대 초과 20D</span><span class="chev" aria-hidden="true">⌃<br>⌃</span></div>
       <div class="hero-card hero-expo"><span class="k">AI EXPOSURE</span><div class="hero-gauge" id="hero-gauge"><i id="hero-expo">—</i></div><span id="hero-regime">국면 —</span></div>
       <span class="arc-meta">UNIVERSE 528 · FEATURES 46</span>
       <div class="hero-scan" aria-hidden="true"></div>
@@ -1286,17 +1286,30 @@ button{font:inherit;color:inherit}
 
   /* ── PERFORMANCE ────────────────────────────────────────────────── */
 
+  function updateHeroPick(p) {
+    if (!p) return;
+    var rank = isNum(p.rank) ? p.rank : null;
+    set('hero-rank-num', rank === null ? '—' : String(rank).replace(/^(\d)$/, '0$1'));
+    set('hero-ticker', p.ticker || '—');
+    set('hero-name', p.name || '—');
+    set('hero-price', isNum(p.price) ? '$' + num(p.price, 2) : '—');
+    set('hero-asof', 'SNAPSHOT ' + mmdd((DATA || {}).as_of));
+    set('hero-signal-top', signed(p.expected_20d_excess_pct, 2));
+    set('hero-signal', signed(p.expected_20d_excess_pct, 2));
+    set('hero-score', num(p.score, 4));
+    set('hero-signal-sub', (rank === null ? '선택' : rank + '위') + ' ' + (p.ticker || '—') + ' · 기대 초과 20D · 구간 적중률 ' + pct(p.hist_hit_rate));
+    set('hero-hit', pct(p.hist_hit_rate));
+    var sig = isNum(p.expected_20d_excess_pct) ? p.expected_20d_excess_pct : NaN;
+    window.__arcSignal = { power: isFinite(sig) ? Math.min(1, Math.abs(sig) / 10) : .4, negative: isFinite(sig) && sig < 0 };
+    var m = (DATA || {}).market || {};
+    var expo = isNum(m.ai_recommended_exposure) ? m.ai_recommended_exposure : NaN;
+    if (window.__updateCoreLink) window.__updateCoreLink(p.ticker, sig, expo);
+    else window.__coreLinkPending = { ticker: p.ticker, sig: sig, expo: expo };
+  }
+
   function fillHero(d) {
     var p1 = (d.picks || [])[0] || {}, m = d.market || {};
-    set('hero-ticker', p1.ticker || '—');
-    set('hero-name', p1.name || '—');
-    set('hero-price', isNum(p1.price) ? '$' + num(p1.price, 2) : '—');
-    set('hero-asof', 'SNAPSHOT ' + mmdd(d.as_of));
-    set('hero-signal-top', signed(p1.expected_20d_excess_pct, 2));
-    set('hero-signal', signed(p1.expected_20d_excess_pct, 2));
-    set('hero-score', num(p1.score, 4));
-    set('hero-signal-sub', '1위 ' + (p1.ticker || '—') + ' · 기대 초과 20D · 구간 적중률 ' + pct(p1.hist_hit_rate));
-    set('hero-hit', pct(p1.hist_hit_rate));
+    updateHeroPick(p1);
     if (isNum(m.ai_recommended_exposure)) {
       var v = Math.round(m.ai_recommended_exposure * 100);
       set('hero-expo', v + '%');
@@ -1487,6 +1500,7 @@ button{font:inherit;color:inherit}
     var cards = document.querySelectorAll('#pick-body .cand');
     for (var i = 0; i < cards.length; i++) { cards[i].classList.remove('on'); cards[i].setAttribute('aria-pressed', 'false'); }
     if (el) { el.classList.add('on'); el.setAttribute('aria-pressed', 'true'); }
+    updateHeroPick(p);
     set('sel-ticker', p.ticker || '—');
     set('sel-name', p.name || '');
     set('sel-price', isNum(p.price) ? '$' + num(p.price, 2) : '—');
@@ -2584,25 +2598,47 @@ button{font:inherit;color:inherit}
 <script>
 (function(){
   function signed(v){return (v>=0?'+':'')+Number(v).toFixed(2)+'%';}
+  function numOrNaN(v){return (typeof v==='number'&&isFinite(v))?v:NaN;}
+  var coreState=null, coreExpo=NaN;
   function renderCoreLink(ticker,sig,expo){
     var meta=document.querySelector('.hero-meta');
-    if(!meta||meta.querySelector('.core-link')) return;
-    var sp=document.createElement('span'); sp.className='core-link';
+    if(!meta) return;
+    var sp=meta.querySelector('.core-link');
+    if(!sp){
+      sp=document.createElement('span'); sp.className='core-link';
+      var strong=document.createElement('b'); strong.className='core-link-main';
+      var expoEl=document.createElement('span'); expoEl.className='core-link-expo';
+      sp.appendChild(document.createTextNode('CORE LINK '));
+      sp.appendChild(strong);
+      sp.appendChild(expoEl);
+      meta.appendChild(sp);
+    }
     var label=(typeof ticker==='string'&&ticker.trim())?ticker.trim():'—';
-    var strong=document.createElement('b');
-    strong.textContent=label+' '+(isFinite(sig)?signed(sig):'—');
-    sp.appendChild(document.createTextNode('CORE LINK '));
-    sp.appendChild(strong);
-    sp.appendChild(document.createTextNode(' · 노출 '+(isFinite(expo)?Math.round(expo*100)+'%':'—')));
-    meta.appendChild(sp);
+    sp.querySelector('.core-link-main').textContent=label+' '+(isFinite(sig)?signed(sig):'—');
+    sp.querySelector('.core-link-expo').textContent=' · 노출 '+(isFinite(expo)?Math.round(expo*100)+'%':'—');
+  }
+  window.__updateCoreLink=function(ticker,sig,expo){
+    sig=numOrNaN(sig); expo=numOrNaN(expo);
+    if(isFinite(expo)) coreExpo=expo;
+    coreState={ticker:ticker,sig:sig};
+    renderCoreLink(ticker,sig,coreExpo);
+  };
+  if(window.__coreLinkPending){
+    var pending=window.__coreLinkPending;
+    window.__updateCoreLink(pending.ticker,pending.sig,pending.expo);
   }
   fetch('data/ai_latest.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(d){
     var picks=Array.isArray(d.picks)?d.picks:[], p1=picks[0]||{}, m=d.market||{};
-    function numOrNaN(v){return (typeof v==='number'&&isFinite(v))?v:NaN;}
+    coreExpo=numOrNaN(m.ai_recommended_exposure);
+    if(coreState){ renderCoreLink(coreState.ticker,coreState.sig,coreExpo); return; }
     var sig=numOrNaN(p1.expected_20d_excess_pct);
     window.__arcSignal={power:isFinite(sig)?Math.min(1,Math.abs(sig)/10):.4,negative:isFinite(sig)&&sig<0};
-    renderCoreLink(p1.ticker,sig,numOrNaN(m.ai_recommended_exposure));
-  }).catch(function(){window.__arcSignal={power:.4,negative:false};renderCoreLink(null,NaN,NaN);});
+    coreState={ticker:p1.ticker,sig:sig};
+    renderCoreLink(p1.ticker,sig,coreExpo);
+  }).catch(function(){
+    if(coreState){ renderCoreLink(coreState.ticker,coreState.sig,coreExpo); return; }
+    window.__arcSignal={power:.4,negative:false};renderCoreLink(null,NaN,NaN);
+  });
 })();
 </script>
 </body>
