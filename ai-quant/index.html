@@ -2536,15 +2536,12 @@ button{font:inherit;color:inherit}
   function start() { if (running || (mq && mq.matches)) return; running = true; last = 0; raf = requestAnimationFrame(frame); }
   function stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
   resize();
-  if (mq && mq.matches) draw(true);
-  else {
-    start();
-    if ('IntersectionObserver' in window) new IntersectionObserver(function (es) {
-      onScreen = es[0].isIntersecting; if (onScreen) start(); else stop();
-    }, { threshold: 0.05 }).observe(cv);
-    document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); else if (onScreen) start(); });
-    if (mq && mq.addEventListener) mq.addEventListener('change', function (e) { if (e.matches) { stop(); draw(true); } else start(); });
-  }
+  if ('IntersectionObserver' in window) new IntersectionObserver(function (es) {
+    onScreen = es[0].isIntersecting; if (onScreen) start(); else stop();
+  }, { threshold: 0.05 }).observe(cv);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); else if (onScreen) start(); });
+  if (mq && mq.addEventListener) mq.addEventListener('change', function (e) { if (e.matches) { stop(); draw(true); } else if (onScreen) start(); });
+  if (mq && mq.matches) draw(true); else start();
   var rt;
   window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(resize, 160); });
 })();
