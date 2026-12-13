@@ -602,6 +602,34 @@ a{color:inherit;text-decoration:none}
   .learn b{font-size:11px}
   .foot{font-size:9.5px}
 }
+
+/* ── 모바일 레이아웃 보정 (2026-12-13 라이브 확인) ─────────────────────
+   고정 헤더 비침·부제 줄바꿈 겹침, 선택 행/차트 빈 영역 대비,
+   성적표 하단 열 간격을 바로잡는다. 데이터·수치·로직 무변경. */
+.appbar{background:linear-gradient(180deg,#070C14,#05090F)}
+.tbl tbody tr{-webkit-tap-highlight-color:transparent}
+.tbl tbody tr.sel{background:linear-gradient(90deg,rgba(89,203,239,.16),rgba(89,203,239,.05) 55%,rgba(89,203,239,.01))}
+.tbl tbody tr.sel td{color:var(--txt2)}
+.tbl tbody tr.sel td.pos{color:var(--up)}
+.tbl tbody tr.sel td.neg{color:var(--dn)}
+.chart-body{background:linear-gradient(180deg,rgba(8,13,21,.72),rgba(6,10,17,.9))}
+.chart-ph .box b{color:var(--txt2)}
+.chart-ph .box .q{color:rgba(190,220,245,.62)}
+.chart-ph .box p{color:var(--txt3)}
+.chart-scan{opacity:.45}
+.sc-foot{gap:0}
+.sc-foot div{padding:11px 13px}
+.sc-foot b{white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+@media (max-width:560px){
+  .appbar{backdrop-filter:none;-webkit-backdrop-filter:none}
+  .bar-right{align-items:center}
+  .auto-note{flex:1 1 auto;min-width:0;line-height:1.45;word-break:keep-all}
+  .auto-note b{white-space:nowrap}
+  .back-link{flex:0 0 auto}
+  .sc-foot div{padding:10px 10px}
+  .sc-foot span{white-space:normal;line-height:1.35}
+  .sc-foot b{font-size:10.5px}
+}
 </style>
 </head>
 <body>
