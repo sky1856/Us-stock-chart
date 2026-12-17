@@ -4,6 +4,7 @@ import { clone, pushLedger, applyRep } from './state.js';
 import * as Econ from './economy.js';
 import * as Rumors from './rumors.js';
 import * as Events from './events.js';
+import { recordVerdict, buildVerdict } from './verdict.js';
 import { silver as fSilver, gradeName, choiceName } from './format.js';
 
 export const TRANSITIONS = Object.freeze({
@@ -24,8 +25,8 @@ export const TRANSITIONS = Object.freeze({
 
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
-export function routeTurns(state, route, B) {
-  return B.route['turns' + cap(route)] || 1;
+export function routeTurns(state, route, B, from, to) {
+  return Econ.routeTurnsFor(route, from || state.city, to || state.dest, B);
 }
 
 export function can(state, intent, ctx) {
@@ -67,7 +68,8 @@ export function can(state, intent, ctx) {
     }
     case 'PICK_ROUTE': {
       if (!state.dest) return { ok: false, reason: '목적지를 먼저 정하세요.' };
-      if (!C.routeOrder.includes(intent.route)) return { ok: false, reason: '없는 경로입니다.' };
+      if (intent.route !== 'sea' && !C.routeOrder.includes(intent.route)) return { ok: false, reason: '없는 경로입니다.' };
+      if (intent.route === 'sea' && !Econ.isSeaPair(state.city, state.dest)) return { ok: false, reason: '이 두 도시 사이에는 해상 항로가 없습니다.' };
       if (intent.route === 'water' && Econ.seasonKey(state.turn, B) === 'winter') return { ok: false, reason: '겨울에는 수로가 폐쇄됩니다.' };
       if (![0, 1, 2, 3].includes(intent.escort)) return { ok: false, reason: '호위 편성이 잘못되었습니다.' };
       const load = Econ.cargoWeight(state, B, intent.route);
@@ -85,6 +87,10 @@ export function can(state, intent, ctx) {
       if (!ch) return { ok: false, reason: '없는 선택입니다.' };
       const need = ch.effects && ch.effects.goods && ch.effects.goods.grain;
       if (need && (state.cargo.grain || 0) < -need) return { ok: false, reason: '나눌 곡물이 모자랍니다.' };
+      if (ch.effects && ch.effects.tactic === 'toll') {
+        const cost = ch.effects.tacticSilver != null ? ch.effects.tacticSilver : ((B.tactic && B.tactic.tollSilver) || 70);
+        if (state.silver < cost) return { ok: false, reason: '은화가 ' + Math.round(cost - state.silver) + ' 부족합니다.' };
+      }
       return { ok: true };
     }
     case 'CONFIRM_SETTLEMENT': {
@@ -197,6 +203,7 @@ export function reduce(state, intent, ctx) {
         from: s.city,
         to: s.dest,
         route: intent.route,
+        vessel: intent.route === 'sea' ? 'ship' : 'wagon',
         escort: intent.escort,
         turns: turns,
         turnsTotal: turns,
@@ -208,6 +215,12 @@ export function reduce(state, intent, ctx) {
       s.eventsThisTrip = 0;
       s.event = null;
       s.phase = 'TRANSIT';
+      if (intent.route === 'sea') {
+        recordVerdict(s, {
+          kind: 'sea',
+          text: C.cities[s.trip.from].name + ' → ' + C.cities[s.trip.to].name + ' · 해상 항로 출항(범선) · 육로 두 계절을 한 계절로',
+        });
+      }
       s.event = Events.rollEvent(s, ctx, rng, intent.route);
       if (s.event) s.lastEventId = s.event.id;
       effects.push({ type: 'SFX', id: 'depart' });
@@ -215,6 +228,7 @@ export function reduce(state, intent, ctx) {
     }
     case 'RESOLVE_EVENT': {
       const ch = s.event.choices.find((c) => c.id === intent.choiceId);
+      const title = s.event.title;
       const plan = Events.resolveChoice(s, ch, ctx, rng);
       // 화물 손실
       for (const [g, q] of Object.entries(plan.lost)) {
@@ -232,6 +246,9 @@ export function reduce(state, intent, ctx) {
       }
       s.eventsThisTrip += 1;
       s.event = null;
+      // 판결문 — 전술·해상 선택은 결과까지 한 줄로 남긴다.
+      if (plan.verdict) recordVerdict(s, plan.verdict);
+      else if (s.trip.route === 'sea') recordVerdict(s, { kind: 'wreck', text: title + ' — ' + ch.label + (plan.line ? ' · ' + plan.line : '') });
       pushLedger(s, '[턴 ' + String(s.turn).padStart(2, '0') + '] ' + C.cities[s.trip.from].name + '→' + C.cities[s.trip.to].name + ' · ' + ch.label + (plan.ledgerNote ? ' · ' + plan.ledgerNote : ''), { kind: 'event', net: plan.silver });
       effects.push({ type: 'SFX', id: plan.ledgerNote ? 'seal' : 'paper' });
       if (plan.line) effects.push({ type: 'TOAST', text: plan.line });
@@ -268,6 +285,12 @@ export function reduce(state, intent, ctx) {
       if (q.grudge) s.grudge[s.city] = s.turn + q.grudge - 1;
       const line = Econ.ledgerLine(q, s, ctx);
       pushLedger(s, line, { kind: 'settle', net: q.net, city: s.city });
+      if (q.choice !== 'spot' || q.revenue > 0) {
+        recordVerdict(s, {
+          kind: q.choice,
+          text: C.cities[s.city].name + ' 도착 — ' + choiceName(q.choice) + ' · ' + (q.net >= 0 ? '순이익 ' : '손실 ') + Math.abs(Math.round(q.net)) + ' 은화',
+        });
+      }
       s.settleResult = { ...q, net: q.net, line, silverBefore: before, silverAfter: s.silver };
       s.trip.settled = true;
       s.settledIds.push(s.trip.settlementId);
@@ -303,6 +326,7 @@ export function reduce(state, intent, ctx) {
           body: '15번의 계절 안에 3,000 은화가 사라졌다. 남은 것은 아버지의 장부 한 권과, 당신의 이름으로 쓰인 새 장부 한 권이다.',
           trust: s.trust,
         };
+        s.ending.verdict = buildVerdict(s, ctx);
       }
       break;
     }
@@ -380,6 +404,7 @@ function endTurn(s, ctx, rng, effects, isRest) {
           trust: s.trust,
         }
       : { id: 'cleared', title: '빚의 장부가 닫혔다', body: '15번의 계절 안에 빚이 사라졌다.', trust: s.trust };
+    s.ending.verdict = buildVerdict(s, ctx);
     effects.push({ type: 'SFX', id: 'ending' });
     return;
   }
@@ -389,5 +414,7 @@ function endTurn(s, ctx, rng, effects, isRest) {
   s.escort = 0;
   s.phase = 'HUB';
   effects.push({ type: 'TURN_END' });
+  // 야간 야영 — 턴을 넘기면 모닥불 곁에서 밤을 낸다(연출).
+  effects.push({ type: 'CAMP', city: s.city });
   if (!isRest) effects.push({ type: 'SFX', id: 'turn' });
 }

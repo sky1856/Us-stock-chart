@@ -337,6 +337,25 @@ function makeShip({ hullColor = 0x4a3521, sailColor = 0xe4dccb, flag = 0x8c2b22,
   g.add(sail);
   const fg = box(0.4, 0.24, 0.02, mat(flag, { roughness: 0.9, side: THREE.DoubleSide }), 0.2, 4.55, 0.21);
   g.add(fg);
+  // 선미 성궐 — 범선 실루엣을 잡아준다
+  const stern = box(0.95, 0.62, 1.3, mat(hullColor, { roughness: 0.9 }), -len * 0.42, 1.12, 0);
+  g.add(stern);
+  g.add(box(1.0, 0.08, 1.38, mat(C.woodDark), -len * 0.42, 1.45, 0));
+  for (const [wx, wz] of [[-len * 0.44, 0.5], [-len * 0.44, -0.5]]) {
+    const win = box(0.03, 0.16, 0.2, emis(0xffc07a, 1.4), wx, 1.18, wz);
+    g.add(win);
+  }
+  // 앞돚대 + 작은 앞돚
+  const foreMast = box(0.11, 2.6, 0.11, mat(C.woodDark), len * 0.3, 2.2, 0);
+  g.add(foreMast);
+  const foreSail = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5, 3, 3), new THREE.MeshStandardMaterial({ color: sailColor, roughness: 0.95, side: THREE.DoubleSide }));
+  foreSail.position.set(len * 0.3, 2.9, 0);
+  foreSail.rotation.y = Math.PI / 2;
+  g.add(foreSail);
+  // 돚대 끝(보우스프릿)
+  const sprit = box(1.5, 0.08, 0.08, mat(C.woodDark), len * 0.5 + 0.6, 1.25, 0);
+  sprit.rotation.z = -0.22;
+  g.add(sprit);
   const deckLamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), emis(0xffd9a0, 2.2));
   deckLamp.position.set(-len * 0.35, 1.35, 0);
   g.add(deckLamp);
@@ -622,6 +641,31 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   for (const [a, b, bend] of ROAD_PAIRS) {
     routeCurves[a + '>' + b] = makeRoute(a, b, bend);
     routeCurves[b + '>' + a] = makeRoute(b, a, -bend);
+  }
+
+  // ── 해상 항로 (살트미어 ↔ 카스텔 로쉬) — 해안을 돌아 바다로 잇는 길
+  const seaCurves = {};
+  {
+    const pts = [
+      [-66, -26], [-70, -40], [-58, -52], [-34, -62], [-6, -66],
+      [22, -62], [46, -50], [60, -34], [64, -12], [62, 10], [62, 34],
+    ].map(([x, z]) => new THREE.Vector3(x, -0.58, z));
+    const curve = new THREE.CatmullRomCurve3(pts);
+    seaCurves['saltmier>castel'] = curve;
+    seaCurves['castel>saltmier'] = new THREE.CatmullRomCurve3(pts.slice().reverse());
+    // 항로 부표 — 은은한 등 하나씩
+    const buoyMat = mat(0x6a5a44, { roughness: 1 });
+    for (let i = 1; i < 26; i++) {
+      const p = curve.getPointAt(i / 26);
+      const buoy = cyl(0.16, 0.22, 0.5, buoyMat, 7);
+      buoy.position.set(p.x, -0.32, p.z);
+      scene.add(buoy);
+      if (i % 3 === 0) {
+        const light = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), emis(0xffb066, 1.6));
+        light.position.set(p.x, 0.02, p.z);
+        scene.add(light);
+      }
+    }
   }
 
   // ── 석교 (강 위)
@@ -1189,6 +1233,63 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
     ships.push({ obj: ship, r: cfg.r, a: cfg.a0, sp: cfg.sp, phase: i * 2.1 });
   });
 
+  // ── 플레이어 범선 — 해상 항로를 고르면 마차 대신 이 배가 출항한다
+  const shipRig = makeShip({ hullColor: 0x3f2c1c, sailColor: 0xe9dcc0, flag: 0x8c2b22, len: 7.4 });
+  shipRig.scale.setScalar(1.12);
+  shipRig.visible = false;
+  {
+    // 선수 깃발과 선수등
+    const bowLight = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), emis(0xffc07a, 2.6));
+    bowLight.position.set(4.4, 1.5, 0);
+    shipRig.add(bowLight);
+    const bowLamp = new THREE.PointLight(0xffb271, 4.2, 12, 2);
+    bowLamp.position.set(4.4, 1.7, 0);
+    shipRig.add(bowLamp);
+  }
+  scene.add(shipRig);
+
+  // ── 야영 연출 — 모닥불 + 둘러앉은 호위/상단원 + 천막과 마차(턴을 넘길 때 한 번씩)
+  const CAMP_SCALE = 1.5;
+  let camp = null;
+  {
+    const g = new THREE.Group();
+    g.visible = false;
+    addCampfire(g, 0, 0, 1.8);
+    // 지면 화광 — 모닥불이 땅에 번지는 빛
+    const glowDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(2.4, 24),
+      new THREE.MeshBasicMaterial({ color: 0xff9a4a, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    glowDisc.rotation.x = -Math.PI / 2;
+    glowDisc.position.y = 0.04;
+    g.add(glowDisc);
+    const tent = makeTent(0x5c4a32);
+    tent.position.set(-2.1, 0, -1.6);
+    tent.scale.setScalar(1.25);
+    g.add(tent);
+    const wood = makeWoodpile(6);
+    wood.position.set(0.9, 0, 1.2);
+    g.add(wood);
+    const crate1 = makeCrate(0.5); crate1.position.set(1.5, 0, 0.35); g.add(crate1);
+    const crate2 = makeCrate(0.4); crate2.position.set(1.75, 0, 0.95); g.add(crate2);
+    // 둘러앉은 호위·상단원 4인 — 다리를 접고 불을 본다
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.55;
+      const man = makePerson(i % 2 ? 0x2e3830 : 0x3c4652, { hat: i === 1 ? 'brim' : 'hood', spear: i === 2 });
+      man.position.set(Math.cos(a) * 1.0, -0.12, Math.sin(a) * 1.0);
+      man.rotation.y = -a + Math.PI / 2;
+      man.scale.setScalar(1.02);
+      const parts = man.userData.parts;
+      parts.legL.rotation.x = -1.25;
+      parts.legR.rotation.x = -1.25;
+      parts.armL.rotation.x = 0.55;
+      parts.armR.rotation.x = 0.45;
+      g.add(man);
+    }
+    scene.add(g);
+    camp = { group: g, age: 0, ttl: 5.2, alive: false };
+  }
+
   // ── 반딧불
   const flyGeo = new THREE.BufferGeometry();
   const flyN = 140;
@@ -1224,28 +1325,44 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   let travelTarget = 0;
   let travelProgress = 0;
   let paused = false;
+  let vessel = 'wagon';
   const caravanPos = new THREE.Vector3();
 
   function setScene(next) {
-    const changed = next.mode !== mode.name || next.city !== mode.city || next.from !== mode.from || next.to !== mode.to;
+    const changed = next.mode !== mode.name || next.city !== mode.city || next.from !== mode.from || next.to !== mode.to || (next.route || null) !== (mode.route || null);
     mode.name = next.mode;
     mode.city = next.city;
     mode.from = next.from;
     mode.to = next.to;
+    mode.route = next.route;
     if (!changed) return;
     orbit.lastInput = performance.now();
     if (next.mode === 'travel' && next.from && next.to) {
+      vessel = next.route === 'sea' ? 'ship' : 'wagon';
       const key = next.from + '>' + next.to;
-      caravanCurve = routeCurves[key] || routeCurves[next.to + '>' + next.from];
-      caravanRig.group.visible = true;
+      const rev = next.to + '>' + next.from;
+      caravanCurve = vessel === 'ship'
+        ? (seaCurves[key] || seaCurves[rev] || null)
+        : (routeCurves[key] || routeCurves[rev] || null);
+      caravanRig.group.visible = vessel === 'wagon';
+      shipRig.visible = vessel === 'ship';
       travelProgress = typeof next.progress === 'number' ? next.progress : 0.05;
       travelTarget = travelProgress;
       const aspect = (canvas.clientWidth || 1) / (canvas.clientHeight || 1);
-      orbit.des.radius = aspect < 1.75 ? 36 : 27;
-      orbit.des.phi = 0.9;
+      orbit.des.radius = vessel === 'ship' ? (aspect < 1.75 ? 26 : 19) : (aspect < 1.75 ? 36 : 27);
+      orbit.des.phi = vessel === 'ship' ? 1.02 : 0.9;
+      // 범선은 옆에서 보여야 돚이 산다 — 진행 방향의 수직으로 카메라를 세운다.
+      if (vessel === 'ship' && caravanCurve) {
+        const t0 = clamp(travelProgress, 0, 1);
+        const a = caravanCurve.getPointAt(t0);
+        const b = caravanCurve.getPointAt(Math.min(1, t0 + 0.03));
+        const heading = Math.atan2(b.z - a.z, b.x - a.x);
+        orbit.des.theta = heading + Math.PI * 0.3;
+      }
       orbit.auto = false;
     } else if (next.city) {
       caravanRig.group.visible = false;
+      shipRig.visible = false;
       const p = CITY_POS[next.city];
       orbit.des.target.set(p.x, CITY_LEVEL[next.city] + 3.0, p.z);
       const aspect = (canvas.clientWidth || 1) / (canvas.clientHeight || 1);
@@ -1254,11 +1371,42 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
       orbit.auto = true;
     } else {
       caravanRig.group.visible = false;
+      shipRig.visible = false;
       orbit.des.target.set(0, 0.5, 1);
       orbit.des.radius = 145;
       orbit.des.phi = 0.7;
       orbit.auto = true;
     }
+  }
+
+  /** 야영 — 지도 위 상단 옆에서 모닥불이 피었다가 사라진다. */
+  function playCamp({ city, at } = {}) {
+    if (!camp) return false;
+    let pos;
+    if (at && at.x != null) pos = new THREE.Vector3(at.x, 0, at.z);
+    else if (mode.name === 'travel' && caravanRig.group.visible) pos = caravanRig.group.position.clone().add(new THREE.Vector3(-4.2, 0, 3.6));
+    else {
+      // 도시 씬 — 카메라 쪽으로 비껴 앉은 빈터. 어느 각도에서 보든 시야 안에 온다.
+      const p = CITY_POS[city] || CITY_POS.arden;
+      const th = orbit.theta + 0.55;
+      pos = new THREE.Vector3(p.x + Math.cos(th) * 9.0, 0, p.z + Math.sin(th) * 9.0);
+    }
+    pos.y = Math.max(heightAt(pos.x, pos.z), -0.4) + 0.04;
+    camp.group.position.copy(pos);
+    camp.group.rotation.y = -orbit.theta + Math.PI * 0.62;
+    camp.group.scale.setScalar(0.35 * CAMP_SCALE);
+    camp.group.visible = true;
+    camp.age = 0;
+    camp.alive = true;
+    // 잠시 카메라가 모닥불을 돌아본다(끝나면 원래 구도로).
+    if (camp.prev) { orbit.des.target.copy(camp.prev.target); orbit.des.radius = camp.prev.radius; orbit.des.phi = camp.prev.phi; orbit.auto = camp.prev.auto; }
+    camp.prev = { target: orbit.des.target.clone(), radius: orbit.des.radius, phi: orbit.des.phi, auto: orbit.auto, mode: mode.name };
+    const cityP = CITY_POS[city] || CITY_POS.arden;
+    orbit.des.target.set((pos.x * 0.62) + (cityP.x * 0.38), pos.y + 1.4, (pos.z * 0.62) + (cityP.z * 0.38));
+    orbit.des.radius = Math.min(orbit.des.radius, 15.5);
+    orbit.des.phi = 0.92;
+    orbit.auto = false;
+    return true;
   }
 
   function setTravelProgress(p, { pause } = {}) {
@@ -1342,21 +1490,55 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
     orbit.phi += (orbit.des.phi - orbit.phi) * Math.min(1, dt * 3);
     orbit.radius += (orbit.des.radius - orbit.radius) * Math.min(1, dt * 2.6);
 
-    // 여행: 마차 이동
+    // 여행: 마차 또는 범선 이동
     if (mode.name === 'travel' && caravanCurve) {
       travelProgress += (travelTarget - travelProgress) * Math.min(1, dt * 1.35);
       const p = clamp(travelProgress, 0, 1);
       const pt = caravanCurve.getPointAt(p);
-      caravanRig.group.position.lerp(pt, 0.5);
       const ahead = caravanCurve.getPointAt(Math.min(1, p + 0.01));
-      caravanRig.group.rotation.y = Math.atan2(-(ahead.z - pt.z), ahead.x - pt.x);
-      caravanRig.group.position.y = pt.y + Math.sin(t * 9) * 0.03;
-      caravanPos.copy(caravanRig.group.position);
-      orbit.des.target.set(pt.x, pt.y + (paused ? -2.4 : 0.8), pt.z);
-      wheelSpin += dt * 3.4;
-      caravanRig.wheels.forEach((w) => { w.rotation.z = wheelSpin; });
-      caravanRig.horses.forEach((h, hi) => { h.legs.forEach((leg, i) => { leg.rotation.z = Math.sin(t * 7 + hi * 0.9 + i * 1.2) * 0.5; }); });
-      if (caravanRig.driver) caravanRig.driver.userData.parts.legL.rotation.z = 0.1;
+      if (vessel === 'ship') {
+        // 범선 — 파도에 뜨고, 돛이 바람을 먹는다.
+        shipRig.position.set(pt.x, pt.y + Math.sin(t * 1.25) * 0.11, pt.z);
+        shipRig.rotation.y = Math.atan2(-(ahead.z - pt.z), ahead.x - pt.x);
+        shipRig.rotation.z = Math.sin(t * 1.05) * 0.055;
+        if (shipRig.userData.sail) shipRig.userData.sail.rotation.x = Math.sin(t * 1.1) * 0.06;
+        caravanPos.copy(shipRig.position);
+        orbit.des.target.set(pt.x, pt.y + (paused ? -1.6 : 2.0), pt.z);
+      } else {
+        caravanRig.group.position.lerp(pt, 0.5);
+        caravanRig.group.rotation.y = Math.atan2(-(ahead.z - pt.z), ahead.x - pt.x);
+        caravanRig.group.position.y = pt.y + Math.sin(t * 9) * 0.03;
+        caravanPos.copy(caravanRig.group.position);
+        orbit.des.target.set(pt.x, pt.y + (paused ? -2.4 : 0.8), pt.z);
+        wheelSpin += dt * 3.4;
+        caravanRig.wheels.forEach((w) => { w.rotation.z = wheelSpin; });
+        caravanRig.horses.forEach((h, hi) => { h.legs.forEach((leg, i) => { leg.rotation.z = Math.sin(t * 7 + hi * 0.9 + i * 1.2) * 0.5; }); });
+        if (caravanRig.driver) caravanRig.driver.userData.parts.legL.rotation.z = 0.1;
+      }
+    }
+
+    // 야영 — 피었다가 사그라지는 모닥불
+    if (camp && camp.alive) {
+      camp.age += dt;
+      const k = camp.age / camp.ttl;
+      const grow = Math.min(1, k / 0.18);
+      const fade = k > 0.78 ? Math.max(0, (1 - k) / 0.22) : 1;
+      camp.group.scale.setScalar(0.35 + 0.65 * grow * (0.55 + 0.45 * fade));
+      camp.group.scale.multiplyScalar(CAMP_SCALE);
+      camp.group.position.y += 0;
+      if (k >= 1) {
+        camp.alive = false;
+        camp.group.visible = false;
+        if (camp.prev) {
+          if (mode.name === camp.prev.mode) {
+            orbit.des.target.copy(camp.prev.target);
+            orbit.des.radius = camp.prev.radius;
+            orbit.des.phi = camp.prev.phi;
+            orbit.auto = camp.prev.auto;
+          }
+          camp.prev = null;
+        }
+      }
     }
 
     // 라이벌 상단 마차
@@ -1502,6 +1684,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
     setTravelProgress,
     setPanelOffset,
     setCaravanTier,
+    playCamp,
     focusCity(id) { setScene({ mode: 'city', city: id }); },
     stats() {
       return {
@@ -1512,10 +1695,22 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
         cities: Object.keys(cityGroups).length,
         shadows: renderer.shadowMap.enabled,
         pointLights: lamps.length,
+        seaRoutes: Object.keys(seaCurves).length,
+        seaBuoys: scene.children.filter((o) => o.geometry && o.geometry.type === 'CylinderGeometry').length,
+        campBuilt: !!camp,
       };
     },
     debug() {
-      return { mode: mode.name, radius: orbit.radius, desRadius: orbit.des.radius, target: orbit.target.toArray().map((v) => +v.toFixed(2)), caravan: caravanRig.group.position.toArray().map((v) => +v.toFixed(2)), visible: caravanRig.group.visible, progress: travelProgress, target2: travelTarget, tier: caravanRig.tier };
+      return {
+        mode: mode.name, route: mode.route || null, vessel,
+        radius: orbit.radius, desRadius: orbit.des.radius,
+        target: orbit.target.toArray().map((v) => +v.toFixed(2)),
+        caravan: caravanRig.group.position.toArray().map((v) => +v.toFixed(2)),
+        ship: shipRig.position.toArray().map((v) => +v.toFixed(2)),
+        visible: caravanRig.group.visible, shipVisible: shipRig.visible,
+        progress: travelProgress, target2: travelTarget, tier: caravanRig.tier,
+        camp: camp ? { alive: camp.alive, visible: camp.group.visible, at: camp.group.position.toArray().map((v) => +v.toFixed(2)) } : null,
+      };
     },
     resize,
     dispose() {

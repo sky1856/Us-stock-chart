@@ -105,12 +105,23 @@
       "name": "수로",
       "line": "통행세 5% · 폭풍 20% · 향신료·보석 무게 −30%",
       "note": "겨울이면 닫힌다. 대신 짐을 많이 싣는다."
+    },
+    "sea": {
+      "name": "해상 항로",
+      "line": "살트미어 ↔ 카스텔 로쉬 · 1턴 · 대량 수송 최대 +12%",
+      "note": "육로로는 해안 절벽을 돌아 두 계절이 걸린다. 돛을 펴면 한 계절이다. 대신 해적과 풍랑이 배를 노린다."
     }
   },
   "routeOrder": [
     "road",
     "short",
     "water"
+  ],
+  "seaPairs": [
+    [
+      "saltmier",
+      "castel"
+    ]
   ],
   "clients": [
     {
@@ -625,6 +636,123 @@
           }
         }
       ]
+    },
+    {
+      "id": "ev-ambush",
+      "kind": "ambush",
+      "route": [
+        "road",
+        "short"
+      ],
+      "title": "전술 습격",
+      "scene": "길이 꺾이는 곳에서 횃불이 셋 올라온다. 마차 앞을 가로막은 창끝이 젖은 길에 빛을 흘린다. 말이 먼저 멈추고, 그다음에 숨이 멈춘다.",
+      "choices": [
+        {
+          "id": "charge",
+          "label": "호위 돌격",
+          "sub": "위압 35 이상·기병 호위면 피해 없이 전리품",
+          "after": "약하면 화물 35%를 잃는다",
+          "effects": {
+            "tactic": "charge"
+          }
+        },
+        {
+          "id": "bait",
+          "label": "미끼 분산",
+          "sub": "화물 12%를 길에 던진다",
+          "after": "은화도 신뢰도 잃지 않는다",
+          "effects": {
+            "tactic": "bait"
+          }
+        },
+        {
+          "id": "toll",
+          "label": "은화 회유",
+          "sub": "은화 70",
+          "after": "장부에 한 줄, 명성은 그대로",
+          "effects": {
+            "tactic": "toll"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ev-pirates",
+      "kind": "sea",
+      "route": [
+        "sea"
+      ],
+      "title": "해적선",
+      "scene": "검은 돛이 바람을 반쯤 먹은 채 따라붙는다. 상대 갑판에서 사슬이 끌린다. 선원들이 노를 잡고, 선장이 이쪽을 본다.",
+      "choices": [
+        {
+          "id": "broadside",
+          "label": "맞서 싸운다",
+          "sub": "위압 35 이상·기병 호위면 전리품",
+          "after": "약하면 화물 35%를 잃는다",
+          "effects": {
+            "tactic": "charge"
+          }
+        },
+        {
+          "id": "jettison",
+          "label": "화물을 버린다",
+          "sub": "화물 12% 투하",
+          "after": "추격이 끊긴다",
+          "effects": {
+            "tactic": "bait"
+          }
+        },
+        {
+          "id": "ransom",
+          "label": "몸값을 낸다",
+          "sub": "은화 90",
+          "after": "사람도 배도 온전하다",
+          "effects": {
+            "tactic": "toll",
+            "tacticSilver": 90
+          }
+        }
+      ]
+    },
+    {
+      "id": "ev-squall",
+      "kind": "sea",
+      "route": [
+        "sea"
+      ],
+      "title": "풍랑",
+      "scene": "돛대가 두 번 울고, 배가 옆으로 눕는다. 하역꾼들이 밧줄을 잡고 바다를 본다. 저 아래에서 물이 배 위로 넘어온다.",
+      "choices": [
+        {
+          "id": "reef",
+          "label": "돛을 조인다",
+          "sub": "1턴 지연",
+          "after": "화물은 온전하다",
+          "effects": {
+            "delay": 1
+          }
+        },
+        {
+          "id": "run",
+          "label": "밀어붙인다",
+          "sub": "화물 18% 손실",
+          "after": "일정은 지킨다",
+          "effects": {
+            "cargoLoss": 0.18
+          }
+        },
+        {
+          "id": "harbor",
+          "label": "항구로 피신한다",
+          "sub": "은화 45 · 1턴 지연",
+          "after": "선체를 지킨다",
+          "effects": {
+            "silver": -45,
+            "delay": 1
+          }
+        }
+      ]
     }
   ],
   "upgrades": [
@@ -712,6 +840,38 @@
       "title": "첫 번째 장부가 닫힌다",
       "body": "빚은 숫자였고, 숫자는 남았다. 은빛 길드의 사절이 당신의 장부를 빌려 달라고 했다. 아버지의 이름이 그 안에 한 번 나오기 때문이다."
     }
+  },
+  "verdict": {
+    "kicker": "CHAPTER I · 판결",
+    "title": "상인의 장부 판결문",
+    "lede": "열다섯 번의 계절 동안 네가 내린 결정을 장부가 읽어 올린다. 한 줄씩, 시간 순서대로.",
+    "titles": [
+      {
+        "id": "clean",
+        "name": "깨끗한 길드장",
+        "line": "장부에 지운 줄이 없다. 값은 더뎠지만 이름은 남았다."
+      },
+      {
+        "id": "saltking",
+        "name": "피의 소금왕",
+        "line": "소금에 피가 섞였고, 그 소금이 값을 이겼다."
+      },
+      {
+        "id": "seafox",
+        "name": "바다의 여우",
+        "line": "육로가 막힌 곳에서 이 상단은 바다를 택했다."
+      },
+      {
+        "id": "debtor",
+        "name": "끝나지 않은 장부",
+        "line": "빚은 남았고, 장부는 압수되었다. 마지막 장은 여전히 찢겨 있다."
+      },
+      {
+        "id": "merchant",
+        "name": "소문의 상인",
+        "line": "값의 절반은 소문이었고, 나머지 절반은 걸음이었다."
+      }
+    ]
   },
   "tutorial": {
     "title": "한 턴에 고민 하나",

@@ -1,5 +1,5 @@
 group,key,value,type,note
-meta,rev,1,int,밸런스 개정 번호
+meta,rev,2,int,밸런스 개정 번호
 meta,project,SALT_WHISPER,string,프로젝트 코드
 start,silver,300,int,시작 자금(은화)
 start,debt,3000,int,챕터1 상환 대상(은화)
@@ -56,6 +56,12 @@ route,waterWeightCut,0.30,number,수로 향신료·보석 무게 감소
 route,turnsRoad,1,int,대로 이동 턴
 route,turnsShort,1,int,지름길 이동 턴
 route,turnsWater,1,int,수로 이동 턴
+route,turnsSea,1,int,해상 항로 이동 턴
+route,seaToll,0.02,number,해상 항로 항세(매출 대비)
+route,seaRisk,0.22,number,해상 항로 위험(해적·풍랑) 표기
+route,longHaulTurns,2,int,살트미어↔카스텔 로쉬 육로 턴(해안 절벽 우회)
+route,seaBulkPerUnit,0.006,number,해상 대량 수송 — 판매 1단위당 매출 보너스
+route,seaBulkMax,0.15,number,해상 대량 수송 보너스 상한(최대 +15%)
 escort,noneCost,0,int,호위 없음 유지비
 escort,noneLoss,1.00,number,호위 없음 손실 배율
 escort,mercCost,18,int,용병 3인 유지비
@@ -76,6 +82,19 @@ event,chanceWater,0.60,number,수로 이벤트 확률
 event,maxPerTrip,2,int,여정당 최대 이벤트
 event,lossMin,0.10,number,습격 최소 손실
 event,lossMax,0.40,number,습격 최대 손실
+event,chanceSea,0.65,number,해상 항로 이벤트 확률
+event,ambushChance,0.12,number,육로 이벤트가 전술 습격으로 굴러갈 확률
+tactic,chargeAwe,35,int,호위 돌격 성공 위압 기준
+tactic,chargeEscort,2,int,호위 돌격 성공 호위 등급(2 = 기병 포함)
+tactic,chargeLootMin,50,int,돌격 성공 전리품 최소 은화
+tactic,chargeLootMax,130,int,돌격 성공 전리품 최대 은화
+tactic,chargeFailLoss,0.22,number,돌격 실패 화물 손실 비율(호위 배율 적용)
+tactic,chargeTrustFail,-4,int,돌격 실패 신뢰
+tactic,chargeAweGain,3,int,돌격 성공 위압
+tactic,baitLoss,0.08,number,미끼 분산 화물 손실 비율
+tactic,baitAwe,2,int,미끼 분산 위압
+tactic,tollSilver,45,int,은화 회유 비용
+tactic,seaRansom,90,int,해적 몸값
 bankrupt,cash,0,int,파산 현금 기준
 bankrupt,turns,2,int,매입 불가 지속 턴
 good.salt,base,12,number,소금 기준가

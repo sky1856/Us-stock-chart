@@ -114,7 +114,7 @@ export function playTurn(state, ctx) {
   if (!r1.ok) return st;
   st = r1.state;
   const water = Econ.seasonKey(st.turn, ctx.B) !== 'winter' && st.cargo.spice + st.cargo.jewel > 14;
-  const route = water ? 'water' : 'road';
+  const route = Econ.isSeaPair(st.city, dest) ? 'sea' : (water ? 'water' : 'road');
   const escort = st.silver > 350 ? 1 : 0;
   const r2 = act(st, { type: 'PICK_ROUTE', route, escort }, ctx);
   if (!r2.ok) return st;
@@ -124,12 +124,7 @@ export function playTurn(state, ctx) {
   let guard = 0;
   while (st.phase === 'TRANSIT' && guard++ < 8) {
     if (st.event) {
-      const choices = st.event.choices;
-      let picked = choices[0];
-      for (const c of choices) {
-        const need = c.effects && c.effects.goods && c.effects.goods.grain;
-        if (!need || (st.cargo.grain || 0) >= -need) { picked = c; break; }
-      }
+      const picked = pickChoice(st, ctx);
       const r = act(st, { type: 'RESOLVE_EVENT', choiceId: picked.id }, ctx);
       if (!r.ok) return st;
       st = r.state;
@@ -165,6 +160,28 @@ export function playTurn(state, ctx) {
 }
 
 function Max(a, b) { return a > b ? a : b; }
+
+/** 이벤트 선택 — 전술이 있으면 호위·위압·은화를 보고 고르고, 아니면 첫 선택지(곡물 요구는 피한다). */
+function pickChoice(st, ctx) {
+  const choices = st.event.choices;
+  const tactics = choices.filter((c) => c.effects && c.effects.tactic);
+  if (tactics.length) {
+    const B = ctx.B;
+    const strong = st.awe >= B.tactic.chargeAwe || st.escort >= B.tactic.chargeEscort;
+    const charge = tactics.find((c) => c.effects.tactic === 'charge');
+    const bait = tactics.find((c) => c.effects.tactic === 'bait');
+    const toll = tactics.find((c) => c.effects.tactic === 'toll');
+    const tollCost = toll ? (toll.effects.tacticSilver != null ? toll.effects.tacticSilver : B.tactic.tollSilver) : Infinity;
+    if (strong && charge) return charge;
+    if (toll && st.silver >= tollCost) return toll;
+    if (bait) return bait;
+  }
+  for (const c of choices) {
+    const need = c.effects && c.effects.goods && c.effects.goods.grain;
+    if (!need || (st.cargo.grain || 0) >= -need) return c;
+  }
+  return choices[0];
+}
 
 /** 챕터를 끝까지(최대 maxTurns) 진행한다. */
 export function playChapter(seedState, ctx, maxTurns = 16) {

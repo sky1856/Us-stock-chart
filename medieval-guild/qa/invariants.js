@@ -3,8 +3,10 @@ import { createInitialState, clone } from '../src/state.js';
 import { reduce, TRANSITIONS } from '../src/fsm.js';
 import * as Econ from '../src/economy.js';
 import * as Rumors from '../src/rumors.js';
+import * as Events from '../src/events.js';
 import { createRng } from '../src/rng.js';
 import { playTurn, playChapter } from './policy.js';
+import { buildVerdict, verdictStats } from '../src/verdict.js';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -328,6 +330,143 @@ test('29 마차 진화 — 새 칸수에도 적재 초과 가드가 산다', (ct
   ok(okQty.ok, '36칸 이하 36칸(무게 36) 매입 거부됨: ' + okQty.reason);
 });
 
+test('30 해상 항로 — 살트미어↔카스텔 로쉬 전용, 육로 2턴·해상 1턴', (ctx) => {
+  ok(Econ.isSeaPair('saltmier', 'castel') && Econ.isSeaPair('castel', 'saltmier'), '해상 쌍 미연결');
+  ok(!Econ.isSeaPair('arden', 'velkar'), '없는 쌍이 연결됨');
+  ok(Econ.routeTurnsFor('sea', 'saltmier', 'castel', ctx.B) === 1, '해상 1턴 아님');
+  ok(Econ.routeTurnsFor('road', 'saltmier', 'castel', ctx.B) === 2, '육로 장구간 2턴 아님');
+  ok(Econ.routeTurnsFor('water', 'castel', 'saltmier', ctx.B) === 2, '수로도 장구간 적용 안 됨');
+  ok(Econ.routeTurnsFor('road', 'arden', 'velkar', ctx.B) === 1, '다른 구간이 늘어남');
+  ok(Econ.routeTurnsFor('sea', 'saltmier', 'castel', ctx.B) < Econ.routeTurnsFor('road', 'saltmier', 'castel', ctx.B), '단축 없음');
+});
+
+test('31 해상 항로 — 출항·트립 생성, 없는 구간 거부', (ctx) => {
+  let s = started(ctx, 8080);
+  s.city = 'saltmier';
+  s = must(s, { type: 'PLAN_ROUTE', to: 'castel' }, ctx);
+  s = must(s, { type: 'PICK_ROUTE', route: 'sea', escort: 1 }, ctx);
+  ok(s.phase === 'TRANSIT' && s.trip.route === 'sea', '해상 여정 없음');
+  ok(s.trip.vessel === 'ship', '범선 아님');
+  ok(s.trip.turnsLeft === 1, '해상 턴수');
+  // 없는 구간
+  let s2 = started(ctx, 8081);
+  s2 = must(s2, { type: 'PLAN_ROUTE', to: 'velkar' }, ctx);
+  const bad = reduce(s2, { type: 'PICK_ROUTE', route: 'sea', escort: 0 }, ctx);
+  ok(!bad.ok && /해상 항로/.test(bad.reason), '없는 해상 항로가 열림');
+});
+
+test('32 해상 사건 — 해상 항로에는 해적·풍랑만 온다', (ctx) => {
+  const ids = new Set();
+  for (let i = 0; i < 40; i++) {
+    let s = started(ctx, 5000 + i);
+    s.city = 'saltmier';
+    s.dest = 'castel';
+    const rng = createRng(s.rngState + i);
+    const ev = Events.rollEvent({ ...s, eventsThisTrip: 0, lastEventId: null }, ctx, rng, 'sea');
+    if (ev) ids.add(ev.id);
+  }
+  ok(ids.has('ev-pirates') && ids.has('ev-squall'), '해상 이벤트 누락 ' + [...ids].join(','));
+  for (const id of ids) ok(['ev-pirates', 'ev-squall'].includes(id), '육로 사건이 바다에 나옴: ' + id);
+  // 육로에는 전술 습격이 나온다
+  let ambushSeen = false;
+  for (let i = 0; i < 80; i++) {
+    const s = started(ctx, 6000 + i);
+    const rng = createRng(s.rngState + i * 17);
+    const ev = Events.rollEvent({ ...s, eventsThisTrip: 0, lastEventId: null }, ctx, rng, 'road');
+    if (ev && ev.kind === 'ambush') { ambushSeen = true; break; }
+  }
+  ok(ambushSeen, '전술 습격이 육로에 나오지 않음');
+});
+
+const AMBUSH = (ctx) => ctx.C.events.find((e) => e.kind === 'ambush');
+function ambushState(ctx, { awe = 0, escort = 0, silver = 300, salt = 10, seed = 777 } = {}) {
+  let s = started(ctx, seed);
+  s.city = 'arden';
+  s.awe = awe;
+  s.silver = silver;
+  s.cargo = { ...s.cargo, salt };
+  s = must(s, { type: 'PLAN_ROUTE', to: 'velkar' }, ctx);
+  s = must(s, { type: 'PICK_ROUTE', route: 'road', escort }, ctx);
+  const amb = AMBUSH(ctx);
+  s.event = { id: amb.id, kind: amb.kind, title: amb.title, scene: amb.scene, choices: amb.choices };
+  return s;
+}
+
+test('33 전술 습격 — 돌격(위압 높음)은 전리품, 낮으면 화물 손실', (ctx) => {
+  const B = ctx.B;
+  const strong = must(ambushState(ctx, { awe: 40, salt: 10 }), { type: 'RESOLVE_EVENT', choiceId: 'charge' }, ctx);
+  ok(strong.silver > 300, '전리품 없음');
+  ok(strong.cargo.salt === 10, '강한 돌격에 화물 손실');
+  const weak = must(ambushState(ctx, { awe: 0, salt: 10 }), { type: 'RESOLVE_EVENT', choiceId: 'charge' }, ctx);
+  const lost = Math.min(10, Math.max(1, Math.round(10 * B.tactic.chargeFailLoss)));
+  ok(weak.cargo.salt === 10 - lost, '약한 돌격 손실 ' + lost + ' 아님: ' + weak.cargo.salt);
+  ok(weak.silver === 300, '약한 돌격은 은화를 잃지 않는다');
+});
+
+test('34 전술 습격 — 미끼(화물만) · 회유(은화만, 신뢰 불변)', (ctx) => {
+  const B = ctx.B;
+  const bait = must(ambushState(ctx, { salt: 10 }), { type: 'RESOLVE_EVENT', choiceId: 'bait' }, ctx);
+  const baitLost = Math.min(10, Math.max(1, Math.round(10 * B.tactic.baitLoss)));
+  ok(bait.cargo.salt === 10 - baitLost, '미끼 손실 ' + baitLost + ' 아님: ' + bait.cargo.salt);
+  ok(bait.silver === 300, '미끼가 은화를 쓸었다');
+  ok(bait.trust === 30, '미끼로 신뢰 하락');
+  const toll = must(ambushState(ctx, { salt: 10, silver: 300 }), { type: 'RESOLVE_EVENT', choiceId: 'toll' }, ctx);
+  ok(toll.silver === 300 - B.tactic.tollSilver, '회유 금액 ' + B.tactic.tollSilver + ' 아님: ' + toll.silver);
+  ok(toll.cargo.salt === 10, '회유에 화물 손실');
+  ok(toll.trust === 30, '회유로 신뢰 하락');
+  const poor = reduce(ambushState(ctx, { silver: 10 }), { type: 'RESOLVE_EVENT', choiceId: 'toll' }, ctx);
+  ok(!poor.ok && /은화/.test(poor.reason), '은화 없는 회유가 통과됨');
+});
+
+test('35 해상 정산 — 대량 수송 보너스로 육로보다 순이익이 크다', (ctx) => {
+  let s = started(ctx, 2468);
+  s.city = 'saltmier';
+  s.cargo = { ...s.cargo, salt: 10 };
+  s = must(s, { type: 'PLAN_ROUTE', to: 'castel' }, ctx);
+  s = must(s, { type: 'PICK_ROUTE', route: 'sea', escort: 0 }, ctx);
+  let guard = 0;
+  while (s.phase === 'TRANSIT' && guard++ < 6) {
+    if (s.event) s = must(s, { type: 'RESOLVE_EVENT', choiceId: s.event.choices[0].id }, ctx);
+    else s = must(s, { type: 'ADVANCE' }, ctx);
+  }
+  ok(s.phase === 'SETTLE' && s.city === 'castel', '해상 도착 실패');
+  const sea = Econ.quoteSettlement(s, ctx, 'spot');
+  ok(sea.ok && sea.bulkBonus > 0, '대량 수송 보너스 없음');
+  ok(Math.abs(sea.bulkBonus - Math.min(ctx.B.route.seaBulkMax, ctx.B.route.seaBulkPerUnit * sea.unitsSold)) < 1e-9, '보너스 공식 불일치');
+  const roadState = clone(s);
+  roadState.trip.route = 'road';
+  const road = Econ.quoteSettlement(roadState, ctx, 'spot');
+  ok(sea.net > road.net, '해상 순이익이 육로 이하: ' + sea.net + ' vs ' + road.net);
+});
+
+test('36 판결문 — 칭호 규칙(파산·바다·소금왕·깨끗한 길드장)', (ctx) => {
+  const base = started(ctx, 1357);
+  const mk = (patch) => Object.assign(clone(base), patch);
+  const bank = mk({ debt: 900, turn: 15, ending: { id: 'bankrupt' }, verdictLog: [] });
+  ok(buildVerdict(bank, ctx).titleId === 'debtor', '파산 칭호');
+  const sea = mk({ debt: 0, turn: 15, trust: 50, awe: 10, ending: { id: 'cleared' }, verdictLog: [{ turn: 1, kind: 'sea', text: 'a' }, { turn: 3, kind: 'sea', text: 'b' }, { turn: 5, kind: 'sea', text: 'c' }] });
+  ok(buildVerdict(sea, ctx).titleId === 'seafox', '바다의 여우');
+  const king = mk({ debt: 0, turn: 15, trust: 40, awe: 60, ending: { id: 'cleared' }, verdictLog: [{ turn: 1, kind: 'greed', text: 'a' }] });
+  ok(buildVerdict(king, ctx).titleId === 'saltking', '피의 소금왕');
+  const clean = mk({ debt: 0, turn: 15, trust: 72, awe: 20, ending: { id: 'cleared' }, verdictLog: [{ turn: 1, kind: 'contract', text: 'a' }] });
+  ok(buildVerdict(clean, ctx).titleId === 'clean', '깨끗한 길드장');
+});
+
+test('37 판결문 — 15턴 엔딩에 결정 로그가 시간순으로 실린다', (ctx) => {
+  const run = playChapter(started(ctx, 20261219), ctx, 16);
+  const st = run.state;
+  ok(st.phase === 'ENDING', '엔딩 미도달');
+  ok(st.ending && st.ending.verdict, '판결문 없음');
+  const lines = st.ending.verdict.lines;
+  ok(lines.length > 0, '낭독 줄 없음');
+  const turns = lines.filter((l) => l.turn != null).map((l) => l.turn);
+  for (let i = 1; i < turns.length; i++) ok(turns[i] >= turns[i - 1], '턴 역순: ' + turns.join(','));
+  ok(!!st.ending.verdict.titleName, '칭호 없음');
+  const logs = st.verdictLog || [];
+  for (let i = 1; i < logs.length; i++) ok(logs[i].turn >= logs[i - 1].turn, '로그 턴 역순');
+  ok(verdictStats(st).sea >= 0, '통계 없음');
+});
+
 export function runAll(ctx) {
   const results = [];
   for (const t of tests) {
@@ -341,15 +480,18 @@ export function runAll(ctx) {
   return results;
 }
 
-export function sim(ctx, runs = 100) {
+export function sim(ctx, runs = 100, seedBase = 0) {
   const rows = [];
   for (let i = 0; i < runs; i++) {
-    const seed = 90000 + i * 137;
+    const seed = 90000 + seedBase + i * 137;
     const st = started(ctx, seed);
     const r = playChapter(st, ctx, 16);
     rows.push({
       seed,
       ending: r.state.ending ? r.state.ending.id : r.state.phase,
+      title: r.state.ending && r.state.ending.verdict ? r.state.ending.verdict.titleId : null,
+      sea: (r.state.verdictLog || []).filter((l) => l.kind === 'sea').length,
+      tactics: (r.state.verdictLog || []).filter((l) => ['slay', 'slay-fail', 'bait', 'toll'].includes(l.kind)).length,
       turns: r.turns,
       turn: r.state.turn,
       silver: Math.round(r.state.silver),
