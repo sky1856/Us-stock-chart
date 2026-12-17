@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#14100C">
+<meta name="color-scheme" content="dark">
+<title>소금과 소문 — SALT &amp; WHISPER</title>
+<meta name="description" content="소문을 사서 길을 정하고, 도착한 시장에서 사람이 될지 상인이 될지 고르는 중세 상인 길드 턴제 무역 시뮬레이션 — 풀 3D 대륙.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./styles/tokens.css">
+<link rel="stylesheet" href="./styles/layout.css">
+<link rel="stylesheet" href="./styles/components.css">
+<link rel="stylesheet" href="./styles/motion.css">
+</head>
+<body>
+<div id="boot" class="sw-boot">
+  <div class="sw-boot-card"><b>대륙을 펼치는 중</b><span>SALT &amp; WHISPER</span><em>Three.js · WebGL</em></div>
+</div>
+
+<div class="sw-app" id="app">
+  <canvas id="world" aria-label="대륙 무역 3D 디오라마"></canvas>
+  <div class="sw-grain" aria-hidden="true"></div>
+
+  <header id="hudTop" class="sw-hudtop" hidden></header>
+  <div id="stage" class="sw-stage"></div>
+  <nav id="dock" class="sw-dock" hidden></nav>
+  <aside id="drawer" class="sw-drawer" hidden></aside>
+  <div id="sheet" class="sw-sheet" hidden></div>
+  <div id="toast" class="sw-toast" role="status" aria-live="polite"></div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
