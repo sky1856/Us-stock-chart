@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>초코 길드 — 중세 상인 길드</title>
+<style>
+:root{--bg:#171008;--panel:#241708;--panel2:#2e1d0b;--gold:#d4a94e;--gold2:#f0d08a;--parch:#e8d5a8;--mut:#b39b6b;--red:#c96a5a;--grn:#8fbf6f;--line:#4a3418}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:radial-gradient(120% 90% at 50% 0,#2b1c0a,var(--bg));color:var(--parch);font-family:Georgia,'Noto Serif KR',serif;min-height:100dvh}
+.wrap{max-width:980px;margin:0 auto;padding:10px 12px 96px}
+h1{font-size:19px;margin:4px 0 2px;color:var(--gold2);letter-spacing:.04em}
+.sub{font-size:12px;color:var(--mut);margin-bottom:10px}
+.hud{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;position:sticky;top:0;z-index:5;background:rgba(23,16,8,.94);padding:8px 0}
+.hud div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:7px 4px;text-align:center}
+.hud b{display:block;font-size:16px;color:var(--gold2)} .hud span{font-size:10px;color:var(--mut)}
+.grid{display:grid;gap:12px} @media(min-width:760px){.grid{grid-template-columns:1.05fr .95fr}}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:14px;padding:12px}
+.card h2{font-size:14px;margin:0 0 10px;color:var(--gold)}
+svg{width:100%;height:auto;display:block}
+.node{cursor:pointer} .node circle{fill:#3a270f;stroke:var(--gold);stroke-width:1.6}
+.node.cur circle{fill:var(--gold)} .node.sel circle{stroke:#fff;stroke-width:2.6}
+.node text{fill:var(--parch);font-size:12px;text-anchor:middle;font-family:inherit}
+.route{stroke:#6b4d20;stroke-width:1.6;stroke-dasharray:4 4}
+.row{display:flex;align-items:center;gap:8px;padding:9px 2px;border-bottom:1px solid #3a2a12}
+.row:last-child{border:0}.grow{flex:1}.name{font-size:15px}.meta{font-size:11px;color:var(--mut)}
+.price{font-size:15px;color:var(--gold2);min-width:64px;text-align:right}
+button{font:inherit;border:1px solid var(--gold);background:#3a270f;color:var(--gold2);border-radius:9px;padding:8px 11px;cursor:pointer}
+button:disabled{opacity:.35} button:active{transform:scale(.97)}
+.buy{background:var(--gold);color:#241708;font-weight:700}
+.tabs{display:flex;gap:6px;margin-bottom:6px}.tabs button{flex:1}.tabs .on{background:var(--gold);color:#241708;font-weight:700}
+.sealed{border:1px dashed var(--gold);border-radius:12px;padding:14px;text-align:center;background:#1d1206}
+.blur{filter:blur(5px);user-select:none}
+.bar{position:fixed;left:0;right:0;bottom:0;background:rgba(23,16,8,.96);border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+.bar .in{max-width:980px;margin:auto;display:flex;gap:8px;align-items:center}
+.bar .info{flex:1;font-size:13px}.bar .go{flex:1.2;padding:13px;font-size:16px}
+.sheet{position:fixed;inset:auto 0 0 0;z-index:20;background:#201305;border-top:2px solid var(--gold);border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:62dvh;overflow:auto}
+.sheet h2{color:var(--gold2);margin:0 0 8px}.choice{display:block;width:100%;text-align:left;margin:8px 0;padding:14px;font-size:15px}
+.choice small{display:block;color:var(--mut);margin-top:4px}
+.toast{position:fixed;top:64px;left:50%;transform:translateX(-50%);background:#000c;border:1px solid var(--gold);color:var(--gold2);padding:9px 14px;border-radius:99px;font-size:13px;z-index:30;max-width:92vw;text-align:center}
+.up{color:var(--grn)}.dn{color:var(--red)}
+</style></head><body>
+<div class="wrap">
+<h1>⚜ 초코 길드</h1><div class="sub">소문을 먼저 얻고, 이익과 신뢰 사이에서 고르세요.</div>
+<div class="hud" id="hud"></div>
+<div class="grid">
+<section class="card"><h2>대륙 무역 지도</h2><div id="map"></div><div class="meta" id="routeInfo"></div></section>
+<section class="card">
+<div class="tabs"><button id="tabM" class="on">시장</button><button id="tabR">소문</button></div>
+<div id="market"></div><div id="rumor" hidden></div>
+</section></div>
+<div style="text-align:center;margin-top:14px"><button id="reset">새 게임</button></div>
+</div>
+<div class="bar"><div class="in"><div class="info" id="barInfo"></div><button class="go buy" id="go">출발</button></div></div>
+<div id="sheet"></div><div id="toast"></div>
+<script>
+'use strict';
+const CITIES=[{id:'A',name:'밀밭촌',x:70,y:150},{id:'B',name:'소금항',x:150,y:250},{id:'C',name:'양모장',x:210,y:120},{id:'D',name:'철산성',x:320,y:70},{id:'E',name:'포도령',x:330,y:220}];
+const GOODS=[{id:'grain',name:'곡물',icon:'🌾',size:1},{id:'salt',name:'소금',icon:'🧂',size:1},{id:'wool',name:'양모',icon:'🐑',size:1},{id:'iron',name:'철',icon:'⚒️',size:2},{id:'wine',name:'포도주',icon:'🍷',size:2},{id:'spice',name:'향신료',icon:'✨',size:1}];
+const BASE={A:[9,15,14,25,26,38],B:[12,10,15,24,24,31],C:[14,15,10,20,25,38],D:[13,18,16,15,27,42],E:[12,14,15,24,19,35]};
+const ROUTES={'A-B':[1,2],'A-C':[1,3],'B-C':[2,4],'B-E':[2,5],'C-D':[1,4],'C-E':[2,5],'D-E':[3,9]};
+const route=(a,b)=>ROUTES[a+'-'+b]||ROUTES[b+'-'+a]||null;
+const city=id=>CITIES.find(c=>c.id===id);
+function rng(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
+let S;
+function newGame(){
+ const r=rng(Date.now()%2147483647);
+ const evCity=CITIES[1+Math.floor(r()*4)].id, evGood=Math.floor(r()*6);
+ S={day:1,gold:140,rep:50,city:'A',sel:'C',cargo:{},cost:{},limits:{},rumorBought:false,dilemmaDone:false,seed:Math.floor(r()*1e9),
+    event:{city:evCity,good:evGood,day:3,up:r()<.75,amount:.20}};
+ save();
+}
+function save(){try{localStorage.setItem('medieval-guild-v1',JSON.stringify(S))}catch(e){}}
+function load(){try{const s=localStorage.getItem('medieval-guild-v1');if(s){S=JSON.parse(s);return}}catch(e){}newGame()}
+function cargoUsed(){return GOODS.reduce((a,g)=>a+(S.cargo[g.id]||0)*g.size,0)}
+function marketPrice(cityId,gi){
+ const r=rng(S.seed+S.day*7919+cityId.charCodeAt(0)*131+gi*17);
+ let v=(r()*2-1)*.08;
+ if(S.event&&S.day>=S.event.day&&S.day<S.event.day+3&&cityId===S.event.city&&gi===S.event.good)v+=S.event.up?S.event.amount:-S.event.amount;
+ v=Math.max(-.25,Math.min(.25,v));
+ return Math.max(1,Math.round(BASE[cityId][gi]*(1+v)));
+}
+const buyP=(c,g)=>Math.ceil(marketPrice(c,g)*1.04), sellP=(c,g)=>Math.floor(marketPrice(c,g)*.96);
+function limitKey(type,gi){return S.day+'|'+S.city+'|'+type+'|'+gi}
+function toast(msg){const t=document.getElementById('toast');t.innerHTML='<div class="toast">'+msg+'</div>';setTimeout(()=>t.innerHTML='',2600)}
+function trade(gi,type){
+ const g=GOODS[gi],k=limitKey(type,gi),used=S.limits[k]||0;
+ if(used>=4)return toast('오늘 이 품목 거래 한도(4개)에 닿았어요');
+ if(type==='buy'){
+   const p=buyP(S.city,gi);
+   if(S.gold<p)return toast('골드가 부족해요');
+   if(cargoUsed()+g.size>12)return toast('짐칸이 부족해요 (12칸)');
+   S.gold-=p;S.cargo[g.id]=(S.cargo[g.id]||0)+1;S.cost[g.id]=(S.cost[g.id]||0)+p;
+ }else{
+   if(!(S.cargo[g.id]>0))return;
+   const p=sellP(S.city,gi),avg=S.cost[g.id]/S.cargo[g.id];
+   S.gold+=p;S.cargo[g.id]--;S.cost[g.id]-=avg;if(!S.cargo[g.id])S.cost[g.id]=0;
+ }
+ S.limits[k]=used+1;save();render();
+}
+function travel(){
+ const rt=route(S.city,S.sel);if(!rt)return;
+ const cost=rt[0]*5;
+ if(S.gold<cost)return toast('이동비 '+cost+'골드가 부족해요');
+ S.gold-=cost;const from=S.city;S.city=S.sel;S.day+=rt[0];
+ let msg=city(from).name+' → '+city(S.city).name+' 도착 · '+rt[0]+'일';
+ const cargoCost=Object.values(S.cost).reduce((a,b)=>a+b,0);
+ if(Math.random()*100<rt[1]&&cargoCost>0){
+   const loss=Math.min(S.gold,Math.round(cargoCost*.25));
+   S.gold-=loss;msg+=' · 습격! '+loss+'골드 손실';
+ }
+ save();render();toast(msg);
+ if(!S.dilemmaDone&&(S.cargo.grain||0)>=4)setTimeout(dilemma,700);
+}
+function dilemma(){
+ const el=document.getElementById('sheet');
+ el.innerHTML=`<div class="sheet"><h2>끊어진 다리</h2>
+ <p>곡물 납품 계약을 맺은 마을의 다리가 끊겨 곡물값이 뛰었습니다. 짐에 곡물 4포대가 있어요.</p>
+ <button class="choice" id="c1">약속대로 납품<small>수입 48골드 · 신뢰도 +6 · 우량 계약 접근</small></button>
+ <button class="choice" id="c2">부족을 이용해 현물 판매<small>수입 66골드 · 신뢰도 −10 · 계약 실패</small></button></div>`;
+ const done=(gold,rep,msg)=>{S.cargo.grain-=4;S.cost.grain=Math.max(0,(S.cost.grain||0)*((S.cargo.grain)/((S.cargo.grain)+4)||0));S.gold+=gold;S.rep=Math.max(0,Math.min(100,S.rep+rep));S.dilemmaDone=true;el.innerHTML='';save();render();toast(msg)};
+ document.getElementById('c1').onclick=()=>done(48,6,'납품 완료 · 신뢰가 쌓였어요');
+ document.getElementById('c2').onclick=()=>done(66,-10,'현물 판매 · 돈은 벌었지만 소문이 돌 거예요');
+}
+function render(){
+ document.getElementById('hud').innerHTML=
+  [['날짜',S.day+'일'],['자금',S.gold+'G'],['신뢰도',S.rep],['짐',cargoUsed()+'/12'],['위치',city(S.city).name]]
+  .map(x=>`<div><b>${x[1]}</b><span>${x[0]}</span></div>`).join('');
+ let lines='',nodes='';
+ for(const k in ROUTES){const[a,b]=k.split('-');lines+=`<line class="route" x1="${city(a).x}" y1="${city(a).y}" x2="${city(b).x}" y2="${city(b).y}"/>`}
+ for(const c of CITIES)nodes+=`<g class="node ${c.id===S.city?'cur':''} ${c.id===S.sel?'sel':''}" data-city="${c.id}"><circle cx="${c.x}" cy="${c.y}" r="17"/><text x="${c.x}" y="${c.y+32}">${c.name}</text></g>`;
+ document.getElementById('map').innerHTML=`<svg viewBox="0 0 400 300">${lines}${nodes}</svg>`;
+ document.querySelectorAll('.node').forEach(n=>n.onclick=()=>{if(n.dataset.city!==S.city){S.sel=n.dataset.city;save();render()}});
+ const rt=route(S.city,S.sel);
+ document.getElementById('routeInfo').textContent=rt?`${city(S.city).name} → ${city(S.sel).name} · ${rt[0]}일 · 이동비 ${rt[0]*5}G · 습격 ${rt[1]}%`:'직접 가는 길이 없어요. 다른 도시를 골라주세요.';
+ document.getElementById('barInfo').textContent=rt?`${city(S.sel).name}까지 ${rt[0]}일`:'목적지 선택';
+ const go=document.getElementById('go');go.disabled=!rt;go.textContent=rt?city(S.sel).name+' 출발':'출발 불가';
+ document.getElementById('market').innerHTML=GOODS.map((g,i)=>{
+   const have=S.cargo[g.id]||0,b=buyP(S.city,i),s=sellP(S.city,i);
+   return `<div class="row"><div style="font-size:20px">${g.icon}</div><div class="grow"><div class="name">${g.name}</div><div class="meta">보유 ${have} · ${g.size}칸</div></div>
+   <div class="price">살 ${b}G<br><span class="meta">팔 ${s}G</span></div>
+   <button data-t="sell" data-g="${i}" ${have?'':'disabled'}>팔기</button><button class="buy" data-t="buy" data-g="${i}">사기</button></div>`}).join('');
+ document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>trade(+b.dataset.g,b.dataset.t));
+ const ev=S.event,expired=S.day>=ev.day+3;
+ document.getElementById('rumor').innerHTML=`<div class="sealed"><div style="font-size:28px">🔏</div>
+  <p>${city(ev.city).name} · ${GOODS[ev.good].name} · 정확도 75% · ${ev.day}일 발효</p>
+  ${S.rumorBought?`<p style="font-size:17px;color:var(--gold2)">${city(ev.city).name} ${GOODS[ev.good].name}값이 ${ev.up?'오를':'내릴'} 거라는 소문이에요.</p>`
+   :`<p class="blur">밀봉된 소문의 내용입니다</p><button class="buy" id="buyRumor" ${expired?'disabled':''}>${expired?'만료됨':'4골드에 열기'}</button>`}
+  <div class="meta">소문은 틀릴 수도 있어요. 도착 전에 만료되면 이득이 아닐 수 있습니다.</div></div>`;
+ const br=document.getElementById('buyRumor');
+ if(br)br.onclick=()=>{if(S.gold<4)return toast('골드가 부족해요');S.gold-=4;S.rumorBought=true;save();render()};
+}
+document.getElementById('go').onclick=travel;
+document.getElementById('reset').onclick=()=>{newGame();render();toast('새 게임 시작 · 140골드')};
+const tabM=document.getElementById('tabM'),tabR=document.getElementById('tabR');
+tabM.onclick=()=>{tabM.classList.add('on');tabR.classList.remove('on');document.getElementById('market').hidden=false;document.getElementById('rumor').hidden=true};
+tabR.onclick=()=>{tabR.classList.add('on');tabM.classList.remove('on');document.getElementById('market').hidden=true;document.getElementById('rumor').hidden=false};
+load();render();
+</script></body></html>
