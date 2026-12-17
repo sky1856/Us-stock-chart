@@ -308,6 +308,26 @@ test('27 시드 난수 — rng 상태가 저장·복원된다', () => {
   ok(a === b, '복원 불일치');
 });
 
+test('28 마차 진화 — 적재 20 → 28 → 36칸 (3D 마차 등급과 동기화)', (ctx) => {
+  const s = fresh(ctx);
+  ok(Econ.capacity(s, ctx.B) === 20, '기본 칸수');
+  s.upgrades.push('wagon1');
+  ok(Econ.capacity(s, ctx.B) === 28, '1단계 칸수');
+  s.upgrades.push('wagon2');
+  ok(Econ.capacity(s, ctx.B) === 36, '2단계 칸수');
+});
+
+test('29 마차 진화 — 새 칸수에도 적재 초과 가드가 산다', (ctx) => {
+  let s = started(ctx);
+  s.upgrades.push('wagon1', 'wagon2');
+  s.silver = 99999;
+  s = must(s, { type: 'OPEN_MARKET' }, ctx);
+  const r = reduce(s, { type: 'BUY', good: 'iron', qty: 30 }, ctx);
+  ok(!r.ok && /적재/.test(r.reason), '36칸 초과 매입이 통과됨');
+  const okQty = reduce(s, { type: 'BUY', good: 'iron', qty: 24 }, ctx);
+  ok(okQty.ok, '36칸 이하 36칸(무게 36) 매입 거부됨: ' + okQty.reason);
+});
+
 export function runAll(ctx) {
   const results = [];
   for (const t of tests) {
