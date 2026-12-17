@@ -1,0 +1,31 @@
+/* motion.css — 턴 연출의 리듬. 과하지 않게, 60ms 안에 반응. */
+@keyframes sw-ripple{
+  0%{opacity:.85;transform:scale(.6)}
+  70%{opacity:.25}
+  100%{opacity:0;transform:scale(9)}
+}
+@keyframes sw-rise{
+  from{opacity:0;transform:translateY(6px)}
+  to{opacity:1;transform:none}
+}
+@keyframes sw-count{
+  0%{color:#3A2A16;transform:translateY(0)}
+  40%{color:#8B6137;transform:translateY(-2px)}
+  100%{color:#3A2A16;transform:none}
+}
+@keyframes sw-pulse{
+  0%,100%{opacity:.55}
+  50%{opacity:1}
+}
+.sw-screen > *{animation:sw-rise .26s cubic-bezier(.2,.7,.3,1) both}
+.sw-screen > *:nth-child(2){animation-delay:.03s}
+.sw-screen > *:nth-child(3){animation-delay:.06s}
+.sw-screen > *:nth-child(4){animation-delay:.09s}
+.sw-sheet-card{animation:sw-rise .24s cubic-bezier(.2,.7,.3,1) both}
+.sw-receipt-num b.sw-count{animation:sw-count .9s ease}
+.sw-map g.on circle{animation:sw-pulse 2.4s ease-in-out infinite}
+.sw-wax.up{box-shadow:inset 0 0 8px rgba(201,164,76,.18)}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}
+}

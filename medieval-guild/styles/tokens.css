@@ -1,0 +1,40 @@
+/* tokens.css — 아트 바이블 팔레트·타이포·간격. 여기 값만 쓴다. [LOCK] */
+:root{
+  /* 먹색 · 은회 · 인장 적 · 소금 백 (정본 4색) */
+  --ink-900:#14100C;
+  --ink:#1C1917;
+  --ink-soft:#221D18;
+  --wood:#39291C;
+  --wood-600:#583C27;
+  --wood-line:#322A22;
+  --salt:#F2EFE6;
+  --salt-100:#F3E7CE;
+  --salt-200:#EAD5B6;
+  --salt-300:#E0C9A4;
+  --salt-400:#DBC492;
+  --silver:#C9C6BF;
+  --silver-300:#E4E1DA;
+  --silver-700:#8C8A84;
+  --steel:#6E6B66;
+  --seal:#8C2B22;
+  --seal-500:#A3362C;
+  --seal-800:#5D1D17;
+  --gold:#C9A44C;
+  --gold-600:#8B6137;
+  --pos:#4E8C4A;
+  --muted:#9A9083;
+  --muted-ink:#6B5B45;
+  --ink-text:#2B2118;
+
+  --serif:"Noto Serif KR","Nanum Myeongjo","Apple SD Gothic Neo",serif;
+  --sans:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,-apple-system,sans-serif;
+
+  --r-sm:6px;
+  --r:10px;
+  --r-lg:16px;
+  --pad:16px;
+  --gap:12px;
+  --safe-top:env(safe-area-inset-top,0px);
+  --safe-bottom:env(safe-area-inset-bottom,0px);
+  --shadow:0 10px 24px rgba(0,0,0,.45);
+}

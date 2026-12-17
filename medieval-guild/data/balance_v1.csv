@@ -1,0 +1,153 @@
+group,key,value,type,note
+meta,rev,1,int,밸런스 개정 번호
+meta,project,SALT_WHISPER,string,프로젝트 코드
+start,silver,300,int,시작 자금(은화)
+start,debt,3000,int,챕터1 상환 대상(은화)
+turn,days,5,int,1턴 = 5일
+turn,perSeason,4,int,1계절 = 4턴
+chapter,turns,15,int,챕터1 턴 상한
+cargo,capacity,20,number,마차 기본 적재 칸
+price,buySpread,1.04,number,매입가 = 가격 × 1.04
+price,sellSpread,0.96,number,매도가 = 가격 × 0.96
+demand,perUnit,0.0015,number,판매 1단위당 수요 포화
+demand,floor,0.60,number,수요 포화 하한
+demand,recover,0.60,number,매 턴 회복 비율
+rumor,ripple,0.30,number,소문 파문 — 예고 변동폭 감소
+rumor,freshDecay,10,number,1턴 지연마다 정확도 감소
+rumor,shopSize,4,int,소문상 진열 수
+rumor,gossipPrice,15,int,풍문 가격
+rumor,infoPrice,45,int,정보 가격
+rumor,factPrice,120,int,확답 가격
+rumor,gossipAccuracy,0.55,number,풍문 정확도
+rumor,infoAccuracy,0.80,number,정보 정확도
+rumor,factAccuracy,1.00,number,확답 정확도
+rumor,gossipError,0.25,number,풍문 오차
+rumor,infoError,0.10,number,정보 오차
+rumor,factError,0,number,확답 오차
+rumor,upMult,1.35,number,상승 예고 배율
+rumor,downMult,0.70,number,하락 예고 배율
+rumor,infoTrust,40,int,정보 등급 해금 신뢰
+rumor,factNetwork,1,int,확답 등급 해금 정보망 단계
+contract,advance,0.30,number,계약금 선지급 비율
+contract,premium,0.18,number,계약가 = 시세 + 12%
+contract,delayPremium,0.10,number,지연 납품 시세 +10%
+contract,delayPenalty,0.20,number,지연 위약금
+contract,breakPenalty,1.00,number,파기 위약금(계약금 몰수)
+contract,baseQty,7,number,계약 기본 물량
+contract,qtyPerTrust,0.1,number,신뢰 10당 +1단위
+contract,offerChance,0.75,number,턴마다 계약 제안 확률
+rep,cap,160,int,신뢰+위압 합 상한
+rep,startTrust,30,int,시작 신뢰
+rep,startAwe,0,int,시작 위압
+rep,trustContract,6,int,계약 이행 신뢰
+rep,trustDelay,-4,int,지연 납품 신뢰
+rep,trustGreed,-10,int,현물 폭리 신뢰
+rep,aweGreed,6,int,현물 폭리 위압
+rep,trustBreak,-15,int,파기 신뢰
+rep,aweBreak,10,int,파기 위압
+rep,aweBribe,5,int,뇌물 위압
+route,roadToll,0.02,number,대로 통행세(매출 대비)
+route,roadRisk,0.10,number,대로 습격 확률
+route,shortToll,0,number,지름길 통행세
+route,shortRisk,0.30,number,지름길 습격 확률
+route,waterToll,0.05,number,수로 통행세
+route,waterRisk,0.20,number,수로 폭풍 확률
+route,waterWeightCut,0.30,number,수로 향신료·보석 무게 감소
+route,turnsRoad,1,int,대로 이동 턴
+route,turnsShort,1,int,지름길 이동 턴
+route,turnsWater,1,int,수로 이동 턴
+escort,noneCost,0,int,호위 없음 유지비
+escort,noneLoss,1.00,number,호위 없음 손실 배율
+escort,mercCost,18,int,용병 3인 유지비
+escort,mercLoss,0.50,number,용병 손실 배율
+escort,cavalryCost,48,int,기병 포함 유지비
+escort,cavalryLoss,0.25,number,기병 손실 배율
+escort,eliteCost,150,int,정예 유지비
+escort,eliteLoss,0.05,number,정예 손실 배율
+misc,perTrip,6,int,여정 잡비
+misc,winterWaterClosed,1,int,겨울 수로 폐쇄
+greed,spotMult,1.45,number,현물 폭리 배율
+greed,famineMult,2.00,number,기근·봉쇄 시 폭리 배율
+greed,grudgeTurns,3,int,폭리 후 해당 도시 탐욕 소문 지속
+greed,grudgeSell,0.05,number,탐욕 소문 중 매도가 하락
+event,chanceRoad,0.45,number,대로 이벤트 확률
+event,chanceShort,0.75,number,지름길 이벤트 확률
+event,chanceWater,0.60,number,수로 이벤트 확률
+event,maxPerTrip,2,int,여정당 최대 이벤트
+event,lossMin,0.10,number,습격 최소 손실
+event,lossMax,0.40,number,습격 최대 손실
+bankrupt,cash,0,int,파산 현금 기준
+bankrupt,turns,2,int,매입 불가 지속 턴
+good.salt,base,12,number,소금 기준가
+good.salt,weight,1.0,number,소금 무게
+good.grain,base,8,number,곡물 기준가
+good.grain,weight,1.0,number,곡물 무게
+good.iron,base,18,number,철 기준가
+good.iron,weight,1.5,number,철 무게
+good.wool,base,24,number,모직 기준가
+good.wool,weight,0.8,number,모직 무게
+good.spice,base,46,number,향신료 기준가
+good.spice,weight,0.4,number,향신료 무게
+good.jewel,base,90,number,보석 기준가
+good.jewel,weight,0.2,number,보석 무게
+coef.arden,salt,1.20,number,아르덴 성 소금 계수
+coef.arden,grain,1.15,number,아르덴 성 곡물 계수
+coef.arden,iron,1.00,number,아르덴 성 철 계수
+coef.arden,wool,0.90,number,아르덴 성 모직 계수
+coef.arden,spice,1.25,number,아르덴 성 향신료 계수
+coef.arden,jewel,0.85,number,아르덴 성 보석 계수
+coef.saltmier,salt,0.50,number,살트미어 소금 계수
+coef.saltmier,grain,1.05,number,살트미어 곡물 계수
+coef.saltmier,iron,1.15,number,살트미어 철 계수
+coef.saltmier,wool,1.00,number,살트미어 모직 계수
+coef.saltmier,spice,1.20,number,살트미어 향신료 계수
+coef.saltmier,jewel,1.10,number,살트미어 보석 계수
+coef.velkar,salt,1.45,number,벨카르 소금 계수
+coef.velkar,grain,1.25,number,벨카르 곡물 계수
+coef.velkar,iron,0.50,number,벨카르 철 계수
+coef.velkar,wool,0.90,number,벨카르 모직 계수
+coef.velkar,spice,1.30,number,벨카르 향신료 계수
+coef.velkar,jewel,0.90,number,벨카르 보석 계수
+coef.miren,salt,1.10,number,뮈렌 소금 계수
+coef.miren,grain,0.45,number,뮈렌 곡물 계수
+coef.miren,iron,1.20,number,뮈렌 철 계수
+coef.miren,wool,0.65,number,뮈렌 모직 계수
+coef.miren,spice,1.15,number,뮈렌 향신료 계수
+coef.miren,jewel,1.05,number,뮈렌 보석 계수
+coef.castel,salt,1.30,number,카스텔 로쉬 소금 계수
+coef.castel,grain,1.20,number,카스텔 로쉬 곡물 계수
+coef.castel,iron,1.05,number,카스텔 로쉬 철 계수
+coef.castel,wool,1.15,number,카스텔 로쉬 모직 계수
+coef.castel,spice,0.55,number,카스텔 로쉬 향신료 계수
+coef.castel,jewel,0.95,number,카스텔 로쉬 보석 계수
+season.spring,grain,1.00,number,봄 곡물
+season.spring,iron,0.95,number,봄 철
+season.spring,wool,1.00,number,봄 모직
+season.summer,grain,0.95,number,여름 곡물
+season.summer,iron,1.00,number,여름 철
+season.summer,wool,1.00,number,여름 모직
+season.autumn,grain,0.65,number,가을 곡물
+season.autumn,iron,1.00,number,가을 철
+season.autumn,wool,0.95,number,가을 모직
+season.winter,grain,1.10,number,겨울 곡물
+season.winter,iron,1.15,number,겨울 철
+season.winter,wool,1.00,number,겨울 모직
+upgrade.wagon1,cost,1200,int,마차 1단계
+upgrade.wagon1,cap,32,number,마차 1단계 적재
+upgrade.wagon2,cost,3600,int,마차 2단계
+upgrade.wagon2,cap,50,number,마차 2단계 적재
+upgrade.network1,cost,2000,int,정보망 1단계
+upgrade.network1,shop,5,int,정보망 1단계 소문 진열
+upgrade.network2,cost,7000,int,정보망 2단계
+upgrade.network2,fresh,1,int,정보망 2단계 신선도 +1
+upgrade.talentAccountant,cost,900,int,회계사 영입
+upgrade.talentAccountant,penaltyCut,0.50,number,위약금 감소
+upgrade.talentRia,cost,1500,int,리아 영입
+upgrade.talentRia,fakeWarn,0.30,number,가짜 소문 경고 확률
+upgrade.warehouse1,cost,800,int,창고 1단계
+upgrade.warehouse1,cap,15,number,창고 1단계 추가 칸
+upgrade.warehouse2,cost,2400,int,창고 2단계
+upgrade.warehouse2,cap,40,number,창고 2단계 추가 칸
+story,tutorialFactTurn,1,int,튜토리얼 확답 무료 지급 턴
+story,trustGoal,45,int,챕터1 신뢰 목표
+social,share,0,int,지인 공유(미사용 자리)
