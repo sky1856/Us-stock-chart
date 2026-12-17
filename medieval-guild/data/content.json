@@ -43,141 +43,670 @@
       "seal": "성문에 새겨져 있다. '법이 없는 게 법이다.' 아래에 더 작게: '값은 있다.'"
     }
   },
-  "cityOrder": ["arden", "saltmier", "velkar", "miren", "castel"],
+  "cityOrder": [
+    "arden",
+    "saltmier",
+    "velkar",
+    "miren",
+    "castel"
+  ],
   "goods": {
-    "salt": { "name": "소금", "unit": "자루", "note": "필수재 · 교단 과세" },
-    "grain": { "name": "곡물", "unit": "부셸", "note": "계절 민감 · 기근의 주인공" },
-    "iron": { "name": "철", "unit": "주괴", "note": "전쟁 · 광산 사고에 반응" },
-    "wool": { "name": "모직", "unit": "롤", "note": "유행 · 왕실 행사" },
-    "spice": { "name": "향신료", "unit": "항아리", "note": "고가 · 소량 · 밀수" },
-    "jewel": { "name": "보석", "unit": "주머니", "note": "세관 표적 · 회전 느림" }
+    "salt": {
+      "name": "소금",
+      "unit": "자루",
+      "note": "필수재 · 교단 과세"
+    },
+    "grain": {
+      "name": "곡물",
+      "unit": "부셸",
+      "note": "계절 민감 · 기근의 주인공"
+    },
+    "iron": {
+      "name": "철",
+      "unit": "주괴",
+      "note": "전쟁 · 광산 사고에 반응"
+    },
+    "wool": {
+      "name": "모직",
+      "unit": "롤",
+      "note": "유행 · 왕실 행사"
+    },
+    "spice": {
+      "name": "향신료",
+      "unit": "항아리",
+      "note": "고가 · 소량 · 밀수"
+    },
+    "jewel": {
+      "name": "보석",
+      "unit": "주머니",
+      "note": "세관 표적 · 회전 느림"
+    }
   },
-  "goodOrder": ["salt", "grain", "iron", "wool", "spice", "jewel"],
+  "goodOrder": [
+    "salt",
+    "grain",
+    "iron",
+    "wool",
+    "spice",
+    "jewel"
+  ],
   "routes": {
-    "road": { "name": "대로", "line": "안전 · 통행세 3% · 습격 10%", "note": "세관과 상단이 지나간다. 느리지 않고, 조용하지도 않다." },
-    "short": { "name": "지름길", "line": "통행세 없음 · 습격 30% · 파손 위험", "note": "숲을 가로지른다. 마부들이 값을 아는 길이다." },
-    "water": { "name": "수로", "line": "통행세 5% · 폭풍 20% · 향신료·보석 무게 −30%", "note": "겨울이면 닫힌다. 대신 짐을 많이 싣는다." }
+    "road": {
+      "name": "대로",
+      "line": "안전 · 통행세 3% · 습격 10%",
+      "note": "세관과 상단이 지나간다. 느리지 않고, 조용하지도 않다."
+    },
+    "short": {
+      "name": "지름길",
+      "line": "통행세 없음 · 습격 30% · 파손 위험",
+      "note": "숲을 가로지른다. 마부들이 값을 아는 길이다."
+    },
+    "water": {
+      "name": "수로",
+      "line": "통행세 5% · 폭풍 20% · 향신료·보석 무게 −30%",
+      "note": "겨울이면 닫힌다. 대신 짐을 많이 싣는다."
+    }
   },
-  "routeOrder": ["road", "short", "water"],
+  "routeOrder": [
+    "road",
+    "short",
+    "water"
+  ],
   "clients": [
-    { "id": "guild", "name": "은빛 길드", "line": "값은 내가 정하지 않네. 내가 먼저 알 뿐이지." },
-    { "id": "order", "name": "살트미어 교단 창고", "line": "소금은 교단의 것이고, 세금은 신의 것이다." },
-    { "id": "miners", "name": "벨카르 광부 조합", "line": "사고가 나면 쇠가 오른다. 우리는 그걸로 산다." },
-    { "id": "landlord", "name": "뮈렌 지주회", "line": "곡물은 넘친다. 문은 우리 것이다." },
-    { "id": "free", "name": "카스텔 로쉬 자유상회", "line": "장부는 쓰고, 세관에는 다른 장부를 보여주지." },
-    { "id": "weavers", "name": "모직 조합", "line": "값은 계절 따라, 계절은 왕실 따라." }
+    {
+      "id": "guild",
+      "name": "은빛 길드",
+      "line": "값은 내가 정하지 않네. 내가 먼저 알 뿐이지."
+    },
+    {
+      "id": "order",
+      "name": "살트미어 교단 창고",
+      "line": "소금은 교단의 것이고, 세금은 신의 것이다."
+    },
+    {
+      "id": "miners",
+      "name": "벨카르 광부 조합",
+      "line": "사고가 나면 쇠가 오른다. 우리는 그걸로 산다."
+    },
+    {
+      "id": "landlord",
+      "name": "뮈렌 지주회",
+      "line": "곡물은 넘친다. 문은 우리 것이다."
+    },
+    {
+      "id": "free",
+      "name": "카스텔 로쉬 자유상회",
+      "line": "장부는 쓰고, 세관에는 다른 장부를 보여주지."
+    },
+    {
+      "id": "weavers",
+      "name": "모직 조합",
+      "line": "값은 계절 따라, 계절은 왕실 따라."
+    }
   ],
   "rumors": [
-    { "id": "r01", "city": "saltmier", "good": "salt", "dir": "down", "source": "부두 하역꾼", "text": "살트미어 창고에 소금이 세 척분 쌓였대. 이번 순번에 값이 내려앉을 거야." },
-    { "id": "r02", "city": "velkar", "good": "salt", "dir": "up", "source": "광부 조합 서기", "text": "벨카르 갱도에서 사고가 났어. 사람들은 소금에 목숨을 거는데, 창고는 비었대." },
-    { "id": "r03", "city": "velkar", "good": "iron", "dir": "down", "source": "대장장이", "text": "새로 뚫은 갱도가 물을 만났다더군. 철이 강으로 쏟아졌대." },
-    { "id": "r04", "city": "miren", "good": "grain", "dir": "down", "source": "물레방아지기", "text": "뮈렌 강이 넘쳐서 곡물 창고 문을 열었대. 남작의 창고가 아니라 강이 연 거야." },
-    { "id": "r05", "city": "arden", "good": "grain", "dir": "up", "source": "성 안 하인", "text": "왕관 셋이 같은 탁자에 앉는다더라. 그 탁자에 빵이 올라가려면 뮈렌이 움직여야 해." },
-    { "id": "r06", "city": "castel", "good": "spice", "dir": "down", "source": "항구 밀수꾼", "text": "카스텔 로쉬에 향신료 배가 세 척 붙었어. 밤에만 열리는 문으로 들어온 짐이야." },
-    { "id": "r07", "city": "arden", "good": "spice", "dir": "up", "source": "사절관 하인", "text": "아르덴 성에서 잔치가 있대. 요리사들이 향신료를 금값으로 사고 있어." },
-    { "id": "r08", "city": "miren", "good": "wool", "dir": "down", "source": "양몰이꾼", "text": "뮈렌 초원에서 양털을 너무 많이 깎았어. 올해 모직은 넘친다더군." },
-    { "id": "r09", "city": "castel", "good": "wool", "dir": "up", "source": "직조공", "text": "카스텔 로쉬의 직조소가 은빛 길드 계약을 따냈대. 모직을 지금 사두면 값이 오를 거야." },
-    { "id": "r10", "city": "miren", "good": "iron", "dir": "up", "source": "마부", "text": "뮈렌 물레방아를 고칠 쇠가 없어서 방앗간이 멈췄어. 쇠를 구하는 값이 두 배래." },
-    { "id": "r11", "city": "saltmier", "good": "grain", "dir": "up", "source": "교단 부제", "text": "살트미어로 들어오는 곡물 배가 폭풍에 늦어졌어. 소금밭 일꾼들이 굶는다더군." },
-    { "id": "r12", "city": "velkar", "good": "grain", "dir": "up", "source": "광차지기", "text": "벨카르 갱도에 사람이 몰려와. 빵이 모자라서 값이 오른다더라." },
-    { "id": "r13", "city": "castel", "good": "jewel", "dir": "down", "source": "세관 서기", "text": "카스텔 로쉬 세관이 보석 상자를 통째로 압수했어. 시장에 보석이 풀린대." },
-    { "id": "r14", "city": "arden", "good": "jewel", "dir": "up", "source": "금세공인", "text": "섭정의 대관식이 있다더군. 아르덴 성의 보석이 바닥나고 있어." },
-    { "id": "r15", "city": "saltmier", "good": "spice", "dir": "up", "source": "배 요리사", "text": "살트미어 교단이 축일을 연대. 향신료 없이는 아무것도 못 올린다더라." },
-    { "id": "r16", "city": "miren", "good": "salt", "dir": "down", "source": "소금장수", "text": "뮈렌으로 소금이 두 길로 들어왔대. 남작이 소금세를 깎아서야." },
-    { "id": "r17", "city": "velkar", "good": "wool", "dir": "up", "source": "광부 아내", "text": "벨카르 겨울이 일찍 왔어. 광부들이 모직을 사재기한다더군." },
-    { "id": "r18", "city": "arden", "good": "iron", "dir": "up", "source": "무기고 서기", "text": "국경에 기병이 늘었어. 아르덴 성 무기고가 쇠를 급히 사들이고 있대." },
-    { "id": "r19", "city": "castel", "good": "grain", "dir": "down", "source": "여관 주인", "text": "카스텔 로쉬에 곡물 마차가 스무 대 들어왔어. 값이 반으로 내려앉을 거야." },
-    { "id": "r20", "city": "saltmier", "good": "jewel", "dir": "up", "source": "선원", "text": "살트미어에 남쪽 배가 들어왔는데, 짐이 보석뿐이라더라. 교단이 성물을 만든대." },
-    { "id": "r21", "city": "miren", "good": "spice", "dir": "up", "source": "지주회 서기", "text": "뮈렌 남작이 손님을 맞아. 향신료를 값 안 따지고 산다더군." },
-    { "id": "r22", "city": "castel", "good": "iron", "dir": "down", "source": "밀수꾼", "text": "카스텔 로쉬 담장 밑에 쇠가 묻혀 있었어. 파는 사람도 값을 몰라." },
-    { "id": "r23", "city": "velkar", "good": "jewel", "dir": "down", "source": "전당포 주인", "text": "벨카르에서 보석을 전당에 맡기는 사람이 늘었어. 광부들이 굶는대." },
-    { "id": "r24", "city": "arden", "good": "salt", "dir": "up", "source": "성문 경비", "text": "아르덴 성에 소금이 모자라 성문에서 값을 부른다더라. 교단이 통행을 막았대." }
+    {
+      "id": "r01",
+      "city": "saltmier",
+      "good": "salt",
+      "dir": "down",
+      "source": "부두 하역꾼",
+      "text": "살트미어 창고에 소금이 세 척분 쌓였대. 이번 순번에 값이 내려앉을 거야."
+    },
+    {
+      "id": "r02",
+      "city": "velkar",
+      "good": "salt",
+      "dir": "up",
+      "source": "광부 조합 서기",
+      "text": "벨카르 갱도에서 사고가 났어. 사람들은 소금에 목숨을 거는데, 창고는 비었대."
+    },
+    {
+      "id": "r03",
+      "city": "velkar",
+      "good": "iron",
+      "dir": "down",
+      "source": "대장장이",
+      "text": "새로 뚫은 갱도가 물을 만났다더군. 철이 강으로 쏟아졌대."
+    },
+    {
+      "id": "r04",
+      "city": "miren",
+      "good": "grain",
+      "dir": "down",
+      "source": "물레방아지기",
+      "text": "뮈렌 강이 넘쳐서 곡물 창고 문을 열었대. 남작의 창고가 아니라 강이 연 거야."
+    },
+    {
+      "id": "r05",
+      "city": "arden",
+      "good": "grain",
+      "dir": "up",
+      "source": "성 안 하인",
+      "text": "왕관 셋이 같은 탁자에 앉는다더라. 그 탁자에 빵이 올라가려면 뮈렌이 움직여야 해."
+    },
+    {
+      "id": "r06",
+      "city": "castel",
+      "good": "spice",
+      "dir": "down",
+      "source": "항구 밀수꾼",
+      "text": "카스텔 로쉬에 향신료 배가 세 척 붙었어. 밤에만 열리는 문으로 들어온 짐이야."
+    },
+    {
+      "id": "r07",
+      "city": "arden",
+      "good": "spice",
+      "dir": "up",
+      "source": "사절관 하인",
+      "text": "아르덴 성에서 잔치가 있대. 요리사들이 향신료를 금값으로 사고 있어."
+    },
+    {
+      "id": "r08",
+      "city": "miren",
+      "good": "wool",
+      "dir": "down",
+      "source": "양몰이꾼",
+      "text": "뮈렌 초원에서 양털을 너무 많이 깎았어. 올해 모직은 넘친다더군."
+    },
+    {
+      "id": "r09",
+      "city": "castel",
+      "good": "wool",
+      "dir": "up",
+      "source": "직조공",
+      "text": "카스텔 로쉬의 직조소가 은빛 길드 계약을 따냈대. 모직을 지금 사두면 값이 오를 거야."
+    },
+    {
+      "id": "r10",
+      "city": "miren",
+      "good": "iron",
+      "dir": "up",
+      "source": "마부",
+      "text": "뮈렌 물레방아를 고칠 쇠가 없어서 방앗간이 멈췄어. 쇠를 구하는 값이 두 배래."
+    },
+    {
+      "id": "r11",
+      "city": "saltmier",
+      "good": "grain",
+      "dir": "up",
+      "source": "교단 부제",
+      "text": "살트미어로 들어오는 곡물 배가 폭풍에 늦어졌어. 소금밭 일꾼들이 굶는다더군."
+    },
+    {
+      "id": "r12",
+      "city": "velkar",
+      "good": "grain",
+      "dir": "up",
+      "source": "광차지기",
+      "text": "벨카르 갱도에 사람이 몰려와. 빵이 모자라서 값이 오른다더라."
+    },
+    {
+      "id": "r13",
+      "city": "castel",
+      "good": "jewel",
+      "dir": "down",
+      "source": "세관 서기",
+      "text": "카스텔 로쉬 세관이 보석 상자를 통째로 압수했어. 시장에 보석이 풀린대."
+    },
+    {
+      "id": "r14",
+      "city": "arden",
+      "good": "jewel",
+      "dir": "up",
+      "source": "금세공인",
+      "text": "섭정의 대관식이 있다더군. 아르덴 성의 보석이 바닥나고 있어."
+    },
+    {
+      "id": "r15",
+      "city": "saltmier",
+      "good": "spice",
+      "dir": "up",
+      "source": "배 요리사",
+      "text": "살트미어 교단이 축일을 연대. 향신료 없이는 아무것도 못 올린다더라."
+    },
+    {
+      "id": "r16",
+      "city": "miren",
+      "good": "salt",
+      "dir": "down",
+      "source": "소금장수",
+      "text": "뮈렌으로 소금이 두 길로 들어왔대. 남작이 소금세를 깎아서야."
+    },
+    {
+      "id": "r17",
+      "city": "velkar",
+      "good": "wool",
+      "dir": "up",
+      "source": "광부 아내",
+      "text": "벨카르 겨울이 일찍 왔어. 광부들이 모직을 사재기한다더군."
+    },
+    {
+      "id": "r18",
+      "city": "arden",
+      "good": "iron",
+      "dir": "up",
+      "source": "무기고 서기",
+      "text": "국경에 기병이 늘었어. 아르덴 성 무기고가 쇠를 급히 사들이고 있대."
+    },
+    {
+      "id": "r19",
+      "city": "castel",
+      "good": "grain",
+      "dir": "down",
+      "source": "여관 주인",
+      "text": "카스텔 로쉬에 곡물 마차가 스무 대 들어왔어. 값이 반으로 내려앉을 거야."
+    },
+    {
+      "id": "r20",
+      "city": "saltmier",
+      "good": "jewel",
+      "dir": "up",
+      "source": "선원",
+      "text": "살트미어에 남쪽 배가 들어왔는데, 짐이 보석뿐이라더라. 교단이 성물을 만든대."
+    },
+    {
+      "id": "r21",
+      "city": "miren",
+      "good": "spice",
+      "dir": "up",
+      "source": "지주회 서기",
+      "text": "뮈렌 남작이 손님을 맞아. 향신료를 값 안 따지고 산다더군."
+    },
+    {
+      "id": "r22",
+      "city": "castel",
+      "good": "iron",
+      "dir": "down",
+      "source": "밀수꾼",
+      "text": "카스텔 로쉬 담장 밑에 쇠가 묻혀 있었어. 파는 사람도 값을 몰라."
+    },
+    {
+      "id": "r23",
+      "city": "velkar",
+      "good": "jewel",
+      "dir": "down",
+      "source": "전당포 주인",
+      "text": "벨카르에서 보석을 전당에 맡기는 사람이 늘었어. 광부들이 굶는대."
+    },
+    {
+      "id": "r24",
+      "city": "arden",
+      "good": "salt",
+      "dir": "up",
+      "source": "성문 경비",
+      "text": "아르덴 성에 소금이 모자라 성문에서 값을 부른다더라. 교단이 통행을 막았대."
+    }
   ],
   "events": [
     {
-      "id": "ev-bandits", "route": ["road", "short"], "title": "도적단",
+      "id": "ev-bandits",
+      "route": [
+        "road",
+        "short"
+      ],
+      "title": "도적단",
       "scene": "숲 그림자에서 후드 셋이 마차 앞을 막아선다. 횃불이 젖은 길을 붉게 물들인다.",
       "choices": [
-        { "id": "fight", "label": "맞선다", "sub": "화물 10~40% 손실", "after": "호위가 강하면 손실이 줄어든다", "effects": { "cargoLoss": 0.25, "trust": 2, "awe": 3 } },
-        { "id": "pay", "label": "통행료를 낸다", "sub": "은화 40", "after": "장부에 한 줄이 남는다", "effects": { "silver": -40 } },
-        { "id": "flee", "label": "도주한다", "sub": "1턴 지연", "after": "납기가 밀린다", "effects": { "delay": 1, "awe": -2 } }
+        {
+          "id": "fight",
+          "label": "맞선다",
+          "sub": "화물 10~40% 손실",
+          "after": "호위가 강하면 손실이 줄어든다",
+          "effects": {
+            "cargoLoss": 0.25,
+            "trust": 2,
+            "awe": 3
+          }
+        },
+        {
+          "id": "pay",
+          "label": "통행료를 낸다",
+          "sub": "은화 40",
+          "after": "장부에 한 줄이 남는다",
+          "effects": {
+            "silver": -40
+          }
+        },
+        {
+          "id": "flee",
+          "label": "도주한다",
+          "sub": "1턴 지연",
+          "after": "납기가 밀린다",
+          "effects": {
+            "delay": 1,
+            "awe": -2
+          }
+        }
       ]
     },
     {
-      "id": "ev-customs", "route": ["road"], "title": "세관 검문",
+      "id": "ev-customs",
+      "route": [
+        "road"
+      ],
+      "title": "세관 검문",
       "scene": "등불을 든 관리가 봉인을 확인한다. 뒤로 마차가 늘어선다. 그는 장부를 펼치지 않은 채 손을 내민다.",
       "choices": [
-        { "id": "honest", "label": "순순히 연다", "sub": "통행세 5%", "after": "위압이 오르지 않는다", "effects": { "tollNow": 0.05 } },
-        { "id": "bribe", "label": "뇌물을 건넨다", "sub": "은화 60 · 위압 +5", "after": "장부에 기록이 남는다", "effects": { "silver": -60, "awe": 5, "ledger": true } },
-        { "id": "hide", "label": "숨긴다", "sub": "적발 시 화물 40% 압수", "after": "성공하면 통행세 0", "effects": { "hide": true } }
+        {
+          "id": "honest",
+          "label": "순순히 연다",
+          "sub": "통행세 5%",
+          "after": "위압이 오르지 않는다",
+          "effects": {
+            "tollNow": 0.05
+          }
+        },
+        {
+          "id": "bribe",
+          "label": "뇌물을 건넨다",
+          "sub": "은화 60 · 위압 +5",
+          "after": "장부에 기록이 남는다",
+          "effects": {
+            "silver": -60,
+            "awe": 5,
+            "ledger": true
+          }
+        },
+        {
+          "id": "hide",
+          "label": "숨긴다",
+          "sub": "적발 시 화물 40% 압수",
+          "after": "성공하면 통행세 0",
+          "effects": {
+            "hide": true
+          }
+        }
       ]
     },
     {
-      "id": "ev-storm", "route": ["water"], "title": "폭풍",
+      "id": "ev-storm",
+      "route": [
+        "water"
+      ],
+      "title": "폭풍",
       "scene": "돛대가 젖은 밧줄을 두 번 튕긴다. 뱃사공이 말없이 뒤를 본다. 물이 배 위로 넘어온다.",
       "choices": [
-        { "id": "push", "label": "강행한다", "sub": "화물 20% 손실", "after": "시간은 지킨다", "effects": { "cargoLoss": 0.20 } },
-        { "id": "turn", "label": "회항한다", "sub": "1턴 지연 · 납기 위반", "after": "신뢰 −3", "effects": { "delay": 1, "trust": -3 } }
+        {
+          "id": "push",
+          "label": "강행한다",
+          "sub": "화물 20% 손실",
+          "after": "시간은 지킨다",
+          "effects": {
+            "cargoLoss": 0.2
+          }
+        },
+        {
+          "id": "turn",
+          "label": "회항한다",
+          "sub": "1턴 지연 · 납기 위반",
+          "after": "신뢰 −3",
+          "effects": {
+            "delay": 1,
+            "trust": -3
+          }
+        }
       ]
     },
     {
-      "id": "ev-axle", "route": ["road", "short"], "title": "마차 축",
+      "id": "ev-axle",
+      "route": [
+        "road",
+        "short"
+      ],
+      "title": "마차 축",
       "scene": "바퀴가 길가에서 무너졌다. 마부가 무릎을 꿇고 축을 만지작거린다. 소리는 좋지 않다.",
       "choices": [
-        { "id": "repair", "label": "수리한다", "sub": "은화 35", "after": "다음 여정이 편해진다", "effects": { "silver": -35, "durability": 10 } },
-        { "id": "patch", "label": "임시 조치", "sub": "다음 이벤트 위험 +10%", "after": "파손이 쌓인다", "effects": { "durability": -20, "risk": 0.10 } }
+        {
+          "id": "repair",
+          "label": "수리한다",
+          "sub": "은화 35",
+          "after": "다음 여정이 편해진다",
+          "effects": {
+            "silver": -35,
+            "durability": 10
+          }
+        },
+        {
+          "id": "patch",
+          "label": "임시 조치",
+          "sub": "다음 이벤트 위험 +10%",
+          "after": "파손이 쌓인다",
+          "effects": {
+            "durability": -20,
+            "risk": 0.1
+          }
+        }
       ]
     },
     {
-      "id": "ev-rival", "route": ["road", "short", "water"], "title": "경쟁 상단",
+      "id": "ev-rival",
+      "route": [
+        "road",
+        "short",
+        "water"
+      ],
+      "title": "경쟁 상단",
       "scene": "마주 선 마차. 봉인 편지가 두 손 사이로 건너간다. 저쪽 회계사가 웃는다. 값은 웃음 뒤에 있다.",
       "choices": [
-        { "id": "trade", "label": "정보를 교환한다", "sub": "확답 1건 획득", "after": "그들이 무엇을 아는지 알게 된다", "effects": { "rumor": "fact" } },
-        { "id": "ignore", "label": "외면한다", "sub": "신뢰 −2", "after": "관계가 남지 않는다", "effects": { "trust": -2 } },
-        { "id": "lie", "label": "허위 정보를 흘린다", "sub": "위압 +4 · 신뢰 −3", "after": "3턴 뒤 청구서가 온다", "effects": { "awe": 4, "trust": -3, "risk": 0.05 } }
+        {
+          "id": "trade",
+          "label": "정보를 교환한다",
+          "sub": "확답 1건 획득",
+          "after": "그들이 무엇을 아는지 알게 된다",
+          "effects": {
+            "rumor": "fact"
+          }
+        },
+        {
+          "id": "ignore",
+          "label": "외면한다",
+          "sub": "신뢰 −2",
+          "after": "관계가 남지 않는다",
+          "effects": {
+            "trust": -2
+          }
+        },
+        {
+          "id": "lie",
+          "label": "허위 정보를 흘린다",
+          "sub": "위압 +4 · 신뢰 −3",
+          "after": "3턴 뒤 청구서가 온다",
+          "effects": {
+            "awe": 4,
+            "trust": -3,
+            "risk": 0.05
+          }
+        }
       ]
     },
     {
-      "id": "ev-refugees", "route": ["road", "short"], "title": "난민 행렬",
+      "id": "ev-refugees",
+      "route": [
+        "road",
+        "short"
+      ],
+      "title": "난민 행렬",
       "scene": "길가에 빈 자루를 든 사람들이 앉아 있다. 비가 내린다. 아무도 손을 내밀지 않는다. 그래서 더 보인다.",
       "choices": [
-        { "id": "share", "label": "곡물 5단위를 나눈다", "sub": "신뢰 +6", "after": "3턴 뒤 그 도시 평판에 반영", "effects": { "goods": { "grain": -5 }, "trust": 6, "cityTrust": true } },
-        { "id": "pass", "label": "지나친다", "sub": "위압 +3 · 신뢰 −4", "after": "아무 일도 없었다고 기록된다", "effects": { "awe": 3, "trust": -4 } }
+        {
+          "id": "share",
+          "label": "곡물 5단위를 나눈다",
+          "sub": "신뢰 +6",
+          "after": "3턴 뒤 그 도시 평판에 반영",
+          "effects": {
+            "goods": {
+              "grain": -5
+            },
+            "trust": 6,
+            "cityTrust": true
+          }
+        },
+        {
+          "id": "pass",
+          "label": "지나친다",
+          "sub": "위압 +3 · 신뢰 −4",
+          "after": "아무 일도 없었다고 기록된다",
+          "effects": {
+            "awe": 3,
+            "trust": -4
+          }
+        }
       ]
     },
     {
-      "id": "ev-plague", "route": ["road", "water"], "title": "역병 봉쇄",
+      "id": "ev-plague",
+      "route": [
+        "road",
+        "water"
+      ],
+      "title": "역병 봉쇄",
       "scene": "성문에 붉은 천이 걸렸다. 멀리 사람들이 서서 이쪽을 본다. 문을 두드리는 사람은 아무도 없다.",
       "choices": [
-        { "id": "detour", "label": "우회한다", "sub": "2턴 지연", "after": "납기를 놓친다", "effects": { "delay": 2, "trust": -2 } },
-        { "id": "wait", "label": "대기한다", "sub": "1턴 지연", "after": "값은 그대로다", "effects": { "delay": 1 } },
-        { "id": "bribe", "label": "뇌물로 통과한다", "sub": "은화 80 · 위압 +8", "after": "검열 확률이 남는다", "effects": { "silver": -80, "awe": 8, "risk": 0.08 } }
+        {
+          "id": "detour",
+          "label": "우회한다",
+          "sub": "2턴 지연",
+          "after": "납기를 놓친다",
+          "effects": {
+            "delay": 2,
+            "trust": -2
+          }
+        },
+        {
+          "id": "wait",
+          "label": "대기한다",
+          "sub": "1턴 지연",
+          "after": "값은 그대로다",
+          "effects": {
+            "delay": 1
+          }
+        },
+        {
+          "id": "bribe",
+          "label": "뇌물로 통과한다",
+          "sub": "은화 80 · 위압 +8",
+          "after": "검열 확률이 남는다",
+          "effects": {
+            "silver": -80,
+            "awe": 8,
+            "risk": 0.08
+          }
+        }
       ]
     },
     {
-      "id": "ev-guard", "route": ["road", "short", "water"], "title": "부상당한 경비병",
+      "id": "ev-guard",
+      "route": [
+        "road",
+        "short",
+        "water"
+      ],
+      "title": "부상당한 경비병",
       "scene": "붕대가 피로 굳었다. 손에 은화 한 닢을 쥐고 있다. 자기 몫이라고 말한다. 목소리가 작다.",
       "choices": [
-        { "id": "heal", "label": "치료비를 낸다", "sub": "은화 30 · 신뢰 +3", "after": "호위가 끝까지 남는다", "effects": { "silver": -30, "trust": 3 } },
-        { "id": "leave", "label": "방치한다", "sub": "위압 +2", "after": "아무도 묻지 않는다", "effects": { "awe": 2 } }
+        {
+          "id": "heal",
+          "label": "치료비를 낸다",
+          "sub": "은화 30 · 신뢰 +3",
+          "after": "호위가 끝까지 남는다",
+          "effects": {
+            "silver": -30,
+            "trust": 3
+          }
+        },
+        {
+          "id": "leave",
+          "label": "방치한다",
+          "sub": "위압 +2",
+          "after": "아무도 묻지 않는다",
+          "effects": {
+            "awe": 2
+          }
+        }
       ]
     }
   ],
   "upgrades": [
-    { "id": "wagon1", "axis": "마차", "name": "마차 보강", "desc": "적재 20칸 → 32칸", "cost": 1200, "need": null },
-    { "id": "wagon2", "axis": "마차", "name": "2대 편성", "desc": "적재 32칸 → 50칸", "cost": 3600, "need": "wagon1" },
-    { "id": "network1", "axis": "정보망", "name": "소문상 계약", "desc": "소문 진열 4 → 5장", "cost": 2000, "need": null },
-    { "id": "network2", "axis": "정보망", "name": "전 도시 정보망", "desc": "확답 해금 · 소문 신선도 +1턴", "cost": 7000, "need": "network1" },
-    { "id": "talentAccountant", "axis": "인재", "name": "회계사 영입", "desc": "위약금 −50%", "cost": 900, "need": null },
-    { "id": "talentRia", "axis": "인재", "name": "리아 영입", "desc": "가짜 소문 30% 사전 경고", "cost": 1500, "need": null },
-    { "id": "warehouse1", "axis": "창고", "name": "창고 임차", "desc": "도시 창고 +15칸", "cost": 800, "need": null },
-    { "id": "warehouse2", "axis": "창고", "name": "창고 매입", "desc": "도시 창고 +40칸", "cost": 2400, "need": "warehouse1" }
+    {
+      "id": "wagon1",
+      "axis": "마차",
+      "name": "마차 보강",
+      "desc": "적재 20칸 → 28칸",
+      "cost": 1200,
+      "need": null
+    },
+    {
+      "id": "wagon2",
+      "axis": "마차",
+      "name": "2대 편성",
+      "desc": "적재 28칸 → 36칸",
+      "cost": 3600,
+      "need": "wagon1"
+    },
+    {
+      "id": "network1",
+      "axis": "정보망",
+      "name": "소문상 계약",
+      "desc": "소문 진열 4 → 5장",
+      "cost": 2000,
+      "need": null
+    },
+    {
+      "id": "network2",
+      "axis": "정보망",
+      "name": "전 도시 정보망",
+      "desc": "확답 해금 · 소문 신선도 +1턴",
+      "cost": 7000,
+      "need": "network1"
+    },
+    {
+      "id": "talentAccountant",
+      "axis": "인재",
+      "name": "회계사 영입",
+      "desc": "위약금 −50%",
+      "cost": 900,
+      "need": null
+    },
+    {
+      "id": "talentRia",
+      "axis": "인재",
+      "name": "리아 영입",
+      "desc": "가짜 소문 30% 사전 경고",
+      "cost": 1500,
+      "need": null
+    },
+    {
+      "id": "warehouse1",
+      "axis": "창고",
+      "name": "창고 임차",
+      "desc": "도시 창고 +15칸",
+      "cost": 800,
+      "need": null
+    },
+    {
+      "id": "warehouse2",
+      "axis": "창고",
+      "name": "창고 매입",
+      "desc": "도시 창고 +40칸",
+      "cost": 2400,
+      "need": "warehouse1"
+    }
   ],
   "story": {
     "opening": [
-      { "who": "아셀 폰 하르덴", "line": "아버지의 장부는 마지막 장이 찢겨 있었다. 찢은 사람은 처형당했고, 찢긴 장은 아직 값이 매겨지지 않았다." },
-      { "who": "채권자 도렌", "line": "3,000 은화. 열다섯 번의 계절이면 충분하겠지. 그때까지 네 장부가 네 목숨을 대신한다." },
-      { "who": "아셀 폰 하르덴", "line": "값에 무엇이 포함됩니까. 나는 그 질문 하나로 이 도시를 걷겠습니다." }
+      {
+        "who": "아셀 폰 하르덴",
+        "line": "아버지의 장부는 마지막 장이 찢겨 있었다. 찢은 사람은 처형당했고, 찢긴 장은 아직 값이 매겨지지 않았다."
+      },
+      {
+        "who": "채권자 도렌",
+        "line": "3,000 은화. 열다섯 번의 계절이면 충분하겠지. 그때까지 네 장부가 네 목숨을 대신한다."
+      },
+      {
+        "who": "아셀 폰 하르덴",
+        "line": "값에 무엇이 포함됩니까. 나는 그 질문 하나로 이 도시를 걷겠습니다."
+      }
     ],
     "chapterEnd": {
       "title": "첫 번째 장부가 닫힌다",

@@ -226,11 +226,11 @@
         "fakeWarn": 0.3
       },
       "wagon1": {
-        "cap": 32.0,
+        "cap": 28.0,
         "cost": 1200
       },
       "wagon2": {
-        "cap": 50.0,
+        "cap": 36.0,
         "cost": 3600
       },
       "warehouse1": {

@@ -70,3 +70,47 @@ $ python3 qa/csv2json.py --check      ✅ 152행 동기
 $ python3 qa/lint_modules.py          ✅ 모듈 12개 통과
 $ bash qa/isolation_check.sh          ✅ medieval-guild/ 밖 변경 0
 ```
+
+---
+
+# 스케일 업 1단계 리포트 — 대륙·도시·NPC·마차 진화 3D 확장
+
+실행 2026-12-18 · 브랜치 `choco/medieval-guild-scale-up` (origin/main `951dcc3` 기반)
+
+## 1. 불변식·시나리오 (qa/run.html) — 29/29 PASS
+
+기존 27건 전부 PASS에 신규 2건 추가:
+
+| # | 항목 | 결과 |
+|---|---|---|
+| 28 | 마차 진화 — 적재 20 → 28 → 36칸 (3D 마차 등급과 동기화) | PASS |
+| 29 | 마차 진화 — 새 칸수에서도 적재 초과 가드가 산다 | PASS |
+
+100판 밸런스 시뮬: 파산 38 · 상환 62 (기존 균형 유지).
+
+## 2. 3D 월드 실측 (headless Chromium)
+
+| 항목 | 기준 | 실측 |
+|---|---|---|
+| 걷는 주민 | 도시당 8명 이상 | 40명 (5×8) |
+| 범선 | 3척 순항 | 3 |
+| 라이벌 상단 마차 | 2대 | 2 |
+| 마차 등급 진화 | 0→1→2 즉시 반영 | 확인 |
+| 그림자 | PCFSoft 주광 | on (2048) |
+| 콘솔 오류 | 0 | 0 (모바일/데스크톱) |
+
+## 3. 화면 검수 (실화면 캡처)
+
+| 파일 | 뷰포트 | 내용 |
+|---|---|---|
+| `downloads/guild-scale-mobile.png` | 844×390 | 3배 대륙 타이틀 — 만·숲·산맥·5도시·천구 |
+| `downloads/guild-scale-desktop.png` | 1440×900 | 같은 장면 광각 |
+| `downloads/guild-scale-desktop-travel.png` | 1440×900 | 아르덴 근접 — 연질 그림자·화로·흉벽·라이벌 마차 |
+
+## 4. 격리
+
+```
+$ bash qa/isolation_check.sh origin/main   ✅ medieval-guild/ 밖 변경 0
+$ python3 qa/csv2json.py --check           ✅ CSV·JSON 동기
+$ python3 qa/lint_modules.py               ✅ 통과
+```

@@ -63,8 +63,15 @@ export function render() {
   hintLandscape();
 }
 
+function caravanTierOf(state) {
+  if (state.upgrades.includes('wagon2')) return 2;
+  if (state.upgrades.includes('wagon1')) return 1;
+  return 0;
+}
+
 function syncWorld(state) {
   if (!world) return;
+  world.setCaravanTier?.(caravanTierOf(state));
   if (state.phase === 'TRANSIT' && state.trip) {
     const trip = state.trip;
     const total = Math.max(1, trip.turnsTotal || 1);

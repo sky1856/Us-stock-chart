@@ -133,9 +133,9 @@ season.winter,grain,1.10,number,겨울 곡물
 season.winter,iron,1.15,number,겨울 철
 season.winter,wool,1.00,number,겨울 모직
 upgrade.wagon1,cost,1200,int,마차 1단계
-upgrade.wagon1,cap,32,number,마차 1단계 적재
+upgrade.wagon1,cap,28,number,마차 1단계 적재
 upgrade.wagon2,cost,3600,int,마차 2단계
-upgrade.wagon2,cap,50,number,마차 2단계 적재
+upgrade.wagon2,cap,36,number,마차 2단계 적재
 upgrade.network1,cost,2000,int,정보망 1단계
 upgrade.network1,shop,5,int,정보망 1단계 소문 진열
 upgrade.network2,cost,7000,int,정보망 2단계
