@@ -78,7 +78,9 @@
       "noneLoss": 1.0
     },
     "event": {
+      "ambushChance": 0.12,
       "chanceRoad": 0.45,
+      "chanceSea": 0.65,
       "chanceShort": 0.75,
       "chanceWater": 0.6,
       "lossMax": 0.4,
@@ -119,7 +121,7 @@
     },
     "meta": {
       "project": "SALT_WHISPER",
-      "rev": 1
+      "rev": 2
     },
     "misc": {
       "perTrip": 6,
@@ -142,11 +144,17 @@
       "trustGreed": -10
     },
     "route": {
+      "longHaulTurns": 2,
       "roadRisk": 0.1,
       "roadToll": 0.02,
+      "seaBulkMax": 0.15,
+      "seaBulkPerUnit": 0.006,
+      "seaRisk": 0.22,
+      "seaToll": 0.02,
       "shortRisk": 0.3,
       "shortToll": 0.0,
       "turnsRoad": 1,
+      "turnsSea": 1,
       "turnsShort": 1,
       "turnsWater": 1,
       "waterRisk": 0.2,
@@ -204,6 +212,19 @@
       "trustGoal": 45,
       "tutorialFactTurn": 1
     },
+    "tactic": {
+      "baitAwe": 2,
+      "baitLoss": 0.08,
+      "chargeAwe": 35,
+      "chargeAweGain": 3,
+      "chargeEscort": 2,
+      "chargeFailLoss": 0.22,
+      "chargeLootMax": 130,
+      "chargeLootMin": 50,
+      "chargeTrustFail": -4,
+      "seaRansom": 90,
+      "tollSilver": 45
+    },
     "turn": {
       "days": 5,
       "perSeason": 4
@@ -245,7 +266,7 @@
   },
   "meta": {
     "note": "자동 생성 파일. 직접 고치지 말고 CSV를 고친 뒤 python3 qa/csv2json.py 를 실행한다.",
-    "rows": 152,
+    "rows": 171,
     "source": "data/balance_v1.csv"
   }
 }

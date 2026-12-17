@@ -18,6 +18,25 @@ export function capacity(state, B) {
   return cap;
 }
 
+/* ── 해상 항로 — 살트미어 ↔ 카스텔 로쉬 전용 수로 ── */
+export const SEA_PAIR = ['castel', 'saltmier'];
+export function isSeaPair(a, b) {
+  if (!a || !b || a === b) return false;
+  const key = [a, b].slice().sort().join('-');
+  return key === SEA_PAIR.slice().sort().join('-');
+}
+/** 경로별 이동 턴 — 이 항구 구간의 육로만 해안 절벽을 돌아 longHaulTurns(2턴)이다. */
+export function routeTurnsFor(route, from, to, B) {
+  const base = B.route['turns' + route[0].toUpperCase() + route.slice(1)] || 1;
+  if (route !== 'sea' && isSeaPair(from, to)) return Math.max(base, B.route.longHaulTurns || base);
+  return base;
+}
+/** 해상 대량 수송 이점 — 실어 나른 단위수가 많을수록 매출 보너스가 커진다(상한 있음). */
+export function seaBulkBonus(unitsSold, B) {
+  if (!(unitsSold > 0)) return 0;
+  return Math.min(B.route.seaBulkMax || 0, (B.route.seaBulkPerUnit || 0) * unitsSold);
+}
+
 export function goodWeight(state, good, B, route) {
   let w = B.good[good].weight;
   if (route === 'water' && (good === 'spice' || good === 'jewel')) w *= 1 - B.route.waterWeightCut;
@@ -225,6 +244,11 @@ export function quoteSettlement(state, ctx, choice) {
   // 남은 화물은 현물 판매
   sellUnitsAll(cargo, (g, qty) => sellUnits(g, qty, 1));
 
+  // 해상 항로 — 대량 수송 이점(매출 보너스)
+  const unitsSold = Object.values(sold).reduce((a, b) => a + b, 0);
+  const bulkBonus = trip && trip.route === 'sea' ? seaBulkBonus(unitsSold, B) : 0;
+  if (bulkBonus > 0) revenue *= 1 + bulkBonus;
+
   const tollRate = trip ? B.route[trip.route + 'Toll'] || 0 : 0;
   const toll = revenue * tollRate;
   const escortFee = trip ? B.escort[trip.escort + 'Cost'] || 0 : 0;
@@ -235,6 +259,7 @@ export function quoteSettlement(state, ctx, choice) {
   return {
     ok: true, choice, city, revenue, toll, escortFee, misc, penalty, cost, net,
     trust, awe, grudge, greedy, sold, contractQty, contract,
+    bulkBonus, unitsSold,
     boost: choice === 'greed' && state.shocks.some((s) => s.city === city && s.mult >= 1.25 && s.until >= state.turn),
   };
 }
@@ -261,6 +286,7 @@ export function ledgerLine(quote, state, ctx) {
     if (soldGoods.length > 1) parts.push('외 ' + (soldGoods.length - 1) + '종');
   }
   if (quote.greedy) parts.push((quote.boost ? '폭리 ×' + ctx.B.greed.famineMult.toFixed(2) : '폭리 ×' + ctx.B.greed.spotMult.toFixed(2)));
+  if (quote.bulkBonus > 0) parts.push('대량 수송 +' + Math.round(quote.bulkBonus * 100) + '%');
   if (quote.choice === 'contract') parts.push('계약 이행');
   if (quote.choice === 'delay') parts.push('지연 납품 · 위약금 ' + Math.round(quote.penalty));
   if (quote.choice === 'break') parts.push('파기 · 위약금 ' + Math.round(quote.penalty));

@@ -187,7 +187,7 @@
 .sw-dest.on b{color:var(--salt-100)}
 .sw-routes{display:grid;gap:6px}
 .sw-route{
-  display:grid;grid-template-columns:56px 1fr auto;align-items:center;gap:8px;
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;
   text-align:left;padding:10px 12px;min-height:52px;border-radius:8px;
   border:1px solid #332C24;background:#1F1A15;color:var(--salt-200);
   font-family:var(--sans);cursor:pointer;
@@ -376,4 +376,71 @@
   .sw-rc-lines .sw-rc-line dd{font-size:10.5px;line-height:1.45}
   .sw-rc-foot{padding:4px 0 8px;font-size:10px}
   .sw-receipt .sw-btn{min-height:38px;font-size:12.5px}
+}
+
+/* ── 스케일 업 2단계 — 해상 항로 · 전술 습격 · 판결문 ── */
+.sw-portmark{display:inline-block;margin-left:5px;font-style:normal;font-size:8px;letter-spacing:.06em;color:#2A231C;background:var(--gold);border-radius:3px;padding:1px 4px;vertical-align:2px}
+.sw-route-sea{border-color:#4A4030;background:linear-gradient(90deg,#1D2422,#1F1A15 62%)}
+.sw-route-sea.on{border-color:#7FA6A0;background:linear-gradient(90deg,#1E2C2B,#243029 70%)}
+.sw-turnbadge{display:inline-block;margin-left:6px;font-style:normal;font-size:9px;letter-spacing:.04em;color:var(--gold);border:1px solid rgba(201,164,76,.45);border-radius:999px;padding:0 5px}
+.sw-shipbadge{color:#8FB6AE !important}
+.sw-route-tags{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.sw-route-tags em{font-size:9px}
+.sw-seanote{margin:7px 0 0;padding:7px 10px;border-left:2px solid #7FA6A0;background:rgba(30,44,43,.5);border-radius:0 6px 6px 0;font-size:10px;line-height:1.55;color:#B9C8C2}
+.sw-dest em.sw-portmark{position:absolute;top:6px;right:6px}
+.sw-dest{position:relative}
+
+.sw-eventbar.sw-ambush{background:radial-gradient(130% 120% at 50% 0%, rgba(58,32,26,.97), rgba(20,14,12,.98) 72%);border-color:#7A4030}
+.sw-ambush .sw-kicker{color:#D9786B}
+.sw-choice.sw-tactic{border-color:#4A3B2C}
+.sw-choice-hint{display:block;margin-top:4px;font-size:8.5px;letter-spacing:.03em;color:#8C8A84}
+.sw-choice-hint.ok{color:#8FA98B}
+.sw-choice-hint.warn{color:#D9786B}
+.sw-rc-lines .sw-rc-bulk dd{color:#3E6B4A;font-weight:600}
+
+/* 판결문 */
+.sw-ending.sw-verdict{width:min(600px,94vw);padding:22px 24px 20px}
+.sw-verdict-head{display:grid;gap:2px}
+.sw-verdict-main{display:grid;gap:12px}
+.sw-verdict-col{min-width:0}
+.sw-verdict-side{min-width:0}
+.sw-verdict-side .sw-ending-stats{margin-bottom:10px}
+.sw-verdict-picks{margin:0 0 12px}
+.sw-verdict-picks h3{font-family:var(--serif);font-size:9.5px;letter-spacing:.12em;color:#7A6349;margin:8px 0 3px}
+.sw-verdict-picks p{margin:0 0 3px;font-size:10px;line-height:1.45;color:#5C4835}
+.sw-verdict-picks p b{color:#3E6B4A;margin-right:3px;font-variant-numeric:tabular-nums}
+.sw-verdict-picks p b.sw-neg{color:var(--seal)}
+@media (min-width: 980px){
+  .sw-ending.sw-verdict{width:min(940px,92vw);max-height:94vh}
+  .sw-verdict-main{grid-template-columns:minmax(0,1.45fr) minmax(260px,.72fr);gap:22px}
+  .sw-verdict-side{border-left:1px solid rgba(93,61,38,.22);padding-left:20px}
+  .sw-verdict-side .sw-ending-stats{grid-template-columns:repeat(2,1fr);gap:1px;background:rgba(93,61,38,.25)}
+  .sw-verdict-side .sw-ending-stats>div:nth-child(1){grid-column:1/-1}
+}
+.sw-verdict-case{margin:0 0 12px;padding-bottom:12px;border-bottom:1px solid rgba(93,61,38,.25);font-family:var(--serif);font-size:11.5px;line-height:1.7;color:#5C4835}
+.sw-title-chip{margin:0 0 10px;padding:9px 12px;border:1px solid rgba(93,61,38,.35);border-radius:10px;background:linear-gradient(160deg,rgba(255,250,238,.55),rgba(255,246,228,.18));display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
+.sw-title-chip span{flex:0 0 auto;white-space:nowrap;font-size:9.5px;letter-spacing:.14em;color:#8B6137;padding-top:2px}
+.sw-title-chip strong{flex:0 0 auto;font-family:var(--serif);font-size:17px;color:#5D1D17;letter-spacing:.01em}
+.sw-title-chip i{flex:1 1 100%;font-style:normal;font-size:10.5px;line-height:1.55;color:#7A6349}
+.sw-verdict-lede{margin:0 0 8px;font-size:10.5px;line-height:1.6;color:#7A6349}
+.sw-verdict-list{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:0;counter-reset:vl}
+.sw-verdict-list li{display:grid;grid-template-columns:44px 1fr;gap:8px;padding:5px 0;border-bottom:1px dashed rgba(93,61,38,.22);opacity:0;animation:swVerdictIn .46s cubic-bezier(.2,.7,.3,1) forwards}
+.sw-vl-turn{font-size:9px;letter-spacing:.06em;color:#8B6137;font-variant-numeric:tabular-nums;padding-top:2px}
+.sw-vl-text{font-family:var(--serif);font-size:11.5px;line-height:1.55;color:#2B2118}
+.sw-vl-slay .sw-vl-text,.sw-vl-slay-fail .sw-vl-text{color:#5D1D17}
+.sw-vl-greed .sw-vl-text,.sw-vl-break .sw-vl-text{color:#6B2A20}
+.sw-vl-sea .sw-vl-text{color:#274E4A}
+.sw-verdict-list .sw-vl-skip{opacity:1 !important;animation:none !important;border-bottom:0 !important;padding:2px 0 !important}
+.sw-verdict-list .sw-vl-skip .sw-vl-turn{color:transparent}
+.sw-verdict-list .sw-vl-skip .sw-vl-text{color:#9A845F;font-style:italic;font-size:10.5px}
+.sw-vl-seal .sw-vl-text{font-weight:600;color:#3A2A16}
+@keyframes swVerdictIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){
+  .sw-verdict-list li{opacity:1;animation:none !important}
+}
+@media (max-height: 520px){
+  .sw-ending.sw-verdict{padding:16px 18px}
+  .sw-verdict-list li{padding:4px 0}
+  .sw-vl-text{font-size:11px}
+  .sw-title-chip strong{font-size:15px}
 }

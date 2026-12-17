@@ -75,7 +75,7 @@ body{
 .sw-dockbtn.on{background:rgba(234,213,182,.14);border-color:#5A4B38;color:var(--salt-100)}
 .sw-dockbtn:active{background:rgba(234,213,182,.1)}
 .sw-dockbtn.sw-primary{background:linear-gradient(180deg,#F1E6CE,#DCC49B);color:#241B12;font-weight:700;border-color:#C9AE83}
-.sw-dock-note{font-size:11px;color:var(--silver-700);padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw-dock-note{font-size:11px;color:var(--silver-700);padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 auto;min-width:0}
 .sw-dock-badge{font-size:9px;color:var(--gold);border:1px solid #5A4526;border-radius:999px;padding:2px 7px;margin-left:4px}
 
 /* ── 사이드 드로어 */

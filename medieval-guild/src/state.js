@@ -39,6 +39,7 @@ export function createInitialState(seed, ctx) {
     event: null,
     eventsThisTrip: 0,
     lastEventId: null,
+    verdictLog: [],
     ledger: [],
     settledIds: [],
     brokeTurns: 0,

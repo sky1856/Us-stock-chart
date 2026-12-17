@@ -79,7 +79,7 @@ function syncWorld(state) {
     const wanted = state.event ? 0.5 : Math.min(1, Math.max(0.9, base));
     const p = Math.max(travelSeen[trip.settlementId] || 0, wanted);
     travelSeen[trip.settlementId] = p;
-    world.setScene({ mode: 'travel', from: trip.from, to: trip.to, progress: p });
+    world.setScene({ mode: 'travel', from: trip.from, to: trip.to, route: trip.route, progress: p });
     world.setTravelProgress(p, { pause: !!state.event });
   } else if (state.phase === 'TITLE' || state.phase === 'ENDING') {
     world.setScene({ mode: 'title' });
@@ -113,9 +113,11 @@ function dockHtml(state) {
   const d = ui.drawer;
   const phase = state.phase;
   if (phase === 'TRANSIT') {
+    const sea = state.trip && state.trip.route === 'sea';
+    const left = state.trip ? Math.max(0, state.trip.turnsLeft) : 0;
     return `<div class="sw-dock-in">
-      <span class="sw-dock-note">${state.event ? '길 위의 사건 — 선택이 필요하다' : '마차가 길 위에 있다'}</span>
-      ${state.event ? '' : `<button class="sw-btn sw-primary sw-dockbtn" data-act="advance">계속 간다</button>`}
+      <span class="sw-dock-note">${state.event ? (sea ? '바다 위의 사건 — 지휘가 필요하다' : '길 위의 사건 — 선택이 필요하다') : (sea ? '해상 · ' + left + '턴' : (state.trip && state.trip.turnsTotal > 1 ? '해안 육로 · ' + left + '턴' : '대로 · ' + left + '턴'))}</span>
+      ${state.event ? '' : `<button class="sw-btn sw-primary sw-dockbtn" data-act="advance">${sea ? '돛을 펴라' : '계속 간다'}</button>`}
       <button class="sw-dockbtn" data-act="open" data-drawer="ledger">장부</button>
     </div>`;
   }
@@ -308,53 +310,90 @@ function activeContract(k, state) {
 }
 
 /* ───────────── 길 ───────────── */
+function routesFor(state, dest) {
+  const list = C().routeOrder.slice();
+  if (dest && Econ.isSeaPair(state.city, dest)) list.push('sea');
+  return list;
+}
+
 function routeHtml(state, sv) {
   const dest = state.dest;
   const cities = C().cityOrder.filter((c) => c !== state.city);
   const waterClosed = Econ.seasonKey(state.turn, B()) === 'winter';
   const load = Econ.cargoWeight(state, B(), ui.route);
+  const routes = dest ? routesFor(state, dest) : C().routeOrder;
+  const turnsOf = (r) => (dest ? Econ.routeTurnsFor(r, state.city, dest, B()) : 1);
   const rows = dest ? C().goodOrder.map((g) => ({ g, value: Econ.estimatedSellPrice(state, dest, g, ctx), base: B().good[g].base })) : [];
+  const seaNow = dest && Econ.isSeaPair(state.city, dest);
   return `
     <div class="sw-block-head"><h3>어디로</h3><span>${esc(C().cities[state.city].name)}에서</span></div>
     <div class="sw-dests">
       ${cities.map((c) => `<button class="sw-dest ${dest === c ? 'on' : ''}" data-act="dest" data-city="${c}">
-        <b>${esc(C().cities[c].name)}</b><span>${esc(C().cities[c].epithet)}</span></button>`).join('')}
+        <b>${esc(C().cities[c].name)}</b><span>${esc(C().cities[c].epithet)}</span>${Econ.isSeaPair(state.city, c) ? '<em class="sw-portmark">항구</em>' : ''}</button>`).join('')}
     </div>
     ${dest ? `
-    <div class="sw-block-head"><h3>어느 길로</h3><span>세 길 모두 1턴</span></div>
+    <div class="sw-block-head"><h3>어느 길로</h3><span>${seaNow ? '바다를 건너면 한 계절' : '세 길 모두 1턴'}</span></div>
     <div class="sw-routes">
-      ${C().routeOrder.map((r) => {
+      ${routes.map((r) => {
         const dis = r === 'water' && waterClosed;
-        return `<button class="sw-route ${ui.route === r ? 'on' : ''}" data-act="route" data-route="${r}" ${dis ? 'disabled' : ''}>
-          <b>${esc(C().routes[r].name)}</b><span>${esc(C().routes[r].line)}</span>${dis ? '<em>겨울 폐쇄</em>' : ''}</button>`;
+        const t = turnsOf(r);
+        const line = r === 'sea'
+          ? '대량 수송 +최대 ' + Math.round(B().route.seaBulkMax * 100) + '% · 해적·풍랑'
+          : C().routes[r].line;
+        return `<button class="sw-route ${ui.route === r ? 'on' : ''} ${r === 'sea' ? 'sw-route-sea' : ''}" data-act="route" data-route="${r}" ${dis ? 'disabled' : ''}>
+          <b>${esc(C().routes[r].name)}</b><span>${esc(line)}</span>
+          <span class="sw-route-tags">${t > 1 ? `<em class="sw-turnbadge">${t}턴</em>` : ''}${r === 'sea' ? '<em class="sw-shipbadge">범선</em>' : ''}${dis ? '<em>겨울 폐쇄</em>' : ''}</span></button>`;
       }).join('')}
     </div>
-    <div class="sw-block-head"><h3>호위</h3><span>유지비는 도착 정산</span></div>
+    ${ui.route === 'sea' ? `<p class="sw-seanote">${esc(C().routes.sea.note)}</p>` : ''}
+    <div class="sw-block-head"><h3>호위</h3><span>${ui.route === 'sea' ? '유지비는 도착 정산' : '유지비는 도착 정산'}</span></div>
     <div class="sw-escorts">
-      ${[[0, '호위 없음', '손실 100%'], [1, '용병 3인', '손실 50% · 25'], [2, '기병 포함', '손실 25% · 60']].map(([lv, name, note]) => `
+      ${[[0, '호위 없음', '손실 100%'], [1, '용병 3인', '손실 50% · ' + B().escort.mercCost], [2, '기병 포함', '손실 25% · ' + B().escort.cavalryCost]].map(([lv, name, note]) => `
         <button class="sw-escort ${ui.escort === lv ? 'on' : ''}" data-act="escort" data-level="${lv}"><b>${name}</b><span>${note}</span></button>`).join('')}
     </div>
     <div class="sw-block-head"><h3>${esc(C().cities[dest].name)} 예상 시세</h3><span>도착해야 실제 값</span></div>
     <table class="sw-est">${rows.map((r) => `<tr><td>${esc(C().goods[r.g].name)}</td><td class="sw-num">${F.silver(r.value)}</td><td>기준 ${r.base}</td></tr>`).join('')}</table>
     <p class="sw-fine">예상 시세는 소문의 예고값이다. 정확도만큼 실제 시장이 다르다.</p>
     <div class="sw-depart">
-      <div class="sw-depart-sum"><span>적재 ${F.silver(load)} / ${sv.capacity}칸</span><span>${esc(C().routes[ui.route].name)}</span></div>
-      <button class="sw-btn sw-primary" data-act="depart" ${load > sv.capacity + 1e-9 ? 'disabled' : ''}>${load > sv.capacity + 1e-9 ? '적재 초과' : '마차를 몬다'}</button>
+      <div class="sw-depart-sum"><span>적재 ${F.silver(load)} / ${sv.capacity}칸</span><span>${esc(C().routes[ui.route].name)} · ${turnsOf(ui.route)}턴</span></div>
+      <button class="sw-btn sw-primary" data-act="depart" ${load > sv.capacity + 1e-9 ? 'disabled' : ''}>${load > sv.capacity + 1e-9 ? '적재 초과' : (ui.route === 'sea' ? '돛을 펴라' : '마차를 몬다')}</button>
     </div>` : `<p class="sw-fine">목적지를 고르면 예상 시세가 열린다.</p>`}`;
 }
 
 /* ───────────── 이동 이벤트 ───────────── */
 function eventStage(state) {
-  return `<article class="sw-eventbar">
-    <div class="sw-ev-head"><span class="sw-kicker">이동 중 이벤트</span><h2>${esc(state.event.title)}</h2></div>
+  const kind = state.event.kind || 'road';
+  const kicker = kind === 'ambush' ? '매복 구간 · 세 갈래의 답' : kind === 'sea' ? '해상 사건' : '이동 중 이벤트';
+  const T = B().tactic;
+  const strong = state.awe >= T.chargeAwe || state.escort >= T.chargeEscort;
+  return `<article class="sw-eventbar ${kind === 'ambush' ? 'sw-ambush' : ''}">
+    <div class="sw-ev-head"><span class="sw-kicker">${kicker}</span><h2>${esc(state.event.title)}</h2></div>
     <p class="sw-scene">${esc(state.event.scene)}</p>
     <div class="sw-ev-choices">
-      ${state.event.choices.map((c) => `
-        <button class="sw-choice" data-act="event" data-choice="${c.id}">
+      ${state.event.choices.map((c) => {
+        const tactic = c.effects && c.effects.tactic;
+        const toll = tactic === 'toll' ? (c.effects.tacticSilver != null ? c.effects.tacticSilver : T.tollSilver) : 0;
+        const poor = tactic === 'toll' && state.silver < toll;
+        // 카드의 숫자는 밸런스(B)에서 직접 계산한다 — CSV를 고치면 카드도 같이 움직인다.
+        const sub = tactic === 'charge' ? `위압 ${T.chargeAwe} 이상·기병 호위면 피해 없이 전리품`
+          : tactic === 'bait' ? `화물 ${Math.round(T.baitLoss * 100)}%를 길에 던진다`
+          : tactic === 'toll' ? `은화 ${toll}`
+          : c.sub;
+        const after = tactic === 'charge' ? `약하면 화물 ${Math.round(T.chargeFailLoss * 100)}%를 잃는다`
+          : tactic === 'bait' ? '은화도 신뢰도 잃지 않는다'
+          : tactic === 'toll' ? '장부에 한 줄, 명성은 그대로'
+          : c.after;
+        const hint = tactic === 'charge'
+          ? (strong ? '<span class="sw-choice-hint ok">돌격 우세 — 위압 ' + state.awe + '</span>' : '<span class="sw-choice-hint">위압 ' + T.chargeAwe + ' 또는 기병 호위 필요</span>')
+          : tactic === 'bait' ? '<span class="sw-choice-hint">화물을 버리고 명성을 지킨다</span>'
+          : tactic === 'toll' ? `<span class="sw-choice-hint ${poor ? 'warn' : ''}">${poor ? '은화 부족' : '은화 ' + toll + ' 보유'}</span>` : '';
+        return `<button class="sw-choice ${tactic ? 'sw-tactic' : ''}" data-act="event" data-choice="${c.id}" ${poor ? 'disabled' : ''}>
           <span class="sw-choice-top"><b>${esc(c.label)}</b></span>
-          <span class="sw-choice-sub">${esc(c.sub)}</span>
-          ${c.after ? `<span class="sw-after">${esc(c.after)}</span>` : ''}
-        </button>`).join('')}
+          <span class="sw-choice-sub">${esc(sub)}</span>
+          ${after ? `<span class="sw-after">${esc(after)}</span>` : ''}
+          ${hint}
+        </button>`;
+      }).join('')}
     </div>
   </article>`;
 }
@@ -407,6 +446,7 @@ function receiptStage(state) {
       <div><dt>호위</dt><dd>−${F.silver(r.escortFee)}</dd></div>
       <div><dt>잡비</dt><dd>−${F.silver(r.misc)}</dd></div>
       ${r.penalty ? `<div class="sw-pen"><dt>위약금</dt><dd>−${F.silver(r.penalty)}</dd></div>` : ''}
+      ${r.bulkBonus > 0 ? `<div class="sw-rc-bulk"><dt>대량 수송 (${r.unitsSold}단위)</dt><dd>+${Math.round(r.bulkBonus * 100)}%</dd></div>` : ''}
       <div class="sw-rc-line"><dt>장부</dt><dd>${esc(r.line)}</dd></div>
     </dl>
     <div class="sw-rc-foot"><span>은화</span><b>${F.integer(r.silverBefore)} → ${F.integer(r.silverAfter)}</b></div>
@@ -416,25 +456,47 @@ function receiptStage(state) {
 
 function endingStage(state) {
   const e = state.ending || { title: '끝', body: '' };
+  const v = e.verdict || null;
   const settles = state.ledger.filter((l) => l.kind === 'settle');
-  const best = [...settles].sort((a, b) => b.net - a.net).slice(0, 3);
-  const worst = [...settles].sort((a, b) => a.net - b.net).slice(0, 3);
-  return `<div class="sw-endwrap"><article class="sw-ending">
-    <span class="sw-kicker">${e.id === 'cleared' ? 'CHAPTER I · CLEARED' : 'CHAPTER I · CLOSED'}</span>
-    <h1>${esc(e.title)}</h1>
-    <p class="sw-body">${esc(e.body)}</p>
-    <div class="sw-ending-stats">
-      <div><span>턴</span><b>${Math.min(15, state.turn)}</b></div>
-      <div><span>은화</span><b>${F.integer(state.silver)}</b></div>
-      <div><span>신뢰</span><b>${state.trust}</b></div>
-      <div><span>위압</span><b>${state.awe}</b></div>
-      <div><span>남은 빚</span><b>${F.integer(state.debt)}</b></div>
+  const best = [...settles].sort((a, b) => b.net - a.net).slice(0, 2);
+  const worst = [...settles].sort((a, b) => a.net - b.net).slice(0, 2);
+  const lines = v && v.lines ? v.lines : [];
+  return `<div class="sw-endwrap"><article class="sw-ending sw-verdict">
+    <header class="sw-verdict-head">
+      <span class="sw-kicker">${esc(v ? v.kicker : 'CHAPTER I · CLOSED')}</span>
+      <h1>${esc(v ? v.heading : e.title)}</h1>
+      <p class="sw-verdict-case">${esc(e.title)} · ${esc(e.body)}</p>
+    </header>
+    <div class="sw-verdict-main">
+      <div class="sw-verdict-col">
+        ${v ? `<div class="sw-title-chip">
+          <span>칭호</span><strong>${esc(v.titleName)}</strong><i>${esc(v.titleLine)}</i>
+        </div>
+        <p class="sw-verdict-lede">${esc(v.lede)}</p>
+        <ol class="sw-verdict-list">
+          ${lines.map((l, i) => `<li class="sw-vl-${esc(l.kind)}" style="animation-delay:${(0.25 + i * 0.14).toFixed(2)}s">
+            <span class="sw-vl-turn">${l.turn ? '턴 ' + String(l.turn).padStart(2, '0') : '—'}</span>
+            <span class="sw-vl-text">${esc(l.text)}</span>
+          </li>`).join('') || '<li class="sw-muted">남은 결정이 없다. 장부는 비어 있다.</li>'}
+        </ol>` : ''}
+      </div>
+      <aside class="sw-verdict-side">
+        <div class="sw-ending-stats">
+          <div><span>턴</span><b>${Math.min(15, state.turn)}</b></div>
+          <div><span>은화</span><b>${F.integer(state.silver)}</b></div>
+          <div><span>신뢰</span><b>${state.trust}</b></div>
+          <div><span>위압</span><b>${state.awe}</b></div>
+          <div><span>남은 빚</span><b>${F.integer(state.debt)}</b></div>
+        </div>
+        <div class="sw-verdict-picks">
+          <h3>가장 큰 이익</h3>
+          ${best.map((l) => `<p><b>+${F.integer(l.net)}</b> ${esc(l.line)}</p>`).join('') || '<p class="sw-muted">기록 없음</p>'}
+          <h3>가장 아픈 청구서</h3>
+          ${worst.map((l) => `<p><b class="sw-neg">${F.integer(l.net)}</b> ${esc(l.line)}</p>`).join('') || '<p class="sw-muted">기록 없음</p>'}
+        </div>
+        <button class="sw-btn sw-primary" data-act="restart">새 장부를 연다</button>
+      </aside>
     </div>
-    <div class="sw-end-ledger">
-      <h3>수익 상위 3줄</h3>${best.map((l) => `<p><b>+${F.integer(l.net)}</b> ${esc(l.line)}</p>`).join('') || '<p class="sw-muted">기록 없음</p>'}
-      <h3>손해 상위 3줄</h3>${worst.map((l) => `<p><b class="sw-neg">${F.integer(l.net)}</b> ${esc(l.line)}</p>`).join('') || '<p class="sw-muted">기록 없음</p>'}
-    </div>
-    <button class="sw-btn sw-primary" data-act="restart">새 장부를 연다</button>
   </article></div>`;
 }
 
@@ -484,7 +546,9 @@ function onClick(ev) {
     case 'qty': changeQty(el.dataset.delta); break;
     case 'sheet-ok': confirmSheet(); break;
     case 'rumor': run({ type: 'BUY_RUMOR', offerId: el.dataset.offer, grade: el.dataset.grade }); break;
-    case 'dest': run({ type: 'PLAN_ROUTE', to: el.dataset.city }); break;
+    case 'dest':
+      if (run({ type: 'PLAN_ROUTE', to: el.dataset.city }) && ui.route === 'sea' && !Econ.isSeaPair(s().city, el.dataset.city)) ui.route = 'road';
+      break;
     case 'route': ui.route = el.dataset.route; render(); break;
     case 'escort': ui.escort = Number(el.dataset.level); render(); break;
     case 'depart': if (run({ type: 'PICK_ROUTE', route: ui.route, escort: ui.escort })) { ui.drawer = null; render(); } break;
@@ -543,6 +607,10 @@ export function handleEffects(effects) {
     if (e.type === 'SFX') play(e.id);
     if (e.type === 'TOAST') toast(e.text);
     if (e.type === 'RIPPLE') ripple();
+    if (e.type === 'CAMP') {
+      const shown = world && world.playCamp ? world.playCamp({ city: e.city }) : false;
+      if (shown) setTimeout(() => toast('모닥불 곁에서 밤을 냈다 · 호위들이 둘러앉았다'), 260);
+    }
   }
 }
 
