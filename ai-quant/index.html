@@ -657,7 +657,7 @@ button{font:inherit;color:inherit}
   .telemetry>span:nth-child(3),.telemetry>span:nth-child(4){display:none}
   .telemetry .ticks{padding:0 6px}
 }
-/* ══ JARVIS TERMINAL POLISH v2 (시안 밀도 강화) ═══════════════════════ */
+/* ══ JARVIS TERMINAL POLISH v2 (밀도 강화) ════════════════════════════ */
 .panel{clip-path:polygon(26px 0,100% 0,100% calc(100% - 26px),calc(100% - 26px) 100%,0 100%,0 26px);
   box-shadow:inset 0 0 0 1px rgba(127,243,255,.07),inset 0 1px 0 rgba(196,242,255,.22),inset 0 -1px 0 rgba(0,0,0,.55),0 46px 90px -66px #000,0 0 72px -30px rgba(42,216,238,.8)}
 .p-t{letter-spacing:.38em;font-size:9.5px}
@@ -810,7 +810,7 @@ button{font:inherit;color:inherit}
 .hero-card{z-index:5;background:linear-gradient(160deg,rgba(5,20,38,.94),rgba(2,8,18,.92));
  box-shadow:0 12px 34px -22px rgba(0,0,0,.95),inset 0 0 22px -16px rgba(42,216,238,.75)}
 @media (max-width:600px){
- .hero-stage{height:452px}
+ .hero-stage{height:540px}
  .hero-core-img.back{width:176%;top:47%}
  .hero-core-img.main{width:154%;top:45%}
  .hero-core-img.detail{width:140%;top:44%}
@@ -974,7 +974,7 @@ body{background-color:#03070A;background-image:
     <div class="hero-top">
       <div class="hero-rank"><span>TOP</span><b id="hero-rank-num">01</b></div>
       <div class="hero-id"><b id="hero-ticker">—</b><span id="hero-name">—</span><span class="hp" id="hero-price">—</span><span id="hero-asof">SNAPSHOT —</span></div>
-      <div class="hero-score"><span>AI SCORE</span><b id="hero-signal-top">—</b><small id="hero-score">—</small></div>
+      <div class="hero-score"><span>AI SCORE</span><b id="hero-signal-top">—</b><small id="ai-score-v">—</small></div>
     </div>
     <div class="hero-stage">
       <img class="hero-core-img back" data-core-clone alt="" aria-hidden="true">
@@ -993,7 +993,7 @@ body{background-color:#03070A;background-image:
       <span class="arc-meta">UNIVERSE 528 · FEATURES 46</span>
       <div class="hero-scan" aria-hidden="true"></div>
     </div>
-    <div class="hero-meta"><span>ENSEMBLE <b>LGB · XGB · CAT</b></span><span>구간 적중률 <b id="hero-hit">—</b></span><span>성적표 <b>재계산 중</b></span><span>독립 재검증 전</span></div>
+    <div class="hero-meta"><span>ENSEMBLE <b>LGB · XGB · CAT</b></span><span>과거 구간 적중률(vs SPY) <b id="hero-hit">—</b></span><span>WF <b id="wf-ret">—</b></span><span>SEALED <b id="se-ret">—</b></span><span>백테스트 결과 · 독립 재검증 전</span></div>
   </section>
 <section class="jpanel wave-panel" aria-label="후보 신호 파형"><canvas id="wave-canvas" aria-hidden="true"></canvas><div class="jcap">신호 파형 · 후보 기대 초과 분포</div></section>
 
@@ -1341,7 +1341,7 @@ body{background-color:#03070A;background-image:
     set('hero-asof', 'SNAPSHOT ' + mmdd((DATA || {}).as_of));
     set('hero-signal-top', signed(p.expected_20d_excess_pct, 2));
     set('hero-signal', signed(p.expected_20d_excess_pct, 2));
-    set('hero-score', num(p.score, 4));
+    set('ai-score-v', num(p.score, 4));
     set('hero-signal-sub', (rank === null ? '선택' : rank + '위') + ' ' + (p.ticker || '—') + ' · 기대 초과 20D · 구간 적중률 ' + pct(p.hist_hit_rate));
     set('hero-hit', pct(p.hist_hit_rate));
     var sig = isNum(p.expected_20d_excess_pct) ? p.expected_20d_excess_pct : NaN;
@@ -1391,6 +1391,11 @@ body{background-color:#03070A;background-image:
     if (!NAV_RECALC && isNum(wt.hit)) set('pf-hit', pct(wt.hit));
     if (!NAV_RECALC && isNum(wt.profit_factor)) set('pf-pf', num(wt.profit_factor, 2));
     if (!NAV_RECALC && isNum(wt.excess_mean)) set('pf-excess', signed(wt.excess_mean * 100, 2));
+    /* 검증 성적표(WF·SEALED) — NAV 재계산 전에는 수치를 올리지 않는다(AIQ-NAV 1단계 규칙 유지) */
+    set('wf-ret', NAV_RECALC ? '재계산 중' : '—');
+    set('se-ret', NAV_RECALC ? '재계산 중' : '—');
+    if (!NAV_RECALC && isNum(wp.total)) set('wf-ret', '×' + num(wp.total, 1));
+    if (!NAV_RECALC && isNum(sp.total)) set('se-ret', '×' + num(sp.total, 1));
     set('pf-span', '2017-2026');
     if (!NAV_RECALC && (isNum(sp.cagr) || isNum(wp.cagr))) {
       set('pf-sub', 'AI 앙상블 A · 20거래일 · 상위 ' + num(((d.model || {}).top_n), 0) + '종목 · 100% 투입. '
@@ -1666,7 +1671,9 @@ body{background-color:#03070A;background-image:
     var v = d.validation || {}, wf = v.WF || {}, se = v.SEALED || {};
     var wp = wf.port || {}, sp = se.port || {}, wt = wf.trade || {}, st = se.trade || {};
     if (NAV_RECALC) {
-      ['wf-ret', 'wf-mdd', 'wf-sharpe', 'wf-hit', 'se-ret', 'se-mdd', 'se-sharpe', 'se-hit'].forEach(function (id) { set(id, '—'); });
+      ['wf-mdd', 'wf-sharpe', 'wf-hit', 'se-mdd', 'se-sharpe', 'se-hit'].forEach(function (id) { set(id, '—'); });
+      /* WF·SEALED 회수 배수는 NAV 재계산이 끝난 뒤에만 숫자로 올린다 */
+      set('wf-ret', '재계산 중'); set('se-ret', '재계산 중');
       set('sf-excess', '재계산 중'); set('sf-pf', '재계산 중'); set('sf-n', '재계산 중');
       var vt = $('vtag');
       if (vt) { vt.textContent = 'NAV 재계산 중'; vt.className = 'tag warn'; }
@@ -1882,6 +1889,8 @@ body{background-color:#03070A;background-image:
     .then(function (d) {
       if (!d || !Array.isArray(d.picks)) throw new Error('picks missing');
       DATA = d;
+      window.AIQ_DATA = d;
+      try { document.dispatchEvent(new CustomEvent('aiq:fill', { detail: d })); } catch (e) { }
       fillPerf(d);
       fillScore(d);
       fillList(d);
@@ -2289,15 +2298,132 @@ body{background-color:#03070A;background-image:
 </script>
 
 <script>
-/* Claude 아크 코어 원본 구조를 히어로에 통합한 Three.js 구현.
-   CDN/WebGL 실패 시 기존 이미지 레이어가 그대로 남는 폴백 구조. */
+/* ─────────────────────────────────────────────────────────────────────────
+   AI 퀀트 코어 — Claude 아크 코어(Three.js + EffectComposer + UnrealBloomPass 블룸)
+   + v3 4중 다층 심도 구체 코어 결합 · 실데이터(ai_latest.json) 연동
+     ① 최내부 플라즈마 핵(방사 광채·필라멘트·자이로 링)
+     ② 반대 회전 에너지 케이지(이코사·옥타)
+     ③ 위경도 와이어프레임 구체 + 프레넬 림 셸 + 표면 데이터 노드 점군
+     ④ 다축 궤도 아크 12트랙(리본 밴드·선단 발광점) + 눈금 링
+     ⑤ 하단 프로젝터 베이스(동심원·스포크·점선 링·투영 빔)
+     + 블룸 후처리, 데이터 스트림, 홀로그램 스캔 셸, 충격파 링
+   실데이터: 후보 6종 실제 AI 점수 라벨 · 신호 강도(기대 초과 20D)로 코어 밝기·색조·
+             블룸 강도 연동 · 스트림 숫자도 실제 종목/기대 초과 값.
+   360° 드래그(놓으면 자동 회전 복귀) · 1.2초 점화 · 30fps·화면 밖 정지 ·
+   prefers-reduced-motion 정지 프레임 · CDN/WebGL 실패 시 기존 이미지 레이어 폴백.
+   ───────────────────────────────────────────────────────────────────────── */
 (function () {
-  var stage = document.querySelector('.hero-stage');
   var host = document.getElementById('arc-core-3d');
-  if (!stage || !host) return;
-  var mainImg = document.getElementById('hero-core-main');
-  if (mainImg) stage.querySelectorAll('[data-core-clone]').forEach(function (img) { img.src = mainImg.src; });
+  if (!host) return;
+  var stage = host.parentNode;
+  while (stage && !(stage.classList && stage.classList.contains('hero-stage'))) stage = stage.parentNode;
+  if (!stage) return;
   var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var TAU = Math.PI * 2;
+
+  /* ===== 장면 기하(월드 단위) — 시드 고정(매 로드 동일) ===== */
+  var GLOBE = [], NODES = [], ORBITS = [], PARTS = [], LABELS = [];
+  var STREAM = [];      /* 실제 데이터 문구 풀 */
+  var seed = 20261218;
+  function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+  function sphere(lat, lon, r) {
+    var cl = Math.cos(lat);
+    return [r * cl * Math.cos(lon), r * Math.sin(lat), r * cl * Math.sin(lon)];
+  }
+
+  (function buildGeo() {
+    /* 위도 10° · 경도 20° 격자 */
+    for (var la = -80; la <= 80; la += 10) {
+      var lat = la * Math.PI / 180, ring = [], n = 84;
+      for (var i = 0; i <= n; i++) ring.push(sphere(lat, i / n * TAU, 1));
+      GLOBE.push(ring);
+    }
+    for (var m = 0; m < 18; m++) {
+      var lon = m / 18 * TAU, mer = [], nn = 64;
+      for (var j = 0; j <= nn; j++) mer.push(sphere(-Math.PI / 2 + j / nn * Math.PI, lon, 1));
+      GLOBE.push(mer);
+    }
+
+    /* 표면 노드 — 피보나치 분포 */
+    var N = 190, ga = Math.PI * (3 - Math.sqrt(5));
+    for (var k = 0; k < N; k++) {
+      var y = 1 - (k / (N - 1)) * 2, rr = Math.sqrt(Math.max(0, 1 - y * y)), th = ga * k;
+      NODES.push({ p: [Math.cos(th) * rr, y, Math.sin(th) * rr], s: 0.35 + rnd() * 0.65, ph: rnd() * TAU });
+    }
+
+    /* 궤도 아크 — 서로 다른 3D 기울기 · 아이스블루 9 + 골드 3 */
+    var defs = [
+      { r: 1.12, tilt: [0.60, 0.10, 0.00], spd: 0.34, gold: false, segs: [[0.05, 2.00], [2.30, 4.60]] },
+      { r: 1.16, tilt: [-0.52, 0.55, 0.22], spd: -0.26, gold: true, segs: [[0.20, 2.60]] },
+      { r: 1.28, tilt: [0.18, -0.35, 0.55], spd: 0.21, gold: false, segs: [[0.60, 3.20], [3.40, 5.60]] },
+      { r: 1.40, tilt: [1.02, 0.22, -0.28], spd: -0.17, gold: false, segs: [[0.00, 2.20], [2.60, 4.90]] },
+      { r: 1.52, tilt: [-0.20, 0.90, 0.14], spd: 0.13, gold: true, segs: [[1.40, 4.20]] },
+      { r: 1.63, tilt: [0.36, -0.62, -0.42], spd: -0.10, gold: false, segs: [[0.30, 2.90]] },
+      { r: 1.72, tilt: [1.32, -0.12, 0.62], spd: 0.28, gold: false, segs: [[1.20, 4.60]] },
+      { r: 1.20, tilt: [-0.85, 0.30, -0.55], spd: 0.19, gold: false, segs: [[2.20, 5.20]] },
+      { r: 1.14, tilt: [1.52, 0.00, 0.00], spd: 0.40, gold: false, segs: [[0.00, 3.50], [3.80, 6.00]] },
+      { r: 1.36, tilt: [1.44, 0.35, -0.20], spd: -0.23, gold: false, segs: [[0.40, 3.00]] },
+      { r: 1.58, tilt: [1.22, -0.20, 0.30], spd: 0.16, gold: false, segs: [[2.00, 5.40]] },
+      { r: 1.46, tilt: [-0.28, 0.45, 1.05], spd: -0.19, gold: true, segs: [[0.90, 3.40]] }
+    ];
+    for (var d = 0; d < defs.length; d++) {
+      var o = defs[d], ex = o.tilt[0], ey = o.tilt[1], ez = o.tilt[2];
+      var rotv = function (v) {
+        var x = v[0], y2 = v[1], z = v[2];
+        var cx_ = Math.cos(ex), sx_ = Math.sin(ex);
+        var y1 = y2 * cx_ - z * sx_, z1 = y2 * sx_ + z * cx_;
+        var cy_ = Math.cos(ey), sy_ = Math.sin(ey);
+        var x2 = x * cy_ + z1 * sy_, z2 = -x * sy_ + z1 * cy_;
+        var cz_ = Math.cos(ez), sz_ = Math.sin(ez);
+        return [x2 * cz_ - y1 * sz_, x2 * sz_ + y1 * cz_, z2];
+      };
+      ORBITS.push({
+        r: o.r, spd: o.spd, gold: o.gold, segs: o.segs,
+        u: rotv([1, 0, 0]), v: rotv([0, 1, 0]), spin: rnd() * TAU
+      });
+    }
+
+    /* 부유 데이터 입자 */
+    for (var p = 0; p < 150; p++) {
+      var r2 = 1.06 + Math.pow(rnd(), 1.6) * 1.55;
+      var u2 = rnd() * 2 - 1, th2 = rnd() * TAU;
+      PARTS.push({ r: r2, lat: Math.asin(u2 * 0.92), lon: th2, s: 0.35 + rnd() * 0.9, ph: rnd() * TAU });
+    }
+
+    /* 라벨 자리 — 구체 바깥 허공(수치는 실데이터로 채움) */
+    var slots = [[1.52, 0.70], [-1.54, 0.64], [1.58, 0.06], [-1.58, -0.02], [1.40, -0.66], [-1.44, -0.72]];
+    for (var q = 0; q < slots.length; q++) LABELS.push({ p: [slots[q][0], slots[q][1], 0], text: '' });
+  })();
+
+  /* ===== 실데이터 라벨·스트림 ===== */
+  function fmtScore(v) {
+    if (typeof v !== 'number' || !isFinite(v)) return '';
+    return Math.abs(v) < 1 ? v.toFixed(3) : v.toFixed(2);
+  }
+  function fmtSigned(v) {
+    if (typeof v !== 'number' || !isFinite(v)) return '';
+    return (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
+  }
+  function applyData(d) {
+    var picks = (d && Array.isArray(d.picks)) ? d.picks : [];
+    var pool = [];
+    for (var i = 0; i < LABELS.length; i++) {
+      var pk = picks[i] || {};
+      LABELS[i].text = fmtScore(pk.score);
+    }
+    for (var j = 0; j < picks.length; j++) {
+      var p = picks[j] || {};
+      if (p.ticker) pool.push({ text: p.ticker + ' ' + fmtSigned(p.expected_20d_excess_pct), tone: p.expected_20d_excess_pct < 0 ? -1 : (p.expected_20d_excess_pct > 0 ? 1 : 0) });
+      if (p.score != null) pool.push({ text: 'AI ' + fmtScore(p.score), tone: 0 });
+    }
+    if (!pool.length) pool = [{ text: 'AI QUANT', tone: 0 }, { text: '—', tone: 0 }];
+    STREAM = pool;
+    window.__coreLabels = LABELS.map(function (l) { return l.text; });
+    if (api) { api.refreshLabels(); api.refreshStream(); }
+  }
+  document.addEventListener('aiq:fill', function (e) { applyData(e.detail || window.AIQ_DATA); });
+
+  /* ===== Three.js 로드 (실패 시 이미지 레이어 유지) ===== */
   var scripts = [
     'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
     'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js',
@@ -2307,10 +2433,10 @@ body{background-color:#03070A;background-image:
     'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js',
     'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js'
   ];
+  var api = null;
   function load(i, done) {
     if (i >= scripts.length) return done(true);
-    var s = document.createElement('script');
-    var settled = false;
+    var s = document.createElement('script'), settled = false;
     var timer = setTimeout(function () { if (!settled) { settled = true; done(i > 0); } }, 7000);
     s.src = scripts[i]; s.async = true;
     s.onload = function () { if (!settled) { settled = true; clearTimeout(timer); load(i + 1, done); } };
@@ -2318,332 +2444,600 @@ body{background-color:#03070A;background-image:
     document.head.appendChild(s);
   }
   load(0, function (ok) {
-    if (!ok || !window.THREE) return;
-    try { init(window.THREE); } catch (e) { /* 이미지 폴백 유지 */ }
+    if (!ok || !window.THREE) return;      /* 폴백 — 이미지 레이어 그대로 */
+    try { api = build(window.THREE); } catch (e) {
+      api = null;
+      if (window.console) console.warn('core3d build failed:', e && e.message);
+    }
+    if (api) {
+      applyData(window.AIQ_DATA);
+      stage.classList.add('arc-ready');
+      if (mq && mq.matches) api.still(1); else api.start();
+    }
   });
 
-  function init(THREE) {
-    /* ===== Claude 원본 아크 코어 렌더링 (ai-quant/reference/arc-core.html.txt) =====
-       축소/변형 없이 원본 그대로. 호스트 통합만 조정:
-       append 대상, stage 기준 resize/pointer, cnt 요소, DPR 상한,
-       30fps·화면 밖 정지·reduced-motion 정지 프레임, CDN 실패 시 이미지 폴백. */
-    const scene=new THREE.Scene();
-    const camera=new THREE.PerspectiveCamera(45,1,0.1,100);
-    camera.position.set(0,1.2,10);
-    const renderer=new THREE.WebGLRenderer({antialias:true});
-    renderer.setPixelRatio(Math.min(devicePixelRatio,1.5)); /* 모바일 성능 제한 */
-    renderer.setClearColor(0x020912);
+  /* ===== WebGL 장면 ===== */
+  function build(THREE) {
+    var probe = document.createElement('canvas'), gl = false;
+    try { gl = !!(probe.getContext('webgl2') || probe.getContext('webgl')); } catch (e) { gl = false; }
+    if (!gl) return null;
+
+    var DPR = Math.min(window.devicePixelRatio || 1, 2);
+    var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    renderer.setClearColor(0x02070f, 1);
+    renderer.setPixelRatio(Math.min(DPR, 1.6));
     host.appendChild(renderer.domElement);
-    const ADD=THREE.AdditiveBlending;
-    const C1=0x1e9bff,C2=0x6fd8ff;
+    var ADD = THREE.AdditiveBlending;
+    var C_AQ = 0x67e8f9, C_CY = 0x38bdf8, C_ICE = 0xe0f7ff, C_GOLD = 0xe8be82;
 
-    function glowTex(){
-      const c=document.createElement('canvas');c.width=c.height=128;
-      const g=c.getContext('2d'),r=g.createRadialGradient(64,64,0,64,64,64);
-      r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.2,'rgba(140,220,255,.8)');
-      r.addColorStop(.5,'rgba(30,140,255,.25)');r.addColorStop(1,'rgba(0,60,160,0)');
-      g.fillStyle=r;g.fillRect(0,0,128,128);return new THREE.CanvasTexture(c);
+    var scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x02070f, 0.055);
+    var camera = new THREE.PerspectiveCamera(45, 1, 0.1, 80);
+    var world = new THREE.Group(); scene.add(world);
+    scene.add(new THREE.PointLight(0x4ac8ff, 1.5, 16), new THREE.AmbientLight(0x0a2a55, 1.1));
+
+    var ign = [];                 /* 점화 — opacity 램프 */
+    function reg(mat, base, delay) {
+      ign.push({ m: mat, base: base, delay: delay || 0 });
+      if (mat.opacity !== undefined) mat.opacity = 0;
+      return mat;
     }
-    const GT=glowTex();
-    function glow(s,op,y=0){
-      const m=new THREE.Sprite(new THREE.SpriteMaterial({map:GT,blending:ADD,transparent:true,opacity:op,depthWrite:false}));
-      m.scale.set(s,s,1);m.position.y=y;return m;
+    function glowTex(inner, mid) {
+      var s = 256, c = document.createElement('canvas');
+      c.width = c.height = s;
+      var g = c.getContext('2d'), rg = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+      rg.addColorStop(0, 'rgba(255,255,255,.98)');
+      rg.addColorStop(0.16, inner);
+      rg.addColorStop(0.44, mid);
+      rg.addColorStop(1, 'rgba(56,189,248,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, s, s);
+      return new THREE.CanvasTexture(c);
     }
-    function label(t){
-      const c=document.createElement('canvas');c.width=128;c.height=48;
-      const g=c.getContext('2d');g.font='28px monospace';g.fillStyle='#8fdcff';g.textAlign='center';g.fillText(t,64,34);
-      const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),transparent:true,blending:ADD,depthWrite:false,opacity:.7}));
-      s.scale.set(.8,.3,1);return s;
-    }
-
-    const core=new THREE.Group();core.position.y=.6;scene.add(core);
-
-    // wireframe sphere + inner shell
-    const wire=new THREE.Mesh(new THREE.IcosahedronGeometry(1.7,2),
-      new THREE.MeshBasicMaterial({color:C1,wireframe:true,transparent:true,opacity:.14,blending:ADD}));
-    core.add(wire);
-    const wire2=new THREE.Mesh(new THREE.IcosahedronGeometry(1.1,1),
-      new THREE.MeshBasicMaterial({color:C2,wireframe:true,transparent:true,opacity:.35,blending:ADD}));
-    core.add(wire2);
-
-    // rotating arc segments + thin rings
-    const pivots=[];
-    for(let i=0;i<9;i++){
-      const p=new THREE.Group();
-      const r=1.0+Math.random()*2.4,w=.01+Math.random()*.05,len=.6+Math.random()*3.6;
-      p.add(new THREE.Mesh(new THREE.RingGeometry(r,r+w,64,1,Math.random()*6.28,len),
-        new THREE.MeshBasicMaterial({color:i%3?C1:C2,side:2,transparent:true,opacity:.25+Math.random()*.25,blending:ADD,depthWrite:false})));
-      if(i%2===0){
-        p.add(new THREE.Mesh(new THREE.TorusGeometry(r+w+.05,.006,6,160),
-          new THREE.MeshBasicMaterial({color:C1,transparent:true,opacity:.5,blending:ADD})));
+    function rayTex() {
+      var s = 256, c = document.createElement('canvas');
+      c.width = c.height = s;
+      var g = c.getContext('2d');
+      g.translate(s / 2, s / 2);
+      for (var i = 0; i < 22; i++) {
+        g.save(); g.rotate(i / 22 * TAU);
+        var len = s * (0.24 + 0.24 * ((i * 37) % 11) / 11);
+        var lg = g.createLinearGradient(0, 0, len, 0);
+        lg.addColorStop(0, 'rgba(224,247,255,.55)');
+        lg.addColorStop(0.42, 'rgba(103,232,249,.16)');
+        lg.addColorStop(1, 'rgba(56,189,248,0)');
+        g.fillStyle = lg;
+        g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, len, -0.028, 0.028); g.closePath(); g.fill();
+        g.restore();
       }
-      p.rotation.set(Math.random()*3.14,Math.random()*3.14,Math.random()*3.14);
-      p.userData={ax:new THREE.Vector3(Math.random()-.5,Math.random()-.5,Math.random()-.5).normalize(),sp:(Math.random()-.5)*.9};
-      core.add(p);pivots.push(p);
+      return new THREE.CanvasTexture(c);
+    }
+    var glowCyan = glowTex('rgba(200,246,255,.95)', 'rgba(103,232,249,.42)');
+    var glowSoft = glowTex('rgba(224,247,255,.9)', 'rgba(56,189,248,.30)');
+
+    /* ── ③ 위경도 와이어프레임 구체 ── */
+    var gpos = [];
+    for (var gi = 0; gi < GLOBE.length; gi++) {
+      var ln = GLOBE[gi];
+      for (var gj = 0; gj < ln.length - 1; gj++) {
+        gpos.push(ln[gj][0], ln[gj][1], ln[gj][2], ln[gj + 1][0], ln[gj + 1][1], ln[gj + 1][2]);
+      }
+    }
+    var gGeo = new THREE.BufferGeometry();
+    gGeo.setAttribute('position', new THREE.Float32BufferAttribute(gpos, 3));
+    var gridMat = reg(new THREE.LineBasicMaterial({ color: C_AQ, transparent: true, opacity: 0.26, blending: ADD, depthWrite: false }), 0.34, 0);
+    world.add(new THREE.LineSegments(gGeo, gridMat));
+
+    /* 프레넬 림 셸 */
+    var shellMat = new THREE.ShaderMaterial({
+      uniforms: { uOpacity: { value: 0 }, uColor: { value: new THREE.Color(C_AQ) } },
+      transparent: true, blending: ADD, depthWrite: false, side: THREE.FrontSide,
+      vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform float uOpacity; uniform vec3 uColor; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - max(dot(normalize(vN), normalize(vV)), 0.0), 2.6); vec3 c = mix(vec3(0.10,0.34,0.56), vec3(0.86,0.98,1.0), f); gl_FragColor = vec4(c, f * uOpacity); }'
+    });
+    reg(shellMat, 0.62, 0);
+    world.add(new THREE.Mesh(new THREE.SphereGeometry(1.0, 48, 36), shellMat));
+
+    /* 표면 데이터 노드 점군 */
+    var nodeGeo = new THREE.BufferGeometry(), np = [], nseed = [];
+    for (var ni = 0; ni < NODES.length; ni++) {
+      np.push(NODES[ni].p[0] * 1.004, NODES[ni].p[1] * 1.004, NODES[ni].p[2] * 1.004);
+      nseed.push(NODES[ni].ph + NODES[ni].s * 3.0);
+    }
+    nodeGeo.setAttribute('position', new THREE.Float32BufferAttribute(np, 3));
+    nodeGeo.setAttribute('aSeed', new THREE.Float32BufferAttribute(nseed, 1));
+    var nodeUniforms = { uTime: { value: 0 }, uDpr: { value: Math.min(2, DPR) }, uOpacity: { value: 0 } };
+    var nodeMat = new THREE.ShaderMaterial({
+      uniforms: nodeUniforms, transparent: true, depthWrite: false, blending: ADD,
+      vertexShader: 'attribute float aSeed; uniform float uTime; uniform float uDpr; varying float vA; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vA = 0.34 + 0.66 * sin(uTime * 1.7 + aSeed * 6.2831); gl_PointSize = (2.1 + 3.4 * vA) * uDpr * (2.6 / max(0.4, -mv.z)); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform float uOpacity; varying float vA; void main(){ float d = length(gl_PointCoord - vec2(0.5)); float a = smoothstep(0.5, 0.02, d); vec3 c = mix(vec3(0.28,0.70,0.94), vec3(0.90,0.98,1.0), vA); gl_FragColor = vec4(c, a * vA * uOpacity); }'
+    });
+    world.add(new THREE.Points(nodeGeo, nodeMat));
+
+    /* ── ② 반대 회전 에너지 케이지 ── */
+    var cages = [], cageDefs = [
+      { geo: new THREE.IcosahedronGeometry(0.82, 0), spin: 0.20, tilt: [0.35, 0.25, 0.10], fill: 0.055, wire: 0.18 },
+      { geo: new THREE.OctahedronGeometry(0.58, 0), spin: -0.31, tilt: [0.10, 0.55, 0.30], fill: 0.06, wire: 0.24 }
+    ];
+    for (var ci = 0; ci < cageDefs.length; ci++) {
+      var cd = cageDefs[ci], cg = new THREE.Group();
+      cg.rotation.set(cd.tilt[0], cd.tilt[1], cd.tilt[2]);
+      var fmat = reg(new THREE.MeshBasicMaterial({ color: C_CY, transparent: true, opacity: cd.fill, blending: ADD, depthWrite: false, side: THREE.DoubleSide }), cd.fill, 0.04);
+      cg.add(new THREE.Mesh(cd.geo, fmat));
+      var wmat = reg(new THREE.LineBasicMaterial({ color: 0xbfeaff, transparent: true, opacity: cd.wire, blending: ADD, depthWrite: false }), cd.wire, 0.04);
+      cg.add(new THREE.LineSegments(new THREE.WireframeGeometry(cd.geo), wmat));
+      world.add(cg); cages.push({ g: cg, spin: cd.spin });
     }
 
-    // tick ring
-    const tp=[];
-    for(let i=0;i<120;i++){
-      const a=i/120*6.2832,r0=3.45,r1=r0+(i%5?.08:.2);
-      tp.push(Math.cos(a)*r0,Math.sin(a)*r0,0,Math.cos(a)*r1,Math.sin(a)*r1,0);
+    /* ── ① 플라즈마 핵 ── */
+    var coreG = new THREE.Group(); world.add(coreG);
+    function addSprite(tex, sc, op, parent) {
+      var m = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: op, blending: ADD, depthWrite: false, depthTest: false });
+      reg(m, op, 0);
+      var s = new THREE.Sprite(m); s.scale.set(sc, sc, 1); (parent || coreG).add(s); return s;
     }
-    const tg=new THREE.BufferGeometry();tg.setAttribute('position',new THREE.Float32BufferAttribute(tp,3));
-    const ticks=new THREE.LineSegments(tg,new THREE.LineBasicMaterial({color:C2,transparent:true,opacity:.5,blending:ADD}));
-    ticks.rotation.x=1.2;core.add(ticks);
-
-    // glowing center
-    const g1=glow(3,.4),g2=glow(1,.7),g3=glow(12,.1);core.add(g3);core.add(g1,g2);
-
-    // floor rings + beam
-    const floor=new THREE.Group();floor.position.y=-2.6;scene.add(floor);
-    for(let i=0;i<16;i++){
-      const r=1+i*.42;
-      const t=new THREE.Mesh(new THREE.TorusGeometry(r,.004+(i%4===0?.006:0),6,200),
-        new THREE.MeshBasicMaterial({color:C1,transparent:true,opacity:Math.max(.08,.65-i*.035),blending:ADD}));
-      t.rotation.x=Math.PI/2;floor.add(t);
+    var gBig = addSprite(glowSoft, 2.86, 0.08);
+    var gMid = addSprite(glowCyan, 1.82, 0.14);
+    var gIn = addSprite(glowCyan, 0.92, 0.20);
+    var gHot = addSprite(glowSoft, 0.66, 0.30);
+    var rayMat = new THREE.SpriteMaterial({ map: rayTex(), transparent: true, opacity: 0.34, blending: ADD, depthWrite: false, depthTest: false });
+    reg(rayMat, 0.34, 0);
+    var raySprite = new THREE.Sprite(rayMat); raySprite.scale.set(1.22, 1.22, 1); coreG.add(raySprite);
+    var ballMat = reg(new THREE.MeshBasicMaterial({ color: 0xf2feff, transparent: true, opacity: 0.70, blending: ADD, depthWrite: false }), 0.70, 0);
+    var ball = new THREE.Mesh(new THREE.SphereGeometry(0.085, 22, 16), ballMat); coreG.add(ball);
+    /* 핵 필라멘트 */
+    var fpos = [];
+    for (var fi = 0; fi < 46; fi++) {
+      var a1 = (fi / 46) * TAU + ((fi * 53) % 7) * 0.13;
+      var t1 = Math.acos(1 - 2 * (((fi * 37) % 100) / 100));
+      var r1 = 0.10 + 0.05 * ((fi * 29) % 10) / 10, r2 = 0.30 + 0.09 * ((fi * 17) % 10) / 10;
+      fpos.push(Math.sin(t1) * Math.cos(a1) * r1, Math.cos(t1) * r1, Math.sin(t1) * Math.sin(a1) * r1);
+      fpos.push(Math.sin(t1) * Math.cos(a1) * r2, Math.cos(t1) * r2, Math.sin(t1) * Math.sin(a1) * r2);
     }
-    const fl=glow(6,.15);fl.position.y=0;floor.add(fl);
-    const beam=new THREE.Mesh(new THREE.CylinderGeometry(.15,.9,2.8,32,1,true),
-      new THREE.MeshBasicMaterial({color:C2,transparent:true,opacity:.18,blending:ADD,side:2,depthWrite:false}));
-    beam.position.y=1.2;floor.add(beam);
+    var fGeo = new THREE.BufferGeometry();
+    fGeo.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3));
+    var filMat = reg(new THREE.LineBasicMaterial({ color: 0xdff8ff, transparent: true, opacity: 0.40, blending: ADD, depthWrite: false }), 0.40, 0);
+    var fil = new THREE.LineSegments(fGeo, filMat); coreG.add(fil);
+    /* 핵 자이로 링 */
+    var gim1 = reg(new THREE.MeshBasicMaterial({ color: 0x9fefff, transparent: true, opacity: 0.55, blending: ADD, depthWrite: false }), 0.55, 0);
+    var ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.0045, 6, 96), gim1);
+    ring1.rotation.set(1.15, 0.3, 0); coreG.add(ring1);
+    var gim2 = reg(new THREE.MeshBasicMaterial({ color: C_GOLD, transparent: true, opacity: 0.20, blending: ADD, depthWrite: false }), 0.20, 0);
+    var ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.50, 0.0032, 6, 96), gim2);
+    ring2.rotation.set(-0.5, 0.9, 0.4); coreG.add(ring2);
 
-    // particles
-    const N=900,pa=new Float32Array(N*3);
-    for(let i=0;i<N;i++){
-      const r=2.5+Math.random()*7,th=Math.random()*6.28,ph=Math.acos(2*Math.random()-1);
-      pa[i*3]=r*Math.sin(ph)*Math.cos(th);pa[i*3+1]=r*Math.cos(ph)*.7;pa[i*3+2]=r*Math.sin(ph)*Math.sin(th);
+    /* ── ④ 다축 궤도 아크 ── */
+    var orbitObjs = [];
+    for (var oi = 0; oi < ORBITS.length; oi++) {
+      var o = ORBITS[oi], og = new THREE.Group();
+      var axis = new THREE.Vector3(
+        o.u[1] * o.v[2] - o.u[2] * o.v[1],
+        o.u[2] * o.v[0] - o.u[0] * o.v[2],
+        o.u[0] * o.v[1] - o.u[1] * o.v[0]).normalize();
+      var col = o.gold ? C_GOLD : C_AQ;
+      var bodyOp = o.gold ? 0.20 : 0.42, bandW = o.gold ? 0.009 : 0.016;
+      for (var sg = 0; sg < o.segs.length; sg++) {
+        var a0 = o.segs[sg][0], a1 = o.segs[sg][1], span = Math.max(0.05, a1 - a0);
+        var del = Math.max(0, (o.r - 1.05) * 0.30);
+        og.add(new THREE.Mesh(new THREE.RingGeometry(o.r - bandW, o.r + bandW, 64, 1, a0, span),
+          reg(new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: bodyOp, blending: ADD, depthWrite: false, side: THREE.DoubleSide }), bodyOp, del)));
+        og.add(new THREE.Mesh(new THREE.RingGeometry(o.r + bandW * 0.55, o.r + bandW, 64, 1, a0, span),
+          reg(new THREE.MeshBasicMaterial({ color: 0xe6fbff, transparent: true, opacity: 0.34, blending: ADD, depthWrite: false, side: THREE.DoubleSide }), 0.34, del)));
+        og.add(new THREE.Mesh(new THREE.RingGeometry(o.r - bandW * 3.0, o.r + bandW * 3.0, 64, 1, a0, span),
+          reg(new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: bodyOp * 0.12, blending: ADD, depthWrite: false, side: THREE.DoubleSide }), bodyOp * 0.09, del)));
+        var hx = (o.u[0] * Math.cos(a1) + o.v[0] * Math.sin(a1)) * o.r;
+        var hy = (o.u[1] * Math.cos(a1) + o.v[1] * Math.sin(a1)) * o.r;
+        var hz = (o.u[2] * Math.cos(a1) + o.v[2] * Math.sin(a1)) * o.r;
+        var head = new THREE.Mesh(new THREE.SphereGeometry(o.gold ? 0.010 : 0.014, 8, 6),
+          reg(new THREE.MeshBasicMaterial({ color: 0xf0feff, transparent: true, opacity: 0.9, blending: ADD, depthWrite: false }), 0.9, del));
+        head.position.set(hx, hy, hz); og.add(head);
+      }
+      world.add(og);
+      orbitObjs.push({ g: og, axis: axis, spin: o.spin, spd: o.spd });
     }
-    const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pa,3));
-    const pts=new THREE.Points(pg,new THREE.PointsMaterial({color:0x7fd0ff,size:.025,transparent:true,opacity:.5,blending:ADD,depthWrite:false}));
-    scene.add(pts);
 
-    // floating numbers
-    const nums=['0.83','0.33','0.15','0.45','3.33','0.43','0.03','3.72','3.45','0.29','7.22','0.03'];
-    const labels=nums.map((t,i)=>{
-      const s=label(t),a=i/nums.length*6.28+Math.random(),r=3.6+Math.random()*2;
-      s.position.set(Math.cos(a)*r,(Math.random()-.4)*3.2+.6,Math.sin(a)*r*.5);
-      s.userData={y:s.position.y,ph:Math.random()*6};scene.add(s);return s;
+    /* 눈금 링(아크 코어) — 서로 다른 기울기·배율 3겹 */
+    var tickObjs = [];
+    function tickRing(radius, count, col, op) {
+      var pts = [];
+      for (var i = 0; i < count; i++) {
+        var a = i / count * TAU, long_ = (i % 5 === 0) ? 0.075 : 0.032;
+        pts.push(Math.cos(a) * radius, Math.sin(a) * radius, 0, Math.cos(a) * (radius + long_), Math.sin(a) * (radius + long_), 0);
+      }
+      var g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      var m = reg(new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: op, blending: ADD, depthWrite: false }), op, 0.10);
+      var o2 = new THREE.LineSegments(g, m);
+      world.add(o2); tickObjs.push(o2);
+      return o2;
+    }
+    var tk1 = tickRing(2.02, 120, C_AQ, 0.44); tk1.rotation.x = 1.32;
+    var tk2 = tickRing(2.34, 96, C_CY, 0.26); tk2.rotation.set(-0.55, 0.32, 0);
+    var tk3 = tickRing(1.46, 72, C_AQ, 0.22); tk3.rotation.set(2.15, 0.4, 0.2);
+
+    /* 부유 데이터 입자 */
+    var partGeo = new THREE.BufferGeometry(), pp = [], pseed = [];
+    for (var pi = 0; pi < PARTS.length; pi++) {
+      var pa = PARTS[pi];
+      pp.push(Math.cos(pa.lat) * Math.cos(pa.lon) * pa.r, Math.sin(pa.lat) * pa.r, Math.cos(pa.lat) * Math.sin(pa.lon) * pa.r);
+      pseed.push(pa.ph + pa.s);
+    }
+    partGeo.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3));
+    partGeo.setAttribute('aSeed', new THREE.Float32BufferAttribute(pseed, 1));
+    var partUniforms = { uTime: { value: 0 }, uDpr: { value: Math.min(2, DPR) }, uOpacity: { value: 0 } };
+    var partMat = new THREE.ShaderMaterial({
+      uniforms: partUniforms, transparent: true, depthWrite: false, blending: ADD,
+      vertexShader: 'attribute float aSeed; uniform float uTime; uniform float uDpr; varying float vA; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vA = 0.30 + 0.70 * sin(uTime * 1.1 + aSeed * 6.2831); gl_PointSize = (2.2 + 3.4 * vA) * uDpr * (2.6 / max(0.4, -mv.z)); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform float uOpacity; varying float vA; void main(){ float d = length(gl_PointCoord - vec2(0.5)); float a = smoothstep(0.5, 0.03, d); gl_FragColor = vec4(mix(vec3(0.30,0.72,0.96), vec3(0.92,0.99,1.0), vA), a * vA * uOpacity); }'
+    });
+    var partObj = new THREE.Points(partGeo, partMat);
+    world.add(partObj);
+
+    /* 홀로그램 스캔 셸(아크 코어) */
+    var holoU = { t: { value: 0 } };
+    var holoMat = new THREE.ShaderMaterial({
+      uniforms: holoU, transparent: true, blending: ADD, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: 'varying vec3 n; varying vec3 v; varying float y; void main(){ n = normalize(normalMatrix * normal); vec4 p = modelViewMatrix * vec4(position,1.); v = normalize(-p.xyz); y = position.y; gl_Position = projectionMatrix * p; }',
+      fragmentShader: 'uniform float t; varying vec3 n; varying vec3 v; varying float y; void main(){ float f = pow(1.-abs(dot(n,v)),3.); float l = smoothstep(.44,.5,fract(y*9. - t*.55))*.5; float b = smoothstep(.12,0.,abs(fract(t*.14)*4.4 - 2.2 - y)); gl_FragColor = vec4(vec3(.25,.8,1.)*(f*.26 + l*f*.42 + b*.22), f*.16 + b*.08); }'
+    });
+    world.add(new THREE.Mesh(new THREE.SphereGeometry(1.16, 48, 36), holoMat));
+
+    /* 충격파 링 */
+    var waves = [];
+    for (var wi = 0; wi < 3; wi++) {
+      var w = new THREE.Mesh(new THREE.TorusGeometry(1, 0.005, 4, 128),
+        reg(new THREE.MeshBasicMaterial({ color: C_AQ, transparent: true, opacity: 0.4, blending: ADD, depthWrite: false }), 0, 0));
+      w.rotation.set(0.35 + wi * 0.4, 0.6 * wi, 0);
+      world.add(w); waves.push(w);
+    }
+
+    /* ── ⑤ 프로젝터 베이스 ── */
+    var baseG = new THREE.Group(); baseG.position.y = -1.16; scene.add(baseG);
+    var bRings = [0.42, 0.66, 0.90, 1.14, 1.38, 1.62, 1.86];
+    for (var br = 0; br < bRings.length; br++) {
+      var rr = bRings[br];
+      var bop = (br === 0 ? 0.95 : 0.70 - br * 0.075);
+      var bm = reg(new THREE.MeshBasicMaterial({ color: br === 0 ? 0x9fefff : C_AQ, transparent: true, opacity: bop, blending: ADD, depthWrite: false, side: THREE.DoubleSide }), bop, br * 0.03);
+      var bg2 = new THREE.RingGeometry(Math.max(0.001, rr - 0.0045), rr + 0.0045, 128);
+      var ringM = new THREE.Mesh(bg2, bm);
+      ringM.rotation.x = -Math.PI / 2; baseG.add(ringM);
+    }
+    var dashMat = reg(new THREE.LineDashedMaterial({ color: 0x9fefff, transparent: true, opacity: 0.5, dashSize: 0.05, gapSize: 0.09, blending: ADD, depthWrite: false }), 0.5, 0.05);
+    var dpts = [];
+    for (var dk = 0; dk <= 120; dk++) {
+      var da = dk / 120 * TAU;
+      dpts.push(new THREE.Vector3(Math.cos(da) * 1.94, 0, Math.sin(da) * 1.94));
+    }
+    var dline = new THREE.Line(new THREE.BufferGeometry().setFromPoints(dpts), dashMat);
+    dline.computeLineDistances(); baseG.add(dline);
+    var spk = [];
+    for (var sk = 0; sk < 72; sk++) {
+      var sa = sk / 72 * TAU, sr1 = 1.44, sr2 = sk % 6 === 0 ? 1.86 : 1.56;
+      spk.push(Math.cos(sa) * sr1, 0, Math.sin(sa) * sr1, Math.cos(sa) * sr2, 0, Math.sin(sa) * sr2);
+    }
+    var spkGeo = new THREE.BufferGeometry();
+    spkGeo.setAttribute('position', new THREE.Float32BufferAttribute(spk, 3));
+    baseG.add(new THREE.LineSegments(spkGeo, reg(new THREE.LineBasicMaterial({ color: C_AQ, transparent: true, opacity: 0.16, blending: ADD, depthWrite: false }), 0.22, 0.05)));
+    var beamMat = reg(new THREE.MeshBasicMaterial({ color: C_AQ, transparent: true, opacity: 0.055, blending: ADD, depthWrite: false, side: THREE.DoubleSide }), 0.055, 0);
+    var beam = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 1.05, 1.62, 40, 1, true), beamMat);
+    beam.position.y = 0.81; baseG.add(beam);
+    addSprite(glowCyan, 1.55, 0.30, baseG).position.y = 0.02;
+
+    /* ── 실제 점수 라벨 스프라이트 ── */
+    var labelObjs = [];
+    for (var li = 0; li < LABELS.length; li++) {
+      var lc = document.createElement('canvas'); lc.width = 192; lc.height = 64;
+      var tex = new THREE.CanvasTexture(lc);
+      var lm = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, depthTest: false });
+      reg(lm, 0.88, 0.35);
+      var spr = new THREE.Sprite(lm);
+      spr.scale.set(0.36, 0.120, 1);
+      spr.position.set(LABELS[li].p[0], LABELS[li].p[1], 0);
+      scene.add(spr);
+      labelObjs.push({ s: spr, m: lm, tx: tex, c: lc, i: li, y0: LABELS[li].p[1] });
+    }
+    function paintLabel(l) {
+      var g = l.c.getContext('2d');
+      g.clearRect(0, 0, 192, 64);
+      var txt = LABELS[l.i].text;
+      if (!txt) { l.s.visible = false; l.tx.needsUpdate = true; return; }
+      l.s.visible = true;
+      g.font = '600 40px "SFMono-Regular",ui-monospace,Menlo,monospace';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.shadowColor = 'rgba(56,189,248,.95)'; g.shadowBlur = 14;
+      g.fillStyle = 'rgba(232,251,255,.95)';
+      g.fillText(txt, 96, 33);
+      l.tx.needsUpdate = true;
+    }
+
+    /* ── 데이터 스트림 — 실제 종목·기대 초과가 코어로 빨려든다 ── */
+    var streamObjs = [];
+    var STREAM_N = (stage.getBoundingClientRect().width < 560) ? 6 : 9;
+    for (var si = 0; si < STREAM_N; si++) {
+      var cv = document.createElement('canvas'); cv.width = 256; cv.height = 48;
+      var stex = new THREE.CanvasTexture(cv);
+      var sm = new THREE.SpriteMaterial({ map: stex, transparent: true, opacity: 0, blending: ADD, depthWrite: false, depthTest: false });
+      var ss = new THREE.Sprite(sm); scene.add(ss);
+      streamObjs.push({ s: ss, m: sm, c: cv, tx: stex, dur: 3.0 + (si % 5) * 0.5, t0: -(si * 0.42), idx: -1, item: null });
+    }
+    function paintStream(o) {
+      var item = STREAM.length ? STREAM[Math.floor(Math.random() * STREAM.length)] : { text: 'AI QUANT', tone: 0 };
+      var g = o.c.getContext('2d');
+      g.clearRect(0, 0, 256, 48);
+      g.font = 'bold 26px "SFMono-Regular",ui-monospace,Menlo,monospace';
+      g.textAlign = 'center';
+      g.fillStyle = item.tone > 0 ? '#7dffc4' : item.tone < 0 ? '#ffb0a0' : '#8fdcff';
+      g.shadowColor = 'rgba(56,189,248,.9)'; g.shadowBlur = 10;
+      g.fillText(item.text, 128, 34);
+      o.tx.needsUpdate = true;
+      var a = Math.random() * TAU, r = 1.95 + Math.random() * 0.75;
+      o.from = new THREE.Vector3(Math.cos(a) * r, (Math.random() - 0.45) * 2.2, Math.sin(a) * r * 0.7);
+    }
+    function refreshStream() { for (var i = 0; i < streamObjs.length; i++) paintStream(streamObjs[i]); }
+
+    /* ── 카메라 맞춤 ── */
+    var W = 0, H = 0, ready = false, baseK = 1;
+    function fit() {
+      var r = stage.getBoundingClientRect();
+      W = Math.max(280, Math.round(r.width));
+      H = Math.max(240, Math.round(r.height));
+      var narrow = W < 560;
+      /* 상단 HUD 카드(신호·노출) 아래 남는 영역에 코어를 앉힌다 — 카드와 겹치지 않게 */
+      var topClear = 0;
+      var cards = stage.querySelectorAll('.hero-card');
+      for (var ci2 = 0; ci2 < cards.length; ci2++) {
+        var cb = cards[ci2].getBoundingClientRect();
+        if (cb.height) topClear = Math.max(topClear, cb.bottom - r.top);
+      }
+      topClear = Math.max(topClear + 10, narrow ? 46 : 34);
+      var botClear = narrow ? 14 : 16;
+      var avail = Math.max(140, H - topClear - botClear);
+      var S = narrow ? Math.min(avail * 0.30, W * 0.25) : Math.min(H * 0.212, W * 0.24, avail * 0.40);
+      var dist = (H / 2) / Math.max(40, S) / Math.tan(45 * Math.PI / 360);
+      baseK = narrow ? 0.90 : 1;                                 /* 좁은 화면: 베이스 원판이 좌우로 잘리지 않게 */
+      var targetFrac = narrow ? (topClear + avail * 0.50) / H : 0.515;  /* 코어 중심이 놓일 화면 세로 위치 */
+      var lookY = (targetFrac - 0.5) * (H / S) - 0.10;           /* 베이스 원판만큼 살짝 아래로 */
+      camera.aspect = W / Math.max(1, H);
+      camera.position.set(0, dist * 0.10, dist);
+      camera.lookAt(0, lookY, 0);
+      camera.updateProjectionMatrix();
+      renderer.setSize(W, H, false);
+      renderer.setPixelRatio(Math.min(DPR, narrow ? 1.5 : 1.7));
+      if (composer) composer.setSize(W, H);
+      camLookY = lookY;
+    }
+
+
+    /* ── 블룸 후처리(아크 코어 원본) — 없으면 일반 렌더 ── */
+    var composer = null, bloom = null;
+    if (THREE.EffectComposer && THREE.UnrealBloomPass && THREE.RenderPass) {
+      try {
+        composer = new THREE.EffectComposer(renderer);
+        composer.addPass(new THREE.RenderPass(scene, camera));
+        bloom = new THREE.UnrealBloomPass(new THREE.Vector2(720, 480), 0.36, 0.44, 0.36);
+        composer.addPass(bloom);
+      } catch (e) { composer = null; bloom = null; }
+    }
+
+    /* ── 회전·드래그 ── */
+    var rotY = 0.5, rotX = -0.08, spinY = 0.165, autoY = 0.165, dragX = 0, baseTilt = -0.08;
+    var dragging = false, lastPX = 0, lastPY = 0, lastPT = 0, flickY = 0;
+    var mx = 0, my = 0;
+
+    function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+    function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+    function easeOut(x) { return 1 - Math.pow(1 - x, 3); }
+
+    var t = 0, state = { e: 0 }, camLookY = 0;
+    function signal() {
+      var s = window.__arcSignal || {};
+      var p = (typeof s.power === 'number' && isFinite(s.power)) ? clamp(s.power, 0, 1) : 0.42;
+      return { p: p, neg: !!s.negative };
+    }
+    function applyIgnition(e) {
+      var ease = easeOut(clamp01(e));
+      for (var i = 0; i < ign.length; i++) {
+        var d = ign[i];
+        var r = easeOut(clamp01((e - d.delay) / Math.max(0.22, 1 - d.delay)));
+        if (d.m.uniforms) { d.m.uniforms.uOpacity.value = d.base * r; d.m.opacity = 0; }
+        else d.m.opacity = d.base * r;
+      }
+      nodeUniforms.uOpacity.value = ease;
+      partUniforms.uOpacity.value = ease;
+      var gs = 0.62 + 0.38 * ease;
+      world.scale.setScalar(gs);
+      baseG.scale.setScalar(gs * baseK);
+      baseG.position.y = -1.16 * gs * baseK;
+    }
+
+    function render() {
+      var e = state.e;
+      applyIgnition(e);
+      var sig = signal();
+      var ease = easeOut(clamp01(e));
+      /* 신호 강도 → 코어 밝기·색조(음수 기대 초과 = 따뜻한 경고 톤) */
+      var tint = sig.neg ? 0xffc79a : 0xffffff;
+      gHot.material.color.setHex(tint); gIn.material.color.setHex(tint);
+      gMid.material.color.setHex(tint); gBig.material.color.setHex(tint);
+      ballMat.color.setHex(sig.neg ? 0xffe8d2 : 0xf2feff);
+      gridMat.color.setHex(sig.neg ? 0x9fb6c4 : C_AQ);
+      var beat = 0.5 + 0.5 * Math.sin(t * 2.1);
+      var pw = 0.55 + sig.p * 0.45;
+      coreG.scale.setScalar((0.84 + 0.18 * beat) * (0.55 + 0.45 * ease) * (0.9 + sig.p * 0.18));
+      coreG.rotation.y = t * 0.35;
+      rayMat.rotation = t * 0.12;
+      ball.rotation.y = -t * 0.8;
+      fil.rotation.y = t * 0.5; fil.rotation.x = Math.sin(t * 0.3) * 0.3;
+      ring1.rotation.z = t * 0.5; ring2.rotation.z = -t * 0.34;
+      for (var ci = 0; ci < cages.length; ci++) cages[ci].g.rotation.y = cages[ci].spin * t;
+      for (var oi = 0; oi < orbitObjs.length; oi++) {
+        var oo = orbitObjs[oi];
+        oo.g.quaternion.setFromAxisAngle(oo.axis, oo.spin + oo.spd * t);
+      }
+      tk1.rotation.z = t * 0.30; tk2.rotation.z = -t * 0.18; tk3.rotation.z = t * 0.42;
+      partObj.rotation.y = t * 0.035;
+      world.rotation.y = rotY;
+      world.rotation.x = rotX;
+      nodeUniforms.uTime.value = t;
+      partUniforms.uTime.value = t;
+      holoU.t.value = t;
+      /* 충격파 링 — 7.2초 주기 */
+      var cyc = (t % 7.2) / 7.2;
+      for (var wi = 0; wi < waves.length; wi++) {
+        var q = clamp01((cyc - wi * 0.11) / 0.72);
+        var on = (cyc > wi * 0.11) && q < 1;
+        waves[wi].visible = on;
+        if (on) {
+          waves[wi].scale.setScalar(1 + q * 2.4);
+          waves[wi].material.opacity = (1 - q) * 0.26 * ease;
+        }
+      }
+      /* 라벨 부양 */
+      for (var lb = 0; lb < labelObjs.length; lb++) {
+        var lo = labelObjs[lb];
+        lo.s.position.y = lo.y0 + Math.sin(t * 0.55 + lb * 1.3) * 0.016;
+      }
+      /* 데이터 스트림 */
+      for (var sj = 0; sj < streamObjs.length; sj++) {
+        var d = streamObjs[sj];
+        var p = (t - d.t0) / d.dur, n = Math.floor(p), f = p - n;
+        if (n !== d.idx) { d.idx = n; paintStream(d); }
+        var ef = Math.pow(f, 1.7);
+        d.s.position.set(d.from.x * (1 - ef), 0.02 + (d.from.y - 0.02) * (1 - ef), d.from.z * (1 - ef));
+        var sc = 1 - 0.58 * ef;
+        d.s.scale.set(0.66 * sc, 0.124 * sc, 1);
+        var edgeFade = clamp01((1.95 - Math.max(Math.abs(d.s.position.x), Math.abs(d.s.position.z))) / 0.60);
+        d.m.opacity = Math.min(f / 0.16, 1) * Math.min((1 - f) / 0.26, 1) * 0.42 * ease * edgeFade;
+      }
+      /* 카메라 미세 유영 + 포인터 패럴랙스 */
+      var dcam = camera.position.z;
+      camera.position.x = mx * 0.45 + Math.sin(t * 0.3) * 0.12;
+      camera.position.y = dcam * 0.10 - my * 0.28 + Math.sin(t * 0.4) * 0.04;
+      camera.lookAt(0, camLookY - my * 0.08, 0);
+      if (bloom) bloom.strength = 0.32 + sig.p * 0.18 + beat * 0.05;
+      if (composer) composer.render(); else renderer.render(scene, camera);
+    }
+
+    function stepRot(dt) {
+      if (!dragging) {
+        spinY += (autoY - spinY) * Math.min(1, dt * 0.9);
+        rotY += spinY * dt;
+        dragX *= Math.exp(-dt * 1.6);
+      }
+      rotX = clamp(baseTilt + dragX + Math.sin(t * 0.17) * 0.05, -0.85, 0.85);
+    }
+
+    /* ── 프레임 제어: 30fps · 화면 밖 정지 · reduced-motion 정지 프레임 ── */
+    var raf = 0, running = false, onScreen = true, lastT = 0, igT0 = 0, ignited = false;
+    function frame(now) {
+      raf = requestAnimationFrame(frame);
+      if (!onScreen || document.hidden) return;
+      if (now - lastT < 33) return;
+      var dt = lastT ? Math.min(0.06, (now - lastT) / 1000) : 0.016;
+      lastT = now;
+      if (!igT0) igT0 = now;
+      var raw = clamp01((now - igT0 - 100) / 1200);
+      state.e = raw * raw * (3 - 2 * raw);
+      if (raw >= 1) ignited = true;
+      t += dt;
+      stepRot(dt);
+      render();
+    }
+    function start() {
+      if (running || (mq && mq.matches)) return;
+      running = true; lastT = 0;
+      raf = requestAnimationFrame(frame);
+    }
+    function stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
+
+    /* 포인터 — 드래그 360° + 패럴랙스 */
+    stage.addEventListener('pointerdown', function (ev) {
+      if (mq && mq.matches) return;
+      if (ev.target && ev.target.closest && ev.target.closest('a,button')) return;
+      dragging = true; lastPX = ev.clientX; lastPY = ev.clientY; lastPT = performance.now(); flickY = 0;
+      try { stage.setPointerCapture(ev.pointerId); } catch (err) { }
+    });
+    window.addEventListener('pointermove', function (ev) {
+      var r = stage.getBoundingClientRect();
+      mx = (ev.clientX - r.left) / Math.max(1, r.width) - 0.5;
+      my = (ev.clientY - r.top) / Math.max(1, r.height) - 0.5;
+      if (!dragging) return;
+      var dx = ev.clientX - lastPX, dy = ev.clientY - lastPY;
+      lastPX = ev.clientX; lastPY = ev.clientY;
+      var now = performance.now(), dtm = Math.max(16, now - lastPT);
+      lastPT = now;
+      rotY += dx * 0.0075;
+      dragX = clamp(dragX + dy * 0.006, -0.55, 0.55);
+      flickY = clamp(dx * 0.0075 / (dtm / 1000), -3.4, 3.4);
+    }, { passive: true });
+    function endDrag() {
+      if (!dragging) return;
+      dragging = false;
+      spinY = clamp(flickY, -3.2, 3.2);
+    }
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+
+    /* 리사이즈 */
+    var rt = 0;
+    window.addEventListener('resize', function () {
+      clearTimeout(rt);
+      rt = setTimeout(function () {
+        fit();
+        if (mq && mq.matches) still(1); else render();
+      }, 160);
     });
 
-    // ===== 3D depth upgrade =====
-    scene.fog=new THREE.FogExp2(0x020912,.03);
-    core.add(new THREE.PointLight(0x4ac8ff,1.6,14),new THREE.AmbientLight(0x0a2a55,1.2));
-    const R3=()=>Math.random()*3.14;
+    /* 컨텍스트 손실 → 이미지 폴백 */
+    renderer.domElement.addEventListener('webglcontextlost', function (ev) {
+      ev.preventDefault();
+      stop();
+      try { renderer.domElement.remove(); } catch (e) { }
+      stage.classList.remove('arc-ready');
+      api = null;
+    }, false);
 
-    // shaded metallic arc tubes (lit by core light -> real depth)
-    const tubes=[];
-    for(let i=0;i<7;i++){
-      const m=new THREE.Mesh(new THREE.TorusGeometry(1.3+Math.random()*2.3,.012+Math.random()*.03,8,96,.8+Math.random()*3.5),
-        new THREE.MeshStandardMaterial({color:0x0c3a6e,metalness:.9,roughness:.25,emissive:0x0f66c0,emissiveIntensity:.5,transparent:true,opacity:.45,depthWrite:false}));
-      m.rotation.set(R3(),R3(),R3());
-      m.userData={ax:new THREE.Vector3(Math.random()-.5,Math.random()-.5,Math.random()-.5).normalize(),sp:(Math.random()-.5)*.01};
-      core.add(m);tubes.push(m);
+    function still(e) {
+      state.e = e;
+      t = 8.0;
+      render();
     }
 
-    // fresnel rim shell
-    core.add(new THREE.Mesh(new THREE.SphereGeometry(1.75,48,48),new THREE.ShaderMaterial({transparent:true,blending:ADD,depthWrite:false,
-      vertexShader:'varying vec3 n;varying vec3 v;void main(){n=normalize(normalMatrix*normal);vec4 p=modelViewMatrix*vec4(position,1.);v=normalize(-p.xyz);gl_Position=projectionMatrix*p;}',
-      fragmentShader:'varying vec3 n;varying vec3 v;void main(){float f=pow(1.-abs(dot(n,v)),2.5);gl_FragColor=vec4(vec3(.2,.65,1.)*f*.35,f*.3);}'})));
-
-    // line helpers
-    function ring(r,seg,mat){const p=[];for(let i=0;i<=seg;i++){const a=i/seg*6.2832;p.push(new THREE.Vector3(Math.cos(a)*r,Math.sin(a)*r,0));}
-      const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints(p),mat);if(mat.isLineDashedMaterial)l.computeLineDistances();return l;}
-    const lm=new THREE.LineBasicMaterial({color:C1,transparent:true,opacity:.26,blending:ADD});
-    const grid=new THREE.Group();
-    for(let k=-2;k<=2;k++){const y=k*.5,l=ring(Math.sqrt(4.41-y*y),96,lm);l.rotation.x=Math.PI/2;l.position.y=y;grid.add(l);}
-    for(let j=0;j<6;j++){const l=ring(2.1,96,lm);l.rotation.y=j/6*Math.PI;grid.add(l);}
-    core.add(grid);
-
-    // dashed orbit rings
-    const dashes=[];
-    [[2.7,.4],[4.1,.8]].forEach(([r,a])=>{
-      const l=ring(r,160,new THREE.LineDashedMaterial({color:C2,dashSize:.12,gapSize:.08,transparent:true,opacity:.4,blending:ADD}));
-      l.rotation.set(a,R3(),0);core.add(l);dashes.push(l);
+    fit();
+    ready = true;
+    applyIgnition(0);
+    render();
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(function (es) {
+        onScreen = es[0].isIntersecting;
+        if (onScreen) start(); else stop();
+      }, { threshold: 0.05 }).observe(stage);
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) stop(); else if (onScreen) start();
+    });
+    if (mq && mq.addEventListener) mq.addEventListener('change', function (ev) {
+      if (ev.matches) { stop(); still(1); } else { ignited = false; igT0 = 0; start(); }
     });
 
-    // extra tick rings at other tilts/scales
-    const ticks2=ticks.clone();ticks2.scale.setScalar(1.25);ticks2.rotation.x=-.5;core.add(ticks2);
-    const ticks3=ticks.clone();ticks3.scale.setScalar(.6);ticks3.rotation.x=2.2;core.add(ticks3);
-
-    // orbiting light nodes
-    const orbs=[];
-    for(let i=0;i<14;i++){
-      const g=new THREE.Group();g.rotation.set(R3(),R3(),0);
-      const s=glow(.14,.5);s.position.x=1.4+Math.random()*2.8;g.add(s);
-      g.userData={sp:(Math.random()<.5?-1:1)*(.004+Math.random()*.012)};core.add(g);orbs.push(g);
-    }
-
-    // data stream: numbers flying into the core
-    const TK=['QQQ','SPY','VIX','ALAB','NVDA','AVGO','TSLA','MSFT','AMD','PLTR'];
-    function rnd(){const r=Math.random();
-      if(r<.35)return (Math.random()*9).toFixed(2);
-      if(r<.6)return (Math.random()<.5?'+':'-')+(Math.random()*9).toFixed(2)+'%';
-      if(r<.85)return TK[Math.random()*TK.length|0]+' '+(Math.random()*600+10).toFixed(1);
-      return '0x'+(Math.random()*65535|0).toString(16).toUpperCase().padStart(4,'0');}
-    const stream=[];
-    for(let i=0;i<22;i++){
-      const cv=document.createElement('canvas');cv.width=256;cv.height=48;
-      const tex=new THREE.CanvasTexture(cv);
-      const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,blending:ADD,depthWrite:false,opacity:0}));
-      scene.add(s);
-      const dur=2.2+Math.random()*1.8;
-      stream.push({s,cv,tex,dur,t0:-Math.random()*5,cnt:-1,from:new THREE.Vector3()});
-    }
-    function spawn(d){
-      const a=Math.random()*6.28,r=3.2+Math.random()*2.5;
-      d.from.set(Math.cos(a)*r,(Math.random()-.4)*5,Math.sin(a)*r*.7);
-      const txt=rnd(),g=d.cv.getContext('2d');
-      g.clearRect(0,0,256,48);g.font='bold 26px monospace';g.textAlign='center';
-      g.fillStyle=txt[0]=='+'?'#7dffc4':txt[0]=='-'?'#ff9c8a':'#8fdcff';g.fillText(txt,128,34);d.tex.needsUpdate=true;
-    }
-
-    // segmented rings: more structure & density
-    function segRing(r,w,n,gap,col,op){const g=new THREE.Group(),L=6.2832/n;for(let i=0;i<n;i++)g.add(new THREE.Mesh(new THREE.RingGeometry(r,r+w,10,1,i*L,L*(1-gap)),new THREE.MeshBasicMaterial({color:col,side:2,transparent:true,opacity:op,blending:ADD,depthWrite:false})));return g;}
-    [[2.25,.03,12,.25],[3,.02,60,.5],[3.8,.015,40,.4]].forEach(([r,w,n,gp],i)=>{
-      const g=segRing(r,w,n,gp,i%2?C1:C2,.35+Math.random()*.2);g.rotation.set(R3(),R3(),R3());
-      g.userData={ax:new THREE.Vector3(Math.random()-.5,Math.random()-.5,Math.random()-.5).normalize(),sp:(i%2?-1:1)*(.6+Math.random()*.8)};
-      core.add(g);pivots.push(g);
-    });
-
-    // core center detail
-    const cc=new THREE.Group();core.add(cc);
-    const crys=new THREE.IcosahedronGeometry(.2,0);
-    cc.add(new THREE.Mesh(crys,new THREE.MeshBasicMaterial({color:0x2a9cff,transparent:true,opacity:.35,blending:ADD,depthWrite:false})));
-    cc.add(new THREE.LineSegments(new THREE.EdgesGeometry(crys),new THREE.LineBasicMaterial({color:0xcfefff})));
-    const disc2=new THREE.Group();cc.add(disc2);
-    [[.4,.014],[.62,.012]].forEach(([r,w],i)=>{const h=new THREE.Mesh(new THREE.RingGeometry(r,r+w,6,1),new THREE.MeshBasicMaterial({color:C2,side:2,transparent:true,opacity:.75,blending:ADD,depthWrite:false}));h.rotation.z=i*.5236;disc2.add(h);});
-    disc2.add(segRing(.52,.05,8,.45,C1,.6),segRing(.82,.02,24,.5,C2,.5));
-    const tk=ticks.clone();tk.rotation.set(0,0,0);tk.scale.setScalar(.28);disc2.add(tk);
-    const spk=[];for(let i=0;i<12;i++){const a=i/12*6.2832;spk.push(Math.cos(a)*.25,Math.sin(a)*.25,0,Math.cos(a)*.36,Math.sin(a)*.36,0);}
-    const spg=new THREE.BufferGeometry();spg.setAttribute('position',new THREE.Float32BufferAttribute(spk,3));
-    disc2.add(new THREE.LineSegments(spg,new THREE.LineBasicMaterial({color:C2,transparent:true,opacity:.7,blending:ADD})));
-    const cw=new THREE.Mesh(new THREE.OctahedronGeometry(.5,0),new THREE.MeshBasicMaterial({color:C2,wireframe:true,transparent:true,opacity:.7,blending:ADD}));cc.add(cw);
-    const cw2=new THREE.Mesh(new THREE.IcosahedronGeometry(.75,1),new THREE.MeshBasicMaterial({color:C1,wireframe:true,transparent:true,opacity:.35,blending:ADD}));cc.add(cw2);
-    const gyro=[];
-    [[.45,.006],[.75,.005],[1.05,.004]].forEach(([r,w],i)=>{const m=new THREE.Mesh(new THREE.TorusGeometry(r,w,6,120),new THREE.MeshBasicMaterial({color:i%2?C1:C2,transparent:true,opacity:.55,blending:ADD}));m.rotation.set(i*.8,i*.5,0);m.userData.sp=(i%2?-1:1)*(.8+i*.3);cc.add(m);gyro.push(m);});
-    const disc=new THREE.Group();
-    for(let i=0;i<4;i++)disc.add(ring(.3+i*.25,96,new THREE.LineBasicMaterial({color:C2,transparent:true,opacity:.4-i*.06,blending:ADD})));
-    cc.add(disc);
-
-    // finale: ignition streak, pillar, flat shockwave
-    const streak=glow(1,1);streak.position.y=.6;scene.add(streak);
-    const pillar=new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,12,16,1,true),new THREE.MeshBasicMaterial({color:C2,transparent:true,blending:ADD,opacity:0,depthWrite:false,side:2}));pillar.position.y=.6;scene.add(pillar);
-    const flat=new THREE.Mesh(new THREE.TorusGeometry(1,.01,6,160),new THREE.MeshBasicMaterial({color:C2,transparent:true,blending:ADD,opacity:0,depthWrite:false}));flat.rotation.x=Math.PI/2;flat.position.y=.6;scene.add(flat);
-
-    // launch pulse: floor -> core -> spread
-    const pulse2=glow(.9,.7);scene.add(pulse2);
-    const trail=new THREE.Mesh(new THREE.CylinderGeometry(.012,.012,1,8,1,true),new THREE.MeshBasicMaterial({color:C2,transparent:true,blending:ADD,opacity:.5,depthWrite:false}));scene.add(trail);
-    const SN=120,spPos=new Float32Array(SN*3),sv=[];
-    for(let i=0;i<SN;i++){const th=Math.random()*6.28,ph=Math.acos(2*Math.random()-1),sd=2+Math.random()*5;sv.push(new THREE.Vector3(Math.sin(ph)*Math.cos(th),Math.cos(ph),Math.sin(ph)*Math.sin(th)).multiplyScalar(sd));}
-    const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.BufferAttribute(spPos,3));
-    const spray=new THREE.Points(sg,new THREE.PointsMaterial({color:0xaee8ff,size:.035,transparent:true,blending:ADD,depthWrite:false,opacity:0}));spray.frustumCulled=false;scene.add(spray);
-
-    // hologram shell: fresnel + scan lines + sweeping beam
-    const holoU={t:{value:0}};
-    core.add(new THREE.Mesh(new THREE.SphereGeometry(2.3,64,64),new THREE.ShaderMaterial({uniforms:holoU,transparent:true,blending:ADD,depthWrite:false,side:THREE.DoubleSide,
-      vertexShader:'varying vec3 n;varying vec3 v;varying float y;void main(){n=normalize(normalMatrix*normal);vec4 p=modelViewMatrix*vec4(position,1.);v=normalize(-p.xyz);y=position.y;gl_Position=projectionMatrix*p;}',
-      fragmentShader:'uniform float t;varying vec3 n;varying vec3 v;varying float y;void main(){float f=pow(1.-abs(dot(n,v)),3.);float l=smoothstep(.4,.5,fract(y*14.-t*.8))*.5;float b=smoothstep(.12,0.,abs(fract(t*.15)*4.6-2.3-y));gl_FragColor=vec4(vec3(.25,.8,1.)*(f*.3+l*f*.5+b*.35),f*.25+b*.15);}'})));
-
-    // shockwave rings radiating from the core
-    const waves=[];
-    for(let i=0;i<4;i++){const w=new THREE.Mesh(new THREE.TorusGeometry(1,.006,6,128),new THREE.MeshBasicMaterial({color:C2,transparent:true,blending:ADD,depthWrite:false}));w.rotation.set(R3(),R3(),0);w.userData={o:i/4};core.add(w);waves.push(w);}
-
-    // bloom (falls back to plain render if unavailable)
-    let composer=null,bloom=null;
-    if(THREE.EffectComposer&&THREE.UnrealBloomPass){
-      composer=new THREE.EffectComposer(renderer);
-      composer.addPass(new THREE.RenderPass(scene,camera));
-      bloom=new THREE.UnrealBloomPass(new THREE.Vector2(800,500),.45,.5,.4);composer.addPass(bloom);
-    }
-
-    // interaction (stage-relative; original camera rule kept)
-    let mx=0,my=0;
-    stage.addEventListener('pointermove',e=>{const r=stage.getBoundingClientRect();mx=(e.clientX-r.left)/r.width-.5;my=(e.clientY-r.top)/r.height-.5;},{passive:true});
-    stage.addEventListener('pointerleave',()=>{mx=0;my=0;},{passive:true});
-    function resize(){
-      const r=stage.getBoundingClientRect(),w=Math.max(280,r.width),h=Math.max(300,r.height);
-      renderer.setSize(w,h,false);
-      camera.aspect=w/h;camera.position.z=w/h<1?15:10;camera.updateProjectionMatrix();if(composer)composer.setSize(w,h);
-      if(mq&&mq.matches)draw(2.1);
-    }
-    let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(resize,160);});
-
-    function draw(t){
-      const cyc=t%4.5,u=Math.min(1,cyc/1.5),burst=cyc<1.5?.3*u*u*u:Math.exp(-(cyc-1.5)*2.2),k=1+burst*5;
-      const yA=-2.6,yB=.6;
-      if(cyc<1.5){const e=u*u*(3-2*u),y=yA+(yB-yA)*e;pulse2.visible=trail.visible=true;pulse2.position.y=y;pulse2.scale.setScalar(.8+u*.8);trail.position.y=(yA+y)/2;trail.scale.y=Math.max(.01,y-yA);}
-      else{pulse2.visible=trail.visible=false;}
-      const ss=Math.max(0,cyc-1.5)/3,se=cyc<1.5?0:1-Math.pow(1-ss,2);
-      spray.material.opacity=cyc<1.5?0:Math.max(0,1-ss)*.6;
-      for(let i=0;i<SN;i++){const d=sv[i];spPos[i*3]=d.x*se;spPos[i*3+1]=.6+d.y*se;spPos[i*3+2]=d.z*se;}
-      sg.attributes.position.needsUpdate=true;
-      pivots.forEach(p=>p.rotateOnAxis(p.userData.ax,p.userData.sp*.012*k*1.8));
-      tubes.forEach(m=>m.rotateOnAxis(m.userData.ax,m.userData.sp*k*1.8));
-      orbs.forEach(o=>o.rotation.z+=o.userData.sp*k*1.6);
-      dashes.forEach((d,i)=>d.rotation.z+=(i%2?.004:-.003));
-      grid.rotation.y=t*.08;ticks2.rotation.z=-t*.1;ticks3.rotation.z=t*.2;
-      wire.rotation.y=t*.3;wire.rotation.x=t*.12;wire2.rotation.y=-t*.5;wire.scale.setScalar(1+burst*.07);core.scale.setScalar(1+burst*.05);core.rotation.y=t*.12;
-      ticks.rotation.z=t*.3;pts.rotation.y=t*.08;pts.rotation.x=Math.sin(t*.3)*.1;
-      const pulse=1+Math.sin(t*2)*.05+burst*.2;g1.scale.set(3*pulse,3*pulse,1);g2.scale.set(1*pulse,1*pulse,1);
-      const arcSig=window.__arcSignal||{},arcPw=isFinite(arcSig.power)?arcSig.power:.4,arcTint=arcSig.negative?0xf2a05a:0xffffff;g1.material.opacity=.28+arcPw*.3;g2.material.opacity=.5+arcPw*.4;g1.material.color.setHex(arcTint);g2.material.color.setHex(arcTint);g3.material.color.setHex(arcTint);
-      labels.forEach(s=>{s.position.y=s.userData.y+Math.sin(t+s.userData.ph)*.1;s.material.opacity=.45+.35*Math.sin(t*3+s.userData.ph*5);});
-      waves.forEach(w=>{const q=cyc<1.5?1:Math.max(0,cyc-1.5-w.userData.o*.6)/2.2;w.visible=q<1;w.scale.setScalar(.3+q*6);w.material.opacity=(1-q)*.5;});
-      floor.children.forEach((c,i)=>{if(i<16)c.material.opacity=Math.min(.95,Math.max(.06,.4-i*.02+.5*Math.max(0,1-Math.abs(cyc*12-i)*.6)));});
-      fl.material.opacity=.08+.25*Math.max(0,1-cyc/.6);
-      if(bloom)bloom.strength=.35+arcPw*.25+burst*.15;
-      holoU.t.value=t;
-      const ign=cyc<1.5?0:Math.exp(-(cyc-1.5)*3);
-      streak.scale.set(1+14*ign,.05+.5*ign,1);streak.material.opacity=Math.min(1,ign*1.2);
-      pillar.scale.set(1+ign*3,1,1+ign*3);pillar.material.opacity=ign*.3;
-      const fq=cyc<1.5?1:(cyc-1.5)/1.8;flat.visible=fq<1;flat.scale.setScalar(.5+fq*8);flat.material.opacity=(1-fq)*.6;
-      gyro.forEach(m=>{m.rotation.x+=.01*m.userData.sp*k;m.rotation.y+=.007*m.userData.sp*k;});
-      cw.rotation.x=t*.9;cw.rotation.y=t*1.3;cw2.rotation.y=-t*.5;disc.rotation.z=t*.4;disc2.rotation.z=-t*.5;cc.rotation.y=-t*.12+Math.sin(t*.5)*.3;
-      stream.forEach(d=>{
-        const p=(t-d.t0)/d.dur,n=Math.floor(p),f=p-n;
-        if(n!==d.cnt){d.cnt=n;spawn(d);}
-        const e=Math.pow(f,1.6);
-        d.s.position.set(d.from.x*(1-e),.6+(d.from.y-.6)*(1-e),d.from.z*(1-e));
-        const sc=1-.55*e;d.s.scale.set(1.4*sc,.26*sc,1);
-        d.s.material.opacity=Math.min(f/.15,1)*Math.min((1-f)/.25,1)*.6;
-      });
-      const cs=renderer.domElement.style;cs.opacity=.9+.1*Math.sin(t*37)*Math.sin(t*5);
-      cs.transform=Math.random()<.008?'translateX('+(Math.random()*10-5)+'px)':'none';
-      beam.material.opacity=.03+.12*Math.max(0,1-cyc/1.2);
-      camera.position.x+=((mx*3+Math.sin(t*.3)*2.5)-camera.position.x)*.05;
-      camera.position.y+=((1.2-my*2+Math.sin(t*.4)*.6)-camera.position.y)*.05;
-      camera.fov=45-burst*5;camera.updateProjectionMatrix();
-      camera.position.x+=(Math.random()-.5)*burst*.08;camera.position.y+=(Math.random()-.5)*burst*.08;
-      camera.lookAt(0,0,0);
-      if(composer)composer.render();else renderer.render(scene,camera);
-    }
-
-  // frame control: 30fps cap, off-screen/hidden pause, reduced-motion still frame
-  let visible=true,running=false,raf=0,last=0,elapsed=0;
-  function frame(now){
-    raf=requestAnimationFrame(frame);
-    if(!visible||document.hidden)return;
-    if(now-last<33)return;
-    const dt=last?Math.min(.05,(now-last)/1000):.016;
-    last=now;elapsed+=dt;draw(elapsed);
+    return {
+      start: start,
+      stop: stop,
+      still: still,
+      resize: fit,
+      refreshLabels: function () { for (var i = 0; i < labelObjs.length; i++) paintLabel(labelObjs[i]); },
+      refreshStream: refreshStream,
+      ready: function () { return ready; }
+    };
   }
-  function start(){if(running||(mq&&mq.matches))return;running=true;last=0;raf=requestAnimationFrame(frame);}
-  function stop(){running=false;if(raf)cancelAnimationFrame(raf);raf=0;}
-  if('IntersectionObserver' in window)new IntersectionObserver(es=>{
-    visible=es[0].isIntersecting;if(visible)start();else stop();
-  },{threshold:.05}).observe(stage);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else if(visible)start();});
-  if(mq&&mq.addEventListener)mq.addEventListener('change',e=>{
-    if(e.matches){stop();draw(2.1);}else if(visible)start();
-  });
-  resize();
-  stage.classList.add('arc-ready');
-  if(mq&&mq.matches)draw(2.1);else start();
-}
 })();
 </script>
 
 
+<style id="hero-meta-fit">
+/* 패널 clip-path 하단 좌측 모서리(22px)가 CORE LINK 줄을 가리지 않게 */
+.hero-meta{padding-bottom:5px}
+.hero-meta span:first-child{padding-left:26px}
+</style>
 <style id="core-link-style">
 .hero-meta .core-link b{color:#2ad8ee}
 @media (max-width:600px){.hero-meta span{flex:1 1 42%;box-sizing:border-box}}
@@ -2785,6 +3179,28 @@ function drawRadar(){var c=document.getElementById('radar-canvas');if(!c)return;
 function sync(){set('scan-ticker',txt('hero-ticker'));set('scan-signal',txt('hero-signal'));set('neu-signal',txt('hero-signal'));set('neu-hit',txt('hero-hit'));set('neu-expo',txt('hero-expo'));drawWave();drawRadar();}
 var box=document.getElementById('pick-body');if(box)new MutationObserver(sync).observe(box,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
 addEventListener('resize',sync);sync();setTimeout(sync,600);setTimeout(sync,1600);
+})();
+</script>
+<script>
+/* KST 시계 — #flow 캔버스가 없는 화면에서도 동작하도록 독립 실행 */
+(function () {
+  var el = document.getElementById('hud-clock');
+  if (!el) return;
+  function p(v) { return (v < 10 ? '0' : '') + v; }
+  function tick() {
+    var t;
+    try {
+      var parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date());
+      var m = {};
+      parts.forEach(function (x) { m[x.type] = x.value; });
+      t = p(+m.hour % 24) + ':' + m.minute + ':' + m.second;
+    } catch (e) {
+      var d = new Date(Date.now() + 9 * 3600 * 1000);
+      t = p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) + ':' + p(d.getUTCSeconds());
+    }
+    el.innerHTML = 'KST <b>' + t + '</b>';
+  }
+  tick(); setInterval(tick, 1000);
 })();
 </script>
 </body>
