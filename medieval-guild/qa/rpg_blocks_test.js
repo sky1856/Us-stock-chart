@@ -60,6 +60,23 @@ check('보상+수령 상태 동시 정산',settled.ok&&settled.save.silver===gKi
 const reloadedSave=JSON.parse(JSON.stringify(settled.save));
 check('재로딩 후 재 정산 차단',validateWorldEventSave(reloadedSave).ok&&settleWorldEventReward(reloadedSave,goblinId,gKill.reward).save===reloadedSave);
 check('eventId 없는 정산 거부',settleWorldEventReward(reloadedSave,'',{silver:10}).save===reloadedSave);
+// 닷 정정 7835072450: 소수 잔액 0/내림 취급 금지 (#96·#108 기준)
+const fracSave={silver:287.20896,claimedEventIds:[]};
+const fracSettled=settleWorldEventReward(fracSave,'frac_1',{silver:18});
+check('소수 잔액 287.20896+18=305.20896',fracSettled.ok&&fracSettled.save.silver===305.20896&&fracSettled.silverGranted===18&&fracSettled.save.claimedEventIds.includes('frac_1')&&fracSave.silver===287.20896&&validateWorldEventSave(fracSettled.save).ok);
+const fracZero=settleWorldEventReward(fracSave,'frac_zero',{silver:0});
+check('소수 잔액 보상 0 보존',fracZero.ok&&fracZero.save.silver===287.20896&&fracZero.silverGranted===0);
+const fracReward=settleWorldEventReward(fracSave,'frac_reward',{silver:1.5});
+check('소수 보상 287.20896+1.5=288.70896',fracReward.ok&&fracReward.save.silver===288.70896&&fracReward.silverGranted===1.5);
+const fracReloaded=JSON.parse(JSON.stringify(fracSettled.save));
+const fracReplay=settleWorldEventReward(fracReloaded,'frac_1',{silver:18});
+check('소수 잔액 재로딩 재 정산 멱등',!fracReplay.ok&&fracReplay.reason==='already_claimed'&&fracReplay.silverGranted===0&&fracReplay.save===fracReloaded&&fracReloaded.silver===305.20896);
+for(const bad of [-1,NaN,Infinity,-Infinity,'287.20896',null,undefined]){
+ const badSave={silver:bad,claimedEventIds:[]};
+ const rejected=settleWorldEventReward(badSave,'frac_bad',{silver:18});
+ check(`오염 잔액 거부 무변경 ${String(bad)}`,!rejected.ok&&rejected.reason==='invalid_silver'&&rejected.silverGranted===0&&rejected.save===badSave&&badSave.claimedEventIds.length===0&&!validateWorldEventSave(badSave).ok);
+}
+check('음수/NaN/Infinity/문자열 보상 거부',settleWorldEventReward(fracSave,'frac_bad_reward',{silver:-5}).reason==='invalid_reward'&&settleWorldEventReward(fracSave,'frac_bad_reward',{silver:NaN}).save===fracSave&&settleWorldEventReward(fracSave,'frac_bad_reward',{silver:Infinity}).save===fracSave&&settleWorldEventReward(fracSave,'frac_bad_reward',{silver:'18'}).save===fracSave);
 // achievements: 30종, 중복 보너스 방지
 check('업적 30종 이상',ACHIEVEMENTS.length>=30);
 const ev=evaluateAchievements({kills:1000},[]);check('업적 달성',ev.newly.includes('kill_100')&&ev.newly.includes('kill_1000'));

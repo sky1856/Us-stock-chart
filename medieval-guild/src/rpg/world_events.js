@@ -10,10 +10,15 @@
 // PR #78의 구 API(GOBLIN/spawnGoblin/claimGoblinReward/shrineEffect/openChest)는
 // 같은 경로에 두지 않고 이 API로 교체한다. 사건 보상은 settleWorldEventReward로
 // 수령 상태(claimedEventIds)와 은화를 한 번에 저장해야 재접속 후에도 1회만 반영된다.
+// 은화 잔액 규약(닷 정정 7835072450, #96·#108 기준): 유한 비음수 소수 잔액은
+// 내림하거나 0으로 취급하지 않고 그대로 보존한다(287.20896+18=305.20896).
+// 음수/NaN/Infinity/비숫자 잔액·보상은 저장본 무변경(원본 참조 보존)으로 거부한다.
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const intAtLeast = (v, d, lo) => Math.max(lo, Math.floor(num(v, d)));
+// 은화는 유한 비음수 숫자면 소수도 유효하다(정수 강제·내림·0 취급 금지).
+const isValidSilver = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
 // rng 양쪽 호환 추첨. 반환값은 [0, 1) 로 고정한다(1이 와도 마지막 칸을 넘지 않음).
 export function drawRng(rng) {
@@ -271,14 +276,19 @@ export function settleWorldEventReward(save, eventId, reward) {
   if (claimed.includes(eventId)) {
     return { ok: false, reason: 'already_claimed', save: base, silverGranted: 0 };
   }
-  const silver = reward && Number.isSafeInteger(reward.silver) && reward.silver >= 0
-    ? reward.silver : null;
+  if (!isValidSilver(base.silver)) {
+    return { ok: false, reason: 'invalid_silver', save: base, silverGranted: 0 };
+  }
+  const silver = reward && isValidSilver(reward.silver) ? reward.silver : null;
   if (silver === null) return { ok: false, reason: 'invalid_reward', save: base, silverGranted: 0 };
-  const current = Number.isSafeInteger(base.silver) && base.silver >= 0 ? base.silver : 0;
+  const nextSilver = base.silver + silver;
+  if (!isValidSilver(nextSilver)) {
+    return { ok: false, reason: 'invalid_silver', save: base, silverGranted: 0 };
+  }
   return {
     ok: true, reason: null, silverGranted: silver,
     save: Object.freeze({
-      ...base, silver: current + silver,
+      ...base, silver: nextSilver,
       claimedEventIds: Object.freeze([...claimed, eventId]),
     }),
   };
@@ -287,7 +297,7 @@ export function settleWorldEventReward(save, eventId, reward) {
 export function validateWorldEventSave(save) {
   const errors = [];
   if (!save || typeof save !== 'object') return { ok: false, errors: ['no_save'] };
-  if (!Number.isSafeInteger(save.silver) || save.silver < 0) errors.push('invalid_silver');
+  if (!isValidSilver(save.silver)) errors.push('invalid_silver');
   const claimed = Array.isArray(save.claimedEventIds) ? save.claimedEventIds : null;
   if (!claimed) errors.push('missing_claimed_event_ids');
   else {
