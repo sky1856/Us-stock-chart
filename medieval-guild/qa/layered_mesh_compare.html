@@ -31,8 +31,9 @@
 <body>
 <header>
   <h1>부위 분리 다층 메시 비교 <span style="color:#a9a698;font-size:12px">QA 시제품 · 본편 미연결</span></h1>
-  <div class="sub">같은 스프라이트·같은 카메라·같은 동작에서 <b>단일 메시</b>와 <b>무기/팔/몸통 분리 다층 메시</b>의
-  각도별 겹침과 프레임 비용을 비교합니다. 스키닝·재질 맵·GLB 압축은 이번 시험에서 제외했습니다(변수 하나만 비교).</div>
+  <div class="sub"><b>공정 비교</b> 모드에서는 같은 스프라이트·같은 카메라·<b>같은 몸통 동작</b>을 단일/분리 양쪽에 똑같이 적용해
+  <b>메시 구조 차이만</b> 비교합니다. 팔·무기 독립 회전은 <b>모션 데모</b> 모드에서만 따로 시연하며, 데모 화면은 비용·겹침 비교 근거가 아닙니다.
+  스키닝·재질 맵·GLB 압축은 이번 시험에서 제외했습니다(변수 하나만 비교).</div>
 </header>
 
 <div class="warn">
@@ -44,6 +45,12 @@
 
 <canvas id="stage" aria-label="단일 메시와 부위 분리 메시 비교 화면"></canvas>
 
+<div class="bar" role="group" aria-label="비교 목적">
+  <span class="lbl">목적</span>
+  <button id="p-fair" aria-pressed="true">공정 비교 (같은 몸통 동작)</button>
+  <button id="p-demo" aria-pressed="false">모션 데모 (팔·무기 회전)</button>
+</div>
+<div id="purpose-note" style="padding:0 16px 2px;font-size:12.5px;line-height:1.55;color:#d8cf9f"></div>
 <div class="bar" role="group" aria-label="메시 모드">
   <span class="lbl">메시</span>
   <button id="m-single" aria-pressed="false">단일</button>
@@ -67,17 +74,19 @@
     <div class="d" id="v-tri-d"></div></div>
   <div class="m"><div class="k">드로우 콜 / 프레임</div><div class="v" id="v-draw">–</div>
     <div class="d">배경·UI 제외, 캐릭터 메시만</div></div>
-  <div class="m"><div class="k">프레임 시간 p95</div><div class="v" id="v-p95">–</div>
-    <div class="d">최근 180프레임 rAF 간격 기준</div></div>
-  <div class="m"><div class="k">렌더 CPU p95</div><div class="v" id="v-cpu">–</div>
-    <div class="d">드로우 제출 구간만 측정</div></div>
+  <div class="m"><div class="k">프레임 간격 p95 (rAF)</div><div class="v" id="v-p95">–</div>
+    <div class="d">최근 180프레임 rAF 간격 — vsync 포함, GPU 시간 아님</div></div>
+  <div class="m"><div class="k">드로우 제출 CPU p95 (JS)</div><div class="v" id="v-cpu">–</div>
+    <div class="d">performance.now()로 잰 JS 제출 구간만 — <b>GPU 실행 시간이 아님</b> (GPU 타이머 쿼리 미사용)</div></div>
   <div class="m"><div class="k">FPS (평균)</div><div class="v" id="v-fps">–</div>
     <div class="d" id="v-mode"></div></div>
 </section>
 
 <footer>
   구조: 레이어마다 12×12 격자 메시(레이어당 288삼각형)에 중심 볼록 깊이를 주고, 분리 모드는 몸통 z=0 · 팔 z=+0.07 · 무기 z=+0.14로 층을 나눕니다.
-  공격 시 분리 모드는 어깨·손목을 축으로 팔과 무기만 휘두르고, 단일 모드는 몸 전체가 기울며 돌진합니다(부위 독립 회전 불가 — 비교 포인트).
+  <b>공정 비교:</b> 대기(공통 상하 흔들림)·공격(공통 돌진+기울기) 모두 단일/분리에 <b>똑같은 몸통 변환</b>을 적용하고 팔·무기 독립 회전은 0으로 고정합니다 — 남는 차이는 층 분리·삼각형·드로우 콜뿐입니다.
+  <b>모션 데모:</b> 분리 모드는 어깨·손목을 축으로 팔과 무기만 휘두르고, 단일 모드는 몸 전체가 기울며 돌진합니다(부위 독립 회전 불가). 동작 자체가 다르므로 이 모드의 화면·수치로 분리 효과를 비교하면 안 됩니다.
+  위 CPU p95는 JS 드로우 제출 시간이며 GPU 시간이 아닙니다.
   알파 0.05 미만 프래그먼트는 discard해 층 사이 투명 겹침 아티팩트를 줄였습니다. 텍스처는 전부 이 페이지 캔버스에서 생성합니다.
 </footer>
 
@@ -225,16 +234,26 @@ function pivotRot(pivot,ang){ const [px,py]=spriteToNdc(pivot);
   return mul(T(px,py,0), mul(Rz(ang), T(-px,-py,0))); }
 
 /* ---------- 상태·UI ---------- */
-const state = {mode:"split", angle:0, action:"idle"};
+const state = {mode:"split", angle:0, action:"idle", purpose:"fair"};
 function press(id,on){ document.getElementById(id).setAttribute("aria-pressed",String(on)); }
 function setMode(m){ state.mode=m;
   press("m-single",m==="single"); press("m-split",m==="split"); press("m-both",m==="both"); resetStats(); }
 function setAction(a){ state.action=a; press("a-idle",a==="idle"); press("a-attack",a==="attack"); resetStats(); }
+const PURPOSE_NOTE = {
+  fair:"공정 비교: 단일·분리 모두 같은 몸통 동작(대기=공통 흔들림, 공격=공통 돌진+기울기)만 적용, 팔·무기 독립 회전 0 — 메시 구조 차이만 봅니다.",
+  demo:"모션 데모: 분리=팔·손목 회전, 단일=전체 기울기·돌진. 동작이 서로 달라 비교가 아닙니다 — 분리 시 가능한 모션 시연 전용입니다."
+};
+function setPurpose(pu){ state.purpose=pu;
+  press("p-fair",pu==="fair"); press("p-demo",pu==="demo");
+  document.getElementById("purpose-note").textContent=PURPOSE_NOTE[pu]; resetStats(); }
 document.getElementById("m-single").onclick=()=>setMode("single");
 document.getElementById("m-split").onclick =()=>setMode("split");
 document.getElementById("m-both").onclick  =()=>setMode("both");
 document.getElementById("a-idle").onclick  =()=>setAction("idle");
 document.getElementById("a-attack").onclick=()=>setAction("attack");
+document.getElementById("p-fair").onclick=()=>setPurpose("fair");
+document.getElementById("p-demo").onclick=()=>setPurpose("demo");
+document.getElementById("purpose-note").textContent=PURPOSE_NOTE.fair;
 document.querySelectorAll("[data-angle]").forEach(b=>b.onclick=()=>{
   state.angle=+b.dataset.angle;
   document.querySelectorAll("[data-angle]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
@@ -270,15 +289,24 @@ function drawLayer(layer, mvp){
   drawCalls++; triCount += layer.mesh.count/3;
 }
 
+/* 목적별 동작 배분 — 공정 비교에서는 종류(single/split)와 무관하게 같은 몸통 변환만,
+   팔·무기 독립 회전은 0. 모션 데모에서만 분리 쪽 팔·무기가 따로 돈다. */
+function motionFor(kind, p){
+  if(state.purpose==="fair" || kind==="single")
+    return {x:p.lunge, y:p.bob, tilt:p.tilt, arm:0, weapon:0};
+  return {x:0, y:p.bob, tilt:0, arm:p.arm, weapon:p.weapon};
+}
+
 function renderCharacter(kind, base, p){
+  const mo = motionFor(kind, p);
+  const common = mul(T(mo.x,mo.y,0), Rz(mo.tilt));
   if(kind==="single"){
-    const m = mul(base, mul(T(p.lunge,p.bob,0), Rz(p.tilt)));
-    drawLayer(SINGLE,m); return;
+    drawLayer(SINGLE, mul(base, common)); return;
   }
-  const bodyM   = mul(base, T(0,p.bob,LAYERS[0].z));
-  const armM    = mul(base, mul(T(0,p.bob,LAYERS[1].z), pivotRot(SHOULDER,p.arm)));
-  const weaponM = mul(base, mul(T(0,p.bob,LAYERS[2].z),
-                        mul(pivotRot(SHOULDER,p.arm), pivotRot(WRIST,p.weapon))));
+  const bodyM   = mul(base, mul(common, T(0,0,LAYERS[0].z)));
+  const armM    = mul(base, mul(common, mul(T(0,0,LAYERS[1].z), pivotRot(SHOULDER,mo.arm))));
+  const weaponM = mul(base, mul(common, mul(T(0,0,LAYERS[2].z),
+                        mul(pivotRot(SHOULDER,mo.arm), pivotRot(WRIST,mo.weapon)))));
   drawLayer(LAYERS[0],bodyM); drawLayer(LAYERS[1],armM); drawLayer(LAYERS[2],weaponM);
 }
 
@@ -320,7 +348,7 @@ function frame(ts){
     $("v-p95").textContent=frameTimes.length?p95(frameTimes).toFixed(1)+" ms":"–";
     $("v-cpu").textContent=cpuTimes.length?p95(cpuTimes).toFixed(2)+" ms":"–";
     $("v-fps").textContent=avg?(1000/avg).toFixed(0):"–";
-    $("v-mode").textContent=`${{single:"단일",split:"분리",both:"나란히"}[state.mode]} · ${state.angle}° · ${state.action==="idle"?"대기":"공격"}`;
+    $("v-mode").textContent=`${state.purpose==="fair"?"공정 비교":"모션 데모"} · ${{single:"단일",split:"분리",both:"나란히"}[state.mode]} · ${state.angle}° · ${state.action==="idle"?"대기":"공격"}`;
   }
 }
 requestAnimationFrame(frame);
@@ -328,7 +356,7 @@ requestAnimationFrame(frame);
 /* QA 훅: 자동 검증용 (본편 미연결) */
 window.__layeredMeshQa = {SEG, TRI_PER_LAYER, layers:LAYERS.map(l=>l.name),
   expected:{single:{tri:TRI_PER_LAYER,draw:1}, split:{tri:TRI_PER_LAYER*3,draw:3},
-            both:{tri:TRI_PER_LAYER*4,draw:4}}, state, setMode, setAction};
+            both:{tri:TRI_PER_LAYER*4,draw:4}}, state, setMode, setAction, setPurpose, pose, motionFor};
 </script>
 </body>
 </html>
