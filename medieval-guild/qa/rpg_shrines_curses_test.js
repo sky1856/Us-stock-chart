@@ -8,7 +8,7 @@ import def, {
   decayResistance, effectiveResistance, damageAfterResistance,
   createShrineCurseState, validateShrineCurseState,
   isShrineActive, activateShrine, applyStatus, removeStatus, pruneExpired,
-  rollGemShrine, tickEffects, aggregateModifiers,
+  rollGemShrine, tickEffects, aggregateModifiers, logicalTickKey,
 } from '../src/rpg/shrines_curses.js';
 
 let pass = 0; let fail = 0;
@@ -253,13 +253,108 @@ check('definitions frozen', Object.isFrozen(SHRINES) && Object.isFrozen(SHRINES[
   const second = tickEffects(first.state, { tickId: 'tick-2', turn: 1, nowMs: 1000, rng: seq(0.05) });
   check('new tickId processes again', second.duplicate === false
     && second.gemPayout === 1 && second.totalDamage === 8);
-  // 숫자 tickId도 멱등, 문자열 "1"과는 별개
-  const numTick = tickEffects(second.state, { tickId: 1, turn: 1, nowMs: 1000, rng: seq(0.9) });
-  const numReplay = tickEffects(numTick.state, { tickId: 1, turn: 1, nowMs: 1000, rng: seq(0.05) });
-  check('numeric tickId idempotent', numReplay.duplicate === true && numReplay.gemPayout === 0);
+  // 숫자 tickId도 멱등, 문자열 "1"과는 별개 (논리 틱은 전진시켜 분리)
+  const numTick = tickEffects(second.state, { tickId: 1, turn: 2, nowMs: 2000, rng: seq(0.9) });
+  const numReplay = tickEffects(numTick.state, { tickId: 1, turn: 2, nowMs: 2000, rng: seq(0.05) });
+  check('numeric tickId idempotent', numTick.duplicate === false
+    && numReplay.duplicate === true && numReplay.gemPayout === 0);
+  const strTick = tickEffects(numTick.state, { tickId: '1', turn: 3, nowMs: 3000, rng: seq(0.9) });
+  check('string "1" distinct from numeric 1', strTick.ok && strTick.duplicate === false);
   check('invalid tickId rejected', tickEffects(s, { turn: 0, nowMs: 0 }).reason === 'invalid_tick_id'
     && tickEffects(s, { tickId: '', turn: 0, nowMs: 0 }).reason === 'invalid_tick_id'
     && tickEffects(s, { tickId: NaN, turn: 0, nowMs: 0 }).reason === 'invalid_tick_id');
+}
+
+// --- 논리 틱 멱등 (DOT 7843697049): tickId만 바꿔 같은 turn/nowMs 재호출 ---
+{
+  let s = fresh();
+  s = activateShrine(s, 'sc_gem', at(0, 0)).state;
+  s = applyStatus(s, 'poison', at(0, 0)).state; // 1스택 × 4
+  const first = tickEffects(s, { tickId: 'dot-a', turn: 1, nowMs: 1000, rng: seq(0.05) });
+  check('DOT first tick poison 4 + gem 1', first.ok && first.duplicate === false
+    && first.totalDamage === 4 && first.gemPayout === 1);
+  check('logical ledger linked 1:1', first.state.processedTickIds.length === 1
+    && first.state.processedLogicalTicks.length === 1
+    && first.state.processedLogicalTicks[0].tickId === 'dot-a'
+    && first.state.processedLogicalTicks[0].turn === 1
+    && first.state.processedLogicalTicks[0].nowMs === 1000
+    && logicalTickKey(1, 1000) === '1|1000');
+  // tickId만 다르게 같은 turn:1, nowMs:1000 재호출 → 이중 지급 없음
+  const replayRng = seq(0.05);
+  const replay = tickEffects(first.state,
+    { tickId: 'dot-b', turn: 1, nowMs: 1000, rng: replayRng });
+  check('same logical tick different tickId duplicate', replay.ok
+    && replay.duplicate === true && replay.duplicateReason === 'logical_tick');
+  check('logical duplicate no poison/gem/rng', replay.totalDamage === 0
+    && replay.gemPayout === 0 && replay.events.length === 0 && replayRng.calls() === 0);
+  check('logical duplicate state unchanged',
+    JSON.stringify(replay.state) === JSON.stringify(first.state));
+  // JSON 저장·재로드 후에도 같은 논리 틱/tickId 중복 차단
+  const reloaded = JSON.parse(JSON.stringify(first.state));
+  check('reloaded state valid', validateShrineCurseState(reloaded).ok);
+  const reloadRng = seq(0.05);
+  const reloadReplay = tickEffects(reloaded,
+    { tickId: 'dot-c', turn: 1, nowMs: 1000, rng: reloadRng });
+  check('JSON reload logical duplicate blocked', reloadReplay.duplicate === true
+    && reloadReplay.totalDamage === 0 && reloadReplay.gemPayout === 0
+    && reloadRng.calls() === 0);
+  check('JSON reload same tickId blocked',
+    tickEffects(reloaded, { tickId: 'dot-a', turn: 9, nowMs: 9000, rng: seq(0.05) }).duplicate === true);
+  // 한쪽 시계만 전진하면 새 논리 틱 (실시간 전진 / 턴 전진 각각)
+  const msAdvance = tickEffects(reloaded,
+    { tickId: 'dot-d', turn: 1, nowMs: 2000, rng: seq(0.05) });
+  check('nowMs advance is new logical tick', msAdvance.duplicate === false
+    && msAdvance.totalDamage === 4 && msAdvance.gemPayout === 1);
+  const turnAdvance = tickEffects(msAdvance.state,
+    { tickId: 'dot-e', turn: 2, nowMs: 2000, rng: seq(0.05) });
+  check('turn advance is new logical tick', turnAdvance.duplicate === false
+    && turnAdvance.totalDamage === 4 && turnAdvance.gemPayout === 1);
+  // 시계 후퇴(지난 논리 틱 구간 재실행)는 tickId가 새로워도 차단
+  const staleRng = seq(0.05);
+  const stale = tickEffects(turnAdvance.state,
+    { tickId: 'dot-f', turn: 1, nowMs: 3000, rng: staleRng });
+  check('turn regression blocked', stale.duplicate === true
+    && stale.duplicateReason === 'stale_logical_tick'
+    && stale.totalDamage === 0 && stale.gemPayout === 0 && staleRng.calls() === 0);
+  const staleMs = tickEffects(turnAdvance.state,
+    { tickId: 'dot-g', turn: 3, nowMs: 1500, rng: seq(0.05) });
+  check('nowMs regression blocked', staleMs.duplicate === true
+    && staleMs.totalDamage === 0 && staleMs.gemPayout === 0);
+  // 비정상 RNG 거부는 논리 틱을 기록하지 않아 같은 쌍 재시도 가능,
+  // 성공 후에는 tickId를 바꿔도 차단
+  const badRngTick = tickEffects(turnAdvance.state,
+    { tickId: 'dot-h', turn: 3, nowMs: 3000, rng: () => NaN });
+  check('invalid rng leaves logical tick unrecorded', badRngTick.ok === false
+    && badRngTick.state.processedLogicalTicks.length
+      === turnAdvance.state.processedLogicalTicks.length);
+  const retried = tickEffects(badRngTick.state,
+    { tickId: 'dot-i', turn: 3, nowMs: 3000, rng: seq(0.05) });
+  check('same logical tick retry after invalid rng succeeds once',
+    retried.ok && retried.duplicate === false && retried.gemPayout === 1);
+  check('retried logical tick then blocked for new tickId',
+    tickEffects(retried.state, { tickId: 'dot-j', turn: 3, nowMs: 3000, rng: seq(0.05) })
+      .duplicate === true);
+  // 원장 연결 위조: 한쪽 삭제/길이 불일치/tickId 불일치/후퇴 사슬 거부
+  const noLogical = JSON.parse(JSON.stringify(first.state));
+  delete noLogical.processedLogicalTicks;
+  check('ledger deleted with tick records rejected',
+    validateShrineCurseState(noLogical).ok === false
+    && tickEffects(noLogical, { tickId: 'x', turn: 1, nowMs: 1000, rng: seq(0.05) }).ok === false);
+  const shortLogical = JSON.parse(JSON.stringify(retried.state));
+  shortLogical.processedLogicalTicks.pop();
+  check('ledger length mismatch rejected', validateShrineCurseState(shortLogical).ok === false);
+  const wrongLink = JSON.parse(JSON.stringify(first.state));
+  wrongLink.processedLogicalTicks[0].tickId = 'forged';
+  check('ledger tickId mismatch rejected', validateShrineCurseState(wrongLink).ok === false);
+  const regressed = JSON.parse(JSON.stringify(turnAdvance.state));
+  regressed.processedLogicalTicks[2].turn = 0;
+  check('ledger regressed chain rejected', validateShrineCurseState(regressed).ok === false);
+  // 구버전 빈 저장본(원장 없음 + tick 기록 없음)만 빈 원장으로 인정
+  const legacy = { shrines: [], statuses: [], processedTickIds: [] };
+  check('legacy empty state accepted', validateShrineCurseState(legacy).ok);
+  const legacyTick = tickEffects(legacy, { tickId: 'legacy-1', turn: 0, nowMs: 0 });
+  check('legacy tick materializes ledger', legacyTick.ok
+    && legacyTick.state.processedLogicalTicks.length === 1);
 }
 
 // --- 보석 성소 만료 경계 틱: 지급 없음, RNG 소모 없음 ---

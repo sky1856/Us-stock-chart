@@ -32,10 +32,21 @@
 //   감소가 10만 적용돼 uncapped 110, effective 95, 여전히 면역이다.
 //   캡을 먼저 적용하면 95-50=45가 되지만 그 순서는 쓰지 않는다.
 //   피해 계산은 uncapped >= 100 이면 0(면역), 아니면 effective를 쓴다.
-// - 틱 멱등: tickEffects는 tickId를 processedTickIds에 기록한다. 같은
-//   tickId를 다시 넣으면 duplicate:true 로 아무 효과도 다시 내지 않는다
-//   (독 피해·보석 지급·RNG 소모 전부 없음). processedTickIds는 상한 없이
-//   보관한다 — 오래된 id를 버리면 재실행 시 이중 지급이 되기 때문이다.
+// - 틱 멱등(논리 틱): tickId만으로는 부족하다 — 호출자가 tickId만 바꿔
+//   같은 turn/nowMs로 다시 부르면 피해·보상이 이중 지급된다. 그래서
+//   논리 틱의 정체성은 공용 순번인 (turn, nowMs) 쌍으로 고정한다.
+//   turn과 nowMs는 만료 판정에 둘 다 쓰이고, 그 쌍이 곧 논리 틱 1개다.
+//   성공한 틱은 processedTickIds(tickId 원장)와
+//   processedLogicalTicks({tickId, turn, nowMs} 원장)에 같은 순서로
+//   1:1 연결돼 함께 기록되며, 두 원장은 state(JSON 저장본) 안에 있어
+//   재로드 후에도 중복이 차단된다. 같은 tickId 재전송, 같은
+//   (turn, nowMs)에 tickId만 바꾼 재호출, 이미 처리한 논리 틱보다
+//   turn이나 nowMs가 후퇴한 호출은 전부 duplicate:true 로 아무 효과도
+//   다시 내지 않는다(독 피해·보석 지급·RNG 소모 전부 없음). 새 논리
+//   틱은 turn/nowMs 중 최소 하나가 전진하고 어느 쪽도 후퇴하지 않을
+//   때만 성립한다. 두 원장은 상한 없이 보관한다 — 오래된 기록을
+//   버리면 재실행 시 이중 지급이 되기 때문이다. 원장 한쪽만 지우거나
+//   길이가 어긋난 저장본은 오염 상태로 거부한다(연결 검증).
 // - 오염 입력은 예외 없이 { ok:false, reason } 으로 거부하고 입력을
 //   바꾸지 않는다.
 
@@ -202,7 +213,18 @@ export function damageAfterResistance(amount, resistanceInput) {
 // ------------------------------------------------------------------ 상태
 
 export function createShrineCurseState() {
-  return { ok: true, state: { shrines: [], statuses: [], processedTickIds: [] } };
+  return {
+    ok: true,
+    state: {
+      shrines: [], statuses: [], processedTickIds: [], processedLogicalTicks: [],
+    },
+  };
+}
+
+// 논리 틱 공용 순번 키: (turn, nowMs) 쌍. tickId와 무관하게 같은 쌍은
+// 같은 논리 틱이다.
+export function logicalTickKey(turn, nowMs) {
+  return `${turn}|${nowMs}`;
 }
 
 function isValidTickId(v) {
@@ -273,6 +295,37 @@ export function validateShrineCurseState(state) {
       }
       seenTicks.add(id);
     }
+    // 논리 틱 원장 연결 검증: tickId 원장과 같은 길이·같은 순서로
+    // 1:1 대응해야 하고, (turn, nowMs)는 단조 전진 사슬이어야 한다.
+    // 구버전 저장본처럼 원장이 아예 없으면 tickId 기록도 없을 때만
+    // 빈 원장으로 인정한다 — 기록이 있는데 원장만 없으면(삭제/유실)
+    // 이중 지급을 막을 수 없으므로 오염으로 거부한다.
+    const logical = state.processedLogicalTicks;
+    if (logical === undefined) {
+      if (processedTickIds.length !== 0) return { ok: false, reason: 'invalid_state' };
+    } else {
+      if (!Array.isArray(logical) || logical.length !== processedTickIds.length) {
+        return { ok: false, reason: 'invalid_state' };
+      }
+      let prev = null;
+      for (let i = 0; i < logical.length; i += 1) {
+        const e = logical[i];
+        if (!isPlainObject(e) || e.tickId !== processedTickIds[i]) {
+          return { ok: false, reason: 'invalid_state' };
+        }
+        if (!Number.isSafeInteger(e.turn) || e.turn < 0) {
+          return { ok: false, reason: 'invalid_state' };
+        }
+        if (!isFiniteNumber(e.nowMs) || e.nowMs < 0) {
+          return { ok: false, reason: 'invalid_state' };
+        }
+        if (prev && (e.turn < prev.turn || e.nowMs < prev.nowMs
+          || (e.turn === prev.turn && e.nowMs === prev.nowMs))) {
+          return { ok: false, reason: 'invalid_state' };
+        }
+        prev = e;
+      }
+    }
     return { ok: true };
   } catch {
     return { ok: false, reason: 'invalid_state' };
@@ -284,6 +337,8 @@ function cloneState(state) {
     shrines: state.shrines.map((e) => ({ ...e })),
     statuses: state.statuses.map((e) => ({ ...e })),
     processedTickIds: [...state.processedTickIds],
+    // 검증 통과한 구버전 빈 원장(undefined)은 빈 배열로 실체화한다.
+    processedLogicalTicks: (state.processedLogicalTicks || []).map((e) => ({ ...e })),
   };
 }
 
@@ -424,12 +479,15 @@ export function rollGemShrine(rng) {
 // ------------------------------------------------------------------ 틱
 
 // 틱 1회 처리. 순서 고정:
-//   1) tickId 중복 검사 (중복이면 RNG도 소모하지 않고 즉시 반환)
+//   1) 중복 검사 — 같은 tickId, 같은 논리 틱 (turn, nowMs)에 tickId만
+//      바꾼 재호출, 마지막 논리 틱보다 turn/nowMs가 후퇴한 호출은
+//      duplicate:true (RNG도 소모하지 않고 즉시 반환, 상태 무변경)
 //   2) 만료 항목 제거 (경계에서 만료된 독/보석 성소는 이번 틱 효과 없음)
 //   3) 보석 성소가 활성이면 RNG 검증·추첨 (비정상이면 틱 전체 거부,
-//      tickId 미기록 — 같은 tickId로 재시도 가능)
+//      두 원장 모두 미기록 — 같은 논리 틱으로 재시도 가능)
 //   4) 상태이상 틱 피해 (스택 × tickDamage, 저항 스냅샷 적용)
-//   5) tickId 기록
+//   5) tickId 원장 + 논리 틱 원장에 함께 기록 (같은 반환 state로
+//      저장돼야 재로드 후에도 중복이 차단된다)
 export function tickEffects(state, ctx) {
   try {
     if (!isPlainObject(ctx) || !isValidTickId(ctx.tickId)) {
@@ -440,9 +498,26 @@ export function tickEffects(state, ctx) {
     if (!clock) return { ok: false, reason: 'invalid_clock' };
     if (!validateShrineCurseState(state).ok) return { ok: false, reason: 'invalid_state' };
 
+    const logicalTicks = state.processedLogicalTicks || [];
+    const lastLogical = logicalTicks.length > 0
+      ? logicalTicks[logicalTicks.length - 1] : null;
+    let duplicateReason = null;
     if (state.processedTickIds.includes(tickId)) {
+      duplicateReason = 'tick_id';
+    } else if (logicalTicks.some(
+      (e) => e.turn === clock.turn && e.nowMs === clock.nowMs,
+    )) {
+      // tickId만 바꾼 같은 논리 틱 재호출 (DOT 반례)
+      duplicateReason = 'logical_tick';
+    } else if (lastLogical
+      && (clock.turn < lastLogical.turn || clock.nowMs < lastLogical.nowMs)) {
+      // 공용 순번 후퇴: 이미 지난 논리 틱 구간 재실행
+      duplicateReason = 'stale_logical_tick';
+    }
+    if (duplicateReason) {
       return {
-        ok: true, duplicate: true, tickId,
+        ok: true, duplicate: true, duplicateReason, tickId,
+        logicalTick: { turn: clock.turn, nowMs: clock.nowMs },
         events: [], totalDamage: 0, gem: null, gemPayout: 0,
         expiredShrines: [], expiredStatuses: [],
         state: cloneState(state),
@@ -492,8 +567,10 @@ export function tickEffects(state, ctx) {
     if (gemPayout > 0) events.push({ type: 'gem_payout', gem, payout: gemPayout, roll: gemRoll });
 
     next.processedTickIds.push(tickId);
+    next.processedLogicalTicks.push({ tickId, turn: clock.turn, nowMs: clock.nowMs });
     return {
       ok: true, duplicate: false, tickId,
+      logicalTick: { turn: clock.turn, nowMs: clock.nowMs },
       events, totalDamage, gem, gemPayout, gemRoll,
       expiredShrines, expiredStatuses,
       state: next,
@@ -554,7 +631,7 @@ export default {
   MODIFIER_CAPS,
   getShrine, isShrineId, getStatus, isStatusId, validateShrineCurseData,
   decayResistance, effectiveResistance, damageAfterResistance,
-  createShrineCurseState, validateShrineCurseState,
+  createShrineCurseState, validateShrineCurseState, logicalTickKey,
   isShrineActive, activateShrine, applyStatus, removeStatus, pruneExpired,
   rollGemShrine, tickEffects, aggregateModifiers,
 };
