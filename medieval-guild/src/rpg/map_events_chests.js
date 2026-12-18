@@ -42,6 +42,17 @@
 //   거부하고 이벤트를 만들지 않는다.
 // - 웨이브 처치는 killId 단위로 멱등이다. 같은 killId 재전송은
 //   처치 수를 늘리지 않고, 마감 뒤 처치는 세지 않는다.
+// - DOT 보완 7845274622: 같은 필드에 활성 궤짝이 2개여도 같은
+//   killId를 양쪽에 적립할 수 없다. 웨이브가 시작될 때 이 모듈이
+//   이벤트 ID를 박은 웨이브 몬스터 ID 명단(waveMonsterIds,
+//   `${eventId}:wave:${n}`)을 발급하고, 전투는 그 ID로 몬스터를
+//   스폰해 처치 시 killId로 그대로 보고해야 한다. 명단에 없는
+//   임의 처치(unknown_wave_monster), 다른 이벤트 명단의 몬스터
+//   (kill_event_mismatch), 이미 다른 이벤트에 적립된 killId
+//   (kill_already_credited)는 상태 무변경·무지급으로 거부한다.
+//   명단과 killIds는 저장본에 남아 재접속(JSON 왕복) 뒤에도
+//   두 번째 적립이 카운트·보상을 바꾸지 못하고, 위조 저장본에서
+//   같은 killId가 두 이벤트에 있으면 상태 검증 자체가 실패한다.
 // - 같은 eventId는 종료 상태 포함해 재사용할 수 없다
 //   (duplicate_event_id). 이미 claimedEventIds에 있는 ID로는
 //   스폰 자체가 막힌다(already_claimed) — world_events에서 이미
@@ -119,6 +130,10 @@ const isValidMs = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 // '__proto__'/'constructor' 같은 키도 own 속성으로 안전하게 다룬다.
 const isValidId = (v) => typeof v === 'string'
   && /^[A-Za-z0-9_][A-Za-z0-9:_-]{0,127}$/.test(v);
+// killId는 발급 몬스터 ID(`${eventId}:wave:${n}`)라 이벤트 ID보다
+// 길 수 있다. 문자 집합은 같고 길이만 더 허용한다.
+const isValidKillId = (v) => typeof v === 'string'
+  && /^[A-Za-z0-9_][A-Za-z0-9:_-]{0,191}$/.test(v);
 
 function setOwn(obj, key, value) {
   Object.defineProperty(obj, key, {
@@ -175,6 +190,36 @@ export function rollMapEventKind(fieldId, rng) {
 
 function waveKillsFor(field, kind) {
   return kind.waveKills > 0 ? kind.waveKills + field.waveBonus : 0;
+}
+
+// 웨이브 몬스터 발급 명단. 이벤트 ID를 박아 다른 이벤트의 명단과
+// 겹칠 수 없고, eventId+requiredKills에서 결정론적으로 파생되므로
+// 저장본 위조(명단 교체·겹침)는 검증에서 걸린다.
+function waveMonsterIdsFor(eventId, requiredKills) {
+  return Array.from(
+    { length: requiredKills },
+    (_, i) => `${eventId}:wave:${i + 1}`,
+  );
+}
+// 상태에 기대되는 명단. 구버전 저장본(waveMonsterIds 없음)은
+// 파생값으로 정규화한다. 미개봉 궤짝/황금 상자는 빈 명단,
+// 만료·이탈한 저주 궤짝은 개봉 전(빈 명단)/후(전체 명단) 둘 다
+// 가능하므로 null(둘 중 하나 허용)을 돌려준다.
+function expectedWaveMonsterIds(rec) {
+  const kind = getMapEventKind(rec.kind);
+  if (!kind || kind.waveKills === 0) return [];
+  if (rec.kind === 'cursed_chest' && rec.status === 'spawned') return [];
+  if (rec.kind === 'cursed_chest'
+    && (rec.status === 'expired' || rec.status === 'abandoned')) return null;
+  return waveMonsterIdsFor(rec.eventId, rec.requiredKills);
+}
+function rosterOf(rec) {
+  if (Array.isArray(rec.waveMonsterIds)) return rec.waveMonsterIds;
+  const expected = expectedWaveMonsterIds(rec);
+  if (expected) return expected;
+  // 개봉 여부 불명인 종료 궤짝: 처치 기록이 있으면 개봉했던 것.
+  return isObj(rec.killIds) && Object.keys(rec.killIds).length > 0
+    ? waveMonsterIdsFor(rec.eventId, rec.requiredKills) : [];
 }
 
 // rolls[0]=은화, rolls[1]=장비 등급. descriptor 보상의 단일 파생 경로.
@@ -263,8 +308,25 @@ function validateRecord(eventId, rec, claimedSet, errors) {
     bad('invalid_rolls');
   }
   if (!isObj(rec.killIds)
-    || Object.keys(rec.killIds).some((k) => !isValidId(k) || rec.killIds[k] !== true)) {
+    || Object.keys(rec.killIds).some((k) => !isValidKillId(k) || rec.killIds[k] !== true)) {
     bad('invalid_kill_ids');
+  }
+  if (rec.waveMonsterIds !== undefined) {
+    const expected = expectedWaveMonsterIds(rec);
+    const roster = rec.waveMonsterIds;
+    const full = waveMonsterIdsFor(eventId, rec.requiredKills);
+    const matches = (want) => Array.isArray(roster)
+      && roster.length === want.length
+      && roster.every((id, i) => id === want[i]);
+    if (expected ? !matches(expected) : !(matches([]) || matches(full))) {
+      bad('wave_monster_ids_mismatch');
+    }
+  }
+  if (isObj(rec.killIds)) {
+    const roster = new Set(rosterOf(rec));
+    if (Object.keys(rec.killIds).some((k) => !roster.has(k))) {
+      bad('kill_not_in_wave_roster');
+    }
   }
   if (field && kind) {
     if (rec.requiredKills !== waveKillsFor(field, kind)) bad('required_kills_mismatch');
@@ -320,6 +382,25 @@ export function validateMapEventState(state) {
       if (!isValidId(eventId)) errors.push(`${eventId}:invalid_event_id`);
       validateRecord(eventId, state.events[eventId], claimedSet, errors);
     }
+    // 같은 killId/발급 몬스터 ID가 두 이벤트에 있으면 위조 저장본.
+    const killOwner = new Map();
+    const rosterOwner = new Map();
+    for (const eventId of Object.keys(state.events)) {
+      const rec = state.events[eventId];
+      if (!isObj(rec)) continue;
+      if (isObj(rec.killIds)) {
+        for (const killId of Object.keys(rec.killIds)) {
+          if (killOwner.has(killId) && killOwner.get(killId) !== eventId) {
+            errors.push(`duplicate_kill_id_across_events:${killId}`);
+          } else killOwner.set(killId, eventId);
+        }
+      }
+      for (const monsterId of rosterOf(rec)) {
+        if (rosterOwner.has(monsterId) && rosterOwner.get(monsterId) !== eventId) {
+          errors.push(`duplicate_wave_monster_id_across_events:${monsterId}`);
+        } else rosterOwner.set(monsterId, eventId);
+      }
+    }
   }
   if (!isObj(state.equipmentGrants)) errors.push('missing_equipment_grants');
   if (!isObj(state.equipmentCounts)) errors.push('missing_equipment_counts');
@@ -373,6 +454,7 @@ function cleanState(state) {
       ...rec,
       rolls: [...rec.rolls],
       killIds,
+      waveMonsterIds: [...rosterOf(rec)],
       descriptor: rec.descriptor ? descriptorFor(rec) : null,
     });
   }
@@ -456,6 +538,8 @@ export function spawnMapEvent(state, opts = {}) {
     killIds: {},
     killCount: 0,
     requiredKills: waveKillsFor(field, kindDef),
+    waveMonsterIds: isWave
+      ? waveMonsterIdsFor(eventId, waveKillsFor(field, kindDef)) : [],
     descriptor: null,
   };
   return {
@@ -470,6 +554,7 @@ function summarizeRecord(rec) {
     eventId: rec.eventId, fieldId: rec.fieldId, kind: rec.kind,
     status: rec.status, deadlineMs: rec.deadlineMs,
     killCount: rec.killCount, requiredKills: rec.requiredKills,
+    waveMonsterIds: [...rosterOf(rec)],
     descriptor: rec.descriptor || null,
   };
 }
@@ -509,6 +594,7 @@ export function openMapChest(state, eventId, nowMs) {
   const next = {
     ...record, status: 'active', lastSeenMs: now,
     deadlineMs,
+    waveMonsterIds: waveMonsterIdsFor(eventId, record.requiredKills),
   };
   return {
     ok: true, reason: null, state: withRecord(clean, next), duplicate: false,
@@ -525,7 +611,7 @@ export function recordMapEventKill(state, eventId, opts = {}) {
   const record = getRecord(clean, eventId);
   if (!record) return fail(state, 'unknown_event');
   const { killId, nowMs } = opts;
-  if (!isValidId(killId)) return fail(state, 'invalid_kill_id');
+  if (!isValidKillId(killId)) return fail(state, 'invalid_kill_id');
   if (!isValidMs(nowMs)) return fail(state, 'invalid_time');
   if (record.status === 'completed') {
     return {
@@ -539,6 +625,29 @@ export function recordMapEventKill(state, eventId, opts = {}) {
   const expired = expireIfLate(clean, record, nowMs);
   if (expired) return fail(expired.state, 'time_expired', { event: summarizeRecord(expired.record) });
   const now = effectiveNow(record, nowMs);
+  // DOT 7845274622: 실제 웨이브 몬스터 확인 + 전역 단일 적립.
+  // 거부 시 원본 상태 참조 그대로(카운트·보상 불변) 돌려준다.
+  if (!hasOwn(record.killIds, killId)) {
+    for (const otherId of Object.keys(clean.events)) {
+      if (otherId === eventId) continue;
+      const other = clean.events[otherId];
+      if (hasOwn(other.killIds, killId)) {
+        return fail(state, 'kill_already_credited', {
+          duplicate: true, event: summarizeRecord(record),
+        });
+      }
+      if (rosterOf(other).includes(killId)) {
+        return fail(state, 'kill_event_mismatch', {
+          event: summarizeRecord(record),
+        });
+      }
+    }
+    if (!rosterOf(record).includes(killId)) {
+      return fail(state, 'unknown_wave_monster', {
+        event: summarizeRecord(record),
+      });
+    }
+  }
   if (hasOwn(record.killIds, killId)) {
     const next = { ...record, lastSeenMs: now };
     return {
@@ -666,6 +775,15 @@ export function resumeMapEvent(state, eventId, nowMs) {
   };
 }
 
+// 전투가 스폰해야 할 발급 몬스터 ID 명단(복사본). 웨이브가 없거나
+// 알 수 없는 이벤트면 빈 배열.
+export function getMapEventWaveMonsterIds(state, eventId) {
+  const clean = cleanState(state);
+  if (!clean) return [];
+  const record = getRecord(clean, eventId);
+  return record ? [...rosterOf(record)] : [];
+}
+
 export function getMapEventDescriptor(state, eventId) {
   const clean = cleanState(state);
   if (!clean) return null;
@@ -751,6 +869,7 @@ export default {
   EQUIPMENT_TIERS, getMapEventField, getMapEventKind, rollMapEventKind,
   createMapEventState, validateMapEventState, spawnMapEvent, openMapChest,
   recordMapEventKill, completeMapEvent, leaveMapField, expireMapEvents,
-  resumeMapEvent, getMapEventDescriptor, settleMapEventDescriptor,
+  resumeMapEvent, getMapEventWaveMonsterIds, getMapEventDescriptor,
+  settleMapEventDescriptor,
   summarizeMapEvents,
 };

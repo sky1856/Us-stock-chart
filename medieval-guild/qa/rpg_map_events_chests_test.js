@@ -6,7 +6,8 @@ import def, {
   getMapEventField, getMapEventKind, rollMapEventKind,
   createMapEventState, validateMapEventState, spawnMapEvent, openMapChest,
   recordMapEventKill, completeMapEvent, leaveMapField, expireMapEvents,
-  resumeMapEvent, getMapEventDescriptor, settleMapEventDescriptor,
+  resumeMapEvent, getMapEventWaveMonsterIds, getMapEventDescriptor,
+  settleMapEventDescriptor,
   summarizeMapEvents,
 } from '../src/rpg/map_events_chests.js';
 import {
@@ -21,17 +22,20 @@ const roundTrip = (s) => JSON.parse(JSON.stringify(s));
 const seq = (...vals) => { let i = 0; return () => vals[Math.min(i++, vals.length - 1)]; };
 const seqNext = (...vals) => { let i = 0; return { next: () => vals[Math.min(i++, vals.length - 1)] }; };
 const fresh = (silver, claimedEventIds) => createMapEventState({ silver, claimedEventIds }).state;
-// 웨이브를 requiredKills만큼 처치해 완료까지 진행. 마지막 결과 반환.
-function clearWave(state, eventId, startMs, prefix = 'kill') {
+// 발급 명단의 남은 웨이브 몬스터를 전부 처치해 완료까지 진행.
+function clearWave(state, eventId, startMs) {
   let cur = state; let last = null;
-  const required = cur.events[eventId].requiredKills;
-  for (let i = 0; i < required; i += 1) {
-    last = recordMapEventKill(cur, eventId, { killId: `${prefix}-${i}`, nowMs: startMs + i });
+  const roster = getMapEventWaveMonsterIds(cur, eventId);
+  assert.equal(roster.length, cur.events[eventId].requiredKills);
+  roster.forEach((killId, i) => {
+    if (cur.events[eventId].killIds[killId]) return;
+    last = recordMapEventKill(cur, eventId, { killId, nowMs: startMs + i });
     assert.equal(last.ok, true, `clearWave ${eventId} kill ${i}: ${last.reason}`);
     cur = last.state;
-  }
+  });
   return last;
 }
+const rosterOf = (state, eventId) => getMapEventWaveMonsterIds(state, eventId);
 
 // --- 데이터 무결성 ---
 check('default export mirrors named', def.spawnMapEvent === spawnMapEvent
@@ -138,6 +142,11 @@ check('create claimed invalid rejected', !createMapEventState({ claimedEventIds:
   check('cursed open starts wave + curse', opened.ok && opened.curse.id === 'chest_curse'
     && opened.event.status === 'active' && opened.event.requiredKills === 10
     && opened.descriptor === null && opened.silverGranted === 0);
+  check('cursed open issues bound wave roster',
+    opened.event.waveMonsterIds.length === 10
+    && opened.event.waveMonsterIds[0] === 'cursed_chest_7:wave:1'
+    && rosterOf(opened.state, 'cursed_chest_7').join()
+      === opened.event.waveMonsterIds.join());
   s = opened.state;
   const done = clearWave(s, 'cursed_chest_7', 2000);
   check('cursed wave complete descriptor', done.ok && done.descriptor
@@ -181,10 +190,13 @@ check('create claimed invalid rejected', !createMapEventState({ claimedEventIds:
     nowMs: 10000, rng: seqNext(1 - 1e-9, 0.99),
   });
   check('wave spawn active', sp.ok && sp.event.status === 'active'
-    && sp.event.requiredKills === 10 && sp.event.deadlineMs === 55000);
+    && sp.event.requiredKills === 10 && sp.event.deadlineMs === 55000
+    && sp.event.waveMonsterIds.length === 10
+    && sp.event.waveMonsterIds[0] === 'wave_1:wave:1');
   s = sp.state;
-  const k1 = recordMapEventKill(s, 'wave_1', { killId: 'mob-a', nowMs: 11000 });
-  const k1dup = recordMapEventKill(k1.state, 'wave_1', { killId: 'mob-a', nowMs: 12000 });
+  const roster = rosterOf(s, 'wave_1');
+  const k1 = recordMapEventKill(s, 'wave_1', { killId: roster[0], nowMs: 11000 });
+  const k1dup = recordMapEventKill(k1.state, 'wave_1', { killId: roster[0], nowMs: 12000 });
   check('kill idempotent', k1.ok && k1.event.killCount === 1
     && k1dup.ok && k1dup.duplicate && k1dup.event.killCount === 1);
   s = k1dup.state;
@@ -192,7 +204,7 @@ check('create claimed invalid rejected', !createMapEventState({ claimedEventIds:
   let last = null;
   for (let i = 0; i < 9; i += 1) {
     last = recordMapEventKill(s, 'wave_1', {
-      killId: `mob-${i}`, nowMs: i === 8 ? 55000 : 13000 + i,
+      killId: roster[i + 1], nowMs: i === 8 ? 55000 : 13000 + i,
     });
     s = last.state;
   }
@@ -200,7 +212,7 @@ check('create claimed invalid rejected', !createMapEventState({ claimedEventIds:
     && last.event.status === 'completed'
     && last.descriptor.silver === Math.round(550 * 1.6)
     && last.descriptor.equipment === null);
-  const lateKill = recordMapEventKill(s, 'wave_1', { killId: 'mob-late', nowMs: 99999 });
+  const lateKill = recordMapEventKill(s, 'wave_1', { killId: roster[0], nowMs: 99999 });
   check('kill after complete no extra', lateKill.ok && lateKill.duplicate
     && lateKill.silverGranted === 0 && lateKill.descriptor.silver === last.descriptor.silver);
   const settled = settleMapEventDescriptor(roundTrip(s), last.descriptor);
@@ -219,14 +231,15 @@ check('create claimed invalid rejected', !createMapEventState({ claimedEventIds:
     nowMs: 0, rng: seq(0, 0),
   }).state;
   s = openMapChest(s, 'cursed_chest_9', 1000).state; // 마감 61000
-  s = recordMapEventKill(s, 'cursed_chest_9', { killId: 'k1', nowMs: 2000 }).state;
-  const late = recordMapEventKill(s, 'cursed_chest_9', { killId: 'k2', nowMs: 61001 });
+  const roster9 = rosterOf(s, 'cursed_chest_9');
+  s = recordMapEventKill(s, 'cursed_chest_9', { killId: roster9[0], nowMs: 2000 }).state;
+  const late = recordMapEventKill(s, 'cursed_chest_9', { killId: roster9[1], nowMs: 61001 });
   check('timeout kill expires no pay', !late.ok && late.reason === 'time_expired'
     && late.silverGranted === 0 && late.equipmentGranted === null
     && late.state.events.cursed_chest_9.status === 'expired'
     && late.state.silver === 50.5);
   s = roundTrip(late.state);
-  const revive = recordMapEventKill(s, 'cursed_chest_9', { killId: 'k3', nowMs: 3000 });
+  const revive = recordMapEventKill(s, 'cursed_chest_9', { killId: roster9[2], nowMs: 3000 });
   check('expired cannot revive with rewound clock', !revive.ok
     && revive.reason === 'already_expired' && revive.silverGranted === 0);
   const complete = completeMapEvent(s, 'cursed_chest_9', 3000);
@@ -279,7 +292,7 @@ check('create claimed invalid rejected', !createMapEventState({ claimedEventIds:
     && left.silverGranted === 0 && left.equipmentGranted === null
     && left.state.events.golden_other.status === 'spawned');
   s = roundTrip(left.state);
-  const kill = recordMapEventKill(s, 'wave_leave', { killId: 'k', nowMs: 6000 });
+  const kill = recordMapEventKill(s, 'wave_leave', { killId: rosterOf(s, 'wave_leave')[0], nowMs: 6000 });
   check('abandoned wave kill pays 0', !kill.ok && kill.reason === 'already_abandoned'
     && kill.silverGranted === 0 && kill.equipmentGranted === null);
   const open = openMapChest(s, 'golden_leave', 6000);
@@ -316,12 +329,12 @@ check('create claimed invalid rejected', !createMapEventState({ claimedEventIds:
     eventId: 'wave_resume', fieldId: 'blood_wastes', kind: 'sudden_wave',
     nowMs: 0, rng: seq(0.5, 0.5),
   }).state;
-  s = recordMapEventKill(s, 'wave_resume', { killId: 'a', nowMs: 1000 }).state;
+  s = recordMapEventKill(s, 'wave_resume', { killId: rosterOf(s, 'wave_resume')[0], nowMs: 1000 }).state;
   const resumed = resumeMapEvent(roundTrip(s), 'wave_resume', 2000);
   check('resume active no pay', resumed.ok && resumed.event.killCount === 1
     && resumed.descriptor === null && resumed.silverGranted === 0);
-  const done = clearWave(roundTrip(s), 'wave_resume', 3000, 'resume-kill');
-  // clearWave는 requiredKills만큼 더 치므로 중복 아닌 새 killId로 완료 확인
+  const done = clearWave(roundTrip(s), 'wave_resume', 3000);
+  // 재접속 뒤에도 발급 명단이 남아 남은 몬스터만으로 완료된다
   check('resume then complete', done.ok && done.descriptor !== null);
   const lateResume = resumeMapEvent(roundTrip(s), 'wave_resume', 45001);
   check('resume after deadline expires 0', lateResume.ok
@@ -334,8 +347,9 @@ check('create claimed invalid rejected', !createMapEventState({ claimedEventIds:
     eventId: 'wave_clock', fieldId: 'blood_wastes', kind: 'sudden_wave',
     nowMs: 0, rng: seq(0, 0),
   }).state;
-  s2 = recordMapEventKill(s2, 'wave_clock', { killId: 'a', nowMs: 44000 }).state;
-  const rewound = recordMapEventKill(s2, 'wave_clock', { killId: 'b', nowMs: 1000 });
+  const rosterClock = rosterOf(s2, 'wave_clock');
+  s2 = recordMapEventKill(s2, 'wave_clock', { killId: rosterClock[0], nowMs: 44000 }).state;
+  const rewound = recordMapEventKill(s2, 'wave_clock', { killId: rosterClock[1], nowMs: 1000 });
   check('rewound clock clamped to watermark', rewound.ok
     && rewound.state.events.wave_clock.lastSeenMs === 44000);
 }
@@ -443,9 +457,13 @@ check('create claimed invalid rejected', !createMapEventState({ claimedEventIds:
     eventId: 'wave_proto', fieldId: 'blood_wastes', kind: 'sudden_wave',
     nowMs: 0, rng: seq(0, 0),
   }).state;
-  w = recordMapEventKill(w, 'wave_proto', { killId: '__proto__', nowMs: 1 }).state;
-  const dup = recordMapEventKill(roundTrip(w), 'wave_proto', { killId: '__proto__', nowMs: 2 });
-  check('proto kill id idempotent', dup.ok && dup.duplicate && dup.event.killCount === 1);
+  const protoKill = recordMapEventKill(w, 'wave_proto', { killId: '__proto__', nowMs: 1 });
+  check('unissued proto kill id rejected', !protoKill.ok
+    && protoKill.reason === 'unknown_wave_monster' && protoKill.state === w);
+  const rosterProto = rosterOf(w, 'wave_proto');
+  w = recordMapEventKill(w, 'wave_proto', { killId: rosterProto[0], nowMs: 1 }).state;
+  const dup = recordMapEventKill(roundTrip(w), 'wave_proto', { killId: rosterProto[0], nowMs: 2 });
+  check('issued kill id idempotent', dup.ok && dup.duplicate && dup.event.killCount === 1);
   check('Object.prototype unpolluted', ({}).silver === undefined && ({}).status === undefined);
 }
 
@@ -486,6 +504,91 @@ check('create claimed invalid rejected', !createMapEventState({ claimedEventIds:
   check('null state rejected', !validateMapEventState(null).ok
     && openMapChest(null, 'x', 0).reason === 'invalid_state'
     && summarizeMapEvents(null) === null);
+}
+
+// --- DOT 7845274622: 같은 필드 활성 궤짝 2개, 동일 killId 양쪽 적립 차단 ---
+{
+  let s = fresh(287.2089609);
+  for (const eventId of ['cursed_chest_a', 'cursed_chest_b']) {
+    s = spawnMapEvent(s, {
+      eventId, fieldId: 'cursed_forest', kind: 'cursed_chest',
+      nowMs: 0, rng: seq(0, 0),
+    }).state;
+    s = openMapChest(s, eventId, 1000).state;
+  }
+  const rosterA = rosterOf(s, 'cursed_chest_a');
+  const rosterB = rosterOf(s, 'cursed_chest_b');
+  check('two active chests same field, disjoint rosters',
+    s.events.cursed_chest_a.status === 'active'
+    && s.events.cursed_chest_b.status === 'active'
+    && rosterA.length === 10 && rosterB.length === 10
+    && rosterA.every((id) => !rosterB.includes(id)));
+  // 임의 필드 몬스터는 어느 궤짝 웨이브 몬스터도 아니다
+  for (const eventId of ['cursed_chest_a', 'cursed_chest_b']) {
+    const r = recordMapEventKill(s, eventId, { killId: 'field-mob-1', nowMs: 2000 });
+    check(`unissued field mob rejected ${eventId}`, !r.ok
+      && r.reason === 'unknown_wave_monster' && r.state === s
+      && r.event.killCount === 0 && r.silverGranted === 0
+      && r.equipmentGranted === null);
+  }
+  // A 명단 몬스터를 B에 먼저 제출: B 카운트 0, A 적립권은 소모되지 않음
+  const mismatch = recordMapEventKill(s, 'cursed_chest_b', { killId: rosterA[0], nowMs: 2000 });
+  check('other chest monster mismatch, count unchanged', !mismatch.ok
+    && mismatch.reason === 'kill_event_mismatch' && mismatch.state === s
+    && mismatch.event.killCount === 0 && mismatch.silverGranted === 0);
+  const first = recordMapEventKill(s, 'cursed_chest_a', { killId: rosterA[0], nowMs: 2000 });
+  check('first chest credits its own monster', first.ok
+    && first.event.killCount === 1 && first.silverGranted === 0);
+  s = first.state;
+  // 동일 killId를 B에 적립 시도: 차단, 상태 참조·카운트·보상 불변
+  const second = recordMapEventKill(s, 'cursed_chest_b', { killId: rosterA[0], nowMs: 3000 });
+  check('same killId second chest blocked', !second.ok
+    && second.reason === 'kill_already_credited' && second.duplicate
+    && second.state === s && second.event.killCount === 0
+    && second.descriptor === null && second.silverGranted === 0
+    && second.equipmentGranted === null
+    && second.state.silver === 287.2089609
+    && second.state.equipmentCounts.rare === 0);
+  // 재접속(JSON 왕복) 뒤 재시도도 카운트·보상 불변
+  const reloaded = roundTrip(s);
+  const secondAfterReload = recordMapEventKill(
+    reloaded, 'cursed_chest_b', { killId: rosterA[0], nowMs: 4000 },
+  );
+  check('same killId blocked after reconnect', !secondAfterReload.ok
+    && secondAfterReload.reason === 'kill_already_credited'
+    && secondAfterReload.state === reloaded
+    && secondAfterReload.event.killCount === 0
+    && reloaded.events.cursed_chest_a.killCount === 1
+    && reloaded.events.cursed_chest_b.killCount === 0
+    && reloaded.silver === 287.2089609
+    && reloaded.equipmentCounts.rare === 0
+    && validateMapEventState(reloaded).ok);
+  // B는 자기 명단으로만 완료·정산 1회, A 보상은 그대로 미정산
+  const doneB = clearWave(reloaded, 'cursed_chest_b', 5000);
+  check('second chest completes on own roster only', doneB.ok
+    && doneB.event.killCount === 10 && doneB.descriptor.eventId === 'cursed_chest_b');
+  const settledB = settleMapEventDescriptor(roundTrip(doneB.state), doneB.descriptor);
+  check('second chest reward paid once', settledB.ok
+    && settledB.state.silver === 287.2089609 + doneB.descriptor.silver
+    && settledB.state.events.cursed_chest_a.killCount === 1
+    && settledB.state.events.cursed_chest_a.status === 'active');
+  const replayB = settleMapEventDescriptor(roundTrip(settledB.state), doneB.descriptor);
+  check('second chest reward replay 0 after reconnect', !replayB.ok
+    && replayB.silverGranted === 0 && replayB.equipmentGranted === null
+    && replayB.state.silver === settledB.state.silver);
+  // 위조 저장본: 같은 killId를 두 이벤트에 박으면 검증 실패
+  const forged = roundTrip(s);
+  forged.events.cursed_chest_b.killIds[rosterA[0]] = true;
+  forged.events.cursed_chest_b.killCount = 1;
+  const forgedCheck = validateMapEventState(forged);
+  check('forged duplicate kill across events invalid', !forgedCheck.ok
+    && forgedCheck.errors.some((e) => e.startsWith('duplicate_kill_id_across_events:'))
+    && recordMapEventKill(forged, 'cursed_chest_b', { killId: rosterB[0], nowMs: 5000 })
+      .reason === 'invalid_state');
+  // 위조 저장본: B 명단을 A 명단으로 교체해도 검증 실패
+  const forgedRoster = roundTrip(s);
+  forgedRoster.events.cursed_chest_b.waveMonsterIds = [...rosterA];
+  check('forged roster swap invalid', !validateMapEventState(forgedRoster).ok);
 }
 
 // --- 요약 / 필드 배율 ---
