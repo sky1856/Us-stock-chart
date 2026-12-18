@@ -7,6 +7,7 @@ import * as Events from '../src/events.js';
 import { createRng } from '../src/rng.js';
 import { playTurn, playChapter } from './policy.js';
 import { buildVerdict, verdictStats } from '../src/verdict.js';
+import * as Partner from '../src/partner.js';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -465,6 +466,73 @@ test('37 판결문 — 15턴 엔딩에 결정 로그가 시간순으로 실린�
   const logs = st.verdictLog || [];
   for (let i = 1; i < logs.length; i++) ok(logs[i].turn >= logs[i - 1].turn, '로그 턴 역순');
   ok(verdictStats(st).sea >= 0, '통계 없음');
+});
+
+/* ── 파트너 조언 엔진(2안) — 순수 계산만 검증한다. DOM은 qa/hud.html이 맡는다. */
+
+test('38 파트너 명부 — 아셀·리아·코르반 3인과 확장 슬롯', (ctx) => {
+  const ids = Object.keys(Partner.PARTNERS);
+  ok(ids.length === 3, '파트너 수 ' + ids.length);
+  for (const id of ['asel', 'lia', 'korban']) {
+    const p = Partner.PARTNERS[id];
+    ok(p && p.name && p.role && /assets\/portraits\/.+\.webp$/.test(p.portrait), id + ' 초상화·역할 누락');
+  }
+  const pr = Partner.emptyProgress();
+  for (const k of ['lv', 'xp', 'skills', 'gear', 'combat', 'quests']) ok(k in pr, '확장 슬롯 ' + k + ' 없음');
+  // 구세이브(state.partners 없음)에도 안전하게 기본값을 돌려준다
+  const s = started(ctx);
+  ok(Partner.progressOf(s, 'lia').lv === 1, '기본 레벨');
+  ok(Partner.ACTION_KINDS.next.includes('combat') && Partner.ACTION_KINDS.now.includes('buy'), '행동 종류 표');
+});
+
+test('39 시세 조언 — 최대 수량·순이익이 엔진 계산과 일치', (ctx) => {
+  const s = started(ctx);
+  const best = Partner.bestTrade(s, ctx);
+  ok(best, '추천 거래 없음');
+  ok(best.qty <= Econ.maxBuy(s, s.city, best.good, ctx), '수량이 매입 상한을 넘는다');
+  ok(best.qty >= 1 && best.qty * best.buy <= s.silver, '은화보다 많이 산다');
+  ok(best.qty <= Econ.capacity(s, ctx.B) + 1e-9, '적재 초과');
+  const est = Econ.estimatedSellPrice(s, best.dest, best.good, ctx);
+  ok(Math.abs(est - best.est) < 1e-9, '도착 예상가 불일치');
+  const expectNet = (est - best.buy) * best.qty - est * best.qty * ctx.B.route[best.route + 'Toll'] - ctx.B.misc.perTrip;
+  ok(Math.abs(expectNet - best.net) < 1e-6, '순이익 공식 불일치');
+  ok(best.net > 0, '첫 턴 추천이 손해: ' + best.net);
+  const a = Partner.advise(s, ctx);
+  const buy = a.actions.find((x) => x.kind === 'buy');
+  ok(buy && buy.good === best.good && buy.qty === best.qty, '조언 버튼이 추천과 다르다');
+});
+
+test('40 조언자 교체 — 상황(도시/이동/사건/계약)에 따라 리아·코르반·아셀', (ctx) => {
+  const s = started(ctx);
+  ok(Partner.advise(s, ctx).who === 'lia', '도시 상황 ' + Partner.advise(s, ctx).who);
+  const amb = AMBUSH(ctx);
+  const transit = ambushState(ctx);
+  const ev = Partner.advise(transit, ctx);
+  ok(ev.who === 'korban', '사건 조언자 ' + ev.who);
+  ok(ev.actions[0].kind === 'event', '사건 버튼 종류 ' + ev.actions[0].kind);
+  ok(transit.event.choices.some((c) => c.id === ev.actions[0].choiceId), '없는 선택지 추천');
+  const travel = clone(transit); travel.event = null;
+  ok(Partner.advise(travel, ctx).who === 'korban', '이동 조언자');
+  ok(Partner.advise(travel, ctx).actions[0].kind === 'advance', '이동 버튼');
+  const contractState = clone(s);
+  contractState.contract = { id: 'ct', client: ctx.C.clients[0], city: 'velkar', good: 'salt', qty: 5, unitPrice: 18, dueTurn: s.turn + 2, advance: 0 };
+  const ca = Partner.advise(contractState, ctx);
+  ok(ca.who === 'asel', '계약 조언자 ' + ca.who);
+  ok(ca.actions[0].kind === 'depart' && ca.actions[0].to === 'velkar', '계약 출발지');
+  ok(!!amb, '전술 습격 데이터 없음');
+});
+
+test('41 원터치 추천 — 매입→출항이 엔진 규칙을 그대로 통과한다', (ctx) => {
+  let s = started(ctx);
+  const a = Partner.advise(s, ctx);
+  const buy = a.actions.find((x) => x.kind === 'buy');
+  s = must(s, { type: 'OPEN_MARKET' }, ctx);
+  s = must(s, { type: 'BUY', good: buy.good, qty: buy.qty }, ctx);
+  ok(s.cargo[buy.good] === buy.qty, '추천 수량 매입 실패');
+  const dep = a.actions.find((x) => x.kind === 'depart');
+  s = must(s, { type: 'PLAN_ROUTE', to: dep.to }, ctx);
+  s = must(s, { type: 'PICK_ROUTE', route: 'road', escort: 1 }, ctx);
+  ok(s.phase === 'TRANSIT' && s.trip.to === dep.to, '추천 출항 실패');
 });
 
 export function runAll(ctx) {

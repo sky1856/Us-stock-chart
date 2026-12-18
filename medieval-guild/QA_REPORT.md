@@ -223,3 +223,70 @@ $ python3 qa/lint_modules.py               ✅ 모듈 13개 통과
 - 콘솔 오류 0건(pageerror 0 · console.error 0) 두 뷰포트 모두.
 - 캡처는 `_scratch/guild/final_shots.py`(Playwright + 로컬 정적 서버)로 재현한다. 모바일 캡처는 시안과 같은 '바다 위 범선' 구도를 위해 항로 중간으로 카메라·배 위치를 잡아 찍었다(UI·수치는 실제 상태 그대로).
 - 시안 대조: 좌상 문장 배지 / 상단 금속 필 5종·아이콘 / 좌하 반투명 `소문 & 화물` / 하단 3 아이콘 탭 + 황금 발광 주 버튼의 구성·톤을 맞췄다. 시안에 없는 도시·계약 진입은 문장 배지로 옮겼고, 3D 핀은 시안의 밤 장면을 해치지 않게 작은 황동 표식으로 낮췄다.
+
+---
+
+# QA 리포트 — 2안 RPG 파트너 대화창 · 3D 지도 안내 · 지도 1.6배 · 마차 정면
+
+실행 2026-12-18 · 브랜치 `choco/medieval-guild-partner-advisor` · 시안 `downloads/guild-intuitive-2-rpg-advisor.png`
+
+## 1. 엔진 · 파트너 조언 (qa/run.html → qa/invariants.js) — 41/41 PASS
+
+기존 37항목 전부 PASS에 더해 파트너 엔진 4항목을 새로 넣었다. 파트너 조언은 순수 함수(`src/partner.js`)라 DOM 없이 검증된다.
+
+| # | 항목 | 결과 |
+|---|---|---|
+| 38 | 파트너 명부 — 아셀·리아·코르반 3인 초상화·역할, 확장 슬롯(lv·skills·gear·combat·quests) | PASS |
+| 39 | 시세 조언 — 최대 수량·도착 예상가·순이익 공식이 엔진 계산과 일치, 예비 은화 유지 | PASS |
+| 40 | 조언자 교체 — 도시=리아 / 이동·사건=코르반 / 계약=아셀, 사건 버튼이 실제 선택지 | PASS |
+| 41 | 원터치 추천 — 매입→출항이 `BUY`·`PLAN_ROUTE`·`PICK_ROUTE` 가드를 그대로 통과 | PASS |
+
+## 2. HUD · 파트너 · 지도 (qa/hud.html · 844×390 실측) — 20/20 PASS
+
+`qa/hud.html`은 844×390 iframe에 실제 `ui.js`를 mount한다. 3D는 스텁(`cityScreens()`가 결정적 좌표를 돌려줌)으로 바꿔 **이름표 배치·투영 갱신**을 수치로 잰다.
+
+| # | 항목 | 결과 |
+|---|---|---|
+| 51 | 파트너 대화창 — 황동 액자 초상화(리아 webp)·이름·역할·원터치 2버튼, 도크·HUD·스트립 비겹침 | PASS |
+| 52 | 원터치 추천 — 대사에 실제 계산값(`+N 은화 남아요`), 버튼이 진짜 매입 후 HUB 복귀·드로어 닫힘 | PASS |
+| 53 | 접기/펼치기 — ▾ 토글이 칩과 대화창을 오가고 `aria-expanded` 유지 | PASS |
+| 54 | 사건·정산 카드가 뜨면 파트너 대화창 자동 숨김, 도시 복귀 시 자동 표시 | PASS |
+| 55 | 3D 도시 이름표 — 현재/목적지 태그·턴수·소문, 이름표 탭 = 목적지 + 황금 항로 전달 | PASS |
+| 56 | 이름표 투영 — 3D 좌표를 따라 이동, 화면 밖이면 opacity 0 | PASS |
+| 57 | 레이어 — 이름표 레이어·파트너 컨테이너는 캔버스 입력을 막지 않고, 이름표 지점이 캔버스로 새지 않음 | PASS |
+| 38~50 | 기존 HUD 13항목(상단·스탯 필·도크·스트립·드로어·시장·목적지·핀·레이어·겹침·세이프 에어리어) | PASS |
+
+합계 **61/61 PASS**(엔진 41 + HUD 20). 100판 시뮬은 이전과 같은 분포(상환 57% · 파산 43%)로, 파트너·지도 변경이 밸런스에 손대지 않았음을 확인했다.
+
+## 3. 마차 정면 실측 (headless Chromium · 실제 world3d)
+
+`window.__SW.world.debug().facingDot` = 모델 정면(로컬 +X)과 실제 진행 벡터의 내적. 1이면 정면 주행, −1이면 후진.
+
+| 대상 | facingDot | 비고 |
+|---|---|---|
+| 플레이어 마차(대로 이동) | **1.000** | 수정 전에도 정면이었음(원인은 라이벌) |
+| 라이벌 마차 A (dir −1, 역방향 순찰) | **1.000** | 수정 전 −1.000(후진) — `faceAlong` 통일로 정면 |
+| 라이벌 마차 B (dir +1) | **1.000** | |
+| 순항 범선 3척 | **1.000** | 원의 접선 방향과 뱃머리 일치 |
+| 플레이어 범선(해상 항로) | **1.000** | |
+
+## 4. 화면 검수 (실화면 캡처 · Headless Chromium)
+
+| 파일 | 뷰포트 | 내용 |
+|---|---|---|
+| `downloads/guild-partner-mobile-hub.png` | 844×390 | 파트너 대화창(리아·황동 액자·원터치 2버튼) + `소문 & 화물` 스트립 + 도크, 도시 이름표 `아르덴 성 · 현재` |
+| `downloads/guild-partner-mobile-route.png` | 844×390 | 목적지 선택 후 — `벨카르 · 목적지 · 1턴 소요`, 황금 화살표·빛기둥, 대화창이 같은 목적지를 말함 |
+| `downloads/guild-partner-desktop-hub.png` | 1440×900 | 도시 화면 — 확대된 액자 초상화·대사·큰 버튼 |
+| `downloads/guild-partner-desktop-overview.png` | 1440×900 | 목적지 패널 + **대륙 전체 지도 뷰** — 5개 도시 이름표가 모두 보이고 이름표로 목적지 선택 |
+| `downloads/guild-partner-desktop-route.png` | 1440×900 | 목적지를 고른 뒤 두 도시가 함께 보이는 구도 + 황금 항로 |
+| `downloads/guild-partner-desktop-collapsed.png` | 1440×900 | 접힌 파트너 칩(초상화 썸네일 + 이름 + ▸) |
+| `downloads/guild-partner-desktop-ambush.png` | 1440×900 | 사건 카드 — 대화창·이름표 자동 숨김 |
+| `downloads/guild-partner-desktop-title.png` | 1440×900 | 1.6배로 넓어진 대륙 부감 |
+
+- 콘솔 오류 0건(pageerror 0 · console.error 0 · 404 0) 두 뷰포트 모두.
+- 캡처는 `_scratch/shots.py`(Playwright + 로컬 정적 서버)로 재현한다. 헤드리스 소프트웨어 GL은 7~10fps라 카메라 보간이 느리다 — 스크립트는 `|radius − desRadius| < 2`가 될 때까지 기다린 뒤 찍는다.
+- 시안 대조: 좌측 황동 액자 초상화 + 대사 두 줄 + 원터치 버튼 2개(`소금 17칸 싣기` / `지금 출발`), 지도 위 황동 이름표(`아르덴 성 · 현재`, `벨카르 · 목적지 · 1턴 소요`)와 황금 화살표·도착 빛기둥을 맞췄다. 확정 캐스트 얼굴은 그대로 쓰고, 시안의 붉은 두건은 황동 액자·UI 색으로만 반영했다.
+
+## 5. 격리
+
+`bash qa/isolation_check.sh origin/main` — 모든 변경이 `medieval-guild/` 안(초상화 `medieval-guild/assets/portraits/` 포함). 본편 `index.html`·`hq/`·`ai-quant/` 무변경.

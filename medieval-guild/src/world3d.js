@@ -9,13 +9,21 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-export const CITY_POS = {
+/** 대륙 스케일 — 도시 간격·지형·바다·카메라 한계를 이 값 하나로 넓힌다(지도 1.6배).
+    도시·마차·핀의 크기는 그대로 두고 '거리'만 벌려 오밀조밀함을 없앤다. */
+export const MAP = 1.6;
+
+const CITY_BASE = {
   arden: { x: 0, z: -20, name: '아르덴 성' },
   saltmier: { x: -46, z: -7, name: '살트미어' },
   velkar: { x: 31, z: -19, name: '벨카르' },
   miren: { x: -9, z: 27, name: '뮈렌' },
   castel: { x: 48, z: 26, name: '카스텔 로쉬' },
 };
+
+export const CITY_POS = Object.fromEntries(
+  Object.entries(CITY_BASE).map(([id, p]) => [id, { x: p.x * MAP, z: p.z * MAP, name: p.name }])
+);
 
 const ROAD_PAIRS = [
   ['arden', 'saltmier', -10],
@@ -48,12 +56,26 @@ const C = {
 };
 
 const clamp = THREE.MathUtils.clamp;
+/** 모델의 정면(+X, 말 머리·뱃머리 쪽)을 이동 방향으로 돌린다.
+    dx·dz가 0이면(곡선 끝) 회전을 건드리지 않아 마차가 홱 돌지 않는다. */
+function faceAlong(obj, dx, dz) {
+  if (!dx && !dz) return obj.rotation.y;
+  obj.rotation.y = Math.atan2(-dz, dx);
+  return obj.rotation.y;
+}
+/** 정면(로컬 +X)과 실제 진행 벡터의 내적 — 1이면 정면 주행, -1이면 후진. */
+function facingDot(ry, dx, dz) {
+  const n = Math.hypot(dx, dz);
+  if (!n) return 1;
+  return (Math.cos(ry) * dx - Math.sin(ry) * dz) / n;
+}
 const smooth = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 };
 
-function rawHeight(x, z) {
+/** 지형 높이의 원형 — 좌표를 1/MAP로 되돌려 넓힌 대륙에서도 같은 굴곡을 유지한다. */
+function baseHeight(x, z) {
   const r = Math.hypot(x * 0.94, z);
   const falloff = 1 - smooth(46, 66, r);
   const hills = Math.sin(x * 0.11 + 1.3) * 1.15 + Math.cos(z * 0.13 - 0.4) * 0.95 + Math.sin((x + z) * 0.055) * 0.7;
@@ -63,6 +85,10 @@ function rawHeight(x, z) {
   // 만(Bay) — 서해안의 얕은 만입
   h += -2.3 * Math.exp(-((x + 42) ** 2 + (z - 8) ** 2) / 170) * falloff;
   return h;
+}
+
+function rawHeight(x, z) {
+  return baseHeight(x / MAP, z / MAP);
 }
 
 const CITY_LEVEL = {};
@@ -382,8 +408,8 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x100d0a, 0.0042);
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 600);
+  scene.fog = new THREE.FogExp2(0x100d0a, 0.0042 / MAP);
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 600 * MAP);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.05).texture;
@@ -392,24 +418,24 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   // ── 빛: 달빛(주광 그림자) + 도시 등불
   scene.add(new THREE.HemisphereLight(0x4a5c68, 0x1a1510, 1.15));
   const moonLight = new THREE.DirectionalLight(0xb5c9d8, 1.85);
-  moonLight.position.set(-45, 62, 34);
+  moonLight.position.set(-45 * MAP, 62 * MAP, 34 * MAP);
   moonLight.castShadow = true;
   moonLight.shadow.mapSize.set(2048, 2048);
-  moonLight.shadow.camera.left = -88;
-  moonLight.shadow.camera.right = 88;
-  moonLight.shadow.camera.top = 88;
-  moonLight.shadow.camera.bottom = -88;
+  moonLight.shadow.camera.left = -88 * MAP;
+  moonLight.shadow.camera.right = 88 * MAP;
+  moonLight.shadow.camera.top = 88 * MAP;
+  moonLight.shadow.camera.bottom = -88 * MAP;
   moonLight.shadow.camera.near = 10;
-  moonLight.shadow.camera.far = 220;
+  moonLight.shadow.camera.far = 220 * MAP;
   moonLight.shadow.bias = -0.0006;
   moonLight.shadow.radius = 3.2;
   scene.add(moonLight);
   const fill = new THREE.DirectionalLight(0x6d5a42, 0.5);
-  fill.position.set(34, 16, -40);
+  fill.position.set(34 * MAP, 16 * MAP, -40 * MAP);
   scene.add(fill);
 
   // ── 하늘: 그라디언트 돔 + 별 + 달
-  const skyGeo = new THREE.SphereGeometry(270, 24, 16);
+  const skyGeo = new THREE.SphereGeometry(270 * MAP, 24, 16);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -430,20 +456,20 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   for (let i = 0; i < 1100; i++) {
     const th = Math.random() * Math.PI * 2;
     const ph = Math.acos(1 - Math.random() * 0.82);
-    const r = 185;
+    const r = 185 * MAP;
     sp[i * 3] = r * Math.sin(ph) * Math.cos(th);
-    sp[i * 3 + 1] = r * Math.cos(ph) + 12;
+    sp[i * 3 + 1] = r * Math.cos(ph) + 12 * MAP;
     sp[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
   }
   starGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
   scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xcfcabb, size: 0.5, sizeAttenuation: true, transparent: true, opacity: 0.7, depthWrite: false, fog: false })));
 
-  const moon = new THREE.Mesh(new THREE.SphereGeometry(3.6, 20, 16), emis(0xdfe3df, 1.25));
-  moon.position.set(-76, 66, 88);
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(3.6 * MAP, 20, 16), emis(0xdfe3df, 1.25));
+  moon.position.set(-76 * MAP, 66 * MAP, 88 * MAP);
   scene.add(moon);
 
   // ── 바다 (정점 컬러로 파문 하이라이트)
-  const seaGeo = new THREE.PlaneGeometry(430, 430, 60, 60);
+  const seaGeo = new THREE.PlaneGeometry(430 * MAP, 430 * MAP, 72, 72);
   seaGeo.rotateX(-Math.PI / 2);
   const seaBase = new THREE.Color(0x16282b), seaHi = new THREE.Color(0x3d5c5e);
   const seaCols = new Float32Array(seaGeo.attributes.position.count * 3);
@@ -454,8 +480,8 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   sea.receiveShadow = false;
   scene.add(sea);
 
-  // ── 대륙 지형 (3배 확장)
-  const tGeo = new THREE.PlaneGeometry(140, 140, 132, 132);
+  // ── 대륙 지형 (3배 확장 → 지도 1.6배 추가 확장)
+  const tGeo = new THREE.PlaneGeometry(140 * MAP, 140 * MAP, 168, 168);
   tGeo.rotateX(-Math.PI / 2);
   const pos = tGeo.attributes.position;
   const colors = [];
@@ -484,9 +510,10 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   const riverCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-9, 0, 29), new THREE.Vector3(-13, 0, 37), new THREE.Vector3(-17, 0, 45),
     new THREE.Vector3(-23, 0, 53), new THREE.Vector3(-31, 0, 62), new THREE.Vector3(-39, 0, 70),
-  ].map((v) => new THREE.Vector3(v.x, heightAt(v.x, v.z) + 0.05, v.z)));
+  ].map((v) => new THREE.Vector3(v.x * MAP, 0, v.z * MAP))
+    .map((v) => new THREE.Vector3(v.x, heightAt(v.x, v.z) + 0.05, v.z)));
   const river = new THREE.Mesh(
-    new THREE.TubeGeometry(riverCurve, 48, 0.95, 6, false),
+    new THREE.TubeGeometry(riverCurve, 64, 0.95, 6, false),
     new THREE.MeshStandardMaterial({ color: 0x1d3234, roughness: 0.2, metalness: 0.55 })
   );
   river.scale.y = 0.35;
@@ -499,7 +526,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
     [22, -41, 10.8], [36, -44, 8.8], [5, -46, 12.2], [-15, -42, 8.2],
     [46, -7, 9.4], [50, 10, 7.4], [-46, 15, 8.4], [-43, -26, 9.2],
     [19, 44, 8.8], [-26, 47, 7.0], [34, -30, 7.6], [-30, -38, 7.2], [40, 34, 7.8], [-8, -38, 6.8],
-  ];
+  ].map(([x, z, h]) => [x * MAP, z * MAP, h * 1.18]);
   for (const [x, z, h] of mountainSpots) {
     const base = heightAt(x, z);
     const mGeo = new THREE.ConeGeometry(h * 0.58, h, 9, 3);
@@ -527,7 +554,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   }
   // 해안 절벽 (동쪽 카스텔 로쉬 뒤편)
   for (let i = 0; i < 7; i++) {
-    const x = 55 + Math.random() * 6, z = 14 + i * 4.4;
+    const x = (55 + Math.random() * 6) * MAP, z = (14 + i * 4.4) * MAP;
     const base = heightAt(x, z);
     if (base < 0.2) continue;
     const cliff = box(3.2 + Math.random() * 2, 1.4 + Math.random() * 1.6, 2.6, rockMat, x, base + 0.4, z);
@@ -549,9 +576,9 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   const riverPts = riverCurve.getPoints(30);
   const coniferPos = [], broadPos = [];
   let guard = 0;
-  while (coniferPos.length + broadPos.length < 300 && guard++ < 3200) {
-    const x = (Math.random() - 0.5) * 118;
-    const z = (Math.random() - 0.5) * 118;
+  while (coniferPos.length + broadPos.length < 440 && guard++ < 5200) {
+    const x = (Math.random() - 0.5) * 118 * MAP;
+    const z = (Math.random() - 0.5) * 118 * MAP;
     const h = heightAt(x, z);
     if (h < 0.9 || h > 6.6) continue;
     if (Object.values(CITY_POS).some((p) => Math.hypot(p.x - x, p.z - z) < 12)) continue;
@@ -598,8 +625,8 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   }
   const rockGeo = new THREE.DodecahedronGeometry(0.65, 0);
   const rockMat2 = mat(0x5d5648, { roughness: 1, flatShading: true });
-  for (let i = 0; i < 60; i++) {
-    const x = (Math.random() - 0.5) * 112, z = (Math.random() - 0.5) * 112;
+  for (let i = 0; i < 90; i++) {
+    const x = (Math.random() - 0.5) * 112 * MAP, z = (Math.random() - 0.5) * 112 * MAP;
     const h = heightAt(x, z);
     if (h < 0.5) continue;
     if (Object.values(CITY_POS).some((p) => Math.hypot(p.x - x, p.z - z) < 10)) continue;
@@ -615,7 +642,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   // ── 도로 (튜브) + 경로 커브
   const roadMat = mat(0x5c4d3a, { roughness: 1 });
   const routeCurves = {};
-  function makeRoute(a, b, bend) {
+  function makeRoute(a, b, bend, { draw = true } = {}) {
     const A = CITY_POS[a], Bc = CITY_POS[b];
     const dx = Bc.x - A.x, dz = Bc.z - A.z;
     const len = Math.hypot(dx, dz) || 1;
@@ -633,6 +660,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
       pts.push(new THREE.Vector3(x, heightAt(x, z) + 0.12, z));
     }
     const curve = new THREE.CatmullRomCurve3(pts);
+    if (!draw) return curve;
     const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 56, 0.32, 5, false), roadMat);
     tube.receiveShadow = true;
     scene.add(tube);
@@ -642,6 +670,11 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
     routeCurves[a + '>' + b] = makeRoute(a, b, bend);
     routeCurves[b + '>' + a] = makeRoute(b, a, -bend);
   }
+  // 도로를 새로 깔지 않는 구간의 이동 곡선 — 마차가 멈추지 않고 제 길로 지나간다.
+  for (const [a, b, bend] of [['saltmier', 'velkar', -26], ['velkar', 'miren', 18]]) {
+    if (!routeCurves[a + '>' + b]) routeCurves[a + '>' + b] = makeRoute(a, b, bend, { draw: false });
+    if (!routeCurves[b + '>' + a]) routeCurves[b + '>' + a] = makeRoute(b, a, -bend, { draw: false });
+  }
 
   // ── 해상 항로 (살트미어 ↔ 카스텔 로쉬) — 해안을 돌아 바다로 잇는 길
   const seaCurves = {};
@@ -649,7 +682,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
     const pts = [
       [-66, -26], [-70, -40], [-58, -52], [-34, -62], [-6, -66],
       [22, -62], [46, -50], [60, -34], [64, -12], [62, 10], [62, 34],
-    ].map(([x, z]) => new THREE.Vector3(x, -0.58, z));
+    ].map(([x, z]) => new THREE.Vector3(x * MAP, -0.58, z * MAP));
     const curve = new THREE.CatmullRomCurve3(pts);
     seaCurves['saltmier>castel'] = curve;
     seaCurves['castel>saltmier'] = new THREE.CatmullRomCurve3(pts.slice().reverse());
@@ -1214,9 +1247,146 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
     }
   }
 
+  // ── 목적지 안내 — 황금 항로 곡선 + 화살촉 + 도착지 빛기둥(3D 지형 위에 직접 그린다)
+  const guideRoot = new THREE.Group();
+  guideRoot.visible = false;
+  scene.add(guideRoot);
+  const guideGold = new THREE.MeshStandardMaterial({
+    color: 0xF2C874, emissive: 0xB8801F, emissiveIntensity: 1.35,
+    metalness: 0.55, roughness: 0.32, transparent: true, opacity: 0.95, depthWrite: false,
+  });
+  const guideBeamMat = new THREE.MeshBasicMaterial({
+    color: 0xFFD98A, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending,
+    depthWrite: false, side: THREE.DoubleSide,
+  });
+  let guideKey = null, guideArrow = null, guideRing = null, guideSpin = null;
+
+  /** from→to 곡선 — 있으면 기존 항로, 없으면 두 도시를 잇는 완만한 호. */
+  function guideCurveFor(from, to, route) {
+    const key = from + '>' + to;
+    const found = (route === 'sea' ? seaCurves[key] : routeCurves[key]) || routeCurves[key] || seaCurves[key];
+    if (found) return found;
+    const A = CITY_POS[from], Bc = CITY_POS[to];
+    const pts = [];
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24;
+      const x = A.x + (Bc.x - A.x) * t, z = A.z + (Bc.z - A.z) * t;
+      pts.push(new THREE.Vector3(x, 0, z));
+    }
+    return new THREE.CatmullRomCurve3(pts);
+  }
+
+  function clearGuide() {
+    const wasVisible = guideRoot.visible;
+    guideRoot.visible = false;
+    guideKey = null;
+    guideArrow = null; guideRing = null; guideSpin = null;
+    while (guideRoot.children.length) {
+      const ch = guideRoot.children[0];
+      guideRoot.remove(ch);
+      ch.geometry?.dispose?.();
+    }
+    if (wasVisible && !overviewOn) restoreCityView();
+  }
+
+  /** 목적지 고르는 순간 — 대륙 전체를 한눈에(도시 이름표가 모두 보이는 지도 뷰). */
+  let overviewOn = false;
+  function setOverview(on) {
+    const next = !!on;
+    if (next === overviewOn) return;
+    overviewOn = next;
+    if (overviewOn) {
+      if (mode.name !== 'city') return;
+      orbit.des.target.set(0, 2.5, 0);
+      orbit.des.radius = 130 * MAP;
+      orbit.des.phi = 0.74;
+    } else if (!guideRoot.visible) {
+      restoreCityView();
+    }
+  }
+
+  /** 목적지 안내를 지우면 도시 기본 구도로 돌아간다. */
+  function restoreCityView() {
+    if (mode.name !== 'city' || !mode.city) return;
+    const p = CITY_POS[mode.city];
+    const aspect = (canvas.clientWidth || 1) / (canvas.clientHeight || 1);
+    orbit.des.target.set(p.x, CITY_LEVEL[mode.city] + 3.0, p.z);
+    orbit.des.radius = aspect < 0.8 ? 50 : 28;
+    orbit.des.phi = 0.8;
+  }
+
+  /** 목적지까지의 황금 화살표·빛기둥. null이면 지운다. */
+  function setGuide(next) {
+    if (!next || !next.to || !next.from || next.to === next.from) { clearGuide(); return false; }
+    const key = next.from + '>' + next.to + ':' + (next.route || 'road');
+    if (key === guideKey && guideRoot.visible) return true;
+    clearGuide();
+    guideKey = key;
+    const base = guideCurveFor(next.from, next.to, next.route);
+    // 지면에 묻히지 않게 살짝 띄운 사본
+    const pts = base.getPoints(48).map((p) => new THREE.Vector3(p.x, Math.max(heightAt(p.x, p.z), p.y) + 2.3, p.z));
+    const curve = new THREE.CatmullRomCurve3(pts);
+    guideRoot.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 72, 0.3, 6, false), guideGold));
+    // 화살촉 — 진행 방향을 그대로 가리킨다(원뿔 +Y축을 눕힌다).
+    const head = new THREE.Group();
+    const cone3d = new THREE.Mesh(new THREE.ConeGeometry(1.3, 3.4, 9), guideGold);
+    cone3d.rotation.x = Math.PI / 2;
+    head.add(cone3d);
+    const ap = curve.getPointAt(0.6), an = curve.getPointAt(0.66);
+    head.position.copy(ap);
+    head.userData.y0 = ap.y;
+    head.rotation.y = Math.atan2(an.x - ap.x, an.z - ap.z);
+    guideRoot.add(head);
+    guideArrow = head;
+    // 도착지 — 빛기둥 + 회전 고리
+    const dp = CITY_POS[next.to], dy = Math.max(heightAt(dp.x, dp.z), 0);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.5, 18, 14, 1, true), guideBeamMat);
+    beam.position.set(dp.x, dy + 9, dp.z);
+    guideRoot.add(beam);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(2.7, 0.11, 6, 40), guideGold);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(dp.x, dy + 0.5, dp.z);
+    guideRoot.add(ring);
+    guideRing = ring;
+    const spin = new THREE.Mesh(new THREE.TorusGeometry(2.0, 0.05, 6, 32), guideGold);
+    spin.rotation.x = Math.PI / 2;
+    spin.position.set(dp.x, dy + 1.6, dp.z);
+    guideRoot.add(spin);
+    guideSpin = spin;
+    guideRoot.visible = true;
+    // 두 도시가 한 화면에 들어오게 카메라를 벌린다 — 화살표가 보여야 안내가 된다.
+    if (mode.name === 'city') {
+      const A = CITY_POS[next.from], B2 = CITY_POS[next.to];
+      const mx = (A.x + B2.x) / 2, mz = (A.z + B2.z) / 2;
+      const dist = Math.hypot(B2.x - A.x, B2.z - A.z);
+      orbit.des.target.set(mx, Math.max(heightAt(mx, mz), 0) + 2.5, mz);
+      orbit.des.radius = clamp(Math.max(44, dist * 1.25), 44, 120 * MAP);
+      orbit.des.phi = 0.86;
+    }
+    return true;
+  }
+
+  // ── 도시 이름표 — 3D 도시를 화면 좌표로 투영해 UI가 이름표를 얹는다.
+  const projV = new THREE.Vector3();
+  function cityScreens() {
+    camera.updateMatrixWorld();
+    const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
+    const out = {};
+    for (const [id, p] of Object.entries(CITY_POS)) {
+      projV.set(p.x, CITY_LEVEL[id] + 8.2, p.z).project(camera);
+      out[id] = {
+        x: (projV.x * 0.5 + 0.5) * w,
+        y: (-projV.y * 0.5 + 0.5) * h,
+        visible: projV.z > -1 && projV.z < 1,
+        onScreen: projV.x > -1.1 && projV.x < 1.1 && projV.y > -1.1 && projV.y < 1.1,
+      };
+    }
+    return out;
+  }
+
   // ── 황동 천구(아스트롤라베)
   const armillary = new THREE.Group();
-  armillary.position.set(0, 44, -12);
+  armillary.position.set(0, 44, -12 * MAP);
   armillary.scale.setScalar(2.1);
   armillary.rotation.x = 0.42;
   const brassMat = new THREE.MeshStandardMaterial({ color: C.brass, metalness: 0.95, roughness: 0.3, envMapIntensity: 1.1 });
@@ -1284,9 +1454,9 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   // ── 범선 3척 — 바다를 순항한다
   const ships = [];
   const SHIP_ROUTES = [
-    { r: 64, a0: 0.4, sp: 0.010, sail: 0xe4dccb, flag: 0x8c2b22 },
-    { r: 72, a0: 2.6, sp: -0.007, sail: 0xd6cbb4, flag: 0x2e4a3a },
-    { r: 58, a0: 4.5, sp: 0.013, sail: 0xcbb896, flag: 0x3a4a6a },
+    { r: 64 * MAP, a0: 0.4, sp: 0.008, sail: 0xe4dccb, flag: 0x8c2b22 },
+    { r: 72 * MAP, a0: 2.6, sp: -0.005, sail: 0xd6cbb4, flag: 0x2e4a3a },
+    { r: 58 * MAP, a0: 4.5, sp: 0.010, sail: 0xcbb896, flag: 0x3a4a6a },
   ];
   SHIP_ROUTES.forEach((cfg, i) => {
     const ship = makeShip({ sailColor: cfg.sail, flag: cfg.flag, len: 5.0 + i * 0.9 });
@@ -1376,9 +1546,9 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
 
   // ── 카메라 오빗
   const orbit = {
-    theta: 0.62, phi: 0.7, radius: 145,
+    theta: 0.62, phi: 0.7, radius: 175 * MAP,
     target: new THREE.Vector3(0, 2, 2),
-    des: { theta: 0.62, phi: 0.7, radius: 145, target: new THREE.Vector3(0, 2, 2) },
+    des: { theta: 0.62, phi: 0.7, radius: 175 * MAP, target: new THREE.Vector3(0, 2, 2) },
     auto: true, lastInput: 0,
   };
   const mode = { name: 'title' };
@@ -1388,6 +1558,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   let paused = false;
   let vessel = 'wagon';
   const caravanPos = new THREE.Vector3();
+  let travelFacingDot = 1;
 
   function setScene(next) {
     const changed = next.mode !== mode.name || next.city !== mode.city || next.from !== mode.from || next.to !== mode.to || (next.route || null) !== (mode.route || null);
@@ -1410,7 +1581,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
       travelProgress = typeof next.progress === 'number' ? next.progress : 0.05;
       travelTarget = travelProgress;
       const aspect = (canvas.clientWidth || 1) / (canvas.clientHeight || 1);
-      orbit.des.radius = vessel === 'ship' ? (aspect < 1.75 ? 26 : 19) : (aspect < 1.75 ? 36 : 27);
+      orbit.des.radius = vessel === 'ship' ? (aspect < 1.75 ? 30 : 22) : (aspect < 1.75 ? 44 : 33);
       orbit.des.phi = vessel === 'ship' ? 1.02 : 0.9;
       // 범선은 옆에서 보여야 돚이 산다 — 진행 방향의 수직으로 카메라를 세운다.
       if (vessel === 'ship' && caravanCurve) {
@@ -1427,14 +1598,14 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
       const p = CITY_POS[next.city];
       orbit.des.target.set(p.x, CITY_LEVEL[next.city] + 3.0, p.z);
       const aspect = (canvas.clientWidth || 1) / (canvas.clientHeight || 1);
-      orbit.des.radius = next.mode === 'title' ? 145 : (aspect < 0.8 ? 38 : 21);
+      orbit.des.radius = next.mode === 'title' ? 175 * MAP : (aspect < 0.8 ? 50 : 28);
       orbit.des.phi = 0.8;
       orbit.auto = true;
     } else {
       caravanRig.group.visible = false;
       shipRig.visible = false;
       orbit.des.target.set(0, 0.5, 1);
-      orbit.des.radius = 145;
+      orbit.des.radius = 175 * MAP;
       orbit.des.phi = 0.7;
       orbit.auto = true;
     }
@@ -1524,7 +1695,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
       orbit.auto = false;
     } else if (pointers.size === 2) {
       const d = pinchDist();
-      if (lastPinch) orbit.des.radius = clamp(orbit.des.radius * (lastPinch / d), 8, 120);
+      if (lastPinch) orbit.des.radius = clamp(orbit.des.radius * (lastPinch / d), 8, 200 * MAP);
       lastPinch = d;
     }
   });
@@ -1544,7 +1715,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
-    orbit.des.radius = clamp(orbit.des.radius * (1 + Math.sign(e.deltaY) * 0.08), 8, 120);
+    orbit.des.radius = clamp(orbit.des.radius * (1 + Math.sign(e.deltaY) * 0.08), 8, 200 * MAP);
     orbit.lastInput = performance.now();
     orbit.auto = false;
   }, { passive: false });
@@ -1554,11 +1725,13 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
     return Math.hypot(a.x - b.x, a.y - b.y) || 1;
   }
 
-  function placeOnCurve(rig, curve, t) {
+  function placeOnCurve(rig, curve, t, dir = 1) {
     const p = curve.getPointAt(clamp(t, 0, 1));
-    const ahead = curve.getPointAt(clamp(t + 0.008, 0, 1));
+    // 이동 방향(+dir)을 본다 — 역주행(dir=-1)이면 말 머리도 뒤로 돌린다.
+    const ahead = curve.getPointAt(clamp(t + 0.008 * dir, 0, 1));
     rig.group.position.copy(p);
-    rig.group.rotation.y = Math.atan2(-(ahead.z - p.z), ahead.x - p.x);
+    faceAlong(rig.group, ahead.x - p.x, ahead.z - p.z);
+    rig.group.userData.facingDot = facingDot(rig.group.rotation.y, ahead.x - p.x, ahead.z - p.z);
     return p;
   }
 
@@ -1597,17 +1770,20 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
       const p = clamp(travelProgress, 0, 1);
       const pt = caravanCurve.getPointAt(p);
       const ahead = caravanCurve.getPointAt(Math.min(1, p + 0.01));
+      const dirX = ahead.x - pt.x, dirZ = ahead.z - pt.z;
       if (vessel === 'ship') {
-        // 범선 — 파도에 뜨고, 돛이 바람을 먹는다.
+        // 범선 — 파도에 뜨고, 돛이 바람을 먹는다. 뱃머리는 진행 방향.
         shipRig.position.set(pt.x, pt.y + Math.sin(t * 1.25) * 0.11, pt.z);
-        shipRig.rotation.y = Math.atan2(-(ahead.z - pt.z), ahead.x - pt.x);
+        faceAlong(shipRig, dirX, dirZ);
+        travelFacingDot = facingDot(shipRig.rotation.y, dirX, dirZ);
         shipRig.rotation.z = Math.sin(t * 1.05) * 0.055;
         if (shipRig.userData.sail) shipRig.userData.sail.rotation.x = Math.sin(t * 1.1) * 0.06;
         caravanPos.copy(shipRig.position);
         orbit.des.target.set(pt.x, pt.y + (paused ? -1.6 : 2.0), pt.z);
       } else {
-        caravanRig.group.position.lerp(pt, 0.5);
-        caravanRig.group.rotation.y = Math.atan2(-(ahead.z - pt.z), ahead.x - pt.x);
+        caravanRig.group.position.copy(pt);
+        faceAlong(caravanRig.group, dirX, dirZ);
+        travelFacingDot = facingDot(caravanRig.group.rotation.y, dirX, dirZ);
         caravanRig.group.position.y = pt.y + Math.sin(t * 9) * 0.03;
         caravanPos.copy(caravanRig.group.position);
         orbit.des.target.set(pt.x, pt.y + (paused ? -2.4 : 0.8), pt.z);
@@ -1648,7 +1824,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
       rv.t += rv.dir * rv.speed * dt;
       if (rv.t > 1) { rv.t = 1; rv.dir = -1; }
       if (rv.t < 0) { rv.t = 0; rv.dir = 1; }
-      placeOnCurve(rv.rig, rv.curve, rv.t);
+      placeOnCurve(rv.rig, rv.curve, rv.t, rv.dir);
       rv.rig.group.position.y += Math.sin(t * 8 + rv.t * 40) * 0.02;
       rv.rig.wheels.forEach((w) => { w.rotation.z += dt * 3.2 * rv.dir; });
       rv.rig.horses.forEach((h, hi) => { h.legs.forEach((leg, i) => { leg.rotation.z = Math.sin(t * 6.4 + hi * 0.9 + i * 1.2) * 0.48; }); });
@@ -1706,7 +1882,10 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
         s.a += s.sp * dt;
         const x = Math.cos(s.a) * s.r, z = Math.sin(s.a) * s.r;
         s.obj.position.set(x, -0.62 + Math.sin(t * 1.1 + s.phase) * 0.14, z);
-        s.obj.rotation.y = -s.a + (s.sp > 0 ? -Math.PI / 2 : Math.PI / 2);
+        // 원을 도는 속도 벡터(-sin a, cos a)·sp 방향으로 뱃머리를 세운다.
+        const vx = -Math.sin(s.a) * s.sp, vz = Math.cos(s.a) * s.sp;
+        faceAlong(s.obj, vx, vz);
+        s.facingDot = facingDot(s.obj.rotation.y, vx, vz);
         s.obj.rotation.z = Math.sin(t * 1.2 + s.phase) * 0.045;
         s.obj.userData.sail.rotation.x = Math.sin(t * 0.9 + s.phase) * 0.04;
       }
@@ -1726,6 +1905,14 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
       }
       armillary.rotation.y += dt * 0.06;
       armillary.children[2].rotation.z += dt * 0.02;
+      // 목적지 안내 — 황금 화살표가 숨 쉬고, 도착 고리·빛기둥이 돈다
+      if (guideRoot.visible) {
+        guideGold.emissiveIntensity = 1.15 + Math.sin(t * 3.1) * 0.35;
+        if (guideArrow) guideArrow.position.y = guideArrow.userData.y0 + Math.sin(t * 2.1) * 0.28;
+        if (guideRing) guideRing.rotation.z = t * 0.7;
+        if (guideSpin) guideSpin.rotation.z = -t * 1.1;
+        guideBeamMat.opacity = 0.16 + Math.sin(t * 2.4) * 0.05;
+      }
       // 반딧불
       const fp = flyGeo.attributes.position.array;
       for (let i = 0; i < flyN; i++) {
@@ -1789,6 +1976,10 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
     setDestination,
     onCanvasTap(fn) { tapCb = fn; },
     cityAt,
+    setGuide,
+    setOverview,
+    cityScreens,
+    get mapScale() { return MAP; },
     playCamp,
     focusCity(id) { setScene({ mode: 'city', city: id }); },
     stats() {
@@ -1803,6 +1994,8 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
         seaRoutes: Object.keys(seaCurves).length,
         seaBuoys: scene.children.filter((o) => o.geometry && o.geometry.type === 'CylinderGeometry').length,
         campBuilt: !!camp,
+        mapScale: MAP,
+        guide: guideRoot.visible,
       };
     },
     debug() {
@@ -1815,6 +2008,17 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
         visible: caravanRig.group.visible, shipVisible: shipRig.visible,
         progress: travelProgress, target2: travelTarget, tier: caravanRig.tier,
         camp: camp ? { alive: camp.alive, visible: camp.group.visible, at: camp.group.position.toArray().map((v) => +v.toFixed(2)) } : null,
+        guide: guideKey,
+        mapScale: MAP,
+        // 마차 정면(로컬 +X)이 세계에서 향하는 방향 — 진행 방향과 같은지 검증용
+        facing: [+Math.cos(caravanRig.group.rotation.y).toFixed(3), -Math.sin(caravanRig.group.rotation.y).toFixed(3)],
+        facingDot: +travelFacingDot.toFixed(3),
+        rivals: rivals.map((r) => ({
+          t: +r.t.toFixed(3), dir: r.dir,
+          facing: [+Math.cos(r.rig.group.rotation.y).toFixed(3), -Math.sin(r.rig.group.rotation.y).toFixed(3)],
+          facingDot: +(r.rig.group.userData.facingDot || 0).toFixed(3),
+        })),
+        ships: ships.map((s) => ({ facing: [+Math.cos(s.obj.rotation.y).toFixed(3), -Math.sin(s.obj.rotation.y).toFixed(3)], a: +s.a.toFixed(3), facingDot: +(s.facingDot || 0).toFixed(3) })),
       };
     },
     resize,

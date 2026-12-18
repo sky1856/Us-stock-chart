@@ -6,13 +6,15 @@ import { statusView } from './state.js';
 import * as F from './format.js';
 import { play } from './audio.js';
 import { gradeName, choiceName } from './format.js';
+import * as Partner from './partner.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 let ctx = null, store = null, dispatch = null, dom = {}, world = null, mounted = false;
-const ui = { marketTab: 'goods', drawer: null, sheet: null, qty: 1, route: 'road', escort: 1, landscapeHinted: false };
+const ui = { marketTab: 'goods', drawer: null, sheet: null, qty: 1, route: 'road', escort: 1, landscapeHinted: false, partnerCollapsed: false };
 const travelSeen = {};
 const caravanKey = { v: null };
+let labelRaf = 0;
 
 /* ───────────── 아이콘 (황동 HUD 전용 인라인 SVG) ───────────── */
 const ICO = {
@@ -60,6 +62,7 @@ export function mount(opts) {
   store.subscribe(() => render());
   mounted = true;
   render();
+  tickLabels();
 }
 
 const s = () => store.state;
@@ -89,6 +92,20 @@ export function render() {
   const stageCard = state.phase === 'SETTLE' || (state.phase === 'TRANSIT' && !!state.event);
   dom.strip.hidden = curtain || stageCard;
   dom.strip.innerHTML = (curtain || stageCard) ? '' : stripHtml(state, sv);
+  // 파트너 대화창은 스트립 '위'에 앉는다 — 스트립 높이는 화면마다 달라서 실제 높이를 재서 넘긴다.
+  const stripH = dom.strip.hidden ? 0 : dom.strip.getBoundingClientRect().height;
+  dom.partner.style.setProperty('--strip-h', (Math.round(stripH) || 0) + 'px');
+
+  const advice = (curtain || stageCard) ? null : Partner.advise(state, ctx);
+  dom.partner.hidden = curtain || stageCard;
+  dom.partner.className = 'sw-partner' + (ui.partnerCollapsed ? ' is-collapsed' : '');
+  dom.partner.innerHTML = advice ? partnerHtml(state, sv, advice) : '';
+  dom.partner.dataset.who = advice ? advice.who : '';
+
+  // 목적지 패널(sail)에서는 이름표를 남긴다 — 지도에서 도시를 골라 목적지를 정하는 화면.
+  const hideLabels = curtain || stageCard || (!!ui.drawer && ui.drawer !== 'sail');
+  dom.labels.hidden = hideLabels;
+  dom.labels.innerHTML = hideLabels ? '' : labelsHtml(state);
 
   dom.dock.hidden = curtain;
   dom.dock.innerHTML = curtain ? '' : dockHtml(state);
@@ -119,6 +136,12 @@ function syncWorld(state) {
   world.setCaravanTier?.(caravanTierOf(state));
   const inCity = state.phase === 'HUB' || state.phase === 'MARKET' || state.phase === 'ROUTE' || state.phase === 'SETTLE';
   world.setCityPins?.(inCity, state.dest || null, state.city);
+  // 목적지가 정해졌을 때만 황금 항로·화살표·빛기둥을 그린다(도시 화면에서).
+  world.setGuide?.(inCity && state.dest && state.dest !== state.city
+    ? { from: state.city, to: state.dest, route: ui.route }
+    : null);
+  // 목적지를 아직 안 골랐는데 목적지 패널을 열었으면 — 대륙 전체 지도 뷰로(이름표가 다 보이게).
+  world.setOverview?.(inCity && !state.dest && ui.drawer === 'sail');
   if (state.phase === 'TRANSIT' && state.trip) {
     const trip = state.trip;
     const total = Math.max(1, trip.turnsTotal || 1);
@@ -201,6 +224,141 @@ function stripHtml(state, sv) {
       <span class="sw-strip-ico" aria-hidden="true">${ICO.crate}${ICO.scroll}</span>
       <button class="sw-strip-ledger" data-act="open" data-drawer="ledger" aria-label="장부 열기">${ICO.quill}</button>
     </div>`;
+}
+
+/* ───────────── RPG 파트너 대화창 (2안 시안) ─────────────
+   황동 액자 초상화 + 대사 두 줄 + 원터치 행동 2개. 좌하 스트립 위, 중앙 3D 시야를 가리지 않는 크기. */
+function partnerHtml(state, sv, a) {
+  const p = a.partner;
+  const lv = Partner.progressOf(state, p.id).lv;
+  if (ui.partnerCollapsed) {
+    return `<button class="sw-pt-open" data-act="pt-toggle" aria-expanded="false" aria-label="${esc(p.name)} 대화창 펼치기">
+      <span class="sw-pt-thumb"><img src="${p.portrait}" alt="" /></span>
+      <span class="sw-pt-open-t"><b>${esc(p.name)}</b><i>${esc(p.role)}</i></span>
+      <span class="sw-pt-chev">▸</span>
+    </button>`;
+  }
+  const acts = a.actions.slice(0, 2).map((act, i) => {
+    const data = `data-act="pt-act" data-kind="${esc(act.kind)}" data-good="${esc(act.good || '')}" data-qty="${esc(String(act.qty == null ? '' : act.qty))}"`
+      + ` data-to="${esc(act.to || '')}" data-choice="${esc(act.choiceId || '')}" data-amount="${esc(String(act.amount == null ? '' : act.amount))}"`;
+    return `<button class="sw-pt-act${i ? ' ghost' : ''}" ${data}>${i ? ICO.compass : ICO.crate}<b>${esc(act.label)}</b></button>`;
+  }).join('');
+  return `
+    <div class="sw-pt-frame" data-tone="${esc(p.tone)}">
+      <span class="sw-pt-gem tl" aria-hidden="true"></span><span class="sw-pt-gem br" aria-hidden="true"></span>
+      <img class="sw-pt-img" src="${p.portrait}" alt="${esc(p.name)} 초상화" />
+      <span class="sw-pt-lv">Lv.${lv}</span>
+    </div>
+    <div class="sw-pt-main">
+      <div class="sw-pt-head">
+        <b class="sw-pt-name">${esc(p.name)}</b><i class="sw-pt-role">${esc(p.role)}</i>
+        <button class="sw-pt-mini" data-act="pt-voice" aria-label="지금 할 말을 다시">♪</button>
+        <button class="sw-pt-mini" data-act="pt-toggle" aria-expanded="true" aria-label="파트너 대화창 접기">▾</button>
+      </div>
+      ${a.lines.map((l, i) => `<p class="sw-pt-line${i ? ' dim' : ''}">${esc(l)}</p>`).join('')}
+      <div class="sw-pt-actions">${acts}</div>
+    </div>`;
+}
+
+/* ───────────── 3D 도시 이름표 ─────────────
+   도시 위치를 매 프레임 화면 좌표로 투영해 얹는다. 이름표를 누르면 그 도시가 목적지가 된다. */
+function labelsHtml(state) {
+  const dest = state.dest;
+  return C().cityOrder.map((id) => {
+    const city = C().cities[id];
+    const here = id === state.city;
+    const isDest = id === dest && !here;
+    let sub = '';
+    if (isDest) {
+      const turns = Econ.routeTurnsFor(ui.route, state.city, id, B());
+      const rumor = bestRumorFor(state, id);
+      sub = `<span class="sw-ml-sub">${turns}턴 소요${rumor ? ` · ${esc(C().goods[rumor.good].name)} ${rumor.dir === 'up' ? '▲' : '▼'}${Math.abs((rumor.promised - 1) * 100).toFixed(0)}%` : ''}</span>`;
+    }
+    return `<button class="sw-ml${here ? ' is-here' : ''}${isDest ? ' is-dest' : ''}" data-act="dest" data-city="${id}" data-label="${id}" aria-label="${esc(city.name)}" ${here ? 'aria-current="true"' : ''}>
+      <span class="sw-ml-top">${isDest ? ICO.compass : ICO.crest}<b>${esc(city.name)}</b>${here ? '<em class="sw-ml-tag here">현재</em>' : ''}${isDest ? '<em class="sw-ml-tag dest">목적지</em>' : ''}</span>
+      ${sub}
+    </button>`;
+  }).join('');
+}
+
+/** 이름표 위치 동기화 — 3D 투영값을 그대로 따라간다(매 프레임, 5개뿐). */
+function tickLabels() {
+  labelRaf = requestAnimationFrame(tickLabels);
+  refreshLabels();
+}
+
+export function refreshLabels() {
+  if (!dom.labels || dom.labels.hidden || !dom.labels.children.length) return;
+  const screens = world && world.cityScreens ? world.cityScreens() : null;
+  if (!screens) return;
+  const box = dom.labels.getBoundingClientRect();
+  const hudH = (dom.top && !dom.top.hidden) ? dom.top.getBoundingClientRect().height : 0;
+  const topLimit = box.top + hudH + 4;
+  // 하단 도크 위까지만 — 이름표가 도크에 깔리지 않게.
+  const dockH = (dom.dock && !dom.dock.hidden) ? dom.dock.getBoundingClientRect().height + 10 : 6;
+  const bottomLimit = box.bottom - dockH;
+  for (const el of dom.labels.children) {
+    const sc = screens[el.dataset.label];
+    if (!sc || !sc.visible || !sc.onScreen) { el.style.opacity = '0'; el.style.pointerEvents = 'none'; continue; }
+    // 화면 밖으로 나가면 숨기고, 가장자리에 걸치면 안으로 당긴다.
+    if (sc.x < box.left - 60 || sc.x > box.right + 60 || sc.y < topLimit - 50 || sc.y > bottomLimit + 60) {
+      el.style.opacity = '0'; el.style.pointerEvents = 'none'; continue;
+    }
+    const x = Math.min(box.right - 8, Math.max(box.left + 8, sc.x));
+    const y = Math.min(bottomLimit, Math.max(topLimit, sc.y));
+    el.style.opacity = '1';
+    el.style.pointerEvents = 'auto';
+    el.style.transform = `translate(-50%,-100%) translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
+  }
+}
+
+/* ───────────── 파트너 원터치 행동 ───────────── */
+function partnerAct(el) {
+  const kind = el.dataset.kind;
+  switch (kind) {
+    case 'buy': {
+      const good = el.dataset.good;
+      const qty = Number(el.dataset.qty) || 0;
+      if (!good || qty < 1) { toast('지금은 실을 수 있는 여유가 없다.'); return; }
+      partnerBuy(good, qty);
+      break;
+    }
+    case 'depart': {
+      const to = el.dataset.to;
+      if (!to || to === s().city) { ui.drawer = 'sail'; render(); return; }
+      pickDest(to);
+      break;
+    }
+    case 'sail': {
+      const to = el.dataset.to;
+      if (to && s().dest !== to && !run({ type: 'PLAN_ROUTE', to })) return;
+      if (run({ type: 'PICK_ROUTE', route: ui.route, escort: ui.escort })) { ui.drawer = null; render(); }
+      break;
+    }
+    case 'advance': run({ type: 'ADVANCE' }); break;
+    case 'event': run({ type: 'RESOLVE_EVENT', choiceId: el.dataset.choice }); break;
+    case 'repay': run({ type: 'REPAY', amount: el.dataset.amount || 'all' }); break;
+    case 'ledger': ui.drawer = 'ledger'; render(); break;
+    case 'rumor': toggleDrawer('rumor'); break;
+    default: toast('지금은 그 행동을 할 수 없다.'); break;
+  }
+}
+
+/** 원터치 매입 — 시장 밖(HUB·ROUTE)이면 시장을 열었다가 조용히 닫는다. */
+function partnerBuy(good, qty) {
+  const st = s();
+  const n = Math.min(qty, Econ.maxBuy(st, st.city, good, ctx));
+  if (n < 1) { toast('지금은 실을 수 있는 여유가 없다.'); return false; }
+  let opened = false;
+  if (st.phase !== 'MARKET') {
+    if (!run({ type: 'OPEN_MARKET' })) return false;
+    opened = true;
+  }
+  const ok = run({ type: 'BUY', good, qty: n });
+  if (opened) { ui.drawer = null; run({ type: 'CLOSE_MARKET' }); }
+  ui.drawer = null;
+  render();
+  return ok;
 }
 
 /* ───────────── 하단 액션 도크 ───────────── */
@@ -777,11 +935,20 @@ function onClick(ev) {
     case 'qty': changeQty(el.dataset.delta); break;
     case 'sheet-ok': confirmSheet(); break;
     case 'quick': quickTrade(el.dataset.mode, el.dataset.good, el.dataset.qty); break;
+    case 'pt-toggle': ui.partnerCollapsed = !ui.partnerCollapsed; play('tap'); render(); break;
+    case 'pt-act': partnerAct(el); break;
+    case 'pt-voice': { const a = Partner.advise(s(), ctx); toast(a.lines[0]); play('tap'); break; }
     case 'rumor': run({ type: 'BUY_RUMOR', offerId: el.dataset.offer, grade: el.dataset.grade }); break;
     case 'dest': pickDest(el.dataset.city); break;
     case 'route': ui.route = el.dataset.route; render(); break;
     case 'escort': ui.escort = Number(el.dataset.level); render(); break;
     case 'depart': if (run({ type: 'PICK_ROUTE', route: ui.route, escort: ui.escort })) { ui.drawer = null; render(); } break;
+    case 'sail': {
+      const to = el.dataset.to;
+      if (to && s().dest !== to && !run({ type: 'PLAN_ROUTE', to })) return;
+      if (run({ type: 'PICK_ROUTE', route: ui.route, escort: ui.escort })) { ui.drawer = null; render(); }
+      break;
+    }
     case 'advance': run({ type: 'ADVANCE' }); break;
     case 'event': run({ type: 'RESOLVE_EVENT', choiceId: el.dataset.choice }); break;
     case 'settle': run({ type: 'CONFIRM_SETTLEMENT', choice: el.dataset.choice }); break;

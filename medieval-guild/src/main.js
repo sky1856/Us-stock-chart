@@ -10,6 +10,8 @@ import { mount, handleEffects, toast } from './ui.js';
 const dom = {
   top: document.getElementById('hudTop'),
   stage: document.getElementById('stage'),
+  labels: document.getElementById('labels'),
+  partner: document.getElementById('partner'),
   strip: document.getElementById('strip'),
   dock: document.getElementById('dock'),
   drawer: document.getElementById('drawer'),
