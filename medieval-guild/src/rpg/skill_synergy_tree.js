@@ -12,8 +12,11 @@
 //    중복 누적이 구조적으로 불가능하다.
 // 3) 장비 올스킬은 직접 투자 1 이상인 스킬의 유효 레벨만 올린다.
 //    0포인트 스킬을 해금하지 못하고, 선행 조건·시너지 기준이 되지 못한다.
-// 4) 은화는 소수점 둘째 자리까지 보존한다. 내부 원장은 정수 센트(1/100 은화)로
-//    보관해 부동소수점 오차로 소수 은화가 사라지지 않는다.
+// 4) 은화 잔액은 입력 숫자를 그대로 보관한다(예: 287.2089609). 배분·지급처럼
+//    은화를 건드리지 않는 연산은 잔액을 비트 단위 그대로 두고, 초기화 비용·
+//    은화 지급처럼 실제로 움직이는 금액만 십진 문자열 BigInt 연산으로 정확히
+//    더하고 빼서 잔액의 소수 자릿수가 반올림·절삭 없이 남는다. 센트 환산은
+//    비용 표시용 파생값일 뿐 잔액 저장에 쓰지 않는다.
 // 5) 모든 변경 연산은 opId 멱등 원장을 거친다. 같은 opId+같은 내용 재전송은
 //    중복으로 무시하고, 같은 opId+다른 내용은 충돌로 거부한다.
 //    저장/재로드(export/import) 후에도 원장이 유지되어 재전송이 차단된다.
@@ -156,8 +159,48 @@ export function listSkills(classId, branchId) {
 }
 
 // --- 은화 (소수 보존) -------------------------------------------------------
-// 소수 둘째 자리까지만 허용하고 정수 센트로 변환한다. 그보다 정밀한 값은
-// 조용히 절삭하지 않고 거부한다.
+// 잔액은 센트로 환산해 저장하지 않는다. 287.2089609 같은 잔액이 invalid_silver로
+// 거부되거나 287.21/287.208961로 바뀌면 안 된다. 덧셈·뺄셈·비교는 십진 표기를
+// BigInt로 맞춰 수행해 소수 자릿수를 정확히 보존한다.
+export const MAX_SILVER = 1e15;
+export function isValidSilver(silver) {
+  return isNum(silver) && silver >= 0 && silver <= MAX_SILVER;
+}
+function parseDecimal(v) {
+  const m = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(String(v));
+  if (!m) return null;
+  let digits = (m[2] + (m[3] || '')).replace(/^0+(?=\d)/, '');
+  let scale = (m[3] || '').length - (m[4] ? Number(m[4]) : 0);
+  if (scale < 0) { digits += '0'.repeat(-scale); scale = 0; }
+  const n = BigInt(digits);
+  return { value: m[1] === '-' ? -n : n, scale };
+}
+function decimalToNumber(value, scale) {
+  const neg = value < 0n;
+  let digits = (neg ? -value : value).toString().padStart(scale + 1, '0');
+  if (scale > 0) digits = `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+  return Number(`${neg ? '-' : ''}${digits}`);
+}
+function addDecimal(a, b) { // b는 음수도 가능 (차감)
+  const pa = parseDecimal(a); const pb = parseDecimal(b);
+  if (!pa || !pb) return null;
+  const scale = Math.max(pa.scale, pb.scale);
+  const sum = pa.value * 10n ** BigInt(scale - pa.scale)
+    + pb.value * 10n ** BigInt(scale - pb.scale);
+  return decimalToNumber(sum, scale);
+}
+export const addSilverExact = (balance, amount) => addDecimal(balance, amount);
+export const subtractSilverExact = (balance, cost) => (
+  cost === 0 ? balance : addDecimal(balance, -cost));
+function silverLessThan(balance, cost) {
+  const pa = parseDecimal(balance); const pb = parseDecimal(cost);
+  if (!pa || !pb) return balance < cost;
+  const scale = Math.max(pa.scale, pb.scale);
+  return pa.value * 10n ** BigInt(scale - pa.scale)
+    < pb.value * 10n ** BigInt(scale - pb.scale);
+}
+// 센트 환산(파생 표시용): 센트 단위로 정확히 떨어지는 값만 정수 센트로 돌려준다.
+// 잔액 자체의 유효성과는 무관하다(287.2089609는 유효한 잔액이지만 센트로는 null).
 export function silverToCents(silver) {
   if (!isNum(silver) || silver < 0) return null;
   const cents = Math.round(silver * 100);
@@ -166,6 +209,12 @@ export function silverToCents(silver) {
   return cents;
 }
 export const centsToSilver = (cents) => cents / 100;
+// 잔액의 센트 환산 파생값. 소수 센트(예: 28720.89609)도 십진 정확히 돌려준다.
+function silverCentsOf(silver) {
+  const p = parseDecimal(silver);
+  if (!p) return silver * 100;
+  return decimalToNumber(p.value * 100n, p.scale);
+}
 // 초기화 비용: 기본 10.25 + 환급 포인트당 0.35 + 초기화 횟수당 5.15 (은화).
 export function respecCostCents(refundedPoints, respecCount) {
   if (!isInt(refundedPoints) || refundedPoints < 0 || !isInt(respecCount) || respecCount < 0) return null;
@@ -192,8 +241,7 @@ export function createState(opts = {}) {
   if (!isInt(skillPoints) || skillPoints < 0 || skillPoints > MAX_GRANTED_POINTS) {
     return { ok: false, reason: 'invalid_skill_points', state: null };
   }
-  const silverCents = silverToCents(silver);
-  if (silverCents === null) return { ok: false, reason: 'invalid_silver', state: null };
+  if (!isValidSilver(silver)) return { ok: false, reason: 'invalid_silver', state: null };
   return {
     ok: true,
     state: {
@@ -202,7 +250,7 @@ export function createState(opts = {}) {
       level,
       grantedPoints: skillPoints,
       invested: {},
-      silverCents,
+      silver: silver === 0 ? 0 : silver,
       respecCount: 0,
       ops: {},
     },
@@ -217,14 +265,14 @@ export function validateState(state) {
   for (const k of Object.keys(state)) {
     if (DANGEROUS_KEYS.has(k)) errors.push(`dangerous_key:${k}`);
   }
-  const allowed = ['schema', 'classId', 'level', 'grantedPoints', 'invested', 'silverCents', 'respecCount', 'ops'];
+  const allowed = ['schema', 'classId', 'level', 'grantedPoints', 'invested', 'silver', 'respecCount', 'ops'];
   for (const k of Object.keys(state)) if (!allowed.includes(k)) errors.push(`unknown_key:${k}`);
   if (state.schema !== SKILL_TREE_SCHEMA) errors.push('bad_schema');
   if (!CLASS_IDS.includes(state.classId)) errors.push('unknown_class');
   if (!isInt(state.level) || state.level < 1 || state.level > MAX_LEVEL) errors.push('bad_level');
   if (!isInt(state.grantedPoints) || state.grantedPoints < 0
     || state.grantedPoints > MAX_GRANTED_POINTS) errors.push('bad_granted_points');
-  if (!isInt(state.silverCents) || state.silverCents < 0) errors.push('bad_silver_cents');
+  if (!isValidSilver(state.silver)) errors.push('bad_silver');
   if (!isInt(state.respecCount) || state.respecCount < 0) errors.push('bad_respec_count');
   if (!state.invested || typeof state.invested !== 'object' || Array.isArray(state.invested)) {
     errors.push('bad_invested');
@@ -289,8 +337,8 @@ export function summary(state) {
     grantedPoints: state.grantedPoints,
     spentPoints,
     unspentPoints: state.grantedPoints - spentPoints,
-    silver: centsToSilver(state.silverCents),
-    silverCents: state.silverCents,
+    silver: state.silver,
+    silverCents: silverCentsOf(state.silver),
     respecCount: state.respecCount,
     investedSkills: Object.keys(state.invested).length,
   };
@@ -317,8 +365,12 @@ function commitOp(state, opId, fingerprint, patch) {
   };
 }
 const fail = (state, reason, extra = {}) => ({ ok: false, reason, state, ...extra });
+// null·비객체 요청은 TypeError를 던지지 않고 무변경으로 거부한다.
+const isRequest = (req) => !!req && typeof req === 'object' && !Array.isArray(req);
 
-export function grantSkillPoints(state, { opId, points, source = 'quest' } = {}) {
+export function grantSkillPoints(state, req = {}) {
+  if (!isRequest(req)) return fail(state, 'invalid_request');
+  const { opId, points, source = 'quest' } = req;
   const fingerprint = JSON.stringify(['grant', points, source]);
   const gate = beginOp(state, opId, fingerprint);
   if (gate.duplicate) return { ok: true, duplicate: true, state, granted: 0 };
@@ -334,7 +386,9 @@ export function grantSkillPoints(state, { opId, points, source = 'quest' } = {})
   return { ok: true, duplicate: false, state: next, granted: points };
 }
 
-export function gainLevels(state, { opId, levels } = {}) {
+export function gainLevels(state, req = {}) {
+  if (!isRequest(req)) return fail(state, 'invalid_request');
+  const { opId, levels } = req;
   const fingerprint = JSON.stringify(['gain_levels', levels]);
   const gate = beginOp(state, opId, fingerprint);
   if (gate.duplicate) return { ok: true, duplicate: true, state, gained: 0 };
@@ -349,21 +403,26 @@ export function gainLevels(state, { opId, levels } = {}) {
   return { ok: true, duplicate: false, state: next, gained: levels };
 }
 
-export function addSilver(state, { opId, amount } = {}) {
+export function addSilver(state, req = {}) {
+  if (!isRequest(req)) return fail(state, 'invalid_request');
+  const { opId, amount } = req;
   const fingerprint = JSON.stringify(['add_silver', amount]);
   const gate = beginOp(state, opId, fingerprint);
   if (gate.duplicate) return { ok: true, duplicate: true, state, addedCents: 0 };
   if (gate.error) return fail(state, gate.error);
-  const cents = silverToCents(amount);
-  if (cents === null || cents < 1) return fail(state, 'invalid_silver');
-  if (!Number.isSafeInteger(state.silverCents + cents)) return fail(state, 'silver_cap');
-  const next = commitOp(state, opId, fingerprint, {
-    silverCents: state.silverCents + cents,
-  });
-  return { ok: true, duplicate: false, state: next, addedCents: cents };
+  if (!isValidSilver(amount) || amount <= 0) return fail(state, 'invalid_silver');
+  const silver = addSilverExact(state.silver, amount);
+  if (silver === null || !isValidSilver(silver)) return fail(state, 'silver_cap');
+  const next = commitOp(state, opId, fingerprint, { silver });
+  return {
+    ok: true, duplicate: false, state: next,
+    addedSilver: amount, addedCents: silverCentsOf(amount),
+  };
 }
 
-export function investPoint(state, { opId, skillId, points = 1 } = {}) {
+export function investPoint(state, req = {}) {
+  if (!isRequest(req)) return fail(state, 'invalid_request');
+  const { opId, skillId, points = 1 } = req;
   const fingerprint = JSON.stringify(['invest', skillId, points]);
   const gate = beginOp(state, opId, fingerprint);
   if (gate.duplicate) return { ok: true, duplicate: true, state, invested: 0 };
@@ -393,7 +452,9 @@ export function investPoint(state, { opId, skillId, points = 1 } = {}) {
 // 초기화: 직접 투자를 전부 환급하고 비용(소수 은화)을 차감한다.
 // 파생 보너스는 저장된 적이 없으므로 초기화 즉시 원래 값으로 돌아온다.
 // 투자 내역이 없으면 비용을 받지 않는다. 같은 opId 재전송은 이중 차감하지 않는다.
-export function respec(state, { opId } = {}) {
+export function respec(state, req = {}) {
+  if (!isRequest(req)) return fail(state, 'invalid_request');
+  const { opId } = req;
   const fingerprint = JSON.stringify(['respec']);
   const gate = beginOp(state, opId, fingerprint);
   if (gate.duplicate) return { ok: true, duplicate: true, state, refundedPoints: 0, costCents: 0 };
@@ -404,14 +465,16 @@ export function respec(state, { opId } = {}) {
     return { ok: true, duplicate: false, state: next, refundedPoints: 0, costCents: 0, costSilver: 0 };
   }
   const costCents = respecCostCents(refundedPoints, state.respecCount);
-  if (state.silverCents < costCents) {
+  const costSilver = centsToSilver(costCents);
+  if (silverLessThan(state.silver, costSilver)) {
     return fail(state, 'not_enough_silver', {
-      costCents, costSilver: centsToSilver(costCents), silver: centsToSilver(state.silverCents),
+      costCents, costSilver, silver: state.silver,
     });
   }
+  // 비용만 정확히 차감하고 잔액의 나머지 소수 자릿수는 그대로 남긴다.
   const next = commitOp(state, opId, fingerprint, {
     invested: {},
-    silverCents: state.silverCents - costCents,
+    silver: subtractSilverExact(state.silver, costSilver),
     respecCount: state.respecCount + 1,
   });
   return {
@@ -501,7 +564,9 @@ export function passiveBonuses(state, opts = {}) {
 }
 
 // 발동 확률은 직접 투자 랭크만으로 정한다(장비 올스킬 미반영).
-export function rollSkillProc(state, { skillId, rng } = {}) {
+export function rollSkillProc(state, req = {}) {
+  if (!isRequest(req)) return { ok: false, reason: 'invalid_request' };
+  const { skillId, rng } = req;
   const skill = getSkill(skillId);
   if (!skill) return { ok: false, reason: 'unknown_skill' };
   if (!validateState(state).ok) return { ok: false, reason: 'invalid_state' };

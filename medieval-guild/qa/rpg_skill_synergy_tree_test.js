@@ -76,9 +76,20 @@ check('기본 포인트 = 레벨-1', summary(createState({ classId: 'archer', le
 check('음수/과다 포인트 거부', createState({ classId: 'archer', skillPoints: -1 }).ok === false
   && createState({ classId: 'archer', skillPoints: 201 }).ok === false);
 check('소수 은화 보존 생성', summary(fresh()).silverCents === 10010
-  && approx(summary(fresh()).silver, 100.10));
-check('은화 셋째 자리 절삭 거부', createState({ classId: 'archer', silver: 1.001 }).ok === false
+  && summary(fresh()).silver === 100.10 && fresh().silver === 100.10);
+// 닷 반례: 287.2089609 잔액은 invalid_silver가 아니고 그대로 보존된다.
+check('닷 반례 잔액 생성 보존', (() => {
+  const r = createState({ classId: 'archer', level: 20, skillPoints: 10, silver: 287.2089609 });
+  return r.ok && r.state.silver === 287.2089609 && summary(r.state).silver === 287.2089609
+    && summary(r.state).silverCents === 28720.89609;
+})());
+check('셋째 자리 이하 은화도 보존(센트 환산만 null)',
+  createState({ classId: 'archer', silver: 1.001 }).state.silver === 1.001
+  && silverToCents(287.2089609) === null
   && silverToCents(1.001) === null && silverToCents(-1) === null && silverToCents(NaN) === null);
+check('음수/NaN 은화 거부', createState({ classId: 'archer', silver: -0.01 }).ok === false
+  && createState({ classId: 'archer', silver: NaN }).ok === false
+  && createState({ classId: 'archer', silver: Infinity }).ok === false);
 check('은화 변환 왕복', silverToCents(0.01) === 1 && silverToCents(25.50) === 2550
   && centsToSilver(2550) === 25.5);
 check('은화 오버플로 거부', silverToCents(1e20) === null
@@ -232,10 +243,15 @@ const silver1 = addSilver(grant1.state, { opId: 'silver-1', amount: 12.34 });
 check('소수 은화 지급 보존', silver1.ok && summary(silver1.state).silverCents === 5 + 1234);
 check('은화 재전송 멱등', addSilver(silver1.state, { opId: 'silver-1', amount: 12.34 }).duplicate
   === true && summary(silver1.state).silverCents === 1239);
-check('은화 충돌/정밀도 거부', addSilver(silver1.state, { opId: 'silver-1', amount: 1 }).reason
+check('은화 충돌/무효 금액 거부', addSilver(silver1.state, { opId: 'silver-1', amount: 1 }).reason
   === 'op_conflict'
-  && !addSilver(silver1.state, { opId: op(), amount: 0.001 }).ok
+  && !addSilver(silver1.state, { opId: op(), amount: -1 }).ok
+  && !addSilver(silver1.state, { opId: op(), amount: NaN }).ok
   && !addSilver(silver1.state, { opId: op(), amount: 0 }).ok);
+check('미세 은화 지급 정확 보존', (() => {
+  const r = addSilver(silver1.state, { opId: op(), amount: 0.001 });
+  return r.ok && r.state.silver === 12.391 && summary(r.state).silver === 12.391;
+})());
 const level1 = gainLevels(silver1.state, { opId: 'level-1', levels: 3 });
 check('레벨업 포인트 지급', level1.ok && summary(level1.state).level === 23
   && summary(level1.state).grantedPoints === 8);
@@ -258,7 +274,7 @@ check('위험 skillId 거부', investPoint(fresh(), { opId: op(), skillId: '__pr
 check('프로토타입 오염 없음', ({}).polluted === undefined
   && Object.prototype.polluted === undefined);
 const pollutedJson = '{"schema":"skill-synergy-tree-v1","classId":"archer","level":20,'
-  + '"grantedPoints":10,"invested":{"__proto__":{"polluted":1}},"silverCents":0,'
+  + '"grantedPoints":10,"invested":{"__proto__":{"polluted":1}},"silver":0,'
   + '"respecCount":0,"ops":{}}';
 check('오염 JSON import 거부', importState(pollutedJson).ok === false
   && ({}).polluted === undefined);
@@ -297,8 +313,9 @@ check('변조: 타 직업 스킬 거부', tampered((d) => {
   d.invested = { warrior_blade_t1: 1 };
 }).ok === false);
 check('변조: 미지 스킬 거부', tampered((d) => { d.invested = { nope_t1: 1 }; }).ok === false);
-check('변조: 음수 은화 거부', tampered((d) => { d.silverCents = -1; }).ok === false);
-check('변조: 소수 센트 거부', tampered((d) => { d.silverCents = 10.5; }).ok === false);
+check('변조: 음수 은화 거부', tampered((d) => { d.silver = -1; }).ok === false);
+check('변조: 문자열 은화 거부', tampered((d) => { d.silver = '287.2089609'; }).ok === false);
+check('변조: 옛 silverCents 키 거부', tampered((d) => { d.silverCents = 10010; }).ok === false);
 check('변조: 스키마 거부', tampered((d) => { d.schema = 'other'; }).ok === false);
 check('변조: 알 수 없는 키 거부', tampered((d) => { d.bonusDamage = 999; }).ok === false);
 check('변조: 레벨 낮춤 거부', tampered((d) => {
@@ -357,6 +374,76 @@ for (const classId of CLASS_IDS) {
   check(`${classId} 초기화 원복`, r.ok && after.damage === 50 && after.manaCost === 10
     && deepEqual(passiveBonuses(r.state).totals, {})
     && summary(r.state).unspentPoints === 30);
+}
+
+// --- 닷 보완 7845274622: 잔액 287.2089609 + null 요청 ---------------------------
+// 배분(invest)·포인트 지급은 은화 불변, 초기화는 비용만 정확 차감해 소수 보존.
+{
+  const rich = createState({
+    classId: 'fire_mage', level: 20, skillPoints: 10, silver: 287.2089609,
+  }).state;
+  const allocated = investPoint(rich, { opId: op(), skillId: 'fire_mage_flame_t1', points: 1 });
+  check('배분 시 은화 불변(287.2089609)', allocated.ok
+    && allocated.state.silver === 287.2089609
+    && summary(allocated.state).silver === 287.2089609);
+  const granted = grantSkillPoints(allocated.state, { opId: op(), points: 2 });
+  check('포인트 지급 시 은화 불변', granted.ok && granted.state.silver === 287.2089609);
+  // 환급 1포인트 초기화 비용 = 10.25 + 0.35 = 10.60 → 276.6089609 (소수 완전 보존)
+  const reset = respec(granted.state, { opId: op() });
+  check('초기화 비용만 정확 차감·소수 보존', reset.ok && reset.costSilver === 10.6
+    && reset.state.silver === 276.6089609
+    && summary(reset.state).silver === 276.6089609
+    && summary(reset.state).silverCents === 27660.89609);
+  // 재배분 후 2회차 초기화: 비용 10.25+0.35+5.15=15.75 → 260.8589609
+  const again = invest(reset.state, 'fire_mage_flame_t1', 1);
+  check('재배분 은화 불변', again.silver === 276.6089609);
+  const reset2 = respec(again, { opId: op() });
+  check('2회차 초기화 소수 보존', reset2.ok && reset2.state.silver === 260.8589609);
+  // 빈 트리 무료 초기화도 잔액 그대로
+  const freeReset = respec(reset2.state, { opId: op() });
+  check('무료 초기화 은화 불변', freeReset.ok && freeReset.costCents === 0
+    && freeReset.state.silver === 260.8589609);
+  // 미세 지급도 정확히: 287.2089609 + 0.0000001 = 287.208961
+  const tiny = addSilver(rich, { opId: op(), amount: 0.0000001 });
+  check('미세 은화 지급 소수 보존', tiny.ok && tiny.state.silver === 287.208961);
+  // 저장/재로드 왕복에서도 잔액 비트 보존
+  const roundTrip = importState(JSON.stringify(exportState(allocated.state).data));
+  check('재로드 잔액 287.2089609 보존', roundTrip.ok
+    && roundTrip.state.silver === 287.2089609);
+  // 비용보다 미세하게 부족하면 거부·무변경, 미세하게 남으면 정확히 잔존
+  const short = invest(fresh({ silver: 10.5999999 }), 'fire_mage_flame_t1', 1);
+  const shortReset = respec(short, { opId: op() });
+  check('미세 부족 초기화 거부·무변경', !shortReset.ok
+    && shortReset.reason === 'not_enough_silver' && shortReset.state === short
+    && short.silver === 10.5999999);
+  const barely = invest(fresh({ silver: 10.6000001 }), 'fire_mage_flame_t1', 1);
+  const barelyReset = respec(barely, { opId: op() });
+  check('미세 잔존 초기화 정확', barelyReset.ok && barelyReset.state.silver === 0.0000001);
+}
+// null(및 비객체) 요청: TypeError 없이 무변경 거부 (상태 참조 동일·잔액/랭크 불변)
+{
+  const base = invest(fresh({ silver: 287.2089609 }), 'fire_mage_flame_t1', 2);
+  for (const badReq of [null, 'x', 42, []]) {
+    const label = JSON.stringify(badReq);
+    const ri = investPoint(base, badReq);
+    check(`investPoint ${label} 요청 무변경 거부`, !ri.ok
+      && ri.reason === 'invalid_request' && ri.state === base);
+    const rr = respec(base, badReq);
+    check(`respec ${label} 요청 무변경 거부`, !rr.ok
+      && rr.reason === 'invalid_request' && rr.state === base);
+    const rg = grantSkillPoints(base, badReq);
+    check(`grantSkillPoints ${label} 요청 무변경 거부`, !rg.ok
+      && rg.reason === 'invalid_request' && rg.state === base);
+  }
+  check('null 요청 후 상태 불변', base.silver === 287.2089609
+    && directRank(base, 'fire_mage_flame_t1') === 2
+    && summary(base).grantedPoints === 60);
+  check('gainLevels/addSilver/rollSkillProc null 요청 거부',
+    gainLevels(base, null).reason === 'invalid_request'
+    && gainLevels(base, null).state === base
+    && addSilver(base, null).reason === 'invalid_request'
+    && addSilver(base, null).state === base
+    && rollSkillProc(base, null).reason === 'invalid_request');
 }
 
 console.log(`${checks - failures}/${checks} checks pass`);
