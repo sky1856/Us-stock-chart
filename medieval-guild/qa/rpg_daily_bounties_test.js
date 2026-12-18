@@ -1,9 +1,23 @@
-'use strict';
-/* rpg_daily_bounties_test.js — node medieval-guild/qa/rpg_daily_bounties_test.js */
-const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
-const B = require('../src/rpg/daily_bounties.js');
+/* rpg_daily_bounties_test.js — node medieval-guild/qa/rpg_daily_bounties_test.js (ESM) */
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as B from '../src/rpg/daily_bounties.js';
+import GuildDailyBounties from '../src/rpg/daily_bounties.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+/* 전투 지표는 성공 전투 이벤트로만, 그 외는 직접 집계로 진행도를 올리는 도우미 */
+let battleSeq = 0;
+function addProgress(state, bounty, amount) {
+  if (B.isBattleMetric(bounty.metric)) {
+    return B.recordBattleProgress(state, bounty, {
+      battleId: 'test-battle-' + (++battleSeq), success: true, amount
+    }).state;
+  }
+  return B.recordProgress(state, bounty, amount);
+}
 
 let passed = 0;
 function check(name, fn) {
@@ -25,7 +39,8 @@ check('템플릿 id 중복 없음, 목표·보상 범위 정상', () => {
 check('소스에 DOM/Math.random/시계 읽기가 없다', () => {
   const src = fs.readFileSync(path.join(__dirname, '../src/rpg/daily_bounties.js'), 'utf8');
   assert.ok(!/Math\.random/.test(src));
-  assert.ok(!/\bdocument\b|\bwindow\.document\b|localStorage/.test(src));
+  assert.ok(!/\bdocument\b|\bwindow\b|localStorage/.test(src));
+  assert.ok(!/module\.exports|\brequire\s*\(/.test(src));
   assert.ok(!/Date\.now|new Date/.test(src));
 });
 
@@ -141,9 +156,9 @@ check('주입 RNG: 함수형과 {next()} 가 같은 수열이면 같은 결과',
 check('진행도: 누적, 목표 초과 클램프, 음수/NaN/0 무변화', () => {
   const bounty = B.generateDaily('2026-12-18', { seed: 'p' })[0];
   let s = B.createState();
-  s = B.recordProgress(s, bounty, 1);
+  s = addProgress(s, bounty, 1);
   assert.strictEqual(B.bountyStatus(s, bounty).progress, 1);
-  s = B.recordProgress(s, bounty, bounty.target * 100); /* 초과 */
+  s = addProgress(s, bounty, bounty.target * 100); /* 초과 */
   const st = B.bountyStatus(s, bounty);
   assert.strictEqual(st.progress, bounty.target);
   assert.strictEqual(st.remaining, 0);
@@ -184,7 +199,7 @@ check('미완료 수령 차단, 완료 후 수령 시 보상 지급', () => {
   assert.strictEqual(r.reason, 'incomplete');
   assert.strictEqual(r.reward.silver, 0);
 
-  s = B.recordProgress(s, bounty, bounty.target);
+  s = addProgress(s, bounty, bounty.target);
   r = B.claimReward(s, bounty, { today: '2026-12-18' });
   assert.strictEqual(r.claimed, true);
   assert.strictEqual(r.reward.silver, bounty.reward.silver);
@@ -194,7 +209,7 @@ check('미완료 수령 차단, 완료 후 수령 시 보상 지급', () => {
 
 check('같은 날짜 id 중복 수령 차단: 재생성·이어하기·기록 중복 모두', () => {
   const bounty = B.generateDaily('2026-12-18', { seed: 'p' })[0];
-  let s = B.recordProgress(B.createState(), bounty, bounty.target);
+  let s = addProgress(B.createState(), bounty, bounty.target);
   const first = B.claimReward(s, bounty, { today: '2026-12-18' });
   assert.strictEqual(first.claimed, true);
   s = first.state;
@@ -239,16 +254,16 @@ check('다음 날 같은 템플릿은 새 id 라 다시 받을 수 있다', () =
   assert.ok(day2Bounty, '같은 템플릿이 다음 날짜들에 나와야 한다');
   assert.notStrictEqual(day2Bounty.id, day1.id);
 
-  let s = B.recordProgress(B.createState(), day1, day1.target);
+  let s = addProgress(B.createState(), day1, day1.target);
   s = B.claimReward(s, day1, { today: '2026-12-18' }).state;
-  s = B.recordProgress(s, day2Bounty, day2Bounty.target);
+  s = addProgress(s, day2Bounty, day2Bounty.target);
   const r = B.claimReward(s, day2Bounty, { today: day2Bounty.date });
   assert.strictEqual(r.claimed, true);
 });
 
 check('주간 보스 중복 수령 차단: 같은 주 다른 날 재생성해도 동일 id', () => {
   const mon = B.generateWeekly('2026-12-14', { seed: 'p' });
-  let s = B.recordProgress(B.createState(), mon, mon.target);
+  let s = addProgress(B.createState(), mon, mon.target);
   const first = B.claimReward(s, mon, { today: '2026-12-14' });
   assert.strictEqual(first.claimed, true);
   assert.strictEqual(first.reward.itemId, mon.reward.itemId);
@@ -261,7 +276,7 @@ check('주간 보스 중복 수령 차단: 같은 주 다른 날 재생성해도
 /* 기간 경계 수령 */
 check('만료/미래 현상금 수령 차단, 기간 판정', () => {
   const bounty = B.generateDaily('2026-12-18', { seed: 'p' })[0];
-  const s = B.recordProgress(B.createState(), bounty, bounty.target);
+  const s = addProgress(B.createState(), bounty, bounty.target);
   assert.strictEqual(B.periodState(bounty, '2026-12-18'), 'active');
   assert.strictEqual(B.periodState(bounty, '2026-12-19'), 'expired');
   assert.strictEqual(B.periodState(bounty, '2026-12-17'), 'future');
@@ -270,7 +285,7 @@ check('만료/미래 현상금 수령 차단, 기간 판정', () => {
   assert.strictEqual(B.claimReward(s, bounty, { today: 'bad' }).reason, 'invalid_date');
 
   const boss = B.generateWeekly('2026-12-18', { seed: 'p' });
-  const bs = B.recordProgress(B.createState(), boss, boss.target);
+  const bs = addProgress(B.createState(), boss, boss.target);
   assert.strictEqual(B.periodState(boss, '2026-12-20'), 'active');  /* 같은 주 일요일 */
   assert.strictEqual(B.periodState(boss, '2026-12-21'), 'expired'); /* 다음 주 월요일 */
   assert.strictEqual(B.claimReward(bs, boss, { today: '2026-12-21' }).reason, 'expired');
@@ -292,8 +307,8 @@ check('normalizeState: 음수/NaN 진행도·미지 id·중복 정리', () => {
   const n = B.normalizeState(dirty);
   assert.deepStrictEqual(n.progress, { [bounty.id]: 2 });
   assert.deepStrictEqual(n.claimed, []);
-  assert.deepStrictEqual(B.normalizeState(null), { progress: {}, claimed: [] });
-  assert.deepStrictEqual(B.normalizeState('x'), { progress: {}, claimed: [] });
+  assert.deepStrictEqual(B.normalizeState(null), { progress: {}, claimed: [], consumedBattles: [] });
+  assert.deepStrictEqual(B.normalizeState('x'), { progress: {}, claimed: [], consumedBattles: [] });
   const neg = { progress: { [bounty.id]: -3 }, claimed: [] };
   assert.deepStrictEqual(B.normalizeState(neg).progress, {});
 });
@@ -312,12 +327,142 @@ check('입력 state 를 변형하지 않는다', () => {
 
 check('listWithStatus: 3종 상태 일괄 조회, 미지 항목 제외', () => {
   const list = B.generateDaily('2026-12-18', { seed: 'p' });
-  let s = B.recordProgress(B.createState(), list[0], list[0].target);
+  let s = addProgress(B.createState(), list[0], list[0].target);
   const entries = B.listWithStatus(s, list.concat([null, { id: 'x' }]));
   assert.strictEqual(entries.length, 3);
   assert.strictEqual(entries[0].status.claimable, true);
   assert.strictEqual(entries[1].status.claimable, false);
   assert.deepStrictEqual(B.listWithStatus(s, null), []);
+});
+
+/* 닷 보완: 같은 전투 반복 제출로 목표 채우기 차단 (소비 원장) */
+const winBounty = {
+  id: 'daily:2026-12-18:win_battles', period: 'daily', date: '2026-12-18',
+  templateId: 'win_battles', name: '전투 승리', metric: 'battleWins', target: 3,
+  reward: { silver: 100, exp: 50, itemId: null }
+};
+
+check('전투 집계: 성공 이벤트만, 같은 전투 id 반복 제출은 무변경/미집계', () => {
+  const first = B.recordBattleProgress(B.createState(), winBounty,
+    { battleId: 'battle-1', success: true, amount: 1 });
+  assert.strictEqual(first.applied, true);
+  assert.strictEqual(first.progressAdded, 1);
+  assert.strictEqual(B.bountyStatus(first.state, winBounty).progress, 1);
+  assert.deepStrictEqual(first.state.consumedBattles, [winBounty.id + '|battle-1']);
+
+  /* 같은 전투를 큰 amount 로 반복 제출해도 목표를 채울 수 없다 */
+  let s = first.state;
+  for (let i = 0; i < 5; i++) {
+    const dup = B.recordBattleProgress(s, winBounty,
+      { battleId: 'battle-1', success: true, amount: 99 });
+    assert.strictEqual(dup.applied, false);
+    assert.strictEqual(dup.duplicate, true);
+    assert.strictEqual(dup.reason, 'duplicate_battle');
+    assert.strictEqual(dup.progressAdded, 0);
+    assert.deepStrictEqual(dup.state, s); /* 무변경 */
+    s = dup.state;
+  }
+  assert.strictEqual(B.bountyStatus(s, winBounty).progress, 1);
+  assert.strictEqual(B.claimReward(s, winBounty, { today: '2026-12-18' }).reason, 'incomplete');
+
+  /* 이어하기(JSON 복원) 후에도 원장이 남아 중복이 차단된다 */
+  const restored = JSON.parse(JSON.stringify(s));
+  const dupAfterRestore = B.recordBattleProgress(restored, winBounty,
+    { battleId: 'battle-1', success: true, amount: 99 });
+  assert.strictEqual(dupAfterRestore.duplicate, true);
+  assert.deepStrictEqual(dupAfterRestore.state, B.normalizeState(restored));
+
+  /* 서로 다른 전투 id 는 각각 집계되어 목표를 채운다 */
+  s = B.recordBattleProgress(s, winBounty, { battleId: 'battle-2', success: true }).state;
+  const third = B.recordBattleProgress(s, winBounty, { battleId: 'battle-3', success: true });
+  assert.strictEqual(B.bountyStatus(third.state, winBounty).complete, true);
+  assert.strictEqual(B.claimReward(third.state, winBounty, { today: '2026-12-18' }).claimed, true);
+});
+
+check('실패 전투는 미집계로 소비되어 성공으로 뒤집어 재제출할 수 없다', () => {
+  const lost = B.recordBattleProgress(B.createState(), winBounty,
+    { battleId: 'battle-lost', success: false, amount: 99 });
+  assert.strictEqual(lost.applied, false);
+  assert.strictEqual(lost.reason, 'battle_not_successful');
+  assert.strictEqual(lost.progressAdded, 0);
+  assert.strictEqual(B.bountyStatus(lost.state, winBounty).progress, 0);
+  assert.deepStrictEqual(lost.state.consumedBattles, [winBounty.id + '|battle-lost']);
+  const flipped = B.recordBattleProgress(lost.state, winBounty,
+    { battleId: 'battle-lost', success: true, amount: 99 });
+  assert.strictEqual(flipped.duplicate, true);
+  assert.deepStrictEqual(flipped.state, lost.state);
+  assert.strictEqual(B.bountyStatus(flipped.state, winBounty).progress, 0);
+});
+
+check('형식 오류 전투 이벤트는 미소비, 고쳐서 같은 id 로 재제출 가능', () => {
+  const s0 = B.createState();
+  assert.strictEqual(B.recordBattleProgress(s0, winBounty, { success: true }).reason, 'missing_battle_id');
+  assert.strictEqual(B.recordBattleProgress(s0, winBounty, { battleId: 'b-x' }).reason, 'invalid_event');
+  assert.strictEqual(B.recordBattleProgress(s0, winBounty,
+    { battleId: 'b-x', success: 'yes' }).reason, 'invalid_event');
+  assert.strictEqual(B.recordBattleProgress(s0, winBounty,
+    { battleId: 'b-x', success: true, metric: 'kills:ash_rat' }).reason, 'metric_mismatch');
+  assert.strictEqual(B.recordBattleProgress(s0, winBounty,
+    { battleId: 'b-x', success: true, amount: 0 }).reason, 'invalid_amount');
+  assert.strictEqual(B.recordBattleProgress(s0, winBounty, null).reason, 'invalid_event');
+  assert.deepStrictEqual(B.normalizeState(s0).consumedBattles, []);
+  const fixed = B.recordBattleProgress(s0, winBounty,
+    { battleId: 'b-x', success: true, metric: 'battleWins', amount: 1 });
+  assert.strictEqual(fixed.applied, true);
+});
+
+check('전투 지표는 recordProgress 직접 집계로 우회할 수 없다', () => {
+  const s0 = B.createState();
+  assert.deepStrictEqual(B.recordProgress(s0, winBounty, 99), B.normalizeState(s0));
+  const viaOpts = B.recordProgress(s0, winBounty, 1, { battleId: 'battle-opts', success: true });
+  assert.strictEqual(B.bountyStatus(viaOpts, winBounty).progress, 1);
+  const repeated = B.recordProgress(viaOpts, winBounty, 99, { battleId: 'battle-opts', success: true });
+  assert.deepStrictEqual(repeated, viaOpts);
+  /* 비전투 지표는 기존 직접 집계 유지, 전투 API 로는 거부 */
+  const gather = {
+    id: 'daily:2026-12-18:gather_salt', period: 'daily', date: '2026-12-18',
+    templateId: 'gather_salt', name: '소금 수집', metric: 'gather:salt', target: 5,
+    reward: { silver: 10, exp: 5, itemId: null }
+  };
+  assert.strictEqual(B.isBattleMetric(gather.metric), false);
+  assert.strictEqual(B.bountyStatus(B.recordProgress(s0, gather, 2), gather).progress, 2);
+  assert.strictEqual(B.recordBattleProgress(s0, gather,
+    { battleId: 'battle-g', success: true, amount: 5 }).reason, 'not_battle_bounty');
+});
+
+check('같은 전투라도 현상금이 다르면 각각 한 번씩 집계, 원장 정규화', () => {
+  const ratBounty = {
+    id: 'daily:2026-12-18:slay_rats', period: 'daily', date: '2026-12-18',
+    templateId: 'slay_rats', name: '잿빛 쥐 소탕', metric: 'kills:ash_rat', target: 5,
+    reward: { silver: 10, exp: 5, itemId: null }
+  };
+  let s = B.recordBattleProgress(B.createState(), winBounty,
+    { battleId: 'battle-shared', success: true, amount: 1 }).state;
+  s = B.recordBattleProgress(s, ratBounty,
+    { battleId: 'battle-shared', success: true, amount: 3 }).state;
+  assert.strictEqual(B.bountyStatus(s, winBounty).progress, 1);
+  assert.strictEqual(B.bountyStatus(s, ratBounty).progress, 3);
+  assert.strictEqual(s.consumedBattles.length, 2);
+  /* 중복/미지 원장 항목은 정규화에서 접힌다 */
+  const dirty = {
+    progress: {}, claimed: [],
+    consumedBattles: [winBounty.id + '|battle-shared', winBounty.id + '|battle-shared',
+      'garbage', 'daily:2026-12-18:no_such|battle-9', winBounty.id + '|', 42]
+  };
+  assert.deepStrictEqual(B.normalizeState(dirty).consumedBattles,
+    [winBounty.id + '|battle-shared']);
+});
+
+check('ES module named import, 전역 미생성', () => {
+  assert.strictEqual(typeof B.recordBattleProgress, 'function');
+  assert.strictEqual(typeof B.generateDaily, 'function');
+  assert.strictEqual(GuildDailyBounties, B.GuildDailyBounties);
+  assert.strictEqual(B.default, GuildDailyBounties);
+  assert.ok(Object.isFrozen(GuildDailyBounties));
+  assert.strictEqual(globalThis.GuildDailyBounties, undefined);
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'rpg', 'daily_bounties.js'), 'utf8');
+  assert.ok(!/module\.exports/.test(src));
+  assert.ok(!/\bwindow\b/.test(src));
 });
 
 console.log('\n' + passed + ' checks passed');

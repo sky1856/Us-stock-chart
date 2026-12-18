@@ -1,4 +1,4 @@
-'use strict';
+// ES module (본체 브라우저 import 기준). 전역 노출 없음.
 /*
  * daily_bounties.js — 잿빛 길드 일일 현상금 3종 + 주간 보스 현상금 (순수 모듈)
  *
@@ -21,8 +21,15 @@
  * state 형태 (저장/복원 대상):
  *   {
  *     progress: { bountyId: 누적 진행도, ... },
- *     claimed:  ['daily:2026-12-18:slay_rats', ...] 또는 { id: true, ... }
+ *     claimed:  ['daily:2026-12-18:slay_rats', ...] 또는 { id: true, ... },
+ *     consumedBattles: ['bountyId|battleId', ...]  // 소비한 전투 원장
  *   }
+ *
+ * 전투 지표(kills:/battleWins/bossDamage:)는 recordBattleProgress 로만
+ * 집계한다. 실제 성공(success === true) 이벤트만 진행도를 올리고, 한 번
+ * 소비한 (현상금, 전투 id) 쌍은 원장에 남아 같은 전투를 반복 제출해도
+ * 무변경/미집계다. 실패로 소비된 전투를 성공으로 뒤집어 재제출하는 것도
+ * 같은 원장이 막는다. 전투가 아닌 지표만 recordProgress 직접 집계를 쓴다.
  *
  * bounty 형태 (generateDaily/generateWeekly 반환):
  *   { id, period: 'daily'|'weekly', date, weekKey(주간만), templateId,
@@ -279,10 +286,27 @@ function isValidBountyId(id) {
   return match[1] === 'weekly' ? isBoss : !isBoss;
 }
 
+/* 원장 항목 'bountyId|battleId': 현상금 id 에는 '|' 가 없으므로 첫 '|' 로 가른다.
+ * 같은 전투라도 현상금이 다르면 각각 한 번씩 집계될 수 있고(처치+승리 등),
+ * 같은 현상금에 같은 전투를 반복 제출하는 것만 차단된다. */
+function battleLedgerKey(bountyId, battleId) {
+  return bountyId + '|' + battleId;
+}
+
+function isValidConsumedBattle(entry) {
+  if (typeof entry !== 'string') return false;
+  var sep = entry.indexOf('|');
+  if (sep <= 0 || sep === entry.length - 1) return false;
+  return isValidBountyId(entry.slice(0, sep));
+}
+
 function normalizeState(state) {
   var s = (state && typeof state === 'object') ? state : {};
   var claimedSet = toIdSet(s.claimed);
   var claimed = Object.keys(claimedSet).filter(isValidBountyId).sort();
+
+  var consumedSet = toIdSet(s.consumedBattles);
+  var consumedBattles = Object.keys(consumedSet).filter(isValidConsumedBattle).sort();
 
   var progress = {};
   if (s.progress && typeof s.progress === 'object') {
@@ -292,11 +316,11 @@ function normalizeState(state) {
       if (isFiniteNumber(n) && n > 0) progress[id] = Math.floor(n);
     });
   }
-  return { progress: progress, claimed: claimed };
+  return { progress: progress, claimed: claimed, consumedBattles: consumedBattles };
 }
 
 function createState() {
-  return { progress: {}, claimed: [] };
+  return { progress: {}, claimed: [], consumedBattles: [] };
 }
 
 function isKnownBounty(bounty) {
@@ -317,16 +341,84 @@ function isKnownBounty(bounty) {
 /* ---------------- 진행도 ----------------
  * 음수/NaN/미지 현상금은 무변화. 목표 초과분은 목표에서 멈춘다.
  * 이미 수령한 현상금은 진행도가 다시 쌓이지 않는다.
+ *
+ * 전투 지표는 전투 이벤트 없이 집계할 수 없다(우회 차단): recordProgress 에
+ * 전투 현상금을 amount 만으로 넣으면 무변경이며, opts 에 { battleId, success }
+ * 를 주거나 recordBattleProgress 를 써야 한다.
  */
-function recordProgress(state, bounty, amount) {
+function isBattleMetric(metric) {
+  return typeof metric === 'string' &&
+    (metric === 'battleWins' ||
+     metric.indexOf('kills:') === 0 ||
+     metric.indexOf('bossDamage:') === 0);
+}
+
+function recordProgress(state, bounty, amount, opts) {
   var next = normalizeState(state);
   if (!isKnownBounty(bounty)) return next;
   if (!isFiniteNumber(amount) || amount <= 0) return next;
   if (next.claimed.indexOf(bounty.id) !== -1) return next;
+  if (isBattleMetric(bounty.metric)) {
+    var event = (opts && typeof opts === 'object') ? opts : {};
+    return recordBattleProgress(next, bounty, {
+      battleId: event.battleId,
+      success: event.success,
+      metric: event.metric,
+      amount: amount
+    }).state;
+  }
   var target = Math.floor(bounty.target);
   var current = next.progress[bounty.id] || 0;
   next.progress[bounty.id] = Math.min(current + Math.floor(amount), target);
   return next;
+}
+
+/*
+ * 전투 1건의 결과를 현상금에 집계한다. event = { battleId, success, amount?, metric? }
+ *  - 실제 성공(success === true) 이벤트만 진행도를 올린다.
+ *  - 형식이 갖춰진 전투(성공/실패 모두)는 원장(consumedBattles)에 소비 기록이
+ *    남는다. 같은 (현상금, 전투 id) 재제출은 duplicate 로 무변경/미집계이며,
+ *    실패한 전투를 성공으로 뒤집어 다시 내는 것도 막힌다.
+ *  - 형식 오류(battleId 없음, success 비불리언, metric 불일치, 잘못된 amount,
+ *    미지/수령완료 현상금)는 기록을 남기지 않아 고친 이벤트를 다시 낼 수 있다.
+ * 반환: { state, applied, duplicate, reason, progressAdded }
+ */
+function recordBattleProgress(state, bounty, event) {
+  var next = normalizeState(state);
+  function reject(reason) {
+    return { state: next, applied: false, duplicate: false, reason: reason, progressAdded: 0 };
+  }
+  if (!isKnownBounty(bounty)) return reject('unknown_bounty');
+  if (!isBattleMetric(bounty.metric)) return reject('not_battle_bounty');
+  if (!event || typeof event !== 'object') return reject('invalid_event');
+  if (typeof event.battleId !== 'string' || !event.battleId) return reject('missing_battle_id');
+  var key = battleLedgerKey(bounty.id, event.battleId);
+  if (next.consumedBattles.indexOf(key) !== -1) {
+    return { state: next, applied: false, duplicate: true, reason: 'duplicate_battle', progressAdded: 0 };
+  }
+  if (typeof event.success !== 'boolean') return reject('invalid_event');
+  if (event.metric !== undefined && event.metric !== bounty.metric) return reject('metric_mismatch');
+  var amount = (event.amount === undefined) ? 1 : event.amount;
+  if (!isFiniteNumber(amount) || Math.floor(amount) < 1) return reject('invalid_amount');
+  if (next.claimed.indexOf(bounty.id) !== -1) return reject('already_claimed');
+
+  /* 여기부터는 실제 전투 1건으로 소비한다(실패 포함). */
+  next.consumedBattles.push(key);
+  next.consumedBattles.sort();
+  if (event.success !== true) {
+    return { state: next, applied: false, duplicate: false, reason: 'battle_not_successful', progressAdded: 0 };
+  }
+  var target = Math.floor(bounty.target);
+  var current = next.progress[bounty.id] || 0;
+  var updated = Math.min(current + Math.floor(amount), target);
+  next.progress[bounty.id] = updated;
+  return {
+    state: next,
+    applied: true,
+    duplicate: false,
+    reason: null,
+    progressAdded: updated - current
+  };
 }
 
 function bountyStatus(state, bounty) {
@@ -415,32 +507,20 @@ function periodState(bounty, today) {
   return 'active';
 }
 
-var GuildDailyBounties = {
-  DAILY_COUNT: DAILY_COUNT,
-  REWARD_CAPS: REWARD_CAPS,
-  DAILY_TEMPLATES: DAILY_TEMPLATES,
-  WEEKLY_BOSSES: WEEKLY_BOSSES,
-  parseDate: parseDate,
-  addDays: addDays,
-  weekdayMon0: weekdayMon0,
-  weekKeyOf: weekKeyOf,
-  generateDaily: generateDaily,
-  generateWeekly: generateWeekly,
-  createState: createState,
-  normalizeState: normalizeState,
-  isValidBountyId: isValidBountyId,
-  recordProgress: recordProgress,
-  bountyStatus: bountyStatus,
-  listWithStatus: listWithStatus,
-  claimReward: claimReward,
-  periodState: periodState,
-  rollFloat: rollFloat,
-  hashString: hashString
+export {
+  DAILY_COUNT, REWARD_CAPS, DAILY_TEMPLATES, WEEKLY_BOSSES,
+  parseDate, addDays, weekdayMon0, weekKeyOf,
+  generateDaily, generateWeekly, createState, normalizeState,
+  isValidBountyId, isBattleMetric, recordProgress, recordBattleProgress,
+  bountyStatus, listWithStatus, claimReward, periodState,
+  rollFloat, hashString
 };
-
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = GuildDailyBounties;
-}
-if (typeof window !== 'undefined') {
-  window.GuildDailyBounties = GuildDailyBounties;
-}
+export const GuildDailyBounties = Object.freeze({
+  DAILY_COUNT, REWARD_CAPS, DAILY_TEMPLATES, WEEKLY_BOSSES,
+  parseDate, addDays, weekdayMon0, weekKeyOf,
+  generateDaily, generateWeekly, createState, normalizeState,
+  isValidBountyId, isBattleMetric, recordProgress, recordBattleProgress,
+  bountyStatus, listWithStatus, claimReward, periodState,
+  rollFloat, hashString
+});
+export default GuildDailyBounties;
