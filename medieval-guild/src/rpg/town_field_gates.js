@@ -6,20 +6,37 @@
 //   들어가든 canEnter()의 같은 판정을 거친다. 잠긴 액트는 gate/pin을
 //   번갈아 시도해도, basisId 문자열을 붙여도 진입할 수 없다.
 //   basisId는 근거 기록 id를 원장에 남길 뿐 잠금을 풀지 않는다.
+// - 이동 비용 분리 (DOT 7843697049): 성문(gate) 이동은 무료(0)다.
+//   entryCost는 지도 핀(pin) 직행 비용만 뜻한다. 은화가 없어도 성문
+//   이동은 가능하고, 핀 직행만 잔액 검사를 받는다. 원장 cost도 via에
+//   따라 gate=0 / pin=entryCost로 교차 검증한다.
 // - 진입 멱등성: entryId/moveId 중 어느 쪽으로 재전송해도(재접속·JSON
 //   재로드 포함) 같은 진입은 무차감 중복이다. 거부된 시도는 ID를
 //   소모하지 않으므로 해금 후 같은 ID로 처음 진입하면 그때 1회 차감된다.
 // - 미니보스/신단 스폰: 시드 RNG(함수 또는 {next()})로 결정론적으로
-//   굴리고 결과를 원장에 기록한다. 같은 spawnId 재전송은 다시 굴리지
-//   않고 기록된 결과를 돌려준다. RNG가 NaN·범위 밖·예외면 invalid_rng로
-//   거부하고 spawnId를 소모하지 않으며 지급도 없다.
+//   굴리고 결과를 원장에 기록한다. spawnId는 호출자가 정하지 않는다 —
+//   필드+쿨다운 창(격파한 액트 보스 수)에 고정된 시스템 ID
+//   (`miniboss:<fieldId>:w<창>` / `shrine:<fieldId>:w<창>`)만 허용하고,
+//   임의 spawnId는 spawn_id_mismatch로 거부한다(RNG 미소모). 같은 창에서
+//   나가서 다시 들어와도 같은 ID의 기록 결과를 돌려줄 뿐 다시 굴리지
+//   않는다(쿨다운). 창은 액트 보스 격파로만 넘어간다. 스폰 원장에는
+//   그 방문의 enter seq(visitEntrySeq)도 고정 기록한다. RNG가 NaN·범위
+//   밖·예외면 invalid_rng로 거부하고 스폰을 소모하지 않으며 지급도 없다.
+// - 미니보스 보상: 스폰만으로는 지급하지 않는다. 전투 시스템이
+//   recordMinibossDefeat(state, spawnId, { combatId })로 실제 처치를
+//   원장에 먼저 기록해야 claimMinibossReward가 1회 지급한다. 처치 기록
+//   없는 청구는 miniboss_not_defeated로 거부하고 rewardId도 소모하지
+//   않는다. 보상 원장도 처치 기록 없이는 위조로 거부한다.
 // - 신단: N은 스폰 메타데이터만 만든다. 신단 효과 정의는 O 모듈 소관이라
 //   sc_* id 참조만 남기고 효과 수치는 만들지 않는다. 보상 은화는
 //   spawn당 1회만 지급한다(중복 청구·재로드 후 청구 모두 무지급).
 // - 은화 소수는 그대로 보존한다. 거부 시 입력 state는 변경하지 않고,
 //   오염된 state는 예외 없이 거부한다.
 
-export const TOWN_FIELD_STATE_VERSION = 1;
+// v2 (DOT 7843697049): gate 무료/pin 유료 cost 규칙, 시스템 고정 spawnId,
+// 처치 기록 없는 미니보스 보상 금지. v1 원장은 신뢰하지 않고 거부한다.
+export const TOWN_FIELD_STATE_VERSION = 2;
+export const GATE_TRAVEL_COST = 0;
 
 export const ACT_BOSSES = Object.freeze([
   Object.freeze({ id: 'boss_andariel', act: 1, name: '안다리엘' }),
@@ -204,6 +221,7 @@ export const GATES = Object.freeze(LOCATIONS.map((loc) => {
     kind: loc.kind === 'town' ? 'town_gate' : 'field_gate',
     fromTownId: town.id,
     toLocationId: loc.id,
+    travelCost: GATE_TRAVEL_COST,
     coords: freezeCoords(
       Math.round((town.coords.x + loc.coords.x) / 2),
       Math.round((town.coords.y + loc.coords.y) / 2),
@@ -222,8 +240,28 @@ const POLLUTED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,63}$/;
 const LEDGER_TYPES = new Set([
   'enter', 'boss_defeat',
-  'miniboss_spawn', 'miniboss_reward', 'shrine_spawn', 'shrine_reward',
+  'miniboss_spawn', 'miniboss_defeat', 'miniboss_reward',
+  'shrine_spawn', 'shrine_reward',
 ]);
+
+// 쿨다운 창 = 격파한 액트 보스 수. 성문 왕복·재입장으로는 넘어가지 않는다.
+export function spawnCooldownWindow(defeatedBossCount) {
+  return Number.isInteger(defeatedBossCount) && defeatedBossCount >= 0
+    && defeatedBossCount <= ACT_BOSSES.length ? defeatedBossCount : null;
+}
+export function canonicalSpawnId(kind, fieldId, defeatedBossCount) {
+  const w = spawnCooldownWindow(defeatedBossCount);
+  if ((kind !== 'miniboss' && kind !== 'shrine') || !FIELD_BY_ID.has(fieldId) || w === null) {
+    return null;
+  }
+  return `${kind}:${fieldId}:w${w}`;
+}
+// 현재 state 기준 그 필드의 고정 spawnId (호출자는 이 ID만 쓸 수 있다).
+export function getCanonicalSpawnId(state, fieldId, kind = 'miniboss') {
+  const clean = normalizeTownFieldState(state);
+  if (!clean) return null;
+  return canonicalSpawnId(kind, fieldId, clean.defeatedBosses.length);
+}
 
 export function getTown(townId) {
   return (typeof townId === 'string' && TOWN_BY_ID.get(townId)) || null;
@@ -334,7 +372,7 @@ const LEDGER_KEYS = new Set([
   'seq', 'type', 'locationId', 'entryId', 'moveId', 'via', 'gateId',
   'basisId', 'cost', 'bossId', 'recordId', 'spawnId', 'fieldId',
   'minibossId', 'shrineId', 'roll', 'pickRoll', 'spawned',
-  'rewardId', 'amount',
+  'rewardId', 'amount', 'visitEntrySeq', 'combatId',
 ]);
 
 function actEnterableWith(act, defeatedSet) {
@@ -375,6 +413,9 @@ export function normalizeTownFieldState(state) {
   const shrineSpawns = new Map();
   const rewardedSpawns = new Set(); // `${type}:${spawnId}`
   const rewardIds = new Set(); // 미니보스·신단 공용 (교대 청구 차단)
+  const defeatedMinibossSpawns = new Set(); // 처치 기록된 spawnId
+  const combatIds = new Set();
+  let replayLastEnterSeq = 0; // 현재 방문을 만든 enter seq
 
   for (let i = 0; i < state.ledger.length; i += 1) {
     const e = state.ledger[i];
@@ -391,9 +432,11 @@ export function normalizeTownFieldState(state) {
       if (e.via === 'gate' && e.gateId !== loc.gateId) return null;
       if (e.via === 'pin' && e.gateId !== undefined) return null;
       if (e.basisId !== undefined && !isValidId(e.basisId)) return null;
-      if (e.cost !== loc.entryCost) return null;
+      // 성문 이동 무료 / 핀 직행만 entryCost (DOT 7843697049)
+      if (e.cost !== (e.via === 'gate' ? GATE_TRAVEL_COST : loc.entryCost)) return null;
       if (!noKeys(['bossId', 'recordId', 'spawnId', 'fieldId', 'minibossId',
-        'shrineId', 'roll', 'pickRoll', 'spawned', 'rewardId', 'amount'])) return null;
+        'shrineId', 'roll', 'pickRoll', 'spawned', 'rewardId', 'amount',
+        'visitEntrySeq', 'combatId'])) return null;
       // 진입 시점에 액트가 잠겨 있었거나 이미 그곳이었으면 위조다.
       if (!actEnterableWith(loc.act, replayDefeated)) return null;
       if (replayCurrent === loc.id) return null;
@@ -407,6 +450,7 @@ export function normalizeTownFieldState(state) {
       entryIds.add(e.entryId);
       entryIds.add(e.moveId);
       replayCurrent = loc.id;
+      replayLastEnterSeq = e.seq;
       if (!replayVisitedSet.has(loc.id)) {
         replayVisitedSet.add(loc.id);
         replayVisited.push(loc.id);
@@ -417,7 +461,8 @@ export function normalizeTownFieldState(state) {
       if (!isValidId(e.recordId) || recordIds.has(e.recordId)) return null;
       if (!noKeys(['locationId', 'entryId', 'moveId', 'via', 'gateId', 'basisId',
         'cost', 'spawnId', 'fieldId', 'minibossId', 'shrineId', 'roll',
-        'pickRoll', 'spawned', 'rewardId', 'amount'])) return null;
+        'pickRoll', 'spawned', 'rewardId', 'amount',
+        'visitEntrySeq', 'combatId'])) return null;
       if (!actEnterableWith(boss.act, replayDefeated)) return null;
       entry.bossId = boss.id;
       entry.recordId = e.recordId;
@@ -430,11 +475,16 @@ export function normalizeTownFieldState(state) {
       if (spawns.has(e.spawnId)) return null;
       if (!isValidRoll(e.roll) || typeof e.spawned !== 'boolean') return null;
       if (!noKeys(['locationId', 'entryId', 'moveId', 'via', 'gateId', 'basisId',
-        'cost', 'bossId', 'recordId', 'rewardId', 'amount'])) return null;
+        'cost', 'bossId', 'recordId', 'rewardId', 'amount', 'combatId'])) return null;
       // 스폰 시점에 그 필드에 있었어야 한다(잠긴 액트 스폰 위조 차단).
       if (replayCurrent !== field.id) return null;
+      // spawnId는 필드+쿨다운 창 고정 ID만, 방문 enter seq와 묶여야 한다.
+      const kind = e.type === 'miniboss_spawn' ? 'miniboss' : 'shrine';
+      if (e.spawnId !== canonicalSpawnId(kind, field.id, replayDefeated.size)) return null;
+      if (e.visitEntrySeq !== replayLastEnterSeq) return null;
       entry.spawnId = e.spawnId;
       entry.fieldId = field.id;
+      entry.visitEntrySeq = e.visitEntrySeq;
       if (e.type === 'miniboss_spawn') {
         if (e.minibossId !== field.miniboss.id) return null;
         if (e.shrineId !== undefined || e.pickRoll !== undefined) return null;
@@ -454,6 +504,25 @@ export function normalizeTownFieldState(state) {
       entry.roll = e.roll;
       entry.spawned = e.spawned;
       spawns.set(e.spawnId, entry);
+    } else if (e.type === 'miniboss_defeat') {
+      const field = FIELD_BY_ID.get(e.fieldId);
+      if (!field || !isValidId(e.spawnId) || !isValidId(e.combatId)) return null;
+      if (combatIds.has(e.combatId) || defeatedMinibossSpawns.has(e.spawnId)) return null;
+      const spawn = minibossSpawns.get(e.spawnId);
+      if (!spawn || !spawn.spawned || spawn.fieldId !== field.id) return null;
+      if (e.minibossId !== field.miniboss.id) return null;
+      if (!noKeys(['locationId', 'entryId', 'moveId', 'via', 'gateId', 'basisId',
+        'cost', 'bossId', 'recordId', 'shrineId', 'roll', 'pickRoll', 'spawned',
+        'rewardId', 'amount'])) return null;
+      // 처치 확인 시점에도 그 필드 안, 그 방문에 묶인다.
+      if (replayCurrent !== field.id || e.visitEntrySeq !== replayLastEnterSeq) return null;
+      entry.spawnId = e.spawnId;
+      entry.fieldId = field.id;
+      entry.minibossId = e.minibossId;
+      entry.combatId = e.combatId;
+      entry.visitEntrySeq = e.visitEntrySeq;
+      combatIds.add(e.combatId);
+      defeatedMinibossSpawns.add(e.spawnId);
     } else { // miniboss_reward / shrine_reward
       const isMiniboss = e.type === 'miniboss_reward';
       const field = FIELD_BY_ID.get(e.fieldId);
@@ -464,8 +533,11 @@ export function normalizeTownFieldState(state) {
       const rewardKey = `${e.type}:${e.spawnId}`;
       if (rewardedSpawns.has(rewardKey)) return null;
       if (!noKeys(['locationId', 'entryId', 'moveId', 'via', 'gateId', 'basisId',
-        'cost', 'bossId', 'recordId', 'roll', 'pickRoll', 'spawned'])) return null;
+        'cost', 'bossId', 'recordId', 'roll', 'pickRoll', 'spawned',
+        'visitEntrySeq', 'combatId'])) return null;
       if (replayCurrent !== field.id) return null;
+      // 미니보스 보상은 실제 처치 기록 뒤에만 존재할 수 있다.
+      if (isMiniboss && !defeatedMinibossSpawns.has(e.spawnId)) return null;
       entry.spawnId = e.spawnId;
       entry.fieldId = field.id;
       if (isMiniboss) {
@@ -555,11 +627,14 @@ export function getMapPins(state) {
     name: loc.name,
     coords: { ...loc.coords },
     gateId: loc.gateId,
-    entryCost: loc.entryCost,
+    entryCost: loc.entryCost, // 핀 직행 비용
+    pinCost: loc.entryCost,
+    gateCost: GATE_TRAVEL_COST, // 성문 이동 무료
     actUnlocked: actEnterableWith(loc.act, defeated),
     visited: clean.visitedLocationIds.includes(loc.id),
     current: clean.currentLocationId === loc.id,
     canEnter: judgeEntry(clean, loc.id, { via: 'pin' }).ok,
+    canEnterViaGate: judgeEntry(clean, loc.id, { via: 'gate' }).ok,
   }));
 }
 
@@ -604,7 +679,8 @@ function judgeEntry(clean, locationId, options) {
     };
   }
   const base = {
-    locationId: loc.id, act: loc.act, kind: loc.kind, cost: loc.entryCost, gateId: loc.gateId,
+    locationId: loc.id, act: loc.act, kind: loc.kind, cost: loc.entryCost,
+    pinCost: loc.entryCost, gateCost: GATE_TRAVEL_COST, gateId: loc.gateId,
   };
   if (options !== undefined
     && (!isPlainObject(options) || !hasOnlyKeys(options, ENTER_OPTION_KEYS))) {
@@ -630,16 +706,18 @@ function judgeEntry(clean, locationId, options) {
   if (opts.moveId !== undefined && !isValidId(opts.moveId)) {
     return { ok: false, reason: 'invalid_move_id', ...base, via };
   }
+  // 성문 이동은 무료, 핀 직행만 entryCost를 낸다.
+  const cost = via === 'gate' ? GATE_TRAVEL_COST : loc.entryCost;
   if (!actEnterableWith(loc.act, new Set(clean.defeatedBosses))) {
-    return { ok: false, reason: 'act_locked', ...base, via };
+    return { ok: false, reason: 'act_locked', ...base, cost, via };
   }
   if (clean.currentLocationId === loc.id) {
-    return { ok: false, reason: 'already_there', ...base, via };
+    return { ok: false, reason: 'already_there', ...base, cost, via };
   }
-  if (clean.silver < loc.entryCost) {
-    return { ok: false, reason: 'insufficient_silver', ...base, via };
+  if (clean.silver < cost) {
+    return { ok: false, reason: 'insufficient_silver', ...base, cost, via };
   }
-  return { ok: true, reason: null, ...base, via };
+  return { ok: true, reason: null, ...base, cost, via };
 }
 
 function nextAutoEntryId(clean) {
@@ -813,13 +891,25 @@ function spawnCommon(state, fieldId, options, kind) {
     return { error: { ok: false, reason: 'invalid_spawn_id', state: clean, spawned: false, payout: 0 } };
   }
   const type = kind === 'miniboss' ? 'miniboss_spawn' : 'shrine_spawn';
-  const spawnId = opts.spawnId ?? `${kind}:${field.id}:${clean.ledger.length + 1}`;
+  // spawnId는 필드+쿨다운 창 고정 ID만 허용한다. 임의 ID 3개를 번갈아
+  // 넣어도 새 스폰이 생기지 않는다 (DOT 7843697049).
+  const spawnId = canonicalSpawnId(kind, field.id, clean.defeatedBosses.length);
+  if (opts.spawnId !== undefined && opts.spawnId !== spawnId) {
+    const old = clean.ledger.find((e) => e.type === type && e.spawnId === opts.spawnId);
+    if (old && old.fieldId === field.id) {
+      // 지난 쿨다운 창의 기록 조회 재전송은 그 결과를 돌려준다.
+      return { clean, field, opts, spawnId: old.spawnId, prior: old };
+    }
+    return {
+      error: {
+        ok: false, reason: 'spawn_id_mismatch', expectedSpawnId: spawnId,
+        state: clean, spawned: false, payout: 0,
+      },
+    };
+  }
   const prior = clean.ledger.find((e) => e.type === type && e.spawnId === spawnId);
   if (prior) {
-    if (prior.fieldId !== field.id) {
-      return { error: { ok: false, reason: 'spawn_id_conflict', state: clean, spawned: false, payout: 0 } };
-    }
-    // 재전송: 다시 굴리지 않고 기록된 결과를 그대로 돌려준다.
+    // 같은 쿨다운 창 재전송·재입장: 다시 굴리지 않고 기록 결과를 돌려준다.
     return { clean, field, opts, spawnId, prior };
   }
   // 그 필드에 있을 때만 굴린다. 거부 시 spawnId·RNG 모두 소모하지 않는다.
@@ -832,7 +922,13 @@ function spawnCommon(state, fieldId, options, kind) {
   if (!draw) {
     return { error: { ok: false, reason: 'invalid_rng', state: clean, spawned: false, payout: 0 } };
   }
-  return { clean, field, opts, spawnId, draw };
+  const visit = [...clean.ledger].reverse().find(
+    (e) => e.type === 'enter' && e.locationId === field.id,
+  );
+  if (!visit) {
+    return { error: { ok: false, reason: 'not_in_field', state: clean, spawned: false, payout: 0 } };
+  }
+  return { clean, field, opts, spawnId, draw, visitEntrySeq: visit.seq };
 }
 
 export function rollMinibossSpawn(state, fieldId, options) {
@@ -841,7 +937,9 @@ export function rollMinibossSpawn(state, fieldId, options) {
   const { clean, field, spawnId } = ctx;
   const meta = (entry, duplicate, st) => ({
     ok: true, reason: null, duplicate,
-    spawned: entry.spawned, spawnId, fieldId: field.id,
+    spawned: entry.spawned, spawnId: entry.spawnId, fieldId: field.id,
+    visitEntrySeq: entry.visitEntrySeq,
+    cooldownWindow: st.defeatedBosses.length,
     minibossId: field.miniboss.id, minibossName: field.miniboss.name,
     level: field.levelMax, coords: { ...field.coords },
     roll: entry.roll, spawnChance: field.miniboss.spawnChance,
@@ -858,6 +956,7 @@ export function rollMinibossSpawn(state, fieldId, options) {
     type: 'miniboss_spawn',
     spawnId,
     fieldId: field.id,
+    visitEntrySeq: ctx.visitEntrySeq,
     minibossId: field.miniboss.id,
     roll,
     spawned: roll < field.miniboss.spawnChance,
@@ -877,7 +976,9 @@ export function rollShrineSpawn(state, fieldId, options) {
   // 메타데이터만: 효과 수치는 O 모듈 소관이라 만들지 않고 sc_* 참조만 남긴다.
   const meta = (entry, duplicate, st) => ({
     ok: true, reason: null, duplicate,
-    spawned: entry.spawned, spawnId, fieldId: field.id,
+    spawned: entry.spawned, spawnId: entry.spawnId, fieldId: field.id,
+    visitEntrySeq: entry.visitEntrySeq,
+    cooldownWindow: st.defeatedBosses.length,
     shrineId: entry.shrineId, metadataOnly: true, effectOwner: 'O',
     coords: { ...field.coords },
     roll: entry.roll, pickRoll: entry.pickRoll, shrineChance: field.shrineChance,
@@ -896,6 +997,7 @@ export function rollShrineSpawn(state, fieldId, options) {
     type: 'shrine_spawn',
     spawnId,
     fieldId: field.id,
+    visitEntrySeq: ctx.visitEntrySeq,
     shrineId: spawned
       ? field.shrinePool[Math.floor(pickRoll * field.shrinePool.length)]
       : null,
@@ -913,6 +1015,83 @@ export function rollShrineSpawn(state, fieldId, options) {
 
 export const spawnMiniboss = rollMinibossSpawn;
 export const spawnShrine = rollShrineSpawn;
+
+// ---------- 미니보스 실제 처치 확인 (보상 전제) ----------
+// 전투 시스템이 처치를 확정했을 때만 호출한다. combatId는 전투 기록 id로
+// 필수이며 spawn당 1회만 기록된다. 같은 combatId 재전송은 멱등 중복,
+// 다른 spawn에 같은 combatId를 쓰면 충돌이다. 처치 기록 자체는 지급하지
+// 않는다 — 지급은 claimMinibossReward가 처치 기록을 확인한 뒤 1회만 한다.
+export function recordMinibossDefeat(state, spawnId, options) {
+  const clean = normalizeTownFieldState(state);
+  if (!clean) return { ok: false, reason: 'invalid_state', state, payout: 0 };
+  if (!isValidId(spawnId)) {
+    return { ok: false, reason: 'invalid_spawn_id', state: clean, payout: 0 };
+  }
+  if (!isPlainObject(options)
+    || !hasOnlyKeys(options, new Set(['combatId', 'minibossId']))) {
+    return { ok: false, reason: 'invalid_options', state: clean, payout: 0 };
+  }
+  if (!isValidId(options.combatId)) {
+    return { ok: false, reason: 'invalid_combat_id', state: clean, payout: 0 };
+  }
+  const spawn = clean.ledger.find(
+    (e) => e.type === 'miniboss_spawn' && e.spawnId === spawnId,
+  );
+  if (!spawn) return { ok: false, reason: 'unknown_spawn', state: clean, payout: 0 };
+  if (!spawn.spawned) return { ok: false, reason: 'not_spawned', state: clean, payout: 0 };
+  const field = FIELD_BY_ID.get(spawn.fieldId);
+  if (options.minibossId !== undefined && options.minibossId !== field.miniboss.id) {
+    return { ok: false, reason: 'miniboss_mismatch', state: clean, payout: 0 };
+  }
+  const priorCombat = clean.ledger.find(
+    (e) => e.type === 'miniboss_defeat' && e.combatId === options.combatId,
+  );
+  if (priorCombat && priorCombat.spawnId !== spawnId) {
+    return { ok: false, reason: 'combat_id_conflict', state: clean, payout: 0 };
+  }
+  const prior = clean.ledger.find(
+    (e) => e.type === 'miniboss_defeat' && e.spawnId === spawnId,
+  );
+  if (prior) {
+    return {
+      ok: true, reason: null, duplicate: true, payout: 0,
+      spawnId, fieldId: field.id, minibossId: field.miniboss.id,
+      combatId: prior.combatId, state: clean,
+    };
+  }
+  if (clean.currentLocationId !== field.id) {
+    return { ok: false, reason: 'not_in_field', state: clean, payout: 0 };
+  }
+  const visit = [...clean.ledger].reverse().find(
+    (e) => e.type === 'enter' && e.locationId === field.id,
+  );
+  if (!visit) return { ok: false, reason: 'not_in_field', state: clean, payout: 0 };
+  clean.ledger.push({
+    seq: clean.ledger.length + 1,
+    type: 'miniboss_defeat',
+    spawnId,
+    fieldId: field.id,
+    visitEntrySeq: visit.seq,
+    minibossId: field.miniboss.id,
+    combatId: options.combatId,
+  });
+  const verified = normalizeTownFieldState(clean);
+  if (!verified) {
+    return { ok: false, reason: 'invalid_state', state: normalizeTownFieldState(state), payout: 0 };
+  }
+  return {
+    ok: true, reason: null, duplicate: false, payout: 0,
+    spawnId, fieldId: field.id, minibossId: field.miniboss.id,
+    combatId: options.combatId, state: verified,
+  };
+}
+export const defeatMiniboss = recordMinibossDefeat;
+export function isMinibossDefeated(state, spawnId) {
+  const clean = normalizeTownFieldState(state);
+  return !!clean && clean.ledger.some(
+    (e) => e.type === 'miniboss_defeat' && e.spawnId === spawnId,
+  );
+}
 
 // ---------- 스폰 보상 1회 지급 ----------
 
@@ -962,6 +1141,16 @@ function claimReward(state, spawnId, options, kind) {
       payout: 0, spawnId, fieldId: field.id, state: clean,
     };
   }
+  // 전투/처치 없이 청구만으로는 지급하지 않는다 (DOT 7843697049).
+  // 거부 시 rewardId를 소모하지 않으므로 처치 뒤 같은 ID로 청구할 수 있다.
+  if (kind === 'miniboss' && !clean.ledger.some(
+    (e) => e.type === 'miniboss_defeat' && e.spawnId === spawnId,
+  )) {
+    return {
+      ok: false, reason: 'miniboss_not_defeated',
+      payout: 0, spawnId, fieldId: field.id, state: clean,
+    };
+  }
   if (clean.currentLocationId !== field.id) {
     return { ok: false, reason: 'not_in_field', state: clean, payout: 0 };
   }
@@ -1005,5 +1194,4 @@ export function claimMinibossReward(state, spawnId, options) {
 export function claimShrineReward(state, spawnId, options) {
   return claimReward(state, spawnId, options, 'shrine');
 }
-export const defeatMiniboss = claimMinibossReward;
 export const claimShrine = claimShrineReward;
