@@ -1,9 +1,12 @@
-'use strict';
-/* rpg_nemesis_rivals_test.js — node medieval-guild/qa/rpg_nemesis_rivals_test.js */
-const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
-const N = require('../src/rpg/nemesis_rivals.js');
+/* rpg_nemesis_rivals_test.js — node medieval-guild/qa/rpg_nemesis_rivals_test.js (ESM) */
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as N from '../src/rpg/nemesis_rivals.js';
+import GuildNemesisRivals from '../src/rpg/nemesis_rivals.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 let passed = 0;
 function check(name, fn) {
@@ -340,6 +343,18 @@ check('summary 집계: 활성/복수/pending/최고 단계', () => {
   assert.strictEqual(sum.pendingRewards, 1);
   assert.strictEqual(sum.highest.id, 'nem_2');
   assert.strictEqual(sum.highest.level, 2);
+});
+
+
+check('ES module named import, 전역 미생성', () => {
+  assert.strictEqual(typeof N.registerDefeat, 'function');
+  assert.strictEqual(typeof N.avenge, 'function');
+  assert.strictEqual(GuildNemesisRivals, N.GuildNemesisRivals);
+  assert.strictEqual(N.default, GuildNemesisRivals);
+  assert.strictEqual(globalThis.GuildNemesisRivals, undefined);
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'rpg', 'nemesis_rivals.js'), 'utf8');
+  assert.ok(!/module\.exports/.test(src));
+  assert.ok(!/window\./.test(src));
 });
 
 console.log('\n' + passed + ' checks passed');

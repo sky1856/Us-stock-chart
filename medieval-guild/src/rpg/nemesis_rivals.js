@@ -1,4 +1,4 @@
-'use strict';
+// ES module (본체 브라우저 import 기준). 전역(window) 노출 없음.
 /*
  * nemesis_rivals.js — 잿빛 길드 정예 네메시스 라이벌 (순수 모듈)
  *
@@ -511,36 +511,18 @@ function pickEncounter(state, rng) {
   return list[list.length - 1];
 }
 
-var GuildNemesisRivals = {
-  MAX_ACTIVE: MAX_ACTIVE,
-  MAX_LEVEL: MAX_LEVEL,
-  MAX_DROP_BONUS: MAX_DROP_BONUS,
-  ARCHETYPES: ARCHETYPES,
-  EPITHETS: EPITHETS,
-  EVOLUTION_TIERS: EVOLUTION_TIERS,
-  createState: createState,
-  normalizeState: normalizeState,
-  evolutionFor: evolutionFor,
-  titleForKills: titleForKills,
-  activeNemeses: activeNemeses,
-  nemesisById: nemesisById,
-  summary: summary,
-  scaledStats: scaledStats,
-  applyStatMul: applyStatMul,
-  registerDefeat: registerDefeat,
-  recordEncounter: recordEncounter,
-  recordEscape: recordEscape,
-  avenge: avenge,
-  claimReward: claimReward,
-  pendingRewards: pendingRewards,
-  rewardIdFor: rewardIdFor,
-  pickEncounter: pickEncounter,
-  rollFloat: rollFloat
+export {
+  MAX_ACTIVE, MAX_LEVEL, MAX_DROP_BONUS, ARCHETYPES, EPITHETS,
+  EVOLUTION_TIERS, createState, normalizeState, evolutionFor, titleForKills,
+  activeNemeses, nemesisById, summary, scaledStats, applyStatMul,
+  registerDefeat, recordEncounter, recordEscape, avenge, claimReward,
+  pendingRewards, rewardIdFor, pickEncounter, rollFloat
 };
-
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = GuildNemesisRivals;
-}
-if (typeof window !== 'undefined') {
-  window.GuildNemesisRivals = GuildNemesisRivals;
-}
+export const GuildNemesisRivals = Object.freeze({
+  MAX_ACTIVE, MAX_LEVEL, MAX_DROP_BONUS, ARCHETYPES, EPITHETS,
+  EVOLUTION_TIERS, createState, normalizeState, evolutionFor, titleForKills,
+  activeNemeses, nemesisById, summary, scaledStats, applyStatMul,
+  registerDefeat, recordEncounter, recordEscape, avenge, claimReward,
+  pendingRewards, rewardIdFor, pickEncounter, rollFloat
+});
+export default GuildNemesisRivals;
