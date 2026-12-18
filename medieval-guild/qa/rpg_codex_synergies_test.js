@@ -157,6 +157,53 @@ export function runCodexSynergiesTests() {
     computeSynergies(['fire', 'lifesteal']).stats.lifestealPct, 4);
   eq('원본 데이터 동결', Object.isFrozen(SYNERGIES) && Object.isFrozen(SYNERGIES[0]), true);
 
+  // --- 9. 통합: equipped + items(가방) 동시 입력 → 장착 슬롯만 반영 ---
+  // 닷 보완 반례: 캐릭터 객체를 통째로 넘기면 미장착품(가방) 태그까지
+  // 합산돼 시너지가 발동하던 문제. 가방 장비로는 발동하면 안 된다.
+  const bagOnly = {
+    equipped: [{ id: 'sword', tags: ['fire'] }],
+    items: [{ id: 'bag_ring', tags: ['lifesteal'] }],
+  };
+  const bagResult = computeSynergies(bagOnly);
+  eq('가방 태그로는 미발동(equipped+items)', bagResult.active, []);
+  eq('가방 태그는 수집 자체가 안 됨', bagResult.tags, ['fire']);
+  eq('가방 태그 보너스 없음', bagResult.stats.lifestealPct, 0);
+  check('hasSynergy 도 가방 미반영', !hasSynergy(bagOnly, 'ember_vampire'));
+  eq('missingTags 도 가방 미반영', missingTags(bagOnly, 'ember_vampire'),
+    { id: 'ember_vampire', active: false, missing: ['lifesteal'] });
+  eq('getActiveSynergies 도 가방 미반영', getActiveSynergies(bagOnly), []);
+  eq('computeBonusStats 도 가방 미반영',
+    computeBonusStats(bagOnly), computeSynergies(['fire']).stats);
+
+  // 장착으로 발동한 시너지는 유지되고, 가방이 만드는 추가 시너지만 차단
+  const mixed = {
+    equipped: [{ tags: ['fire'] }, { tag: 'lifesteal' }],
+    items: [{ tags: ['lightning', 'crit', 'frost'] }],
+  };
+  const mixedResult = computeSynergies(mixed);
+  eq('장착 시너지만 발동, 가방 시너지 차단', mixedResult.active, ['ember_vampire']);
+  eq('가방 합산 없는 스탯 = 장착만 계산한 스탯', mixedResult.stats, basic.stats);
+  eq('normalizeTags 도 장착만', normalizeTags(mixed).tags, ['fire', 'lifesteal']);
+
+  // 경계: 장착이 비었거나 items 단독이면 가방만으로 발동 금지
+  eq('equipped 비고 가방만 있으면 미발동',
+    computeSynergies({ equipped: [], items: [{ tags: ['fire', 'lifesteal'] }] }).active, []);
+  eq('items 단독 입력은 가방으로 보고 미발동',
+    computeSynergies({ items: [{ tags: ['fire', 'lifesteal'] }] }).active, []);
+  // equipped 와 함께 온 tags/tag 도 합산 금지 (장착 슬롯이 기준)
+  eq('equipped+tags 동시 입력도 장착만',
+    computeSynergies({ equipped: [{ tags: ['fire'] }], tags: ['lifesteal'] }).active, []);
+  eq('equipped 오염 시 tags/items 로 폴백 금지',
+    computeSynergies({
+      equipped: 'fire',
+      tags: ['fire', 'lifesteal'],
+      items: [{ tags: ['fire', 'lifesteal'] }],
+    }).active, []);
+  // 캐릭터 객체 입력 무변경
+  const mixedSnapshot = JSON.stringify(mixed);
+  computeSynergies(mixed);
+  eq('캐릭터 객체 입력 무변경', JSON.stringify(mixed), mixedSnapshot);
+
   return { passed, failed, failures: failures.slice() };
 }
 

@@ -14,12 +14,17 @@
 //   * 보너스 스탯 합산 → STAT_CAPS 상한 적용 (쿨감/흡혈/드롭률 등
 //     무한 중첩 방지). 캡에 걸린 스탯은 cappedStats 로 보고
 //   * 오염 입력(비배열/문자열/숫자/null 등) → TypeError 없이 빈 결과
+//   * 장착 슬롯만 반영: equipped 가 있으면 그 목록의 태그만 센다.
+//     함께 넘어온 items(가방/미장착 장비)·tags·tag 는 합산하지 않는다.
+//     items 단독 입력도 가방으로 보고 반영하지 않는다.
 //
 // 입력 형태 (computeSynergies / getActiveSynergies 공통):
 //   ['fire', 'lifesteal']                          태그 문자열 배열
 //   [{ tags: ['fire'] }, { tags: ['lifesteal'] }]  장착 아이템 배열
 //   { tags: ['fire', 'lifesteal'] }                태그 보유 객체
 //   { equipped: [ { tags: [...] }, ... ] }         장착 목록 객체
+//   { equipped: [...], items: [...] }              캐릭터 객체 — equipped 만 반영,
+//                                                  items(가방)는 미반영
 // 그 외 형태(문자열 단독, 숫자, null 등)는 오염 입력으로 보고 빈 결과를 낸다.
 
 // ---------------------------------------------------------------------------
@@ -166,6 +171,13 @@ function isPlainObjectLike(value) {
 
 // 입력에서 원시 태그 후보 문자열들을 수집한다. 오염 입력은 빈 배열.
 // 입력 자체는 절대 변경하지 않는다.
+//
+// 장착 슬롯 우선 규칙 (닷 보완):
+// - 객체에 equipped 키가 있으면 장착 목록(equipped 배열)만 반영한다.
+//   같은 객체의 items(가방/미장착 장비)·tags·tag 는 합산하지 않으며,
+//   equipped 형태가 오염(비배열)인 경우에도 그쪽으로 폴백하지 않는다.
+// - items 는 equipped 유무와 무관하게 수집하지 않는다. 가방 장비의
+//   태그로 시너지가 발동하면 안 되기 때문이다.
 function collectRawTags(input, out, depth) {
   if (depth > 4) return; // 순환/과도한 중첩 방어
   if (Array.isArray(input)) {
@@ -177,10 +189,15 @@ function collectRawTags(input, out, depth) {
     return;
   }
   if (isPlainObjectLike(input)) {
+    if ('equipped' in input) {
+      if (Array.isArray(input.equipped)) {
+        collectRawTags(input.equipped, out, depth + 1);
+      }
+      return; // 장착 슬롯만 반영 — items/tags/tag 로 폴백·합산 금지
+    }
     if (Array.isArray(input.tags)) collectRawTags(input.tags, out, depth + 1);
     if (typeof input.tag === 'string') out.push(input.tag);
-    if (Array.isArray(input.equipped)) collectRawTags(input.equipped, out, depth + 1);
-    if (Array.isArray(input.items)) collectRawTags(input.items, out, depth + 1);
+    // input.items(가방/미장착)는 의도적으로 수집하지 않는다.
   }
   // 문자열 단독/숫자/불리언/null/undefined 등은 오염 입력 → 수집 없음
 }
