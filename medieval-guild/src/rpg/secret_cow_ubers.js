@@ -341,9 +341,25 @@ export function rollCharm(bossId, rng) {
   };
 }
 
+// 자동 killId: 처치 수+1에서 시작하되, 명시 ID가 이미 점유한 후보는
+// 건너뛴다. 명시 ID와 자동 ID가 섞여도 최종 ID는 원장에 없는 값만 쓴다.
+function nextAutoKillId(clean, boss) {
+  const used = new Set(
+    clean.ledger.filter((e) => e.type === 'kill').map((e) => e.killId),
+  );
+  let n = (clean.kills[boss.id] ?? 0) + 1;
+  let candidate = `kill:${boss.id}:${n}`;
+  while (used.has(candidate)) {
+    n += 1;
+    candidate = `kill:${boss.id}:${n}`;
+  }
+  return candidate;
+}
+
 // 우버 보스 처치 기록 + 최초 처치 시 참 지급 (원자적).
 // options.killId: 처치 이벤트 고유 id. 같은 killId 재전송은 멱등 무변경,
-// 다른 보스에 재사용하면 거부. 생략하면 원장 순번으로 결정론 생성한다.
+// 다른 보스에 재사용하면 거부. 생략하면 기존 원장 ID와 충돌하지 않는
+// 결정론 자동 ID를 생성한다 (명시 ID가 자동 후보를 점유했으면 건너뜀).
 // 이미 보상받은 보스의 재처치는 처치 수만 오르고 참은 다시 지급되지 않으며
 // RNG도 소비하지 않는다.
 export function recordUberKill(state, bossId, rng, options) {
@@ -382,6 +398,13 @@ export function recordUberKill(state, bossId, rng, options) {
     (e) => e.type === 'charm_reward' && e.bossId === boss.id,
   );
 
+  // 기록 전에 최종 ID를 확정하고 충돌을 검사한다: 자동 ID는 점유된
+  // 후보를 건너뛰므로, ok:true인데 저장본이 무효가 되는 경우가 없다.
+  const killId = givenKillId ?? nextAutoKillId(clean, boss);
+  if (clean.ledger.some((e) => e.type === 'kill' && e.killId === killId)) {
+    return { ok: false, reason: 'kill_id_conflict', state: clean };
+  }
+
   // 최초 처치는 참 굴림이 성공해야만 처치까지 기록한다 (원자적).
   let charm = null;
   if (!alreadyRewarded) {
@@ -389,8 +412,6 @@ export function recordUberKill(state, bossId, rng, options) {
     if (!charm) return { ok: false, reason: 'invalid_rng', state: clean };
   }
 
-  const killId = givenKillId
-    ?? `kill:${boss.id}:${(clean.kills[boss.id] ?? 0) + 1}`;
   clean.kills[boss.id] = (clean.kills[boss.id] ?? 0) + 1;
   clean.ledger.push({
     seq: clean.ledger.length + 1, type: 'kill', bossId: boss.id, killId,
@@ -403,9 +424,14 @@ export function recordUberKill(state, bossId, rng, options) {
       bossId: boss.id, killId, charmId: charm.charmId,
     });
   }
+  // 최종 방어: 반환 state는 반드시 정규화(저장·재로드 검증)를 통과한다.
+  const verified = normalizeSecretCowState(clean);
+  if (!verified) {
+    return { ok: false, reason: 'kill_id_conflict', state: normalizeSecretCowState(state) };
+  }
   return {
     ok: true, reason: null, duplicate: false, rewarded: !!charm,
-    killId, charm, state: clean,
+    killId, charm, state: verified,
   };
 }
 

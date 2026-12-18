@@ -302,5 +302,77 @@ check('drawRng abnormal null', drawRng(() => NaN) === null && drawRng(() => 1) =
   check('passive empty base ok', eq(applyCharmPassives({}, s).skills, {}));
 }
 
+// 명시 ID ↔ 자동 ID 충돌 (닷 반례): ok:true인데 저장본 무효 금지
+{
+  const boss = UBER_BOSSES[0]; // uber_salt_warden
+  const killIdsOf = (s) => s.ledger.filter((e) => e.type === 'kill').map((e) => e.killId);
+  const roundTripOk = (s) => normalizeSecretCowState(s) !== null
+    && eq(deserializeSecretCowState(serializeSecretCowState(s)), s);
+
+  // 닷 정확 시퀀스: 첫 처치 명시 kill:uber_salt_warden:2, 두 번째 ID 생략
+  let s = unlockUberTrial(fresh()).state;
+  const first = recordUberKill(s, boss.id, seqRng([0, 0]),
+    { killId: 'kill:uber_salt_warden:2' });
+  check('dot counterexample first rewarded', first.ok && first.rewarded
+    && first.killId === 'kill:uber_salt_warden:2' && first.state.charms.length === 1);
+  const second = recordUberKill(first.state, boss.id, () => 0);
+  check('dot counterexample second auto ok distinct', second.ok && !second.duplicate
+    && !second.rewarded && second.killId !== 'kill:uber_salt_warden:2'
+    && second.killId === 'kill:uber_salt_warden:3');
+  check('dot counterexample counts', second.state.kills[boss.id] === 2
+    && second.state.charms.length === 1
+    && second.state.ledger.filter((e) => e.type === 'charm_reward').length === 1
+    && new Set(killIdsOf(second.state)).size === 2);
+  check('dot counterexample normalize+roundtrip valid', roundTripOk(second.state));
+  // 이어서 생략 반복해도 계속 유일
+  const third = recordUberKill(second.state, boss.id, () => 0);
+  const fourth = recordUberKill(third.state, boss.id, () => 0);
+  check('auto after collision stays unique', third.ok && fourth.ok
+    && eq(killIdsOf(fourth.state), [
+      'kill:uber_salt_warden:2', 'kill:uber_salt_warden:3',
+      'kill:uber_salt_warden:4', 'kill:uber_salt_warden:5',
+    ]) && fourth.state.kills[boss.id] === 4 && fourth.state.charms.length === 1
+    && roundTripOk(fourth.state));
+  // 자동 ID를 명시로 재전송하면 멱등 중복 (이중 보상·처치 수 증가 없음)
+  const replayAuto = recordUberKill(fourth.state, boss.id, () => 0,
+    { killId: 'kill:uber_salt_warden:3' });
+  check('explicit replay of skipped auto id idempotent', replayAuto.ok
+    && replayAuto.duplicate && !replayAuto.rewarded
+    && eq(replayAuto.state, fourth.state));
+
+  // 명시 ID가 이전 자동 ID와 동일: 같은 보스 멱등, 다른 보스 거부
+  s = unlockUberTrial(fresh()).state;
+  const autoFirst = recordUberKill(s, boss.id, seqRng([0.999, 0.999]));
+  check('auto first id', autoFirst.ok && autoFirst.rewarded
+    && autoFirst.killId === `kill:${boss.id}:1`);
+  const explicitSame = recordUberKill(autoFirst.state, boss.id, () => 0,
+    { killId: autoFirst.killId });
+  check('explicit equal prior auto id duplicate', explicitSame.ok
+    && explicitSame.duplicate && !explicitSame.rewarded
+    && explicitSame.state.kills[boss.id] === 1
+    && explicitSame.state.charms.length === 1 && roundTripOk(explicitSame.state));
+  const explicitOtherBoss = recordUberKill(autoFirst.state, UBER_BOSSES[1].id,
+    seqRng([0, 0]), { killId: autoFirst.killId });
+  check('explicit equal prior auto id other boss conflict',
+    !explicitOtherBoss.ok && explicitOtherBoss.reason === 'kill_id_conflict'
+    && eq(explicitOtherBoss.state, autoFirst.state));
+
+  // 명시 고번호 ID 뒤 생략 다회: 전부 유일, 참 1회만
+  s = unlockUberTrial(fresh()).state;
+  let r = recordUberKill(s, boss.id, seqRng([0, 0]),
+    { killId: `kill:${boss.id}:999` });
+  check('explicit high-number first rewarded', r.ok && r.rewarded);
+  const seen = [r.killId];
+  for (let i = 0; i < 3; i += 1) {
+    r = recordUberKill(r.state, boss.id, () => 0);
+    check('omitted after high-number ok', r.ok && !r.rewarded);
+    seen.push(r.killId);
+  }
+  check('omitted after high-number unique', new Set(seen).size === 4
+    && r.state.kills[boss.id] === 4 && r.state.charms.length === 1
+    && r.state.ledger.filter((e) => e.type === 'charm_reward').length === 1
+    && roundTripOk(r.state));
+}
+
 console.log(`secret_cow_ubers: ${pass} pass, ${fail} fail`);
 if (fail > 0) process.exit(1);
