@@ -59,6 +59,7 @@ export function createRun({ id, origin = 'city', returnPhase = 'HUB', questInsta
     victory: false,
     defeated: false,
     loot: { silver: 0, stones: 0, items: 0, legendary: 0 },
+    field: null,            // Batch 5 — 야외 사냥 필드(0 피의 황야 · 1 저주받은 숲 · 2 지옥 성채 황무지), null이면 일반 층
     riftStage: null,        // 심연 균열 단계(아즈고라스 처치 후 해금, 1~20) — null이면 일반 던전
     riftCleared: false,     // 이번 원정에서 해당 균열 단계를 정화(보상 정산)했는지
     // Batch 3(블록 11 시즌 시련) — 전투가 직접 기록하는 영수증 지표(피격·물약·경과 초)
@@ -95,12 +96,16 @@ export function normalizeRun(r) {
   out.victory = r.victory === true;
   out.defeated = r.defeated === true;
   out.riftStage = Number.isInteger(Number(r.riftStage)) && Number(r.riftStage) >= 1 && Number(r.riftStage) <= 20 ? Number(r.riftStage) : null;
+  // Batch 5 — 야외 사냥 필드(0 피의 황야 · 1 저주받은 숲 · 2 지옥 성채 황무지). 없으면 null(일반 층).
+  out.field = (r.field === 0 || r.field === 1 || r.field === 2 || (Number.isInteger(Number(r.field)) && Number(r.field) >= 0 && Number(r.field) <= 2 && r.field !== null && r.field !== '')) ? Math.floor(Number(r.field)) : null;
   out.riftCleared = r.riftCleared === true;
   // Batch 3 시즌 시련 — 전투 직접 기록 지표(구세이브 안전 기본값 0)
   out.hitsTaken = Math.max(0, Math.floor(Number(r.hitsTaken) || 0));
   out.potionsUsed = Math.max(0, Math.floor(Number(r.potionsUsed) || 0));
   // 검증된 양수 전투 타이머만 보존한다(비숫자·0 이하·비유한 값은 0 = 기록 없음).
   out.elapsedSec = typeof r.elapsedSec === 'number' && Number.isFinite(r.elapsedSec) && r.elapsedSec > 0 ? r.elapsedSec : 0;
+  // Batch 5 — 보스 정산 모달용 획득 전리품 요약(구세이브 안전 빈 배열)
+  out.victoryDrops = Array.isArray(r.victoryDrops) ? r.victoryDrops.filter((d) => d && typeof d === 'object').slice(-30).map((d) => ({ itemId: d.itemId || null, grade: d.grade || null, silver: Math.max(0, Math.floor(Number(d.silver) || 0)), stones: Math.max(0, Math.floor(Number(d.stones) || 0)), legend: d.legend && typeof d.legend === 'object' ? { name: String(d.legend.name || '전설 장비'), rarity: String(d.legend.rarity || 'legendary') } : null })) : [];
   return out;
 }
 

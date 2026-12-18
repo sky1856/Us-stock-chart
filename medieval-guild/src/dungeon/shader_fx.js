@@ -100,11 +100,12 @@ void main() {
   float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), uRimPower);
   float bias = clamp(dot(N.xy, normalize(uRimDir.xy)) * 0.5 + 0.5, 0.0, 1.0);
   float rim = fres * mix(0.40, 1.0, bias) * uRimIntensity;
-  vec3 rimCol = uRimColor * rim * (0.50 + 0.85 * lum + 0.45 * metal);
+  // Batch 5 — 실화면 림라이트 과노출 보완: 실사 갑옷 질감이 살도록 림·달빛 기여를 낮춘다.
+  vec3 rimCol = uRimColor * rim * (0.34 + 0.52 * lum + 0.26 * metal);
 
   // 6) 달빛 보조 림
   float moon = max(dot(N, normalize(uMoonDir)), 0.0);
-  vec3 moonCol = vec3(0.34, 0.52, 0.92) * moon * 0.16 * (0.4 + 0.6 * lum);
+  vec3 moonCol = vec3(0.34, 0.52, 0.92) * moon * 0.07 * (0.4 + 0.6 * lum);
 
   vec3 albedo = tex.rgb;
   vec3 col = albedo * (uAmbient + uTorchColor * atten * (0.30 + 0.95 * diff));
@@ -121,8 +122,9 @@ void main() {
 
   col *= uTint;
   col *= uExposure;
-  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
-  gl_FragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2)), alpha * uOpacity);
+  // Batch 5 — 실사 갑옷 질감 보완: OutputPass 가 ACES 톤매핑·sRGB 인코딩을 한 번만 적용하므로
+  // 여기서는 선형 색을 그대로 출력한다(기존 이중 톤매핑·이중 감마가 캐릭터를 하얗게 떠 보이게 했다).
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), alpha * uOpacity);
 }
 `;
 
@@ -402,8 +404,8 @@ export function makeActorMaterial(THREE, shared, tex, opts = {}) {
     uNormalClamp: { value: opts.normalClamp ?? 0.5 },
     uAmbient: shared.uAmbient, uTorchWorld: shared.uTorchWorld, uTorchColor: shared.uTorchColor,
     uTorchIntensity: shared.uTorchIntensity, uRimColor: shared.uRimColor, uRimDir: shared.uRimDir,
-    uRimPower: { value: opts.rimPower ?? 2.6 },
-    uRimIntensity: { value: opts.rimIntensity ?? 1.15 },
+    uRimPower: { value: opts.rimPower ?? 3.1 },
+    uRimIntensity: { value: opts.rimIntensity ?? 0.42 },
     uMoonDir: shared.uMoonDir,
     uSpecPower: { value: opts.specPower ?? 34.0 },
     uSpecStrength: { value: opts.specStrength ?? 1.2 },

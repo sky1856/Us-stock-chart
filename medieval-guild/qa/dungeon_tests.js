@@ -16,6 +16,7 @@ import { silverInt } from '../src/format.js';
 import * as Save from '../src/save.js';
 import { SAVE_KEY } from '../src/state.js';
 import { createRng } from '../src/rng.js';
+import { applyContinue } from '../src/resume.js';
 
 export async function runDungeonTests() {
   const [balance, content] = await Promise.all([
@@ -192,9 +193,9 @@ export async function runDungeonTests() {
   });
 
   /* ── 4. 거점·용병·스토리 동료 ──────────────────────── */
-  test('D18 거점 마을 — 시설 11종(Batch 4 신규 4종 포함)·경계·시작 위치', () => {
-    eq(Rules.VILLAGE_FACILITIES.length, 11);
-    for (const id of ['arena', 'stash', 'cube', 'appraise']) ok(Rules.VILLAGE_FACILITIES.some((f) => f.id === id), id + ' 시설');
+  test('D18 거점 마을 — 시설 12종(Batch 4 신규 4종 + Batch 5 성문 포함)·경계·시작 위치', () => {
+    eq(Rules.VILLAGE_FACILITIES.length, 12);
+    for (const id of ['arena', 'stash', 'cube', 'appraise', 'gate']) ok(Rules.VILLAGE_FACILITIES.some((f) => f.id === id), id + ' 시설');
     eq(Rules.floorConfig(0).theme, 'village');
     ok(Rules.floorConfig(0).bounds.x > 10 && Rules.floorConfig(0).playerStart);
   });
@@ -1453,6 +1454,37 @@ export async function runDungeonTests() {
     ok(it && it.itemId === 'dg_l_hellfire' && it.lv === 2 && !it.rarity && !it.bodyGear, '원복된 장비');
     ok(Rules.gearOfInstance(it) && Rules.gearOfInstance(it).grade === 'legendary', '장비로 인식');
     eq(wd.s.rpg.guild.vault, null);
+    // Batch 5 — Dot #139 보완: A·B 보관 → A 인출 → A 재보관 → 저장·재로드 → A 정상 인출(D81)
+    //   + 룬·소켓·인챈트 등 확장 필드 왕복 보존
+    let sb = enterVillage(8102).s;
+    sb.rpg.dungeon.inventory.push({ uid: 'va', itemId: 'dg_l_hellfire', lv: 3, socketCount: 2, runes: ['RAL', 'ETH'], runewordId: 'rw_ember', enchantLevel: 4 });
+    sb.rpg.dungeon.inventory.push({ uid: 'vb', itemId: 'dg_l_doom', lv: 1 });
+    let t = go(sb, { type: 'GUILD_VAULT_DEPOSIT', uid: 'va' });
+    t = go(t.s, { type: 'GUILD_VAULT_DEPOSIT', uid: 'vb' });
+    eq(t.s.rpg.guild.vault.items.length, 2, 'A·B 동시 보관');
+    ok(t.s.rpg.guild.vault.items.find((x) => x.uid === 'va').runes.join(',') === 'RAL,ETH', '창고에 룬 보존');
+    t = go(t.s, { type: 'GUILD_VAULT_WITHDRAW', uid: 'va' });
+    const itA = t.s.rpg.dungeon.inventory.find((x) => x.uid === 'va');
+    ok(itA && itA.lv === 3 && itA.socketCount === 2 && itA.runes.join(',') === 'RAL,ETH' && itA.runewordId === 'rw_ember' && itA.enchantLevel === 4, '확장 필드(룬·소켓·인챈트) 왕복 보존');
+    ok(!itA.rarity && !itA.bodyGear && itA.depositSeq === undefined && !('legacy' in itA), '창고 마커 제거');
+    ok(t.s.rpg.guild.vault.items.length === 1 && t.s.rpg.guild.vault.items[0].uid === 'vb', 'B만 남음');
+    // A 재보관 (B가 남아 있는 같은 창고)
+    t = go(t.s, { type: 'GUILD_VAULT_DEPOSIT', uid: 'va' });
+    eq(t.s.rpg.guild.vault.items.length, 2, 'A 재보관');
+    // 저장 · 재로드
+    Save.save(t.s);
+    const reloaded = Save.load();
+    ok(reloaded && reloaded.rpg.guild.vault && reloaded.rpg.guild.vault.items.length === 2, '창고 재로드');
+    // A 정상 인출 (기존에는 already_applied 로 거부되던 경로)
+    const wd2 = go(reloaded, { type: 'GUILD_VAULT_WITHDRAW', uid: 'va' });
+    const itA2 = wd2.s.rpg.dungeon.inventory.find((x) => x.uid === 'va');
+    ok(itA2 && itA2.lv === 3 && itA2.runes.join(',') === 'RAL,ETH' && itA2.enchantLevel === 4 && itA2.socketCount === 2, 'A 재인출 성공 + 확장 필드 유지');
+    ok(wd2.s.rpg.guild.vault.items.length === 1 && wd2.s.rpg.guild.vault.items[0].uid === 'vb', 'B 유지');
+    const wdB = go(wd2.s, { type: 'GUILD_VAULT_WITHDRAW', uid: 'vb' });
+    eq(wdB.s.rpg.guild.vault, null, '창고 비움');
+    ok(wdB.s.rpg.dungeon.inventory.some((x) => x.uid === 'vb' && x.itemId === 'dg_l_doom' && x.lv === 1), 'B 정상 인출');
+    ok(wdB.s.rpg.dungeon.inventory.some((x) => x.uid === 'va'), 'A 인벤토리 유지');
+    localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
     // 뮤즈 전설 인스턴스도 보관·인출 왕복
     const m = go(s, { type: 'DUNGEON_WARP', floor: 1 });
   });
@@ -1654,7 +1686,57 @@ export async function runDungeonTests() {
     localStorage.setItem(SAVE_KEY, JSON.stringify(legacy));
     const l2 = Save.load();
     eq(l2.phase, 'ENDING'); eq(l2.ending.id, 'e1');
+    // Batch 5 — Dot #139 보완 ③: 실제 CONTINUE 전환 경로(resume.applyContinue — main.js CONTINUE 가 쓰는 순수 함수)
+    //   ENDING 저장은 엔딩을 제대로 연다(마을 DUNGEON 으로 끌고 가지 않는다).
+    const e2 = applyContinue(Save.load(), () => fresh(4242).rpg);
+    eq(e2.phase, 'ENDING', 'CONTINUE: ENDING 유지');
+    eq(e2.ending.id, 'e1', 'CONTINUE: 엔딩 정보 보존');
+    ok(!e2.rpg.dungeon.activeRun || e2.rpg.dungeon.activeRun.floor !== 0 || e2.rpg.heroClass === 'warrior', 'CONTINUE: 엔딩에서 마을 강제 진입 없음');
+    //   이동/거래 중(TRANSIT) 구세이브: 의도된 마을 전환 후 재저장해도 자산·화물·계약 필드가 보존된다.
+    legacy.phase = 'TRANSIT'; legacy.ending = null;
+    localStorage.setItem(SAVE_KEY, JSON.stringify(legacy));
+    const t1 = applyContinue(Save.load(), () => fresh(4242).rpg);
+    eq(t1.phase, 'DUNGEON', 'CONTINUE: TRANSIT → 거점 마을');
+    eq(t1.rpg.dungeon.activeRun.floor, 0, 'CONTINUE: 마을 층 0');
+    eq(t1.rpg.dungeon.activeRun.title, '아르덴 성 거점');
+    Save.save(t1);
+    const t2 = Save.load();
+    eq(t2.phase, 'DUNGEON');
+    eq(t2.silver, 305.20896, '재저장 후 은화 보존');
+    eq(t2.cargo.salt, 3); eq(t2.cargo.fish, 4); eq(t2.cargo.wine, 2);
+    eq(t2.warehouse.salt, 5); eq(t2.upgrades[0], 'cart');
+    eq(t2.contract.id, 'c-1'); eq(t2.contract.qty, 4); eq(t2.contract.dueTurn, 9); eq(t2.contract.price, 40);
+    eq(t2.trip.left, 1); eq(t2.dest, 'velkar'); eq(t2.event.id, 'ev-bandits');
+    eq(t2.rpg.dungeon.activeRun.floor, 0, '재저장 후 마을 상태 유지');
+    eq(t2.rpg.dungeon.inventory[0].uid, 'u1');
     localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
+  });
+
+  test('D89 Batch 5 — 야외 사냥 필드 3바이옴 진입·처치 목표·귀환·바이옴 설정 (town_field_gates 어댑터)', () => {
+    // 1) 마을 → 성문(DUNGEON_ENTER_FIELD) act0/1/2
+    for (const act of [0, 1, 2]) {
+      const v = enterVillage(8900 + act).s;
+      const go2 = go(v, { type: 'DUNGEON_ENTER_FIELD', act });
+      const run = go2.s.rpg.dungeon.activeRun;
+      eq(run.field, act, 'run.field 저장');
+      eq(run.floor, act + 1, '필드 층 매핑');
+      const cfg = Rules.runConfig(run);
+      eq(cfg.theme, 'field', '필드 테마'); eq(cfg.fieldBiome, act, '바이옴 인덱스'); eq(cfg.isField, true);
+      eq(Rules.clearTargetForRun(run), Rules.FIELDS[act].spawns.length, '처치 목표 = 필드 스폰 수');
+      ok(Rules.fieldConfig(act).name === Rules.FIELDS[act].name);
+    }
+    // 2) 필드 → 마을 귀환(DUNGEON_TO_VILLAGE)은 새 원정(필드 없음)
+    const f0 = go(enterVillage(8910).s, { type: 'DUNGEON_ENTER_FIELD', act: 1 }).s;
+    const home = go(f0, { type: 'DUNGEON_TO_VILLAGE' });
+    eq(home.s.rpg.dungeon.activeRun.floor, 0); eq(home.s.rpg.dungeon.activeRun.field, null, '귀환 시 필드 해제');
+    // 3) 필드에서도 던전 워프(DUNGEON_WARP)는 마을(floor 0)에서만 허용 — 필드(floor>=1)에선 거부
+    ok(reduce(f0, { type: 'DUNGEON_WARP', floor: 2 }, ctx).ok === false, '필드에서 규열 포탈 거부');
+    // 4) 저장 정규화: run.field 보존, b5 상태 생성
+    const norm = Schema.normalizeRun({ floor: 2, field: 1 });
+    eq(norm.field, 1, 'normalizeRun field 보존'); eq(Schema.normalizeRun({ floor: 1 }).field, null);
+    ok(f0.rpg.guild.b5 && f0.rpg.guild.b5.townField && f0.rpg.guild.b5.pacts && f0.rpg.guild.b5.titles, 'batch5 상태 생성');
+    // 5) 필드 진입 시 town_field_gates 어댑터가 기록(성공/거부 모두 안전)
+    ok(f0.rpg.guild.b5.lastEnter && typeof f0.rpg.guild.b5.lastEnter.ok === 'boolean', '성문 어댑터 기록');
   });
 
   const passed = results.filter((r) => r.ok).length;

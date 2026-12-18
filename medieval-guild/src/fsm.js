@@ -56,6 +56,7 @@ export const TRANSITIONS = Object.freeze({
     DUNGEON_EXIT: 'HUB', DUNGEON_EQUIP: 'DUNGEON', DUNGEON_UNEQUIP: 'DUNGEON', DUNGEON_SALVAGE: 'DUNGEON',
     // 거점 마을 · 용병/스토리 동료 · 스토리 연대기
     DUNGEON_WARP: 'DUNGEON', DUNGEON_TO_VILLAGE: 'DUNGEON', DUNGEON_INN: 'DUNGEON', DUNGEON_BUY_POTION: 'DUNGEON',
+    DUNGEON_ENTER_FIELD: 'DUNGEON',
     DUNGEON_HIRE: 'DUNGEON', DUNGEON_TOGGLE_ALLY: 'DUNGEON', DUNGEON_STORY_SEEN: 'DUNGEON', DUNGEON_STORY_CHOICE: 'DUNGEON',
     DUNGEON_ENHANCE: 'DUNGEON', DUNGEON_CRAFT: 'DUNGEON', DUNGEON_SOCKET_GEM: 'DUNGEON', DUNGEON_EXTRACT_GEM: 'DUNGEON',
     // Batch 2 (블록 6~10)
@@ -79,7 +80,7 @@ export const TRANSITIONS = Object.freeze({
 // 길 위에서 직접 싸울 수 있는 위험 조우
 const RPG_INTENTS = new Set(['BUY_GEAR', 'SELL_GEAR', 'EQUIP_GEAR', 'ACCEPT_QUEST', 'CLAIM_QUEST_REWARD', 'START_COMBAT', 'COMBAT_ACTION',
   'ENTER_DUNGEON', 'DUNGEON_KILL', 'DUNGEON_PICKUP', 'DUNGEON_DESCEND', 'DUNGEON_VICTORY', 'DUNGEON_NEXT_RUN', 'DUNGEON_DEFEAT', 'DUNGEON_EXIT',
-  'DUNGEON_EQUIP', 'DUNGEON_UNEQUIP', 'DUNGEON_SALVAGE', 'DUNGEON_WARP', 'DUNGEON_TO_VILLAGE', 'DUNGEON_INN', 'DUNGEON_BUY_POTION',
+  'DUNGEON_EQUIP', 'DUNGEON_UNEQUIP', 'DUNGEON_SALVAGE', 'DUNGEON_WARP', 'DUNGEON_TO_VILLAGE', 'DUNGEON_INN', 'DUNGEON_BUY_POTION', 'DUNGEON_ENTER_FIELD',
   'DUNGEON_HIRE', 'DUNGEON_TOGGLE_ALLY', 'DUNGEON_STORY_SEEN', 'DUNGEON_STORY_CHOICE',
   'DUNGEON_ENHANCE', 'DUNGEON_CRAFT', 'DUNGEON_SOCKET_GEM', 'DUNGEON_EXTRACT_GEM',
   'GUILD_UPGRADE', 'GUILD_BESTIARY_CLAIM', 'GUILD_ORB_USE', 'GUILD_PASSIVE_ALLOCATE', 'GUILD_PASSIVE_REFUND', 'GUILD_PASSIVE_RESET',
@@ -763,6 +764,14 @@ export function can(state, intent, ctx) {
       if (![1, 2, 3].includes(Number(intent.floor))) return { ok: false, reason: '없는 층입니다.' };
       return { ok: true };
     }
+    case 'DUNGEON_ENTER_FIELD': {
+      const run = activeRunOf(state);
+      if (state.phase !== 'DUNGEON' || !run) return { ok: false, reason: '진행 중인 원정이 없습니다.' };
+      if (run.floor !== 0) return { ok: false, reason: '야외 사냥 필드는 거점 마을 성문에서만 출정합니다.' };
+      const act = Number(intent.act);
+      if (![0, 1, 2].includes(act)) return { ok: false, reason: '없는 야외 필드입니다.' };
+      return { ok: true };
+    }
     case 'DUNGEON_TO_VILLAGE': {
       const run = activeRunOf(state);
       if (state.phase !== 'DUNGEON' || !run) return { ok: false, reason: '진행 중인 심연 원정이 없습니다.' };
@@ -1362,7 +1371,7 @@ export function reduce(state, intent, ctx) {
       run.kills[enemy.type] = (run.kills[enemy.type] || 0) + 1;
       dg.kills += 1;
       if (enemy.boss) { run.bossDefeated = true; run.floorCleared = true; }
-      else if (run.floor > 0 && run.floor < Dungeon.FLOOR_COUNT && run.killed >= Dungeon.floorClearTarget(run.floor)) run.floorCleared = true;
+      else if (run.floor > 0 && run.floor < Dungeon.FLOOR_COUNT && run.killed >= (run.field != null ? Dungeon.clearTargetForRun(run) : Dungeon.floorClearTarget(run.floor))) run.floorCleared = true;
       const xp = enemy.xp;
       const ups = Prog.grantXp(s, { asel: xp, lia: Math.round(xp * 0.6), korban: Math.round(xp * 0.6) });
       for (const up of ups) effects.push({ type: 'LEVEL_UP', id: up.id, lv: up.after, skills: up.newSkills });
@@ -1487,7 +1496,7 @@ export function reduce(state, intent, ctx) {
       const run = dg.activeRun;
       // Batch 4 — 층 정화가 1턴 경과(대기 용병 파견·오프라인 정산의 게임 턴)
       { const g = guildOf(s); g.expeditionClock = Math.max(0, Math.floor(Number(g.expeditionClock) || 0)) + 1; s.rpg.guild = g; }
-      run.floor += 1;
+      run.floor += 1; run.field = null;
       run.killed = 0;
       run.kills = {};
       run.killedIds = [];
@@ -1512,6 +1521,8 @@ export function reduce(state, intent, ctx) {
       const dg = ensureDungeon(s);
       const run = dg.activeRun;
       // 보스 처치 순간 — 바닥에 남은 전리품(전설 포함)을 모두 자동 획득한다.
+      // Batch 5 — 정산 모달(BOSS SLAIN)에 보여 줄 획득 목록을 원정에 남긴다.
+      run.victoryDrops = [...run.pendingDrops].map((d) => ({ itemId: d.itemId || null, grade: d.grade || null, silver: Math.max(0, Math.floor(Number(d.silver) || 0)), stones: Math.max(0, Math.floor(Number(d.stones) || 0)), legend: d.legend ? { name: d.legend.name || d.legend.itemId || '전설 장비', rarity: d.legend.rarity || 'legendary' } : null }));
       for (const drop of [...run.pendingDrops]) applyDropToState(s, dg, run, drop, null);
       run.pendingDrops = [];
       run.victory = true;
@@ -1744,7 +1755,7 @@ export function reduce(state, intent, ctx) {
       const f = Number(intent.floor);
       // Batch 3 시련 지표 — 거점(0층)에서 심연(1층~)으로 내려가는 첫 진입에 초기화한다(원정 단위 누적).
       if (run.floor === 0 && f >= 1) { run.hitsTaken = 0; run.potionsUsed = 0; run.elapsedSec = 0; }
-      run.floor = f;
+      run.floor = f; run.field = null;
       run.killed = 0; run.kills = {}; run.killedIds = [];
       run.floorCleared = false; run.bossDefeated = false; run.victory = false; run.defeated = false;
       if (f >= 1) {
@@ -1763,6 +1774,27 @@ export function reduce(state, intent, ctx) {
       effects.push({ type: 'DUNGEON_DESCEND_RESULT', floor: f, name: cfg.name });
       effects.push({ type: 'SFX', id: 'portal' });
       effects.push({ type: 'TOAST', text: f + '층 — ' + cfg.name });
+      break;
+    }
+    /* Batch 5 — 야외 사냥 필드 출정(거점 마을 성문 · town_field_gates): Act I 피의 황야 / II~III 저주받은 숲 / IV 지옥 성채 황무지. */
+    case 'DUNGEON_ENTER_FIELD': {
+      const dg = ensureDungeon(s);
+      const run = dg.activeRun;
+      const act = Math.max(0, Math.min(2, Math.floor(Number(intent.act) || 0)));
+      const fcfg = Dungeon.fieldConfig(act);
+      // 마을에서 새 출정 — 시련 계측(타격·물약·시간) 초기화
+      if (run.floor === 0) { run.hitsTaken = 0; run.potionsUsed = 0; run.elapsedSec = 0; }
+      run.field = act; run.floor = fcfg.floor;
+      run.killed = 0; run.kills = {}; run.killedIds = [];
+      run.floorCleared = false; run.bossDefeated = false; run.victory = false; run.defeated = false;
+      run.title = fcfg.name;
+      dg.bestFloor = Math.max(dg.bestFloor, run.floor);
+      // town_field_gates(N) — 단일 진입 판정/원장 어댑터(townFieldState 저장). 실패해도 본편 진입은 유지(잠금 규칙은 어댑터 검증용).
+      try { const gg = guildOf(s); const tfRes = GuildModules.batch5EnterField(gg, act, 'gate'); gg.b5.lastEnter = tfRes && tfRes.ok ? { ok: true, locationId: tfRes.locationId } : { ok: false, reason: tfRes && tfRes.reason }; s.rpg.guild = gg; } catch (e) { /* 어댑터 실패는 진입 무해 */ }
+      pushLedger(s, '[야외] 잿빛 성문 → ' + fcfg.name + ' (' + fcfg.sub + ')', { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'DUNGEON_DESCEND_RESULT', floor: run.floor, field: act, name: fcfg.name });
+      effects.push({ type: 'SFX', id: 'portal' });
+      effects.push({ type: 'TOAST', text: '야외 사냥터 — ' + fcfg.name });
       break;
     }
     case 'DUNGEON_TO_VILLAGE': {
@@ -2216,7 +2248,12 @@ export function reduce(state, intent, ctx) {
       const gear = Dungeon.gearOfInstance(inst);
       const isLegend = inst.rarity === 'legendary' || (gear && gear.grade === 'legendary');
       if (!isLegend) { s.rpg.guild = g; return { ok: false, reason: '마을 창고에는 전설 장비만 보관할 수 있습니다.', state }; }
-      const item = inst.rarity ? JSON.parse(JSON.stringify(inst)) : { uid: inst.uid, itemId: inst.itemId, lv: inst.lv || 0, rarity: 'legendary', bodyGear: true, name: gear ? gear.name : inst.itemId };
+      // Batch 5 — Dot #139 보완: 일반 전설(본체 장비 인스턴스)도 uid/itemId/lv 외 확장 필드(룬·소켓·인챈트 등)를
+      // 손실 없이 보존한다. rarity/bodyGear/name 은 창고 검증·표시용 마커이며 인출 시 제거한다.
+      const item = inst.rarity ? JSON.parse(JSON.stringify(inst)) : { ...JSON.parse(JSON.stringify(inst)), uid: inst.uid, itemId: inst.itemId, lv: inst.lv || 0, rarity: 'legendary', bodyGear: true, name: gear ? gear.name : inst.itemId };
+      // Batch 5 — 보관 회차별 인출 ID(nonce): 같은 uid 를 다시 보관해도 인출 ID가 겹치지 않는다.
+      const depositSeq = Math.max(0, Math.floor(Number(g.vaultSeq) || 0)) + 1;
+      item.depositSeq = depositSeq;
       const prevItems = g.vault && Array.isArray(g.vault.items) ? g.vault.items.map((x) => ({ ...x })) : [];
       const vseq = GuildModules.nextSeq4(g, 'tx');
       const vaultId = g.vault ? g.vault.vaultId : 'vault-' + vseq;
@@ -2225,6 +2262,7 @@ export function reduce(state, intent, ctx) {
       if ((made.overflow || []).length) { s.rpg.guild = g; return { ok: false, reason: '창고가 가득 찼습니다 (전설 ' + GV.LEGACY_RULES.slotCap + '개).', state }; }
       dg.inventory = dg.inventory.filter((x) => x.uid !== inst.uid);
       g.vault = made.vault;
+      g.vaultSeq = depositSeq;
       s.rpg.guild = g;
       const label = '마을 창고 보관 — ' + (gear ? gear.name : inst.itemId) + ' (전설 ' + g.vault.items.length + '/' + GV.LEGACY_RULES.slotCap + ')';
       pushLedger(s, '[창고] ' + label, { kind: 'dungeon', net: 0 });
@@ -2240,11 +2278,16 @@ export function reduce(state, intent, ctx) {
       const item = g.vault.items.find((x) => x && x.uid === uid);
       if (!item) { s.rpg.guild = g; return { ok: false, reason: '창고에 없는 장비입니다.', state }; }
       if (dg.inventory.length >= 24) { s.rpg.guild = g; return { ok: false, reason: '인벤토리가 가득 찼습니다 (24칸).', state }; }
-      const subVault = { vaultId: g.vault.vaultId + ':' + uid, sourceRunId: g.vault.sourceRunId || null, status: 'sealed', slotCap: g.vault.slotCap, items: [{ ...item }], silverCarried: 0, codex: [], sealedAt: g.vault.sealedAt };
+      // Batch 5 — Dot #139 보완: 인출 ID는 보관 회차(depositSeq)+인출 순번으로 매번 새로 발급한다.
+      // (기존 vaultId:uid 재사용 시 A 인출→재보관→재인출이 already_applied 로 거부되던 버그)
+      const seq = Math.max(0, Math.floor(Number(g.vaultSeq) || 0)) + 1;
+      const round = Math.max(0, Math.floor(Number(item.depositSeq) || 0));
+      const subVault = { vaultId: g.vault.vaultId + ':' + uid + ':d' + round + ':w' + seq, sourceRunId: g.vault.sourceRunId || null, status: 'sealed', slotCap: g.vault.slotCap, items: [{ ...item }], silverCarried: 0, codex: [], sealedAt: g.vault.sealedAt };
       const saveView = { silver: 0, items: dg.inventory, codex: [], appliedLegacyVaultIds: g.vaultApplied || [] };
       const res = GV.applyLegacyVault(saveView, subVault);
       if (!res.ok) { s.rpg.guild = g; return { ok: false, reason: res.reason === 'uid_collision' ? '같은 장비를 이미 보유하고 있습니다.' : '꺼낼 수 없습니다.', state }; }
-      dg.inventory = res.save.items.map((it) => { const c = { ...it }; delete c.legacy; if (c.bodyGear) { delete c.rarity; delete c.bodyGear; } return c; });
+      g.vaultSeq = seq;
+      dg.inventory = res.save.items.map((it) => { const c = { ...it }; delete c.legacy; delete c.depositSeq; if (c.bodyGear) { delete c.rarity; delete c.bodyGear; delete c.name; } return c; });
       g.vaultApplied = res.save.appliedLegacyVaultIds;
       g.vault.items = g.vault.items.filter((x) => !(x && x.uid === uid));
       if (!g.vault.items.length) { g.vaultApplied = [...new Set([...(g.vaultApplied || []), g.vault.vaultId])]; g.vault = null; }
@@ -2323,7 +2366,7 @@ export function reduce(state, intent, ctx) {
       if (!res.ok) { s.rpg.guild = g; return { ok: false, reason: res.reason === 'portal_expired' ? '타운 포탈이 만료되었습니다.' : '타운 포탈로 다시 들어갈 수 없습니다.', state }; }
       g.portalBelt = res.state; s.rpg.guild = g;
       const dest = res.destination;
-      if (run) { run.floor = dest.floor; run.killed = 0; run.kills = {}; run.killedIds = []; run.floorCleared = false; run.bossDefeated = false; run.victory = false; run.defeated = false; }
+      if (run) { run.floor = dest.floor; run.field = null; run.killed = 0; run.kills = {}; run.killedIds = []; run.floorCleared = false; run.bossDefeated = false; run.victory = false; run.defeated = false; }
       const cfg = Dungeon.floorConfig(dest.floor);
       pushLedger(s, '[타운 포탈] 생성 지점 복귀 — ' + dest.floor + '층 ' + cfg.name, { kind: 'dungeon', net: 0 });
       effects.push({ type: 'SFX', id: 'portal' }); effects.push({ type: 'TOAST', text: '타운 포탈 복귀 — ' + dest.floor + '층 ' + cfg.name });

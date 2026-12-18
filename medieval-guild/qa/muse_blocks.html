@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>다크 솔트 — 뮤즈 5블록 단위 테스트 (Batch 1~3)</title>
+<title>다크 솔트 — 뮤즈 블록 단위 테스트 (Batch 1~5)</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #0d0c0b; color: #e8dcc3; padding: 16px; }
   .pass { color: #8fd18a; } .fail { color: #e07a6a; } li { margin: 4px 0; font-size: 13px; }
   pre { white-space: pre-wrap; }
 </style>
 <script type="importmap">
-{ "imports": { "node:assert/strict": "./muse_assert_shim.js", "node:assert": "./muse_assert_shim.js", "node:fs": "./muse_fs_shim.js" } }
+{ "imports": { "node:assert/strict": "./muse_assert_shim.js", "node:assert": "./muse_assert_shim.js", "node:fs": "./muse_fs_shim.js", "node:url": "./muse_url_shim.js", "node:path": "./muse_path_shim.js" } }
 </script>
 </head>
 <body>
-<h1>뮤즈 5블록 단위 테스트 — Batch 1 (블록 1~5) + Batch 2 (블록 6~10) + Batch 3 (블록 11~15)</h1>
+<h1>뮤즈 블록 단위 테스트 — Batch 1~4 (정본 24블록) + Batch 5 (뮤즈 N~S · 정본 5차 5블록)</h1>
 <p id="summary">실행 중…</p>
 <ul id="list"></ul>
 <pre id="log"></pre>
@@ -53,6 +53,19 @@
     ['rpg_difficulty_modes_test.js', 'difficulty_modes'],
     ['rpg_horadric_cube_test.js', 'horadric_cube'],
     ['rpg_class_advancement_test.js', 'class_advancement'],
+    // Batch 5 — 뮤즈 N~S (town_field_gates · shrines_curses · paragon_endless_rift · projectile_skills · act_boss_mechanics · npc_services_lore)
+    ['rpg_town_field_gates_test.js', 'town_field_gates'],
+    ['rpg_shrines_curses_test.js', 'shrines_curses'],
+    ['rpg_paragon_endless_rift_test.js', 'paragon_endless_rift'],
+    ['rpg_projectile_skills_test.js', 'projectile_skills'],
+    ['rpg_act_boss_mechanics_test.js', 'act_boss_mechanics'],
+    ['rpg_npc_services_lore_test.js', 'npc_services_lore'],
+    // Batch 5 — 정본 5차 5블록 (skill_mastery · pet_companions · cursed_pacts · daily_bounties · transmog_titles)
+    ['rpg_skill_mastery_test.js', 'skill_mastery'],
+    ['rpg_pet_companions_test.js', 'pet_companions'],
+    ['rpg_cursed_pacts_test.js', 'cursed_pacts'],
+    ['rpg_daily_bounties_test.js', 'daily_bounties'],
+    ['rpg_transmog_titles_test.js', 'transmog_titles'],
   ];
   const results = [];
   for (const [file, name] of FILES) {
