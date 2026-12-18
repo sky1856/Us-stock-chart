@@ -1375,6 +1375,7 @@ export function reduce(state, intent, ctx) {
       let run = dg.activeRun;
       const enemy = Dungeon.ENEMIES[intent.enemyType];
       const killId = String(intent.killId);
+      const wasCleared = run.floorCleared;
       // 전설 아이템은 드롭 고유 uid(makeDropId)로 발급한다 — 재발급·중복 지급 방지.
       dg.seq = Math.max(0, Math.floor(Number(dg.seq) || 0)) + 1;
       const dropUid = Dungeon.MUSE.Legendary.makeDropId('dg', dg.seq);
@@ -1394,6 +1395,17 @@ export function reduce(state, intent, ctx) {
       dg.kills += 1;
       if (enemy.boss) { run.bossDefeated = true; run.floorCleared = true; }
       else if (run.floor > 0 && run.floor < Dungeon.FLOOR_COUNT && run.killed >= (run.field != null ? Dungeon.clearTargetForRun(run) : Dungeon.floorClearTarget(run.floor))) run.floorCleared = true;
+      // First Blood Moor clear: one class-appropriate common item per save.
+      // Apply it in the same reducer transition as the persistent receipt, not as a ground drop.
+      if (run.field === 0 && !wasCleared && run.floorCleared && !dg.bloodMoorFirstClearRewarded) {
+        const starterGear = { warrior: 'dg_c_sword', mage: 'dg_c_ring', rogue: 'dg_c_gloves', ranger: 'dg_c_boots' };
+        const itemId = starterGear[Dungeon.heroClassOf(s)];
+        const rewarded = applyDropToState(s, dg, run, { id: 'blood-moor-first-clear', itemId, grade: 'common', silver: 0, stones: 0 }, null);
+        if (rewarded) {
+          dg.bloodMoorFirstClearRewarded = true;
+          effects.push({ type: 'TOAST', text: '피의 황야 첫 정화 보상 — ' + rewarded.gear.name + (rewarded.autoEquipped ? ' (장착)' : '') });
+        }
+      }
       const xp = enemy.xp;
       const ups = Prog.grantXp(s, { asel: xp, lia: Math.round(xp * 0.6), korban: Math.round(xp * 0.6) });
       for (const up of ups) effects.push({ type: 'LEVEL_UP', id: up.id, lv: up.after, skills: up.newSkills });

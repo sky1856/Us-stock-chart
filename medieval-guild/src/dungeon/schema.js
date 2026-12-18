@@ -22,6 +22,7 @@ export function createDungeonState() {
     eventSeq: 0,            // 월드 이벤트 id 시퀀스(makeEventId)
     claimedEventIds: [],    // 수령 완료 월드 이벤트 id 원장(settleWorldEventReward)
     activeShrines: [],      // 활성 성소 효과 [{ shrineId, remainingTurns }] (world_events)
+    bloodMoorFirstClearRewarded: false, // 피의 황야 첫 정화 일반 장비 수령 기록
     enhanceTries: 0,        // 장비 강화 시도 누적(기록용)
     elixirGuard: false,     // 수호 영약(다음 원정 방어 +15 · elixir_guard 제작)
     forgeBonus: { atk: 0, def: 0 }, // 대장간 제작 영구 보너스(숫돌·갑옷 보강재)
@@ -114,6 +115,7 @@ export function normalizeDungeon(d) {
   if (!d || typeof d !== 'object') return base;
   const out = { ...base, ...d };
   out.version = 1;
+  out.bloodMoorFirstClearRewarded = d.bloodMoorFirstClearRewarded === true;
   out.equipped = { ...base.equipped };
   for (const slot of DUNGEON_SLOTS) {
     out.equipped[slot] = d.equipped && typeof d.equipped[slot] === 'string' ? d.equipped[slot] : null;

@@ -1823,6 +1823,40 @@ export async function runDungeonTests() {
     localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
   });
 
+  test('D90 첫 피의 황야 정화 — 직업별 지급, 저장 후 재지급 없음', () => {
+    const classReward = { warrior: 'dg_c_sword', mage: 'dg_c_ring', rogue: 'dg_c_gloves', ranger: 'dg_c_boots' };
+    const enterMoor = (s) => go(s, { type: 'DUNGEON_ENTER_FIELD', act: 0 }).s;
+    const kill = (s, tag, i) => go(s, { type: 'DUNGEON_KILL', killId: tag + i, enemyType: Rules.FIELDS[0].spawns[i].type });
+    const last = Rules.FIELDS[0].spawns.length - 1;
+    for (const [cls, itemId] of Object.entries(classReward)) {
+      const village = enterVillage(9034).s;
+      village.rpg.heroClass = cls;
+      let s = enterMoor(village);
+      for (let i = 0; i < last; i++) s = kill(s, 'moor-first-', i).s;
+      const before = s.rpg.dungeon;
+      eq(before.bloodMoorFirstClearRewarded, false);
+      const final = kill(s, 'moor-first-', last);
+      const after = final.s.rpg.dungeon;
+      eq(after.bloodMoorFirstClearRewarded, true);
+      eq(after.inventory.length, before.inventory.length + 1);
+      eq(after.inventory.find((it) => !before.inventory.some((old) => old.uid === it.uid)).itemId, itemId);
+      eq(final.s.silver, s.silver, '장비 지급은 은화 잔액을 바꾸지 않음');
+      ok(!reduce(final.s, { type: 'DUNGEON_KILL', killId: 'moor-first-' + last, enemyType: Rules.FIELDS[0].spawns[last].type }, ctx).ok);
+      if (cls === 'warrior') {
+        const town = go(final.s, { type: 'DUNGEON_TO_VILLAGE' }).s;
+        localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
+        Save.save(town);
+        const loaded = Save.load();
+        eq(loaded.rpg.dungeon.bloodMoorFirstClearRewarded, true);
+        let repeat = enterMoor(loaded);
+        const inv = repeat.rpg.dungeon.inventory.length;
+        for (let i = 0; i <= last; i++) repeat = kill(repeat, 'moor-repeat-', i).s;
+        eq(repeat.rpg.dungeon.inventory.length, inv);
+        localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
+      }
+    }
+  });
+
   const passed = results.filter((r) => r.ok).length;
   const failed = results.filter((r) => !r.ok);
   const report = `${passed}/${results.length} passed` + (failed.length ? ' · FAIL ' + failed.map((f) => f.name + (f.detail ? ' (' + f.detail + ')' : '')).join('; ') : '');
