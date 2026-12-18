@@ -207,6 +207,9 @@ const validDropId = (v) => (typeof v === 'string' && v.length > 0 ? v : null);
 // opts: {templateId} 또는 {slot, rarity} 필터, {level=1, dropId} (uid는 dropId 별칭).
 // uid는 개별 드롭 식별자라 옵션 조합으로 만들지 않는다: dropId 미지정 시 uid=null,
 // 옵션 조합 지문은 contentKey에만 남긴다(같은 시드 → 같은 contentKey·옵션 재현).
+// 닷 기준(7833239914): uid:null은 미리보기·테스트 전용이다. 본체에서 지급·장착·
+// 분해·저장하는 아이템은 고유 ID가 필수이며, 아래 grantItem/equipItem/dismantleItem/
+// validatePersistableItems와 보석 인벤토리 트랜잭션이 uid:null을 거부한다.
 export function generateItem(rng, opts = {}) {
   let template = opts.templateId ? getTemplate(opts.templateId) : null;
   if (!template) {
@@ -358,32 +361,133 @@ export function assignDropId(item, dropId) {
   return { ok: true, item: Object.freeze({ ...item, uid: id }) };
 }
 
+// uid:null 제한(닷 7833239914): 미리보기·테스트 전용, 본체 지급/장착/분해/저장 금지.
+export const DROP_ID_REQUIRED_ACTIONS = Object.freeze(['grant', 'equip', 'dismantle', 'persist']);
+export const hasDropId = (item) => !!(item && validDropId(item.uid));
+export const isPreviewItem = (item) => !!item && !hasDropId(item);
+export function requireDropId(item, action = 'persist') {
+  if (!DROP_ID_REQUIRED_ACTIONS.includes(action)) {
+    return { ok: false, reason: 'unknown_action', action, item };
+  }
+  if (!hasDropId(item)) return { ok: false, reason: 'missing_drop_id', action, item };
+  return { ok: true, reason: null, action, item };
+}
+// 저장본 검증: uid:null·빈 uid·중복 uid가 하나라도 있으면 저장/재로딩을 거부한다.
+export function validatePersistableItems(items) {
+  const errors = [];
+  const seen = new Set();
+  (Array.isArray(items) ? items : []).forEach((item, index) => {
+    if (!hasDropId(item)) errors.push({ index, uid: item ? item.uid ?? null : null, reason: 'missing_drop_id' });
+    else if (seen.has(item.uid)) errors.push({ index, uid: item.uid, reason: 'duplicate_drop_id' });
+    else seen.add(item.uid);
+  });
+  return { ok: errors.length === 0, errors };
+}
+// 지급: uid 필수 + 같은 uid 재지급(같은 요청 재도착) 차단. 실패 시 원본 배열 그대로.
+export function grantItem(items, item) {
+  const list = Array.isArray(items) ? items : [];
+  const guard = requireDropId(item, 'grant');
+  if (!guard.ok) return { ok: false, reason: guard.reason, items: list, item };
+  if (list.some((it) => it && it.uid === item.uid)) {
+    return { ok: false, reason: 'already_granted', items: list, item };
+  }
+  return { ok: true, reason: null, items: Object.freeze([...list, item]), item };
+}
+// 장착: uid 필수. equipment는 {slot: item} 맵, 같은 uid를 다른 부위에 중복 장착 불가.
+export function equipItem(equipment, item) {
+  const eq = equipment && typeof equipment === 'object' ? equipment : {};
+  const guard = requireDropId(item, 'equip');
+  if (!guard.ok) return { ok: false, reason: guard.reason, equipment: eq, item };
+  if (!isSlot(item.slot)) return { ok: false, reason: 'unknown_slot', equipment: eq, item };
+  const dupSlot = Object.entries(eq).find(([slot, it]) => it && it.uid === item.uid && slot !== item.slot);
+  if (dupSlot) return { ok: false, reason: 'already_equipped', equipment: eq, item };
+  if (eq[item.slot] && eq[item.slot].uid === item.uid) {
+    return { ok: true, reason: null, equipment: eq, item }; // 같은 요청 재도착은 멱등
+  }
+  return { ok: true, reason: null, equipment: Object.freeze({ ...eq, [item.slot]: item }), item };
+}
+// 분해: 고유 ID로 원래 장비를 정확히 1개만 제거한다(닷: 분해 재료 수령과 함께 한 번에 저장).
+// uid:null·없는 uid는 무변경이라 같은 요청이 다시 와도 재료가 다시 나오지 않는다.
+export function dismantleItem(items, uid) {
+  const list = Array.isArray(items) ? items : [];
+  if (!validDropId(uid)) return { ok: false, reason: 'missing_drop_id', items: list, removed: null };
+  const idx = list.findIndex((it) => it && it.uid === uid);
+  if (idx < 0) return { ok: false, reason: 'not_found', items: list, removed: null };
+  return {
+    ok: true, reason: null, removed: list[idx],
+    items: Object.freeze(list.filter((_, i) => i !== idx)),
+  };
+}
+
 // 보석 인벤토리: {gemId: 보유 개수} 맵. 장착/추출과 인벤토리 차감/반환을 한 번에
 // 반환해 본체가 item+inventory를 한 번에 저장하게 한다. 실패 시 원본 참조 그대로.
 const gemCount = (inv, gemId) => {
   const v = inv && typeof inv === 'object' ? inv[gemId] : 0;
   return Number.isSafeInteger(v) && v > 0 ? v : 0;
 };
-export function insertGemWithInventory(item, gemInventory, gemId, socketIndex = null) {
-  if (!item || !getGem(gemId)) {
-    return { ok: false, reason: 'unknown_gem', item, gemInventory };
+// 보석 트랜잭션 ID: 같은 요청 재도착·저장 재로딩 후 재시도를 구분한다.
+// 본체는 반환된 item+gemInventory+processedGemTxIds를 한 번에 저장해야 하며,
+// 그 저장본을 불러온 뒤 같은 requestId가 다시 오면 아래 함수들이 무변경으로 막는다.
+export function makeGemTxId(itemUid, socketIndex, counter) {
+  if (!validDropId(itemUid)) return null;
+  if (!Number.isSafeInteger(socketIndex) || socketIndex < 0) return null;
+  if (!Number.isSafeInteger(counter) || counter < 0) return null;
+  return `gemtx_${itemUid}_${socketIndex}_${counter}`;
+}
+const validTxId = (v) => (typeof v === 'string' && v.length > 0 ? v : null);
+// opts: {requestId, processedGemTxIds}. requestId가 있으면 원장(processedGemTxIds)에
+// 이미 있는 요청은 already_processed로 무변경, 성공 시 원장에 ID를 함께 반환한다.
+function gemTxGuard(opts) {
+  const processed = Array.isArray(opts && opts.processedGemTxIds)
+    ? opts.processedGemTxIds : [];
+  if (!opts || opts.requestId === undefined || opts.requestId === null) {
+    return { ok: true, requestId: null, processedGemTxIds: processed };
   }
-  if (gemCount(gemInventory, gemId) < 1) {
-    return { ok: false, reason: 'not_enough_gems', item, gemInventory };
+  const requestId = validTxId(opts.requestId);
+  if (!requestId) return { ok: false, reason: 'invalid_request_id', processedGemTxIds: processed };
+  if (processed.includes(requestId)) {
+    return { ok: false, reason: 'already_processed', requestId, processedGemTxIds: processed };
   }
+  return { ok: true, requestId, processedGemTxIds: processed };
+}
+const gemTxCommit = (guard) => (guard.requestId
+  ? Object.freeze([...guard.processedGemTxIds, guard.requestId])
+  : guard.processedGemTxIds);
+
+export function insertGemWithInventory(item, gemInventory, gemId, socketIndex = null, opts = {}) {
+  const guard = gemTxGuard(opts);
+  if (!guard.ok) {
+    return { ok: false, reason: guard.reason, item, gemInventory,
+      processedGemTxIds: guard.processedGemTxIds };
+  }
+  const fail = (reason) => ({ ok: false, reason, item, gemInventory,
+    processedGemTxIds: guard.processedGemTxIds });
+  if (!hasDropId(item)) return fail('missing_drop_id'); // uid:null 미리보기는 인벤토리 거래 불가
+  if (!getGem(gemId)) return fail('unknown_gem');
+  if (gemCount(gemInventory, gemId) < 1) return fail('not_enough_gems');
   const ins = insertGem(item, gemId, socketIndex);
-  if (!ins.ok) return { ok: false, reason: ins.reason, item, gemInventory };
+  if (!ins.ok) return fail(ins.reason);
   return {
     ok: true, item: ins.item,
     gemInventory: Object.freeze({ ...gemInventory, [gemId]: gemCount(gemInventory, gemId) - 1 }),
+    processedGemTxIds: gemTxCommit(guard),
   };
 }
-export function extractGemToInventory(item, gemInventory, socketIndex) {
+export function extractGemToInventory(item, gemInventory, socketIndex, opts = {}) {
+  const guard = gemTxGuard(opts);
+  if (!guard.ok) {
+    return { ok: false, reason: guard.reason, item, gemInventory, gemId: null,
+      processedGemTxIds: guard.processedGemTxIds };
+  }
+  const fail = (reason) => ({ ok: false, reason, item, gemInventory, gemId: null,
+    processedGemTxIds: guard.processedGemTxIds });
+  if (!hasDropId(item)) return fail('missing_drop_id');
   const ext = extractGem(item, socketIndex);
-  if (!ext.ok) return { ok: false, reason: ext.reason, item, gemInventory, gemId: null };
+  if (!ext.ok) return fail(ext.reason);
   const inv = gemInventory && typeof gemInventory === 'object' ? gemInventory : {};
   return {
     ok: true, item: ext.item, gemId: ext.gemId,
     gemInventory: Object.freeze({ ...inv, [ext.gemId]: gemCount(inv, ext.gemId) + 1 }),
+    processedGemTxIds: gemTxCommit(guard),
   };
 }

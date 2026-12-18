@@ -6,6 +6,8 @@ import {
   itemStats, aggregateStats, countSetPieces, setBonuses,
   insertGem, extractGem, getTemplate, makeDropId, assignDropId,
   insertGemWithInventory, extractGemToInventory,
+  hasDropId, isPreviewItem, requireDropId, validatePersistableItems,
+  grantItem, equipItem, dismantleItem, makeGemTxId,
 } from '../src/rpg/items_legendary.js';
 
 let checks = 0;
@@ -189,6 +191,92 @@ eq(aggregateStats([helm, helm]), aggregateStats([helm]), '중복 참조 합산 �
     item = b.item; inv = b.gemInventory;
     eq(totalGems(item, inv), 3, '반복 후 총량 보존');
   }
+}
+
+
+// 닷 반례 7: uid:null은 미리보기·테스트 전용 — 지급/장착/분해/저장 거부
+{
+  const preview = generateItem(createRng(34), { rarity: 'common' });
+  ok(isPreviewItem(preview) && !hasDropId(preview), 'uid:null은 미리보기');
+  for (const action of ['grant', 'equip', 'dismantle', 'persist']) {
+    const r = requireDropId(preview, action);
+    ok(!r.ok && r.reason === 'missing_drop_id', `uid:null ${action} 거부`);
+  }
+  ok(!requireDropId(preview, 'sell').ok, '알 수 없는 action 거부');
+  const inv0 = Object.freeze([]);
+  const gBad = grantItem(inv0, preview);
+  ok(!gBad.ok && gBad.items === inv0, 'uid:null 지급 무변경');
+  const eq0 = Object.freeze({});
+  const eBad = equipItem(eq0, preview);
+  ok(!eBad.ok && eBad.equipment === eq0, 'uid:null 장착 무변경');
+  ok(!validatePersistableItems([preview]).ok, 'uid:null 저장본 검증 실패');
+  ok(!validatePersistableItems([{ ...preview, uid: '' }]).ok, '빈 uid 저장 거부');
+  const real = assignDropId(preview, makeDropId('save1', 100)).item;
+  ok(validatePersistableItems([real]).ok, '고유 ID 저장본 통과');
+  ok(!validatePersistableItems([real, { ...real }]).ok, '중복 uid 저장본 거부');
+  // 지급 멱등: 같은 uid 재지급 차단, 분해는 1회만 제거
+  const g1 = grantItem(inv0, real);
+  ok(g1.ok && g1.items.length === 1, '고유 ID 지급');
+  const g2 = grantItem(g1.items, real);
+  ok(!g2.ok && g2.reason === 'already_granted' && g2.items === g1.items, '같은 uid 재지급 차단');
+  const eq1 = equipItem(eq0, real);
+  ok(eq1.ok && eq1.equipment[real.slot].uid === real.uid, '고유 ID 장착');
+  ok(equipItem(eq1.equipment, real).equipment === eq1.equipment, '같은 장착 요청 멱등');
+  const dis = dismantleItem(g1.items, real.uid);
+  ok(dis.ok && dis.items.length === 0 && dis.removed.uid === real.uid, '분해로 원래 장비 1개 제거');
+  const dis2 = dismantleItem(dis.items, real.uid);
+  ok(!dis2.ok && dis2.reason === 'not_found' && dis2.items === dis.items, '분해 재요청 무변경');
+  ok(!dismantleItem(g1.items, null).ok, 'uid 없는 분해 거부');
+  // 보석 인벤토리 거래도 uid:null 미리보기에는 불가
+  const gemBad = insertGemWithInventory(preview, { ruby: 1 }, 'ruby', 0);
+  ok(!gemBad.ok && gemBad.reason === 'missing_drop_id', 'uid:null 보석 장착 거래 거부');
+}
+
+// 닷 반례 8: 보석 반환 멱등성 — 같은 요청 재도착·저장 재로딩 후에도 1회만
+{
+  let item = generateItem(createRng(21), { templateId: 'crown_of_embers', dropId: 'drop_save1_200' });
+  if (item.sockets.length < 2) item = { ...item, sockets: [null, null] };
+  const total = (it, iv) => Object.values(iv).reduce((a, b) => a + b, 0)
+    + it.sockets.filter(Boolean).length;
+  const insTx = makeGemTxId(item.uid, 0, 1);
+  eq(insTx, 'gemtx_drop_save1_200_0_1', 'makeGemTxId 형식');
+  eq(makeGemTxId(null, 0, 1), null, 'uid 없으면 tx id 없음');
+  const ins = insertGemWithInventory(item, { ruby: 1 }, 'ruby', 0,
+    { requestId: insTx, processedGemTxIds: [] });
+  ok(ins.ok && ins.processedGemTxIds.includes(insTx), '장착 tx 원장 기록');
+  // 같은 장착 요청 재도착: 차감·소켓 모두 무변경
+  const insAgain = insertGemWithInventory(ins.item, ins.gemInventory, 'ruby', 0,
+    { requestId: insTx, processedGemTxIds: ins.processedGemTxIds });
+  ok(!insAgain.ok && insAgain.reason === 'already_processed'
+    && insAgain.item === ins.item && insAgain.gemInventory === ins.gemInventory,
+    '장착 요청 재도착 무변경');
+  const extTx = makeGemTxId(item.uid, 0, 2);
+  const ext = extractGemToInventory(ins.item, ins.gemInventory, 0,
+    { requestId: extTx, processedGemTxIds: ins.processedGemTxIds });
+  ok(ext.ok && ext.gemInventory.ruby === 1 && total(ext.item, ext.gemInventory) === 1,
+    '반환 1회 반영');
+  // 저장 -> 재로딩(JSON 왕복) 후 같은 반환 요청 재도착
+  const save = JSON.parse(JSON.stringify({
+    item: ext.item, gemInventory: ext.gemInventory,
+    processedGemTxIds: ext.processedGemTxIds,
+  }));
+  const replay = extractGemToInventory(save.item, save.gemInventory, 0,
+    { requestId: extTx, processedGemTxIds: save.processedGemTxIds });
+  ok(!replay.ok && replay.reason === 'already_processed'
+    && replay.gemInventory.ruby === 1 && total(replay.item, replay.gemInventory) === 1,
+    '재로딩 후 반환 재요청 무변경');
+  // 옛 아이템 상태(보석 장착본)를 다시 써도 원장이 있으면 반환 복제 불가
+  const staleReplay = extractGemToInventory(ins.item, save.gemInventory, 0,
+    { requestId: extTx, processedGemTxIds: save.processedGemTxIds });
+  ok(!staleReplay.ok && staleReplay.reason === 'already_processed'
+    && staleReplay.gemInventory === save.gemInventory, '옛 상태 재생도 원장으로 차단');
+  // 잘못된 requestId는 무변경 거부, 새 tx로는 정상 재장착 가능
+  const badTx = extractGemToInventory(save.item, save.gemInventory, 0,
+    { requestId: '', processedGemTxIds: save.processedGemTxIds });
+  ok(!badTx.ok && badTx.reason === 'invalid_request_id', '빈 requestId 거부');
+  const reIns = insertGemWithInventory(save.item, save.gemInventory, 'ruby', 0,
+    { requestId: makeGemTxId(item.uid, 0, 3), processedGemTxIds: save.processedGemTxIds });
+  ok(reIns.ok && total(reIns.item, reIns.gemInventory) === 1, '새 tx 재장착 정상·총량 보존');
 }
 
 // 템플릿 조회 실패는 null
