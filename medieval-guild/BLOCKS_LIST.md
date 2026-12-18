@@ -31,7 +31,37 @@
 
 > 두 파일은 이 브랜치에서 수정하지 않았다(충돌 0). 조립 시 `src/dungeon/story.js`·`rules.js`의 데이터를 companions.js/chronicle.js 인터페이스로 옮겨 달아주면 된다.
 
-## 3. 뮤즈 추가 배정 4종 (아직 미머지 — 본체에 임시 구현 존재)
+## 3. Batch 1 — 1차 5블록 본체 조립 완료 (`choco/dark-salt-batch-1`, origin/main `77ed92c` 기준)
+
+> 뮤즈 PR #77·#79·#80·#81·#82 의 `src/rpg/*.js` + `qa/rpg_*_test.js` 만 `git fetch` 후 checkout으로 흡수했다(뮤즈 PR 자체는 머지하지 않고, 본 PR 머지 후 superseded로 닫는다).
+> 본체의 기존 6슬롯 장비·24칸 인벤토리·`state.rpg` 저장 형식·기존 QA(81/81·46/46)는 깨지지 않게 **어댑터**(`src/dungeon/rules.js`, `src/fsm.js`)로 경계를 맞췄다.
+
+| 블록 (뮤즈 PR) | 파일 | 본체 어댑터(연결 지점) | 상태 |
+|---|---|---|---|
+| `hero_classes.js` (#79) | `src/rpg/hero_classes.js` · `qa/rpg_hero_classes_test.js` | `rules.js` — `HERO_CLASS_MUSE_ID`(warrior↔ash_knight·mage↔flame_mage·rogue↔shadow_assassin) · `HERO_CLASSES`/`CLASS_SKILLS`를 뮤즈 `HERO_CLASSES`·`getSkill`·`classStats`에서 생성(스킬 id·fx 슬롯은 3D 엔진 계약 유지). `heroTitleOf`·`heroLineOf`·`heroMuseStats` 노출. UI 타이틀·HUD 스킬바·드로어에 뮤즈 이름/칭호(예: `아셀 · Lv.1 · 잿빛 순례자`) 표시 | ✅ 조립 완료 |
+| `boss_raids.js` (#80) | `src/rpg/boss_raids.js` · `qa/rpg_boss_raids_test.js` | `rules.js` — `BOSS_RAID_OF_ENEMY { azgorath: 'azgoras' }` · `bossRaidPhase`(70/40/15%·enrageSec) · `bossRaidPattern`(페이즈별 풀, 결정론 turn 순환) · `bossRaidDamage`(본체 보스 dmg 스케일 0.55배 어댑터) · `bossPartyScale`(3인 파티=1.0 정규화). `dungeon3d.js updateBoss`가 페이즈 전환 연출·패턴(원형 장판 `abyss_rift`/`salt_storm`, 직선 `lord_judgement`)을 뮤즈 패턴표로 고름 | ✅ 조립 완료 |
+| `alchemy_craft.js` (#81) | `src/rpg/alchemy_craft.js` · `qa/rpg_alchemy_craft_test.js` | `rules.js` — `enhanceQuote`/`enhanceAttempt`(강화석 `dg.stones`=뮤즈 `iron_scrap` 1:1 + `salt_shard` + 은화, 성공률 95→35%, 실패 시 레벨 유지) · `craftQuote`. FSM `DUNGEON_ENHANCE`·`DUNGEON_CRAFT`. UI — 드로어 [장비] 탭 `⚒ 강화 +N → +N+1` 버튼, 대장간 시설=드로어, 연금술사 모달에 레시피 7종 제작 버튼(체력/마나 물약·힘/수호/활력 영약·숫돌·갑옷 보강재). 분해 시 `dismantle` 등급별 재료 추가 산출 | ✅ 조립 완료 |
+| `items_legendary.js` (#77) | `src/rpg/items_legendary.js` · `qa/rpg_items_test.js` | `rules.js` — `LEGEND_SLOT_TO_BODY`(helm→helmet, amulet→ring: 7부위를 본체 6슬롯으로 매핑) · `museItemOf`/`gearOfInstance`/`equippedGearStats`(접사 5·보석 소켓·세트 2/4 합산, `aggregateStats` 상한) · `legendInstanceOf` · `rollKillLoot`가 전설 등급에 `generateItem({rarity:'legendary', dropId: makeDropId('dg', seq)})` + 동반 보석을 붙임. `DUNGEON_PICKUP`이 고유 uid 인스턴스 지급, FSM `DUNGEON_SOCKET_GEM`/`DUNGEON_EXTRACT_GEM`(makeGemTxId·processedGemTxIds 원장), 분해·장착·비교·UI 표시 호환 | ✅ 조립 완료 |
+| `world_events.js` (#82) | `src/rpg/world_events.js` · `qa/rpg_world_events_test.js` | `fsm.js resolveFloorWorldEvent` — 1·2·3층 진입(입장·포탈·하강)마다 비밀 보물방(5%)·보물 고블린(8%, 턴 제한)·저주받은 궤짝(12%)을 결정론 rng로 굴려 정산. 보상 은화는 `settleWorldEventReward`로 `claimedEventIds` 원장과 함께 반영(중복 수령 차단), 성소 4종은 `activeShrines`로 층마다 `tickShrineEffects`·`shrineModifiers`가 `playerStats`에 반영. **닷 #82 리뷰 반영: 소수 은화 잔액 보존** — `Number.isSafeInteger` 제거 → `Number.isFinite(n) && n >= 0` (287.20896 + 18 = 305.20896), 어댑터 `settleSilver`도 반올림 제거 | ✅ 조립 완료 |
+
+### 닷(#105) 후속 리뷰 2건 반영
+- **`src/dungeon/banter.js` BYOK 보안 강화**: `sessionStorage`/`localStorage`/쿠키/IndexedDB **0건**(소스 주석까지 제거). Gemini 키는 사용자가 설정(☰)에서 `키 켜고 저장`을 누른 **현재 탭의 JS 메모리 변수(`memKey`)에만** 유지 → 새로고침·탭 종료 시 즉시 소멸. 설정 모달에 `GEMINI_NOTICE`("외부(Google Gemini)로 프롬프트가 전송되며 API 요금이 발생할 수 있고, 새로고침 시 키가 초기화됩니다") 명시. 키가 없으면 외부 호출 0회(단위 QA D44·D45 + 실화면 E2E에서 스파이 fetch 0회 확인).
+- **`src/main.js` WebGL 실패 안내 분리**: `bootError(err, kind)` — `location.protocol === 'file:'` 일 때만 로컬 서버(`python3 -m http.server 8080`) 안내, 공개 HTTPS에서는 최신 브라우저·하드웨어 가속(GPU) 안내(`bootError('...', 'webgl')`).
+
+### Batch 1 검증 결과 (2026-12-18)
+| 스위트 | 결과 |
+|---|---|
+| `qa/run.html` (엔진 불변식 + HUD) | **81/81 PASS** |
+| `qa/rpg_muse.html` | **46/46 PASS** |
+| `qa/dungeon.html` (48 → **57건**: BYOK 6건 갱신 + D49~D57 Batch 1 9건) | **57/57 PASS** |
+| `qa/muse_blocks.html` (흡수한 뮤즈 5블록 + companions/chronicle 단위 테스트, 브라우저 실행 하네스) | **6/6 파일 PASS** — hero_classes 34 · boss_raids 62 · alchemy_craft 41 · items_legendary 1479 checks · world_events 80(+소수 은화 4) · companions+chronicle 56 |
+| `qa/lint_modules.py` | ✅ OK (모듈 27개) |
+| `qa/live_dungeon.py --lite` 실화면 E2E | **데스크톱 36/36 · 모바일 35/35 PASS** (콘솔 에러 0 · HTTP 404 0) |
+| 스크린샷 | `downloads/dark-salt-b1-village.png` · `dark-salt-b1-upgrade.png` · `dark-salt-b1-dungeon.png` (+ `-mobile` 3종) |
+
+> 참고: 뮤즈 `qa/rpg_*_test.js` 는 `node:assert/strict`·`process.exit` 를 쓰는 node 전용 테스트라, 이 환경에 node 가 없어 `qa/muse_blocks.html`(importmap 으로 `node:assert/strict` 를 `qa/muse_assert_shim.js` 로 매핑)으로 브라우저에서 원문 그대로 실행했다. 파일 자체는 뮤즈 PR 원본과 동일(수정 없음).
+
+
 
 | 블록 | 뮤즈 배정 | 본체 임시 구현 위치 | 조립 방식 |
 |---|---|---|---|
@@ -51,9 +81,12 @@
 
 ## 5. 최종 조립 체크리스트 (앞으로 할 일)
 
+- [x] **Batch 1 (1차 5블록)** — `hero_classes` · `boss_raids` · `alchemy_craft` · `items_legendary` · `world_events` 본체 어댑터 연결 + `#105` 리뷰 2건(BYOK 메모리 전용 · WebGL 안내 분리) + `#82` 소수 은화 보존 반영 (PR `choco/dark-salt-batch-1`, 사용자 승인 후 머지)
 - [ ] 뮤즈 `companions.js` · `chronicle.js` ↔ `src/dungeon/rules.js`/`story.js` 데이터 브리지 연결(중복 정의 제거)
-- [ ] 뮤즈 `hero_classes.js` · `boss_raids.js` · `alchemy_craft.js` · `items_legendary.js` 머지 후 본체 임시 구현과 스키마 diff 확인 → 테스트 통과 시 교체
-- [ ] 강화석 장비 강화(대장간) UI — 드로어 [장비] 탭에 추가(스키마 `stones`, `salvageValue` 준비됨)
+- [x] 강화석 장비 강화(대장간) UI — 드로어 [장비] 탭 + 연금술사 모달 제작 UI (Batch 1)
+- [ ] Batch 2 (다음 5블록: 뮤즈 PR #83~#87 등 닷 검수 완료분) — 30번 블록까지 5개 단위 순차 조립
+- [ ] 뮤즈 PR #77·#79·#80·#81·#82 — 본 PR 머지 후 superseded로 닫기(내용은 전부 이 브랜치에 흡수됨)
+- [ ] `DUNGEON_KILL` 드롭의 전설 등급 외(rare/epic) 뮤즈 아이템 등급 확장 — 현재는 전설 등급만 뮤즈 `generateItem` 사용
 - [ ] 스토리 동료 전용 스킬 3종 연출 고도화(카엘라 화염 폭발·세라 치유 성역·발렌 창 돌격) — 현재 기본 kind(fire/holy/spear) 동작
 - [ ] 라이브 배포 후 모바일 실기기에서 BGM·컷신 자동재생 정책(첫 터치 후 재생) 확인
 - [ ] `qa/run_qa_browser.py`가 `run.html`의 81/81을 DOM 텍스트로도 판정하도록 결과 추출 보강(현재 PASS 텍스트 확인)

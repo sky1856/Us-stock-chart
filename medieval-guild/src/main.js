@@ -27,13 +27,23 @@ async function loadJson(path) {
   return res.json();
 }
 
-function bootError(err) {
+function bootError(err, kind = 'load') {
   const b = document.getElementById('boot');
   if (!b) return;
   b.hidden = false;
-  b.innerHTML = `<div class="sw-boot-card"><b>대륙을 펼 수 없습니다</b>
-    <p>로컬 서버로 열어야 합니다. 저장소 폴더에서 <code>python3 -m http.server 8080</code> 실행 후
-    <code>http://localhost:8080/medieval-guild/</code> 로 접속하세요.</p>
+  // file:// 로 직접 연 경우에만 로컬 서버 안내를 띄운다. 공개 HTTPS 배포에서는 지원 브라우저/하드웨어 가속 안내.
+  const isFile = typeof location !== 'undefined' && location.protocol === 'file:';
+  const localGuide = '로컬 서버로 열어야 합니다. 저장소 폴더에서 <code>python3 -m http.server 8080</code> 실행 후\n    <code>http://localhost:8080/medieval-guild/</code> 로 접속하세요.';
+  let title = '대륙을 펼 수 없습니다';
+  let guide = isFile ? localGuide : '데이터 파일을 불러오지 못했습니다. 네트워크 연결을 확인한 뒤 새로고침하세요.';
+  if (kind === 'webgl') {
+    title = '이 브라우저에서 WebGL을 시작할 수 없습니다';
+    guide = isFile
+      ? localGuide
+      : '최신 Chrome·Edge·Firefox·Safari에서 열고, 브라우저 설정의 <b>하드웨어 가속(GPU)</b>이 켜져 있는지 확인하세요. 원격 접속·가상 환경·저전력 모드에서는 WebGL이 막힐 수 있습니다.';
+  }
+  b.innerHTML = `<div class="sw-boot-card"><b>${title}</b>
+    <p>${guide}</p>
     <small>${String((err && err.message) || err)}</small></div>`;
 }
 
@@ -56,7 +66,7 @@ async function main() {
     reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   });
   if (!world) {
-    bootError('이 브라우저에서 WebGL을 시작할 수 없습니다.');
+    bootError('이 브라우저에서 WebGL을 시작할 수 없습니다.', 'webgl');
     return;
   }
 

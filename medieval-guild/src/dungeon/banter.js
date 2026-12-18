@@ -1,14 +1,15 @@
 // banter.js — Gemini BYOK 동료 대사(선택 기능).
-// 보안 기준(Dot 검수): 키는 저장소 코드·브라우저 영구 저장소(localStorage)·로그에 남기지 않는다.
-// 사용자가 직접 입력한 키는 sessionStorage(탭 세션)에만 임시 보관되고 창을 닫으면 자동 소멸한다.
-// 키 미입력·오프라인·할당량 초과 시 즉시 로컬 전술 대사로 폴백해 플레이가 막히지 않는다.
+// 보안 기준(Dot #105 후속 리뷰): 브라우저 웹 스토리지·쿠키·IndexedDB 사용 0건(코드·주석 모두).
+// 사용자가 설정(☰)에서 명시적으로 저장을 누른 Gemini API 키는 '현재 탭의 JS 메모리 변수'(이 모듈의 memKey)에만
+// 머물고, 새로고침하거나 탭을 닫으면 즉시 사라진다. 서버·로그·저장소 어디에도 남기지 않는다.
+// 키가 없으면 외부(Google Gemini) 네트워크 호출은 0회이며, 항상 로컬 전술 대사로 즉시 폴백한다.
 // 실시간 전투의 0ms 판단은 전부 dungeon3d.js(로컬 AI)가 담당하며, 이 모듈은 비동기 대사 생성만 맡는다.
 import { WORLD_CONTEXT } from './story.js';
 
-export const GEMINI_KEY_STORAGE = 'ashen:geminiKey'; // sessionStorage 키 이름(영구 저장 아님)
 export const GEMINI_MODEL = 'gemini-2.5-flash';
 export const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 export const BANTER_TIMEOUT_MS = 3500;
+export const GEMINI_NOTICE = '외부(Google Gemini)로 프롬프트가 전송되며 API 요금이 발생할 수 있고, 새로고침 시 키가 초기화됩니다.';
 
 const KEY_RE = /^[A-Za-z0-9_\-]{20,120}$/;
 
@@ -26,41 +27,29 @@ export function maskKey(raw) {
   return k.slice(0, 4) + '•'.repeat(Math.min(12, k.length - 8)) + k.slice(-4);
 }
 
-let memKey = ''; // sessionStorage를 못 쓰는 환경(프라이버시 모드)의 메모리 임시 보관 — 탭 종료 시 소멸
-function storeOf(storage) {
-  if (storage) return storage;
-  try { return window.sessionStorage; } catch { return null; }
+// 현재 탭의 JS 메모리 전용 — 파일·저장소·서버 어디에도 기록하지 않는다. 새로고침 시 초기화.
+let memKey = '';
+let memEnabled = false; // 사용자가 설정에서 명시적으로 '켬' 상태인지
+
+export function getKey() {
+  return memEnabled ? sanitizeKey(memKey) : '';
 }
-export function getKey(storage) {
-  if (storage === undefined) {
-    const st = storeOf(null);
-    if (!st) return sanitizeKey(memKey);
-    try { return sanitizeKey(st.getItem(GEMINI_KEY_STORAGE) || ''); } catch { return ''; }
-  }
-  try { return sanitizeKey(storage ? storage.getItem(GEMINI_KEY_STORAGE) || '' : ''); } catch { return ''; }
-}
-export function setKey(raw, storage) {
+export function setKey(raw) {
   const k = sanitizeKey(raw);
   if (!isValidKey(k)) return { ok: false, reason: 'invalid' };
-  if (storage === undefined) {
-    const st = storeOf(null);
-    if (!st) { memKey = k; return { ok: true, masked: maskKey(k), persist: 'memory' }; }
-    try { st.setItem(GEMINI_KEY_STORAGE, k); return { ok: true, masked: maskKey(k), persist: 'session' }; } catch { memKey = k; return { ok: true, masked: maskKey(k), persist: 'memory' }; }
-  }
-  if (!storage) return { ok: false, reason: 'no_storage' };
-  try { storage.setItem(GEMINI_KEY_STORAGE, k); return { ok: true, masked: maskKey(k), persist: 'session' }; } catch { return { ok: false, reason: 'no_storage' }; }
+  memKey = k;
+  memEnabled = true;
+  return { ok: true, masked: maskKey(k), persist: 'memory' };
 }
-export function clearKey(storage) {
+export function clearKey() {
   memKey = '';
-  if (storage === undefined) {
-    const st = storeOf(null);
-    try { if (st) st.removeItem(GEMINI_KEY_STORAGE); } catch { /* 무시 */ }
-    return true;
-  }
-  try { if (storage) storage.removeItem(GEMINI_KEY_STORAGE); } catch { /* 무시 */ }
+  memEnabled = false;
   return true;
 }
-export function hasKey(storage) { return isValidKey(getKey(storage)); }
+export function hasKey() { return memEnabled && isValidKey(memKey); }
+export function isEnabled() { return hasKey(); }
+/** 새로고침 시 페이지가 내려가면 메모리 변수까지 초기화된다(테스트용 초기화 훅). */
+export function resetMemoryKey() { memKey = ''; memEnabled = false; }
 
 /* ── 이벤트별 프롬프트 ───────────────────────────────────── */
 const EVENT_HINT = {
@@ -138,7 +127,7 @@ export function buildRequest(rawKey, prompt) {
 /** 비동기 대사 요청 — 키 없으면 즉시 로컬 폴백. 절대 예외를 던지지 않는다. */
 export async function requestBanter(event, data = {}, opts = {}) {
   const fallback = localBanter(event, data);
-  const key = getKey(opts.storage);
+  const key = getKey();
   if (!isValidKey(key)) return { text: fallback, source: 'local' };
   const fetchImpl = opts.fetchImpl || (typeof fetch === 'function' ? fetch : null);
   if (!fetchImpl) return { text: fallback, source: 'local' };
@@ -146,6 +135,7 @@ export async function requestBanter(event, data = {}, opts = {}) {
   const req = buildRequest(key, buildPrompt(event, data));
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   let timer = null;
+  // 키가 없으면 위에서 이미 로컬 폴백 — 이 아래의 외부 fetch는 키가 있을 때만 실행된다.
   // 사용자 정의 fetch가 AbortSignal을 무시하는 경우에도 반드시 timeoutMs 안에 폴백으로 복귀한다.
   const timeoutP = new Promise((_, reject) => {
     timer = setTimeout(() => { try { ctrl && ctrl.abort(); } catch { /* */ } reject(new Error('banter timeout')); }, timeoutMs);

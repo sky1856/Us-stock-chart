@@ -20,9 +20,10 @@ export const TRANSITIONS = Object.freeze({
     REPAY: 'HUB', REST: 'HUB', OPEN_LEDGER: 'HUB', PLAN_ROUTE: 'ROUTE',
     BUY_GEAR: 'HUB', EQUIP_GEAR: 'HUB', SELL_GEAR: 'HUB',
     ACCEPT_QUEST: 'HUB', CLAIM_QUEST_REWARD: 'HUB', START_COMBAT: 'COMBAT',
-    // 심연 던전 — 입장과 심연 장비 관리(장착·해제·분해)
+    // 심연 던전 — 입장과 심연 장비 관리(장착·해제·분해) · 뮤즈 블록 어댑터(강화·제작·보석)
     ENTER_DUNGEON: 'DUNGEON', DUNGEON_EQUIP: 'HUB', DUNGEON_UNEQUIP: 'HUB', DUNGEON_SALVAGE: 'HUB',
     DUNGEON_HIRE: 'HUB', DUNGEON_TOGGLE_ALLY: 'HUB',
+    DUNGEON_ENHANCE: 'HUB', DUNGEON_CRAFT: 'HUB', DUNGEON_SOCKET_GEM: 'HUB', DUNGEON_EXTRACT_GEM: 'HUB',
   },
   MARKET: {
     BUY: 'MARKET', SELL: 'MARKET', BUY_RUMOR: 'MARKET',
@@ -42,6 +43,7 @@ export const TRANSITIONS = Object.freeze({
     // 거점 마을 · 용병/스토리 동료 · 스토리 연대기
     DUNGEON_WARP: 'DUNGEON', DUNGEON_TO_VILLAGE: 'DUNGEON', DUNGEON_INN: 'DUNGEON', DUNGEON_BUY_POTION: 'DUNGEON',
     DUNGEON_HIRE: 'DUNGEON', DUNGEON_TOGGLE_ALLY: 'DUNGEON', DUNGEON_STORY_SEEN: 'DUNGEON', DUNGEON_STORY_CHOICE: 'DUNGEON',
+    DUNGEON_ENHANCE: 'DUNGEON', DUNGEON_CRAFT: 'DUNGEON', DUNGEON_SOCKET_GEM: 'DUNGEON', DUNGEON_EXTRACT_GEM: 'DUNGEON',
   },
   ENDING: {},
 });
@@ -50,7 +52,8 @@ export const TRANSITIONS = Object.freeze({
 const RPG_INTENTS = new Set(['BUY_GEAR', 'SELL_GEAR', 'EQUIP_GEAR', 'ACCEPT_QUEST', 'CLAIM_QUEST_REWARD', 'START_COMBAT', 'COMBAT_ACTION',
   'ENTER_DUNGEON', 'DUNGEON_KILL', 'DUNGEON_PICKUP', 'DUNGEON_DESCEND', 'DUNGEON_VICTORY', 'DUNGEON_NEXT_RUN', 'DUNGEON_DEFEAT', 'DUNGEON_EXIT',
   'DUNGEON_EQUIP', 'DUNGEON_UNEQUIP', 'DUNGEON_SALVAGE', 'DUNGEON_WARP', 'DUNGEON_TO_VILLAGE', 'DUNGEON_INN', 'DUNGEON_BUY_POTION',
-  'DUNGEON_HIRE', 'DUNGEON_TOGGLE_ALLY', 'DUNGEON_STORY_SEEN', 'DUNGEON_STORY_CHOICE']);
+  'DUNGEON_HIRE', 'DUNGEON_TOGGLE_ALLY', 'DUNGEON_STORY_SEEN', 'DUNGEON_STORY_CHOICE',
+  'DUNGEON_ENHANCE', 'DUNGEON_CRAFT', 'DUNGEON_SOCKET_GEM', 'DUNGEON_EXTRACT_GEM']);
 
 /** state.rpg.dungeon을 보장(구세이브 마이그레이션) — 복제 상태에서만 호출. */
 function ensureDungeon(s) {
@@ -61,6 +64,25 @@ function ensureDungeon(s) {
 
 function activeRunOf(state) {
   return state && state.rpg && state.rpg.dungeon ? state.rpg.dungeon.activeRun : null;
+}
+
+/** 보석 소켓 장착/추출 가능 판정(뮤즈 items_legendary 보석 트랜잭션 전 사전 검사). */
+function gemQuote(state, intent, mode) {
+  const dg = Dungeon.dungeonOf(state);
+  const inst = Dungeon.findInstance(dg, String(intent.uid || ''));
+  if (!inst) return { ok: false, reason: '보유하지 않은 심연 장비입니다.' };
+  if (!inst.rarity) return { ok: false, reason: '보석 소켓은 전설·접사 장비에만 있습니다.' };
+  const L = Dungeon.MUSE.Legendary;
+  if (mode === 'socket') {
+    const gemId = String(intent.gemId || '');
+    if (!L.getGem(gemId)) return { ok: false, reason: '없는 보석입니다.' };
+    if (Math.max(0, Math.floor(Number(dg.gems && dg.gems[gemId]) || 0)) < 1) return { ok: false, reason: '보유한 보석이 없습니다.' };
+    if ((inst.sockets || []).indexOf(null) < 0) return { ok: false, reason: '빈 소켓이 없습니다.' };
+  } else {
+    const idx = Number(intent.socketIndex);
+    if (!Number.isInteger(idx) || !(inst.sockets || [])[idx]) return { ok: false, reason: '빈 소켓입니다.' };
+  }
+  return { ok: true };
 }
 
 /** 아직 보지 않은 스토리 이벤트를 큐에 넣는다(중복 무시). */
@@ -105,12 +127,29 @@ function grantCompanionXp(s, amount) {
   }
 }
 
-/** 전리품 1개를 상태에 반영(은화·강화석·장비 인스턴스·빈 슬롯 자동 장착). */
+/** 전리품 1개를 상태에 반영(은화·강화석·장비 인스턴스·빈 슬롯 자동 장착).
+ *  전설 등급은 뮤즈 items_legendary 인스턴스(접사·세트·소켓)를 고유 uid로 지급하고, 보석이 함께 나온다. */
 function applyDropToState(s, dg, run, drop, effects) {
   let item = null;
+  let gear = null;
   if (drop.silver > 0) { s.silver += drop.silver; run.loot.silver += drop.silver; }
   if (drop.stones > 0) { dg.stones += drop.stones; run.loot.stones += drop.stones; }
-  if (drop.itemId) {
+  if (drop.gemId && dg.gems && Dungeon.GEM_IDS.includes(drop.gemId)) {
+    dg.gems[drop.gemId] = Math.max(0, Math.floor(Number(dg.gems[drop.gemId]) || 0)) + 1;
+    dg.gems[drop.gemId] = Math.min(99, dg.gems[drop.gemId]);
+    if (effects) effects.push({ type: 'TOAST', text: '보석 획득 — ' + drop.gemId });
+  }
+  if (drop.legend) {
+    const legInst = Dungeon.legendInstanceOf(drop.legend);
+    if (legInst) {
+      dg.inventory.push(legInst);
+      gear = Dungeon.gearOfInstance(legInst);
+      if (gear && !dg.equipped[gear.slot]) dg.equipped[gear.slot] = legInst.uid;
+      run.loot.items += 1;
+      if (legInst.rarity === 'legendary') { dg.legendary += 1; run.loot.legendary += 1; }
+      item = { uid: legInst.uid, gear, autoEquipped: dg.equipped[gear.slot] === legInst.uid, legend: true };
+    }
+  } else if (drop.itemId) {
     const g = Dungeon.getDungeonGear(drop.itemId);
     if (g) {
       const uid = Dungeon.nextUid(dg);
@@ -118,21 +157,115 @@ function applyDropToState(s, dg, run, drop, effects) {
       if (!dg.equipped[g.slot]) dg.equipped[g.slot] = uid;
       run.loot.items += 1;
       if (g.grade === 'legendary') { dg.legendary += 1; run.loot.legendary += 1; }
+      gear = g;
       item = { uid, gear: g, autoEquipped: dg.equipped[g.slot] === uid };
     }
   }
   const parts = [];
-  if (drop.itemId && item) parts.push(Dungeon.GRADE_LABEL[item.gear.grade] + ' ' + item.gear.name);
+  if (item && gear) parts.push(Dungeon.GRADE_LABEL[gear.grade] + ' ' + gear.name);
   if (drop.silver > 0) parts.push('+' + drop.silver + ' 은화');
   if (drop.stones > 0) parts.push('강화석 +' + drop.stones);
+  if (drop.gemId) parts.push('보석 ' + drop.gemId);
   pushLedger(s, '[심연] 전리품 획득 · ' + (parts.join(' · ') || '빈 상자'), { kind: 'dungeon', net: drop.silver });
-  if (drop.itemId && item) recordVerdict(s, { kind: 'dungeon', text: '심연 전리품 — ' + Dungeon.GRADE_LABEL[item.gear.grade] + ' ' + item.gear.name });
+  if (item && gear) recordVerdict(s, { kind: 'dungeon', text: '심연 전리품 — ' + Dungeon.GRADE_LABEL[gear.grade] + ' ' + gear.name });
   if (effects) {
-    effects.push({ type: 'DUNGEON_PICKUP_RESULT', dropId: drop.id, itemId: drop.itemId || null, grade: drop.grade || null, silver: drop.silver, stones: drop.stones, uid: item ? item.uid : null, autoEquipped: !!(item && item.autoEquipped) });
-    effects.push({ type: 'SFX', id: drop.grade === 'legendary' ? 'legendary' : drop.grade === 'rare' ? 'rare' : 'coin' });
-    if (drop.itemId && item) effects.push({ type: 'TOAST', text: Dungeon.GRADE_LABEL[item.gear.grade] + ' 획득 — ' + item.gear.name + (item.autoEquipped ? ' (장착)' : '') });
+    const gradeNow = item && gear ? gear.grade : (drop.grade || null);
+    effects.push({ type: 'DUNGEON_PICKUP_RESULT', dropId: drop.id, itemId: item && gear ? gear.id : (drop.itemId || null), grade: gradeNow, silver: drop.silver, stones: drop.stones, uid: item ? item.uid : null, autoEquipped: !!(item && item.autoEquipped), legend: !!drop.legend });
+    effects.push({ type: 'SFX', id: gradeNow === 'legendary' ? 'legendary' : gradeNow === 'rare' ? 'rare' : 'coin' });
+    if (item && gear) effects.push({ type: 'TOAST', text: Dungeon.GRADE_LABEL[gear.grade] + ' 획득 — ' + gear.name + (item.autoEquipped ? ' (장착)' : '') });
   }
   return item;
+}
+
+/** 바닥에 떨어지는 전리품 1개 추가(월드 이벤트 보상 등) — pendingDrops 상한 40 유지. */
+function pushPendingDrop(run, drop) {
+  run.dropSeq += 1;
+  const d = { id: 'd' + run.dropSeq, killId: drop.killId || ('evt-' + run.dropSeq), enemyType: drop.enemyType || 'event', silver: drop.silver || 0, stones: drop.stones || 0, itemId: drop.itemId || null, grade: drop.grade || null, floor: run.floor, ...(drop.legend ? { legend: drop.legend } : {}), ...(drop.gemId ? { gemId: drop.gemId } : {}) };
+  run.pendingDrops.push(d);
+  if (run.pendingDrops.length > 40) run.pendingDrops.shift();
+  return d;
+}
+
+/** 뮤즈 world_events.js — 층 진입 경 돌발 조우(비밀 보물방·보물 고블린·저주받은 궤적)를 결정론 rng로 정산한다.
+ *  보상 은화는 settleWorldEventReward로 수령 원장(claimedEventIds)과 한 번에 반영해 중복 수령을 막는다. */
+function resolveFloorWorldEvent(s, dg, run, rng, floor, effects) {
+  if (floor < 1 || !run) return;
+  const WE = Dungeon.WorldEvents;
+  const settleSilver = (eventId, silver, kind, label) => {
+    // 닷 리뷰(#82): 소수 은화 잔액(예: 287.20896)을 반올림하지 않고 그대로 더한다.
+    const grant = typeof silver === 'number' && Number.isFinite(silver) && silver >= 0 ? silver : 0;
+    const settle = WE.settleWorldEventReward({ silver: s.silver, claimedEventIds: dg.claimedEventIds }, eventId, { silver: grant });
+    if (!settle.ok) return false;
+    s.silver = settle.save.silver;
+    dg.claimedEventIds = [...settle.save.claimedEventIds].slice(-200);
+    effects.push({ type: 'TOAST', text: label + ' · +' + settle.silverGranted + ' 은화' });
+    return true;
+  };
+  // 1) 비밀 보물방
+  if (WE.rollSecretRoom(rng, { discoveryBonus: Dungeon.WORLD_EVENT.secretChanceBonus })) {
+    dg.eventSeq += 1;
+    const eventId = WE.makeEventId('dg', dg.eventSeq, 'secret');
+    const claim = WE.claimSecretRoomLoot(WE.createSecretRoom({ eventId, floor }), rng);
+    if (claim.ok && claim.loot && eventId) {
+      settleSilver(eventId, claim.loot.silver, 'secret_room', '비밀 보물방 발견');
+      if (claim.loot.shrineId) {
+        const applied = WE.applyShrine(dg.activeShrines, claim.loot.shrineId);
+        if (applied.ok) dg.activeShrines = applied.effects;
+        const sh = WE.getShrine(claim.loot.shrineId);
+        if (sh) effects.push({ type: 'TOAST', text: '성소의 힘 — ' + sh.name + ' (' + sh.durationTurns + '층)' });
+      }
+      if (claim.loot.itemTier) {
+        const dropId = WE.makeEventId('dg', ++dg.seq, 'evt');
+        const loot = Dungeon.rollKillLoot(rng, claim.loot.itemTier === 'legendary' ? 'azgorath' : 'skeleton_champion', { luck: 0, level: playerLevelOf(s), dropId });
+        pushPendingDrop(run, { enemyType: 'secret_room', silver: 0, stones: 0, itemId: loot.itemId, grade: loot.grade, legend: loot.legend, gemId: loot.gemId });
+      }
+      effects.push({ type: 'DUNGEON_WORLD_EVENT', kind: 'secret_room', shrineId: claim.loot.shrineId || null, silver: claim.loot.silver });
+    }
+  }
+  // 2) 보물 고블린 — 제한 턴 안에 플레이어 공격력으로 처치하면 보상, 넘기면 도망
+  if (WE.rollGoblinSpawn(rng)) {
+    dg.eventSeq += 1;
+    const eventId = WE.makeEventId('dg', dg.eventSeq, 'goblin');
+    let g = WE.createGoblinEncounter({ eventId, floor });
+    let reward = null;
+    const atk = Math.max(1, Math.round(Dungeon.playerStats(s).atk));
+    for (let t = 0; t < 8 && !g.defeated && !g.escaped; t += 1) {
+      const hit = WE.applyGoblinDamage(g, atk, { rng });
+      g = hit.state;
+      if (hit.defeated) { reward = hit.reward; break; }
+      g = WE.advanceGoblinTurn(g);
+    }
+    if (reward && eventId) {
+      const loot = Dungeon.rollKillLoot(rng, g.defeated && reward.itemTier === 'legendary' ? 'azgorath' : reward.itemTier ? 'skeleton_champion' : 'skeleton_warrior', { luck: 0, level: playerLevelOf(s), dropId: reward.itemTier ? WE.makeEventId('dg', ++dg.seq, 'evt') : null });
+      pushPendingDrop(run, { enemyType: 'treasure_goblin', silver: reward.silver, stones: 0, itemId: reward.itemTier ? loot.itemId : null, grade: reward.itemTier || null, legend: reward.itemTier ? loot.legend : null, gemId: reward.itemTier ? loot.gemId : null });
+      effects.push({ type: 'DUNGEON_WORLD_EVENT', kind: 'treasure_goblin', silver: reward.silver });
+      pushLedger(s, '[심연] 돌발 조우 · 보물 고블린 처치 — 은화 +' + reward.silver, { kind: 'dungeon', net: 0 });
+    } else {
+      effects.push({ type: 'DUNGEON_WORLD_EVENT', kind: 'treasure_goblin_escaped', silver: 0 });
+      effects.push({ type: 'TOAST', text: '보물 고블린이 도망쳤다…' });
+    }
+  }
+  // 3) 저주받은 궤적 — 열면 저주(은화 적음) 또는 횡재
+  if (WE.drawRng(rng) < 0.12) {
+    dg.eventSeq += 1;
+    const eventId = WE.makeEventId('dg', dg.eventSeq, 'chest');
+    const opened = WE.openCursedChest(WE.createCursedChest({ eventId, floor }), rng);
+    if (opened.ok && opened.loot && eventId) {
+      settleSilver(eventId, opened.loot.silver, 'cursed_chest', opened.cursed ? '저주받은 궤적 개봉(저주)' : '저주받은 궤적 개봉');
+      if (opened.curse) {
+        const applied = WE.applyShrine(dg.activeShrines, 'greed');
+        dg.activeShrines = applied.ok ? applied.effects.map((e) => ({ ...e, remainingTurns: Math.min(e.remainingTurns, opened.curse.durationTurns) })) : dg.activeShrines;
+      }
+      if (opened.loot.itemTier) {
+        const loot = Dungeon.rollKillLoot(rng, 'skeleton_champion', { luck: 0, level: playerLevelOf(s), dropId: WE.makeEventId('dg', ++dg.seq, 'evt') });
+        pushPendingDrop(run, { enemyType: 'cursed_chest', silver: 0, stones: 0, itemId: loot.itemId, grade: loot.grade, legend: loot.legend, gemId: loot.gemId });
+      }
+      effects.push({ type: 'DUNGEON_WORLD_EVENT', kind: 'cursed_chest', cursed: !!opened.cursed, silver: opened.loot.silver });
+    }
+  }
+}
+function playerLevelOf(s) {
+  return Prog.levelFromXp(s.rpg && s.rpg.chars && s.rpg.chars.asel ? s.rpg.chars.asel.xp : 0);
 }
 
 /** 거점 포탈로 층에 들어갔을 때 원정 성격을 보정한다(3층은 보스 레이드). */
@@ -415,6 +548,32 @@ export function can(state, intent, ctx) {
       const inst = Dungeon.findInstance(dg, String(intent.uid || ''));
       if (!inst) return { ok: false, reason: '보유하지 않은 심연 장비입니다.' };
       if (Dungeon.isEquippedUid(dg, inst.uid)) return { ok: false, reason: '장착 중인 장비는 먼저 해제하세요.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_ENHANCE': {
+      // 대장간 장비 강화(뮤즈 alchemy_craft.enhance) — 강화석·재료·은화를 소모한다.
+      const q = Dungeon.enhanceQuote(state, String(intent.uid || ''));
+      if (!q.ok) return { ok: false, reason: q.reason || '강화할 수 없습니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_CRAFT': {
+      // 연금술사/대장간 제작(뮤즈 alchemy_craft.craft) — 거점 마을·HUB에서만.
+      if (state.phase === 'DUNGEON') {
+        const run = activeRunOf(state);
+        if (!run || run.floor !== 0) return { ok: false, reason: '연금술·대장간 제작은 거점 마을에서만 할 수 있습니다.' };
+      }
+      const q = Dungeon.craftQuote(state, String(intent.recipeId || ''));
+      if (!q.ok) return { ok: false, reason: q.reason || '제작할 수 없습니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_SOCKET_GEM': {
+      const q = gemQuote(state, intent, 'socket');
+      if (!q.ok) return { ok: false, reason: q.reason };
+      return { ok: true };
+    }
+    case 'DUNGEON_EXTRACT_GEM': {
+      const q = gemQuote(state, intent, 'extract');
+      if (!q.ok) return { ok: false, reason: q.reason };
       return { ok: true };
     }
     case 'DUNGEON_WARP': {
@@ -852,7 +1011,11 @@ export function reduce(state, intent, ctx) {
       }
       s.phase = 'DUNGEON';
       const startCfg = Dungeon.floorConfig(dg.activeRun.floor);
-      if (dg.activeRun.floor >= 1) { dg.activeRun.elixirUsed = dg.elixir === true; dg.elixir = false; }
+      if (dg.activeRun.floor >= 1) {
+        dg.activeRun.elixirUsed = dg.elixir === true; dg.elixir = false;
+        dg.activeRun.elixirGuardUsed = dg.elixirGuard === true; dg.elixirGuard = false;
+        resolveFloorWorldEvent(s, dg, dg.activeRun, rng, dg.activeRun.floor, effects);
+      }
       pushLedger(s, '[턴 ' + String(s.turn).padStart(2, '0') + '] ' + (isVillage ? '거점 마을 입장' : isRaid ? '심연 레이드 도전' : '심연 던전 입장') + ' · ' + dg.activeRun.floor + '층 ' + startCfg.name + ' · ' + title, { kind: 'dungeon', net: 0 });
       // 스토리 연출 — 1막부터 3막까지 자연스럽게 해금된다.
       if (isVillage) unlockStory(s, 'act1_arrival', effects);
@@ -866,11 +1029,15 @@ export function reduce(state, intent, ctx) {
       const run = dg.activeRun;
       const enemy = Dungeon.ENEMIES[intent.enemyType];
       const killId = String(intent.killId);
-      const loot = Dungeon.rollKillLoot(rng, enemy.type, { luck: Prog.lootLuck(s) });
+      // 전설 아이템은 드롭 고유 uid(makeDropId)로 발급한다 — 재발급·중복 지급 방지.
+      dg.seq = Math.max(0, Math.floor(Number(dg.seq) || 0)) + 1;
+      const dropUid = Dungeon.MUSE.Legendary.makeDropId('dg', dg.seq);
+      const loot = Dungeon.rollKillLoot(rng, enemy.type, { luck: Prog.lootLuck(s), level: playerLevelOf(s), dropId: dropUid });
       run.dropSeq += 1;
       const drop = {
         id: 'd' + run.dropSeq, killId, enemyType: enemy.type, silver: loot.silver, stones: loot.stones,
-        itemId: loot.itemId || null, grade: loot.grade || null, floor: run.floor,
+        itemId: loot.legend ? null : (loot.itemId || null), grade: loot.grade || null, floor: run.floor,
+        ...(loot.legend ? { legend: loot.legend } : {}), ...(loot.gemId ? { gemId: loot.gemId } : {}),
       };
       run.pendingDrops.push(drop);
       if (run.pendingDrops.length > 40) run.pendingDrops.shift();
@@ -926,6 +1093,9 @@ export function reduce(state, intent, ctx) {
       const cfg = Dungeon.floorConfig(run.floor);
       if (run.floor === 2) unlockStory(s, 'floor2_enter', effects);
       else if (run.floor === 3) enterAbyssStory(s, effects);
+      // 뮤즈 world_events — 성소 지속을 1층 내리고 돌발 조우를 굴린다.
+      dg.activeShrines = Dungeon.MUSE.WorldEvents.tickShrineEffects(dg.activeShrines);
+      resolveFloorWorldEvent(s, dg, run, rng, run.floor, effects);
       pushLedger(s, '[심연] ' + run.floor + '층 진입 · ' + cfg.name + ' — ' + cfg.sub, { kind: 'dungeon', net: 0 });
       effects.push({ type: 'DUNGEON_DESCEND_RESULT', floor: run.floor, name: cfg.name });
       effects.push({ type: 'SFX', id: 'descend' });
@@ -1000,7 +1170,7 @@ export function reduce(state, intent, ctx) {
     case 'DUNGEON_EQUIP': {
       const dg = ensureDungeon(s);
       const inst = Dungeon.findInstance(dg, String(intent.uid));
-      const g = Dungeon.getDungeonGear(inst.itemId);
+      const g = Dungeon.gearOfInstance(inst);
       dg.equipped[g.slot] = inst.uid;
       effects.push({ type: 'SFX', id: 'paper' });
       break;
@@ -1014,15 +1184,95 @@ export function reduce(state, intent, ctx) {
     case 'DUNGEON_SALVAGE': {
       const dg = ensureDungeon(s);
       const inst = Dungeon.findInstance(dg, String(intent.uid));
-      const g = Dungeon.getDungeonGear(inst.itemId);
+      const g = Dungeon.gearOfInstance(inst);
       const val = Dungeon.salvageValue(g);
+      // 뮤즈 alchemy_craft.dismantle — 등급별 연금술·대장간 재료도 함께 나온다(구세이브 안전).
+      const dis = Dungeon.MUSE.AlchemyCraft.dismantle(dg.materials, { grade: g.grade });
+      if (dis.ok) dg.materials = { ...dg.materials, ...dis.inventory };
       dg.inventory = dg.inventory.filter((it) => it.uid !== inst.uid);
       s.silver += val.silver;
       dg.stones += val.stones;
       dg.salvaged += 1;
-      pushLedger(s, '[심연] 장비 분해 · ' + g.name + ' → +' + fSilver(val.silver) + ' 은화 · 강화석 +' + val.stones, { kind: 'dungeon', net: val.silver });
+      const matTxt = dis.ok ? Object.entries(dis.gained).map(([k, n]) => (Dungeon.MATERIAL_LABEL[k] || k) + ' +' + n).join(' · ') : '';
+      pushLedger(s, '[심연] 장비 분해 · ' + g.name + ' → +' + fSilver(val.silver) + ' 은화 · 강화석 +' + val.stones + (matTxt ? ' · ' + matTxt : ''), { kind: 'dungeon', net: val.silver });
       effects.push({ type: 'SFX', id: 'coin' });
-      effects.push({ type: 'TOAST', text: g.name + ' 분해 — +' + val.silver + ' 은화 · 강화석 +' + val.stones });
+      effects.push({ type: 'TOAST', text: g.name + ' 분해 — +' + val.silver + ' 은화 · 강화석 +' + val.stones + (matTxt ? ' · ' + matTxt : '') });
+      break;
+    }
+    /* ── 뮤즈 블록 어댑터: 대장간 강화 · 연금술 제작 · 보석 소켓 ── */
+    case 'DUNGEON_ENHANCE': {
+      const res = Dungeon.enhanceAttempt(s, String(intent.uid), rng);
+      if (!res.ok) return { ok: false, reason: res.reason || '강화할 수 없습니다.', state };
+      const dg = ensureDungeon(s);
+      const inst = Dungeon.findInstance(dg, String(intent.uid));
+      if (res.success) inst.lv = Math.min(Dungeon.MAX_ENHANCE, res.level);
+      s.silver = res.silver;
+      dg.stones = res.stones;
+      dg.materials = res.materials;
+      dg.enhanceTries += 1;
+      const txt = res.success ? res.gear.name + ' 강화 성공 — +' + res.level : res.gear.name + ' 강화 실패 — +' + res.level + ' 유지 (재료·은화 소모)';
+      pushLedger(s, '[대장간] ' + txt, { kind: 'dungeon', net: -(res.cost ? res.cost.silver : 0) });
+      effects.push({ type: 'SFX', id: res.success ? 'seal' : 'tap' });
+      effects.push({ type: 'TOAST', text: txt });
+      effects.push({ type: 'DUNGEON_FORGE_RESULT', kind: 'enhance', uid: inst.uid, success: res.success, level: res.level });
+      break;
+    }
+    case 'DUNGEON_CRAFT': {
+      const dg = ensureDungeon(s);
+      const recipeId = String(intent.recipeId);
+      const Craft = Dungeon.MUSE.AlchemyCraft;
+      const recipe = Craft.getRecipe(recipeId);
+      const res = Craft.craft(dg.materials, recipeId);
+      if (!res.ok || !recipe) return { ok: false, reason: '재료가 부족합니다.', state };
+      dg.materials = { ...res.inventory };
+      let label = recipe.name + ' 제작';
+      if (recipeId === 'hp_potion') { effects.push({ type: 'DUNGEON_BUY_RESULT', kind: 'hp', cost: 0, craft: true }); label = '체력 물약 양조 — 물약 충전'; }
+      else if (recipeId === 'mp_potion') { effects.push({ type: 'DUNGEON_BUY_RESULT', kind: 'mp', cost: 0, craft: true }); label = '마나 물약 양조 — 물약 충전'; }
+      else if (recipeId === 'elixir_power') { dg.elixir = true; label = '힘의 영약 제작 — 다음 원정 공격력 +15%'; }
+      else if (recipeId === 'elixir_guard') { dg.elixirGuard = true; label = '수호 영약 제작 — 다음 원정 방어 +15%'; }
+      else if (recipeId === 'elixir_vitality') { effects.push({ type: 'DUNGEON_REST' }); label = '활력 영약 양조 — 파티 전원 회복'; }
+      else if (recipeId === 'sharpening_stone') { dg.forgeBonus.atk = Math.min(200, dg.forgeBonus.atk + Math.max(0, Math.floor(Number(recipe.effect.atk) || 0))); label = '숫돌 제작 — 영구 공격력 +' + recipe.effect.atk; }
+      else if (recipeId === 'armor_patch') { dg.forgeBonus.def = Math.min(200, dg.forgeBonus.def + Math.max(0, Math.floor(Number(recipe.effect.def) || 0))); label = '갑옷 보강재 제작 — 영구 방어력 +' + recipe.effect.def; }
+      pushLedger(s, '[연금술·대장간] ' + label, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'SFX', id: 'potion' });
+      effects.push({ type: 'TOAST', text: label });
+      effects.push({ type: 'DUNGEON_FORGE_RESULT', kind: 'craft', recipeId });
+      break;
+    }
+    case 'DUNGEON_SOCKET_GEM': {
+      const dg = ensureDungeon(s);
+      const L = Dungeon.MUSE.Legendary;
+      const inst = Dungeon.findInstance(dg, String(intent.uid));
+      const item = Dungeon.museItemOf(inst);
+      const gemId = String(intent.gemId);
+      const idx = (inst.sockets || []).indexOf(null);
+      const requestId = L.makeGemTxId(inst.uid, idx, dg.gemTxSeq + 1);
+      const res = L.insertGemWithInventory(item, dg.gems, gemId, idx, { requestId, processedGemTxIds: dg.processedGemTxIds });
+      if (!res.ok) return { ok: false, reason: res.reason || '보석을 장착할 수 없습니다.', state };
+      inst.sockets = [...res.item.sockets];
+      dg.gems = { ...res.gemInventory };
+      dg.gemTxSeq += 1;
+      dg.processedGemTxIds = [...res.processedGemTxIds].slice(-200);
+      const gm = L.getGem(gemId);
+      effects.push({ type: 'SFX', id: 'tap' });
+      effects.push({ type: 'TOAST', text: (gm ? gm.name : gemId) + ' 보석 장착 — ' + res.item.name });
+      break;
+    }
+    case 'DUNGEON_EXTRACT_GEM': {
+      const dg = ensureDungeon(s);
+      const L = Dungeon.MUSE.Legendary;
+      const inst = Dungeon.findInstance(dg, String(intent.uid));
+      const item = Dungeon.museItemOf(inst);
+      const idx = Number(intent.socketIndex);
+      const requestId = L.makeGemTxId(inst.uid, idx, dg.gemTxSeq + 1);
+      const res = L.extractGemToInventory(item, dg.gems, idx, { requestId, processedGemTxIds: dg.processedGemTxIds });
+      if (!res.ok) return { ok: false, reason: res.reason || '보석을 추출할 수 없습니다.', state };
+      inst.sockets = [...res.item.sockets];
+      dg.gems = { ...res.gemInventory };
+      dg.gemTxSeq += 1;
+      dg.processedGemTxIds = [...res.processedGemTxIds].slice(-200);
+      effects.push({ type: 'SFX', id: 'tap' });
+      effects.push({ type: 'TOAST', text: '보석 추출 — ' + res.gemId });
       break;
     }
     /* ── 거점 마을 · 용병/스토리 동료 · 스토리 연대기 ── */
@@ -1033,7 +1283,13 @@ export function reduce(state, intent, ctx) {
       run.floor = f;
       run.killed = 0; run.kills = {}; run.killedIds = [];
       run.floorCleared = false; run.bossDefeated = false; run.victory = false; run.defeated = false;
-      if (f >= 1) { originFixForWarp(run, f); if (dg.elixir) { run.elixirUsed = true; dg.elixir = false; } }
+      if (f >= 1) {
+        originFixForWarp(run, f);
+        if (dg.elixir) { run.elixirUsed = true; dg.elixir = false; }
+        if (dg.elixirGuard) { run.elixirGuardUsed = true; dg.elixirGuard = false; }
+        dg.activeShrines = Dungeon.MUSE.WorldEvents.tickShrineEffects(dg.activeShrines);
+        resolveFloorWorldEvent(s, dg, run, rng, f, effects);
+      }
       dg.bestFloor = Math.max(dg.bestFloor, f);
       const cfg = Dungeon.floorConfig(f);
       if (f === 1) unlockStory(s, 'floor1_enter', effects);

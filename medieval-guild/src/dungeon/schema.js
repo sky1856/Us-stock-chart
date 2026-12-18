@@ -5,13 +5,26 @@ export const SLOT_LABEL = Object.freeze({
   weapon: '무기', helmet: '투구', armor: '갑옷', gloves: '장갑', ring: '반지', boots: '부츠',
 });
 
+export const MATERIAL_IDS = Object.freeze(['herb', 'crystal', 'bone_dust', 'iron_scrap', 'salt_shard', 'ember', 'abyss_essence']);
+export const GEM_IDS = Object.freeze(['ruby', 'sapphire', 'emerald', 'topaz', 'amethyst', 'diamond']);
+
 export function createDungeonState() {
   return {
     version: 1,
     equipped: { weapon: null, helmet: null, armor: null, gloves: null, ring: null, boots: null }, // uid
-    inventory: [],          // [{ uid, itemId }] — 던전에서 주운 장비 인스턴스
-    stones: 0,              // 강화석(분해 재료)
+    inventory: [],          // [{ uid, itemId, lv?, ...muse(전설 접사/소켓) }] — 던전에서 주운 장비 인스턴스(최대 24칸)
+    stones: 0,              // 강화석(분해 재료 · 장비 강화 소모)
     seq: 0,                 // 아이템 uid 시퀀스
+    materials: { herb: 0, crystal: 0, bone_dust: 0, iron_scrap: 0, salt_shard: 0, ember: 0, abyss_essence: 0 }, // 연금술·대장간 재료(뮤즈 alchemy_craft)
+    gems: { ruby: 0, sapphire: 0, emerald: 0, topaz: 0, amethyst: 0, diamond: 0 }, // 보석 인벤토리(뮤즈 items_legendary)
+    gemTxSeq: 0,            // 보석 트랜잭션 id 시퀀스(makeGemTxId)
+    processedGemTxIds: [],  // 처리한 보석 요청 id 원장(중복 장착/추출 차단)
+    eventSeq: 0,            // 월드 이벤트 id 시퀀스(makeEventId)
+    claimedEventIds: [],    // 수령 완료 월드 이벤트 id 원장(settleWorldEventReward)
+    activeShrines: [],      // 활성 성소 효과 [{ shrineId, remainingTurns }] (world_events)
+    enhanceTries: 0,        // 장비 강화 시도 누적(기록용)
+    elixirGuard: false,     // 수호 영약(다음 원정 방어 +15 · elixir_guard 제작)
+    forgeBonus: { atk: 0, def: 0 }, // 대장간 제작 영구 보너스(숫돌·갑옷 보강재)
     bestFloor: 0,           // 도달 최고 층
     runs: 0,                // 입장 횟수
     clears: 0,              // 아즈고라스 처치 횟수
@@ -58,11 +71,17 @@ export function normalizeRun(r) {
   out.killed = Math.max(0, Math.floor(Number(r.killed) || 0));
   out.kills = r.kills && typeof r.kills === 'object' ? { ...r.kills } : {};
   out.killedIds = Array.isArray(r.killedIds) ? r.killedIds.map(String) : [];
-  out.pendingDrops = Array.isArray(r.pendingDrops) ? r.pendingDrops.filter((d) => d && typeof d.id === 'string').map((d) => ({
-    id: String(d.id), killId: String(d.killId || ''), enemyType: String(d.enemyType || 'skeleton_warrior'),
-    silver: Math.max(0, Math.floor(Number(d.silver) || 0)), stones: Math.max(0, Math.floor(Number(d.stones) || 0)),
-    itemId: d.itemId || null, grade: d.grade || null, floor: Math.floor(Number(d.floor) || 1),
-  })) : [];
+  out.pendingDrops = Array.isArray(r.pendingDrops) ? r.pendingDrops.filter((d) => d && typeof d.id === 'string').map((d) => {
+    const drop = {
+      id: String(d.id), killId: String(d.killId || ''), enemyType: String(d.enemyType || 'skeleton_warrior'),
+      silver: Math.max(0, Math.floor(Number(d.silver) || 0)), stones: Math.max(0, Math.floor(Number(d.stones) || 0)),
+      itemId: d.itemId || null, grade: d.grade || null, floor: Math.floor(Number(d.floor) || 1),
+    };
+    // 뮤즈 전설 아이템(등급5·접사·세트·소켓) — 고유 uid(드롭 id)는 지급·장착·분해의 열쇠
+    if (d.legend && typeof d.legend === 'object' && typeof d.legend.uid === 'string') drop.legend = d.legend;
+    if (typeof d.gemId === 'string' && GEM_IDS.includes(d.gemId)) drop.gemId = d.gemId;
+    return drop;
+  }) : [];
   out.dropSeq = Math.max(0, Math.floor(Number(r.dropSeq) || 0));
   out.loot = { silver: 0, stones: 0, items: 0, legendary: 0, ...(r.loot || {}) };
   out.floorCleared = r.floorCleared === true;
@@ -82,11 +101,35 @@ export function normalizeDungeon(d) {
     out.equipped[slot] = d.equipped && typeof d.equipped[slot] === 'string' ? d.equipped[slot] : null;
   }
   out.inventory = Array.isArray(d.inventory)
-    ? d.inventory.filter((it) => it && typeof it.uid === 'string' && typeof it.itemId === 'string').map((it) => ({ uid: it.uid, itemId: it.itemId }))
+    ? d.inventory.filter((it) => it && typeof it.uid === 'string' && typeof it.itemId === 'string').map((it) => {
+      const base = { uid: it.uid, itemId: it.itemId };
+      // 강화 레벨(0~10)
+      if (Number.isFinite(Number(it.lv)) && Number(it.lv) > 0) base.lv = Math.min(10, Math.floor(Number(it.lv)));
+      // 뮤즈 items_legendary 인스턴스(등급5·접사·세트·소켓) — 구세이브(없음)와 안전 공존
+      if (it.rarity && typeof it.rarity === 'string' && it.base && typeof it.base === 'object') {
+        base.rarity = it.rarity;
+        base.level = Math.max(1, Math.floor(Number(it.level) || 1));
+        base.setId = it.setId || null;
+        base.base = { ...it.base };
+        base.affixes = Array.isArray(it.affixes) ? it.affixes.map((a) => ({ ...a })) : [];
+        base.sockets = Array.isArray(it.sockets) ? it.sockets.map((g) => (typeof g === 'string' && g ? g : null)) : [];
+        base.contentKey = typeof it.contentKey === 'string' ? it.contentKey : '';
+        base.name = typeof it.name === 'string' ? it.name : '';
+      }
+      return base;
+    })
     : [];
-  for (const k of ['stones', 'seq', 'bestFloor', 'runs', 'clears', 'kills', 'bossKills', 'legendary', 'salvaged']) {
+  for (const k of ['stones', 'seq', 'bestFloor', 'runs', 'clears', 'kills', 'bossKills', 'legendary', 'salvaged', 'gemTxSeq', 'eventSeq', 'enhanceTries']) {
     out[k] = Math.max(0, Math.floor(Number(out[k]) || 0));
   }
+  const mm = d.materials && typeof d.materials === 'object' ? d.materials : {};
+  out.materials = {};
+  for (const id of MATERIAL_IDS) out.materials[id] = Math.max(0, Math.floor(Number(mm[id]) || 0));
+  const gg = d.gems && typeof d.gems === 'object' ? d.gems : {};
+  out.gems = {};
+  for (const id of GEM_IDS) out.gems[id] = Math.max(0, Math.floor(Number(gg[id]) || 0));
+  out.processedGemTxIds = Array.isArray(d.processedGemTxIds) ? d.processedGemTxIds.map(String) : [];
+  out.claimedEventIds = Array.isArray(d.claimedEventIds) ? d.claimedEventIds.map(String) : [];
   out.activeRun = normalizeRun(d.activeRun);
   const m = d.merc && typeof d.merc === 'object' ? d.merc : {};
   out.merc = {
@@ -94,6 +137,12 @@ export function normalizeDungeon(d) {
     active: Array.isArray(m.active) ? [...new Set(m.active.map(String))].slice(0, 2) : [],
   };
   out.elixir = d.elixir === true;
+  out.elixirGuard = d.elixirGuard === true;
+  const fb = d.forgeBonus && typeof d.forgeBonus === 'object' ? d.forgeBonus : {};
+  out.forgeBonus = { atk: Math.max(0, Math.floor(Number(fb.atk) || 0)), def: Math.max(0, Math.floor(Number(fb.def) || 0)) };
+  out.activeShrines = Array.isArray(d.activeShrines)
+    ? d.activeShrines.filter((e) => e && typeof e.shrineId === 'string').map((e) => ({ shrineId: e.shrineId, remainingTurns: Math.max(0, Math.floor(Number(e.remainingTurns) || 0)) })).filter((e) => e.remainingTurns > 0)
+    : [];
   const c = d.comp && typeof d.comp === 'object' ? d.comp : {};
   out.comp = {
     joined: { kaela: !!(c.joined && c.joined.kaela), sera: !!(c.joined && c.joined.sera), valen: !!(c.joined && c.joined.valen) },

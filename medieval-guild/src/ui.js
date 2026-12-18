@@ -992,12 +992,12 @@ function helpHtml(state) {
       </ul>
       <button class="sw-btn sw-ink" data-act="mute">소리 ${state.settings.sfx ? '끄기' : '켜기'}</button>
       <div class="sw-gemini" id="geminiBox">
-        <div class="sw-gemini-head"><b>✦ Gemini BYOK — 동료 대사</b><em>${Banter.hasKey() ? '연결됨 · ' + esc(Banter.maskKey(Banter.getKey())) : '미연결 — 로컬 전술 대사 사용 중'}</em></div>
-        <p class="sw-fine">키는 입력한 사용자의 브라우저 탭 세션(sessionStorage)에만 임시 보관되고 창을 닫으면 자동 소멸합니다. 코드·서버·영구 저장소·로그에 남기지 않으며, 키가 없거나 오프라인·할당량 초과면 즉시 로컬 대사로 폴백합니다.</p>
+        <div class="sw-gemini-head"><b>✦ Gemini BYOK — 동료 대사</b><em>${Banter.hasKey() ? '연결됨 · ' + esc(Banter.maskKey(Banter.getKey())) + ' (이 탭 메모리)' : '미연결 — 로컬 전술 대사 사용 중'}</em></div>
+        <p class="sw-fine sw-gemini-notice"><b>⚠ 외부(Google Gemini)로 프롬프트가 전송되며 API 요금이 발생할 수 있고, 새로고침 시 키가 초기화됩니다.</b><br>키는 사용자가 직접 저장을 누른 현재 탭의 JS 메모리에만 머물며 브라우저 저장소에는 아무것도 남기지 않습니다. 키가 없으면 외부 네트워크 호출은 0회이고 오프라인·할당량 초과·타임아웃 시 즉시 로컬 대사로 폴백합니다.</p>
         <div class="sw-gemini-row">
-          <input type="password" id="geminiKeyInput" class="sw-gemini-input" autocomplete="off" spellcheck="false" placeholder="${Banter.hasKey() ? '저장됨: ' + esc(Banter.maskKey(Banter.getKey())) + ' — 새 키로 교체' : 'Gemini API 키 붙여넣기 (AIza…)'}" aria-label="Gemini API 키" />
-          <button class="sw-btn sw-small sw-primary" data-act="gemini-save">저장</button>
-          <button class="sw-btn sw-small sw-ghost" data-act="gemini-clear">삭제</button>
+          <input type="password" id="geminiKeyInput" class="sw-gemini-input" autocomplete="off" spellcheck="false" placeholder="${Banter.hasKey() ? '연결됨: ' + esc(Banter.maskKey(Banter.getKey())) + ' — 새 키로 교체' : 'Gemini API 키 붙여넣기 (AIza…)'}" aria-label="Gemini API 키" />
+          <button class="sw-btn sw-small sw-primary" data-act="gemini-save" data-gemini-optin="1">키 켜고 저장</button>
+          <button class="sw-btn sw-small sw-ghost" data-act="gemini-clear">끄기 · 삭제</button>
         </div>
         <span class="sw-gemini-msg" id="geminiMsg"></span>
       </div>
@@ -1026,13 +1026,13 @@ function abyssHtml(state) {
     return `<div class="sw-gearslot ${eq ? 'on' : ''}"><span class="sw-gs-slot">${DgRules.SLOT_LABEL[slot]}</span><b>${eq ? esc(eq.item.name) : '빈 슬롯'}</b>${eq ? `<button class="sw-gs-off" data-act="abyss-unequip" data-slot="${slot}">해제</button>` : ''}</div>`;
   }).join('');
   const rows = inv.map((inst) => {
-    const item = DgRules.getDungeonGear(inst.itemId);
+    const item = DgRules.gearOfInstance(inst);
     if (!item) return '';
     const eq = DgRules.isEquippedUid(dg, inst.uid);
     const sv = DgRules.salvageValue(item);
     const stats = Object.entries(item.stats).map(([k, v]) => `${DgRules.SLOT_LABEL[item.slot] ? k.toUpperCase() + ' +' + (k === 'crit' ? Math.round(v * 100) + '%' : v) : ''}`).join(' · ');
     return `<article class="sw-grow ${eq ? 'is-held' : ''}" data-uid="${inst.uid}">
-      <div class="sw-grow-top"><span class="sw-grow-name">${esc(item.name)}<em>${DgRules.SLOT_LABEL[item.slot]}</em><i>${DgRules.GRADE_LABEL[item.grade]}${eq ? ' · 장착 중' : ''}</i></span><span class="sw-grow-prices"><span>효과<b>${stats}</b></span></span></div>
+      <div class="sw-grow-top"><span class="sw-grow-name">${esc(item.name)}${inst.lv ? ' +' + inst.lv : ''}<em>${DgRules.SLOT_LABEL[item.slot]}</em><i>${DgRules.GRADE_LABEL[item.grade]}${item.muse ? ' · ' + esc(item.rarity) : ''}${eq ? ' · 장착 중' : ''}</i></span><span class="sw-grow-prices"><span>효과<b>${stats}</b></span></span></div>
       <div class="sw-gear-acts">${eq ? `<button class="sw-gbtn" data-act="abyss-unequip" data-slot="${item.slot}">해제</button>` : `<button class="sw-gbtn" data-act="abyss-equip" data-uid="${inst.uid}">장착</button>`}${eq ? '' : `<button class="sw-gbtn sell" data-act="abyss-salvage" data-uid="${inst.uid}">분해 +${sv.silver} 은화 · 강화석 +${sv.stones}</button>`}</div>
     </article>`;
   }).join('') || '<p class="sw-muted">심연에서 주운 장비가 아직 없다.</p>';
@@ -1229,11 +1229,11 @@ function onClick(ev) {
       const input = document.getElementById('geminiKeyInput');
       const res = Banter.setKey(input ? input.value : '');
       const msg = document.getElementById('geminiMsg');
-      if (res.ok) { if (input) input.value = ''; if (msg) msg.textContent = '저장됨 — 동료 대사가 Gemini로 생성됩니다 (' + res.masked + ')'; toast('Gemini 키 저장 — 동료 대사 연결'); }
-      else if (msg) msg.textContent = res.reason === 'invalid' ? '키 형식이 올바르지 않습니다.' : '이 브라우저에서는 저장할 수 없습니다.';
+      if (res.ok) { if (input) input.value = ''; if (msg) msg.textContent = '켜짐 — 이 탭 메모리에만 유지됩니다(새로고침 시 초기화). ' + res.masked; toast('Gemini 키 켜짐 — 이 탭 메모리 전용'); }
+      else if (msg) msg.textContent = res.reason === 'invalid' ? '키 형식이 올바르지 않습니다.' : '키를 저장할 수 없습니다.';
       break;
     }
-    case 'gemini-clear': { Banter.clearKey(); const msg = document.getElementById('geminiMsg'); if (msg) msg.textContent = '삭제됨 — 로컬 전술 대사로 폴백합니다.'; toast('Gemini 키 삭제'); break; }
+    case 'gemini-clear': { Banter.clearKey(); const msg = document.getElementById('geminiMsg'); if (msg) msg.textContent = '꺼짐 — 메모리 키를 지웠습니다. 로컬 전술 대사로 폴백합니다.'; toast('Gemini 키 끔'); break; }
     case 'mute': toggleMute(); break;
     case 'help': ui.sheet = { mode: 'help' }; render(); break;
     case 'open': openDrawer(el.dataset.drawer); break;
