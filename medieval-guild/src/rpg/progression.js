@@ -82,8 +82,9 @@ export function createRpgState() {
     seq: 0,                        // 의뢰 인스턴스 id 시퀀스
     totals: { quests: 0, battles: 0, wins: 0 },
     dungeon: createDungeonDefaults(), // 심연 던전 — 장비 6슬롯 인벤토리·강화석·원정 기록(구세이브엔 없어도 기본값)
-    heroClass: 'warrior',           // 주인공 클래스: warrior(잿빛 기사) · mage(화염 마법사) · rogue(그림자 암살자)
-    guild: null,                    // Batch 2 — 업적·심연균열·패시브/오브/젬·거점 시설·정예 도감 (dungeon/guild_modules.js가 정규화)
+    heroClass: 'warrior',           // 주인공 클래스: warrior(잿빛 기사) · mage(화염 마법사) · rogue(그림자 암살자) · ranger(궁수·활 bow)
+    heroGender: 'M',                // 주인공 성별: 'M' | 'F' (2.5D 실사 스프라이트 선택 — Batch 3)
+    guild: null,                    // Batch 2~3 — 업적·심연균열·패시브/오브/젬·거점 시설·정예 도감·시련·세력·전술·전리품 필터·룬워드 (dungeon/guild_modules.js가 정규화)
   };
 }
 
@@ -115,7 +116,8 @@ export function rpgOf(state) {
   out.totals = { ...base.totals, ...(r.totals || {}) };
   out.seq = num(r.seq);
   out.dungeon = r.dungeon && typeof r.dungeon === 'object' ? r.dungeon : createDungeonDefaults(); // 상세 정규화는 fsm.ensureDungeon(dungeon/schema.js)이 수행
-  out.heroClass = ['warrior', 'mage', 'rogue'].includes(r.heroClass) ? r.heroClass : 'warrior';
+  out.heroClass = ['warrior', 'mage', 'rogue', 'ranger'].includes(r.heroClass) ? r.heroClass : 'warrior';
+  out.heroGender = r.heroGender === 'F' ? 'F' : 'M'; // Batch 3 — 구세이브(없음)는 남성 'M'
   out.guild = r.guild && typeof r.guild === 'object' ? r.guild : null; // 상세 정규화는 fsm.ensureDungeon / dungeon/guild_modules.js
   out.version = RPG_VERSION;
   return out;

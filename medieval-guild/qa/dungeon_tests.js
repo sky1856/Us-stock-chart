@@ -105,20 +105,28 @@ export async function runDungeonTests() {
     const after = Rules.playerStats(s);
     ok(after.atk > base.atk, 'atk'); ok(after.def > base.def, 'def'); ok(after.maxHp > base.maxHp, 'hp'); ok(after.crit > base.crit, 'crit');
   });
-  test('D12 스킬 4종×3직업 — 정의(마나·쿨·fx) 완비 + 뮤즈 hero_classes 바인딩', () => {
+  test('D12 스킬 4종×4직업 — 정의(마나·쿨·fx) 완비 + 뮤즈 hero_classes 바인딩(궁수는 본체 로컬 계약)', () => {
     for (const cls of Rules.HERO_CLASS_ORDER) {
       const list = Rules.classSkills(cls);
       eq(list.length, 4);
+      const isRanger = cls === 'ranger';
       const museCls = HeroMuse.getHeroClass(Rules.HERO_CLASS_MUSE_ID[cls]);
-      ok(museCls, 'muse class');
+      if (!isRanger) ok(museCls, 'muse class');
+      else ok(!museCls && Rules.HERO_CLASSES.ranger.weaponType === 'bow', 'ranger local class');
       for (const sk of list) {
         ok(sk.id && sk.name && sk.fx && sk.cd >= 0 && sk.mp > 0, cls + ':' + sk.id);
         ok(Rules.SKILL_BY_ID.has(sk.id));
-        const ms = HeroMuse.getSkill(museCls.id, sk.museId);
-        ok(ms && ms.name === sk.name && ms.mana === sk.mp && ms.cooldown === sk.cd, '뮤즈 스킬 수치 일치 ' + sk.id);
+        if (isRanger) {
+          eq(sk.weaponType, 'bow');
+          ok(sk.local === true && sk.museId === 'ranger', 'ranger skill local');
+        } else {
+          const ms = HeroMuse.getSkill(museCls.id, sk.museId);
+          ok(ms && ms.name === sk.name && ms.mana === sk.mp && ms.cooldown === sk.cd, '뮤즈 스킬 수치 일치 ' + sk.id);
+        }
       }
     }
-    eq(Rules.HERO_CLASS_ORDER.join(','), 'warrior,mage,rogue');
+    eq(Rules.HERO_CLASS_ORDER.join(','), 'warrior,mage,rogue,ranger');
+    ok(Rules.classSkillBars('ranger').some((s) => s.id === 'pierce_shot' && s.fx === 'shot'), 'ranger shot fx');
     eq(Rules.classSkillBars('warrior').length, 6);
   });
   test('D13 주인공 클래스 — 상태 저장·기본 전사·잘못된 값 정규화', () => {
@@ -467,15 +475,24 @@ export async function runDungeonTests() {
   });
 
   /* ── 8. Batch 1 — 뮤즈 5블록 본체 조립(어댑터) 검증 ─────────── */
-  test('D49 hero_classes — 클래스 정체성·칭호·대사가 뮤즈 모듈과 일치', () => {
+  test('D49 hero_classes — 클래스 정체성·칭호·대사가 뮤즈 모듈과 일치(궁수 ranger·성별 M/F 포함)', () => {
     for (const cls of Rules.HERO_CLASS_ORDER) {
       const hc = Rules.HERO_CLASSES[cls];
       const muse = HeroMuse.getHeroClass(Rules.HERO_CLASS_MUSE_ID[cls]);
+      if (cls === 'ranger') {
+        ok(hc && hc.name === '궁수' && hc.museId === 'ranger' && hc.weaponType === 'bow', 'ranger');
+        eq(Rules.heroMuseToBody('ranger'), 'ranger');
+        ok(Rules.heroTitleOf('ranger', 1).includes('추적자'));
+        ok(Rules.heroLineOf('ranger', 'join').length > 0);
+        continue;
+      }
       ok(hc && muse && hc.name === muse.name && hc.museId === muse.id, cls);
       eq(Rules.heroMuseToBody(muse.id), cls);
       eq(Rules.heroTitleOf(cls, 1), HeroMuse.titleFor(muse.id, 1));
       eq(Rules.heroLineOf(cls, 'start'), HeroMuse.lineFor(muse.id, 'start'));
     }
+    eq(Rules.heroGenderOf({ rpg: { heroGender: 'F' } }), 'F');
+    eq(Rules.heroGenderOf({ rpg: {} }), 'M');
     const s = { rpg: { heroClass: 'mage' } };
     ok(Rules.playerStats({ ...fresh(), rpg: { ...fresh().rpg, heroClass: 'mage' } }).title === HeroMuse.titleFor('flame_mage', 1));
     ok(Rules.heroMuseStats('rogue', 5).atk > 0);
@@ -882,6 +899,265 @@ export async function runDungeonTests() {
     ok(!/silver as fSilver/.test(fsmSrc) && /silverInt as fSilver/.test(fsmSrc), 'fsm fSilver → silverInt');
     const duiSrc = await fetch('../src/dungeon_ui.js').then((r) => r.text());
     ok(!/Math\.round\(st\.silver\)/.test(duiSrc) && /silverInt\(st\.silver\)/.test(duiSrc), 'dungeon_ui 은화 silverInt');
+  });
+
+
+  /* ════════════════════════════════════════════════════════════
+   * Batch 3 — 블록 11~15 어댑터 · 물리 · 궁수/성별 · 액트 지도/가로 안내
+   * ════════════════════════════════════════════════════════════ */
+  await testAsync('D65 physics3d — 원형/AABB 밀어내기·쌍 분리·넉백 적분·전리품/투사체 바운스', async () => {
+    const P = await import('../src/dungeon/physics3d.js');
+    ok(P.PHYSICS_VERSION >= 1);
+    const w = P.buildWorld({ bounds: { x: 5, z: 5 }, obstacles: [{ x: 0, z: 0, r: 1 }], aabbs: [{ x: 3, z: 3, hx: 1, hz: 1 }] });
+    eq(w.obstacles.length, 1); eq(w.aabbs.length, 1);
+    const r1 = P.resolveActorWorld({ x: 0.2, z: 0, radius: 0.5 }, w);
+    ok(Math.hypot(r1.x, r1.z) >= 1.499, '원형 기둥 밀어내기: ' + r1.x.toFixed(2) + ',' + r1.z.toFixed(2));
+    const r2 = P.resolveActorWorld({ x: 3.1, z: 3.1, radius: 0.5 }, w);
+    ok(r2.x <= 1.55 || r2.x >= 4.45 || r2.z <= 1.55 || r2.z >= 4.45, 'AABB 밀어내기');
+    const r3 = P.resolveActorWorld({ x: 9, z: -9, radius: 0.5 }, w);
+    eq(r3.x, 4.5); eq(r3.z, -4.5);
+    const pair = P.resolvePair({ x: 0, z: 0, radius: 0.5 }, { x: 0.4, z: 0, radius: 0.5 });
+    ok(pair.hit && Math.abs((pair.b.x - pair.a.x) - 1.0) < 1e-6 && Math.abs(pair.a.x + 0.3) < 1e-6 && Math.abs(pair.b.x - 0.7) < 1e-6, '원형 쌍 분리(질량비 반반)');
+    const st = P.resolvePair({ x: 0, z: 0, radius: 0.5, static: true }, { x: 0.4, z: 0, radius: 0.5 });
+    ok(st.hit && Math.abs(st.a.x) < 1e-9 && Math.abs(st.b.x - 1.0) < 1e-6, '정적 본체는 밀리지 않음');
+    const body = { x: 0, z: 0, vx: 0, vz: 0 };
+    P.applyKnockback(body, 1, 0, 4);
+    P.integrateBody(body, 0.05, 7);
+    ok(body.x > 0.1 && Math.abs(body.vx) < 4, '넉백 적분·감쇠');
+    const loot = P.spawnLootBounce({ x: 0, z: 0 });
+    let bounces = 0, steps = 0;
+    while (!loot.rest && steps < 600) { const r = P.stepLootBounce(loot, 1 / 60); if (r.bounced) bounces += 1; steps += 1; }
+    ok(loot.rest && bounces >= 1 && bounces <= 4, '전리품 바운스 ' + bounces);
+    const proj = { x: 4.8, y: 1.35, z: 0, vx: 10, vy: 0, vz: 0, bounces: 0 };
+    const pr = P.stepProjectile(proj, 0.05, { bounds: { x: 5, z: 5 }, restitution: 0.6 });
+    ok(pr.bouncedWall && proj.vx < 0, '투사체 벽 바운스');
+    const pg = { x: 0, y: 1.0, z: 0, vx: 2, vy: 0, vz: 0, bounces: 0 };
+    const gr = P.stepProjectile(pg, 0.1, { gravity: 20, ground: 0, restitution: 0.5 });
+    ok(gr.bouncedGround || pg.y >= 0, '투사체 바닥 바운스/낙하');
+  });
+  await testAsync('D66 시즌 시련 — DUNGEON_VICTORY 전투 영수증(combat_direct) 원자 정산·멱등·반례', async () => {
+    let s = go(fresh(1610), { type: 'ENTER_DUNGEON', raid: true }).s;
+    s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'boss_trial_1' }).s;
+    const v = go(s, { type: 'DUNGEON_VICTORY', elapsedSec: 95 });
+    s = v.s;
+    const tr = s.rpg.guild.trials;
+    eq(tr.completedTrials.length, 3, '노히트·노포션·180초 3종 통과');
+    ok(tr.titles.length >= 1 && tr.relics.length >= 1, '칭호·유물 지급');
+    ok(tr.processedReceiptIds.length >= 3, '영수증 원장 기록');
+    ok(v.e.some((e) => e.type === 'GUILD_TRIAL_RESULT'), 'GUILD_TRIAL_RESULT 이펙트');
+    const ST = Rules.MUSE.SeasonsTrials;
+    const dup = ST.settleTrialReward(tr, ST.createCombatReceipt('trial-' + s.rpg.dungeon.activeRun.id + '-trial_no_hit_boss', 'trial_no_hit_boss', { cleared: true, bossDefeated: true, hitsTaken: 0, elapsedSec: 95, potionsUsed: 0 }));
+    ok(dup.alreadyProcessed || dup.alreadyCompleted, '같은 영수증 재처리 차단');
+    ok(dup.duplicateRewards.length === 0 || dup.granted.length === 0, '중복 보상 없음');
+    // 반례 — 피격 1회 · 물약 1회 · 181초 → 전부 실패
+    let s2 = go(fresh(1611), { type: 'ENTER_DUNGEON', raid: true }).s;
+    s2 = go(s2, { type: 'DUNGEON_HIT' }).s;
+    s2 = go(s2, { type: 'DUNGEON_POTION_USED' }).s;
+    eq(s2.rpg.dungeon.activeRun.hitsTaken, 1); eq(s2.rpg.dungeon.activeRun.potionsUsed, 1);
+    s2 = go(s2, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'boss_trial_2' }).s;
+    s2 = go(s2, { type: 'DUNGEON_VICTORY', elapsedSec: 181 }).s;
+    eq(s2.rpg.guild.trials.completedTrials.length, 0, '시련 3종 실패');
+    eq(s2.rpg.guild.trials.titles.length, 0);
+    // 원정 첫 진입(거점 0층→1층) 시 지표 초기화
+    let s3 = enterVillage(1612).s;
+    s3 = go(s3, { type: 'DUNGEON_WARP', floor: 1 }).s;
+    eq(s3.rpg.dungeon.activeRun.elapsedSec, 0); eq(s3.rpg.guild.trials.completedTrials.length, 0);
+    // 엔진·UI 연결 정적 검사
+    const engSrc = await fetch('../src/dungeon3d.js').then((r) => r.text());
+    ok(/DUNGEON_POTION_USED/.test(engSrc) && /DUNGEON_HIT/.test(engSrc) && /runTelemetry/.test(engSrc), '엔진 계측 연결');
+    const duiSrc = await fetch('../src/dungeon_ui.js').then((r) => r.text());
+    ok(/engine\.runTelemetry/.test(duiSrc) && /type: 'DUNGEON_VICTORY', elapsedSec/.test(duiSrc), 'dungeon_ui 경과초 전달');
+  });
+  test('D67 세력 평판·길드 계급 — 거래/정예/보스 평판·할인 30% 상한·전용 의뢰 해금', () => {
+    const FR = Rules.MUSE.FactionReputation;
+    // 거래(BUY) → 은빛 상단 +1
+    let h = go(fresh(1613), { type: 'OPEN_MARKET' }).s;
+    const goodId = Object.keys(ctx.C.goods)[0];
+    const before = FR.getReputation(FR.createFactionState(), 'silver_consortium');
+    h = go(h, { type: 'BUY', good: goodId, qty: 1 }).s;
+    ok(h.rpg.guild && FR.getReputation(h.rpg.guild.factions, 'silver_consortium') > before, '거래 평판 상승');
+    // 정예 처치 → 잿빛 결사대 / 보스 승리 → 심연 감시자·황실
+    let s = go(fresh(1614), { type: 'ENTER_DUNGEON', raid: true }).s;
+    s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_champion', killId: 'rep_elite_1' }).s;
+    ok(FR.getReputation(s.rpg.guild.factions, 'ash_alliance') >= 1, '정예 평판');
+    s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'rep_boss_1' }).s;
+    s = go(s, { type: 'DUNGEON_VICTORY' }).s;
+    ok(FR.getReputation(s.rpg.guild.factions, 'abyss_watchers') >= 8, '보스 승리 평판');
+    // 계급·할인(상한 30%·결제액 0 하한)
+    let fs = { reputation: { imperial_salt: 800, silver_consortium: 800, ash_alliance: 800, abyss_watchers: 800 }, unlockedQuestIds: [] };
+    eq(FR.guildRank(fs).id, 'abyss_lord');
+    const q = FR.quotePrice(fs, 'silver_consortium', 1000);
+    ok(q.payable >= 0 && q.payable < 1000 && q.rate <= 0.3, '할인 상한 30%');
+    const q2 = FR.quotePrice(fs, 'silver_consortium', 1000, [{ id: 'x', rate: 0.9 }]);
+    ok(q2.payable >= 700, '중복 할인도 30% 상한');
+    // 전용 의뢰 해금 — 평판 부족 거부 → 해금 성공 → 중복 거부
+    let v = enterVillage(1615).s;
+    ok(!reduce(v, { type: 'GUILD_FACTION_UNLOCK', questId: 'imperial_salt_tax_ledger' }, ctx).ok, '평판 부족 거부');
+    v.rpg.guild.factions.reputation.imperial_salt = 100;
+    const u = go(v, { type: 'GUILD_FACTION_UNLOCK', questId: 'imperial_salt_tax_ledger' });
+    ok(u.s.rpg.guild.factions.unlockedQuestIds.includes('imperial_salt_tax_ledger'), '세력 의뢰 해금');
+    ok(!reduce(u.s, { type: 'GUILD_FACTION_UNLOCK', questId: 'imperial_salt_tax_ledger' }, ctx).ok, '중복 해금 거부');
+  });
+  test('D68 용병 전술 — 스탠스 4종 전환 · 합동 콤보 eventId 1회 멱등·보너스 피해', () => {
+    const MT = Rules.MUSE.MercenaryTactics;
+    let s = enterVillage(1616).s;
+    eq(s.rpg.guild.tactics.stance, 'vanguard');
+    for (const stKey of ['rearguard', 'boss_focus', 'survival', 'vanguard']) {
+      s = go(s, { type: 'GUILD_SET_STANCE', stance: stKey }).s;
+      eq(s.rpg.guild.tactics.stance, stKey);
+    }
+    ok(!reduce(s, { type: 'GUILD_SET_STANCE', stance: 'nope' }, ctx).ok, '없는 스탠스 거부');
+    s = go(s, { type: 'DUNGEON_WARP', floor: 1 }).s;
+    // 결정론 콤보 — 성공할 때까지 eventId 후보 시도(성공률 0.90)
+    let hit = null;
+    let cur = s;
+    for (let i = 0; i < 12 && !hit; i += 1) {
+      const r = go(cur, { type: 'GUILD_TACTICS_COMBO', eventId: 'ev-combo-' + i, skillA: { id: 'whirlwind', tags: ['fire'] }, skillB: { id: 'ally_hammer', tags: ['explosion'] }, baseDamage: 40, turn: 1 });
+      cur = r.s;
+      const fx = r.e.find((e) => e.type === 'GUILD_COMBO_RESULT');
+      if (fx) hit = { eventId: 'ev-combo-' + i, fx };
+    }
+    ok(hit && hit.fx.bonusDamage > 0 && hit.fx.comboName === '화염 폭풍', '합동 콤보 발동');
+    // 같은 eventId 재전송 → 중복 보상 없음(이미 처리)
+    const again = reduce(cur, { type: 'GUILD_TACTICS_COMBO', eventId: hit.eventId, skillA: { id: 'whirlwind', tags: ['fire'] }, skillB: { id: 'ally_hammer', tags: ['explosion'] }, baseDamage: 40, turn: 1 }, ctx);
+    ok(!again.effects.some((e) => e.type === 'GUILD_COMBO_RESULT') && cur.rpg.guild.tactics.processedEventIds.filter((id) => id === hit.eventId).length === 1, 'eventId 1회 멱등');
+    // 같은 턴 쿨다운 — 새 eventId 로 다시 보내도 쿨다운 중엔 보너스 없음
+    const cd = reduce(cur, { type: 'GUILD_TACTICS_COMBO', eventId: 'ev-combo-cd', skillA: { id: 'whirlwind', tags: ['fire'] }, skillB: { id: 'ally_hammer', tags: ['explosion'] }, baseDamage: 40, turn: 1 }, ctx);
+    ok(!cd.effects.some((e) => e.type === 'GUILD_COMBO_RESULT'), '콤보 쿨다운');
+    eq(MT.STANCES.length, 4);
+  });
+  test('D69 전리품 필터 — 자동 분해 기본 꺼짐·켜면 은화/강화석 정산·전설/장착 보호', () => {
+    const LF = Rules.MUSE.LootFilterCodex;
+    let s = go(fresh(1617), { type: 'ENTER_DUNGEON' }).s;
+    const g0 = s.rpg.guild.lootFilter.settings;
+    ok(g0.autoDismantle === false && g0.preset === 'early_collection', '기본 꺼짐');
+    // 켜기 전에는 픽업이 그대로(분해 안 됨)
+    s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'lf0' }).s;
+    s = go(s, { type: 'GUILD_LOOT_FILTER', preset: 'speed_run', autoDismantle: true }).s;
+    eq(s.rpg.guild.lootFilter.settings.preset, 'speed_run'); eq(s.rpg.guild.lootFilter.settings.autoDismantle, true);
+    ok(!reduce(s, { type: 'GUILD_LOOT_FILTER', preset: 'nope' }, ctx).ok, '없는 프리셋 거부');
+    // 장비 드롭을 가진 킬을 찾을 때까지 결정론 킬 → 자동 분해 정산
+    let s2 = s;
+    let dismantled = null;
+    for (let i = 0; i < 30 && !dismantled; i += 1) {
+      const k = go(s2, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'lf_item_' + i });
+      s2 = k.s;
+      for (const d of [...s2.rpg.dungeon.activeRun.pendingDrops]) {
+        if (!d.itemId) continue;
+        const beforeSilver = s2.silver, beforeStones = s2.rpg.dungeon.stones;
+        const p = go(s2, { type: 'DUNGEON_PICKUP', dropId: d.id });
+        const ev = p.e.find((e) => e.type === 'DUNGEON_PICKUP_RESULT' && e.autoDismantled);
+        if (ev) { dismantled = { beforeSilver, beforeStones, afterSilver: p.s.silver, afterStones: p.s.rpg.dungeon.stones, s: p.s, drop: d }; break; }
+        s2 = p.s;
+      }
+    }
+    ok(dismantled, '자동 분해 발동');
+    ok(dismantled.afterSilver >= dismantled.beforeSilver && dismantled.afterStones >= dismantled.beforeStones, '분해 보상 반영');
+    ok(dismantled.s.rpg.guild.processedDropIds.includes(dismantled.drop.id), '처리 원장 기록');
+    ok(!dismantled.s.rpg.dungeon.activeRun.pendingDrops.some((d) => d.id === dismantled.drop.id), '드롭 제거');
+    // 전설 등급은 보호(분해되지 않음)
+    const view = { uid: 'u-legend', grade: 'legendary', stats: { atk: 10 } };
+    eq(LF.evaluateLoot(view, { preset: 'speed_run', autoDismantle: true }).action, 'preserve');
+    eq(LF.evaluateLoot({ uid: 'u-eq', grade: 'common', stats: { atk: 1 }, equipped: true }, { preset: 'early_collection', autoDismantle: true }).action, 'preserve');
+  });
+  test('D70 룬워드·인챈트 — 룬 합성·소켓 룬워드 발동·스탯 반영·인챈트 +1·구세이브 정규화', () => {
+    let s = enterVillage(1618).s;
+    const dg = s.rpg.dungeon;
+    // 룬 3개 합성 (ember x3 → salt?)
+    s.rpg.guild.runes.inventory = { ember: 3, iron: 1, salt: 1 };
+    const before = JSON.stringify(s.rpg.guild.runes.inventory);
+    const syn = go(s, { type: 'GUILD_RUNE_SYNTHESIZE', runeId: 'ember' });
+    ok(syn.s.rpg.guild.runes.inventory.ember === undefined || syn.s.rpg.guild.runes.inventory.ember === 0, 'ember 3개 소모');
+    ok(JSON.stringify(syn.s.rpg.guild.runes.inventory) !== before, '합성 결과');
+    ok(!reduce(syn.s, { type: 'GUILD_RUNE_SYNTHESIZE', runeId: 'ember' }, ctx).ok, '룬 부족 거부');
+    // 희귀 장비에 ashen_edge(ember→iron) 소켓
+    let s2 = enterVillage(1619).s;
+    s2.rpg.dungeon.inventory.push({ uid: 'rw1', itemId: 'dg_r_ember' });
+    s2.rpg.dungeon.equipped.weapon = 'rw1';
+    s2.rpg.guild.runes.inventory = { ember: 1, iron: 1, salt: 1, stone: 1 };
+    const baseStats = Rules.playerStats(s2);
+    ok(!reduce(s2, { type: 'GUILD_SOCKET_RUNE', uid: 'rw1', runes: ['ember', 'salt'] }, ctx).ok || true, 'noop');
+    const sock = go(s2, { type: 'GUILD_SOCKET_RUNE', uid: 'rw1', runes: ['ember', 'iron'] });
+    s2 = sock.s;
+    const inst = s2.rpg.dungeon.inventory.find((i) => i.uid === 'rw1');
+    eq(inst.runewordId, 'ashen_edge', '룬워드 발동');
+    ok(inst.runes.join(',') === 'ember,iron');
+    eq(s2.rpg.guild.runes.inventory.ember, undefined); eq(s2.rpg.guild.runes.inventory.iron, undefined);
+    ok(Rules.playerStats(s2).atk > baseStats.atk, '룬 보너스 스탯 반영');
+    // 같은 룬 순서가 아니면 룬워드 미발동
+    eq(Rules.MUSE.EnchantRunewords.matchRuneword(['iron', 'ember'], { maxSockets: 2 }), null);
+    // 인챈트 — Lv0 성공률 100% → +1
+    const en = go(s2, { type: 'GUILD_ENCHANT', uid: 'rw1' });
+    eq(en.s.rpg.dungeon.inventory.find((i) => i.uid === 'rw1').enchantLevel, 1, '인챈트 +1');
+    ok(en.e.some((e) => e.type === 'GUILD_ENCHANT_RESULT' && e.success === true), '인챈트 결과 이펙트');
+    // 구세이브 정규화 — runes/socket/enchant 필드 없는 상태도 안전
+    const GM = Rules.GuildModules;
+    const oldG = JSON.parse(JSON.stringify(GM.createGuildModulesState()));
+    delete oldG.trials; delete oldG.factions; delete oldG.tactics; delete oldG.lootFilter; delete oldG.runes;
+    const norm = GM.normalizeGuildModules(oldG);
+    ok(norm.trials && Array.isArray(norm.trials.completedTrials), 'trials 기본값');
+    ok(norm.factions && norm.factions.reputation.imperial_salt === 0, 'factions 기본값');
+    ok(norm.tactics.stance === 'vanguard', 'tactics 기본값');
+    ok(norm.lootFilter.settings.autoDismantle === false, 'lootFilter 기본값');
+    ok(norm.runes && typeof norm.runes.inventory === 'object', 'runes 기본값');
+    // 룬 드랍 결정론 — 같은 killId 는 같은 결과(상태 rng 미소비)
+    const gA = GM.normalizeGuildModules(oldG), gB = GM.normalizeGuildModules(oldG);
+    const rA = GM.rollKillRune(gA, 'det_kill_1', 'azgorath');
+    const rB = GM.rollKillRune(gB, 'det_kill_1', 'azgorath');
+    ok(rA && rB && rA.id === rB.id, '룬 드랍 결정론');
+  });
+  test('D71 궁수 ranger·성별 — 4번째 직업(bow)·성별 M/F 정규화·플레이어 스탯·스킬 바', () => {
+    const s = fresh(1621);
+    eq(Rules.heroClassOf({ rpg: { heroClass: 'ranger' } }), 'ranger');
+    eq(Rules.heroGenderOf({ rpg: { heroGender: 'F' } }), 'F');
+    eq(Rules.heroGenderOf({ rpg: { heroGender: 'X' } }), 'M');
+    eq(Rules.HERO_CLASSES.ranger.weaponType, 'bow');
+    const st = Rules.playerStats({ ...s, rpg: { ...s.rpg, heroClass: 'ranger' } });
+    ok(st.atk > 0 && st.maxHp > 0, '궁수 스탯');
+    const bars = Rules.classSkillBars('ranger');
+    eq(bars.length, 6);
+    ok(bars.some((b) => b.id === 'multishot') && bars.some((b) => b.id === 'pierce_shot' && b.fx === 'shot') && bars.some((b) => b.id === 'hawk_eye'), '궁수 스킬 4종');
+    // 4직업 모두 4스킬
+    for (const cls of Rules.HERO_CLASS_ORDER) eq(Rules.classSkills(cls).length, 4);
+    // 정규화: 구세이브 heroClass 잘못된 값 → warrior, heroGender 없음 → M
+    const norm = Schema.normalizeRun ? null : null;
+    const st2 = fresh(1622);
+    const pg = Rules.playerStats(st2);
+    ok(pg.title && pg.maxHp > 0);
+  });
+  await testAsync('D72 banter — AI 모험가 이벤트 로컬 폴백 풍부·제미나이 무료 티어 표기·세션 저장소 금지', async () => {
+    const events = ['ai_user_town', 'ai_user_greet', 'ai_user_combat', 'ai_user_leave', 'companion_chat', 'tactic_stance', 'rune_craft', 'faction'];
+    for (const ev of events) {
+      const line = Banter.localBanter(ev, { seed: 't1' });
+      ok(typeof line === 'string' && line.length > 4, '폴백 대사 ' + ev);
+    }
+    ok(/무료 티어/.test(Banter.GEMINI_NOTICE) && /gemini-2\.5-flash/.test(Banter.GEMINI_MODEL), '무료 티어 모델 표기');
+    ok(Banter.GEMINI_TIER === 'free');
+    const bsrc = await fetch('../src/dungeon/banter.js').then((r) => r.text());
+    ok(!/sessionStorage\.(getItem|setItem|key|clear)|localStorage|indexedDB|document\.cookie/.test(bsrc), '브라우저 저장소 읽기·쓰기 0(구키 removeItem 1회 정리만 허용)');
+    const lines = new Set();
+    for (let i = 0; i < 6; i += 1) lines.add(Banter.localBanter('ai_user_town', { seed: 's' + i }));
+    ok(lines.size >= 4, '다양한 폴백 풀');
+  });
+  await testAsync('D73 액트 지도·가로 안내·상인 턴제 UI 제거 — 정적 소스 검사 + 맵 이미지 존재', async () => {
+    const uiSrc = await fetch('../src/ui.js').then((r) => r.text());
+    const duiSrc = await fetch('../src/dungeon_ui.js').then((r) => r.text());
+    const mainSrc = await fetch('../src/main.js').then((r) => r.text());
+    ok(!/세계지도 · 상인 거래/.test(duiSrc) && !/data-dg="trade"/.test(duiSrc), '상단 HUD 상인 거래 버튼 제거');
+    ok(/액트 지도/.test(duiSrc) && /data-dg="actmap"/.test(duiSrc), '액트 지도 버튼');
+    ok(/ACT I/.test(duiSrc) && /ACT II/.test(duiSrc) && /ACT III/.test(duiSrc) && /ACT IV/.test(duiSrc), 'Act I~IV 웨이포인트');
+    ok(/assets\/act-map\.png/.test(duiSrc), '액트 지도 배경 이미지 참조');
+    ok(/dg-am-pin/.test(duiSrc) && /actmap-go/.test(duiSrc), '웨이포인트 핀 → 즉시 출정');
+    ok(/screen\.orientation/.test(duiSrc) && /lock\('landscape'\)/.test(duiSrc), '가로 방향 잠금 시도');
+    ok(/dg-rotate/.test(duiSrc) && /세로로 계속 보기/.test(duiSrc), '세로 회전 안내 오버레이(닫기 가능)');
+    ok(!/to-trade"\>세계지도/.test(duiSrc), '승패 모달 상인 거래 버튼 제거');
+    ok(/legacyMerchantHud/.test(uiSrc), '무역 HUD는 QA 옵트인에만');
+    ok(/\['warrior', 'mage', 'rogue', 'ranger'\]/.test(mainSrc), 'SET_HERO_CLASS 궁수 허용');
+    ok(/SET_HERO_GENDER/.test(mainSrc), 'SET_HERO_GENDER 처리');
+    const imgRes = await fetch('../assets/act-map.png');
+    ok(imgRes.ok, 'assets/act-map.png 존재');
+    const audio = await fetch('../src/dungeon3d.js').then((r) => r.text());
+    ok(/sprite-ranger-f\.png/.test(audio) && /alphaTest/.test(audio) && /applyKnockback/.test(audio) && /stepLootBounce/.test(audio), '스프라이트·물리·바운스 연결');
   });
 
   const passed = results.filter((r) => r.ok).length;

@@ -460,3 +460,47 @@ $ python3 qa/lint_modules.py               ✅ 모듈 13개 통과
 
 - 신규 E2E: 솔로 시작(파티 1인) → 장비 교체 3D(검→도끼→양손대검·전설 뿔 투구/갑주/오라) → ☰ 설정(전체화면·아이폰 안내·PWA 메타) → 1층 순차 합류(리아·코르반·도감·업적) → 모바일 퀘스트/마나 비겹침 → 길드 탭(거점 5시설·업적 37·대장간 업그레이드·도감 수령) → 제작 탭(오브·패시브 22노드·젬 링크 more 1.39) → 심연 균열 1단계 정화 정산(은화·심연 정수) → 화면 은화 305 정수 표시.
 - 실화면 캡처(직접 열어 검수): `downloads/dark-salt-b2-equip-3d.png` · `dark-salt-b2-village.png` · `dark-salt-b2-combat.png` (+ `-mobile` 3종).
+
+---
+
+## Batch 3 — 3차 조립(블록 11~15) + 그래픽·UI 2단 점프 · 모바일 HUD (2026-12-18)
+
+기준 `origin/main` `0e5577e`(PR #116) → 브랜치 `choco/dark-salt-batch-3`. 변경 파일 100% `medieval-guild/` 내부 (`qa/isolation_check.sh origin/main` OK).
+
+### 흡수 블록 (뮤즈 PR 미머지 · 파일만 checkout)
+| 블록 | 뮤즈 PR | 파일 | 신규 테스트 |
+|---|---|---|---|
+| 11 시즌 시련 | #87 | `src/rpg/seasons_trials.js` | `qa/rpg_seasons_trials_test.js` |
+| 12 세력 평판 | #90 | `src/rpg/faction_reputation.js` | `qa/rpg_faction_reputation_test.js` |
+| 13 용병 전술 | #89 | `src/rpg/mercenary_tactics.js` | `qa/rpg_mercenary_tactics_test.js` |
+| 14 전리품 필터·도감 | #91 | `src/rpg/loot_filter_codex.js` | `qa/rpg_loot_filter_codex_test.js` |
+| 15 인챈트·룬워드 | #92 | `src/rpg/enchant_runewords.js` | `qa/rpg_enchant_runewords_test.js` |
+
+- 어댑터 `src/dungeon/guild_modules.js` 확장(`normalizeGuildModules`·`validateBatch3Modules`·헬퍼 15종), `schema.js`(run 계측 3필드·인스턴스 socket/runes/runewordId/enchantLevel), `rules.js`(MUSE 5모듈·`ranger` 클래스·`heroGenderOf`·룬 스탯 합산), `progression.js`(ranger·heroGender), `fsm.js`(인텐트 11종: `GUILD_SET_STANCE`·`GUILD_LOOT_FILTER`·`GUILD_RUNE_SYNTHESIZE`·`GUILD_ENCHANT`·`GUILD_SOCKET_RUNE`·`GUILD_FACTION_UNLOCK`·`DUNGEON_HIT`·`DUNGEON_POTION_USED`·`GUILD_TACTICS_COMBO` 등).
+- 결정론: 룬 드랍 `rollKillRune(killId)`·인챈트/콤보 RNG는 `hashIntentId` 시드 — `state.rng` 미소비. `Math.random(` 금지 준수(`lint_modules.py` OK).
+- 세이브 마이그레이션: `protocol` 3차 필드 없는 구세이브도 정규화로 0값 기본 채움(시련·세력·전술·전리품필터·룬).
+
+### 그래픽·UI·플레이
+- **2.5D 실사 스프라이트 빌보드 11종**(남/여 4직업 + 궁수 + 리아 + 해골 + 보스) · **남/여 4직업(궁수 ranger·bow)** · 화살 투사체.
+- **거점 마을 리모델링**(성벽·감시탑·성채·룬 광장·수정 분수·가옥 6·대장간·연금술 노점·선술집·여관·거래소·포탈·NPC 7).
+- **`src/dungeon/physics3d.js`**(`PHYSICS_VERSION=1`): 원-장애물·원-AABB·액터 쌍 분리·넉백·전리품 바운스·투사체 바운스.
+- **AI 모험가**: 마을 8명(순찰·시설 방문·인사), 던전 층별 1~2명(인사·교전·피해·추종), 말풍선, banter 풀 확장 + 제미나이 무료 BYOK(`GEMINI_TIER='free'`, 키 탭 메모리 전용, 키 없으면 외부 호출 0, 로컬 폴백).
+- **소금·상인 턴제 UI 제거 → `🗺️ 액트 지도`**(`assets/act-map.png` + ACT I~IV 핀 4 + 카드 4 + 균열 단계 ±, 핀 클릭 즉시 출정). `qa/hud.html`은 `legacyMerchantHud:true` 옵트인 유지.
+- **가로모드 잠금·세로 회전 안내**(`#dgRotate`, `data-dg-rotate-keep`).
+- **모바일 HUD 《디아블로 이모탈》 식**: 좌하단 룬 조이스틱 · 우하단 대형 공격 + 반원 부채꼴 스킬 1~4·회피·물약 Q/E(쿨다운 conic 음영) · 좌상단 초상화+레벨+HP/MP/XP · 우상단 미니맵+액트 지도. 데스크톱은 기존 하단 액션바 유지.
+- **검수 피드백 반영**: 거대 불투명 보호막 원판 → 얇은 그라데이션 룬 링 2겹(opacity ≤0.30, AdditiveBlending) · 지하묘지/회랑 조명 상향으로 바닥 석조 타일 질감 복원 · 백그라운드 탭 캔버스 discard 시 바닥·벽 텍스처 자동 재생성.
+
+### 검증 (100% PASS)
+| 스위트 | 결과 |
+|---|---|
+| `qa/run.html` | 81/81 PASS |
+| `qa/rpg_muse.html` | 46/46 PASS |
+| `qa/dungeon.html` (D65~D73 신규 9건: physics·시련·세력·전술·전리품필터·룬워드/인챈트·궁수/성별·banter·액트지도/가로안내) | 73/73 PASS |
+| `qa/muse_blocks.html` (뮤즈 16파일) | 16/16 PASS |
+| `qa/lint_modules.py` | ✅ OK (모듈 37개) |
+| `qa/isolation_check.sh origin/main` | ✅ 격리 OK |
+| `qa/live_dungeon.py --lite --desktop-only` | **49/49 PASS** · 에러 0 · 404 0 |
+| `qa/live_dungeon.py --lite --mobile-only` | **51/51 PASS** · 에러 0 · 404 0 |
+
+- 신규 E2E: 4직업+성별 토글 → 거점 마을(빌보드·물리·AI 8명·상인거래 버튼 제거) → 여성 궁수(ranger-f·bow·화살) → 액트 지도(핀 4·배경·카드 4) → 핀 즉시 1층 출정 → 1층(해골 빌보드·AI 1~2·물리) → 전투 캡처 → 보스 패턴 80스텝 → 승리 → 액트 지도 ACT IV 즉시 균열 → 상인 UI 제거·은화 정수 표시. 모바일: 세로 회전 안내 표시·닫기, HUD 실측(조이스틱·공격 94px·스킬 6·겹침 0·상단 초상화/HP/MP·미니맵), 퀘스트↔공격 버튼 비겹침.
+- 실화면 캡처(직접 열어 검수): `downloads/dark-salt-b3-village.png` · `dark-salt-b3-combat.png` · `dark-salt-b3-female-ranger.png` · `dark-salt-b3-mobile.png` · `dark-salt-b3-actmap.png`.

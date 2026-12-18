@@ -17,11 +17,17 @@ import * as EndgameAbyss from '../rpg/endgame_abyss.js';
 import * as PoeGems from '../rpg/poe_gems_orbs.js';
 import * as GuildBase from '../rpg/guild_base.js';
 import * as MonsterBestiary from '../rpg/monster_bestiary.js';
+// Batch 3 (블록 11~15) 뮤즈 모듈 — 시즌 시련·세력 평판·용병 전술·전리품 필터·룬워드
+import * as SeasonsTrials from '../rpg/seasons_trials.js';
+import * as FactionReputation from '../rpg/faction_reputation.js';
+import * as MercenaryTactics from '../rpg/mercenary_tactics.js';
+import * as LootFilterCodex from '../rpg/loot_filter_codex.js';
+import * as EnchantRunewords from '../rpg/enchant_runewords.js';
 
 export { DUNGEON_SLOTS, SLOT_LABEL, MATERIAL_IDS, GEM_IDS, createDungeonState, createRun, normalizeDungeon, normalizeRun };
 export { GuildModules };
-/** Batch 1~2로 흡수된 뮤즈 모듈 네임스페이스(테스트·검수·어댑터 확인용). */
-export const MUSE = Object.freeze({ HeroClasses, BossRaids, AlchemyCraft, Legendary, WorldEvents, Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary });
+/** Batch 1~3으로 흡수된 뮤즈 모듈 네임스페이스(테스트·검수·어댑터 확인용). */
+export const MUSE = Object.freeze({ HeroClasses, BossRaids, AlchemyCraft, Legendary, WorldEvents, Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary, SeasonsTrials, FactionReputation, MercenaryTactics, LootFilterCodex, EnchantRunewords });
 
 export const DUNGEON_VERSION = 1;
 export const FLOOR_COUNT = 3;
@@ -172,6 +178,15 @@ export function equippedGearStats(dungeon) {
     const agg = Legendary.aggregateStats(museEquipped); // 접사·보석 소켓·세트(2·4) 포함 합산 + 상한
     for (const k of STAT_KEYS) out[k] += num(agg[k]);
   }
+  // Batch 3 #92 룬워드 — 장착 장비에 박힌 룬(소켓 2개 상한) 보너스를 스탯에 합산한다.
+  for (const slot of DUNGEON_SLOTS) {
+    const uid = dungeon.equipped && dungeon.equipped[slot];
+    if (!uid) continue;
+    const inst = byUid.get(uid);
+    if (!inst || inst.rarity) continue;
+    const rb = GuildModules.runeStatsOfInstance(inst);
+    out.atk += num(rb.atk); out.def += num(rb.def); out.hp += num(rb.hp); out.mp += num(rb.mp); out.crit += num(rb.crit); out.speed += num(rb.speed);
+  }
   if (orbAtkPct) out.atk = Math.round(out.atk * (1 + orbAtkPct / 100) * 100) / 100;
   out.crit = Math.round(out.crit * 1000) / 1000;
   return out;
@@ -237,20 +252,21 @@ export const MANA_POTION = Object.freeze({ id: 'potion_mp', slot: -1, key: 'E', 
 /* ── 주인공 클래스 3종 — 뮤즈 hero_classes.js 정식 엔진(어댑터) ──────────────
    본체 저장값(state.rpg.heroClass: warrior|mage|rogue)과 3D 엔진 계약(스킬 id·fx 슬롯)은 유지하고,
    클래스 정체성·스킬 이름/마나/쿨다운/계수/사거리·칭호·대사는 뮤즈 모듈을 단일 원본으로 읽는다. */
-export const HERO_CLASS_MUSE_ID = Object.freeze({ warrior: 'ash_knight', mage: 'flame_mage', rogue: 'shadow_assassin' });
-export const HERO_MUSE_TO_BODY = Object.freeze({ ash_knight: 'warrior', flame_mage: 'mage', shadow_assassin: 'rogue' });
+export const HERO_CLASS_MUSE_ID = Object.freeze({ warrior: 'ash_knight', mage: 'flame_mage', rogue: 'shadow_assassin', ranger: 'ranger' });
+export const HERO_MUSE_TO_BODY = Object.freeze({ ash_knight: 'warrior', flame_mage: 'mage', shadow_assassin: 'rogue', ranger: 'ranger' });
 export function heroMuseId(cls) { return HERO_CLASS_MUSE_ID[cls] || 'ash_knight'; }
 export function heroMuseToBody(museId) { return HERO_MUSE_TO_BODY[museId] || 'warrior'; }
-export function heroTitleOf(cls, level = 1) { return HeroClasses.titleFor(heroMuseId(cls), level) || ''; }
-export function heroLineOf(cls, situation) { return HeroClasses.lineFor(heroMuseId(cls), situation) || ''; }
-export function heroMuseStats(cls, level = 1) { return HeroClasses.classStats(heroMuseId(cls), level); }
+export function heroTitleOf(cls, level = 1) { if (cls === 'ranger') return '잿빛 추적자 Lv.' + level; return HeroClasses.titleFor(heroMuseId(cls), level) || ''; }
+export function heroLineOf(cls, situation) { if (cls === 'ranger') return ({ join: '바람이 소금 냄새를 실어온다. 활시위를 당겨.', battle: '그림자보다 화살이 빠르다.' }[situation] || ''); return HeroClasses.lineFor(heroMuseId(cls), situation) || ''; }
+export function heroMuseStats(cls, level = 1) { if (cls === 'ranger') return { hp: 120, mp: 96, atk: 18, def: 3, crit: 0.14, speed: 7.7 }; return HeroClasses.classStats(heroMuseId(cls), level); }
 
 const HERO_META = Object.freeze({
   warrior: Object.freeze({ role: '전사', desc: '대검 · 높은 체력·방어력 · 뮤즈 hero_classes 잿빛 기사' }),
   mage: Object.freeze({ role: '원거리 마법', desc: '룬 지팡이 · 높은 마나·광역 마법 · 뮤즈 hero_classes 화염 마법사' }),
   rogue: Object.freeze({ role: '쌍단검', desc: '쌍단검 · 빠른 이동·높은 치명타 · 뮤즈 hero_classes 그림자 암살자' }),
+  ranger: Object.freeze({ role: '궁수', desc: '장궁(bow) · 원거리 관통 사격·높은 치명타·이동속도 · 화살 투사체' }),
 });
-const HERO_ICON = Object.freeze({ warrior: '⚔', mage: '🔥', rogue: '🗡' });
+const HERO_ICON = Object.freeze({ warrior: '⚔', mage: '🔥', rogue: '🗡', ranger: '🏹' });
 
 // 3D 엔진 슬롯 계약(1 spin · 2 cone · 3 dash · 4 buff)에 뮤즈 스킬을 바인딩한다.
 // id/fx 는 엔진 계약이라 유지하고, 이름·마나·쿨다운·계수·사거리는 뮤즈 hero_classes.js 에서 읽는다.
@@ -273,11 +289,19 @@ const HERO_SKILL_BINDINGS = Object.freeze({
     Object.freeze({ id: 'shadowdash', fx: 'dash', muse: 'shadow_step', en: 'SHADOW STEP', dist: 8.2, shield: 25, shieldTime: 2, color: 0x9a6bff, tags: Object.freeze(['attack', 'melee']), desc: '긴 거리 그림자 걸음 — 경로 적 타격' }),
     Object.freeze({ id: 'mark', fx: 'buff', muse: 'shadow_execute', en: 'ABYSSAL EXECUTE', buff: 0.4, buffTime: 8, mark: true, color: 0xff5a5a, tags: Object.freeze(['buff']), desc: '8초간 공격력 +40% · 심연 처형 표식' }),
   ]),
+  // Batch 3 — 4번째 직업 궁수(ranger) + 무기 타입 bow. 뮤즈 hero_classes에 없는 추가 직업이라 본체 자체 계약(스킬 id·fx 슬롯)을 쓴다.
+  ranger: Object.freeze([
+    Object.freeze({ id: 'multishot', fx: 'cone', local: true, en: 'ARROW FAN', name: '화살 부채', mp: 14, cd: 3.2, mult: 1.35, range: 7.6, cone: 0.62, color: 0x8fe06a, weaponType: 'bow', tags: Object.freeze(['attack', 'ranged', 'aoe']), desc: '전방 부채꼴로 화살 5발을 쏟아낸다' }),
+    Object.freeze({ id: 'pierce_shot', fx: 'shot', local: true, en: 'PIERCE SHOT', name: '관통 화살', mp: 20, cd: 5.5, mult: 2.3, range: 11.5, color: 0xa8f07a, weaponType: 'bow', tags: Object.freeze(['attack', 'ranged', 'pierce']), desc: '일직선의 적을 꿰뚫는 강력한 화살' }),
+    Object.freeze({ id: 'evade', fx: 'dash', local: true, en: 'WIND STEP', name: '바람 걸음', mp: 14, cd: 7, mult: 1.05, dist: 7.4, shield: 30, shieldTime: 3, color: 0x9fe8c8, weaponType: 'bow', tags: Object.freeze(['attack', 'ranged']), desc: '전방으로 빠르게 벗어나며 화살을 쏜다' }),
+    Object.freeze({ id: 'hawk_eye', fx: 'buff', local: true, en: 'HAWK EYE', name: '매의 눈', mp: 18, cd: 11, buff: 0.4, buffTime: 8, mark: true, color: 0x8fe06a, weaponType: 'bow', tags: Object.freeze(['buff']), desc: '8초간 공격력 +40% · 적 약점 표식' }),
+  ]),
 });
 
 // 본체 PLAYER_BASE 위에 얹는 클래스 차이값 — 뮤즈 classStats(1레벨)에서 파생한다(전사 기준).
 // hp/mp/atk/def 는 0.5배, 치명타는 원값 차이, 이동 속도는 0.14배(본체 3D 이동 균형).
 function heroDelta(bodyId) {
+  if (bodyId === 'ranger') return { hp: -6, mp: 6, atk: 2, def: -1, crit: 0.045, speed: 0.35 };
   const base = HeroClasses.classStats(HERO_CLASS_MUSE_ID[bodyId], 1);
   const ref = HeroClasses.classStats(HERO_CLASS_MUSE_ID.warrior, 1);
   const half = (k) => Math.round((base[k] - ref[k]) * 0.5 * 100) / 100;
@@ -288,22 +312,41 @@ function heroDelta(bodyId) {
   };
 }
 function buildHeroClass(bodyId) {
-  const muse = HeroClasses.getHeroClass(HERO_CLASS_MUSE_ID[bodyId]);
   const d = heroDelta(bodyId);
+  if (bodyId === 'ranger') {
+    return Object.freeze({
+      id: 'ranger', museId: 'ranger', name: '궁수', role: HERO_META.ranger.role, icon: HERO_ICON.ranger, desc: HERO_META.ranger.desc,
+      ...d, weaponType: 'bow', base: { hp: 120, mp: 96, atk: 18, def: 3, crit: 0.14, speed: 7.7 },
+      growth: { hp: 14, mp: 6, atk: 1.5, def: 0.8 }, traits: ['ranged', 'bow'],
+      titles: ['잿빛 추적자', '바람의 궁수', '심연의 명사수'], lines: ['바람이 소금 냄새를 실어온다. 활시위를 당겨.', '그림자보다 화살이 빠르다.'],
+    });
+  }
+  const muse = HeroClasses.getHeroClass(HERO_CLASS_MUSE_ID[bodyId]);
   return Object.freeze({
     id: bodyId, museId: muse.id, name: muse.name, role: HERO_META[bodyId].role, icon: HERO_ICON[bodyId], desc: HERO_META[bodyId].desc,
     ...d, base: muse.base, growth: muse.growth, traits: muse.traits, titles: muse.titles, lines: muse.lines,
   });
 }
-export const HERO_CLASSES = Object.freeze(Object.fromEntries(['warrior', 'mage', 'rogue'].map((id) => [id, buildHeroClass(id)])));
-export const HERO_CLASS_ORDER = Object.freeze(['warrior', 'mage', 'rogue']);
+export const HERO_CLASS_ORDER = Object.freeze(['warrior', 'mage', 'rogue', 'ranger']);
+export const HERO_CLASSES = Object.freeze(Object.fromEntries(HERO_CLASS_ORDER.map((id) => [id, buildHeroClass(id)])));
 export function heroClassOf(state) {
   const h = state && state.rpg && state.rpg.heroClass;
   return HERO_CLASSES[h] ? h : 'warrior';
 }
+/** 주인공 성별 — state.rpg.heroGender('M'|'F'), 기본 남성 'M'(구세이브 안전). */
+export function heroGenderOf(state) {
+  const g = state && state.rpg && state.rpg.heroGender;
+  return g === 'F' ? 'F' : 'M';
+}
 const HERO_SKILL_KEY = Object.freeze({ 1: 'Digit1', 2: 'Digit2', 3: 'Digit3', 4: 'Digit4' });
 function buildClassSkills(bodyId) {
   return Object.freeze(HERO_SKILL_BINDINGS[bodyId].map((b, i) => {
+    if (b.local) {
+      return Object.freeze({
+        ...b, museId: 'ranger', museKind: b.fx,
+        slot: i + 1, key: HERO_SKILL_KEY[i + 1], keyLabel: String(i + 1),
+      });
+    }
     const m = HeroClasses.getSkill(HERO_CLASS_MUSE_ID[bodyId], b.muse);
     if (!m) return null;
     return Object.freeze({
@@ -315,7 +358,7 @@ function buildClassSkills(bodyId) {
     });
   }).filter(Boolean));
 }
-export const CLASS_SKILLS = Object.freeze(Object.fromEntries(['warrior', 'mage', 'rogue'].map((id) => [id, buildClassSkills(id)])));
+export const CLASS_SKILLS = Object.freeze(Object.fromEntries(HERO_CLASS_ORDER.map((id) => [id, buildClassSkills(id)])));
 export function classSkills(cls) { return CLASS_SKILLS[HERO_CLASSES[cls] ? cls : 'warrior']; }
 export function classSkillBars(cls) { return [DUNGEON_SKILLS[0], ...classSkills(cls), DUNGEON_SKILLS[5]]; }
 export const SKILL_BY_ID = new Map([...DUNGEON_SKILLS, MANA_POTION].map((s) => [s.id, s]));

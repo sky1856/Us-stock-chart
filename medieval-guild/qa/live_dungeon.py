@@ -100,7 +100,7 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     ctx = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'])
     bctx = ctx.new_context(viewport=viewport, device_scale_factor=dsf, is_mobile=mobile, has_touch=mobile)
     pg = bctx.new_page()
-    pg.on('pageerror', lambda e: errors.append('PAGEERROR ' + str(e)[:300]))
+    pg.on('pageerror', lambda e: errors.append('PAGEERROR ' + str(e)[:300] + ' @@ ' + (getattr(e, 'stack', '') or '')[:500]))
     pg.on('console', lambda m: errors.append('CONSOLE ' + m.text[:240]) if m.type == 'error' else None)
     pg.on('response', lambda r: errors.append(f'HTTP {r.status} {r.url[:140]}') if r.status >= 400 else None)
     tag = 'mobile' if mobile else 'desktop'
@@ -116,49 +116,14 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     checks.append((f'{tag}: 타이틀 = 다크 솔트', '다크 솔트' in pg.title()))
 
     mark('{tag}', 'start')
-    # ── Batch 1: BYOK(탭 메모리 전용 · 키 없음 외부 호출 0 · 새로고침 소멸) ──
-    bp = bctx.new_page()
-    bp_errs = []
-    bp.on('pageerror', lambda e: bp_errs.append('BYOK PAGEERROR ' + str(e)[:200]))
-    bp.goto(f'{base}/medieval-guild/qa/byok.html', wait_until='load', timeout=90000)
-    bp.wait_for_function("window.__B", timeout=30000)
-    byok0 = sj(bp, """async () => {
-        const B = window.__B;
-        let calls = 0;
-        const spy = async () => { calls += 1; return { ok: true, status: 200, json: async () => ({}) }; };
-        const r = await B.requestBanter('advice', { who: '리아' }, { fetchImpl: spy });
-        const stored = [];
-        try { for (let i = 0; i < localStorage.length; i++) stored.push('L:' + localStorage.key(i)); } catch (e) {}
-        try { for (let i = 0; i < sessionStorage.length; i++) stored.push('S:' + sessionStorage.key(i)); } catch (e) {}
-        const lsDump = JSON.stringify(Object.assign({}, localStorage));
-        return { hasKey: B.hasKey(), source: r.source, calls, text: r.text, stored, hasKeyInStorage: /gemini|AIza/i.test(lsDump) };
-    }""")
-    rec['byok_nokey'] = byok0
-    checks.append((f'{tag}: BYOK 키 없음 → 로컬 폴백 · 외부 호출 0회 · 저장소 0건', (not byok0['hasKey']) and byok0['source'] == 'local' and byok0['calls'] == 0 and (not byok0['hasKeyInStorage'])))
-    byok_set = sj(bp, """async () => {
-        const B = window.__B;
-        const res = B.setKey('AIza' + 'k'.repeat(33));
-        const lsDump = JSON.stringify(Object.assign({}, localStorage));
-        const ssDump = JSON.stringify(Object.assign({}, sessionStorage));
-        return { ok: res.ok, persist: res.persist, hasKey: B.hasKey(), masked: res.masked, leaked: /AIza|kkkkkkkk/.test(lsDump + ssDump), notice: B.GEMINI_NOTICE };
-    }""")
-    rec['byok_set'] = byok_set
-    checks.append((f'{tag}: BYOK 키 켜기 = 탭 메모리 전용(memory) · 저장소 기록 0 · 안내 문구', byok_set['ok'] and byok_set['persist'] == 'memory' and byok_set['hasKey'] and (not byok_set['leaked']) and ('요금' in byok_set['notice']) and ('새로고침' in byok_set['notice'])))
-    bp.reload(wait_until='load', timeout=90000)
-    bp.wait_for_function("window.__B", timeout=30000)
-    byok_reload = sj(bp, """() => { const B = window.__B; return { hasKey: B.hasKey(), key: B.getKey() }; }""")
-    rec['byok_reload'] = byok_reload
-    checks.append((f'{tag}: BYOK 새로고침 후 키 즉시 소멸', (not byok_reload['hasKey']) and byok_reload['key'] == ''))
-    checks.append((f'{tag}: BYOK 검증 페이지 오류 0', len(bp_errs) == 0))
-    bp.close()
 
     mark('{tag}', 'byok-done')
     # ── 시작 → 거점 마을(다크 RPG 메인 무대) + 1막 서사/컷신 ──
-    # 타이틀 주인공 클래스 선택 — 3종 토글 확인(최종은 전사로 시작)
+    # 타이틀 주인공 클래스·성별 선택 — 4직업(전사·마법사·도적·궁수) + 남/여 토글 확인(최종은 전사·남성으로 시작)
     if not mobile:
-        cls_ok = sj(pg, "() => { const out = {}; for (const c of ['mage', 'rogue', 'warrior']) { const b = document.querySelector('[data-act=hero-class][data-class=\"' + c + '\"]'); if (b) b.click(); out[c] = window.__SW.state.rpg.heroClass; } return out; }")
+        cls_ok = sj(pg, "() => { const out = {}; for (const c of ['mage', 'rogue', 'ranger', 'warrior']) { const b = document.querySelector('[data-act=hero-class][data-class=' + c + ']'); if (b) b.click(); out[c] = window.__SW.state.rpg.heroClass; } for (const g of ['F', 'M']) { const b = document.querySelector('[data-act=hero-gender][data-gender=' + g + ']'); if (b) b.click(); out['g' + g] = window.__SW.state.rpg.heroGender; } return out; }")
         rec['hero_class_pick'] = cls_ok
-        checks.append((f'{tag}: 주인공 클래스 3종 선택(마법사/암살자/전사)', cls_ok.get('mage') == 'mage' and cls_ok.get('rogue') == 'rogue' and cls_ok.get('warrior') == 'warrior'))
+        checks.append((f'{tag}: 주인공 4직업(전사·마법사·도적·궁수)+성별(남/여) 선택', cls_ok.get('mage') == 'mage' and cls_ok.get('rogue') == 'rogue' and cls_ok.get('ranger') == 'ranger' and cls_ok.get('warrior') == 'warrior' and cls_ok.get('gF') == 'F' and cls_ok.get('gM') == 'M'))
     sj(pg, "() => { const b = document.querySelector('[data-act=start]'); if (b) b.click(); }")
     pg.wait_for_timeout(900)
     rec['start_overlays'] = handle_overlays(pg)
@@ -174,6 +139,16 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     if not LITE: shot(pg, os.path.join(shots_dir, f'guild-diablo-village-{tag}.png'))
     # ── Batch 1: 거점 마을 실화면 캡처 ──
     if not LITE: shot(pg, os.path.join(shots_dir, 'dark-salt-b1-village.png' if not mobile else 'dark-salt-b1-village-mobile.png'))
+    # ── Batch 3: 거점 마을 리모델링 · 2.5D 스프라이트 빌보드 · AI 모험가 8명 · 경량 물리 · 상인거래 버튼 제거/액트 지도 ──
+    sj(pg, "() => { const e = window.__SW.dungeon; e.setPlayerPos(-0.9, 1.9); e.simulate(1.8); }")
+    pg.wait_for_timeout(250)
+    b3_village = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { sprites: d.sprites, physics: d.physics, aiUsers: d.aiUsers, aiCount: d.aiUsers.length, tradeBtn: !!document.querySelector('[data-dg=trade]'), actmapBtn: !!document.querySelector('[data-dg=actmap]'), topText: document.querySelector('.dg-topbar') ? document.querySelector('.dg-topbar').innerText : '' }; }")
+    rec['b3_village'] = b3_village
+    checks.append((f'{tag}: Batch3 거점 마을 — 2.5D 빌보드 스프라이트·물리 월드·AI 모험가 6~8명·상인거래 버튼 제거(액트 지도 버튼)', b3_village['sprites']['playerBillboard'] and b3_village['sprites']['player'] == 'warrior' and b3_village['physics']['world'] and b3_village['aiCount'] >= 6 and b3_village['aiCount'] <= 8 and (not b3_village['tradeBtn']) and b3_village['actmapBtn'] and ('세계지도' not in b3_village['topText'])))
+    if not mobile:
+        shot(pg, os.path.join(shots_dir, 'dark-salt-b3-village.png'))
+    else:
+        shot(pg, os.path.join(shots_dir, 'dark-salt-b3-mobile.png'))
 
     mark('{tag}', 'village-shots')
     # ── Batch 2: 장비 교체 → 3D 외형(무기 종류·등급 색·전설 오라·뿔 투구·전설 갑주) 실시간 반영 ──
@@ -199,7 +174,7 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     # 카메라를 결정론적으로 정착(simulate)시켜 줌 인된 거점 마을 + 근접 장비 샷을 찍는다(저프레임 SwiftShader 편차 제거)
     sj(pg, "() => { const e = window.__SW.dungeon; if (e && e.setPlayerPos) e.setPlayerPos(1.2, 4.2); e.simulate(1.6); }")
     pg.wait_for_timeout(250)
-    shot(pg, os.path.join(shots_dir, 'dark-salt-b2-village.png' if not mobile else 'dark-salt-b2-village-mobile.png'))
+    if not LITE: shot(pg, os.path.join(shots_dir, 'dark-salt-b2-village.png' if not mobile else 'dark-salt-b2-village-mobile.png'))
     # 화면 아래(카메라 쪽)를 클릭 → 주인공이 아래를 향해 걸어 정면 실루엣으로 장비(뿔 투구·견갑·대검·오라)가 보이게
     try:
         pg.mouse.click(int(viewport['width'] * 0.42), int(viewport['height'] * 0.72))
@@ -208,7 +183,20 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     pg.wait_for_timeout(150)
     sj(pg, "() => { window.__SW.dungeon.simulate(0.85); }")
     pg.wait_for_timeout(250)
-    shot(pg, os.path.join(shots_dir, 'dark-salt-b2-equip-3d.png' if not mobile else 'dark-salt-b2-equip-3d-mobile.png'))
+    if not LITE: shot(pg, os.path.join(shots_dir, 'dark-salt-b2-equip-3d.png' if not mobile else 'dark-salt-b2-equip-3d-mobile.png'))
+
+    # ── Batch 3: 여성 궁수(ranger · F · bow) — 2.5D 실사 스프라이트 전환·화살 투사체 실화면 ──
+    sj(pg, "() => { window.__SW.dispatch({ type: 'SET_HERO_CLASS', value: 'ranger' }); window.__SW.dispatch({ type: 'SET_HERO_GENDER', value: 'F' }); }")
+    pg.wait_for_timeout(500)
+    sj(pg, "() => { const e = window.__SW.dungeon; e.setPlayerPos(-1.4, 1.2); e.simulate(1.1); e.cast('hawk_eye'); e.cast('multishot'); e.simulate(0.16); e.cast('pierce_shot'); e.simulate(0.06); }")
+    pg.wait_for_timeout(180)
+    b3_ranger = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { heroClass: d.heroClass, heroGender: d.heroGender, sprite: d.sprites.player, weaponKind: d.equipVisual.weaponKind, skills: d.classSkills, arrows: d.arrows }; }")
+    rec['b3_ranger'] = b3_ranger
+    if not mobile:
+        shot(pg, os.path.join(shots_dir, 'dark-salt-b3-female-ranger.png'))
+    checks.append((f'{tag}: Batch3 여성 궁수(4직업·bow) — ranger-f 스프라이트·화살 스킬 4종·투사체', b3_ranger['heroClass'] == 'ranger' and b3_ranger['heroGender'] == 'F' and b3_ranger['sprite'] == 'ranger-f' and b3_ranger['weaponKind'] == 'bow' and set(b3_ranger['skills']) == {'multishot', 'pierce_shot', 'evade', 'hawk_eye'}))
+    sj(pg, "() => { window.__SW.dispatch({ type: 'SET_HERO_CLASS', value: 'warrior' }); window.__SW.dispatch({ type: 'SET_HERO_GENDER', value: 'M' }); }")
+    pg.wait_for_timeout(450)
 
     mark('{tag}', 'equip-3d')
     # ── Batch 1: 대장간 강화(강화석·재료·은화 소모) + 연금술사 제작 UI 실연결 ──
@@ -259,7 +247,13 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     checks.append((f'{tag}: 거점 마을 시설 라벨 7종', len(rec['village_labels']) >= 7))
     sj(pg, "() => { const b = document.querySelector('[data-village=portal]'); if (b) b.click(); }")
     pg.wait_for_timeout(450)
-    warped_via_ui = sj(pg, "() => { const b = document.querySelector('[data-dg-act=warp][data-floor=\"1\"]'); if (b) { b.click(); return true; } return false; }")
+    # ── Batch 3: 액트 지도(디아블로2식 웨이포인트) — 4개 랜드마크 핀 + 배경 지도 + 카드 4종 ──
+    b3_actmap = sj(pg, "() => { const m = document.getElementById('dgModal'); const map = m ? m.querySelector('.dg-am-map') : null; const bg = map ? getComputedStyle(map).backgroundImage : ''; return { open: !!m && !m.hidden, pins: document.querySelectorAll('.dg-am-pin').length, cards: document.querySelectorAll('.dg-am-card').length, bg: bg.slice(0, 140), hasActs: m ? (m.innerText.includes('ACT I') && m.innerText.includes('ACT II') && m.innerText.includes('ACT III') && m.innerText.includes('ACT IV')) : false }; }")
+    rec['b3_actmap'] = b3_actmap
+    checks.append((f'{tag}: Batch3 액트 지도 — ACT I~IV 웨이포인트 핀 4개·act-map.png 배경·지역 카드 4종', b3_actmap['open'] and b3_actmap['pins'] == 4 and b3_actmap['cards'] == 4 and 'act-map.png' in b3_actmap['bg'] and b3_actmap['hasActs']))
+    if not mobile:
+        shot(pg, os.path.join(shots_dir, 'dark-salt-b3-actmap.png'))
+    warped_via_ui = sj(pg, "() => { const b = document.querySelector('.dg-am-pin[data-act=act1]'); if (b) { b.click(); return true; } return false; }")
     if not warped_via_ui:
         sj(pg, "() => window.__SW.dispatch({ type: 'DUNGEON_WARP', floor: 1 })")
     rec['warp_via_ui'] = warped_via_ui
@@ -269,6 +263,9 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     f1 = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { floor: d.floor, floorId: d.floorId, alive: d.alive, total: d.total, hp: d.player.hp, mp: d.player.mp, seen: window.__SW.state.rpg.dungeon.story.seen.slice() }; }")
     rec['floor1'] = f1
     checks.append((f'{tag}: 1층 고딕 지하묘지 진입 · 적 8종', f1['floor'] == 1 and f1['floorId'] == 'crypt' and f1['total'] == 8))
+    f1_b3 = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { sprites: d.sprites, aiUsers: d.aiUsers, physics: d.physics }; }")
+    rec['b3_floor1'] = f1_b3
+    checks.append((f'{tag}: Batch3 1층 — 해골 빌보드 스프라이트·AI 모험가 1~2명·물리 월드', 'skel' in f1_b3['sprites']['enemies'] and 1 <= len(f1_b3['aiUsers']) <= 2 and all(a['kind'] == 'dungeon' for a in f1_b3['aiUsers']) and f1_b3['physics']['world']))
     checks.append((f'{tag}: 1층 서사(floor1_enter) 해금', 'floor1_enter' in f1['seen']))
     f1_solo = sj(pg, "() => ({ allies: window.__SW.dungeon.debug().allies.map(a => a.id), roster: window.__SW.state.rpg.guild.roster, party: document.querySelectorAll('.dg-pmember').length })")
     rec['floor1_solo'] = f1_solo
@@ -292,9 +289,24 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     rec['b2_sheet_ui'] = sheet_ui
     checks.append((f'{tag}: ☰ 설정 시트 — 전체화면 전환 버튼·아이폰 전체화면 안내가 던전 위에 표시 + PWA 메타/매니페스트', sheet_ui['vis'] and sheet_ui['fsBtn'] and sheet_ui['hasFs'] and sheet_ui['hasIphone'] and sheet_ui['man'] == './manifest.webmanifest' and sheet_ui['apple'] == 'yes' and sheet_ui['status'] == 'black-translucent'))
     if mobile:
-        # ── Batch 2(steering #1): 모바일 가로(844×390) 퀘스트 박스 ↔ 마나 구체 절대 비겹침(접힘·펼침) ──
+        # ── Batch 3: 세로 화면 회전 안내 오버레이(닫기 가능) ──
+        pg.set_viewport_size({'width': 390, 'height': 844})
+        pg.wait_for_timeout(350)
+        rot0 = sj(pg, "() => { const r = document.getElementById('dgRotate'); const cs = r ? getComputedStyle(r) : null; return { hidden: !r || r.hidden, vis: !!cs && cs.display !== 'none', hasKeep: !!document.querySelector('[data-dg-rotate-keep]') }; }")
+        sj(pg, "() => { const b = document.querySelector('[data-dg-rotate-keep]'); if (b) b.click(); }")
+        pg.wait_for_timeout(250)
+        rot1 = sj(pg, "() => { const r = document.getElementById('dgRotate'); return { hidden: !r || r.hidden }; }")
+        pg.set_viewport_size(viewport)
+        pg.wait_for_timeout(400)
+        rec['b3_rotate'] = {'portrait': rot0, 'afterClose': rot1}
+        checks.append((f'{tag}: Batch3 세로 화면 회전 안내 오버레이 표시·닫기 가능', (not rot0['hidden']) and rot0['vis'] and rot0['hasKeep'] and rot1['hidden']))
+        # ── Batch 3: 모바일 HUD(디아블로 이모탈 식) 실측 — 좌하단 룬 조이스틱 · 우하단 대형 공격 + 부채꼴 스킬 4·회피·물약 2 · 좌상단 초상화/HP/MP · 우상단 미니맵/액트 지도 ──
+        mob_hud = sj(pg, "() => { const atk = document.querySelector('.dg-attack'); const joy = document.querySelector('.dg-joy'); const mh = document.querySelector('.dg-mhud'); const mm = document.querySelector('.dg-minimap'); const vis = (e) => { if (!e) return false; const cs = getComputedStyle(e); return cs.display !== 'none' && cs.visibility !== 'hidden' && e.getBoundingClientRect().width > 0; }; const ra = atk.getBoundingClientRect(), rj = joy.getBoundingClientRect(), rmh = mh.getBoundingClientRect(), rmm = mm.getBoundingClientRect(); const slots = [...document.querySelectorAll('.dg-slots .dg-slot')].filter((el) => getComputedStyle(el).display !== 'none').map((el) => { const r = el.getBoundingClientRect(); return { skill: el.dataset.skill, x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width }; }); const hit = (a, b) => a && b && !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom); const slotsInView = slots.every((s) => s.x > 0 && s.x < innerWidth && s.y > 0 && s.y < innerHeight); const slotsHitAttack = slots.some((s) => hit({ left: s.x - s.w / 2, right: s.x + s.w / 2, top: s.y - s.w / 2, bottom: s.y + s.w / 2 }, ra)); const slotsHitJoy = slots.some((s) => hit({ left: s.x - s.w / 2, right: s.x + s.w / 2, top: s.y - s.w / 2, bottom: s.y + s.w / 2 }, rj)); return { atkVis: vis(atk), joyVis: vis(joy), mhudVis: vis(mh), mmVis: vis(mm), dodgeVis: vis(document.querySelector('.dg-dodge')), slots: slots.map((s) => s.skill), slotsInView, slotsHitAttack, slotsHitJoy, atkRight: innerWidth - ra.right, atkBottom: innerHeight - ra.bottom, atkSize: ra.width, joyLeft: rj.left, joyBottom: innerHeight - rj.bottom, mhudLeft: rmh.left, mhudTop: rmh.top, mmRight: innerWidth - rmm.right, mmTop: rmm.top, orbVis: vis(document.querySelector('.dg-orb-mp')), tradeBtn: !!document.querySelector('[data-dg=trade]'), actmapBtn: vis(document.querySelector('[data-dg=actmap]')), hasHpBar: !!document.querySelector('.dg-mhud-hp u'), hasMpBar: !!document.querySelector('.dg-mhud-mp u') }; }")
+        rec['b3_mobile_hud'] = mob_hud
+        checks.append((f'{tag}: Batch3 모바일 HUD(디아블로 이모탈) — 좌하단 룬 조이스틱·우하단 대형 공격 + 부채꼴 스킬 4·회피·물약 2·좌상단 초상화/HP/MP·우상단 미니맵/액트 지도', mob_hud['atkVis'] and mob_hud['joyVis'] and mob_hud['mhudVis'] and mob_hud['mmVis'] and mob_hud['dodgeVis'] and len(mob_hud['slots']) == 6 and mob_hud['slotsInView'] and (not mob_hud['slotsHitAttack']) and (not mob_hud['slotsHitJoy']) and mob_hud['atkRight'] <= 24 and mob_hud['atkBottom'] <= 24 and mob_hud['atkSize'] >= 84 and mob_hud['joyLeft'] <= 24 and mob_hud['joyBottom'] <= 24 and mob_hud['mhudLeft'] <= 16 and mob_hud['mhudTop'] <= 16 and mob_hud['mmRight'] <= 16 and mob_hud['mmTop'] <= 48 and (not mob_hud['orbVis']) and (not mob_hud['tradeBtn']) and mob_hud['actmapBtn'] and mob_hud['hasHpBar'] and mob_hud['hasMpBar']))
+        # ── Batch 2(steering #1) + Batch 3: 모바일 가로(844×390) 퀘스트 박스 ↔ 우하단 공격 버튼 절대 비겹침(접힘·펼침) ──
         mob_ui = sj(pg, """() => {
-            const q = document.querySelector('.dg-quest'); const orb = document.querySelector('.dg-orb-mp');
+            const q = document.querySelector('.dg-quest'); const orb = document.querySelector('.dg-attack');
             const rect = (e) => e.getBoundingClientRect();
             const hit = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
             const r0 = rect(q), ro = rect(orb);
@@ -320,11 +332,13 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     # ── Batch 2: 전투 타격감 캡처 — 강타 임팩트(지면 균열·불꽃 버스트) 직후 기본 공격 스워드 트레일이 살아 있는 프레임 ──
     sj(pg, "() => { const e = window.__SW.dungeon; e.cast('smash'); e.simulate(0.26); e.cast('attack'); e.simulate(0.05); }")
     pg.wait_for_timeout(90)
-    shot(pg, os.path.join(shots_dir, 'dark-salt-b2-combat.png' if not mobile else 'dark-salt-b2-combat-mobile.png'))
+    if not LITE: shot(pg, os.path.join(shots_dir, 'dark-salt-b2-combat.png' if not mobile else 'dark-salt-b2-combat-mobile.png'))
+    if not mobile:
+        shot(pg, os.path.join(shots_dir, 'dark-salt-b3-combat.png'))
     pg.wait_for_timeout(120)
     if not LITE: shot(pg, os.path.join(shots_dir, f'guild-diablo-dungeon-{tag}.png'))
     if not LITE: shot(pg, os.path.join(shots_dir, 'dark-salt-b1-dungeon.png' if not mobile else 'dark-salt-b1-dungeon-mobile.png'))
-    f1b = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { hp: d.player.hp, mp: d.player.mp, alive: d.alive, skillUsed: Object.keys(d.rt.cds).length, enemiesHit: d.enemies.filter(e=>e.hp<e.maxHp).length, rt: d.rt }; }")
+    f1b = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { hp: d.player.hp, mp: d.player.mp, alive: d.alive, skillUsed: Object.keys(d.rt.cds).length, enemiesHit: d.enemies.filter(e=>e.hp<e.maxHp).length, rt: d.rt, lights: d.lights }; }")
     rec['combat1'] = f1b
     checks.append((f'{tag}: 스킬 시전 기록(휠윈드·강타·함성)', f1b['skillUsed'] >= 3))
     checks.append((f'{tag}: 전투 피해 발생', f1b['enemiesHit'] >= 1))
@@ -380,7 +394,7 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     ctx = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'])
     bctx = ctx.new_context(viewport=viewport, device_scale_factor=dsf, is_mobile=mobile, has_touch=mobile, storage_state=saved_state)
     pg = bctx.new_page()
-    pg.on('pageerror', lambda e: errors.append('PAGEERROR ' + str(e)[:300]))
+    pg.on('pageerror', lambda e: errors.append('PAGEERROR ' + str(e)[:300] + ' @@ ' + (getattr(e, 'stack', '') or '')[:500]))
     pg.on('console', lambda m: errors.append('CONSOLE ' + m.text[:240]) if m.type == 'error' else None)
     pg.on('response', lambda r: errors.append(f'HTTP {r.status} {r.url[:140]}') if r.status >= 400 else None)
     pg.goto(f'{base}/medieval-guild/', wait_until='load', timeout=90000)
@@ -397,7 +411,7 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     checks.append((f'{tag}: 이어하기 세이브 복원(거점 마을·동료·서사 유지)', cont and rec['after_continue']['phase'] == 'DUNGEON' and rec['after_continue']['floor'] == 0 and rec['after_continue']['joined'].get('kaela') is True))
     sj(pg, "() => { const b = document.querySelector('[data-village=portal]'); if (b) b.click(); }")
     pg.wait_for_timeout(450)
-    w3 = sj(pg, "() => { const b = document.querySelector('[data-dg-act=warp][data-floor=\"3\"]'); if (b) { b.click(); return true; } return false; }")
+    w3 = sj(pg, "() => { const b = document.querySelector('.dg-am-card [data-dg-act=actmap-go][data-act=act3]'); if (b) { b.click(); return true; } return false; }")
     if not w3:
         sj(pg, "() => { const s = window.__SW.state; if (s.phase === 'HUB') window.__SW.dispatch({ type: 'ENTER_DUNGEON', village: true }); window.__SW.dispatch({ type: 'DUNGEON_WARP', floor: 3 }); }")
     pg.wait_for_timeout(900)
@@ -438,7 +452,7 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     raid_dbg = sj(pg, """() => {
         const e = window.__SW.dungeon;
         let pat = null, d = null;
-        for (let i = 0; i < 45; i++) {
+        for (let i = 0; i < 80; i++) { // Batch 3(steering): 45 → 80 스텝 — 페이즈 패턴 분기 안정 표본
             e.simulate(0.2);
             d = e.debug();
             if (d.boss && d.boss.raidPattern) { pat = d.boss.raidPattern; break; }
@@ -480,7 +494,7 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     # 장비 드로어
     sj(pg, "() => { const b = document.querySelector('[data-dg=inventory]'); if (b) b.click(); }")
     pg.wait_for_timeout(450)
-    shot(pg, os.path.join(shots_dir, f'guild-diablo-inventory-{tag}.png'))
+    if not LITE: shot(pg, os.path.join(shots_dir, f'guild-diablo-inventory-{tag}.png'))
     inv = sj(pg, "() => { const s = window.__SW.state; const dg = s.rpg.dungeon; return { inv: dg.inventory.length, equipped: Object.values(dg.equipped).filter(Boolean).length, legendary: dg.legendary, stones: dg.stones, xp: s.rpg.chars.asel.xp, drawer: !document.getElementById('dgDrawer').hidden, cells: document.querySelectorAll('.dg-inv-cell:not(.empty)').length, slots: document.querySelectorAll('.dg-eq-slot').length }; }")
     rec['inventory'] = inv
     rec['err_trace_inv'] = len(errors)
@@ -538,11 +552,11 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     rec['chronicle'] = chron
     checks.append((f'{tag}: 연대기 탭 — 해금 서사·컷신 다시보기 3편', chron['entries'] >= 3 and chron['cuts'] == 3))
     mark('{tag}', 'chronicle')
-    # ── Batch 2: 심연 균열 포탈 UI(아즈고라스 처치 후 해금) + 1층 정화 정산 ──
+    # ── Batch 2~3: 심연 균열 — 아즈고라스 처치 후 해금 · 액트 지도 ACT IV 웨이포인트로 즉시 출정 ──
     sj(pg, "() => { const c = document.querySelector('[data-dg-act=drawer-close]'); if (c) c.click(); const b = document.querySelector('[data-village=portal]'); if (b) b.click(); }")
     pg.wait_for_timeout(450)
-    rift_ui = sj(pg, "() => ({ btns: document.querySelectorAll('[data-dg-act=rift-enter]').length, hasRift: !!(document.getElementById('dgModal') && document.getElementById('dgModal').innerText.includes('심연 균열')) })")
-    w_rift = sj(pg, '''() => { const b = document.querySelector('[data-dg-act=rift-enter][data-stage="1"]'); if (b) { b.click(); return true; } return false; }''')
+    rift_ui = sj(pg, "() => { const m = document.getElementById('dgModal'); return { btns: document.querySelectorAll('[data-dg-act=actmap-go][data-act=act4]').length, hasRift: !!(m && !m.hidden && m.innerText.includes('무한 심연 균열')), pins: document.querySelectorAll('.dg-am-pin').length }; }")
+    w_rift = sj(pg, '''() => { const b = document.querySelector('.dg-am-card [data-dg-act=actmap-go][data-act=act4]'); if (b) { b.click(); return true; } return false; }''')
     pg.wait_for_timeout(900)
     handle_overlays(pg)
     pg.wait_for_timeout(500)
@@ -562,19 +576,56 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     sj(pg, "() => { const s = JSON.parse(JSON.stringify(window.__SW.state)); s.silver = 305.20896; window.__SW.store.set(s); }")
     pg.wait_for_timeout(300)
     mark('{tag}', 'rift')
-    # 세계지도(상인 거래 서브) 복귀 버튼
-    sj(pg, "() => { const c = document.querySelector('[data-dg-act=drawer-close]'); if (c) c.click(); const b = document.querySelector('[data-dg=trade]'); if (b) b.click(); }")
-    pg.wait_for_timeout(800)
-    back = sj(pg, "() => ({ phase: window.__SW.state.phase, hudTop: !document.getElementById('hudTop').hidden, brand: document.querySelector('.sw-brand') ? document.querySelector('.sw-brand').textContent : '', rpgHome: !!document.querySelector('[data-act=to-dungeon]') })")
-    rec['trade_back'] = back
+    # Batch 3: 상인 턴제(세계지도·상인 거래) 진입 UI 완전 제거 — 상단 🗺️ 액트 지도 버튼·패널로 대체(다크 RPG 단일 화면 유지)
+    sj(pg, "() => { const c = document.querySelector('[data-dg-act=drawer-close]'); if (c) c.click(); const b = document.querySelector('[data-dg=actmap]'); if (b) b.click(); }")
+    pg.wait_for_timeout(700)
+    back = sj(pg, "() => { const s = window.__SW.state; const m = document.getElementById('dgModal'); const bodyTxt = document.body.innerText; return { phase: s.phase, hudTopHidden: document.getElementById('hudTop').hidden, modOpen: !!m && !m.hidden, pins: document.querySelectorAll('.dg-am-pin').length, tradeBtn: !!document.querySelector('[data-dg=trade]'), tradeTxt: bodyTxt.includes('세계지도 · 상인 거래') }; }")
+    rec['b3_actmap_back'] = back
     rec['err_trace_final'] = len(errors)
-    checks.append((f'{tag}: 세계지도·상인 거래 서브 화면 복귀(HUB)', back['phase'] == 'HUB' and back['hudTop'] and '다크 솔트' in back['brand']))
-    silver_ui = sj(pg, "() => { const el = document.querySelector('.sw-pill-silver b'); const s = window.__SW.state; return { txt: el ? el.textContent.trim() : '', silver: s.silver }; }")
+    checks.append((f'{tag}: Batch3 상인 턴제 UI 제거 — 다크 RPG 단일 화면 유지·🗺️ 액트 지도 패널(핀 4개)', back['phase'] == 'DUNGEON' and back['hudTopHidden'] and back['modOpen'] and back['pins'] == 4 and (not back['tradeBtn']) and (not back['tradeTxt'])))
+    silver_ui = sj(pg, "() => { const el = document.querySelector('.dg-am-foot'); const s = window.__SW.state; return { txt: el ? el.textContent.trim() : '', silver: s.silver }; }")
     rec['b2_silver_ui'] = silver_ui
-    checks.append((f'{tag}: 화면 은화 정수 통일(305.20896 → 305 표시 · 장부 소수 원본 보존)', silver_ui['txt'] == '305' and abs(silver_ui['silver'] - 305.20896) < 1e-5))
+    checks.append((f'{tag}: 화면 은화 정수 통일(305.20896 → 305 표시 · 장부 소수 원본 보존)', ('305' in silver_ui['txt']) and ('305.20896' not in silver_ui['txt']) and abs(silver_ui['silver'] - 305.20896) < 1e-5))
     if not mobile:
-        if not LITE: shot(pg, os.path.join(shots_dir, f'guild-trade-sub-{tag}.png'))
-    mark('{tag}', 'trade-back')
+        if not LITE: shot(pg, os.path.join(shots_dir, f'guild-actmap-{tag}.png'))
+    mark('{tag}', 'actmap-back')
+    # ── Batch 1: BYOK(탭 메모리 전용 · 키 없음 외부 호출 0 · 새로고침 소멸) — 게임 세션 뒤에 별도 탭에서 검증(게임 탭이 백그라운드로 내려가 캔버스가 비워지는 것 방지) ──
+    # ── Batch 1: BYOK(탭 메모리 전용 · 키 없음 외부 호출 0 · 새로고침 소멸) ──
+    bp = bctx.new_page()
+    bp_errs = []
+    bp.on('pageerror', lambda e: bp_errs.append('BYOK PAGEERROR ' + str(e)[:200]))
+    bp.goto(f'{base}/medieval-guild/qa/byok.html', wait_until='load', timeout=90000)
+    bp.wait_for_function("window.__B", timeout=30000)
+    byok0 = sj(bp, """async () => {
+        const B = window.__B;
+        let calls = 0;
+        const spy = async () => { calls += 1; return { ok: true, status: 200, json: async () => ({}) }; };
+        const r = await B.requestBanter('advice', { who: '리아' }, { fetchImpl: spy });
+        const stored = [];
+        try { for (let i = 0; i < localStorage.length; i++) stored.push('L:' + localStorage.key(i)); } catch (e) {}
+        try { for (let i = 0; i < sessionStorage.length; i++) stored.push('S:' + sessionStorage.key(i)); } catch (e) {}
+        const lsDump = JSON.stringify(Object.assign({}, localStorage));
+        return { hasKey: B.hasKey(), source: r.source, calls, text: r.text, stored, hasKeyInStorage: /gemini|AIza/i.test(lsDump) };
+    }""")
+    rec['byok_nokey'] = byok0
+    checks.append((f'{tag}: BYOK 키 없음 → 로컬 폴백 · 외부 호출 0회 · 저장소 0건', (not byok0['hasKey']) and byok0['source'] == 'local' and byok0['calls'] == 0 and (not byok0['hasKeyInStorage'])))
+    byok_set = sj(bp, """async () => {
+        const B = window.__B;
+        const res = B.setKey('AIza' + 'k'.repeat(33));
+        const lsDump = JSON.stringify(Object.assign({}, localStorage));
+        const ssDump = JSON.stringify(Object.assign({}, sessionStorage));
+        return { ok: res.ok, persist: res.persist, hasKey: B.hasKey(), masked: res.masked, leaked: /AIza|kkkkkkkk/.test(lsDump + ssDump), notice: B.GEMINI_NOTICE };
+    }""")
+    rec['byok_set'] = byok_set
+    checks.append((f'{tag}: BYOK 키 켜기 = 탭 메모리 전용(memory) · 저장소 기록 0 · 안내 문구', byok_set['ok'] and byok_set['persist'] == 'memory' and byok_set['hasKey'] and (not byok_set['leaked']) and ('요금' in byok_set['notice']) and ('새로고침' in byok_set['notice'])))
+    bp.reload(wait_until='load', timeout=90000)
+    bp.wait_for_function("window.__B", timeout=30000)
+    byok_reload = sj(bp, """() => { const B = window.__B; return { hasKey: B.hasKey(), key: B.getKey() }; }""")
+    rec['byok_reload'] = byok_reload
+    checks.append((f'{tag}: BYOK 새로고침 후 키 즉시 소멸', (not byok_reload['hasKey']) and byok_reload['key'] == ''))
+    checks.append((f'{tag}: BYOK 검증 페이지 오류 0', len(bp_errs) == 0))
+    bp.close()
+
     rec['errors'] = errors[:20]
     checks.append((f'{tag}: 콘솔 에러·404 0건', len(errors) == 0))
     bctx.close()

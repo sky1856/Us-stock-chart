@@ -12,7 +12,7 @@ import * as Gear from './rpg/gear.js';
 import * as Prog from './rpg/progression.js';
 import * as Combat from './rpg/combat.js';
 import { canFightEvent } from './fsm.js';
-import { initDungeon, syncDungeon, dungeonHandleEffect, setBgm, setBgmEnabled } from './dungeon_ui.js';
+import { initDungeon, syncDungeon, dungeonHandleEffect, setBgm, setBgmEnabled, lockDungeonLandscape, refreshRotateGuide } from './dungeon_ui.js';
 import * as Banter from './dungeon/banter.js';
 import * as DgRules from './dungeon/rules.js';
 
@@ -20,6 +20,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 let ctx = null, store = null, dispatch = null, dom = {}, world = null, mounted = false;
 const ui = { marketTab: 'goods', drawer: null, sheet: null, qty: 1, route: 'road', escort: 1, landscapeHinted: false, partnerCollapsed: false, rpgTab: 'quests' };
+let legacyPhaseRedirect = false; // Batch 3 — 구 무역 단계 → 거점 마을 자동 전환 1회 가드
+let legacyGateShown = false;
 const travelSeen = {};
 const caravanKey = { v: null };
 let labelRaf = 0;
@@ -60,6 +62,8 @@ const ICO = {
 export function mount(opts) {
   ctx = opts.ctx; store = opts.store; dispatch = opts.dispatch; dom = opts.dom; world = opts.world;
   ui.route = 'road'; ui.escort = 1;
+  // qa/hud.html 전용 레거시 무역 HUD 검증 옵트인 — 실제 게임(main.js)은 켜지 않으므로 상인 턴제 화면은 플레이 동선에 등장하지 않는다.
+  ui.legacyMerchantHud = opts.legacyMerchantHud === true;
   // 다크 RPG 메인 무대(심연 던전·거점 마을) — HUD·스토리·동료 배선
   initDungeon({
     ctx, store, dispatch, play, toast,
@@ -110,8 +114,34 @@ export function render() {
     syncDungeon(state);
     return;
   }
+  // Batch 3 — 소금·마차 턴제(세계지도·상인 거래) UI 폐지: 무역 단계(HUB·MARKET·ROUTE·TRANSIT·COMBAT·SETTLE)는 화면에 렌더하지 않고
+  // 다크 RPG 거점 마을로 바로 전환한다(기존 fsm·모듈은 qa/run.html 테스트용으로 유지, 진입 동선에서만 제외).
+  if (!ui.legacyMerchantHud && state.phase !== 'TITLE' && state.phase !== 'ENDING' && state.phase !== 'DUNGEON') {
+    document.body.dataset.phase = 'DUNGEON';
+    document.body.dataset.drawer = '';
+    dom.top.hidden = true; dom.top.innerHTML = '';
+    dom.stage.hidden = true; dom.stage.innerHTML = '';
+    dom.strip.hidden = true; dom.strip.innerHTML = '';
+    dom.partner.hidden = true; dom.partner.innerHTML = '';
+    dom.labels.hidden = true; dom.labels.innerHTML = '';
+    dom.dock.hidden = true; dom.dock.innerHTML = '';
+    dom.drawer.hidden = true;
+    dom.sheet.hidden = true;
+    if (state.phase === 'HUB') {
+      if (!legacyPhaseRedirect) {
+        legacyPhaseRedirect = true;
+        queueMicrotask(() => { legacyPhaseRedirect = false; if (s().phase === 'HUB') run({ type: 'ENTER_DUNGEON', village: true }); });
+      }
+    } else if (!legacyGateShown) {
+      legacyGateShown = true;
+      // 구세이브가 무역 도중 단계에 머문 예외 상황 — 다크 솔트에서 새로 출정 안내
+      dom.stage.hidden = false;
+      dom.stage.innerHTML = `<section class="sw-title"><div class="sw-title-copy"><span class="sw-kicker">DARK SALT</span><h1>다크 솔트</h1><p>상인 무역 화면은 정리되었습니다.<br>아르덴 성 거점 마을에서 심연으로 출정하세요.</p></div><div class="sw-title-actions"><button class="sw-btn sw-primary" data-act="start">심연으로 내려간다</button></div></section>`;
+    }
+    return;
+  }
   syncDungeon(state);
-  // 서브 화면(세계지도·상인 거래) — 마을 BGM
+  // 서브 화면
   setBgm(state.settings && state.settings.sfx === false ? null : 'town');
   const sv = statusView(state, ctx);
   const title = state.phase === 'TITLE';
@@ -464,13 +494,19 @@ function titleStage(state) {
       <span class="sw-kicker">DARK SALT · 다크 RPG · CHAPTER I~III</span>
       <h1>다크 솔트</h1>
       <p>검은 소금의 빚을 든 기사 아셀과 세 동료가<br>심연의 군주 아즈고라스를 향해 — 3D 핵앤슬래시로 내려간다.</p>
-      <div class="sw-chips"><span>3인 파티 레이드</span><span>전설 파밍</span><span>거점 마을</span><span>세계지도 상인 거래</span><span>3막 서사</span></div>
+      <div class="sw-chips"><span>3D 핵앤슬래시</span><span>2.5D 실사 스프라이트</span><span>4직업 · 궁수</span><span>거점 마을</span><span>액트 지도 웨이포인트</span></div>
       <div class="sw-hero-class" role="radiogroup" aria-label="주인공 클래스 선택">
         ${DgRules.HERO_CLASS_ORDER.map((id) => {
           const c = DgRules.HERO_CLASSES[id];
           const cur = (state.rpg && state.rpg.heroClass) || 'warrior';
           return `<button class="sw-class-card ${cur === id ? 'on' : ''}" data-act="hero-class" data-class="${id}" role="radio" aria-checked="${cur === id}"><i>${c.icon}</i><b>${esc(c.name)}</b><em>${esc(c.role)}</em><small>${esc(c.desc)}</small></button>`;
         }).join('')}
+      </div>
+      <div class="sw-hero-gender" role="radiogroup" aria-label="주인공 성별 선택">
+        <span class="sw-gender-lbl">성별</span>
+        <button class="sw-gender-btn ${((state.rpg && state.rpg.heroGender) || 'M') === 'M' ? 'on' : ''}" data-act="hero-gender" data-gender="M" role="radio" aria-checked="${((state.rpg && state.rpg.heroGender) || 'M') === 'M'}">♂ 남성</button>
+        <button class="sw-gender-btn ${((state.rpg && state.rpg.heroGender) || 'M') === 'F' ? 'on' : ''}" data-act="hero-gender" data-gender="F" role="radio" aria-checked="${((state.rpg && state.rpg.heroGender) || 'M') === 'F'}">♀ 여성</button>
+        <small class="sw-gender-hint">4직업 모두 남/여 2.5D 실사 스프라이트 — 남성·여성을 고르면 외형이 바로 바뀝니다.</small>
       </div>
     </div>
     <div class="sw-title-actions">
@@ -985,13 +1021,23 @@ function helpHtml(state) {
     <div class="sw-sheet-card sw-help">
       <div class="sw-sheet-head"><b>조작법</b><button data-act="sheet-close" aria-label="닫기">✕</button></div>
       <ul class="sw-help-list">
-        <li><b>시장·소문·장부</b><span>하단 도크의 아이콘 탭. 같은 탭을 다시 누르면 닫힌다.</span></li>
-        <li><b>돛을 펴라</b><span>목적지 카드가 열린다. 3D 대륙의 도시 핀을 눌러도 된다.</span></li>
-        <li><b>빈 공간 탭</b><span>3D 빈 곳을 탭하면 열린 드로어가 닫힌다.</span></li>
-        <li><b>카메라</b><span>월드를 드래그하면 회전, 휠·두 손가락으로 줌. HUD 위 조작은 카메라에 닿지 않는다.</span></li>
-        <li><b>빠른 수량</b><span>시장에서 +1 · +5 · 최대, 보유 화물은 −1 · −5 · 전량.</span></li>
-        <li><b>도시</b><span>좌상단 문장 배지를 누르면 계약·설비·상환이 열린다.</span></li>
+        <li><b>이동 · 공격</b><span>WASD/방향키 또는 좌하단 조이스틱 · Space/공격 버튼 · 클릭 이동.</span></li>
+        <li><b>스킬 · 물약</b><span>1~4 클래스 스킬 · Q 체력 물약 · E 마나 물약 · Shift/Space 구르기 회피.</span></li>
+        <li><b>장비 · 길드 · 제작</b><span>상단 [장비 B] · [동료] · [길드] · [제작] · [연대기] 탭. 거점 시설을 직접 눌러도 열린다.</span></li>
+        <li><b>액트 지도</b><span>상단 🗺️ 액트 지도 — 디아블로2식 웨이포인트(Act I~IV)를 눌러 즉시 출정.</span></li>
+        <li><b>화면</b><span>가로 모드를 권장합니다. 세로이면 회전 안내가 뜨고, 전체화면 시 가로 고정을 시도합니다.</span></li>
       </ul>
+      <div class="sw-gemini" id="heroBox">
+        <div class="sw-gemini-head"><b>⚔ 주인공 클래스 · 성별</b><em>4직업(전사·마법사·도적·궁수) · 남/여 2.5D 스프라이트</em></div>
+        <div class="sw-hero-class sw-hero-class-mini">
+          ${DgRules.HERO_CLASS_ORDER.map((id) => { const c = DgRules.HERO_CLASSES[id]; const cur = (state.rpg && state.rpg.heroClass) || 'warrior'; return `<button class="sw-class-card ${cur === id ? 'on' : ''}" data-act="hero-class" data-class="${id}"><i>${c.icon}</i><b>${esc(c.name)}</b><em>${esc(c.role)}</em></button>`; }).join('')}
+        </div>
+        <div class="sw-hero-gender">
+          <span class="sw-gender-lbl">성별</span>
+          <button class="sw-gender-btn ${((state.rpg && state.rpg.heroGender) || 'M') === 'M' ? 'on' : ''}" data-act="hero-gender" data-gender="M">♂ 남성</button>
+          <button class="sw-gender-btn ${((state.rpg && state.rpg.heroGender) || 'M') === 'F' ? 'on' : ''}" data-act="hero-gender" data-gender="F">♀ 여성</button>
+        </div>
+      </div>
       <div class="sw-gemini" id="displayBox">
         <div class="sw-gemini-head"><b>⛶ 화면 · 전체화면</b><em>아이폰은 홈 화면에 추가하면 진짜 전체화면</em></div>
         <div class="sw-gemini-row">
@@ -1225,6 +1271,7 @@ function onClick(ev) {
   const st = s();
   switch (a) {
     case 'hero-class': dispatch({ type: 'SET_HERO_CLASS', value: el.dataset.class }); render(); break;
+    case 'hero-gender': dispatch({ type: 'SET_HERO_GENDER', value: el.dataset.gender }); render(); break;
     case 'start': if (run({ type: 'START_GAME' })) { ui.drawer = null; run({ type: 'ENTER_DUNGEON', village: true }); render(); } break;
     case 'continue': if (dispatch({ type: 'CONTINUE' })) { ui.drawer = null; if (s().phase === 'HUB') run({ type: 'ENTER_DUNGEON', village: true }); render(); } break;
     case 'to-dungeon': ui.drawer = null; ui.sheet = null; run({ type: 'ENTER_DUNGEON', village: true }); break;
@@ -1387,6 +1434,7 @@ function toggleFullscreen() {
       const exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
       if (exit) { const p = exit.call(document); if (p && p.catch) p.catch(() => {}); }
       if (msg) msg.textContent = '전체화면을 나왔습니다.';
+      setTimeout(refreshRotateGuide, 120);
       toast('전체화면 종료');
     } else {
       const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
@@ -1400,6 +1448,9 @@ function toggleFullscreen() {
         if (msg) msg.textContent = '전체화면 요청이 차단되었습니다 — 사용자 클릭 후 다시 시도하거나 아이폰은 홈 화면에 추가해 주세요.';
         toast('전체화면 요청 차단 — 다시 시도하거나 홈 화면에 추가');
       });
+      // Batch 3 — 전체화면 전환 시 가로 방향 잠금 시도 + 세로 안내 갱신
+      lockDungeonLandscape();
+      setTimeout(refreshRotateGuide, 120);
       if (msg) msg.textContent = '전체화면 요청 — 켜지지 않으면 아이폰은 홈 화면에 추가해 주세요.';
       toast('⛶ 전체화면 전환');
     }

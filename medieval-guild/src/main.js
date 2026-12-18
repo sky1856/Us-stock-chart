@@ -78,10 +78,21 @@ async function main() {
   function dispatch(intent) {
     const st = store.state;
     if (intent.type === 'SET_HERO_CLASS') {
-      const cls = ['warrior', 'mage', 'rogue'].includes(intent.value) ? intent.value : 'warrior';
+      const cls = ['warrior', 'mage', 'rogue', 'ranger'].includes(intent.value) ? intent.value : 'warrior';
       const st2 = store.state;
       if (!st2.rpg) st2.rpg = createInitialState(st2.seed || 1, ctx).rpg;
       const next = { ...st2, rpg: { ...st2.rpg, heroClass: cls } };
+      store.set(next);
+      persist(next);
+      play('tap');
+      return true;
+    }
+    if (intent.type === 'SET_HERO_GENDER') {
+      // Batch 3 — 주인공 성별('M'|'F') 선택/전환. 2.5D 실사 스프라이트(남/여 4직업)가 즉시 바뀐다.
+      const g = intent.value === 'F' ? 'F' : 'M';
+      const st2 = store.state;
+      if (!st2.rpg) st2.rpg = createInitialState(st2.seed || 1, ctx).rpg;
+      const next = { ...st2, rpg: { ...st2.rpg, heroGender: g } };
       store.set(next);
       persist(next);
       play('tap');
@@ -99,12 +110,14 @@ async function main() {
       const s2 = Save.load();
       if (!s2) { toast('이어 읽을 장부가 없습니다.'); return false; }
       // 던전 도중 새로고침된 세이브 → 안전하게 거점 마을로 복귀(장비·은화·서사는 보존)
-      if (s2.phase === 'DUNGEON') {
+      // Batch 3 — 소금·마차 턴제(세계지도·상인 거래) 폐지: 구세이브가 무역 단계(HUB·MARKET 등)라도 100% 다크 RPG 거점 마을로 이어한다.
+      if (s2.phase !== 'TITLE') {
         if (!s2.rpg) s2.rpg = createInitialState(s2.seed || 1, ctx).rpg;
         if (!s2.rpg.dungeon) s2.rpg.dungeon = DgRules.createDungeonState();
         s2.rpg.dungeon.activeRun = DgRules.createRun({ id: 'resume-' + s2.seed + '-' + s2.turn, origin: 'village', returnPhase: 'HUB', startedTurn: s2.turn });
         s2.rpg.dungeon.activeRun.floor = 0;
         s2.rpg.dungeon.activeRun.title = '아르덴 성 거점';
+        s2.phase = 'DUNGEON';
       }
       store.set(s2);
       setEnabled(s2.settings ? s2.settings.sfx : true);

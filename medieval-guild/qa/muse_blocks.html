@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>다크 솔트 — 뮤즈 5블록 단위 테스트 (Batch 1~2)</title>
+<title>다크 솔트 — 뮤즈 5블록 단위 테스트 (Batch 1~3)</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #0d0c0b; color: #e8dcc3; padding: 16px; }
   .pass { color: #8fd18a; } .fail { color: #e07a6a; } li { margin: 4px 0; font-size: 13px; }
@@ -14,7 +14,7 @@
 </script>
 </head>
 <body>
-<h1>뮤즈 5블록 단위 테스트 — Batch 1 (블록 1~5) + Batch 2 (블록 6~10)</h1>
+<h1>뮤즈 5블록 단위 테스트 — Batch 1 (블록 1~5) + Batch 2 (블록 6~10) + Batch 3 (블록 11~15)</h1>
 <p id="summary">실행 중…</p>
 <ul id="list"></ul>
 <pre id="log"></pre>
@@ -37,6 +37,12 @@
     ['rpg_poe_test.js', 'poe_gems_orbs'],
     ['rpg_guild_base_test.js', 'guild_base'],
     ['rpg_monster_bestiary_test.js', 'monster_bestiary'],
+    // Batch 3 — 블록 11~15 (seasons_trials · faction_reputation · mercenary_tactics · loot_filter_codex · enchant_runewords)
+    ['rpg_seasons_trials_test.js', 'seasons_trials'],
+    ['rpg_faction_reputation_test.js', 'faction_reputation'],
+    ['rpg_mercenary_tactics_test.js', 'mercenary_tactics'],
+    ['rpg_loot_filter_codex_test.js', 'loot_filter_codex'],
+    ['rpg_enchant_runewords_test.js', 'enchant_runewords'],
   ];
   const results = [];
   for (const [file, name] of FILES) {

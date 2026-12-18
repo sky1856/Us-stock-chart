@@ -463,3 +463,221 @@ body.is-touch .dg-dodge{display:flex;}
   .dg-interact{bottom: calc(64px + env(safe-area-inset-bottom, 0px));}
   .dg-drawer{width:min(430px, 74vw);}
 }
+
+/* ══════════════════════════════════════════════════════════════
+   Batch 3 — 2.5D 스프라이트 · 성별 선택 · AI 모험가 말풍선 · 액트 지도(디아블로2 웨이포인트) · 가로 안내
+   ══════════════════════════════════════════════════════════════ */
+.sw-hero-gender{display:flex; align-items:center; gap:6px; margin-top:8px; flex-wrap:wrap;}
+.sw-gender-lbl{font:700 10px/1 var(--dg-serif); color:#c9a54a; letter-spacing:.08em;}
+.sw-gender-btn{height:26px; padding:0 10px; border:1px solid #4a4e5c; border-radius:14px; background:linear-gradient(180deg,#1e2129,#0e1016); color:#c8bca2; font:700 11px/1 var(--dg-serif); cursor:pointer;}
+.sw-gender-btn.on{border-color:var(--dg-gold); color:#fff2d0; background:linear-gradient(180deg,#3a3018,#181408); box-shadow:0 0 10px rgba(224,179,84,.35);}
+.sw-gender-hint{font:500 9px/1.3 var(--dg-serif); color:#8f8878;}
+.sw-hero-class-mini .sw-class-card{flex:1 1 72px; max-width:none; padding:5px 6px; align-items:center; text-align:center;}
+.sw-hero-class-mini .sw-class-card i{font-size:16px;}
+.sw-hero-class-mini .sw-class-card small{display:none;}
+
+/* AI 모험가 말풍선 (엔진 fxEl 내부, projectToScreen 좌표) */
+.dg-ai-bubble{position:absolute; left:0; top:0; z-index:12; max-width:190px; padding:4px 8px; border:1px solid rgba(224,179,84,.65); border-radius:8px; background:rgba(12,12,18,.88); color:#f2e8cf; font:600 10.5px/1.3 var(--dg-sans, var(--dg-serif)); white-space:normal; pointer-events:none; box-shadow:0 3px 10px rgba(0,0,0,.55); will-change:transform; transition:opacity .18s; text-shadow:0 1px 2px #000;}
+.dg-ai-bubble::after{content:''; position:absolute; left:50%; bottom:-5px; width:8px; height:8px; margin-left:-4px; background:rgba(12,12,18,.88); border-right:1px solid rgba(224,179,84,.65); border-bottom:1px solid rgba(224,179,84,.65); transform:rotate(45deg);}
+
+/* 가로 모드 안내 오버레이 (세로일 때 표시, 닫기 가능) */
+.dg-rotate{position:absolute; inset:0; z-index:80; display:flex; align-items:center; justify-content:center; background:rgba(4,5,9,.82); backdrop-filter:blur(3px); padding:18px;}
+.dg-rotate[hidden]{display:none;}
+.dg-rotate-card{max-width:320px; padding:20px 18px; border:1px solid #6a5a3a; border-radius:8px; background:linear-gradient(180deg,#1c1a18,#0c0b0e); text-align:center; color:#e8dcc2; box-shadow:0 10px 40px rgba(0,0,0,.7);}
+.dg-rotate-ico{font-size:34px; line-height:1; margin-bottom:6px; animation:dgRotIco 1.6s ease-in-out infinite;}
+@keyframes dgRotIco{0%,100%{transform:rotate(0deg);}50%{transform:rotate(90deg);}}
+.dg-rotate-card b{display:block; font:800 16px/1.2 var(--dg-serif); color:#ffe2a8;}
+.dg-rotate-card p{margin:8px 0 14px; font:500 12px/1.5 var(--dg-serif); color:#b8ae98;}
+@keyframes dgPinPulse{0%,100%{transform:translate(-50%,-50%) scale(.85); opacity:.55;}50%{transform:translate(-50%,-50%) scale(1.35); opacity:.12;}}
+@keyframes dgPinFloat{0%,100%{transform:translate(-50%,-50%) translateY(0);}50%{transform:translate(-50%,-50%) translateY(-3px);}}
+
+/* 🗺️ 액트 지도(디아블로2식 웨이포인트) 모달 */
+.dg-actmap-box{width:min(980px, 96vw); max-height:92%; overflow-y:auto; padding:12px 14px 10px; border:1px solid #6a5a3a; border-radius:6px; background:linear-gradient(180deg,#16130f,#0a0908); box-shadow:0 18px 60px rgba(0,0,0,.8), inset 0 0 30px rgba(120,90,40,.12);}
+.dg-am-head{display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:8px;}
+.dg-am-head h2{margin:1px 0 0; font:800 18px/1.15 var(--dg-serif); color:#ffe2a8;}
+.dg-am-head h2 span{display:block; margin-top:2px; font:600 10.5px/1.25 var(--dg-serif); color:#a89e88;}
+.dg-am-map{position:relative; width:100%; aspect-ratio:16/9; max-height:46vh; border:1px solid #5a4a2e; border-radius:4px; background-size:cover; background-position:center; overflow:hidden; box-shadow:inset 0 0 46px rgba(0,0,0,.85);}
+.dg-am-vignette{position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse at center, transparent 42%, rgba(4,3,2,.62) 100%);}
+.dg-am-pin{position:absolute; width:0; height:0; padding:0; border:0; background:none; cursor:pointer; z-index:3; color:#ffe0a0;}
+.dg-am-pin-glow{position:absolute; left:0; top:0; width:44px; height:44px; border-radius:50%; background:radial-gradient(circle, rgba(255,214,120,.85) 0%, rgba(255,170,60,.35) 42%, transparent 70%); transform:translate(-50%,-50%); animation:dgPinPulse 2.1s ease-in-out infinite; pointer-events:none;}
+.dg-am-pin-core{position:absolute; left:0; top:0; width:16px; height:16px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #fff6d8, #ffcc66 52%, #a05a10 100%); border:2px solid #fff0c0; box-shadow:0 0 12px rgba(255,200,90,.95), 0 0 26px rgba(255,160,40,.6); transform:translate(-50%,-50%); animation:dgPinFloat 2.4s ease-in-out infinite; pointer-events:none;}
+.dg-am-pin.is-cur .dg-am-pin-core{box-shadow:0 0 14px #fff, 0 0 30px #7fd0ff; border-color:#bfe8ff;}
+.dg-am-pin.is-locked .dg-am-pin-core{filter:grayscale(.7) brightness(.7);}
+.dg-am-pin-num{position:absolute; left:0; top:0; transform:translate(-50%,-50%); font:800 9px/1 var(--dg-serif); color:#1a1206; pointer-events:none;}
+.dg-am-pin-tag{position:absolute; left:0; top:14px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:1px; padding:3px 9px; border:1px solid rgba(224,179,84,.55); border-radius:4px; background:rgba(10,8,6,.82); color:#f0e2c4; font:700 10px/1.25 var(--dg-serif); font-style:normal; white-space:nowrap; text-shadow:0 1px 2px #000; box-shadow:0 4px 14px rgba(0,0,0,.6);}
+.dg-am-pin-tag b{font:800 8.5px/1 var(--dg-serif); color:#ffcf7a; letter-spacing:.08em;}
+.dg-am-pin.tone-blue .dg-am-pin-core{background:radial-gradient(circle at 35% 30%, #f0fbff, #7fd0ff 52%, #1a4a80 100%); border-color:#d0f0ff; box-shadow:0 0 12px rgba(120,210,255,.95), 0 0 26px rgba(60,140,255,.6);}
+.dg-am-pin.tone-blue .dg-am-pin-glow{background:radial-gradient(circle, rgba(120,210,255,.85) 0%, rgba(60,140,255,.35) 42%, transparent 70%);}
+.dg-am-pin.tone-hell .dg-am-pin-core{background:radial-gradient(circle at 35% 30%, #fff0d8, #ff7a3a 52%, #7a1408 100%); border-color:#ffd0a0; box-shadow:0 0 12px rgba(255,120,60,.95), 0 0 28px rgba(255,60,20,.65);}
+.dg-am-pin.tone-hell .dg-am-pin-glow{background:radial-gradient(circle, rgba(255,120,60,.85) 0%, rgba(255,50,20,.4) 42%, transparent 70%);}
+.dg-am-pin.tone-amber .dg-am-pin-core{background:radial-gradient(circle at 35% 30%, #fff8e0, #f0b860 52%, #805010 100%);}
+.dg-am-pin:hover .dg-am-pin-tag{border-color:#ffe2a8; color:#fff; background:rgba(30,20,10,.92);}
+.dg-am-here-pin{position:absolute; transform:translate(-50%,-50%); display:flex; align-items:center; gap:3px; padding:2px 7px; border:1px solid rgba(160,220,255,.65); border-radius:10px; background:rgba(8,14,24,.85); color:#cfeaff; font:700 9.5px/1.2 var(--dg-serif); pointer-events:none; white-space:nowrap;}
+.dg-am-legend{position:absolute; left:8px; bottom:7px; display:flex; gap:8px; padding:3px 7px; border:1px solid rgba(120,100,60,.5); border-radius:3px; background:rgba(8,7,5,.72); font:600 9px/1 var(--dg-serif); color:#d8ccb0;}
+.dg-am-legend i{display:inline-block; width:8px; height:8px; margin-right:3px; border-radius:50%; vertical-align:-1px; background:#ffcc66;}
+.dg-am-legend i.tone-amber{background:#f0b860;} .dg-am-legend i.tone-blue{background:#7fd0ff;} .dg-am-legend i.tone-hell{background:#ff7a3a;}
+.dg-am-acts{display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; margin-top:9px;}
+.dg-am-card{display:flex; flex-direction:column; gap:4px; padding:8px 9px; border:1px solid #4a4a54; border-radius:5px; background:linear-gradient(180deg, rgba(28,26,24,.95), rgba(10,10,12,.95));}
+.dg-am-card.is-cur{border-color:var(--dg-gold); box-shadow:0 0 14px rgba(224,179,84,.25);}
+.dg-am-card.is-locked{opacity:.72;}
+.dg-am-card.tone-blue{border-left:3px solid #5aa8e0;} .dg-am-card.tone-hell{border-left:3px solid #d05a2a;} .dg-am-card.tone-amber{border-left:3px solid #c89850;} .dg-am-card.tone-gold{border-left:3px solid #e0b354;}
+.dg-am-card-head{display:flex; align-items:center; gap:5px; flex-wrap:wrap;}
+.dg-am-roman{font:800 9px/1 var(--dg-serif); letter-spacing:.1em; color:#ffcf7a;}
+.dg-am-card-head b{font:800 12px/1.2 var(--dg-serif); color:#f2e6cc;}
+.dg-am-here{margin-left:auto; padding:1px 5px; border:1px solid var(--dg-gold); border-radius:8px; font:700 8px/1.4 var(--dg-serif); color:#ffe8b0; font-style:normal;}
+.dg-am-sub{font:600 9.5px/1.25 var(--dg-serif); color:#c9a54a;}
+.dg-am-desc{margin:0; font:500 9.5px/1.4 var(--dg-serif); color:#9f9888; flex:1;}
+.dg-am-meta{display:flex; flex-wrap:wrap; gap:4px; font:700 9px/1.2 var(--dg-serif);}
+.dg-am-lv{padding:2px 5px; border-radius:3px; background:#1c2a3a; color:#9fd0ff;}
+.dg-am-boss{padding:2px 5px; border-radius:3px; background:#2e1614; color:#ff9a7a;}
+.dg-am-lock{font:700 9.5px/1.35 var(--dg-serif); color:#c8a070;}
+.dg-am-rift{display:flex; align-items:center; gap:4px; flex-wrap:wrap;}
+.dg-am-rift b{font:800 11px/1 var(--dg-serif); color:#ffd8a0; min-width:62px; text-align:center;}
+.dg-am-step{width:26px; height:26px; border:1px solid #5a5e6c; border-radius:3px; background:#14161c; color:#e8dcc2; font:800 14px/1 var(--dg-serif); cursor:pointer;}
+.dg-am-card .dg-btn{min-height:30px; padding:0 6px; font-size:10.5px;}
+.dg-am-foot{display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px;}
+.dg-am-foot-btns{display:flex; gap:6px;}
+.dg-tb-map{border-color:#8a6a3a; color:#ffe0a8; background:linear-gradient(180deg,#2e2416,#14100a);}
+@media (max-width: 860px){
+  .dg-am-acts{grid-template-columns:repeat(2, minmax(0,1fr));}
+  .dg-am-map{max-height:38vh;}
+  .dg-am-pin-tag{font-size:8.5px; padding:2px 6px;}
+}
+@media (max-height: 560px){
+  .dg-actmap-box{padding:8px 10px;}
+  .dg-am-head h2{font-size:14px;} .dg-am-head h2 span{display:none;}
+  .dg-am-map{aspect-ratio:auto; height:200px; max-height:42vh;}
+  .dg-am-desc{display:none;}
+  .dg-am-acts{gap:5px; margin-top:6px;}
+  .dg-am-card{padding:5px 6px; gap:2px;}
+  .dg-am-card-head b{font-size:10.5px;}
+  .dg-am-foot{margin-top:5px;}
+  .dg-am-pin-tag{font-size:8px;}
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   Batch 3 — 모바일/터치 가로 HUD: 《디아블로 이모탈》 식 엄지 동선
+   · 좌하단 룬 문양 조이스틱 · 우하단 대형 원형 기본공격 + 반원 부채꼴(arc) 스킬 1~4·회피·물약 Q/E
+   · 좌상단 영웅 초상화+레벨+HP/MP/XP 바 · 우상단 원형 미니맵 + 🗺️ 액트 지도·메뉴
+   · 황동/다크골드 베벨 마감 · 모바일에서는 하단 일자형 바/구체를 쓰지 않는다.
+   ══════════════════════════════════════════════════════════════════════ */
+.dg-mhud{display:none;}
+
+@media (max-width: 960px), (max-height: 560px), (pointer: coarse){
+  /* ── 좌상단: 영웅 초상화 + 레벨 + HP/MP/XP 바 ── */
+  .dg-mhud{position:absolute; left:calc(6px + env(safe-area-inset-left,0px)); top:calc(4px + env(safe-area-inset-top,0px)); z-index:14; display:flex; align-items:center; gap:5px; width:206px; pointer-events:none;}
+  .dg-mhud-frame{position:relative; width:48px; height:48px; flex:none; border-radius:50%; overflow:visible; border:2px solid #c9a44c; background:radial-gradient(circle at 40% 30%, #3a2e1a, #0c0a06 72%); box-shadow:0 0 0 1px #241808, 0 0 14px rgba(224,179,84,.45), inset 0 0 10px rgba(0,0,0,.85);}
+  .dg-mhud-frame img{position:absolute; inset:0; width:100%; height:100%; border-radius:50%; object-fit:cover; object-position:50% 10%; transform:scale(1.18); background:radial-gradient(circle,#2a2418,#0a0806);}
+  .dg-mhud-lv{position:absolute; right:-4px; bottom:-4px; padding:1px 4px; border:1px solid #c9a44c; border-radius:9px; background:linear-gradient(180deg,#2a2214,#0e0b06); color:#ffe2a8; font:800 8px/1.3 var(--dg-serif); text-shadow:0 1px 1px #000; white-space:nowrap;}
+  .dg-mhud-bars{flex:1; min-width:0; display:flex; flex-direction:column; gap:2px;}
+  .dg-mhud-name{display:flex; align-items:baseline; gap:4px; line-height:1; text-shadow:0 1px 2px #000;}
+  .dg-mhud-name b{font:800 11px/1 var(--dg-serif); color:#ffe6b8; letter-spacing:.03em;}
+  .dg-mhud-name em{font:700 7.5px/1 var(--dg-serif); color:#c9a54a; font-style:normal; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .dg-mhud-hp, .dg-mhud-mp{position:relative; height:10px; border:1px solid #5a4a2a; border-radius:4px; background:#120c0a; overflow:hidden; box-shadow:inset 0 1px 2px #000, 0 1px 0 rgba(255,220,150,.08);}
+  .dg-mhud-hp u, .dg-mhud-mp u{display:block; height:100%; width:0; transition:width .16s ease-out;}
+  .dg-mhud-hp u{background:linear-gradient(180deg,#ff8a6a 0%,#d0241a 48%,#6a0808 100%); box-shadow:inset 0 1px 0 rgba(255,200,170,.5);}
+  .dg-mhud-mp u{background:linear-gradient(180deg,#8ab8ff 0%,#2a50d0 48%,#0a1c6a 100%); box-shadow:inset 0 1px 0 rgba(190,220,255,.5);}
+  .dg-mhud-hp span, .dg-mhud-mp span{position:absolute; inset:0; padding-right:3px; text-align:right; font:800 7px/9px var(--dg-serif); color:#fff; text-shadow:0 1px 2px #000, 0 0 3px #000;}
+  .dg-mhud-xp{height:3px; border-radius:2px; background:#120e08; overflow:hidden; border:1px solid #3a2e1a;}
+  .dg-mhud-xp u{display:block; height:100%; width:0; background:linear-gradient(90deg,#8a6a1a,#f0c864); transition:width .25s;}
+
+  /* ── 상단 바(컴팩트) — 좌상단 영웅 HUD 를 비켜 우측 정렬 ── */
+  .dg-topbar{padding: calc(3px + env(safe-area-inset-top,0px)) calc(6px + env(safe-area-inset-right,0px)) 3px calc(218px + env(safe-area-inset-left,0px)); min-height:30px; align-items:center; background:linear-gradient(180deg, rgba(6,7,11,.85), rgba(6,7,11,0));}
+  .dg-zone{display:none;}
+  .dg-topbtns{gap:3px; margin-left:auto;}
+  .dg-tb{height:24px; padding:0 5px; font-size:9.5px; border-color:#6a5a3a; background:linear-gradient(180deg,#2a2318,#100e0a); color:#f0dfbc; box-shadow:0 1px 0 rgba(255,220,150,.12) inset, 0 2px 6px rgba(0,0,0,.5);}
+  .dg-tb kbd{display:none;}
+  .dg-tb-icon{width:24px; padding:0;}
+  .dg-tb-map{padding:0 7px; border-color:#c9a44c; color:#ffe8b8;}
+  .dg-tb-map::before{content:'🗺️'; margin-right:2px; font-size:10px;}
+  .dg-tb-map{font-size:0;}
+  .dg-tb-map::after{content:'액트 지도'; font-size:9.5px;}
+
+  /* ── 우상단: 원형 미니맵(황동 베벨) ── */
+  .dg-minimap{top:calc(36px + env(safe-area-inset-top,0px)); right:calc(6px + env(safe-area-inset-right,0px)); width:88px; height:88px; border:2px solid #c9a44c; box-shadow:0 0 0 2px #1a1208, 0 6px 18px rgba(0,0,0,.75), inset 0 0 18px rgba(0,0,0,.85), 0 0 16px rgba(224,179,84,.22);}
+  .dg-mm-frame{display:block; position:absolute; inset:-2px; border-radius:50%; pointer-events:none; box-shadow:inset 0 0 0 1px rgba(255,230,170,.35), inset 0 0 12px rgba(0,0,0,.9);}
+
+  /* ── 좌측 파티(컴팩트) ── */
+  .dg-party{left:calc(6px + env(safe-area-inset-left,0px)); top:calc(57px + env(safe-area-inset-top,0px)); width:112px; gap:2px;}
+  .dg-pmember{padding:2px 4px; gap:4px; border-color:rgba(160,130,70,.4); background:linear-gradient(90deg, rgba(10,10,14,.86), rgba(10,10,14,.42));}
+  .dg-pm-port{width:20px; height:20px;}
+  .dg-pm-main b{font-size:8.5px;} .dg-pm-main em, .dg-pm-main small{font-size:7px;} .dg-pm-track{height:4px; margin:1px 0;}
+
+  /* ── 우측 퀘스트(컴팩트·접힘 유지) ── */
+  .dg-quest{right:calc(4px + env(safe-area-inset-right,0px)); top:calc(128px + env(safe-area-inset-top,0px)); width:118px; padding:3px 4px; background:linear-gradient(180deg, rgba(12,12,16,.8), rgba(8,8,12,.5)); border-color:rgba(160,130,70,.45);}
+  .dg-quest h3{font-size:9.5px; margin:1px 0 2px;} .dg-q-head{font-size:7px;} .dg-q-list li{font-size:7.5px; line-height:1.3;}
+  .dg-quest.is-collapsed .dg-q-list, .dg-quest.is-collapsed p, .dg-quest.is-collapsed h3{display:none;}
+
+  /* ── 구체·일자형 스킬바(데스크톱)는 숨긴다 ── */
+  .dg-orb{display:none;}
+  .dg-skillbar{left:auto; right:0; bottom:0; transform:none; width:300px; height:220px; background:none; border:none; box-shadow:none; padding:0; display:block; pointer-events:none; z-index:12;}
+  .dg-skillbar .dg-xp{display:none;}
+  .dg-slots{display:block; position:absolute; inset:0; pointer-events:none;}
+
+  /* ── 반원 부채꼴(arc) 스킬 버튼: 우하단 대형 공격 버튼 중심의 왼쪽→위쪽 호 ── */
+  .dg-slot{position:absolute; pointer-events:auto; width:56px; height:56px; border-radius:50%; border:2px solid #b8934a; padding:0; margin:0; display:flex; align-items:center; justify-content:center; background:radial-gradient(circle at 38% 28%, #343a4a 0%, #1a1c26 46%, #08090d 100%); color:#ffe2b0; box-shadow:0 0 0 1px #1c1408, 0 5px 14px rgba(0,0,0,.7), inset 0 2px 3px rgba(255,230,180,.18), inset 0 -6px 10px rgba(0,0,0,.65); overflow:visible; cursor:pointer; touch-action:none;}
+  .dg-slot::before{content:''; position:absolute; inset:3px; border-radius:50%; border:1px solid rgba(255,220,150,.18); pointer-events:none;}
+  .dg-slot:active{transform:scale(.94); border-color:#ffe2a8;}
+  .dg-slot-ico{font-size:23px; line-height:1; filter:drop-shadow(0 2px 3px rgba(0,0,0,.9)); pointer-events:none;}
+  .dg-slot-name{display:none;}
+  .dg-slot-key{position:absolute; left:50%; top:-7px; transform:translateX(-50%); min-width:15px; height:15px; padding:0 3px; border:1px solid #c9a44c; border-radius:8px; background:linear-gradient(180deg,#2a2214,#0c0a06); color:#ffe2a8; font:800 8px/13px var(--dg-serif); text-align:center; box-shadow:0 1px 3px rgba(0,0,0,.7); pointer-events:none;}
+  .dg-slot-cd{position:absolute; inset:0; width:auto; height:auto; border-radius:50%; background:conic-gradient(rgba(4,4,8,.78) var(--cd, 0%), transparent 0); pointer-events:none; transition:background .08s linear;}
+  .dg-slot-cd::after{display:none;}
+  .dg-slot-charge{position:absolute; right:-2px; bottom:-2px; min-width:17px; height:17px; padding:0 3px; border:1px solid #c9a44c; border-radius:9px; background:linear-gradient(180deg,#2a2214,#0c0a06); color:#ffe0a0; font:800 9px/15px var(--dg-serif); text-align:center; font-style:normal; text-shadow:0 1px 2px #000; pointer-events:none;}
+  .dg-slot.is-attack{display:none;} /* 실제 공격은 우하단 대형 #dgAttack 버튼이 담당 */
+  /* 4개 클래스 스킬 — 반원 호(왼쪽 180° → 위 75°) */
+  .dg-slots .dg-slot:nth-child(2){right:144px; bottom:28px;}
+  .dg-slots .dg-slot:nth-child(3){right:120px; bottom:96px;}
+  .dg-slots .dg-slot:nth-child(4){right:66px; bottom:136px;}
+  .dg-slots .dg-slot:nth-child(5){right:4px; bottom:136px;}
+  /* 물약 Q(체력) · E(마나) — 44px 소형 원형 */
+  .dg-slots .dg-slot-mini{width:44px; height:44px; border-color:#8a7a4a;}
+  .dg-slots .dg-slot-mini .dg-slot-ico{font-size:18px;}
+  .dg-slots .dg-slot:nth-child(6){right:198px; bottom:8px;}
+  .dg-slots .dg-slot:nth-child(7){right:196px; bottom:74px;}
+
+  /* ── 우하단 대형 원형 기본공격 버튼(우측 모서리 엄지 위치) ── */
+  .dg-attack{display:flex; position:absolute; right:calc(10px + env(safe-area-inset-right,0px)); bottom:calc(10px + env(safe-area-inset-bottom,0px)); z-index:14; width:94px; height:94px; border-radius:50%; border:3px solid #d0a650; background:radial-gradient(circle at 38% 28%, #a8441e 0%, #5a1c0c 44%, #1e0804 100%); color:#ffe2b0; font:800 30px/1 var(--dg-serif); box-shadow:0 0 0 2px #1c1208, 0 8px 22px rgba(0,0,0,.75), inset 0 3px 6px rgba(255,220,170,.22), inset 0 -10px 16px rgba(0,0,0,.6), 0 0 22px rgba(255,140,50,.25);}
+  .dg-attack::before{content:''; position:absolute; inset:6px; border-radius:50%; border:1px solid rgba(255,220,150,.28); pointer-events:none;}
+  .dg-attack span{font-size:9.5px; letter-spacing:.08em; text-shadow:0 1px 2px #000;}
+  .dg-attack.down{transform:scale(.94); background:radial-gradient(circle at 38% 28%, #d05a26, #3a1408 72%);}
+
+  /* ── 회피/구르기 — 공격 버튼 왼쪽 어깨 ── */
+  .dg-dodge{display:flex; right:102px; bottom:6px; width:46px; height:46px; border:2px solid #7fb0e0; background:radial-gradient(circle at 38% 28%, #2a5a8a 0%, #102848 50%, #050c18 100%); color:#d8eeff; font-size:17px; box-shadow:0 0 0 1px #0c1420, 0 4px 12px rgba(0,0,0,.65), inset 0 2px 3px rgba(200,230,255,.2), inset 0 -6px 10px rgba(0,0,0,.6);}
+  .dg-dodge span{font-size:7.5px;}
+
+  /* ── 좌하단: 반투명 룬 문양 조이스틱 ── */
+  .dg-joy{display:block; left:calc(14px + env(safe-area-inset-left,0px)); bottom:calc(12px + env(safe-area-inset-bottom,0px)); width:128px; height:128px; border:2px solid rgba(201,164,76,.6); background:radial-gradient(circle, rgba(18,20,28,.5) 0%, rgba(8,9,14,.28) 62%, rgba(8,9,14,.12) 100%) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%23e0b354' stroke-width='1.5' opacity='.62'%3E%3Ccircle cx='60' cy='60' r='57'/%3E%3Ccircle cx='60' cy='60' r='46' stroke-dasharray='3 6'/%3E%3Ccircle cx='60' cy='60' r='27'/%3E%3Cpath d='M60 8v20M60 92v20M8 60h20M92 60h20M23 23l14 14M83 83l14 14M97 23L83 37M37 83L23 97'/%3E%3Cpath d='M60 40l10 20-10 20-10-20z'/%3E%3Cpath d='M60 24l4 6-4 6-4-6zM60 84l4 6-4 6-4-6z'/%3E%3C/g%3E%3C/svg%3E") center/100% 100% no-repeat; background-blend-mode:normal; box-shadow:0 0 0 1px rgba(20,14,6,.8), 0 6px 18px rgba(0,0,0,.55), inset 0 0 22px rgba(0,0,0,.55), 0 0 18px rgba(224,179,84,.14); backdrop-filter:blur(1px);}
+  .dg-joy-ring{inset:22px; border:1px dashed rgba(201,164,76,.32);}
+  .dg-joy-knob{width:50px; height:50px; margin:-25px 0 0 -25px; background:radial-gradient(circle at 40% 32%, #f4e2b4 0%, #b08a48 52%, #4a3414 100%); border:1.5px solid #e8cc8a; box-shadow:0 4px 10px rgba(0,0,0,.7), inset 0 2px 3px rgba(255,240,210,.5);}
+
+  /* ── 기타 오버레이 재배치 ── */
+  .dg-bossbar{top:calc(36px + env(safe-area-inset-top,0px));}
+  .dg-targetbar{top:calc(36px + env(safe-area-inset-top,0px)); left:calc(226px + env(safe-area-inset-left,0px));}
+  .dg-interact{bottom:calc(12px + env(safe-area-inset-bottom,0px)); padding:4px 10px;}
+  .dg-interact b{font-size:11px;} .dg-interact span{display:none;}
+  .dg-banter{left:calc(152px + env(safe-area-inset-left,0px)); bottom:calc(8px + env(safe-area-inset-bottom,0px)); max-width:250px; padding:4px 8px;}
+  .dg-banter p{font-size:10px;} .dg-banter-tag{font-size:7.5px;}
+  .dg-vlabel{padding:2px 5px;} .dg-vlabel i{font-size:13px;} .dg-vlabel b{font-size:9px;} .dg-vlabel em{display:none;}
+  .dg-ai-bubble{max-width:140px; font-size:9px; padding:3px 6px;}
+  .dg-drawer{width:min(430px, 78vw);}
+  .dg-mbox{max-height:94%;}
+}
+
+/* 세로 화면(390×844) — 가로 안내 오버레이와 함께 간단 대응 */
+@media (max-width: 520px) and (orientation: portrait){
+  .dg-topbtns{display:none;}
+  .dg-quest{display:none;}
+  .dg-drawer{width:92vw;}
+  .dg-mhud{width:190px;}
+}
+
+/* Batch 3 모바일 HUD 미세 정리 — 좌상단 영웅 HUD 와 중복되는 아셀 카드 숨김 · 퀘스트 헤더 컴팩트 */
+@media (max-width: 960px), (max-height: 560px), (pointer: coarse){
+  .dg-party .dg-pmember[data-id=asel]{display:none;}
+  .dg-quest .dg-q-head em{display:none;}
+  .dg-quest h3{white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:9px;}
+  .dg-quest .dg-q-head{white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .dg-banter{opacity:0;}
+  .dg-banter.on{opacity:1;}
+}
