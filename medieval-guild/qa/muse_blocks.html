@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>다크 솔트 — 뮤즈 5블록 단위 테스트 (Batch 1)</title>
+<title>다크 솔트 — 뮤즈 5블록 단위 테스트 (Batch 1~2)</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #0d0c0b; color: #e8dcc3; padding: 16px; }
   .pass { color: #8fd18a; } .fail { color: #e07a6a; } li { margin: 4px 0; font-size: 13px; }
   pre { white-space: pre-wrap; }
 </style>
 <script type="importmap">
-{ "imports": { "node:assert/strict": "./muse_assert_shim.js" } }
+{ "imports": { "node:assert/strict": "./muse_assert_shim.js", "node:assert": "./muse_assert_shim.js", "node:fs": "./muse_fs_shim.js" } }
 </script>
 </head>
 <body>
-<h1>뮤즈 5블록 단위 테스트 — Batch 1</h1>
+<h1>뮤즈 5블록 단위 테스트 — Batch 1 (블록 1~5) + Batch 2 (블록 6~10)</h1>
 <p id="summary">실행 중…</p>
 <ul id="list"></ul>
 <pre id="log"></pre>
@@ -31,6 +31,12 @@
     ['rpg_items_test.js', 'items_legendary'],
     ['rpg_world_events_test.js', 'world_events'],
     ['rpg_companions_test.js', 'companions+chronicle'],
+    // Batch 2 — 블록 6~10 (achievements · endgame_abyss · poe_gems_orbs · guild_base · monster_bestiary)
+    ['rpg_achievements_test.js', 'achievements'],
+    ['rpg_endgame_abyss_test.js', 'endgame_abyss'],
+    ['rpg_poe_test.js', 'poe_gems_orbs'],
+    ['rpg_guild_base_test.js', 'guild_base'],
+    ['rpg_monster_bestiary_test.js', 'monster_bestiary'],
   ];
   const results = [];
   for (const [file, name] of FILES) {

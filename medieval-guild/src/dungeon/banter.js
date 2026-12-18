@@ -11,6 +11,9 @@ export const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta
 export const BANTER_TIMEOUT_MS = 3500;
 export const GEMINI_NOTICE = '외부(Google Gemini)로 프롬프트가 전송되며 API 요금이 발생할 수 있고, 새로고침 시 키가 초기화됩니다.';
 
+// 구버전(#105 이전) 탭 세션에 남은 키를 1회 정리한다 — 읽지 않고 삭제만 한다(닷 #112 리뷰).
+try { sessionStorage.removeItem('ashen:geminiKey'); } catch { /* 저장소 접근 불가 환경 */ }
+
 const KEY_RE = /^[A-Za-z0-9_\-]{20,120}$/;
 
 export function sanitizeKey(raw) {

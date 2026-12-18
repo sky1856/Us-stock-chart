@@ -10,10 +10,18 @@ import * as BossRaids from '../rpg/boss_raids.js';
 import * as AlchemyCraft from '../rpg/alchemy_craft.js';
 import * as Legendary from '../rpg/items_legendary.js';
 import * as WorldEvents from '../rpg/world_events.js';
+// Batch 2 (블록 6~10) 뮤즈 모듈 — achievements·endgame_abyss·poe_gems_orbs·guild_base·monster_bestiary
+import * as GuildModules from './guild_modules.js';
+import * as Achievements from '../rpg/achievements.js';
+import * as EndgameAbyss from '../rpg/endgame_abyss.js';
+import * as PoeGems from '../rpg/poe_gems_orbs.js';
+import * as GuildBase from '../rpg/guild_base.js';
+import * as MonsterBestiary from '../rpg/monster_bestiary.js';
 
 export { DUNGEON_SLOTS, SLOT_LABEL, MATERIAL_IDS, GEM_IDS, createDungeonState, createRun, normalizeDungeon, normalizeRun };
-/** Batch 1로 흡수된 뮤즈 모듈 네임스페이스(테스트·검수·어댑터 확인용). */
-export const MUSE = Object.freeze({ HeroClasses, BossRaids, AlchemyCraft, Legendary, WorldEvents });
+export { GuildModules };
+/** Batch 1~2로 흡수된 뮤즈 모듈 네임스페이스(테스트·검수·어댑터 확인용). */
+export const MUSE = Object.freeze({ HeroClasses, BossRaids, AlchemyCraft, Legendary, WorldEvents, Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary });
 
 export const DUNGEON_VERSION = 1;
 export const FLOOR_COUNT = 3;
@@ -136,6 +144,7 @@ export function equippedGearStats(dungeon) {
   if (!dungeon || !Array.isArray(dungeon.inventory) || !dungeon.equipped) return out;
   const byUid = new Map(dungeon.inventory.map((it) => [it.uid, it]));
   const museEquipped = [];
+  let orbAtkPct = 0;
   for (const slot of DUNGEON_SLOTS) {
     const uid = dungeon.equipped[slot];
     if (!uid) continue;
@@ -151,11 +160,19 @@ export function equippedGearStats(dungeon) {
     if (!item || item.slot !== slot) continue;
     const gs = gearStatsAtLevel(item, num(inst.lv));
     for (const k of STAT_KEYS) out[k] += num(gs[k]);
+    // Batch 2 #78 poe — 오브 크래프팅 속성(inst.orbs.mods)을 장비 스탯에 합산한다.
+    if (inst.orbs && typeof inst.orbs === 'object') {
+      const om = GuildModules.orbModsSum(inst.orbs.mods);
+      orbAtkPct += num(om.atkPct);
+      out.atk += num(om.atk); out.def += num(om.def); out.hp += num(om.hp); out.mp += num(om.mp);
+      out.crit += num(om.crit); out.speed += num(om.speed);
+    }
   }
   if (museEquipped.length) {
     const agg = Legendary.aggregateStats(museEquipped); // 접사·보석 소켓·세트(2·4) 포함 합산 + 상한
     for (const k of STAT_KEYS) out[k] += num(agg[k]);
   }
+  if (orbAtkPct) out.atk = Math.round(out.atk * (1 + orbAtkPct / 100) * 100) / 100;
   out.crit = Math.round(out.crit * 1000) / 1000;
   return out;
 }
@@ -174,18 +191,41 @@ export function playerStats(state) {
   const sm = WorldEvents.shrineModifiers(dgState.activeShrines || []);
   const run = dgState.activeRun;
   const guard = run && run.elixirGuardUsed ? 1.15 : 1;
-  const maxHp = Math.round((PLAYER_BASE.hp + hc.hp + (lvl - 1) * 14 + num(trade.def) * 2 + dg.hp) * (1 + num(sm.maxHpPct)));
-  const maxMp = Math.round(PLAYER_BASE.mp + hc.mp + (lvl - 1) * 6 + dg.mp);
-  const atk = Math.round((PLAYER_BASE.atk + hc.atk + (lvl - 1) * 1.5 + num(trade.atk) * 0.6 + dg.atk + num(forge.atk)) * (1 + num(sm.atkPct)));
-  const def = Math.round((PLAYER_BASE.def + hc.def + (lvl - 1) * 0.8 + num(trade.def) * 0.5 + dg.def + num(forge.def)) * (1 + num(sm.defPct)) * guard);
-  const crit = clamp(PLAYER_BASE.crit + hc.crit + dg.crit + num(sm.critPct), 0, 0.75);
-  const moveSpeed = PLAYER_BASE.moveSpeed + hc.speed + Math.min(2.4, dg.speed * 0.55) + num(sm.spdPct) * 2;
-  return { level: lvl, heroClass: heroClassOf(state), title: heroTitleOf(heroClassOf(state), lvl), maxHp, maxMp, atk, def, crit, critMult: PLAYER_BASE.critMult, moveSpeed, gear: dg, forge, shrines: sm, trade: { atk: num(trade.atk), def: num(trade.def) } };
+  // Batch 2 (블록 6~10) — 업적·패시브·도감·거점 시설 보너스를 스탯에 합산한다(기본값 0 → 기존 밸런스 불변).
+  const guild = GuildModules.guildOf(state);
+  const achB = GuildModules.achievementBonusOf(guild);
+  const pas = GuildModules.passiveTotalsOf(guild).totals || {};
+  const beB = GuildModules.bestiaryClaimedBonus(guild);
+  const buffs = GuildModules.guildBuffsOf(guild);
+  const maxHp = Math.round((PLAYER_BASE.hp + hc.hp + (lvl - 1) * 14 + num(trade.def) * 2 + dg.hp + num(achB.hp) + num(pas.hp)) * (1 + num(sm.maxHpPct) + num(pas.hpPct) / 100));
+  const maxMp = Math.round((PLAYER_BASE.mp + hc.mp + (lvl - 1) * 6 + dg.mp + num(pas.mp)) * (1 + num(pas.mpPct) / 100));
+  const atk = Math.round((PLAYER_BASE.atk + hc.atk + (lvl - 1) * 1.5 + num(trade.atk) * 0.6 + dg.atk + num(forge.atk) + num(achB.atk) + num(beB.dmgBonusPct)) * (1 + num(sm.atkPct) + num(pas.atkPct) / 100));
+  const def = Math.round((PLAYER_BASE.def + hc.def + (lvl - 1) * 0.8 + num(trade.def) * 0.5 + dg.def + num(forge.def) + num(achB.def)) * (1 + num(sm.defPct) + num(pas.defPct) / 100) * guard);
+  const crit = clamp(PLAYER_BASE.crit + hc.crit + dg.crit + num(sm.critPct) + num(achB.critRate) + num(pas.critChance) / 100, 0, 0.75);
+  const moveSpeed = (PLAYER_BASE.moveSpeed + hc.speed + Math.min(2.4, dg.speed * 0.55) + num(sm.spdPct) * 2) * (1 + num(pas.speedPct) / 100);
+  return {
+    level: lvl, heroClass: heroClassOf(state), title: heroTitleOf(heroClassOf(state), lvl), maxHp, maxMp, atk, def, crit,
+    critMult: PLAYER_BASE.critMult + num(pas.critMult), moveSpeed, gear: dg, forge, shrines: sm,
+    trade: { atk: num(trade.atk), def: num(trade.def) },
+    guild: { achievementCount: guild.achievements.unlocked.length, achievementBonus: achB, passives: pas, bestiary: beB, buffs },
+    potionPotency: 1 + Math.max(0, num(buffs.potionPotencyPct)),
+  };
+}
+
+/** state.rpg.guild 정규화 읽기(Batch 2). */
+export function guildOf(state) { return GuildModules.guildOf(state); }
+/** 업적·도감·거래소 시설의 드롭 운 가산(luck 1 = none −1%p). */
+export function guildLuckBonus(state) { return GuildModules.guildLuckBonusOf(GuildModules.guildOf(state)); }
+/** 스킬 젬 링크 'more' 배율(링크 없으면 1) — 3D 엔진 cast()가 피해 계수에 적용한다. */
+export function skillGemPower(state, skillId) {
+  const sk = SKILL_BY_ID.get(skillId);
+  if (!sk) return 1;
+  return GuildModules.skillGemMore(GuildModules.guildOf(state), sk);
 }
 
 /* ── 던전 스킬 4종 + 기본 공격 + 체력/마나 물약 ─────────────── */
 export const DUNGEON_SKILLS = Object.freeze([
-  Object.freeze({ id: 'attack', slot: 0, key: 'KeyF', keyLabel: '클릭/F', name: '기본 공격', en: 'CLEAVE', mp: 0, cd: 0.5, mult: 1.0, range: 2.7, cone: 1.15, desc: '전방 부채꼴 베기' }),
+  Object.freeze({ id: 'attack', slot: 0, key: 'KeyF', keyLabel: '클릭/F', name: '기본 공격', en: 'CLEAVE', mp: 0, cd: 0.5, mult: 1.0, range: 2.7, cone: 1.15, tags: Object.freeze(['attack', 'melee']), desc: '전방 부채꼴 베기' }),
   Object.freeze({ id: 'whirlwind', slot: 1, key: '1', keyLabel: '1', name: '화염 휠윈드', en: 'FLAME WHIRLWIND', mp: 18, cd: 5, mult: 0.8, hits: 3, radius: 3.1, desc: '불꽃 회전 베기 — 주위 적 3회 타격' }),
   Object.freeze({ id: 'smash', slot: 2, key: '2', keyLabel: '2', name: '지옥불 강타', en: 'HELLFIRE SMASH', mp: 24, cd: 6, mult: 2.1, range: 4.4, cone: 1.2, desc: '전방 범위 지옥불 폭발' }),
   Object.freeze({ id: 'charge', slot: 3, key: '3', keyLabel: '3', name: '돌진 방패', en: 'SHIELD CHARGE', mp: 16, cd: 8, mult: 1.3, dist: 6.4, shield: 60, shieldTime: 4, desc: '전방 돌진 + 4초 보호막' }),
@@ -216,22 +256,22 @@ const HERO_ICON = Object.freeze({ warrior: '⚔', mage: '🔥', rogue: '🗡' })
 // id/fx 는 엔진 계약이라 유지하고, 이름·마나·쿨다운·계수·사거리는 뮤즈 hero_classes.js 에서 읽는다.
 const HERO_SKILL_BINDINGS = Object.freeze({
   warrior: Object.freeze([
-    Object.freeze({ id: 'whirlwind', fx: 'spin', muse: 'knight_slash', en: 'ASH SLASH', hits: 3, radius: 3.1, color: 0xff7a1a, desc: '잿빛 베기 — 주위 적 3회 타격' }),
-    Object.freeze({ id: 'smash', fx: 'cone', muse: 'knight_judgement', en: 'ASHEN JUDGEMENT', cone: 1.2, color: 0xff6a1a, desc: '전방 범위 잿빛 심판' }),
-    Object.freeze({ id: 'charge', fx: 'dash', muse: 'knight_charge', en: 'ASHEN CHARGE', dist: 6.4, shield: 60, shieldTime: 4, color: 0x7fd0ff, desc: '전방 돌진 + 4초 보호막' }),
-    Object.freeze({ id: 'roar', fx: 'buff', muse: 'knight_shield', en: 'ABYSSAL WARD', buff: 0.35, buffTime: 8, shield: 40, shieldTime: 6, color: 0xff3a1a, desc: '8초간 공격력 +35% · 심연 방벽' }),
+    Object.freeze({ id: 'whirlwind', fx: 'spin', muse: 'knight_slash', en: 'ASH SLASH', hits: 3, radius: 3.1, color: 0xff7a1a, tags: Object.freeze(['attack', 'melee', 'aoe']), desc: '잿빛 베기 — 주위 적 3회 타격' }),
+    Object.freeze({ id: 'smash', fx: 'cone', muse: 'knight_judgement', en: 'ASHEN JUDGEMENT', cone: 1.2, color: 0xff6a1a, tags: Object.freeze(['attack', 'melee', 'aoe']), desc: '전방 범위 잿빛 심판' }),
+    Object.freeze({ id: 'charge', fx: 'dash', muse: 'knight_charge', en: 'ASHEN CHARGE', dist: 6.4, shield: 60, shieldTime: 4, color: 0x7fd0ff, tags: Object.freeze(['attack', 'melee']), desc: '전방 돌진 + 4초 보호막' }),
+    Object.freeze({ id: 'roar', fx: 'buff', muse: 'knight_shield', en: 'ABYSSAL WARD', buff: 0.35, buffTime: 8, shield: 40, shieldTime: 6, color: 0xff3a1a, tags: Object.freeze(['buff']), desc: '8초간 공격력 +35% · 심연 방벽' }),
   ]),
   mage: Object.freeze([
-    Object.freeze({ id: 'meteor', fx: 'meteor', muse: 'mage_meteor', en: 'ABYSSAL METEOR', radius: 3.6, color: 0xff5a1a, desc: '전방 지점에 거대 운석 낙하 — 광역 폭발' }),
-    Object.freeze({ id: 'chain', fx: 'spin', muse: 'mage_nova', en: 'ASH EMBER NOVA', hits: 3, radius: 4.2, color: 0x7fb8ff, desc: '주위 적에게 잿불 폭발 3회' }),
-    Object.freeze({ id: 'flamewave', fx: 'cone', muse: 'mage_firebolt', en: 'FLAME BOLT', cone: 1.25, color: 0xff9a3a, desc: '전방 부채꼴 화염 화살' }),
-    Object.freeze({ id: 'manashield', fx: 'buff', muse: 'mage_wall', en: 'FLAME WALL', buff: 0.2, buffTime: 6, shield: 80, shieldTime: 6, color: 0x6ab8ff, desc: '화염 장벽 — 6초 보호막 80 + 공격력 +20%' }),
+    Object.freeze({ id: 'meteor', fx: 'meteor', muse: 'mage_meteor', en: 'ABYSSAL METEOR', radius: 3.6, color: 0xff5a1a, tags: Object.freeze(['spell', 'elemental', 'aoe']), desc: '전방 지점에 거대 운석 낙하 — 광역 폭발' }),
+    Object.freeze({ id: 'chain', fx: 'spin', muse: 'mage_nova', en: 'ASH EMBER NOVA', hits: 3, radius: 4.2, color: 0x7fb8ff, tags: Object.freeze(['spell', 'elemental', 'aoe']), desc: '주위 적에게 잿불 폭발 3회' }),
+    Object.freeze({ id: 'flamewave', fx: 'cone', muse: 'mage_firebolt', en: 'FLAME BOLT', cone: 1.25, color: 0xff9a3a, tags: Object.freeze(['spell', 'elemental', 'projectile']), desc: '전방 부채꼴 화염 화살' }),
+    Object.freeze({ id: 'manashield', fx: 'buff', muse: 'mage_wall', en: 'FLAME WALL', buff: 0.2, buffTime: 6, shield: 80, shieldTime: 6, color: 0x6ab8ff, tags: Object.freeze(['spell', 'buff']), desc: '화염 장벽 — 6초 보호막 80 + 공격력 +20%' }),
   ]),
   rogue: Object.freeze([
-    Object.freeze({ id: 'shadowflurry', fx: 'spin', muse: 'shadow_stab', en: 'SHADOW STAB', hits: 5, radius: 2.5, color: 0x9a6bff, desc: '그림자 찌르기 — 5연타' }),
-    Object.freeze({ id: 'bladefan', fx: 'cone', muse: 'shadow_fan', en: 'SHADOW FAN', cone: 1.35, color: 0xc0d0ff, desc: '전방 넓은 부채꼴 단검 부채' }),
-    Object.freeze({ id: 'shadowdash', fx: 'dash', muse: 'shadow_step', en: 'SHADOW STEP', dist: 8.2, shield: 25, shieldTime: 2, color: 0x9a6bff, desc: '긴 거리 그림자 걸음 — 경로 적 타격' }),
-    Object.freeze({ id: 'mark', fx: 'buff', muse: 'shadow_execute', en: 'ABYSSAL EXECUTE', buff: 0.4, buffTime: 8, mark: true, color: 0xff5a5a, desc: '8초간 공격력 +40% · 심연 처형 표식' }),
+    Object.freeze({ id: 'shadowflurry', fx: 'spin', muse: 'shadow_stab', en: 'SHADOW STAB', hits: 5, radius: 2.5, color: 0x9a6bff, tags: Object.freeze(['attack', 'melee']), desc: '그림자 찌르기 — 5연타' }),
+    Object.freeze({ id: 'bladefan', fx: 'cone', muse: 'shadow_fan', en: 'SHADOW FAN', cone: 1.35, color: 0xc0d0ff, tags: Object.freeze(['attack', 'melee', 'aoe']), desc: '전방 넓은 부채꼴 단검 부채' }),
+    Object.freeze({ id: 'shadowdash', fx: 'dash', muse: 'shadow_step', en: 'SHADOW STEP', dist: 8.2, shield: 25, shieldTime: 2, color: 0x9a6bff, tags: Object.freeze(['attack', 'melee']), desc: '긴 거리 그림자 걸음 — 경로 적 타격' }),
+    Object.freeze({ id: 'mark', fx: 'buff', muse: 'shadow_execute', en: 'ABYSSAL EXECUTE', buff: 0.4, buffTime: 8, mark: true, color: 0xff5a5a, tags: Object.freeze(['buff']), desc: '8초간 공격력 +40% · 심연 처형 표식' }),
   ]),
 });
 
@@ -707,6 +747,16 @@ export function enhanceInventory(dg) {
   return { ...m, iron_scrap: Math.max(0, num(m.iron_scrap)) + Math.max(0, num(dg && dg.stones)) };
 }
 
+/** 거점 대장간 시설 버프(제작·강화 은화 할인) — 뮤즈 guild_base.craftDiscountPct. */
+export function enhanceDiscountOf(state) {
+  return Math.min(0.5, Math.max(0, num(GuildModules.guildBuffsOf(GuildModules.guildOf(state)).craftDiscountPct)));
+}
+
+/** 할인 적용된 강화 비용 사본(원본 cost 객체는 그대로 둔다). */
+function discountedCost(cost, disc) {
+  return { ...cost, silver: Math.max(0, Math.round(num(cost && cost.silver) * (1 - disc))) };
+}
+
 /** 장비 강화 견적 — 대장간/장비 탭 표시와 fsm.can(DUNGEON_ENHANCE) 판정이 같은 함수를 본다. */
 export function enhanceQuote(state, uid) {
   const dg = dungeonOf(state);
@@ -714,7 +764,8 @@ export function enhanceQuote(state, uid) {
   const gear = gearOfInstance(inst);
   if (!gear) return { ok: false, reason: '보유하지 않은 심연 장비입니다.' };
   const lv = clamp(Math.floor(num(inst.lv)), 0, AlchemyCraft.MAX_ENHANCE);
-  const cost = AlchemyCraft.enhanceCost(lv);
+  const disc = enhanceDiscountOf(state);
+  const cost = discountedCost(AlchemyCraft.enhanceCost(lv), disc);
   const rate = AlchemyCraft.enhanceSuccessRate(lv);
   if (lv >= AlchemyCraft.MAX_ENHANCE) return { ok: false, reason: '이미 최대 강화(+' + AlchemyCraft.MAX_ENHANCE + ')입니다.', level: lv, cost, rate, gear };
   const missing = AlchemyCraft.missingMaterials(enhanceInventory(dg), cost);
@@ -730,14 +781,17 @@ export function enhanceAttempt(state, uid, rng) {
   if (!quote.ok) return { ok: false, reason: quote.reason, quote };
   const dg = dungeonOf(state);
   const inv = enhanceInventory(dg);
-  const res = AlchemyCraft.enhance(inv, num(state.silver), quote.level, rng);
+  // 대장간 시설 할인 반영: 모듈 성공 판정(원가 기준)을 통과하도록 할인분을 잔액에 더해 넘긴다.
+  const rawCost = AlchemyCraft.enhanceCost(quote.level);
+  const discountAdj = Math.max(0, num(rawCost.silver) - num(quote.cost.silver));
+  const res = AlchemyCraft.enhance(inv, num(state.silver) + discountAdj, quote.level, rng);
   if (!res.ok) return { ok: false, reason: res.reason, quote };
   const matIron = Math.max(0, num(dg.materials.iron_scrap));
   const fromMat = Math.min(matIron, res.cost.iron_scrap);
   const newStones = Math.max(0, num(dg.stones) - (res.cost.iron_scrap - fromMat));
   const materials = { ...res.inventory, iron_scrap: matIron - fromMat };
   return {
-    ok: true, success: res.success, level: res.level, cost: res.cost, rate: quote.rate,
+    ok: true, success: res.success, level: res.level, cost: quote.cost, rate: quote.rate,
     silver: res.silver, materials, stones: newStones, gear: quote.gear,
   };
 }

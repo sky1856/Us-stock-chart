@@ -1,0 +1,18 @@
+{
+  "name": "다크 솔트 — DARK SALT",
+  "short_name": "다크 솔트",
+  "description": "다크 솔트 (DARK SALT) — 디아블로 스타일 3D 다크 RPG 핵앤슬래시. 3인 파티 레이드·전설 파밍·거점 마을, 그리고 세계지도 상인 거래.",
+  "lang": "ko",
+  "start_url": "./index.html",
+  "scope": "./",
+  "id": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#07080c",
+  "theme_color": "#0b0a09",
+  "icons": [
+    { "src": "./assets/icon-dark-salt-180.png", "sizes": "180x180", "type": "image/png", "purpose": "any" },
+    { "src": "./assets/icon-dark-salt-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

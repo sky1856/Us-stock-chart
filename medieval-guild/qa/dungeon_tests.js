@@ -416,11 +416,13 @@ export async function runDungeonTests() {
     Banter.resetMemoryKey();
     eq(Banter.hasKey(), false);
   });
-  await testAsync('D44 BYOK — 소스에 브라우저 저장소(sessionStorage·localStorage·쿠키·IndexedDB) 0건 · 하드코딩 키 금지', async () => {
+  await testAsync('D44 BYOK — 소스에 브라우저 저장소 쓰기·읽기 0건(구 ashen:geminiKey 1회 삭제만 허용) · 하드코딩 키 금지', async () => {
     const src = await fetch('../src/dungeon/banter.js').then((r) => r.text());
-    ok(!/sessionStorage/.test(src), 'sessionStorage 금지');
+    ok(!/sessionStorage\.(getItem|setItem|key|clear)/.test(src), 'sessionStorage 읽기·쓰기 금지');
     ok(!/localStorage/.test(src), 'localStorage 금지');
     ok(!/indexedDB|document\.cookie/.test(src), '쿠키·IndexedDB 금지');
+    ok(/sessionStorage\.removeItem\('ashen:geminiKey'\)/.test(src), '구 ashen:geminiKey 1회 삭제 전환(닷 #112 리뷰)');
+    ok((src.match(/sessionStorage\.removeItem/g) || []).length === 1, '구 세션키 삭제는 1회만');
     ok(!/AIza[0-9A-Za-z_-]{20,}/.test(src), '하드코딩 키 금지');
   });
   await testAsync('D45 BYOK — 키 없으면 로컬 대사 즉시 폴백 · 외부 네트워크 호출 0회', async () => {
@@ -663,6 +665,223 @@ export async function runDungeonTests() {
       }
     }
     ok(checked > 0, '소수 잔액에서 월드 이벤트 정산 발생');
+  });
+
+  /* ── 9. Batch 2 — 5블록(블록 6~10) 본체 조립 + 닷 #112 리뷰 패치 ── */
+  test('D58 world_events 멱등 — 이미 수령한 secret_dg_1·저주 궤적 재실행 시 장비·성소·알림 무변경 (닷 #112 리뷰)', () => {
+    // (1) 정상 발생 확인 — 첫 추첨이 비밀 보물방(<0.05)인 시드
+    let sSeed = null;
+    for (let x = 1; x < 20000 && sSeed == null; x += 1) if (createRng(x).next() < 0.05) sSeed = x;
+    ok(sSeed != null, '보물방 시드');
+    const b1 = fresh(1501); b1.rngState = sSeed;
+    const first = go(b1, { type: 'ENTER_DUNGEON' });
+    ok(first.s.rpg.dungeon.claimedEventIds.includes('secret_dg_1'), '비밀 보물방 정산: ' + first.s.rpg.dungeon.claimedEventIds.join(','));
+    ok(first.e.some((e) => e.type === 'DUNGEON_WORLD_EVENT' && e.kind === 'secret_room'), '보물방 알림');
+    // (2) 재실행 반례 — 원장에 secret_dg_1 이 있고 같은 순번(eventSeq 0)의 보물방이 다시 떴을 때(고블린·궤적 없음 시드)
+    let safeSeed = null;
+    for (let x = 1; x < 20000 && safeSeed == null; x += 1) { const r = createRng(x); const a = r.next(); const c = r.next(); if (a >= 0.08 && c >= 0.12) safeSeed = x; }
+    ok(safeSeed != null, '안전 시드');
+    const rb = JSON.parse(JSON.stringify(first.s));
+    rb.phase = 'HUB'; rb.rngState = safeSeed;
+    rb.rpg.dungeon.activeRun = null; rb.rpg.dungeon.eventSeq = 0;
+    rb.rpg.dungeon.claimedEventIds = ['secret_dg_1'];
+    const silverBefore = rb.silver; const shrinesBefore = rb.rpg.dungeon.activeShrines.length;
+    const rep = reduce(rb, { type: 'ENTER_DUNGEON' }, ctx);
+    ok(rep.ok);
+    eq(rep.state.silver, silverBefore, '은화 무변경');
+    eq(rep.state.rpg.dungeon.activeRun.pendingDrops.length, 0, '이미 수령한 보물방은 장비 드롭을 다시 만들지 않는다');
+    eq(rep.effects.filter((e) => e.type === 'DUNGEON_WORLD_EVENT').length, 0, 'DUNGEON_WORLD_EVENT 알림 없음');
+    eq(rep.state.rpg.dungeon.activeShrines.length, shrinesBefore, '성소 효과 무변경');
+    eq(rep.state.rpg.dungeon.eventSeq, 0, 'eventSeq 무변경');
+    // (3) 저주 궤적 — 첫 추첨(보물방) 실패 + 둘째(고블린) 실패 + 셋째(궤적 <0.12) 성공 시드
+    let cSeed = null;
+    for (let x = 1; x < 200000 && cSeed == null; x += 1) {
+      const r = createRng(x); const a = r.next(); const b = r.next(); const c = r.next();
+      if (a >= 0.05 && b >= 0.08 && c < 0.12) cSeed = x;
+    }
+    ok(cSeed != null, '저주 궤적 시드');
+    const b2 = fresh(1502); b2.rngState = cSeed;
+    const f2 = go(b2, { type: 'ENTER_DUNGEON' });
+    ok(f2.s.rpg.dungeon.claimedEventIds.includes('chest_dg_1'), '저주 궤적 정산: ' + f2.s.rpg.dungeon.claimedEventIds.join(','));
+    const rb2 = JSON.parse(JSON.stringify(f2.s));
+    rb2.phase = 'HUB'; rb2.rngState = cSeed;
+    rb2.rpg.dungeon.activeRun = null; rb2.rpg.dungeon.eventSeq = 0; rb2.rpg.dungeon.claimedEventIds = ['chest_dg_1'];
+    const silver2 = rb2.silver; const shr2 = rb2.rpg.dungeon.activeShrines.length;
+    const rep2 = reduce(rb2, { type: 'ENTER_DUNGEON' }, ctx);
+    ok(rep2.ok);
+    eq(rep2.state.silver, silver2, '궤적 은화 무변경');
+    eq(rep2.state.rpg.dungeon.activeRun.pendingDrops.length, 0, '궤적 장비 미지급');
+    eq(rep2.effects.filter((e) => e.type === 'DUNGEON_WORLD_EVENT').length, 0, '궤적 알림 없음');
+    eq(rep2.state.rpg.dungeon.activeShrines.length, shr2, '궤적 저주(성소) 무변경');
+    // (4) 오염 입력(문자열 잔액) — 보물방이 떠도 정산 거부 → 장비·성소·알림·원장 모두 무변경
+    let corruptSeed = null;
+    for (let x = 1; x < 50000 && corruptSeed == null; x += 1) {
+      const r = createRng(x); const a = r.next(); r.next(); r.next(); const d = r.next(); const e = r.next();
+      if (a < 0.05 && d >= 0.08 && e >= 0.12) corruptSeed = x;
+    }
+    ok(corruptSeed != null, '오염 잔액 시드');
+    const b3 = fresh(1503); b3.rngState = corruptSeed; b3.silver = 'oops';
+    const rep3 = reduce(b3, { type: 'ENTER_DUNGEON' }, ctx);
+    ok(rep3.ok);
+    eq(rep3.state.rpg.dungeon.activeRun.pendingDrops.length, 0, '오염 잔액 — 드롭 없음');
+    eq(rep3.effects.filter((e) => e.type === 'DUNGEON_WORLD_EVENT').length, 0, '오염 잔액 — 알림 없음');
+    eq(rep3.state.rpg.dungeon.claimedEventIds.length, 0, '오염 잔액 — 원장 미기록');
+    eq(rep3.state.silver, 'oops', '오염 잔액 원본 보존');
+  });
+
+  /* ── 10. Batch 2 — 블록 6~10 어댑터 검증 ─────────────────── */
+  test('D59 achievements·monster_bestiary — 처치 1회가 업적 도감·정예 도감에 각각 1회 · 영구 보너스 반영', () => {
+    let s = go(fresh(1601), { type: 'ENTER_DUNGEON' }).s;
+    const atk0 = Rules.playerStats(s).atk;
+    s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'a1' }).s;
+    const g1 = s.rpg.guild;
+    eq(g1.achievements.monsters.crypt_skeleton, 1, '업적 도감 1회');
+    eq(g1.bestiary.kills.undead, 1, '정예 도감 1회');
+    ok(g1.achievements.unlocked.includes('first_blood'), '첫 피 업적 해금');
+    const B = Rules.MUSE.MonsterBestiary;
+    const dup = B.recordKill(g1.bestiary, 'undead', 'a1');
+    ok(dup.ok && dup.duplicate === true && dup.state.kills.undead === 1, 'bestiary killId 멱등');
+    ok(Rules.playerStats(s).atk >= atk0, '영구 보너스 반영');
+    for (let i = 0; i < 9; i += 1) s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'b' + i }).s;
+    eq(s.rpg.guild.bestiary.kills.undead, 10, '10마리');
+    const claim = go(s, { type: 'GUILD_BESTIARY_CLAIM', speciesId: 'undead' });
+    ok(claim.s.rpg.guild.bestiary.claimedTier.undead >= 1, '도감 보상 수령 단계');
+    ok(Rules.playerStats(claim.s).guild.bestiary.dmgBonusPct > 0, '도감 피해 보너스 반영');
+    ok(!reduce(claim.s, { type: 'GUILD_BESTIARY_CLAIM', speciesId: 'undead' }, ctx).ok, '재수령 거부');
+  });
+  test('D60 guild_base — 거점 시설 업그레이드·은화 차감·영구 버프(할인·용병 슬롯·출전 5인 고정)', () => {
+    let s = enterVillage(1602).s;
+    s.silver = 1000;
+    const GM = Rules.GuildModules;
+    const q = GM.facilityQuote(s, GM.guildOf(s), 'smithy');
+    ok(q.ok && q.cost === 200, '대장간 1단계 견적');
+    const up = go(s, { type: 'GUILD_UPGRADE', facilityId: 'smithy' });
+    s = up.s;
+    eq(s.silver, 800);
+    eq(s.rpg.guild.base.smithy, 1);
+    ok(GM.guildBuffsOf(s.rpg.guild).craftDiscountPct > 0, '할인 버프');
+    s.rpg.dungeon.inventory.push({ uid: 'g1', itemId: 'dg_c_sword' });
+    s.rpg.dungeon.stones = 5;
+    const eq0 = Rules.enhanceQuote(s, 'g1');
+    eq(eq0.cost.silver, 38, '강화 4% 할인');
+    const enh = go(s, { type: 'DUNGEON_ENHANCE', uid: 'g1' });
+    eq(enh.s.silver, 800 - 38, '할인된 은화만 차감');
+    // 길드 레벨 부족(연금술 1단계 = 길드 Lv.2) · 선행 미달 거부
+    ok(!reduce(s, { type: 'GUILD_UPGRADE', facilityId: 'alchemy' }, ctx).ok, '길드 레벨 부족 거부');
+    ok(!reduce(s, { type: 'GUILD_UPGRADE', facilityId: 'exchange' }, ctx).ok, '선행 시설 미달 거부');
+    const poor = { ...s, silver: 5 };
+    ok(!reduce(poor, { type: 'GUILD_UPGRADE', facilityId: 'tavern' }, ctx).ok, '은화 부족 거부');
+    // 선술집 업그레이드 → 고용 슬롯 +1 (출전 상한 5인은 고정)
+    s.silver = 1000;
+    s = go(s, { type: 'GUILD_UPGRADE', facilityId: 'tavern' }).s;
+    eq(s.rpg.guild.base.tavern, 1);
+    const GB = Rules.MUSE.GuildBase;
+    eq(GM.guildBuffsOf(s.rpg.guild).mercenarySlots, 1);
+    eq(GB.MAX_PARTY_SIZE, 5);
+    ok(!GB.validatePartySelection(['a', 'b', 'c', 'd', 'e', 'f'], s.rpg.guild.base).ok, '출전 6인 거부');
+    ok(GB.validatePartySelection(['a', 'b', 'c', 'd', 'e'], s.rpg.guild.base).ok, '출전 5인 허용');
+  });
+  test('D61 endgame_abyss — 아즈고라스 처치 후 해금·단계 선택·균열 정화 1회 정산(completionId 멱등)', () => {
+    let s = enterVillage(1603).s;
+    ok(!reduce(s, { type: 'GUILD_ABYSS_RIFT', stage: 1 }, ctx).ok, '보스 처치 전 잠금');
+    const EA = Rules.MUSE.EndgameAbyss;
+    ok(!EA.isAbyssUnlocked(Rules.GuildModules.abyssUnlockStateOf(s)), '미해금');
+    s.rpg.dungeon.clears = 1;
+    ok(EA.isAbyssUnlocked(Rules.GuildModules.abyssUnlockStateOf(s)), '아즈고라스 처치 후 해금');
+    ok(reduce(s, { type: 'GUILD_ABYSS_RIFT', stage: 1 }, ctx).ok, '1단계 입장 허용');
+    ok(!reduce(s, { type: 'GUILD_ABYSS_RIFT', stage: 3 }, ctx).ok, '3단계 순차 잠금');
+    s = go(s, { type: 'GUILD_ABYSS_RIFT', stage: 1 }).s;
+    eq(s.rpg.dungeon.activeRun.riftStage, 1);
+    eq(s.rpg.dungeon.activeRun.floor, 1);
+    eq(s.rpg.dungeon.activeRun.origin, 'rift');
+    ok(s.rpg.dungeon.activeRun.title.includes('심연 균열 1단계'));
+    const silver0 = s.silver, essence0 = s.rpg.dungeon.materials.abyss_essence;
+    for (let i = 0; i < Rules.floorClearTarget(1); i += 1) s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'rift' + i }).s;
+    ok(s.rpg.dungeon.activeRun.floorCleared && s.rpg.dungeon.activeRun.riftCleared, '균열 정화');
+    ok(s.silver > silver0, '균열 은화 보상');
+    ok(s.rpg.dungeon.materials.abyss_essence > essence0, '심연 정수 보상');
+    eq(s.rpg.guild.abyss.highestCleared, 1);
+    eq(s.rpg.guild.abyss.processedCompletionIds.length, 1, 'completionId 원장');
+    const dup = EA.recordRiftClear(s.rpg.guild.abyss, 1, createRng(1), { completionId: s.rpg.guild.abyss.processedCompletionIds[0] });
+    ok(dup.ok && dup.alreadyProcessed === true && dup.reward.silver === 0, '같은 완료 영수증 재처리 보상 0');
+    ok(EA.canEnterAbyss(Rules.GuildModules.abyssUnlockStateOf(s), 2, s.rpg.guild.abyss).ok, '2단계 해금');
+  });
+  test('D62 poe_gems_orbs — 오브 크래프팅·패시브 투자/환불·스킬 젬 링크가 스탯·전투 계수에 반영', () => {
+    let s = enterVillage(1604).s;
+    s.rpg.dungeon.inventory.push({ uid: 'o1', itemId: 'dg_c_sword' }, { uid: 'o2', itemId: 'dg_r_ember' });
+    s.rpg.guild.orbs.transmutation = 1; s.rpg.guild.orbs.alchemy = 1; s.rpg.guild.orbs.chaos = 1;
+    const atk0 = Rules.equippedGearStats(s.rpg.dungeon).atk;
+    s = go(s, { type: 'GUILD_ORB_USE', uid: 'o1', orbId: 'transmutation' }).s;
+    const o1 = s.rpg.dungeon.inventory.find((i) => i.uid === 'o1');
+    ok(o1.orbs && o1.orbs.rarity === 'magic' && o1.orbs.mods.length >= 1 && o1.orbs.mods.length <= 2, '변화의 오브 → 마법 1~2속성');
+    eq(s.rpg.guild.orbs.transmutation, 0);
+    ok(!reduce(s, { type: 'GUILD_ORB_USE', uid: 'o1', orbId: 'transmutation' }, ctx).ok, '오브 부족 거부');
+    ok(!reduce(s, { type: 'GUILD_ORB_USE', uid: 'o1', orbId: 'alchemy' }, ctx).ok, '등급 불일치 거부');
+    s = go(s, { type: 'GUILD_ORB_USE', uid: 'o2', orbId: 'chaos' }).s;
+    const o2 = s.rpg.dungeon.inventory.find((i) => i.uid === 'o2');
+    ok(o2.orbs && o2.orbs.mods.length >= 4 && o2.orbs.mods.length <= 6, '카오스 → 희귀 4~6속성');
+    s.rpg.dungeon.equipped.weapon = 'o2';
+    ok(Rules.equippedGearStats(s.rpg.dungeon).atk >= atk0, '오브 속성 스탯 합산');
+    // 패시브: Lv2(25 XP) → 1 포인트
+    s.rpg.chars.asel.xp = 25;
+    s = go(s, { type: 'GUILD_PASSIVE_ALLOCATE', nodeId: 'might_1' }).s;
+    ok(s.rpg.guild.passives.allocated.includes('might_1') && s.rpg.guild.passives.availablePoints === 0, '패시브 투자');
+    eq(Rules.playerStats(s).guild.passives.atkPct, 8, '패시브 atkPct 반영');
+    ok(!reduce(s, { type: 'GUILD_PASSIVE_ALLOCATE', nodeId: 'might_2' }, ctx).ok, '포인트 없음 거부');
+    const refund = go(s, { type: 'GUILD_PASSIVE_REFUND', nodeId: 'might_1' });
+    ok(!refund.s.rpg.guild.passives.allocated.includes('might_1') && refund.s.rpg.guild.passives.availablePoints === 1, '환불');
+    s = go(refund.s, { type: 'GUILD_PASSIVE_ALLOCATE', nodeId: 'might_1' }).s;
+    s = go(s, { type: 'GUILD_GEM_LINK', skillId: 'whirlwind', gemId: 'added_fire' }).s;
+    ok((s.rpg.guild.gemLinks.whirlwind || []).includes('added_fire'), '젬 링크');
+    ok(Rules.skillGemPower(s, 'whirlwind') > 0, '젬 more 배율');
+    ok(!reduce(s, { type: 'GUILD_GEM_LINK', skillId: 'whirlwind', gemId: 'spell_echo' }, ctx).ok, '태그 불일치 거부');
+    const un = go(s, { type: 'GUILD_GEM_UNLINK', skillId: 'whirlwind', gemId: 'added_fire' });
+    ok(!(un.s.rpg.guild.gemLinks.whirlwind || []).includes('added_fire'), '링크 해제');
+    ok(Rules.guildLuckBonus(s) >= 0, '드롭 운 가산');
+  });
+  test('D63 솔로 시작 · 동료 순차 합류 — 리아(1층 2처치)·코르반(1층 정화/2층)·카엘라(1층 정화)', () => {
+    let s = enterVillage(1605).s;
+    ok(s.rpg.guild.roster.lia === false && s.rpg.guild.roster.korban === false, '처음엔 솔로(리아·코르반 미합류)');
+    s = go(s, { type: 'DUNGEON_WARP', floor: 1 }).s;
+    s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'sk1' }).s;
+    ok(s.rpg.guild.roster.lia === false, '1처치에는 아직 리아 미합류');
+    const k2 = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'sk2' });
+    s = k2.s;
+    ok(s.rpg.guild.roster.lia === true, '2처치째 리아 합류');
+    ok(k2.e.some((e) => e.type === 'TOAST' && /리아 합류/.test(e.text)), '리아 합류 토스트');
+    ok(s.rpg.guild.roster.korban === false, '코르반은 아직');
+    const clears = Rules.floorClearTarget(1);
+    for (let i = 2; i < clears; i += 1) s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'skL' + i }).s;
+    ok(s.rpg.dungeon.activeRun.floorCleared);
+    ok(s.rpg.guild.roster.korban === true, '1층 정화 시 코르반 합류');
+    ok(s.rpg.dungeon.comp.joined.kaela === true, '카엘라 합류');
+    let s2 = enterVillage(1606).s;
+    s2 = go(s2, { type: 'DUNGEON_WARP', floor: 2 }).s;
+    ok(s2.rpg.guild.roster.korban === true, '2층 진입 시 코르반 합류');
+    const old = fresh(1607);
+    delete old.rpg.guild;
+    const oldR = reduce(old, { type: 'ENTER_DUNGEON', village: true }, ctx);
+    ok(oldR.ok && oldR.state.rpg.guild && oldR.state.rpg.guild.base.smithy === 0, '구세이브(state.rpg.guild 없음) 마이그레이션');
+  });
+  await testAsync('D64 화면 은화 정수 통일 — format.silverInt/signedInt(305.20896→305) · 적재량 제외 · 소수 원본 보존', async () => {
+    const F = await import('../src/format.js');
+    eq(F.silverInt(305.20896), '305');
+    eq(F.silverInt(14.999), '14');
+    eq(F.silverInt(-0.9), '0');
+    eq(F.signedInt(305.20896), '+305');
+    eq(F.signedInt(-12.7), '−12');
+    eq(F.signedInt(0), '0');
+    let s = enterVillage(1608).s;
+    s.silver = 305.20896;
+    s = go(s, { type: 'DUNGEON_WARP', floor: 1 }).s;
+    ok(Number.isFinite(s.silver) && Math.abs((s.silver % 1) - 0.20896) < 1e-6, '장부 소수 원본 보존: ' + s.silver);
+    const uiSrc = await fetch('../src/ui.js').then((r) => r.text());
+    ok(/F\.silverInt\(sv\.silver\)/.test(uiSrc), 'HUD 은화 silverInt');
+    ok(!/F\.silver\((?!sv\.load|load\b|Econ\.maxLoadable)/.test(uiSrc), '은화 호출부에 F.silver 잔존 없음(적재량만 허용)');
+    const fsmSrc = await fetch('../src/fsm.js').then((r) => r.text());
+    ok(!/silver as fSilver/.test(fsmSrc) && /silverInt as fSilver/.test(fsmSrc), 'fsm fSilver → silverInt');
+    const duiSrc = await fetch('../src/dungeon_ui.js').then((r) => r.text());
+    ok(!/Math\.round\(st\.silver\)/.test(duiSrc) && /silverInt\(st\.silver\)/.test(duiSrc), 'dungeon_ui 은화 silverInt');
   });
 
   const passed = results.filter((r) => r.ok).length;

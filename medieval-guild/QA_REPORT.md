@@ -415,3 +415,48 @@ $ python3 qa/lint_modules.py               ✅ 모듈 13개 통과
 - 3층 보스: `raidPhase` 3 · `raidPattern` `salt_storm` (뮤즈 패턴표) · 광폭화 50% 연출 유지.
 - 전설 드롭: `pendingDrops.legend` uid `drop_dg_11` · `치명적인 잔불의 왕관 수호의`(접사 5·소켓 2·동반 보석 topaz) → 승리 후 인벤토리 보존.
 - 캡처: `downloads/dark-salt-b1-village.png` · `dark-salt-b1-upgrade.png` · `dark-salt-b1-dungeon.png` (+모바일 `-mobile`), 3장 모두 직접 열어 확인.
+
+---
+
+## 10. Batch 2 — 2차 5블록(블록 6~10) + 그래픽 2단 점프(비율 조화) + 닷 #112 리뷰 패치 3건 (2026-12-18)
+
+기준 `origin/main` `f94ba35`(PR #112 머지) → 브랜치 `choco/dark-salt-batch-2`. 변경 파일 100% `medieval-guild/` 내부.
+
+### 흡수 블록 (뮤즈 PR 미머지 · 파일만 checkout)
+| 블록 | 뮤즈 PR | 파일 | 본체 연결 |
+|---|---|---|---|
+| 6 업적 | #83 `muse/rpg-achievements` | `src/rpg/achievements.js` | `state.rpg.guild.achievements` · `guild_modules.js` 어댑터 — 처치·전설 수집·보스·의뢰·거래 누적 지표로 37종 평가 → 영구 패시브(atk/def/hp/exp/drop/silver/crit, 상한) `playerStats` 합산. 드로어 [길드] 탭 |
+| 7 심연 균열 | #84 `muse/rpg-endgame-abyss` | `src/rpg/endgame_abyss.js` | `state.rpg.guild.abyss` — 아즈고라스 처치(`dg.clears>0`) 후 1~20단계 해금, 1층 정화 시 completionId 원장으로 1회 정산(은화·심연 정수·5/10/15/20 전설 마일스톤). 포탈 모달 균열 목록 |
+| 8 poe 젬·오브·패시브 | #78 `muse/rpg-blocks-3-8` (poe 2파일만) | `src/rpg/poe_gems_orbs.js` | 오브 5종 크래프팅(`inst.orbs` → `equippedGearStats` 합산), 보조 젬 12종 링크(스킬 태그 호환 → `skillGemPower` more 배율이 `cast()` 피해에 반영), 패시브 22노드(레벨·보스·클리어 예산, 투자/환불/초기화 → `playerStats`) · 드로어 [제작] 탭 |
+| 9 거점 시설 | #86 `muse/rpg-guild-base` | `src/rpg/guild_base.js` | `state.rpg.guild.base` 5시설 0~5단계 — 할인(강화 견적에 반영)·물약 효능(회복량 반영)·용병 고용 슬롯·창고·드롭 확률. 출전 상한 5인 고정 |
+| 10 정예 도감 | #88 `muse/rpg-monster-bestiary` | `src/rpg/monster_bestiary.js` | `state.rpg.guild.bestiary` — 적→종족(undead/demon/abyssal) 매핑, killId 멱등 기록, 도감 단계 보상 수령 → `dmgBonusPct`/`dropBonusPct` 반영 |
+
+- 신규 어댑터 `src/dungeon/guild_modules.js` (정규화·구세이브 마이그레이션 `save.js`, `progression.js` guild:null, `schema.js` 인스턴스 `orbs`·`run.riftStage/riftCleared` 보존).
+- FSM 신규 인텐트: `GUILD_UPGRADE`·`GUILD_BESTIARY_CLAIM`·`GUILD_ORB_USE`·`GUILD_PASSIVE_ALLOCATE/REFUND/RESET`·`GUILD_GEM_LINK/UNLINK`·`GUILD_ABYSS_RIFT`.
+
+### 닷(#112) 리뷰 & 지훈님 요청 패치 3건
+1. **화면 은화 정수 통일** — `format.js` `silverInt`/`signedInt`(Math.trunc, 305.20896→305) 추가. `fsm.js fSilver`, `ui.js` HUD·시세·정산·장부·계약·거래 시트(적재량 4곳만 `F.silver` 유지), `dungeon_ui.js`, `verdict.js` 모두 정수 표시. `state.silver` 소수 원본·구매 판정·정산 로직 불변(D64 + E2E `305.20896 → 305`).
+2. **`world_events` 중복 수령 멱등** — `resolveFloorWorldEvent`가 `settleSilver` 성공 시에만 성소·장비·`DUNGEON_WORLD_EVENT` 알림을 반영. 이미 수령한 `secret_dg_1`·`chest_dg_1`은 추첨 전 차단, 오염된 잔액(문자열)은 정산 거부 → pendingDrops·성소·알림·원장 모두 무변경(D58 4시나리오).
+3. **BYOK 구 `ashen:geminiKey` 1회 삭제** — `banter.js` 모듈 초기화 시 `sessionStorage.removeItem('ashen:geminiKey')` 1회(읽지 않음). D44 소스 스캔 갱신(그 외 저장소 API 0건 유지).
+
+### 그래픽 2단 점프 (사용자 확정 + 긴급 실화면 검수 피드백 반영)
+- **장비 파츠 3D 실시간 반영** — 무기 종류별 메쉬(롱소드/양손대검/전투 도끼/룬 지팡이/쌍단검), 등급 날빛·발광(전설 불꽃 오라·`gearAura` 링·불씨 파티클·무기 포인트라이트), 투구 3종(가죽/철 바이저/뿔 투구), 다층 견갑·방패 크기·재질, 망토·어깨 숄. `syncState → applyEquipmentVisual`(시그니처 비교)로 장착 즉시 변경, `debug().equipVisual` 노출.
+- **3안 3D 리모델링** — 주인공 5.5~6등신 관절 분리·테이퍼드 몸통·망토 정점 파동 / 리아·코르반 로브·판금 / 해골 입체 두개골·안와 영혼 안광·갈비뼈·뼈검·방패 / 악마 흑요석 견갑·용암 균열·날개·꼬리 / 아즈고라스 뿔 악마 두개골·흑요석/용암 갑주·펄럭이는 날개·용암 균열 대도끼.
+- **전투 타격감** — 2겹 스워드 트레일 아크 + 날 끝 스파크, 적중 지면 균열 데칼(`TEX.crack`)·스파크, 강타·메테오 임팩트. **조명/바닥** — 석조 텍스처 명도·대비 상향, ambient/hemi/moon/floorFill 보강, 횃불 글로우 스프라이트·불씨 파티클, bloom 0.68/0.52/0.66·exposure 1.3. `preserveDrawingBuffer`로 캔버스 캡처 안정화.
+- **전체 비율 조화(긴급 피드백)** — "사람이 너무 작아" → `worldRoot` 1.5배(건물·문·바닥 타일·시설·캐릭터·몬스터·이펙트 일괄) + 카메라 거리 0.62~0.69배 줌 인(마을 14.0/11.2 · 던전 10.8/9.2 · 보스 13.2/10.0), 라이트/플레이어 라이트·투영(`projectToScreen`)·클릭 레이캐스트를 스케일 반영.
+- **아이폰 전체화면/안전영역** — `index.html` apple-mobile-web-app 메타 + `manifest.webmanifest`(fullscreen·landscape·아이콘 180/512) + 앱 아이콘 생성. ☰ 설정 시트(던전 위에서도 표시, z-index 70)에 `⛶ 전체화면 전환`(requestFullscreen 토글) + `📱 아이폰 전체화면 안내`. `.dg-*` HUD 전반 `env(safe-area-inset-*)`, 모바일 가로 퀘스트 박스 컴팩트화 + 접기/펼치기 토글(마나 구체와 절대 비겹침 — E2E bbox 검증).
+- **솔로 시작·동료 순차 합류** — 시작 시 아셀 1인(`guild.roster.{lia,korban}=false`, `partyIds` 없음). 리아 1층 2처치째 합류, 코르반 1층 정화(보스) 또는 2층 진입 시 합류(카엘라·세라·발렌 서사 유지). `spawnAllies`·`refreshAllies`·HUD 파티 실시간 반영.
+
+### 검증 (100% PASS)
+| 스위트 | 결과 |
+|---|---|
+| `qa/run.html` | 81/81 PASS |
+| `qa/rpg_muse.html` | 46/46 PASS |
+| `qa/dungeon.html` (D58~D64 신규 7건, D44 갱신) | 64/64 PASS |
+| `qa/muse_blocks.html` (Batch 2 뮤즈 5파일 추가 · `node:assert`/`node:fs` 셰임) | 11/11 파일 PASS |
+| `qa/lint_modules.py` | OK (모듈 32개) |
+| `qa/isolation_check.sh origin/main` | 격리 OK |
+| `qa/live_dungeon.py --lite` (데스크톱 1280×800 · 모바일 844×390) | **45/45 · 45/45 PASS** · 콘솔 에러 0 · 404 0 |
+
+- 신규 E2E: 솔로 시작(파티 1인) → 장비 교체 3D(검→도끼→양손대검·전설 뿔 투구/갑주/오라) → ☰ 설정(전체화면·아이폰 안내·PWA 메타) → 1층 순차 합류(리아·코르반·도감·업적) → 모바일 퀘스트/마나 비겹침 → 길드 탭(거점 5시설·업적 37·대장간 업그레이드·도감 수령) → 제작 탭(오브·패시브 22노드·젬 링크 more 1.39) → 심연 균열 1단계 정화 정산(은화·심연 정수) → 화면 은화 305 정수 표시.
+- 실화면 캡처(직접 열어 검수): `downloads/dark-salt-b2-equip-3d.png` · `dark-salt-b2-village.png` · `dark-salt-b2-combat.png` (+ `-mobile` 3종).
