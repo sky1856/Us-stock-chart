@@ -15,8 +15,11 @@
 //     rejected에 남기며, 원본 내 uid 중복(충돌)은 첫 개체만 남기고 나머지를 거부한다.
 //   - 슬롯 상한은 하드 상한 LEGACY_RULES.slotCap을 넘을 수 없다(opts로 줄이는 것만 가능).
 //     상한을 넘는 전설은 overflow에 uid를 남긴다(조용한 소실 금지).
-//   - 은화는 floor(보유 * carryRate)를 silverCap까지만 이관한다.
-//     음수·소수·NaN 은화는 금고 생성 자체를 원자 거부한다(부분 이관 금지).
+//   - 은화 잔액(원본·대상)은 유한 비음수 소수를 그대로 보존한다(소수 내림 금지,
+//     #82·#96 원장 기준). 음수·NaN·Infinity·비숫자 잔액은 원자 거부한다.
+//   - 승계액만 별도 규칙: silverCarried = min(floor(보유 * carryRate), silverCap)
+//     (LEGACY_RULES.silverCarryRounding='floor', 정수 은화만 승계). 잔액 자체를
+//     절삭하는 것이 아니라 승계 비율 적용 결과의 반올림 규칙이다.
 //   - 도감은 id 집합으로 정규화해 중복 없이 이관하고, 적용 시 기존 도감과 합집합한다.
 //   - 중복 이관 차단: 적용된 vaultId는 새 세이브 appliedLegacyVaultIds에 기록되고,
 //     같은 vault를 다시 적용하면 already_applied로 거부한다. 반환된 vault도
@@ -33,13 +36,16 @@
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
+// 잔액 검증: 유한 비음수 소수 허용(보존), 음수·NaN·Infinity·비숫자 거부.
+const isValidSilver = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isId = (v) => typeof v === 'string' && v.length > 0;
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
 export const LEGACY_RULES = Object.freeze({
   slotCap: 12, // 전설 장비 이관 슬롯 하드 상한
   silverCarryRate: 0.1, // 은화 이관 비율
-  silverCap: 50000, // 은화 이관 상한
+  silverCap: 50000, // 은화 이관 상한(정수)
+  silverCarryRounding: 'floor', // 승계액 반올림: floor(보유*비율) 정수만 승계(잔액 소수는 보존)
 });
 
 // rng 양쪽 호환 추첨. 반환값은 [0, 1) 로 고정한다(1이 와도 마지막 칸을 넘지 않음).
@@ -82,7 +88,7 @@ export function createLegacyVault(save, opts = {}) {
     ok: false, reason, vault: null, rejected: [], overflow: [], skippedNonLegendary: [],
   });
   if (!save || typeof save !== 'object') return fail('no_save');
-  if (!isInt(save.silver) || save.silver < 0) return fail('invalid_silver');
+  if (!isValidSilver(save.silver)) return fail('invalid_silver');
   const rate = opts.silverRate === undefined ? LEGACY_RULES.silverCarryRate : opts.silverRate;
   if (typeof rate !== 'number' || !Number.isFinite(rate) || rate < 0 || rate > 1) {
     return fail('invalid_silver_rate');
@@ -170,6 +176,7 @@ export function validateLegacyVault(vault) {
       else seen.add(item.uid);
     }
   }
+  // 승계액은 floor 규칙상 정수여야 한다(소수 승계액·음수·NaN은 변조로 거부).
   if (!isInt(vault.silverCarried) || vault.silverCarried < 0) errors.push('invalid_silver');
   if (vault.codex !== undefined && !Array.isArray(vault.codex)) errors.push('invalid_codex');
   return { ok: errors.length === 0, errors };
@@ -180,7 +187,7 @@ export function validateLegacyVault(vault) {
 export function applyLegacyVault(save, vault) {
   const fail = (reason) => ({ ok: false, reason, save, vault, applied: null });
   if (!save || typeof save !== 'object') return fail('no_save');
-  if (!isInt(save.silver) || save.silver < 0) return fail('invalid_silver');
+  if (!isValidSilver(save.silver)) return fail('invalid_silver');
   const check = validateLegacyVault(vault);
   if (!check.ok) return fail(check.errors[0]);
   if (vault.status === 'applied') return fail('already_applied');

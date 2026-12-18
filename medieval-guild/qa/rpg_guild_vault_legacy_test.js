@@ -47,10 +47,26 @@ check('은화 0 이관 0', createLegacyVault({ silver: 0, items: [] }).vault.sil
 check('은화 비율 0/1 경계', createLegacyVault({ silver: 777, items: [] }, { silverRate: 0 }).vault.silverCarried === 0
   && createLegacyVault({ silver: 777, items: [] }, { silverRate: 1 }).vault.silverCarried === 777);
 
-// 반례: 음수·소수·NaN 은화는 금고 생성 원자 거부
-check('음수 은화 거부', (() => { const r = createLegacyVault({ silver: -1, items: [leg('x')] }); return !r.ok && r.reason === 'invalid_silver' && r.vault === null; })());
-check('소수/NaN/Infinity 은화 거부', [1.5, NaN, Infinity, '100', undefined]
-  .every((silver) => createLegacyVault({ silver, items: [] }).reason === 'invalid_silver'));
+// 닷 보완(#108): 잔액은 유한 비음수 소수 보존, 승계액만 floor 정수 규칙
+check('소수 잔액 287.20896 금고 생성 성공·원본 보존', (() => {
+  const src = { runId: 'run_frac', silver: 287.20896, items: [leg('uid_frac')], codex: [] };
+  const r = createLegacyVault(src);
+  return r.ok && src.silver === 287.20896 && r.vault.items[0].uid === 'uid_frac';
+})());
+check('승계액 반올림 규칙 floor 고정', LEGACY_RULES.silverCarryRounding === 'floor'
+  && createLegacyVault({ silver: 287.20896, items: [] }).vault.silverCarried === 28
+  && createLegacyVault({ silver: 287.20896, items: [] }, { silverRate: 1 }).vault.silverCarried === 287
+  && createLegacyVault({ silver: 9.99, items: [] }).vault.silverCarried === 0);
+check('소수 대상 잔액 보존 적용', (() => {
+  const v = createLegacyVault({ silver: 287.20896, items: [], codex: [] }).vault;
+  const dst = { silver: 10.5, items: [], codex: [] };
+  const r = applyLegacyVault(dst, v);
+  return r.ok && r.save.silver === 38.5 && dst.silver === 10.5;
+})());
+// 반례: 음수·NaN·Infinity 은화는 금고 생성 원자 거부 무변경
+check('음수 은화 거부 무변경', (() => { const src = { silver: -1, items: [leg('x')] }; const r = createLegacyVault(src); return !r.ok && r.reason === 'invalid_silver' && r.vault === null && src.silver === -1 && src.items.length === 1; })());
+check('NaN/Infinity/비숫자 은화 거부 무변경', [NaN, Infinity, -Infinity, '100', undefined, null]
+  .every((silver) => { const src = { silver, items: [] }; const r = createLegacyVault(src); return r.reason === 'invalid_silver' && r.vault === null && Object.is(src.silver, silver); }));
 check('잘못된 은화 비율/상한 거부', createLegacyVault({ silver: 10, items: [] }, { silverRate: 1.5 }).reason === 'invalid_silver_rate'
   && createLegacyVault({ silver: 10, items: [] }, { silverRate: -0.1 }).reason === 'invalid_silver_rate'
   && createLegacyVault({ silver: 10, items: [] }, { silverCap: -5 }).reason === 'invalid_silver_cap');
@@ -117,6 +133,11 @@ check('변조: 슬롯 상한 초과 거부', applyLegacyVault(newSave, tamper({
 })).reason === 'exceeds_slot_cap');
 check('변조: 금고 내 uid 중복 거부', applyLegacyVault(newSave, tamper({ items: [leg('d'), leg('d')] })).reason === 'duplicate_uid');
 check('대상 음수 은화 거부 무변경', (() => { const s = { silver: -50, items: [], codex: [] }; const r = applyLegacyVault(s, c0.vault); return !r.ok && r.reason === 'invalid_silver' && r.save === s; })());
+check('대상 NaN/Infinity 은화 거부 무변경', [NaN, Infinity].every((silver) => {
+  const s = { silver, items: [], codex: [] }; const r = applyLegacyVault(s, c0.vault);
+  return !r.ok && r.reason === 'invalid_silver' && r.save === s;
+}));
+check('변조: 소수 승계액 거부(floor 규칙)', applyLegacyVault(newSave, tamper({ silverCarried: 28.720896 })).reason === 'invalid_silver');
 
 // validateLegacyVault
 check('정상 vault 검증 통과', validateLegacyVault(c0.vault).ok);
