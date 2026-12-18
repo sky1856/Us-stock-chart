@@ -452,7 +452,7 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     raid_dbg = sj(pg, """() => {
         const e = window.__SW.dungeon;
         let pat = null, d = null;
-        for (let i = 0; i < 80; i++) { // Batch 3(steering): 45 → 80 스텝 — 페이즈 패턴 분기 안정 표본
+        for (let i = 0; i < 220; i++) { // Batch 4: 80 → 220 스텝(Batch 3 주석: 45 → 80) — 돌진·휩쓸기 분기에 가려 페이즈 패턴이 늦게 나와도 최대 44초 모사 안에 포획
             e.simulate(0.2);
             d = e.debug();
             if (d.boss && d.boss.raidPattern) { pat = d.boss.raidPattern; break; }

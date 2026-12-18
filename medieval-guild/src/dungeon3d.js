@@ -10,6 +10,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as Rules from './dungeon/rules.js';
 import * as Physics from './dungeon/physics3d.js';
+import * as ShaderFx from './dungeon/shader_fx.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -367,6 +368,161 @@ export function createDungeon(canvas, opts = {}) {
   worldRoot.add(dropRoot);
   const teleRoot = new THREE.Group();
   worldRoot.add(teleRoot);
+  /* ── Batch 4: 차세대 2.5D GLSL 셰이더 — 공용 uniform · 다층 안개 · GPU 불씨 · 검기 리본 · 히트 버스트 ── */
+  const shaderFx = {
+    enabled: true,
+    shared: {
+      uTime: { value: 0 },
+      uTorchWorld: { value: new THREE.Vector3(0, 2.2 * WORLD_SCALE, 2) },
+      uTorchColor: { value: new THREE.Vector3(1.0, 0.55, 0.22) },
+      uTorchIntensity: { value: 1.0 },
+      uAmbient: { value: new THREE.Vector3(0.25, 0.34, 0.52) },
+      uRimColor: { value: new THREE.Vector3(0.36, 0.66, 1.0) },
+      uRimDir: { value: new THREE.Vector2(0.64, 0.52) },
+      uMoonDir: { value: new THREE.Vector3(-0.38, 0.72, 0.58) },
+      uExposure: { value: 1.22 },
+      uBg: { value: new THREE.Vector3(0.006, 0.009, 0.016) },
+    },
+    fogGroup: null, fogLayers: [], emberMat: null, embers: null,
+    arc: null, arcMat: null, arcT: 0, arcTtl: 0.32, arcOn: false,
+    burst: null, burstMat: null,
+  };
+  try {
+    const sh = shaderFx.shared;
+    // 다층 볼류메트릭 안개 평면 2장 (저층·고층)
+    const fogGroup = new THREE.Group();
+    fxRoot.add(fogGroup);
+    const cold = new THREE.Vector3(0.095, 0.16, 0.30);
+    for (const [layer, y, opacity] of [[0, 0.34, 0.5], [1, 1.18, 0.28]]) {
+      const geo = new THREE.PlaneGeometry(60, 40);
+      geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uTime: sh.uTime, uLayer: { value: layer }, uOpacity: { value: opacity }, uTorchWorld: sh.uTorchWorld, uTorchColor: sh.uTorchColor, uTorchIntensity: sh.uTorchIntensity, uColdColor: { value: cold } },
+        vertexShader: ShaderFx.FOG_VS, fragmentShader: ShaderFx.FOG_FS,
+        transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(0, y, -2.5);
+      mesh.renderOrder = 6 + layer;
+      fogGroup.add(mesh);
+      shaderFx.fogLayers.push({ mesh, mat, layer, baseOpacity: opacity });
+    }
+    shaderFx.fogGroup = fogGroup;
+    // GPU 불씨 파티클 ×150 (위치·수명 전부 vertex shader)
+    const EMBER_N = 150;
+    const emberGeo = new THREE.BufferGeometry();
+    const rnd = ShaderFx.mulberry32(20261218);
+    const pos = new Float32Array(EMBER_N * 3), seed = new Float32Array(EMBER_N * 3), param = new Float32Array(EMBER_N * 3);
+    for (let i = 0; i < EMBER_N; i += 1) {
+      seed[i * 3] = rnd(); seed[i * 3 + 1] = rnd(); seed[i * 3 + 2] = rnd();
+      param[i * 3] = 0.042 + rnd() * 0.082; param[i * 3 + 1] = 0.55 + rnd() * 1.25; param[i * 3 + 2] = rnd();
+    }
+    emberGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    emberGeo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 3));
+    emberGeo.setAttribute('aParam', new THREE.BufferAttribute(param, 3));
+    const emberMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: sh.uTime, uPixelRatio: { value: renderer.getPixelRatio() } },
+      vertexShader: ShaderFx.EMBER_VS, fragmentShader: ShaderFx.EMBER_FS,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true,
+    });
+    const embers = new THREE.Points(emberGeo, emberMat);
+    embers.frustumCulled = false; embers.renderOrder = 9;
+    fxRoot.add(embers);
+    shaderFx.embers = embers; shaderFx.emberMat = emberMat;
+    // 검기 리본(부채꼴 아크) — spawnSlash 가 위치·색·진행도를 제어
+    const arcMat = new THREE.ShaderMaterial({
+      uniforms: { uProgress: { value: 0 }, uOpacity: { value: 0 }, uTime: sh.uTime, uColorA: { value: new THREE.Vector3(0.82, 0.14, 0.03) }, uColorB: { value: new THREE.Vector3(1.0, 0.55, 0.14) } },
+      vertexShader: ShaderFx.ARC_VS, fragmentShader: ShaderFx.ARC_FS,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true, side: THREE.DoubleSide,
+    });
+    const arc = new THREE.Mesh(ShaderFx.makeArcGeometry(THREE, {}), arcMat);
+    arc.visible = false; arc.renderOrder = 8;
+    fxRoot.add(arc);
+    shaderFx.arc = arc; shaderFx.arcMat = arcMat;
+    // 히트 파티클 버스트(풀 64개, GPU Points)
+    const BURST_N = 64;
+    const bgeo = new THREE.BufferGeometry();
+    const bpos = new Float32Array(BURST_N * 3), balpha = new Float32Array(BURST_N), bsize = new Float32Array(BURST_N), bcolor = new Float32Array(BURST_N * 3);
+    bgeo.setAttribute('position', new THREE.BufferAttribute(bpos, 3));
+    bgeo.setAttribute('aAlpha', new THREE.BufferAttribute(balpha, 1));
+    bgeo.setAttribute('aSize', new THREE.BufferAttribute(bsize, 1));
+    bgeo.setAttribute('aColor', new THREE.BufferAttribute(bcolor, 3));
+    bgeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 80);
+    const burstMat = new THREE.ShaderMaterial({
+      uniforms: { uPixelRatio: { value: renderer.getPixelRatio() } },
+      vertexShader: ShaderFx.BURST_VS, fragmentShader: ShaderFx.BURST_FS,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true,
+    });
+    const bpoints = new THREE.Points(bgeo, burstMat);
+    bpoints.frustumCulled = false; bpoints.renderOrder = 10;
+    fxRoot.add(bpoints);
+    shaderFx.burst = { points: bpoints, geo: bgeo, mat: burstMat, n: BURST_N, pos: bpos, alpha: balpha, size: bsize, color: bcolor, px: new Float32Array(BURST_N * 3), py: new Float32Array(BURST_N * 3), pz: new Float32Array(BURST_N * 3), vx: new Float32Array(BURST_N * 3), vy: new Float32Array(BURST_N * 3), vz: new Float32Array(BURST_N * 3), life: new Float32Array(BURST_N * 3), ttl: new Float32Array(BURST_N * 3), base: new Float32Array(BURST_N * 3), next: 0 };
+  } catch (e) {
+    shaderFx.enabled = false;
+  }
+  /** GPU 히트 버스트 — 결정론(시각 RNG vr 사용) */
+  function gpuHitBurst(x, y, z, n = 10, tint = 0xffd27a) {
+    if (!shaderFx.enabled || !shaderFx.burst || reduced) return;
+    const B = shaderFx.burst;
+    const c = new THREE.Color(tint);
+    const cols = [[1.0, 0.93, 0.72], [1.0, 0.72, 0.28], [c.r * 1.2, c.g * 1.0, c.b * 0.8], [1.0, 0.24, 0.06]];
+    for (let k = 0; k < n; k += 1) {
+      const i = B.next; B.next = (B.next + 1) % B.n;
+      B.px[i] = x; B.py[i] = y; B.pz[i] = z;
+      const a = vr() * Math.PI * 2, sp = 1.2 + vr() * 3.4;
+      B.vx[i] = Math.cos(a) * sp; B.vy[i] = 0.8 + vr() * 2.8; B.vz[i] = Math.sin(a) * sp;
+      B.ttl[i] = 0.26 + vr() * 0.34; B.life[i] = B.ttl[i];
+      B.base[i] = 0.55 + vr() * 0.8;
+      const col = cols[Math.floor(vr() * cols.length) % cols.length];
+      B.color[i * 3] = col[0]; B.color[i * 3 + 1] = col[1]; B.color[i * 3 + 2] = col[2];
+    }
+  }
+  function updateShaderFx(dt) {
+    if (!shaderFx.enabled) return;
+    const sh = shaderFx.shared;
+    sh.uTime.value = time;
+    // 이동형 횪불 — 플레이어 가까이서 살짝 궤도하며 깜박인다
+    const tx = (playerObj.x + Math.sin(time * 0.55) * 1.3) * WORLD_SCALE;
+    const tz = (playerObj.z + 0.8 + Math.cos(time * 0.55) * 1.0) * WORLD_SCALE;
+    const ty = (2.2 + Math.sin(time * 1.4 + 1.0) * 0.3) * WORLD_SCALE;
+    const k = Math.min(1, dt * 5);
+    sh.uTorchWorld.value.x += (tx - sh.uTorchWorld.value.x) * k;
+    sh.uTorchWorld.value.y += (ty - sh.uTorchWorld.value.y) * k;
+    sh.uTorchWorld.value.z += (tz - sh.uTorchWorld.value.z) * k;
+    const flicker = 1.0 + 0.11 * Math.sin(time * 21.3) + 0.07 * Math.sin(time * 33.7 + 1.3) + 0.05 * Math.sin(time * 47.1 + 0.4);
+    sh.uTorchIntensity.value = 1.05 * flicker;
+    // 검기 리본
+    if (shaderFx.arc && shaderFx.arcOn) {
+      shaderFx.arcT += dt;
+      const local = clamp(shaderFx.arcT / Math.max(0.05, shaderFx.arcTtl), 0, 1);
+      const sm = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+      shaderFx.arcMat.uniforms.uProgress.value = local * 1.3;
+      shaderFx.arcMat.uniforms.uOpacity.value = sm(local / 0.1) * (1 - sm((local - 0.72) / 0.28));
+      if (local >= 1) { shaderFx.arcOn = false; shaderFx.arc.visible = false; }
+    }
+    // 히트 버스트 적분
+    const B = shaderFx.burst;
+    if (B) {
+      let dirty = false;
+      for (let i = 0; i < B.n; i += 1) {
+        if (B.life[i] <= 0) { if (B.alpha[i] !== 0) { B.alpha[i] = 0; dirty = true; } continue; }
+        dirty = true;
+        B.life[i] -= dt;
+        const t = 1 - Math.max(0, B.life[i]) / Math.max(0.001, B.ttl[i]);
+        B.vy[i] -= 6.2 * dt;
+        B.px[i] += B.vx[i] * dt; B.py[i] += B.vy[i] * dt; B.pz[i] += B.vz[i] * dt;
+        B.pos[i * 3] = B.px[i]; B.pos[i * 3 + 1] = Math.max(0.05, B.py[i]); B.pos[i * 3 + 2] = B.pz[i];
+        B.size[i] = B.base[i] * (1 - t * 0.55);
+        B.alpha[i] = Math.max(0, 1 - t) * (B.life[i] <= 0 ? 0 : 1);
+      }
+      if (dirty) {
+        B.geo.attributes.position.needsUpdate = true;
+        B.geo.attributes.aAlpha.needsUpdate = true;
+        B.geo.attributes.aSize.needsUpdate = true;
+        B.geo.attributes.aColor.needsUpdate = true;
+      }
+    }
+  }
 
   // 조명 — Batch 2: 바닥 석조 질감이 어둠에 뭉개지지 않도록 보조광 강화(캐릭·바닥 분리)
   const ambient = new THREE.AmbientLight(0x38485c, 1.05);
@@ -1089,7 +1245,24 @@ export function createDungeon(canvas, opts = {}) {
         floorGroup.add(npc.group);
         villageNpcs.push({ ...npc, kind: nd.kind, x: nd.x, z: nd.z, wp: nd.wp, wpi: 1 % nd.wp.length, speed: nd.kind === 'guard' ? 0.8 : 0.62, walk: vr() * 6, pause: 0 });
       }
-      // 시설 앵커 — 상호작용 판정과 라벨 위치
+      // 시설 앵커 — 상호작용 판정과 라벨 위치 (+ Batch 4 거점 신규 시설 4곳: 투기장·마을 창고·호라드릭 큐브·유물 감정소)
+      // 마을 창고 상자(전설 보관함) 시각 프롭
+      mkBox(1.5, 1.0, 1.1, wood, 12.5, 0.5, -8.5, 0.25);
+      mkBox(1.6, 0.18, 1.2, ironM, 12.5, 1.05, -8.5, 0.25);
+      mkCyl(0.42, 0.48, 1.5, goldM, 12.5, 0.75, -8.5, 10);
+      // 투기장 — 붉은 기둥 2개와 사슬 울타리
+      mkCyl(0.28, 0.34, 3.2, stoneDark, -13.4, 1.6, -8.5, 10);
+      mkCyl(0.28, 0.34, 3.2, stoneDark, -11.6, 1.6, -8.5, 10);
+      mkBox(2.2, 0.32, 0.42, clothM, -12.5, 3.25, -8.5, 0);
+      mkCyl(0.08, 0.08, 2.4, ironM, -13.4, 3.2, -8.5, 6);
+      // 호라드릭 큐브 — 룬 빛 큐브 제단
+      mkBox(1.3, 0.95, 1.3, stoneM, 12.0, 0.48, 9.0, 0.5);
+      mkBox(0.9, 0.9, 0.9, goldM, 12.0, 1.45, 9.0, 0.5);
+      mkCyl(0.75, 0.85, 0.25, goldM, 12.0, 0.12, 9.0, 10);
+      // 유물 감정소 — 천막과 받침대
+      mkBox(1.8, 0.9, 1.4, stoneM, -12.5, 0.45, 8.5, -0.2);
+      mkCone(1.6, 1.3, clothTeal, -12.5, 2.4, 8.5, 8);
+      mkCyl(0.22, 0.28, 1.2, stoneDark, -12.5, 1.4, 8.5, 8);
       villageFacilities = Rules.VILLAGE_FACILITIES.map((f) => ({ ...f, y: f.id === 'portal' ? 3.4 : 2.9, near: false }));
       spawnAiUsersForFloor(); // Batch 3 — 거점 마을 AI 모험가 8명
     }
@@ -1200,7 +1373,12 @@ export function createDungeon(canvas, opts = {}) {
     const group = new THREE.Group();
     const body = new THREE.Group(); group.add(body);
     const tint = opts.tint == null ? 0xffffff : opts.tint;
-    const mat = new THREE.MeshBasicMaterial({ map: SPRITES[key], color: tint, transparent: true, alphaTest: 0.26, depthWrite: true, side: THREE.DoubleSide });
+    // Batch 4 — 2.5D GLSL 셰이더 액터(하이트맵 5-tap 노멀 + 이동 횃불 + 심연 블루 림). 실패 시 기존 Basic 폴백.
+    let mat;
+    try {
+      mat = shaderFx.enabled ? ShaderFx.makeActorMaterial(THREE, shaderFx.shared, SPRITES[key], { tint, alphaTest: 0.26 }) : null;
+    } catch (e) { mat = null; }
+    if (!mat) mat = new THREE.MeshBasicMaterial({ map: SPRITES[key], color: tint, transparent: true, alphaTest: 0.26, depthWrite: true, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(BILLBOARD_GEO, mat);
     mesh.rotation.order = 'YXZ';
     mesh.userData = { spriteKey: key, aspect: SPRITE_ASPECT[key] || 0.68 };
@@ -1211,17 +1389,24 @@ export function createDungeon(canvas, opts = {}) {
     group.add(blob);
     const dummy = () => new THREE.Object3D();
     const model = {
-      group, body, mesh, spriteMesh: mesh, material: mat, spriteKey: key, height,
+      group, body, mesh, spriteMesh: mesh, material: mat, uniforms: mat.uniforms || null, spriteKey: key, height,
       baseScale: 1, blob, armL: dummy(), armR: dummy(), legL: dummy(), legR: dummy(),
-      phase: vr() * 6.28, tintBase: new THREE.Color(tint), billboard: true, opacity: 1,
+      phase: vr() * 6.28, tintBase: new THREE.Color(tint), billboard: true, opacity: 1, rig: null,
     };
     model.setSprite = (nextKey, nextTint) => {
       const k = SPRITES[nextKey] ? nextKey : 'warrior';
       if (model.spriteKey && SPRITE_MODELS[model.spriteKey]) SPRITE_MODELS[model.spriteKey].delete(model);
       model.spriteKey = k; SPRITE_MODELS[k].add(model);
       mesh.userData.spriteKey = k; mesh.userData.aspect = SPRITE_ASPECT[k] || 0.68;
-      mat.map = SPRITES[k];
-      if (nextTint != null) { model.tintBase.setHex(nextTint); mat.color.copy(model.tintBase); }
+      if (mat.uniforms) {
+        if (mat.uniforms.uMapA) mat.uniforms.uMapA.value = SPRITES[k];
+        if (mat.uniforms.uMapB) mat.uniforms.uMapB.value = SPRITES[k];
+        if (mat.uniforms.uMix) mat.uniforms.uMix.value = 0;
+        if (nextTint != null) { model.tintBase.setHex(nextTint); const cc = model.tintBase; if (mat.uniforms.uTint) mat.uniforms.uTint.value.set(cc.r, cc.g, cc.b); }
+      } else {
+        mat.map = SPRITES[k];
+        if (nextTint != null) { model.tintBase.setHex(nextTint); mat.color.copy(model.tintBase); }
+      }
       mat.needsUpdate = true;
       applySpriteSize(model);
     };
@@ -1254,7 +1439,7 @@ export function createDungeon(canvas, opts = {}) {
     m.root = m.body;
     m.setHeroVisual = (cls, gender, tint) => {
       m.setSprite(heroSpriteKeyOf(cls, gender), 0xffffff);
-      if (tint != null) { m.tintBase.setHex(tint); m.material.color.copy(m.tintBase); }
+      if (tint != null) { m.tintBase.setHex(tint); if (m.material.uniforms && m.material.uniforms.uTint) { const cc = m.tintBase; m.material.uniforms.uTint.value.set(cc.r, cc.g, cc.b); } else { m.material.color.copy(m.tintBase); } }
     };
     return m;
   }
@@ -1417,6 +1602,8 @@ export function createDungeon(canvas, opts = {}) {
       const spots = [[-6.5, 3.4], [6.4, 3.6], [-8.4, -2.8], [7.6, -3.2], [-8.8, 4.2], [-1.6, 5.2], [-4.2, -5.4], [0.2, -5.8], [3.4, 1.2], [-4.8, 0.8], [8.2, 1.4]];
       AI_TOWN_DEFS.forEach((d, i) => {
         const model = makeSpriteActor({ sprite: d.sprite, height: 2.3 + (i % 3) * 0.08, tint: d.tint, shadowR: 0.62 });
+        // Batch 4 — 다방향 전환 리그(정면/측션/후면 텍스처 훅 + flip·tilt·걷기 바운스·크로스페이드)
+        if (model.uniforms) { try { model.rig = ShaderFx.createDirectionalRig({ actor: model, textures: { front: SPRITES[model.spriteKey], side: SPRITES[model.spriteKey], back: SPRITES[model.spriteKey] }, blendTime: 0.12, turnTime: 0.16, leanPerSpeed: 0.2, maxLean: 0.12 }); } catch (e) { model.rig = null; } }
         const startSpot = spots[i % (spots.length - 2)];
         const u = {
           id: 'ai-town-' + i, kind: 'town', name: d.name, role: d.role, persona: d.persona, model,
@@ -1500,9 +1687,17 @@ export function createDungeon(canvas, opts = {}) {
               model.group.rotation.y = Math.atan2(dx, dz);
             }
           }
-          const moving = u.pause <= 0;
-          model.body.position.y = moving ? Math.abs(Math.sin(u.walk)) * 0.14 : Math.sin(time * 1.9 + u.model.phase) * 0.015;
-          model.body.scale.set(1, moving ? 1 + Math.sin(u.walk * 2) * 0.03 : 1 + Math.sin(time * 2 + u.model.phase) * 0.012, 1);
+          const moving = u.pause <= 0 && !!(u.wp[u.wpi]) && Math.hypot(u.wp[u.wpi].x - u.x, u.wp[u.wpi].z - u.z) >= 0.28;
+          if (model.rig) {
+            const wp2 = u.wp[u.wpi];
+            let vx = 0, vz = 0;
+            if (moving && wp2) { const dx2 = wp2.x - u.x, dz2 = wp2.z - u.z, d2 = Math.hypot(dx2, dz2) || 1; vx = (dx2 / d2) * u.speed; vz = (dz2 / d2) * u.speed; }
+            model.time = time;
+            model.rig.feed(vx, vz, dt, time);
+          } else {
+            model.body.position.y = moving ? Math.abs(Math.sin(u.walk)) * 0.14 : Math.sin(time * 1.9 + u.model.phase) * 0.015;
+            model.body.scale.set(1, moving ? 1 + Math.sin(u.walk * 2) * 0.03 : 1 + Math.sin(time * 2 + u.model.phase) * 0.012, 1);
+          }
         }
         const nearP = Math.hypot(u.x - playerObj.x, u.z - playerObj.z);
         if (nearP < 3.2 && u.greetCd <= 0) {
@@ -1629,7 +1824,9 @@ export function createDungeon(canvas, opts = {}) {
   let hudTimer = 0;
   let victoryFxDone = false;
   // Batch 3 — 시련 경과 시간 계측(전투 직접 기록) · 합동 콤보 이벤트 시퀀스
-  const telemetry = { baseTime: 0, runId: null };
+  // Batch 4 — 시련 180초 타임어택 계측: 프레임 상한(0.05s)·시간 배율과 무관한 실경과 타이머.
+  // 프리즈(승리/패배·일시정지)·탭 백그라운드·로딩(층 전환)을 제외한 실제 경과 초를 누적한다.
+  const telemetry = { baseTime: 0, runId: null, realAccum: 0, active: false };
   let comboSeq = 0;
 
   /* ── 입력 ───────────────────────────────────────────── */
@@ -1656,7 +1853,7 @@ export function createDungeon(canvas, opts = {}) {
   function onKeyDown(e) {
     if (!active) return;
     const code = e.code;
-    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyF', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyQ', 'KeyE'].includes(code)) {
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyF', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyQ', 'KeyE', 'KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyT'].includes(code)) {
       const tag = (e.target && e.target.tagName) || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       e.preventDefault();
@@ -1673,6 +1870,12 @@ export function createDungeon(canvas, opts = {}) {
     else if (code === 'KeyQ') cast('potion_hp');
     else if (code === 'KeyE') { if (cfg.isVillage) api.interactNearest(); else cast('potion_mp'); }
     else if (code === 'KeyF') { if (cfg.isVillage) api.interactNearest(); else if (!e.repeat) { attackHeld = true; cast('attack'); } }
+    // Batch 4 — 벨트 4슬롯 물약(Z/X/C/V) · 타운 포탈(T)
+    else if (code === 'KeyZ') onIntent({ type: 'GUILD_BELT_USE', hotkey: '1' });
+    else if (code === 'KeyX') onIntent({ type: 'GUILD_BELT_USE', hotkey: '2' });
+    else if (code === 'KeyC') onIntent({ type: 'GUILD_BELT_USE', hotkey: '3' });
+    else if (code === 'KeyV') onIntent({ type: 'GUILD_BELT_USE', hotkey: '4' });
+    else if (code === 'KeyT') { if (!cfg.isVillage) onIntent({ type: 'GUILD_TOWN_PORTAL', x: playerObj.x, z: playerObj.z }); }
     else if (code === 'KeyB' || code === 'KeyI') onToggleInventory();
   }
   function onKeyUp(e) {
@@ -1783,6 +1986,8 @@ export function createDungeon(canvas, opts = {}) {
   function burst(x, y, z, n, color, { size = 0.26, speed = 5, ttl = 0.45, tex, grav = 6 } = {}) {
     const count = reduced ? Math.ceil(n * 0.5) : n;
     for (let i = 0; i < count; i++) spawnParticle(x, y, z, color, size * vrange(0.7, 1.3), speed, ttl * vrange(0.7, 1.2), { tex, grav });
+    // Batch 4 — GPU 히트 버스트 셰이더 파티클(같은 위치·수 색상)
+    gpuHitBurst(x, y, z, Math.min(14, Math.max(4, Math.round(n * 0.8))), color);
   }
   function fireBurst(x, z, scale = 1) {
     burst(x, 0.7, z, 16, 0xff8a2a, { size: 0.36 * scale, speed: 4.2 * scale, ttl: 0.65, tex: TEX.flame, grav: 2 });
@@ -2253,8 +2458,16 @@ export function createDungeon(canvas, opts = {}) {
     clearActors();
     // 적 스폰
     for (const sp of nextCfg.spawns) {
-      const def = Rules.ENEMIES[sp.type];
-      if (!def) continue;
+      const baseDef = Rules.ENEMIES[sp.type];
+      if (!baseDef) continue;
+      // Batch 4 난이도 — 선택한 난이도(보통/악몽/지옥)로 적 HP·ATK 를 스케일한다(원본 def 는 불변).
+      let def = baseDef;
+      if (lastState) {
+        try {
+          const sc = Rules.scaledEnemyStats(lastState, sp.type);
+          if (sc && (sc.hp !== baseDef.hp || sc.dmg !== baseDef.dmg)) def = Object.freeze({ ...baseDef, hp: sc.hp, dmg: sc.dmg, difficulty: sc.difficulty });
+        } catch (e) { def = baseDef; }
+      }
       const model = sp.type === 'azgorath' ? buildAzgorath() : sp.type === 'corrupted_demon' ? buildDemon() : buildSkeleton(sp.type);
       const en = {
         id: 'e' + (enemySeq++), type: sp.type, def, model, height: model.height,
@@ -2675,6 +2888,20 @@ export function createDungeon(canvas, opts = {}) {
   function spawnSlash(f, color = 0xffe2b0, scale = 1) {
     // 부채꼴 베기 궤적 — 2겹 스워드 트레일 아크(밝은 심 + 바깥 잔상) + 날 끝 스파크
     const yaw = -Math.atan2(f.x, f.z) + Math.PI / 2;
+    // Batch 4 — GLSL 검기 리본(ARC 셰이더)을 같은 궤적에 겹쳐 그린다
+    if (shaderFx.enabled && shaderFx.arc) {
+      const c = new THREE.Color(color);
+      shaderFx.arcMat.uniforms.uColorA.value.set(c.r * 0.7 + 0.12, c.g * 0.35 + 0.03, c.b * 0.25 + 0.02);
+      shaderFx.arcMat.uniforms.uColorB.value.set(Math.min(1, c.r + 0.15), Math.min(1, c.g * 0.85 + 0.1), Math.min(1, c.b * 0.7 + 0.05));
+      shaderFx.arc.position.set(playerObj.x + f.x * 0.35, 1.5, playerObj.z + f.z * 0.35);
+      shaderFx.arc.rotation.set(-Math.PI / 2 + 0.1, 0, -(Math.atan2(f.z, f.x)) + Math.PI / 2 - Math.PI / 2);
+      shaderFx.arc.rotation.z = -Math.atan2(f.z, f.x) - 0.58 * Math.PI;
+      shaderFx.arc.scale.setScalar(0.62 * scale);
+      shaderFx.arc.visible = true;
+      shaderFx.arcMat.uniforms.uProgress.value = 0;
+      shaderFx.arcMat.uniforms.uOpacity.value = 1;
+      shaderFx.arcT = 0; shaderFx.arcTtl = 0.3; shaderFx.arcOn = true;
+    }
     const cBright = new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.55).getHex();
     for (let i = 0; i < 2; i += 1) {
       const mat = new THREE.MeshBasicMaterial({ color: i === 0 ? color : cBright, transparent: true, opacity: i === 0 ? 0.44 : 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
@@ -3478,22 +3705,30 @@ export function createDungeon(canvas, opts = {}) {
     const rel = grp.rotation.y - yawCam;
     const asp = mesh.userData.aspect || 0.68;
     const h = model.height || 2.2;
-    const flipSign = Math.sin(rel) < -0.12 ? -1 : 1; // 이동 방향이 화면 왼쪽이면 좌우 반전
+    const flipSign = opts.rig ? 1 : (Math.sin(rel) < -0.12 ? -1 : 1); // 이동 방향이 화면 왼쪽이면 좌우 반전
     const scaleY = opts.scaleY || 1;
     mesh.scale.set(flipSign * h * asp, h * scaleY, 1);
     mesh.rotation.y = yawCam - grp.rotation.y + (opts.spin || 0);
     mesh.rotation.x = opts.lean || 0;
     const flash = Math.max(0, opts.flash || 0);
-    model.material.color.copy(model.tintBase);
-    if (flash > 0) model.material.color.lerp(ACTOR_WHITE, Math.min(0.88, flash * 6));
-    model.material.opacity = model.opacity != null ? model.opacity : 1;
+    const uni = model.uniforms;
+    if (uni) {
+      // Batch 4 — ShaderMaterial: 틴트·피격 백열(uHitFlash)·불투명도를 uniform 으로 전달
+      if (uni.uTint) uni.uTint.value.set(model.tintBase.r, model.tintBase.g, model.tintBase.b);
+      if (uni.uHitFlash) uni.uHitFlash.value = Math.min(1, flash * 6);
+      if (uni.uOpacity) uni.uOpacity.value = model.opacity != null ? model.opacity : 1;
+    } else {
+      model.material.color.copy(model.tintBase);
+      if (flash > 0) model.material.color.lerp(ACTOR_WHITE, Math.min(0.88, flash * 6));
+      model.material.opacity = model.opacity != null ? model.opacity : 1;
+    }
   }
   function updateActorSprites() {
     if (player.group.visible) updateActorSprite(player, { flash: playerObj.anim.hurt > 0 ? playerObj.anim.hurt : 0, lean: player.poseLean || 0, spin: player.poseSpin || 0 });
     for (const a of allies) updateActorSprite(a.model, { flash: a.flash > 0 ? a.flash : 0 });
     for (const en of enemies) updateActorSprite(en.model, { flash: en.flash > 0 ? en.flash : 0 });
     for (const n of villageNpcs) updateActorSprite(n, { flash: 0 });
-    for (const u of aiUsers) if (u.alive !== false) updateActorSprite(u.model, { flash: u.flash > 0 ? u.flash : 0 });
+    for (const u of aiUsers) if (u.alive !== false) updateActorSprite(u.model, { flash: u.flash > 0 ? u.flash : 0, rig: !!u.model.rig });
   }
 
   /* ── tickQueue / 페이드 이펙트 ─────────────────────── */
@@ -3519,6 +3754,7 @@ export function createDungeon(canvas, opts = {}) {
     updateTickQueue();
     updateParticles(dt);
     updateArcFx(dt);
+    updateShaderFx(dt);
     updateArrows(dt);
     updateAiUsers(dt);
     updateActorSprites();
@@ -3671,6 +3907,10 @@ export function createDungeon(canvas, opts = {}) {
     camera.lookAt(camTarget.x * WORLD_SCALE, 2.0, camTarget.z * WORLD_SCALE - 0.8);
   }
 
+  function telemetryRealSec() {
+    return Math.max(0, telemetry.realAccum || 0);
+  }
+
   function makeHudSnapshot() {
     const bossAlive = boss && boss.alive;
     const cds = {};
@@ -3716,9 +3956,14 @@ export function createDungeon(canvas, opts = {}) {
   function frame(now) {
     if (!active) return;
     raf = requestAnimationFrame(frame);
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000 || 0.016));
+    const rawDt = Math.max(0, (now - lastT) / 1000 || 0);
+    const dt = Math.min(0.05, Math.max(0.001, rawDt || 0.016));
     lastT = now;
     frames += 1;
+    // Batch 4 — 실경과 타이머(물리 프레임 dt 상한과 분리 · 프리즈/숨김 탭/층 로딩 제외)
+    if (rt && telemetry.active && !frozen && !died && typeof document !== 'undefined' && document.visibilityState !== 'hidden' && rawDt > 0) {
+      telemetry.realAccum += rawDt;
+    }
     if (rt) {
       if (!frozen) update(dt);
       else {
@@ -3726,6 +3971,7 @@ export function createDungeon(canvas, opts = {}) {
         time += dt * 0.4;
         updateParticles(dt * 0.5);
         updateArcFx(dt * 0.5);
+        updateShaderFx(dt * 0.5);
       }
       // HUD 스냅샷 (약 15Hz)
       hudTimer += dt;
@@ -3761,8 +4007,10 @@ export function createDungeon(canvas, opts = {}) {
       portalConsumed = false;
       portalActive = false;
       telemetry.runId = run.id; telemetry.baseTime = run.floor >= 1 ? time : 0;
+      telemetry.realAccum = 0; telemetry.active = run.floor >= 1 && !run.victory && !run.defeated;
     } else if (currentFloor !== run.floor) {
-      if (currentFloor === 0 && run.floor >= 1) telemetry.baseTime = time; // 시련 180초 계측 시작
+      if (currentFloor === 0 && run.floor >= 1) { telemetry.baseTime = time; telemetry.realAccum = 0; telemetry.active = true; } // 시련 180초 실경과 계측 시작
+      if (run.floor === 0) { telemetry.realAccum = 0; telemetry.active = false; }
       currentFloor = run.floor;
       if (rt) {
         rt.hp = Math.min(rt.maxHp, Math.round(rt.hp + rt.maxHp * 0.3));
@@ -3791,7 +4039,7 @@ export function createDungeon(canvas, opts = {}) {
     // 동료 순차 합류(리아·코르반) — 명부가 바뀌었으면 즉시 리스폰
     refreshAllies(state);
     // 승리/패배 시 정지
-    if (run.victory || run.defeated) frozen = true;
+    if (run.victory || run.defeated) { frozen = true; telemetry.active = false; }
     else if (!died) frozen = false;
   }
 
@@ -3817,7 +4065,8 @@ export function createDungeon(canvas, opts = {}) {
       physics: { world: !!physWorld, obstacles: physWorld ? physWorld.obstacles.length : 0, engine: Physics.PHYSICS_VERSION },
       aiUsers: aiUsers.map((u) => ({ id: u.id, kind: u.kind, name: u.name, role: u.role, sprite: u.model.spriteKey, x: +u.x.toFixed(2), z: +u.z.toFixed(2), alive: u.alive !== false, greeted: !!u.greeted })),
       aiBubbles: aiBubbles.length,
-      telemetry: { hitsTaken: lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun ? lastState.rpg.dungeon.activeRun.hitsTaken || 0 : 0, potionsUsed: lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun ? lastState.rpg.dungeon.activeRun.potionsUsed || 0 : 0, elapsedSec: +Math.max(0, time - (telemetry.baseTime || 0)).toFixed(1) },
+      telemetry: { hitsTaken: lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun ? lastState.rpg.dungeon.activeRun.hitsTaken || 0 : 0, potionsUsed: lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun ? lastState.rpg.dungeon.activeRun.potionsUsed || 0 : 0, elapsedSec: telemetryRealSec(), elapsedSecRounded: +telemetryRealSec().toFixed(1), elapsedSimSec: +Math.max(0, time - (telemetry.baseTime || 0)).toFixed(1) },
+      shaderFx: { enabled: shaderFx.enabled, actorShader: !!(player.uniforms && player.uniforms.uMapA), torch: [shaderFx.shared.uTorchWorld.value.x, shaderFx.shared.uTorchWorld.value.y, shaderFx.shared.uTorchWorld.value.z].map((v) => +v.toFixed(2)), torchIntensity: +shaderFx.shared.uTorchIntensity.value.toFixed(3), fogLayers: shaderFx.fogLayers.length, embers: shaderFx.embers ? 150 : 0, arcOn: !!shaderFx.arcOn, rigs: aiUsers.filter((u) => u.model && u.model.rig).length },
       arrows: arrows.length,
       lights: { amb: ambient.intensity, hemi: hemi.intensity, moon: moon.intensity, fog: scene.fog.density, exp: renderer.toneMappingExposure, torches: torchLights.length },
       runId: currentRunId, time: +time.toFixed(2), frames, renders,
@@ -3845,8 +4094,19 @@ export function createDungeon(canvas, opts = {}) {
     setMove(x, z) { joy = { x: clamp(+x || 0, -1, 1), z: clamp(+z || 0, -1, 1) }; },
     setAttackHeld(v) { attackHeld = !!v; },
     setPlayerPos(x, z) { playerObj.x = x; playerObj.z = z; playerObj.vx = 0; playerObj.vz = 0; },
-    /** Batch 3 — 시련 180초 타임어택용 경과 초 계측(전투 시작 시점부터) */
-    runTelemetry() { return { elapsedSec: +Math.max(0, time - (telemetry.baseTime || 0)).toFixed(1) }; },
+    /** Batch 3~4 — 시련 180초 타임어택 계측: 프레임 상한과 분리된 실경과 초(반올림 전 값). */
+    runTelemetry() { const sec = telemetryRealSec(); return { elapsedSec: sec, elapsedSecRounded: +sec.toFixed(1), elapsedSimSec: +Math.max(0, time - (telemetry.baseTime || 0)).toFixed(1), active: telemetry.active }; },
+    /** Batch 4 — 현재 플레이어 좌표(타운 포탈 생성 지점). */
+    playerPos() { return { x: +playerObj.x.toFixed(2), z: +playerObj.z.toFixed(2) }; },
+    /** Batch 4 — 벨트 물약 효과 적용(fsm GUILD_BELT_EFFECT → 엔진 런타임 HP/MP). */
+    applyBeltEffect(hp = 0, mp = 0, name = '물약') {
+      if (!rt) return false;
+      if (hp > 0) rt.hp = Math.min(rt.maxHp, Math.round(rt.hp + hp * (stats && stats.potionPotency ? stats.potionPotency : 1)));
+      if (mp > 0) rt.mp = Math.min(rt.maxMp, Math.round(rt.mp + mp * (stats && stats.potionPotency ? stats.potionPotency : 1)));
+      floatText(playerObj.x, 2.2, playerObj.z, name + (hp ? ' +' + hp : '') + (mp ? ' +' + mp + ' MP' : ''), 'heal');
+      spawnRing(playerObj.x, playerObj.z, 1.2, hp ? 0x5cff8a : 0x5aa8ff, 0.35);
+      return true;
+    },
     /** Batch 3 — 합동 콤보 결과 적용(fsm GUILD_COMBO_RESULT → 엔진). */
     applyComboBonus(e) { return applyComboBonus(e); },
     /** Batch 3 — AI 모험가 말풍선 교체(Gemini BYOK 응답 도착 시). */

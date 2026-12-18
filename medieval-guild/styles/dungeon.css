@@ -681,3 +681,23 @@ body.is-touch .dg-dodge{display:flex;}
   .dg-banter{opacity:0;}
   .dg-banter.on{opacity:1;}
 }
+
+/* ── Batch 4 — 벨트 4슬롯 물약 HUD · 심연 부적 격자 · 모험 탭 ───────────────── */
+.dg-belt{position:absolute; right:calc(16px + env(safe-area-inset-right,0px)); bottom:calc(118px + env(safe-area-inset-bottom,0px)); display:flex; gap:6px; z-index:9;}
+.dg-belt[hidden]{display:none;}
+.dg-belt-slot{position:relative; width:42px; height:42px; border-radius:9px; border:1px solid #8a6a35; background:linear-gradient(180deg, rgba(34,26,16,.92), rgba(12,10,8,.94)); color:#f0dcb0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:2px 0 0; cursor:pointer;}
+.dg-belt-slot kbd{position:absolute; top:1px; left:3px; font-size:8px; color:#c9a44a; font-family:inherit;}
+.dg-belt-slot i{font-style:normal; font-size:16px; line-height:1;}
+.dg-belt-slot b{font-size:9px; color:#ffe4a8;}
+.dg-belt-slot.empty{opacity:.45;}
+.dg-belt-slot:not(:disabled):active{transform:scale(.94);}
+.dg-charm-grid{display:grid; grid-template-columns:repeat(6, 1fr); grid-template-rows:repeat(4, 46px); gap:4px; max-width:330px; margin:6px 0 10px;}
+.dg-charm-cell{display:flex; flex-direction:column; align-items:center; justify-content:center; border:1px solid #5a4a30; border-radius:6px; background:rgba(20,16,10,.85); color:#f0dcb0; font-size:9px; line-height:1.1; text-align:center; padding:2px; overflow:hidden;}
+.dg-charm-cell.empty{background:rgba(10,9,7,.55); border-style:dashed; color:transparent;}
+.dg-charm-cell.small{border-color:#7f8fa8;} .dg-charm-cell.medium{border-color:#b08a4a;} .dg-charm-cell.large{border-color:#d06a3a;}
+.dg-charm-cell em{font-style:normal; font-size:8px; color:#c9a44a;}
+.dg-am-diff{margin-top:6px; border-top:1px solid rgba(200,160,90,.25); padding-top:6px;}
+@media (max-width: 960px), (max-height: 560px), (pointer: coarse){
+  .dg-belt{right:calc(10px + env(safe-area-inset-right,0px)); bottom:calc(86px + env(safe-area-inset-bottom,0px)); gap:4px;}
+  .dg-belt-slot{width:34px; height:34px;} .dg-belt-slot i{font-size:13px;}
+}

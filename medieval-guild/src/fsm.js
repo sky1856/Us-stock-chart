@@ -32,6 +32,12 @@ export const TRANSITIONS = Object.freeze({
     // Batch 3 (블록 11~15) — 시련·세력 평판·전술 스탠스·전리품 필터·룬워드
     GUILD_SET_STANCE: 'HUB', GUILD_LOOT_FILTER: 'HUB', GUILD_RUNE_SYNTHESIZE: 'HUB',
     GUILD_ENCHANT: 'HUB', GUILD_SOCKET_RUNE: 'HUB', GUILD_FACTION_UNLOCK: 'HUB',
+    // Batch 4 — 정본 4차·디아2 핵심(투기장·파견·유물감정·부적·창고·벨트·타운포탈·난이도·큐브·전직/각성)
+    GUILD_PVP_DUEL: 'HUB', GUILD_EXPEDITION_DISPATCH: 'HUB', GUILD_EXPEDITION_SETTLE: 'HUB', GUILD_EXPEDITION_RECALL: 'HUB',
+    GUILD_RELIC_BUY: 'HUB', GUILD_APPRAISE: 'HUB', GUILD_CHARM_PLACE: 'HUB', GUILD_CHARM_RETURN: 'HUB',
+    GUILD_VAULT_DEPOSIT: 'HUB', GUILD_VAULT_WITHDRAW: 'HUB', GUILD_BELT_STOCK: 'HUB', GUILD_BELT_USE: 'HUB',
+    GUILD_TOWN_PORTAL: 'HUB', GUILD_PORTAL_REENTER: 'HUB', GUILD_DIFFICULTY_SET: 'HUB', GUILD_CUBE_TRANSMUTE: 'HUB',
+    GUILD_ADVANCE: 'HUB', GUILD_AWAKEN: 'HUB',
   },
   MARKET: {
     BUY: 'MARKET', SELL: 'MARKET', BUY_RUMOR: 'MARKET',
@@ -60,6 +66,12 @@ export const TRANSITIONS = Object.freeze({
     GUILD_SET_STANCE: 'DUNGEON', GUILD_LOOT_FILTER: 'DUNGEON', GUILD_RUNE_SYNTHESIZE: 'DUNGEON',
     GUILD_ENCHANT: 'DUNGEON', GUILD_SOCKET_RUNE: 'DUNGEON', GUILD_FACTION_UNLOCK: 'DUNGEON',
     DUNGEON_HIT: 'DUNGEON', DUNGEON_POTION_USED: 'DUNGEON', GUILD_TACTICS_COMBO: 'DUNGEON',
+    // Batch 4 — 정본 4차·디아2 핵심
+    GUILD_PVP_DUEL: 'DUNGEON', GUILD_EXPEDITION_DISPATCH: 'DUNGEON', GUILD_EXPEDITION_SETTLE: 'DUNGEON', GUILD_EXPEDITION_RECALL: 'DUNGEON',
+    GUILD_RELIC_BUY: 'DUNGEON', GUILD_APPRAISE: 'DUNGEON', GUILD_CHARM_PLACE: 'DUNGEON', GUILD_CHARM_RETURN: 'DUNGEON',
+    GUILD_VAULT_DEPOSIT: 'DUNGEON', GUILD_VAULT_WITHDRAW: 'DUNGEON', GUILD_BELT_STOCK: 'DUNGEON', GUILD_BELT_USE: 'DUNGEON',
+    GUILD_TOWN_PORTAL: 'DUNGEON', GUILD_PORTAL_REENTER: 'DUNGEON', GUILD_DIFFICULTY_SET: 'DUNGEON', GUILD_CUBE_TRANSMUTE: 'DUNGEON',
+    GUILD_ADVANCE: 'DUNGEON', GUILD_AWAKEN: 'DUNGEON',
   },
   ENDING: {},
 });
@@ -74,7 +86,11 @@ const RPG_INTENTS = new Set(['BUY_GEAR', 'SELL_GEAR', 'EQUIP_GEAR', 'ACCEPT_QUES
   'GUILD_GEM_LINK', 'GUILD_GEM_UNLINK', 'GUILD_ABYSS_RIFT',
   // Batch 3 (블록 11~15)
   'GUILD_SET_STANCE', 'GUILD_LOOT_FILTER', 'GUILD_RUNE_SYNTHESIZE', 'GUILD_ENCHANT', 'GUILD_SOCKET_RUNE', 'GUILD_FACTION_UNLOCK',
-  'DUNGEON_HIT', 'DUNGEON_POTION_USED', 'GUILD_TACTICS_COMBO']);
+  'DUNGEON_HIT', 'DUNGEON_POTION_USED', 'GUILD_TACTICS_COMBO',
+  // Batch 4 — 정본 4차·디아2 핵심
+  'GUILD_PVP_DUEL', 'GUILD_EXPEDITION_DISPATCH', 'GUILD_EXPEDITION_SETTLE', 'GUILD_EXPEDITION_RECALL', 'GUILD_RELIC_BUY', 'GUILD_APPRAISE',
+  'GUILD_CHARM_PLACE', 'GUILD_CHARM_RETURN', 'GUILD_VAULT_DEPOSIT', 'GUILD_VAULT_WITHDRAW', 'GUILD_BELT_STOCK', 'GUILD_BELT_USE',
+  'GUILD_TOWN_PORTAL', 'GUILD_PORTAL_REENTER', 'GUILD_DIFFICULTY_SET', 'GUILD_CUBE_TRANSMUTE', 'GUILD_ADVANCE', 'GUILD_AWAKEN']);
 
 /** state.rpg.dungeon·state.rpg.guild를 보장(구세이브 마이그레이션) — 복제 상태에서만 호출. */
 function ensureDungeon(s) {
@@ -156,6 +172,25 @@ function tryGuildUpgrade(s, facilityId, effects) {
 
 function activeRunOf(state) {
   return state && state.rpg && state.rpg.dungeon ? state.rpg.dungeon.activeRun : null;
+}
+
+/** Batch 4 — 거점 마을(floor 0) 또는 HUB 에서만
+ *  거점 시설·창고·벨트 보충·난이도 변경이 허용된다. */
+function inVillageOrHub(state) {
+  if (!state) return false;
+  if (state.phase === 'HUB') return true;
+  const run = activeRunOf(state);
+  return state.phase === 'DUNGEON' && !!run && run.floor === 0;
+}
+/** Batch 4 — 투기장 3:3 플레이어 팀(주인공·리아·코르반 — 실제 스탯 기반, 스탯은 모두 양수). */
+function pvpTeamOf(s) {
+  const ps = Dungeon.playerStats(s);
+  const rp = Dungeon.raidPartyStats(s);
+  return [
+    { id: 'asel', name: '아셀', hp: Math.max(1, Math.round(ps.maxHp)), atk: Math.max(1, Math.round(ps.atk)), def: Math.max(1, Math.round(ps.def)), spd: Math.max(1, Math.round(ps.moveSpeed)) },
+    { id: 'lia', name: '리아', hp: Math.max(1, Math.round(rp.lia.maxHp)), atk: Math.max(1, Math.round(rp.lia.atk)), def: Math.max(1, Math.round(rp.lia.def)), spd: 8 },
+    { id: 'korban', name: '코르반', hp: Math.max(1, Math.round(rp.korban.maxHp)), atk: Math.max(1, Math.round(rp.korban.atk)), def: Math.max(1, Math.round(rp.korban.def)), spd: 6 },
+  ];
 }
 
 /** 보석 소켓 장착/추출 가능 판정(뮤즈 items_legendary 보석 트랜잭션 전 사전 검사). */
@@ -854,6 +889,68 @@ export function can(state, intent, ctx) {
       }
       return { ok: true };
     }
+    /* ── Batch 4 — 정본 4차·디아2 핵심 ── */
+    case 'GUILD_PVP_DUEL': {
+      if (!inVillageOrHub(state)) return { ok: false, reason: '투기장은 거점 마을에서만 열립니다.' };
+      if (intent.rivalId && !Dungeon.MUSE.PvpArena.getRivalTeam(String(intent.rivalId))) return { ok: false, reason: '없는 라이벌 팀입니다.' };
+      return { ok: true };
+    }
+    case 'GUILD_EXPEDITION_DISPATCH': {
+      if (!inVillageOrHub(state)) return { ok: false, reason: '대기 용병 파견은 거점 마을에서만 보낼 수 있습니다.' };
+      if (!intent.mercId || !intent.site) return { ok: false, reason: '파견할 용병과 파견지를 골라 주세요.' };
+      const dg = Dungeon.dungeonOf(state);
+      if (!dg.merc.roster.includes(String(intent.mercId))) return { ok: false, reason: '영입한 용병만 파견할 수 있습니다.' };
+      if (dg.merc.active.includes(String(intent.mercId))) return { ok: false, reason: '출전 중인 용병은 파견할 수 없습니다.' };
+      return { ok: true };
+    }
+    case 'GUILD_EXPEDITION_SETTLE':
+    case 'GUILD_EXPEDITION_RECALL':
+      return { ok: true };
+    case 'GUILD_RELIC_BUY': {
+      if (!inVillageOrHub(state)) return { ok: false, reason: '유물은 거점 마을 감정소에서만 살 수 있습니다.' };
+      if (state.silver < 120) return { ok: false, reason: '은화가 ' + fSilver(Math.max(1, Math.ceil(120 - state.silver))) + ' 부족합니다.' };
+      return { ok: true };
+    }
+    case 'GUILD_APPRAISE':
+    case 'GUILD_CHARM_PLACE':
+    case 'GUILD_CHARM_RETURN':
+    case 'GUILD_CUBE_TRANSMUTE':
+    case 'GUILD_ADVANCE':
+    case 'GUILD_AWAKEN':
+      return { ok: true };
+    case 'GUILD_BELT_USE': {
+      const run = activeRunOf(state);
+      if (state.phase !== 'DUNGEON' || !run || run.floor < 1) return { ok: false, reason: '벨트 물약은 던전에서만 사용합니다.' };
+      if (run.victory || run.defeated) return { ok: false, reason: '이미 끝난 원정입니다.' };
+      return { ok: true };
+    }
+    case 'GUILD_TOWN_PORTAL': {
+      const run = activeRunOf(state);
+      if (state.phase !== 'DUNGEON' || !run || run.floor < 1) return { ok: false, reason: '타운 포탈은 던전에서만 열 수 있습니다.' };
+      if (run.victory || run.defeated) return { ok: false, reason: '이미 끝난 원정입니다.' };
+      return { ok: true };
+    }
+    case 'GUILD_VAULT_DEPOSIT':
+    case 'GUILD_VAULT_WITHDRAW': {
+      if (!inVillageOrHub(state)) return { ok: false, reason: '마을 창고는 거점 마을에서만 열 수 있습니다.' };
+      return { ok: true };
+    }
+    case 'GUILD_BELT_STOCK': {
+      if (!inVillageOrHub(state)) return { ok: false, reason: '벨트 물약 보충은 거점 마을에서만 합니다.' };
+      return { ok: true };
+    }
+    case 'GUILD_PORTAL_REENTER': {
+      if (!inVillageOrHub(state)) return { ok: false, reason: '마을에서만 타운 포탈로 복귀할 수 있습니다.' };
+      const pb = state.rpg && state.rpg.guild && state.rpg.guild.portalBelt;
+      if (!pb || !pb.portal || pb.portal.status !== 'returned') return { ok: false, reason: '돌아갈 타운 포탈이 없습니다.' };
+      return { ok: true };
+    }
+    case 'GUILD_DIFFICULTY_SET': {
+      if (!inVillageOrHub(state)) return { ok: false, reason: '난이도는 거점 마을에서만 바꿀 수 있습니다.' };
+      const g = GuildModules.guildOf(state);
+      if (!g.difficulty.unlocked.includes(String(intent.difficulty || ''))) return { ok: false, reason: '아직 잠긴 난이도입니다.' };
+      return { ok: true };
+    }
     default:
       return { ok: true };
   }
@@ -1283,6 +1380,23 @@ export function reduce(state, intent, ctx) {
       const runeDrop = GuildModules.rollKillRune(guild, killId, enemy.type);
       if (runeDrop) effects.push({ type: 'TOAST', text: '룬 획득 — ' + runeDrop.name + ' ×1' });
       if (enemy.elite && !enemy.boss) GuildModules.repFaction(guild, 'ash_alliance', 1);
+      // Batch 4 — 심연 부적 · 미확인 유물 · 호라드릭 큐브 재료 · 난이도 전용 드랍 (모두 결정론 killId 시드, state.rng 미소비)
+      const charmDrop = GuildModules.rollKillCharm(guild, killId, enemy.type);
+      if (charmDrop) effects.push({ type: 'TOAST', text: '심연 부적 획득 — ' + charmDrop.name + ' [' + ({ small: '소형', medium: '중형', large: '대형' }[charmDrop.size] || '') + ']' });
+      const relicDrop = GuildModules.rollKillRelic(guild, killId, enemy.type);
+      if (relicDrop) effects.push({ type: 'TOAST', text: '미확인 유물 획득 — ' + relicDrop.name + ' (유물 감정소에서 감정)' });
+      const cubeDrops = GuildModules.rollKillCubeMaterials(guild, killId, enemy.type);
+      if (cubeDrops.length) effects.push({ type: 'TOAST', text: '큐브 재료 획득 — ' + cubeDrops.map((id) => id.split(':').slice(1).join(' ')).join(' · ') });
+      {
+        const diffId = Dungeon.difficultyOf(s);
+        const exRng = createRng(hashIntentId('exdrop|' + killId + '|' + diffId));
+        const ex = Dungeon.MUSE.DifficultyModes.rollExclusiveDrop(diffId, exRng);
+        if (ex.ok && ex.dropped && ex.item) {
+          if (ex.item === 'abyssal_relic') { const rr = GuildModules.addUnidentifiedRelic(guild, 'abyssal_relic'); effects.push({ type: 'TOAST', text: '난이도 전용 드랍 — 심연의 유물 (' + rr.name + ')' }); }
+          else if (ex.item === 'nightmare_sigil') { dgNow.materials.salt_shard = (dgNow.materials.salt_shard || 0) + 1; effects.push({ type: 'TOAST', text: '난이도 전용 드랍 — 악몽의 인장' }); }
+          else if (ex.item === 'hellfire_core') { dgNow.materials.ember = (dgNow.materials.ember || 0) + 1; effects.push({ type: 'TOAST', text: '난이도 전용 드랍 — 지옥불 핵' }); }
+        }
+      }
       s.rpg.guild = guild;
       // 솔로 시작 → 동료 순차 합류: 1층 탐험 중(2번째 처치)에 리아, 1층 정화 시 코르반.
       if (run.floor === 1 && run.killed >= 2 && !guildOf(s).roster.lia) joinBaseAlly(s, 'lia', effects);
@@ -1371,6 +1485,8 @@ export function reduce(state, intent, ctx) {
     case 'DUNGEON_DESCEND': {
       const dg = ensureDungeon(s);
       const run = dg.activeRun;
+      // Batch 4 — 층 정화가 1턴 경과(대기 용병 파견·오프라인 정산의 게임 턴)
+      { const g = guildOf(s); g.expeditionClock = Math.max(0, Math.floor(Number(g.expeditionClock) || 0)) + 1; s.rpg.guild = g; }
       run.floor += 1;
       run.killed = 0;
       run.kills = {};
@@ -1444,6 +1560,26 @@ export function reduce(state, intent, ctx) {
         GuildModules.repFaction(g, 'imperial_salt', 5);
         GuildModules.repFaction(g, 'abyss_watchers', 8);
         GuildModules.repFaction(g, 'ash_alliance', 4);
+        s.rpg.guild = g;
+      }
+      // ── Batch 4 — 난이도 최종 보스 클리어 기록(발급 결과 객체만 인정) + 파견 턴 경과 ──
+      {
+        const g = guildOf(s);
+        const DM = Dungeon.MUSE.DifficultyModes;
+        const diff = Dungeon.difficultyOf(s);
+        const made = DM.createFinalBossResult({ bossKind: 'final', isFinalBoss: true, difficulty: diff, bossId: 'azgorath', defeated: true });
+        if (made.ok) {
+          const rec = DM.recordFinalBossClear(g.difficulty, made.result);
+          if (rec.ok) {
+            g.difficulty = rec.progress;
+            if (rec.newlyUnlocked) {
+              const nd = DM.DIFFICULTY_PROFILES[rec.newlyUnlocked];
+              effects.push({ type: 'TOAST', text: '난이도 해금 — ' + (nd ? nd.label : rec.newlyUnlocked) });
+              pushLedger(s, '[난이도] ' + (nd ? nd.label : rec.newlyUnlocked) + ' 해금', { kind: 'dungeon', net: 0 });
+            }
+          }
+        }
+        g.expeditionClock = Math.max(0, Math.floor(Number(g.expeditionClock) || 0)) + 1;
         s.rpg.guild = g;
       }
       recordVerdict(s, { kind: 'dungeon', text: '심연 던전 정복 — 불타는 심연의 군주 아즈고라스 처치 · 은화 +' + reward.silver + ' · 신뢰 +' + reward.trust + ' · 위압 +' + reward.awe });
@@ -1954,6 +2090,300 @@ export function reduce(state, intent, ctx) {
       if (res.reason === 'combo_triggered' && res.bonusDamage > 0) {
         effects.push({ type: 'GUILD_COMBO_RESULT', comboId: res.combo.id, comboName: res.combo.name, bonusDamage: res.bonusDamage, eventId: event.eventId });
       }
+      break;
+    }
+    /* ── Batch 4 — 정본 4차(투기장·파견·유물감정·부적·창고) + 디아2 핵심(벨트·타운포탈·난이도·큐브·전직/각성) ── */
+    case 'GUILD_PVP_DUEL': {
+      const g = guildOf(s);
+      const PA = Dungeon.MUSE.PvpArena;
+      const seq = GuildModules.nextSeq4(g, 'duel');
+      const duelId = 'duel-' + seq;
+      const drng = createRng(hashIntentId('pvp|' + duelId + '|' + s.seed));
+      let rivalId = intent.rivalId ? String(intent.rivalId) : null;
+      if (!rivalId) { const rv = PA.pickRival(g.pvp.rating, drng); rivalId = rv ? rv.id : null; }
+      const rival = rivalId ? PA.getRivalTeam(rivalId) : null;
+      if (!rival) { s.rpg.guild = g; return { ok: false, reason: '도전할 라이벌이 없습니다.', state }; }
+      const duel = PA.simulateDuel({ duelId, playerTeam: pvpTeamOf(s), rivalId }, drng);
+      if (!duel.ok) { s.rpg.guild = g; return { ok: false, reason: '결투를 진행할 수 없습니다.', state }; }
+      const applied = PA.applyDuelResult(g.pvp, duel);
+      if (!applied.ok) { s.rpg.guild = g; return { ok: false, reason: '결투 정산에 실패했습니다.', state }; }
+      g.pvp = applied.profile;
+      s.rpg.guild = g;
+      const tier = PA.tierForRating(g.pvp.rating);
+      const medalNames = applied.newMedals.map((id) => (PA.HONOR_MEDALS.find((m) => m.id === id) || {}).name || id);
+      const outcomeKo = duel.outcome === 'win' ? '승리' : duel.outcome === 'loss' ? '패배' : '무승부';
+      const label = '투기장 ' + rival.name + ' — ' + outcomeKo + ' · ' + (tier ? tier.name : '') + ' ' + g.pvp.rating + ' (' + (applied.ratingDelta >= 0 ? '+' : '') + applied.ratingDelta + ') · 명예 +' + applied.honorGained + (medalNames.length ? ' · 훈장 ' + medalNames.join(', ') : '');
+      pushLedger(s, '[투기장] ' + label, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'SFX', id: duel.outcome === 'win' ? 'victory' : 'tap' });
+      effects.push({ type: 'TOAST', text: label });
+      effects.push({ type: 'GUILD_PVP_RESULT', duelId, outcome: duel.outcome, rating: g.pvp.rating, tier: tier ? tier.name : '', honorGained: applied.honorGained, newMedals: applied.newMedals, rivalName: rival.name });
+      break;
+    }
+    case 'GUILD_EXPEDITION_DISPATCH': {
+      const dg = ensureDungeon(s);
+      const g = guildOf(s);
+      const EX = Dungeon.MUSE.ExpeditionOffline;
+      const mercId = String(intent.mercId || '');
+      const res = EX.dispatchExpedition(g.expedition, {
+        mercenary: { id: mercId, power: Math.min(100, 10 + GuildModules.heroLevelOf(s) * 4) },
+        site: intent.site, currentTurn: g.expeditionClock, durationTurns: intent.durationTurns,
+        deployedIds: dg.merc.active, expeditionId: 'exp-' + g.expeditionClock + '-' + mercId + '-' + String(intent.site),
+      });
+      if (!res.ok) { s.rpg.guild = g; const reason = { unknown_site: '없는 파견지입니다.', already_dispatched: '이미 파견 중인 용병입니다.', mercenary_deployed: '출전 중인 용병입니다.', duplicate_expedition: '같은 파견이 이미 있습니다.' }[res.reason] || '파견할 수 없습니다.'; return { ok: false, reason, state }; }
+      g.expedition = res.state; s.rpg.guild = g;
+      const site = EX.getSite(res.expedition.siteId); const md = Dungeon.allyDef(mercId);
+      const label = '대기 용병 파견 — ' + (md ? md.name : mercId) + ' → ' + (site ? site.name : '') + ' (' + res.expedition.durationTurns + '턴) · 턴 ' + g.expeditionClock + '/' + res.expedition.endTurn;
+      pushLedger(s, '[파견] ' + label, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'SFX', id: 'seal' }); effects.push({ type: 'TOAST', text: label });
+      break;
+    }
+    case 'GUILD_EXPEDITION_SETTLE':
+    case 'GUILD_EXPEDITION_RECALL': {
+      const dg = ensureDungeon(s);
+      const g = guildOf(s);
+      const EX = Dungeon.MUSE.ExpeditionOffline;
+      const id = String(intent.expeditionId || '');
+      const erng = createRng(hashIntentId('exp|' + id + '|' + g.expeditionClock));
+      const opts = { currentTurn: g.expeditionClock, rng: erng };
+      const res = intent.type === 'GUILD_EXPEDITION_RECALL' ? EX.recallExpedition(g.expedition, id, opts) : EX.settleExpedition(g.expedition, id, opts);
+      if (!res.ok) { s.rpg.guild = g; const reason = { nothing_to_claim: '아직 정산할 턴이 지나지 않았습니다.', already_settled: '이미 정산을 마친 파견입니다.', expedition_not_found: '없는 파견입니다.', duplicate_claim: '이미 수령한 구간입니다.' }[res.reason] || '정산할 수 없습니다.'; return { ok: false, reason, state }; }
+      g.expedition = res.state; s.rpg.guild = g;
+      const rw = res.rewards || { silver: 0, resource: null, resourceAmount: 0 };
+      if (rw.silver > 0) { s.silver += rw.silver; noteSilverEarned(s, rw.silver); }
+      const matMap = { ore: 'iron_scrap', intel: 'crystal', artifact: 'abyss_essence' };
+      const mat = matMap[rw.resource];
+      if (mat && rw.resourceAmount > 0) dg.materials[mat] = (dg.materials[mat] || 0) + rw.resourceAmount;
+      const label = '파견 정산 — 은화 +' + rw.silver + (mat && rw.resourceAmount ? ' · ' + (Dungeon.MATERIAL_LABEL[mat] || mat) + ' +' + rw.resourceAmount : '') + (rw.bonus ? ' · 보너스!' : '') + (intent.type === 'GUILD_EXPEDITION_RECALL' ? ' · 조기 귀환' : '');
+      pushLedger(s, '[파견] ' + label, { kind: 'dungeon', net: rw.silver });
+      effects.push({ type: 'SFX', id: 'coin' }); effects.push({ type: 'TOAST', text: label });
+      break;
+    }
+    case 'GUILD_RELIC_BUY': {
+      const g = guildOf(s);
+      s.silver -= 120;
+      const relic = GuildModules.addUnidentifiedRelic(g, 'bought');
+      s.rpg.guild = g;
+      pushLedger(s, '[유물] 미확인 유물 구매 — ' + relic.id + ' · −120 은화', { kind: 'dungeon', net: -120 });
+      effects.push({ type: 'SFX', id: 'coin' }); effects.push({ type: 'TOAST', text: '미확인 유물 획득 — ' + relic.name });
+      break;
+    }
+    case 'GUILD_APPRAISE': {
+      const g = guildOf(s);
+      const RA = Dungeon.MUSE.RelicAppraisal;
+      const relicId = String(intent.relicId || '');
+      const appState = GuildModules.appraisalStateOf(s, g);
+      const cand = (Number(g.seq4 && g.seq4.relic) || 0) + 1;
+      const processingId = 'appr-' + cand;
+      const arng = createRng(hashIntentId('appraise|' + processingId + '|' + relicId + '|' + s.seed));
+      const res = RA.settleAppraisal(appState, { processingId, relicId }, arng);
+      if (!res.ok) { s.rpg.guild = g; const reason = { insufficient_funds: '은화·감정 스크롤이 부족합니다.', already_appraised: '이미 감정한 유물입니다.', relic_not_found: '없는 유물입니다.' }[res.reason] || '감정할 수 없습니다.'; return { ok: false, reason, state }; }
+      s.silver = res.state.silver;
+      g.seq4 = { ...(g.seq4 || {}), relic: cand };
+      GuildModules.applyAppraisalState(g, res.state);
+      s.rpg.guild = g;
+      const result = res.result;
+      const optTxt = result.curse ? result.curse.name + ' (축복 ' + result.curse.upside.name + ' +' + result.curse.upside.value + '% / 저주 ' + result.curse.downside.name + ' ' + result.curse.downside.value + '%)' : (result.blessing ? result.blessing.name + ' +' + result.blessing.value + '%' : '없음');
+      const label = '유물 감정 — ' + result.gradeName + (result.curse ? ' · 저주 ' : ' · 축복 ') + optTxt + ' (−' + (res.cost.silver ? res.cost.silver + ' 은화' : res.cost.scrolls + ' 스크롤') + ')';
+      pushLedger(s, '[유물] ' + label, { kind: 'dungeon', net: -res.cost.silver });
+      effects.push({ type: 'SFX', id: 'seal' }); effects.push({ type: 'TOAST', text: label });
+      break;
+    }
+    case 'GUILD_CHARM_PLACE': {
+      const g = guildOf(s);
+      const res = GuildModules.placeBagCharm(g, String(intent.uid || ''));
+      if (!res.ok) { s.rpg.guild = g; const reason = { no_space: '부적 격자에 빈 자리가 없습니다.', not_in_bag: '가방에 없는 부적입니다.', duplicate_unique: '같은 고유 부적은 하나만 배치할 수 있습니다.' }[res.reason] || '배치할 수 없습니다.'; return { ok: false, reason, state }; }
+      s.rpg.guild = g;
+      effects.push({ type: 'SFX', id: 'tap' });
+      effects.push({ type: 'TOAST', text: '심연 부적 배치 — ' + (res.placement ? res.placement.name : '') });
+      break;
+    }
+    case 'GUILD_CHARM_RETURN': {
+      const g = guildOf(s);
+      const res = GuildModules.returnGridCharm(g, String(intent.uid || ''));
+      if (!res.ok) { s.rpg.guild = g; return { ok: false, reason: '격자에 없는 부적입니다.', state }; }
+      s.rpg.guild = g;
+      effects.push({ type: 'SFX', id: 'tap' });
+      effects.push({ type: 'TOAST', text: '심연 부적 회수 — ' + (res.charm ? res.charm.name : '') });
+      break;
+    }
+    case 'GUILD_VAULT_DEPOSIT': {
+      const dg = ensureDungeon(s);
+      const g = guildOf(s);
+      const GV = Dungeon.MUSE.GuildVaultLegacy;
+      const inst = Dungeon.findInstance(dg, String(intent.uid || ''));
+      if (!inst) { s.rpg.guild = g; return { ok: false, reason: '보유하지 않은 장비입니다.', state }; }
+      if (Dungeon.isEquippedUid(dg, inst.uid)) { s.rpg.guild = g; return { ok: false, reason: '장착 중인 장비는 먼저 해제하세요.', state }; }
+      const gear = Dungeon.gearOfInstance(inst);
+      const isLegend = inst.rarity === 'legendary' || (gear && gear.grade === 'legendary');
+      if (!isLegend) { s.rpg.guild = g; return { ok: false, reason: '마을 창고에는 전설 장비만 보관할 수 있습니다.', state }; }
+      const item = inst.rarity ? JSON.parse(JSON.stringify(inst)) : { uid: inst.uid, itemId: inst.itemId, lv: inst.lv || 0, rarity: 'legendary', bodyGear: true, name: gear ? gear.name : inst.itemId };
+      const prevItems = g.vault && Array.isArray(g.vault.items) ? g.vault.items.map((x) => ({ ...x })) : [];
+      const vseq = GuildModules.nextSeq4(g, 'tx');
+      const vaultId = g.vault ? g.vault.vaultId : 'vault-' + vseq;
+      const made = GV.createLegacyVault({ runId: 'stash-' + vseq, silver: 0, items: [...prevItems, item], codex: [] }, { vaultId, slotCap: GV.LEGACY_RULES.slotCap, selectedUids: [...prevItems.map((x) => x.uid), item.uid] });
+      if (!made.ok) { s.rpg.guild = g; return { ok: false, reason: '창고에 보관할 수 없습니다.', state }; }
+      if ((made.overflow || []).length) { s.rpg.guild = g; return { ok: false, reason: '창고가 가득 찼습니다 (전설 ' + GV.LEGACY_RULES.slotCap + '개).', state }; }
+      dg.inventory = dg.inventory.filter((x) => x.uid !== inst.uid);
+      g.vault = made.vault;
+      s.rpg.guild = g;
+      const label = '마을 창고 보관 — ' + (gear ? gear.name : inst.itemId) + ' (전설 ' + g.vault.items.length + '/' + GV.LEGACY_RULES.slotCap + ')';
+      pushLedger(s, '[창고] ' + label, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'SFX', id: 'seal' }); effects.push({ type: 'TOAST', text: label });
+      break;
+    }
+    case 'GUILD_VAULT_WITHDRAW': {
+      const dg = ensureDungeon(s);
+      const g = guildOf(s);
+      const GV = Dungeon.MUSE.GuildVaultLegacy;
+      if (!g.vault || !Array.isArray(g.vault.items)) { s.rpg.guild = g; return { ok: false, reason: '창고가 비어 있습니다.', state }; }
+      const uid = String(intent.uid || '');
+      const item = g.vault.items.find((x) => x && x.uid === uid);
+      if (!item) { s.rpg.guild = g; return { ok: false, reason: '창고에 없는 장비입니다.', state }; }
+      if (dg.inventory.length >= 24) { s.rpg.guild = g; return { ok: false, reason: '인벤토리가 가득 찼습니다 (24칸).', state }; }
+      const subVault = { vaultId: g.vault.vaultId + ':' + uid, sourceRunId: g.vault.sourceRunId || null, status: 'sealed', slotCap: g.vault.slotCap, items: [{ ...item }], silverCarried: 0, codex: [], sealedAt: g.vault.sealedAt };
+      const saveView = { silver: 0, items: dg.inventory, codex: [], appliedLegacyVaultIds: g.vaultApplied || [] };
+      const res = GV.applyLegacyVault(saveView, subVault);
+      if (!res.ok) { s.rpg.guild = g; return { ok: false, reason: res.reason === 'uid_collision' ? '같은 장비를 이미 보유하고 있습니다.' : '꺼낼 수 없습니다.', state }; }
+      dg.inventory = res.save.items.map((it) => { const c = { ...it }; delete c.legacy; if (c.bodyGear) { delete c.rarity; delete c.bodyGear; } return c; });
+      g.vaultApplied = res.save.appliedLegacyVaultIds;
+      g.vault.items = g.vault.items.filter((x) => !(x && x.uid === uid));
+      if (!g.vault.items.length) { g.vaultApplied = [...new Set([...(g.vaultApplied || []), g.vault.vaultId])]; g.vault = null; }
+      s.rpg.guild = g;
+      const gear = Dungeon.gearOfInstance(dg.inventory.find((x) => x.uid === uid) || null);
+      const label = '마을 창고 인출 — ' + (gear ? gear.name : uid);
+      pushLedger(s, '[창고] ' + label, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'SFX', id: 'seal' }); effects.push({ type: 'TOAST', text: label });
+      break;
+    }
+    case 'GUILD_BELT_STOCK': {
+      const g = guildOf(s);
+      const TB = Dungeon.MUSE.TownPortalBelt;
+      const potionId = String(intent.potionId || '');
+      const count = Math.max(1, Math.min(10, Math.floor(Number(intent.count) || 1)));
+      const price = { minor_healing: 8, healing: 15, greater_healing: 30, minor_mana: 8, mana: 15, rejuvenation: 25 }[potionId];
+      if (!price || !TB.POTIONS[potionId]) return { ok: false, reason: '없는 물약입니다.', state };
+      const cost = price * count;
+      if (s.silver < cost) { s.rpg.guild = g; return { ok: false, reason: '은화가 ' + fSilver(Math.max(1, Math.ceil(cost - s.silver))) + ' 부족합니다.', state }; }
+      const res = TB.equipPotionAuto(g.portalBelt, { potionId, count });
+      if (!res.ok) { s.rpg.guild = g; return { ok: false, reason: res.reason === 'belt_full' ? '벨트 4슬롯이 가득 찼습니다.' : '벨트에 넣을 수 없습니다.', state }; }
+      s.silver -= cost;
+      g.portalBelt = res.state; s.rpg.guild = g;
+      const pot = TB.POTIONS[potionId];
+      pushLedger(s, '[벨트] ' + pot.name + ' ×' + count + ' 충전 — −' + cost + ' 은화', { kind: 'dungeon', net: -cost });
+      effects.push({ type: 'SFX', id: 'coin' }); effects.push({ type: 'TOAST', text: '벨트 충전 — ' + pot.name + ' ×' + count + ' (−' + cost + ' 은화)' });
+      break;
+    }
+    case 'GUILD_BELT_USE': {
+      const dg = ensureDungeon(s);
+      const run = dg.activeRun;
+      const g = guildOf(s);
+      const TB = Dungeon.MUSE.TownPortalBelt;
+      const seq = GuildModules.nextSeq4(g, 'tx');
+      const hotkey = intent.hotkey !== undefined ? String(intent.hotkey) : null;
+      const input = hotkey ? { hotkey, consumeId: 'belt-' + run.id + '-' + seq } : { slot: Number(intent.slot), consumeId: 'belt-' + run.id + '-' + seq };
+      const res = TB.consumePotion(g.portalBelt, input);
+      if (!res.ok) { s.rpg.guild = g; const reason = { empty_slot: '벨트 슬롯이 비어 있습니다.', duplicate_consume: '이미 사용한 물약입니다.', invalid_hotkey: '없는 벨트 단축키입니다.', invalid_slot: '없는 벨트 슬롯입니다.' }[res.reason] || '벨트 물약을 사용할 수 없습니다.'; return { ok: false, reason, state }; }
+      g.portalBelt = res.state; s.rpg.guild = g;
+      if (run) run.potionsUsed = Math.max(0, Math.floor(Number(run.potionsUsed) || 0)) + 1;
+      const pot = TB.POTIONS[res.potionId];
+      effects.push({ type: 'SFX', id: 'potion' });
+      effects.push({ type: 'GUILD_BELT_EFFECT', potionId: res.potionId, name: pot ? pot.name : res.potionId, hp: res.effect.hp, mp: res.effect.mp, slot: res.slot, remaining: res.remaining });
+      break;
+    }
+    case 'GUILD_TOWN_PORTAL': {
+      const dg = ensureDungeon(s);
+      const run = dg.activeRun;
+      const g = guildOf(s);
+      const TB = Dungeon.MUSE.TownPortalBelt;
+      const seq = GuildModules.nextSeq4(g, 'portal');
+      const portalId = 'portal-' + seq;
+      const turn = g.expeditionClock;
+      const px = Number.isFinite(Number(intent.x)) ? Number(intent.x) : 0;
+      const pz = Number.isFinite(Number(intent.z)) ? Number(intent.z) : 0;
+      const opened = TB.openTownPortal(g.portalBelt, { portalId, dungeonId: run.id, floor: run.floor, x: px, y: pz, turn });
+      if (!opened.ok) { s.rpg.guild = g; return { ok: false, reason: '타운 포탈을 열 수 없습니다.', state }; }
+      const back = TB.enterTownPortal(opened.state, { portalId, turn });
+      if (!back.ok) { s.rpg.guild = g; return { ok: false, reason: '타운 포탈로 귀환할 수 없습니다.', state }; }
+      g.portalBelt = back.state;
+      s.rpg.guild = g;
+      run.floor = 0;
+      const label = '타운 포탈 — 거점 마을로 귀환 (재진입 대기 · ' + back.portal.floor + '층)';
+      pushLedger(s, '[타운 포탈] ' + label, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'SFX', id: 'portal' }); effects.push({ type: 'TOAST', text: label });
+      effects.push({ type: 'DUNGEON_TOWN_PORTAL', floor: back.portal.floor });
+      break;
+    }
+    case 'GUILD_PORTAL_REENTER': {
+      const dg = ensureDungeon(s);
+      const g = guildOf(s);
+      const TB = Dungeon.MUSE.TownPortalBelt;
+      const run = dg.activeRun;
+      const turn = g.expeditionClock;
+      const res = TB.reenterDungeon(g.portalBelt, { portalId: intent.portalId || undefined, turn });
+      if (!res.ok) { s.rpg.guild = g; return { ok: false, reason: res.reason === 'portal_expired' ? '타운 포탈이 만료되었습니다.' : '타운 포탈로 다시 들어갈 수 없습니다.', state }; }
+      g.portalBelt = res.state; s.rpg.guild = g;
+      const dest = res.destination;
+      if (run) { run.floor = dest.floor; run.killed = 0; run.kills = {}; run.killedIds = []; run.floorCleared = false; run.bossDefeated = false; run.victory = false; run.defeated = false; }
+      const cfg = Dungeon.floorConfig(dest.floor);
+      pushLedger(s, '[타운 포탈] 생성 지점 복귀 — ' + dest.floor + '층 ' + cfg.name, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'SFX', id: 'portal' }); effects.push({ type: 'TOAST', text: '타운 포탈 복귀 — ' + dest.floor + '층 ' + cfg.name });
+      effects.push({ type: 'DUNGEON_DESCEND_RESULT', floor: dest.floor, name: cfg.name });
+      break;
+    }
+    case 'GUILD_DIFFICULTY_SET': {
+      const g = guildOf(s);
+      g.difficultySelected = String(intent.difficulty);
+      s.rpg.guild = g;
+      const p = Dungeon.MUSE.DifficultyModes.DIFFICULTY_PROFILES[g.difficultySelected];
+      pushLedger(s, '[난이도] ' + p.label + ' 선택 — 적 체력 ×' + p.hpMultiplier + ' · 공격 ×' + p.atkMultiplier, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'SFX', id: 'tap' }); effects.push({ type: 'TOAST', text: '난이도 — ' + p.label + ' (적 체력 ×' + p.hpMultiplier + ' · 공격 ×' + p.atkMultiplier + ')' });
+      break;
+    }
+    case 'GUILD_CUBE_TRANSMUTE': {
+      const g = guildOf(s);
+      const HC = Dungeon.MUSE.HoradricCube;
+      const cubeState = { inventory: { ...((g.cube && g.cube.inventory) || {}) }, silver: Math.max(0, Number.isFinite(s.silver) ? s.silver : 0), ledger: (g.cube && g.cube.ledger) || {} };
+      const seq = (Number(g.seq4 && g.seq4.tx) || 0) + 1;
+      const txId = intent.txId ? String(intent.txId) : 'cube-' + seq;
+      const crng = createRng(hashIntentId('cube|' + txId + '|' + s.seed));
+      const res = HC.transmute(cubeState, { txId, ingredients: intent.ingredients, equipment: intent.equipment }, crng);
+      if (!res.ok) { s.rpg.guild = g; const reason = { insufficient_materials: '재료가 부족합니다.', insufficient_silver: '은화가 부족합니다.', unknown_recipe: '알 수 없는 조합입니다.', max_grade: '최고 등급은 더 조합할 수 없습니다.', invalid_input: '잘못된 조합 요청입니다.', tx_conflict: '거래 ID가 충돌했습니다.' }[res.error] || '조합할 수 없습니다.'; return { ok: false, reason, state }; }
+      if (res.save) {
+        s.silver = res.state.silver;
+        g.cube = { inventory: res.save.inventory, silver: res.save.silver, ledger: res.save.ledger };
+      }
+      g.seq4 = { ...(g.seq4 || {}), tx: seq };
+      s.rpg.guild = g;
+      const prodTxt = Object.entries(res.produced || {}).map(([k, n]) => k + ' ×' + n).join(', ') || '장비 재연성';
+      const label = '호라드릭 큐브 — ' + prodTxt + (res.silverCost ? ' · −' + res.silverCost + ' 은화' : '') + (res.duplicate ? ' (재생)' : '');
+      pushLedger(s, '[큐브] ' + label, { kind: 'dungeon', net: -res.silverCost });
+      effects.push({ type: 'SFX', id: 'seal' }); effects.push({ type: 'TOAST', text: label });
+      break;
+    }
+    case 'GUILD_ADVANCE': {
+      const g = guildOf(s);
+      const CA = Dungeon.MUSE.ClassAdvancement;
+      const ad = GuildModules.syncAdvancement(g, s);
+      const res = CA.advanceClass({ classId: ad.classId, level: ad.level, branchId: ad.branchId, awakened: ad.awakened }, String(intent.branchId || ''));
+      if (!res.ok) { s.rpg.guild = g; const reason = { level_too_low: 'Lv.' + CA.ADVANCEMENT_LEVEL + ' 이상에서 전직할 수 있습니다.', already_advanced: '이미 전직했습니다.', unknown_branch: '없는 전직 분기입니다.', branch_class_mismatch: '이 직업의 분기가 아닙니다.' }[res.reason] || '전직할 수 없습니다.'; return { ok: false, reason, state }; }
+      g.advancement = { classId: ad.classId, level: ad.level, branchId: res.state.branchId, awakened: false, awakeningId: null };
+      s.rpg.guild = g;
+      const label = '1차 전직 — ' + res.branch.name + ' · 패시브 ' + res.passive.name;
+      pushLedger(s, '[전직] ' + label, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'SFX', id: 'seal' }); effects.push({ type: 'TOAST', text: label });
+      break;
+    }
+    case 'GUILD_AWAKEN': {
+      const g = guildOf(s);
+      const CA = Dungeon.MUSE.ClassAdvancement;
+      const ad = GuildModules.syncAdvancement(g, s);
+      const res = CA.awakenClass({ classId: ad.classId, level: ad.level, branchId: ad.branchId, awakened: ad.awakened });
+      if (!res.ok) { s.rpg.guild = g; const reason = { level_too_low: 'Lv.' + CA.AWAKENING_LEVEL + ' 이상에서 각성할 수 있습니다.', not_advanced: '먼저 Lv.' + CA.ADVANCEMENT_LEVEL + '에서 1차 전직을 하세요.', already_awakened: '이미 각성했습니다.' }[res.reason] || '각성할 수 없습니다.'; return { ok: false, reason, state }; }
+      g.advancement = { classId: ad.classId, level: ad.level, branchId: res.state.branchId, awakened: true, awakeningId: res.awakening.id };
+      s.rpg.guild = g;
+      const label = '최종 각성 — ' + res.awakening.title + ' · 궁극기 ' + res.ultimate.name + ' 해금';
+      pushLedger(s, '[각성] ' + label, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'SFX', id: 'victory' }); effects.push({ type: 'TOAST', text: label });
       break;
     }
     default:
