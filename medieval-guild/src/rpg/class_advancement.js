@@ -10,6 +10,22 @@
 //   - branchId: null/undefined = 미전직. 전직 후에는 해당 직업의 분기 id.
 //   - awakened: boolean. true이면 branchId와 level>=10 이 반드시 함께여야 한다.
 //   - 기타 필드(예: 소수 은화 잔액)는 반올림/내림/0 취급 없이 값 그대로 보존한다.
+//
+// 공개판(레거시) 저장 호환 (닷 보완, PR #1 댓글 7838774545):
+//   - 공개판 직업 ID ash_knight/flame_mage/shadow_assassin 는
+//     LEGACY_CLASS_ID_MAP 으로 warrior/mage/rogue 에 명시 매핑된다.
+//     기존 저장을 그대로 넘겨도 전직/각성/상태 조회가 열리며(내부 정규화),
+//     전직·각성 결과 state의 classId는 정규 ID로 기록되고 원래 ID는
+//     legacyClassId 에 보존된다. skills/skillIds/cooldowns 등 기존 필드는
+//     삭제·변환 없이 그대로 보존된다(기존 스킬 유지).
+//   - ranger(궁수)는 공개판에 없던 신규 직업이라 기존 저장에는 해금 정보가
+//     없다. 해금 경로는 RANGER_UNLOCK 참조: 본편이 해금 조건 달성 시
+//     unlockRanger(state) 로 rangerUnlocked 플래그를 저장해야 선택 가능하고,
+//     플래그가 없는 기존 저장은 잠금 상태다. 이미 ranger 인 캐릭터는
+//     보유 자체가 해금 증거이므로 그대로 전직 가능하다(소급 잠금 없음).
+//   - hp 보너스는 maxHp 에 누적 가산하지 않는다. computeMaxHp/recomputeMaxHp
+//     가 보너스 적용 전 baseMaxHp 에서 매번 1회만 계산하므로 장비 교체·
+//     재로드(JSON 왕복) 후에도 중복 적용되지 않는다.
 
 export const ADVANCEMENT_LEVEL = 5;
 export const AWAKENING_LEVEL = 10;
@@ -26,6 +42,35 @@ export const ADVANCEMENT_REASONS = Object.freeze({
   ALREADY_AWAKENED: 'already_awakened',
   INCONSISTENT_STATE: 'inconsistent_state',
   INVALID_STATS: 'invalid_stats',
+  CLASS_LOCKED: 'class_locked',
+});
+
+// 공개판(레거시) 직업 ID -> 정규 직업 ID 명시 매핑. 이 표에 없는 ID는
+// 정규 ID가 아닌 한 unknown_class 로 거부한다(추측 매핑 없음).
+export const LEGACY_CLASS_ID_MAP = Object.freeze({
+  ash_knight: 'warrior',
+  flame_mage: 'mage',
+  shadow_assassin: 'rogue',
+});
+
+// 공개판 직업의 기존 스킬 ID(hero_classes 공개판 기준). 매핑 후에도 기존
+// 스킬은 이 ID 그대로 유효하며, 변환 과정에서 삭제·교체하지 않는다.
+export const LEGACY_CLASS_SKILLS = Object.freeze({
+  ash_knight: Object.freeze(['knight_slash', 'knight_shield', 'knight_charge', 'knight_judgement']),
+  flame_mage: Object.freeze(['mage_firebolt', 'mage_nova', 'mage_wall', 'mage_meteor']),
+  shadow_assassin: Object.freeze(['shadow_stab', 'shadow_step', 'shadow_fan', 'shadow_execute']),
+});
+
+// ranger 해금 경로 확정: 신규 직업이라 기존 저장에는 해금 플래그가 없으므로
+// 기본값은 잠금. 본편이 해금 조건(예: 궁수 해금 퀘스트/업적 완료)을 달성한
+// 시점에 unlockRanger(state) 를 호출해 아래 플래그를 저장에 남기는 것이
+// 유일한 해금 경로다. unlockedClasses 배열에 'ranger' 가 있어도 해금으로 본다.
+export const RANGER_UNLOCK = Object.freeze({
+  classId: 'ranger',
+  flag: 'rangerUnlocked',
+  unlockedClassesField: 'unlockedClasses',
+  defaultUnlocked: false,
+  condition: 'save.rangerUnlocked === true || save.unlockedClasses includes "ranger"',
 });
 
 const freezeDeep = (value) => {
@@ -214,7 +259,8 @@ export function listClassIds() {
 }
 
 export function getClassAdvancement(classId) {
-  return (typeof classId === 'string' && CLASS_BY_ID.get(classId)) || null;
+  const canonical = normalizeClassId(classId);
+  return (canonical && CLASS_BY_ID.get(canonical)) || null;
 }
 
 export function getBranch(classId, branchId) {
@@ -228,25 +274,119 @@ export function listBranches(classId) {
   return cls ? cls.branches.slice() : [];
 }
 
+// 직업 ID 정규화: 정규 ID는 그대로, 레거시 ID는 매핑표대로, 그 외는 null.
+export function normalizeClassId(classId) {
+  if (typeof classId !== 'string') return null;
+  if (CLASS_BY_ID.has(classId)) return classId;
+  return Object.prototype.hasOwnProperty.call(LEGACY_CLASS_ID_MAP, classId)
+    ? LEGACY_CLASS_ID_MAP[classId] : null;
+}
+
+export function isLegacyClassId(classId) {
+  return typeof classId === 'string'
+    && Object.prototype.hasOwnProperty.call(LEGACY_CLASS_ID_MAP, classId);
+}
+
+// 레거시/정규 어느 쪽 ID를 줘도 그 직업의 기존(공개판) 스킬 ID 목록 반환.
+// ranger 처럼 레거시 대응이 없으면 빈 배열. 반환값은 복사본이라 오염 불가.
+export function legacySkillIdsFor(classId) {
+  const canonical = normalizeClassId(classId);
+  if (!canonical) return [];
+  const legacyId = Object.keys(LEGACY_CLASS_ID_MAP)
+    .find((k) => LEGACY_CLASS_ID_MAP[k] === canonical);
+  return legacyId ? LEGACY_CLASS_SKILLS[legacyId].slice() : [];
+}
+
+// 기존 저장 마이그레이션: classId만 정규 ID로 바꾸고 legacyClassId 에 원본을
+// 남긴다. skills/skillIds/cooldowns/은화 등 나머지 필드는 값·참조 그대로 보존.
+// 이미 정규 ID면 입력 그대로(migrated:false), 알 수 없는 ID면 거부+무변경.
+// 멱등: 마이그레이션 결과를 다시 넣어도 같은 상태가 된다.
+export function migrateLegacyClassState(state) {
+  if (!isPlainObject(state) || hasPollutedKey(state)) {
+    return { ok: false, reason: ADVANCEMENT_REASONS.INVALID_STATE, state };
+  }
+  const canonical = normalizeClassId(state.classId);
+  if (!canonical) {
+    return { ok: false, reason: ADVANCEMENT_REASONS.UNKNOWN_CLASS, state };
+  }
+  if (canonical === state.classId) {
+    return { ok: true, migrated: false, fromClassId: state.classId, toClassId: canonical, state };
+  }
+  const next = {
+    ...state,
+    classId: canonical,
+    legacyClassId: typeof state.legacyClassId === 'string' ? state.legacyClassId : state.classId,
+  };
+  return { ok: true, migrated: true, fromClassId: state.classId, toClassId: canonical, state: next };
+}
+
+// 직업 선택 가능 여부. warrior/mage/rogue(레거시 포함)는 항상 해금,
+// ranger 는 RANGER_UNLOCK 플래그가 저장에 있을 때만 해금(기존 저장=잠금).
+// save가 없거나 오염됐으면 ranger 잠금으로 본다(안전 기본값).
+export function isClassUnlocked(save, classId) {
+  const canonical = normalizeClassId(classId);
+  if (!canonical) return false;
+  if (canonical !== RANGER_UNLOCK.classId) return true;
+  if (!isPlainObject(save) || hasPollutedKey(save)) return false;
+  if (save[RANGER_UNLOCK.flag] === true) return true;
+  const list = save[RANGER_UNLOCK.unlockedClassesField];
+  return Array.isArray(list) && list.includes(RANGER_UNLOCK.classId);
+}
+
+export function listUnlockedClassIds(save) {
+  return listClassIds().filter((id) => isClassUnlocked(save, id));
+}
+
+// 신규 캐릭터 직업 선택 검증. 잠긴 ranger 선택은 class_locked 로 거부.
+export function validateClassSelection(save, classId) {
+  const canonical = normalizeClassId(classId);
+  if (!canonical) return { ok: false, reason: ADVANCEMENT_REASONS.UNKNOWN_CLASS };
+  if (!isClassUnlocked(save, canonical)) {
+    return { ok: false, reason: ADVANCEMENT_REASONS.CLASS_LOCKED, classId: canonical, unlock: RANGER_UNLOCK };
+  }
+  return { ok: true, classId: canonical };
+}
+
+// ranger 해금 플래그를 저장에 남기는 유일한 경로(순수 함수, 입력 무변경).
+// 이미 해금 상태면 입력 그대로 반환(멱등). 해금 조건 달성 판정 자체는 본편 몫.
+export function unlockRanger(state) {
+  if (!isPlainObject(state) || hasPollutedKey(state)) {
+    return { ok: false, reason: ADVANCEMENT_REASONS.INVALID_STATE, state };
+  }
+  if (isClassUnlocked(state, RANGER_UNLOCK.classId)) {
+    return { ok: true, unlocked: false, alreadyUnlocked: true, state };
+  }
+  const prev = Array.isArray(state[RANGER_UNLOCK.unlockedClassesField])
+    ? state[RANGER_UNLOCK.unlockedClassesField] : [];
+  const next = {
+    ...state,
+    [RANGER_UNLOCK.flag]: true,
+    [RANGER_UNLOCK.unlockedClassesField]: [...prev, RANGER_UNLOCK.classId],
+  };
+  return { ok: true, unlocked: true, alreadyUnlocked: false, state: next };
+}
+
 // state 구조 검증. 통과 시 { ok:true, cls, branch|null, awakened } 반환.
+// 레거시 classId도 정규화해서 통과시킨다(기존 저장 그대로 전직 가능).
 function inspectState(state) {
   if (!isPlainObject(state) || hasPollutedKey(state)) {
     return { ok: false, reason: ADVANCEMENT_REASONS.INVALID_STATE };
   }
-  if (typeof state.classId !== 'string' || !CLASS_BY_ID.has(state.classId)) {
+  const canonicalClassId = normalizeClassId(state.classId);
+  if (!canonicalClassId) {
     return { ok: false, reason: ADVANCEMENT_REASONS.UNKNOWN_CLASS };
   }
   if (!isValidLevel(state.level)) {
     return { ok: false, reason: ADVANCEMENT_REASONS.INVALID_LEVEL };
   }
-  const cls = CLASS_BY_ID.get(state.classId);
+  const cls = CLASS_BY_ID.get(canonicalClassId);
 
   let branchDef = null;
   if (state.branchId !== undefined && state.branchId !== null) {
     if (typeof state.branchId !== 'string' || !BRANCH_OWNER.has(state.branchId)) {
       return { ok: false, reason: ADVANCEMENT_REASONS.UNKNOWN_BRANCH };
     }
-    if (BRANCH_OWNER.get(state.branchId) !== state.classId) {
+    if (BRANCH_OWNER.get(state.branchId) !== canonicalClassId) {
       return { ok: false, reason: ADVANCEMENT_REASONS.BRANCH_CLASS_MISMATCH };
     }
     branchDef = cls.branches.find((b) => b.id === state.branchId);
@@ -272,7 +412,10 @@ function inspectState(state) {
       return { ok: false, reason: ADVANCEMENT_REASONS.INCONSISTENT_STATE };
     }
   }
-  return { ok: true, cls, branch: branchDef, awakened };
+  const legacyClassId = isLegacyClassId(state.classId) ? state.classId
+    : (typeof state.legacyClassId === 'string' && isLegacyClassId(state.legacyClassId)
+      ? state.legacyClassId : null);
+  return { ok: true, cls, branch: branchDef, awakened, classId: canonicalClassId, legacyClassId };
 }
 
 // 전직 가능 여부만 검증(상태 변경 없음).
@@ -286,10 +429,10 @@ export function validateAdvancement(state, branchId) {
   if (typeof branchId !== 'string' || !BRANCH_OWNER.has(branchId)) {
     return { ok: false, reason: ADVANCEMENT_REASONS.UNKNOWN_BRANCH };
   }
-  if (BRANCH_OWNER.get(branchId) !== state.classId) {
+  if (BRANCH_OWNER.get(branchId) !== info.classId) {
     return { ok: false, reason: ADVANCEMENT_REASONS.BRANCH_CLASS_MISMATCH };
   }
-  return { ok: true, branch: getBranch(state.classId, branchId) };
+  return { ok: true, branch: getBranch(info.classId, branchId), classId: info.classId, legacyClassId: info.legacyClassId };
 }
 
 // 1차 전직. 성공: { ok:true, state:새 객체, branch, passive }.
@@ -297,7 +440,8 @@ export function validateAdvancement(state, branchId) {
 export function advanceClass(state, branchId) {
   const check = validateAdvancement(state, branchId);
   if (!check.ok) return { ...check, state };
-  const next = { ...state, branchId: check.branch.id, awakened: false };
+  const next = { ...state, classId: check.classId, branchId: check.branch.id, awakened: false };
+  if (check.legacyClassId) next.legacyClassId = check.legacyClassId;
   delete next.awakeningId;
   return { ok: true, state: next, branch: check.branch, passive: check.branch.passive };
 }
@@ -311,14 +455,15 @@ export function validateAwakening(state) {
   if (state.level < AWAKENING_LEVEL) {
     return { ok: false, reason: ADVANCEMENT_REASONS.LEVEL_TOO_LOW, requiredLevel: AWAKENING_LEVEL };
   }
-  return { ok: true, branch: info.branch, awakening: info.branch.awakening };
+  return { ok: true, branch: info.branch, awakening: info.branch.awakening, classId: info.classId, legacyClassId: info.legacyClassId };
 }
 
 // 최종 각성. 성공 시 궁극기 해금 정보를 함께 반환. 실패 시 원본 무변경.
 export function awakenClass(state) {
   const check = validateAwakening(state);
   if (!check.ok) return { ...check, state };
-  const next = { ...state, awakened: true, awakeningId: check.awakening.id };
+  const next = { ...state, classId: check.classId, awakened: true, awakeningId: check.awakening.id };
+  if (check.legacyClassId) next.legacyClassId = check.legacyClassId;
   return {
     ok: true,
     state: next,
@@ -337,7 +482,8 @@ export function getAdvancementStatus(state) {
   return {
     ok: true,
     stage,
-    classId: state.classId,
+    classId: info.classId,
+    legacyClassId: info.legacyClassId,
     level: state.level,
     branchId: info.branch ? info.branch.id : null,
     awakened: info.awakened,
@@ -408,7 +554,73 @@ export function applyStatBonuses(stats, state) {
   return { ok: true, stats: next, bonuses };
 }
 
+// --- maxHp 1회 반영 헬퍼 (닷 보완) ---
+// 핵심 규칙: 전직/각성 hp 보너스는 저장된 maxHp 에 누적 가산하지 않고,
+// 보너스 적용 전 baseMaxHp 에서 매번 새로 계산한다. 따라서 장비 교체나
+// 재로드(JSON 저장/복원) 후 다시 계산해도 보너스가 중복 적용되지 않는다.
+// 본편 통합 시에는 baseMaxHp(직업 기본+성장, 전직·장비 보너스 제외)를
+// 저장에 따로 보관하고, 화면/전투용 maxHp 는 이 헬퍼 결과만 사용한다.
+const isFiniteNumber = (v) => typeof v === 'number' && Number.isFinite(v);
+
+// computeMaxHp(baseMaxHp, state, equipmentHpBonus=0)
+//   -> { ok:true, maxHp, baseMaxHp, advancementHpBonus, equipmentHpBonus }
+// baseMaxHp 는 반드시 전직/장비 보너스 적용 전 값이어야 한다.
+// 오염 입력(NaN/Infinity/음수 base/비숫자 장비 보너스/오염 state)은 거부.
+export function computeMaxHp(baseMaxHp, state, equipmentHpBonus = 0) {
+  if (!isFiniteNumber(baseMaxHp) || baseMaxHp <= 0
+    || !isFiniteNumber(equipmentHpBonus)) {
+    return { ok: false, reason: ADVANCEMENT_REASONS.INVALID_STATS };
+  }
+  const bonuses = statBonusesFor(state);
+  if (!bonuses) {
+    const info = inspectState(state);
+    return { ok: false, reason: info.ok ? ADVANCEMENT_REASONS.INVALID_STATE : info.reason };
+  }
+  const maxHp = baseMaxHp + bonuses.hp + equipmentHpBonus;
+  if (!Number.isFinite(maxHp) || maxHp <= 0) {
+    return { ok: false, reason: ADVANCEMENT_REASONS.INVALID_STATS };
+  }
+  return {
+    ok: true,
+    maxHp,
+    baseMaxHp,
+    advancementHpBonus: bonuses.hp,
+    equipmentHpBonus,
+  };
+}
+
+// 저장 객체에서 maxHp 를 재계산한다. save.maxHp(이미 보너스가 반영됐을 수
+// 있는 값)는 의도적으로 읽지 않는다 — 재로드 후 그 값을 base 로 재사용하면
+// 보너스가 중복 적용되기 때문이다. baseMaxHp 가 없으면 maxHp 로 대체하지
+// 않고 거부한다(본편이 base 를 명시 저장하도록 강제).
+// 장비 보너스는 save.equipmentHpBonus 또는 save.equipment.hpBonus 에서 읽는다.
+export function recomputeMaxHp(save) {
+  if (!isPlainObject(save) || hasPollutedKey(save)) {
+    return { ok: false, reason: ADVANCEMENT_REASONS.INVALID_STATE };
+  }
+  let equipmentHpBonus = 0;
+  if (save.equipmentHpBonus !== undefined) {
+    equipmentHpBonus = save.equipmentHpBonus;
+  } else if (isPlainObject(save.equipment) && save.equipment.hpBonus !== undefined) {
+    equipmentHpBonus = save.equipment.hpBonus;
+  }
+  return computeMaxHp(save.baseMaxHp, save, equipmentHpBonus);
+}
+
 export default {
+  LEGACY_CLASS_ID_MAP,
+  LEGACY_CLASS_SKILLS,
+  RANGER_UNLOCK,
+  normalizeClassId,
+  isLegacyClassId,
+  legacySkillIdsFor,
+  migrateLegacyClassState,
+  isClassUnlocked,
+  listUnlockedClassIds,
+  validateClassSelection,
+  unlockRanger,
+  computeMaxHp,
+  recomputeMaxHp,
   ADVANCEMENT_LEVEL,
   AWAKENING_LEVEL,
   ADVANCEMENT_REASONS,

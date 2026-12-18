@@ -5,6 +5,10 @@ import adv, {
   listClassIds, getClassAdvancement, getBranch, listBranches,
   validateAdvancement, advanceClass, validateAwakening, awakenClass,
   getAdvancementStatus, passiveFor, ultimateFor, statBonusesFor, applyStatBonuses,
+  LEGACY_CLASS_ID_MAP, LEGACY_CLASS_SKILLS, RANGER_UNLOCK,
+  normalizeClassId, isLegacyClassId, legacySkillIdsFor, migrateLegacyClassState,
+  isClassUnlocked, listUnlockedClassIds, validateClassSelection, unlockRanger,
+  computeMaxHp, recomputeMaxHp,
 } from '../src/rpg/class_advancement.js';
 
 let pass = 0; let fail = 0;
@@ -208,6 +212,183 @@ check('deterministic advance', snap(det1.state) === snap(det2.state));
 try { CLASS_ADVANCEMENTS[0].branches[0].statBonuses.hp = 99999; } catch (e) { /* frozen */ }
 check('catalog mutation has no effect',
   statBonusesFor({ classId: 'warrior', level: 5, branchId: 'berserker' }).hp === 40);
+
+// --- 닷 보완: 레거시 직업 ID 매핑 + 기존 직업·스킬 보존 ---
+check('legacy map exact', snap(LEGACY_CLASS_ID_MAP) === snap({
+  ash_knight: 'warrior', flame_mage: 'mage', shadow_assassin: 'rogue',
+}) && Object.isFrozen(LEGACY_CLASS_ID_MAP));
+check('normalize legacy+canonical+unknown',
+  normalizeClassId('ash_knight') === 'warrior'
+  && normalizeClassId('flame_mage') === 'mage'
+  && normalizeClassId('shadow_assassin') === 'rogue'
+  && normalizeClassId('ranger') === 'ranger'
+  && normalizeClassId('paladin') === null && normalizeClassId(null) === null
+  && normalizeClassId('Ash_Knight') === null);
+check('isLegacyClassId', isLegacyClassId('ash_knight') && !isLegacyClassId('warrior')
+  && !isLegacyClassId('ranger') && !isLegacyClassId(5));
+check('legacy skills preserved catalog',
+  snap(legacySkillIdsFor('ash_knight')) === snap(LEGACY_CLASS_SKILLS.ash_knight)
+  && snap(legacySkillIdsFor('mage')) === snap(LEGACY_CLASS_SKILLS.flame_mage)
+  && legacySkillIdsFor('shadow_assassin').includes('shadow_execute')
+  && legacySkillIdsFor('ranger').length === 0 && legacySkillIdsFor('nope').length === 0);
+const legacySkillsCopy = legacySkillIdsFor('ash_knight');
+legacySkillsCopy.push('hacked');
+check('legacy skills copy not catalog', !legacySkillIdsFor('ash_knight').includes('hacked'));
+check('getClass via legacy id', getClassAdvancement('ash_knight').id === 'warrior'
+  && listBranches('flame_mage').length === 2
+  && getBranch('shadow_assassin', 'assassin').id === 'assassin');
+
+// 기존 저장 그대로 전직이 열려야 한다 (마이그레이션 선행 없이).
+for (const [legacyId, canonical, branchId] of [
+  ['ash_knight', 'warrior', 'guardian'],
+  ['flame_mage', 'mage', 'pyromancer'],
+  ['shadow_assassin', 'rogue', 'trickster'],
+]) {
+  const save = {
+    classId: legacyId, level: 5, silver: 287.20896,
+    skills: legacySkillIdsFor(legacyId), cooldowns: { [legacySkillIdsFor(legacyId)[0]]: 3 },
+  };
+  const st = getAdvancementStatus(save);
+  check(`${legacyId} status opens`, st.ok && st.classId === canonical
+    && st.legacyClassId === legacyId && st.canAdvance === true
+    && st.availableBranches.length === 2);
+  const r = advanceClass(save, branchId);
+  check(`${legacyId} advance direct`, r.ok && r.state.classId === canonical
+    && r.state.legacyClassId === legacyId && r.state.branchId === branchId);
+  check(`${legacyId} skills/silver preserved`, r.state.skills === save.skills
+    && snap(r.state.skills) === snap(legacySkillIdsFor(legacyId))
+    && r.state.cooldowns === save.cooldowns && r.state.silver === 287.20896
+    && save.classId === legacyId && !('branchId' in save));
+  const awk = awakenClass({ ...r.state, level: 10 });
+  check(`${legacyId} awaken after advance`, awk.ok && awk.state.classId === canonical
+    && awk.state.legacyClassId === legacyId && awk.ultimate !== null);
+}
+// 레거시 ID인 채로 이미 전직/각성 상태인 저장도 조회·보너스 정상.
+check('legacy advanced state readable',
+  passiveFor({ classId: 'ash_knight', level: 5, branchId: 'berserker' }).id === 'blood_frenzy'
+  && statBonusesFor({ classId: 'flame_mage', level: 10, branchId: 'pyromancer', awakened: true }).hp === 40
+  && ultimateFor({ classId: 'shadow_assassin', level: 10, branchId: 'assassin', awakened: true }).id === 'thousand_cuts');
+check('legacy branch mismatch still blocked',
+  advanceClass({ classId: 'ash_knight', level: 5 }, 'pyromancer').reason === 'branch_class_mismatch');
+
+// 마이그레이션 함수: 멱등 + 무변경 + 거부.
+const migIn = Object.freeze({
+  classId: 'flame_mage', level: 7, skills: ['mage_firebolt'], silver: 0.1,
+});
+const mig = migrateLegacyClassState(migIn);
+check('migrate legacy', mig.ok && mig.migrated === true
+  && mig.fromClassId === 'flame_mage' && mig.toClassId === 'mage'
+  && mig.state.classId === 'mage' && mig.state.legacyClassId === 'flame_mage'
+  && mig.state.skills === migIn.skills && mig.state.silver === 0.1
+  && migIn.classId === 'flame_mage');
+const mig2 = migrateLegacyClassState(mig.state);
+check('migrate idempotent', mig2.ok && mig2.migrated === false && mig2.state === mig.state);
+check('migrate canonical passthrough',
+  migrateLegacyClassState(w5).migrated === false && migrateLegacyClassState(w5).state === w5);
+const migBad = { classId: 'paladin', level: 5 };
+check('migrate unknown rejected unchanged',
+  migrateLegacyClassState(migBad).ok === false
+  && migrateLegacyClassState(migBad).reason === 'unknown_class'
+  && migrateLegacyClassState(migBad).state === migBad
+  && migrateLegacyClassState(null).ok === false);
+
+// --- 닷 보완: ranger(궁수) 해금 경로 ---
+check('ranger unlock spec', RANGER_UNLOCK.classId === 'ranger'
+  && RANGER_UNLOCK.flag === 'rangerUnlocked' && RANGER_UNLOCK.defaultUnlocked === false
+  && Object.isFrozen(RANGER_UNLOCK));
+const oldSave = { classId: 'ash_knight', level: 12, silver: 100 };
+check('ranger locked in legacy save (no flag)',
+  isClassUnlocked(oldSave, 'ranger') === false
+  && isClassUnlocked({}, 'ranger') === false
+  && isClassUnlocked(null, 'ranger') === false
+  && isClassUnlocked({ rangerUnlocked: false }, 'ranger') === false
+  && isClassUnlocked({ rangerUnlocked: 'yes' }, 'ranger') === false
+  && isClassUnlocked({ unlockedClasses: ['warrior'] }, 'ranger') === false);
+check('legacy/canonical classes always unlocked',
+  isClassUnlocked(oldSave, 'ash_knight') && isClassUnlocked(oldSave, 'warrior')
+  && isClassUnlocked(null, 'mage') && isClassUnlocked(null, 'rogue')
+  && !isClassUnlocked(oldSave, 'paladin'));
+check('unlocked list legacy save', snap(listUnlockedClassIds(oldSave))
+  === snap(['warrior', 'mage', 'rogue']));
+check('validate selection locked ranger',
+  validateClassSelection(oldSave, 'ranger').ok === false
+  && validateClassSelection(oldSave, 'ranger').reason === 'class_locked'
+  && validateClassSelection(oldSave, 'ash_knight').classId === 'warrior'
+  && validateClassSelection(oldSave, 'paladin').reason === 'unknown_class');
+const unlocked = unlockRanger(Object.freeze({ ...oldSave }));
+check('unlockRanger sets flag', unlocked.ok && unlocked.unlocked === true
+  && unlocked.state.rangerUnlocked === true
+  && unlocked.state.unlockedClasses.includes('ranger')
+  && unlocked.state.classId === 'ash_knight' && unlocked.state.silver === 100
+  && !('rangerUnlocked' in oldSave));
+check('ranger unlocked after flag',
+  isClassUnlocked(unlocked.state, 'ranger') === true
+  && validateClassSelection(unlocked.state, 'ranger').ok === true
+  && snap(listUnlockedClassIds(unlocked.state)) === snap(['warrior', 'mage', 'rogue', 'ranger']));
+const unlocked2 = unlockRanger(unlocked.state);
+check('unlockRanger idempotent', unlocked2.ok && unlocked2.alreadyUnlocked === true
+  && unlocked2.state === unlocked.state
+  && unlocked.state.unlockedClasses.filter((c) => c === 'ranger').length === 1);
+check('unlock via unlockedClasses only',
+  isClassUnlocked({ unlockedClasses: ['ranger'] }, 'ranger') === true);
+check('unlockRanger invalid rejected', unlockRanger(null).ok === false
+  && unlockRanger([]).ok === false);
+// 이미 ranger 인 캐릭터는 소급 잠금 없이 전직 가능(기존 API 하위호환).
+check('existing ranger not retro-locked',
+  advanceClass({ classId: 'ranger', level: 5 }, 'beastmaster').ok === true);
+
+// --- 닷 보완: hp 보너스 maxHp 1회 반영 (장비 교체·재로드 중복 방지) ---
+const hpState = { classId: 'ash_knight', level: 10, branchId: 'berserker', awakened: true };
+// base 180 + 전직/각성 hp 120 + 장비 30 = 330, 몇 번 계산해도 동일.
+const hp1 = computeMaxHp(180, hpState, 30);
+check('computeMaxHp once', hp1.ok && hp1.maxHp === 330 && hp1.baseMaxHp === 180
+  && hp1.advancementHpBonus === 120 && hp1.equipmentHpBonus === 30);
+let hpStable = true;
+for (let i = 0; i < 5; i += 1) hpStable = hpStable && computeMaxHp(180, hpState, 30).maxHp === 330;
+check('computeMaxHp repeat stable', hpStable);
+check('computeMaxHp no equip / base class',
+  computeMaxHp(180, hpState).maxHp === 300
+  && computeMaxHp(180, { classId: 'warrior', level: 5 }, 30).maxHp === 210);
+// 장비 교체 시뮬레이션: 항상 base 에서 재계산하므로 교체 이력이 누적되지 않는다.
+const equipSeq = [30, 0, 50, 30, 0].map((eq) => computeMaxHp(180, hpState, eq).maxHp);
+check('equipment swap no accumulation', snap(equipSeq) === snap([330, 300, 350, 330, 300]));
+// 재로드 시뮬레이션: 저장에 이미 반영된 maxHp 가 있어도 읽지 않고 base 로 재계산.
+let saveHp = {
+  ...hpState, baseMaxHp: 180, equipmentHpBonus: 30, maxHp: 330,
+  skills: legacySkillIdsFor('ash_knight'),
+};
+for (let reload = 0; reload < 3; reload += 1) {
+  const restored = JSON.parse(JSON.stringify(saveHp));
+  const rec = recomputeMaxHp(restored);
+  check(`reload[${reload}] maxHp not doubled`, rec.ok && rec.maxHp === 330);
+  saveHp = { ...restored, maxHp: rec.maxHp };
+}
+// 오염/과거 저장 방어: maxHp 만 있고 baseMaxHp 가 없으면 대체 계산하지 않는다.
+check('recompute without base rejected (no maxHp fallback)',
+  recomputeMaxHp({ ...hpState, maxHp: 330 }).ok === false
+  && recomputeMaxHp({ ...hpState, maxHp: 330 }).reason === 'invalid_stats');
+check('recompute equipment object form',
+  recomputeMaxHp({ ...hpState, baseMaxHp: 180, equipment: { hpBonus: 20 }, maxHp: 9999 }).maxHp === 320);
+check('computeMaxHp invalid rejected',
+  computeMaxHp(NaN, hpState).ok === false
+  && computeMaxHp(Infinity, hpState).ok === false
+  && computeMaxHp(0, hpState).ok === false
+  && computeMaxHp(-180, hpState).ok === false
+  && computeMaxHp('180', hpState).ok === false
+  && computeMaxHp(180, hpState, NaN).ok === false
+  && computeMaxHp(180, { classId: 'paladin', level: 10 }).reason === 'unknown_class'
+  && recomputeMaxHp(null).ok === false);
+// applyStatBonuses 도 base 에서 매번 계산하면 장비 교체/재로드에 안정적.
+let applyStable = true;
+for (const eqHp of [30, 0, 50, 30]) {
+  const r = applyStatBonuses({ hp: 180 + eqHp, atk: 16, def: 14, speed: 8, crit: 0.05 }, hpState);
+  applyStable = applyStable && r.ok && r.stats.hp === 300 + eqHp;
+}
+check('applyStatBonuses from base stable across swaps', applyStable);
+check('default export new helpers', adv.LEGACY_CLASS_ID_MAP === LEGACY_CLASS_ID_MAP
+  && adv.migrateLegacyClassState === migrateLegacyClassState
+  && adv.computeMaxHp === computeMaxHp && adv.unlockRanger === unlockRanger);
+
 
 console.log(`rpg_class_advancement: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);
