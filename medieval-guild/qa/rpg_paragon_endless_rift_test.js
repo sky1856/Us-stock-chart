@@ -2,12 +2,13 @@
 // 실행: node medieval-guild/qa/rpg_paragon_endless_rift_test.js
 import assert from 'node:assert/strict';
 import def, {
+  PARAGON_STATE_VERSION,
   POINTS_PER_LEVEL, MAX_PARAGON_LEVEL, CATEGORY_POINT_CAP,
   PARAGON_CATEGORIES, PARAGON_CATEGORY_IDS, RIFT_MILESTONES,
   isAwakenedHero, xpForParagonLevel, paragonLevelForXp,
   createParagonRiftState, validateParagonRiftState, summarizeParagonRift,
   computeParagonBonuses, gainParagonXp, allocateParagonPoints,
-  resetParagonPoints, riftStageProfile, claimRiftClear,
+  resetParagonPoints, riftStageProfile, claimRiftClear, maxUnlockedRiftStage,
 } from '../src/rpg/paragon_endless_rift.js';
 
 let pass = 0; let failCount = 0;
@@ -19,9 +20,24 @@ const fresh = (silver) => createParagonRiftState(silver === undefined ? undefine
 const roundTrip = (s) => JSON.parse(JSON.stringify(s));
 const seq = (...vals) => { let i = 0; return () => vals[Math.min(i++, vals.length - 1)]; };
 const seqNext = (...vals) => { let i = 0; return { next: () => vals[Math.min(i++, vals.length - 1)] }; };
+// 순차 해금: bestStage+1 단계씩 클리어해 target까지 오른다. 마지막 결과 반환.
+function climb(state, target, prefix = 'climb', elapsedMs = 60000) {
+  let cur = state; let last = null;
+  for (let stage = cur.bestStage + 1; stage <= target; stage += 1) {
+    last = claimRiftClear(cur, { clearId: `${prefix}-${stage}`, stage, elapsedMs, hero });
+    if (!last.ok) return last;
+    cur = last.state;
+  }
+  return last || { ok: true, state: cur, rewards: { milestoneIds: [] } };
+}
 
 // --- 데이터 무결성 ---
-check('default export mirrors named', def.claimRiftClear === claimRiftClear && def.PARAGON_CATEGORIES === PARAGON_CATEGORIES);
+check('default export mirrors named', def.claimRiftClear === claimRiftClear && def.PARAGON_CATEGORIES === PARAGON_CATEGORIES
+  && def.maxUnlockedRiftStage === maxUnlockedRiftStage);
+check('state version v2 clearRecords', PARAGON_STATE_VERSION === 2);
+check('maxUnlockedRiftStage', maxUnlockedRiftStage(0) === 1 && maxUnlockedRiftStage(4) === 5
+  && maxUnlockedRiftStage(Number.MAX_SAFE_INTEGER) === Number.MAX_SAFE_INTEGER
+  && maxUnlockedRiftStage(-1) === null && maxUnlockedRiftStage(1.5) === null);
 check('4 categories', PARAGON_CATEGORY_IDS.join() === 'offense,defense,utility,resource');
 for (const catId of PARAGON_CATEGORY_IDS) {
   const cat = PARAGON_CATEGORIES[catId];
@@ -72,7 +88,8 @@ check('level invalid xp', paragonLevelForXp(-1) === null && paragonLevelForXp(Na
   check('fresh valid', validateParagonRiftState(s).ok && s.silver === 0 && s.paragonLevel === 0);
   const sum = summarizeParagonRift(s);
   check('fresh summary', sum.ok && sum.pointsEarned === 0 && sum.pointsAvailable === 0
-    && sum.xpToNextLevel === 100 && sum.bestStage === 0 && sum.totalClears === 0);
+    && sum.xpToNextLevel === 100 && sum.bestStage === 0 && sum.maxUnlockedStage === 1 && sum.totalClears === 0);
+  check('fresh clearRecords empty', JSON.stringify(s.clearRecords) === '{}');
   check('decimal silver preserved at create', fresh(287.2089609).silver === 287.2089609);
   for (const bad of [{ silver: -1 }, { silver: NaN }, { silver: Infinity }, { silver: '1' }, null, 5]) {
     check(`create invalid ${JSON.stringify(bad)}`, createParagonRiftState(bad).ok === false);
@@ -91,6 +108,27 @@ check('level invalid xp', paragonLevelForXp(-1) === null && paragonLevelForXp(Na
   check('corrupt bestTime zero', corrupt((c) => { c.bestTimes = { 1: 0 }; c.bestStage = 1; c.clearIds = ['a']; }));
   check('corrupt milestone unknown', corrupt((c) => { c.claimedMilestones = ['er_milestone_7']; }));
   check('corrupt milestone beyond best', corrupt((c) => { c.claimedMilestones = ['er_milestone_5']; }));
+  check('corrupt old version v1', corrupt((c) => { c.version = 1; }));
+  check('corrupt clearRecords missing key set', corrupt((c) => { delete c.clearRecords; }));
+  // 실제 완료 기록에 묶인 검증: 순차 클리어로 만든 유효 상태를 오염시킨다.
+  const climbed5 = climb(fresh(), 5, 'corrupt-base').state;
+  check('climbed5 valid', validateParagonRiftState(roundTrip(climbed5)).ok
+    && climbed5.claimedMilestones.join() === 'er_milestone_5');
+  const corrupt5 = (mutate) => { const c = roundTrip(climbed5); mutate(c); return !validateParagonRiftState(c).ok; };
+  check('corrupt milestone unclaimed despite best', corrupt5((c) => { c.claimedMilestones = []; }));
+  check('corrupt bestTimes gap', corrupt5((c) => { delete c.bestTimes['3']; }));
+  check('corrupt bestTime not record min', corrupt5((c) => { c.bestTimes['5'] = 1; }));
+  check('corrupt clearRecord removed', corrupt5((c) => { delete c.clearRecords['corrupt-base-3']; }));
+  check('corrupt clearRecord extra', corrupt5((c) => { c.clearRecords.extra = { stage: 5, elapsedMs: 1000 }; }));
+  check('corrupt clearRecord stage beyond best', corrupt5((c) => { c.clearRecords['corrupt-base-5'].stage = 6; }));
+  check('corrupt clearRecord elapsed zero', corrupt5((c) => { c.clearRecords['corrupt-base-5'].elapsedMs = 0; }));
+  check('corrupt clearRecord elapsed over limit', corrupt5((c) => { c.clearRecords['corrupt-base-5'].elapsedMs = 999999; }));
+  check('corrupt clearRecord extra field', corrupt5((c) => { c.clearRecords['corrupt-base-5'].silver = 1; }));
+  check('corrupt forged jump state', corrupt5((c) => {
+    c.bestStage = 200; c.bestTimes = { 200: 1 };
+    c.clearIds = ['forged']; c.clearRecords = { forged: { stage: 200, elapsedMs: 1 } };
+    c.claimedMilestones = ['er_milestone_5', 'er_milestone_10', 'er_milestone_25', 'er_milestone_50', 'er_milestone_100'];
+  }));
   for (const bad of [null, undefined, 5, 'x', [], { kind: 'er_paragon_rift' }]) {
     check('validate polluted no throw', validateParagonRiftState(bad).ok === false
       && summarizeParagonRift(bad).ok === false && computeParagonBonuses(bad).ok === false);
@@ -228,11 +266,16 @@ check('level invalid xp', paragonLevelForXp(-1) === null && paragonLevelForXp(Na
   check('elapsed exactly at limit clears', atLimit.ok && atLimit.cleared);
 }
 
-// --- 멱등: clearId/마일스톤 JSON 재로드 ---
+// --- 멱등: clearId/마일스톤 JSON 재로드 (순차 해금 기준) ---
 {
   let s = fresh(100);
-  const first = claimRiftClear(s, { clearId: 'run-5', stage: 5, elapsedMs: 90000, hero });
-  check('milestone first clear', first.ok && first.rewards.milestoneIds.join() === 'er_milestone_5'
+  // 1~4단계는 마일스톤 없음, 5단계 첫 클리어에서만 er_milestone_5 지급.
+  const to4 = climb(s, 4, 'run');
+  check('no milestone before stage5', to4.ok && to4.state.claimedMilestones.length === 0
+    && to4.state.bestStage === 4 && summarizeParagonRift(to4.state).maxUnlockedStage === 5);
+  const first = claimRiftClear(to4.state, { clearId: 'run-5', stage: 5, elapsedMs: 90000, hero });
+  check('milestone first clear', first.ok && first.isNewBestStage
+    && first.rewards.milestoneIds.join() === 'er_milestone_5'
     && first.rewards.silver === riftStageProfile(5).profile.rewards.silver + 500
     && first.rewards.materials.er_rift_core === 1);
   s = roundTrip(first.state);
@@ -242,17 +285,20 @@ check('level invalid xp', paragonLevelForXp(-1) === null && paragonLevelForXp(Na
     && dup.state.pointsEarned === s.pointsEarned);
   // 같은 단계 새 clearId: 기본 보상만, 마일스톤 재지급 없음, 최고기록 갱신
   const again = claimRiftClear(s, { clearId: 'run-5b', stage: 5, elapsedMs: 80000, hero });
-  check('milestone not re-granted', again.ok && again.rewards.milestoneIds.length === 0
+  check('milestone not re-granted', again.ok && !again.isNewBestStage
+    && again.rewards.milestoneIds.length === 0
     && again.isBestTime && again.state.bestTimes['5'] === 80000);
   const slower = claimRiftClear(again.state, { clearId: 'run-5c', stage: 5, elapsedMs: 85000, hero });
   check('slower time keeps best', slower.ok && !slower.isBestTime && slower.state.bestTimes['5'] === 80000);
-  // 단계 점프: 미수령 하위 마일스톤 일괄 지급 1회
-  const jump = claimRiftClear(fresh(), { clearId: 'run-30', stage: 30, elapsedMs: 100000, hero });
-  check('milestone catch-up on jump', jump.ok
-    && jump.rewards.milestoneIds.join() === 'er_milestone_5,er_milestone_10,er_milestone_25'
-    && jump.state.bestStage === 30);
-  const jumpDup = claimRiftClear(roundTrip(jump.state), { clearId: 'run-30', stage: 30, elapsedMs: 100000, hero });
-  check('jump duplicate no re-grant', jumpDup.duplicate && jumpDup.rewards.paragonXp === 0);
+  // 마일스톤은 단계마다 그 단계 첫 클리어 때만 1개씩 — 일괄 지급 없음.
+  const to10 = climb(slower.state, 10, 'run');
+  check('milestone stage10 only', to10.ok && to10.rewards.milestoneIds.join() === 'er_milestone_10'
+    && to10.state.claimedMilestones.join() === 'er_milestone_5,er_milestone_10');
+  const to25 = climb(to10.state, 25, 'run');
+  check('milestone stage25 only', to25.ok && to25.rewards.milestoneIds.join() === 'er_milestone_25'
+    && to25.state.bestStage === 25
+    && to25.state.claimedMilestones.join() === 'er_milestone_5,er_milestone_10,er_milestone_25');
+  check('climbed state valid after JSON reload', validateParagonRiftState(roundTrip(to25.state)).ok);
   check('invalid clearId', claimRiftClear(s, { clearId: '', stage: 1, elapsedMs: 1000, hero }).reason === 'invalid_clear_id'
     && claimRiftClear(s, { stage: 1, elapsedMs: 1000, hero }).reason === 'invalid_clear_id');
   check('invalid stage on claim', claimRiftClear(s, { clearId: 'x', stage: 0, elapsedMs: 1000, hero }).reason === 'invalid_stage');
@@ -274,17 +320,88 @@ check('level invalid xp', paragonLevelForXp(-1) === null && paragonLevelForXp(Na
   check('invalid rng state unchanged', s.clearIds.length === 0 && s.silver === 0);
 }
 
-// --- 거대한 단계 클리어 + 원장 일관성 ---
+// --- DOT 회귀 7843629382: 단계 점프·일괄 마일스톤·clearId 충돌 ---
 {
-  const r = claimRiftClear(fresh(287.2089609),
-    { clearId: 'run-huge', stage: 1000000000, elapsedMs: 1000, hero });
-  check('huge stage clear finite', r.ok && Number.isFinite(r.state.silver)
-    && Number.isFinite(r.rewards.silver) && r.state.bestStage === 1000000000
-    && validateParagonRiftState(roundTrip(r.state)).ok);
-  check('huge stage all milestones once', r.rewards.milestoneIds.length === RIFT_MILESTONES.length);
-  const sum = summarizeParagonRift(r.state);
-  check('huge stage ledger', sum.pointsSpent + sum.pointsAvailable === sum.pointsEarned
-    && sum.totalClears === 1);
+  // 재현: bestStage=0에서 stage=200, elapsedMs=1, 새 clearId.
+  const s = fresh(287.2089609);
+  const before = JSON.stringify(s);
+  const jump = claimRiftClear(s, { clearId: 'dot-jump', stage: 200, elapsedMs: 1, hero });
+  check('DOT stage200 from best0 locked', jump.ok === false && jump.reason === 'stage_locked'
+    && jump.bestStage === 0 && jump.maxUnlockedStage === 1);
+  check('DOT jump no record/reward/milestone', JSON.stringify(s) === before
+    && s.bestStage === 0 && s.claimedMilestones.length === 0 && s.silver === 287.2089609);
+  // 잠긴 시도의 clearId는 소모되지 않아 1단계로 재사용할 수 있다.
+  const stage1 = claimRiftClear(s, { clearId: 'dot-jump', stage: 1, elapsedMs: 60000, hero });
+  check('locked attempt clearId not consumed', stage1.ok && stage1.state.bestStage === 1
+    && stage1.maxUnlockedStage === 2);
+  // 처음엔 1단계만: 2단계도 bestStage=0에서는 잠긴다.
+  check('stage2 locked from best0', claimRiftClear(fresh(), { clearId: 'dot-2', stage: 2, elapsedMs: 1000, hero }).reason === 'stage_locked');
+  // 해금 경계: bestStage=1이면 2단계는 열리고 3단계는 잠긴다.
+  check('stage3 locked from best1', claimRiftClear(stage1.state, { clearId: 'dot-3', stage: 3, elapsedMs: 1000, hero }).reason === 'stage_locked');
+  const stage2 = claimRiftClear(stage1.state, { clearId: 'dot-2b', stage: 2, elapsedMs: 50000, hero });
+  check('stage2 unlocked after stage1', stage2.ok && stage2.state.bestStage === 2);
+  // 해금된 하위 단계 재플레이는 허용되고 bestStage는 유지된다.
+  const replay = claimRiftClear(stage2.state, { clearId: 'dot-replay1', stage: 1, elapsedMs: 40000, hero });
+  check('unlocked lower stage replay ok', replay.ok && replay.state.bestStage === 2
+    && replay.state.bestTimes['1'] === 40000 && replay.rewards.milestoneIds.length === 0);
+  // 마일스톤 단계로 점프해도 일괄 지급이 없다.
+  for (const target of [5, 10, 25, 50, 100]) {
+    const r = claimRiftClear(fresh(), { clearId: `dot-ms-${target}`, stage: target, elapsedMs: 1, hero });
+    check(`milestone stage ${target} locked from best0`, r.ok === false && r.reason === 'stage_locked');
+  }
+  // 같은 clearId 다른 시간: 충돌로 구분, 새 지급·기록 변경 없음.
+  const base = stage2.state;
+  const baseJson = JSON.stringify(base);
+  const conflictTime = claimRiftClear(base, { clearId: 'dot-jump', stage: 1, elapsedMs: 1, hero });
+  check('clearId conflict different elapsed', conflictTime.ok === false
+    && conflictTime.reason === 'clear_id_conflict' && conflictTime.conflict === true
+    && conflictTime.duplicate === false && conflictTime.rewards.silver === 0
+    && conflictTime.recordedStage === 1 && conflictTime.recordedElapsedMs === 60000);
+  check('conflict leaves state and bestTime unchanged', JSON.stringify(base) === baseJson
+    && base.bestTimes['1'] === 60000);
+  // 같은 clearId 다른 단계: 역시 충돌(해금된 단계여도).
+  const conflictStage = claimRiftClear(base, { clearId: 'dot-jump', stage: 2, elapsedMs: 60000, hero });
+  check('clearId conflict different stage', conflictStage.ok === false
+    && conflictStage.reason === 'clear_id_conflict' && JSON.stringify(base) === baseJson);
+  // 같은 clearId 같은 단계·시간: 기존 duplicate 멱등 유지.
+  const exactDup = claimRiftClear(roundTrip(base), { clearId: 'dot-jump', stage: 1, elapsedMs: 60000, hero });
+  check('clearId exact duplicate after JSON reload', exactDup.ok && exactDup.duplicate
+    && exactDup.rewards.silver === 0 && exactDup.state.silver === base.silver);
+  const conflictAfterReload = claimRiftClear(roundTrip(base), { clearId: 'dot-jump', stage: 1, elapsedMs: 59000, hero });
+  check('clearId conflict after JSON reload', conflictAfterReload.reason === 'clear_id_conflict');
+  // '__proto__' clearId도 원장에 안전하게 기록되고 중복/충돌이 구분된다.
+  const proto = claimRiftClear(fresh(), { clearId: '__proto__', stage: 1, elapsedMs: 30000, hero });
+  check('proto clearId recorded', proto.ok
+    && Object.prototype.hasOwnProperty.call(roundTrip(proto.state).clearRecords, '__proto__')
+    && validateParagonRiftState(roundTrip(proto.state)).ok);
+  check('proto clearId duplicate/conflict', claimRiftClear(roundTrip(proto.state),
+    { clearId: '__proto__', stage: 1, elapsedMs: 30000, hero }).duplicate === true
+    && claimRiftClear(roundTrip(proto.state),
+      { clearId: '__proto__', stage: 1, elapsedMs: 29000, hero }).reason === 'clear_id_conflict');
+  // 0초 invalid와 소수 은화 보존은 해금 게이트 도입 후에도 유지된다.
+  check('zero elapsed still invalid on unlocked stage',
+    claimRiftClear(fresh(), { clearId: 'dot-zero', stage: 1, elapsedMs: 0, hero }).reason === 'invalid_elapsed');
+  const decimal = claimRiftClear(fresh(287.2089609), { clearId: 'dot-dec', stage: 1, elapsedMs: 60000, hero });
+  check('decimal silver preserved on clear', decimal.state.silver === 287.2089609 + 13.25);
+}
+
+// --- 거대한 단계: 프로필은 유한하지만 해금 전에는 입장 불가 ---
+{
+  const s = fresh(287.2089609);
+  const before = JSON.stringify(s);
+  const r = claimRiftClear(s, { clearId: 'run-huge', stage: 1000000000, elapsedMs: 1000, hero });
+  check('huge stage locked before unlock', r.ok === false && r.reason === 'stage_locked'
+    && r.maxUnlockedStage === 1 && JSON.stringify(s) === before);
+  const maxStage = claimRiftClear(s,
+    { clearId: 'run-max', stage: Number.MAX_SAFE_INTEGER, elapsedMs: 1000, hero });
+  check('max safe stage locked no overflow', maxStage.ok === false && maxStage.reason === 'stage_locked');
+  // 순차 클리어 원장 일관성(마일스톤 5·10 포함 구간).
+  const climbed = climb(fresh(287.2089609), 10, 'ledger');
+  const sum = summarizeParagonRift(climbed.state);
+  check('sequential climb ledger', climbed.ok && sum.bestStage === 10 && sum.maxUnlockedStage === 11
+    && sum.totalClears === 10 && sum.pointsSpent + sum.pointsAvailable === sum.pointsEarned
+    && sum.claimedMilestones.join() === 'er_milestone_5,er_milestone_10'
+    && validateParagonRiftState(roundTrip(climbed.state)).ok);
 }
 
 // --- assert 사용 확인 (deepEqual 경로) ---

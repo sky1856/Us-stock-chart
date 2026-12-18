@@ -34,19 +34,33 @@
 //   음수/무한/비숫자는 invalid_elapsed 로 실패 처리하고 보상은 없다
 //   (0초 클리어는 인정하지 않는다 — DOT 검수 7842834951). 제한 시간
 //   초과는 time_expired 로 실패, 역시 보상·기록 없음, clearId 미소모.
+// - 단계 해금(DOT 검수 7843629382): 입장 가능한 단계는 bestStage+1 까지다.
+//   처음(bestStage=0)엔 1단계만 열리고, 단계를 클리어해야 다음 단계가
+//   열린다. 해금되지 않은 단계는 stage_locked 로 거부하며 보상·기록이
+//   없고 clearId도 소모되지 않는다. 이미 해금된 하위 단계 재플레이는
+//   허용한다. 따라서 bestStage=0에서 stage=200 같은 점프로 기록과
+//   마일스톤 보상을 한꺼번에 얻을 수 없다.
 // - 멱등: 같은 clearId 재전송은 JSON 저장·재로드 후에도 duplicate 로
-//   1회만 지급한다(보상·경험치·포인트 추가 증가 없음). 마일스톤 최초
-//   클리어 보상(er_milestone_<stage>)도 claimedMilestones 원장으로
-//   1회만 지급하며, 단계 점프 시 미수령 하위 마일스톤을 함께 지급한다.
+//   1회만 지급한다(보상·경험치·포인트 추가 증가 없음). clearRecords
+//   원장({clearId:{stage,elapsedMs}})이 실제 완료 기록이며, 같은
+//   clearId로 다른 단계/시간이 오면 새 지급 없이 clear_id_conflict 로
+//   구분해 거부한다(기록·최단 시간도 바뀌지 않는다). 마일스톤 보상
+//   (er_milestone_<stage>)은 그 단계를 처음 클리어해 bestStage를 넘길
+//   때만 1회 지급한다 — 하위 마일스톤 일괄 지급(catch-up)은 없다.
 //   경험치 직접 지급도 grantId를 주면 같은 원장으로 중복을 막는다.
 // - 최고 기록: bestStage(최고 도달 단계)와 bestTimes{stage:최단 elapsedMs}
-//   를 저장한다. 실패한 시도는 기록을 남기지 않는다.
+//   를 저장한다. 실패한 시도는 기록을 남기지 않는다. 상태 검증은
+//   clearRecords·bestTimes가 1..bestStage 전 단계를 빠짐없이 덮고,
+//   bestTimes가 단계별 기록 최솟값과 같으며, claimedMilestones가
+//   bestStage 이하 마일스톤 집합과 정확히 같을 것을 강제한다(위조
+//   상태로 미수령 마일스톤을 끌어다 지급받을 수 없다).
 // - RNG: 보상 본체는 결정론이다. 선택적 보너스 샤드 굴림에만 호출자 RNG
 //   (함수형 rng() 또는 {next()})를 쓰며, RNG가 NaN/범위 밖/예외면
 //   invalid_rng 로 거부하고 대체 지급 없이 상태 무변경이다.
 
 export const PARAGON_STATE_KIND = 'er_paragon_rift';
-export const PARAGON_STATE_VERSION = 1;
+// v2: clearRecords 원장 추가 + 단계 해금 게이트(DOT 7843629382).
+export const PARAGON_STATE_VERSION = 2;
 export const POINTS_PER_LEVEL = 4;
 export const MAX_PARAGON_LEVEL = 10000;
 export const CATEGORY_POINT_CAP = 80;
@@ -164,6 +178,7 @@ export function createParagonRiftState(options) {
         silver,
         xpGrants: [],
         clearIds: [],
+        clearRecords: {},
         claimedMilestones: [],
         bestStage: 0,
         bestTimes: {},
@@ -187,7 +202,13 @@ function categorySpent(allocations, catId) {
 }
 
 const STATE_KEYS = ['kind', 'version', 'paragonXp', 'paragonLevel', 'pointsEarned', 'allocations',
-  'silver', 'xpGrants', 'clearIds', 'claimedMilestones', 'bestStage', 'bestTimes'];
+  'silver', 'xpGrants', 'clearIds', 'clearRecords', 'claimedMilestones', 'bestStage', 'bestTimes'];
+
+// 해금 상한: bestStage+1 (단계 자체가 안전한 정수 범위라 상한도 캡).
+export function maxUnlockedRiftStage(bestStage) {
+  if (!isNonNegSafeInt(bestStage)) return null;
+  return Math.min(bestStage + 1, Number.MAX_SAFE_INTEGER);
+}
 
 export function validateParagonRiftState(state) {
   try {
@@ -239,9 +260,47 @@ export function validateParagonRiftState(state) {
     // 클리어 기록과 최고 단계는 서로 맞아야 한다.
     if (state.bestStage !== maxRecordedStage) return fail('invalid_state');
     if ((state.clearIds.length === 0) !== (state.bestStage === 0)) return fail('invalid_state');
-    for (const id of state.claimedMilestones) {
-      if (milestoneById.get(id).stage > state.bestStage) return fail('invalid_state');
+    // 단계 해금은 순차적이므로 bestTimes는 1..bestStage를 빠짐없이 덮어야
+    // 한다(서로 다른 키가 전부 1..bestStage 안이고 개수가 bestStage와
+    // 같으면 정확히 그 집합이다 — 거대한 bestStage도 개수 비교로 즉시 거른다).
+    if (Object.keys(state.bestTimes).length !== state.bestStage) return fail('invalid_state');
+    // clearRecords 원장: clearIds와 정확히 같은 키 집합, 각 기록은
+    // {stage, elapsedMs}뿐이며 제한 시간 안의 실제 완료여야 한다.
+    if (!isObj(state.clearRecords)) return fail('invalid_state');
+    const recordIds = Object.keys(state.clearRecords);
+    if (recordIds.length !== state.clearIds.length
+      || !state.clearIds.every((id) => Object.prototype.hasOwnProperty.call(state.clearRecords, id))) {
+      return fail('invalid_state');
     }
+    const minElapsedByStage = new Map();
+    for (const clearId of recordIds) {
+      if (!isId(clearId)) return fail('invalid_state');
+      const record = state.clearRecords[clearId];
+      if (!isObj(record)) return fail('invalid_state');
+      const recordKeys = Object.keys(record);
+      if (recordKeys.length !== 2
+        || !Object.prototype.hasOwnProperty.call(record, 'stage')
+        || !Object.prototype.hasOwnProperty.call(record, 'elapsedMs')) return fail('invalid_state');
+      if (!isPosSafeInt(record.stage) || record.stage > state.bestStage) return fail('invalid_state');
+      if (typeof record.elapsedMs !== 'number' || !Number.isFinite(record.elapsedMs) || record.elapsedMs <= 0) {
+        return fail('invalid_state');
+      }
+      const profileResult = riftStageProfile(record.stage);
+      if (!profileResult.ok || record.elapsedMs > profileResult.profile.timeLimitMs) return fail('invalid_state');
+      const prevMin = minElapsedByStage.get(record.stage);
+      if (prevMin === undefined || record.elapsedMs < prevMin) minElapsedByStage.set(record.stage, record.elapsedMs);
+    }
+    // 실제 완료 기록이 1..bestStage 전 단계를 덮고, bestTimes는 단계별
+    // 기록 최솟값과 정확히 같아야 한다(지급·기록을 완료 기록에 묶는다).
+    if (minElapsedByStage.size !== state.bestStage) return fail('invalid_state');
+    for (const [stage, minElapsed] of minElapsedByStage) {
+      if (state.bestTimes[String(stage)] !== minElapsed) return fail('invalid_state');
+    }
+    // 마일스톤은 도달 즉시 지급되므로 claimed 집합은 bestStage 이하
+    // 마일스톤과 정확히 같아야 한다(미수령 상태 위조로 일괄 지급 불가).
+    const expectedMilestones = RIFT_MILESTONES.filter((m) => m.stage <= state.bestStage).map((m) => m.id);
+    if (state.claimedMilestones.length !== expectedMilestones.length
+      || !expectedMilestones.every((id) => state.claimedMilestones.includes(id))) return fail('invalid_state');
     return { ok: true };
   } catch { return fail('invalid_state'); }
 }
@@ -262,6 +321,7 @@ export function summarizeParagonRift(state) {
       categorySpent: Object.fromEntries(PARAGON_CATEGORY_IDS.map((c) => [c, categorySpent(state.allocations, c)])),
       silver: state.silver,
       bestStage: state.bestStage,
+      maxUnlockedStage: maxUnlockedRiftStage(state.bestStage),
       bestTimes: clone(state.bestTimes),
       totalClears: state.clearIds.length,
       claimedMilestones: [...state.claimedMilestones],
@@ -404,22 +464,43 @@ function rollRng(rng) {
 
 // 타임어택 클리어 판정 + 보상 지급(멱등).
 // input: { clearId, stage, elapsedMs, hero, rng? }
+// 해금: stage <= bestStage+1 인 단계만 입장할 수 있다(DOT 7843629382).
 export function claimRiftClear(state, input) {
   try {
     if (!validateParagonRiftState(state).ok) return fail('invalid_state');
     if (!isObj(input)) return fail('invalid_input');
     if (!isAwakenedHero(input.hero)) return fail('not_awakened');
     if (!isId(input.clearId)) return fail('invalid_clear_id');
-    if (state.clearIds.includes(input.clearId)) {
-      return {
-        ok: true, duplicate: true, cleared: true, state: clone(state),
+    // 멱등/충돌: clearRecords의 실제 완료 기록과 대조한다. 같은 단계·
+    // 같은 시간이면 duplicate(지급 없음), 다르면 clear_id_conflict로
+    // 구분해 거부한다(새 지급·기록 변경 없음).
+    if (Object.prototype.hasOwnProperty.call(state.clearRecords, input.clearId)) {
+      const record = state.clearRecords[input.clearId];
+      if (record.stage === input.stage && record.elapsedMs === input.elapsedMs) {
+        return {
+          ok: true, duplicate: true, cleared: true, state: clone(state),
+          rewards: { silver: 0, paragonXp: 0, materials: {}, milestoneIds: [] },
+          levelsGained: 0, pointsGained: 0,
+          recordedStage: record.stage, recordedElapsedMs: record.elapsedMs,
+        };
+      }
+      return fail('clear_id_conflict', {
+        duplicate: false, conflict: true,
+        recordedStage: record.stage, recordedElapsedMs: record.elapsedMs,
         rewards: { silver: 0, paragonXp: 0, materials: {}, milestoneIds: [] },
-        levelsGained: 0, pointsGained: 0,
-      };
+      });
     }
     const profileResult = riftStageProfile(input.stage);
     if (!profileResult.ok) return fail('invalid_stage');
     const { profile } = profileResult;
+    // 단계 해금 게이트: 처음엔 1단계만, 이후 bestStage+1까지만 입장.
+    // 잠긴 단계는 보상·기록 없이 거부하고 clearId를 소모하지 않는다.
+    if (input.stage - 1 > state.bestStage) {
+      return fail('stage_locked', {
+        bestStage: state.bestStage,
+        maxUnlockedStage: maxUnlockedRiftStage(state.bestStage),
+      });
+    }
     const elapsedMs = input.elapsedMs;
     // 누락/0/NaN/음수/무한/비숫자는 실패 — 보상 없음, clearId 미소모.
     if (typeof elapsedMs !== 'number' || !Number.isFinite(elapsedMs) || elapsedMs <= 0) {
@@ -440,8 +521,12 @@ export function claimRiftClear(state, input) {
     let silverReward = profile.rewards.silver;
     let xpReward = profile.rewards.paragonXp;
     const milestoneIds = [];
+    // 마일스톤은 그 단계를 처음 클리어해 bestStage를 넘길 때만 지급한다.
+    // 하위 마일스톤 일괄 지급(catch-up)은 없다.
+    const isNewBestStage = input.stage > state.bestStage;
     for (const milestone of RIFT_MILESTONES) {
-      if (input.stage >= milestone.stage && !next.claimedMilestones.includes(milestone.id)) {
+      if (isNewBestStage && milestone.stage === input.stage
+        && !next.claimedMilestones.includes(milestone.id)) {
         milestoneIds.push(milestone.id);
         next.claimedMilestones.push(milestone.id);
         silverReward += milestone.silver;
@@ -457,14 +542,20 @@ export function claimRiftClear(state, input) {
     if (!Number.isFinite(next.silver)) return fail('invalid_amount');
     const gained = applyXp(next, xpReward);
     next.clearIds.push(input.clearId);
-    if (input.stage > next.bestStage) next.bestStage = input.stage;
+    // '__proto__' 같은 clearId도 own property로 안전하게 기록한다.
+    Object.defineProperty(next.clearRecords, input.clearId, {
+      value: { stage: input.stage, elapsedMs },
+      enumerable: true, writable: true, configurable: true,
+    });
+    if (isNewBestStage) next.bestStage = input.stage;
     const prevBest = next.bestTimes[String(input.stage)];
     const isBestTime = prevBest === undefined || elapsedMs < prevBest;
     if (isBestTime) next.bestTimes[String(input.stage)] = elapsedMs;
     return {
       ok: true, duplicate: false, cleared: true, state: next,
       rewards: { silver: silverReward, paragonXp: xpReward, materials, milestoneIds },
-      bonusShard, isBestTime, bestStage: next.bestStage, ...gained,
+      bonusShard, isBestTime, isNewBestStage, bestStage: next.bestStage,
+      maxUnlockedStage: maxUnlockedRiftStage(next.bestStage), ...gained,
     };
   } catch { return fail('invalid_input'); }
 }
@@ -477,5 +568,5 @@ export default {
   isAwakenedHero, xpForParagonLevel, paragonLevelForXp,
   createParagonRiftState, validateParagonRiftState, summarizeParagonRift,
   computeParagonBonuses, gainParagonXp, allocateParagonPoints,
-  resetParagonPoints, riftStageProfile, claimRiftClear,
+  resetParagonPoints, riftStageProfile, claimRiftClear, maxUnlockedRiftStage,
 };
