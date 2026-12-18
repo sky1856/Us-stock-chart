@@ -10,7 +10,9 @@ import {
   sumPassiveStats, gridSummary, existingBonusOf, cappedDropRate,
   cappedMagicFind, effectivePassiveStats, rollCharm, rngValue,
   makeCharmDropId, assignDropId, isPreviewCharm, hasDropId,
-  transferCharmToGrid, returnCharmToBag, validatePersistableState,
+  issuedIdOf, isIssuedCharmRecord,
+  transferCharmToGrid, returnCharmToBag, movePersistedCharm,
+  validatePersistableState, recoverPersistableState,
 } from '../src/rpg/abyss_talents.js';
 
 let pass = 0; let fail = 0;
@@ -484,7 +486,8 @@ check('transfer failures unchanged same state', (() => {
 check('transfer unregistered/preview bag record rejected unchanged', (() => {
   const st = { bag: [{ uid: 'bad-1', templateId: 'nope', size: 'small', stats: { life: 5 } }, dropB], grid: createGrid() };
   const r = transferCharmToGrid(st, 'bad-1', 0, 0);
-  return !r.ok && r.reason === 'unknown_charm' && r.state === st
+  return !r.ok && r.reason === 'invalid_persisted_state' && r.state === st
+    && r.errors.some((e) => e.reason === 'unknown_charm')
     && !validatePersistableState(st).ok;
 })());
 check('save/reconnect roundtrip then transfer + no double', (() => {
@@ -505,6 +508,165 @@ check('return to bag atomic + duplicate blocked', (() => {
 check('validatePersistableState bag+grid same uid blocked', (() => {
   const st = { bag: [issuedA.charm], grid: movedState.state.grid };
   return !validatePersistableState(st).ok;
+})());
+
+
+// ── 닷 #97 재검수: 발급 ID 없는 템플릿 이름 거부 ───────────────────
+check('dot: template-only bag fails persistable validation', (() => {
+  const st = { bag: [{ templateId: 'ember_shard' }], grid: createGrid() };
+  const v = validatePersistableState(st);
+  return !v.ok && v.errors.some((e) => e.where === 'bag'
+    && e.reason === 'missing_drop_id');
+})());
+check('dot: template name cannot transfer to grid, state preserved', (() => {
+  const st = { bag: [{ templateId: 'ember_shard' }], grid: createGrid() };
+  const byName = transferCharmToGrid(st, 'ember_shard', 0, 0);
+  const byRecord = transferCharmToGrid(st, { templateId: 'ember_shard' }, 0, 0);
+  return !byName.ok && byName.state === st
+    && !byRecord.ok && byRecord.state === st
+    && st.bag.length === 1 && st.grid.placements.length === 0;
+})());
+check('dot: template name cannot move even from valid issued bag', (() => {
+  const st = { bag: [issuedA.charm], grid: createGrid() };
+  const r = transferCharmToGrid(st, 'ember_shard', 0, 0);
+  return validatePersistableState(st).ok && !r.ok
+    && r.reason === 'invalid_drop_id' && r.state === st;
+})());
+check('issued record strictness variants', (() => {
+  const cases = [
+    [{ templateId: 'ember_shard' }, 'missing_drop_id'],
+    [{ id: 'ember_shard' }, 'missing_drop_id'],
+    ['ember_shard', 'invalid_record'],
+    [{ uid: 'ember_shard', templateId: 'ember_shard' }, 'invalid_drop_id'],
+    [{ uid: 'tide_shard', templateId: 'ember_shard' }, 'invalid_drop_id'],
+    [{ uid: 'drop_s_1', dropId: 'drop_s_2', templateId: 'ember_shard' },
+      'drop_id_conflict'],
+    [{ uid: 7, templateId: 'ember_shard' }, 'invalid_drop_id'],
+    [{ uid: 'drop_s_1' }, 'missing_template_id'],
+    [{ uid: 'drop_s_1', templateId: 'nope' }, 'unknown_charm'],
+    [{ ...dropA, uid: 'drop_s_1', dropId: 'drop_s_1' }, 'preview_charm'],
+  ];
+  return cases.every(([raw, reason]) => {
+    const v = validatePersistableState({ bag: [raw], grid: createGrid() });
+    return !v.ok && v.errors.some((e) => e.reason === reason)
+      && !isIssuedCharmRecord(raw) && !hasDropId(raw);
+  });
+})());
+check('issued record accepted forms', (() => {
+  const a = { uid: 'drop_s_1', templateId: 'ember_shard' };
+  const b = { dropId: 'drop_s_2', templateId: 'tide_shard', stats: { mana: 9 } };
+  return isIssuedCharmRecord(a) && isIssuedCharmRecord(b)
+    && issuedIdOf(a) === 'drop_s_1' && issuedIdOf(b) === 'drop_s_2'
+    && issuedIdOf({ templateId: 'ember_shard' }) === null
+    && validatePersistableState({ bag: [a, b], grid: createGrid() }).ok;
+})());
+check('template-only grid placement fails persistable validation', (() => {
+  const st = {
+    bag: [],
+    grid: { placements: [{ templateId: 'ember_shard', x: 0, y: 0 }] },
+  };
+  const v = validatePersistableState(st);
+  return !v.ok && v.errors.some((e) => e.where === 'grid'
+    && e.reason === 'missing_drop_id');
+})());
+check('preview compat separated from persistent', (() => {
+  const compat = resolveCharm('ember_shard');
+  const previewRec = resolveCharm({ templateId: 'ember_shard' });
+  const assigned = assignDropId({ templateId: 'ember_shard' }, 'drop_s_9');
+  return compat.ok && compat.charm.issued === false
+    && compat.charm.persistent === false
+    && placeCharm(createGrid(), 'ember_shard', 0, 0).ok
+    && previewRec.ok && previewRec.charm.preview === true
+    && previewRec.charm.uid === null
+    && !placeCharm(createGrid(), { templateId: 'ember_shard' }, 0, 0).ok
+    && assigned.ok && isIssuedCharmRecord(assigned.charm)
+    && !assignDropId(dropA, 'ember_shard').ok;
+})());
+
+// ── 닷 #97 재검수: 손상 저장본 이동 시 원본 보존 ──────────────────
+const oobState = {
+  bag: [issuedB.charm],
+  grid: {
+    width: GRID_WIDTH, height: GRID_HEIGHT,
+    placements: [
+      { ...issuedA.charm, x: 0, y: 0 },
+      { uid: 'drop_s_99', dropId: 'drop_s_99', templateId: 'tide_shard', x: 9, y: 0 },
+    ],
+  },
+};
+check('dot: oob saved grid fails validation', (() => {
+  const v = validatePersistableState(oobState);
+  return !v.ok && v.errors.some((e) => e.reason === 'out_of_bounds'
+    && e.uid === 'drop_s_99');
+})());
+check('dot: transfer from oob state fails, original preserved', (() => {
+  const r = transferCharmToGrid(oobState, issuedB.charm.uid, 1, 0);
+  return !r.ok && r.reason === 'invalid_persisted_state' && r.state === oobState
+    && r.state.grid.placements.length === 2
+    && r.state.grid.placements.some((pl) => pl.uid === 'drop_s_99')
+    && r.state.bag.length === 1;
+})());
+check('dot: return/move from oob state fail, original preserved', (() => {
+  const ret = returnCharmToBag(oobState, issuedA.charm.uid);
+  const mov = movePersistedCharm(oobState, issuedA.charm.uid, 1, 0);
+  const movOob = movePersistedCharm(oobState, 'drop_s_99', 1, 0);
+  return !ret.ok && ret.state === oobState
+    && !mov.ok && mov.state === oobState
+    && !movOob.ok && movOob.state === oobState
+    && oobState.grid.placements.length === 2;
+})());
+check('dot: moveCharm on oob grid fails, original grid preserved', (() => {
+  const r = moveCharm(oobState.grid, issuedA.charm.uid, 1, 0);
+  return !r.ok && r.reason === 'invalid_grid' && r.grid === oobState.grid
+    && r.grid.placements.some((pl) => pl.uid === 'drop_s_99');
+})());
+check('movePersistedCharm valid state moves + roundtrip', (() => {
+  const st = JSON.parse(JSON.stringify(movedState.state));
+  const r = movePersistedCharm(st, issuedA.charm.uid, 3, 2);
+  const byName = movePersistedCharm(st, 'ember_shard', 1, 0);
+  return r.ok && r.placement.x === 3 && r.placement.y === 2
+    && validatePersistableState(r.state).ok
+    && !byName.ok && byName.state === st;
+})());
+check('explicit recovery drops oob + template-only with report', (() => {
+  const st = {
+    bag: [{ templateId: 'ember_shard' }, issuedB.charm],
+    grid: oobState.grid,
+  };
+  const rec = recoverPersistableState(st);
+  const reasons = rec.dropped.map((d) => d.reason);
+  const after = transferCharmToGrid(rec.state, issuedB.charm.uid, 1, 0);
+  return rec.ok && rec.reason === 'recovered'
+    && reasons.includes('missing_drop_id') && reasons.includes('out_of_bounds')
+    && rec.dropped.length === 2
+    && validatePersistableState(rec.state).ok
+    && rec.state.grid.placements.map((pl) => pl.uid).join() === issuedA.charm.uid
+    && after.ok && sumPassiveStats(after.state.grid).life === 24
+    && st.bag.length === 2 && st.grid.placements.length === 2;
+})());
+check('recovery of valid state drops nothing', (() => {
+  const rec = recoverPersistableState(movedState.state);
+  return rec.ok && rec.dropped.length === 0
+    && validatePersistableState(rec.state).ok
+    && recoverPersistableState(null).ok === false
+    && recoverPersistableState({ bag: 'junk' }).ok === false;
+})());
+check('recovery reports duplicate/overlap/unique drops', (() => {
+  const st = {
+    bag: [issuedA.charm, issuedA.charm],
+    grid: {
+      placements: [
+        { uid: 'drop_h_1', dropId: 'drop_h_1', templateId: 'abyss_heart', x: 0, y: 0 },
+        { uid: 'drop_h_2', dropId: 'drop_h_2', templateId: 'abyss_heart', x: 1, y: 0 },
+        { uid: 'drop_t_1', dropId: 'drop_t_1', templateId: 'tide_shard', x: 0, y: 1 },
+      ],
+    },
+  };
+  const rec = recoverPersistableState(st);
+  const reasons = rec.dropped.map((d) => d.reason);
+  return rec.ok && reasons.includes('duplicate_id')
+    && reasons.includes('duplicate_unique') && reasons.includes('overlap')
+    && validatePersistableState(rec.state).ok;
 })());
 
 
