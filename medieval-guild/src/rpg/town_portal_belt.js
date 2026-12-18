@@ -13,7 +13,9 @@
 //
 // 포탈 규칙(디아블로식): 던전에서 생성(open) -> 포탈로 마을 귀환(returned, 포탈 유지)
 //   -> 마을에서 재진입하면 생성 지점(던전/층/좌표)으로 복귀하고 포탈은 소모되어 닫힌다.
-//   새 포탈 생성 시 기존 포탈은 교체된다. 같은 portalId 재호출은 멱등(중복 생성 차단).
+//   새 포탈 생성 시 기존 포탈은 교체되고, 교체로 닫힌 ID는 usedPortalIds에 기록되어
+//   재요청으로 현 포탈을 덮어쓸 수 없다. 같은 portalId 재호출은 멱등(중복 생성 차단).
+//   생성 턴(createdTurn)보다 이른 턴의 귀환/재진입/만료 요청은 거부한다(portal_before_creation).
 //   expiresTurn을 넘기면 귀환/재진입 거부(portal_expired), expireTownPortal로 명시적으로 닫는다.
 
 export const BELT_SLOT_COUNT = 4;
@@ -162,6 +164,9 @@ export function validateTownPortalBeltState(state) {
     if (!isPlainObject(state[key])
       || !Object.values(state[key]).every((v) => v === true)) errors.push(key);
   }
+  // 현 포탈 ID가 이미 닫힌 ID 목록에 있으면 오염 상태(교체/종료 기록과 모순).
+  if (isPlainObject(state.portal) && isPlainObject(state.usedPortalIds)
+    && state.usedPortalIds[state.portal.portalId]) errors.push('portal_id_already_used');
 
   if (!isPlainObject(state.identifiedItems)) errors.push('identified_items');
   else {
@@ -196,14 +201,21 @@ export function openTownPortal(state, input) {
   // 같은 포탈 재호출 = 멱등. 위치가 다르면 ID 재사용으로 거부(조용한 이동 금지).
   if (state.portal && state.portal.portalId === portalId) {
     const p = state.portal;
+    if (turn < p.createdTurn) return reject(state, 'portal_before_creation');
     if (p.dungeonId === dungeonId && p.floor === floor && p.x === x && p.y === y) {
       return { ok: true, duplicate: true, state: cloneState(state), portal: { ...p } };
     }
     return reject(state, 'portal_id_conflict');
   }
+  // 기존 포탈 생성보다 이른 턴의 교체 요청도 거부(시간 역행으로 현 포탈 덮어쓰기 금지).
+  if (state.portal && turn < state.portal.createdTurn) {
+    return reject(state, 'portal_before_creation');
+  }
 
   const next = cloneState(state);
   const replaced = next.portal ? { ...next.portal } : null;
+  // 교체로 닫힌 ID를 기록해, 같은 ID 재요청이 현 포탈을 덮어쓰지 못하게 한다.
+  if (replaced) next.usedPortalIds[replaced.portalId] = true;
   next.portal = {
     portalId, dungeonId, floor, x, y,
     createdTurn: turn,
@@ -228,6 +240,9 @@ function portalGate(state, input, expectedStatus) {
   if (!state.portal) return { error: reject(state, 'no_portal') };
   if (input.portalId !== undefined && input.portalId !== state.portal.portalId) {
     return { error: reject(state, 'portal_mismatch') };
+  }
+  if (input.turn < state.portal.createdTurn) {
+    return { error: reject(state, 'portal_before_creation') };
   }
   if (portalExpired(state.portal, input.turn)) {
     return { error: reject(state, 'portal_expired') };
@@ -272,6 +287,7 @@ export function expireTownPortal(state, input) {
   if (corrupt(state)) return reject(state, 'corrupt_state');
   if (!isPlainObject(input) || !isNonNegInt(input.turn)) return reject(state, 'invalid_input');
   if (!state.portal) return { ok: true, expired: false, state: cloneState(state) };
+  if (input.turn < state.portal.createdTurn) return reject(state, 'portal_before_creation');
   if (!portalExpired(state.portal, input.turn)) {
     return { ok: true, expired: false, state: cloneState(state), portal: { ...state.portal } };
   }
@@ -478,9 +494,8 @@ export function identifyItem(state, item, rng, options = {}) {
 
   const next = cloneState(state);
   next.identifiedItems[item.id] = { prefix: cloneAffix(prefix), suffix: cloneAffix(suffix) };
-  // 소수 은화 보존: 부동소수 먼지만 센트 단위로 정리.
-  const silverAfter = hasSilver
-    ? Math.round((options.silver - cost) * 100) / 100 : null;
+  // 소수 은화 보존: 반올림/절삭 없이 잔액에서 비용만 차감한다(예: 287.20896-18=269.20896).
+  const silverAfter = hasSilver ? options.silver - cost : null;
   return {
     ok: true, duplicate: false, chargedSilver: hasSilver ? cost : 0,
     silver: silverAfter, state: next,

@@ -75,6 +75,55 @@ const replaced = openTownPortal(opened.state, {
 });
 check('new portal replaces old', replaced.ok && replaced.state.portal.portalId === 'p2'
   && replaced.replaced.portalId === 'p1');
+check('replaced portal id recorded as used',
+  replaced.state.usedPortalIds.p1 === true && replaced.state.usedPortalIds.p2 === undefined);
+
+// 닷 보완 1: 생성 턴보다 이른 요청 거부 (10턴 생성 → 9턴 귀환/재진입/만료 불가, 저장·재로드 후에도)
+const portalA = openTownPortal(s0, {
+  portalId: 'A', dungeonId: 'salt_mine', floor: 1, x: 3, y: 4, turn: 10,
+});
+const earlyEnter = enterTownPortal(portalA.state, { portalId: 'A', turn: 9 });
+check('enter before creation rejected', !earlyEnter.ok
+  && earlyEnter.reason === 'portal_before_creation' && earlyEnter.state === portalA.state);
+const earlyExpire = expireTownPortal(portalA.state, { turn: 9 });
+check('expire before creation rejected', !earlyExpire.ok
+  && earlyExpire.reason === 'portal_before_creation' && earlyExpire.state === portalA.state);
+const returnedA = enterTownPortal(portalA.state, { portalId: 'A', turn: 10 });
+check('enter at creation turn allowed', returnedA.ok
+  && returnedA.state.portal.status === 'returned');
+const earlyReenterA = reenterDungeon(returnedA.state, { portalId: 'A', turn: 9 });
+check('reenter before creation rejected', !earlyReenterA.ok
+  && earlyReenterA.reason === 'portal_before_creation' && earlyReenterA.state === returnedA.state);
+const reloadedA = JSON.parse(snap(returnedA.state));
+const earlyReenterReloaded = reenterDungeon(reloadedA, { portalId: 'A', turn: 9 });
+check('reenter before creation rejected after reload', !earlyReenterReloaded.ok
+  && earlyReenterReloaded.reason === 'portal_before_creation'
+  && earlyReenterReloaded.state === reloadedA && reloadedA.portal.portalId === 'A');
+const earlyEnterReloaded = enterTownPortal(JSON.parse(snap(portalA.state)),
+  { portalId: 'A', turn: 9 });
+check('enter before creation rejected after reload', !earlyEnterReloaded.ok
+  && earlyEnterReloaded.reason === 'portal_before_creation');
+
+// 닷 보완 2: A를 B로 교체한 뒤 A ID 재요청이 현 포탈 B를 덮어쓰지 못함 (저장·재로드 후에도)
+const portalB = openTownPortal(portalA.state, {
+  portalId: 'B', dungeonId: 'ruined_chapel', floor: 2, x: 5, y: 6, turn: 11,
+});
+check('replace A with B records A as used', portalB.ok
+  && portalB.state.portal.portalId === 'B' && portalB.state.usedPortalIds.A === true);
+const reopenA = openTownPortal(portalB.state, {
+  portalId: 'A', dungeonId: 'salt_mine', floor: 1, x: 3, y: 4, turn: 12,
+});
+check('replaced id reopen rejected, current portal kept', !reopenA.ok
+  && reopenA.reason === 'portal_id_used' && reopenA.state === portalB.state
+  && reopenA.state.portal.portalId === 'B');
+const reloadedB = JSON.parse(snap(portalB.state));
+const reopenAReloaded = openTownPortal(reloadedB, {
+  portalId: 'A', dungeonId: 'salt_mine', floor: 1, x: 3, y: 4, turn: 12,
+});
+check('replaced id reopen rejected after reload, B kept', !reopenAReloaded.ok
+  && reopenAReloaded.reason === 'portal_id_used' && reopenAReloaded.state === reloadedB
+  && reloadedB.portal.portalId === 'B' && reloadedB.usedPortalIds.A === true);
+check('reloaded replaced state valid', validateTownPortalBeltState(reloadedB).ok);
 
 // 만료
 const timed = openTownPortal(s0, {
@@ -204,6 +253,12 @@ check('identify ok', id1.ok && id1.item.identified === true
 check('identify deterministic affixes', id1.item.prefix.affixId === 'sturdy'
   && id1.item.suffix.affixId === 'of_the_fox');
 check('identify fractional silver preserved', id1.silver === 87.75 && id1.chargedSilver === 12.5);
+// 닷 보완: 센트 반올림 없이 소수 잔액 그대로 보존 (287.20896 - 18 = 269.20896)
+const idExactSilver = identifyItem(s0,
+  { id: 'sword-exact-silver', identified: false, itemLevel: 1 },
+  seqRng([0, 0.5, 0.99, 0]), { silver: 287.20896, costSilver: 18 });
+check('identify silver not rounded to cents', idExactSilver.ok
+  && idExactSilver.silver === 269.20896 && idExactSilver.chargedSilver === 18);
 check('identify item input immutable', snap(item) === itemBefore && s0.identifiedItems['sword-1'] === undefined);
 
 // 결정론: 같은 RNG 수열 = 같은 결과
