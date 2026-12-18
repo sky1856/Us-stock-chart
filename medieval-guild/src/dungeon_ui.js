@@ -47,6 +47,12 @@ const ACT_MAP_ACTS = [
 ];
 const ACT_ROMAN = { 0: '거점', 1: 'ACT I', 2: 'ACT II', 3: 'ACT III' };
 
+/* Batch 5 — 야외 필드 관문 해금 문구. 해금 원천은 fsm 진입 판정과 같은 b5.townField(batch5FieldGateStates)뿐이다. */
+function fieldGateLockText(gs) {
+  if (gs && gs.requiredBossName) return '「' + gs.requiredBossName + '」 격파 후 해금';
+  return '이전 액트 보스 격파 후 해금';
+}
+
 const s = () => env.store.state;
 
 export function initDungeon(opts) {
@@ -967,7 +973,9 @@ function equipTab(st, dg) {
       if (inst && inst.enchantLevel) specials.push('<b>인챈트</b> +' + inst.enchantLevel);
       const specialHtml = specials.length ? `<ul class="dg-cmp-special">${specials.map((x) => `<li>${x}</li>`).join('')}</ul>` : '';
       const curSpecial = curItem ? `<div class="dg-cmp-side cur"><span>현재 장착</span><b class="grade-${curItem.grade}"><img class="dg-cmp-ico" src="${gearIconOf(curItem)}" alt="">${esc(curItem.name)}${curInst && curInst.lv ? ' +' + curInst.lv : ''}</b><em>${statText(curStats) || '옵션 없음'}</em></div>` : '<div class="dg-cmp-side cur empty"><span>현재 장착</span><b>없음</b><em>빈 슬롯</em></div>';
-      const recBadge = eqd ? '' : (cmp.score > 0 || (!curItem && cmp.candidate)) ? `<span class="dg-reco">▲ 교체 추천 · 종합 +${Math.max(1, Math.round(Math.abs(cmp.score)))}점</span>` : (cmp.score < 0 ? '<span class="dg-reco down">▼ 현 장비가 더 좋음</span>' : '');
+      // Batch 5 — Dot #147 보완: compareWithEquipped는 개별 장비의 기본 스탯 점수만 비교한다(룬·오브·세트·보석 효과 제외).
+      //   공용 playerStats 기반 실제 착용 전후 비교로 바꾸기 전에는 라벨에 기준을 그대로 드러낸다.
+      const recBadge = eqd ? '' : (cmp.score > 0 || (!curItem && cmp.candidate)) ? `<span class="dg-reco" title="룬·오브·세트 효과를 뺀 기본 장비 스탯 점수 비교입니다">▲ 기본 장비 점수 기준 추천 · 종합 +${Math.max(1, Math.round(Math.abs(cmp.score)))}점</span>` : (cmp.score < 0 ? '<span class="dg-reco down" title="룬·오브·세트 효과를 뺀 기본 장비 스탯 점수 비교입니다">▼ 기본 장비 점수 기준 현 장비가 더 좋음</span>' : '');
       let legendHtml = '';
       if (inst && inst.rarity) {
         const L = Rules.MUSE.Legendary;
@@ -1421,7 +1429,8 @@ function adventureTab(st, dg) {
 
   /* Batch 5 — 뮤즈 N~S · 정본 5차 5블록 요약(어댑터 batch5_blocks) */
   const b5 = GuildModules.batch5Summary(guild);
-  const b5Fields = Rules.FIELDS.map((f) => `<button type="button" class="dg-btn ghost" data-dg-act="field-open">${['🐺', '🌲', '🔥'][f.act]} ${esc(f.name)}</button>`).join('');
+  const b5Gate = GuildModules.batch5FieldGateStates(guild);
+  const b5Fields = Rules.FIELDS.map((f) => { const gs = b5Gate[f.act]; const locked = !(gs && gs.unlocked); return `<button type="button" class="dg-btn ghost" data-dg-act="field-open" title="${esc(locked ? fieldGateLockText(gs) : f.name)}">${['🐺', '🌲', '🔥'][f.act]} ${esc(f.name)}${locked ? ' 🔒' : ''}</button>`; }).join('');
   const b5Html = `<div class="dg-b5-summary">
     <p class="dg-fine">일일 현상금 3종 + 주간 1종(결정론) · 마스터리 ${b5.masteryTop ? esc(String(b5.masteryTop.id)) + ' Lv.' + b5.masteryTop.level : '없음'} · 정복자 Lv.${b5.paragonLevel} · 펫 ${b5.pets} · 저주 계약 ${b5.pacts}/2 · 칭호·오라·문장 ${b5.titles} · 활성 성소 ${b5.shrinesActive} · NPC 대사 ${b5.npcDialogues}종 · 투사체 풀 40 · 현재지 ${esc(b5.townField || '-')}</p>
     <p class="dg-fine">야외 사냥 필드(성문에서 무료 출정 · 3D 바이옴 렌더):</p>
@@ -1476,11 +1485,17 @@ function renderModal() {
       ${riftHtml}
       <button type="button" class="dg-btn ghost" data-dg-act="modal-close">돌아가기</button></div>`;
   } else if (modal.type === 'field') {
-    // Batch 5 — 잿빛 성문 & 웨이포인트: 야외 사냥 필드 3바이옴 선택
-    const rows = Rules.FIELDS.map((f) => `<button type="button" class="dg-portal-btn" data-dg-act="field-go" data-act="${f.act}"><b>${['🐺', '🌲', '🔥'][f.act]} ${esc(f.name)} — ${esc(f.en)}</b><em>${esc(f.sub)} · 적 ${f.spawns.length} · 클리어 시 귀환 포탈</em></button>`).join('');
+    // Batch 5 — 잿빛 성문 & 웨이포인트: 야외 사냥 필드 3바이옴 선택 (해금 상태 = 관문 원천 b5.townField)
+    const gateStates = GuildModules.batch5FieldGateStates(GuildModules.guildOf(st));
+    const rows = Rules.FIELDS.map((f) => {
+      const gs = gateStates[f.act];
+      const locked = !(gs && gs.unlocked);
+      const lockTxt = locked ? '🔒 ' + fieldGateLockText(gs) : '';
+      return `<button type="button" class="dg-portal-btn${locked ? ' is-locked' : ''}" data-dg-act="field-go" data-act="${f.act}" ${locked ? 'disabled aria-disabled="true"' : ''} title="${esc(locked ? lockTxt : f.name + ' — ' + f.en)}"><b>${['🐺', '🌲', '🔥'][f.act]} ${esc(f.name)} — ${esc(f.en)}${locked ? ' 🔒' : ''}</b><em>${locked ? esc(lockTxt) : esc(f.sub) + ' · 적 ' + f.spawns.length + ' · 클리어 시 귀환 포탈'}</em></button>`;
+    }).join('');
     html = `<div class="dg-mbox dg-portal-box">
       <div class="dg-mk">⛩ ASHEN GATE · 잿빛 성문 & 웨이포인트</div><h2>야외 사냥 필드로 출정</h2>
-      <p class="dg-fine">성문은 무료다(은화 0). 필드를 정화하면 귀환 포탈이 열린다.</p>
+      <p class="dg-fine">성문은 무료다(은화 0). 필드를 정화하면 귀환 포탈이 열린다. 잠긴 필드는 이전 액트 보스 격파로 열린다.</p>
       ${rows}
       <button type="button" class="dg-btn ghost" data-dg-act="modal-close">돌아가기</button></div>`;
   } else if (modal.type === 'alchemist') {
@@ -1580,7 +1595,12 @@ function renderModal() {
     const curFloor = Number(run.floor) || 0;
     const guild = GuildModules.guildOf(st);
     const EA = Rules.MUSE.EndgameAbyss;
-    const abyssUnlocked = EA.isAbyssUnlocked(GuildModules.abyssUnlockStateOf(st));
+    // Batch 5 — Dot #147 보완: 액트 지도의 진행도 원천은 관문(b5.townField) 하나다 — fsm 진입 판정·성문 UI와 같은 값.
+    const gateActs = GuildModules.batch5ActProgress(guild) || [];
+    const gateUnlockedFor = (n) => gateActs.some((x) => x.act === n && x.unlocked === true);
+    const gateFieldStates = GuildModules.batch5FieldGateStates(guild);
+    const gateFieldByAct = new Map(gateFieldStates.map((gs) => [gs.gateAct, gs]));
+    const abyssUnlocked = gateUnlockedFor(4);
     const highest = guild.abyss.highestCleared || 0;
     const maxStage = Math.min(EA.ABYSS_MAX_STAGE, highest + 1);
     const heroCls = Rules.heroClassOf(st);
@@ -1599,6 +1619,11 @@ function renderModal() {
     const cards = ACT_MAP_ACTS.map((a) => {
       const locked = a.rift && !abyssUnlocked;
       const cur = a.rift ? !!run.riftStage : curFloor === a.floor;
+      // 야외 사냥터 해금 표시 — 성문 모달과 같은 관문 원천(batch5FieldGateStates)을 그대로 쓴다.
+      const actNum = Number(String(a.id).replace('act', '')) || 0;
+      const fgs = gateFieldByAct.get(actNum);
+      const fcfg = fgs ? Rules.FIELDS[fgs.act] : null;
+      const fieldNote = fcfg ? `<span class="dg-am-field${fgs.unlocked ? '' : ' is-locked'}">야외 사냥터 · ${['🐺', '🌲', '🔥'][fcfg.act]} ${esc(fcfg.name)} — ${fgs.unlocked ? '해금 ✓' : '🔒 ' + esc(fieldGateLockText(fgs))}</span>` : '';
       let action = '';
       if (a.rift) {
         action = locked
@@ -1612,6 +1637,7 @@ function renderModal() {
         <span class="dg-am-sub">${esc(a.sub)}</span>
         <p class="dg-am-desc">${esc(a.desc)}</p>
         <div class="dg-am-meta"><span class="dg-am-lv">${a.lv}</span><span class="dg-am-boss">☠ ${esc(a.boss)}</span></div>
+        ${fieldNote}
         ${action}
       </div>`;
     }).join('');

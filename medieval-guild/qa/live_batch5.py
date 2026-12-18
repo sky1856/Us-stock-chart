@@ -117,8 +117,8 @@ def main():
         # 성문 상호작용 모달
         gate = pg.evaluate("(() => { const el=document.querySelector('[data-village=gate]'); if(!el) return {clicked:false}; el.click(); return {clicked:true}; })()")
         pg.wait_for_timeout(500)
-        modal = pg.evaluate("({hidden: document.getElementById('dgModal').hidden, buttons: [...document.querySelectorAll('#dgModal [data-dg-act=field-go]')].map(b=>b.dataset.act)})")
-        chk('desktop: 성문 상호작용 → 야외 사냥 필드 3종 선택 모달', gate.get('clicked') and (not modal['hidden']) and modal['buttons'] == ['0', '1', '2'], modal)
+        modal = pg.evaluate("({hidden: document.getElementById('dgModal').hidden, buttons: [...document.querySelectorAll('#dgModal [data-dg-act=field-go]')].map(b=>b.dataset.act), locked: [...document.querySelectorAll('#dgModal [data-dg-act=field-go]')].map(b=>!!b.disabled)})")
+        chk('desktop: 성문 상호작용 → 야외 사냥 필드 3종 선택 모달 (새 저장: Act I만 열림 — 관문 원천)', gate.get('clicked') and (not modal['hidden']) and modal['buttons'] == ['0', '1', '2'] and modal.get('locked') == [False, True, True], modal)
         pg.evaluate("document.querySelector('#dgModal [data-dg-act=field-go][data-act=\"0\"]').click()")
         pg.wait_for_timeout(2200)
         skip_overlays(pg)
@@ -152,7 +152,12 @@ def main():
         man = pg.evaluate("""() => { const e=window.__SW.dungeon; e.setAutoHunt(true); e.setPlayerPos(0,4); e.setMove(-1,0); e.simulate(0.5); const p=e.debug().player; e.setMove(0,0); return p; }""")
         chk('desktop: 자동 ON 중에도 수동 이동 입력 우선(왼쪽으로 이동)', man['x'] < -0.4, man)
         pg.evaluate("window.__SW.dungeon.setAutoHunt(false)")
-        # 바이옴 1·2
+        # 바이옴 1·2 — 진행도 원천(b5.townField)에 관문 액트 보스 격파 기록(실제 게임 흐름과 같은 API)
+        pg.evaluate("""async () => { const GM = await import('./src/dungeon/guild_modules.js'); const s = JSON.parse(JSON.stringify(window.__SW.state));
+          const g = GM.normalizeGuildModules(s.rpg.guild); for (const id of ['boss_andariel', 'boss_duriel', 'boss_mephisto']) GM.batch5RecordActBoss(g, id);
+          s.rpg.guild = g; window.__SW.store.set(s); }""")
+        pg.wait_for_timeout(300)
+        pg.evaluate("document.querySelector('#dgModal [data-dg-act=modal-close]')?.click()")
         for act, key in [(1, 'cursed_forest'), (2, 'infernal_wastes')]:
             pg.evaluate("window.__SW.dispatch({type:'DUNGEON_TO_VILLAGE'})")
             pg.wait_for_timeout(600)
@@ -265,7 +270,7 @@ def main():
         bag = pm.evaluate("""(() => { const dr=document.getElementById('dgDrawer').getBoundingClientRect(); const cells=[...document.querySelectorAll('.dg-inv-cell')].map(c=>c.getBoundingClientRect()); const real=cells.filter(c=>c.width>0); const minW=Math.min(...real.map(c=>c.width)); const detail=document.getElementById('dgBagDetail'); const row=detail? detail.querySelector('.dg-cmp-row'): null; const head=detail? detail.querySelector('.dg-id-head b'): null; const reco=detail? detail.querySelector('.dg-reco'): null;
           return {drawerW: dr.width, cols: getComputedStyle(document.querySelector('.dg-inv-grid')).gridTemplateColumns.split(' ').length, cellMin: minW, cellH: Math.min(...real.map(c=>c.height)), headFs: head? parseFloat(getComputedStyle(head).fontSize):0, rowFs: row? parseFloat(getComputedStyle(row).fontSize):0, reco: reco? reco.textContent: null, imgs: document.querySelectorAll('.dg-inv-cell img, .dg-eq-slot img, .dg-id-bigico img').length, sprite: !!document.querySelector('.dg-hero-sprite'), icoLoaded: [...document.querySelectorAll('.dg-id-bigico img')].every(i=>i.naturalWidth>0)}; })()""")
         chk('mobile: 가방 3단(캐릭터+착용 6칸·격자·상세) — 드로어 폭≥560px·칸≥56px·상세 12px+·장비 아이콘 로드', bag['drawerW'] >= 560 and bag['cellMin'] >= 56 and bag['cellH'] >= 56 and bag['rowFs'] >= 12 and bag['sprite'] and bag['icoLoaded'] and bag['imgs'] > 4, bag)
-        chk('mobile: 비교 분석 — 현재 장착 vs 선택 장비 + ▲/▼ + 교체 추천 배지', bag['reco'] is not None, bag)
+        chk('mobile: 비교 분석 — 현재 장착 vs 선택 장비 + ▲/▼ + 기본 장비 점수 기준 추천 배지', bag['reco'] is not None, bag)
         ctx2.close()
         print('ERRORS:', json.dumps(errors[:12], ensure_ascii=False))
         chk('콘솔 에러·페이지 에러·HTTP 404 0건', len(errors) == 0, errors[:5])

@@ -252,3 +252,7 @@
 
 - 실화면 캡처(`downloads/`): `dark-salt-b5-charselect.png` · `dark-salt-b5-village.png` · `dark-salt-b5-village-gate.png` · `dark-salt-b5-field-combat.png` · `dark-salt-b5-boss-slain.png` · `dark-salt-b5-mobile.png` · `dark-salt-b5-mobile-charselect.png` · `dark-salt-b5-inventory.png`.
 - Dot #139 리뷰 보완: 창고 인출 nonce(`depositSeq`+인출 순번)·확장 필드 보존(D81) · 포탈 왕복 시련 타이머 누적 유지 · `resume.js applyContinue`(ENDING 유지/TRANSIT 마을 재저장 보존, D88).
+- Dot #147 리뷰 3건 반영:
+  1. **잠긴 필드 진입(D89)**: `DUNGEON_ENTER_FIELD`는 `batch5EnterField()`(성문 `enterViaGate → via:'gate'` 무료)가 `ok===true`일 때만 원정·층·위치·`DUNGEON_DESCEND_RESULT`를 바꾼다. `can()`도 `batch5FieldGateState`(같은 원천 `b5.townField`)로 먼저 거부해 `act_locked` 등 실패 시 상태·보상·원장 무변경. 진행도 원천은 게임 액트 정화(`DUNGEON_KILL` 1·2층 정화 → 안다리엘·두리엘, `DUNGEON_VICTORY` 아즈고라스 → 메피스토, 균열 정화 → 디아블로)뿐이며, 구세이브(`clears>0`)는 `Save.load` 보정(`batch5SyncTownProgress`). 야외 필드 귀환(`DUNGEON_TO_VILLAGE`·`DUNGEON_EXIT`·타운 포탈)은 관문 위치를 같은 액트 마을로 되돌리고, 성문 필드 모달·모험 탭 필드 버튼·액트 지도(야외 사냥터 표시·Act IV 개방)가 모두 `batch5FieldGateStates`/`batch5ActProgress`를 읽는다.
+  2. **D81 4차 저장 호환**: 4차 인출 ID `vaultId:uid`(`vault-1:va`)가 `vaultApplied`에 기록돼 재인출이 `already_applied`로 막히던 저장을 그대로 `Save.save/load` 후, 새 인출 ID(`vaultId:uid:d<depositSeq>:w<seq>`)로 별도 초기화 없이 인출·확장 필드 보존 확인.
+  3. **가방 추천 라벨**: `compareWithEquipped`(기본 장비 스탯 점수만·룬·오브·세트 제외)임을 드러내도록 `▲ 기본 장비 점수 기준 추천` / `▼ 기본 장비 점수 기준 현 장비가 더 좋음` + 툴팁으로 수정.

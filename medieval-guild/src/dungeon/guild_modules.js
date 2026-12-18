@@ -30,6 +30,12 @@ export const GUILD_MODULES = Object.freeze({ Achievements, EndgameAbyss, PoeGems
 export { Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary, SeasonsTrials, FactionReputation, MercenaryTactics, LootFilterCodex, EnchantRunewords, PvpArena, ExpeditionOffline, RelicAppraisal, AbyssTalents, GuildVaultLegacy, TownPortalBelt, DifficultyModes, HoradricCube, ClassAdvancement };
 export { Batch5 };
 export const batch5EnterField = (guild, act, via) => Batch5.batch5EnterField(guild, act, via);
+export const batch5FieldGateStates = (guild) => Batch5.batch5FieldGateStates(guild);
+export const batch5FieldGateState = (guild, act) => Batch5.batch5FieldGateState(guild, act);
+export const batch5ActProgress = (guild) => Batch5.batch5ActProgress(guild);
+export const batch5RecordActBoss = (guild, bossId) => Batch5.batch5RecordActBoss(guild, bossId);
+export const batch5ReturnTown = (guild, via) => Batch5.batch5ReturnTown(guild, via);
+export const batch5SyncTownProgress = (guild, state) => Batch5.batch5SyncTownProgress(guild, state);
 export const batch5Summary = (guild) => Batch5.batch5Summary(guild);
 export const batch5Bounties = (guild, dateStr) => Batch5.batch5Bounties(guild, dateStr);
 export const batch5NpcLine = (npcId, context) => Batch5.batch5NpcLine(npcId, context);

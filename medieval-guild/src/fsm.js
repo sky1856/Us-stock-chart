@@ -109,6 +109,24 @@ function guildOf(s) {
   return g;
 }
 
+/** Batch 5 — 게임 진행(던전 액트 정화)을 관문 액트 보스 격파 기록(town_field_gates)에 남긴다. 관문 해금의 유일한 원천. */
+function syncGateActBoss(s, bossId) {
+  try {
+    const g = guildOf(s);
+    GuildModules.batch5RecordActBoss(g, bossId);
+    s.rpg.guild = g;
+  } catch (e) { /* 어댑터 실패는 진행에 무해 */ }
+}
+
+/** Batch 5 — 야외 필드 관문 거부 사유를 사용자 문구로 바꾼다(관문 모듈 reason 그대로 노출 금지). */
+function fieldGateReasonText(act, reason, requiredBossName) {
+  const name = (Dungeon.fieldConfig(act) || {}).name || '야외 필드';
+  if (reason === 'act_locked') return '잠긴 야외 필드입니다 — ' + name + (requiredBossName ? ' · 「' + requiredBossName + '」 격파 후 해금' : ' · 이전 액트 보스 격파 후 해금');
+  if (reason === 'already_there') return name + '에 이미 있습니다.';
+  if (reason === 'insufficient_silver') return '은화가 부족합니다.';
+  return '야외 사냥터로 출정할 수 없습니다.';
+}
+
 /** 업적 재평가 + 신규 해금 토스트(효과 push). */
 /** 문자열 → 32bit 해시(결정론 시드 파생 — state.rng 소비 없음). */
 function hashIntentId(str) {
@@ -770,6 +788,10 @@ export function can(state, intent, ctx) {
       if (run.floor !== 0) return { ok: false, reason: '야외 사냥 필드는 거점 마을 성문에서만 출정합니다.' };
       const act = Number(intent.act);
       if (![0, 1, 2].includes(act)) return { ok: false, reason: '없는 야외 필드입니다.' };
+      // Batch 5 — Dot #147 보완: 관문(town_field_gates) 판정이 유일한 진입 근거. 잠긴 필드는 상태를 바꾸지 않고 거부한다.
+      // GuildModules.guildOf(state)는 순수 정규화(원본 state 불변) — fsm 내부 guildOf(s)와 달리 state에 쓰지 않는다.
+      const gate = GuildModules.batch5FieldGateState(GuildModules.guildOf(state), act);
+      if (!gate || gate.ok !== true) return { ok: false, reason: fieldGateReasonText(act, gate && gate.reason, gate && gate.requiredBossName) };
       return { ok: true };
     }
     case 'DUNGEON_TO_VILLAGE': {
@@ -1407,6 +1429,11 @@ export function reduce(state, intent, ctx) {
         }
       }
       s.rpg.guild = guild;
+      // Batch 5 — 던전 액트 정화(1층·2층)를 관문 액트 보스 격파로 기록(관문 해금의 유일한 원천, 야외 필드 정화는 제외).
+      if (run.floorCleared && run.field == null) {
+        if (run.floor === 1) syncGateActBoss(s, 'boss_andariel');
+        else if (run.floor === 2) syncGateActBoss(s, 'boss_duriel');
+      }
       // 솔로 시작 → 동료 순차 합류: 1층 탐험 중(2번째 처치)에 리아, 1층 정화 시 코르반.
       if (run.floor === 1 && run.killed >= 2 && !guildOf(s).roster.lia) joinBaseAlly(s, 'lia', effects);
       if (run.floorCleared && run.floor === 1 && !guildOf(s).roster.korban) joinBaseAlly(s, 'korban', effects);
@@ -1425,6 +1452,8 @@ export function reduce(state, intent, ctx) {
             pushPendingDrop(run, { enemyType: 'rift_milestone', silver: 0, stones: 0, itemId: rl.legend ? null : rl.itemId, grade: rl.grade, legend: rl.legend, gemId: rl.gemId });
           }
           s.rpg.guild = gg;
+          // Batch 5 — 심연 균열(Act IV) 정화를 관문 액트 보스 격파로 기록.
+          syncGateActBoss(s, 'boss_diablo');
           pushLedger(s, '[심연 균열] ' + run.riftStage + '단계 정화 — 은화 +' + fSilver(rr.reward.silver) + ' · 심연 정수 +' + rr.reward.essence + (rr.reward.legendary ? ' · 전설 보상' : ''), { kind: 'dungeon', net: rr.reward.silver });
           effects.push({ type: 'GUILD_RIFT_CLEAR', stage: run.riftStage, silver: rr.reward.silver, essence: rr.reward.essence, legendary: !!rr.reward.legendary });
           effects.push({ type: 'TOAST', text: '심연 균열 ' + run.riftStage + '단계 정화! — +' + fSilver(rr.reward.silver) + ' 은화 · 심연 정수 +' + rr.reward.essence });
@@ -1534,6 +1563,8 @@ export function reduce(state, intent, ctx) {
       dg.bossKills += 1;
       dg.bestFloor = 3;
       s.rpg.totals.wins += 1;
+      // Batch 5 — 아즈고라스 격파(Act III 정화)를 관문 액트 보스 격파로 기록(Act IV 관문 해금 원천).
+      syncGateActBoss(s, 'boss_mephisto');
       // 레이드 격파 보상 — 대량 은화 + 신뢰/위압(상한 클램프는 applyRep)
       const reward = Dungeon.RAID_REWARD;
       s.silver += reward.silver;
@@ -1627,6 +1658,12 @@ export function reduce(state, intent, ctx) {
       const dg = ensureDungeon(s);
       const run = dg.activeRun;
       const back = run.returnPhase === 'TRANSIT' ? 'TRANSIT' : 'HUB';
+      // Batch 5 — 야외 필드에서 길드로 나갈 때도 관문 상태를 마을로 되돌린다.
+      if (run.field != null) {
+        const gg = guildOf(s);
+        try { GuildModules.batch5ReturnTown(gg, 'gate'); } catch (e) { /* 어댑터 실패는 귀환에 무해 */ }
+        s.rpg.guild = gg;
+      }
       if (!run.defeated) dg.bestFloor = Math.max(dg.bestFloor, run.floor);
       const summary = '은화 +' + run.loot.silver + ' · 강화석 +' + run.loot.stones + ' · 장비 ' + run.loot.items + '점' + (run.victory ? ' · 승리' : run.defeated ? ' · 패배' : ' · 귀환');
       pushLedger(s, '[심연] ' + (run.victory ? '승리 귀환' : run.defeated ? '패배 귀환' : '귀환') + ' — ' + summary, { kind: 'dungeon', net: run.loot.silver });
@@ -1782,6 +1819,17 @@ export function reduce(state, intent, ctx) {
       const run = dg.activeRun;
       const act = Math.max(0, Math.min(2, Math.floor(Number(intent.act) || 0)));
       const fcfg = Dungeon.fieldConfig(act);
+      // Batch 5 — Dot #147 보완: 관문(town_field_gates) 성공(ok === true)일 때만 원정·위치·층·연출을 바꾼다.
+      // 실패(act_locked 등)는 can()에서 걸렀고, 여기서도 재확인해 상태·보상·원장 무변경으로 되돌린다.
+      const gg = guildOf(s);
+      let tfRes = null;
+      try { tfRes = GuildModules.batch5EnterField(gg, act, 'gate'); } catch (e) { tfRes = { ok: false, reason: 'gate_error' }; }
+      if (!tfRes || tfRes.ok !== true) {
+        const gate = GuildModules.batch5FieldGateState(gg, act);
+        return { ok: false, reason: fieldGateReasonText(act, tfRes && tfRes.reason, gate && gate.requiredBossName), state };
+      }
+      gg.b5.lastEnter = { ok: true, locationId: tfRes.locationId };
+      s.rpg.guild = gg;
       // 마을에서 새 출정 — 시련 계측(타격·물약·시간) 초기화
       if (run.floor === 0) { run.hitsTaken = 0; run.potionsUsed = 0; run.elapsedSec = 0; }
       run.field = act; run.floor = fcfg.floor;
@@ -1789,8 +1837,6 @@ export function reduce(state, intent, ctx) {
       run.floorCleared = false; run.bossDefeated = false; run.victory = false; run.defeated = false;
       run.title = fcfg.name;
       dg.bestFloor = Math.max(dg.bestFloor, run.floor);
-      // town_field_gates(N) — 단일 진입 판정/원장 어댑터(townFieldState 저장). 실패해도 본편 진입은 유지(잠금 규칙은 어댑터 검증용).
-      try { const gg = guildOf(s); const tfRes = GuildModules.batch5EnterField(gg, act, 'gate'); gg.b5.lastEnter = tfRes && tfRes.ok ? { ok: true, locationId: tfRes.locationId } : { ok: false, reason: tfRes && tfRes.reason }; s.rpg.guild = gg; } catch (e) { /* 어댑터 실패는 진입 무해 */ }
       pushLedger(s, '[야외] 잿빛 성문 → ' + fcfg.name + ' (' + fcfg.sub + ')', { kind: 'dungeon', net: 0 });
       effects.push({ type: 'DUNGEON_DESCEND_RESULT', floor: run.floor, field: act, name: fcfg.name });
       effects.push({ type: 'SFX', id: 'portal' });
@@ -1800,6 +1846,12 @@ export function reduce(state, intent, ctx) {
     case 'DUNGEON_TO_VILLAGE': {
       const dg = ensureDungeon(s);
       const run = dg.activeRun;
+      // Batch 5 — 야외 필드에서 거점 귀환: 관문 상태를 같은 액트 마을로 되돌린다(같은 필드 재출정 가능).
+      if (run.field != null) {
+        const gg = guildOf(s);
+        try { GuildModules.batch5ReturnTown(gg, 'gate'); } catch (e) { /* 어댑터 실패는 귀환에 무해 */ }
+        s.rpg.guild = gg;
+      }
       if (!run.defeated) dg.bestFloor = Math.max(dg.bestFloor, run.floor);
       pushLedger(s, '[심연] 거점 마을 귀환 — 은화 +' + run.loot.silver + ' · 장비 ' + run.loot.items + '점', { kind: 'dungeon', net: run.loot.silver });
       dg.activeRun = Dungeon.createRun({ id: 'town-' + s.seed + '-' + s.turn + '-' + (dg.runs + 1), origin: 'village', returnPhase: 'HUB', startedTurn: s.turn });
@@ -2348,6 +2400,8 @@ export function reduce(state, intent, ctx) {
       const back = TB.enterTownPortal(opened.state, { portalId, turn });
       if (!back.ok) { s.rpg.guild = g; return { ok: false, reason: '타운 포탈로 귀환할 수 없습니다.', state }; }
       g.portalBelt = back.state;
+      // Batch 5 — 야외 필드에서 타운 포탈로 마을 귀환: 관문 상태도 마을로 되돌린다(복귀 후 재출정 가능).
+      if (run.field != null) { try { GuildModules.batch5ReturnTown(g, 'gate'); } catch (e) { /* 어댑터 실패는 귀환에 무해 */ } }
       s.rpg.guild = g;
       run.floor = 0;
       const label = '타운 포탈 — 거점 마을로 귀환 (재진입 대기 · ' + back.portal.floor + '층)';

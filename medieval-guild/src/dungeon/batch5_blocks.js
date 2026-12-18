@@ -77,14 +77,97 @@ export function normalizeBatch5State(b5) {
   return out;
 }
 
-/** 성문 진입 어댑터 — town_field_gates 단일 판정(enterViaGate). 실패해도 본편 진입은 유지한다. */
+/** 성문 진입 어댑터 — town_field_gates 단일 판정(enterViaGate). ok===true 일 때만 관문 상태를 바꾼다. */
 export function batch5EnterField(guild, act, via = 'gate') {
   if (!guild || !guild.b5) return { ok: false, reason: 'no_state' };
   const fieldId = FIELD_TO_GATE_ID[Math.max(0, Math.min(2, Math.floor(Number(act) || 0)))];
   const cur = guild.b5.townField;
-  const res = via === 'pin' ? TownFieldGates.enterViaPin(cur, fieldId) : TownFieldGates.enterViaGate(cur, fieldId);
+  // enterViaGate/enterViaPin은 options가 객체일 때만 via를 강제한다(옵션 없으면 pin 기본값 → entryCost 차감).
+  // 성문 이동은 무료(via:'gate', cost 0) — 옵션 객체를 명시해서 호출한다.
+  const res = via === 'pin' ? TownFieldGates.enterViaPin(cur, fieldId, {}) : TownFieldGates.enterViaGate(cur, fieldId, {});
   if (res && res.ok) guild.b5.townField = clone(res.state);
   return res || { ok: false, reason: 'no_result' };
+}
+
+/** 야외 필드(0..2) 관문 해금 정보 — fsm 진입 판정·성문 UI·액트 지도가 모두 이 한 곳(b5.townField)만 본다.
+ *  unlocked = 그 액트가 열렸는가(진행도 원천: townField.defeatedBosses) · ok = 지금 성문으로 출정 가능한가(canEnter). */
+export function batch5FieldGateStates(guild) {
+  const tf = guild && guild.b5 ? TownFieldGates.normalizeTownFieldState(guild.b5.townField) : null;
+  return FIELD_TO_GATE_ID.map((fieldId, act) => {
+    const def = TownFieldGates.getField(fieldId);
+    const gateAct = def ? def.act : 0;
+    const actDef = TownFieldGates.ACTS.find((a) => a.act === gateAct) || null;
+    const reqBoss = actDef && actDef.requiredBossId ? TownFieldGates.getActBoss(actDef.requiredBossId) : null;
+    const unlocked = !!(tf && gateAct && TownFieldGates.isActUnlocked(tf, gateAct) === true);
+    const verdict = tf && gateAct ? TownFieldGates.canEnter(tf, fieldId, { via: 'gate' }) : { ok: false, reason: 'invalid_state' };
+    return {
+      act, fieldId, gateAct,
+      actName: actDef ? actDef.name : null,
+      unlocked,
+      ok: !!(verdict && verdict.ok),
+      reason: verdict && verdict.ok ? null : ((verdict && verdict.reason) || 'invalid_state'),
+      requiredBossId: reqBoss ? reqBoss.id : null,
+      requiredBossName: reqBoss ? reqBoss.name : null,
+    };
+  });
+}
+
+export function batch5FieldGateState(guild, act) {
+  const n = Math.max(0, Math.min(2, Math.floor(Number(act) || 0)));
+  return batch5FieldGateStates(guild)[n];
+}
+
+/** 관문 액트 진행도(1~4막 해금·보스 격파) — 액트 지도가 fsm 과 같은 원천을 읽는다. */
+export function batch5ActProgress(guild) {
+  const tf = guild && guild.b5 ? TownFieldGates.normalizeTownFieldState(guild.b5.townField) : null;
+  return tf ? TownFieldGates.getActProgress(tf) : null;
+}
+
+/** 게임 진행(던전 액트 정화)을 관문 액트 보스 격파로 기록한다 — 관문 해금의 유일한 원천. */
+export function batch5RecordActBoss(guild, bossId) {
+  if (!guild || !guild.b5) return { ok: false, reason: 'no_state' };
+  const res = TownFieldGates.recordBossDefeat(guild.b5.townField, String(bossId || ''));
+  if (res && res.ok && !res.duplicate) guild.b5.townField = clone(res.state);
+  return res || { ok: false, reason: 'no_result' };
+}
+
+/** 야외 필드 → 거점 마을 귀환: 관문 상태를 같은 액트의 마을로 되돌린다(같은 필드 재출정 가능). */
+export function batch5ReturnTown(guild, via = 'gate') {
+  if (!guild || !guild.b5) return { ok: false, reason: 'no_state' };
+  const cur = TownFieldGates.normalizeTownFieldState(guild.b5.townField);
+  if (!cur) return { ok: false, reason: 'invalid_state' };
+  const fieldIndex = FIELD_TO_GATE_ID.indexOf(cur.currentLocationId);
+  if (fieldIndex < 0) return { ok: false, reason: 'not_in_field' };
+  const def = TownFieldGates.getField(FIELD_TO_GATE_ID[fieldIndex]);
+  const town = def ? TownFieldGates.TOWNS.find((t) => t.act === def.act) : null;
+  if (!town) return { ok: false, reason: 'no_town' };
+  const res = via === 'pin' ? TownFieldGates.enterViaPin(cur, town.id, {}) : TownFieldGates.enterViaGate(cur, town.id, {});
+  if (res && res.ok) guild.b5.townField = clone(res.state);
+  return res || { ok: false, reason: 'no_result' };
+}
+
+/** 구세이브 보정 — 이미 아즈고라스를 처치한(clears>0) 저장은 진행도에 맞춰 관문 보스 기록을 채운 뒤 해금한다.
+ *  처치·클리어 기록이 없는 저장에는 아무것도 지급하지 않는다. */
+export function batch5SyncTownProgress(guild, state) {
+  if (!guild || !guild.b5) return [];
+  const tf = TownFieldGates.normalizeTownFieldState(guild.b5.townField);
+  if (!tf) return [];
+  const dg = state && state.rpg && state.rpg.dungeon ? state.rpg.dungeon : null;
+  const clears = dg ? Math.max(0, Math.floor(Number(dg.clears) || 0)) : 0;
+  const abyss = Math.max(0, Math.floor(Number((guild.abyss && guild.abyss.highestCleared) || 0)));
+  const want = [];
+  if (clears > 0) want.push('boss_andariel', 'boss_duriel', 'boss_mephisto');
+  if (abyss > 0) want.push('boss_diablo');
+  if (!want.length) return [];
+  let cur = tf;
+  const added = [];
+  for (const bossId of want) {
+    if (cur.defeatedBosses.includes(bossId)) continue;
+    const res = TownFieldGates.recordBossDefeat(cur, bossId);
+    if (res && res.ok && !res.duplicate) { cur = res.state; added.push(bossId); }
+  }
+  if (added.length) guild.b5.townField = clone(cur);
+  return added;
 }
 
 /** 오늘의 일일 현상금 3종 + 주간 1종(결정론). */
