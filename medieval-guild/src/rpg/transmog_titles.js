@@ -1,4 +1,4 @@
-'use strict';
+// ES module (본체 브라우저 import 기준). 전역 노출 없음.
 /*
  * transmog_titles.js — 잿빛 길드 형상변환·칭호·오라·문장 (순수 모듈, 블록25)
  *
@@ -318,34 +318,16 @@ function pickRandomUnlocked(state, slot, rng) {
   return list[Math.floor(roll * list.length)];
 }
 
-var GuildTransmogTitles = {
-  SLOTS: SLOTS,
-  TITLES: TITLES,
-  AURAS: AURAS,
-  CRESTS: CRESTS,
-  CATALOGS: CATALOGS,
-  HONOR_CAPS: HONOR_CAPS,
-  BONUS_KEYS: BONUS_KEYS,
-  EVENT_COUNTERS: EVENT_COUNTERS,
-  COUNTER_KEYS: COUNTER_KEYS,
-  createState: createState,
-  normalizeState: normalizeState,
-  evaluateUnlocks: evaluateUnlocks,
-  applyEvent: applyEvent,
-  unlock: unlock,
-  equip: equip,
-  unequip: unequip,
-  isUnlocked: isUnlocked,
-  honorBonus: honorBonus,
-  applyHonor: applyHonor,
-  progress: progress,
-  rollFloat: rollFloat,
-  pickRandomUnlocked: pickRandomUnlocked
+export {
+  SLOTS, TITLES, AURAS, CRESTS, CATALOGS, HONOR_CAPS, BONUS_KEYS,
+  EVENT_COUNTERS, COUNTER_KEYS, createState, normalizeState,
+  evaluateUnlocks, applyEvent, unlock, equip, unequip, isUnlocked,
+  honorBonus, applyHonor, progress, rollFloat, pickRandomUnlocked
 };
-
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = GuildTransmogTitles;
-}
-if (typeof window !== 'undefined') {
-  window.GuildTransmogTitles = GuildTransmogTitles;
-}
+export const GuildTransmogTitles = Object.freeze({
+  SLOTS, TITLES, AURAS, CRESTS, CATALOGS, HONOR_CAPS, BONUS_KEYS,
+  EVENT_COUNTERS, COUNTER_KEYS, createState, normalizeState,
+  evaluateUnlocks, applyEvent, unlock, equip, unequip, isUnlocked,
+  honorBonus, applyHonor, progress, rollFloat, pickRandomUnlocked
+});
+export default GuildTransmogTitles;

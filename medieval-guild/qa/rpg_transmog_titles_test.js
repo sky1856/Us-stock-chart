@@ -1,7 +1,12 @@
-'use strict';
-/* rpg_transmog_titles_test.js — node medieval-guild/qa/rpg_transmog_titles_test.js */
-const assert = require('assert');
-const T = require('../src/rpg/transmog_titles.js');
+/* rpg_transmog_titles_test.js — node medieval-guild/qa/rpg_transmog_titles_test.js (ESM) */
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as T from '../src/rpg/transmog_titles.js';
+import GuildTransmogTitles from '../src/rpg/transmog_titles.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 let passed = 0;
 function check(name, fn) {
@@ -189,6 +194,20 @@ check('RNG 양쪽 형식 pickRandomUnlocked·rollFloat', () => {
   assert.strictEqual(T.rollFloat({ next: () => -1 }), 0);
   assert.strictEqual(T.rollFloat(() => NaN), null);
   assert.strictEqual(T.rollFloat(undefined), null);
+});
+
+
+check('ES module named import, 전역 미생성', () => {
+  assert.strictEqual(typeof T.applyEvent, 'function');
+  assert.strictEqual(typeof T.equip, 'function');
+  assert.strictEqual(GuildTransmogTitles, T.GuildTransmogTitles);
+  assert.strictEqual(T.default, GuildTransmogTitles);
+  assert.ok(Object.isFrozen(GuildTransmogTitles));
+  assert.strictEqual(globalThis.GuildTransmogTitles, undefined);
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'rpg', 'transmog_titles.js'), 'utf8');
+  assert.ok(!/module\.exports/.test(src));
+  assert.ok(!/\bwindow\b/.test(src));
+  assert.ok(!/\brequire\s*\(/.test(src));
 });
 
 console.log('\n' + passed + ' checks passed');
