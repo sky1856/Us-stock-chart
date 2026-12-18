@@ -146,13 +146,29 @@ export function stageReward(stage, opts = {}) {
 }
 
 export function emptyAbyssProgress() {
-  return { highestCleared: 0, clearedStages: [], clearCounts: {}, totalClears: 0, claimedMilestones: [] };
+  return { highestCleared: 0, clearedStages: [], clearCounts: {}, totalClears: 0, claimedMilestones: [], processedCompletionIds: [] };
+}
+
+function processedIdsOf(progress) {
+  return Array.isArray(progress && progress.processedCompletionIds)
+    ? progress.processedCompletionIds.filter((id) => typeof id === 'string' && id.length > 0)
+    : [];
+}
+function completionIdOf(opts) {
+  const id = opts && (opts.completionId ?? opts.receiptId);
+  return typeof id === 'string' && id.trim().length > 0 ? id : null;
 }
 
 // 클리어 기록: 잠금/순차 규칙을 canEnterAbyss로 재검증하고 새 progress를 반환(입력 불변).
 // 차단 시 progress는 입력 그대로 반환한다.
 export function recordClear(state, progress, stage, opts = {}) {
   const prog = progress && typeof progress === 'object' ? progress : emptyAbyssProgress();
+  const completionId = completionIdOf(opts);
+  // 같은 전투 완료 영수증 재처리(저장·재접속 후 재도착 포함)는 보상 0, 무변경.
+  // 새 completionId 의 반복 클리어(파밍)는 아래에서 정상 보상한다.
+  if (completionId && processedIdsOf(prog).includes(completionId)) {
+    return { ok: true, alreadyProcessed: true, completionId, stage: validStage(stage), firstClear: false, progress: prog, reward: null };
+  }
   const entry = canEnterAbyss(state, stage, prog);
   if (!entry.ok) return { ok: false, reason: entry.reason, progress: prog, reward: null };
   const s = entry.stage;
@@ -174,12 +190,18 @@ export function recordClear(state, progress, stage, opts = {}) {
     firstClear,
     reward,
     progress: {
+      ...prog,
       highestCleared: Math.max(highestClearedOf(prog), s),
       clearedStages: nextCleared,
       clearCounts,
       totalClears: Math.floor(num(prog.totalClears, 0)) + 1,
       claimedMilestones: claimed,
+      processedCompletionIds: completionId
+        ? [...new Set([...processedIdsOf(prog), completionId])]
+        : processedIdsOf(prog),
     },
+    alreadyProcessed: false,
+    completionId,
   };
 }
 
@@ -215,4 +237,60 @@ export function validateAbyssData() {
     prev = sc;
   }
   return errors;
+}
+
+/* ---- 통합 기준 API (#84 단일화, #78 합본 같은 경로 제외) ----
+ * #78 호출 이름은 이 구현으로 연결한다. 반복 클리어는 새 completionId 일 때만
+ * 보상하고, 같은 영수증 재처리는 recordClear 가 차단한다.
+ */
+export const RIFT_MIN = ABYSS_MIN_STAGE;
+export const RIFT_MAX = ABYSS_MAX_STAGE;
+export function riftUnlocked(progressOrState) {
+  return isAbyssUnlocked(progressOrState)
+    || !!(progressOrState && progressOrState.azgorasCleared);
+}
+export function clampRiftLevel(level) {
+  return clamp(Math.floor(num(level, RIFT_MIN)), RIFT_MIN, RIFT_MAX);
+}
+export function riftScaling(level, progress) {
+  const state = progress && progress.azgorasCleared
+    ? { bossDefeated: { azgoras: true } } : progress;
+  if (!isAbyssUnlocked(state)) return { locked: true, reason: 'azgoras_not_cleared' };
+  const sc = stageScaling(clampRiftLevel(level));
+  return { locked: false, level: sc.stage, hpMul: sc.hpMul, atkMul: sc.atkMul,
+    rewardMul: sc.rewardMul, eliteAffixes: sc.affixCount,
+    legendaryChance: Math.min(0.5, 0.03 + sc.stage * 0.015) };
+}
+export function rollEliteAffixes(level, rng) {
+  const sc = stageScaling(clampRiftLevel(level));
+  const pool = [...affixesForStage(sc.stage)];
+  const out = [];
+  for (let i = 0; i < Math.min(sc.affixCount, pool.length); i += 1) {
+    out.push(pool.splice(Math.floor(drawRng(rng) * pool.length), 1)[0]);
+  }
+  return out;
+}
+export function riftReward(level, rng) {
+  const lv = clampRiftLevel(level);
+  const r = stageReward(lv);
+  return { level: lv, silver: Math.round(r.gold * (0.9 + drawRng(rng) * 0.2)),
+    legendary: drawRng(rng) < Math.min(0.5, 0.03 + lv * 0.015), essence: r.abyssShards };
+}
+export function nextRiftLevel(progress) {
+  if (!riftUnlocked(progress)) return null;
+  return clampRiftLevel(highestClearedOf(progress) + 1);
+}
+export function recordRiftClear(progress, level, rng, opts = {}) {
+  const state = progress && progress.azgorasCleared
+    ? { bossDefeated: { azgoras: true } } : progress;
+  const completionId = completionIdOf(opts);
+  const r = recordClear(state, progress, level, { ...opts, completionId });
+  if (!r.ok) return { ...r, reward: null };
+  if (r.alreadyProcessed) {
+    return { ok: true, alreadyClaimed: true, alreadyProcessed: true, completionId,
+      progress: r.progress, reward: { silver: 0, legendary: false, essence: 0 } };
+  }
+  return { ok: true, alreadyClaimed: false, alreadyProcessed: false, completionId,
+    progress: r.progress,
+    reward: { silver: r.reward.gold, legendary: !!r.reward.milestoneItem, essence: r.reward.abyssShards } };
 }

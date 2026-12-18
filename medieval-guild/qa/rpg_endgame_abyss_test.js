@@ -5,6 +5,7 @@ import {
   drawRng, validStage, isAbyssUnlocked, canEnterAbyss, stageScaling,
   affixesForStage, abyssEnemy, stageReward, emptyAbyssProgress,
   recordClear, abyssProgressSummary, validateAbyssData,
+  RIFT_MIN, RIFT_MAX, riftUnlocked, nextRiftLevel, recordRiftClear,
 } from '../src/rpg/endgame_abyss.js';
 
 let pass = 0; let fail = 0;
@@ -166,6 +167,30 @@ check('full climb 1..20', (() => {
   }
   return p.highestCleared === 20 && p.claimedMilestones.length === 4
     && recordClear(unlocked, p, 21).reason === 'invalid_stage';
+})());
+
+// 닷 반례: 같은 전투 완료 영수증 재처리 멱등, 새 영수증 반복 클리어는 보상
+check('same completionId reprocess no reward, same progress ref', (() => {
+  const r1 = recordClear(unlocked, emptyAbyssProgress(), 1, { completionId: 'battle_1' });
+  const saved = JSON.parse(JSON.stringify(r1.progress)); // 저장·재접속
+  const r2 = recordClear(unlocked, saved, 1, { completionId: 'battle_1' });
+  return r1.reward.gold > 0 && r2.alreadyProcessed === true && r2.reward === null
+    && r2.progress === saved && r2.progress.totalClears === 1;
+})());
+check('new completionId replay farming rewards once', (() => {
+  const r1 = recordClear(unlocked, emptyAbyssProgress(), 1, { completionId: 'battle_1' });
+  const r2 = recordClear(unlocked, r1.progress, 1, { completionId: 'battle_2' });
+  const r3 = recordClear(unlocked, r2.progress, 1, { completionId: 'battle_2' });
+  return r2.reward.gold > 0 && !r2.firstClear && r3.alreadyProcessed && r3.reward === null
+    && r2.progress.processedCompletionIds.join(',') === 'battle_1,battle_2';
+})());
+check('#78 alias API unified on #84', (() => {
+  const prog = { azgorasCleared: true, highestCleared: 0, clearedStages: [], processedCompletionIds: [] };
+  const r1 = recordRiftClear(prog, 1, () => 0.5, { completionId: 'rift_battle_1' });
+  const r2 = recordRiftClear(r1.progress, 1, () => 0.5, { completionId: 'rift_battle_1' });
+  return RIFT_MIN === 1 && RIFT_MAX === 20 && riftUnlocked(prog)
+    && nextRiftLevel(r1.progress) === 2 && r1.reward.silver > 0
+    && r2.alreadyProcessed && r2.reward.silver === 0 && r2.progress === r1.progress;
 })());
 
 console.log(`rpg_endgame_abyss_test: ${pass} pass, ${fail} fail`);
