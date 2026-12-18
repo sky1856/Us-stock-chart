@@ -4,6 +4,7 @@
 import {
   FACILITIES, getFacility, MAX_FACILITY_LEVEL, createGuildBase, normalizeBase,
   facilityLevel, upgradeQuote, canUpgrade, upgradeFacility, guildBuffs, drawRng,
+  MAX_PARTY_SIZE, mercenaryRosterSlots, partyLimit, validatePartySelection,
 } from '../src/rpg/guild_base.js';
 
 let pass = 0, fail = 0;
@@ -122,11 +123,11 @@ check('facilityLevel invalid -> 0', facilityLevel(null, 'smithy') === 0
 
 // 영구버프 합산: 0단계=0, 부분 단계, 만렙 합계
 check('buffs zero at start', eq(guildBuffs(createGuildBase()),
-  { craftDiscountPct: 0, potionPotencyPct: 0, mercenarySlots: 0, storageSlots: 0, dropBonusPct: 0 }));
+  { craftDiscountPct: 0, potionPotencyPct: 0, mercenarySlots: 0, storageSlots: 0, dropBonusPct: 0, mercenaryRosterSlots: 0, partyMax: 5 }));
 check('buffs partial sum', eq(guildBuffs({ smithy: 2, alchemy: 1, tavern: 3, warehouse: 2, exchange: 1 }),
-  { craftDiscountPct: 0.08, potionPotencyPct: 0.06, mercenarySlots: 3, storageSlots: 20, dropBonusPct: 0.03 }));
+  { craftDiscountPct: 0.08, potionPotencyPct: 0.06, mercenarySlots: 3, storageSlots: 20, dropBonusPct: 0.03, mercenaryRosterSlots: 3, partyMax: 5 }));
 check('buffs max sum', eq(guildBuffs({ smithy: 5, alchemy: 5, tavern: 5, warehouse: 5, exchange: 5 }),
-  { craftDiscountPct: 0.2, potionPotencyPct: 0.3, mercenarySlots: 5, storageSlots: 50, dropBonusPct: 0.15 }));
+  { craftDiscountPct: 0.2, potionPotencyPct: 0.3, mercenarySlots: 5, storageSlots: 50, dropBonusPct: 0.15, mercenaryRosterSlots: 5, partyMax: 5 }));
 check('buffs invalid input zero', eq(guildBuffs(null), guildBuffs(createGuildBase()))
   && guildBuffs({ smithy: 99 }).craftDiscountPct === 0.2);
 
@@ -134,6 +135,16 @@ check('buffs invalid input zero', eq(guildBuffs(null), guildBuffs(createGuildBas
 check('drawRng function/object/invalid',
   drawRng(() => 0.5) === 0.5 && drawRng({ next: () => 0.25 }) === 0.25
   && drawRng(null) === 0 && drawRng(() => NaN) === 0 && drawRng(() => 2) === 0.999999);
+
+// 닷 반례: 선술집 고용 슬롯이 출전 파티 최대 5인을 바꾸지 않는다
+check('tavern roster slots do not raise party max', (() => {
+  const maxBase = { smithy: 5, alchemy: 5, tavern: 5, warehouse: 5, exchange: 5 };
+  return MAX_PARTY_SIZE === 5 && partyLimit(maxBase) === 5
+    && mercenaryRosterSlots(maxBase) === 5 && guildBuffs(maxBase).partyMax === 5
+    && validatePartySelection(['a','b','c','d','e'], maxBase).ok
+    && validatePartySelection(['a','b','c','d','e','f'], maxBase).reason === 'party_full'
+    && validatePartySelection(['a','a'], maxBase).ok === false;
+})());
 
 console.log(`guild_base: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);

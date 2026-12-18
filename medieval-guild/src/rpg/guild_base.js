@@ -14,6 +14,10 @@ export function drawRng(rng) {
 }
 
 export const MAX_FACILITY_LEVEL = 5;
+// 출전 파티 상한은 거점과 무관하게 고정 5인이다. 선술집 mercenarySlots 는
+// 고용·보관(roster) 슬롯만 늘리며 출전 인원 제한을 바꾸지 않는다.
+export const MAX_PARTY_SIZE = 5;
+export const PARTY_MAX = MAX_PARTY_SIZE;
 
 // tiers[i] = (i+1)단계로 올릴 때의 조건. cost=은화, guildLevel=필요 길드 레벨,
 // requires=선행 시설 {id, level} 또는 null. 선행 그래프는 순환 없음(낮은 단계만 요구).
@@ -126,7 +130,26 @@ export function upgradeFacility(base, id, ctx) {
   return { ok: true, quote, base: next, silver: silver - quote.cost };
 }
 
+export function mercenaryRosterSlots(base) {
+  return facilityLevel(base, 'tavern');
+}
+export function partyLimit() { return MAX_PARTY_SIZE; }
+// 출전 선택 검증: 중복 제거 후 최대 5인, 고용 슬롯이 커도 상한 불변.
+export function validatePartySelection(memberIds, base) {
+  void base;
+  if (!Array.isArray(memberIds)) return { ok: false, reason: 'invalid_party', limit: MAX_PARTY_SIZE, selected: [] };
+  const selected = [...new Set(memberIds.filter(id => typeof id === 'string' && id.length > 0))];
+  if (selected.length !== memberIds.length) {
+    return { ok: false, reason: 'duplicate_or_invalid_member', limit: MAX_PARTY_SIZE, selected };
+  }
+  if (selected.length > MAX_PARTY_SIZE) {
+    return { ok: false, reason: 'party_full', limit: MAX_PARTY_SIZE, selected };
+  }
+  return { ok: true, limit: MAX_PARTY_SIZE, selected };
+}
+
 // 영구버프 합산: 시설 단계 × 단계당 버프. 비율 버프는 소수 4자리로 정리.
+// mercenarySlots 는 고용·보관 슬롯이며 partyMax(출전 상한 5)와 별개다.
 export function guildBuffs(base) {
   const buffs = {
     craftDiscountPct: 0, potionPotencyPct: 0, mercenarySlots: 0,
@@ -138,5 +161,7 @@ export function guildBuffs(base) {
   for (const k of ['craftDiscountPct', 'potionPotencyPct', 'dropBonusPct']) {
     buffs[k] = Math.round(buffs[k] * 10000) / 10000;
   }
+  buffs.mercenaryRosterSlots = buffs.mercenarySlots;
+  buffs.partyMax = MAX_PARTY_SIZE;
   return buffs;
 }
