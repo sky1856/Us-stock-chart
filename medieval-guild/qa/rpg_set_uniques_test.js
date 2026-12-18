@@ -1,11 +1,12 @@
 // 세트/유니크 모듈 테스트 — node medieval-guild/qa/rpg_set_uniques_test.js
 import assert from 'node:assert/strict';
 import {
-  SET_UNIQUES_SOURCE, SU_STAT_CAPS, SU_SLOTS, SU_SETS, SU_SET_PIECES, SU_UNIQUES,
+  SET_UNIQUES_SOURCE, SU_STAT_CAPS, SU_STAT_KEYS, SU_SLOTS, SU_SETS, SU_SET_PIECES, SU_UNIQUES,
   getSuSet, getSuSetPiece, getSuUnique, isSuSlot,
   normalizeEquipped, countSuSetPieces, computeSuSetBonuses,
   computeSuUniqueEffects, computeSuBonuses, mergeSuTaggedBonuses,
-  applySuBonuses, applySuCaps, totalSuValueSilver, validateSuCatalog,
+  applySuBonuses, mergeSuBonusesIntoStats, applySuCaps, totalSuValueSilver,
+  validateSuCatalog,
 } from '../src/rpg/set_uniques.js';
 
 let checks = 0;
@@ -206,5 +207,97 @@ eq(computeSuBonuses([evilGetter, oath[0], oath[1]]).sets.su_ashen_oath.count, 2,
 // 결정성: 같은 입력 같은 출력
 eq(computeSuBonuses([...oath, 'uq_saltfang']), computeSuBonuses([...oath, 'uq_saltfang']),
   '순수 함수 결정성');
+
+// 닷 반례 (1): A(+5) 합산 후 [A,B] 합계(+12) — B(+7)만 부분 적용돼야 한다
+const keyA = 'set_uniques:test:a';
+const keyB = 'set_uniques:test:b';
+const bonusA = { source: SET_UNIQUES_SOURCE, sourceKey: keyA, stats: { atk: 5 } };
+const bundleAB = {
+  source: SET_UNIQUES_SOURCE, sourceKeys: [keyA, keyB],
+  stats: { atk: 12 }, rawStats: { atk: 12 },
+  entries: [
+    { sourceKey: keyA, stats: { atk: 5 }, rawStats: { atk: 5 } },
+    { sourceKey: keyB, stats: { atk: 7 }, rawStats: { atk: 7 } },
+  ],
+};
+const partialMerged = mergeSuTaggedBonuses([bonusA, bundleAB]);
+eq(partialMerged.stats.atk, 12, '부분 중복 병합: A 중복 제외 + B 적용 = 12');
+eq(partialMerged.appliedSourceKeys, [keyA, keyB], '부분 중복 병합 적용 출처');
+eq(partialMerged.skippedSourceKeys, [keyA], '부분 중복 병합 건너뛴 출처는 A만');
+eq(partialMerged.errors, [], '부분 중복 병합 오류 없음');
+eq(partialMerged.ok, true, '부분 중복 병합 ok');
+eq(mergeSuTaggedBonuses([bundleAB, bonusA]).stats.atk, 12,
+  '역순 병합도 이중 가산 없음');
+const partialFirst = applySuBonuses({ atk: 20 }, bonusA);
+eq(partialFirst.stats.atk, 25, 'A 먼저 적용 20+5');
+const partialSecond = applySuBonuses(
+  partialFirst.stats, bundleAB, partialFirst.appliedSourceKeys);
+eq(partialSecond.stats.atk, 32, '부분 중복 적용: B만 더해 20+5+7');
+eq(partialSecond.applied, true, '부분 중복이어도 B 적용됨');
+eq(partialSecond.skippedSourceKeys, [keyA], '부분 중복 적용 건너뛴 출처는 A만');
+eq(partialSecond.appliedSourceKeys, [keyA, keyB], '부분 중복 적용 후 출처 누적');
+
+// 실제 compute 결과 부분 중복: 세트만 먼저, 그다음 세트+유니크 묶음
+eq(bonus.entries.map((e) => e.sourceKey), bonus.sourceKeys,
+  'compute 결과 entries가 sourceKeys 전부를 덮음');
+const setOnly = computeSuSetBonuses(oath);
+const partialReal = mergeSuTaggedBonuses([setOnly, bonus]);
+eq(partialReal.stats, bonus.stats, '세트 선합산 후 묶음 병합 = 묶음 단독 합산');
+eq(partialReal.skippedSourceKeys, setOnly.sourceKeys, '세트 출처만 건너뜀');
+eq(partialReal.appliedSourceKeys, bonus.sourceKeys, '유니크 출처까지 적용 누적');
+const partialItems = mergeSuTaggedBonuses([combo, comboItems]);
+eq(partialItems.stats, comboItems.stats,
+  '기본 묶음 선합산 후 includeItemStats 묶음 = 장비 스탯만 추가 적용');
+eq(partialItems.errors, [], 'includeItemStats 부분 중복 오류 없음');
+
+// entries 없는 부분 중복 묶음은 조용히 버리지 않고 명시 오류
+const opaqueAB = {
+  source: SET_UNIQUES_SOURCE, sourceKeys: [keyA, keyB], stats: { atk: 12 },
+};
+const opaqueMerged = mergeSuTaggedBonuses([bonusA, opaqueAB]);
+eq(opaqueMerged.stats.atk, 5, '쪼갤 수 없는 묶음은 임의 적용하지 않음');
+eq(opaqueMerged.ok, false, '쪼갤 수 없는 부분 중복 ok=false');
+ok(opaqueMerged.errors.some((e) => e.startsWith('partial_overlap_undecomposable:')),
+  '쪼갤 수 없는 부분 중복 명시 오류');
+const opaqueApplied = applySuBonuses(
+  partialFirst.stats, opaqueAB, partialFirst.appliedSourceKeys);
+eq(opaqueApplied.stats.atk, 25, '쪼갤 수 없는 묶음 적용 시 스탯 무변경');
+eq(opaqueApplied.applied, false, '쪼갤 수 없는 묶음 applied=false');
+ok(opaqueApplied.errors.length === 1 && opaqueApplied.ok === false,
+  '쪼갤 수 없는 묶음 적용 명시 오류');
+
+// 닷 지적 (2): applySuBonuses는 적용 대상 필드만 반환 (계약 명시)
+const bodyStats = { maxHp: 300, maxMp: 60, atk: 20, level: 7 };
+const targetOnly = applySuBonuses(bodyStats, bonus);
+eq(targetOnly.targetStatKeys, SU_STAT_KEYS, '적용 대상 필드 계약 명시');
+ok(!('maxHp' in targetOnly.stats) && !('maxMp' in targetOnly.stats),
+  'apply 결과에 비대상 필드 없음 — 본체 전체로 치환 금지');
+eq(targetOnly.stats.atk, 42, '대상 필드는 정상 합산 20+22');
+
+// 병합 헬퍼: 기존 스탯(maxHp/maxMp 등) 보존 통합 테스트
+const whole = mergeSuBonusesIntoStats(bodyStats, bonus);
+eq(whole.stats.maxHp, 300, '병합 헬퍼 maxHp 보존');
+eq(whole.stats.maxMp, 60, '병합 헬퍼 maxMp 보존');
+eq(whole.stats.level, 7, '병합 헬퍼 비대상 필드 보존');
+eq(whole.stats.atk, 42, '병합 헬퍼 대상 필드 합산 20+22');
+eq(bodyStats, { maxHp: 300, maxMp: 60, atk: 20, level: 7 }, '병합 헬퍼 입력 무변경');
+const wholeTwice = mergeSuBonusesIntoStats(
+  whole.stats, bonus, whole.appliedSourceKeys);
+eq(wholeTwice.stats, whole.stats, '병합 헬퍼 재적용 무증가·보존 유지');
+eq(wholeTwice.applied, false, '병합 헬퍼 재적용 차단');
+const wholePartial1 = mergeSuBonusesIntoStats(bodyStats, bonusA);
+const wholePartial2 = mergeSuBonusesIntoStats(
+  wholePartial1.stats, bundleAB, wholePartial1.appliedSourceKeys);
+eq(wholePartial2.stats.atk, 32, '병합 헬퍼 부분 중복 B만 적용 20+5+7');
+eq(wholePartial2.stats.maxHp, 300, '병합 헬퍼 부분 중복에도 maxHp 보존');
+eq(wholePartial2.stats.maxMp, 60, '병합 헬퍼 부분 중복에도 maxMp 보존');
+const frozenBody = deepFreeze({ maxHp: 300, maxMp: 60, atk: 20 });
+eq(mergeSuBonusesIntoStats(frozenBody, bonus).stats.maxHp, 300,
+  'freeze 본체 스탯 병합 동작·보존');
+const pollutedBody = JSON.parse(
+  '{"__proto__":{"polluted":1},"maxHp":300,"maxMp":60,"atk":20}');
+const pollutedWhole = mergeSuBonusesIntoStats(pollutedBody, bonus);
+eq(pollutedWhole.stats.maxHp, 300, '오염 본체에서도 maxHp 보존');
+eq({}.polluted, undefined, '병합 헬퍼 프로토타입 오염 없음');
 
 console.log(`rpg_set_uniques_test: ${checks} checks passed`);

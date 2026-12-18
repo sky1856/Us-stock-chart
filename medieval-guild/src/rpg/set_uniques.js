@@ -2,6 +2,13 @@
 // 독립 스키마: items_legendary.js / codex_synergies.js를 import·수정하지 않는다.
 // 이중 가산 방지: 모든 보너스는 출처 태그(source='set_uniques' + sourceKey)를 달고
 // 반환되며, 같은 sourceKey는 merge/apply 단계에서 두 번 더해지지 않는다.
+// 부분 중복: computeSu* 결과는 출처별 항목(entries: [{sourceKey, stats, rawStats}])으로
+// 쪼개져 있어, A를 먼저 합산한 뒤 [A,B] 묶음을 넣어도 A만 건너뛰고 B만 적용된다.
+// entries 없이 부분 중복된 묶음은 쪼갤 수 없으므로 조용히 버리지 않고
+// errors에 'partial_overlap_undecomposable:<keys>'를 명시해 돌려준다(ok=false).
+// applySuBonuses 계약: 반환 stats는 적용 대상 필드(SU_STAT_KEYS)만 담는다.
+// 본체 스탯 전체(maxHp/maxMp 등)를 이 결과로 치환하면 안 되며, 전체 보존이
+// 필요하면 mergeSuBonusesIntoStats를 쓴다.
 // 다른 모듈 출처(source가 items_legendary/codex_synergies 등)로 표시된 장비는
 // 이 모듈에서 세지 않는다. 합산 캡은 기존 기준과 동일: 치명타 0.75 /
 // 쿨다운 감소 0.40 / 흡혈 0.25 (items_legendary STAT_CAPS와 같은 값, 복제 상수).
@@ -309,6 +316,13 @@ export function applySuCaps(stats) {
 const sourceKey = (kind, id, tier) =>
   `${SET_UNIQUES_SOURCE}:${kind}:${id}${tier ? `:tier${tier}` : ''}`;
 
+// 출처 1개분의 보너스 항목. 묶음(computeSu* 결과)이 부분 중복돼도 이 항목
+// 단위로 쪼개 적용할 수 있게 하는 최소 단위다.
+const bonusEntry = (key, stats) => Object.freeze({
+  source: SET_UNIQUES_SOURCE, sourceKey: key,
+  stats: applySuCaps(stats), rawStats: Object.freeze({ ...sanitizeStats(stats) }),
+});
+
 // 세트별 장착 부위 수 (서로 다른 부위만, 중복 부위/중복 id 무증가).
 export function countSuSetPieces(equipped) {
   const { items } = normalizeEquipped(equipped);
@@ -333,6 +347,7 @@ export function computeSuSetBonuses(equipped) {
   const raw = {};
   const auras = [];
   const sources = [];
+  const entries = [];
   for (const set of SU_SETS) {
     const worn = bySet.get(set.id) || [];
     if (!worn.length) continue;
@@ -340,9 +355,12 @@ export function computeSuSetBonuses(equipped) {
     const activeTiers = [2, 3, 4].filter((t) => count >= t && set.tiers[t]);
     const setRaw = {};
     const setSources = [];
+    const setEntries = [];
     for (const t of activeTiers) {
       addInto(setRaw, set.tiers[t]);
-      setSources.push(sourceKey('set', set.id, t));
+      const key = sourceKey('set', set.id, t);
+      setSources.push(key);
+      setEntries.push(bonusEntry(key, set.tiers[t]));
     }
     let aura = null;
     if (count >= set.aura.unlockTier) {
@@ -353,10 +371,12 @@ export function computeSuSetBonuses(equipped) {
       });
       addInto(setRaw, set.aura.stats);
       setSources.push(aura.sourceKey);
+      setEntries.push(bonusEntry(aura.sourceKey, set.aura.stats));
       auras.push(aura);
     }
     addInto(raw, setRaw);
     sources.push(...setSources);
+    entries.push(...setEntries);
     sets[set.id] = Object.freeze({
       setId: set.id, name: set.name, count,
       totalPieces: set.pieces.length,
@@ -365,6 +385,7 @@ export function computeSuSetBonuses(equipped) {
       stats: applySuCaps(setRaw), rawStats: Object.freeze({ ...setRaw }),
       aura, source: SET_UNIQUES_SOURCE,
       sourceKeys: Object.freeze(setSources),
+      entries: Object.freeze(setEntries),
     });
   }
   return Object.freeze({
@@ -373,6 +394,7 @@ export function computeSuSetBonuses(equipped) {
     stats: applySuCaps(raw), rawStats: Object.freeze({ ...raw }),
     auras: Object.freeze(auras),
     sourceKeys: Object.freeze(sources),
+    entries: Object.freeze(entries),
     rejected,
   });
 }
@@ -384,12 +406,14 @@ export function computeSuUniqueEffects(equipped) {
   const raw = {};
   const auras = [];
   const sources = [];
+  const entries = [];
   for (const it of items) {
     if (it.kind !== 'unique') continue;
     const def = UNIQUE_BY.get(it.id);
     const key = sourceKey('unique', def.id);
     addInto(raw, def.stats);
     sources.push(key);
+    entries.push(bonusEntry(key, def.stats));
     let aura = null;
     if (def.aura) {
       aura = Object.freeze({
@@ -398,6 +422,7 @@ export function computeSuUniqueEffects(equipped) {
       });
       addInto(raw, def.aura.stats);
       sources.push(aura.sourceKey);
+      entries.push(bonusEntry(aura.sourceKey, def.aura.stats));
       auras.push(aura);
     }
     uniques.push(Object.freeze({
@@ -412,6 +437,7 @@ export function computeSuUniqueEffects(equipped) {
     stats: applySuCaps(raw), rawStats: Object.freeze({ ...raw }),
     auras: Object.freeze(auras),
     sourceKeys: Object.freeze(sources),
+    entries: Object.freeze(entries),
     rejected,
   });
 }
@@ -427,12 +453,18 @@ export function computeSuBonuses(equipped, opts = {}) {
   addInto(raw, setResult.rawStats);
   addInto(raw, uniqueResult.rawStats);
   const sources = [...setResult.sourceKeys, ...uniqueResult.sourceKeys];
+  const entries = [...setResult.entries, ...uniqueResult.entries];
   if (safeGet(opts, 'includeItemStats') === true) {
     const { items } = normalizeEquipped(equipped);
     for (const it of items) {
       // 유니크 고정 스탯은 uniqueResult에 이미 포함 — 여기서 또 더하지 않는다.
-      if (it.kind === 'set_piece') addInto(raw, PIECE_BY.get(it.id).stats);
-      sources.push(sourceKey('item', it.id));
+      // 유니크 item 항목은 빈 스탯 표식으로만 남겨 부분 적용 시에도
+      // unique 항목과 이중 가산되지 않게 한다.
+      const itemStats = it.kind === 'set_piece' ? PIECE_BY.get(it.id).stats : {};
+      addInto(raw, itemStats);
+      const key = sourceKey('item', it.id);
+      sources.push(key);
+      entries.push(bonusEntry(key, itemStats));
     }
   }
   return Object.freeze({
@@ -442,63 +474,152 @@ export function computeSuBonuses(equipped, opts = {}) {
     stats: applySuCaps(raw), rawStats: Object.freeze({ ...raw }),
     auras: Object.freeze([...setResult.auras, ...uniqueResult.auras]),
     sourceKeys: Object.freeze([...new Set(sources)]),
+    entries: Object.freeze(entries),
     rejected: setResult.rejected,
   });
 }
 
+// 보너스 1묶음을 이미 적용된 출처(seen) 기준으로 쪼개는 계획 수립.
+// entries가 있으면 출처별로 나눠 unseen 항목만 적용하고(부분 적용),
+// entries 없이 부분 중복이면 쪼갤 수 없어 명시 오류로 돌려준다.
+function planBonusApplication(bonus, seen) {
+  const declared = Array.isArray(safeGet(bonus, 'sourceKeys'))
+    ? safeGet(bonus, 'sourceKeys').filter((k) => typeof k === 'string')
+    : typeof safeGet(bonus, 'sourceKey') === 'string'
+      ? [safeGet(bonus, 'sourceKey')] : [];
+  const keys = [...new Set(declared)];
+  const rawEntries = safeGet(bonus, 'entries');
+  const entries = (Array.isArray(rawEntries) ? rawEntries : [])
+    .filter((e) => e && typeof e === 'object'
+      && typeof safeGet(e, 'sourceKey') === 'string');
+  const plan = { statsList: [], applied: [], skipped: [], errors: [] };
+  if (!keys.length && !entries.length) return plan;
+  if (entries.length) {
+    const entryKeys = new Set(entries.map((e) => safeGet(e, 'sourceKey')));
+    const allowed = keys.length ? new Set(keys) : entryKeys;
+    const planned = new Set();
+    for (const entry of entries) {
+      const key = safeGet(entry, 'sourceKey');
+      if (!allowed.has(key)) {
+        plan.errors.push(`undeclared_entry_key:${key}`);
+        continue;
+      }
+      if (seen.has(key) || planned.has(key)) { plan.skipped.push(key); continue; }
+      planned.add(key);
+      plan.applied.push(key);
+      plan.statsList.push(safeGet(entry, 'rawStats') ?? safeGet(entry, 'stats'));
+    }
+    // entries로 덮이지 않은 선언 출처는 스탯 내역을 알 수 없다.
+    const uncovered = keys.filter((k) => !entryKeys.has(k));
+    if (uncovered.length) {
+      if (uncovered.every((k) => seen.has(k))) plan.skipped.push(...uncovered);
+      else {
+        plan.errors.push(`partial_overlap_undecomposable:${uncovered.join(',')}`);
+        plan.skipped.push(...uncovered);
+      }
+    }
+    return plan;
+  }
+  const overlap = keys.filter((k) => seen.has(k));
+  if (!overlap.length) {
+    plan.applied.push(...keys);
+    plan.statsList.push(safeGet(bonus, 'rawStats') ?? safeGet(bonus, 'stats'));
+  } else if (overlap.length === keys.length) {
+    plan.skipped.push(...keys);
+  } else {
+    // A(+5) 합산 후 entries 없는 [A,B](+12): B 몫을 알 수 없어 통째로
+    // 버리는 대신 명시 오류로 알린다. 이 묶음에서는 아무것도 적용하지 않는다.
+    plan.errors.push(`partial_overlap_undecomposable:${keys.join(',')}`);
+    plan.skipped.push(...keys);
+  }
+  return plan;
+}
+
 // 출처 태그 보너스 병합: 같은 sourceKey를 가진 항목은 한 번만 더한다.
-// entries: [{sourceKey, stats}] 또는 computeSu* 결과({sourceKeys, rawStats/stats}).
-// 결과 객체를 통째로 넘기면 그 sourceKeys 전부가 이미 적용된 것으로 보고,
-// 같은 결과를 다시 병합해도 스탯이 늘지 않는다.
+// entries: [{sourceKey, stats}] 또는 computeSu* 결과({sourceKeys, entries, ...}).
+// 부분 중복 묶음은 entries 단위로 쪼개 unseen 출처만 적용한다.
+// 쪼갤 수 없는 부분 중복은 errors + ok=false로 명시한다.
 export function mergeSuTaggedBonuses(entries) {
   const raw = {};
   const applied = [];
   const skipped = [];
+  const errors = [];
   const seen = new Set();
   const list = Array.isArray(entries) ? entries : [];
   for (const entry of list) {
     if (!entry || typeof entry !== 'object') continue;
-    const keys = Array.isArray(safeGet(entry, 'sourceKeys'))
-      ? safeGet(entry, 'sourceKeys').filter((k) => typeof k === 'string')
-      : typeof safeGet(entry, 'sourceKey') === 'string'
-        ? [safeGet(entry, 'sourceKey')] : [];
-    if (!keys.length) { skipped.push(null); continue; }
-    if (keys.some((k) => seen.has(k))) { skipped.push(...keys); continue; }
-    keys.forEach((k) => seen.add(k));
-    addInto(raw, safeGet(entry, 'rawStats') ?? safeGet(entry, 'stats'));
-    applied.push(...keys);
+    const plan = planBonusApplication(entry, seen);
+    if (!plan.applied.length && !plan.skipped.length && !plan.errors.length) {
+      skipped.push(null); continue;
+    }
+    plan.statsList.forEach((stats) => addInto(raw, stats));
+    plan.applied.forEach((k) => { seen.add(k); applied.push(k); });
+    skipped.push(...plan.skipped);
+    errors.push(...plan.errors);
   }
   return Object.freeze({
     source: SET_UNIQUES_SOURCE,
     stats: applySuCaps(raw), rawStats: Object.freeze({ ...raw }),
     appliedSourceKeys: Object.freeze(applied),
     skippedSourceKeys: Object.freeze(skipped),
+    errors: Object.freeze(errors),
+    ok: errors.length === 0,
   });
 }
 
 // 외부 스탯(본체 합산 결과 등)에 출처 태그 보너스를 적용한다.
-// appliedSourceKeys에 이미 있는 출처는 건너뛰므로 같은 보너스를 두 번
-// 적용해도(이중 가산) 스탯이 늘지 않는다. 최종 합산에도 캡을 씌운다.
+// 계약: 반환 stats는 적용 대상 필드(SU_STAT_KEYS, targetStatKeys로 명시)만
+// 담는다. maxHp/maxMp 같은 비대상 필드는 포함되지 않으므로 이 결과를
+// 본체 스탯 전체로 치환하면 안 된다 — 전체 보존은 mergeSuBonusesIntoStats.
+// appliedSourceKeys에 이미 있는 출처는 건너뛰고, 부분 중복 묶음은
+// entries 단위로 쪼개 unseen 출처만 적용한다(이중 가산 방지).
+// 쪼갤 수 없는 부분 중복은 errors + ok=false로 명시한다.
+// 최종 합산에도 캡을 씌운다.
 export function applySuBonuses(baseStats, bonus, appliedSourceKeys = []) {
   const already = new Set(
     (Array.isArray(appliedSourceKeys) ? appliedSourceKeys : [])
       .filter((k) => typeof k === 'string'));
-  const keys = bonus && Array.isArray(safeGet(bonus, 'sourceKeys'))
-    ? safeGet(bonus, 'sourceKeys').filter((k) => typeof k === 'string')
-    : bonus && typeof safeGet(bonus, 'sourceKey') === 'string'
-      ? [safeGet(bonus, 'sourceKey')] : [];
+  const plan = bonus && typeof bonus === 'object'
+    ? planBonusApplication(bonus, already)
+    : { statsList: [], applied: [], skipped: [], errors: [] };
   const raw = {};
   addInto(raw, baseStats);
-  const duplicate = keys.length > 0 && keys.some((k) => already.has(k));
-  if (!duplicate && keys.length) {
-    addInto(raw, safeGet(bonus, 'rawStats') ?? safeGet(bonus, 'stats'));
-    keys.forEach((k) => already.add(k));
-  }
+  plan.statsList.forEach((stats) => addInto(raw, stats));
+  plan.applied.forEach((k) => already.add(k));
   return Object.freeze({
     stats: applySuCaps(raw),
+    targetStatKeys: SU_STAT_KEYS,
     appliedSourceKeys: Object.freeze([...already]),
-    applied: !duplicate && keys.length > 0,
-    skippedSourceKeys: Object.freeze(duplicate ? keys : []),
+    applied: plan.applied.length > 0,
+    skippedSourceKeys: Object.freeze(plan.skipped),
+    errors: Object.freeze(plan.errors),
+    ok: plan.errors.length === 0,
+  });
+}
+
+// 본체 스탯 전체에 보너스를 병합하는 헬퍼: 비대상 필드(maxHp/maxMp/level 등)는
+// 그대로 보존하고, 적용 대상 필드(SU_STAT_KEYS)만 캡 적용 값으로 교체한다.
+// 입력 무변경, 오염 키(__proto__ 등)는 복사하지 않는다.
+export function mergeSuBonusesIntoStats(baseStats, bonus, appliedSourceKeys = []) {
+  const preserved = {};
+  if (baseStats && typeof baseStats === 'object') {
+    let baseKeys = [];
+    try { baseKeys = Object.keys(baseStats); } catch { baseKeys = []; }
+    for (const k of baseKeys) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      if (STAT_KEY_SET.has(k)) continue; // 대상 필드는 apply 결과로 교체
+      preserved[k] = safeGet(baseStats, k);
+    }
+  }
+  const result = applySuBonuses(baseStats, bonus, appliedSourceKeys);
+  return Object.freeze({
+    stats: Object.freeze({ ...preserved, ...result.stats }),
+    targetStatKeys: SU_STAT_KEYS,
+    appliedSourceKeys: result.appliedSourceKeys,
+    applied: result.applied,
+    skippedSourceKeys: result.skippedSourceKeys,
+    errors: result.errors,
+    ok: result.ok,
   });
 }
 
