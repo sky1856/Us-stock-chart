@@ -2,11 +2,27 @@
 // 실행: node medieval-guild/qa/rpg_world_boss_schedule_test.js
 import {
   TURN_SCHEDULE, TIME_SCHEDULE, WORLD_BOSSES, getWorldBoss, bossForCycle,
-  invasionAtTurn, invasionAtTime, invasionSchedule, createInvasion,
-  applyInvasionHit, recordSupportContribution, SUPPORT_CONTRIBUTION_CAP,
-  applyGateDamage, expireInvasion, contributionTier, MIN_REWARD_CONTRIBUTION,
+  invasionAtTurn, invasionAtTime, invasionSchedule, createInvasion, invasionWindow,
+  applyInvasionHit as rawHit, recordSupportContribution as rawSupport,
+  SUPPORT_CONTRIBUTION_CAP, SUPPORT_TOTAL_CAP,
+  applyGateDamage as rawGate, expireInvasion as rawExpire,
+  contributionTier, MIN_REWARD_CONTRIBUTION, effectiveContribution,
   claimDefenseReward, validateWorldBossData, drawRng,
 } from '../src/rpg/world_boss_schedule.js';
+
+// 기존 시나리오용 헬퍼: 고유 actionId와 구간 내 시계(턴31/시각0), 종료는
+// 실제 종료 턴41/시각1시간을 자동으로 넣는다. 중복·시계 반례는 raw*로 직접 호출.
+let actionSeq = 0;
+const withAction = (state, opts = {}) => ({
+  actionId: `test-action-${actionSeq += 1}`,
+  ...(state && state.mode === 'time' ? { nowMs: 0 } : { turn: 31 }),
+  ...opts,
+});
+const applyInvasionHit = (state, dmg, opts) => rawHit(state, dmg, withAction(state, opts));
+const recordSupportContribution = (state, pts, opts) => rawSupport(state, pts, withAction(state, opts));
+const applyGateDamage = (state, dmg, opts) => rawGate(state, dmg, withAction(state, opts));
+const expireInvasion = (state, opts) => rawExpire(state, opts
+  ?? (state && state.mode === 'time' ? { nowMs: 60 * 60 * 1000 } : { turn: 41 }));
 
 let pass = 0; let fail = 0;
 function check(name, cond) {
@@ -179,6 +195,112 @@ check('drawRng engine object', drawRng({ next: () => 0.5 }) === 0.5);
 check('drawRng missing null', drawRng(undefined) === null && drawRng({}) === null);
 check('drawRng clamps', drawRng(() => 1) < 1 && drawRng(() => -1) === 0);
 check('drawRng NaN null', drawRng(() => NaN) === null);
+
+// 닷 반례: 동일 지원 행동 14번 제출 — 중복 차단 + 총량 상한 + 종료 판정 연결
+{
+  // (1) 같은 actionId 14번: 첫 1회만 인정, 보스 체력 9000 그대로, 기여 300뿐
+  let st = createInvasion(invasionAtTurn(31));
+  check('window fields turn', st.startsAtTurn === 31 && st.endsAtTurn === 41
+    && invasionAtTurn(31).startTurn === 31 && invasionAtTurn(31).endTurn === 41
+    && invasionAtTurn(71).endTurn === 81 && invasionWindow('turn', 1).endTurn === 81);
+  let first = null; let dups = 0;
+  for (let i = 0; i < 14; i += 1) {
+    const r = rawSupport(st, SUPPORT_CONTRIBUTION_CAP, { actionId: 'support-1', turn: 31 });
+    if (i === 0) first = r;
+    else if (!r.ok && r.reason === 'duplicate_action' && r.contributionGained === 0 && r.state === st) dups += 1;
+    st = r.state;
+  }
+  check('same support action x14 only once', first.contributionGained === 300 && dups === 13);
+  check('dup support hp/contribution', st.hp === 9000 && st.contribution === 300
+    && st.supportContribution === 300 && effectiveContribution(st) === 300);
+  // 구간 안 종료 시도(턴31/40)·시계 없음·다른 모드 시계로는 생존 종료 불가
+  check('expire at spawn turn blocked', rawExpire(st, { turn: 31 }).reason === 'not_ended'
+    && rawExpire(st, { turn: 31 }).state === st);
+  check('expire last active turn blocked', rawExpire(st, { turn: 40 }).reason === 'not_ended');
+  check('expire without clock blocked', rawExpire(st).reason === 'missing_clock'
+    && rawExpire(st, {}).reason === 'missing_clock');
+  check('expire wrong-mode clock blocked', rawExpire(st, { nowMs: 999999999 }).reason === 'missing_clock');
+  let calls = 0;
+  const earlyClaim = claimDefenseReward(rawExpire(st, { turn: 40 }).state,
+    { rng: () => { calls += 1; return 0; } });
+  check('early expire cannot claim', !earlyClaim.ok && earlyClaim.reason === 'not_resolved' && calls === 0);
+  // 실제 종료 턴41에서만 생존 종료, 등급은 브론즈(전설 아님), 은화 249
+  const ended = rawExpire(st, { turn: 41 });
+  check('expire at end turn survived', ended.ok && ended.state.outcome === 'survived'
+    && ended.state.resolvedAtTurn === 41);
+  const claim = claimDefenseReward(ended.state, { rng: () => 0.99 });
+  check('dup support reward not legend', claim.ok && claim.reward.tierId === 'bronze'
+    && claim.reward.silver === 249);
+
+  // (2) 서로 다른 actionId·플레이어로 14번 반복해도 총량 상한 1000에서 멈춤
+  let st2 = createInvasion(invasionAtTurn(31));
+  const gains = [];
+  for (let i = 0; i < 14; i += 1) {
+    const r = rawSupport(st2, SUPPORT_CONTRIBUTION_CAP,
+      { actionId: `support-${i}`, turn: 31 + (i % 10), playerId: `p${i}` });
+    gains.push(r.contributionGained);
+    if (i >= 4) check(`support cap reached #${i}`, !r.ok && r.reason === 'support_cap_reached' && r.state === st2);
+    st2 = r.state;
+  }
+  check('support total capped gains', JSON.stringify(gains.slice(0, 4)) === '[300,300,300,100]'
+    && gains.slice(4).every((g) => g === 0));
+  check('support-only total/hp', st2.hp === 9000 && st2.contribution === SUPPORT_TOTAL_CAP
+    && st2.supportContribution === SUPPORT_TOTAL_CAP && SUPPORT_TOTAL_CAP < 1500);
+  const claim2 = claimDefenseReward(rawExpire(st2, { turn: 41 }).state, { rng: () => 0.99 });
+  check('support-only reward silver tier max', claim2.ok && claim2.reward.tierId === 'silver'
+    && claim2.reward.silver === 570);
+  // 총량 필드만 부풀려도 유효 기여도는 구성 요소 상한으로 눌린다
+  const inflated = { ...rawExpire(st2, { turn: 41 }).state, contribution: 4200 };
+  check('inflated contribution capped in claim', effectiveContribution(inflated) === SUPPORT_TOTAL_CAP
+    && claimDefenseReward(inflated, { rng: () => 0.99 }).reward.tierId === 'silver');
+
+  // (3) actionId 없음/중복(피해·성문·행동 종류 교차) 차단, 상태 무변경
+  const s0 = createInvasion(invasionAtTurn(31));
+  check('missing action id support', rawSupport(s0, 300, { turn: 31 }).reason === 'missing_action_id'
+    && rawSupport(s0, 300, { turn: 31 }).state === s0);
+  check('missing action id hit/gate', rawHit(s0, 100, { turn: 31 }).reason === 'missing_action_id'
+    && rawGate(s0, 100, { turn: 31 }).reason === 'missing_action_id');
+  const hit1 = rawHit(s0, 1000, { actionId: 'hit-1', turn: 32 });
+  const hitDup = rawHit(hit1.state, 1000, { actionId: 'hit-1', turn: 33 });
+  check('duplicate hit blocked', !hitDup.ok && hitDup.reason === 'duplicate_action'
+    && hitDup.state === hit1.state && hit1.state.hp === 8000 && hit1.state.contribution === 1000);
+  check('action id reuse across types blocked',
+    rawSupport(hit1.state, 300, { actionId: 'hit-1', turn: 33 }).reason === 'duplicate_action'
+    && rawGate(hit1.state, 100, { actionId: 'hit-1', turn: 33 }).reason === 'duplicate_action');
+  // 행동 시계: 구간 전/후/없음/다른 모드 차단
+  check('action before window blocked', rawHit(s0, 100, { actionId: 'a1', turn: 30 }).reason === 'not_started');
+  check('action at end turn blocked', rawHit(s0, 100, { actionId: 'a2', turn: 41 }).reason === 'event_ended'
+    && rawSupport(s0, 100, { actionId: 'a3', turn: 41 }).reason === 'event_ended');
+  check('action without clock blocked', rawHit(s0, 100, { actionId: 'a4' }).reason === 'missing_clock'
+    && rawHit(s0, 100, { actionId: 'a5', nowMs: 0 }).reason === 'missing_clock');
+  check('action last turn ok', rawHit(s0, 100, { actionId: 'a6', turn: 40 }).ok);
+
+  // (4) 시간 모드: 종료 시각 전 expire 차단, 종료 시각에 생존, 구간 후 행동 차단
+  const t0 = createInvasion(invasionAtTime(0));
+  check('window fields time', t0.startsAtMs === 0 && t0.endsAtMs === H
+    && invasionAtTime(0).endMs === H);
+  const tSup = rawSupport(t0, 300, { actionId: 't-support', nowMs: H - 1 });
+  check('time support in window', tSup.ok && tSup.state.contribution === 300);
+  check('time expire before end blocked', rawExpire(tSup.state, { nowMs: H - 1 }).reason === 'not_ended'
+    && rawExpire(tSup.state, { turn: 41 }).reason === 'missing_clock');
+  check('time action at end blocked',
+    rawSupport(tSup.state, 300, { actionId: 't-late', nowMs: H }).reason === 'event_ended');
+  const tEnded = rawExpire(tSup.state, { nowMs: H });
+  check('time expire at end survived', tEnded.ok && tEnded.state.outcome === 'survived'
+    && tEnded.state.resolvedAtMs === H
+    && claimDefenseReward(tEnded.state, { rng: () => 0.99 }).reward.tierId === 'bronze');
+
+  // (5) 조작 일정/종료 결과 위조 차단
+  check('crafted schedule mismatch null',
+    createInvasion({ ...invasionAtTurn(31), eventId: 'world_boss_turn_9' }) === null
+    && createInvasion({ ...invasionAtTurn(31), boss: bossForCycle(1) }) === null);
+  const forgedSurvived = { ...applyInvasionHit(s0, 2000).state, status: 'defended', outcome: 'survived' };
+  check('forged survived without end clock blocked',
+    claimDefenseReward(forgedSurvived, { rng: () => 0 }).reason === 'not_resolved');
+  const forgedSlain = { ...applyInvasionHit(s0, 2000).state, status: 'defended', outcome: 'slain' };
+  check('forged slain with hp left blocked',
+    claimDefenseReward(forgedSlain, { rng: () => 0 }).reason === 'not_resolved');
+}
 
 console.log(`rpg_world_boss_schedule_test: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);
