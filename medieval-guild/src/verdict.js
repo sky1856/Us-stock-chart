@@ -1,5 +1,6 @@
 // verdict.js — 『상인의 장부 판결문』. 결정 로그(verdictLog)와 칭호 판정.
 // 엔진은 여기에만 기록하고, 화면은 이 결과를 낭독하듯 펼치기만 한다(계산 없음).
+import { silverInt } from './format.js';
 
 export const KIND_LABEL = {
   contract: '계약 이행',
@@ -87,7 +88,7 @@ export function buildVerdict(state, ctx) {
   const cleared = !!(state.ending && state.ending.id === 'cleared');
   const closing = cleared
     ? { kind: 'seal', text: '빚의 장부가 닫혔다 · ' + Number(state.turn > 15 ? 15 : state.turn) + '번째 계절, 남은 빚 0 은화' }
-    : { kind: 'seal', text: '마지막 장 · 남은 빚 ' + Math.round(state.debt) + ' 은화, 은화 ' + Math.round(state.silver) };
+    : { kind: 'seal', text: '마지막 장 · 남은 빚 ' + silverInt(state.debt) + ' 은화, 은화 ' + silverInt(state.silver) };
   return {
     kicker: v.kicker || 'CHAPTER I · 판결',
     heading: v.title || '상인의 장부 판결문',

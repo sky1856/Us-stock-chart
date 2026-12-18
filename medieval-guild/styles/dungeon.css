@@ -8,7 +8,9 @@
 #dungeon.dg-root{position:fixed; inset:0; z-index:60; overflow:hidden; background:#04050a; color:var(--dg-parch); font-family:var(--dg-serif); user-select:none; -webkit-user-select:none;}
 #dungeon[hidden]{display:none!important;}
 body.dg-on #world{visibility:hidden;}
-body.dg-on #hudTop, body.dg-on #stage, body.dg-on #labels, body.dg-on #partner, body.dg-on #strip, body.dg-on #dock, body.dg-on #drawer, body.dg-on #sheet{display:none!important;}
+body.dg-on #hudTop, body.dg-on #stage, body.dg-on #labels, body.dg-on #partner, body.dg-on #strip, body.dg-on #dock, body.dg-on #drawer{display:none!important;}
+/* 설정(☰) 시트는 던전 HUD 위로 올려 전체화면 전환·아이폰 안내·Gemini BYOK를 쓸 수 있게 한다 */
+body.dg-on #sheet{z-index:70;}
 .dg-canvas{position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none;}
 .dg-vignette{position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse at 50% 46%, transparent 42%, rgba(0,0,0,.55) 100%);}
 .dg-hurt{position:absolute; inset:0; pointer-events:none; opacity:0; background:radial-gradient(ellipse at 50% 50%, transparent 46%, rgba(170,10,10,.5) 100%);}
@@ -352,4 +354,112 @@ body.is-touch .dg-dodge{display:flex;}
 @media (max-width: 900px), (max-height: 480px){
   .dg-dodge{right:172px; bottom:22px; width:46px; height:46px; font-size:15px;}
   .dg-dodge span{font-size:7px;}
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Batch 2 — 길드/제작 드로어 UI (업적·도감·거점·오브·스킬 젬·패시브)
+   ══════════════════════════════════════════════════════════════ */
+.dg-fac-list{display:flex; flex-direction:column; gap:4px;}
+.dg-fac{display:flex; align-items:center; gap:6px; flex-wrap:wrap; border:1px solid #343844; border-radius:4px; padding:5px 7px; background:linear-gradient(180deg,#181a20,#0e1014);}
+.dg-fac.is-locked{opacity:.78;}
+.dg-fac-head{display:flex; align-items:center; gap:5px; min-width:120px;}
+.dg-fac-head b{font:700 11.5px/1.2 var(--dg-serif); color:#f2e4c8;}
+.dg-fac-head em{font:600 9px/1 var(--dg-serif); color:#c9a54a; font-style:normal;}
+.dg-fac-pips{font:700 8px/1 monospace; color:#e0b354; letter-spacing:-1px;}
+.dg-fac-main{flex:1; min-width:120px; display:flex; flex-direction:column; line-height:1.28;}
+.dg-fac-main span{font:600 10px/1.3 var(--dg-serif); color:#d8ccb0;}
+.dg-fac-main em{font:500 9px/1.3 var(--dg-serif); color:#9a9080; font-style:normal;}
+.dg-fac .dg-btn{min-height:30px; padding:0 9px; font-size:10px;}
+.dg-ach-list{list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:3px 6px;}
+.dg-ach{display:flex; justify-content:space-between; gap:5px; font:600 9.5px/1.3 var(--dg-serif); color:#8f8674; border:1px solid #2e323c; border-radius:3px; padding:2px 5px; background:#101216;}
+.dg-ach b{font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.dg-ach span{flex:none; font-variant-numeric:tabular-nums; color:#a89e88;}
+.dg-ach.on{color:#ffe0a0; border-color:#6a5a2a; background:linear-gradient(180deg,#2a2314,#14100a);}
+.dg-ach.on span{color:#c9a54a;}
+.dg-mon-grid{display:flex; flex-wrap:wrap; gap:3px;}
+.dg-mon{font:600 9px/1.2 var(--dg-serif); color:#6f6a5e; border:1px solid #2e323c; border-radius:3px; padding:2px 5px; background:#0e1014;}
+.dg-mon.on{color:#f0d89a; border-color:#6a5a2a; background:#1c160c;}
+.dg-orb-wallet{display:flex; flex-wrap:wrap; gap:4px;}
+.dg-orb-pill{font:700 9.5px/1 var(--dg-serif); color:#8f8674; border:1px solid #343844; border-radius:999px; padding:4px 8px; background:#101216;}
+.dg-orb-pill.on{color:#ffe0a0; border-color:#8a6a2a; background:linear-gradient(180deg,#2c2212,#15100a);}
+.dg-orb-btns{display:flex; flex-wrap:wrap; gap:3px; width:100%;}
+.dg-gem{display:inline-flex; align-items:center; gap:3px; font:700 9.5px/1 var(--dg-serif); color:#c8ecff; border:1px solid #3a5a7a; border-radius:3px; padding:2px 4px 2px 6px; background:#0e1a26; margin:0 3px 3px 0;}
+.dg-gem button{background:none; border:0; color:#ff9a7a; font:700 10px/1 monospace; cursor:pointer; padding:0 2px;}
+.dg-passive-wrap{display:flex; gap:8px; align-items:flex-start;}
+.dg-passive-svg{width:min(320px, 60%); height:auto; flex:none; border:1px solid #2e323c; border-radius:4px; background:radial-gradient(circle at 50% 45%, #14161e, #0a0b0f 75%);}
+.dg-passive-svg line{stroke:#343844; stroke-width:2;}
+.dg-passive-svg line.on{stroke:#e0b354; stroke-width:2.4; filter:drop-shadow(0 0 3px rgba(224,179,84,.7));}
+.dg-pnode{cursor:pointer;}
+.dg-pnode circle{fill:#14161e; stroke:#5a5e6c; stroke-width:1.6;}
+.dg-pnode text{font:700 8px/1 monospace; fill:#9a9384; pointer-events:none;}
+.dg-pnode.notable circle{stroke:#8a7a4a;}
+.dg-pnode.keystone circle{stroke:#c9502a; stroke-width:2.2;}
+.dg-pnode.on circle{fill:#3a2c12; stroke:#e0b354; stroke-width:2.2; filter:drop-shadow(0 0 4px rgba(224,179,84,.8));}
+.dg-pnode.on text{fill:#fff0c8;}
+.dg-pnode.can circle{stroke:#7ddc9a; stroke-dasharray:3 2;}
+.dg-passive-side{flex:1; min-width:0; display:flex; flex-direction:column; gap:6px;}
+.dg-rift-list{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:4px; max-height:170px; overflow-y:auto; padding-right:2px;}
+.dg-rift-btn{min-height:42px; padding:5px 9px;}
+.dg-rift-btn b{font-size:12px;}
+.dg-rift-btn em{font-size:9.5px;}
+
+/* ══════════════════════════════════════════════════════════════
+   아이폰 전체화면(PWA) — 다이내믹 아일랜드/노치/홈 인디케이터 안전여백
+   (env()는 일반 브라우저에선 0px이라 기존 배치에 영향 없음)
+   ══════════════════════════════════════════════════════════════ */
+.dg-topbar{padding: calc(6px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) 6px calc(12px + env(safe-area-inset-left, 0px));}
+.dg-party{left: calc(8px + env(safe-area-inset-left, 0px)); top: calc(64px + env(safe-area-inset-top, 0px));}
+.dg-minimap{right: calc(10px + env(safe-area-inset-right, 0px)); top: calc(44px + env(safe-area-inset-top, 0px));}
+.dg-quest{right: calc(10px + env(safe-area-inset-right, 0px)); top: calc(158px + env(safe-area-inset-top, 0px));}
+.dg-bossbar{top: calc(44px + env(safe-area-inset-top, 0px));}
+.dg-targetbar{top: calc(46px + env(safe-area-inset-top, 0px));}
+.dg-orb{bottom: calc(8px + env(safe-area-inset-bottom, 0px));}
+.dg-orb-hp{left: calc(10px + env(safe-area-inset-left, 0px));}
+.dg-orb-mp{right: calc(10px + env(safe-area-inset-right, 0px));}
+.dg-skillbar{bottom: calc(8px + env(safe-area-inset-bottom, 0px));}
+.dg-joy{left: calc(138px + env(safe-area-inset-left, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px));}
+.dg-attack{right: calc(138px + env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px));}
+.dg-dodge{right: calc(212px + env(safe-area-inset-right, 0px)); bottom: calc(30px + env(safe-area-inset-bottom, 0px));}
+.dg-interact{bottom: calc(88px + env(safe-area-inset-bottom, 0px));}
+.dg-banter{left: calc(150px + env(safe-area-inset-left, 0px)); bottom: calc(128px + env(safe-area-inset-bottom, 0px));}
+.dg-drawer{padding-top: env(safe-area-inset-top, 0px); padding-right: env(safe-area-inset-right, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);}
+.dg-modal{padding: calc(12px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));}
+.dg-cut-bar{right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px));}
+.dg-q-hr{display:inline-flex; align-items:center; gap:4px;}
+.dg-q-toggle{width:18px; height:18px; padding:0; border:1px solid #5a5e6c; border-radius:2px; background:#14161c; color:#e0d6bc; font:700 10px/1 monospace; cursor:pointer;}
+.dg-q-toggle:hover{border-color:var(--dg-gold); color:#fff;}
+.dg-quest.is-collapsed .dg-q-list, .dg-quest.is-collapsed p, .dg-quest.is-collapsed h3{display:none;}
+
+/* 모바일 가로(높이 560px 이하) — 퀘스트 박스 컴팩트화 + 접기/펼치기, 마나 구체와 절대 겹침 없음 */
+@media (max-height: 560px){
+  .dg-topbar{padding: calc(4px + env(safe-area-inset-top, 0px)) calc(8px + env(safe-area-inset-right, 0px)) 4px calc(8px + env(safe-area-inset-left, 0px));}
+  .dg-party{left: calc(6px + env(safe-area-inset-left, 0px)); top: calc(46px + env(safe-area-inset-top, 0px));}
+  .dg-minimap{right: calc(8px + env(safe-area-inset-right, 0px)); top: calc(38px + env(safe-area-inset-top, 0px));}
+  .dg-quest{
+    right: calc(6px + env(safe-area-inset-right, 0px));
+    top: calc(136px + env(safe-area-inset-top, 0px));
+    width: 142px; padding: 3px 5px;
+    /* 하단 마나 구체(92px + bottom 4px + safe-area) 위에서 멈춘다 */
+    max-height: calc(100% - 136px - 100px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    overflow: hidden;
+  }
+  .dg-quest.is-open{
+    max-height: calc(100% - 136px - 100px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto; -webkit-overflow-scrolling: touch;
+  }
+  .dg-quest:not(.is-open) .dg-q-list, .dg-quest:not(.is-open) p{display:none;}
+  .dg-quest h3{font-size:10.5px; margin:1px 0 2px;}
+  .dg-q-list li{font-size:8px; line-height:1.28;}
+  .dg-q-head{font-size:7.5px;}
+  .dg-q-toggle{width:16px; height:16px; font-size:9px;}
+  .dg-orb{bottom: calc(4px + env(safe-area-inset-bottom, 0px)); width:92px; height:92px;}
+  .dg-orb-hp{left: calc(6px + env(safe-area-inset-left, 0px));}
+  .dg-orb-mp{right: calc(6px + env(safe-area-inset-right, 0px));}
+  .dg-skillbar{bottom: calc(4px + env(safe-area-inset-bottom, 0px));}
+  .dg-joy{left: calc(110px + env(safe-area-inset-left, 0px)); bottom: calc(8px + env(safe-area-inset-bottom, 0px));}
+  .dg-attack{right: calc(108px + env(safe-area-inset-right, 0px)); bottom: calc(8px + env(safe-area-inset-bottom, 0px));}
+  .dg-dodge{right: calc(172px + env(safe-area-inset-right, 0px)); bottom: calc(22px + env(safe-area-inset-bottom, 0px));}
+  .dg-banter{left: calc(106px + env(safe-area-inset-left, 0px)); bottom: calc(102px + env(safe-area-inset-bottom, 0px));}
+  .dg-interact{bottom: calc(64px + env(safe-area-inset-bottom, 0px));}
+  .dg-drawer{width:min(430px, 74vw);}
 }

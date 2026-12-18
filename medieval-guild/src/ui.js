@@ -103,7 +103,9 @@ export function render() {
     dom.labels.hidden = true; dom.labels.innerHTML = '';
     dom.dock.hidden = true; dom.dock.innerHTML = '';
     dom.drawer.hidden = true;
-    dom.sheet.hidden = true; dom.sheet.innerHTML = '';
+    // 설정(☰) 시트는 던전 위에서도 보여 준다 — 전체화면 전환 · 아이폰 전체화면 안내 · Gemini BYOK.
+    dom.sheet.hidden = !ui.sheet;
+    dom.sheet.innerHTML = ui.sheet ? sheetHtml(state) : '';
     setBgmEnabled(state.settings ? state.settings.sfx : true);
     syncDungeon(state);
     return;
@@ -215,8 +217,8 @@ function topbar(state, sv) {
       </div>
     </div>
     <div class="sw-tb-mid">
-      <span class="sw-pill sw-pill-silver" title="은화">${ICO.coin}<b>${F.silver(sv.silver)}</b><u>은화</u></span>
-      <span class="sw-pill sw-pill-debt" title="남은 빚">${ICO.debt}<b>빚 ${F.integer(sv.debt)}</b></span>
+      <span class="sw-pill sw-pill-silver" title="은화">${ICO.coin}<b>${F.silverInt(sv.silver)}</b><u>은화</u></span>
+      <span class="sw-pill sw-pill-debt" title="남은 빚">${ICO.debt}<b>빚 ${F.silverInt(sv.debt)}</b></span>
       <span class="sw-pill sw-pill-meter sw-pill-trust" title="신뢰 ${sv.trust}">${ICO.handshake}<b>${sv.trust}</b><u>신뢰</u><span class="sw-meterbar"><s style="width:${Math.max(0, Math.min(100, sv.trust))}%"></s></span></span>
       <span class="sw-pill sw-pill-meter sw-pill-awe" title="위압 ${sv.awe}">${ICO.dagger}<b>${sv.awe}</b><u>위압</u><span class="sw-meterbar"><s style="width:${Math.max(0, Math.min(100, sv.awe))}%"></s></span></span>
       <span class="sw-pill sw-pill-meter sw-pill-load" title="적재 ${F.silver(sv.load)} / ${sv.capacity}칸">${ICO.crate}<b>${F.silver(sv.load)}<em>/${sv.capacity}</em></b><u>적재</u><span class="sw-meterbar"><s style="width:${Math.max(0, Math.min(100, sv.loadPct * 100))}%"></s></span></span>
@@ -549,14 +551,14 @@ function goodsHtml(state, sv) {
       <div class="sw-grow-top">
         <span class="sw-grow-name">${esc(C().goods[r.good].name)}<em>${r.weight}칸</em>${tags ? `<i>${tags}</i>` : ''}</span>
         <span class="sw-grow-prices">
-          <span>매입<b>${F.silver(r.buy)}</b></span>
-          <span class="sell">매도<b>${F.silver(r.sell)}</b></span>
+          <span>매입<b>${F.silverInt(r.buy)}</b></span>
+          <span class="sell">매도<b>${F.silverInt(r.sell)}</b></span>
           <i class="${chg}">${F.pctChange(r.buy, r.ref)}</i>
         </span>
       </div>
       <div class="sw-grow-meta">
         <span class="sw-held">보유 ${held}</span>
-        <span class="sw-profit">${best && Number.isFinite(profit) ? `${esc(bestCity)} <b>${profit >= 0 ? '+' : '−'}${F.silver(Math.abs(profit))}</b>/개` : '예상 시세 없음'}</span>
+        <span class="sw-profit">${best && Number.isFinite(profit) ? `${esc(bestCity)} <b>${profit >= 0 ? '+' : '−'}${F.silverInt(Math.abs(profit))}</b>/개` : '예상 시세 없음'}</span>
         ${held > 0 ? `<span class="sw-sellq" role="group" aria-label="${esc(C().goods[r.good].name)} 빠른 매도">
           <button data-act="quick" data-mode="sell" data-good="${r.good}" data-qty="1" aria-label="1개 매도">−1</button>
           <button data-act="quick" data-mode="sell" data-good="${r.good}" data-qty="5" aria-label="5개 매도">−5</button>
@@ -585,7 +587,7 @@ function marketFoot(state, sv) {
     <span>적재</span>
     <span class="sw-loadbar"><u style="width:${Math.max(0, Math.min(100, sv.loadPct * 100))}%"></u></span>
     <b>${F.silver(sv.load)}/${sv.capacity}칸</b>
-    ${best && best.value > 0 ? `<b class="sw-foot-val">${esc(C().cities[best.city].name)} 평가 ${F.integer(best.value)}</b>` : ''}
+    ${best && best.value > 0 ? `<b class="sw-foot-val">${esc(C().cities[best.city].name)} 평가 ${F.silverInt(best.value)}</b>` : ''}
   </div>`;
 }
 
@@ -649,7 +651,7 @@ function cityHtml(state, sv) {
     </div>
     ${contract ? activeContract(contract, state) : offers.map(offerCard).join('') || `<p class="sw-muted">이번 턴에는 계약 제안이 없다. 시장으로 나가라.</p>`}
     <div class="sw-card sw-dark">
-      <div class="sw-card-head"><span>빚</span><em>${F.integer(state.debt)} 은화 남음</em></div>
+      <div class="sw-card-head"><span>빚</span><em>${F.silverInt(state.debt)} 은화 남음</em></div>
       <div class="sw-debtbar"><i style="width:${Math.max(0, 100 - (state.debt / B().start.debt) * 100)}%"></i></div>
       <div class="sw-debt-actions">
         <button class="sw-btn sw-small" data-act="repay" data-amount="500" ${state.silver < 500 || state.debt <= 0 ? 'disabled' : ''}>500 상환</button>
@@ -665,7 +667,7 @@ function cityHtml(state, sv) {
           return `<div class="sw-up ${owned ? 'is-owned' : ''}">
             <div class="sw-up-l"><b>${esc(u.name)}</b><span>${esc(u.desc)}</span></div>
             ${owned ? `<em class="sw-owned">보유</em>` :
-              `<button class="sw-btn sw-small" data-act="upgrade" data-id="${u.id}" ${locked || state.silver < u.cost ? 'disabled' : ''}>${F.integer(u.cost)}${locked ? ' · 잠금' : ''}</button>`}
+              `<button class="sw-btn sw-small" data-act="upgrade" data-id="${u.id}" ${locked || state.silver < u.cost ? 'disabled' : ''}>${F.silverInt(u.cost)}${locked ? ' · 잠금' : ''}</button>`}
           </div>`;
         }).join('')}
       </div>
@@ -685,8 +687,8 @@ function offerCard(o) {
       <div><dt>품목</dt><dd>${esc(C().goods[o.good].name)} ${o.qty}단위</dd></div>
       <div><dt>도착</dt><dd>${esc(C().cities[o.city].name)}</dd></div>
       <div><dt>납기</dt><dd>${o.dueTurn}턴까지</dd></div>
-      <div><dt>계약가</dt><dd>${F.silver(o.unitPrice)} 은화</dd></div>
-      <div><dt>선지급</dt><dd>+${F.integer(o.advance)} 은화</dd></div>
+      <div><dt>계약가</dt><dd>${F.silverInt(o.unitPrice)} 은화</dd></div>
+      <div><dt>선지급</dt><dd>+${F.silverInt(o.advance)} 은화</dd></div>
     </dl>
     <button class="sw-btn sw-ink" data-act="accept" data-id="${o.id}">계약을 받는다</button>
     <p class="sw-fine">계약금 30% 선지급. 파기하면 계약가 전액을 물린다.</p>
@@ -702,7 +704,7 @@ function activeContract(k, state) {
       <div><dt>품목</dt><dd>${esc(C().goods[k.good].name)} ${k.qty}단위 <em class="${held >= k.qty ? 'sw-ok' : 'sw-warn'}">보유 ${held}</em></dd></div>
       <div><dt>도착</dt><dd>${esc(C().cities[k.city].name)}</dd></div>
       <div><dt>납기</dt><dd>${k.dueTurn}턴까지 · ${left >= 0 ? left + '턴 남음' : '지남'}</dd></div>
-      <div><dt>계약가</dt><dd>${F.silver(k.unitPrice)} 은화</dd></div>
+      <div><dt>계약가</dt><dd>${F.silverInt(k.unitPrice)} 은화</dd></div>
     </dl>
   </article>`;
 }
@@ -799,7 +801,7 @@ function sailHtml(state, sv) {
     </div>
     <div class="sw-block-head"><h3>${esc(C().cities[dest].name)} 예상</h3><span>도착해야 실제 값</span></div>
     <div class="sw-estchips">
-      ${est.map((x) => `<span>${esc(C().goods[x.g].name)} <b>${F.silver(x.at)}</b> <em style="font-style:normal;color:${x.gap >= 0 ? '#8FA98B' : '#D9786B'}">${x.gap >= 0 ? '+' : '−'}${F.silver(Math.abs(x.gap))}</em></span>`).join('')}
+      ${est.map((x) => `<span>${esc(C().goods[x.g].name)} <b>${F.silverInt(x.at)}</b> <em style="font-style:normal;color:${x.gap >= 0 ? '#8FA98B' : '#D9786B'}">${x.gap >= 0 ? '+' : '−'}${F.silverInt(Math.abs(x.gap))}</em></span>`).join('')}
     </div>
     <div class="sw-sailcta">
       <span class="sw-cta-sum">적재 <b>${F.silver(load)}/${sv.capacity}칸</b><br>${esc(C().routes[ui.route].name)} · ${Econ.routeTurnsFor(ui.route, state.city, dest, B())}턴 · 호위비 ${Econ.escortCost(ui.escort, B())} 은화</span>
@@ -876,7 +878,7 @@ function choiceCard(id, q, state) {
     spot: '명성 변화 없음',
   }[id];
   return `<button class="sw-choice ${id === 'greed' ? 'sw-danger' : ''}" data-act="settle" data-choice="${id}" ${disabled ? 'disabled' : ''}>
-    <span class="sw-choice-top"><b>${choiceName(id)}</b><em>${disabled ? '' : (q.net >= 0 ? '+' : '−') + F.integer(Math.abs(Math.round(q.net)))}</em></span>
+    <span class="sw-choice-top"><b>${choiceName(id)}</b><em>${disabled ? '' : F.signedInt(q.net)}</em></span>
     <span class="sw-choice-sub">${disabled ? esc(q.reason || '') : after}</span>
   </button>`;
 }
@@ -887,18 +889,18 @@ function receiptStage(state) {
     <div class="sw-rc-head">
       <span class="sw-kicker">정산 · ${esc(C().cities[state.city].name)}</span>
       <h2>${r.net >= 0 ? '이번 턴의 몫' : '이번 턴의 청구서'}</h2>
-      <div class="sw-rc-num"><b>${F.integer(Math.round(r.net))}</b><span>은화 ${r.net >= 0 ? '순이익' : '손실'}</span></div>
+      <div class="sw-rc-num"><b>${F.signedInt(r.net)}</b><span>은화 ${r.net >= 0 ? '순이익' : '손실'}</span></div>
     </div>
     <dl class="sw-rc-lines">
-      <div><dt>매출</dt><dd>+${F.silver(r.revenue)}</dd></div>
-      <div><dt>통행세</dt><dd>−${F.silver(r.toll)}</dd></div>
-      <div><dt>호위</dt><dd>−${F.silver(r.escortFee)}</dd></div>
-      <div><dt>잡비</dt><dd>−${F.silver(r.misc)}</dd></div>
-      ${r.penalty ? `<div class="sw-pen"><dt>위약금</dt><dd>−${F.silver(r.penalty)}</dd></div>` : ''}
+      <div><dt>매출</dt><dd>+${F.silverInt(r.revenue)}</dd></div>
+      <div><dt>통행세</dt><dd>−${F.silverInt(r.toll)}</dd></div>
+      <div><dt>호위</dt><dd>−${F.silverInt(r.escortFee)}</dd></div>
+      <div><dt>잡비</dt><dd>−${F.silverInt(r.misc)}</dd></div>
+      ${r.penalty ? `<div class="sw-pen"><dt>위약금</dt><dd>−${F.silverInt(r.penalty)}</dd></div>` : ''}
       ${r.bulkBonus > 0 ? `<div class="sw-rc-bulk"><dt>대량 수송 (${r.unitsSold}단위)</dt><dd>+${Math.round(r.bulkBonus * 100)}%</dd></div>` : ''}
       <div class="sw-rc-line"><dt>장부</dt><dd>${esc(r.line)}</dd></div>
     </dl>
-    <div class="sw-rc-foot"><span>은화</span><b>${F.integer(r.silverBefore)} → ${F.integer(r.silverAfter)}</b></div>
+    <div class="sw-rc-foot"><span>은화</span><b>${F.silverInt(r.silverBefore)} → ${F.silverInt(r.silverAfter)}</b></div>
     <button class="sw-btn sw-primary" data-act="next-turn">다음 턴</button>
   </article>`;
 }
@@ -932,16 +934,16 @@ function endingStage(state) {
       <aside class="sw-verdict-side">
         <div class="sw-ending-stats">
           <div><span>턴</span><b>${Math.min(15, state.turn)}</b></div>
-          <div><span>은화</span><b>${F.integer(state.silver)}</b></div>
+          <div><span>은화</span><b>${F.silverInt(state.silver)}</b></div>
           <div><span>신뢰</span><b>${state.trust}</b></div>
           <div><span>위압</span><b>${state.awe}</b></div>
-          <div><span>남은 빚</span><b>${F.integer(state.debt)}</b></div>
+          <div><span>남은 빚</span><b>${F.silverInt(state.debt)}</b></div>
         </div>
         <div class="sw-verdict-picks">
           <h3>가장 큰 이익</h3>
-          ${best.map((l) => `<p><b>+${F.integer(l.net)}</b> ${esc(l.line)}</p>`).join('') || '<p class="sw-muted">기록 없음</p>'}
+          ${best.map((l) => `<p><b>${F.signedInt(l.net)}</b> ${esc(l.line)}</p>`).join('') || '<p class="sw-muted">기록 없음</p>'}
           <h3>가장 아픈 청구서</h3>
-          ${worst.map((l) => `<p><b class="sw-neg">${F.integer(l.net)}</b> ${esc(l.line)}</p>`).join('') || '<p class="sw-muted">기록 없음</p>'}
+          ${worst.map((l) => `<p><b class="sw-neg">${F.signedInt(l.net)}</b> ${esc(l.line)}</p>`).join('') || '<p class="sw-muted">기록 없음</p>'}
         </div>
         <button class="sw-btn sw-primary" data-act="restart">새 장부를 연다</button>
       </aside>
@@ -953,7 +955,7 @@ function endingStage(state) {
 function ledgerHtml(state) {
   return `<p class="sw-fine">${state.ledger.length}줄 · 모든 결정은 한 줄로 남는다.</p>
     <ol class="sw-ledger-list">
-      ${state.ledger.slice().reverse().map((l) => `<li class="sw-lg-${l.kind}"><span>${esc(l.line)}</span>${l.net ? `<em>${l.net > 0 ? '+' : ''}${F.integer(l.net)}</em>` : ''}</li>`).join('')}
+      ${state.ledger.slice().reverse().map((l) => `<li class="sw-lg-${l.kind}"><span>${esc(l.line)}</span>${l.net ? `<em>${F.signedInt(l.net)}</em>` : ''}</li>`).join('')}
     </ol>`;
 }
 
@@ -967,13 +969,13 @@ function sheetHtml(state) {
   return `<div class="sw-sheet-back" data-act="sheet-close"></div>
     <div class="sw-sheet-card">
       <div class="sw-sheet-head"><b>${esc(C().goods[good].name)} ${mode === 'buy' ? '매입' : '매도'}</b><button data-act="sheet-close" aria-label="닫기">✕</button></div>
-      <div class="sw-sheet-price">단가 ${F.silver(unit)} 은화 · 보유 ${held} · ${mode === 'buy' ? '남은 칸 ' + F.silver(Econ.maxLoadable(state, state.city, good, ctx)) : '매도 가능 ' + held}</div>
+      <div class="sw-sheet-price">단가 ${F.silverInt(unit)} 은화 · 보유 ${held} · ${mode === 'buy' ? '남은 칸 ' + F.silver(Econ.maxLoadable(state, state.city, good, ctx)) : '매도 가능 ' + held}</div>
       <div class="sw-qty">
         <button data-act="qty" data-delta="-5">−5</button><button data-act="qty" data-delta="-1">−</button>
         <b>${qty}</b>
         <button data-act="qty" data-delta="1">+</button><button data-act="qty" data-delta="5">+5</button><button data-act="qty" data-delta="max">최대</button>
       </div>
-      <div class="sw-sheet-total"><span>합계</span><b>${F.silver(unit * qty)} 은화</b></div>
+      <div class="sw-sheet-total"><span>합계</span><b>${F.silverInt(unit * qty)} 은화</b></div>
       <button class="sw-btn ${mode === 'buy' ? 'sw-primary' : 'sw-ink'}" data-act="sheet-ok" ${max <= 0 ? 'disabled' : ''}>${mode === 'buy' ? '매입한다' : '매도한다'}</button>
     </div>`;
 }
@@ -990,6 +992,14 @@ function helpHtml(state) {
         <li><b>빠른 수량</b><span>시장에서 +1 · +5 · 최대, 보유 화물은 −1 · −5 · 전량.</span></li>
         <li><b>도시</b><span>좌상단 문장 배지를 누르면 계약·설비·상환이 열린다.</span></li>
       </ul>
+      <div class="sw-gemini" id="displayBox">
+        <div class="sw-gemini-head"><b>⛶ 화면 · 전체화면</b><em>아이폰은 홈 화면에 추가하면 진짜 전체화면</em></div>
+        <div class="sw-gemini-row">
+          <button class="sw-btn sw-small sw-primary" data-act="fullscreen">⛶ 전체화면 전환</button>
+        </div>
+        <p class="sw-fine sw-gemini-notice"><b>📱 아이폰 전체화면 안내</b> — Safari 공유 → 홈 화면에 추가 시 주소창 없는 진짜 전체화면(가로 고정 · 노치/다이내믹 아일랜드 안전여백 자동)으로 실행됩니다. 안드로이드 Chrome·데스크톱은 위 버튼으로 전체화면을 켜고 끌 수 있습니다.</p>
+        <span class="sw-gemini-msg" id="fsMsg">${document.fullscreenElement ? '전체화면 사용 중' : ''}</span>
+      </div>
       <button class="sw-btn sw-ink" data-act="mute">소리 ${state.settings.sfx ? '끄기' : '켜기'}</button>
       <div class="sw-gemini" id="geminiBox">
         <div class="sw-gemini-head"><b>✦ Gemini BYOK — 동료 대사</b><em>${Banter.hasKey() ? '연결됨 · ' + esc(Banter.maskKey(Banter.getKey())) + ' (이 탭 메모리)' : '미연결 — 로컬 전술 대사 사용 중'}</em></div>
@@ -1235,6 +1245,7 @@ function onClick(ev) {
     }
     case 'gemini-clear': { Banter.clearKey(); const msg = document.getElementById('geminiMsg'); if (msg) msg.textContent = '꺼짐 — 메모리 키를 지웠습니다. 로컬 전술 대사로 폴백합니다.'; toast('Gemini 키 끔'); break; }
     case 'mute': toggleMute(); break;
+    case 'fullscreen': toggleFullscreen(); break;
     case 'help': ui.sheet = { mode: 'help' }; render(); break;
     case 'open': openDrawer(el.dataset.drawer); break;
     case 'tab-open': toggleDrawer(el.dataset.drawer); break;
@@ -1365,6 +1376,38 @@ function confirmSheet() {
 
 function run(intent) { return dispatch(intent); }
 function toggleMute() { const on = !s().settings.sfx; dispatch({ type: 'SET_SFX', value: on }); }
+
+/** ⛶ 전체화면 전환 — 지원 브라우저(데스크톱·안드로이드 Chrome)용. iOS Safari는 홈 화면 추가(PWA)로 진짜 전체화면. */
+function toggleFullscreen() {
+  const el = document.documentElement;
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
+  const msg = document.getElementById('fsMsg');
+  try {
+    if (fsEl) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+      if (exit) { const p = exit.call(document); if (p && p.catch) p.catch(() => {}); }
+      if (msg) msg.textContent = '전체화면을 나왔습니다.';
+      toast('전체화면 종료');
+    } else {
+      const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+      if (!req) {
+        if (msg) msg.textContent = '이 브라우저는 전체화면 API를 지원하지 않습니다 — 아이폰은 홈 화면에 추가해 주세요.';
+        toast('이 브라우저는 전체화면 미지원 — 아이폰은 홈 화면에 추가');
+        return;
+      }
+      const p = req.call(el, { navigationUI: 'hide' });
+      if (p && p.catch) p.catch(() => {
+        if (msg) msg.textContent = '전체화면 요청이 차단되었습니다 — 사용자 클릭 후 다시 시도하거나 아이폰은 홈 화면에 추가해 주세요.';
+        toast('전체화면 요청 차단 — 다시 시도하거나 홈 화면에 추가');
+      });
+      if (msg) msg.textContent = '전체화면 요청 — 켜지지 않으면 아이폰은 홈 화면에 추가해 주세요.';
+      toast('⛶ 전체화면 전환');
+    }
+  } catch (e) {
+    if (msg) msg.textContent = '전체화면을 전환할 수 없습니다 — 아이폰은 홈 화면에 추가해 주세요.';
+    toast('전체화면 전환 실패');
+  }
+}
 
 export function handleEffects(effects) {
   const levelUps = [];

@@ -84,9 +84,25 @@
 - [x] **Batch 1 (1차 5블록)** — `hero_classes` · `boss_raids` · `alchemy_craft` · `items_legendary` · `world_events` 본체 어댑터 연결 + `#105` 리뷰 2건(BYOK 메모리 전용 · WebGL 안내 분리) + `#82` 소수 은화 보존 반영 (PR `choco/dark-salt-batch-1`, 사용자 승인 후 머지)
 - [ ] 뮤즈 `companions.js` · `chronicle.js` ↔ `src/dungeon/rules.js`/`story.js` 데이터 브리지 연결(중복 정의 제거)
 - [x] 강화석 장비 강화(대장간) UI — 드로어 [장비] 탭 + 연금술사 모달 제작 UI (Batch 1)
-- [ ] Batch 2 (다음 5블록: 뮤즈 PR #83~#87 등 닷 검수 완료분) — 30번 블록까지 5개 단위 순차 조립
+- [x] **Batch 2 (2차 5블록)** — `achievements`(#83) · `endgame_abyss`(#84) · `poe_gems_orbs`(#78) · `guild_base`(#86) · `monster_bestiary`(#88) 본체 어댑터(`src/dungeon/guild_modules.js`) 연결 + 닷 #112 리뷰 3건(화면 은화 정수 통일 · world_events 멱등 · ashen:geminiKey 1회 삭제) + 그래픽 2단 점프(장비 3D 실시간 외형 · 3안 리모델링 · 타격감/조명 · 전체 비율 조화 1.5배·카메라 0.62~0.69배) + 아이폰 전체화면/안전영역 + 솔로 시작·동료 순차 합류 (PR `choco/dark-salt-batch-2`, 사용자 승인 후 머지)
 - [ ] 뮤즈 PR #77·#79·#80·#81·#82 — 본 PR 머지 후 superseded로 닫기(내용은 전부 이 브랜치에 흡수됨)
 - [ ] `DUNGEON_KILL` 드롭의 전설 등급 외(rare/epic) 뮤즈 아이템 등급 확장 — 현재는 전설 등급만 뮤즈 `generateItem` 사용
 - [ ] 스토리 동료 전용 스킬 3종 연출 고도화(카엘라 화염 폭발·세라 치유 성역·발렌 창 돌격) — 현재 기본 kind(fire/holy/spear) 동작
 - [ ] 라이브 배포 후 모바일 실기기에서 BGM·컷신 자동재생 정책(첫 터치 후 재생) 확인
 - [ ] `qa/run_qa_browser.py`가 `run.html`의 81/81을 DOM 텍스트로도 판정하도록 결과 추출 보강(현재 PASS 텍스트 확인)
+
+
+## 6. Batch 2 — 2차 5블록(블록 6~10) 조립 현황 (2026-12-18)
+
+| 블록 | 파일 | 상태 | 본체 연결 |
+|---|---|---|---|
+| 6 업적 #83 | `src/rpg/achievements.js` | ✅ | `state.rpg.guild.achievements` · 37종 평가 → 영구 보너스 `playerStats` 합산 · [길드] 탭 |
+| 7 심연 균열 #84 | `src/rpg/endgame_abyss.js` | ✅ | `state.rpg.guild.abyss` · 아즈고라스 처치 후 1~20단계 · 1층 정화 1회 정산(completionId) · 포탈 모달 |
+| 8 poe 젬·오브·패시브 #78 | `src/rpg/poe_gems_orbs.js` | ✅ | `guild.orbs`·`gemLinks`·`passives` · 오브→`equippedGearStats`, 젬 more→`cast()`, 패시브→`playerStats` · [제작] 탭 |
+| 9 거점 시설 #86 | `src/rpg/guild_base.js` | ✅ | `guild.base` 5시설 0~5단계 · 강화 할인·물약 효능·용병 슬롯·창고·드롭 · 출전 5인 고정 |
+| 10 정예 도감 #88 | `src/rpg/monster_bestiary.js` | ✅ | `guild.bestiary` · 종족 4종·killId 멱등·도감 보상(dmg/drop) 반영 |
+| 어댑터 | `src/dungeon/guild_modules.js` | ✅ | 정규화·구세이브 마이그레이션(save.js)·매핑·헬퍼 |
+| 그래픽 2단 점프 | `src/dungeon3d.js` | ✅ | 장비 3D 실시간 외형(무기 5종·등급·투구 3종·견갑·오라) · 3안 리모델링(영웅/동료/해골/악마/아즈고라스 날개) · 스워드 트레일·지면 균열·스파크 · 조명/바닥 대비 · `worldRoot` 1.5배+카메라 줌 인(비율 조화) |
+| 아이폰 전체화면 | `index.html`·`manifest.webmanifest`·`styles/dungeon.css`·`src/ui.js` | ✅ | PWA 메타/매니페스트 · ☰ 시트 전체화면 버튼·안내 · safe-area · 모바일 퀘스트 박스 접기/펼치기(마나 구체 비겹침) |
+| 솔로 시작·순차 합류 | `src/fsm.js`·`src/dungeon3d.js` | ✅ | 시작 아셀 1인 → 리아(1층 2처치)·코르반(1층 정화/2층)·카엘라·세라·발렌 |
+| QA | `qa/dungeon_tests.js`(D58~D64) · `qa/live_dungeon.py`(45+45) · `qa/muse_blocks.html`(11파일) | ✅ | 전부 PASS |

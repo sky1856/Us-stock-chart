@@ -59,6 +59,8 @@ export function createRun({ id, origin = 'city', returnPhase = 'HUB', questInsta
     victory: false,
     defeated: false,
     loot: { silver: 0, stones: 0, items: 0, legendary: 0 },
+    riftStage: null,        // 심연 균열 단계(아즈고라스 처치 후 해금, 1~20) — null이면 일반 던전
+    riftCleared: false,     // 이번 원정에서 해당 균열 단계를 정화(보상 정산)했는지
   };
 }
 
@@ -88,6 +90,8 @@ export function normalizeRun(r) {
   out.bossDefeated = r.bossDefeated === true;
   out.victory = r.victory === true;
   out.defeated = r.defeated === true;
+  out.riftStage = Number.isInteger(Number(r.riftStage)) && Number(r.riftStage) >= 1 && Number(r.riftStage) <= 20 ? Number(r.riftStage) : null;
+  out.riftCleared = r.riftCleared === true;
   return out;
 }
 
@@ -105,6 +109,13 @@ export function normalizeDungeon(d) {
       const base = { uid: it.uid, itemId: it.itemId };
       // 강화 레벨(0~10)
       if (Number.isFinite(Number(it.lv)) && Number(it.lv) > 0) base.lv = Math.min(10, Math.floor(Number(it.lv)));
+      // Batch 2 #78 poe 오브 크래프팅 결과(일반/희귀 장비 인스턴스의 속성) — 구세이브(없음)와 안전 공존
+      if (it.orbs && typeof it.orbs === 'object' && typeof it.orbs.rarity === 'string') {
+        base.orbs = {
+          rarity: it.orbs.rarity,
+          mods: Array.isArray(it.orbs.mods) ? it.orbs.mods.filter((m) => m && typeof m.id === 'string' && typeof m.stat === 'string').map((m) => ({ id: m.id, stat: m.stat, value: Number.isFinite(Number(m.value)) ? Number(m.value) : 0 })) : [],
+        };
+      }
       // 뮤즈 items_legendary 인스턴스(등급5·접사·세트·소켓) — 구세이브(없음)와 안전 공존
       if (it.rarity && typeof it.rarity === 'string' && it.base && typeof it.base === 'object') {
         base.rarity = it.rarity;

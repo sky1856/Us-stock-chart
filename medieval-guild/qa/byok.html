@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>다크 솔트 — BYOK 경량 검증 페이지</title></head>
+<body>
+<p>banter.js 모듈만 불러오는 경량 페이지 — BYOK(탭 메모리 전용) 검증 전용.</p>
+<script type="module">
+  import * as B from '../src/dungeon/banter.js';
+  window.__B = B;
+</script>
+</body></html>
