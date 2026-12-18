@@ -20,6 +20,36 @@ check('경매 생성 open·재고', a0.status === 'open' && a0.remaining === 2 &
 check('시작가 미만 거부 무변경', (() => { const r = placeBid(a0, l0, { bidderId: 'alice', amount: 99, now: 10 }); return !r.ok && r.reason === 'below_start_price' && r.auction === a0 && r.ledger === l0; })());
 check('판매자 입찰 거부 무변경', (() => { const r = placeBid(a0, l0, { bidderId: 'seller', amount: 500, now: 10 }); return !r.ok && r.reason === 'seller_bid' && r.ledger === l0; })());
 check('마감 시각(now===endsAt) 입찰 거부', placeBid(a0, l0, { bidderId: 'alice', amount: 500, now: 1000 }).reason === 'auction_ended');
+// 닷 반례: 개장 100·마감 200 경매에 99 시점 20은화 입찰은 무변경 거부
+check('개장 전 입찰 거부 무변경(닷 반례)', (() => {
+  const timed = createAuction({ auctionId: 'timed', itemId: 'x', sellerId: 'seller', stock: 1, startPrice: 10, startsAt: 100, endsAt: 200 });
+  const tl = { silver: { alice: 1000 }, items: {} };
+  const r = placeBid(timed, tl, { bidderId: 'alice', amount: 20, now: 99 });
+  return !r.ok && r.reason === 'auction_not_started' && r.auction === timed && r.ledger === tl
+    && timed.highestBid === null && tl.silver.alice === 1000;
+})());
+check('개장 시각(now===startsAt) 입찰 허용', (() => {
+  const timed = createAuction({ auctionId: 'timed2', itemId: 'x', sellerId: 'seller', stock: 1, startPrice: 10, startsAt: 100, endsAt: 200 });
+  const r = placeBid(timed, { silver: { alice: 1000 }, items: {} }, { bidderId: 'alice', amount: 20, now: 100 });
+  return r.ok && r.ledger.silver.alice === 980;
+})());
+// 닷 반례: 소수 은화 잔액은 입찰/환불/정산에서 내림으로 깎이지 않는다(#82 지갑 표현)
+check('소수 잔액 입찰 보존(닷 반례)', (() => {
+  const frac = { silver: { alice: 287.20896, bob: 1000, seller: 10.5 }, items: {} };
+  const cheap = createAuction({ auctionId: 'cheap', itemId: 'x', sellerId: 'seller', stock: 1, startPrice: 10, startsAt: 0, endsAt: 1000 });
+  const r = placeBid(cheap, frac, { bidderId: 'alice', amount: 20, now: 10 });
+  return r.ok && r.ledger.silver.alice === 267.20896;
+})());
+check('소수 잔액 환불·마감 정산 보존', (() => {
+  const frac = { silver: { alice: 287.20896, bob: 1000.25, seller: 10.5 }, items: {} };
+  const first = placeBid(a0, frac, { bidderId: 'alice', amount: 100, now: 10 });
+  const outbid = placeBid(first.auction, first.ledger, { bidderId: 'bob', amount: 110, now: 20 });
+  const closed = closeAuction(outbid.auction, outbid.ledger, { now: 1000 });
+  return outbid.ok && outbid.ledger.silver.alice === 287.20896
+    && outbid.ledger.silver.bob === 890.25
+    && closed.ok && closed.ledger.silver.seller === 120.5
+    && closed.ledger.silver.alice === 287.20896 && closed.ledger.silver.bob === 890.25;
+})());
 check('소수/음수/NaN 입찰액 거부', [100.5, -5, NaN, Infinity].every((amount) => !placeBid(a0, l0, { bidderId: 'alice', amount, now: 10 }).ok));
 check('재고 초과 수량 거부 무변경', (() => { const r = placeBid(a0, l0, { bidderId: 'alice', amount: 500, qty: 3, now: 10 }); return !r.ok && r.reason === 'exceeds_stock' && r.ledger === l0; })());
 check('수량 0/소수 거부', [0, 1.5, -1].every((qty) => !placeBid(a0, l0, { bidderId: 'alice', amount: 500, qty, now: 10 }).ok));
@@ -127,6 +157,10 @@ const s1 = settleCaravanEscort(cv, cl0, { now: 2800, rng: countingRng });
 check('도착 정산 지급', s1.ok && !s1.alreadySettled && !s1.ambushed && s1.paidSilver === 800
   && s1.ledger.silver.alice === 900 && s1.caravan.status === 'settled' && rngCalls === 1);
 check('정산 입력 무변형', cl0.silver.alice === 100 && cv.status === 'en_route');
+check('소수 잔액 카라반 정산 보존', (() => {
+  const r = settleCaravanEscort(cv, { silver: { alice: 100.25 }, items: {} }, { now: 2800, rng: () => 0.99 });
+  return r.ok && r.paidSilver === 800 && r.ledger.silver.alice === 900.25;
+})());
 
 const s2 = settleCaravanEscort(s1.caravan, s1.ledger, { now: 5000, rng: countingRng });
 check('정산 재시도 중복 차단·rng 미소비', s2.ok && s2.alreadySettled && s2.paidSilver === 0

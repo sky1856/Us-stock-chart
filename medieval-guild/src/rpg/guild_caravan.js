@@ -29,14 +29,17 @@ export function drawRng(rng) {
   return Number.isFinite(v) ? clamp(v, 0, 0.999999) : 0;
 }
 
-const silverOf = (ledger, id) => intAtLeast(ledger && ledger.silver && ledger.silver[id], 0, 0);
+// 지갑 은화는 소수일 수 있다(#82 지갑 표현). 입찰액·보상 같은 거래 금액은
+// 정수지만, 기존 잔액의 소수 부분을 내림으로 깎아서는 안 된다.
+const silverOf = (ledger, id) => Math.max(0, num(ledger && ledger.silver && ledger.silver[id], 0));
 
 // 장부 복제 후 은화 증감을 적용한다. 잔액은 음수가 되지 않는다(호출 전 검증 전제).
+// 소수 잔액은 그대로 보존하고 정수 거래액만 더하고 뺀다.
 function withSilver(ledger, deltas) {
   const silver = { ...((ledger && ledger.silver) || {}) };
   for (const [id, delta] of Object.entries(deltas)) {
     if (!delta) continue;
-    silver[id] = Math.max(0, intAtLeast(silver[id], 0, 0) + delta);
+    silver[id] = Math.max(0, Math.max(0, num(silver[id], 0)) + delta);
   }
   return { silver, items: (ledger && ledger.items) || {} };
 }
@@ -90,7 +93,8 @@ const bidReject = (auction, ledger, reason) => ({
 });
 
 // 입찰. bid = { bidderId, amount, qty?, now }
-// 경계: now === endsAt 이면 이미 마감이라 거부한다(마감은 closeAuction 몫).
+// 경계: now < startsAt 이면 개장 전이라 거부하고, now === startsAt 은 받는다.
+// now === endsAt 이면 이미 마감이라 거부한다(마감은 closeAuction 몫).
 export function placeBid(auction, ledger, bid = {}) {
   if (!auction) return bidReject(auction, ledger, 'no_auction');
   if (auction.status !== 'open') {
@@ -101,6 +105,7 @@ export function placeBid(auction, ledger, bid = {}) {
     return bidReject(auction, ledger, 'seller_bid');
   }
   if (!Number.isFinite(bid.now)) return bidReject(auction, ledger, 'invalid_time');
+  if (bid.now < num(auction.startsAt)) return bidReject(auction, ledger, 'auction_not_started');
   if (bid.now >= num(auction.endsAt)) return bidReject(auction, ledger, 'auction_ended');
   if (!isInt(bid.amount) || bid.amount <= 0) return bidReject(auction, ledger, 'invalid_amount');
   const qty = bid.qty === undefined ? 1 : bid.qty;
