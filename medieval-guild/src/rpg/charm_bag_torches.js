@@ -10,6 +10,13 @@
 //   기존 gear/items 스탯과 이중 가산되지 않는다. 합산 캡을 명시한다.
 //   중복 instanceId/charmId 입력은 최고 1개만 적용한다.
 // - 전용 부적 횃불·애니히러스·기드의 영혼은 각 1개만 보유할 수 있다.
+// - 횃불은 일반 경로(addCharm/grantUniqueCharm)로 얻을 수 없다. 오직
+//   같은 trialId의 3보스 완료 정산(recordUberTrialBossKill)만 지급하며,
+//   원장에 charm_acquired로 들어온 횃불 저장본은 무효다. 일반 경로로
+//   들어온 레거시 횃불은 3보스 완료 증거가 있을 때만 별도 검증
+//   마이그레이션(migrateLegacyTorchGrant)으로 정산 기록으로 바꾼다.
+// - #129 보스별 참(charm_salt_warden 등)은 #129 패시브로 이미 적용되므로
+//   이 가방에 장착할 수 없다(같은 참 이중 가산 차단). 횃불과는 별개다.
 // - 횃불은 보스별 최초 처치 참(#129)과 보상 ID가 분리되어 있다.
 //   개별 보스 처치가 아니라 같은 trialId의 3보스 완료 기록에 한 번만
 //   지급되며, 같은 trialId/처치 ID 재전송은 JSON 저장·재로드 후에도
@@ -33,6 +40,17 @@ export const UBER_TRIAL_BOSS_IDS = Object.freeze([
   'uber_moon_butcher',
   'uber_abyss_herdsman',
 ]);
+
+// #129 보스별 최초 처치 참 id (패시브 전용, 가방 장착 금지)
+export const BOSS_CHARM_IDS = Object.freeze([
+  'charm_salt_warden',
+  'charm_moon_butcher',
+  'charm_abyss_herdsman',
+]);
+
+export function isBossCharmId(charmId) {
+  return typeof charmId === 'string' && BOSS_CHARM_IDS.includes(charmId);
+}
 
 // 보상 ID 분리: 보스별 최초 처치 참 vs 3보스 완료 횃불
 export const BOSS_CHARM_REWARD_ID_PREFIX = 'reward:boss-charm:';
@@ -184,6 +202,8 @@ const INSTANCE_KEYS = new Set([
 export function normalizeCharmInstance(raw) {
   if (!isPlainObject(raw) || !keysExactly(raw, INSTANCE_KEYS)) return null;
   if (!isValidId(raw.instanceId) || !isValidId(raw.charmId)) return null;
+  // #129 보스 참은 패시브 스키마 전용이라 가방 인스턴스가 될 수 없다.
+  if (isBossCharmId(raw.charmId)) return null;
   if (!Object.hasOwn(CHARM_SIZE_CELLS, raw.size)) return null;
   if (raw.cells !== CHARM_SIZE_CELLS[raw.size]) return null;
   const unique = UNIQUE_BY_ID.get(raw.charmId) ?? null;
@@ -209,12 +229,13 @@ export function normalizeCharmInstance(raw) {
   return out;
 }
 
-// 일반 부적 인스턴스 생성: 생략한 스탯은 0. 전용 부적 id는 여기서 만들 수 없다.
+// 일반 부적 인스턴스 생성: 생략한 스탯은 0. 전용 부적 id와 #129 보스 참
+// id는 여기서 만들 수 없다.
 export function makeCharmInstance(spec) {
   if (!isPlainObject(spec)) return null;
   const allowed = new Set(['instanceId', 'charmId', 'size', ...STAT_FIELDS]);
   if (!hasOnlyKeys(spec, allowed)) return null;
-  if (isUniqueCharmId(spec.charmId)) return null;
+  if (isUniqueCharmId(spec.charmId) || isBossCharmId(spec.charmId)) return null;
   if (!Object.hasOwn(CHARM_SIZE_CELLS, spec.size)) return null;
   const raw = {
     instanceId: spec.instanceId, charmId: spec.charmId, size: spec.size,
@@ -300,7 +321,7 @@ function normalizeTrialsShape(trials) {
   return out;
 }
 
-export function normalizeCharmBagState(state) {
+function normalizeCharmBagStateInternal(state, allowLegacyTorchAcquired) {
   if (!isPlainObject(state) || !hasOnlyKeys(state, STATE_KEYS)) return null;
   if (state.version !== CHARM_BAG_STATE_VERSION) return null;
   // 소수 은화 보존: 유한한 0 이상 숫자만, 값은 그대로 복사한다 (반올림 금지).
@@ -365,6 +386,10 @@ export function normalizeCharmBagState(state) {
       const held = replayOwned.get(e.instanceId);
       if (e.type === 'charm_acquired') {
         if (held) return null;
+        // 횃불은 3보스 완료 정산(torch_reward)으로만 들어올 수 있다.
+        // 일반 획득 기록의 횃불은 (레거시 마이그레이션 검증 내부 제외) 무효.
+        if (e.charmId === TORCH_CHARM_ID && !allowLegacyTorchAcquired) return null;
+        if (isBossCharmId(e.charmId)) return null;
         if (isUniqueCharmId(e.charmId)) {
           if (e.cells !== CHARM_SIZE_CELLS[UNIQUE_BY_ID.get(e.charmId).size]) return null;
           for (const v of replayOwned.values()) if (v.charmId === e.charmId) return null;
@@ -470,6 +495,66 @@ export function normalizeCharmBagState(state) {
   };
 }
 
+export function normalizeCharmBagState(state) {
+  return normalizeCharmBagStateInternal(state, false);
+}
+
+// 레거시 횃불 마이그레이션 (별도 검증 경로, 일반 획득 경로와 분리).
+// 과거 일반 경로(charm_acquired)로 들어온 횃불 저장본은 그대로는 무효다.
+// 단, 같은 저장본 안에 3보스 완료 증거(trial_completed +
+// torch_reward_denied: 보유 중이라 지급이 거부된 기록)가 있으면, 그
+// 완료 정산을 torch_reward로 바꿔 횃불 스탯·배치·은화를 그대로 보존한다.
+// 완료 증거가 없으면 횃불을 인정하지 않고 무변경 거부한다. RNG 미사용.
+export function migrateLegacyTorchGrant(state) {
+  const strict = normalizeCharmBagState(state);
+  if (strict) return { ok: true, reason: null, migrated: false, state: strict };
+  const legacy = normalizeCharmBagStateInternal(state, true);
+  if (!legacy) return { ok: false, reason: 'invalid_state', migrated: false, state };
+  const acquired = legacy.ledger.filter(
+    (e) => e.type === 'charm_acquired' && e.charmId === TORCH_CHARM_ID,
+  );
+  const torch = legacy.owned.find((c) => c.charmId === TORCH_CHARM_ID) ?? null;
+  const denied = legacy.ledger.find((e) => e.type === 'torch_reward_denied') ?? null;
+  if (acquired.length !== 1 || !torch || acquired[0].instanceId !== torch.instanceId
+    || !denied) {
+    return { ok: false, reason: 'legacy_torch_unverified', migrated: false, state: legacy };
+  }
+  // 원장 재작성: 일반 획득 기록 제거, 최초 거부 기록을 완료 정산으로 교체.
+  // 정산보다 앞에 있던 횃불 배치/제거/폐기 기록은 정산 뒤로 옮겨
+  // 재생 순서(보유 후 배치)를 맞추되 최종 보유·배치 상태는 그대로 둔다.
+  const reward = {
+    type: 'torch_reward', trialId: denied.trialId, rewardId: denied.rewardId,
+    instanceId: torch.instanceId, charmId: TORCH_CHARM_ID, cells: torch.cells,
+  };
+  const before = [];
+  const deferred = [];
+  const after = [];
+  let seenDenied = false;
+  for (const e of legacy.ledger) {
+    if (e === acquired[0]) continue;
+    if (e === denied) { seenDenied = true; continue; }
+    const { seq, ...entry } = e;
+    if (!seenDenied && entry.instanceId === torch.instanceId
+      && entry.type.startsWith('charm_')) deferred.push(entry);
+    else if (seenDenied) after.push(entry);
+    else before.push(entry);
+  }
+  const migratedState = {
+    ...legacy,
+    trials: {
+      ...legacy.trials,
+      [denied.trialId]: { ...legacy.trials[denied.trialId], torchOutcome: 'granted' },
+    },
+    ledger: [...before, reward, ...deferred, ...after]
+      .map((entry, i) => ({ seq: i + 1, ...entry })),
+  };
+  const verified = normalizeCharmBagState(migratedState);
+  if (!verified) {
+    return { ok: false, reason: 'legacy_torch_unverified', migrated: false, state: legacy };
+  }
+  return { ok: true, reason: null, migrated: true, state: verified };
+}
+
 export function createCharmBagState(init) {
   const base = {
     version: CHARM_BAG_STATE_VERSION, silver: 0,
@@ -524,9 +609,17 @@ export function charmBagUsedCells(state) {
 }
 
 // 부적 획득(보유 추가). 전용 부적 중복 보유·instanceId 중복은 거부한다.
+// 횃불은 일반 경로로 획득할 수 없다(3보스 완료 정산 전용). #129 보스
+// 참도 가방에 넣을 수 없다(패시브와 이중 가산 방지).
 export function addCharm(state, instance) {
   const clean = normalizeCharmBagState(state);
   if (!clean) return { ok: false, reason: 'invalid_state', state };
+  if (isPlainObject(instance) && instance.charmId === TORCH_CHARM_ID) {
+    return { ok: false, reason: 'torch_trial_only', state: clean };
+  }
+  if (isPlainObject(instance) && isBossCharmId(instance.charmId)) {
+    return { ok: false, reason: 'boss_charm_passive_only', state: clean };
+  }
   const inst = normalizeCharmInstance(instance);
   if (!inst) return { ok: false, reason: 'invalid_charm', state: clean };
   if (clean.owned.some((c) => c.instanceId === inst.instanceId)) {
@@ -545,10 +638,15 @@ export function addCharm(state, instance) {
 }
 
 // 전용 부적 굴림+획득 원자적. 이미 보유 중이면 RNG를 소비하지 않고 거부한다.
+// 횃불은 여기서 지급하지 않는다: 3보스 완료 정산 전용이라 RNG를
+// 소비하지 않고 torch_trial_only로 거부한다.
 export function grantUniqueCharm(state, charmId, instanceId, rng) {
   const clean = normalizeCharmBagState(state);
   if (!clean) return { ok: false, reason: 'invalid_state', state };
   if (!getUniqueCharm(charmId)) return { ok: false, reason: 'unknown_unique', state: clean };
+  if (charmId === TORCH_CHARM_ID) {
+    return { ok: false, reason: 'torch_trial_only', state: clean };
+  }
   if (!isValidId(instanceId)) return { ok: false, reason: 'invalid_instance_id', state: clean };
   if (clean.owned.some((c) => c.charmId === charmId)) {
     return { ok: false, reason: 'already_owns_unique', state: clean };

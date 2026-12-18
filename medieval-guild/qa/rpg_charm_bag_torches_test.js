@@ -3,10 +3,11 @@
 import { readFileSync } from 'node:fs';
 import {
   CHARM_BAG_CAPACITY_CELLS, CHARM_SIZE_CELLS, CHARM_BONUS_CAPS,
-  UBER_TRIAL_BOSS_IDS, UNIQUE_CHARMS, TORCH_CHARM_ID,
+  UBER_TRIAL_BOSS_IDS, BOSS_CHARM_IDS, UNIQUE_CHARMS, TORCH_CHARM_ID,
+  isBossCharmId,
   getBossCharmRewardId, getTorchRewardId, getUniqueCharm, isUniqueCharmId,
   drawRng, normalizeCharmInstance, makeCharmInstance, rollUniqueCharm,
-  createCharmBagState, normalizeCharmBagState,
+  createCharmBagState, normalizeCharmBagState, migrateLegacyTorchGrant,
   serializeCharmBagState, deserializeCharmBagState,
   ownsCharm, charmBagUsedCells, addCharm, grantUniqueCharm,
   canPlaceCharm, placeCharmInBag, removeCharmFromBag, discardCharm,
@@ -33,6 +34,10 @@ const addAll = (state, instances) => instances.reduce(
 const placeAll = (state, ids) => ids.reduce(
   (s, id) => placeCharmInBag(s, id).state, state,
 );
+// 횃불은 3보스 완료 정산으로만 얻는다 (일반 경로 거부 검증용 헬퍼).
+const completeTrial = (state, trialId, rngValues = [0, 0, 0]) => UBER_TRIAL_BOSS_IDS
+  .reduce((st, bossId, i) => recordUberTrialBossKill(st,
+    { trialId, bossId, killId: `${trialId}-kill-${i}` }, seqRng(rngValues)).state, state);
 
 // 데이터 무결성
 check('capacity 40', CHARM_BAG_CAPACITY_CELLS === 40);
@@ -279,13 +284,32 @@ check('drawRng abnormal null', drawRng(() => NaN) === null && drawRng(() => 1) =
   check('second gheed rejected',
     grantUniqueCharm(g1.state, 'charm_gheeds_fortune', 'gheed-2', () => 0)
       .reason === 'already_owns_unique');
-  check('grant unknown/invalid rejected',
-    grantUniqueCharm(s, 'nope', 'x', () => 0).reason === 'unknown_unique'
-    && grantUniqueCharm(s, TORCH_CHARM_ID, '', () => 0).reason === 'invalid_instance_id'
-    && grantUniqueCharm(s, TORCH_CHARM_ID, 't', () => NaN).reason === 'invalid_rng');
-  check('grant bad rng no change', eq(
-    grantUniqueCharm(s, TORCH_CHARM_ID, 't', () => NaN).state, s,
-  ));
+  check('grant unknown rejected',
+    grantUniqueCharm(s, 'nope', 'x', () => 0).reason === 'unknown_unique');
+  // 횃불 일반 경로 거부: 유효한 instanceId/RNG여도, RNG 미소비·무변경
+  let torchCalls = 0;
+  const grantTorch = grantUniqueCharm(s, TORCH_CHARM_ID, 'torch-general',
+    () => { torchCalls += 1; return 0.999; });
+  check('grant torch general path rejected', !grantTorch.ok
+    && grantTorch.reason === 'torch_trial_only' && eq(grantTorch.state, s)
+    && torchCalls === 0 && !ownsCharm(grantTorch.state, TORCH_CHARM_ID));
+  check('grant torch rejected regardless of instance/rng',
+    grantUniqueCharm(s, TORCH_CHARM_ID, '', () => 0).reason === 'torch_trial_only'
+    && grantUniqueCharm(s, TORCH_CHARM_ID, 't', () => NaN).reason === 'torch_trial_only'
+    && eq(grantUniqueCharm(s, TORCH_CHARM_ID, 't', () => NaN).state, s));
+  // addCharm 일반 경로도 횃불 거부 (굴림 인스턴스를 직접 넣어도)
+  const torchDirect = rollUniqueCharm(TORCH_CHARM_ID, 'torch-direct', seqRng([0, 0, 0]));
+  const addTorch = addCharm(s, torchDirect);
+  check('add torch general path rejected', !addTorch.ok
+    && addTorch.reason === 'torch_trial_only' && eq(addTorch.state, s)
+    && !ownsCharm(addTorch.state, TORCH_CHARM_ID));
+  // 이미 정산으로 횃불을 보유해도 일반 경로는 같은 사유로 거부
+  const settled = completeTrial(s, 'trial-general-check');
+  check('add second torch still trial only',
+    addCharm(settled, torchDirect).reason === 'torch_trial_only'
+    && grantUniqueCharm(settled, TORCH_CHARM_ID, 'torch-2', () => 0)
+      .reason === 'torch_trial_only'
+    && settled.owned.filter((c) => c.charmId === TORCH_CHARM_ID).length === 1);
   // 버리면 재획득 가능
   const dropped = discardCharm(r1.state, 'anni-1').state;
   check('re-grant after discard',
@@ -358,8 +382,8 @@ check('drawRng abnormal null', drawRng(() => NaN) === null && drawRng(() => 1) =
 // 기본 스탯 적용: 저항 상한·입력 무변경·오염 거부
 {
   let s = fresh();
-  s = grantUniqueCharm(s, TORCH_CHARM_ID, 'torch-apply', seqRng([0.999, 0.999, 0.999])).state;
-  s = placeCharmInBag(s, 'torch-apply').state;
+  s = completeTrial(s, 'trial-apply', [0.999, 0.999, 0.999]);
+  s = placeCharmInBag(s, 'torch:trial-apply').state;
   const base = {
     skills: { slash: 10, heal: 1 },
     attributes: { strength: 50, luck: 3 },
@@ -383,6 +407,8 @@ check('drawRng abnormal null', drawRng(() => NaN) === null && drawRng(() => 1) =
     && applyCharmBagBonuses(null, s) === null
     && applyCharmBagBonuses({}, null) === null);
   check('apply empty base ok', applyCharmBagBonuses({}, s).attributes.strength === 20);
+  // 적용 결과(bonus 포함)를 다시 넣으면 거부돼 이중 가산되지 않는다
+  check('re-apply applied result rejected', applyCharmBagBonuses(applied, s) === null);
 }
 
 // 우버 트라이얼: 3보스 완료 시에만 횃불 1회
@@ -469,7 +495,7 @@ check('drawRng abnormal null', drawRng(() => NaN) === null && drawRng(() => 1) =
 // 이미 횃불 보유 중 완료: 지급 거부 + 원장 기록 + 재전송 멱등
 {
   const [b1, b2, b3] = UBER_TRIAL_BOSS_IDS;
-  let s = grantUniqueCharm(fresh(), TORCH_CHARM_ID, 'torch-owned', seqRng([0, 0, 0])).state;
+  let s = completeTrial(fresh(), 'trial-owned');
   s = recordUberTrialBossKill(s, { trialId: 'trial-x', bossId: b1, killId: 'x1' }, () => 0).state;
   s = recordUberTrialBossKill(s, { trialId: 'trial-x', bossId: b2, killId: 'x2' }, () => 0).state;
   let calls = 0;
@@ -479,7 +505,7 @@ check('drawRng abnormal null', drawRng(() => NaN) === null && drawRng(() => 1) =
   check('owned torch grant denied', done.ok && done.completed && !done.torchGranted
     && done.torchDeniedReason === 'already_owns_unique' && calls === 0
     && done.state.owned.filter((c) => c.charmId === TORCH_CHARM_ID).length === 1
-    && done.state.owned.find((c) => c.charmId === TORCH_CHARM_ID).instanceId === 'torch-owned');
+    && done.state.owned.find((c) => c.charmId === TORCH_CHARM_ID).instanceId === 'torch:trial-owned');
   check('denied ledger recorded', done.state.ledger.some(
     (e) => e.type === 'torch_reward_denied' && e.rewardId === getTorchRewardId('trial-x'),
   ) && done.state.trials['trial-x'].torchOutcome === 'denied_already_owned');
@@ -489,7 +515,7 @@ check('drawRng abnormal null', drawRng(() => NaN) === null && drawRng(() => 1) =
   check('denied replay after reload idempotent', replay.ok && replay.duplicate
     && eq(replay.state, loaded));
   // 횃불 버린 뒤 새 trial 완료하면 다시 지급
-  let s2 = discardCharm(done.state, 'torch-owned').state;
+  let s2 = discardCharm(done.state, 'torch:trial-owned').state;
   for (const [i, bossId] of UBER_TRIAL_BOSS_IDS.entries()) {
     s2 = recordUberTrialBossKill(s2,
       { trialId: 'trial-y', bossId, killId: `y${i}` }, seqRng([0, 0, 0])).state;
@@ -600,6 +626,103 @@ check('drawRng abnormal null', drawRng(() => NaN) === null && drawRng(() => 1) =
       : sumCharmBagBonuses(bad) === null)
       && charmBagUsedCells(bad) === null && !canPlaceCharm(bad, 'inst-small-800'));
   }
+}
+
+// #129 보스 참 이중 가산 차단: 패시브 전용이라 가방 장착 불가
+{
+  check('boss charm ids mirror 129', eq(BOSS_CHARM_IDS,
+    ['charm_salt_warden', 'charm_moon_butcher', 'charm_abyss_herdsman'])
+    && BOSS_CHARM_IDS.every((id) => isBossCharmId(id))
+    && !isBossCharmId(TORCH_CHARM_ID) && !isBossCharmId('charm_small_1')
+    && !isBossCharmId(null));
+  for (const bossCharmId of BOSS_CHARM_IDS) {
+    check('make boss charm rejected', makeCharmInstance({
+      instanceId: 'boss-1', charmId: bossCharmId, size: 'grand', charmAllSkills: 1,
+    }) === null);
+    // 위조 인스턴스를 직접 넣어도 addCharm이 거부한다
+    const forged = {
+      ...grand(900, { charmAllSkills: 1, charmAllResist: 15 }), charmId: bossCharmId,
+    };
+    const r = addCharm(fresh(), forged);
+    check('add boss charm rejected', !r.ok
+      && r.reason === 'boss_charm_passive_only' && eq(r.state, fresh()));
+    check('sum boss charm array null', sumCharmBagBonuses([forged]) === null);
+    check('normalize boss charm instance null',
+      normalizeCharmInstance(forged) === null);
+  }
+  // 횃불(가방)과 보스 참(패시브)은 서로 다른 charmId라 정산·배치는 정상
+  let s = completeTrial(fresh(), 'trial-boss-check');
+  s = placeCharmInBag(s, 'torch:trial-boss-check').state;
+  check('torch bag sum unaffected by boss guard',
+    sumCharmBagBonuses(s).charmAllSkills === 3);
+}
+
+// 레거시 일반 경로 횃불: 저장본 무효 + 검증 마이그레이션만 허용
+{
+  const legacyTorch = rollUniqueCharm(TORCH_CHARM_ID, 'torch-legacy', seqRng([0.5, 0.5, 0.5]));
+  // 증거 없는 레거시: charm_acquired만 있는 저장본은 무효, 마이그레이션 거부
+  const unverified = {
+    version: 1, silver: 7.25, owned: [legacyTorch], placedInstanceIds: ['torch-legacy'],
+    trials: {},
+    ledger: [
+      { seq: 1, type: 'charm_acquired', instanceId: 'torch-legacy', charmId: TORCH_CHARM_ID, cells: 3 },
+      { seq: 2, type: 'charm_placed', instanceId: 'torch-legacy', charmId: TORCH_CHARM_ID, cells: 3 },
+    ],
+  };
+  check('legacy torch save invalid', normalizeCharmBagState(unverified) === null
+    && deserializeCharmBagState(JSON.stringify(unverified)) === null);
+  const migBad = migrateLegacyTorchGrant(clone(unverified));
+  check('unverified legacy migration rejected', !migBad.ok
+    && migBad.reason === 'legacy_torch_unverified' && !migBad.migrated
+    && eq(migBad.state, unverified));
+  // 3보스 완료 증거(완료+보유 중 거부)가 있는 레거시만 정산으로 변환
+  const [b1, b2, b3] = UBER_TRIAL_BOSS_IDS;
+  const verifiedLegacy = {
+    version: 1, silver: 7.25, owned: [legacyTorch], placedInstanceIds: ['torch-legacy'],
+    trials: {
+      'trial-legacy': {
+        trialId: 'trial-legacy',
+        bossKills: { [b1]: 'lk1', [b2]: 'lk2', [b3]: 'lk3' },
+        completed: true, torchRewardId: getTorchRewardId('trial-legacy'),
+        torchOutcome: 'denied_already_owned',
+      },
+    },
+    ledger: [
+      { seq: 1, type: 'charm_acquired', instanceId: 'torch-legacy', charmId: TORCH_CHARM_ID, cells: 3 },
+      { seq: 2, type: 'charm_placed', instanceId: 'torch-legacy', charmId: TORCH_CHARM_ID, cells: 3 },
+      { seq: 3, type: 'trial_boss_kill', trialId: 'trial-legacy', bossId: b1, killId: 'lk1' },
+      { seq: 4, type: 'trial_boss_kill', trialId: 'trial-legacy', bossId: b2, killId: 'lk2' },
+      { seq: 5, type: 'trial_boss_kill', trialId: 'trial-legacy', bossId: b3, killId: 'lk3' },
+      { seq: 6, type: 'trial_completed', trialId: 'trial-legacy', rewardId: getTorchRewardId('trial-legacy') },
+      { seq: 7, type: 'torch_reward_denied', trialId: 'trial-legacy', rewardId: getTorchRewardId('trial-legacy'), charmId: TORCH_CHARM_ID, reason: 'already_owns_unique' },
+    ],
+  };
+  check('verified legacy still invalid before migration',
+    normalizeCharmBagState(verifiedLegacy) === null);
+  const mig = migrateLegacyTorchGrant(clone(verifiedLegacy));
+  check('verified legacy migration ok', mig.ok && mig.migrated
+    && normalizeCharmBagState(mig.state) !== null
+    && mig.state.trials['trial-legacy'].torchOutcome === 'granted'
+    && mig.state.ledger.some((e) => e.type === 'torch_reward'
+      && e.rewardId === getTorchRewardId('trial-legacy'))
+    && !mig.state.ledger.some((e) => e.type === 'charm_acquired'
+      && e.charmId === TORCH_CHARM_ID));
+  check('migration preserves torch stats/placed/silver',
+    eq(mig.state.owned.find((c) => c.charmId === TORCH_CHARM_ID), legacyTorch)
+    && eq(mig.state.placedInstanceIds, ['torch-legacy'])
+    && mig.state.silver === 7.25
+    && sumCharmBagBonuses(mig.state).charmAllSkills === 3);
+  // 마이그레이션 후 완료 kill 재전송해도 횃불 중복 없음, 재마이그레이션 무변경
+  const replay = recordUberTrialBossKill(mig.state,
+    { trialId: 'trial-legacy', bossId: b3, killId: 'lk3' }, () => 0.999);
+  check('migrated replay idempotent', replay.ok && replay.duplicate
+    && replay.state.owned.filter((c) => c.charmId === TORCH_CHARM_ID).length === 1);
+  const migAgain = migrateLegacyTorchGrant(mig.state);
+  check('migration idempotent on valid state', migAgain.ok && !migAgain.migrated
+    && eq(migAgain.state, mig.state));
+  check('migration garbage rejected', !migrateLegacyTorchGrant(null).ok
+    && migrateLegacyTorchGrant(null).reason === 'invalid_state'
+    && !migrateLegacyTorchGrant({ version: 9 }).ok);
 }
 
 console.log(`charm_bag_torches: ${pass} pass, ${fail} fail`);
