@@ -192,8 +192,18 @@ export function partyPower(members) {
   return Math.round(total);
 }
 
-// AI 행동 선택(결정론): rng는 [0,1) 반환 함수 인자. 쿨다운/마나 부족 스킬 제외,
-// aiType별 가중치로 선택. 쓸 스킬이 없으면 기본 공격.
+// rng 이중 형식 지원: 함수형 rng()와 엔진 형식 { next() } 모두 [0,1) 추첨 1회.
+// 그 외 형식/비유한 값은 0으로 취급(결정론 유지).
+function drawRng(rng) {
+  let value;
+  if (typeof rng === 'function') value = rng();
+  else if (rng && typeof rng.next === 'function') value = rng.next();
+  else return 0;
+  return Number.isFinite(value) ? value : 0;
+}
+
+// AI 행동 선택(결정론): rng는 함수 또는 { next() } 객체 인자. 쿨다운/마나 부족
+// 스킬 제외, aiType별 가중치로 선택. 쓸 스킬이 없으면 기본 공격.
 export function chooseAiAction(id, battleCtx = {}, rng) {
   const c = getCompanion(id);
   if (!c) return null;
@@ -211,7 +221,7 @@ export function chooseAiAction(id, battleCtx = {}, rng) {
     return w;
   };
   const total = usable.reduce((sum, s) => sum + weight(s), 0);
-  const roll = (typeof rng === 'function' ? rng() : 0) * total;
+  const roll = drawRng(rng) * total;
   let acc = 0;
   for (const s of usable) {
     acc += weight(s);

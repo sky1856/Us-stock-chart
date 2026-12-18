@@ -71,6 +71,20 @@ check('ai deterministic', chooseAiAction('sera', { mp: 70, hpRatio: 0.3 }, () =>
   === chooseAiAction('sera', { mp: 70, hpRatio: 0.3 }, () => 0.5).skillId);
 check('ai unknown null', chooseAiAction('nope', {}, rng) === null);
 
+// 닷 반례 회귀: 엔진 {next()} 형식 RNG도 함수형과 동일하게 추첨 1회.
+// Kaela mp 100, 0.99 -> kaela_final_ember (기존엔 추첨 0회로 kaela_ash_slash).
+let objDraws = 0;
+const engineRng = { next() { objDraws += 1; return 0.99; } };
+check('ai engine rng counterexample', chooseAiAction('kaela', { mp: 100 }, engineRng).skillId === 'kaela_final_ember');
+check('ai engine rng draws once', objDraws === 1);
+check('ai rng forms agree', [0, 0.25, 0.5, 0.75, 0.99].every((v) =>
+  chooseAiAction('kaela', { mp: 100 }, () => v).skillId
+  === chooseAiAction('kaela', { mp: 100 }, { next: () => v }).skillId));
+check('ai invalid rng fallback 0', chooseAiAction('kaela', { mp: 100 }, {}).skillId
+  === chooseAiAction('kaela', { mp: 100 }, () => 0).skillId
+  && chooseAiAction('kaela', { mp: 100 }, { next: () => NaN }).skillId
+  === chooseAiAction('kaela', { mp: 100 }, () => 0).skillId);
+
 // 서사 해금
 check('act1 always', actUnlocked(1, {}) === true);
 check('act2 locked', actUnlocked(2, {}) === false);
