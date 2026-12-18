@@ -214,7 +214,8 @@ export function normalizeBatch6State(b6) {
   } else { try { out.bossLoot = BossLootMod.createBossLootState(); } catch (e) { out.bossLoot = base.bossLoot; } }
   return out;
 }
-/** Z1(#148) — 보스 격파 정산. 실제 격파 receiptId·보스·난이도 일치 시 bonusSilver 1회만 지급. */
+/** Z1(#148) — 보스 격파 정산 어댑터. 모듈·단위 QA 편입용이며, 본체 실전투 타이머(경과 시간·액트·사망) 연동은 후속 분리.
+ *  현재 fsm.js 보스 격파 훅에서는 호출하지 않는다(기존 보스 보상 밸런스 유지). */
 export function b6BossLootSettle(guild, input) {
   const cur = (guild.b6.bossLoot && typeof guild.b6.bossLoot === 'object') ? guild.b6.bossLoot : BossLootMod.createBossLootState();
   const res = BossLootMod.settleBossLoot(cur, input);

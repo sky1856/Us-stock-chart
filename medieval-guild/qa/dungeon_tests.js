@@ -2062,20 +2062,89 @@ export async function runDungeonTests() {
     localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
   });
 
-  test('B6-11 Z1(#148) 보스 로드 시네마틱 정산 — 보스 격파 시 settleBossLoot 실제 호출·bonusSilver 1회 가산', () => {
+  test('B6-11 Z1(#148) 보스 로드 시네마틱 — 모듈 정확 추가액·중복 지급 거부 검증, 본체 보스 격파는 기존 보상 유지(자동 지급 비활성)', () => {
+    const B6 = Rules.GuildModules.Batch6;
+    const Z1 = B6.BossLootMod;
+    ok(Z1 && typeof Z1.settleBossLoot === 'function' && typeof Z1.createBossLootState === 'function', 'Z1 모듈 편입');
+    // DOT 재현 조건: Act III 첫 격파 · 기초 1,500 은화 · 사망/물약 0
+    const base = { bossKind: 'act_boss', act: 3, deaths: 0, potionsUsed: 0, baseSilver: 1500, drops: [] };
+    const z1In = (n, extra) => ({ ...base, receiptId: 'act-boss-defeat:z1enc' + n + ':azgorath', encounterId: 'z1enc' + n, bossId: 'azgorath', ...(extra || {}) });
+    // ① 경과 시간 미기록 — 랭크 없음·랭크 보너스 0, 첫 처치 보너스만 2,000 → bonusSilver 2,000 / total 3,500
+    const noTime = Z1.settleBossLoot(Z1.createBossLootState(), z1In(1));
+    ok(noTime.ok && !noTime.duplicate, '시간 미기록 정산 성공');
+    eq(noTime.settlement.rank, null, '시간 미기록 랭크 없음');
+    eq(noTime.settlement.rankBonusSilver, 0, '시간 미기록 랭크 보너스 0');
+    eq(noTime.settlement.firstKillBonusSilver, 2000, '시간 미기록 첫 처치 보너스 2,000');
+    eq(noTime.settlement.bonusSilver, 2000, '시간 미기록 추가액 2,000');
+    eq(noTime.settlement.totalSilver, 3500, '시간 미기록 총액 3,500');
+    // ② 고정 180초(Act III par) — A · 1,500×0.15=225 + 첫 처치 2,000 → bonusSilver 2,225 / total 3,725
+    const at180 = Z1.settleBossLoot(Z1.createBossLootState(), z1In(2, { elapsedMs: 180000 }));
+    ok(at180.ok && !at180.duplicate, '180초 정산 성공');
+    eq(at180.settlement.rank, 'A', '180초 랭크 A');
+    eq(at180.settlement.rankBonusSilver, 225, '180초 랭크 보너스 225');
+    eq(at180.settlement.firstKillBonusSilver, 2000, '180초 첫 처치 보너스 2,000');
+    eq(at180.settlement.bonusSilver, 2225, '180초 추가액 2,225');
+    eq(at180.settlement.totalSilver, 3725, '180초 총액 3,725');
+    // ③ 실제 600초 — C(2.5배 초과 캡) · 1,500×0.03=45 + 첫 처치 2,000 → bonusSilver 2,045 / total 3,545
+    const at600 = Z1.settleBossLoot(Z1.createBossLootState(), z1In(3, { elapsedMs: 600000 }));
+    ok(at600.ok && !at600.duplicate, '600초 정산 성공');
+    eq(at600.settlement.rank, 'C', '600초 랭크 C');
+    eq(at600.settlement.rankBonusSilver, 45, '600초 랭크 보너스 45');
+    eq(at600.settlement.bonusSilver, 2045, '600초 추가액 2,045');
+    eq(at600.settlement.totalSilver, 3545, '600초 총액 3,545');
+    // ④ 같은 영수증 재호출 — duplicate=true·원래 정산 그대로(추가 지급 없음)·원장 1건
+    const dup = Z1.settleBossLoot(at180.state, z1In(2, { elapsedMs: 60000, baseSilver: 999999 }));
+    ok(dup.ok && dup.duplicate, '같은 영수증 재호출 중복 지급 거부');
+    eq(dup.settlement.bonusSilver, 2225, '재호출해도 원래 추가액 유지');
+    eq(Object.keys(dup.state.entries).length, 1, '재호출 후 원장 1건');
+    eq(dup.state.settledReceiptIds.length, 1, '영수증 원장 중복 없음');
+    // ⑤ 모듈 상태 직렬화→복원 후 재호출도 중복 지급 없음
+    const saved = Z1.serializeBossLootState(at180.state);
+    const restored = Z1.deserializeBossLootState(saved);
+    ok(restored.ok, 'bossLoot 상태 저장/복원');
+    const afterRestore = Z1.settleBossLoot(restored.state, z1In(2, { elapsedMs: 180000 }));
+    ok(afterRestore.ok && afterRestore.duplicate, '재로드 후 같은 영수증 중복 지급 없음');
+    eq(afterRestore.settlement.bonusSilver, 2225, '재로드 후 원래 추가액 유지');
+    eq(Object.keys(afterRestore.state.entries).length, 1, '재로드 후 원장 1건 유지');
+
+    // ── 본체 보스 격파 — Z1 자동 지급 비활성: 기존 보상만 유지(추가 은화·보너스 토스트·Z1 원장 기록 없음) ──
     const { s: v } = enterVillage(9111);
     const w = go(v, { type: 'DUNGEON_WARP', floor: 3 }).s;
     ok(w.rpg.guild.b6.bossLoot && typeof w.rpg.guild.b6.bossLoot === 'object', 'bossLoot 상태 생성');
     const before = w.silver;
+    const beforeLoot = Number(w.rpg.dungeon.activeRun.loot.silver) || 0;
     const kill = go(w, { type: 'DUNGEON_KILL', killId: 'z1-boss-1', enemyType: 'azgorath' });
     const stateAfter = kill.s.rpg.guild.b6.bossLoot;
-    const entries = stateAfter && stateAfter.entries ? Object.keys(stateAfter.entries) : [];
-    ok(entries.length === 1, '정산 원장 1건 기록 (' + entries.join(',') + ')');
-    ok(kill.s.silver > before, '보너스 은화 가산');
-    ok(kill.e.some((e) => e.type === 'TOAST' && /보스 격파 보너스/.test(e.text || '')), '보너스 토스트');
-    // 같은 killId 재전송은 DUNGEON_KILL 자체가 거부 → 2회 가산 없음
+    eq(Object.keys(stateAfter.entries || {}).length, 0, '본체 보스 격파 시 Z1 정산 원장 기록 없음');
+    eq(stateAfter.settledReceiptIds.length, 0, '본체 보스 격파 시 Z1 영수증 원장 없음');
+    eq(kill.s.silver, before, '본체 보스 격파는 기존 보상만 유지(추가 은화 없음)');
+    eq(Number(kill.s.rpg.dungeon.activeRun.loot.silver) || 0, beforeLoot, '기존 전리품 은화 변동 없음');
+    ok(!kill.e.some((e) => e.type === 'TOAST' && /보스 격파 보너스/.test(e.text || '')), 'Z1 보너스 토스트 없음');
+    ok(kill.s.rpg.dungeon.activeRun.bossDefeated === true && kill.s.rpg.dungeon.activeRun.floorCleared === true, '기존 보스 격파 플래그 유지');
+    ok(kill.s.rpg.dungeon.activeRun.pendingDrops.some((d) => d.killId === 'z1-boss-1'), '기존 보스 드롭 생성 유지');
     ok(reduce(kill.s, { type: 'DUNGEON_KILL', killId: 'z1-boss-1', enemyType: 'azgorath' }, ctx).ok === false, '중복 처치 거부');
-    eq(new Set(Object.keys(kill.s.rpg.guild.b6.bossLoot.entries)).size, entries.length, '원장 중복 없음');
+    Save.save(kill.s);
+    const loaded = Save.load();
+    ok(loaded && loaded.rpg.guild.b6.bossLoot
+      && Object.keys(loaded.rpg.guild.b6.bossLoot.entries || {}).length === 0
+      && loaded.rpg.guild.b6.bossLoot.settledReceiptIds.length === 0, '저장/재로드 후 Z1 원장 빈 상태 유지');
+    eq(loaded.silver, kill.s.silver, '저장/재로드 후 은화 변동 없음');
+    localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
+
+    // ── Z1 어댑터(b6BossLootSettle) 경유 정산도 게임 저장/재로드 후 중복 지급 없음(후속 연동 대비) ──
+    const { s: p } = enterVillage(9112);
+    const z1AdapterIn = z1In(9);
+    const a1 = B6.b6BossLootSettle(p.rpg.guild, z1AdapterIn);
+    ok(a1.ok && !a1.duplicate, '어댑터 경유 정산 성공');
+    eq(p.rpg.guild.b6.bossLoot.entries[z1AdapterIn.receiptId].bonusSilver, 2000, '어댑터 기록 추가액 2,000(시간 미기록)');
+    Save.save(p);
+    const pLoaded = Save.load();
+    ok(pLoaded && pLoaded.rpg.guild.b6.bossLoot.settledReceiptIds.length === 1, '게임 저장/재로드 후 Z1 원장 1건 보존');
+    const a2 = B6.b6BossLootSettle(pLoaded.rpg.guild, z1AdapterIn);
+    ok(a2.ok && a2.duplicate, '게임 저장/재로드 후 어댑터 재정산 중복 지급 없음');
+    eq(pLoaded.rpg.guild.b6.bossLoot.settledReceiptIds.length, 1, '재로드 후 어댑터 원장 중복 없음');
+    eq(Object.keys(pLoaded.rpg.guild.b6.bossLoot.entries).length, 1, '재로드 후 어댑터 원장 1건 유지');
+    localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
   });
 
   const passed = results.filter((r) => r.ok).length;

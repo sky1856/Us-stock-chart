@@ -1530,16 +1530,9 @@ export function reduce(state, intent, ctx) {
           if (hit.ok && hit.defeated) effects.push({ type: 'TOAST', text: '월드 보스 격파! — [모험] 탭에서 방어 보상 수령' });
         }
         B6.b6JourneyPush(guild, 'combatRecords', { recordId: 'combat:' + killId, act: actNow, kills: 1, maxCombo: 0 });
-        // Z1(#148) — 보스 격파 시 실제 settleBossLoot 정산: receiptId·보스·난이도 일치, bonusSilver만 1회 가산
-        if (enemy.boss) {
-          try {
-            const bl = B6.b6BossLootSettle(guild, { receiptId: 'bossloot:' + run.id + ':' + killId, bossId: enemy.type, bossKind: 'act_boss', act: 3, difficulty: Dungeon.difficultyOf(s), baseSilver: Math.max(0, Math.round(Number(run.loot.silver) || 0)), elapsedMs: 180000, deaths: Number(guild.counters.deaths) || 0, potionsUsed: Number(run.potionsUsed) || 0 });
-            if (bl && bl.ok && bl.settlement) {
-              const bonus = Math.max(0, Math.floor(Number(bl.settlement.bonusSilver) || 0));
-              if (bonus && !bl.duplicate) { s.silver += bonus; effects.push({ type: 'TOAST', text: '👑 보스 격파 보너스 — ' + (bl.settlement.rank || 'C') + '등급 · 은화 +' + bonus }); }
-            }
-          } catch (e) { /* Z1 실패는 처치 보상에 무해 */ }
-        }
+        // Z1(#148) 보스 로드 시네마틱 — 이번 배치는 모듈·단위 테스트 편입만(본체 실전투 타이머 연동은 후속 분리).
+        // 실제 격파의 경과 시간·액트·사망 기록 없이 하드코딩 값으로 settleBossLoot를 호출하면 기존 보스 보상과
+        // 다른 등급/첫 처치 보너스가 나오므로, 본체 보스 격파 자동 지급은 비활성화해 기존 보상을 그대로 유지한다.
         if (enemy.boss && run.floor === 1) B6.b6WaypointBoss(guild, 'boss_andariel', 'bossrun:' + run.id + ':' + killId);
         if (guild.b6.hardcore.active) B6.b6HardcoreEvent(guild, { type: 'hit', damage: Math.max(1, Math.round((psNow.atk || 16) * 1.75)), turnsUsed: 1 });
         // 정예 팩(#141) — 다음 살아 있는 개체 1체
