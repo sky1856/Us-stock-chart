@@ -15,6 +15,18 @@
 //   반경 안에 있어도 자동루팅 대상에서 제외한다. 보호가 풀린 뒤
 //   (protected:false 로 다시 제출)에는 수령할 수 있다. 단, 이미
 //   수령한 dropId 는 보호 여부와 무관하게 재수령 불가다.
+// - 닷 보완: 실제 좌표/권위 있는 거리가 없는 드롭은 (0,0) 에 있는
+//   것으로 처리하지 않는다. 거리 확정 불가면 missing_position 으로
+//   미처리로 남기고 처리 ID도 기록하지 않는다(좌표가 생기면 수령 가능).
+// - 닷 보완: 보호 판정은 #91 loot_filter_codex protectionReason 과
+//   같은 기준(유물/퀘스트/장착/잠금/전설/세트/보석/미지 등급)을 쓴다.
+//   #91 이 아직 main 에 없어 import 대신 기준을 맞췄고, 머지 후에는
+//   isProtectedDrop 을 #91 판정으로 교체하면 된다. 등급 필드가 아예
+//   없는 드롭(은화 등)은 등급 보호 대상이 아니다.
+// - 닷 보완: 수동 줍기·펫 줍기·자동분해(#91 settleLootDismantles)는
+//   같은 processedDropIds 원장을 공유한다. ctx.processedDropIds 에
+//   이미 있는 ID 는 펫이 줍지 않고, 펫이 주운 ID 는 반환
+//   processedDropIds 에 합쳐져 수동/분해 쪽이 다시 소비할 수 없다.
 //
 // 상태 형태 (본체가 저장):
 //   { pets: { [petId]: { stars: 1..3 } }, activePetId: string|null,
@@ -269,43 +281,107 @@ export function lootRadius(state) {
 }
 
 // ── 자동루팅 ───────────────────────────────────────────────────────
-// drops: [{ dropId, x, y, protected?, ownerId?, ... }] — 위치 대신
-// distance 를 직접 줘도 된다. ctx: { x, y, playerId } 플레이어 위치.
-// 수령 조건: 장착 펫 있음 + dropId 있음 + 미처리 ID + 보호 아님 +
-// 반경 이내. 수령한 dropId 는 새 상태 lootedDropIds 에 기록되어
-// 같은 드롭 재제출(처리 ID 재사용) 시 already_looted 로 차단된다.
-// 반환 collected 는 원본 드롭 객체 참조 그대로(본체가 지급 처리).
+// drops: [{ dropId, x, y, protected?, ownerId?, grade?, ... }] — 위치
+// 대신 distance 를 직접 줘도 된다. ctx: { x, y, playerId,
+// processedDropIds } 플레이어 위치와 공용 처리 원장.
+// 수령 조건: 장착 펫 있음 + 유효 dropId(비어 있지 않은 문자열, #91
+// validDropId 와 동일) + 미처리 ID + 보호 아님 + 실제 거리 확정 +
+// 반경 이내. 좌표·거리가 없으면 (0,0) 으로 간주하지 않고
+// missing_position 으로 미처리로 남긴다(처리 ID 미기록).
+// 반환 collected 는 원본 드롭 객체 참조 그대로(본체가 지급 처리),
+// processedDropIds 는 ctx 원장 + 이번 수령 ID 로, 본체가 수동 줍기·
+// 자동분해와 같은 원장에 한 번에 저장해야 한다.
+
+const KNOWN_GRADES = new Set([
+  'common', 'uncommon', 'rare', 'epic', 'legendary', 'relic', 'set',
+  '일반', '고급', '희귀', '영웅', '전설', '유물', '세트',
+]);
+
+// #91 protectionReason 과 같은 기준 + 펫 전용(protected 플래그·타인
+// 소유). 보호 사유 문자열 또는 null. 수동 줍기는 이 판정과 무관하게
+// 본체가 처리할 수 있으나, 자동 행동(펫·분해)은 보호품을 건드리지
+// 않는다.
+export function protectedDropReason(drop, ctx = {}) {
+  if (!isPlainObject(drop)) return 'invalid_drop';
+  if (drop.protected === true) return 'protected';
+  if (drop.ownerId !== undefined && drop.ownerId !== null
+    && String(drop.ownerId) !== String(ctx.playerId ?? '')) return 'other_owner';
+  const rawGrade = drop.grade ?? drop.rarity;
+  const grade = typeof rawGrade === 'string' ? rawGrade.trim().toLowerCase() : null;
+  if (rawGrade !== undefined && rawGrade !== null && !KNOWN_GRADES.has(grade)) {
+    return 'unknown_grade';
+  }
+  const tags = new Set((Array.isArray(drop.tags) ? drop.tags : [])
+    .filter((t) => typeof t === 'string').map((t) => t.trim().toLowerCase()));
+  const kind = typeof (drop.kind ?? drop.type ?? drop.category ?? drop.slot) === 'string'
+    ? String(drop.kind ?? drop.type ?? drop.category ?? drop.slot).trim().toLowerCase() : '';
+  if (grade === 'relic' || grade === '유물' || drop.isRelic === true || drop.relic === true
+    || kind === 'relic' || kind === '유물' || tags.has('relic') || tags.has('유물')) return 'relic';
+  if (drop.isQuest === true || drop.questItem === true || drop.quest === true
+    || kind === 'quest' || kind === '퀘스트' || tags.has('quest') || tags.has('퀘스트')) return 'quest_item';
+  if (drop.equipped === true || drop.isEquipped === true || tags.has('equipped') || tags.has('장착')) return 'equipped';
+  if (drop.locked === true || drop.isLocked === true || tags.has('locked') || tags.has('잠금')) return 'locked';
+  if (grade === 'legendary' || grade === '전설') return 'legendary';
+  if (drop.isSet === true || (typeof drop.setId === 'string' && drop.setId !== '')
+    || (typeof drop.set === 'string' && drop.set !== '')
+    || kind === 'set' || kind === '세트' || tags.has('set') || tags.has('세트')) return 'set_item';
+  if (drop.isGem === true || kind === 'gem' || kind === '보석' || tags.has('gem') || tags.has('보석')
+    || (Array.isArray(drop.socketedGems) && drop.socketedGems.some((g) => g != null))
+    || (Array.isArray(drop.sockets) && drop.sockets.some((g) => g != null))) return 'gem';
+  return null;
+}
+export const isProtectedDrop = (drop, ctx = {}) => protectedDropReason(drop, ctx) !== null;
+
+const finiteNum = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+// 실제 거리. 권위 있는 distance(유한·0 이상) 또는 드롭·플레이어 양쪽
+// 좌표가 모두 유한할 때만 확정한다. 아니면 null(미처리).
+export function dropDistance(drop, ctx = {}) {
+  if (!isPlainObject(drop)) return null;
+  const d = finiteNum(drop.distance);
+  if (d !== null) return d >= 0 ? d : null;
+  const dx = finiteNum(drop.x); const dy = finiteNum(drop.y);
+  const px = finiteNum(ctx.x); const py = finiteNum(ctx.y);
+  if (dx === null || dy === null || px === null || py === null) return null;
+  return Math.hypot(dx - px, dy - py);
+}
+
 export function autoLoot(state, drops, ctx = {}) {
   const s = normalizePetState(state);
   const radius = lootRadius(s);
   const collected = [];
   const skipped = [];
-  if (!Array.isArray(drops)) return { state: s, collected, skipped, radius };
-  const processed = new Set(s.lootedDropIds);
-  const px = num(ctx.x); const py = num(ctx.y);
+  const shared = Array.isArray(ctx.processedDropIds)
+    ? ctx.processedDropIds.filter((id) => typeof id === 'string' && id.trim() !== '')
+    : [];
+  const processed = new Set([...s.lootedDropIds, ...shared]);
+  if (!Array.isArray(drops)) {
+    return { state: s, collected, skipped, radius, processedDropIds: [...processed] };
+  }
   for (const drop of drops) {
     if (!isPlainObject(drop)) { skipped.push({ dropId: null, reason: 'invalid_drop' }); continue; }
-    const rawId = drop.dropId;
-    if (rawId === undefined || rawId === null || rawId === '') {
+    const rawId = drop.dropId ?? drop.uid;
+    if (typeof rawId !== 'string' || rawId.trim() === '') {
       skipped.push({ dropId: null, reason: 'missing_drop_id' });
       continue;
     }
-    const dropId = String(rawId);
+    const dropId = rawId;
     if (processed.has(dropId)) { skipped.push({ dropId, reason: 'already_looted' }); continue; }
     if (radius <= 0) { skipped.push({ dropId, reason: 'no_active_pet' }); continue; }
-    const isProtected = drop.protected === true
-      || (drop.ownerId !== undefined && drop.ownerId !== null
-        && String(drop.ownerId) !== String(ctx.playerId ?? ''));
-    if (isProtected) { skipped.push({ dropId, reason: 'protected' }); continue; }
-    const distance = typeof drop.distance === 'number' && Number.isFinite(drop.distance)
-      ? Math.abs(drop.distance)
-      : Math.hypot(num(drop.x) - px, num(drop.y) - py);
+    const guard = protectedDropReason(drop, ctx);
+    if (guard) { skipped.push({ dropId, reason: 'protected', guard }); continue; }
+    const distance = dropDistance(drop, ctx);
+    if (distance === null) { skipped.push({ dropId, reason: 'missing_position' }); continue; }
     if (distance > radius) { skipped.push({ dropId, reason: 'out_of_range', distance }); continue; }
     processed.add(dropId);
     collected.push(drop);
   }
+  const collectedIds = collected.map((d) => d.dropId ?? d.uid);
   const lootedDropIds = collected.length
-    ? [...s.lootedDropIds, ...collected.map((d) => String(d.dropId))]
+    ? [...s.lootedDropIds, ...collectedIds.filter((id) => !s.lootedDropIds.includes(id))]
     : s.lootedDropIds;
-  return { state: { ...s, lootedDropIds }, collected, skipped, radius };
+  return {
+    state: { ...s, lootedDropIds }, collected, collectedIds, skipped, radius,
+    processedDropIds: [...processed],
+  };
 }

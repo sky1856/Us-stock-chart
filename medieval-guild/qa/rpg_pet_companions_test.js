@@ -3,6 +3,7 @@ import {
   PETS, MAX_STARS, getPet, createPetState, normalizePetState, validatePetState,
   canRecruit, recruitPet, rollRecruitAttempt, evolveCost, evolvePet,
   equipPet, unequipPet, activePet, petPassive, lootRadius, autoLoot, ownedPets,
+  protectedDropReason, isProtectedDrop, dropDistance,
 } from '../src/rpg/pet_companions.js';
 
 let pass = 0, fail = 0;
@@ -149,6 +150,68 @@ check('드롭 목록 비배열 안전', autoLoot(eq1.state, null, {}).collected.
 check('정상 상태 검증 통과', validatePetState(loot1.state).length === 0);
 check('중복 looted ID 검증 표시', validatePetState(
   { pets: {}, activePetId: null, lootedDropIds: ['a', 'a'] }).includes('duplicate_looted_drop_id'));
+
+// ── 닷 보완: 좌표·거리 없는 드롭은 (0,0) 처리 금지 ────────────────
+const noPos = autoLoot(eq1.state, [{ dropId: 'np1', silver: 10 }], { x: 0, y: 0 });
+check('좌표 없는 드롭 미수거·미기록', noPos.collected.length === 0
+  && noPos.skipped[0].reason === 'missing_position'
+  && !noPos.state.lootedDropIds.includes('np1')
+  && !noPos.processedDropIds.includes('np1'));
+check('좌표 생기면 나중에 수령 가능',
+  autoLoot(noPos.state, [{ dropId: 'np1', x: 1, y: 0 }], { x: 0, y: 0 }).collected.length === 1);
+for (const [name, drop, ctx] of [
+  ['x만 있는 드롭', { dropId: 'np2', x: 0 }, { x: 0, y: 0 }],
+  ['NaN 좌표', { dropId: 'np3', x: NaN, y: 0 }, { x: 0, y: 0 }],
+  ['문자열 좌표', { dropId: 'np4', x: '0', y: '0' }, { x: 0, y: 0 }],
+  ['플레이어 좌표 없음', { dropId: 'np5', x: 0, y: 0 }, {}],
+  ['음수 distance', { dropId: 'np6', distance: -1 }, {}],
+  ['NaN distance·좌표 없음', { dropId: 'np7', distance: NaN }, { x: 0, y: 0 }],
+]) {
+  const r = autoLoot(eq1.state, [drop], ctx);
+  check(`${name} 미처리`, r.collected.length === 0
+    && r.skipped[0].reason === 'missing_position' && r.state.lootedDropIds.length === 0);
+}
+check('dropDistance 확정 불가 null·실좌표 계산',
+  dropDistance({ x: 3, y: 4 }, { x: 0, y: 0 }) === 5
+  && dropDistance({}, { x: 0, y: 0 }) === null
+  && dropDistance({ distance: 2 }, {}) === 2);
+check('숫자 dropId 무효(#91 기준)',
+  autoLoot(eq1.state, [{ dropId: 7, x: 0, y: 0 }], { x: 0, y: 0 }).skipped[0].reason === 'missing_drop_id');
+
+// ── 닷 보완: #91 보호 판정 공유 ────────────────────────────────────
+for (const [name, drop] of [
+  ['잠금', { dropId: 'g1', x: 0, y: 0, locked: true }],
+  ['전설 등급', { dropId: 'g2', x: 0, y: 0, grade: 'legendary' }],
+  ['퀘스트', { dropId: 'g3', x: 0, y: 0, isQuest: true }],
+  ['유물', { dropId: 'g4', x: 0, y: 0, grade: 'relic' }],
+  ['세트', { dropId: 'g5', x: 0, y: 0, setId: 's1' }],
+  ['보석 소켓', { dropId: 'g6', x: 0, y: 0, sockets: ['gem1'] }],
+  ['미지 등급', { dropId: 'g7', x: 0, y: 0, grade: 'mythic?' }],
+  ['장착 중', { dropId: 'g8', x: 0, y: 0, equipped: true }],
+]) {
+  const r = autoLoot(eq1.state, [drop], { x: 0, y: 0 });
+  check(`보호(${name}) 펫 미수거·미기록`, r.collected.length === 0
+    && r.skipped[0].reason === 'protected' && isProtectedDrop(drop, {}));
+}
+check('일반 등급·무등급 은화는 보호 아님',
+  protectedDropReason({ grade: 'common' }, {}) === null
+  && protectedDropReason({ silver: 10 }, {}) === null);
+
+// ── 닷 보완: 수동·펫·자동분해 공용 processedDropIds 원장 ──────────
+// 수동 줍기/분해가 먼저 소비한 ID는 펫이 다시 줍지 않는다.
+const manualFirst = autoLoot(eq1.state, [{ dropId: 'm1', x: 0, y: 0 }],
+  { x: 0, y: 0, processedDropIds: ['m1'] });
+check('공용 원장 선소비 ID 펫 차단', manualFirst.collected.length === 0
+  && manualFirst.skipped[0].reason === 'already_looted');
+// 펫이 주운 ID는 반환 원장에 합쳐져 수동/분해 쪽 재소비를 막는다.
+const petFirst = autoLoot(eq1.state, [{ dropId: 'm2', x: 0, y: 0 }],
+  { x: 0, y: 0, processedDropIds: ['m1'] });
+check('펫 수령 ID 공용 원장 합산', petFirst.collectedIds.join() === 'm2'
+  && petFirst.processedDropIds.join() === 'm1,m2');
+check('펫 수령 후 같은 원장으로 재제출 차단',
+  autoLoot(petFirst.state, [{ dropId: 'm2', x: 0, y: 0 }],
+    { x: 0, y: 0, processedDropIds: petFirst.processedDropIds }).collected.length === 0);
+
 
 for (const r of results) if (!r.ok) console.log('FAIL:', r.name);
 console.log(`pet_companions: ${pass} pass, ${fail} fail`);
