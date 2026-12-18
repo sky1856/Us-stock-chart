@@ -9,6 +9,8 @@ import {
   autoPlace, removeCharm, removeCharmAt, moveCharm, clearGrid,
   sumPassiveStats, gridSummary, existingBonusOf, cappedDropRate,
   cappedMagicFind, effectivePassiveStats, rollCharm, rngValue,
+  makeCharmDropId, assignDropId, isPreviewCharm, hasDropId,
+  transferCharmToGrid, returnCharmToBag, validatePersistableState,
 } from '../src/rpg/abyss_talents.js';
 
 let pass = 0; let fail = 0;
@@ -172,12 +174,15 @@ check('NaN stat blocked',
 check('forged huge stat blocked',
   placeCharm(g, { uid: 'u8', size: 'small', stats: { magicFind: 9999 } }, 5, 0).reason
     === 'stat_over_max');
-check('custom charm ok with aliases', (() => {
-  const r = placeCharm(createGrid(),
-    { uid: 'custom-1', size: '중형', stats: { hp: 15, dropRate: 7 } }, 0, 0);
-  return r.ok && r.placement.height === 2
-    && sumPassiveStats(r.grid).life === 15
-    && sumPassiveStats(r.grid).magicFind === 7;
+check('unregistered template with size+stats rejected unchanged', (() => {
+  const before = createGrid();
+  const r = placeCharm(before,
+    { uid: 'custom-1', templateId: 'nope', size: '중형', stats: { hp: 15, dropRate: 7 } }, 0, 0);
+  const r2 = placeCharm(before,
+    { uid: 'custom-2', size: '중형', stats: { hp: 15 } }, 0, 0);
+  return !r.ok && r.reason === 'unknown_charm' && r.grid.placements.length === 0
+    && !r2.ok && r2.reason === 'unknown_charm'
+    && sumPassiveStats(r.grid).life === 0;
 })());
 check('resolveCharm catalog', resolveCharm('ember_shard').charm.stats.life === 12);
 check('resolveCharm garbage', resolveCharm(42).ok === false
@@ -386,7 +391,7 @@ function seqRngObj(values) {
 }
 const rolledFn = rollCharm(seqRng([0.1, 0.5, 0.25]));
 const rolledObj = rollCharm(seqRngObj([0.1, 0.5, 0.25]));
-check('roll function rng ok', rolledFn.ok && rolledFn.charm.uid.startsWith('rolled-'));
+check('roll without dropId is preview uid null', rolledFn.ok && rolledFn.charm.uid === null && rolledFn.charm.preview === true);
 check('roll both rng forms identical', eq(rolledFn.charm, rolledObj.charm));
 check('roll deterministic same sequence',
   eq(rollCharm(seqRng([0.9, 0.9, 0.9])).charm,
@@ -411,6 +416,97 @@ check('rngValue both forms + clamp',
   rngValue(() => 0.5) === 0.5 && rngValue({ next: () => 0.5 }) === 0.5
   && rngValue(() => 5) < 1 && rngValue(() => -1) === 0
   && rngValue(null) === null);
+
+// ── 닷 #97: 영속 발급 ID 분리 · 미등록 거부 · 원자 이동 ──────────
+check('makeCharmDropId', makeCharmDropId('save1', 3) === 'drop_save1_3'
+  && makeCharmDropId('', 1) === null && makeCharmDropId('s', -1) === null
+  && makeCharmDropId('s', 1.5) === null);
+// 같은 소형 템플릿·같은 ID 난수, 생명력 10 vs 14 인 서로 다른 드롭
+const dropA = rollCharm(seqRng([0, 0, 0.5]), { size: 'small' }).charm;
+const dropB = rollCharm(seqRng([0, 0.9167, 0.5]), { size: 'small' }).charm;
+check('dot counterexample rolls life 10 and 14 preview',
+  dropA.templateId === 'ember_shard' && dropB.templateId === 'ember_shard'
+  && dropA.stats.life === 10 && dropB.stats.life === 14
+  && dropA.uid === null && dropB.uid === null && isPreviewCharm(dropA));
+check('preview not placeable unchanged', (() => {
+  const r1 = placeCharm(createGrid(), dropA, 0, 0);
+  const r2 = autoPlace(createGrid(), dropB);
+  return !r1.ok && r1.reason === 'preview_charm' && r1.grid.placements.length === 0
+    && !r2.ok && r2.reason === 'preview_charm';
+})());
+const issuedA = assignDropId(dropA, makeCharmDropId('save1', 1));
+const issuedB = assignDropId(dropB, makeCharmDropId('save1', 2));
+check('issued drops both placeable no duplicate_id', (() => {
+  let gg = placeCharm(createGrid(), issuedA.charm, 0, 0).grid;
+  const r = placeCharm(gg, issuedB.charm, 1, 0);
+  return issuedA.ok && issuedB.ok && hasDropId(issuedA.charm)
+    && r.ok && sumPassiveStats(r.grid).life === 24;
+})());
+check('assignDropId conflict + invalid', (() => {
+  const again = assignDropId(issuedA.charm, issuedA.charm.uid);
+  const conflict = assignDropId(issuedA.charm, 'drop_other_9');
+  return again.ok && again.reason === 'already_assigned'
+    && !conflict.ok && conflict.reason === 'drop_id_conflict'
+    && !assignDropId(dropA, '').ok && !assignDropId(dropA, null).ok;
+})());
+check('roll with issued dropId persistent placeable', (() => {
+  const r = rollCharm(seqRng([0, 0, 0.5]), { size: 'small', dropId: 'drop_s_7' });
+  return r.charm.uid === 'drop_s_7' && r.charm.preview === false
+    && placeCharm(createGrid(), r.charm, 0, 0).ok;
+})());
+check('preview placement in saved grid sanitized + validate error', (() => {
+  const corruptPreview = { placements: [{ ...dropA, x: 0, y: 0 }] };
+  const v = validateGrid(corruptPreview);
+  return sanitizeGrid(corruptPreview).placements.length === 0
+    && sumPassiveStats(corruptPreview).life === 0
+    && v.errors.some((e) => e.reason === 'preview_charm');
+})());
+check('unregistered in saved grid dropped', (() => {
+  const bad = { placements: [{ uid: 'x1', templateId: 'nope', size: 'small', stats: { life: 99 }, x: 0, y: 0 }] };
+  return sanitizeGrid(bad).placements.length === 0 && sumPassiveStats(bad).life === 0;
+})());
+// 가방 → 격자 원자 이동 + 저장/재접속 왕복
+const bagState = { bag: [issuedA.charm, issuedB.charm], grid: createGrid() };
+const movedState = transferCharmToGrid(bagState, issuedA.charm.uid, 0, 0);
+check('transfer bag->grid atomic', movedState.ok
+  && movedState.state.bag.length === 1
+  && movedState.state.grid.placements.length === 1
+  && bagState.bag.length === 2 && bagState.grid.placements.length === 0
+  && validatePersistableState(movedState.state).ok);
+check('transfer failures unchanged same state', (() => {
+  const overlap = transferCharmToGrid(movedState.state, issuedB.charm.uid, 0, 0);
+  const missing = transferCharmToGrid(movedState.state, 'drop_nope_1', 1, 0);
+  const again = transferCharmToGrid(movedState.state, issuedA.charm.uid, 1, 0);
+  return !overlap.ok && overlap.state === movedState.state
+    && !missing.ok && missing.reason === 'not_in_bag' && missing.state === movedState.state
+    && !again.ok && again.state === movedState.state;
+})());
+check('transfer unregistered/preview bag record rejected unchanged', (() => {
+  const st = { bag: [{ uid: 'bad-1', templateId: 'nope', size: 'small', stats: { life: 5 } }, dropB], grid: createGrid() };
+  const r = transferCharmToGrid(st, 'bad-1', 0, 0);
+  return !r.ok && r.reason === 'unknown_charm' && r.state === st
+    && !validatePersistableState(st).ok;
+})());
+check('save/reconnect roundtrip then transfer + no double', (() => {
+  const revived = JSON.parse(JSON.stringify(movedState.state));
+  const r = transferCharmToGrid(revived, issuedB.charm.uid, 1, 0);
+  const revived2 = JSON.parse(JSON.stringify(r.state));
+  const dup = transferCharmToGrid(revived2, issuedB.charm.uid, 2, 0);
+  return r.ok && sumPassiveStats(r.state.grid).life === 24
+    && validatePersistableState(revived2).ok
+    && !dup.ok && dup.state === revived2;
+})());
+check('return to bag atomic + duplicate blocked', (() => {
+  const r = returnCharmToBag(movedState.state, issuedA.charm.uid);
+  const dup = returnCharmToBag(r.state, issuedA.charm.uid);
+  return r.ok && r.state.bag.length === 2 && r.state.grid.placements.length === 0
+    && validatePersistableState(r.state).ok && !dup.ok && dup.state === r.state;
+})());
+check('validatePersistableState bag+grid same uid blocked', (() => {
+  const st = { bag: [issuedA.charm], grid: movedState.state.grid };
+  return !validatePersistableState(st).ok;
+})());
+
 
 console.log(`\n${pass} pass, ${fail} fail`);
 if (fail > 0) process.exit(1);

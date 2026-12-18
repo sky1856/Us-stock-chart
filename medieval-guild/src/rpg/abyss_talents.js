@@ -189,11 +189,14 @@ export function validateCharmData() {
 // - 'ember_shard' 카탈로그 id 문자열 (uid 도 같은 값)
 // - { uid, templateId } 소유 인스턴스 (uid 가 고유 ID)
 // - { uid, templateId, stats } 굴림으로 스탯이 달라진 인스턴스
-// - { uid, size, stats, name? } 카탈로그에 없는 커스텀 부적
-// 카탈로그 부적의 크기는 템플릿이 정한다. 다른 크기를 주장하면 실패.
+// 미등록 templateId 는 size/stats 를 함께 넣어도 거부한다(unknown_charm).
+// 커스텀 부적은 지원하지 않는다. 카탈로그 부적의 크기는 템플릿이 정한다.
+// 영속 드롭은 저장된 발급 ID(dropId/uid)를 가진 레코드만 배치할 수 있고,
+// 무ID 굴림(uid:null, preview:true)은 미리보기 전용이라 배치·저장 불가다.
 function uidOf(input) {
+  if (isPlainObject(input) && 'uid' in input && input.uid === null) return null;
   const raw = isPlainObject(input)
-    ? input.uid ?? input.instanceId ?? input.id ?? input.templateId ?? input.charmId
+    ? input.uid ?? input.dropId ?? input.instanceId ?? input.id ?? input.templateId ?? input.charmId
     : input;
   if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw);
   return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
@@ -207,21 +210,23 @@ export function resolveCharm(input) {
     return {
       ok: true, reason: 'ok',
       charm: {
-        uid: template.id, templateId: template.id, name: template.name,
+        uid: template.id, dropId: template.id, preview: false, persistent: true,
+        templateId: template.id, name: template.name,
         size: template.size, width: 1, height: template.height,
         unique: template.unique, stats: { ...template.stats },
       },
     };
   }
   if (!isPlainObject(input)) return fail('unknown_charm');
-  const uid = uidOf(input);
-  if (!uid) return fail('invalid_id');
+  const preview = input.preview === true || ('uid' in input && input.uid === null)
+    || ('dropId' in input && input.dropId === null);
+  const uid = preview ? null : uidOf(input);
+  if (!preview && !uid) return fail('invalid_id');
   const templateId = typeof (input.templateId ?? input.charmId) === 'string'
     ? (input.templateId ?? input.charmId).trim()
     : typeof input.id === 'string' && CHARM_BY_ID.has(input.id.trim())
       ? input.id.trim() : null;
   const template = templateId ? CHARM_BY_ID.get(templateId) : null;
-  if (templateId && !template && input.stats === undefined) return fail('unknown_charm');
 
   const claimedSize = input.size !== undefined
     ? normalizeSize(input.size)
@@ -230,39 +235,62 @@ export function resolveCharm(input) {
     return fail('invalid_size');
   }
   if (input.width !== undefined && input.width !== 1) return fail('invalid_size');
-
-  if (template) {
-    if (claimedSize && claimedSize !== template.size) return fail('invalid_size');
-    let stats = { ...template.stats };
-    if (input.stats !== undefined) {
-      const norm = normalizeStats(input.stats);
-      if (!norm.ok) return fail(norm.reason);
-      stats = norm.stats;
-    }
-    return {
-      ok: true, reason: 'ok',
-      charm: {
-        uid, templateId: template.id,
-        name: typeof input.name === 'string' && input.name ? input.name : template.name,
-        size: template.size, width: 1, height: template.height,
-        unique: template.unique, stats,
-      },
-    };
+  let stats = null;
+  if (input.stats !== undefined) {
+    const norm = normalizeStats(input.stats);
+    if (!norm.ok) return fail(norm.reason);
+    stats = norm.stats;
   }
-
-  // 커스텀 부적: 크기와 스탯이 모두 있어야 한다.
-  if (!claimedSize) return fail(input.size === undefined ? 'unknown_charm' : 'invalid_size');
-  if (input.stats === undefined) return fail('unknown_charm');
-  const norm = normalizeStats(input.stats);
-  if (!norm.ok) return fail(norm.reason);
+  // 미등록 템플릿은 size/stats 가 있어도 거부한다. 신뢰된 인벤토리의
+  // 등록 템플릿/발급 레코드에서만 가져온다.
+  if (!template) return fail('unknown_charm');
+  if (claimedSize && claimedSize !== template.size) return fail('invalid_size');
   return {
     ok: true, reason: 'ok',
     charm: {
-      uid, templateId: templateId || uid,
-      name: typeof input.name === 'string' && input.name ? input.name : uid,
-      size: claimedSize, width: 1, height: CHARM_SIZES[claimedSize].height,
-      unique: input.unique === true, stats: norm.stats,
+      uid, dropId: uid, preview, persistent: !preview,
+      templateId: template.id,
+      name: typeof input.name === 'string' && input.name ? input.name : template.name,
+      size: template.size, width: 1, height: template.height,
+      unique: template.unique, stats: stats || { ...template.stats },
     },
+  };
+}
+
+// ── 영속 드롭 발급 ID ─────────────────────────────────────────────
+// #77 과 같은 기준: 영속 드롭 ID 는 본체가 저장 카운터로 발급한다
+// (drop_<saveId>_<counter>). 굴림 난수로 ID 를 만들지 않으므로 같은
+// 템플릿·같은 난수라도 서로 다른 드롭이 충돌하지 않는다.
+export function makeCharmDropId(saveId, counter) {
+  const save = typeof saveId === 'string' ? saveId.trim() : '';
+  if (!save || !Number.isInteger(counter) || counter < 0) return null;
+  return `drop_${save}_${counter}`;
+}
+export const makeDropId = makeCharmDropId;
+
+export function isPreviewCharm(charm) {
+  return isPlainObject(charm)
+    && (charm.preview === true || charm.uid === null || charm.dropId === null);
+}
+
+export function hasDropId(charm) {
+  return isPlainObject(charm) && !isPreviewCharm(charm) && !!uidOf(charm);
+}
+
+// 미리보기 굴림에 발급 ID 를 붙여 영속 레코드로 만든다. 이미 발급된
+// 레코드에 다른 ID 를 붙이려 하면 거부한다(같은 ID 재부착은 멱등).
+export function assignDropId(charm, dropId) {
+  const resolved = resolveCharm(charm);
+  if (!resolved.ok) return { ok: false, reason: resolved.reason, charm: null };
+  const id = typeof dropId === 'string' && dropId.trim() ? dropId.trim() : null;
+  if (!id) return { ok: false, reason: 'invalid_id', charm: null };
+  const current = resolved.charm;
+  if (!current.preview && current.uid !== id) {
+    return { ok: false, reason: 'drop_id_conflict', charm: null };
+  }
+  return {
+    ok: true, reason: current.preview ? 'assigned' : 'already_assigned',
+    charm: { ...current, uid: id, dropId: id, preview: false, persistent: true },
   };
 }
 
@@ -282,6 +310,7 @@ function placementFromRaw(raw) {
   if (!isPlainObject(raw)) return { ok: false, reason: 'invalid_placement' };
   const resolved = resolveCharm(raw);
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
+  if (resolved.charm.preview) return { ok: false, reason: 'preview_charm' };
   const { x, y } = raw;
   if (!Number.isInteger(x) || !Number.isInteger(y)) {
     return { ok: false, reason: 'invalid_position' };
@@ -415,6 +444,7 @@ export function canPlace(grid, charmInput, x, y) {
   const pos = parsePosition(x, y);
   const resolved = resolveCharm(charmInput);
   if (!resolved.ok) return { ok: false, reason: resolved.reason, cells: [] };
+  if (resolved.charm.preview) return { ok: false, reason: 'preview_charm', cells: [] };
   const reason = checkPlacement(sanitizeGrid(grid).placements, resolved.charm, pos.x, pos.y);
   return {
     ok: !reason,
@@ -429,6 +459,9 @@ export function placeCharm(grid, charmInput, x, y) {
   const pos = parsePosition(x, y);
   const resolved = resolveCharm(charmInput);
   if (!resolved.ok) return { ok: false, reason: resolved.reason, grid: base, placement: null };
+  if (resolved.charm.preview) {
+    return { ok: false, reason: 'preview_charm', grid: base, placement: null };
+  }
   const reason = checkPlacement(base.placements, resolved.charm, pos.x, pos.y);
   if (reason) return { ok: false, reason, grid: base, placement: null };
   const placement = {
@@ -464,6 +497,9 @@ export function autoPlace(grid, charmInput) {
   const base = sanitizeGrid(grid);
   const resolved = resolveCharm(charmInput);
   if (!resolved.ok) return { ok: false, reason: resolved.reason, grid: base, placement: null };
+  if (resolved.charm.preview) {
+    return { ok: false, reason: 'preview_charm', grid: base, placement: null };
+  }
   // 중복 검사는 자리 탐색보다 먼저: 빈자리가 있어도 중복은 차단한다.
   const dupReason = checkPlacement(base.placements, resolved.charm, 0, 0);
   if (dupReason === 'duplicate_id' || dupReason === 'duplicate_unique') {
@@ -617,8 +653,10 @@ export function effectivePassiveStats(grid, existingBonus = 0, cap = MAGIC_FIND_
 // ── 부적 굴림 ─────────────────────────────────────────────────────
 // 카탈로그에서 하나를 뽑아 스탯을 0.8~1.2배로 굴린다. rng 는 함수형과
 // { next() } 양쪽 호환이며, 같은 수열이면 같은 결과가 나온다.
-// uid 를 주지 않으면 굴림 값으로 만든다. unique 부적은 굴려도 격자에
-// 하나만 활성화되므로, 두 번째 굴림본 배치는 duplicate_unique 로 막힌다.
+// 발급 ID(dropId/uid)를 주지 않은 굴림은 미리보기 전용이다:
+// uid:null, preview:true 로 반환되며 배치·저장할 수 없다. 영속 드롭은
+// 본체가 저장 카운터로 발급한 ID 를 opts.dropId 로 넘기거나, 굴림 뒤
+// assignDropId() 로 붙여야 한다. 굴림 난수로 ID 를 만들지 않는다.
 export function rollCharm(rng, opts = {}) {
   const options = isPlainObject(opts) ? opts : {};
   let pool = CHARMS;
@@ -627,27 +665,122 @@ export function rollCharm(rng, opts = {}) {
     if (!size) return { ok: false, reason: 'invalid_size', charm: null };
     pool = CHARMS.filter((c) => c.size === size);
   }
+  if (options.templateId !== undefined && !CHARM_BY_ID.has(options.templateId)) {
+    return { ok: false, reason: 'unknown_charm', charm: null };
+  }
   const pickRoll = rngValue(rng);
   if (pickRoll === null) return { ok: false, reason: 'invalid_rng', charm: null };
   const scaleRoll = rngValue(rng);
-  const uidRoll = rngValue(rng);
-  if (scaleRoll === null || uidRoll === null) {
+  const spareRoll = rngValue(rng);
+  if (scaleRoll === null || spareRoll === null) {
     return { ok: false, reason: 'invalid_rng', charm: null };
   }
-  const template = pool[Math.min(pool.length - 1, Math.floor(pickRoll * pool.length))];
+  const template = options.templateId
+    ? CHARM_BY_ID.get(options.templateId)
+    : pool[Math.min(pool.length - 1, Math.floor(pickRoll * pool.length))];
+  if (options.size !== undefined && template.size !== normalizeSize(options.size)) {
+    return { ok: false, reason: 'invalid_size', charm: null };
+  }
   const scale = 0.8 + scaleRoll * 0.4;
   const stats = emptyStats();
   for (const stat of STAT_KEYS) {
     const base = template.stats[stat] || 0;
     if (base > 0) stats[stat] = Math.max(1, Math.round(base * scale));
   }
-  const uid = uidOf(options) || `rolled-${template.id}-${Math.floor(uidRoll * 1e9)}`;
+  const issuedId = uidOf(options);
+  const preview = !issuedId;
   return {
-    ok: true, reason: 'rolled',
+    ok: true, reason: preview ? 'rolled_preview' : 'rolled',
     charm: {
-      uid, templateId: template.id, name: template.name,
+      uid: issuedId, dropId: issuedId, preview, persistent: !preview,
+      contentKey: `${template.id}:${STAT_KEYS.map((k) => stats[k]).join(',')}`,
+      templateId: template.id, name: template.name,
       size: template.size, width: 1, height: template.height,
       unique: template.unique, stats,
     },
+  };
+}
+
+// ── 가방 → 격자 원자 이동 / 영속 검증 ─────────────────────────────
+// 본체 경로는 신뢰된 인벤토리(가방)의 등록 템플릿·발급 레코드에서만
+// 가져온다. 성공하면 가방 차감과 격자 배치를 담은 새 state 를 한 번에
+// 반환하고, 실패하면 입력 state 를 그대로(같은 참조) 반환한다.
+function bagKeyOf(state) {
+  if (isPlainObject(state) && Array.isArray(state.bag)) return 'bag';
+  if (isPlainObject(state) && Array.isArray(state.inventory)) return 'inventory';
+  return null;
+}
+
+export function validatePersistableState(state) {
+  const errors = [];
+  const key = bagKeyOf(state);
+  if (!key || !isPlainObject(state.grid) || !Array.isArray(state.grid.placements)) {
+    return { ok: false, errors: [{ reason: 'invalid_state' }] };
+  }
+  const seen = new Set();
+  const checkRecord = (raw, where) => {
+    const resolved = resolveCharm(raw);
+    if (!resolved.ok) { errors.push({ where, reason: resolved.reason }); return; }
+    if (resolved.charm.preview) { errors.push({ where, reason: 'preview_charm' }); return; }
+    if (seen.has(resolved.charm.uid)) {
+      errors.push({ where, uid: resolved.charm.uid, reason: 'duplicate_id' });
+    }
+    seen.add(resolved.charm.uid);
+  };
+  state[key].forEach((raw) => checkRecord(raw, 'bag'));
+  const gridCheck = validateGrid(state.grid);
+  gridCheck.errors.forEach((e) => errors.push({ where: 'grid', ...e }));
+  state.grid.placements.forEach((raw) => {
+    const resolved = resolveCharm(raw);
+    if (resolved.ok && !resolved.charm.preview) {
+      if (seen.has(resolved.charm.uid)
+        && !gridCheck.errors.some((e) => e.uid === resolved.charm.uid)) {
+        // 가방과 격자에 같은 uid 가 동시에 있으면 이중 보유다.
+        const inBag = state[key].some((r) => uidOf(r) === resolved.charm.uid);
+        if (inBag) errors.push({ where: 'grid', uid: resolved.charm.uid, reason: 'duplicate_id' });
+      }
+      seen.add(resolved.charm.uid);
+    }
+  });
+  return { ok: errors.length === 0, errors };
+}
+
+export function transferCharmToGrid(state, dropId, x, y) {
+  const fail = (reason) => ({ ok: false, reason, state, placement: null });
+  const key = bagKeyOf(state);
+  if (!key || !isPlainObject(state.grid)) return fail('invalid_state');
+  const id = typeof dropId === 'string' && dropId.trim() ? dropId.trim()
+    : isPlainObject(dropId) ? uidOf(dropId) : null;
+  if (!id) return fail('invalid_id');
+  const matches = state[key].filter((r) => uidOf(r) === id);
+  if (matches.length === 0) return fail('not_in_bag');
+  if (matches.length > 1) return fail('duplicate_id');
+  const resolved = resolveCharm(matches[0]);
+  if (!resolved.ok) return fail(resolved.reason);
+  if (resolved.charm.preview) return fail('preview_charm');
+  const placed = placeCharm(state.grid, resolved.charm, x, y);
+  if (!placed.ok) return fail(placed.reason);
+  const nextBag = state[key].filter((r) => uidOf(r) !== id);
+  return {
+    ok: true, reason: 'transferred',
+    state: { ...state, [key]: nextBag, grid: placed.grid },
+    placement: placed.placement,
+  };
+}
+
+export function returnCharmToBag(state, dropId) {
+  const fail = (reason) => ({ ok: false, reason, state, charm: null });
+  const key = bagKeyOf(state);
+  if (!key || !isPlainObject(state.grid)) return fail('invalid_state');
+  const id = typeof dropId === 'string' && dropId.trim() ? dropId.trim() : null;
+  if (!id) return fail('invalid_id');
+  if (state[key].some((r) => uidOf(r) === id)) return fail('duplicate_id');
+  const removed = removeCharm(state.grid, id);
+  if (!removed.ok) return fail(removed.reason);
+  const { x: _x, y: _y, ...charm } = removed.removed;
+  return {
+    ok: true, reason: 'returned',
+    state: { ...state, [key]: [...state[key], charm], grid: removed.grid },
+    charm,
   };
 }
