@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>부위 분리 다층 메시 비교 — QA 시제품</title>
+<style>
+  :root{color-scheme:dark}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#14161c;color:#e8e6df}
+  header{padding:14px 16px 6px}
+  h1{font-size:17px;margin:0 0 4px}
+  .sub{font-size:12.5px;color:#a9a698;line-height:1.55}
+  .warn{margin:10px 16px;padding:10px 12px;border:1px solid #8a6d2f;border-radius:10px;background:#26200f;font-size:12.5px;line-height:1.6}
+  .warn b{color:#f0c75e}
+  #stage{display:block;width:100%;height:min(58vh,520px);touch-action:none;background:radial-gradient(ellipse at 50% 78%,#2b2f3a 0%,#171a21 62%)}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px;align-items:center}
+  .bar .lbl{font-size:12px;color:#a9a698;margin-right:2px}
+  button{appearance:none;border:1px solid #454b5c;background:#222633;color:#e8e6df;border-radius:999px;
+         padding:8px 14px;font-size:13px;cursor:pointer}
+  button[aria-pressed="true"]{background:#c9a227;border-color:#c9a227;color:#191510;font-weight:700}
+  #metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;padding:4px 16px 14px}
+  .m{border:1px solid #333947;border-radius:10px;padding:9px 11px;background:#1b1f29}
+  .m .k{font-size:11px;color:#a9a698}
+  .m .v{font-size:19px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+  .m .d{font-size:11px;color:#a9a698;margin-top:2px;line-height:1.45}
+  footer{padding:0 16px 20px;font-size:12px;color:#a9a698;line-height:1.65}
+  code{color:#d8cf9f}
+</style>
+</head>
+<body>
+<header>
+  <h1>부위 분리 다층 메시 비교 <span style="color:#a9a698;font-size:12px">QA 시제품 · 본편 미연결</span></h1>
+  <div class="sub">같은 스프라이트·같은 카메라·같은 동작에서 <b>단일 메시</b>와 <b>무기/팔/몸통 분리 다층 메시</b>의
+  각도별 겹침과 프레임 비용을 비교합니다. 스키닝·재질 맵·GLB 압축은 이번 시험에서 제외했습니다(변수 하나만 비교).</div>
+</header>
+
+<div class="warn">
+  <b>원본 부재 고지:</b> 대상 원본 <code>sprite-warrior.png</code>는 아직 저장소에 없습니다(2026-12-18 기준 코드 검색 0건).
+  그래서 이 페이지는 <b>캔버스로 절차 생성한 플레이스홀더 전사 스프라이트</b>(외부 에셋 0개)로 구조와 비용만 검증합니다.
+  <b>한계:</b> 실제 원화의 실루엣·알파 경계·부위 경계 품질, 45도/측면 겹침 개선 폭은 원본이 있어야 판정할 수 있습니다.
+  초코에게 원본 파일 전달을 요청했고, 받으면 같은 페이지에서 텍스처만 교체해 재비교합니다.
+</div>
+
+<canvas id="stage" aria-label="단일 메시와 부위 분리 메시 비교 화면"></canvas>
+
+<div class="bar" role="group" aria-label="메시 모드">
+  <span class="lbl">메시</span>
+  <button id="m-single" aria-pressed="false">단일</button>
+  <button id="m-split" aria-pressed="true">분리 (무기·팔·몸통)</button>
+  <button id="m-both" aria-pressed="false">나란히 비교</button>
+</div>
+<div class="bar" role="group" aria-label="카메라 각도">
+  <span class="lbl">각도</span>
+  <button data-angle="0" aria-pressed="true">정면 0°</button>
+  <button data-angle="45" aria-pressed="false">45°</button>
+  <button data-angle="90" aria-pressed="false">측면 90°</button>
+</div>
+<div class="bar" role="group" aria-label="동작">
+  <span class="lbl">동작</span>
+  <button id="a-idle" aria-pressed="true">대기</button>
+  <button id="a-attack" aria-pressed="false">공격</button>
+</div>
+
+<section id="metrics" aria-label="측정값">
+  <div class="m"><div class="k">삼각형 수 (현재 모드)</div><div class="v" id="v-tri">–</div>
+    <div class="d" id="v-tri-d"></div></div>
+  <div class="m"><div class="k">드로우 콜 / 프레임</div><div class="v" id="v-draw">–</div>
+    <div class="d">배경·UI 제외, 캐릭터 메시만</div></div>
+  <div class="m"><div class="k">프레임 시간 p95</div><div class="v" id="v-p95">–</div>
+    <div class="d">최근 180프레임 rAF 간격 기준</div></div>
+  <div class="m"><div class="k">렌더 CPU p95</div><div class="v" id="v-cpu">–</div>
+    <div class="d">드로우 제출 구간만 측정</div></div>
+  <div class="m"><div class="k">FPS (평균)</div><div class="v" id="v-fps">–</div>
+    <div class="d" id="v-mode"></div></div>
+</section>
+
+<footer>
+  구조: 레이어마다 12×12 격자 메시(레이어당 288삼각형)에 중심 볼록 깊이를 주고, 분리 모드는 몸통 z=0 · 팔 z=+0.07 · 무기 z=+0.14로 층을 나눕니다.
+  공격 시 분리 모드는 어깨·손목을 축으로 팔과 무기만 휘두르고, 단일 모드는 몸 전체가 기울며 돌진합니다(부위 독립 회전 불가 — 비교 포인트).
+  알파 0.05 미만 프래그먼트는 discard해 층 사이 투명 겹침 아티팩트를 줄였습니다. 텍스처는 전부 이 페이지 캔버스에서 생성합니다.
+</footer>
+
+<script>
+"use strict";
+/* ---------- 절차적 플레이스홀더 스프라이트 (외부 에셋 없음) ---------- */
+const S = 256;                       // 스프라이트 캔버스 한 변
+const SHOULDER = [168, 104];         // 팔 회전축 (스프라이트 좌표)
+const WRIST    = [204, 140];         // 무기 회전축
+
+function layerCanvas(draw){
+  const c = document.createElement("canvas"); c.width = c.height = S;
+  draw(c.getContext("2d"));
+  return c;
+}
+function rr(g,x,y,w,h,r){ g.beginPath();
+  if(g.roundRect){ g.roundRect(x,y,w,h,r); } else { g.rect(x,y,w,h); } }
+function limb(g,x1,y1,x2,y2,w,color){
+  g.strokeStyle=color; g.lineWidth=w; g.lineCap="round";
+  g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y2); g.stroke();
+}
+
+/* 몸통 레이어: 머리·갑옷·다리·방패팔 (무기 팔 제외) */
+const bodyCanvas = layerCanvas(g=>{
+  limb(g,112,168,102,224,20,"#4a4038");            // 왼다리
+  limb(g,142,168,156,224,20,"#55483d");            // 오른다리
+  g.fillStyle="#2e2a26"; rr(g,86,218,34,12,4); g.fill(); rr(g,142,218,34,12,4); g.fill(); // 부츠
+  limb(g,92,108,66,150,17,"#6b5a44");              // 방패 팔
+  g.fillStyle="#7d8894"; g.beginPath(); g.ellipse(58,156,26,38,0.15,0,Math.PI*2); g.fill(); // 방패
+  g.fillStyle="#9aa6b2"; g.beginPath(); g.ellipse(58,156,18,29,0.15,0,Math.PI*2); g.fill();
+  g.fillStyle="#c9a227"; g.beginPath(); g.arc(58,156,7,0,Math.PI*2); g.fill();
+  g.fillStyle="#8b95a1"; rr(g,92,92,74,84,14); g.fill();          // 흉갑
+  g.fillStyle="#a7b1bc"; rr(g,100,98,58,40,10); g.fill();
+  g.fillStyle="#c9a227"; rr(g,92,158,74,10,4); g.fill();          // 벨트
+  g.strokeStyle="#5d6670"; g.lineWidth=3;
+  g.beginPath(); g.moveTo(129,98); g.lineTo(129,156); g.stroke();
+  g.fillStyle="#d9a066"; g.beginPath(); g.arc(129,66,24,0,Math.PI*2); g.fill();  // 얼굴
+  g.fillStyle="#7d8894"; g.beginPath(); g.arc(129,60,27,Math.PI,0); g.fill();    // 투구
+  rr(g,102,52,54,12,5); g.fill();
+  g.fillStyle="#b03a2e"; rr(g,124,26,10,30,5); g.fill();          // 투구 장식
+  g.fillStyle="#26221e";
+  g.beginPath(); g.arc(120,68,3,0,Math.PI*2); g.fill();
+  g.beginPath(); g.arc(139,68,3,0,Math.PI*2); g.fill();
+});
+
+/* 팔 레이어: 어깨 보호대 + 팔 */
+const armCanvas = layerCanvas(g=>{
+  limb(g,SHOULDER[0],SHOULDER[1],188,124,19,"#6b5a44");
+  limb(g,188,124,WRIST[0],WRIST[1],16,"#7d6a50");
+  g.fillStyle="#8b95a1"; g.beginPath(); g.arc(SHOULDER[0],SHOULDER[1],19,0,Math.PI*2); g.fill();
+  g.fillStyle="#a7b1bc"; g.beginPath(); g.arc(SHOULDER[0]-3,SHOULDER[1]-4,12,0,Math.PI*2); g.fill();
+  g.fillStyle="#d9a066"; g.beginPath(); g.arc(WRIST[0],WRIST[1],10,0,Math.PI*2); g.fill(); // 손
+});
+
+/* 무기 레이어: 검 */
+const weaponCanvas = layerCanvas(g=>{
+  g.save(); g.translate(WRIST[0],WRIST[1]); g.rotate(-0.7);
+  g.fillStyle="#5a4030"; rr(g,-4,0,8,26,3); g.fill();             // 손잡이
+  g.fillStyle="#c9a227"; rr(g,-16,-6,32,7,3); g.fill();           // 가드
+  const grad=g.createLinearGradient(-6,0,6,0);
+  grad.addColorStop(0,"#c7d0d9"); grad.addColorStop(0.5,"#f2f5f8"); grad.addColorStop(1,"#9aa6b2");
+  g.fillStyle=grad;
+  g.beginPath(); g.moveTo(-6,-6); g.lineTo(6,-6); g.lineTo(3,-96); g.lineTo(0,-112); g.lineTo(-3,-96);
+  g.closePath(); g.fill();                                        // 날
+  g.restore();
+});
+
+/* 단일 모드 텍스처: 세 레이어를 한 장으로 합성 */
+const singleCanvas = layerCanvas(g=>{
+  g.drawImage(bodyCanvas,0,0); g.drawImage(armCanvas,0,0); g.drawImage(weaponCanvas,0,0);
+});
+
+/* ---------- 최소 WebGL ---------- */
+const canvas = document.getElementById("stage");
+const gl = canvas.getContext("webgl",{alpha:true,antialias:true});
+if(!gl){ document.querySelector(".sub").textContent = "WebGL을 사용할 수 없는 브라우저입니다."; throw new Error("no webgl"); }
+
+const VS = `attribute vec3 aPos; attribute vec2 aUv;
+uniform mat4 uMvp; varying vec2 vUv; varying float vShade;
+void main(){ vUv=aUv; vShade=0.82+0.18*aPos.z*4.0; gl_Position=uMvp*vec4(aPos,1.0); }`;
+const FS = `precision mediump float; uniform sampler2D uTex; varying vec2 vUv; varying float vShade;
+void main(){ vec4 c=texture2D(uTex,vUv); if(c.a<0.05) discard; gl_FragColor=vec4(c.rgb*vShade,c.a); }`;
+
+function shader(type,src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+const prog = gl.createProgram();
+gl.attachShader(prog,shader(gl.VERTEX_SHADER,VS));
+gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,FS));
+gl.linkProgram(prog); gl.useProgram(prog);
+const aPos=gl.getAttribLocation(prog,"aPos"), aUv=gl.getAttribLocation(prog,"aUv");
+const uMvp=gl.getUniformLocation(prog,"uMvp"), uTex=gl.getUniformLocation(prog,"uTex");
+gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+
+function texture(src){
+  const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);
+  return t;
+}
+
+/* 격자 메시: 중심 볼록 깊이(bulge)로 층마다 시차(parallax)를 만든다 */
+const SEG = 12, TRI_PER_LAYER = SEG*SEG*2;
+function gridMesh(bulge){
+  const pos=[], uv=[], idx=[];
+  for(let y=0;y<=SEG;y++) for(let x=0;x<=SEG;x++){
+    const u=x/SEG, v=y/SEG;
+    const z = bulge*Math.sin(u*Math.PI)*Math.sin(v*Math.PI);
+    pos.push(u*2-1, 1-v*2, z); uv.push(u,v);
+  }
+  for(let y=0;y<SEG;y++) for(let x=0;x<SEG;x++){
+    const a=y*(SEG+1)+x, b=a+1, c=a+SEG+1, d=c+1;
+    idx.push(a,c,b, b,c,d);
+  }
+  const pb=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,pb);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(pos),gl.STATIC_DRAW);
+  const ub=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,ub);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(uv),gl.STATIC_DRAW);
+  const ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(idx),gl.STATIC_DRAW);
+  return {pb,ub,ib,count:idx.length};
+}
+const LAYERS = [
+  {name:"몸통", tex:texture(bodyCanvas),   mesh:gridMesh(0.10), z:0.00},
+  {name:"팔",   tex:texture(armCanvas),    mesh:gridMesh(0.04), z:0.07},
+  {name:"무기", tex:texture(weaponCanvas), mesh:gridMesh(0.02), z:0.14},
+];
+const SINGLE = {name:"단일", tex:texture(singleCanvas), mesh:gridMesh(0.06), z:0.00};
+
+/* ---------- 행렬 (열우선) ---------- */
+const I=()=>[1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+function mul(a,b){ const o=new Array(16);
+  for(let c=0;c<4;c++) for(let r=0;r<4;r++)
+    o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];
+  return o; }
+const T=(x,y,z)=>{const m=I();m[12]=x;m[13]=y;m[14]=z;return m;};
+const Ry=a=>{const c=Math.cos(a),s=Math.sin(a);return [c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1];};
+const Rz=a=>{const c=Math.cos(a),s=Math.sin(a);return [c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1];};
+function persp(fov,asp,n,f){ const t=1/Math.tan(fov/2);
+  return [t/asp,0,0,0, 0,t,0,0, 0,0,(f+n)/(n-f),-1, 0,0,2*f*n/(n-f),0]; }
+const spriteToNdc = p=>[p[0]/S*2-1, 1-p[1]/S*2];
+function pivotRot(pivot,ang){ const [px,py]=spriteToNdc(pivot);
+  return mul(T(px,py,0), mul(Rz(ang), T(-px,-py,0))); }
+
+/* ---------- 상태·UI ---------- */
+const state = {mode:"split", angle:0, action:"idle"};
+function press(id,on){ document.getElementById(id).setAttribute("aria-pressed",String(on)); }
+function setMode(m){ state.mode=m;
+  press("m-single",m==="single"); press("m-split",m==="split"); press("m-both",m==="both"); resetStats(); }
+function setAction(a){ state.action=a; press("a-idle",a==="idle"); press("a-attack",a==="attack"); resetStats(); }
+document.getElementById("m-single").onclick=()=>setMode("single");
+document.getElementById("m-split").onclick =()=>setMode("split");
+document.getElementById("m-both").onclick  =()=>setMode("both");
+document.getElementById("a-idle").onclick  =()=>setAction("idle");
+document.getElementById("a-attack").onclick=()=>setAction("attack");
+document.querySelectorAll("[data-angle]").forEach(b=>b.onclick=()=>{
+  state.angle=+b.dataset.angle;
+  document.querySelectorAll("[data-angle]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
+  resetStats();
+});
+
+/* ---------- 동작 ---------- */
+function pose(t){
+  if(state.action==="idle")
+    return {bob:Math.sin(t*2.2)*0.015, arm:Math.sin(t*2.2)*0.06, weapon:Math.sin(t*2.2-0.5)*0.08, lunge:0, tilt:0};
+  const ph=(t%1.2)/1.2;                                  // 공격 1.2초 루프
+  const swing = ph<0.35 ? -1.5*(ph/0.35)                 // 들어올리기
+              : ph<0.55 ? -1.5+2.6*((ph-0.35)/0.20)      // 내려치기
+              : 1.1*(1-(ph-0.55)/0.45);                  // 복귀
+  return {bob:0, arm:swing, weapon:swing*0.55, lunge:Math.max(0,swing)*0.10, tilt:swing*0.10};
+}
+
+/* ---------- 렌더 + 측정 ---------- */
+let frameTimes=[], cpuTimes=[], drawCalls=0, triCount=0, lastTs=0;
+function resetStats(){ frameTimes=[]; cpuTimes=[]; }
+function p95(a){ if(!a.length) return 0;
+  const s=[...a].sort((x,y)=>x-y); return s[Math.min(s.length-1,Math.floor(s.length*0.95))]; }
+
+function drawLayer(layer, mvp){
+  gl.bindBuffer(gl.ARRAY_BUFFER,layer.mesh.pb);
+  gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,layer.mesh.ub);
+  gl.enableVertexAttribArray(aUv); gl.vertexAttribPointer(aUv,2,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,layer.mesh.ib);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,layer.tex);
+  gl.uniform1i(uTex,0); gl.uniformMatrix4fv(uMvp,false,mvp);
+  gl.drawElements(gl.TRIANGLES,layer.mesh.count,gl.UNSIGNED_SHORT,0);
+  drawCalls++; triCount += layer.mesh.count/3;
+}
+
+function renderCharacter(kind, base, p){
+  if(kind==="single"){
+    const m = mul(base, mul(T(p.lunge,p.bob,0), Rz(p.tilt)));
+    drawLayer(SINGLE,m); return;
+  }
+  const bodyM   = mul(base, T(0,p.bob,LAYERS[0].z));
+  const armM    = mul(base, mul(T(0,p.bob,LAYERS[1].z), pivotRot(SHOULDER,p.arm)));
+  const weaponM = mul(base, mul(T(0,p.bob,LAYERS[2].z),
+                        mul(pivotRot(SHOULDER,p.arm), pivotRot(WRIST,p.weapon))));
+  drawLayer(LAYERS[0],bodyM); drawLayer(LAYERS[1],armM); drawLayer(LAYERS[2],weaponM);
+}
+
+const $=id=>document.getElementById(id);
+let uiTick=0;
+function frame(ts){
+  requestAnimationFrame(frame);
+  const t=ts/1000;
+  if(lastTs){ frameTimes.push(ts-lastTs); if(frameTimes.length>180) frameTimes.shift(); }
+  lastTs=ts;
+
+  const dpr=Math.min(devicePixelRatio||1,2);
+  const w=canvas.clientWidth*dpr|0, h=canvas.clientHeight*dpr|0;
+  if(canvas.width!==w||canvas.height!==h){ canvas.width=w; canvas.height=h; }
+  gl.viewport(0,0,w,h);
+  gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+
+  const proj=persp(0.7,w/h,0.1,20);
+  const view=T(0,-0.05,-3.4);
+  const yaw=Ry(state.angle*Math.PI/180);
+  const p=pose(t);
+  drawCalls=0; triCount=0;
+
+  const cpu0=performance.now();
+  if(state.mode==="both"){
+    renderCharacter("single", mul(proj,mul(view,mul(T(-0.85,0,0),yaw))), p);
+    renderCharacter("split",  mul(proj,mul(view,mul(T( 0.85,0,0),yaw))), p);
+  }else{
+    renderCharacter(state.mode, mul(proj,mul(view,yaw)), p);
+  }
+  cpuTimes.push(performance.now()-cpu0); if(cpuTimes.length>180) cpuTimes.shift();
+
+  if(++uiTick%15===0){
+    const avg=frameTimes.length?frameTimes.reduce((a,b)=>a+b,0)/frameTimes.length:0;
+    $("v-tri").textContent=triCount.toLocaleString("ko-KR");
+    $("v-tri-d").textContent = state.mode==="single" ? `1레이어 × ${TRI_PER_LAYER}`
+      : state.mode==="split" ? `3레이어 × ${TRI_PER_LAYER}` : `단일 ${TRI_PER_LAYER} + 분리 ${TRI_PER_LAYER*3}`;
+    $("v-draw").textContent=drawCalls;
+    $("v-p95").textContent=frameTimes.length?p95(frameTimes).toFixed(1)+" ms":"–";
+    $("v-cpu").textContent=cpuTimes.length?p95(cpuTimes).toFixed(2)+" ms":"–";
+    $("v-fps").textContent=avg?(1000/avg).toFixed(0):"–";
+    $("v-mode").textContent=`${{single:"단일",split:"분리",both:"나란히"}[state.mode]} · ${state.angle}° · ${state.action==="idle"?"대기":"공격"}`;
+  }
+}
+requestAnimationFrame(frame);
+
+/* QA 훅: 자동 검증용 (본편 미연결) */
+window.__layeredMeshQa = {SEG, TRI_PER_LAYER, layers:LAYERS.map(l=>l.name),
+  expected:{single:{tri:TRI_PER_LAYER,draw:1}, split:{tri:TRI_PER_LAYER*3,draw:3},
+            both:{tri:TRI_PER_LAYER*4,draw:4}}, state, setMode, setAction};
+</script>
+</body>
+</html>
