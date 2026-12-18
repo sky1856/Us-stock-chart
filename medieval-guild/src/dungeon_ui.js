@@ -262,6 +262,10 @@ function handleAction(act, data) {
     case 'equip': env.dispatch({ type: 'DUNGEON_EQUIP', uid: data.uid }); break;
     case 'unequip': env.dispatch({ type: 'DUNGEON_UNEQUIP', slot: data.slot }); break;
     case 'salvage': env.dispatch({ type: 'DUNGEON_SALVAGE', uid: data.uid }); if (drawer) drawer.selUid = null; break;
+    case 'enhance': env.dispatch({ type: 'DUNGEON_ENHANCE', uid: data.uid }); renderDrawer(); break;
+    case 'craft': env.dispatch({ type: 'DUNGEON_CRAFT', recipeId: data.recipe }); if (modal && modal.type === 'alchemist') renderModal(); break;
+    case 'socket-gem': env.dispatch({ type: 'DUNGEON_SOCKET_GEM', uid: data.uid, gemId: data.gem }); renderDrawer(); break;
+    case 'extract-gem': env.dispatch({ type: 'DUNGEON_EXTRACT_GEM', uid: data.uid, socketIndex: Number(data.idx) }); renderDrawer(); break;
     case 'select': if (drawer) { drawer.selUid = drawer.selUid === data.uid ? null : data.uid; renderDrawer(); } break;
     case 'drawer-tab': if (drawer) { drawer.tab = data.tab; drawer.selUid = null; renderDrawer(); } break;
     case 'drawer-close': closeDrawer(); break;
@@ -587,50 +591,77 @@ function equipTab(st, dg) {
   const slots = SLOT_ORDER.map((slot) => {
     const uid = dg.equipped[slot];
     const inst = uid ? byUid.get(uid) : null;
-    const item = inst ? Rules.getDungeonGear(inst.itemId) : null;
-    return `<button type="button" class="dg-eq-slot ${item ? 'grade-' + item.grade : 'empty'}" data-dg-act="${item ? 'select' : 'none'}" data-uid="${uid || ''}" title="${item ? esc(item.name) : SLOT_LABEL[slot]}">
+    const item = inst ? Rules.gearOfInstance(inst) : null;
+    return `<button type="button" class="dg-eq-slot ${item ? 'grade-' + item.grade : 'empty'}" data-dg-act="${item ? 'select' : 'none'}" data-uid="${uid || ''}" title="${item ? esc(item.name) + (inst && inst.lv ? ' +' + inst.lv : '') : SLOT_LABEL[slot]}">
       <span class="dg-eq-ico">${item ? SLOT_ICON[slot] : SLOT_ICON[slot]}</span>
-      <b>${item ? esc(item.name) : SLOT_LABEL[slot]}</b>
-      <i>${item ? GRADE_LABEL[item.grade] : '빈 슬롯'}</i>
+      <b>${item ? esc(item.name) + (inst && inst.lv ? ' +' + inst.lv : '') : SLOT_LABEL[slot]}</b>
+      <i>${item ? GRADE_LABEL[item.grade] + (item.muse ? ' · 접사' : '') : '빈 슬롯'}</i>
     </button>`;
   }).join('');
   const cells = [];
   for (let i = 0; i < 24; i++) {
     const inst = inv[i];
     if (!inst) { cells.push('<span class="dg-inv-cell empty"></span>'); continue; }
-    const item = Rules.getDungeonGear(inst.itemId);
+    const item = Rules.gearOfInstance(inst);
     if (!item) { cells.push('<span class="dg-inv-cell empty"></span>'); continue; }
     const eq = Rules.isEquippedUid(dg, inst.uid);
-    cells.push(`<button type="button" class="dg-inv-cell grade-${item.grade} ${eq ? 'is-eq' : ''} ${drawer.selUid === inst.uid ? 'sel' : ''}" data-dg-act="select" data-uid="${inst.uid}" title="${esc(item.name)}">
-      <span>${SLOT_ICON[item.slot]}</span>${eq ? '<i>E</i>' : ''}</button>`);
+    const lvTag = inst.lv ? `<em>+${inst.lv}</em>` : '';
+    cells.push(`<button type="button" class="dg-inv-cell grade-${item.grade} ${eq ? 'is-eq' : ''} ${drawer.selUid === inst.uid ? 'sel' : ''}" data-dg-act="select" data-uid="${inst.uid}" title="${esc(item.name)}${inst.lv ? ' +' + inst.lv : ''}">
+      <span>${SLOT_ICON[item.slot]}${lvTag}</span>${eq ? '<i>E</i>' : ''}</button>`);
   }
-  let detail = '<p class="dg-inv-hint">전리품을 선택하면 스탯 비교 · 장착 · 분해를 할 수 있습니다.</p>';
+  const matTxt = Object.entries(dg.materials || {}).filter(([, n]) => n > 0).map(([k, n]) => (Rules.MATERIAL_LABEL[k] || k) + ' ' + n).join(' · ');
+  let detail = '<p class="dg-inv-hint">전리품을 선택하면 스탯 비교 · 장착 · 분해 · 대장간 강화를 할 수 있습니다.</p>';
   if (drawer.selUid) {
+    const inst = byUid.get(drawer.selUid);
     const cmp = Rules.compareWithEquipped(dg, drawer.selUid);
     if (cmp) {
       const eqd = Rules.isEquippedUid(dg, drawer.selUid);
       const diffs = Object.entries(cmp.diff).filter(([, v]) => v !== 0).map(([k, v]) => `<span class="${v > 0 ? 'up' : 'down'}">${k.toUpperCase()} ${v > 0 ? '+' : ''}${k === 'crit' ? Math.round(v * 100) + '%' : v}</span>`).join('');
       const sv = Rules.salvageValue(cmp.candidate);
+      const quote = Rules.enhanceQuote(st, drawer.selUid);
+      const enhTxt = quote.cost ? `강화 +${quote.level} → +${quote.level + 1} (성공률 ${Math.round(quote.rate * 100)}% · 은화 ${quote.cost.silver} · 강화석/철 ${quote.cost.iron_scrap}${quote.cost.salt_shard ? ' · 소금 파편 ' + quote.cost.salt_shard : ''})` : '최대 강화';
+      const enhBtn = quote.level < Rules.MAX_ENHANCE
+        ? `<button type="button" class="dg-btn primary" data-dg-act="enhance" data-uid="${drawer.selUid}" ${quote.ok ? '' : 'disabled'} title="${esc(quote.reason || '')}">⚒ 강화 — ${enhTxt}</button>${quote.ok ? '' : `<em class="dg-fine">${esc(quote.reason || '')}</em>`}`
+        : '<em class="dg-fine">최대 강화(+10)에 도달했습니다.</em>';
+      let legendHtml = '';
+      if (inst && inst.rarity) {
+        const L = Rules.MUSE.Legendary;
+        const rarity = L.getRarity(inst.rarity);
+        const set = inst.setId ? L.getSet(inst.setId) : null;
+        const affixTxt = (inst.affixes || []).map((a) => esc((a.label || '') + ' ' + a.stat + ' +' + (a.stat === 'crit' ? Math.round(a.value * 100) + '%' : a.value))).join(' · ');
+        const socketBtns = (inst.sockets || []).map((g, idx) => g
+          ? `<button type="button" class="dg-btn ghost" data-dg-act="extract-gem" data-uid="${inst.uid}" data-idx="${idx}">${esc((L.getGem(g) || {}).name || g)} 추출</button>`
+          : `<em class="dg-fine">빈 소켓 ${idx + 1}</em>`).join(' ');
+        const gemBtns = Object.entries(dg.gems || {}).filter(([, n]) => n > 0).map(([gemId, n]) => {
+          const gem = L.getGem(gemId);
+          return `<button type="button" class="dg-btn ghost" data-dg-act="socket-gem" data-uid="${inst.uid}" data-gem="${gemId}">${esc(gem ? gem.name : gemId)} ×${n} 장착</button>`;
+        }).join(' ');
+        legendHtml = `<div class="dg-id-lore"><em>${esc(rarity ? rarity.name : '')} · ${esc((L.getTemplate(inst.itemId) || {}).name || '')}</em>
+          <span>접사 — ${affixTxt || '없음'}</span>${set ? `<span>세트 ${esc(set.name)}: ${esc(set.desc2)} / ${esc(set.desc4)}</span>` : ''}
+          <div class="dg-id-sockets">소켓: ${socketBtns || '없음'} ${gemBtns}</div></div>`;
+      }
       detail = `<div class="dg-item-detail grade-${cmp.candidate.grade}">
-        <div class="dg-id-head"><span>${Rules.GRADE_EN[cmp.candidate.grade]}</span><b>${esc(cmp.candidate.name)}</b><i>${esc(cmp.candidate.en)} · ${SLOT_LABEL[cmp.candidate.slot]}</i></div>
+        <div class="dg-id-head"><span>${Rules.GRADE_EN[cmp.candidate.grade]}${cmp.lv ? ' +' + cmp.lv : ''}</span><b>${esc(cmp.candidate.name)}</b><i>${esc(cmp.candidate.en)} · ${SLOT_LABEL[cmp.candidate.slot]}</i></div>
         <div class="dg-id-stats"><span>${statText(cmp.candidate.stats)}</span></div>
         <div class="dg-id-diff"><em>장착 비교</em>${eqd ? '<span class="eq">현재 장착 중</span>' : (diffs || '<span class="dim">변화 없음</span>')}</div>
+        ${legendHtml}
         <div class="dg-id-acts">
           ${eqd ? `<button type="button" class="dg-btn" data-dg-act="unequip" data-slot="${cmp.candidate.slot}">해제</button>`
             : `<button type="button" class="dg-btn primary" data-dg-act="equip" data-uid="${drawer.selUid}">장착</button>`}
           ${eqd ? '' : `<button type="button" class="dg-btn ghost" data-dg-act="salvage" data-uid="${drawer.selUid}">분해 (+${sv.silver} 은화 · 강화석 +${sv.stones})</button>`}
         </div>
+        <div class="dg-id-acts dg-forge-acts">${enhBtn}</div>
       </div>`;
     }
   }
   return `
     <section class="dg-sheet">
-      <div class="dg-eq-head"><h3>아셀 · Lv.${ps.level}</h3><div class="dg-statgrid">
+      <div class="dg-eq-head"><h3>아셀 · Lv.${ps.level}${ps.title ? ' · ' + esc(ps.title) : ''}</h3><div class="dg-statgrid">
         ${statLine('공격력', ps.atk)}${statLine('방어력', ps.def)}${statLine('생명력', ps.maxHp)}${statLine('마나', ps.maxMp)}${statLine('치명타', Math.round(ps.crit * 100), '%')}
-      </div><p class="dg-fine">심연 장비 보너스 — ATK +${dgs.atk} · DEF +${dgs.def} · HP +${dgs.hp} · MP +${dgs.mp} · 치명타 +${Math.round(dgs.crit * 100)}% · 이동 +${dgs.speed}</p></div>
+      </div><p class="dg-fine">심연 장비 보너스 — ATK +${dgs.atk} · DEF +${dgs.def} · HP +${dgs.hp} · MP +${dgs.mp} · 치명타 +${Math.round(dgs.crit * 100)}% · 이동 +${dgs.speed}${dg.forgeBonus && (dg.forgeBonus.atk || dg.forgeBonus.def) ? ' · 대장간 +' + dg.forgeBonus.atk + '/' + dg.forgeBonus.def : ''}</p></div>
       <div class="dg-eq-wrap">
         <div class="dg-eq-slots">${slots}</div>
-        <div class="dg-inv-gridwrap"><h4>인벤토리 <span>${inv.length}/24 · 강화석 ${dg.stones}</span></h4><div class="dg-inv-grid">${cells.join('')}</div>${detail}</div>
+        <div class="dg-inv-gridwrap"><h4>인벤토리 <span>${inv.length}/24 · 강화석 ${dg.stones}${matTxt ? ' · ' + esc(matTxt) : ''}</span></h4><div class="dg-inv-grid">${cells.join('')}</div>${detail}</div>
       </div>
     </section>`;
 }
@@ -724,12 +755,22 @@ function renderModal() {
       <button type="button" class="dg-btn ghost" data-dg-act="modal-close">돌아가기</button></div>`;
   } else if (modal.type === 'alchemist') {
     const ref = Rules.POTION_CHARGES;
-    html = `<div class="dg-mbox">
-      <div class="dg-mk">⚗ 연금술사 노점</div><h2>물약 · 전투 영약</h2>
-      <p class="dg-fine">보유 은화 ${Math.round(st.silver)} · 체력/마나 물약은 다음 원정·휴식 때 자동 보충됩니다.</p>
+    const dgm = st.rpg.dungeon;
+    const RECIPE_ICON = { hp_potion: '🧪', mp_potion: '💧', elixir_power: '🔥', elixir_guard: '🛡', elixir_vitality: '💗', sharpening_stone: '🪨', armor_patch: '🧵' };
+    const matLine = Object.entries(dgm.materials || {}).filter(([, n]) => n > 0).map(([k, n]) => (Rules.MATERIAL_LABEL[k] || k) + ' ' + n).join(' · ') || '없음';
+    const craftRows = Rules.ALCHEMY_RECIPES.map((r) => {
+      const q = Rules.craftQuote(st, r.id);
+      const costTxt = Object.entries(r.cost).map(([k, n]) => (Rules.MATERIAL_LABEL[k] || k) + ' ' + n).join(' · ');
+      return `<button type="button" class="dg-portal-btn dg-craft-btn" data-dg-act="craft" data-recipe="${r.id}" ${q.ok ? '' : 'disabled'} title="${esc(q.reason || '')}"><b>${RECIPE_ICON[r.id] || '⚗'} ${esc(r.name)} — 제작</b><em>${esc(costTxt)}${q.ok ? '' : ' · ' + esc(q.reason || '부족')}</em></button>`;
+    }).join('');
+    html = `<div class="dg-mbox dg-alchemy-box">
+      <div class="dg-mk">⚗ 연금술사 노점 · 🔨 대장간</div><h2>물약 · 영약 · 대장간 제작</h2>
+      <p class="dg-fine">보유 은화 ${Math.round(st.silver)} · 강화석 ${dgm.stones} · 재료: ${esc(matLine)}</p>
       <button type="button" class="dg-portal-btn" data-dg-act="buy" data-kind="hp"><b>체력 물약 보충 — 15 은화</b><em>체력 물약 ×${ref} 충전</em></button>
       <button type="button" class="dg-portal-btn" data-dg-act="buy" data-kind="mp"><b>마나 물약 보충 — 15 은화</b><em>마나 물약 ×${ref} 충전</em></button>
       <button type="button" class="dg-portal-btn boss" data-dg-act="buy" data-kind="elixir" ${st.rpg.dungeon.elixir ? 'disabled' : ''}><b>전투 영약 — 40 은화${st.rpg.dungeon.elixir ? ' (보유 중)' : ''}</b><em>다음 원정 시작 시 공격력 +15%</em></button>
+      <h3 class="dg-sec-h">연금술 · 대장간 제작 <span>재료를 모아 직접 제작 — 장비 강화는 [장비] 탭에서</span></h3>
+      <div class="dg-craft-list">${craftRows}</div>
       <button type="button" class="dg-btn ghost" data-dg-act="modal-close">돌아가기</button></div>`;
   } else if (modal.type === 'beat') {
     const b = modal.beat;
@@ -877,6 +918,12 @@ export function dungeonHandleEffect(e) {
     case 'DUNGEON_PICKUP_RESULT': if (e.grade === 'legendary') banter('legendary_drop', { who: '리아', persona: '리아 — 소문상, 영리하고 빠른 말투.' }); break;
     case 'DUNGEON_VICTORY_RESULT': banter('boss_enter', { who: '승리', persona: '기쁨과 안도를 담은 동료의 말투.' }); break;
     case 'DUNGEON_DESCEND_RESULT': if (e.floor === 1 || e.floor === 3) banter('floor_enter', { detail: e.name }); break;
+    case 'DUNGEON_WORLD_EVENT': {
+      const label = { secret_room: '비밀 보물방을 발견했다!', treasure_goblin: '보물 고블린을 처치했다!', treasure_goblin_escaped: '보물 고블린이 도망쳤다…', cursed_chest: e.cursed ? '저주받은 궤적 — 저주가 내렸다.' : '저주받은 궤적 — 횡재를 얻었다!' }[e.kind];
+      if (label) env?.toast?.(label);
+      if (e.kind === 'secret_room' || e.kind === 'treasure_goblin' || e.kind === 'cursed_chest') banter('dungeon_event', { detail: label });
+      break;
+    }
     case 'STORY_REPLY': if (e.reply) showBanter(e.reply, 'local'); break;
     default: break;
   }

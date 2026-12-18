@@ -3,9 +3,17 @@
 // 전설 장비 6슬롯·등급별 드롭·분해(은화+강화석) · state.rpg 연동 스탯.
 import { createRng } from '../rng.js';
 import { rpgOf, levelFromXp, equippedStats, lootLuck } from '../rpg/progression.js';
-import { DUNGEON_SLOTS, SLOT_LABEL, createDungeonState, createRun, normalizeDungeon, normalizeRun } from './schema.js';
+import { DUNGEON_SLOTS, SLOT_LABEL, MATERIAL_IDS, GEM_IDS, createDungeonState, createRun, normalizeDungeon, normalizeRun } from './schema.js';
+// 뮤즈 검수 통과 블록(DOT/MUSE) — 본체는 어댑터로만 경계를 맞춘다.
+import * as HeroClasses from '../rpg/hero_classes.js';
+import * as BossRaids from '../rpg/boss_raids.js';
+import * as AlchemyCraft from '../rpg/alchemy_craft.js';
+import * as Legendary from '../rpg/items_legendary.js';
+import * as WorldEvents from '../rpg/world_events.js';
 
-export { DUNGEON_SLOTS, SLOT_LABEL, createDungeonState, createRun, normalizeDungeon, normalizeRun };
+export { DUNGEON_SLOTS, SLOT_LABEL, MATERIAL_IDS, GEM_IDS, createDungeonState, createRun, normalizeDungeon, normalizeRun };
+/** Batch 1로 흡수된 뮤즈 모듈 네임스페이스(테스트·검수·어댑터 확인용). */
+export const MUSE = Object.freeze({ HeroClasses, BossRaids, AlchemyCraft, Legendary, WorldEvents });
 
 export const DUNGEON_VERSION = 1;
 export const FLOOR_COUNT = 3;
@@ -69,18 +77,84 @@ export function salvageValue(itemOrId) {
   return { silver: 18, stones: 1 };
 }
 
-/** 장착 uid 목록 → 합산 스탯. 알 수 없는 uid는 무시. */
+/** 장착 uid 목록 → 합산 스탯. 알 수 없는 uid는 무시.
+ *  본체 6슬롯은 그대로 두고, 뮤즈 items_legendary 인스턴스(등급5·접사·세트·소켓)는 같은 슬롯 맵으로 합산한다. */
+export const LEGEND_SLOT_TO_BODY = Object.freeze({ weapon: 'weapon', helm: 'helmet', armor: 'armor', gloves: 'gloves', boots: 'boots', ring: 'ring', amulet: 'ring' });
+export const MUSE_RARITY_TO_GRADE = Object.freeze({ common: 'common', magic: 'common', rare: 'rare', epic: 'rare', legendary: 'legendary' });
+export const ENHANCE_STEP_PCT = 0.08; // 강화 1단계당 기본 능력치 +8%(최대 10단계)
+
+/** 강화 레벨(lv)이 반영된 본체 장비 스탯 — crit 는 소수 유지, 나머지는 반올림. */
+export function gearStatsAtLevel(gear, lv = 0) {
+  const L = clamp(Math.floor(num(lv)), 0, AlchemyCraft.MAX_ENHANCE);
+  const mult = 1 + ENHANCE_STEP_PCT * L;
+  const src = (gear && gear.stats) || {};
+  const out = {};
+  for (const k of STAT_KEYS) {
+    const v = num(src[k]);
+    out[k] = k === 'crit' ? Math.round(v * (1 + 0.04 * L) * 1000) / 1000 : Math.round(v * mult * 100) / 100;
+  }
+  return out;
+}
+
+/** 인벤토리 인스턴스 → 뮤즈 item 객체(강화 레벨 반영). 뮤즈 인스턴스가 아니면 null. */
+export function museItemOf(inst) {
+  if (!inst || !inst.rarity || !inst.base) return null;
+  const tpl = Legendary.getTemplate(inst.itemId);
+  if (!tpl) return null;
+  const mult = 1 + ENHANCE_STEP_PCT * clamp(Math.floor(num(inst.lv)), 0, AlchemyCraft.MAX_ENHANCE);
+  const base = {};
+  for (const [k, v] of Object.entries(inst.base)) base[k] = Math.abs(v) < 1 ? Math.round(v * mult * 10000) / 10000 : Math.round(v * mult);
+  return Object.freeze({
+    uid: inst.uid, contentKey: inst.contentKey || '', templateId: inst.itemId, name: inst.name || tpl.name, slot: tpl.slot,
+    rarity: inst.rarity, level: inst.level || 1, setId: inst.setId || null, base: Object.freeze(base),
+    affixes: Object.freeze((inst.affixes || []).map((a) => ({ ...a }))), sockets: Object.freeze([...(inst.sockets || [])]),
+  });
+}
+
+/** 인스턴스 → 본체 장비 뷰(공통 접근자). 본체 DUNGEON_GEAR 또는 뮤즈 전설 아이템을 같은 모양으로 돌려준다. */
+export function gearOfInstance(inst) {
+  if (!inst) return null;
+  if (inst.rarity) {
+    const tpl = Legendary.getTemplate(inst.itemId);
+    const item = museItemOf(inst);
+    if (!tpl || !item) return null;
+    const rarity = Legendary.getRarity(inst.rarity);
+    const raw = Legendary.itemStats(item);
+    const stats = {};
+    for (const k of STAT_KEYS) stats[k] = k === 'crit' ? num(raw[k]) : Math.round(num(raw[k]));
+    const grade = MUSE_RARITY_TO_GRADE[inst.rarity] || 'common';
+    return Object.freeze({
+      id: inst.itemId, slot: LEGEND_SLOT_TO_BODY[tpl.slot], grade, name: item.name, en: (rarity ? rarity.name : '') + ' ' + tpl.name,
+      stats: Object.freeze(stats), muse: true, rarity: inst.rarity, setId: inst.setId || null, elite: Object.keys(raw).filter((k) => !STAT_KEYS.includes(k)),
+    });
+  }
+  return getDungeonGear(inst.itemId);
+}
+
 export function equippedGearStats(dungeon) {
   const out = emptyStats();
   if (!dungeon || !Array.isArray(dungeon.inventory) || !dungeon.equipped) return out;
   const byUid = new Map(dungeon.inventory.map((it) => [it.uid, it]));
+  const museEquipped = [];
   for (const slot of DUNGEON_SLOTS) {
     const uid = dungeon.equipped[slot];
     if (!uid) continue;
     const inst = byUid.get(uid);
-    const item = inst ? getDungeonGear(inst.itemId) : null;
+    if (!inst) continue;
+    if (inst.rarity) {
+      const item = museItemOf(inst);
+      const tpl = Legendary.getTemplate(inst.itemId);
+      if (item && tpl && LEGEND_SLOT_TO_BODY[tpl.slot] === slot) museEquipped.push(item);
+      continue;
+    }
+    const item = getDungeonGear(inst.itemId);
     if (!item || item.slot !== slot) continue;
-    for (const k of STAT_KEYS) out[k] += num(item.stats[k]);
+    const gs = gearStatsAtLevel(item, num(inst.lv));
+    for (const k of STAT_KEYS) out[k] += num(gs[k]);
+  }
+  if (museEquipped.length) {
+    const agg = Legendary.aggregateStats(museEquipped); // 접사·보석 소켓·세트(2·4) 포함 합산 + 상한
+    for (const k of STAT_KEYS) out[k] += num(agg[k]);
   }
   out.crit = Math.round(out.crit * 1000) / 1000;
   return out;
@@ -94,14 +168,19 @@ export function playerStats(state) {
   const lvl = levelFromXp(rpg.chars.asel ? rpg.chars.asel.xp : 0);
   const hc = HERO_CLASSES[heroClassOf(state)] || HERO_CLASSES.warrior;
   const trade = equippedStats(state);
-  const dg = equippedGearStats(rpg.dungeon || createDungeonState());
-  const maxHp = Math.round(PLAYER_BASE.hp + hc.hp + (lvl - 1) * 14 + num(trade.def) * 2 + dg.hp);
+  const dgState = normalizeDungeon(rpg.dungeon);
+  const dg = equippedGearStats(dgState);
+  const forge = dgState.forgeBonus || { atk: 0, def: 0 };
+  const sm = WorldEvents.shrineModifiers(dgState.activeShrines || []);
+  const run = dgState.activeRun;
+  const guard = run && run.elixirGuardUsed ? 1.15 : 1;
+  const maxHp = Math.round((PLAYER_BASE.hp + hc.hp + (lvl - 1) * 14 + num(trade.def) * 2 + dg.hp) * (1 + num(sm.maxHpPct)));
   const maxMp = Math.round(PLAYER_BASE.mp + hc.mp + (lvl - 1) * 6 + dg.mp);
-  const atk = Math.round(PLAYER_BASE.atk + hc.atk + (lvl - 1) * 1.5 + num(trade.atk) * 0.6 + dg.atk);
-  const def = Math.round(PLAYER_BASE.def + hc.def + (lvl - 1) * 0.8 + num(trade.def) * 0.5 + dg.def);
-  const crit = clamp(PLAYER_BASE.crit + hc.crit + dg.crit, 0, 0.75);
-  const moveSpeed = PLAYER_BASE.moveSpeed + hc.speed + Math.min(2.4, dg.speed * 0.55);
-  return { level: lvl, heroClass: heroClassOf(state), maxHp, maxMp, atk, def, crit, critMult: PLAYER_BASE.critMult, moveSpeed, gear: dg, trade: { atk: num(trade.atk), def: num(trade.def) } };
+  const atk = Math.round((PLAYER_BASE.atk + hc.atk + (lvl - 1) * 1.5 + num(trade.atk) * 0.6 + dg.atk + num(forge.atk)) * (1 + num(sm.atkPct)));
+  const def = Math.round((PLAYER_BASE.def + hc.def + (lvl - 1) * 0.8 + num(trade.def) * 0.5 + dg.def + num(forge.def)) * (1 + num(sm.defPct)) * guard);
+  const crit = clamp(PLAYER_BASE.crit + hc.crit + dg.crit + num(sm.critPct), 0, 0.75);
+  const moveSpeed = PLAYER_BASE.moveSpeed + hc.speed + Math.min(2.4, dg.speed * 0.55) + num(sm.spdPct) * 2;
+  return { level: lvl, heroClass: heroClassOf(state), title: heroTitleOf(heroClassOf(state), lvl), maxHp, maxMp, atk, def, crit, critMult: PLAYER_BASE.critMult, moveSpeed, gear: dg, forge, shrines: sm, trade: { atk: num(trade.atk), def: num(trade.def) } };
 }
 
 /* ── 던전 스킬 4종 + 기본 공격 + 체력/마나 물약 ─────────────── */
@@ -115,37 +194,88 @@ export const DUNGEON_SKILLS = Object.freeze([
 ]);
 export const MANA_POTION = Object.freeze({ id: 'potion_mp', slot: -1, key: 'E', keyLabel: 'E', name: '마나 물약', en: 'MANA POTION', mp: 0, cd: 2.5, restore: 0.5, charges: true, desc: '마나 50% 회복' });
 
-/* ── 주인공 클래스 3종 — 잿빛 기사(전사) · 화염 마법사 · 그림자 암살자 ──────────── */
-export const HERO_CLASSES = Object.freeze({
-  warrior: Object.freeze({ id: 'warrior', name: '잿빛 기사', role: '전사', icon: '⚔', desc: '대검 · 높은 체력·방어력 · 화염 휠윈드·지옥불 강타·돌진 방패·피의 함성', hp: 30, mp: 0, atk: 2, def: 2, crit: 0, speed: 0 }),
-  mage: Object.freeze({ id: 'mage', name: '화염 마법사', role: '원거리 마법', icon: '🔥', desc: '룬 지팡이 · 높은 마나·광역 마법 · 메테오 폭격·연쇄 번개·화염 파동·마나 보호막', hp: -22, mp: 70, atk: 4, def: 0, crit: 0.02, speed: 0 }),
-  rogue: Object.freeze({ id: 'rogue', name: '그림자 암살자', role: '쌍단검', icon: '🗡', desc: '쌍단검 · 빠른 이동·높은 치명타 · 그림자 난무·칼날 부채·은신 돌진·약점 표식', hp: -14, mp: 10, atk: 1, def: -1, crit: 0.14, speed: 1.0 }),
+/* ── 주인공 클래스 3종 — 뮤즈 hero_classes.js 정식 엔진(어댑터) ──────────────
+   본체 저장값(state.rpg.heroClass: warrior|mage|rogue)과 3D 엔진 계약(스킬 id·fx 슬롯)은 유지하고,
+   클래스 정체성·스킬 이름/마나/쿨다운/계수/사거리·칭호·대사는 뮤즈 모듈을 단일 원본으로 읽는다. */
+export const HERO_CLASS_MUSE_ID = Object.freeze({ warrior: 'ash_knight', mage: 'flame_mage', rogue: 'shadow_assassin' });
+export const HERO_MUSE_TO_BODY = Object.freeze({ ash_knight: 'warrior', flame_mage: 'mage', shadow_assassin: 'rogue' });
+export function heroMuseId(cls) { return HERO_CLASS_MUSE_ID[cls] || 'ash_knight'; }
+export function heroMuseToBody(museId) { return HERO_MUSE_TO_BODY[museId] || 'warrior'; }
+export function heroTitleOf(cls, level = 1) { return HeroClasses.titleFor(heroMuseId(cls), level) || ''; }
+export function heroLineOf(cls, situation) { return HeroClasses.lineFor(heroMuseId(cls), situation) || ''; }
+export function heroMuseStats(cls, level = 1) { return HeroClasses.classStats(heroMuseId(cls), level); }
+
+const HERO_META = Object.freeze({
+  warrior: Object.freeze({ role: '전사', desc: '대검 · 높은 체력·방어력 · 뮤즈 hero_classes 잿빛 기사' }),
+  mage: Object.freeze({ role: '원거리 마법', desc: '룬 지팡이 · 높은 마나·광역 마법 · 뮤즈 hero_classes 화염 마법사' }),
+  rogue: Object.freeze({ role: '쌍단검', desc: '쌍단검 · 빠른 이동·높은 치명타 · 뮤즈 hero_classes 그림자 암살자' }),
 });
+const HERO_ICON = Object.freeze({ warrior: '⚔', mage: '🔥', rogue: '🗡' });
+
+// 3D 엔진 슬롯 계약(1 spin · 2 cone · 3 dash · 4 buff)에 뮤즈 스킬을 바인딩한다.
+// id/fx 는 엔진 계약이라 유지하고, 이름·마나·쿨다운·계수·사거리는 뮤즈 hero_classes.js 에서 읽는다.
+const HERO_SKILL_BINDINGS = Object.freeze({
+  warrior: Object.freeze([
+    Object.freeze({ id: 'whirlwind', fx: 'spin', muse: 'knight_slash', en: 'ASH SLASH', hits: 3, radius: 3.1, color: 0xff7a1a, desc: '잿빛 베기 — 주위 적 3회 타격' }),
+    Object.freeze({ id: 'smash', fx: 'cone', muse: 'knight_judgement', en: 'ASHEN JUDGEMENT', cone: 1.2, color: 0xff6a1a, desc: '전방 범위 잿빛 심판' }),
+    Object.freeze({ id: 'charge', fx: 'dash', muse: 'knight_charge', en: 'ASHEN CHARGE', dist: 6.4, shield: 60, shieldTime: 4, color: 0x7fd0ff, desc: '전방 돌진 + 4초 보호막' }),
+    Object.freeze({ id: 'roar', fx: 'buff', muse: 'knight_shield', en: 'ABYSSAL WARD', buff: 0.35, buffTime: 8, shield: 40, shieldTime: 6, color: 0xff3a1a, desc: '8초간 공격력 +35% · 심연 방벽' }),
+  ]),
+  mage: Object.freeze([
+    Object.freeze({ id: 'meteor', fx: 'meteor', muse: 'mage_meteor', en: 'ABYSSAL METEOR', radius: 3.6, color: 0xff5a1a, desc: '전방 지점에 거대 운석 낙하 — 광역 폭발' }),
+    Object.freeze({ id: 'chain', fx: 'spin', muse: 'mage_nova', en: 'ASH EMBER NOVA', hits: 3, radius: 4.2, color: 0x7fb8ff, desc: '주위 적에게 잿불 폭발 3회' }),
+    Object.freeze({ id: 'flamewave', fx: 'cone', muse: 'mage_firebolt', en: 'FLAME BOLT', cone: 1.25, color: 0xff9a3a, desc: '전방 부채꼴 화염 화살' }),
+    Object.freeze({ id: 'manashield', fx: 'buff', muse: 'mage_wall', en: 'FLAME WALL', buff: 0.2, buffTime: 6, shield: 80, shieldTime: 6, color: 0x6ab8ff, desc: '화염 장벽 — 6초 보호막 80 + 공격력 +20%' }),
+  ]),
+  rogue: Object.freeze([
+    Object.freeze({ id: 'shadowflurry', fx: 'spin', muse: 'shadow_stab', en: 'SHADOW STAB', hits: 5, radius: 2.5, color: 0x9a6bff, desc: '그림자 찌르기 — 5연타' }),
+    Object.freeze({ id: 'bladefan', fx: 'cone', muse: 'shadow_fan', en: 'SHADOW FAN', cone: 1.35, color: 0xc0d0ff, desc: '전방 넓은 부채꼴 단검 부채' }),
+    Object.freeze({ id: 'shadowdash', fx: 'dash', muse: 'shadow_step', en: 'SHADOW STEP', dist: 8.2, shield: 25, shieldTime: 2, color: 0x9a6bff, desc: '긴 거리 그림자 걸음 — 경로 적 타격' }),
+    Object.freeze({ id: 'mark', fx: 'buff', muse: 'shadow_execute', en: 'ABYSSAL EXECUTE', buff: 0.4, buffTime: 8, mark: true, color: 0xff5a5a, desc: '8초간 공격력 +40% · 심연 처형 표식' }),
+  ]),
+});
+
+// 본체 PLAYER_BASE 위에 얹는 클래스 차이값 — 뮤즈 classStats(1레벨)에서 파생한다(전사 기준).
+// hp/mp/atk/def 는 0.5배, 치명타는 원값 차이, 이동 속도는 0.14배(본체 3D 이동 균형).
+function heroDelta(bodyId) {
+  const base = HeroClasses.classStats(HERO_CLASS_MUSE_ID[bodyId], 1);
+  const ref = HeroClasses.classStats(HERO_CLASS_MUSE_ID.warrior, 1);
+  const half = (k) => Math.round((base[k] - ref[k]) * 0.5 * 100) / 100;
+  return {
+    hp: half('hp'), mp: half('mp'), atk: half('atk'), def: half('def'),
+    crit: Math.round((base.crit - ref.crit) * 1000) / 1000,
+    speed: Math.round((base.speed - ref.speed) * 0.14 * 100) / 100,
+  };
+}
+function buildHeroClass(bodyId) {
+  const muse = HeroClasses.getHeroClass(HERO_CLASS_MUSE_ID[bodyId]);
+  const d = heroDelta(bodyId);
+  return Object.freeze({
+    id: bodyId, museId: muse.id, name: muse.name, role: HERO_META[bodyId].role, icon: HERO_ICON[bodyId], desc: HERO_META[bodyId].desc,
+    ...d, base: muse.base, growth: muse.growth, traits: muse.traits, titles: muse.titles, lines: muse.lines,
+  });
+}
+export const HERO_CLASSES = Object.freeze(Object.fromEntries(['warrior', 'mage', 'rogue'].map((id) => [id, buildHeroClass(id)])));
 export const HERO_CLASS_ORDER = Object.freeze(['warrior', 'mage', 'rogue']);
 export function heroClassOf(state) {
   const h = state && state.rpg && state.rpg.heroClass;
   return HERO_CLASSES[h] ? h : 'warrior';
 }
-export const CLASS_SKILLS = Object.freeze({
-  warrior: Object.freeze([
-    Object.freeze({ id: 'whirlwind', fx: 'spin', slot: 1, key: 'Digit1', keyLabel: '1', name: '화염 휠윈드', en: 'FLAME WHIRLWIND', mp: 18, cd: 5, mult: 0.8, hits: 3, radius: 3.1, color: 0xff7a1a, desc: '불꽃 회전 베기 — 주위 적 3회 타격' }),
-    Object.freeze({ id: 'smash', fx: 'cone', slot: 2, key: 'Digit2', keyLabel: '2', name: '지옥불 강타', en: 'HELLFIRE SMASH', mp: 24, cd: 6, mult: 2.1, range: 4.4, cone: 1.2, color: 0xff6a1a, desc: '전방 범위 지옥불 폭발' }),
-    Object.freeze({ id: 'charge', fx: 'dash', slot: 3, key: 'Digit3', keyLabel: '3', name: '돌진 방패', en: 'SHIELD CHARGE', mp: 16, cd: 8, mult: 1.3, dist: 6.4, shield: 60, shieldTime: 4, color: 0x7fd0ff, desc: '전방 돌진 + 4초 보호막' }),
-    Object.freeze({ id: 'roar', fx: 'buff', slot: 4, key: 'Digit4', keyLabel: '4', name: '피의 함성', en: 'BLOOD ROAR', mp: 20, cd: 12, buff: 0.35, buffTime: 8, color: 0xff3a1a, desc: '8초간 공격력 +35%' }),
-  ]),
-  mage: Object.freeze([
-    Object.freeze({ id: 'meteor', fx: 'meteor', slot: 1, key: 'Digit1', keyLabel: '1', name: '메테오 폭격', en: 'METEOR STRIKE', mp: 26, cd: 6, mult: 2.4, range: 7.5, radius: 3.6, color: 0xff5a1a, desc: '전방 지점에 거대 운석 낙하 — 광역 폭발' }),
-    Object.freeze({ id: 'chain', fx: 'spin', slot: 2, key: 'Digit2', keyLabel: '2', name: '연쇄 번개', en: 'CHAIN LIGHTNING', mp: 22, cd: 5, mult: 0.95, hits: 3, radius: 4.2, color: 0x7fb8ff, desc: '주위 적에게 연쇄 번개 3회' }),
-    Object.freeze({ id: 'flamewave', fx: 'cone', slot: 3, key: 'Digit3', keyLabel: '3', name: '화염 파동', en: 'FLAME WAVE', mp: 18, cd: 4.5, mult: 1.5, range: 5.2, cone: 1.25, color: 0xff9a3a, desc: '전방 넓은 화염 파동' }),
-    Object.freeze({ id: 'manashield', fx: 'buff', slot: 4, key: 'Digit4', keyLabel: '4', name: '마나 보호막', en: 'MANA SHIELD', mp: 14, cd: 12, buff: 0.2, buffTime: 6, shield: 80, shieldTime: 6, color: 0x6ab8ff, desc: '6초 보호막 80 + 공격력 +20%' }),
-  ]),
-  rogue: Object.freeze([
-    Object.freeze({ id: 'shadowflurry', fx: 'spin', slot: 1, key: 'Digit1', keyLabel: '1', name: '그림자 난무', en: 'SHADOW FLURRY', mp: 15, cd: 4.5, mult: 0.68, hits: 5, radius: 2.5, color: 0x9a6bff, desc: '그림자 쌍단검 난무 — 5연타' }),
-    Object.freeze({ id: 'bladefan', fx: 'cone', slot: 2, key: 'Digit2', keyLabel: '2', name: '칼날 부채', en: 'BLADE FAN', mp: 18, cd: 5, mult: 1.7, range: 3.8, cone: 1.35, color: 0xc0d0ff, desc: '전방 넓은 부채꼴 칼날 난사' }),
-    Object.freeze({ id: 'shadowdash', fx: 'dash', slot: 3, key: 'Digit3', keyLabel: '3', name: '은신 돌진', en: 'SHADOW DASH', mp: 14, cd: 6, mult: 1.4, dist: 8.2, shield: 25, shieldTime: 2, color: 0x9a6bff, desc: '긴 거리 은신 돌진 — 경로 적 타격' }),
-    Object.freeze({ id: 'mark', fx: 'buff', slot: 4, key: 'Digit4', keyLabel: '4', name: '약점 표식', en: 'WEAKNESS MARK', mp: 16, cd: 11, buff: 0.4, buffTime: 8, mark: true, color: 0xff5a5a, desc: '8초간 공격력 +40% · 적 약점 표식' }),
-  ]),
-});
+const HERO_SKILL_KEY = Object.freeze({ 1: 'Digit1', 2: 'Digit2', 3: 'Digit3', 4: 'Digit4' });
+function buildClassSkills(bodyId) {
+  return Object.freeze(HERO_SKILL_BINDINGS[bodyId].map((b, i) => {
+    const m = HeroClasses.getSkill(HERO_CLASS_MUSE_ID[bodyId], b.muse);
+    if (!m) return null;
+    return Object.freeze({
+      ...b, museId: m.id, museKind: m.kind,
+      slot: i + 1, key: HERO_SKILL_KEY[i + 1], keyLabel: String(i + 1),
+      name: m.name, mp: m.mana, cd: m.cooldown,
+      ...(b.fx === 'buff' ? {} : { mult: m.coef }),
+      ...(m.range ? { range: Math.max(m.range, b.fx === 'cone' ? 3.8 : 0) } : {}),
+    });
+  }).filter(Boolean));
+}
+export const CLASS_SKILLS = Object.freeze(Object.fromEntries(['warrior', 'mage', 'rogue'].map((id) => [id, buildClassSkills(id)])));
 export function classSkills(cls) { return CLASS_SKILLS[HERO_CLASSES[cls] ? cls : 'warrior']; }
 export function classSkillBars(cls) { return [DUNGEON_SKILLS[0], ...classSkills(cls), DUNGEON_SKILLS[5]]; }
 export const SKILL_BY_ID = new Map([...DUNGEON_SKILLS, MANA_POTION].map((s) => [s.id, s]));
@@ -467,8 +597,9 @@ export function rollDrop(rng, { source = 'skeleton', luck = 0 } = {}) {
   return { grade, itemId: item.id };
 }
 
-/** 적 처치 1회의 전리품(결정론) — fsm DUNGEON_KILL이 호출하고 pendingDrops로 바닥에 떨어진다. */
-export function rollKillLoot(rng, enemyType, { luck = 0 } = {}) {
+/** 적 처치 1회의 전리품(결정론) — fsm DUNGEON_KILL이 호출하고 pendingDrops로 바닥에 떨어진다.
+ *  전설 등급이면 뮤즈 items_legendary 로 등급5·접사·소켓 아이템을 드롭 고유 uid(dropId)와 함께 생성한다. */
+export function rollKillLoot(rng, enemyType, { luck = 0, level = 1, dropId = null } = {}) {
   const enemy = ENEMIES[enemyType] || ENEMIES.skeleton_warrior;
   const t = DROP_TABLES[enemy.drop] || DROP_TABLES.skeleton;
   const silver = t.silver[0] + Math.floor(rngValue(rng) * (t.silver[1] - t.silver[0] + 1));
@@ -477,7 +608,39 @@ export function rollKillLoot(rng, enemyType, { luck = 0 } = {}) {
     stones = t.stoneMin + Math.floor(rngValue(rng) * (t.stoneMax - t.stoneMin + 1));
   }
   const drop = rollDrop(rng, { source: enemy.drop, luck });
-  return { silver, stones, grade: drop.grade, itemId: drop.itemId };
+  let legend = null;
+  let gemId = null;
+  if (drop.grade === 'legendary' && dropId) {
+    const item = Legendary.generateItem(rng, { rarity: 'legendary', level: Math.max(1, Math.floor(num(level, 1))), dropId });
+    if (Legendary.hasDropId(item)) legend = item;
+    // 전설 드롭에는 보석 소켓용 보석 1개가 함께 나온다(결정론 rng).
+    gemId = GEM_IDS[Math.min(GEM_IDS.length - 1, Math.floor(rngValue(rng) * GEM_IDS.length))];
+  }
+  return { silver, stones, grade: drop.grade, itemId: drop.itemId, legend, gemId };
+}
+
+/* ── 뮤즈 전설 아이템 인스턴스 어댑터 ─────────────────────── */
+/** 뮤즈 generateItem 결과 → 본체 인벤토리 인스턴스(스키마 normalizeDungeon이 보존하는 필드). */
+export function legendInstanceOf(item) {
+  if (!item || !Legendary.hasDropId(item)) return null;
+  const inst = {
+    uid: item.uid, itemId: item.templateId, rarity: item.rarity, level: item.level || 1, setId: item.setId || null,
+    base: { ...item.base }, affixes: (item.affixes || []).map((a) => ({ ...a })), sockets: [...(item.sockets || [])],
+    contentKey: item.contentKey || '', name: item.name || '',
+  };
+  return inst;
+}
+
+/** 뮤즈 세트 효과 발동 현황(UI 표시용). */
+export function equippedSetBonuses(dungeon) {
+  const items = [];
+  const byUid = new Map(((dungeon && dungeon.inventory) || []).map((it) => [it.uid, it]));
+  for (const slot of DUNGEON_SLOTS) {
+    const inst = dungeon && dungeon.equipped ? byUid.get(dungeon.equipped[slot]) : null;
+    const item = inst && inst.rarity ? museItemOf(inst) : null;
+    if (item) items.push(item);
+  }
+  return Legendary.setBonuses(items);
 }
 
 /* ── 상태 도우미 ──────────────────────────────────────────── */
@@ -500,34 +663,138 @@ export function equippedItemFor(dungeon, slot) {
   const uid = dungeon.equipped ? dungeon.equipped[slot] : null;
   if (!uid) return null;
   const inst = findInstance(dungeon, uid);
-  return inst ? { uid: inst.uid, item: getDungeonGear(inst.itemId) } : null;
+  return inst ? { uid: inst.uid, item: gearOfInstance(inst), lv: num(inst.lv) } : null;
 }
 
 export function isEquippedUid(dungeon, uid) {
   return DUNGEON_SLOTS.some((s) => dungeon.equipped[s] === uid);
 }
 
-/** 장착 비교 — 후보를 끼우면 스탯이 어떻게 바뀌는지(현재 장착 대비). */
+/** 장착 비교 — 후보를 끼우면 스탯이 어떻게 바뀌는지(현재 장착 대비). 강화 레벨·전설 접사 반영. */
 export function compareWithEquipped(dungeon, uid) {
   const inst = findInstance(dungeon, uid);
-  const item = inst ? getDungeonGear(inst.itemId) : null;
+  const item = inst ? gearOfInstance(inst) : null;
   if (!item) return null;
   const cur = equippedItemFor(dungeon, item.slot);
-  const a = cur && cur.item ? cur.item.stats : {};
-  const b = item.stats || {};
+  const curInst = cur ? findInstance(dungeon, cur.uid) : null;
+  const a = cur && cur.item ? gearStatsAtLevel(cur.item, num(curInst && curInst.lv)) : {};
+  const b = gearStatsAtLevel(item, num(inst.lv));
   const diff = {};
   for (const k of STAT_KEYS) diff[k] = Math.round((num(b[k]) - num(a[k])) * 1000) / 1000;
-  return { slot: item.slot, current: cur ? cur.item : null, candidate: item, diff, score: Math.round((itemScore(item) - (cur && cur.item ? itemScore(cur.item) : 0)) * 10) / 10 };
+  return { slot: item.slot, current: cur ? cur.item : null, candidate: item, lv: num(inst.lv), diff, score: Math.round((itemScore({ stats: b }) - (cur && cur.item ? itemScore({ stats: a }) : 0)) * 10) / 10 };
 }
 
 /** 장비 분해 보상 합계(참고용). */
 export function salvageSummary(dungeon) {
   let silver = 0, stones = 0, count = 0;
   for (const inst of dungeon.inventory || []) {
-    const item = getDungeonGear(inst.itemId);
+    const item = gearOfInstance(inst);
     if (!item || isEquippedUid(dungeon, inst.uid)) continue;
     const v = salvageValue(item);
     silver += v.silver; stones += v.stones; count += 1;
   }
   return { silver, stones, count };
 }
+
+/* ── 연금술·대장간 어댑터 (뮤즈 alchemy_craft.js) ───────────── */
+export const MATERIAL_LABEL = Object.freeze({ herb: '약초', crystal: '수정', bone_dust: '뼈 가루', iron_scrap: '철 조각(강화석)', salt_shard: '소금 파편', ember: '불씨', abyss_essence: '심연 정수' });
+export const ALCHEMY_RECIPES = AlchemyCraft.RECIPES;
+export const MAX_ENHANCE = AlchemyCraft.MAX_ENHANCE;
+
+/** 강화 재료 인벤토리 — 본체 강화석(stones)은 뮤즈 iron_scrap 재료와 함께 1:1로 소모된다. */
+export function enhanceInventory(dg) {
+  const m = (dg && dg.materials) || {};
+  return { ...m, iron_scrap: Math.max(0, num(m.iron_scrap)) + Math.max(0, num(dg && dg.stones)) };
+}
+
+/** 장비 강화 견적 — 대장간/장비 탭 표시와 fsm.can(DUNGEON_ENHANCE) 판정이 같은 함수를 본다. */
+export function enhanceQuote(state, uid) {
+  const dg = dungeonOf(state);
+  const inst = findInstance(dg, uid);
+  const gear = gearOfInstance(inst);
+  if (!gear) return { ok: false, reason: '보유하지 않은 심연 장비입니다.' };
+  const lv = clamp(Math.floor(num(inst.lv)), 0, AlchemyCraft.MAX_ENHANCE);
+  const cost = AlchemyCraft.enhanceCost(lv);
+  const rate = AlchemyCraft.enhanceSuccessRate(lv);
+  if (lv >= AlchemyCraft.MAX_ENHANCE) return { ok: false, reason: '이미 최대 강화(+' + AlchemyCraft.MAX_ENHANCE + ')입니다.', level: lv, cost, rate, gear };
+  const missing = AlchemyCraft.missingMaterials(enhanceInventory(dg), cost);
+  delete missing.silver;
+  const lacks = Object.entries(missing).map(([k, n]) => (MATERIAL_LABEL[k] || k) + ' ' + n + '개 부족');
+  if (num(state.silver) < cost.silver) lacks.push('은화 ' + Math.ceil(cost.silver - num(state.silver)) + ' 부족');
+  return { ok: lacks.length === 0, reason: lacks.join(' · '), level: lv, cost, missing, rate, gear };
+}
+
+/** 강화 시도(순수) — rng 소비는 성공 가능한 시도에서만 1회. 실패해도 레벨 유지·재료와 은화는 소모. */
+export function enhanceAttempt(state, uid, rng) {
+  const quote = enhanceQuote(state, uid);
+  if (!quote.ok) return { ok: false, reason: quote.reason, quote };
+  const dg = dungeonOf(state);
+  const inv = enhanceInventory(dg);
+  const res = AlchemyCraft.enhance(inv, num(state.silver), quote.level, rng);
+  if (!res.ok) return { ok: false, reason: res.reason, quote };
+  const matIron = Math.max(0, num(dg.materials.iron_scrap));
+  const fromMat = Math.min(matIron, res.cost.iron_scrap);
+  const newStones = Math.max(0, num(dg.stones) - (res.cost.iron_scrap - fromMat));
+  const materials = { ...res.inventory, iron_scrap: matIron - fromMat };
+  return {
+    ok: true, success: res.success, level: res.level, cost: res.cost, rate: quote.rate,
+    silver: res.silver, materials, stones: newStones, gear: quote.gear,
+  };
+}
+
+/** 제작 견적 — 부족 재료를 한국어로 돌려준다. */
+export function craftQuote(state, recipeId) {
+  const dg = dungeonOf(state);
+  const recipe = AlchemyCraft.getRecipe(recipeId);
+  if (!recipe) return { ok: false, reason: '없는 제작법입니다.' };
+  if (recipe.id === 'elixir_power' && dg.elixir) return { ok: false, reason: '이미 전투 영약을 보유하고 있습니다.', recipe };
+  if (recipe.id === 'elixir_guard' && dg.elixirGuard) return { ok: false, reason: '이미 수호 영약을 보유하고 있습니다.', recipe };
+  const chk = AlchemyCraft.canCraft(dg.materials, recipeId);
+  if (!chk.ok) {
+    const lacks = Object.entries(chk.missing).map(([k, n]) => (MATERIAL_LABEL[k] || k) + ' ' + n + '개 부족');
+    return { ok: false, reason: lacks.join(' · ') || '재료가 부족합니다.', missing: chk.missing, recipe };
+  }
+  return { ok: true, recipe };
+}
+
+/* ── 보스 레이드 어댑터 (뮤즈 boss_raids.js) ────────────────── */
+export const BOSS_PHASE_THRESHOLDS = BossRaids.PHASE_THRESHOLDS;
+export const BOSS_RAID_OF_ENEMY = Object.freeze({ azgorath: 'azgoras' });
+export const RAID_BOSS_BY_FLOOR = (floor) => BossRaids.bossForFloor(floor);
+export function raidBossFor(enemyType) { const id = BOSS_RAID_OF_ENEMY[enemyType]; return id ? BossRaids.getBoss(id) : null; }
+/** 본체 적 이름 → 뮤즈 레이드 보스(1층 말라카·2층 카르밀라·3층 아즈고라스). */
+export function raidBossOfFloor(floor) { return BossRaids.bossForFloor(floor); }
+/** 현재 페이즈 1~4 (0=격파). 뮤즈 phaseFor 그대로. */
+export function bossRaidPhase(enemyType, hpRatio, elapsedSec = 0) {
+  const id = BOSS_RAID_OF_ENEMY[enemyType];
+  return id ? BossRaids.phaseFor(id, hpRatio, elapsedSec) : null;
+}
+/** 다음 예고 패턴(결정론 turn 순환 또는 rng). 광폭화(4페이즈)면 전체 풀 + 계수 1.5배. */
+export function bossRaidPattern(enemyType, phase = 1, turn = 0, rng) {
+  const id = BOSS_RAID_OF_ENEMY[enemyType];
+  return id ? BossRaids.nextPattern(id, phase, turn, rng) : null;
+}
+/** 패턴 피해 — 본체 적 공격력(dmg)을 기준으로 뮤즈 계수·광폭화 배율을 적용. */
+export function bossRaidDamage(enemyType, patternId, phase = 1, atk) {
+  const id = BOSS_RAID_OF_ENEMY[enemyType];
+  if (!id) return 0;
+  const base = num(atk, ENEMIES[enemyType] ? ENEMIES[enemyType].dmg : 0);
+  const v = BossRaids.patternDamage(id, patternId, phase, base);
+  return v == null ? 0 : Math.round(v * BOSS_DMG_ADAPTER);
+}
+/** 뮤즈 partyScaling 곡선을 본체 기준(3인 파티 = 1.0배)으로 정규화한 스케일. */
+export function bossPartyScale(enemyType, partySize = 3) {
+  const id = BOSS_RAID_OF_ENEMY[enemyType];
+  if (!id) return { hp: 1, atk: 1 };
+  const base = BossRaids.partyScaling(id, 3);
+  const cur = BossRaids.partyScaling(id, partySize);
+  return { hp: cur.hp / base.hp, atk: cur.atk / base.atk, partySize: cur.partySize };
+}
+export const BOSS_DMG_ADAPTER = 0.55; // 뮤즈 패턴 계수(2.2~2.8)를 본체 보스 공격력 스케일에 맞춘다
+
+/* ── 월드 이벤트 어댑터 (뮤즈 world_events.js) ──────────────── */
+export const WORLD_EVENT = Object.freeze({
+  secretChanceBonus: 0,
+  goblinChance: WorldEvents.TREASURE_GOBLIN.spawnChance,
+});
+export { WorldEvents };

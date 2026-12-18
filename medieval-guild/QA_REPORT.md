@@ -366,3 +366,52 @@ $ python3 qa/lint_modules.py               ✅ 모듈 13개 통과
 - CanvasTexture: 바닥 1024×1024·성벽 1024×512 절차 석조(균열·돌결 그라디언트·이끼) + `bumpMap`·`roughnessMap`.
 - 보스전(불타는 심연): `UnrealBloomPass` strength 0.42 · radius 0.45 · threshold 0.88, 앰비언트/횃불·발광 강도 하향 → 흑요석 전장 + 선명한 용암 대비 + 아즈고라스 실루엣.
 - 3D 폴백: world3d·dungeon3d 모두 EffectComposer/Bloom 초기화·렌더 예외 시 `renderer.render` 폴백, `webglcontextlost/restored` 처리, 캔버스 크기 0 방지.
+
+---
+
+## 9. Batch 1 — 1차 5블록 본체 조립 + #105 리뷰 2건 + #82 소수 은화 보존 (2026-12-18)
+
+브랜치 `choco/dark-salt-batch-1` · 기준 `origin/main 77ed92c` · 변경 전부 `medieval-guild/` 내부(격리 OK)
+
+| 스위트 | 결과 | 비고 |
+|---|---|---|
+| `qa/run.html` (엔진 불변식·시나리오 + HUD·조작) | **81/81 PASS** | 기존 불변식 그대로 |
+| `qa/rpg_muse.html` | **46/46 PASS** | |
+| `qa/dungeon.html` | **57/57 PASS** | 48건 → 57건. BYOK 6건을 메모리 전용 기준으로 갱신(D43~D48) + Batch 1 어댑터 9건(D49~D57) |
+| `qa/muse_blocks.html` | **6/6 파일 PASS** | 흡수한 뮤즈 5블록 + companions/chronicle 단위 테스트 원문 실행(브라우저 하네스, node 불필요) |
+| `qa/lint_modules.py` | ✅ OK (모듈 27개) | Math.random 0 · 폴더 경계 유지 |
+| `qa/live_dungeon.py --lite` 실화면 E2E | **데스크톱 36/36 · 모바일 35/35 PASS** | 콘솔 에러 0 · HTTP 404 0 |
+| `qa/isolation_check.sh origin/main` | ✅ 격리 OK | `medieval-guild/` 밖 변경 0 |
+
+### 뮤즈 단위 테스트 (원문 그대로 브라우저 실행)
+| 파일 | 결과 |
+|---|---|
+| `qa/rpg_hero_classes_test.js` | 34 pass / 0 fail |
+| `qa/rpg_boss_raids_test.js` | 62 pass / 0 fail |
+| `qa/rpg_alchemy_craft_test.js` | 41 pass / 0 fail |
+| `qa/rpg_items_test.js` | 1479 checks passed |
+| `qa/rpg_world_events_test.js` | 80+ pass / 0 fail (닷 #82 소수 은화 반례 4건 포함) |
+| `qa/rpg_companions_test.js` | 56 pass / 0 fail |
+
+### Batch 1 신규 QA (qa/dungeon_tests.js)
+| # | 내용 | 결과 |
+|---|---|---|
+| D12 | 12스킬이 뮤즈 `hero_classes.js` 의 이름·마나·쿨다운·계수와 일치 | PASS |
+| D43~D48 | BYOK — 탭 JS 메모리 전용 · 브라우저 저장소 0건(소스 스캔) · 키 없음 외부 호출 0회 · 실패/타임아웃 폴백 · 가짜 fetch=`gemini` | PASS |
+| D49 | hero_classes — 3직업 정체성·칭호·대사·파생 스탯 어댑터 | PASS |
+| D50 | boss_raids — 아즈고라스 페이즈(70/40/15%·enrageSec)·패턴 풀·광폭화 배율·파티 스케일(3인=1.0) | PASS |
+| D51 | alchemy_craft — 대장간 강화(강화석·소금 파편·은화 소모 → lv+1 → 공격력 상승, 부족/최대 거부) | PASS |
+| D52 | alchemy_craft — 연금술사·대장간 제작 7종(물약·힘의 영약·숫돌·보강재 → 효과/영구 보너스, 거점 외 거부) | PASS |
+| D53 | items_legendary — 전설 드롭 고유 uid(`drop_dg_N`)·접사 5·소켓·동반 보석 → 획득·장착·분해(연금 재료 산출) | PASS |
+| D54 | items_legendary — 보석 소켓 장착/추출 트랜잭션(`gemTxSeq`·`processedGemTxIds`) | PASS |
+| D55 | world_events — 층 진입 돌발 조우(보물방·고블린·궤짝) 정산·원장 멱등성 | PASS |
+| D56 | main.js — WebGL 안내 분리(`location.protocol === 'file:'` 에서만 로컬 서버 안내, HTTPS는 하드웨어 가속 안내) | PASS |
+| D57 | world_events 소수 은화 보존 — 모듈·fsm 어댑터 양쪽: 287.20896 + 18 = 305.20896 (닷 #82 리뷰) | PASS |
+
+### 실화면 E2E 추가분 (qa/live_dungeon.py)
+- BYOK: 별도 탭에서 키 없음 → 로컬 폴백·스파이 fetch 0회·저장소 0건 → `키 켜고 저장`(memory) → localStorage/sessionStorage 유출 0 → **새로고침 후 hasKey=false**.
+- 대장간 강화: 마을 → [대장간] → 드로어 [장비] → 잿불 장검 선택 → `⚒ 강화` 클릭 → `+1`, 강화석 12→8, 은화 800→720 (캡처 `dark-salt-b1-upgrade.png`).
+- 연금술사 제작: [연금술사] 모달 → 레시피 버튼 7종 → `체력 물약` 양조 → 약초 4→2 · 수정 4→3.
+- 3층 보스: `raidPhase` 3 · `raidPattern` `salt_storm` (뮤즈 패턴표) · 광폭화 50% 연출 유지.
+- 전설 드롭: `pendingDrops.legend` uid `drop_dg_11` · `치명적인 잔불의 왕관 수호의`(접사 5·소켓 2·동반 보석 topaz) → 승리 후 인벤토리 보존.
+- 캡처: `downloads/dark-salt-b1-village.png` · `dark-salt-b1-upgrade.png` · `dark-salt-b1-dungeon.png` (+모바일 `-mobile`), 3장 모두 직접 열어 확인.

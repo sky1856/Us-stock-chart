@@ -1971,6 +1971,7 @@ export function createDungeon(canvas, opts = {}) {
         radius: def.radius || 0.55, cd: vrange(0.4, 1.3), windup: 0, windupKind: null, walk: vr() * 6, flash: 0, deathT: 0,
         stagger: 0, enraged: false, summoned: false, actionCd: 2.2, targetX: sp.x, targetZ: sp.z, strafe: vr() < 0.5 ? 1 : -1,
         aiState: 'spawn', targetId: 'player', marked: 0, charge: null, chargeCd: 4.5 + vr() * 2, aggroT: 0, recovery: 0,
+        elapsedT: 0, raidPhase: 1, raidTurn: 0, raidPattern: null, raidDmg: null,
       };
       // 어그로 — 일부 적은 파티 아군을 노린다.
       if (!def.boss && vr() < 0.4) en.targetId = vr() < 0.55 ? 'korban' : 'lia';
@@ -2006,7 +2007,18 @@ export function createDungeon(canvas, opts = {}) {
     legendary: { beam: 0xff7a1a, h: 9.5, r: 0.78, opacity: 1.0 },
   };
 
+  function dropGearView(drop) {
+    if (drop.legend) return Rules.gearOfInstance(Rules.legendInstanceOf(drop.legend));
+    if (drop.itemId) return Rules.getDungeonGear(drop.itemId);
+    return null;
+  }
+
   function dropLabelText(drop) {
+    if (drop.legend) {
+      const g = dropGearView(drop);
+      const rarity = (Rules.MUSE.Legendary.getRarity(drop.legend.rarity) || {}).name || '전설';
+      return { main: (Rules.GRADE_LABEL[g ? g.grade : 'legendary'] || '전설') + ' : ' + drop.legend.name, sub: rarity + ': ' + drop.legend.name, grade: g ? g.grade : 'legendary' };
+    }
     if (drop.itemId) {
       const g = Rules.getDungeonGear(drop.itemId);
       if (g) return { main: Rules.GRADE_LABEL[g.grade] + ' : ' + g.name, sub: Rules.GRADE_EN[g.grade] + ': ' + g.en, grade: g.grade };
@@ -2031,8 +2043,9 @@ export function createDungeon(canvas, opts = {}) {
     group.add(ring);
     // 아이템 또는 금화 더미
     let itemMesh = null;
-    if (drop.itemId) {
-      const gear = Rules.getDungeonGear(drop.itemId);
+    const dropGear = dropGearView(drop);
+    if (drop.legend || drop.itemId) {
+      const gear = dropGear;
       const col = Rules.GRADE_COLOR[gear ? gear.grade : 'common'];
       const glowMat = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: new THREE.Color(col), emissiveIntensity: drop.grade === 'legendary' ? 3.4 : 2.2, metalness: 0.7, roughness: 0.3 });
       itemMesh = buildLootItemMesh(gear, glowMat);
@@ -2064,7 +2077,7 @@ export function createDungeon(canvas, opts = {}) {
       fxEl.appendChild(labelEl);
     }
     dropRoot.add(group);
-    dropObjs.set(drop.id, { group, beam, ring, itemMesh, labelEl, x, z, t: 0, grade: drop.grade || 'gold', itemId: drop.itemId || null, hudH: style.h, spawned: false });
+    dropObjs.set(drop.id, { group, beam, ring, itemMesh, labelEl, x, z, t: 0, grade: drop.grade || 'gold', itemId: drop.itemId || null, legend: !!drop.legend, hudH: style.h, spawned: false });
   }
 
   function buildLootItemMesh(gear, glowMat) {
@@ -2650,6 +2663,18 @@ export function createDungeon(canvas, opts = {}) {
   function updateBoss(en, dt, dx, dz, dist) {
     const def = en.def;
     const hpPct = en.hp / en.maxHp;
+    en.elapsedT = (en.elapsedT || 0) + dt;
+    // 뮤즈 boss_raids — 페이즈(1~4): 70%·40%·15% 또는 enrageSec 경과
+    const raidPhase = Rules.bossRaidPhase(en.type, hpPct, en.elapsedT) || 1;
+    if (raidPhase !== en.raidPhase) {
+      const prevPhase = en.raidPhase || 1;
+      en.raidPhase = raidPhase;
+      if (raidPhase > prevPhase && raidPhase < 4) {
+        floatText(en.x, 5.6, en.z, raidPhase + '페이즈', 'rage');
+        spawnRing(en.x, en.z, 4.6, raidPhase === 2 ? 0xff8a2a : 0xff3a1a, 0.6);
+        shake = Math.max(shake, 0.3);
+      }
+    }
     if (!en.enraged && hpPct <= Rules.BOSS_ENRAGE_PCT) {
       en.enraged = true;
       en.aiState = 'enrage';
@@ -2681,14 +2706,14 @@ export function createDungeon(canvas, opts = {}) {
         if (c.hit.has(m.id)) continue;
         if (Math.hypot(m.x - en.x, m.z - en.z) < en.radius + 1.05) {
           c.hit.add(m.id);
-          const dmg = BOSS_PATTERN.chargeDmg + enr * 5;
+          const dmg = en.raidDmg != null ? en.raidDmg : BOSS_PATTERN.chargeDmg + enr * 5;
           if (m.id === 'player') hurtPlayer(dmg, en.x, en.z); else damageAlly(m.ally, dmg);
         }
       }
       if (vr() < dt * 50) burst(en.x + vrange(-1, 1), 0.5, en.z + vrange(-1, 1), 2, 0xff7a2a, { size: 0.5, speed: 2, ttl: 0.45, tex: TEX.flame, grav: 1 });
       shake = Math.max(shake, 0.14);
       if (c.t >= c.dur) {
-        en.charge = null; en.recovery = 0.85; en.aiState = 'recover';
+        en.charge = null; en.raidDmg = null; en.recovery = 0.85; en.aiState = 'recover';
         en.actionCd = en.enraged ? 1.4 : 2.2; en.chargeCd = en.enraged ? 6 : 8.5;
         spawnRing(en.x, en.z, 2.4, 0xff5a1a, 0.4);
         shake = Math.max(shake, 0.45);
@@ -2773,24 +2798,48 @@ export function createDungeon(canvas, opts = {}) {
         addTelegraph(playerObj.x, playerObj.z, 1.4, en.windup, 0, 'sweep');
         floatText(en.x, 5.2, en.z, '도끼 휘둘러 베기!', 'rage-small');
       } else {
-        // 지옥불 분출 — 붉은 예고 장판 → 불기둥 폭발
-        const n = en.enraged ? 6 : (hpPct < 0.65 ? 5 : 4);
-        for (let i = 0; i < n; i++) {
-          let tx, tz;
-          if (i === 0) { tx = playerObj.x; tz = playerObj.z; }
-          else if (i === 1) { tx = playerObj.x + playerObj.vx * 0.6; tz = playerObj.z + playerObj.vz * 0.6; }
-          else {
-            const a = (i / n) * Math.PI * 2 + vr() * 0.8, r = 2.6 + vr() * 3.6;
-            tx = clamp(playerObj.x + Math.cos(a) * r, -cfg.bounds.x + 1.5, cfg.bounds.x - 1.5);
-            tz = clamp(playerObj.z + Math.sin(a) * r, -cfg.bounds.z + 1.5, cfg.bounds.z - 1.5);
+        // 뮤즈 boss_raids 패턴 — 페이즈별 풀에서 결정론(turn 순환)으로 고른다. 광폭화면 4페이즈(전체 풀·계수 1.5배).
+        en.raidTurn = (en.raidTurn || 0) + 1;
+        const effPhase = en.enraged ? 4 : Math.max(1, raidPhase);
+        const pat = Rules.bossRaidPattern(en.type, effPhase, en.raidTurn);
+        en.raidPattern = pat ? pat.id : null;
+        const pdmg = pat ? Rules.bossRaidDamage(en.type, pat.id, effPhase) : (BOSS_PATTERN.eruptionDmg + enr * 5);
+        if (pat && pat.shape === 'line') {
+          // 군주의 심판 — 직선 경로 예고 후 돌진
+          const f = { x: dx / dist, z: dz / dist };
+          const len = Math.min(12, Math.max(6, (pat.radius || 4) + dist));
+          const tx1 = clamp(en.x + f.x * len, -cfg.bounds.x + en.radius, cfg.bounds.x - en.radius);
+          const tz1 = clamp(en.z + f.z * len, -cfg.bounds.z + en.radius, cfg.bounds.z - en.radius);
+          const realLen = Math.hypot(tx1 - en.x, tz1 - en.z);
+          en.windup = Math.max(0.6, pat.telegraphSec * 0.5); en.windupKind = 'charge'; en.aiState = 'charge-windup';
+          en.chargeDir = { dx: (tx1 - en.x) / (realLen || 1), dz: (tz1 - en.z) / (realLen || 1), dist: realLen };
+          en.raidDmg = pdmg;
+          addLineTelegraph(en.x, en.z, tx1, tz1, 2.8, en.windup, pdmg);
+          onSfx('boss_roar');
+          floatText(en.x, 5.2, en.z, pat.name + '!', 'rage-small');
+          opts.onBossHazard?.('charge', { x: tx1, z: tz1, pattern: pat.id });
+        } else {
+          // 원형 예고 장판(심연 균열 · 검은 소소 폭풍 · 지옥불 분출)
+          const n = pat ? Math.max(2, Math.min(7, Math.round((pat.radius || 5) / 1.5))) : (en.enraged ? 6 : (hpPct < 0.65 ? 5 : 4));
+          const rad = pat ? Math.max(1.9, Math.min(4.4, (pat.radius || 5) * 0.62)) : BOSS_PATTERN.eruptionRadius;
+          const tele = pat ? Math.max(0.95, pat.telegraphSec * 0.5) * (en.enraged ? 0.82 : 1) : BOSS_PATTERN.eruptionWindup * (en.enraged ? 0.82 : 1);
+          for (let i = 0; i < n; i++) {
+            let tx, tz;
+            if (i === 0) { tx = playerObj.x; tz = playerObj.z; }
+            else if (i === 1) { tx = playerObj.x + playerObj.vx * 0.6; tz = playerObj.z + playerObj.vz * 0.6; }
+            else {
+              const a = (i / n) * Math.PI * 2 + vr() * 0.8, r = 2.6 + vr() * 3.6;
+              tx = clamp(playerObj.x + Math.cos(a) * r, -cfg.bounds.x + 1.5, cfg.bounds.x - 1.5);
+              tz = clamp(playerObj.z + Math.sin(a) * r, -cfg.bounds.z + 1.5, cfg.bounds.z - 1.5);
+            }
+            addTelegraph(tx, tz, rad, tele, pdmg);
           }
-          addTelegraph(tx, tz, BOSS_PATTERN.eruptionRadius, BOSS_PATTERN.eruptionWindup * (en.enraged ? 0.82 : 1), BOSS_PATTERN.eruptionDmg + enr * 5);
+          en.windup = 0.55; en.windupKind = 'cast'; en.aiState = 'eruption-cast';
+          en.actionCd = BOSS_PATTERN.eruptionCd - enr * 1.6;
+          onSfx('boss_roar');
+          floatText(en.x, 5.2, en.z, pat ? pat.name : '지옥불 분출', 'rage-small');
+          opts.onBossHazard?.('eruption', { n, pattern: pat ? pat.id : null });
         }
-        en.windup = 0.55; en.windupKind = 'cast'; en.aiState = 'eruption-cast';
-        en.actionCd = BOSS_PATTERN.eruptionCd - enr * 1.6;
-        onSfx('boss_roar');
-        floatText(en.x, 5.2, en.z, '지옥불 분출', 'rage-small');
-        opts.onBossHazard?.('eruption', { n });
       }
     }
   }
@@ -3268,7 +3317,7 @@ export function createDungeon(canvas, opts = {}) {
       alive: enemies.filter((e) => e.alive).length, total: enemies.length,
       drops: [...dropObjs.values()].map((d) => ({ x: +d.x.toFixed(2), z: +d.z.toFixed(2), grade: d.grade, itemId: d.itemId })),
       portal: cfg.portal ? { ...cfg.portal, active: portalActive } : null,
-      boss: boss ? { hp: boss.hp, maxHp: boss.maxHp, alive: boss.alive, enraged: boss.enraged, aiState: boss.aiState, windup: +(boss.windup || 0).toFixed(2), windupKind: boss.windupKind, actionCd: +(boss.actionCd || 0).toFixed(2), chargeCd: +(boss.chargeCd || 0).toFixed(2), recovery: +(boss.recovery || 0).toFixed(2), x: +boss.x.toFixed(2), z: +boss.z.toFixed(2) } : null,
+      boss: boss ? { hp: boss.hp, maxHp: boss.maxHp, alive: boss.alive, enraged: boss.enraged, aiState: boss.aiState, windup: +(boss.windup || 0).toFixed(2), windupKind: boss.windupKind, actionCd: +(boss.actionCd || 0).toFixed(2), chargeCd: +(boss.chargeCd || 0).toFixed(2), recovery: +(boss.recovery || 0).toFixed(2), x: +boss.x.toFixed(2), z: +boss.z.toFixed(2), raidPhase: boss.raidPhase || 1, raidPattern: boss.raidPattern || null, elapsedT: +(boss.elapsedT || 0).toFixed(1) } : null,
       telegraphs: telegraphs.length,
       stats: stats ? { ...stats, gear: undefined } : null,
       rt: rt ? { cds: { ...rt.cds }, potions: { ...rt.potions }, buffLeft: Math.max(0, +(rt.buffUntil - time).toFixed(1)), shield: rt.shield, hp: rt.hp, mp: Math.round(rt.mp), flaskKills: rt.flaskKills || 0 } : null,

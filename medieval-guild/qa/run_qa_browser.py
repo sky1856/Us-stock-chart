@@ -25,6 +25,7 @@ PAGES = [
     ('run.html', 'window.__QA'),
     ('rpg_muse.html', 'window.__RM'),
     ('dungeon.html', 'window.__DQ'),
+    ('muse_blocks.html', 'window.__MB'),
 ]
 
 

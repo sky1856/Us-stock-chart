@@ -23,6 +23,7 @@ from playwright.sync_api import sync_playwright
 CHROME = os.path.expanduser(
     '~/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell'
 )
+LITE = False  # --lite: Batch 1 필수 캡처만 남기고 레거시 캡처를 건너뛴다(저사양 SwiftShader 시간 절약)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 
@@ -103,9 +104,45 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     pg.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=90000)
     pg.wait_for_timeout(400)
     if not mobile:
-        shot(pg, os.path.join(shots_dir, f'guild-title-{tag}.png'))
+        if not LITE: shot(pg, os.path.join(shots_dir, f'guild-title-{tag}.png'))
     rec['title'] = pg.title()
     checks.append((f'{tag}: 타이틀 = 다크 솔트', '다크 솔트' in pg.title()))
+
+    # ── Batch 1: BYOK(탭 메모리 전용 · 키 없음 외부 호출 0 · 새로고침 소멸) ──
+    bp = bctx.new_page()
+    bp_errs = []
+    bp.on('pageerror', lambda e: bp_errs.append('BYOK PAGEERROR ' + str(e)[:200]))
+    bp.goto(f'{base}/medieval-guild/', wait_until='load', timeout=90000)
+    bp.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=90000)
+    byok0 = sj(bp, """async () => {
+        const B = await import('./src/dungeon/banter.js');
+        let calls = 0;
+        const spy = async () => { calls += 1; return { ok: true, status: 200, json: async () => ({}) }; };
+        const r = await B.requestBanter('advice', { who: '리아' }, { fetchImpl: spy });
+        const stored = [];
+        try { for (let i = 0; i < localStorage.length; i++) stored.push('L:' + localStorage.key(i)); } catch (e) {}
+        try { for (let i = 0; i < sessionStorage.length; i++) stored.push('S:' + sessionStorage.key(i)); } catch (e) {}
+        const lsDump = JSON.stringify(Object.assign({}, localStorage));
+        return { hasKey: B.hasKey(), source: r.source, calls, text: r.text, stored, hasKeyInStorage: /gemini|AIza/i.test(lsDump) };
+    }""")
+    rec['byok_nokey'] = byok0
+    checks.append((f'{tag}: BYOK 키 없음 → 로컬 폴백 · 외부 호출 0회 · 저장소 0건', (not byok0['hasKey']) and byok0['source'] == 'local' and byok0['calls'] == 0 and (not byok0['hasKeyInStorage'])))
+    byok_set = sj(bp, """async () => {
+        const B = await import('./src/dungeon/banter.js');
+        const res = B.setKey('AIza' + 'k'.repeat(33));
+        const lsDump = JSON.stringify(Object.assign({}, localStorage));
+        const ssDump = JSON.stringify(Object.assign({}, sessionStorage));
+        return { ok: res.ok, persist: res.persist, hasKey: B.hasKey(), masked: res.masked, leaked: /AIza|kkkkkkkk/.test(lsDump + ssDump), notice: B.GEMINI_NOTICE };
+    }""")
+    rec['byok_set'] = byok_set
+    checks.append((f'{tag}: BYOK 키 켜기 = 탭 메모리 전용(memory) · 저장소 기록 0 · 안내 문구', byok_set['ok'] and byok_set['persist'] == 'memory' and byok_set['hasKey'] and (not byok_set['leaked']) and ('요금' in byok_set['notice']) and ('새로고침' in byok_set['notice'])))
+    bp.reload(wait_until='load', timeout=90000)
+    bp.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=90000)
+    byok_reload = sj(bp, """async () => { const B = await import('./src/dungeon/banter.js'); return { hasKey: B.hasKey(), key: B.getKey() }; }""")
+    rec['byok_reload'] = byok_reload
+    checks.append((f'{tag}: BYOK 새로고침 후 키 즉시 소멸', (not byok_reload['hasKey']) and byok_reload['key'] == ''))
+    checks.append((f'{tag}: BYOK 검증 페이지 오류 0', len(bp_errs) == 0))
+    bp.close()
 
     # ── 시작 → 거점 마을(다크 RPG 메인 무대) + 1막 서사/컷신 ──
     # 타이틀 주인공 클래스 선택 — 3종 토글 확인(최종은 전사로 시작)
@@ -124,7 +161,51 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     pg.wait_for_timeout(700)
     rec['village_dbg'] = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { floorId: d.floorId, allies: d.allies.map(a=>a.id), player: d.player, frames: d.frames }; }")
     checks.append((f'{tag}: 거점 마을 3D — 파티(리아·코르반) 대기', rec['village_dbg']['floorId'] == 'village' and set(['lia', 'korban']).issubset(set(rec['village_dbg']['allies']))))
-    shot(pg, os.path.join(shots_dir, f'guild-diablo-village-{tag}.png'))
+    if not LITE: shot(pg, os.path.join(shots_dir, f'guild-diablo-village-{tag}.png'))
+    # ── Batch 1: 거점 마을 실화면 캡처 ──
+    shot(pg, os.path.join(shots_dir, 'dark-salt-b1-village.png' if not mobile else 'dark-salt-b1-village-mobile.png'))
+
+    # ── Batch 1: 대장간 강화(강화석·재료·은화 소모) + 연금술사 제작 UI 실연결 ──
+    sj(pg, """() => {
+        const s = JSON.parse(JSON.stringify(window.__SW.state));
+        s.rpg.dungeon.inventory.push({ uid: 'b1_e2e', itemId: 'dg_r_ember' });
+        s.rpg.dungeon.equipped.weapon = 'b1_e2e';
+        s.rpg.dungeon.stones = 12;
+        s.rpg.dungeon.materials.salt_shard = 3;
+        s.rpg.dungeon.materials.herb = 4;
+        s.rpg.dungeon.materials.crystal = 4;
+        s.silver = Math.max(s.silver, 800);
+        window.__SW.store.set(s);
+    }""")
+    pg.wait_for_timeout(350)
+    sj(pg, "() => { const b = document.querySelector('[data-village=forge]'); if (b) b.click(); }")
+    pg.wait_for_timeout(450)
+    sj(pg, "() => { const b = document.querySelector('[data-dg-act=select][data-uid=b1_e2e]'); if (b) b.click(); }")
+    pg.wait_for_timeout(350)
+    enh_before = sj(pg, "() => { const dg = window.__SW.state.rpg.dungeon; const it = dg.inventory.find(i => i.uid === 'b1_e2e'); return { lv: (it && it.lv) || 0, stones: dg.stones, silver: window.__SW.state.silver, btn: !!document.querySelector('[data-dg-act=enhance]') }; }")
+    for _ in range(4):
+        sj(pg, "() => { const b = document.querySelector('[data-dg-act=enhance]'); if (b && !b.disabled) b.click(); }")
+        pg.wait_for_timeout(300)
+        cur_lv = sj(pg, "() => { const dg = window.__SW.state.rpg.dungeon; const it = dg.inventory.find(i => i.uid === 'b1_e2e'); return (it && it.lv) || 0; }")
+        if cur_lv >= 1:
+            break
+    enh_after = sj(pg, "() => { const s = window.__SW.state; const dg = s.rpg.dungeon; const it = dg.inventory.find(i => i.uid === 'b1_e2e'); return { lv: (it && it.lv) || 0, stones: dg.stones, silver: s.silver, tries: dg.enhanceTries, atk: s.rpg.dungeon && window.__SW.dungeon ? null : null }; }")
+    rec['b1_enhance'] = {'before': enh_before, 'after': enh_after}
+    shot(pg, os.path.join(shots_dir, 'dark-salt-b1-upgrade.png' if not mobile else 'dark-salt-b1-upgrade-mobile.png'))
+    checks.append((f'{tag}: 대장간 강화(UI) — 강화 버튼·강화석/은화 소모·+레벨 상승', enh_before['btn'] and enh_after['lv'] >= 1 and enh_after['stones'] < enh_before['stones'] and enh_after['silver'] < enh_before['silver'] and enh_after['tries'] >= 1))
+    # 연금술사 모달 — 제작 버튼으로 체력 물약 양조(재료 소모)
+    sj(pg, "() => { const c = document.querySelector('[data-dg-act=drawer-close]'); if (c) c.click(); }")
+    pg.wait_for_timeout(250)
+    sj(pg, "() => { const b = document.querySelector('[data-village=alchemist]'); if (b) b.click(); }")
+    pg.wait_for_timeout(400)
+    craft_before = sj(pg, "() => { const dg = window.__SW.state.rpg.dungeon; return { herb: dg.materials.herb, crystal: dg.materials.crystal, craftBtns: document.querySelectorAll('[data-dg-act=craft]').length, modal: !document.getElementById('dgModal').hidden }; }")
+    sj(pg, "() => { const b = document.querySelector('[data-dg-act=craft][data-recipe=hp_potion]'); if (b && !b.disabled) b.click(); }")
+    pg.wait_for_timeout(350)
+    craft_after = sj(pg, "() => { const dg = window.__SW.state.rpg.dungeon; return { herb: dg.materials.herb, crystal: dg.materials.crystal }; }")
+    rec['b1_craft'] = {'before': craft_before, 'after': craft_after}
+    checks.append((f'{tag}: 연금술사 제작(UI) — 레시피 버튼·재료 소모', craft_before['modal'] and craft_before['craftBtns'] >= 7 and craft_after['herb'] < craft_before['herb'] and craft_after['crystal'] < craft_before['crystal']))
+    sj(pg, "() => { const b = document.querySelector('[data-dg-act=modal-close]'); if (b) b.click(); }")
+    pg.wait_for_timeout(250)
 
     # ── 거점 마을 UI: 시설 라벨 클릭 → 심연 포탈 → 1층 ──
     rec['village_labels'] = sj(pg, "() => [...document.querySelectorAll('[data-village]')].map(e => e.dataset.village)")
@@ -150,7 +231,8 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     pg.wait_for_timeout(260)
     sj(pg, "() => { window.__SW.dungeon.cast('smash'); }")
     pg.wait_for_timeout(380)
-    shot(pg, os.path.join(shots_dir, f'guild-diablo-dungeon-{tag}.png'))
+    if not LITE: shot(pg, os.path.join(shots_dir, f'guild-diablo-dungeon-{tag}.png'))
+    shot(pg, os.path.join(shots_dir, 'dark-salt-b1-dungeon.png' if not mobile else 'dark-salt-b1-dungeon-mobile.png'))
     f1b = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { hp: d.player.hp, mp: d.player.mp, alive: d.alive, skillUsed: Object.keys(d.rt.cds).length, enemiesHit: d.enemies.filter(e=>e.hp<e.maxHp).length, rt: d.rt }; }")
     rec['combat1'] = f1b
     checks.append((f'{tag}: 스킬 시전 기록(휠윈드·강타·함성)', f1b['skillUsed'] >= 3))
@@ -251,19 +333,35 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
             tg_seen = True
             break
     rec['boss_telegraph'] = tgn
-    shot(pg, os.path.join(shots_dir, f'guild-diablo-boss-{tag}.png'))
+    if not LITE: shot(pg, os.path.join(shots_dir, f'guild-diablo-boss-{tag}.png'))
     boss_dbg = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { hp: d.boss && d.boss.hp, enraged: d.boss && d.boss.enraged, ai: d.boss && d.boss.aiState, tg: d.telegraphs, party: document.querySelectorAll('.dg-pmember').length, bossbar: !document.getElementById('dgBossBar').hidden }; }")
     rec['boss_shot'] = boss_dbg
     checks.append((f'{tag}: 아즈고라스 광폭화(50% 이하)·예고 장판 연출', boss_dbg['enraged'] and (tg_seen or boss_dbg['ai'] in ('enrage', 'eruption-cast', 'charge-windup', 'sweep-windup', 'recover'))))
+    raid_dbg = sj(pg, """() => {
+        const e = window.__SW.dungeon;
+        let pat = null, d = null;
+        for (let i = 0; i < 45; i++) {
+            e.simulate(0.2);
+            d = e.debug();
+            if (d.boss && d.boss.raidPattern) { pat = d.boss.raidPattern; break; }
+            if (!d.boss || !d.boss.alive || d.frozen) break;
+        }
+        return { raidPhase: d && d.boss && d.boss.raidPhase, raidPattern: pat, elapsedT: d && d.boss && d.boss.elapsedT, ai: d && d.boss && d.boss.aiState };
+    }""")
+    rec['boss_raid'] = raid_dbg
+    checks.append((f'{tag}: 뮤즈 boss_raids — 페이즈 전환·패턴 선택(abyss_rift/salt_storm/lord_judgement)', raid_dbg['raidPhase'] is not None and raid_dbg['raidPhase'] >= 2 and raid_dbg['raidPattern'] in ('abyss_rift', 'salt_storm', 'lord_judgement')))
     checks.append((f'{tag}: 보스 HP 바 · 파티 HP 바 표시', boss_dbg['bossbar'] and boss_dbg['party'] >= 4))
 
     # 보스 처치 → 전설 확정 드롭 빛기둥 → 승리
     sj(pg, "() => { const e = window.__SW.dungeon; e.killAll(); e.simulate(0.06); }")
     pg.wait_for_timeout(300)
-    ld = sj(pg, "() => { const s = window.__SW.state; const r = s.rpg.dungeon.activeRun; const d = window.__SW.dungeon.debug(); return { drops: d.drops.map(x => ({ grade: x.grade, itemId: x.itemId })), legendary: !!(r && r.pendingDrops && r.pendingDrops.some(x => x.grade === 'legendary')), labels: [...document.querySelectorAll('.dg-loot-label.grade-legendary')].map(e => e.innerText) }; }")
+    ld = sj(pg, """() => { const s = window.__SW.state; const r = s.rpg.dungeon.activeRun; const d = window.__SW.dungeon.debug(); const p = r && r.pendingDrops ? r.pendingDrops.find(x => x.legend) : null; return { drops: d.drops.map(x => ({ grade: x.grade, itemId: x.itemId })), legendary: !!(r && r.pendingDrops && r.pendingDrops.some(x => x.grade === 'legendary')), labels: [...document.querySelectorAll('.dg-loot-label.grade-legendary')].map(e => e.innerText), legend: p ? { uid: p.legend.uid, name: p.legend.name, rarity: p.legend.rarity, affixes: p.legend.affixes.length, sockets: p.legend.sockets.length, gemId: p.gemId || null } : null }; }""")
     rec['boss_loot'] = ld
+    rec['boss_loot_legend'] = ld.get('legend') if isinstance(ld, dict) else None
+    ld_leg = rec['boss_loot_legend']
+    checks.append((f'{tag}: 뮤즈 items_legendary — 전설 드롭 고유 uid·접사 5·소켓·보석', ld_leg is not None and str(ld_leg.get('uid', '')).startswith('drop_dg_') and ld_leg.get('affixes') == 5 and ld_leg.get('sockets', 0) >= 1 and ld_leg.get('rarity') == 'legendary'))
     rec['err_trace_loot'] = len(errors)
-    shot(pg, os.path.join(shots_dir, f'guild-diablo-loot-{tag}.png'))
+    if not LITE: shot(pg, os.path.join(shots_dir, f'guild-diablo-loot-{tag}.png'))
     checks.append((f'{tag}: 보스 처치 → 전설 확정 드롭(주황 빛기둥/라벨)', ld['legendary'] and len(ld['labels']) >= 1))
     try:
         pg.wait_for_function("() => { const s = window.__SW.state; const r = s.rpg.dungeon.activeRun; return !!(r && r.victory); }", timeout=12000)
@@ -287,10 +385,13 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     rec['inventory'] = inv
     rec['err_trace_inv'] = len(errors)
     checks.append((f'{tag}: 장비 드로어 — 6슬롯·인벤토리·장착 반영', inv['drawer'] and inv['slots'] == 6 and inv['inv'] >= 1 and inv['legendary'] >= 1 and inv['xp'] > 0))
+    leg_inv = sj(pg, "() => { const dg = window.__SW.state.rpg.dungeon; const it = dg.inventory.find(i => i.rarity); const gems = Object.values(dg.gems || {}).reduce((a, b) => a + b, 0); const btn = [...document.querySelectorAll('.dg-inv-cell')].some(c => c.getAttribute('title') && c.getAttribute('title').length > 0); return it ? { uid: it.uid, rarity: it.rarity, affixes: (it.affixes || []).length, sockets: (it.sockets || []).length, gems, name: it.name } : { gems, cells: btn }; }")
+    rec['legend_inventory'] = leg_inv
+    checks.append((f'{tag}: 인벤토리 전설 인스턴스(접사·소켓) 보존 · 보석', ('rarity' in leg_inv) and leg_inv['rarity'] == 'legendary' and leg_inv['affixes'] == 5 and leg_inv['gems'] >= 1))
     # 연대기 탭
     sj(pg, "() => { const b = document.querySelector('[data-dg-act=drawer-tab][data-tab=story]'); if (b) b.click(); }")
     pg.wait_for_timeout(350)
-    shot(pg, os.path.join(shots_dir, f'guild-diablo-chronicle-{tag}.png'))
+    if not LITE: shot(pg, os.path.join(shots_dir, f'guild-diablo-chronicle-{tag}.png'))
     chron = sj(pg, "() => ({ entries: document.querySelectorAll('.dg-chron-entry').length, cuts: document.querySelectorAll('[data-dg-act=cut-play]').length })")
     rec['chronicle'] = chron
     checks.append((f'{tag}: 연대기 탭 — 해금 서사·컷신 다시보기 3편', chron['entries'] >= 3 and chron['cuts'] == 3))
@@ -302,8 +403,7 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     rec['err_trace_final'] = len(errors)
     checks.append((f'{tag}: 세계지도·상인 거래 서브 화면 복귀(HUB)', back['phase'] == 'HUB' and back['hudTop'] and '다크 솔트' in back['brand']))
     if not mobile:
-        shot(pg, os.path.join(shots_dir, f'guild-trade-sub-{tag}.png'))
-
+        if not LITE: shot(pg, os.path.join(shots_dir, f'guild-trade-sub-{tag}.png'))
     rec['errors'] = errors[:20]
     checks.append((f'{tag}: 콘솔 에러·404 0건', len(errors) == 0))
     bctx.close()
@@ -312,12 +412,15 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
 
 
 def main():
+    global LITE
     ap = argparse.ArgumentParser()
     ap.add_argument('--shots-dir', default='/workspace/downloads')
     ap.add_argument('--desktop-only', action='store_true')
     ap.add_argument('--mobile-only', action='store_true')
     ap.add_argument('--out', default='')
+    ap.add_argument('--lite', action='store_true', help='Batch 1 필수 캡처 외 레거시 캡처 생략(시간 절약)')
     args = ap.parse_args()
+    LITE = bool(args.lite)
     srv, port = start_server()
     base = f'http://127.0.0.1:{port}'
     checks = []

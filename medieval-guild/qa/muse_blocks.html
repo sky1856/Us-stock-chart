@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>다크 솔트 — 뮤즈 5블록 단위 테스트 (Batch 1)</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0d0c0b; color: #e8dcc3; padding: 16px; }
+  .pass { color: #8fd18a; } .fail { color: #e07a6a; } li { margin: 4px 0; font-size: 13px; }
+  pre { white-space: pre-wrap; }
+</style>
+<script type="importmap">
+{ "imports": { "node:assert/strict": "./muse_assert_shim.js" } }
+</script>
+</head>
+<body>
+<h1>뮤즈 5블록 단위 테스트 — Batch 1</h1>
+<p id="summary">실행 중…</p>
+<ul id="list"></ul>
+<pre id="log"></pre>
+<script type="module">
+  // node 전용 단위 테스트(process.exit·console.log)를 브라우저에서도 그대로 실행한다.
+  const logs = [];
+  const origLog = console.log.bind(console);
+  console.log = (...a) => { logs.push(a.map(String).join(' ')); origLog(...a); };
+  window.process = { exitCode: 0, exit(code) { throw new Error('__EXIT__' + code); } };
+  const FILES = [
+    ['rpg_hero_classes_test.js', 'hero_classes'],
+    ['rpg_boss_raids_test.js', 'boss_raids'],
+    ['rpg_alchemy_craft_test.js', 'alchemy_craft'],
+    ['rpg_items_test.js', 'items_legendary'],
+    ['rpg_world_events_test.js', 'world_events'],
+    ['rpg_companions_test.js', 'companions+chronicle'],
+  ];
+  const results = [];
+  for (const [file, name] of FILES) {
+    const before = logs.length;
+    let ok = true, detail = '';
+    try { await import('./' + file); }
+    catch (e) { ok = String(e && e.message).startsWith('__EXIT__') ? false : false; detail = String((e && e.stack) || e).slice(0, 400); }
+    const lines = logs.slice(before);
+    const failLines = lines.filter((l) => /^FAIL|AssertionError|__EXIT__/.test(l));
+    if (failLines.length) { ok = false; detail = failLines.slice(0, 3).join(' | '); }
+    const summaryLine = lines.filter((l) => /passed|pass,/.test(l)).slice(-1)[0] || '';
+    results.push({ name, file, ok, detail, summary: summaryLine });
+  }
+  const passed = results.filter((r) => r.ok).length;
+  window.__MB = { results, report: `${passed}/${results.length} test files passed`, total: results.length, passedCount: passed };
+  document.getElementById('summary').textContent = window.__MB.report;
+  const list = document.getElementById('list');
+  for (const r of results) {
+    const li = document.createElement('li');
+    li.className = r.ok ? 'pass' : 'fail';
+    li.textContent = `${r.ok ? 'PASS' : 'FAIL'} ${r.name} (${r.file}) — ${r.summary}${r.detail ? ' — ' + r.detail : ''}`;
+    list.appendChild(li);
+  }
+  document.getElementById('log').textContent = logs.join('\n');
+</script>
+</body>
+</html>

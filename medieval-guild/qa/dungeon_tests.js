@@ -6,6 +6,11 @@ import * as Rules from '../src/dungeon/rules.js';
 import * as Story from '../src/dungeon/story.js';
 import * as Banter from '../src/dungeon/banter.js';
 import * as Schema from '../src/dungeon/schema.js';
+import * as HeroMuse from '../src/rpg/hero_classes.js';
+import * as BossMuse from '../src/rpg/boss_raids.js';
+import * as AlchemyMuse from '../src/rpg/alchemy_craft.js';
+import * as LegendMuse from '../src/rpg/items_legendary.js';
+import * as WorldMuse from '../src/rpg/world_events.js';
 import { createRng } from '../src/rng.js';
 
 export async function runDungeonTests() {
@@ -100,11 +105,18 @@ export async function runDungeonTests() {
     const after = Rules.playerStats(s);
     ok(after.atk > base.atk, 'atk'); ok(after.def > base.def, 'def'); ok(after.maxHp > base.maxHp, 'hp'); ok(after.crit > base.crit, 'crit');
   });
-  test('D12 스킬 4종×3직업 — 정의(마나·쿨·fx) 완비', () => {
+  test('D12 스킬 4종×3직업 — 정의(마나·쿨·fx) 완비 + 뮤즈 hero_classes 바인딩', () => {
     for (const cls of Rules.HERO_CLASS_ORDER) {
       const list = Rules.classSkills(cls);
       eq(list.length, 4);
-      for (const sk of list) { ok(sk.id && sk.name && sk.fx && sk.cd > 0 && sk.mp > 0, cls + ':' + sk.id); ok(Rules.SKILL_BY_ID.has(sk.id)); }
+      const museCls = HeroMuse.getHeroClass(Rules.HERO_CLASS_MUSE_ID[cls]);
+      ok(museCls, 'muse class');
+      for (const sk of list) {
+        ok(sk.id && sk.name && sk.fx && sk.cd >= 0 && sk.mp > 0, cls + ':' + sk.id);
+        ok(Rules.SKILL_BY_ID.has(sk.id));
+        const ms = HeroMuse.getSkill(museCls.id, sk.museId);
+        ok(ms && ms.name === sk.name && ms.mana === sk.mp && ms.cooldown === sk.cd, '뮤즈 스킬 수치 일치 ' + sk.id);
+      }
     }
     eq(Rules.HERO_CLASS_ORDER.join(','), 'warrior,mage,rogue');
     eq(Rules.classSkillBars('warrior').length, 6);
@@ -125,8 +137,11 @@ export async function runDungeonTests() {
     eq(rt.potions.hp, Rules.POTION_CHARGES); eq(rt.potions.mp, Rules.POTION_CHARGES);
     const mp0 = rt.mp;
     const r1 = Rules.castSkill(rt, 'whirlwind', 1);
-    ok(r1.ok); rt = r1.runtime; ok(rt.mp < mp0, '마나 소모'); ok(rt.cds.whirlwind > 1);
-    const r2 = Rules.castSkill(rt, 'whirlwind', 1.5);
+    ok(r1.ok); rt = r1.runtime; ok(rt.mp < mp0, '마나 소모');
+    // 쿨다운 검증은 쿨다운이 있는 슬롯 스킬(뮤즈 knight_judgement)로 — 슬롯1은 뮤즈 설계상 쿨다운 0(마나 제한)
+    const r1b = Rules.castSkill(rt, 'smash', 1);
+    ok(r1b.ok); rt = r1b.runtime; ok(rt.cds.smash > 1);
+    const r2 = Rules.castSkill(rt, 'smash', 1.5);
     ok(!r2.ok, '쿨다운 중 거부');
     const r3 = Rules.castSkill(rt, 'charge', 2);
     ok(r3.ok); rt = r3.runtime; ok(rt.shield > 0, '보호막');
@@ -381,33 +396,40 @@ export async function runDungeonTests() {
     eq(s.rpg.dungeon.activeRun.origin, 'city');
   });
 
-  /* ── 7. Gemini BYOK(닷 보안 기준) ─────────────────── */
-  test('D43 BYOK — 키 검증·마스킹·sessionStorage 저장/조회/삭제', () => {
-    const mem = { m: {}, getItem(k) { return this.m[k] ?? null; }, setItem(k, v) { this.m[k] = String(v); }, removeItem(k) { delete this.m[k]; } };
+  /* ── 7. Gemini BYOK(닷 #105 후속 리뷰: 탭 메모리 전용 · 저장소 0건) ── */
+  test('D43 BYOK — 키 검증·마스킹·탭 메모리 저장/조회/초기화 · 안내 문구', () => {
+    Banter.clearKey();
     eq(Banter.isValidKey('AIza' + 'x'.repeat(30)), true);
     eq(Banter.isValidKey('short'), false);
     eq(Banter.isValidKey(''), false);
     const r = Banter.setKey('AIza' + 'y'.repeat(33));
-    ok(r.ok); eq(r.persist, 'session');
+    ok(r.ok); eq(r.persist, 'memory');
     eq(Banter.getKey(), 'AIza' + 'y'.repeat(33));
+    ok(Banter.hasKey());
     const masked = Banter.maskKey('AIza' + 'y'.repeat(33));
     ok(masked.includes('•') && masked !== 'AIza' + 'y'.repeat(33) && masked.length < 37, '마스킹');
-    ok(Banter.hasKey());
     Banter.clearKey();
+    eq(Banter.hasKey(), false); eq(Banter.getKey(), '');
+    ok(/요금/.test(Banter.GEMINI_NOTICE) && /새로고침/.test(Banter.GEMINI_NOTICE) && /Google Gemini/.test(Banter.GEMINI_NOTICE), '전송·요금·새로고침 안내');
+    // 새로고침(모듈 재평가) 시 소멸을 나타내는 초기화 훅
+    Banter.setKey('AIza' + 'z'.repeat(30));
+    Banter.resetMemoryKey();
     eq(Banter.hasKey(), false);
-    const r2 = Banter.setKey('AIza' + 'z'.repeat(30), mem);
-    ok(r2.ok); eq(mem.getItem(Banter.GEMINI_KEY_STORAGE), 'AIza' + 'z'.repeat(30));
   });
-  await testAsync('D44 BYOK — 소스에 localStorage·하드코딩 키 없음(sessionStorage만)', async () => {
+  await testAsync('D44 BYOK — 소스에 브라우저 저장소(sessionStorage·localStorage·쿠키·IndexedDB) 0건 · 하드코딩 키 금지', async () => {
     const src = await fetch('../src/dungeon/banter.js').then((r) => r.text());
-    ok(!/localStorage\s*[.\[]/.test(src), 'localStorage 접근 금지');
-    ok(/sessionStorage/.test(src), 'sessionStorage 사용');
+    ok(!/sessionStorage/.test(src), 'sessionStorage 금지');
+    ok(!/localStorage/.test(src), 'localStorage 금지');
+    ok(!/indexedDB|document\.cookie/.test(src), '쿠키·IndexedDB 금지');
     ok(!/AIza[0-9A-Za-z_-]{20,}/.test(src), '하드코딩 키 금지');
   });
-  await testAsync('D45 BYOK — 키 없으면 로컬 대사 즉시 폴백', async () => {
+  await testAsync('D45 BYOK — 키 없으면 로컬 대사 즉시 폴백 · 외부 네트워크 호출 0회', async () => {
     Banter.clearKey();
-    const r = await Banter.requestBanter('legendary_drop', { who: '리아', persona: '리아 — 소문상.' });
+    let calls = 0;
+    const spyFetch = async () => { calls += 1; return { ok: true, status: 200, json: async () => ({}) }; };
+    const r = await Banter.requestBanter('legendary_drop', { who: '리아', persona: '리아 — 소문상.' }, { fetchImpl: spyFetch });
     eq(r.source, 'local'); ok(typeof r.text === 'string' && r.text.length > 4);
+    eq(calls, 0, '키 없음 → 외부 호출 0회');
   });
   await testAsync('D46 BYOK — Gemini 응답 파싱·요청 헤더·프롬프트에 세계관 포함', async () => {
     const body = { candidates: [{ content: { parts: [{ text: '  고대의 불꽃이 깨어났군.  ' }] } }] };
@@ -420,27 +442,227 @@ export async function runDungeonTests() {
     ok(p.includes('잿빛') || p.includes('아르덴') || p.includes('AShEN') || p.includes('아즈고라스'), '세계관');
   });
   await testAsync('D47 BYOK — API 실패·타임아웃 시 로컬 대사 폴백(예외 없음)', async () => {
-    const mem = { m: {}, getItem(k) { return this.m[k] ?? null; }, setItem(k, v) { this.m[k] = String(v); }, removeItem(k) { delete this.m[k]; } };
-    mem.setItem(Banter.GEMINI_KEY_STORAGE, 'AIza' + 'q'.repeat(33));
+    Banter.setKey('AIza' + 'q'.repeat(33));
     const failFetch = async () => ({ ok: false, status: 500, json: async () => ({}) });
-    const r1 = await Banter.requestBanter('boss_enter', {}, { storage: mem, fetchImpl: failFetch });
+    const r1 = await Banter.requestBanter('boss_enter', {}, { fetchImpl: failFetch });
     eq(r1.source, 'local');
     const throwFetch = async () => { throw new Error('network down'); };
-    const r2 = await Banter.requestBanter('boss_enter', {}, { storage: mem, fetchImpl: throwFetch });
+    const r2 = await Banter.requestBanter('boss_enter', {}, { fetchImpl: throwFetch });
     eq(r2.source, 'local');
     const hangFetch = () => new Promise(() => {});
-    const r3 = await Banter.requestBanter('boss_enter', {}, { storage: mem, fetchImpl: hangFetch, timeoutMs: 60 });
+    const r3 = await Banter.requestBanter('boss_enter', {}, { fetchImpl: hangFetch, timeoutMs: 60 });
     eq(r3.source, 'local');
+    Banter.clearKey();
   });
-  await testAsync('D48 BYOK — 가짜 fetch가 Gemini JSON을 주면 source=gemini', async () => {
-    const mem = { m: {}, getItem(k) { return this.m[k] ?? null; }, setItem(k, v) { this.m[k] = String(v); }, removeItem(k) { delete this.m[k]; } };
-    mem.setItem(Banter.GEMINI_KEY_STORAGE, 'AIza' + 'w'.repeat(33));
+  await testAsync('D48 BYOK — 사용자가 켠 탭 메모리 키 + 가짜 fetch → source=gemini', async () => {
+    Banter.setKey('AIza' + 'w'.repeat(33));
     let called = null;
     const okFetch = async (url, init) => { called = { url, init }; return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '불길이 너를 부른다.' }] } }] }) }; };
-    const r = await Banter.requestBanter('boss_enter', { who: '코르반' }, { storage: mem, fetchImpl: okFetch });
+    const r = await Banter.requestBanter('boss_enter', { who: '코르반' }, { fetchImpl: okFetch });
     eq(r.source, 'gemini'); eq(r.text, '불길이 너를 부른다.');
     ok(called && called.init.headers['x-goog-api-key'] === 'AIza' + 'w'.repeat(33));
-    ok(!/localStorage\s*[.\[]/.test(await fetch('../src/dungeon/banter.js').then((r) => r.text())));
+    Banter.clearKey();
+  });
+
+  /* ── 8. Batch 1 — 뮤즈 5블록 본체 조립(어댑터) 검증 ─────────── */
+  test('D49 hero_classes — 클래스 정체성·칭호·대사가 뮤즈 모듈과 일치', () => {
+    for (const cls of Rules.HERO_CLASS_ORDER) {
+      const hc = Rules.HERO_CLASSES[cls];
+      const muse = HeroMuse.getHeroClass(Rules.HERO_CLASS_MUSE_ID[cls]);
+      ok(hc && muse && hc.name === muse.name && hc.museId === muse.id, cls);
+      eq(Rules.heroMuseToBody(muse.id), cls);
+      eq(Rules.heroTitleOf(cls, 1), HeroMuse.titleFor(muse.id, 1));
+      eq(Rules.heroLineOf(cls, 'start'), HeroMuse.lineFor(muse.id, 'start'));
+    }
+    const s = { rpg: { heroClass: 'mage' } };
+    ok(Rules.playerStats({ ...fresh(), rpg: { ...fresh().rpg, heroClass: 'mage' } }).title === HeroMuse.titleFor('flame_mage', 1));
+    ok(Rules.heroMuseStats('rogue', 5).atk > 0);
+  });
+  test('D50 boss_raids — 아즈고라스 페이즈·패턴·파티 스케일 어댑터', () => {
+    eq(Rules.bossRaidPhase('azgorath', 1, 0), 1);
+    eq(Rules.bossRaidPhase('azgorath', 0.65, 0), 2);
+    eq(Rules.bossRaidPhase('azgorath', 0.35, 0), 3);
+    eq(Rules.bossRaidPhase('azgorath', 0.1, 0), 4);
+    eq(Rules.bossRaidPhase('azgorath', 0.9, 999), 4);
+    eq(Rules.bossRaidPhase('azgorath', 0, 0), 0);
+    eq(Rules.raidBossFor('azgorath').id, 'azgoras');
+    eq(Rules.raidBossOfFloor(3).id, 'azgoras');
+    const p1 = Rules.bossRaidPattern('azgorath', 1, 0);
+    const p3 = Rules.bossRaidPattern('azgorath', 3, 2);
+    ok(p1 && p1.id === 'abyss_rift' && p1.telegraphSec > 0 && p3.id === 'lord_judgement' && p3.shape === 'line');
+    const enr = Rules.bossRaidPattern('azgorath', 4, 0);
+    ok(enr.enraged === true, '광폭화 패턴');
+    const d1 = Rules.bossRaidDamage('azgorath', 'abyss_rift', 1);
+    const d4 = Rules.bossRaidDamage('azgorath', 'abyss_rift', 4);
+    ok(d1 > 0 && d4 > d1, '광폭화 피해 배율');
+    eq(Rules.bossPartyScale('azgorath', 3).hp, 1);
+    ok(Rules.bossPartyScale('azgorath', 5).hp > 1);
+    eq(BossMuse.validateBossData().length, 0);
+  });
+  test('D51 alchemy_craft — 대장간 장비 강화(강화석·재료·은화 소모 → 강화 레벨·스탯 상승)', () => {
+    let s = enterVillage(801).s;
+    const dg = s.rpg.dungeon;
+    dg.inventory.push({ uid: 'e1', itemId: 'dg_r_ember' });
+    dg.equipped.weapon = 'e1';
+    s.silver = 500; dg.stones = 10; dg.materials.salt_shard = 5;
+    const before = Rules.playerStats(s);
+    const q = Rules.enhanceQuote(s, 'e1');
+    ok(q.ok && q.level === 0 && q.cost.silver === 40 && q.cost.iron_scrap === 2 && q.rate > 0.9, '견적');
+    const r = go(s, { type: 'DUNGEON_ENHANCE', uid: 'e1' });
+    s = r.s;
+    eq(s.rpg.dungeon.inventory.find((i) => i.uid === 'e1').lv, 1);
+    eq(s.rpg.dungeon.stones, 8);
+    eq(s.silver, 460);
+    eq(s.rpg.dungeon.enhanceTries, 1);
+    ok(Rules.playerStats(s).atk > before.atk, '강화 스탯 반영');
+    // 재료 부족 → 거부(무변경)
+    const poor = { ...s, silver: 0 };
+    eq(reduce(poor, { type: 'DUNGEON_ENHANCE', uid: 'e1' }, ctx).ok, false);
+    // 최대 강화 근처 → max_level 거부
+    s.rpg.dungeon.inventory.find((i) => i.uid === 'e1').lv = Rules.MAX_ENHANCE;
+    eq(reduce(s, { type: 'DUNGEON_ENHANCE', uid: 'e1' }, ctx).ok, false);
+    ok(AlchemyMuse.MAX_ENHANCE === Rules.MAX_ENHANCE);
+  });
+  test('D52 alchemy_craft — 연금술사·대장간 제작(물약·영약·숫돌·보강재) → 효과 반영', () => {
+    let s = enterVillage(802).s;
+    const dg = s.rpg.dungeon;
+    dg.materials.herb = 4; dg.materials.crystal = 5; dg.materials.ember = 2; dg.materials.abyss_essence = 1;
+    dg.materials.iron_scrap = 7; dg.materials.salt_shard = 1; dg.materials.bone_dust = 1;
+    const hp = go(s, { type: 'DUNGEON_CRAFT', recipeId: 'hp_potion' });
+    ok(hp.e.some((x) => x.type === 'DUNGEON_BUY_RESULT' && x.kind === 'hp'), '물약 양조 효과');
+    eq(hp.s.rpg.dungeon.materials.herb, 2); eq(hp.s.rpg.dungeon.materials.crystal, 4);
+    const el = go(hp.s, { type: 'DUNGEON_CRAFT', recipeId: 'elixir_power' });
+    eq(el.s.rpg.dungeon.elixir, true);
+    ok(!reduce(el.s, { type: 'DUNGEON_CRAFT', recipeId: 'elixir_power' }, ctx).ok, '영약 중복 보유 거부');
+    let cur = go(el.s, { type: 'DUNGEON_CRAFT', recipeId: 'sharpening_stone' }).s;
+    eq(cur.rpg.dungeon.forgeBonus.atk, 2);
+    const atkBefore = Rules.playerStats(cur).atk;
+    cur = go(cur, { type: 'DUNGEON_CRAFT', recipeId: 'armor_patch' }).s;
+    eq(cur.rpg.dungeon.forgeBonus.def, 2);
+    ok(Rules.playerStats(cur).def > 0);
+    // 부족한 재료는 거부
+    eq(reduce(cur, { type: 'DUNGEON_CRAFT', recipeId: 'sharpening_stone' }, ctx).ok, false);
+    // 전투 중(거점 밖) 제작 거부
+    const f1 = go(enterVillage(803).s, { type: 'DUNGEON_WARP', floor: 1 }).s;
+    f1.rpg.dungeon.materials.herb = 9; f1.rpg.dungeon.materials.crystal = 9;
+    ok(!reduce(f1, { type: 'DUNGEON_CRAFT', recipeId: 'hp_potion' }, ctx).ok, '층 내부 제작 거부');
+  });
+  test('D53 items_legendary — 전설 드롭(고유 uid·접사·소켓) → 획득·장착·분해 호환', () => {
+    const dropId = LegendMuse.makeDropId('dg', 77);
+    const loot = Rules.rollKillLoot(createRng(4242), 'azgorath', { luck: 0, level: 5, dropId });
+    ok(loot.legend && loot.legend.uid === dropId, '고유 uid');
+    ok(loot.legend.name && loot.legend.affixes.length === 5 && loot.legend.sockets.length >= 1, '접사 5·소켓');
+    ok(loot.gemId && LegendMuse.getGem(loot.gemId), '보석 동반');
+    ok(loot.itemId && Rules.getDungeonGear(loot.itemId).grade === 'legendary', '기존 전설 id 유지');
+    let s = go(fresh(804), { type: 'ENTER_DUNGEON', raid: true }).s;
+    s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'lb1' }).s;
+    const drop = s.rpg.dungeon.activeRun.pendingDrops.find((d) => d.legend);
+    ok(drop && drop.grade === 'legendary' && drop.itemId === null, '전설 드롭은 뮤즈 인스턴스');
+    s = go(s, { type: 'DUNGEON_PICKUP', dropId: drop.id }).s;
+    const inst = s.rpg.dungeon.inventory.find((i) => i.uid === drop.legend.uid);
+    ok(inst && inst.rarity === 'legendary' && inst.affixes.length === 5, '인벤토리 인스턴스');
+    const gv = Rules.gearOfInstance(inst);
+    ok(gv && gv.slot && gv.stats && Object.keys(gv.stats).length > 0, '장비 뷰');
+    ok(s.rpg.dungeon.gems[drop.gemId] >= 1, '보석 인벤토리 반영');
+    // 장착 → 스탯 반영
+    const before = Rules.playerStats(s).gear;
+    s = go(s, { type: 'DUNGEON_EQUIP', uid: inst.uid }).s;
+    ok(s.rpg.dungeon.equipped[gv.slot] === inst.uid);
+    const after = Rules.playerStats(s).gear;
+    ok(after.atk + after.def + after.hp + after.mp > before.atk + before.def + before.hp + before.mp || after.crit >= before.crit, '전설 스탯 합산');
+    // 장착 해제 후 분해 → 은화·강화석·재료
+    s = go(s, { type: 'DUNGEON_UNEQUIP', slot: gv.slot }).s;
+    const silver0 = s.silver, stones0 = s.rpg.dungeon.stones;
+    s = go(s, { type: 'DUNGEON_SALVAGE', uid: inst.uid }).s;
+    ok(s.silver > silver0 && s.rpg.dungeon.stones > stones0, '분해 보상');
+    ok(s.rpg.dungeon.materials.ember > 0 && s.rpg.dungeon.materials.abyss_essence > 0, '연금술 재료 분해 산출');
+    eq(s.rpg.dungeon.inventory.some((i) => i.uid === inst.uid), false);
+  });
+  test('D54 items_legendary — 보석 소켓 장착/추출 트랜잭션(보석 인벤토리·소켓 일관)', () => {
+    let s = enterVillage(805).s;
+    const dropId = LegendMuse.makeDropId('dg', 88);
+    const leg = LegendMuse.generateItem(createRng(9), { rarity: 'legendary', level: 3, dropId });
+    const inst = Rules.legendInstanceOf(leg);
+    const dg = s.rpg.dungeon;
+    dg.inventory.push(inst);
+    dg.gems.ruby = 2;
+    s = go(s, { type: 'DUNGEON_SOCKET_GEM', uid: inst.uid, gemId: 'ruby' }).s;
+    const got = s.rpg.dungeon.inventory.find((i) => i.uid === inst.uid);
+    eq(got.sockets[0], 'ruby'); eq(s.rpg.dungeon.gems.ruby, 1);
+    ok(s.rpg.dungeon.processedGemTxIds.length === 1 && s.rpg.dungeon.gemTxSeq === 1, 'tx 원장');
+    ok(got.sockets.length <= 2, '소켓 상한 2');
+    // 두 번째 소켓이 차 있으면 거부, 빈 소켓이면 장착
+    if (got.sockets.length === 2) {
+      s = go(s, { type: 'DUNGEON_SOCKET_GEM', uid: inst.uid, gemId: 'ruby' }).s;
+      eq(s.rpg.dungeon.gems.ruby, 0);
+      eq(reduce(s, { type: 'DUNGEON_SOCKET_GEM', uid: inst.uid, gemId: 'ruby' }, ctx).ok, false);
+    }
+    s = go(s, { type: 'DUNGEON_EXTRACT_GEM', uid: inst.uid, socketIndex: 0 }).s;
+    // 추출 후 보석 반환·소켓 비움
+    const after = s.rpg.dungeon.inventory.find((i) => i.uid === inst.uid);
+    eq(after.sockets[0], null); ok(s.rpg.dungeon.gems.ruby >= 1);
+    ok(reduce(s, { type: 'DUNGEON_EXTRACT_GEM', uid: inst.uid, socketIndex: 0 }, ctx).ok === false, '빈 소켓 추출 거부');
+  });
+  test('D55 world_events — 층 진입 돌발 조우(보물방·고블린·궤짝) 정산·원장 · 데이터 검증', () => {
+    eq(WorldMuse.validateWorldEventData().length, 0);
+    ok(Rules.WorldEvents === WorldMuse);
+    let events = 0, settled = 0;
+    for (let seed = 900; seed < 960 && events < 6; seed += 1) {
+      let s = go(fresh(seed), { type: 'ENTER_DUNGEON' }).s;
+      const dg = s.rpg.dungeon;
+      if (dg.eventSeq > 0) {
+        events += 1;
+        if (dg.claimedEventIds.length > 0) {
+          settled += 1;
+          // 원장 중복 없음 · 은화 정수 · 재진입해도 같은 eventId는 다시 지급되지 않는다
+          const v = WorldMuse.validateWorldEventSave({ silver: Math.round(s.silver), claimedEventIds: dg.claimedEventIds });
+          ok(v.ok, '월드 이벤트 원장 유효');
+          eq(new Set(dg.claimedEventIds).size, dg.claimedEventIds.length);
+        }
+      }
+    }
+    ok(events > 0, '층 진입 시 돌발 조우 발생');
+    ok(settled > 0, '보상 정산(또는 고블린 조우) 기록');
+    // 직접 정산 멱등: 같은 eventId 두 번은 1회만 지급
+    const save = { silver: 100, claimedEventIds: [] };
+    const one = WorldMuse.settleWorldEventReward(save, 'secret_dg_1', { silver: 50 });
+    ok(one.ok && one.save.silver === 150);
+    const two = WorldMuse.settleWorldEventReward(one.save, 'secret_dg_1', { silver: 50 });
+    ok(!two.ok && two.reason === 'already_claimed' && two.save === one.save);
+  });
+  await testAsync('D56 index.html·main.js — WebGL 실패 안내 분리(file:// 만 로컬 서버 안내)', async () => {
+    const mainSrc = await fetch('../src/main.js').then((r) => r.text());
+    ok(/location\.protocol === 'file:'/.test(mainSrc), 'file: 프로토콜 분기');
+    ok(/하드웨어 가속/.test(mainSrc), 'HTTPS 지원 브라우저/하드웨어 가속 안내');
+    ok(/bootError\('이 브라우저에서 WebGL을 시작할 수 없습니다\.', 'webgl'\)/.test(mainSrc), 'webgl 종류 전달');
+    const htmlSrc = await fetch('../index.html').then((r) => r.text());
+    ok(/<title>다크 솔트/.test(htmlSrc), '타이틀');
+  });
+  test('D57 world_events 소수 은화 보존(닷 #82 리뷰) — 모듈·본체 어댑터 양쪽', () => {
+    // 1) 모듈: 287.20896 + 18 = 305.20896 (isSafeInteger로 0 취급하지 않는다)
+    const save = { silver: 287.20896, claimedEventIds: [] };
+    const r = WorldMuse.settleWorldEventReward(save, 'secret_dg_1', { silver: 18 });
+    ok(r.ok && r.silverGranted === 18);
+    ok(Math.abs(r.save.silver - 305.20896) < 1e-9, '소수 잔액 보존: ' + r.save.silver);
+    ok(WorldMuse.validateWorldEventSave({ silver: 305.20896, claimedEventIds: ['secret_dg_1'] }).ok, '소수 저장본 유효');
+    // 재도착은 같은 참조·같은 잔액으로 차단
+    const again = WorldMuse.settleWorldEventReward(r.save, 'secret_dg_1', { silver: 18 });
+    ok(!again.ok && again.reason === 'already_claimed' && again.save === r.save);
+    // 2) 본체 어댑터 경로(fsm.resolveFloorWorldEvent → settleSilver): 반올림 없이 소수부 보존
+    let checked = 0;
+    for (let seed = 1200; seed < 1280 && checked === 0; seed += 1) {
+      let s = fresh(seed);
+      s.silver = 287.20896;
+      s = go(s, { type: 'ENTER_DUNGEON' }).s;
+      const dg = s.rpg.dungeon;
+      if (dg.claimedEventIds.length > 0) {
+        const frac = s.silver - Math.floor(s.silver);
+        ok(Math.abs(frac - 0.20896) < 1e-6, 'fsm 소수부 보존: ' + s.silver);
+        ok(s.silver >= 287.20896, '보상만큼 증가');
+        checked += 1;
+      }
+    }
+    ok(checked > 0, '소수 잔액에서 월드 이벤트 정산 발생');
   });
 
   const passed = results.filter((r) => r.ok).length;
