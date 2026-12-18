@@ -59,9 +59,11 @@ export function validatePactData() {
 }
 
 // 활성 목록 정규화: 미지 id 제거, 중복 제거, 최대 2개로 절단(순서 유지).
+// 배열이 아닌 오염 입력(문자열·null·숫자·객체 등)은 빈 목록으로 취급한다(TypeError 금지).
 export function sanitizeActiveIds(activeIds = []) {
   const out = [];
-  for (const id of activeIds || []) {
+  if (!Array.isArray(activeIds)) return out;
+  for (const id of activeIds) {
     if (getPact(id) && !out.includes(id) && out.length < MAX_ACTIVE_PACTS) out.push(id);
   }
   return out;
@@ -138,7 +140,10 @@ export function setActivePacts(hero = {}, nextActiveIds = []) {
   const unchanged = {
     ok: false, hp: num(hero && hero.hp, 0), activeIds: prevIds, stats: prevStats,
   };
-  const next = nextActiveIds || [];
+  // 배열이 아닌 오염 입력(문자열·null·숫자·객체 등)은 무변경 거부한다(닷 반례).
+  // 생략(undefined)만 기본값 빈 배열로 본다.
+  if (!Array.isArray(nextActiveIds)) return { ...unchanged, reason: 'invalid_pacts' };
+  const next = nextActiveIds;
   if (next.some((id) => !getPact(id))) return { ...unchanged, reason: 'unknown_pact' };
   if (new Set(next).size !== next.length) return { ...unchanged, reason: 'duplicate_pact' };
   if (next.length > MAX_ACTIVE_PACTS) return { ...unchanged, reason: 'pact_limit' };

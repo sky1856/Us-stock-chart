@@ -107,5 +107,49 @@ check('offer excludes active, no dup', !offerFn.includes('blood_oath')
 check('invalid rng empty offer', eq(randomPactOffer(null, [], 3), [])
   && drawRng(undefined) === null && drawRng(() => 2) === 0.999999);
 
+// 닷 반례: 배열 아닌 오염 입력은 setActivePacts 무변경 거부(TypeError 금지)
+const CORRUPT = ['broken', 'blood_oath', null, 123, true, {}, { 0: 'blood_oath', length: 1 }, new Set(['blood_oath'])];
+const heroActive = { hp: 30, baseStats: BASE, activeIds: ['blood_oath'] }; // maxHp 60
+for (const bad of CORRUPT) {
+  let r = null; let threw = false;
+  try { r = setActivePacts(heroActive, bad); } catch { threw = true; }
+  check(`set corrupt ${String(bad)} rejected unchanged`, !threw && r && !r.ok
+    && r.reason === 'invalid_pacts' && r.hp === 30
+    && eq(r.activeIds, ['blood_oath']) && r.stats.maxHp === 60 && r.stats.atk === 32);
+}
+check('set corrupt hero unmutated', heroActive.hp === 30 && eq(heroActive.activeIds, ['blood_oath']));
+check('set corrupt element rejected unchanged',
+  setActivePacts(heroActive, ['glass_crown', 123]).reason === 'unknown_pact'
+  && setActivePacts(heroActive, [null]).hp === 30);
+
+// 다른 함수도 오염 입력에 TypeError 없이 정규화/거부한다
+for (const bad of CORRUPT) {
+  let threw = false; let vals = null;
+  try {
+    vals = [
+      sanitizeActiveIds(bad), createPactState(bad).activeIds,
+      pactModifiers(bad).atk, applyPacts(BASE, bad).atk, canUsePotion(bad),
+      activatePact({ activeIds: bad }, 'blood_oath').ok,
+      deactivatePact({ activeIds: bad }, 'blood_oath').reason,
+      usePotion({ hp: 40, baseStats: BASE, activeIds: bad }, 10).ok,
+      randomPactOffer(() => 0.1, bad, 3).length,
+      getPact(bad), drawRng(bad), adjustCurrentHp(bad, bad, bad),
+    ];
+  } catch { threw = true; }
+  check(`corrupt no-throw ${String(bad)}`, !threw && vals
+    && eq(vals[0], []) && eq(vals[1], []) && vals[2] === 0 && vals[3] === 20
+    && vals[4] === true && vals[5] === true && vals[6] === 'not_active'
+    && vals[7] === true && vals[8] === 3
+    && (bad === 'blood_oath' ? vals[9].id === 'blood_oath' : vals[9] === null)
+    && vals[10] === null && vals[11] === (bad === 123 ? 123 : 0));
+}
+check('corrupt hero/state/base no-throw',
+  setActivePacts(null, []).ok === true
+  && setActivePacts('broken', 'broken').reason === 'invalid_pacts'
+  && activatePact(null, 'blood_oath').ok === true
+  && activatePact('broken', 123).reason === 'unknown_pact'
+  && applyPacts('broken', 'broken').maxHp === STAT_FLOORS.maxHp
+  && usePotion(null, 'broken').reason === 'dead');
+
 console.log(`rpg_cursed_pacts_test: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);
