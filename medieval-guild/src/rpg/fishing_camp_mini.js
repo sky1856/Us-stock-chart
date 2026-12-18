@@ -20,11 +20,14 @@ export const INGREDIENTS = Object.freeze([
 ]);
 
 const INGREDIENT_IDS = new Set(INGREDIENTS.map((i) => i.id));
-const SOURCE_TO_INGREDIENT = Object.freeze({
-  fishing: 'fish',
-  forage: 'herb',
-  hunt: 'meat',
-});
+// Map 조회만 쓴다 — 평범한 객체 조회는 'toString'/'constructor' 같은
+// Object.prototype 상속 키가 등록된 출처인 것처럼 통과해 재료 상태에
+// 잘못된 키/NaN을 만든다. 등록된 출처만 정확히 받는다.
+const SOURCE_TO_INGREDIENT = new Map([
+  ['fishing', 'fish'],
+  ['forage', 'herb'],
+  ['hunt', 'meat'],
+]);
 
 // 버프 요리. buff.amount 단위: crit/drop은 %포인트, maxHp는 절대값.
 // maxStacks가 요리별 최대 중첩 상한이다.
@@ -72,13 +75,19 @@ export function listRecipes() {
 }
 
 // rng 양쪽 형식 호환: 함수형 rng() 또는 엔진형 { next() }.
-// 무효 rng/NaN 반환은 0으로 취급하고, 범위 밖 값은 [0, 1) 로 클램프한다.
+// 무효 rng(형식 불일치/예외/NaN·Infinity 등 비유한 반환)는 null을 돌려
+// 호출자가 기본 수량을 지급하지 않고 원본 state를 유지하게 한다.
+// 유한한 범위 밖 값만 [0, 1) 로 클램프한다.
 function drawRng(rng) {
   let v;
-  if (typeof rng === 'function') v = rng();
-  else if (rng && typeof rng.next === 'function') v = rng.next();
-  else return 0;
-  if (!Number.isFinite(v)) return 0;
+  try {
+    if (typeof rng === 'function') v = rng();
+    else if (rng && typeof rng.next === 'function') v = rng.next();
+    else return null;
+  } catch {
+    return null;
+  }
+  if (!Number.isFinite(v)) return null;
   if (v <= 0) return 0;
   if (v >= 1) return 1 - Number.EPSILON;
   return v;
@@ -226,12 +235,14 @@ export function addIngredient(state, ingredientId, quantity) {
 // 캠프 채집 미니게임: 낚시(fishing)->어획물, 채집(forage)->약초, 사냥(hunt)->고기.
 // 성공 시 rng 정확히 1회 추첨: [0,0.6)=1개, [0.6,0.9)=2개, [0.9,1)=3개.
 // 미지 source/무효 state에서는 추첨하지 않는다(반례: rng 미소비).
+// 무효 rng에서는 기본 수량을 지급하지 않고 원본 state를 그대로 반환한다.
 export function gatherIngredient(state, source, rng) {
-  const ingredientId = SOURCE_TO_INGREDIENT[source];
+  const ingredientId = SOURCE_TO_INGREDIENT.get(source);
   if (!ingredientId) return { ok: false, reason: 'unknown_source', state };
   const invalid = validateState(state);
   if (invalid) return { ok: false, reason: invalid, state };
   const roll = drawRng(rng);
+  if (roll === null) return { ok: false, reason: 'invalid_rng', state };
   const quantity = roll < 0.6 ? 1 : roll < 0.9 ? 2 : 3;
   const next = cloneState(state);
   next.ingredients[ingredientId] += quantity;
@@ -287,7 +298,7 @@ export function validateFishingCampData() {
   for (const ing of INGREDIENTS) {
     if (ingredientIds.has(ing.id)) problems.push(`duplicate ingredient ${ing.id}`);
     ingredientIds.add(ing.id);
-    if (SOURCE_TO_INGREDIENT[ing.source] !== ing.id) {
+    if (SOURCE_TO_INGREDIENT.get(ing.source) !== ing.id) {
       problems.push(`ingredient ${ing.id} source mismatch`);
     }
   }

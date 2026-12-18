@@ -205,10 +205,32 @@ check('unknown source rejected no draw', badSource.ok === false
 let draws3 = 0;
 const badStateGather = gatherIngredient(negState, 'fishing', () => { draws3 += 1; return 0.5; });
 check('invalid state gather no draw', badStateGather.ok === false && draws3 === 0);
-// 무효 rng 폴백 0, 범위 밖 클램프
-check('invalid rng fallback 0', gatherIngredient(camp, 'fishing', {}).quantity === 1
-  && gatherIngredient(camp, 'fishing', null).quantity === 1
-  && gatherIngredient(camp, 'fishing', { next: () => NaN }).quantity === 1);
+// 등록되지 않은 상속 키 source 반례: toString 등이 성공 처리되어
+// 재료 상태에 잘못된 키/NaN이 생기면 안 된다(무변경·미추첨·키 집합 불변).
+const campSnapshot = JSON.stringify(camp);
+for (const src of ['toString', 'constructor', 'hasOwnProperty', '__proto__', 'valueOf']) {
+  let protoDraws = 0;
+  const r = gatherIngredient(camp, src, () => { protoDraws += 1; return 0.5; });
+  check(`unregistered source ${src} rejected`, r.ok === false
+    && r.reason === 'unknown_source' && r.state === camp && protoDraws === 0
+    && deepEq(Object.keys(camp.ingredients), ['fish', 'herb', 'meat'])
+    && Object.values(camp.ingredients).every((n) => Number.isFinite(n))
+    && JSON.stringify(camp) === campSnapshot);
+}
+// 무효 rng: 기본 수량을 지급하지 않고 원본 state를 그대로 유지한다.
+const invalidRngs = [
+  {}, null, undefined, 42, 'rng', { next: 42 },
+  () => NaN, () => Infinity, () => -Infinity, () => '0.5', () => undefined,
+  { next: () => NaN }, { next: () => { throw new Error('boom'); } },
+  () => { throw new Error('boom'); },
+];
+invalidRngs.forEach((badRng, i) => {
+  const r = gatherIngredient(camp, 'fishing', badRng);
+  check(`invalid rng #${i} no grant, original kept`, r.ok === false
+    && r.reason === 'invalid_rng' && r.state === camp
+    && JSON.stringify(camp) === campSnapshot);
+});
+// 유한한 범위 밖 rng 값만 클램프한다.
 check('rng out of range clamped', gatherIngredient(camp, 'fishing', () => 5).quantity === 3
   && gatherIngredient(camp, 'fishing', () => -1).quantity === 1);
 
