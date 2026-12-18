@@ -3,7 +3,7 @@ import {HERO_CLASSES,castSkill,tickCooldowns,classStats} from '../src/rpg/hero_c
 import {BOSSES,applyBossDamage,createBossState,legendaryDrop,phaseFor} from '../src/rpg/boss_raids.js';
 import {craft,enhance} from '../src/rpg/alchemy_craft.js';
 import {LEGENDARY_ITEMS,rollAffixes,setCounts,socketGem,extractGem,totalStats} from '../src/rpg/items_legendary.js';
-import {claimGoblinReward,openChest,shrineEffect,SHRINES} from '../src/rpg/world_events.js';
+import {createGoblinEncounter,applyGoblinDamage,createCursedChest,openCursedChest,applyShrine,tickShrineEffects,SHRINES,makeEventId,settleWorldEventReward,validateWorldEventSave} from '../src/rpg/world_events.js'; // #82 API 단일화
 import {ACHIEVEMENTS,evaluateAchievements,achievementBonus,combinedBonus} from '../src/rpg/achievements.js';
 import {riftScaling,recordRiftClear,clampRiftLevel,nextRiftLevel} from '../src/rpg/endgame_abyss.js';
 import {createRng} from '../src/rng.js';
@@ -42,12 +42,24 @@ check('소켓 초과 차단 무변경',socketGem(s1.item,'ruby').item===s1.item)
 const ex=extractGem(s1.item,0);check('보석 추출 회수',ex.ok&&ex.gemId==='ruby'&&ex.item.gems.length===0);
 const capped=totalStats([{id:'a',instanceId:'1',affixes:[{key:'cooldownReduction',value:0.9},{key:'lifeSteal',value:0.9}],gems:['sapphire','diamond']}]);
 check('쿨감/흡혈 상한',capped.cooldownReduction===0.4&&capped.lifeSteal===0.12);
-// world: 보상 1회·시간 경계
-const g1=claimGoblinReward({elapsedSec:45,rng:createRng(1),claimedIds:[]});check('고블린 경계 시간 성공',g1.ok&&g1.silver>0);
-check('고블린 보상 1회',claimGoblinReward({elapsedSec:1,rng:createRng(1),claimedIds:g1.claimedIds}).ok===false);
-check('고블린 시간 초과 도주',claimGoblinReward({elapsedSec:46,rng:createRng(1)}).reason==='escaped');
-const c1=openChest({rng:createRng(2),claimedIds:[]});check('궤짝 1회',c1.ok&&openChest({rng:createRng(2),claimedIds:c1.claimedIds}).ok===false);
-check('성소 4종·만료',SHRINES.length===4&&shrineEffect('berserker',999).active===false);
+// world (#82 API 단일화): 보상 1회·제한 턴 경계·보상+수령 상태 함께 저장
+const goblinId=makeEventId('save1',1,'goblin');
+const gKill=applyGoblinDamage(createGoblinEncounter({eventId:goblinId,turnLimit:3}),99999,{rng:createRng(1)});
+check('고블린 처치 보상',gKill.defeated&&gKill.reward.silver>0&&gKill.state.rewardClaimed);
+check('고블린 보상 1회',applyGoblinDamage(gKill.state,99999).reason==='already_claimed');
+const gLate=applyGoblinDamage({...createGoblinEncounter({turnLimit:3}),turn:4},99999);
+check('고블린 제한 턴 초과 도주',gLate.reason==='escaped'&&gLate.reward===null);
+const chestId=makeEventId('save1',2,'cursed_chest');
+const c1=openCursedChest(createCursedChest({eventId:chestId}),createRng(2));
+check('궤짝 1회',c1.ok&&openCursedChest(c1.state,createRng(2)).ok===false);
+check('성소 4종·만료',SHRINES.length===4&&tickShrineEffects(applyShrine([],'berserker').effects).length===1);
+// 보상 정산: 은화와 claimedEventIds를 한 번에 저장, 재로딩 후 재 정산 차단
+const save0={silver:0,claimedEventIds:[]};
+const settled=settleWorldEventReward(save0,goblinId,gKill.reward);
+check('보상+수령 상태 동시 정산',settled.ok&&settled.save.silver===gKill.reward.silver&&settled.save.claimedEventIds.includes(goblinId));
+const reloadedSave=JSON.parse(JSON.stringify(settled.save));
+check('재로딩 후 재 정산 차단',validateWorldEventSave(reloadedSave).ok&&settleWorldEventReward(reloadedSave,goblinId,gKill.reward).save===reloadedSave);
+check('eventId 없는 정산 거부',settleWorldEventReward(reloadedSave,'',{silver:10}).save===reloadedSave);
 // achievements: 30종, 중복 보너스 방지
 check('업적 30종 이상',ACHIEVEMENTS.length>=30);
 const ev=evaluateAchievements({kills:1000},[]);check('업적 달성',ev.newly.includes('kill_100')&&ev.newly.includes('kill_1000'));
