@@ -1400,7 +1400,9 @@ export function reduce(state, intent, ctx) {
       run.pendingDrops = [];
       run.victory = true;
       run.floorCleared = true;
-      if (intent.elapsedSec != null && Number.isFinite(Number(intent.elapsedSec))) run.elapsedSec = Math.max(0, Number(intent.elapsedSec));
+      // 시련 타임어택 — 검증된 양수 전투 타이머만 run에 기록한다(누락·비숫자·0 이하·비유한 값은 0초로 치환하지 않음).
+      const elapsedSec = GuildModules.validBattleSeconds(intent.elapsedSec);
+      if (elapsedSec != null) run.elapsedSec = elapsedSec;
       dg.clears += 1;
       dg.bossKills += 1;
       dg.bestFloor = 3;
@@ -1429,7 +1431,7 @@ export function reduce(state, intent, ctx) {
       // ── Batch 3 (블록 11~15): 시즌 시련 원자 정산(combat_direct 영수증) + 세력 평판 ──
       {
         const g = guildOf(s);
-        const tr = GuildModules.settleVictoryTrials(g, run, intent.elapsedSec != null ? Number(intent.elapsedSec) : null);
+        const tr = GuildModules.settleVictoryTrials(g, run, elapsedSec);
         for (const r of tr.results) {
           if (r.passed && !r.alreadyProcessed && !r.alreadyCompleted && r.granted.length) {
             const names = r.granted.map((x) => x.name).join(', ');

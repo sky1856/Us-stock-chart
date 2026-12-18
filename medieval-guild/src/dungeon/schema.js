@@ -99,7 +99,8 @@ export function normalizeRun(r) {
   // Batch 3 시즌 시련 — 전투 직접 기록 지표(구세이브 안전 기본값 0)
   out.hitsTaken = Math.max(0, Math.floor(Number(r.hitsTaken) || 0));
   out.potionsUsed = Math.max(0, Math.floor(Number(r.potionsUsed) || 0));
-  out.elapsedSec = Math.max(0, Number(r.elapsedSec) || 0);
+  // 검증된 양수 전투 타이머만 보존한다(비숫자·0 이하·비유한 값은 0 = 기록 없음).
+  out.elapsedSec = typeof r.elapsedSec === 'number' && Number.isFinite(r.elapsedSec) && r.elapsedSec > 0 ? r.elapsedSec : 0;
   return out;
 }
 

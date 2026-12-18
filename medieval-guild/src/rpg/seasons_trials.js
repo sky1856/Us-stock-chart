@@ -219,7 +219,8 @@ function checkCondition(cond, run) {
         ? { ok: true, code: 'ok' }
         : { ok: false, code: 'hit_taken', hitsTaken: run.hitsTaken };
     case 'time_limit':
-      if (!isFiniteNumber(run.elapsedSec) || run.elapsedSec < 0) {
+      // 검증된 양수 전투 타이머만 인정한다(0 이하는 기록 없음/비정상으로 실패 처리).
+      if (!isFiniteNumber(run.elapsedSec) || run.elapsedSec <= 0) {
         return { ok: false, code: 'elapsed_invalid' };
       }
       // 경계 포함: 정확히 limitSec(180초) 통과, 초과만 실패.
