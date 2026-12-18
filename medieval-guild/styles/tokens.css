@@ -26,6 +26,21 @@
   --muted-ink:#6B5B45;
   --ink-text:#2B2118;
 
+  /* 황동 · 청동 — 1안 HUD 프레임 팔레트 (UI 개편) */
+  --brass:#C9A44C;
+  --brass-hi:#F2DCA6;
+  --brass-mid:#A98C52;
+  --brass-lo:#8B6137;
+  --brass-edge:#6A4E2A;
+  --plate:#191410;
+  --plate-2:#241C15;
+  --plate-3:#2E2419;
+  --pill-ink:#F3E7CE;
+  --bar-trust:#C9A44C;
+  --bar-awe:#A3362C;
+  --bar-load:#B08A3E;
+  --glow-brass:0 0 16px rgba(201,164,76,.30);
+
   --serif:"Noto Serif KR","Nanum Myeongjo","Apple SD Gothic Neo",serif;
   --sans:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,-apple-system,sans-serif;
 

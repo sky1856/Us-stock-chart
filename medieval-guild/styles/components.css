@@ -444,3 +444,253 @@
   .sw-vl-text{font-size:11px}
   .sw-title-chip strong{font-size:15px}
 }
+
+/* ══════════════════════════════════════════════════════════════
+   1안 황동 도크 — HUD 개편 부품 (시장 카드 · 빠른 수량 · 목적지 카드 · 항로 칩)
+   ══════════════════════════════════════════════════════════════ */
+
+/* ── 시장 드로어: 굿즈 카드형 행 (한 손 조작) */
+.sw-goods{display:grid;gap:6px}
+.sw-grow{
+  display:grid;gap:5px;padding:8px 9px 7px;border-radius:9px;
+  border:1px solid #3D3325;background:linear-gradient(170deg,#241E17,#1A1510 82%);
+}
+.sw-grow.is-held{border-color:#6A4E2A;background:linear-gradient(170deg,#2A2216,#1C1610 82%)}
+.sw-grow-top{display:flex;align-items:baseline;gap:8px;min-width:0}
+.sw-grow-name{display:flex;align-items:baseline;gap:5px;font-family:var(--serif);font-size:14px;font-weight:600;color:var(--salt);min-width:0}
+.sw-grow-name em{font-style:normal;font-family:var(--sans);font-size:8.5px;font-weight:500;color:#8C8071;white-space:nowrap}
+.sw-grow-name i{font-style:normal;font-size:9px;color:var(--brass);white-space:nowrap}
+.sw-grow-prices{margin-left:auto;display:flex;align-items:baseline;gap:7px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sw-grow-prices span{font-size:9px;color:#8C8071}
+.sw-grow-prices span b{font-size:12.5px;font-weight:700;color:#F0E2C6;margin-left:2px}
+.sw-grow-prices span.sell b{color:#C9C2B0;font-weight:500}
+.sw-grow-prices i{font-style:normal;font-size:8.5px;letter-spacing:-.01em}
+.sw-grow-prices i.up{color:#D9786B}
+.sw-grow-prices i.down{color:#8FA98B}
+.sw-grow-prices i.flat{color:#6C6358}
+.sw-grow-meta{display:flex;align-items:baseline;gap:8px;font-size:9px;color:#8C8071;min-width:0}
+.sw-grow-meta b{color:var(--brass-hi);font-weight:600;font-variant-numeric:tabular-nums}
+.sw-grow-meta .sw-held{color:var(--brass);font-weight:600}
+.sw-grow-meta .sw-profit{margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw-grow-acts{display:flex;align-items:stretch;gap:4px;margin-top:1px}
+.sw-quick{display:flex;gap:3px;flex:0 0 auto}
+.sw-quick button{
+  min-width:36px;height:44px;padding:0 6px;border-radius:7px;
+  border:1px solid #4A3A26;background:#221C15;color:#DCCBA8;
+  font-family:var(--sans);font-size:11px;font-weight:600;cursor:pointer;
+  font-variant-numeric:tabular-nums;
+}
+.sw-quick button:active{background:#2E2721}
+.sw-quick button:disabled{opacity:.3;cursor:not-allowed}
+.sw-big{
+  flex:1 1 0;min-height:44px;border-radius:7px;border:1px solid #5A4526;
+  background:linear-gradient(180deg,#33291B,#211A12);color:var(--salt-100);
+  font-family:var(--sans);font-size:12.5px;font-weight:700;letter-spacing:.01em;cursor:pointer;
+}
+.sw-big.sell{background:linear-gradient(180deg,#2A241C,#1A1510);color:#E6D3A8;border-color:#4A3B2C}
+.sw-big:active{transform:translateY(1px)}
+.sw-big:disabled{opacity:.32;cursor:not-allowed}
+.sw-growbar{
+  position:sticky;bottom:-12px;margin:8px -12px -12px;padding:7px 12px calc(7px + env(safe-area-inset-bottom));
+  display:flex;align-items:center;gap:8px;
+  background:linear-gradient(180deg, rgba(16,12,9,.72), rgba(13,10,7,.98));
+  border-top:1px solid rgba(106,78,42,.5);
+  font-size:9.5px;color:#AFA18A;
+}
+.sw-growbar b{color:var(--brass-hi);font-weight:600;font-variant-numeric:tabular-nums}
+.sw-growbar .sw-loadbar{flex:1 1 auto;height:4px;border-radius:3px;background:#2E2721;overflow:hidden}
+.sw-growbar .sw-loadbar u{display:block;height:100%;background:linear-gradient(90deg,#8B6137,#C9A44C);text-decoration:none}
+.sw-goods-foot{font-size:9.5px;line-height:1.55;color:#6C6358;margin:8px 0 0}
+
+/* ── 목적지 카드 (돛을 펴라) */
+.sw-destgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.sw-destcard{
+  position:relative;display:grid;gap:2px;text-align:left;padding:8px 9px 7px;min-height:64px;
+  border-radius:9px;border:1px solid #3D3325;background:linear-gradient(170deg,#241E17,#1A1510 82%);
+  color:var(--salt-200);font-family:var(--sans);cursor:pointer;
+}
+.sw-destcard b{font-family:var(--serif);font-size:14px;font-weight:600;color:var(--salt-100);line-height:1.2}
+.sw-destcard .sw-de-ep{font-size:8.5px;color:#8C8071;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw-destcard .sw-de-meta{display:flex;flex-wrap:wrap;gap:3px;margin-top:2px}
+.sw-destcard .sw-de-meta em{
+  font-style:normal;font-size:8.5px;letter-spacing:.02em;color:#C4B79C;
+  border:1px solid #4A3B2C;border-radius:3px;padding:0 4px;white-space:nowrap;
+}
+.sw-destcard .sw-de-meta em.warn{color:#D9A79E;border-color:#5C3129}
+.sw-destcard .sw-de-meta em.good{color:#C9A44C;border-color:#5A4526}
+.sw-destcard .sw-de-rumor{margin-top:2px;font-size:8.5px;color:#9C8E76;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw-destcard .sw-de-rumor b{font-family:var(--sans);font-size:8.5px;color:var(--brass-hi)}
+.sw-destcard.on{
+  border-color:var(--brass-mid);
+  background:linear-gradient(170deg,#3B2E1B,#241B12 82%);
+  box-shadow:inset 0 0 0 1px rgba(219,196,146,.2), 0 0 14px rgba(201,164,76,.14);
+}
+.sw-destcard.on b{color:#FFF3DC}
+.sw-destcard:disabled{opacity:.5}
+.sw-de-tag{
+  position:absolute;top:6px;right:6px;font-style:normal;font-size:8px;letter-spacing:.04em;
+  color:#2A231C;background:var(--gold);border-radius:3px;padding:0 4px;
+}
+.sw-sailnote{font-size:9.5px;line-height:1.55;color:#8C8071;margin:7px 0 0}
+.sw-routechips{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.sw-rchip{
+  display:flex;align-items:center;gap:6px;min-height:44px;padding:5px 9px;border-radius:8px;
+  border:1px solid #3D3325;background:#1F1A15;color:var(--salt-200);
+  font-family:var(--sans);font-size:11.5px;cursor:pointer;text-align:left;
+}
+.sw-rchip b{font-weight:600;white-space:nowrap}
+.sw-rchip span{margin-left:auto;font-size:8.5px;color:#8C8071;text-align:right;line-height:1.25}
+.sw-rchip.on{border-color:var(--brass-mid);background:linear-gradient(180deg,#33291B,#221B13);box-shadow:inset 0 0 0 1px rgba(219,196,146,.16)}
+.sw-rchip.on span{color:#D8C7A0}
+.sw-rchip.sea{border-color:#3A4A46;background:linear-gradient(180deg,#1E2A28,#18201E)}
+.sw-rchip.sea.on{border-color:#7FA6A0}
+.sw-rchip:disabled{opacity:.35}
+.sw-escortchips{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.sw-echip{
+  min-height:44px;padding:4px 5px;border-radius:8px;border:1px solid #3D3325;background:#1F1A15;
+  color:var(--salt-200);font-family:var(--sans);font-size:10.5px;font-weight:600;cursor:pointer;
+}
+.sw-echip span{display:block;font-size:8px;font-weight:400;color:#8C8071;margin-top:1px}
+.sw-echip.on{border-color:var(--brass-mid);background:#2C2418;color:#FFF3DC}
+.sw-echip.on span{color:#C4B79C}
+.sw-sailcta{
+  position:sticky;bottom:-12px;margin:9px -12px -12px;padding:7px 12px calc(7px + env(safe-area-inset-bottom));
+  display:flex;align-items:center;gap:8px;
+  background:linear-gradient(180deg, rgba(16,12,9,.72), rgba(13,10,7,.98));
+  border-top:1px solid rgba(106,78,42,.5);
+}
+.sw-sailcta .sw-cta-sum{display:grid;gap:0;font-size:9px;color:#AFA18A;line-height:1.35;white-space:nowrap}
+.sw-sailcta .sw-cta-sum b{color:var(--brass-hi);font-weight:600;font-variant-numeric:tabular-nums}
+.sw-sailcta .sw-sail-btn{
+  margin-left:auto;min-width:132px;min-height:44px;padding:0 16px;border-radius:8px;cursor:pointer;
+  border:1px solid #E7CE94;font-family:var(--serif);font-size:15px;font-weight:700;color:#2A1D0D;
+  background:linear-gradient(180deg,#FBEECB,#EBD49C 40%,#D2AE6A 100%);
+  box-shadow:inset 0 1px 0 #FFF9E9, 0 6px 16px rgba(0,0,0,.45), var(--glow-brass);
+}
+.sw-sailcta .sw-sail-btn:disabled{filter:grayscale(.45) brightness(.82);cursor:not-allowed}
+.sw-estchips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.sw-estchips span{
+  font-size:9px;color:#C4B79C;border:1px solid #3D3325;border-radius:4px;padding:1px 6px;background:#1B1610;
+}
+.sw-estchips span b{color:var(--brass-hi);font-weight:600;font-variant-numeric:tabular-nums}
+.sw-de-empty{padding:14px 4px;color:#8C8071;font-size:11.5px;line-height:1.6}
+
+@media (min-width: 1100px) and (min-height: 620px){
+  .sw-grow{padding:10px 12px 9px;gap:6px}
+  .sw-grow-name{font-size:16px}
+  .sw-grow-prices span b{font-size:14px}
+  .sw-quick button{min-width:40px;height:46px;font-size:12px}
+  .sw-big{font-size:13.5px;min-height:46px}
+  .sw-destcard{padding:10px 12px 9px;min-height:72px}
+  .sw-destcard b{font-size:16px}
+  .sw-destcard .sw-de-ep,.sw-destcard .sw-de-meta em,.sw-destcard .sw-de-rumor{font-size:9.5px}
+  .sw-rchip{font-size:12.5px;min-height:46px}
+  .sw-sailcta .sw-sail-btn{min-height:48px;font-size:16.5px;min-width:154px}
+}
+@media (orientation: landscape) and (max-height: 460px){
+  .sw-grow{padding:6px 8px 5px;gap:4px}
+  .sw-grow-name{font-size:13px}
+  .sw-grow-prices span b{font-size:12px}
+  .sw-quick button{height:44px;min-width:34px;font-size:10.5px}
+  .sw-big{min-height:44px;font-size:12px}
+  .sw-destcard{padding:6px 8px 5px;min-height:58px}
+  .sw-destcard b{font-size:13px}
+  .sw-rchip{min-height:42px;font-size:11px}
+  .sw-echip{min-height:42px}
+  .sw-sailcta .sw-sail-btn{min-height:42px;font-size:14px;min-width:120px}
+}
+
+/* 빠른 매도 — 보유 화물 행의 작은 칩(보조 동작) */
+.sw-grow-meta{flex-wrap:nowrap}
+.sw-sellq{display:inline-flex;gap:2px;margin-left:auto;flex:0 0 auto}
+.sw-sellq button{
+  min-width:30px;height:22px;padding:0 5px;border-radius:4px;
+  border:1px solid #4A3A26;background:#221C15;color:#D8C7A0;
+  font-family:var(--sans);font-size:9.5px;font-weight:600;cursor:pointer;line-height:20px;
+}
+.sw-sellq button:active{background:#2E2721}
+.sw-grow-meta .sw-profit{margin-left:auto}
+.sw-grow-meta .sw-sellq ~ .sw-profit{margin-left:0}
+
+/* 드로어 헤더 — 제목 왼쪽, 시장/소문상 탭 · 닫기 오른쪽 (가로 390px에서 본문을 넓게) */
+.sw-dr-title{min-width:0}
+.sw-dr-seg{display:flex;gap:3px;margin-left:auto;align-self:center;flex:0 0 auto}
+.sw-dr-seg button{
+  min-height:32px;padding:4px 11px;border-radius:6px;border:1px solid #4A3A26;
+  background:#1C1813;color:#9C8E76;font:500 11px var(--sans);cursor:pointer;white-space:nowrap;
+}
+.sw-dr-seg button.on{background:linear-gradient(180deg,#EFDFBA,#D9C398);color:#241B12;border-color:#C9AE83;font-weight:700}
+@media (orientation: landscape) and (max-height: 460px){
+  .sw-dr-seg button{min-height:28px;padding:3px 9px;font-size:10.5px}
+  .sw-dr-head{padding:6px 8px 5px 10px}
+  .sw-dr-head h2{font-size:16px}
+
+}
+
+/* 목적지 요약 칩 — 이미 고른 뒤에는 카드 대신 한 줄로 (390px 높이 확보) */
+.sw-deststrip{display:flex;gap:4px;margin:0 0 6px}
+.sw-dpill{
+  flex:1 1 0;min-width:0;min-height:40px;padding:3px 4px;border-radius:7px;
+  border:1px solid #3D3325;background:linear-gradient(180deg,#241E17,#1A1510);
+  color:var(--salt-200);font-family:var(--sans);cursor:pointer;text-align:center;
+}
+.sw-dpill b{display:block;font-family:var(--serif);font-size:11px;font-weight:600;color:var(--salt-100);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw-dpill span{display:block;font-size:8px;color:#8C8071;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.sw-dpill.on{border-color:var(--brass-mid);background:linear-gradient(180deg,#3B2E1B,#241B12);box-shadow:inset 0 0 0 1px rgba(219,196,146,.18)}
+.sw-dpill.on span{color:#D8C7A0}
+.sw-dr-body .sw-block-head{margin:8px 0 4px}
+.sw-dr-body .sw-block-head h3{font-size:12px;letter-spacing:.02em;color:#D8C7A0}
+.sw-dr-body .sw-block-head span{font-size:8.5px}
+
+/* 드로어 본문 — 아래로 더 있다는 신호(스크롤 페이드) */
+.sw-dr-body{position:relative}
+.sw-dr-body::after{
+  content:"";position:sticky;display:block;bottom:-12px;height:10px;margin:0 -12px -12px;
+  background:linear-gradient(180deg, rgba(16,12,9,0), rgba(16,12,9,.85));
+  pointer-events:none;
+}
+
+/* 항로 칩 — 한 줄 가로 배치(390px 높이에서 스크롤 없이 보이게) */
+.sw-routechips{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}
+.sw-routechips::-webkit-scrollbar{display:none}
+.sw-routechips .sw-rchip{
+  flex:1 1 0;min-width:86px;min-height:46px;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;padding:4px 8px;
+}
+.sw-routechips .sw-rchip b{font-size:11.5px}
+.sw-routechips .sw-rchip span{font-size:8.5px;text-align:left;white-space:nowrap}
+@media (orientation: landscape) and (max-height: 460px){
+  .sw-routechips .sw-rchip{min-height:44px;padding:3px 7px}
+}
+
+/* 항로 칩 내부 정렬 보정 — 세로 스택에서 라벨·수치가 왼쪽에 붙는다 */
+.sw-routechips .sw-rchip{justify-content:center}
+.sw-routechips .sw-rchip span{margin-left:0;text-align:left;color:#9C8E76}
+.sw-routechips .sw-rchip.on span{color:#D8C7A0}
+/* 출항 바 — 아래 내용이 비치지 않게 불투명 */
+.sw-sailcta{background:linear-gradient(180deg,#1A140E,#100C09);box-shadow:0 -8px 18px rgba(0,0,0,.5)}
+.sw-growbar{background:linear-gradient(180deg,#1A140E,#100C09);box-shadow:0 -8px 18px rgba(0,0,0,.45)}
+.sw-dr-body{padding-bottom:16px}
+
+/* 드로어 고정 푸터 — 적재·평가 (본문 스크롤을 가리지 않는다) */
+.sw-dr-foot{
+  display:flex;align-items:center;gap:7px;flex:0 0 auto;
+  padding:6px 12px calc(6px + env(safe-area-inset-bottom));border-top:1px solid rgba(106,78,42,.5);
+  background:linear-gradient(180deg,#1A140E,#100C09);border-radius:0 0 14px 14px;
+  font-size:9.5px;color:#AFA18A;
+}
+.sw-dr-foot .sw-loadbar{flex:1 1 auto;height:4px;border-radius:3px;background:#2E2721;overflow:hidden}
+.sw-dr-foot .sw-loadbar u{display:block;height:100%;background:linear-gradient(90deg,#8B6137,#C9A44C);text-decoration:none}
+.sw-dr-foot b{color:var(--brass-hi);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sw-dr-foot .sw-foot-val{color:#B7A886;font-weight:500}
+
+/* 정산 영수증 — 390px 높이에서도 '다음 턴'이 항상 보이게 (본문만 스크롤) */
+.sw-receipt{display:flex;flex-direction:column;overflow:hidden}
+.sw-receipt .sw-rc-head{flex:0 0 auto}
+.sw-receipt .sw-rc-lines{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
+.sw-receipt .sw-rc-foot,.sw-receipt .sw-btn{flex:0 0 auto}
+@media (orientation: landscape) and (max-height: 460px){
+  .sw-receipt{padding:11px 14px 10px;max-height:calc(100vh - 118px)}
+  .sw-receipt .sw-rc-num{margin:4px 0 5px;padding-bottom:5px}
+  .sw-receipt .sw-rc-num b{font-size:24px}
+  .sw-receipt .sw-btn{min-height:42px;font-size:12.5px}
+}

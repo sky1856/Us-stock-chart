@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>소금과 소문 — HUD·조작 QA (844×390)</title>
+<link rel="stylesheet" href="../styles/tokens.css">
+<link rel="stylesheet" href="../styles/layout.css">
+<link rel="stylesheet" href="../styles/components.css">
+<link rel="stylesheet" href="../styles/motion.css">
+<style>
+  html,body{margin:0;background:#0B0907;overflow:hidden}
+  /* 실제 가로 모바일 뷰포트와 같은 상자를 만든다 — 이 상자 기준으로 히트 영역·겹침을 잰다. */
+  #frame{position:relative;width:844px;height:390px;overflow:hidden}
+  #report{position:fixed;left:0;top:0;right:0;bottom:0;z-index:99;background:#14100c;color:#EAD5B6;
+    font:12px/1.5 ui-monospace,Menlo,monospace;padding:14px;overflow:auto;display:none}
+  #report h1{font:600 16px/1.3 "Noto Serif KR",serif;color:#F2EFE6;margin:0 0 8px}
+  #report .pass{color:#8FA98B}#report .fail{color:#D9786B;font-weight:700}
+  #report div.line{padding:2px 0;border-bottom:1px solid #241F1A}
+</style>
+</head>
+<body>
+<div id="frame" class="sw-app">
+  <canvas id="world" aria-label="QA 캔버스"></canvas>
+  <div class="sw-grain" aria-hidden="true"></div>
+  <header id="hudTop" class="sw-hudtop" hidden></header>
+  <div id="stage" class="sw-stage"></div>
+  <div id="strip" class="sw-strip" hidden></div>
+  <nav id="dock" class="sw-dock" hidden></nav>
+  <aside id="drawer" class="sw-drawer" hidden></aside>
+  <div id="sheet" class="sw-sheet" hidden></div>
+  <div id="toast" class="sw-toast" role="status" aria-live="polite"></div>
+</div>
+<div id="report"><h1>HUD·조작 QA</h1><div id="lines">RUNNING…</div></div>
+
+<script type="module">
+import { createStore, createInitialState } from '../src/state.js';
+import { reduce } from '../src/fsm.js';
+import { mount, setUi, getUi } from '../src/ui.js';
+
+const dom = {
+  top: document.getElementById('hudTop'),
+  stage: document.getElementById('stage'),
+  strip: document.getElementById('strip'),
+  dock: document.getElementById('dock'),
+  drawer: document.getElementById('drawer'),
+  sheet: document.getElementById('sheet'),
+  toast: document.getElementById('toast'),
+};
+const frame = document.getElementById('frame');
+const results = [];
+const test = (name, fn) => {
+  try { fn(); results.push({ name, ok: true, detail: '' }); }
+  catch (e) { results.push({ name, ok: false, detail: String((e && e.message) || e) }); }
+};
+const ok = (cond, msg) => { if (!cond) throw new Error(msg || '단언 실패'); };
+const q = (sel) => frame.querySelector(sel);
+const qa = (sel) => [...frame.querySelectorAll(sel)];
+const rect = (el) => el.getBoundingClientRect();
+const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+
+/* 3D 월드 스텁 — 카메라·핀 API만 흉내 낸다(렌더링 없음). */
+function makeStubWorld() {
+  return {
+    tap: null,
+    dest: null,
+    pins: null,
+    setCaravanTier() {}, setCityPins() {}, setScene() {}, setTravelProgress() {}, setPanelOffset() {},
+    setDestination(d) { this.dest = d; }, playCamp() { return false; },
+    onCanvasTap(fn) { this.tap = fn; },
+    fireTap(id) { if (this.tap) this.tap(id, { x: 0, y: 0 }); },
+  };
+}
+
+const [b, c] = await Promise.all([
+  fetch('../data/balance.json').then((r) => r.json()),
+  fetch('../data/content.json').then((r) => r.json()),
+]);
+const ctx = { B: b._, C: c };
+const world = makeStubWorld();
+const store = createStore(ctx, createInitialState(20261218, ctx));
+let lastReason = '';
+function dispatch(intent) {
+  const r = reduce(store.state, intent, ctx);
+  if (!r.ok) { lastReason = r.reason; return false; }
+  store.set(r.state);
+  return true;
+}
+mount({ ctx, store, dispatch, dom, world });
+
+function freshGame() {
+  store.set(createInitialState(20261218, ctx));
+  setUi({ drawer: null, sheet: null, marketTab: 'goods', route: 'road', escort: 1 });
+  ok(dispatch({ type: 'START_GAME' }), '시작 실패: ' + lastReason);
+  setUi({ drawer: null, sheet: null });
+}
+const click = (el) => { ok(el, '요소 없음'); el.click(); };
+
+try {
+  freshGame();
+
+  test('38 상단 HUD — 문장 배지 · 도시 리본 · 계절/턴 명판', () => {
+    const crest = q('.sw-crest');
+    ok(crest && crest.querySelector('svg'), '문장 배지 없음');
+    ok(/소금과 소문/.test(text(q('.sw-brand'))), '길드名 없음');
+    ok(/아르덴 성/.test(text(q('.sw-cityribbon'))), '도시 리본 없음');
+    const when = text(q('.sw-whenplate'));
+    ok(/봄/.test(when) && /1\/15턴/.test(when), '계절·턴 명판: ' + when);
+    ok(rect(q('.sw-hudtop')).height <= 70, '상단 HUD가 3D 시야를 잡아먹는다');
+  });
+
+  test('39 스탯 필 — 은화·빚·신뢰·위압·적재 5종(아이콘+숫자)', () => {
+    const pills = qa('.sw-pill');
+    ok(pills.length === 5, '스탯 필 수 ' + pills.length);
+    const t = text(q('.sw-tb-mid'));
+    for (const label of ['은화', '빚', '신뢰', '위압', '적재']) ok(t.includes(label), label + ' 누락');
+    for (const p of pills) ok(p.querySelector('svg') && p.querySelector('b'), '아이콘/숫자 누락: ' + text(p));
+    ok(/0\/20/.test(text(pills[4])), '적재 표기: ' + text(pills[4]));
+  });
+
+  test('40 하단 독 — 아이콘 탭 3종 + 황금 주 버튼(44px 이상)', () => {
+    const tabs = qa('.sw-tab');
+    ok(tabs.length === 3, '탭 수 ' + tabs.length);
+    ok(['시장', '소문', '장부'].every((n, i) => text(tabs[i]).includes(n)), '탭 이름: ' + tabs.map(text).join('/'));
+    for (const t of tabs) { const r = rect(t); ok(r.width >= 44 && r.height >= 44, '탭 히트 영역 ' + Math.round(r.width) + '×' + Math.round(r.height)); }
+    const sail = q('.sw-sail');
+    ok(sail && /돛을 펴라/.test(text(sail)), '주 버튼 없음');
+    const r = rect(sail);
+    ok(r.width >= 120 && r.height >= 44, '주 버튼 크기 ' + Math.round(r.width) + '×' + Math.round(r.height));
+  });
+
+  test('41 미니 스트립 — 화물 요약 · 활성 소문 수', () => {
+    ok(q('.sw-strip') && !q('.sw-strip').hidden, '스트립 없음');
+    ok(/소문 & 화물/.test(text(q('.sw-strip-top'))), '스트립 제목 없음');
+    ok(/빈 수레/.test(text(q('.sw-strip'))), '빈 화물 표기: ' + text(q('.sw-strip')));
+    ok(/0\/20칸/.test(text(q('.sw-strip'))), '적재 표기 없음');
+    ok(/소문 1/.test(text(q('.sw-strip-top'))), '활성 소문 수 없음');
+  });
+
+  test('42 드로어 토글 — 같은 탭 재클릭으로 닫힘', () => {
+    const tab = q('.sw-tab[data-drawer=market]');
+    click(tab);
+    ok(!q('#drawer').hidden && document.body.dataset.drawer === 'market', '시장 드로어 안 열림');
+    click(q('.sw-tab[data-drawer=market]'));
+    ok(q('#drawer').hidden, '같은 탭 재클릭이 닫지 않음');
+    ok(store.state.phase === 'HUB', '닫은 뒤 단계 ' + store.state.phase);
+    // 장부 탭은 시장이 아니라 장부 드로어를 연다(탭별 드로어 분리).
+    click(q('.sw-tab[data-drawer=ledger]'));
+    ok(document.body.dataset.drawer === 'ledger', '장부 탭이 연 드로어: ' + document.body.dataset.drawer);
+    ok(q('.sw-ledger-list') || /장부/.test(text(q('.sw-dr-head'))), '장부 내용 없음');
+    click(q('.sw-tab[data-drawer=ledger]'));
+    ok(q('#drawer').hidden, '장부 탭 재클릭이 닫지 않음');
+    // 문장 배지는 도시 드로어.
+    click(q('.sw-crest'));
+    ok(document.body.dataset.drawer === 'city', '문장 배지가 연 드로어: ' + document.body.dataset.drawer);
+    click(q('.sw-crest'));
+    ok(q('#drawer').hidden, '문장 배지 재클릭이 닫지 않음');
+  });
+
+  test('43 시장 드로어 — +1/+5/최대 · 44px 매입/매도 · 적재·예상 차익', () => {
+    click(q('.sw-tab[data-drawer=market]'));
+    const row = q('.sw-grow[data-good=salt]');
+    ok(row, '소금 행 없음');
+    const quicks = [...row.querySelectorAll('.sw-quick button')].map((x) => x.dataset.qty);
+    ok(quicks.join(',') === '1,5,max', '빠른 수량 ' + quicks.join(','));
+    for (const big of row.querySelectorAll('.sw-big')) {
+      const r = rect(big);
+      ok(r.height >= 44, '매입/매도 높이 ' + Math.round(r.height) + ' (' + text(big) + ')');
+    }
+    ok(/칸/.test(text(q('.sw-dr-foot'))), '실시간 적재 표기 없음: ' + text(q('.sw-dr-foot')));
+    ok(/\/개/.test(text(q('.sw-grow .sw-profit'))), '예상 차익 표기 없음: ' + text(q('.sw-grow .sw-profit')));
+    ok(/\/개|예상/.test(text(row.querySelector('.sw-profit'))), '예상 차익 표기 없음: ' + text(row.querySelector('.sw-profit')));
+  });
+
+  test('44 빠른 수량 — +5가 실제 5단위를 사고 적재 표시가 갱신된다', () => {
+    const before = store.state.silver;
+    click(q('.sw-grow[data-good=salt] .sw-quick button[data-qty="5"]'));
+    ok(store.state.cargo.salt === 5, '화물 ' + store.state.cargo.salt);
+    ok(store.state.silver < before, '은화 미차감');
+    ok(/5\/20/.test(text(q('.sw-pill-load'))), '상단 적재 필 ' + text(q('.sw-pill-load')));
+    ok(/소금 5/.test(text(q('.sw-strip'))), '스트립 화물 요약 ' + text(q('.sw-strip')));
+  });
+
+  test('45 돛을 펴라 — 목적지 카드에 턴수·위험도·소문 힌트', () => {
+    click(q('.sw-sail'));
+    ok(document.body.dataset.drawer === 'sail', '목적지 드로어 안 열림');
+    const cards = qa('.sw-destcard');
+    ok(cards.length === 4, '목적지 카드 ' + cards.length);
+    for (const card of cards) {
+      const meta = text(card.querySelector('.sw-de-meta'));
+      ok(/턴/.test(meta) && /위험/.test(meta), '턴수·위험도 누락: ' + meta);
+      ok(/소문/.test(text(card.querySelector('.sw-de-rumor'))), '소문 힌트 누락');
+    }
+    ok(/1턴|2턴/.test(text(cards[0])), '턴수 표기 없음');
+  });
+
+  test('46 목적지 선택 — 항로 칩(턴수·위험) · 출항 버튼', () => {
+    click(q('.sw-destcard[data-city=velkar]'));
+    ok(store.state.phase === 'ROUTE' && store.state.dest === 'velkar', '목적지 미반영: ' + store.state.phase + '/' + store.state.dest);
+    const chips = qa('.sw-rchip');
+    ok(chips.length >= 3, '항로 칩 ' + chips.length);
+    for (const chip of chips) {
+      const t = text(chip);
+      ok(/턴/.test(t) && /위험/.test(t), '항로 정보 누락: ' + t);
+    }
+    ok(q('.sw-sail-btn') && /마차를 몬다|돛을 펴라/.test(text(q('.sw-sail-btn'))), '출항 버튼 없음');
+    ok(/벨카르 · 대로 1턴/.test(text(q('.sw-sail'))), '도크 주 버튼 요약: ' + text(q('.sw-sail')));
+    const pill = qa('.sw-dpill').find((x) => x.dataset.city === 'velkar');
+    ok(pill && pill.classList.contains('on'), '선택 칩 미표시');
+  });
+
+  test('47 3D 연동 — 도시 핀 탭 = 목적지 선택, 빈 공간 탭 = 드로어 닫힘', () => {
+    world.fireTap('miren');
+    ok(store.state.dest === 'miren', '핀 탭이 목적지를 바꾸지 않음: ' + store.state.dest);
+    ok(world.dest === 'miren', '3D 핀 하이라이트 미전달');
+    ok(document.body.dataset.drawer === 'sail', '핀 탭 뒤 드로어 ' + document.body.dataset.drawer);
+    world.fireTap(null);
+    ok(q('#drawer').hidden, '빈 공간 탭이 드로어를 닫지 않음');
+  });
+
+  test('48 레이어 분리 — HUD 위 지점이 캔버스로 새지 않는다', () => {
+    const els = [q('.sw-tab[data-drawer=market]'), q('.sw-sail'), q('.sw-strip-top'), q('.sw-pill')];
+    for (const el of els) {
+      const r = rect(el);
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      ok(hit && hit.closest('#world') === null, 'HUD 지점이 캔버스로 통과: ' + (hit && hit.id));
+      ok(hit && (hit === el || el.contains(hit) || hit.closest('.sw-hudtop,.sw-dock,.sw-strip')), 'HUD 히트 불일치: ' + (hit && (hit.className || hit.id)));
+    }
+    const css = getComputedStyle(q('.sw-dock'));
+    ok(css.touchAction === 'manipulation', '도크 touch-action ' + css.touchAction);
+  });
+
+  test('49 겹침 없음 — 844×390에서 상단·스트립·도크가 서로 겹치지 않는다', () => {
+    const hud = rect(q('.sw-hudtop')), dock = rect(q('.sw-dock')), strip = rect(q('.sw-strip'));
+    const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    ok(!overlap(hud, dock), 'HUD·도크 겹침');
+    ok(!overlap(hud, strip), 'HUD·스트립 겹침');
+    ok(!overlap(strip, dock), '스트립·도크 겹침');
+    const free = Math.min(strip.top, dock.top) - hud.bottom;
+    ok(free >= 180, '중앙 3D 세로 여유 ' + Math.round(free) + 'px');
+    // 사건 카드가 뜨면 스트립은 숨는다(카드와 겹치지 않게).
+    const st = store.state;
+    store.set({
+      ...st, phase: 'TRANSIT', dest: 'velkar',
+      trip: { id: 't', settlementId: 'st-t', from: 'arden', to: 'velkar', route: 'road', vessel: 'wagon', escort: 0, turns: 1, turnsTotal: 1, turnsLeft: 1, settled: false, riskBonus: 0 },
+      event: { id: 'ev-test', kind: 'road', title: '시험 사건', scene: '시험', choices: [{ id: 'a', label: '가', sub: '' }] },
+      eventsThisTrip: 0,
+    });
+    ok(q('.sw-strip').hidden, '사건 카드 위에 스트립이 남아 있다');
+    store.set({ ...store.state, phase: 'HUB', event: null, trip: null, dest: null });
+    setUi({ drawer: null, sheet: null });
+  });
+
+  test('50 세이프 에어리어 — 가로 화면 밖으로 잘리지 않는다', () => {
+    const fr = rect(frame);
+    for (const sel of ['.sw-dock', '.sw-strip', '#hudTop']) {
+      const r = rect(q(sel));
+      ok(r.left >= fr.left - 0.5 && r.right <= fr.right + 0.5, sel + ' 가로 넘침');
+      ok(r.top >= fr.top - 0.5 && r.bottom <= fr.bottom + 0.5, sel + ' 세로 넘침');
+    }
+    ok(frame.scrollWidth <= frame.clientWidth + 1, '가로 스크롤 발생 ' + frame.scrollWidth);
+  });
+} catch (e) {
+  results.push({ name: 'HUD 러너', ok: false, detail: String((e && e.stack) || e) });
+}
+
+window.__HUD = results;
+
+/* 직접 열었을 때는 결과를 화면에 보여준다. run.html은 window.__HUD를 읽는다. */
+if (!window.parent || window.parent === window) {
+  document.getElementById('report').style.display = 'block';
+  document.getElementById('lines').innerHTML = results
+    .map((r) => `<div class="line ${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}  ${r.name}${r.detail ? '<br>&nbsp;&nbsp;→ ' + r.detail : ''}</div>`)
+    .join('');
+}
+window.__HUD_DONE = true;
+</script>
+</body>
+</html>

@@ -1,4 +1,5 @@
-// ui.js — 풀 3D 월드 위의 플로팅 HUD. 상태 → DOM, 계산 없음.
+// ui.js — 풀 3D 월드 위의 황동 HUD. 상태 → DOM, 계산 없음.
+// 1안 시안: 상단 문장 배지·스탯 필 / 좌하 소문·화물 스트립 / 하단 액션 도크(시장·소문·장부 + 돛을 펴라).
 import * as Econ from './economy.js';
 import * as Rumors from './rumors.js';
 import { statusView } from './state.js';
@@ -13,12 +14,48 @@ const ui = { marketTab: 'goods', drawer: null, sheet: null, qty: 1, route: 'road
 const travelSeen = {};
 const caravanKey = { v: null };
 
+/* ───────────── 아이콘 (황동 HUD 전용 인라인 SVG) ───────────── */
+const ICO = {
+  crest: `<svg viewBox="0 0 48 48" aria-hidden="true">
+    <defs><linearGradient id="swBrass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F3DEAA"/><stop offset=".5" stop-color="#C9A44C"/><stop offset="1" stop-color="#7E5A2C"/>
+    </linearGradient></defs>
+    <path d="M24 2.5l17.5 5.2v13.6c0 11.2-7.9 18.6-17.5 24.2C14.4 39.9 6.5 32.5 6.5 21.3V7.7z" fill="url(#swBrass)" stroke="#4A3518" stroke-width="1.1"/>
+    <path d="M24 6.6l13.4 4v10.7c0 8.4-6 14.2-13.4 18.7C16.6 35.5 10.6 29.7 10.6 21.3V10.6z" fill="#1A140E" opacity=".92"/>
+    <circle cx="24" cy="21.5" r="9" fill="none" stroke="#E7CE94" stroke-width=".9" opacity=".85"/>
+    <circle cx="24" cy="21.5" r="5.4" fill="none" stroke="#B08A3E" stroke-width=".7" opacity=".8"/>
+    <path d="M24 12.4l2.3 6.8 6.8 2.3-6.8 2.3-2.3 6.8-2.3-6.8-6.8-2.3 6.8-2.3z" fill="url(#swBrass)" stroke="#F7E7BE" stroke-width=".5"/>
+    <circle cx="24" cy="21.5" r="1.5" fill="#FFF6E0"/>
+    <path d="M24 6.6l13.4 4M24 6.6l-13.4 4" stroke="#F3DEAA" stroke-width=".6" opacity=".5"/>
+  </svg>`,
+  coin: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.4v9.2M9.4 9.6h5.2M9.4 14.4h5.2"/></svg>`,
+  debt: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 3.2h8.4L19 7.8v13H6z"/><path d="M14.2 3.4v4.6h4.6"/><path d="M9.2 12.4h6.2M9.2 16h4.2"/></svg>`,
+  handshake: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 11.6l3.4-3.4 3.2 3.2 2.1-2.1 5.4 5.4-2.9 2.9-2.4-2.4-2.3 2.3z"/><path d="M17.6 8.2L21 11.6"/></svg>`,
+  dagger: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M14.6 3.6L20 9l-7.4 7.4-2.6-2.6z"/><path d="M9.6 14.4L4.4 19.6M8 16l-2.4 2.4M6.6 11.8l5.2 5.2"/></svg>`,
+  crate: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 7.4L12 4l8 3.4v9.2L12 20l-8-3.4z"/><path d="M4 7.4L12 10.8l8-3.4M12 10.8V20"/></svg>`,
+  music: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.4 17.6V6.4L18 4.6v11"/><circle cx="6.8" cy="17.8" r="2.6"/><circle cx="15.4" cy="15.8" r="2.6"/></svg>`,
+  menu: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>`,
+  compass: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 6.4l2.2 5.6-2.2 5.6-2.2-5.6z"/></svg>`,
+  scales: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6v16.8M7.4 20.4h9.2M4.2 8h15.6"/><path d="M6.4 8L3.4 14h6zM17.6 8l-3 6h6z"/></svg>`,
+  scroll: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M6.4 4.4h10.4a2 2 0 012 2v11.2a2 2 0 01-2 2H6.4"/><path d="M6.4 4.4a2 2 0 00-2 2v0a2 2 0 002 2h1.2v11.2"/><path d="M9.6 9.6h6.6M9.6 13h6.6M9.6 16.4h4"/></svg>`,
+  quill: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M20 3.6c-6.2.4-10.4 3-12.6 7.2-1.2 2.2-1.4 4.4-1 6.2L9.6 14"/><path d="M4 20l3.4-3.4"/><path d="M9.8 17.2c2.6.2 5-.6 6.8-2.4 1.8-1.8 2.8-4.4 3.4-11.2"/></svg>`,
+  bubble: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 5h16v9.6H9.4L4 18.4z"/><path d="M7.6 9h8.4M7.6 12h5.2"/></svg>`,
+  sail: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3v13M12 4.4c3.6 1.8 6 4.8 6.8 8.4H12z"/><path d="M4.4 16.6h15.2l-2.2 3.4H6.6z"/></svg>`,
+};
+
 export function mount(opts) {
   ctx = opts.ctx; store = opts.store; dispatch = opts.dispatch; dom = opts.dom; world = opts.world;
   ui.route = 'road'; ui.escort = 1;
   document.addEventListener('click', onClick);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { closeDrawer(); ui.sheet = null; render(); }
+  });
+  // 3D 캔버스 탭 — 도시 핀이면 목적지 선택, 빈 공간이면 드로어 닫기. (카메라 드래그와 분리된 탭만 온다)
+  world?.onCanvasTap?.((cityId) => {
+    if (ui.sheet) { ui.sheet = null; render(); return; }
+    const st = s();
+    if (cityId) { pickDest(cityId); return; }
+    if (ui.drawer && st.phase !== 'TRANSIT' && st.phase !== 'SETTLE') { closeDrawer(); render(); }
   });
   store.subscribe(() => render());
   mounted = true;
@@ -36,17 +73,25 @@ export function render() {
   const sv = statusView(state, ctx);
   const title = state.phase === 'TITLE';
   const ending = state.phase === 'ENDING';
+  const curtain = title || ending;
 
   document.body.dataset.phase = state.phase;
-  if (state.phase === 'MARKET' && !ui.drawer) ui.drawer = 'market';
-  dom.top.hidden = title || ending;
-  dom.top.innerHTML = title || ending ? '' : topbar(state, sv);
+  document.body.dataset.drawer = ui.drawer || '';
+  if (state.phase === 'MARKET' && !ui.drawer) { ui.drawer = 'market'; ui.marketTab = ui.marketTab || 'goods'; }
+
+  dom.top.hidden = curtain;
+  dom.top.innerHTML = curtain ? '' : topbar(state, sv);
 
   dom.stage.innerHTML = stageHtml(state, sv);
   dom.stage.hidden = !dom.stage.innerHTML.trim();
 
-  dom.dock.hidden = title || ending;
-  dom.dock.innerHTML = title || ending ? '' : dockHtml(state);
+  // 사건·정산 카드가 뜨면 스트립은 비켜준다 — 카드와 겹치지 않게.
+  const stageCard = state.phase === 'SETTLE' || (state.phase === 'TRANSIT' && !!state.event);
+  dom.strip.hidden = curtain || stageCard;
+  dom.strip.innerHTML = (curtain || stageCard) ? '' : stripHtml(state, sv);
+
+  dom.dock.hidden = curtain;
+  dom.dock.innerHTML = curtain ? '' : dockHtml(state);
 
   if (!ui.drawer) dom.drawer.hidden = true;
   else {
@@ -72,6 +117,8 @@ function caravanTierOf(state) {
 function syncWorld(state) {
   if (!world) return;
   world.setCaravanTier?.(caravanTierOf(state));
+  const inCity = state.phase === 'HUB' || state.phase === 'MARKET' || state.phase === 'ROUTE' || state.phase === 'SETTLE';
+  world.setCityPins?.(inCity, state.dest || null, state.city);
   if (state.phase === 'TRANSIT' && state.trip) {
     const trip = state.trip;
     const total = Math.max(1, trip.turnsTotal || 1);
@@ -88,53 +135,116 @@ function syncWorld(state) {
   }
 }
 
+/* ───────────── 상단 HUD ───────────── */
 function topbar(state, sv) {
+  const city = C().cities[state.city];
+  const contract = state.contract;
+  const seaTurns = sv.capacity ? '' : '';
   return `
+    <button class="sw-crest" data-act="open" data-drawer="city" aria-label="도시 열기" title="도시">
+      ${ICO.crest}
+    </button>
     <div class="sw-tb-left">
-      <span class="sw-tb-brand">소금과 소문</span>
-      <span class="sw-tb-city">${esc(C().cities[state.city].name)}</span>
-      <span class="sw-tb-when">${sv.season} · ${sv.turn}턴/${sv.chapterTurns}</span>
+      <span class="sw-brand">소금과 소문</span>
+      <div class="sw-cityline">
+        <span class="sw-cityribbon">${ICO.compass}${esc(city.name)}</span>
+        <span class="sw-whenplate">${esc(sv.season)} · <b>${sv.turn}/${sv.chapterTurns}턴</b></span>
+      </div>
     </div>
     <div class="sw-tb-mid">
-      <span class="sw-tb-purse"><b>${F.silver(sv.silver)}</b><i>은화</i></span>
-      <span class="sw-tb-debt">빚 ${F.integer(sv.debt)}</span>
-      <span class="sw-meter"><i>신뢰</i><b>${sv.trust}</b><u><s style="width:${sv.trust}%"></s></u></span>
-      <span class="sw-meter awe"><i>위압</i><b>${sv.awe}</b><u><s style="width:${sv.awe}%"></s></u></span>
-      <span class="sw-meter load"><i>적재</i><b>${F.silver(sv.load)}<em>/${sv.capacity}</em></b><u><s style="width:${Math.min(100, sv.loadPct * 100)}%"></s></u></span>
+      <span class="sw-pill sw-pill-silver" title="은화">${ICO.coin}<b>${F.silver(sv.silver)}</b><u>은화</u></span>
+      <span class="sw-pill sw-pill-debt" title="남은 빚">${ICO.debt}<b>빚 ${F.integer(sv.debt)}</b></span>
+      <span class="sw-pill sw-pill-meter sw-pill-trust" title="신뢰 ${sv.trust}">${ICO.handshake}<b>${sv.trust}</b><u>신뢰</u><span class="sw-meterbar"><s style="width:${Math.max(0, Math.min(100, sv.trust))}%"></s></span></span>
+      <span class="sw-pill sw-pill-meter sw-pill-awe" title="위압 ${sv.awe}">${ICO.dagger}<b>${sv.awe}</b><u>위압</u><span class="sw-meterbar"><s style="width:${Math.max(0, Math.min(100, sv.awe))}%"></s></span></span>
+      <span class="sw-pill sw-pill-meter sw-pill-load" title="적재 ${F.silver(sv.load)} / ${sv.capacity}칸">${ICO.crate}<b>${F.silver(sv.load)}<em>/${sv.capacity}</em></b><u>적재</u><span class="sw-meterbar"><s style="width:${Math.max(0, Math.min(100, sv.loadPct * 100))}%"></s></span></span>
     </div>
     <div class="sw-tb-right">
-      ${state.contract ? `<span class="sw-tb-contract" title="진행 중인 계약">계약 · ${esc(C().goods[state.contract.good].name)}</span>` : ''}
-      <button class="sw-icon" data-act="mute" aria-pressed="${state.settings.sfx}" title="소리">${state.settings.sfx ? '♪' : '×'}</button>
-      <button class="sw-icon" data-act="open" data-drawer="ledger" title="장부">▤</button>
+      ${contract ? `<span class="sw-tb-contract" title="진행 중인 계약 · ${esc(C().cities[contract.city].name)}">${ICO.debt}${esc(C().goods[contract.good].name)} 계약</span>` : ''}
+      <button class="sw-icon round ${state.settings.sfx ? '' : 'off'}" data-act="mute" aria-pressed="${state.settings.sfx}" aria-label="소리" title="소리">${ICO.music}</button>
+      <button class="sw-icon" data-act="help" aria-label="조작법" title="조작법">${ICO.menu}</button>
     </div>`;
 }
 
-function dockHtml(state) {
-  const d = ui.drawer;
+/* ───────────── 좌하단 미니 스트립 ───────────── */
+function stripHtml(state, sv) {
   const phase = state.phase;
+  const cargo = C().goodOrder.filter((g) => (state.cargo[g] || 0) > 0);
+  const activeRumors = state.rumors.filter((r) => r.expiresTurn >= state.turn);
+  let headline, subline;
+  if (phase === 'TRANSIT' && state.trip) {
+    const sea = state.trip.route === 'sea';
+    headline = `${esc(C().routes[state.trip.route].name)} · ${Math.max(0, state.trip.turnsLeft)}턴 남음`;
+  } else if (phase === 'MARKET') {
+    headline = `${esc(C().cities[state.city].name)} · 시장 열림`;
+  } else if (phase === 'SETTLE') {
+    headline = `${esc(C().cities[state.city].name)} · 정산 대기`;
+  } else {
+    headline = `${esc(C().cities[state.city].name)} · 도시`;
+  }
+  const cargoText = cargo.length
+    ? cargo.slice(0, 3).map((g) => `${esc(C().goods[g].name)} ${state.cargo[g]}`).join(' · ') + (cargo.length > 3 ? ' 외' : '')
+    : '빈 수레';
+  const rumorText = activeRumors.length
+    ? `소문 <b>${activeRumors.length}건</b>`
+    : '소문 없음';
+  subline = `${cargoText} · <b>${F.silver(sv.load)}/${sv.capacity}칸</b>`;
+  const badge = activeRumors.length ? `<em>소문 ${activeRumors.length}</em>` : '';
+  return `
+    <button class="sw-strip-top" data-act="open" data-drawer="rumor" aria-label="소문 열기">
+      ${ICO.bubble}<span>소문 &amp; 화물</span>${badge}
+    </button>
+    <div class="sw-strip-body">
+      <button class="sw-strip-text" data-act="open" data-drawer="rumor" aria-label="소문 요약 열기">
+        <span class="sw-strip-line">${headline}</span>
+        <span class="sw-strip-line dim">${subline}</span>
+      </button>
+      <span class="sw-strip-ico" aria-hidden="true">${ICO.crate}${ICO.scroll}</span>
+      <button class="sw-strip-ledger" data-act="open" data-drawer="ledger" aria-label="장부 열기">${ICO.quill}</button>
+    </div>`;
+}
+
+/* ───────────── 하단 액션 도크 ───────────── */
+function dockHtml(state) {
+  const phase = state.phase;
+  const canTrade = phase === 'HUB' || phase === 'MARKET' || phase === 'ROUTE';
+  const marketOn = ui.drawer === 'market' && ui.marketTab === 'goods';
+  const rumorOn = ui.drawer === 'market' && ui.marketTab === 'rumor';
+  const ledgerOn = ui.drawer === 'ledger';
+  const rumorCount = state.rumorShop.length;
+  const offerBadge = !state.contract && state.offers && state.offers.length && phase === 'HUB';
+
+  const tabs = `
+    <button class="sw-tab ${marketOn ? 'on' : ''}" data-act="tab-open" data-drawer="market" ${canTrade ? '' : 'disabled'} aria-label="시장">
+      ${ICO.scales}<span>시장</span>${offerBadge ? '<em class="sw-tab-badge">!</em>' : ''}
+    </button>
+    <button class="sw-tab ${rumorOn ? 'on' : ''}" data-act="tab-open" data-drawer="rumor" ${canTrade ? '' : 'disabled'} aria-label="소문">
+      ${ICO.scroll}<span>소문</span>${rumorCount ? `<em class="sw-tab-badge">${rumorCount}</em>` : ''}
+    </button>
+    <button class="sw-tab ${ledgerOn ? 'on' : ''}" data-act="tab-open" data-drawer="ledger" aria-label="장부">
+      ${ICO.quill}<span>장부</span>
+    </button>`;
+
+  let note = '';
+  let primary = '';
   if (phase === 'TRANSIT') {
     const sea = state.trip && state.trip.route === 'sea';
     const left = state.trip ? Math.max(0, state.trip.turnsLeft) : 0;
-    return `<div class="sw-dock-in">
-      <span class="sw-dock-note">${state.event ? (sea ? '바다 위의 사건 — 지휘가 필요하다' : '길 위의 사건 — 선택이 필요하다') : (sea ? '해상 · ' + left + '턴' : (state.trip && state.trip.turnsTotal > 1 ? '해안 육로 · ' + left + '턴' : '대로 · ' + left + '턴'))}</span>
-      ${state.event ? '' : `<button class="sw-btn sw-primary sw-dockbtn" data-act="advance">${sea ? '돛을 펴라' : '계속 간다'}</button>`}
-      <button class="sw-dockbtn" data-act="open" data-drawer="ledger">장부</button>
-    </div>`;
+    if (state.event) {
+      note = `<span class="sw-dock-note">${sea ? '바다 위의 사건 — 지휘가 필요하다' : '길 위의 사건 — 선택이 필요하다'}</span>`;
+    } else {
+      const label = sea ? '돛을 펴라' : (state.trip && state.trip.turnsTotal > 1 ? '계속 간다' : '계속 간다');
+      primary = `<button class="sw-sail" data-act="advance"><b>${label}</b><em>${esc(C().routes[state.trip.route].name)} · ${left}턴</em></button>`;
+    }
+  } else if (phase === 'SETTLE') {
+    note = `<span class="sw-dock-note">${state.settleResult ? '정산 완료 — 다음 턴' : '도착 — 약속과 값 사이에서 고른다'}</span>`;
+  } else {
+    const dest = state.dest;
+    const sub = dest
+      ? `${esc(C().cities[dest].name)} · ${esc(C().routes[ui.route] ? C().routes[ui.route].name : C().routes.road.name)} ${Econ.routeTurnsFor(ui.route, state.city, dest, B())}턴`
+      : '목적지 · 경로 · 턴수';
+    primary = `<button class="sw-sail" data-act="sail"><b>돛을 펴라</b><em>${sub}</em></button>`;
   }
-  if (phase === 'SETTLE' && !state.settleResult) {
-    return `<div class="sw-dock-in"><span class="sw-dock-note">도착 — 약속과 값 사이에서 고른다</span></div>`;
-  }
-  const items = [
-    ['market', '시장', phase === 'MARKET' && ui.marketTab === 'goods' && d === 'market'],
-    ['rumor', '소문', phase === 'MARKET' && ui.marketTab === 'rumor' && d === 'market'],
-    ['city', '도시', d === 'city'],
-    ['route', '길', d === 'route' || phase === 'ROUTE'],
-    ['ledger', '장부', d === 'ledger'],
-  ];
-  return `<div class="sw-dock-in">
-    ${items.map(([key, label, on]) => `<button class="sw-dockbtn ${on ? 'on' : ''}" data-act="open" data-drawer="${key}">${label}</button>`).join('')}
-    ${phase === 'HUB' && state.offers && state.offers.length ? `<span class="sw-dock-badge">계약 제안</span>` : ''}
-  </div>`;
+  return `<div class="sw-dock-in">${tabs}${note}${primary}</div>`;
 }
 
 function stageHtml(state, sv) {
@@ -168,49 +278,101 @@ function drawerHtml(state, sv) {
   const d = ui.drawer;
   const head = {
     market: ui.marketTab === 'rumor' ? '소문상' : '시장',
-    rumor: '소문상', city: '도시', route: '길', ledger: '장부',
+    rumor: '소문상', city: '도시', sail: '목적지', route: '목적지', ledger: '장부',
   }[d] || '장부';
   const body =
     d === 'market' ? (ui.marketTab === 'rumor' ? rumorsHtml(state) : goodsHtml(state, sv)) :
     d === 'city' ? cityHtml(state, sv) :
-    d === 'route' ? routeHtml(state, sv) :
+    (d === 'sail' || d === 'route') ? sailHtml(state, sv) :
     ledgerHtml(state);
   return `
     <div class="sw-dr-head">
-      <div><span class="sw-kicker">${esc(C().cities[state.city].name)}</span><h2>${head}</h2></div>
-      <button class="sw-icon" data-act="close-drawer" aria-label="닫기">✕</button>
+      <div class="sw-dr-title"><span class="sw-kicker">${esc(C().cities[state.city].name)}</span><h2>${head}</h2></div>
+      ${d === 'market' ? `<div class="sw-dr-seg" role="tablist" aria-label="시장 · 소문상">
+        <button role="tab" class="${ui.marketTab === 'goods' ? 'on' : ''}" data-act="tab" data-tab="goods">시장</button>
+        <button role="tab" class="${ui.marketTab === 'rumor' ? 'on' : ''}" data-act="tab" data-tab="rumor">소문상</button>
+      </div>` : ''}
+      <button class="sw-icon sw-dr-close" data-act="close-drawer" aria-label="닫기">✕</button>
     </div>
-    ${d === 'market' ? `<div class="sw-seg">
-      <button class="${ui.marketTab === 'goods' ? 'on' : ''}" data-act="tab" data-tab="goods">시장</button>
-      <button class="${ui.marketTab === 'rumor' ? 'on' : ''}" data-act="tab" data-tab="rumor">소문상</button>
-    </div>` : ''}
-    <div class="sw-dr-body">${body}</div>`;
+    <div class="sw-dr-body">${body}</div>
+    ${d === 'market' && ui.marketTab === 'goods' ? marketFoot(state, sv) : ''}`;
 }
 
 /* ───────────── 시장 ───────────── */
+/** 화물을 가장 비싸게 사 줄 도시 — 예상 차익·평가액의 기준. */
+function bestMarketFor(state) {
+  let best = null;
+  for (const c of C().cityOrder) {
+    if (c === state.city) continue;
+    let value = 0, gainGood = null, gainDiff = -Infinity;
+    for (const g of C().goodOrder) {
+      const est = Econ.estimatedSellPrice(state, c, g, ctx);
+      value += est * (state.cargo[g] || 0);
+      const diff = est - Econ.buyPrice(state, state.city, g, ctx);
+      if (diff > gainDiff) { gainDiff = diff; gainGood = g; }
+    }
+    const score = value > 0 ? value + 0.001 : gainDiff;
+    if (!best || score > best.score) best = { city: c, value, gainGood, gainDiff, score };
+  }
+  return best;
+}
+
 function goodsHtml(state, sv) {
   const rows = Econ.marketView(state, state.city, ctx);
+  const best = bestMarketFor(state);
+  const bestCity = best ? C().cities[best.city].name : '';
+  const rowsHtml = rows.map((r) => {
+    const maxB = Econ.maxBuy(state, state.city, r.good, ctx);
+    const held = r.held;
+    const est = best ? Econ.estimatedSellPrice(state, best.city, r.good, ctx) : 0;
+    const profit = est - r.buy;
+    const chg = r.change > 0.001 ? 'up' : r.change < -0.001 ? 'down' : 'flat';
+    const tags = [
+      r.rumor ? `소문 ${r.rumor === 'up' ? '▲' : '▼'}` : '',
+      r.shock > 1.05 ? '충격' : '',
+    ].filter(Boolean).join(' · ');
+    return `<article class="sw-grow ${held ? 'is-held' : ''}" data-good="${r.good}">
+      <div class="sw-grow-top">
+        <span class="sw-grow-name">${esc(C().goods[r.good].name)}<em>${r.weight}칸</em>${tags ? `<i>${tags}</i>` : ''}</span>
+        <span class="sw-grow-prices">
+          <span>매입<b>${F.silver(r.buy)}</b></span>
+          <span class="sell">매도<b>${F.silver(r.sell)}</b></span>
+          <i class="${chg}">${F.pctChange(r.buy, r.ref)}</i>
+        </span>
+      </div>
+      <div class="sw-grow-meta">
+        <span class="sw-held">보유 ${held}</span>
+        <span class="sw-profit">${best && Number.isFinite(profit) ? `${esc(bestCity)} <b>${profit >= 0 ? '+' : '−'}${F.silver(Math.abs(profit))}</b>/개` : '예상 시세 없음'}</span>
+        ${held > 0 ? `<span class="sw-sellq" role="group" aria-label="${esc(C().goods[r.good].name)} 빠른 매도">
+          <button data-act="quick" data-mode="sell" data-good="${r.good}" data-qty="1" aria-label="1개 매도">−1</button>
+          <button data-act="quick" data-mode="sell" data-good="${r.good}" data-qty="5" aria-label="5개 매도">−5</button>
+          <button data-act="quick" data-mode="sell" data-good="${r.good}" data-qty="max" aria-label="전량 매도">전량</button>
+        </span>` : ''}
+      </div>
+      <div class="sw-grow-acts">
+        <div class="sw-quick" role="group" aria-label="${esc(C().goods[r.good].name)} 빠른 매입">
+          <button data-act="quick" data-mode="buy" data-good="${r.good}" data-qty="1" aria-label="1개 매입" ${maxB <= 0 ? 'disabled' : ''}>+1</button>
+          <button data-act="quick" data-mode="buy" data-good="${r.good}" data-qty="5" aria-label="5개 매입" ${maxB <= 0 ? 'disabled' : ''}>+5</button>
+          <button data-act="quick" data-mode="buy" data-good="${r.good}" data-qty="max" aria-label="최대 매입" ${maxB <= 0 ? 'disabled' : ''}>최대</button>
+        </div>
+        <button class="sw-big" data-act="sheet" data-mode="buy" data-good="${r.good}" ${maxB <= 0 ? 'disabled' : ''}>매입</button>
+        <button class="sw-big sell" data-act="sheet" data-mode="sell" data-good="${r.good}" ${held <= 0 ? 'disabled' : ''}>매도</button>
+      </div>
+    </article>`;
+  }).join('');
   return `
-    <table class="sw-market">
-      <thead><tr><th>품목</th><th>매입</th><th>매도</th><th>보유</th><th></th></tr></thead>
-      <tbody>${rows.map((r) => {
-        const chg = r.change > 0.001 ? 'up' : r.change < -0.001 ? 'down' : 'flat';
-        return `<tr>
-          <td class="sw-good"><b>${esc(C().goods[r.good].name)}</b><span>${r.weight}칸${r.rumor ? ` · 소문 ${r.rumor === 'up' ? '▲' : '▼'}` : ''}${r.shock > 1.05 ? ' · 충격' : ''}</span></td>
-          <td class="sw-num">${F.silver(r.buy)}</td>
-          <td class="sw-num sw-dim">${F.silver(r.sell)}<i class="${chg}">${F.pctChange(r.buy, r.ref)}</i></td>
-          <td class="sw-num ${r.held ? 'sw-held' : 'sw-dim'}">${r.held}</td>
-          <td class="sw-acts">
-            <button class="sw-buy" data-act="sheet" data-mode="buy" data-good="${r.good}" ${Econ.maxBuy(state, state.city, r.good, ctx) <= 0 ? 'disabled' : ''}>매입</button>
-            <button class="sw-sellbtn" data-act="sheet" data-mode="sell" data-good="${r.good}" ${r.held <= 0 ? 'disabled' : ''}>매도</button>
-          </td></tr>`;
-      }).join('')}</tbody>
-    </table>
-    <div class="sw-loadline">
-      <span>적재 ${F.silver(sv.load)} / ${sv.capacity}칸</span>
-      <i class="sw-bar"><u style="width:${Math.min(100, sv.loadPct * 100)}%"></u></i>
-    </div>
-    <p class="sw-fine">매입가는 8% 스프레드 포함. 같은 도시에 같은 물건을 계속 팔면 값이 내려간다.</p>`;
+    <div class="sw-goods">${rowsHtml}</div>
+    <p class="sw-goods-foot">매입가는 8% 스프레드 포함. 같은 도시에 같은 물건을 계속 팔면 값이 내려간다.</p>`;
+}
+
+function marketFoot(state, sv) {
+  const best = bestMarketFor(state);
+  return `<div class="sw-dr-foot">
+    <span>적재</span>
+    <span class="sw-loadbar"><u style="width:${Math.max(0, Math.min(100, sv.loadPct * 100))}%"></u></span>
+    <b>${F.silver(sv.load)}/${sv.capacity}칸</b>
+    ${best && best.value > 0 ? `<b class="sw-foot-val">${esc(C().cities[best.city].name)} 평가 ${F.integer(best.value)}</b>` : ''}
+  </div>`;
 }
 
 function rumorsHtml(state) {
@@ -309,55 +471,104 @@ function activeContract(k, state) {
   </article>`;
 }
 
-/* ───────────── 길 ───────────── */
+/* ───────────── 목적지 · 항로 (돛을 펴라) ───────────── */
 function routesFor(state, dest) {
   const list = C().routeOrder.slice();
   if (dest && Econ.isSeaPair(state.city, dest)) list.push('sea');
   return list;
 }
 
-function routeHtml(state, sv) {
+function routeMeta(state, route, dest) {
+  const R = B().route;
+  const turns = Econ.routeTurnsFor(route, state.city, dest, B());
+  const risk = route === 'sea' ? R.seaRisk : route === 'short' ? R.shortRisk : route === 'water' ? R.waterRisk : R.roadRisk;
+  const toll = route === 'sea' ? R.seaToll : route === 'short' ? R.shortToll : route === 'water' ? R.waterToll : R.roadToll;
+  return { turns, risk, toll };
+}
+
+function bestRumorFor(state, city) {
+  let best = null;
+  for (const r of state.rumors) {
+    if (r.city !== city || r.expiresTurn < state.turn) continue;
+    if (!best || Math.abs(r.promised - 1) > Math.abs(best.promised - 1)) best = r;
+  }
+  return best;
+}
+
+function sailHtml(state, sv) {
   const dest = state.dest;
   const cities = C().cityOrder.filter((c) => c !== state.city);
   const waterClosed = Econ.seasonKey(state.turn, B()) === 'winter';
+  const cardFor = (c) => {
+    const m = routeMeta(state, 'road', c);
+    const rumor = bestRumorFor(state, c);
+    const contractHere = state.contract && state.contract.city === c;
+    const sea = Econ.isSeaPair(state.city, c);
+    return `<button class="sw-destcard ${dest === c ? 'on' : ''}" data-act="dest" data-city="${c}">
+      ${contractHere ? '<em class="sw-de-tag">계약</em>' : ''}
+      <b>${esc(C().cities[c].name)}</b>
+      <span class="sw-de-ep">${esc(C().cities[c].epithet)}</span>
+      <span class="sw-de-meta">
+        <em>${m.turns}턴</em>
+        <em class="${m.risk >= 0.25 ? 'warn' : ''}">위험 ${Math.round(m.risk * 100)}%</em>
+        ${sea ? '<em class="good">해상 1턴</em>' : ''}
+      </span>
+      <span class="sw-de-rumor">${rumor
+        ? `${esc(C().goods[rumor.good].name)} <b>${rumor.dir === 'up' ? '▲' : '▼'} ${Math.abs((rumor.promised - 1) * 100).toFixed(0)}%</b> 소문`
+        : '소문 없음 · 값은 도착해야 안다'}</span>
+    </button>`;
+  };
+
+  if (!dest) {
+    return `
+      <div class="sw-block-head"><h3>어디로</h3><span>${esc(C().cities[state.city].name)}에서</span></div>
+      <div class="sw-destgrid">${cities.map(cardFor).join('')}</div>
+      <p class="sw-de-empty">도시 카드나 3D 대륙의 도시 핀을 누르면 항로·턴수·위험도가 열린다.</p>`;
+  }
+
+  const routes = routesFor(state, dest);
   const load = Econ.cargoWeight(state, B(), ui.route);
-  const routes = dest ? routesFor(state, dest) : C().routeOrder;
-  const turnsOf = (r) => (dest ? Econ.routeTurnsFor(r, state.city, dest, B()) : 1);
-  const rows = dest ? C().goodOrder.map((g) => ({ g, value: Econ.estimatedSellPrice(state, dest, g, ctx), base: B().good[g].base })) : [];
-  const seaNow = dest && Econ.isSeaPair(state.city, dest);
+  const over = load > sv.capacity + 1e-9;
+  const metas = routes.map((r) => ({ r, m: routeMeta(state, r, dest) }));
+  const est = C().goodOrder
+    .map((g) => ({ g, now: Econ.buyPrice(state, state.city, g, ctx), at: Econ.estimatedSellPrice(state, dest, g, ctx) }))
+    .map((x) => ({ ...x, gap: x.at - x.now }))
+    .sort((a, b) => b.gap - a.gap)
+    .slice(0, 3);
+  const destStrip = `<div class="sw-deststrip">${cities.map((c) => {
+    const m = routeMeta(state, 'road', c);
+    const rumor = bestRumorFor(state, c);
+    const contractHere = state.contract && state.contract.city === c;
+    return `<button class="sw-dpill ${dest === c ? 'on' : ''}" data-act="dest" data-city="${c}" aria-label="${esc(C().cities[c].name)}">
+      <b>${esc(C().cities[c].name)}</b><span>${m.turns}턴${contractHere ? ' · 계약' : ''}${rumor ? ` · ${C().goods[rumor.good].name}${rumor.dir === 'up' ? '▲' : '▼'}` : ''}</span>
+    </button>`;
+  }).join('')}</div>`;
   return `
-    <div class="sw-block-head"><h3>어디로</h3><span>${esc(C().cities[state.city].name)}에서</span></div>
-    <div class="sw-dests">
-      ${cities.map((c) => `<button class="sw-dest ${dest === c ? 'on' : ''}" data-act="dest" data-city="${c}">
-        <b>${esc(C().cities[c].name)}</b><span>${esc(C().cities[c].epithet)}</span>${Econ.isSeaPair(state.city, c) ? '<em class="sw-portmark">항구</em>' : ''}</button>`).join('')}
-    </div>
-    ${dest ? `
-    <div class="sw-block-head"><h3>어느 길로</h3><span>${seaNow ? '바다를 건너면 한 계절' : '세 길 모두 1턴'}</span></div>
-    <div class="sw-routes">
-      ${routes.map((r) => {
-        const dis = r === 'water' && waterClosed;
-        const t = turnsOf(r);
-        const line = r === 'sea'
-          ? '대량 수송 +최대 ' + Math.round(B().route.seaBulkMax * 100) + '% · 해적·풍랑'
-          : C().routes[r].line;
-        return `<button class="sw-route ${ui.route === r ? 'on' : ''} ${r === 'sea' ? 'sw-route-sea' : ''}" data-act="route" data-route="${r}" ${dis ? 'disabled' : ''}>
-          <b>${esc(C().routes[r].name)}</b><span>${esc(line)}</span>
-          <span class="sw-route-tags">${t > 1 ? `<em class="sw-turnbadge">${t}턴</em>` : ''}${r === 'sea' ? '<em class="sw-shipbadge">범선</em>' : ''}${dis ? '<em>겨울 폐쇄</em>' : ''}</span></button>`;
+    ${destStrip}
+    <div class="sw-block-head"><h3>어느 길로</h3><span>${Econ.isSeaPair(state.city, dest) ? '바다를 건너면 한 계절' : '세 길 모두 1턴'}</span></div>
+    <div class="sw-routechips">
+      ${metas.map(({ r, m }) => {
+        const dis = (r === 'water' && waterClosed) || (r === 'sea' && over);
+        return `<button class="sw-rchip ${ui.route === r ? 'on' : ''} ${r === 'sea' ? 'sea' : ''}" data-act="route" data-route="${r}" ${dis ? 'disabled' : ''}>
+          <b>${esc(C().routes[r].name)}</b>
+          <span>${m.turns}턴 · 위험 ${Math.round(m.risk * 100)}%${r === 'water' && waterClosed ? ' · 겨울 폐쇄' : ''}</span>
+        </button>`;
       }).join('')}
     </div>
-    ${ui.route === 'sea' ? `<p class="sw-seanote">${esc(C().routes.sea.note)}</p>` : ''}
-    <div class="sw-block-head"><h3>호위</h3><span>${ui.route === 'sea' ? '유지비는 도착 정산' : '유지비는 도착 정산'}</span></div>
-    <div class="sw-escorts">
+    ${ui.route === 'sea' ? `<p class="sw-sailnote">${esc(C().routes.sea.note)}</p>` : ''}
+    <div class="sw-block-head"><h3>호위</h3><span>유지비는 도착 정산</span></div>
+    <div class="sw-escortchips">
       ${[[0, '호위 없음', '손실 100%'], [1, '용병 3인', '손실 50% · ' + B().escort.mercCost], [2, '기병 포함', '손실 25% · ' + B().escort.cavalryCost]].map(([lv, name, note]) => `
-        <button class="sw-escort ${ui.escort === lv ? 'on' : ''}" data-act="escort" data-level="${lv}"><b>${name}</b><span>${note}</span></button>`).join('')}
+        <button class="sw-echip ${ui.escort === lv ? 'on' : ''}" data-act="escort" data-level="${lv}">${name}<span>${note}</span></button>`).join('')}
     </div>
-    <div class="sw-block-head"><h3>${esc(C().cities[dest].name)} 예상 시세</h3><span>도착해야 실제 값</span></div>
-    <table class="sw-est">${rows.map((r) => `<tr><td>${esc(C().goods[r.g].name)}</td><td class="sw-num">${F.silver(r.value)}</td><td>기준 ${r.base}</td></tr>`).join('')}</table>
-    <p class="sw-fine">예상 시세는 소문의 예고값이다. 정확도만큼 실제 시장이 다르다.</p>
-    <div class="sw-depart">
-      <div class="sw-depart-sum"><span>적재 ${F.silver(load)} / ${sv.capacity}칸</span><span>${esc(C().routes[ui.route].name)} · ${turnsOf(ui.route)}턴</span></div>
-      <button class="sw-btn sw-primary" data-act="depart" ${load > sv.capacity + 1e-9 ? 'disabled' : ''}>${load > sv.capacity + 1e-9 ? '적재 초과' : (ui.route === 'sea' ? '돛을 펴라' : '마차를 몬다')}</button>
-    </div>` : `<p class="sw-fine">목적지를 고르면 예상 시세가 열린다.</p>`}`;
+    <div class="sw-block-head"><h3>${esc(C().cities[dest].name)} 예상</h3><span>도착해야 실제 값</span></div>
+    <div class="sw-estchips">
+      ${est.map((x) => `<span>${esc(C().goods[x.g].name)} <b>${F.silver(x.at)}</b> <em style="font-style:normal;color:${x.gap >= 0 ? '#8FA98B' : '#D9786B'}">${x.gap >= 0 ? '+' : '−'}${F.silver(Math.abs(x.gap))}</em></span>`).join('')}
+    </div>
+    <div class="sw-sailcta">
+      <span class="sw-cta-sum">적재 <b>${F.silver(load)}/${sv.capacity}칸</b><br>${esc(C().routes[ui.route].name)} · ${Econ.routeTurnsFor(ui.route, state.city, dest, B())}턴</span>
+      <button class="sw-sail-btn" data-act="depart" ${over ? 'disabled' : ''}>${over ? '적재 초과' : ui.route === 'sea' ? '돛을 펴라' : '마차를 몬다'}</button>
+    </div>`;
 }
 
 /* ───────────── 이동 이벤트 ───────────── */
@@ -500,7 +711,7 @@ function endingStage(state) {
   </article></div>`;
 }
 
-/* ───────────── 장부 · 수량 시트 ───────────── */
+/* ───────────── 장부 · 시트 ───────────── */
 function ledgerHtml(state) {
   return `<p class="sw-fine">${state.ledger.length}줄 · 모든 결정은 한 줄로 남는다.</p>
     <ol class="sw-ledger-list">
@@ -509,6 +720,7 @@ function ledgerHtml(state) {
 }
 
 function sheetHtml(state) {
+  if (ui.sheet.mode === 'help') return helpHtml(state);
   const { mode, good } = ui.sheet;
   const held = state.cargo[good] || 0;
   const unit = mode === 'buy' ? Econ.buyPrice(state, state.city, good, ctx) : Econ.sellPrice(state, state.city, good, ctx);
@@ -516,7 +728,7 @@ function sheetHtml(state) {
   const qty = Math.max(1, Math.min(ui.qty, Math.max(1, max)));
   return `<div class="sw-sheet-back" data-act="sheet-close"></div>
     <div class="sw-sheet-card">
-      <div class="sw-sheet-head"><b>${esc(C().goods[good].name)} ${mode === 'buy' ? '매입' : '매도'}</b><button data-act="sheet-close">✕</button></div>
+      <div class="sw-sheet-head"><b>${esc(C().goods[good].name)} ${mode === 'buy' ? '매입' : '매도'}</b><button data-act="sheet-close" aria-label="닫기">✕</button></div>
       <div class="sw-sheet-price">단가 ${F.silver(unit)} 은화 · 보유 ${held} · ${mode === 'buy' ? '남은 칸 ' + F.silver(Econ.maxLoadable(state, state.city, good, ctx)) : '매도 가능 ' + held}</div>
       <div class="sw-qty">
         <button data-act="qty" data-delta="-5">−5</button><button data-act="qty" data-delta="-1">−</button>
@@ -525,6 +737,22 @@ function sheetHtml(state) {
       </div>
       <div class="sw-sheet-total"><span>합계</span><b>${F.silver(unit * qty)} 은화</b></div>
       <button class="sw-btn ${mode === 'buy' ? 'sw-primary' : 'sw-ink'}" data-act="sheet-ok" ${max <= 0 ? 'disabled' : ''}>${mode === 'buy' ? '매입한다' : '매도한다'}</button>
+    </div>`;
+}
+
+function helpHtml(state) {
+  return `<div class="sw-sheet-back" data-act="sheet-close"></div>
+    <div class="sw-sheet-card sw-help">
+      <div class="sw-sheet-head"><b>조작법</b><button data-act="sheet-close" aria-label="닫기">✕</button></div>
+      <ul class="sw-help-list">
+        <li><b>시장·소문·장부</b><span>하단 도크의 아이콘 탭. 같은 탭을 다시 누르면 닫힌다.</span></li>
+        <li><b>돛을 펴라</b><span>목적지 카드가 열린다. 3D 대륙의 도시 핀을 눌러도 된다.</span></li>
+        <li><b>빈 공간 탭</b><span>3D 빈 곳을 탭하면 열린 드로어가 닫힌다.</span></li>
+        <li><b>카메라</b><span>월드를 드래그하면 회전, 휠·두 손가락으로 줌. HUD 위 조작은 카메라에 닿지 않는다.</span></li>
+        <li><b>빠른 수량</b><span>시장에서 +1 · +5 · 최대, 보유 화물은 −1 · −5 · 전량.</span></li>
+        <li><b>도시</b><span>좌상단 문장 배지를 누르면 계약·설비·상환이 열린다.</span></li>
+      </ul>
+      <button class="sw-btn sw-ink" data-act="mute">소리 ${state.settings.sfx ? '끄기' : '켜기'}</button>
     </div>`;
 }
 
@@ -538,17 +766,19 @@ function onClick(ev) {
     case 'start': if (run({ type: 'START_GAME' })) { ui.drawer = null; render(); } break;
     case 'continue': if (dispatch({ type: 'CONTINUE' })) { ui.drawer = null; render(); } break;
     case 'mute': toggleMute(); break;
+    case 'help': ui.sheet = { mode: 'help' }; render(); break;
     case 'open': openDrawer(el.dataset.drawer); break;
+    case 'tab-open': toggleDrawer(el.dataset.drawer); break;
+    case 'sail': ui.drawer = 'sail'; render(); break;
     case 'close-drawer': closeDrawer(); render(); break;
-    case 'tab': ui.marketTab = el.dataset.tab; render(); break;
+    case 'tab': ui.marketTab = el.dataset.tab; ui.drawer = 'market'; render(); break;
     case 'sheet': openSheet(el.dataset.mode, el.dataset.good); break;
     case 'sheet-close': ui.sheet = null; render(); break;
     case 'qty': changeQty(el.dataset.delta); break;
     case 'sheet-ok': confirmSheet(); break;
+    case 'quick': quickTrade(el.dataset.mode, el.dataset.good, el.dataset.qty); break;
     case 'rumor': run({ type: 'BUY_RUMOR', offerId: el.dataset.offer, grade: el.dataset.grade }); break;
-    case 'dest':
-      if (run({ type: 'PLAN_ROUTE', to: el.dataset.city }) && ui.route === 'sea' && !Econ.isSeaPair(s().city, el.dataset.city)) ui.route = 'road';
-      break;
+    case 'dest': pickDest(el.dataset.city); break;
     case 'route': ui.route = el.dataset.route; render(); break;
     case 'escort': ui.escort = Number(el.dataset.level); render(); break;
     case 'depart': if (run({ type: 'PICK_ROUTE', route: ui.route, escort: ui.escort })) { ui.drawer = null; render(); } break;
@@ -565,15 +795,36 @@ function onClick(ev) {
   }
 }
 
+/** 드로어 열기 — 시장/소문은 교역 단계에서만, 시장은 OPEN_MARKET을 거친다. */
 function openDrawer(name) {
   const st = s();
   if (!name) return;
-  if (name === 'market' || name === 'rumor') {
-    ui.marketTab = name === 'rumor' ? 'rumor' : ui.marketTab;
-    if (st.phase === 'HUB' || st.phase === 'ROUTE') run({ type: 'OPEN_MARKET' });
-    if (st.phase === 'ROUTE') ui.drawer = null;
-  }
+  if (name === 'market' || name === 'rumor') { toggleDrawer(name); return; }
+  if (ui.drawer === name) { closeDrawer(); render(); return; }
   ui.drawer = name;
+  render();
+}
+
+/** 같은 탭 재클릭 = 닫기. 시장·소문 탭은 한 드로어의 두 얼굴, 장부는 별도 드로어. */
+function toggleDrawer(name) {
+  const st = s();
+  if (name !== 'market' && name !== 'rumor') {
+    if (ui.drawer === name) { closeDrawer(); render(); return; }
+    ui.drawer = name;
+    render();
+    return;
+  }
+  const target = name === 'rumor' ? 'rumor' : 'goods';
+  const sameOpen = ui.drawer === 'market' && ui.marketTab === target;
+  if (sameOpen) { closeDrawer(); render(); return; }
+  if (st.phase === 'HUB' || st.phase === 'ROUTE') dispatch({ type: 'OPEN_MARKET' });
+  const now = s();
+  if (now.phase !== 'MARKET') {
+    toast(now.phase === 'TRANSIT' ? '이동 중에는 시장이 열리지 않는다.' : '지금은 시장이 열리지 않는다.');
+    return;
+  }
+  ui.marketTab = target;
+  ui.drawer = 'market';
   render();
 }
 
@@ -581,6 +832,30 @@ function closeDrawer() {
   const st = s();
   if (st.phase === 'MARKET') run({ type: 'CLOSE_MARKET' });
   ui.drawer = null;
+}
+
+/** 목적지 선택 — 카드·3D 핀 공용. 단계에 맞춰 PLAN_ROUTE를 보낸다. */
+function pickDest(city) {
+  const st = s();
+  if (!city || city === st.city) return;
+  if (st.phase === 'HUB' || st.phase === 'MARKET' || st.phase === 'ROUTE') {
+    if (st.dest !== city) run({ type: 'PLAN_ROUTE', to: city });
+  }
+  if (ui.route === 'sea' && !Econ.isSeaPair(s().city, city)) ui.route = 'road';
+  ui.drawer = 'sail';
+  world?.setDestination?.(city);
+  render();
+}
+
+/** 빠른 수량 — 시장 드로어의 +1/+5/최대 · −1/−5/전량. */
+function quickTrade(mode, good, qtySpec) {
+  const st = s();
+  if (st.phase !== 'MARKET') return;
+  const max = mode === 'buy' ? Econ.maxBuy(st, st.city, good, ctx) : (st.cargo[good] || 0);
+  const qty = qtySpec === 'max' ? max : Math.max(1, Math.min(Number(qtySpec) || 1, max));
+  if (max <= 0) { toast(mode === 'buy' ? '실을 수 있는 여유가 없다.' : '팔 화물이 없다.'); return; }
+  play('tap');
+  run(mode === 'buy' ? { type: 'BUY', good, qty } : { type: 'SELL', good, qty });
 }
 
 function openSheet(mode, good) { ui.sheet = { mode, good }; ui.qty = 1; play('tap'); render(); }
