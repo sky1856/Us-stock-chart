@@ -1,7 +1,7 @@
-'use strict';
-/* rpg_achievements_test.js — node medieval-guild/qa/rpg_achievements_test.js */
-const assert = require('assert');
-const A = require('../src/rpg/achievements.js');
+/* rpg_achievements_test.js — node medieval-guild/qa/rpg_achievements_test.js (ESM) */
+import assert from 'node:assert';
+import * as A from '../src/rpg/achievements.js';
+import GuildAchievements from '../src/rpg/achievements.js';
 
 let passed = 0;
 function check(name, fn) {
@@ -168,3 +168,17 @@ check('메타 업적은 판정 시작 시점 해금 수 기준', () => {
 });
 
 console.log('\n' + passed + ' checks passed');
+
+check('ES module named import, 전역 미생성', () => {
+  assert.strictEqual(typeof A.evaluate, 'function');
+  assert.strictEqual(GuildAchievements, A.GuildAchievements);
+  assert.strictEqual(globalThis.GuildAchievements, undefined);
+  assert.strictEqual(A.getAchievement('first_blood').id, 'first_blood');
+  const r = A.evaluateAchievements({ kills: 1 }, []);
+  assert.deepStrictEqual(r.newly, ['first_blood']);
+  assert.ok(r.unlockedIds.includes('first_blood'));
+  assert.strictEqual(A.achievementBonus(['first_blood', 'first_blood']).atk, 1);
+  assert.deepStrictEqual(A.collectionRate(['a', 'a', 'x'], ['a', 'b']), { pct: 50, collected: 1, total: 2 });
+  assert.ok(A.combinedBonus({ dropRate: 99 }, []).dropRate <= A.BONUS_CAPS.dropRate);
+});
+console.log('achievements esm checks passed');

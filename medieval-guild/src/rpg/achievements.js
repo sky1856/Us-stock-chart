@@ -1,4 +1,4 @@
-'use strict';
+// ES module (본체 브라우저 import 기준). 전역(window) 노출 없음.
 /*
  * achievements.js — 잿빛 길드 업적·도감·영구 패시브 보너스 (순수 모듈)
  *
@@ -342,30 +342,54 @@ function featuredAchievement(state, rng) {
   return locked[idx];
 }
 
-var GuildAchievements = {
-  BONUS_KEYS: BONUS_KEYS,
-  BONUS_CAPS: BONUS_CAPS,
-  MONSTERS: MONSTERS,
-  LEGENDS: LEGENDS,
-  ACHIEVEMENTS: ACHIEVEMENTS,
-  createState: createState,
-  normalizeState: normalizeState,
-  recordMonster: recordMonster,
-  recordLegend: recordLegend,
-  codexProgress: codexProgress,
-  metricValue: metricValue,
-  evaluate: evaluate,
-  passiveBonuses: passiveBonuses,
-  applySilverBonus: applySilverBonus,
-  applyDropRate: applyDropRate,
-  achievementProgress: achievementProgress,
-  featuredAchievement: featuredAchievement,
-  rollFloat: rollFloat
-};
+/* ---- 통합 기준 API (#83 단일화) ----
+ * 본체는 named import 로 가져간다:
+ *   import { evaluate, passiveBonuses } from './achievements.js';
+ * #78 합본의 같은 경로 구현은 통합 시 제외하고, 아래 호환 이름은
+ * #78 호출부가 이 파일 하나로 옮겨올 수 있게 같은 카탈로그 기준으로 제공한다.
+ */
+function getAchievement(id) { return ACHIEVEMENT_BY_ID[id] || null; }
+function evaluateAchievements(stats, unlockedIds) {
+  var r = evaluate({ unlocked: unlockedIds || [], monsters: {}, legends: [] }, stats || {});
+  return { newly: r.newlyUnlocked, unlockedIds: r.state.unlocked };
+}
+function achievementBonus(unlockedIds) {
+  var b = passiveBonuses({ unlocked: unlockedIds || [], monsters: {}, legends: [] });
+  var out = {};
+  BONUS_KEYS.forEach(function (k) { out[k] = b[k]; });
+  return out;
+}
+function collectionRate(collectedIds, totalIds) {
+  var total = {};
+  (totalIds || []).forEach(function (id) { total[id] = true; });
+  var totalCount = Object.keys(total).length;
+  if (!totalCount) return { pct: 0, collected: 0, total: 0 };
+  var got = {};
+  (collectedIds || []).forEach(function (id) { if (total[id]) got[id] = true; });
+  var collected = Object.keys(got).length;
+  return { pct: Math.round(collected / totalCount * 1000) / 10, collected: collected, total: totalCount };
+}
+function combinedBonus(equipBonus, unlockedIds) {
+  var out = Object.assign({}, equipBonus || {});
+  var bonus = achievementBonus(unlockedIds);
+  BONUS_KEYS.forEach(function (k) {
+    out[k] = Math.min((isFiniteNumber(out[k]) ? out[k] : 0) + bonus[k], BONUS_CAPS[k]);
+  });
+  return out;
+}
 
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = GuildAchievements;
-}
-if (typeof window !== 'undefined') {
-  window.GuildAchievements = GuildAchievements;
-}
+export {
+  BONUS_KEYS, BONUS_CAPS, MONSTERS, LEGENDS, ACHIEVEMENTS,
+  createState, normalizeState, recordMonster, recordLegend, codexProgress,
+  metricValue, evaluate, passiveBonuses, applySilverBonus, applyDropRate,
+  achievementProgress, featuredAchievement, rollFloat,
+  getAchievement, evaluateAchievements, achievementBonus, collectionRate, combinedBonus
+};
+export const GuildAchievements = Object.freeze({
+  BONUS_KEYS, BONUS_CAPS, MONSTERS, LEGENDS, ACHIEVEMENTS,
+  createState, normalizeState, recordMonster, recordLegend, codexProgress,
+  metricValue, evaluate, passiveBonuses, applySilverBonus, applyDropRate,
+  achievementProgress, featuredAchievement, rollFloat,
+  getAchievement, evaluateAchievements, achievementBonus, collectionRate, combinedBonus
+});
+export default GuildAchievements;
