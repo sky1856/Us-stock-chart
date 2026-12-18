@@ -25,6 +25,8 @@ import * as HoradricCube from '../rpg/horadric_cube.js';
 import * as ClassAdvancement from '../rpg/class_advancement.js';
 // Batch 5 — 뮤즈 N~S 6블록 + 정본 5차 5블록 (batch5_blocks.js 어댑터)
 import * as Batch5 from './batch5_blocks.js';
+// Batch 6 — 정본 6차·보너스·디아2 정통·모듈 T~Y·Z2 (batch6_blocks.js 어댑터)
+import * as Batch6 from './batch6_blocks.js';
 
 export const GUILD_MODULES = Object.freeze({ Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary, SeasonsTrials, FactionReputation, MercenaryTactics, LootFilterCodex, EnchantRunewords, PvpArena, ExpeditionOffline, RelicAppraisal, AbyssTalents, GuildVaultLegacy, TownPortalBelt, DifficultyModes, HoradricCube, ClassAdvancement });
 export { Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary, SeasonsTrials, FactionReputation, MercenaryTactics, LootFilterCodex, EnchantRunewords, PvpArena, ExpeditionOffline, RelicAppraisal, AbyssTalents, GuildVaultLegacy, TownPortalBelt, DifficultyModes, HoradricCube, ClassAdvancement };
@@ -39,6 +41,23 @@ export const batch5SyncTownProgress = (guild, state) => Batch5.batch5SyncTownPro
 export const batch5Summary = (guild) => Batch5.batch5Summary(guild);
 export const batch5Bounties = (guild, dateStr) => Batch5.batch5Bounties(guild, dateStr);
 export const batch5NpcLine = (npcId, context) => Batch5.batch5NpcLine(npcId, context);
+export { Batch6 };
+export const batch6Summary = (guild) => Batch6.batch6Summary(guild);
+export const b6SkillClassOf = (heroClass) => Batch6.skillClassOf(heroClass);
+export const b6EquippedTags = (state, guild) => Batch6.b6EquippedTags(state, guild);
+export const b6SynergyView = (state, guild) => Batch6.b6SynergyView(state, guild);
+export const b6SuBonuses = (guild) => Batch6.b6SuBonuses(guild);
+export const b6RuneWordStatsOf = (inst) => Batch6.b6RuneWordStatsOf(inst);
+export const b6CharmPassiveOf = (guild) => {
+  const b6 = guild && guild.b6;
+  if (!b6) return null;
+  const cow = Batch6.SecretCowMod.charmPassiveBonus(b6.secretCow) || { skillBonus: 0, allResist: 0 };
+  let bag = null;
+  try { bag = Batch6.CharmBagMod.sumCharmBagBonuses(b6.charmBag); } catch (e) { bag = null; }
+  return { cow, bag };
+};
+export const b6SkillBonuses = (guild, state) => Batch6.b6SkillBonuses(guild, state);
+export const b6CompareEquip = (state, uid, playerStatsFn, gearOfFn) => Batch6.b6CompareEquip(state, uid, playerStatsFn, gearOfFn);
 
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const int = (v, d = 0, lo = 0, hi = Number.MAX_SAFE_INTEGER) => Math.min(hi, Math.max(lo, Math.floor(num(v, d))));
@@ -143,6 +162,8 @@ export function createGuildModulesState() {
     seq4: { relic: 0, charm: 0, tx: 0, portal: 0, duel: 0 },
     // ── Batch 5 — 뮤즈 N~S + 정본 5차 5블록 (batch5_blocks.js) ──
     b5: Batch5.createBatch5State(),
+    // ── Batch 6 — 정본 6차·보너스·디아2 정통·모듈 T~Y·Z2 (batch6_blocks.js) ──
+    b6: Batch6.createBatch6State(),
   };
 }
 
@@ -252,6 +273,12 @@ export function normalizeGuildModules(g) {
         const n = Math.floor(num(ru.inventory[rune.id], 0));
         if (n > 0) inv[rune.id] = Math.min(9999, n);
       }
+      // Batch 6 #128 순서형 룬워드 — 같은 룬 지갑(guild.runes.inventory)을 공유한다(추가 룬 id 포함).
+      for (const rune of Batch6.RuneWordMod.RUNES) {
+        if (inv[rune.id]) continue;
+        const n = Math.floor(num(ru.inventory[rune.id], 0));
+        if (n > 0) inv[rune.id] = Math.min(9999, n);
+      }
     }
     out.runes = { inventory: inv, log: Array.isArray(ru.log) ? ru.log.filter((x) => typeof x === 'string').slice(-40) : [] };
   }
@@ -326,6 +353,8 @@ export function normalizeGuildModules(g) {
   }
   // Batch 5 — 뮤즈 N~S + 정본 5차 5블록 상태 정규화(구세이브 b5 없음 → 기본값)
   out.b5 = Batch5.normalizeBatch5State(src.b5);
+  // Batch 6 — 정본 6차·보너스·디아2 정통·모듈 T~Y·Z2 상태 정규화(구세이브 b6 없음 → 기본값)
+  out.b6 = Batch6.normalizeBatch6State(src.b6);
   return out;
 }
 

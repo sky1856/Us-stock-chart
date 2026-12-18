@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>다크 솔트 — 뮤즈 블록 단위 테스트 (Batch 1~5)</title>
+<title>다크 솔트 — 뮤즈 블록 단위 테스트 (Batch 1~6)</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #0d0c0b; color: #e8dcc3; padding: 16px; }
   .pass { color: #8fd18a; } .fail { color: #e07a6a; } li { margin: 4px 0; font-size: 13px; }
@@ -14,7 +14,7 @@
 </script>
 </head>
 <body>
-<h1>뮤즈 블록 단위 테스트 — Batch 1~4 (정본 24블록) + Batch 5 (뮤즈 N~S · 정본 5차 5블록)</h1>
+<h1>뮤즈 블록 단위 테스트 — Batch 1~4 (정본 24블록) + Batch 5 (뮤즈 N~S · 정본 5차 5블록) + Batch 6 (완전체 24모듈)</h1>
 <p id="summary">실행 중…</p>
 <ul id="list"></ul>
 <pre id="log"></pre>
@@ -66,15 +66,47 @@
     ['rpg_cursed_pacts_test.js', 'cursed_pacts'],
     ['rpg_daily_bounties_test.js', 'daily_bounties'],
     ['rpg_transmog_titles_test.js', 'transmog_titles'],
+    // Batch 6 — 정본 6차 (world_boss_schedule · nemesis_rivals · hardcore_ladder) + 보너스·꿀잼 (audio_cues_subtitles · lore_dialogue_pack · codex_synergies · tavern_gamble · dungeon_encounters)
+    ['rpg_world_boss_schedule_test.js', 'world_boss_schedule'],
+    ['rpg_nemesis_rivals_test.js', 'nemesis_rivals'],
+    ['rpg_hardcore_ladder_test.js', 'hardcore_ladder'],
+    ['rpg_audio_cues_subtitles_test.js', 'audio_cues_subtitles'],
+    ['rpg_lore_dialogue_pack_test.js', 'lore_dialogue_pack'],
+    ['rpg_codex_synergies_test.js', 'codex_synergies'],
+    ['rpg_tavern_gamble_test.js', 'tavern_gamble'],
+    ['rpg_dungeon_encounters_test.js', 'dungeon_encounters'],
+    // Batch 6 — 디아블로2 정통 (set_uniques · act_story_quests · rune_word_sockets · secret_cow_ubers · charm_bag_torches · crafted_recipes · act_waypoints_relics)
+    ['rpg_set_uniques_test.js', 'set_uniques'],
+    ['rpg_act_story_quests_test.js', 'act_story_quests'],
+    ['rpg_rune_word_sockets_test.js', 'rune_word_sockets'],
+    ['rpg_secret_cow_ubers_test.js', 'secret_cow_ubers'],
+    ['rpg_charm_bag_torches_test.js', 'charm_bag_torches'],
+    ['rpg_crafted_recipes_test.js', 'crafted_recipes'],
+    ['rpg_act_waypoints_relics_test.js', 'act_waypoints_relics'],
+    // Batch 6 — 모듈 T~Y · Z1~Z3 (skill_synergy_tree · monster_elites_minions · map_events_chests · loot_drop_table · corpse_recovery_soulstone · act_journey_log · boss_loot_cinematic · item_compare_score · auto_battle_policy)
+    ['rpg_skill_synergy_tree_test.js', 'skill_synergy_tree'],
+    ['rpg_monster_elites_minions_test.js', 'monster_elites_minions'],
+    ['rpg_map_events_chests_test.js', 'map_events_chests'],
+    ['rpg_loot_drop_table_test.js', 'loot_drop_table'],
+    ['rpg_corpse_recovery_soulstone_test.js', 'corpse_recovery_soulstone'],
+    ['rpg_act_journey_log_test.js', 'act_journey_log'],
+    ['rpg_boss_loot_cinematic_test.js', 'boss_loot_cinematic'],
+    ['rpg_item_compare_score_test.js', 'item_compare_score'],
+    ['rpg_auto_battle_policy_test.js', 'auto_battle_policy'],
   ];
   const results = [];
   for (const [file, name] of FILES) {
     const before = logs.length;
     let ok = true, detail = '';
     try { await import('./' + file); }
-    catch (e) { ok = String(e && e.message).startsWith('__EXIT__') ? false : false; detail = String((e && e.stack) || e).slice(0, 400); }
+    catch (e) {
+      const em = String(e && e.message || '');
+      // process.exit(0) 셰임은 성공 종료(__EXIT__0) — 실패(__EXIT__1 이상)만 FAIL 로 본다.
+      if (em === '__EXIT__0') { ok = true; }
+      else { ok = false; detail = String((e && e.stack) || e).slice(0, 400); }
+    }
     const lines = logs.slice(before);
-    const failLines = lines.filter((l) => /^FAIL|AssertionError|__EXIT__/.test(l));
+    const failLines = lines.filter((l) => /^FAIL|AssertionError|__EXIT__1/.test(l));
     if (failLines.length) { ok = false; detail = failLines.slice(0, 3).join(' | '); }
     const summaryLine = lines.filter((l) => /passed|pass,/.test(l)).slice(-1)[0] || '';
     results.push({ name, file, ok, detail, summary: summaryLine });

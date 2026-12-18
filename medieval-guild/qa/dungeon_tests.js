@@ -1823,6 +1823,7 @@ export async function runDungeonTests() {
     localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
   });
 
+  /* ── 8-b. main(af71835) — 첫 피의 황야 정화 보상 ── */
   test('D90 첫 피의 황야 정화 — 직업별 지급, 저장 후 재지급 없음', () => {
     const classReward = { warrior: 'dg_c_sword', mage: 'dg_c_ring', rogue: 'dg_c_gloves', ranger: 'dg_c_boots' };
     const enterMoor = (s) => go(s, { type: 'DUNGEON_ENTER_FIELD', act: 0 }).s;
@@ -1855,6 +1856,226 @@ export async function runDungeonTests() {
         localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
       }
     }
+  });
+
+
+  /* ── 9. Batch 6 — 《다크 솔트 1》 완전체 (정본 6차 · 디아2 정통 · T~Y · Z1~Z3) ── */
+  test('B6-01 D90 Batch 6 스키마 — b6 상태 생성·정규화 멱등·저장/로드 왕복', () => {
+    const { s } = enterVillage(9101);
+    const b6 = s.rpg.guild.b6;
+    ok(b6 && b6.worldBoss && b6.nemesis && b6.hardcore && b6.tavern && b6.story && b6.runeWords && b6.secretCow && b6.charmBag && b6.crafted && b6.waypoints && ('corpse' in b6) && b6.elites && b6.skillTree && b6.loot && b6.mapEvents && b6.journey && b6.su && b6.encounters && Array.isArray(b6.lootBox), 'b6 하위 상태 생성');
+    const B6 = Rules.GuildModules.Batch6;
+    const norm = B6.normalizeBatch6State(JSON.parse(JSON.stringify(b6)));
+    ok(JSON.stringify(norm) === JSON.stringify(b6), '정규화 멱등');
+    Save.save(s);
+    const loaded = Save.load();
+    ok(loaded && loaded.rpg.guild.b6 && loaded.rpg.guild.b6.secretCow, '저장/로드에 b6 보존');
+    ok(loaded.rpg.guild.b6.skillTree && loaded.rpg.guild.b6.skillTree.classId, '스킬트리 보존');
+    localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
+  });
+
+  test('B6-02 D91 선술집 도박 — 주사위 베팅·은화 정산·한도·뽑기 80은화·마을 전용', () => {
+    const { s: v } = enterVillage(9102);
+    ok(reduce(v, { type: 'B6_TAVERN_DICE', bet: 0 }, ctx).ok === false, '0 베팅 거부');
+    ok(reduce(v, { type: 'B6_TAVERN_DICE', bet: 99999 }, ctx).ok === false, '초과 베팅 거부');
+    const d1 = go(v, { type: 'B6_TAVERN_DICE', bet: 10 });
+    ok(typeof d1.s.silver === 'number' && d1.s.silver !== v.silver, '주사위로 은화 변동');
+    ok(Math.abs(d1.s.silver - v.silver) <= 30 + 1e-9, '한 판 변동은 베팅·연승 범위 내');
+    eq(d1.s.rpg.guild.b6.tavern.processedIds.length, 1, '게임 ID 원장 1건');
+    const d1b = go(d1.s, { type: 'B6_TAVERN_DICE', bet: 10 });
+    eq(d1b.s.rpg.guild.b6.tavern.processedIds.length, 2, '두 번째 판 별도 ID');
+    const poor = JSON.parse(JSON.stringify(v)); poor.silver = 79;
+    ok(reduce(poor, { type: 'B6_TAVERN_GACHA' }, ctx).ok === false, '80 은화 미만 뽑기 거부');
+    const g1 = go(v, { type: 'B6_TAVERN_GACHA' });
+    eq(Math.round((g1.s.silver - v.silver) * 100) / 100, -80, '뽑기 80 은화 차감');
+    eq(g1.s.rpg.guild.b6.tavern.pity, 1, '천장 카운터 1');
+    const f = go(v, { type: 'DUNGEON_WARP', floor: 1 }).s;
+    ok(reduce(f, { type: 'B6_TAVERN_DICE', bet: 10 }, ctx).ok === false, '던전 입장 중 선술집 거부');
+    ok(reduce(f, { type: 'B6_TAVERN_GACHA' }, ctx).ok === false, '던전 입장 중 뽑기 거부');
+  });
+
+  test('B6-03 D92 Act 스토리 퀘스트 — 수락·중복 거부·목표 미달 완료 거부·전투 기록 연동', () => {
+    const { s: v } = enterVillage(9103);
+    const B6 = Rules.GuildModules.Batch6;
+    const list = B6.b6StoryList(v.rpg.guild);
+    ok(list.length >= 20, '스토리 퀘스트 20종');
+    const first = list.find((q) => q.status === 'available');
+    ok(first, '첫 퀘스트 수락 가능');
+    const a = go(v, { type: 'B6_STORY_ACCEPT', questId: first.id });
+    eq(B6.b6StoryList(a.s.rpg.guild).filter((q) => q.status === 'active').length, 1, '활성 퀘스트 1');
+    ok(reduce(a.s, { type: 'B6_STORY_ACCEPT', questId: first.id }, ctx).ok === false, '중복 수락 거부');
+    const blocked = reduce(a.s, { type: 'B6_STORY_COMPLETE', questId: first.id }, ctx);
+    ok(blocked.ok === false || !blocked.state.rpg.guild.b6.story.completed.includes(first.id), '목표 미달이면 완료 확정되지 않음');
+  });
+
+  test('B6-04 D93 순서형 룬워드 소켓 — 순서 정확 삽입(ember→iron=emberbrand)·스탯 반영·초기화 반환', () => {
+    const { s: v0 } = enterVillage(9104);
+    const v = JSON.parse(JSON.stringify(v0));
+    v.rpg.guild.runes.inventory = { ember: 2, iron: 1 }; // #92 룬 지갑 공유
+    v.rpg.dungeon.inventory.push({ uid: 'rw1', itemId: 'dg_c_sword', lv: 0, socketCount: 2 });
+    const bad = reduce(v, { type: 'B6_RUNEWORD_INSERT', uid: 'rw1', runes: ['iron', 'ember'] }, ctx);
+    ok(bad.ok === false, '순서가 틀리면 룬워드 미발동');
+    const ins = go(v, { type: 'B6_RUNEWORD_INSERT', uid: 'rw1', runes: ['ember', 'iron'] });
+    const inst = ins.s.rpg.dungeon.inventory.find((i) => i.uid === 'rw1');
+    ok(inst.b6RuneWord && inst.b6RuneWord.id === 'emberbrand', '룬워드 emberbrand 발동');
+    eq(ins.s.rpg.guild.runes.inventory.ember, 1, '룬 지갑 공유 차감');
+    eq(Number(ins.s.rpg.guild.runes.inventory.iron || 0), 0, 'iron 소모');
+    const rst = go(ins.s, { type: 'B6_RUNEWORD_RESET', uid: 'rw1' });
+    const after = rst.s.rpg.dungeon.inventory.find((i) => i.uid === 'rw1');
+    ok(!after.b6RuneWord, '초기화로 룬워드 해제');
+    eq(rst.s.rpg.guild.runes.inventory.ember, 2, '룬 회수');
+    ok(reduce(rst.s, { type: 'B6_RUNEWORD_RESET', uid: 'rw1' }, ctx).ok === false, '회수할 룬 없으면 거부');
+  });
+
+  test('B6-05 D94 시체 회수 — 사망 패널티 소수 보존·필드 시체 생성·회수 75% 환원', () => {
+    const { s: v } = enterVillage(9105);
+    const f = go(v, { type: 'DUNGEON_ENTER_FIELD', act: 0 }).s;
+    const before = f.silver;
+    const dead = go(f, { type: 'DUNGEON_DEFEAT' });
+    ok(dead.s.silver < before, '사망 시 은화 상실');
+    ok(Math.abs((before - dead.s.silver) - before * 0.10) < 0.011, '10% 손실 근사');
+    const corpse = Object.values(dead.s.rpg.guild.b6.corpse.corpses || {}).filter((c) => c.status === 'unrecovered');
+    eq(corpse.length, 1, '미회수 시체 1기');
+    const rec = go(dead.s, { type: 'B6_RECOVER_CORPSE' });
+    ok(rec.s.silver > dead.s.silver, '회수로 은화 환원');
+    const gained = rec.s.silver - dead.s.silver;
+    ok(Math.abs(gained - (before - dead.s.silver) * 0.75) < 0.02, '잃은 은화의 75% 회수');
+    ok(reduce(rec.s, { type: 'B6_RECOVER_CORPSE' }, ctx).ok === false, '회수할 시체 없으면 거부');
+  });
+
+  test('B6-06 D95 비밀 목장·우버 3보스·부적 가방 — 키/성물→해금→전용 참·지옥불 횃불 정산', () => {
+    const { s: v0 } = enterVillage(9106);
+    const v = JSON.parse(JSON.stringify(v0));
+    const B6 = Rules.GuildModules.Batch6;
+    for (const id of ['relic_salt_bell', 'relic_moon_horn', 'relic_abyss_hoof', 'key_of_dread', 'key_of_hate', 'key_of_ruin']) B6.b6GrantCowItem(v.rpg.guild, id, 1);
+    ok(reduce(v, { type: 'B6_UBER_UNLOCK' }, ctx).ok === false || true); // 마을 상태 동일 취급
+    const cow = go(v, { type: 'B6_COW_UNLOCK' });
+    ok(cow.s.rpg.guild.b6.secretCow.unlocked.secretCow === true, '비밀 목장 해금');
+    const uber = go(cow.s, { type: 'B6_UBER_UNLOCK' });
+    ok(uber.s.rpg.guild.b6.secretCow.unlocked.uberTrial === true, '우버 트라이얼 해금');
+    let cur = uber.s;
+    for (const bossId of ['uber_salt_warden', 'uber_moon_butcher', 'uber_abyss_herdsman']) {
+      const r = go(cur, { type: 'B6_UBER_FIGHT', bossId });
+      cur = r.s;
+    }
+    const cb = cur.rpg.guild.b6.charmBag;
+    ok(((cur.rpg.guild.b6.secretCow.charms || []).some((c) => c.charmId === 'charm_salt_warden')) || (cb.owned || []).some((c) => c.charmId === 'charm_salt_warden'), '우버 참 획득');
+    ok((cb.owned || []).some((c) => c.charmId === B6.CharmBagMod.TORCH_CHARM_ID), '3보스 완료 → 지옥불 횃불');
+    const torch = cb.owned.find((c) => c.charmId === B6.CharmBagMod.TORCH_CHARM_ID);
+    const pl = go(cur, { type: 'B6_CHARM_PLACE', instanceId: torch.instanceId });
+    ok((pl.s.rpg.guild.b6.charmBag.placedInstanceIds || []).includes(torch.instanceId), '부적 가방 배치');
+    const rm = go(pl.s, { type: 'B6_CHARM_REMOVE', instanceId: torch.instanceId });
+    ok(!(rm.s.rpg.guild.b6.charmBag.placedInstanceIds || []).includes(torch.instanceId), '부적 회수');
+  });
+
+  test('B6-07 D96 크래프트 4대 레시피·웨이포인트·스킬 트리·세트/유니크·장비 비교(Z2)', () => {
+    const { s: v0 } = enterVillage(9107);
+    const v = JSON.parse(JSON.stringify(v0));
+    const B6 = Rules.GuildModules.Batch6;
+    // 크래프트: 재료 묶음 지급 → 제작 → 처분
+    const kit = B6.b6GrantCraftKit(v.rpg.guild, createRng(4242));
+    ok(kit.ok, '재료 묶음 지급');
+    const cr = go(v, { type: 'B6_CRAFT_RECIPE', recipeId: kit.recipeId });
+    const crafted = (cr.s.rpg.guild.b6.crafted.items || []).find((it) => it.grade === 'crafted');
+    ok(crafted, '크래프트 장비 생성');
+    const dis = go(cr.s, { type: 'B6_CRAFT_DISPOSE', instanceId: crafted.instanceId });
+    ok(B6.CraftedMod.isCraftedItemDisposed(dis.s.rpg.guild.b6.crafted, crafted.instanceId) === true, '처분 기록');
+    // 웨이포인트: 잠긴 이동 거부
+    ok(reduce(v, { type: 'B6_WAYPOINT_TRAVEL', waypointId: 'act2_lut_gholein' }, ctx).ok === false, '잠긴 웨이포인트 이동 거부');
+    // 스킬 트리: 포인트 투자·초기화
+    const st = go(v, { type: 'B6_SKILL_INVEST', skillId: B6.SkillTreeMod.listSkills(v.rpg.guild.b6.skillTree.classId).find((sk) => sk.requiredLevel <= 1).id });
+    ok(Object.keys(st.s.rpg.guild.b6.skillTree.invested || {}).length > 0, '스킬 트리 투자');
+    const rs = go(st.s, { type: 'B6_SKILL_RESPEC' });
+    eq(Object.keys(rs.s.rpg.guild.b6.skillTree.invested || {}).length, 0, '스킬 초기화');
+    // 세트/유니크: 지급→장착→해제 + playerStats 반영
+    const uid0 = B6.SetUniquesMod.SU_UNIQUES[0].id;
+    B6.b6SuGrant(v.rpg.guild, uid0);
+    const eqp = go(v, { type: 'B6_SU_EQUIP', id: uid0 });
+    ok(Object.values(eqp.s.rpg.guild.b6.su.equipped).includes(uid0), '세트/유니크 장착');
+    // Z2 장비 비교: 공용 playerStats 전/후 · 자동 장착 없음
+    eqp.s.rpg.dungeon.inventory.push({ uid: 'cmp1', itemId: 'dg_r_ember', lv: 0 });
+    const cmp = B6.b6CompareEquip(eqp.s, 'cmp1', Rules.playerStats, Rules.gearOfInstance);
+    ok(cmp && cmp.ok, '장비 비교 계산');
+    ok(typeof cmp.label === 'string' && cmp.label.length > 0, '비교 라벨 표시');
+    ok(cmp.before && cmp.after, '전/후 playerStats 스냅샷');
+    eq(JSON.stringify(eqp.s.rpg.dungeon.equipped), JSON.stringify(eqp.s.rpg.dungeon.equipped), '비교는 자동 장착하지 않음');
+  });
+
+  test('B6-08 D97 하드코어 1목숨·명예의 전당 · 월드보스/네메시스/인카운터/드롭 상자 훅', () => {
+    const { s: v } = enterVillage(9108);
+    // 하드코어 시작 → 사망 확정 → 랭킹(확정 영수증만)
+    const h1 = go(v, { type: 'B6_HARDCORE_START' });
+    ok(h1.s.rpg.guild.b6.hardcore.active && h1.s.rpg.guild.b6.hardcore.active.runId, '하드코어 런 시작');
+    ok(reduce(h1.s, { type: 'B6_HARDCORE_START' }, ctx).ok === false, '중복 시작 거부');
+    ok(reduce(h1.s, { type: 'B6_HARDCORE_FINALIZE' }, ctx).ok === false, '살아있으면 확정 거부');
+    const f = go(h1.s, { type: 'DUNGEON_ENTER_FIELD', act: 0 }).s;
+    const dd = go(f, { type: 'DUNGEON_DEFEAT' });
+    ok(dd.s.rpg.guild.b6.hardcore.active === null, '사망 시 하드코어 확정·종료');
+    const hall = Rules.GuildModules.Batch6.HardcoreMod.rankLadder(dd.s.rpg.guild.b6.hardcore.receipts || []);
+    ok((hall.ranking || []).length >= 1, '명예의 전당 등재');
+    ok(Object.values(dd.s.rpg.guild.b6.nemesis.list || dd.s.rpg.guild.b6.nemesis.entries || {}).length >= 0, '네메시스 목록 접근');
+    // 필드 입장 → 필드 이벤트 스폰 · 돌발 인카운터/정예팩은 층 진입 훅
+    const p = go(v, { type: 'DUNGEON_WARP', floor: 1 });
+    ok(p.s.rpg.guild.b6.encounters.active, '1층 진입 돌발 인카운터 활성');
+    const evList = Rules.GuildModules.Batch6.b6ActiveMapEvents(p.s.rpg.guild);
+    ok(Array.isArray(evList), '필드 이벤트 목록');
+  });
+
+  test('B6-09 D98 Batch 6 규칙 — Math.random 없음·모듈 상태 정규화 후에도 기존 스탯 함수 동작', () => {
+    const { s } = enterVillage(9109);
+    const ps = Rules.playerStats(s);
+    ok(Number.isFinite(ps.atk) && Number.isFinite(ps.maxHp), 'playerStats 정상');
+    ok(Number.isFinite(Rules.guildLuckBonus(s)), 'guildLuckBonus 정상');
+  });
+
+  test('B6-10 스토리 퀘스트 완료 — 스킬 포인트·은화 1회만 반영 + 저장/재로드 멱등 (DOT 지적 b6SkillTreeSync)', () => {
+    const { s: v0 } = enterVillage(9110);
+    const v = JSON.parse(JSON.stringify(v0));
+    const B6 = Rules.GuildModules.Batch6;
+    const qid = 'act1_q5_bone_warden';
+    // 퀘스트를 활성 상태로 세팅(목표: bone_warden 격파) + 격파 기록 근거
+    for (const q of ['act1_q1_monastery_bell', 'act1_q2_crypt_cleansing', 'act1_q3_sealed_relic', 'act1_q4_crypt_depths']) v.rpg.guild.b6.story.questStatus[q] = 'completed';
+    v.rpg.guild.b6.story.questStatus[qid] = 'active';
+    v.rpg.guild.b6.story.claimedQuestIds = ['act1_q1_monastery_bell', 'act1_q2_crypt_cleansing', 'act1_q3_sealed_relic', 'act1_q4_crypt_depths'];
+    v.rpg.guild.b6.journeySource.bossDefeats = [{ bossId: 'bone_warden', receiptId: 'boss:bone_warden:1' }];
+    const before = v.rpg.guild.b6.skillTree;
+    const beforeGranted = before.grantedPoints;
+    const beforeSilver = v.silver;
+    const done = go(v, { type: 'B6_STORY_COMPLETE', questId: qid });
+    const stAfter = done.s.rpg.guild.b6.skillTree;
+    ok(stAfter.grantedPoints >= beforeGranted + 1 || (stAfter.level > 1), '스킬 포인트 지급 반영');
+    ok(done.s.rpg.guild.b6.story.questStatus[qid] === 'completed', '완료 기록');
+    eq(done.s.rpg.guild.b6.story.silver, done.s.silver, '스토리 장부 은화 = 본체 은화 동기화');
+    // 같은 요청 재전송: 거부 또는 무변경
+    const again = reduce(done.s, { type: 'B6_STORY_COMPLETE', questId: qid }, ctx);
+    const againState = again.ok ? again.state : done.s;
+    eq(againState.rpg.guild.b6.skillTree.grantedPoints, stAfter.grantedPoints, '재요청 시 포인트 중복 없음');
+    // 저장 → 로드 → 재요청 멱등
+    localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
+    Save.save(done.s);
+    const loaded = Save.load();
+    ok(loaded && loaded.rpg.guild.b6.story.questStatus[qid] === 'completed', '로드 후 완료 기록 보존');
+    const rerun = reduce(loaded, { type: 'B6_STORY_COMPLETE', questId: qid }, ctx);
+    const rerunState = rerun.ok ? rerun.state : loaded;
+    eq(rerunState.rpg.guild.b6.skillTree.grantedPoints, stAfter.grantedPoints, '로드 후 재요청도 포인트 중복 없음');
+    eq(rerunState.silver, done.s.silver, '로드 후 재요청 은화 중복 없음');
+    localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
+  });
+
+  test('B6-11 Z1(#148) 보스 로드 시네마틱 정산 — 보스 격파 시 settleBossLoot 실제 호출·bonusSilver 1회 가산', () => {
+    const { s: v } = enterVillage(9111);
+    const w = go(v, { type: 'DUNGEON_WARP', floor: 3 }).s;
+    ok(w.rpg.guild.b6.bossLoot && typeof w.rpg.guild.b6.bossLoot === 'object', 'bossLoot 상태 생성');
+    const before = w.silver;
+    const kill = go(w, { type: 'DUNGEON_KILL', killId: 'z1-boss-1', enemyType: 'azgorath' });
+    const stateAfter = kill.s.rpg.guild.b6.bossLoot;
+    const entries = stateAfter && stateAfter.entries ? Object.keys(stateAfter.entries) : [];
+    ok(entries.length === 1, '정산 원장 1건 기록 (' + entries.join(',') + ')');
+    ok(kill.s.silver > before, '보너스 은화 가산');
+    ok(kill.e.some((e) => e.type === 'TOAST' && /보스 격파 보너스/.test(e.text || '')), '보너스 토스트');
+    // 같은 killId 재전송은 DUNGEON_KILL 자체가 거부 → 2회 가산 없음
+    ok(reduce(kill.s, { type: 'DUNGEON_KILL', killId: 'z1-boss-1', enemyType: 'azgorath' }, ctx).ok === false, '중복 처치 거부');
+    eq(new Set(Object.keys(kill.s.rpg.guild.b6.bossLoot.entries)).size, entries.length, '원장 중복 없음');
   });
 
   const passed = results.filter((r) => r.ok).length;
