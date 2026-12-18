@@ -36,6 +36,16 @@ let banterBusy = false;
 let cutsceneSeen = new Set();
 let currentRunId = null;
 let victoryTimer = null;
+// Batch 3 — 액트 지도(디아블로2식 웨이포인트) · 가로 모드 안내/잠금
+let riftPick = 1;
+let rotateDismissed = false;
+const ACT_MAP_ACTS = [
+  { id: 'act1', roman: 'ACT I', title: '아르덴 성 & 지하묘지', sub: '고딕 수도원 · 잊힌 성자의 묘역', floor: 1, lv: 'Lv.1~4', boss: '스켈레톤 챔피언 · 봉인 수호자', x: 20, y: 38, tone: 'gold', desc: '아르덴 성 거점에서 이어지는 첫 심연. 해골 병사·궁수·챔피언이 묻힌 고딕 지하묘지.' },
+  { id: 'act2', roman: 'ACT II', title: '잿빛 사막 유적', sub: '피의 회랑 · 붉은 성찬의 복도', floor: 2, lv: 'Lv.4~8', boss: '타락한 악마 · 정예 챔피언', x: 42, y: 70, tone: 'amber', desc: '모래에 묻힌 붉은 성찬의 복도. 타락한 악마와 정예 챔피언이 길을 막는다.' },
+  { id: 'act3', roman: 'ACT III', title: '저주받은 늪지 신전', sub: '불타는 심연 제단 · 아즈고라스의 옥좌', floor: 3, lv: 'Lv.8~12', boss: '심연의 군주 아즈고라스', x: 80, y: 45, tone: 'blue', desc: '저주받은 늪지 너머 불타는 제단. 보스 아즈고라스와 최종 결전.' },
+  { id: 'act4', roman: 'ACT IV', title: '심연의 지옥 성채', sub: '무한 심연 균열 · 끝없는 하강', floor: 0, rift: true, lv: 'Lv.12+', boss: '균열 단계별 정예 어픽스', x: 70, y: 15, tone: 'hell', desc: '화산 지옥 성채의 심연 균열. 아즈고라스를 넘어선 자만이 1~20단계에 도전한다.' },
+];
+const ACT_ROMAN = { 0: '거점', 1: 'ACT I', 2: 'ACT II', 3: 'ACT III' };
 
 const s = () => env.store.state;
 
@@ -57,9 +67,17 @@ export function initDungeon(opts) {
     onHurt: () => pulseHurt(),
     onBossHazard: (kind, data) => { if (kind === 'enrage') banter('enrage', { who: '코르반', persona: '코르반 — 은빛 길드의 전위 탱커, 과묵하고 단단한 말투.' }); else if (kind === 'charge') banter('hazard_charge', { who: '리아', persona: '리아 — 소문상, 영리하고 빠른 말투.' }); else if (kind === 'eruption') banter('hazard_eruption', { who: '리아', persona: '리아 — 소문상, 영리하고 빠른 말투.' }); else if (kind === 'sweep') banter('hazard_sweep', { who: '코르반', persona: '코르반 — 은빛 길드의 전위 탱커.' }); },
     onVillageInteract: (id) => interactVillage(id),
+    // Batch 3 — AI 모험가 대사: 로컬 말풍선 즉시 표시 후 Gemini BYOK 응답이 오면 말풍선 교체(키 없으면 로컬 유지·외부 호출 0)
+    onAiBanter: (event, data) => {
+      Banter.requestBanter(event, { ...data, seed: String((s() && s().turn) || 0) })
+        .then((res) => { if (res && res.text && data && data.userId && engine) engine.aiUserSay(data.userId, res.text); })
+        .catch(() => {});
+    },
   });
   if (!engine) return null;
-  window.addEventListener('resize', () => { if (isOpen()) engine.resize(); });
+  window.addEventListener('resize', () => { if (isOpen()) { engine.resize(); updateRotateGuide(); } });
+  window.addEventListener('orientationchange', () => setTimeout(updateRotateGuide, 140));
+  document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) tryLockLandscape(); updateRotateGuide(); });
   wireInputs();
   return engine;
 }
@@ -86,7 +104,7 @@ function buildShell() {
         <button type="button" class="dg-tb" data-dg="guild" title="길드 — 업적 · 도감 · 거점">길드</button>
         <button type="button" class="dg-tb" data-dg="craft" title="제작 — 오브 · 스킬 젬 · 패시브">제작</button>
         <button type="button" class="dg-tb" data-dg="story" title="연대기 · 스토리">연대기</button>
-        <button type="button" class="dg-tb dg-tb-trade" data-dg="trade" title="세계지도 · 상인 거래 (서브)">세계지도 · 상인 거래</button>
+        <button type="button" class="dg-tb dg-tb-map" data-dg="actmap" title="액트 지도 — 디아블로2식 웨이포인트 (사냥터·던전)">🗺️ 액트 지도</button>
         <button type="button" class="dg-tb dg-tb-icon" data-dg="settings" aria-label="설정">☰</button>
       </div>
     </header>
@@ -96,6 +114,15 @@ function buildShell() {
       <div class="dg-boss-track"><u id="dgBossFill"></u><span id="dgBossPct">100% HP</span></div>
     </div>
     <div class="dg-targetbar" id="dgTargetBar" hidden><b id="dgTargetName"></b><span class="dg-target-track"><u id="dgTargetFill"></u></span></div>
+    <div class="dg-mhud" id="dgMHud" aria-hidden="true">
+      <div class="dg-mhud-frame"><img id="dgMHudPort" src="./assets/sprites/sprite-warrior.png" alt=""><span class="dg-mhud-lv" id="dgMHudLv">Lv.1</span></div>
+      <div class="dg-mhud-bars">
+        <div class="dg-mhud-name"><b id="dgMHudName">아셀</b><em id="dgMHudCls">잿빛 기사</em></div>
+        <div class="dg-mhud-hp"><u id="dgMHudHp"></u><span id="dgMHudHpNum">0/0</span></div>
+        <div class="dg-mhud-mp"><u id="dgMHudMp"></u><span id="dgMHudMpNum">0/0</span></div>
+        <div class="dg-mhud-xp"><u id="dgMHudXp"></u></div>
+      </div>
+    </div>
     <div class="dg-party" id="dgParty"></div>
     <div class="dg-quest" id="dgQuest"></div>
     <div class="dg-minimap"><canvas id="dgMinimap" width="220" height="220"></canvas><span class="dg-mm-label" id="dgMinimapFloor">1층</span><div class="dg-mm-frame" aria-hidden="true"></div></div>
@@ -120,6 +147,14 @@ function buildShell() {
         <button type="button" class="dg-cut-btn" id="dgCutSkip">건너뛰기 ▸</button>
       </div>
     </div>
+    <div class="dg-rotate" id="dgRotate" hidden>
+      <div class="dg-rotate-card">
+        <div class="dg-rotate-ico" aria-hidden="true">📱↻</div>
+        <b>가로로 돌려 주세요</b>
+        <p>《다크 솔트》는 가로 화면에 맞춰져 있어요. 기기를 가로로 돌리면 전투가 훨씬 편해집니다.</p>
+        <button type="button" class="dg-btn primary" data-dg-rotate-keep="1">세로로 계속 보기</button>
+      </div>
+    </div>
   `;
   fxEl = document.getElementById('dgFx');
   els.act = document.getElementById('dgAct');
@@ -132,6 +167,15 @@ function buildShell() {
   els.targetName = document.getElementById('dgTargetName');
   els.targetFill = document.getElementById('dgTargetFill');
   els.party = document.getElementById('dgParty');
+  els.mhud = document.getElementById('dgMHud');
+  els.mhudPort = document.getElementById('dgMHudPort');
+  els.mhudLv = document.getElementById('dgMHudLv');
+  els.mhudCls = document.getElementById('dgMHudCls');
+  els.mhudHp = document.getElementById('dgMHudHp');
+  els.mhudHpNum = document.getElementById('dgMHudHpNum');
+  els.mhudMp = document.getElementById('dgMHudMp');
+  els.mhudMpNum = document.getElementById('dgMHudMpNum');
+  els.mhudXp = document.getElementById('dgMHudXp');
   els.quest = document.getElementById('dgQuest');
   els.minimap = document.getElementById('dgMinimap');
   els.minimapFloor = document.getElementById('dgMinimapFloor');
@@ -153,6 +197,7 @@ function buildShell() {
   els.modal = document.getElementById('dgModal');
   els.cutscene = document.getElementById('dgCutscene');
   els.video = document.getElementById('dgVideo');
+  els.rotate = document.getElementById('dgRotate');
   els.cutSound = document.getElementById('dgCutSound');
   els.cutSkip = document.getElementById('dgCutSkip');
   els.hurt = document.getElementById('dgHurt');
@@ -217,10 +262,12 @@ function wireInputs() {
       else if (a === 'guild') toggleDrawer('guild');
       else if (a === 'craft') toggleDrawer('craft');
       else if (a === 'story') toggleDrawer('story');
-      else if (a === 'trade') toTrade(null);
+      else if (a === 'actmap' || a === 'trade') openActMap();
       else if (a === 'settings') env.onOpenSettings?.();
       return;
     }
+    const rk = e.target.closest('[data-dg-rotate-keep]');
+    if (rk) { rotateDismissed = true; updateRotateGuide(); return; }
     const qt = e.target.closest('[data-dg-q]');
     if (qt) { toggleQuestBox(); return; }
     const sk = e.target.closest('[data-skill]');
@@ -296,7 +343,13 @@ function handleAction(act, data) {
     case 'buy': env.dispatch({ type: 'DUNGEON_BUY_POTION', kind: data.kind }); closeModal(); break;
     case 'inn': env.dispatch({ type: 'DUNGEON_INN' }); break;
     case 'to-village': closeModal(); if (s().phase === 'DUNGEON' && s().rpg.dungeon.activeRun && s().rpg.dungeon.activeRun.floor === 0) closeDrawer(); else env.dispatch({ type: 'DUNGEON_TO_VILLAGE' }); break;
-    case 'to-trade': closeModal(); toTrade(null); break;
+    case 'to-trade': openActMap(); break;
+    /* ── Batch 3 — 액트 지도(웨이포인트) · 가로 안내 ── */
+    case 'actmap-open': openActMap(); break;
+    case 'actmap-go': actMapGo(data.act); break;
+    case 'actmap-rift-dec': riftPick = Math.max(1, riftPick - 1); renderModal(); break;
+    case 'actmap-rift-inc': riftPick = Math.min(Rules.MUSE.EndgameAbyss.ABYSS_MAX_STAGE, riftPick + 1); renderModal(); break;
+    case 'rotate-keep': rotateDismissed = true; updateRotateGuide(); break;
     case 'next-run': closeModal(); env.dispatch({ type: 'DUNGEON_NEXT_RUN' }); break;
     case 'beat-choice': {
       const idx = Number(data.idx);
@@ -322,22 +375,65 @@ function handleAction(act, data) {
   }
 }
 
-/* ── 상점/거래 연결 ──────────────────────────────────────── */
-function toTrade(then) {
-  closeDrawer(); closeModal();
-  if (s().phase === 'DUNGEON') env.dispatch({ type: 'DUNGEON_EXIT' });
-  if (then && env.onOpenTrade) env.onOpenTrade(then);
+/* ── Batch 3 — 액트 지도(디아블로2식 웨이포인트) · 가로 모드 안내 ────────────
+ * 소금·마차 턴제(세계지도·상인 거래) UI는 제거했다. 상단 🗺️ 액트 지도 버튼과 상인 거래소 시설이
+ * 이 패널을 열고, 지도 위 4개 액트 랜드마크 웨이포인트 핀을 탭하면 즉시 해당 던전/균열로 출정한다. */
+function openActMap() {
+  closeDrawer();
+  const st = s();
+  const guild = st.rpg && st.rpg.guild ? GuildModules.guildOf(st) : null;
+  const highest = guild && guild.abyss ? (guild.abyss.highestCleared || 0) : 0;
+  riftPick = Math.max(1, Math.min(Rules.MUSE.EndgameAbyss.ABYSS_MAX_STAGE, highest + 1));
+  modal = { type: 'actmap' };
+  renderModal();
 }
+function actMapGo(act) {
+  const st = s();
+  const run = st.rpg && st.rpg.dungeon ? st.rpg.dungeon.activeRun : null;
+  const curFloor = run ? run.floor : 0;
+  if (act === 'village') { closeModal(); if (curFloor !== 0) env.dispatch({ type: 'DUNGEON_TO_VILLAGE' }); closeDrawer(); return; }
+  if (act === 'act4') {
+    closeModal();
+    if (curFloor !== 0) env.dispatch({ type: 'DUNGEON_TO_VILLAGE' });
+    env.dispatch({ type: 'GUILD_ABYSS_RIFT', stage: riftPick });
+    env.play?.('portal');
+    return;
+  }
+  const def = ACT_MAP_ACTS.find((a) => a.id === act);
+  if (!def || !def.floor) return;
+  closeModal();
+  // 어느 층에서든 웨이포인트 탭 = 즉시 출정(거점을 거쳐 해당 층으로)
+  if (curFloor !== 0) env.dispatch({ type: 'DUNGEON_TO_VILLAGE' });
+  env.dispatch({ type: 'DUNGEON_WARP', floor: def.floor });
+  env.play?.('portal');
+}
+function tryLockLandscape() {
+  try {
+    if (screen && screen.orientation && typeof screen.orientation.lock === 'function') {
+      const p = screen.orientation.lock('landscape');
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+  } catch (e) { /* 미지원 브라우저(데스크톱·iOS) — 세로 안내 오버레이로 대체 */ }
+}
+function updateRotateGuide() {
+  if (!els.rotate) return;
+  const portrait = window.innerHeight > window.innerWidth;
+  const show = isOpen() && portrait && !rotateDismissed;
+  els.rotate.hidden = !show;
+  if (root) root.classList.toggle('dg-portrait', show);
+}
+export function lockDungeonLandscape() { tryLockLandscape(); }
+export function refreshRotateGuide() { updateRotateGuide(); }
 
 function interactVillage(id) {
   if (!isOpen() || s().phase !== 'DUNGEON') return;
   if (id === 'forge') toggleDrawer('equip', true);
   else if (id === 'alchemist') { modal = { type: 'alchemist' }; renderModal(); }
-  else if (id === 'merchant') toTrade(null);
-  else if (id === 'board') toTrade('quests');
+  else if (id === 'merchant') openActMap(); // 상인 거래소 → 액트 지도(웨이포인트) 안내
+  else if (id === 'board') { toggleDrawer('guild', true); env.toast?.('길드 게시판 — [길드] 탭에서 세력 의뢰·시즌 시련·도감을 확인하세요'); }
   else if (id === 'campfire') { env.dispatch({ type: 'DUNGEON_INN' }); requestAdvice(); }
   else if (id === 'merc') toggleDrawer('allies', true);
-  else if (id === 'portal') { modal = { type: 'portal' }; renderModal(); }
+  else if (id === 'portal') openActMap(); // 심연의 규열 포탈 → 액트 지도 웨이포인트
 }
 
 /* ── 동기화(ui.render → 여기) ──────────────────────────────── */
@@ -357,8 +453,13 @@ export function syncDungeon(state) {
     document.body.classList.remove('dg-on');
     return;
   }
-  if (root.hidden) root.hidden = false;
+  if (root.hidden) {
+    root.hidden = false;
+    tryLockLandscape(); // Batch 3 — 게임 진입 시 가로 방향 잠금 시도(미지원 시 세로 안내 오버레이)
+    rotateDismissed = false;
+  }
   document.body.classList.add('dg-on');
+  updateRotateGuide();
   if (!engine) return;
   const run = state.rpg && state.rpg.dungeon ? state.rpg.dungeon.activeRun : null;
   if (!run) return;
@@ -367,13 +468,21 @@ export function syncDungeon(state) {
   // 직업 클래스에 맞는 스킬 바·BGM
   const heroCls = Rules.heroClassOf(state);
   buildSlotButtons(heroCls);
+  // Batch 3 (모바일 HUD) — 좌상단 영웅 초상화: 2.5D 실사 스프라이트(직업·성별)를 그대로 쓴다
+  if (els.mhudPort) {
+    const gKey = Rules.heroGenderOf(state) === 'F' ? '-f' : '';
+    const src = './assets/sprites/sprite-' + heroCls + gKey + '.png';
+    if (els.mhudPort.getAttribute('src') !== src) els.mhudPort.setAttribute('src', src);
+    const hc = Rules.HERO_CLASSES[heroCls] || {};
+    if (els.mhudCls) els.mhudCls.textContent = (hc.name || '전사') + ' · ' + (hc.role || '');
+  }
   bgm.enabled = !(state.settings && state.settings.sfx === false);
   setBgm(cfg0Theme(state) === 'village' ? 'town' : 'battle');
   // 정적 헤더
   const cfg = Rules.floorConfig(run.floor);
   const sp = Story.storyProgress(state);
   const acts = Story.ACTS[Math.min(3, Math.max(1, sp.maxAct || 1))];
-  els.act.textContent = acts.title.split(' · ')[0];
+  els.act.textContent = cfg.floor === 0 ? (acts.title.split(' · ')[0] + ' · 거점') : (ACT_ROMAN[cfg.floor] || acts.title.split(' · ')[0]);
   els.floorName.textContent = cfg.name;
   els.minimapFloor.textContent = cfg.floor === 0 ? '거점' : cfg.floor + '층 · ' + cfg.name;
   // 스킬바(마을에선 숨김)
@@ -385,7 +494,11 @@ export function syncDungeon(state) {
       victoryTimer = null;
       const cur = s();
       const cr = cur.rpg && cur.rpg.dungeon && cur.rpg.dungeon.activeRun;
-      if (cur.phase === 'DUNGEON' && cr && cr.bossDefeated && !cr.victory) env.dispatch({ type: 'DUNGEON_VICTORY' });
+      if (cur.phase === 'DUNGEON' && cr && cr.bossDefeated && !cr.victory) {
+        // Batch 3 시련 타임어택 — 엔진 전투 계측 경과 초를 영수증(run.elapsedSec)으로 함께 넘긴다.
+        const tel = engine && engine.runTelemetry ? engine.runTelemetry() : null;
+        env.dispatch({ type: 'DUNGEON_VICTORY', elapsedSec: tel ? tel.elapsedSec : undefined });
+      }
     }, 2000);
   }
   // 승리/패배/스토리 모달
@@ -430,6 +543,12 @@ function onHud(h) {
   els.mpFill.style.height = (mpPct * 100).toFixed(1) + '%';
   els.hpNum.textContent = h.hp + ' / ' + h.maxHp;
   els.mpNum.textContent = h.mp + ' / ' + h.maxMp;
+  // Batch 3 (모바일 HUD · 디아블로 이모탈 식) — 좌상단 초상화 옆 HP/MP 바·레벨
+  if (els.mhudHp) els.mhudHp.style.width = (hpPct * 100).toFixed(1) + '%';
+  if (els.mhudMp) els.mhudMp.style.width = (mpPct * 100).toFixed(1) + '%';
+  if (els.mhudHpNum) els.mhudHpNum.textContent = h.hp + '/' + h.maxHp;
+  if (els.mhudMpNum) els.mhudMpNum.textContent = h.mp + '/' + h.maxMp;
+  if (els.mhudLv) { const stl = hudState || s(); const xpl = xpProgress((rpgOf(stl).chars.asel || {}).xp || 0); els.mhudLv.textContent = 'Lv.' + xpl.level; if (els.mhudXp) els.mhudXp.style.width = Math.round(Math.min(1, xpl.pct) * 100) + '%'; }
   // XP 바
   const st = hudState || s();
   const xp = xpProgress((rpgOf(st).chars.asel || {}).xp || 0);
@@ -1017,7 +1136,7 @@ function renderModal() {
       <div class="dg-end-acts">
         <button type="button" class="dg-btn primary" data-dg-act="next-run">다음 회차 시작</button>
         <button type="button" class="dg-btn" data-dg-act="to-village">거점 마을로 귀환</button>
-        <button type="button" class="dg-btn ghost" data-dg-act="to-trade">세계지도 · 상인 거래</button>
+        <button type="button" class="dg-btn ghost" data-dg-act="actmap-open">🗺️ 액트 지도</button>
       </div></div>`;
   } else if (modal.type === 'defeat') {
     const r = modal.run;
@@ -1026,8 +1145,69 @@ function renderModal() {
       <p class="dg-end-sub">은화 10%를 잃고 간신히 물러났다. 거점에서 다시 정비하자.</p>
       <div class="dg-end-acts">
         <button type="button" class="dg-btn primary" data-dg-act="to-village">거점 마을로 귀환</button>
-        <button type="button" class="dg-btn ghost" data-dg-act="to-trade">세계지도로</button>
+        <button type="button" class="dg-btn ghost" data-dg-act="actmap-open">🗺️ 액트 지도</button>
       </div></div>`;
+  } else if (modal.type === 'actmap') {
+    // ── 디아블로2식 액트 지도(웨이포인트) — 16:9 고딕 양피지 대륙 지도 배경 + 랜드마크 4개 웨이포인트 핀 ──
+    const run = st.rpg.dungeon.activeRun || {};
+    const curFloor = Number(run.floor) || 0;
+    const guild = GuildModules.guildOf(st);
+    const EA = Rules.MUSE.EndgameAbyss;
+    const abyssUnlocked = EA.isAbyssUnlocked(GuildModules.abyssUnlockStateOf(st));
+    const highest = guild.abyss.highestCleared || 0;
+    const maxStage = Math.min(EA.ABYSS_MAX_STAGE, highest + 1);
+    const heroCls = Rules.heroClassOf(st);
+    const clsName = (Rules.HERO_CLASSES[heroCls] || {}).name || '전사';
+    const pins = ACT_MAP_ACTS.map((a) => {
+      const cur = a.rift ? (run.riftStage ? true : false) : (curFloor === a.floor);
+      const locked = a.rift && !abyssUnlocked;
+      const label = a.rift ? `${a.roman} · ${a.title}${locked ? ' 🔒' : ' · 균열 ' + riftPick + '단계'}` : `${a.roman} · ${a.title}`;
+      return `<button type="button" class="dg-am-pin tone-${a.tone} ${cur ? 'is-cur' : ''} ${locked ? 'is-locked' : ''}" data-dg-act="actmap-go" data-act="${a.id}" style="left:${a.x}%;top:${a.y}%" aria-label="${esc(label)} — 즉시 출정" title="${esc(label)}">
+        <span class="dg-am-pin-glow" aria-hidden="true"></span>
+        <span class="dg-am-pin-core" aria-hidden="true"></span>
+        <span class="dg-am-pin-num">${a.roman.replace('ACT ', '')}</span>
+        <em class="dg-am-pin-tag"><b>${a.roman}</b>${esc(a.title)}${locked ? ' · 🔒' : ''}</em>
+      </button>`;
+    }).join('');
+    const cards = ACT_MAP_ACTS.map((a) => {
+      const locked = a.rift && !abyssUnlocked;
+      const cur = a.rift ? !!run.riftStage : curFloor === a.floor;
+      let action = '';
+      if (a.rift) {
+        action = locked
+          ? `<span class="dg-am-lock">🔒 아즈고라스(Act III) 처치 후 개방 · 최고 정화 ${highest}/${EA.ABYSS_MAX_STAGE}</span>`
+          : `<div class="dg-am-rift"><button type="button" class="dg-am-step" data-dg-act="actmap-rift-dec" aria-label="단계 내리기">−</button><b>균열 ${riftPick}단계</b><button type="button" class="dg-am-step" data-dg-act="actmap-rift-inc" aria-label="단계 올리기">＋</button><button type="button" class="dg-btn primary" data-dg-act="actmap-go" data-act="act4">🌀 즉시 출정</button></div>`;
+      } else {
+        action = `<button type="button" class="dg-btn ${cur ? 'ghost' : 'primary'}" data-dg-act="actmap-go" data-act="${a.id}">${cur ? '🔄 다시 도전' : '⚔ 즉시 출정'}</button>`;
+      }
+      return `<div class="dg-am-card tone-${a.tone} ${cur ? 'is-cur' : ''} ${locked ? 'is-locked' : ''}">
+        <div class="dg-am-card-head"><span class="dg-am-roman">${a.roman}</span><b>${esc(a.title)}</b>${cur ? '<em class="dg-am-here">현재 위치</em>' : ''}</div>
+        <span class="dg-am-sub">${esc(a.sub)}</span>
+        <p class="dg-am-desc">${esc(a.desc)}</p>
+        <div class="dg-am-meta"><span class="dg-am-lv">${a.lv}</span><span class="dg-am-boss">☠ ${esc(a.boss)}</span></div>
+        ${action}
+      </div>`;
+    }).join('');
+    html = `<div class="dg-mbox dg-actmap-box">
+      <div class="dg-am-head">
+        <div><div class="dg-mk">WAYPOINT · ACT MAP</div><h2>액트 지도 <span>디아블로2식 웨이포인트 — 랜드마크 핀을 누르면 즉시 출정</span></h2></div>
+        <button type="button" class="dg-dr-close" data-dg-act="modal-close" aria-label="닫기">✕</button>
+      </div>
+      <div class="dg-am-map" style="background-image:url('./assets/act-map.png')" role="group" aria-label="액트 지도 — 웨이포인트 4곳">
+        <div class="dg-am-vignette" aria-hidden="true"></div>
+        ${pins}
+        ${curFloor === 0 && !run.riftStage ? '<div class="dg-am-here-pin" style="left:31%;top:50%"><span>🏰</span>아르덴 성 거점</div>' : ''}
+        <div class="dg-am-legend"><span><i class="tone-gold"></i>Act I</span><span><i class="tone-amber"></i>Act II</span><span><i class="tone-blue"></i>Act III</span><span><i class="tone-hell"></i>Act IV</span></div>
+      </div>
+      <div class="dg-am-acts">${cards}</div>
+      <div class="dg-am-foot">
+        <span class="dg-fine">현재: ${curFloor === 0 ? '🏰 아르덴 성 거점' : (ACT_ROMAN[curFloor] + ' · ' + Rules.floorConfig(curFloor).name)} · ${esc(clsName)} · 은화 ${silverInt(st.silver)}</span>
+        <span class="dg-am-foot-btns">
+          ${curFloor !== 0 ? '<button type="button" class="dg-btn ghost" data-dg-act="actmap-go" data-act="village">🏰 거점으로 귀환</button>' : ''}
+          <button type="button" class="dg-btn ghost" data-dg-act="modal-close">닫기</button>
+        </span>
+      </div>
+    </div>`;
   }
   els.modal.innerHTML = html;
 }
@@ -1139,6 +1319,9 @@ export function dungeonHandleEffect(e) {
       break;
     }
     case 'STORY_REPLY': if (e.reply) showBanter(e.reply, 'local'); break;
+    /* ── Batch 3 (블록 11~15) ── */
+    case 'GUILD_COMBO_RESULT': engine?.applyComboBonus?.(e); break;
+    case 'GUILD_TRIAL_RESULT': env?.toast?.('시즌 시련 돌파 — ' + (e.name || '') + (e.granted && e.granted.length ? ' · ' + e.granted.join(', ') : '')); break;
     default: break;
   }
 }

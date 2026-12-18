@@ -106,3 +106,43 @@
 | 아이폰 전체화면 | `index.html`·`manifest.webmanifest`·`styles/dungeon.css`·`src/ui.js` | ✅ | PWA 메타/매니페스트 · ☰ 시트 전체화면 버튼·안내 · safe-area · 모바일 퀘스트 박스 접기/펼치기(마나 구체 비겹침) |
 | 솔로 시작·순차 합류 | `src/fsm.js`·`src/dungeon3d.js` | ✅ | 시작 아셀 1인 → 리아(1층 2처치)·코르반(1층 정화/2층)·카엘라·세라·발렌 |
 | QA | `qa/dungeon_tests.js`(D58~D64) · `qa/live_dungeon.py`(45+45) · `qa/muse_blocks.html`(11파일) | ✅ | 전부 PASS |
+
+## 7. Batch 3 — 3차 5블록(블록 11~15) + 그래픽·UI 2단 점프 (2026-12-18)
+
+기준 `origin/main` `0e5577e`(PR #116) → 브랜치 `choco/dark-salt-batch-3`. 변경 파일 100% `medieval-guild/` 내부.
+
+| 블록 | 뮤즈 PR | 파일 | 본체 연결 |
+|---|---|---|---|
+| 11 시즌 시련 | #87 `muse/rpg-seasons-trials` | `src/rpg/seasons_trials.js` (+`qa/rpg_seasons_trials_test.js`) | `state.rpg.guild.trials` · `run.hitsTaken/potionsUsed/elapsedSec`(fsm 인텐트 `DUNGEON_HIT`·`DUNGEON_POTION_USED`, 엔진 `runTelemetry()`) → `settleVictoryTrials` · 0층→1층 진입 시 지표 초기화 |
+| 12 세력 평판 | #90 `muse/rpg-faction-reputation` | `src/rpg/faction_reputation.js` (+test) | `state.rpg.guild.factions` — 거래(BUY/SELL)·의뢰·처치(정예)·승리·시련으로 평판 누적 · `factionDiscountRateOf`/`factionQuote` 할인 · `GUILD_FACTION_UNLOCK` |
+| 13 용병 전술 | #89 `muse/rpg-mercenary-tactics` | `src/rpg/mercenary_tactics.js` (+test) | `state.rpg.guild.tactics` · `GUILD_SET_STANCE`(진형 3종) · `resolvePartyCombo`(태그 조합 콤보) → `GUILD_COMBO_RESULT` → 엔진 `applyComboBonus` |
+| 14 전리품 필터·도감 | #91 `muse/rpg-loot-filter-codex` | `src/rpg/loot_filter_codex.js` (+test) | `state.rpg.guild.lootFilter.settings` · `lootViewOfDrop` · 자동 분해(`autoDismantle` + `processedDropIds`, `DUNGEON_PICKUP_RESULT autoDismantled`) · `GUILD_LOOT_FILTER` |
+| 15 인챈트·룬워드 | #92 `muse/rpg-enchant-runewords` | `src/rpg/enchant_runewords.js` (+test) | `state.rpg.guild.runes` · 인스턴스 `socketCount/runes/runewordId/enchantLevel` · `rollKillRune`(killId 결정론 시드) · `GUILD_RUNE_SYNTHESIZE`·`GUILD_ENCHANT`·`GUILD_SOCKET_RUNE` · `equippedGearStats` 룬 보너스 합산 |
+| 어댑터 | — | `src/dungeon/guild_modules.js` 확장 | `normalizeGuildModules` 구세이브 마이그레이션 · `validateBatch3Modules` · 어댑터 헬퍼(`trialStatusOf`·`repFaction`·`guildRankOf`·`setPartyStance`·`resolvePartyCombo`·`setLootFilter`·`lootViewOfDrop`·`rollKillRune`·`runeStatsOfInstance`·`socketRunesCheck`·`synthesizeRune`…) |
+
+### 3차 그래픽·UI·플레이 (steering 반영)
+- **2.5D 실사 스프라이트 빌보드 11종** — `assets/sprites/sprite-{warrior,warrior-f,mage,mage-f,rogue,rogue-f,ranger,ranger-f,lia,skel,boss}.png`. 카메라를 바라보는 알파 빌보드 + 발밑 그림자 + 좌우 반전 + 통통 바운스·숨쉬기·공격 돌진 + 피격 흰색 플래시. 주인공 `setHeroVisual`(직업·성별), 장비 `applyEquipmentVisual`(등급 틴트·오라) 계약 유지.
+- **남·여 4직업(궁수 ranger·활 bow)** — `rules.js` `HERO_CLASSES.ranger`(`multishot`/`pierce_shot`/`evade`/`hawk_eye`, `weaponType:'bow'`) · `state.rpg.heroGender`(`'M'|'F'`, `SET_HERO_GENDER`) · 타이틀에 성별 토글 · 화살 투사체(`fireArrowVisual`/`updateArrows` 벽 바운스).
+- **거점 마을 3안 리모델링** — 성벽 크레넬·4 감시탑, 북쪽 고딕 성채(쌍탑·박공·정문), 중앙 석조 룬 광장(회전 룬 서클·4 오벨리스크·수정 분수), 가옥 6채(굴뚝 연기), 대장간(화로·모루·무기 거치대), 연금술 노점(천막·가마솥·약병·증류기), 선술집(2층 목조), 여관 모닥불·텐트, 거래소, 게시판, 포탈(보라/진홍 빔), NPC 7명(스프라이트).
+- **경량 3D 물리 `src/dungeon/physics3d.js`** — `PHYSICS_VERSION=1` · 원-장애물/원-AABB 해소 · 액터 쌍 분리(`resolveBodies`) · 넉백 적분(`applyKnockback`/`integrateBody`) · 전리품 스폰 바운스(`spawnLootBounce`/`stepLootBounce`) · 투사체 바운스(`stepProjectile`).
+- **AI 모험가** — 마을 8명(순찰·시설 방문·인사), 던전 층별 1~2명(1층 2·2층 2·3층 1, 인사·교전·피해·플레이어 추종), 말풍선(`.dg-ai-bubble`) + banter 풀(`ai_user_town/greet/combat/leave`·`companion_chat`·`tactic_stance`·`loot_dismantle`·`rune_craft`·`faction`).
+- **banter 제미나이 무료 BYOK** — `GEMINI_TIER='free'`·`GEMINI_NOTICE` 요금·새로고침·Google Gemini·무료 티어 문구, 키는 탭 메모리(`memKey`)만(구 `ashen:geminiKey` 1회 삭제), 키 없으면 외부 호출 0, 로컬 폴백.
+- **소금·상인 턴제 UI 제거 → `🗺️ 액트 지도`** — 디아블로2식 웨이포인트(ACT I~IV) 모달(`assets/act-map.png` 1280×720 배경 + 랜드마크 핀 4개 `data-dg-act="actmap-go" data-act="act1..act4"` + 지역 카드 4장 + 균열 단계 ±). 핀 클릭 즉시 출정(마을 밖이면 `DUNGEON_TO_VILLAGE` 후 `DUNGEON_WARP`, ACT IV는 `GUILD_ABYSS_RIFT`). 포탈/상인거래소/게시판 시설 라벨도 액트 지도/길드로 연결. 무역 HUD 테스트는 `qa/hud.html` `legacyMerchantHud:true` 옵트인으로 유지.
+- **가로모드 잠금·세로 회전 안내** — `lockDungeonLandscape()`(`screen.orientation.lock('landscape')` 시도) · 세로 화면에서 `#dgRotate` 오버레이(닫기 가능 `data-dg-rotate-keep`).
+- **모바일 HUD 《디아블로 이모탈》 식(엄지 동선)** — 좌하단 반투명 룬 문양 가상 조이스틱 · 우하단 대형 원형 기본공격(94px) 중심의 왼쪽→위 반원 부채꼴(arc) 스킬 1~4(56px)·회피·물약 Q/E(44px, 쿨다운 시계방향 conic 음영·충전 배지) · 좌상단 영웅 초상화(직업·성별 스프라이트)+레벨+HP/MP/XP 바(`.dg-mhud`) · 우상단 원형 미니맵+`🗺️ 액트 지도`· compact 메뉴. 모바일에서는 하단 일자형 스킬바·구체를 숨긴다. 황동/다크골드 베벨·음영 마감.
+- **전투 연출·조명 검수 반영** — 보호막을 불투명 구체에서 얇은 그라데이션 룬 링 2겹(`TEX.ring`·`TEX.rune`, AdditiveBlending, opacity ≤ 0.30)으로 교체 · `spawnRing` 0.72·버프 오라 0.30 완화 · 지하묘지/회랑 앰비언트·문라이트 상향 + 중앙 횃불 포인트 라이트 2개 · 탭 백그라운드 시 2D 캔버스가 비워져도 바닥·벽 텍스처를 자동 재생성(`texBlank` 복구).
+- **`boss_raids` E2E 안정화** — 패턴 표본 스텝 45 → 80.
+
+### 검증 (Batch 3)
+| 스위트 | 결과 |
+|---|---|
+| `qa/run.html` | 81/81 PASS |
+| `qa/rpg_muse.html` | 46/46 PASS |
+| `qa/dungeon.html` (D65~D73 신규 9건) | 73/73 PASS |
+| `qa/muse_blocks.html` (Batch 3 뮤즈 5파일 추가 · 16파일) | 16/16 PASS |
+| `qa/lint_modules.py` | ✅ OK (모듈 37개) |
+| `qa/isolation_check.sh origin/main` | ✅ 격리 OK |
+| `qa/live_dungeon.py --lite` 데스크톱 1280×800 | **49/49 PASS** · 콘솔 에러 0 · 404 0 |
+| `qa/live_dungeon.py --lite` 모바일 844×390 | **51/51 PASS** · 콘솔 에러 0 · 404 0 |
+
+- 실화면 캡처: `downloads/dark-salt-b3-village.png` · `dark-salt-b3-combat.png` · `dark-salt-b3-female-ranger.png` · `dark-salt-b3-mobile.png` · `dark-salt-b3-actmap.png`.

@@ -108,7 +108,7 @@ function dispatch(intent) {
   store.set(r.state);
   return true;
 }
-mount({ ctx, store, dispatch, dom, world });
+mount({ ctx, store, dispatch, dom, world, legacyMerchantHud: true }); // 레거시 무역 HUD 검증용 옵트인(Batch 3 — 실제 게임 화면에서는 무역 HUD 제거)
 
 function freshGame() {
   store.set(createInitialState(20261218, ctx));

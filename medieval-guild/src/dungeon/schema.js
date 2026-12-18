@@ -61,6 +61,10 @@ export function createRun({ id, origin = 'city', returnPhase = 'HUB', questInsta
     loot: { silver: 0, stones: 0, items: 0, legendary: 0 },
     riftStage: null,        // 심연 균열 단계(아즈고라스 처치 후 해금, 1~20) — null이면 일반 던전
     riftCleared: false,     // 이번 원정에서 해당 균열 단계를 정화(보상 정산)했는지
+    // Batch 3(블록 11 시즌 시련) — 전투가 직접 기록하는 영수증 지표(피격·물약·경과 초)
+    hitsTaken: 0,
+    potionsUsed: 0,
+    elapsedSec: 0,
   };
 }
 
@@ -92,6 +96,10 @@ export function normalizeRun(r) {
   out.defeated = r.defeated === true;
   out.riftStage = Number.isInteger(Number(r.riftStage)) && Number(r.riftStage) >= 1 && Number(r.riftStage) <= 20 ? Number(r.riftStage) : null;
   out.riftCleared = r.riftCleared === true;
+  // Batch 3 시즌 시련 — 전투 직접 기록 지표(구세이브 안전 기본값 0)
+  out.hitsTaken = Math.max(0, Math.floor(Number(r.hitsTaken) || 0));
+  out.potionsUsed = Math.max(0, Math.floor(Number(r.potionsUsed) || 0));
+  out.elapsedSec = Math.max(0, Number(r.elapsedSec) || 0);
   return out;
 }
 
@@ -115,6 +123,14 @@ export function normalizeDungeon(d) {
           rarity: it.orbs.rarity,
           mods: Array.isArray(it.orbs.mods) ? it.orbs.mods.filter((m) => m && typeof m.id === 'string' && typeof m.stat === 'string').map((m) => ({ id: m.id, stat: m.stat, value: Number.isFinite(Number(m.value)) ? Number(m.value) : 0 })) : [],
         };
+      }
+      // Batch 3(블록 15 룬·인챈트) — 룬 소켓(최대 2)·인챈트 레벨·룬워드. 구세이브(없음)와 안전 공존
+      if (Number.isFinite(Number(it.socketCount)) || Array.isArray(it.runes) || Number.isFinite(Number(it.enchantLevel))) {
+        const sc = Number.isFinite(Number(it.socketCount)) ? Math.max(0, Math.min(2, Math.floor(Number(it.socketCount)))) : 2;
+        if (sc > 0) base.socketCount = sc;
+        if (Array.isArray(it.runes)) base.runes = it.runes.filter((id) => typeof id === 'string' && id).slice(0, 2);
+        if (typeof it.runewordId === 'string' && it.runewordId) base.runewordId = it.runewordId;
+        if (Number.isFinite(Number(it.enchantLevel)) && Number(it.enchantLevel) > 0) base.enchantLevel = Math.min(10, Math.floor(Number(it.enchantLevel)));
       }
       // 뮤즈 items_legendary 인스턴스(등급5·접사·세트·소켓) — 구세이브(없음)와 안전 공존
       if (it.rarity && typeof it.rarity === 'string' && it.base && typeof it.base === 'object') {

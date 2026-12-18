@@ -7,9 +7,15 @@ import * as EndgameAbyss from '../rpg/endgame_abyss.js';
 import * as PoeGems from '../rpg/poe_gems_orbs.js';
 import * as GuildBase from '../rpg/guild_base.js';
 import * as MonsterBestiary from '../rpg/monster_bestiary.js';
+// Batch 3 (블록 11~15) 뮤즈 모듈 — seasons_trials·faction_reputation·mercenary_tactics·loot_filter_codex·enchant_runewords
+import * as SeasonsTrials from '../rpg/seasons_trials.js';
+import * as FactionReputation from '../rpg/faction_reputation.js';
+import * as MercenaryTactics from '../rpg/mercenary_tactics.js';
+import * as LootFilterCodex from '../rpg/loot_filter_codex.js';
+import * as EnchantRunewords from '../rpg/enchant_runewords.js';
 
-export const GUILD_MODULES = Object.freeze({ Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary });
-export { Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary };
+export const GUILD_MODULES = Object.freeze({ Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary, SeasonsTrials, FactionReputation, MercenaryTactics, LootFilterCodex, EnchantRunewords });
+export { Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary, SeasonsTrials, FactionReputation, MercenaryTactics, LootFilterCodex, EnchantRunewords };
 
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const int = (v, d = 0, lo = 0, hi = Number.MAX_SAFE_INTEGER) => Math.min(hi, Math.max(lo, Math.floor(num(v, d))));
@@ -77,6 +83,17 @@ export function createGuildModulesState() {
     bestiary: MonsterBestiary.createBestiaryState(),
     // 솔로 시작 → 순차 합류하는 기본 동료(리아·코르반)
     roster: { lia: false, korban: false },
+    // ── Batch 3 (블록 11~15) ──────────────────────────────────
+    // #87 시즌 시련 — 전투 직접 기록 영수증(combat_direct)만 인정, 완료·칭호·유물·영수증 원장 원자 저장
+    trials: SeasonsTrials.createTrialState(),
+    // #90 세력 평판·길드 계급 — 4대 세력(-1000~1000) · 해금 의뢰
+    factions: FactionReputation.createFactionState(),
+    // #89 용병 전술 스탠스·합동 콤보 — eventId당 1회 멱등
+    tactics: MercenaryTactics.createTacticsState('vanguard'),
+    // #91 전리품 필터·자동 분해 — 자동 분해 기본 꺼짐(autoDismantle:false)
+    lootFilter: { settings: { ...LootFilterCodex.DEFAULT_LOOT_SETTINGS } },
+    // #92 룬 인벤토리(개수) · 처리 기록 (소켓은 장비 인스턴스의 socketCount/runes)
+    runes: { inventory: {}, log: [] },
   };
 }
 
@@ -147,6 +164,48 @@ export function normalizeGuildModules(g) {
   }
   // 솔로 시작 → 순차 합류 기본 동료
   out.roster = { lia: !!(src.roster && src.roster.lia), korban: !!(src.roster && src.roster.korban) };
+  // ── Batch 3 (블록 11~15) 구세이브·손상 저장본 정규화 ────────────────
+  // #87 시즌 시련 상태 — 배열·문자열만 허용, 깨진 값은 기본값으로
+  {
+    const tr = src.trials && typeof src.trials === 'object' ? src.trials : {};
+    out.trials = {
+      completedTrials: Array.isArray(tr.completedTrials)
+        ? tr.completedTrials.filter((e) => typeof e === 'string' || (e && typeof e.trialId === 'string')).map((e) => (typeof e === 'string' ? { trialId: e, seasonId: null } : { trialId: e.trialId, seasonId: e.seasonId || null })).slice(-60)
+        : [],
+      titles: Array.isArray(tr.titles) ? [...new Set(tr.titles.filter((x) => typeof x === 'string'))] : [],
+      relics: Array.isArray(tr.relics) ? [...new Set(tr.relics.filter((x) => typeof x === 'string'))] : [],
+      processedReceiptIds: Array.isArray(tr.processedReceiptIds) ? [...new Set(tr.processedReceiptIds.filter((x) => typeof x === 'string'))].slice(-120) : [],
+    };
+  }
+  // #90 세력 평판 — 모듈 기본형(4대 세력, -1000~1000 클램프) + 해금 의뢰 원장
+  {
+    const fs = src.factions && typeof src.factions === 'object' ? src.factions : {};
+    const baseF = FactionReputation.createFactionState(fs.reputation && typeof fs.reputation === 'object' ? fs.reputation : {});
+    const known = new Set(FactionReputation.FACTION_QUESTS.map((q) => q.id));
+    baseF.unlockedQuestIds = Array.isArray(fs.unlockedQuestIds) ? [...new Set(fs.unlockedQuestIds.filter((id) => known.has(id)))] : [];
+    out.factions = baseF;
+  }
+  // #89 용병 전술 — normalizeTacticsState(중복 eventId·미지 쿨다운 제거)
+  out.tactics = MercenaryTactics.normalizeTacticsState(src.tactics);
+  // #91 전리품 필터 — 프리셋 유효성 검증, 자동 분해는 명시적 true일 때만 유지(기본 꺼짐)
+  {
+    const lf = src.lootFilter && typeof src.lootFilter === 'object' ? src.lootFilter : {};
+    const st0 = lf.settings && typeof lf.settings === 'object' ? lf.settings : {};
+    const preset = LootFilterCodex.getPreset(st0.preset) ? st0.preset : LootFilterCodex.DEFAULT_LOOT_SETTINGS.preset;
+    out.lootFilter = { settings: { preset, autoDismantle: st0.autoDismantle === true } };
+  }
+  // #92 룬 인벤토리 — 룬 15종 id별 음이 아닌 정수 개수 · 처리 기록 최근 40건
+  {
+    const ru = src.runes && typeof src.runes === 'object' ? src.runes : {};
+    const inv = {};
+    if (ru.inventory && typeof ru.inventory === 'object') {
+      for (const rune of EnchantRunewords.RUNES) {
+        const n = Math.floor(num(ru.inventory[rune.id], 0));
+        if (n > 0) inv[rune.id] = Math.min(9999, n);
+      }
+    }
+    out.runes = { inventory: inv, log: Array.isArray(ru.log) ? ru.log.filter((x) => typeof x === 'string').slice(-40) : [] };
+  }
   return out;
 }
 
@@ -442,3 +501,208 @@ export function recordLegendModules(guild, itemId) {
   guild.achievements = Achievements.recordLegend(guild.achievements, legendId);
   return legendId;
 }
+
+/* ═══════════════════════════════════════════════════════════════
+ * Batch 3 (블록 11~15) 어댑터 — 시즌 시련 · 세력 평판 · 용병 전술 · 전리품 필터 · 룬워드
+ * ═══════════════════════════════════════════════════════════════ */
+function hashStr(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function seededRng(key) {
+  // 엔진 createRng 와 동일한 결정론 PRNG(같은 시드 → 같은 수열). state.rng 를 소비하지 않아 기존 드롭 순서를 바꾸지 않는다.
+  let state = (Number.isFinite(key) ? Math.floor(key) : 0) >>> 0;
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  next.next = next;
+  return next;
+}
+
+/* ── #87 시즌 시련 ─────────────────────────────────────────────
+ * 전투가 직접 기록한 run 지표(hitsTaken·potionsUsed·elapsedSec·bossDefeated·cleared)로만
+ * createCombatReceipt('combat_direct')를 만들어 settleTrialReward 로 원자 정산한다.
+ * 완료 기록·칭호·유물·처리 영수증 ID 가 하나의 state 로 함께 저장된다(재접속 재처리 차단). */
+export function settleVictoryTrials(guild, run, elapsedSecOverride = null) {
+  if (!guild || !run) return { results: [], trial: guild ? guild.trials : SeasonsTrials.createTrialState() };
+  const elapsedRaw = elapsedSecOverride != null ? elapsedSecOverride : run.elapsedSec;
+  const runRecord = {
+    cleared: true,
+    bossDefeated: true,
+    hitsTaken: int(run.hitsTaken, 0),
+    elapsedSec: Math.max(0, Number.isFinite(Number(elapsedRaw)) ? Number(elapsedRaw) : 0),
+    potionsUsed: int(run.potionsUsed, 0),
+    seasonId: 'season_1',
+  };
+  let trialState = guild.trials || SeasonsTrials.createTrialState();
+  const results = [];
+  for (const trial of SeasonsTrials.TRIALS) {
+    const receiptId = 'trial-' + String(run.id) + '-' + trial.id;
+    const receipt = SeasonsTrials.createCombatReceipt(receiptId, trial.id, runRecord);
+    if (!receipt) continue;
+    const res = SeasonsTrials.settleTrialReward(trialState, receipt);
+    trialState = res.state;
+    results.push({
+      trialId: trial.id, name: trial.name, passed: !!res.passed, alreadyCompleted: !!res.alreadyCompleted,
+      alreadyProcessed: !!res.alreadyProcessed, granted: res.granted || [], duplicateRewards: res.duplicateRewards || [],
+      failures: res.failures || [], receiptId,
+    });
+  }
+  guild.trials = trialState;
+  return { results, trial: trialState };
+}
+
+/** 시련 목록 + 현재 완료 현황(UI·검수 공용). */
+export function trialStatusOf(guild) {
+  const state = (guild && guild.trials) || SeasonsTrials.createTrialState();
+  const done = new Set((state.completedTrials || []).map((e) => (typeof e === 'string' ? e : e.trialId)));
+  return SeasonsTrials.TRIALS.map((t) => ({
+    id: t.id, name: t.name, description: t.description, seasonId: t.seasonId,
+    completed: done.has(t.id), rewards: t.rewards,
+    ownedTitles: (t.rewards || []).filter((r) => r.kind === 'title' && state.titles.includes(r.id)).map((r) => r.name),
+    ownedRelics: (t.rewards || []).filter((r) => r.kind === 'relic' && state.relics.includes(r.id)).map((r) => r.name),
+  }));
+}
+
+/* ── #90 세력 평판·길드 계급 ────────────────────────────────── */
+export function repFaction(guild, factionId, delta) {
+  const res = FactionReputation.applyReputation(guild.factions, factionId, delta);
+  if (res.ok) guild.factions = res.state;
+  return res;
+}
+export function guildRankOf(guild) {
+  return FactionReputation.guildRank(guild && guild.factions);
+}
+export function factionDiscountRateOf(guild, factionId) {
+  return FactionReputation.factionDiscountRate(guild && guild.factions, factionId);
+}
+/** 세력 할인 견적(합산 상한 30%·결제액 0 하한·중복 할인 차단은 모듈이 보장). basePrice 는 정수 은화. */
+export function factionQuote(guild, factionId, basePrice, extraDiscounts = []) {
+  return FactionReputation.quotePrice(guild && guild.factions, factionId, Math.max(0, Math.round(num(basePrice))), extraDiscounts);
+}
+export function factionDiscountPct(guild, factionId, basePrice) {
+  const q = factionQuote(guild, factionId, basePrice);
+  return q.ok ? { rate: q.rate, payable: q.payable, discountAmount: q.discountAmount, capped: q.capped } : null;
+}
+export function unlockFactionQuest(guild, questId) {
+  const res = FactionReputation.unlockQuest(guild.factions, String(questId || ''));
+  if (res.ok) guild.factions = res.state;
+  return res;
+}
+
+/* ── #89 용병 전술 스탠스·합동 콤보 ─────────────────────────── */
+export function setPartyStance(guild, stanceKey) {
+  const next = MercenaryTactics.setStance(guild.tactics, stanceKey);
+  const changed = next !== guild.tactics;
+  guild.tactics = next;
+  return { ok: MercenaryTactics.getStance(stanceKey) != null, changed, state: next };
+}
+export function partyStanceOf(guild) {
+  return (guild && guild.tactics && guild.tactics.stance) || 'vanguard';
+}
+/** 합동 콤보 정산 — 같은 eventId 는 1회만 소비(모듈 멱등). guild.tactics 갱신 후 결과 반환. */
+export function resolvePartyCombo(guild, event, rng) {
+  const res = MercenaryTactics.resolveCombo(guild.tactics, event, rng);
+  if (res.ok || res.alreadyProcessed) {
+    // state 를 돌려주지 않은 실패(입력 오류)에서는 원본 유지
+    if (res.reason !== 'already_processed' && res.state && res.state !== guild.tactics) guild.tactics = res.state;
+  }
+  return res;
+}
+
+/* ── #91 전리품 필터·자동 분해 ─────────────────────────────── */
+export function setLootFilter(guild, patch = {}) {
+  const cur = (guild.lootFilter && guild.lootFilter.settings) || { ...LootFilterCodex.DEFAULT_LOOT_SETTINGS };
+  const preset = patch.preset !== undefined ? patch.preset : cur.preset;
+  if (!LootFilterCodex.getPreset(preset)) return { ok: false, reason: 'unknown_preset' };
+  const autoDismantle = patch.autoDismantle !== undefined ? patch.autoDismantle === true : cur.autoDismantle === true;
+  guild.lootFilter = { settings: { preset, autoDismantle } };
+  return { ok: true, settings: guild.lootFilter.settings };
+}
+export function lootFilterSettingsOf(guild) {
+  const st0 = guild && guild.lootFilter && guild.lootFilter.settings;
+  return { preset: st0 && LootFilterCodex.getPreset(st0.preset) ? st0.preset : LootFilterCodex.DEFAULT_LOOT_SETTINGS.preset, autoDismantle: !!(st0 && st0.autoDismantle === true) };
+}
+/** pendingDrop → 전리품 필터 판정용 아이템 뷰. 장비가 아니면 null. gear 는 호출측(rules.gearOfInstance)이 넘긴다. */
+export function lootViewOfDrop(drop, gear = null) {
+  if (!drop) return null;
+  if (drop.legend) {
+    return { uid: drop.id, dropId: drop.id, grade: 'legendary', rarity: 'legendary', stats: gear && gear.stats ? { ...gear.stats } : {}, tags: ['legendary'] };
+  }
+  if (!drop.itemId) return null;
+  return { uid: drop.id, dropId: drop.id, grade: drop.grade || 'common', stats: gear && gear.stats ? { ...gear.stats } : {}, price: gear && Number.isFinite(Number(gear.price)) ? Number(gear.price) : 0 };
+}
+
+/* ── #92 룬·인챈트·룬워드 ──────────────────────────────────── */
+/** 적 처치 시 룬 드랍(결정론, killId 해시 시드) — state.rng 를 소비하지 않는다. */
+export function rollKillRune(guild, killId, enemyType = 'skeleton_warrior') {
+  const table = {
+    skeleton_warrior: { chance: 0.18, maxTier: 2 },
+    skeleton_archer: { chance: 0.18, maxTier: 2 },
+    skeleton_champion: { chance: 0.58, maxTier: 5 },
+    corrupted_demon: { chance: 0.46, maxTier: 4 },
+    azgorath: { chance: 1.0, maxTier: 8 },
+  }[enemyType] || { chance: 0.18, maxTier: 2 };
+  const rng = seededRng(hashStr('rune|' + String(killId)));
+  const roll = rng.next();
+  if (roll >= table.chance) return null;
+  const rune = EnchantRunewords.rollRuneDrop(rng, { maxTier: table.maxTier, luck: 0 });
+  if (!rune) return null;
+  guild.runes.inventory = { ...(guild.runes.inventory || {}), [rune.id]: Math.min(9999, num(guild.runes.inventory && guild.runes.inventory[rune.id], 0) + 1) };
+  guild.runes.log = [...(guild.runes.log || []), '+ ' + rune.id].slice(-40);
+  return rune;
+}
+/** 장비 인스턴스의 룬 스탯(소켓 룬 보너스+발동 룬워드). 인스턴스가 일반/희귀(비 전설 인스턴스)가 아니면 빈 값. */
+export function runeStatsOfInstance(inst) {
+  const out = { atk: 0, def: 0, hp: 0, mp: 0, crit: 0, speed: 0, moveSpeed: 0, hpRegen: 0, goldFind: 0, cooldownReduction: 0, lifeSteal: 0 };
+  if (!inst || !Array.isArray(inst.runes) || inst.runes.length === 0) return out;
+  const b = EnchantRunewords.runeBonuses(inst.runes, { maxSockets: Math.max(EnchantRunewords.CURRENT_MAX_SOCKETS, Math.floor(num(inst.socketCount, 2))) });
+  out.atk = num(b.atk); out.def = num(b.def); out.hp = num(b.hp); out.mp = num(b.mp);
+  out.crit = Math.round(num(b.critChance) / 100 * 1000) / 1000;
+  out.moveSpeed = num(b.moveSpeed); out.speed = Math.round(num(b.moveSpeed) * 0.05 * 100) / 100;
+  out.hpRegen = num(b.hpRegen); out.goldFind = num(b.goldFind);
+  out.cooldownReduction = num(b.cooldownReduction); out.lifeSteal = num(b.lifeSteal);
+  return out;
+}
+/** 장비에 룬 장착 가능 여부·결과(원본 불변). runeIds 는 순서까지 정확해야 룬워드가 발동한다. */
+export function socketRunesCheck(guild, inst, runeIds) {
+  if (!inst) return { ok: false, reason: '장비 인스턴스가 없습니다.' };
+  const ids = Array.isArray(runeIds) ? runeIds : [];
+  if (!ids.length) return { ok: false, reason: '룬을 하나 이상 선택하세요.' };
+  const socketCount = Math.min(EnchantRunewords.CURRENT_MAX_SOCKETS, Math.max(1, Math.floor(num(inst.socketCount, 2))));
+  if (ids.length > socketCount) return { ok: false, reason: '이 장비의 소켓(' + socketCount + ')보다 룬이 많습니다.' };
+  const need = {};
+  for (const id of ids) { if (!EnchantRunewords.getRune(id)) return { ok: false, reason: '알 수 없는 룬입니다.' }; need[id] = (need[id] || 0) + 1; }
+  for (const [id, n] of Object.entries(need)) {
+    if (num(guild.runes.inventory && guild.runes.inventory[id], 0) < n) return { ok: false, reason: (EnchantRunewords.getRune(id).name || id) + ' 룬이 부족합니다.' };
+  }
+  const item = { ...inst, socketCount, runes: [...(inst.runes || [])] };
+  const res = EnchantRunewords.socketRunes(item, ids, { maxSockets: EnchantRunewords.CURRENT_MAX_SOCKETS });
+  if (!res.ok) return { ok: false, reason: res.reason };
+  return { ok: true, item: res.item, runeword: res.runeword, need, runes: ids };
+}
+
+/** 룬 합성(3→1) — 원본 불변 결과를 guild.runes 에 반영한다. */
+export function synthesizeRune(guild, runeId) {
+  const res = EnchantRunewords.synthesizeFromInventory(guild.runes.inventory || {}, String(runeId || ''));
+  if (!res.ok) return { ok: false, reason: res.reason };
+  guild.runes.inventory = { ...res.inventory };
+  guild.runes.log = [...(guild.runes.log || []), '합성 ' + runeId + '×3 → ' + res.runeId].slice(-40);
+  return res;
+}
+
+/** 룬 데이터·필터 데이터 무결성(테스트·검수용). */
+export function validateBatch3Modules() {
+  return {
+    trials: SeasonsTrials.validateTrialData(),
+    factions: FactionReputation.validateFactionData(),
+    loot: LootFilterCodex.validateLootFilterData(),
+    runes: EnchantRunewords.validateEnchantRunewordData(),
+  };
+}
+

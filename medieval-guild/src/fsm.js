@@ -29,6 +29,9 @@ export const TRANSITIONS = Object.freeze({
     GUILD_UPGRADE: 'HUB', GUILD_BESTIARY_CLAIM: 'HUB', GUILD_ORB_USE: 'HUB',
     GUILD_PASSIVE_ALLOCATE: 'HUB', GUILD_PASSIVE_REFUND: 'HUB', GUILD_PASSIVE_RESET: 'HUB',
     GUILD_GEM_LINK: 'HUB', GUILD_GEM_UNLINK: 'HUB',
+    // Batch 3 (블록 11~15) — 시련·세력 평판·전술 스탠스·전리품 필터·룬워드
+    GUILD_SET_STANCE: 'HUB', GUILD_LOOT_FILTER: 'HUB', GUILD_RUNE_SYNTHESIZE: 'HUB',
+    GUILD_ENCHANT: 'HUB', GUILD_SOCKET_RUNE: 'HUB', GUILD_FACTION_UNLOCK: 'HUB',
   },
   MARKET: {
     BUY: 'MARKET', SELL: 'MARKET', BUY_RUMOR: 'MARKET',
@@ -53,6 +56,10 @@ export const TRANSITIONS = Object.freeze({
     GUILD_UPGRADE: 'DUNGEON', GUILD_BESTIARY_CLAIM: 'DUNGEON', GUILD_ORB_USE: 'DUNGEON',
     GUILD_PASSIVE_ALLOCATE: 'DUNGEON', GUILD_PASSIVE_REFUND: 'DUNGEON', GUILD_PASSIVE_RESET: 'DUNGEON',
     GUILD_GEM_LINK: 'DUNGEON', GUILD_GEM_UNLINK: 'DUNGEON', GUILD_ABYSS_RIFT: 'DUNGEON',
+    // Batch 3 (블록 11~15)
+    GUILD_SET_STANCE: 'DUNGEON', GUILD_LOOT_FILTER: 'DUNGEON', GUILD_RUNE_SYNTHESIZE: 'DUNGEON',
+    GUILD_ENCHANT: 'DUNGEON', GUILD_SOCKET_RUNE: 'DUNGEON', GUILD_FACTION_UNLOCK: 'DUNGEON',
+    DUNGEON_HIT: 'DUNGEON', DUNGEON_POTION_USED: 'DUNGEON', GUILD_TACTICS_COMBO: 'DUNGEON',
   },
   ENDING: {},
 });
@@ -64,7 +71,10 @@ const RPG_INTENTS = new Set(['BUY_GEAR', 'SELL_GEAR', 'EQUIP_GEAR', 'ACCEPT_QUES
   'DUNGEON_HIRE', 'DUNGEON_TOGGLE_ALLY', 'DUNGEON_STORY_SEEN', 'DUNGEON_STORY_CHOICE',
   'DUNGEON_ENHANCE', 'DUNGEON_CRAFT', 'DUNGEON_SOCKET_GEM', 'DUNGEON_EXTRACT_GEM',
   'GUILD_UPGRADE', 'GUILD_BESTIARY_CLAIM', 'GUILD_ORB_USE', 'GUILD_PASSIVE_ALLOCATE', 'GUILD_PASSIVE_REFUND', 'GUILD_PASSIVE_RESET',
-  'GUILD_GEM_LINK', 'GUILD_GEM_UNLINK', 'GUILD_ABYSS_RIFT']);
+  'GUILD_GEM_LINK', 'GUILD_GEM_UNLINK', 'GUILD_ABYSS_RIFT',
+  // Batch 3 (블록 11~15)
+  'GUILD_SET_STANCE', 'GUILD_LOOT_FILTER', 'GUILD_RUNE_SYNTHESIZE', 'GUILD_ENCHANT', 'GUILD_SOCKET_RUNE', 'GUILD_FACTION_UNLOCK',
+  'DUNGEON_HIT', 'DUNGEON_POTION_USED', 'GUILD_TACTICS_COMBO']);
 
 /** state.rpg.dungeon·state.rpg.guild를 보장(구세이브 마이그레이션) — 복제 상태에서만 호출. */
 function ensureDungeon(s) {
@@ -83,6 +93,14 @@ function guildOf(s) {
 }
 
 /** 업적 재평가 + 신규 해금 토스트(효과 push). */
+/** 문자열 → 32bit 해시(결정론 시드 파생 — state.rng 소비 없음). */
+function hashIntentId(str) {
+  let h = 2166136261;
+  const x = String(str || '');
+  for (let i = 0; i < x.length; i += 1) { h ^= x.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
 function refreshAchievements(s, effects) {
   const newly = GuildModules.evaluateGuildAchievements(s);
   for (const id of newly) {
@@ -874,7 +892,7 @@ export function reduce(state, intent, ctx) {
       const total = unit * intent.qty;
       s.silver -= total;
       s.cargo[intent.good] += intent.qty;
-      { const g = guildOf(s); g.counters.tradesDone = (Number(g.counters.tradesDone) || 0) + 1; s.rpg.guild = g; }
+      { const g = guildOf(s); g.counters.tradesDone = (Number(g.counters.tradesDone) || 0) + 1; GuildModules.repFaction(g, 'silver_consortium', 1); s.rpg.guild = g; }
       pushLedger(s, '[턴 ' + String(s.turn).padStart(2, '0') + '] ' + C.cities[s.city].name + ' · ' + C.goods[intent.good].name + ' ' + intent.qty + '단위 매입 · ' + fSilver(total) + ' 은화', { kind: 'buy', net: -total });
       effects.push({ type: 'SFX', id: 'coin' });
       refreshAchievements(s, effects);
@@ -887,7 +905,7 @@ export function reduce(state, intent, ctx) {
       s.cargo[intent.good] -= intent.qty;
       const key = s.city + ':' + intent.good;
       s.depth[key] = (s.depth[key] || 0) + intent.qty;
-      { const g = guildOf(s); g.counters.tradesDone = (Number(g.counters.tradesDone) || 0) + 1; s.rpg.guild = g; noteSilverEarned(s, total); }
+      { const g = guildOf(s); g.counters.tradesDone = (Number(g.counters.tradesDone) || 0) + 1; GuildModules.repFaction(g, 'silver_consortium', 1); s.rpg.guild = g; noteSilverEarned(s, total); }
       pushLedger(s, '[턴 ' + String(s.turn).padStart(2, '0') + '] ' + C.cities[s.city].name + ' · ' + C.goods[intent.good].name + ' ' + intent.qty + '단위 매도 · +' + fSilver(total) + ' 은화', { kind: 'sell', net: total });
       effects.push({ type: 'SFX', id: 'coin' });
       refreshAchievements(s, effects);
@@ -1125,6 +1143,7 @@ export function reduce(state, intent, ctx) {
       s.rpg.activeQuests = s.rpg.activeQuests.filter((q) => String(q.instanceId) !== String(inst.instanceId));
       s.rpg.lastCompletedTurnByQuest[inst.questId] = s.turn;
       s.rpg.totals.quests += 1;
+      { const g = guildOf(s); GuildModules.repFaction(g, 'imperial_salt', 3); GuildModules.repFaction(g, 'silver_consortium', 2); s.rpg.guild = g; }
       Prog.addAffinity(s, quest.type === 'ruin' ? 'asel' : 'korban', 5);
       const ups = Prog.grantXp(s, { asel: 15, lia: 10, korban: 15 });
       for (const up of ups) effects.push({ type: 'LEVEL_UP', id: up.id, lv: up.after, skills: up.newSkills });
@@ -1260,6 +1279,10 @@ export function reduce(state, intent, ctx) {
       // ── Batch 2 (블록 6~10) ── 한 처치가 업적 도감·정예 도감에 각각 1회만 기록된다(killId 멱등).
       const guild = guildOf(s);
       GuildModules.recordKillModules(guild, enemy.type, killId);
+      // Batch 3 #92 룬 드랍(결정론 killId 해시) · #90 잿빛 결사대 평판(정예 처치 +1)
+      const runeDrop = GuildModules.rollKillRune(guild, killId, enemy.type);
+      if (runeDrop) effects.push({ type: 'TOAST', text: '룬 획득 — ' + runeDrop.name + ' ×1' });
+      if (enemy.elite && !enemy.boss) GuildModules.repFaction(guild, 'ash_alliance', 1);
       s.rpg.guild = guild;
       // 솔로 시작 → 동료 순차 합류: 1층 탐험 중(2번째 처치)에 리아, 1층 정화 시 코르반.
       if (run.floor === 1 && run.killed >= 2 && !guildOf(s).roster.lia) joinBaseAlly(s, 'lia', effects);
@@ -1306,6 +1329,40 @@ export function reduce(state, intent, ctx) {
       const dg = ensureDungeon(s);
       const run = dg.activeRun;
       const drop = run.pendingDrops.find((d) => d.id === String(intent.dropId));
+      if (!drop) return { ok: false, reason: '이미 주운 전리품입니다.', state };
+      // Batch 3 #91 전리품 필터 — 자동 분해가 명시적으로 켜진 경우에만(기본 꺼짐) 분해 정산을 원자적으로 반영한다.
+      {
+        const guild = guildOf(s);
+        const lf = GuildModules.lootFilterSettingsOf(guild);
+        const gear = drop.legend ? Dungeon.gearOfInstance(Dungeon.legendInstanceOf(drop.legend)) : (drop.itemId ? Dungeon.getDungeonGear(drop.itemId) : null);
+        const view = GuildModules.lootViewOfDrop(drop, gear);
+        if (view && lf.autoDismantle && !guild.processedDropIds.includes(drop.id)) {
+          const Codex = Dungeon.MUSE.LootFilterCodex;
+          const drng = createRng(hashIntentId('dismantle|' + drop.id + '|' + guild.seq.event));
+          guild.seq.event = (Number(guild.seq.event) || 0) + 1;
+          const silverNow = typeof s.silver === 'number' && Number.isFinite(s.silver) && s.silver >= 0 ? s.silver : 0;
+          const stView = { loot: [view], silver: silverNow, stones: Math.max(0, Math.floor(Number(dg.stones) || 0)), processedDropIds: [...(guild.processedDropIds || [])] };
+          const res = Codex.settleLootDismantles(stView, { preset: lf.preset, autoDismantle: true, rng: drng });
+          if (res.ok && res.removedIds.length > 0) {
+            s.silver = res.state.silver;
+            dg.stones = res.state.stones;
+            guild.processedDropIds = [...res.state.processedDropIds].slice(-300);
+            run.pendingDrops = run.pendingDrops.filter((d) => d.id !== drop.id);
+            s.rpg.guild = guild;
+            const label = '자동 분해 — ' + (gear ? gear.name : '일반 장비') + ' → +' + res.reward.silver + ' 은화 · 강화석 +' + res.reward.stones;
+            pushLedger(s, '[전리품 필터] ' + label, { kind: 'dungeon', net: res.reward.silver });
+            effects.push({ type: 'SFX', id: 'coin' });
+            effects.push({ type: 'TOAST', text: label });
+            effects.push({ type: 'DUNGEON_PICKUP_RESULT', dropId: drop.id, itemId: gear ? gear.id : drop.itemId, grade: gear ? gear.grade : drop.grade, silver: res.reward.silver, stones: res.reward.stones, uid: null, autoEquipped: false, legend: false, autoDismantled: true });
+            refreshAchievements(s, effects);
+            break;
+          }
+        }
+        if (!guild.processedDropIds.includes(drop.id)) {
+          guild.processedDropIds = [...(guild.processedDropIds || []), drop.id].slice(-300);
+          s.rpg.guild = guild;
+        }
+      }
       run.pendingDrops = run.pendingDrops.filter((d) => d.id !== drop.id);
       applyDropToState(s, dg, run, drop, effects);
       refreshAchievements(s, effects);
@@ -1343,6 +1400,7 @@ export function reduce(state, intent, ctx) {
       run.pendingDrops = [];
       run.victory = true;
       run.floorCleared = true;
+      if (intent.elapsedSec != null && Number.isFinite(Number(intent.elapsedSec))) run.elapsedSec = Math.max(0, Number(intent.elapsedSec));
       dg.clears += 1;
       dg.bossKills += 1;
       dg.bestFloor = 3;
@@ -1368,6 +1426,24 @@ export function reduce(state, intent, ctx) {
       unlockStory(s, 'ending_cleanse', effects);
       for (const id of Dungeon.COMPANION_ORDER) if (dg.comp.joined[id]) dg.comp.affinity[id] = Math.min(100, (dg.comp.affinity[id] || 0) + 6);
       refreshAchievements(s, effects);
+      // ── Batch 3 (블록 11~15): 시즌 시련 원자 정산(combat_direct 영수증) + 세력 평판 ──
+      {
+        const g = guildOf(s);
+        const tr = GuildModules.settleVictoryTrials(g, run, intent.elapsedSec != null ? Number(intent.elapsedSec) : null);
+        for (const r of tr.results) {
+          if (r.passed && !r.alreadyProcessed && !r.alreadyCompleted && r.granted.length) {
+            const names = r.granted.map((x) => x.name).join(', ');
+            pushLedger(s, '[시련] ' + r.name + ' 돌파 — ' + names, { kind: 'dungeon', net: 0 });
+            effects.push({ type: 'TOAST', text: '시즌 시련 돌파 — ' + r.name + ' · ' + names });
+            effects.push({ type: 'SFX', id: 'seal' });
+            effects.push({ type: 'GUILD_TRIAL_RESULT', trialId: r.trialId, name: r.name, granted: r.granted.map((x) => x.name) });
+          }
+        }
+        GuildModules.repFaction(g, 'imperial_salt', 5);
+        GuildModules.repFaction(g, 'abyss_watchers', 8);
+        GuildModules.repFaction(g, 'ash_alliance', 4);
+        s.rpg.guild = g;
+      }
       recordVerdict(s, { kind: 'dungeon', text: '심연 던전 정복 — 불타는 심연의 군주 아즈고라스 처치 · 은화 +' + reward.silver + ' · 신뢰 +' + reward.trust + ' · 위압 +' + reward.awe });
       pushLedger(s, '[심연] 아즈고라스 처치 — 심연의 제단 정복 · 전설 ' + run.loot.legendary + '점 · 처치 ' + run.killed + ' · 보상 은화 +' + fSilver(reward.silver) + ' · 신뢰 +' + reward.trust + ' · 위압 +' + reward.awe, { kind: 'dungeon', net: reward.silver });
       effects.push({ type: 'DUNGEON_VICTORY_RESULT', silver: reward.silver, trust: reward.trust, awe: reward.awe });
@@ -1528,6 +1604,8 @@ export function reduce(state, intent, ctx) {
       const dg = ensureDungeon(s);
       const run = dg.activeRun;
       const f = Number(intent.floor);
+      // Batch 3 시련 지표 — 거점(0층)에서 심연(1층~)으로 내려가는 첫 진입에 초기화한다(원정 단위 누적).
+      if (run.floor === 0 && f >= 1) { run.hitsTaken = 0; run.potionsUsed = 0; run.elapsedSec = 0; }
       run.floor = f;
       run.killed = 0; run.kills = {}; run.killedIds = [];
       run.floorCleared = false; run.bossDefeated = false; run.victory = false; run.defeated = false;
@@ -1754,6 +1832,126 @@ export function reduce(state, intent, ctx) {
       effects.push({ type: 'DUNGEON_DESCEND_RESULT', floor: 1, name: cfg.name, riftStage: stage });
       effects.push({ type: 'SFX', id: 'portal' });
       effects.push({ type: 'TOAST', text: '심연 균열 ' + stage + '단계 — ' + cfg.name });
+      break;
+    }
+    /* ── Batch 3 (블록 11~15) 길드 어댑터: 시련 지표·전술 스탠스·전리품 필터·룬·인챈트·세력 의뢰 ── */
+    case 'DUNGEON_HIT': {
+      const dg = ensureDungeon(s);
+      const run = dg.activeRun;
+      if (run) run.hitsTaken = Math.max(0, Math.floor(Number(run.hitsTaken) || 0)) + Math.max(1, Math.floor(Number(intent.count) || 1));
+      break;
+    }
+    case 'DUNGEON_POTION_USED': {
+      const dg = ensureDungeon(s);
+      const run = dg.activeRun;
+      if (run) run.potionsUsed = Math.max(0, Math.floor(Number(run.potionsUsed) || 0)) + Math.max(1, Math.floor(Number(intent.count) || 1));
+      break;
+    }
+    case 'GUILD_SET_STANCE': {
+      const guild = guildOf(s);
+      const res = GuildModules.setPartyStance(guild, String(intent.stance || ''));
+      if (!res.ok) return { ok: false, reason: '없는 전술 스탠스입니다.', state };
+      s.rpg.guild = guild;
+      const stDef = Dungeon.MUSE.MercenaryTactics.getStance(intent.stance);
+      effects.push({ type: 'SFX', id: 'tap' });
+      effects.push({ type: 'TOAST', text: '파티 전술 — ' + stDef.name + ' · ' + stDef.desc });
+      break;
+    }
+    case 'GUILD_LOOT_FILTER': {
+      const guild = guildOf(s);
+      const res = GuildModules.setLootFilter(guild, { preset: intent.preset, autoDismantle: intent.autoDismantle });
+      if (!res.ok) return { ok: false, reason: '없는 전리품 필터 프리셋입니다.', state };
+      s.rpg.guild = guild;
+      const pr = Dungeon.MUSE.LootFilterCodex.getPreset(res.settings.preset);
+      effects.push({ type: 'SFX', id: 'tap' });
+      effects.push({ type: 'TOAST', text: '전리품 필터 — ' + pr.name + ' · 자동 분해 ' + (res.settings.autoDismantle ? '켜짐' : '꺼짐') });
+      break;
+    }
+    case 'GUILD_RUNE_SYNTHESIZE': {
+      const guild = guildOf(s);
+      const res = GuildModules.synthesizeRune(guild, String(intent.runeId || ''));
+      if (!res.ok) {
+        const reason = res.reason === 'unknown_rune' ? '알 수 없는 룬입니다.' : res.reason === 'max_tier' ? '최고 티어 룬은 합성할 수 없습니다.' : res.reason === 'not_enough_runes' ? '같은 룬 3개가 필요합니다.' : '룬을 합성할 수 없습니다.';
+        return { ok: false, reason, state };
+      }
+      s.rpg.guild = guild;
+      const outRune = Dungeon.MUSE.EnchantRunewords.getRune(res.runeId);
+      effects.push({ type: 'SFX', id: 'seal' });
+      effects.push({ type: 'TOAST', text: '룬 합성 — ' + (outRune ? outRune.name : res.runeId) + ' ×1' });
+      break;
+    }
+    case 'GUILD_ENCHANT': {
+      const dg = ensureDungeon(s);
+      const guild = guildOf(s);
+      const inst = Dungeon.findInstance(dg, String(intent.uid || ''));
+      if (!inst) return { ok: false, reason: '보유하지 않은 장비입니다.', state };
+      if (inst.rarity) return { ok: false, reason: '전설 장비는 인챈트 대신 룬/보석 소켓을 사용합니다.', state };
+      const seq = (Number(guild.seq.event) || 0) + 1;
+      guild.seq.event = seq;
+      const erng = createRng(hashIntentId('enchant|' + inst.uid + '|' + seq + '|' + (inst.enchantLevel || 0)));
+      const res = Dungeon.MUSE.EnchantRunewords.attemptEnchant({ enchantLevel: Number(inst.enchantLevel) || 0 }, erng);
+      if (!res.ok) { s.rpg.guild = guild; return { ok: false, reason: res.reason === 'max_level' ? '이미 최대 인챈트(+10)입니다.' : '인챈트할 수 없습니다.', state }; }
+      inst.enchantLevel = res.level;
+      dg.enhanceTries += 1;
+      s.rpg.guild = guild;
+      const gear = Dungeon.gearOfInstance(inst);
+      const label = (gear ? gear.name : inst.itemId) + ' 인챈트 ' + (res.success ? '성공 — +' + res.level : '실패 — +' + res.level + ' 유지 (성공률 ' + Math.round(res.successRate * 100) + '%)');
+      pushLedger(s, '[제작] ' + label, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'SFX', id: res.success ? 'seal' : 'tap' });
+      effects.push({ type: 'TOAST', text: label });
+      effects.push({ type: 'GUILD_ENCHANT_RESULT', uid: inst.uid, success: res.success, level: res.level });
+      break;
+    }
+    case 'GUILD_SOCKET_RUNE': {
+      const dg = ensureDungeon(s);
+      const guild = guildOf(s);
+      const inst = Dungeon.findInstance(dg, String(intent.uid || ''));
+      if (!inst) return { ok: false, reason: '보유하지 않은 장비입니다.', state };
+      if (inst.rarity) return { ok: false, reason: '전설 장비는 보석 소켓을 사용합니다(룬 소켓은 일반·희귀 장비).', state };
+      const runeIds = Array.isArray(intent.runes) ? intent.runes.map(String) : [];
+      const chk = GuildModules.socketRunesCheck(guild, inst, runeIds);
+      if (!chk.ok) return { ok: false, reason: chk.reason, state };
+      const inv = { ...(guild.runes.inventory || {}) };
+      for (const [id, n] of Object.entries(chk.need)) { inv[id] = Math.max(0, (inv[id] || 0) - n); if (inv[id] <= 0) delete inv[id]; }
+      guild.runes.inventory = inv;
+      inst.socketCount = Math.max(1, Math.min(2, Math.floor(Number(inst.socketCount) || 2)));
+      inst.runes = [...runeIds];
+      if (chk.runeword) inst.runewordId = chk.runeword.id; else delete inst.runewordId;
+      guild.runes.log = [...(guild.runes.log || []), '소켓 ' + inst.uid + ' ' + runeIds.join('>') + (chk.runeword ? ' → ' + chk.runeword.name : '')].slice(-40);
+      s.rpg.guild = guild;
+      const gear = Dungeon.gearOfInstance(inst);
+      const label = (gear ? gear.name : inst.itemId) + ' 룬 소켓 — ' + runeIds.map((id) => (Dungeon.MUSE.EnchantRunewords.getRune(id) || {}).name || id).join(' → ') + (chk.runeword ? ' · 룬워드 발동: ' + chk.runeword.name : '');
+      pushLedger(s, '[제작] ' + label, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'SFX', id: 'seal' });
+      effects.push({ type: 'TOAST', text: label });
+      effects.push({ type: 'GUILD_SOCKET_RUNE_RESULT', uid: inst.uid, runewordId: chk.runeword ? chk.runeword.id : null });
+      break;
+    }
+    case 'GUILD_FACTION_UNLOCK': {
+      const guild = guildOf(s);
+      const res = GuildModules.unlockFactionQuest(guild, String(intent.questId || ''));
+      if (!res.ok) {
+        const reason = res.reason === 'unknown_quest' ? '없는 세력 의뢰입니다.' : res.reason === 'already_unlocked' ? '이미 해금한 의뢰입니다.' : res.reason === 'reputation_too_low' ? '세력 평판이 부족합니다 (' + res.reputation + '/' + res.requiredReputation + ').' : '해금할 수 없습니다.';
+        return { ok: false, reason, state };
+      }
+      s.rpg.guild = guild;
+      pushLedger(s, '[세력] 전용 의뢰 해금 — ' + res.quest.name + ' (' + res.quest.factionName + ')', { kind: 'quest', net: 0 });
+      effects.push({ type: 'SFX', id: 'seal' });
+      effects.push({ type: 'TOAST', text: '세력 의뢰 해금 — ' + res.quest.name });
+      break;
+    }
+    case 'GUILD_TACTICS_COMBO': {
+      const guild = guildOf(s);
+      const event = { eventId: String(intent.eventId || ''), skillA: intent.skillA, skillB: intent.skillB, baseDamage: Number(intent.baseDamage), turn: Number(intent.turn) };
+      if (!event.eventId || !Number.isFinite(event.baseDamage) || !Number.isFinite(event.turn)) return { ok: false, reason: '잘못된 콤보 요청입니다.', state };
+      const crng = createRng(hashIntentId('combo|' + event.eventId + '|' + (guild.seq.event || 0)));
+      guild.seq.event = (Number(guild.seq.event) || 0) + 1;
+      const res = GuildModules.resolvePartyCombo(guild, event, crng);
+      if (!res.ok && !res.alreadyProcessed) return { ok: false, reason: '콤보를 계산할 수 없습니다.', state };
+      s.rpg.guild = guild;
+      if (res.reason === 'combo_triggered' && res.bonusDamage > 0) {
+        effects.push({ type: 'GUILD_COMBO_RESULT', comboId: res.combo.id, comboName: res.combo.name, bonusDamage: res.bonusDamage, eventId: event.eventId });
+      }
       break;
     }
     default:

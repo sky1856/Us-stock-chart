@@ -7,9 +7,10 @@
 import { WORLD_CONTEXT } from './story.js';
 
 export const GEMINI_MODEL = 'gemini-2.5-flash';
+export const GEMINI_TIER = 'free'; // 제미나이 무료 티어 모델(유료 결제 없이 무료 할당량으로 사용 — 초과 시 로컬 대사 폴백)
 export const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 export const BANTER_TIMEOUT_MS = 3500;
-export const GEMINI_NOTICE = '외부(Google Gemini)로 프롬프트가 전송되며 API 요금이 발생할 수 있고, 새로고침 시 키가 초기화됩니다.';
+export const GEMINI_NOTICE = '외부(Google Gemini 무료 티어 모델 gemini-2.5-flash)로 프롬프트가 전송되며 API 요금이 발생할 수 있고, 새로고침 시 키가 초기화됩니다.';
 
 // 구버전(#105 이전) 탭 세션에 남은 키를 1회 정리한다 — 읽지 않고 삭제만 한다(닷 #112 리뷰).
 try { sessionStorage.removeItem('ashen:geminiKey'); } catch { /* 저장소 접근 불가 환경 */ }
@@ -66,6 +67,16 @@ const EVENT_HINT = {
   floor_enter: '새 층에 들어섰다. 동료가 짧은 전술 조언을 한다.',
   dungeon_event: '심연 던전에서 기묘한 사건이 일어났다. 동료가 짧게 반응한다.',
   advice: '리아 또는 코르반이 현재 전투 상황을 보고 전술 조언을 한다.',
+  // Batch 3 — 살아있는 AI 모험가(거점 마을·던전 동행) 및 길드 소식
+  ai_user_town: '거점 마을을 돌아다니는 AI 모험가 한 명이 지나가며 짧게 인사한다.',
+  ai_user_greet: '던전에서 만난 AI 모험가가 파티에게 먼저 말을 건다.',
+  ai_user_combat: 'AI 모험가가 함께 싸우며 짧게 외친다.',
+  ai_user_leave: 'AI 모험가가 던전을 떠나며 작별 인사를 한다.',
+  companion_chat: '동료가 길드나 전투에 대해 짧게 한마디 던진다.',
+  tactic_stance: '파티 전술 스탠스를 바꿨다. 동료가 반응한다.',
+  loot_dismantle: '전리품을 자동 분해했다. 동료가 한마디 한다.',
+  rune_craft: '룬을 합성하거나 룬워드를 발동했다. 동료가 감탄한다.',
+  faction: '세력 평판이나 길드 계급이 변했다. 동료가 반응한다.',
 };
 
 export function buildPrompt(event, data = {}) {
@@ -88,6 +99,64 @@ const FALLBACKS = {
   floor_enter: ['코르반: 적이 많다. 좁은 길로 몰아넣자.', '리아: 제 뒤를 쫓아오는 놈부터 노려요!', '카엘라: 뭉쳐 있으면 내 불꽃으로 쓸어주지.'],
   dungeon_event: ['리아: 잠깐… 방금 그림자가 움직였어요.', '코르반: 검은 소금 냄새다. 오염이 더 퍼졌어.'],
   advice: ['코르반: 내가 어그로를 끌 테니 뒤에서 때려!', '리아: 약점 간파 — 지금 놈에게 집중해요!'],
+  // Batch 3 — AI 모험가·길드 소식 로컬 폴백 풀(키 없을 때도 풍부하게)
+  ai_user_town: [
+    '모험가: 오늘 광장 룬빛이 유난히 밝네요. 대장간 불도 꺼지질 않아요.',
+    '모험가: 새 은화 감정은 믿을 만한가요? 전 상인 거래소에서 한 번 찍어보려고요.',
+    '모험가: 선술집에 새 의뢰가 붙었다던데, 심연 2층이라더군요.',
+    '모험가: 횃불 꼬리가 길게 늘어졌어요. 비 올라나 봐요.',
+    '모험가: 연금술사 할머니가 오늘도 물약 솥을 끓이고 있더라고요.',
+    '모험가: 성벽 감시탑에서 이상한 빛을 봤어요. 규열이 조금씩 커지는 건가요?',
+    '모험가: 모닥불 옆이 제일 따뜻해요. 같이 앉아요.',
+    '모험가: 세력 소문 포상금이 올랐다더니… 잿빛 결사대가 사람을 모으고 있다고요.',
+  ],
+  ai_user_greet: [
+    '모험가: 같은 길을 가는군요! 저도 이 층에서 몇 놈 처치하고 왔습니다.',
+    '모험가: 조심하세요. 예고 장판은 반드시 한 발 물러서야 해요.',
+    '모험가: 당신의 그 활… 꽤 날카롭던데요? 같이 가시죠!',
+    '모험가: 이 아래는 서로 등을 막아줘야 해요. 함께 가면 두 배로 버팁니다.',
+    '모험가: 코르반 님의 방패 소리가 들리네요. 뒤에 붙어서 갈게요!',
+    '모험가: 보스 제단 쪽은 아직 멀었어요. 보급 물약은 챙기셨나요?',
+  ],
+  ai_user_combat: [
+    '모험가: 오른쪽! 활이 구석에서 쏘고 있어요!',
+    '모험가: 내가 앞을 막을게요 — 지금이에요!',
+    '모험가: 축복의 빛이 좋아요. 한 번 더 부탁합니다!',
+    '모험가: 남은 놈은 챔피언뿐! 두꺼운 갑옷을 조심하세요!',
+    '모험가: 좋은 일격이었어요! 그 속도면 보스도 겁날걸요.',
+    '모험가: 물러서요, 붉은 선이 보여요!',
+  ],
+  ai_user_leave: [
+    '모험가: 저는 여기서 빠질게요. 살아 돌아오길 빌어요!',
+    '모험가: 다음에 선술집에서 만나요. 물약 한 잔 사리다.',
+    '모험가: 이 은화 한 닢… 제 몫으로 챙겨갑니다. 행운을!',
+  ],
+  companion_chat: [
+    '리아: 소문보다 이 던전이 더 위험하지만 — 보상은 확실해요.',
+    '코르반: 내 방패는 언제나 앞에 있다. 뒤에서 마음껏 때려라.',
+    '카엘라: 이 불꽃은 식지 않아. 내가 길을 밝혀줄게.',
+    '세라: 모두 무사히 돌아가는 것 — 그게 오늘의 목표예요.',
+    '발렌: 창은 앞으로 나가는 자의 것이다. 후퇴하지 않는다.',
+  ],
+  tactic_stance: [
+    '코르반: 선봉으로 밀어붙이자! 내가 길을 연다!',
+    '리아: 후위 호위가 좋아요 — 제 뒤를 살짝 지켜줘요.',
+    '코르반: 보스에게 화력을 모으자. 한 놈만 노려!',
+    '세라: 생존 우선 — 무리하지 말고 다치면 바로 빠져요.',
+  ],
+  loot_dismantle: [
+    '리아: 낡은 갑옷은 지금 정리하는 편이 좋아요. 강화석이 되겠네요.',
+    '코르반: 쓸 만한 것만 남기고 나머지는 대장간으로 보내자.',
+  ],
+  rune_craft: [
+    '카엘라: 잿불 룬 세 개가 하나로 합쳐졌어? 룬워드가 새겨질 것 같아.',
+    '리아: 룬워드가 발동했어요! 이 장비, 지금부터 뭔가 달라요.',
+    '코르반: 룬은 순서가 전부다. 잘못 박으면 힘이 잠기지.',
+  ],
+  faction: [
+    '리아: 소식 들어요? 세력 평판이 오르고 있어요. 길드 계급도 곧 오를 거예요.',
+    '코르반: 잿빛 결사대가 우리를 기억하기 시작했다. 계급이 한 단계 올랐군.',
+  ],
 };
 
 function hashStr(s) {
@@ -96,7 +165,8 @@ function hashStr(s) {
   return h >>> 0;
 }
 export function localBanter(event, data = {}) {
-  if (data.persona === 'companion' || (data.who && data.fallbackLine)) return data.fallbackLine;
+  if (data.fallbackLine) return data.fallbackLine;
+  if (data.persona === 'companion') return (FALLBACKS[event] || FALLBACKS.companion_chat)[0];
   const pool = FALLBACKS[event] || FALLBACKS.advice;
   const idx = hashStr(String(event) + '|' + String(data.who || '') + '|' + String(data.seed || '')) % pool.length;
   return pool[idx];
