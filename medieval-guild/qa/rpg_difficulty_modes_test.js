@@ -7,6 +7,8 @@ import def, {
   isDifficultyId, difficultyIndex, nextDifficulty, getDifficultyProfile,
   createDifficultyProgress, validateDifficultyProgress, canEnterDifficulty,
   attemptUnlockDifficulty, recordDifficultyClear,
+  FINAL_BOSS_RESULT_KIND, createFinalBossResult, validateFinalBossResult,
+  recordFinalBossClear,
   scaleElementalResist, scaleDropRate, scaleMonsterStats,
   getExclusiveDropCoefficient, exclusiveDropWeights,
   rollDrop, rollExclusiveDrop,
@@ -226,6 +228,141 @@ check('profile invalid', getDifficultyProfile('inferno').ok === false);
     === rollExclusiveDrop('hell', seq(0.8)).item);
   check('roll invalid difficulty', rollExclusiveDrop('inferno', seq(0)).reason === 'invalid_difficulty'
     && rollDrop(10, 'inferno', seq(0)).reason === 'invalid_difficulty');
+}
+
+// --- 통합: 최종 보스 결과 어댑터 (닷 보완) ---
+// 본편 연결 시나리오를 그대로 재현한다: 일반 보스 처치는 다음 난이도를
+// 열지 못하고, 해당 난이도 최종 보스 결과만 해금으로 이어진다.
+{
+  check('adapter in default export', def.recordFinalBossClear === recordFinalBossClear
+    && def.createFinalBossResult === createFinalBossResult
+    && def.FINAL_BOSS_RESULT_KIND === FINAL_BOSS_RESULT_KIND);
+  const finalResult = (difficulty, bossId) => createFinalBossResult({
+    bossKind: 'final', isFinalBoss: true, difficulty, bossId, defeated: true,
+  }).result;
+
+  // 1) 일반 보스: 발급 거부 + 결과 객체를 직접 넘겨도 해금 없음
+  let progress = fresh();
+  for (const bossKind of ['normal', 'regular', 'elite', 'miniboss', undefined]) {
+    const issued = createFinalBossResult({
+      bossKind, isFinalBoss: bossKind === undefined ? undefined : false,
+      difficulty: 'normal', bossId: 'gatekeeper', defeated: true,
+    });
+    check(`regular boss (${String(bossKind)}) issuance rejected`,
+      issued.ok === false && issued.reason === 'not_final_boss');
+  }
+  check('final kind but isFinalBoss false rejected', createFinalBossResult({
+    bossKind: 'final', isFinalBoss: false, difficulty: 'normal',
+    bossId: 'x', defeated: true,
+  }).reason === 'not_final_boss');
+  const regularResult = { bossKind: 'regular', isFinalBoss: false, difficulty: 'normal',
+    bossId: 'gatekeeper', defeated: true, bossDefeated: true };
+  const afterRegular = recordFinalBossClear(progress, regularResult);
+  check('regular boss result does not unlock nightmare', afterRegular.ok === false
+    && !canEnterDifficulty(afterRegular.progress, 'nightmare').allowed
+    && afterRegular.progress.cleared.length === 0);
+  check('progress unchanged after regular boss', JSON.stringify(progress) === JSON.stringify(fresh()));
+
+  // 2) 위조 플래그: 플래그만/형태 흉내/복사본 전부 거부
+  const forged = [
+    { bossDefeated: true },
+    { finalBossDefeated: true },
+    { finalBossDefeated: true, difficulty: 'normal' },
+    { kind: FINAL_BOSS_RESULT_KIND, bossKind: 'final', isFinalBoss: true,
+      difficulty: 'normal', bossId: 'abyss_lord', defeated: true, outcome: 'defeated' },
+    null, undefined, true, 'normal', [],
+  ];
+  forged.forEach((f, i) => {
+    const r = recordFinalBossClear(progress, f);
+    check(`forged flag #${i} rejected, no unlock`, r.ok === false
+      && r.reason === 'invalid_final_boss_result'
+      && !canEnterDifficulty(r.progress, 'nightmare').allowed);
+  });
+  const genuine = finalResult('normal', 'abyss_lord');
+  check('issued result frozen + valid', Object.isFrozen(genuine)
+    && validateFinalBossResult(genuine).ok
+    && validateFinalBossResult(genuine, 'normal').difficulty === 'normal');
+  check('spread copy of issued result rejected',
+    recordFinalBossClear(progress, { ...genuine }).ok === false);
+  check('JSON-restored copy rejected',
+    recordFinalBossClear(progress, JSON.parse(JSON.stringify(genuine))).ok === false);
+  check('Object.assign copy rejected',
+    validateFinalBossResult(Object.assign({}, genuine)).ok === false);
+
+  // 3) 미처치/모순/오염 descriptor 발급 거부 (무예외)
+  const badDescriptors = [
+    { bossKind: 'final', isFinalBoss: true, difficulty: 'normal', bossId: 'x', defeated: false },
+    { bossKind: 'final', isFinalBoss: true, difficulty: 'normal', bossId: 'x' },
+    { bossKind: 'final', isFinalBoss: true, difficulty: 'normal', bossId: 'x',
+      defeated: true, outcome: 'escaped' },
+    { bossKind: 'final', isFinalBoss: true, difficulty: 'normal', bossId: 'x',
+      defeated: true, finalBossDefeated: false },
+    { bossKind: 'final', isFinalBoss: true, difficulty: 'inferno', bossId: 'x', defeated: true },
+    { bossKind: 'final', isFinalBoss: true, difficulty: 'normal', bossId: '  ', defeated: true },
+    { bossKind: 'final', isFinalBoss: true, difficulty: 'normal', defeated: true },
+    null, 42, [],
+    { get bossKind() { throw new Error('boom'); } },
+  ];
+  badDescriptors.forEach((d, i) => {
+    check(`bad final-boss descriptor #${i} rejected`, createFinalBossResult(d).ok === false);
+  });
+  // getter가 읽을 때마다 값을 바꿔도 발급 결과는 최초 읽은 값으로 고정
+  let flips = 0;
+  const flipIssued = createFinalBossResult({
+    bossKind: 'final', isFinalBoss: true, bossId: 'x', defeated: true,
+    get difficulty() { flips += 1; return flips === 1 ? 'normal' : 'hell'; },
+  });
+  check('getter flip cannot change issued difficulty',
+    flipIssued.ok && flipIssued.result.difficulty === 'normal');
+
+  // 4) 다른 난이도 최종 보스: 기대 난이도 불일치 + 잠긴 난이도 건너뛰기 차단
+  const nightmareFinal = finalResult('nightmare', 'nightmare_abyss_lord');
+  const mismatch = recordFinalBossClear(progress, 'normal', nightmareFinal);
+  check('other-difficulty final boss mismatch rejected',
+    mismatch.ok === false && mismatch.reason === 'final_boss_difficulty_mismatch'
+    && !canEnterDifficulty(mismatch.progress, 'nightmare').allowed);
+  const skip = recordFinalBossClear(progress, nightmareFinal);
+  check('locked-difficulty final boss cannot skip-unlock',
+    skip.ok === false && skip.reason === 'difficulty_locked'
+    && skip.progress.unlocked.join() === 'normal' && skip.progress.cleared.length === 0);
+  const hellFinal = finalResult('hell', 'hell_abyss_lord');
+  check('hell final boss first cannot unlock anything',
+    recordFinalBossClear(progress, hellFinal).reason === 'difficulty_locked');
+  check('invalid expected difficulty rejected',
+    recordFinalBossClear(progress, 'inferno', genuine).reason === 'invalid_difficulty');
+
+  // 5) 정상 통합 흐름: 보통 최종 보스 → 악몽만, 악몽 일반 보스 → 지옥 안 열림,
+  //    악몽 최종 보스 → 지옥. 중복 기록 멱등.
+  const step1 = recordFinalBossClear(progress, 'normal', genuine);
+  check('normal final boss unlocks nightmare only', step1.ok
+    && step1.newlyUnlocked === 'nightmare' && step1.difficulty === 'normal'
+    && step1.bossId === 'abyss_lord' && step1.source === FINAL_BOSS_RESULT_KIND
+    && canEnterDifficulty(step1.progress, 'nightmare').allowed
+    && !canEnterDifficulty(step1.progress, 'hell').allowed);
+  check('input progress still unchanged', JSON.stringify(progress) === JSON.stringify(fresh()));
+  progress = step1.progress;
+  const dup = recordFinalBossClear(progress, genuine);
+  check('duplicate final boss record idempotent', dup.ok && dup.alreadyCleared
+    && dup.newlyUnlocked === null
+    && JSON.stringify(dup.progress) === JSON.stringify(progress));
+  const nightmareRegular = recordFinalBossClear(progress, {
+    bossKind: 'regular', isFinalBoss: false, difficulty: 'nightmare',
+    bossId: 'nightmare_gatekeeper', defeated: true, bossDefeated: true,
+  });
+  check('nightmare regular boss does not unlock hell', nightmareRegular.ok === false
+    && !canEnterDifficulty(nightmareRegular.progress, 'hell').allowed);
+  const step2 = recordFinalBossClear(progress, nightmareFinal);
+  check('nightmare final boss unlocks hell', step2.ok && step2.newlyUnlocked === 'hell'
+    && canEnterDifficulty(step2.progress, 'hell').allowed);
+  const step3 = recordFinalBossClear(step2.progress, hellFinal);
+  check('hell final boss clears with no next', step3.ok && step3.newlyUnlocked === null
+    && step3.progress.cleared.join() === 'normal,nightmare,hell'
+    && validateDifficultyProgress(step3.progress).ok);
+  // 오염 progress + 진짜 결과여도 거부, 입력 무변경
+  const corruptProgress = { unlocked: ['normal', 'hell'], cleared: [], bossDefeated: {} };
+  check('corrupt progress rejected via adapter',
+    recordFinalBossClear(corruptProgress, genuine).reason === 'invalid_progress'
+    && corruptProgress.unlocked.join() === 'normal,hell');
 }
 
 console.log(`rpg_difficulty_modes_test: ${pass} pass, ${fail} fail`);

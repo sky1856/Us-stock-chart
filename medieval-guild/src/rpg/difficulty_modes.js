@@ -24,6 +24,11 @@
 //   거부 시 예외를 던지지 않고 { ok:false, reason:'invalid_stats' } 반환.
 // - RNG: 함수형 rng() 또는 { next() } 양쪽을 받는다. 반환값이 유한하고
 //   0 <= v < 1 이 아니면 { ok:false, reason:'invalid_rng' } 로 거부한다.
+// - 본편 연결(닷 보완): 해금은 recordFinalBossClear 어댑터로만 연결한다.
+//   최종 보스 정산 코드가 createFinalBossResult로 발급한 결과 객체만
+//   받으며, 일반 보스 결과·다른 난이도 최종 보스 결과·플래그만 흉내 낸
+//   위조 객체({ bossDefeated:true } 등)는 해금으로 이어지지 않는다.
+//   recordDifficultyClear의 플래그 evidence는 하위호환용으로만 남긴다.
 // - 순수 함수: DOM 접근 없음, 내장 난수 없음, 입력 객체/배열을 변경하지 않는다.
 
 export const DIFFICULTIES = Object.freeze(['normal', 'nightmare', 'hell']);
@@ -242,6 +247,122 @@ export function recordDifficultyClear(progress, difficultyId, evidence) {
   return { ok: true, alreadyCleared, newlyUnlocked, progress: next };
 }
 
+// ------------------------------------------------- 최종 보스 결과 어댑터
+//
+// 신뢰 경계 명시: 모듈은 게임플레이의 진실(실제로 최종 보스를 잡았는지)
+// 자체를 검증할 수 없다. 대신 "최종 보스 정산 코드만 createFinalBossResult를
+// 호출한다"를 유일한 발급 지점으로 좁히고, 발급되지 않은 객체는 형태가
+// 아무리 그럴듯해도(플래그 위조·복사·직렬화 복원 포함) 거부한다.
+// 발급 결과는 동결(freeze)되고 모듈 비공개 WeakSet에 등록되며, 스프레드/
+// Object.assign/JSON 복원본은 등록이 없어 거부된다. 같은 모듈 인스턴스를
+// import해야 하며(상대 import 단일 경로), 결과 객체는 저장/복원 대상이
+// 아니다 — 영속화는 progress만 한다.
+
+export const FINAL_BOSS_RESULT_KIND = 'final_boss_result';
+
+const issuedFinalBossResults = new WeakSet();
+
+// 최종 보스 처치 결과 발급. descriptor 정규형:
+//   { bossKind:'final', isFinalBoss:true, difficulty:<id>,
+//     bossId:<비어 있지 않은 문자열|유한 숫자>, defeated:true,
+//     outcome?:'defeated' }
+// 일반/엘리트/미니 보스(bossKind가 'final'이 아니거나 isFinalBoss!==true),
+// 미처치(defeated!==true), 모순 플래그(finalBossDefeated:false 등),
+// 난이도/보스 id 누락은 발급 자체를 거부한다. 필드는 한 번씩만 읽어
+// getter가 검증 후 값을 바꾸는 경우를 차단한다.
+export function createFinalBossResult(descriptor) {
+  try {
+    if (!isPlainObject(descriptor)) return { ok: false, reason: 'invalid_final_boss_result' };
+    const bossKind = descriptor.bossKind;
+    const isFinalBoss = descriptor.isFinalBoss;
+    const difficulty = descriptor.difficulty;
+    const bossId = descriptor.bossId;
+    const defeated = descriptor.defeated;
+    const outcome = descriptor.outcome;
+    const bossDefeatedFlag = descriptor.bossDefeated;
+    const finalBossDefeatedFlag = descriptor.finalBossDefeated;
+    const clearedFlag = descriptor.cleared;
+    if (bossKind !== 'final' || isFinalBoss !== true) {
+      return { ok: false, reason: 'not_final_boss' };
+    }
+    if (!isDifficultyId(difficulty)) return { ok: false, reason: 'invalid_difficulty' };
+    const bossIdOk = (typeof bossId === 'string' && bossId.trim().length > 0)
+      || (typeof bossId === 'number' && Number.isFinite(bossId));
+    if (!bossIdOk) return { ok: false, reason: 'invalid_final_boss_result' };
+    if (defeated !== true || (outcome !== undefined && outcome !== 'defeated')) {
+      return { ok: false, reason: 'final_boss_not_defeated' };
+    }
+    if (bossDefeatedFlag === false || finalBossDefeatedFlag === false || clearedFlag === false) {
+      return { ok: false, reason: 'invalid_final_boss_result' };
+    }
+    const result = Object.freeze({
+      kind: FINAL_BOSS_RESULT_KIND,
+      bossKind: 'final',
+      isFinalBoss: true,
+      difficulty,
+      bossId,
+      defeated: true,
+      outcome: 'defeated',
+    });
+    issuedFinalBossResults.add(result);
+    return { ok: true, result };
+  } catch {
+    return { ok: false, reason: 'invalid_final_boss_result' };
+  }
+}
+
+// 발급된 최종 보스 결과인지 검증한다. expectedDifficulty를 주면 그 난이도의
+// 최종 보스 결과일 때만 통과한다(다른 난이도 보스로 해금 시도 차단).
+export function validateFinalBossResult(result, expectedDifficulty) {
+  try {
+    if (expectedDifficulty !== undefined && !isDifficultyId(expectedDifficulty)) {
+      return { ok: false, reason: 'invalid_difficulty' };
+    }
+    if (!isPlainObject(result) || !issuedFinalBossResults.has(result)) {
+      // 플래그 위조({bossDefeated:true}/{finalBossDefeated:true}), 형태만
+      // 흉내 낸 복사본, 일반 보스 결과 객체가 전부 여기서 거부된다.
+      return { ok: false, reason: 'invalid_final_boss_result' };
+    }
+    const kind = result.kind;
+    const bossKind = result.bossKind;
+    const isFinalBoss = result.isFinalBoss;
+    const difficulty = result.difficulty;
+    const bossId = result.bossId;
+    const defeated = result.defeated;
+    if (kind !== FINAL_BOSS_RESULT_KIND || bossKind !== 'final' || isFinalBoss !== true
+      || !isDifficultyId(difficulty) || defeated !== true) {
+      return { ok: false, reason: 'invalid_final_boss_result' };
+    }
+    if (expectedDifficulty !== undefined && difficulty !== expectedDifficulty) {
+      return { ok: false, reason: 'final_boss_difficulty_mismatch', difficulty };
+    }
+    return { ok: true, difficulty, bossId };
+  } catch {
+    return { ok: false, reason: 'invalid_final_boss_result' };
+  }
+}
+
+// 본편 연결용 해금 어댑터. 난이도는 결과 객체에서만 도출하므로 호출부가
+// 난이도와 보스 결과를 따로 조합해 어긋나게 전달할 수 없다.
+//   recordFinalBossClear(progress, result)
+//   recordFinalBossClear(progress, expectedDifficulty, result) — 기대 난이도 고정
+// 잠긴 난이도의 최종 보스 결과(건너뛰기)는 기존 규칙대로 difficulty_locked로
+// 차단되고, 중복 기록은 멱등이다. 거부 시 입력 progress는 바뀌지 않는다.
+export function recordFinalBossClear(progress, expectedOrResult, maybeResult) {
+  const hasExpected = typeof expectedOrResult === 'string';
+  const expectedDifficulty = hasExpected ? expectedOrResult : undefined;
+  const result = hasExpected ? maybeResult : expectedOrResult;
+  const v = validateFinalBossResult(result, expectedDifficulty);
+  if (!v.ok) {
+    const out = { ok: false, reason: v.reason };
+    if (validateDifficultyProgress(progress).ok) out.progress = cloneProgress(progress);
+    return out;
+  }
+  const recorded = recordDifficultyClear(progress, v.difficulty, { finalBossDefeated: true });
+  if (!recorded.ok) return recorded;
+  return { ...recorded, difficulty: v.difficulty, bossId: v.bossId, source: FINAL_BOSS_RESULT_KIND };
+}
+
 // ---------------------------------------------------------------- 스케일링
 
 function round2(v) {
@@ -409,6 +530,10 @@ export default {
   canEnterDifficulty,
   attemptUnlockDifficulty,
   recordDifficultyClear,
+  FINAL_BOSS_RESULT_KIND,
+  createFinalBossResult,
+  validateFinalBossResult,
+  recordFinalBossClear,
   scaleElementalResist,
   scaleDropRate,
   scaleMonsterStats,
