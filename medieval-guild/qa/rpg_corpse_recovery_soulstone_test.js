@@ -2,7 +2,8 @@
 // 실행: node medieval-guild/qa/rpg_corpse_recovery_soulstone_test.js
 import mod, {
   DEATH_PENALTY_BALANCE, SOULSTONE_REWARDS,
-  silverToCents, centsToSilver, createCorpseRecoveryState, validateCorpseRecoveryState,
+  silverToCents, centsToSilver, parseSilverLedger, formatSilverLedger,
+  createCorpseRecoveryState, validateCorpseRecoveryState,
   enterField, returnToTown, respawnInTown, syncLevel,
   applyDeath, recoverCorpse, sealSoulstone, purifySoulstone,
   getCorpseRecoverySummary, exportCorpseRecoveryState, importCorpseRecoveryState,
@@ -32,14 +33,21 @@ const s0 = createCorpseRecoveryState({
   level: 10, exp: 15000, levelFloorExp: 10000, silver: 1234.56,
 });
 check('fresh state valid', validateCorpseRecoveryState(s0).ok);
-check('fresh silver cents', s0.player.silverCents === 123456);
+check('fresh silver cents', s0.player.silverCents === 123456 && s0.player.silverRemainder === '0');
 check('fresh alive in town', s0.alive && s0.location.kind === 'town');
 let threw = false;
 try { createCorpseRecoveryState({ exp: 10, levelFloorExp: 20 }); } catch { threw = true; }
 check('floor above exp throws', threw);
+// 센트 미만 소수가 있는 실제 장부 잔액은 거부하지 않고 나머지를 보존한다(DOT 7845274622)
+const subCent = createCorpseRecoveryState({ silver: 1.005 });
+check('silver 3dp accepted with remainder', subCent.player.silverCents === 100
+  && subCent.player.silverRemainder === '0.005');
 threw = false;
-try { createCorpseRecoveryState({ silver: 1.005 }); } catch { threw = true; }
-check('silver 3dp throws', threw);
+try { createCorpseRecoveryState({ silver: -1 }); } catch { threw = true; }
+check('silver negative throws', threw);
+threw = false;
+try { createCorpseRecoveryState({ silver: NaN }); } catch { threw = true; }
+check('silver NaN throws', threw);
 threw = false;
 try { createCorpseRecoveryState({ level: 0 }); } catch { threw = true; }
 check('level 0 throws', threw);
@@ -253,7 +261,8 @@ check('reconnect purify replay no regrant', purifyAfterReconnect.ok
 const summaryBefore = getCorpseRecoverySummary(imported.state);
 const summaryAfter = getCorpseRecoverySummary(imported.state);
 check('query grants nothing', summaryBefore.ok && snap(summaryBefore) === snap(summaryAfter)
-  && summaryAfter.player.silver === 1050.25);
+  && summaryAfter.player.silver === 1050.25 && summaryAfter.player.silverExact === '1050.25'
+  && summaryAfter.player.silverCents === 105025 && summaryAfter.player.silverRemainder === '0');
 check('import corrupt json rejected', !importCorpseRecoveryState('{bad').ok);
 check('import null rejected', !importCorpseRecoveryState(null).ok);
 
@@ -309,6 +318,95 @@ check('recover invalid input', recoverCorpse(s0, {}).reason === 'invalid_input')
 check('seal invalid act', sealSoulstone(s0,
   { soulstoneId: 's', act: 9, bossId: 'b', bossKillId: 'k', turn: 1 }).reason === 'invalid_input');
 check('final state valid', validateCorpseRecoveryState(synced.state).ok);
+
+// --- DOT 보완 7845274622: 장부 소수 나머지 보존(BigInt 십진) ---
+// 파싱/포맷 왕복: 센트와 센트 미만 나머지가 정확히 분리·복원된다
+const ledger287 = parseSilverLedger(287.2089609);
+check('ledger 287.2089609 splits cents/remainder', ledger287 !== null
+  && ledger287.silverCents === 28720 && ledger287.silverRemainder === '0.0089609');
+check('ledger format roundtrip exact',
+  formatSilverLedger(ledger287.silverCents, ledger287.silverRemainder) === '287.2089609');
+check('ledger string trailing zero canonical',
+  snap(parseSilverLedger('287.20896090')) === snap(ledger287));
+check('ledger exponent number', snap(parseSilverLedger(1e-7))
+  === snap({ silverCents: 0, silverRemainder: '0.0000001' }));
+check('ledger cent-only canonical format', formatSilverLedger(105025, '0') === '1050.25'
+  && formatSilverLedger(10000, '0') === '100' && formatSilverLedger(5020, '0') === '50.2');
+// 큰 잔액도 BigInt 십진으로 정확히(부동소수점이면 나머지가 뭉개지는 자리)
+const bigLedger = parseSilverLedger('1234567890123.2089609');
+check('ledger big decimal exact', bigLedger.silverCents === 123456789012320
+  && formatSilverLedger(bigLedger.silverCents, bigLedger.silverRemainder)
+    === '1234567890123.2089609');
+check('ledger invalid rejected', parseSilverLedger(-0.01) === null
+  && parseSilverLedger(NaN) === null && parseSilverLedger(Infinity) === null
+  && parseSilverLedger('1e3') === null && parseSilverLedger('') === null
+  && parseSilverLedger(null) === null && parseSilverLedger({}) === null);
+check('format invalid rejected', formatSilverLedger(-1, '0') === null
+  && formatSilverLedger(100, '0.01') === null && formatSilverLedger(100, '0.00896090') === null);
+
+// 사망→재로드→회수→재로드: 패널티/회수는 센트만 반영, 소수 나머지는 전 구간 동일
+let d = createCorpseRecoveryState({
+  level: 10, exp: 15000, levelFloorExp: 10000, silver: 287.2089609,
+  locationKind: 'field', act: 1, zoneId: 'blood_wastes',
+});
+check('init 287.2089609 no RangeError', validateCorpseRecoveryState(d).ok
+  && getCorpseRecoverySummary(d).player.silverExact === '287.2089609'
+  && getCorpseRecoverySummary(d).player.silver === 287.2089609);
+const dDeathInput = {
+  deathId: 'dd1', act: 1, zoneId: 'blood_wastes', x: 3, y: 4, turn: 1, equipmentIds: ['ring-1'],
+};
+const dDied = applyDeath(d, dDeathInput);
+// 센트 28720의 10% = 2872c 차감, 회수 가능 75% = 2154c. 나머지 0.0089609는 불변.
+check('death cent penalty only', dDied.ok && dDied.corpse.silverLostCents === 2872
+  && dDied.corpse.silverRecoverableCents === 2154
+  && dDied.penalty.silverLost === 28.72 && dDied.penalty.silverRecoverable === 21.54);
+check('death balance keeps remainder exact',
+  getCorpseRecoverySummary(dDied.state).player.silverExact === '258.4889609'
+  && dDied.state.player.silverRemainder === '0.0089609');
+// 재로드 후 사망 재전송: 재차감 없음, 정밀도 유지
+const dReload1 = importCorpseRecoveryState(exportCorpseRecoveryState(dDied.state).json);
+check('reload after death exact', dReload1.ok
+  && getCorpseRecoverySummary(dReload1.state).player.silverExact === '258.4889609');
+const dDeathReplay = applyDeath(dReload1.state, dDeathInput);
+check('reload death replay no double deduction', dDeathReplay.ok && dDeathReplay.duplicate
+  && getCorpseRecoverySummary(dDeathReplay.state).player.silverExact === '258.4889609');
+d = respawnInTown(dReload1.state, { eventId: 'dr1', turn: 2 }).state;
+d = enterField(d, { eventId: 'de1', act: 1, zoneId: 'blood_wastes', turn: 3 }).state;
+const dRecovered = recoverCorpse(d, { corpseId: 'corpse:dd1', recoveryId: 'drec1', turn: 4 });
+check('recover cent reward only', dRecovered.ok && dRecovered.reward.silver === 21.54
+  && getCorpseRecoverySummary(dRecovered.state).player.silverExact === '280.0289609'
+  && dRecovered.state.player.silverRemainder === '0.0089609');
+// 재로드 후 회수 재전송/새 ID 재시도: 재지급 없음, 정밀도 유지
+const dReload2 = importCorpseRecoveryState(exportCorpseRecoveryState(dRecovered.state).json);
+check('reload after recover exact', dReload2.ok
+  && getCorpseRecoverySummary(dReload2.state).player.silverExact === '280.0289609');
+const dRecoverReplay = recoverCorpse(dReload2.state,
+  { corpseId: 'corpse:dd1', recoveryId: 'drec1', turn: 4 });
+check('reload recover replay no regrant', dRecoverReplay.ok && dRecoverReplay.duplicate
+  && getCorpseRecoverySummary(dRecoverReplay.state).player.silverExact === '280.0289609');
+const dRecoverAgain = recoverCorpse(dReload2.state,
+  { corpseId: 'corpse:dd1', recoveryId: 'drec2', turn: 5 });
+check('reload recover again rejected no regrant', !dRecoverAgain.ok
+  && dRecoverAgain.reason === 'already_recovered'
+  && getCorpseRecoverySummary(dRecoverAgain.state).player.silverExact === '280.0289609');
+// 오염된 나머지(센트 이상/비정규형)는 재로드에서 거부
+const tamperedRemainder = JSON.parse(exportCorpseRecoveryState(dRecovered.state).json);
+tamperedRemainder.player.silverRemainder = '0.01';
+check('tampered remainder rejected on reload', !importCorpseRecoveryState(tamperedRemainder).ok);
+tamperedRemainder.player.silverRemainder = '0.00896090';
+check('non-canonical remainder rejected on reload',
+  !importCorpseRecoveryState(tamperedRemainder).ok);
+// 영혼석 정화 보상(센트)도 나머지를 건드리지 않는다
+let dStone = createCorpseRecoveryState({
+  silver: '287.2089609', locationKind: 'field', act: 1, zoneId: 'blood_wastes',
+});
+dStone = sealSoulstone(dStone, {
+  soulstoneId: 'dss1', act: 1, bossId: 'boss1', bossKillId: 'dkill1', turn: 1,
+}).state;
+dStone = returnToTown(dStone, { eventId: 'dret1', turn: 2 }).state;
+const dPurified = purifySoulstone(dStone, { soulstoneId: 'dss1', purifyId: 'dp1', turn: 3 });
+check('purify keeps remainder exact', dPurified.ok
+  && getCorpseRecoverySummary(dPurified.state).player.silverExact === '387.2089609');
 
 console.log(`rpg_corpse_recovery_soulstone_test: ${pass} pass, ${fail} fail`);
 if (fail > 0) process.exit(1);

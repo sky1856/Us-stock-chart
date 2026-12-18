@@ -11,7 +11,7 @@
 //   2) 시체 회수 표시 + 경험치/은화/장비 보상 지급은 recoverCorpse 한 번의 전이로만 일어난다.
 //   3) 영혼석 정화 표시 + 보상 지급은 purifySoulstone 한 번의 전이로만 일어난다.
 //   호출자는 반환된 상태를 통째로 저장해야 하며, 패널티/보상 기록을 별도 원장에 복제하면 안 된다.
-//   이 모듈의 player(exp/silverCents)가 사망·회수·정화에 관한 단일 기록이다.
+//   이 모듈의 player(exp/silverCents/silverRemainder)가 사망·회수·정화에 관한 단일 기록이다.
 //
 // 멱등/재지급 금지:
 //   - 같은 deathId/recoveryId/purifyId/이벤트 ID의 동일 페이로드 재전송(재접속·재로드 포함)은
@@ -25,16 +25,20 @@
 //   - 회수량은 사망 시점에 시체에 기록된 expRecoverable(<= expLost)만 지급하며 한 번만 지급한다.
 //   - 미회수 시체에 든 장비는 다른 시체에 다시 떨어뜨릴 수 없다(장비 복제 차단).
 //
-// 소수 은화:
-//   - 은화는 내부적으로 정수 센트(silverCents, 1은화=100센트)로만 다룬다. 부동소수점 누적 오차 없음.
-//   - 외부 입력 은화는 소수점 2자리까지만 허용하고, 그 이상 정밀도/음수/NaN은 거부한다.
+// 소수 은화(DOT 보완 7845274622):
+//   - 실제 장부 잔액은 센트 미만 소수(예: 287.2089609)를 가질 수 있다. 초기화에서 거부하지 않는다.
+//   - 잔액은 BigInt 십진 파싱으로 정수 센트(silverCents, 1은화=100센트)와
+//     센트 미만 나머지(silverRemainder, 정규 십진 문자열)로 나눠 보존한다.
+//   - 사망 패널티·회수·정화 보상은 센트 단위로만 계산해 silverCents에 정확히 반영하고,
+//     silverRemainder는 어떤 전이에서도 건드리지 않는다(소수 정밀도 그대로 유지).
+//   - 음수/NaN/비유한/형식이 틀린 잔액, 센트가 안전정수 범위를 넘는 잔액은 거부한다.
 //
 // 패널티·보상 수치는 확정 밸런스가 아닌 별도 밸런스 가설(DEATH_PENALTY_BALANCE,
 // SOULSTONE_REWARDS)로 분리했다(DOT 조건). applyDeath의 balance 옵션으로 교체할 수 있다.
 //
 // 상태 형태:
 //   { version:1, lastTurn,
-//     player:{ level, exp, levelFloorExp, silverCents },
+//     player:{ level, exp, levelFloorExp, silverCents, silverRemainder },
 //     alive, location:{ kind:'town'|'field', act, zoneId|null },
 //     corpses:{ [corpseId]:{ corpseId, deathId, act, zoneId, x, y, equipmentIds[],
 //                             expLost, expRecoverable, silverLostCents, silverRecoverableCents,
@@ -110,6 +114,67 @@ export function centsToSilver(cents) {
   return cents / SILVER_CENTS_PER_SILVER;
 }
 
+// 센트 미만 나머지(silverRemainder)의 정규형: '0' 또는 0.00…꼴(끝자리 0 아님, 0.01 미만).
+function isValidSilverRemainder(v) {
+  return v === '0' || (typeof v === 'string' && /^0\.00\d*[1-9]$/.test(v));
+}
+
+// 숫자 입력의 지수 표기(1e-7 등)를 십진 문자열로 펼친다. String(number)는 최단 왕복 표기라
+// 장부에 적힌 십진값(287.2089609)을 그대로 되돌려준다.
+function expandExponential(text) {
+  const m = /^(-?\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(text);
+  if (!m) return text;
+  const sign = m[1].startsWith('-') ? '-' : '';
+  const digits = m[1].replace('-', '') + (m[2] || '');
+  const point = m[1].replace('-', '').length + Number(m[3]);
+  if (point <= 0) return `${sign}0.${'0'.repeat(-point)}${digits}`;
+  if (point >= digits.length) return sign + digits + '0'.repeat(point - digits.length);
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+
+// 실제 장부 잔액(숫자 또는 십진 문자열)을 BigInt 십진 연산으로 센트+나머지로 나눈다.
+// 부동소수점 곱셈을 거치지 않으므로 소수 나머지가 정확히 보존된다. 잘못된 입력은 null.
+export function parseSilverLedger(silver) {
+  let text;
+  if (typeof silver === 'number') {
+    if (!Number.isFinite(silver) || silver < 0) return null;
+    text = expandExponential(String(silver));
+  } else if (typeof silver === 'string') {
+    text = silver;
+  } else return null;
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!m) return null;
+  const frac = m[2] || '';
+  const scaled = BigInt(m[1] + frac); // 잔액 * 10^frac.length
+  let cents;
+  let silverRemainder = '0';
+  if (frac.length <= 2) {
+    cents = scaled * 10n ** BigInt(2 - frac.length);
+  } else {
+    const subCentScale = 10n ** BigInt(frac.length - 2);
+    cents = scaled / subCentScale;
+    const rest = scaled % subCentScale;
+    if (rest !== 0n) {
+      const restDigits = rest.toString().padStart(frac.length - 2, '0');
+      silverRemainder = `0.00${restDigits}`.replace(/0+$/, '');
+    }
+  }
+  if (cents > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return { silverCents: Number(cents), silverRemainder };
+}
+
+// 센트+나머지를 정규 십진 문자열로 되돌린다(예: 28720, '0.0089609' -> '287.2089609').
+export function formatSilverLedger(silverCents, silverRemainder) {
+  if (!isNonNegInt(silverCents) || !isValidSilverRemainder(silverRemainder)) return null;
+  const whole = (BigInt(silverCents) / 100n).toString();
+  const centPart = (BigInt(silverCents) % 100n).toString().padStart(2, '0');
+  if (silverRemainder === '0') {
+    const trimmed = centPart.replace(/0+$/, '');
+    return trimmed ? `${whole}.${trimmed}` : whole;
+  }
+  return `${whole}.${centPart}${silverRemainder.slice(4)}`;
+}
+
 // 비율(소수점 4자리까지)을 베이시스포인트 정수로 바꿔 정수 연산만으로 절삭한다.
 function rateToBp(rate) {
   if (!isFiniteNumber(rate) || rate < 0 || rate > 1) return null;
@@ -144,16 +209,16 @@ export function createCorpseRecoveryState(options = {}) {
     level = 1, exp = 0, levelFloorExp = 0, silver = 0,
     locationKind = 'town', act = 1, zoneId = null,
   } = options;
-  const silverCents = silverToCents(silver);
+  const ledger = parseSilverLedger(silver);
   const valid = isPosInt(level) && isNonNegInt(exp) && isNonNegInt(levelFloorExp)
-    && levelFloorExp <= exp && silverCents !== null && isAct(act)
+    && levelFloorExp <= exp && ledger !== null && isAct(act)
     && ((locationKind === 'town' && zoneId === null)
       || (locationKind === 'field' && isNonEmptyString(zoneId)));
   if (!valid) throw new RangeError('invalid initial corpse recovery state');
   return {
     version: 1,
     lastTurn: 0,
-    player: { level, exp, levelFloorExp, silverCents },
+    player: { level, exp, levelFloorExp, ...ledger },
     alive: true,
     location: { kind: locationKind, act, zoneId },
     corpses: {},
@@ -185,11 +250,13 @@ export function validateCorpseRecoveryState(state) {
   if (!isPlainObject(state) || !hasExactKeys(state, STATE_KEYS)) return corrupt('shape');
   if (state.version !== 1 || !isNonNegInt(state.lastTurn)) return corrupt('version');
   const p = state.player;
-  if (!isPlainObject(p) || !hasExactKeys(p, ['level', 'exp', 'levelFloorExp', 'silverCents'])) {
+  if (!isPlainObject(p)
+    || !hasExactKeys(p, ['level', 'exp', 'levelFloorExp', 'silverCents', 'silverRemainder'])) {
     return corrupt('player');
   }
   if (!isPosInt(p.level) || !isNonNegInt(p.exp) || !isNonNegInt(p.levelFloorExp)
-    || p.levelFloorExp > p.exp || !isNonNegInt(p.silverCents)) return corrupt('player_values');
+    || p.levelFloorExp > p.exp || !isNonNegInt(p.silverCents)
+    || !isValidSilverRemainder(p.silverRemainder)) return corrupt('player_values');
   if (typeof state.alive !== 'boolean') return corrupt('alive');
   const loc = state.location;
   if (!isPlainObject(loc) || !hasExactKeys(loc, ['kind', 'act', 'zoneId']) || !isAct(loc.act)) {
@@ -430,6 +497,7 @@ export function applyDeath(state, input, balance) {
     return reject(state, 'amount_too_large');
   }
   const expLost = applyRateFloor(progress, bp.expLossRate);
+  // 패널티는 센트 부분에만 계산한다. 센트 미만 나머지(silverRemainder)는 차감 대상이 아니다.
   const silverLostCents = applyRateFloor(state.player.silverCents, bp.silverLossRate);
   const expRecoverable = applyRateFloor(expLost, bp.expRecoveryRate);
   const silverRecoverableCents = applyRateFloor(silverLostCents, bp.silverRecoveryRate);
@@ -444,7 +512,7 @@ export function applyDeath(state, input, balance) {
   };
   const next = cloneState(state);
   next.player.exp -= expLost; // progress 비율만 차감하므로 levelFloorExp 이상, 음수 불가
-  next.player.silverCents -= silverLostCents;
+  next.player.silverCents -= silverLostCents; // 차감액(센트)만 반영, 나머지는 그대로
   next.alive = false;
   next.corpses[corpseId] = corpse;
   next.deathIds[deathId] = corpseId;
@@ -499,7 +567,7 @@ export function recoverCorpse(state, input) {
   const next = cloneState(state);
   const target = next.corpses[corpseId];
   next.player.exp += target.expRecoverable;
-  next.player.silverCents += target.silverRecoverableCents;
+  next.player.silverCents += target.silverRecoverableCents; // 회수액(센트)만 반영, 나머지는 그대로
   target.status = 'recovered';
   target.recoveredTurn = turn;
   target.recoveryId = recoveryId;
@@ -594,7 +662,7 @@ export function purifySoulstone(state, input) {
   const next = cloneState(state);
   const target = next.soulstones[soulstoneId];
   next.player.exp += target.reward.exp;
-  next.player.silverCents += target.reward.silverCents;
+  next.player.silverCents += target.reward.silverCents; // 보상(센트)만 반영, 나머지는 그대로
   target.status = 'purified';
   target.purifiedTurn = turn;
   target.purifyId = purifyId;
@@ -628,7 +696,11 @@ export function getCorpseRecoverySummary(state) {
       level: state.player.level,
       exp: state.player.exp,
       levelFloorExp: state.player.levelFloorExp,
-      silver: centsToSilver(state.player.silverCents),
+      // silver는 기존 숫자 표기, silverExact는 소수 나머지를 뭉개지 않는 정규 십진 문자열.
+      silver: Number(formatSilverLedger(state.player.silverCents, state.player.silverRemainder)),
+      silverExact: formatSilverLedger(state.player.silverCents, state.player.silverRemainder),
+      silverCents: state.player.silverCents,
+      silverRemainder: state.player.silverRemainder,
     },
     unrecoveredCorpses: unrecovered,
     soulstones: Object.values(state.soulstones).map((s) => ({
@@ -654,7 +726,8 @@ export function importCorpseRecoveryState(json) {
 
 export default {
   SILVER_CENTS_PER_SILVER, ACTS, DEATH_PENALTY_BALANCE, SOULSTONE_REWARDS,
-  silverToCents, centsToSilver, createCorpseRecoveryState, validateCorpseRecoveryState,
+  silverToCents, centsToSilver, parseSilverLedger, formatSilverLedger,
+  createCorpseRecoveryState, validateCorpseRecoveryState,
   enterField, returnToTown, respawnInTown, syncLevel,
   applyDeath, recoverCorpse, sealSoulstone, purifySoulstone,
   getCorpseRecoverySummary, exportCorpseRecoveryState, importCorpseRecoveryState,
