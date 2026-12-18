@@ -33,6 +33,29 @@
 //   - 층 스케일: 1층 1.0배에서 층당 +2%, 51층 이상 2.0배로 캡.
 //     난이도 배율: 보통 1 · 악몽 1.25 · 지옥 1.5. 저항은 스케일하지
 //     않는다(캡 75가 곧 상한이라 층으로 부풀리지 않는다).
+//
+// 저항 합산 규칙 (단위: 전부 퍼센트포인트 %p, 40 = 40%)
+//   최종 저항 = clamp(기본 저항 + 난이도 저항 + 수식어 저항, -100, 75)
+//   세 성분 모두 같은 %p 단위이며 어느 성분도 다른 성분을 덮어쓰지
+//   않는다. 예: 기본 화염 40 + 난이도 0 + 수식어 10 = 50.
+//   - effects.resistances: 수식어분만 캡 75로 자른 값(기존 호환용).
+//     최종 저항이 아니므로 몬스터 기본 저항에 그대로 대입하면 안 된다.
+//   - effects.affixResistances: 캡 전 수식어 합산 원값(델타).
+//     기본이 음수(취약)일 때 캡 전 합산해야 정확하므로 최종 계산은
+//     이 원값을 쓴다. 예: 기본 -20 + 수식어 원값 80 = 60 (75로 먼저
+//     자르면 55가 되는 오류 방지).
+//   - effects.finalResistances: 위 식으로 합산·캡 적용한 최종값.
+//   applyAffixesToMonster도 같은 식으로 monster.resistances(기본)를
+//   보존해 합산한다. 난이도 저항은 options.difficultyResistances >
+//   monster.difficultyResistances > effects.difficultyResistances 순으로
+//   한 출처만 쓴다(같은 값을 두 곳에 넣어도 이중 합산하지 않음).
+//
+// 사망 효과 멱등성
+//   deathTriggers는 순수 피해 계산만 한다(호출할 때마다 같은 결과).
+//   본편은 resolveDeathTriggersOnce(effects, { maxHp, deathId }, ledger)를
+//   써야 하며, 같은 deathId는 원장(ledger)에 기록된 뒤 재호출·저장/
+//   재로드 후에도 다시 발동하지 않는다. 원장은 JSON 직렬화 가능한
+//   plain object이며, 반환된 새 원장을 저장본에 반영해야 한다.
 
 function isPlainObject(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -104,7 +127,41 @@ export const CAPS = Object.freeze({
   armorIgnorePct: 75,      // 방어 무시 (%)
   auraRadius: 6,           // 오라 반경
   triggerDamageMult: 1,    // 트리거 피해 (몬스터 최대 체력 대비 비율) 상한
+  resistanceMin: -100,     // 최종 저항 하한 (%p, 취약 표현 허용)
 });
+
+export const RESISTANCE_ELEMENTS = Object.freeze(
+  ['fire', 'cold', 'lightning', 'poison', 'physical', 'magic']);
+export const RESISTANCE_UNIT = 'percentage_points'; // %p
+export const RESISTANCE_CAP = CAPS.resistance;
+export const RESISTANCE_MIN = CAPS.resistanceMin;
+
+const ELEMENTAL_DAMAGE_ELEMENTS = Object.freeze(
+  ['fire', 'cold', 'lightning', 'poison', 'magic']);
+
+// 저항 객체를 6원소 전부 있는 정규형으로. undefined면 0으로 채운다.
+// 미지 원소·비유한·|값|>100(%p 성분 범위 밖)이면 null(오염).
+function normalizeResistances(value) {
+  const out = { fire: 0, cold: 0, lightning: 0, poison: 0, physical: 0, magic: 0 };
+  if (value === undefined) return out;
+  if (!isPlainObject(value)) return null;
+  for (const key of Object.keys(value)) {
+    if (!RESISTANCE_ELEMENTS.includes(key)) return null;
+    const v = safeGet(value, key);
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < -100 || v > 100) return null;
+    out[key] = v;
+  }
+  return out;
+}
+
+function sumResistances(base, difficulty, affixRaw) {
+  const out = {};
+  for (const el of RESISTANCE_ELEMENTS) {
+    out[el] = round4(clamp(base[el] + difficulty[el] + affixRaw[el],
+      RESISTANCE_MIN, RESISTANCE_CAP));
+  }
+  return out;
+}
 
 // 수식어 정의. resist/배율은 기본값이며 층·난이도·등급 스케일이
 // computeAffixEffects에서 적용된다(저항 제외).
@@ -246,7 +303,7 @@ function isUsableRng(rng) {
 //         rank, draws, effects }
 // 실패: { ok:false, error, affixes:[], affixIds:[], draws }
 //   error: invalid_input | invalid_floor | invalid_difficulty |
-//          invalid_rank | invalid_seed | invalid_rng
+//          invalid_rank | invalid_seed | invalid_rng | invalid_resistances
 export function rollEliteAffixes(input) {
   const fail = (error, draws = 0) => ({
     ok: false, error, affixes: [], affixIds: [], count: 0, draws,
@@ -259,6 +316,11 @@ export function rollEliteAffixes(input) {
     if (!isValidFloor(floor)) return fail('invalid_floor');
     if (!difficulty) return fail('invalid_difficulty');
     if (!rank) return fail('invalid_rank');
+    const baseResistances = normalizeResistances(safeGet(input, 'baseResistances'));
+    const difficultyResistances = normalizeResistances(safeGet(input, 'difficultyResistances'));
+    if (baseResistances === null || difficultyResistances === null) {
+      return fail('invalid_resistances');
+    }
 
     const externalRng = safeGet(input, 'rng');
     let rng;
@@ -288,7 +350,8 @@ export function rollEliteAffixes(input) {
       picked.push(pool[i]);
     }
 
-    const effects = computeAffixEffects(picked.map((a) => a.id), { floor, difficulty, rank });
+    const effects = computeAffixEffects(picked.map((a) => a.id),
+      { floor, difficulty, rank, baseResistances, difficultyResistances });
     return {
       ok: true,
       affixes: picked,
@@ -322,6 +385,11 @@ export function computeAffixEffects(affixIds, context) {
     if (!isValidFloor(floor)) return fail('invalid_floor');
     if (!difficulty) return fail('invalid_difficulty');
     if (!rank) return fail('invalid_rank');
+    const baseResistances = normalizeResistances(safeGet(context, 'baseResistances'));
+    const difficultyResistances = normalizeResistances(safeGet(context, 'difficultyResistances'));
+    if (baseResistances === null || difficultyResistances === null) {
+      return fail('invalid_resistances');
+    }
 
     const seen = new Set();
     const defs = [];
@@ -402,9 +470,13 @@ export function computeAffixEffects(affixIds, context) {
       }
     }
 
+    // affixResistances는 캡 전 원값 델타, resistances는 기존 호환용 캡값.
+    const affixResistances = { ...resistances };
     for (const el of Object.keys(resistances)) {
       resistances[el] = clamp(resistances[el], 0, CAPS.resistance);
     }
+    const finalResistances = sumResistances(
+      baseResistances, difficultyResistances, affixResistances);
     for (const el of Object.keys(elementalDamage)) {
       elementalDamage[el] = round4(clamp(elementalDamage[el], 0, CAPS.elementalDamage));
     }
@@ -417,7 +489,14 @@ export function computeAffixEffects(affixIds, context) {
         difficulty,
         rank,
         scale: round4(scale),
+        resistanceUnit: RESISTANCE_UNIT,
+        resistanceCap: RESISTANCE_CAP,
+        resistanceMin: RESISTANCE_MIN,
+        baseResistances,
+        difficultyResistances,
+        affixResistances,
         resistances,
+        finalResistances,
         elementalDamage,
         attackSpeedMult: round4(clamp(1 + attackSpeedBonus, 1, CAPS.attackSpeedMult)),
         moveSpeedMult: round4(clamp(1 + moveSpeedBonus, 1, CAPS.moveSpeedMult)),
@@ -461,8 +540,9 @@ export function calculateTriggerDamage(trigger, context) {
   }
 }
 
-// 사망 시 발동하는 트리거만 골라 피해까지 산출한다.
-// effects는 computeAffixEffects/rollEliteAffixes의 effects 객체.
+// 사망 시 발동하는 트리거만 골라 피해까지 산출한다(순수 계산, 멱등 보장
+// 없음). 본편 발동은 resolveDeathTriggersOnce를 써야 같은 사망 ID당
+// 1회로 제한된다. effects는 computeAffixEffects/rollEliteAffixes의 객체.
 export function deathTriggers(effects, context) {
   try {
     if (!isPlainObject(effects) || !Array.isArray(safeGet(effects, 'triggers'))) return null;
@@ -481,13 +561,125 @@ export function deathTriggers(effects, context) {
   }
 }
 
+// ---- 사망 효과 멱등 원장 ----------------------------------------------------
+// 같은 사망 ID당 1회만 발동한다. 원장은 { processedDeathIds: string[] }
+// plain object라 JSON으로 저장/재로드해도 중복 차단이 유지된다.
+// deathId는 비어 있지 않은 문자열 또는 유한 숫자를 받으며 문자열로
+// 정규화한다(숫자 7과 문자열 '7'은 같은 사망으로 본다).
+
+function normalizeDeathId(value) {
+  if (typeof value === 'string') {
+    return (value.length > 0 && value.length <= 256 && value.trim().length > 0)
+      ? value : null;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return null;
+}
+
+// 원장 정규화: undefined면 빈 원장, 오염이면 null. 입력은 변경하지 않는다.
+function normalizeLedger(ledger) {
+  if (ledger === undefined) return { processedDeathIds: [] };
+  if (!isPlainObject(ledger)) return null;
+  const ids = safeGet(ledger, 'processedDeathIds');
+  if (!Array.isArray(ids)) return null;
+  const seen = new Set();
+  const out = [];
+  for (const raw of ids) {
+    const id = normalizeDeathId(raw);
+    if (id === null) return null;
+    if (!seen.has(id)) { seen.add(id); out.push(id); }
+  }
+  return { processedDeathIds: out };
+}
+
+export function createDeathTriggerLedger(processedDeathIds) {
+  try {
+    if (processedDeathIds === undefined) return { processedDeathIds: [] };
+    return normalizeLedger({ processedDeathIds });
+  } catch {
+    return null;
+  }
+}
+
+export function serializeDeathTriggerLedger(ledger) {
+  try {
+    const normalized = normalizeLedger(ledger);
+    return normalized === null ? null : JSON.stringify(normalized);
+  } catch {
+    return null;
+  }
+}
+
+// 저장본(JSON 문자열 또는 이미 파싱된 객체)에서 원장 복원. 오염이면 null.
+export function restoreDeathTriggerLedger(saved) {
+  try {
+    const parsed = typeof saved === 'string' ? JSON.parse(saved) : saved;
+    return normalizeLedger(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function isDeathProcessed(ledger, deathId) {
+  try {
+    const normalized = normalizeLedger(ledger);
+    const id = normalizeDeathId(deathId);
+    if (normalized === null || id === null) return null;
+    return normalized.processedDeathIds.includes(id);
+  } catch {
+    return null;
+  }
+}
+
+// resolveDeathTriggersOnce(effects, { maxHp, deathId }, ledger)
+// - 처음 보는 deathId: { ok:true, duplicate:false, triggers, ledger:새 원장 }
+//   본편은 반환된 ledger를 저장본에 반영해야 재로드 후에도 차단된다.
+// - 이미 처리한 deathId: { ok:true, duplicate:true, triggers:[], ledger }
+// - 오염 입력/피해 산출 실패: { ok:false, error, triggers:null, ledger }
+//   실패 시에는 원장에 기록하지 않으므로 올바른 입력으로 재시도할 수 있다.
+// 입력 ledger와 effects는 변경하지 않는다.
+export function resolveDeathTriggersOnce(effects, context, ledger) {
+  const normalizedLedger = (() => {
+    try { return normalizeLedger(ledger); } catch { return null; }
+  })();
+  const fail = (error) => ({
+    ok: false, error, duplicate: false, deathId: null,
+    triggers: null, ledger: normalizedLedger,
+  });
+  try {
+    if (normalizedLedger === null) return fail('invalid_ledger');
+    if (!isPlainObject(context)) return fail('invalid_input');
+    const deathId = normalizeDeathId(safeGet(context, 'deathId'));
+    if (deathId === null) return fail('invalid_death_id');
+    if (normalizedLedger.processedDeathIds.includes(deathId)) {
+      return {
+        ok: true, error: null, duplicate: true, deathId,
+        triggers: [], ledger: normalizedLedger,
+      };
+    }
+    const triggers = deathTriggers(effects, context);
+    if (triggers === null) return fail('invalid_input');
+    return {
+      ok: true, error: null, duplicate: false, deathId, triggers,
+      ledger: { processedDeathIds: [...normalizedLedger.processedDeathIds, deathId] },
+    };
+  } catch {
+    return fail('invalid_input');
+  }
+}
+
 // ---- 몬스터 적용 ------------------------------------------------------------
-// applyAffixesToMonster(monster, effects) — 새 객체를 반환하고 입력
-// 몬스터는 변경하지 않는다. base 스탯이 오염됐으면 null.
-// monster: { hp, maxHp, damage, attackSpeed, moveSpeed, ... } (숫자 필드만 사용)
-export function applyAffixesToMonster(monster, effects) {
+// applyAffixesToMonster(monster, effects, options?) — 새 객체를 반환하고
+// 입력 몬스터는 변경하지 않는다. base 스탯이 오염됐으면 null.
+// monster: { hp, maxHp, damage, attackSpeed, moveSpeed, resistances?,
+//   difficultyResistances?, elementalDamage?, lifeStealPct?, ... }
+// 저항은 기본+난이도+수식어 델타(%p) 합산 후 캡 75/하한 -100이며
+// 기존 저항을 보존한다. 배율은 기존값에 곱하고, 가산 스탯(흡혈·
+// 마나연소·방어무시·분열·원소피해)은 기존값에 더한 뒤 캡을 적용한다.
+export function applyAffixesToMonster(monster, effects, options) {
   try {
     if (!isPlainObject(monster) || !isPlainObject(effects)) return null;
+    if (options !== undefined && !isPlainObject(options)) return null;
     const num = (obj, key, fallback) => {
       const v = safeGet(obj, key);
       if (v === undefined) return fallback;
@@ -501,16 +693,126 @@ export function applyAffixesToMonster(monster, effects) {
     const moveSpeedMult = num(effects, 'moveSpeedMult', 1);
     if ([damage, attackSpeed, moveSpeed, damageMult, attackSpeedMult, moveSpeedMult]
       .some((v) => v === null)) return null;
+
+    // 저항: 기본 + 난이도 + 수식어 델타를 %p로 합산, 최종 캡 75/하한 -100.
+    // 기본은 monster.resistances가 있으면 그것, 없으면 effects의 기본값.
+    // 난이도는 한 출처만 쓴다(이중 합산 방지). 수식어는 캡 전 델타
+    // affixResistances 우선, 없으면 resistances를 델타로 본다.
+    const baseRaw = safeGet(monster, 'resistances') !== undefined
+      ? safeGet(monster, 'resistances') : safeGet(effects, 'baseResistances');
+    const difficultyRaw = (options && safeGet(options, 'difficultyResistances') !== undefined)
+      ? safeGet(options, 'difficultyResistances')
+      : (safeGet(monster, 'difficultyResistances') !== undefined
+        ? safeGet(monster, 'difficultyResistances')
+        : safeGet(effects, 'difficultyResistances'));
+    const affixRaw = safeGet(effects, 'affixResistances') !== undefined
+      ? safeGet(effects, 'affixResistances') : safeGet(effects, 'resistances');
+    const baseResistances = normalizeResistances(baseRaw);
+    const difficultyResistances = normalizeResistances(difficultyRaw);
+    const affixResistances = normalizeResistances(affixRaw);
+    if (baseResistances === null || difficultyResistances === null
+      || affixResistances === null) return null;
+    const resistances = sumResistances(baseResistances, difficultyResistances, affixResistances);
+
+    // 나머지 가산 스탯도 기존값을 덮지 않고 합산 후 캡을 적용한다.
+    const additive = (key, cap) => {
+      const base = num(monster, key, 0);
+      const bonus = num(effects, key, 0);
+      if (base === null || bonus === null) return null;
+      return round4(clamp(base + bonus, 0, cap));
+    };
+    const lifeStealPct = additive('lifeStealPct', CAPS.lifeStealPct);
+    const manaBurnPct = additive('manaBurnPct', CAPS.manaBurnPct);
+    const armorIgnorePct = additive('armorIgnorePct', CAPS.armorIgnorePct);
+    const splitBase = num(monster, 'splitSpawnCount', 0);
+    const splitBonus = num(effects, 'splitSpawnCount', 0);
+    if ([lifeStealPct, manaBurnPct, armorIgnorePct, splitBase, splitBonus]
+      .some((v) => v === null)) return null;
+    if (!Number.isSafeInteger(splitBase) || !Number.isSafeInteger(splitBonus)) return null;
+    const splitSpawnCount = Math.min(CAPS.splitSpawnCount, splitBase + splitBonus);
+
+    // 원소 추가피해: 원소별 합산 후 캡. 오염된 기존/효과값은 null.
+    const normalizeElemental = (value) => {
+      const out = { fire: 0, cold: 0, lightning: 0, poison: 0, magic: 0 };
+      if (value === undefined) return out;
+      if (!isPlainObject(value)) return null;
+      for (const key of Object.keys(value)) {
+        if (!ELEMENTAL_DAMAGE_ELEMENTS.includes(key)) return null;
+        const v = safeGet(value, key);
+        if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return null;
+        out[key] = v;
+      }
+      return out;
+    };
+    const baseElemental = normalizeElemental(safeGet(monster, 'elementalDamage'));
+    const affixElemental = normalizeElemental(safeGet(effects, 'elementalDamage'));
+    if (baseElemental === null || affixElemental === null) return null;
+    const elementalDamage = {};
+    for (const el of ELEMENTAL_DAMAGE_ELEMENTS) {
+      elementalDamage[el] = round4(clamp(
+        baseElemental[el] + affixElemental[el], 0, CAPS.elementalDamage));
+    }
+
+    // 객체형 효과(저주/순간이동/오라): 수식어에 없으면 기존값 보존,
+    // 양쪽에 있으면 발동 확률·반경이 큰 쪽을 유지한다(덮어쓰기 방지).
+    const pickStronger = (key, metric) => {
+      const base = safeGet(monster, key);
+      const bonus = safeGet(effects, key);
+      if (bonus === undefined || bonus === null) return base === undefined ? null : base;
+      if (!isPlainObject(bonus)) return undefined; // 오염 표시
+      if (base === undefined || base === null) return { ...bonus };
+      if (!isPlainObject(base)) return undefined;
+      const baseMetric = safeGet(base, metric);
+      const bonusMetric = safeGet(bonus, metric);
+      if (typeof baseMetric !== 'number' || !Number.isFinite(baseMetric)
+        || typeof bonusMetric !== 'number' || !Number.isFinite(bonusMetric)) return undefined;
+      return bonusMetric >= baseMetric ? { ...bonus } : { ...base };
+    };
+    const curse = pickStronger('curse', 'chancePct');
+    const teleport = pickStronger('teleport', 'chancePct');
+    const aura = pickStronger('aura', 'radius');
+    if (curse === undefined || teleport === undefined || aura === undefined) return null;
+
+    // 기존 수식어/트리거 목록에 이어 붙인다(기존 항목 삭제 없음).
+    const baseAffixIds = safeGet(monster, 'eliteAffixes');
+    const newAffixIds = safeGet(effects, 'affixIds');
+    if ((baseAffixIds !== undefined && !Array.isArray(baseAffixIds))
+      || (newAffixIds !== undefined && !Array.isArray(newAffixIds))) return null;
+    const eliteAffixes = [...(baseAffixIds ?? [])];
+    for (const id of (newAffixIds ?? [])) {
+      if (typeof id !== 'string') return null;
+      if (!eliteAffixes.includes(id)) eliteAffixes.push(id);
+    }
+    const baseTriggers = safeGet(monster, 'triggers');
+    const newTriggers = safeGet(effects, 'triggers');
+    if ((baseTriggers !== undefined && !Array.isArray(baseTriggers))
+      || (newTriggers !== undefined && !Array.isArray(newTriggers))) return null;
+    const triggers = [];
+    for (const t of [...(baseTriggers ?? []), ...(newTriggers ?? [])]) {
+      if (!isPlainObject(t)) return null;
+      triggers.push({ ...t });
+    }
+
     return {
       ...monster,
       damage: round4(damage * clamp(damageMult, 1, CAPS.damageMult)),
       attackSpeed: round4(attackSpeed * clamp(attackSpeedMult, 1, CAPS.attackSpeedMult)),
       moveSpeed: round4(moveSpeed * clamp(moveSpeedMult, 1, CAPS.moveSpeedMult)),
-      eliteAffixes: Array.isArray(safeGet(effects, 'affixIds')) ? effects.affixIds.slice() : [],
-      resistances: isPlainObject(safeGet(effects, 'resistances'))
-        ? { ...effects.resistances } : {},
-      triggers: Array.isArray(safeGet(effects, 'triggers'))
-        ? effects.triggers.map((t) => ({ ...t })) : [],
+      eliteAffixes,
+      resistanceUnit: RESISTANCE_UNIT,
+      baseResistances,
+      difficultyResistances,
+      affixResistances,
+      resistances,
+      elementalDamage,
+      lifeStealPct,
+      manaBurnPct,
+      armorIgnorePct,
+      splitSpawnCount,
+      curse: curse === null ? null : { ...curse },
+      teleport: teleport === null ? null : { ...teleport },
+      aura: aura === null ? null : { ...aura },
+      triggers,
     };
   } catch {
     return null;
@@ -531,5 +833,14 @@ export default {
   computeAffixEffects,
   calculateTriggerDamage,
   deathTriggers,
+  createDeathTriggerLedger,
+  serializeDeathTriggerLedger,
+  restoreDeathTriggerLedger,
+  isDeathProcessed,
+  resolveDeathTriggersOnce,
   applyAffixesToMonster,
+  RESISTANCE_ELEMENTS,
+  RESISTANCE_UNIT,
+  RESISTANCE_CAP,
+  RESISTANCE_MIN,
 };

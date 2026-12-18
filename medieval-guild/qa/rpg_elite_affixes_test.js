@@ -14,7 +14,14 @@ import elite, {
   computeAffixEffects,
   calculateTriggerDamage,
   deathTriggers,
+  createDeathTriggerLedger,
+  serializeDeathTriggerLedger,
+  restoreDeathTriggerLedger,
+  isDeathProcessed,
+  resolveDeathTriggersOnce,
   applyAffixesToMonster,
+  RESISTANCE_UNIT,
+  RESISTANCE_CAP,
 } from '../src/rpg/elite_affixes.js';
 
 let passed = 0;
@@ -360,5 +367,202 @@ check('roll 결과 effects가 조합과 일치', () => {
   assert.equal(r.count, 2);
   assert.equal(elite.rollEliteAffixes, rollEliteAffixes);
 });
+
+
+// ---- 닷 보완: 저항 보존 합산 + 사망 멱등 ------------------------------------
+
+check('닷 반례: 기본 화염저항 40 + 수식어 +10 = 50 (덮어쓰기 없음)', () => {
+  const monster = Object.freeze({
+    damage: 10, resistances: Object.freeze({ fire: 40, cold: 30 }),
+  });
+  const out = applyAffixesToMonster(monster, {
+    damageMult: 1, attackSpeedMult: 1, moveSpeedMult: 1,
+    resistances: { fire: 10 }, affixIds: [], triggers: [],
+  });
+  assert.equal(out.resistances.fire, 50);
+  assert.equal(out.resistances.cold, 30); // 수식어 없는 원소도 기존값 보존
+  assert.equal(monster.resistances.fire, 40); // 입력 무변경
+  assert.equal(out.resistanceUnit, 'percentage_points');
+});
+
+check('저항 합산: 기본40 + 난이도5 + 수식어10 = 55 (%p, 출처 무관·이중합산 없음)', () => {
+  const hand = { resistances: { fire: 10 }, affixIds: [], triggers: [] };
+  const viaOptions = applyAffixesToMonster(
+    { damage: 1, resistances: { fire: 40 } }, hand,
+    { difficultyResistances: { fire: 5 } });
+  assert.equal(viaOptions.resistances.fire, 55);
+  const viaMonster = applyAffixesToMonster(
+    { damage: 1, resistances: { fire: 40 }, difficultyResistances: { fire: 5 } }, hand);
+  assert.equal(viaMonster.resistances.fire, 55);
+  // 같은 난이도 저항이 몬스터와 effects 양쪽에 있어도 한 번만 합산
+  const { effects } = computeAffixEffects(['magic_resistant'], {
+    floor: 5, difficulty: 'normal',
+    baseResistances: { fire: 40 }, difficultyResistances: { fire: 5 },
+  });
+  assert.equal(effects.finalResistances.fire, 75); // 40+5+30=75 캡 도달
+  assert.equal(effects.resistanceUnit, RESISTANCE_UNIT);
+  assert.equal(effects.resistanceCap, RESISTANCE_CAP);
+  const applied = applyAffixesToMonster(
+    { damage: 1, resistances: { fire: 40 }, difficultyResistances: { fire: 5 } }, effects);
+  assert.equal(applied.resistances.fire, 75);
+  const low = computeAffixEffects(['stone_skin'], {
+    floor: 1, difficulty: 'normal',
+    baseResistances: { physical: 10 }, difficultyResistances: { physical: 5 },
+  }).effects;
+  assert.equal(low.finalResistances.physical, 65); // 10+5+50
+  assert.equal(low.affixResistances.physical, 50);
+});
+
+check('저항 캡/하한: 합산 후 75 캡, 음수 기본은 캡 전 델타로 합산', () => {
+  const capped = applyAffixesToMonster(
+    { damage: 1, resistances: { fire: 70 } },
+    { resistances: { fire: 10 }, affixIds: [], triggers: [] },
+    { difficultyResistances: { fire: 10 } });
+  assert.equal(capped.resistances.fire, 75); // 90 -> 75
+  // 화염강화50+마법저항30=원값80, 기본 -20이면 60 (먼저 75로 자르면 55 오류)
+  const { effects } = computeAffixEffects(['fire_enchanted', 'magic_resistant'], {
+    floor: 10, difficulty: 'hell', baseResistances: { fire: -20 },
+  });
+  assert.equal(effects.affixResistances.fire, 80);
+  assert.equal(effects.resistances.fire, 75); // 호환용 캡값
+  assert.equal(effects.finalResistances.fire, 60);
+  const out = applyAffixesToMonster(
+    { damage: 1, resistances: { fire: -20 } }, effects);
+  assert.equal(out.resistances.fire, 60);
+  const floor = applyAffixesToMonster(
+    { damage: 1, resistances: { fire: -90 } },
+    { resistances: { fire: -50 }, affixIds: [], triggers: [] });
+  assert.equal(floor.resistances.fire, -100); // 하한
+});
+
+check('오염 저항은 무예외 거부 (NaN·미지 원소·범위 밖·던지는 getter)', () => {
+  const hand = { resistances: { fire: 10 }, affixIds: [], triggers: [] };
+  assert.equal(applyAffixesToMonster({ damage: 1, resistances: { fire: NaN } }, hand), null);
+  assert.equal(applyAffixesToMonster({ damage: 1, resistances: { arcane: 10 } }, hand), null);
+  assert.equal(applyAffixesToMonster({ damage: 1, resistances: { fire: 101 } }, hand), null);
+  assert.equal(applyAffixesToMonster({ damage: 1, resistances: 'x' }, hand), null);
+  const evil = {};
+  Object.defineProperty(evil, 'fire', { enumerable: true, get() { throw new Error('x'); } });
+  assert.equal(applyAffixesToMonster({ damage: 1, resistances: evil }, hand), null);
+  const bad = computeAffixEffects(['swift'], {
+    floor: 1, difficulty: 'normal', baseResistances: { fire: Infinity },
+  });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.error, 'invalid_resistances');
+  const badRoll = rollEliteAffixes({
+    seed: 'a', floor: 1, difficulty: 'normal', difficultyResistances: { cold: 'x' },
+  });
+  assert.equal(badRoll.ok, false);
+  assert.equal(badRoll.error, 'invalid_resistances');
+  assert.equal(badRoll.draws, 0);
+});
+
+check('다른 스탯도 덮어쓰기 없음: 가산 합산+캡, 객체형·목록 보존', () => {
+  const monster = {
+    damage: 100, attackSpeed: 1, moveSpeed: 1,
+    resistances: { physical: 10 },
+    elementalDamage: { fire: 0.4 },
+    lifeStealPct: 20, manaBurnPct: 40, armorIgnorePct: 60, splitSpawnCount: 5,
+    curse: { chancePct: 45, durationSec: 8, damageTakenMult: 1.5 },
+    teleport: { chancePct: 10, cooldownSec: 5 },
+    aura: { radius: 5, damageMult: 1.2 },
+    eliteAffixes: ['swift'],
+    triggers: [{ affixId: 'old', type: 'death_nova', on: 'death', damageMult: 0.1, radius: 1 }],
+  };
+  const { effects } = computeAffixEffects(
+    ['fire_enchanted', 'vampiric', 'mana_burn', 'spectral_hit', 'splitting', 'cursed', 'teleport'],
+    { floor: 10, difficulty: 'normal' });
+  const out = applyAffixesToMonster(monster, effects);
+  assert.equal(out.elementalDamage.fire, 1.226); // 기존 0.4 + (화염0.5+스펙트럴0.2)*층스케일1.18
+  assert.equal(out.lifeStealPct, CAPS.lifeStealPct); // 20+15 -> 캡 25
+  assert.equal(out.manaBurnPct, CAPS.manaBurnPct); // 40+25 -> 캡 50
+  assert.equal(out.armorIgnorePct, CAPS.armorIgnorePct); // 60+50 -> 캡 75
+  assert.equal(out.splitSpawnCount, CAPS.splitSpawnCount); // 5+3 -> 캡 6
+  assert.equal(out.curse.chancePct, 45); // 기존이 강하면 보존
+  assert.equal(out.teleport.chancePct, 29.5); // 수식어 25*층스케일1.18이 강하면 수식어
+  assert.equal(out.aura.radius, 5); // 수식어에 오라 없으면 기존 보존
+  assert.ok(out.eliteAffixes.includes('swift'));
+  assert.ok(out.eliteAffixes.includes('fire_enchanted'));
+  assert.equal(out.triggers[0].affixId, 'old'); // 기존 트리거 보존
+  assert.ok(out.triggers.length > 1);
+  assert.equal(monster.lifeStealPct, 20); // 입력 무변경
+  // 오염된 기존 가산 스탯은 조용히 덮지 않고 거부
+  assert.equal(applyAffixesToMonster({ damage: 1, lifeStealPct: 'x' }, effects), null);
+  assert.equal(applyAffixesToMonster({ damage: 1, elementalDamage: { fire: -1 } }, effects), null);
+});
+
+check('사망 멱등: 같은 사망 ID 재호출 시 1회만 발동, 다른 ID는 발동', () => {
+  const { effects } = computeAffixEffects(['fire_enchanted'], { floor: 1, difficulty: 'normal' });
+  const ledger0 = createDeathTriggerLedger();
+  const first = resolveDeathTriggersOnce(effects, { maxHp: 1000, deathId: 'death-1' }, ledger0);
+  assert.equal(first.ok, true);
+  assert.equal(first.duplicate, false);
+  assert.equal(first.triggers.length, 1);
+  assert.equal(first.triggers[0].damage, 500);
+  assert.deepEqual(ledger0, { processedDeathIds: [] }); // 입력 원장 무변경
+  const second = resolveDeathTriggersOnce(effects, { maxHp: 1000, deathId: 'death-1' }, first.ledger);
+  assert.equal(second.ok, true);
+  assert.equal(second.duplicate, true);
+  assert.deepEqual(second.triggers, []);
+  const other = resolveDeathTriggersOnce(effects, { maxHp: 1000, deathId: 'death-2' }, second.ledger);
+  assert.equal(other.duplicate, false);
+  assert.equal(other.triggers.length, 1);
+  assert.equal(isDeathProcessed(other.ledger, 'death-1'), true);
+  assert.equal(isDeathProcessed(other.ledger, 'death-3'), false);
+  // 숫자/문자열 ID 정규화: 7과 '7'은 같은 사망
+  const num = resolveDeathTriggersOnce(effects, { maxHp: 100, deathId: 7 }, other.ledger);
+  assert.equal(num.duplicate, false);
+  const str = resolveDeathTriggersOnce(effects, { maxHp: 100, deathId: '7' }, num.ledger);
+  assert.equal(str.duplicate, true);
+});
+
+check('사망 멱등: 저장/재로드(JSON) 후에도 중복 차단', () => {
+  const { effects } = computeAffixEffects(['cold_enchanted', 'splitting'],
+    { floor: 10, difficulty: 'normal' });
+  const first = resolveDeathTriggersOnce(effects, { maxHp: 2000, deathId: 'save-1' },
+    createDeathTriggerLedger());
+  assert.equal(first.triggers.length, 2);
+  const saved = serializeDeathTriggerLedger(first.ledger);
+  assert.equal(typeof saved, 'string');
+  const restored = restoreDeathTriggerLedger(saved);
+  assert.deepEqual(restored, first.ledger);
+  const again = resolveDeathTriggersOnce(effects, { maxHp: 2000, deathId: 'save-1' }, restored);
+  assert.equal(again.duplicate, true);
+  assert.deepEqual(again.triggers, []);
+  // 이미 파싱된 객체로 복원해도 동일
+  const restored2 = restoreDeathTriggerLedger(JSON.parse(saved));
+  assert.equal(resolveDeathTriggersOnce(effects, { maxHp: 1, deathId: 'save-1' }, restored2).duplicate, true);
+});
+
+check('사망 멱등 오염/실패: 무예외, 실패 시 기록 안 해 재시도 가능', () => {
+  const { effects } = computeAffixEffects(['fire_enchanted'], { floor: 1, difficulty: 'normal' });
+  const ledger = createDeathTriggerLedger();
+  for (const badId of [undefined, null, '', '   ', NaN, {}, []]) {
+    const r = resolveDeathTriggersOnce(effects, { maxHp: 100, deathId: badId }, ledger);
+    assert.equal(r.ok, false);
+    assert.equal(r.error, 'invalid_death_id');
+    assert.deepEqual(r.ledger, { processedDeathIds: [] });
+  }
+  assert.equal(resolveDeathTriggersOnce(effects, { maxHp: 100, deathId: 'x' },
+    { processedDeathIds: 'x' }).error, 'invalid_ledger');
+  assert.equal(createDeathTriggerLedger(['a', 'a', 'b']).processedDeathIds.length, 2);
+  assert.equal(createDeathTriggerLedger([null]), null);
+  assert.equal(restoreDeathTriggerLedger('{broken'), null);
+  assert.equal(restoreDeathTriggerLedger('{"processedDeathIds":[null]}'), null);
+  assert.equal(serializeDeathTriggerLedger(null), null);
+  // 피해 산출 실패(maxHp 오염)는 원장에 남기지 않음 -> 올바른 재시도 발동
+  const failed = resolveDeathTriggersOnce(effects, { maxHp: 0, deathId: 'retry-1' }, ledger);
+  assert.equal(failed.ok, false);
+  assert.deepEqual(failed.ledger, { processedDeathIds: [] });
+  const retried = resolveDeathTriggersOnce(effects, { maxHp: 1000, deathId: 'retry-1' }, failed.ledger);
+  assert.equal(retried.duplicate, false);
+  assert.equal(retried.triggers.length, 1);
+  // 사망 트리거 없는 수식어도 사망 1회로 기록
+  const swift = computeAffixEffects(['swift'], { floor: 1, difficulty: 'normal' }).effects;
+  const s1 = resolveDeathTriggersOnce(swift, { maxHp: 100, deathId: 'swift-1' }, ledger);
+  assert.deepEqual(s1.triggers, []);
+  assert.equal(resolveDeathTriggersOnce(swift, { maxHp: 100, deathId: 'swift-1' }, s1.ledger).duplicate, true);
+});
+
 
 console.log(`\n${passed} passed`);
