@@ -3,6 +3,7 @@ import {
   SOURCE, RUNES, RUNE_WORDS, RUNE_WORD_BY_ID,
   validateInsertion, evaluateRuneword, computeRunewordBonuses, computeEquipmentStats,
   createState, insertRunes, resetSockets, serializeState, deserializeState, drawRoll,
+  formatSilverDisplay,
 } from '../src/rpg/rune_word_sockets.js';
 
 let pass = 0, fail = 0;
@@ -270,6 +271,41 @@ check('superior 허용', validateInsertion(sword({ rarity: 'superior' }), ['embe
   const r = insertRunes(created.state, { txId: 'tx-arr', equipId: 'w2', runeIds: ['ember', 'iron'] });
   check('2소켓 룬워드 활성화', r.ok && r.runewordId === 'emberbrand');
   check('원장 기록', r.state.ledger.entries.length === 1 && r.state.ledger.processed['tx-arr'].type === 'insert');
+}
+
+// ── 은화 잔액 보존 (닷 반례: 무료 작업에서 round6로 잔액이 바뀌면 안 됨) ──
+{
+  const mkRich = () => createState({
+    inventory: { runes: { ember: 1, storm: 1, iron: 1 }, silver: 287.2089609 },
+    equipment: { sword1: sword() },
+  }).state;
+  check('createState 은화 무반올림 보존', mkRich().inventory.silver === 287.2089609);
+  // 무료 삽입(수수료 미지정): 287.2089609 → 287.208961 로 바뀌면 실패
+  const freeIn = insertRunes(mkRich(), { txId: 'tx-free-in', equipId: 'sword1', runeIds: ['ember', 'storm', 'iron'] });
+  check('무료 삽입 잔액 그대로', freeIn.ok && freeIn.state.inventory.silver === 287.2089609);
+  // 무료 삽입(수수료 0 명시)
+  const freeIn0 = insertRunes(mkRich(), { txId: 'tx-free-in0', equipId: 'sword1', runeIds: ['ember', 'storm', 'iron'], feeSilver: 0 });
+  check('무료(0) 삽입 잔액 그대로', freeIn0.ok && freeIn0.state.inventory.silver === 287.2089609);
+  // 무료 초기화: 잔액 그대로
+  const freeOut = resetSockets(freeIn.state, { txId: 'tx-free-out', equipId: 'sword1' });
+  check('무료 초기화 잔액 그대로', freeOut.ok && freeOut.state.inventory.silver === 287.2089609);
+  const freeOut0 = resetSockets(freeIn0.state, { txId: 'tx-free-out0', equipId: 'sword1', feeSilver: 0 });
+  check('무료(0) 초기화 잔액 그대로', freeOut0.ok && freeOut0.state.inventory.silver === 287.2089609);
+  // 유료 삽입: 소수 자릿수 완전 보존 (287.2089609 - 12.5 = 274.7089609)
+  const paidIn = insertRunes(mkRich(), { txId: 'tx-paid-in', equipId: 'sword1', runeIds: ['ember', 'storm', 'iron'], feeSilver: 12.5 });
+  check('유료 삽입 소수 완전 보존', paidIn.ok && paidIn.state.inventory.silver === 274.7089609);
+  // 유료 초기화: 274.7089609 - 7 = 267.7089609
+  const paidOut = resetSockets(paidIn.state, { txId: 'tx-paid-out', equipId: 'sword1', feeSilver: 7 });
+  check('유료 초기화 소수 완전 보존', paidOut.ok && paidOut.state.inventory.silver === 267.7089609);
+  // 아주 작은 수수료도 정확히 차감 (287.2089609 - 0.0000001 = 287.2089608)
+  const tinyIn = insertRunes(mkRich(), { txId: 'tx-tiny-in', equipId: 'sword1', runeIds: ['ember', 'storm', 'iron'], feeSilver: 0.0000001 });
+  check('미세 수수료 정확 차감', tinyIn.ok && tinyIn.state.inventory.silver === 287.2089608);
+  // 저장·재로드에서도 잔액 보존
+  const de = deserializeState(serializeState(freeIn.state).json);
+  check('직렬화 왕복 잔액 보존', de.ok && de.state.inventory.silver === 287.2089609);
+  // 표시는 표시 전용: 잔액을 바꾸지 않는다
+  check('표시 전용 포맷', formatSilverDisplay(287.2089609) === '287.21'
+    && freeIn.state.inventory.silver === 287.2089609);
 }
 
 console.log(`\nrune_word_sockets: ${pass} passed, ${fail} failed`);

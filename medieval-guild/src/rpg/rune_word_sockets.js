@@ -155,7 +155,35 @@ export function drawRoll(rng) {
   } catch { return null; }
   return isFiniteNum(v) && v >= 0 && v < 1 ? v : null;
 }
-const round6 = v => Math.round(v * 1e6) / 1e6; // 소수 은화 보존(부동소수 먼지만 제거)
+const round6 = v => Math.round(v * 1e6) / 1e6; // 스탯 전용. 은화 잔액에는 절대 쓰지 않는다.
+
+// 은화 표시 전용 헬퍼. 실제 잔액(inventory.silver)은 이 값으로 대체하지 않는다.
+export function formatSilverDisplay(silver) {
+  return isFiniteNum(silver) ? silver.toFixed(2) : null;
+}
+// 소수 정확 차감(#125 보존 규칙): 두 수의 십진 표기를 BigInt로 맞춰 빼므로
+// 잔액의 소수 자릿수가 그대로 남는다. 예: 287.2089609 - 12.5 = 274.7089609.
+function parseDecimal(v) {
+  const m = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(String(v));
+  if (!m) return null;
+  let digits = (m[2] + (m[3] || '')).replace(/^0+(?=\d)/, '');
+  let scale = (m[3] || '').length - (m[4] ? Number(m[4]) : 0);
+  if (scale < 0) { digits += '0'.repeat(-scale); scale = 0; }
+  const n = BigInt(digits);
+  return { value: m[1] === '-' ? -n : n, scale };
+}
+function subtractSilver(balance, cost) {
+  if (cost === 0) return balance; // 무료 작업은 잔액을 그대로 둔다.
+  const a = parseDecimal(balance); const b = parseDecimal(cost);
+  if (!a || !b) return balance - cost;
+  const scale = Math.max(a.scale, b.scale);
+  const diff = a.value * 10n ** BigInt(scale - a.scale)
+    - b.value * 10n ** BigInt(scale - b.scale);
+  const neg = diff < 0n;
+  let digits = (neg ? -diff : diff).toString().padStart(scale + 1, '0');
+  if (scale > 0) digits = `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+  return Number(`${neg ? '-' : ''}${digits}`);
+}
 
 // ── 장비 정규화/검사 ──────────────────────────────────────────
 // 장비: {id, part|slot, rarity, socketCount|sockets, socketed?:[runeId...],
@@ -441,7 +469,7 @@ export function insertRunes(state, request = {}) {
 
   const next = deepClone(state);
   for (const [id, n] of Object.entries(need)) next.inventory.runes[id] -= n;
-  next.inventory.silver = round6(next.inventory.silver - feeSilver);
+  next.inventory.silver = subtractSilver(next.inventory.silver, feeSilver); // 무료면 무변경, 유료면 소수 완전 보존
   const eq = findEquipment(next, equipId);
   eq.socketed = runeIds.slice();
   eq.runeWord = { id: chk.runeword.id, roll, source: SOURCE, txId };
@@ -482,7 +510,7 @@ export function resetSockets(state, request = {}) {
 
   const next = deepClone(state);
   for (const id of returned) next.inventory.runes[id] = (next.inventory.runes[id] ?? 0) + 1;
-  next.inventory.silver = round6(next.inventory.silver - feeSilver);
+  next.inventory.silver = subtractSilver(next.inventory.silver, feeSilver); // 무료면 무변경, 유료면 소수 완전 보존
   const eq = findEquipment(next, equipId);
   eq.socketed = [];
   delete eq.runeWord;
