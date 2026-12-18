@@ -47,11 +47,13 @@ check('반례: 180.1초 시간초과',
 check('반례: 181초 시간초과',
   codes(evaluateTrial('trial_time_attack_180', { cleared: true, elapsedSec: 181 }))
     .includes('time_exceeded'));
-check('반례: elapsedSec 누락/NaN/Infinity/음수 실패',
+check('반례: elapsedSec 누락/NaN/Infinity/음수/0/문자 실패',
   evaluateTrial('trial_time_attack_180', { cleared: true }).passed === false
   && evaluateTrial('trial_time_attack_180', { cleared: true, elapsedSec: NaN }).passed === false
   && evaluateTrial('trial_time_attack_180', { cleared: true, elapsedSec: Infinity }).passed === false
-  && evaluateTrial('trial_time_attack_180', { cleared: true, elapsedSec: -1 }).passed === false);
+  && evaluateTrial('trial_time_attack_180', { cleared: true, elapsedSec: -1 }).passed === false
+  && evaluateTrial('trial_time_attack_180', { cleared: true, elapsedSec: 0 }).passed === false
+  && evaluateTrial('trial_time_attack_180', { cleared: true, elapsedSec: '180' }).passed === false);
 
 // 노물약
 check('노물약 통과',

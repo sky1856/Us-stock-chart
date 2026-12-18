@@ -527,21 +527,38 @@ function seededRng(key) {
 /* ── #87 시즌 시련 ─────────────────────────────────────────────
  * 전투가 직접 기록한 run 지표(hitsTaken·potionsUsed·elapsedSec·bossDefeated·cleared)로만
  * createCombatReceipt('combat_direct')를 만들어 settleTrialReward 로 원자 정산한다.
- * 완료 기록·칭호·유물·처리 영수증 ID 가 하나의 state 로 함께 저장된다(재접속 재처리 차단). */
+ * 완료 기록·칭호·유물·처리 영수증 ID 가 하나의 state 로 함께 저장된다(재접속 재처리 차단).
+ * 시간 제한 시련은 검증된 양수 전투 타이머(Number.isFinite(sec) && sec > 0)가 있을 때만 정산한다.
+ * 누락·비숫자·0 이하·비유한 값은 0초로 치환하지 않고 그 시간 시련만 미정산(건너뛰기)한다.
+ * (Dot PR #126 리뷰 7840498705 — 180초 시련 오지급 핫픽스) */
+export function validBattleSeconds(sec) {
+  return typeof sec === 'number' && Number.isFinite(sec) && sec > 0 ? sec : null;
+}
 export function settleVictoryTrials(guild, run, elapsedSecOverride = null) {
   if (!guild || !run) return { results: [], trial: guild ? guild.trials : SeasonsTrials.createTrialState() };
   const elapsedRaw = elapsedSecOverride != null ? elapsedSecOverride : run.elapsedSec;
+  const elapsedSec = validBattleSeconds(elapsedRaw);
   const runRecord = {
     cleared: true,
     bossDefeated: true,
     hitsTaken: int(run.hitsTaken, 0),
-    elapsedSec: Math.max(0, Number.isFinite(Number(elapsedRaw)) ? Number(elapsedRaw) : 0),
     potionsUsed: int(run.potionsUsed, 0),
     seasonId: 'season_1',
   };
+  if (elapsedSec != null) runRecord.elapsedSec = elapsedSec;
   let trialState = guild.trials || SeasonsTrials.createTrialState();
   const results = [];
   for (const trial of SeasonsTrials.TRIALS) {
+    const needsTimer = (trial.conditions || []).some((c) => c.kind === 'time_limit');
+    if (needsTimer && elapsedSec == null) {
+      // 기록이 없거나 유효하지 않으면 시간 시련만 미정산(건너뛴다) — 다른 시련은 그대로 정산한다.
+      results.push({
+        trialId: trial.id, name: trial.name, passed: false, skipped: true, reason: 'invalid_battle_timer',
+        alreadyCompleted: false, alreadyProcessed: false, granted: [], duplicateRewards: [],
+        failures: [{ conditionKind: 'time_limit', code: 'elapsed_invalid' }], receiptId: null,
+      });
+      continue;
+    }
     const receiptId = 'trial-' + String(run.id) + '-' + trial.id;
     const receipt = SeasonsTrials.createCombatReceipt(receiptId, trial.id, runRecord);
     if (!receipt) continue;

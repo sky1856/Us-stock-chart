@@ -1160,6 +1160,111 @@ export async function runDungeonTests() {
     ok(/sprite-ranger-f\.png/.test(audio) && /alphaTest/.test(audio) && /applyKnockback/.test(audio) && /stepLootBounce/.test(audio), '스프라이트·물리·바운스 연결');
   });
 
+  await testAsync('D74 180초 시련 핫픽스 — 유효 전투 타이머만 정산(180 통과·181 실패·누락/null/0/음수/문자 건너뛰기·재플레이 중복 없음)', async () => {
+    const GM = Rules.GuildModules;
+    const raid = (seed) => {
+      let s = go(fresh(seed), { type: 'ENTER_DUNGEON', raid: true }).s;
+      return go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'boss_timer_' + seed }).s;
+    };
+    const ids = (s) => s.rpg.guild.trials.completedTrials.map((e) => (typeof e === 'string' ? e : e.trialId));
+    const TIME_TRIAL = 'trial_time_attack_180';
+    const TIME_TITLE = 'title_swift_ledger';
+    const TIME_RELIC = 'relic_ash_hourglass';
+
+    // 180초 정확히(경계 포함) → 타임어택 통과, 다른 시련도 유지
+    const r180 = go(raid(1740), { type: 'DUNGEON_VICTORY', elapsedSec: 180 });
+    const t180 = r180.s.rpg.guild.trials;
+    ok(ids(r180.s).includes(TIME_TRIAL), '180초 타임어택 통과');
+    eq(t180.completedTrials.length, 3, '180초 3종 통과');
+    ok(t180.titles.includes(TIME_TITLE) && t180.relics.includes(TIME_RELIC), '180초 타임어택 보상 지급');
+    eq(r180.s.rpg.dungeon.activeRun.elapsedSec, 180, 'run.elapsedSec = 180');
+
+    // 181초 → 타임어택만 실패, 다른 시련(노히트·노포션)은 정상 정산
+    const r181 = go(raid(1741), { type: 'DUNGEON_VICTORY', elapsedSec: 181 });
+    const t181 = r181.s.rpg.guild.trials;
+    ok(!ids(r181.s).includes(TIME_TRIAL), '181초 타임어택 실패');
+    ok(ids(r181.s).includes('trial_no_hit_boss') && ids(r181.s).includes('trial_no_potion'), '181초에도 다른 시련 2종 유지');
+    ok(!t181.titles.includes(TIME_TITLE) && !t181.relics.includes(TIME_RELIC), '181초 타임어택 보상 미지급');
+    eq(t181.completedTrials.length, 2, '181초 완료 기록 2건');
+
+    // 누락·null·0·음수·문자·NaN·Infinity·불리언 → 시간 시련만 미정산(건너뛰기), 다른 시련 2종은 정상 지급
+    const badCases = [
+      ['누락(속성 없음)', {}],
+      ['undefined', { elapsedSec: undefined }],
+      ['null', { elapsedSec: null }],
+      ['0초', { elapsedSec: 0 }],
+      ['음수(-1)', { elapsedSec: -1 }],
+      ['문자(invalid)', { elapsedSec: 'invalid' }],
+      ['문자 숫자(95)', { elapsedSec: '95' }],
+      ['NaN', { elapsedSec: NaN }],
+      ['Infinity', { elapsedSec: Infinity }],
+      ['불리언(true)', { elapsedSec: true }],
+    ];
+    let seed = 1742;
+    for (const [label, extra] of badCases) {
+      seed += 1;
+      const r = go(raid(seed), { type: 'DUNGEON_VICTORY', ...extra });
+      const tt = r.s.rpg.guild.trials;
+      ok(!ids(r.s).includes(TIME_TRIAL), label + ' — 180초 시련 미정산');
+      ok(ids(r.s).includes('trial_no_hit_boss') && ids(r.s).includes('trial_no_potion'), label + ' — 다른 시련 2종은 정상 정산');
+      ok(tt.completedTrials.length === 2, label + ' — 완료 기록 2건');
+      ok(!tt.titles.includes(TIME_TITLE) && !tt.relics.includes(TIME_RELIC), label + ' — 시간 시련 보상 미지급');
+      eq(r.s.rpg.dungeon.activeRun.elapsedSec, 0, label + ' — run.elapsedSec 미기록(0)');
+      // 어댑터 직접 호출: 결과에 skipped 표시, 영수증 미소비, 다른 시련 통과
+      const g = GM.createGuildModulesState();
+      const override = Object.prototype.hasOwnProperty.call(extra, 'elapsedSec') ? extra.elapsedSec : null;
+      const tr = GM.settleVictoryTrials(g, { id: 'run-bad-' + seed, hitsTaken: 0, potionsUsed: 0, elapsedSec: 0 }, override);
+      const timeRes = tr.results.find((x) => x.trialId === TIME_TRIAL);
+      ok(timeRes && timeRes.skipped === true && timeRes.passed === false && timeRes.granted.length === 0 && timeRes.receiptId === null, label + ' — 어댑터 시간 시련 건너뜀');
+      ok(tr.results.filter((x) => x.trialId !== TIME_TRIAL).every((x) => x.passed === true), label + ' — 어댑터 다른 시련 정상 정산');
+      ok(!tr.trial.processedReceiptIds.some((id) => id.indexOf(TIME_TRIAL) >= 0), label + ' — 시간 시련 영수증 미소비');
+    }
+
+    // run.elapsedSec(기록된 타이머) 경로 — 양수면 정산, 문자열/0/음수면 건너뛰기
+    const gRec = GM.createGuildModulesState();
+    const trOk = GM.settleVictoryTrials(gRec, { id: 'run-rec-ok', hitsTaken: 0, potionsUsed: 0, elapsedSec: 120 }, null);
+    ok(trOk.results.find((x) => x.trialId === TIME_TRIAL).passed === true, 'run.elapsedSec 120초 통과');
+    const gBad = GM.createGuildModulesState();
+    const trBad = GM.settleVictoryTrials(gBad, { id: 'run-rec-bad', hitsTaken: 0, potionsUsed: 0, elapsedSec: 'invalid' }, null);
+    ok(trBad.results.find((x) => x.trialId === TIME_TRIAL).skipped === true, 'run.elapsedSec 문자열 건너뜀');
+
+    // 같은 승리 리플레이(동일 run.id·영수증) 후 중복 지급 없음
+    const base = go(fresh(1743), { type: 'ENTER_DUNGEON', raid: true }).s;
+    const v1 = go(go(base, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'boss_dup_play' }).s, { type: 'DUNGEON_VICTORY', elapsedSec: 95 });
+    const t1 = v1.s.rpg.guild.trials;
+    eq(t1.completedTrials.length, 3, '리플레이 기준 3종 완료');
+    // ① 같은 길드·런으로 정산 재호출 → 영수증 alreadyProcessed, 지급 0
+    const gReplay = JSON.parse(JSON.stringify(v1.s.rpg.guild));
+    const again = GM.settleVictoryTrials(gReplay, v1.s.rpg.dungeon.activeRun, 95);
+    ok(again.results.every((x) => x.granted.length === 0 && (x.alreadyProcessed || x.alreadyCompleted)), '재정산 전부 차단');
+    eq(JSON.stringify(again.trial.titles.slice().sort()), JSON.stringify(t1.titles.slice().sort()), '재정산 칭호 변동 없음');
+    eq(JSON.stringify(again.trial.relics.slice().sort()), JSON.stringify(t1.relics.slice().sort()), '재정산 유물 변동 없음');
+    eq(again.trial.completedTrials.length, 3, '재정산 완료 기록 중복 없음');
+    // ② 이미 승리한 상태에서 DUNGEON_VICTORY 재전송 → 전이 거부
+    const dupDispatch = reduce(JSON.parse(JSON.stringify(v1.s)), { type: 'DUNGEON_VICTORY', elapsedSec: 95 }, ctx);
+    ok(dupDispatch.ok === false, '이미 승리한 원정 재전이 거부');
+    // ③ 저장본에서 run.victory 만 되돌린 같은 run.id 재승리 → 시련 보상 중복 없음
+    const forged = JSON.parse(JSON.stringify(v1.s));
+    forged.rpg.dungeon.activeRun.victory = false;
+    const v2 = go(forged, { type: 'DUNGEON_VICTORY', elapsedSec: 95 });
+    eq(v2.s.rpg.guild.trials.completedTrials.length, 3, '같은 run.id 재승리 — 완료 기록 중복 없음');
+    eq(v2.s.rpg.guild.trials.titles.length, t1.titles.length, '같은 run.id 재승리 — 칭호 중복 없음');
+    eq(v2.s.rpg.guild.trials.relics.length, t1.relics.length, '같은 run.id 재승리 — 유물 중복 없음');
+
+    // 구세이브 정규화 — elapsedSec은 검증된 양수만 보존
+    eq(Schema.normalizeRun({ elapsedSec: 'invalid' }).elapsedSec, 0);
+    eq(Schema.normalizeRun({ elapsedSec: -1 }).elapsedSec, 0);
+    eq(Schema.normalizeRun({ elapsedSec: '95' }).elapsedSec, 0);
+    eq(Schema.normalizeRun({ elapsedSec: 0 }).elapsedSec, 0);
+    eq(Schema.normalizeRun({ elapsedSec: 95 }).elapsedSec, 95);
+
+    // 시련 모듈 자체도 0초·문자 타이머를 통과시키지 않는다
+    const ST = Rules.MUSE.SeasonsTrials;
+    ok(ST.evaluateTrial(TIME_TRIAL, { cleared: true, elapsedSec: 0 }).passed === false, '모듈: 0초 실패');
+    ok(ST.evaluateTrial(TIME_TRIAL, { cleared: true, elapsedSec: '180' }).passed === false, '모듈: 문자 타이머 실패');
+    ok(ST.evaluateTrial(TIME_TRIAL, { cleared: true, elapsedSec: 180 }).passed === true, '모듈: 180초 통과');
+  });
+
   const passed = results.filter((r) => r.ok).length;
   const failed = results.filter((r) => !r.ok);
   const report = `${passed}/${results.length} passed` + (failed.length ? ' · FAIL ' + failed.map((f) => f.name + (f.detail ? ' (' + f.detail + ')' : '')).join('; ') : '');
