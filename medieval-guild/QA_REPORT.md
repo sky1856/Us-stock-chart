@@ -1,4 +1,4 @@
-# QA 리포트 — 《소금과 소문》 MVP
+# QA 리포트 — 《다크 솔트》 (DARK SALT)
 
 실행 2026-12-18 · 브랜치 `choco/medieval-guild-mvp` · 엔진 `src/fsm.js` 실제 import
 
@@ -345,3 +345,24 @@ $ python3 qa/lint_modules.py               ✅ 모듈 13개 통과
 | `downloads/guild-rpg-gear.png` · `guild-rpg-growth.png` · `guild-rpg-combat-skill.png` · `guild-rpg-desktop-combat.png` | 844×390 / 1440×900 | 보조 캡처 |
 
 - pageerror 0 · console.error 0 · 실패 요청 0 · 4xx/5xx 0 (모바일·데스크톱 모두).
+
+
+---
+
+## 8. v3 다크 RPG(심연 던전) QA — 2026-12-18
+
+| 스위트 | 결과 | 비고 |
+|---|---|---|
+| `qa/run.html` (엔진 불변식·시나리오 + HUD·조작 81건) | **81/81 PASS** | 기존 불변식 유지(타이틀 브랜드만 `잿빛 길드`로 갱신) |
+| `qa/rpg_muse.html` (뮤즈 RPG 모듈 46건) | **46/46 PASS** | |
+| `qa/dungeon.html` (신규 48건) | **48/48 PASS** | 스키마·3층 던전·드롭/분해·스탯 반영·직업 3종 스킬·전이 23종·스토리 3막·동료/용병·BYOK 보안(sessionStorage·하드코딩 키 없음·타임아웃 폴백) |
+| `qa/lint_modules.py` | ✅ OK (모듈 20개) | 폴더 격리·Math.random 금지 |
+| `qa/live_dungeon.py` 실화면 E2E | **데스크톱 27/27 · 모바일 27/27** (콘솔 에러 0 · HTTP 404 0) | 1440×900 · 844×390. 타이틀 클래스 3종 선택 → 마을 → 1층 전투(휠윈드·강타·함성) → 구르기 회피 → 플라스크 충전 → 루팅 → 카엘라 합류 → 이어하기 세이브 복원 → 3층 레이드(광폭화·예고 장판) → 전설 빛기둥 → 승리(연대기 엔딩·보상) → 장비 드로어 → 연대기 → 세계지도·상인 거래 서브 복귀 |
+
+실화면 캡처(`downloads/`): `guild-diablo-dungeon-{desktop,mobile}.png`, `guild-diablo-boss-{desktop,mobile}.png`, `guild-diablo-loot-{desktop,mobile}.png`, `guild-diablo-village-*`, `guild-diablo-inventory-*`, `guild-diablo-chronicle-*`, `guild-title-desktop.png`.
+
+### v3 그래픽 업그레이드 체크
+- 거점 마을: 고딕 가옥 7채(뾰족 지붕·목조 대들보·발광 창문·굴뚝 연기), 길드 깃발 4기, 3D 모닥불(불꽃+연기), 광장 중앙 회전 룬 서클.
+- CanvasTexture: 바닥 1024×1024·성벽 1024×512 절차 석조(균열·돌결 그라디언트·이끼) + `bumpMap`·`roughnessMap`.
+- 보스전(불타는 심연): `UnrealBloomPass` strength 0.42 · radius 0.45 · threshold 0.88, 앰비언트/횃불·발광 강도 하향 → 흑요석 전장 + 선명한 용암 대비 + 아즈고라스 실루엣.
+- 3D 폴백: world3d·dungeon3d 모두 EffectComposer/Bloom 초기화·렌더 예외 시 `renderer.render` 폴백, `webglcontextlost/restored` 처리, 캔버스 크기 0 방지.

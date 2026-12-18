@@ -15,6 +15,7 @@ export const KIND_LABEL = {
   wreck: '풍랑',
   battle: '전투',
   quest: '길드 의뢰',
+  dungeon: '심연 던전',
   note: '기록',
 };
 

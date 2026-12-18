@@ -116,6 +116,84 @@ const SFX = {
   ending() {
     [110, 164.8, 196, 261.6].forEach((f, i) => tone({ freq: f, type: 'sine', dur: 2.2, gain: 0.05, at: i * 0.12 }));
   },
+  /* ── 심연 던전 — 다크 판타지 타격음·스킬음·전설 드롭 차임 (합성, 음원 0개) ── */
+  hit() {
+    noiseHit({ dur: 0.08, gain: 0.1, freq: 540, sweep: -380, q: 0.6 });
+    tone({ freq: 130, type: 'triangle', dur: 0.08, gain: 0.1, slide: -50 });
+  },
+  crit() {
+    noiseHit({ dur: 0.1, gain: 0.13, freq: 1400, sweep: -1100, q: 0.8 });
+    tone({ freq: 220, type: 'square', dur: 0.1, gain: 0.07, slide: -90 });
+    tone({ freq: 880, type: 'triangle', dur: 0.14, gain: 0.06, at: 0.01 });
+  },
+  hurt() {
+    noiseHit({ dur: 0.12, gain: 0.1, freq: 300, sweep: -180, type: 'lowpass', q: 0.4 });
+    tone({ freq: 92, type: 'sawtooth', dur: 0.14, gain: 0.07, slide: -36 });
+  },
+  whirl() {
+    noiseHit({ dur: 0.42, gain: 0.08, freq: 620, sweep: 1500, type: 'bandpass', q: 1.2 });
+    [180, 240, 300, 360].forEach((f, i) => tone({ freq: f, type: 'sawtooth', dur: 0.16, gain: 0.045, at: i * 0.09, slide: 120 }));
+  },
+  smash() {
+    noiseHit({ dur: 0.35, gain: 0.13, freq: 240, sweep: -160, type: 'lowpass', q: 0.5 });
+    tone({ freq: 70, type: 'sine', dur: 0.32, gain: 0.15, slide: -30 });
+    noiseHit({ dur: 0.2, gain: 0.07, freq: 2400, sweep: -1800, at: 0.03 });
+  },
+  charge() {
+    noiseHit({ dur: 0.26, gain: 0.08, freq: 420, sweep: 900, type: 'bandpass', q: 1 });
+    tone({ freq: 150, type: 'triangle', dur: 0.22, gain: 0.08, slide: 130 });
+  },
+  roar() {
+    tone({ freq: 84, type: 'sawtooth', dur: 0.55, gain: 0.13, slide: -30 });
+    tone({ freq: 126, type: 'sawtooth', dur: 0.5, gain: 0.08, at: 0.04, slide: -36 });
+    noiseHit({ dur: 0.5, gain: 0.05, freq: 360, sweep: -200, type: 'lowpass', q: 0.4 });
+  },
+  potion() {
+    tone({ freq: 520, type: 'sine', dur: 0.16, gain: 0.06, slide: 260 });
+    tone({ freq: 780, type: 'sine', dur: 0.22, gain: 0.045, at: 0.06 });
+  },
+  die() {
+    noiseHit({ dur: 0.22, gain: 0.07, freq: 900, sweep: -650, q: 0.7 });
+    [260, 200, 150, 110].forEach((f, i) => tone({ freq: f, type: 'triangle', dur: 0.16, gain: 0.05, at: i * 0.07 }));
+  },
+  die_elite() {
+    SFX.die();
+    tone({ freq: 98, type: 'sawtooth', dur: 0.4, gain: 0.08, slide: -40, at: 0.05 });
+  },
+  boss_die() {
+    tone({ freq: 62, type: 'sawtooth', dur: 1.1, gain: 0.16, slide: -30 });
+    noiseHit({ dur: 0.9, gain: 0.09, freq: 300, sweep: -220, type: 'lowpass', q: 0.4 });
+    [196, 246.9, 293.7, 392].forEach((f, i) => tone({ freq: f, type: 'sine', dur: 0.9, gain: 0.05, at: 0.25 + i * 0.1 }));
+  },
+  rare() {
+    [660, 880, 1320].forEach((f, i) => tone({ freq: f, type: 'triangle', dur: 0.3, gain: 0.06, at: i * 0.07 }));
+    noiseHit({ dur: 0.12, gain: 0.04, freq: 5200, q: 1.6 });
+  },
+  legendary() {
+    // 전설 드롭 차임 — 심연의 종소리 + 높은 하모니
+    [392, 523.3, 659.3, 784, 1046.5, 1318.5].forEach((f, i) => tone({ freq: f, type: 'triangle', dur: 1.3, gain: 0.055, at: i * 0.085 }));
+    [98, 147].forEach((f) => tone({ freq: f, type: 'sine', dur: 1.8, gain: 0.09 }));
+    noiseHit({ dur: 0.5, gain: 0.035, freq: 6200, sweep: -3200, q: 1.2 });
+  },
+  portal() {
+    noiseHit({ dur: 0.6, gain: 0.06, freq: 500, sweep: 1900, type: 'bandpass', q: 1.1 });
+    [147, 196, 246.9].forEach((f, i) => tone({ freq: f, type: 'sine', dur: 0.9, gain: 0.055, at: i * 0.08 }));
+  },
+  descend() {
+    tone({ freq: 110, type: 'sine', dur: 0.5, gain: 0.1, slide: -40 });
+    noiseHit({ dur: 0.5, gain: 0.06, freq: 700, sweep: -450, q: 0.5 });
+  },
+  victory() {
+    [261.6, 329.6, 392, 523.3, 659.3].forEach((f, i) => tone({ freq: f, type: 'triangle', dur: 1.5, gain: 0.06, at: i * 0.13 }));
+    tone({ freq: 98, type: 'sine', dur: 1.6, gain: 0.1 });
+  },
+  defeat() {
+    [196, 164.8, 130.8, 98].forEach((f, i) => tone({ freq: f, type: 'sine', dur: 1.1, gain: 0.07, at: i * 0.18 }));
+  },
+  boss_roar() {
+    tone({ freq: 58, type: 'sawtooth', dur: 0.8, gain: 0.14, slide: -18 });
+    noiseHit({ dur: 0.7, gain: 0.07, freq: 280, sweep: -160, type: 'lowpass', q: 0.5 });
+  },
 };
 
 export function play(id) {

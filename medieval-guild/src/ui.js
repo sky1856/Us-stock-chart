@@ -12,6 +12,9 @@ import * as Gear from './rpg/gear.js';
 import * as Prog from './rpg/progression.js';
 import * as Combat from './rpg/combat.js';
 import { canFightEvent } from './fsm.js';
+import { initDungeon, syncDungeon, dungeonHandleEffect, setBgm, setBgmEnabled } from './dungeon_ui.js';
+import * as Banter from './dungeon/banter.js';
+import * as DgRules from './dungeon/rules.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -57,14 +60,21 @@ const ICO = {
 export function mount(opts) {
   ctx = opts.ctx; store = opts.store; dispatch = opts.dispatch; dom = opts.dom; world = opts.world;
   ui.route = 'road'; ui.escort = 1;
+  // 다크 RPG 메인 무대(심연 던전·거점 마을) — HUD·스토리·동료 배선
+  initDungeon({
+    ctx, store, dispatch, play, toast,
+    onOpenTrade(then) { render(); if (then === 'quests') { ui.drawer = 'rpg'; ui.rpgTab = 'quests'; render(); } },
+    onOpenSettings() { ui.sheet = { mode: 'help' }; render(); },
+  });
   document.addEventListener('click', onClick);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { closeDrawer(); ui.sheet = null; render(); }
   });
-  // 3D 캔버스 탭 — 도시 핀이면 목적지 선택, 빈 공간이면 드로어 닫기. (카메라 드래그와 분리된 탭만 온다)
+  // 3D 캔버스 탭 — 도시 핀이면 목적지 선택, 심연 랜드마크면 레이드 진입, 빈 공간이면 드로어 닫기. (카메라 드래그와 분리된 탭만 온다)
   world?.onCanvasTap?.((cityId) => {
     if (ui.sheet) { ui.sheet = null; render(); return; }
     const st = s();
+    if (cityId && String(cityId).startsWith('dungeon:')) { run({ type: 'ENTER_DUNGEON', raid: true }); return; }
     if (cityId) { pickDest(cityId); return; }
     if (ui.drawer && st.phase !== 'TRANSIT' && st.phase !== 'SETTLE') { closeDrawer(); render(); }
   });
@@ -82,6 +92,25 @@ const C = () => ctx.C;
 export function render() {
   if (!mounted) return;
   const state = s();
+  // 다크 RPG 메인 무대(심연 던전·거점 마을) — 무역 HUD를 비우고 3D 던전 HUD를 켠다.
+  if (state.phase === 'DUNGEON') {
+    document.body.dataset.phase = 'DUNGEON';
+    document.body.dataset.drawer = '';
+    dom.top.hidden = true; dom.top.innerHTML = '';
+    dom.stage.hidden = true; dom.stage.innerHTML = '';
+    dom.strip.hidden = true; dom.strip.innerHTML = '';
+    dom.partner.hidden = true; dom.partner.innerHTML = '';
+    dom.labels.hidden = true; dom.labels.innerHTML = '';
+    dom.dock.hidden = true; dom.dock.innerHTML = '';
+    dom.drawer.hidden = true;
+    dom.sheet.hidden = true; dom.sheet.innerHTML = '';
+    setBgmEnabled(state.settings ? state.settings.sfx : true);
+    syncDungeon(state);
+    return;
+  }
+  syncDungeon(state);
+  // 서브 화면(세계지도·상인 거래) — 마을 BGM
+  setBgm(state.settings && state.settings.sfx === false ? null : 'town');
   const sv = statusView(state, ctx);
   const title = state.phase === 'TITLE';
   const ending = state.phase === 'ENDING';
@@ -178,7 +207,8 @@ function topbar(state, sv) {
       ${ICO.crest}
     </button>
     <div class="sw-tb-left">
-      <span class="sw-brand">소금과 소문</span>
+      <span class="sw-brand" title="다크 솔트 — DARK SALT">다크 솔트</span>
+      <button class="sw-rpg-home" data-act="to-dungeon" title="다크 RPG 메인 무대 — 거점 마을 · 심연 던전">⚔ 심연으로</button>
       <div class="sw-cityline">
         <span class="sw-cityribbon">${ICO.compass}${esc(city.name)}</span>
         <span class="sw-whenplate">${esc(sv.season)} · <b>${sv.turn}/${sv.chapterTurns}턴</b></span>
@@ -429,16 +459,23 @@ function titleStage(state) {
   return `
   <section class="sw-title">
     <div class="sw-title-copy">
-      <span class="sw-kicker">SALT &amp; WHISPER · CHAPTER I</span>
-      <h1>소금과 소문</h1>
-      <p>소문을 사서 길을 정하고,<br>도착한 시장에서 사람이 될지 상인이 될지 고르는 게임.</p>
-      <div class="sw-chips"><span>도시 5</span><span>교역품 6</span><span>은화 300</span><span>빚 3,000</span><span>15턴</span></div>
+      <span class="sw-kicker">DARK SALT · 다크 RPG · CHAPTER I~III</span>
+      <h1>다크 솔트</h1>
+      <p>검은 소금의 빚을 든 기사 아셀과 세 동료가<br>심연의 군주 아즈고라스를 향해 — 3D 핵앤슬래시로 내려간다.</p>
+      <div class="sw-chips"><span>3인 파티 레이드</span><span>전설 파밍</span><span>거점 마을</span><span>세계지도 상인 거래</span><span>3막 서사</span></div>
+      <div class="sw-hero-class" role="radiogroup" aria-label="주인공 클래스 선택">
+        ${DgRules.HERO_CLASS_ORDER.map((id) => {
+          const c = DgRules.HERO_CLASSES[id];
+          const cur = (state.rpg && state.rpg.heroClass) || 'warrior';
+          return `<button class="sw-class-card ${cur === id ? 'on' : ''}" data-act="hero-class" data-class="${id}" role="radio" aria-checked="${cur === id}"><i>${c.icon}</i><b>${esc(c.name)}</b><em>${esc(c.role)}</em><small>${esc(c.desc)}</small></button>`;
+        }).join('')}
+      </div>
     </div>
     <div class="sw-title-actions">
-      <button class="sw-btn sw-primary" data-act="start">장부를 연다</button>
+      <button class="sw-btn sw-primary" data-act="start">심연으로 내려간다</button>
       ${state.flags.savedExists ? '<button class="sw-btn sw-ghost" data-act="continue">이어서</button>' : ''}
     </div>
-    <div class="sw-title-foot"><span>Three.js · 황동 천구 · 밤의 대륙</span><button data-act="mute">${state.settings.sfx ? '소리 켜짐' : '소리 꺼짐'}</button></div>
+    <div class="sw-title-foot"><span>DARK SALT · Three.js · UnrealBloom · 체력/마나 구체 · 보스 레이드</span><button data-act="mute">${state.settings.sfx ? '소리 켜짐' : '소리 꺼짐'}</button></div>
   </section>`;
 }
 
@@ -448,12 +485,13 @@ function drawerHtml(state, sv) {
   const rpgHead = { quests: '길드 의뢰', gear: '장비 상점', growth: '성장 · 스킬' }[ui.rpgTab] || '길드 의뢰';
   const head = {
     market: ui.marketTab === 'rumor' ? '소문상' : '시장',
-    rumor: '소문상', city: '도시', sail: '목적지', route: '목적지', ledger: '장부', rpg: rpgHead,
+    rumor: '소문상', city: '도시', sail: '목적지', route: '목적지', ledger: '장부', rpg: rpgHead, abyss: '심연 장비',
   }[d] || '장부';
   const body =
     d === 'market' ? (ui.marketTab === 'rumor' ? rumorsHtml(state) : goodsHtml(state, sv)) :
     d === 'city' ? cityHtml(state, sv) :
     d === 'rpg' ? (ui.rpgTab === 'gear' ? gearHtml(state) : ui.rpgTab === 'growth' ? growthHtml(state) : questsHtml(state)) :
+    d === 'abyss' ? abyssHtml(state) :
     (d === 'sail' || d === 'route') ? sailHtml(state, sv) :
     ledgerHtml(state);
   return `
@@ -598,6 +636,15 @@ function cityHtml(state, sv) {
         <button class="sw-rpg-btn" data-act="rpg-open" data-tab="quests">${ICO.quest}<b>길드 의뢰</b><em>${readyQ ? '보상 ' + readyQ + '건' : activeQ ? '진행 ' + activeQ + '건' : '의뢰판'}</em></button>
         <button class="sw-rpg-btn" data-act="rpg-open" data-tab="gear">${ICO.shield}<b>장비 상점</b><em>${equippedN}/4 장착</em></button>
         <button class="sw-rpg-btn" data-act="rpg-open" data-tab="growth">${ICO.sword}<b>성장·스킬</b><em>최고 Lv.${maxLv}</em></button>
+      </div>
+    </div>
+    <div class="sw-card sw-dark sw-abyss-card">
+      <div class="sw-card-head"><span>심연의 규열</span><em>최고 ${DgRules.floorConfig(1) ? Math.max(DgRules.dungeonOf(state).bestFloor, 0) : 0}층 · 전설 ${DgRules.dungeonOf(state).legendary} · 강화석 ${DgRules.dungeonOf(state).stones}</em></div>
+      <div class="sw-abyss-row">
+        <button class="sw-abyss-enter" data-act="to-dungeon">🌀 거점 마을로 (RPG 메인)</button>
+        <button class="sw-abyss-btn" data-act="dungeon-enter" data-floor="1">1층 지하묘지</button>
+        <button class="sw-abyss-btn raid" data-act="dungeon-raid">3층 보스 레이드</button>
+        <button class="sw-abyss-btn" data-act="open" data-drawer="abyss">심연 장비</button>
       </div>
     </div>
     ${contract ? activeContract(contract, state) : offers.map(offerCard).join('') || `<p class="sw-muted">이번 턴에는 계약 제안이 없다. 시장으로 나가라.</p>`}
@@ -796,6 +843,7 @@ function eventStage(state) {
       }).join('')}
     </div>
     ${canFightEvent(state.event) ? `<button class="sw-fight-btn" data-act="fight">${ICO.sword}<b>직접 맞선다 — 턴제 전투</b><em>전리품 · 의뢰 진행 · 전술 후퇴 가능</em></button>` : ''}
+    ${canFightEvent(state.event) ? `<button class="sw-fight-btn sw-fight-dungeon" data-act="event-dungeon">${ICO.sword}<b>심연 던전으로 맞선다 — 3D 실시간</b><em>파티 레이드 · 전설 빛기둥 · 스킬 4종</em></button>` : ''}
   </article>`;
 }
 
@@ -943,6 +991,16 @@ function helpHtml(state) {
         <li><b>도시</b><span>좌상단 문장 배지를 누르면 계약·설비·상환이 열린다.</span></li>
       </ul>
       <button class="sw-btn sw-ink" data-act="mute">소리 ${state.settings.sfx ? '끄기' : '켜기'}</button>
+      <div class="sw-gemini" id="geminiBox">
+        <div class="sw-gemini-head"><b>✦ Gemini BYOK — 동료 대사</b><em>${Banter.hasKey() ? '연결됨 · ' + esc(Banter.maskKey(Banter.getKey())) : '미연결 — 로컬 전술 대사 사용 중'}</em></div>
+        <p class="sw-fine">키는 입력한 사용자의 브라우저 탭 세션(sessionStorage)에만 임시 보관되고 창을 닫으면 자동 소멸합니다. 코드·서버·영구 저장소·로그에 남기지 않으며, 키가 없거나 오프라인·할당량 초과면 즉시 로컬 대사로 폴백합니다.</p>
+        <div class="sw-gemini-row">
+          <input type="password" id="geminiKeyInput" class="sw-gemini-input" autocomplete="off" spellcheck="false" placeholder="${Banter.hasKey() ? '저장됨: ' + esc(Banter.maskKey(Banter.getKey())) + ' — 새 키로 교체' : 'Gemini API 키 붙여넣기 (AIza…)'}" aria-label="Gemini API 키" />
+          <button class="sw-btn sw-small sw-primary" data-act="gemini-save">저장</button>
+          <button class="sw-btn sw-small sw-ghost" data-act="gemini-clear">삭제</button>
+        </div>
+        <span class="sw-gemini-msg" id="geminiMsg"></span>
+      </div>
     </div>`;
 }
 
@@ -958,6 +1016,36 @@ function effText(effects) {
   return parts.length ? parts.join(' · ') : '없음';
 }
 
+/** 도시 드로어의 심연 장비 요약 — 장착·해제·분해를 여기서도 할 수 있다(엔진은 같은 fsm 인텐트). */
+function abyssHtml(state) {
+  const dg = DgRules.dungeonOf(state);
+  const ps = DgRules.playerStats(state);
+  const inv = dg.inventory || [];
+  const slots = DgRules.DUNGEON_SLOTS.map((slot) => {
+    const eq = DgRules.equippedItemFor(dg, slot);
+    return `<div class="sw-gearslot ${eq ? 'on' : ''}"><span class="sw-gs-slot">${DgRules.SLOT_LABEL[slot]}</span><b>${eq ? esc(eq.item.name) : '빈 슬롯'}</b>${eq ? `<button class="sw-gs-off" data-act="abyss-unequip" data-slot="${slot}">해제</button>` : ''}</div>`;
+  }).join('');
+  const rows = inv.map((inst) => {
+    const item = DgRules.getDungeonGear(inst.itemId);
+    if (!item) return '';
+    const eq = DgRules.isEquippedUid(dg, inst.uid);
+    const sv = DgRules.salvageValue(item);
+    const stats = Object.entries(item.stats).map(([k, v]) => `${DgRules.SLOT_LABEL[item.slot] ? k.toUpperCase() + ' +' + (k === 'crit' ? Math.round(v * 100) + '%' : v) : ''}`).join(' · ');
+    return `<article class="sw-grow ${eq ? 'is-held' : ''}" data-uid="${inst.uid}">
+      <div class="sw-grow-top"><span class="sw-grow-name">${esc(item.name)}<em>${DgRules.SLOT_LABEL[item.slot]}</em><i>${DgRules.GRADE_LABEL[item.grade]}${eq ? ' · 장착 중' : ''}</i></span><span class="sw-grow-prices"><span>효과<b>${stats}</b></span></span></div>
+      <div class="sw-gear-acts">${eq ? `<button class="sw-gbtn" data-act="abyss-unequip" data-slot="${item.slot}">해제</button>` : `<button class="sw-gbtn" data-act="abyss-equip" data-uid="${inst.uid}">장착</button>`}${eq ? '' : `<button class="sw-gbtn sell" data-act="abyss-salvage" data-uid="${inst.uid}">분해 +${sv.silver} 은화 · 강화석 +${sv.stones}</button>`}</div>
+    </article>`;
+  }).join('') || '<p class="sw-muted">심연에서 주운 장비가 아직 없다.</p>';
+  return `<div class="sw-gear">
+    <div class="sw-card sw-dark sw-gear-sum"><div class="sw-card-head"><span>심연 장비 현황</span><em>최고 ${dg.bestFloor}층 · 전설 ${dg.legendary} · 강화석 ${dg.stones}</em></div>
+      <div class="sw-gearslots">${slots}</div>
+      <p class="sw-fine">공격 ${ps.atk} · 방어 ${ps.def} · 생명력 ${ps.maxHp} · 마나 ${ps.maxMp} · 치명타 ${Math.round(ps.crit * 100)}% — 심연 장비가 던전 전투에 그대로 반영된다.</p>
+      <button class="sw-btn sw-small sw-primary" data-act="to-dungeon">🌀 거점 마을 대장간에서 정비</button>
+    </div>
+    <div class="sw-goods">${rows}</div>
+  </div>`;
+}
+
 function questsHtml(state) {
   const rpg = Prog.rpgOf(state);
   const city = state.city;
@@ -971,7 +1059,8 @@ function questsHtml(state) {
     const acts = done
       ? `<button class="sw-btn sw-small sw-q-claim" data-act="quest-claim" data-inst="${esc(inst.instanceId)}">보상 받기 · +${Quests.cappedReward(quest)} 은화</button>`
       : canFight
-        ? `<button class="sw-btn sw-small sw-primary" data-act="quest-fight" data-inst="${esc(inst.instanceId)}">${quest.type === 'ruin' ? '탐사 출동' : '소탕 출동'} (전투)</button>`
+        ? `<button class="sw-btn sw-small ${quest.type === 'ruin' ? 'sw-primary' : ''}" data-act="quest-dungeon" data-inst="${esc(inst.instanceId)}">${quest.type === 'ruin' ? '탐사 출동 — 심연 던전' : '소탕 출동 — 심연 던전'}</button>
+           <button class="sw-btn sw-small sw-ghost" data-act="quest-fight" data-inst="${esc(inst.instanceId)}">턴제 전투</button>`
         : `<button class="sw-btn sw-small" data-act="quest-go" data-city="${esc(quest.dest)}">${esc(C().cities[quest.dest].name)}로 출발</button>`;
     return `<article class="sw-qcard ${done ? 'is-done' : ''}" data-inst="${esc(inst.instanceId)}">
       <div class="sw-q-top"><span class="sw-q-type">${QUEST_TYPE_ICO[quest.type] || ''}${QUEST_TYPE_LABEL[quest.type] || quest.type}</span><b>${esc(quest.name)}</b><em>${esc(C().cities[quest.city].name)}</em></div>
@@ -1125,8 +1214,26 @@ function onClick(ev) {
   const a = el.dataset.act;
   const st = s();
   switch (a) {
-    case 'start': if (run({ type: 'START_GAME' })) { ui.drawer = null; render(); } break;
-    case 'continue': if (dispatch({ type: 'CONTINUE' })) { ui.drawer = null; render(); } break;
+    case 'hero-class': dispatch({ type: 'SET_HERO_CLASS', value: el.dataset.class }); render(); break;
+    case 'start': if (run({ type: 'START_GAME' })) { ui.drawer = null; run({ type: 'ENTER_DUNGEON', village: true }); render(); } break;
+    case 'continue': if (dispatch({ type: 'CONTINUE' })) { ui.drawer = null; if (s().phase === 'HUB') run({ type: 'ENTER_DUNGEON', village: true }); render(); } break;
+    case 'to-dungeon': ui.drawer = null; ui.sheet = null; run({ type: 'ENTER_DUNGEON', village: true }); break;
+    case 'dungeon-enter': ui.drawer = null; run({ type: 'ENTER_DUNGEON', raid: false }); break;
+    case 'dungeon-raid': ui.drawer = null; run({ type: 'ENTER_DUNGEON', raid: true }); break;
+    case 'quest-dungeon': ui.drawer = null; run({ type: 'ENTER_DUNGEON', instanceId: el.dataset.inst }); break;
+    case 'event-dungeon': ui.drawer = null; run({ type: 'ENTER_DUNGEON' }); break;
+    case 'abyss-equip': run({ type: 'DUNGEON_EQUIP', uid: el.dataset.uid }); break;
+    case 'abyss-unequip': run({ type: 'DUNGEON_UNEQUIP', slot: el.dataset.slot }); break;
+    case 'abyss-salvage': run({ type: 'DUNGEON_SALVAGE', uid: el.dataset.uid }); break;
+    case 'gemini-save': {
+      const input = document.getElementById('geminiKeyInput');
+      const res = Banter.setKey(input ? input.value : '');
+      const msg = document.getElementById('geminiMsg');
+      if (res.ok) { if (input) input.value = ''; if (msg) msg.textContent = '저장됨 — 동료 대사가 Gemini로 생성됩니다 (' + res.masked + ')'; toast('Gemini 키 저장 — 동료 대사 연결'); }
+      else if (msg) msg.textContent = res.reason === 'invalid' ? '키 형식이 올바르지 않습니다.' : '이 브라우저에서는 저장할 수 없습니다.';
+      break;
+    }
+    case 'gemini-clear': { Banter.clearKey(); const msg = document.getElementById('geminiMsg'); if (msg) msg.textContent = '삭제됨 — 로컬 전술 대사로 폴백합니다.'; toast('Gemini 키 삭제'); break; }
     case 'mute': toggleMute(); break;
     case 'help': ui.sheet = { mode: 'help' }; render(); break;
     case 'open': openDrawer(el.dataset.drawer); break;
@@ -1266,6 +1373,7 @@ export function handleEffects(effects) {
     if (e.type === 'TOAST') toast(e.text);
     if (e.type === 'RIPPLE') ripple();
     if (e.type === 'LEVEL_UP') levelUps.push(e);
+    dungeonHandleEffect(e);
     if (e.type === 'CAMP') {
       const shown = world && world.playCamp ? world.playCamp({ city: e.city }) : false;
       if (shown) setTimeout(() => toast('모닥불 곁에서 밤을 냈다 · 호위들이 둘러앉았다'), 260);

@@ -51,6 +51,19 @@ export function createCharState() {
   return { xp: 0, affinity: 0, skills: [] };
 }
 
+/** 심연 던전 기본값 — dungeon/schema.js의 createDungeonState와 같은 형태(폴더 경계 유지: rpg는 다른 폴더를 import하지 않는다). */
+export function createDungeonDefaults() {
+  return {
+    version: 1,
+    equipped: { weapon: null, helmet: null, armor: null, gloves: null, ring: null, boots: null },
+    inventory: [], stones: 0, seq: 0, bestFloor: 0, runs: 0, clears: 0, kills: 0, bossKills: 0, legendary: 0, salvaged: 0,
+    merc: { roster: [], active: [] },
+    comp: { joined: { kaela: false, sera: false, valen: false }, active: [], xp: { kaela: { xp: 0 }, sera: { xp: 0 }, valen: { xp: 0 } }, affinity: { kaela: 0, sera: 0, valen: 0 } },
+    story: { seen: [], choices: {}, unseen: [] },
+    elixir: false, activeRun: null,
+  };
+}
+
 export function createRpgState() {
   return {
     version: RPG_VERSION,
@@ -64,6 +77,8 @@ export function createRpgState() {
     claimedLootIds: [],            // 전투 전리품 멱등 키
     seq: 0,                        // 의뢰 인스턴스 id 시퀀스
     totals: { quests: 0, battles: 0, wins: 0 },
+    dungeon: createDungeonDefaults(), // 심연 던전 — 장비 6슬롯 인벤토리·강화석·원정 기록(구세이브엔 없어도 기본값)
+    heroClass: 'warrior',           // 주인공 클래스: warrior(잿빛 기사) · mage(화염 마법사) · rogue(그림자 암살자)
   };
 }
 
@@ -94,6 +109,8 @@ export function rpgOf(state) {
   out.claimedLootIds = Array.isArray(r.claimedLootIds) ? [...r.claimedLootIds] : [];
   out.totals = { ...base.totals, ...(r.totals || {}) };
   out.seq = num(r.seq);
+  out.dungeon = r.dungeon && typeof r.dungeon === 'object' ? r.dungeon : createDungeonDefaults(); // 상세 정규화는 fsm.ensureDungeon(dungeon/schema.js)이 수행
+  out.heroClass = ['warrior', 'mage', 'rogue'].includes(r.heroClass) ? r.heroClass : 'warrior';
   out.version = RPG_VERSION;
   return out;
 }

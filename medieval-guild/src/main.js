@@ -6,6 +6,8 @@ import { newSeed } from './rng.js';
 import { initAudio, setEnabled, play, suspend, resume } from './audio.js';
 import * as Save from './save.js';
 import { mount, handleEffects, toast } from './ui.js';
+import { getDungeonEngine } from './dungeon_ui.js';
+import * as DgRules from './dungeon/rules.js';
 
 const dom = {
   top: document.getElementById('hudTop'),
@@ -65,6 +67,16 @@ async function main() {
 
   function dispatch(intent) {
     const st = store.state;
+    if (intent.type === 'SET_HERO_CLASS') {
+      const cls = ['warrior', 'mage', 'rogue'].includes(intent.value) ? intent.value : 'warrior';
+      const st2 = store.state;
+      if (!st2.rpg) st2.rpg = createInitialState(st2.seed || 1, ctx).rpg;
+      const next = { ...st2, rpg: { ...st2.rpg, heroClass: cls } };
+      store.set(next);
+      persist(next);
+      play('tap');
+      return true;
+    }
     if (intent.type === 'SET_SFX') {
       const next = { ...st, settings: { ...st.settings, sfx: !!intent.value } };
       setEnabled(!!intent.value);
@@ -76,6 +88,14 @@ async function main() {
     if (intent.type === 'CONTINUE') {
       const s2 = Save.load();
       if (!s2) { toast('이어 읽을 장부가 없습니다.'); return false; }
+      // 던전 도중 새로고침된 세이브 → 안전하게 거점 마을로 복귀(장비·은화·서사는 보존)
+      if (s2.phase === 'DUNGEON') {
+        if (!s2.rpg) s2.rpg = createInitialState(s2.seed || 1, ctx).rpg;
+        if (!s2.rpg.dungeon) s2.rpg.dungeon = DgRules.createDungeonState();
+        s2.rpg.dungeon.activeRun = DgRules.createRun({ id: 'resume-' + s2.seed + '-' + s2.turn, origin: 'village', returnPhase: 'HUB', startedTurn: s2.turn });
+        s2.rpg.dungeon.activeRun.floor = 0;
+        s2.rpg.dungeon.activeRun.title = '아르덴 성 거점';
+      }
       store.set(s2);
       setEnabled(s2.settings ? s2.settings.sfx : true);
       return true;
@@ -126,7 +146,9 @@ async function main() {
     store,
     world,
     play,
+    get dungeon() { return getDungeonEngine(); },
   };
 }
+
 
 main();
