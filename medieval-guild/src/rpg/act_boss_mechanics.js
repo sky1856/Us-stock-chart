@@ -882,9 +882,24 @@ export function selectTelegraph(state, input) {
 }
 
 // ---------------------------------------------------------------------------
+// Signed shortest angle difference, in degrees, normalized to [-180, 180).
+// Equivalent representations of the same direction collapse to one value:
+// 359 === -1, 720 === 0, -361 === -1, 180 === -180. Callers may pass any
+// finite angleOffsetDeg; resolveTelegraphHit normalizes before judging, so
+// hit results never depend on which representation was supplied. Returns
+// null for non-finite / non-number input (never throws).
+// ---------------------------------------------------------------------------
+export function normalizeAngleOffsetDeg(angleOffsetDeg) {
+  if (!isFiniteNumber(angleOffsetDeg)) return null;
+  const normalized = ((angleOffsetDeg + 180) % 360 + 360) % 360 - 180;
+  return normalized === 0 ? 0 : normalized; // collapse -0 to +0
+}
+
+// ---------------------------------------------------------------------------
 // Deterministic telegraph hit judgement. Geometry is relative to the
 // telegraph origin/direction; boundaries are inclusive.
-// circle/ring/cone: { distance, angleOffsetDeg (cone only) }
+// circle/ring/cone: { distance, angleOffsetDeg (cone only; any finite
+//   representation, normalized via normalizeAngleOffsetDeg before judging) }
 // line: { along, lateral }
 // ---------------------------------------------------------------------------
 export function resolveTelegraphHit(telegraph, geometry) {
@@ -919,10 +934,12 @@ export function resolveTelegraphHit(telegraph, geometry) {
     if (!(isFiniteNumber(geometry.distance) && geometry.distance >= 0) || !isFiniteNumber(geometry.angleOffsetDeg)) {
       return fail('invalid_input', 'cone geometry needs distance and angleOffsetDeg');
     }
+    const normalizedAngleOffsetDeg = normalizeAngleOffsetDeg(geometry.angleOffsetDeg);
     return {
       ok: true, shape,
+      normalizedAngleOffsetDeg,
       hit: geometry.distance <= telegraph.length + EPS
-        && Math.abs(geometry.angleOffsetDeg) <= telegraph.angleDeg / 2 + EPS,
+        && Math.abs(normalizedAngleOffsetDeg) <= telegraph.angleDeg / 2 + EPS,
     };
   }
   if (shape === 'line') {

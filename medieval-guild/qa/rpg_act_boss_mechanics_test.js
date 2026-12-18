@@ -18,6 +18,7 @@ import {
   getDefeatRecord,
   getEncounterView,
   listBosses,
+  normalizeAngleOffsetDeg,
   resolveTelegraphHit,
   selectTelegraph,
   serializeEncounter,
@@ -467,6 +468,54 @@ function fresh(bossId, encounterId = 'enc-1', maxHp = 1000, startedAtMs = 0) {
     resolveTelegraphHit(cone, { distance: 1, angleOffsetDeg: cone.angleDeg / 2 + 0.01 }).hit === false);
   check('cone beyond length misses',
     resolveTelegraphHit(cone, { distance: cone.length + 0.01, angleOffsetDeg: 0 }).hit === false);
+
+  // Angle wraparound (DOT review 7843792721): equivalent representations of
+  // the same direction must judge identically on both sides of the 0°
+  // boundary — 359° is -1°, not a near-full turn away from the centerline.
+  const coneHit = (angleOffsetDeg, distance = 1) =>
+    resolveTelegraphHit(cone, { distance, angleOffsetDeg }).hit;
+  eq('normalize 359 to -1', normalizeAngleOffsetDeg(359), -1);
+  eq('normalize -1 stays -1', normalizeAngleOffsetDeg(-1), -1);
+  eq('normalize 1 stays 1', normalizeAngleOffsetDeg(1), 1);
+  eq('normalize -359 to 1', normalizeAngleOffsetDeg(-359), 1);
+  eq('normalize 720 to 0', normalizeAngleOffsetDeg(720), 0);
+  eq('normalize -361 to -1', normalizeAngleOffsetDeg(-361), -1);
+  eq('normalize 180 to -180', normalizeAngleOffsetDeg(180), -180);
+  eq('normalize -180 stays -180', normalizeAngleOffsetDeg(-180), -180);
+  eq('normalize 540 to -180', normalizeAngleOffsetDeg(540), -180);
+  check('normalize -360 to +0 (not -0)', 1 / normalizeAngleOffsetDeg(-360) === Infinity);
+  eq('normalize NaN is null', normalizeAngleOffsetDeg(NaN), null);
+  eq('normalize Infinity is null', normalizeAngleOffsetDeg(Infinity), null);
+  eq('normalize non-number is null', normalizeAngleOffsetDeg('-1'), null);
+  for (const group of [
+    [-1, 359, -361, 719], // same direction, just left of centerline
+    [1, -359, 361, 721, -719], // same direction, just right of centerline
+    [0, 360, -360, 720, -720], // dead center
+    [cone.angleDeg / 2, -325, 395, -cone.angleDeg / 2, 325, -395], // boundary
+  ]) {
+    check(`cone wraparound group [${group.join(', ')}] all hit`,
+      group.every((a) => coneHit(a) === true));
+  }
+  for (const group of [
+    [cone.angleDeg / 2 + 0.01, -324.99, 395.01], // just outside boundary
+    [90, -270, 450], // perpendicular
+    [180, -180, 540, -540], // directly behind
+  ]) {
+    check(`cone wraparound group [${group.join(', ')}] all miss`,
+      group.every((a) => coneHit(a) === false));
+  }
+  eq('cone result reports normalized angle',
+    resolveTelegraphHit(cone, { distance: 1, angleOffsetDeg: 359 }).normalizedAngleOffsetDeg, -1);
+  check('wrapped angle still gated by length',
+    coneHit(359, cone.length + 0.01) === false && coneHit(-1, cone.length) === true);
+  const fullCone = { shape: 'cone', length: 5, angleDeg: 360 };
+  check('360 cone hits every wrapped direction',
+    [0, 179, 180, -180, 359, 720].every(
+      (a) => resolveTelegraphHit(fullCone, { distance: 5, angleOffsetDeg: a }).hit === true));
+  check('NaN angleOffsetDeg rejected',
+    !resolveTelegraphHit(cone, { distance: 1, angleOffsetDeg: NaN }).ok);
+  check('Infinity angleOffsetDeg rejected',
+    !resolveTelegraphHit(cone, { distance: 1, angleOffsetDeg: Infinity }).ok);
   check('line center hits', resolveTelegraphHit(line, { along: line.length, lateral: 0 }).hit === true);
   check('line lateral boundary inclusive',
     resolveTelegraphHit(line, { along: 1, lateral: line.width / 2 }).hit === true);
