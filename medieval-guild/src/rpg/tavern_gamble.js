@@ -1,8 +1,10 @@
 // 여관 도박 모듈 (뮤즈) — 거점 여관 주사위 대결 + 미확인 장비 뽑기. 순수 함수만.
 // DOM 접근·무작위 직접 호출·상태 저장 없음: 입력 state를 바꾸지 않고 새 state를 반환한다.
 // 난수는 인자로만 받는다: 함수 rng() 또는 시드 RNG 객체 {next()} 양쪽 호환.
-// 성공 시 추첨 수는 고정(주사위 4회, 뽑기 2회), 거부 시 RNG를 소비하지 않고
-// 입력 state를 같은 참조로 그대로 반환한다(차감·지급·카운터 변화 없음).
+// 추첨 수는 고정(주사위 4회, 뽑기 2회). 사전 검증 거부 시 RNG를 소비하지 않고,
+// 추첨값이 무효(NaN/Infinity/범위 밖/누락/비정상 타입/예외)면 클램프·대체값 없이
+// 거부한다. 어느 거부든 입력 state를 같은 참조로 그대로 반환한다
+// (잔액·보상·연승/천장·일일 횟수·처리 원장 전부 무변경).
 //
 // state 형태(호출자 소유):
 //   { silver, winStreak, pity, daily: { [dayKey]: { dice, gacha } }, processedIds: [] }
@@ -15,19 +17,34 @@
 // 주의: 여관 은화 베팅·뽑기는 본편 반영 전 별도 확인이 필요한 기능이다.
 // 이 모듈은 계산만 담당하고 본체 조립 파일과 연결돼 있지 않다.
 
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const isFiniteNum = v => typeof v === 'number' && Number.isFinite(v);
+// 유효 난수는 [0,1) 유한 숫자뿐이다. 1·음수·NaN·Infinity·문자열 등 나머지는 전부 무효.
+const isValidRoll = v => isFiniteNum(v) && v >= 0 && v < 1;
 // 카운터(연승/천장/일일 횟수)는 누락 시 0, 오염 시 0 이상 정수로 정리한다.
 // 은화(silver)와 베팅액은 정리하지 않고 오염이면 그대로 거부한다.
 const counter = v => (isFiniteNum(v) ? Math.max(0, Math.floor(v)) : 0);
 
+// 난수 1회 추첨. 유효값 [0,1)이면 그대로, 무효값·누락·RNG 예외면 NaN을 반환한다.
+// (예전처럼 0으로 클램프하면 NaN RNG로도 뽑기가 성공해 차감되는 사고가 난다.)
 export function drawRng(rng) {
-  const v = typeof rng === 'function' ? rng()
-    : rng && typeof rng.next === 'function' ? rng.next() : NaN;
-  return Number.isFinite(v) ? clamp(v, 0, 0.999999) : 0;
+  let v;
+  try {
+    v = typeof rng === 'function' ? rng()
+      : rng && typeof rng.next === 'function' ? rng.next() : NaN;
+  } catch {
+    return NaN;
+  }
+  return isValidRoll(v) ? v : NaN;
 }
 const isRng = rng => typeof rng === 'function'
   || !!(rng && typeof rng.next === 'function');
+// 고정 횟수만큼 전부 추첨한 뒤 검증한다. 하나라도 무효면 null —
+// 호출자는 차감·지급·카운터·원장을 건드리기 전에 거부해야 한다.
+function drawAll(rng, count) {
+  const rolls = [];
+  for (let i = 0; i < count; i++) rolls.push(drawRng(rng));
+  return rolls.every(isValidRoll) ? rolls : null;
+}
 
 // ---- 주사위 대결 설정 ----
 // 양쪽 2d6 합 대결. 동점이면 베팅액 반환(push, 연승 유지).
@@ -125,9 +142,11 @@ export function playDice(state, bet, rng, opts = {}) {
   if (bet > state.silver) return reject(state, 'insufficient_silver');
   if (!isRng(rng)) return reject(state, 'invalid_rng');
 
-  const roll = () => 1 + Math.floor(drawRng(rng) * DICE_SIDES);
-  const playerDice = [roll(), roll()];
-  const houseDice = [roll(), roll()];
+  const rolls = drawAll(rng, DICE_DRAWS);
+  if (!rolls) return reject(state, 'invalid_rng');
+  const face = r => 1 + Math.floor(r * DICE_SIDES);
+  const playerDice = [face(rolls[0]), face(rolls[1])];
+  const houseDice = [face(rolls[2]), face(rolls[3])];
   const playerSum = playerDice[0] + playerDice[1];
   const houseSum = houseDice[0] + houseDice[1];
   const streakBefore = counter(state.winStreak);
@@ -159,12 +178,12 @@ export function playDice(state, bet, rng, opts = {}) {
   };
 }
 
-// 등급 추첨: 누적 경계 미만이면 해당 등급. r은 drawRng로 [0,1) 보장.
+// 등급 추첨: 누적 경계 미만이면 해당 등급. 무효 난수면 등급 없이 null.
 export function gradeForRoll(r) {
-  const v = isFiniteNum(r) ? clamp(r, 0, 0.999999) : 0;
-  if (v < 0.68) return 'common';
-  if (v < 0.92) return 'fine';
-  if (v < 0.99) return 'rare';
+  if (!isValidRoll(r)) return null;
+  if (r < 0.68) return 'common';
+  if (r < 0.92) return 'fine';
+  if (r < 0.99) return 'rare';
   return 'relic';
 }
 
@@ -179,8 +198,10 @@ export function pullGacha(state, rng, opts = {}) {
   const pityBefore = counter(state.pity);
   const pityTriggered = pityBefore + 1 >= PITY_LIMIT;
   // 천장 확정이어도 추첨 수는 고정 2회(등급 추첨 결과를 버리고 relic 확정).
-  const gradeRoll = drawRng(rng);
-  const slotRoll = drawRng(rng);
+  // 단 무효 난수면 천장 확정이어도 보상 없이 거부하고 천장 카운터도 그대로 둔다.
+  const rolls = drawAll(rng, GACHA_DRAWS);
+  if (!rolls) return reject(state, 'invalid_rng');
+  const [gradeRoll, slotRoll] = rolls;
   const grade = pityTriggered ? 'relic' : gradeForRoll(gradeRoll);
   const slot = grade === 'relic' ? 'relic'
     : GACHA_SLOTS[Math.floor(slotRoll * 3)]; // weapon/armor/wagon

@@ -1,6 +1,7 @@
 // 여관 도박 순수 모듈 테스트 — node qa/rpg_tavern_gamble_test.js (ESM)
 // 닷 반례 핵심: 잔액 부족·음수/0 베팅·오염 잔액 무변경, 소수 은화 보존,
-// 중복 ID 재제출 차단, 천장 경계, 일일 한도 경계, RNG 양쪽 형식, 입력 무변경.
+// 중복 ID 재제출 차단, 천장 경계, 일일 한도 경계, RNG 양쪽 형식, 입력 무변경,
+// 무효 난수(NaN/Infinity/범위 밖/누락/비정상) 시 잔액·보상·횟수·원장 무변경 거부.
 import tavern, {
   playDice, pullGacha, streakMultiplier, gradeForRoll, initialTavernState,
   drawRng, TAVERN_CONFIG, MIN_BET, PULL_COST, PITY_LIMIT,
@@ -182,9 +183,80 @@ check('null state rejected', playDice(null, 10, seqRng(WIN), { gameId: 'g', dayK
     const r = playDice(st, 10, badRng, { gameId: 'rb', dayKey: 'd1' });
     check('invalid rng rejected: ' + String(badRng), !r.ok && r.reason === 'invalid_rng' && r.state === st);
   }
-  const clamped = playDice(st, 10, seqRng([2, -1, NaN, 'x']), { gameId: 'rc', dayKey: 'd1' });
-  check('out-of-range rng values clamped to faces 6/1',
-    clamped.ok && eq(clamped.playerDice, [6, 1]) && eq(clamped.houseDice, [1, 1]));
+}
+
+// 닷 반례: 무효 난수면 주사위·뽑기 모두 무변경 거부 (클램프/대체값 금지)
+// 재현: 잔액 200에서 RNG NaN 뽑기가 성공해 120으로 차감되던 버그.
+{
+  const BAD_ROLLS = [NaN, Infinity, -Infinity, 1, 1.0001, 2, -0.0001, -1,
+    undefined, null, '0.5', {}, [], true, 0n];
+  for (const bad of BAD_ROLLS) {
+    const st = deepFreeze({
+      silver: 200, winStreak: 3, pity: 7,
+      daily: { d1: { dice: 2, gacha: 2 } }, processedIds: ['dice:old'],
+    });
+    const snapshot = JSON.stringify(st);
+    const pull = pullGacha(st, seqRng([bad, 0]), { pullId: 'badpull', dayKey: 'd1' });
+    check('invalid roll gacha rejected unchanged: ' + String(bad),
+      !pull.ok && pull.reason === 'invalid_rng' && pull.state === st
+      && pull.state.silver === 200 && pull.grade === undefined
+      && pull.slot === undefined && JSON.stringify(st) === snapshot);
+    const dice = playDice(st, 10, seqRng([bad, 0, 0, 0]), { gameId: 'baddice', dayKey: 'd1' });
+    check('invalid roll dice rejected unchanged: ' + String(bad),
+      !dice.ok && dice.reason === 'invalid_rng' && dice.state === st
+      && dice.state.silver === 200 && dice.payout === undefined
+      && dice.outcome === undefined && JSON.stringify(st) === snapshot);
+    check('drawRng/gradeForRoll invalid is NaN/null: ' + String(bad),
+      Number.isNaN(drawRng(() => bad)) && gradeForRoll(bad) === null);
+  }
+  // 어느 추첨 위치가 무효여도 거부 (주사위 4위치, 뽑기 2위치 전부)
+  for (let pos = 0; pos < 4; pos++) {
+    const st = deepFreeze(initialTavernState(200));
+    const seq = [0.99, 0.99, 0, 0]; seq[pos] = NaN;
+    const r = playDice(st, 10, seqRng(seq), { gameId: 'pos' + pos, dayKey: 'd1' });
+    check('dice NaN at draw position ' + pos + ' rejected unchanged',
+      !r.ok && r.reason === 'invalid_rng' && r.state === st
+      && st.silver === 200 && st.processedIds.length === 0 && eq(st.daily, {}));
+  }
+  for (let pos = 0; pos < 2; pos++) {
+    const st = deepFreeze({ silver: 200, winStreak: 0, pity: 5, daily: {}, processedIds: [] });
+    const seq = [0, 0]; seq[pos] = Infinity;
+    const r = pullGacha(st, seqRng(seq), { pullId: 'pos' + pos, dayKey: 'd1' });
+    check('gacha Infinity at draw position ' + pos + ' rejected unchanged',
+      !r.ok && r.reason === 'invalid_rng' && r.state === st
+      && st.silver === 200 && st.pity === 5
+      && st.processedIds.length === 0 && eq(st.daily, {}));
+  }
+  // 천장 확정 차례라도 무효 난수면 relic 지급 없이 거부, 천장 카운터 유지
+  const pitySt = deepFreeze({
+    silver: 200, winStreak: 0, pity: PITY_LIMIT - 1, daily: {}, processedIds: [],
+  });
+  const pityBad = pullGacha(pitySt, () => NaN, { pullId: 'pitybad', dayKey: 'd1' });
+  check('pity-trigger pull with NaN rng rejected, no relic, pity kept',
+    !pityBad.ok && pityBad.reason === 'invalid_rng' && pityBad.state === pitySt
+    && pitySt.silver === 200 && pitySt.pity === PITY_LIMIT - 1);
+  // {next()} 형식 무효값 + 예외를 던지는 RNG도 동일하게 거부
+  const st = deepFreeze(initialTavernState(200));
+  check('object rng NaN rejected unchanged',
+    pullGacha(st, { next: () => NaN }, { pullId: 'objbad', dayKey: 'd1' }).state === st
+    && playDice(st, 10, { next: () => 1 }, { gameId: 'objbad', dayKey: 'd1' }).state === st);
+  const throwing = () => { throw new Error('rng broken'); };
+  check('throwing rng rejected unchanged (dice+gacha)',
+    playDice(st, 10, throwing, { gameId: 'throw', dayKey: 'd1' }).reason === 'invalid_rng'
+    && pullGacha(st, throwing, { pullId: 'throw', dayKey: 'd1' }).reason === 'invalid_rng'
+    && st.silver === 200 && st.processedIds.length === 0);
+  // 거부된 ID는 원장에 남지 않으므로 같은 ID로 정상 재시도 가능
+  const retryPull = pullGacha(st, seqRng([0, 0]), { pullId: 'objbad', dayKey: 'd1' });
+  check('same pull id retry after invalid rng succeeds',
+    retryPull.ok && retryPull.state.silver === 120);
+  const retryDice = playDice(st, 10, seqRng(WIN), { gameId: 'throw', dayKey: 'd1' });
+  check('same game id retry after invalid rng succeeds', retryDice.ok);
+  // 경계 유효값: 0과 1 미만 최대 근접값은 정상 성공
+  check('boundary rolls 0 and just-below-1 valid',
+    drawRng(() => 0) === 0 && drawRng(() => 0.999999999) === 0.999999999
+    && pullGacha(st, seqRng([0.999999999, 0]), { pullId: 'edge', dayKey: 'd1' }).ok
+    && playDice(st, 10, seqRng([0.999999999, 0.999999999, 0, 0]),
+      { gameId: 'edge', dayKey: 'd1' }).ok);
 }
 
 // 뽑기 등급 경계 + 부위
