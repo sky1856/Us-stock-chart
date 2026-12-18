@@ -201,13 +201,58 @@ check('궤짝 state 없음 방어', openCursedChest(null, seq(0)).reason === 'no
   // 잘못된 입력은 저장본 무변경
   check('eventId 없으면 정산 거부',
     settleWorldEventReward(sChest.save, '', { silver: 10 }).save === sChest.save);
-  check('음수/비정수 보상 거부',
+  check('음수/NaN/Infinity/문자열 보상 거부 무변경',
     settleWorldEventReward(sChest.save, 'x_1', { silver: -5 }).reason === 'invalid_reward'
-    && settleWorldEventReward(sChest.save, 'x_1', { silver: 1.5 }).reason === 'invalid_reward');
+    && settleWorldEventReward(sChest.save, 'x_1', { silver: NaN }).save === sChest.save
+    && settleWorldEventReward(sChest.save, 'x_1', { silver: Infinity }).save === sChest.save
+    && settleWorldEventReward(sChest.save, 'x_1', { silver: '18' }).save === sChest.save);
   check('중복 claimed 저장본 검증 실패',
     !validateWorldEventSave({ silver: 0, claimedEventIds: ['a', 'a'] }).ok);
   check('손상 은화 저장본 검증 실패',
     !validateWorldEventSave({ silver: -1, claimedEventIds: [] }).ok);
+}
+
+
+// 닷 정정 7835072450: 소수 잔액은 0/내림 취급 금지, 그대로 보존 (#96·#108 기준)
+{
+  const fracSave = Object.freeze({ silver: 287.20896, claimedEventIds: Object.freeze([]) });
+  const fracSettled = settleWorldEventReward(fracSave, 'frac_1', { silver: 18 });
+  check('소수 잔액 287.20896+18=305.20896 보존', fracSettled.ok
+    && fracSettled.save.silver === 305.20896 && fracSettled.silverGranted === 18
+    && fracSettled.save.claimedEventIds.includes('frac_1') && fracSave.silver === 287.20896);
+  check('소수 잔액 저장본 검증 통과', validateWorldEventSave(fracSave).ok
+    && validateWorldEventSave(fracSettled.save).ok);
+  // 소수 잔액에서 보상 0: 잔액 그대로, 수령 기록만 원자적으로 추가
+  const zeroSettled = settleWorldEventReward(fracSave, 'frac_zero', { silver: 0 });
+  check('소수 잔액 보상 0 보존', zeroSettled.ok && zeroSettled.save.silver === 287.20896
+    && zeroSettled.silverGranted === 0
+    && zeroSettled.save.claimedEventIds.includes('frac_zero'));
+  // 소수 보상도 내림 없이 그대로 가산
+  const fracReward = settleWorldEventReward(fracSave, 'frac_reward', { silver: 1.5 });
+  check('소수 보상 287.20896+1.5=288.70896', fracReward.ok
+    && fracReward.save.silver === 288.70896 && fracReward.silverGranted === 1.5);
+  // 재시도/재로딩 멱등: 같은 eventId는 보상 0, 원본 참조 보존
+  const fracReloaded = JSON.parse(JSON.stringify(fracSettled.save));
+  const fracReplay = settleWorldEventReward(fracReloaded, 'frac_1', { silver: 18 });
+  check('소수 잔액 재로딩 재 정산 멱등', !fracReplay.ok
+    && fracReplay.reason === 'already_claimed' && fracReplay.silverGranted === 0
+    && fracReplay.save === fracReloaded && fracReloaded.silver === 305.20896);
+  check('소수 잔액 같은 객체 재시도 멱등',
+    settleWorldEventReward(fracSettled.save, 'frac_1', { silver: 18 }).save === fracSettled.save);
+  // 오염 잔액은 0으로 덮지 않고 무변경 거부 (원본 참조 보존)
+  for (const bad of [-1, -0.5, NaN, Infinity, -Infinity, '287.20896', null, undefined, true, {}]) {
+    const badSave = { silver: bad, claimedEventIds: [] };
+    const rejected = settleWorldEventReward(badSave, 'frac_bad', { silver: 18 });
+    check(`오염 잔액 거부 무변경 ${String(bad)}`, !rejected.ok
+      && rejected.reason === 'invalid_silver' && rejected.silverGranted === 0
+      && rejected.save === badSave && badSave.claimedEventIds.length === 0
+      && !validateWorldEventSave(badSave).ok);
+  }
+  // 합산이 Infinity가 되는 경우도 무변경 거부
+  const hugeSave = { silver: 1e308, claimedEventIds: [] };
+  const overflow = settleWorldEventReward(hugeSave, 'frac_huge', { silver: 1e308 });
+  check('합산 overflow 무변경 거부', !overflow.ok && overflow.save === hugeSave
+    && overflow.silverGranted === 0 && hugeSave.claimedEventIds.length === 0);
 }
 
 console.log(`rpg_world_events_test: ${pass} pass, ${fail} fail`);
