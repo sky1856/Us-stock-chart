@@ -424,7 +424,9 @@ function enemy(id, x, y = 1, z = 0, radius = 0.5) {
   }
   check('step 실패 후 입력 무변경', JSON.stringify(s) === before);
   const zero = stepProjectiles(s, { dtMs: 0, nowMs: 0, enemies: [enemy('e', 0)] });
-  check('dt=0 무동작 성공', zero.ok && zero.events.length === 0 && deepEqual(zero.state, s));
+  check('dt=0 이동 없음+워터마크 전진', zero.ok && zero.events.length === 0 &&
+    zero.effectiveDtMs === 0 && zero.state.lastStepAtMs === 0 &&
+    approx(listLiveProjectiles(zero.state)[0].position.x, 0));
   const noEnemies = stepProjectiles(s, { dtMs: 100, nowMs: 100 });
   check('enemies 생략 가능', noEnemies.ok && noEnemies.events.length === 0);
   check('step 오염 상태 거부', stepProjectiles({ junk: 1 }, { dtMs: 1, nowMs: 0 }).ok === false);
@@ -452,6 +454,129 @@ function enemy(id, x, y = 1, z = 0, radius = 0.5) {
   const hitProjectiles = new Set(step2.events.filter((e) => e.type === 'hit')
     .map((e) => e.projectileId));
   check('투사체별 원장 분리 (복수 발 명중 가능)', hitProjectiles.size >= 2);
+}
+
+// --- 프레임 멱등성: 중복/역순 재전달 차단 (DOT 7843792721) ------------------
+{
+  // 재현 케이스: dtMs=100, nowMs=100 프레임 후 저장·재로드해 같은 프레임 재전달
+  const r = cast(freshState());
+  const step1 = stepProjectiles(r.state, { dtMs: 100, nowMs: 100, enemies: [] });
+  check('첫 프레임 x=4', approx(listLiveProjectiles(step1.state)[0].position.x, 4) &&
+    step1.duplicate === false && step1.effectiveDtMs === 100 &&
+    step1.state.lastStepAtMs === 100);
+  const reloaded = importState(exportState(step1.state).json).state;
+  const redelivered = stepProjectiles(reloaded, { dtMs: 100, nowMs: 100, enemies: [] });
+  check('재로드 후 같은 프레임 재전달 차단', redelivered.ok &&
+    redelivered.duplicate === true && redelivered.effectiveDtMs === 0 &&
+    redelivered.events.length === 0 && redelivered.statusApplications.length === 0);
+  check('재전달에도 x=4 유지 (x=8 아님)',
+    approx(listLiveProjectiles(redelivered.state)[0].position.x, 4));
+  check('재전달 상태 무변경', deepEqual(redelivered.state, reloaded));
+  const dupNoReload = stepProjectiles(step1.state, { dtMs: 100, nowMs: 100, enemies: [] });
+  check('재로드 없이도 중복 프레임 차단', dupNoReload.duplicate === true &&
+    approx(listLiveProjectiles(dupNoReload.state)[0].position.x, 4));
+  const reverse = stepProjectiles(step1.state, { dtMs: 100, nowMs: 50, enemies: [] });
+  check('역순 프레임 차단', reverse.ok && reverse.duplicate === true &&
+    reverse.stale === true && deepEqual(reverse.state, step1.state));
+  const nextFrame = stepProjectiles(redelivered.state, { dtMs: 100, nowMs: 200, enemies: [] });
+  check('다음 프레임은 정상 진행 x=8', nextFrame.duplicate === false &&
+    approx(listLiveProjectiles(nextFrame.state)[0].position.x, 8));
+  // 겹치는 구간은 한 번만 증분: 워터마크 100에서 dt=100/now=150이면 새 구간 50ms만
+  const overlap = stepProjectiles(step1.state, { dtMs: 100, nowMs: 150, enemies: [] });
+  check('겹친 구간 한 번만 증분', overlap.effectiveDtMs === 50 &&
+    approx(listLiveProjectiles(overlap.state)[0].position.x, 6));
+  const overlapDup = stepProjectiles(overlap.state, { dtMs: 100, nowMs: 150, enemies: [] });
+  check('겹친 프레임 재전달도 차단', overlapDup.duplicate === true &&
+    approx(listLiveProjectiles(overlapDup.state)[0].position.x, 6));
+  // dt가 델타 상한인 경우(일시정지 후 now 점프) dt를 넘겨 이동하지 않는다
+  const capped = stepProjectiles(step1.state, { dtMs: 16, nowMs: 5000, enemies: [] });
+  check('now 점프해도 dt 상한 유지', capped.effectiveDtMs === 16 &&
+    approx(listLiveProjectiles(capped.state)[0].position.x, 4 + 40 * 0.016));
+}
+{
+  // 명중/상태이상도 재전달로 재발행되지 않는다
+  const r = cast(freshState(), { skillId: 'warrior_throwing_axe' });
+  const step1 = stepProjectiles(r.state, {
+    dtMs: 100, nowMs: 100, enemies: [enemy('e1', 1)],
+  });
+  check('첫 프레임 명중+출혈 1건', step1.events.filter((e) => e.type === 'hit').length === 1 &&
+    step1.statusApplications.length === 1);
+  const reloaded = importState(exportState(step1.state).json).state;
+  const again = stepProjectiles(reloaded, {
+    dtMs: 100, nowMs: 100, enemies: [enemy('e1', 1), enemy('e2', 2)],
+  });
+  check('재전달 시 명중/상태이상 재발행 없음', again.duplicate === true &&
+    again.events.length === 0 && again.statusApplications.length === 0);
+}
+{
+  // dt=0 프레임도 워터마크를 전진시켜 같은 시각의 뒤늦은 증분을 막는다
+  const r = cast(freshState());
+  const zero = stepProjectiles(r.state, { dtMs: 0, nowMs: 100, enemies: [] });
+  check('dt=0 워터마크 전진', zero.ok && zero.state.lastStepAtMs === 100 &&
+    approx(listLiveProjectiles(zero.state)[0].position.x, 0));
+  const late = stepProjectiles(zero.state, { dtMs: 100, nowMs: 100, enemies: [] });
+  check('dt=0과 같은 시각 증분 차단', late.duplicate === true &&
+    approx(listLiveProjectiles(late.state)[0].position.x, 0));
+  const resumed = stepProjectiles(zero.state, { dtMs: 100, nowMs: 200, enemies: [] });
+  check('이후 프레임 정상 재개', resumed.duplicate === false &&
+    approx(listLiveProjectiles(resumed.state)[0].position.x, 4));
+}
+{
+  // 레거시 저장본(lastStepAtMs 없음) 호환 + 오염 워터마크 거부
+  const r = cast(freshState());
+  const legacy = JSON.parse(exportState(r.state).json);
+  delete legacy.lastStepAtMs;
+  check('레거시 상태 유효', validateState(legacy));
+  const imported = importState(JSON.stringify(legacy));
+  check('레거시 import 정규화', imported.ok && imported.state.lastStepAtMs === null);
+  const stepped = stepProjectiles(imported.state, { dtMs: 100, nowMs: 100, enemies: [] });
+  check('레거시 첫 step 후 워터마크 기록', stepped.ok &&
+    stepped.state.lastStepAtMs === 100 &&
+    approx(listLiveProjectiles(stepped.state)[0].position.x, 4));
+  check('오염 워터마크 거부', !validateState({ ...freshState(), lastStepAtMs: -1 }) &&
+    !validateState({ ...freshState(), lastStepAtMs: NaN }) &&
+    !validateState({ ...freshState(), lastStepAtMs: '100' }));
+  check('createState 워터마크 null', freshState().lastStepAtMs === null);
+}
+
+// --- 프로토타입 키 castId/enemyId (DOT 7843792721) ---------------------------
+{
+  for (const castId of ['toString', 'constructor', 'hasOwnProperty', 'valueOf', '__proto__']) {
+    const r = cast(freshState(100), { castId });
+    check(`프로토타입 키 castId 첫 발사: ${castId}`, r.ok && r.duplicate === false &&
+      r.projectiles.length === 1 && r.manaSpent > 0 &&
+      Object.hasOwn(r.state.castLedger, castId));
+    const again = cast(r.state, { castId });
+    check(`프로토타입 키 castId 재전송은 중복: ${castId}`, again.ok &&
+      again.duplicate === true && again.manaSpent === 0 &&
+      again.projectiles.length === 0);
+    const reloaded = importState(exportState(r.state).json);
+    check(`프로토타입 키 castId 재로드 왕복: ${castId}`, reloaded.ok &&
+      Object.hasOwn(reloaded.state.castLedger, castId) &&
+      cast(reloaded.state, { castId }).duplicate === true);
+  }
+  check('__proto__ cast가 프로토타입 오염 없음',
+    Object.getPrototypeOf(freshState().castLedger) === Object.prototype &&
+    ({}).skillId === undefined);
+}
+{
+  // enemyId도 프로토타입 키 가능: 첫 명중 기록 + 재로드 후 중복 타격 차단
+  const r = cast(freshState());
+  const step1 = stepProjectiles(r.state, {
+    dtMs: 100, nowMs: 100,
+    enemies: [enemy('toString', 2), enemy('__proto__', 3)],
+  });
+  const hitIds = step1.events.filter((e) => e.type === 'hit').map((e) => e.enemyId);
+  check('프로토타입 키 enemyId 명중 기록', deepEqual(hitIds, ['toString', '__proto__']) &&
+    Object.hasOwn(step1.state.hitLedger['c1#0'], '__proto__') &&
+    step1.state.hitLedger['c1#0']['__proto__'] === true);
+  const reloaded = importState(exportState(step1.state).json).state;
+  const step2 = stepProjectiles(reloaded, {
+    dtMs: 100, nowMs: 200,
+    enemies: [enemy('toString', 6), enemy('__proto__', 7)],
+  });
+  check('프로토타입 키 enemyId 재로드 후 중복 타격 없음',
+    step2.events.filter((e) => e.type === 'hit').length === 0);
 }
 
 // --- 결정론: 같은 입력 같은 결과 -------------------------------------------

@@ -6,6 +6,10 @@
 //     같은 castId 재전송, 저장/재로드(JSON) 후 재전송에도 재소비·투사체 재생성이 없다.
 //  2. 같은 투사체는 같은 적을 중복 타격하지 않는다. hit ledger를 상태에 보존해
 //     JSON 재로드 후에도 차단한다. 폭발 피해도 같은 원장을 공유한다.
+//     프레임 갱신도 멱등이다: 상태의 lastStepAtMs(누적 프레임 시각 워터마크)보다
+//     같거나 과거인 nowMs 프레임은 중복/역순으로 차단하고, 겹치는 구간은
+//     한 번만 증분 계산한다. 원장 조회는 직접 보유한(own) 키만 본다 —
+//     toString/constructor/__proto__ 같은 프로토타입 키를 처리 완료로 오인하지 않는다.
 //  3. 상태이상 틱 정산은 O 모듈 한 곳이 담당한다. Q는 상태이상 적용 descriptor
 //     (종류/지속/틱 피해 규격/source·projectile·cast ID)만 반환하고 틱을 직접 정산하지 않는다.
 //  4. 3D(Three.js 투사체 풀)는 이 모듈이 반환한 좌표/벡터/이벤트를 그리기만 한다.
@@ -230,11 +234,16 @@ export function computeFanDirections(direction, count, spreadDeg) {
 //   castLedger: { [castId]: { skillId, atMs, projectileIds: [] } },
 //   hitLedger: { [projectileId]: { [enemyId]: true } },
 //   projectiles: { [projectileId]: {...살아있는 투사체...} },
+//   lastStepAtMs: ms | null,  // 마지막으로 처리한 프레임의 누적 시각(워터마크)
 // }
+// lastStepAtMs 도입 전 저장본(필드 없음)도 유효한 레거시 상태로 받아들이고
+// importState가 null로 정규화한다. 워터마크가 없는 동안은 중복 프레임 판정을
+// 할 수 없으므로, 첫 step 이후부터 보장된다.
 // 원장(cast/hit)은 의도적으로 영구 보존한다. 정리(prune)는 호출자 정책이며,
 // 정리하면 그만큼 멱등성 보장 구간이 줄어든다는 점을 호출자가 인지해야 한다.
 // ---------------------------------------------------------------------------
 const STATE_KEYS = ['version', 'mana', 'cooldownReadyAt', 'castLedger', 'hitLedger', 'projectiles'];
+const STATE_OPTIONAL_KEYS = ['lastStepAtMs'];
 
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -242,6 +251,19 @@ function isPlainObject(v) {
 
 function isNonEmptyString(v, maxLen = 128) {
   return typeof v === 'string' && v.length > 0 && v.length <= maxLen;
+}
+
+// 원장 키는 호출자가 정하는 임의 문자열이다. 조회는 own 키만 보고,
+// 기록은 __proto__ 같은 키도 프로토타입을 건드리지 않고 own 속성으로 남긴다.
+function hasOwn(obj, key) {
+  return Object.hasOwn(obj, key);
+}
+
+function setOwn(obj, key, value) {
+  Object.defineProperty(obj, key, {
+    value, writable: true, enumerable: true, configurable: true,
+  });
+  return value;
 }
 
 function isValidProjectileRecord(p) {
@@ -261,7 +283,13 @@ function isValidProjectileRecord(p) {
 export function validateState(state) {
   if (!isPlainObject(state)) return false;
   const keys = Object.keys(state);
-  if (keys.length !== STATE_KEYS.length || !STATE_KEYS.every((k) => Object.hasOwn(state, k))) {
+  const allowedKeys = new Set([...STATE_KEYS, ...STATE_OPTIONAL_KEYS]);
+  if (!STATE_KEYS.every((k) => Object.hasOwn(state, k)) ||
+      !keys.every((k) => allowedKeys.has(k))) {
+    return false;
+  }
+  if (Object.hasOwn(state, 'lastStepAtMs') && state.lastStepAtMs !== null &&
+      (!isFiniteNumber(state.lastStepAtMs) || state.lastStepAtMs < 0)) {
     return false;
   }
   if (state.version !== PROJECTILE_SKILLS_VERSION) return false;
@@ -310,6 +338,7 @@ export function createState(options = {}) {
     castLedger: {},
     hitLedger: {},
     projectiles: {},
+    lastStepAtMs: null,
   };
   return { ok: true, state };
 }
@@ -328,6 +357,8 @@ export function importState(json) {
     return { ok: false, error: 'invalid_json', state: null };
   }
   if (!validateState(parsed)) return { ok: false, error: 'invalid_state', state: null };
+  // 레거시 저장본 정규화: 워터마크 필드가 없으면 null로 채운다.
+  if (!Object.hasOwn(parsed, 'lastStepAtMs')) parsed.lastStepAtMs = null;
   return { ok: true, state: parsed };
 }
 
@@ -335,7 +366,7 @@ export function cooldownRemainingMs(state, skillId, nowMs) {
   if (!validateState(state) || !getSkill(skillId) || !isFiniteNumber(nowMs) || nowMs < 0) {
     return null;
   }
-  const readyAt = state.cooldownReadyAt[skillId] || 0;
+  const readyAt = hasOwn(state.cooldownReadyAt, skillId) ? state.cooldownReadyAt[skillId] : 0;
   return Math.max(0, readyAt - nowMs);
 }
 
@@ -346,6 +377,7 @@ export function addMana(state, amount) {
     return { ok: false, error: 'invalid_amount', state: cloneState(state) };
   }
   const next = cloneState(state);
+  if (!hasOwn(next, 'lastStepAtMs')) next.lastStepAtMs = null;
   next.mana += amount;
   return { ok: true, state: next };
 }
@@ -385,7 +417,7 @@ export function castSkill(state, request) {
 
   // 멱등성: 이미 처리한 castId는 어떤 재전송이 와도 재소비/재생성하지 않는다.
   // (skillId가 달라도 마찬가지 — conflict로만 표시한다.)
-  const prior = state.castLedger[castId];
+  const prior = hasOwn(state.castLedger, castId) ? state.castLedger[castId] : null;
   if (prior) {
     return {
       ok: true,
@@ -394,7 +426,8 @@ export function castSkill(state, request) {
       state: unchanged(),
       projectiles: [],
       manaSpent: 0,
-      cooldownUntilMs: state.cooldownReadyAt[prior.skillId] ?? null,
+      cooldownUntilMs: hasOwn(state.cooldownReadyAt, prior.skillId)
+        ? state.cooldownReadyAt[prior.skillId] : null,
     };
   }
 
@@ -411,7 +444,7 @@ export function castSkill(state, request) {
     return { ok: false, error: 'invalid_rng', state: unchanged() };
   }
 
-  const readyAt = state.cooldownReadyAt[skillId] || 0;
+  const readyAt = hasOwn(state.cooldownReadyAt, skillId) ? state.cooldownReadyAt[skillId] : 0;
   if (nowMs < readyAt) {
     return {
       ok: false, error: 'cooldown', state: unchanged(),
@@ -444,6 +477,7 @@ export function castSkill(state, request) {
 
   // 여기부터 성공 확정: 소비 + 생성 + 원장을 한 상태로 원자 반환.
   const next = cloneState(state);
+  if (!hasOwn(next, 'lastStepAtMs')) next.lastStepAtMs = null;
   next.mana -= def.manaCost;
   const cooldownUntilMs = nowMs + def.cooldownMs;
   next.cooldownReadyAt[skillId] = cooldownUntilMs;
@@ -471,7 +505,7 @@ export function castSkill(state, request) {
       spawnAtMs: nowMs,
       expiresAtMs: nowMs + lifetimeMs,
     };
-    next.projectiles[projectileId] = {
+    setOwn(next.projectiles, projectileId, {
       projectileId,
       castId,
       skillId: def.id,
@@ -483,15 +517,15 @@ export function castSkill(state, request) {
       traveled: 0,
       hitsRemaining: def.pierce + 1,
       spawnAtMs: nowMs,
-    };
-    next.hitLedger[projectileId] = {};
+    });
+    setOwn(next.hitLedger, projectileId, {});
     return descriptor;
   });
-  next.castLedger[castId] = {
+  setOwn(next.castLedger, castId, {
     skillId: def.id,
     atMs: nowMs,
     projectileIds: descriptors.map((d) => d.projectileId),
-  };
+  });
 
   return {
     ok: true,
@@ -507,7 +541,11 @@ export function castSkill(state, request) {
 // ---------------------------------------------------------------------------
 // 진행/판정
 // stepProjectiles(state, { dtMs, nowMs, enemies: [{ id, position, radius? }] })
-// 성공: { ok:true, state, events, statusApplications }
+// nowMs는 누적 프레임 시각(프레임 종료 시각)이다. 상태의 lastStepAtMs 워터마크와
+// 비교해 같은/과거 시각 프레임은 중복·역순으로 차단하고(duplicate:true, 무변경),
+// 겹치는 구간은 한 번만 증분 계산한다(effectiveDtMs = min(dtMs, nowMs-lastStepAtMs)).
+// dtMs가 프레임 델타 상한(일시정지 등)인 경우에도 min이라 dtMs를 넘지 않는다.
+// 성공: { ok:true, duplicate, effectiveDtMs, lastStepAtMs, state, events, statusApplications }
 //   events: {type:'hit', projectileId, castId, skillId, enemyId, damage, position}
 //           {type:'explosion', projectileId, castId, skillId, center, radius,
 //            targets:[{enemyId, damage}]}
@@ -520,7 +558,8 @@ export function castSkill(state, request) {
 //  - 총 명중 상한 pierce+1. 상한 소진 시 그 지점에서 소멸(+폭발).
 //  - 사거리 도달 시 만료 지점에서 소멸(+폭발). 폭발 대상은 반경 내 적 중
 //    이 투사체가 아직 맞히지 않은 적만 (hit ledger 공유, 직접 명중 적 이중 피해 없음).
-//  - dtMs=0은 무동작 성공. 음수/NaN, 오염된 적 목록은 전체 원자 거부.
+//  - dtMs=0은 이동 없는 성공이지만 워터마크는 그 프레임 시각까지 전진한다.
+//    음수/NaN, 오염된 적 목록은 전체 원자 거부(중복 프레임이어도 마찬가지).
 // ---------------------------------------------------------------------------
 function validateEnemies(enemies) {
   if (!Array.isArray(enemies)) return null;
@@ -584,10 +623,29 @@ export function stepProjectiles(state, request) {
   const enemies = validateEnemies(request.enemies === undefined ? [] : request.enemies);
   if (!enemies) return { ok: false, error: 'invalid_enemies', state: unchanged() };
 
+  const lastStepAtMs = hasOwn(state, 'lastStepAtMs') ? state.lastStepAtMs : null;
+  if (lastStepAtMs !== null && nowMs <= lastStepAtMs) {
+    // 중복/역순 프레임 재전달: 저장·재로드 후에도 이동·명중·상태이상을 재발행하지 않는다.
+    return {
+      ok: true, duplicate: true, stale: nowMs < lastStepAtMs,
+      effectiveDtMs: 0, lastStepAtMs,
+      state: unchanged(), events: [], statusApplications: [],
+    };
+  }
+  const effectiveDtMs = lastStepAtMs === null
+    ? dtMs
+    : Math.min(dtMs, nowMs - lastStepAtMs);
+
   const next = cloneState(state);
+  next.lastStepAtMs = nowMs;
   const events = [];
   const statusApplications = [];
-  if (dtMs === 0) return { ok: true, state: next, events, statusApplications };
+  if (effectiveDtMs === 0) {
+    return {
+      ok: true, duplicate: false, stale: false, effectiveDtMs, lastStepAtMs: nowMs,
+      state: next, events, statusApplications,
+    };
+  }
 
   // 결정론: projectileId 사전순으로 처리한다.
   const ids = Object.keys(next.projectiles).sort();
@@ -595,10 +653,12 @@ export function stepProjectiles(state, request) {
     const p = next.projectiles[projectileId];
     if (!p) continue;
     const def = getSkill(p.skillId);
-    const ledger = next.hitLedger[projectileId] || (next.hitLedger[projectileId] = {});
+    const ledger = hasOwn(next.hitLedger, projectileId)
+      ? next.hitLedger[projectileId]
+      : setOwn(next.hitLedger, projectileId, {});
 
     const remaining = p.range - p.traveled;
-    const stepDist = Math.min((p.speed * dtMs) / 1000, remaining);
+    const stepDist = Math.min((p.speed * effectiveDtMs) / 1000, remaining);
     const from = { ...p.position };
     const to = {
       x: from.x + p.direction.x * stepDist,
@@ -610,7 +670,7 @@ export function stepProjectiles(state, request) {
     // 후보 명중 수집 (이미 맞힌 적은 원장으로 차단)
     const candidates = [];
     for (const enemy of enemies) {
-      if (ledger[enemy.id] === true) continue;
+      if (hasOwn(ledger, enemy.id) && ledger[enemy.id] === true) continue;
       const hit = segmentSphereHit(from, to, enemy.position, enemy.radius + def.projectileRadius);
       if (hit) candidates.push({ enemy, t: hit.t, point: hit.point });
     }
@@ -620,7 +680,7 @@ export function stepProjectiles(state, request) {
     let deathPoint = null;
     for (const cand of candidates) {
       if (p.hitsRemaining <= 0) break;
-      ledger[cand.enemy.id] = true;
+      setOwn(ledger, cand.enemy.id, true);
       p.hitsRemaining -= 1;
       events.push({
         type: 'hit',
@@ -656,7 +716,7 @@ export function stepProjectiles(state, request) {
       if (def.explosionRadius > 0) {
         const targets = [];
         for (const enemy of enemies) {
-          if (ledger[enemy.id] === true) continue;
+          if (hasOwn(ledger, enemy.id) && ledger[enemy.id] === true) continue;
           const dist = Math.hypot(
             enemy.position.x - deathPoint.x,
             enemy.position.y - deathPoint.y,
@@ -669,7 +729,7 @@ export function stepProjectiles(state, request) {
         targets.sort((a, b) => (a.dist - b.dist) || (a.enemy.id < b.enemy.id ? -1 : 1));
         const targetList = [];
         for (const { enemy } of targets) {
-          ledger[enemy.id] = true;
+          setOwn(ledger, enemy.id, true);
           targetList.push({ enemyId: enemy.id, damage: def.explosionDamage });
           const sd = statusDescriptor(def, p, enemy.id, nowMs);
           if (sd) statusApplications.push(sd);
@@ -692,7 +752,10 @@ export function stepProjectiles(state, request) {
     }
   }
 
-  return { ok: true, state: next, events, statusApplications };
+  return {
+    ok: true, duplicate: false, stale: false, effectiveDtMs, lastStepAtMs: nowMs,
+    state: next, events, statusApplications,
+  };
 }
 
 // 살아있는 투사체 스냅샷 (3D 풀 동기화용 읽기 전용 복사본).
