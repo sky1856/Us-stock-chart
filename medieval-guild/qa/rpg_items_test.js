@@ -4,7 +4,8 @@ import {
   RARITIES, SLOTS, ITEM_TEMPLATES, SETS, GEMS, AFFIXES, STAT_CAPS,
   createRng, drawRng, rollRarity, rollAffixes, generateItem,
   itemStats, aggregateStats, countSetPieces, setBonuses,
-  insertGem, extractGem, getTemplate,
+  insertGem, extractGem, getTemplate, makeDropId, assignDropId,
+  insertGemWithInventory, extractGemToInventory,
 } from '../src/rpg/items_legendary.js';
 
 let checks = 0;
@@ -32,9 +33,10 @@ eq(a1, a2, '같은 시드 같은 아이템');
 const fnRng = (() => { const r = createRng(12345); return () => r.next(); })();
 eq(generateItem(fnRng, { rarity: 'legendary' }), a1, '함수형 RNG도 같은 결과');
 eq(rollAffixes(createRng(7), 'epic'), rollAffixes(createRng(7), 'epic'), '같은 시드 같은 접사');
-ok(generateItem(createRng(999), { rarity: 'legendary' }).uid !== a1.uid ||
+ok(generateItem(createRng(999), { rarity: 'legendary' }).contentKey !== a1.contentKey ||
    JSON.stringify(generateItem(createRng(999), { rarity: 'legendary' })) !== JSON.stringify(a1),
    '다른 시드는 다른 결과(가능성)');
+eq(a1.uid, null, 'dropId 미지정 시 uid는 null (옵션 조합을 식별자로 쓰지 않음)');
 eq(drawRng(null), 0, '잘못된 RNG는 0');
 eq(drawRng(() => 2), 0.999999, 'RNG 값 클램프');
 
@@ -126,6 +128,67 @@ eq(aggregateStats([helm, helm]), aggregateStats([helm]), '중복 참조 합산 �
   const setTotal = aggregateStats(setItems);
   eq(setTotal.cooldownReduction, STAT_CAPS.cooldownReduction, '세트 포함 쿨감 상한');
   eq(setTotal.lifesteal, STAT_CAPS.lifesteal, '세트 포함 흡혈 상한');
+}
+
+// 닷 반례 5: 시드 34·40 일반 장비 — contentKey가 같아도 드롭 식별자는 분리된다
+{
+  const d34 = generateItem(createRng(34), { rarity: 'common' });
+  const d40 = generateItem(createRng(40), { rarity: 'common' });
+  eq(d34.contentKey, d40.contentKey, '닷 반례 재현: 옵션 조합 지문 동일');
+  eq([d34.uid, d40.uid], [null, null], '기본 uid 충돌 없음 (둘 다 미부여)');
+  const i34 = generateItem(createRng(34), { rarity: 'common', dropId: makeDropId('save1', 34) });
+  const i40 = generateItem(createRng(40), { rarity: 'common', dropId: makeDropId('save1', 40) });
+  ok(i34.uid !== i40.uid, '고유 드롭 ID는 서로 다름');
+  eq(i34.uid, 'drop_save1_34', 'makeDropId 형식');
+  eq(makeDropId('bad id!', 1), null, '잘못된 saveId 거부');
+  eq(makeDropId('save1', -1), null, '음수 카운터 거부');
+  eq(makeDropId('save1', 1.5), null, '비정수 카운터 거부');
+  // uid 없는 서로 다른 드롭 2개는 합산에서 하나로 접히지 않는다
+  eq(aggregateStats([d34, d40]).def, itemStats(d34).def * 2, 'uid null 드롭 2개 합산 유지');
+  // assignDropId: 부여 후 다른 ID로 덮어쓰기 금지, 같은 ID 재부여는 멱등
+  const assigned = assignDropId(d34, makeDropId('save1', 7));
+  ok(assigned.ok && assigned.item.uid === 'drop_save1_7' && d34.uid === null, 'assignDropId 부여·원본 불변');
+  ok(assignDropId(assigned.item, 'drop_save1_7').ok, '같은 ID 재부여 멱등');
+  const overwrite = assignDropId(assigned.item, 'drop_save1_8');
+  ok(!overwrite.ok && overwrite.item === assigned.item, '다른 ID 덮어쓰기 차단·무변경');
+}
+
+// 닷 반례 6: 보석 인벤토리 차감/반환 + 소켓 갱신 원자 처리, 총량 보존
+{
+  let item = generateItem(createRng(21), { templateId: 'crown_of_embers', dropId: 'drop_save1_99' });
+  if (item.sockets.length < 2) item = { ...item, sockets: [null, null] };
+  let inv = Object.freeze({ ruby: 1, diamond: 2 });
+  const totalGems = (it, iv) => Object.values(iv).reduce((a, b) => a + b, 0)
+    + it.sockets.filter(Boolean).length;
+  eq(totalGems(item, inv), 3, '초기 보석 총량');
+  const ins = insertGemWithInventory(item, inv, 'ruby', 0);
+  ok(ins.ok && ins.gemInventory.ruby === 0 && ins.item.sockets[0] === 'ruby', '장착+차감 동시');
+  eq(totalGems(ins.item, ins.gemInventory), 3, '장착 후 총량 보존');
+  eq(inv.ruby, 1, '원본 인벤토리 불변');
+  // 보석 부족: item/inventory 원본 참조 그대로 (부분 반영 없음)
+  const lack = insertGemWithInventory(ins.item, ins.gemInventory, 'ruby', 1);
+  ok(!lack.ok && lack.reason === 'not_enough_gems'
+    && lack.item === ins.item && lack.gemInventory === ins.gemInventory, '보석 부족 무변경');
+  // 소켓 점유: 차감도 일어나지 않는다
+  const occupied = insertGemWithInventory(ins.item, ins.gemInventory, 'diamond', 0);
+  ok(!occupied.ok && occupied.gemInventory === ins.gemInventory, '소켓 점유 시 차감 없음');
+  const ext = extractGemToInventory(ins.item, ins.gemInventory, 0);
+  ok(ext.ok && ext.gemId === 'ruby' && ext.gemInventory.ruby === 1
+    && ext.item.sockets[0] === null, '추출+반환 동시');
+  eq(totalGems(ext.item, ext.gemInventory), 3, '추출 후 총량 보존');
+  // 이중 추출로 보석 복제 불가
+  const ext2 = extractGemToInventory(ext.item, ext.gemInventory, 0);
+  ok(!ext2.ok && ext2.gemInventory === ext.gemInventory && ext2.item === ext.item, '이중 추출 무변경');
+  // 반복 장착/추출해도 총량 불변
+  item = ext.item; inv = ext.gemInventory;
+  for (let i = 0; i < 50; i++) {
+    const a = insertGemWithInventory(item, inv, 'diamond', 1);
+    ok(a.ok, '반복 장착 성공');
+    const b = extractGemToInventory(a.item, a.gemInventory, 1);
+    ok(b.ok, '반복 추출 성공');
+    item = b.item; inv = b.gemInventory;
+    eq(totalGems(item, inv), 3, '반복 후 총량 보존');
+  }
 }
 
 // 템플릿 조회 실패는 null

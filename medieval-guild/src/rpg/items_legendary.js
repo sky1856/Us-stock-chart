@@ -193,9 +193,20 @@ export function rollAffixes(rng, rarityId) {
   return out;
 }
 
-// 아이템 생성: {uid, templateId, name, slot, rarity, level, setId, base, affixes, sockets:[gemId|null]}
-// opts: {templateId} 또는 {slot, rarity} 필터, {level=1, uid}. uid 미지정 시 뽑은 값들로
-// 결정적으로 만든다(같은 시드 → 같은 uid·옵션). 실게임에서 고유 uid가 필요하면 opts.uid를 넘긴다.
+// 고유 드롭 ID: 본체가 저장 상태의 단조 증가 카운터로 만든다.
+// 카운터는 드롭 확정과 같은 저장 트랜잭션에서 증가시켜 재접속 후에도 재사용하지 않는다.
+export function makeDropId(saveId, counter) {
+  const sid = typeof saveId === 'string' || typeof saveId === 'number' ? String(saveId) : '';
+  if (!/^[A-Za-z0-9_-]+$/.test(sid)) return null;
+  if (!Number.isSafeInteger(counter) || counter < 0) return null;
+  return `drop_${sid}_${counter}`;
+}
+const validDropId = (v) => (typeof v === 'string' && v.length > 0 ? v : null);
+
+// 아이템 생성: {uid, contentKey, templateId, name, slot, rarity, level, setId, base, affixes, sockets}
+// opts: {templateId} 또는 {slot, rarity} 필터, {level=1, dropId} (uid는 dropId 별칭).
+// uid는 개별 드롭 식별자라 옵션 조합으로 만들지 않는다: dropId 미지정 시 uid=null,
+// 옵션 조합 지문은 contentKey에만 남긴다(같은 시드 → 같은 contentKey·옵션 재현).
 export function generateItem(rng, opts = {}) {
   let template = opts.templateId ? getTemplate(opts.templateId) : null;
   if (!template) {
@@ -218,10 +229,11 @@ export function generateItem(rng, opts = {}) {
   const prefix = affixes.find((a) => a.kind === 'prefix');
   const suffix = affixes.find((a) => a.kind === 'suffix');
   const name = `${prefix ? prefix.label + ' ' : ''}${template.name}${suffix ? ' ' + suffix.label : ''}`;
-  const uid = opts.uid || `itm_${template.id}_${rarity.id}_lv${level}_` +
+  const contentKey = `itm_${template.id}_${rarity.id}_lv${level}_` +
     affixes.map((a) => `${a.affixId}${a.value}`).join('-') + `_s${socketCount}`;
+  const uid = validDropId(opts.dropId) || validDropId(opts.uid);
   return Object.freeze({
-    uid, templateId: template.id, name, slot: template.slot, rarity: rarity.id,
+    uid, contentKey, templateId: template.id, name, slot: template.slot, rarity: rarity.id,
     level, setId: template.setId, base: Object.freeze(base),
     affixes: Object.freeze(affixes), sockets: Object.freeze(Array(socketCount).fill(null)),
   });
@@ -335,4 +347,43 @@ export function extractGem(item, socketIndex) {
   if (!gemId) return { ok: false, reason: 'socket_empty', item, gemId: null };
   sockets[socketIndex] = null;
   return { ok: true, gemId, item: Object.freeze({ ...item, sockets: Object.freeze(sockets) }) };
+}
+
+// 이미 생성된 드롭에 고유 ID 부여. 다른 ID가 이미 있으면 덮어쓰지 않는다(저장본 식별자 보호).
+export function assignDropId(item, dropId) {
+  const id = validDropId(dropId);
+  if (!item || !id) return { ok: false, reason: 'invalid_drop_id', item };
+  if (item.uid && item.uid !== id) return { ok: false, reason: 'already_identified', item };
+  if (item.uid === id) return { ok: true, item };
+  return { ok: true, item: Object.freeze({ ...item, uid: id }) };
+}
+
+// 보석 인벤토리: {gemId: 보유 개수} 맵. 장착/추출과 인벤토리 차감/반환을 한 번에
+// 반환해 본체가 item+inventory를 한 번에 저장하게 한다. 실패 시 원본 참조 그대로.
+const gemCount = (inv, gemId) => {
+  const v = inv && typeof inv === 'object' ? inv[gemId] : 0;
+  return Number.isSafeInteger(v) && v > 0 ? v : 0;
+};
+export function insertGemWithInventory(item, gemInventory, gemId, socketIndex = null) {
+  if (!item || !getGem(gemId)) {
+    return { ok: false, reason: 'unknown_gem', item, gemInventory };
+  }
+  if (gemCount(gemInventory, gemId) < 1) {
+    return { ok: false, reason: 'not_enough_gems', item, gemInventory };
+  }
+  const ins = insertGem(item, gemId, socketIndex);
+  if (!ins.ok) return { ok: false, reason: ins.reason, item, gemInventory };
+  return {
+    ok: true, item: ins.item,
+    gemInventory: Object.freeze({ ...gemInventory, [gemId]: gemCount(gemInventory, gemId) - 1 }),
+  };
+}
+export function extractGemToInventory(item, gemInventory, socketIndex) {
+  const ext = extractGem(item, socketIndex);
+  if (!ext.ok) return { ok: false, reason: ext.reason, item, gemInventory, gemId: null };
+  const inv = gemInventory && typeof gemInventory === 'object' ? gemInventory : {};
+  return {
+    ok: true, item: ext.item, gemId: ext.gemId,
+    gemInventory: Object.freeze({ ...inv, [ext.gemId]: gemCount(inv, ext.gemId) + 1 }),
+  };
 }
