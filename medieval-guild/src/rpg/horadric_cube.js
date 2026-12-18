@@ -20,6 +20,18 @@
 //         예외를 던지는 RNG는 클램프 없이 invalid_rng로 거부한다.
 //         재연성 추첨 횟수는 옵션 개수 x 2로 결정론적이며, 그 외 레시피는 0회다.
 // 은화  : 소수 은화를 그대로 보존한다(내림/절삭 없음).
+//
+// 저장/재로드 계약 (본편 연결 시 반드시 이 경로만 사용할 것):
+//   - createCubeState는 신규 게임 전용이다. 원장(ledger)을 항상 빈 {}로
+//     시작하므로 저장본 재로드에 쓰면 거래 원장이 사라져 같은 txId가
+//     중복 차감될 수 있다. 저장본(ledger 포함)을 넘기면 null로 거부한다.
+//   - 재로드는 restoreCubeState(saved) / loadCubeState(saved)만 쓴다.
+//     inventory·silver·ledger가 모두 있어야 하며, 하나라도 빠지거나
+//     오염됐으면 빈 원장을 만들어내지 않고 null을 반환한다.
+//   - 정산은 원자적이다: transmute 성공 반환의 state와 save는 재료 차감·
+//     결과 아이템·은화·거래 원장이 모두 반영된 단일 객체다. 호출자는
+//     이 객체 하나를 한 번의 저장 쓰기로 영속화해야 하며, 차감/지급/원장을
+//     따로 저장하면 안 된다. 실패 시 save는 null(저장할 것 없음)이다.
 
 export const RUNES = Object.freeze([
   'el', 'eld', 'tir', 'nef', 'eth', 'ith', 'tal', 'ral', 'ort', 'thul',
@@ -145,24 +157,83 @@ function cloneJson(value) {
 // ---- 입력 검증 ------------------------------------------------------------
 // 검증 실패 시 null, 성공 시 정규화된 사본(입력 무변경)을 반환한다.
 
+const KNOWN_RECIPES = new Set([
+  'rune_upgrade', 'gem_upgrade', 'potion_upgrade',
+  'potion_rejuvenation', 'equipment_reroll',
+]);
+
+function isCountMap(value, allowEmpty) {
+  if (!isPlainObject(value)) return false;
+  const keys = Object.keys(value);
+  if (!allowEmpty && keys.length === 0) return false;
+  for (const key of keys) {
+    if (!isSafeKey(key)) return false;
+    if (!Number.isSafeInteger(value[key]) || value[key] < 1) return false;
+  }
+  return true;
+}
+
+function sameJson(a, b) {
+  const sa = stableStringify(a, new Set());
+  return sa !== null && sa === stableStringify(b, new Set());
+}
+
+// 원장 기록 1건의 무결성 검증. transmute가 쓴 기록만 통과한다:
+// fingerprint의 재료가 consumed와 같고, recipe/produced가 레시피표와
+// 일치하며, 은화·추첨수·장비가 레시피 종류와 모순되지 않아야 한다.
+function validateLedgerRecord(rec) {
+  if (!isPlainObject(rec)) return false;
+  const keys = Object.keys(rec).sort();
+  const expected = ['consumed', 'draws', 'equipment', 'fingerprint',
+    'produced', 'recipe', 'silverCost'];
+  if (!sameJson(keys, expected)) return false;
+  if (!KNOWN_RECIPES.has(rec.recipe)) return false;
+  if (!isCountMap(rec.consumed, false) || !isCountMap(rec.produced, true)) return false;
+  if (typeof rec.silverCost !== 'number' || !Number.isFinite(rec.silverCost) ||
+      rec.silverCost < 0) return false;
+  if (!Number.isSafeInteger(rec.draws) || rec.draws < 0) return false;
+  if (typeof rec.fingerprint !== 'string') return false;
+  let fp;
+  try { fp = JSON.parse(rec.fingerprint); } catch { return false; }
+  if (!isPlainObject(fp)) return false;
+  if (!sameJson(Object.keys(fp).sort(), ['equipment', 'ingredients'])) return false;
+  if (!sameJson(fp.ingredients, rec.consumed)) return false;
+  // fingerprint는 정규 직렬화 형태여야 한다(임의 문자열 위조 방지).
+  if (stableStringify(fp, new Set()) !== rec.fingerprint) return false;
+
+  const isReroll = rec.recipe === 'equipment_reroll';
+  const matched = matchRecipe(rec.consumed, isReroll);
+  if (matched.error || matched.recipe !== rec.recipe) return false;
+  if (!sameJson(matched.produced, rec.produced)) return false;
+
+  if (!isReroll) {
+    return fp.equipment === null && rec.equipment === null &&
+      rec.silverCost === 0 && rec.draws === 0;
+  }
+  if (!validateEquipment(fp.equipment) || !validateEquipment(rec.equipment)) return false;
+  if (fp.equipment.id !== rec.equipment.id ||
+      fp.equipment.slot !== rec.equipment.slot ||
+      fp.equipment.level !== rec.equipment.level ||
+      fp.equipment.affixes.length !== rec.equipment.affixes.length) return false;
+  if (rec.equipment.rerollCount !== (fp.equipment.rerollCount || 0) + 1) return false;
+  return rec.silverCost === rerollSilverCost(rec.equipment.level) &&
+    rec.draws === rec.equipment.affixes.length * 2;
+}
+
+// state 검증: inventory·silver·ledger가 모두 있어야 한다.
+// 빠진 필드를 기본값(특히 빈 원장)으로 채우지 않는다 — 재로드 경로에서
+// 원장이 조용히 사라지는 것을 막기 위함이다. 성공 시 정규 사본 반환.
 function validateState(state) {
   if (!isPlainObject(state)) return null;
-  const inventory = state.inventory === undefined ? {} : state.inventory;
-  const silver = state.silver === undefined ? 0 : state.silver;
-  const ledger = state.ledger === undefined ? {} : state.ledger;
+  if (!sameJson(Object.keys(state).sort(), ['inventory', 'ledger', 'silver'])) return null;
+  const { inventory, silver, ledger } = state;
   if (!isPlainObject(inventory) || !isPlainObject(ledger)) return null;
   if (typeof silver !== 'number' || !Number.isFinite(silver) || silver < 0) return null;
   for (const key of Object.keys(inventory)) {
     if (!isSafeKey(key) || !isValidCount(inventory[key])) return null;
   }
   for (const key of Object.keys(ledger)) {
-    if (!isSafeKey(key) || !isPlainObject(ledger[key])) return null;
-    const rec = ledger[key];
-    if (typeof rec.fingerprint !== 'string' || typeof rec.recipe !== 'string') return null;
-    if (!isPlainObject(rec.consumed) || !isPlainObject(rec.produced)) return null;
-    if (typeof rec.silverCost !== 'number' || !Number.isFinite(rec.silverCost) || rec.silverCost < 0) return null;
-    if (!Number.isSafeInteger(rec.draws) || rec.draws < 0) return null;
-    if (rec.equipment !== null && rec.equipment !== undefined && !isPlainObject(rec.equipment)) return null;
+    if (!isSafeKey(key) || !validateLedgerRecord(ledger[key])) return null;
   }
   return { inventory, silver, ledger };
 }
@@ -371,10 +442,17 @@ function rerollAffixes(equipment, drawer) {
 
 // ---- 상태 생성 헬퍼 ---------------------------------------------------------
 
+// 신규 게임 전용 상태 생성. 원장은 항상 빈 {}로 시작한다.
+// 저장본 재로드에 쓰지 말 것 — 원장이 사라져 중복 차감이 된다.
+// ledger를 포함한 입력(저장본으로 의심되는 형태)은 null로 거부해
+// restoreCubeState 사용을 강제한다. 재로드는 restoreCubeState만 쓴다.
 export function createCubeState(init) {
   try {
     const source = init === undefined ? {} : init;
     if (!isPlainObject(source)) return null;
+    for (const key of Object.keys(source)) {
+      if (key !== 'inventory' && key !== 'silver') return null;
+    }
     const candidate = {
       inventory: source.inventory === undefined ? {} : source.inventory,
       silver: source.silver === undefined ? 0 : source.silver,
@@ -391,15 +469,51 @@ export function createCubeState(init) {
   }
 }
 
+// 저장본에서 상태 복원. saved는 객체 또는 JSON 문자열.
+// inventory·silver·ledger가 모두 있고 원장 기록이 전부 무결할 때만
+// 깊은 사본을 반환한다. 필드 누락/오염/위조 시 빈 원장을 만들어내지
+// 않고 null을 반환하므로, 호출자는 null이면 재로드를 중단해야 한다
+// (createCubeState로 대체하면 중복 차감 경로가 열린다).
+export function restoreCubeState(saved) {
+  try {
+    let parsed = saved;
+    if (typeof saved === 'string') {
+      try { parsed = JSON.parse(saved); } catch { return null; }
+    }
+    if (!validateState(parsed)) return null;
+    return cloneJson(parsed);
+  } catch {
+    return null;
+  }
+}
+
+// restoreCubeState의 별칭.
+export const loadCubeState = restoreCubeState;
+
+// 영속화할 단일 저장 객체. 차감·결과·은화·원장이 한 객체에 들어 있어
+// 호출자가 한 번의 쓰기로 원자적으로 저장할 수 있다. 오염 상태는 null.
+export function serializeCubeState(state) {
+  try {
+    if (!validateState(state)) return null;
+    return cloneJson(state);
+  } catch {
+    return null;
+  }
+}
+
 // ---- 본체: transmute --------------------------------------------------------
 // transmute(state, request, rng?)
 //   state   : { inventory: {itemId: count}, silver: number, ledger: {txId: record} }
 //   request : { txId, ingredients, equipment? }
 //   rng     : (() => number) | { next(): number }  (재연성에만 필요)
 // 반환 성공: { ok:true, duplicate, recipe, consumed, produced, silverCost,
-//              draws, equipment|null, state: 새 state }
+//              draws, equipment|null, state: 새 state,
+//              save: 영속화할 단일 저장 객체(state의 깊은 사본) }
 // 반환 실패: { ok:false, error, consumed:{}, produced:{}, silverCost:0,
-//              draws:0, equipment:null, state: 입력 state 그대로 }
+//              draws:0, equipment:null, state: 입력 state 그대로, save: null }
+// 호출자는 성공 시 save 하나만 한 번의 쓰기로 저장한다(원자 정산).
+// duplicate 재생도 save를 돌려주므로, 저장 후 응답만 유실된 재시도에서
+// 같은 객체를 다시 저장해도 멱등하다.
 
 function failure(error, state) {
   return {
@@ -413,6 +527,7 @@ function failure(error, state) {
     draws: 0,
     equipment: null,
     state,
+    save: null,
   };
 }
 
@@ -449,6 +564,7 @@ export function transmute(state, request, rng) {
         draws: recorded.draws,
         equipment: recorded.equipment ? cloneJson(recorded.equipment) : null,
         state,
+        save: serializeCubeState(state),
       };
     }
 
@@ -498,6 +614,11 @@ export function transmute(state, request, rng) {
       equipment: newEquipment ? cloneJson(newEquipment) : null,
     };
 
+    const nextState = {
+      inventory,
+      silver: valid.silver - silverCost, // 소수 은화 그대로 보존
+      ledger,
+    };
     return {
       ok: true,
       duplicate: false,
@@ -507,11 +628,9 @@ export function transmute(state, request, rng) {
       silverCost,
       draws,
       equipment: newEquipment,
-      state: {
-        inventory,
-        silver: valid.silver - silverCost, // 소수 은화 그대로 보존
-        ledger,
-      },
+      state: nextState,
+      // 차감·결과 아이템·은화·원장이 한 객체에 든 원자 정산 저장본.
+      save: serializeCubeState(nextState),
     };
   } catch {
     return failure('invalid_input', state);
@@ -530,6 +649,9 @@ export default {
   MAX_AFFIXES,
   rerollSilverCost,
   createCubeState,
+  restoreCubeState,
+  loadCubeState,
+  serializeCubeState,
   previewRecipe,
   transmute,
 };
