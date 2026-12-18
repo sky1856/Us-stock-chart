@@ -25,6 +25,8 @@
   <div class="sw-grain" aria-hidden="true"></div>
   <header id="hudTop" class="sw-hudtop" hidden></header>
   <div id="stage" class="sw-stage"></div>
+  <div id="labels" class="sw-labels" hidden></div>
+  <div id="partner" class="sw-partner" hidden></div>
   <div id="strip" class="sw-strip" hidden></div>
   <nav id="dock" class="sw-dock" hidden></nav>
   <aside id="drawer" class="sw-drawer" hidden></aside>
@@ -36,11 +38,14 @@
 <script type="module">
 import { createStore, createInitialState } from '../src/state.js';
 import { reduce } from '../src/fsm.js';
-import { mount, setUi, getUi } from '../src/ui.js';
+import { mount, setUi, getUi, refreshLabels } from '../src/ui.js';
+import * as Partner from '../src/partner.js';
 
 const dom = {
   top: document.getElementById('hudTop'),
   stage: document.getElementById('stage'),
+  labels: document.getElementById('labels'),
+  partner: document.getElementById('partner'),
   strip: document.getElementById('strip'),
   dock: document.getElementById('dock'),
   drawer: document.getElementById('drawer'),
@@ -58,6 +63,7 @@ const q = (sel) => frame.querySelector(sel);
 const qa = (sel) => [...frame.querySelectorAll(sel)];
 const rect = (el) => el.getBoundingClientRect();
 const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+const C_NAME = (g) => (ctx && ctx.C.goods[g] ? ctx.C.goods[g].name : g);
 
 /* 3D 월드 스텁 — 카메라·핀 API만 흉내 낸다(렌더링 없음). */
 function makeStubWorld() {
@@ -65,8 +71,20 @@ function makeStubWorld() {
     tap: null,
     dest: null,
     pins: null,
+    guide: null,
+    screens: null,
+    offsetX: 0,
     setCaravanTier() {}, setCityPins() {}, setScene() {}, setTravelProgress() {}, setPanelOffset() {},
     setDestination(d) { this.dest = d; }, playCamp() { return false; },
+    setGuide(g) { this.guide = g; },
+    /* 3D 투영 대신 결정적인 화면 좌표를 돌려준다 — 이름표 배치·투영 갱신을 검사한다. */
+    cityScreens() {
+      const out = {};
+      (c ? c.cityOrder : ['arden']).forEach((id, i) => {
+        out[id] = { x: 120 + i * 130 + this.offsetX, y: 210 - i * 6, visible: true, onScreen: true };
+      });
+      return out;
+    },
     onCanvasTap(fn) { this.tap = fn; },
     fireTap(id) { if (this.tap) this.tap(id, { x: 0, y: 0 }); },
   };
@@ -90,9 +108,9 @@ mount({ ctx, store, dispatch, dom, world });
 
 function freshGame() {
   store.set(createInitialState(20261218, ctx));
-  setUi({ drawer: null, sheet: null, marketTab: 'goods', route: 'road', escort: 1 });
+  setUi({ drawer: null, sheet: null, marketTab: 'goods', route: 'road', escort: 1, partnerCollapsed: false });
   ok(dispatch({ type: 'START_GAME' }), '시작 실패: ' + lastReason);
-  setUi({ drawer: null, sheet: null });
+  setUi({ drawer: null, sheet: null, partnerCollapsed: false });
 }
 const click = (el) => { ok(el, '요소 없음'); el.click(); };
 
@@ -260,6 +278,129 @@ try {
     }
     ok(frame.scrollWidth <= frame.clientWidth + 1, '가로 스크롤 발생 ' + frame.scrollWidth);
   });
+  test('51 파트너 대화창 — 황동 액자 초상화·이름·원터치 2버튼', () => {
+    freshGame();
+    const p = q('.sw-partner');
+    ok(p && !p.hidden, '파트너 대화창 없음');
+    ok(p.dataset.who === 'lia', '도시 상황 조언자: ' + p.dataset.who);
+    ok(Object.keys(Partner.PARTNERS).length === 3, '파트너 명부 3인');
+    const img = p.querySelector('.sw-pt-img');
+    ok(img && /assets\/portraits\/lia\.webp/.test(img.getAttribute('src')), '리아 초상화: ' + (img && img.getAttribute('src')));
+    ok(/리아/.test(text(p.querySelector('.sw-pt-name'))), '이름 없음');
+    ok(/소문상/.test(text(p.querySelector('.sw-pt-role'))), '역할 없음');
+    const acts = [...p.querySelectorAll('.sw-pt-act')];
+    ok(acts.length === 2, '원터치 버튼 수 ' + acts.length);
+    for (const a of acts) { const r = rect(a); ok(r.height >= 30, '버튼 높이 ' + Math.round(r.height) + ' (' + text(a) + ')'); }
+    ok(/싣기|출발|살핀다/.test(acts.map(text).join(' ')), '버튼 라벨 ' + acts.map(text).join('/'));
+    const dock = rect(q('.sw-dock')), pr = rect(p), strip = rect(q('.sw-strip'));
+    const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    ok(!overlap(pr, dock), '파트너·도크 겹침');
+    ok(!overlap(pr, rect(q('.sw-hudtop'))), '파트너·상단 HUD 겹침');
+    ok(pr.bottom <= strip.top + 1, '파트너가 스트립을 덮는다: ' + Math.round(pr.bottom) + ' vs ' + Math.round(strip.top));
+    ok(pr.right <= rect(q('.sw-dock')).left + 1 || pr.width < 844 * 0.5, '파트너가 화면 절반을 넘는다: ' + Math.round(pr.width));
+  });
+
+  test('52 원터치 추천 — 대사에 실제 계산값, 버튼이 진짜 매입한다', () => {
+    freshGame();
+    const acts = [...q('.sw-partner').querySelectorAll('.sw-pt-act')];
+    const buy = acts.find((a) => a.dataset.kind === 'buy');
+    ok(buy, '매입 버튼 없음: ' + acts.map((a) => a.dataset.kind).join(','));
+    const good = buy.dataset.good, qty = Number(buy.dataset.qty);
+    ok(!!good && qty >= 1, '추천 품목·수량 ' + good + '×' + qty);
+    ok(new RegExp(C_NAME(good)).test(text(buy)), '버튼 라벨에 품목 없음: ' + text(buy));
+    ok(/실으면 [+−][\d,]+ 은화 남아요/.test(text(q('.sw-partner'))), '대사 문구: ' + text(q('.sw-partner')));
+    const before = store.state.silver;
+    click(buy);
+    ok(store.state.cargo[good] === qty, '화물 ' + store.state.cargo[good] + ' (기대 ' + qty + ')');
+    ok(store.state.silver < before, '은화 미차감');
+    ok(store.state.phase === 'HUB', '매입 후 단계 ' + store.state.phase);
+    ok(q('#drawer').hidden && document.body.dataset.drawer === '', '매입 후 시장 드로어가 열려 있다');
+    ok(/소금|모직|곡물|철|향신료|보석/.test(text(q('.sw-strip'))), '스트립 화물 요약 ' + text(q('.sw-strip')));
+  });
+
+  test('53 접기/펼치기 — 토글이 칩과 대화창을 오간다', () => {
+    freshGame();
+    click(q('.sw-partner [data-act=pt-toggle]'));
+    ok(q('.sw-partner').classList.contains('is-collapsed'), '접힘 클래스 없음');
+    ok(q('.sw-pt-open'), '접힌 칩 없음');
+    ok(!q('.sw-pt-main'), '접혔는데 대사 박스가 남아 있다');
+    ok(/리아/.test(text(q('.sw-pt-open'))), '칩 이름 없음');
+    click(q('.sw-pt-open'));
+    ok(!q('.sw-partner').classList.contains('is-collapsed'), '펼쳐지지 않음');
+    ok(q('.sw-pt-main') && q('.sw-pt-act'), '펼친 뒤 대화창 없음');
+  });
+
+  test('54 사건·정산 카드가 뜨면 파트너 대화창이 비켜난다', () => {
+    freshGame();
+    ok(!q('.sw-partner').hidden, '평상시 숨김');
+    const st = store.state;
+    store.set({
+      ...st, phase: 'TRANSIT', dest: 'velkar',
+      trip: { id: 't', settlementId: 'st-t', from: 'arden', to: 'velkar', route: 'road', vessel: 'wagon', escort: 0, turns: 1, turnsTotal: 1, turnsLeft: 1, settled: false, riskBonus: 0 },
+      event: { id: 'ev-test', kind: 'road', title: '시험 사건', scene: '시험', choices: [{ id: 'a', label: '가', sub: '' }] },
+      eventsThisTrip: 0,
+    });
+    ok(q('.sw-partner').hidden, '사건 카드 위에 파트너가 남아 있다');
+    store.set({ ...store.state, phase: 'SETTLE', event: null, settleResult: null });
+    ok(q('.sw-partner').hidden, '정산 카드 위에 파트너가 남아 있다');
+    store.set({ ...store.state, phase: 'HUB', trip: null, dest: null });
+    ok(!q('.sw-partner').hidden, '도시로 돌아왔는데 파트너가 없다');
+    setUi({ drawer: null, sheet: null });
+  });
+
+  test('55 3D 도시 이름표 — 현재/목적지 표기, 이름표 탭 = 목적지·황금 항로', () => {
+    freshGame();
+    ok(!q('.sw-labels').hidden, '이름표 레이어 숨김');
+    const labels = qa('.sw-ml');
+    ok(labels.length === 5, '이름표 수 ' + labels.length);
+    const here = labels.find((x) => x.classList.contains('is-here'));
+    ok(here && /아르덴 성/.test(text(here)) && /현재/.test(text(here)), '현재 도시 이름표: ' + (here && text(here)));
+    const pin = labels.find((x) => x.dataset.city === 'velkar');
+    ok(pin, '벨카르 이름표 없음');
+    click(pin);
+    ok(store.state.dest === 'velkar', '이름표 탭이 목적지를 못 정함: ' + store.state.dest);
+    ok(document.body.dataset.drawer === 'sail', '출항 패널: ' + document.body.dataset.drawer);
+    ok(world.guide && world.guide.to === 'velkar' && world.guide.from === 'arden', '3D 황금 항로 미전달: ' + JSON.stringify(world.guide));
+    click(q('.sw-dr-close'));
+    const destLbl = qa('.sw-ml').find((x) => x.classList.contains('is-dest'));
+    ok(destLbl && /벨카르/.test(text(destLbl)) && /목적지/.test(text(destLbl)), '목적지 이름표: ' + (destLbl && text(destLbl)));
+    ok(/\d+턴 소요/.test(text(destLbl)), '턴수 표기 없음: ' + text(destLbl));
+  });
+
+  test('56 이름표 투영 — 3D 좌표를 따라 움직이고 화면 밖이면 숨는다', () => {
+    freshGame();
+    const el = qa('.sw-ml').find((x) => x.dataset.city === 'miren');
+    ok(el, '뮈렌 이름표 없음');
+    refreshLabels();
+    const t1 = el.style.transform;
+    ok(/translate\(-50%, ?-100%\) translate\(/.test(t1), '투영 변환 없음: ' + t1);
+    world.offsetX = 60;
+    refreshLabels();
+    const t2 = el.style.transform;
+    ok(t1 !== t2, '화면 좌표가 바뀌었는데 이름표가 그대로');
+    const orig = world.cityScreens;
+    world.cityScreens = function () { const sc = orig.call(this); sc.miren = { x: 0, y: 0, visible: false, onScreen: false }; return sc; };
+    refreshLabels();
+    ok(el.style.opacity === '0', '화면 밖 이름표가 남아 있다');
+    world.cityScreens = orig;
+    world.offsetX = 0;
+    refreshLabels();
+    ok(el.style.opacity === '1', '돌아온 이름표가 안 보인다');
+  });
+
+  test('57 레이어 — 이름표·파트너가 카메라 입력을 막지 않는다', () => {
+    freshGame();
+    const css = getComputedStyle(q('.sw-labels'));
+    ok(css.pointerEvents === 'none', '이름표 레이어 pointer-events ' + css.pointerEvents);
+    const p = q('.sw-partner');
+    ok(getComputedStyle(p).pointerEvents === 'none', '파트너 컨테이너가 캔버스를 막는다');
+    ok(getComputedStyle(p.querySelector('.sw-pt-main')).pointerEvents === 'auto', '대화 박스가 눌리지 않는다');
+    refreshLabels();
+    const r = rect(q('.sw-ml'));
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    ok(hit && hit.closest('#world') === null, '이름표 지점이 캔버스로 통과');
+  });
+
 } catch (e) {
   results.push({ name: 'HUD 러너', ok: false, detail: String((e && e.stack) || e) });
 }

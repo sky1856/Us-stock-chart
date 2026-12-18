@@ -46,6 +46,8 @@ export function createInitialState(seed, ctx) {
     settleChoice: null,
     settleResult: null,
     ending: null,
+    // 파트너 진행도 — 다음 단계(레벨·스킬·장비·전투·의뢰)가 여기에 쌓인다. 비어 있어도 기본값으로 동작.
+    partners: {},
     settings: { sfx: true },
     flags: { tutorialSeen: false },
     startedAt: null,
