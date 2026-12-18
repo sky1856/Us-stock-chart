@@ -1,0 +1,134 @@
+// 전설 아이템 모듈 테스트 — node medieval-guild/qa/rpg_items_test.js
+import assert from 'node:assert/strict';
+import {
+  RARITIES, SLOTS, ITEM_TEMPLATES, SETS, GEMS, AFFIXES, STAT_CAPS,
+  createRng, drawRng, rollRarity, rollAffixes, generateItem,
+  itemStats, aggregateStats, countSetPieces, setBonuses,
+  insertGem, extractGem, getTemplate,
+} from '../src/rpg/items_legendary.js';
+
+let checks = 0;
+const eq = (a, b, msg) => { assert.deepEqual(a, b, msg); checks++; };
+const ok = (v, msg) => { assert.ok(v, msg); checks++; };
+
+// 카탈로그 규모: 등급 5단계, 부위 7종, 템플릿 24종 이상, 부위마다 최소 1종
+eq(RARITIES.length, 5, '등급 5단계');
+eq(SLOTS.length, 7, '부위 7종');
+ok(ITEM_TEMPLATES.length >= 24, `템플릿 24종+ (실제 ${ITEM_TEMPLATES.length})`);
+for (const slot of SLOTS) ok(ITEM_TEMPLATES.some((t) => t.slot === slot.id), `부위 ${slot.id} 템플릿 존재`);
+for (const r of RARITIES) ok(ITEM_TEMPLATES.some((t) => t.rarity === r.id), `등급 ${r.id} 템플릿 존재`);
+for (const t of ITEM_TEMPLATES) ok(t.maxSockets >= 1 && t.maxSockets <= 2, `${t.id} 소켓 1~2`);
+ok(GEMS.length >= 4 && AFFIXES.length >= 12, '보석/접사 풀 규모');
+for (const s of SETS) {
+  const pieces = ITEM_TEMPLATES.filter((t) => t.setId === s.id);
+  ok(pieces.length >= 4, `세트 ${s.id} 4피스 이상`);
+  eq(new Set(pieces.map((p) => p.slot)).size, pieces.length, `세트 ${s.id} 부위 중복 없음`);
+}
+
+// 닷 반례 1: 같은 시드 → 같은 옵션 재현 (엔진형 {next()} / 함수형 양쪽)
+const a1 = generateItem(createRng(12345), { rarity: 'legendary' });
+const a2 = generateItem(createRng(12345), { rarity: 'legendary' });
+eq(a1, a2, '같은 시드 같은 아이템');
+const fnRng = (() => { const r = createRng(12345); return () => r.next(); })();
+eq(generateItem(fnRng, { rarity: 'legendary' }), a1, '함수형 RNG도 같은 결과');
+eq(rollAffixes(createRng(7), 'epic'), rollAffixes(createRng(7), 'epic'), '같은 시드 같은 접사');
+ok(generateItem(createRng(999), { rarity: 'legendary' }).uid !== a1.uid ||
+   JSON.stringify(generateItem(createRng(999), { rarity: 'legendary' })) !== JSON.stringify(a1),
+   '다른 시드는 다른 결과(가능성)');
+eq(drawRng(null), 0, '잘못된 RNG는 0');
+eq(drawRng(() => 2), 0.999999, 'RNG 값 클램프');
+
+// 접사: 등급별 개수, 스탯 중복 없음, 값 범위 안(등급 배율 포함)
+for (const r of RARITIES) {
+  for (let seed = 1; seed <= 30; seed++) {
+    const affixes = rollAffixes(createRng(seed * 31), r.id);
+    eq(affixes.length, r.affixCount, `${r.id} 접사 ${r.affixCount}개`);
+    eq(new Set(affixes.map((x) => x.stat)).size, affixes.length, '접사 스탯 중복 없음');
+    for (const x of affixes) ok(x.value > 0, '접사 값 양수');
+  }
+}
+// 등급 뽑기 분포 sanity: 전설이 일반보다 드물다
+{
+  const rng = createRng(42); const counts = {};
+  for (let i = 0; i < 20000; i++) { const r = rollRarity(rng); counts[r] = (counts[r] || 0) + 1; }
+  ok(counts.common > counts.legendary * 5, `등급 분포 ${JSON.stringify(counts)}`);
+}
+
+// 생성 아이템: 소켓 1~2, 필터 동작
+for (let seed = 1; seed <= 100; seed++) {
+  const item = generateItem(createRng(seed));
+  ok(item.sockets.length >= 1 && item.sockets.length <= 2, '소켓 1~2개');
+  ok(item.sockets.every((s) => s === null), '생성 직후 소켓 비어 있음');
+}
+eq(generateItem(createRng(1), { templateId: 'ashfall_greatsword' }).slot, 'weapon', '템플릿 지정');
+eq(generateItem(createRng(1), { slot: 'ring' }).slot, 'ring', '부위 필터');
+
+// 닷 반례 2: 같은 장비 중복 참조는 세트 수를 늘리지 않는다
+const helm = generateItem(createRng(11), { templateId: 'ash_warden_helm', uid: 'h1' });
+const plate = generateItem(createRng(12), { templateId: 'ash_warden_plate', uid: 'p1' });
+const gaunt = generateItem(createRng(13), { templateId: 'ash_warden_gauntlets', uid: 'g1' });
+const greaves = generateItem(createRng(14), { templateId: 'ash_warden_greaves', uid: 'b1' });
+eq(countSetPieces([helm, helm, helm]), { ash_warden: 1 }, '중복 참조 세트 수 무증가');
+eq(countSetPieces([helm, { ...helm }]), { ash_warden: 1 }, '같은 uid 복사본도 무증가');
+eq(countSetPieces([helm, { ...helm, uid: 'h2' }]), { ash_warden: 1 }, '같은 부위 2개도 무증가');
+eq(countSetPieces([helm, plate]), { ash_warden: 2 }, '2피스');
+eq(setBonuses([helm, plate]).ash_warden.active, [2], '2세트 발동');
+eq(setBonuses([helm, plate, gaunt, greaves]).ash_warden.active, [2, 4], '4세트 발동');
+ok(aggregateStats([helm, plate]).def > itemStats(helm).def + itemStats(plate).def,
+  '세트 보너스가 합산에 반영');
+eq(aggregateStats([helm, helm]), aggregateStats([helm]), '중복 참조 합산 무증가');
+
+// 닷 반례 3: 보석 장착/추출 반복해도 스탯 무증가, 원본 불변
+{
+  let item = generateItem(createRng(21), { templateId: 'crown_of_embers', uid: 'crown1' });
+  if (item.sockets.length < 2) item = { ...item, sockets: [null, null] };
+  const baseStats = itemStats(item);
+  for (let i = 0; i < 50; i++) {
+    const ins = insertGem(item, 'ruby', 0);
+    ok(ins.ok, '장착 성공');
+    eq(item.sockets[0], null, '원본 소켓 불변');
+    const withGem = itemStats(ins.item);
+    eq(withGem.atk, (baseStats.atk || 0) + 4, '루비 공격 +4 (누적 없음)');
+    const ext = extractGem(ins.item, 0);
+    ok(ext.ok && ext.gemId === 'ruby', '추출 성공·보석 반환');
+    eq(itemStats(ext.item), baseStats, '추출 후 원래 스탯');
+    item = ext.item;
+  }
+  // 가득 찬 소켓/빈 소켓/없는 보석은 원본 그대로
+  const full = insertGem(insertGem(item, 'ruby', 0).item, 'diamond', 1).item;
+  const blocked = insertGem(full, 'topaz');
+  ok(!blocked.ok && blocked.item === full, '소켓 가득 차면 무변경');
+  const empty = extractGem(item, 0);
+  ok(!empty.ok && empty.item === item, '빈 소켓 추출 무변경');
+  ok(!insertGem(item, 'no_such_gem').ok, '없는 보석 거부');
+  ok(!insertGem(item, 'ruby', 9).ok, '범위 밖 소켓 거부');
+  // 두 보석 동시 장착 합산
+  eq(itemStats(full).def, (baseStats.def || 0) + 5, '다이아몬드 방어 +5');
+}
+
+// 닷 반례 4: 쿨감/흡혈 합산 상한
+{
+  const mk = (uid, slot) => ({
+    uid, slot, setId: null, base: { cooldownReduction: 0.30, lifesteal: 0.20, crit: 0.60 },
+    affixes: [{ stat: 'cooldownReduction', value: 0.20 }, { stat: 'lifesteal', value: 0.15 }],
+    sockets: ['sapphire', 'emerald'],
+  });
+  const items = [mk('x1', 'weapon'), mk('x2', 'helm'), mk('x3', 'armor')];
+  const total = aggregateStats(items);
+  eq(total.cooldownReduction, STAT_CAPS.cooldownReduction, '쿨감 상한 40%');
+  eq(total.lifesteal, STAT_CAPS.lifesteal, '흡혈 상한 25%');
+  eq(total.crit, STAT_CAPS.crit, '치명타 상한 75%');
+  ok(itemStats(items[0]).cooldownReduction <= STAT_CAPS.cooldownReduction, '단일 장비도 상한');
+  // 세트 보너스까지 합쳐도 상한 유지
+  const setItems = [helm, plate, gaunt, greaves].map((it) => ({
+    ...it, base: { ...it.base, cooldownReduction: 0.35, lifesteal: 0.24 },
+  }));
+  const setTotal = aggregateStats(setItems);
+  eq(setTotal.cooldownReduction, STAT_CAPS.cooldownReduction, '세트 포함 쿨감 상한');
+  eq(setTotal.lifesteal, STAT_CAPS.lifesteal, '세트 포함 흡혈 상한');
+}
+
+// 템플릿 조회 실패는 null
+eq(getTemplate('nope'), null, '없는 템플릿 null');
+
+console.log(`rpg_items_test: ${checks} checks passed`);
