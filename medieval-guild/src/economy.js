@@ -1,8 +1,20 @@
 // 경제 — 가격 공식·거래·정산. 전부 순수 함수(상태를 바꾸지 않는다).
 import { clamp } from './format.js';
+import * as Prog from './rpg/progression.js';
 
 export const SEASON_KEYS = ['spring', 'summer', 'autumn', 'winter'];
 export const SEASON_NAMES = { spring: '봄', summer: '여름', autumn: '가을', winter: '겨울' };
+
+// 호위 단계 0/1/2/3 → balance.json escort 키(없음·용병·기병·정예).
+// (구 버그: `1Cost`·`2Cost`로 잘못 조회해 18·48·150이 정산에서 0 처리됐다.)
+export const ESCORT_KEYS = Object.freeze(['none', 'merc', 'cavalry', 'elite']);
+export function escortKey(level) {
+  const i = Math.max(0, Math.min(ESCORT_KEYS.length - 1, Math.floor(Number(level) || 0)));
+  return ESCORT_KEYS[i];
+}
+export function escortCost(level, B) {
+  return (B && B.escort && B.escort[escortKey(level) + 'Cost']) || 0;
+}
 
 export function seasonKey(turn, B) {
   return SEASON_KEYS[Math.floor((turn - 1) / B.turn.perSeason) % SEASON_KEYS.length];
@@ -15,7 +27,8 @@ export function capacity(state, B) {
   let cap = B.cargo.capacity;
   if (state.upgrades.includes('wagon1')) cap = B.upgrade.wagon1.cap;
   if (state.upgrades.includes('wagon2')) cap = B.upgrade.wagon2.cap;
-  return cap;
+  // RPG 성장·장비 보너스(수레지기 +2, 마차 파츠 cargo) — 기본은 0
+  return cap + Prog.capacityBonus(state);
 }
 
 /* ── 해상 항로 — 살트미어 ↔ 카스텔 로쉬 전용 수로 ── */
@@ -92,7 +105,7 @@ export function priceOf(state, city, good, ctx) {
 }
 
 export function buyPrice(state, city, good, ctx) {
-  return priceOf(state, city, good, ctx) * ctx.B.price.buySpread;
+  return priceOf(state, city, good, ctx) * ctx.B.price.buySpread * Prog.buyPriceMult(state);
 }
 
 export function sellPrice(state, city, good, ctx) {
@@ -100,7 +113,7 @@ export function sellPrice(state, city, good, ctx) {
   let p = priceOf(state, city, good, ctx) * B.price.sellSpread;
   p *= demandFactor(state, city, good, B);
   if (grudgeFor(state, city)) p *= 1 - B.greed.grudgeSell;
-  return p;
+  return p * Prog.sellPriceMult(state);
 }
 
 /** 도착 예상가 — 소문의 '예고값(promised)'으로 계산한다. 실제 시장은 도착해야 안다. */
@@ -121,7 +134,7 @@ export function promisedPriceOf(state, city, good, ctx) {
 
 export function estimatedSellPrice(state, city, good, ctx) {
   const { B } = ctx;
-  return promisedPriceOf(state, city, good, ctx) * B.price.sellSpread * demandFactor(state, city, good, B);
+  return promisedPriceOf(state, city, good, ctx) * B.price.sellSpread * demandFactor(state, city, good, B) * Prog.sellPriceMult(state);
 }
 
 export function maxAffordable(state, city, good, ctx) {
@@ -251,7 +264,7 @@ export function quoteSettlement(state, ctx, choice) {
 
   const tollRate = trip ? B.route[trip.route + 'Toll'] || 0 : 0;
   const toll = revenue * tollRate;
-  const escortFee = trip ? B.escort[trip.escort + 'Cost'] || 0 : 0;
+  const escortFee = trip ? escortCost(trip.escort, B) : 0;
   const misc = B.misc.perTrip;
   const cost = toll + escortFee + misc + penalty;
   const net = revenue - cost;

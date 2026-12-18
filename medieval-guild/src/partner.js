@@ -2,6 +2,7 @@
 // 상태 → 조언(순수 함수). DOM을 모른다 — UI는 이 결과만 그린다.
 // 다음 단계(레벨·스킬·장비·전투·길드 의뢰)가 붙을 자리는 PROGRESS_SHAPE와 ACTION_KINDS에 비워 둔다.
 import * as Econ from './economy.js';
+import * as Prog from './rpg/progression.js';
 
 /* ── 파트너 명부 ──────────────────────────────────────────────
    초상화는 확정 캐스트 시트(work/medieval-guild 주연 3인) 그대로 — 얼굴·설정 불변.
@@ -40,10 +41,15 @@ export function emptyProgress() {
   return JSON.parse(JSON.stringify(PROGRESS_SHAPE));
 }
 
-/** 저장된 진행도(없으면 기본값) — 구세이브에도 안전. */
+/** 저장된 진행도(없으면 기본값) — 구세이브에도 안전. 레벨·xp는 state.rpg 성장에서 읽는다(실제 레벨). */
 export function progressOf(state, id) {
   const p = state && state.partners && state.partners[id];
-  return p ? { ...emptyProgress(), ...p } : emptyProgress();
+  const out = p ? { ...emptyProgress(), ...p } : emptyProgress();
+  out.lv = Prog.levelOf(state, id);
+  out.xp = Prog.xpOf(state, id);
+  out.skills = Prog.skillsOf(state, id).map((sk) => ({ id: sk.id, rank: sk.lv, unlocked: sk.unlocked }));
+  out.affinity = Prog.affinityOf(state, id);
+  return out;
 }
 
 /* ── 계산 ─────────────────────────────────────────────── */
@@ -183,13 +189,13 @@ export function advise(state, ctx) {
         who: 'lia', partner: PARTNERS.lia,
         lines: [
           `${cityName(chosen)}에서 ${goodName(t.good)}이 비싸요!`,
-          `${goodName(t.good)} ${t.qty}칸 실으면 ${fmtSigned(t.net)} 은화 남아요.`,
+          `${goodName(t.good)} ${t.qty}칸 실으면 ${fmtSigned(t.net)} 은화 남아요. (통행세 포함 · 호위비 별도)`,
         ],
         actions: [
           { id: 'trade', kind: 'buy', good: t.good, qty: t.qty, label: `${goodName(t.good)} ${t.qty}칸 싣기` },
           goAction,
         ],
-        note: `${fmtSigned(t.net)} 은화 · 수수료 포함`,
+        note: `${fmtSigned(t.net)} 은화 · 통행세 포함 · 호위비 별도`,
       };
     }
     const held = C.goodOrder
@@ -224,17 +230,17 @@ export function advise(state, ctx) {
       lines: profitable
         ? [
           `${cityName(trade.dest)}에서 ${goodName(trade.good)}이 비싸요!`,
-          `${goodName(trade.good)} ${trade.qty}칸 실으면 ${fmtSigned(trade.net)} 은화 남아요.`,
+          `${goodName(trade.good)} ${trade.qty}칸 실으면 ${fmtSigned(trade.net)} 은화 남아요. (통행세 포함 · 호위비 별도)`,
         ]
         : [
           `${cityName(trade.dest)}가 ${goodName(trade.good)}을 조금 더 쳐요.`,
-          `수수료 떼면 ${fmtSigned(trade.net)} 은화 — 손해는 아니에요.`,
+          `통행세 떼면 ${fmtSigned(trade.net)} 은화 — 손해는 아니에요. (호위비 별도)`,
         ],
       actions: [
         { id: 'trade', kind: 'buy', good: trade.good, qty: trade.qty, label: `${goodName(trade.good)} ${trade.qty}칸 싣기` },
         { id: 'go', kind: 'depart', to: trade.dest, label: '출발 준비' },
       ],
-      note: `${fmtSigned(trade.net)} 은화 · 수수료 포함`,
+      note: `${fmtSigned(trade.net)} 은화 · 통행세 포함 · 호위비 별도`,
     };
   }
 

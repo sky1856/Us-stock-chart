@@ -1,6 +1,7 @@
 // 상태 스키마·셀렉터·스토어. 게임 상태는 이 객체 하나(SSOT).
 import { createRng } from './rng.js';
 import { capacity, cargoWeight, seasonName, dayOf, monthOf, trustCapClamp } from './economy.js';
+import { createRpgState } from './rpg/progression.js';
 
 export const SAVE_KEY = 'sw:save:v1';
 
@@ -48,6 +49,8 @@ export function createInitialState(seed, ctx) {
     ending: null,
     // 파트너 진행도 — 다음 단계(레벨·스킬·장비·전투·의뢰)가 여기에 쌓인다. 비어 있어도 기본값으로 동작.
     partners: {},
+    // 풀 RPG 상태 — 성장(경험치·스킬·호감도)·장비·의뢰·전투. 구세이브에는 없어도 기본값으로 동작.
+    rpg: createRpgState(),
     settings: { sfx: true },
     flags: { tutorialSeen: false },
     startedAt: null,

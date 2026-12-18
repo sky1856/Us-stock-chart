@@ -1,12 +1,18 @@
 // 소문 — 등급·정확도·신선도·파문. 소문을 사면 그 소문이 퍼져 이익이 깎인다.
+import * as Prog from './rpg/progression.js';
+
 export const GRADES = ['gossip', 'info', 'fact'];
 
-export function gradeMeta(grade, B) {
-  return {
+export function gradeMeta(grade, B, state) {
+  const meta = {
     gossip: { price: B.rumor.gossipPrice, accuracy: B.rumor.gossipAccuracy, error: B.rumor.gossipError, fresh: 3 },
     info: { price: B.rumor.infoPrice, accuracy: B.rumor.infoAccuracy, error: B.rumor.infoError, fresh: 4 },
     fact: { price: B.rumor.factPrice, accuracy: B.rumor.factAccuracy, error: B.rumor.factError, fresh: 2 },
   }[grade];
+  if (!meta) return meta;
+  // 리아 '소문망'(Lv3): 소문 구입가 −10%
+  const mult = state ? Prog.rumorPriceMult(state) : 1;
+  return { ...meta, price: Math.max(1, Math.round(meta.price * mult)) };
 }
 
 export function networkLevel(state) {
@@ -52,7 +58,7 @@ export function rollShop(state, ctx, rng) {
  */
 export function buyRumor(state, offerId, grade, ctx, rng) {
   const { B } = ctx;
-  const meta = gradeMeta(grade, B);
+  const meta = gradeMeta(grade, B, state);
   if (!meta) return { ok: false, reason: '알 수 없는 등급입니다.' };
   const locked = gradeLocked(state, grade, B);
   if (locked) return { ok: false, reason: locked };
