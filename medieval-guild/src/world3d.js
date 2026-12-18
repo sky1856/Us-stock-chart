@@ -1153,6 +1153,67 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
     cityGroups.castel = g;
   }
 
+
+  // ── 도시 핀 — 3D 대륙 위에서 목적지를 바로 고른다(탭). 황동 기둥 + 보석 + 고리.
+  const pinRoot = new THREE.Group();
+  pinRoot.visible = false;
+  scene.add(pinRoot);
+  const pins = {};
+  const pinPickables = [];
+  const pinBrass = new THREE.MeshStandardMaterial({ color: C.brass, metalness: 0.9, roughness: 0.35, emissive: 0x4a3410, emissiveIntensity: 0.5, envMapIntensity: 1.0 });
+  const pinGem = new THREE.MeshStandardMaterial({ color: 0xE0B36A, metalness: 0.75, roughness: 0.3, emissive: 0x8a5f1c, emissiveIntensity: 0.85 });
+  const pinRingMat = new THREE.MeshStandardMaterial({ color: 0xCFA95E, metalness: 0.85, roughness: 0.32, emissive: 0x5a4416, emissiveIntensity: 0.45 });
+  const pinDestMat = new THREE.MeshStandardMaterial({ color: 0xFFF6E0, metalness: 0.5, roughness: 0.2, emissive: 0xffe0a0, emissiveIntensity: 2.4 });
+  for (const [id, p] of Object.entries(CITY_POS)) {
+    const g = new THREE.Group();
+    const base = CITY_LEVEL[id] + 0.3;
+    g.position.set(p.x, base, p.z);
+    const pole = cyl(0.045, 0.06, 4.2, pinBrass, 6);
+    pole.position.y = 2.1;
+    pole.castShadow = false;
+    g.add(pole);
+    const tip = cyl(0, 0.42, 0.7, pinBrass, 6);
+    tip.position.y = 4.5;
+    g.add(tip);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.045, 5, 24), pinRingMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 4.0;
+    g.add(ring);
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), pinGem);
+    gem.position.y = 5.1;
+    g.add(gem);
+    // 탭 판정용 투명 구 — 손가락이 닿는 반경을 넓힌다.
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(2.0, 8, 6), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+    hit.position.y = 4.8;
+    g.add(hit);
+    for (const m of [pole, tip, ring, gem, hit]) { m.userData.cityId = id; pinPickables.push(m); }
+    pinRoot.add(g);
+    pins[id] = { group: g, gem, ring, hit };
+  }
+  // 도시 자체도 탭 대상 — 핀을 정확히 못 눌러도 도시를 누르면 열린다.
+  for (const [id, g] of Object.entries(cityGroups)) g.userData.cityId = id;
+
+  let pinsOn = false, pinDest = null, pinHere = null;
+  function setCityPins(on, dest = null, here = null) {
+    const next = !!on;
+    if (next !== pinsOn) { pinsOn = next; pinRoot.visible = next; }
+    if (here !== pinHere) {
+      pinHere = here || null;
+      for (const [id, p] of Object.entries(pins)) p.group.visible = id !== pinHere;
+    }
+    setDestination(dest);
+  }
+  function setDestination(dest) {
+    if (dest === pinDest && !(dest == null && pinDest == null)) return;
+    pinDest = dest || null;
+    for (const [id, p] of Object.entries(pins)) {
+      const on = id === pinDest;
+      p.ring.material = on ? pinDestMat : pinRingMat;
+      p.gem.material = on ? pinDestMat : pinGem;
+      p.group.scale.setScalar(on ? 1.3 : 1);
+    }
+  }
+
   // ── 황동 천구(아스트롤라베)
   const armillary = new THREE.Group();
   armillary.position.set(0, 44, -12);
@@ -1423,7 +1484,29 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   const pointers = new Map();
   let lastPinch = 0;
   canvas.style.touchAction = 'none';
+  // 탭(짧게 눌렀다 떼기)과 드래그를 구분한다 — HUD/드로어 조작은 캔버스에 닿지 않는다.
+  let tapStart = null, gestureMoved = false, gestureMulti = false;
+  let tapCb = null;
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  function cityAt(clientX, clientY) {
+    if (!pinsOn) return null;
+    const rect = canvas.getBoundingClientRect();
+    ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(pinPickables, false);
+    if (hits.length && hits[0].object.userData.cityId) return hits[0].object.userData.cityId;
+    const cityHits = raycaster.intersectObjects(Object.values(cityGroups), true);
+    for (const h of cityHits) {
+      let o = h.object;
+      while (o) { if (o.userData && o.userData.cityId) return o.userData.cityId; o = o.parent; }
+    }
+    return null;
+  }
   canvas.addEventListener('pointerdown', (e) => {
+    if (e.target !== canvas) return;
+    if (pointers.size === 0) { tapStart = { x: e.clientX, y: e.clientY, t: performance.now() }; gestureMoved = false; gestureMulti = false; }
+    else gestureMulti = true;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     orbit.lastInput = performance.now();
     canvas.setPointerCapture?.(e.pointerId);
@@ -1432,6 +1515,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   canvas.addEventListener('pointermove', (e) => {
     const prev = pointers.get(e.pointerId);
     if (!prev) return;
+    if (tapStart && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) > 9) gestureMoved = true;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     orbit.lastInput = performance.now();
     if (pointers.size === 1) {
@@ -1447,6 +1531,14 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   const up = (e) => {
     pointers.delete(e.pointerId);
     if (pointers.size < 2) lastPinch = 0;
+    if (pointers.size === 0) {
+      const quick = tapStart && !gestureMoved && !gestureMulti && performance.now() - tapStart.t < 700;
+      tapStart = null;
+      if (quick) {
+        const id = cityAt(e.clientX, e.clientY);
+        if (tapCb) tapCb(id, { x: e.clientX, y: e.clientY });
+      }
+    }
   };
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
@@ -1483,6 +1575,15 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
     if (!alive) return;
     const dt = Math.min(0.05, clock.getDelta());
     const t = performance.now() / 1000;
+
+    // 도시 핀 — 살아 있는 표식(떠 있는 보석 + 도는 고리)
+    if (pinRoot.visible) {
+      for (const p of Object.values(pins)) {
+        p.gem.position.y = 5.1 + Math.sin(t * 1.7 + p.group.position.x * 0.2) * 0.16;
+        p.gem.rotation.y = t * 0.9;
+        p.ring.rotation.z = t * 0.5;
+      }
+    }
 
     // 카메라
     if (orbit.auto && performance.now() - orbit.lastInput > 3500) orbit.des.theta += dt * 0.035;
@@ -1684,6 +1785,10 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
     setTravelProgress,
     setPanelOffset,
     setCaravanTier,
+    setCityPins,
+    setDestination,
+    onCanvasTap(fn) { tapCb = fn; },
+    cityAt,
     playCamp,
     focusCity(id) { setScene({ mode: 'city', city: id }); },
     stats() {

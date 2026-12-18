@@ -13,18 +13,41 @@
   .pass{color:#8FA98B}.fail{color:#D9786B;font-weight:700}
   .line{display:block;padding:2px 0;border-bottom:1px solid #241F1A}
   .sum{margin-top:14px;padding:10px;border:1px solid #3A322A;border-radius:8px;background:#1C1813}
+  .grp{margin-top:12px;font-size:11px;letter-spacing:.08em;color:#C9A44C}
+  iframe{position:fixed;left:-10000px;top:0;width:844px;height:390px;border:0}
 </style>
 </head>
 <body>
 <h1>소금과 소문 · QA 러너</h1>
-<div class="sub">fsm 단일 판정 · 불변식 · 멱등 · 결정론 · 15턴 · 100판 밸런스 (실제 엔진 import)</div>
+<div class="sub">fsm 단일 판정 · 불변식 · 멱등 · 결정론 · 15턴 · 100판 밸런스 · HUD/조작(844×390 실측) — 실제 엔진 import</div>
 <pre id="out">RUNNING…</pre>
 <script type="module">
 import { runAll, sim } from './invariants.js';
 
 const out = document.getElementById('out');
-const text = [];
-function log(s, cls) { text.push(s); }
+const esc1 = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+
+function line(r) {
+  return `<span class="line ${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}  ${esc1(r.name)}${r.detail ? '<br>        → ' + esc1(r.detail) : ''}</span>`;
+}
+
+/* HUD·조작 검증은 실제 뷰포트(844×390)의 iframe 에서 mount 된 ui.js 를 잰다. */
+function loadHud() {
+  return new Promise((resolve) => {
+    const frame = document.createElement('iframe');
+    frame.src = './hud.html';
+    frame.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(frame);
+    const t0 = Date.now();
+    (function poll() {
+      try {
+        if (frame.contentWindow && frame.contentWindow.__HUD) return resolve(frame.contentWindow.__HUD);
+      } catch (e) { /* 아직 로드 전 */ }
+      if (Date.now() - t0 > 30000) return resolve([{ name: 'HUD 러너 로드', ok: false, detail: '시간 초과' }]);
+      setTimeout(poll, 120);
+    })();
+  });
+}
 
 try {
   const [b, c] = await Promise.all([
@@ -32,9 +55,11 @@ try {
     fetch('../data/content.json').then((r) => r.json()),
   ]);
   const ctx = { B: b._, C: c };
-  const results = runAll(ctx);
+  const engine = runAll(ctx);
+  const hud = await loadHud();
+  const results = [...engine, ...hud];
   const failed = results.filter((r) => !r.ok);
-  const lines = results.map((r) => (r.ok ? 'PASS  ' : 'FAIL  ') + r.name + (r.detail ? '\n        → ' + r.detail : ''));
+
   const simRes = sim(ctx, 100);
   const simLine = `SIM   100판 — 파산 ${simRes.bankrupt} · 상환 ${simRes.cleared} · 평균 은화 ${simRes.avgSilver} · 평균 남은 빚 ${simRes.avgDebt}`;
   const titleCount = simRes.rows.reduce((m, r) => { if (r.title) m[r.title] = (m[r.title] || 0) + 1; return m; }, {});
@@ -43,16 +68,25 @@ try {
   const tacticTotal = simRes.rows.reduce((s, r) => s + (r.tactics || 0), 0);
   const voyageLine = `ROUTE  해상 출항 ${seaTotal}회 · 전술 선택 ${tacticTotal}회 / 100판`;
   const sample = simRes.rows.slice(0, 5).map((r) => `        seed ${r.seed}: ${r.ending} · ${r.turns}턴 · 은화 ${r.silver} · 빚 ${r.debt} · 신뢰 ${r.trust}/위압 ${r.awe} · 해상 ${r.sea} · 전술 ${r.tactics} · ${r.title || '-'}`);
-  const report = [...lines, '', simLine, titleLine, voyageLine, ...sample].join('\n');
-  out.innerHTML = results.map((r) => `<span class="line ${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}  ${escape1(r.name)}${r.detail ? '<br>        → ' + escape1(r.detail) : ''}</span>`).join('')
-    + `<div class="sum">${simLine}<br>${titleLine}<br>${voyageLine}<br>${sample.map(escape1).join('<br>')}</div>`;
-  window.__QA = { results, sim: { bankrupt: simRes.bankrupt, cleared: simRes.cleared, avgSilver: simRes.avgSilver, avgDebt: simRes.avgDebt, rows: simRes.rows.map(({ trace, ...r }) => r) }, report };
+  const headLine = `TOTAL ${results.length - failed.length}/${results.length} PASS` + (failed.length ? ` · FAIL ${failed.length}` : '');
+  const report = [headLine, '', ...results.map((r) => (r.ok ? 'PASS  ' : 'FAIL  ') + r.name), '', simLine, titleLine, voyageLine, ...sample].join('\n');
+
+  out.innerHTML = `<span class="line ${failed.length ? 'fail' : 'pass'}">${esc1(headLine)}</span>`
+    + `<div class="grp">엔진 불변식 · 시나리오 (qa/invariants.js)</div>` + engine.map(line).join('')
+    + `<div class="grp">HUD · 조작 (qa/hud.html · 844×390 실측)</div>` + hud.map(line).join('')
+    + `<div class="sum">${esc1(simLine)}<br>${esc1(titleLine)}<br>${esc1(voyageLine)}<br>${sample.map(esc1).join('<br>')}</div>`;
+  window.__QA = {
+    results,
+    engine,
+    hud,
+    sim: { bankrupt: simRes.bankrupt, cleared: simRes.cleared, avgSilver: simRes.avgSilver, avgDebt: simRes.avgDebt, rows: simRes.rows.map(({ trace, ...r }) => r) },
+    report,
+  };
   window.__QA_TEXT = report;
 } catch (e) {
-  out.innerHTML = '<span class="fail">ERROR ' + escape1(String(e && e.stack || e)) + '</span>';
-  window.__QA_TEXT = 'ERROR ' + String(e && e.stack || e);
+  out.innerHTML = '<span class="fail">ERROR ' + esc1(String((e && e.stack) || e)) + '</span>';
+  window.__QA_TEXT = 'ERROR ' + String((e && e.stack) || e);
 }
-function escape1(s) { return String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
 </script>
 </body>
 </html>
