@@ -1,7 +1,7 @@
 // 뮤즈 RPG 모듈 단위 테스트 — qa/rpg_muse.html 또는 node로 실행.
 // node: node qa/rpg_muse_tests.js  (ESM)
 import { GEAR_ITEMS, getGear, shopPrice, sellPrice, rollDrop, equipStats } from '../src/rpg/gear.js';
-import { QUESTS, canAccept, evaluateQuest, claimReward, cappedReward, netRewardCap } from '../src/rpg/quests.js';
+import { QUESTS, canAccept, evaluateQuest, claimReward, cappedReward, netRewardCap, createQuestInstance, recordQuestProgress, settleQuestReward } from '../src/rpg/quests.js';
 import { createCombat, applyAction, combatLoot, LOOT_SILVER_CAP } from '../src/rpg/combat.js';
 import { createRng } from '../src/rng.js';
 
@@ -48,12 +48,60 @@ check('quests: 반복 쿨다운', canAccept('q_bounty_miren_1', { turn: 5, lastC
   && canAccept('q_bounty_miren_1', { turn: 8, lastCompletedTurnByQuest: { q_bounty_miren_1: 4 } }).ok === true);
 check('quests: 달성 판정', evaluateQuest('q_bounty_miren_1', { count: 1 }).done === false
   && evaluateQuest('q_bounty_miren_1', { count: 2 }).done === true);
-// quests: 보상 멱등 — 같은 rewardId 재청구 시 0 지급
-const first = claimReward('q_bounty_miren_1', 'inst-1', []);
-const second = claimReward('q_bounty_miren_1', 'inst-1', [first.rewardId]);
-check('quests: 보상 1회 지급', first.ok && first.silver > 0);
+// quests: 보상 멱등 — 저장 인스턴스가 done:true일 때만, 같은 rewardId 재청구 시 0 지급
+const instDone = recordQuestProgress(createQuestInstance('q_bounty_miren_1', 'inst-1', 1), 2);
+const first = claimReward('q_bounty_miren_1', 'inst-1', [], [instDone]);
+const second = claimReward('q_bounty_miren_1', 'inst-1', [first.rewardId], [instDone]);
+check('quests: 보상 1회 지급', first.ok && first.silver === 70);
 check('quests: 보상 중복 지급 차단', !second.ok && second.reason === 'already_paid' && second.silver === 0);
-check('quests: instanceId 없으면 무효', claimReward('q_bounty_miren_1', '', []).ok === false);
+check('quests: instanceId 없으면 무효', claimReward('q_bounty_miren_1', '', [], [instDone]).ok === false);
+// 닷 반례: 목표 미달(done:false) 의뢰는 70은화를 산출하면 안 된다
+const instNotDone = recordQuestProgress(createQuestInstance('q_bounty_miren_1', 'inst-2', 1), 1);
+const notDoneClaim = claimReward('q_bounty_miren_1', 'inst-2', [], [instNotDone]);
+check('quests: 목표 미달(done:false) 0 지급', instNotDone.done === false
+  && !notDoneClaim.ok && notDoneClaim.reason === 'not_done' && notDoneClaim.silver === 0);
+// 닷 반례: instanceId를 바꾸면 저장 인스턴스가 없어 재산출 불가
+const renamedClaim = claimReward('q_bounty_miren_1', 'inst-1-renamed', [first.rewardId], [instDone]);
+check('quests: instanceId 변경 재산출 차단', !renamedClaim.ok
+  && renamedClaim.reason === 'unknown_instance' && renamedClaim.silver === 0);
+// 저장 인스턴스 없이(구 호출 방식) 청구해도 지급 불가, questId 불일치도 불가
+check('quests: 저장 인스턴스 없으면 0 지급',
+  claimReward('q_bounty_miren_1', 'inst-1', [], []).silver === 0
+  && claimReward('q_bounty_miren_1', 'inst-1', []).silver === 0);
+check('quests: questId 불일치 인스턴스 0 지급',
+  claimReward('q_escort_miren_1', 'inst-1', [], [instDone]).reason === 'unknown_instance');
+// done만 위조하고 진행도가 모자라면 재평가에서 차단
+const forgedDone = { ...instNotDone, instanceId: 'inst-3', done: true };
+check('quests: done 위조(진행도 미달) 차단',
+  claimReward('q_bounty_miren_1', 'inst-3', [], [forgedDone]).reason === 'not_done');
+// claimed 표시된 인스턴스는 paidRewardIds가 비어도 재지급 불가
+check('quests: claimed 인스턴스 재지급 차단',
+  claimReward('q_bounty_miren_1', 'inst-1', [], [{ ...instDone, claimed: true }]).reason === 'already_paid');
+
+// quests 통합: 은화 반영 + 지급 ID 저장이 한 상태 전이로 원자적으로 일어난다
+const state0 = { silver: 100, trust: 50, awe: 10, questInstances: [instDone, instNotDone], paidRewardIds: [] };
+const state0Snapshot = JSON.stringify(state0);
+const settled = settleQuestReward(state0, 'inst-1');
+check('quests 통합: 정산 성공 시 은화+지급ID+claimed 동시 반영', settled.ok
+  && settled.state.silver === 170 && settled.state.trust === 53 && settled.state.awe === 12
+  && settled.state.paidRewardIds.includes('q_bounty_miren_1:inst-1')
+  && settled.state.questInstances[0].claimed === true);
+check('quests 통합: 정산 입력 state 불변', JSON.stringify(state0) === state0Snapshot);
+// 재접속·중복 클릭 재현: 정산된 state로 다시 정산하면 은화·ID 모두 그대로
+const settledAgain = settleQuestReward(settled.state, 'inst-1');
+check('quests 통합: 재정산 시 중복 지급 없음', !settledAgain.ok
+  && settledAgain.reason === 'already_paid' && settledAgain.state === settled.state
+  && settledAgain.state.silver === 170 && settledAgain.state.paidRewardIds.length === 1);
+// 목표 미달 정산: 부분 반영 없이 state 그대로
+const settleNotDone = settleQuestReward(state0, 'inst-2');
+check('quests 통합: 목표 미달 정산은 무변경', !settleNotDone.ok
+  && settleNotDone.reason === 'not_done' && settleNotDone.state === state0
+  && settleNotDone.state.silver === 100 && settleNotDone.state.paidRewardIds.length === 0);
+// instanceId 변경 정산: 부분 반영 없이 state 그대로
+const settleRenamed = settleQuestReward(settled.state, 'inst-1-renamed');
+check('quests 통합: instanceId 변경 정산은 무변경', !settleRenamed.ok
+  && settleRenamed.reason === 'unknown_instance' && settleRenamed.state === settled.state
+  && settleRenamed.state.silver === 170);
 
 // combat: 순수성(입력 불변) + 결정론
 const party = [{ id: 'asel', name: '아셀', hp: 30, maxHp: 30, atk: 8, def: 2, speed: 5 }];
