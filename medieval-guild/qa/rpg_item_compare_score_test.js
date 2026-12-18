@@ -4,6 +4,7 @@ import {
   CLASS_IDS, CLASS_WEIGHTS, normalizeClassId, normalizeSlot, normalizeItem,
   normalizeEquipment, aggregateEquipment, simulatePlayerStats, combatScore,
   itemRawScore, compareItem, rankCandidates, isTwoHanded,
+  simulateMainEquip, compareItemWithMainState, COMPARE_REASONS,
 } from '../src/rpg/item_compare_score.js';
 
 let pass = 0; let fail = 0;
@@ -269,6 +270,287 @@ check('배열 형태 장착 입력', compareItem(ctx,
   { uid: 'new', slot: 'weapon', stats: { atk: 8 } }).deltaAtk === 3);
 check('목걸이 슬롯 비교', compareItem(ctx, {},
   { uid: 'am', slot: 'amulet', stats: { hp: 30 } }).deltaHp === 30);
+
+/* ── 본편 어댑터: equipped 슬롯→UID + 인스턴스 + 주입 계산 (DOT 보완) ── */
+// 가짜 본편: 템플릿이 슬롯/기본 스탯/세트를 소유하고, 인스턴스는
+// lv·전설 접사·소켓 보석·오브를 가진다. calcStats(=본편 playerStats 대역)가
+// 룬/오브/접사/보석/세트 규칙을 전부 소유한다 — 모듈은 규칙을 모른다.
+const TEMPLATES = {
+  sword: { slot: 'weapon', stats: { atk: 10 } },
+  socket_sword: { slot: 'weapon', stats: { atk: 10 } },
+  greatsword: { slot: 'weapon', twoHanded: true, stats: { atk: 25 } },
+  shield: { slot: 'offhand', stats: { def: 8, hp: 40 } },
+  helm_set: { slot: 'helmet', setId: 'ash_warden', stats: { def: 1, hp: 10 } },
+  armor_set: { slot: 'armor', setId: 'ash_warden', stats: { def: 1, hp: 10 } },
+  gloves_set: { slot: 'gloves', setId: 'ash_warden', stats: { def: 1, hp: 10 } },
+  boots_set: { slot: 'boots', setId: 'ash_warden', stats: { def: 1, hp: 10 } },
+  boots_plain: { slot: 'boots', stats: { def: 5, hp: 30 } },
+  tail_charm: { slot: 'tail', stats: { atk: 999 } },
+};
+let calcCalls = 0;
+function fakePlayerStats(state) {
+  calcCalls += 1;
+  const byUid = new Map((state.instances || []).map((i) => [String(i.uid), i]));
+  const gear = { atk: 0, def: 0, hp: 0, mp: 0, crit: 0, speed: 0 };
+  const setSlots = new Map();
+  for (const [slot, uid] of Object.entries(state.equipped || {})) {
+    const inst = byUid.get(String(uid));
+    if (!inst) continue;
+    const tpl = TEMPLATES[inst.itemId];
+    if (!tpl) continue;
+    const add = (s) => { for (const k of Object.keys(gear)) gear[k] += (s && s[k]) || 0; };
+    add(tpl.stats);
+    for (const a of inst.affixes || []) gear[a.stat] = (gear[a.stat] || 0) + a.value;
+    for (const g of inst.sockets || []) add(g.gemStats); // 소켓 보석
+    if (inst.orb) add(inst.orb.stats); // 오브
+    if (inst.rune) add(inst.rune.stats); // 룬
+    if (tpl.setId) {
+      if (!setSlots.has(tpl.setId)) setSlots.set(tpl.setId, new Set());
+      setSlots.get(tpl.setId).add(slot);
+    }
+  }
+  for (const slots of setSlots.values()) { // 세트 2/4단계 (본편 규칙 대역)
+    if (slots.size >= 2) { gear.def += 8; gear.hp += 40; }
+    if (slots.size >= 4) { gear.def += 14; gear.hp += 90; }
+  }
+  return {
+    maxHp: 150 + gear.hp, maxMp: 90 + gear.mp, atk: 16 + gear.atk,
+    def: 4 + gear.def, crit: 0.08 + gear.crit, moveSpeed: 7.4 + gear.speed, gear,
+  };
+}
+const mainOpts = { templates: TEMPLATES, classId: 'warrior' };
+const mainState = () => ({
+  classId: 'warrior', level: 1,
+  equipped: { weapon: 'w1', offhand: 's1' },
+  instances: [
+    { uid: 'w1', itemId: 'sword', lv: 0 },
+    { uid: 's1', itemId: 'shield', lv: 0 },
+    { uid: 'w2', itemId: 'socket_sword', lv: 3,
+      affixes: [{ stat: 'atk', value: 4 }, { stat: 'crit', value: 0.02 }],
+      sockets: [{ gemStats: { atk: 3, hp: 20 } }],
+      orb: { stats: { atk: 2 } }, rune: { stats: { def: 1 } } },
+    { uid: 'gw', itemId: 'greatsword', lv: 0 },
+    { uid: 'tail1', itemId: 'tail_charm', lv: 0 },
+  ],
+});
+
+// 계산 함수 미주입: 표시용 공식으로 대체하지 않고 명시 거부.
+const noCalc = compareItemWithMainState(mainState(), 'w2', null, mainOpts);
+check('본편: calc 미주입 거부', !noCalc.ok
+  && noCalc.reason === COMPARE_REASONS.MISSING_CALC_STATS
+  && noCalc.before === null && noCalc.deltaAtk === 0 && noCalc.autoEquip === false);
+check('본편: calc 비함수 거부',
+  compareItemWithMainState(mainState(), 'w2', 'playerStats', mainOpts).reason
+  === 'missing_calc_stats');
+check('본편: options 객체로 calc 주입 가능',
+  compareItemWithMainState(mainState(), 'w2',
+    { ...mainOpts, calcStats: fakePlayerStats }).ok);
+
+// 소켓/오브/룬/전설 접사 포함 후보: 증감이 주입 계산 결과와 동일해야 한다.
+const socketRes = compareItemWithMainState(mainState(), 'w2', fakePlayerStats, mainOpts);
+check('본편: 소켓·오브·룬·접사 증감 반영', socketRes.ok
+  && socketRes.deltaAtk === 9 && eq(socketRes.deltaCrit, 0.02)
+  && socketRes.deltaHp === 20 && socketRes.deltaDef === 1);
+check('본편: source·자동장착 아님·displaced', socketRes.source === 'injected_calc'
+  && socketRes.autoEquip === false
+  && socketRes.displaced.length === 1 && socketRes.displaced[0].uid === 'w1'
+  && socketRes.simulatedEquipped.after.weapon === 'w2'
+  && socketRes.simulatedEquipped.after.offhand === 's1');
+// 교차 검증: 수동으로 실제 장착한 상태에 같은 계산 함수를 적용한 값과 일치.
+{
+  const manual = mainState();
+  const beforeManual = fakePlayerStats(manual);
+  manual.equipped.weapon = 'w2';
+  const afterManual = fakePlayerStats(manual);
+  check('본편: 실제 장착 후 계산과 동일성', socketRes.before.atk === beforeManual.atk
+    && socketRes.after.atk === afterManual.atk
+    && socketRes.after.maxHp === afterManual.maxHp
+    && socketRes.deltaAtk === afterManual.atk - beforeManual.atk
+    && socketRes.deltaGear.atk === afterManual.gear.atk - beforeManual.gear.atk);
+}
+
+// 양손 후보 → 보조손 동반 해제까지 주입 계산에 반영.
+const twoHandMain = compareItemWithMainState(mainState(), 'gw', fakePlayerStats, mainOpts);
+check('본편: 양손 장착 시 보조손 해제 증감', twoHandMain.ok
+  && twoHandMain.deltaAtk === 15 && twoHandMain.deltaDef === -8
+  && twoHandMain.deltaHp === -40
+  && twoHandMain.displaced.some((d) => d.uid === 's1' && d.reason === 'two_handed_weapon')
+  && !('offhand' in twoHandMain.simulatedEquipped.after));
+// 보조손 후보 → 양손 무기 동반 해제.
+{
+  const st = mainState();
+  st.equipped = { weapon: 'gw' };
+  st.instances.push({ uid: 's2', itemId: 'shield', lv: 0 });
+  const res = compareItemWithMainState(st, 's2', fakePlayerStats, mainOpts);
+  check('본편: 보조손 장착 시 양손무기 해제 증감', res.ok && res.deltaAtk === -25
+    && res.deltaDef === 8
+    && res.displaced.some((d) => d.uid === 'gw' && d.reason === 'offhand_equipped'));
+}
+
+// 세트 해체: 단일템이 좋아도 세트 4단계 상실이 주입 계산 증감에 포함.
+{
+  const st = {
+    classId: 'warrior',
+    equipped: { helmet: 'h', armor: 'a', gloves: 'g', boots: 'b' },
+    instances: [
+      { uid: 'h', itemId: 'helm_set' }, { uid: 'a', itemId: 'armor_set' },
+      { uid: 'g', itemId: 'gloves_set' }, { uid: 'b', itemId: 'boots_set' },
+      { uid: 'nb', itemId: 'boots_plain' },
+    ],
+  };
+  const res = compareItemWithMainState(st, 'nb', fakePlayerStats, mainOpts);
+  check('본편: 세트 해체 보너스 상실 포함', res.ok && res.deltaDef === -10
+    && res.deltaHp === -70 && !res.isUpgrade);
+  check('본편: 세트 해체 명시', res.setChanges.length === 1
+    && res.setChanges[0].lostTiers.join(',') === '4'
+    && res.warnings.includes('set_tier_lost:ash_warden'));
+}
+
+// unknown slot 후보: 실제 장착 판정과 동일하게 거부, 계산 함수 호출 없음.
+{
+  calcCalls = 0;
+  const res = compareItemWithMainState(mainState(), 'tail1', fakePlayerStats, mainOpts);
+  check('본편: unknown slot 거부+계산 미호출', !res.ok
+    && res.reason === 'unknown_slot' && calcCalls === 0 && res.autoEquip === false);
+  const noTpl = compareItemWithMainState(mainState(),
+    { uid: 'x1', itemId: 'no_such_item' }, fakePlayerStats, mainOpts);
+  check('본편: 템플릿 없는 후보 unknown slot', !noTpl.ok && noTpl.reason === 'unknown_slot');
+}
+
+// 이미 장착 / 없는 후보 / 잘못된 상태 형태.
+check('본편: 이미 장착한 UID delta 0', (() => {
+  const r = compareItemWithMainState(mainState(), 'w1', fakePlayerStats, mainOpts);
+  return r.ok && r.reason === 'already_equipped' && r.deltaAtk === 0
+    && r.recommendation === 'already_equipped';
+})());
+check('본편: 없는 후보 UID 거부',
+  compareItemWithMainState(mainState(), 'ghost', fakePlayerStats, mainOpts).reason
+  === 'unknown_candidate');
+check('본편: equipped에 아이템 객체 직접 투입 거부', (() => {
+  const r = compareItemWithMainState(
+    { equipped: { weapon: { uid: 'w1', slot: 'weapon', stats: { atk: 10 } } },
+      instances: [{ uid: 'w2', itemId: 'sword' }] },
+    'w2', fakePlayerStats, mainOpts);
+  return !r.ok && r.reason === 'invalid_state';
+})());
+check('본편: 오염 상태 무예외 거부',
+  compareItemWithMainState(null, 'w2', fakePlayerStats, mainOpts).reason === 'invalid_state'
+  && compareItemWithMainState(mainState(), null, fakePlayerStats, mainOpts).reason
+  === 'invalid_candidate'
+  && compareItemWithMainState(mainState(), { itemId: 'sword' }, fakePlayerStats, mainOpts)
+    .reason === 'invalid_candidate');
+
+// 계산 함수가 던지거나 쓰레기를 반환해도 예외 없이 calc_failed.
+check('본편: calc 예외 무예외 거부', (() => {
+  const r = compareItemWithMainState(mainState(), 'w2',
+    () => { throw new Error('boom'); }, mainOpts);
+  return !r.ok && r.reason === 'calc_failed' && r.warnings.includes('calc_failed:before');
+})());
+check('본편: calc 쓰레기 반환 거부',
+  compareItemWithMainState(mainState(), 'w2', () => ({}), mainOpts).reason === 'calc_failed'
+  && compareItemWithMainState(mainState(), 'w2', () => null, mainOpts).reason === 'calc_failed');
+
+// 입력 무변경: 동결 상태 + 복제본을 망가뜨리는 계산 함수에서도 원본 유지.
+{
+  const st = mainState();
+  const snapshot = JSON.stringify(st);
+  const evilCalc = (s) => {
+    const out = fakePlayerStats(s);
+    s.equipped.weapon = 'hacked';
+    s.instances.length = 0;
+    return out;
+  };
+  const res = compareItemWithMainState(st, 'w2', evilCalc, mainOpts);
+  check('본편: calc가 복제본을 바꿔도 입력 무변경·결과 정상', res.ok
+    && res.deltaAtk === 9 && JSON.stringify(st) === snapshot);
+  const frozen = Object.freeze({
+    classId: 'warrior',
+    equipped: Object.freeze({ weapon: 'w1' }),
+    instances: Object.freeze([
+      Object.freeze({ uid: 'w1', itemId: 'sword' }),
+      Object.freeze({ uid: 'w2', itemId: 'socket_sword',
+        sockets: Object.freeze([Object.freeze({ gemStats: Object.freeze({ atk: 3 }) })]) }),
+    ]),
+  });
+  const fres = compareItemWithMainState(frozen, 'w2', fakePlayerStats, mainOpts);
+  check('본편: 동결 입력 동작', fres.ok && fres.deltaAtk === 3);
+}
+
+// 후보가 인벤토리에 없는 인스턴스 객체면 복제본에만 넣고 원본은 그대로.
+{
+  const st = mainState();
+  const beforeLen = st.instances.length;
+  const cand = { uid: 'new1', itemId: 'socket_sword',
+    sockets: [{ gemStats: { atk: 5 } }] };
+  const res = compareItemWithMainState(st, cand, fakePlayerStats, mainOpts);
+  check('본편: 미보유 후보 객체 복제본에만 삽입', res.ok && res.deltaAtk === 5
+    && st.instances.length === beforeLen && !('new1' in st.equipped));
+}
+
+// simulateMainEquip: 전/후 상태 복제본 반환, 복제본 수정이 원본에 안 닿음.
+{
+  const st = mainState();
+  const sim = simulateMainEquip(st, 'gw', mainOpts);
+  check('본편: 시뮬레이션 전/후 상태', sim.ok && sim.autoEquip === false
+    && sim.beforeState.equipped.weapon === 'w1'
+    && sim.afterState.equipped.weapon === 'gw'
+    && !('offhand' in sim.afterState.equipped));
+  sim.afterState.equipped.weapon = 'mutated';
+  sim.afterState.instances[0].itemId = 'mutated';
+  check('본편: 복제본 수정이 원본 무영향', st.equipped.weapon === 'w1'
+    && st.instances[0].itemId === 'sword');
+  check('본편: 시뮬레이션 unknown slot은 상태 미반환', (() => {
+    const bad = simulateMainEquip(st, 'tail1', mainOpts);
+    return !bad.ok && bad.reason === 'unknown_slot' && bad.afterState === null;
+  })());
+}
+
+// 인스턴스 맵 형태 + 별칭 슬롯 키(helm/shield) 표기 보존.
+{
+  const st = {
+    classId: 'warrior',
+    equipped: { helm: 'h', shield: 's1' },
+    instances: {
+      h: { uid: 'h', itemId: 'helm_set' },
+      s1: { uid: 's1', itemId: 'shield' },
+      h2: { uid: 'h2', itemId: 'helm_set' },
+    },
+  };
+  const sim = simulateMainEquip(st, 'h2', mainOpts);
+  check('본편: 맵 형태·별칭 키 보존', sim.ok
+    && sim.afterState.equipped.helm === 'h2'
+    && !('helmet' in sim.afterState.equipped)
+    && sim.displaced[0].uid === 'h');
+}
+
+// resolveSlot 주입 판정이 템플릿보다 우선하고, 던져도 무예외.
+{
+  const res = compareItemWithMainState(mainState(), 'tail1', fakePlayerStats,
+    { ...mainOpts, resolveSlot: () => 'ring' });
+  check('본편: resolveSlot 주입 판정 우선', res.ok && res.candidate.slot === 'ring');
+  const res2 = compareItemWithMainState(mainState(), 'w2', fakePlayerStats,
+    { ...mainOpts, resolveSlot: () => { throw new Error('x'); } });
+  check('본편: resolveSlot 예외 시 템플릿 폴백', res2.ok && res2.candidate.slot === 'weapon');
+}
+
+// 댕글링 equipped UID 경고 + 프로토타입 오염 무해.
+{
+  const st = mainState();
+  st.equipped.ring = 'ghost_uid';
+  const res = compareItemWithMainState(st, 'w2', fakePlayerStats, mainOpts);
+  check('본편: 댕글링 UID 경고+계산 계속', res.ok
+    && res.warnings.includes('equipped_uid_not_found:ring'));
+  const polluted = JSON.parse('{"classId":"warrior","__proto__":{"atk":999},'
+    + '"equipped":{"__proto__":"w2","weapon":"w1"},'
+    + '"instances":[{"uid":"w1","itemId":"sword"},{"uid":"w2","itemId":"socket_sword"}]}');
+  const pres = compareItemWithMainState(polluted, 'w2', fakePlayerStats, mainOpts);
+  check('본편: __proto__ 오염 무시', pres.ok && pres.deltaAtk === 0
+    && ({}).atk === undefined);
+}
+
+// 표시용 경로와 본편 경로의 source 분리 명시.
+check('source 분리 표시', compareItem(ctx, {}, { uid: 'c', slot: 'weapon', stats: { atk: 1 } })
+  .source === 'display_simulation' && socketRes.source === 'injected_calc');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

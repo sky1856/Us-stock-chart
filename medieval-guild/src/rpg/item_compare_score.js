@@ -11,7 +11,26 @@
 //  3. 점수는 추천일 뿐 자동 장착이 아니다. 이 모듈은 입력을 절대 변경하지
 //     않고 장착을 실행하지 않으며, 결과에 autoEquip:false 를 항상 남긴다.
 //
-// playerStats 공식 재현 범위 (rules.js e451700 기준):
+// ⚠️ 본편 연결 경로 (DOT 보완, PR #146):
+//  본편 상태는 equipped:{슬롯→UID} 맵 + 장비 인스턴스 {uid,itemId,lv,...}
+//  구조이고 equippedGearStats 는 룬/오브/전설 접사/보석까지 합산하므로,
+//  그 상태를 아래 compareItem(표시용 재현 공식)에 직접 넣으면 안 된다
+//  (현재 합계 0·unknown_slot 오판). 본편 연결은 반드시
+//  compareItemWithMainState(state, candidateUid, calcStats, options) 를 쓴다:
+//   - 상태를 복제해 후보 장착 전/후 상태를 만들고(입력 무변경),
+//   - 주입된 본편 공용 계산 함수 calcStats(clonedState) (= playerStats 등)
+//     로 전/후를 계산한다. 룬/오브/접사/보석/세트 규칙은 전부 그 함수가
+//     소유하며 이 모듈은 규칙을 중복 구현하지 않는다.
+//   - calcStats 미주입 시 자체 공식으로 대체 계산하지 않고
+//     reason:'missing_calc_stats' 로 명시 거부한다.
+//   - 슬롯 판정은 options.resolveSlot / templates(itemId→{slot,...}) /
+//     인스턴스 slot 순으로 하며, 알 수 없는 슬롯 후보는 실제 장착 판정과
+//     동일하게 reason:'unknown_slot' 으로 거부한다(계산 함수 호출 없음).
+//  compareItem/simulatePlayerStats 는 표시·단독 테스트용 재현 경로로만
+//  유지되며 결과에 source:'display_simulation' 을 남긴다. 본편 경로 결과는
+//  source:'injected_calc' 다. 어느 경로든 자동 장착은 하지 않는다.
+//
+// playerStats 공식 재현 범위 (rules.js e451700 기준, 표시용 경로 한정):
 //  - PLAYER_BASE, 직업 오프셋(heroDelta), 레벨 성장, 무역 장비(trade),
 //    대장간(forge), 신전(shrine), 업적/패시브/도감/전직/부적/유물 보너스,
 //    수호 영약 guard 배율, 반올림(Math.round), crit 상한 0.75, 이동속도 캡.
@@ -142,6 +161,11 @@ export const COMPARE_REASONS = Object.freeze({
   INVALID_CANDIDATE: 'invalid_candidate',
   UNKNOWN_SLOT: 'unknown_slot',
   ALREADY_EQUIPPED: 'already_equipped',
+  // 본편 어댑터(compareItemWithMainState) 전용 거부 사유.
+  MISSING_CALC_STATS: 'missing_calc_stats',
+  CALC_FAILED: 'calc_failed',
+  INVALID_STATE: 'invalid_state',
+  UNKNOWN_CANDIDATE: 'unknown_candidate',
 });
 // isUpgrade 판정 임계값: 반올림 오차 수준의 점수 차이는 교체 추천으로 보지 않는다.
 export const UPGRADE_EPSILON = 0.05;
@@ -451,6 +475,7 @@ export function compareItem(context, equipped, candidate) {
       deltaAtk: 0, deltaDef: 0, deltaHp: 0, deltaMp: 0, deltaCrit: 0, deltaSpeed: 0,
       scoreBefore: null, scoreAfter: null, deltaScore: 0,
       isUpgrade: false, recommendation: 'invalid', autoEquip: false,
+      source: 'display_simulation',
     };
   }
 
@@ -472,6 +497,7 @@ export function compareItem(context, equipped, candidate) {
       deltaAtk: 0, deltaDef: 0, deltaHp: 0, deltaMp: 0, deltaCrit: 0, deltaSpeed: 0,
       scoreBefore, scoreAfter: scoreBefore, deltaScore: 0,
       isUpgrade: false, recommendation: 'already_equipped', autoEquip: false,
+      source: 'display_simulation',
     };
   }
 
@@ -538,7 +564,520 @@ export function compareItem(context, equipped, candidate) {
       speed: round4(afterAgg.gear.speed - beforeAgg.gear.speed),
     },
     scoreBefore, scoreAfter, deltaScore,
-    isUpgrade, recommendation, autoEquip: false,
+    isUpgrade, recommendation, autoEquip: false, source: 'display_simulation',
+  };
+}
+
+/* ── 본편 상태 어댑터 (equipped 슬롯→UID + 인스턴스, 계산 함수 주입) ── */
+// 본편 인스턴스 컬렉션을 찾을 때 확인하는 상태 키(우선순위는 후보 UID를
+// 실제로 보유한 컬렉션 > 이 순서). options.instancesKey 로 명시할 수 있다.
+export const MAIN_INSTANCE_KEYS = Object.freeze([
+  'instances', 'gearInstances', 'equipmentInstances', 'gear', 'equipment',
+  'items', 'inventory', 'ownedItems', 'ownedGear',
+]);
+const PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+// 오염·순환·던지는 getter 에도 예외 없이 깊은 복제. 프로토타입 키는 버리고,
+// 함수는 복제본에 싣지 않는다(상태는 데이터라는 본편 계약).
+function deepCloneSafe(value, seen = new WeakMap()) {
+  if (value === null || typeof value !== 'object') {
+    return typeof value === 'function' ? undefined : value;
+  }
+  if (value instanceof Date) return new Date(value.getTime());
+  if (seen.has(value)) return seen.get(value);
+  if (Array.isArray(value)) {
+    const arr = [];
+    seen.set(value, arr);
+    for (const v of value.slice(0, 100000)) arr.push(deepCloneSafe(v, seen));
+    return arr;
+  }
+  const out = {};
+  seen.set(value, out);
+  for (const key of safeKeys(value).slice(0, 4096)) {
+    if (PROTO_KEYS.has(key)) continue;
+    const v = safeGet(value, key);
+    if (typeof v === 'function') continue;
+    out[key] = deepCloneSafe(v, seen);
+  }
+  return out;
+}
+
+// UID는 문자열/유한 숫자만 인정. 매칭 키는 문자열화하되 원본 값은 보존한다.
+function safeUid(v) {
+  if (typeof v === 'string' && v.length > 0 && v.length <= 128) return v;
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  return null;
+}
+const uidKey = (v) => String(v);
+
+function normalizeSlotWithAliases(slot, options) {
+  const direct = normalizeSlot(slot);
+  if (direct) return direct;
+  const aliases = safeGet(options, 'slotAliases');
+  const s = safeStr(slot);
+  if (s && isObj(aliases) && !PROTO_KEYS.has(s)
+    && Object.prototype.hasOwnProperty.call(aliases, s)) {
+    return normalizeSlot(safeGet(aliases, s));
+  }
+  return null;
+}
+
+// 인스턴스 메타데이터(슬롯/양손/세트) 해석. 우선순위:
+// options.resolveSlot·isTwoHanded·resolveSetId(주입 판정) > 인스턴스 필드
+// > templates[itemId] (options.templates/itemTemplates/templateMap) >
+// options.resolveTemplate(instance). 해석 함수가 던져도 예외를 흘리지 않고,
+// 해석 함수에는 복제본을 넘겨 입력 인스턴스를 건드리지 못하게 한다.
+function templateOf(instance, options) {
+  const itemId = safeStr(safeGet(instance, 'itemId')) || safeStr(safeGet(instance, 'id'))
+    || safeStr(safeGet(instance, 'templateId'));
+  if (itemId && !PROTO_KEYS.has(itemId)) {
+    for (const key of ['templates', 'itemTemplates', 'templateMap']) {
+      const map = safeGet(options, key);
+      if (isObj(map) && Object.prototype.hasOwnProperty.call(map, itemId)) {
+        const t = safeGet(map, itemId);
+        if (isObj(t)) return t;
+      }
+    }
+  }
+  const resolver = safeGet(options, 'resolveTemplate');
+  if (typeof resolver === 'function') {
+    try {
+      const t = resolver(deepCloneSafe(instance));
+      if (isObj(t)) return t;
+    } catch { /* 해석 실패는 메타데이터 없음으로 처리 */ }
+  }
+  return null;
+}
+
+function callResolver(fn, instance, template) {
+  if (typeof fn !== 'function') return undefined;
+  try { return fn(deepCloneSafe(instance), template ? deepCloneSafe(template) : null); }
+  catch { return undefined; }
+}
+
+// sources: [상태 내 인스턴스, 호출자가 준 후보 객체] 순으로 메타데이터 탐색.
+function resolveInstanceMeta(sources, options) {
+  const primary = sources.find((s) => isObj(s)) || {};
+  const template = templateOf(primary, options)
+    || sources.slice(1).map((s) => (isObj(s) ? templateOf(s, options) : null)).find(Boolean)
+    || null;
+  let rawSlot = callResolver(safeGet(options, 'resolveSlot'), primary, template);
+  if (typeof rawSlot !== 'string') {
+    rawSlot = null;
+    for (const src of [...sources, template]) {
+      const v = safeStr(safeGet(src, 'slot'));
+      if (v) { rawSlot = v; break; }
+    }
+  }
+  let twoHanded = callResolver(safeGet(options, 'isTwoHanded'), primary, template);
+  if (typeof twoHanded !== 'boolean') {
+    twoHanded = sources.some((s) => isTwoHanded(s)) || isTwoHanded(template);
+  }
+  let setId = callResolver(safeGet(options, 'resolveSetId'), primary, template);
+  if (typeof setId !== 'string') {
+    setId = null;
+    for (const src of [...sources, template]) {
+      const v = safeStr(safeGet(src, 'setId'));
+      if (v) { setId = v; break; }
+    }
+  }
+  const itemId = safeStr(safeGet(primary, 'itemId')) || safeStr(safeGet(primary, 'id'))
+    || safeStr(safeGet(primary, 'templateId'));
+  return {
+    uid: safeUid(safeGet(primary, 'uid')),
+    id: itemId,
+    name: safeStr(safeGet(primary, 'name')) || safeStr(safeGet(template, 'name')),
+    rawSlot,
+    slot: normalizeSlotWithAliases(rawSlot, options),
+    setId,
+    twoHanded: twoHanded === true,
+  };
+}
+
+// 인스턴스 컬렉션(배열 또는 UID→인스턴스 맵) 탐색.
+// 반환: { key, kind:'array'|'map', byUid:Map<uidKey,instance> } | null
+function findInstanceCollection(state, options, candidateUid) {
+  const external = safeGet(options, 'instances');
+  const candidates = [];
+  if (Array.isArray(external) || isObj(external)) {
+    candidates.push({
+      key: safeStr(safeGet(options, 'instancesKey')) || 'instances',
+      container: external, external: true,
+    });
+  }
+  const explicitKey = safeStr(safeGet(options, 'instancesKey'));
+  const keys = explicitKey ? [explicitKey, ...MAIN_INSTANCE_KEYS] : MAIN_INSTANCE_KEYS;
+  for (const key of [...new Set(keys)]) {
+    if (PROTO_KEYS.has(key)) continue;
+    const container = safeGet(state, key);
+    if (Array.isArray(container) || isObj(container)) {
+      candidates.push({ key, container, external: false });
+    }
+  }
+  const describe = ({ key, container, external: ext }) => {
+    const byUid = new Map();
+    if (Array.isArray(container)) {
+      for (const inst of container.slice(0, 100000)) {
+        const uid = safeUid(safeGet(inst, 'uid'));
+        if (uid !== null && !byUid.has(uidKey(uid))) byUid.set(uidKey(uid), inst);
+      }
+      return { key, kind: 'array', byUid, external: ext };
+    }
+    for (const k of safeKeys(container).slice(0, 100000)) {
+      if (PROTO_KEYS.has(k)) continue;
+      const inst = safeGet(container, k);
+      if (!isObj(inst)) continue;
+      const uid = safeUid(safeGet(inst, 'uid')) ?? safeUid(k);
+      if (uid !== null && !byUid.has(uidKey(uid))) byUid.set(uidKey(uid), inst);
+    }
+    return { key, kind: 'map', byUid, external: ext };
+  };
+  const described = candidates.map(describe);
+  // 후보 UID를 실제로 보유한 컬렉션을 최우선으로 쓴다(동명 키 오인 방지).
+  if (candidateUid !== null) {
+    const hit = described.find((d) => d.byUid.has(uidKey(candidateUid)));
+    if (hit) return hit;
+  }
+  return described[0] || null;
+}
+
+// 복제 상태에 후보 인스턴스가 없으면 전/후 복제본 모두에 넣는다.
+// (후보를 소유한 상태에서 장착만 바꾸는 시뮬레이션이므로 전/후 동일하게 존재)
+function ensureCandidateInClone(clone, collection, candidateClone) {
+  if (!collection) {
+    clone.instances = [candidateClone];
+    return;
+  }
+  let container = safeGet(clone, collection.key);
+  if (!Array.isArray(container) && !isObj(container)) {
+    container = collection.kind === 'map' ? {} : [];
+    clone[collection.key] = container;
+  }
+  const uid = safeUid(safeGet(candidateClone, 'uid'));
+  if (Array.isArray(container)) {
+    if (!container.some((i) => safeUid(safeGet(i, 'uid')) !== null
+      && uidKey(safeGet(i, 'uid')) === uidKey(uid))) {
+      container.push(candidateClone);
+    }
+  } else if (!Object.prototype.hasOwnProperty.call(container, uidKey(uid))) {
+    container[uidKey(uid)] = candidateClone;
+  }
+}
+
+function setCountsOf(equippedEntries, instanceByUid, candidateMeta, options) {
+  const slotsBySet = new Map();
+  for (const { rawSlot, uid } of equippedEntries) {
+    let meta;
+    if (candidateMeta && uidKey(uid) === uidKey(candidateMeta.uid)) {
+      meta = candidateMeta;
+    } else {
+      const inst = instanceByUid.get(uidKey(uid));
+      if (!inst) continue;
+      meta = resolveInstanceMeta([inst], options);
+    }
+    if (!meta.setId) continue;
+    if (!slotsBySet.has(meta.setId)) slotsBySet.set(meta.setId, new Set());
+    slotsBySet.get(meta.setId).add(meta.slot || rawSlot);
+  }
+  const definitions = setDefinitionsOf(options);
+  const sets = {};
+  for (const [setId, slots] of slotsBySet) {
+    const def = !PROTO_KEYS.has(setId) ? safeGet(definitions, setId) : null;
+    // 단계 표시는 보고용이다. 실제 보너스 수치는 주입 계산 결과가 소유한다.
+    const tiers = isObj(def)
+      ? [2, 4].filter((t) => isObj(safeGet(def, `bonus${t}`)))
+      : [2, 4];
+    sets[setId] = {
+      count: slots.size,
+      active: tiers.filter((t) => slots.size >= t),
+    };
+  }
+  return sets;
+}
+
+// 본편 상태 복제 + 후보 장착 시뮬레이션 상태 생성(계산은 하지 않음).
+// state: { equipped:{슬롯:UID|null}, <인스턴스 컬렉션>, ...본편 필드 }
+// candidate: UID(문자열/숫자) 또는 인스턴스 {uid,itemId,lv,...}.
+// options: { instances?, instancesKey?, equipped?, templates?,
+//            resolveSlot?, resolveTemplate?, isTwoHanded?, resolveSetId?,
+//            slotAliases?, setDefinitions? }
+// 반환: { ok, reason, candidate, displaced, setChanges, warnings,
+//         beforeState, afterState, autoEquip:false }
+// 입력 상태·후보·options 는 변경하지 않는다. 알 수 없는 슬롯 후보와
+// UID가 아닌 equipped 값(표시용 아이템 객체 등)은 명시 거부한다.
+export function simulateMainEquip(state, candidate, options = {}) {
+  const opts = isObj(options) ? options : {};
+  const fail = (reason, warnings = []) => ({
+    ok: false, reason, candidate: null, displaced: [], setChanges: [], warnings,
+    beforeState: null, afterState: null, autoEquip: false,
+    source: 'main_state_simulation',
+  });
+  if (!isObj(state)) return fail(COMPARE_REASONS.INVALID_STATE, ['state_not_object']);
+  const equippedSrc = safeGet(opts, 'equipped') ?? safeGet(state, 'equipped');
+  if (!isObj(equippedSrc)) return fail(COMPARE_REASONS.INVALID_STATE, ['equipped_not_object']);
+
+  // equipped 검증: 값은 UID 또는 빈 값만. 아이템 객체를 직접 넣은
+  // 표시용 형태는 본편 상태가 아니므로 조용히 0으로 계산하지 않고 거부한다.
+  const equippedEntries = [];
+  for (const rawSlot of safeKeys(equippedSrc).slice(0, 64)) {
+    if (PROTO_KEYS.has(rawSlot)) continue;
+    const value = safeGet(equippedSrc, rawSlot);
+    if (value === null || value === undefined || value === '') continue;
+    const uid = safeUid(value);
+    if (uid === null) {
+      return fail(COMPARE_REASONS.INVALID_STATE,
+        [`equipped_value_not_uid:${rawSlot}`]);
+    }
+    equippedEntries.push({ rawSlot, uid });
+  }
+
+  const candidateUid = isObj(candidate) ? safeUid(safeGet(candidate, 'uid'))
+    : safeUid(candidate);
+  if (candidateUid === null) return fail(COMPARE_REASONS.INVALID_CANDIDATE);
+
+  const collection = findInstanceCollection(state, opts, candidateUid);
+  const stateInstance = collection ? collection.byUid.get(uidKey(candidateUid)) : undefined;
+  if (!stateInstance && !isObj(candidate)) {
+    return fail(COMPARE_REASONS.UNKNOWN_CANDIDATE, ['candidate_uid_not_found']);
+  }
+  // 상태 내 인스턴스가 정본이다. 호출자 객체는 슬롯 등 메타데이터 폴백으로만 쓴다.
+  const meta = resolveInstanceMeta(
+    [stateInstance, isObj(candidate) ? candidate : null].filter(Boolean), opts);
+  meta.uid = candidateUid;
+  meta.twoHanded = meta.slot === 'weapon' && meta.twoHanded;
+
+  const warnings = [];
+  const instanceByUid = collection ? collection.byUid : new Map();
+  for (const { rawSlot, uid } of equippedEntries) {
+    if (!instanceByUid.has(uidKey(uid)) && uidKey(uid) !== uidKey(candidateUid)) {
+      warnings.push(`equipped_uid_not_found:${rawSlot}`);
+    }
+  }
+
+  const makeClone = () => {
+    const clone = deepCloneSafe(state);
+    if (safeGet(opts, 'equipped') !== undefined) {
+      clone.equipped = deepCloneSafe(equippedSrc);
+    }
+    if (collection && collection.external) {
+      clone[collection.key] = deepCloneSafe(safeGet(opts, 'instances'));
+    }
+    if (!stateInstance && isObj(candidate)) {
+      ensureCandidateInClone(clone, collection, deepCloneSafe(candidate));
+    }
+    return clone;
+  };
+  const beforeState = makeClone();
+  const afterState = makeClone();
+  const candidateSummary = {
+    uid: meta.uid, id: meta.id, name: meta.name, slot: meta.slot,
+    rawSlot: meta.rawSlot, setId: meta.setId, twoHanded: meta.twoHanded,
+    reason: 'candidate',
+  };
+
+  // 이미 장착 중이면 슬롯 해석과 무관하게 교체가 아니다.
+  const already = equippedEntries.find((e) => uidKey(e.uid) === uidKey(candidateUid));
+  if (already) {
+    return {
+      ok: true, reason: COMPARE_REASONS.ALREADY_EQUIPPED,
+      candidate: { ...candidateSummary, slot: meta.slot || normalizeSlotWithAliases(already.rawSlot, opts), rawSlot: already.rawSlot },
+      displaced: [], setChanges: [], warnings: [...warnings, 'already_equipped'],
+      beforeState, afterState, autoEquip: false, source: 'main_state_simulation',
+    };
+  }
+
+  // 알 수 없는 슬롯은 실제 장착 판정과 동일하게 거부한다(상태 복제본 미반환).
+  if (!meta.slot) return fail(COMPARE_REASONS.UNKNOWN_SLOT, warnings);
+
+  // 장착 후 equipped 구성: 같은 부위 교체 + 한 손/양손 동반 해제.
+  // 본편 슬롯 키 표기(helm/shield 등)는 기존 키를 재사용해 보존한다.
+  const afterEquipped = isObj(afterState.equipped) ? afterState.equipped : {};
+  afterState.equipped = afterEquipped;
+  const displaced = [];
+  const displaceEntry = (entry, reason) => {
+    const inst = instanceByUid.get(uidKey(entry.uid));
+    const m = inst ? resolveInstanceMeta([inst], opts) : null;
+    displaced.push({
+      uid: entry.uid, id: m ? m.id : null, name: m ? m.name : null,
+      slot: normalizeSlotWithAliases(entry.rawSlot, opts) || (m ? m.slot : null),
+      rawSlot: entry.rawSlot, setId: m ? m.setId : null,
+      twoHanded: !!(m && m.slot === 'weapon' && m.twoHanded), reason,
+    });
+    delete afterEquipped[entry.rawSlot];
+  };
+  const sameSlot = equippedEntries.filter(
+    (e) => normalizeSlotWithAliases(e.rawSlot, opts) === meta.slot);
+  for (const entry of sameSlot) displaceEntry(entry, 'same_slot');
+  if (meta.slot === 'weapon' && meta.twoHanded) {
+    const offhands = equippedEntries.filter(
+      (e) => normalizeSlotWithAliases(e.rawSlot, opts) === 'offhand'
+        && !displaced.some((d) => d.rawSlot === e.rawSlot));
+    if (offhands.length) warnings.push('offhand_displaced_by_two_handed');
+    for (const entry of offhands) displaceEntry(entry, 'two_handed_weapon');
+  }
+  if (meta.slot === 'offhand') {
+    const weapons = equippedEntries.filter(
+      (e) => normalizeSlotWithAliases(e.rawSlot, opts) === 'weapon');
+    for (const entry of weapons) {
+      const inst = instanceByUid.get(uidKey(entry.uid));
+      const m = inst ? resolveInstanceMeta([inst], opts) : null;
+      if (m && m.twoHanded) {
+        warnings.push('two_handed_weapon_displaced_by_offhand');
+        displaceEntry(entry, 'offhand_equipped');
+      }
+    }
+  }
+  if (meta.slot === 'weapon' && !meta.twoHanded) {
+    const prevWeapon = sameSlot[0];
+    const inst = prevWeapon ? instanceByUid.get(uidKey(prevWeapon.uid)) : null;
+    const m = inst ? resolveInstanceMeta([inst], opts) : null;
+    if (m && m.twoHanded) warnings.push('offhand_left_empty');
+  }
+  const targetKey = sameSlot.length ? sameSlot[0].rawSlot : (meta.rawSlot || meta.slot);
+  afterEquipped[targetKey] = candidateUid;
+
+  const afterEntries = Object.entries(afterEquipped)
+    .filter(([, v]) => safeUid(v) !== null)
+    .map(([rawSlot, uid]) => ({ rawSlot, uid: safeUid(uid) }));
+  const setChanges = setChangesOf(
+    setCountsOf(equippedEntries, instanceByUid, null, opts),
+    setCountsOf(afterEntries, instanceByUid, meta, opts));
+  for (const change of setChanges) {
+    if (change.lostTiers.length) warnings.push(`set_tier_lost:${change.setId}`);
+    if (change.gainedTiers.length) warnings.push(`set_tier_gained:${change.setId}`);
+  }
+
+  return {
+    ok: true, reason: null, candidate: candidateSummary, displaced, setChanges,
+    warnings, beforeState, afterState, autoEquip: false,
+    source: 'main_state_simulation',
+  };
+}
+
+function normalizeCalcStats(raw) {
+  if (!isObj(raw)) return null;
+  const pick = (...keys) => {
+    for (const k of keys) {
+      const v = safeGet(raw, k);
+      if (typeof v === 'number' && Number.isFinite(v)) return v;
+    }
+    return null;
+  };
+  const atk = pick('atk');
+  const def = pick('def');
+  const maxHp = pick('maxHp', 'hp');
+  if (atk === null || def === null || maxHp === null) return null;
+  const maxMp = pick('maxMp', 'mp');
+  const crit = pick('crit');
+  const moveSpeed = pick('moveSpeed', 'speed');
+  const gearRaw = safeGet(raw, 'gear');
+  const gear = isObj(gearRaw) ? readStatBlock(gearRaw) : null;
+  return {
+    stats: {
+      maxHp, maxMp: maxMp ?? 0, atk, def,
+      crit: crit ?? 0, moveSpeed: moveSpeed ?? 0,
+      ...(gear ? { gear } : {}),
+    },
+    partial: maxMp === null || crit === null || moveSpeed === null,
+  };
+}
+
+// 본편 연결용 비교: 상태 복제 후 주입된 공용 계산 함수로 전/후 계산.
+// calcStats(clonedState) 는 본편 playerStats 등 실제 규칙 소유 함수여야 하며
+// {maxHp,maxMp,atk,def,crit,moveSpeed} 를 반환해야 한다. 미주입 시
+// missing_calc_stats 로 거부하고 표시용 공식으로 대체하지 않는다.
+// 세 번째 인자에 {calcStats|playerStats, ...options} 객체를 줘도 된다.
+// 반환 형태는 compareItem 과 같고 source:'injected_calc',
+// simulatedEquipped:{before,after} 가 추가된다. 자동 장착은 하지 않는다.
+export function compareItemWithMainState(state, candidate, calcStats, options = {}) {
+  let calc = calcStats;
+  let opts = isObj(options) ? options : {};
+  if (isObj(calcStats)) {
+    opts = { ...calcStats, ...opts };
+    calc = safeGet(opts, 'calcStats') ?? safeGet(opts, 'playerStats');
+  }
+  const classId = normalizeClassId(safeGet(opts, 'classId'))
+    || normalizeClassId(safeGet(state, 'classId'))
+    || normalizeClassId(safeGet(state, 'class'))
+    || normalizeClassId(safeGet(state, 'heroClass')) || 'warrior';
+  const fail = (reason, warnings = [], extra = {}) => ({
+    ok: false, reason, classId, candidate: null, displaced: [], setChanges: [],
+    warnings, before: null, after: null,
+    deltaAtk: 0, deltaDef: 0, deltaHp: 0, deltaMp: 0, deltaCrit: 0, deltaSpeed: 0,
+    deltaGear: null, scoreBefore: null, scoreAfter: null, deltaScore: 0,
+    isUpgrade: false, recommendation: 'invalid', autoEquip: false,
+    source: 'injected_calc', simulatedEquipped: null, ...extra,
+  });
+  if (typeof calc !== 'function') {
+    return fail(COMPARE_REASONS.MISSING_CALC_STATS, ['calc_stats_not_injected']);
+  }
+  const sim = simulateMainEquip(state, candidate, opts);
+  if (!sim.ok) return fail(sim.reason, sim.warnings);
+  const simulatedEquipped = {
+    before: { ...(isObj(sim.beforeState.equipped) ? sim.beforeState.equipped : {}) },
+    after: { ...(isObj(sim.afterState.equipped) ? sim.afterState.equipped : {}) },
+  };
+  const runCalc = (clonedState, phase) => {
+    let raw;
+    try { raw = calc(clonedState); } catch { return { error: phase }; }
+    const normalized = normalizeCalcStats(raw);
+    return normalized ? { ...normalized } : { error: phase };
+  };
+  const beforeRes = runCalc(sim.beforeState, 'before');
+  if (beforeRes.error) {
+    return fail(COMPARE_REASONS.CALC_FAILED, [`calc_failed:${beforeRes.error}`],
+      { candidate: sim.candidate, displaced: sim.displaced, setChanges: sim.setChanges, simulatedEquipped });
+  }
+  const before = beforeRes.stats;
+  const scoreBefore = combatScore(before, classId);
+  const warnings = [...sim.warnings];
+  if (beforeRes.partial) warnings.push('calc_stats_partial');
+
+  if (sim.reason === COMPARE_REASONS.ALREADY_EQUIPPED) {
+    return {
+      ok: true, reason: sim.reason, classId, candidate: sim.candidate,
+      displaced: [], setChanges: [], warnings, before, after: before,
+      deltaAtk: 0, deltaDef: 0, deltaHp: 0, deltaMp: 0, deltaCrit: 0, deltaSpeed: 0,
+      deltaGear: before.gear ? { atk: 0, def: 0, hp: 0, mp: 0, crit: 0, speed: 0 } : null,
+      scoreBefore, scoreAfter: scoreBefore, deltaScore: 0,
+      isUpgrade: false, recommendation: 'already_equipped', autoEquip: false,
+      source: 'injected_calc', simulatedEquipped,
+    };
+  }
+  const afterRes = runCalc(sim.afterState, 'after');
+  if (afterRes.error) {
+    return fail(COMPARE_REASONS.CALC_FAILED, [`calc_failed:${afterRes.error}`],
+      { candidate: sim.candidate, displaced: sim.displaced, setChanges: sim.setChanges, simulatedEquipped });
+  }
+  const after = afterRes.stats;
+  if (afterRes.partial && !warnings.includes('calc_stats_partial')) {
+    warnings.push('calc_stats_partial');
+  }
+  const scoreAfter = combatScore(after, classId);
+  const deltaScore = round1(scoreAfter - scoreBefore);
+  const isUpgrade = deltaScore > UPGRADE_EPSILON;
+  const recommendation = isUpgrade ? 'upgrade'
+    : deltaScore < -UPGRADE_EPSILON ? 'downgrade' : 'sidegrade';
+  return {
+    ok: true, reason: null, classId, candidate: sim.candidate,
+    displaced: sim.displaced, setChanges: sim.setChanges, warnings,
+    before, after,
+    deltaAtk: round4(after.atk - before.atk),
+    deltaDef: round4(after.def - before.def),
+    deltaHp: round4(after.maxHp - before.maxHp),
+    deltaMp: round4(after.maxMp - before.maxMp),
+    deltaCrit: round4(after.crit - before.crit),
+    deltaSpeed: round4(after.moveSpeed - before.moveSpeed),
+    deltaGear: before.gear && after.gear ? {
+      atk: round4(num(after.gear.atk) - num(before.gear.atk)),
+      def: round4(num(after.gear.def) - num(before.gear.def)),
+      hp: round4(num(after.gear.hp) - num(before.gear.hp)),
+      mp: round4(num(after.gear.mp) - num(before.gear.mp)),
+      crit: round4(num(after.gear.crit) - num(before.gear.crit)),
+      speed: round4(num(after.gear.speed) - num(before.gear.speed)),
+    } : null,
+    scoreBefore, scoreAfter, deltaScore, isUpgrade, recommendation,
+    autoEquip: false, source: 'injected_calc', simulatedEquipped,
   };
 }
 
