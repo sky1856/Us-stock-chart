@@ -9,7 +9,7 @@ import {
   hireMercenary, fireMercenary, levelUpMercenary, setAuraActive,
   addOwnedGear, equipMercenaryGear, unequipMercenaryGear,
   mercenaryGearStats, mercenaryStatBreakdown, partyAuraBuff,
-  killMercenary, reviveMercenary, rollHireOffer, drawRng, createRng,
+  killMercenary, reviveMercenary, rollHireOffer, drawRng, createRng, formatSilverDisplay,
 } from '../src/rpg/mercenary_gear_auras.js';
 
 let pass = 0; let fail = 0;
@@ -196,7 +196,7 @@ check('dead aura off in party', partyAuraBuff([s]).activeAuras.length === 0);
 const cost5 = reviveCost(5); // 25+62.5+37.5=125
 r = reviveMercenary(deepFreeze(s));
 check('revive ok fractional silver + ledger', r.ok && r.cost === cost5
-  && r.state.silver === Math.round((silverBeforeDeath - cost5) * 100) / 100
+  && r.state.silver === silverBeforeDeath - cost5
   && String(r.state.silver).endsWith('.74')
   && r.state.mercenary.alive === true && r.state.mercenary.deathId === null
   && r.state.reviveLedger.join() === 'death-1'); s = r.state;
@@ -276,10 +276,9 @@ for (const [i, dirty] of dirtyStates.entries()) {
 }
 
 // RNG 양쪽 호환 + 결정론
-check('drawRng function/object/invalid', drawRng(() => 0.5) === 0.5
+check('drawRng function/object valid', drawRng(() => 0.5) === 0.5
   && drawRng({ next: () => 0.25 }) === 0.25
-  && drawRng(null) === 0 && drawRng(() => NaN) === 0 && drawRng(() => 5) === 0.999999
-  && drawRng(() => { throw new Error('x'); }) === 0);
+  && drawRng(() => 0) === 0 && drawRng({ next: () => 0.999999 }) === 0.999999);
 check('rollHireOffer deterministic both rng forms', (() => {
   const a = rollHireOffer(createRng(42), { level: 3 });
   const rng = createRng(42);
@@ -288,10 +287,60 @@ check('rollHireOffer deterministic both rng forms', (() => {
   return a.templateId === b.templateId && a.templateId === c.templateId
     && a.cost === hireCost(a.templateId, 3) && getMercenaryTemplate(a.templateId) !== null;
 })());
-check('rollHireOffer invalid rng/level safe', (() => {
-  const o = rollHireOffer(null, { level: NaN });
-  return getMercenaryTemplate(o.templateId) !== null && o.level === 1 && o.cost > 0;
+check('rollHireOffer invalid level with valid rng safe', (() => {
+  const o = rollHireOffer(() => 0, { level: NaN });
+  return o.ok === true && getMercenaryTemplate(o.templateId) !== null && o.level === 1 && o.cost > 0;
 })());
+
+// 닷 반례 1: 실제 잔액은 센트로 반올림하지 않고 소수를 완전히 보존
+check('DOT counterexample create preserves sub-cent silver',
+  createMercenaryState({ silver: 287.20896 }).silver === 287.20896);
+check('DOT counterexample hire 287.20896 - 180 = 107.20896', (() => {
+  const st = deepFreeze(createMercenaryState({ silver: 287.20896 }));
+  const rr = hireMercenary(st, 'merc_guardian'); // 고용비 180
+  return rr.ok && rr.cost === 180 && rr.state.silver === 107.20896
+    && st.silver === 287.20896;
+})());
+check('DOT counterexample revive 287.20896 - 39 = 248.20896', (() => {
+  let st = hireMercenary(createMercenaryState({ silver: 1000 }), 'merc_guardian').state;
+  st = killMercenary(st).state;
+  st = deepFreeze({ ...st, silver: 287.20896 });
+  const rr = reviveMercenary(st); // 레벨 1 부활비 39
+  return rr.ok && rr.cost === 39 && rr.state.silver === 248.20896
+    && st.silver === 287.20896 && rr.state.reviveLedger.length === 1;
+})());
+check('sub-cent silver preserved through other transitions', (() => {
+  const hired = hireMercenary(createMercenaryState({ silver: 287.20896 }), 'merc_guardian').state;
+  const leveled = levelUpMercenary(hired, 1).state;
+  const fired = fireMercenary(leveled).state;
+  return hired.silver === 107.20896 && leveled.silver === 107.20896
+    && fired.silver === 107.20896;
+})());
+check('rounding only in display helper', formatSilverDisplay(107.20896) === '107.21'
+  && formatSilverDisplay(248.20896) === '248.21'
+  && formatSilverDisplay(NaN) === null && formatSilverDisplay('107.20896') === null);
+
+// 닷 반례 2: 잘못된 RNG는 오류 거부, 대체 제안/지급 없음 (함수형·{next()} 양쪽)
+const badRngs = [
+  undefined, null, 42, 'rng', {}, { next: 0.5 }, [],
+  () => NaN, () => Infinity, () => -Infinity, () => -0.1, () => 1, () => 5,
+  () => '0.5', () => null, () => undefined, () => { throw new Error('x'); },
+  { next: () => NaN }, { next: () => Infinity }, { next: () => -1 },
+  { next: () => 1 }, { next: () => '0.5' }, { next: () => { throw new Error('x'); } },
+];
+for (const [i, bad] of badRngs.entries()) {
+  check(`invalid rng ${i} rejected no substitute offer`, (() => {
+    const opts = deepFreeze({ level: 1 });
+    const ledgerState = deepFreeze(createMercenaryState({ silver: 287.20896 }));
+    const before = snap(ledgerState);
+    let o; let d;
+    try { o = rollHireOffer(bad, opts); d = drawRng(bad); } catch { return false; }
+    return o.ok === false && o.reason === 'invalid_rng'
+      && o.templateId === undefined && o.cost === undefined && d === null
+      && snap(ledgerState) === before && ledgerState.silver === 287.20896
+      && ledgerState.reviveLedger.length === 0;
+  })());
+}
 
 console.log(`rpg_mercenary_gear_auras_test: ${pass} pass, ${fail} fail`);
 if (fail > 0) process.exit(1);

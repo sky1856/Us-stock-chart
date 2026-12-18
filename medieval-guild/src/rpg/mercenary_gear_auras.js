@@ -11,23 +11,53 @@
 // 공통 규칙:
 // - 모든 상태 전이는 입력 state를 변경하지 않는다(원자성). 성공 시 새 state,
 //   거부 시 { ok:false, reason, state: 입력 그대로 }를 반환한다.
-// - NaN/음수/중복/오염 입력은 예외 없이 거부한다. 은화는 소수(센트 단위)를 보존한다.
+// - NaN/음수/중복/오염 입력은 예외 없이 거부한다. 은화 잔액은 센트로 반올림하지 않고
+//   소수를 완전히 보존한다(반올림은 표시 전용 formatSilverDisplay에서만 한다).
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+// 스탯 합산 전용 반올림 (은화 잔액에는 절대 쓰지 않는다).
 const round2 = (v) => Math.round(v * 100) / 100;
 const round4 = (v) => Math.round(v * 10000) / 10000;
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64;
 
-// RNG 한 번 뽑기. 함수형/엔진형({next()}) 양쪽 호환. 잘못된 RNG·범위 밖 값은 0으로 고정(결정적).
+// 은화 표시 전용 헬퍼. 실제 잔액(state.silver)은 이 값으로 대체하지 않는다.
+export function formatSilverDisplay(silver) {
+  return isNum(silver) ? silver.toFixed(2) : null;
+}
+// 소수 정확 차감: 287.20896 - 180 = 107.20896 (부동소수 잡음·센트 반올림 없음).
+// 두 수의 십진 표기를 BigInt로 맞춰 빼므로 잔액의 소수 자릿수가 그대로 남는다.
+function parseDecimal(v) {
+  const m = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(String(v));
+  if (!m) return null;
+  let digits = (m[2] + (m[3] || '')).replace(/^0+(?=\d)/, '');
+  let scale = (m[3] || '').length - (m[4] ? Number(m[4]) : 0);
+  if (scale < 0) { digits += '0'.repeat(-scale); scale = 0; }
+  const n = BigInt(digits);
+  return { value: m[1] === '-' ? -n : n, scale };
+}
+function subtractSilver(balance, cost) {
+  const a = parseDecimal(balance); const b = parseDecimal(cost);
+  if (!a || !b) return balance - cost;
+  const scale = Math.max(a.scale, b.scale);
+  const diff = a.value * 10n ** BigInt(scale - a.scale)
+    - b.value * 10n ** BigInt(scale - b.scale);
+  const neg = diff < 0n;
+  let digits = (neg ? -diff : diff).toString().padStart(scale + 1, '0');
+  if (scale > 0) digits = `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+  return Number(`${neg ? '-' : ''}${digits}`);
+}
+
+// RNG 한 번 뽑기. 함수형/엔진형({next()}) 양쪽 호환.
+// 누락·예외·비숫자·NaN·Infinity·범위 [0,1) 밖 값은 null로 거부한다(0 등 대체값 없음).
 export function drawRng(rng) {
   let v;
   try {
     v = typeof rng === 'function' ? rng()
       : rng && typeof rng.next === 'function' ? rng.next() : NaN;
-  } catch { return 0; }
-  return isNum(v) ? clamp(v, 0, 0.999999) : 0;
+  } catch { return null; }
+  return isNum(v) && v >= 0 && v < 1 ? v : null;
 }
 // 시드 RNG (mulberry32 계열). 같은 시드 → 같은 수열.
 export function createRng(seed) {
@@ -125,14 +155,14 @@ export function hireCost(templateId, level = 1) {
   const t = getMercenaryTemplate(templateId);
   if (!t || !isNum(level) || level < 1 || level > MAX_MERCENARY_LEVEL
     || Math.floor(level) !== level) return null;
-  return round2(t.hireBase + (level - 1) * 12.5);
+  return t.hireBase + (level - 1) * 12.5;
 }
 
-// 부활 비용: 레벨 비례(선형+제곱). 소수 은화와 섞여도 센트 단위 보존.
+// 부활 비용: 레벨 비례(선형+제곱). 잔액 차감 시 소수를 완전히 보존한다.
 export function reviveCost(level) {
   if (!isNum(level) || level < 1 || level > MAX_MERCENARY_LEVEL
     || Math.floor(level) !== level) return null;
-  return round2(25 + 12.5 * level + 1.5 * level * level);
+  return 25 + 12.5 * level + 1.5 * level * level;
 }
 
 // 레벨 기준 기본 스탯. 알 수 없는 템플릿/잘못된 레벨은 null.
@@ -156,7 +186,7 @@ export function mercenaryBaseStats(templateId, level) {
 // }
 export function createMercenaryState(opts = {}) {
   const o = isPlainObject(opts) ? opts : {};
-  const silver = isNum(o.silver) && o.silver >= 0 ? round2(o.silver) : 0;
+  const silver = isNum(o.silver) && o.silver >= 0 ? o.silver : 0; // 반올림 없이 그대로 보존
   const owned = [];
   if (Array.isArray(o.ownedGear)) {
     for (const id of o.ownedGear) {
@@ -250,7 +280,7 @@ const reject = (state, reason) => ({ ok: false, reason, state });
 function cloneState(state) {
   return {
     schema: MERCENARY_SCHEMA,
-    silver: round2(state.silver),
+    silver: state.silver, // 반올림 없이 그대로 보존
     mercenary: state.mercenary ? { ...state.mercenary } : null,
     gear: { helm: state.gear.helm ?? null, armor: state.gear.armor ?? null, weapon: state.gear.weapon ?? null },
     ownedGear: [...state.ownedGear],
@@ -273,7 +303,7 @@ export function hireMercenary(state, templateId, opts = {}) {
   if (cost === null) return reject(state, 'invalid_level');
   if (state.silver < cost) return reject(state, 'insufficient_silver');
   const next = cloneState(state);
-  next.silver = round2(state.silver - cost); // 소수 은화 보존
+  next.silver = subtractSilver(state.silver, cost); // 소수 완전 보존, 센트 반올림 없음
   next.mercenary = {
     templateId: t.id, name: t.name, level, auraId: t.auraId,
     auraActive: true, alive: true, deathId: null,
@@ -450,7 +480,7 @@ export function killMercenary(state, deathId) {
   return { ok: true, deathId: id, state: next };
 }
 
-// 부활: 레벨 비례 은화 차감(소수 보존). 같은 사망(deathId)은 원장에 기록되어
+// 부활: 레벨 비례 은화 차감(소수 완전 보존). 같은 사망(deathId)은 원장에 기록되어
 // 재부활이 차단된다. 은화 부족·이미 생존·원장 중복은 상태 무변경 거부.
 export function reviveMercenary(state) {
   const bad = validOrReject(state); if (bad) return bad;
@@ -462,7 +492,7 @@ export function reviveMercenary(state) {
   if (cost === null) return reject(state, 'invalid_level');
   if (state.silver < cost) return reject(state, 'insufficient_silver');
   const next = cloneState(state);
-  next.silver = round2(state.silver - cost); // 소수 은화 보존
+  next.silver = subtractSilver(state.silver, cost); // 소수 완전 보존, 센트 반올림 없음
   next.mercenary.alive = true;
   next.mercenary.deathId = null;
   next.reviveLedger.push(deathId);
@@ -472,12 +502,19 @@ export function reviveMercenary(state) {
 // --- 주점 고용 제안 (RNG) --------------------------------------------------
 // RNG로 제안 용병 1명을 뽑는다. 함수형/{next()} 어느 쪽이든 같은 수열이면 같은 결과.
 export function rollHireOffer(rng, opts = {}) {
-  const o = isPlainObject(opts) ? opts : {};
-  const level = o.level === undefined ? 1 : o.level;
+  let level;
+  try {
+    const o = isPlainObject(opts) ? opts : {};
+    level = o.level === undefined ? 1 : o.level;
+  } catch { return { ok: false, reason: 'invalid_opts' }; }
+  const v = drawRng(rng);
+  // 잘못된 RNG는 오류로 거부한다. 첫 용병 등 대체 제안·대체 지급을 만들지 않는다.
+  if (v === null) return { ok: false, reason: 'invalid_rng' };
   const idx = Math.min(MERCENARY_TEMPLATES.length - 1,
-    Math.floor(drawRng(rng) * MERCENARY_TEMPLATES.length));
+    Math.floor(v * MERCENARY_TEMPLATES.length));
   const t = MERCENARY_TEMPLATES[idx];
   return {
+    ok: true,
     templateId: t.id, name: t.name, auraId: t.auraId,
     level: isNum(level) ? clamp(Math.floor(level), 1, MAX_MERCENARY_LEVEL) : 1,
     cost: hireCost(t.id, isNum(level) ? clamp(Math.floor(level), 1, MAX_MERCENARY_LEVEL) : 1),
