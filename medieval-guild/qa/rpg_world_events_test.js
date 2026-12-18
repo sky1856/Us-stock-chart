@@ -8,6 +8,7 @@ import {
   SECRET_ROOM, rollSecretRoom, createSecretRoom, claimSecretRoomLoot,
   CURSED_CHEST, createCursedChest, curseChanceFor, openCursedChest,
   validateWorldEventData,
+  makeEventId, settleWorldEventReward, validateWorldEventSave,
 } from '../src/rpg/world_events.js';
 
 let pass = 0; let fail = 0;
@@ -157,6 +158,57 @@ check('비저주 판정 {next()}', safeOpen.cursed === false && safeOpen.curse =
 const resisted = openCursedChest(createCursedChest({}), seq(0.1, 0.5, 0.9), { curseResist: 1 });
 check('저항으로 저주 회피', resisted.cursed === false);
 check('궤짝 state 없음 방어', openCursedChest(null, seq(0)).reason === 'no_state');
+
+
+// 닷 반례: 사건 보상과 수령 상태를 함께 저장 — 재로딩 후 재 정산해도 1회만
+{
+  const eventId = makeEventId('save1', 7, 'goblin');
+  check('makeEventId 형식', eventId === 'goblin_save1_7');
+  check('makeEventId 잘못된 입력 null', makeEventId('bad id!', 1) === null
+    && makeEventId('save1', -1) === null);
+  // 고블린 처치 보상 -> 정산 -> 저장(JSON 왕복) -> 같은 사건 재 정산 차단
+  const enc = createGoblinEncounter({ eventId });
+  const kill = applyGoblinDamage(enc, 99999, { rng: seq(0.5, 0.5) });
+  check('정산 전 보상 존재', kill.reward !== null && kill.state.rewardClaimed === true);
+  const save0 = Object.freeze({ silver: 100, claimedEventIds: Object.freeze([]) });
+  const settled = settleWorldEventReward(save0, kill.state.eventId, kill.reward);
+  check('보상 정산 은화+수령기록 동시', settled.ok
+    && settled.save.silver === 100 + kill.reward.silver
+    && settled.save.claimedEventIds.includes(eventId) && save0.silver === 100);
+  const reloaded = JSON.parse(JSON.stringify({
+    save: settled.save, eventState: kill.state,
+  }));
+  check('재로딩 저장본 검증 통과', validateWorldEventSave(reloaded.save).ok);
+  const replay = settleWorldEventReward(reloaded.save, eventId, kill.reward);
+  check('재로딩 후 재 정산 무변경', !replay.ok && replay.reason === 'already_claimed'
+    && replay.save === reloaded.save && replay.silverGranted === 0);
+  check('재로딩 사건 재공격 보상 없음',
+    applyGoblinDamage(reloaded.eventState, 99999).reason === 'already_claimed');
+  // 비밀방/궤짝도 같은 정산 경로로 1회만
+  const roomId = makeEventId('save1', 8, 'secret_room');
+  const loot = claimSecretRoomLoot(createSecretRoom({ eventId: roomId }), seq(0, 0.5));
+  const sRoom = settleWorldEventReward(reloaded.save, roomId, loot.loot);
+  check('비밀방 보상 정산', sRoom.ok && sRoom.save.silver === reloaded.save.silver + loot.loot.silver);
+  check('비밀방 재 정산 차단',
+    settleWorldEventReward(sRoom.save, roomId, loot.loot).reason === 'already_claimed');
+  const chestId = makeEventId('save1', 9, 'cursed_chest');
+  const opened = openCursedChest(createCursedChest({ eventId: chestId }), seq(0.9, 0.5, 0.9));
+  const sChest = settleWorldEventReward(sRoom.save, chestId, opened.loot);
+  check('궤짝 보상 정산', sChest.ok
+    && sChest.save.claimedEventIds.length === 3);
+  check('궤짝 재 정산 차단',
+    settleWorldEventReward(sChest.save, chestId, opened.loot).save === sChest.save);
+  // 잘못된 입력은 저장본 무변경
+  check('eventId 없으면 정산 거부',
+    settleWorldEventReward(sChest.save, '', { silver: 10 }).save === sChest.save);
+  check('음수/비정수 보상 거부',
+    settleWorldEventReward(sChest.save, 'x_1', { silver: -5 }).reason === 'invalid_reward'
+    && settleWorldEventReward(sChest.save, 'x_1', { silver: 1.5 }).reason === 'invalid_reward');
+  check('중복 claimed 저장본 검증 실패',
+    !validateWorldEventSave({ silver: 0, claimedEventIds: ['a', 'a'] }).ok);
+  check('손상 은화 저장본 검증 실패',
+    !validateWorldEventSave({ silver: -1, claimedEventIds: [] }).ok);
+}
 
 console.log(`rpg_world_events_test: ${pass} pass, ${fail} fail`);
 if (fail > 0) process.exit(1);

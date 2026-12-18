@@ -6,6 +6,10 @@
 //   - 엔진형: rng.next() -> [0,1)   (src/rng.js createRng)
 // rng가 없거나 잘못된 값을 주면 0으로 취급해 결정적으로 동작한다.
 // 본체 조립(state 연결·연출)은 통합 담당이 맡는다. 수치는 테스트 가설이다.
+// API 단일화(닷 7833255656): 이 파일(PR #82 구현)이 world_events 통합 기준이다.
+// PR #78의 구 API(GOBLIN/spawnGoblin/claimGoblinReward/shrineEffect/openChest)는
+// 같은 경로에 두지 않고 이 API로 교체한다. 사건 보상은 settleWorldEventReward로
+// 수령 상태(claimedEventIds)와 은화를 한 번에 저장해야 재접속 후에도 1회만 반영된다.
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -243,4 +247,52 @@ export function validateWorldEventData() {
   }
   if (!(CURSED_CHEST.curseChanceMin < CURSED_CHEST.curseChanceMax)) errors.push('curse chance 범위');
   return errors;
+}
+
+// ---------------------------------------------------------------- 보상 정산(저장)
+// 닷 기준: 사건 보상과 수령 상태를 함께 저장하는 검사가 필요하다.
+// save = {silver, claimedEventIds:[...], ...} 본체 저장본의 부분집합.
+// eventId는 본체가 저장 카운터 등으로 만든 고유 ID여야 하며(같은 사건 재도착 구분),
+// reward.silver는 사건 함수들이 반환한 보상이다. 반환된 save를 사건 state와
+// 한 번에 저장하면, 재로딩 후 같은 eventId 정산이 다시 와도 은화는 늘지 않는다.
+export function makeEventId(saveId, counter, kind = 'event') {
+  const sid = typeof saveId === 'string' || typeof saveId === 'number' ? String(saveId) : '';
+  if (!/^[A-Za-z0-9_-]+$/.test(sid) || !/^[A-Za-z0-9_-]+$/.test(String(kind))) return null;
+  if (!Number.isSafeInteger(counter) || counter < 0) return null;
+  return `${kind}_${sid}_${counter}`;
+}
+export function settleWorldEventReward(save, eventId, reward) {
+  const base = save && typeof save === 'object' ? save : null;
+  if (!base) return { ok: false, reason: 'no_save', save, silverGranted: 0 };
+  const claimed = Array.isArray(base.claimedEventIds) ? base.claimedEventIds : [];
+  if (typeof eventId !== 'string' || eventId.length === 0) {
+    return { ok: false, reason: 'missing_event_id', save: base, silverGranted: 0 };
+  }
+  if (claimed.includes(eventId)) {
+    return { ok: false, reason: 'already_claimed', save: base, silverGranted: 0 };
+  }
+  const silver = reward && Number.isSafeInteger(reward.silver) && reward.silver >= 0
+    ? reward.silver : null;
+  if (silver === null) return { ok: false, reason: 'invalid_reward', save: base, silverGranted: 0 };
+  const current = Number.isSafeInteger(base.silver) && base.silver >= 0 ? base.silver : 0;
+  return {
+    ok: true, reason: null, silverGranted: silver,
+    save: Object.freeze({
+      ...base, silver: current + silver,
+      claimedEventIds: Object.freeze([...claimed, eventId]),
+    }),
+  };
+}
+// 저장본 검증: claimedEventIds 중복·은화 손상이 있으면 재로딩을 거부할 근거를 준다.
+export function validateWorldEventSave(save) {
+  const errors = [];
+  if (!save || typeof save !== 'object') return { ok: false, errors: ['no_save'] };
+  if (!Number.isSafeInteger(save.silver) || save.silver < 0) errors.push('invalid_silver');
+  const claimed = Array.isArray(save.claimedEventIds) ? save.claimedEventIds : null;
+  if (!claimed) errors.push('missing_claimed_event_ids');
+  else {
+    if (claimed.some((id) => typeof id !== 'string' || !id)) errors.push('invalid_event_id');
+    if (new Set(claimed).size !== claimed.length) errors.push('duplicate_event_id');
+  }
+  return { ok: errors.length === 0, errors };
 }
