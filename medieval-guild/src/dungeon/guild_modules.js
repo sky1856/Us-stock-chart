@@ -23,9 +23,22 @@ import * as TownPortalBelt from '../rpg/town_portal_belt.js';
 import * as DifficultyModes from '../rpg/difficulty_modes.js';
 import * as HoradricCube from '../rpg/horadric_cube.js';
 import * as ClassAdvancement from '../rpg/class_advancement.js';
+// Batch 5 — 뮤즈 N~S 6블록 + 정본 5차 5블록 (batch5_blocks.js 어댑터)
+import * as Batch5 from './batch5_blocks.js';
 
 export const GUILD_MODULES = Object.freeze({ Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary, SeasonsTrials, FactionReputation, MercenaryTactics, LootFilterCodex, EnchantRunewords, PvpArena, ExpeditionOffline, RelicAppraisal, AbyssTalents, GuildVaultLegacy, TownPortalBelt, DifficultyModes, HoradricCube, ClassAdvancement });
 export { Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary, SeasonsTrials, FactionReputation, MercenaryTactics, LootFilterCodex, EnchantRunewords, PvpArena, ExpeditionOffline, RelicAppraisal, AbyssTalents, GuildVaultLegacy, TownPortalBelt, DifficultyModes, HoradricCube, ClassAdvancement };
+export { Batch5 };
+export const batch5EnterField = (guild, act, via) => Batch5.batch5EnterField(guild, act, via);
+export const batch5FieldGateStates = (guild) => Batch5.batch5FieldGateStates(guild);
+export const batch5FieldGateState = (guild, act) => Batch5.batch5FieldGateState(guild, act);
+export const batch5ActProgress = (guild) => Batch5.batch5ActProgress(guild);
+export const batch5RecordActBoss = (guild, bossId) => Batch5.batch5RecordActBoss(guild, bossId);
+export const batch5ReturnTown = (guild, via) => Batch5.batch5ReturnTown(guild, via);
+export const batch5SyncTownProgress = (guild, state) => Batch5.batch5SyncTownProgress(guild, state);
+export const batch5Summary = (guild) => Batch5.batch5Summary(guild);
+export const batch5Bounties = (guild, dateStr) => Batch5.batch5Bounties(guild, dateStr);
+export const batch5NpcLine = (npcId, context) => Batch5.batch5NpcLine(npcId, context);
 
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const int = (v, d = 0, lo = 0, hi = Number.MAX_SAFE_INTEGER) => Math.min(hi, Math.max(lo, Math.floor(num(v, d))));
@@ -128,6 +141,8 @@ export function createGuildModulesState() {
     // #120 4직업 전직/각성 진행 (classId·level·branchId·awakened·awakeningId)
     advancement: null,
     seq4: { relic: 0, charm: 0, tx: 0, portal: 0, duel: 0 },
+    // ── Batch 5 — 뮤즈 N~S + 정본 5차 5블록 (batch5_blocks.js) ──
+    b5: Batch5.createBatch5State(),
   };
 }
 
@@ -309,6 +324,8 @@ export function normalizeGuildModules(g) {
     const q = src.seq4 && typeof src.seq4 === 'object' ? src.seq4 : {};
     out.seq4 = { relic: int(q.relic, 0), charm: int(q.charm, 0), tx: int(q.tx, 0), portal: int(q.portal, 0), duel: int(q.duel, 0) };
   }
+  // Batch 5 — 뮤즈 N~S + 정본 5차 5블록 상태 정규화(구세이브 b5 없음 → 기본값)
+  out.b5 = Batch5.normalizeBatch5State(src.b5);
   return out;
 }
 

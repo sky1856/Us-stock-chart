@@ -11,6 +11,12 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as Rules from './dungeon/rules.js';
 import * as Physics from './dungeon/physics3d.js';
 import * as ShaderFx from './dungeon/shader_fx.js';
+import { createForge } from './dungeon/asset_forge.js';
+import { createTavern } from './dungeon/asset_tavern.js';
+import { createStash } from './dungeon/asset_stash.js';
+import { createGateWaypoint } from './dungeon/asset_gate_waypoint.js';
+import { buildFieldBiome } from './dungeon/field_biomes.js';
+import { createProjectilePool3D } from './dungeon/projectile_pool3d.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -301,7 +307,7 @@ export function createDungeon(canvas, opts = {}) {
   try {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
-    bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.68, 0.52, 0.66);
+    bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.46, 0.44, 0.80);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
   } catch (e) {
@@ -376,11 +382,11 @@ export function createDungeon(canvas, opts = {}) {
       uTorchWorld: { value: new THREE.Vector3(0, 2.2 * WORLD_SCALE, 2) },
       uTorchColor: { value: new THREE.Vector3(1.0, 0.55, 0.22) },
       uTorchIntensity: { value: 1.0 },
-      uAmbient: { value: new THREE.Vector3(0.25, 0.34, 0.52) },
-      uRimColor: { value: new THREE.Vector3(0.36, 0.66, 1.0) },
+      uAmbient: { value: new THREE.Vector3(0.42, 0.52, 0.72) },
+      uRimColor: { value: new THREE.Vector3(0.30, 0.52, 0.90) },
       uRimDir: { value: new THREE.Vector2(0.64, 0.52) },
       uMoonDir: { value: new THREE.Vector3(-0.38, 0.72, 0.58) },
-      uExposure: { value: 1.22 },
+      uExposure: { value: 1.0 },
       uBg: { value: new THREE.Vector3(0.006, 0.009, 0.016) },
     },
     fogGroup: null, fogLayers: [], emberMat: null, embers: null,
@@ -490,7 +496,7 @@ export function createDungeon(canvas, opts = {}) {
     sh.uTorchWorld.value.y += (ty - sh.uTorchWorld.value.y) * k;
     sh.uTorchWorld.value.z += (tz - sh.uTorchWorld.value.z) * k;
     const flicker = 1.0 + 0.11 * Math.sin(time * 21.3) + 0.07 * Math.sin(time * 33.7 + 1.3) + 0.05 * Math.sin(time * 47.1 + 0.4);
-    sh.uTorchIntensity.value = 1.05 * flicker;
+    sh.uTorchIntensity.value = 1.45 * flicker;
     // 검기 리본
     if (shaderFx.arc && shaderFx.arcOn) {
       shaderFx.arcT += dt;
@@ -567,11 +573,35 @@ export function createDungeon(canvas, opts = {}) {
   let villageNpcs = [];
   let villagePortal = null;
   let villageNear = null;
+  // Batch 5 — 거점 마을 리모델링 3D 에셋(대장간·선술집·개인창고·성문+웨이포인트) · 야외 필드 3D 바이옴 · 투사체 풀(40)
+  let villageAssets = null;
+  let fieldBiome = null;
+  let projPool = null;
+  const BASE_EXPOSURE = 1.3;
+  const BASE_FOG = { color: 0x080a10, density: 0.019 };
+  const BASE_BG = 0x06070b;
   let physWorld = null;
   let floorMeshRef = null; // Batch 3 — 경량 3D 물리 월드(원형 장애물·아벽·아레나 경계)
   const aiUsers = []; // Batch 3 — 살아있는 AI 모험가(거점 6~8명 · 던전 층별 1~2명)
   const aiBubbles = []; // AI 모험가 말풍선 DOM { el, x, z, y, t, ttl }
 
+  /* ── Batch 5: 직업별 3D 투사체 비주얼 풀(40슬롯) ── 화살·파이어볼·메테오·회전 독단검·검기 파동 ── */
+  try {
+    projPool = createProjectilePool3D(THREE, fxRoot, {
+      rng: vr,
+      onExplode: (kind, x, y, z) => {
+        if (kind === 'fireball') {
+          burst(x, y, z, 16, 0xff8a2a, { size: 0.3, speed: 4.2, ttl: 0.4, tex: TEX.glowWarm });
+          spawnRing(x, z, 0xff7a1a, 1.1, 0.32);
+          flashLight(x, 1.5, z, 4.5, 12, 0xff7a1a);
+        } else if (kind === 'meteor') {
+          fireBurst(x, z, 2.2);
+          spawnGroundCrack(x, z, 0xff8a3a, 2.2);
+          burst(x, 1.2, z, 22, 0xffb050, { size: 0.34, speed: 6, ttl: 0.5, tex: TEX.glowWarm });
+        }
+      },
+    });
+  } catch (e) { projPool = null; }
   function track(obj) { floorDispose.push(obj); return obj; }
   function rm(m){ floorDispose.push(m); return m; }
 
@@ -644,6 +674,14 @@ export function createDungeon(canvas, opts = {}) {
 
   function buildFloor(nextCfg) {
     // 정리
+    // Batch 5 — 씬 전환 시 에셋/바이옴 핸들 dispose(지오메트리·재질·텍스처 메모리 누수 방지)
+    if (villageAssets) {
+      for (const k of Object.keys(villageAssets)) { try { villageAssets[k].dispose && villageAssets[k].dispose(); } catch (e) { /* noop */ } }
+      villageAssets = null;
+    }
+    if (fieldBiome) { try { fieldBiome.dispose(); } catch (e) { /* noop */ } fieldBiome = null; }
+    if (projPool) { try { projPool.clear(); } catch (e) { /* noop */ } }
+    renderer.toneMappingExposure = BASE_EXPOSURE;
     if (floorGroup) {
       floorRoot.remove(floorGroup);
       floorGroup.traverse((o) => { if (o.geometry && !o.userData.keepGeo) o.geometry.dispose(); });
@@ -663,6 +701,50 @@ export function createDungeon(canvas, opts = {}) {
     aiUsers.length = 0;
     const theme = cfg.theme;
     const bx = cfg.bounds.x, bz = cfg.bounds.z;
+
+    // ── Batch 5: 야외 사냥 필드 3종 — field_biomes.js 3D 바이옴(피의 황야·저주받은 숲·지옥 성채 황무지)을 실제 렌더 ──
+    if (theme === 'field') {
+      try {
+        fieldBiome = buildFieldBiome(THREE, cfg.fieldBiome || 0);
+        fieldBiome.applyTo(scene, renderer); // group·FogExp2·배경·ACES 톤매핑·그림자 설정
+        // applyTo는 scene에 바로 붙이므로 월드 스케일(WORLD_SCALE)을 상속하는 floorGroup으로 옮긴다.
+        floorGroup.add(fieldBiome.group);
+        const fieldSize = 48;
+        const fscale = (bx * 2 + 10) / fieldSize;
+        fieldBiome.group.scale.setScalar(fscale);
+        fieldBiome.group.position.set(0, 0, 0);
+        floorMeshRef = fieldBiome.ground || null;
+      } catch (e) {
+        fieldBiome = null;
+      }
+      if (!fieldBiome) {
+        // 폴백 — 바이옴 생성 실패 시에도 바닥은 보이게
+        const fallbackMat = rm(new THREE.MeshStandardMaterial({ color: 0x3a4034, roughness: 0.95 }));
+        const fgeo = new THREE.PlaneGeometry((bx + 2) * 2, (bz + 2) * 2); fgeo.rotateX(-Math.PI / 2);
+        const fm = new THREE.Mesh(fgeo, fallbackMat); floorGroup.add(fm); floorMeshRef = fm;
+      }
+      // 필드 조명 — 바이옴 자체 조명 위에 플레이어 주변만 약하게 보강
+      ambient.color.setHex(0x8090a8); ambient.intensity = 0.55;
+      hemi.color.setHex(0x9ab0c8); hemi.groundColor.setHex(0x2a241c); hemi.intensity = 0.5;
+      moon.color.setHex(0xc8d8f0); moon.intensity = 0.8;
+      bloomCtl.strength = 0.42; bloomCtl.radius = 0.45; bloomCtl.threshold = 0.78;
+      // 필드 포탈(마을 귀환) — 정화 후 열린다
+      if (cfg.portal) {
+        portalGroup = new THREE.Group();
+        portalGroup.position.set(cfg.portal.x, 0.03, cfg.portal.z);
+        portalGroup.visible = false;
+        const ringMat = new THREE.MeshBasicMaterial({ color: 0x59c8ff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+        const r1 = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.25, 36), ringMat); r1.rotation.x = -Math.PI / 2; portalGroup.add(r1);
+        portalRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.72, 24), ringMat); portalRing.rotation.x = -Math.PI / 2; portalRing.position.y = 0.03; portalGroup.add(portalRing);
+        const beamMat = new THREE.MeshBasicMaterial({ map: TEX.beam, color: 0x7fd4ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+        portalBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.05, 7, 14, 1, true), beamMat); portalBeam.position.y = 3.5; portalGroup.add(portalBeam);
+        const pl = new THREE.PointLight(0x59c8ff, 0, 10, 1.8); pl.position.y = 1.8; portalGroup.add(pl); portalGroup.userData.light = pl;
+        floorGroup.add(portalGroup);
+      }
+      return;
+    }
+    // 필드가 아닌 씬 전환 — 바이옴이 바꾼 톤매핑 노출을 기본값으로 되돌린다
+    renderer.toneMappingExposure = BASE_EXPOSURE;
 
     // Batch 3(검수) — 탭이 백그라운드로 내려가거나 메모리 압박으로 브라우저가 2D 캔버스 백킹을 비워도
     // 바닥·벽 텍스처가 검게 죽지 않도록, 비어 있으면 다시 그린다(canvas discard 복구).
@@ -707,7 +789,9 @@ export function createDungeon(canvas, opts = {}) {
       return m;
     };
     mkWall((bx + 1.9) * 2, wallH, wallT, 0, wy, -bz - 0.5);
-    mkWall((bx + 1.9) * 2, wallH, wallT, 0, wy, bz + 0.5);
+    // Batch 5 — 카메라 쪽(남쪽 +Z) 외벽은 높이 0.6 이하 낮은 석조 난간으로 낮춰 캐릭터·바닥을 가리지 않는다.
+    const southRailH = 0.6;
+    mkWall((bx + 1.9) * 2, southRailH, wallT, 0, southRailH / 2, bz + 0.5);
     mkWall(wallT, wallH, (bz + 1.1) * 2, -bx - 0.5, wy, 0);
     mkWall(wallT, wallH, (bz + 1.1) * 2, bx + 0.5, wy, 0);
 
@@ -716,11 +800,13 @@ export function createDungeon(canvas, opts = {}) {
     const nPilN = Math.max(3, Math.round((bx * 2) / 5.6));
     for (let i = 0; i <= nPilN; i++) {
       const x = -bx + (i / nPilN) * bx * 2;
-      for (const z of [-bz - 0.02, bz + 0.02]) {
-        const pil = addBox(1.05, wallH + 0.9, 0.75, pilMat, x, (wallH + 0.9) / 2, z);
+      // 북쪽(-Z)만 높은 기둥 — 남쪽(+Z, 카메라 쪽)은 낮은 난간 기둥(0.6)만 세운다
+      {
+        const pil = addBox(1.05, wallH + 0.9, 0.75, pilMat, x, (wallH + 0.9) / 2, -bz - 0.02);
         pil.rotation.y = 0;
-        addBox(1.35, 0.35, 0.95, pilMat, x, wallH + 0.55, z); // 수도
-        addBox(1.25, 0.3, 0.9, pilMat, x, 0.15, z);
+        addBox(1.35, 0.35, 0.95, pilMat, x, wallH + 0.55, -bz - 0.02); // 수도
+        addBox(1.25, 0.3, 0.9, pilMat, x, 0.15, -bz - 0.02);
+        addBox(1.05, 0.58, 0.75, pilMat, x, 0.29, bz + 0.02);
       }
     }
     const nPilS = Math.max(2, Math.round((bz * 2) / 5.4));
@@ -1048,35 +1134,25 @@ export function createDungeon(canvas, opts = {}) {
         }
         return hg;
       };
-      mkHouse(-10.4, -9.4, 4.4, 3.2, 3.0, 0.12, roofM);
       mkHouse(10.8, -9.6, 4.2, 3.2, 2.9, -0.2, roofM2);
       mkHouse(-13.4, 8.0, 3.8, 3.0, 3.4, 0.9, roofM2, true, true);
       mkHouse(13.2, 8.4, 3.6, 3.0, 3.3, -0.85, roofM, true, true);
-      mkHouse(-12.8, 0.4, 3.4, 2.8, 2.7, 1.25, roofM2);
       mkHouse(12.8, 0.6, 3.4, 2.8, 2.7, -1.25, roofM);
 
-      // ── 4) 대장간 (-9.5,-4.5) — 석조 대장간 홀·거대 화로·굴뚝 연기·모루·무기 거치대·물통 ──
-      mkBox(4.6, 3.2, 3.4, stoneM, -10.4, 1.6, -7.4);
-      const forgeRoof = mkCone(0.7071, 1, roofM, -10.4, 4.2, -7.4, 4, Math.PI / 4); forgeRoof.scale.set(5.2, 2.4, 4.2);
-      mkBox(4.8, 0.22, 0.22, woodDark, -10.4, 3.15, -5.65);
-      mkBox(0.55, 3.9, 0.55, stoneDark, -12.0, 4.4, -8.2);
-      smokeSprites.push({ x: -12.0, y: 6.4, z: -8.2, t: vr(), speed: 0.42 });
-      // 개방형 화로(앞면 아치 + 노란 불빛 + 불꽃 스프라이트)
-      mkBox(2.2, 1.7, 1.1, stoneDark, -9.5, 0.85, -4.9);
-      mkBox(1.5, 1.0, 0.2, MAT.lavaHot, -9.5, 0.75, -4.34);
-      makeFlameSprite(-9.9, 1.45, -4.3, 1.25); makeFlameSprite(-9.3, 1.35, -4.35, 1.05); makeFlameSprite(-9.5, 1.25, -4.2, 0.9);
-      mkBox(0.9, 0.7, 0.9, woodDark, -8.9, 0.35, -4.2);
-      mkBox(0.7, 0.18, 0.32, ironM, -8.9, 0.82, -4.2); // 모루
-      mkCone(0.22, 0.42, ironM, -8.6, 0.82, -4.2, 4, 0, 0, -Math.PI / 2);
-      // 무기 거치대 — 검 3자루
-      mkBox(0.12, 1.4, 1.3, woodDark, -11.6, 0.7, -4.6);
-      for (let i = 0; i < 3; i += 1) { const sw = mkBox(0.06, 1.15, 0.02, MAT.steel, -11.55, 1.1, -5.1 + i * 0.42, 0, 0, 0.12 * (i - 1)); sw.rotation.x = 0.06 * (i - 1); }
-      // 물통 · 석탄 상자 · 짚
-      barrel(-11.9, -3.4, 0.95); crate(-8.0, -5.8, 0.72, 0.2);
-      sack(-7.6, -4.6, 0.9); sack(-7.3, -4.2, 0.8);
-      if (torchLights.length < 7) addTorch(-9.5, 1.7, -3.6, 2.1, 11);
-      glowSprite(-9.5, 1.4, -4.1, 0xff9a3a, 0.55, 2.3);
-      mkBox(1.5, 0.5, 0.1, goldM, -10.4, 2.6, -5.62); // 간판
+      // ── 4) 고딕 대장간 (-10.2,-6.8) — Batch 5 리모델링 3D 에셋(asset_forge.js) ──
+      {
+        const forge = createForge();
+        forge.group.position.set(-10.2, 0, -6.8);
+        forge.group.rotation.y = 0.28;
+        forge.group.scale.setScalar(0.86);
+        floorGroup.add(forge.group);
+        makeFlameSprite(-9.0, 1.45, -4.9, 1.15);
+        glowSprite(-9.2, 1.4, -4.6, 0xff9a3a, 0.5, 2.1);
+        sack(-7.8, -4.4, 0.9); barrel(-8.2, -3.6, 0.9);
+        villageAssets = { ...(villageAssets || {}), forge };
+        // 포인트라이트 예산 — 에셋 라이트 3개 중 1개만 켠다(나머지는 글로우 스프라이트로 대체)
+        try { (forge.parts.pointLights || []).forEach((pl, i) => { if (pl && pl.light) pl.light.visible = i === 0; }); } catch (e) { /* noop */ }
+      }
 
       // ── 5) 연금술사 노점 (8.5,-5) — 줄무늬 천막·가마솥·약병 선반·증류기·랜턴 ──
       for (const [lx, lz] of [[7.1, -6.0], [9.9, -6.0], [7.1, -4.2], [9.9, -4.2]]) mkCyl(0.07, 0.09, 2.5, woodDark, lx, 1.25, lz, 6);
@@ -1157,25 +1233,19 @@ export function createDungeon(canvas, opts = {}) {
       lampPost(-1.4, 7.9, 2.6, false);
       glowSprite(-3.5, 1.2, 6.5, 0xffb060, 0.55, 2.6);
 
-      // ── 9) 용병 길드 선술집 (-5.5,-7.2) — 2층 목조 여관·돌출 2층·박공지붕·창불·간판·화물 ──
-      mkBox(4.8, 3.0, 3.4, stoneM, -5.6, 1.5, -9.4);
-      mkBox(5.2, 2.2, 3.9, woodLight, -5.6, 4.1, -9.4);
-      for (const sx of [-2.2, -0.7, 0.8, 2.2]) mkBox(0.16, 2.2, 4.0, woodDark, -5.6 + sx, 4.1, -9.4);
-      mkBox(5.4, 0.2, 4.0, woodDark, -5.6, 3.0, -9.4);
-      const tRoof = mkCone(0.7071, 1, roofM, -5.6, 6.6, -9.4, 4, Math.PI / 4); tRoof.scale.set(6.0, 2.8, 4.8);
-      mkBox(0.7, 2.0, 0.16, woodDark, -5.6, 1.0, -7.64);
-      for (const wx of [-7.1, -4.1]) {
-        mkBox(0.8, 0.9, 0.1, winMat, wx, 1.8, -7.65);
-        mkBox(0.8, 0.8, 0.1, winMatCool, wx, 4.2, -7.42);
-        glowSprite(wx, 1.8, -7.5, 0xffa050, 0.4, 1.6);
+      // ── 9) 붉은 등불 선술집 (-5.8,-8.6) — Batch 5 리모델링 3D 에셋(asset_tavern.js) ──
+      {
+        const tavern = createTavern();
+        tavern.group.position.set(-5.8, 0, -8.8);
+        tavern.group.rotation.y = 0.12;
+        tavern.group.scale.setScalar(0.84);
+        floorGroup.add(tavern.group);
+        barrel(-2.7, -7.0, 0.9); crate(-2.9, -6.2, 0.62, 0.2);
+        glowSprite(-5.6, 2.6, -5.9, 0xffa050, 0.42, 1.9);
+        villageAssets = { ...(villageAssets || {}), tavern };
+        // 포인트라이트 예산 — 2개 중 1개만
+        try { (tavern.parts.pointLights || []).forEach((pl, i) => { if (pl && pl.light) pl.light.visible = i === 0; }); } catch (e) { /* noop */ }
       }
-      mkBox(2.6, 0.6, 0.14, goldM, -5.6, 2.75, -7.6);
-      // 매달린 간판(맥주잔) + 굴뚝
-      mkBox(0.08, 0.08, 0.8, ironM, -2.9, 3.0, -7.4); mkBox(0.7, 0.5, 0.08, goldM, -2.9, 2.7, -7.0);
-      mkBox(0.55, 4.4, 0.55, stoneDark, -4.0, 6.6, -10.2); smokeSprites.push({ x: -4.0, y: 8.8, z: -10.2, t: vr(), speed: 0.38 });
-      barrel(-2.8, -8.4, 0.95); barrel(-2.4, -7.7, 0.85); crate(-3.0, -7.2, 0.66, 0.2);
-      glowSprite(-5.6, 2.6, -7.2, 0xffa050, 0.45, 2.0);
-      if (torchLights.length < 7) addTorch(-5.6, 2.2, -6.6, 1.7, 10, 0xffa050);
 
       // ── 10) 길드 깃발 4개 + 가로등 + 광장 소품 ──
       const bannerC = rm(new THREE.MeshStandardMaterial({ color: 0x7a1a1a, roughness: 0.9, side: THREE.DoubleSide }));
@@ -1189,8 +1259,25 @@ export function createDungeon(canvas, opts = {}) {
       for (const [lx, lz, lh] of [[-5.4, -1.2, 3.0], [5.4, -1.2, 3.0], [-5.4, 2.2, 3.0], [5.4, 2.2, 3.0], [-1.8, -3.4, 2.8], [1.8, -3.4, 2.8]]) lampPost(lx, lz, lh, (lx === -5.4 || lx === 5.4) && lz === 2.2);
 
       // 소품 — 울타리 안쪽 나무·바위·짐수레
+      // Batch 5 — 남쪽(+Z, 카메라 쪽) 울타리는 낮게(0.85) 유지해 시야를 가리지 않는다. 성문은 서쪽(-X) 벽면에 배치.
       for (let i = 0; i < 9; i += 1) { const fx2 = -15 + i * 3.7, fz2 = 11.6; mkCyl(0.09, 0.11, 0.85, woodDark, fx2, 0.42, fz2, 5); }
       mkBox(33, 0.12, 0.1, wood, 0, 0.75, 11.6);
+      {
+        const gw = createGateWaypoint({ waypointOffsetZ: 3.9 });
+        gw.group.position.set(-15.5, 0, 1.0);
+        gw.group.rotation.y = Math.PI / 2; // 정면(+Z)을 동쪽(+X, 마을 안쪽)으로 → 웨이포인트는 x≈-12.1
+        gw.group.scale.setScalar(0.86);
+        floorGroup.add(gw.group);
+        gw.setWaypointActive(true);
+        villageAssets = { ...(villageAssets || {}), gw };
+        // 포인트라이트 예산 — 성문 화로 4개 중 1개만 켜고, 웨이포인트 점광은 끈다(빛기둥·글로우로 표현)
+        try {
+          const gl = gw.gate.parts && gw.gate.parts.lights ? gw.gate.parts.lights : [];
+          gl.forEach((it, i) => { const l = it && it.light ? it.light : it; if (l && l.isLight) l.visible = i === 0; });
+          const wpL = gw.waypoint.parts && gw.waypoint.parts.lights ? gw.waypoint.parts.lights : [];
+          wpL.forEach((it) => { const l = it && it.light ? it.light : it; if (l && l.isLight) l.visible = false; });
+        } catch (e) { /* noop */ }
+      }
       for (const [tx, tz, s] of [[-14.0, 10.4, 1.15], [14.2, 10.6, 1.3], [-14.2, -10.4, 1.2], [14.4, -10.2, 1.05], [4.5, 10.6, 0.9], [-8.8, 10.4, 0.95]]) {
         mkCyl(0.2 * s, 0.32 * s, 2.8 * s, woodDark, tx, 1.4 * s, tz, 6);
         const c1 = mkCone(1.15 * s, 2.0 * s, leafM, tx, 3.0 * s, tz, 8); c1.rotation.y = vr() * 3;
@@ -1247,9 +1334,16 @@ export function createDungeon(canvas, opts = {}) {
       }
       // 시설 앵커 — 상호작용 판정과 라벨 위치 (+ Batch 4 거점 신규 시설 4곳: 투기장·마을 창고·호라드릭 큐브·유물 감정소)
       // 마을 창고 상자(전설 보관함) 시각 프롭
-      mkBox(1.5, 1.0, 1.1, wood, 12.5, 0.5, -8.5, 0.25);
-      mkBox(1.6, 0.18, 1.2, ironM, 12.5, 1.05, -8.5, 0.25);
-      mkCyl(0.42, 0.48, 1.5, goldM, 12.5, 0.75, -8.5, 10);
+      // Batch 5 — 철제 개인창고 3D 에셋(asset_stash.js). 자체 포인트라이트는 끈다(글로우 스프라이트·황금 룬으로 표현)
+      {
+        const stash = createStash();
+        stash.group.position.set(12.5, 0, -8.5);
+        stash.group.rotation.y = -0.95;
+        stash.group.scale.setScalar(0.95);
+        floorGroup.add(stash.group);
+        villageAssets = { ...(villageAssets || {}), stash };
+        try { if (stash.parts && stash.parts.light) stash.parts.light.visible = false; } catch (e) { /* noop */ }
+      }
       // 투기장 — 붉은 기둥 2개와 사슬 울타리
       mkCyl(0.28, 0.34, 3.2, stoneDark, -13.4, 1.6, -8.5, 10);
       mkCyl(0.28, 0.34, 3.2, stoneDark, -11.6, 1.6, -8.5, 10);
@@ -1263,7 +1357,10 @@ export function createDungeon(canvas, opts = {}) {
       mkBox(1.8, 0.9, 1.4, stoneM, -12.5, 0.45, 8.5, -0.2);
       mkCone(1.6, 1.3, clothTeal, -12.5, 2.4, 8.5, 8);
       mkCyl(0.22, 0.28, 1.2, stoneDark, -12.5, 1.4, 8.5, 8);
-      villageFacilities = Rules.VILLAGE_FACILITIES.map((f) => ({ ...f, y: f.id === 'portal' ? 3.4 : 2.9, near: false }));
+      villageFacilities = Rules.VILLAGE_FACILITIES.map((f) => ({ ...f, y: f.id === 'portal' ? 3.4 : (f.id === 'gate' ? 3.6 : 2.9), near: false }));
+      // Batch 5 — 포인트라이트 예산(마을): 엔진 횃불등은 최대 4개만 유지한다(에셋 자체 라이트 3개 + 포탈 1개와 합쳐 WebGL 유니폼 한도 안전).
+      for (let ti = 4; ti < torchLights.length; ti += 1) { const tl = torchLights[ti]; if (tl && tl.light) tl.light.visible = false; tl.disabled = true; }
+      torchLights = torchLights.filter((tl) => !tl.disabled);
       spawnAiUsersForFloor(); // Batch 3 — 거점 마을 AI 모험가 8명
     }
 
@@ -1302,14 +1399,14 @@ export function createDungeon(canvas, opts = {}) {
       moon.color.setHex(0xc8b0d0); moon.intensity = 1.45;
       scene.fog.color.setHex(0x1b121b); scene.fog.density = 0.013;
       scene.background.setHex(0x0f0b14);
-      bloomCtl.strength = 0.88; bloomCtl.radius = 0.58; bloomCtl.threshold = 0.56;
+      bloomCtl.strength = 0.6; bloomCtl.radius = 0.5; bloomCtl.threshold = 0.7;
     } else if (theme === 'village') {
       ambient.color.setHex(0x7a8ab0); ambient.intensity = 1.75;
       hemi.color.setHex(0x8a9ac0); hemi.groundColor.setHex(0x3a3028); hemi.intensity = 1.0;
       moon.color.setHex(0xb8ccf0); moon.intensity = 1.7;
       scene.fog.color.setHex(0x121a30); scene.fog.density = 0.009;
       scene.background.setHex(0x0a1020);
-      bloomCtl.strength = 0.75; bloomCtl.radius = 0.55; bloomCtl.threshold = 0.62;
+      bloomCtl.strength = 0.52; bloomCtl.radius = 0.46; bloomCtl.threshold = 0.74;
     } else {
       // Batch 3(검수) — 고딕 지하묘지: 바닥 석조 타일 질감이 묻히지 않도록 앰비언트/문라이트를 살짝 올리고
       // 중앙·좌우에 은은한 횃불빛 포인트 라이트를 더한다(검정으로 죽지 않게).
@@ -1318,7 +1415,7 @@ export function createDungeon(canvas, opts = {}) {
       moon.color.setHex(0xb4ccee); moon.intensity = 1.85;
       scene.fog.color.setHex(0x121a26); scene.fog.density = 0.0105;
       scene.background.setHex(0x0a0e18);
-      bloomCtl.strength = 0.82; bloomCtl.radius = 0.56; bloomCtl.threshold = 0.6;
+      bloomCtl.strength = 0.58; bloomCtl.radius = 0.48; bloomCtl.threshold = 0.72;
       addTorch(-bx * 0.5, 3.2, 0, 1.7, 20, 0xd8c8b0);
       addTorch(bx * 0.5, 3.2, 0, 1.7, 20, 0xd8c8b0);
     }
@@ -1654,6 +1751,7 @@ export function createDungeon(canvas, opts = {}) {
     if (bub) { bub.el.textContent = text; bub.t = 0; bub.ttl = ttl; return; }
     const el = document.createElement('div');
     el.className = 'dg-ai-bubble';
+    el.style.opacity = '0'; // Batch 5 — 첫 프레임 투영 전 깜빡임/HUD 침범 방지(다음 updateAiUsers 가 안전 영역 판정 후 표시)
     el.textContent = text;
     fxEl.appendChild(el);
     aiBubbles.push({ el, uid: u.id, x: u.x, z: u.z, y: 2.9, t: 0, ttl });
@@ -1773,7 +1871,19 @@ export function createDungeon(canvas, opts = {}) {
       if (b.t >= b.ttl) { clearNode(b.el); aiBubbles.splice(i, 1); continue; }
       const sc = projectToScreen(b.x, b.y, b.z);
       b.el.style.transform = `translate(-50%,-100%) translate(${sc.x.toFixed(1)}px, ${sc.y.toFixed(1)}px)`;
-      b.el.style.opacity = sc.visible ? String(b.t < 0.2 ? b.t / 0.2 : (b.t > b.ttl - 0.5 ? Math.max(0, (b.ttl - b.t) / 0.5) : 1)) : '0';
+      // Batch 5 — 좌상단 영웅 HUD(초상화·HP/MP) · 우상단 미니맵 · 상단 바 · 좌하단 조이스틱 safe-zone 안이면 말풍선을 숨긴다.
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+      const compact = vw <= 960 || vh <= 560;
+      const bubbleH = 40, bubbleW = compact ? 140 : 190;
+      const bx0 = sc.x - bubbleW * 0.5, bx1 = sc.x + bubbleW * 0.5, by0 = sc.y - bubbleH, by1 = sc.y;
+      const hitsLeftHud = compact ? (bx0 < 224 && by0 < 128) : (bx0 < 190 && by0 < 150);
+      const hitsMinimap = compact ? (bx1 > vw - 76 && by0 < 100) : (bx1 > vw - 136 && by0 < 170);
+      const hitsTopBar = by0 < (compact ? 30 : 38);
+      const hitsQuestChip = compact && bx1 > vw * 0.5 - 120 && bx0 < vw * 0.5 + 120 && by0 < 62;
+      const hitsJoy = compact && bx0 < 140 && by1 > vh - 136;
+      const hiddenByHud = hitsLeftHud || hitsMinimap || hitsTopBar || hitsQuestChip || hitsJoy;
+      b.el.style.opacity = (sc.visible && !hiddenByHud) ? String(b.t < 0.2 ? b.t / 0.2 : (b.t > b.ttl - 0.5 ? Math.max(0, (b.ttl - b.t) / 0.5) : 1)) : '0';
     }
   }
 
@@ -2453,7 +2563,9 @@ export function createDungeon(canvas, opts = {}) {
   }
 
   function buildFloorFor(floor, { fullReset }) {
-    const nextCfg = Rules.floorConfig(floor);
+    // Batch 5 — 야외 사냥 필드(activeRun.field)면 fieldConfig, 아니면 floorConfig
+    const _run = lastState && lastState.rpg && lastState.rpg.dungeon ? lastState.rpg.dungeon.activeRun : null;
+    const nextCfg = _run && _run.field != null && _run.floor === floor ? Rules.fieldConfig(_run.field) : Rules.floorConfig(floor);
     buildFloor(nextCfg);
     clearActors();
     // 적 스폰
@@ -2568,12 +2680,18 @@ export function createDungeon(canvas, opts = {}) {
     }
     // 라벨 (DOM)
     let labelEl = null;
+    const lootIcoOf = (slot, gear) => {
+      let f = 'ring.png';
+      if (slot === 'weapon') { const nm = String((gear && gear.name || '') + ' ' + (gear && gear.en || '')).toLowerCase(); f = /활|장궁|평궁|단궁|bow/.test(nm) ? 'bow.png' : /지팡이|마법|화염|staff|wand|orb/.test(nm) ? 'staff.png' : /단검|dagger|암살/.test(nm) ? 'dagger.png' : 'sword.png'; }
+      else if (slot === 'helmet') f = 'helm.png'; else if (slot === 'armor') f = 'armor.png'; else if (slot === 'gloves') f = 'shield.png'; else if (slot === 'ring') f = 'ring.png'; else if (slot === 'boots') f = 'armor.png'; else if (slot) f = 'amulet.png';
+      return `<img class="dg-loot-ico" src="./assets/icons/${f}" alt="">`;
+    };
     if (fxEl) {
       const t = dropLabelText(drop);
       labelEl = document.createElement('button');
       labelEl.type = 'button';
       labelEl.className = 'dg-loot-label grade-' + (drop.grade || 'gold');
-      labelEl.innerHTML = `<b>${t.main}</b><i>${t.sub}</i>`;
+      labelEl.innerHTML = `<b>${lootIcoOf(dropGear && dropGear.slot, dropGear)}${t.main}</b><i>${t.sub}</i>`;
       labelEl.dataset.drop = drop.id;
       labelEl.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2582,7 +2700,7 @@ export function createDungeon(canvas, opts = {}) {
       fxEl.appendChild(labelEl);
     }
     dropRoot.add(group);
-    dropObjs.set(drop.id, { group, beam, ring, itemMesh, labelEl, x, z, t: 0, grade: drop.grade || 'gold', itemId: drop.itemId || null, legend: !!drop.legend, hudH: style.h, spawned: false });
+    dropObjs.set(drop.id, { id: drop.id, group, beam, ring, itemMesh, labelEl, x, z, t: 0, grade: drop.grade || 'gold', itemId: drop.itemId || null, legend: !!drop.legend, hudH: style.h, spawned: false });
   }
 
   function buildLootItemMesh(gear, glowMat) {
@@ -2640,7 +2758,11 @@ export function createDungeon(canvas, opts = {}) {
       makeDropObject(drop, x, z);
       const d = dropObjs.get(drop.id);
       // Batch 3 물리 — 전리품 스폰 바운스 초기화
-      d.phys = Physics.spawnLootBounce({ x, z, y: 1.3, vy: 3.2, vx: vrange(-1.2, 1.2), vz: vrange(-1.0, 1.0) }, { y: 1.3, vy: 3.2 });
+      // Batch 5 — 보스 처치 직후 1.6초 안에 쏟아지는 전리품은 '분수'처럼 높이 튀어 오른다
+      const fountain = time - bossSlainAt < 1.6;
+      const fvy = fountain ? vrange(7.5, 10.5) : 3.2;
+      d.phys = Physics.spawnLootBounce({ x, z, y: fountain ? 0.5 : 1.3, vy: fvy, vx: fountain ? vrange(-3.4, 3.4) : vrange(-1.2, 1.2), vz: fountain ? vrange(-2.6, 2.6) : vrange(-1.0, 1.0) }, { y: fountain ? 0.5 : 1.3, vy: fvy });
+      if (fountain) burst(x, 0.6, z, 10, drop.grade === 'legendary' ? 0xffa53a : 0xffe08a, { size: 0.28, speed: 5, ttl: 0.6 });
       d.group.position.set(x, 1.3, z);
       if (drop.grade === 'legendary') {
         burst(x, 1.2, z, 26, 0xff9a3a, { size: 0.36, speed: 5, ttl: 0.9, tex: TEX.flame, grav: 1.5 });
@@ -2660,6 +2782,21 @@ export function createDungeon(canvas, opts = {}) {
     if (n > 0.001) { playerObj.faceX = dx / n; playerObj.faceZ = dz / n; }
   }
 
+  /** Batch 5 — 자동 조준: 가장 가까운 생존 적 방향(없으면 현재 조준 방향). 수동 공격·스킬에도 적용. */
+  function aimDir(sk) {
+    const f = faceDir();
+    const maxR = Math.max(10, (sk && (sk.range || 0)) + 3);
+    let best = null, bd = maxR;
+    for (const en of enemies) {
+      if (!en.alive) continue;
+      const d = Math.hypot(en.x - playerObj.x, en.z - playerObj.z) - (en.radius || 0);
+      if (d < bd) { bd = d; best = en; }
+    }
+    if (!best) return f;
+    const dx = best.x - playerObj.x, dz = best.z - playerObj.z, n = Math.hypot(dx, dz) || 1;
+    setFacing(dx / n, dz / n);
+    return { x: dx / n, z: dz / n };
+  }
   function cast(skillId) {
     if (!rt || frozen) return { ok: false, reason: 'frozen' };
     const res = Rules.castSkill(rt, skillId, time);
@@ -2682,7 +2819,7 @@ export function createDungeon(canvas, opts = {}) {
     if (skillId === 'attack') {
       playerObj.anim.atk = 0.28;
       onSfx('tap');
-      const f = faceDir();
+      const f = aimDir(sk);
       if (curHeroClass === 'ranger') {
         // 궁수 기본 공격 — 장궁 화살 발사(원거리 부채꼴) + 화살 투사체 3D 이펙트
         fireArrowVisual(f.x, f.z, 0xa8f07a, 26);
@@ -2693,6 +2830,17 @@ export function createDungeon(canvas, opts = {}) {
         // 전방 부채꼴 피해
         const hitList = enemies.filter((en) => en.alive && inCone(en, f, sk.range, sk.cone));
         for (const en of hitList) damageEnemy(en, sk.mult * buffed * gemMore, { source: 'attack' });
+        // Batch 5 — 직업별 3D 투사체 비주얼(전사 검기 파동 · 화염 마법사 파이어볼 · 암살자 회전 독단검)
+        if (projPool) {
+          if (curHeroClass === 'mage') {
+            projPool.fire({ kind: 'fireball', x: playerObj.x + f.x * 0.7, z: playerObj.z + f.z * 0.7, dx: f.x, dz: f.z, speed: 23, ttl: 0.46, color: 0xff7a1a, size: 0.95, impactRadius: 1.4, y: 1.4 });
+          } else if (curHeroClass === 'rogue') {
+            projPool.fire({ kind: 'dagger', x: playerObj.x + f.x * 0.6, z: playerObj.z + f.z * 0.6, angle: Math.atan2(f.x, f.z) + 0.1, speed: 25, ttl: 0.42, color: 0xa070ff, y: 1.35 });
+            projPool.fire({ kind: 'dagger', x: playerObj.x + f.x * 0.6, z: playerObj.z + f.z * 0.6, angle: Math.atan2(f.x, f.z) - 0.1, speed: 25, ttl: 0.42, color: 0x8f5cff, y: 1.45, size: 0.9 });
+          } else {
+            projPool.fire({ kind: 'wave', x: playerObj.x + f.x * 0.9, z: playerObj.z + f.z * 0.9, angle: Math.atan2(f.x, f.z), speed: 17, ttl: 0.3, color: 0xffe2b0, size: 1.1, y: 1.15 });
+          }
+        }
         // 검 궤적
         spawnSlash(f, slashCol);
         if (!hitList.length) burst(playerObj.x + f.x * 1.5, 1.2, playerObj.z + f.z * 1.5, 4, 0xffcf8a, { size: 0.16, speed: 2, ttl: 0.25 });
@@ -2701,7 +2849,7 @@ export function createDungeon(canvas, opts = {}) {
       // Batch 3 궁수 — 관통 화살(fx: shot): 직선 관통 + 화살 투사체 발사
       playerObj.anim.atk = 0.32;
       onSfx('whirl');
-      const f = faceDir();
+      const f = aimDir(sk);
       const col = cs && cs.color ? cs.color : 0xa8f07a;
       fireArrowVisual(f.x, f.z, col, 34, 0, 1.35);
       spawnSlash(f, col, 1.1);
@@ -2737,7 +2885,7 @@ export function createDungeon(canvas, opts = {}) {
       }
     } else if (fx === 'cone') {
       const isBow = curHeroClass === 'ranger' && (!cs || cs.fx === 'cone');
-      const f = faceDir();
+      const f = aimDir(sk);
       if (isBow) {
         // 궁수 화살 부채 — 화살 5발이 부채꼴로 날아가 전방의 적을 맞힌다(3D 화살 투사체)
         playerObj.anim.atk = 0.34;
@@ -2775,7 +2923,7 @@ export function createDungeon(canvas, opts = {}) {
         } });
       }
     } else if (fx === 'dash') {
-      const f = faceDir();
+      const f = aimDir(sk);
       const dist = sk.dist || 6.4;
       dash = { t: 0, dur: 0.28, dx: f.x, dz: f.z, total: dist, hit: new Set(), mult: sk.mult || 1.3 };
       playerObj.anim.dash = 0.28;
@@ -2801,12 +2949,13 @@ export function createDungeon(canvas, opts = {}) {
       // 메테오 폭격 — 전방 지점에 거대 운석 낙하
       playerObj.anim.smash = 0.5;
       onSfx('smash');
-      const f = faceDir();
+      const f = aimDir(sk);
       const tx = clamp(playerObj.x + f.x * Math.min(sk.range || 7, 6.5), -cfg.bounds.x + 1, cfg.bounds.x - 1);
       const tz = clamp(playerObj.z + f.z * Math.min(sk.range || 7, 6.5), -cfg.bounds.z + 1, cfg.bounds.z - 1);
       const tele = new THREE.Mesh(new THREE.RingGeometry(sk.radius * 0.82, sk.radius, 40), new THREE.MeshBasicMaterial({ color: 0xff3a12, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
       tele.rotation.x = -Math.PI / 2; tele.position.set(tx, 0.08, tz); fxRoot.add(tele);
       arcFx.push({ mesh: tele, t: 0, ttl: 0.42, spin: 1.4, fade: true });
+      if (projPool) projPool.fire({ kind: 'meteor', tx, tz, ttl: 0.42, color: 0xff6a1a, size: 1.15, impactRadius: sk.radius || 2.2 });
       tickQueue.push({ at: now + 0.42, fn: () => {
         if (!rt || frozen) return;
         const buffNow = Rules.attackBuff(rt, time);
@@ -2853,6 +3002,11 @@ export function createDungeon(canvas, opts = {}) {
   function fireArrowVisual(dx, dz, color = 0xa8f07a, speed = 26, offsetAngle = 0, height = 1.45) {
     const ang = Math.atan2(dx, dz) + offsetAngle;
     const dirX = Math.sin(ang), dirZ = Math.cos(ang);
+    // Batch 5 — 3D 화살 투사체 풀(40슬롯) 경유(멀티샷 부채꼴 포함). 풀이 없으면 기존 경로 폴백.
+    if (projPool) {
+      projPool.fire({ kind: 'arrow', x: playerObj.x + dirX * 0.6, z: playerObj.z + dirZ * 0.6, angle: ang, speed, ttl: 0.72, color, y: height, vy: 1.1 });
+      return;
+    }
     const g = new THREE.Group();
     const shaftMat = new THREE.MeshBasicMaterial({ color: 0xe2c48a });
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.9, 5), shaftMat);
@@ -3034,10 +3188,15 @@ export function createDungeon(canvas, opts = {}) {
     fxRoot.add(blood);
     arcFx.push({ mesh: blood, t: 0, ttl: 99999, spin: 0, blood: true });
     if (en.def.boss) {
-      burst(en.x, 2.2, en.z, 60, 0xff8a2a, { size: 0.6, speed: 9, ttl: 1.2, tex: TEX.flame, grav: 2 });
-      spawnRing(en.x, en.z, 5.5, 0xff7a1a, 0.9);
-      flashLight(en.x, 3, en.z, 12, 30, 0xff6a1a);
-      shake = 1.1;
+      // Batch 5 — 보스 처치 연출: 화면 플래시 + 대형 폭발 3연 + 충격파 링 + 전리품 분수(bossSlainAt)
+      bossSlainAt = time;
+      burst(en.x, 2.4, en.z, 120, 0xff8a2a, { size: 0.8, speed: 13, ttl: 1.5, tex: TEX.flame, grav: 2 });
+      burst(en.x, 1.0, en.z, 60, 0xffe0a0, { size: 0.5, speed: 8, ttl: 1.1, tex: TEX.glowWarm, grav: 3 });
+      spawnRing(en.x, en.z, 7.5, 0xffb050, 1.1); spawnRing(en.x, en.z, 5.0, 0xffe6b0, 0.75); spawnRing(en.x, en.z, 9.5, 0xff6a1a, 0.55);
+      flashLight(en.x, 3, en.z, 16, 34, 0xff8a2a); flashLight(en.x + 2, 2, en.z - 1, 12, 28, 0xffd27a);
+      spawnGroundCrack(en.x, en.z, 0xffb050, 4.2);
+      shake = 1.35;
+      if (opts.onBossSlain) { try { opts.onBossSlain({ x: en.x, z: en.z, name: en.def.ko || en.def.en }); } catch (e) { /* */ } }
     } else {
       burst(en.x, en.height * 0.6, en.z, en.def.elite ? 18 : 9, 0xffc27a, { size: 0.24, speed: 4, ttl: 0.55 });
       if (en.def.elite) shake = Math.max(shake, 0.25);
@@ -3562,6 +3721,87 @@ export function createDungeon(canvas, opts = {}) {
   }
 
   /* ── 플레이어 업데이트 ─────────────────────────────── */
+
+  /* ── Batch 5 — 🤖 자동 사냥 스텝: 적 추적·스킬/투사체 자동 발사·장판 회피·HP 35% 이하 물약·드롭 우선 회수 ── */
+  function beltHealSlot() {
+    const g = lastState && lastState.rpg && lastState.rpg.guild;
+    const belt = g && g.portalBelt && Array.isArray(g.portalBelt.belt) ? g.portalBelt.belt : [];
+    for (let i = 0; i < belt.length; i += 1) {
+      const b = belt[i];
+      if (b && b.count > 0 && (b.potionId === 'minor_healing' || b.potionId === 'healing' || b.potionId === 'greater_healing' || b.potionId === 'rejuvenation')) return i;
+    }
+    return -1;
+  }
+  function autoHuntStep(dt) {
+    if (!rt) return null;
+    autoPotT = Math.max(0, autoPotT - dt);
+    // 1) 위험 장판(예고 원·직선) 안이면 굴러서 빠져나간다
+    for (const tg of telegraphs) {
+      if (tg.exploded) continue;
+      let inside = false, cx = tg.x, cz = tg.z;
+      if (tg.kind === 'line') {
+        inside = distPointSegment(playerObj.x, playerObj.z, tg.x0, tg.z0, tg.x1, tg.z1) < (tg.width || 1) * 0.5 + 0.55;
+        if (inside) { cx = (tg.x0 + tg.x1) / 2; cz = (tg.z0 + tg.z1) / 2; }
+      } else inside = Math.hypot(playerObj.x - tg.x, playerObj.z - tg.z) < (tg.radius || 1) + 0.65;
+      if (inside) {
+        let ax = playerObj.x - cx, az = playerObj.z - cz; const n = Math.hypot(ax, az);
+        if (n < 0.05) { ax = vrange(-1, 1); az = vrange(-1, 1); }
+        const nn = Math.hypot(ax, az) || 1; const dx = ax / nn, dz = az / nn;
+        if (time >= dodgeReadyAt && !roll) {
+          const sj = joy; joy = { x: dx, z: dz }; dodge(); joy = sj;
+        }
+        return { x: dx, z: dz };
+      }
+    }
+    // 2) HP 35% 이하 → 체력 물약(자체 플라스크 우선, 없으면 벨트 물약)
+    if (rt.maxHp > 0 && rt.hp / rt.maxHp <= 0.35 && autoPotT <= 0) {
+      if (rt.potions.hp > 0 && Rules.canCast(rt, 'potion_hp', time).ok) { cast('potion_hp'); autoPotT = 1.2; return null; }
+      const bs = beltHealSlot();
+      if (bs >= 0) { onIntent({ type: 'GUILD_BELT_USE', slot: bs }); autoPotT = 1.6; return null; }
+    }
+    // 3) 미획득 드롭 우선 회수(자석 4.5m 밖이면 다가간다)
+    let nearDrop = null, ndd = 12;
+    for (const d of dropObjs.values()) {
+      const dd = Math.hypot(d.x - playerObj.x, d.z - playerObj.z);
+      if (dd < ndd && dd > 2.6) { ndd = dd; nearDrop = d; }
+    }
+    if (nearDrop) {
+      const dx = nearDrop.x - playerObj.x, dz = nearDrop.z - playerObj.z;
+      return { x: dx / Math.max(0.001, ndd), z: dz / Math.max(0.001, ndd) };
+    }
+    // 4) 가장 가까운 생존 적 추적 + 자동 공격/스킬
+    let target = null, best = 40;
+    for (const en of enemies) {
+      if (!en.alive) continue;
+      const dd = Math.hypot(en.x - playerObj.x, en.z - playerObj.z) - (en.radius || 0);
+      if (dd < best) { best = dd; target = en; }
+    }
+    if (!target) return null;
+    const dx = target.x - playerObj.x, dz = target.z - playerObj.z;
+    const dist = Math.hypot(dx, dz) || 1;
+    setFacing(dx, dz);
+    const cls = rt.stats && rt.stats.heroClass ? rt.stats.heroClass : 'warrior';
+    const ranged = AUTO_RANGED[cls] || 0;
+    // 기본 공격·스킬은 사거리 안이면 자동 발사(쿨타임·마나 규칙은 cast 가 판정)
+    const atkOk = Rules.canCast(rt, 'attack', time).ok;
+    if (dist <= (ranged ? 10.5 : 3.4) && atkOk) cast('attack');
+    for (const sk of classList) {
+      if (!sk || !sk.id) continue;
+      if (!Rules.canCast(rt, sk.id, time).ok) continue;
+      if ((sk.mp || 0) > rt.mp * 0.8) continue;
+      const r = sk.range || (sk.radius ? sk.radius + 0.5 : 3.6);
+      if (dist <= Math.max(3.6, r + 1.2)) cast(sk.id);
+    }
+    if (ranged) {
+      if (dist > ranged + 0.6) return { x: dx / dist, z: dz / dist };
+      if (dist < ranged - 2.2) return { x: -dx / dist, z: -dz / dist };
+      return null;
+    }
+    const melee = 1.55 + (target.radius || 0.5);
+    if (dist > melee) return { x: dx / dist, z: dz / dist };
+    return null;
+  }
+
   function updatePlayer(dt) {
     if (!rt) return;
     // 마나 재생
@@ -3627,6 +3867,10 @@ export function createDungeon(canvas, opts = {}) {
         setFacing(near.x - playerObj.x, near.z - playerObj.z);
         if (Rules.canCast(rt, 'attack', time).ok) cast('attack');
       }
+    } else if (autoHunt && !frozen && !died) {
+      // Batch 5 — 🤖 자동 사냥: 수동 입력(이동·공격)이 없을 때만 동작하고, 수동 입력이 오면 즉시 물러난다.
+      const am = autoHuntStep(dt);
+      if (am) { mx = am.x; mz = am.z; }
     }
     if (mx || mz) {
       const speed = st.moveSpeed * (playerObj.anim.atk > 0 ? 0.72 : 1) * (playerObj.anim.whirl > 0 ? 0.55 : 1) * (playerObj.anim.smash > 0 ? 0.3 : 1);
@@ -3673,6 +3917,12 @@ export function createDungeon(canvas, opts = {}) {
     }
   }
   let portalConsumed = false;
+  // Batch 5 — 🤖 자동 사냥(AUTO) · 자동 조준 · 자석 자동 루팅(4.5m)
+  let autoHunt = false;
+  let autoPotT = 0;
+  let bossSlainAt = -99;
+  const MAGNET_RADIUS = 4.5;
+  const AUTO_RANGED = { ranger: 7.6, mage: 6.2 };
 
   function applyPlayerPose(dt, moving) {
     const a = playerObj.anim;
@@ -3813,6 +4063,16 @@ export function createDungeon(canvas, opts = {}) {
         sp.material.opacity = Math.min(1, k * 6) * (1 - k) * 0.42;
       }
     }
+    // Batch 5 — 거점 마을 리모델링 에셋 매 프레임 연출(불꽃·불씨·연기·등불 플리커·간판 스윙·룬 링 회전)
+    if (villageAssets) {
+      if (villageAssets.forge) villageAssets.forge.update(time, dt);
+      if (villageAssets.tavern) villageAssets.tavern.update(time, dt);
+      if (villageAssets.stash) villageAssets.stash.update(time, dt);
+      if (villageAssets.gw) villageAssets.gw.update(time, dt);
+    }
+    // Batch 5 — 야외 사냥 필드 3D 바이옴 연출(불씨·영혼불·용암 맥동·입자·안개)
+    if (fieldBiome) fieldBiome.animate(time);
+    if (projPool) projPool.update(dt);
     if (villagePortal) {
       const ud = villagePortal.userData;
       ud.vr1.rotation.z += dt * 1.4; ud.vr2.rotation.z -= dt * 2.2;
@@ -3864,6 +4124,23 @@ export function createDungeon(canvas, opts = {}) {
         d.x = d.phys.x; d.z = d.phys.z;
         if (lr.bounced) spawnParticle(d.x, 0.12, d.z, 0xffe08a, 0.16, 1.8, 0.25, { grav: 5 });
         if (lr.rest) { d.group.position.y = 0; }
+      }
+      // Batch 5 — 자석 자동 루팅: 반경 4.5m 안 드롭은 플레이어 쪽으로 부드럽게 끌려와 0.95m 이내에서 자동 획득
+      if (!frozen && !died && rt && (!d.phys || d.phys.rest)) {
+        const mdx = playerObj.x - d.x, mdz = playerObj.z - d.z;
+        const md = Math.hypot(mdx, mdz);
+        if (md <= MAGNET_RADIUS && md > 0.001) {
+          if (md <= 0.95) {
+            if (!d.pickT || time - d.pickT > 0.35) { d.pickT = time; onIntent({ type: 'DUNGEON_PICKUP', dropId: d.id || null }); }
+          } else {
+            const pull = (5.5 + (MAGNET_RADIUS - md) * 3.2) * dt;
+            const step = Math.min(1, pull / md);
+            d.x += mdx * step; d.z += mdz * step;
+            d.group.position.x = d.x; d.group.position.z = d.z;
+            if (d.phys) { d.phys.x = d.x; d.phys.z = d.z; }
+            if (vr() < dt * 18) spawnParticle(d.x + vrange(-0.2, 0.2), 0.5 + vr() * 0.4, d.z + vrange(-0.2, 0.2), d.grade === 'legendary' ? 0xffa53a : 0xffe08a, 0.16, 1.2, 0.3, { grav: -1 });
+          }
+        }
       }
       if (d.itemMesh) { d.itemMesh.rotation.y += dt * 1.8; d.itemMesh.position.y = 0.62 + Math.sin(d.t * 2.4) * 0.12; }
       d.beam.material.opacity = (d.grade === 'legendary' ? 0.85 : 0.55) + Math.sin(d.t * 5) * 0.12;
@@ -3932,7 +4209,7 @@ export function createDungeon(canvas, opts = {}) {
       shield: rt && rt.shield > 0 && rt.shieldUntil > time ? Math.round(rt.shield) : 0,
       party,
       floor: cfg.floor, floorId: cfg.id, floorName: cfg.name, floorEn: cfg.en, theme: cfg.theme, isBoss: cfg.isBoss,
-      kills: run ? run.killed : 0, clearTarget: Rules.floorClearTarget(cfg.floor),
+      kills: run ? run.killed : 0, clearTarget: run && run.field != null ? Rules.clearTargetForRun(run) : Rules.floorClearTarget(cfg.floor),
       floorCleared: !!(run && run.floorCleared), portalActive,
       bossDefeated: !!(run && run.bossDefeated), victory: !!(run && run.victory), defeated: !!(run && run.defeated),
       boss: bossAlive ? { hpPct: boss.hp / boss.maxHp, hp: Math.round(boss.hp), maxHp: boss.maxHp, enraged: boss.enraged } : null,
@@ -4001,6 +4278,7 @@ export function createDungeon(canvas, opts = {}) {
     }
     if (currentRunId !== run.id) {
       currentRunId = run.id;
+      autoHunt = false;
       currentFloor = run.floor;
       buildFloorFor(run.floor, { fullReset: true });
       rt = Rules.createRuntime(ps);
@@ -4009,9 +4287,16 @@ export function createDungeon(canvas, opts = {}) {
       telemetry.runId = run.id; telemetry.baseTime = run.floor >= 1 ? time : 0;
       telemetry.realAccum = 0; telemetry.active = run.floor >= 1 && !run.victory && !run.defeated;
     } else if (currentFloor !== run.floor) {
-      if (currentFloor === 0 && run.floor >= 1) { telemetry.baseTime = time; telemetry.realAccum = 0; telemetry.active = true; } // 시련 180초 실경과 계측 시작
-      if (run.floor === 0) { telemetry.realAccum = 0; telemetry.active = false; }
+      // Batch 5 — Dot #139 보완: 포탈 왕복(같은 원정 ID · 층 0↔N)에서 시련 계측 시간을 초기화하지 않는다.
+      // 마을(floor 0)에서는 계측만 멈추고, 같은 원정으로 복귀하면 누적 시간(realAccum)을 이어간다.
+      // 새 원정(새 run.id)일 때만 위 분기에서 0으로 리셋된다.
+      if (currentFloor === 0 && run.floor >= 1) {
+        telemetry.baseTime = time;
+        telemetry.active = !run.victory && !run.defeated;
+      }
+      if (run.floor === 0) { telemetry.active = false; }
       currentFloor = run.floor;
+      if (run.floor === 0) autoHunt = false;
       if (rt) {
         rt.hp = Math.min(rt.maxHp, Math.round(rt.hp + rt.maxHp * 0.3));
         rt.mp = Math.min(rt.maxMp, Math.round(rt.mp + rt.maxMp * 0.5));
@@ -4066,8 +4351,11 @@ export function createDungeon(canvas, opts = {}) {
       aiUsers: aiUsers.map((u) => ({ id: u.id, kind: u.kind, name: u.name, role: u.role, sprite: u.model.spriteKey, x: +u.x.toFixed(2), z: +u.z.toFixed(2), alive: u.alive !== false, greeted: !!u.greeted })),
       aiBubbles: aiBubbles.length,
       telemetry: { hitsTaken: lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun ? lastState.rpg.dungeon.activeRun.hitsTaken || 0 : 0, potionsUsed: lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun ? lastState.rpg.dungeon.activeRun.potionsUsed || 0 : 0, elapsedSec: telemetryRealSec(), elapsedSecRounded: +telemetryRealSec().toFixed(1), elapsedSimSec: +Math.max(0, time - (telemetry.baseTime || 0)).toFixed(1) },
-      shaderFx: { enabled: shaderFx.enabled, actorShader: !!(player.uniforms && player.uniforms.uMapA), torch: [shaderFx.shared.uTorchWorld.value.x, shaderFx.shared.uTorchWorld.value.y, shaderFx.shared.uTorchWorld.value.z].map((v) => +v.toFixed(2)), torchIntensity: +shaderFx.shared.uTorchIntensity.value.toFixed(3), fogLayers: shaderFx.fogLayers.length, embers: shaderFx.embers ? 150 : 0, arcOn: !!shaderFx.arcOn, rigs: aiUsers.filter((u) => u.model && u.model.rig).length },
+      shaderFx: { enabled: shaderFx.enabled, actorShader: !!(player.uniforms && player.uniforms.uMapA), torch: [shaderFx.shared.uTorchWorld.value.x, shaderFx.shared.uTorchWorld.value.y, shaderFx.shared.uTorchWorld.value.z].map((v) => +v.toFixed(2)), torchIntensity: +shaderFx.shared.uTorchIntensity.value.toFixed(3), fogLayers: shaderFx.fogLayers.length, fogVis: shaderFx.fogGroup ? shaderFx.fogGroup.visible : null, embers: shaderFx.embers ? 150 : 0, arcOn: !!shaderFx.arcOn, rigs: aiUsers.filter((u) => u.model && u.model.rig).length,
+        uniforms: player.uniforms ? { amb: shaderFx.shared.uAmbient.value.toArray().map((v) => +v.toFixed(2)), exp: +shaderFx.shared.uExposure.value.toFixed(2), rimCol: shaderFx.shared.uRimColor.value.toArray().map((v) => +v.toFixed(2)), rimInt: +(player.uniforms.uRimIntensity ? player.uniforms.uRimIntensity.value : -1).toFixed(2), rimPow: +(player.uniforms.uRimPower ? player.uniforms.uRimPower.value : -1).toFixed(2), hitFlash: +(player.uniforms.uHitFlash ? player.uniforms.uHitFlash.value : -1).toFixed(2), texReady: !!(player.uniforms.uMapA && player.uniforms.uMapA.value && player.uniforms.uMapA.value.image) } : null } ,
       arrows: arrows.length,
+      auto: { on: autoHunt, potT: +autoPotT.toFixed(2), magnetRadius: MAGNET_RADIUS },
+      batch5: { field: cfg.isField ? cfg.fieldBiome : null, biome: fieldBiome ? fieldBiome.key : null, villageAssets: villageAssets ? Object.keys(villageAssets) : [], projectilePool: projPool ? projPool.stats() : null, telemetry: { active: telemetry.active, runId: telemetry.runId, elapsedSec: +telemetryRealSec().toFixed(2) } },
       lights: { amb: ambient.intensity, hemi: hemi.intensity, moon: moon.intensity, fog: scene.fog.density, exp: renderer.toneMappingExposure, torches: torchLights.length },
       runId: currentRunId, time: +time.toFixed(2), frames, renders,
       player: { x: +playerObj.x.toFixed(2), z: +playerObj.z.toFixed(2), hp: rt ? rt.hp : 0, mp: rt ? Math.round(rt.mp) : 0, maxHp: rt ? rt.maxHp : 0, maxMp: rt ? rt.maxMp : 0, faceX: +playerObj.faceX.toFixed(2), faceZ: +playerObj.faceZ.toFixed(2) },
@@ -4091,11 +4379,14 @@ export function createDungeon(canvas, opts = {}) {
     get ready() { return true; },
     enter, leave, syncState, resize, cast, dodge,
     debug,
-    setMove(x, z) { joy = { x: clamp(+x || 0, -1, 1), z: clamp(+z || 0, -1, 1) }; },
+    // Batch 5 — 조이스틱 미세 조작 곡선(pow(mag,1.4)): 기울인 거리에 따라 부드럽게 가속
+    setMove(x, z) { let jx = clamp(+x || 0, -1, 1), jz = clamp(+z || 0, -1, 1); const m = Math.hypot(jx, jz); if (m > 1e-4) { const c = Math.pow(Math.min(1, m), 1.4) / m; jx *= c; jz *= c; } joy = { x: jx, z: jz }; },
     setAttackHeld(v) { attackHeld = !!v; },
     setPlayerPos(x, z) { playerObj.x = x; playerObj.z = z; playerObj.vx = 0; playerObj.vz = 0; },
     /** Batch 3~4 — 시련 180초 타임어택 계측: 프레임 상한과 분리된 실경과 초(반올림 전 값). */
     runTelemetry() { const sec = telemetryRealSec(); return { elapsedSec: sec, elapsedSecRounded: +sec.toFixed(1), elapsedSimSec: +Math.max(0, time - (telemetry.baseTime || 0)).toFixed(1), active: telemetry.active }; },
+    /** Batch 5 — QA/연출: 직업별 3D 투사체를 풀에서 직접 발사. */
+    fireProjectileVisual(kind, o = {}) { if (!projPool) return -1; return projPool.fire({ kind, x: playerObj.x, z: playerObj.z, dx: faceDir().x, dz: faceDir().z, ...o }); },
     /** Batch 4 — 현재 플레이어 좌표(타운 포탈 생성 지점). */
     playerPos() { return { x: +playerObj.x.toFixed(2), z: +playerObj.z.toFixed(2) }; },
     /** Batch 4 — 벨트 물약 효과 적용(fsm GUILD_BELT_EFFECT → 엔진 런타임 HP/MP). */
@@ -4112,6 +4403,11 @@ export function createDungeon(canvas, opts = {}) {
     /** Batch 3 — AI 모험가 말풍선 교체(Gemini BYOK 응답 도착 시). */
     aiUserSay(id, text) { const u = aiUsers.find((x) => x.id === id); if (u && text) { showAiBubble(u, String(text).slice(0, 160)); return true; } return false; },
     setFrozen(v) { frozen = !!v; },
+    /** Batch 5 — 🤖 자동 사냥 토글. 마을에서는 무시된다. */
+    setAutoHunt(v) { autoHunt = !!v && !(cfg && cfg.isVillage); return autoHunt; },
+    isAutoHunt() { return autoHunt; },
+    /** Batch 5 — QA/튜닝: 안개 레이어·블룸·노출을 즉시 조정(실화면 검수용). */
+    tuneFx(o = {}) { if (o.fogVisible != null && shaderFx.fogGroup) shaderFx.fogGroup.visible = !!o.fogVisible; if (o.bloom != null) bloomCtl.strength = +o.bloom; if (o.bloomThreshold != null) bloomCtl.threshold = +o.bloomThreshold; if (o.exposure != null) renderer.toneMappingExposure = +o.exposure; if (o.shaderExposure != null) shaderFx.shared.uExposure.value = +o.shaderExposure; if (o.rimIntensity != null && player.uniforms && player.uniforms.uRimIntensity) player.uniforms.uRimIntensity.value = +o.rimIntensity; return true; },
     /** QA: 렌더 없이 게임 시간을 진행(헤드리스 SwiftShader 저프레임 대응) */
     simulate(sec) { const n = Math.min(600, Math.round((+sec || 0) * 60)); for (let i = 0; i < n; i++) update(1 / 60); onHud(makeHudSnapshot()); return +time.toFixed(2); },
     // QA: 모든 살아 있는 적 처치(실제 처치 경로 → fsm DUNGEON_KILL)
@@ -4131,6 +4427,9 @@ export function createDungeon(canvas, opts = {}) {
     refillPotions(kind) { if (!rt) return false; if (kind === 'hp') rt.potions.hp = Rules.POTION_CHARGES; else if (kind === 'mp') rt.potions.mp = Rules.POTION_CHARGES; else return false; burst(playerObj.x, 1.3, playerObj.z, 10, kind === 'hp' ? 0x5cff8a : 0x5aa8ff, { size: 0.22, speed: 2.2, ttl: 0.5, grav: -2 }); return true; },
     dispose() {
       leave();
+      try { if (villageAssets) for (const k of Object.keys(villageAssets)) villageAssets[k].dispose && villageAssets[k].dispose(); } catch (e) { /* noop */ }
+      try { if (fieldBiome) fieldBiome.dispose(); } catch (e) { /* noop */ }
+      try { if (projPool) projPool.dispose(); } catch (e) { /* noop */ }
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       composer?.dispose?.();

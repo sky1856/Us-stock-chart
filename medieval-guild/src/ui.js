@@ -487,34 +487,10 @@ function stageHtml(state, sv) {
 }
 
 /* ───────────── 타이틀 ───────────── */
+// Batch 5 — 타이틀은 모닥불 캐릭터 선택 화면(charselect.js 오버레이)이 담당한다.
+// 기존 무역 타이틀 마크업은 제거하고, 오버레이가 뜨기 전 빈 무대만 남긴다.
 function titleStage(state) {
-  return `
-  <section class="sw-title">
-    <div class="sw-title-copy">
-      <span class="sw-kicker">DARK SALT · 다크 RPG · CHAPTER I~III</span>
-      <h1>다크 솔트</h1>
-      <p>검은 소금의 빚을 든 기사 아셀과 세 동료가<br>심연의 군주 아즈고라스를 향해 — 3D 핵앤슬래시로 내려간다.</p>
-      <div class="sw-chips"><span>3D 핵앤슬래시</span><span>2.5D 실사 스프라이트</span><span>4직업 · 궁수</span><span>거점 마을</span><span>액트 지도 웨이포인트</span></div>
-      <div class="sw-hero-class" role="radiogroup" aria-label="주인공 클래스 선택">
-        ${DgRules.HERO_CLASS_ORDER.map((id) => {
-          const c = DgRules.HERO_CLASSES[id];
-          const cur = (state.rpg && state.rpg.heroClass) || 'warrior';
-          return `<button class="sw-class-card ${cur === id ? 'on' : ''}" data-act="hero-class" data-class="${id}" role="radio" aria-checked="${cur === id}"><i>${c.icon}</i><b>${esc(c.name)}</b><em>${esc(c.role)}</em><small>${esc(c.desc)}</small></button>`;
-        }).join('')}
-      </div>
-      <div class="sw-hero-gender" role="radiogroup" aria-label="주인공 성별 선택">
-        <span class="sw-gender-lbl">성별</span>
-        <button class="sw-gender-btn ${((state.rpg && state.rpg.heroGender) || 'M') === 'M' ? 'on' : ''}" data-act="hero-gender" data-gender="M" role="radio" aria-checked="${((state.rpg && state.rpg.heroGender) || 'M') === 'M'}">♂ 남성</button>
-        <button class="sw-gender-btn ${((state.rpg && state.rpg.heroGender) || 'M') === 'F' ? 'on' : ''}" data-act="hero-gender" data-gender="F" role="radio" aria-checked="${((state.rpg && state.rpg.heroGender) || 'M') === 'F'}">♀ 여성</button>
-        <small class="sw-gender-hint">4직업 모두 남/여 2.5D 실사 스프라이트 — 남성·여성을 고르면 외형이 바로 바뀝니다.</small>
-      </div>
-    </div>
-    <div class="sw-title-actions">
-      <button class="sw-btn sw-primary" data-act="start">심연으로 내려간다</button>
-      ${state.flags.savedExists ? '<button class="sw-btn sw-ghost" data-act="continue">이어서</button>' : ''}
-    </div>
-    <div class="sw-title-foot"><span>DARK SALT · Three.js · UnrealBloom · 체력/마나 구체 · 보스 레이드</span><button data-act="mute">${state.settings.sfx ? '소리 켜짐' : '소리 꺼짐'}</button></div>
-  </section>`;
+  return '';
 }
 
 /* ───────────── 드로어 ───────────── */
@@ -1270,7 +1246,7 @@ function onClick(ev) {
   const a = el.dataset.act;
   const st = s();
   switch (a) {
-    case 'hero-class': dispatch({ type: 'SET_HERO_CLASS', value: el.dataset.class }); render(); break;
+    case 'hero-class': dispatch({ type: 'SET_HERO_CLASS', value: el.dataset.class }); if (el.dataset.gender) dispatch({ type: 'SET_HERO_GENDER', value: el.dataset.gender }); render(); break;
     case 'hero-gender': dispatch({ type: 'SET_HERO_GENDER', value: el.dataset.gender }); render(); break;
     case 'start': if (run({ type: 'START_GAME' })) { ui.drawer = null; run({ type: 'ENTER_DUNGEON', village: true }); render(); } break;
     case 'continue': if (dispatch({ type: 'CONTINUE' })) { ui.drawer = null; if (s().phase === 'HUB') run({ type: 'ENTER_DUNGEON', village: true }); render(); } break;

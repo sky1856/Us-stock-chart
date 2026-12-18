@@ -110,6 +110,9 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     pg.goto(f'{base}/medieval-guild/', wait_until='load', timeout=90000)
     pg.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=90000)
     pg.wait_for_timeout(400)
+    # Batch 5 — 첫 진입 트레일러 모달(Skip) → 모닥불 캐릭터 선택 화면이 타이틀을 대신한다.
+    sj(pg, "() => { const t=document.getElementById('trailerModal'); if (t && !t.hidden) { const b=document.getElementById('trailerSkip'); if (b) b.click(); } const ts=document.getElementById('trailerSkip'); if (ts) ts.click(); }")
+    pg.wait_for_timeout(350)
     if not mobile:
         if not LITE: shot(pg, os.path.join(shots_dir, f'guild-title-{tag}.png'))
     rec['title'] = pg.title()
@@ -121,10 +124,11 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     # ── 시작 → 거점 마을(다크 RPG 메인 무대) + 1막 서사/컷신 ──
     # 타이틀 주인공 클래스·성별 선택 — 4직업(전사·마법사·도적·궁수) + 남/여 토글 확인(최종은 전사·남성으로 시작)
     if not mobile:
-        cls_ok = sj(pg, "() => { const out = {}; for (const c of ['mage', 'rogue', 'ranger', 'warrior']) { const b = document.querySelector('[data-act=hero-class][data-class=' + c + ']'); if (b) b.click(); out[c] = window.__SW.state.rpg.heroClass; } for (const g of ['F', 'M']) { const b = document.querySelector('[data-act=hero-gender][data-gender=' + g + ']'); if (b) b.click(); out['g' + g] = window.__SW.state.rpg.heroGender; } return out; }")
+        # Batch 5 — 모닥불 캐릭터 선택 화면: 8종 실사 스프라이트(남/여 4직업) 클릭으로 선택
+        cls_ok = sj(pg, "() => { const out = {}; for (const c of ['mage', 'rogue', 'ranger', 'warrior']) { const b = document.querySelector('.cs-sprite[data-class=' + c + '][data-gender=M]') || document.querySelector('[data-act=hero-class][data-class=' + c + ']'); if (b) b.click(); out[c] = window.__SW.state.rpg.heroClass; } for (const g of ['F', 'M']) { const b = document.querySelector('.cs-sprite[data-class=warrior][data-gender=' + g + ']') || document.querySelector('[data-act=hero-gender][data-gender=' + g + ']'); if (b) b.click(); out['g' + g] = window.__SW.state.rpg.heroGender; } return out; }")
         rec['hero_class_pick'] = cls_ok
         checks.append((f'{tag}: 주인공 4직업(전사·마법사·도적·궁수)+성별(남/여) 선택', cls_ok.get('mage') == 'mage' and cls_ok.get('rogue') == 'rogue' and cls_ok.get('ranger') == 'ranger' and cls_ok.get('warrior') == 'warrior' and cls_ok.get('gF') == 'F' and cls_ok.get('gM') == 'M'))
-    sj(pg, "() => { const b = document.querySelector('[data-act=start]'); if (b) b.click(); }")
+    sj(pg, "() => { const b = document.getElementById('csStart') || document.querySelector('[data-act=start]'); if (b) b.click(); }")
     pg.wait_for_timeout(900)
     rec['start_overlays'] = handle_overlays(pg)
     pg.wait_for_timeout(900)
@@ -399,7 +403,7 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     pg.on('response', lambda r: errors.append(f'HTTP {r.status} {r.url[:140]}') if r.status >= 400 else None)
     pg.goto(f'{base}/medieval-guild/', wait_until='load', timeout=90000)
     pg.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=90000)
-    cont = sj(pg, "() => { const b = document.querySelector('[data-act=continue]'); if (b) { b.click(); return true; } return false; }")
+    cont = sj(pg, "() => { let b = document.getElementById('csContinue') || document.querySelector('[data-act=continue]'); if (b) { if (b.closest('#csBranch') && b.closest('#csBranch').hidden) { const nc=document.getElementById('csNew'); if (nc) { nc.click(); return false; } } b.click(); return true; } return false; }")
     rec['continue_btn'] = cont
     pg.wait_for_timeout(900)
     handle_overlays(pg)

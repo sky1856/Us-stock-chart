@@ -199,3 +199,60 @@
 | `qa/live_dungeon.py --lite --mobile-only` (844×390) | **51/51 PASS** · 콘솔 에러 0 · 404 0 (boss_raids 표본 80→220 스텝 안정화) |
 
 - 실화면 캡처: `downloads/dark-salt-b4-village.png`(마을 창고 라벨) · `dark-salt-b4-adventure.png`/`dark-salt-b4-advance.png`(모험 탭·전직) · `dark-salt-b4-vault.png`/`dark-salt-b4-cube.png`(창고·큐브·난이도·벨트) · `dark-salt-b4-dungeon.png`(셰이더 전투·벨트 HUD) · `dark-salt-b4-actmap.png`(난이도 버튼) · `dark-salt-b4-mobile.png`(모바일 HUD) · `dark-salt-b4-mobile-adventure.png`.
+
+---
+
+## Batch 5 — 《다크 솔트》 5차 조립 (새 마을 · 야외 필드 · 모닥불 캐릭터 선택 · 3D 투사체 · 자동 사냥 · 가방 3단 · 프리미엄 HUD)
+
+### 1. 거점 마을 리모델링 (`src/dungeon/asset_{forge,tavern,stash,gate_waypoint}.js` + `tex-*.png`·`mat-*.png`)
+- `dungeon3d.js` 마을 빌더에 고딕 대장간(`createForge` -10.2,-6.8) · 붉은 등불 선술집(`createTavern` -5.8,-8.8) · 철제 개인창고(`createStash` 12.5,-8.5) · 성문+웨이포인트(`createGateWaypoint` 서쪽 벽 -15.5,1.0) 배치. 매 프레임 `update(t,dt)`, 씬 전환 `dispose()`.
+- 포인트라이트 예산: 마을 횃불 ≤ 4 · 에셋 자체 조명 최소(대장간 1/3 · 선술집 1/2 · 창고 0 · 성문 1/4 · 웨이포인트 0).
+- **남쪽(+Z, 카메라 쪽) 성벽은 높이 0.6 난간으로 낮추고**, 성문·고딕 건물은 북/서/동쪽 위주로 배치해 카메라 시야를 가리지 않는다(던전도 남벽 난간화 · 남쪽 기둥 스텁 0.58).
+- 성문 상호작용 → 야외 사냥 필드 3종 선택 모달 → `DUNGEON_ENTER_FIELD`(fsm) → `town_field_gates` 어댑터 기록.
+
+### 2. 야외 사냥 필드 3바이옴 (`src/dungeon/field_biomes.js`)
+- Act I 피의 황야(biome 0 `blood_moor`) · Act II~III 저주받은 숲·묘비(biome 1 `cursed_forest`) · Act IV 지옥 성채 황무지(biome 2 `infernal_wastes`).
+- `Rules.FIELDS`·`fieldConfig(act)`·`runConfig(run)`·`clearTargetForRun(run)`. `activeRun.field`(0..2/null) · `theme:'field'`로 기존 전투 파이프라인 재사용, 진입 시 `fieldBiomes.applyTo(scene,renderer)` + 매 프레임 `animate(t)`, 씬 전환 dispose.
+
+### 3. 접속 흐름 — 36초 트레일러(Skip) + 디아2 모닥불 캐릭터 선택 (`src/charselect.js` · `styles/charselect.css`)
+- `assets/videos/dark-salt-trailer-complete.mp4` 첫 진입 모달 자동 재생 + `Skip` + 다시보기(`#csTrailerBtn`) · `localStorage ds:trailerSeen:v1`.
+- 모닥불 캔버스 배경 위 **남·여 4직업(전사·마법사·암살자·궁수) 8종 실사 스프라이트**, 선택 캐릭터 확대 강조 + 이름 입력(`SET_HERO_NAME`) + 모험 시작 / 세이브 시 `이어하기`·`새 캐릭터` 분기.
+
+### 4. 직업별 3D 투사체 풀 40 + 신규 블록 11 + BGM 2곡
+- `src/dungeon/projectile_pool3d.js` — 화살(멀티샷 부채꼴)·파이어볼(불씨 꼬리/폭발)·메테오·회전 독단검(잔상)·검기 파동. 40슬롯 고정 풀, 시드 rng.
+- 뮤즈 N~S 6블록(`town_field_gates`·`shrines_curses`·`paragon_endless_rift`·`projectile_skills`·`act_boss_mechanics`·`npc_services_lore`) + 정본 5차 5블록(`skill_mastery`·`pet_companions`·`cursed_pacts`·`daily_bounties`·`transmog_titles`) → `batch5_blocks.js` 어댑터, `guild_modules.js` `b5` 상태. (19번 `guild_caravan`·28번 `tavern_cooking` 제외.)
+- BGM `guild-bgm-boss.mp3`(보스전) · `guild-bgm-field.mp3`(야외 필드) 자동 재생.
+
+### 5. 🤖 자동 사냥(AUTO) · 자동 조준 · 자석 루팅 · 보스 처치 연출
+- HUD `🤖 자동 ON/OFF` 토글(던전·야외 필드, 마을 숨김). 가장 가까운 적 추적(원거리 직업 사거리 유지) · 기본 공격+쿨 스킬 자동 발사 · 보스 예고 장판 회피(구르기) · HP 35% 이하 체력 물약(플라스크→벨트) · 드롭 우선 회수. 수동 입력(이동/공격/클릭) 즉시 우선.
+- 수동 공격·투사체 스킬도 `aimDir()`로 가장 가까운 적 자동 조준.
+- 자석 자동 루팅: 반경 **4.5m** 드롭이 부드럽게 흡인 → 0.95m 자동 획득(수동/자동 공통). 터치 편의용 드롭 라벨 크기·히트박스 강화.
+- 보스 처치: 화면 플래시 + 대형 폭발·충격파 + **전리품 분수**(vy 7.5~10.5) → 2.8초 여운 후 **BOSS SLAIN 정산 모달**(처치 경과 시간·처치 수·은화·경험치·강화석·전설·레이드 보상·획득 전리품 아이콘 목록·다음 행선지 안내·`[계속 탐험]`/`[마을로 귀환]`/`[액트 지도]`).
+
+### 6. 모바일 실기기 피드백 (아이폰 Safari 가로)
+- 겹침 3건: AI 말풍선은 HUD safe-zone에서 opacity 0(z-index 7) · 미니맵 상단 66px · 퀘스트/안내는 상단 중앙 접힌 칩 · 부채꼴(Q·E·1~4·회피·공격) 52px 재배치(중심 간 52px↑)·하단 safe-area 8~10px 여백. 마을은 전투 버튼 대신 큼직한 `상호작용` 버튼(모바일).
+- iOS 확대 방지: viewport `maximum-scale=1.0, user-scalable=no, viewport-fit=cover` · `touch-action:none`·user-select 차단(드로어 리스트만 pan-y) · `gesturestart/change`·`dblclick`·멀티터치 preventDefault · `visualViewport` resize → `--vvh`(100dvh) 캔버스 동기화.
+- 이동 속도 `PLAYER_SPEED_SCALE=0.68`(약 68%) + 조이스틱 `pow(mag,1.4)` 곡선.
+
+### 7. 가방 3단 UI + 고퀄리티 아이콘 + 프리미엄 HUD
+- `[장비]` 3단(모바일 가로 최적화): 좌 캐릭터 전신 실사 스프라이트+착용 6칸(등급 테두리) / 중앙 56px+ 아이콘 격자(3~4열)+`일반·매직 일괄 판매` / 우 고정 상세 패널(큰 글씨·등급 컬러·현재 장착 vs 선택 나란히 비교 ▲/▼·`교체 추천` 뱃지·룬/소켓/접사·`[장착]`/`[판매]`/`[창고 보관]`/`[강화]`).
+- 아이콘: `assets/icons/*.png` 9종(무기 4종·투구·갑옷·방패·반지·목걸이) → 가방 격자·장착 슬롯·상세 패널·드롭 라벨·BOSS SLAIN 전리품 카드. `assets/skills/*.png` 9종 → 스킬 슬롯·물약 Q/E·벨트(Z/X/C/V)·모험 탭 직업 스킬 카드.
+- 버튼 고급화: 이중 황동·흑철 베젤 원형 버튼 · `:active scale(.93)` · conic-gradient 쿨타임 오버레이 + 숫자 · 흑철+금빛 헤어라인 상단 메뉴/드로어 · 룬 원반 황동 조이스틱.
+- 4차 셰이더 톤 보완: ACTOR_FS 이중 톤매핑·이중 감마 제거(OutputPass 단일 적용) → 실사 갑옷 질감 선명. 림 0.42·블룸 0.46·노출 1.3.
+
+### 검증 (Batch 5)
+| 스위트 | 결과 |
+|---|---|
+| `qa/run.html` | 81/81 PASS |
+| `qa/rpg_muse.html` | 46/46 PASS |
+| `qa/dungeon.html` (D18 갱신 + D89 신규) | 89/89 PASS |
+| `qa/muse_blocks.html` (뮤즈 N~S+정본 5차 11파일 추가 · 36파일) | 36/36 PASS |
+| `qa/lint_modules.py` | ✅ OK (모듈 61개) |
+| `qa/live_batch5.py` (1440×900 + 844×390) | **25/25 PASS** · 콘솔 에러 0 · 404 0 |
+
+- 실화면 캡처(`downloads/`): `dark-salt-b5-charselect.png` · `dark-salt-b5-village.png` · `dark-salt-b5-village-gate.png` · `dark-salt-b5-field-combat.png` · `dark-salt-b5-boss-slain.png` · `dark-salt-b5-mobile.png` · `dark-salt-b5-mobile-charselect.png` · `dark-salt-b5-inventory.png`.
+- Dot #139 리뷰 보완: 창고 인출 nonce(`depositSeq`+인출 순번)·확장 필드 보존(D81) · 포탈 왕복 시련 타이머 누적 유지 · `resume.js applyContinue`(ENDING 유지/TRANSIT 마을 재저장 보존, D88).
+- Dot #147 리뷰 3건 반영:
+  1. **잠긴 필드 진입(D89)**: `DUNGEON_ENTER_FIELD`는 `batch5EnterField()`(성문 `enterViaGate → via:'gate'` 무료)가 `ok===true`일 때만 원정·층·위치·`DUNGEON_DESCEND_RESULT`를 바꾼다. `can()`도 `batch5FieldGateState`(같은 원천 `b5.townField`)로 먼저 거부해 `act_locked` 등 실패 시 상태·보상·원장 무변경. 진행도 원천은 게임 액트 정화(`DUNGEON_KILL` 1·2층 정화 → 안다리엘·두리엘, `DUNGEON_VICTORY` 아즈고라스 → 메피스토, 균열 정화 → 디아블로)뿐이며, 구세이브(`clears>0`)는 `Save.load` 보정(`batch5SyncTownProgress`). 야외 필드 귀환(`DUNGEON_TO_VILLAGE`·`DUNGEON_EXIT`·타운 포탈)은 관문 위치를 같은 액트 마을로 되돌리고, 성문 필드 모달·모험 탭 필드 버튼·액트 지도(야외 사냥터 표시·Act IV 개방)가 모두 `batch5FieldGateStates`/`batch5ActProgress`를 읽는다.
+  2. **D81 4차 저장 호환**: 4차 인출 ID `vaultId:uid`(`vault-1:va`)가 `vaultApplied`에 기록돼 재인출이 `already_applied`로 막히던 저장을 그대로 `Save.save/load` 후, 새 인출 ID(`vaultId:uid:d<depositSeq>:w<seq>`)로 별도 초기화 없이 인출·확장 필드 보존 확인.
+  3. **가방 추천 라벨**: `compareWithEquipped`(기본 장비 스탯 점수만·룬·오브·세트 제외)임을 드러내도록 `▲ 기본 장비 점수 기준 추천` / `▼ 기본 장비 점수 기준 현 장비가 더 좋음` + 툴팁으로 수정.

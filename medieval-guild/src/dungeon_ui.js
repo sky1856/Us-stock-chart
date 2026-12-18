@@ -47,6 +47,12 @@ const ACT_MAP_ACTS = [
 ];
 const ACT_ROMAN = { 0: '거점', 1: 'ACT I', 2: 'ACT II', 3: 'ACT III' };
 
+/* Batch 5 — 야외 필드 관문 해금 문구. 해금 원천은 fsm 진입 판정과 같은 b5.townField(batch5FieldGateStates)뿐이다. */
+function fieldGateLockText(gs) {
+  if (gs && gs.requiredBossName) return '「' + gs.requiredBossName + '」 격파 후 해금';
+  return '이전 액트 보스 격파 후 해금';
+}
+
 const s = () => env.store.state;
 
 export function initDungeon(opts) {
@@ -67,6 +73,9 @@ export function initDungeon(opts) {
     onHurt: () => pulseHurt(),
     onBossHazard: (kind, data) => { if (kind === 'enrage') banter('enrage', { who: '코르반', persona: '코르반 — 은빛 길드의 전위 탱커, 과묵하고 단단한 말투.' }); else if (kind === 'charge') banter('hazard_charge', { who: '리아', persona: '리아 — 소문상, 영리하고 빠른 말투.' }); else if (kind === 'eruption') banter('hazard_eruption', { who: '리아', persona: '리아 — 소문상, 영리하고 빠른 말투.' }); else if (kind === 'sweep') banter('hazard_sweep', { who: '코르반', persona: '코르반 — 은빛 길드의 전위 탱커.' }); },
     onVillageInteract: (id) => interactVillage(id),
+    // Batch 5 — 보스 처치 순간 화면 플래시(웅장한 클리어 연출)
+    onBossSlain: () => { if (els.bossFlash) { els.bossFlash.classList.remove('on'); void els.bossFlash.offsetWidth; els.bossFlash.classList.add('on'); } },
+    onMapPing: undefined,
     // Batch 3 — AI 모험가 대사: 로컬 말풍선 즉시 표시 후 Gemini BYOK 응답이 오면 말풍선 교체(키 없으면 로컬 유지·외부 호출 0)
     onAiBanter: (event, data) => {
       Banter.requestBanter(event, { ...data, seed: String((s() && s().turn) || 0) })
@@ -91,6 +100,7 @@ function buildShell() {
     <canvas id="dungeonCanvas" class="dg-canvas" aria-label="심연 던전 3D"></canvas>
     <div class="dg-vignette" aria-hidden="true"></div>
     <div class="dg-hurt" id="dgHurt" aria-hidden="true"></div>
+    <div class="dg-bossflash" id="dgBossFlash" aria-hidden="true"></div>
     <div class="dg-fx" id="dgFx" aria-hidden="true"></div>
     <header class="dg-topbar">
       <div class="dg-zone">
@@ -105,6 +115,7 @@ function buildShell() {
         <button type="button" class="dg-tb" data-dg="craft" title="제작 — 오브 · 스킬 젬 · 패시브">제작</button>
         <button type="button" class="dg-tb" data-dg="adventure" title="모험 — 전직 · 투기장 · 파견 · 유물 감정 · 부적 · 창고 · 큐브">모험</button>
         <button type="button" class="dg-tb" data-dg="story" title="연대기 · 스토리">연대기</button>
+        <button type="button" class="dg-tb dg-tb-auto" data-dg="auto" id="dgAutoBtn" title="자동 사냥 (AUTO) — 토글" aria-pressed="false">🤖 자동</button>
         <button type="button" class="dg-tb dg-tb-map" data-dg="actmap" title="액트 지도 — 디아블로2식 웨이포인트 (사냥터·던전)">🗺️ 액트 지도</button>
         <button type="button" class="dg-tb dg-tb-icon" data-dg="settings" aria-label="설정">☰</button>
       </div>
@@ -136,6 +147,7 @@ function buildShell() {
     <div class="dg-joy" id="dgJoy" aria-label="가상 조이스틱"><div class="dg-joy-ring"></div><div class="dg-joy-knob" id="dgJoyKnob"></div></div>
     <button type="button" class="dg-attack" id="dgAttack" aria-label="기본 공격">⚔<span>공격</span></button>
     <button type="button" class="dg-dodge" id="dgDodge" aria-label="구르기 회피 (Space)">💨<span>회피</span></button>
+    <button type="button" class="dg-vact" id="dgVillageAct" aria-label="상호작용 — 시설·NPC·성문 열기" hidden><i>🤝</i><b>상호작용</b><em>시설 · NPC · 성문</em></button>
     <div class="dg-vlabels" id="dgVLabels"></div>
     <div class="dg-belt" id="dgBelt" aria-label="벨트 물약 4슬롯"></div>
     <div class="dg-interact" id="dgInteract" hidden></div>
@@ -204,6 +216,9 @@ function buildShell() {
   els.cutSound = document.getElementById('dgCutSound');
   els.cutSkip = document.getElementById('dgCutSkip');
   els.hurt = document.getElementById('dgHurt');
+  els.autoBtn = document.getElementById('dgAutoBtn');
+  els.bossFlash = document.getElementById('dgBossFlash');
+  els.vact = document.getElementById('dgVillageAct');
   // 스킬 바 — 기본 공격 + 직업 스킬 4 + 체력 물약 + 마나 물약(미니)
   buildSlotButtons('warrior');
   if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('is-touch');
@@ -218,6 +233,21 @@ function buildShell() {
 }
 
 const bgm = { el: null, cur: null, enabled: true };
+/** Batch 5 — 디아4 스타일 스킬·물약·회피 아이콘(assets/skills/*.png). */
+function skillIconImg(id) {
+  let f = 'basic_attack.png';
+  if (id === 'attack') f = 'basic_attack.png';
+  else if (id === 'whirlwind' || id === 'smash' || id === 'roar') f = 'whirlwind.png';
+  else if (id === 'charge' || id === 'dash' || id === 'shadowdash') f = 'dash.png';
+  else if (id === 'meteor' || id === 'chain' || id === 'manashield') f = 'frost_meteor.png';
+  else if (id === 'flamewave' || id === 'fireball') f = 'fireball.png';
+  else if (id === 'shadowflurry' || id === 'bladefan' || id === 'mark') f = 'poison_dagger.png';
+  else if (/shot|volley|arrow|multishot|pierce/.test(String(id))) f = 'multishot.png';
+  else if (id === 'potion_hp') f = 'hp_potion.png';
+  else if (id === 'potion_mp') f = 'mp_potion.png';
+  return `<img class="dg-skill-img" src="./assets/skills/${f}" alt="" draggable="false">`;
+}
+
 function buildSlotButtons(cls) {
   const c = Rules.HERO_CLASSES[cls] ? cls : 'warrior';
   if (!els.slots || els.slots.dataset.class === c) return;
@@ -225,26 +255,28 @@ function buildSlotButtons(cls) {
   const bars = Rules.classSkillBars(c);
   els.slots.innerHTML = bars.map((sk) => `
     <button type="button" class="dg-slot ${sk.id === 'attack' ? 'is-attack' : ''}" data-skill="${sk.id}" title="${esc(sk.desc || sk.name)}">
-      <span class="dg-slot-ico">${SKILL_ICON[sk.id] || '✦'}</span>
+      <span class="dg-slot-ico">${skillIconImg(sk.id)}</span>
       <span class="dg-slot-name">${esc(sk.name)}</span>
       <kbd class="dg-slot-key">${esc(sk.keyLabel)}</kbd>
       <i class="dg-slot-cd" data-cd="${sk.id}"></i>
+      <b class="dg-slot-cdnum" data-cdnum="${sk.id}"></b>
       <em class="dg-slot-charge" data-charge="${sk.id}"></em>
     </button>`).join('') + `
     <button type="button" class="dg-slot dg-slot-mini" data-skill="${Rules.MANA_POTION.id}" title="${esc(Rules.MANA_POTION.desc)}">
-      <span class="dg-slot-ico">${SKILL_ICON.potion_mp}</span>
-      <kbd class="dg-slot-key">E</kbd><i class="dg-slot-cd" data-cd="potion_mp"></i><em class="dg-slot-charge" data-charge="potion_mp"></em>
+      <span class="dg-slot-ico">${skillIconImg('potion_mp')}</span>
+      <kbd class="dg-slot-key">E</kbd><i class="dg-slot-cd" data-cd="potion_mp"></i><b class="dg-slot-cdnum" data-cdnum="potion_mp"></b><em class="dg-slot-charge" data-charge="potion_mp"></em>
     </button>`;
 }
 
 /** BGM 전환 — town(마을·대륙) / battle(던전·보스) / null(정지). */
 export function setBgm(kind) {
   if (!bgm.el) return;
-  if (kind !== 'town' && kind !== 'battle') { bgm.el.pause?.(); bgm.cur = null; return; }
+  // Batch 5 — town(마을) / battle(던전) / boss(보스전) / field(야외 사냥 필드) 4트랙
+  if (kind !== 'town' && kind !== 'battle' && kind !== 'boss' && kind !== 'field') { bgm.el.pause?.(); bgm.cur = null; return; }
   if (bgm.cur === kind) { if (bgm.enabled) bgm.el.play?.().catch(() => {}); return; }
   bgm.cur = kind;
   bgm.el.src = `./assets/audio/guild-bgm-${kind}.mp3`;
-  bgm.el.volume = kind === 'battle' ? 0.42 : 0.34;
+  bgm.el.volume = kind === 'boss' ? 0.5 : kind === 'battle' ? 0.42 : kind === 'field' ? 0.38 : 0.34;
   if (bgm.enabled) bgm.el.play?.().catch(() => {});
 }
 export function setBgmEnabled(on) {
@@ -267,6 +299,7 @@ function wireInputs() {
       else if (a === 'adventure') toggleDrawer('adventure');
       else if (a === 'story') toggleDrawer('story');
       else if (a === 'actmap' || a === 'trade') openActMap();
+      else if (a === 'auto') toggleAutoHunt();
       else if (a === 'settings') env.onOpenSettings?.();
       return;
     }
@@ -280,6 +313,8 @@ function wireInputs() {
     if (act) { handleAction(act.dataset.dgAct, act.dataset); return; }
     const close = e.target.closest('[data-dg-close]');
     if (close) { closeModal(); return; }
+    const va = e.target.closest('#dgVillageAct');
+    if (va && engine) { if (engine.villageNear && engine.villageNear()) engine.interactNearest(); else env.toast?.('시설·NPC·성문 가까이 다가가세요'); return; }
     const vlab = e.target.closest('[data-village]');
     if (vlab) { interactVillage(vlab.dataset.village); return; }
   });
@@ -319,6 +354,25 @@ function wireInputs() {
   els.video.addEventListener('loadeddata', () => { els.video.play?.().catch(() => {}); });
 }
 
+/** Batch 5 — 🤖 자동 사냥 토글(던전·야외 필드 전용, 마을에서는 꺼짐). */
+function toggleAutoHunt() {
+  if (!engine) return;
+  const st = s();
+  const run = st.rpg && st.rpg.dungeon ? st.rpg.dungeon.activeRun : null;
+  const inVillage = run && run.floor === 0;
+  if (inVillage) { env.toast?.('자동 사냥은 던전·야외 필드에서만 켜집니다'); return; }
+  const on = engine.setAutoHunt(!engine.isAutoHunt());
+  updateAutoBtn(on, inVillage);
+  env.toast?.(on ? '🤖 자동 사냥 ON — 수동 조작하면 즉시 우선합니다' : '🤖 자동 사냥 OFF');
+  env.play?.('tap');
+}
+function updateAutoBtn(on, inVillage) {
+  if (!els.autoBtn) return;
+  els.autoBtn.hidden = !!inVillage;
+  els.autoBtn.classList.toggle('on', !!on);
+  els.autoBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  els.autoBtn.textContent = on ? '🤖 자동 ON' : '🤖 자동 OFF';
+}
 function handleAction(act, data) {
   switch (act) {
     case 'equip': env.dispatch({ type: 'DUNGEON_EQUIP', uid: data.uid }); break;
@@ -344,6 +398,9 @@ function handleAction(act, data) {
     case 'hire': env.dispatch({ type: 'DUNGEON_HIRE', mercId: data.id }); break;
     case 'ally-toggle': env.dispatch({ type: 'DUNGEON_TOGGLE_ALLY', id: data.id }); if (engine) engine.syncState(s()); break;
     case 'warp': closeModal(); env.dispatch({ type: 'DUNGEON_WARP', floor: Number(data.floor) }); break;
+    case 'field-open': modal = { type: 'field' }; renderModal(); break;
+    case 'field-go': closeModal(); env.dispatch({ type: 'DUNGEON_ENTER_FIELD', act: Number(data.act) || 0 }); break;
+    case 'field-back': closeModal(); env.dispatch({ type: 'DUNGEON_TO_VILLAGE' }); break;
     case 'buy': env.dispatch({ type: 'DUNGEON_BUY_POTION', kind: data.kind }); closeModal(); break;
     case 'inn': env.dispatch({ type: 'DUNGEON_INN' }); break;
     case 'to-village': closeModal(); if (s().phase === 'DUNGEON' && s().rpg.dungeon.activeRun && s().rpg.dungeon.activeRun.floor === 0) closeDrawer(); else env.dispatch({ type: 'DUNGEON_TO_VILLAGE' }); break;
@@ -375,6 +432,9 @@ function handleAction(act, data) {
     }
     case 'cut-play': playCutscene(data.act, { force: true }); break;
     case 'modal-close': closeModal(); break;
+    case 'village-act': if (engine) { if (engine.villageNear && engine.villageNear()) engine.interactNearest(); else env.toast?.('시설·NPC·성문 가까이 다가가세요'); } break;
+    case 'bulk-sell': bulkSellCommon(); break;
+    case 'continue-run': closeModal(); env.dispatch({ type: 'DUNGEON_NEXT_RUN' }); break;
     /* ── Batch 4 — 정본 4차 · 디아2 핵심 ── */
     case 'advance': env.dispatch({ type: 'GUILD_ADVANCE', branchId: data.branch }); renderDrawer(); break;
     case 'awaken': env.dispatch({ type: 'GUILD_AWAKEN' }); renderDrawer(); break;
@@ -466,6 +526,7 @@ function interactVillage(id) {
   else if (id === 'board') { toggleDrawer('guild', true); env.toast?.('길드 게시판 — [길드] 탭에서 세력 의뢰·시즌 시련·도감을 확인하세요'); }
   else if (id === 'campfire') { env.dispatch({ type: 'DUNGEON_INN' }); requestAdvice(); }
   else if (id === 'merc') toggleDrawer('allies', true);
+  else if (id === 'gate') { modal = { type: 'field' }; renderModal(); }
   else if (id === 'portal') {
     // Batch 4 — 타운 포탈로 귀환해 둔 상태라면 먼저 재진입, 아니면 액트 지도
     const pb = s().rpg && s().rpg.guild && s().rpg.guild.portalBelt;
@@ -483,7 +544,7 @@ function renderModalIfOpen() { if (modal) renderModal(); }
 /* ── 동기화(ui.render → 여기) ──────────────────────────────── */
 function cfg0Theme(state) {
   const run = state.rpg && state.rpg.dungeon && state.rpg.dungeon.activeRun;
-  return run ? Rules.floorConfig(run.floor).theme : 'village';
+  return run ? Rules.runConfig(run).theme : 'village';
 }
 
 export function syncDungeon(state) {
@@ -521,17 +582,20 @@ export function syncDungeon(state) {
     if (els.mhudCls) els.mhudCls.textContent = (hc.name || '전사') + ' · ' + (hc.role || '');
   }
   bgm.enabled = !(state.settings && state.settings.sfx === false);
-  setBgm(cfg0Theme(state) === 'village' ? 'town' : 'battle');
+  { const rc = Rules.runConfig(run); setBgm(rc.theme === 'village' ? 'town' : rc.theme === 'field' ? 'field' : (rc.isBoss ? 'boss' : 'battle')); }
   // 정적 헤더
-  const cfg = Rules.floorConfig(run.floor);
+  const cfg = Rules.runConfig(run);
   const sp = Story.storyProgress(state);
   const acts = Story.ACTS[Math.min(3, Math.max(1, sp.maxAct || 1))];
   els.act.textContent = cfg.floor === 0 ? (acts.title.split(' · ')[0] + ' · 거점') : (ACT_ROMAN[cfg.floor] || acts.title.split(' · ')[0]);
   els.floorName.textContent = cfg.name;
   els.minimapFloor.textContent = cfg.floor === 0 ? '거점' : cfg.floor + '층 · ' + cfg.name;
-  // 스킬바(마을에선 숨김)
+  // 스킬바(마을에선 숨김) · Batch 5 — 마을 전용 간편 HUD(상호작용 버튼) · 자동 사냥 토글 상태
   root.dataset.scene = cfg.theme;
   root.dataset.floor = String(cfg.floor);
+  const inVillageNow = cfg.floor === 0;
+  if (inVillageNow && engine && engine.isAutoHunt && engine.isAutoHunt()) engine.setAutoHunt(false);
+  updateAutoBtn(engine && engine.isAutoHunt ? engine.isAutoHunt() : false, inVillageNow);
   // 보스 처치 → 잠깐(전설 빛기둥이 떨어지는 걸 보여준 뒤) 승리 전이
   if (run.bossDefeated && !run.victory && !run.defeated && !victoryTimer) {
     victoryTimer = setTimeout(() => {
@@ -543,7 +607,7 @@ export function syncDungeon(state) {
         const tel = engine && engine.runTelemetry ? engine.runTelemetry() : null;
         env.dispatch({ type: 'DUNGEON_VICTORY', elapsedSec: tel ? tel.elapsedSec : undefined });
       }
-    }, 2000);
+    }, 2800); // Batch 5 — 보스 처치 후 2.8초 여운(플래시·폭발·전리품 분수·자석 흡수) 뒤에 클리어 모달
   }
   // 승리/패배/스토리 모달
   if (run.victory && !(modal && modal.type === 'victory')) { modal = { type: 'victory', run }; renderModal(); }
@@ -604,6 +668,12 @@ function onHud(h) {
     if (cdEl) cdEl.style.setProperty('--cd', h.cds[k] > 0.01 ? (h.cds[k] * 100).toFixed(0) + '%' : '0%');
     const chEl = els.slots.querySelector(`[data-charge="${k}"]`);
     if (chEl) chEl.textContent = k === 'potion_hp' ? '×' + h.potions.hp : k === 'potion_mp' ? '×' + h.potions.mp : '';
+    const cnEl = els.slots.querySelector(`[data-cdnum="${k}"]`);
+    if (cnEl) {
+      const totalCd = k === 'potion_hp' || k === 'potion_mp' ? 2.5 : ((Rules.classSkills(Rules.heroClassOf(st)).find((x) => x.id === k) || {}).cd || (k === 'attack' ? 0.5 : 0));
+      const rem = (h.cds[k] || 0) * totalCd;
+      cnEl.textContent = rem > 0.05 ? String(Math.ceil(rem)) : '';
+    }
   }
   // 보스 바
   if (h.boss) {
@@ -668,6 +738,16 @@ function onHud(h) {
     els.interact.hidden = false;
     els.interact.innerHTML = `<kbd>E</kbd> <b>${f.icon} ${esc(f.name)}</b><span>${esc(f.hint)}</span>`;
   } else els.interact.hidden = true;
+  // Batch 5 — 마을 전용 간편 HUD(상호작용 버튼) · 자동 사냥 토글 상태
+  if (els.vact) {
+    const inV = h.floor === 0 || h.isVillage;
+    els.vact.hidden = !inV;
+    if (inV) {
+      const nearF = h.villageNear && h.village ? h.village.find((x) => x.id === h.villageNear) : null;
+      const b = els.vact.querySelector('b'); if (b) b.textContent = nearF ? (nearF.icon + ' ' + nearF.name) : '상호작용';
+    }
+  }
+  if (els.autoBtn) updateAutoBtn(engine && engine.isAutoHunt ? engine.isAutoHunt() : false, h.floor === 0 || h.isVillage);
   // 미니맵
   drawMinimap(h);
   renderBelt(st, h);
@@ -682,13 +762,13 @@ function renderBelt(st, h) {
   const sig = belt.map((b) => (b ? b.potionId + ':' + b.count : '-')).join('|') + '|' + (inDungeon ? 1 : 0);
   if (els.belt.dataset.sig === sig) return;
   els.belt.dataset.sig = sig;
-  const icons = { minor_healing: '🧪', healing: '🧪', greater_healing: '🧪', minor_mana: '💧', mana: '💧', rejuvenation: '🍷' };
+  const beltIco = (id) => { const f = /mana/.test(id) ? 'mp_potion.png' : 'hp_potion.png'; return `<img class="dg-belt-img" src="./assets/skills/${f}" alt="">`; };
   const keys = ['Z', 'X', 'C', 'V'];
   els.belt.hidden = !inDungeon;
   els.belt.innerHTML = belt.map((b, i) => {
     const pot = b ? (GuildModules.BELT_POTIONS[b.potionId] || null) : null;
     const eff = pot ? (pot.hp ? 'HP +' + pot.hp : '') + (pot.hp && pot.mp ? ' · ' : '') + (pot.mp ? 'MP +' + pot.mp : '') : '';
-    return `<button type="button" class="dg-belt-slot ${b ? '' : 'empty'}" data-dg-act="belt-use" data-slot="${i}" ${b ? '' : 'disabled'} title="${b ? esc((pot ? pot.name : b.potionId) + ' — ' + eff) : '빈 슬롯'} (단축키 ${keys[i]})"><kbd>${keys[i]}</kbd><i>${b ? (icons[b.potionId] || '🧪') : '·'}</i><b>${b ? '×' + b.count : ''}</b></button>`;
+    return `<button type="button" class="dg-belt-slot ${b ? '' : 'empty'}" data-dg-act="belt-use" data-slot="${i}" ${b ? '' : 'disabled'} title="${b ? esc((pot ? pot.name : b.potionId) + ' — ' + eff) : '빈 슬롯'} (단축키 ${keys[i]})"><kbd>${keys[i]}</kbd><i>${b ? beltIco(b.potionId) : '·'}</i><b>${b ? '×' + b.count : ''}</b></button>`;
   }).join('');
 }
 
@@ -731,7 +811,8 @@ function drawMinimap(h) {
   c.lineWidth = 2;
   c.beginPath(); c.rect(x0, y0, b.x * 2 * sc, b.z * 2 * sc); c.fill(); c.stroke();
   // 장애물
-  const cfg = Rules.floorConfig(h.floor);
+  { const _r = s() && s().rpg && s().rpg.dungeon ? s().rpg.dungeon.activeRun : null; }
+  const cfg = (() => { const _r = s() && s().rpg && s().rpg.dungeon ? s().rpg.dungeon.activeRun : null; return _r && _r.field != null ? Rules.fieldConfig(_r.field) : Rules.floorConfig(h.floor); })();
   c.fillStyle = h.theme === 'abyss' ? '#7a2f14' : '#3c3a36';
   for (const ob of cfg.obstacles) { const [ox, oy] = pt(ob.x, ob.z); c.beginPath(); c.arc(ox, oy, Math.max(2.5, ob.r * sc * 0.8), 0, Math.PI * 2); c.fill(); }
   if (h.isVillage && h.village) {
@@ -806,21 +887,44 @@ function renderDrawer() {
 
 function statLine(label, v, suffix = '') { return `<span><em>${label}</em><b>${v}${suffix}</b></span>`; }
 
+/** Batch 5 — 디아블로4 스타일 고퀄리티 장비 아이콘(assets/icons/*.png) 경로. */
+function gearIconOf(gear) {
+  if (!gear) return './assets/icons/sword.png';
+  if (gear.slot === 'weapon') {
+    const nm = String((gear.name || '') + ' ' + (gear.en || '')).toLowerCase();
+    if (/활|장궁|평궁|단궁|bow|ranger/.test(nm)) return './assets/icons/bow.png';
+    if (/지팡이|마법|화염|staff|wand|orb|mage/.test(nm)) return './assets/icons/staff.png';
+    if (/단검|dagger|rogue|암살/.test(nm)) return './assets/icons/dagger.png';
+    return './assets/icons/sword.png';
+  }
+  if (gear.slot === 'helmet') return './assets/icons/helm.png';
+  if (gear.slot === 'armor') return './assets/icons/armor.png';
+  if (gear.slot === 'gloves') return './assets/icons/shield.png';
+  if (gear.slot === 'ring') return './assets/icons/ring.png';
+  if (gear.slot === 'boots') return './assets/icons/armor.png';
+  return './assets/icons/amulet.png';
+}
+
 function equipTab(st, dg) {
+  // Batch 5 — 가방 UI 개편: [장착 슬롯 + 아이콘 격자 그리드] 좌측 / [고정 상세·비교 패널] 우측 (모바일 가로 2단)
   const ps = Rules.playerStats(st);
   const dgs = Rules.equippedGearStats(dg);
   const inv = dg.inventory || [];
   const byUid = new Map(inv.map((it) => [it.uid, it]));
-  const slots = SLOT_ORDER.map((slot) => {
+  const slotBtn = (slot) => {
     const uid = dg.equipped[slot];
     const inst = uid ? byUid.get(uid) : null;
     const item = inst ? Rules.gearOfInstance(inst) : null;
-    return `<button type="button" class="dg-eq-slot ${item ? 'grade-' + item.grade : 'empty'}" data-dg-act="${item ? 'select' : 'none'}" data-uid="${uid || ''}" title="${item ? esc(item.name) + (inst && inst.lv ? ' +' + inst.lv : '') : SLOT_LABEL[slot]}">
-      <span class="dg-eq-ico">${item ? SLOT_ICON[slot] : SLOT_ICON[slot]}</span>
+    return `<button type="button" class="dg-eq-slot eq-${slot} ${item ? 'grade-' + item.grade : 'empty'}" data-dg-act="${item ? 'select' : 'none'}" data-uid="${uid || ''}" title="${item ? esc(item.name) + (inst && inst.lv ? ' +' + inst.lv : '') : SLOT_LABEL[slot]}">
+      <span class="dg-eq-ico">${item ? `<img src="${gearIconOf(item)}" alt="">` : SLOT_ICON[slot]}</span>
       <b>${item ? esc(item.name) + (inst && inst.lv ? ' +' + inst.lv : '') : SLOT_LABEL[slot]}</b>
-      <i>${item ? GRADE_LABEL[item.grade] + (item.muse ? ' · 접사' : '') : '빈 슬롯'}</i>
+      <i>${item ? GRADE_LABEL[item.grade] : '빈 슬롯'}</i>
     </button>`;
-  }).join('');
+  };
+  const heroCls = Rules.heroClassOf(st);
+  const heroG = Rules.heroGenderOf(st) === 'F' ? '-f' : '';
+  const heroPort = './assets/sprites/sprite-' + heroCls + heroG + '.png';
+  const curArmorGrade = (() => { const aUid = dg.equipped.armor || dg.equipped.weapon; const ai = aUid ? byUid.get(aUid) : null; const ag = ai ? Rules.gearOfInstance(ai) : null; return ag ? ag.grade : 'common'; })();
   const cells = [];
   for (let i = 0; i < 24; i++) {
     const inst = inv[i];
@@ -829,29 +933,54 @@ function equipTab(st, dg) {
     if (!item) { cells.push('<span class="dg-inv-cell empty"></span>'); continue; }
     const eq = Rules.isEquippedUid(dg, inst.uid);
     const lvTag = inst.lv ? `<em>+${inst.lv}</em>` : '';
+    const runeDots = Array.isArray(inst.runes) && inst.runes.length ? `<u class="dg-cell-runes">${inst.runes.map(() => '●').join('')}</u>` : (inst.socketCount ? `<u class="dg-cell-runes dim">${'○'.repeat(Math.min(2, inst.socketCount))}</u>` : '');
     cells.push(`<button type="button" class="dg-inv-cell grade-${item.grade} ${eq ? 'is-eq' : ''} ${drawer.selUid === inst.uid ? 'sel' : ''}" data-dg-act="select" data-uid="${inst.uid}" title="${esc(item.name)}${inst.lv ? ' +' + inst.lv : ''}">
-      <span>${SLOT_ICON[item.slot]}${lvTag}</span>${eq ? '<i>E</i>' : ''}</button>`);
+      <span class="dg-cell-ico"><img src="${gearIconOf(item)}" alt=""></span>${lvTag}${runeDots}${eq ? '<i>E</i>' : ''}</button>`);
   }
   const matTxt = Object.entries(dg.materials || {}).filter(([, n]) => n > 0).map(([k, n]) => (Rules.MATERIAL_LABEL[k] || k) + ' ' + n).join(' · ');
-  let detail = '<p class="dg-inv-hint">전리품을 선택하면 스탯 비교 · 장착 · 분해 · 대장간 강화를 할 수 있습니다.</p>';
+  const bulky = inv.some((it) => { const g = Rules.gearOfInstance(it); return g && g.grade !== 'legendary' && !Rules.isEquippedUid(dg, it.uid); });
+  let detail = '<div class="dg-bag-empty"><b>장비를 선택하세요</b><p>가방 격자의 아이템을 탭하면 오른쪽에 <em>현재 장착 장비와 나란한 비교</em>와 <em>[장착]·[판매]·[창고 보관]</em> 버튼이 표시됩니다.</p></div>';
   if (drawer.selUid) {
     const inst = byUid.get(drawer.selUid);
     const cmp = Rules.compareWithEquipped(dg, drawer.selUid);
     if (cmp) {
       const eqd = Rules.isEquippedUid(dg, drawer.selUid);
-      const diffs = Object.entries(cmp.diff).filter(([, v]) => v !== 0).map(([k, v]) => `<span class="${v > 0 ? 'up' : 'down'}">${k.toUpperCase()} ${v > 0 ? '+' : ''}${k === 'crit' ? Math.round(v * 100) + '%' : v}</span>`).join('');
+      const curUid = dg.equipped[cmp.slot];
+      const curInst = curUid ? byUid.get(curUid) : null;
+      const curItem = curInst ? Rules.gearOfInstance(curInst) : null;
+      const curStats = curItem ? Rules.gearStatsAtLevel(curItem, curInst.lv || 0) : {};
+      const candStats = Rules.gearStatsAtLevel(cmp.candidate, cmp.lv || 0);
+      const STAT_ROWS = [['atk', '공격력', ''], ['def', '방어력', ''], ['hp', '생명력', ''], ['mp', '마나', ''], ['crit', '치명타', '%'], ['speed', '이동', '']];
+      const diffRows = STAT_ROWS.map(([k, label, suf]) => {
+        const a = curItem ? (Number(curStats[k]) || 0) : 0, b = Number(candStats[k]) || 0;
+        const d = Math.round((b - a) * 1000) / 1000;
+        if (!a && !b) return '';
+        const fmt = (v) => k === 'crit' ? Math.round(v * 100) + '%' : String(Math.round(v * 100) / 100);
+        const arrow = d > 0 ? `<span class="up">▲ +${fmt(Math.abs(d))}</span>` : d < 0 ? `<span class="down">▼ −${fmt(Math.abs(d))}</span>` : '<span class="dim">±0</span>';
+        return `<li class="dg-cmp-row"><em>${label}</em><span class="dg-cmp-cur">${curItem ? fmt(a) : '—'}</span><span class="dg-cmp-new">${fmt(b)}</span>${arrow}</li>`;
+      }).filter(Boolean).join('');
       const sv = Rules.salvageValue(cmp.candidate);
       const quote = Rules.enhanceQuote(st, drawer.selUid);
       const enhTxt = quote.cost ? `강화 +${quote.level} → +${quote.level + 1} (성공률 ${Math.round(quote.rate * 100)}% · 은화 ${quote.cost.silver} · 강화석/철 ${quote.cost.iron_scrap}${quote.cost.salt_shard ? ' · 소금 파편 ' + quote.cost.salt_shard : ''})` : '최대 강화';
       const enhBtn = quote.level < Rules.MAX_ENHANCE
         ? `<button type="button" class="dg-btn primary" data-dg-act="enhance" data-uid="${drawer.selUid}" ${quote.ok ? '' : 'disabled'} title="${esc(quote.reason || '')}">⚒ 강화 — ${enhTxt}</button>${quote.ok ? '' : `<em class="dg-fine">${esc(quote.reason || '')}</em>`}`
         : '<em class="dg-fine">최대 강화(+10)에 도달했습니다.</em>';
+      const specials = [];
+      if (inst && inst.orbs) { const ov = GuildModules.orbViewOf(inst); if (ov && ov.mods.length) specials.push('<b>오브 속성</b> ' + esc(ov.mods.map((m) => (ORB_MOD_LABEL[m.stat] || m.stat) + ' +' + (m.stat === 'critChance' ? m.value + '%' : m.value)).join(' · '))); }
+      if (inst && Array.isArray(inst.affixes) && inst.affixes.length) specials.push('<b>접사</b> ' + esc(inst.affixes.map((a) => (a.label || '') + ' ' + (a.stat === 'crit' ? Math.round(a.value * 100) + '%' : a.value)).join(' · ')));
+      if (inst && Array.isArray(inst.runes) && inst.runes.length) specials.push('<b>룬</b> ' + esc(inst.runes.join(' · ')) + (inst.runewordId ? ' <i>(' + esc(inst.runewordId) + ')</i>' : ''));
+      if (inst && inst.socketCount) specials.push('<b>소켓</b> ' + (inst.sockets && inst.sockets.length ? inst.sockets.map((g) => esc(g ? ((Rules.MUSE.Legendary.getGem(g) || {}).name || g) : '빈 소켓')).join(' · ') : inst.socketCount + '칸'));
+      if (inst && inst.enchantLevel) specials.push('<b>인챈트</b> +' + inst.enchantLevel);
+      const specialHtml = specials.length ? `<ul class="dg-cmp-special">${specials.map((x) => `<li>${x}</li>`).join('')}</ul>` : '';
+      const curSpecial = curItem ? `<div class="dg-cmp-side cur"><span>현재 장착</span><b class="grade-${curItem.grade}"><img class="dg-cmp-ico" src="${gearIconOf(curItem)}" alt="">${esc(curItem.name)}${curInst && curInst.lv ? ' +' + curInst.lv : ''}</b><em>${statText(curStats) || '옵션 없음'}</em></div>` : '<div class="dg-cmp-side cur empty"><span>현재 장착</span><b>없음</b><em>빈 슬롯</em></div>';
+      // Batch 5 — Dot #147 보완: compareWithEquipped는 개별 장비의 기본 스탯 점수만 비교한다(룬·오브·세트·보석 효과 제외).
+      //   공용 playerStats 기반 실제 착용 전후 비교로 바꾸기 전에는 라벨에 기준을 그대로 드러낸다.
+      const recBadge = eqd ? '' : (cmp.score > 0 || (!curItem && cmp.candidate)) ? `<span class="dg-reco" title="룬·오브·세트 효과를 뺀 기본 장비 스탯 점수 비교입니다">▲ 기본 장비 점수 기준 추천 · 종합 +${Math.max(1, Math.round(Math.abs(cmp.score)))}점</span>` : (cmp.score < 0 ? '<span class="dg-reco down" title="룬·오브·세트 효과를 뺀 기본 장비 스탯 점수 비교입니다">▼ 기본 장비 점수 기준 현 장비가 더 좋음</span>' : '');
       let legendHtml = '';
       if (inst && inst.rarity) {
         const L = Rules.MUSE.Legendary;
         const rarity = L.getRarity(inst.rarity);
         const set = inst.setId ? L.getSet(inst.setId) : null;
-        const affixTxt = (inst.affixes || []).map((a) => esc((a.label || '') + ' ' + a.stat + ' +' + (a.stat === 'crit' ? Math.round(a.value * 100) + '%' : a.value))).join(' · ');
         const socketBtns = (inst.sockets || []).map((g, idx) => g
           ? `<button type="button" class="dg-btn ghost" data-dg-act="extract-gem" data-uid="${inst.uid}" data-idx="${idx}">${esc((L.getGem(g) || {}).name || g)} 추출</button>`
           : `<em class="dg-fine">빈 소켓 ${idx + 1}</em>`).join(' ');
@@ -860,38 +989,68 @@ function equipTab(st, dg) {
           return `<button type="button" class="dg-btn ghost" data-dg-act="socket-gem" data-uid="${inst.uid}" data-gem="${gemId}">${esc(gem ? gem.name : gemId)} ×${n} 장착</button>`;
         }).join(' ');
         legendHtml = `<div class="dg-id-lore"><em>${esc(rarity ? rarity.name : '')} · ${esc((L.getTemplate(inst.itemId) || {}).name || '')}</em>
-          <span>접사 — ${affixTxt || '없음'}</span>${set ? `<span>세트 ${esc(set.name)}: ${esc(set.desc2)} / ${esc(set.desc4)}</span>` : ''}
+          ${set ? `<span>세트 ${esc(set.name)}: ${esc(set.desc2)} / ${esc(set.desc4)}</span>` : ''}
           <div class="dg-id-sockets">소켓: ${socketBtns || '없음'} ${gemBtns}</div></div>`;
       }
-      let orbHtml = '';
-      if (inst && !inst.rarity && inst.orbs) {
-        const ov = GuildModules.orbViewOf(inst);
-        if (ov) orbHtml = `<div class="dg-id-lore"><em>오브 속성 — ${ORB_RARITY_LABEL[ov.rarity] || ov.rarity}</em><span>${ov.mods.length ? esc(ov.mods.map((m) => (ORB_MOD_LABEL[m.stat] || m.stat) + ' +' + (m.stat === 'critChance' ? m.value + '%' : m.value)).join(' · ')) : '속성 없음'}</span></div>`;
-      }
+      const vaultBtn = cmp.candidate.grade === 'legendary' && !eqd ? `<button type="button" class="dg-btn ghost" data-dg-act="vault-deposit" data-uid="${drawer.selUid}">🧰 창고 보관</button>` : '';
       detail = `<div class="dg-item-detail grade-${cmp.candidate.grade}">
-        <div class="dg-id-head"><span>${Rules.GRADE_EN[cmp.candidate.grade]}${cmp.lv ? ' +' + cmp.lv : ''}</span><b>${esc(cmp.candidate.name)}</b><i>${esc(cmp.candidate.en)} · ${SLOT_LABEL[cmp.candidate.slot]}</i></div>
-        <div class="dg-id-stats"><span>${statText(cmp.candidate.stats)}</span></div>
-        <div class="dg-id-diff"><em>장착 비교</em>${eqd ? '<span class="eq">현재 장착 중</span>' : (diffs || '<span class="dim">변화 없음</span>')}</div>
-        ${orbHtml}${legendHtml}
+        <div class="dg-id-head"><div class="dg-id-bigico grade-${cmp.candidate.grade}"><img src="${gearIconOf(cmp.candidate)}" alt=""></div><div class="dg-id-headtxt"><span>${Rules.GRADE_EN[cmp.candidate.grade]}${cmp.lv ? ' +' + cmp.lv : ''} · ${SLOT_LABEL[cmp.candidate.slot]}</span><b>${esc(cmp.candidate.name)}</b><i>${esc(cmp.candidate.en)}</i>${recBadge}</div></div>
+        <div class="dg-id-stats"><span>${statText(candStats)}</span></div>
+        <div class="dg-cmp-cols">${curSpecial}<div class="dg-cmp-side new"><span>선택한 장비</span><b class="grade-${cmp.candidate.grade}"><img class="dg-cmp-ico" src="${gearIconOf(cmp.candidate)}" alt="">${esc(cmp.candidate.name)}${cmp.lv ? ' +' + cmp.lv : ''}</b><em>${statText(candStats) || '옵션 없음'}</em></div></div>
+        <div class="dg-id-diff"><em>장착 비교 분석</em>${eqd ? '<span class="eq">현재 장착 중</span>' : ''}</div>
+        <ul class="dg-cmp-rows">${diffRows || '<li class="dg-cmp-row dim">스탯 변화 없음</li>'}</ul>
+        ${specialHtml}
+        ${legendHtml}
         <div class="dg-id-acts">
           ${eqd ? `<button type="button" class="dg-btn" data-dg-act="unequip" data-slot="${cmp.candidate.slot}">해제</button>`
-            : `<button type="button" class="dg-btn primary" data-dg-act="equip" data-uid="${drawer.selUid}">장착</button>`}
-          ${eqd ? '' : `<button type="button" class="dg-btn ghost" data-dg-act="salvage" data-uid="${drawer.selUid}">분해 (+${sv.silver} 은화 · 강화석 +${sv.stones})</button>`}
+            : `<button type="button" class="dg-btn primary" data-dg-act="equip" data-uid="${drawer.selUid}">⚔ 장착</button>`}
+          ${eqd ? '' : `<button type="button" class="dg-btn" data-dg-act="salvage" data-uid="${drawer.selUid}">💰 판매 (+${sv.silver} 은화 · 강화석 +${sv.stones})</button>`}
+          ${vaultBtn}
         </div>
         <div class="dg-id-acts dg-forge-acts">${enhBtn}</div>
       </div>`;
     }
   }
   return `
-    <section class="dg-sheet">
-      <div class="dg-eq-head"><h3>아셀 · Lv.${ps.level}${ps.title ? ' · ' + esc(ps.title) : ''}</h3><div class="dg-statgrid">
+    <section class="dg-sheet dg-bag">
+      <div class="dg-eq-head"><h3>${esc((st.rpg && st.rpg.heroName) || '아셀')} · Lv.${ps.level}${ps.title ? ' · ' + esc(ps.title) : ''}</h3><div class="dg-statgrid">
         ${statLine('공격력', ps.atk)}${statLine('방어력', ps.def)}${statLine('생명력', ps.maxHp)}${statLine('마나', ps.maxMp)}${statLine('치명타', Math.round(ps.crit * 100), '%')}
-      </div><p class="dg-fine">심연 장비 보너스 — ATK +${dgs.atk} · DEF +${dgs.def} · HP +${dgs.hp} · MP +${dgs.mp} · 치명타 +${Math.round(dgs.crit * 100)}% · 이동 +${dgs.speed}${dg.forgeBonus && (dg.forgeBonus.atk || dg.forgeBonus.def) ? ' · 대장간 +' + dg.forgeBonus.atk + '/' + dg.forgeBonus.def : ''}</p></div>
-      <div class="dg-eq-wrap">
-        <div class="dg-eq-slots">${slots}</div>
-        <div class="dg-inv-gridwrap"><h4>인벤토리 <span>${inv.length}/24 · 강화석 ${dg.stones}${matTxt ? ' · ' + esc(matTxt) : ''}</span></h4><div class="dg-inv-grid">${cells.join('')}</div>${detail}</div>
+      </div><p class="dg-fine">장비 보너스 — ATK +${dgs.atk} · DEF +${dgs.def} · HP +${dgs.hp} · MP +${dgs.mp} · 치명타 +${Math.round(dgs.crit * 100)}% · 이동 +${dgs.speed}</p></div>
+      <div class="dg-bag3col">
+        <div class="dg-bag-hero" aria-label="현재 착용 장비">
+          <div class="dg-hero-stage grade-${curArmorGrade}">
+            <span class="dg-hero-aura" aria-hidden="true"></span>
+            <img class="dg-hero-sprite" src="${heroPort}" alt="${esc(Rules.HERO_CLASSES[heroCls].name)} 전신">
+            <div class="dg-hero-col left">${slotBtn('weapon')}${slotBtn('ring')}</div>
+            <div class="dg-hero-col right">${slotBtn('helmet')}${slotBtn('armor')}</div>
+            <div class="dg-hero-row">${slotBtn('gloves')}${slotBtn('boots')}</div>
+          </div>
+          <p class="dg-hero-cap">${esc(Rules.HERO_CLASSES[heroCls].name)} · ${heroG ? '여성' : '남성'} — 지금 착용한 6부위</p>
+        </div>
+        <div class="dg-bag-mid">
+          <h4 class="dg-bag-h">가방 <span>${inv.length}/24 · 강화석 ${dg.stones}${matTxt ? ' · ' + esc(matTxt) : ''}</span></h4>
+          <div class="dg-bag-tools"><button type="button" class="dg-btn ghost" data-dg-act="bulk-sell" ${bulky ? '' : 'disabled'}>🧹 일반·매직 일괄 판매</button></div>
+          <div class="dg-inv-grid">${cells.join('')}</div>
+        </div>
+        <div class="dg-bag-right" id="dgBagDetail">${detail}</div>
       </div>
     </section>`;
+}
+
+function bulkSellCommon() {
+  const st = s();
+  const dg = st.rpg.dungeon;
+  let n = 0, silver = 0;
+  for (const inst of [...(dg.inventory || [])]) {
+    if (Rules.isEquippedUid(dg, inst.uid)) continue;
+    const g = Rules.gearOfInstance(inst);
+    if (!g || g.grade === 'legendary') continue;
+    const sv = Rules.salvageValue(g);
+    const res = env.dispatch({ type: 'DUNGEON_SALVAGE', uid: inst.uid });
+    if (res !== false) { n += 1; silver += sv.silver || 0; }
+  }
+  env.toast?.(n ? `일반·매직 ${n}점 일괄 판매 — +${silver} 은화 · 강화석` : '정리할 일반·매직 장비가 없습니다');
+  renderDrawer();
 }
 
 function statText(stats) {
@@ -1268,8 +1427,19 @@ function adventureTab(st, dg) {
     <div class="dg-orb-btns">${stockBtns}</div>
     <p class="dg-fine">${portalRow}</p>`;
 
+  /* Batch 5 — 뮤즈 N~S · 정본 5차 5블록 요약(어댑터 batch5_blocks) */
+  const b5 = GuildModules.batch5Summary(guild);
+  const b5Gate = GuildModules.batch5FieldGateStates(guild);
+  const b5Fields = Rules.FIELDS.map((f) => { const gs = b5Gate[f.act]; const locked = !(gs && gs.unlocked); return `<button type="button" class="dg-btn ghost" data-dg-act="field-open" title="${esc(locked ? fieldGateLockText(gs) : f.name)}">${['🐺', '🌲', '🔥'][f.act]} ${esc(f.name)}${locked ? ' 🔒' : ''}</button>`; }).join('');
+  const b5Html = `<div class="dg-b5-summary">
+    <p class="dg-fine">일일 현상금 3종 + 주간 1종(결정론) · 마스터리 ${b5.masteryTop ? esc(String(b5.masteryTop.id)) + ' Lv.' + b5.masteryTop.level : '없음'} · 정복자 Lv.${b5.paragonLevel} · 펫 ${b5.pets} · 저주 계약 ${b5.pacts}/2 · 칭호·오라·문장 ${b5.titles} · 활성 성소 ${b5.shrinesActive} · NPC 대사 ${b5.npcDialogues}종 · 투사체 풀 40 · 현재지 ${esc(b5.townField || '-')}</p>
+    <p class="dg-fine">야외 사냥 필드(성문에서 무료 출정 · 3D 바이옴 렌더):</p>
+    <div class="dg-orb-btns">${b5Fields}</div>
+  </div>`;
+  const skillStrip = `<div class="dg-adv-skills">${Rules.classSkillBars(cls).filter((sk) => sk.id !== 'attack').map((sk) => `<span class="dg-adv-skill" title="${esc(sk.desc || sk.name)}"><i>${skillIconImg(sk.id)}</i><b>${esc(sk.name)}</b><em>${esc(sk.keyLabel || '')}</em></span>`).join('')}</div>`;
   return `<section class="dg-sheet dg-adventure">
     <h3>모험 — 전직 · 투기장 · 파견 · 유물 · 부적 · 창고 · 큐브</h3>
+    <h4 class="dg-sec-h" id="adv-skills">직업 스킬 <span>${esc(clsDef ? clsDef.name : cls)} — 단축키와 아이콘</span></h4>${skillStrip}
     <h4 class="dg-sec-h" id="adv-advancement">전직 · 각성 <span>Lv.${CA.ADVANCEMENT_LEVEL} 1차 전직 · Lv.${CA.AWAKENING_LEVEL} 최종 각성 — 4직업 2분기</span></h4>${advHtml}
     <h4 class="dg-sec-h" id="adv-pvp">투기장 3:3 <span>ELO 등급·연승·명예훈장 — 거점 마을 전용</span></h4>${pvpHtml}
     <h4 class="dg-sec-h" id="adv-expedition">대기 용병 파견 <span>턴 기반 정산 — 층 정화·보스 처치로 턴 경과</span></h4>${expHtml}
@@ -1279,6 +1449,7 @@ function adventureTab(st, dg) {
     <h4 class="dg-sec-h" id="adv-cube">호라드릭 큐브 <span>룬 · 보석 · 물약 조합</span></h4>${cubeHtml}
     <h4 class="dg-sec-h" id="adv-difficulty">난이도 <span>보통 → 악몽 → 지옥</span></h4>${diffHtml}
     <h4 class="dg-sec-h" id="adv-belt">벨트 · 타운 포탈 <span>물약 4슬롯 · 던전 귀환/복귀</span></h4>${beltHtml}
+    <h4 class="dg-sec-h" id="adv-b5">Batch 5 — 잿빛 성문 · 현상금 · 숙련도 · 저주 계약 · 칭호 <span>뮤즈 N~S · 정본 5차 5블록 연결</span></h4>${b5Html}
   </section>`;
 }
 
@@ -1312,6 +1483,20 @@ function renderModal() {
       <button type="button" class="dg-portal-btn" data-dg-act="warp" data-floor="2"><b>2층 · 피의 회랑</b><em>타락한 악마 · 챔피언 · 세라의 성소</em></button>
       <button type="button" class="dg-portal-btn boss" data-dg-act="warp" data-floor="3"><b>3층 · 불타는 심연 제단 — 보스 레이드</b><em>심연의 군주 아즈고라스 · 전설 확정 드롭</em></button>
       ${riftHtml}
+      <button type="button" class="dg-btn ghost" data-dg-act="modal-close">돌아가기</button></div>`;
+  } else if (modal.type === 'field') {
+    // Batch 5 — 잿빛 성문 & 웨이포인트: 야외 사냥 필드 3바이옴 선택 (해금 상태 = 관문 원천 b5.townField)
+    const gateStates = GuildModules.batch5FieldGateStates(GuildModules.guildOf(st));
+    const rows = Rules.FIELDS.map((f) => {
+      const gs = gateStates[f.act];
+      const locked = !(gs && gs.unlocked);
+      const lockTxt = locked ? '🔒 ' + fieldGateLockText(gs) : '';
+      return `<button type="button" class="dg-portal-btn${locked ? ' is-locked' : ''}" data-dg-act="field-go" data-act="${f.act}" ${locked ? 'disabled aria-disabled="true"' : ''} title="${esc(locked ? lockTxt : f.name + ' — ' + f.en)}"><b>${['🐺', '🌲', '🔥'][f.act]} ${esc(f.name)} — ${esc(f.en)}${locked ? ' 🔒' : ''}</b><em>${locked ? esc(lockTxt) : esc(f.sub) + ' · 적 ' + f.spawns.length + ' · 클리어 시 귀환 포탈'}</em></button>`;
+    }).join('');
+    html = `<div class="dg-mbox dg-portal-box">
+      <div class="dg-mk">⛩ ASHEN GATE · 잿빛 성문 & 웨이포인트</div><h2>야외 사냥 필드로 출정</h2>
+      <p class="dg-fine">성문은 무료다(은화 0). 필드를 정화하면 귀환 포탈이 열린다. 잠긴 필드는 이전 액트 보스 격파로 열린다.</p>
+      ${rows}
       <button type="button" class="dg-btn ghost" data-dg-act="modal-close">돌아가기</button></div>`;
   } else if (modal.type === 'alchemist') {
     const ref = Rules.POTION_CHARGES;
@@ -1354,19 +1539,45 @@ function renderModal() {
     </div>`;
   } else if (modal.type === 'victory') {
     const r = modal.run;
-    html = `<div class="dg-mbox dg-end-box victory">
-      <div class="dg-mk">VICTORY · 길드 재건 · 심연 정화</div><h2>아즈고라스를 쓰러뜨렸다</h2>
+    const elapsed = Number(r.elapsedSec) || 0;
+    const mm = Math.floor(elapsed / 60), ss = Math.floor(elapsed % 60);
+    const timeTxt = elapsed > 0 ? `${mm}:${String(ss).padStart(2, '0')} (${Math.round(elapsed)}초)` : '—';
+    const drops = Array.isArray(r.victoryDrops) ? r.victoryDrops : [];
+    const gradeKo = { legendary: '전설', rare: '희귀', common: '일반' };
+    const dropList = drops.length ? drops.map((d) => {
+      const isCoin = !d.legend && !d.itemId && d.silver > 0;
+      const isStone = !d.legend && !d.itemId && !isCoin && d.stones > 0;
+      const nm = d.legend ? d.legend.name : (d.itemId ? ((Rules.getDungeonGear(d.itemId) || {}).name || d.itemId) : isCoin ? '은화 +' + d.silver : isStone ? '강화석 +' + d.stones : '전리품');
+      const gr = d.legend ? '전설' : (isCoin ? '재화' : isStone ? '재료' : (gradeKo[d.grade] || '전리품'));
+      const cls = d.legend ? 'legendary' : (isCoin || isStone ? 'gold' : (d.grade || 'gold'));
+      const dGear = d.itemId ? Rules.getDungeonGear(d.itemId) : (d.legend ? { slot: 'weapon', name: d.legend.name, grade: 'legendary' } : null);
+      const dIco = dGear ? gearIconOf(dGear) : (isStone ? './assets/icons/shield.png' : './assets/icons/ring.png');
+      const extra = (!isCoin && !isStone) ? `${d.silver ? ' · +' + d.silver + ' 은화' : ''}${d.stones ? ' · +' + d.stones + ' 강화석' : ''}` : '';
+      return `<li class="dg-vdrop grade-${esc(cls)}"><img class="dg-vdrop-ico" src="${dIco}" alt=""><b>${esc(nm)}</b><em>${esc(gr + extra)}</em></li>`;
+    }).join('') : '<li class="dg-vdrop dim">바닥 전리품 없음 — 레이드 보상만 정산</li>';
+    const gNow = GuildModules.guildOf(st);
+    const diffLabel = ({ normal: '보통', nightmare: '악몽', hell: '지옥' })[gNow.difficultySelected] || '보통';
+    const xpTotal = Math.round((rpgOf(st).chars && rpgOf(st).chars.asel ? rpgOf(st).chars.asel.xp : 0) || 0);
+    html = `<div class="dg-mbox dg-end-box victory dg-boss-slain">
+      <div class="dg-vs-emblem" aria-hidden="true">☠</div>
+      <div class="dg-mk">BOSS SLAIN · ${esc(diffLabel)} 난이도 · 심연 정화</div>
+      <h2>BOSS SLAIN — 아즈고라스를 쓰러뜨렸다</h2>
       <p class="dg-end-sub">모든 검은 소금의 변이가 멈추고, 잿빛 길드가 다시 섰다.</p>
       <div class="dg-end-stats">
-        <span><em>처치</em><b>${r.killed}</b></span>
-        <span><em>획득 은화</em><b>+${r.loot.silver}</b></span>
+        <span><em>처치 경과 시간</em><b>${timeTxt}</b></span>
+        <span><em>처치 수</em><b>${r.killed}</b></span>
+        <span><em>획득 은화</em><b>+${r.loot.silver + Rules.RAID_REWARD.silver}</b></span>
+        <span><em>획득 경험치(누적)</em><b>${xpTotal} XP</b></span>
         <span><em>강화석</em><b>+${r.loot.stones}</b></span>
         <span><em>전설</em><b>${r.loot.legendary}</b></span>
         <span><em>레이드 보상</em><b>+${Rules.RAID_REWARD.silver} 은화 · 신뢰 +${Rules.RAID_REWARD.trust} · 위압 +${Rules.RAID_REWARD.awe}</b></span>
       </div>
+      <h3 class="dg-vs-h">획득 전리품</h3>
+      <ul class="dg-vdrops">${dropList}</ul>
+      <p class="dg-vs-next">다음 행선지 — 🗺️ 액트 지도에서 다음 층·액트(지옥 성채·무한 균열) 또는 난이도(보통→악몽→지옥) 해금을 확인하세요.</p>
       <div class="dg-end-acts">
-        <button type="button" class="dg-btn primary" data-dg-act="next-run">다음 회차 시작</button>
-        <button type="button" class="dg-btn" data-dg-act="to-village">거점 마을로 귀환</button>
+        <button type="button" class="dg-btn primary" data-dg-act="continue-run">⚔ 계속 탐험 — 다음 회차</button>
+        <button type="button" class="dg-btn" data-dg-act="to-village">🏘 마을로 귀환</button>
         <button type="button" class="dg-btn ghost" data-dg-act="actmap-open">🗺️ 액트 지도</button>
       </div></div>`;
   } else if (modal.type === 'defeat') {
@@ -1384,7 +1595,12 @@ function renderModal() {
     const curFloor = Number(run.floor) || 0;
     const guild = GuildModules.guildOf(st);
     const EA = Rules.MUSE.EndgameAbyss;
-    const abyssUnlocked = EA.isAbyssUnlocked(GuildModules.abyssUnlockStateOf(st));
+    // Batch 5 — Dot #147 보완: 액트 지도의 진행도 원천은 관문(b5.townField) 하나다 — fsm 진입 판정·성문 UI와 같은 값.
+    const gateActs = GuildModules.batch5ActProgress(guild) || [];
+    const gateUnlockedFor = (n) => gateActs.some((x) => x.act === n && x.unlocked === true);
+    const gateFieldStates = GuildModules.batch5FieldGateStates(guild);
+    const gateFieldByAct = new Map(gateFieldStates.map((gs) => [gs.gateAct, gs]));
+    const abyssUnlocked = gateUnlockedFor(4);
     const highest = guild.abyss.highestCleared || 0;
     const maxStage = Math.min(EA.ABYSS_MAX_STAGE, highest + 1);
     const heroCls = Rules.heroClassOf(st);
@@ -1403,6 +1619,11 @@ function renderModal() {
     const cards = ACT_MAP_ACTS.map((a) => {
       const locked = a.rift && !abyssUnlocked;
       const cur = a.rift ? !!run.riftStage : curFloor === a.floor;
+      // 야외 사냥터 해금 표시 — 성문 모달과 같은 관문 원천(batch5FieldGateStates)을 그대로 쓴다.
+      const actNum = Number(String(a.id).replace('act', '')) || 0;
+      const fgs = gateFieldByAct.get(actNum);
+      const fcfg = fgs ? Rules.FIELDS[fgs.act] : null;
+      const fieldNote = fcfg ? `<span class="dg-am-field${fgs.unlocked ? '' : ' is-locked'}">야외 사냥터 · ${['🐺', '🌲', '🔥'][fcfg.act]} ${esc(fcfg.name)} — ${fgs.unlocked ? '해금 ✓' : '🔒 ' + esc(fieldGateLockText(fgs))}</span>` : '';
       let action = '';
       if (a.rift) {
         action = locked
@@ -1416,6 +1637,7 @@ function renderModal() {
         <span class="dg-am-sub">${esc(a.sub)}</span>
         <p class="dg-am-desc">${esc(a.desc)}</p>
         <div class="dg-am-meta"><span class="dg-am-lv">${a.lv}</span><span class="dg-am-boss">☠ ${esc(a.boss)}</span></div>
+        ${fieldNote}
         ${action}
       </div>`;
     }).join('');

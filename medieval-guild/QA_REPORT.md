@@ -521,3 +521,32 @@ $ python3 qa/lint_modules.py               ✅ 모듈 13개 통과
 
 - 신규 테스트: D75(Batch 4 모듈 무결성) · D76(4직업 Lv.5 전직·Lv.10 각성·재선택 차단·스탯) · D77(부적 드랍→배치→스탯 반영→회수) · D78(투기장·ELO·멱등) · D79(파견·턴 경과·정산 멱등) · D80(유물 구매/감정·소수 은화 보존) · D81(마을 창고 왕복) · D82(타운 포탈 귀환/복귀) · D83(벨트 4슬롯) · D84(난이도 3단·위조 차단·적 스탯 스케일) · D85(호라드릭 큐브 3→1·txId 멱등) · D86(셰이더 리그·GLSL 계약) · D87(은화 표기 정수 통일) · D88(구세이브 상인·마차 회귀 — PR #126 후속).
 - 실화면 검수: `downloads/dark-salt-b4-village.png` · `dark-salt-b4-adventure.png` · `dark-salt-b4-advance.png` · `dark-salt-b4-vault.png` · `dark-salt-b4-cube.png` · `dark-salt-b4-dungeon.png` · `dark-salt-b4-actmap.png` · `dark-salt-b4-mobile.png` · `dark-salt-b4-mobile-adventure.png` — 직접 열어 확인.
+
+---
+
+# QA 리포트 — Batch 5 (2026-12-19, 브랜치 `choco/dark-salt-batch-5`)
+
+| 스위트 | 결과 |
+|---|---|
+| `qa/run.html` | 81/81 PASS |
+| `qa/rpg_muse.html` | 46/46 PASS |
+| `qa/dungeon.html` | 89/89 PASS (D18 시설 12종 갱신 · D89 야외 필드 신규) |
+| `qa/muse_blocks.html` | 36/36 파일 PASS (뮤즈 N~S + 정본 5차 11파일) |
+| `qa/lint_modules.py` | ✅ OK — 모듈 61개, 격리·결정론 통과 |
+| `qa/live_batch5.py` | 25/25 PASS — 콘솔 에러 0 · HTTP 4xx/5xx 0 |
+
+## `qa/live_batch5.py` 항목 (헤드리스 Chromium · 1440×900 / 844×390)
+1. 첫 진입 36초 트레일러 모달 자동 표시 + Skip + 다시보기
+2. 모닥불 캐릭터 선택 — 남·여 4직업 8종 실사 스프라이트 · 확대 강조 · 이름 입력
+3. 거점 마을 리모델링 3D 에셋 4종(대장간·선술집·창고·성문) + 포인트라이트 예산
+4. 성문 상호작용 → 야외 필드 3종 모달 → Act I `blood_moor` 렌더 + 필드 BGM
+5. 3D 투사체 풀 40 — 화살·파이어볼·독단검·검기·메테오
+6. 🤖 자동 사냥 ON(추적·자동 공격 처치) · 자석 루팅 4.5m · 수동 입력 우선
+7. 필드 바이옴 `cursed_forest` · `infernal_wastes` 렌더
+8. 시련 타이머 — 포탈 왕복 중 누적 초기화 없음
+9. 보스전 BGM + 처치 플래시/전리품 분수 + 2.8초 후 BOSS SLAIN 모달(경과 시간·보상·전리품·계속 탐험/마을로 귀환)
+10. iOS 확대 방지 — viewport `maximum-scale=1.0` · `touch-action:none` · `gesturestart` preventDefault
+11. 모바일 마을 간편 HUD(전투 버튼 숨김 · 상호작용 버튼) · AI 말풍선 safe-zone · 필드 부채꼴 비겹침/하단 잘림 없음
+12. 모바일 가방 3단 — 드로어 ≥560px · 칸 ≥56px · 상세 12px+ · 장비 아이콘 로드 · 비교 ▲/▼ + 교체 추천
+
+실화면 캡처(`downloads/`): `dark-salt-b5-charselect.png` · `dark-salt-b5-village.png` · `dark-salt-b5-village-gate.png` · `dark-salt-b5-field-combat.png` · `dark-salt-b5-boss-slain.png` · `dark-salt-b5-mobile.png` · `dark-salt-b5-mobile-charselect.png` · `dark-salt-b5-inventory.png` — `read_file` 육안 검수 완료.

@@ -8,6 +8,8 @@ import * as Save from './save.js';
 import { mount, handleEffects, toast } from './ui.js';
 import { getDungeonEngine } from './dungeon_ui.js';
 import * as DgRules from './dungeon/rules.js';
+import { applyContinue } from './resume.js';
+import { initCharSelect } from './charselect.js';
 
 const dom = {
   top: document.getElementById('hudTop'),
@@ -87,6 +89,17 @@ async function main() {
       play('tap');
       return true;
     }
+    if (intent.type === 'SET_HERO_NAME') {
+      // Batch 5 — 모닥불 캐릭터 선택 화면의 모험자 이름(1~12자, 비면 '아셀')
+      const raw = String(intent.value == null ? '' : intent.value).replace(/[<>]/g, '').trim().slice(0, 12);
+      const nm = raw || '아셀';
+      const st2 = store.state;
+      if (!st2.rpg) st2.rpg = createInitialState(st2.seed || 1, ctx).rpg;
+      const next = { ...st2, rpg: { ...st2.rpg, heroName: nm } };
+      store.set(next);
+      persist(next);
+      return true;
+    }
     if (intent.type === 'SET_HERO_GENDER') {
       // Batch 3 — 주인공 성별('M'|'F') 선택/전환. 2.5D 실사 스프라이트(남/여 4직업)가 즉시 바뀐다.
       const g = intent.value === 'F' ? 'F' : 'M';
@@ -107,20 +120,15 @@ async function main() {
       return true;
     }
     if (intent.type === 'CONTINUE') {
-      const s2 = Save.load();
-      if (!s2) { toast('이어 읽을 장부가 없습니다.'); return false; }
-      // 던전 도중 새로고침된 세이브 → 안전하게 거점 마을로 복귀(장비·은화·서사는 보존)
-      // Batch 3 — 소금·마차 턴제(세계지도·상인 거래) 폐지: 구세이브가 무역 단계(HUB·MARKET 등)라도 100% 다크 RPG 거점 마을로 이어한다.
-      if (s2.phase !== 'TITLE') {
-        if (!s2.rpg) s2.rpg = createInitialState(s2.seed || 1, ctx).rpg;
-        if (!s2.rpg.dungeon) s2.rpg.dungeon = DgRules.createDungeonState();
-        s2.rpg.dungeon.activeRun = DgRules.createRun({ id: 'resume-' + s2.seed + '-' + s2.turn, origin: 'village', returnPhase: 'HUB', startedTurn: s2.turn });
-        s2.rpg.dungeon.activeRun.floor = 0;
-        s2.rpg.dungeon.activeRun.title = '아르덴 성 거점';
-        s2.phase = 'DUNGEON';
-      }
+      const loaded = Save.load();
+      if (!loaded) { toast('이어 읽을 장부가 없습니다.'); return false; }
+      // Batch 5 — Dot #139 보완: CONTINUE 전환은 resume.js 순수 함수가 맡는다.
+      // ENDING 저장은 엔딩 화면을 그대로 열고, 진행 중 저장은 거점 마을로 이어한다(자산·화물·계약 필드 보존).
+      const s2 = applyContinue(loaded, () => createInitialState(loaded.seed || 1, ctx).rpg);
       store.set(s2);
       setEnabled(s2.settings ? s2.settings.sfx : true);
+      // 의도된 전환 결과를 즉시 다시 저장해 재접속에도 같은 화면·필드가 유지된다.
+      if (s2.phase === 'DUNGEON') persist(s2);
       return true;
     }
     if (intent.type === 'RESTART') {
@@ -143,6 +151,23 @@ async function main() {
   setEnabled(initial.settings.sfx);
   mount({ ctx, store, dispatch, dom, world });
   document.getElementById('boot').hidden = true;
+  // Batch 5 — iOS Safari 핀치 줌·더블탭 확대 차단 + visualViewport(100dvh) 캔버스 비율 동기화
+  try {
+    for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('touchmove', (e) => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    const syncViewport = () => {
+      const vv = window.visualViewport;
+      const h = vv ? vv.height : window.innerHeight;
+      document.documentElement.style.setProperty('--vvh', Math.round(h) + 'px');
+      if (window.__SW && window.__SW.dungeon && window.__SW.dungeon.resize) { try { window.__SW.dungeon.resize(); } catch (e) { /* */ } }
+    };
+    if (window.visualViewport) { window.visualViewport.addEventListener('resize', syncViewport); window.visualViewport.addEventListener('scroll', syncViewport); }
+    window.addEventListener('resize', syncViewport);
+    syncViewport();
+  } catch (e) { /* 구형 브라우저 안전 */ }
+  // Batch 5 — 첫 진입 36초 자막 트레일러(Skip) + 디아2 모닥불 캐릭터 선택 화면
+  try { initCharSelect({ dispatch, getState: () => store.state, subscribe: (fn) => store.subscribe(fn), play, toast }); } catch (e) { /* 선택 화면 실패 시 기존 타이틀 유지 */ }
 
   document.addEventListener('pointerdown', () => initAudio(), { once: true });
 

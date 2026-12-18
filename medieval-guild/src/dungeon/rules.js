@@ -204,6 +204,8 @@ export function equippedGearStats(dungeon) {
 
 /* ── 플레이어 스탯 — 성장(레벨)·무역 장비·심연 장비가 전부 반영된다 ── */
 export const PLAYER_BASE = Object.freeze({ hp: 150, mp: 90, atk: 16, def: 4, crit: 0.08, critMult: 1.75, moveSpeed: 7.4 });
+// Batch 5 — 실기기 피드백 '이동이 너무 빠르다': 플레이어 이동 속도만 기존의 68%로 낮춰 묵직한 디아블로 감각(패시브·부적 상한은 그대로).
+export const PLAYER_SPEED_SCALE = 0.68;
 
 export function playerStats(state) {
   const rpg = rpgOf(state);
@@ -235,7 +237,7 @@ export function playerStats(state) {
   const moveSpeed = (PLAYER_BASE.moveSpeed + hc.speed + Math.min(2.4, dg.speed * 0.55) + num(sm.spdPct) * 2 + num(advB.speed) * 0.35) * (1 + num(pas.speedPct) / 100 + num(charmS.moveSpeed) / 100) * Math.max(0.6, 1 - num(relicT.curseSpeedPct) / 100);
   return {
     level: lvl, heroClass: heroClassOf(state), title: heroTitleOf(heroClassOf(state), lvl), maxHp, maxMp, atk, def, crit,
-    critMult: PLAYER_BASE.critMult + num(pas.critMult), moveSpeed, gear: dg, forge, shrines: sm,
+    critMult: PLAYER_BASE.critMult + num(pas.critMult), moveSpeed: moveSpeed * PLAYER_SPEED_SCALE, gear: dg, forge, shrines: sm,
     trade: { atk: num(trade.atk), def: num(trade.def) },
     guild: { achievementCount: guild.achievements.unlocked.length, achievementBonus: achB, passives: pas, bestiary: beB, buffs, advancement: advB, charms: charmS, relics: relicT },
     potionPotency: 1 + Math.max(0, num(buffs.potionPotencyPct)),
@@ -543,6 +545,67 @@ export function floorConfig(floor) {
   return FLOORS[clamp(n, 1, FLOORS.length) - 1];
 }
 
+/* ── Batch 5 — 야외 사냥 필드 3종(Act I 피의 황야 · Act II~III 저주받은 숲 · Act IV 지옥 성채 황무지) ──
+   거점 마을 성문(town_field_gates)으로 진입한다. 전투·드롭·처치 원장은 기존 층 규칙을 그대로 쓰고,
+   렌더만 field_biomes.js 3D 바이옴(applyTo/animate)으로 갈아 끼운다. */
+export const FIELDS = Object.freeze([
+  Object.freeze({
+    floor: 1, act: 0, id: 'field_moor', name: '피의 황야', en: 'BLOOD MOOR', sub: 'ACT I · 야외 사냥 필드', theme: 'field', fieldBiome: 0, isField: true, isBoss: false, clearOn: 'all',
+    bounds: Object.freeze({ x: 15, z: 11.5 }), playerStart: Object.freeze({ x: 0, z: 8 }), portal: Object.freeze({ x: 0, z: -9.4 }),
+    obstacles: Object.freeze([Object.freeze({ x: -9, z: -4.5, r: 0.9 }), Object.freeze({ x: 9, z: -4.5, r: 0.9 }), Object.freeze({ x: -8.5, z: 4, r: 0.9 }), Object.freeze({ x: 8.5, z: 4, r: 0.9 })]),
+    spawns: Object.freeze([
+      Object.freeze({ type: 'skeleton_warrior', x: -9, z: -6 }), Object.freeze({ type: 'skeleton_warrior', x: 8, z: -6.5 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -7, z: 1.5 }), Object.freeze({ type: 'skeleton_warrior', x: 9.5, z: 2 }),
+      Object.freeze({ type: 'skeleton_warrior', x: 0, z: -5 }),
+      Object.freeze({ type: 'skeleton_archer', x: -11.5, z: -1 }), Object.freeze({ type: 'skeleton_archer', x: 11.5, z: -1 }),
+      Object.freeze({ type: 'skeleton_archer', x: 2.5, z: -8.5 }),
+    ]),
+  }),
+  Object.freeze({
+    floor: 2, act: 1, id: 'field_forest', name: '저주받은 숲', en: 'CURSED FOREST', sub: 'ACT II~III · 야외 사냥 필드', theme: 'field', fieldBiome: 1, isField: true, isBoss: false, clearOn: 'all',
+    bounds: Object.freeze({ x: 15, z: 11.5 }), playerStart: Object.freeze({ x: 0, z: 8 }), portal: Object.freeze({ x: 0, z: -9.4 }),
+    obstacles: Object.freeze([Object.freeze({ x: -10, z: -4.5, r: 0.9 }), Object.freeze({ x: 10, z: -4.5, r: 0.9 }), Object.freeze({ x: -9, z: 3.5, r: 0.9 }), Object.freeze({ x: 9, z: 3.5, r: 0.9 })]),
+    spawns: Object.freeze([
+      Object.freeze({ type: 'skeleton_warrior', x: -11, z: -2 }), Object.freeze({ type: 'skeleton_warrior', x: -7.5, z: 3.5 }),
+      Object.freeze({ type: 'skeleton_warrior', x: 4, z: -3.5 }), Object.freeze({ type: 'skeleton_warrior', x: 10, z: 2 }),
+      Object.freeze({ type: 'skeleton_archer', x: -13, z: 2 }), Object.freeze({ type: 'skeleton_archer', x: 0, z: -5.5 }),
+      Object.freeze({ type: 'skeleton_archer', x: 13, z: 2.5 }), Object.freeze({ type: 'skeleton_archer', x: -4, z: -7.5 }),
+      Object.freeze({ type: 'corrupted_demon', x: -4, z: -1.5 }), Object.freeze({ type: 'corrupted_demon', x: 7, z: 3.5 }),
+    ]),
+  }),
+  Object.freeze({
+    floor: 3, act: 2, id: 'field_wastes', name: '지옥 성채 황무지', en: 'INFERNAL WASTES', sub: 'ACT IV · 야외 사냥 필드', theme: 'field', fieldBiome: 2, isField: true, isBoss: false, clearOn: 'all',
+    bounds: Object.freeze({ x: 15, z: 11.5 }), playerStart: Object.freeze({ x: 0, z: 8 }), portal: Object.freeze({ x: 0, z: -9.4 }),
+    obstacles: Object.freeze([Object.freeze({ x: -10.5, z: -5, r: 1.0 }), Object.freeze({ x: 10.5, z: -5, r: 1.0 }), Object.freeze({ x: -9.5, z: 4, r: 1.0 }), Object.freeze({ x: 9.5, z: 4, r: 1.0 })]),
+    spawns: Object.freeze([
+      Object.freeze({ type: 'corrupted_demon', x: -9, z: -5 }), Object.freeze({ type: 'corrupted_demon', x: 9, z: -5 }),
+      Object.freeze({ type: 'corrupted_demon', x: -6, z: 3 }), Object.freeze({ type: 'corrupted_demon', x: 7, z: 3 }),
+      Object.freeze({ type: 'skeleton_champion', x: 0, z: -5.5 }), Object.freeze({ type: 'skeleton_champion', x: -11.5, z: 0 }),
+      Object.freeze({ type: 'skeleton_champion', x: 11.5, z: 0 }),
+      Object.freeze({ type: 'skeleton_archer', x: 0, z: -8.5 }), Object.freeze({ type: 'skeleton_archer', x: 4, z: 6.5 }),
+    ]),
+  }),
+]);
+
+export function fieldConfig(act) {
+  const n = Math.floor(num(act, 0));
+  return FIELDS[clamp(n, 0, FIELDS.length - 1)];
+}
+
+/** 현재 원정의 무대 설정 — field(야외 필드)면 필드 설정, 아니면 층 설정. */
+export function runConfig(run) {
+  if (run && run.field != null && Number.isFinite(Number(run.field))) return fieldConfig(run.field);
+  return floorConfig(run ? run.floor : 1);
+}
+/** 원정 기준 처치 목표 수(야외 필드는 필드 스폰 기준). */
+export function clearTargetForRun(run) {
+  if (run && run.field != null && Number.isFinite(Number(run.field))) {
+    const c = fieldConfig(run.field);
+    return c.clearOn === 'azgorath' ? 1 : c.spawns.filter((s) => ENEMIES[s.type] && !ENEMIES[s.type].boss).length;
+  }
+  return floorClearTarget(run ? run.floor : 1);
+}
+
 /* ── 아르덴 성 거점 마을(floor 0) — 트리스트럼/로그 캠프식 3D 허브 ─────
    걸어 다가가거나 라벨을 클릭해 상호작용한다. ── */
 export const VILLAGE_FACILITIES = Object.freeze([
@@ -558,11 +621,13 @@ export const VILLAGE_FACILITIES = Object.freeze([
   Object.freeze({ id: 'stash', name: '마을 창고', sub: '전설 장비 보관', icon: '🧰', x: 12.5, z: -8.5, r: 1.4, hint: '마을 창고 상자 — 전설 장비 보관·인출' }),
   Object.freeze({ id: 'cube', name: '호라드릭 큐브', sub: '룬 · 보석 · 물약 조합', icon: '🧊', x: 12.0, z: 9.0, r: 1.4, hint: '호라드릭 큐브 — 3→1 조합' }),
   Object.freeze({ id: 'appraise', name: '유물 감정소', sub: '미확인 유물 감정', icon: '🔍', x: -12.5, z: 8.5, r: 1.4, hint: '유물 감정 — 등급·축복 또는 저주' }),
+  // Batch 5 — 잿빛 성문 & 웨이포인트: 야외 사냥 필드(3바이옴)로 출정
+  Object.freeze({ id: 'gate', name: '잿빛 성문', sub: '야외 사냥 필드 · 웨이포인트', icon: '⛩', x: -11.8, z: 1.0, r: 2.0, hint: '성문 — 야외 사냥 필드(피의 황야 · 저주받은 숲 · 지옥 성채 황무지)로 출정' }),
 ]);
 
 export const VILLAGE = Object.freeze({
   floor: 0, id: 'village', name: '아르덴 성 거점', en: 'ARDEN SAFEHAVEN', sub: '잿빛 길드의 캠프', theme: 'village', clearOn: 'none', isBoss: false, isVillage: true,
-  bounds: Object.freeze({ x: 16, z: 12.5 }), playerStart: Object.freeze({ x: 0, z: 10.5 }), portal: null,
+  bounds: Object.freeze({ x: 16, z: 12.5 }), playerStart: Object.freeze({ x: 0, z: 5.6 }), portal: null,
   obstacles: Object.freeze([
     Object.freeze({ x: 0, z: 0.5, r: 2.1 }), // 분수대
     Object.freeze({ x: -9.5, z: -4.5, r: 1.4 }), // 대장jalgan
