@@ -117,7 +117,7 @@ const click = (el) => { ok(el, '요소 없음'); el.click(); };
 try {
   freshGame();
 
-  test('38 상단 HUD — 문장 배지 · 도시 리본 · 계절/턴 명판', () => {
+  test('56 상단 HUD — 문장 배지 · 도시 리본 · 계절/턴 명판', () => {
     const crest = q('.sw-crest');
     ok(crest && crest.querySelector('svg'), '문장 배지 없음');
     ok(/소금과 소문/.test(text(q('.sw-brand'))), '길드名 없음');
@@ -127,7 +127,7 @@ try {
     ok(rect(q('.sw-hudtop')).height <= 70, '상단 HUD가 3D 시야를 잡아먹는다');
   });
 
-  test('39 스탯 필 — 은화·빚·신뢰·위압·적재 5종(아이콘+숫자)', () => {
+  test('57 스탯 필 — 은화·빚·신뢰·위압·적재 5종(아이콘+숫자)', () => {
     const pills = qa('.sw-pill');
     ok(pills.length === 5, '스탯 필 수 ' + pills.length);
     const t = text(q('.sw-tb-mid'));
@@ -136,7 +136,7 @@ try {
     ok(/0\/20/.test(text(pills[4])), '적재 표기: ' + text(pills[4]));
   });
 
-  test('40 하단 독 — 아이콘 탭 3종 + 황금 주 버튼(44px 이상)', () => {
+  test('58 하단 독 — 아이콘 탭 3종 + 황금 주 버튼(44px 이상)', () => {
     const tabs = qa('.sw-tab');
     ok(tabs.length === 3, '탭 수 ' + tabs.length);
     ok(['시장', '소문', '장부'].every((n, i) => text(tabs[i]).includes(n)), '탭 이름: ' + tabs.map(text).join('/'));
@@ -147,7 +147,7 @@ try {
     ok(r.width >= 120 && r.height >= 44, '주 버튼 크기 ' + Math.round(r.width) + '×' + Math.round(r.height));
   });
 
-  test('41 미니 스트립 — 화물 요약 · 활성 소문 수', () => {
+  test('59 미니 스트립 — 화물 요약 · 활성 소문 수', () => {
     ok(q('.sw-strip') && !q('.sw-strip').hidden, '스트립 없음');
     ok(/소문 & 화물/.test(text(q('.sw-strip-top'))), '스트립 제목 없음');
     ok(/빈 수레/.test(text(q('.sw-strip'))), '빈 화물 표기: ' + text(q('.sw-strip')));
@@ -155,7 +155,7 @@ try {
     ok(/소문 1/.test(text(q('.sw-strip-top'))), '활성 소문 수 없음');
   });
 
-  test('42 드로어 토글 — 같은 탭 재클릭으로 닫힘', () => {
+  test('60 드로어 토글 — 같은 탭 재클릭으로 닫힘', () => {
     const tab = q('.sw-tab[data-drawer=market]');
     click(tab);
     ok(!q('#drawer').hidden && document.body.dataset.drawer === 'market', '시장 드로어 안 열림');
@@ -175,7 +175,7 @@ try {
     ok(q('#drawer').hidden, '문장 배지 재클릭이 닫지 않음');
   });
 
-  test('43 시장 드로어 — +1/+5/최대 · 44px 매입/매도 · 적재·예상 차익', () => {
+  test('61 시장 드로어 — +1/+5/최대 · 44px 매입/매도 · 적재·예상 차익', () => {
     click(q('.sw-tab[data-drawer=market]'));
     const row = q('.sw-grow[data-good=salt]');
     ok(row, '소금 행 없음');
@@ -190,7 +190,7 @@ try {
     ok(/\/개|예상/.test(text(row.querySelector('.sw-profit'))), '예상 차익 표기 없음: ' + text(row.querySelector('.sw-profit')));
   });
 
-  test('44 빠른 수량 — +5가 실제 5단위를 사고 적재 표시가 갱신된다', () => {
+  test('62 빠른 수량 — +5가 실제 5단위를 사고 적재 표시가 갱신된다', () => {
     const before = store.state.silver;
     click(q('.sw-grow[data-good=salt] .sw-quick button[data-qty="5"]'));
     ok(store.state.cargo.salt === 5, '화물 ' + store.state.cargo.salt);
@@ -199,7 +199,7 @@ try {
     ok(/소금 5/.test(text(q('.sw-strip'))), '스트립 화물 요약 ' + text(q('.sw-strip')));
   });
 
-  test('45 돛을 펴라 — 목적지 카드에 턴수·위험도·소문 힌트', () => {
+  test('63 돛을 펴라 — 목적지 카드에 턴수·위험도·소문 힌트', () => {
     click(q('.sw-sail'));
     ok(document.body.dataset.drawer === 'sail', '목적지 드로어 안 열림');
     const cards = qa('.sw-destcard');
@@ -212,7 +212,7 @@ try {
     ok(/1턴|2턴/.test(text(cards[0])), '턴수 표기 없음');
   });
 
-  test('46 목적지 선택 — 항로 칩(턴수·위험) · 출항 버튼', () => {
+  test('64 목적지 선택 — 항로 칩(턴수·위험) · 출항 버튼', () => {
     click(q('.sw-destcard[data-city=velkar]'));
     ok(store.state.phase === 'ROUTE' && store.state.dest === 'velkar', '목적지 미반영: ' + store.state.phase + '/' + store.state.dest);
     const chips = qa('.sw-rchip');
@@ -223,11 +223,12 @@ try {
     }
     ok(q('.sw-sail-btn') && /마차를 몬다|돛을 펴라/.test(text(q('.sw-sail-btn'))), '출항 버튼 없음');
     ok(/벨카르 · 대로 1턴/.test(text(q('.sw-sail'))), '도크 주 버튼 요약: ' + text(q('.sw-sail')));
+    ok(/호위비 18 은화/.test(text(q('.sw-sailcta'))), '호위비 표기 누락: ' + text(q('.sw-sailcta')));
     const pill = qa('.sw-dpill').find((x) => x.dataset.city === 'velkar');
     ok(pill && pill.classList.contains('on'), '선택 칩 미표시');
   });
 
-  test('47 3D 연동 — 도시 핀 탭 = 목적지 선택, 빈 공간 탭 = 드로어 닫힘', () => {
+  test('65 3D 연동 — 도시 핀 탭 = 목적지 선택, 빈 공간 탭 = 드로어 닫힘', () => {
     world.fireTap('miren');
     ok(store.state.dest === 'miren', '핀 탭이 목적지를 바꾸지 않음: ' + store.state.dest);
     ok(world.dest === 'miren', '3D 핀 하이라이트 미전달');
@@ -236,7 +237,7 @@ try {
     ok(q('#drawer').hidden, '빈 공간 탭이 드로어를 닫지 않음');
   });
 
-  test('48 레이어 분리 — HUD 위 지점이 캔버스로 새지 않는다', () => {
+  test('66 레이어 분리 — HUD 위 지점이 캔버스로 새지 않는다', () => {
     const els = [q('.sw-tab[data-drawer=market]'), q('.sw-sail'), q('.sw-strip-top'), q('.sw-pill')];
     for (const el of els) {
       const r = rect(el);
@@ -248,7 +249,7 @@ try {
     ok(css.touchAction === 'manipulation', '도크 touch-action ' + css.touchAction);
   });
 
-  test('49 겹침 없음 — 844×390에서 상단·스트립·도크가 서로 겹치지 않는다', () => {
+  test('67 겹침 없음 — 844×390에서 상단·스트립·도크가 서로 겹치지 않는다', () => {
     const hud = rect(q('.sw-hudtop')), dock = rect(q('.sw-dock')), strip = rect(q('.sw-strip'));
     const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     ok(!overlap(hud, dock), 'HUD·도크 겹침');
@@ -269,7 +270,7 @@ try {
     setUi({ drawer: null, sheet: null });
   });
 
-  test('50 세이프 에어리어 — 가로 화면 밖으로 잘리지 않는다', () => {
+  test('68 세이프 에어리어 — 가로 화면 밖으로 잘리지 않는다', () => {
     const fr = rect(frame);
     for (const sel of ['.sw-dock', '.sw-strip', '#hudTop']) {
       const r = rect(q(sel));
@@ -278,7 +279,7 @@ try {
     }
     ok(frame.scrollWidth <= frame.clientWidth + 1, '가로 스크롤 발생 ' + frame.scrollWidth);
   });
-  test('51 파트너 대화창 — 황동 액자 초상화·이름·원터치 2버튼', () => {
+  test('69 파트너 대화창 — 황동 액자 초상화·이름·원터치 2버튼', () => {
     freshGame();
     const p = q('.sw-partner');
     ok(p && !p.hidden, '파트너 대화창 없음');
@@ -300,7 +301,7 @@ try {
     ok(pr.right <= rect(q('.sw-dock')).left + 1 || pr.width < 844 * 0.5, '파트너가 화면 절반을 넘는다: ' + Math.round(pr.width));
   });
 
-  test('52 원터치 추천 — 대사에 실제 계산값, 버튼이 진짜 매입한다', () => {
+  test('70 원터치 추천 — 대사에 실제 계산값, 버튼이 진짜 매입한다', () => {
     freshGame();
     const acts = [...q('.sw-partner').querySelectorAll('.sw-pt-act')];
     const buy = acts.find((a) => a.dataset.kind === 'buy');
@@ -318,7 +319,7 @@ try {
     ok(/소금|모직|곡물|철|향신료|보석/.test(text(q('.sw-strip'))), '스트립 화물 요약 ' + text(q('.sw-strip')));
   });
 
-  test('53 접기/펼치기 — 토글이 칩과 대화창을 오간다', () => {
+  test('71 접기/펼치기 — 토글이 칩과 대화창을 오간다', () => {
     freshGame();
     click(q('.sw-partner [data-act=pt-toggle]'));
     ok(q('.sw-partner').classList.contains('is-collapsed'), '접힘 클래스 없음');
@@ -330,7 +331,7 @@ try {
     ok(q('.sw-pt-main') && q('.sw-pt-act'), '펼친 뒤 대화창 없음');
   });
 
-  test('54 사건·정산 카드가 뜨면 파트너 대화창이 비켜난다', () => {
+  test('72 사건·정산 카드가 뜨면 파트너 대화창이 비켜난다', () => {
     freshGame();
     ok(!q('.sw-partner').hidden, '평상시 숨김');
     const st = store.state;
@@ -348,7 +349,7 @@ try {
     setUi({ drawer: null, sheet: null });
   });
 
-  test('55 3D 도시 이름표 — 현재/목적지 표기, 이름표 탭 = 목적지·황금 항로', () => {
+  test('73 3D 도시 이름표 — 현재/목적지 표기, 이름표 탭 = 목적지·황금 항로', () => {
     freshGame();
     ok(!q('.sw-labels').hidden, '이름표 레이어 숨김');
     const labels = qa('.sw-ml');
@@ -367,7 +368,7 @@ try {
     ok(/\d+턴 소요/.test(text(destLbl)), '턴수 표기 없음: ' + text(destLbl));
   });
 
-  test('56 이름표 투영 — 3D 좌표를 따라 움직이고 화면 밖이면 숨는다', () => {
+  test('74 이름표 투영 — 3D 좌표를 따라 움직이고 화면 밖이면 숨는다', () => {
     freshGame();
     const el = qa('.sw-ml').find((x) => x.dataset.city === 'miren');
     ok(el, '뮈렌 이름표 없음');
@@ -388,7 +389,7 @@ try {
     ok(el.style.opacity === '1', '돌아온 이름표가 안 보인다');
   });
 
-  test('57 레이어 — 이름표·파트너가 카메라 입력을 막지 않는다', () => {
+  test('75 레이어 — 이름표·파트너가 카메라 입력을 막지 않는다', () => {
     freshGame();
     const css = getComputedStyle(q('.sw-labels'));
     ok(css.pointerEvents === 'none', '이름표 레이어 pointer-events ' + css.pointerEvents);
@@ -399,6 +400,130 @@ try {
     const r = rect(q('.sw-ml'));
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     ok(hit && hit.closest('#world') === null, '이름표 지점이 캔버스로 통과');
+  });
+
+  test('76 도시 드로어 — 길드 모험 진입과 RPG 서브탭(의뢰·장비·성장) 44px', () => {
+    freshGame();
+    click(q('.sw-crest'));
+    const entry = q('.sw-rpg-entry');
+    ok(entry, '길드 모험 카드 없음');
+    const btns = qa('.sw-rpg-btn');
+    ok(btns.length === 3, '모험 버튼 ' + btns.length);
+    for (const b of btns) { const r = rect(b); ok(r.height >= 44, '모험 버튼 높이 ' + Math.round(r.height)); }
+    click(btns.find((b) => b.dataset.tab === 'quests'));
+    ok(document.body.dataset.drawer === 'rpg', 'RPG 드로어 안 열림: ' + document.body.dataset.drawer);
+    const tabs = qa('.sw-dr-seg-rpg button');
+    ok(tabs.length === 3, 'RPG 서브탭 ' + tabs.length);
+    for (const t of tabs) { const r = rect(t); ok(r.height >= 44, '서브탭 높이 ' + Math.round(r.height)); }
+    click(tabs.find((t) => t.dataset.tab === 'gear'));
+    ok(qa('.sw-gear-row').length === 17, '장비 목록 ' + qa('.sw-gear-row').length);
+    click(qa('.sw-dr-seg-rpg button').find((t) => t.dataset.tab === 'growth'));
+    ok(qa('.sw-charcard').length === 3, '성장 카드 ' + qa('.sw-charcard').length);
+  });
+
+  test('77 길드 의뢰판 — 수락·출동 버튼이 실제 상태를 바꾼다', () => {
+    freshGame();
+    click(q('.sw-crest'));
+    click(q('.sw-rpg-btn[data-tab=quests]'));
+    const card = q('.sw-qcard[data-quest=q_ruin_arden_1]');
+    ok(card, '아르덴 유적 의뢰 카드 없음');
+    const accept = card.querySelector('[data-act=quest-accept]');
+    ok(accept, '수락 버튼 없음');
+    ok(rect(accept).height >= 44, '수락 버튼 높이 ' + Math.round(rect(accept).height));
+    click(accept);
+    ok(store.state.rpg.activeQuests.length === 1, '의뢰 수락 미반영');
+    const active = q('.sw-qcard[data-inst]');
+    ok(active && /수행 중|출동|보상|목표/.test(text(active)), '수행 중 카드 없음');
+    const fight = q('[data-act=quest-fight]');
+    ok(fight, '출동 버튼 없음');
+    ok(rect(fight).height >= 44, '출동 버튼 높이 ' + Math.round(rect(fight).height));
+    click(fight);
+    ok(store.state.phase === 'COMBAT', '전투 미진입: ' + store.state.phase);
+  });
+
+  test('78 장비 상점 — 구매·장착·해제·되팔기', () => {
+    freshGame();
+    store.set({ ...store.state, silver: 500 });
+    click(q('.sw-crest'));
+    click(q('.sw-rpg-btn[data-tab=gear]'));
+    let row = q('.sw-gear-row[data-item=w_rusty_sword]');
+    ok(row, '단검 행 없음');
+    click(row.querySelector('[data-act=gear-buy]'));
+    ok(store.state.rpg.inventory.includes('w_rusty_sword'), '구매 미반영');
+    row = q('.sw-gear-row[data-item=w_rusty_sword]');
+    click(row.querySelector('[data-act=gear-equip]'));
+    ok(store.state.rpg.equipped.weapon === 'w_rusty_sword', '장착 미반영');
+    ok(/녹슨 단검/.test(text(q('.sw-gearslots'))), '장착 현황 누락: ' + text(q('.sw-gearslots')));
+    row = q('.sw-gear-row[data-item=w_rusty_sword]');
+    click(row.querySelector('[data-act=gear-equip]'));
+    ok(store.state.rpg.equipped.weapon === null, '해제 미반영');
+    row = q('.sw-gear-row[data-item=w_rusty_sword]');
+    const silverBefore = store.state.silver;
+    click(row.querySelector('[data-act=gear-sell]'));
+    ok(store.state.rpg.inventory.length === 0 && store.state.silver > silverBefore, '되팔기 미반영');
+  });
+
+  test('79 성장 화면 — 3인 초상화·Lv·경험치·스킬, 대화창 Lv 배지 연동', () => {
+    freshGame();
+    store.set({ ...store.state, rpg: { ...store.state.rpg, chars: { ...store.state.rpg.chars, lia: { ...store.state.rpg.chars.lia, xp: 60, skills: ['market_eye', 'rumor_net'] } } } });
+    ok(/Lv\.3/.test(text(q('.sw-pt-lv'))), '파트너 대화창 Lv 배지: ' + text(q('.sw-pt-lv')));
+    click(q('.sw-crest'));
+    click(q('.sw-rpg-btn[data-tab=growth]'));
+    const cards = qa('.sw-charcard');
+    ok(cards.length === 3, '성장 카드 ' + cards.length);
+    for (const c of cards) {
+      const img = c.querySelector('img.sw-char-portrait');
+      ok(img && /assets\/portraits\/(asel|lia|korban)\.webp/.test(img.getAttribute('src')), '초상화');
+      ok(/Lv\.\d/.test(text(c.querySelector('.sw-char-lv'))), '레벨 표기');
+    }
+    const lia = cards.find((c) => c.dataset.char === 'lia');
+    ok(/Lv\.3/.test(text(lia)), '리아 Lv.3');
+    ok(lia.querySelectorAll('.sw-char-skills li.on').length === 2, '해금 스킬 2');
+  });
+
+  test('80 턴제 전투 UI — 조우에서 직접 전투, 44px 행동 버튼, 공격으로 복귀', () => {
+    freshGame();
+    const st = store.state;
+    store.set({ ...st, phase: 'TRANSIT', dest: 'velkar',
+      trip: { id: 't', settlementId: 'st-t', from: 'arden', to: 'velkar', route: 'road', vessel: 'wagon', escort: 0, turns: 1, turnsTotal: 1, turnsLeft: 1, settled: false, riskBonus: 0 },
+      event: { id: 'ev-ambush', kind: 'ambush', title: '전술 습격', scene: '시험', choices: [{ id: 'charge', label: '돌격', sub: '', effects: { tactic: 'charge' } }, { id: 'bait', label: '미끼', sub: '', effects: { tactic: 'bait' } }, { id: 'toll', label: '회유', sub: '', effects: { tactic: 'toll' } }] },
+      eventsThisTrip: 0 });
+    const fight = q('.sw-fight-btn');
+    ok(fight, '직접 맞선다 버튼 없음');
+    ok(rect(fight).height >= 44, '전투 진입 버튼 높이 ' + Math.round(rect(fight).height));
+    click(fight);
+    ok(store.state.phase === 'COMBAT', '전투 미진입: ' + store.state.phase);
+    ok(q('#dock').hidden, '전투 중 도크가 남아 있다');
+    const btns = qa('.sw-cb-btn');
+    ok(btns.length === 5, '전투 버튼 ' + btns.length);
+    const labels = btns.map(text).join(' ');
+    for (const n of ['공격', '방어', '파트너 스킬', '전술 후퇴']) ok(labels.includes(n), n + ' 버튼 누락: ' + labels);
+    for (const b of btns) ok(rect(b).height >= 44, '전투 버튼 높이 ' + Math.round(rect(b).height));
+    let guard = 0;
+    while (store.state.phase === 'COMBAT' && guard++ < 20) click(q('.sw-cb-btn[data-move=attack]'));
+    ok(store.state.phase !== 'COMBAT', '전투 미종료');
+    ok(q('#dock').hidden === false, '전투 후 도크 복귀');
+  });
+
+  test('81 RPG 화면 겹침 없음 — 844×390 드로어·전투 카드가 안전 영역 안', () => {
+    const fr = rect(frame);
+    freshGame();
+    click(q('.sw-crest')); click(q('.sw-rpg-btn[data-tab=quests]'));
+    for (const tab of ['quests', 'gear', 'growth']) {
+      click(qa('.sw-dr-seg-rpg button').find((t) => t.dataset.tab === tab));
+      const d = rect(q('#drawer'));
+      ok(d.left >= fr.left - 0.5 && d.right <= fr.right + 0.5, tab + ' 드로어 가로 넘침');
+      ok(d.top >= fr.top - 0.5 && d.bottom <= fr.bottom + 0.5, tab + ' 드로어 세로 넘침');
+      ok(d.top >= rect(q('.sw-hudtop')).bottom - 0.5, tab + ' 드로어가 HUD를 덮는다');
+      ok(d.bottom <= rect(q('.sw-dock')).top + 0.5, tab + ' 드로어가 도크를 덮는다');
+    }
+    const st = store.state;
+    store.set({ ...st, phase: 'COMBAT', rpg: { ...st.rpg, combat: { battle: { round: 1, status: 'ongoing', party: [{ id: 'asel', name: '아셀', hp: 28, maxHp: 28, atk: 7, def: 2, speed: 4 }], enemies: [{ id: 'e0', name: '도적', hp: 14, maxHp: 14, atk: 4, def: 1, speed: 3 }], bribeCost: 45, skillCd: 0, log: [] }, ctx: { origin: 'event', returnPhase: 'TRANSIT', title: '전술 습격' } } } });
+    const cb = rect(q('.sw-combat'));
+    ok(cb.left >= fr.left - 0.5 && cb.right <= fr.right + 0.5, '전투 카드 가로 넘침');
+    ok(cb.top >= rect(q('.sw-hudtop')).bottom - 0.5 && cb.bottom <= fr.bottom + 0.5, '전투 카드 세로 넘침');
+    store.set({ ...store.state, phase: 'HUB', rpg: { ...store.state.rpg, combat: null }, event: null, trip: null, dest: null });
+    setUi({ drawer: null, sheet: null });
   });
 
 } catch (e) {

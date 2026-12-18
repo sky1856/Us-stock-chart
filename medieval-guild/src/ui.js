@@ -7,11 +7,16 @@ import * as F from './format.js';
 import { play } from './audio.js';
 import { gradeName, choiceName } from './format.js';
 import * as Partner from './partner.js';
+import * as Quests from './rpg/quests.js';
+import * as Gear from './rpg/gear.js';
+import * as Prog from './rpg/progression.js';
+import * as Combat from './rpg/combat.js';
+import { canFightEvent } from './fsm.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 let ctx = null, store = null, dispatch = null, dom = {}, world = null, mounted = false;
-const ui = { marketTab: 'goods', drawer: null, sheet: null, qty: 1, route: 'road', escort: 1, landscapeHinted: false, partnerCollapsed: false };
+const ui = { marketTab: 'goods', drawer: null, sheet: null, qty: 1, route: 'road', escort: 1, landscapeHinted: false, partnerCollapsed: false, rpgTab: 'quests' };
 const travelSeen = {};
 const caravanKey = { v: null };
 let labelRaf = 0;
@@ -43,6 +48,10 @@ const ICO = {
   quill: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M20 3.6c-6.2.4-10.4 3-12.6 7.2-1.2 2.2-1.4 4.4-1 6.2L9.6 14"/><path d="M4 20l3.4-3.4"/><path d="M9.8 17.2c2.6.2 5-.6 6.8-2.4 1.8-1.8 2.8-4.4 3.4-11.2"/></svg>`,
   bubble: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 5h16v9.6H9.4L4 18.4z"/><path d="M7.6 9h8.4M7.6 12h5.2"/></svg>`,
   sail: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3v13M12 4.4c3.6 1.8 6 4.8 6.8 8.4H12z"/><path d="M4.4 16.6h15.2l-2.2 3.4H6.6z"/></svg>`,
+  sword: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M14.6 3.4L20.6 9.4L11 19L5 21l2-6z"/><path d="M8.4 15.6l4 4M16.4 5.6l2 2"/></svg>`,
+  shield: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3l7 2.6v6c0 4.4-3 7.6-7 9.4-4-1.8-7-5-7-9.4v-6z"/><path d="M9 11.6l2.2 2.2L15.4 9.4"/></svg>`,
+  quest: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3.4h12v17.2l-3-2-3 2-3-2-3 2z"/><path d="M9 8.4h6M9 12h4"/></svg>`,
+  star: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3.2l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17.1 6.6 20l1-6.1-4.4-4.3 6.1-.9z"/></svg>`,
 };
 
 export function mount(opts) {
@@ -88,8 +97,9 @@ export function render() {
   dom.stage.innerHTML = stageHtml(state, sv);
   dom.stage.hidden = !dom.stage.innerHTML.trim();
 
-  // 사건·정산 카드가 뜨면 스트립은 비켜준다 — 카드와 겹치지 않게.
-  const stageCard = state.phase === 'SETTLE' || (state.phase === 'TRANSIT' && !!state.event);
+  // 사건·정산·전투 카드가 뜨면 스트립은 비켜준다 — 카드와 겹치지 않게.
+  const combat = state.phase === 'COMBAT' && !!(state.rpg && state.rpg.combat);
+  const stageCard = state.phase === 'SETTLE' || (state.phase === 'TRANSIT' && !!state.event) || combat;
   dom.strip.hidden = curtain || stageCard;
   dom.strip.innerHTML = (curtain || stageCard) ? '' : stripHtml(state, sv);
   // 파트너 대화창은 스트립 '위'에 앉는다 — 스트립 높이는 화면마다 달라서 실제 높이를 재서 넘긴다.
@@ -107,10 +117,10 @@ export function render() {
   dom.labels.hidden = hideLabels;
   dom.labels.innerHTML = hideLabels ? '' : labelsHtml(state);
 
-  dom.dock.hidden = curtain;
-  dom.dock.innerHTML = curtain ? '' : dockHtml(state);
+  dom.dock.hidden = curtain || combat;
+  dom.dock.innerHTML = (curtain || combat) ? '' : dockHtml(state);
 
-  if (!ui.drawer) dom.drawer.hidden = true;
+  if (!ui.drawer || combat) dom.drawer.hidden = true;
   else {
     dom.drawer.hidden = false;
     dom.drawer.innerHTML = drawerHtml(state, sv);
@@ -142,11 +152,11 @@ function syncWorld(state) {
     : null);
   // 목적지를 아직 안 골랐는데 목적지 패널을 열었으면 — 대륙 전체 지도 뷰로(이름표가 다 보이게).
   world.setOverview?.(inCity && !state.dest && ui.drawer === 'sail');
-  if (state.phase === 'TRANSIT' && state.trip) {
+  if ((state.phase === 'TRANSIT' || state.phase === 'COMBAT') && state.trip) {
     const trip = state.trip;
     const total = Math.max(1, trip.turnsTotal || 1);
     const base = Math.min(1, (total - Math.max(0, trip.turnsLeft) + 0.15) / (total + 0.15));
-    const wanted = state.event ? 0.5 : Math.min(1, Math.max(0.9, base));
+    const wanted = (state.event || state.phase === 'COMBAT') ? 0.5 : Math.min(1, Math.max(0.9, base));
     const p = Math.max(travelSeen[trip.settlementId] || 0, wanted);
     travelSeen[trip.settlementId] = p;
     world.setScene({ mode: 'travel', from: trip.from, to: trip.to, route: trip.route, progress: p });
@@ -409,6 +419,7 @@ function stageHtml(state, sv) {
   if (state.phase === 'TITLE') return titleStage(state);
   if (state.phase === 'ENDING') return endingStage(state);
   if (state.phase === 'TRANSIT' && state.event) return eventStage(state);
+  if (state.phase === 'COMBAT' && state.rpg && state.rpg.combat) return combatStage(state);
   if (state.phase === 'SETTLE') return state.settleResult ? receiptStage(state) : dilemmaStage(state);
   return '';
 }
@@ -434,13 +445,15 @@ function titleStage(state) {
 /* ───────────── 드로어 ───────────── */
 function drawerHtml(state, sv) {
   const d = ui.drawer;
+  const rpgHead = { quests: '길드 의뢰', gear: '장비 상점', growth: '성장 · 스킬' }[ui.rpgTab] || '길드 의뢰';
   const head = {
     market: ui.marketTab === 'rumor' ? '소문상' : '시장',
-    rumor: '소문상', city: '도시', sail: '목적지', route: '목적지', ledger: '장부',
+    rumor: '소문상', city: '도시', sail: '목적지', route: '목적지', ledger: '장부', rpg: rpgHead,
   }[d] || '장부';
   const body =
     d === 'market' ? (ui.marketTab === 'rumor' ? rumorsHtml(state) : goodsHtml(state, sv)) :
     d === 'city' ? cityHtml(state, sv) :
+    d === 'rpg' ? (ui.rpgTab === 'gear' ? gearHtml(state) : ui.rpgTab === 'growth' ? growthHtml(state) : questsHtml(state)) :
     (d === 'sail' || d === 'route') ? sailHtml(state, sv) :
     ledgerHtml(state);
   return `
@@ -449,6 +462,11 @@ function drawerHtml(state, sv) {
       ${d === 'market' ? `<div class="sw-dr-seg" role="tablist" aria-label="시장 · 소문상">
         <button role="tab" class="${ui.marketTab === 'goods' ? 'on' : ''}" data-act="tab" data-tab="goods">시장</button>
         <button role="tab" class="${ui.marketTab === 'rumor' ? 'on' : ''}" data-act="tab" data-tab="rumor">소문상</button>
+      </div>` : ''}
+      ${d === 'rpg' ? `<div class="sw-dr-seg sw-dr-seg-rpg" role="tablist" aria-label="길드 의뢰 · 장비 · 성장">
+        <button role="tab" class="${ui.rpgTab === 'quests' ? 'on' : ''}" data-act="rpg-tab" data-tab="quests">의뢰</button>
+        <button role="tab" class="${ui.rpgTab === 'gear' ? 'on' : ''}" data-act="rpg-tab" data-tab="gear">장비</button>
+        <button role="tab" class="${ui.rpgTab === 'growth' ? 'on' : ''}" data-act="rpg-tab" data-tab="growth">성장</button>
       </div>` : ''}
       <button class="sw-icon sw-dr-close" data-act="close-drawer" aria-label="닫기">✕</button>
     </div>
@@ -565,10 +583,23 @@ function cityHtml(state, sv) {
   const contract = state.contract;
   const offers = state.offers || [];
   const last = state.ledger[state.ledger.length - 1];
+  const rpg = Prog.rpgOf(state);
+  const activeQ = rpg.activeQuests.length;
+  const readyQ = rpg.activeQuests.filter((q) => q.done).length;
+  const equippedN = Prog.equippedIds(state).length;
+  const maxLv = Math.max(...Prog.CHAR_IDS.map((id) => Prog.levelOf(state, id)));
   return `
     <p class="sw-note">${esc(city.note)}</p>
     <p class="sw-smell">${esc(city.smell)}</p>
     <div class="sw-hr"></div>
+    <div class="sw-card sw-dark sw-rpg-card">
+      <div class="sw-card-head"><span>길드 모험</span><em>성장 · 장비 · 의뢰</em></div>
+      <div class="sw-rpg-entry">
+        <button class="sw-rpg-btn" data-act="rpg-open" data-tab="quests">${ICO.quest}<b>길드 의뢰</b><em>${readyQ ? '보상 ' + readyQ + '건' : activeQ ? '진행 ' + activeQ + '건' : '의뢰판'}</em></button>
+        <button class="sw-rpg-btn" data-act="rpg-open" data-tab="gear">${ICO.shield}<b>장비 상점</b><em>${equippedN}/4 장착</em></button>
+        <button class="sw-rpg-btn" data-act="rpg-open" data-tab="growth">${ICO.sword}<b>성장·스킬</b><em>최고 Lv.${maxLv}</em></button>
+      </div>
+    </div>
     ${contract ? activeContract(contract, state) : offers.map(offerCard).join('') || `<p class="sw-muted">이번 턴에는 계약 제안이 없다. 시장으로 나가라.</p>`}
     <div class="sw-card sw-dark">
       <div class="sw-card-head"><span>빚</span><em>${F.integer(state.debt)} 은화 남음</em></div>
@@ -724,7 +755,7 @@ function sailHtml(state, sv) {
       ${est.map((x) => `<span>${esc(C().goods[x.g].name)} <b>${F.silver(x.at)}</b> <em style="font-style:normal;color:${x.gap >= 0 ? '#8FA98B' : '#D9786B'}">${x.gap >= 0 ? '+' : '−'}${F.silver(Math.abs(x.gap))}</em></span>`).join('')}
     </div>
     <div class="sw-sailcta">
-      <span class="sw-cta-sum">적재 <b>${F.silver(load)}/${sv.capacity}칸</b><br>${esc(C().routes[ui.route].name)} · ${Econ.routeTurnsFor(ui.route, state.city, dest, B())}턴</span>
+      <span class="sw-cta-sum">적재 <b>${F.silver(load)}/${sv.capacity}칸</b><br>${esc(C().routes[ui.route].name)} · ${Econ.routeTurnsFor(ui.route, state.city, dest, B())}턴 · 호위비 ${Econ.escortCost(ui.escort, B())} 은화</span>
       <button class="sw-sail-btn" data-act="depart" ${over ? 'disabled' : ''}>${over ? '적재 초과' : ui.route === 'sea' ? '돛을 펴라' : '마차를 몬다'}</button>
     </div>`;
 }
@@ -764,6 +795,7 @@ function eventStage(state) {
         </button>`;
       }).join('')}
     </div>
+    ${canFightEvent(state.event) ? `<button class="sw-fight-btn" data-act="fight">${ICO.sword}<b>직접 맞선다 — 턴제 전투</b><em>전리품 · 의뢰 진행 · 전술 후퇴 가능</em></button>` : ''}
   </article>`;
 }
 
@@ -914,6 +946,178 @@ function helpHtml(state) {
     </div>`;
 }
 
+/* ───────────── 길드 의뢰 · 장비 · 성장 · 전투 (풀 RPG) ───────────── */
+const QUEST_TYPE_LABEL = { bounty: '현상수배', ruin: '유적 탐사', escort: '호위' };
+const QUEST_TYPE_ICO = { bounty: ICO.sword, ruin: ICO.compass, escort: ICO.shield };
+const GRADE_NAME = { common: '입문', fine: '정예', rare: '희귀', relic: '전설' };
+const SLOT_NAME = { weapon: '무기', armor: '방어구', wagon: '마차 파츠', relic: '유물' };
+const STAT_NAME = { atk: '공격', def: '방어', cargo: '적재', speed: '속도', luck: '운', trust: '신뢰', awe: '위압' };
+
+function effText(effects) {
+  const parts = Object.entries(effects || {}).map(([k, v]) => `${STAT_NAME[k] || k} ${v > 0 ? '+' : ''}${v}`);
+  return parts.length ? parts.join(' · ') : '없음';
+}
+
+function questsHtml(state) {
+  const rpg = Prog.rpgOf(state);
+  const city = state.city;
+  const activeHtml = rpg.activeQuests.map((inst) => {
+    const quest = Quests.getQuest(inst.questId);
+    if (!quest) return '';
+    const count = inst.progress ? inst.progress.count : 0;
+    const pct = Math.min(100, Math.round((count / Math.max(1, quest.target)) * 100));
+    const done = Quests.evaluateQuest(quest, { count }).done;
+    const canFight = !done && quest.type !== 'escort';
+    const acts = done
+      ? `<button class="sw-btn sw-small sw-q-claim" data-act="quest-claim" data-inst="${esc(inst.instanceId)}">보상 받기 · +${Quests.cappedReward(quest)} 은화</button>`
+      : canFight
+        ? `<button class="sw-btn sw-small sw-primary" data-act="quest-fight" data-inst="${esc(inst.instanceId)}">${quest.type === 'ruin' ? '탐사 출동' : '소탕 출동'} (전투)</button>`
+        : `<button class="sw-btn sw-small" data-act="quest-go" data-city="${esc(quest.dest)}">${esc(C().cities[quest.dest].name)}로 출발</button>`;
+    return `<article class="sw-qcard ${done ? 'is-done' : ''}" data-inst="${esc(inst.instanceId)}">
+      <div class="sw-q-top"><span class="sw-q-type">${QUEST_TYPE_ICO[quest.type] || ''}${QUEST_TYPE_LABEL[quest.type] || quest.type}</span><b>${esc(quest.name)}</b><em>${esc(C().cities[quest.city].name)}</em></div>
+      <div class="sw-q-prog"><span class="sw-loadbar"><u style="width:${pct}%"></u></span><b>${count}/${quest.target}</b></div>
+      <div class="sw-q-acts">${acts}</div>
+    </article>`;
+  }).join('');
+
+  const accCtx = Prog.questAcceptCtx(state);
+  const full = rpg.activeQuests.length >= Prog.MAX_ACTIVE_QUESTS;
+  const listHtml = Quests.questsInCity(city).map((quest) => {
+    const inst = rpg.activeQuests.find((q) => q.questId === quest.id) || null;
+    const acc = Quests.canAccept(quest, accCtx);
+    const last = rpg.lastCompletedTurnByQuest[quest.id];
+    const cdLeft = typeof last === 'number' ? Math.max(0, last + quest.repeatCooldown - state.turn) : 0;
+    const poor = state.silver < quest.cost;
+    let btn;
+    if (inst) btn = `<button class="sw-btn sw-small" disabled>${inst.done ? '보상 수령 대기' : '수행 중'}</button>`;
+    else if (full) btn = `<button class="sw-btn sw-small" disabled>의뢰 최대 ${Prog.MAX_ACTIVE_QUESTS}건</button>`;
+    else if (!acc.ok) btn = `<button class="sw-btn sw-small" disabled>${acc.reason === 'cooldown' ? '쿨다운 ' + cdLeft + '턴' : acc.reason === 'trust' ? '신뢰 ' + quest.req.trust + ' 필요' : acc.reason === 'awe' ? '위압 ' + quest.req.awe + ' 필요' : '수락 불가'}</button>`;
+    else btn = `<button class="sw-btn sw-small sw-ink" data-act="quest-accept" data-quest="${quest.id}" ${poor ? 'disabled' : ''}>${poor ? '착수금 부족' : '수락 · 착수금 ' + quest.cost}</button>`;
+    const goal = quest.type === 'escort' ? `${esc(C().cities[quest.dest].name)} 도착` : `목표 ${quest.target}${quest.type === 'bounty' ? '체' : '단계'} · ${quest.type === 'ruin' ? '유적 탐사' : '소탕'}`;
+    return `<article class="sw-qcard" data-quest="${quest.id}">
+      <div class="sw-q-top"><span class="sw-q-type">${QUEST_TYPE_ICO[quest.type] || ''}${QUEST_TYPE_LABEL[quest.type] || quest.type}</span><b>${esc(quest.name)}</b></div>
+      <p class="sw-q-meta">${goal} · ${quest.turns}턴 · 순보상 <b>+${Quests.cappedReward(quest) - quest.cost}</b> 은화 · 신뢰 +${quest.trust}${quest.awe ? ' · 위압 +' + quest.awe : ''}${quest.req.trust ? ' · 신뢰 ' + quest.req.trust + ' 이상' : ''}</p>
+      <div class="sw-q-acts">${btn}</div>
+    </article>`;
+  }).join('') || '<p class="sw-muted">이 도시 길드에는 오늘 의뢰가 없다.</p>';
+
+  return `<div class="sw-q-list">
+    ${activeHtml ? `<h3 class="sw-q-h">수행 중인 의뢰</h3>${activeHtml}` : ''}
+    <h3 class="sw-q-h">${esc(C().cities[city].name)} 길드 의뢰판</h3>
+    ${listHtml}
+    <p class="sw-fine">의뢰 보상은 은화 · 신뢰 · 위압이며 신뢰·위압 합계는 160을 넘지 않는다. 반복 의뢰는 완료 후 쿨다운, 동시 수행은 ${Prog.MAX_ACTIVE_QUESTS}건까지.</p>
+  </div>`;
+}
+
+function gearHtml(state) {
+  const rpg = Prog.rpgOf(state);
+  const coef = Prog.cityShopCoef(state.city);
+  const trust = Prog.shopTrust(state);
+  const gs = Prog.equippedStats(state);
+  const slotsHtml = Prog.equippedList(state).map(({ slot, item }) => `<div class="sw-gearslot ${item ? 'on' : ''}">
+      <span class="sw-gs-slot">${SLOT_NAME[slot]}</span>
+      <b>${item ? esc(item.name) : '빈 슬롯'}</b>
+      ${item ? `<button class="sw-gs-off" data-act="gear-equip" data-item="${item.id}">해제</button>` : ''}
+    </div>`).join('');
+  const rows = Gear.GEAR_ITEMS.map((it) => {
+    const price = Gear.shopPrice(it, { cityCoef: coef, trust });
+    const sell = Gear.sellPrice(it);
+    const owned = Prog.gearCount(state, it.id);
+    const equipped = rpg.equipped[it.slot] === it.id;
+    const canBuy = state.silver >= price;
+    const acts = [
+      equipped
+        ? `<button class="sw-gbtn on" data-act="gear-equip" data-item="${it.id}">장착 중</button>`
+        : owned > 0 ? `<button class="sw-gbtn" data-act="gear-equip" data-item="${it.id}">장착</button>` : '',
+      `<button class="sw-gbtn buy" data-act="gear-buy" data-item="${it.id}" ${canBuy ? '' : 'disabled'}>${price} 은화 구매</button>`,
+      owned > 0 && !equipped ? `<button class="sw-gbtn sell" data-act="gear-sell" data-item="${it.id}">되팔기 +${sell}</button>` : '',
+    ].filter(Boolean).join('');
+    return `<article class="sw-grow sw-gear-row ${equipped ? 'is-held' : ''}" data-item="${it.id}">
+      <div class="sw-grow-top"><span class="sw-grow-name">${esc(it.name)}<em>${SLOT_NAME[it.slot]}</em><i>${GRADE_NAME[it.grade]}${owned ? ' · 보유 ' + owned : ''}</i></span><span class="sw-grow-prices"><span>효과<b>${effText(it.effects)}</b></span></span></div>
+      <div class="sw-gear-acts">${acts}</div>
+    </article>`;
+  }).join('');
+  return `<div class="sw-gear">
+    <div class="sw-card sw-dark sw-gear-sum">
+      <div class="sw-card-head"><span>장착 현황</span><em>${esc(effText(gs))}</em></div>
+      <div class="sw-gearslots">${slotsHtml}</div>
+      <p class="sw-fine">스킬·장비 반영: 매입 ×${Prog.buyPriceMult(state).toFixed(2)} · 매도 ×${Prog.sellPriceMult(state).toFixed(2)} · 적재 +${Prog.capacityBonus(state)}칸 · 드롭 운 +${Prog.lootLuck(state)}</p>
+    </div>
+    <div class="sw-goods">${rows}</div>
+    <p class="sw-fine">되팔기는 구매가의 40% — 어떤 도시·신뢰 조합에서도 되팔기로 이득을 볼 수 없다. 입문 장비는 기본 무역 1~2회 순익 수준.</p>
+  </div>`;
+}
+
+function growthHtml(state) {
+  const pMeta = Partner.PARTNERS;
+  const cards = Prog.CHAR_IDS.map((id) => {
+    const p = pMeta[id];
+    const pr = Prog.xpProgress(Prog.xpOf(state, id));
+    const aff = Prog.affinityOf(state, id);
+    const skills = Prog.skillsOf(state, id).map((sk) => `<li class="${sk.unlocked ? 'on' : ''}"><b>${esc(sk.name)}</b><em>Lv.${sk.lv}</em><span>${esc(sk.desc)}</span></li>`).join('');
+    return `<article class="sw-charcard" data-char="${id}">
+      <img class="sw-char-portrait" src="${p.portrait}" alt="${esc(p.name)} 초상화" />
+      <div class="sw-char-main">
+        <div class="sw-char-head"><b>${esc(p.name)}</b><i>${esc(p.role)}</i><span class="sw-char-lv">Lv.${pr.level}</span></div>
+        <div class="sw-char-xp"><span>XP</span><span class="sw-loadbar"><u style="width:${Math.round(pr.pct * 100)}%"></u></span><b>${Math.round(pr.into)}/${pr.need || 'MAX'}</b></div>
+        <div class="sw-char-aff"><span>호감도</span><span class="sw-loadbar"><u style="width:${aff}%"></u></span><b>${aff}/100</b></div>
+        <ul class="sw-char-skills">${skills}</ul>
+      </div>
+    </article>`;
+  }).join('');
+  return `<div class="sw-growth">${cards}
+    <p class="sw-fine">경험치는 무역 정산(아셀 +15, 리아·코르반 +10, 흑자 +5)·전투 승리(+10)·의뢰 완수(+15)로 쌓인다. 스킬은 레벨 도달 시 자동 습득되고 매입·매도·적재·전투 수치에 실제 반영된다.</p>
+  </div>`;
+}
+
+function combatLogLine(ev) {
+  if (!ev) return '';
+  if (ev.type === 'hit') {
+    const ally = ['asel', 'lia', 'korban'].includes(ev.from);
+    return (ally ? '아군 명중' : '적 명중') + ' — 피해 ' + ev.dmg + (ev.skill === 'cleave' ? ' (회전 베기)' : '');
+  }
+  if (ev.type === 'heal') return '아군 회복 +' + ev.heal;
+  if (ev.type === 'hex') return '소문의 저주 — 적 방어 −2';
+  if (ev.type === 'defend') return '방어 태세 — 피해 절반';
+  if (ev.type === 'fled') return '전술 후퇴 성공';
+  if (ev.type === 'flee_failed') return '후퇴 실패 — 적 반격';
+  if (ev.type === 'bribed') return '뇌물로 길을 열었다';
+  return '';
+}
+
+function combatStage(state) {
+  const c = state.rpg.combat;
+  const battle = c.battle;
+  const meta = c.ctx || {};
+  const skill = Prog.partnerSkillFor(battle);
+  const cd = battle.skillCd || 0;
+  const hpBar = (u) => `<span class="sw-cb-hp"><u style="width:${Math.max(0, Math.min(100, Math.round((u.hp / Math.max(1, u.maxHp)) * 100)))}%"></u></span>`;
+  const party = battle.party.map((u) => `<div class="sw-cb-unit ${u.hp <= 0 ? 'down' : ''}">
+      <b>${esc(u.name)}</b>${hpBar(u)}<em>${u.hp}/${u.maxHp}</em></div>`).join('');
+  const enemies = battle.enemies.map((u) => `<div class="sw-cb-unit enemy ${u.hp <= 0 ? 'down' : ''}">
+      <b>${esc(u.name)}</b>${hpBar(u)}<em>${u.hp}/${u.maxHp}</em></div>`).join('');
+  const lines = (battle.log || []).map(combatLogLine).filter(Boolean).slice(-2);
+  const canBribe = state.silver >= battle.bribeCost;
+  return `<article class="sw-combat" data-round="${battle.round}">
+    <div class="sw-cb-head">
+      <span class="sw-kicker">턴제 전투 · ${esc(meta.title || '조우')}</span>
+      <h2>${battle.round}라운드</h2>
+      ${lines.length ? `<p class="sw-cb-log">${esc(lines.join(' · '))}</p>` : ''}
+    </div>
+    <div class="sw-cb-cols">
+      <div class="sw-cb-side"><span class="sw-cb-lbl">아군</span>${party}</div>
+      <div class="sw-cb-side enemy"><span class="sw-cb-lbl">적</span>${enemies}</div>
+    </div>
+    <div class="sw-cb-acts">
+      <button class="sw-cb-btn" data-act="combat" data-move="attack">${ICO.sword}<b>공격</b><em>약한 적 집중</em></button>
+      <button class="sw-cb-btn" data-act="combat" data-move="defend">${ICO.shield}<b>방어</b><em>피해 절반</em></button>
+      <button class="sw-cb-btn skill" data-act="combat" data-move="skill" data-skill="${skill.id}" ${cd > 0 ? 'disabled' : ''}>${ICO.star}<b>파트너 스킬</b><em>${esc(skill.name)}${cd > 0 ? ' · 대기 ' + cd : ''}</em></button>
+      <button class="sw-cb-btn" data-act="combat" data-move="flee">${ICO.compass}<b>전술 후퇴</b><em>도주 판정</em></button>
+      <button class="sw-cb-btn bribe" data-act="combat" data-move="bribe" ${canBribe ? '' : 'disabled'}>${ICO.coin}<b>은화 뇌물</b><em>${battle.bribeCost} 은화</em></button>
+    </div>
+  </article>`;
+}
+
 /* ───────────── 상호작용 ───────────── */
 function onClick(ev) {
   const el = ev.target.closest('[data-act]');
@@ -936,6 +1140,17 @@ function onClick(ev) {
     case 'sheet-ok': confirmSheet(); break;
     case 'quick': quickTrade(el.dataset.mode, el.dataset.good, el.dataset.qty); break;
     case 'pt-toggle': ui.partnerCollapsed = !ui.partnerCollapsed; play('tap'); render(); break;
+    case 'rpg-open': ui.rpgTab = el.dataset.tab || 'quests'; ui.drawer = 'rpg'; play('tap'); render(); break;
+    case 'rpg-tab': ui.rpgTab = el.dataset.tab || 'quests'; ui.drawer = 'rpg'; play('tap'); render(); break;
+    case 'quest-accept': run({ type: 'ACCEPT_QUEST', questId: el.dataset.quest }); break;
+    case 'quest-fight': run({ type: 'START_COMBAT', instanceId: el.dataset.inst }); break;
+    case 'quest-claim': run({ type: 'CLAIM_QUEST_REWARD', instanceId: el.dataset.inst }); break;
+    case 'quest-go': { closeDrawer(); pickDest(el.dataset.city); break; }
+    case 'gear-buy': run({ type: 'BUY_GEAR', itemId: el.dataset.item }); break;
+    case 'gear-sell': run({ type: 'SELL_GEAR', itemId: el.dataset.item }); break;
+    case 'gear-equip': run({ type: 'EQUIP_GEAR', itemId: el.dataset.item }); break;
+    case 'fight': if (run({ type: 'START_COMBAT' })) { ui.drawer = null; render(); } break;
+    case 'combat': run({ type: 'COMBAT_ACTION', action: { type: el.dataset.move, skill: el.dataset.skill || undefined } }); break;
     case 'pt-act': partnerAct(el); break;
     case 'pt-voice': { const a = Partner.advise(s(), ctx); toast(a.lines[0]); play('tap'); break; }
     case 'rumor': run({ type: 'BUY_RUMOR', offerId: el.dataset.offer, grade: el.dataset.grade }); break;
@@ -1045,14 +1260,24 @@ function run(intent) { return dispatch(intent); }
 function toggleMute() { const on = !s().settings.sfx; dispatch({ type: 'SET_SFX', value: on }); }
 
 export function handleEffects(effects) {
+  const levelUps = [];
   for (const e of effects || []) {
     if (e.type === 'SFX') play(e.id);
     if (e.type === 'TOAST') toast(e.text);
     if (e.type === 'RIPPLE') ripple();
+    if (e.type === 'LEVEL_UP') levelUps.push(e);
     if (e.type === 'CAMP') {
       const shown = world && world.playCamp ? world.playCamp({ city: e.city }) : false;
       if (shown) setTimeout(() => toast('모닥불 곁에서 밤을 냈다 · 호위들이 둘러앉았다'), 260);
     }
+  }
+  if (levelUps.length) {
+    const txt = levelUps.map((e) => {
+      const name = ({ asel: '아셀', lia: '리아', korban: '코르반' })[e.id] || e.id;
+      const skillTxt = (e.skills || []).map((sid) => (Prog.SKILL_BY_ID.get(sid) || {}).name).filter(Boolean).join(', ');
+      return name + ' Lv.' + e.lv + (skillTxt ? ' (' + skillTxt + ')' : '');
+    }).join(' · ');
+    setTimeout(() => toast('레벨 업! ' + txt), 2700);
   }
 }
 

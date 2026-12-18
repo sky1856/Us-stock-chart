@@ -61,25 +61,28 @@ try {
   const failed = results.filter((r) => !r.ok);
 
   const simRes = sim(ctx, 100);
-  const simLine = `SIM   100판 — 파산 ${simRes.bankrupt} · 상환 ${simRes.cleared} · 평균 은화 ${simRes.avgSilver} · 평균 남은 빚 ${simRes.avgDebt}`;
+  const simOff = sim(ctx, 100, 0, { rpg: false });
+  const simLine = `SIM   RPG ON  — 파산 ${simRes.bankrupt} · 상환 ${simRes.cleared} · 평균 은화 ${simRes.avgSilver} · 평균 남은 빚 ${simRes.avgDebt} · 평균 의뢰 ${simRes.avgQuests} · 평균 전투 ${simRes.avgBattles}`;
+  const simOffLine = `SIM   RPG OFF — 파산 ${simOff.bankrupt} · 상환 ${simOff.cleared} · 평균 은화 ${simOff.avgSilver} · 평균 남은 빚 ${simOff.avgDebt} (동일 시드 100판 기준선)`.replace('기준선)', '기준선)');
   const titleCount = simRes.rows.reduce((m, r) => { if (r.title) m[r.title] = (m[r.title] || 0) + 1; return m; }, {});
   const titleLine = 'TITLES ' + (Object.entries(titleCount).map(([k, v]) => k + ' ' + v).join(' · ') || '없음');
   const seaTotal = simRes.rows.reduce((s, r) => s + (r.sea || 0), 0);
   const tacticTotal = simRes.rows.reduce((s, r) => s + (r.tactics || 0), 0);
   const voyageLine = `ROUTE  해상 출항 ${seaTotal}회 · 전술 선택 ${tacticTotal}회 / 100판`;
-  const sample = simRes.rows.slice(0, 5).map((r) => `        seed ${r.seed}: ${r.ending} · ${r.turns}턴 · 은화 ${r.silver} · 빚 ${r.debt} · 신뢰 ${r.trust}/위압 ${r.awe} · 해상 ${r.sea} · 전술 ${r.tactics} · ${r.title || '-'}`);
+  const sample = simRes.rows.slice(0, 5).map((r) => `        seed ${r.seed}: ${r.ending} · ${r.turns}턴 · 은화 ${r.silver} · 빚 ${r.debt} · 신뢰 ${r.trust}/위압 ${r.awe} · 해상 ${r.sea} · 전술 ${r.tactics} · 의뢰 ${r.quests} · 전투 ${r.battles} · ${r.title || '-'}`);
   const headLine = `TOTAL ${results.length - failed.length}/${results.length} PASS` + (failed.length ? ` · FAIL ${failed.length}` : '');
-  const report = [headLine, '', ...results.map((r) => (r.ok ? 'PASS  ' : 'FAIL  ') + r.name), '', simLine, titleLine, voyageLine, ...sample].join('\n');
+  const report = [headLine, '', ...results.map((r) => (r.ok ? 'PASS  ' : 'FAIL  ') + r.name), '', simOffLine, simLine, titleLine, voyageLine, ...sample].join('\n');
 
   out.innerHTML = `<span class="line ${failed.length ? 'fail' : 'pass'}">${esc1(headLine)}</span>`
     + `<div class="grp">엔진 불변식 · 시나리오 (qa/invariants.js)</div>` + engine.map(line).join('')
     + `<div class="grp">HUD · 조작 (qa/hud.html · 844×390 실측)</div>` + hud.map(line).join('')
-    + `<div class="sum">${esc1(simLine)}<br>${esc1(titleLine)}<br>${esc1(voyageLine)}<br>${sample.map(esc1).join('<br>')}</div>`;
+    + `<div class="sum">${esc1(simOffLine)}<br>${esc1(simLine)}<br>${esc1(titleLine)}<br>${esc1(voyageLine)}<br>${sample.map(esc1).join('<br>')}</div>`;
   window.__QA = {
     results,
     engine,
     hud,
-    sim: { bankrupt: simRes.bankrupt, cleared: simRes.cleared, avgSilver: simRes.avgSilver, avgDebt: simRes.avgDebt, rows: simRes.rows.map(({ trace, ...r }) => r) },
+    sim: { bankrupt: simRes.bankrupt, cleared: simRes.cleared, avgSilver: simRes.avgSilver, avgDebt: simRes.avgDebt, avgQuests: simRes.avgQuests, avgBattles: simRes.avgBattles, rows: simRes.rows.map(({ trace, ...r }) => r) },
+    simOff: { bankrupt: simOff.bankrupt, cleared: simOff.cleared, avgSilver: simOff.avgSilver, avgDebt: simOff.avgDebt },
     report,
   };
   window.__QA_TEXT = report;

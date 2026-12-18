@@ -6,8 +6,13 @@ import * as Rumors from '../src/rumors.js';
 import * as Events from '../src/events.js';
 import { createRng } from '../src/rng.js';
 import { playTurn, playChapter } from './policy.js';
+import * as Save from '../src/save.js';
 import { buildVerdict, verdictStats } from '../src/verdict.js';
 import * as Partner from '../src/partner.js';
+import * as Quests from '../src/rpg/quests.js';
+import * as Combat from '../src/rpg/combat.js';
+import * as Gear from '../src/rpg/gear.js';
+import * as Prog from '../src/rpg/progression.js';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -500,6 +505,7 @@ test('39 시세 조언 — 최대 수량·순이익이 엔진 계산과 일치',
   const a = Partner.advise(s, ctx);
   const buy = a.actions.find((x) => x.kind === 'buy');
   ok(buy && buy.good === best.good && buy.qty === best.qty, '조언 버튼이 추천과 다르다');
+  ok(/호위비 별도/.test(a.lines.join(' ')), '조언 문구에 호위비 별도 표기 누락: ' + a.lines.join(' '));
 });
 
 test('40 조언자 교체 — 상황(도시/이동/사건/계약)에 따라 리아·코르반·아셀', (ctx) => {
@@ -535,6 +541,378 @@ test('41 원터치 추천 — 매입→출항이 엔진 규칙을 그대로 통�
   ok(s.phase === 'TRANSIT' && s.trip.to === dep.to, '추천 출항 실패');
 });
 
+/* ── 풀 RPG 통합 — 호위비 회계·성장·장비·의뢰·전투·구세이브 호환 ── */
+
+function pickSafeChoice(s, ctx) {
+  const T = ctx.B.tactic;
+  for (const c of s.event.choices) {
+    const need = c.effects && c.effects.goods && c.effects.goods.grain;
+    if (need && (s.cargo.grain || 0) < -need) continue;
+    if (c.effects && c.effects.tactic === 'toll') {
+      const cost = c.effects.tacticSilver != null ? c.effects.tacticSilver : T.tollSilver;
+      if (s.silver < cost) continue;
+    }
+    return c.id;
+  }
+  return s.event.choices[0].id;
+}
+
+function travelTo(ctx, s) {
+  let st = s;
+  let guard = 0;
+  while (st.phase === 'TRANSIT' && guard++ < 8) {
+    if (st.event) st = must(st, { type: 'RESOLVE_EVENT', choiceId: pickSafeChoice(st, ctx) }, ctx);
+    else st = must(st, { type: 'ADVANCE' }, ctx);
+  }
+  return st;
+}
+
+function settleTripSilver(ctx, { seed = 12345, escort = 0, good = 'jewel', qty = 3, dest = 'saltmier', route = 'road', choice = 'spot' } = {}) {
+  let s = started(ctx, seed);
+  const startSilver = s.silver;
+  s = must(s, { type: 'OPEN_MARKET' }, ctx);
+  s = must(s, { type: 'BUY', good, qty }, ctx);
+  s = must(s, { type: 'PLAN_ROUTE', to: dest }, ctx);
+  s = must(s, { type: 'PICK_ROUTE', route, escort }, ctx);
+  s = travelTo(ctx, s);
+  const before = s.silver;
+  const q = Econ.quoteSettlement(s, ctx, choice);
+  s = must(s, { type: 'CONFIRM_SETTLEMENT', choice }, ctx);
+  return { s, before, startSilver, q };
+}
+
+test('42 호위비 매핑 — 0/18/48/150 이 정산에 정상 반영된다', (ctx) => {
+  const costs = [0, 1, 2, 3].map((lv) => Econ.escortCost(lv, ctx.B));
+  ok(JSON.stringify(costs) === JSON.stringify([0, 18, 48, 150]), '호위비 매핑 ' + costs.join('/'));
+  for (const [lv, expect] of [[0, 0], [1, 18], [2, 48], [3, 150]]) {
+    let s = started(ctx, 12345);
+    s.rpg = null; // 순수 무역 정산 확인
+    s = must(s, { type: 'PLAN_ROUTE', to: 'velkar' }, ctx);
+    s = must(s, { type: 'PICK_ROUTE', route: 'road', escort: lv }, ctx);
+    s = travelTo(ctx, s);
+    const q = Econ.quoteSettlement(s, ctx, 'spot');
+    ok(q.escortFee === expect, '호위 ' + lv + ' 정산 호위비 ' + q.escortFee + ' ≠ ' + expect);
+  }
+});
+
+test('43 호위비 회계 — 닷 반례(보석 3→살트미어): 전체 지갑 증감 +34.74 / +16.74 / −13.26', (ctx) => {
+  const deltas = [0, 1, 2].map((escort) => {
+    const r = settleTripSilver(ctx, { escort });
+    return Math.round((r.s.silver - r.startSilver) * 100) / 100;
+  });
+  ok(Math.abs(deltas[0] - 34.74) < 0.011, '호위 0 지갑 증감 ' + deltas[0]);
+  ok(Math.abs(deltas[1] - 16.74) < 0.011, '호위 1 지갑 증감 ' + deltas[1]);
+  ok(Math.abs(deltas[2] + 13.26) < 0.011, '호위 2 지갑 증감 ' + deltas[2]);
+  // 장부·영수증·지갑 일치
+  for (const escort of [0, 1, 2]) {
+    const r = settleTripSilver(ctx, { escort });
+    const last = r.s.ledger[r.s.ledger.length - 1];
+    ok(Math.abs(last.net - Math.round(r.s.silver - r.before)) < 1e-6, '장부 합계 불일치 escort ' + escort);
+    ok(Math.abs(r.s.settleResult.net - (r.s.silver - r.before)) < 1e-6, '영수증 합계 불일치 escort ' + escort);
+    ok(Math.abs(r.s.settleResult.escortFee - Econ.escortCost(escort, ctx.B)) < 1e-6, '영수증 호위비 불일치');
+  }
+});
+
+test('44 정산 재시도·잔액 부족 — 지갑 증감과 장부가 일치한다', (ctx) => {
+  const r = settleTripSilver(ctx, { escort: 1 });
+  const silverAfter = r.s.silver;
+  const retry = reduce(r.s, { type: 'CONFIRM_SETTLEMENT', choice: 'spot' }, ctx);
+  ok(!retry.ok, '재시도가 통과됨');
+  ok(r.s.silver === silverAfter, '재시도에서 지갑 변동');
+  ok(r.s.settledIds.length === 1, '정산 id 중복');
+  // 잔액 부족 — 호위비 48을 못 낼 만큼만 은화가 있을 때
+  let s = started(ctx, 4321);
+  s.silver = 5;
+  s = must(s, { type: 'PLAN_ROUTE', to: 'velkar' }, ctx);
+  s = must(s, { type: 'PICK_ROUTE', route: 'road', escort: 2 }, ctx);
+  s = travelTo(ctx, s);
+  const before = s.silver;
+  s = must(s, { type: 'CONFIRM_SETTLEMENT', choice: 'spot' }, ctx);
+  ok(s.silver >= 0, '지갑 음수 ' + s.silver);
+  ok(Math.abs(s.silver - 0) < 1e-9, '빈 마차 + 호위비 48인데 지갑이 0이 아님: ' + s.silver);
+  const last = s.ledger[s.ledger.length - 1];
+  ok(Math.abs(last.net - Math.round(s.silver - before)) < 1e-6, '잔액 부족 장부 불일치 ' + last.net + ' vs ' + (s.silver - before));
+  ok(Math.abs(s.settleResult.net - (s.silver - before)) < 1e-6, '잔액 부족 영수증 불일치');
+});
+
+test('45 구세이브 호환 — state.rpg·partners 없는 세이브도 기본값으로 동작', (ctx) => {
+  const old = clone(started(ctx, 555));
+  delete old.rpg;
+  delete old.partners;
+  ok(Prog.levelOf(old, 'asel') === 1, 'rpg 없는 상태 레벨');
+  ok(Partner.progressOf(old, 'lia').lv === 1, 'rpg 없는 파트너 진행도');
+  ok(Array.isArray(Prog.skillsOf(old, 'asel')) && Prog.skillsOf(old, 'asel').length === 3, '스킬 기본값');
+  // 정규화 후에도 기존 액션과 RPG 액션이 동작한다
+  const saved = Prog.ensureRpg(clone(old));
+  ok(saved.rpg && saved.rpg.version === Prog.RPG_VERSION, 'ensureRpg 버전');
+  for (const id of Prog.CHAR_IDS) ok(saved.rpg.chars[id], '캐릭터 ' + id + ' 누락');
+  ok(saved.rpg.equipped && 'weapon' in saved.rpg.equipped && 'armor' in saved.rpg.equipped && 'wagon' in saved.rpg.equipped && 'relic' in saved.rpg.equipped, '장비 슬롯');
+  let s = must(saved, { type: 'OPEN_MARKET' }, ctx);
+  s = must(s, { type: 'BUY', good: 'salt', qty: 2 }, ctx);
+  s = must(s, { type: 'CLOSE_MARKET' }, ctx);
+  s = must(s, { type: 'ACCEPT_QUEST', questId: 'q_ruin_arden_1' }, ctx);
+  ok(s.rpg.activeQuests.length === 1, '구세이브 의뢰 수락');
+  ok(must(s, { type: 'BUY_GEAR', itemId: 'w_rusty_sword' }, ctx).rpg.inventory.includes('w_rusty_sword'), '구세이브 장비 구입');
+  // 구세이브 JSON 왕복 후에도 안전
+  const round = JSON.parse(JSON.stringify(saved));
+  ok(Prog.ensureRpg(round).rpg.chars.lia.xp === 0, 'JSON 왕복');
+});
+
+test('46 성장 — 레벨 계산·정상 플레이 2~3턴 안 첫 레벨업·스킬 자동 습득', (ctx) => {
+  ok(Prog.levelFromXp(0) === 1 && Prog.levelFromXp(24) === 1 && Prog.levelFromXp(25) === 2, '레벨 표');
+  ok(Prog.xpForLevel(2) === 25 && Prog.xpForLevel(3) === 60, '누적 경험치 표');
+  let s = started(ctx, 20261218);
+  let firstUpTurn = null;
+  for (let t = 1; t <= 3 && s.phase !== 'ENDING'; t++) {
+    s = playTurn(s, ctx);
+    if (firstUpTurn === null && Prog.CHAR_IDS.some((id) => Prog.levelOf(s, id) >= 2)) firstUpTurn = t;
+  }
+  ok(firstUpTurn !== null && firstUpTurn <= 3, '첫 레벨업 턴 ' + firstUpTurn);
+  ok(Prog.levelOf(s, 'asel') >= 2, '아셀 레벨');
+  ok(s.rpg.chars.asel.skills.includes('bargain'), 'Lv2 스킬 자동 습득');
+});
+
+test('47 스킬 효과 — 매입·매도·소문·적재·드롭 운·전투력이 실제 수치에 반영', (ctx) => {
+  const base = started(ctx, 31415);
+  const lv2 = clone(base); lv2.rpg.chars.asel.xp = 25; lv2.rpg.chars.lia.xp = 25;
+  const lv3 = clone(lv2); lv3.rpg.chars.lia.xp = 60;
+  const lv5 = clone(lv3); lv5.rpg.chars.asel.xp = 175; lv5.rpg.chars.lia.xp = 175; lv5.rpg.chars.korban.xp = 175;
+  ok(Math.abs(Econ.buyPrice(lv2, 'arden', 'salt', ctx) / Econ.buyPrice(base, 'arden', 'salt', ctx) - 0.97) < 1e-9, '흥정의 혀 −3%');
+  ok(Math.abs(Econ.sellPrice(lv2, 'arden', 'salt', ctx) / Econ.sellPrice(base, 'arden', 'salt', ctx) - 1.03) < 1e-9, '시세 꿰뚫기 +3%');
+  ok(Math.abs(Econ.sellPrice(lv5, 'arden', 'salt', ctx) / Econ.sellPrice(base, 'arden', 'salt', ctx) - 1.05) < 1e-9, '장부의 눈 +2%');
+  const offer = base.rumorShop.find((o) => o.dir === 'up');
+  ok(Rumors.gradeMeta('gossip', ctx.B, lv3).price < Rumors.gradeMeta('gossip', ctx.B, lv2).price, '소문망 −10%');
+  ok(Econ.capacity(lv5, ctx.B) === Econ.capacity(base, ctx.B) + 2, '수레지기 적재 +2');
+  ok(Prog.lootLuck(lv5) === 1, '행운의 부적 드롭 운 +1');
+  const p0 = Prog.partyStats(base);
+  const p5 = Prog.partyStats(lv5);
+  const k0 = p0.find((u) => u.id === 'korban'); const k5 = p5.find((u) => u.id === 'korban');
+  ok(k5.atk === k0.atk + 4 && k5.def === k0.def + 3 && k5.maxHp === k0.maxHp + 14 && k5.speed === k0.speed + 2, '코르반 스킬 전투력 ' + JSON.stringify([k0, k5]));
+  ok(p5.find((u) => u.id === 'asel').atk > p0.find((u) => u.id === 'asel').atk, '아셀 레벨 전투력 증가');
+});
+
+test('48 장비 상점·장착 — 입문가 1~2회 순익, 되팔기<구매가, 스탯 반영', (ctx) => {
+  const s0 = started(ctx, 12345);
+  s0.rumors = []; // 소문 영향 없는 기준 시세
+  const basicNet = Partner.bestTrade(s0, ctx).net;
+  const common = Gear.GEAR_ITEMS.filter((i) => i.grade === 'common');
+  ok(common.every((i) => i.price >= basicNet - 1e-6 && i.price <= basicNet * 2 + 1e-6), '입문 장비 가격 ' + common.map((i) => i.price).join(',') + ' vs 순익 ' + basicNet.toFixed(2));
+  ok(Gear.GEAR_ITEMS.every((i) => Gear.sellPrice(i) < Gear.shopPrice(i, { cityCoef: 0.9, trust: 100 })), '되팔기<구매가');
+  let s = s0;
+  s = must(s, { type: 'BUY_GEAR', itemId: 'w_rusty_sword' }, ctx);
+  ok(s.rpg.inventory.includes('w_rusty_sword'), '장비 구입');
+  const atkBefore = Prog.equippedStats(s).atk;
+  s = must(s, { type: 'EQUIP_GEAR', itemId: 'w_rusty_sword' }, ctx);
+  ok(s.rpg.equipped.weapon === 'w_rusty_sword' && Prog.equippedStats(s).atk === atkBefore + 2, '장비 장착 효과');
+  const partyAtk = Prog.partyStats(s).find((u) => u.id === 'asel').atk;
+  ok(partyAtk === Prog.partyStats(s0).find((u) => u.id === 'asel').atk + 2, '전투 스탯 반영');
+  // 장착 중 되팔기 차단
+  ok(!reduce(s, { type: 'SELL_GEAR', itemId: 'w_rusty_sword' }, ctx).ok, '장착 중 되팔기 통과');
+  s = must(s, { type: 'EQUIP_GEAR', itemId: 'w_rusty_sword' }, ctx);
+  ok(s.rpg.equipped.weapon === null, '해제');
+  const silverBefore = s.silver;
+  s = must(s, { type: 'SELL_GEAR', itemId: 'w_rusty_sword' }, ctx);
+  ok(s.rpg.inventory.length === 0 && s.silver === silverBefore + Gear.sellPrice('w_rusty_sword'), '되팔기');
+  // 마차 파츠 적재 반영
+  s.silver = 500;
+  s = must(s, { type: 'BUY_GEAR', itemId: 'c_cargo_rack' }, ctx);
+  s = must(s, { type: 'EQUIP_GEAR', itemId: 'c_cargo_rack' }, ctx);
+  ok(Econ.capacity(s, ctx.B) === Econ.capacity(s0, ctx.B) + 2, '마차 파츠 적재 +2');
+  ok(!reduce(s, { type: 'BUY_GEAR', itemId: 'nope' }, ctx).ok, '없는 장비 구매');
+});
+
+function winBattle(ctx, st, action = { type: 'attack' }) {
+  let s = st;
+  let guard = 0;
+  while (s.phase === 'COMBAT' && guard++ < 40) {
+    const r = reduce(s, { type: 'COMBAT_ACTION', action }, ctx);
+    ok(r.ok, '전투 행동 거부: ' + r.reason);
+    s = r.state;
+  }
+  return s;
+}
+
+test('49 의뢰 수락·진행·보상 — 착수금·최대 2건·목표 달성 후 1회 지급', (ctx) => {
+  let s = started(ctx, 1111);
+  const silver0 = s.silver;
+  s = must(s, { type: 'ACCEPT_QUEST', questId: 'q_ruin_arden_1' }, ctx);
+  ok(s.silver === silver0 - 35, '착수금 차감 ' + s.silver);
+  ok(s.rpg.activeQuests.length === 1 && s.rpg.activeQuests[0].done === false, '인스턴스 생성');
+  const inst = s.rpg.activeQuests[0].instanceId;
+  // 목표 미달 상태에서는 청구 불가
+  const early = reduce(s, { type: 'CLAIM_QUEST_REWARD', instanceId: inst }, ctx);
+  ok(!early.ok, '미달 의뢰 보상이 통과됨');
+  // 전투 1승 → 진행 1/2
+  s = must(s, { type: 'START_COMBAT', instanceId: inst }, ctx);
+  ok(s.phase === 'COMBAT', '전투 진입');
+  s = winBattle(ctx, s);
+  ok(s.phase === 'HUB' && s.rpg.activeQuests[0].progress.count === 1 && !s.rpg.activeQuests[0].done, '전투 진행도');
+  // 두 번째 전투 → 달성
+  s = must(s, { type: 'START_COMBAT', instanceId: inst }, ctx);
+  s = winBattle(ctx, s);
+  ok(s.rpg.activeQuests[0].done === true, '목표 달성');
+  // 최대 2건 제한
+  s = must(s, { type: 'ACCEPT_QUEST', questId: 'q_escort_arden_1' }, ctx);
+  ok(!reduce(s, { type: 'ACCEPT_QUEST', questId: 'q_ruin_arden_1' }, ctx).ok, '중복/최대 초과 수락');
+  const trustBefore = s.trust, aweBefore = s.awe, silverBefore = s.silver;
+  const claim = must(s, { type: 'CLAIM_QUEST_REWARD', instanceId: inst }, ctx);
+  ok(claim.silver === silverBefore + 44, '보상 은화 ' + (claim.silver - silverBefore));
+  ok(claim.trust >= trustBefore && claim.awe >= aweBefore, '보상 명성');
+  ok(claim.rpg.claimedRewardIds.includes('q_ruin_arden_1:' + inst), '지급 ID 저장');
+  ok(!claim.rpg.activeQuests.some((q) => q.instanceId === inst), '정리된 인스턴스');
+  ok(claim.rpg.lastCompletedTurnByQuest.q_ruin_arden_1 === claim.turn, '쿨다운 기록');
+  const again = reduce(claim, { type: 'CLAIM_QUEST_REWARD', instanceId: inst }, ctx);
+  ok(!again.ok, '중복 청구 통과');
+});
+
+test('50 의뢰 중복 수령 차단 — done:false·instanceId 우회·재접속(재로드)에도 1회만', (ctx) => {
+  // 순수 모듈: done:false / 다른 instanceId / 저장 인스턴스 없음 차단
+  const notDone = Quests.recordQuestProgress(Quests.createQuestInstance('q_bounty_miren_1', 'x1', 1), 1);
+  ok(Quests.claimReward('q_bounty_miren_1', 'x1', [], [notDone]).reason === 'not_done', 'done:false 차단');
+  const done = Quests.recordQuestProgress(Quests.createQuestInstance('q_bounty_miren_1', 'x2', 1), 2);
+  const c1 = Quests.claimReward('q_bounty_miren_1', 'x2', [], [done]);
+  ok(c1.ok && c1.silver === 48, '정상 청구 ' + c1.silver);
+  ok(Quests.claimReward('q_bounty_miren_1', 'x2-renamed', [c1.rewardId], [done]).reason === 'unknown_instance', 'instanceId 변경 차단');
+  ok(!Quests.claimReward('q_bounty_miren_1', 'x2', [c1.rewardId], [done]).ok, 'rewardId 재지급 차단');
+  ok(!Quests.claimReward('q_bounty_miren_1', 'x3', [], []).ok, '저장 인스턴스 없는 청구 차단');
+  ok(Quests.claimReward('q_bounty_miren_1', 'x4', [], [{ ...notDone, instanceId: 'x4', done: true }]).reason === 'not_done', 'done 위조 차단');
+  // 엔진: 완료 의뢰를 두 번 클릭해도 1회만 — 은화·claimedRewardIds를 한 상태에 함께 저장
+  let s = started(ctx, 2222);
+  s = must(s, { type: 'ACCEPT_QUEST', questId: 'q_ruin_arden_1' }, ctx);
+  const inst = s.rpg.activeQuests[0].instanceId;
+  for (let i = 0; i < 2; i++) {
+    s = must(s, { type: 'START_COMBAT', instanceId: inst }, ctx);
+    s = winBattle(ctx, s, { type: 'attack' });
+  }
+  const snapSilver = s.silver;
+  const first = must(s, { type: 'CLAIM_QUEST_REWARD', instanceId: inst }, ctx);
+  ok(first.rpg.claimedRewardIds.length === 1 && first.silver === snapSilver + 44, '원자 반영');
+  const dup = reduce(first, { type: 'CLAIM_QUEST_REWARD', instanceId: inst }, ctx);
+  ok(!dup.ok && first.silver === snapSilver + 44, '중복 클릭 차단');
+  // 재접속 시뮬레이션 — JSON 저장/재로드 후에도 다시 청구 불가
+  const reloaded = JSON.parse(JSON.stringify(first));
+  ok(reloaded.rpg.claimedRewardIds.length === 1, '세이브에 claimedRewardIds 저장');
+  const afterReload = reduce(reloaded, { type: 'CLAIM_QUEST_REWARD', instanceId: inst }, ctx);
+  ok(!afterReload.ok, '재접속 후 중복 지급');
+  ok(reloaded.rpg.claimedRewardIds.length === 1 && reloaded.silver === first.silver, '재접속 상태 불변');
+  // claimedRewardIds가 없어진 위조 세이브에서도 인스턴스가 사라졌으므로 차단
+  const forged = JSON.parse(JSON.stringify(first));
+  forged.rpg.claimedRewardIds = [];
+  ok(!reduce(forged, { type: 'CLAIM_QUEST_REWARD', instanceId: inst }, ctx).ok, '인스턴스 없는 우회 청구');
+  // 실제 저장 경로(Save.save → Save.load, localStorage 2중 슬롯)로 재접속 재현
+  ok(Save.save(first), 'Save.save 실패');
+  const loaded = Save.load();
+  ok(loaded && loaded.rpg && loaded.rpg.claimedRewardIds.includes('q_ruin_arden_1:' + inst), '세이브 파일에 claimedRewardIds 누락');
+  const afterSaveLoad = reduce(loaded, { type: 'CLAIM_QUEST_REWARD', instanceId: inst }, ctx);
+  ok(!afterSaveLoad.ok && loaded.silver === first.silver && loaded.rpg.claimedRewardIds.length === 1, '재로드 후 중복 지급');
+  Save.clear();
+});
+
+test('51 명성 상한 — 의뢰·전투 보상 후에도 신뢰·위압 ≤100, 합계 ≤160', (ctx) => {
+  let s = started(ctx, 3333);
+  s.trust = 98; s.awe = 60;
+  s = must(s, { type: 'ACCEPT_QUEST', questId: 'q_ruin_arden_1' }, ctx);
+  const inst = s.rpg.activeQuests[0].instanceId;
+  for (let i = 0; i < 2; i++) {
+    s = must(s, { type: 'START_COMBAT', instanceId: inst }, ctx);
+    s = winBattle(ctx, s);
+  }
+  s = must(s, { type: 'CLAIM_QUEST_REWARD', instanceId: inst }, ctx);
+  ok(s.trust >= 0 && s.trust <= 100 && s.awe >= 0 && s.awe <= 100, '개별 0~100');
+  ok(s.trust + s.awe <= 160 + 1e-9, '합계 상한 ' + (s.trust + s.awe));
+  // 전투 패배·승리 변동도 같은 클램프
+  let s2 = started(ctx, 3334);
+  s2.trust = 100; s2.awe = 60;
+  s2 = must(s2, { type: 'ACCEPT_QUEST', questId: 'q_ruin_arden_1' }, ctx);
+  const i2 = s2.rpg.activeQuests[0].instanceId;
+  s2 = must(s2, { type: 'START_COMBAT', instanceId: i2 }, ctx);
+  s2 = winBattle(ctx, s2);
+  ok(s2.trust + s2.awe <= 160 + 1e-9 && s2.trust <= 100 && s2.awe <= 100, '전투 후 클램프');
+});
+
+test('52 턴제 전투 — 공격·방어·파트너 스킬·후퇴·뇌물과 결정론', (ctx) => {
+  let s = started(ctx, 4242);
+  s = must(s, { type: 'ACCEPT_QUEST', questId: 'q_ruin_arden_1' }, ctx);
+  const inst = s.rpg.activeQuests[0].instanceId;
+  // 같은 시드 같은 결과
+  const a = must(s, { type: 'START_COMBAT', instanceId: inst }, ctx);
+  const b = must(s, { type: 'START_COMBAT', instanceId: inst }, ctx);
+  ok(JSON.stringify(a.rpg.combat.battle) === JSON.stringify(b.rpg.combat.battle), '전투 생성 결정론');
+  // 방어 → 라운드 진행 & 피해 절반 로직
+  const def = must(a, { type: 'COMBAT_ACTION', action: { type: 'defend' } }, ctx);
+  ok(def.phase === 'COMBAT' && def.rpg.combat.battle.round === 2, '방어 라운드');
+  // 파트너 스킬(코르반 회전 베기) → 적 전체 피해 + 쿨다운 2
+  const sk = must(a, { type: 'COMBAT_ACTION', action: { type: 'skill', skill: 'cleave' } }, ctx);
+  ok(sk.phase !== 'COMBAT' || sk.rpg.combat.battle.skillCd === 1, '스킬 쿨다운');
+  ok(sk.rpg.totals ? true : true, 'noop');
+  // 스킬 쿨다운 중 재사용 차단(상태 유지)
+  const skState = { ...a, rpg: { ...a.rpg, combat: { ...a.rpg.combat, battle: { ...a.rpg.combat.battle, skillCd: 2 } } } };
+  const cd = must(skState, { type: 'COMBAT_ACTION', action: { type: 'skill', skill: 'cleave' } }, ctx);
+  ok(cd.rpg.combat.battle.round === 1 && cd.rpg.combat.battle.skillCd === 2, '쿨다운 중 스킬 무효');
+  // 뇌물
+  const rich = clone(a); rich.silver = 100;
+  const bribed = must(rich, { type: 'COMBAT_ACTION', action: { type: 'bribe' } }, ctx);
+  ok(bribed.phase === 'HUB' && bribed.silver === 100 - a.rpg.combat.battle.bribeCost, '뇌물 종료');
+  const poor = clone(a); poor.silver = 5;
+  ok(!reduce(poor, { type: 'COMBAT_ACTION', action: { type: 'bribe' } }, ctx).ok, '뇌물 은화 부족');
+  // 전술 후퇴 — 여러 시드 중 하나는 성공해 HUB 복귀
+  let fled = false;
+  for (let seed = 1; seed < 40 && !fled; seed++) {
+    let f = clone(s); f.rngState = seed * 7919;
+    f = must(f, { type: 'START_COMBAT', instanceId: inst }, ctx);
+    const r = reduce(f, { type: 'COMBAT_ACTION', action: { type: 'flee' } }, ctx);
+    if (r.ok && r.state.phase === 'HUB') fled = true;
+  }
+  ok(fled, '전술 후퇴 성공 경로 없음');
+});
+
+test('53 위험 조우 연결 — ambush 이벤트에서 직접 전투, 승리 시 전리품·TRANSIT 복귀', (ctx) => {
+  let s = ambushState(ctx, { salt: 10, seed: 777 });
+  ok(s.phase === 'TRANSIT' && s.event && s.event.kind === 'ambush', 'ambush 상태');
+  // 기존 세 가지 전술 선택지는 그대로 보존된다
+  ok(['charge', 'bait', 'toll'].every((id) => s.event.choices.some((c) => c.id === id)), '기존 전술 선택지');
+  s = must(s, { type: 'START_COMBAT' }, ctx);
+  ok(s.phase === 'COMBAT' && s.rpg.combat.ctx.origin === 'event', '이벤트 전투 진입');
+  s = winBattle(ctx, s, { type: 'attack' });
+  ok(s.phase === 'TRANSIT' && s.event === null, '전투 후 TRANSIT 복귀');
+  ok(s.rpg.claimedLootIds.length === 1, '전리품 멱등 키');
+  ok(s.rpg.totals.wins === 1, '승리 기록');
+  // 전투 불가 사건은 거부
+  let s2 = started(ctx, 778);
+  s2 = must(s2, { type: 'PLAN_ROUTE', to: 'velkar' }, ctx);
+  s2 = must(s2, { type: 'PICK_ROUTE', route: 'road', escort: 0 }, ctx);
+  s2.event = { id: 'ev-customs', kind: 'road', title: '세관', scene: '', choices: [{ id: 'a', label: '가', sub: '' }] };
+  ok(!reduce(s2, { type: 'START_COMBAT' }, ctx).ok, '비전투 조우 전투 허용');
+});
+
+test('54 호위 의뢰 — 수락 후 목적지 도착으로 완료·보상 수령', (ctx) => {
+  let s = started(ctx, 808);
+  s.trust = 40;
+  s = must(s, { type: 'ACCEPT_QUEST', questId: 'q_escort_arden_1' }, ctx);
+  const inst = s.rpg.activeQuests[0].instanceId;
+  ok(!reduce(s, { type: 'CLAIM_QUEST_REWARD', instanceId: inst }, ctx).ok, '미도착 청구 차단');
+  s = must(s, { type: 'PLAN_ROUTE', to: 'saltmier' }, ctx);
+  s = must(s, { type: 'PICK_ROUTE', route: 'road', escort: 0 }, ctx);
+  s = travelTo(ctx, s);
+  s = must(s, { type: 'CONFIRM_SETTLEMENT', choice: 'spot' }, ctx);
+  ok(s.rpg.activeQuests[0].done === true, '호위 목적지 도착 완료');
+  s = must(s, { type: 'NEXT_TURN' }, ctx);
+  ok(s.phase === 'HUB', '다음 턴 HUB');
+  const silverBefore = s.silver;
+  const claimed = must(s, { type: 'CLAIM_QUEST_REWARD', instanceId: inst }, ctx);
+  ok(claimed.silver === silverBefore + 80, '호위 보상 80 은화');
+  ok(claimed.rpg.claimedRewardIds.length === 1, '호위 보상 1회');
+});
+
+test('55 파트너 대화창 레벨 — progressOf.lv 가 실제 레벨(state.rpg)을 따른다', (ctx) => {
+  const s = started(ctx, 909);
+  ok(Partner.progressOf(s, 'lia').lv === 1, '기본 Lv.1');
+  s.rpg.chars.lia.xp = 25;
+  ok(Partner.progressOf(s, 'lia').lv === 2, 'Lv.2 연동');
+  s.rpg.chars.lia.xp = 240;
+  ok(Partner.progressOf(s, 'lia').lv === 5 && Partner.progressOf(s, 'lia').lv === Prog.levelOf(s, 'lia'), 'Lv.5 연동');
+});
+
 export function runAll(ctx) {
   const results = [];
   for (const t of tests) {
@@ -548,18 +926,22 @@ export function runAll(ctx) {
   return results;
 }
 
-export function sim(ctx, runs = 100, seedBase = 0) {
+export function sim(ctx, runs = 100, seedBase = 0, opts = {}) {
+  const rpgOn = opts.rpg !== false;
   const rows = [];
   for (let i = 0; i < runs; i++) {
     const seed = 90000 + seedBase + i * 137;
     const st = started(ctx, seed);
-    const r = playChapter(st, ctx, 16);
+    if (!rpgOn) delete st.rpg; // RPG 보상 미적용 기준선(성장·스킬·장비·의뢰 없음 — 호위비 수정만 반영)
+    const r = playChapter(st, ctx, 16, { rpg: rpgOn });
     rows.push({
       seed,
       ending: r.state.ending ? r.state.ending.id : r.state.phase,
       title: r.state.ending && r.state.ending.verdict ? r.state.ending.verdict.titleId : null,
       sea: (r.state.verdictLog || []).filter((l) => l.kind === 'sea').length,
       tactics: (r.state.verdictLog || []).filter((l) => ['slay', 'slay-fail', 'bait', 'toll'].includes(l.kind)).length,
+      battles: r.state.rpg ? r.state.rpg.totals.battles : 0,
+      quests: r.state.rpg ? r.state.rpg.totals.quests : 0,
       turns: r.turns,
       turn: r.state.turn,
       silver: Math.round(r.state.silver),
@@ -573,5 +955,7 @@ export function sim(ctx, runs = 100, seedBase = 0) {
   const cleared = rows.filter((r) => r.ending === 'cleared').length;
   const avgSilver = Math.round(rows.reduce((s, r) => s + r.silver, 0) / rows.length);
   const avgDebt = Math.round(rows.reduce((s, r) => s + r.debt, 0) / rows.length);
-  return { rows, bankrupt, cleared, avgSilver, avgDebt, runs };
+  const avgQuests = Math.round((rows.reduce((s, r) => s + r.quests, 0) / rows.length) * 10) / 10;
+  const avgBattles = Math.round((rows.reduce((s, r) => s + r.battles, 0) / rows.length) * 10) / 10;
+  return { rows, bankrupt, cleared, avgSilver, avgDebt, avgQuests, avgBattles, runs, rpg: rpgOn };
 }

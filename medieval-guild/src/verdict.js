@@ -13,6 +13,8 @@ export const KIND_LABEL = {
   toll: '은화 회유',
   sea: '해상 항로',
   wreck: '풍랑',
+  battle: '전투',
+  quest: '길드 의뢰',
   note: '기록',
 };
 
@@ -46,6 +48,8 @@ export function verdictStats(state) {
     toll: count('toll'),
     sea: count('sea'),
     wreck: count('wreck'),
+    battle: count('battle'),
+    quest: count('quest'),
   };
 }
 

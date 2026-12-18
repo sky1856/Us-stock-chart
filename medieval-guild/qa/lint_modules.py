@@ -18,10 +18,13 @@ RANDOM_OK = {'rng.js', 'world3d.js', 'audio.js'}
 def main():
     problems = []
     files = sorted(f for f in os.listdir(SRC) if f.endswith('.js'))
-    for f in files:
+    rpg_dir = os.path.join(SRC, 'rpg')
+    rpg_files = sorted('rpg/' + f for f in os.listdir(rpg_dir) if f.endswith('.js')) if os.path.isdir(rpg_dir) else []
+    for f in files + rpg_files:
         path = os.path.join(SRC, f)
         src = open(path, encoding='utf-8').read()
-        if f not in RANDOM_OK and 'Math.random(' in src:
+        base = os.path.basename(f)
+        if base not in RANDOM_OK and 'Math.random(' in src:
             problems.append(f + ': Math.random() 사용 — rng.js를 거쳐야 한다')
         for m in re.finditer(r"from\s+'([^']+)'", src):
             imp = m.group(1)
@@ -31,7 +34,7 @@ def main():
                 problems.append(f + ': 폴더 밖 import — ' + imp)
             elif not imp.startswith('./'):
                 problems.append(f + ': 상대경로가 아닌 import — ' + imp)
-        if 'document.' in src and f in ('economy.js', 'fsm.js', 'rumors.js', 'events.js', 'rng.js'):
+        if 'document.' in src and base in ('economy.js', 'fsm.js', 'rumors.js', 'events.js', 'rng.js', 'progression.js', 'gear.js', 'quests.js', 'combat.js'):
             problems.append(f + ': 엔진 모듈이 DOM을 건드린다')
     # index.html의 모듈 경로 존재 확인
     idx = open(os.path.join(ROOT, 'index.html'), encoding='utf-8').read()
@@ -43,7 +46,7 @@ def main():
         for p in problems:
             print('  -', p)
         return 1
-    print('✅ lint OK — 모듈 %d개, 격리·결정론 규칙 통과' % len(files))
+    print('✅ lint OK — 모듈 %d개, 격리·결정론 규칙 통과' % (len(files) + len(rpg_files)))
     return 0
 
 

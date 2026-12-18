@@ -6,12 +6,18 @@ import * as Rumors from './rumors.js';
 import * as Events from './events.js';
 import { recordVerdict, buildVerdict } from './verdict.js';
 import { silver as fSilver, gradeName, choiceName } from './format.js';
+import * as Gear from './rpg/gear.js';
+import * as Quests from './rpg/quests.js';
+import * as Combat from './rpg/combat.js';
+import * as Prog from './rpg/progression.js';
 
 export const TRANSITIONS = Object.freeze({
   TITLE: { START_GAME: 'HUB' },
   HUB: {
     OPEN_MARKET: 'MARKET', CLOSE_MARKET: 'HUB', UPGRADE: 'HUB', ACCEPT_CONTRACT: 'HUB',
     REPAY: 'HUB', REST: 'HUB', OPEN_LEDGER: 'HUB', PLAN_ROUTE: 'ROUTE',
+    BUY_GEAR: 'HUB', EQUIP_GEAR: 'HUB', SELL_GEAR: 'HUB',
+    ACCEPT_QUEST: 'HUB', CLAIM_QUEST_REWARD: 'HUB', START_COMBAT: 'COMBAT',
   },
   MARKET: {
     BUY: 'MARKET', SELL: 'MARKET', BUY_RUMOR: 'MARKET',
@@ -19,10 +25,38 @@ export const TRANSITIONS = Object.freeze({
   },
   // 목적지 화면에서도 다시 고를 수 있고(PLAN_ROUTE), 시장을 잠깐 열 수 있다(OPEN_MARKET).
   ROUTE: { PICK_ROUTE: 'TRANSIT', BACK: 'MARKET', PLAN_ROUTE: 'ROUTE', OPEN_MARKET: 'MARKET' },
-  TRANSIT: { ADVANCE: 'TRANSIT', RESOLVE_EVENT: 'TRANSIT' },
+  TRANSIT: { ADVANCE: 'TRANSIT', RESOLVE_EVENT: 'TRANSIT', START_COMBAT: 'COMBAT' },
+  // 위험 조우·유적 탐사 시 펼쳐지는 턴제 전술 전투. 종료되면 원래 단계(TRANSIT/HUB)로 돌아간다.
+  COMBAT: { COMBAT_ACTION: 'COMBAT' },
   SETTLE: { CONFIRM_SETTLEMENT: 'SETTLE', NEXT_TURN: 'HUB' },
   ENDING: {},
 });
+
+// 길 위에서 직접 싸울 수 있는 위험 조우
+const RPG_INTENTS = new Set(['BUY_GEAR', 'SELL_GEAR', 'EQUIP_GEAR', 'ACCEPT_QUEST', 'CLAIM_QUEST_REWARD', 'START_COMBAT', 'COMBAT_ACTION']);
+const FIGHTABLE_EVENTS = new Set(['ev-ambush', 'ev-bandits', 'ev-pirates', 'ev-guard']);
+export function canFightEvent(ev) {
+  return !!(ev && (ev.kind === 'ambush' || FIGHTABLE_EVENTS.has(ev.id)));
+}
+
+export function eventEnemies(ev) {
+  if (!ev) return ['bandit'];
+  if (ev.id === 'ev-pirates') return ['pirate', 'pirate'];
+  if (ev.id === 'ev-guard') return ['bandit', 'bandit'];
+  return ['bandit', 'bandit'];
+}
+
+function questFailReason(reason) {
+  return ({
+    not_done: '아직 의뢰 목표를 달성하지 못했습니다.',
+    already_paid: '이미 보상을 받은 의뢰입니다.',
+    already_claimed: '이미 보상을 받은 의뢰입니다.',
+    unknown_instance: '사라졌거나 이미 정리된 의뢰입니다.',
+    instance_mismatch: '의뢰 정보가 일치하지 않습니다.',
+    cooldown: '아직 반복 수락 쿨다운이 끝나지 않았습니다.',
+    invalid: '의뢰 정보가 올바르지 않습니다.',
+  }[reason] || '보상을 받을 수 없습니다.');
+}
 
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
@@ -57,7 +91,7 @@ export function can(state, intent, ctx) {
     case 'BUY_RUMOR': {
       const lock = Rumors.gradeLocked(state, intent.grade, B);
       if (lock) return { ok: false, reason: lock };
-      const meta = Rumors.gradeMeta(intent.grade, B);
+      const meta = Rumors.gradeMeta(intent.grade, B, state);
       if (state.silver < meta.price) return { ok: false, reason: '은화가 ' + (meta.price - Math.floor(state.silver)) + ' 부족합니다.' };
       if (!state.rumorShop.some((o) => o.id === intent.offerId)) return { ok: false, reason: '이미 사라진 소문입니다.' };
       return { ok: true };
@@ -126,6 +160,72 @@ export function can(state, intent, ctx) {
       if (state.silver < u.cost) return { ok: false, reason: '은화가 ' + fSilver(u.cost - state.silver) + ' 부족합니다.' };
       return { ok: true };
     }
+    case 'BUY_GEAR': {
+      const item = Gear.getGear(intent.itemId);
+      if (!item) return { ok: false, reason: '없는 장비입니다.' };
+      const price = Gear.shopPrice(item, { cityCoef: Prog.cityShopCoef(state.city), trust: Prog.shopTrust(state) });
+      if (state.silver < price) return { ok: false, reason: '은화가 ' + fSilver(price - state.silver) + ' 부족합니다.' };
+      return { ok: true };
+    }
+    case 'SELL_GEAR': {
+      const item = Gear.getGear(intent.itemId);
+      if (!item) return { ok: false, reason: '없는 장비입니다.' };
+      if (!Prog.ownsGear(state, item.id)) return { ok: false, reason: '보유하지 않은 장비입니다.' };
+      if (Prog.isEquipped(state, item.id)) return { ok: false, reason: '장착 중인 장비는 먼저 해제하세요.' };
+      return { ok: true };
+    }
+    case 'EQUIP_GEAR': {
+      const item = Gear.getGear(intent.itemId);
+      if (!item) return { ok: false, reason: '없는 장비입니다.' };
+      if (!Prog.ownsGear(state, item.id)) return { ok: false, reason: '보유하지 않은 장비입니다.' };
+      return { ok: true };
+    }
+    case 'ACCEPT_QUEST': {
+      const quest = Quests.getQuest(intent.questId);
+      if (!quest) return { ok: false, reason: '없는 의뢰입니다.' };
+      if (quest.city !== state.city) return { ok: false, reason: '이 도시 길드의 의뢰가 아닙니다.' };
+      const rpg = Prog.rpgOf(state);
+      if (rpg.activeQuests.length >= Prog.MAX_ACTIVE_QUESTS) return { ok: false, reason: '동시에 수행할 수 있는 의뢰는 ' + Prog.MAX_ACTIVE_QUESTS + '건까지입니다.' };
+      const acc = Quests.canAccept(quest, Prog.questAcceptCtx(state));
+      if (!acc.ok) {
+        const why = { trust: '신뢰가 부족합니다.', awe: '위압이 부족합니다.', already_active: '이미 수행 중인 의뢰입니다.', cooldown: '반복 수락 대기 중입니다(턴 ' + acc.readyTurn + '부터).' }[acc.reason] || '지금은 수락할 수 없습니다.';
+        return { ok: false, reason: why };
+      }
+      if (state.silver < (quest.cost || 0)) return { ok: false, reason: '착수금 ' + fSilver((quest.cost || 0) - state.silver) + ' 은화가 부족합니다.' };
+      return { ok: true };
+    }
+    case 'CLAIM_QUEST_REWARD': {
+      const inst = Prog.findActiveQuest(state, intent.instanceId);
+      if (!inst) return { ok: false, reason: '사라졌거나 이미 정리된 의뢰입니다.' };
+      const rpg = Prog.rpgOf(state);
+      const claim = Quests.claimReward(inst.questId, inst.instanceId, rpg.claimedRewardIds, rpg.activeQuests);
+      if (!claim.ok) return { ok: false, reason: questFailReason(claim.reason) };
+      return { ok: true };
+    }
+    case 'START_COMBAT': {
+      if (state.phase === 'HUB') {
+        const inst = Prog.findActiveQuest(state, intent.instanceId);
+        if (!inst) return { ok: false, reason: '출동할 의뢰가 없습니다.' };
+        if (inst.done) return { ok: false, reason: '이미 달성한 의뢰입니다. 보상을 받으세요.' };
+        const quest = Quests.getQuest(inst.questId);
+        if (!quest) return { ok: false, reason: '없는 의뢰입니다.' };
+        if (quest.type === 'escort' || !Prog.encounterFor(quest.id).length) return { ok: false, reason: '이 의뢰는 탐사 전투가 아니라 목적지 도착으로 완료됩니다.' };
+        return { ok: true };
+      }
+      if (!state.event) return { ok: false, reason: '맞설 조우가 없습니다.' };
+      if (!canFightEvent(state.event)) return { ok: false, reason: '이 조우는 전투로 풀 수 없습니다.' };
+      return { ok: true };
+    }
+    case 'COMBAT_ACTION': {
+      const c = state.rpg && state.rpg.combat;
+      if (!c || !c.battle) return { ok: false, reason: '진행 중인 전투가 없습니다.' };
+      if (c.battle.status !== 'ongoing') return { ok: false, reason: '이미 끝난 전투입니다.' };
+      const act = intent.action || {};
+      if (!Combat.COMBAT_ACTIONS.includes(act.type)) return { ok: false, reason: '알 수 없는 전투 행동입니다.' };
+      if (act.type === 'bribe' && state.silver < c.battle.bribeCost) return { ok: false, reason: '은화가 ' + Math.ceil(c.battle.bribeCost - state.silver) + ' 부족합니다.' };
+      if (act.type === 'skill' && act.skill && !Combat.COMBAT_SKILLS.includes(act.skill)) return { ok: false, reason: '없는 파트너 스킬입니다.' };
+      return { ok: true };
+    }
     default:
       return { ok: true };
   }
@@ -139,6 +239,8 @@ export function reduce(state, intent, ctx) {
   const s = clone(state);
   const rng = createRng(s.rngState);
   const effects = [];
+  // RPG 전용 인텐트는 구세이브(state.rpg 없음)라도 기본 스키마를 갖춘 뒤 처리한다.
+  if (RPG_INTENTS.has(intent.type) && (!s.rpg || !s.rpg.chars)) Prog.ensureRpg(s);
 
   switch (intent.type) {
     case 'START_GAME': {
@@ -280,22 +382,40 @@ export function reduce(state, intent, ctx) {
         const key = s.city + ':' + g;
         s.depth[key] = (s.depth[key] || 0) + q.sold[g];
       }
-      if (before + net < 0) { net = -before; }
+      // 지갑이 음수가 될 상황이면 실제 반영액으로 견적을 교정 — 장부·영수증·지갑이 같은 수를 말한다.
+      if (before + net < 0) { net = -before; q.net = net; }
       s.silver = Math.max(0, before + net);
       applyRep(s, q.trust, q.awe, B);
       if (q.grudge) s.grudge[s.city] = s.turn + q.grudge - 1;
       const line = Econ.ledgerLine(q, s, ctx);
-      pushLedger(s, line, { kind: 'settle', net: q.net, city: s.city });
+      pushLedger(s, line, { kind: 'settle', net, city: s.city });
       if (q.choice !== 'spot' || q.revenue > 0) {
         recordVerdict(s, {
           kind: q.choice,
-          text: C.cities[s.city].name + ' 도착 — ' + choiceName(q.choice) + ' · ' + (q.net >= 0 ? '순이익 ' : '손실 ') + Math.abs(Math.round(q.net)) + ' 은화',
+          text: C.cities[s.city].name + ' 도착 — ' + choiceName(q.choice) + ' · ' + (net >= 0 ? '순이익 ' : '손실 ') + Math.abs(Math.round(net)) + ' 은화',
         });
       }
-      s.settleResult = { ...q, net: q.net, line, silverBefore: before, silverAfter: s.silver };
+      s.settleResult = { ...q, net, line, silverBefore: before, silverAfter: s.silver };
       s.trip.settled = true;
       s.settledIds.push(s.trip.settlementId);
       if (q.choice === 'contract' || q.choice === 'delay' || q.choice === 'break') s.contract = null;
+      // RPG 성장 — 무역 한 동이를 마치면 경험치. 정상 플레이 2턴 안에 첫 레벨업(아셀 25).
+      if (s.rpg) {
+        const bonus = net > 0 ? 5 : 0;
+        const ups = Prog.grantXp(s, { asel: 15 + bonus, lia: 10 + bonus, korban: 10 + bonus });
+        Prog.addAffinity(s, 'lia', 1);
+        for (const up of ups) effects.push({ type: 'LEVEL_UP', id: up.id, lv: up.after, skills: up.newSkills });
+        // 호위 의뢰 — 목적지 도착으로 완료
+        for (const inst of s.rpg.activeQuests) {
+          if (inst.done) continue;
+          const quest = Quests.getQuest(inst.questId);
+          if (quest && quest.type === 'escort' && quest.dest === s.city) {
+            const idx = s.rpg.activeQuests.findIndex((x) => x.instanceId === inst.instanceId);
+            if (idx >= 0) s.rpg.activeQuests[idx] = Quests.recordQuestProgress(inst, quest.target);
+            effects.push({ type: 'TOAST', text: '호위 의뢰 목적지 도착 — ' + quest.name + ' · 길드 의뢰판에서 보상을 받으세요' });
+          }
+        }
+      }
       effects.push({ type: 'SFX', id: q.greedy ? 'greed' : 'seal' });
       effects.push({ type: 'TOAST', text: line });
       break;
@@ -339,6 +459,103 @@ export function reduce(state, intent, ctx) {
       effects.push({ type: 'SFX', id: 'paper' });
       break;
     }
+    case 'BUY_GEAR': {
+      const item = Gear.getGear(intent.itemId);
+      const price = Gear.shopPrice(item, { cityCoef: Prog.cityShopCoef(s.city), trust: Prog.shopTrust(s) });
+      s.silver -= price;
+      s.rpg.inventory.push(item.id);
+      pushLedger(s, '[턴 ' + String(s.turn).padStart(2, '0') + '] 장비 구입 · ' + item.name + ' · −' + fSilver(price) + ' 은화', { kind: 'gear', net: -price });
+      effects.push({ type: 'SFX', id: 'coin' });
+      effects.push({ type: 'TOAST', text: item.name + ' 구입 — 장비 탭에서 장착하세요' });
+      break;
+    }
+    case 'SELL_GEAR': {
+      const item = Gear.getGear(intent.itemId);
+      const price = Gear.sellPrice(item);
+      const idx = s.rpg.inventory.indexOf(item.id);
+      if (idx >= 0) s.rpg.inventory.splice(idx, 1);
+      s.silver += price;
+      pushLedger(s, '[턴 ' + String(s.turn).padStart(2, '0') + '] 장비 되팔기 · ' + item.name + ' · +' + fSilver(price) + ' 은화', { kind: 'gear', net: price });
+      effects.push({ type: 'SFX', id: 'coin' });
+      break;
+    }
+    case 'EQUIP_GEAR': {
+      const item = Gear.getGear(intent.itemId);
+      const slot = item.slot;
+      if (s.rpg.equipped[slot] === item.id) s.rpg.equipped[slot] = null;
+      else s.rpg.equipped[slot] = item.id;
+      effects.push({ type: 'SFX', id: 'paper' });
+      break;
+    }
+    case 'ACCEPT_QUEST': {
+      const quest = Quests.getQuest(intent.questId);
+      s.silver -= quest.cost || 0;
+      s.rpg.seq = (s.rpg.seq || 0) + 1;
+      const instId = 'q' + s.turn + '-' + s.rpg.seq;
+      s.rpg.activeQuests.push(Quests.createQuestInstance(quest.id, instId, s.turn));
+      pushLedger(s, '[턴 ' + String(s.turn).padStart(2, '0') + '] 길드 의뢰 수락 · ' + quest.name + ' · 착수금 −' + fSilver(quest.cost || 0) + ' 은화', { kind: 'quest', net: -(quest.cost || 0) });
+      effects.push({ type: 'SFX', id: 'paper' });
+      break;
+    }
+    case 'CLAIM_QUEST_REWARD': {
+      const inst = s.rpg.activeQuests.find((q) => String(q.instanceId) === String(intent.instanceId));
+      if (!inst) return { ok: false, reason: '사라졌거나 이미 정리된 의뢰입니다.', state };
+      const claim = Quests.claimReward(inst.questId, inst.instanceId, s.rpg.claimedRewardIds, s.rpg.activeQuests);
+      if (!claim.ok) return { ok: false, reason: questFailReason(claim.reason), state };
+      const quest = Quests.getQuest(inst.questId);
+      // 원자적 반영 — 은화·명성(상한 클램프)·지급 ID·인스턴스 정리·쿨다운을 한 복제 상태에 한꺼번에.
+      s.silver += claim.silver;
+      applyRep(s, claim.trust, claim.awe, B);
+      s.rpg.claimedRewardIds.push(claim.rewardId);
+      s.rpg.activeQuests = s.rpg.activeQuests.filter((q) => String(q.instanceId) !== String(inst.instanceId));
+      s.rpg.lastCompletedTurnByQuest[inst.questId] = s.turn;
+      s.rpg.totals.quests += 1;
+      Prog.addAffinity(s, quest.type === 'ruin' ? 'asel' : 'korban', 5);
+      const ups = Prog.grantXp(s, { asel: 15, lia: 10, korban: 15 });
+      for (const up of ups) effects.push({ type: 'LEVEL_UP', id: up.id, lv: up.after, skills: up.newSkills });
+      pushLedger(s, '[턴 ' + String(s.turn).padStart(2, '0') + '] 길드 의뢰 완수 · ' + quest.name + ' · +' + fSilver(claim.silver) + ' 은화 · 신뢰 +' + claim.trust, { kind: 'quest', net: claim.silver });
+      recordVerdict(s, { kind: 'quest', text: '길드 의뢰 완수 — ' + quest.name + ' · +' + Math.round(claim.silver) + ' 은화' });
+      effects.push({ type: 'SFX', id: 'seal' });
+      effects.push({ type: 'TOAST', text: '의뢰 완수 — ' + quest.name + ' · +' + claim.silver + ' 은화' });
+      break;
+    }
+    case 'START_COMBAT': {
+      const party = Prog.partyStats(s);
+      let enemies, battleCtx;
+      if (s.phase === 'HUB') {
+        const inst = s.rpg.activeQuests.find((q) => String(q.instanceId) === String(intent.instanceId));
+        const quest = Quests.getQuest(inst.questId);
+        enemies = [...Prog.encounterFor(quest.id)];
+        battleCtx = { origin: 'quest', returnPhase: 'HUB', questId: quest.id, instanceId: inst.instanceId, title: quest.name, enemySource: enemies[0] };
+      } else {
+        const ev = s.event;
+        enemies = eventEnemies(ev);
+        battleCtx = { origin: 'event', returnPhase: 'TRANSIT', eventId: ev.id, title: ev.title, enemySource: enemies[0] };
+      }
+      const battle = Combat.createCombat({ party, enemies, bribeCost: B.tactic.bribeSilver != null ? B.tactic.bribeSilver : 45 });
+      s.rpg.combat = { battle, ctx: battleCtx, rounds: 0 };
+      s.rpg.totals.battles += 1;
+      s.phase = 'COMBAT';
+      effects.push({ type: 'SFX', id: 'paper' });
+      break;
+    }
+    case 'COMBAT_ACTION': {
+      const c = s.rpg.combat;
+      if (!c || !c.battle) return { ok: false, reason: '진행 중인 전투가 없습니다.', state };
+      const act = { ...(intent.action || { type: 'attack' }) };
+      if (act.type === 'skill' && !act.skill) act.skill = Prog.partnerSkillFor(c.battle).id;
+      const res = Combat.applyAction(c.battle, { ...act, silver: s.silver }, rng);
+      c.battle = res.state;
+      c.rounds += 1;
+      const note = combatEventNote(res.events);
+      if (note) effects.push({ type: 'TOAST', text: note });
+      if (c.battle.status !== 'ongoing') {
+        resolveCombat(s, ctx, rng, c, effects);
+      } else {
+        effects.push({ type: 'SFX', id: 'tap' });
+      }
+      break;
+    }
     case 'REST': {
       pushLedger(s, '[턴 ' + String(s.turn).padStart(2, '0') + '] ' + C.cities[s.city].name + '에서 하루를 묵었다 · 잡비 ' + fSilver(B.misc.perTrip), { kind: 'rest', net: -B.misc.perTrip });
       s.silver = Math.max(0, s.silver - B.misc.perTrip);
@@ -371,6 +588,109 @@ export function rollOffers(state, ctx, rng) {
     unitPrice: Math.round(unit * 10) / 10,
     dueTurn, advance,
   }];
+}
+
+function combatEventNote(events) {
+  const list = events || [];
+  const last = list[list.length - 1];
+  if (!last) return '';
+  if (last.type === 'skill_cooldown') return '파트너 스킬 쿨다운 ' + last.cd + '라운드';
+  if (last.type === 'bribe_failed') return '뇌물로 줄 은화가 부족하다';
+  if (last.type === 'flee_failed') return '후퇴 실패 — 적의 반격을 받았다';
+  if (last.type === 'defend') return '방어 태세 — 이번 라운드 피해 절반';
+  if (last.type === 'hit') {
+    const ally = ['asel', 'lia', 'korban'].includes(last.from);
+    const skillTxt = last.skill === 'cleave' ? ' · 파트너 스킬 회전 베기' : '';
+    return (ally ? '아군 명중' : '적 명중') + ' — 피해 ' + last.dmg + skillTxt + ' (상대 HP ' + last.targetHp + ')';
+  }
+  if (last.type === 'heal') return '아군 회복 — +' + last.heal + ' (HP ' + last.targetHp + ')';
+  if (last.type === 'hex') return '소문의 저주 — 적 방어 하락 (HP ' + last.targetHp + ')';
+  return '';
+}
+
+/** 전투 종료 — 승리/패배/후퇴/뇌물 결과를 한 번에 정산하고 원래 단계로 돌아간다. */
+function resolveCombat(s, ctx, rng, c, effects) {
+  const { B, C } = ctx;
+  const status = c.battle.status;
+  const bctx = c.ctx || {};
+  const title = bctx.title || '조우';
+  const turnTag = '[턴 ' + String(s.turn).padStart(2, '0') + '] ';
+  let summary = '';
+
+  if (status === 'won') {
+    const lootId = 'combat:' + s.seed + '-' + s.turn + '-' + s.rpg.totals.battles + '-' + c.rounds;
+    const loot = Combat.combatLoot(c.battle, rng, { instanceId: lootId.replace(/^combat:/, ''), luck: Prog.lootLuck(s) });
+    let dropTxt = '';
+    let gain = 0;
+    if (loot.ok && loot.lootId && !s.rpg.claimedLootIds.includes(loot.lootId)) {
+      s.silver += loot.silver;
+      gain = loot.silver;
+      s.rpg.claimedLootIds.push(loot.lootId);
+      if (s.rpg.claimedLootIds.length > 200) s.rpg.claimedLootIds.shift();
+      if (loot.drop && loot.drop.itemId) {
+        s.rpg.inventory.push(loot.drop.itemId);
+        const g = Gear.getGear(loot.drop.itemId);
+        dropTxt = g ? g.name : loot.drop.itemId;
+      }
+    }
+    s.rpg.totals.wins += 1;
+    const ups = Prog.grantXp(s, { asel: 10, lia: 10, korban: 10 });
+    for (const up of ups) effects.push({ type: 'LEVEL_UP', id: up.id, lv: up.after, skills: up.newSkills });
+    summary = title + ' 승리 · 전리품 +' + gain + ' 은화' + (dropTxt ? ' · ' + dropTxt + ' 획득' : '');
+
+    if (bctx.origin === 'quest') {
+      const idx = s.rpg.activeQuests.findIndex((q) => String(q.instanceId) === String(bctx.instanceId));
+      if (idx >= 0) {
+        const inst = s.rpg.activeQuests[idx];
+        const quest = Quests.getQuest(inst.questId);
+        const nextCount = Math.min(quest.target, (inst.progress ? inst.progress.count : 0) + 1);
+        s.rpg.activeQuests[idx] = Quests.recordQuestProgress(inst, nextCount);
+        if (s.rpg.activeQuests[idx].done) summary += ' · 목표 달성! 의뢰판에서 보상 수령';
+        else summary += ' · 진행 ' + nextCount + '/' + quest.target;
+      }
+    }
+    pushLedger(s, turnTag + '전투 승리 · ' + title + ' · +' + fSilver(gain) + ' 은화' + (dropTxt ? ' · ' + dropTxt : ''), { kind: 'battle', net: gain });
+    recordVerdict(s, { kind: 'battle', text: title + ' 승리 — 전리품 ' + Math.round(gain) + ' 은화' });
+  } else if (status === 'lost') {
+    if (bctx.origin === 'event') {
+      const lostTxt = [];
+      for (const g of Object.keys(s.cargo)) {
+        const q = s.cargo[g] || 0;
+        if (q > 0) {
+          const n = Math.min(q, Math.max(1, Math.round(q * 0.25)));
+          s.cargo[g] -= n;
+          lostTxt.push(C.goods[g].name + ' ' + n + '단위');
+        }
+      }
+      applyRep(s, -2, 0, B);
+      summary = title + ' 패배 · 화물 25% 상실' + (lostTxt.length ? ' (' + lostTxt.join(', ') + ')' : '') + ' · 신뢰 −2';
+      pushLedger(s, turnTag + '전투 패배 · ' + title + ' · 화물 25% 상실 · 신뢰 −2', { kind: 'battle', net: 0 });
+    } else {
+      applyRep(s, -1, 0, B);
+      summary = title + ' 패배 — 부상으로 후퇴 (신뢰 −1)';
+      pushLedger(s, turnTag + '전투 패배 · ' + title + ' · 신뢰 −1', { kind: 'battle', net: 0 });
+    }
+    recordVerdict(s, { kind: 'battle', text: title + ' 패배 — 후퇴' });
+  } else if (status === 'fled') {
+    summary = title + ' · 전술 후퇴';
+    pushLedger(s, turnTag + '전투 후퇴 · ' + title, { kind: 'battle', net: 0 });
+    recordVerdict(s, { kind: 'battle', text: title + ' — 전술 후퇴' });
+  } else if (status === 'bribed') {
+    const cost = c.battle.bribeCost || 0;
+    s.silver = Math.max(0, s.silver - cost);
+    summary = title + ' · ' + cost + ' 은화로 통과';
+    pushLedger(s, turnTag + '전투 회유 · ' + title + ' · −' + fSilver(cost) + ' 은화', { kind: 'battle', net: -cost });
+    recordVerdict(s, { kind: 'battle', text: title + ' — 은화 ' + cost + '으로 통과' });
+  }
+
+  if (bctx.origin === 'event') {
+    s.event = null;
+    s.eventsThisTrip += 1;
+  }
+  s.phase = bctx.returnPhase || (bctx.origin === 'quest' ? 'HUB' : 'TRANSIT');
+  s.rpg.combat = null;
+  effects.push({ type: 'SFX', id: status === 'won' ? 'seal' : 'paper' });
+  if (summary) effects.push({ type: 'TOAST', text: summary });
 }
 
 function endTurn(s, ctx, rng, effects, isRest) {

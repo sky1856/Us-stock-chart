@@ -1,6 +1,9 @@
 // qa/policy.js — 테스트·시뮬레이션용 플레이어 정책. UI를 거치지 않고 reduce만 쓴다.
 import { reduce } from '../src/fsm.js';
 import * as Econ from '../src/economy.js';
+import * as Quests from '../src/rpg/quests.js';
+import * as Prog from '../src/rpg/progression.js';
+import * as Gear from '../src/rpg/gear.js';
 
 export function act(state, intent, ctx, { strict = false } = {}) {
   const res = reduce(state, intent, ctx);
@@ -46,8 +49,8 @@ function potentialFrom(state, city, ctx) {
   return best ? best.margin : -1e9;
 }
 
-/** 한 턴을 끝까지 진행한다(HUB → … → HUB/ENDING). */
-export function playTurn(state, ctx) {
+/** 한 턴을 끝까지 진행한다(HUB → … → HUB/ENDING). opts.rpg === false 면 RPG 행동을 건너뛴다(기준선). */
+export function playTurn(state, ctx, opts = {}) {
   let st = state;
   if (st.phase === 'TITLE') st = act(st, { type: 'START_GAME' }, ctx, { strict: true }).state;
 
@@ -64,6 +67,8 @@ export function playTurn(state, ctx) {
     const r = act(st, { type: 'ACCEPT_CONTRACT', id: st.offers[0].id }, ctx);
     if (r.ok) st = r.state;
   }
+  // 풀 RPG — 의뢰 수령·수락·전투(기준선 비교에서는 opts.rpg=false)
+  if (opts.rpg !== false) st = playRpg(st, ctx, opts);
 
   // MARKET
   if (st.phase === 'HUB') st = act(st, { type: 'OPEN_MARKET' }, ctx, { strict: true }).state;
@@ -108,6 +113,15 @@ export function playTurn(state, ctx) {
   }
 
   if (!dest || dest === st.city) dest = ctx.C.cityOrder.find((c) => c !== st.city);
+
+  // 호위 의뢰가 있으면 그 목적지로 간다(도착하면 완료).
+  if (opts.rpg !== false) {
+    const escort = Prog.rpgOf(st).activeQuests.find((inst) => {
+      const q = Quests.getQuest(inst.questId);
+      return !inst.done && q && q.type === 'escort' && q.dest && q.dest !== st.city;
+    });
+    if (escort) dest = Quests.getQuest(escort.questId).dest;
+  }
 
   // ROUTE
   const r1 = act(st, { type: 'PLAN_ROUTE', to: dest }, ctx);
@@ -183,14 +197,94 @@ function pickChoice(st, ctx) {
   return choices[0];
 }
 
-/** 챕터를 끝까지(최대 maxTurns) 진행한다. */
-export function playChapter(seedState, ctx, maxTurns = 16) {
+/** 풀 RPG 행동 — 의뢰 보상 수령 · 수락 · 전투형 의뢰 출동(공격/스킬/방어). 결정론적. */
+function playRpg(st, ctx, opts = {}) {
+  let s = st;
+  // 1) 달성한 의뢰 보상 수령
+  for (const inst of [...Prog.rpgOf(s).activeQuests]) {
+    if (!inst.done) continue;
+    const r = act(s, { type: 'CLAIM_QUEST_REWARD', instanceId: inst.instanceId }, ctx);
+    if (r.ok) s = r.state;
+  }
+  // 2) 의뢰 수락 — 순보상 높은 순, 은화 여유(착수금 + 40)가 있을 때
+  if (Prog.rpgOf(s).activeQuests.length < Prog.MAX_ACTIVE_QUESTS) {
+    const cands = Quests.questsInCity(s.city)
+      .map((q) => ({ q, net: Quests.cappedReward(q) - (q.cost || 0) }))
+      .sort((a, b) => b.net - a.net);
+    for (const { q } of cands) {
+      if (Prog.rpgOf(s).activeQuests.length >= Prog.MAX_ACTIVE_QUESTS) break;
+      if (!Quests.canAccept(q, Prog.questAcceptCtx(s)).ok) continue;
+      if (s.silver - (q.cost || 0) < 40) continue;
+      const r = act(s, { type: 'ACCEPT_QUEST', questId: q.id }, ctx);
+      if (r.ok) s = r.state;
+    }
+  }
+  // 3) 장비 — 보유(전리품 포함) 장비 중 슬롯별 최고가를 무료로 장착. 구매는 은화가 아주 넉넉할 때만(≥1100 여유).
+  if (opts.gear !== false) {
+    const rpg2 = Prog.rpgOf(s);
+    for (const slot of ['weapon', 'armor', 'wagon', 'relic']) {
+      const cur = rpg2.equipped[slot] ? Gear.getGear(rpg2.equipped[slot]) : null;
+      const ownedBest = rpg2.inventory
+        .map((id) => Gear.getGear(id))
+        .filter((it) => it && it.slot === slot && (!cur || it.price > cur.price))
+        .sort((a, b) => b.price - a.price)[0];
+      if (ownedBest) {
+        const r2 = act(s, { type: 'EQUIP_GEAR', itemId: ownedBest.id }, ctx);
+        if (r2.ok) s = r2.state;
+        continue;
+      }
+      const options = Gear.gearBySlot(slot)
+        .filter((it) => (!cur || it.price > cur.price) && it.price <= 260)
+        .sort((a, b) => a.price - b.price);
+      const pick = options.find((it) => {
+        const price = Gear.shopPrice(it, { cityCoef: Prog.cityShopCoef(s.city), trust: Prog.shopTrust(s) });
+        return s.silver - price >= 1100;
+      });
+      if (!pick) continue;
+      const r = act(s, { type: 'BUY_GEAR', itemId: pick.id }, ctx);
+      if (!r.ok) continue;
+      s = r.state;
+      const r3 = act(s, { type: 'EQUIP_GEAR', itemId: pick.id }, ctx);
+      if (r3.ok) s = r3.state;
+    }
+  }
+  // 4) 전투형 의뢰(현상수배·유적 탐사) 출동 — 체력 낮으면 방어, 쿨마다 파트너 스킬
+  for (const inst of [...Prog.rpgOf(s).activeQuests]) {
+    if (inst.done) continue;
+    const q = Quests.getQuest(inst.questId);
+    if (!q || q.type === 'escort') continue;
+    const start = act(s, { type: 'START_COMBAT', instanceId: inst.instanceId }, ctx);
+    if (!start.ok) continue;
+    s = start.state;
+    let guard = 0;
+    while (s.phase === 'COMBAT' && guard++ < 30) {
+      const battle = s.rpg.combat.battle;
+      const aliveParty = battle.party.filter((u) => u.hp > 0);
+      const hpFrac = aliveParty.reduce((a, u) => a + u.hp, 0) / Math.max(1, aliveParty.reduce((a, u) => a + u.maxHp, 0));
+      let action = { type: 'attack' };
+      if (hpFrac < 0.3) action = { type: 'defend' };
+      else if ((battle.skillCd || 0) === 0) action = { type: 'skill', skill: Prog.partnerSkillFor(battle).id };
+      const r = act(s, { type: 'COMBAT_ACTION', action }, ctx);
+      if (!r.ok) break;
+      s = r.state;
+    }
+    for (const inst2 of [...Prog.rpgOf(s).activeQuests]) {
+      if (!inst2.done) continue;
+      const r = act(s, { type: 'CLAIM_QUEST_REWARD', instanceId: inst2.instanceId }, ctx);
+      if (r.ok) s = r.state;
+    }
+  }
+  return s;
+}
+
+/** 챕터를 끝까지(최대 maxTurns) 진행한다. opts 그대로 playTurn에 전달. */
+export function playChapter(seedState, ctx, maxTurns = 16, opts = {}) {
   let st = seedState;
   let turns = 0;
   const trace = [];
   while (st.phase !== 'ENDING' && turns < maxTurns) {
     const before = st;
-    st = playTurn(st, ctx);
+    st = playTurn(st, ctx, opts);
     if (st === before) break; // 교착
     turns += 1;
     trace.push({ turn: st.turn, silver: Math.round(st.silver), debt: Math.round(st.debt), trust: st.trust, awe: st.awe, phase: st.phase });
