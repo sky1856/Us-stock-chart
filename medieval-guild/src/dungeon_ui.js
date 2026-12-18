@@ -103,6 +103,7 @@ function buildShell() {
         <button type="button" class="dg-tb" data-dg="allies" title="동료 · 용병 편성">동료</button>
         <button type="button" class="dg-tb" data-dg="guild" title="길드 — 업적 · 도감 · 거점">길드</button>
         <button type="button" class="dg-tb" data-dg="craft" title="제작 — 오브 · 스킬 젬 · 패시브">제작</button>
+        <button type="button" class="dg-tb" data-dg="adventure" title="모험 — 전직 · 투기장 · 파견 · 유물 감정 · 부적 · 창고 · 큐브">모험</button>
         <button type="button" class="dg-tb" data-dg="story" title="연대기 · 스토리">연대기</button>
         <button type="button" class="dg-tb dg-tb-map" data-dg="actmap" title="액트 지도 — 디아블로2식 웨이포인트 (사냥터·던전)">🗺️ 액트 지도</button>
         <button type="button" class="dg-tb dg-tb-icon" data-dg="settings" aria-label="설정">☰</button>
@@ -136,6 +137,7 @@ function buildShell() {
     <button type="button" class="dg-attack" id="dgAttack" aria-label="기본 공격">⚔<span>공격</span></button>
     <button type="button" class="dg-dodge" id="dgDodge" aria-label="구르기 회피 (Space)">💨<span>회피</span></button>
     <div class="dg-vlabels" id="dgVLabels"></div>
+    <div class="dg-belt" id="dgBelt" aria-label="벨트 물약 4슬롯"></div>
     <div class="dg-interact" id="dgInteract" hidden></div>
     <div class="dg-banter" id="dgBanter" role="status" aria-live="polite"></div>
     <aside class="dg-drawer" id="dgDrawer" hidden></aside>
@@ -191,6 +193,7 @@ function buildShell() {
   els.attack = document.getElementById('dgAttack');
   els.dodge = document.getElementById('dgDodge');
   els.vlabels = document.getElementById('dgVLabels');
+  els.belt = document.getElementById('dgBelt');
   els.interact = document.getElementById('dgInteract');
   els.banter = document.getElementById('dgBanter');
   els.drawer = document.getElementById('dgDrawer');
@@ -261,6 +264,7 @@ function wireInputs() {
       else if (a === 'allies') toggleDrawer('allies');
       else if (a === 'guild') toggleDrawer('guild');
       else if (a === 'craft') toggleDrawer('craft');
+      else if (a === 'adventure') toggleDrawer('adventure');
       else if (a === 'story') toggleDrawer('story');
       else if (a === 'actmap' || a === 'trade') openActMap();
       else if (a === 'settings') env.onOpenSettings?.();
@@ -371,6 +375,35 @@ function handleAction(act, data) {
     }
     case 'cut-play': playCutscene(data.act, { force: true }); break;
     case 'modal-close': closeModal(); break;
+    /* ── Batch 4 — 정본 4차 · 디아2 핵심 ── */
+    case 'advance': env.dispatch({ type: 'GUILD_ADVANCE', branchId: data.branch }); renderDrawer(); break;
+    case 'awaken': env.dispatch({ type: 'GUILD_AWAKEN' }); renderDrawer(); break;
+    case 'pvp-duel': env.dispatch({ type: 'GUILD_PVP_DUEL', rivalId: data.rival || undefined }); renderDrawer(); break;
+    case 'exp-dispatch': env.dispatch({ type: 'GUILD_EXPEDITION_DISPATCH', mercId: data.merc, site: data.site }); renderDrawer(); break;
+    case 'exp-settle': env.dispatch({ type: 'GUILD_EXPEDITION_SETTLE', expeditionId: data.exp }); renderDrawer(); break;
+    case 'exp-recall': env.dispatch({ type: 'GUILD_EXPEDITION_RECALL', expeditionId: data.exp }); renderDrawer(); break;
+    case 'relic-buy': env.dispatch({ type: 'GUILD_RELIC_BUY' }); renderDrawer(); renderModalIfOpen(); break;
+    case 'appraise': env.dispatch({ type: 'GUILD_APPRAISE', relicId: data.relic }); renderDrawer(); break;
+    case 'charm-place': env.dispatch({ type: 'GUILD_CHARM_PLACE', uid: data.uid }); renderDrawer(); break;
+    case 'charm-return': env.dispatch({ type: 'GUILD_CHARM_RETURN', uid: data.uid }); renderDrawer(); break;
+    case 'vault-deposit': env.dispatch({ type: 'GUILD_VAULT_DEPOSIT', uid: data.uid }); renderDrawer(); break;
+    case 'vault-withdraw': env.dispatch({ type: 'GUILD_VAULT_WITHDRAW', uid: data.uid }); renderDrawer(); break;
+    case 'belt-stock': env.dispatch({ type: 'GUILD_BELT_STOCK', potionId: data.potion, count: Number(data.count) || 1 }); renderDrawer(); renderModalIfOpen(); break;
+    case 'belt-use': env.dispatch({ type: 'GUILD_BELT_USE', slot: Number(data.slot) }); break;
+    case 'tp-open': closeModal(); {
+      const p = engine && engine.playerPos ? engine.playerPos() : { x: 0, z: 0 };
+      env.dispatch({ type: 'GUILD_TOWN_PORTAL', x: p.x, z: p.z });
+      break;
+    }
+    case 'portal-reenter': env.dispatch({ type: 'GUILD_PORTAL_REENTER' }); closeDrawer(); closeModal(); break;
+    case 'diff-set': env.dispatch({ type: 'GUILD_DIFFICULTY_SET', difficulty: data.diff }); renderModalIfOpen(); renderDrawer(); break;
+    case 'cube-transmute': {
+      let ing = [];
+      try { ing = JSON.parse(data.ing || '[]'); } catch (e) { ing = []; }
+      env.dispatch({ type: 'GUILD_CUBE_TRANSMUTE', ingredients: ing });
+      renderDrawer();
+      break;
+    }
     default: break;
   }
 }
@@ -433,8 +466,19 @@ function interactVillage(id) {
   else if (id === 'board') { toggleDrawer('guild', true); env.toast?.('길드 게시판 — [길드] 탭에서 세력 의뢰·시즌 시련·도감을 확인하세요'); }
   else if (id === 'campfire') { env.dispatch({ type: 'DUNGEON_INN' }); requestAdvice(); }
   else if (id === 'merc') toggleDrawer('allies', true);
-  else if (id === 'portal') openActMap(); // 심연의 규열 포탈 → 액트 지도 웨이포인트
+  else if (id === 'portal') {
+    // Batch 4 — 타운 포탈로 귀환해 둔 상태라면 먼저 재진입, 아니면 액트 지도
+    const pb = s().rpg && s().rpg.guild && s().rpg.guild.portalBelt;
+    if (pb && pb.portal && pb.portal.status === 'returned') { env.dispatch({ type: 'GUILD_PORTAL_REENTER' }); closeDrawer(); closeModal(); }
+    else openActMap();
+  }
+  else if (id === 'arena' || id === 'stash' || id === 'cube' || id === 'appraise') {
+    // Batch 4 — 거점 신규 시설: [모험] 탭의 해당 섹션으로 안내
+    toggleDrawer('adventure', true);
+    env.toast?.({ arena: '투기장 — 3:3 라이벌 결투', stash: '마을 창고 — 전설 장비 보관', cube: '호라드릭 큐브 — 룬·보석·물약 조합', appraise: '유물 감정소 — 미확인 유물 감정' }[id] || '');
+  }
 }
+function renderModalIfOpen() { if (modal) renderModal(); }
 
 /* ── 동기화(ui.render → 여기) ──────────────────────────────── */
 function cfg0Theme(state) {
@@ -626,6 +670,26 @@ function onHud(h) {
   } else els.interact.hidden = true;
   // 미니맵
   drawMinimap(h);
+  renderBelt(st, h);
+}
+
+/* ── Batch 4 — 벨트 4슬롯 물약 HUD (던전에서 Z/X/C/V 또는 탭) ── */
+function renderBelt(st, h) {
+  if (!els.belt) return;
+  const pb = st && st.rpg && st.rpg.guild && st.rpg.guild.portalBelt;
+  const belt = (pb && Array.isArray(pb.belt)) ? pb.belt : [null, null, null, null];
+  const inDungeon = !h.isVillage;
+  const sig = belt.map((b) => (b ? b.potionId + ':' + b.count : '-')).join('|') + '|' + (inDungeon ? 1 : 0);
+  if (els.belt.dataset.sig === sig) return;
+  els.belt.dataset.sig = sig;
+  const icons = { minor_healing: '🧪', healing: '🧪', greater_healing: '🧪', minor_mana: '💧', mana: '💧', rejuvenation: '🍷' };
+  const keys = ['Z', 'X', 'C', 'V'];
+  els.belt.hidden = !inDungeon;
+  els.belt.innerHTML = belt.map((b, i) => {
+    const pot = b ? (GuildModules.BELT_POTIONS[b.potionId] || null) : null;
+    const eff = pot ? (pot.hp ? 'HP +' + pot.hp : '') + (pot.hp && pot.mp ? ' · ' : '') + (pot.mp ? 'MP +' + pot.mp : '') : '';
+    return `<button type="button" class="dg-belt-slot ${b ? '' : 'empty'}" data-dg-act="belt-use" data-slot="${i}" ${b ? '' : 'disabled'} title="${b ? esc((pot ? pot.name : b.potionId) + ' — ' + eff) : '빈 슬롯'} (단축키 ${keys[i]})"><kbd>${keys[i]}</kbd><i>${b ? (icons[b.potionId] || '🧪') : '·'}</i><b>${b ? '×' + b.count : ''}</b></button>`;
+  }).join('');
 }
 
 function updateVillageLabels(h) {
@@ -724,12 +788,13 @@ function renderDrawer() {
   const dg = st.rpg.dungeon;
   els.drawer.hidden = false;
   els.drawer.dataset.tab = drawer.tab;
-  const tabs = [['equip', '장비'], ['allies', '동료'], ['guild', '길드'], ['craft', '제작'], ['story', '연대기']];
+  const tabs = [['equip', '장비'], ['allies', '동료'], ['guild', '길드'], ['craft', '제작'], ['adventure', '모험'], ['story', '연대기']];
   let body = '';
   if (drawer.tab === 'equip') body = equipTab(st, dg);
   else if (drawer.tab === 'allies') body = alliesTab(st, dg);
   else if (drawer.tab === 'guild') body = guildTab(st, dg);
   else if (drawer.tab === 'craft') body = craftTab(st, dg);
+  else if (drawer.tab === 'adventure') body = adventureTab(st, dg);
   else body = storyTab(st, dg);
   els.drawer.innerHTML = `
     <div class="dg-dr-head">
@@ -1055,6 +1120,168 @@ function storyTab(st, dg) {
   </section>`;
 }
 
+/* ── 모험 탭 (Batch 4: 전직·각성 #120 · 투기장 #93 · 파견 #94 · 유물 감정 #95 · 부적 격자 #97 · 창고 #108 · 큐브 #119 · 난이도 #118 · 벨트/타운포탈 #117) ── */
+function adventureTab(st, dg) {
+  const guild = GuildModules.guildOf(st);
+  const CA = Rules.MUSE.ClassAdvancement;
+  const PA = Rules.MUSE.PvpArena;
+  const EX = Rules.MUSE.ExpeditionOffline;
+  const RA = Rules.MUSE.RelicAppraisal;
+  const AT = Rules.MUSE.AbyssTalents;
+  const HC = Rules.MUSE.HoradricCube;
+  const DM = Rules.MUSE.DifficultyModes;
+  const TB = Rules.MUSE.TownPortalBelt;
+  const cls = Rules.heroClassOf(st);
+  const clsDef = CA.getClassAdvancement(cls);
+  const adv = Rules.advancementStatus(st);
+  const inVillage = st.phase === 'HUB' || (dg.activeRun && dg.activeRun.floor === 0);
+
+  /* 1) 전직/각성 */
+  let advHtml = '';
+  if (!adv || !adv.ok) advHtml = '<p class="dg-fine">전직 상태를 읽을 수 없습니다.</p>';
+  else if (adv.stage === 'base') {
+    const branches = CA.listBranches(cls) || [];
+    advHtml = `<p class="dg-fine">${esc(clsDef ? clsDef.name : cls)} · Lv.${adv.level} — Lv.${CA.ADVANCEMENT_LEVEL}에 1차 전직(2분기 중 1개 선택, 재선택 불가) · Lv.${CA.AWAKENING_LEVEL}에 최종 각성</p>
+      <p class="dg-fine">기본 패시브: ${esc(clsDef && clsDef.passive ? clsDef.passive.name : '')} — ${esc(clsDef && clsDef.passive ? (clsDef.passive.desc || '') : '')}</p>
+      ${branches.map((b) => `<article class="dg-fac"><div class="dg-fac-head"><b>${esc(b.name)}</b><em>HP +${b.statBonuses.hp} · ATK +${b.statBonuses.atk} · DEF +${b.statBonuses.def}${b.statBonuses.crit ? ' · 치명 +' + Math.round(b.statBonuses.crit * 100) + '%' : ''}</em></div><div class="dg-fac-main"><span>패시브 ${esc(b.passive.name)} — ${esc(b.passive.desc || '')}</span><em>각성 ${esc(b.awakening.title)} · 궁극기 ${esc(b.ultimate.name)}</em></div><button type="button" class="dg-btn ${adv.canAdvance ? 'primary' : ''}" data-dg-act="advance" data-branch="${b.id}" ${adv.canAdvance ? '' : 'disabled'}>${adv.canAdvance ? '1차 전직 — ' + esc(b.name) : 'Lv.' + CA.ADVANCEMENT_LEVEL + ' 필요 (' + adv.levelsToAdvancement + ' 남음)'}</button></article>`).join('')}`;
+  } else {
+    const b = CA.getBranch(cls, adv.branchId);
+    advHtml = `<p class="dg-fine">${esc(clsDef ? clsDef.name : cls)} · Lv.${adv.level} · 분기 <b>${esc(b ? b.name : adv.branchId)}</b>${adv.awakened ? ' · 각성 완료' : ''}</p>
+      <p class="dg-fine">패시브: ${adv.passive ? esc(adv.passive.name) + ' — ' + esc(adv.passive.desc || '') : ''}</p>
+      ${adv.awakened && adv.ultimate ? `<p class="dg-fine">궁극기 해금: <b>${esc(adv.ultimate.name)}</b> — ${esc(adv.ultimate.description || '')} (마나 ${adv.ultimate.mana} · 쿨 ${adv.ultimate.cooldown}s)</p>` : `<button type="button" class="dg-btn ${adv.canAwaken ? 'primary' : ''}" data-dg-act="awaken" ${adv.canAwaken ? '' : 'disabled'}>${adv.canAwaken ? '최종 각성 — ' + esc(b ? b.awakening.title : '') : 'Lv.' + CA.AWAKENING_LEVEL + ' 필요 (' + adv.levelsToAwakening + ' 남음)'}</button><p class="dg-fine">각성 시 — ${esc(b ? b.awakening.title + ' · ' + b.awakening.passive.name + ' · 궁극기 ' + b.ultimate.name : '')}</p>`}`;
+  }
+
+  /* 2) 투기장 */
+  const pv = guild.pvp;
+  const tierNow = PA.tierForRating(pv.rating);
+  const medalChips = PA.HONOR_MEDALS.map((m) => `<span class="dg-orb-pill ${pv.medals.includes(m.id) ? 'on' : ''}" title="${esc(m.desc)}">${esc(m.name)}</span>`).join('');
+  const rivalRows = PA.RIVAL_TEAMS.map((rv) => `<article class="dg-fac"><div class="dg-fac-head"><b>${esc(rv.name)}</b><em>등급 ${rv.rating} · ${rv.members.map((m) => esc(m.name)).join(' / ')}</em></div><div class="dg-fac-main"><span>${rv.members.map((m) => esc(m.name) + ' HP' + m.hp + ' ATK' + m.atk + ' DEF' + m.def + ' SPD' + m.spd).join(' · ')}</span></div><button type="button" class="dg-btn primary" data-dg-act="pvp-duel" data-rival="${rv.id}" ${inVillage ? '' : 'disabled'}>⚔ 도전</button></article>`).join('');
+  const pvpHtml = `<p class="dg-fine">등급 <b>${pv.rating}</b> (${esc(tierNow ? tierNow.name : '')}) · 전적 ${pv.wins}승 ${pv.losses}패 ${pv.draws}무 · 연승 ${pv.streak} (최고 ${pv.bestStreak}) · 명예 ${pv.honorPoints}</p>
+    <div class="dg-orb-wallet">${medalChips}</div>
+    <div class="dg-fac-list">${rivalRows}</div>`;
+
+  /* 3) 대기 용병 파견 */
+  const expState = guild.expedition || EX.createExpeditionState();
+  const activeExps = (expState.expeditions || []).filter((e) => e.status === 'active');
+  const hiredIdle = (dg.merc.roster || []).filter((id) => !(dg.merc.active || []).includes(id) && !activeExps.some((e) => e.mercenaryId === id));
+  const expRows = activeExps.map((e) => {
+    const site = EX.getSite(e.siteId); const md = Rules.allyDef(e.mercenaryId);
+    const prog = EX.expeditionProgress(e, { currentTurn: guild.expeditionClock });
+    const done = EX.isExpeditionComplete(e, { currentTurn: guild.expeditionClock });
+    return `<article class="dg-fac"><div class="dg-fac-head"><b>${esc(md ? md.name : e.mercenaryId)} → ${esc(site ? site.name : e.siteId)}</b><em>턴 ${Math.min(guild.expeditionClock - e.startTurn, e.durationTurns)}/${e.durationTurns} · ${Math.round(prog * 100)}%${done ? ' · 완료' : ''}</em></div><div class="dg-fac-main"><span>${esc(site ? site.desc : '')}</span></div><div class="dg-orb-btns"><button type="button" class="dg-btn ${done ? 'primary' : ''}" data-dg-act="exp-settle" data-exp="${esc(e.id)}">정산 (턴 ${guild.expeditionClock})</button><button type="button" class="dg-btn ghost" data-dg-act="exp-recall" data-exp="${esc(e.id)}">조기 귀환</button></div></article>`;
+  }).join('') || '<p class="dg-fine">진행 중인 파견이 없습니다.</p>';
+  const idleRows = hiredIdle.map((id) => {
+    const md = Rules.allyDef(id);
+    return `<article class="dg-fac"><div class="dg-fac-head"><b>${esc(md ? md.name : id)}</b><em>대기 중</em></div><div class="dg-orb-btns">${EX.EXPEDITION_SITES.map((s) => `<button type="button" class="dg-btn ghost" data-dg-act="exp-dispatch" data-merc="${id}" data-site="${s.id}" ${inVillage ? '' : 'disabled'} title="${esc(s.desc)}">${esc(s.name)} (${s.minTurns}~${s.maxTurns}턴)</button>`).join('')}</div></article>`;
+  }).join('') || '<p class="dg-fine">대기 중인 영입 용병이 없습니다 — 용병 길드에서 용병을 영입하고 동행에서 빼면 파견할 수 있습니다.</p>';
+  const expHtml = `<p class="dg-fine">게임 턴 <b>${guild.expeditionClock}</b> — 층 정화·보스 처치로 턴이 흐릅니다. 용병 길드에서 영입한 용병 중 출전하지 않은 대기 용병을 파견합니다.</p>
+    ${expRows}<h4 class="dg-sec-h">대기 용병</h4>${idleRows}`;
+
+  /* 4) 유물 감정 */
+  const relics = (guild.appraisal && guild.appraisal.relics) || [];
+  const scrolls = (guild.appraisal && guild.appraisal.scrolls) || 0;
+  const relicRows = relics.slice().reverse().map((r) => {
+    if (!r.identified) {
+      return `<article class="dg-fac"><div class="dg-fac-head"><b>${esc(r.name || r.id)}</b><em>미확인</em></div><div class="dg-fac-main"><span>감정 비용 — 감정 스크롤 1개 우선, 없으면 은화 ${RA.APPRAISAL_SILVER_COST}</span></div><button type="button" class="dg-btn primary" data-dg-act="appraise" data-relic="${esc(r.id)}">🔍 감정하기</button></article>`;
+    }
+    const res = r.curse ? `저주 — ${esc(r.curse.name)} (축복 ${esc(r.curse.upside.name)} +${r.curse.upside.value}% / 저주 ${esc(r.curse.downside.name)} ${r.curse.downside.value}%)` : (r.blessing ? `축복 — ${esc(r.blessing.name)} +${r.blessing.value}%` : '');
+    const gName = (RA.RELIC_GRADES.find((g) => g.id === r.grade) || {}).name || r.grade || '';
+    return `<article class="dg-fac"><div class="dg-fac-head"><b>${esc(r.name || r.id)}</b><em>${esc(gName)}${r.curse ? ' · 저주' : ' · 축복'}</em></div><div class="dg-fac-main"><span>${res}</span></div></article>`;
+  }).join('') || '<p class="dg-fine">보유한 유물이 없습니다 — 처치 드랍 또는 구매(−120 은화)로 모으세요.</p>';
+  const relicHtml = `<p class="dg-fine">감정 스크롤 ×${scrolls} · 은화 ${silverInt(st.silver)} — 축복은 공격력·드롭률·쿨감에, 저주는 방어·이동에 반영됩니다.</p>
+    <div class="dg-fac-list">${relicRows}</div>
+    <button type="button" class="dg-btn ghost" data-dg-act="relic-buy" ${inVillage && st.silver >= 120 ? '' : 'disabled'}>미확인 유물 구매 — 120 은화 (${inVillage ? '' : '거점 마을 전용'})</button>`;
+
+  /* 5) 심연 부적 격자 6×4 */
+  const grid = guild.charms.grid;
+  const placements = AT.listPlacements(grid);
+  const occupied = {};
+  for (const p of placements) for (const cell of AT.cellsFor(p.size, p.x, p.y)) occupied[cell.x + ',' + cell.y] = p;
+  const cols = [];
+  for (let x = 0; x < AT.GRID_WIDTH; x += 1) {
+    for (let y = 0; y < AT.GRID_HEIGHT; y += 1) { occupied[x + ',' + y] = occupied[x + ',' + y]; }
+  }
+  const gridCells = [];
+  for (let y = 0; y < AT.GRID_HEIGHT; y += 1) for (let x = 0; x < AT.GRID_WIDTH; x += 1) {
+    const p = occupied[x + ',' + y];
+    if (p && p.x === x && p.y === y) gridCells.push(`<button type="button" class="dg-charm-cell ${p.size}" data-dg-act="charm-return" data-uid="${esc(p.uid)}" style="grid-column:${x + 1};grid-row:${y + 1} / span ${p.height}" title="${esc(p.name)} — ${esc(p.desc || '')}">${esc(p.name)}<em>${p.size === 'small' ? '소' : p.size === 'medium' ? '중' : '대'}</em></button>`);
+    else if (!p) gridCells.push(`<span class="dg-charm-cell empty" style="grid-column:${x + 1};grid-row:${y + 1}"></span>`);
+  }
+  const statTxt = (s) => ['life', 'mana', 'moveSpeed', 'allResist', 'goldFind', 'magicFind'].filter((k) => s[k]).map((k) => ({ life: '생명', mana: '마나', moveSpeed: '이동', allResist: '저항', goldFind: '골드', magicFind: '드롭' }[k]) + ' +' + s[k]).join(' · ');
+  const bagRows = (guild.charms.bag || []).map((c) => `<article class="dg-fac"><div class="dg-fac-head"><b>${esc(c.name)}</b><em>${({ small: '소형 1칸', medium: '중형 2칸', large: '대형 3칸' }[c.size] || c.size)}</em></div><div class="dg-fac-main"><span>${esc(statTxt(c.stats || {}))}</span></div><button type="button" class="dg-btn primary" data-dg-act="charm-place" data-uid="${esc(c.uid)}">배치</button></article>`).join('') || '<p class="dg-fine">가방에 부적이 없습니다 — 처치 드랍으로 모으세요.</p>';
+  const cSt = GuildModules.charmStatsOf(guild);
+  const charmHtml = `<p class="dg-fine">패시브 합산 — ${esc(statTxt(cSt)) || '없음'} · 드롭 상한 ${AT.MAGIC_FIND_CAP}%p</p>
+    <div class="dg-charm-grid" role="group" aria-label="심연 부적 격자 6×4">${gridCells.join('')}</div>
+    <h4 class="dg-sec-h">부적 가방 <span>${(guild.charms.bag || []).length}개</span></h4>
+    <div class="dg-fac-list">${bagRows}</div>`;
+
+  /* 6) 마을 창고 (전설 장비) */
+  const GV = Rules.MUSE.GuildVaultLegacy;
+  const vaultItems = guild.vault && Array.isArray(guild.vault.items) ? guild.vault.items : [];
+  const vaultRows = vaultItems.map((it) => {
+    const gv = it.rarity && !it.bodyGear ? Rules.gearOfInstance(it) : { name: it.name || it.itemId, grade: 'legendary' };
+    return `<article class="dg-fac"><div class="dg-fac-head"><b>${esc(gv ? gv.name : it.itemId)}</b><em>전설</em></div><div class="dg-fac-main"><span>uid ${esc(it.uid)}</span></div><button type="button" class="dg-btn primary" data-dg-act="vault-withdraw" data-uid="${esc(it.uid)}">꺼내기</button></article>`;
+  }).join('') || '<p class="dg-fine">창고가 비어 있습니다.</p>';
+  const legendInv = (dg.inventory || []).filter((it) => { const gv = Rules.gearOfInstance(it); return gv && gv.grade === 'legendary'; });
+  const depositRows = legendInv.map((it) => { const gv = Rules.gearOfInstance(it); const eq = Rules.isEquippedUid(dg, it.uid); return `<button type="button" class="dg-btn ghost" data-dg-act="vault-deposit" data-uid="${esc(it.uid)}" ${eq ? 'disabled' : ''} title="${eq ? '장착 중' : '창고에 보관'}">${esc(gv.name)}${it.lv ? ' +' + it.lv : ''} 보관</button>`; }).join('') || '<em class="dg-fine">보관 가능한 전설 장비가 없습니다.</em>';
+  const vaultHtml = `<p class="dg-fine">마을 창고 상자 — 전설 장비를 최대 ${GV.LEGACY_RULES.slotCap}개까지 보관합니다. 보관·인출은 기존 uid 를 그대로 보존합니다.</p>
+    <div class="dg-fac-list">${vaultRows}</div>
+    <h4 class="dg-sec-h">보관할 전설 장비 <span>${legendInv.length}점</span></h4>
+    <div class="dg-orb-btns">${depositRows}</div>`;
+
+  /* 7) 호라드릭 큐브 */
+  const cubeInv = GuildModules.cubeInventoryView(guild);
+  const cubeKeys = Object.keys(cubeInv).filter((k) => cubeInv[k] > 0);
+  const cubeChips = cubeKeys.map((k) => `<span class="dg-orb-pill on">${esc(k)} ×${cubeInv[k]}</span>`).join('') || '<em class="dg-fine">큐브 재료가 없습니다.</em>';
+  const recipes = [];
+  const tryAdd = (label, ingredients) => { const pv2 = HC.previewRecipe({ ingredients }); if (pv2.ok) recipes.push({ label, ingredients, produced: Object.entries(pv2.produced || {}).map(([k, n]) => k + ' ×' + n).join(', '), recipe: pv2.recipe }); };
+  for (const k of cubeKeys) {
+    if (cubeInv[k] >= 3) tryAdd('3 → 1', [{ id: k, count: 3 }]);
+  }
+  for (const grade of HC.POTION_GRADES) {
+    const h = 'potion:health:' + grade, m = 'potion:mana:' + grade;
+    if ((cubeInv[h] || 0) >= 1 && (cubeInv[m] || 0) >= 1) tryAdd('회복 물약', [{ id: h, count: 1 }, { id: m, count: 1 }]);
+  }
+  const recipeRows = recipes.map((rc) => `<article class="dg-fac"><div class="dg-fac-head"><b>${esc(rc.recipe)}</b><em>${esc(rc.produced)}</em></div><div class="dg-fac-main"><span>${esc(rc.ingredients.map((x) => x.id + ' ×' + x.count).join(' + '))}</span></div><button type="button" class="dg-btn primary" data-dg-act="cube-transmute" data-ing="${esc(JSON.stringify(rc.ingredients))}">조합</button></article>`).join('') || '<p class="dg-fine">지금 조합할 수 있는 재료가 없습니다.</p>';
+  const cubeHtml = `<p class="dg-fine">심연의 큐브 — 같은 룬/보석/물약 3개 → 상위 1개, 체력+마나 같은 등급 → 회복 물약. 처치 드랍으로 재료를 모읍니다.</p>
+    <div class="dg-orb-wallet">${cubeChips}</div>
+    <div class="dg-fac-list">${recipeRows}</div>`;
+
+  /* 8) 난이도 */
+  const diffRows = DM.DIFFICULTIES.map((id) => {
+    const p = DM.DIFFICULTY_PROFILES[id];
+    const unlocked = guild.difficulty.unlocked.includes(id);
+    const sel = guild.difficultySelected === id;
+    const cleared = guild.difficulty.cleared.includes(id);
+    return `<article class="dg-fac ${unlocked ? '' : 'is-locked'}"><div class="dg-fac-head"><b>${esc(p.label)}${sel ? ' · 선택됨' : ''}</b><em>${cleared ? '클리어' : unlocked ? '열림' : '🔒 잠김'}</em></div><div class="dg-fac-main"><span>적 체력 ×${p.hpMultiplier} · 공격 ×${p.atkMultiplier} · 드롭 ×${p.dropRateMultiplier} · 전용 드랍 ${p.exclusiveDropCoefficient ? '×' + p.exclusiveDropCoefficient : '없음'}</span></div><button type="button" class="dg-btn ${sel ? 'ghost' : 'primary'}" data-dg-act="diff-set" data-diff="${id}" ${unlocked && !sel ? '' : 'disabled'}>${sel ? '사용 중' : unlocked ? '선택' : '최종 보스 클리어로 해금'}</button></article>`;
+  }).join('');
+  const diffHtml = `<p class="dg-fine">보통 클리어 → 악몽, 악몽 클리어 → 지옥 해금. 난이도는 던전 입장 시 적 스탯과 전용 드랍에 반영됩니다.</p><div class="dg-fac-list">${diffRows}</div>`;
+
+  /* 9) 벨트·타운 포탈 */
+  const pb = guild.portalBelt;
+  const belt = Array.isArray(pb.belt) ? pb.belt : [null, null, null, null];
+  const beltSlots = belt.map((b, i) => { const pot = b ? TB.POTIONS[b.potionId] : null; return `<span class="dg-orb-pill ${b ? 'on' : ''}">${i + 1}: ${b ? esc(pot ? pot.name : b.potionId) + ' ×' + b.count : '비면'}</span>`; }).join('');
+  const stockBtns = Object.values(TB.POTIONS).map((p) => `<button type="button" class="dg-btn ghost" data-dg-act="belt-stock" data-potion="${p.potionId}" data-count="1" ${inVillage && st.silver >= 1 ? '' : 'disabled'} title="HP +${p.hp} / MP +${p.mp}">${esc(p.name)} 충전</button>`).join('');
+  const portalRow = (pb.portal && pb.portal.status === 'returned') ? `<button type="button" class="dg-btn primary" data-dg-act="portal-reenter">🌀 타운 포탈로 복귀 — ${pb.portal.floor}층</button>` : (dg.activeRun && dg.activeRun.floor >= 1 ? `<button type="button" class="dg-btn primary" data-dg-act="tp-open">🌀 타운 포탈 열기 — 거점 귀환</button>` : '<em class="dg-fine">던전에서 타운 포탈을 열면 거점 마을로 돌아갔다가 같은 자리로 복귀합니다.</em>');
+  const beltHtml = `<p class="dg-fine">벨트 4슬롯 (던전 Z/X/C/V 또는 HUD 버튼) — 가격: 하급 치유 8 · 치유 15 · 상급 치유 30 · 하급 마나 8 · 마나 15 · 활력 25 은화</p>
+    <div class="dg-orb-wallet">${beltSlots}</div>
+    <div class="dg-orb-btns">${stockBtns}</div>
+    <p class="dg-fine">${portalRow}</p>`;
+
+  return `<section class="dg-sheet dg-adventure">
+    <h3>모험 — 전직 · 투기장 · 파견 · 유물 · 부적 · 창고 · 큐브</h3>
+    <h4 class="dg-sec-h" id="adv-advancement">전직 · 각성 <span>Lv.${CA.ADVANCEMENT_LEVEL} 1차 전직 · Lv.${CA.AWAKENING_LEVEL} 최종 각성 — 4직업 2분기</span></h4>${advHtml}
+    <h4 class="dg-sec-h" id="adv-pvp">투기장 3:3 <span>ELO 등급·연승·명예훈장 — 거점 마을 전용</span></h4>${pvpHtml}
+    <h4 class="dg-sec-h" id="adv-expedition">대기 용병 파견 <span>턴 기반 정산 — 층 정화·보스 처치로 턴 경과</span></h4>${expHtml}
+    <h4 class="dg-sec-h" id="adv-appraise">유물 감정 <span>미확인 유물 → 등급·축복 또는 양날 저주</span></h4>${relicHtml}
+    <h4 class="dg-sec-h" id="adv-charms">심연 부적 격자 <span>6×4 · 소형 1칸 · 중형 2칸 · 대형 3칸 · 배치된 부적의 패시브가 실제 스탯에 반영</span></h4>${charmHtml}
+    <h4 class="dg-sec-h" id="adv-vault">마을 창고 상자 <span>전설 장비 보관·인출</span></h4>${vaultHtml}
+    <h4 class="dg-sec-h" id="adv-cube">호라드릭 큐브 <span>룬 · 보석 · 물약 조합</span></h4>${cubeHtml}
+    <h4 class="dg-sec-h" id="adv-difficulty">난이도 <span>보통 → 악몽 → 지옥</span></h4>${diffHtml}
+    <h4 class="dg-sec-h" id="adv-belt">벨트 · 타운 포탈 <span>물약 4슬롯 · 던전 귀환/복귀</span></h4>${beltHtml}
+  </section>`;
+}
+
 /* ── 모달(포탈·연금술·스토리 비트·승패 배너) ─────────────────── */
 function renderModal() {
   if (!modal) { els.modal.hidden = true; els.modal.innerHTML = ''; return; }
@@ -1104,6 +1331,10 @@ function renderModal() {
       <button type="button" class="dg-portal-btn boss" data-dg-act="buy" data-kind="elixir" ${st.rpg.dungeon.elixir ? 'disabled' : ''}><b>전투 영약 — 40 은화${st.rpg.dungeon.elixir ? ' (보유 중)' : ''}</b><em>다음 원정 시작 시 공격력 +15%</em></button>
       <h3 class="dg-sec-h">연금술 · 대장간 제작 <span>재료를 모아 직접 제작 — 장비 강화는 [장비] 탭에서</span></h3>
       <div class="dg-craft-list">${craftRows}</div>
+      <h3 class="dg-sec-h">벨트 물약 충전 <span>4슬롯 — 던전 Z/X/C/V · 하급 치유 8 · 치유 15 · 상급 치유 30 · 하급 마나 8 · 마나 15 · 활력 25 은화</span></h3>
+      <div class="dg-orb-btns">${Object.values(Rules.MUSE.TownPortalBelt.POTIONS).map((p) => `<button type="button" class="dg-btn ghost" data-dg-act="belt-stock" data-potion="${p.potionId}" data-count="1" ${st.silver >= 1 ? '' : 'disabled'}>${esc(p.name)}${p.hp ? ' (HP+' + p.hp + ')' : ''}${p.mp ? ' (MP+' + p.mp + ')' : ''}</button>`).join('')}</div>
+      <h3 class="dg-sec-h">유물 감정소 <span>미확인 유물 구매 −120 은화 · 감정은 [모험] 탭</span></h3>
+      <button type="button" class="dg-portal-btn" data-dg-act="relic-buy" ${st.silver >= 120 ? '' : 'disabled'}><b>미확인 유물 구매 — 120 은화</b><em>감정하면 등급·축복(또는 저주)이 붙는다</em></button>
       <button type="button" class="dg-btn ghost" data-dg-act="modal-close">돌아가기</button></div>`;
   } else if (modal.type === 'beat') {
     const b = modal.beat;
@@ -1203,9 +1434,14 @@ function renderModal() {
       <div class="dg-am-foot">
         <span class="dg-fine">현재: ${curFloor === 0 ? '🏰 아르덴 성 거점' : (ACT_ROMAN[curFloor] + ' · ' + Rules.floorConfig(curFloor).name)} · ${esc(clsName)} · 은화 ${silverInt(st.silver)}</span>
         <span class="dg-am-foot-btns">
+          ${curFloor !== 0 ? '<button type="button" class="dg-btn primary" data-dg-act="tp-open">🌀 타운 포탈 — 거점 귀환</button>' : ''}
           ${curFloor !== 0 ? '<button type="button" class="dg-btn ghost" data-dg-act="actmap-go" data-act="village">🏰 거점으로 귀환</button>' : ''}
           <button type="button" class="dg-btn ghost" data-dg-act="modal-close">닫기</button>
         </span>
+      </div>
+      <div class="dg-am-foot dg-am-diff">
+        <span class="dg-fine">난이도 — 보통 → 악몽 → 지옥 (최종 보스 클리어로 해금)</span>
+        <span class="dg-am-foot-btns">${Rules.MUSE.DifficultyModes.DIFFICULTIES.map((id) => { const p = Rules.MUSE.DifficultyModes.DIFFICULTY_PROFILES[id]; const unlocked = guild.difficulty.unlocked.includes(id); const sel = guild.difficultySelected === id; return `<button type="button" class="dg-btn ${sel ? 'ghost' : ''}" data-dg-act="diff-set" data-diff="${id}" ${unlocked && !sel && curFloor === 0 ? '' : 'disabled'} title="${unlocked ? '적 체력 ×' + p.hpMultiplier + ' · 공격 ×' + p.atkMultiplier : '잠김 — 이전 난이도 최종 보스 클리어로 해금'}">${esc(p.label)}${sel ? ' · 사용 중' : unlocked ? '' : ' 🔒'}</button>`; }).join('')}</span>
       </div>
     </div>`;
   }
@@ -1322,6 +1558,9 @@ export function dungeonHandleEffect(e) {
     /* ── Batch 3 (블록 11~15) ── */
     case 'GUILD_COMBO_RESULT': engine?.applyComboBonus?.(e); break;
     case 'GUILD_TRIAL_RESULT': env?.toast?.('시즌 시련 돌파 — ' + (e.name || '') + (e.granted && e.granted.length ? ' · ' + e.granted.join(', ') : '')); break;
+    /* ── Batch 4 ── */
+    case 'GUILD_BELT_EFFECT': engine?.applyBeltEffect?.(e.hp || 0, e.mp || 0, e.name || '물약'); break;
+    case 'GUILD_PVP_RESULT': if (e && e.newMedals && e.newMedals.length) env?.toast?.('투기장 훈장 획득 — ' + e.newMedals.join(', ')); break;
     default: break;
   }
 }

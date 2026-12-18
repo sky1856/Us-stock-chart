@@ -504,3 +504,20 @@ $ python3 qa/lint_modules.py               ✅ 모듈 13개 통과
 
 - 신규 E2E: 4직업+성별 토글 → 거점 마을(빌보드·물리·AI 8명·상인거래 버튼 제거) → 여성 궁수(ranger-f·bow·화살) → 액트 지도(핀 4·배경·카드 4) → 핀 즉시 1층 출정 → 1층(해골 빌보드·AI 1~2·물리) → 전투 캡처 → 보스 패턴 80스텝 → 승리 → 액트 지도 ACT IV 즉시 균열 → 상인 UI 제거·은화 정수 표시. 모바일: 세로 회전 안내 표시·닫기, HUD 실측(조이스틱·공격 94px·스킬 6·겹침 0·상단 초상화/HP/MP·미니맵), 퀘스트↔공격 버튼 비겹침.
 - 실화면 캡처(직접 열어 검수): `downloads/dark-salt-b3-village.png` · `dark-salt-b3-combat.png` · `dark-salt-b3-female-ranger.png` · `dark-salt-b3-mobile.png` · `dark-salt-b3-actmap.png`.
+
+---
+
+## Batch 4 — 《다크 솔트》 4차 조립 검증 (전직 · 디아2 핵심 · 개인창고 · 차세대 2.5D 셰이더)
+| 스위트 | 결과 |
+|---|---|
+| `qa/run.html` | 81/81 PASS |
+| `qa/rpg_muse.html` | 46/46 PASS |
+| `qa/dungeon.html` (D65~D88 — Batch 4 신규 D75~D88 14건) | 88/88 PASS |
+| `qa/muse_blocks.html` (Batch 4 뮤즈 9파일 추가 · 25파일) | 25/25 PASS |
+| `qa/lint_modules.py` | ✅ OK (모듈 48개) |
+| `qa/isolation_check.sh origin/main` | ✅ 격리 OK |
+| `qa/live_dungeon.py --lite --desktop-only` | **49/49 PASS** · 콘솔 에러 0 · 404 0 |
+| `qa/live_dungeon.py --lite --mobile-only` | **51/51 PASS** · 콘솔 에러 0 · 404 0 |
+
+- 신규 테스트: D75(Batch 4 모듈 무결성) · D76(4직업 Lv.5 전직·Lv.10 각성·재선택 차단·스탯) · D77(부적 드랍→배치→스탯 반영→회수) · D78(투기장·ELO·멱등) · D79(파견·턴 경과·정산 멱등) · D80(유물 구매/감정·소수 은화 보존) · D81(마을 창고 왕복) · D82(타운 포탈 귀환/복귀) · D83(벨트 4슬롯) · D84(난이도 3단·위조 차단·적 스탯 스케일) · D85(호라드릭 큐브 3→1·txId 멱등) · D86(셰이더 리그·GLSL 계약) · D87(은화 표기 정수 통일) · D88(구세이브 상인·마차 회귀 — PR #126 후속).
+- 실화면 검수: `downloads/dark-salt-b4-village.png` · `dark-salt-b4-adventure.png` · `dark-salt-b4-advance.png` · `dark-salt-b4-vault.png` · `dark-salt-b4-cube.png` · `dark-salt-b4-dungeon.png` · `dark-salt-b4-actmap.png` · `dark-salt-b4-mobile.png` · `dark-salt-b4-mobile-adventure.png` — 직접 열어 확인.

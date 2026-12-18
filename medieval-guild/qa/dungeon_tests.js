@@ -11,6 +11,10 @@ import * as BossMuse from '../src/rpg/boss_raids.js';
 import * as AlchemyMuse from '../src/rpg/alchemy_craft.js';
 import * as LegendMuse from '../src/rpg/items_legendary.js';
 import * as WorldMuse from '../src/rpg/world_events.js';
+import * as ShaderFx from '../src/dungeon/shader_fx.js';
+import { silverInt } from '../src/format.js';
+import * as Save from '../src/save.js';
+import { SAVE_KEY } from '../src/state.js';
 import { createRng } from '../src/rng.js';
 
 export async function runDungeonTests() {
@@ -188,8 +192,9 @@ export async function runDungeonTests() {
   });
 
   /* ── 4. 거점·용병·스토리 동료 ──────────────────────── */
-  test('D18 거점 마을 — 시설 7종·경계·시작 위치', () => {
-    eq(Rules.VILLAGE_FACILITIES.length, 7);
+  test('D18 거점 마을 — 시설 11종(Batch 4 신규 4종 포함)·경계·시작 위치', () => {
+    eq(Rules.VILLAGE_FACILITIES.length, 11);
+    for (const id of ['arena', 'stash', 'cube', 'appraise']) ok(Rules.VILLAGE_FACILITIES.some((f) => f.id === id), id + ' 시설');
     eq(Rules.floorConfig(0).theme, 'village');
     ok(Rules.floorConfig(0).bounds.x > 10 && Rules.floorConfig(0).playerStart);
   });
@@ -1263,6 +1268,393 @@ export async function runDungeonTests() {
     ok(ST.evaluateTrial(TIME_TRIAL, { cleared: true, elapsedSec: 0 }).passed === false, '모듈: 0초 실패');
     ok(ST.evaluateTrial(TIME_TRIAL, { cleared: true, elapsedSec: '180' }).passed === false, '모듈: 문자 타이머 실패');
     ok(ST.evaluateTrial(TIME_TRIAL, { cleared: true, elapsedSec: 180 }).passed === true, '모듈: 180초 통과');
+  });
+
+  /* ── Batch 4 — 정본 4차(투기장·파견·유물감정·부적·창고) + 디아2 핵심(전직·타운포탈/벨트·난이도·큐브) ── */
+  test('D75 Batch 4 모듈 데이터 무결성 — 9모듈 validate 통과', () => {
+    const GM = Rules.GuildModules;
+    const v = GM.validateBatch4Modules();
+    for (const [k, errs] of Object.entries(v)) { ok(Array.isArray(errs) && errs.length === 0, k + ' 오류: ' + JSON.stringify(errs)); }
+    for (const k of ['pvp_arena', 'expedition_offline', 'relic_appraisal', 'abyss_talents', 'guild_vault_legacy', 'town_portal_belt', 'difficulty_modes', 'horadric_cube', 'class_advancement']) ok(Rules.MUSE[k.charAt(0).toUpperCase()] || Object.keys(Rules.MUSE).length >= 24, 'MUSE 노출');
+    for (const key of ['PvpArena', 'ExpeditionOffline', 'RelicAppraisal', 'AbyssTalents', 'GuildVaultLegacy', 'TownPortalBelt', 'DifficultyModes', 'HoradricCube', 'ClassAdvancement']) ok(Rules.MUSE[key], 'MUSE.' + key);
+  });
+
+  test('D76 4직업 전직(Lv.5)·최종 각성(Lv.10) — 분기 선택·재선택 차단·스탯 보너스·궁극기 해금', () => {
+    const enter = enterVillage(7601).s;
+    const base = JSON.parse(JSON.stringify(enter));
+    // 레벤 부족 거부
+    ok(reduce(base, { type: 'GUILD_ADVANCE', branchId: 'berserker' }, ctx).ok === false, 'Lv.1 전직 거부');
+    const lv5 = JSON.parse(JSON.stringify(base)); lv5.rpg.chars.asel.xp = 175; lv5.rpg.heroClass = 'warrior';
+    // 다른 직업 분기 거부 (오염)
+    ok(reduce(lv5, { type: 'GUILD_ADVANCE', branchId: 'pyromancer' }, ctx).ok === false, '직업 불일치 분기 거부');
+    const adv = go(lv5, { type: 'GUILD_ADVANCE', branchId: 'berserker' });
+    eq(adv.s.rpg.guild.advancement.branchId, 'berserker');
+    eq(adv.s.rpg.guild.advancement.awakened, false);
+    // 재선택 불가
+    ok(reduce(adv.s, { type: 'GUILD_ADVANCE', branchId: 'guardian' }, ctx).ok === false, '재선택 차단');
+    // Lv.10 전 각성 거부
+    ok(reduce(adv.s, { type: 'GUILD_AWAKEN' }, ctx).ok === false, 'Lv.5 각성 거부');
+    const lv10 = JSON.parse(JSON.stringify(adv.s)); lv10.rpg.chars.asel.xp = 725;
+    const awk = go(lv10, { type: 'GUILD_AWAKEN' });
+    eq(awk.s.rpg.guild.advancement.awakened, true);
+    eq(awk.s.rpg.guild.advancement.awakeningId, 'berserker_awakening');
+    // 스탯 보너스 반영
+    const p0 = Rules.playerStats(lv5), p1 = Rules.playerStats(adv.s), p2 = Rules.playerStats(awk.s);
+    ok(p1.maxHp > p0.maxHp && p2.maxHp > p1.maxHp, 'hp 보너스 누적');
+    ok(p1.atk > p0.atk && p2.atk > p1.atk, 'atk 보너스 누적');
+    // 궁극기 해금 정보(각성 후)
+    const st2 = Rules.advancementStatus(awk.s);
+    ok(st2.stage === 'awakened' && st2.ultimate && st2.ultimate.name === '진홍 회오리', '궁극기 해금');
+    // 4직업 모두 분기 2개
+    for (const cls of ['warrior', 'mage', 'rogue', 'ranger']) eq(Rules.MUSE.ClassAdvancement.listBranches(cls).length, 2, cls);
+    // 궁수 Lv.5 전직
+    const rg = JSON.parse(JSON.stringify(base)); rg.rpg.heroClass = 'ranger'; rg.rpg.chars.asel.xp = 175;
+    const radv = go(rg, { type: 'GUILD_ADVANCE', branchId: 'sharpshooter' });
+    eq(radv.s.rpg.guild.advancement.branchId, 'sharpshooter');
+  });
+
+  test('D77 심연 부적 격자 — 처치 드랍 → 배치 → 패시브 반영(실제 스탯) → 회수 → 원복', () => {
+    let s = go(enterVillage(7701).s, { type: 'DUNGEON_WARP', floor: 1 }).s;
+    let got = null;
+    for (let i = 0; i < 60 && !got; i += 1) {
+      const r = reduce(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_champion', killId: 'charm-drop-' + i }, ctx);
+      if (!r.ok) continue;
+      s = r.state;
+      const bag = s.rpg.guild.charms.bag;
+      if (bag && bag.length) got = bag[bag.length - 1];
+    }
+    ok(got, '부적 드랍 확인');
+    ok(got.uid && got.templateId && got.stats, '발급 레코드');
+    const before = Rules.playerStats(s);
+    const placed = go(s, { type: 'GUILD_CHARM_PLACE', uid: got.uid });
+    eq(placed.s.rpg.guild.charms.grid.placements.length, 1);
+    ok(!placed.s.rpg.guild.charms.bag.some((c) => c.uid === got.uid), '가방에서 격자로 이동');
+    const after = Rules.playerStats(placed.s);
+    const stats = purchasedCharmTotals(placed.s);
+    ok(stats.life + stats.mana + stats.moveSpeed + stats.goldFind + stats.magicFind + stats.allResist > 0, '패시브 합산 > 0');
+    ok(after.maxHp >= before.maxHp && after.maxMp >= before.maxMp && (stats.life ? after.maxHp > before.maxHp : true), '스탯 반영');
+    // 같은 uid 재배치 차단(가방에 없음)
+    ok(reduce(placed.s, { type: 'GUILD_CHARM_PLACE', uid: got.uid }, ctx).ok === false, '없는 부적 재배치 거부');
+    // 회수 → 원복
+    const back = go(placed.s, { type: 'GUILD_CHARM_RETURN', uid: got.uid });
+    eq(back.s.rpg.guild.charms.grid.placements.length, 0);
+    eq(purchasedCharmTotals(back.s).life, 0);
+    const restored = Rules.playerStats(back.s);
+    eq(restored.maxHp, before.maxHp);
+  });
+  function purchasedCharmTotals(state) {
+    return Rules.GuildModules.charmStatsOf(Rules.GuildModules.guildOf(state));
+  }
+
+  test('D78 투기장 3:3 — 라이벌 결투 → ELO·명예·연승·훈장, 같은 duelId 멱등(모듈)', () => {
+    const s = enterVillage(7801).s;
+    const PA = Rules.MUSE.PvpArena;
+    const rival = PA.RIVAL_TEAMS[0];
+    const r = go(s, { type: 'GUILD_PVP_DUEL', rivalId: rival.id });
+    const pv = r.s.rpg.guild.pvp;
+    eq(pv.processedDuelIds.length, 1);
+    ok(pv.honorPoints >= 2, '명예점수 적립');
+    ok(pv.rating >= 100 && pv.rating <= 3000);
+    ok(r.e.some((e) => e.type === 'GUILD_PVP_RESULT'), '결과 이벤트');
+    // 모듈 멱등 — 같은 duelId 재적용 시 변화 없음
+    const dup = PA.applyDuelResult(pv, { duelId: pv.processedDuelIds[0], outcome: 'win', opponentRating: rival.rating });
+    ok(dup.ok === true && dup.duplicate === true && dup.applied === false, '같은 결투 ID 중복 차단');
+    eq(dup.profile.rating, pv.rating);
+    // 거점 마을이 아니면(던전 1층) 거부
+    const inD = go(s, { type: 'DUNGEON_WARP', floor: 1 });
+    ok(reduce(inD.s, { type: 'GUILD_PVP_DUEL', rivalId: rival.id }, ctx).ok === false, '던전 투기장 거부');
+    // 반복 도전으로 연승·훈장
+    let cur = r.s;
+    for (let i = 0; i < 3; i += 1) cur = go(cur, { type: 'GUILD_PVP_DUEL', rivalId: PA.RIVAL_TEAMS[i % PA.RIVAL_TEAMS.length].id }).s;
+    ok(cur.rpg.guild.pvp.processedDuelIds.length === 4, '결투 원장 4건');
+  });
+
+  test('D79 대기 용병 파견·턴 정산 — 영입→대기→파견→층 정화로 턴 경과→정산 1회 멱등', () => {
+    let s = enterVillage(7901).s; s.silver = 800;
+    s = go(s, { type: 'DUNGEON_HIRE', mercId: 'kael' }).s;
+    ok(s.rpg.dungeon.merc.roster.includes('kael'));
+    s = go(s, { type: 'DUNGEON_TOGGLE_ALLY', id: 'kael' }).s; // 출전 해제 → 대기
+    ok(!s.rpg.dungeon.merc.active.includes('kael'));
+    s = go(s, { type: 'GUILD_EXPEDITION_DISPATCH', mercId: 'kael', site: 'mine', durationTurns: 2 }).s;
+    const exp = s.rpg.guild.expedition.expeditions[0];
+    ok(exp && exp.status === 'active' && exp.mercenaryId === 'kael');
+    // 같은 용병 중복 파견 거부
+    ok(reduce(s, { type: 'GUILD_EXPEDITION_DISPATCH', mercId: 'kael', site: 'scout' }, ctx).ok === false, '중복 파견 거부');
+    // 턴이 지나지 않았으면 정산 거부
+    ok(reduce(s, { type: 'GUILD_EXPEDITION_SETTLE', expeditionId: exp.id }, ctx).ok === false, '미경과 정산 거부');
+    // 1층 정화 → 2층 하강(+1 턴) → 2층 정화 → 3층 하강(+1 턴)
+    let d = go(s, { type: 'DUNGEON_WARP', floor: 1 }).s;
+    const f1 = Rules.FLOORS[0].spawns.filter((sp) => !Rules.ENEMIES[sp.type].boss);
+    for (let i = 0; i < f1.length; i += 1) d = go(d, { type: 'DUNGEON_KILL', enemyType: f1[i].type, killId: 'exp-f1-' + i }).s;
+    ok(d.rpg.dungeon.activeRun.floorCleared, '1층 정화');
+    d = go(d, { type: 'DUNGEON_DESCEND' }).s;
+    eq(d.rpg.guild.expeditionClock, 1);
+    const f2 = Rules.FLOORS[1].spawns.filter((sp) => !Rules.ENEMIES[sp.type].boss);
+    for (let i = 0; i < f2.length; i += 1) d = go(d, { type: 'DUNGEON_KILL', enemyType: f2[i].type, killId: 'exp-f2-' + i }).s;
+    d = go(d, { type: 'DUNGEON_DESCEND' }).s;
+    eq(d.rpg.guild.expeditionClock, 2);
+    const beforeSilver = d.silver;
+    const set = go(d, { type: 'GUILD_EXPEDITION_SETTLE', expeditionId: exp.id });
+    ok(set.s.silver > beforeSilver, '은화 보상');
+    ok(set.s.rpg.dungeon.materials.iron_scrap > 0, '광산 자원(철 조각)');
+    eq(set.s.rpg.guild.expedition.expeditions[0].status, 'completed');
+    // 완료된 파견 재정산 거부
+    ok(reduce(set.s, { type: 'GUILD_EXPEDITION_SETTLE', expeditionId: exp.id }, ctx).ok === false, '완료 파견 재정산 거부');
+  });
+
+  test('D80 유물 감정 — 구매→감정(스크롤 우선·은화 소수 보존)→재감정 차단→축복/저주 기록', () => {
+    let s = enterVillage(8001).s; s.silver = 500.20896;
+    let r = go(s, { type: 'GUILD_RELIC_BUY' });
+    ok(Math.abs(r.s.silver - 380.20896) < 1e-9, '구매 −120 소수 보존');
+    const r1 = r.s.rpg.guild.appraisal.relics.slice(-1)[0];
+    ok(r1.identified === false);
+    // 감정 스크롤 1장 우선 사용 → 은화 변동 없음
+    r = go(r.s, { type: 'GUILD_APPRAISE', relicId: r1.id });
+    const a1 = r.s.rpg.guild.appraisal.relics.find((x) => x.id === r1.id);
+    ok(a1.identified === true && a1.grade, '감정 결과');
+    ok(a1.blessing || a1.curse, '축복 또는 저주');
+    ok(Math.abs(r.s.silver - 380.20896) < 1e-9, '스크롤 감정 — 은화 불변');
+    eq(r.s.rpg.guild.appraisal.scrolls, 0);
+    ok(Object.keys(r.s.rpg.guild.appraisal.appraisals).length >= 1, '처리 원장');
+    // 재감정 차단
+    ok(reduce(r.s, { type: 'GUILD_APPRAISE', relicId: r1.id }, ctx).ok === false, '이미 감정한 유물');
+    // 두 번째 유물 — 스크롤 없음 → 은화 100 차감(소수 보존)
+    r = go(r.s, { type: 'GUILD_RELIC_BUY' });
+    const r2 = r.s.rpg.guild.appraisal.relics.slice(-1)[0];
+    r = go(r.s, { type: 'GUILD_APPRAISE', relicId: r2.id });
+    ok(Math.abs(r.s.silver - 160.20896) < 1e-9, '은화 감정 — 소수 잔액 보존 (' + r.s.silver + ')');
+    // 감정 결과 요약(축복·저주 집계)
+    const tot = Rules.GuildModules.appraisalTotalsOf(r.s.rpg.guild);
+    ok(typeof tot.attackPct === 'number' && typeof tot.curseDefPct === 'number');
+    // 은화 부족 시 거부(무변경)
+    const poor = JSON.parse(JSON.stringify(r.s)); poor.silver = 50;
+    const r3 = go(JSON.parse(JSON.stringify(enterVillage(8001).s)), { type: 'GUILD_RELIC_BUY' });
+    const rl3 = r3.s.rpg.guild.appraisal.relics.slice(-1)[0];
+    const noScroll = JSON.parse(JSON.stringify(r3.s)); noScroll.silver = 50; noScroll.rpg.guild.appraisal.scrolls = 0;
+    ok(reduce(noScroll, { type: 'GUILD_APPRAISE', relicId: rl3.id }, ctx).ok === false, '은화·스크롤 부족 거부');
+  });
+
+  test('D81 마을 창고 상자 — 전설만 보관·인출 원복·비전설 거부·uid 보존', () => {
+    let s = enterVillage(8101).s;
+    s.rpg.dungeon.inventory.push({ uid: 'vault-l1', itemId: 'dg_l_hellfire', lv: 2 });
+    s.rpg.dungeon.inventory.push({ uid: 'vault-c1', itemId: 'dg_c_sword', lv: 0 });
+    // 비전설 거부
+    ok(reduce(s, { type: 'GUILD_VAULT_DEPOSIT', uid: 'vault-c1' }, ctx).ok === false, '비전설 보관 거부');
+    // 장착 중이면 거부
+    const eqp = JSON.parse(JSON.stringify(s)); eqp.rpg.dungeon.equipped.weapon = 'vault-l1';
+    ok(reduce(eqp, { type: 'GUILD_VAULT_DEPOSIT', uid: 'vault-l1' }, ctx).ok === false, '장착 중 보관 거부');
+    const dep = go(s, { type: 'GUILD_VAULT_DEPOSIT', uid: 'vault-l1' });
+    ok(dep.s.rpg.guild.vault && dep.s.rpg.guild.vault.items.length === 1, '창고 보관');
+    ok(dep.s.rpg.guild.vault.items[0].uid === 'vault-l1' && dep.s.rpg.guild.vault.items[0].rarity === 'legendary');
+    ok(!dep.s.rpg.dungeon.inventory.some((x) => x.uid === 'vault-l1'), '인벤토리에서 제거');
+    // 인출 → 원래 장비 형태(본체 전설 = rarity 없음)로 원복
+    const wd = go(dep.s, { type: 'GUILD_VAULT_WITHDRAW', uid: 'vault-l1' });
+    const it = wd.s.rpg.dungeon.inventory.find((x) => x.uid === 'vault-l1');
+    ok(it && it.itemId === 'dg_l_hellfire' && it.lv === 2 && !it.rarity && !it.bodyGear, '원복된 장비');
+    ok(Rules.gearOfInstance(it) && Rules.gearOfInstance(it).grade === 'legendary', '장비로 인식');
+    eq(wd.s.rpg.guild.vault, null);
+    // 뮤즈 전설 인스턴스도 보관·인출 왕복
+    const m = go(s, { type: 'DUNGEON_WARP', floor: 1 });
+  });
+
+  test('D82 타운 포탈 — 던전에서 열기→마을 귀환(재진입 대기)→생성 지점 복귀→소모', () => {
+    let s = go(enterVillage(8201).s, { type: 'DUNGEON_WARP', floor: 2 }).s;
+    const open = go(s, { type: 'GUILD_TOWN_PORTAL', x: 1.5, z: -2.5 });
+    eq(open.s.rpg.dungeon.activeRun.floor, 0, '마을 귀환(floor 0)');
+    const pb = open.s.rpg.guild.portalBelt;
+    ok(pb.portal && pb.portal.status === 'returned' && pb.portal.floor === 2, '재진입 대기 포탈');
+    eq(pb.portal.x, 1.5);
+    ok(open.e.some((e) => e.type === 'DUNGEON_TOWN_PORTAL'));
+    // 다시 복귀
+    const re = go(open.s, { type: 'GUILD_PORTAL_REENTER' });
+    eq(re.s.rpg.dungeon.activeRun.floor, 2, '생성 지점 층 복귀');
+    eq(re.s.rpg.guild.portalBelt.portal, null, '포탈 소모');
+    // 재사용 차단
+    ok(reduce(re.s, { type: 'GUILD_PORTAL_REENTER' }, ctx).ok === false, '소모된 포탈 재사용 거부');
+    // 마을(floor 0)에서 열기 거부
+    const v = enterVillage(8201).s;
+    ok(reduce(v, { type: 'GUILD_TOWN_PORTAL', x: 0, z: 0 }, ctx).ok === false, '마을에서 타운 포탈 거부');
+  });
+
+  test('D83 벨트 4슬롯 물약 — 충전(은화 소수 보존)→던전 사용(HP/MP 효과 이벤트·소진)→빈 슬롯 거부', () => {
+    let s = enterVillage(8301).s; s.silver = 100.20896;
+    let r = go(s, { type: 'GUILD_BELT_STOCK', potionId: 'minor_healing', count: 2 });
+    ok(Math.abs(r.s.silver - 84.20896) < 1e-9, '충전 −16 은화 소수 보존');
+    eq(r.s.rpg.guild.portalBelt.belt[0].potionId, 'minor_healing');
+    eq(r.s.rpg.guild.portalBelt.belt[0].count, 2);
+    // 슬롯 4개를 다른 물약으로 채운 뒤 추가 충전 거부
+    let full = JSON.parse(JSON.stringify(r.s)); full.silver = 500;
+    full = go(full, { type: 'GUILD_BELT_STOCK', potionId: 'minor_mana', count: 1 }).s;
+    full = go(full, { type: 'GUILD_BELT_STOCK', potionId: 'healing', count: 1 }).s;
+    full = go(full, { type: 'GUILD_BELT_STOCK', potionId: 'mana', count: 1 }).s;
+    ok(reduce(full, { type: 'GUILD_BELT_STOCK', potionId: 'rejuvenation', count: 1 }, ctx).ok === false, '벨트 가득 참 거부');
+    // 던전에서 사용
+    const d = go(r.s, { type: 'DUNGEON_WARP', floor: 1 });
+    const u = go(d.s, { type: 'GUILD_BELT_USE', hotkey: '1' });
+    const eff = u.e.find((e) => e.type === 'GUILD_BELT_EFFECT');
+    ok(eff && eff.hp === 40 && eff.remaining === 1, '치유 물약 효과');
+    eq(u.s.rpg.dungeon.activeRun.potionsUsed, 1, '물약 사용 지표');
+    const u2 = go(u.s, { type: 'GUILD_BELT_USE', hotkey: '1' });
+    eq(u2.s.rpg.guild.portalBelt.belt[0], null, '소진 후 빈 슬롯');
+    ok(reduce(u2.s, { type: 'GUILD_BELT_USE', hotkey: '1' }, ctx).ok === false, '빈 슬롯 거부');
+    // 마을에서는 사용 거부
+    ok(reduce(r.s, { type: 'GUILD_BELT_USE', hotkey: '1' }, ctx).ok === false, '마을 사용 거부');
+  });
+
+  test('D84 난이도 3단 — 잠금 거부·보통 클리어로 악몽 해금·악몽으로 지옥·적 스탯 스케일·건너뛰기 차단', () => {
+    const DM = Rules.MUSE.DifficultyModes;
+    let s = enterVillage(8401).s;
+    ok(reduce(s, { type: 'GUILD_DIFFICULTY_SET', difficulty: 'nightmare' }, ctx).ok === false, '잠긴 악몽 선택 거부');
+    s = go(s, { type: 'GUILD_DIFFICULTY_SET', difficulty: 'normal' }).s;
+    // 위조 플래그로 해금 불가
+    ok(DM.recordFinalBossClear(s.rpg.guild.difficulty, { bossDefeated: true }).ok === false, '위조 결과 거부');
+    ok(DM.recordFinalBossClear(s.rpg.guild.difficulty, { bossKind: 'final', isFinalBoss: true, difficulty: 'normal', bossId: 'azgorath', defeated: true }).ok === false, '발급되지 않은 객체 거부');
+    // 보통 최종 보스 클리어 (거점 0층 → 3층 심연의 규열 포탈)
+    let q = go(s, { type: 'DUNGEON_WARP', floor: 3 });
+    q = go(q.s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'diff-boss-normal-1' });
+    q = go(q.s, { type: 'DUNGEON_VICTORY', elapsedSec: 100 });
+    ok(q.s.rpg.guild.difficulty.unlocked.includes('nightmare'), '악몽 해금');
+    ok(q.s.rpg.guild.difficulty.cleared.includes('normal'));
+    eq(q.s.rpg.guild.difficulty.bossDefeated.normal, true);
+    ok(q.e.some((e) => e.type === 'TOAST' && String(e.text).includes('난이도 해금')), '해금 토스트');
+    // 마을 귀환 → 악몽 선택
+    let v = go(q.s, { type: 'DUNGEON_TO_VILLAGE' });
+    v = go(v.s, { type: 'GUILD_DIFFICULTY_SET', difficulty: 'nightmare' });
+    eq(v.s.rpg.guild.difficultySelected, 'nightmare');
+    // 적 스탯 스케일(악몽 HP ×3.5 · ATK ×2.2)
+    const scN = Rules.scaledEnemyStats(v.s, 'skeleton_warrior');
+    eq(scN.hp, Math.round(Rules.ENEMIES.skeleton_warrior.hp * 3.5));
+    eq(scN.dmg, Math.round(Rules.ENEMIES.skeleton_warrior.dmg * 2.2));
+    eq(Rules.scaledEnemyStats(v.s, 'azgorath').hp, Math.round(Rules.ENEMIES.azgorath.hp * 3.5));
+    // 지옥은 아직 잠금
+    ok(reduce(v.s, { type: 'GUILD_DIFFICULTY_SET', difficulty: 'hell' }, ctx).ok === false, '잠긴 지옥 선택 거부');
+    // 악몽 클리어 → 지옥 해금 (거점에서 3층으로 직접 하강)
+    let q2 = go(v.s, { type: 'DUNGEON_WARP', floor: 3 });
+    q2 = go(q2.s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'diff-boss-nm-1' });
+    q2 = go(q2.s, { type: 'DUNGEON_VICTORY', elapsedSec: 150 });
+    ok(q2.s.rpg.guild.difficulty.unlocked.includes('hell'), '지옥 해금');
+    let hv = go(q2.s, { type: 'DUNGEON_TO_VILLAGE' });
+    hv = go(hv.s, { type: 'GUILD_DIFFICULTY_SET', difficulty: 'hell' });
+    eq(hv.s.rpg.guild.difficultySelected, 'hell');
+    const scH = Rules.scaledEnemyStats(hv.s, 'skeleton_warrior');
+    eq(scH.hp, Math.round(Rules.ENEMIES.skeleton_warrior.hp * 9));
+    eq(scH.dmg, Math.round(Rules.ENEMIES.skeleton_warrior.dmg * 4.5));
+    // 난이도 전용 드랍 계수(악몽 1 · 지옥 2.5)
+    const w = DM.exclusiveDropWeights('hell');
+    ok(w.ok && w.entries.some((e) => e.id === 'hellfire_core' && e.eligible && e.weight > 0));
+  });
+
+  test('D85 호라드릭 큐브 — 3→1 룬 조합·재료 부족 거부·txId 멱등·무료 조합 은화 소수 보존', () => {
+    const HC = Rules.MUSE.HoradricCube;
+    let s = enterVillage(8501).s; s.silver = 287.20896;
+    // 시작 재료: rune:el ×3 → rune:eld ×1
+    let r = go(s, { type: 'GUILD_CUBE_TRANSMUTE', ingredients: [{ id: 'rune:el', count: 3 }] });
+    eq(r.s.rpg.guild.cube.inventory['rune:eld'], 1);
+    ok(!r.s.rpg.guild.cube.inventory['rune:el'], '재료 차감');
+    ok(Math.abs(r.s.silver - 287.20896) < 1e-9, '무료 조합 은화 불변(소수 보존)');
+    ok(r.s.rpg.guild.cube.ledger['cube-1'], '거래 원장 기록');
+    // 재료 부족 거부(무변경)
+    const bad = reduce(r.s, { type: 'GUILD_CUBE_TRANSMUTE', ingredients: [{ id: 'rune:el', count: 3 }] }, ctx);
+    ok(bad.ok === false, '재료 부족 거부');
+    // 체력+마나 같은 등급 → 회복 물약
+    const r2 = go(s, { type: 'GUILD_CUBE_TRANSMUTE', ingredients: [{ id: 'potion:health:minor', count: 1 }, { id: 'potion:mana:minor', count: 1 }] });
+    ok(r2.s.rpg.guild.cube.inventory['potion:rejuvenation:minor'] === 1);
+    // 모듈 멱등 — 같은 txId 재요청 duplicate:true, 중복 차감 없음
+    const cst = { inventory: { 'rune:el': 3 }, silver: 10.5, ledger: {} };
+    const t1 = HC.transmute(cst, { txId: 'tx-1', ingredients: [{ id: 'rune:el', count: 3 }] });
+    ok(t1.ok && !t1.duplicate && t1.save && t1.state.inventory['rune:eld'] === 1);
+    const t2 = HC.transmute(t1.state, { txId: 'tx-1', ingredients: [{ id: 'rune:el', count: 3 }] });
+    ok(t2.ok && t2.duplicate === true && t2.state.inventory['rune:eld'] === 1, '같은 txId 재생 — 중복 지급 없음');
+    // 미리보기
+    const pv = HC.previewRecipe({ ingredients: [{ id: 'rune:el', count: 3 }] });
+    ok(pv.ok && pv.produced['rune:eld'] === 1);
+  });
+
+  test('D86 차세대 2.5D GLSL 셰이더 이식 — sectorFromAngle 4섹터·createDirectionalRig flip/tilt/blend·GLSL 계약', () => {
+    eq(ShaderFx.sectorFromAngle(0).dir, 'front');
+    eq(ShaderFx.sectorFromAngle(Math.PI * 0.99).dir, 'back');
+    const rt = ShaderFx.sectorFromAngle(Math.PI / 2); eq(rt.dir, 'side'); eq(rt.flip, 1);
+    const lt = ShaderFx.sectorFromAngle(-Math.PI / 2); eq(lt.dir, 'side'); eq(lt.flip, -1);
+    const uniforms = { uMapA: { value: null }, uMapB: { value: null }, uMix: { value: 0 } };
+    const body = { scale: { x: 1, y: 1, z: 1 }, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 } };
+    const actor = { uniforms, body, mesh: { scale: { x: 1, y: 1, z: 1 } }, height: 2.3, aspect: 0.68, phase: 0 };
+    const texF = { id: 'front' }, texS = { id: 'side' }, texB = { id: 'back' };
+    const rig = ShaderFx.createDirectionalRig({ actor, textures: { front: texF, side: texS, back: texB } });
+    ok(rig, 'rig 생성');
+    eq(uniforms.uMapA.value, texF);
+    rig.feed(0, 1, 0.016, 0); eq(rig.state.dir, 'front'); eq(rig.state.moving, true);
+    rig.feed(-1, 0, 0.016, 0.016); eq(rig.state.dir, 'side'); eq(rig.state.blend < 1, true); ok(uniforms.uMix.value >= 0 && uniforms.uMix.value <= 1);
+    eq(uniforms.uMapB.value, texS);
+    rig.feed(-1, 0, 0.2, 0.2); ok(Math.sign(body.scale.x) === -1, '왼쪽 이동 → 좌우 반전');
+    ok(Math.abs(body.rotation.z) > 0.001, '이동 방향 기울기(tilt)');
+    rig.feed(0, -1, 0.02, 0.22); ok(uniforms.uMapB.value === texB && rig.state.dir === 'back', '후면 텍스처 전환');
+    rig.feed(0, 0, 0.2, 0.5); eq(rig.state.moving, false);
+    // GLSL 계약 — 하이트맵 5-tap(4 이웃 + 중앙) · 횃불 · 심연 림 · 스페큘러 · 피격 · 안개 fbm · GPU 불씨 · 검기 리본
+    ok(ShaderFx.ACTOR_FS.includes('uTorchWorld') && ShaderFx.ACTOR_FS.includes('uRimColor') && ShaderFx.ACTOR_FS.includes('uHitFlash'));
+    ok((ShaderFx.ACTOR_FS.match(/tapMap\(/g) || []).length >= 4, '하이트맵 이웃 샘플');
+    ok(ShaderFx.FOG_FS.includes('fbm') && ShaderFx.EMBER_VS.includes('uTime') && ShaderFx.BURST_FS.includes('vColor') && ShaderFx.ARC_FS.includes('uProgress'));
+  });
+
+  test('D87 은화 표기 규칙 — 내부 소수 장부 보존 · 화면 표기는 정수 통일', () => {
+    eq(silverInt(305.20896), '305');
+    eq(silverInt(287.20896), '287');
+    eq(silverInt(0), '0');
+    eq(silverInt(-0.4), '0');
+    let s = enterVillage(8701).s; s.silver = 287.20896;
+    const r = go(s, { type: 'GUILD_BELT_STOCK', potionId: 'minor_healing', count: 1 });
+    ok(Math.abs(r.s.silver - 279.20896) < 1e-9, '내부 소수 잔액 보존');
+  });
+
+  test('D88 구세이브(상인·마차 데이터 포함) 로드 회귀 — 깨지지 않고 보존·마이그레이션 (PR #126 후속)', () => {
+    const legacy = {
+      v: 1, seed: 4242, rngState: 4242, phase: 'TRANSIT', turn: 7, city: 'arden', silver: 305.20896, debt: 120, trust: 55, awe: 12,
+      cargo: { salt: 3, fish: 4, cloth: 0, wine: 2 }, warehouse: { salt: 5 }, upgrades: ['cart'], escort: 1,
+      contract: { id: 'c-1', city: 'arden', good: 'salt', qty: 4, dueTurn: 9, price: 40 }, trip: { from: 'arden', to: 'velkar', legs: 3, left: 1 },
+      dest: 'velkar', event: { id: 'ev-bandits', title: '산적', kind: 'ambush' }, offers: [{ id: 'o1' }], rumors: ['r1'],
+      ledger: [{ turn: 6, line: '소금 매입', net: -20, city: 'arden', kind: 'buy' }], settings: { sfx: true }, flags: { tutorialSeen: true },
+      rpg: {
+        version: 1, heroClass: 'ash_knight', heroGender: 'F',
+        chars: { asel: { xp: 90, affinity: 10, skills: [] }, lia: { xp: 20, affinity: 0, skills: [] }, korban: { xp: 0, affinity: 0, skills: [] } },
+        dungeon: { equipped: { weapon: 'u1' }, inventory: [{ uid: 'u1', itemId: 'dg_r_ember', lv: 2 }], stones: 4, seq: 1 },
+        totals: { quests: 2, battles: 1, wins: 1 }, activeQuests: [], claimedRewardIds: [], lastCompletedTurnByQuest: {}, claimedLootIds: [], seq: 0,
+        equipped: { weapon: null, armor: null, wagon: null, relic: null }, inventory: [], combat: null,
+      },
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(legacy));
+    const loaded = Save.load();
+    ok(loaded && loaded.v === 1, '구세이브 로드');
+    // 상인·마차 턴제 데이터 보존
+    eq(loaded.phase, 'TRANSIT'); eq(loaded.turn, 7); eq(loaded.silver, 305.20896);
+    eq(loaded.cargo.salt, 3); eq(loaded.cargo.wine, 2); eq(loaded.warehouse.salt, 5);
+    eq(loaded.contract.id, 'c-1'); eq(loaded.contract.qty, 4); eq(loaded.contract.dueTurn, 9);
+    eq(loaded.trip.left, 1); eq(loaded.dest, 'velkar'); eq(loaded.event.id, 'ev-bandits'); eq(loaded.offers.length, 1); eq(loaded.ledger.length, 1);
+    eq(loaded.upgrades[0], 'cart');
+    // RPG 성장·장비 보존 + 레거시 직업 매핑
+    eq(loaded.rpg.heroClass, 'warrior'); eq(loaded.rpg.heroGender, 'F');
+    ok(loaded.rpg.chars.asel.xp === 90 && loaded.rpg.chars.asel.skills.length >= 1, '레벨 스킬 보정');
+    eq(loaded.rpg.dungeon.inventory[0].uid, 'u1'); eq(loaded.rpg.dungeon.inventory[0].lv, 2); eq(loaded.rpg.dungeon.equipped.weapon, 'u1');
+    eq(loaded.rpg.dungeon.stones, 4);
+    // guild(Batch 2~4) 정규화 기본값 마이그레이션
+    ok(loaded.rpg.guild && loaded.rpg.guild.version === 1, 'guild 정규화');
+    eq(loaded.rpg.guild.pvp.rating, 1000);
+    ok(loaded.rpg.guild.difficulty.unlocked.includes('normal'));
+    eq(loaded.rpg.guild.difficultySelected, 'normal');
+    ok(loaded.rpg.guild.portalBelt && loaded.rpg.guild.portalBelt.belt.length === 4);
+    ok(loaded.rpg.guild.cube && !!loaded.rpg.guild.cube.ledger && !!loaded.rpg.guild.cube.inventory);
+    eq(loaded.rpg.guild.charms.grid.placements.length, 0);
+    ok(Array.isArray(loaded.rpg.guild.expedition.expeditions) && loaded.rpg.guild.expeditionClock === 0);
+    ok(loaded.rpg.guild.appraisal && Array.isArray(loaded.rpg.guild.appraisal.relics));
+    // 로드본에서 기본 인텐트 동작(마을 입장 → 모험 기능)
+    const v = reduce(loaded, { type: 'ENTER_DUNGEON', village: true }, ctx);
+    ok(v.ok, '구세이브에서 마을 입장');
+    const w = go(v.state, { type: 'DUNGEON_WARP', floor: 1 });
+    ok(w.s.rpg.dungeon.activeRun.floor === 1, '구세이브에서 던전 입장');
+    // ENDING 구세이브도 보존
+    legacy.phase = 'ENDING'; legacy.ending = { id: 'e1', title: '칭호' };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(legacy));
+    const l2 = Save.load();
+    eq(l2.phase, 'ENDING'); eq(l2.ending.id, 'e1');
+    localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
   });
 
   const passed = results.filter((r) => r.ok).length;

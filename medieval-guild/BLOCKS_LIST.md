@@ -146,3 +146,56 @@
 | `qa/live_dungeon.py --lite` 모바일 844×390 | **51/51 PASS** · 콘솔 에러 0 · 404 0 |
 
 - 실화면 캡처: `downloads/dark-salt-b3-village.png` · `dark-salt-b3-combat.png` · `dark-salt-b3-female-ranger.png` · `dark-salt-b3-mobile.png` · `dark-salt-b3-actmap.png`.
+
+---
+
+## Batch 4 — 《다크 솔트》 4차 조립 (전직 · 디아2 핵심 · 개인창고 · 차세대 2.5D 셰이더)
+
+### 1. 정본 4차 블록 + 마을 개인창고 (뮤즈 PR #93·#94·#95·#97·#108)
+| 블록 | 출처 PR | 파일 | 연결 |
+|---|---|---|---|
+| 투기장 3:3 | #93 | `src/rpg/pvp_arena.js` (+test) | `state.rpg.guild.pvp` · `GUILD_PVP_DUEL`(거점 마을) → `simulateDuel`/`applyDuelResult` · ELO 등급·연승·명예·훈장 · 대시보드 [모험] 탭 |
+| 대기 용병 파견 | #94 | `src/rpg/expedition_offline.js` (+test) | `state.rpg.guild.expedition` + `expeditionClock`(층 정화·보스 처치 +1) · `GUILD_EXPEDITION_DISPATCH/SETTLE/RECALL` · 보상 은화 + 자원(광산→철 조각, 정찰→수정, 유적→심연 정수) |
+| 유물 감정 | #95 | `src/rpg/relic_appraisal.js` (+test) | `state.rpg.guild.appraisal{scrolls,relics,appraisals}` · `GUILD_RELIC_BUY`(120 은화)·`GUILD_APPRAISE`(스크롤 우선→은화 100, 소수 은화 보존) · 등급·축복/양날 저주 → 공격·드롭·방어·이동 스탯 반영 |
+| 심연 부적 격자 | #97 | `src/rpg/abyss_talents.js` (+test) | `state.rpg.guild.charms{grid 6×4,bag}` · 처치 드랍 `rollKillCharm`(killId 결정론) · `GUILD_CHARM_PLACE/RETURN` · 패시브(생명·마나·이동·저항·골드·드롭 상한 200%p)가 `playerStats`에 반영 |
+| 마을 창고(개인 보관함) | #108 | `src/rpg/guild_vault_legacy.js` (+test) | `state.rpg.guild.vault`·`vaultApplied` · `GUILD_VAULT_DEPOSIT/WITHDRAW`(전설만·최대 `LEGACY_RULES.slotCap`·장착 중 거부·uid 보존, 본체 전설은 `{uid,itemId,lv}` 형태로 왕복) · 거점 '마을 창고' 상자 |
+
+> 19번 `guild_caravan`은 사용자 지시로 제외하고, 대신 PR #108 창고를 **마을 창고 상자**로 배치했다.
+
+### 2. 디아2 핵심 블록 (4직업 전직 1순위) — PR #120·#117·#118·#119
+| 블록 | 출처 PR | 파일 | 연결 |
+|---|---|---|---|
+| 4직업 전직·최종 각성 | #120 | `src/rpg/class_advancement.js` (+test) | `state.rpg.guild.advancement{classId,branchId,awakened,awakeningId}` · Lv.5 1차 전직(전사 광전사/수호자 · 마법사 화염술사/서리술사 · 도적 암살자/트릭스터 · 궁수 명사수/야수왕, 재선택 불가) · Lv.10 최종 각성(궁극기 해금) · `GUILD_ADVANCE/GUILD_AWAKEN` · 스탯 보너스가 `playerStats`에 누적 |
+| 타운 포탈 · 벨트 4슬롯 | #117 | `src/rpg/town_portal_belt.js` (+test) | `state.rpg.guild.portalBelt` · `GUILD_TOWN_PORTAL`(던전 1층+ → run.floor=0 유지·재진입 대기) → `GUILD_PORTAL_REENTER`(생성 지점 층 복귀·포탈 소모) · `GUILD_BELT_STOCK`(거점 연금술사·모험 탭, 6종) · `GUILD_BELT_USE`(Z/X/C/V 또는 HUD 4슬롯 → `GUILD_BELT_EFFECT` → 엔진 HP/MP 적용, `run.potionsUsed` 증가) |
+| 난이도 3단 | #118 | `src/rpg/difficulty_modes.js` (+test) | `state.rpg.guild.difficulty{unlocked,cleared,bossDefeated}`·`difficultySelected` · `createFinalBossResult`→`recordFinalBossClear`(발급 객체만 인정·위조/건너뛰기 차단) · 보통→악몽→지옥 해금 · `Rules.scaledEnemyStats`(HP·ATK 배율)가 엔진 적 스폰에 적용 · 난이도 전용 드랍(악몽의 인장·지옥불 핵·심연의 유물) |
+| 호라드릭 큐브 | #119 | `src/rpg/horadric_cube.js` (+test) | `state.rpg.guild.cube{inventory,silver,ledger}` · `GUILD_CUBE_TRANSMUTE`(txId 멱등) · 같은 룬/보석/물약 3→1, 체력+마나→회복 물약 · 처치 드랍으로 재료 수집(결정론 killId 시드) · [모험] 탭 조합 UI |
+
+### 3. 차세대 2.5D GLSL 셰이더 & 다방향 리그 (`src/dungeon/shader_fx.js` 신규)
+- **액터 셰이더**(`ACTOR_VS/FS`): 하이트맵 5-tap 유사노멀(중앙차분) · 이동형 횃불 점광원(감쇠·wrap diffuse) · 금속 스페큘러 이중 로브 · 심연 블루 프레넬 림라이트 · 달빛 보조 림 · 피격 백열(`uHitFlash`) · ACES 톤맵 + 감마. `dungeon3d.js`의 `makeSpriteActor`가 `ShaderMaterial`로 교체(Basic 폴백 유지), `setSprite`/`tint`/`opacity`/`updateActorSprite` 계약은 uniform(`uMapA/uMapB/uMix/uTexel/uTint/uOpacity/uHitFlash`)으로 유지.
+- **다층 볼류메트릭 안개**(`FOG_VS/FS`): 2층 평면 + fbm 노이즈 드리프트, 원경(z 2.5~9.5)에만 옅게 깔림, 횃불 근처는 따뜻하게 물듦.
+- **GPU 불씨** 150개(`EMBER_VS/FS`): 위치·수명 전부 vertex shader(결정론 시드), `fxRoot`에서 상승.
+- **히트 버스트**(`BURST_VS/FS`): 풀 64 GPU Points, 기존 `burst()`가 함께 방출.
+- **검기 리본**(`ARC_VS/FS`): 부채꼴 아크 지오메트리 + `uProgress` 헤드/트레일, `spawnSlash`와 같은 궤적.
+- **다방향 전환 리그**: `sectorFromAngle`(4섹터 front/side/back + flip) · `createDirectionalRig`(텍스처 크로스페이드·flip 보간·tilt·걷기 바운스·호흡) — 마을 AI 모험가에 적용(정면/측면/후면 텍스처 훅).
+- 이동 횃불 uniform은 플레이어 주변을 선회·깜박이며 액터·안개에 동시 반영.
+
+### 4. 닷(Dot) 리뷰 후속 2건
+- **PR #127 후속 — 시련 180초 계측**: `runTelemetry()`를 프레임 상한(0.05s)·시간 배율과 분리한 **실경과 타이머**(`telemetry.realAccum`, rAF `now` 델타)로 교체. 프리즈(승리/패배·일시정지)·숨김 탭(`visibilityState`)·층 전환/로딩을 제외, 0→1층 진입 시 리셋. 반환은 **반올림 전 값**(`elapsedSec`) + 표시용 `elapsedSecRounded`·`elapsedSimSec`(debug). `dungeon_ui` 승리 타이머 dispatch는 반올림 전 값을 `DUNGEON_VICTORY.elapsedSec`으로 전달.
+- **PR #126 후속 — 구세이브 회귀 테스트**: `qa/dungeon_tests.js` `D88` — 상인·마차 데이터(HUB/MARKET/TRANSIT/ENDING · cargo·warehouse·contract·trip·dest·offers·ledger·event) + `rpg`(구 직업 `ash_knight`→`warrior` 매핑) 포함 구세이브를 `Save.load()`로 로드 → 상인 데이터·은화 소수·보유 장비·성장 보존, `guild`(Batch 2~4) 정규화 기본값 마이그레이션, 로드본에서 마을·던전 입장 동작 확인.
+
+### 5. 은화 표기 규칙
+- 내부 장부는 소수 그대로 유지(예: 287.20896 → 충전/조합/감정 후 소수 보존), 화면 표기는 `format.js` `silverInt()`(정수, `Math.trunc`)로 통일 — 모험 탭·퀘스트·액트 지도 등 신규 UI 모두 `silverInt` 사용.
+
+### 검증 (Batch 4)
+| 스위트 | 결과 |
+|---|---|
+| `qa/run.html` | 81/81 PASS |
+| `qa/rpg_muse.html` | 46/46 PASS |
+| `qa/dungeon.html` (D75~D88 신규 14건) | 88/88 PASS |
+| `qa/muse_blocks.html` (Batch 4 뮤즈 9파일 추가 · 25파일) | 25/25 PASS |
+| `qa/lint_modules.py` | ✅ OK (모듈 48개) |
+| `qa/isolation_check.sh origin/main` | ✅ 격리 OK |
+| `qa/live_dungeon.py --lite --desktop-only` (1280×800) | **49/49 PASS** · 콘솔 에러 0 · 404 0 |
+| `qa/live_dungeon.py --lite --mobile-only` (844×390) | **51/51 PASS** · 콘솔 에러 0 · 404 0 (boss_raids 표본 80→220 스텝 안정화) |
+
+- 실화면 캡처: `downloads/dark-salt-b4-village.png`(마을 창고 라벨) · `dark-salt-b4-adventure.png`/`dark-salt-b4-advance.png`(모험 탭·전직) · `dark-salt-b4-vault.png`/`dark-salt-b4-cube.png`(창고·큐브·난이도·벨트) · `dark-salt-b4-dungeon.png`(셰이더 전투·벨트 HUD) · `dark-salt-b4-actmap.png`(난이도 버튼) · `dark-salt-b4-mobile.png`(모바일 HUD) · `dark-salt-b4-mobile-adventure.png`.

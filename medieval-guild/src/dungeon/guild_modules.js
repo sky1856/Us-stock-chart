@@ -13,9 +13,19 @@ import * as FactionReputation from '../rpg/faction_reputation.js';
 import * as MercenaryTactics from '../rpg/mercenary_tactics.js';
 import * as LootFilterCodex from '../rpg/loot_filter_codex.js';
 import * as EnchantRunewords from '../rpg/enchant_runewords.js';
+// Batch 4 — 정본 4차 블록(#93·#94·#95·#97·#108) + 디아2 핵심(#117·#118·#119·#120)
+import * as PvpArena from '../rpg/pvp_arena.js';
+import * as ExpeditionOffline from '../rpg/expedition_offline.js';
+import * as RelicAppraisal from '../rpg/relic_appraisal.js';
+import * as AbyssTalents from '../rpg/abyss_talents.js';
+import * as GuildVaultLegacy from '../rpg/guild_vault_legacy.js';
+import * as TownPortalBelt from '../rpg/town_portal_belt.js';
+import * as DifficultyModes from '../rpg/difficulty_modes.js';
+import * as HoradricCube from '../rpg/horadric_cube.js';
+import * as ClassAdvancement from '../rpg/class_advancement.js';
 
-export const GUILD_MODULES = Object.freeze({ Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary, SeasonsTrials, FactionReputation, MercenaryTactics, LootFilterCodex, EnchantRunewords });
-export { Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary, SeasonsTrials, FactionReputation, MercenaryTactics, LootFilterCodex, EnchantRunewords };
+export const GUILD_MODULES = Object.freeze({ Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary, SeasonsTrials, FactionReputation, MercenaryTactics, LootFilterCodex, EnchantRunewords, PvpArena, ExpeditionOffline, RelicAppraisal, AbyssTalents, GuildVaultLegacy, TownPortalBelt, DifficultyModes, HoradricCube, ClassAdvancement });
+export { Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary, SeasonsTrials, FactionReputation, MercenaryTactics, LootFilterCodex, EnchantRunewords, PvpArena, ExpeditionOffline, RelicAppraisal, AbyssTalents, GuildVaultLegacy, TownPortalBelt, DifficultyModes, HoradricCube, ClassAdvancement };
 
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const int = (v, d = 0, lo = 0, hi = Number.MAX_SAFE_INTEGER) => Math.min(hi, Math.max(lo, Math.floor(num(v, d))));
@@ -94,6 +104,30 @@ export function createGuildModulesState() {
     lootFilter: { settings: { ...LootFilterCodex.DEFAULT_LOOT_SETTINGS } },
     // #92 룬 인벤토리(개수) · 처리 기록 (소켓은 장비 인스턴스의 socketCount/runes)
     runes: { inventory: {}, log: [] },
+    // ── Batch 4 ──────────────────────────────────────────────
+    // #93 투기장 — ELO/티어/연승/명예훈장 프로필
+    pvp: PvpArena.createArenaProfile(),
+    // #94 대기 용병 파견·오프라인 정산 (게임 턴 = expeditionClock, 층 정화마다 +1)
+    expedition: ExpeditionOffline.createExpeditionState(),
+    expeditionClock: 0,
+    // #95 미확인 유물 감정 (은화는 state.silver 를 그대로 사용 — 어댑터가 동기화)
+    appraisal: { scrolls: 1, relics: [], appraisals: {} },
+    // #97 심연 부적 격자(6×4) + 가방
+    charms: { grid: AbyssTalents.createGrid(), bag: [] },
+    // #108 마을 창고 상자(길드 금고 — guild_vault_legacy): 봉인된 전설 장비 보관
+    vault: null,
+    vaultApplied: [],
+    vaultSeq: 0,
+    // #117 타운 포탈 + 벨트 4슬롯 물약
+    portalBelt: TownPortalBelt.createTownPortalBeltState(),
+    // #118 노멀/나이트메어/헬 3단 난이도
+    difficulty: DifficultyModes.createDifficultyProgress().progress,
+    difficultySelected: 'normal',
+    // #119 호라드릭 큐브(자체 재료 인벤토리 + 거래 원장)
+    cube: HoradricCube.createCubeState({ inventory: { 'rune:el': 3, 'gem:ruby:chipped': 3, 'potion:health:minor': 3, 'potion:mana:minor': 1 } }),
+    // #120 4직업 전직/각성 진행 (classId·level·branchId·awakened·awakeningId)
+    advancement: null,
+    seq4: { relic: 0, charm: 0, tx: 0, portal: 0, duel: 0 },
   };
 }
 
@@ -205,6 +239,75 @@ export function normalizeGuildModules(g) {
       }
     }
     out.runes = { inventory: inv, log: Array.isArray(ru.log) ? ru.log.filter((x) => typeof x === 'string').slice(-40) : [] };
+  }
+  // ── Batch 4 구세이브·손상 저장본 정규화(모든 값 JSON 안전) ─────────────
+  out.pvp = PvpArena.sanitizeProfile(src.pvp);
+  {
+    const ex = src.expedition && typeof src.expedition === 'object' ? src.expedition : null;
+    out.expedition = ex && Array.isArray(ex.expeditions)
+      ? {
+        expeditions: ex.expeditions.filter((e) => e && typeof e === 'object' && typeof e.id === 'string').map((e) => ({ ...e })),
+        settledClaimKeys: Array.isArray(ex.settledClaimKeys) ? ex.settledClaimKeys.filter((k) => typeof k === 'string') : [],
+      }
+      : ExpeditionOffline.createExpeditionState();
+    out.expeditionClock = int(src.expeditionClock, 0);
+  }
+  {
+    const ap = src.appraisal && typeof src.appraisal === 'object' ? src.appraisal : {};
+    const relics = [];
+    const seenIds = new Set();
+    if (Array.isArray(ap.relics)) {
+      for (const r of ap.relics) {
+        if (!r || typeof r.id !== 'string' || seenIds.has(r.id)) continue;
+        seenIds.add(r.id);
+        relics.push({ ...r });
+      }
+    }
+    let appraisals = {};
+    if (ap.appraisals && typeof ap.appraisals === 'object' && !Array.isArray(ap.appraisals)) appraisals = { ...ap.appraisals };
+    out.appraisal = { scrolls: int(ap.scrolls == null ? 1 : ap.scrolls, 1), relics: relics.slice(-40), appraisals };
+  }
+  {
+    const ch = src.charms && typeof src.charms === 'object' ? src.charms : {};
+    out.charms = { grid: AbyssTalents.sanitizeGrid(ch.grid), bag: Array.isArray(ch.bag) ? ch.bag.filter((c) => c && typeof c.uid === 'string' && typeof c.templateId === 'string').slice(-60) : [] };
+  }
+  {
+    const v = src.vault;
+    out.vault = v && typeof v === 'object' && GuildVaultLegacy.validateLegacyVault(v).ok ? JSON.parse(JSON.stringify(v)) : null;
+    out.vaultApplied = Array.isArray(src.vaultApplied) ? [...new Set(src.vaultApplied.filter((x) => typeof x === 'string'))] : [];
+    out.vaultSeq = int(src.vaultSeq, 0);
+  }
+  {
+    let pb = TownPortalBelt.createTownPortalBeltState();
+    if (src.portalBelt && typeof src.portalBelt === 'object' && TownPortalBelt.validateTownPortalBeltState(src.portalBelt).ok) pb = JSON.parse(JSON.stringify(src.portalBelt));
+    out.portalBelt = pb;
+  }
+  {
+    const d0 = DifficultyModes.createDifficultyProgress().progress;
+    const d = src.difficulty && typeof src.difficulty === 'object' ? src.difficulty : null;
+    if (d && DifficultyModes.validateDifficultyProgress(d).ok) out.difficulty = JSON.parse(JSON.stringify(d));
+    else out.difficulty = d0;
+    out.difficultySelected = DifficultyModes.isDifficultyId(src.difficultySelected) && out.difficulty.unlocked.includes(src.difficultySelected) ? src.difficultySelected : 'normal';
+  }
+  {
+    let cube = null;
+    if (src.cube && typeof src.cube === 'object') cube = HoradricCube.restoreCubeState(JSON.parse(JSON.stringify(src.cube)));
+    if (!cube) cube = HoradricCube.createCubeState({ inventory: { 'rune:el': 3, 'gem:ruby:chipped': 3, 'potion:health:minor': 3, 'potion:mana:minor': 1 } });
+    out.cube = cube;
+  }
+  {
+    const ad = src.advancement && typeof src.advancement === 'object' ? src.advancement : null;
+    out.advancement = ad ? {
+      classId: ClassAdvancement.normalizeClassId(ad.classId) || 'warrior',
+      level: int(ad.level, 1, 1, 99),
+      branchId: typeof ad.branchId === 'string' ? ad.branchId : null,
+      awakened: ad.awakened === true,
+      awakeningId: typeof ad.awakeningId === 'string' ? ad.awakeningId : null,
+    } : null;
+  }
+  {
+    const q = src.seq4 && typeof src.seq4 === 'object' ? src.seq4 : {};
+    out.seq4 = { relic: int(q.relic, 0), charm: int(q.charm, 0), tx: int(q.tx, 0), portal: int(q.portal, 0), duel: int(q.duel, 0) };
   }
   return out;
 }
@@ -721,5 +824,184 @@ export function validateBatch3Modules() {
     loot: LootFilterCodex.validateLootFilterData(),
     runes: EnchantRunewords.validateEnchantRunewordData(),
   };
+}
+
+/* ═══════════════════════════════════════════════════════════════
+ * Batch 4 어댑터 — 투기장 · 대기 용병 파견 · 유물 감정 · 심연 부적 격자 · 마을 창고 · 타운 포탈/벨트 · 난이도 · 호라드릭 큐브 · 전직/각성
+ * ═══════════════════════════════════════════════════════════════ */
+const XP_TABLE_M4 = Object.freeze([0, 25, 60, 110, 175, 255, 350, 460, 585, 725]);
+export function heroLevelOf(state) {
+  const r = state && state.rpg && typeof state.rpg === 'object' ? state.rpg : {};
+  const xp = r.chars && r.chars.asel ? num(r.chars.asel.xp) : 0;
+  let lvl = 1;
+  for (let i = 1; i < XP_TABLE_M4.length; i += 1) if (xp >= XP_TABLE_M4[i]) lvl = i + 1;
+  return lvl;
+}
+/** 현재 직업·레벨 기준으로 전직/각성 상태를 동기화(state → guild.advancement, 복제 상태 전용). */
+export function syncAdvancement(guild, state) {
+  const cls = state && state.rpg && typeof state.rpg.heroClass === 'string' ? state.rpg.heroClass : 'warrior';
+  const classId = ClassAdvancement.normalizeClassId(cls) || 'warrior';
+  const level = heroLevelOf(state);
+  const cur = guild.advancement && typeof guild.advancement === 'object' ? guild.advancement : null;
+  if (cur && cur.classId === classId) {
+    guild.advancement = { ...cur, level };
+  } else {
+    guild.advancement = { classId, level, branchId: null, awakened: false, awakeningId: null };
+  }
+  return guild.advancement;
+}
+/** 전직/각성 누적 스탯 보너스(실패·미전직 시 0). */
+export function advancementBonusesOf(guild) {
+  const zero = { hp: 0, atk: 0, def: 0, speed: 0, crit: 0 };
+  const ad = guild && guild.advancement;
+  if (!ad) return zero;
+  const b = ClassAdvancement.statBonusesFor({ classId: ad.classId, level: ad.level, branchId: ad.branchId, awakened: ad.awakened, awakeningId: ad.awakeningId });
+  return b || zero;
+}
+/** 전직/각성 상태 요약(UI·전투 공용). */
+export function advancementStatusOf(guild) {
+  const ad = guild && guild.advancement;
+  if (!ad) return null;
+  return ClassAdvancement.getAdvancementStatus({ classId: ad.classId, level: ad.level, branchId: ad.branchId, awakened: ad.awakened, awakeningId: ad.awakeningId });
+}
+/** 심연 부적 패시브 합산(격자 placements 에서 매번 새로 계산) — magicFind 는 기존 보너스 포함 상한 적용. */
+export function charmStatsOf(guild, existingMagicFind = 0) {
+  const grid = guild && guild.charms ? guild.charms.grid : null;
+  return AbyssTalents.effectivePassiveStats(grid, existingMagicFind, AbyssTalents.MAGIC_FIND_CAP);
+}
+/** 부적 드랍(결정론 killId 시드 — state.rng 미소비). 발급 ID 는 저장 카운터로 만든다. */
+export function rollKillCharm(guild, killId, enemyType = 'skeleton_warrior') {
+  const table = { skeleton_warrior: 0.05, skeleton_archer: 0.05, skeleton_champion: 0.22, corrupted_demon: 0.14, azgorath: 1.0 }[enemyType] || 0.05;
+  const rng = seededRng(hashStr('charm|' + String(killId)));
+  if (rng() >= table) return null;
+  const seq = int(guild.seq4 && guild.seq4.charm, 0) + 1;
+  guild.seq4 = { ...(guild.seq4 || {}), charm: seq };
+  const dropId = 'charm-' + seq;
+  const rolled = AbyssTalents.rollCharm(rng, { dropId });
+  if (!rolled.ok || !rolled.charm) return null;
+  guild.charms = guild.charms || { grid: AbyssTalents.createGrid(), bag: [] };
+  guild.charms.bag = [...(guild.charms.bag || []), rolled.charm].slice(-60);
+  return rolled.charm;
+}
+/** 가방의 부적을 격자 빈 자리에 배치(원자적: 실패 시 가방·격자 무변경). */
+export function placeBagCharm(guild, uid) {
+  const id = String(uid || '');
+  const state = { inventory: (guild.charms && guild.charms.bag) || [], grid: (guild.charms && guild.charms.grid) || AbyssTalents.createGrid() };
+  const charm = state.inventory.find((c) => c && c.uid === id);
+  if (!charm) return { ok: false, reason: 'not_in_bag' };
+  const spot = AbyssTalents.findFirstFit(state.grid, charm.size);
+  if (!spot) return { ok: false, reason: 'no_space' };
+  const res = AbyssTalents.transferCharmToGrid(state, id, spot.x, spot.y);
+  if (!res.ok) return res;
+  guild.charms = { grid: res.state.grid, bag: res.state.inventory };
+  return res;
+}
+/** 격자에 배치된 부적을 가방으로 되돌린다. */
+export function returnGridCharm(guild, uid) {
+  const state = { inventory: (guild.charms && guild.charms.bag) || [], grid: (guild.charms && guild.charms.grid) || AbyssTalents.createGrid() };
+  const res = AbyssTalents.returnCharmToBag(state, String(uid || ''));
+  if (!res.ok) return res;
+  guild.charms = { grid: res.state.grid, bag: res.state.inventory };
+  return res;
+}
+/** 다음 유물/거래 시퀀스. */
+export function nextSeq4(guild, key) {
+  const cur = int(guild.seq4 && guild.seq4[key], 0) + 1;
+  guild.seq4 = { ...(guild.seq4 || {}), [key]: cur };
+  return cur;
+}
+/** 유물 감정 어댑터용 state — 은화는 본체 state.silver 를 그대로 넘긴다. */
+export function appraisalStateOf(state, guild) {
+  const ap = (guild && guild.appraisal) || { scrolls: 0, relics: [], appraisals: {} };
+  return { silver: Math.max(0, num(state && state.silver)), appraisalScrolls: int(ap.scrolls, 0), relics: Array.isArray(ap.relics) ? ap.relics : [], appraisals: ap.appraisals && typeof ap.appraisals === 'object' ? ap.appraisals : {} };
+}
+/** 감정 결과를 길드 원장으로 되돌린다(은화는 state.silver 로 별도 기록). */
+export function applyAppraisalState(guild, next) {
+  guild.appraisal = { scrolls: int(next.appraisalScrolls, 0), relics: Array.isArray(next.relics) ? next.relics : [], appraisals: next.appraisals && typeof next.appraisals === 'object' ? next.appraisals : {} };
+  return guild.appraisal;
+}
+/** 감정된 유물의 축복/저주 합산(공격력%·드롭%·쿨감% 는 상태 계산에 참고). */
+export function appraisalTotalsOf(guild) {
+  const out = { attackPct: 0, dropPct: 0, cooldownPct: 0, curseDefPct: 0, curseSpeedPct: 0 };
+  const relics = guild && guild.appraisal && Array.isArray(guild.appraisal.relics) ? guild.appraisal.relics : [];
+  for (const r of relics) {
+    if (!r || !r.identified) continue;
+    const b = r.blessing; const c = r.curse;
+    if (b && b.stat === 'attack') out.attackPct += num(b.value);
+    if (b && b.stat === 'drop') out.dropPct += num(b.value);
+    if (b && b.stat === 'cooldown') out.cooldownPct += num(b.value);
+    if (c && c.downside) {
+      if (c.downside.stat === 'defense') out.curseDefPct += Math.abs(num(c.downside.value));
+      if (c.downside.stat === 'speed') out.curseSpeedPct += Math.abs(num(c.downside.value));
+    }
+  }
+  return out;
+}
+/** 유물 등급표·축복/저주 정보(UI용). */
+export const RELIC_GRADE_INFO = RelicAppraisal.RELIC_GRADES;
+/** 벨트 물약 목록(UI용). */
+export const BELT_POTIONS = TownPortalBelt.POTIONS;
+/** 큐브 레시피 미리보기(재료 개수는 cub 인벤토리 기준). */
+export function cubeInventoryView(guild) { return (guild && guild.cube && guild.cube.inventory) || {}; }
+/** 난이도 선택 프로필. */
+export function difficultyOf(guild) {
+  const id = guild && guild.difficultySelected ? guild.difficultySelected : 'normal';
+  return { id, profile: DifficultyModes.DIFFICULTY_PROFILES[id] || DifficultyModes.DIFFICULTY_PROFILES.normal };
+}
+/** 난이도 스케일 적 스탯(HP/ATK 배율) — 엔진·QA 공용. */
+export function scaledEnemyStatsOf(enemy, difficultyId = 'normal') {
+  if (!enemy) return null;
+  const res = DifficultyModes.scaleMonsterStats({ hp: Math.max(1, num(enemy.hp, 1)), atk: Math.max(1, num(enemy.dmg, 1)) }, difficultyId);
+  if (!res.ok) return { hp: enemy.hp, dmg: enemy.dmg, difficulty: 'normal' };
+  return { hp: res.stats.hp, dmg: res.stats.atk, difficulty: res.stats.difficulty, hpMul: DifficultyModes.DIFFICULTY_PROFILES[res.stats.difficulty].hpMultiplier, atkMul: DifficultyModes.DIFFICULTY_PROFILES[res.stats.difficulty].atkMultiplier, resist: res.stats.elementalResist, dropRate: res.stats.dropRate, exclusiveDropCoefficient: res.stats.exclusiveDropCoefficient };
+}
+/** 데이터 무결성(테스트·검수용). */
+export function validateBatch4Modules() {
+  return {
+    pvp: PvpArena.validateArenaData(),
+    expedition: ExpeditionOffline.validateExpeditionData(),
+    appraisal: RelicAppraisal.validateRelicAppraisalData(),
+    charms: AbyssTalents.validateCharmData(),
+  };
+}
+/** 처치 시 호라드릭 큐브 재료 드랍(룬·보석·물약 — 결정론 killId 시드, state.rng 미소비). */
+export function rollKillCubeMaterials(guild, killId, enemyType = 'skeleton_warrior') {
+  const out = [];
+  const rng = seededRng(hashStr('cube|' + String(killId)));
+  const boss = enemyType === 'azgorath';
+  const elite = enemyType === 'skeleton_champion' || enemyType === 'corrupted_demon';
+  const runeId = 'rune:' + HoradricCube.RUNES[Math.floor(rng() * 4)];
+  const gemId = 'gem:' + HoradricCube.GEM_TYPES[Math.floor(rng() * 6)] + ':chipped';
+  const potionId = 'potion:' + (rng() < 0.5 ? 'health' : 'mana') + ':minor';
+  const table = [
+    { id: runeId, chance: boss ? 1 : elite ? 0.35 : 0.18 },
+    { id: gemId, chance: boss ? 1 : elite ? 0.25 : 0.12 },
+    { id: potionId, chance: elite ? 0.3 : 0.16 },
+  ];
+  const inv = { ...((guild.cube && guild.cube.inventory) || {}) };
+  for (const t of table) {
+    if (rng() < t.chance) { inv[t.id] = (inv[t.id] || 0) + 1; out.push(t.id); }
+  }
+  if (boss) {
+    const pg = 'gem:' + HoradricCube.GEM_TYPES[Math.floor(rng() * 6)] + ':perfect';
+    inv[pg] = (inv[pg] || 0) + 1; out.push(pg);
+  }
+  guild.cube = { inventory: inv, silver: 0, ledger: (guild.cube && guild.cube.ledger) || {} };
+  return out;
+}
+/** 미확인 유물 발급(유물 감정소 전용). */
+export function addUnidentifiedRelic(guild, source = 'unknown_relic') {
+  const seq = nextSeq4(guild, 'relic');
+  const relic = { id: 'relic-' + seq, identified: false, source, name: '미확인 유물 #' + seq };
+  guild.appraisal = guild.appraisal || { scrolls: 0, relics: [], appraisals: {} };
+  guild.appraisal.relics = [...(guild.appraisal.relics || []), relic].slice(-40);
+  return relic;
+}
+/** 처치 시 미확인 유물 드랍(결정론 killId 시드). */
+export function rollKillRelic(guild, killId, enemyType = 'skeleton_warrior') {
+  const chance = { skeleton_warrior: 0.015, skeleton_archer: 0.015, skeleton_champion: 0.12, corrupted_demon: 0.07, azgorath: 1 }[enemyType] || 0.015;
+  const rng = seededRng(hashStr('relic|' + String(killId)));
+  if (rng() >= chance) return null;
+  return addUnidentifiedRelic(guild, enemyType === 'azgorath' ? 'azgorath_relic' : 'unknown_relic');
 }
 

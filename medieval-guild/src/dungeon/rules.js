@@ -23,11 +23,21 @@ import * as FactionReputation from '../rpg/faction_reputation.js';
 import * as MercenaryTactics from '../rpg/mercenary_tactics.js';
 import * as LootFilterCodex from '../rpg/loot_filter_codex.js';
 import * as EnchantRunewords from '../rpg/enchant_runewords.js';
+// Batch 4 — 정본 4차 블록 + 디아2 핵심(전직·타운포탈/벨트·난이도·호라드릭 큐브)
+import * as PvpArena from '../rpg/pvp_arena.js';
+import * as ExpeditionOffline from '../rpg/expedition_offline.js';
+import * as RelicAppraisal from '../rpg/relic_appraisal.js';
+import * as AbyssTalents from '../rpg/abyss_talents.js';
+import * as GuildVaultLegacy from '../rpg/guild_vault_legacy.js';
+import * as TownPortalBelt from '../rpg/town_portal_belt.js';
+import * as DifficultyModes from '../rpg/difficulty_modes.js';
+import * as HoradricCube from '../rpg/horadric_cube.js';
+import * as ClassAdvancement from '../rpg/class_advancement.js';
 
 export { DUNGEON_SLOTS, SLOT_LABEL, MATERIAL_IDS, GEM_IDS, createDungeonState, createRun, normalizeDungeon, normalizeRun };
 export { GuildModules };
-/** Batch 1~3으로 흡수된 뮤즈 모듈 네임스페이스(테스트·검수·어댑터 확인용). */
-export const MUSE = Object.freeze({ HeroClasses, BossRaids, AlchemyCraft, Legendary, WorldEvents, Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary, SeasonsTrials, FactionReputation, MercenaryTactics, LootFilterCodex, EnchantRunewords });
+/** Batch 1~4로 흡수된 뮤즈 모듈 네임스페이스(테스트·검수·어댑터 확인용). */
+export const MUSE = Object.freeze({ HeroClasses, BossRaids, AlchemyCraft, Legendary, WorldEvents, Achievements, EndgameAbyss, PoeGems, GuildBase, MonsterBestiary, SeasonsTrials, FactionReputation, MercenaryTactics, LootFilterCodex, EnchantRunewords, PvpArena, ExpeditionOffline, RelicAppraisal, AbyssTalents, GuildVaultLegacy, TownPortalBelt, DifficultyModes, HoradricCube, ClassAdvancement });
 
 export const DUNGEON_VERSION = 1;
 export const FLOOR_COUNT = 3;
@@ -212,25 +222,52 @@ export function playerStats(state) {
   const pas = GuildModules.passiveTotalsOf(guild).totals || {};
   const beB = GuildModules.bestiaryClaimedBonus(guild);
   const buffs = GuildModules.guildBuffsOf(guild);
-  const maxHp = Math.round((PLAYER_BASE.hp + hc.hp + (lvl - 1) * 14 + num(trade.def) * 2 + dg.hp + num(achB.hp) + num(pas.hp)) * (1 + num(sm.maxHpPct) + num(pas.hpPct) / 100));
-  const maxMp = Math.round((PLAYER_BASE.mp + hc.mp + (lvl - 1) * 6 + dg.mp + num(pas.mp)) * (1 + num(pas.mpPct) / 100));
-  const atk = Math.round((PLAYER_BASE.atk + hc.atk + (lvl - 1) * 1.5 + num(trade.atk) * 0.6 + dg.atk + num(forge.atk) + num(achB.atk) + num(beB.dmgBonusPct)) * (1 + num(sm.atkPct) + num(pas.atkPct) / 100));
-  const def = Math.round((PLAYER_BASE.def + hc.def + (lvl - 1) * 0.8 + num(trade.def) * 0.5 + dg.def + num(forge.def) + num(achB.def)) * (1 + num(sm.defPct) + num(pas.defPct) / 100) * guard);
-  const crit = clamp(PLAYER_BASE.crit + hc.crit + dg.crit + num(sm.critPct) + num(achB.critRate) + num(pas.critChance) / 100, 0, 0.75);
-  const moveSpeed = (PLAYER_BASE.moveSpeed + hc.speed + Math.min(2.4, dg.speed * 0.55) + num(sm.spdPct) * 2) * (1 + num(pas.speedPct) / 100);
+  // Batch 4 — 전직/각성 스탯 보너스 · 심연 부적 패시브 · 유물 감정 축복/저주
+  const advB = GuildModules.advancementBonusesOf(guild);
+  const charmS = GuildModules.charmStatsOf(guild);
+  const relicT = GuildModules.appraisalTotalsOf(guild);
+  const advCrit = num(advB.crit);
+  const maxHp = Math.round((PLAYER_BASE.hp + hc.hp + (lvl - 1) * 14 + num(trade.def) * 2 + dg.hp + num(achB.hp) + num(pas.hp) + num(advB.hp) + num(charmS.life)) * (1 + num(sm.maxHpPct) + num(pas.hpPct) / 100));
+  const maxMp = Math.round((PLAYER_BASE.mp + hc.mp + (lvl - 1) * 6 + dg.mp + num(pas.mp) + num(charmS.mana)) * (1 + num(pas.mpPct) / 100));
+  const atk = Math.round((PLAYER_BASE.atk + hc.atk + (lvl - 1) * 1.5 + num(trade.atk) * 0.6 + dg.atk + num(forge.atk) + num(achB.atk) + num(beB.dmgBonusPct) + num(advB.atk)) * (1 + num(sm.atkPct) + num(pas.atkPct) / 100 + num(relicT.attackPct) / 100));
+  const def = Math.round((PLAYER_BASE.def + hc.def + (lvl - 1) * 0.8 + num(trade.def) * 0.5 + dg.def + num(forge.def) + num(achB.def) + num(advB.def)) * (1 + num(sm.defPct) + num(pas.defPct) / 100) * guard * Math.max(0.5, 1 - num(relicT.curseDefPct) / 100));
+  const crit = clamp(PLAYER_BASE.crit + hc.crit + dg.crit + num(sm.critPct) + num(achB.critRate) + num(pas.critChance) / 100 + advCrit, 0, 0.75);
+  const moveSpeed = (PLAYER_BASE.moveSpeed + hc.speed + Math.min(2.4, dg.speed * 0.55) + num(sm.spdPct) * 2 + num(advB.speed) * 0.35) * (1 + num(pas.speedPct) / 100 + num(charmS.moveSpeed) / 100) * Math.max(0.6, 1 - num(relicT.curseSpeedPct) / 100);
   return {
     level: lvl, heroClass: heroClassOf(state), title: heroTitleOf(heroClassOf(state), lvl), maxHp, maxMp, atk, def, crit,
     critMult: PLAYER_BASE.critMult + num(pas.critMult), moveSpeed, gear: dg, forge, shrines: sm,
     trade: { atk: num(trade.atk), def: num(trade.def) },
-    guild: { achievementCount: guild.achievements.unlocked.length, achievementBonus: achB, passives: pas, bestiary: beB, buffs },
+    guild: { achievementCount: guild.achievements.unlocked.length, achievementBonus: achB, passives: pas, bestiary: beB, buffs, advancement: advB, charms: charmS, relics: relicT },
     potionPotency: 1 + Math.max(0, num(buffs.potionPotencyPct)),
   };
 }
 
+/** Batch 4 — 현재 선택한 난이도 id ('normal'|'nightmare'|'hell'). */
+export function difficultyOf(state) {
+  const g = state && state.rpg && state.rpg.guild;
+  const id = g && typeof g.difficultySelected === 'string' ? g.difficultySelected : 'normal';
+  return DifficultyModes.isDifficultyId(id) ? id : 'normal';
+}
+/** Batch 4 — 난이도별 적 스탯(HP/ATK 스케일). 엔진·QA 공용. */
+export function scaledEnemyStats(state, enemyType) {
+  const enemy = ENEMIES[enemyType];
+  if (!enemy) return null;
+  return GuildModules.scaledEnemyStatsOf(enemy, difficultyOf(state));
+}
+/** Batch 4 — 현재 열려 있는 전직/각성 상태(레벨 동기화, 읽기 전용). */
+export function advancementStatus(state) {
+  const g = GuildModules.guildOf(state);
+  const cls = heroClassOf(state);
+  const level = GuildModules.heroLevelOf(state);
+  const cur = g.advancement && g.advancement.classId === cls ? g.advancement : null;
+  const st = cur ? { classId: cur.classId, level, branchId: cur.branchId, awakened: cur.awakened, awakeningId: cur.awakeningId } : { classId: cls, level, branchId: null, awakened: false };
+  return ClassAdvancement.getAdvancementStatus(st);
+}
+
 /** state.rpg.guild 정규화 읽기(Batch 2). */
 export function guildOf(state) { return GuildModules.guildOf(state); }
-/** 업적·도감·거래소 시설의 드롭 운 가산(luck 1 = none −1%p). */
-export function guildLuckBonus(state) { return GuildModules.guildLuckBonusOf(GuildModules.guildOf(state)); }
+/** 업적·도감·거래소 시설·심연 부적의 드롭 운 가산(luck 1 = none −1%p). */
+export function guildLuckBonus(state) { return GuildModules.guildLuckBonusOf(GuildModules.guildOf(state)) + Math.round(num((GuildModules.guildOf(state).charms && GuildModules.charmStatsOf(GuildModules.guildOf(state)).magicFind) || 0)) + Math.round(num(GuildModules.appraisalTotalsOf(GuildModules.guildOf(state)).dropPct)); }
 /** 스킬 젬 링크 'more' 배율(링크 없으면 1) — 3D 엔진 cast()가 피해 계수에 적용한다. */
 export function skillGemPower(state, skillId) {
   const sk = SKILL_BY_ID.get(skillId);
@@ -515,7 +552,12 @@ export const VILLAGE_FACILITIES = Object.freeze([
   Object.freeze({ id: 'board', name: '길드 의뢰 게시판', sub: '현상수배 · 유적 · 호위', icon: '📜', x: -10, z: 5.5, r: 1.2, hint: '길드 의뢰 수락 · 보상 정산' }),
   Object.freeze({ id: 'campfire', name: '모닥불 & 여관', sub: '휴식 · 동료 대화', icon: '🔥', x: -3.5, z: 6.5, r: 1.4, hint: '파티 회복 · 동료들의 조언' }),
   Object.freeze({ id: 'merc', name: '용병 길드', sub: '선술집 · 동료 영입', icon: '🛡', x: -5.5, z: -7.2, r: 1.4, hint: '용병 영입 · 동행 편성 (최대 5인)' }),
-  Object.freeze({ id: 'portal', name: '심연의 규열 포탈', sub: '지하묘지 · 피의 회랑 · 보스 레이드', icon: '🌀', x: 0, z: -8.5, r: 2.0, hint: '1·2·3층 심연으로 진입' }),
+  Object.freeze({ id: 'portal', name: '심연의 규열 포탈', sub: '지하묘지 · 피의 회랑 · 보스 레이드', icon: '🌀', x: 0, z: -8.5, r: 2.0, hint: '1·2·3층 심연으로 진입 · 타운 포탈 복귀' }),
+  // Batch 4 — 정본 4차 거점 신규 시설(투기장 · 마을 창고 · 호라드릭 큐브 · 유물 감정소)
+  Object.freeze({ id: 'arena', name: '투기장', sub: '3:3 라이벌 결투', icon: '⚔', x: -12.5, z: -8.5, r: 1.5, hint: '투기장 — ELO 등급 · 연승 · 명예훈장' }),
+  Object.freeze({ id: 'stash', name: '마을 창고', sub: '전설 장비 보관', icon: '🧰', x: 12.5, z: -8.5, r: 1.4, hint: '마을 창고 상자 — 전설 장비 보관·인출' }),
+  Object.freeze({ id: 'cube', name: '호라드릭 큐브', sub: '룬 · 보석 · 물약 조합', icon: '🧊', x: 12.0, z: 9.0, r: 1.4, hint: '호라드릭 큐브 — 3→1 조합' }),
+  Object.freeze({ id: 'appraise', name: '유물 감정소', sub: '미확인 유물 감정', icon: '🔍', x: -12.5, z: 8.5, r: 1.4, hint: '유물 감정 — 등급·축복 또는 저주' }),
 ]);
 
 export const VILLAGE = Object.freeze({
@@ -530,6 +572,10 @@ export const VILLAGE = Object.freeze({
     Object.freeze({ x: -3.5, z: 6.5, r: 1.1 }), // 모닥불
     Object.freeze({ x: -5.5, z: -7.2, r: 1.3 }), // 용병 길드 선술집
     Object.freeze({ x: 0, z: -8.5, r: 1.9 }), // 심연 포탈
+    Object.freeze({ x: -12.5, z: -8.5, r: 1.5 }), // Batch 4 투기장
+    Object.freeze({ x: 12.5, z: -8.5, r: 1.4 }), // Batch 4 마을 창고
+    Object.freeze({ x: 12.0, z: 9.0, r: 1.4 }), // Batch 4 호라드릭 큐브
+    Object.freeze({ x: -12.5, z: 8.5, r: 1.4 }), // Batch 4 유물 감정소
   ]),
   spawns: Object.freeze([]),
 });
