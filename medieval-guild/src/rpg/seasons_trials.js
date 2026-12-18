@@ -296,8 +296,9 @@ export function evaluateTrial(trialOrId, run, registry) {
 }
 
 export function createTrialState() {
-  return { completedTrials: [], titles: [], relics: [] };
+  return { completedTrials: [], titles: [], relics: [], processedReceiptIds: [] };
 }
+export const COMBAT_RECEIPT_SOURCE = 'combat_direct';
 
 // 상태 형식 검증. 깨진 상태에서는 지급을 막기 위해 오류를 돌려준다.
 // completedTrials 항목은 {trialId, seasonId} 객체 또는 trialId 문자열을 허용한다.
@@ -309,6 +310,9 @@ function validateState(state) {
   for (const key of ['completedTrials', 'titles', 'relics']) {
     if (!Array.isArray(state[key])) errors.push(`${key}_not_array`);
   }
+  if (state.processedReceiptIds !== undefined && !Array.isArray(state.processedReceiptIds)) {
+    errors.push('processedReceiptIds_not_array');
+  }
   if (errors.length > 0) return errors;
   for (const entry of state.completedTrials) {
     const valid = isNonEmptyString(entry)
@@ -319,6 +323,9 @@ function validateState(state) {
     for (const id of state[key]) {
       if (!isNonEmptyString(id)) errors.push(`${key}_entry_invalid`);
     }
+  }
+  for (const id of state.processedReceiptIds || []) {
+    if (!isNonEmptyString(id)) errors.push('processedReceiptIds_entry_invalid');
   }
   return errors;
 }
@@ -345,6 +352,7 @@ function normalizeState(state) {
     completedTrials,
     titles: [...new Set(state.titles)],
     relics: [...new Set(state.relics)],
+    processedReceiptIds: [...new Set(state.processedReceiptIds || [])],
   };
 }
 
@@ -398,4 +406,42 @@ export function claimTrialReward(state, trialOrId, run, registry) {
     passed: true, granted, duplicateRewards, alreadyCompleted: false,
     failures: [], state: next,
   };
+}
+
+/* ---- 전투 직접 기록 영수증 + 원자 정산 (본체 통합 기준) ----
+ * 지표는 UI 입력값이 아니라 전투가 직접 기록한 receipt 로만 받는다.
+ * receipt: { receiptId, source:'combat_direct', trialId, cleared,
+ *   bossDefeated, hitsTaken, elapsedSec, potionsUsed, seasonId, ... }
+ * settleTrialReward 는 완료 기록·칭호·유물·처리한 receiptId 를 하나의
+ * 새 state 로 함께 반환한다. 본체는 이 state 를 한 번에 저장해야 하며,
+ * 같은 receipt 재도착(저장·재접속 후 포함)은 보상 없이 차단된다.
+ */
+export function createCombatReceipt(receiptId, trialId, run) {
+  if (!isNonEmptyString(receiptId) || !isNonEmptyString(trialId)
+    || !run || typeof run !== 'object' || Array.isArray(run)) return null;
+  return Object.freeze({ ...run, receiptId, trialId, source: COMBAT_RECEIPT_SOURCE });
+}
+export function settleTrialReward(state, receipt, registry) {
+  const stateErrors = validateState(state);
+  if (stateErrors.length > 0) {
+    return { passed: false, granted: [], duplicateRewards: [], alreadyCompleted: false,
+      alreadyProcessed: false, failures: stateErrors.map((code) => ({ code: 'invalid_state', detail: code })), state };
+  }
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)
+    || !isNonEmptyString(receipt.receiptId) || !isNonEmptyString(receipt.trialId)
+    || receipt.source !== COMBAT_RECEIPT_SOURCE) {
+    return { passed: false, granted: [], duplicateRewards: [], alreadyCompleted: false,
+      alreadyProcessed: false, failures: [{ code: 'invalid_receipt_source' }], state };
+  }
+  const normalized = normalizeState(state);
+  if (normalized.processedReceiptIds.includes(receipt.receiptId)) {
+    return { passed: true, granted: [], duplicateRewards: [], alreadyCompleted: true,
+      alreadyProcessed: true, receiptId: receipt.receiptId, failures: [], state: normalized };
+  }
+  const result = claimTrialReward(normalized, receipt.trialId, receipt, registry);
+  if (!result.passed) return { ...result, alreadyProcessed: false, receiptId: receipt.receiptId, state };
+  // 통과한 영수증은 완료/중복 여부와 무관하게 소비해 다른 시련에 재사용 못 하게 한다.
+  const next = normalizeState(result.state);
+  next.processedReceiptIds = [...new Set([...next.processedReceiptIds, receipt.receiptId])];
+  return { ...result, alreadyProcessed: false, receiptId: receipt.receiptId, state: next };
 }

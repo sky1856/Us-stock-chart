@@ -4,6 +4,7 @@ import {
   TIME_ATTACK_LIMIT_SEC, TRIALS, SEASONS,
   validateTrial, validateTrialData, createTrialRegistry,
   listTrials, getTrial, evaluateTrial, createTrialState, claimTrialReward,
+  COMBAT_RECEIPT_SOURCE, createCombatReceipt, settleTrialReward,
 } from '../src/rpg/seasons_trials.js';
 
 let pass = 0; let fail = 0;
@@ -171,6 +172,43 @@ check('반례: 시련 내 보상 중복 검증',
     id: 'x', conditions: [{ kind: 'no_potion' }],
     rewards: [{ kind: 'title', id: 't' }, { kind: 'title', id: 't' }],
   }).some((e) => e.startsWith('reward_duplicated_in_trial')));
+
+// 닷 반례: 전투 직접 기록 영수증만, 보상+수령기록 원자 저장, 재도착 멱등
+check('atomic settle grants and records receipt together', (() => {
+  const receipt = createCombatReceipt('battle_1', 'trial_time_attack_180',
+    { cleared: true, elapsedSec: 180, seasonId: 'season_1' });
+  const r = settleTrialReward(createTrialState(), receipt);
+  return receipt.source === COMBAT_RECEIPT_SOURCE && r.passed && r.granted.length === 2
+    && r.state.processedReceiptIds.includes('battle_1')
+    && r.state.completedTrials.length === 1 && r.state.titles.length === 1;
+})());
+check('same receipt after save/reload grants nothing', (() => {
+  const receipt = createCombatReceipt('battle_2', 'trial_no_potion',
+    { cleared: true, potionsUsed: 0, seasonId: 'season_1' });
+  const r1 = settleTrialReward(createTrialState(), receipt);
+  const saved = JSON.parse(JSON.stringify(r1.state));
+  const r2 = settleTrialReward(saved, receipt);
+  return r2.alreadyProcessed && r2.granted.length === 0
+    && r2.state.titles.length === 1 && r2.state.relics.length === 1;
+})());
+check('non-combat source receipt rejected, state unchanged', (() => {
+  const s = createTrialState();
+  const fake = { receiptId: 'ui_1', trialId: 'trial_no_potion', source: 'ui_input',
+    cleared: true, potionsUsed: 0 };
+  const r = settleTrialReward(s, fake);
+  return !r.passed && r.granted.length === 0 && r.state === s
+    && codes(r).includes('invalid_receipt_source');
+})());
+check('failed receipt not consumed, corrected combat receipt can settle', (() => {
+  const bad = createCombatReceipt('battle_3', 'trial_time_attack_180',
+    { cleared: true, elapsedSec: 180.1 });
+  const s = createTrialState();
+  const r1 = settleTrialReward(s, bad);
+  const good = createCombatReceipt('battle_4', 'trial_time_attack_180',
+    { cleared: true, elapsedSec: 180 });
+  const r2 = settleTrialReward(r1.state, good);
+  return !r1.passed && r1.state === s && r2.passed && r2.granted.length === 2;
+})());
 
 console.log(`rpg_seasons_trials_test: ${pass} pass, ${fail} fail`);
 if (fail > 0) process.exit(1);
