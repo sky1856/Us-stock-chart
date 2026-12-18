@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>소금과 소문 — HUD·조작 QA (844×390)</title>
+<title>다크 솔트 — HUD·조작 QA (844×390)</title>
+<link rel="stylesheet" href="../styles/dungeon.css">
 <link rel="stylesheet" href="../styles/tokens.css">
 <link rel="stylesheet" href="../styles/layout.css">
 <link rel="stylesheet" href="../styles/components.css">
@@ -35,6 +36,9 @@
 </div>
 <div id="report"><h1>HUD·조작 QA</h1><div id="lines">RUNNING…</div></div>
 
+<script type="importmap">
+{ "imports": { "three": "../vendor/three/three.module.min.js", "three/addons/": "../vendor/three/addons/" } }
+</script>
 <script type="module">
 import { createStore, createInitialState } from '../src/state.js';
 import { reduce } from '../src/fsm.js';
@@ -120,7 +124,7 @@ try {
   test('56 상단 HUD — 문장 배지 · 도시 리본 · 계절/턴 명판', () => {
     const crest = q('.sw-crest');
     ok(crest && crest.querySelector('svg'), '문장 배지 없음');
-    ok(/소금과 소문/.test(text(q('.sw-brand'))), '길드名 없음');
+    ok(/다크 솔트/.test(text(q('.sw-brand'))), '길드名 없음: ' + text(q('.sw-brand')));
     ok(/아르덴 성/.test(text(q('.sw-cityribbon'))), '도시 리본 없음');
     const when = text(q('.sw-whenplate'));
     ok(/봄/.test(when) && /1\/15턴/.test(when), '계절·턴 명판: ' + when);

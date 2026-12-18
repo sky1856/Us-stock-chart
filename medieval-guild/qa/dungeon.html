@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>다크 솔트 — 심연 던전 QA</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0b0c10; color: #e8dcc3; padding: 16px; }
+  .pass { color: #8fd18a; } .fail { color: #e07a6a; }
+  li { margin: 4px 0; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>다크 솔트 — 심연 던전 엔진·전이·스토리·BYOK QA</h1>
+<p id="summary">실행 중…</p>
+<ul id="list"></ul>
+<script type="module">
+  import { runDungeonTests } from './dungeon_tests.js';
+  window.__DQ = { results: [], report: 'RUNNING' };
+  try {
+    const { results, report } = await runDungeonTests();
+    window.__DQ = { results, report };
+    document.getElementById('summary').textContent = report.split('\n')[0];
+    const list = document.getElementById('list');
+    for (const r of results) {
+      const li = document.createElement('li');
+      li.className = r.ok ? 'pass' : 'fail';
+      li.textContent = `${r.ok ? 'PASS' : 'FAIL'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`;
+      list.appendChild(li);
+    }
+  } catch (e) {
+    window.__DQ = { results: [{ name: 'runner', ok: false, detail: String(e) }], report: 'ERROR ' + e };
+    document.getElementById('summary').textContent = 'ERROR ' + e;
+  }
+</script>
+</body>
+</html>

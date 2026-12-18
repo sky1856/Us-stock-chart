@@ -10,6 +10,8 @@ import * as Gear from './rpg/gear.js';
 import * as Quests from './rpg/quests.js';
 import * as Combat from './rpg/combat.js';
 import * as Prog from './rpg/progression.js';
+import * as Dungeon from './dungeon/rules.js';
+import * as Story from './dungeon/story.js';
 
 export const TRANSITIONS = Object.freeze({
   TITLE: { START_GAME: 'HUB' },
@@ -18,6 +20,9 @@ export const TRANSITIONS = Object.freeze({
     REPAY: 'HUB', REST: 'HUB', OPEN_LEDGER: 'HUB', PLAN_ROUTE: 'ROUTE',
     BUY_GEAR: 'HUB', EQUIP_GEAR: 'HUB', SELL_GEAR: 'HUB',
     ACCEPT_QUEST: 'HUB', CLAIM_QUEST_REWARD: 'HUB', START_COMBAT: 'COMBAT',
+    // 심연 던전 — 입장과 심연 장비 관리(장착·해제·분해)
+    ENTER_DUNGEON: 'DUNGEON', DUNGEON_EQUIP: 'HUB', DUNGEON_UNEQUIP: 'HUB', DUNGEON_SALVAGE: 'HUB',
+    DUNGEON_HIRE: 'HUB', DUNGEON_TOGGLE_ALLY: 'HUB',
   },
   MARKET: {
     BUY: 'MARKET', SELL: 'MARKET', BUY_RUMOR: 'MARKET',
@@ -25,15 +30,116 @@ export const TRANSITIONS = Object.freeze({
   },
   // 목적지 화면에서도 다시 고를 수 있고(PLAN_ROUTE), 시장을 잠깐 열 수 있다(OPEN_MARKET).
   ROUTE: { PICK_ROUTE: 'TRANSIT', BACK: 'MARKET', PLAN_ROUTE: 'ROUTE', OPEN_MARKET: 'MARKET' },
-  TRANSIT: { ADVANCE: 'TRANSIT', RESOLVE_EVENT: 'TRANSIT', START_COMBAT: 'COMBAT' },
+  TRANSIT: { ADVANCE: 'TRANSIT', RESOLVE_EVENT: 'TRANSIT', START_COMBAT: 'COMBAT', ENTER_DUNGEON: 'DUNGEON' },
   // 위험 조우·유적 탐사 시 펼쳐지는 턴제 전술 전투. 종료되면 원래 단계(TRANSIT/HUB)로 돌아간다.
   COMBAT: { COMBAT_ACTION: 'COMBAT' },
   SETTLE: { CONFIRM_SETTLEMENT: 'SETTLE', NEXT_TURN: 'HUB' },
+  // 심연 던전 — 3D 실시간 핵앤슬래시. 원정(run)이 끝나면 returnPhase(HUB/TRANSIT)로 돌아간다.
+  DUNGEON: {
+    DUNGEON_KILL: 'DUNGEON', DUNGEON_PICKUP: 'DUNGEON', DUNGEON_DESCEND: 'DUNGEON',
+    DUNGEON_VICTORY: 'DUNGEON', DUNGEON_NEXT_RUN: 'DUNGEON', DUNGEON_DEFEAT: 'DUNGEON',
+    DUNGEON_EXIT: 'HUB', DUNGEON_EQUIP: 'DUNGEON', DUNGEON_UNEQUIP: 'DUNGEON', DUNGEON_SALVAGE: 'DUNGEON',
+    // 거점 마을 · 용병/스토리 동료 · 스토리 연대기
+    DUNGEON_WARP: 'DUNGEON', DUNGEON_TO_VILLAGE: 'DUNGEON', DUNGEON_INN: 'DUNGEON', DUNGEON_BUY_POTION: 'DUNGEON',
+    DUNGEON_HIRE: 'DUNGEON', DUNGEON_TOGGLE_ALLY: 'DUNGEON', DUNGEON_STORY_SEEN: 'DUNGEON', DUNGEON_STORY_CHOICE: 'DUNGEON',
+  },
   ENDING: {},
 });
 
 // 길 위에서 직접 싸울 수 있는 위험 조우
-const RPG_INTENTS = new Set(['BUY_GEAR', 'SELL_GEAR', 'EQUIP_GEAR', 'ACCEPT_QUEST', 'CLAIM_QUEST_REWARD', 'START_COMBAT', 'COMBAT_ACTION']);
+const RPG_INTENTS = new Set(['BUY_GEAR', 'SELL_GEAR', 'EQUIP_GEAR', 'ACCEPT_QUEST', 'CLAIM_QUEST_REWARD', 'START_COMBAT', 'COMBAT_ACTION',
+  'ENTER_DUNGEON', 'DUNGEON_KILL', 'DUNGEON_PICKUP', 'DUNGEON_DESCEND', 'DUNGEON_VICTORY', 'DUNGEON_NEXT_RUN', 'DUNGEON_DEFEAT', 'DUNGEON_EXIT',
+  'DUNGEON_EQUIP', 'DUNGEON_UNEQUIP', 'DUNGEON_SALVAGE', 'DUNGEON_WARP', 'DUNGEON_TO_VILLAGE', 'DUNGEON_INN', 'DUNGEON_BUY_POTION',
+  'DUNGEON_HIRE', 'DUNGEON_TOGGLE_ALLY', 'DUNGEON_STORY_SEEN', 'DUNGEON_STORY_CHOICE']);
+
+/** state.rpg.dungeon을 보장(구세이브 마이그레이션) — 복제 상태에서만 호출. */
+function ensureDungeon(s) {
+  if (!s.rpg) Prog.ensureRpg(s);
+  s.rpg.dungeon = Dungeon.normalizeDungeon(s.rpg.dungeon);
+  return s.rpg.dungeon;
+}
+
+function activeRunOf(state) {
+  return state && state.rpg && state.rpg.dungeon ? state.rpg.dungeon.activeRun : null;
+}
+
+/** 아직 보지 않은 스토리 이벤트를 큐에 넣는다(중복 무시). */
+function unlockStory(s, id, effects) {
+  if (!Story.getBeat(id)) return;
+  const dg = ensureDungeon(s);
+  if (dg.story.seen.includes(id) || dg.story.unseen.includes(id)) return;
+  dg.story.unseen.push(id);
+  effects.push({ type: 'STORY_BEAT', id });
+}
+
+/** 스토리 동료 합류 — joined 표시·여유 있으면 자동 동행·합류 서사 해금. */
+function joinCompanion(s, id, effects) {
+  const def = Dungeon.STORY_COMPANIONS[id];
+  if (!def) return false;
+  const dg = ensureDungeon(s);
+  if (dg.comp.joined[id]) return false;
+  dg.comp.joined[id] = true;
+  if (dg.comp.active.length + dg.merc.active.length < Dungeon.MAX_ACTIVE_EXTRA) dg.comp.active.push(id);
+  unlockStory(s, id === 'kaela' ? 'kaela_join' : id === 'sera' ? 'sera_join' : 'floor3_enter', effects);
+  effects.push({ type: 'DUNGEON_COMPANION_JOIN', id, name: def.name });
+  effects.push({ type: 'TOAST', text: '스토리 동료 합류 — ' + def.name + ' · ' + def.title });
+  pushLedger(s, '[심연] 스토리 동료 합류 · ' + def.name + ' — ' + def.title, { kind: 'dungeon', net: 0 });
+  recordVerdict(s, { kind: 'dungeon', text: '스토리 동료 합류 — ' + def.name + ' (' + def.title + ')' });
+  return true;
+}
+
+/** 3층 심연 제단 첫 진입 — 발렌 합류 + 3막 서사·보스 로어 해금. */
+function enterAbyssStory(s, effects) {
+  unlockStory(s, 'floor3_enter', effects);
+  joinCompanion(s, 'valen', effects);
+  unlockStory(s, 'azgorath_encounter', effects);
+}
+
+/** 동료·용병에게 경험치 — 스토리 동료 성장(레벨)에 반영. */
+function grantCompanionXp(s, amount) {
+  const dg = ensureDungeon(s);
+  for (const id of Dungeon.COMPANION_ORDER) {
+    if (!dg.comp.joined[id]) continue;
+    const cur = dg.comp.xp[id] ? dg.comp.xp[id].xp : 0;
+    dg.comp.xp[id] = { xp: Math.min(725, cur + Math.max(0, Math.round(amount))) };
+  }
+}
+
+/** 전리품 1개를 상태에 반영(은화·강화석·장비 인스턴스·빈 슬롯 자동 장착). */
+function applyDropToState(s, dg, run, drop, effects) {
+  let item = null;
+  if (drop.silver > 0) { s.silver += drop.silver; run.loot.silver += drop.silver; }
+  if (drop.stones > 0) { dg.stones += drop.stones; run.loot.stones += drop.stones; }
+  if (drop.itemId) {
+    const g = Dungeon.getDungeonGear(drop.itemId);
+    if (g) {
+      const uid = Dungeon.nextUid(dg);
+      dg.inventory.push({ uid, itemId: g.id });
+      if (!dg.equipped[g.slot]) dg.equipped[g.slot] = uid;
+      run.loot.items += 1;
+      if (g.grade === 'legendary') { dg.legendary += 1; run.loot.legendary += 1; }
+      item = { uid, gear: g, autoEquipped: dg.equipped[g.slot] === uid };
+    }
+  }
+  const parts = [];
+  if (drop.itemId && item) parts.push(Dungeon.GRADE_LABEL[item.gear.grade] + ' ' + item.gear.name);
+  if (drop.silver > 0) parts.push('+' + drop.silver + ' 은화');
+  if (drop.stones > 0) parts.push('강화석 +' + drop.stones);
+  pushLedger(s, '[심연] 전리품 획득 · ' + (parts.join(' · ') || '빈 상자'), { kind: 'dungeon', net: drop.silver });
+  if (drop.itemId && item) recordVerdict(s, { kind: 'dungeon', text: '심연 전리품 — ' + Dungeon.GRADE_LABEL[item.gear.grade] + ' ' + item.gear.name });
+  if (effects) {
+    effects.push({ type: 'DUNGEON_PICKUP_RESULT', dropId: drop.id, itemId: drop.itemId || null, grade: drop.grade || null, silver: drop.silver, stones: drop.stones, uid: item ? item.uid : null, autoEquipped: !!(item && item.autoEquipped) });
+    effects.push({ type: 'SFX', id: drop.grade === 'legendary' ? 'legendary' : drop.grade === 'rare' ? 'rare' : 'coin' });
+    if (drop.itemId && item) effects.push({ type: 'TOAST', text: Dungeon.GRADE_LABEL[item.gear.grade] + ' 획득 — ' + item.gear.name + (item.autoEquipped ? ' (장착)' : '') });
+  }
+  return item;
+}
+
+/** 거점 포탈로 층에 들어갔을 때 원정 성격을 보정한다(3층은 보스 레이드). */
+function originFixForWarp(run, floor) {
+  if (floor === 3) run.origin = 'raid';
+  else if (run.origin === 'village' || run.origin === 'raid') run.origin = 'city';
+}
 const FIGHTABLE_EVENTS = new Set(['ev-ambush', 'ev-bandits', 'ev-pirates', 'ev-guard']);
 export function canFightEvent(ev) {
   return !!(ev && (ev.kind === 'ambush' || FIGHTABLE_EVENTS.has(ev.id)));
@@ -224,6 +330,159 @@ export function can(state, intent, ctx) {
       if (!Combat.COMBAT_ACTIONS.includes(act.type)) return { ok: false, reason: '알 수 없는 전투 행동입니다.' };
       if (act.type === 'bribe' && state.silver < c.battle.bribeCost) return { ok: false, reason: '은화가 ' + Math.ceil(c.battle.bribeCost - state.silver) + ' 부족합니다.' };
       if (act.type === 'skill' && act.skill && !Combat.COMBAT_SKILLS.includes(act.skill)) return { ok: false, reason: '없는 파트너 스킬입니다.' };
+      return { ok: true };
+    }
+    case 'ENTER_DUNGEON': {
+      if (state.phase === 'HUB') {
+        if (intent.instanceId != null) {
+          const inst = Prog.findActiveQuest(state, intent.instanceId);
+          if (!inst) return { ok: false, reason: '출동할 의뢰가 없습니다.' };
+          if (inst.done) return { ok: false, reason: '이미 달성한 의뢰입니다. 보상을 받으세요.' };
+          const q = Quests.getQuest(inst.questId);
+          if (!q || q.type === 'escort') return { ok: false, reason: '이 의뢰는 목적지 도착으로 완료됩니다.' };
+        }
+        return { ok: true };
+      }
+      if (state.phase === 'TRANSIT') {
+        if (!state.event) return { ok: false, reason: '맞설 조우가 없습니다.' };
+        if (!canFightEvent(state.event)) return { ok: false, reason: '이 조우는 심연 던전으로 맞설 수 없습니다.' };
+        return { ok: true };
+      }
+      return { ok: false, reason: '지금은 심연 던전에 입장할 수 없습니다.' };
+    }
+    case 'DUNGEON_KILL': {
+      const run = activeRunOf(state);
+      if (state.phase !== 'DUNGEON' || !run) return { ok: false, reason: '진행 중인 심연 원정이 없습니다.' };
+      if (run.victory || run.defeated) return { ok: false, reason: '이미 끝난 원정입니다.' };
+      if (!Dungeon.ENEMIES[intent.enemyType]) return { ok: false, reason: '알 수 없는 적입니다.' };
+      if (!intent.killId) return { ok: false, reason: '처치 식별자가 없습니다.' };
+      if (run.killedIds.includes(String(intent.killId))) return { ok: false, reason: '이미 기록한 처치입니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_PICKUP': {
+      const run = activeRunOf(state);
+      if (state.phase !== 'DUNGEON' || !run) return { ok: false, reason: '진행 중인 심연 원정이 없습니다.' };
+      if (run.victory || run.defeated) return { ok: false, reason: '이미 끝난 원정입니다.' };
+      if (!run.pendingDrops.some((d) => d.id === String(intent.dropId))) return { ok: false, reason: '이미 줍거나 사라진 전리품입니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_DESCEND': {
+      const run = activeRunOf(state);
+      if (state.phase !== 'DUNGEON' || !run) return { ok: false, reason: '진행 중인 심연 원정이 없습니다.' };
+      if (run.victory || run.defeated) return { ok: false, reason: '이미 끝난 원정입니다.' };
+      if (run.floor >= Dungeon.FLOOR_COUNT) return { ok: false, reason: '마지막 층입니다.' };
+      if (!run.floorCleared) return { ok: false, reason: '이 층의 적을 모두 처치해야 심연의 포탈이 열립니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_VICTORY': {
+      const run = activeRunOf(state);
+      if (state.phase !== 'DUNGEON' || !run) return { ok: false, reason: '진행 중인 심연 원정이 없습니다.' };
+      if (!run.bossDefeated) return { ok: false, reason: '아즈고라스를 아직 쓰러뜨리지 못했습니다.' };
+      if (run.victory) return { ok: false, reason: '이미 승리한 원정입니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_NEXT_RUN': {
+      const run = activeRunOf(state);
+      if (state.phase !== 'DUNGEON' || !run) return { ok: false, reason: '진행 중인 심연 원정이 없습니다.' };
+      if (!run.victory) return { ok: false, reason: '승리한 뒤에만 다음 회차를 시작할 수 있습니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_DEFEAT': {
+      const run = activeRunOf(state);
+      if (state.phase !== 'DUNGEON' || !run) return { ok: false, reason: '진행 중인 심연 원정이 없습니다.' };
+      if (run.victory || run.defeated) return { ok: false, reason: '이미 끝난 원정입니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_EXIT': {
+      const run = activeRunOf(state);
+      if (state.phase !== 'DUNGEON' || !run) return { ok: false, reason: '진행 중인 심연 원정이 없습니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_EQUIP': {
+      const dg = Dungeon.dungeonOf(state);
+      const inst = Dungeon.findInstance(dg, String(intent.uid || ''));
+      if (!inst) return { ok: false, reason: '보유하지 않은 심연 장비입니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_UNEQUIP': {
+      const dg = Dungeon.dungeonOf(state);
+      if (!Dungeon.DUNGEON_SLOTS.includes(intent.slot)) return { ok: false, reason: '없는 장비 슬롯입니다.' };
+      if (!dg.equipped[intent.slot]) return { ok: false, reason: '해제할 장비가 없습니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_SALVAGE': {
+      const dg = Dungeon.dungeonOf(state);
+      const inst = Dungeon.findInstance(dg, String(intent.uid || ''));
+      if (!inst) return { ok: false, reason: '보유하지 않은 심연 장비입니다.' };
+      if (Dungeon.isEquippedUid(dg, inst.uid)) return { ok: false, reason: '장착 중인 장비는 먼저 해제하세요.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_WARP': {
+      const run = activeRunOf(state);
+      if (state.phase !== 'DUNGEON' || !run) return { ok: false, reason: '진행 중인 심연 원정이 없습니다.' };
+      if (run.floor !== 0) return { ok: false, reason: '심연의 규열 포탈은 거점 마을에서만 열립니다.' };
+      if (![1, 2, 3].includes(Number(intent.floor))) return { ok: false, reason: '없는 층입니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_TO_VILLAGE': {
+      const run = activeRunOf(state);
+      if (state.phase !== 'DUNGEON' || !run) return { ok: false, reason: '진행 중인 심연 원정이 없습니다.' };
+      if (run.floor === 0) return { ok: false, reason: '이미 거점 마을입니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_INN': {
+      const run = activeRunOf(state);
+      if (state.phase !== 'DUNGEON' || !run || run.floor !== 0) return { ok: false, reason: '여관은 거점 마을에서만 쉴 수 있습니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_BUY_POTION': {
+      const run = activeRunOf(state);
+      if (state.phase !== 'DUNGEON' || !run || run.floor !== 0) return { ok: false, reason: '연금술사는 거점 마을에 있습니다.' };
+      const cost = { hp: 15, mp: 15, elixir: 40 }[intent.kind];
+      if (!cost) return { ok: false, reason: '없는 물약입니다.' };
+      if (state.silver < cost) return { ok: false, reason: '은화가 ' + (cost - Math.floor(state.silver)) + ' 부족합니다.' };
+      if (intent.kind === 'elixir' && Dungeon.dungeonOf(state).elixir) return { ok: false, reason: '이미 전투 영약을 보유하고 있습니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_HIRE': {
+      const def = Dungeon.MERCENARIES[intent.mercId];
+      if (!def) return { ok: false, reason: '없는 용병입니다.' };
+      if (state.phase !== 'DUNGEON' && state.phase !== 'HUB') return { ok: false, reason: '용병 길드는 거점 마을에서만 이용할 수 있습니다.' };
+      if (state.phase === 'DUNGEON') {
+        const run = activeRunOf(state);
+        if (!run || run.floor !== 0) return { ok: false, reason: '용병 길드는 거점 마을에 있습니다.' };
+      }
+      const dg = Dungeon.dungeonOf(state);
+      if (dg.merc.roster.includes(def.id)) return { ok: false, reason: '이미 영입한 용병입니다.' };
+      if (state.silver < def.cost) return { ok: false, reason: '은화가 ' + (def.cost - Math.floor(state.silver)) + ' 부족합니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_TOGGLE_ALLY': {
+      const id = String(intent.id || '');
+      const merc = Dungeon.MERCENARIES[id], comp = Dungeon.STORY_COMPANIONS[id];
+      if (!merc && !comp) return { ok: false, reason: '없는 동료입니다.' };
+      if (state.phase !== 'DUNGEON' && state.phase !== 'HUB') return { ok: false, reason: '지금은 편성할 수 없습니다.' };
+      const dg = Dungeon.dungeonOf(state);
+      if (merc && !dg.merc.roster.includes(id)) return { ok: false, reason: '아직 영입하지 않은 용병입니다.' };
+      if (comp && !dg.comp.joined[id]) return { ok: false, reason: '아직 합류하지 않은 동료입니다.' };
+      const activeAll = [...dg.comp.active, ...dg.merc.active];
+      if (!activeAll.includes(id) && activeAll.length >= Dungeon.MAX_ACTIVE_EXTRA) {
+        return { ok: false, reason: '동행은 기본 3인 외 최대 ' + Dungeon.MAX_ACTIVE_EXTRA + '명(원정대 ' + Dungeon.MAX_PARTY + '인)까지입니다.' };
+      }
+      return { ok: true };
+    }
+    case 'DUNGEON_STORY_SEEN': {
+      const dg = Dungeon.dungeonOf(state);
+      if (!dg.story.unseen.includes(String(intent.beatId))) return { ok: false, reason: '이미 본 서사입니다.' };
+      return { ok: true };
+    }
+    case 'DUNGEON_STORY_CHOICE': {
+      const dg = Dungeon.dungeonOf(state);
+      const beat = Story.getBeat(String(intent.beatId));
+      if (!beat) return { ok: false, reason: '없는 서사입니다.' };
+      if (!beat.choices || !beat.choices[Number(intent.choiceIndex)]) return { ok: false, reason: '없는 선택지입니다.' };
+      if (!dg.story.seen.includes(beat.id) && !dg.story.unseen.includes(beat.id)) return { ok: false, reason: '아직 해금되지 않은 서사입니다.' };
+      if (dg.story.choices[beat.id] != null) return { ok: false, reason: '이미 선택한 서사입니다.' };
       return { ok: true };
     }
     default:
@@ -560,6 +819,311 @@ export function reduce(state, intent, ctx) {
       pushLedger(s, '[턴 ' + String(s.turn).padStart(2, '0') + '] ' + C.cities[s.city].name + '에서 하루를 묵었다 · 잡비 ' + fSilver(B.misc.perTrip), { kind: 'rest', net: -B.misc.perTrip });
       s.silver = Math.max(0, s.silver - B.misc.perTrip);
       endTurn(s, ctx, rng, effects, true);
+      break;
+    }
+    /* ── 심연 던전(3D 핵앤슬래시) — 실시간 전투의 결과만 상태 전이로 반영한다 ── */
+    case 'ENTER_DUNGEON': {
+      const dg = ensureDungeon(s);
+      let origin = 'city', returnPhase = 'HUB', questInstanceId = null, eventId = null, title = '심연 던전';
+      const isRaid = intent.raid === true;
+      const isVillage = intent.village === true;
+      if (isVillage) {
+        // 거점 마을(아르덴 성) — 다크 RPG의 메인 무대 입구.
+        origin = 'village'; returnPhase = 'HUB'; title = '아르덴 성 거점';
+      } else if (s.phase === 'TRANSIT' && s.event) {
+        origin = 'event'; returnPhase = 'TRANSIT'; eventId = s.event.id; title = s.event.title || '위험 조우';
+      } else if (intent.instanceId != null) {
+        const inst = s.rpg.activeQuests.find((q) => String(q.instanceId) === String(intent.instanceId));
+        const quest = inst ? Quests.getQuest(inst.questId) : null;
+        origin = 'quest'; returnPhase = 'HUB'; questInstanceId = String(intent.instanceId); title = quest ? quest.name : '길드 의뢰';
+      } else if (isRaid) {
+        origin = 'raid'; returnPhase = 'HUB'; title = '심연 레이드';
+      }
+      dg.runs += 1;
+      dg.activeRun = Dungeon.createRun({ id: 'run-' + s.seed + '-' + s.turn + '-' + dg.runs, origin, returnPhase, questInstanceId, eventId, startedTurn: s.turn });
+      dg.activeRun.title = title;
+      if (isVillage) {
+        dg.activeRun.floor = 0;
+      } else if (isRaid) {
+        // 보스 레이드 직행 — 3층 불타는 심연 제단(아즈고라스)부터 시작한다.
+        dg.activeRun.floor = Dungeon.RAID_FLOOR;
+        dg.bestFloor = Math.max(dg.bestFloor, Dungeon.RAID_FLOOR);
+        origin = 'raid';
+      }
+      s.phase = 'DUNGEON';
+      const startCfg = Dungeon.floorConfig(dg.activeRun.floor);
+      if (dg.activeRun.floor >= 1) { dg.activeRun.elixirUsed = dg.elixir === true; dg.elixir = false; }
+      pushLedger(s, '[턴 ' + String(s.turn).padStart(2, '0') + '] ' + (isVillage ? '거점 마을 입장' : isRaid ? '심연 레이드 도전' : '심연 던전 입장') + ' · ' + dg.activeRun.floor + '층 ' + startCfg.name + ' · ' + title, { kind: 'dungeon', net: 0 });
+      // 스토리 연출 — 1막부터 3막까지 자연스럽게 해금된다.
+      if (isVillage) unlockStory(s, 'act1_arrival', effects);
+      else if (dg.activeRun.floor === 3) enterAbyssStory(s, effects);
+      else unlockStory(s, 'floor1_enter', effects);
+      effects.push({ type: 'SFX', id: 'portal' });
+      break;
+    }
+    case 'DUNGEON_KILL': {
+      const dg = ensureDungeon(s);
+      const run = dg.activeRun;
+      const enemy = Dungeon.ENEMIES[intent.enemyType];
+      const killId = String(intent.killId);
+      const loot = Dungeon.rollKillLoot(rng, enemy.type, { luck: Prog.lootLuck(s) });
+      run.dropSeq += 1;
+      const drop = {
+        id: 'd' + run.dropSeq, killId, enemyType: enemy.type, silver: loot.silver, stones: loot.stones,
+        itemId: loot.itemId || null, grade: loot.grade || null, floor: run.floor,
+      };
+      run.pendingDrops.push(drop);
+      if (run.pendingDrops.length > 40) run.pendingDrops.shift();
+      run.killedIds.push(killId);
+      if (run.killedIds.length > 200) run.killedIds.shift();
+      run.killed += 1;
+      run.kills[enemy.type] = (run.kills[enemy.type] || 0) + 1;
+      dg.kills += 1;
+      if (enemy.boss) { run.bossDefeated = true; run.floorCleared = true; }
+      else if (run.floor > 0 && run.floor < Dungeon.FLOOR_COUNT && run.killed >= Dungeon.floorClearTarget(run.floor)) run.floorCleared = true;
+      const xp = enemy.xp;
+      const ups = Prog.grantXp(s, { asel: xp, lia: Math.round(xp * 0.6), korban: Math.round(xp * 0.6) });
+      for (const up of ups) effects.push({ type: 'LEVEL_UP', id: up.id, lv: up.after, skills: up.newSkills });
+      grantCompanionXp(s, xp * 0.8);
+      // 스토리 동료 합류 — 1층 정화 → 카엘라, 2층 정화 → 세라.
+      if (run.floorCleared && run.floor === 1) joinCompanion(s, 'kaela', effects);
+      else if (run.floorCleared && run.floor === 2) joinCompanion(s, 'sera', effects);
+      // 길드 의뢰 연동 — 유적 탐사·현상수배 의뢰는 심연 던전 처치로 진행된다.
+      if (run.origin === 'quest' && run.questInstanceId) {
+        const idx = s.rpg.activeQuests.findIndex((q) => String(q.instanceId) === String(run.questInstanceId));
+        if (idx >= 0 && !s.rpg.activeQuests[idx].done) {
+          const inst = s.rpg.activeQuests[idx];
+          const quest = Quests.getQuest(inst.questId);
+          if (quest && quest.type !== 'escort') {
+            const nextCount = Math.min(quest.target, (inst.progress ? inst.progress.count : 0) + 1);
+            s.rpg.activeQuests[idx] = Quests.recordQuestProgress(inst, nextCount);
+            if (s.rpg.activeQuests[idx].done) effects.push({ type: 'TOAST', text: '의뢰 목표 달성 — ' + quest.name + ' · 길드 의뢰판에서 보상을 받으세요' });
+          }
+        }
+      }
+      effects.push({ type: 'DUNGEON_KILL_RESULT', killId, dropId: drop.id, enemyType: enemy.type, grade: drop.grade, itemId: drop.itemId });
+      effects.push({ type: 'SFX', id: enemy.boss ? 'boss_die' : enemy.elite ? 'die_elite' : 'die' });
+      break;
+    }
+    case 'DUNGEON_PICKUP': {
+      const dg = ensureDungeon(s);
+      const run = dg.activeRun;
+      const drop = run.pendingDrops.find((d) => d.id === String(intent.dropId));
+      run.pendingDrops = run.pendingDrops.filter((d) => d.id !== drop.id);
+      applyDropToState(s, dg, run, drop, effects);
+      break;
+    }
+    case 'DUNGEON_DESCEND': {
+      const dg = ensureDungeon(s);
+      const run = dg.activeRun;
+      run.floor += 1;
+      run.killed = 0;
+      run.kills = {};
+      run.killedIds = [];
+      run.floorCleared = false;
+      run.bossDefeated = false;
+      dg.bestFloor = Math.max(dg.bestFloor, run.floor);
+      const cfg = Dungeon.floorConfig(run.floor);
+      if (run.floor === 2) unlockStory(s, 'floor2_enter', effects);
+      else if (run.floor === 3) enterAbyssStory(s, effects);
+      pushLedger(s, '[심연] ' + run.floor + '층 진입 · ' + cfg.name + ' — ' + cfg.sub, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'DUNGEON_DESCEND_RESULT', floor: run.floor, name: cfg.name });
+      effects.push({ type: 'SFX', id: 'descend' });
+      effects.push({ type: 'TOAST', text: run.floor + '층 — ' + cfg.name });
+      break;
+    }
+    case 'DUNGEON_VICTORY': {
+      const dg = ensureDungeon(s);
+      const run = dg.activeRun;
+      // 보스 처치 순간 — 바닥에 남은 전리품(전설 포함)을 모두 자동 획득한다.
+      for (const drop of [...run.pendingDrops]) applyDropToState(s, dg, run, drop, null);
+      run.pendingDrops = [];
+      run.victory = true;
+      run.floorCleared = true;
+      dg.clears += 1;
+      dg.bossKills += 1;
+      dg.bestFloor = 3;
+      s.rpg.totals.wins += 1;
+      // 레이드 격파 보상 — 대량 은화 + 신뢰/위압(상한 클램프는 applyRep)
+      const reward = Dungeon.RAID_REWARD;
+      s.silver += reward.silver;
+      run.loot.silver += reward.silver;
+      run.loot.raidSilver = reward.silver;
+      applyRep(s, reward.trust, reward.awe, B);
+      unlockStory(s, 'ending_cleanse', effects);
+      for (const id of Dungeon.COMPANION_ORDER) if (dg.comp.joined[id]) dg.comp.affinity[id] = Math.min(100, (dg.comp.affinity[id] || 0) + 6);
+      recordVerdict(s, { kind: 'dungeon', text: '심연 던전 정복 — 불타는 심연의 군주 아즈고라스 처치 · 은화 +' + reward.silver + ' · 신뢰 +' + reward.trust + ' · 위압 +' + reward.awe });
+      pushLedger(s, '[심연] 아즈고라스 처치 — 심연의 제단 정복 · 전설 ' + run.loot.legendary + '점 · 처치 ' + run.killed + ' · 보상 은화 +' + fSilver(reward.silver) + ' · 신뢰 +' + reward.trust + ' · 위압 +' + reward.awe, { kind: 'dungeon', net: reward.silver });
+      effects.push({ type: 'DUNGEON_VICTORY_RESULT', silver: reward.silver, trust: reward.trust, awe: reward.awe });
+      effects.push({ type: 'SFX', id: 'victory' });
+      break;
+    }
+    case 'DUNGEON_NEXT_RUN': {
+      const dg = ensureDungeon(s);
+      const prev = dg.activeRun;
+      dg.runs += 1;
+      dg.activeRun = Dungeon.createRun({ id: 'run-' + s.seed + '-' + s.turn + '-' + dg.runs, origin: prev.origin, returnPhase: prev.returnPhase, questInstanceId: prev.questInstanceId, eventId: prev.eventId, startedTurn: s.turn });
+      dg.activeRun.title = prev.title;
+      pushLedger(s, '[심연] 다음 회차 시작 — 1층 ' + Dungeon.floorConfig(1).name, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'SFX', id: 'portal' });
+      break;
+    }
+    case 'DUNGEON_DEFEAT': {
+      const dg = ensureDungeon(s);
+      const run = dg.activeRun;
+      run.defeated = true;
+      const loss = Math.min(s.silver, Math.floor(s.silver * 0.10));
+      s.silver -= loss;
+      pushLedger(s, '[심연] 원정 실패 — 심연에 쓰러졌다 · 은화 ' + fSilver(loss) + ' 상실', { kind: 'dungeon', net: -loss });
+      recordVerdict(s, { kind: 'dungeon', text: '심연 던전 패배 — 은화 ' + Math.round(loss) + ' 상실' });
+      effects.push({ type: 'SFX', id: 'defeat' });
+      effects.push({ type: 'TOAST', text: '심연에 쓰러졌다 · 은화 ' + loss + ' 상실' });
+      break;
+    }
+    case 'DUNGEON_EXIT': {
+      const dg = ensureDungeon(s);
+      const run = dg.activeRun;
+      const back = run.returnPhase === 'TRANSIT' ? 'TRANSIT' : 'HUB';
+      if (!run.defeated) dg.bestFloor = Math.max(dg.bestFloor, run.floor);
+      const summary = '은화 +' + run.loot.silver + ' · 강화석 +' + run.loot.stones + ' · 장비 ' + run.loot.items + '점' + (run.victory ? ' · 승리' : run.defeated ? ' · 패배' : ' · 귀환');
+      pushLedger(s, '[심연] ' + (run.victory ? '승리 귀환' : run.defeated ? '패배 귀환' : '귀환') + ' — ' + summary, { kind: 'dungeon', net: run.loot.silver });
+      if (run.origin === 'event' && back === 'TRANSIT') {
+        s.event = null;
+        s.eventsThisTrip += 1;
+      }
+      dg.activeRun = null;
+      s.phase = back;
+      effects.push({ type: 'SFX', id: 'arrive' });
+      effects.push({ type: 'TOAST', text: '잿빛 길드로 귀환 — ' + summary });
+      break;
+    }
+    case 'DUNGEON_EQUIP': {
+      const dg = ensureDungeon(s);
+      const inst = Dungeon.findInstance(dg, String(intent.uid));
+      const g = Dungeon.getDungeonGear(inst.itemId);
+      dg.equipped[g.slot] = inst.uid;
+      effects.push({ type: 'SFX', id: 'paper' });
+      break;
+    }
+    case 'DUNGEON_UNEQUIP': {
+      const dg = ensureDungeon(s);
+      dg.equipped[intent.slot] = null;
+      effects.push({ type: 'SFX', id: 'paper' });
+      break;
+    }
+    case 'DUNGEON_SALVAGE': {
+      const dg = ensureDungeon(s);
+      const inst = Dungeon.findInstance(dg, String(intent.uid));
+      const g = Dungeon.getDungeonGear(inst.itemId);
+      const val = Dungeon.salvageValue(g);
+      dg.inventory = dg.inventory.filter((it) => it.uid !== inst.uid);
+      s.silver += val.silver;
+      dg.stones += val.stones;
+      dg.salvaged += 1;
+      pushLedger(s, '[심연] 장비 분해 · ' + g.name + ' → +' + fSilver(val.silver) + ' 은화 · 강화석 +' + val.stones, { kind: 'dungeon', net: val.silver });
+      effects.push({ type: 'SFX', id: 'coin' });
+      effects.push({ type: 'TOAST', text: g.name + ' 분해 — +' + val.silver + ' 은화 · 강화석 +' + val.stones });
+      break;
+    }
+    /* ── 거점 마을 · 용병/스토리 동료 · 스토리 연대기 ── */
+    case 'DUNGEON_WARP': {
+      const dg = ensureDungeon(s);
+      const run = dg.activeRun;
+      const f = Number(intent.floor);
+      run.floor = f;
+      run.killed = 0; run.kills = {}; run.killedIds = [];
+      run.floorCleared = false; run.bossDefeated = false; run.victory = false; run.defeated = false;
+      if (f >= 1) { originFixForWarp(run, f); if (dg.elixir) { run.elixirUsed = true; dg.elixir = false; } }
+      dg.bestFloor = Math.max(dg.bestFloor, f);
+      const cfg = Dungeon.floorConfig(f);
+      if (f === 1) unlockStory(s, 'floor1_enter', effects);
+      else if (f === 2) unlockStory(s, 'floor2_enter', effects);
+      else if (f === 3) enterAbyssStory(s, effects);
+      pushLedger(s, '[심연] 심연의 규열 포탈 → ' + f + '층 ' + cfg.name, { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'DUNGEON_DESCEND_RESULT', floor: f, name: cfg.name });
+      effects.push({ type: 'SFX', id: 'portal' });
+      effects.push({ type: 'TOAST', text: f + '층 — ' + cfg.name });
+      break;
+    }
+    case 'DUNGEON_TO_VILLAGE': {
+      const dg = ensureDungeon(s);
+      const run = dg.activeRun;
+      if (!run.defeated) dg.bestFloor = Math.max(dg.bestFloor, run.floor);
+      pushLedger(s, '[심연] 거점 마을 귀환 — 은화 +' + run.loot.silver + ' · 장비 ' + run.loot.items + '점', { kind: 'dungeon', net: run.loot.silver });
+      dg.activeRun = Dungeon.createRun({ id: 'town-' + s.seed + '-' + s.turn + '-' + (dg.runs + 1), origin: 'village', returnPhase: 'HUB', startedTurn: s.turn });
+      dg.activeRun.floor = 0; dg.activeRun.title = '아르덴 성 거점';
+      dg.runs += 1;
+      effects.push({ type: 'SFX', id: 'portal' });
+      effects.push({ type: 'TOAST', text: '아르덴 성 거점으로 귀환 — 은화 +' + run.loot.silver + ' · 장비 ' + run.loot.items + '점' });
+      break;
+    }
+    case 'DUNGEON_INN': {
+      pushLedger(s, '[거점] 모닥불 곁에서 쉬었다 — 파티 체력·마나 회복 · 물약 보충', { kind: 'dungeon', net: 0 });
+      effects.push({ type: 'DUNGEON_REST' });
+      effects.push({ type: 'SFX', id: 'potion' });
+      effects.push({ type: 'TOAST', text: '모닥불 곁에서 쉬었다 — 파티 체력·마나 회복 · 물약 보충' });
+      break;
+    }
+    case 'DUNGEON_BUY_POTION': {
+      const dg = ensureDungeon(s);
+      const cost = { hp: 15, mp: 15, elixir: 40 }[intent.kind];
+      s.silver -= cost;
+      if (intent.kind === 'elixir') dg.elixir = true;
+      const label = { hp: '체력 물약 보충', mp: '마나 물약 보충', elixir: '전투 영약(다음 원정 공격력 +15%) 구매' }[intent.kind];
+      pushLedger(s, '[거점] 연금술사 · ' + label + ' · −' + fSilver(cost) + ' 은화', { kind: 'dungeon', net: -cost });
+      effects.push({ type: 'DUNGEON_BUY_RESULT', kind: intent.kind, cost });
+      effects.push({ type: 'SFX', id: 'coin' });
+      effects.push({ type: 'TOAST', text: label + ' — −' + cost + ' 은화' });
+      break;
+    }
+    case 'DUNGEON_HIRE': {
+      const dg = ensureDungeon(s);
+      const def = Dungeon.MERCENARIES[intent.mercId];
+      s.silver -= def.cost;
+      dg.merc.roster.push(def.id);
+      if (dg.comp.active.length + dg.merc.active.length < Dungeon.MAX_ACTIVE_EXTRA) dg.merc.active.push(def.id);
+      pushLedger(s, '[용병 길드] 용병 영입 · ' + def.name + ' — ' + def.role + ' · −' + fSilver(def.cost) + ' 은화', { kind: 'dungeon', net: -def.cost });
+      effects.push({ type: 'DUNGEON_HIRE_RESULT', id: def.id, name: def.name });
+      effects.push({ type: 'SFX', id: 'seal' });
+      effects.push({ type: 'TOAST', text: '용병 영입 — ' + def.name + ' (' + def.role + ')' });
+      break;
+    }
+    case 'DUNGEON_TOGGLE_ALLY': {
+      const dg = ensureDungeon(s);
+      const id = String(intent.id);
+      const isMerc = !!Dungeon.MERCENARIES[id];
+      const arr = isMerc ? dg.merc.active : dg.comp.active;
+      const i = arr.indexOf(id);
+      if (i >= 0) arr.splice(i, 1); else arr.push(id);
+      const nm = Dungeon.allyDef(id).name;
+      effects.push({ type: 'SFX', id: 'tap' });
+      effects.push({ type: 'TOAST', text: nm + (i >= 0 ? ' 동행 해제' : ' 원정대 합류') });
+      break;
+    }
+    case 'DUNGEON_STORY_CHOICE': {
+      const dg = ensureDungeon(s);
+      const beat = Story.getBeat(String(intent.beatId));
+      const idx = Number(intent.choiceIndex);
+      const choice = beat.choices[idx];
+      dg.story.choices[beat.id] = idx;
+      if (choice.affinity) {
+        for (const [id, n] of Object.entries(choice.affinity)) {
+          if (dg.comp.affinity[id] != null) dg.comp.affinity[id] = Math.max(0, Math.min(100, dg.comp.affinity[id] + n));
+        }
+      }
+      effects.push({ type: 'STORY_REPLY', beatId: beat.id, reply: choice.reply || '' });
+      effects.push({ type: 'SFX', id: 'paper' });
+      break;
+    }
+    case 'DUNGEON_STORY_SEEN': {
+      const dg = ensureDungeon(s);
+      const id = String(intent.beatId);
+      dg.story.unseen = dg.story.unseen.filter((x) => x !== id);
+      if (!dg.story.seen.includes(id)) {
+        dg.story.seen.push(id);
+        const beat = Story.getBeat(id);
+        if (beat) pushLedger(s, '[연대기] ' + beat.kicker + ' — ' + beat.title, { kind: 'story', net: 0 });
+      }
       break;
     }
     default:

@@ -11,7 +11,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 /** 대륙 스케일 — 도시 간격·지형·바다·카메라 한계를 이 값 하나로 넓힌다(지도 1.6배).
     도시·마차·핀의 크기는 그대로 두고 '거리'만 벌려 오밀조밀함을 없앤다. */
-export const MAP = 1.6;
+export const MAP = 2.2;
 
 const CITY_BASE = {
   arden: { x: 0, z: -20, name: '아르덴 성' },
@@ -1226,6 +1226,75 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   // 도시 자체도 탭 대상 — 핀을 정확히 못 눌러도 도시를 누르면 열린다.
   for (const [id, g] of Object.entries(cityGroups)) g.userData.cityId = id;
 
+  // ── 심연 던전·레이드 랜드마크 3종 — 거대 세계지도 위에서 바로 보이고 탭하면 심연으로 진입 ──
+  const DUNGEON_SPOTS = [
+    { id: 'crypt', name: '고딕 지하묘지', bx: -24, bz: 6, kind: 'crypt', col: 0x8fb8e0 },
+    { id: 'altar', name: '불타는 심연 제단 · 레이드', bx: 18, bz: 14, kind: 'altar', col: 0xff5a1a },
+    { id: 'gate', name: '잊힌 심연의 관문', bx: 24, bz: 10, kind: 'gate', col: 0xb06bff },
+  ];
+  const dungeonLandmarks = [];
+  const lmStone = mat(0x4a463f, { roughness: 0.95 });
+  const lmDark = mat(0x1e1b18, { roughness: 1 });
+  const lmFlame = emis(0xff8a2a, 2.6);
+  const lmHole = new THREE.MeshBasicMaterial({ color: 0x030407 });
+  for (const sp of DUNGEON_SPOTS) {
+    const x = sp.bx * MAP, z = sp.bz * MAP;
+    const base = Math.max(0.3, heightAt(x, z));
+    const g = new THREE.Group();
+    g.position.set(x, base, z);
+    g.scale.setScalar(1.25);
+    if (sp.kind === 'crypt') {
+      // 고딕 지하묘지 — 석조 영묘 입구 · 첨두 아치 · 계단 · 횃불
+      g.add(shadowize(box(7.2, 5.2, 2.4, lmStone, 0, 2.6, 0)));
+      g.add(box(8.0, 0.7, 3.0, lmDark, 0, 5.4, 0));
+      g.add(box(2.6, 3.6, 0.4, lmHole, 0, 1.8, 1.25));
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.26, 6, 16, Math.PI), lmStone); arch.position.set(0, 3.6, 1.35); g.add(arch);
+      g.add(box(0.5, 4.0, 0.5, lmStone, -1.5, 2.0, 1.4), box(0.5, 4.0, 0.5, lmStone, 1.5, 2.0, 1.4));
+      g.add(box(5.0, 0.35, 1.0, lmDark, 0, 0.2, 2.1), box(4.2, 0.35, 0.9, lmDark, 0, 0.55, 1.6));
+      for (const sx of [-2.9, 2.9]) {
+        g.add(box(0.55, 5.4, 0.75, lmStone, sx, 2.7, 1.45));
+        const f = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.8, 6), lmFlame); f.position.set(sx, 4.7, 1.8); g.add(f);
+      }
+      // 푸른 영혼빛 문
+      const soul = box(2.0, 3.0, 0.1, emis(sp.col, 1.2), 0, 1.8, 1.22); soul.material.transparent = true; soul.material.opacity = 0.55; g.add(soul);
+    } else if (sp.kind === 'altar') {
+      // 불타는 심연 제단(보스 레이드 입구) — 흑요석 단 · 뿔 기둥 · 거대 화로 · 뿔 해골 아이콘
+      g.add(box(9.0, 0.6, 7.0, lmDark, 0, 0.3, 0), box(7.0, 0.6, 5.2, lmStone, 0, 0.9, 0), box(5.0, 0.6, 3.4, lmDark, 0, 1.5, 0));
+      for (const sx of [-3.4, 3.4]) {
+        g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.85, 5.4, 7), lmStone));
+        g.children[g.children.length - 1].position.set(sx, 3.6, -1.8);
+        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.4, 2.2, 6), lmDark); horn.position.set(sx * 1.22, 6.4, -1.8); horn.rotation.z = sx > 0 ? -0.55 : 0.55; g.add(horn);
+        const fire = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.5, 7), lmFlame); fire.position.set(sx, 5.2, 1.4); g.add(fire);
+      }
+      const core = box(2.2, 1.4, 1.2, lmFlame, 0, 2.6, 0); g.add(core);
+      // 뿔 달린 해골 보스 아이콘 — 떠서 빙빙 회전
+      const skull = new THREE.Group(); skull.position.set(0, 6.8, 0);
+      const hd = new THREE.Mesh(new THREE.IcosahedronGeometry(0.9, 1), emis(0xff3a1a, 2.2)); hd.scale.set(1, 0.9, 0.95); skull.add(hd);
+      for (const sx of [-1, 1]) {
+        const h1 = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.1, 6), lmDark); h1.position.set(sx * 0.8, 0.7, 0); h1.rotation.z = sx * -0.7; skull.add(h1);
+        const h2 = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.8, 6), lmDark); h2.position.set(sx * 1.3, 1.2, 0); h2.rotation.z = sx * -1.25; skull.add(h2);
+      }
+      g.add(skull);
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.08, 5, 26), emis(0xff7a2a, 2.0)); halo.rotation.x = Math.PI / 2; halo.position.set(0, 5.6, 0); g.add(halo);
+      g.userData.skull = skull; g.userData.halo = halo;
+    } else {
+      // 잊힌 심연의 관문 — 부서진 고딕 아치 + 보랏빛 룬
+      g.add(box(0.9, 5.6, 1.0, lmStone, -2.0, 2.8, 0), box(0.9, 4.2, 1.0, lmStone, 2.0, 2.1, 0));
+      const arc = new THREE.Mesh(new THREE.TorusGeometry(2.0, 0.34, 6, 16, Math.PI), lmStone); arc.position.set(0, 4.6, 0); g.add(arc);
+      const rift = box(3.0, 4.4, 0.12, emis(sp.col, 1.6), 0, 2.3, 0); rift.material.transparent = true; rift.material.opacity = 0.66; g.add(rift);
+      g.add(box(4.6, 0.4, 1.6, lmDark, 0, 0.2, 0.6));
+    }
+    // 탭 판정용 투명 구
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(5.2, 8, 6), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+    hit.position.set(0, 3.4, 0);
+    g.add(hit);
+    g.traverse((o) => { if (o.isMesh) o.userData.cityId = 'dungeon:' + sp.id; });
+    hit.userData.cityId = 'dungeon:' + sp.id;
+    pinPickables.push(hit);
+    scene.add(g);
+    dungeonLandmarks.push({ ...sp, group: g, x, z });
+  }
+
   let pinsOn = false, pinDest = null, pinHere = null;
   function setCityPins(on, dest = null, here = null) {
     const next = !!on;
@@ -1537,12 +1606,26 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
   const flies = new THREE.Points(flyGeo, new THREE.PointsMaterial({ color: 0xffca86, size: 0.1, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false }));
   scene.add(flies);
 
-  // ── 후처리
-  const composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.45, 0.5, 0.88);
-  composer.addPass(bloom);
-  composer.addPass(new OutputPass());
+  // ── 후처리 — EffectComposer/Bloom 초기화·렌더 실패 시 기본 renderer.render로 자동 폴백(검은 화면 방지)
+  let composer = null, bloom = null, basicFallback = false;
+  try {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.45, 0.5, 0.88);
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+  } catch (e) {
+    composer = null; bloom = null; basicFallback = true;
+  }
+  function renderFrame() {
+    if (composer && !basicFallback) {
+      try { composer.render(); return; } catch (e) { basicFallback = true; composer = null; }
+    }
+    renderer.render(scene, camera);
+  }
+  // WebGL 컨텍스트 로스트 복구 — 캔버스가 검게 죽지 않게
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; }, false);
+  canvas.addEventListener('webglcontextrestored', () => { try { resize(); } catch (e) { /* */ } clock.getDelta(); if (alive && !raf) raf = requestAnimationFrame(frame); }, false);
 
   // ── 카메라 오빗
   const orbit = {
@@ -1758,6 +1841,14 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
       }
     }
 
+    // 심연 랜드마크 — 레이드 제단의 뿔 해골·고리 회전
+    for (const lm of dungeonLandmarks) {
+      const sk = lm.group.userData.skull;
+      if (sk) { sk.rotation.y = t * 0.8; sk.position.y = 6.8 + Math.sin(t * 1.9) * 0.25; }
+      const hl = lm.group.userData.halo;
+      if (hl) hl.rotation.z = t * 0.9;
+    }
+
     // 카메라
     if (orbit.auto && performance.now() - orbit.lastInput > 3500) orbit.des.theta += dt * 0.035;
     orbit.theta += (orbit.des.theta - orbit.theta) * Math.min(1, dt * 3);
@@ -1925,7 +2016,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
       if (caravanRig.lantern) caravanRig.lantern.scale.setScalar(0.94 + Math.sin(t * 8) * 0.08);
     }
 
-    composer.render();
+    renderFrame();
     renderCount++;
     raf = requestAnimationFrame(frame);
   }
@@ -1943,13 +2034,12 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
     applyView();
   }
   function resize() {
-    const w = canvas.clientWidth || window.innerWidth;
-    const h = canvas.clientHeight || window.innerHeight;
+    const w = Math.max(1, canvas.clientWidth || window.innerWidth || 1);
+    const h = Math.max(1, canvas.clientHeight || window.innerHeight || 1);
     renderer.setSize(w, h, false);
-    composer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    bloom.setSize(w, h);
+    if (composer) { try { composer.setSize(w, h); bloom?.setSize?.(w, h); } catch (e) { basicFallback = true; composer = null; renderer.setSize(w, h, false); } }
     applyView();
   }
 
@@ -1980,6 +2070,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
     setOverview,
     cityScreens,
     get mapScale() { return MAP; },
+    get fallbackBasic() { return basicFallback; },
     playCamp,
     focusCity(id) { setScene({ mode: 'city', city: id }); },
     stats() {
@@ -2031,7 +2122,7 @@ export function createWorld(canvas, { reducedMotion = false } = {}) {
         if (o.geometry) o.geometry.dispose();
         if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.map?.dispose?.(); m.dispose(); });
       });
-      composer.dispose?.();
+      composer?.dispose?.();
       pmrem.dispose();
       renderer.dispose();
     },
