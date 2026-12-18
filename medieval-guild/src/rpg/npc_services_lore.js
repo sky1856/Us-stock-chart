@@ -311,7 +311,9 @@ function validateState(state) {
   if (!Array.isArray(state.blessings)) return null;
   for (const b of state.blessings) {
     if (!isPlainObject(b) || !Object.hasOwn(BLESSINGS, b.id)) return null;
+    if (!isNonNegInt(b.grantedAtTick, Number.MAX_SAFE_INTEGER)) return null;
     if (!isNonNegInt(b.expiresAtTick, Number.MAX_SAFE_INTEGER)) return null;
+    if (b.grantedAtTick >= b.expiresAtTick) return null;
     if (b.stacks !== 1) return null;
   }
   if (!isPlainObject(state.equipment) || !isPlainObject(state.ledger)) return null;
@@ -634,8 +636,12 @@ export function receiveBlessing(state, request) {
   });
 }
 
+// 활성 구간은 반개구간 [grantedAtTick, expiresAtTick): 수령 전 틱에서는
+// 아직 활성이 아니고, 만료 틱에서는 이미 활성이 아니다.
 export function activeBlessings(state, nowTick = 0) {
   const base = validateState(state);
   if (base === null || !isNonNegInt(nowTick, Number.MAX_SAFE_INTEGER)) return null;
-  return base.blessings.filter((b) => b.expiresAtTick > nowTick);
+  return base.blessings.filter(
+    (b) => b.grantedAtTick <= nowTick && nowTick < b.expiresAtTick,
+  );
 }

@@ -288,6 +288,23 @@ check('expired blessing restarts from now', b4.ok && b4.renewed === false
   && b4.blessing.expiresAtTick === 600);
 eq('active blessings at 550', activeBlessings(b4.state, 550).map((b) => b.id), ['salt_ward']);
 eq('active blessings invalid state', activeBlessings(null, 0), null);
+// 활성 구간 경계 [grantedAtTick, expiresAtTick): 100틱 수령 salt_ward(100틱 지속)
+const bound = receiveBlessing(createNpcServiceState({ silver: '287.2089609' }),
+  { requestId: 'bless-boundary', blessingId: 'salt_ward', nowTick: 100 });
+check('boundary blessing granted/expires', bound.ok
+  && bound.blessing.grantedAtTick === 100 && bound.blessing.expiresAtTick === 200);
+eq('boundary granted-1 (99) inactive', activeBlessings(bound.state, 99), []);
+eq('boundary granted (100) active',
+  activeBlessings(bound.state, 100).map((b) => b.id), ['salt_ward']);
+eq('boundary expires-1 (199) active',
+  activeBlessings(bound.state, 199).map((b) => b.id), ['salt_ward']);
+eq('boundary expires (200) inactive', activeBlessings(bound.state, 200), []);
+eq('boundary silver precision preserved', bound.state.silver, '247.2089609');
+const boundReplay = receiveBlessing(bound.state,
+  { requestId: 'bless-boundary', blessingId: 'salt_ward', nowTick: 100 });
+check('boundary replay idempotent no charge', boundReplay.replayed
+  && boundReplay.chargedNow === '0' && boundReplay.state.silver === '247.2089609'
+  && boundReplay.state.blessings.length === 1);
 for (const [name, req, code] of [
   ['unknown blessing', { requestId: 'bx1', blessingId: 'nope' }, 'UNKNOWN_BLESSING'],
   ['proto blessing', { requestId: 'bx2', blessingId: '__proto__' }, 'UNKNOWN_BLESSING'],
