@@ -46,8 +46,23 @@ check('default export 일치', defaultExport.ENCOUNTERS === ENCOUNTERS
 // ---------------------------------------------------------- RNG 양쪽 호환
 check('drawRng 함수형', drawRng(() => 0.5) === 0.5);
 check('drawRng {next()}', drawRng({ next: () => 0.25 }) === 0.25);
-check('drawRng 1 clamp', drawRng(() => 1) < 1);
-check('drawRng 없음/NaN 0', drawRng(undefined) === 0 && drawRng(() => NaN) === 0);
+check('drawRng 경계 0/0.999999 정상', drawRng(() => 0) === 0 && drawRng(() => 0.999999) === 0.999999);
+// 누락·비정상 RNG는 성공값 0으로 고치지 않고 NaN(오류)으로 보고한다 (닷 반례)
+for (const [label, badRng] of [
+  ['undefined', undefined], ['null', null], ['숫자', 0.5], ['문자열', 'rng'],
+  ['빈 객체', {}], ['next 비함수', { next: 0.5 }], ['next null', { next: null }],
+  ['NaN 반환', () => NaN], ['Infinity 반환', () => Infinity],
+  ['-Infinity 반환', () => -Infinity], ['1 반환(범위 밖)', () => 1],
+  ['1.5 반환', () => 1.5], ['음수 반환', () => -0.001],
+  ['문자열 반환', () => '0.1'], ['null 반환', () => null],
+  ['undefined 반환', () => undefined], ['boolean 반환', () => true],
+  ['객체 반환', () => ({})], ['{next} NaN 반환', { next: () => NaN }],
+  ['{next} 1 반환', { next: () => 1 }],
+  ['예외 던짐', () => { throw new Error('rng boom'); }],
+  ['{next} 예외 던짐', { next: () => { throw new Error('rng boom'); } }],
+]) {
+  check(`drawRng 비정상 ${label} -> NaN`, Number.isNaN(drawRng(badRng)));
+}
 
 // ---------------------------------------------------------- 층별 추첨
 {
@@ -231,6 +246,97 @@ check('create 정상',
     frozenSave(10), 'drink', seq(0.1, 0));
   check('hp 없는 save는 hpDelta 보고만',
     noHp.ok && noHp.outcome.hpDelta === 35 && !('hp' in noHp.save));
+}
+
+// ---------------------------------------------------------- 누락·비정상 RNG 전체 거부 (닷 반례)
+// 은화·HP·효과·수령 원장·state가 전부 불변이어야 한다. save/state 참조 동일성으로 증명.
+{
+  const mkSave = () => Object.freeze({
+    silver: 287.20896, hp: 80, maxHp: 100,
+    claimedEventIds: Object.freeze(['evt_prior']),
+    activeEffects: Object.freeze([Object.freeze({ id: 'prior_effect' })]),
+  });
+  const unchanged = (r, state, save) => !r.ok && r.reason === 'invalid_rng'
+    && r.outcome === null && r.state === state && r.save === save
+    && save.silver === 287.20896 && save.hp === 80
+    && save.claimedEventIds.length === 1 && save.claimedEventIds[0] === 'evt_prior'
+    && save.activeEffects.length === 1 && state.resolved === false;
+
+  // 닷 반례 그대로: RNG를 빼면 밀수꾼 rob가 성공 처리되어 +150 지급되던 문제
+  {
+    const state = createEncounterEvent({ eventId: 'evt_smuggler_no_rng', encounterId: 'merchant_salt_smuggler', floor: 10 });
+    const save = mkSave();
+    const r = resolveEncounterChoice(state, save, 'rob', undefined);
+    check('닷 반례: RNG 누락 시 밀수꾼 +150 미지급·전부 불변', unchanged(r, state, save));
+    // 원장이 소비되지 않았으므로 정상 RNG로 재시도하면 그때 한 번만 정산된다
+    const retry = resolveEncounterChoice(state, save, 'rob', seq(0.1, 0));
+    check('invalid_rng 후 정상 RNG 재시도 1회 정산',
+      retry.ok && retry.outcome.rolledSilver === 150
+      && Math.abs(retry.save.silver - 437.20896) < 1e-9
+      && retry.save.claimedEventIds.includes('evt_smuggler_no_rng'));
+  }
+
+  // 누락/형식 오류 RNG (비용 있는 선택지: 비용도 차감되면 안 됨)
+  for (const [label, badRng] of [
+    ['undefined', undefined], ['null', null], ['숫자', 0], ['문자열', 'rng'],
+    ['빈 객체', {}], ['next 비함수', { next: 0.5 }],
+  ]) {
+    const state = createEncounterEvent({ eventId: 'evt_no_rng', encounterId: 'merchant_salt_smuggler', floor: 10 });
+    const save = mkSave();
+    const r = resolveEncounterChoice(state, save, 'buy_salt', badRng);
+    check(`RNG 누락/형식오류 ${label} 거부·비용 포함 전부 불변`, unchanged(r, state, save));
+  }
+
+  // 첫 추첨(판정) 비정상: 함수형/{next()} 양쪽, 두 번째 추첨은 소비하지 않음
+  for (const bad of [NaN, Infinity, -Infinity, -0.001, 1, 1.5, '0.1', null, undefined, true]) {
+    for (const make of [seq, seqNext]) {
+      const state = createEncounterEvent({ eventId: 'evt_bad_judge', encounterId: 'chest_cursed_iron', floor: 3 });
+      const save = mkSave();
+      const rng = make(bad, 0);
+      const r = resolveEncounterChoice(state, save, 'open', rng);
+      check(`첫 추첨 비정상 ${String(bad)} 거부·전부 불변·2차 미소비`,
+        unchanged(r, state, save) && rng.draws() === 1);
+    }
+  }
+
+  // 두 번째 추첨(은화) 비정상: 첫 판정이 성공이어도 전체 거부 (보상·효과·원장 불변)
+  for (const bad of [NaN, Infinity, -Infinity, -0.001, 1, 2, '0', null, undefined]) {
+    for (const make of [seq, seqNext]) {
+      const state = createEncounterEvent({ eventId: 'evt_bad_silver', encounterId: 'altar_ancient_blood', floor: 5 });
+      const save = mkSave();
+      const rng = make(0.1, bad); // 판정 성공 + 효과(blood_fury) 예정이었음
+      const r = resolveEncounterChoice(state, save, 'offer_blood', rng);
+      check(`두 번째 추첨 비정상 ${String(bad)} 전체 거부·효과 포함 전부 불변`,
+        unchanged(r, state, save) && rng.draws() === 2);
+    }
+  }
+
+  // RNG가 예외를 던지는 경우 (첫/두 번째 추첨 모두)
+  {
+    const state = createEncounterEvent({ eventId: 'evt_throw1', encounterId: 'merchant_salt_smuggler', floor: 10 });
+    const save = mkSave();
+    const r = resolveEncounterChoice(state, save, 'rob', () => { throw new Error('boom'); });
+    check('RNG 예외(첫 추첨) 거부·전부 불변', unchanged(r, state, save));
+    let calls = 0;
+    const state2 = createEncounterEvent({ eventId: 'evt_throw2', encounterId: 'merchant_salt_smuggler', floor: 10 });
+    const save2 = mkSave();
+    const r2 = resolveEncounterChoice(state2, save2, 'rob', {
+      next: () => { calls += 1; if (calls === 2) throw new Error('boom'); return 0.1; },
+    });
+    check('RNG 예외(두 번째 추첨) 전체 거부·전부 불변',
+      unchanged(r2, state2, save2) && calls === 2);
+  }
+
+  // rollEncounter도 누락·비정상 RNG면 인카운터를 만들지 않는다
+  for (const [label, badRng] of [
+    ['undefined', undefined], ['null', null], ['빈 객체', {}],
+    ['NaN', () => NaN], ['Infinity', () => Infinity], ['1', () => 1],
+    ['음수', () => -0.5], ['문자열 반환', () => '0.5'],
+    ['{next} NaN', { next: () => NaN }],
+    ['예외', () => { throw new Error('boom'); }],
+  ]) {
+    check(`rollEncounter 비정상 RNG ${label} -> null`, rollEncounter(5, badRng) === null);
+  }
 }
 
 // ---------------------------------------------------------- 전 인카운터 스모크 (성공/실패 양쪽)

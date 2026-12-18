@@ -7,6 +7,10 @@
 // 추첨 수 규약: rollEncounter 성공 시 정확히 1회, resolveEncounterChoice 수락 시
 // 정확히 2회(성공 판정 -> 은화). 거부(무효 선택지/미지 인카운터/층 범위 밖/중복
 // 이벤트 ID/오염 잔액/은화 부족 등) 시에는 RNG를 한 번도 소비하지 않는다.
+// RNG 누락·형식 오류·예외·비정상 반환값(NaN/Infinity/문자열 등/[0,1) 범위 밖)은
+// 성공값(0 등)으로 고치지 않고 오류로 거부한다: rollEncounter는 null,
+// resolveEncounterChoice는 invalid_rng이며 은화·HP·효과·수령 원장 전부 불변이다.
+// 두 번째 추첨이 비정상이면 첫 판정 결과까지 버리고 전체를 거부한다.
 // 정산 규약: 보상(은화·체력)과 처리 완료 이벤트 ID를 한 반환 save에 원자적으로
 // 담는다. 같은 이벤트 ID 재정산은 보상 0·무변경(already_claimed)으로 차단된다.
 // 소수 은화 보존: 잔액 287.20896 같은 소수는 내림/반올림 없이 그대로 계산한다.
@@ -16,12 +20,21 @@
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
-// rng 양쪽 호환 추첨. 반환값은 [0, 1) 로 고정한다(1이 와도 마지막 칸을 넘지 않음).
+// rng 양쪽 호환 추첨. 정상 반환값은 [0, 1) 유한 숫자뿐이다.
+// 누락/형식 오류/예외/NaN/Infinity/비숫자/[0,1) 범위 밖(1 포함)은 NaN을 반환해
+// 호출자가 오류로 거부하게 한다. 0 같은 성공값으로 절대 대체하지 않는다.
 export function drawRng(rng) {
-  const v = typeof rng === 'function' ? rng()
-    : rng && typeof rng.next === 'function' ? rng.next() : NaN;
-  return Number.isFinite(v) ? clamp(v, 0, 0.999999) : 0;
+  let v;
+  try {
+    if (typeof rng === 'function') v = rng();
+    else if (rng && typeof rng.next === 'function') v = rng.next();
+    else return NaN;
+  } catch {
+    return NaN;
+  }
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1 ? v : NaN;
 }
+const isValidDraw = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1;
 
 export const FLOOR_MIN = 1;
 export const FLOOR_MAX = 30;
@@ -463,11 +476,14 @@ export function encountersForFloor(floor) {
 
 // 층별 가중 추첨. 성공 시 RNG 정확히 1회 소비.
 // 층 범위 밖이거나 등장 가능한 인카운터가 없으면 null, RNG 미소비.
+// RNG 누락·비정상 반환값이면 인카운터를 만들지 않고 null(오류).
 export function rollEncounter(floor, rng) {
   const pool = encountersForFloor(floor);
   if (!pool.length) return null;
+  const draw = drawRng(rng);
+  if (!isValidDraw(draw)) return null;
   const total = pool.reduce((s, e) => s + e.weight, 0);
-  let roll = drawRng(rng) * total;
+  let roll = draw * total;
   for (const e of pool) { roll -= e.weight; if (roll < 0) return e; }
   return pool[pool.length - 1];
 }
@@ -504,7 +520,9 @@ export function validateEncounterSave(save) {
 // 선택지 판정 + 보상/페널티 정산(원자적).
 // state = createEncounterEvent 결과, save = {silver, hp?, maxHp?, claimedEventIds?}.
 // 수락 시 RNG 정확히 2회: ① 성공 판정 ② 은화 추첨(범위가 한 점이어도 소비).
-// 거부 시 state/save는 입력 참조 그대로, outcome=null, RNG 미소비.
+// 거부 시 state/save는 입력 참조 그대로, outcome=null.
+// (사전 거부 사유는 RNG 미소비. invalid_rng는 비정상 추첨 지점에서 중단하며,
+//  두 번째 추첨이 비정상이면 첫 판정까지 버려 은화·HP·효과·원장이 전부 불변.)
 // 은화 손실은 잔액을 0 아래로 내리지 않으며 실제 적용분을 silverDelta로 보고한다.
 // hp가 save에 있으면 [0, maxHp]로 clamp해 적용하고, 없으면 hpDelta만 보고한다.
 export function resolveEncounterChoice(state, save, choiceId, rng) {
@@ -528,11 +546,16 @@ export function resolveEncounterChoice(state, save, choiceId, rng) {
   if (claimed.includes(state.eventId)) return reject('already_claimed');
   if (choice.costSilver > save.silver) return reject('insufficient_silver');
 
-  // 여기부터 수락: 추첨 2회 고정.
-  const success = drawRng(rng) < choice.successChance;
+  // 여기부터 추첨 2회 고정. 어느 추첨이든 누락·비정상이면 전체 거부(invalid_rng):
+  // 비용 차감·보상·HP·효과·처리 ID 기록을 하나도 적용하지 않는다.
+  const judgeDraw = drawRng(rng);
+  if (!isValidDraw(judgeDraw)) return reject('invalid_rng');
+  const success = judgeDraw < choice.successChance;
   const result = success ? choice.success : choice.failure;
   const span = result.silverMax - result.silverMin;
-  const rolledSilver = result.silverMin + Math.floor(drawRng(rng) * (span + 1));
+  const silverDraw = drawRng(rng);
+  if (!isValidDraw(silverDraw)) return reject('invalid_rng');
+  const rolledSilver = result.silverMin + Math.floor(silverDraw * (span + 1));
 
   const afterCost = save.silver - choice.costSilver;
   const appliedSilver = Math.max(rolledSilver, -afterCost);
