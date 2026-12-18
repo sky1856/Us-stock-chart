@@ -9,6 +9,7 @@ import {
   consumedInstanceIds, isInstanceConsumed, findItemInstance,
   planInstanceConsumption, validateCraftMaterials, canCraft,
   rollCraftedAffixes, summarizeCraftedStats, craftItem,
+  disposeCraftedItem, isCraftedItemDisposed,
 } from '../src/rpg/crafted_recipes.js';
 
 let pass = 0; let fail = 0;
@@ -407,7 +408,10 @@ check('required level invalid null',
   check('consumed item revived invalid', normalizeCraftedState(revived) === null);
   const noResult = clone(r.state);
   noResult.items = [];
-  check('ledger without result invalid', normalizeCraftedState(noResult) === null);
+  check('ledger without result is disposed not invalid',
+    normalizeCraftedState(noResult) !== null
+    && normalizeCraftedState(noResult).ledger[0].resultDisposition === 'disposed'
+    && serializeCraftedState(noResult) !== null);
   const tamperLevel = clone(r.state);
   tamperLevel.items[0].requiredLevel += 1;
   check('tampered requiredLevel invalid', normalizeCraftedState(tamperLevel) === null);
@@ -488,6 +492,131 @@ check('required level invalid null',
     && state.ledger.length === 4 && Object.is(state.silver, 287.2089609)
     && normalizeCraftedState(state) !== null);
 }
+
+// 처분(disposition): 결과물 제거 후에도 저장 가능, 원장·영수증 보존,
+// 재전송으로 부활 없음 (DOT 7842751264)
+{
+  const recipe = getRecipe('safety_gloves');
+  const { state, materials } = stateWith(recipe, 'disp');
+  const r = craftItem(state, recipe.id, materials,
+    seqRng([0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5]), { craftId: 'disp-1', affixCount: 2 });
+  check('disposition setup craft ok held receipt', r.ok
+    && r.state.ledger[0].resultDisposition === 'held'
+    && r.state.ledger[0].resultAffixCount === 2
+    && isCraftedItemDisposed(r.state, r.result.instanceId) === false);
+
+  // 외부 시스템이 인벤토리에서만 제거한 경우: serialize가 null이 아니다
+  const removed = { ...clone(r.state), items: [] };
+  const removedJson = serializeCraftedState(removed);
+  check('serialize after external removal not null', typeof removedJson === 'string');
+  const loaded = deserializeCraftedState(removedJson);
+  check('disposed reload keeps ledger receipt, item absent', loaded !== null
+    && loaded.items.length === 0 && loaded.ledger.length === 1
+    && loaded.ledger[0].craftId === 'disp-1'
+    && eq(loaded.ledger[0].consumedInstanceIds, Object.values(materials))
+    && loaded.ledger[0].resultInstanceId === r.result.instanceId
+    && loaded.ledger[0].resultDisposition === 'disposed'
+    && loaded.ledger[0].resultAffixCount === 2
+    && Object.is(loaded.silver, SILVER)
+    && isCraftedItemDisposed(loaded, r.result.instanceId) === true
+    && findItemInstance(loaded, r.result.instanceId) === null);
+  check('consumed ledger preserved after disposal',
+    eq([...consumedInstanceIds(loaded)].sort(), Object.values(materials).sort())
+    && isInstanceConsumed(loaded, materials.jewelInstanceId) === true);
+
+  // 같은 craftId 재전송: 부활 없이 duplicate, RNG 미소비, state 무변경
+  let calls = 0;
+  const replay = craftItem(loaded, recipe.id, materials,
+    () => { calls += 1; return 0; }, { craftId: 'disp-1', affixCount: 2 });
+  check('retransmission after disposal does not resurrect', replay.ok && replay.duplicate
+    && replay.disposed === true && replay.result === null
+    && replay.resultInstanceId === r.result.instanceId
+    && eq(replay.consumedInstanceIds, Object.values(materials))
+    && eq(replay.state, loaded) && replay.state.items.length === 0 && calls === 0);
+  // 영수증과 다른 접사 수·재료·레시피 재전송은 여전히 충돌 거부
+  check('disposed retransmission affixCount conflict',
+    craftItem(loaded, recipe.id, materials, () => 0,
+      { craftId: 'disp-1', affixCount: 3 }).reason === 'craft_id_conflict');
+  const other = materialSet(recipe, 'disp-other');
+  check('disposed retransmission materials conflict',
+    craftItem(loaded, recipe.id, other.materials, () => 0,
+      { craftId: 'disp-1' }).reason === 'craft_id_conflict');
+  check('disposed retransmission recipe conflict',
+    craftItem(loaded, 'safety_belt', materials, () => 0,
+      { craftId: 'disp-1' }).reason === 'craft_id_conflict');
+
+  // 처분 후에도 소비된 재료 재사용 차단 (새 재료 세트 + 처분 상태에 합류)
+  const withNew = { ...loaded, items: [...other.items] };
+  check('consumed jewel reuse blocked after disposal+reload',
+    craftItem(withNew, recipe.id,
+      { ...other.materials, jewelInstanceId: materials.jewelInstanceId },
+      () => 0, { craftId: 'disp-2', affixCount: 1 }).reason === 'instance_already_consumed');
+  // 처분된 결과물 ID를 새 결과물 ID로 재사용 금지
+  check('disposed result id reuse blocked',
+    craftItem(withNew, recipe.id, other.materials, () => 0,
+      { craftId: 'disp-3', resultInstanceId: r.result.instanceId, affixCount: 1 })
+      .reason === 'result_id_conflict');
+  // 처분 이후 새 제작도 정상: disposed 영수증 + held 결과물 공존·재로드
+  const after = craftItem(withNew, recipe.id, other.materials,
+    seqRng([0, 0, 0, 0, 0]), { craftId: 'disp-new', affixCount: 1 });
+  check('craft after disposal coexists held+disposed', after.ok
+    && after.state.items.length === 1 && after.state.ledger.length === 2
+    && after.state.ledger[0].resultDisposition === 'disposed'
+    && after.state.ledger[1].resultDisposition === 'held'
+    && eq(deserializeCraftedState(serializeCraftedState(after.state)), after.state));
+  // 처분 표시된 저장본에 결과물을 다시 끼워 넣으면 거부 (강제 복귀 금지)
+  const forcedBack = clone(loaded);
+  forcedBack.items.push(clone(r.result));
+  check('disposed item forced back invalid', normalizeCraftedState(forcedBack) === null
+    && deserializeCraftedState(JSON.stringify(forcedBack)) === null
+    && serializeCraftedState(forcedBack) === null);
+  // 처분 상태 위조값·접사 수 위조 거부
+  const badDisp = clone(loaded);
+  badDisp.ledger[0].resultDisposition = 'lost';
+  const badCount = clone(r.state);
+  badCount.ledger[0].resultAffixCount = 4;
+  check('forged disposition/affixCount invalid',
+    normalizeCraftedState(badDisp) === null && normalizeCraftedState(badCount) === null);
+
+  // disposeCraftedItem API: 제거+처분 기록, 멱등, 입력 무변경, 은화 동일
+  const beforeDispose = clone(r.state);
+  const d1 = disposeCraftedItem(r.state, r.result.instanceId);
+  check('disposeCraftedItem ok', d1.ok && !d1.duplicate && d1.disposed
+    && d1.state.items.length === 0
+    && d1.state.ledger[0].resultDisposition === 'disposed'
+    && eq(d1.state.ledger[0].consumedInstanceIds, Object.values(materials))
+    && Object.is(d1.state.silver, SILVER) && eq(r.state, beforeDispose)
+    && serializeCraftedState(d1.state) !== null);
+  const d2 = disposeCraftedItem(d1.state, r.result.instanceId);
+  check('disposeCraftedItem idempotent', d2.ok && d2.duplicate && eq(d2.state, d1.state));
+  check('disposeCraftedItem rejects unknown/invalid',
+    disposeCraftedItem(r.state, 'nope-1').reason === 'result_not_found'
+    && disposeCraftedItem(r.state, materials.jewelInstanceId).reason === 'result_not_found'
+    && disposeCraftedItem(r.state, 7).reason === 'invalid_instance_id'
+    && disposeCraftedItem(null, r.result.instanceId).reason === 'invalid_state'
+    && isCraftedItemDisposed(r.state, 'nope-1') === null
+    && isCraftedItemDisposed(null, 'x') === null);
+
+  // 구버전 저장본(처분 필드 없음): 보유 중이면 held로, 제거됐으면 disposed로
+  const legacyHeld = clone(r.state);
+  delete legacyHeld.ledger[0].resultDisposition;
+  delete legacyHeld.ledger[0].resultAffixCount;
+  check('legacy held save loads as held',
+    normalizeCraftedState(legacyHeld)?.ledger[0].resultDisposition === 'held'
+    && normalizeCraftedState(legacyHeld)?.ledger[0].resultAffixCount === 2);
+  const legacyDisposed = { ...clone(legacyHeld), items: [] };
+  const legacyLoaded = deserializeCraftedState(serializeCraftedState(legacyDisposed));
+  check('legacy disposed save loads, retransmission no resurrect', legacyLoaded !== null
+    && legacyLoaded.items.length === 0
+    && legacyLoaded.ledger[0].resultDisposition === 'disposed'
+    && (() => {
+      const again = craftItem(legacyLoaded, recipe.id, materials, () => 0,
+        { craftId: 'disp-1', affixCount: 2 });
+      return again.ok && again.duplicate && again.result === null
+        && again.state.items.length === 0;
+    })());
+}
+
 
 console.log(`crafted_recipes: ${pass} pass, ${fail} fail`);
 if (fail > 0) process.exit(1);

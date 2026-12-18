@@ -16,6 +16,11 @@
 //   실제 잔액에 적용하지 않는다.
 // - 같은 craftId 재전송은 멱등(idempotent)하게 무변경으로 처리한다.
 //   같은 craftId를 다른 레시피/재료로 재사용하면 거부한다.
+// - 결과물 처분(disposition): 결과물이 인벤토리에서 제거(판매·파괴 등)
+//   돼도 저장은 깨지지 않는다. 원장의 소비 기록·영수증(craftId·재료·
+//   결과 ID·접사 수)은 그대로 남고 처분 상태만 'disposed'로 기록되며,
+//   처분된 결과물을 다시 끼워 넣은 저장본이나 같은 craftId 재전송으로
+//   결과물이 되살아나지 않는다.
 // - 결과물: 고정 접두/접미 옵션(종류 고정, 수치는 범위 내 굴림) +
 //   랜덤 접사 1~4줄(시드 결정론 RNG). 접사별 수치 범위·상한(cap)은
 //   데이터에 명시되어 있다.
@@ -336,14 +341,19 @@ function normalizeItem(raw) {
 
 // ---------- state 검증·정규화 ----------
 // 유효하면 알려진 필드만으로 재구성한 복제본, 오염/불일치면 null.
-// 원장 교차 검증: 차감된 개체는 인벤토리에 없어야 하고, 결과물은 원장과
-// 1:1로 대응해야 하므로, 원장만 지운 저장본으로 재료를 되살리거나
-// 같은 개체를 두 번 소비할 수 없다.
+// 원장 교차 검증: 차감된 개체는 인벤토리에 없어야 하고, 보유 중인
+// 크래프트 결과물은 원장과 1:1로 대응해야 하므로, 원장만 지운 저장본으로
+// 재료를 되살리거나 같은 개체를 두 번 소비할 수 없다. 반대로 결과물이
+// 인벤토리에 없는 것은 처분(disposed)으로 정상 처리한다 — 소비 원장과
+// 영수증은 보존되고, 처분으로 표시된 결과물이 인벤토리에 다시 나타나면
+// (되살리기) 거부한다.
 
 const STATE_KEYS = new Set(['version', 'silver', 'items', 'ledger']);
 const LEDGER_KEYS = new Set([
   'seq', 'type', 'craftId', 'recipeId', 'consumedInstanceIds', 'resultInstanceId',
+  'resultDisposition', 'resultAffixCount',
 ]);
+export const RESULT_DISPOSITIONS = Object.freeze(['held', 'disposed']);
 
 export function normalizeCraftedState(state) {
   if (!isPlainObject(state) || !hasOnlyKeys(state, STATE_KEYS)) return null;
@@ -387,18 +397,47 @@ export function normalizeCraftedState(state) {
     if (!isValidId(e.resultInstanceId) || resultIds.has(e.resultInstanceId)
       || consumedIds.has(e.resultInstanceId)) return null;
     resultIds.add(e.resultInstanceId);
+    // 처분 상태: 구버전 저장본(필드 없음)도 받는다. 인벤토리에 결과물이
+    // 없으면 외부에서 제거된 것으로 보고 'disposed'로 확정한다(저장 가능).
+    // 'disposed'로 기록된 결과물이 인벤토리에 있으면 되살리기로 거부한다.
+    if (e.resultDisposition !== undefined
+      && !RESULT_DISPOSITIONS.includes(e.resultDisposition)) return null;
+    if (e.resultAffixCount !== undefined
+      && !(Number.isSafeInteger(e.resultAffixCount)
+        && e.resultAffixCount >= MIN_RANDOM_AFFIXES
+        && e.resultAffixCount <= MAX_RANDOM_AFFIXES)) return null;
     const result = itemById.get(e.resultInstanceId);
-    if (!result || result.grade !== 'crafted' || result.recipeId !== recipe.id) return null;
-    ledger.push({
+    let disposition;
+    let affixCount = e.resultAffixCount;
+    if (result) {
+      if (result.grade !== 'crafted' || result.recipeId !== recipe.id) return null;
+      if (e.resultDisposition === 'disposed') return null;
+      disposition = 'held';
+      if (affixCount !== undefined && affixCount !== result.randomAffixes.length) return null;
+      affixCount = result.randomAffixes.length;
+    } else {
+      disposition = 'disposed';
+    }
+    const entry = {
       seq: e.seq, type: 'craft', craftId: e.craftId, recipeId: e.recipeId,
       consumedInstanceIds: consumed, resultInstanceId: e.resultInstanceId,
-    });
+      resultDisposition: disposition,
+    };
+    // 영수증의 접사 수는 처분 후에도 재전송 충돌 판정에 쓰인다.
+    // 구버전 처분 저장본처럼 알 수 없으면 필드를 만들지 않는다.
+    if (affixCount !== undefined) entry.resultAffixCount = affixCount;
+    ledger.push(entry);
   }
-  // 크래프트 결과물은 원장과 정확히 1:1 (원장 없는 결과물·결과물 없는 원장 거부)
+  // 보유 중인 크래프트 결과물은 원장의 'held' 결과물과 정확히 1:1.
+  // 처분된 결과물은 인벤토리에 없어야 하며(위에서 강제), 원장 없는
+  // 결과물은 거부한다.
+  const heldResultIds = new Set(
+    ledger.filter((e) => e.resultDisposition === 'held').map((e) => e.resultInstanceId),
+  );
   for (const item of items) {
-    if (item.grade === 'crafted' && !resultIds.has(item.instanceId)) return null;
+    if (item.grade === 'crafted' && !heldResultIds.has(item.instanceId)) return null;
   }
-  if (resultIds.size !== items.filter((it) => it.grade === 'crafted').length) return null;
+  if (heldResultIds.size !== items.filter((it) => it.grade === 'crafted').length) return null;
 
   return { version: CRAFTED_STATE_VERSION, silver: state.silver, items, ledger };
 }
@@ -427,6 +466,41 @@ export function deserializeCraftedState(json) {
     return null;
   }
   return normalizeCraftedState(parsed);
+}
+
+// 결과물 처분: 인벤토리에서 제거하고 원장 영수증에 'disposed'를 남긴다.
+// 소비 원장·은화는 그대로 보존된다. 이미 처분됐으면 멱등 무변경,
+// 원장에 없는 개체(일반 아이템 포함)는 거부한다. 외부 시스템이 아이템만
+// 제거한 state도 normalize/serialize에서 같은 처분으로 처리된다.
+export function disposeCraftedItem(state, resultInstanceId) {
+  const clean = normalizeCraftedState(state);
+  if (!clean) return { ok: false, reason: 'invalid_state', state };
+  if (!isValidId(resultInstanceId)) {
+    return { ok: false, reason: 'invalid_instance_id', state: clean };
+  }
+  const entry = clean.ledger.find((e) => e.resultInstanceId === resultInstanceId);
+  if (!entry) return { ok: false, reason: 'result_not_found', state: clean };
+  if (entry.resultDisposition === 'disposed') {
+    return {
+      ok: true, reason: null, duplicate: true, disposed: true,
+      craftId: entry.craftId, resultInstanceId, state: clean,
+    };
+  }
+  clean.items = clean.items.filter((it) => it.instanceId !== resultInstanceId);
+  entry.resultDisposition = 'disposed';
+  const verified = normalizeCraftedState(clean);
+  if (!verified) return { ok: false, reason: 'invalid_state', state: normalizeCraftedState(state) };
+  return {
+    ok: true, reason: null, duplicate: false, disposed: true,
+    craftId: entry.craftId, resultInstanceId, state: verified,
+  };
+}
+
+export function isCraftedItemDisposed(state, resultInstanceId) {
+  const clean = normalizeCraftedState(state);
+  if (!clean || !isValidId(resultInstanceId)) return null;
+  const entry = clean.ledger.find((e) => e.resultInstanceId === resultInstanceId);
+  return entry ? entry.resultDisposition === 'disposed' : null;
 }
 
 // ---------- 재료 소유·차감 공유 경로 (#119 큐브와 공유 가능) ----------
@@ -653,16 +727,25 @@ export function craftItem(state, recipeId, materials, rng, options) {
       const sameMaterials = [...prior.consumedInstanceIds].sort().join(',')
         === [...shape.ids].sort().join(',');
       const priorResult = clean.items.find((it) => it.instanceId === prior.resultInstanceId);
+      const disposed = prior.resultDisposition === 'disposed';
+      // 처분 후에도 영수증의 접사 수로 충돌을 판정한다(구버전 처분
+      // 저장본은 접사 수를 알 수 없어 그 항목만 판정을 생략한다).
+      const receiptCount = prior.resultAffixCount ?? priorResult?.randomAffixes.length;
       const sameCount = options?.affixCount === undefined
-        || options.affixCount === priorResult.randomAffixes.length;
+        || receiptCount === undefined
+        || options.affixCount === receiptCount;
       const sameResultId = givenResultId === undefined
         || givenResultId === prior.resultInstanceId;
       if (prior.recipeId !== recipe.id || !sameMaterials || !sameCount || !sameResultId) {
         return { ok: false, reason: 'craft_id_conflict', state: clean };
       }
+      // 처분된 결과물은 재전송으로 되살아나지 않는다: result는 null,
+      // state는 무변경이며 소비 원장·영수증만 그대로 확인해 준다.
       return {
         ok: true, reason: null, duplicate: true,
-        craftId: givenCraftId, result: priorResult,
+        craftId: givenCraftId, result: priorResult ?? null,
+        disposed, resultDisposition: prior.resultDisposition,
+        resultInstanceId: prior.resultInstanceId,
         consumedInstanceIds: [...prior.consumedInstanceIds], state: clean,
       };
     }
@@ -675,6 +758,8 @@ export function craftItem(state, recipeId, materials, rng, options) {
   const usedIds = new Set([
     ...clean.items.map((it) => it.instanceId),
     ...consumedIdSet(clean),
+    // 처분된 결과물 ID도 재사용 금지: 영수증과 충돌해 되살리기가 된다.
+    ...clean.ledger.map((e) => e.resultInstanceId),
   ]);
   let craftId = givenCraftId;
   let resultInstanceId = givenResultId;
@@ -719,7 +804,8 @@ export function craftItem(state, recipeId, materials, rng, options) {
   clean.ledger.push({
     seq: clean.ledger.length + 1, type: 'craft', craftId,
     recipeId: recipe.id, consumedInstanceIds: [...shape.ids],
-    resultInstanceId,
+    resultInstanceId, resultDisposition: 'held',
+    resultAffixCount: result.randomAffixes.length,
   });
   // 최종 방어: 반환 state는 반드시 정규화(저장·재로드 검증)를 통과한다.
   const verified = normalizeCraftedState(clean);
@@ -728,6 +814,7 @@ export function craftItem(state, recipeId, materials, rng, options) {
   }
   return {
     ok: true, reason: null, duplicate: false, craftId,
+    disposed: false, resultDisposition: 'held', resultInstanceId,
     result: verified.items.find((it) => it.instanceId === resultInstanceId),
     consumedInstanceIds: [...shape.ids], state: verified,
   };
