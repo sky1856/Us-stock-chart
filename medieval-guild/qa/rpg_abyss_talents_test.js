@@ -1,0 +1,416 @@
+// abyss_talents.js 단위 테스트 (MUSE, 블록 20) — node 실행 전용, 본체와 분리.
+// 실행: node medieval-guild/qa/rpg_abyss_talents_test.js
+import {
+  GRID_WIDTH, GRID_HEIGHT, MAGIC_FIND_CAP, CHARM_SIZES, CHARMS,
+  normalizeSize, sizeInfo, getCharm, listCharms, validateCharmData,
+  resolveCharm, createGrid, cellsFor, sanitizeGrid, validateGrid,
+  listPlacements, findPlacement, placementAt, occupancyGrid,
+  usedCellCount, freeCellCount, canPlace, placeCharm, findFirstFit,
+  autoPlace, removeCharm, removeCharmAt, moveCharm, clearGrid,
+  sumPassiveStats, gridSummary, existingBonusOf, cappedDropRate,
+  cappedMagicFind, effectivePassiveStats, rollCharm, rngValue,
+} from '../src/rpg/abyss_talents.js';
+
+let pass = 0; let fail = 0;
+function check(name, cond) {
+  if (cond) { pass += 1; } else { fail += 1; console.log(`FAIL: ${name}`); }
+}
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// ── 격자·크기·카탈로그 ────────────────────────────────────────────
+check('grid 6x4', GRID_WIDTH === 6 && GRID_HEIGHT === 4);
+check('sizes 1x1 1x2 1x3',
+  CHARM_SIZES.small.height === 1 && CHARM_SIZES.medium.height === 2
+  && CHARM_SIZES.large.height === 3
+  && Object.values(CHARM_SIZES).every((s) => s.width === 1));
+check('normalizeSize aliases',
+  normalizeSize('소형') === 'small' && normalizeSize('중') === 'medium'
+  && normalizeSize('grand') === 'large' && normalizeSize(2) === 'medium');
+check('normalizeSize unknown null',
+  normalizeSize('huge') === null && normalizeSize(4) === null
+  && normalizeSize(null) === null && sizeInfo('huge') === null);
+check('catalog valid', validateCharmData().length === 0);
+check('catalog has each size',
+  listCharms('small').length >= 3 && listCharms('medium').length >= 3
+  && listCharms('large').length >= 3 && listCharms().length === CHARMS.length);
+check('listCharms unknown size empty', listCharms('huge').length === 0);
+check('getCharm unknown null', getCharm('nope') === null && getCharm(42) === null);
+check('cellsFor large vertical',
+  eq(cellsFor('large', 2, 1), [{ x: 2, y: 1 }, { x: 2, y: 2 }, { x: 2, y: 3 }]));
+check('cellsFor invalid empty',
+  cellsFor('huge', 0, 0).length === 0 && cellsFor('small', 0.5, 0).length === 0);
+
+// ── 기본 배치 ─────────────────────────────────────────────────────
+let g = createGrid();
+check('empty grid', g.placements.length === 0 && freeCellCount(g) === 24
+  && usedCellCount(g) === 0);
+check('empty stats zero', eq(sumPassiveStats(g),
+  { life: 0, mana: 0, moveSpeed: 0, allResist: 0, goldFind: 0, magicFind: 0 }));
+
+const p1 = placeCharm(g, 'ember_shard', 0, 0);
+check('place small ok', p1.ok && p1.placement.uid === 'ember_shard'
+  && p1.placement.height === 1);
+check('input grid not mutated', g.placements.length === 0);
+g = p1.grid;
+const p2 = placeCharm(g, { uid: 'guard-1', templateId: 'guardian_tablet' }, 1, 0);
+check('place medium ok', p2.ok && p2.placement.height === 2);
+g = p2.grid;
+const p3 = placeCharm(g, { uid: 'heart-1', templateId: 'abyss_heart' }, 2, 1);
+check('place large at y=1 fits (1+3=4)', p3.ok);
+g = p3.grid;
+check('used cells 1+2+3', usedCellCount(g) === 6 && freeCellCount(g) === 18);
+check('passive sum',
+  eq(sumPassiveStats(g),
+    { life: 12 + 20 + 45, mana: 0, moveSpeed: 0, allResist: 5 + 10, goldFind: 0, magicFind: 0 }));
+check('occupancy rows',
+  occupancyGrid(g)[0][0] === 'ember_shard'
+  && occupancyGrid(g)[1][1] === 'guard-1'
+  && occupancyGrid(g)[3][2] === 'heart-1'
+  && occupancyGrid(g)[0][2] === null);
+check('placementAt middle cell', placementAt(g, 2, 2)?.uid === 'heart-1');
+check('placementAt empty null', placementAt(g, 5, 3) === null);
+check('findPlacement', findPlacement(g, 'guard-1')?.templateId === 'guardian_tablet');
+check('validateGrid clean', validateGrid(g).ok);
+check('gridSummary', gridSummary(g).charmCount === 3
+  && gridSummary(g).usedCells === 6);
+
+// ── 경계 차단 (반례) ──────────────────────────────────────────────
+const before = JSON.stringify(g);
+for (const [name, x, y] of [
+  ['x negative', -1, 0], ['y negative', 0, -1],
+  ['x beyond 6', 6, 0], ['y beyond 4', 0, 4],
+  ['x far', 100, 0], ['y far', 0, 100],
+]) {
+  const r = placeCharm(g, { uid: `edge-${name}`, templateId: 'tide_shard' }, x, y);
+  check(`out_of_bounds ${name}`, !r.ok && r.reason === 'out_of_bounds'
+    && JSON.stringify(r.grid) === before);
+}
+check('large overflow bottom blocked',
+  placeCharm(g, { uid: 'big-1', templateId: 'gilded_monolith' }, 5, 2).reason
+    === 'out_of_bounds');
+check('medium overflow bottom blocked',
+  placeCharm(g, { uid: 'med-1', templateId: 'sage_tablet' }, 5, 3).reason
+    === 'out_of_bounds');
+check('large exactly fits bottom',
+  placeCharm(createGrid(), { uid: 'big-2', templateId: 'gilded_monolith' }, 5, 1).ok);
+check('non-integer position blocked',
+  placeCharm(g, { uid: 'frac', templateId: 'tide_shard' }, 0.5, 0).reason
+    === 'invalid_position');
+check('NaN position blocked',
+  placeCharm(g, { uid: 'nan', templateId: 'tide_shard' }, NaN, 0).reason
+    === 'invalid_position');
+check('string position blocked',
+  placeCharm(g, { uid: 'str', templateId: 'tide_shard' }, '0', 0).reason
+    === 'invalid_position');
+check('position object form',
+  placeCharm(createGrid(), 'tide_shard', { x: 3, y: 2 }).ok);
+
+// ── 겹침 차단 (반례) ──────────────────────────────────────────────
+check('overlap same cell blocked',
+  placeCharm(g, { uid: 'ov-1', templateId: 'tide_shard' }, 0, 0).reason === 'overlap');
+check('overlap medium body blocked',
+  placeCharm(g, { uid: 'ov-2', templateId: 'tide_shard' }, 1, 1).reason === 'overlap');
+check('overlap large tail blocked',
+  placeCharm(g, { uid: 'ov-3', templateId: 'sage_tablet' }, 2, 2).reason === 'overlap');
+check('overlap leaves grid unchanged',
+  JSON.stringify(placeCharm(g, { uid: 'ov-4', templateId: 'tide_shard' }, 0, 0).grid)
+    === before);
+check('adjacent cell ok',
+  placeCharm(g, { uid: 'adj-1', templateId: 'tide_shard' }, 0, 1).ok);
+check('canPlace mirrors place',
+  canPlace(g, { uid: 'cp-1', templateId: 'tide_shard' }, 0, 0).reason === 'overlap'
+  && canPlace(g, { uid: 'cp-1', templateId: 'tide_shard' }, 0, 1).ok
+  && canPlace(g, { uid: 'cp-1', templateId: 'tide_shard' }, 0, 1).cells.length === 1);
+
+// ── 같은 고유 ID 중복 배치 차단 (닷 ACK) ──────────────────────────
+check('duplicate uid blocked even on empty cell',
+  placeCharm(g, { uid: 'guard-1', templateId: 'sage_tablet' }, 5, 0).reason
+    === 'duplicate_id');
+check('duplicate catalog id blocked',
+  placeCharm(g, 'ember_shard', 5, 0).reason === 'duplicate_id');
+check('duplicate leaves stats unchanged',
+  eq(sumPassiveStats(placeCharm(g, 'ember_shard', 5, 0).grid), sumPassiveStats(g)));
+check('same template different uid allowed (non-unique)',
+  placeCharm(g, { uid: 'ember-2', templateId: 'ember_shard' }, 5, 0).ok);
+check('unique template second uid blocked',
+  placeCharm(g, { uid: 'heart-2', templateId: 'abyss_heart' }, 5, 0).reason
+    === 'duplicate_unique');
+check('autoPlace duplicate blocked',
+  autoPlace(g, { uid: 'guard-1', templateId: 'sage_tablet' }).reason === 'duplicate_id');
+check('autoPlace unique duplicate blocked',
+  autoPlace(g, { uid: 'heart-3', templateId: 'abyss_heart' }).reason
+    === 'duplicate_unique');
+
+// ── 미지 부적·크기·스탯 (반례) ────────────────────────────────────
+check('unknown charm string blocked',
+  placeCharm(g, 'nope', 5, 0).reason === 'unknown_charm');
+check('unknown template blocked',
+  placeCharm(g, { uid: 'u1', templateId: 'nope' }, 5, 0).reason === 'unknown_charm');
+check('null charm blocked', placeCharm(g, null, 5, 0).ok === false);
+check('missing uid blocked',
+  placeCharm(g, { size: 'small', stats: { life: 5 } }, 5, 0).reason === 'invalid_id');
+check('empty uid blocked',
+  placeCharm(g, { uid: '  ', templateId: 'tide_shard' }, 5, 0).reason === 'invalid_id');
+check('unknown size blocked',
+  placeCharm(g, { uid: 'u2', size: 'huge', stats: { life: 5 } }, 5, 0).reason
+    === 'invalid_size');
+check('template size mismatch blocked',
+  placeCharm(g, { uid: 'u3', templateId: 'ember_shard', size: 'large' }, 5, 0).reason
+    === 'invalid_size');
+check('width 2 blocked',
+  placeCharm(g, { uid: 'u4', size: 'small', width: 2, stats: { life: 5 } }, 5, 0).reason
+    === 'invalid_size');
+check('unknown stat blocked',
+  placeCharm(g, { uid: 'u5', size: 'small', stats: { attack: 5 } }, 5, 0).reason
+    === 'unknown_stat');
+check('negative stat blocked',
+  placeCharm(g, { uid: 'u6', size: 'small', stats: { life: -5 } }, 5, 0).reason
+    === 'invalid_stats');
+check('NaN stat blocked',
+  placeCharm(g, { uid: 'u7', size: 'small', stats: { life: NaN } }, 5, 0).reason
+    === 'invalid_stats');
+check('forged huge stat blocked',
+  placeCharm(g, { uid: 'u8', size: 'small', stats: { magicFind: 9999 } }, 5, 0).reason
+    === 'stat_over_max');
+check('custom charm ok with aliases', (() => {
+  const r = placeCharm(createGrid(),
+    { uid: 'custom-1', size: '중형', stats: { hp: 15, dropRate: 7 } }, 0, 0);
+  return r.ok && r.placement.height === 2
+    && sumPassiveStats(r.grid).life === 15
+    && sumPassiveStats(r.grid).magicFind === 7;
+})());
+check('resolveCharm catalog', resolveCharm('ember_shard').charm.stats.life === 12);
+check('resolveCharm garbage', resolveCharm(42).ok === false
+  && resolveCharm(undefined).ok === false);
+
+// ── 제거 후 효과 잔존 없음 (닷 ACK) ───────────────────────────────
+const statsBeforeRemove = sumPassiveStats(g);
+const removed = removeCharm(g, 'heart-1');
+check('remove by uid ok', removed.ok && removed.removed.uid === 'heart-1');
+check('removed stats fully gone', (() => {
+  const after = sumPassiveStats(removed.grid);
+  return after.life === statsBeforeRemove.life - 45
+    && after.allResist === statsBeforeRemove.allResist - 10;
+})());
+check('removed cells all freed',
+  occupancyGrid(removed.grid)[1][2] === null
+  && occupancyGrid(removed.grid)[2][2] === null
+  && occupancyGrid(removed.grid)[3][2] === null
+  && usedCellCount(removed.grid) === 3);
+check('original grid untouched by remove',
+  findPlacement(g, 'heart-1') !== null);
+check('re-place after remove ok (unique freed)',
+  placeCharm(removed.grid, { uid: 'heart-9', templateId: 'abyss_heart' }, 2, 1).ok);
+check('remove again not_found',
+  removeCharm(removed.grid, 'heart-1').reason === 'not_found');
+check('remove unknown not_found',
+  removeCharm(g, 'nope').reason === 'not_found');
+check('remove empty cell', removeCharmAt(g, 5, 3).reason === 'empty_cell');
+check('remove by cell of large body', (() => {
+  const r = removeCharmAt(g, 2, 3);
+  return r.ok && r.removed.uid === 'heart-1'
+    && sumPassiveStats(r.grid).life === statsBeforeRemove.life - 45;
+})());
+check('remove by object uid', removeCharm(g, { uid: 'guard-1' }).ok);
+check('remove invalid target', removeCharm(g, null).ok === false
+  && removeCharmAt(g, 0.5, 0).ok === false);
+check('clearGrid empties', clearGrid(g).placements.length === 0
+  && eq(sumPassiveStats(clearGrid(g)), sumPassiveStats(createGrid())));
+
+// ── 이동 ──────────────────────────────────────────────────────────
+const moved = moveCharm(g, 'guard-1', 4, 2);
+check('move ok', moved.ok && moved.placement.x === 4 && moved.placement.y === 2
+  && eq(sumPassiveStats(moved.grid), statsBeforeRemove));
+check('move onto own cells ok', moveCharm(g, 'heart-1', 2, 0).ok);
+check('move into overlap blocked + unchanged', (() => {
+  const r = moveCharm(g, 'guard-1', 2, 1);
+  return !r.ok && r.reason === 'overlap' && JSON.stringify(r.grid) === before;
+})());
+check('move out of bounds blocked',
+  moveCharm(g, 'heart-1', 2, 2).reason === 'out_of_bounds');
+check('move unknown not_found', moveCharm(g, 'nope', 0, 0).reason === 'not_found');
+
+// ── 자동 배치·빈자리 탐색 ─────────────────────────────────────────
+let packed = createGrid();
+for (let i = 0; i < 6; i += 1) {
+  const r = autoPlace(packed, { uid: `big-${i}`, templateId: 'gilded_monolith' });
+  check(`autoPlace large #${i}`, r.ok);
+  packed = r.grid;
+}
+check('7th large has no column left',
+  autoPlace(packed, { uid: 'big-6', templateId: 'gilded_monolith' }).reason
+    === 'no_space');
+for (let i = 0; i < 6; i += 1) {
+  const r = autoPlace(packed, { uid: `small-${i}`, templateId: 'ember_shard' });
+  check(`autoPlace small fills leftover #${i}`, r.ok && r.placement.y === 3);
+  packed = r.grid;
+}
+check('packed 6 large + 6 small = 24 cells', usedCellCount(packed) === 24
+  && freeCellCount(packed) === 0);
+check('full grid autoPlace no_space',
+  autoPlace(packed, { uid: 'extra', templateId: 'ember_shard' }).reason === 'no_space');
+check('full grid findFirstFit null', findFirstFit(packed, 'small') === null);
+check('findFirstFit invalid size null', findFirstFit(packed, 'huge') === null);
+check('fragmented grid: large cannot fit, small can', (() => {
+  // 각 열에 소형 2개씩 y=0,2 에 둬 연속 3칸을 없앤다.
+  let frag = createGrid();
+  for (let x = 0; x < GRID_WIDTH; x += 1) {
+    frag = placeCharm(frag, { uid: `f-${x}-a`, templateId: 'ember_shard' }, x, 0).grid;
+    frag = placeCharm(frag, { uid: `f-${x}-b`, templateId: 'tide_shard' }, x, 2).grid;
+  }
+  return findFirstFit(frag, 'large') === null
+    && findFirstFit(frag, 'small') !== null
+    && autoPlace(frag, { uid: 'frag-big', templateId: 'gilded_monolith' }).reason
+      === 'no_space';
+})());
+
+// ── 패시브 합산 전 스탯 ───────────────────────────────────────────
+let allStats = createGrid();
+allStats = placeCharm(allStats, { uid: 'a1', templateId: 'fortune_shard' }, 0, 0).grid;
+allStats = placeCharm(allStats, { uid: 'a2', templateId: 'sage_tablet' }, 1, 0).grid;
+allStats = placeCharm(allStats, { uid: 'a3', templateId: 'storm_monolith' }, 2, 0).grid;
+allStats = placeCharm(allStats, { uid: 'a4', templateId: 'merchant_tablet' }, 3, 0).grid;
+check('all six stats summed', eq(sumPassiveStats(allStats), {
+  life: 0, mana: 18 + 20, moveSpeed: 7 + 3, allResist: 8,
+  goldFind: 5 + 20, magicFind: 5 + 6,
+}));
+
+// ── 드롭률 기존 보너스 합산 상한 (닷 ACK) ─────────────────────────
+check('cap default constant', MAGIC_FIND_CAP === 200);
+check('cap: charm only under cap', (() => {
+  const r = cappedDropRate(allStats);
+  return r.charmBonus === 11 && r.existingBonus === 0 && r.total === 11
+    && r.capped === false && r.headroom === 189;
+})());
+check('cap: existing bonus added before cap', (() => {
+  const r = cappedDropRate(allStats, 100);
+  return r.totalBeforeCap === 111 && r.total === 111 && !r.capped;
+})());
+check('cap: combined over cap is capped', (() => {
+  const r = cappedDropRate(allStats, 250);
+  return r.totalBeforeCap === 261 && r.total === 200 && r.capped
+    && r.headroom === 0;
+})());
+check('cap: existing alone over cap, charm adds nothing', (() => {
+  const r = cappedDropRate(50, 300);
+  return r.total === 200 && r.capped && r.charmBonus === 50;
+})());
+check('cap: breakdown object summed', (() => {
+  const r = cappedDropRate(10, { gear: 30, achievement: 20, other: 5 });
+  return r.existingBonus === 55 && r.total === 65;
+})());
+check('cap: totals object input', cappedDropRate({ magicFind: 40 }, 10).total === 50);
+check('cap: custom cap', cappedDropRate(80, 80, 100).total === 100
+  && cappedDropRate(80, 80, 100).capped);
+check('cap: zero cap', cappedDropRate(80, 80, 0).total === 0);
+check('cap: invalid cap falls back to default',
+  cappedDropRate(80, 80, NaN).cap === MAGIC_FIND_CAP
+  && cappedDropRate(80, 80, -5).cap === MAGIC_FIND_CAP);
+check('cap: negative existing clamped', cappedDropRate(10, -50).total === 10
+  && existingBonusOf({ gear: -10, achievement: 30 }) === 30
+  && existingBonusOf('junk') === 0 && existingBonusOf(null) === 0);
+check('cap: garbage input zero', cappedDropRate(null).total === 0
+  && cappedDropRate('junk', 'junk').total === 0);
+check('cappedMagicFind alias', cappedMagicFind(10, 10).total === 20);
+check('effectivePassiveStats applies combined cap', (() => {
+  const eff = effectivePassiveStats(allStats, { gear: 180, achievement: 30 });
+  return eff.magicFind === 200 && eff.magicFindFromCharms === 11
+    && eff.magicFindExisting === 210 && eff.magicFindBeforeCap === 221
+    && eff.magicFindCapped === true && eff.mana === 38 && eff.goldFind === 25;
+})());
+check('effectivePassiveStats under cap keeps raw', (() => {
+  const eff = effectivePassiveStats(allStats, 20);
+  return eff.magicFind === 31 && eff.magicFindCapped === false;
+})());
+check('many magicFind charms still capped with existing', (() => {
+  let mf = createGrid();
+  for (let i = 0; i < 6; i += 1) {
+    mf = placeCharm(mf, { uid: `mf-${i}`, templateId: 'gilded_monolith' }, i, 0).grid;
+  }
+  const raw = sumPassiveStats(mf).magicFind;
+  return raw === 72 && cappedDropRate(mf, 150).total === 200
+    && cappedDropRate(mf, 150).capped;
+})());
+
+// ── 손상 상태 정규화 (위조 반례) ──────────────────────────────────
+const corrupt = {
+  width: 99, height: 99,
+  placements: [
+    { uid: 'dup', templateId: 'ember_shard', x: 0, y: 0 },
+    { uid: 'dup', templateId: 'ember_shard', x: 1, y: 0 },
+    { uid: 'overlapper', templateId: 'guardian_tablet', x: 0, y: 0 },
+    { uid: 'oob', templateId: 'gilded_monolith', x: 0, y: 2 },
+    { uid: 'ghost', templateId: 'nope', x: 3, y: 0 },
+    { uid: 'heart-a', templateId: 'abyss_heart', x: 4, y: 0 },
+    { uid: 'heart-b', templateId: 'abyss_heart', x: 5, y: 0 },
+    'junk',
+    null,
+  ],
+};
+check('sanitize keeps first valid only', (() => {
+  const clean = sanitizeGrid(corrupt);
+  return clean.width === GRID_WIDTH && clean.height === GRID_HEIGHT
+    && eq(clean.placements.map((p) => p.uid), ['dup', 'heart-a']);
+})());
+check('corrupt stats not double counted',
+  sumPassiveStats(corrupt).life === 12 + 45);
+check('validateGrid reports corruption', (() => {
+  const v = validateGrid(corrupt);
+  const reasons = v.errors.map((e) => e.reason);
+  return !v.ok && reasons.includes('duplicate_id') && reasons.includes('overlap')
+    && reasons.includes('out_of_bounds') && reasons.includes('unknown_charm')
+    && reasons.includes('duplicate_unique');
+})());
+check('validateGrid garbage', validateGrid(null).ok === false
+  && validateGrid({}).ok === false && validateGrid('junk').ok === false);
+check('garbage grid treated as empty',
+  placeCharm(null, 'ember_shard', 0, 0).ok
+  && sumPassiveStats(undefined).life === 0
+  && listPlacements('junk').length === 0
+  && removeCharm(null, 'x').ok === false);
+check('place on corrupt grid uses sanitized base', (() => {
+  const r = placeCharm(corrupt, { uid: 'new-1', templateId: 'tide_shard' }, 1, 0);
+  return r.ok && r.grid.placements.length === 3
+    && sumPassiveStats(r.grid).life === 12 + 45;
+})());
+check('input placements not mutated by sanitize', corrupt.placements.length === 9);
+
+// ── 굴림 RNG 양쪽 호환 ────────────────────────────────────────────
+function seqRng(values) {
+  let i = 0;
+  return () => values[i++ % values.length];
+}
+function seqRngObj(values) {
+  let i = 0;
+  return { next() { return values[i++ % values.length]; } };
+}
+const rolledFn = rollCharm(seqRng([0.1, 0.5, 0.25]));
+const rolledObj = rollCharm(seqRngObj([0.1, 0.5, 0.25]));
+check('roll function rng ok', rolledFn.ok && rolledFn.charm.uid.startsWith('rolled-'));
+check('roll both rng forms identical', eq(rolledFn.charm, rolledObj.charm));
+check('roll deterministic same sequence',
+  eq(rollCharm(seqRng([0.9, 0.9, 0.9])).charm,
+    rollCharm(seqRng([0.9, 0.9, 0.9])).charm));
+check('roll size filter', rollCharm(seqRng([0, 0.5, 0.5]), { size: 'large' })
+  .charm.height === 3);
+check('roll invalid size blocked',
+  rollCharm(seqRng([0.5]), { size: 'huge' }).reason === 'invalid_size');
+check('roll invalid rng blocked',
+  rollCharm(null).reason === 'invalid_rng'
+  && rollCharm(42).reason === 'invalid_rng'
+  && rollCharm(() => NaN).reason === 'invalid_rng'
+  && rollCharm({ next: () => 'x' }).reason === 'invalid_rng');
+check('roll custom uid kept',
+  rollCharm(seqRng([0.1, 0.5, 0.5]), { uid: 'my-charm' }).charm.uid === 'my-charm');
+check('rolled charm placeable + stats counted', (() => {
+  const r = rollCharm(seqRng([0, 0.5, 0.5]), { uid: 'rolled-1', size: 'small' });
+  const placed = placeCharm(createGrid(), r.charm, 0, 0);
+  return placed.ok && sumPassiveStats(placed.grid).life === r.charm.stats.life;
+})());
+check('rngValue both forms + clamp',
+  rngValue(() => 0.5) === 0.5 && rngValue({ next: () => 0.5 }) === 0.5
+  && rngValue(() => 5) < 1 && rngValue(() => -1) === 0
+  && rngValue(null) === null);
+
+console.log(`\n${pass} pass, ${fail} fail`);
+if (fail > 0) process.exit(1);
