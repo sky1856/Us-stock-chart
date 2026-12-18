@@ -10,6 +10,7 @@ import {
   isActUnlocked, isWaypointUnlocked, isBossDefeated, isRelicAssembled,
   getActProgress, canEnter, canUnlockWaypoint, canAssembleRelic,
   unlockWaypoint, travelToWaypoint, assembleRelic, recordBossDefeat,
+  recordUnlockBasis, UNLOCK_BASIS_KINDS,
 } from '../src/rpg/act_waypoints_relics.js';
 
 let pass = 0; let fail = 0;
@@ -33,6 +34,13 @@ const act2Open = () => {
   s = recordBossDefeat(s, 'boss_andariel', { recordId: 'boss-record:andariel:1' }).state;
   s = unlockWaypoint(s, 'act2_lut_gholein', { basisId: 'boss-record:andariel:1' }).state;
   return s;
+};
+// 퀘스트 근거 등록 후 해금 (근거 없는 해금은 거부되므로 성공 경로는 이걸 쓴다)
+const unlockPaid = (state, waypointId, kind = 'quest') => {
+  const basisId = `quest-record:${waypointId}`;
+  const rec = recordUnlockBasis(state, waypointId, { basisId, kind });
+  if (!rec.ok) throw new Error(`basis registration failed: ${rec.reason}`);
+  return unlockWaypoint(rec.state, waypointId, { basisId });
 };
 
 // 데이터 무결성
@@ -119,10 +127,13 @@ check('format silver invalid null', formatSilverDisplay(NaN) === null
 
 // 해금: 비용 1회 차감+플래그+원장 원자적, 입력 무변경, 재해금 무차감
 {
-  const s0 = fresh();
+  const s0 = recordUnlockBasis(fresh(), 'act1_cold_plains',
+    { basisId: 'quest-record:cold-plains', kind: 'quest' }).state;
   const before = clone(s0);
-  check('canUnlock ok', canUnlockWaypoint(s0, 'act1_cold_plains').ok
-    && canUnlockWaypoint(s0, 'act1_cold_plains').cost === 20);
+  check('canUnlock ok', canUnlockWaypoint(s0, 'act1_cold_plains',
+    { basisId: 'quest-record:cold-plains' }).ok
+    && canUnlockWaypoint(s0, 'act1_cold_plains',
+      { basisId: 'quest-record:cold-plains' }).cost === 20);
   const r = unlockWaypoint(s0, 'act1_cold_plains', { basisId: 'quest-record:cold-plains' });
   check('unlock ok charged once', r.ok && r.charged === 20
     && r.state.silver === 10000.25 - 20);
@@ -137,7 +148,8 @@ check('format silver invalid null', formatSilverDisplay(NaN) === null
   check('re-unlock no double charge', !r2.ok && r2.reason === 'already_unlocked'
     && eq(r2.state, r.state) && r2.state.silver === r.state.silver);
   check('canUnlock after false',
-    canUnlockWaypoint(r.state, 'act1_cold_plains').reason === 'already_unlocked');
+    canUnlockWaypoint(r.state, 'act1_cold_plains',
+      { basisId: 'quest-record:cold-plains' }).reason === 'already_unlocked');
   check('re-unlock initial no charge',
     unlockWaypoint(s0, INITIAL_WAYPOINT_ID).reason === 'already_unlocked');
 }
@@ -153,7 +165,7 @@ check('format silver invalid null', formatSilverDisplay(NaN) === null
   check('unlock insufficient no charge', !r.ok && r.reason === 'insufficient_silver'
     && eq(r.state, poor) && r.state.silver === 10.5);
   check('unlock exact balance ok', (() => {
-    const exact = unlockWaypoint(fresh(20), 'act1_cold_plains');
+    const exact = unlockPaid(fresh(20), 'act1_cold_plains');
     return exact.ok && exact.state.silver === 0;
   })());
   check('unlock invalid basis', unlockWaypoint(s, 'act1_cold_plains', { basisId: '' })
@@ -165,7 +177,7 @@ check('format silver invalid null', formatSilverDisplay(NaN) === null
 
 // 이동: canEnter와 같은 판정, 소수 정밀도 그대로 차감
 {
-  let s = unlockWaypoint(fresh(), 'act1_cold_plains').state; // silver 9980.25
+  let s = unlockPaid(fresh(), 'act1_cold_plains').state; // silver 9980.25
   const before = clone(s);
   check('canEnter unlocked ok', canEnter(s, 'act1_cold_plains').ok
     && canEnter(s, 'act1_cold_plains').cost === 5);
@@ -178,18 +190,19 @@ check('format silver invalid null', formatSilverDisplay(NaN) === null
     && r.state.ledger.at(-1).cost === 5);
   check('travel input unchanged', eq(s, before));
   check('travel roundtrip', roundTripOk(r.state));
-  // 소수 잔액 정밀도: round6 적용 없이 그대로 뺀다
-  s = unlockWaypoint(fresh(100.123456789), 'act1_cold_plains').state;
+  // 소수 잔액 정밀도: 십진 차감이라 잡음·round6 없이 정확히 남는다
+  s = unlockPaid(fresh(100.123456789), 'act1_cold_plains').state;
+  check('unlock decimal precision preserved', s.silver === 80.123456789);
   const precise = travelToWaypoint(s, 'act1_cold_plains', { moveId: 'move-precise' });
   check('travel decimal precision preserved',
-    precise.ok && precise.state.silver === 100.123456789 - 20 - 5
+    precise.ok && precise.state.silver === 75.123456789
     && precise.state.silver !== Math.round(precise.state.silver * 1e6) / 1e6);
   check('display integer only', formatSilverDisplay(precise.state.silver) === '75');
 }
 
 // 이동 멱등성: 같은 moveId 재전송·재접속(JSON 재로드) 무차감 (DOT)
 {
-  let s = unlockWaypoint(fresh(), 'act1_cold_plains').state;
+  let s = unlockPaid(fresh(), 'act1_cold_plains').state;
   s = travelToWaypoint(s, 'act1_cold_plains', { moveId: 'move-reconnect' }).state;
   const silverAfter = s.silver;
   const dup = travelToWaypoint(s, 'act1_cold_plains', { moveId: 'move-reconnect' });
@@ -201,7 +214,7 @@ check('format silver invalid null', formatSilverDisplay(NaN) === null
   check('reloaded same moveId idempotent', dupLoaded.ok && dupLoaded.duplicate
     && dupLoaded.charged === 0 && eq(dupLoaded.state, s));
   // 다른 곳으로 이동한 뒤 옛 moveId 재전송도 무차감·위치 무변경
-  let s2 = unlockWaypoint(s, 'act1_dark_wood').state;
+  let s2 = unlockPaid(s, 'act1_dark_wood').state;
   s2 = travelToWaypoint(s2, 'act1_dark_wood', { moveId: 'move-2' }).state;
   const replay = travelToWaypoint(s2, 'act1_cold_plains', { moveId: 'move-reconnect' });
   check('old moveId replay no charge no move', replay.ok && replay.duplicate
@@ -226,7 +239,7 @@ check('format silver invalid null', formatSilverDisplay(NaN) === null
   const lockedActClick = travelToWaypoint(s0, 'act2_lut_gholein', { moveId: 'pin-click-2' });
   check('locked act pin click no charge', !lockedActClick.ok
     && lockedActClick.reason === 'act_locked' && eq(lockedActClick.state, s0));
-  const s1 = unlockWaypoint(s0, 'act1_cold_plains').state;
+  const s1 = unlockPaid(s0, 'act1_cold_plains').state;
   const first = travelToWaypoint(s1, 'act1_cold_plains', { moveId: 'pin-click-1' });
   check('same moveId after unlock charged once', first.ok && !first.duplicate
     && first.charged === 5 && first.state.silver === s1.silver - 5);
@@ -237,14 +250,14 @@ check('format silver invalid null', formatSilverDisplay(NaN) === null
 
 // 이동 반례: 잔액 부족·NaN/음수 비용·이미 있는 곳 무차감, moveId 미소모
 {
-  let poor = unlockWaypoint(fresh(24.5), 'act1_cold_plains').state; // silver 4.5 < 5
+  let poor = unlockPaid(fresh(24.5), 'act1_cold_plains').state; // silver 4.5 < 5
   const r = travelToWaypoint(poor, 'act1_cold_plains', { moveId: 'move-poor' });
   check('travel insufficient no charge', !r.ok && r.reason === 'insufficient_silver'
     && eq(r.state, poor));
   check('canEnter insufficient matches travel',
     canEnter(poor, 'act1_cold_plains').reason === 'insufficient_silver');
 
-  const s = unlockWaypoint(fresh(), 'act1_cold_plains').state;
+  const s = unlockPaid(fresh(), 'act1_cold_plains').state;
   for (const badCost of [NaN, -1, Infinity, '5', null, 4]) {
     const bad = travelToWaypoint(s, 'act1_cold_plains',
       { moveId: 'move-bad-cost', cost: badCost });
@@ -256,7 +269,7 @@ check('format silver invalid null', formatSilverDisplay(NaN) === null
   const retry = travelToWaypoint(s, 'act1_cold_plains', { moveId: 'move-bad-cost' });
   check('moveId not consumed by invalid cost', retry.ok && retry.charged === 5);
   const surcharge = travelToWaypoint(
-    unlockWaypoint(fresh(), 'act1_dark_wood').state,
+    unlockPaid(fresh(), 'act1_dark_wood').state,
     'act1_dark_wood', { moveId: 'move-surcharge', cost: 12.5 },
   );
   check('dynamic cost above base charged exactly', surcharge.ok
@@ -275,9 +288,9 @@ check('format silver invalid null', formatSilverDisplay(NaN) === null
   // moveId 생략: 결정론 자동 ID, 명시 ID 점유 후보 건너뜀
   const auto1 = travelToWaypoint(s, 'act1_cold_plains');
   check('auto moveId deterministic', auto1.ok && auto1.moveId === 'move:1');
-  let sAuto = unlockWaypoint(fresh(), 'act1_cold_plains').state;
+  let sAuto = unlockPaid(fresh(), 'act1_cold_plains').state;
   sAuto = travelToWaypoint(sAuto, 'act1_cold_plains', { moveId: 'move:2' }).state;
-  sAuto = unlockWaypoint(sAuto, 'act1_dark_wood').state;
+  sAuto = unlockPaid(sAuto, 'act1_dark_wood').state;
   const auto2 = travelToWaypoint(sAuto, 'act1_dark_wood');
   check('auto moveId skips occupied', auto2.ok && auto2.moveId === 'move:3'
     && roundTripOk(auto2.state));
@@ -474,6 +487,8 @@ check('format silver invalid null', formatSilverDisplay(NaN) === null
 // JSON 저장·재로드: 해금·이동·조합·격파 전부 1회만 (닷 반례)
 {
   let s = act2Open();
+  s = recordUnlockBasis(s, 'act2_dry_hills',
+    { basisId: 'quest-record:dry-hills', kind: 'battle' }).state;
   s = unlockWaypoint(s, 'act2_dry_hills', { basisId: 'quest-record:dry-hills' }).state;
   s = travelToWaypoint(s, 'act2_dry_hills', { moveId: 'move-save' }).state;
   s = assembleRelic(s, 'horadric_staff', { assemblyId: 'assemble:save' }).state;
@@ -619,6 +634,210 @@ check('format silver invalid null', formatSilverDisplay(NaN) === null
     && isWaypointUnlocked(loaded, 'act2_lut_gholein')
     && loaded.inventory.horadric_staff === 1
     && loaded.inventory.khalims_flail === 1);
+}
+
+// DOT 7842751264: 십진 차감 20.1-20=0.1 정확 (해금비·이동비 모두)
+{
+  const unlocked = unlockPaid(fresh(20.1), 'act1_cold_plains');
+  check('DOT unlock 20.1-20=0.1 exact', unlocked.ok
+    && unlocked.state.silver === 0.1
+    && String(unlocked.state.silver) === '0.1'
+    && roundTripOk(unlocked.state));
+  // 이동비도 같은 십진 차감: 25.1 -20(해금) -5(이동) = 0.1
+  const s = unlockPaid(fresh(25.1), 'act1_cold_plains').state;
+  check('DOT unlock 25.1-20=5.1 exact', s.silver === 5.1);
+  const traveled = travelToWaypoint(s, 'act1_cold_plains', { moveId: 'move-dot-decimal' });
+  check('DOT travel 5.1-5=0.1 exact', traveled.ok
+    && traveled.state.silver === 0.1
+    && String(traveled.state.silver) === '0.1');
+  // 동적 이동비 소수도 정확히: 30.15 -20 -10.05 = 0.1
+  const s2 = unlockPaid(fresh(30.15), 'act1_cold_plains').state;
+  const dyn = travelToWaypoint(s2, 'act1_cold_plains',
+    { moveId: 'move-dot-dynamic', cost: 10.05 });
+  check('DOT dynamic travel cost decimal exact', dyn.ok
+    && dyn.state.silver === 0.1 && String(dyn.state.silver) === '0.1');
+}
+
+// DOT 7842751264: 해금 근거 검증 — 생략·무관한 근거 거부, 관련 기록만 허용
+{
+  const s0 = fresh();
+  const missing = unlockWaypoint(s0, 'act1_cold_plains');
+  check('missing basis rejected no charge', !missing.ok
+    && missing.reason === 'missing_basis' && eq(missing.state, s0));
+  check('canUnlock missing basis same judgment',
+    canUnlockWaypoint(s0, 'act1_cold_plains').reason === 'missing_basis');
+  const unrelated = unlockWaypoint(s0, 'act1_cold_plains',
+    { basisId: 'unrelated-quest' });
+  check('unrelated basis rejected no charge', !unrelated.ok
+    && unrelated.reason === 'unrelated_basis' && eq(unrelated.state, s0));
+  check('canUnlock unrelated basis same judgment',
+    canUnlockWaypoint(s0, 'act1_cold_plains', { basisId: 'unrelated-quest' })
+      .reason === 'unrelated_basis');
+  // 다른 웨이포인트에 등록된 근거는 이 웨이포인트와 무관하다
+  const otherBasis = recordUnlockBasis(s0, 'act1_dark_wood',
+    { basisId: 'quest-record:dark-wood', kind: 'quest' }).state;
+  check('basis for other waypoint unrelated',
+    unlockWaypoint(otherBasis, 'act1_cold_plains',
+      { basisId: 'quest-record:dark-wood' }).reason === 'unrelated_basis');
+  // 보스 기록은 유료 웨이포인트 근거가 아니다
+  const bossState = recordBossDefeat(fresh(), 'boss_andariel',
+    { recordId: 'boss-record:andariel:1' }).state;
+  check('boss record not basis for paid waypoint',
+    unlockWaypoint(bossState, 'act2_dry_hills',
+      { basisId: 'boss-record:andariel:1' }).reason === 'unrelated_basis');
+  // 액트 마을: 생략·무관한 퀘스트·다른 보스 기록 거부, 직전 보스 기록만 허용
+  check('town missing basis rejected',
+    unlockWaypoint(bossState, 'act2_lut_gholein').reason === 'missing_basis'
+    && canUnlockWaypoint(bossState, 'act2_lut_gholein').reason === 'missing_basis');
+  check('town unrelated basis rejected',
+    unlockWaypoint(bossState, 'act2_lut_gholein',
+      { basisId: 'unrelated-quest' }).reason === 'unrelated_basis');
+  let s3 = unlockWaypoint(bossState, 'act2_lut_gholein',
+    { basisId: 'boss-record:andariel:1' }).state;
+  s3 = recordBossDefeat(s3, 'boss_duriel',
+    { recordId: 'boss-record:duriel:1' }).state;
+  check('town wrong boss record unrelated',
+    unlockWaypoint(s3, 'act3_kurast_docks',
+      { basisId: 'boss-record:andariel:1' }).reason === 'unrelated_basis'
+    && canUnlockWaypoint(s3, 'act3_kurast_docks',
+      { basisId: 'boss-record:andariel:1' }).reason === 'unrelated_basis');
+  check('town right boss record ok',
+    unlockWaypoint(s3, 'act3_kurast_docks',
+      { basisId: 'boss-record:duriel:1' }).ok);
+  // 거부된 시도는 근거를 소모하지 않는다: 올바른 근거로 1회만 차감
+  const registered = recordUnlockBasis(fresh(100), 'act1_cold_plains',
+    { basisId: 'battle-record:cold-plains', kind: 'battle' }).state;
+  const badTry = unlockWaypoint(registered, 'act1_cold_plains',
+    { basisId: 'unrelated-quest' });
+  const goodTry = unlockWaypoint(badTry.state, 'act1_cold_plains',
+    { basisId: 'battle-record:cold-plains' });
+  check('basis not consumed by rejected unlock', !badTry.ok && goodTry.ok
+    && goodTry.charged === 20 && goodTry.state.silver === 80
+    && roundTripOk(goodTry.state));
+}
+
+// 해금 근거 등록: 멱등·중복 충돌·잠긴 액트/이미 해금 거부
+{
+  check('basis kinds', eq([...UNLOCK_BASIS_KINDS], ['quest', 'battle']));
+  const s0 = fresh();
+  const rec = recordUnlockBasis(s0, 'act1_cold_plains',
+    { basisId: 'quest-record:cp', kind: 'quest' });
+  check('record basis ok ledger', rec.ok && !rec.duplicate
+    && rec.state.ledger.at(-1).type === 'unlock_basis'
+    && rec.state.ledger.at(-1).basisKind === 'quest'
+    && rec.state.silver === s0.silver && roundTripOk(rec.state));
+  check('record basis input unchanged', eq(s0, fresh()));
+  const dup = recordUnlockBasis(rec.state, 'act1_cold_plains',
+    { basisId: 'quest-record:cp', kind: 'quest' });
+  check('record basis duplicate idempotent', dup.ok && dup.duplicate
+    && eq(dup.state, rec.state));
+  check('basis id other waypoint conflict',
+    recordUnlockBasis(rec.state, 'act1_dark_wood',
+      { basisId: 'quest-record:cp', kind: 'quest' }).reason === 'basis_id_conflict');
+  check('basis id other kind conflict',
+    recordUnlockBasis(rec.state, 'act1_cold_plains',
+      { basisId: 'quest-record:cp', kind: 'battle' }).reason === 'basis_id_conflict');
+  check('record basis invalid inputs',
+    recordUnlockBasis(s0, 'act1_cold_plains').reason === 'missing_basis'
+    && recordUnlockBasis(s0, 'act1_cold_plains', { basisId: '', kind: 'quest' })
+      .reason === 'invalid_basis_id'
+    && recordUnlockBasis(s0, 'act1_cold_plains', { basisId: 'x', kind: 'boss' })
+      .reason === 'invalid_basis_kind'
+    && recordUnlockBasis(s0, 'nope', { basisId: 'x', kind: 'quest' })
+      .reason === 'unknown_waypoint'
+    && recordUnlockBasis(null, 'act1_cold_plains', { basisId: 'x', kind: 'quest' })
+      .reason === 'invalid_state');
+  check('record basis locked act rejected',
+    recordUnlockBasis(s0, 'act2_dry_hills',
+      { basisId: 'quest-record:dh', kind: 'quest' }).reason === 'act_locked');
+  const unlocked = unlockWaypoint(rec.state, 'act1_cold_plains',
+    { basisId: 'quest-record:cp' }).state;
+  check('record basis already unlocked rejected',
+    recordUnlockBasis(unlocked, 'act1_cold_plains',
+      { basisId: 'quest-record:cp2', kind: 'quest' }).reason === 'already_unlocked'
+    && recordUnlockBasis(unlocked, INITIAL_WAYPOINT_ID,
+      { basisId: 'quest-record:start', kind: 'quest' }).reason === 'already_unlocked');
+  // 보스 기록 id와 근거 id는 서로 겹칠 수 없다
+  check('boss record id colliding basis rejected',
+    recordBossDefeat(rec.state, 'boss_andariel',
+      { recordId: 'quest-record:cp' }).reason === 'record_id_conflict');
+  // 저장·재로드 후에도 등록된 근거로 해금 가능, 재전송은 중복
+  const loaded = deserializeActWaypointState(serializeActWaypointState(rec.state));
+  check('basis survives reload', eq(loaded, rec.state)
+    && recordUnlockBasis(loaded, 'act1_cold_plains',
+      { basisId: 'quest-record:cp', kind: 'quest' }).duplicate
+    && unlockWaypoint(loaded, 'act1_cold_plains',
+      { basisId: 'quest-record:cp' }).ok);
+}
+
+// 원장 위조: 근거 생략·무관한 근거·근거 등록 삭제 저장본 거부
+{
+  const s = unlockPaid(fresh(), 'act1_cold_plains').state;
+  const renumber = (st) => st.ledger.forEach((e, i) => { e.seq = i + 1; });
+  const noBasis = clone(s);
+  delete noBasis.ledger.find((e) => e.type === 'unlock_waypoint'
+    && e.waypointId === 'act1_cold_plains').basisId;
+  check('forged unlock without basis invalid',
+    normalizeActWaypointState(noBasis) === null);
+  const wrongBasis = clone(s);
+  wrongBasis.ledger.find((e) => e.type === 'unlock_waypoint'
+    && e.waypointId === 'act1_cold_plains').basisId = 'unrelated-quest';
+  check('forged unlock unrelated basis invalid',
+    normalizeActWaypointState(wrongBasis) === null
+    && deserializeActWaypointState(JSON.stringify(wrongBasis)) === null);
+  const erasedBasis = clone(s);
+  erasedBasis.ledger = erasedBasis.ledger.filter((e) => e.type !== 'unlock_basis');
+  renumber(erasedBasis);
+  check('erased basis registration invalid',
+    normalizeActWaypointState(erasedBasis) === null);
+  const town = act2Open();
+  const forgedTown = clone(town);
+  forgedTown.ledger.find((e) => e.type === 'unlock_waypoint'
+    && e.waypointId === 'act2_lut_gholein').basisId = 'unrelated-quest';
+  check('forged town basis invalid', normalizeActWaypointState(forgedTown) === null);
+}
+
+// 핀 클릭(canEnter/canUnlock)과 실제 이동·해금이 같은 판정 (DOT)
+{
+  const locked = fresh();
+  const open = unlockPaid(fresh(), 'act1_cold_plains').state;
+  const poor = unlockPaid(fresh(24.5), 'act1_cold_plains').state;
+  const entryCases = [
+    [locked, 'act1_cold_plains', undefined], // waypoint_locked
+    [locked, 'act2_lut_gholein', undefined], // act_locked
+    [locked, INITIAL_WAYPOINT_ID, undefined], // already_there
+    [poor, 'act1_cold_plains', undefined], // insufficient_silver
+    [open, 'act1_cold_plains', { cost: NaN }], // invalid_cost
+    [open, 'act1_cold_plains', { cost: 4 }], // invalid_cost (기본 비용 미만)
+    [open, 'act1_cold_plains', { moveId: '' }], // invalid_move_id
+    [open, 'act1_cold_plains', undefined], // ok
+    [open, 'act1_cold_plains', { cost: 12.5 }], // ok (동적 비용)
+    [open, 'nope', undefined], // unknown_waypoint
+  ];
+  for (const [state, id, opts] of entryCases) {
+    const pin = canEnter(state, id, opts);
+    const travel = travelToWaypoint(state, id, { moveId: 'pin-matrix', ...opts });
+    check(`pin/travel same judgment ${id} ${pin.reason}`,
+      pin.ok === travel.ok && pin.reason === travel.reason);
+  }
+  const registered = recordUnlockBasis(fresh(), 'act1_cold_plains',
+    { basisId: 'quest-record:pin', kind: 'quest' }).state;
+  const unlockCases = [
+    [fresh(), 'act1_cold_plains', undefined], // missing_basis
+    [fresh(), 'act1_cold_plains', { basisId: 'unrelated-quest' }],
+    [fresh(), 'act1_cold_plains', { basisId: '' }], // invalid_basis_id
+    [fresh(), 'act2_dry_hills', undefined], // act_locked
+    [fresh(10), 'act1_cold_plains', undefined], // insufficient_silver
+    [open, 'act1_cold_plains', undefined], // already_unlocked
+    [registered, 'act1_cold_plains', { basisId: 'quest-record:pin' }], // ok
+    [registered, 'nope', undefined], // unknown_waypoint
+  ];
+  for (const [state, id, opts] of unlockCases) {
+    const pin = canUnlockWaypoint(state, id, opts);
+    const unlock = unlockWaypoint(state, id, opts);
+    check(`pin/unlock same judgment ${id} ${pin.reason}`,
+      pin.ok === unlock.ok && pin.reason === unlock.reason);
+  }
 }
 
 console.log(`act_waypoints_relics: ${pass} pass, ${fail} fail`);
