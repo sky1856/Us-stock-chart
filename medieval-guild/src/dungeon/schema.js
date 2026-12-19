@@ -38,6 +38,89 @@ export function createDungeonState() {
     story: { seen: [], choices: {}, unseen: [] }, // 연대기 — 해금한 서사/선택
     elixir: false,          // 전투 영약(다음 던전 시작 시 공격력 +15%)
     activeRun: null,        // 진행 중인 던전 원정(휘발성 — 귀환 시 비운다)
+    // 핫픽스(Dot #185 리뷰 1) — 승리 확정 정산을 마친 원정 id 원장(멱등 키 · 최근 50개).
+    settledVictoryRunIds: [],
+    // 핫픽스(Dot #185 재검수 1) — 이어하기 복구가 일부 실패했을 때 남은 미수령 드롭을 원정(runId)별로 나눠
+    //   재시도 가능하게 보존하는 영수증 목록. d1 은 원정마다 다시 시작하므로 대기·지급·직접 수령 대조는 모두
+    //   runId + dropId 로 묶는다.
+    //   [{ runId, drops: [normalizeDrop...], grantedKeys: ['runId::dropId'...], createdAtTurn }]
+    //   미정산 상태이므로 건수 상한 없음(Dot #185 3차 리뷰) — 완료 이력(settledVictoryRunIds)만 상한 유지.
+    pendingLootReceipts: [],
+    // 핫픽스(Dot #185 재검수 2) — 승리 정산(settleBossVictory) 자체가 예외로 롤백됐을 때 재시도용으로 보존하는
+    //   미정산 승리 영수증(원정별 1개). elapsedSec 은 전투가 실제로 기록한 양수 초만, 없으면 null(추정 금지).
+    //   [{ runId, run: 원정 스냅샷, elapsedSec: number|null, createdAtTurn }]
+    //   미정산 상태이므로 건수 상한 없음(Dot #185 3차 리뷰).
+    pendingVictoryReceipts: [],
+  };
+}
+
+/** 바닥에 떨어진 전리품 1개 정규화(원정 pendingDrops · pendingLootReceipt 공용). */
+export function normalizeDrop(d) {
+  const drop = {
+    id: String(d.id), killId: String(d.killId || ''), enemyType: String(d.enemyType || 'skeleton_warrior'),
+    silver: Math.max(0, Math.floor(Number(d.silver) || 0)), stones: Math.max(0, Math.floor(Number(d.stones) || 0)),
+    itemId: d.itemId || null, grade: d.grade || null, floor: Math.floor(Number(d.floor) || 1),
+  };
+  // 뮤즈 전설 아이템(등급5·접사·세트·소켓) — 고유 uid(드롭 id)는 지급·장착·분해의 열쇠
+  if (d.legend && typeof d.legend === 'object' && typeof d.legend.uid === 'string') drop.legend = d.legend;
+  if (typeof d.gemId === 'string' && GEM_IDS.includes(d.gemId)) drop.gemId = d.gemId;
+  return drop;
+}
+
+/** 핫픽스(Dot #185 재검수 1) — 원정별 드롭 지급 키(runId::dropId). d1 이 원정마다 다시 시작해도 충돌하지 않는다. */
+export function lootGrantKey(runId, dropId) {
+  return String(runId == null ? '' : runId) + '::' + String(dropId == null ? '' : dropId);
+}
+
+/** 이어하기 미수령 드롭 영수증 1건 정규화 — 남은 드롭이 없으면 null(소거).
+ *  구세이브의 단일 pendingLootReceipt 와 grantedIds(dropId 만) 도 runId::dropId 키로 이관한다. */
+export function normalizeLootReceipt(r) {
+  if (!r || typeof r !== 'object') return null;
+  const drops = Array.isArray(r.drops) ? r.drops.filter((d) => d && typeof d.id === 'string').map(normalizeDrop) : [];
+  if (drops.length === 0) return null;
+  const runId = typeof r.runId === 'string' ? r.runId : (r.runId != null ? String(r.runId) : '');
+  const rawKeys = Array.isArray(r.grantedKeys)
+    ? r.grantedKeys.map(String)
+    : (Array.isArray(r.grantedIds) ? r.grantedIds.map((id) => lootGrantKey(runId, id)) : []);
+  return {
+    runId,
+    drops,
+    grantedKeys: [...new Set(rawKeys)].slice(-160),
+    createdAtTurn: Math.max(0, Math.floor(Number(r.createdAtTurn) || 0)),
+  };
+}
+
+/** 원정(runId)별 영수증 병합 — 같은 원정의 영수증만 합치고, 서로 다른 원정의 같은 dropId(d1 등)는 그대로 분리한다. */
+export function mergeLootReceipts(list) {
+  const byRun = new Map();
+  for (const raw of Array.isArray(list) ? list : []) {
+    const r = normalizeLootReceipt(raw);
+    if (!r) continue;
+    const cur = byRun.get(r.runId);
+    if (!cur) { byRun.set(r.runId, r); continue; }
+    const ids = new Set(cur.drops.map((d) => String(d.id)));
+    for (const d of r.drops) { if (!ids.has(String(d.id))) { cur.drops.push(d); ids.add(String(d.id)); } }
+    cur.grantedKeys = [...new Set([...cur.grantedKeys, ...r.grantedKeys])].slice(-160);
+    if (!cur.createdAtTurn) cur.createdAtTurn = r.createdAtTurn;
+  }
+  // Dot #185 3차 리뷰 — 미정산 영수증은 오래된 순서로 버리지 않는다(저장→재로드 21건 경계에서도 첫 원정까지 보존).
+  return [...byRun.values()];
+}
+
+/** 핫픽스(Dot #185 재검수 2) — 미정산 승리 재시도 영수증 정규화(원정별 1개 · 없으면 null). */
+export function normalizeVictoryReceipt(r) {
+  if (!r || typeof r !== 'object') return null;
+  const runId = typeof r.runId === 'string' && r.runId ? r.runId : (r.run && r.run.id != null ? String(r.run.id) : '');
+  if (!runId) return null;
+  const rawRun = r.run && typeof r.run === 'object' ? r.run : { id: runId };
+  const run = normalizeRun({ ...rawRun, id: runId, victory: false, defeated: false, pendingDrops: [] });
+  if (!run) return null;
+  const elapsedSec = typeof r.elapsedSec === 'number' && Number.isFinite(r.elapsedSec) && r.elapsedSec > 0 ? r.elapsedSec : null;
+  return {
+    runId,
+    run,
+    elapsedSec,
+    createdAtTurn: Math.max(0, Math.floor(Number(r.createdAtTurn) || 0)),
   };
 }
 
@@ -79,17 +162,7 @@ export function normalizeRun(r) {
   out.killed = Math.max(0, Math.floor(Number(r.killed) || 0));
   out.kills = r.kills && typeof r.kills === 'object' ? { ...r.kills } : {};
   out.killedIds = Array.isArray(r.killedIds) ? r.killedIds.map(String) : [];
-  out.pendingDrops = Array.isArray(r.pendingDrops) ? r.pendingDrops.filter((d) => d && typeof d.id === 'string').map((d) => {
-    const drop = {
-      id: String(d.id), killId: String(d.killId || ''), enemyType: String(d.enemyType || 'skeleton_warrior'),
-      silver: Math.max(0, Math.floor(Number(d.silver) || 0)), stones: Math.max(0, Math.floor(Number(d.stones) || 0)),
-      itemId: d.itemId || null, grade: d.grade || null, floor: Math.floor(Number(d.floor) || 1),
-    };
-    // 뮤즈 전설 아이템(등급5·접사·세트·소켓) — 고유 uid(드롭 id)는 지급·장착·분해의 열쇠
-    if (d.legend && typeof d.legend === 'object' && typeof d.legend.uid === 'string') drop.legend = d.legend;
-    if (typeof d.gemId === 'string' && GEM_IDS.includes(d.gemId)) drop.gemId = d.gemId;
-    return drop;
-  }) : [];
+  out.pendingDrops = Array.isArray(r.pendingDrops) ? r.pendingDrops.filter((d) => d && typeof d.id === 'string').map(normalizeDrop) : [];
   out.dropSeq = Math.max(0, Math.floor(Number(r.dropSeq) || 0));
   out.loot = { silver: 0, stones: 0, items: 0, legendary: 0, ...(r.loot || {}) };
   out.floorCleared = r.floorCleared === true;
@@ -178,6 +251,24 @@ export function normalizeDungeon(d) {
   out.processedGemTxIds = Array.isArray(d.processedGemTxIds) ? d.processedGemTxIds.map(String) : [];
   out.claimedEventIds = Array.isArray(d.claimedEventIds) ? d.claimedEventIds.map(String) : [];
   out.activeRun = normalizeRun(d.activeRun);
+  // 핫픽스(Dot #185 리뷰 1·2 · 재검수 1·2) — 승리 정산 멱등 원장 · 원정별 미수령 드롭 영수증 · 미정산 승리 영수증(구세이브 안전 기본값)
+  out.settledVictoryRunIds = Array.isArray(d.settledVictoryRunIds) ? [...new Set(d.settledVictoryRunIds.map(String))].slice(-50) : [];
+  // 구세이브 단일 pendingLootReceipt 도 pendingLootReceipts 목록으로 이관한다(저장 호환).
+  const rawLootReceipts = Array.isArray(d.pendingLootReceipts) ? [...d.pendingLootReceipts] : [];
+  if (d.pendingLootReceipt) rawLootReceipts.push(d.pendingLootReceipt);
+  out.pendingLootReceipts = mergeLootReceipts(rawLootReceipts);
+  delete out.pendingLootReceipt;
+  out.pendingVictoryReceipts = [];
+  if (Array.isArray(d.pendingVictoryReceipts)) {
+    const seenVictory = new Set();
+    for (const vr of d.pendingVictoryReceipts) {
+      const n = normalizeVictoryReceipt(vr);
+      if (!n || seenVictory.has(n.runId)) continue;
+      seenVictory.add(n.runId);
+      out.pendingVictoryReceipts.push(n);
+    }
+    // Dot #185 3차 리뷰 — 미정산 승리 영수증도 상한으로 자르지 않는다(전부 보존).
+  }
   const m = d.merc && typeof d.merc === 'object' ? d.merc : {};
   out.merc = {
     roster: Array.isArray(m.roster) ? [...new Set(m.roster.map(String))] : [],

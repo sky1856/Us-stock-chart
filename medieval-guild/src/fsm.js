@@ -385,6 +385,443 @@ function pushPendingDrop(run, drop) {
   return d;
 }
 
+/** 핫픽스(Dot #185 리뷰 1) — 승리 확정 정산 멱등 원장에 원정 id 기록(최근 50개). */
+function recordSettledVictoryRun(dg, runId) {
+  const id = runId != null ? String(runId) : '';
+  if (!id) return;
+  const cur = Array.isArray(dg.settledVictoryRunIds) ? dg.settledVictoryRunIds : [];
+  if (!cur.includes(id)) cur.push(id);
+  dg.settledVictoryRunIds = cur.slice(-50);
+}
+
+/** 핫픽스(Dot #185 리뷰 1 · 재검수 2) — 보스 승리 확정 정산(트랜잭션 공용).
+ *  DUNGEON_VICTORY 와 이어하기 복구가 정확히 같은 규칙을 쓰도록 분리했다.
+ *  호출 전 dg/run 정규화와 미수령 드롭 처리(run.victoryDrops)가 끝나 있어야 한다.
+ *  멱등성: 승리 기록·은화·관문·완료 ID(dg.settledVictoryRunIds)를 한 트랜잭션으로 함께 확정한다.
+ *  예외가 나면 호출 전 상태로 전부 롤백하고 미정산 승리 영수증(dg.pendingVictoryReceipts)을 보존해
+ *  다음 재접속/재이어하기에서 정확히 1회 재시도한다.
+ *  opts: { elapsedSecOverride: 전투가 실제로 기록한 값만(없으면 null — 시간 기록 추정 금지), rng, effects, B }
+ *  반환: { ok: true } 또는 { ok: false, rolledBack: true, error } */
+export function settleBossVictory(s, dg, run, opts = {}) {
+  const options = opts && typeof opts === 'object' ? opts : {};
+  const effects = Array.isArray(options.effects) ? options.effects : [];
+  const rng = options.rng;
+  const B = options.B;
+  if (!dg || !run || !rng || !B) throw new Error('settleBossVictory: 필요한 상태가 없습니다.');
+  // 트랜잭션 스냅샷 — 승리 기록·은화·관문·완료 ID 를 함께 확정하거나 예외 시 전부 되돌린다.
+  const snap = snapshotVictoryState(s);
+  const effectsLen = effects.length;
+  try {
+    settleBossVictoryCore(s, dg, run, { ...options, effects, rng, B });
+    return { ok: true };
+  } catch (err) {
+    restoreVictoryState(s, snap);
+    effects.length = effectsLen;
+    // 미정산 승리 영수증 보존 — 다음 재접속/재이어하기에서 정확히 1회 재시도한다.
+    recordPendingVictoryReceipt(s, run, options.elapsedSecOverride);
+    return { ok: false, rolledBack: true, error: String((err && err.message) || err) };
+  }
+}
+
+function settleBossVictoryCore(s, dg, run, opts = {}) {
+  const effects = Array.isArray(opts.effects) ? opts.effects : [];
+  const rng = opts.rng;
+  const B = opts.B;
+  if (!dg || !run || !rng || !B) throw new Error('settleBossVictory: 필요한 상태가 없습니다.');
+  recordSettledVictoryRun(dg, run.id);
+  run.victory = true;
+  run.floorCleared = true;
+  // 시련 타임어택 — 검증된 양수 전투 타이머만 run에 기록한다(누락·비숫자·0 이하·비유한 값은 0초로 치환하지 않음).
+  const elapsedSec = GuildModules.validBattleSeconds(opts.elapsedSecOverride);
+  if (elapsedSec != null) run.elapsedSec = elapsedSec;
+  dg.clears += 1;
+  dg.bossKills += 1;
+  dg.bestFloor = 3;
+  s.rpg.totals.wins += 1;
+  // Batch 5 — 아즈고라스 격파(Act III 정화)를 관문 액트 보스 격파로 기록(Act IV 관문 해금 원천).
+  syncGateActBoss(s, 'boss_mephisto');
+  // 레이드 격파 보상 — 대량 은화 + 신뢰/위압(상한 클램프는 applyRep)
+  const reward = Dungeon.RAID_REWARD;
+  s.silver += reward.silver;
+  run.loot.silver += reward.silver;
+  run.loot.raidSilver = reward.silver;
+  noteSilverEarned(s, reward.silver);
+  applyRep(s, reward.trust, reward.awe, B);
+  // ── Batch 2 (블록 6~10) 승리 보상: 오브 1개 + 보조 젬 1개(결정론 rng) · 패시브 포인트 동기화.
+  {
+    const g = guildOf(s);
+    const orb = Dungeon.MUSE.PoeGems.ORBS[rng.int(Dungeon.MUSE.PoeGems.ORBS.length)];
+    if (orb) g.orbs[orb.id] = Math.max(0, Math.floor(Number(g.orbs[orb.id]) || 0)) + 1;
+    const gem = rng.pick(Dungeon.MUSE.PoeGems.SUPPORT_GEMS);
+    if (gem) g.supportGems[gem.id] = Math.max(0, Math.floor(Number(g.supportGems[gem.id]) || 0)) + 1;
+    s.rpg.guild = g;
+    GuildModules.syncPassivePoints(s.rpg.guild, s);
+    effects.push({ type: 'TOAST', text: '승리 보상 — ' + (orb ? orb.name + ' +1' : '오브') + ' · ' + (gem ? gem.name + ' 보조 젬 +1' : '보조 젬') });
+  }
+  unlockStory(s, 'ending_cleanse', effects);
+  for (const id of Dungeon.COMPANION_ORDER) if (dg.comp.joined[id]) dg.comp.affinity[id] = Math.min(100, (dg.comp.affinity[id] || 0) + 6);
+  refreshAchievements(s, effects);
+  // ── Batch 3 (블록 11~15): 시즌 시련 원자 정산(combat_direct 영수증) + 세력 평판 ──
+  {
+    const g = guildOf(s);
+    const tr = GuildModules.settleVictoryTrials(g, run, elapsedSec);
+    for (const r of tr.results) {
+      if (r.passed && !r.alreadyProcessed && !r.alreadyCompleted && r.granted.length) {
+        const names = r.granted.map((x) => x.name).join(', ');
+        pushLedger(s, '[시련] ' + r.name + ' 돌파 — ' + names, { kind: 'dungeon', net: 0 });
+        effects.push({ type: 'TOAST', text: '시즌 시련 돌파 — ' + r.name + ' · ' + names });
+        effects.push({ type: 'SFX', id: 'seal' });
+        effects.push({ type: 'GUILD_TRIAL_RESULT', trialId: r.trialId, name: r.name, granted: r.granted.map((x) => x.name) });
+      }
+    }
+    GuildModules.repFaction(g, 'imperial_salt', 5);
+    GuildModules.repFaction(g, 'abyss_watchers', 8);
+    GuildModules.repFaction(g, 'ash_alliance', 4);
+    s.rpg.guild = g;
+  }
+  // ── Batch 4 — 난이도 최종 보스 클리어 기록(발급 결과 객체만 인정) + 파견 턴 경과 ──
+  {
+    const g = guildOf(s);
+    const DM = Dungeon.MUSE.DifficultyModes;
+    const diff = Dungeon.difficultyOf(s);
+    const made = DM.createFinalBossResult({ bossKind: 'final', isFinalBoss: true, difficulty: diff, bossId: 'azgorath', defeated: true });
+    if (made.ok) {
+      const rec = DM.recordFinalBossClear(g.difficulty, made.result);
+      if (rec.ok) {
+        g.difficulty = rec.progress;
+        if (rec.newlyUnlocked) {
+          const nd = DM.DIFFICULTY_PROFILES[rec.newlyUnlocked];
+          effects.push({ type: 'TOAST', text: '난이도 해금 — ' + (nd ? nd.label : rec.newlyUnlocked) });
+          pushLedger(s, '[난이도] ' + (nd ? nd.label : rec.newlyUnlocked) + ' 해금', { kind: 'dungeon', net: 0 });
+        }
+      }
+    }
+    g.expeditionClock = Math.max(0, Math.floor(Number(g.expeditionClock) || 0)) + 1;
+    s.rpg.guild = g;
+  }
+  // ── Batch 6 훅 — 승리: 하드코어 확정(#102) · 관문 보스/근거(#132) · 모험 일지(#145) · 키/성물·세트/유니크·크래프트 재료·부적(#129/#121/#131/#130) · 스토리(#122) ──
+  {
+    const gg = guildOf(s);
+    const B6 = GuildModules.Batch6;
+    B6.b6WorldBossSync(gg, Math.max(1, Math.floor(Number(gg.expeditionClock) || 0)));
+    if (gg.b6.hardcore.active) {
+      B6.b6HardcoreEvent(gg, { type: 'clear', turnsUsed: 1 });
+      const rid = gg.b6.hardcore.active && gg.b6.hardcore.active.runId;
+      const fin = B6.b6HardcoreFinalize(gg, createRng(hashIntentId('hcfin|' + rid + '|' + (elapsedSec == null ? 90 : elapsedSec))));
+      if (fin.ok && fin.receipt) {
+        effects.push({ type: 'TOAST', text: '하드코어 클리어 — ' + fin.receipt.epithet + ' · 명예의 전당 등록' });
+        pushLedger(s, '[하드코어] ' + fin.receipt.epithet + ' — 클리어 확정', { kind: 'dungeon', net: 0 });
+      }
+      gg.b6.hardcore.active = null;
+    }
+    const wpB = B6.b6WaypointBoss(gg, 'boss_mephisto', 'boss:victory:' + run.id);
+    if (wpB.ok && !wpB.duplicate) B6.b6WaypointBasis(gg, 'act4_pandemonium_fortress', 'battle:' + run.id, 'battle');
+    B6.b6JourneyPush(gg, 'bossDefeats', { bossId: 'act3_lightning_archbishop', receiptId: 'boss:victory:' + run.id });
+    if (elapsedSec != null) B6.b6JourneyPush(gg, 'bossClearTimers', { timerRecordId: 'timer:' + run.id, kind: 'boss_clear_timer', bossId: 'act3_lightning_archbishop', receiptId: 'boss:victory:' + run.id, elapsedMs: Math.max(1000, Math.round(elapsedSec * 1000)) });
+    // 키·성물 1개(6승리 회전 → 목장·우버 모두 해금 가능)
+    const cyc = B6.B6_KEY_CYCLE[Math.max(0, Math.floor(Number(dg.clears) || 1) - 1) % B6.B6_KEY_CYCLE.length];
+    if (B6.b6GrantCowItem(gg, cyc, 1)) effects.push({ type: 'TOAST', text: '우버 성물/열쇠 획득 — ' + (B6.B6_ITEM_LABEL[cyc] || cyc) });
+    // 세트/유니크 1점 (미보유 순서대로)
+    const suId = B6.b6GrantNextSu(gg, Math.floor(Number(dg.clears) || 0) + Math.floor(Number(dg.bossKills) || 0));
+    if (suId) { const piece = B6.SetUniquesMod.getSuSetPiece(suId); const uniq = B6.SetUniquesMod.getSuUnique(suId); effects.push({ type: 'TOAST', text: '세트/유니크 획득 — ' + ((piece || uniq) || {}).name + ' ' + (piece ? '(세트)' : '(유니크)') }); }
+    // 크래프트 재료 1묶음
+    const kit = B6.b6GrantCraftKit(gg, createRng(hashIntentId('craftkit|' + run.id + '|' + (dg.clears || 0))));
+    if (kit.ok) effects.push({ type: 'TOAST', text: '크래프트 재료 획득 — ' + kit.name + ' 재료 묶음 ([모험] 탭 제작)' });
+    // 전용 부적(첫 승리: 애니히러스 / 2승리: 기드의 영혼) — 보상 경로에서만
+    const uniqCharm = (dg.clears || 0) === 1 ? 'charm_annihilus' : ((dg.clears || 0) === 2 ? 'charm_gheeds_fortune' : null);
+    if (uniqCharm) {
+      const ucr = B6.b6CharmGrantUnique(gg, uniqCharm, 'uniq-' + uniqCharm, createRng(hashIntentId('uc|' + uniqCharm + '|' + run.id)));
+      if (ucr.ok) effects.push({ type: 'TOAST', text: '전용 부적 획득 — ' + ((ucr.charm && ucr.charm.name) || uniqCharm) + ' ([모험] 탭 부적 가방)' });
+    }
+    s.rpg.guild = gg;
+  }
+  recordVerdict(s, { kind: 'dungeon', text: '심연 던전 정복 — 불타는 심연의 군주 아즈고라스 처치 · 은화 +' + reward.silver + ' · 신뢰 +' + reward.trust + ' · 위압 +' + reward.awe });
+  pushLedger(s, '[심연] 아즈고라스 처치 — 심연의 제단 정복 · 전설 ' + run.loot.legendary + '점 · 처치 ' + run.killed + ' · 보상 은화 +' + fSilver(reward.silver) + ' · 신뢰 +' + reward.trust + ' · 위압 +' + reward.awe, { kind: 'dungeon', net: reward.silver });
+  effects.push({ type: 'DUNGEON_VICTORY_RESULT', silver: reward.silver, trust: reward.trust, awe: reward.awe });
+  effects.push({ type: 'SFX', id: 'victory' });
+}
+
+/** 핫픽스(Dot #185 재검수 2) — 승리 정산 트랜잭션 스냅샷(전체 상태 JSON 사본) · 롤백. */
+function snapshotVictoryState(s) {
+  return clone(s);
+}
+
+function restoreVictoryState(s, snap) {
+  for (const k of Object.keys(s)) if (!Object.prototype.hasOwnProperty.call(snap, k)) delete s[k];
+  for (const k of Object.keys(snap)) s[k] = snap[k];
+}
+
+/** 핫픽스(Dot #185 재검수 2) — 승리 정산이 예외로 롤백됐을 때 재시도용 미정산 승리 영수증 보존(원정별 1개 · 중복 무시). */
+function recordPendingVictoryReceipt(s, run, elapsedOverride) {
+  const dgNow = ensureDungeon(s);
+  const runId = String((run && run.id) || '');
+  if (!runId) return null;
+  if (Array.isArray(dgNow.settledVictoryRunIds) && dgNow.settledVictoryRunIds.includes(runId)) return null;
+  const list = Array.isArray(dgNow.pendingVictoryReceipts) ? [...dgNow.pendingVictoryReceipts] : [];
+  if (list.some((r) => r && String(r.runId) === runId)) return list;
+  // 현재 activeRun 이 같은 원정이면 그 복원본, 아니면(재시도 중 실패) 전달된 원정 스냅샷을 보존한다.
+  const sourceRun = dgNow.activeRun && String(dgNow.activeRun.id || '') === runId ? dgNow.activeRun : run;
+  let runSnap = null;
+  try { runSnap = JSON.parse(JSON.stringify(sourceRun)); } catch (e) { runSnap = null; }
+  if (!runSnap || typeof runSnap !== 'object') return list;
+  runSnap.id = runId;
+  runSnap.pendingDrops = [];
+  runSnap.victory = false;
+  runSnap.defeated = false;
+  const elapsedSec = GuildModules.validBattleSeconds(elapsedOverride);
+  list.push({ runId, run: runSnap, elapsedSec: elapsedSec == null ? null : elapsedSec, createdAtTurn: Math.max(0, Math.floor(Number(s.turn) || 0)) });
+  // Dot #185 3차 리뷰 — 미정산 승리 영수증은 상한으로 자르지 않는다(전부 보존).
+  ensureDungeon(s).pendingVictoryReceipts = list;
+  return list;
+}
+
+/** 핫픽스(Dot #185 재검수 2) — 정산 완료된 원정의 미정산 승리 영수증 제거. */
+function removePendingVictoryReceipt(s, runId) {
+  const id = String(runId == null ? '' : runId);
+  if (!id || !s || !s.rpg || !s.rpg.dungeon) return;
+  const dgNow = ensureDungeon(s);
+  dgNow.pendingVictoryReceipts = (Array.isArray(dgNow.pendingVictoryReceipts) ? dgNow.pendingVictoryReceipts : [])
+    .filter((r) => !r || String(r.runId) !== id);
+}
+
+/** 핫픽스(Dot #185 재검수 1) — 원정별 드롭 지급 키(runId::dropId). d1 이 원정마다 다시 시작해도 충돌하지 않는다. */
+function lootGrantKey(runId, dropId) {
+  return String(runId == null ? '' : runId) + '::' + String(dropId == null ? '' : dropId);
+}
+
+/** 원정(runId)별 미수령 드롭 영수증 확보(없으면 생성). */
+function ensureLootReceipt(dg, runId, turn) {
+  const id = String(runId == null ? '' : runId);
+  if (!Array.isArray(dg.pendingLootReceipts)) dg.pendingLootReceipts = [];
+  let r = dg.pendingLootReceipts.find((x) => x && String(x.runId) === id);
+  if (!r) {
+    r = { runId: id, drops: [], grantedKeys: [], createdAtTurn: Math.max(0, Math.floor(Number(turn) || 0)) };
+    dg.pendingLootReceipts.push(r);
+  }
+  if (!Array.isArray(r.drops)) r.drops = [];
+  if (!Array.isArray(r.grantedKeys)) r.grantedKeys = [];
+  return r;
+}
+
+/** 핫픽스(Dot #185 리뷰 2) — 드롭 1건 반영이 도중 예외로 끊겨도 부분 지급이 남지 않도록,
+ *  applyDropToState 가 건드리는 필드만 복제해 두고 실패 시 되돌린다. */
+function snapshotDropApply(s, dg, run) {
+  return {
+    silver: s.silver,
+    ledgerLen: Array.isArray(s.ledger) ? s.ledger.length : -1,
+    verdictLog: Array.isArray(s.verdictLog) ? s.verdictLog.slice() : null,
+    stones: dg.stones,
+    gems: dg.gems && typeof dg.gems === 'object' ? { ...dg.gems } : null,
+    invLen: Array.isArray(dg.inventory) ? dg.inventory.length : -1,
+    equipped: dg.equipped && typeof dg.equipped === 'object' ? { ...dg.equipped } : null,
+    legendary: dg.legendary,
+    seq: dg.seq,
+    loot: run && run.loot && typeof run.loot === 'object' ? { ...run.loot } : null,
+    guild: s.rpg && s.rpg.guild && typeof s.rpg.guild === 'object' ? JSON.parse(JSON.stringify(s.rpg.guild)) : null,
+    victoryDrops: run && Array.isArray(run.victoryDrops) ? run.victoryDrops.slice() : null,
+  };
+}
+
+function restoreDropApply(s, dg, run, snap) {
+  s.silver = snap.silver;
+  if (snap.ledgerLen >= 0 && Array.isArray(s.ledger)) s.ledger.length = snap.ledgerLen;
+  if (snap.verdictLog) s.verdictLog = snap.verdictLog;
+  dg.stones = snap.stones;
+  if (snap.gems) dg.gems = snap.gems;
+  if (snap.invLen >= 0 && Array.isArray(dg.inventory)) dg.inventory.length = snap.invLen;
+  if (snap.equipped) dg.equipped = snap.equipped;
+  dg.legendary = snap.legendary;
+  dg.seq = snap.seq;
+  if (snap.loot && run) run.loot = snap.loot;
+  if (snap.guild) s.rpg.guild = snap.guild;
+  if (snap.victoryDrops && run) run.victoryDrops = snap.victoryDrops;
+}
+
+/** 핫픽스(#169 후속 · Dot #185 리뷰 1·2 · 재검수 1·2) — '이어하기' 복구: 보스 격파 후 마을로 복귀하기 전에
+ *  (1) 바닥에 남은 미수령 전리품(pendingDrops)을 원정(runId)별 재시도 가능한 영수증(dg.pendingLootReceipts)으로 옮겨
+ *      DUNGEON_VICTORY 와 같은 applyDropToState 규칙으로 하나씩 정산한다. 서로 다른 원정의 d1 은 runId::dropId 키로
+ *      분리되어 충돌·건너뛰기·덮어쓰기가 없다. 한 건이 실패해도 이미 반영한 드롭은 유지되고 남은 드롭은 영수증에
+ *      보존되어 다음 재접속/재시도에서 마저 복구된다(이미 받은 runId::dropId·전설 uid 는 재지급 없음).
+ *      구세이브의 단일 pendingLootReceipt 도 normalizeDungeon 이 pendingLootReceipts 로 이관해 그대로 복구한다.
+ *  (2) 아직 승리 확정 전이면 settleBossVictory(DUNGEON_VICTORY 와 공용 · 트랜잭션)로 보스 승리 기록·레이드 보상·관문
+ *      해금 근거를 정확히 1회 확정한다. 정산 중 예외가 나면 settleBossVictory 가 전부 롤백하고 미정산 승리 영수증
+ *      (dg.pendingVictoryReceipts)을 남기며, 다음 재접속/재이어하기에서 영수증으로 재시도한다.
+ *      전투가 run 에 실제로 기록한 양수 경과 초만 사용하고 없으면 추정하지 않는다.
+ *  반환: { ok, recovered, skipped, failed, silver, stones, items, gems, victorySettled, victoryPending, settledAlready, lootPending } */
+export function recoverUnclaimedBossLoot(s, opts) {
+  const options = opts && typeof opts === 'object' ? opts : {};
+  const out = { ok: false, recovered: 0, skipped: 0, failed: 0, silver: 0, stones: 0, items: 0, gems: 0, victorySettled: false, victoryPending: 0, settledAlready: false, lootPending: 0 };
+  if (!s || typeof s !== 'object' || !s.rpg) return out;
+  const rawDg = s.rpg.dungeon;
+  if (!rawDg || typeof rawDg !== 'object') return out;
+  const rawRun = rawDg.activeRun;
+  const bossRunPending = !!(rawRun && rawRun.bossDefeated === true && rawRun.victory !== true && rawRun.defeated !== true);
+  const legacyReceipt = rawDg.pendingLootReceipt && typeof rawDg.pendingLootReceipt === 'object' ? rawDg.pendingLootReceipt : null;
+  const rawReceipts = Array.isArray(rawDg.pendingLootReceipts) ? rawDg.pendingLootReceipts : [];
+  const hasReceipt = rawReceipts.some((r) => r && Array.isArray(r.drops) && r.drops.length > 0)
+    || !!(legacyReceipt && Array.isArray(legacyReceipt.drops) && legacyReceipt.drops.length > 0);
+  const hasPendingVictory = Array.isArray(rawDg.pendingVictoryReceipts) && rawDg.pendingVictoryReceipts.some((r) => r && r.runId);
+  // 일반 원정·구세이브·이미 정산/수령 완료 → 무변경.
+  if (!bossRunPending && !hasReceipt && !hasPendingVictory) { out.ok = true; return out; }
+
+  const dg = ensureDungeon(s); // 구세이브 단일 pendingLootReceipt → pendingLootReceipts 이관 포함
+  const run = dg.activeRun;
+  const bossRun = !!(run && run.bossDefeated === true && run.victory !== true && run.defeated !== true);
+  let ok = true;
+
+  // 1) 현재 보스 원정의 바닥 미수령 드롭을 '이 원정의' 영수증(runId 키)으로 병합한다.
+  //    다른 원정 영수증에 같은 id(d1 등)가 있어도 runId 가 달라 충돌·건너뛰기가 없다.
+  if (bossRun) {
+    const pending = Array.isArray(run.pendingDrops) ? [...run.pendingDrops] : [];
+    if (pending.length > 0) {
+      const receipt = ensureLootReceipt(dg, run.id, s.turn);
+      const have = new Set(receipt.drops.map((d) => String(d.id)));
+      const granted = new Set(receipt.grantedKeys.map(String));
+      // 직접 수령 대조 — 이 원정(runId)의 victoryDrops 와 결합해 runId::dropId 로 비교한다.
+      const picked = new Set((Array.isArray(run.victoryDrops) ? run.victoryDrops : [])
+        .map((x) => (x && x.dropId != null ? lootGrantKey(run.id, x.dropId) : null)).filter(Boolean));
+      for (const drop of pending) {
+        if (!drop || drop.id == null) continue;
+        const id = String(drop.id);
+        if (have.has(id)) continue;
+        const key = lootGrantKey(run.id, id);
+        if (granted.has(key) || picked.has(key)) { granted.add(key); continue; }
+        receipt.drops.push(drop);
+        have.add(id);
+      }
+      receipt.grantedKeys = [...granted];
+      // 원본 pendingDrops 는 영수증으로 이관 — 이어하기가 원정을 교체해도 소실되지 않는다.
+      run.pendingDrops = [];
+    }
+  }
+
+  // 2) 영수증 정산 — 원정별로 독립 처리(장부용 원정도 원정별로 분리해 다른 원정 victoryDrops 오염 금지).
+  try {
+    const receipts = Array.isArray(dg.pendingLootReceipts)
+      ? dg.pendingLootReceipts.filter((r) => r && Array.isArray(r.drops) && r.drops.length > 0) : [];
+    const kept = [];
+    for (const receipt of receipts) {
+      const rid = String(receipt.runId == null ? '' : receipt.runId);
+      const active = rid && dg.activeRun && String(dg.activeRun.id || '') === rid ? dg.activeRun : null;
+      const bookRun = active || { id: rid || 'resume-loot', loot: { silver: 0, stones: 0, items: 0, legendary: 0 }, victoryDrops: [] };
+      const grantedKeys = new Set((Array.isArray(receipt.grantedKeys) ? receipt.grantedKeys : []).map(String));
+      const pickedKeys = new Set(active && Array.isArray(active.victoryDrops)
+        ? active.victoryDrops.map((x) => (x && x.dropId != null ? lootGrantKey(rid, x.dropId) : null)).filter(Boolean) : []);
+      const queue = [...receipt.drops];
+      const remaining = [];
+      const invUids = new Set((Array.isArray(dg.inventory) ? dg.inventory : [])
+        .map((it) => (it && it.uid != null ? String(it.uid) : null)).filter(Boolean));
+      for (const drop of queue) {
+        if (!drop || typeof drop !== 'object') { out.skipped += 1; continue; }
+        const dropId = drop.id != null ? String(drop.id) : null;
+        const key = dropId ? lootGrantKey(rid, dropId) : null;
+        const legUid = drop.legend && typeof drop.legend.uid === 'string' ? String(drop.legend.uid) : null;
+        // 이미 받은 보상(같은 runId::dropId 가 지급 원장/victoryDrops 에 남음 · 같은 전설 uid 가 인벤토리에 있음)은 다시 지급하지 않는다.
+        if ((key && (grantedKeys.has(key) || pickedKeys.has(key))) || (legUid && invUids.has(legUid))) {
+          out.skipped += 1;
+          if (key) grantedKeys.add(key);
+          continue;
+        }
+        const snap = snapshotDropApply(s, dg, bookRun);
+        try {
+          const got = applyDropToState(s, dg, bookRun, drop, null);
+          // 직접 수령 대조 목록은 그 원정의 activeRun 에만 기록한다(다른 원정 victoryDrops 오염 금지).
+          if (active) pushVictoryDrop(active, victoryDropRecord(drop, got));
+          if (key) { grantedKeys.add(key); pickedKeys.add(key); }
+          if (legUid) invUids.add(legUid);
+          if (got && got.uid) invUids.add(String(got.uid));
+          out.recovered += 1;
+          out.silver += Math.max(0, Math.floor(Number(drop.silver) || 0));
+          out.stones += Math.max(0, Math.floor(Number(drop.stones) || 0));
+          if (got) out.items += 1;
+          if (drop.gemId) out.gems += 1;
+        } catch (e) {
+          // 실패한 드롭의 부분 반영은 되돌리고 영수증에 남긴다(이미 반영한 다른 드롭은 그대로 유지).
+          restoreDropApply(s, dg, bookRun, snap);
+          out.failed += 1;
+          remaining.push(drop);
+        }
+      }
+      if (remaining.length > 0) {
+        kept.push({ runId: rid, drops: remaining, grantedKeys: [...grantedKeys], createdAtTurn: Math.max(0, Math.floor(Number(receipt.createdAtTurn) || 0)) });
+        out.lootPending += remaining.length;
+      }
+    }
+    dg.pendingLootReceipts = kept;
+  } catch (e) {
+    // 영수증 처리 중 예상 밖 예외 — 영수증은 남아 있으므로 승리 정산은 계속 진행한다.
+    ok = false;
+  }
+
+  // 3) 승리 확정 정산 — 트랜잭션으로 정확히 1회 확정. 예외 시 settleBossVictory 가 전부 롤백하고 영수증을 남긴다.
+  let injectedRng = options.rng && typeof options.rng.int === 'function' && typeof options.rng.pick === 'function' && typeof options.rng.state === 'function'
+    ? options.rng : null;
+  const nextRng = () => {
+    if (injectedRng) { const r = injectedRng; injectedRng = null; return r; }
+    return createRng(s.rngState);
+  };
+  const bossRunId = bossRun ? String(run.id || '') : null;
+  if (bossRun) {
+    const dgNow = ensureDungeon(s);
+    const runNow = dgNow.activeRun;
+    const already = Array.isArray(dgNow.settledVictoryRunIds) && dgNow.settledVictoryRunIds.includes(bossRunId);
+    if (already) {
+      // 멱등 원장에 이미 정산된 원정 — 다시 지급하지 않고 승리 표시만 맞춘다.
+      runNow.victory = true;
+      runNow.floorCleared = true;
+      out.settledAlready = true;
+      removePendingVictoryReceipt(s, bossRunId);
+    } else {
+      const rng = nextRng();
+      const res = settleBossVictory(s, dgNow, runNow, {
+        // 기존 activeRun 에 전투가 실제로 기록한 양수 초만 쓴다(0/비숫자 → null, 시간 기록 추정 금지).
+        elapsedSecOverride: runNow.elapsedSec,
+        rng, effects: [], B: options.ctx ? options.ctx.B : null,
+      });
+      if (res && res.ok) {
+        s.rngState = rng.state();
+        removePendingVictoryReceipt(s, bossRunId);
+        out.victorySettled = true;
+      } else {
+        out.victoryPending += 1;
+        ok = false;
+      }
+    }
+  }
+
+  // 4) 이전에 실패한 미정산 승리 영수증 재시도 — 현재 원정이 아닌 원정만(현재 원정은 위 3)에서 처리).
+  const pendingVictory = Array.isArray(s.rpg.dungeon && s.rpg.dungeon.pendingVictoryReceipts)
+    ? [...s.rpg.dungeon.pendingVictoryReceipts] : [];
+  for (const rec of pendingVictory) {
+    if (!rec || !rec.runId) continue;
+    const rid = String(rec.runId);
+    const dgNow = ensureDungeon(s);
+    if (Array.isArray(dgNow.settledVictoryRunIds) && dgNow.settledVictoryRunIds.includes(rid)) {
+      removePendingVictoryReceipt(s, rid);
+      continue;
+    }
+    if (bossRunId === rid) continue; // 위 3)에서 성공 제거 / 실패 시 영수증 유지
+    const runCopy = Dungeon.normalizeRun({ ...(rec.run || {}), id: rid, victory: false, defeated: false, pendingDrops: [] });
+    if (!runCopy) continue;
+    const rng = nextRng();
+    const res = settleBossVictory(s, dgNow, runCopy, {
+      elapsedSecOverride: rec.elapsedSec != null ? rec.elapsedSec : null,
+      rng, effects: [], B: options.ctx ? options.ctx.B : null,
+    });
+    if (res && res.ok) {
+      s.rngState = rng.state();
+      removePendingVictoryReceipt(s, rid);
+      out.victorySettled = true;
+    } else {
+      out.victoryPending += 1;
+      ok = false;
+    }
+  }
+
+  out.ok = ok;
+  return out;
+}
+
 /** 뮤즈 world_events.js — 층 진입 경 돌발 조우(비밀 보물방·보물 고블린·저주받은 궤적)를 결정론 rng로 정산한다.
  *  보상 은화는 settleWorldEventReward로 수령 원장(claimedEventIds)과 한 번에 반영해 중복 수령을 막는다. */
 function resolveFloorWorldEvent(s, dg, run, rng, floor, effects) {
@@ -767,6 +1204,9 @@ export function can(state, intent, ctx) {
       if (state.phase !== 'DUNGEON' || !run) return { ok: false, reason: '진행 중인 심연 원정이 없습니다.' };
       if (!run.bossDefeated) return { ok: false, reason: '아즈고라스를 아직 쓰러뜨리지 못했습니다.' };
       if (run.victory) return { ok: false, reason: '이미 승리한 원정입니다.' };
+      // 핫픽스(Dot #185 리뷰 1) — 정산 멱등 원장에 이미 기록된 원정은 승리 표시가 어긋나도 다시 지급하지 않는다.
+      const dgV = state.rpg && state.rpg.dungeon;
+      if (dgV && Array.isArray(dgV.settledVictoryRunIds) && dgV.settledVictoryRunIds.includes(String(run.id || ''))) return { ok: false, reason: '이미 승리 정산을 마친 원정입니다.' };
       return { ok: true };
     }
     case 'DUNGEON_NEXT_RUN': {
@@ -1780,116 +2220,14 @@ export function reduce(state, intent, ctx) {
         pushVictoryDrop(run, victoryDropRecord(drop, got));
       }
       run.pendingDrops = [];
-      run.victory = true;
-      run.floorCleared = true;
-      // 시련 타임어택 — 검증된 양수 전투 타이머만 run에 기록한다(누락·비숫자·0 이하·비유한 값은 0초로 치환하지 않음).
-      const elapsedSec = GuildModules.validBattleSeconds(intent.elapsedSec);
-      if (elapsedSec != null) run.elapsedSec = elapsedSec;
-      dg.clears += 1;
-      dg.bossKills += 1;
-      dg.bestFloor = 3;
-      s.rpg.totals.wins += 1;
-      // Batch 5 — 아즈고라스 격파(Act III 정화)를 관문 액트 보스 격파로 기록(Act IV 관문 해금 원천).
-      syncGateActBoss(s, 'boss_mephisto');
-      // 레이드 격파 보상 — 대량 은화 + 신뢰/위압(상한 클램프는 applyRep)
-      const reward = Dungeon.RAID_REWARD;
-      s.silver += reward.silver;
-      run.loot.silver += reward.silver;
-      run.loot.raidSilver = reward.silver;
-      noteSilverEarned(s, reward.silver);
-      applyRep(s, reward.trust, reward.awe, B);
-      // ── Batch 2 (블록 6~10) 승리 보상: 오브 1개 + 보조 젬 1개(결정론 rng) · 패시브 포인트 동기화.
-      {
-        const g = guildOf(s);
-        const orb = Dungeon.MUSE.PoeGems.ORBS[rng.int(Dungeon.MUSE.PoeGems.ORBS.length)];
-        if (orb) g.orbs[orb.id] = Math.max(0, Math.floor(Number(g.orbs[orb.id]) || 0)) + 1;
-        const gem = rng.pick(Dungeon.MUSE.PoeGems.SUPPORT_GEMS);
-        if (gem) g.supportGems[gem.id] = Math.max(0, Math.floor(Number(g.supportGems[gem.id]) || 0)) + 1;
-        s.rpg.guild = g;
-        GuildModules.syncPassivePoints(s.rpg.guild, s);
-        effects.push({ type: 'TOAST', text: '승리 보상 — ' + (orb ? orb.name + ' +1' : '오브') + ' · ' + (gem ? gem.name + ' 보조 젬 +1' : '보조 젬') });
+      // 핫픽스(Dot #185 리뷰 1 · 재검수 2) — 승리 확정 정산 본체는 이어하기 복구와 공용(settleBossVictory).
+      //   정산 예외 시 settleBossVictory 가 전부 롤백하고 미정산 승리 영수증을 남긴다 — 재시도에서 정확히 1회 확정.
+      const settled = settleBossVictory(s, dg, run, { elapsedSecOverride: intent.elapsedSec, rng, effects, B });
+      if (settled && settled.ok) {
+        removePendingVictoryReceipt(s, String(run.id || ''));
+      } else {
+        rng.restore(s.rngState); // 롤백된 상태의 난수 상태와 맞춘다.
       }
-      unlockStory(s, 'ending_cleanse', effects);
-      for (const id of Dungeon.COMPANION_ORDER) if (dg.comp.joined[id]) dg.comp.affinity[id] = Math.min(100, (dg.comp.affinity[id] || 0) + 6);
-      refreshAchievements(s, effects);
-      // ── Batch 3 (블록 11~15): 시즌 시련 원자 정산(combat_direct 영수증) + 세력 평판 ──
-      {
-        const g = guildOf(s);
-        const tr = GuildModules.settleVictoryTrials(g, run, elapsedSec);
-        for (const r of tr.results) {
-          if (r.passed && !r.alreadyProcessed && !r.alreadyCompleted && r.granted.length) {
-            const names = r.granted.map((x) => x.name).join(', ');
-            pushLedger(s, '[시련] ' + r.name + ' 돌파 — ' + names, { kind: 'dungeon', net: 0 });
-            effects.push({ type: 'TOAST', text: '시즌 시련 돌파 — ' + r.name + ' · ' + names });
-            effects.push({ type: 'SFX', id: 'seal' });
-            effects.push({ type: 'GUILD_TRIAL_RESULT', trialId: r.trialId, name: r.name, granted: r.granted.map((x) => x.name) });
-          }
-        }
-        GuildModules.repFaction(g, 'imperial_salt', 5);
-        GuildModules.repFaction(g, 'abyss_watchers', 8);
-        GuildModules.repFaction(g, 'ash_alliance', 4);
-        s.rpg.guild = g;
-      }
-      // ── Batch 4 — 난이도 최종 보스 클리어 기록(발급 결과 객체만 인정) + 파견 턴 경과 ──
-      {
-        const g = guildOf(s);
-        const DM = Dungeon.MUSE.DifficultyModes;
-        const diff = Dungeon.difficultyOf(s);
-        const made = DM.createFinalBossResult({ bossKind: 'final', isFinalBoss: true, difficulty: diff, bossId: 'azgorath', defeated: true });
-        if (made.ok) {
-          const rec = DM.recordFinalBossClear(g.difficulty, made.result);
-          if (rec.ok) {
-            g.difficulty = rec.progress;
-            if (rec.newlyUnlocked) {
-              const nd = DM.DIFFICULTY_PROFILES[rec.newlyUnlocked];
-              effects.push({ type: 'TOAST', text: '난이도 해금 — ' + (nd ? nd.label : rec.newlyUnlocked) });
-              pushLedger(s, '[난이도] ' + (nd ? nd.label : rec.newlyUnlocked) + ' 해금', { kind: 'dungeon', net: 0 });
-            }
-          }
-        }
-        g.expeditionClock = Math.max(0, Math.floor(Number(g.expeditionClock) || 0)) + 1;
-        s.rpg.guild = g;
-      }
-      // ── Batch 6 훅 — 승리: 하드코어 확정(#102) · 관문 보스/근거(#132) · 모험 일지(#145) · 키/성물·세트/유니크·크래프트 재료·부적(#129/#121/#131/#130) · 스토리(#122) ──
-      {
-        const gg = guildOf(s);
-        const B6 = GuildModules.Batch6;
-        B6.b6WorldBossSync(gg, Math.max(1, Math.floor(Number(gg.expeditionClock) || 0)));
-        if (gg.b6.hardcore.active) {
-          B6.b6HardcoreEvent(gg, { type: 'clear', turnsUsed: 1 });
-          const rid = gg.b6.hardcore.active && gg.b6.hardcore.active.runId;
-          const fin = B6.b6HardcoreFinalize(gg, createRng(hashIntentId('hcfin|' + rid + '|' + (elapsedSec == null ? 90 : elapsedSec))));
-          if (fin.ok && fin.receipt) {
-            effects.push({ type: 'TOAST', text: '하드코어 클리어 — ' + fin.receipt.epithet + ' · 명예의 전당 등록' });
-            pushLedger(s, '[하드코어] ' + fin.receipt.epithet + ' — 클리어 확정', { kind: 'dungeon', net: 0 });
-          }
-          gg.b6.hardcore.active = null;
-        }
-        const wpB = B6.b6WaypointBoss(gg, 'boss_mephisto', 'boss:victory:' + run.id);
-        if (wpB.ok && !wpB.duplicate) B6.b6WaypointBasis(gg, 'act4_pandemonium_fortress', 'battle:' + run.id, 'battle');
-        B6.b6JourneyPush(gg, 'bossDefeats', { bossId: 'act3_lightning_archbishop', receiptId: 'boss:victory:' + run.id });
-        if (elapsedSec != null) B6.b6JourneyPush(gg, 'bossClearTimers', { timerRecordId: 'timer:' + run.id, kind: 'boss_clear_timer', bossId: 'act3_lightning_archbishop', receiptId: 'boss:victory:' + run.id, elapsedMs: Math.max(1000, Math.round(elapsedSec * 1000)) });
-        // 키·성물 1개(6승리 회전 → 목장·우버 모두 해금 가능)
-        const cyc = B6.B6_KEY_CYCLE[Math.max(0, Math.floor(Number(dg.clears) || 1) - 1) % B6.B6_KEY_CYCLE.length];
-        if (B6.b6GrantCowItem(gg, cyc, 1)) effects.push({ type: 'TOAST', text: '우버 성물/열쇠 획득 — ' + (B6.B6_ITEM_LABEL[cyc] || cyc) });
-        // 세트/유니크 1점 (미보유 순서대로)
-        const suId = B6.b6GrantNextSu(gg, Math.floor(Number(dg.clears) || 0) + Math.floor(Number(dg.bossKills) || 0));
-        if (suId) { const piece = B6.SetUniquesMod.getSuSetPiece(suId); const uniq = B6.SetUniquesMod.getSuUnique(suId); effects.push({ type: 'TOAST', text: '세트/유니크 획득 — ' + ((piece || uniq) || {}).name + ' ' + (piece ? '(세트)' : '(유니크)') }); }
-        // 크래프트 재료 1묶음
-        const kit = B6.b6GrantCraftKit(gg, createRng(hashIntentId('craftkit|' + run.id + '|' + (dg.clears || 0))));
-        if (kit.ok) effects.push({ type: 'TOAST', text: '크래프트 재료 획득 — ' + kit.name + ' 재료 묶음 ([모험] 탭 제작)' });
-        // 전용 부적(첫 승리: 애니히러스 / 2승리: 기드의 영혼) — 보상 경로에서만
-        const uniqCharm = (dg.clears || 0) === 1 ? 'charm_annihilus' : ((dg.clears || 0) === 2 ? 'charm_gheeds_fortune' : null);
-        if (uniqCharm) {
-          const ucr = B6.b6CharmGrantUnique(gg, uniqCharm, 'uniq-' + uniqCharm, createRng(hashIntentId('uc|' + uniqCharm + '|' + run.id)));
-          if (ucr.ok) effects.push({ type: 'TOAST', text: '전용 부적 획득 — ' + ((ucr.charm && ucr.charm.name) || uniqCharm) + ' ([모험] 탭 부적 가방)' });
-        }
-        s.rpg.guild = gg;
-      }
-      recordVerdict(s, { kind: 'dungeon', text: '심연 던전 정복 — 불타는 심연의 군주 아즈고라스 처치 · 은화 +' + reward.silver + ' · 신뢰 +' + reward.trust + ' · 위압 +' + reward.awe });
-      pushLedger(s, '[심연] 아즈고라스 처치 — 심연의 제단 정복 · 전설 ' + run.loot.legendary + '점 · 처치 ' + run.killed + ' · 보상 은화 +' + fSilver(reward.silver) + ' · 신뢰 +' + reward.trust + ' · 위압 +' + reward.awe, { kind: 'dungeon', net: reward.silver });
-      effects.push({ type: 'DUNGEON_VICTORY_RESULT', silver: reward.silver, trust: reward.trust, awe: reward.awe });
-      effects.push({ type: 'SFX', id: 'victory' });
       break;
     }
     case 'DUNGEON_NEXT_RUN': {
