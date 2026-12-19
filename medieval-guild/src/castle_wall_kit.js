@@ -18,8 +18,13 @@
 //   그것은 로드 "계획(preview/plan)"일 뿐 실제 준비 완료가 아니다.
 //   이 모듈의 모든 게이트 출력은 status:'preview_plan', seamless:false,
 //   ready:false, loadState:'not_loaded' 로 고정되며, 입력이 seamless/ready
-//   를 true 로 주장하면 거부한다. 실제 seamless 판정은 EE1 의
-//   planChunkStreaming 이 preload 상태까지 보고 결정한다.
+//   를 true 로 주장하면 거부한다. preview_plan 은 로딩 완료가 아니며
+//   그 자체로는 전환(transition) 근거가 될 수 없다. 전환은
+//   evaluateGateTransition 이 실제 렌더 준비 확인과 실제 충돌 준비 확인을
+//   둘 다 명시 입력으로 받아 계획의 모든 소켓을 덮을 때만 허용되고,
+//   하나라도 없거나 어긋나면 fail-closed 로 차단된다. 확인 입력의 진위는
+//   이 순수 모듈이 검증할 수 없으며 호출자가 실제 렌더/충돌 준비 뒤에만
+//   만들어야 한다(아래 UNVERIFIED).
 // - EE2 재질: 부품 재질은 등록 코드 문자열 참조만 쓴다. PBR 수치는
 //   EE2 레지스트리가 소유하며 여기서 복제하지 않는다.
 // - 하단 AO: bottomAo { moss, soot, bandHeightM } 파라미터만 검증한다.
@@ -73,6 +78,10 @@ export const OPPOSITE_DIRECTION = Object.freeze({
 export const EE1_BRIDGE_REF = 'chunk_seamless_bridge';
 export const EE1_PLAN_FUNCTION_REF = 'planChunkStreaming';
 export const GATE_SOCKET_STATUS = 'preview_plan';
+// preview_plan 은 어떤 경우에도 로딩 완료가 아니다.
+export const PREVIEW_PLAN_IS_LOAD_COMPLETE = false;
+export const RENDER_READY_CONFIRMATION_KIND = 'actual_render_ready';
+export const COLLISION_READY_CONFIRMATION_KIND = 'actual_collision_ready';
 
 // 하단 AO 파라미터 허용 범위(가설). bandHeightM 은 모듈 높이도 넘을 수 없다.
 export const BOTTOM_AO_RANGES = Object.freeze({
@@ -85,13 +94,15 @@ export const UNVERIFIED = Object.freeze([
   'actual_render_unverified',
   'actual_chunk_loading_unverified',
   'gate_socket_is_preview_plan_not_ready',
+  'preview_plan_is_not_load_complete',
+  'actual_render_collision_confirmation_truth_unverified_by_this_module',
   'dimensions_are_test_hypotheses',
   'ao_baking_and_lighting_unverified',
 ]);
 
 export const INTEGRATION_PROPOSAL = Object.freeze([
   '호출자는 snapPointToGrid 로 후보 위치를 4m 격자에 맞춘 뒤 createModuleInstance 로 배치를 확정한다. 오프그리드 배치는 거부되므로 스냅 여부를 호출자가 명시적으로 결정한다.',
-  'castle_gate 의 gateSocket 은 EE1 chunk_seamless_bridge 게이트의 계획 데이터일 뿐이다. status preview_plan / seamless false / ready false 를 준비 완료로 표시하지 말고, 실제 전이 판정은 EE1 planChunkStreaming 결과로만 한다.',
+  'castle_gate 의 gateSocket 과 그 preview_plan 은 계획 데이터일 뿐 로딩 완료가 아니다. 전환 전 evaluateGateTransition 에 실제 렌더 준비 확인(actual_render_ready)과 실제 충돌 준비 확인(actual_collision_ready)을 둘 다 명시 입력으로 넣고, allowed 가 true 일 때만 전환한다. 확인이 없거나 하나만 있거나 소켓이 어긋나면 전환하지 않는다.',
   '부품 materialCode 문자열을 EE2 레지스트리에서 조회해 재질을 적용한다. 이 키트에는 PBR 수치가 없다.',
   'bottomAo 는 하단 이끼(moss)/그을음(soot) 강도와 밴드 높이 파라미터다. 셰이더/베이킹 적용 방식은 렌더러가 정한다.',
 ]);
@@ -685,7 +696,9 @@ function gatePlan(sockets, extra) {
       nextSteps: [
         'register_gate_in_ee1_world_spec',
         'run_ee1_plan_chunk_streaming_with_live_preload_state',
-        'only_ee1_transition_seamless_true_allows_no_loading_screen',
+        'preview_plan_alone_is_not_load_complete_do_not_transition',
+        'obtain_actual_render_ready_and_actual_collision_ready_confirmations',
+        'evaluate_gate_transition_and_transition_only_if_allowed',
       ],
       ...(extra || {}),
     },
@@ -731,4 +744,187 @@ export function planGateSocketConnection(socketA, socketB) {
     if (errors.length) return fail(errors, { plan: null });
     return gatePlan([sa, sb], { paired: true });
   }, { plan: null });
+}
+
+// ---------------------------------------------------------------------------
+// 게이트 전환 판정 — preview_plan 은 로딩 완료가 아니다.
+// 입력: { plan, renderReadyConfirmation, collisionReadyConfirmation }
+//   plan: buildGateSocketPlan / planGateSocketConnection 결과의 plan.
+//         status preview_plan / seamless false / ready false /
+//         loadState not_loaded 가 아니면(완료 위조 포함) 거부한다.
+//   각 확인: { kind, socketIds, confirmed:true, evidenceRef }
+//         kind 는 렌더 'actual_render_ready', 충돌
+//         'actual_collision_ready' 로 고정. socketIds 는 계획의 모든
+//         소켓 id 집합과 정확히 같아야 한다(짝 계획에서 한쪽만 확인하면
+//         차단). confirmed 는 불리언 true 만 인정한다('true'/1/ready:true
+//         같은 우회 표기는 차단). evidenceRef 는 호출자가 실제 확인 뒤에
+//         남기는 근거 참조 id 이며, 이 모듈은 그 진위를 검증하지 못한다.
+// 출력: 입력 자체가 위조/오염이면 ok:false, 그 외에는 ok:true 이고
+//   transition.allowed 가 전환 가부다. 확인 누락/미확인/불일치는
+//   transition.allowed:false + reasons 로 fail-closed 차단한다.
+//   allowed:true 여도 plan 자체는 여전히 preview_plan 이며 로딩 완료로
+//   바뀌지 않는다(previewPlanIsLoadComplete:false 고정).
+// ---------------------------------------------------------------------------
+function validateTransitionPlan(plan, errors) {
+  if (!isPlainObject(plan)) {
+    errors.push('transition_plan_not_object');
+    return null;
+  }
+  unknownKeys(plan, [
+    'status', 'seamless', 'ready', 'loadState', 'bridgeRef',
+    'planFunctionRef', 'sockets', 'nextSteps', 'paired',
+  ], 'transition_plan', errors);
+  if (plan.status !== GATE_SOCKET_STATUS) {
+    errors.push('transition_plan_status_not_preview_plan');
+  }
+  if (plan.seamless !== false) errors.push('transition_plan_seamless_claim_rejected');
+  if (plan.ready !== false) errors.push('transition_plan_ready_claim_rejected');
+  if (plan.loadState !== 'not_loaded') {
+    errors.push('transition_plan_load_state_claim_rejected');
+  }
+  if (plan.bridgeRef !== EE1_BRIDGE_REF) errors.push('transition_plan_bad_bridge_ref');
+  if (plan.planFunctionRef !== EE1_PLAN_FUNCTION_REF) {
+    errors.push('transition_plan_bad_plan_function_ref');
+  }
+  if (plan.nextSteps !== undefined
+    && (!Array.isArray(plan.nextSteps)
+      || plan.nextSteps.some((v) => typeof v !== 'string'))) {
+    errors.push('transition_plan_bad_next_steps');
+  }
+  if (!Array.isArray(plan.sockets)
+    || plan.sockets.length < 1 || plan.sockets.length > 2) {
+    errors.push('transition_plan_bad_sockets');
+    return null;
+  }
+  const sockets = [];
+  plan.sockets.forEach((socket, i) => {
+    const checked = validateGateSocket(socket);
+    if (!checked.ok) {
+      errors.push(...checked.errors.map((e) => `transition_plan_socket_${i}:${e}`));
+    } else {
+      sockets.push(checked.gateSocket);
+    }
+  });
+  if (sockets.length !== plan.sockets.length) return null;
+  if (sockets.length === 2) {
+    const [sa, sb] = sockets;
+    if (sa.socketId === sb.socketId) {
+      errors.push(`gate_socket_duplicate:${sa.socketId}`);
+    }
+    if (OPPOSITE_DIRECTION[sa.direction] !== sb.direction) {
+      errors.push(`gate_socket_direction_mismatch:${sa.direction}->${sb.direction}`);
+    }
+    if (sa.fromChunkId !== sb.toChunkId || sa.toChunkId !== sb.fromChunkId) {
+      errors.push('gate_socket_chunk_pair_mismatch');
+    }
+    if (plan.paired !== true) errors.push('transition_plan_paired_flag_mismatch');
+  } else if (plan.paired !== undefined && plan.paired !== false) {
+    errors.push('transition_plan_paired_flag_mismatch');
+  }
+  return errors.length ? null : sockets;
+}
+
+// 확인 하나를 검사한다. 반환: 'confirmed' | 'blocked' (reasons 에 사유 추가).
+// 위조성 표기(잘못된 kind, truthy 우회, 알 수 없는 키)는 errors 로 거부한다.
+function checkReadyConfirmation(confirmation, expectedKind, label, socketIds, errors, reasons) {
+  if (confirmation === undefined || confirmation === null) {
+    reasons.push(`${label}_confirmation_missing`);
+    return 'blocked';
+  }
+  if (!isPlainObject(confirmation)) {
+    errors.push(`${label}_confirmation_not_object`);
+    return 'blocked';
+  }
+  unknownKeys(confirmation, ['kind', 'socketIds', 'confirmed', 'evidenceRef'],
+    `${label}_confirmation`, errors);
+  if (confirmation.kind !== expectedKind) {
+    // preview_plan/ready 같은 계획 표기를 확인으로 재사용하는 우회 차단.
+    errors.push(`${label}_confirmation_bad_kind`);
+  }
+  if (confirmation.confirmed !== true) {
+    if (confirmation.confirmed === false || confirmation.confirmed === undefined) {
+      reasons.push(`${label}_not_confirmed`);
+    } else {
+      errors.push(`${label}_confirmation_confirmed_not_boolean_true`);
+    }
+  }
+  if (!validId(confirmation.evidenceRef)) {
+    errors.push(`${label}_confirmation_bad_evidence_ref`);
+  }
+  if (!Array.isArray(confirmation.socketIds)
+    || confirmation.socketIds.some((v) => !validId(v))) {
+    errors.push(`${label}_confirmation_bad_socket_ids`);
+  } else {
+    const got = [...confirmation.socketIds].sort();
+    const want = [...socketIds].sort();
+    if (new Set(got).size !== got.length) {
+      errors.push(`${label}_confirmation_duplicate_socket_ids`);
+    } else if (JSON.stringify(got) !== JSON.stringify(want)) {
+      reasons.push(`${label}_confirmation_socket_mismatch`);
+    }
+  }
+  return errors.length || reasons.length ? 'blocked' : 'confirmed';
+}
+
+export function evaluateGateTransition(input) {
+  const blocked = (errors, reasons) => frozenCopy({
+    ok: errors.length === 0,
+    errors,
+    transition: {
+      allowed: false,
+      status: 'transition_blocked',
+      planStatus: GATE_SOCKET_STATUS,
+      previewPlanIsLoadComplete: false,
+      reasons,
+    },
+  });
+  return guarded(() => {
+    if (!isPlainObject(input)) {
+      return blocked(['transition_input_not_object'], ['transition_input_invalid']);
+    }
+    const errors = [];
+    unknownKeys(input, ['plan', 'renderReadyConfirmation', 'collisionReadyConfirmation'],
+      'transition_input', errors);
+    const sockets = validateTransitionPlan(input.plan, errors);
+    if (errors.length || !sockets) {
+      return blocked(errors.length ? errors : ['transition_plan_invalid'],
+        ['transition_plan_invalid']);
+    }
+    const socketIds = sockets.map((s) => s.socketId);
+    const reasons = [];
+    const renderErrors = [];
+    const renderReasons = [];
+    checkReadyConfirmation(input.renderReadyConfirmation,
+      RENDER_READY_CONFIRMATION_KIND, 'render_ready', socketIds,
+      renderErrors, renderReasons);
+    const collisionErrors = [];
+    const collisionReasons = [];
+    checkReadyConfirmation(input.collisionReadyConfirmation,
+      COLLISION_READY_CONFIRMATION_KIND, 'collision_ready', socketIds,
+      collisionErrors, collisionReasons);
+    errors.push(...renderErrors, ...collisionErrors);
+    reasons.push(...renderReasons, ...collisionReasons);
+    if (errors.length || reasons.length) return blocked(errors, reasons);
+    return frozenCopy({
+      ok: true,
+      errors: [],
+      transition: {
+        allowed: true,
+        status: 'transition_allowed_after_actual_confirmations',
+        planStatus: GATE_SOCKET_STATUS,
+        previewPlanIsLoadComplete: false,
+        socketIds,
+        basis: [RENDER_READY_CONFIRMATION_KIND, COLLISION_READY_CONFIRMATION_KIND],
+        reasons: [],
+      },
+    });
+  }, {
+    transition: {
+      allowed: false,
+      status: 'transition_blocked',
+      planStatus: GATE_SOCKET_STATUS,
+      previewPlanIsLoadComplete: false,
+      reasons: ['polluted_input'],
+    },
+  });
 }

@@ -7,7 +7,9 @@ import {
   snapValueToGrid, snapPointToGrid, isOnGridValue,
   validateBottomAo, validateGateSocket,
   createModuleInstance, validateModuleInstance, validateKitLayout,
-  buildGateSocketPlan, planGateSocketConnection,
+  buildGateSocketPlan, planGateSocketConnection, evaluateGateTransition,
+  PREVIEW_PLAN_IS_LOAD_COMPLETE,
+  RENDER_READY_CONFIRMATION_KIND, COLLISION_READY_CONFIRMATION_KIND,
 } from '../src/castle_wall_kit.js';
 
 let pass = 0; let fail = 0;
@@ -324,6 +326,219 @@ t('paired gate socket duplicate id rejected', () => {
   const r = planGateSocketConnection(a, b);
   assert.equal(r.ok, false);
   assert.ok(r.errors.some((e) => e.includes('duplicate')));
+});
+
+// --- 전환 판정: preview_plan 은 로딩 완료가 아니다 (DOT 7860921181) ---
+const singlePlan = () => buildGateSocketPlan(gateSocket()).plan;
+const pairedPlan = () => planGateSocketConnection(
+  gateSocket(),
+  gateSocket({
+    socketId: 'castle_gate_socket_2', fromChunkId: 'castle1',
+    toChunkId: 'field1', direction: 'south',
+  }),
+).plan;
+const renderConf = (over) => ({
+  kind: RENDER_READY_CONFIRMATION_KIND,
+  socketIds: ['castle_gate_socket_1'],
+  confirmed: true,
+  evidenceRef: 'render_check_1',
+  ...(over || {}),
+});
+const collisionConf = (over) => ({
+  kind: COLLISION_READY_CONFIRMATION_KIND,
+  socketIds: ['castle_gate_socket_1'],
+  confirmed: true,
+  evidenceRef: 'collision_check_1',
+  ...(over || {}),
+});
+const bothConf = (plan) => ({
+  plan,
+  renderReadyConfirmation: renderConf(),
+  collisionReadyConfirmation: collisionConf(),
+});
+
+t('preview_plan alone is NOT load complete and cannot transition', () => {
+  assert.equal(PREVIEW_PLAN_IS_LOAD_COMPLETE, false);
+  const plan = singlePlan();
+  assert.equal(plan.status, 'preview_plan');
+  for (const input of [
+    { plan },
+    { plan, renderReadyConfirmation: null, collisionReadyConfirmation: null },
+    { plan, renderReadyConfirmation: undefined, collisionReadyConfirmation: undefined },
+  ]) {
+    const r = evaluateGateTransition(input);
+    assert.equal(r.transition.allowed, false);
+    assert.equal(r.transition.previewPlanIsLoadComplete, false);
+    assert.ok(r.transition.reasons.includes('render_ready_confirmation_missing'));
+    assert.ok(r.transition.reasons.includes('collision_ready_confirmation_missing'));
+  }
+});
+t('only one of render/collision confirmation blocks transition', () => {
+  const plan = singlePlan();
+  const onlyRender = evaluateGateTransition({ plan, renderReadyConfirmation: renderConf() });
+  assert.equal(onlyRender.transition.allowed, false);
+  assert.ok(onlyRender.transition.reasons.includes('collision_ready_confirmation_missing'));
+  const onlyCollision = evaluateGateTransition({
+    plan, collisionReadyConfirmation: collisionConf(),
+  });
+  assert.equal(onlyCollision.transition.allowed, false);
+  assert.ok(onlyCollision.transition.reasons.includes('render_ready_confirmation_missing'));
+});
+t('both explicit actual confirmations allow transition, plan stays preview_plan', () => {
+  const r = evaluateGateTransition(bothConf(singlePlan()));
+  assert.equal(r.ok, true);
+  assert.equal(r.transition.allowed, true);
+  assert.equal(r.transition.planStatus, 'preview_plan');
+  assert.equal(r.transition.previewPlanIsLoadComplete, false);
+  assert.deepEqual(r.transition.basis, ['actual_render_ready', 'actual_collision_ready']);
+  assert.ok(Object.isFrozen(r.transition));
+});
+t('unconfirmed (confirmed:false / missing) blocks transition', () => {
+  const plan = singlePlan();
+  for (const over of [{ confirmed: false }, { confirmed: undefined }]) {
+    const r = evaluateGateTransition({
+      plan,
+      renderReadyConfirmation: renderConf(over),
+      collisionReadyConfirmation: collisionConf(),
+    });
+    assert.equal(r.transition.allowed, false, JSON.stringify(over));
+    assert.ok(r.transition.reasons.includes('render_ready_not_confirmed'));
+  }
+  const r2 = evaluateGateTransition({
+    plan,
+    renderReadyConfirmation: renderConf(),
+    collisionReadyConfirmation: collisionConf({ confirmed: false }),
+  });
+  assert.equal(r2.transition.allowed, false);
+  assert.ok(r2.transition.reasons.includes('collision_ready_not_confirmed'));
+});
+t('truthy bypasses and plan-as-confirmation are rejected', () => {
+  const plan = singlePlan();
+  for (const bad of [
+    renderConf({ confirmed: 'true' }),
+    renderConf({ confirmed: 1 }),
+    renderConf({ kind: 'preview_plan' }),
+    renderConf({ kind: 'ready' }),
+    renderConf({ kind: COLLISION_READY_CONFIRMATION_KIND }),
+    { status: 'preview_plan', ready: true },
+    { ready: true },
+    true,
+    'actual_render_ready',
+  ]) {
+    const r = evaluateGateTransition({
+      plan, renderReadyConfirmation: bad, collisionReadyConfirmation: collisionConf(),
+    });
+    assert.equal(r.transition.allowed, false, JSON.stringify(bad));
+    assert.equal(r.ok, false, JSON.stringify(bad));
+  }
+  // 렌더 확인을 충돌 확인 자리에 재사용해도 차단
+  const swapped = evaluateGateTransition({
+    plan,
+    renderReadyConfirmation: collisionConf(),
+    collisionReadyConfirmation: renderConf(),
+  });
+  assert.equal(swapped.transition.allowed, false);
+});
+t('confirmation for wrong/other socket blocks transition', () => {
+  const plan = singlePlan();
+  for (const socketIds of [['other_socket'], [], ['castle_gate_socket_1', 'extra_socket']]) {
+    const r = evaluateGateTransition({
+      plan,
+      renderReadyConfirmation: renderConf({ socketIds }),
+      collisionReadyConfirmation: collisionConf(),
+    });
+    assert.equal(r.transition.allowed, false, JSON.stringify(socketIds));
+    assert.ok(r.transition.reasons.includes('render_ready_confirmation_socket_mismatch'));
+  }
+  const dup = evaluateGateTransition({
+    plan,
+    renderReadyConfirmation: renderConf({
+      socketIds: ['castle_gate_socket_1', 'castle_gate_socket_1'],
+    }),
+    collisionReadyConfirmation: collisionConf(),
+  });
+  assert.equal(dup.transition.allowed, false);
+  assert.equal(dup.ok, false);
+});
+t('paired plan needs confirmations covering BOTH sockets', () => {
+  const plan = pairedPlan();
+  // 한쪽 소켓만 확인하면 차단 (반례)
+  const partial = evaluateGateTransition(bothConf(plan));
+  assert.equal(partial.transition.allowed, false);
+  assert.ok(partial.transition.reasons.includes('render_ready_confirmation_socket_mismatch'));
+  assert.ok(partial.transition.reasons.includes('collision_ready_confirmation_socket_mismatch'));
+  const both = ['castle_gate_socket_1', 'castle_gate_socket_2'];
+  const full = evaluateGateTransition({
+    plan,
+    renderReadyConfirmation: renderConf({ socketIds: [...both].reverse() }),
+    collisionReadyConfirmation: collisionConf({ socketIds: both }),
+  });
+  assert.equal(full.transition.allowed, true);
+});
+t('forged plan claiming load complete is rejected even with confirmations', () => {
+  for (const over of [
+    { status: 'ready' }, { status: 'loaded' }, { seamless: true },
+    { ready: true }, { loadState: 'loaded' }, { loadState: 'complete' },
+    { bridgeRef: 'other_bridge' }, { sockets: [] }, { paired: true },
+    { loadComplete: true }, { transitionAllowed: true },
+  ]) {
+    const plan = { ...JSON.parse(JSON.stringify(singlePlan())), ...over };
+    const r = evaluateGateTransition(bothConf(plan));
+    assert.equal(r.transition.allowed, false, JSON.stringify(over));
+    assert.equal(r.ok, false, JSON.stringify(over));
+    assert.equal(r.transition.previewPlanIsLoadComplete, false);
+  }
+  // 소켓 내부 완료 주장도 거부
+  const plan = JSON.parse(JSON.stringify(singlePlan()));
+  plan.sockets[0].ready = true;
+  assert.equal(evaluateGateTransition(bothConf(plan)).transition.allowed, false);
+  plan.sockets[0].ready = false;
+  plan.sockets[0].loadState = 'loaded';
+  assert.equal(evaluateGateTransition(bothConf(plan)).transition.allowed, false);
+});
+t('confirmation without evidenceRef / with unknown keys is rejected', () => {
+  const plan = singlePlan();
+  for (const bad of [
+    renderConf({ evidenceRef: '' }),
+    renderConf({ evidenceRef: undefined }),
+    renderConf({ evidenceRef: 'bad ref!' }),
+    renderConf({ verifiedBy: 'someone' }),
+    renderConf({ socketIds: 'castle_gate_socket_1' }),
+  ]) {
+    const r = evaluateGateTransition({
+      plan, renderReadyConfirmation: bad, collisionReadyConfirmation: collisionConf(),
+    });
+    assert.equal(r.transition.allowed, false, JSON.stringify(bad));
+    assert.equal(r.ok, false, JSON.stringify(bad));
+  }
+});
+t('transition input pollution fail-closed without throw', () => {
+  const plan = singlePlan();
+  for (const input of [null, undefined, 'plan', [], { plan: null }, {}]) {
+    const r = evaluateGateTransition(input);
+    assert.equal(r.transition.allowed, false, String(input));
+    assert.equal(r.ok, false, String(input));
+  }
+  const evil = bothConf(plan);
+  Object.defineProperty(evil, 'renderReadyConfirmation', {
+    get() { throw new Error('boom'); },
+  });
+  const r = evaluateGateTransition(evil);
+  assert.equal(r.transition.allowed, false);
+  assert.equal(r.ok, false);
+  const circ = bothConf(plan);
+  circ.self = circ;
+  assert.equal(evaluateGateTransition(circ).transition.allowed, false);
+  // 입력 무변경
+  const input = bothConf(singlePlan());
+  const before = JSON.stringify(input);
+  evaluateGateTransition(input);
+  assert.equal(JSON.stringify(input), before);
+});
+t('plan nextSteps say preview_plan alone must not transition', () => {
+  const plan = singlePlan();
+  assert.ok(plan.nextSteps.includes('preview_plan_alone_is_not_load_complete_do_not_transition'));
+  assert.ok(UNVERIFIED.includes('preview_plan_is_not_load_complete'));
 });
 
 // --- 레이아웃 ---
