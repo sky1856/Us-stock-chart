@@ -186,9 +186,9 @@ export function createTavern(opts = {}) {
   group.name = 'asset_tavern';
   group.userData.assetId = 'tavern';
 
-  const geos = [];
+  const geos = new Set();            // 공유 지오메트리(바지보드 등)도 dispose 시 정확히 1회만 해제
   const mats = [];
-  const trackG = (g) => { geos.push(g); return g; };
+  const trackG = (g) => { geos.add(g); return g; };
   const trackM = (m) => { mats.push(m); return m; };
 
   let built = false;
@@ -418,7 +418,7 @@ export function createTavern(opts = {}) {
       sh.lineTo(hw, hd - r); sh.quadraticCurveTo(hw, hd, hw - r, hd);
       sh.lineTo(-hw + r, hd); sh.quadraticCurveTo(-hw, hd, -hw, hd - r);
       sh.lineTo(-hw, -hd + r); sh.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
-      const geo = new THREE.ExtrudeGeometry(sh, { depth: BASE_Y - 0.06, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.12, bevelSegments: 2, curveSegments: 8 });
+      const geo = trackG(new THREE.ExtrudeGeometry(sh, { depth: BASE_Y - 0.06, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.12, bevelSegments: 2, curveSegments: 8 }));
       geo.rotateX(-Math.PI / 2);
       geo.translate(0, 0.06, 0);
       const capMat = trackM(new THREE.MeshStandardMaterial({ map: tex.cobble.clone(), roughness: 0.84, metalness: 0.05, bumpScale: 0.07, color: 0x8e94a6 }));

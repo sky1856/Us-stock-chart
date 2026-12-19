@@ -1671,6 +1671,7 @@ const _OWN_TEX_SLOTS = ['map', 'alphaMap', 'aoMap', 'bumpMap', 'displacementMap'
 export function disposeObject(root) {
   const seenMat = new Set();
   const seenTex = new Set();
+  const seenGeo = new Set();
   function releaseTex(t) {
     if (!t || !t.isTexture || seenTex.has(t)) return;
     if (!(t.userData && t.userData.ownTexture)) return;
@@ -1689,7 +1690,12 @@ export function disposeObject(root) {
   root.traverse(function (o) {
     if (o.isSprite) { releaseMat(o.material, o); return; }
     if (o.isMesh || o.isPoints || o.isLine) {
-      if (o.geometry) o.geometry.dispose();
+      const g = o.geometry;
+      if (g && !seenGeo.has(g)) {
+        seenGeo.add(g);
+        const shared = !!((o.userData && o.userData.keepGeo) || (g.userData && g.userData.keepGeo));
+        if (!shared && g.dispose) g.dispose();
+      }
       const m = o.material;
       if (Array.isArray(m)) { for (let i = 0; i < m.length; i++) releaseMat(m[i], o); }
       else releaseMat(m, o);

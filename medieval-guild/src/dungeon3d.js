@@ -378,7 +378,9 @@ export function createDungeon(canvas, opts = {}) {
     blob: new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.42, depthWrite: false }),
   };
   const BLOB_GEO = new THREE.CircleGeometry(1, 20);
+  BLOB_GEO.userData.keepGeo = true; // 전 액터가 공유 — floorGroup 공통 순회에서 절대 해제하지 않는다
   const BLOB_GEO_ROT = BLOB_GEO.clone().rotateX(-Math.PI / 2);
+  BLOB_GEO_ROT.userData.keepGeo = true;
 
   /* ── 전역 씬 루트 ────────────────────────────────────── */
   const worldRoot = new THREE.Group();
@@ -654,6 +656,44 @@ export function createDungeon(canvas, opts = {}) {
     } catch (e) { /* noop */ }
     for (const t of texs) { try { if (t && t.dispose) t.dispose(); } catch (e) { /* noop */ } }
   }
+  /* Batch 7 — 마을 에셋 핸들 일괄 정리.
+     각 핸들의 dispose()가 소유 지오메트리·재질·텍스처를 정확히 1회 해제한다.
+     정리가 끝난 핸들의 그룹은 floorGroup에서 먼저 분리해, 이어지는 공통 floorGroup 지오메트리 순회가
+     같은 geometry·material·texture를 다시 dispose하지 않게 한다(이중 해제 방지). */
+  function disposeVillageAssets() {
+    if (!villageAssets) return;
+    const assets = villageAssets;
+    villageAssets = null;
+    for (const k of Object.keys(assets)) {
+      const a = assets[k];
+      if (!a) continue;
+      try {
+        if (a.__legacyVillageAsset || k === 'stash' || k === 'gw') disposeLegacyVillageAsset(a);
+        else if (a.dispose) a.dispose();
+      } catch (e) { /* noop */ }
+      try {
+        const g = a.group || (a.parts && a.parts.root);
+        if (g && g.parent === floorGroup) floorGroup.remove(g);
+      } catch (e) { /* noop */ }
+    }
+  }
+  /* floorGroup 공통 지오메트리 순회 — dungeon3d가 직접 만든 인라인 메시의 소유 지오메트리만 1회 해제한다.
+     · Sprite는 three.js 내부 공유 정적 지오메트리를 쓰므로 건드리지 않는다.
+     · userData.keepGeo(오브젝트 또는 지오메트리)는 빌보드·블롭 등 공유 지오메트리라 해제하지 않는다.
+     · stash·gw·v4 파츠·fieldBiome·legacy 폴백은 각 핸들의 dispose가 1회 해제하고 floorGroup에서 이미 분리됐다. */
+  function disposeFloorInlineGeos(group) {
+    if (!group) return;
+    const seenGeo = new Set(); // 같은 지오메트리를 여러 메시가 공유(벽 wallGeo 등)해도 정확히 1회만 해제
+    group.traverse((o) => {
+      if (!o || o.isSprite || !o.geometry) return;
+      const geo = o.geometry;
+      if (seenGeo.has(geo)) return;
+      seenGeo.add(geo);
+      if (o.userData && o.userData.keepGeo) return;
+      if (geo.userData && geo.userData.keepGeo) return;
+      try { if (geo.dispose) geo.dispose(); } catch (e) { /* noop */ }
+    });
+  }
   let fieldBiome = null;
   let projPool = null;
   const BASE_EXPOSURE = 1.55;
@@ -754,10 +794,7 @@ export function createDungeon(canvas, opts = {}) {
   function buildFloor(nextCfg) {
     // 정리
     // Batch 5 — 씬 전환 시 에셋/바이옴 핸들 dispose(지오메트리·재질·텍스처 메모리 누수 방지)
-    if (villageAssets) {
-      for (const k of Object.keys(villageAssets)) { try { const a = villageAssets[k]; if (!a) continue; if (a.__legacyVillageAsset || k === 'stash' || k === 'gw') disposeLegacyVillageAsset(a); else if (a.dispose) a.dispose(); } catch (e) { /* noop */ } }
-      villageAssets = null;
-    }
+    disposeVillageAssets();
     villageV4Lights = null; villageV4BuildMs = 0; chokoBlessUntil = 0;
     if (fieldBiome) { try { fieldBiome.dispose(); } catch (e) { /* noop */ } fieldBiome = null; }
     if (projPool) { try { projPool.clear(); } catch (e) { /* noop */ } }
@@ -766,7 +803,7 @@ export function createDungeon(canvas, opts = {}) {
     scene.environment = null; scene.environmentIntensity = 1;
     if (floorGroup) {
       floorRoot.remove(floorGroup);
-      floorGroup.traverse((o) => { if (o.geometry && !o.userData.keepGeo) o.geometry.dispose(); });
+      disposeFloorInlineGeos(floorGroup);
       floorDispose.forEach((m) => { if (m && m.dispose) m.dispose(); });
       floorDispose = [];
     }
@@ -1586,6 +1623,7 @@ export function createDungeon(canvas, opts = {}) {
   }
   const BILLBOARD_GEO = new THREE.PlaneGeometry(1, 1);
   BILLBOARD_GEO.translate(0, 0.5, 0); // 발이 원점(y=0)
+  BILLBOARD_GEO.userData.keepGeo = true; // 전 액터 공유 빌보드 지오메트리 — floorGroup 순회에서 해제 금지
   const ACTOR_WHITE = new THREE.Color(0xffffff);
   function num3(v, d) { return typeof v === 'number' && Number.isFinite(v) ? v : d; }
 
@@ -4783,7 +4821,7 @@ export function createDungeon(canvas, opts = {}) {
     refillPotions(kind) { if (!rt) return false; if (kind === 'hp') rt.potions.hp = Rules.POTION_CHARGES; else if (kind === 'mp') rt.potions.mp = Rules.POTION_CHARGES; else return false; burst(playerObj.x, 1.3, playerObj.z, 10, kind === 'hp' ? 0x5cff8a : 0x5aa8ff, { size: 0.22, speed: 2.2, ttl: 0.5, grav: -2 }); return true; },
     dispose() {
       leave();
-      try { if (villageAssets) for (const k of Object.keys(villageAssets)) { const a = villageAssets[k]; if (!a) continue; if (a.__legacyVillageAsset || k === 'stash' || k === 'gw') disposeLegacyVillageAsset(a); else if (a.dispose) a.dispose(); } } catch (e) { /* noop */ }
+      try { disposeVillageAssets(); } catch (e) { /* noop */ }
       try { if (townEnvRT) { townEnvRT.dispose(); townEnvRT = null; scene.environment = null; } } catch (e) { /* noop */ }
       try { if (fieldBiome) fieldBiome.dispose(); } catch (e) { /* noop */ }
       try { if (projPool) projPool.dispose(); } catch (e) { /* noop */ }
