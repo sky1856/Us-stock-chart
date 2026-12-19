@@ -409,7 +409,7 @@ export function createPlaza(opts = {}) {
   ];
   for (let i = 0; i < fogDefs.length; i++) {
     const fd = fogDefs[i];
-    const tex = plazaFxTex('fog').clone(); tex.needsUpdate = true;
+    const tex = plazaFxTex('fog').clone(); tex.userData = Object.assign({}, tex.userData, { ownTexture: true }); tex.needsUpdate = true; // clone 은 인스턴스 소유(렌더러 재진입 시 disposeObject 가 해제)
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(fd.rep, fd.rep); tex.offset.set(i * 0.31, i * 0.17);
     const m = new THREE.MeshBasicMaterial({ map: tex, color: 0xaebbd8, transparent: true, opacity: fd.op, depthWrite: false, side: THREE.DoubleSide });
     m.userData.ownMaterial = true;

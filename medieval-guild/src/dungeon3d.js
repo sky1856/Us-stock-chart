@@ -628,6 +628,31 @@ export function createDungeon(canvas, opts = {}) {
       return townEnvRT.texture;
     } catch (e) { townEnvRT = null; return null; }
   }
+  /* Batch 7 — 구 마을 에셋(asset_gate_waypoint·asset_stash·폴백 asset_forge/tavern) 정리 보완.
+     이 에셋들은 텍스처를 모두 인스턴스 안에서 새로 만들므로, dispose()가 놓친 맵까지 그룹에서 모아 해제한다(공유 엔진 TEX·SPRITES는 건드리지 않음 — 이 에셋들은 엔진 텍스처를 쓰지 않는다). */
+  function disposeLegacyVillageAsset(handle) {
+    if (!handle) return;
+    const collectTexs = (h) => {
+      const texs = new Set();
+      try {
+        if (h.group && h.group.traverse) {
+          h.group.traverse((o) => {
+            const ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+            for (const m of ms) {
+              if (!m) continue;
+              for (const k of ['map', 'alphaMap', 'aoMap', 'bumpMap', 'emissiveMap', 'envMap', 'lightMap', 'metalnessMap', 'normalMap', 'roughnessMap', 'specularMap']) { const t = m[k]; if (t && t.isTexture) texs.add(t); }
+            }
+          });
+        }
+      } catch (e) { /* noop */ }
+      return texs;
+    };
+    const texs = collectTexs(handle);
+    try { if (handle.dispose) handle.dispose(); } catch (e) { /* noop */ }
+    for (const t of texs) { try { if (t && t.dispose) t.dispose(); } catch (e) { /* noop */ } }
+    // 비동기 TextureLoader(tex-gate.png·tex-stash.png) 콜백과의 경합 대응 — 잔여 맵을 한 번 더 걷어낸다
+    setTimeout(() => { try { for (const t of collectTexs(handle)) { if (t && t.dispose) t.dispose(); } } catch (e) { /* noop */ } }, 1200);
+  }
   let fieldBiome = null;
   let projPool = null;
   const BASE_EXPOSURE = 1.55;
@@ -729,7 +754,7 @@ export function createDungeon(canvas, opts = {}) {
     // 정리
     // Batch 5 — 씬 전환 시 에셋/바이옴 핸들 dispose(지오메트리·재질·텍스처 메모리 누수 방지)
     if (villageAssets) {
-      for (const k of Object.keys(villageAssets)) { try { if (villageAssets[k] && villageAssets[k].dispose) villageAssets[k].dispose(); } catch (e) { /* noop */ } }
+      for (const k of Object.keys(villageAssets)) { try { const a = villageAssets[k]; if (!a) continue; if (a.__legacyVillageAsset || k === 'stash' || k === 'gw') disposeLegacyVillageAsset(a); else if (a.dispose) a.dispose(); } catch (e) { /* noop */ } }
       villageAssets = null;
     }
     villageV4Lights = null; villageV4BuildMs = 0; chokoBlessUntil = 0;
@@ -1217,6 +1242,7 @@ export function createDungeon(canvas, opts = {}) {
         try {
           const fb = createForge(); fb.group.position.set(-10.2, 0, -6.8); fb.group.rotation.y = 0.28; fb.group.scale.setScalar(0.86); floorGroup.add(fb.group);
           try { (fb.parts.pointLights || []).forEach((pl, i) => { if (pl && pl.light) pl.light.visible = (!MOBILE_TIER) && i === 0; }); } catch (e2) { /* noop */ }
+          fb.__legacyVillageAsset = true;
           forgeV4 = fb;
         } catch (e2) { /* noop */ }
       }
@@ -1292,6 +1318,7 @@ export function createDungeon(canvas, opts = {}) {
         try {
           const fb = createTavern(); fb.group.position.set(-5.8, 0, -8.8); fb.group.rotation.y = 0.12; fb.group.scale.setScalar(0.84); floorGroup.add(fb.group);
           try { (fb.parts.pointLights || []).forEach((pl, i) => { if (pl && pl.light) pl.light.visible = (!MOBILE_TIER) && i === 0; }); } catch (e2) { /* noop */ }
+          fb.__legacyVillageAsset = true;
           tavernV4 = fb;
         } catch (e2) { /* noop */ }
       }
@@ -1305,6 +1332,7 @@ export function createDungeon(canvas, opts = {}) {
       let gw = null;
       {
         gw = createGateWaypoint({ waypointOffsetZ: 3.9 });
+        gw.__legacyVillageAsset = true;
         gw.group.position.set(-15.5, 0, 1.0);
         gw.group.rotation.y = Math.PI / 2; // 정면(+Z)을 동쪽(+X, 마을 안쪽)으로 → 웨이포인트는 x≈-12.1
         gw.group.scale.setScalar(0.86);
@@ -1377,6 +1405,7 @@ export function createDungeon(canvas, opts = {}) {
       let stash = null;
       {
         stash = createStash();
+        stash.__legacyVillageAsset = true;
         stash.group.position.set(12.5, 0, -8.5);
         stash.group.rotation.y = -0.95;
         stash.group.scale.setScalar(0.95);
@@ -4628,7 +4657,7 @@ export function createDungeon(canvas, opts = {}) {
   /* ── 디버그·QA ─────────────────────────────────────── */
   function debug() {
     return {
-      active, frozen, died, floor: cfg.floor, floorId: cfg.id, theme: cfg.theme, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
+      active, frozen, died, floor: cfg.floor, floorId: cfg.id, theme: cfg.theme, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries }, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
       // Batch 3 — 2.5D 스프라이트 빌보드 · 경량 3D 물리 · AI 모험가 · 시련 계측
       sprites: { player: player.spriteKey, playerBillboard: !!player.billboard, allies: allies.map((a) => a.model.spriteKey), enemies: [...new Set(enemies.map((e) => e.model.spriteKey))], npcs: villageNpcs.length, aiUsers: [...new Set(aiUsers.map((u) => u.model.spriteKey))] },
       physics: { world: !!physWorld, obstacles: physWorld ? physWorld.obstacles.length : 0, engine: Physics.PHYSICS_VERSION },
@@ -4650,7 +4679,7 @@ export function createDungeon(canvas, opts = {}) {
       villageV4: (villageAssets && (villageAssets.plaza || villageAssets.forge || villageAssets.choko)) ? (() => {
         const parts = {}; let tris = 0;
         for (const k of Object.keys(villageAssets)) { const a = villageAssets[k]; if (a && a.stats && a.stats.tris) { parts[k] = Math.round(a.stats.tris); tris += a.stats.tris; } }
-        return { tier: DEVICE_TIER, mobile: MOBILE_TIER, buildMs: villageV4BuildMs, tris: Math.round(tris), parts, keys: Object.keys(villageAssets).filter((k) => !!villageAssets[k]), lights: villageV4Lights, night: VILLAGE_V4_NIGHT, fogVisible: !!(villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible), env: !!scene.environment };
+        return { tier: DEVICE_TIER, mobile: MOBILE_TIER, buildMs: villageV4BuildMs, tris: Math.round(tris), parts, keys: Object.keys(villageAssets).filter((k) => !!villageAssets[k]), lights: villageV4Lights, night: VILLAGE_V4_NIGHT, fogVisible: !!(villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible), env: !!scene.environment, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, programs: renderer.info.programs ? renderer.info.programs.length : 0 } };
       })() : null,
       fieldGate: fieldGate ? { x: fieldGate.x, z: fieldGate.z, r: fieldGate.r, near: !!fieldGate.near } : null,
       runId: currentRunId, time: +time.toFixed(2), frames, renders,
@@ -4753,7 +4782,7 @@ export function createDungeon(canvas, opts = {}) {
     refillPotions(kind) { if (!rt) return false; if (kind === 'hp') rt.potions.hp = Rules.POTION_CHARGES; else if (kind === 'mp') rt.potions.mp = Rules.POTION_CHARGES; else return false; burst(playerObj.x, 1.3, playerObj.z, 10, kind === 'hp' ? 0x5cff8a : 0x5aa8ff, { size: 0.22, speed: 2.2, ttl: 0.5, grav: -2 }); return true; },
     dispose() {
       leave();
-      try { if (villageAssets) for (const k of Object.keys(villageAssets)) { if (villageAssets[k] && villageAssets[k].dispose) villageAssets[k].dispose(); } } catch (e) { /* noop */ }
+      try { if (villageAssets) for (const k of Object.keys(villageAssets)) { const a = villageAssets[k]; if (!a) continue; if (a.__legacyVillageAsset || k === 'stash' || k === 'gw') disposeLegacyVillageAsset(a); else if (a.dispose) a.dispose(); } } catch (e) { /* noop */ }
       try { if (townEnvRT) { townEnvRT.dispose(); townEnvRT = null; scene.environment = null; } } catch (e) { /* noop */ }
       try { if (fieldBiome) fieldBiome.dispose(); } catch (e) { /* noop */ }
       try { if (projPool) projPool.dispose(); } catch (e) { /* noop */ }

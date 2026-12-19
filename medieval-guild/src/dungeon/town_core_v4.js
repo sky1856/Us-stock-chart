@@ -1655,17 +1655,44 @@ export function canvasTexture(canvas, srgb) {
   return t;
 }
 
-/* dispose helper: release geometries & materials under a group (textures in shared cache are kept) */
+/* instance-owned canvas texture: same as canvasTexture but flagged so disposeObject releases its GPU texture */
+export function ownedCanvasTexture(canvas, srgb) {
+  const t = canvasTexture(canvas, srgb);
+  t.userData = t.userData || {};
+  t.userData.ownTexture = true;
+  return t;
+}
+
+/* dispose helper: release geometries & instance-owned materials/textures under a group.
+   · shared PBR cache(getTownMaterial)·module fx caches are kept (materials without userData.ownMaterial, textures without userData.ownTexture)
+   · per-instance materials (material/object userData.ownMaterial) and ALL SpriteMaterials are released exactly once
+   · textures are released only when flagged userData.ownTexture (fresh canvas per build) — Sprite static geometry is never touched */
+const _OWN_TEX_SLOTS = ['map', 'alphaMap', 'aoMap', 'bumpMap', 'displacementMap', 'emissiveMap', 'envMap', 'lightMap', 'metalnessMap', 'normalMap', 'roughnessMap', 'specularMap', 'clearcoatMap', 'sheenColorMap', 'transmissionMap', 'thicknessMap'];
 export function disposeObject(root) {
-  const seen = new Set();
+  const seenMat = new Set();
+  const seenTex = new Set();
+  function releaseTex(t) {
+    if (!t || !t.isTexture || seenTex.has(t)) return;
+    if (!(t.userData && t.userData.ownTexture)) return;
+    seenTex.add(t);
+    if (t.dispose) t.dispose();
+  }
+  function releaseMat(mat, obj) {
+    if (!mat || seenMat.has(mat)) return;
+    seenMat.add(mat);
+    const own = !!(mat.isSpriteMaterial) || !!(mat.userData && mat.userData.ownMaterial) || !!(obj && obj.userData && obj.userData.ownMaterial);
+    if (!own) return;
+    for (let i = 0; i < _OWN_TEX_SLOTS.length; i++) releaseTex(mat[_OWN_TEX_SLOTS[i]]);
+    if (mat.uniforms) for (const k in mat.uniforms) { const v = mat.uniforms[k] && mat.uniforms[k].value; if (v && v.isTexture) releaseTex(v); }
+    if (mat.dispose) mat.dispose();
+  }
   root.traverse(function (o) {
+    if (o.isSprite) { releaseMat(o.material, o); return; }
     if (o.isMesh || o.isPoints || o.isLine) {
       if (o.geometry) o.geometry.dispose();
-      if (o.material && !seen.has(o.material)) {
-        seen.add(o.material);
-        // shared cached materials stay alive; only per-instance cloned materials get disposed
-        if (o.userData && o.userData.ownMaterial) o.material.dispose();
-      }
+      const m = o.material;
+      if (Array.isArray(m)) { for (let i = 0; i < m.length; i++) releaseMat(m[i], o); }
+      else releaseMat(m, o);
     }
   });
 }
@@ -1718,5 +1745,5 @@ export default {
   TAU, DEG, clamp, lerp, smooth, mix3, easeInOut, easeOutCubic, fract, pulse, hash2, rng32, fbmField, mkCanvas, drawLayer, normalCanvas, ormCanvas, PartAssembler,
   TQ, setQuality, resetQuality, G_loft, G_lathe, G_loftZ, G_patch, G_sheet, G_band, G_extrude, G_roundBox, G_frame, G_tube, G_taper, G_sphere, G_rivet, G_torus, G_ico, G_plane, G_disc, G_box, G_cyl, scaleUV, place, orientRivet, mirrorGeoX, mergeGeos, geoStats, triStats, ellipsePts, bandRimPts, gothicArchPts,
   TownTex, TOWN_TEX_ORDER, getTownTexRecord, ensureTownTextures, getTownMaterial, setMaxAnisotropy,
-  radialGlowCanvas, softSparkCanvas, smokePuffCanvas, fogTileCanvas, flameCardCanvas, canvasTexture, disposeObject
+  radialGlowCanvas, softSparkCanvas, smokePuffCanvas, fogTileCanvas, flameCardCanvas, canvasTexture, ownedCanvasTexture, disposeObject
 };
