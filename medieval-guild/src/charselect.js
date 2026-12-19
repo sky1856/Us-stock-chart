@@ -161,21 +161,9 @@ export function initCharSelect(d) {
 
 function dispatch() { return deps.getState(); }
 
-/* '이어하기' 핫픽스 — 이어할 진행 저장이 없거나 시작 전(TITLE) 저장뿐이면
- * resume.js 가 TITLE 저장을 그대로 돌려줘 화면이 넘어가지 않는다.
- * 그런 경우 자동으로 RESTART 로 폴백해 새 캐릭터 선택 화면이라도 반드시 열리게 한다. */
 function continueGame() {
-  if (typeof deps.loadSave === 'function') {
-    let loaded = null;
-    try { loaded = deps.loadSave(); } catch (e) { loaded = null; }
-    if (!loaded || loaded.phase === 'TITLE') {
-      deps.play?.('tap');
-      deps.dispatch({ type: 'RESTART' });
-      return;
-    }
-  }
-  deps.play?.('portal');
-  deps.dispatch({ type: 'CONTINUE' });
+  const ok = deps.dispatch({ type: 'CONTINUE' });
+  deps.play?.(ok ? 'portal' : 'tap');
 }
 
 function sync() {
@@ -187,7 +175,7 @@ function sync() {
     if (shown) { shown = false; stopLoop(); }
     return;
   }
-  // 핫픽스 — TITLE 안에서 상태가 바뀌면(RESTART 폴백·저장 유무 변경) 분기/선택 화면 표시도 즉시 갱신한다.
+  // TITLE 안의 상태 변경도 분기/선택 화면에 즉시 반영한다.
   const wasHidden = els.root.hidden;
   els.root.hidden = false;
   const hasSave = !!(st.flags && st.flags.savedExists);

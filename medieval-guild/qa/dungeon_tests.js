@@ -2147,6 +2147,35 @@ export async function runDungeonTests() {
     localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + '.bak');
   });
 
+  test('이어하기 저장 보호 — 원본 실패 시 백업 사용 및 두 슬롯 원본 보존', () => {
+    const backupKey = SAVE_KEY + '.bak';
+    const originalMain = localStorage.getItem(SAVE_KEY);
+    const originalBackup = localStorage.getItem(backupKey);
+    const good = fresh(4287);
+    const backup = JSON.stringify(good);
+    const put = (key, raw) => raw === null ? localStorage.removeItem(key) : localStorage.setItem(key, raw);
+    try {
+      for (const invalid of ['{bad', JSON.stringify({ ...good, phase: 'TITLE' }), JSON.stringify({ ...good, phase: 'INVALID' }), null]) {
+        put(SAVE_KEY, invalid);
+        put(backupKey, backup);
+        eq(Save.hasSave(), true);
+        eq(Save.load()?.seed, good.seed);
+        eq(localStorage.getItem(SAVE_KEY), invalid);
+        eq(localStorage.getItem(backupKey), backup);
+        eq(Save.save({ ...good, turn: good.turn + 1 }), true);
+        eq(localStorage.getItem(backupKey), backup, '복구 후 첫 저장도 백업 보존');
+      }
+      put(SAVE_KEY, '{bad-main');
+      put(backupKey, '{bad-backup');
+      eq(Save.load(), null);
+      eq(localStorage.getItem(SAVE_KEY), '{bad-main');
+      eq(localStorage.getItem(backupKey), '{bad-backup');
+    } finally {
+      put(SAVE_KEY, originalMain);
+      put(backupKey, originalBackup);
+    }
+  });
+
   const passed = results.filter((r) => r.ok).length;
   const failed = results.filter((r) => !r.ok);
   const report = `${passed}/${results.length} passed` + (failed.length ? ' · FAIL ' + failed.map((f) => f.name + (f.detail ? ' (' + f.detail + ')' : '')).join('; ') : '');

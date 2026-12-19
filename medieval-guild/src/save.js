@@ -34,7 +34,8 @@ export function save(state) {
   if (!store) { memory = payload; return true; }
   try {
     const prev = store.getItem(SAVE_KEY);
-    if (prev) store.setItem(SAVE_KEY + '.bak', prev);
+    // 복구한 뒤 첫 저장에서 손상본/TITLE이 정상 백업을 덮지 않게 한다.
+    if (playable(prev)) store.setItem(SAVE_KEY + '.bak', prev);
     store.setItem(SAVE_KEY, payload);
     return true;
   } catch {
@@ -42,27 +43,30 @@ export function save(state) {
   }
 }
 
-export function load() {
-  const store = ls();
-  const raw = store ? store.getItem(SAVE_KEY) || store.getItem(SAVE_KEY + '.bak') : memory;
+function readSlot(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+const PLAYABLE_PHASES = new Set(['HUB', 'MARKET', 'ROUTE', 'TRANSIT', 'SETTLE', 'COMBAT', 'DUNGEON', 'ENDING']);
+
+function playable(raw) {
   if (!raw) return null;
   try {
     const s = JSON.parse(raw);
-    if (!s || s.v !== 1 || !s.phase) return null;
-    return migrate(s); // 구세이브(state.rpg 없음 · state.rpg.guild 없음) 호환 마이그레이션
+    if (!s || s.v !== 1 || !PLAYABLE_PHASES.has(s.phase)) return null;
+    return migrate(s);
   } catch {
     return null;
   }
 }
 
+export function load() {
+  // 각 슬롯을 따로 검사한다. 읽기만 하며 원본과 백업은 변경하지 않는다.
+  return playable(readSlot(SAVE_KEY)) || loadBackup() || playable(memory);
+}
+
 export function loadBackup() {
-  const store = ls();
-  const raw = store ? store.getItem(SAVE_KEY + '.bak') : null;
-  if (!raw) return null;
-  try {
-    const s = JSON.parse(raw);
-    return s && s.v === 1 ? migrate(s) : null;
-  } catch { return null; }
+  return playable(readSlot(SAVE_KEY + '.bak'));
 }
 
 export function clear() {
@@ -74,5 +78,5 @@ export function clear() {
 }
 
 export function hasSave() {
-  return !!(ls() ? ls().getItem(SAVE_KEY) : memory);
+  return !!(readSlot(SAVE_KEY) || readSlot(SAVE_KEY + '.bak') || memory);
 }
