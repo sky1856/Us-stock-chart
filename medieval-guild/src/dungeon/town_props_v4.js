@@ -14,7 +14,7 @@ import {
   TAU, clamp, lerp, smooth, pulse, rng32, hash2, PartAssembler,
   G_loft, G_lathe, G_patch, G_sheet, G_band, G_extrude, G_roundBox, G_frame, G_tube, G_taper,
   G_sphere, G_torus, G_ico, G_plane, G_disc, G_box, G_cyl, place, mirrorGeoX, mergeGeos, geoStats, triStats,
-  getTownMaterial, radialGlowCanvas, softSparkCanvas, smokePuffCanvas, flameCardCanvas, canvasTexture, disposeObject
+  getTownMaterial, radialGlowCanvas, softSparkCanvas, smokePuffCanvas, flameCardCanvas, canvasTexture, ownedCanvasTexture, disposeObject
 } from './town_core_v4.js';
 
 /* ─────────── shared prop material set (cached variants from core) ─────────── */
@@ -1028,7 +1028,7 @@ function riftTex(kind) {
   return _riftTex[kind];
 }
 function riftHaloMat(opacity) {
-  const m = new THREE.SpriteMaterial({ map: canvasTexture(radialGlowCanvas(128, [[0, 'rgba(232,214,255,0.95)'], [0.28, 'rgba(165,105,255,0.62)'], [0.62, 'rgba(105,55,230,0.24)'], [1, 'rgba(60,20,140,0)']])), color: 0xffffff, transparent: true, opacity: opacity === undefined ? 0.6 : opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const m = new THREE.SpriteMaterial({ map: ownedCanvasTexture(radialGlowCanvas(128, [[0, 'rgba(232,214,255,0.95)'], [0.28, 'rgba(165,105,255,0.62)'], [0.62, 'rgba(105,55,230,0.24)'], [1, 'rgba(60,20,140,0)']])), color: 0xffffff, transparent: true, opacity: opacity === undefined ? 0.6 : opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   return m;
 }
 

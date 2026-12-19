@@ -16,7 +16,7 @@ import {
   TAU, clamp, lerp, smooth, pulse, easeInOut, hash2, rng32, PartAssembler,
   G_loft, G_lathe, G_patch, G_sheet, G_band, G_extrude, G_roundBox, G_frame, G_tube, G_taper,
   G_sphere, G_torus, G_ico, G_disc, G_box, G_cyl, place, mirrorGeoX, mergeGeos, geoStats, triStats,
-  getTownMaterial, radialGlowCanvas, softSparkCanvas, canvasTexture, disposeObject,
+  getTownMaterial, radialGlowCanvas, softSparkCanvas, canvasTexture, ownedCanvasTexture, disposeObject,
   setQuality, resetQuality, TQ
 } from './town_core_v4.js';
 
@@ -529,7 +529,7 @@ export function createChocoGoddess(opts = {}) {
     HA.add('brass', G_taper([[0, 0.20, 0], [0.02, 0.27, 0], [0, 0.36, 0], [-0.03, 0.30, 0]], function (t) { return 0.014 * (1 - 0.8 * t); }, { seg: 8, rad: 5 }), '태양 고리 화염 장식');
     HA.build(halo, { prefix: 'ChocoHalo' });
     for (const c of halo.children) { c.castShadow = false; }
-    const haloGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTexture(radialGlowCanvas(128, [[0, 'rgba(255,246,220,0.95)'], [0.3, 'rgba(255,196,130,0.55)'], [0.68, 'rgba(255,120,150,0.16)'], [1, 'rgba(255,90,120,0)']])), color: 0xffd9a0, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    const haloGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: ownedCanvasTexture(radialGlowCanvas(128, [[0, 'rgba(255,246,220,0.95)'], [0.3, 'rgba(255,196,130,0.55)'], [0.68, 'rgba(255,120,150,0.16)'], [1, 'rgba(255,90,120,0)']])), color: 0xffd9a0, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     haloGlow.position.set(0, 0, -0.02); haloGlow.scale.set(1.05, 1.05, 1); haloGlow.name = 'Choco_HaloGlow'; halo.add(haloGlow);
     fx.halo = halo; fx.haloGlow = haloGlow;
 
@@ -537,7 +537,7 @@ export function createChocoGoddess(opts = {}) {
     const crystalWorld = new THREE.Vector3(SX, 2.085, SZ);
     rig.nodes.R_Hand.updateWorldMatrix(true, false);
     const crystalLocal = crystalWorld.clone().applyMatrix4(invHand);
-    const staffGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTexture(radialGlowCanvas(128, [[0, 'rgba(255,240,248,1)'], [0.28, 'rgba(255,150,190,0.7)'], [0.62, 'rgba(255,90,140,0.22)'], [1, 'rgba(255,60,120,0)']])), color: 0xffc0d8, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    const staffGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: ownedCanvasTexture(radialGlowCanvas(128, [[0, 'rgba(255,240,248,1)'], [0.28, 'rgba(255,150,190,0.7)'], [0.62, 'rgba(255,90,140,0.22)'], [1, 'rgba(255,60,120,0)']])), color: 0xffc0d8, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     staffGlow.position.copy(crystalLocal); staffGlow.scale.set(0.62, 0.62, 1); staffGlow.name = 'Choco_StaffGlow';
     rig.nodes.R_Hand.add(staffGlow);
     fx.staffGlow = staffGlow;
@@ -559,7 +559,7 @@ export function createChocoGoddess(opts = {}) {
 
     // aura glow sprites around body
     const mkAura = function (color, x, y, z, sc, op) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTexture(radialGlowCanvas(128, [[0, 'rgba(255,244,226,0.9)'], [0.35, 'rgba(255,200,140,0.45)'], [0.7, 'rgba(255,140,170,0.14)'], [1, 'rgba(255,110,150,0)']])), color: color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ownedCanvasTexture(radialGlowCanvas(128, [[0, 'rgba(255,244,226,0.9)'], [0.35, 'rgba(255,200,140,0.45)'], [0.7, 'rgba(255,140,170,0.14)'], [1, 'rgba(255,110,150,0)']])), color: color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
       sp.position.set(x, y, z); sp.scale.set(sc, sc, 1); sp.name = 'Choco_AuraGlow'; root.add(sp); return sp;
     };
     fx.aura1 = mkAura(0xffd6a0, 0, 1.05, -0.28, 2.1, 0.20);
@@ -582,7 +582,7 @@ export function createChocoGoddess(opts = {}) {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
     geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1)); geo.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uMap: { value: canvasTexture(softSparkCanvas(64)) } },
+      uniforms: { uMap: { value: ownedCanvasTexture(softSparkCanvas(64)) } },
       vertexShader: ['attribute float aSize; attribute float aAlpha; attribute vec3 aColor;', 'varying float vAlpha; varying vec3 vColor;', 'void main(){ vColor = aColor; vAlpha = aAlpha;', '  vec4 mv = modelViewMatrix * vec4(position, 1.0);', '  gl_PointSize = aSize * (300.0 / max(0.1, -mv.z));', '  gl_Position = projectionMatrix * mv; }'].join('\n'),
       fragmentShader: ['uniform sampler2D uMap; varying float vAlpha; varying vec3 vColor;', 'void main(){ vec4 t = texture2D(uMap, gl_PointCoord); if (t.a < 0.01) discard;', '  gl_FragColor = vec4(vColor * t.rgb * t.a * vAlpha, t.a * vAlpha); }'].join('\n'),
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
