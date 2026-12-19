@@ -592,9 +592,6 @@ body.is-touch .dg-dodge{display:flex;}
   .dg-tb{height:24px; padding:0 5px; font-size:9.5px; border-color:#6a5a3a; background:linear-gradient(180deg,#2a2318,#100e0a); color:#f0dfbc; box-shadow:0 1px 0 rgba(255,220,150,.12) inset, 0 2px 6px rgba(0,0,0,.5);}
   .dg-tb kbd{display:none;}
   .dg-tb-icon{width:24px; padding:0;}
-  .dg-tb.dg-tb-map{padding:0 7px; border-color:#c9a44c; color:#ffe8b8; font-size:0;}
-  .dg-tb.dg-tb-map::before{content:'🗺️'; margin-right:2px; font-size:10px;}
-  .dg-tb.dg-tb-map::after{content:'액트 지도'; font-size:9.5px;}
 
   /* ── 우상단: 원형 미니맵(황동 베벨) ── */
   .dg-minimap{top:calc(36px + env(safe-area-inset-top,0px)); right:calc(6px + env(safe-area-inset-right,0px)); width:88px; height:88px; border:2px solid #c9a44c; box-shadow:0 0 0 2px #1a1208, 0 6px 18px rgba(0,0,0,.75), inset 0 0 18px rgba(0,0,0,.85), 0 0 16px rgba(224,179,84,.22);}
@@ -775,8 +772,8 @@ html, body, #app, #world, canvas, .dg-root, .cs-root, .touch-controls {
 #world { height: 100vh; height: 100dvh; }
 
 /* ══ Batch 5 — 자동 사냥 토글 · 마을 간편 상호작용 버튼 · 보스 처치 플래시 · BOSS SLAIN 모달 ══ */
-.dg-tb-auto { border-color: #4a6a8a; color: #bfe0ff; }
-.dg-tb-auto.on { border-color: #6aff9a; color: #d8ffe4; background: linear-gradient(180deg, #16402a, #0a1c12); box-shadow: 0 0 12px rgba(90,255,150,.35); }
+.dg-tb-auto { border-color: #6a5a3a; color: #e6d2a6; }
+.dg-tb-auto.on { border-color: #e0793a; color: #ffe8c6; background: linear-gradient(180deg, #421a0d, #200b05 58%, #0c0503); box-shadow: 0 0 12px rgba(255,100,30,.5), inset 0 0 8px rgba(255,90,20,.35); }
 .dg-bossflash { position: absolute; inset: 0; z-index: 8; pointer-events: none; opacity: 0; background: radial-gradient(circle at 50% 46%, rgba(255,236,190,.95), rgba(255,150,60,.55) 38%, rgba(120,30,0,0) 72%); }
 .dg-bossflash.on { animation: dgBossFlash 1.1s ease-out 1; }
 @keyframes dgBossFlash { 0% { opacity: 0; } 10% { opacity: 1; } 100% { opacity: 0; } }
@@ -930,18 +927,7 @@ html, body, #app, #world, canvas, .dg-root, .cs-root, .touch-controls {
   box-shadow: 0 0 0 2px #0c1420, 0 0 0 4px #4a6a8a, inset 0 2px 3px rgba(215,235,255,.28), inset 0 -7px 12px rgba(0,0,0,.68), 0 6px 14px rgba(0,0,0,.7) !important;
 }
 .dg-dodge:active, .dg-dodge.down { transform: scale(.93) !important; }
-/* 3) 상단 메뉴·드로어 버튼 — 흑철 + 금빛 헤어라인 */
-.dg-tb {
-  background: linear-gradient(180deg, #262a34 0%, #12141a 52%, #090a0e 100%) !important;
-  border: 1px solid rgba(201,164,76,.62) !important;
-  color: #f0e2c2 !important;
-  box-shadow: inset 0 1px 0 rgba(255,230,180,.22), inset 0 -1px 0 rgba(0,0,0,.7), 0 2px 6px rgba(0,0,0,.6) !important;
-  letter-spacing: .02em;
-}
-.dg-tb:hover { border-color: #e0b354 !important; color: #ffe9bc !important; }
-.dg-tb:active { transform: translateY(1px); }
-.dg-tb-map { border-color: rgba(224,179,84,.9) !important; color: #ffe8b8 !important; }
-.dg-tb-auto.on { background: linear-gradient(180deg, #1c4a30 0%, #0c2416 60%, #060f0a 100%) !important; border-color: #7dffb0 !important; color: #d8ffe4 !important; }
+/* 3) 상단 메뉴(.dg-tb)는 파일 맨 끝 「🎨 상단 메뉴 디아블로풍 고딕 철제·금박 HUD」 절에서 통합 스타일한다. */
 .dg-dr-tabs button, .dg-btn, .dg-dr-close {
   background: linear-gradient(180deg, #23262f 0%, #111318 55%, #0a0b0f 100%);
   border: 1px solid rgba(201,164,76,.5);
@@ -987,13 +973,11 @@ html, body, #app, #world, canvas, .dg-root, .cs-root, .touch-controls {
 @media (max-width: 900px) { .dg-tut{top:46px; max-width:94vw;} .dg-tut-chip{font-size:11px; padding:4px 10px;} }
 
 /* ── Batch 6 — 모바일 엄지 터치 최적화 & 슬림 HUD ── */
-.dg-topbtns .dg-tb{min-height:34px;}
 .dg-tb-tp{color:#ffe2a8;}
 .dg-revive-big{min-width:220px !important; min-height:52px !important; font-size:15px !important; padding:12px 20px !important;}
 .dg-bag-tools{display:flex; justify-content:flex-end; margin:4px 0 6px;}
 .dg-bulk-sell{min-height:36px;}
 #dungeon{padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom);}
-.is-touch .dg-tb{min-height:40px;}
 .is-touch .dg-btn{min-height:40px; padding-left:12px; padding-right:12px;}
 .is-touch .dg-inv-cell{min-width:44px; min-height:44px;}
 @media (max-height: 560px) {
@@ -1018,8 +1002,6 @@ html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; 
 .dg-boss-clear-txt b{font:700 12.5px/1.2 var(--dg-serif); color:#ffe2a8;}
 .dg-boss-clear-txt em{font:600 10.5px/1.2 var(--dg-sans, sans-serif); font-style:normal; color:#c8b890;}
 .dg-boss-clear .dg-btn{min-height:32px; padding:0 12px; font-size:11px;}
-.dg-tb-zoom{border-color:#6a8ab0 !important; color:#cfe8ff !important;}
-.dg-tb-zoom.is-wide{border-color:#9fd0ff !important; color:#eaf6ff !important;}
 .dg-vdrop-btn{width:100%; color:inherit; font:inherit; text-align:left; cursor:pointer; background:rgba(16,14,12,.85);}
 .dg-vdrop-btn:hover{border-color:var(--dg-gold);}
 .dg-vdrop-btn:active{transform:scale(.98);}
@@ -1161,4 +1143,103 @@ html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; 
   .dg-end-box .dg-vs-next{font-size:8.5px; line-height:1.3; margin:0 0 2px;}
   .dg-end-box .dg-end-acts{gap:4px;}
   .dg-end-box .dg-end-acts .dg-btn{min-height:30px; height:30px; padding:0 9px; font-size:10px;}
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   🎨 상단 메뉴 디아블로풍 고딕 철제·금박 HUD (2026-12-19 · 시안 3안)
+   = 2안의 슬림 상단 밀착 + 1안의 고딕 철제 리벳·각인 아이콘.
+   · 이모지 제로 — 아이콘은 dungeon_ui.js 의 인라인 SVG(.dg-ic).
+   · 흑요석 트레이 + 앤티크 브론즈 헤어라인 + 코너 리벳 + 고딕 아치 포인트·보석.
+   · 활성 탭·자동사냥 ON = 은은한 호박/붉은 보석 발광(.on).
+   · 모바일 가로 844×390: 바 전체 높이 32px (버튼 24px) — 이전 46px 보다 슬림.
+   ══════════════════════════════════════════════════════════════════════ */
+/* ── 상단 바: 흑요석 그라데이션 + 하단 앤티크 브론즈 헤어라인 ── */
+#dungeon .dg-topbar{ padding: calc(3px + env(safe-area-inset-top,0px)) calc(12px + env(safe-area-inset-right,0px)) 3px calc(12px + env(safe-area-inset-left,0px)); background: linear-gradient(180deg, rgba(4,4,7,.9) 0%, rgba(5,6,10,.55) 58%, rgba(5,6,10,0) 100%); }
+#dungeon .dg-topbar::after{ content:''; position:absolute; left:0; right:0; bottom:0; height:1px; pointer-events:none; background: linear-gradient(90deg, rgba(170,132,68,0) 0%, rgba(196,154,82,.36) 16%, rgba(196,154,82,.1) 50%, rgba(196,154,82,.36) 84%, rgba(170,132,68,0) 100%); }
+
+/* ── 좌측 지역 명판: 철제 슬림 플레이트 ── */
+#dungeon .dg-topbar .dg-zone{ position:relative; height:36px; padding:0 12px; gap:8px; border:1px solid rgba(132,104,54,.55); border-radius:3px; background: linear-gradient(180deg, #1d1a14 0%, #0e0c09 52%, #070605 100%); box-shadow: inset 0 1px 0 rgba(255,225,170,.14), inset 0 -1px 0 rgba(0,0,0,.8), 0 0 0 1px #050403, 0 2px 6px rgba(0,0,0,.6); }
+#dungeon .dg-topbar .dg-brand{ display:inline-flex; align-items:center; gap:6px; font:800 14px/1 var(--dg-serif); color:#e6c274; letter-spacing:.1em; text-shadow:0 1px 2px #000, 0 0 10px rgba(224,179,84,.26); }
+#dungeon .dg-topbar .dg-brand::before{ content:''; width:6px; height:6px; flex:none; transform:rotate(45deg); border:1px solid #c9a050; background: radial-gradient(circle at 35% 30%, #ffd890 0%, #d0662a 38%, #7a1a0c 72%, #2a0805 100%); box-shadow:0 0 6px rgba(255,110,50,.55); }
+#dungeon .dg-topbar .dg-act{ font:600 9.5px/1 var(--dg-serif); color:#c9b48a; border:1px solid rgba(150,118,60,.62); border-radius:2px; padding:3px 6px; background: linear-gradient(180deg, rgba(42,32,15,.92), rgba(14,11,7,.88)); box-shadow: inset 0 1px 0 rgba(255,225,170,.12); }
+#dungeon .dg-topbar .dg-floor{ font:700 13px/1 var(--dg-serif); color:#eadfc6; text-shadow:0 1px 2px #000; }
+
+/* ── 우측 메뉴 트레이: 고딕 철제 베벨 프레임 + 코너 리벳 + 중앙 보석·아치 포인트 ── */
+#dungeon .dg-topbar .dg-topbtns{ position:relative; display:flex; align-items:center; gap:4px; padding:3px; border:1px solid #6f5a2e; border-radius:4px;
+  background-color:#100e0b;
+  background-image:
+    radial-gradient(circle at 2.7px 2.7px, #f0cf8a 0 .8px, #86622a 1.15px, transparent 1.65px),
+    radial-gradient(circle at calc(100% - 2.7px) 2.7px, #f0cf8a 0 .8px, #86622a 1.15px, transparent 1.65px),
+    radial-gradient(circle at 2.7px calc(100% - 2.7px), #f0cf8a 0 .8px, #86622a 1.15px, transparent 1.65px),
+    radial-gradient(circle at calc(100% - 2.7px) calc(100% - 2.7px), #f0cf8a 0 .8px, #86622a 1.15px, transparent 1.65px),
+    linear-gradient(180deg, #27231a 0%, #13110d 46%, #080706 100%);
+  box-shadow: 0 0 0 1px #050403, inset 0 1px 0 rgba(255,228,170,.18), inset 0 -1px 0 rgba(0,0,0,.85), 0 3px 9px rgba(0,0,0,.65), 0 0 14px rgba(224,179,84,.1);
+}
+/* 하단 중앙: 붉은/호박빛 보석 (1안 프레임의 중앙 보석) */
+#dungeon .dg-topbar .dg-topbtns::before{ content:''; position:absolute; left:50%; bottom:-4px; z-index:2; width:7px; height:7px; transform:translateX(-50%) rotate(45deg); border:1px solid #c9a050; border-radius:1px; background: radial-gradient(circle at 35% 30%, #ffd690 0%, #e0542a 40%, #7a120a 72%, #2a0705 100%); box-shadow: 0 0 8px rgba(255,110,50,.55), 0 1px 2px #000; pointer-events:none; }
+/* 상단 중앙: 고딕 아치 첨두(황동 가블) */
+#dungeon .dg-topbar .dg-topbtns::after{ content:''; position:absolute; left:50%; top:-3.5px; z-index:2; width:10px; height:4.5px; transform:translateX(-50%); background: linear-gradient(180deg, #f0d08a 0%, #a67c36 55%, #5a4018 100%); clip-path: polygon(50% 0, 100% 100%, 50% 78%, 0 100%); pointer-events:none; }
+
+/* ── 메뉴 버튼: 흑철 판 + 황동 각인 아이콘 ── */
+#dungeon .dg-topbar .dg-topbtns .dg-tb{ position:relative; height:28px; min-height:0; padding:0 8px; gap:5px; align-items:center; border:1px solid #55462b; border-radius:2px; color:#e9d8b2; font:600 11.5px/1 var(--dg-serif); letter-spacing:.02em; text-shadow:0 1px 1px rgba(0,0,0,.9); cursor:pointer; white-space:nowrap;
+  background: linear-gradient(180deg, #2b2519 0%, #191510 46%, #0b0a08 100%);
+  box-shadow: inset 0 1px 0 rgba(255,228,175,.16), inset 0 0 0 1px rgba(0,0,0,.5), inset 0 -2px 5px rgba(0,0,0,.6), 0 1px 2px rgba(0,0,0,.7);
+  transition: border-color .12s, color .12s, box-shadow .12s, background .12s;
+}
+#dungeon .dg-topbar .dg-topbtns .dg-tb:hover{ border-color:#c9a050; color:#fff2d2; background: linear-gradient(180deg, #3a2f1c 0%, #1e1810 48%, #0d0b07 100%); box-shadow: inset 0 1px 0 rgba(255,232,180,.28), inset 0 0 8px rgba(224,179,84,.16), 0 0 9px rgba(224,179,84,.28), 0 1px 2px rgba(0,0,0,.7); }
+#dungeon .dg-topbar .dg-topbtns .dg-tb:active{ transform:translateY(1px); filter:brightness(.94); }
+#dungeon .dg-topbar .dg-topbtns .dg-tb:focus-visible{ outline:1px solid #e0b354; outline-offset:1px; }
+
+/* 아이콘(황동 각인) + 라벨 + 키캡 */
+#dungeon .dg-topbar .dg-ic{ display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; flex:none; color:#bd9a5c; filter: drop-shadow(0 1px 0 rgba(0,0,0,.9)) drop-shadow(0 0 2px rgba(224,179,84,.16)); transition: color .12s, filter .12s; }
+#dungeon .dg-topbar .dg-ic svg{ width:100%; height:100%; display:block; }
+#dungeon .dg-topbar .dg-tb-lbl{ display:inline-block; line-height:1; }
+#dungeon .dg-topbar .dg-topbtns .dg-tb:hover .dg-ic{ color:#f2cf86; filter: drop-shadow(0 1px 0 rgba(0,0,0,.9)) drop-shadow(0 0 4px rgba(255,190,90,.45)); }
+#dungeon .dg-topbar .dg-topbtns .dg-tb kbd{ font:700 8.5px/1 monospace; padding:1px 3px; border:1px solid #5a4d32; border-radius:2px; background: linear-gradient(180deg,#1c1710,#0a0806); color:#c9b184; box-shadow: inset 0 1px 0 rgba(255,225,170,.12); }
+#dungeon .dg-topbar .dg-tb-sep{ flex:none; width:1px; height:16px; margin:0 1px; background: linear-gradient(180deg, transparent 0%, rgba(201,164,76,.55) 30%, rgba(201,164,76,.55) 70%, transparent 100%); box-shadow:1px 0 0 rgba(0,0,0,.7); pointer-events:none; }
+
+/* ── 활성 탭 · 자동사냥 ON: 은은한 호박/붉은 보석 발광 ── */
+#dungeon .dg-topbar .dg-topbtns .dg-tb.on{ border-color:#d89a48; color:#fff0cc; background: linear-gradient(180deg, #3c2a13 0%, #1f150a 52%, #0e0905 100%); box-shadow: inset 0 1px 0 rgba(255,228,175,.3), inset 0 0 10px rgba(255,140,40,.26), 0 0 10px rgba(255,140,40,.38), 0 1px 2px rgba(0,0,0,.7); }
+#dungeon .dg-topbar .dg-topbtns .dg-tb.on .dg-ic{ color:#ffd27e; filter: drop-shadow(0 1px 0 rgba(0,0,0,.9)) drop-shadow(0 0 5px rgba(255,150,50,.8)); }
+#dungeon .dg-topbar .dg-topbtns .dg-tb-auto.on{ border-color:#e0793a; color:#ffe8c6; background: linear-gradient(180deg, #421a0d 0%, #200b05 52%, #0d0503 100%); box-shadow: inset 0 1px 0 rgba(255,190,130,.32), inset 0 0 10px rgba(255,90,20,.36), 0 0 12px rgba(255,90,20,.5), 0 1px 2px rgba(0,0,0,.7); }
+#dungeon .dg-topbar .dg-topbtns .dg-tb-auto.on .dg-ic{ color:#ffb45e; filter: drop-shadow(0 1px 0 rgba(0,0,0,.9)) drop-shadow(0 0 6px rgba(255,110,30,.9)); animation: dgRuneGlow 1.5s ease-in-out infinite alternate; }
+@keyframes dgRuneGlow{ from{ opacity:.8; } to{ opacity:1; } }
+
+/* ── 개별 메뉴 아이콘 색조 ── */
+#dungeon .dg-topbar .dg-topbtns .dg-tb-tp .dg-ic{ color:#c9a466; }
+#dungeon .dg-topbar .dg-topbtns .dg-tb-tp:hover .dg-ic{ color:#ffe0a0; }
+#dungeon .dg-topbar .dg-topbtns .dg-tb-zoom .dg-ic{ color:#b6cfe6; }
+#dungeon .dg-topbar .dg-topbtns .dg-tb-zoom.is-wide{ border-color:#e0b354; color:#ffe9b8; }
+#dungeon .dg-topbar .dg-topbtns .dg-tb-zoom.is-wide .dg-ic{ color:#ffd27e; }
+#dungeon .dg-topbar .dg-topbtns .dg-tb-map{ border-color:#8a6a3a; color:#ffe2b0; background: linear-gradient(180deg, #2f2515 0%, #1a140b 50%, #0c0906 100%); }
+#dungeon .dg-topbar .dg-topbtns .dg-tb-map .dg-ic{ color:#d8b06a; }
+#dungeon .dg-topbar .dg-topbtns .dg-tb-map.on{ border-color:#e8b45a; color:#fff2d0; box-shadow: inset 0 1px 0 rgba(255,228,175,.32), inset 0 0 10px rgba(255,150,50,.3), 0 0 12px rgba(255,140,40,.45), 0 1px 2px rgba(0,0,0,.7); }
+#dungeon .dg-topbar .dg-topbtns .dg-tb-icon{ width:30px; padding:0; justify-content:center; }
+#dungeon .dg-topbar .dg-topbtns .dg-tb-icon .dg-ic{ width:15px; height:15px; }
+
+/* ── 모바일 가로(844×390)·터치: 더 슬림하게 — 바 전체 32px (버튼 24px) ── */
+@media (max-width: 960px), (max-height: 560px), (pointer: coarse){
+  #dungeon .dg-topbar{ padding: calc(2px + env(safe-area-inset-top,0px)) calc(6px + env(safe-area-inset-right,0px)) 2px calc(218px + env(safe-area-inset-left,0px)); min-height:0; }
+  #dungeon .dg-topbar::after{ display:none; }
+  #dungeon .dg-topbar .dg-topbtns{ gap:3px; padding:1px 2px; border-radius:3px; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb{ height:24px; min-height:0; padding:0 6px; gap:3px; font-size:9.5px; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb .dg-ic{ width:12px; height:12px; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb kbd{ display:none; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb-icon{ width:24px; padding:0; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb-icon .dg-ic{ width:13px; height:13px; }
+  #dungeon .dg-topbar .dg-tb-sep{ height:14px; margin:0; }
+  #dungeon .dg-topbar .dg-topbtns::before{ bottom:-3px; width:5px; height:5px; }
+  #dungeon .dg-topbar .dg-topbtns::after{ top:-2.5px; width:7px; height:3.5px; }
+}
+
+/* ── 좌상단 캐릭터 초상화·HP/MP 프레임 톤 통일(가벼운 다듬기) ──
+   과한 황금 후광을 걷어내고 상단 메뉴와 같은 흑요석·앤티크 브론즈 베젤로 맞춘다. */
+@media (max-width: 960px), (max-height: 560px), (pointer: coarse){
+  .dg-mhud-frame{ border:1.5px solid #8f7038; box-shadow: 0 0 0 1px #0b0906, 0 0 0 2.5px rgba(110,88,46,.5), inset 0 0 9px rgba(0,0,0,.9), 0 3px 9px rgba(0,0,0,.65); }
+  .dg-mhud-lv{ border:1px solid #7d6434; border-radius:3px; padding:1px 4px; background: linear-gradient(180deg,#262017,#0a0806); color:#f0d8a4; box-shadow: inset 0 1px 0 rgba(255,228,175,.16), 0 1px 2px rgba(0,0,0,.65); }
+  .dg-mhud-hp, .dg-mhud-mp{ border:1px solid rgba(140,112,60,.7); border-radius:3px; box-shadow: inset 0 1px 2px #000, inset 0 0 0 1px rgba(0,0,0,.45), 0 1px 0 rgba(255,220,150,.06); }
+  .dg-mhud-xp{ border-color: rgba(120,95,50,.6); }
+}
+@media (prefers-reduced-motion: reduce){
+  #dungeon .dg-topbar .dg-topbtns .dg-tb-auto.on .dg-ic{ animation:none; }
 }
