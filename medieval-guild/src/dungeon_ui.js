@@ -16,6 +16,22 @@ const FACILITY_BUFF_LABEL = Object.freeze({ craftDiscountPct: '제작·강화 �
 const SLOT_LABEL = Rules.SLOT_LABEL;
 
 const SLOT_ICON = { weapon: '⚔', helmet: '⛑', armor: '🛡', gloves: '🥊', ring: '💍', boots: '🥾' };
+/* 🎨 상단 메뉴 — 단조 철제/황동 각인 느낌의 인라인 SVG 아이콘(이모지 제로). 24×24 · currentColor 상속. */
+const TB_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">';
+const TB_ICONS = Object.freeze({
+  swords: TB_ICON_SVG + '<path d="M4 4l11.5 11.5M20 4L8.5 15.5"/><path d="M13.3 17.7l4.4-4.4M10.7 13.3L6.3 17.7"/><path d="M15.5 15.5l2.9 2.9M8.5 15.5l-2.9 2.9"/><circle cx="19.2" cy="19.2" r="1" fill="currentColor" stroke="none"/><circle cx="4.8" cy="19.2" r="1" fill="currentColor" stroke="none"/></svg>',
+  helm: TB_ICON_SVG + '<path d="M5 13.5V11a7 7 0 0 1 14 0v2.5"/><path d="M4.2 13.5h15.6"/><path d="M5 13.5l-.9 4.7 3.1.9v-5.6M19 13.5l.9 4.7-3.1.9v-5.6"/><path d="M12 4.2v15.6"/><path d="M8.2 15.3h2.8M13 15.3h2.8"/></svg>',
+  shield: TB_ICON_SVG + '<path d="M12 3.2l7.2 2.4v6.1c0 4.3-2.9 7.5-7.2 9.6-4.3-2.1-7.2-5.3-7.2-9.6V5.6L12 3.2z"/><path d="M12 4v16.6M4.9 9.3h14.2"/></svg>',
+  anvil: TB_ICON_SVG + '<path d="M4.6 8.2H18.4V11H15.2C15 13 13.6 14.3 12 14.8V18H15.2V20H8.8V18H12V14.8C10.4 14.3 9 13 8.8 11H4.6Z"/><path d="M4.6 8.2L2.4 9.7L4.6 11"/></svg>',
+  compass: TB_ICON_SVG + '<circle cx="12" cy="12" r="8.6"/><path d="M15.8 8.2l-2.2 5.4-5.4 2.2 2.2-5.4 5.4-2.2z"/><circle cx="12" cy="12" r=".9" fill="currentColor" stroke="none"/></svg>',
+  scroll: TB_ICON_SVG + '<path d="M8.4 3.4h9.4v14.2H8.4a2.2 2.2 0 0 0-2.2 2.2V5.6a2.2 2.2 0 0 1 2.2-2.2z"/><path d="M6.2 19.8a2.2 2.2 0 0 0 2.2 2.2h10.8v-4.4"/><path d="M10.2 7.2h5M10.2 10.2h5M10.2 13.2h3.2"/></svg>',
+  rune: TB_ICON_SVG + '<circle cx="12" cy="12" r="8.8"/><path d="M12 4.8v14.4M12 4.8l-3.4 3.6M12 4.8l3.4 3.6"/><circle cx="7.6" cy="16" r=".9" fill="currentColor" stroke="none"/><circle cx="16.4" cy="16" r=".9" fill="currentColor" stroke="none"/></svg>',
+  portal: TB_ICON_SVG + '<path d="M5.5 20.4V10.6C5.5 7.4 8.3 4.6 12 3.4c3.7 1.2 6.5 4 6.5 7.2v9.8"/><path d="M9.2 20.4V11c0-1.9 1.2-3.4 2.8-4.2 1.6.8 2.8 2.3 2.8 4.2v9.4"/><path d="M3.4 20.4h17.2"/></svg>',
+  lens: TB_ICON_SVG + '<circle cx="10.6" cy="10.6" r="6.1"/><path d="M15.2 15.2l5.3 5.3"/><path d="M8.3 9.4a2.6 2.6 0 0 1 2-2.1"/></svg>',
+  map: TB_ICON_SVG + '<path d="M3.5 6.4L9 4.4l6 2 5.5-2v13.2l-5.5 2-6-2-5.5 2V6.4z"/><path d="M9 4.4v13.2M15 6.4v13.2"/><path d="M11.2 10.4l1.6 1.6M12.8 10.4l-1.6 1.6"/></svg>',
+  menu: TB_ICON_SVG + '<path d="M4.5 7h15M4.5 12h15M4.5 17h15" stroke-width="1.9"/></svg>',
+});
+const tbIc = (name) => `<span class="dg-ic" aria-hidden="true">${TB_ICONS[name] || ''}</span>`;
 const SLOT_ORDER = Rules.DUNGEON_SLOTS;
 const SKILL_ICON = { attack: '⚔', whirlwind: '🌀', smash: '🔥', charge: '🛡', roar: '🩸', potion_hp: '🧪', potion_mp: '🔮', meteor: '☄', chain: '⚡', flamewave: '🌊', manashield: '🔵', shadowflurry: '🌀', bladefan: '🗡', shadowdash: '💨', mark: '🎯' };
 
@@ -48,7 +64,9 @@ let camZoomLevel = loadZoomLevel();
 function updateZoomBtn() {
   if (!els.zoomBtn) return;
   const lv = camZoomLevel;
-  els.zoomBtn.textContent = `🔍 ${lv}x`;
+  // 🎨 이모지 제거 — SVG 돋보기 아이콘은 그대로 두고 숫자 라벨만 갱신한다.
+  const zl = document.getElementById('dgZoomLbl');
+  if (zl) zl.textContent = `${lv}x`;
   els.zoomBtn.title = `카메라 시야 ${lv}단계 · ${ZOOM_LABELS[lv]} — 누를 때마다 근접(1x) → 표준(2x) → 광각(3x)`;
   els.zoomBtn.dataset.zoom = String(lv);
   els.zoomBtn.classList.toggle('is-wide', lv === 3);
@@ -142,18 +160,19 @@ function buildShell() {
         <span class="dg-act" id="dgAct">제1막</span>
         <b class="dg-floor" id="dgFloorName">아르덴 성 거점</b>
       </div>
-      <div class="dg-topbtns">
-        <button type="button" class="dg-tb" data-dg="inventory" title="장비 · 인벤토리 (B)">장비 <kbd>B</kbd></button>
-        <button type="button" class="dg-tb" data-dg="allies" title="동료 · 용병 편성">동료</button>
-        <button type="button" class="dg-tb" data-dg="guild" title="길드 — 업적 · 도감 · 거점">길드</button>
-        <button type="button" class="dg-tb" data-dg="craft" title="제작 — 오브 · 스킬 젬 · 패시브">제작</button>
-        <button type="button" class="dg-tb" data-dg="adventure" title="모험 — 전직 · 투기장 · 파견 · 유물 감정 · 부적 · 창고 · 큐브">모험</button>
-        <button type="button" class="dg-tb" data-dg="story" title="연대기 · 스토리">연대기</button>
-        <button type="button" class="dg-tb dg-tb-auto" data-dg="auto" id="dgAutoBtn" title="자동 사냥 (AUTO) — 토글" aria-pressed="false">🤖 자동</button>
-        <button type="button" class="dg-tb dg-tb-tp" id="dgTpBtn" data-dg-act="tp-quick" title="원터치 마을 귀환 포탈 (TP)">🌀 마을</button>
-        <button type="button" class="dg-tb dg-tb-zoom" id="dgZoomBtn" data-dg="camzoom" title="카메라 시야 3단계 — 누를 때마다 근접(1x) → 표준(2x) → 광각(3x)" aria-label="카메라 시야 3단계 전환">🔍 2x</button>
-        <button type="button" class="dg-tb dg-tb-map" data-dg="actmap" title="액트 지도 — 디아블로2식 웨이포인트 (사냥터·던전)">🗺️ 액트 지도</button>
-        <button type="button" class="dg-tb dg-tb-icon" data-dg="settings" aria-label="설정">☰</button>
+      <div class="dg-topbtns" role="toolbar" aria-label="상단 메뉴">
+        <button type="button" class="dg-tb" data-dg="inventory" title="장비 · 인벤토리 (B)">${tbIc('swords')}<span class="dg-tb-lbl">장비</span><kbd>B</kbd></button>
+        <button type="button" class="dg-tb" data-dg="allies" title="동료 · 용병 편성">${tbIc('helm')}<span class="dg-tb-lbl">동료</span></button>
+        <button type="button" class="dg-tb" data-dg="guild" title="길드 — 업적 · 도감 · 거점">${tbIc('shield')}<span class="dg-tb-lbl">길드</span></button>
+        <button type="button" class="dg-tb" data-dg="craft" title="제작 — 오브 · 스킬 젬 · 패시브">${tbIc('anvil')}<span class="dg-tb-lbl">제작</span></button>
+        <button type="button" class="dg-tb" data-dg="adventure" title="모험 — 전직 · 투기장 · 파견 · 유물 감정 · 부적 · 창고 · 큐브">${tbIc('compass')}<span class="dg-tb-lbl">모험</span></button>
+        <button type="button" class="dg-tb" data-dg="story" title="연대기 · 스토리">${tbIc('scroll')}<span class="dg-tb-lbl">연대기</span></button>
+        <span class="dg-tb-sep" aria-hidden="true"></span>
+        <button type="button" class="dg-tb dg-tb-auto" data-dg="auto" id="dgAutoBtn" title="자동 사냥 (AUTO) — 토글" aria-pressed="false">${tbIc('rune')}<span class="dg-tb-lbl" id="dgAutoLbl">자동</span></button>
+        <button type="button" class="dg-tb dg-tb-tp" id="dgTpBtn" data-dg-act="tp-quick" title="원터치 마을 귀환 포탈 (TP)">${tbIc('portal')}<span class="dg-tb-lbl">마을</span></button>
+        <button type="button" class="dg-tb dg-tb-zoom" id="dgZoomBtn" data-dg="camzoom" title="카메라 시야 3단계 — 누를 때마다 근접(1x) → 표준(2x) → 광각(3x)" aria-label="카메라 시야 3단계 전환">${tbIc('lens')}<span class="dg-tb-lbl" id="dgZoomLbl">2x</span></button>
+        <button type="button" class="dg-tb dg-tb-map" data-dg="actmap" title="액트 지도 — 디아블로2식 웨이포인트 (사냥터·던전)">${tbIc('map')}<span class="dg-tb-lbl">액트 지도</span></button>
+        <button type="button" class="dg-tb dg-tb-icon" data-dg="settings" aria-label="설정" title="설정">${tbIc('menu')}</button>
       </div>
     </header>
     <div class="dg-tut" id="dgTut" hidden>
@@ -422,7 +441,22 @@ function updateAutoBtn(on, inVillage) {
   els.autoBtn.hidden = !!inVillage;
   els.autoBtn.classList.toggle('on', !!on);
   els.autoBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-  els.autoBtn.textContent = on ? '🤖 자동 ON' : '🤖 자동 OFF';
+  const al = document.getElementById('dgAutoLbl');
+  if (al) al.textContent = on ? '자동 ON' : '자동 OFF';
+}
+/* 🎨 상단 메뉴 활성 탭 표시 — 열려 있는 드로어 탭/액트 지도에 호박빛 보석 발광(.on)을 켠다. */
+function syncTopActive() {
+  if (!root) return;
+  const tabMap = { equip: 'inventory', allies: 'allies', guild: 'guild', craft: 'craft', adventure: 'adventure', story: 'story' };
+  const act = drawer ? (tabMap[drawer.tab] || null) : null;
+  const mapOn = !!(modal && modal.type === 'actmap');
+  root.querySelectorAll('.dg-topbar .dg-tb[data-dg]').forEach((b) => {
+    const k = b.dataset.dg;
+    if (k === 'auto' || k === 'camzoom' || k === 'settings') return;
+    const on = k === 'actmap' ? mapOn : k === act;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
 }
 function handleAction(act, data) {
   switch (act) {
@@ -1088,6 +1122,7 @@ function toggleDrawer(tab, force) {
   if (drawer && drawer.tab === tab && !force) { closeDrawer(); return; }
   drawer = { tab: tab || 'equip', selUid: drawer ? drawer.selUid : null };
   renderDrawer();
+  syncTopActive();
 }
 export function openDungeonDrawer(tab) { toggleDrawer(tab || 'equip', true); }
 function closeDrawer() {
@@ -1095,6 +1130,7 @@ function closeDrawer() {
   drawer = null;
   els.drawer.hidden = true;
   els.drawer.innerHTML = '';
+  syncTopActive();
   // 승리 정산 창에서 가방으로 넘어온 경우 — 가방을 닫으면 BOSS SLAIN 정산 창으로 돌아간다.
   if (victoryAway) {
     victoryAway = false;
@@ -1931,6 +1967,7 @@ function adventureTab(st, dg) {
 
 /* ── 모달(포탈·연금술·스토리 비트·승패 배너) ─────────────────── */
 function renderModal() {
+  syncTopActive();
   if (!modal) { els.modal.hidden = true; els.modal.innerHTML = ''; return; }
   els.modal.hidden = false;
   if (els.tut) els.tut.hidden = true; // 모달 위로 튜토리얼 배너가 겹치지 않게 숨김
@@ -2200,6 +2237,7 @@ function renderModal() {
 function closeModal(silent) {
   modal = null;
   if (els.modal) { els.modal.hidden = true; els.modal.innerHTML = ''; }
+  syncTopActive();
   if (!silent) { setTimeout(() => { if (!modal && !cutscene) { syncAfterModal(); if (typeof updateTutorialUi === 'function') updateTutorialUi(); } }, 30); }
 }
 function syncAfterModal() {
