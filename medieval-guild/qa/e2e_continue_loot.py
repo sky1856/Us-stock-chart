@@ -81,6 +81,12 @@ def snapshot_js(pg):
             gems: Object.values(dg.gems || {}).reduce((a, b) => a + (Number(b) || 0), 0),
             legendary: dg.legendary,
             xp: s.rpg.chars.asel.xp,
+            trust: s.trust,
+            awe: s.awe,
+            clears: dg.clears,
+            bossKills: dg.bossKills,
+            wins: s.rpg.totals.wins,
+            receipt: dg.pendingLootReceipt && Array.isArray(dg.pendingLootReceipt.drops) ? dg.pendingLootReceipt.drops.length : 0,
         };
     }""")
 
@@ -101,6 +107,12 @@ def save_snapshot(sv):
         'gems': sum(int(v or 0) for v in (dg.get('gems') or {}).values()),
         'legendary': dg.get('legendary', 0),
         'xp': sv['rpg']['chars']['asel']['xp'],
+        'trust': sv.get('trust'),
+        'awe': sv.get('awe'),
+        'clears': dg.get('clears', 0),
+        'bossKills': dg.get('bossKills', 0),
+        'wins': ((sv.get('rpg') or {}).get('totals') or {}).get('wins', 0),
+        'receipt': len((dg.get('pendingLootReceipt') or {}).get('drops') or []) if dg.get('pendingLootReceipt') else 0,
     }
 
 
@@ -123,13 +135,15 @@ def drop_gain(drop):
     return gain
 
 
-def expected_after_continue(before_snap, drops):
+def expected_after_continue(before_snap, drops, reward):
+    """이어하기 = 미수령 드롭 정산 + 미정산 보스 승리 확정 정산(DUNGEON_VICTORY 와 같은 규칙, Dot #185 리뷰 1)."""
     exp = dict(before_snap)
     exp['phase'] = 'DUNGEON'
     exp['floor'] = 0
     exp['title'] = '아르덴 성 거점'
     exp['pending'] = 0
     exp['victoryDrops'] = 0
+    exp['receipt'] = 0
     for d in drops:
         g = drop_gain(d)
         exp['silver'] = round(exp['silver'] + g['silver'], 6)
@@ -137,6 +151,21 @@ def expected_after_continue(before_snap, drops):
         exp['inv'] = exp['inv'] + g['items']
         exp['gems'] = exp['gems'] + g['gems']
         exp['legendary'] = exp['legendary'] + g['legendary']
+    # 레이드 격파 보상(은화·신뢰/위압 — 상한 100·합 상한은 applyRep 와 같은 클램프)
+    exp['silver'] = round(exp['silver'] + reward['silver'], 6)
+    t = min(100, exp['trust'] + reward['trust'])
+    a = min(100, exp['awe'] + reward['awe'])
+    cap = reward.get('repCap', 160)
+    if t + a > cap:
+        over = t + a - cap
+        share = t / (t + a or 1)
+        t -= over * share
+        a -= over * (1 - share)
+    exp['trust'] = round(t)
+    exp['awe'] = round(a)
+    exp['clears'] = exp['clears'] + 1
+    exp['bossKills'] = exp['bossKills'] + 1
+    exp['wins'] = exp['wins'] + 1
     return exp
 
 
@@ -177,9 +206,12 @@ def main():
         pg.evaluate("document.getElementById('csStart').click()")
         pg.wait_for_function("window.__SW.state.phase === 'DUNGEON' && window.__SW.state.rpg.dungeon.activeRun.floor === 0", timeout=30000)
         pg.wait_for_timeout(300)
-        generated = pg.evaluate("""() => {
+        generated = pg.evaluate("""async () => {
             const SW = window.__SW;
             const out = {};
+            const Rules = await import('/medieval-guild/src/dungeon/rules.js');
+            const repCap = SW.ctx && SW.ctx.B && SW.ctx.B.rep ? SW.ctx.B.rep.cap : undefined;
+            out.raidReward = { silver: Rules.RAID_REWARD.silver, trust: Rules.RAID_REWARD.trust, awe: Rules.RAID_REWARD.awe, repCap };
             const snapRaw = () => localStorage.getItem('sw:save:v1');
             SW.dispatch({ type: 'DUNGEON_WARP', floor: 3 });
             // 보스 직전 잡몹 1마리(바닥 드롭 d1) → 아즈고라스 격파(바닥 드롭 d2) — pendingDrops 2개, 승리 정산 전
@@ -206,6 +238,7 @@ def main():
         ctx.close()
         b.close()
 
+        raid_reward = generated['raidReward']
         save_unclaimed2 = json.loads(generated['unclaimed2'])
         save_partial = json.loads(generated['partial'])
         save_all = json.loads(generated['all'])
@@ -230,7 +263,7 @@ def main():
             r = dg['activeRun']
             pending = r.get('pendingDrops') or []
             before = save_snapshot(sv)
-            exp = expected_after_continue(before, pending)
+            exp = expected_after_continue(before, pending, raid_reward)
             pending_ids = {d['id'] for d in pending}
             base_uids = {it['uid'] for it in dg.get('inventory') or []}
             prep_ok = (r.get('bossDefeated') is True and r.get('victory') is False
@@ -257,9 +290,12 @@ def main():
                 s1['phase'] == 'DUNGEON' and s1['floor'] == 0 and s1['title'] == '아르덴 성 거점' and s1['pending'] == 0, s1)
             ok1 = (abs(s1['silver'] - exp['silver']) < 1e-6 and s1['stones'] == exp['stones']
                    and s1['inv'] == exp['inv'] and s1['gems'] == exp['gems']
-                   and s1['legendary'] == exp['legendary'] and s1['xp'] == exp['xp'])
-            chk(f'{label}: 미수령 전리품 정확히 1회 복구 (은화 {before["silver"]}→{s1["silver"]}, 장비 {before["inv"]}→{s1["inv"]}, 강화석 {before["stones"]}→{s1["stones"]}, 보석 {before["gems"]}→{s1["gems"]})',
-                ok1, {'expected': exp, 'actual': s1})
+                   and s1['legendary'] == exp['legendary'] and s1['xp'] == exp['xp']
+                   and s1['trust'] == exp['trust'] and s1['awe'] == exp['awe']
+                   and s1['clears'] == exp['clears'] and s1['bossKills'] == exp['bossKills']
+                   and s1['wins'] == exp['wins'] and s1['receipt'] == 0)
+            chk(f'{label}: 미수령 전리품 + 미정산 보스 승리 확정(레이드 보상 포함) 정확히 1회 복구 (은화 {before["silver"]}→{s1["silver"]}, 장비 {before["inv"]}→{s1["inv"]}, 강화석 {before["stones"]}→{s1["stones"]}, 보석 {before["gems"]}→{s1["gems"]}, clears {before["clears"]}→{s1["clears"]}, bossKills {before["bossKills"]}→{s1["bossKills"]}, 신뢰 {before["trust"]}→{s1["trust"]})',
+                ok1 and s1['clears'] == 1 and s1['bossKills'] == 1, {'expected': exp, 'actual': s1})
             new_uids = [u for u in s1['invUids'] if u not in base_uids]
             chk(f'{label}: 복구 장비 uid 중복 없음 · 가방 uid 유일', len(set(s1['invUids'])) == len(s1['invUids']) and len(new_uids) == exp['inv'] - before['inv'], {'new_uids': new_uids, 'uids': s1['invUids']})
 
@@ -269,7 +305,8 @@ def main():
             s2 = snapshot_js(pg1)
             dup2 = (s2['silver'] == s1['silver'] and s2['stones'] == s1['stones'] and s2['inv'] == s1['inv']
                     and s2['gems'] == s1['gems'] and s2['legendary'] == s1['legendary'] and s2['xp'] == s1['xp']
-                    and s2['pending'] == 0)
+                    and s2['pending'] == 0 and s2['trust'] == s1['trust'] and s2['awe'] == s1['awe']
+                    and s2['clears'] == s1['clears'] and s2['bossKills'] == s1['bossKills'] and s2['wins'] == s1['wins'])
             chk(f'{label}: 이어하기 2회 연속 — 이미 받은 보상 중복 지급 0건', ok_dispatch2 is True and dup2, {'first': s1, 'second': s2})
 
             # 실제 저장 경로(beforeunload → main.js persist)로 저장 후, 저장본의 pending 0 확인
@@ -278,10 +315,10 @@ def main():
             saved_after = pg1.evaluate("() => localStorage.getItem('sw:save:v1')")
             sav = json.loads(saved_after)
             sav_snap = save_snapshot(sav)
-            chk(f'{label}: 이어하기 결과 저장본 — pending 0 · 복구 보상 유지',
-                sav_snap['pending'] == 0 and abs(sav_snap['silver'] - s1['silver']) < 1e-6
+            chk(f'{label}: 이어하기 결과 저장본 — pending 0 · 영수증 0 · 복구 보상 유지',
+                sav_snap['pending'] == 0 and sav_snap['receipt'] == 0 and abs(sav_snap['silver'] - s1['silver']) < 1e-6
                 and sav_snap['stones'] == s1['stones'] and sav_snap['inv'] == s1['inv']
-                and sav_snap['gems'] == s1['gems'], sav_snap)
+                and sav_snap['gems'] == s1['gems'] and sav_snap['clears'] == 1 and sav_snap['bossKills'] == 1, sav_snap)
             ctx1.close()
             b1.close()
 
@@ -299,7 +336,8 @@ def main():
             s3 = snapshot_js(pg2)
             dup3 = (s3['silver'] == s1['silver'] and s3['stones'] == s1['stones'] and s3['inv'] == s1['inv']
                     and s3['gems'] == s1['gems'] and s3['legendary'] == s1['legendary'] and s3['xp'] == s1['xp']
-                    and s3['pending'] == 0)
+                    and s3['pending'] == 0 and s3['trust'] == s1['trust'] and s3['awe'] == s1['awe']
+                    and s3['clears'] == s1['clears'] and s3['bossKills'] == s1['bossKills'] and s3['wins'] == s1['wins'])
             chk(f'{label}: 저장 후 새로 열어 이어하기 — 복구 보상 유지 · 중복 지급 0건', dup3, {'first': s1, 'reloaded': s3})
             ctx2.close()
             b2.close()

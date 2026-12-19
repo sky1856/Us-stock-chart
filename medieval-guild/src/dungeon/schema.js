@@ -38,6 +38,37 @@ export function createDungeonState() {
     story: { seen: [], choices: {}, unseen: [] }, // 연대기 — 해금한 서사/선택
     elixir: false,          // 전투 영약(다음 던전 시작 시 공격력 +15%)
     activeRun: null,        // 진행 중인 던전 원정(휘발성 — 귀환 시 비운다)
+    // 핫픽스(Dot #185 리뷰 1) — 승리 확정 정산을 마친 원정 id 원장(멱등 키 · 최근 50개).
+    settledVictoryRunIds: [],
+    // 핫픽스(Dot #185 리뷰 2) — 이어하기 복구가 일부 실패했을 때 남은 미수령 드롭을 재시도 가능하게 보존하는 영수증.
+    //   { runId, drops: [normalizeDrop...], grantedIds: [dropId...], createdAtTurn } · 남은 드롭이 없으면 null
+    pendingLootReceipt: null,
+  };
+}
+
+/** 바닥에 떨어진 전리품 1개 정규화(원정 pendingDrops · pendingLootReceipt 공용). */
+export function normalizeDrop(d) {
+  const drop = {
+    id: String(d.id), killId: String(d.killId || ''), enemyType: String(d.enemyType || 'skeleton_warrior'),
+    silver: Math.max(0, Math.floor(Number(d.silver) || 0)), stones: Math.max(0, Math.floor(Number(d.stones) || 0)),
+    itemId: d.itemId || null, grade: d.grade || null, floor: Math.floor(Number(d.floor) || 1),
+  };
+  // 뮤즈 전설 아이템(등급5·접사·세트·소켓) — 고유 uid(드롭 id)는 지급·장착·분해의 열쇠
+  if (d.legend && typeof d.legend === 'object' && typeof d.legend.uid === 'string') drop.legend = d.legend;
+  if (typeof d.gemId === 'string' && GEM_IDS.includes(d.gemId)) drop.gemId = d.gemId;
+  return drop;
+}
+
+/** 이어하기 미수령 드롭 영수증 정규화 — 남은 드롭이 없으면 null(소거). */
+export function normalizeLootReceipt(r) {
+  if (!r || typeof r !== 'object') return null;
+  const drops = Array.isArray(r.drops) ? r.drops.filter((d) => d && typeof d.id === 'string').map(normalizeDrop) : [];
+  if (drops.length === 0) return null;
+  return {
+    runId: typeof r.runId === 'string' ? r.runId : '',
+    drops,
+    grantedIds: Array.isArray(r.grantedIds) ? [...new Set(r.grantedIds.map(String))].slice(-80) : [],
+    createdAtTurn: Math.max(0, Math.floor(Number(r.createdAtTurn) || 0)),
   };
 }
 
@@ -79,17 +110,7 @@ export function normalizeRun(r) {
   out.killed = Math.max(0, Math.floor(Number(r.killed) || 0));
   out.kills = r.kills && typeof r.kills === 'object' ? { ...r.kills } : {};
   out.killedIds = Array.isArray(r.killedIds) ? r.killedIds.map(String) : [];
-  out.pendingDrops = Array.isArray(r.pendingDrops) ? r.pendingDrops.filter((d) => d && typeof d.id === 'string').map((d) => {
-    const drop = {
-      id: String(d.id), killId: String(d.killId || ''), enemyType: String(d.enemyType || 'skeleton_warrior'),
-      silver: Math.max(0, Math.floor(Number(d.silver) || 0)), stones: Math.max(0, Math.floor(Number(d.stones) || 0)),
-      itemId: d.itemId || null, grade: d.grade || null, floor: Math.floor(Number(d.floor) || 1),
-    };
-    // 뮤즈 전설 아이템(등급5·접사·세트·소켓) — 고유 uid(드롭 id)는 지급·장착·분해의 열쇠
-    if (d.legend && typeof d.legend === 'object' && typeof d.legend.uid === 'string') drop.legend = d.legend;
-    if (typeof d.gemId === 'string' && GEM_IDS.includes(d.gemId)) drop.gemId = d.gemId;
-    return drop;
-  }) : [];
+  out.pendingDrops = Array.isArray(r.pendingDrops) ? r.pendingDrops.filter((d) => d && typeof d.id === 'string').map(normalizeDrop) : [];
   out.dropSeq = Math.max(0, Math.floor(Number(r.dropSeq) || 0));
   out.loot = { silver: 0, stones: 0, items: 0, legendary: 0, ...(r.loot || {}) };
   out.floorCleared = r.floorCleared === true;
@@ -178,6 +199,9 @@ export function normalizeDungeon(d) {
   out.processedGemTxIds = Array.isArray(d.processedGemTxIds) ? d.processedGemTxIds.map(String) : [];
   out.claimedEventIds = Array.isArray(d.claimedEventIds) ? d.claimedEventIds.map(String) : [];
   out.activeRun = normalizeRun(d.activeRun);
+  // 핫픽스(Dot #185 리뷰 1·2) — 승리 정산 멱등 원장 · 이어하기 미수령 드롭 영수증(구세이브 안전 기본값)
+  out.settledVictoryRunIds = Array.isArray(d.settledVictoryRunIds) ? [...new Set(d.settledVictoryRunIds.map(String))].slice(-50) : [];
+  out.pendingLootReceipt = normalizeLootReceipt(d.pendingLootReceipt);
   const m = d.merc && typeof d.merc === 'object' ? d.merc : {};
   out.merc = {
     roster: Array.isArray(m.roster) ? [...new Set(m.roster.map(String))] : [],

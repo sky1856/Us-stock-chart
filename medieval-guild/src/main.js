@@ -122,7 +122,7 @@ async function main() {
       const loaded = Save.load();
       let next = null;
       try {
-        if (loaded) next = applyContinue(loaded, () => createInitialState(loaded.seed || 1, ctx).rpg);
+        if (loaded) next = applyContinue(loaded, () => createInitialState(loaded.seed || 1, ctx).rpg, ctx);
       } catch {
         // 이어하기 실패는 명시적인 새 게임 요청이 아니다.
       }
