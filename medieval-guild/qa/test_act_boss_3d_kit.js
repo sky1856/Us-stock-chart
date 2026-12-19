@@ -6,7 +6,7 @@ import {
   buildActBoss3dSpec, validateActBossKitCatalog,
   createBossLootReturnState, validateBossLootReturnState,
   getRemainingLootWarning, registerBossDefeat, collectBossLoot,
-  tickBossLootReturn, enterBossTownPortal,
+  tickBossLootReturn, enterBossTownPortal, parseSilverDecimal,
 } from '../src/act_boss_3d_kit.js';
 
 let pass = 0;
@@ -105,8 +105,9 @@ const badAct = registerBossDefeat(s0, {
 });
 check('defeat act mismatch rejected', badAct.ok === false && badAct.error === 'act_mismatch');
 
-// 소수 은화: 문자열만, 센트 정밀도 초과/숫자 타입 거부(반올림 손실 방지)
-for (const silver of [12.5, '12.345', '-1', '1e2', '', ' 12.5', '.5']) {
+// 소수 은화: 문자열만 받는다. 숫자 타입(부동소수)은 거부하되,
+// 소수 2자리 초과 문자열은 아래 DOT 반례에서 정확히 보존한다.
+for (const silver of [12.5, 287.2089609, '-1', '1e2', '', ' 12.5', '.5', '5.', '01.5']) {
   const r = registerBossDefeat(s0, {
     encounterId: 'enc-1', bossId: 'blood_lord', act: 1,
     loot: [{ lootId: 'loot-a', silver }],
@@ -226,6 +227,159 @@ check('extra portal input key rejected',
 check('valid state round-trips', validateBossLootReturnState(returned.state).ok === true);
 check('all results frozen', isFrozenDeep(returned) && isFrozenDeep(resent)
   && isFrozenDeep(defeated));
+
+// ---- DOT 7860921181 반례: 소수 2자리 초과 본편 원장 값 정확 보존 ----
+// 287.2089609는 거부/반올림/절단 없이 scaled/scale로 그대로 남아야 한다.
+const parsedMain = parseSilverDecimal('287.2089609');
+check('DOT main-ledger value accepted exact', parsedMain.ok === true
+  && parsedMain.silver === '287.2089609'
+  && parsedMain.silverScaled === '2872089609'
+  && parsedMain.silverScale === 7);
+check('display integer separate from ledger', parsedMain.silverDisplay === '287'
+  && parsedMain.silver === '287.2089609');
+check('inexact cents is null, never truncated', parsedMain.silverCents === null);
+check('tiny fraction not dropped to zero',
+  parseSilverDecimal('0.0000001').silver === '0.0000001'
+  && parseSilverDecimal('0.0000001').silverScaled === '1'
+  && parseSilverDecimal('0.0000001').silverDisplay === '0'
+  && parseSilverDecimal('0.0000001').silverCents === null);
+check('trailing-zero scale preserved',
+  parseSilverDecimal('12.5000').silver === '12.5000'
+  && parseSilverDecimal('12.5000').silverScaled === '125000'
+  && parseSilverDecimal('12.5000').silverScale === 4
+  && parseSilverDecimal('12.5000').silverCents === '1250');
+check('beyond float precision exact',
+  parseSilverDecimal('9007199254740993.1234567').silverScaled
+    === '90071992547409931234567');
+check('long fraction exact (30 digits)',
+  parseSilverDecimal('1.123456789012345678901234567890').silverScale === 30
+  && parseSilverDecimal('1.123456789012345678901234567890').silverScaled
+    === '1123456789012345678901234567890');
+check('overlong fraction rejected not rounded',
+  parseSilverDecimal(`1.${'1'.repeat(257)}`).ok === false);
+check('number type rejected (float contamination)',
+  parseSilverDecimal(287.2089609).ok === false);
+
+// 등록 -> 줍기 -> 저장/복원 -> 마저 줍기 -> 귀환까지 정밀도 불변
+const exactDefeated = registerBossDefeat(s0, {
+  encounterId: 'enc-exact', bossId: 'abyss_avatar', act: 3,
+  loot: [
+    { lootId: 'loot-main', silver: '287.2089609' },
+    { lootId: 'loot-tiny', silver: '0.0000001' },
+    { lootId: 'loot-cent', silver: '12.75' },
+  ],
+});
+check('exact defeat registered', exactDefeated.ok === true);
+check('exact total preserved', exactDefeated.state.totalSilver === '299.9589610'
+  && exactDefeated.state.totalSilverScaled === '2999589610'
+  && exactDefeated.state.totalSilverScale === 7
+  && exactDefeated.state.totalSilverDisplay === '299'
+  && exactDefeated.state.totalSilverCents === null);
+check('exact remaining item preserved',
+  exactDefeated.state.remainingLoot[0].silver === '287.2089609'
+  && exactDefeated.state.remainingLoot[0].silverScaled === '2872089609'
+  && exactDefeated.state.remainingLoot[0].silverDisplay === '287'
+  && exactDefeated.state.remainingLoot[0].silverCents === null);
+const exactC1 = collectBossLoot(exactDefeated.state, { lootId: 'loot-main' });
+check('exact collect preserved', exactC1.ok
+  && exactC1.state.collectedSilver === '287.2089609'
+  && exactC1.state.collectedSilverScaled === '2872089609'
+  && exactC1.state.collectedSilverDisplay === '287');
+check('exact remaining warning', exactC1.remainingLootWarning.silver === '12.7500001'
+  && exactC1.remainingLootWarning.silverDisplay === '12'
+  && exactC1.remainingLootWarning.silverCents === null);
+
+// 저장/복원(JSON 왕복) 후에도 미수령+수령분 정밀도 그대로
+const restoredExact = validateBossLootReturnState(
+  JSON.parse(JSON.stringify(exactC1.state)),
+);
+check('save/restore mid-looting exact', restoredExact.ok === true
+  && restoredExact.state.collectedSilver === '287.2089609'
+  && restoredExact.state.remainingLoot.length === 2
+  && restoredExact.state.totalSilver === '299.9589610');
+const exactC2 = collectBossLoot(restoredExact.state, { lootId: 'loot-tiny' });
+check('carry across scales exact', exactC2.ok
+  && exactC2.state.collectedSilver === '287.2089610'
+  && exactC2.state.collectedSilverScaled === '2872089610');
+const exactDupCollect = collectBossLoot(exactC2.state, { lootId: 'loot-main' });
+check('duplicate collect after restore no double count',
+  exactDupCollect.ok && exactDupCollect.duplicate === true
+  && exactDupCollect.state.collectedSilver === '287.2089610');
+const exactC3 = collectBossLoot(exactC2.state, { lootId: 'loot-cent' });
+check('collected equals total exact', exactC3.ok
+  && exactC3.state.collectedSilver === exactC3.state.totalSilver
+  && exactC3.remainingLootWarning === null);
+
+// 귀환 지급 + 저장/복원 후 같은 영수증 재전송 = 무지급, 다른 영수증 거부
+const exactReturned = enterBossTownPortal(exactC3.state, { receiptId: 'receipt-exact' });
+check('exact payout preserved', exactReturned.ok
+  && exactReturned.payout.silver === '299.9589610'
+  && exactReturned.payout.silverScaled === '2999589610'
+  && exactReturned.payout.silverScale === 7
+  && exactReturned.payout.silverDisplay === '299'
+  && exactReturned.payout.silverCents === null
+  && exactReturned.paidSilver === '299.9589610'
+  && exactReturned.paidSilverDisplay === '299');
+check('reconnect not verified by module alone',
+  exactReturned.reconnectVerified === false
+  && exactReturned.settlementVerified === false);
+const restoredReturned = validateBossLootReturnState(
+  JSON.parse(JSON.stringify(exactReturned.state)),
+);
+check('save/restore after return exact', restoredReturned.ok === true
+  && restoredReturned.state.collectedSilver === '299.9589610');
+const exactResent = enterBossTownPortal(restoredReturned.state, { receiptId: 'receipt-exact' });
+check('duplicate receipt after restore no pay', exactResent.ok
+  && exactResent.duplicate === true && exactResent.payout === null
+  && exactResent.paidSilver === '0.00' && exactResent.paidSilverScaled === '0'
+  && exactResent.paidSilverDisplay === '0' && exactResent.paidSilverCents === '0');
+check('second receipt after restore rejected',
+  enterBossTownPortal(restoredReturned.state, { receiptId: 'receipt-other' }).ok === false);
+
+// 오염 반례: scaled/scale/display/cents 중 하나라도 어긋나면 거부
+for (const [name, mutate] of [
+  ['scaled off by one', (st) => { st.collectedSilverScaled = '2872089611'; }],
+  ['scale tampered', (st) => { st.collectedSilverScale = 2; }],
+  ['display rounded up', (st) => { st.collectedSilverDisplay = '288'; }],
+  ['cents truncated', (st) => { st.collectedSilverCents = '28720'; }],
+  ['item cents truncated', (st) => { st.remainingLoot[0].silverCents = '0'; }],
+]) {
+  const st = JSON.parse(JSON.stringify(exactC1.state));
+  mutate(st);
+  check(`tampered state rejected: ${name}`,
+    validateBossLootReturnState(st).ok === false);
+}
+
+// 구 v1 저장(센트 정밀도) 복원 -> v2 정규화, 이후 줍기 가능
+const legacyState = {
+  version: 1, phase: 'BOSS_SLAIN_LOOTING', encounterId: 'enc-legacy',
+  bossId: 'blood_lord', act: 1,
+  remainingLoot: [{ lootId: 'loot-a', silver: '12.50', silverCents: '1250' }],
+  collectedLootIds: {}, collectedSilver: '0.00', collectedSilverCents: '0',
+  totalSilver: '12.50', totalSilverCents: '1250', autoAdvanceTimer: null,
+  payoutReceiptId: null, seenReceiptIds: {},
+};
+const legacyRestored = validateBossLootReturnState(
+  JSON.parse(JSON.stringify(legacyState)),
+);
+check('legacy v1 save restored as v2', legacyRestored.ok === true
+  && legacyRestored.state.version === 2
+  && legacyRestored.state.totalSilverScaled === '1250'
+  && legacyRestored.state.totalSilverScale === 2
+  && legacyRestored.state.remainingLoot[0].silverDisplay === '12');
+check('legacy restored state collectable',
+  collectBossLoot(legacyRestored.state, { lootId: 'loot-a' }).state
+    .collectedSilver === '12.50');
+// v1에 >2자리 값을 절단한 센트와 함께 넣으면 손실 상태로 거부
+const legacyTruncated = JSON.parse(JSON.stringify(legacyState));
+legacyTruncated.remainingLoot = [
+  { lootId: 'loot-a', silver: '287.2089609', silverCents: '28720' },
+];
+legacyTruncated.totalSilver = '287.2089609';
+legacyTruncated.totalSilverCents = '28720';
+check('legacy truncated precision rejected',
+  validateBossLootReturnState(legacyTruncated).ok === false);
+
 
 console.log(`\nact_boss_3d_kit QA: ${pass} pass, ${failCount} fail`);
 if (failCount > 0) process.exit(1);

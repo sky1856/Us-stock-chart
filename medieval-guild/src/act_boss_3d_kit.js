@@ -16,20 +16,31 @@
 //     아무리 큰 시간이 흘러도 단계는 바뀌지 않는다.
 //   - 귀환(RETURN_TO_TOWN)은 enterBossTownPortal() 명시 호출로만 일어난다.
 //   - 전리품 영수증 receiptId는 멱등하다: 같은 receiptId 재전송은
-//     duplicate:true + 무지급(payout:null, paidSilverCents:'0')이며,
+//     duplicate:true + 무지급(payout:null, paidSilverScaled:'0')이며,
 //     귀환 후 다른 receiptId로 다시 지급받는 것도 거부한다.
-//   - 소수 은화 보존: 은화는 소수 문자열(silver, 예 '12.75')과 정수 센트
-//     문자열(silverCents, 예 '1275'; 1 은화 = 100 센트)로 함께 표기한다.
-//     센트보다 세밀한 소수(소수점 3자리 이상)는 반올림해 잃지 않고 거부한다.
-//     숫자 타입 은화도 거부한다(부동소수 오차 유입 차단) — 문자열만 받는다.
+//   - 소수 은화 정밀도(DOT 7860921181): 기존 본편 원장의 소수 2자리 초과
+//     값(예 '287.2089609')도 그대로 받는다. 원장 값은 정확한 소수 문자열
+//     (silver)과 BigInt 스케일 정수 문자열(silverScaled)+자릿수(silverScale,
+//     예 scaled '2872089609', scale 7)로 보존하며, 덧셈도 스케일을 맞춰
+//     BigInt로만 한다 — 반올림/절단/부동소수 변환이 없다. 숫자 타입은
+//     이미 부동소수 오차가 섞일 수 있어 거부한다(원장에서 문자열로 전달).
+//   - 화면 표시(silverDisplay)는 정수 부분 문자열로 따로만 제공한다.
+//     표시값은 원장 계산에 쓰지 않으며, 표시를 정수화해도 원장 정밀도는
+//     그대로 남는다. silverCents는 센트로 정확히 떨어질 때만 문자열이고,
+//     아니면 null이다(절단한 센트값을 정확한 값처럼 내보내지 않는다).
 //   - 잔여 전리품 경고: 바닥에 남은 전리품이 있으면 모든 결과에
 //     remainingLootWarning({code:'remaining_loot', ...})를 실어 보내고,
 //     포탈 귀환 후에도 잔여 목록을 상태에 보존한다(조용히 버리지 않음).
 //
 // 한계: 실제 3D 렌더, 본편(메인 게임) 정산/저장 연동은 이 모듈에서
 // 검증되지 않았다. 이 파일은 규격 데이터와 순수 상태 전이만 제공한다.
+// 특히 #169 '전리품 회수 전 재접속'은 이 모듈을 붙이는 것만으로 고쳐지지
+// 않는다: 본편 이어하기가 이 상태를 실제로 저장/복원해 미수령 전리품을
+// 보존하고, 이미 받은 보상의 재지급이 본편 원장에서도 막히는지는
+// 본편 통합+실기기 재접속으로 따로 확인해야 한다(미검증).
 
-export const KIT_VERSION = 1;
+export const KIT_VERSION = 2;
+const LEGACY_KIT_VERSION = 1; // 센트 정밀도(소수 2자리)까지만 있던 구 저장
 
 // EE2 material_code_registry의 표준 코드 문자열 참조(복제 아님 — PBR 값 없음).
 export const EE2_MATERIAL_CODE_REFS = Object.freeze([
@@ -53,9 +64,14 @@ export const LOOT_RETURN_PHASES = Object.freeze({
   RETURN_TO_TOWN: 'RETURN_TO_TOWN',
 });
 
-// 은화 표기 규격: 소수 문자열 + 정수 센트 문자열. 1 은화 = 100 센트.
+// 은화 표기 규격: 정확한 소수 문자열 + BigInt 스케일 정수 문자열 +
+// 정수 표시 문자열(표시 전용). silverCents는 정확히 떨어질 때만 문자열.
 export const SILVER_CENTS_PER_UNIT = 100;
-export const SILVER_FORMAT = 'decimal-string+integer-cents-string';
+export const SILVER_MIN_SCALE = 2; // 기존 센트 표기와의 호환 하한
+export const SILVER_MAX_INTEGER_DIGITS = 256;
+export const SILVER_MAX_FRACTION_DIGITS = 256;
+export const SILVER_FORMAT =
+  'exact-decimal-string+bigint-scaled-string+integer-display-string';
 
 export const BOSS_SCALE_LIMITS = Object.freeze({
   scaleMultiplier: Object.freeze([0.8, 1.25]),
@@ -267,24 +283,91 @@ function isValidReceiptId(v) {
     && v !== '__proto__' && v !== 'constructor' && v !== 'prototype';
 }
 
-// 소수 문자열(센트 정밀도까지) -> 정수 센트 BigInt. 실패 시 null.
-// 숫자 타입, 지수 표기, 부호, 소수점 3자리 이상은 거부(반올림 손실 방지).
-function parseSilverToCents(value) {
+// 정확한 소수 문자열 -> { scaled: BigInt, scale } (값 = scaled / 10^scale).
+// 소수 자릿수는 입력 그대로 보존하되 최소 SILVER_MIN_SCALE(센트 호환).
+// 숫자 타입, 지수 표기, 부호, 선행 0, 빈 소수부는 거부한다. 자릿수 상한을
+// 넘는 입력도 반올림하지 않고 거부한다(fail-closed).
+function parseSilverDecimalValue(value) {
   if (typeof value !== 'string') return null;
-  const m = /^(0|[1-9]\d*)(?:\.(\d{1,2}))?$/.exec(value);
+  const m = /^(0|[1-9]\d*)(?:\.(\d+))?$/.exec(value);
   if (!m) return null;
-  const frac = (m[2] || '').padEnd(2, '0');
-  return BigInt(m[1]) * 100n + BigInt(frac || '0');
+  const intPart = m[1];
+  const fracPart = m[2] || '';
+  if (intPart.length > SILVER_MAX_INTEGER_DIGITS) return null;
+  if (fracPart.length > SILVER_MAX_FRACTION_DIGITS) return null;
+  const scale = Math.max(SILVER_MIN_SCALE, fracPart.length);
+  const scaled = BigInt(intPart + fracPart.padEnd(scale, '0'));
+  return { scaled, scale };
 }
 
-function formatCents(cents) {
-  const units = cents / 100n;
-  const frac = (cents % 100n).toString().padStart(2, '0');
-  return `${units.toString()}.${frac}`;
+function formatSilverDecimal(dec) {
+  const digits = dec.scaled.toString().padStart(dec.scale + 1, '0');
+  return `${digits.slice(0, -dec.scale)}.${digits.slice(-dec.scale)}`;
 }
 
-function silverPair(cents) {
-  return { silver: formatCents(cents), silverCents: cents.toString() };
+// 표시 전용 정수 부분(음수가 없으므로 내림과 같다). 원장 계산에 쓰지 않는다.
+function silverDisplayOf(dec) {
+  return (dec.scaled / (10n ** BigInt(dec.scale))).toString();
+}
+
+// 센트로 정확히 떨어질 때만 센트 문자열, 아니면 null(절단 금지).
+function silverCentsExactOf(dec) {
+  if (dec.scale <= SILVER_MIN_SCALE) {
+    return (dec.scaled * (10n ** BigInt(SILVER_MIN_SCALE - dec.scale))).toString();
+  }
+  const divisor = 10n ** BigInt(dec.scale - SILVER_MIN_SCALE);
+  if (dec.scaled % divisor !== 0n) return null;
+  return (dec.scaled / divisor).toString();
+}
+
+function silverFields(dec) {
+  return {
+    silver: formatSilverDecimal(dec),
+    silverScaled: dec.scaled.toString(),
+    silverScale: dec.scale,
+    silverDisplay: silverDisplayOf(dec),
+    silverCents: silverCentsExactOf(dec),
+  };
+}
+
+// collected/total/paid 접두사 형태: collectedSilver, collectedSilverScaled, ...
+function prefixedSilverFields(prefix, dec) {
+  const f = silverFields(dec);
+  return {
+    [`${prefix}Silver`]: f.silver,
+    [`${prefix}SilverScaled`]: f.silverScaled,
+    [`${prefix}SilverScale`]: f.silverScale,
+    [`${prefix}SilverDisplay`]: f.silverDisplay,
+    [`${prefix}SilverCents`]: f.silverCents,
+  };
+}
+
+const ZERO_SILVER = Object.freeze({ scaled: 0n, scale: SILVER_MIN_SCALE });
+
+function addSilver(a, b) {
+  const scale = Math.max(a.scale, b.scale);
+  const scaled = a.scaled * (10n ** BigInt(scale - a.scale))
+    + b.scaled * (10n ** BigInt(scale - b.scale));
+  return { scaled, scale };
+}
+
+function sumSilver(list) {
+  let total = ZERO_SILVER;
+  for (const dec of list) total = addSilver(total, dec);
+  return total;
+}
+
+function silverEquals(a, b) {
+  const scale = Math.max(a.scale, b.scale);
+  return a.scaled * (10n ** BigInt(scale - a.scale))
+    === b.scaled * (10n ** BigInt(scale - b.scale));
+}
+
+// 본편 원장 연동용 공개 파서: 정확한 소수 문자열만 받아 스케일/표시를 분리.
+export function parseSilverDecimal(value) {
+  const dec = parseSilverDecimalValue(value);
+  if (!dec) return fail('invalid_silver');
+  return deepFreeze({ ok: true, ...silverFields(dec) });
 }
 
 function findBoss(bossId) {
@@ -454,22 +537,40 @@ export function validateActBossKitCatalog() {
 
 // ------------------------------------------------------------ 전리품 귀환 상태
 //
-// 상태 형태:
-//   { version:1, phase, encounterId, bossId, act,
-//     remainingLoot: [{lootId, silver, silverCents}],
+// 상태 형태(version 2):
+//   { version:2, phase, encounterId, bossId, act,
+//     remainingLoot: [{lootId, silver, silverScaled, silverScale,
+//                      silverDisplay, silverCents}],
 //     collectedLootIds: { [lootId]: true },
-//     collectedSilver, collectedSilverCents,   // 소수 문자열 + 정수 센트 문자열
-//     totalSilver, totalSilverCents,           // collected + remaining 불변식
+//     collectedSilver(+Scaled/Scale/Display/Cents),
+//     totalSilver(+Scaled/Scale/Display/Cents), // collected+remaining 불변식
 //     autoAdvanceTimer: null,                  // 항상 null — 자동 전환 없음
 //     payoutReceiptId: string|null,
 //     seenReceiptIds: { [receiptId]: true },   // 지급 완료 영수증(멱등) }
+// 구 version 1 저장(센트 정밀도, silver/silverCents만)은 복원 시 읽어
+// version 2로 정규화한다. 단 v1에 소수 2자리 초과 값을 절단한 센트와
+// 함께 넣은 상태는 정밀도 손실이 이미 일어난 것으로 보고 거부한다.
 
-const STATE_KEYS = [
+const LEGACY_STATE_KEYS = [
   'version', 'phase', 'encounterId', 'bossId', 'act', 'remainingLoot',
   'collectedLootIds', 'collectedSilver', 'collectedSilverCents',
   'totalSilver', 'totalSilverCents', 'autoAdvanceTimer',
   'payoutReceiptId', 'seenReceiptIds',
 ];
+const STATE_KEYS = [
+  'version', 'phase', 'encounterId', 'bossId', 'act', 'remainingLoot',
+  'collectedLootIds',
+  'collectedSilver', 'collectedSilverScaled', 'collectedSilverScale',
+  'collectedSilverDisplay', 'collectedSilverCents',
+  'totalSilver', 'totalSilverScaled', 'totalSilverScale',
+  'totalSilverDisplay', 'totalSilverCents',
+  'autoAdvanceTimer', 'payoutReceiptId', 'seenReceiptIds',
+];
+const LOOT_ITEM_KEYS = [
+  'lootId', 'silver', 'silverScaled', 'silverScale', 'silverDisplay',
+  'silverCents',
+];
+const LEGACY_LOOT_ITEM_KEYS = ['lootId', 'silver', 'silverCents'];
 
 function emptyState() {
   return {
@@ -480,10 +581,8 @@ function emptyState() {
     act: null,
     remainingLoot: [],
     collectedLootIds: {},
-    collectedSilver: '0.00',
-    collectedSilverCents: '0',
-    totalSilver: '0.00',
-    totalSilverCents: '0',
+    ...prefixedSilverFields('collected', ZERO_SILVER),
+    ...prefixedSilverFields('total', ZERO_SILVER),
     autoAdvanceTimer: null,
     payoutReceiptId: null,
     seenReceiptIds: {},
@@ -505,42 +604,77 @@ function readIdMap(value, idCheck) {
   return out;
 }
 
+function hasExactKeys(entries, keys) {
+  return entries.size === keys.length && keys.every((k) => entries.has(k));
+}
+
+// 접두사 은화 필드 검증. silver 문자열이 원본이며 Scaled/Scale/Display/
+// Cents가 그 값과 정확히 일치해야 한다(하나라도 어긋나면 오염으로 거부).
+// legacy(v1)에서는 silverCents가 정확히 떨어지는 경우만 허용한다.
+function readPrefixedSilver(entries, prefix, legacy) {
+  const dec = parseSilverDecimalValue(entries.get(`${prefix}Silver`));
+  if (!dec) return null;
+  if (entries.get(`${prefix}Silver`) !== formatSilverDecimal(dec)) return null;
+  const cents = silverCentsExactOf(dec);
+  if (entries.get(`${prefix}SilverCents`) !== cents) return null;
+  if (legacy) return cents === null ? null : dec;
+  if (entries.get(`${prefix}SilverScaled`) !== dec.scaled.toString()) return null;
+  if (entries.get(`${prefix}SilverScale`) !== dec.scale) return null;
+  if (entries.get(`${prefix}SilverDisplay`) !== silverDisplayOf(dec)) return null;
+  return dec;
+}
+
+function readLootItemSilver(itemEntries, legacy) {
+  const dec = parseSilverDecimalValue(itemEntries.get('silver'));
+  if (!dec) return null;
+  if (itemEntries.get('silver') !== formatSilverDecimal(dec)) return null;
+  const cents = silverCentsExactOf(dec);
+  if (itemEntries.get('silverCents') !== cents) return null;
+  if (legacy) return cents === null ? null : dec;
+  if (itemEntries.get('silverScaled') !== dec.scaled.toString()) return null;
+  if (itemEntries.get('silverScale') !== dec.scale) return null;
+  if (itemEntries.get('silverDisplay') !== silverDisplayOf(dec)) return null;
+  return dec;
+}
+
 // 상태 검증 + 정규화 복사. 오염/불일치면 null(fail-closed).
+// v1 저장은 v2 형태로 정규화해 돌려준다(저장/복원 호환).
 function normalizeState(state) {
   const entries = readExactEntries(state, STATE_KEYS);
-  if (!entries || entries.size !== STATE_KEYS.length) return null;
-  if (entries.get('version') !== KIT_VERSION) return null;
+  if (!entries) return null;
+  const version = entries.get('version');
+  const legacy = version === LEGACY_KIT_VERSION;
+  if (!legacy && version !== KIT_VERSION) return null;
+  if (!hasExactKeys(entries, legacy ? LEGACY_STATE_KEYS : STATE_KEYS)) return null;
   const phase = entries.get('phase');
   if (!Object.values(LOOT_RETURN_PHASES).includes(phase)) return null;
   if (entries.get('autoAdvanceTimer') !== null) return null;
 
-  const collectedCents = parseSilverToCents(entries.get('collectedSilver'));
-  const totalCents = parseSilverToCents(entries.get('totalSilver'));
-  if (collectedCents === null || totalCents === null) return null;
-  if (entries.get('collectedSilverCents') !== collectedCents.toString()) return null;
-  if (entries.get('totalSilverCents') !== totalCents.toString()) return null;
-  if (entries.get('collectedSilver') !== formatCents(collectedCents)) return null;
-  if (entries.get('totalSilver') !== formatCents(totalCents)) return null;
+  const collected = readPrefixedSilver(entries, 'collected', legacy);
+  const total = readPrefixedSilver(entries, 'total', legacy);
+  if (!collected || !total) return null;
 
   const rawRemaining = readArray(entries.get('remainingLoot'));
   if (!rawRemaining) return null;
   const remainingLoot = [];
   const remainingIds = new Set();
-  let remainingCents = 0n;
+  const remainingDecs = [];
   for (const item of rawRemaining) {
-    const itemEntries = readExactEntries(item, ['lootId', 'silver', 'silverCents']);
-    if (!itemEntries || itemEntries.size !== 3) return null;
+    const itemKeys = legacy ? LEGACY_LOOT_ITEM_KEYS : LOOT_ITEM_KEYS;
+    const itemEntries = readExactEntries(item, itemKeys);
+    if (!itemEntries || !hasExactKeys(itemEntries, itemKeys)) return null;
     const lootId = itemEntries.get('lootId');
     if (!isValidId(lootId) || remainingIds.has(lootId)) return null;
-    const cents = parseSilverToCents(itemEntries.get('silver'));
-    if (cents === null) return null;
-    if (itemEntries.get('silverCents') !== cents.toString()) return null;
-    if (itemEntries.get('silver') !== formatCents(cents)) return null;
+    const dec = readLootItemSilver(itemEntries, legacy);
+    if (!dec) return null;
     remainingIds.add(lootId);
-    remainingCents += cents;
-    remainingLoot.push({ lootId, ...silverPair(cents) });
+    remainingDecs.push(dec);
+    remainingLoot.push({ lootId, ...silverFields(dec) });
   }
-  if (collectedCents + remainingCents !== totalCents) return null;
+  // 불변식: collected + remaining = total (스케일 맞춰 BigInt 비교)
+  if (!silverEquals(addSilver(collected, sumSilver(remainingDecs)), total)) {
+    return null;
+  }
 
   const collectedLootIds = readIdMap(entries.get('collectedLootIds'), isValidId);
   const seenReceiptIds = readIdMap(entries.get('seenReceiptIds'), isValidReceiptId);
@@ -557,7 +691,7 @@ function normalizeState(state) {
   if (phase === LOOT_RETURN_PHASES.IDLE) {
     if (encounterId !== null || bossId !== null || act !== null) return null;
     if (remainingLoot.length !== 0 || Object.keys(collectedLootIds).length !== 0) return null;
-    if (totalCents !== 0n || payoutReceiptId !== null) return null;
+    if (total.scaled !== 0n || payoutReceiptId !== null) return null;
     if (Object.keys(seenReceiptIds).length !== 0) return null;
   } else {
     if (!isValidId(encounterId)) return null;
@@ -581,8 +715,8 @@ function normalizeState(state) {
     act,
     remainingLoot,
     collectedLootIds,
-    ...{ collectedSilver: formatCents(collectedCents), collectedSilverCents: collectedCents.toString() },
-    ...{ totalSilver: formatCents(totalCents), totalSilverCents: totalCents.toString() },
+    ...prefixedSilverFields('collected', collected),
+    ...prefixedSilverFields('total', total),
     autoAdvanceTimer: null,
     payoutReceiptId,
     seenReceiptIds,
@@ -597,13 +731,14 @@ export function validateBossLootReturnState(state) {
 
 function remainingWarning(state) {
   if (state.remainingLoot.length === 0) return null;
-  let cents = 0n;
-  for (const item of state.remainingLoot) cents += BigInt(item.silverCents);
+  const decs = state.remainingLoot.map(
+    (item) => parseSilverDecimalValue(item.silver),
+  );
   return {
     code: 'remaining_loot',
     count: state.remainingLoot.length,
     lootIds: state.remainingLoot.map((i) => i.lootId),
-    ...silverPair(cents),
+    ...silverFields(sumSilver(decs)),
   };
 }
 
@@ -652,7 +787,7 @@ export function registerBossDefeat(state, input) {
   if (!rawLoot) return rejectWithState(current, 'invalid_loot');
   const remainingLoot = [];
   const seen = new Set();
-  let totalCents = 0n;
+  const lootDecs = [];
   for (const item of rawLoot) {
     const itemEntries = readExactEntries(item, ['lootId', 'silver']);
     if (!itemEntries || itemEntries.size !== 2) {
@@ -662,11 +797,11 @@ export function registerBossDefeat(state, input) {
     if (!isValidId(lootId) || seen.has(lootId)) {
       return rejectWithState(current, 'invalid_loot_id');
     }
-    const cents = parseSilverToCents(itemEntries.get('silver'));
-    if (cents === null) return rejectWithState(current, 'invalid_loot_silver');
+    const dec = parseSilverDecimalValue(itemEntries.get('silver'));
+    if (!dec) return rejectWithState(current, 'invalid_loot_silver');
     seen.add(lootId);
-    totalCents += cents;
-    remainingLoot.push({ lootId, ...silverPair(cents) });
+    lootDecs.push(dec);
+    remainingLoot.push({ lootId, ...silverFields(dec) });
   }
 
   const next = {
@@ -676,14 +811,13 @@ export function registerBossDefeat(state, input) {
     bossId,
     act,
     remainingLoot,
-    totalSilver: formatCents(totalCents),
-    totalSilverCents: totalCents.toString(),
+    ...prefixedSilverFields('total', sumSilver(lootDecs)),
   };
   // transition:null — 처치 직후 자동 전환이 없음을 결과에도 명시한다.
   return stateResult(next, { transition: null, autoReturn: false });
 }
 
-// 전리품 줍기: 소수 은화를 센트 정수로 정확히 누적. 중복 줍기는 멱등(무지급).
+// 전리품 줍기: 소수 은화를 BigInt 스케일로 정확히 누적. 중복 줍기는 멱등(무지급).
 export function collectBossLoot(state, input) {
   const current = normalizeState(state);
   if (!current) return fail('invalid_state');
@@ -700,13 +834,15 @@ export function collectBossLoot(state, input) {
   const index = current.remainingLoot.findIndex((i) => i.lootId === lootId);
   if (index < 0) return rejectWithState(current, 'loot_not_found');
   const item = current.remainingLoot[index];
-  const collectedCents = BigInt(current.collectedSilverCents) + BigInt(item.silverCents);
+  const collected = addSilver(
+    parseSilverDecimalValue(current.collectedSilver),
+    parseSilverDecimalValue(item.silver),
+  );
   const next = {
     ...current,
     remainingLoot: current.remainingLoot.filter((_, i) => i !== index),
     collectedLootIds: { ...current.collectedLootIds, [lootId]: true },
-    collectedSilver: formatCents(collectedCents),
-    collectedSilverCents: collectedCents.toString(),
+    ...prefixedSilverFields('collected', collected),
   };
   return stateResult(next, { duplicate: false, collected: { ...item } });
 }
@@ -739,9 +875,10 @@ export function enterBossTownPortal(state, input) {
       return stateResult(current, {
         duplicate: true,
         payout: null,
-        paidSilver: '0.00',
-        paidSilverCents: '0',
+        ...prefixedSilverFields('paid', ZERO_SILVER),
         transition: null,
+        settlementVerified: false,
+        reconnectVerified: false,
       });
     }
     return rejectWithState(current, 'already_returned');
@@ -756,23 +893,24 @@ export function enterBossTownPortal(state, input) {
     payoutReceiptId: receiptId,
     seenReceiptIds: { [receiptId]: true },
   };
+  const collected = parseSilverDecimalValue(current.collectedSilver);
   const payout = {
     receiptId,
     encounterId: current.encounterId,
     bossId: current.bossId,
     act: current.act,
-    silver: current.collectedSilver,
-    silverCents: current.collectedSilverCents,
+    ...silverFields(collected),
     remainingLootCount: current.remainingLoot.length,
   };
   return stateResult(next, {
     duplicate: false,
     payout,
-    paidSilver: current.collectedSilver,
-    paidSilverCents: current.collectedSilverCents,
+    ...prefixedSilverFields('paid', collected),
     transition: LOOT_RETURN_PHASES.RETURN_TO_TOWN,
     // 본편 정산 미검증: 이 영수증은 데이터 규격이며 실제 지급은 본편 몫.
     settlementVerified: false,
+    // #169 재접속 미검증: 이 모듈만으로 재접속 보존이 보장되지 않는다.
+    reconnectVerified: false,
   });
 }
 
@@ -785,7 +923,11 @@ export default {
   BOSS_SCALE_LIMITS,
   LOOT_RETURN_PHASES,
   SILVER_CENTS_PER_UNIT,
+  SILVER_MIN_SCALE,
+  SILVER_MAX_INTEGER_DIGITS,
+  SILVER_MAX_FRACTION_DIGITS,
   SILVER_FORMAT,
+  parseSilverDecimal,
   listActBosses,
   getActBossKit,
   getActBossKitForAct,
