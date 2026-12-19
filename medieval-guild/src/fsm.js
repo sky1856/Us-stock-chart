@@ -570,7 +570,8 @@ function recordPendingVictoryReceipt(s, run, elapsedOverride) {
   runSnap.defeated = false;
   const elapsedSec = GuildModules.validBattleSeconds(elapsedOverride);
   list.push({ runId, run: runSnap, elapsedSec: elapsedSec == null ? null : elapsedSec, createdAtTurn: Math.max(0, Math.floor(Number(s.turn) || 0)) });
-  ensureDungeon(s).pendingVictoryReceipts = list.slice(-20);
+  // Dot #185 3차 리뷰 — 미정산 승리 영수증은 상한으로 자르지 않는다(전부 보존).
+  ensureDungeon(s).pendingVictoryReceipts = list;
   return list;
 }
 

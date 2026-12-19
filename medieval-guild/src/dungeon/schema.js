@@ -44,10 +44,12 @@ export function createDungeonState() {
     //   재시도 가능하게 보존하는 영수증 목록. d1 은 원정마다 다시 시작하므로 대기·지급·직접 수령 대조는 모두
     //   runId + dropId 로 묶는다.
     //   [{ runId, drops: [normalizeDrop...], grantedKeys: ['runId::dropId'...], createdAtTurn }]
+    //   미정산 상태이므로 건수 상한 없음(Dot #185 3차 리뷰) — 완료 이력(settledVictoryRunIds)만 상한 유지.
     pendingLootReceipts: [],
     // 핫픽스(Dot #185 재검수 2) — 승리 정산(settleBossVictory) 자체가 예외로 롤백됐을 때 재시도용으로 보존하는
     //   미정산 승리 영수증(원정별 1개). elapsedSec 은 전투가 실제로 기록한 양수 초만, 없으면 null(추정 금지).
     //   [{ runId, run: 원정 스냅샷, elapsedSec: number|null, createdAtTurn }]
+    //   미정산 상태이므로 건수 상한 없음(Dot #185 3차 리뷰).
     pendingVictoryReceipts: [],
   };
 }
@@ -101,7 +103,8 @@ export function mergeLootReceipts(list) {
     cur.grantedKeys = [...new Set([...cur.grantedKeys, ...r.grantedKeys])].slice(-160);
     if (!cur.createdAtTurn) cur.createdAtTurn = r.createdAtTurn;
   }
-  return [...byRun.values()].slice(-20);
+  // Dot #185 3차 리뷰 — 미정산 영수증은 오래된 순서로 버리지 않는다(저장→재로드 21건 경계에서도 첫 원정까지 보존).
+  return [...byRun.values()];
 }
 
 /** 핫픽스(Dot #185 재검수 2) — 미정산 승리 재시도 영수증 정규화(원정별 1개 · 없으면 null). */
@@ -264,7 +267,7 @@ export function normalizeDungeon(d) {
       seenVictory.add(n.runId);
       out.pendingVictoryReceipts.push(n);
     }
-    out.pendingVictoryReceipts = out.pendingVictoryReceipts.slice(-20);
+    // Dot #185 3차 리뷰 — 미정산 승리 영수증도 상한으로 자르지 않는다(전부 보존).
   }
   const m = d.merc && typeof d.merc === 'object' ? d.merc : {};
   out.merc = {

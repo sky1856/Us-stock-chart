@@ -763,6 +763,150 @@ export async function runDungeonTests() {
       eq((c2.rpg.guild.b6.journeySource.bossDefeats || []).length, 1, '모험 일지 영수증 1건 유지');
     } finally { cleanSaveSlots(); }
   });
+  /* ── 핫픽스(Dot #185 3차 리뷰) — 미정산 영수증 20건 상한 제거: 21건 경계 보존·정산 ── */
+  const capBossRuns = (n, seedBase = 900) => {
+    const runs = [];
+    for (let i = 1; i <= n; i += 1) {
+      const s = bossSave(seedBase + i, 'cap-k' + i, 'cap-boss-' + (seedBase + i));
+      const r = s.rpg.dungeon.activeRun;
+      ok(r && r.bossDefeated === true && r.victory === false, '원정 ' + i + ' 보스 격파·미정산 상태');
+      runs.push(JSON.parse(JSON.stringify(r)));
+    }
+    return runs;
+  };
+  test('D31l 핫픽스(Dot #185 3차 리뷰) — 미정산 영수증 21건 경계: normalizeDungeon·저장→재로드 후 첫 원정까지 21건 전부 보존 · 재이어하기 시 21건 모두 1회 정산 · 중복 0', () => {
+    cleanSaveSlots();
+    try {
+      const N = 21;
+      const runs = capBossRuns(N);
+      eq(new Set(runs.map((r) => r.id)).size, N, '원정 id 21개 모두 다름');
+      // 거점 마을 원정(이어하기 복구 경로)이 activeRun 인 상태에 미수령 드롭 영수증 21건 + 미정산 승리 영수증 21건을 적재한다.
+      let base = go(fresh(899), { type: 'ENTER_DUNGEON', raid: true }).s;
+      base = go(base, { type: 'DUNGEON_TO_VILLAGE' }).s;
+      const dgRaw = JSON.parse(JSON.stringify(base.rpg.dungeon));
+      const lootSum = runs.reduce((sum, _, idx) => sum + (100 + idx + 1), 0); // 101..121 = 2331
+      dgRaw.pendingLootReceipts = runs.map((r, idx) => ({
+        runId: r.id,
+        drops: [{ id: 'd1', killId: 'cap-kill-' + (idx + 1), enemyType: 'azgorath', silver: 100 + idx + 1, stones: 1, itemId: null, grade: null, floor: 3 }],
+        grantedKeys: [],
+        createdAtTurn: idx + 1,
+      }));
+      dgRaw.pendingVictoryReceipts = runs.map((r, idx) => ({
+        runId: r.id,
+        run: { ...r, pendingDrops: [], victory: false, defeated: false },
+        elapsedSec: null,
+        createdAtTurn: idx + 1,
+      }));
+      // 1) normalizeDungeon 직접 — 21건이 첫 원정까지 잘리지 않고 그대로 남는다(기존 20건 상한 회귀 차단).
+      const dgNorm = Schema.normalizeDungeon(dgRaw);
+      eq(dgNorm.pendingLootReceipts.length, N, 'normalizeDungeon: 미수령 영수증 21건 전부 보존');
+      eq(dgNorm.pendingVictoryReceipts.length, N, 'normalizeDungeon: 미정산 승리 영수증 21건 전부 보존');
+      eq(dgNorm.pendingLootReceipts[0].runId, runs[0].id, 'normalizeDungeon: 첫 원정 미수령 영수증 보존');
+      eq(dgNorm.pendingLootReceipts[0].drops[0].silver, 101, 'normalizeDungeon: 첫 원정 미수령 은화(101) 보존');
+      eq(dgNorm.pendingLootReceipts[N - 1].runId, runs[N - 1].id, 'normalizeDungeon: 21번째 원정 미수령 영수증 보존');
+      eq(dgNorm.pendingVictoryReceipts[0].runId, runs[0].id, 'normalizeDungeon: 첫 원정 승리 영수증 보존');
+      eq(dgNorm.pendingVictoryReceipts[N - 1].runId, runs[N - 1].id, 'normalizeDungeon: 21번째 원정 승리 영수증 보존');
+      // 2) 저장→재로드(normalizeDungeon 경유)에서도 21건 그대로.
+      base.rpg.dungeon = dgRaw;
+      const b0 = lootSnap(base);
+      Save.save(base);
+      const dgReload = Schema.normalizeDungeon(Save.load().rpg.dungeon);
+      eq(dgReload.pendingLootReceipts.length, N, '저장→재로드: 미수령 영수증 21건 보존');
+      eq(dgReload.pendingVictoryReceipts.length, N, '저장→재로드: 미정산 승리 영수증 21건 보존');
+      ok(dgReload.pendingLootReceipts.some((r) => r.runId === runs[0].id && r.drops[0].silver === 101), '저장→재로드: 첫 원정 미수령 은화(101) 보존');
+      ok(dgReload.pendingVictoryReceipts.some((r) => r.runId === runs[0].id), '저장→재로드: 첫 원정 승리 영수증 보존');
+      // 3) 재이어하기 — 첫 원정부터 21번째 원정까지 전부 정산·복구되고 중복 지급 없음.
+      const c1 = applyContinue(Save.load(), () => fresh(899).rpg, ctx);
+      const dg1 = c1.rpg.dungeon;
+      const a1 = lootSnap(c1);
+      eq(a1.silver, b0.silver + lootSum + N * RAID_SILVER, '21개 원정 미수령 은화 2331 + 레이드 보상 21회 전부 정산');
+      eq(a1.stones, b0.stones + N, '21개 원정 미수령 강화석 1개씩 21개 복구');
+      eq(dg1.activeRun.floor, 0, '거점 마을 복귀');
+      eq(dg1.activeRun.pendingDrops.length, 0, '미수령 드롭 0');
+      eq(dg1.clears, N, '보스 승리 확정 21회(clears)');
+      eq(dg1.bossKills, N, '보스 승리 확정 21회(bossKills)');
+      eq(c1.rpg.totals.wins, N, '보스 승리 확정 21회(누적 승리)');
+      eq(dg1.pendingLootReceipts.length, 0, '미수령 영수증 21건 전부 소거');
+      eq(dg1.pendingVictoryReceipts.length, 0, '미정산 승리 영수증 21건 전부 소거');
+      eq(dg1.settledVictoryRunIds.length, N, '완료 원장에 21개 원정 id 기록');
+      for (let i = 0; i < N; i += 1) ok(dg1.settledVictoryRunIds.includes(runs[i].id), '완료 원장에 원정 ' + (i + 1) + ' 기록');
+      const defeats1 = c1.rpg.guild.b6.journeySource.bossDefeats || [];
+      eq(defeats1.length, N, '모험 일지 보스 격파 영수증 21건');
+      ok(defeats1.some((x) => x.receiptId === 'boss:victory:' + runs[0].id), '첫 원정 승리 정산 근거 기록');
+      ok(defeats1.some((x) => x.receiptId === 'boss:victory:' + runs[N - 1].id), '21번째 원정 승리 정산 근거 기록');
+      ok(c1.ledger.some((e) => /전리품 획득 · \+101 은화/.test(e.line || '')), '첫 원정 미수령 은화(101) 원장 기록');
+      ok(c1.ledger.some((e) => /전리품 획득 · \+121 은화/.test(e.line || '')), '21번째 원정 미수령 은화(121) 원장 기록');
+      eq(c1.ledger.filter((e) => /아즈고라스 처치/.test(e.line || '')).length, N, '아즈고라스 처치 장부 기록 21건(원정마다 1회)');
+      // 4) 저장 후 재이어하기 — 추가 지급 0(중복 정산 없음).
+      Save.save(c1);
+      const c2 = applyContinue(Save.load(), () => fresh(899).rpg, ctx);
+      const a2 = lootSnap(c2);
+      eq(a2.silver, a1.silver, '저장 후 재이어하기 은화 중복 0');
+      eq(a2.stones, a1.stones, '저장 후 재이어하기 강화석 중복 0');
+      eq(c2.rpg.dungeon.clears, N, '저장 후 재이어하기 clears 중복 증가 0');
+      eq(c2.rpg.dungeon.bossKills, N, '저장 후 재이어하기 bossKills 중복 증가 0');
+      eq(c2.rpg.totals.wins, N, '저장 후 재이어하기 누적 승리 중복 증가 0');
+      eq(c2.rpg.dungeon.settledVictoryRunIds.length, N, '완료 원장 21건 유지');
+      eq((c2.rpg.guild.b6.journeySource.bossDefeats || []).length, N, '모험 일지 승리 영수증 21건 유지');
+    } finally { cleanSaveSlots(); }
+  });
+  test('D31l2 핫픽스(Dot #185 3차 리뷰) — 미정산 승리 영수증 20건 + 실패 1건 추가: recordPendingVictoryReceipt 도 21건째를 추가해도 첫 영수증 삭제 없음 → 저장→재이어하기 전부 1회 정산', () => {
+    cleanSaveSlots();
+    try {
+      const N = 21;
+      const runs = capBossRuns(20, 900); // 영수증 20건(원정 1~20)
+      const boss = bossSave(922, 'cap21-k', 'cap21-boss'); // 활성 보스 원정 = 21번째
+      boss.rpg.dungeon.activeRun.pendingDrops = []; // 전리품 계산 분리(승리 영수증 경계만 검증)
+      boss.rpg.dungeon.pendingLootReceipts = [];
+      boss.rpg.dungeon.pendingVictoryReceipts = runs.map((r, idx) => ({
+        runId: r.id,
+        run: { ...r, pendingDrops: [], victory: false, defeated: false },
+        elapsedSec: null,
+        createdAtTurn: idx + 1,
+      }));
+      const activeRunId = boss.rpg.dungeon.activeRun.id;
+      ok(!runs.some((r) => r.id === activeRunId), '활성 원정 id 는 기존 20건과 다름');
+      const b0 = lootSnap(boss);
+      // 승리 정산 중 예외 1회 주입 → 롤백 + 미정산 승리 영수증 추가(기존 20 + 새 1 = 21).
+      const real = createRng(boss.rngState);
+      let injected = 0;
+      const faultRng = {
+        state: () => real.state(), restore: (v) => real.restore(v), int: (n) => real.int(n),
+        pick: (arr) => { if (injected === 0) { injected += 1; throw new Error('주입: 승리 정산 예외'); } return real.pick(arr); },
+      };
+      const res = settleBossVictory(boss, boss.rpg.dungeon, boss.rpg.dungeon.activeRun, { elapsedSecOverride: null, rng: faultRng, effects: [], B: ctx.B });
+      eq(injected, 1, '승리 정산 중 예외 1회 발생');
+      eq(res.ok, false, '승리 정산 실패·롤백');
+      eq(boss.silver, b0.silver, '예외 시 은화 롤백');
+      eq(boss.rpg.dungeon.clears, 0, '예외 시 clears 롤백');
+      const list21 = boss.rpg.dungeon.pendingVictoryReceipts;
+      eq(list21.length, N, 'recordPendingVictoryReceipt: 20건 + 새 1건 = 21건 전부 보존(첫 영수증 삭제 없음)');
+      eq(list21[0].runId, runs[0].id, '첫 원정 승리 영수증 삭제되지 않음');
+      eq(list21[N - 1].runId, activeRunId, '실패한 활성 원정 영수증이 21번째로 추가');
+      // 저장→재로드→재이어하기 — 활성 원정(3단계) + 영수증 20건(4단계) 모두 정확히 1회 정산.
+      Save.save(boss);
+      const dgReload = Schema.normalizeDungeon(Save.load().rpg.dungeon);
+      eq(dgReload.pendingVictoryReceipts.length, N, '저장→재로드: 미정산 승리 영수증 21건 보존');
+      eq(dgReload.pendingVictoryReceipts[0].runId, runs[0].id, '저장→재로드: 첫 원정 미정산 승리 영수증 보존');
+      const c1 = applyContinue(Save.load(), () => fresh(922).rpg, ctx);
+      const dg1 = c1.rpg.dungeon;
+      eq(lootSnap(c1).silver, b0.silver + N * RAID_SILVER, '레이드 승리 보상 21회 정산');
+      eq(dg1.clears, N, 'clears 21회');
+      eq(dg1.bossKills, N, 'bossKills 21회');
+      eq(c1.rpg.totals.wins, N, '누적 승리 21회');
+      eq(dg1.pendingVictoryReceipts.length, 0, '미정산 승리 영수증 21건 전부 소거');
+      eq(dg1.settledVictoryRunIds.length, N, '완료 원장 21개 원정 id');
+      ok(dg1.settledVictoryRunIds.includes(runs[0].id), '첫 원정 승리 정산 완료');
+      ok(dg1.settledVictoryRunIds.includes(activeRunId), '활성 원정 승리 정산 완료');
+      eq((c1.rpg.guild.b6.journeySource.bossDefeats || []).length, N, '모험 일지 보스 격파 영수증 21건');
+      Save.save(c1);
+      const c2 = applyContinue(Save.load(), () => fresh(922).rpg, ctx);
+      eq(lootSnap(c2).silver, lootSnap(c1).silver, '저장 후 재이어하기 은화 중복 0');
+      eq(c2.rpg.dungeon.clears, N, '저장 후 재이어하기 clears 중복 증가 0');
+      eq(c2.rpg.totals.wins, N, '저장 후 재이어하기 누적 승리 중복 증가 0');
+      eq((c2.rpg.guild.b6.journeySource.bossDefeats || []).length, N, '모험 일지 승리 영수증 21건 유지');
+    } finally { cleanSaveSlots(); }
+  });
   test('D32 DUNGEON_NEXT_RUN — 새 원정 id · 전리품 초기화', () => {
     const v = go(fresh(786), { type: 'ENTER_DUNGEON', raid: true }).s;
     let s = go(go(v, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'b' }).s, { type: 'DUNGEON_VICTORY' }).s;
