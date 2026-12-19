@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="application-name" content="다크초코 3D 엔진 v4 · DarkChoco 3D Engine">
+<title>다크초코 3D 엔진 v4.2 · DarkChoco 3D Engine — 남녀 8직업 자체 파츠 조립 · 23-Joint Skeleton · 5-Socket 장비 탈착 · GLB 애니메이션</title>
+<style>
+:root{
+  --bg:#07080b; --panel:#0e1015; --panel2:#13161d; --panel3:#191d26;
+  --line:#1b1f28; --line2:#272c37; --line3:#353c4b;
+  --text:#e9e6df; --text2:#b9bcc4; --muted:#7c8290; --dim:#565c69;
+  --accent:#ff7a3d; --accent2:#ffb27a; --accent-dim:#8a4423;
+  --cool:#6fb6ff; --good:#5fe0a0; --warn:#ffcf5c; --red:#d9523f;
+  --mono:ui-monospace,"JetBrains Mono","SFMono-Regular",Menlo,Consolas,monospace;
+  --sans:"Inter","Pretendard","Noto Sans KR","Apple SD Gothic Neo",system-ui,-apple-system,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12.5px;line-height:1.45;-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font-family:inherit;color:inherit;cursor:pointer}
+#app{height:100%;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
+
+/* ── TOP BAR ── */
+#topbar{height:52px;flex:0 0 52px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;
+  background:linear-gradient(180deg,#12141a 0%,#0d0f14 100%);border-bottom:1px solid var(--line);position:relative;z-index:6}
+#topbar::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(255,122,61,.5) 16%,rgba(255,122,61,.06) 55%,transparent)}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.logo{width:32px;height:32px;border:1px solid var(--line3);border-radius:6px;display:grid;place-items:center;
+  background:linear-gradient(145deg,#1b1f28,#0c0e13);box-shadow:inset 0 0 0 1px rgba(255,255,255,.03),0 4px 14px rgba(0,0,0,.45);flex:0 0 auto}
+.logo svg{display:block}
+.brand-name{font-size:15px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;display:flex;align-items:baseline;gap:7px}
+.brand-name span{color:var(--dim);font-weight:400;font-size:12px}
+.brand-name b{color:var(--accent);font-family:var(--mono);font-weight:700;font-size:12.5px;letter-spacing:.05em}
+.brand-sub{font-family:var(--mono);font-size:9px;letter-spacing:.18em;color:var(--muted);text-transform:uppercase;margin-top:1px;white-space:nowrap}
+.topstats{display:flex;align-items:center;gap:7px}
+.chip{display:flex;align-items:center;gap:7px;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:4px;
+  background:rgba(17,20,26,.85);font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;white-space:nowrap}
+.chip .k{color:var(--dim);letter-spacing:.14em;font-size:9.5px}
+.chip .v{color:var(--text);font-weight:700}
+.chip.hi .v{color:var(--accent2)}
+
+/* ── STAGE ── */
+#stage{flex:1 1 auto;min-height:0;position:relative;overflow:hidden}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none}
+#vignette{position:absolute;inset:0;pointer-events:none;z-index:1;
+  background:radial-gradient(120% 90% at 50% 42%, transparent 46%, rgba(0,0,0,.52) 100%),linear-gradient(180deg,rgba(4,5,8,.55),transparent 14%,transparent 82%,rgba(4,5,8,.7))}
+
+.hud{position:absolute;z-index:3;font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--muted);pointer-events:none;user-select:none}
+#hud-tl{top:12px;left:16px;display:flex;align-items:center;gap:8px}
+#hud-tl i{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);display:inline-block}
+#hud-tl span{color:var(--dim);letter-spacing:.2em;margin-left:6px}
+#hud-tr{top:12px;right:16px;height:24px;display:flex;align-items:center;gap:8px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:rgba(12,14,19,.7)}
+#hud-tr .k{color:var(--dim)}
+#hud-tr b{color:var(--text);letter-spacing:.08em}
+#hud-anim{top:44px;right:16px;color:var(--muted)}
+#hud-anim b{color:var(--accent2)}
+#hud-tr2{top:12px;left:50%;transform:translateX(-50%);display:flex;gap:14px;align-items:center}
+#hud-tr2 b{color:var(--accent2);letter-spacing:.1em}
+
+/* ── LEFT TOOLBAR ── */
+#leftbar{position:absolute;z-index:4;left:14px;top:78px;display:flex;flex-direction:column;gap:10px;width:190px;max-height:calc(100% - 148px);overflow-y:auto;padding-right:2px;scrollbar-width:thin;scrollbar-color:#2a303c transparent}
+#leftbar::-webkit-scrollbar{width:5px}
+#leftbar::-webkit-scrollbar-thumb{background:#2a303c;border-radius:3px}
+.eq-row{display:flex;align-items:center;gap:6px;margin-top:4px}
+.eq-row span{font-family:var(--mono);font-size:9px;letter-spacing:.04em;color:var(--muted);width:48px;flex:0 0 auto;white-space:nowrap}
+.eq-sel{flex:1 1 auto;min-width:0;height:24px;background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:4px;font-size:10px;font-family:var(--sans);padding:0 3px;outline:none}
+.eq-sel:hover{border-color:var(--line3)}
+.eq-sel:focus{border-color:var(--accent)}
+.grp-t .eqc{font-style:normal;color:var(--accent2)}
+.grp{background:rgba(12,14,19,.82);border:1px solid var(--line);border-radius:6px;padding:8px;backdrop-filter:blur(6px)}
+.grp-t{font-family:var(--mono);font-size:9px;letter-spacing:.2em;color:var(--dim);margin:0 0 6px 2px;text-transform:uppercase;display:flex;justify-content:space-between}
+.grp-t em{font-style:normal;color:var(--accent-dim)}
+.brow{display:flex;gap:5px;flex-wrap:wrap}
+.btn{border:1px solid var(--line2);background:var(--panel2);color:var(--text2);border-radius:4px;height:28px;padding:0 9px;font-size:11.5px;display:inline-flex;align-items:center;gap:5px;transition:all .12s;white-space:nowrap}
+.btn:hover{border-color:var(--line3);background:var(--panel3);color:var(--text)}
+.btn.on{background:linear-gradient(180deg,#ff8a4d,#e8672c);border-color:#ff9a66;color:#150a04;font-weight:700;box-shadow:0 0 14px rgba(255,122,61,.28)}
+.btn.ghost{background:transparent}
+.btn.wide{flex:1 1 auto;justify-content:center}
+.btn .kb{font-family:var(--mono);font-size:8.5px;opacity:.55;margin-left:1px}
+.btn.sm{height:24px;padding:0 7px;font-size:10.5px}
+.anim-btn{flex:1;justify-content:center}
+.rowflex{display:flex;gap:5px}
+.speedline{display:flex;align-items:center;gap:8px;margin-top:7px;font-family:var(--mono);font-size:9.5px;color:var(--muted)}
+.speedline input{flex:1;accent-color:var(--accent);height:14px}
+.speedline b{color:var(--text);min-width:30px;text-align:right;font-weight:600}
+
+/* ── RIGHT SIDE PANEL ── */
+#sidepanel{position:absolute;z-index:4;right:14px;top:78px;bottom:14px;width:262px;display:flex;flex-direction:column;gap:10px;
+  background:rgba(12,14,19,.84);border:1px solid var(--line);border-radius:8px;backdrop-filter:blur(8px);overflow:hidden}
+.sp-head{display:flex;align-items:center;justify-content:space-between;padding:10px 12px 8px;border-bottom:1px solid var(--line);flex:0 0 auto}
+.sp-head .t{font-size:12px;font-weight:700;letter-spacing:.01em;display:flex;align-items:center;gap:7px;white-space:nowrap}
+.sp-head .t b{color:var(--accent);font-family:var(--mono);font-size:10px;letter-spacing:.12em;font-weight:600}
+.sp-head .c{font-family:var(--mono);font-size:8.5px;color:var(--dim);letter-spacing:.08em;white-space:nowrap}
+.sp-body{overflow-y:auto;padding:10px 12px 12px;display:flex;flex-direction:column;gap:12px;flex:1 1 auto;scrollbar-width:thin;scrollbar-color:#2a303c transparent}
+.sp-body::-webkit-scrollbar{width:6px}
+.sp-body::-webkit-scrollbar-thumb{background:#2a303c;border-radius:3px}
+.sec-t{font-family:var(--mono);font-size:9px;letter-spacing:.2em;color:var(--dim);display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.sec-t b{color:var(--accent2);font-weight:600}
+/* skeleton tree */
+#tree{font-family:var(--mono);font-size:10.5px;line-height:1.5;color:var(--text2)}
+#tree .j{display:flex;align-items:center;gap:5px;padding:1px 4px;border-radius:3px;white-space:nowrap}
+#tree .j:hover{background:rgba(255,122,61,.08)}
+#tree .j .dot{width:5px;height:5px;border-radius:50%;background:var(--accent);flex:0 0 auto;box-shadow:0 0 5px rgba(255,122,61,.6)}
+#tree .j.sock .dot{background:var(--cool);box-shadow:0 0 5px rgba(111,182,255,.6)}
+#tree .j .nm{color:var(--text)}
+#tree .j .kr{color:var(--dim);font-family:var(--sans);font-size:10px;margin-left:auto}
+#tree .j .br{color:var(--steady,#3a4150);margin-right:1px}
+/* stats table */
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.stat{border:1px solid var(--line);border-radius:4px;padding:5px 7px;background:rgba(17,20,26,.6)}
+.stat .k{font-family:var(--mono);font-size:8.5px;letter-spacing:.14em;color:var(--dim)}
+.stat .v{font-family:var(--mono);font-size:13px;font-weight:700;color:var(--text);line-height:1.25}
+.stat .v em{font-style:normal;font-size:9px;color:var(--muted);font-weight:400;margin-left:2px}
+.stat.wide{grid-column:span 2}
+.stat.hl .v{color:var(--accent2)}
+/* textures */
+.tex-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.tex-cell{position:relative;border:1px solid var(--line2);border-radius:4px;overflow:hidden;background:#0a0b0e;aspect-ratio:1/1}
+.tex-cell canvas{width:100%;height:100%;display:block;image-rendering:auto}
+.tex-cell .lab{position:absolute;left:0;right:0;bottom:0;padding:2px 4px;font-family:var(--mono);font-size:7.5px;letter-spacing:.08em;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.82));text-transform:uppercase}
+.tex-cell .ch{position:absolute;top:3px;left:3px;font-family:var(--mono);font-size:7px;letter-spacing:.08em;padding:1px 3px;border-radius:2px;background:rgba(0,0,0,.6);color:var(--accent2)}
+.tex-note{font-size:10px;color:var(--muted);line-height:1.5;margin-top:6px}
+.tex-note b{color:var(--text2);font-weight:600}
+.tex-tabs{display:flex;gap:4px;margin-bottom:6px}
+.parts-list{font-family:var(--mono);font-size:10px;color:var(--text2);line-height:1.55}
+.parts-list .pr{display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed rgba(40,45,58,.6);padding:1px 0}
+.parts-list .pr span:last-child{color:var(--muted);font-size:9.5px}
+
+/* ── BOTTOM BAR ── */
+#bottombar{position:absolute;z-index:4;left:14px;right:14px;bottom:14px;height:38px;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  background:rgba(12,14,19,.84);border:1px solid var(--line);border-radius:8px;padding:0 12px;backdrop-filter:blur(8px)}
+#bottombar .bl{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bottombar .bl b{color:var(--accent2);font-weight:600}
+#bottombar .bl .sep{color:var(--dim)}
+#bottombar .br{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+#loadmask{position:absolute;inset:0;z-index:30;background:#07080b;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .5s}
+#loadmask.hide{opacity:0;pointer-events:none}
+#loadmask .lt{font-family:var(--mono);font-size:11px;letter-spacing:.28em;color:var(--accent)}
+#loadmask .ls{font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--muted)}
+#loadmask .lbar{width:300px;height:3px;background:#1a1e27;border-radius:2px;overflow:hidden}
+#loadmask .lbar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#ff7a3d,#ffb27a);transition:width .2s}
+#loadmask .lerr{color:var(--red);font-family:var(--mono);font-size:11px;max-width:640px;white-space:pre-wrap;text-align:left}
+body.clean #topbar,body.clean #leftbar,body.clean #sidepanel,body.clean #bottombar,body.clean .hud,body.clean #vignette{display:none}
+body.clean #app,body.clean #stage{background:#07080b}
+body.hidepanel #sidepanel{display:none}
+body.hidepanel #bottombar{right:14px}
+body.nouibar #leftbar{display:none}
+
+@media (max-width:1180px){
+  .brand-sub{display:none}
+  #sidepanel{width:232px}
+  .topstats .chip:nth-child(5),.topstats .chip:nth-child(6){display:none}
+}
+@media (max-width:900px){
+  #sidepanel{display:none}
+  #leftbar{width:156px}
+  .topstats{display:none}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">
+      <div class="logo">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+          <path d="M10 1.6 16.8 5.5v8L10 17.4 3.2 13.5v-8L10 1.6Z" stroke="#ff7a3d" stroke-width="1.3"/>
+          <path d="M10 5.2 13.6 7.3v4.2L10 13.6 6.4 11.5V7.3L10 5.2Z" fill="#ff7a3d" fill-opacity=".28" stroke="#ffb27a" stroke-width="1"/>
+          <circle cx="10" cy="9.4" r="1.5" fill="#ffb27a"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-name">다크초코 3D 엔진 <span>v4.2</span><b>DARKCHOCO 3D ENGINE</b></div>
+        <div class="brand-sub">8-class (M/F) anatomical parts · 23-joint skeleton · 5-socket gear · GLB animation clips</div>
+      </div>
+    </div>
+    <div class="topstats">
+      <div class="chip"><span class="k">TRIS</span><span class="v" id="st-tris">—</span></div>
+      <div class="chip"><span class="k">VERTS</span><span class="v" id="st-verts">—</span></div>
+      <div class="chip"><span class="k">JOINTS</span><span class="v" id="st-joints">—</span></div>
+      <div class="chip"><span class="k">SOCKETS</span><span class="v" id="st-sockets">—</span></div>
+      <div class="chip"><span class="k">PBR MAPS</span><span class="v" id="st-maps">—</span></div>
+      <div class="chip hi"><span class="k">THREE</span><span class="v">r147</span></div>
+    </div>
+  </header>
+
+  <main id="stage">
+    <canvas id="view"></canvas>
+    <div id="vignette"></div>
+
+    <div class="hud" id="hud-tl"><i></i>PERSPECTIVE VIEWPORT <span>DRAG · ORBIT / WHEEL · ZOOM</span></div>
+    <div class="hud" id="hud-tr"><span class="k">AZIMUTH</span><b id="hud-az">000°</b></div>
+    <div class="hud" id="hud-anim">ANIM <b id="hud-animname">IDLE</b> · T <b id="hud-animt">0.00</b>s</div>
+    <div class="hud" id="hud-tr2"><b id="hud-cls">전사 <span>· WARRIOR</span></b><span>·</span><b id="hud-quality">FULL</b></div>
+
+    <div id="leftbar">
+      <div class="grp">
+        <div class="grp-t">카메라 <em>VIEW</em></div>
+        <div class="brow">
+          <button class="btn sm cam-btn" data-az="0" data-el="6">정면 0°</button>
+          <button class="btn sm cam-btn" data-az="45" data-el="8">45°</button>
+          <button class="btn sm cam-btn" data-az="90" data-el="6">측면 90°</button>
+          <button class="btn sm cam-btn" data-az="180" data-el="6">후면 180°</button>
+        </div>
+      </div>
+      <div class="grp">
+        <div class="grp-t">직업 <em>CLASS</em></div>
+        <div class="brow">
+          <button class="btn sm cls-btn on" data-cls="warrior">전사</button>
+          <button class="btn sm cls-btn" data-cls="archer">궁수</button>
+          <button class="btn sm cls-btn" data-cls="mage">마법사</button>
+          <button class="btn sm cls-btn" data-cls="assassin">암살자</button>
+        </div>
+        <div class="brow" style="margin-top:5px">
+          <button class="btn sm wide sex-btn on" data-sex="male">남성</button>
+          <button class="btn sm wide sex-btn" data-sex="female">여성</button>
+        </div>
+      </div>
+      <div class="grp">
+        <div class="grp-t">모션 <em>MOTION</em></div>
+        <div class="rowflex">
+          <button class="btn anim-btn on" data-anim="idle">대기</button>
+          <button class="btn anim-btn" data-anim="run">질주</button>
+          <button class="btn anim-btn" data-anim="attack">공격</button>
+        </div>
+        <div class="speedline">
+          <span>SPEED</span><input type="range" id="speed" min="0.25" max="1.75" step="0.05" value="1"><b id="speedv">1.00×</b>
+        </div>
+        <div class="rowflex" style="margin-top:7px">
+          <button class="btn sm wide" id="btn-play">❚❚ 일시정지</button>
+          <button class="btn sm" id="btn-step" title="+0.05s">▸|</button>
+        </div>
+      </div>
+      <div class="grp">
+        <div class="grp-t">표시 <em>DISPLAY</em></div>
+        <div class="brow">
+          <button class="btn sm" id="btn-bones">뼈대</button>
+          <button class="btn sm" id="btn-wire">와이어</button>
+          <button class="btn sm" id="btn-rotate">자전</button>
+        </div>
+        <div class="brow" style="margin-top:5px">
+          <button class="btn sm wide" id="btn-lod">경량 LOD OFF</button>
+        </div>
+        <div class="brow" style="margin-top:5px">
+          <button class="btn sm wide" id="btn-env">환경 : 스튜디오</button>
+        </div>
+      </div>
+      <div class="grp" id="equip-grp">
+        <div class="grp-t">장비 소켓 <em>EQUIP</em><em class="eqc" id="eq-count">0/5</em></div>
+        <div class="eq-row"><span>투구</span><select id="eq-HelmetSocket" class="eq-sel" title="HelmetSocket"></select></div>
+        <div class="eq-row"><span>좌 어깨</span><select id="eq-L_PauldronSocket" class="eq-sel" title="L_PauldronSocket"></select></div>
+        <div class="eq-row"><span>우 어깨</span><select id="eq-R_PauldronSocket" class="eq-sel" title="R_PauldronSocket"></select></div>
+        <div class="eq-row"><span>우손 무기</span><select id="eq-R_SwordSocket" class="eq-sel" title="R_SwordSocket"></select></div>
+        <div class="eq-row"><span>좌손 장비</span><select id="eq-L_ShieldSocket" class="eq-sel" title="L_ShieldSocket"></select></div>
+      </div>
+    </div>
+
+    <aside id="sidepanel">
+      <div class="sp-head">
+        <div class="t">파츠·리그 인스펙터 <b>V4</b></div>
+        <div class="c" id="sp-count">—</div>
+      </div>
+      <div class="sp-body">
+        <div>
+          <div class="sec-t"><span>스켈레톤 계층</span><b id="sec-joints">23 JOINTS · 5 SOCKETS</b></div>
+          <div id="tree"></div>
+        </div>
+        <div>
+          <div class="sec-t"><span>조형·엔진 지표</span><b>LIVE</b></div>
+          <div class="stat-grid" id="statgrid">
+            <div class="stat"><div class="k">TRIANGLES</div><div class="v" id="sg-tris">—</div></div>
+            <div class="stat"><div class="k">VERTICES</div><div class="v" id="sg-verts">—</div></div>
+            <div class="stat"><div class="k">MESHES</div><div class="v" id="sg-mesh">—</div></div>
+            <div class="stat"><div class="k">PART GEOMS</div><div class="v" id="sg-parts">—</div></div>
+            <div class="stat"><div class="k">JOINTS</div><div class="v" id="sg-joints">—</div></div>
+            <div class="stat"><div class="k">SOCKETS</div><div class="v" id="sg-socks">—</div></div>
+            <div class="stat wide hl"><div class="k">PROCEDURAL PBR</div><div class="v" id="sg-tex">—</div></div>
+          </div>
+        </div>
+        <div>
+          <div class="sec-t"><span>자체 생성 텍스처</span><b id="sec-texch">ALBEDO</b></div>
+          <div class="tex-tabs" id="tex-tabs">
+            <button class="btn sm on" data-ch="albedo">ALBEDO</button>
+            <button class="btn sm" data-ch="normal">NORMAL</button>
+            <button class="btn sm" data-ch="orm">ORM</button>
+          </div>
+          <div class="tex-grid" id="tex-grid"></div>
+          <div class="tex-note">Canvas 2D 프로시저럴 노이즈·스크래치·직조·체인링으로 <b>Albedo + Normal + ORM(AO·Roughness·Metalness)</b>을 즉석 생성. 1024² / 512².</div>
+        </div>
+        <div>
+          <div class="sec-t"><span>파츠 목록</span><b id="sec-plist">—</b></div>
+          <div class="parts-list" id="parts-list"></div>
+        </div>
+      </div>
+    </aside>
+
+    <div id="bottombar">
+      <div class="bl">
+        <b>다크초코 3D 엔진 v4.2</b><span class="sep">·</span>
+        <span>남녀 8직업 100% 자체 파츠 조립 · 23관절 공통 리그 · 5소켓 장비 탈착 13종 · GLB 애니메이션 클립</span><span class="sep">·</span>
+        <span id="bl-status">초기화 중…</span>
+      </div>
+      <div class="br">
+        <button class="btn sm" id="btn-png">뷰 PNG 저장</button>
+        <button class="btn sm on" id="btn-glb">⬇ GLB 내보내기</button>
+      </div>
+    </div>
+
+    <div id="loadmask">
+      <div class="lt">DARKCHOCO 3D ENGINE V4.2</div>
+      <div class="ls" id="load-step">자체 파츠 조립 준비 중…</div>
+      <div class="lbar"><i id="load-bar"></i></div>
+      <div class="lerr" id="load-err"></div>
+    </div>
+  </main>
+</div>
+
+<script>/*__THREE_MIN_JS__*/</script>
+<script>/*__ORBIT_CONTROLS_JS__*/</script>
+<script>/*__GLTF_EXPORTER_JS__*/</script>
+<script>
+/*__APP_JS__*/
+</script>
+</body>
+</html>
