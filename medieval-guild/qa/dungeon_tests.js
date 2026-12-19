@@ -341,6 +341,155 @@ export async function runDungeonTests() {
     eq(norm.victoryDrops[0].gemId, 'ruby');
     eq(norm.victoryDrops[0].dropId, 'd1');
   });
+
+  /* ── 핫픽스(#169 후속) — 보스 미수령 전리품 이어하기 복구: 미수령·일부 수령·전부 수령 × 이어하기 2회 ── */
+  const lootSnap = (st) => {
+    const dg = st.rpg.dungeon;
+    return {
+      silver: st.silver, stones: dg.stones, inv: dg.inventory.length,
+      uids: dg.inventory.map((it) => it.uid),
+      gems: Object.values(dg.gems || {}).reduce((a, b) => a + (Number(b) || 0), 0),
+      legendary: dg.legendary, xp: st.rpg.chars.asel.xp,
+    };
+  };
+  const dropGain = (d) => ({
+    silver: Math.max(0, Math.floor(Number(d.silver) || 0)),
+    stones: Math.max(0, Math.floor(Number(d.stones) || 0)),
+    items: (d.legend || d.itemId) ? 1 : 0,
+    gems: d.gemId ? 1 : 0,
+  });
+  const cleanSaveSlots = () => {
+    localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem(SAVE_KEY + '.bak');
+  };
+  test('D31d 핫픽스(#169 후속) — 보스 미수령 전리품 1개: 이어하기 2회에도 소실 없이 정확히 1회만 복구', () => {
+    cleanSaveSlots();
+    try {
+      let s = go(fresh(794), { type: 'ENTER_DUNGEON', raid: true }).s;
+      s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'cont-miss-1' }).s;
+      const run0 = s.rpg.dungeon.activeRun;
+      ok(run0.bossDefeated && !run0.victory, '보스 격파 · 승리 정산 전');
+      eq(run0.pendingDrops.length, 1, '미수령 전리품 1개');
+      const drop = run0.pendingDrops[0];
+      const b0 = lootSnap(s);
+      Save.save(s);
+      // 이어하기 #1 — main.js CONTINUE 와 같은 경로(applyContinue). 저장본은 덮지 않고 메모리 상태만 바꾼다.
+      const c1 = applyContinue(Save.load(), () => fresh(794).rpg);
+      eq(c1.phase, 'DUNGEON');
+      eq(c1.rpg.dungeon.activeRun.floor, 0, '거점 마을 복귀');
+      eq(c1.rpg.dungeon.activeRun.pendingDrops.length, 0, '미수령 전리품 정산 완료(소실 아님)');
+      const a1 = lootSnap(c1);
+      const g = dropGain(drop);
+      eq(a1.silver, b0.silver + g.silver, '미수령 은화 복구');
+      eq(a1.stones, b0.stones + g.stones, '미수령 강화석 복구');
+      eq(a1.inv, b0.inv + g.items, '미수령 장비/전설 가방 복구');
+      eq(a1.gems, b0.gems + g.gems, '미수령 보석 복구');
+      eq(a1.xp, b0.xp, '경험치 변동 없음');
+      // 이어하기 #2 — 같은 저장본으로 연속 실행해도 이미 복구한 보상이 중복되지 않는다.
+      const c2 = applyContinue(Save.load(), () => fresh(794).rpg);
+      const a2 = lootSnap(c2);
+      eq(a2.silver, a1.silver, '연속 2회 은화 중복 없음');
+      eq(a2.stones, a1.stones, '연속 2회 강화석 중복 없음');
+      eq(a2.inv, a1.inv, '연속 2회 장비 중복 없음');
+      eq(a2.gems, a1.gems, '연속 2회 보석 중복 없음');
+      // 이어하기 결과를 저장한 뒤 다시 불러와 이어하기 #3 — 저장/재로드 경로에서도 중복 0.
+      Save.save(c2);
+      const c3 = applyContinue(Save.load(), () => fresh(794).rpg);
+      const a3 = lootSnap(c3);
+      eq(a3.silver, a1.silver, '저장 후 재이어하기 은화 중복 없음');
+      eq(a3.stones, a1.stones, '저장 후 재이어하기 강화석 중복 없음');
+      eq(a3.inv, a1.inv, '저장 후 재이어하기 장비 중복 없음');
+      eq(a3.gems, a1.gems, '저장 후 재이어하기 보석 중복 없음');
+      eq(new Set(c3.rpg.dungeon.inventory.map((it) => it.uid)).size, c3.rpg.dungeon.inventory.length, '가방 uid 중복 없음');
+    } finally { cleanSaveSlots(); }
+  });
+  test('D31e 핫픽스(#169 후속) — 일부 수령(2개 중 1개) 후 이어하기 2회: 남은 1개만 복구 · 받은 1개 중복 0', () => {
+    cleanSaveSlots();
+    try {
+      let s = go(fresh(795), { type: 'ENTER_DUNGEON', raid: true }).s;
+      s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'cont-part-k1' }).s;
+      s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'cont-part-boss' }).s;
+      eq(s.rpg.dungeon.activeRun.pendingDrops.length, 2, '바닥 드롭 2개');
+      const first = s.rpg.dungeon.activeRun.pendingDrops[0];
+      s = go(s, { type: 'DUNGEON_PICKUP', dropId: first.id }).s;
+      eq(s.rpg.dungeon.activeRun.pendingDrops.length, 1, '1개 수령 후 1개 남음');
+      eq(s.rpg.dungeon.activeRun.victoryDrops.length, 1, '받은 1개는 정산 목록에 기록');
+      const rest = s.rpg.dungeon.activeRun.pendingDrops[0];
+      const b0 = lootSnap(s);
+      Save.save(s);
+      const c1 = applyContinue(Save.load(), () => fresh(795).rpg);
+      eq(c1.rpg.dungeon.activeRun.floor, 0, '거점 마을 복귀');
+      eq(c1.rpg.dungeon.activeRun.pendingDrops.length, 0, '남은 1개까지 전부 정산');
+      const a1 = lootSnap(c1);
+      const g = dropGain(rest);
+      eq(a1.silver, b0.silver + g.silver, '남은 1개 은화만 복구');
+      eq(a1.stones, b0.stones + g.stones, '남은 1개 강화석만 복구');
+      eq(a1.inv, b0.inv + g.items, '남은 1개 장비만 복구(받은 1개 재지급 없음)');
+      eq(a1.gems, b0.gems + g.gems, '남은 1개 보석만 복구');
+      const c2 = applyContinue(Save.load(), () => fresh(795).rpg);
+      const a2 = lootSnap(c2);
+      ok(a2.silver === a1.silver && a2.stones === a1.stones && a2.inv === a1.inv && a2.gems === a1.gems, '연속 2회 중복 0');
+      Save.save(c2);
+      const c3 = applyContinue(Save.load(), () => fresh(795).rpg);
+      const a3 = lootSnap(c3);
+      ok(a3.silver === a1.silver && a3.stones === a1.stones && a3.inv === a1.inv && a3.gems === a1.gems, '저장 후 재이어하기 중복 0');
+      eq(new Set(c3.rpg.dungeon.inventory.map((it) => it.uid)).size, c3.rpg.dungeon.inventory.length, '가방 uid 중복 없음');
+    } finally { cleanSaveSlots(); }
+  });
+  test('D31f 핫픽스(#169 후속) — 전부 수령(2개 중 2개) 후 이어하기 2회: 추가 지급 0 · 중복 0', () => {
+    cleanSaveSlots();
+    try {
+      let s = go(fresh(796), { type: 'ENTER_DUNGEON', raid: true }).s;
+      s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'cont-all-k1' }).s;
+      s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'cont-all-boss' }).s;
+      const drops = [...s.rpg.dungeon.activeRun.pendingDrops];
+      eq(drops.length, 2, '바닥 드롭 2개');
+      for (const d of drops) s = go(s, { type: 'DUNGEON_PICKUP', dropId: d.id }).s;
+      eq(s.rpg.dungeon.activeRun.pendingDrops.length, 0, '전부 수령');
+      eq(s.rpg.dungeon.activeRun.victoryDrops.length, 2, '정산 목록 2건');
+      const b0 = lootSnap(s);
+      Save.save(s);
+      const c1 = applyContinue(Save.load(), () => fresh(796).rpg);
+      eq(c1.rpg.dungeon.activeRun.floor, 0, '거점 마을 복귀');
+      const a1 = lootSnap(c1);
+      eq(a1.silver, b0.silver, '전부 수령 후 추가 은화 없음');
+      eq(a1.stones, b0.stones, '전부 수령 후 추가 강화석 없음');
+      eq(a1.inv, b0.inv, '전부 수령 후 추가 장비 없음');
+      eq(a1.gems, b0.gems, '전부 수령 후 추가 보석 없음');
+      const c2 = applyContinue(Save.load(), () => fresh(796).rpg);
+      const a2 = lootSnap(c2);
+      ok(a2.silver === a1.silver && a2.stones === a1.stones && a2.inv === a1.inv && a2.gems === a1.gems, '연속 2회 중복 0');
+      Save.save(c2);
+      const c3 = applyContinue(Save.load(), () => fresh(796).rpg);
+      const a3 = lootSnap(c3);
+      ok(a3.silver === a1.silver && a3.stones === a1.stones && a3.inv === a1.inv && a3.gems === a1.gems, '저장 후 재이어하기 중복 0');
+      eq(new Set(c3.rpg.dungeon.inventory.map((it) => it.uid)).size, c3.rpg.dungeon.inventory.length, '가방 uid 중복 없음');
+    } finally { cleanSaveSlots(); }
+  });
+  test('D31g 핫픽스(#169 후속) — 손상 저장(이미 받은 dropId 가 pendingDrops 에 중복)도 이어하기가 재지급하지 않는다', () => {
+    cleanSaveSlots();
+    try {
+      let s = go(fresh(797), { type: 'ENTER_DUNGEON', raid: true }).s;
+      s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'cont-dup-k1' }).s;
+      s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'cont-dup-boss' }).s;
+      const first = s.rpg.dungeon.activeRun.pendingDrops[0];
+      s = go(s, { type: 'DUNGEON_PICKUP', dropId: first.id }).s;
+      const rest = s.rpg.dungeon.activeRun.pendingDrops[0];
+      // 이미 수령해 victoryDrops 에 기록된 dropId 를 pendingDrops 에 다시 넣은 손상 상태를 만든다.
+      s.rpg.dungeon.activeRun.pendingDrops.push({ ...first, id: first.id });
+      const b0 = lootSnap(s);
+      Save.save(s);
+      const c1 = applyContinue(Save.load(), () => fresh(797).rpg);
+      const a1 = lootSnap(c1);
+      const g = dropGain(rest);
+      eq(a1.silver, b0.silver + g.silver, '중복 dropId 는 건너뛰고 남은 것만 1회 지급');
+      eq(a1.stones, b0.stones + g.stones, '강화석도 1회만');
+      eq(a1.inv, b0.inv + g.items, '장비도 1회만');
+      const c2 = applyContinue(Save.load(), () => fresh(797).rpg);
+      const a2 = lootSnap(c2);
+      ok(a2.silver === a1.silver && a2.stones === a1.stones && a2.inv === a1.inv, '연속 2회 중복 0');
+    } finally { cleanSaveSlots(); }
+  });
   test('D32 DUNGEON_NEXT_RUN — 새 원정 id · 전리품 초기화', () => {
     const v = go(fresh(786), { type: 'ENTER_DUNGEON', raid: true }).s;
     let s = go(go(v, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'b' }).s, { type: 'DUNGEON_VICTORY' }).s;

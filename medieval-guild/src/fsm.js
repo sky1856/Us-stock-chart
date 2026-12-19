@@ -385,6 +385,50 @@ function pushPendingDrop(run, drop) {
   return d;
 }
 
+/** 핫픽스(#169 후속) — '이어하기' 복구: 보스 격파 후 바닥에 남은 미수령 전리품(pendingDrops)을
+ *  마을로 복귀하기 전에 DUNGEON_VICTORY 와 같은 applyDropToState 규칙으로 정확히 1회 반영한다.
+ *  이어하기(resume.applyContinue)는 activeRun 을 거점 마을 원정으로 교체하므로, 교체 전에 이 함수를 거치지 않으면
+ *  미수령 전리품이 통째로 사라진다. 이미 수령한 흔적(victoryDrops 의 같은 dropId · 인벤토리의 같은 전설 uid)은
+ *  건너뛰어 이어하기를 두 번 실행해도 이미 받은 보상이 중복 지급되지 않는다.
+ *  반환: { ok, recovered, skipped, silver, stones, items, gems } */
+export function recoverUnclaimedBossLoot(s) {
+  const out = { ok: false, recovered: 0, skipped: 0, silver: 0, stones: 0, items: 0, gems: 0 };
+  if (!s || typeof s !== 'object' || !s.rpg) return out;
+  const rawDg = s.rpg.dungeon;
+  const rawRun = rawDg && typeof rawDg === 'object' ? rawDg.activeRun : null;
+  // 보스 격파 후(패배 아님) 상태이며 미수령 드롭이 남아 있을 때만 복구한다. 일반 원정·구세이브는 무변경.
+  if (!rawRun || rawRun.bossDefeated !== true || rawRun.defeated === true) return out;
+  if (!Array.isArray(rawRun.pendingDrops) || rawRun.pendingDrops.length === 0) { out.ok = true; return out; }
+  const dg = ensureDungeon(s);
+  const run = dg.activeRun;
+  if (!run || run.bossDefeated !== true || run.defeated === true) return out;
+  const pending = Array.isArray(run.pendingDrops) ? [...run.pendingDrops] : [];
+  const seenDropIds = new Set((Array.isArray(run.victoryDrops) ? run.victoryDrops : [])
+    .map((x) => x && x.dropId != null ? String(x.dropId) : null).filter(Boolean));
+  const invUids = new Set((Array.isArray(dg.inventory) ? dg.inventory : [])
+    .map((it) => it && it.uid != null ? String(it.uid) : null).filter(Boolean));
+  for (const drop of pending) {
+    if (!drop || typeof drop !== 'object') { out.skipped += 1; continue; }
+    const dropId = drop.id != null ? String(drop.id) : null;
+    const legUid = drop.legend && typeof drop.legend.uid === 'string' ? String(drop.legend.uid) : null;
+    // 이미 받은 보상(같은 dropId 가 정산 목록에 남음 · 같은 전설 uid 가 인벤토리에 있음)은 다시 지급하지 않는다.
+    if ((dropId && seenDropIds.has(dropId)) || (legUid && invUids.has(legUid))) { out.skipped += 1; continue; }
+    const got = applyDropToState(s, dg, run, drop, null);
+    pushVictoryDrop(run, victoryDropRecord(drop, got));
+    if (dropId) seenDropIds.add(dropId);
+    if (legUid) invUids.add(legUid);
+    if (got && got.uid) invUids.add(String(got.uid));
+    out.recovered += 1;
+    out.silver += Math.max(0, Math.floor(Number(drop.silver) || 0));
+    out.stones += Math.max(0, Math.floor(Number(drop.stones) || 0));
+    if (got) out.items += 1;
+    if (drop.gemId) out.gems += 1;
+  }
+  run.pendingDrops = [];
+  out.ok = true;
+  return out;
+}
+
 /** 뮤즈 world_events.js — 층 진입 경 돌발 조우(비밀 보물방·보물 고블린·저주받은 궤적)를 결정론 rng로 정산한다.
  *  보상 은화는 settleWorldEventReward로 수령 원장(claimedEventIds)과 한 번에 반영해 중복 수령을 막는다. */
 function resolveFloorWorldEvent(s, dg, run, rng, floor, effects) {
