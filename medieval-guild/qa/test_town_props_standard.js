@@ -177,6 +177,31 @@ bad = base(); bad.hitbox.max.y = 5;
 expectInvalid('counterexample: hitbox taller than dimensions rejected', bad);
 bad = base(); bad.hitbox.kind = 'ghost';
 expectInvalid('counterexample: unknown hitbox kind rejected', bad);
+// Origin-relative bounds: extent alone must not pass an offset hitbox.
+// Rock is width 1.2 / depth 1.0 around origin (0,0), so the footprint is
+// x in [-0.6, 0.6], z in [-0.5, 0.5]. Each case below has a legal extent.
+bad = base(); bad.hitbox.min.x = 3; bad.hitbox.max.x = 3.5;
+expectInvalid('counterexample (DOT): rock width 1.2 hitbox x=3..3.5 outside right bound rejected', bad);
+bad = base(); bad.hitbox.min.x = -3.5; bad.hitbox.max.x = -3;
+expectInvalid('counterexample: narrow hitbox x=-3.5..-3 outside left bound rejected', bad);
+bad = base(); bad.hitbox.min.x = 0.5; bad.hitbox.max.x = 0.7;
+expectInvalid('counterexample: hitbox crossing right bound (x max 0.7 > 0.6) rejected', bad);
+bad = base(); bad.hitbox.min.x = -0.7; bad.hitbox.max.x = -0.5;
+expectInvalid('counterexample: hitbox crossing left bound (x min -0.7 < -0.6) rejected', bad);
+bad = base(); bad.hitbox.min.z = 3; bad.hitbox.max.z = 3.4;
+expectInvalid('counterexample: narrow hitbox z=3..3.4 outside front bound rejected', bad);
+bad = base(); bad.hitbox.min.z = -3.4; bad.hitbox.max.z = -3;
+expectInvalid('counterexample: narrow hitbox z=-3.4..-3 outside back bound rejected', bad);
+bad = base(); bad.hitbox.min.z = 0.4; bad.hitbox.max.z = 0.6;
+expectInvalid('counterexample: hitbox crossing front bound (z max 0.6 > 0.5) rejected', bad);
+bad = base(); bad.hitbox.min.z = -0.6; bad.hitbox.max.z = -0.4;
+expectInvalid('counterexample: hitbox crossing back bound (z min -0.6 < -0.5) rejected', bad);
+// Bounds are inclusive and centring is not required: a narrow hitbox
+// offset inside the footprint, touching the bounds, still passes.
+const offsetInside = base();
+offsetInside.hitbox.min.x = 0.1; offsetInside.hitbox.max.x = 0.6;
+offsetInside.hitbox.min.z = -0.5; offsetInside.hitbox.max.z = -0.1;
+check('hitbox offset inside footprint touching bounds passes', validateTownProp(offsetInside).ok === true);
 
 // --- counterexamples: LOD ---------------------------------------------------
 bad = base(); bad.lod.near.polygonBudget = 100; bad.lod.far.polygonBudget = 900;

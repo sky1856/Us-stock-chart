@@ -364,7 +364,27 @@ export function validateTownProp(def) {
       }
       if (dimensionsOk) {
         // The hitbox may be narrower than the visual (e.g. tree trunk)
-        // but must never exceed the authored dimensions.
+        // and need not be centred, but it must lie inside the footprint
+        // around the origin (origin.x=origin.z=0 is the footprint centre).
+        // Checking extents alone is not enough: a narrow hitbox offset
+        // entirely outside the prop (e.g. rock width 1.2, x=3..3.5) has a
+        // legal width yet collides where nothing is drawn. So check each
+        // origin-relative bound: left (-x), right (+x), back (-z),
+        // front (+z).
+        const halfWidth = def.dimensionsM.width / 2;
+        const halfDepth = def.dimensionsM.depth / 2;
+        if (min.x < -halfWidth) {
+          errors.push('prop.hitbox.min.x:outside_left_bound');
+        }
+        if (max.x > halfWidth) {
+          errors.push('prop.hitbox.max.x:outside_right_bound');
+        }
+        if (min.z < -halfDepth) {
+          errors.push('prop.hitbox.min.z:outside_back_bound');
+        }
+        if (max.z > halfDepth) {
+          errors.push('prop.hitbox.max.z:outside_front_bound');
+        }
         if (max.x - min.x > def.dimensionsM.width) {
           errors.push('prop.hitbox.x:exceeds_dimensions_width');
         }
