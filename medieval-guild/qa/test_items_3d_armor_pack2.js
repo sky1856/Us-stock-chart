@@ -2,7 +2,7 @@
 // 실행: node medieval-guild/qa/test_items_3d_armor_pack2.js
 import {
   PACK_ID, SOCKETS, CATEGORY_SOCKETS, EE2_MATERIAL_CODES, TRIANGLE_BUDGETS,
-  PAULDRON_PAIR_POLICY, SHIELD_STAGE_POLICY,
+  PAULDRON_PAIR_POLICY, SHIELD_STAGE_POLICY, VERIFICATION_LEVELS, VIEWER_CANDIDATES,
   validatePartDefinition, validateArmorPack, validateSocketAssignment,
   listParts, resolvePart, resolvePauldronPair, collectGlowSources, packSummary,
 } from '../src/items_3d_armor_pack2.js';
@@ -209,6 +209,26 @@ check('mutation of returned copy does not pollute catalog', (() => {
   return again.nameKo !== 'HACKED' && again.materials[0].materialCode === 'DARK_IRON' && again !== first;
 })());
 check('deterministic listing', JSON.stringify(listParts().parts) === JSON.stringify(listParts().parts));
+
+
+check('DOT 7860921181: all gg3 ids preview unregistered with mapping',
+  all.every((p) => p.preview === true && p.mainVerified === false && p.viewerRegistered === false)
+  && resolvePart('gg3_salt_crown_helm').part.viewerCandidateId === 'crown_helm'
+  && resolvePart('gg3_ash_horn_helm').part.viewerCandidateId === null
+  && VIEWER_CANDIDATES.pauldron.includes('dragon_pauldron')
+  && packSummary().preview === true
+  && VERIFICATION_LEVELS.dataDefinitionChecked === true
+  && VERIFICATION_LEVELS.loadVerified === false
+  && VERIFICATION_LEVELS.equipVerified === false
+  && VERIFICATION_LEVELS.judgementVerified === false);
+check('counterexample: claimed mainVerified on helmet rejected', (() => {
+  const p = clone(byCat('helmet')[0]); p.mainVerified = true; p.preview = false;
+  return validatePartDefinition(p).ok === false;
+})());
+check('counterexample: fake viewer candidate rejected', (() => {
+  const p = clone(byCat('helmet')[0]); p.viewerCandidateId = 'fake_helm';
+  return validatePartDefinition(p).ok === false;
+})());
 
 console.log(`\n${pass} pass, ${failCount} fail, ${pass + failCount} total`);
 process.exit(failCount === 0 ? 0 : 1);

@@ -3,12 +3,30 @@
 // 순수 ES module: 브라우저 전역·난수·타이머·네트워크를 쓰지 않고 결정론적으로 동작한다.
 // 재질은 EE2 재질 코드 문자열로만 참조한다. PBR 수치(roughness 등)는 이 파일에
 // 복제하지 않으며, 그런 필드가 입력에 섞이면 검증기가 거부한다(단일 출처 = EE2).
-// 방패는 본편 저장·왼손 수 연결 전 단계이므로 preview:true, mainVerified:false 다.
+// DOT 검수 7860921181 반영: gg3_* id 는 39_items.js 실제 등록 id 가 아니고
+// 본편 DUNGEON_GEAR id 와도 다르므로 전 파츠 preview:true, mainVerified:false 다.
+// 각 파츠에 mainIds/viewerCandidateId/viewerStatus 를 붙여 본편→뷰어 후보를
+// 명시하고, 대응 후보가 없으면 viewerCandidateId:null 로 fail-closed 한다.
 // 실제 3D 렌더·실기기 표시는 이 모듈에서 검증하지 않았다(renderVerified:false).
 
 export const PACK_ID = 'gg3_armor_pack2';
 export const ENGINE_VERSION = '4.2';
 export const RENDER_VERIFIED = false;
+export const VERIFICATION_LEVELS = Object.freeze({
+  dataDefinitionChecked: true, assetPresentAtBase: false,
+  loadVerified: false, equipVerified: false,
+  judgementVerified: false, renderVerified: false,
+});
+// 실제 뷰어 후보 (39_items.js): 투구/견갑/방패.
+export const VIEWER_CANDIDATES = Object.freeze({
+  helmet: Object.freeze(['crown_helm', 'hood_mask', 'frost_circlet']),
+  pauldron: Object.freeze(['dragon_pauldron', 'gold_pauldron', 'obsidian_pauldron']),
+  shield: Object.freeze(['gold_kite_shield', 'thorn_round_shield']),
+});
+export const SOCKET_PARENT_JOINTS = Object.freeze({
+  HelmetSocket: 'Head', L_PauldronSocket: 'L_Shoulder',
+  R_PauldronSocket: 'R_Shoulder', L_ShieldSocket: 'L_Hand',
+});
 
 // 엔진 v4.2 고정 소켓 5종 (이름 변경 금지: 엔진 본 노드명과 1:1)
 export const SOCKETS = Object.freeze([
@@ -280,6 +298,28 @@ const PARTS = [
     runeGlow(0.45)),
 ];
 
+const PART_MAPPING = Object.freeze({
+  gg3_salt_crown_helm: { mainIds: ['dg_l_crown'], viewerCandidateId: 'crown_helm', viewerStatus: 'candidate_preview' },
+  gg3_ash_horn_helm: { mainIds: ['dg_r_helm'], viewerCandidateId: null, viewerStatus: 'unmapped_no_horned_helm' },
+  gg3_tide_guard_helm: { mainIds: ['dg_c_helm'], viewerCandidateId: null, viewerStatus: 'unmapped_no_closed_helm' },
+  gg3_rune_veil_helm: { mainIds: [], viewerCandidateId: 'hood_mask', viewerStatus: 'candidate_preview' },
+  gg3_salt_plate_pauldron: { mainIds: ['dg_l_cuirass'], viewerCandidateId: 'gold_pauldron', viewerStatus: 'candidate_preview_armor_is_not_pauldron' },
+  gg3_ash_spike_pauldron: { mainIds: ['dg_r_plate'], viewerCandidateId: 'dragon_pauldron', viewerStatus: 'candidate_preview_armor_is_not_pauldron' },
+  gg3_tide_shell_pauldron: { mainIds: ['dg_c_mail'], viewerCandidateId: null, viewerStatus: 'unmapped' },
+  gg3_rune_ward_pauldron: { mainIds: [], viewerCandidateId: 'obsidian_pauldron', viewerStatus: 'candidate_preview' },
+  gg3_salt_tower_shield: { mainIds: [], viewerCandidateId: 'gold_kite_shield', viewerStatus: 'candidate_preview_no_main_shield_slot' },
+  gg3_ash_round_shield: { mainIds: [], viewerCandidateId: 'thorn_round_shield', viewerStatus: 'candidate_preview_no_main_shield_slot' },
+  gg3_tide_kite_shield: { mainIds: [], viewerCandidateId: 'gold_kite_shield', viewerStatus: 'candidate_preview_no_main_shield_slot' },
+});
+for (const part of PARTS) {
+  const mapping = PART_MAPPING[part.id];
+  part.mainIds = [...mapping.mainIds];
+  part.viewerCandidateId = mapping.viewerCandidateId;
+  part.viewerStatus = mapping.viewerStatus;
+  part.viewerRegistered = false;
+  part.preview = true;
+  part.mainVerified = false;
+}
 const CATALOG = deepCopyFreeze(PARTS);
 const BY_ID = new Map(CATALOG.map((p) => [p.id, p]));
 
@@ -452,9 +492,15 @@ export function validatePartDefinition(part) {
     }
   }
 
+  if (entries.get('preview') !== true) details.push('preview: must be preview:true until registered in 39_items and main-connected');
+  if (entries.get('mainVerified') !== false) details.push('mainVerified: must be mainVerified:false');
+  if (entries.get('viewerRegistered') !== false) details.push('viewerRegistered: must be false until registered in 39_items');
+  const viewerCandidateId = entries.get('viewerCandidateId');
+  if (viewerCandidateId !== null && viewerCandidateId !== undefined
+    && !VIEWER_CANDIDATES[category].includes(viewerCandidateId)) {
+    details.push('viewerCandidateId: not a 39_items candidate for category');
+  }
   if (category === 'shield') {
-    if (entries.get('preview') !== true) details.push('preview: shield must be preview:true before main save/hand connection');
-    if (entries.get('mainVerified') !== false) details.push('mainVerified: shield must be mainVerified:false');
     if (entries.get('stage') !== 'engine_preview_only') details.push('stage: shield must be engine_preview_only');
     if (entries.get('mainSaveConnected') !== false) details.push('mainSaveConnected: must be false');
     if (entries.get('handRigConnected') !== false) details.push('handRigConnected: must be false');
@@ -535,9 +581,12 @@ export function validateSocketAssignment(partOrId, socket) {
   }
   return Object.freeze({
     ok: true, id: part.id, category: part.category, socket,
-    preview: part.category === 'shield',
+    preview: true,
     mainVerified: false,
     renderVerified: false,
+    viewerCandidateId: part.viewerCandidateId ?? null,
+    viewerRegistered: false,
+    verification: VERIFICATION_LEVELS,
   });
 }
 
@@ -558,14 +607,14 @@ export function listParts(filter) {
     }
   }
   const selected = category ? CATALOG.filter((p) => p.category === category) : CATALOG;
-  return Object.freeze({ ok: true, parts: deepCopyFreeze(selected), renderVerified: false });
+  return Object.freeze({ ok: true, parts: deepCopyFreeze(selected), renderVerified: false, preview: true, verification: VERIFICATION_LEVELS });
 }
 
 export function resolvePart(id) {
   if (typeof id !== 'string' || !BY_ID.has(id)) {
     return fail('unknown_part', [`id: unknown part '${String(id)}'`]);
   }
-  return Object.freeze({ ok: true, part: deepCopyFreeze(BY_ID.get(id)), renderVerified: false });
+  return Object.freeze({ ok: true, part: deepCopyFreeze(BY_ID.get(id)), renderVerified: false, preview: true, verification: VERIFICATION_LEVELS });
 }
 
 // 견갑 쌍 조회: 좌/우를 항상 함께 반환한다. 한쪽만 달라는 요청은 정책상 거부.
@@ -629,6 +678,10 @@ export function packSummary() {
     pauldronPairPolicy: deepCopyFreeze(PAULDRON_PAIR_POLICY),
     glowDedupePolicy: deepCopyFreeze(GLOW_DEDUPE_POLICY),
     renderVerified: false,
-    note: 'part definitions only; actual 3D render and device display not verified',
+    preview: true,
+    verification: VERIFICATION_LEVELS,
+    viewerCandidates: deepCopyFreeze(VIEWER_CANDIDATES),
+    socketParentJoints: deepCopyFreeze(SOCKET_PARENT_JOINTS),
+    note: 'part definitions only; gg3 ids are not registered in 39_items, actual load/equip/render not verified',
   });
 }
