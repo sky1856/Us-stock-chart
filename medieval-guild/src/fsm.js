@@ -351,6 +351,31 @@ function applyDropToState(s, dg, run, drop, effects) {
   return item;
 }
 
+/** 핫픽스 — BOSS SLAIN 정산 창에 보여 줄 전리품 1건 기록(장비 uid 연결 포함).
+ *  보스 격파 직후 바닥에서 직접 주운 드롭도 빠짐없이 남기기 위해 DUNGEON_PICKUP·DUNGEON_VICTORY가 같은 모양으로 기록한다. */
+function victoryDropRecord(drop, got) {
+  const rec = {
+    dropId: drop && drop.id ? String(drop.id) : null,
+    itemId: got && got.gear ? got.gear.id : (drop && drop.itemId ? String(drop.itemId) : null),
+    grade: got && got.gear ? got.gear.grade : (drop && drop.grade ? String(drop.grade) : null),
+    silver: Math.max(0, Math.floor(Number(drop && drop.silver) || 0)),
+    stones: Math.max(0, Math.floor(Number(drop && drop.stones) || 0)),
+    gemId: drop && typeof drop.gemId === 'string' ? drop.gemId : null,
+    uid: got && got.uid ? String(got.uid) : null,
+    legend: drop && drop.legend ? { name: String(drop.legend.name || drop.legend.itemId || '전설 장비'), rarity: String(drop.legend.rarity || 'legendary') } : null,
+  };
+  return rec;
+}
+
+/** 승리 정산 기록 누적(보스 격파 후 직접 줍거나 자동 회수한 전리품 포함) — dropId 기준 멱등, 최대 40건. */
+function pushVictoryDrop(run, rec) {
+  if (!run || !rec) return;
+  const cur = Array.isArray(run.victoryDrops) ? run.victoryDrops : [];
+  if (rec.dropId && cur.some((x) => x && x.dropId === rec.dropId)) return;
+  cur.push(rec);
+  run.victoryDrops = cur.slice(-40);
+}
+
 /** 바닥에 떨어지는 전리품 1개 추가(월드 이벤트 보상 등) — pendingDrops 상한 40 유지. */
 function pushPendingDrop(run, drop) {
   run.dropSeq += 1;
@@ -1467,7 +1492,11 @@ export function reduce(state, intent, ctx) {
       run.killed += 1;
       run.kills[enemy.type] = (run.kills[enemy.type] || 0) + 1;
       dg.kills += 1;
-      if (enemy.boss) { run.bossDefeated = true; run.floorCleared = true; }
+      if (enemy.boss) {
+        run.bossDefeated = true; run.floorCleared = true;
+        // 핫픽스 — 보스 격파 순간부터 승리 정산 목록을 새로 쌓는다. 바닥을 주워도(자동 흡입 포함) 여기에 남는다.
+        run.victoryDrops = [];
+      }
       else if (run.floor > 0 && run.floor < Dungeon.FLOOR_COUNT && run.killed >= (run.field != null ? Dungeon.clearTargetForRun(run) : Dungeon.floorClearTarget(run.floor))) run.floorCleared = true;
       // First Blood Moor clear: one class-appropriate common item per save (main af71835).
       // Apply it in the same reducer transition as the persistent receipt, not as a ground drop.
@@ -1672,6 +1701,7 @@ export function reduce(state, intent, ctx) {
             pushLedger(s, '[전리품 필터] ' + label, { kind: 'dungeon', net: res.reward.silver });
             effects.push({ type: 'SFX', id: 'coin' });
             effects.push({ type: 'TOAST', text: label });
+            if (run.bossDefeated && !run.victory) pushVictoryDrop(run, { dropId: drop.id ? String(drop.id) : null, itemId: gear ? gear.id : (drop.itemId || null), grade: gear ? gear.grade : (drop.grade || null), silver: Math.max(0, Math.floor(Number(res.reward.silver) || 0)), stones: Math.max(0, Math.floor(Number(res.reward.stones) || 0)), gemId: drop.gemId || null, uid: null, legend: null });
             effects.push({ type: 'DUNGEON_PICKUP_RESULT', dropId: drop.id, itemId: gear ? gear.id : drop.itemId, grade: gear ? gear.grade : drop.grade, silver: res.reward.silver, stones: res.reward.stones, uid: null, autoEquipped: false, legend: false, autoDismantled: true });
             refreshAchievements(s, effects);
             break;
@@ -1683,7 +1713,9 @@ export function reduce(state, intent, ctx) {
         }
       }
       run.pendingDrops = run.pendingDrops.filter((d) => d.id !== drop.id);
-      applyDropToState(s, dg, run, drop, effects);
+      const got = applyDropToState(s, dg, run, drop, effects);
+      // 핫픽스 — 보스 격파 후 바닥에서 주운(자동 자석 포함) 전리품도 BOSS SLAIN 정산 목록에 누적한다.
+      if (run.bossDefeated && !run.victory) pushVictoryDrop(run, victoryDropRecord(drop, got));
       refreshAchievements(s, effects);
       break;
     }
@@ -1742,9 +1774,11 @@ export function reduce(state, intent, ctx) {
       const dg = ensureDungeon(s);
       const run = dg.activeRun;
       // 보스 처치 순간 — 바닥에 남은 전리품(전설 포함)을 모두 자동 획득한다.
-      // Batch 5 — 정산 모달(BOSS SLAIN)에 보여 줄 획득 목록을 원정에 남긴다.
-      run.victoryDrops = [...run.pendingDrops].map((d) => ({ itemId: d.itemId || null, grade: d.grade || null, silver: Math.max(0, Math.floor(Number(d.silver) || 0)), stones: Math.max(0, Math.floor(Number(d.stones) || 0)), legend: d.legend ? { name: d.legend.name || d.legend.itemId || '전설 장비', rarity: d.legend.rarity || 'legendary' } : null }));
-      for (const drop of [...run.pendingDrops]) applyDropToState(s, dg, run, drop, null);
+      // 핫픽스 — 이미 주워서 run.victoryDrops 에 쌓인 전리품 + 바닥에 남은 전리품을 합쳐 BOSS SLAIN 정산 목록을 완성한다(누락 0).
+      for (const drop of [...run.pendingDrops]) {
+        const got = applyDropToState(s, dg, run, drop, null);
+        pushVictoryDrop(run, victoryDropRecord(drop, got));
+      }
       run.pendingDrops = [];
       run.victory = true;
       run.floorCleared = true;

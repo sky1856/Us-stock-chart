@@ -106,7 +106,15 @@ export function normalizeRun(r) {
   // 검증된 양수 전투 타이머만 보존한다(비숫자·0 이하·비유한 값은 0 = 기록 없음).
   out.elapsedSec = typeof r.elapsedSec === 'number' && Number.isFinite(r.elapsedSec) && r.elapsedSec > 0 ? r.elapsedSec : 0;
   // Batch 5 — 보스 정산 모달용 획득 전리품 요약(구세이브 안전 빈 배열)
-  out.victoryDrops = Array.isArray(r.victoryDrops) ? r.victoryDrops.filter((d) => d && typeof d === 'object').slice(-30).map((d) => ({ itemId: d.itemId || null, grade: d.grade || null, silver: Math.max(0, Math.floor(Number(d.silver) || 0)), stones: Math.max(0, Math.floor(Number(d.stones) || 0)), legend: d.legend && typeof d.legend === 'object' ? { name: String(d.legend.name || '전설 장비'), rarity: String(d.legend.rarity || 'legendary') } : null })) : [];
+  // 핫픽스 — 바닥에서 먼저 주운 전리품·보석·장비 uid 도 보존해 BOSS SLAIN 목록 누락을 막는다.
+  out.victoryDrops = Array.isArray(r.victoryDrops) ? r.victoryDrops.filter((d) => d && typeof d === 'object').slice(-40).map((d) => ({
+    dropId: d.dropId ? String(d.dropId) : null,
+    itemId: d.itemId || null, grade: d.grade || null,
+    silver: Math.max(0, Math.floor(Number(d.silver) || 0)), stones: Math.max(0, Math.floor(Number(d.stones) || 0)),
+    gemId: typeof d.gemId === 'string' && GEM_IDS.includes(d.gemId) ? d.gemId : null,
+    uid: d.uid ? String(d.uid) : null,
+    legend: d.legend && typeof d.legend === 'object' ? { name: String(d.legend.name || '전설 장비'), rarity: String(d.legend.rarity || 'legendary') } : null,
+  })) : [];
   return out;
 }
 

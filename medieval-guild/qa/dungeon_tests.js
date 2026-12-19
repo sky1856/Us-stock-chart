@@ -314,6 +314,33 @@ export async function runDungeonTests() {
     eq(s.rpg.dungeon.legendary >= 1, true);
     ok(s.rpg.dungeon.story.unseen.includes('ending_cleanse'));
   });
+  test('D31b 핫픽스 — 보스 격파 후 직접 주운 전리품도 BOSS SLAIN 정산 목록(victoryDrops)에 누락 없이 누적', () => {
+    let s = go(fresh(790), { type: 'ENTER_DUNGEON', raid: true }).s;
+    s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'boss_pick_1' }).s;
+    const run0 = s.rpg.dungeon.activeRun;
+    ok(run0.bossDefeated && !run0.victory && run0.victoryDrops.length === 0, '격파 직후 정산 목록 비어 있음 · 자동 승리 아님');
+    const total = run0.pendingDrops.length;
+    ok(total >= 1, '바닥 드롭 1건 이상');
+    const first = run0.pendingDrops[0];
+    s = go(s, { type: 'DUNGEON_PICKUP', dropId: first.id }).s;
+    const run1 = s.rpg.dungeon.activeRun;
+    eq(run1.victoryDrops.length, 1, '먼저 주운 1건이 정산 목록에 기록');
+    eq(run1.victoryDrops[0].dropId, first.id);
+    eq(run1.pendingDrops.length, total - 1);
+    s = go(s, { type: 'DUNGEON_VICTORY', elapsedSec: 30 }).s;
+    const run2 = s.rpg.dungeon.activeRun;
+    eq(run2.victoryDrops.length, total, '남은 전리품까지 합쳐 전 건 기록(누락 0)');
+    eq(new Set(run2.victoryDrops.map((d) => d.dropId)).size, total, 'dropId 중복 없음');
+    ok(run2.victoryDrops.some((d) => d.uid), '장비 uid 연결 유지(정산 창 → 가방 비교·장착)');
+    eq(run2.pendingDrops.length, 0);
+  });
+  test('D31c 핫픽스 — normalizeRun 이 victoryDrops 의 dropId·uid·gemId 보존', () => {
+    const norm = Schema.normalizeRun({ floor: 3, victoryDrops: [{ dropId: 'd1', itemId: 'dg_r_ember', grade: 'rare', silver: 12, stones: 1, uid: 'u9', gemId: 'ruby' }] });
+    eq(norm.victoryDrops.length, 1);
+    eq(norm.victoryDrops[0].uid, 'u9');
+    eq(norm.victoryDrops[0].gemId, 'ruby');
+    eq(norm.victoryDrops[0].dropId, 'd1');
+  });
   test('D32 DUNGEON_NEXT_RUN — 새 원정 id · 전리품 초기화', () => {
     const v = go(fresh(786), { type: 'ENTER_DUNGEON', raid: true }).s;
     let s = go(go(v, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'b' }).s, { type: 'DUNGEON_VICTORY' }).s;
