@@ -592,10 +592,9 @@ body.is-touch .dg-dodge{display:flex;}
   .dg-tb{height:24px; padding:0 5px; font-size:9.5px; border-color:#6a5a3a; background:linear-gradient(180deg,#2a2318,#100e0a); color:#f0dfbc; box-shadow:0 1px 0 rgba(255,220,150,.12) inset, 0 2px 6px rgba(0,0,0,.5);}
   .dg-tb kbd{display:none;}
   .dg-tb-icon{width:24px; padding:0;}
-  .dg-tb-map{padding:0 7px; border-color:#c9a44c; color:#ffe8b8;}
-  .dg-tb-map::before{content:'🗺️'; margin-right:2px; font-size:10px;}
-  .dg-tb-map{font-size:0;}
-  .dg-tb-map::after{content:'액트 지도'; font-size:9.5px;}
+  .dg-tb.dg-tb-map{padding:0 7px; border-color:#c9a44c; color:#ffe8b8; font-size:0;}
+  .dg-tb.dg-tb-map::before{content:'🗺️'; margin-right:2px; font-size:10px;}
+  .dg-tb.dg-tb-map::after{content:'액트 지도'; font-size:9.5px;}
 
   /* ── 우상단: 원형 미니맵(황동 베벨) ── */
   .dg-minimap{top:calc(36px + env(safe-area-inset-top,0px)); right:calc(6px + env(safe-area-inset-right,0px)); width:88px; height:88px; border:2px solid #c9a44c; box-shadow:0 0 0 2px #1a1208, 0 6px 18px rgba(0,0,0,.75), inset 0 0 18px rgba(0,0,0,.85), 0 0 16px rgba(224,179,84,.22);}
@@ -1001,7 +1000,7 @@ html, body, #app, #world, canvas, .dg-root, .cs-root, .touch-controls {
   .dg-banter{display:none !important;}
   .dg-quest{max-height:44px; overflow:hidden;}
   .dg-tut{top:40px;}
-  .dg-tb{padding:4px 8px; font-size:11px;}
+  .dg-tb:not(.dg-tb-map){padding:4px 8px; font-size:11px;}
 }
 html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; }
 .dg-tut{pointer-events:none;}
