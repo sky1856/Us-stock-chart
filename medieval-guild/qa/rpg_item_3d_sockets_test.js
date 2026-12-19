@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {
   SOCKETS, EMPTY_SOCKETS, CLASS_IDS, CLASS_PRESETS, RARITY_AURA, SLOT_TO_SOCKETS,
+  MAIN_EQUIP_SLOTS, VERIFIED_MAIN_SOCKETS, ENGINE_PREVIEW_SOCKETS, SOCKET_SCOPE,
   ITEM_3D_SOCKETS_SOURCE, normalizeClassId, normalizeRarity,
   resolveSocketPreset, resolveItem3dSockets, resolveItem3dSocketsFromDungeon, resolveEquippedUids,
 } from '../src/dungeon/item_3d_sockets.js';
@@ -12,6 +13,12 @@ const ok = (v, msg) => { assert.ok(v, msg); checks++; };
 
 // ── 카탈로그: 엔진 v4.1 소켓 5종 고정, 직업 4종 전 소켓 프리셋 존재 ──
 eq(SOCKETS, ['HelmetSocket', 'L_PauldronSocket', 'R_PauldronSocket', 'R_SwordSocket', 'L_ShieldSocket'], '소켓 5종 고정');
+// DOT #158: 본편 장착 슬롯에 shield가 없어 검증 범위는 4소켓, 방패는 엔진 프리뷰
+eq(MAIN_EQUIP_SLOTS, ['weapon', 'helmet', 'armor', 'gloves', 'ring', 'boots'], '본편 장착 슬롯 6종(shield 없음)');
+eq(VERIFIED_MAIN_SOCKETS, ['HelmetSocket', 'L_PauldronSocket', 'R_PauldronSocket', 'R_SwordSocket'], '검증 범위 본편 4소켓');
+eq(ENGINE_PREVIEW_SOCKETS, ['L_ShieldSocket'], '방패 소켓은 엔진 프리뷰');
+eq(SOCKET_SCOPE.L_ShieldSocket, 'engine_preview', '방패 소켓 scope 표시');
+eq(SOCKET_SCOPE.R_SwordSocket, 'main', '무기 소켓 scope 표시');
 eq(CLASS_IDS, ['warrior', 'mage', 'rogue', 'ranger'], '본편 직업 4종');
 for (const cls of CLASS_IDS) {
   for (const socket of SOCKETS) {
@@ -73,7 +80,14 @@ eq(full.sockets.L_PauldronSocket.itemId, 'a1', '갑옷→L 견갑');
 eq(full.sockets.R_PauldronSocket.itemId, 'a1', '갑옷→R 견갑 미러링');
 ok(full.sockets.L_PauldronSocket.meshId !== full.sockets.R_PauldronSocket.meshId, '미러링해도 좌우 메시 분리');
 eq(full.sockets.R_SwordSocket.meshId, 'warrior_longsword', '전사 무기 메시');
-eq(full.sockets.L_ShieldSocket.itemId, 's1', '방패→L_ShieldSocket');
+eq(full.sockets.L_ShieldSocket.itemId, 's1', '방패→L_ShieldSocket(직접 입력 프리뷰)');
+eq(full.sockets.L_ShieldSocket.scope, 'engine_preview', '방패 프리셋은 엔진 프리뷰로 표시');
+eq(full.sockets.L_ShieldSocket.mainVerified, false, '방패 프리셋 본편 검증 아님');
+eq(full.sockets.R_SwordSocket.scope, 'main', '무기 프리셋 본편 범위');
+eq(full.sockets.R_SwordSocket.mainVerified, true, '무기 프리셋 본편 검증 범위');
+eq(full.scope.verifiedSocketCount, 4, '결과 scope 검증 4소켓');
+eq(full.scope.previewSocketCount, 1, '결과 scope 프리뷰 1소켓');
+eq(full.scope.shieldMainEquip, false, '방패 본편 장착 아님 명시');
 eq(full.sockets.R_SwordSocket.trimTint, RARITY_AURA.legendary.color, '등급 색조 trim 반영');
 eq(full.aura.intensity, RARITY_AURA.legendary.auraIntensity, '집계 오라=최대 등급');
 eq(full.aura.contributors.length, 4, '견갑 미러링은 출처 1건으로 중복 제거');
@@ -217,7 +231,11 @@ const dungeon = {
 const snapD = JSON.stringify(dungeon);
 const fromDungeon = resolveItem3dSocketsFromDungeon(dungeon, { classId: 'warrior' });
 eq(fromDungeon.ok, true, '본편 dungeon 해석 ok');
-eq(fromDungeon.emptySockets, [], 'UID 해석으로 5소켓 전부 점유');
+eq(fromDungeon.emptySockets, ['L_ShieldSocket'], '본편 경계에서는 방패 소켓 null(검증 4소켓)');
+eq(fromDungeon.sockets.L_ShieldSocket, null, 'shield 슬롯은 normalizeDungeon처럼 버려짐');
+ok(fromDungeon.suppressed.some((x) => x.slot === 'shield' && x.reason === 'not_main_equip_slot' && x.scope === 'engine_preview'),
+  'shield suppressed 기록(엔진 프리뷰 구분)');
+for (const s of VERIFIED_MAIN_SOCKETS) ok(fromDungeon.sockets[s] !== null, `검증 4소켓 점유: ${s}`);
 eq(fromDungeon.sockets.R_SwordSocket.rarity, 'legendary', '무기 UID→전설 등급 반영(일반 가정 아님)');
 eq(fromDungeon.sockets.R_SwordSocket.rarityAssumed, false, '해석된 등급은 가정 아님');
 eq(fromDungeon.sockets.R_SwordSocket.uid, 'u-w', '소켓에 uid 보존');
@@ -229,8 +247,13 @@ eq(fromDungeon.sockets.HelmetSocket.rarity, 'set', '투구 setId→세트 오라
 eq(fromDungeon.sockets.L_PauldronSocket.rarity, 'set', '갑옷 setId 승격(양쪽 견갑)');
 eq(fromDungeon.sockets.L_PauldronSocket.visualOptions.enchantLevel, 3, '인챈트 옵션 반영');
 eq(fromDungeon.sockets.L_PauldronSocket.visualOptions.runes, ['rune_fire'], '룬 옵션 반영');
-eq(fromDungeon.sockets.L_ShieldSocket.rarity, 'rare', 'orbs.rarity 등급 반영');
-eq(fromDungeon.sockets.L_ShieldSocket.visualOptions.orbMods.length, 1, '오브 모드 반영');
+// orbs.rarity는 본편 무기 인스턴스로 확인(방패는 본편 장착 대상이 아님)
+const orbsWeapon = resolveItem3dSocketsFromDungeon(
+  { equipped: { weapon: 'u-o' }, inventory: [{ uid: 'u-o', itemId: 'orb_blade', orbs: { rarity: 'rare', mods: [{ id: 'm1', stat: 'atk', value: 3 }] } }] },
+  { classId: 'warrior' });
+eq(orbsWeapon.sockets.R_SwordSocket.rarity, 'rare', 'orbs.rarity 등급 반영');
+eq(orbsWeapon.sockets.R_SwordSocket.raritySource, 'orbs', '등급 출처 orbs');
+eq(orbsWeapon.sockets.R_SwordSocket.visualOptions.orbMods.length, 1, '오브 모드 반영');
 eq(fromDungeon.knownNoSocket, ['gloves'], '장갑 UID는 소켓 없음 분리');
 eq(JSON.stringify(dungeon), snapD, 'dungeon 입력 무변경');
 eq(resolveItem3dSocketsFromDungeon(JSON.parse(snapD), { classId: 'warrior' }), fromDungeon, '저장/복원 후 동일 결과');
@@ -264,7 +287,87 @@ const twoHandInst = resolveItem3dSocketsFromDungeon(
     { uid: 'u1', itemId: 'gs', slot: 'weapon', rarity: 'rare', base: { twoHanded: true } },
     { uid: 'u2', itemId: 'sh', slot: 'shield', rarity: 'legendary', base: {} }] },
   { classId: 'warrior' });
-eq(twoHandInst.sockets.L_ShieldSocket, null, '인스턴스 양손무기 방패 억제');
-eq(twoHandInst.suppressed.length, 1, '양손 suppressed 기록');
+eq(twoHandInst.sockets.L_ShieldSocket, null, '본편 경계 방패 소켓 null');
+eq(twoHandInst.suppressed.length, 1, 'shield suppressed 기록');
+eq(twoHandInst.suppressed[0].reason, 'not_main_equip_slot', '본편에 없는 슬롯이라 억제');
+
+// ── DOT #158 반례: normalizeDungeon() 경유 시 shield 소켓이 사라지는 차이 ──
+// 본편 schema.js normalizeDungeon은 DUNGEON_SLOTS 밖 키를 버린다. 그 규칙을
+// 흉내 낸 입력과 원본 fixture를 같은 리졸버에 넣어도 결과가 같아야 한다.
+const normalizeLikeMain = (d) => ({
+  equipped: Object.fromEntries(MAIN_EQUIP_SLOTS.map((s) => [s, typeof d.equipped?.[s] === 'string' ? d.equipped[s] : null])),
+  inventory: d.inventory,
+});
+eq(resolveItem3dSocketsFromDungeon(normalizeLikeMain(dungeon), { classId: 'warrior' }).sockets,
+  fromDungeon.sockets, 'normalizeDungeon 경유/미경유 소켓 동일(shield null)');
+eq(resolveItem3dSocketsFromDungeon(normalizeLikeMain(dungeon), { classId: 'warrior' }).emptySockets,
+  ['L_ShieldSocket'], 'normalizeDungeon 경유 시에도 방패 소켓 null');
+
+// ── DOT #158: uid/itemId/lv만 저장된 장비는 카탈로그 등급으로 해석 ──
+// rules.js DUNGEON_GEAR 형태(id/slot/grade/name) 카탈로그를 주입한다.
+const catalog = [
+  { id: 'dg_r_ember', slot: 'weapon', grade: 'rare', name: '잿불 장검' },
+  { id: 'dg_c_helm', slot: 'helmet', grade: 'common', name: '묘지 순찰 투구' },
+  { id: 'dg_l_cuirass', slot: 'armor', grade: 'legendary', name: '불타는 심장 판금' },
+];
+const bareDungeon = {
+  equipped: { weapon: 'u1', helmet: 'u2', armor: 'u3', gloves: null, ring: null, boots: null },
+  inventory: [
+    { uid: 'u1', itemId: 'dg_r_ember', lv: 3 },
+    { uid: 'u2', itemId: 'dg_c_helm' },
+    { uid: 'u3', itemId: 'dg_l_cuirass', lv: 10 },
+  ],
+};
+const withCatalog = resolveItem3dSocketsFromDungeon(bareDungeon, { classId: 'warrior', catalog });
+eq(withCatalog.ok, true, '카탈로그 해석 ok');
+eq(withCatalog.sockets.R_SwordSocket.rarity, 'rare', '카탈로그 grade rare 반영(일반 가정 아님)');
+eq(withCatalog.sockets.R_SwordSocket.raritySource, 'catalog', '등급 출처 catalog');
+eq(withCatalog.sockets.R_SwordSocket.rarityAssumed, false, '카탈로그 등급은 가정 아님');
+eq(withCatalog.sockets.R_SwordSocket.name, '잿불 장검', '카탈로그 이름 반영');
+eq(withCatalog.sockets.R_SwordSocket.visualOptions.lv, 3, '인스턴스 lv 유지');
+eq(withCatalog.sockets.HelmetSocket.rarity, 'normal', '카탈로그 common→normal');
+eq(withCatalog.sockets.L_PauldronSocket.rarity, 'legendary', '카탈로그 legendary 반영');
+eq(withCatalog.emptySockets, ['L_ShieldSocket'], '카탈로그 해석해도 검증 4소켓+방패 null');
+// 카탈로그 주입 형태: getDungeonGear 함수 / 객체 맵 / Map 모두 동일
+const byId = Object.fromEntries(catalog.map((c) => [c.id, c]));
+eq(resolveItem3dSocketsFromDungeon(bareDungeon, { classId: 'warrior', getDungeonGear: (id) => byId[id] || null }),
+  withCatalog, 'getDungeonGear 함수 주입 동일');
+eq(resolveItem3dSocketsFromDungeon(bareDungeon, { classId: 'warrior', catalog: byId }),
+  withCatalog, '객체 맵 카탈로그 동일');
+eq(resolveItem3dSocketsFromDungeon(bareDungeon, { classId: 'warrior', catalog: new Map(Object.entries(byId)) }),
+  withCatalog, 'Map 카탈로그 동일');
+// 카탈로그 없으면 일반 등급으로 가정하지 않고 거부
+const noCatalog = resolveItem3dSocketsFromDungeon(bareDungeon, { classId: 'warrior' });
+eq(noCatalog.ok, false, '카탈로그 없으면 ok=false');
+eq(noCatalog.sockets.R_SwordSocket, null, '카탈로그 없으면 소켓 null(일반 가정 금지)');
+ok(noCatalog.rejected.every((x) => x.reason === 'catalog_required'), 'catalog_required 거부 기록');
+// 카탈로그 반례들: 미등록/슬롯 불일치/중복/알 수 없는 등급/던지는 함수
+const catalogCases = [
+  [{ equipped: { weapon: 'u1' }, inventory: [{ uid: 'u1', itemId: 'dg_unknown' }] }, catalog, 'unknown_catalog_item'],
+  [{ equipped: { helmet: 'u1' }, inventory: [{ uid: 'u1', itemId: 'dg_r_ember' }] }, catalog, 'catalog_slot_mismatch'],
+  [{ equipped: { weapon: 'u1' }, inventory: [{ uid: 'u1', itemId: 'dg_r_ember' }] },
+    [...catalog, { id: 'dg_r_ember', slot: 'weapon', grade: 'legendary' }], 'duplicate_catalog_id'],
+  [{ equipped: { weapon: 'u1' }, inventory: [{ uid: 'u1', itemId: 'dg_x' }] },
+    [{ id: 'dg_x', slot: 'weapon', grade: 'mythic' }], 'unknown_catalog_grade'],
+  [{ equipped: { weapon: 'u1' }, inventory: [{ uid: 'u1', itemId: 'dg_r_ember' }] },
+    () => { throw new Error('boom'); }, 'catalog_error'],
+];
+for (const [input, cat, reason] of catalogCases) {
+  const r = resolveItem3dSocketsFromDungeon(input, { classId: 'warrior', catalog: cat });
+  eq(r.ok, false, `${reason} ok=false`);
+  ok(r.rejected.some((x) => x.reason === reason), `${reason} 거부 기록`);
+  eq(Object.values(r.sockets).filter(Boolean).length, 0, `${reason} 소켓 미점유`);
+}
+// 인스턴스 orbs 등급이 카탈로그보다 우선(크래프팅 결과 보존)
+const orbsOverCatalog = resolveItem3dSocketsFromDungeon(
+  { equipped: { armor: 'u1' }, inventory: [{ uid: 'u1', itemId: 'dg_l_cuirass', orbs: { rarity: 'rare', mods: [] } }] },
+  { classId: 'warrior', catalog });
+eq(orbsOverCatalog.sockets.L_PauldronSocket.rarity, 'rare', 'orbs 등급이 카탈로그보다 우선');
+eq(orbsOverCatalog.sockets.L_PauldronSocket.raritySource, 'orbs', '우선 등급 출처 orbs');
+// 단일 소켓 프리뷰도 카탈로그 해석 + scope 표시
+const shieldPreview = resolveSocketPreset('L_ShieldSocket', { uid: 'u9', itemId: 'dg_shield', lv: 1 }, 'warrior',
+  { catalog: [{ id: 'dg_shield', slot: 'shield', grade: 'rare', name: '프리뷰 방패' }] });
+eq(shieldPreview.rarity, 'rare', '프리뷰 방패 카탈로그 등급');
+eq(shieldPreview.scope, 'engine_preview', '프리뷰 방패 scope 표시');
 
 console.log(`rpg_item_3d_sockets_test: ${checks} checks passed`);

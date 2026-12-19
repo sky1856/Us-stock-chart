@@ -3,11 +3,16 @@
 // 실제 3D 렌더는 엔진 측 책임이며, 이 모듈은 소켓별 프리셋 데이터만 반환한다.
 // 은화/가격 계산 없음(소수 은화 보존 규칙과 무관하게 통화 수치를 만들지 않는다).
 //
-// 본편(main 3e9b600) 표기 확인 결과:
+// 본편(main c162c81) 표기 확인 결과:
 //  - 직업(charselect.js): warrior / mage / rogue / ranger
 //    별칭 수용: ash_knight→warrior, flame_mage·fire_mage→mage,
 //               shadow_assassin→rogue, archer→ranger (hero_classes.js 표기 포함)
 //  - 던전 슬롯(schema.js DUNGEON_SLOTS): weapon / helmet / armor / gloves / ring / boots
+//    shield 슬롯은 본편 장착 대상이 아니며 normalizeDungeon()이 버린다(DOT #158 반례).
+//    따라서 본편 검증 범위는 4소켓(투구·양견갑·무기)이고 L_ShieldSocket은 엔진 프리뷰다.
+//  - 본편 인벤토리 인스턴스는 {uid,itemId,lv?}만 저장될 수 있어 등급이 없다.
+//    이때는 rules.js DUNGEON_GEAR/getDungeonGear 같은 카탈로그를 주입해
+//    itemId→grade/slot/name을 해석해야 하며, 카탈로그 없이는 일반 등급으로 가정하지 않는다.
 //    전설 아이템 슬롯(items_legendary.js SLOTS): weapon / helm / armor / gloves / boots / amulet / ring
 //  - 등급(items_legendary.js RARITIES): common(일반) / magic(마법) / rare(희귀) /
 //    epic(영웅) / legendary(전설), 세트는 setId로 표기.
@@ -32,6 +37,27 @@ export const EMPTY_SOCKETS = Object.freeze({
   R_PauldronSocket: null,
   R_SwordSocket: null,
   L_ShieldSocket: null,
+});
+
+// 본편 장착 슬롯(schema.js DUNGEON_SLOTS와 동일). shield는 여기 없다.
+export const MAIN_EQUIP_SLOTS = Object.freeze(['weapon', 'helmet', 'armor', 'gloves', 'ring', 'boots']);
+// 본편 장착으로 실제 채워지는 소켓 4종 = 현재 검증 범위.
+export const VERIFIED_MAIN_SOCKETS = Object.freeze([
+  'HelmetSocket', 'L_PauldronSocket', 'R_PauldronSocket', 'R_SwordSocket',
+]);
+// 엔진 프리뷰 전용 소켓: 본편 방패 장착·저장·3D 렌더는 미검증이다.
+export const ENGINE_PREVIEW_SOCKETS = Object.freeze(['L_ShieldSocket']);
+export const SOCKET_SCOPE = Object.freeze({
+  HelmetSocket: 'main', L_PauldronSocket: 'main', R_PauldronSocket: 'main',
+  R_SwordSocket: 'main', L_ShieldSocket: 'engine_preview',
+});
+const RESULT_SCOPE = Object.freeze({
+  mainEquipSlots: MAIN_EQUIP_SLOTS,
+  verifiedMainSockets: VERIFIED_MAIN_SOCKETS,
+  verifiedSocketCount: VERIFIED_MAIN_SOCKETS.length,
+  enginePreviewSockets: ENGINE_PREVIEW_SOCKETS,
+  previewSocketCount: ENGINE_PREVIEW_SOCKETS.length,
+  shieldMainEquip: false,
 });
 
 export const CLASS_IDS = Object.freeze(['warrior', 'mage', 'rogue', 'ranger']);
@@ -61,7 +87,7 @@ const RARITY_ALIASES = Object.freeze({
   magic: 'magic', fine: 'magic', '마법': 'magic',
   rare: 'rare', '희귀': 'rare',
   epic: 'epic', '영웅': 'epic',
-  legendary: 'legendary', legend: 'legendary', '전설': 'legendary',
+  legendary: 'legendary', legend: 'legendary', relic: 'legendary', '전설': 'legendary',
   set: 'set', '세트': 'set',
 });
 
@@ -193,14 +219,57 @@ function visualOptionsOf(raw) {
 }
 const EMPTY_OPTIONS = visualOptionsOf({});
 
+// 카탈로그 주입 경계: getDungeonGear 같은 함수, DUNGEON_GEAR 같은 배열,
+// id→항목 객체/Map을 모두 받는다. 반환 lookup(itemId) → {entry}|{error}|null(없음).
+function buildCatalogLookup(opts) {
+  const o = isPlainishObject(opts) ? opts : {};
+  const src = safeGet(o, 'catalog') ?? safeGet(o, 'catalogById')
+    ?? safeGet(o, 'getCatalogItem') ?? safeGet(o, 'getDungeonGear');
+  if (src === undefined || src === null) return null;
+  if (typeof src === 'function') {
+    return (itemId) => {
+      let entry;
+      try { entry = src(itemId); } catch { return { error: 'catalog_error' }; }
+      return entry === null || entry === undefined ? null : { entry };
+    };
+  }
+  if (Array.isArray(src)) {
+    const map = new Map();
+    for (const entry of src) {
+      if (!isPlainishObject(entry)) continue;
+      const id = cleanId(safeGet(entry, 'id')) || cleanId(safeGet(entry, 'itemId'));
+      if (!id) continue;
+      const prev = map.get(id);
+      map.set(id, prev ? { error: 'duplicate_catalog_id' } : { entry });
+    }
+    return (itemId) => map.get(itemId) || null;
+  }
+  if (src instanceof Map) {
+    return (itemId) => {
+      const entry = src.get(itemId);
+      return entry === null || entry === undefined ? null : { entry };
+    };
+  }
+  if (isPlainishObject(src)) {
+    return (itemId) => {
+      if (!Object.prototype.hasOwnProperty.call(src, itemId)) return null;
+      const entry = safeGet(src, itemId);
+      return entry === null || entry === undefined ? null : { entry };
+    };
+  }
+  return () => ({ error: 'catalog_error' });
+}
+
 // 아이템 1건을 정규화한다. 실패 시 { error } 반환(예외 없음).
-function normalizeItem(raw, slotKey) {
+// catalogCtx: { lookup, required } — required면 등급 미상 아이템을 가정 없이 거부한다.
+function normalizeItem(raw, slotKey, catalogCtx) {
   // 세이브 스키마(schema.js)는 equipped 값이 uid 문자열일 수 있다.
-  // 이 경우 등급을 알 수 없으므로 normal로 가정하되 rarityAssumed로 명시한다.
+  // 인벤토리 경계에서는 호출 측이 먼저 인스턴스로 풀며, 여기 남은 문자열은
+  // 직접 입력 경계라 normal로 가정하되 rarityAssumed로 명시한다.
   if (typeof raw === 'string') {
     const id = cleanId(raw);
     if (!id) return { error: 'empty_item_id' };
-    return { item: { id, uid: id, templateId: null, name: null, rarity: 'normal', rarityAssumed: true, setId: null, twoHanded: false, visualOptions: EMPTY_OPTIONS } };
+    return { item: { id, uid: id, templateId: null, name: null, rarity: 'normal', rarityAssumed: true, raritySource: 'assumed', setId: null, twoHanded: false, visualOptions: EMPTY_OPTIONS } };
   }
   if (!isPlainishObject(raw)) return { error: 'item_not_object' };
 
@@ -213,22 +282,54 @@ function normalizeItem(raw, slotKey) {
 
   const setId = cleanId(safeGet(raw, 'setId'));
   const orbsObj = isPlainishObject(safeGet(raw, 'orbs')) ? safeGet(raw, 'orbs') : {};
-  const rawRarity = safeGet(raw, 'rarity') ?? safeGet(raw, 'grade') ?? safeGet(orbsObj, 'rarity') ?? safeGet(baseObj, 'rarity');
+  const instanceRarity = safeGet(raw, 'rarity') ?? safeGet(raw, 'grade') ?? safeGet(baseObj, 'rarity');
+  const rawRarity = instanceRarity ?? safeGet(orbsObj, 'rarity');
   let rarity = null;
   let rarityAssumed = false;
-  if (rawRarity === undefined || rawRarity === null) {
-    rarity = setId ? 'set' : 'normal';
-    rarityAssumed = !setId;
-  } else {
+  let raritySource = null;
+  let catalogEntry = null;
+  if (rawRarity !== undefined && rawRarity !== null) {
     rarity = normalizeRarity(rawRarity);
     if (!rarity) return { error: 'unknown_rarity' };
+    raritySource = instanceRarity !== undefined && instanceRarity !== null ? 'instance' : 'orbs';
     // 본편 표기: 세트 아이템은 등급 + setId 병기. 외형 오라는 세트가 최상위라 set으로 승격한다.
-    if (setId) rarity = 'set';
+    if (setId) { rarity = 'set'; raritySource = 'set'; }
+  } else if (setId) {
+    rarity = 'set';
+    raritySource = 'set';
+  } else if (catalogCtx && catalogCtx.lookup) {
+    // uid/itemId/lv만 저장된 본편 인스턴스: 카탈로그 등급을 함께 해석한다(DOT #158).
+    const catalogId = cleanId(safeGet(raw, 'itemId')) || cleanId(safeGet(raw, 'templateId'));
+    if (!catalogId) return { error: 'catalog_id_missing' };
+    const hit = catalogCtx.lookup(catalogId);
+    if (!hit) return { error: 'unknown_catalog_item' };
+    if (hit.error) return { error: hit.error };
+    catalogEntry = hit.entry;
+    if (!isPlainishObject(catalogEntry)) return { error: 'catalog_error' };
+    const entryId = cleanId(safeGet(catalogEntry, 'id')) || cleanId(safeGet(catalogEntry, 'itemId'));
+    if (entryId && entryId !== catalogId) return { error: 'catalog_id_mismatch' };
+    const entrySlot = cleanId(safeGet(catalogEntry, 'slot'));
+    if (entrySlot) {
+      const canon = (s) => SLOT_CANONICAL[s.toLowerCase()] || s.toLowerCase();
+      if (canon(entrySlot) !== canon(slotKey)) return { error: 'catalog_slot_mismatch' };
+    }
+    rarity = normalizeRarity(safeGet(catalogEntry, 'grade') ?? safeGet(catalogEntry, 'rarity'));
+    if (!rarity) return { error: 'unknown_catalog_grade' };
+    raritySource = 'catalog';
+  } else if (catalogCtx && catalogCtx.required) {
+    // 본편/인벤토리 경계에서는 카탈로그 없이 일반 등급으로 가정하지 않는다.
+    return { error: 'catalog_required' };
+  } else {
+    rarity = 'normal';
+    rarityAssumed = true;
+    raritySource = 'assumed';
   }
 
-  const hands = safeGet(raw, 'hands') ?? safeGet(baseObj, 'hands');
+  const hands = safeGet(raw, 'hands') ?? safeGet(baseObj, 'hands')
+    ?? (catalogEntry ? safeGet(catalogEntry, 'hands') : undefined);
   const twoHanded = safeGet(raw, 'twoHanded') === true || safeGet(baseObj, 'twoHanded') === true
     || safeGet(raw, 'twoHand') === true || safeGet(baseObj, 'twoHand') === true
+    || (catalogEntry !== null && (safeGet(catalogEntry, 'twoHanded') === true || safeGet(catalogEntry, 'twoHand') === true))
     || hands === 2;
 
   return {
@@ -236,9 +337,10 @@ function normalizeItem(raw, slotKey) {
       id: cleanId(safeGet(raw, 'uid')) || cleanId(safeGet(raw, 'id')) || cleanId(safeGet(raw, 'itemId')),
       uid: cleanId(safeGet(raw, 'uid')),
       templateId: cleanId(safeGet(raw, 'templateId')) || cleanId(safeGet(raw, 'itemId')),
-      name: cleanId(safeGet(raw, 'name')),
+      name: cleanId(safeGet(raw, 'name')) || (catalogEntry ? cleanId(safeGet(catalogEntry, 'name')) : null),
       rarity,
       rarityAssumed,
+      raritySource,
       setId,
       twoHanded,
       visualOptions: visualOptionsOf(raw),
@@ -253,6 +355,8 @@ function buildPreset(socket, classId, item, originSlot) {
   const sourceKey = `${ITEM_3D_SOCKETS_SOURCE}:${originSlot}:${item.id || 'anonymous'}:${item.rarity}`;
   return Object.freeze({
     socket,
+    scope: SOCKET_SCOPE[socket],
+    mainVerified: SOCKET_SCOPE[socket] === 'main',
     classId,
     meshId: base.meshId,
     baseTint: base.baseTint,
@@ -270,6 +374,7 @@ function buildPreset(socket, classId, item, originSlot) {
     originSlot,
     rarity: item.rarity,
     rarityAssumed: item.rarityAssumed,
+    raritySource: item.raritySource || null,
     setId: item.setId,
     twoHanded: item.twoHanded,
     aura: Object.freeze({
@@ -285,12 +390,14 @@ function buildPreset(socket, classId, item, originSlot) {
 }
 
 // 단일 소켓 프리셋. 알 수 없는 소켓/직업/등급이면 null(예외 없음).
-export function resolveSocketPreset(socket, rawItem, classInput) {
+// L_ShieldSocket 프리셋은 scope:'engine_preview'로 표시된다(본편 검증 아님).
+export function resolveSocketPreset(socket, rawItem, classInput, opts) {
   if (!SOCKETS.includes(socket)) return null;
   const classId = normalizeClassId(classInput);
   if (!classId || rawItem === null || rawItem === undefined) return null;
   const originSlot = Object.keys(SLOT_TO_SOCKETS).find((s) => SLOT_TO_SOCKETS[s].includes(socket));
-  const { item, error } = normalizeItem(rawItem, originSlot);
+  const lookup = buildCatalogLookup(opts);
+  const { item, error } = normalizeItem(rawItem, originSlot, { lookup, required: lookup !== null });
   if (error) return null;
   return buildPreset(socket, classId, item, originSlot);
 }
@@ -298,9 +405,15 @@ export function resolveSocketPreset(socket, rawItem, classInput) {
 /**
  * 장착 장비 맵(슬롯→아이템)을 5소켓 프리셋으로 변환한다.
  * @param {object|null|undefined} equipped 예: { helmet:{id,rarity}, weapon:{id,grade,twoHanded}, shield:{...} }
- * @param {object} [opts] { classId } — 생략 시 본편 기본값 warrior. 알 수 없는 직업은 전체 거부.
- * @returns {{ok:boolean, classId:string|null, sockets:object, aura:object,
+ * @param {object} [opts] { classId, inventory, catalog|getDungeonGear, mainBoundary }
+ *  - catalog: getDungeonGear 함수 / DUNGEON_GEAR 배열 / id→항목 객체·Map.
+ *    uid/itemId/lv만 있는 인스턴스의 등급·슬롯·이름을 여기서 해석한다.
+ *  - mainBoundary: 본편 장착 슬롯(MAIN_EQUIP_SLOTS)만 처리한다. shield 등
+ *    본편에 없는 슬롯은 normalizeDungeon()처럼 버리고 suppressed에 기록해
+ *    L_ShieldSocket이 채워진 것처럼 보이지 않게 한다(엔진 프리뷰와 구분).
+ * @returns {{ok:boolean, classId:string|null, sockets:object, aura:object, scope:object,
  *            emptySockets:string[], knownNoSocket:string[], rejected:object[], suppressed:object[]}}
+ *  - scope.verifiedMainSockets(4종)가 현재 검증 범위, L_ShieldSocket은 엔진 프리뷰다.
  *  - 빈 슬롯 소켓은 null이며 emptySockets에 나열된다.
  *  - 양손무기면 L_ShieldSocket은 null로 강제되고 방패 아이템은 suppressed에 기록된다.
  *  - 오염 입력(알 수 없는 슬롯/등급, 슬롯 불일치, 비객체 아이템 등)은 예외 없이 rejected로 거부된다.
@@ -330,7 +443,7 @@ export function resolveItem3dSockets(equipped, opts) {
   const classId = rawClass === undefined || rawClass === null ? 'warrior' : normalizeClassId(rawClass);
   if (!classId) {
     return Object.freeze({
-      ok: false, classId: null, sockets: Object.freeze(sockets),
+      ok: false, classId: null, scope: RESULT_SCOPE, sockets: Object.freeze(sockets),
       aura: Object.freeze({ color: null, intensity: 0, radius: 0, source: ITEM_3D_SOCKETS_SOURCE, contributors: Object.freeze([]) }),
       emptySockets: Object.freeze([...SOCKETS]),
       knownNoSocket: Object.freeze([]),
@@ -354,6 +467,15 @@ export function resolveItem3dSockets(equipped, opts) {
       const slotKey = key.trim().toLowerCase();
       const raw = safeGet(equipped, key);
       if (raw === null || raw === undefined) continue; // 빈 슬롯
+      // 본편 경계: normalizeDungeon()은 DUNGEON_SLOTS 밖 키(shield 포함)를 버린다.
+      // JSON 복제만으로는 드러나지 않는 차이라 여기서도 같은 규칙으로 버리고 기록한다.
+      if (isPlainishObject(opts) && safeGet(opts, 'mainBoundary') === true
+        && !MAIN_EQUIP_SLOTS.includes(slotKey)) {
+        suppressed.push(Object.freeze({
+          slot: slotKey, reason: 'not_main_equip_slot', scope: 'engine_preview',
+        }));
+        continue;
+      }
       if (KNOWN_NO_SOCKET_SLOTS.has(slotKey)) { knownNoSocket.push(slotKey); continue; }
       if (!SLOT_TO_SOCKETS[slotKey]) {
         rejected.push(Object.freeze({ slot: key, reason: 'unknown_slot' }));
@@ -368,6 +490,13 @@ export function resolveItem3dSockets(equipped, opts) {
     const filledBy = {}; // socket -> originSlot (별칭 슬롯 중복 장착 시 먼저 온 정규 슬롯 우선)
     const inventory = isPlainishObject(opts) ? safeGet(opts, 'inventory') : undefined;
     const invIndex = Array.isArray(inventory) ? indexInventory(inventory) : null;
+    // 인벤토리/본편 경계에서는 등급 미상(uid/itemId/lv만) 인스턴스를
+    // 카탈로그로 해석하거나 거부한다. 일반 등급 가정은 직접 입력 경계 전용이다.
+    const catalogCtx = {
+      lookup: buildCatalogLookup(opts),
+      required: invIndex !== null
+        || (isPlainishObject(opts) && safeGet(opts, 'mainBoundary') === true),
+    };
     const seenUids = new Map();
     let twoHandedWeapon = false;
     for (const [slotKey, rawInput] of entries) {
@@ -381,7 +510,7 @@ export function resolveItem3dSockets(equipped, opts) {
         if (hit.count > 1) { rejected.push(Object.freeze({ slot: slotKey, reason: 'duplicate_inventory_uid', uid })); continue; }
         raw = hit.item;
       }
-      const { item, error } = normalizeItem(raw, slotKey);
+      const { item, error } = normalizeItem(raw, slotKey, catalogCtx);
       if (error) { rejected.push(Object.freeze({ slot: slotKey, reason: error })); continue; }
       const originSlot = SLOT_CANONICAL[slotKey] || slotKey;
       if (item.uid) {
@@ -439,6 +568,7 @@ export function resolveItem3dSockets(equipped, opts) {
   return Object.freeze({
     ok: rejected.length === 0,
     classId,
+    scope: RESULT_SCOPE,
     sockets: Object.freeze(sockets),
     aura: Object.freeze({
       color: best ? best.aura.color : null,
@@ -457,10 +587,14 @@ export function resolveItem3dSockets(equipped, opts) {
 
 /**
  * 본편 던전 상태 경계: state.rpg.dungeon({equipped: 슬롯→UID, inventory: 인스턴스[]})를
- * 그대로 받아 UID를 인벤토리 인스턴스로 해석한 뒤 5소켓 프리셋을 반환한다.
+ * 그대로 받아 UID를 인벤토리 인스턴스로 해석한 뒤 소켓 프리셋을 반환한다.
+ * 검증 범위는 본편 4소켓(scope.verifiedMainSockets)이며, shield 슬롯은
+ * normalizeDungeon()과 같이 버려져 L_ShieldSocket은 null이다(엔진 프리뷰 구분).
  * 못 푸는 UID·중복 UID는 일반 등급으로 가정하지 않고 rejected로 거부한다.
- * 등급(rarity/orbs.rarity/setId)과 옵션(affixes/sockets/orbs.mods/runes/lv/enchant)이
- * 각 소켓 프리셋의 rarity·visualOptions·aura(optionBoost)에 반영된다.
+ * uid/itemId/lv만 저장된 인스턴스는 opts.catalog(또는 getDungeonGear)로
+ * 카탈로그 등급을 함께 해석해야 하며, 없으면 catalog_required로 거부한다.
+ * 등급(rarity/orbs.rarity/setId/카탈로그 grade)과 옵션(affixes/sockets/orbs.mods/
+ * runes/lv/enchant)이 각 소켓 프리셋의 rarity·visualOptions·aura에 반영된다.
  */
 export function resolveItem3dSocketsFromDungeon(dungeon, opts) {
   const d = isPlainishObject(dungeon) ? dungeon : {};
@@ -468,7 +602,14 @@ export function resolveItem3dSocketsFromDungeon(dungeon, opts) {
   return resolveItem3dSockets(safeGet(d, 'equipped') ?? null, {
     classId: safeGet(o, 'classId') ?? safeGet(o, 'class') ?? safeGet(d, 'classId') ?? safeGet(d, 'class'),
     inventory: Array.isArray(safeGet(d, 'inventory')) ? safeGet(d, 'inventory') : [],
+    catalog: safeGet(o, 'catalog') ?? safeGet(o, 'catalogById')
+      ?? safeGet(o, 'getCatalogItem') ?? safeGet(o, 'getDungeonGear'),
+    mainBoundary: true,
   });
 }
 export const resolveEquippedUids = (equipped, inventory, opts) =>
-  resolveItem3dSockets(equipped, { ...(isPlainishObject(opts) ? opts : {}), inventory: Array.isArray(inventory) ? inventory : [] });
+  resolveItem3dSockets(equipped, {
+    ...(isPlainishObject(opts) ? opts : {}),
+    inventory: Array.isArray(inventory) ? inventory : [],
+    mainBoundary: true,
+  });
