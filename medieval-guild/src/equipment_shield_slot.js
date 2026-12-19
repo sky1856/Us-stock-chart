@@ -14,7 +14,10 @@
 //  1. shield 를 7번째 장착 슬롯으로 정규화하는 순수 정책.
 //     'offhand' 는 입력 별칭으로 받아 canonical 'shield' 로 통일한다
 //     (item_compare_score.js 의 offhand 표기와는 어댑터에서 변환).
-//  2. 양손 무기 장착 시 방패 억제/해제, 한손 무기+방패 허용.
+//  2. 양손 무기 장착 시 방패 억제/해제, 카탈로그에 hands:1(또는
+//     twoHanded:false)이 명시된 한손 무기+방패만 허용. 손 수 미확인
+//     무기는 한손으로 가정하지 않고 방패 결합을 보류(held)한다
+//     (DOT 리뷰 7859976754: 본편 무기 5종 전부 hands 미표기).
 //  3. 구세이브 마이그레이션: shield 키가 없으면 shield:null 을
 //     채우고 기존 6슬롯은 그대로 보존한다(방패 없음 상태 보존).
 //  4. 중복 UID / 슬롯 불일치 / 별칭 충돌은 임의로 한쪽을 고르지
@@ -23,8 +26,12 @@
 //     등급은 카탈로그(itemId→template)에서 해석한다. 카탈로그에
 //     없거나 등급이 잘못됐으면 'common(일반)'으로 가정하지 않고
 //     grade:null + gradeSource 로 명시한다.
-//  6. L_ShieldSocket 바인딩 계획: 방패 장착+한손 무기일 때만
-//     bound:true. 빈 방패 슬롯에서 소켓이 null 인 것은 오류가
+//  6. L_ShieldSocket 바인딩 계획: 방패 장착 + (무기 없음 또는 명시
+//     한손 무기)일 때만 bound:true. 무기 없이 방패만 장착은 허용
+//     정책이다(다른 손이 비어 있어 충돌이 없음). 손 수 미확인
+//     무기+방패는 held 상태로 bound:false, 방패는 displaced 로
+//     보고되며 카탈로그에 hands 가 명시되기 전에는 결합하지 않는다.
+//     빈 방패 슬롯에서 소켓이 null 인 것은 오류가
 //     아니라 정상 상태(empty)다. 단, 본편 통합 전까지 이 바인딩은
 //     engine_preview_only 범위이며 mainVerified:false 를 유지한다.
 //
@@ -61,6 +68,23 @@ export const SLOT_LABEL_KO = Object.freeze({
 export const SHIELD_SOCKET = 'L_ShieldSocket';
 export const SHIELD_SOCKET_SCOPE = 'engine_preview_only';
 
+// 방패 결합 정책 (DOT 리뷰 7859976754 반영, fail-closed):
+//  shieldOnly: 무기 없이 방패만 장착은 허용 — 반대 손이 비어 있어
+//    양손 충돌이 성립하지 않으므로 bound:true 가 설명과 일치한다.
+//  knownOneHanded: 카탈로그 template 에 hands:1/twoHanded:false 가
+//    명시된 경우만 무기+방패 허용. 인스턴스의 hands 주장은 근거로
+//    쓰지 않는다(인스턴스는 {uid,itemId,lv} 만 저장되는 규약).
+//  unknownHands: 손 수 미확인 무기+방패는 held(보류) — bound:false,
+//    방패 displaced. 본편 연결 전에 카탈로그 hands 명시가 필요하다.
+//  twoHanded: 양손 무기+방패는 suppressed(억제) — bound:false.
+export const SHIELD_BINDING_POLICY = Object.freeze({
+  shieldOnly: 'allowed',
+  shieldOnlyReason: 'no_weapon_other_hand_free',
+  knownOneHanded: 'allowed',
+  unknownHands: 'held',
+  twoHanded: 'suppressed',
+});
+
 // 본편 DUNGEON_GEAR 등급 어휘 (rules.js).
 export const EQUIP_GRADES = Object.freeze(['common', 'rare', 'legendary']);
 export const GRADE_LABEL_KO = Object.freeze({
@@ -85,6 +109,9 @@ export const SHIELD_SLOT_REASONS = Object.freeze({
   UNKNOWN_ITEM_SLOT: 'unknown_item_slot',
   GRADE_UNKNOWN: 'grade_unknown',
   SHIELD_SUPPRESSED_TWO_HANDED: 'shield_suppressed_two_handed',
+  HANDS_UNKNOWN_SHIELD_HELD: 'hands_unknown_shield_held',
+  // 구버전 사유(한손 가정 허용)는 더 이상 발행하지 않는다. 상수는
+  // 기존 참조 호환용으로만 남긴다.
   HANDS_UNKNOWN_ASSUMED_ONE_HANDED: 'hands_unknown_assumed_one_handed',
   INVENTORY_NOT_PROVIDED: 'inventory_not_provided',
   INVENTORY_REQUIRED: 'inventory_required',
@@ -103,7 +130,7 @@ export const INTEGRATION_PROPOSAL = Object.freeze({
   steps: Object.freeze([
     "schema.js: DUNGEON_SLOTS 에 'shield' 추가, SLOT_LABEL.shield='방패', createDungeonState().equipped.shield=null",
     'schema.js: normalizeDungeon() 의 슬롯 루프 뒤에 normalizeShieldEquipment() 결과를 적용해 중복 UID·슬롯 불일치·양손 억제를 fail-closed 처리',
-    'rules.js: DUNGEON_GEAR(또는 통합 카탈로그)에 slot:\'shield\' 항목과 무기 hands/twoHanded 표기 추가, equippedGearStats 루프가 shield 를 포함하는지 확인',
+    'rules.js: DUNGEON_GEAR(또는 통합 카탈로그)에 slot:\'shield\' 항목과 모든 무기의 hands/twoHanded 표기 추가(미표기 무기는 방패 결합 held 로 보류됨), equippedGearStats 루프가 shield 를 포함하는지 확인',
     'rules.js: gearOfInstance() 의 슬롯 매핑(LEGEND_SLOT_TO_BODY)에 shield/offhand 경로 추가',
     'UI: 방패 장착/해제(planEquipShield/planUnequip 계획 적용), 양손 무기 장착 시 방패 해제 안내',
     '3D: shieldSocketBinding() 결과로 L_ShieldSocket 바인딩, 빈 슬롯은 소켓 null 유지',
@@ -268,25 +295,53 @@ function handsInfoOf(source) {
   return { twoHanded, known, conflict };
 }
 
-// 무기 template/인스턴스 기준 방패 동시 장착 허용 여부.
-// hands 표기가 없으면 본편 현행 무기처럼 한손으로 보되 known:false 로 남긴다.
+// 무기 template/인스턴스 기준 방패 동시 장착 허용 여부 (fail-closed).
+// 무기 없음: 허용(방패만 장착 정책). 명시 한손: 허용. 양손: 억제.
+// 손 수 미확인: 한손으로 가정하지 않고 held(보류), allowed:false.
+// 인스턴스(itemId 보유)는 카탈로그 template 의 hands 만 근거로 삼고
+// 인스턴스 자체의 hands 주장은 무시한다. template 를 직접 넘긴
+// 경우(slot/hands 보유, itemId 없음)는 그 표기를 근거로 삼는다.
 export function shieldAllowedWithWeapon(weapon, options) {
   if (weapon == null) {
-    return { allowed: true, twoHanded: false, handsKnown: true, reason: 'no_weapon' };
+    return {
+      allowed: true, held: false, status: 'allowed_shield_only',
+      twoHanded: false, handsKnown: true,
+      reason: SHIELD_BINDING_POLICY.shieldOnlyReason,
+    };
   }
-  let info = handsInfoOf(weapon);
-  if (!info.known && isObj(weapon)) {
-    const itemId = safeId(safeGet(weapon, 'itemId')) || safeId(safeGet(weapon, 'id'));
+  let info;
+  const itemId = isObj(weapon)
+    ? (safeId(safeGet(weapon, 'itemId')) || null) : null;
+  if (itemId) {
     const template = resolveCatalogTemplate(itemId, catalogOf(options));
-    if (template) info = handsInfoOf(template);
+    info = template
+      ? handsInfoOf(template)
+      : { twoHanded: false, known: false, conflict: false };
+  } else {
+    info = handsInfoOf(weapon);
+    if (!info.known && isObj(weapon)) {
+      const id = safeId(safeGet(weapon, 'id'));
+      const template = resolveCatalogTemplate(id, catalogOf(options));
+      if (template && template !== weapon) info = handsInfoOf(template);
+    }
+  }
+  if (info.twoHanded) {
+    return {
+      allowed: false, held: false, status: 'suppressed_two_handed',
+      twoHanded: true, handsKnown: info.known,
+      reason: SHIELD_SLOT_REASONS.TWO_HANDED_WEAPON_EQUIPPED,
+    };
+  }
+  if (!info.known) {
+    return {
+      allowed: false, held: true, status: 'held_hands_unknown',
+      twoHanded: false, handsKnown: false,
+      reason: SHIELD_SLOT_REASONS.HANDS_UNKNOWN_SHIELD_HELD,
+    };
   }
   return {
-    allowed: !info.twoHanded,
-    twoHanded: info.twoHanded,
-    handsKnown: info.known,
-    reason: info.twoHanded
-      ? SHIELD_SLOT_REASONS.TWO_HANDED_WEAPON_EQUIPPED
-      : (info.known ? 'one_handed_weapon' : 'hands_unknown_assumed_one_handed'),
+    allowed: true, held: false, status: 'allowed_one_handed',
+    twoHanded: false, handsKnown: true, reason: 'one_handed_weapon',
   };
 }
 
@@ -485,7 +540,8 @@ export function normalizeShieldEquipment(input, options = {}) {
       issue(SHIELD_SLOT_REASONS.GRADE_UNKNOWN, 'warning',
         { slot, uid, itemId, gradeSource });
     }
-    const hands = handsInfoOf(template).known ? handsInfoOf(template) : handsInfoOf(inst);
+    // 손 수는 카탈로그 template 표기만 근거로 삼는다(인스턴스 주장 무시).
+    const hands = handsInfoOf(template);
     info.twoHanded = slot === 'weapon' && hands.twoHanded;
     info.handsKnown = hands.known;
     if (hands.conflict) issue('hands_conflict_two_handed_wins', 'warning', { slot, uid });
@@ -498,28 +554,41 @@ export function normalizeShieldEquipment(input, options = {}) {
     issue(SHIELD_SLOT_REASONS.INVENTORY_NOT_PROVIDED, 'warning');
   }
 
-  // 양손 무기 + 방패: 방패 억제/해제 (아이템은 inventory 에 그대로 남는다).
+  // 무기 + 방패 결합 판정 (아이템은 inventory 에 그대로 남는다).
+  // 양손: 억제(suppressed). 손 수 미확인: 보류(held) — 한손 가정 금지.
+  // 명시 한손 또는 무기 없음(방패만): 허용.
   const weapon = slots.weapon;
   const shield = slots[SHIELD_SLOT];
-  if (equipped.weapon && equipped[SHIELD_SLOT]) {
-    if (weapon.twoHanded) {
-      displaced.push({
-        slot: SHIELD_SLOT, uid: equipped[SHIELD_SLOT],
-        reason: SHIELD_SLOT_REASONS.SHIELD_SUPPRESSED_TWO_HANDED,
-      });
-      issue(SHIELD_SLOT_REASONS.SHIELD_SUPPRESSED_TWO_HANDED, 'warning',
-        { slot: SHIELD_SLOT, uid: equipped[SHIELD_SLOT], weaponUid: equipped.weapon });
-      equipped[SHIELD_SLOT] = null;
-      shield.uid = null;
-      shield.status = 'suppressed_two_handed';
-    } else if (!weapon.handsKnown && inventoryProvided) {
-      issue(SHIELD_SLOT_REASONS.HANDS_UNKNOWN_ASSUMED_ONE_HANDED, 'warning',
-        { slot: 'weapon', uid: equipped.weapon });
-    }
+  let bindingStatus = equipped[SHIELD_SLOT]
+    ? (equipped.weapon ? 'allowed_one_handed' : 'allowed_shield_only')
+    : 'empty';
+  let bindingReason = equipped[SHIELD_SLOT]
+    ? (equipped.weapon
+      ? 'one_handed_weapon' : SHIELD_BINDING_POLICY.shieldOnlyReason)
+    : null;
+  if (equipped.weapon && equipped[SHIELD_SLOT] && inventoryProvided
+    && (weapon.twoHanded || !weapon.handsKnown)) {
+    const held = !weapon.twoHanded;
+    const reason = held
+      ? SHIELD_SLOT_REASONS.HANDS_UNKNOWN_SHIELD_HELD
+      : SHIELD_SLOT_REASONS.SHIELD_SUPPRESSED_TWO_HANDED;
+    displaced.push({ slot: SHIELD_SLOT, uid: equipped[SHIELD_SLOT], reason });
+    issue(reason, 'warning',
+      { slot: SHIELD_SLOT, uid: equipped[SHIELD_SLOT], weaponUid: equipped.weapon });
+    equipped[SHIELD_SLOT] = null;
+    shield.uid = null;
+    shield.status = held ? 'held_hands_unknown' : 'suppressed_two_handed';
+    bindingStatus = shield.status;
+    bindingReason = reason;
+  } else if (equipped[SHIELD_SLOT] && !inventoryProvided) {
+    // inventory 미제공이면 무기/방패 실재와 손 수를 검증할 수 없어
+    // 결합을 확정하지 않는다(프리뷰 구분, bound:false).
+    bindingStatus = 'unverified_no_inventory';
+    bindingReason = SHIELD_SLOT_REASONS.INVENTORY_NOT_PROVIDED;
   }
 
-  const shieldBound = !!equipped[SHIELD_SLOT]
-    && !(equipped.weapon && weapon.twoHanded);
+  const shieldBound = !!equipped[SHIELD_SLOT] && inventoryProvided
+    && (!equipped.weapon || (weapon.handsKnown && !weapon.twoHanded));
   const legacyEquipped = {};
   for (const slot of MAIN_EQUIP_SLOTS) legacyEquipped[slot] = equipped[slot];
 
@@ -536,6 +605,10 @@ export function normalizeShieldEquipment(input, options = {}) {
       socket: SHIELD_SOCKET,
       socketBound: shieldBound,
       socketScope: SHIELD_SOCKET_SCOPE,
+      bindingStatus,
+      bindingReason,
+      held: bindingStatus === 'held_hands_unknown',
+      bindingPolicy: SHIELD_BINDING_POLICY,
     },
     displaced,
     issues,
@@ -597,6 +670,9 @@ export function shieldSocketBinding(input, options = {}) {
     socket: SHIELD_SOCKET,
     bound: shield.socketBound === true,
     status: shield.status,
+    bindingStatus: shield.bindingStatus || shield.status,
+    bindingReason: shield.bindingReason || null,
+    held: shield.held === true,
     uid: shield.socketBound ? shield.uid : null,
     itemId: shield.socketBound ? shield.itemId : null,
     grade: shield.socketBound ? shield.grade : null,
@@ -616,7 +692,8 @@ function planEquipInternal(dungeon, candidateUid, options, shieldOnly) {
   const fail = (reason, extra = {}) => ({
     ok: false, reason, noop: false, slot: null,
     uid: safeId(candidateUid), itemId: null, grade: null, gradeSource: 'unknown',
-    twoHanded: false, equipped: null, displaced: [],
+    twoHanded: false, handsKnown: false, held: false,
+    equipped: null, displaced: [],
     shieldSocketBound: false, baseIssues: base.issues,
     verificationScope: verificationScope(), ...extra,
   });
@@ -645,10 +722,11 @@ function planEquipInternal(dungeon, candidateUid, options, shieldOnly) {
     return fail(SHIELD_SLOT_REASONS.NOT_SHIELD_ITEM, { itemId, slot });
   }
   const { grade, gradeSource, warnings } = resolveGrade(inst, template);
-  const hands = handsInfoOf(template).known ? handsInfoOf(template) : handsInfoOf(inst);
+  const hands = handsInfoOf(template);
   const twoHanded = slot === 'weapon' && hands.twoHanded;
   const common = {
     slot, uid, itemId, grade, gradeSource, twoHanded,
+    handsKnown: hands.known, held: false,
     warnings: grade === null
       ? [...warnings, SHIELD_SLOT_REASONS.GRADE_UNKNOWN] : warnings,
     baseIssues: base.issues,
@@ -670,11 +748,17 @@ function planEquipInternal(dungeon, candidateUid, options, shieldOnly) {
       { ...common, otherSlot });
   }
 
-  // 방패 장착 vs 양손 무기: 기본은 거부(무기를 임의로 빼지 않는다).
-  if (slot === SHIELD_SLOT && base.equipped.weapon && base.weapon.twoHanded) {
+  // 방패 장착 vs 양손/손 수 미확인 무기: 기본은 거부/보류
+  // (무기를 임의로 빼지 않는다). 미확인 무기는 held 로 명시한다.
+  const baseWeaponBlocksShield = base.equipped.weapon
+    && (base.weapon.twoHanded || !base.weapon.handsKnown);
+  if (slot === SHIELD_SLOT && baseWeaponBlocksShield) {
     if (safeGet(options, 'onTwoHandedConflict') !== 'displace_weapon') {
-      return fail(SHIELD_SLOT_REASONS.TWO_HANDED_WEAPON_EQUIPPED, {
-        ...common,
+      const held = !base.weapon.twoHanded;
+      return fail(held
+        ? SHIELD_SLOT_REASONS.HANDS_UNKNOWN_SHIELD_HELD
+        : SHIELD_SLOT_REASONS.TWO_HANDED_WEAPON_EQUIPPED, {
+        ...common, held,
         wouldDisplace: [{ slot: 'weapon', uid: base.equipped.weapon }],
       });
     }
@@ -686,25 +770,39 @@ function planEquipInternal(dungeon, candidateUid, options, shieldOnly) {
     displaced.push({ slot, uid: equipped[slot], reason: 'replaced' });
   }
   equipped[slot] = uid;
-  if (slot === SHIELD_SLOT && equipped.weapon && base.weapon.twoHanded) {
+  if (slot === SHIELD_SLOT && equipped.weapon && baseWeaponBlocksShield) {
     displaced.push({
       slot: 'weapon', uid: equipped.weapon,
       reason: 'displaced_by_shield_equip',
     });
     equipped.weapon = null;
   }
-  if (slot === 'weapon' && twoHanded && equipped[SHIELD_SLOT]) {
+  let held = false;
+  if (slot === 'weapon' && equipped[SHIELD_SLOT]
+    && (twoHanded || !hands.known)) {
+    held = !twoHanded;
     displaced.push({
       slot: SHIELD_SLOT, uid: equipped[SHIELD_SLOT],
-      reason: SHIELD_SLOT_REASONS.SHIELD_SUPPRESSED_TWO_HANDED,
+      reason: held
+        ? SHIELD_SLOT_REASONS.HANDS_UNKNOWN_SHIELD_HELD
+        : SHIELD_SLOT_REASONS.SHIELD_SUPPRESSED_TWO_HANDED,
     });
     equipped[SHIELD_SLOT] = null;
   }
+  // 결합 허용: 방패 장착 + (무기 없음=방패만 허용 정책, 또는 명시 한손).
+  const effWeapon = equipped.weapon
+    ? (slot === 'weapon'
+      ? { twoHanded, handsKnown: hands.known }
+      : { twoHanded: base.weapon.twoHanded, handsKnown: base.weapon.handsKnown })
+    : null;
   return {
-    ok: true, reason: null, noop: false, ...common,
+    ok: true, reason: null, noop: false, ...common, held,
+    warnings: held
+      ? [...common.warnings, SHIELD_SLOT_REASONS.HANDS_UNKNOWN_SHIELD_HELD]
+      : common.warnings,
     equipped, displaced,
     shieldSocketBound: !!equipped[SHIELD_SLOT]
-      && !(equipped.weapon && (slot === 'weapon' ? twoHanded : base.weapon.twoHanded)),
+      && (!effWeapon || (effWeapon.handsKnown && !effWeapon.twoHanded)),
   };
 }
 
@@ -735,7 +833,9 @@ export function planUnequip(dungeon, slotRaw, options = {}) {
   return {
     ok: true, reason: null, noop: !prev, slot, equipped,
     displaced: prev ? [{ slot, uid: prev, reason: 'unequipped' }] : [],
-    shieldSocketBound: slot === SHIELD_SLOT ? false : base.shield.socketBound,
+    // 무기 해제 후 방패만 남으면 방패만 허용 정책으로 결합 유지.
+    shieldSocketBound: slot === SHIELD_SLOT ? false
+      : (slot === 'weapon' ? !!equipped[SHIELD_SLOT] : base.shield.socketBound),
     baseIssues: base.issues, verificationScope: verificationScope(),
   };
 }
