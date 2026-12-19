@@ -6,10 +6,19 @@
 //  2) 데이터 무손실 우선: 깨진/소유불명 아이템은 삭제하지 않고 unknownOwnership에
 //     별도 보관한다. 참조만 깨진 경우(실체 없는 uid)만 참조를 제거한다.
 //  3) 한 아이템은 정확히 한 곳에만 존재한다: equipped > inventory > warehouse
-//     우선순위로 장착/창고/가방 참조를 대조(reconcile)한다.
-//  4) 재마이그레이션 멱등: migrate(migrate(x).save).save === migrate(x).save (깊은 동등).
+//     우선순위로 장착/창고/가방 참조를 대조(reconcile)한다. 가방 실체를 가리키는
+//     장착 참조처럼 더 강한 참조는 실체를 그 위치로 승격해 참조를 보존한다.
+//  4) 같은 UID의 동일 내용 사본(예: 가방+창고)은 출처를 구분할 수 없으므로
+//     새 UID를 줘 둘 다 사용 가능하게 만들지 않는다. 우선순위 높은 한 개만
+//     사용 가능하게 두고 나머지는 unknownOwnership에 격리한다. 내용이 다른
+//     UID 충돌은 서로 다른 아이템으로 보고 개명해 둘 다 보존한다.
+//  5) 재마이그레이션 멱등: migrate(migrate(x).save).save === migrate(x).save (깊은 동등).
 //
 // 버전별 입력 형태(혼합/별칭 형태도 방어적으로 수용):
+//  본편: {v:1, phase:'town'|{...중첩 저장...}, silver:소수, hero:{lv,...},
+//         bag:[{uid,itemId,lv,...}], warehouse:[...], equipped:{slot:uid},
+//         claimedRewardIds:[...]} — phase 문자열/중첩 루트, 은화 소수 잔액,
+//         보상 기록, 장착/창고 참조를 보존해 정규형 후보로 검증한다.
 //  v1: 평면 {version:1, gold, level, items:[{id,qty}]}            — items는 가방 취급
 //  v2: {player:{level,xp}, gold, inventory:[아이템객체], equipped:{slot:아이템객체}}
 //  v3: + warehouse:[아이템객체] (창고 도입)
@@ -20,22 +29,40 @@
 export const SAVE_VERSION_MIN = 1;
 export const SAVE_VERSION_CURRENT = 6;
 export const SUPPORTED_SAVE_VERSIONS = Object.freeze([1, 2, 3, 4, 5, 6]);
+// 본편 로더의 저장 버전 필드는 version이 아니라 v:1이다.
+export const MAIN_SAVE_VERSION = 1;
 
 // 위치 우선순위: 숫자가 작을수록 강하다. 같은 uid가 여러 곳에 있으면 강한 쪽이 이긴다.
 const LOCATION_PRIORITY = Object.freeze({ equipped: 0, inventory: 1, warehouse: 2, unknown: 3 });
 
 // 음수가 될 수 없는 상태 필드(어디에 있든 클램프). 스탯 보너스 등 음수 허용 필드는 제외.
 const NON_NEGATIVE_KEYS = new Set([
-  'gold', 'salt', 'gems', 'coins', 'level', 'xp', 'exp', 'qty', 'quantity',
+  'gold', 'silver', 'salt', 'gems', 'coins', 'level', 'lv', 'xp', 'exp', 'qty', 'quantity',
   'count', 'hp', 'maxHp', 'day', 'turn', 'playTime', 'playTimeSec',
 ]);
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-const INVENTORY_ALIASES = ['inventory', 'bag', 'backpack'];
-const WAREHOUSE_ALIASES = ['warehouse', 'storage', 'vault'];
+const INVENTORY_ALIASES = ['inventory', 'bag', 'backpack', 'bagItems', 'inventoryItems'];
+const WAREHOUSE_ALIASES = ['warehouse', 'storage', 'vault', 'stash', 'storedItems', 'warehouseItems'];
 const EQUIPPED_ALIASES = ['equipped', 'equipment', 'gear'];
 const UNKNOWN_ALIASES = ['unknownOwnership', 'orphanedItems', 'orphans', 'quarantine', 'unclaimed'];
+// 장비 인스턴스 레지스트리: 위치는 equipped/warehouse/inventory 참조가 정한다.
+const REGISTRY_ALIASES = [
+  'items', 'instances', 'gearInstances', 'equipmentInstances', 'ownedItems', 'ownedGear',
+];
+const PLAYER_ALIASES = ['player', 'hero', 'character'];
+// phase/state 등 중첩 루트 후보와, 그 안에서 저장 본체로 볼 핵심 키.
+const NESTED_ROOT_KEYS = ['phase', 'state', 'data', 'gameState', 'game', 'save'];
+const CORE_SAVE_KEYS = [
+  ...PLAYER_ALIASES, ...INVENTORY_ALIASES, ...WAREHOUSE_ALIASES, ...EQUIPPED_ALIASES,
+  ...REGISTRY_ALIASES, 'currencies', 'silver', 'gold', 'claimedRewardIds', 'claimedEventIds',
+];
+// 보상 수령 기록: 후보에 그대로 보존하고 중복 기록만 제거한다(재지급 방지 근거).
+const CLAIMED_REWARD_KEYS = [
+  'claimedRewardIds', 'claimedEventIds', 'claimedRewards', 'rewardsClaimed',
+  'processedRewardIds', 'rewardLedger',
+];
 const LOCATION_HINTS = {
   inventory: 'inventory', bag: 'inventory', backpack: 'inventory',
   warehouse: 'warehouse', storage: 'warehouse', vault: 'warehouse',
@@ -58,6 +85,36 @@ function toFiniteNumber(v) {
 
 function repair(report, code, path, detail) {
   report.repairs.push(detail === undefined ? { code, path } : { code, path, detail });
+}
+
+// 은화 잔액은 소수 그대로 보존한다(287.2089609를 버림/반올림/0으로 만들지 않음).
+// 숫자 또는 십진 문자열만 인정하고, 문자열은 표기까지 그대로 둔다.
+const DECIMAL_TEXT = /^-?\d+(\.\d+)?$/;
+function parseSilverValue(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string' && DECIMAL_TEXT.test(v.trim())) return v.trim();
+  return null;
+}
+const isValidSilver = (v) => {
+  const parsed = parseSilverValue(v);
+  return parsed !== null && Number(parsed) >= 0;
+};
+
+// 동일 사본 판정용 안정 키: 키 순서와 무관하게, 식별/위치 메타를 뺀 내용만 비교.
+const COPY_IDENTITY_EXCLUDED = new Set([
+  'uid', 'recoveryReason', 'slot', 'location', 'storedIn', 'owner',
+]);
+function stableContentKey(value, isItemRoot = false) {
+  if (Array.isArray(value)) {
+    return `[${value.map((v) => stableContentKey(v)).join(',')}]`;
+  }
+  if (isPlainObject(value)) {
+    const keys = Object.keys(value)
+      .filter((k) => !(isItemRoot && COPY_IDENTITY_EXCLUDED.has(k)))
+      .sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${stableContentKey(value[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value === undefined ? null : value);
 }
 
 // 깊은 복제 + 위생 처리: 비유한 숫자→null, -0→0, 위험 키 제거, 순환→null,
@@ -107,11 +164,12 @@ function sanitizeClone(value, path, report, seen) {
   return undefined; // function / symbol / bigint / undefined
 }
 
-// 버전 판정: version > schemaVersion > saveVersion. 누락/무효는 레거시 v1로 간주.
-// 미래 버전(>6)은 데이터 손실 방지를 위해 마이그레이션을 거부한다(ok:false).
+// 버전 판정: version > schemaVersion > saveVersion > v(본편 로더 v:1).
+// 누락/무효는 레거시 v1로 간주. 미래 버전(>6)은 데이터 손실 방지를 위해
+// 마이그레이션을 거부한다(ok:false).
 export function detectSaveVersion(save) {
   if (!isPlainObject(save)) return null;
-  for (const key of ['version', 'schemaVersion', 'saveVersion']) {
+  for (const key of ['version', 'schemaVersion', 'saveVersion', 'v']) {
     if (has(save, key)) {
       const n = toFiniteNumber(save[key]);
       if (n !== null && Number.isInteger(n)) return n;
@@ -119,6 +177,12 @@ export function detectSaveVersion(save) {
     }
   }
   return null; // 버전 필드 없음
+}
+
+// 본편 저장 형태인지: v:1이거나 phase(문자열/중첩 객체)를 가진 형태.
+export function isMainGameSave(save) {
+  if (!isPlainObject(save)) return false;
+  return toFiniteNumber(save.v) === MAIN_SAVE_VERSION || has(save, 'phase');
 }
 
 export function emptySave() {
@@ -222,6 +286,41 @@ export function validateSaveIntegrity(save) {
   else {
     for (const k of ['gold', 'salt', 'gems']) {
       if (!(typeof currencies[k] === 'number' && currencies[k] >= 0)) err('bad_currency', `currencies.${k}`, currencies[k]);
+    }
+  }
+  // 본편 잔액: silver 소수는 그대로, 최상위/currencies 양쪽이면 서로 일치해야 한다.
+  const silverValues = [];
+  if (currencies && has(currencies, 'silver')) silverValues.push(['currencies.silver', currencies.silver]);
+  if (has(save, 'silver')) silverValues.push(['silver', save.silver]);
+  for (const [path, value] of silverValues) {
+    if (!isValidSilver(value)) err('bad_silver', path, value);
+  }
+  if (silverValues.length === 2
+    && Number(silverValues[0][1]) !== Number(silverValues[1][1])) {
+    err('silver_mismatch', 'silver', `${silverValues[1][1]} vs ${silverValues[0][1]}`);
+  }
+  // 본편 phase 보존: 문자열/숫자/중첩 객체만 허용한다.
+  if (has(save, 'phase')
+    && !(typeof save.phase === 'string' || isPlainObject(save.phase)
+      || (typeof save.phase === 'number' && Number.isFinite(save.phase)))) {
+    err('bad_phase', 'phase', typeof save.phase);
+  }
+  // 보상 수령 기록: 배열이면 중복 기록이 없어야 한다(중복 지급 근거 오염 방지).
+  for (const key of CLAIMED_REWARD_KEYS) {
+    if (!has(save, key)) continue;
+    const ledger = save[key];
+    if (Array.isArray(ledger)) {
+      const seen = new Set();
+      ledger.forEach((entry, i) => {
+        if (typeof entry !== 'string' && typeof entry !== 'number' && !isPlainObject(entry)) {
+          err('bad_reward_record', `${key}[${i}]`, typeof entry);
+        } else if (typeof entry !== 'object') {
+          if (seen.has(entry)) err('duplicate_reward_record', `${key}[${i}]`, entry);
+          seen.add(entry);
+        }
+      });
+    } else if (!isPlainObject(ledger)) {
+      err('bad_reward_ledger', key, typeof ledger);
     }
   }
 
@@ -329,22 +428,46 @@ export function migrateSave(input) {
   // 1) 원본 불변: 위생 처리된 깊은 복제본에서만 작업한다.
   const src = sanitizeClone(input, '', report, new Set());
 
+  // 1b) 본편 중첩 루트: phase/state 등 안에 저장 본체가 중첩돼 있으면 그쪽을
+  // 루트로 삼는다. phase가 문자열이거나 핵심 키가 최상위에 있으면 최상위가 루트다.
+  const coreCount = (obj) => (isPlainObject(obj)
+    ? CORE_SAVE_KEYS.filter((k) => has(obj, k)).length : 0);
+  let root = src;
+  let rootKey = null;
+  for (const key of NESTED_ROOT_KEYS) {
+    const nested = src[key];
+    if (isPlainObject(nested) && coreCount(nested) > 0
+      && coreCount(nested) > coreCount(root === src ? src : root)) {
+      root = nested;
+      rootKey = key;
+    }
+  }
+  if (rootKey) repair(report, 'nested_save_root_unwrapped', rootKey);
+
   // 2) 플레이어/재화 정규화 (별칭·평면 필드 흡수, 충돌 시 우선순위 적용)
-  const rawPlayer = isPlainObject(src.player) ? src.player : {};
-  const rawCurrencies = isPlainObject(src.currencies) ? src.currencies : {};
+  const rawPlayer = [root, src]
+    .flatMap((obj) => PLAYER_ALIASES.map((k) => obj[k]))
+    .find((v) => isPlainObject(v)) || {};
+  const rawCurrencies = [root.currencies, src.currencies]
+    .find((v) => isPlainObject(v)) || {};
 
   const levelRaw = pickNumber([
-    { value: rawPlayer.level, label: 'player.level' }, { value: src.level, label: 'level' },
+    { value: rawPlayer.level, label: 'player.level' }, { value: rawPlayer.lv, label: 'player.lv' },
+    { value: root.level, label: 'level' }, { value: root.lv, label: 'lv' },
+    { value: src.level, label: 'level' }, { value: src.lv, label: 'lv' },
   ], 'player.level', report);
   const xpRaw = pickNumber([
     { value: rawPlayer.xp, label: 'player.xp' }, { value: rawPlayer.exp, label: 'player.exp' },
+    { value: root.xp, label: 'xp' }, { value: root.exp, label: 'exp' },
     { value: src.xp, label: 'xp' }, { value: src.exp, label: 'exp' },
   ], 'player.xp', report);
   const maxHpRaw = pickNumber([
-    { value: rawPlayer.maxHp, label: 'player.maxHp' }, { value: src.maxHp, label: 'maxHp' },
+    { value: rawPlayer.maxHp, label: 'player.maxHp' },
+    { value: root.maxHp, label: 'maxHp' }, { value: src.maxHp, label: 'maxHp' },
   ], 'player.maxHp', report);
   const hpRaw = pickNumber([
-    { value: rawPlayer.hp, label: 'player.hp' }, { value: src.hp, label: 'hp' },
+    { value: rawPlayer.hp, label: 'player.hp' },
+    { value: root.hp, label: 'hp' }, { value: src.hp, label: 'hp' },
   ], 'player.hp', report);
 
   const maxHp = Math.max(1, Math.floor(maxHpRaw === null ? 100 : maxHpRaw));
@@ -357,32 +480,75 @@ export function migrateSave(input) {
   if (xp < 0) { repair(report, 'negative_clamped', 'player.xp', xp); xp = 0; }
 
   const player = { ...rawPlayer };
-  delete player.exp; delete player.gold; delete player.salt; delete player.gems;
+  delete player.exp; delete player.gold; delete player.silver;
+  delete player.salt; delete player.gems;
   player.name = typeof rawPlayer.name === 'string' ? rawPlayer.name
-    : (typeof src.name === 'string' ? src.name : '');
+    : (typeof root.name === 'string' && root === src ? root.name
+      : (typeof src.name === 'string' ? src.name : ''));
   player.level = level; player.xp = xp; player.hp = hp; player.maxHp = maxHp;
+  if (has(rawPlayer, 'lv')) player.lv = level; // 본편 lv 표기와 동기화
 
   const currencies = { ...rawCurrencies };
   for (const k of ['gold', 'salt', 'gems']) {
     const v = pickNumber([
       { value: rawCurrencies[k], label: `currencies.${k}` },
       { value: rawPlayer[k], label: `player.${k}` },
+      { value: root[k], label: k },
       { value: src[k], label: k },
     ], `currencies.${k}`, report);
     let amount = v === null ? 0 : Math.floor(v);
     if (amount < 0) { repair(report, 'negative_clamped', `currencies.${k}`, amount); amount = 0; }
     currencies[k] = amount;
   }
+  // 은화(silver) 잔액: 소수 그대로 보존한다. 버림/반올림 금지.
+  let silver = null;
+  let silverLabel = null;
+  let silverPresent = false;
+  for (const s of [
+    { value: rawCurrencies.silver, label: 'currencies.silver' },
+    { value: rawPlayer.silver, label: 'player.silver' },
+    { value: root.silver, label: 'silver' },
+    { value: src.silver, label: 'silver' },
+  ]) {
+    if (s.value === undefined || s.value === null) continue;
+    silverPresent = true;
+    const parsed = parseSilverValue(s.value);
+    if (parsed === null) {
+      repair(report, 'numeric_sanitized', 'currencies.silver', `${s.label}=${String(s.value)}`);
+      continue;
+    }
+    if (silver === null) { silver = parsed; silverLabel = s.label; }
+    else if (Number(parsed) !== Number(silver)) {
+      repair(report, 'conflicting_value_discarded', 'currencies.silver',
+        `${s.label}=${parsed} vs ${silverLabel}=${silver}`);
+    }
+  }
+  if (silverPresent) {
+    if (silver === null) silver = 0;
+    if (Number(silver) < 0) {
+      repair(report, 'negative_clamped', 'currencies.silver', silver);
+      silver = 0;
+    }
+    currencies.silver = silver;
+  } else {
+    delete currencies.silver;
+  }
 
   // 3) 아이템 수집: 임베디드 객체는 실체, 문자열/{uid}는 참조.
-  const equippedSrc = firstAlias(src, EQUIPPED_ALIASES);
-  const inventorySrc = firstAlias(src, INVENTORY_ALIASES);
-  const warehouseSrc = firstAlias(src, WAREHOUSE_ALIASES);
-  const unknownSrc = firstAlias(src, UNKNOWN_ALIASES);
+  // 중첩 루트에 없으면 최상위 래퍼에서도 찾는다.
+  const containerSource = (aliases) => {
+    const fromRoot = firstAlias(root, aliases);
+    return fromRoot.key !== null ? fromRoot : firstAlias(src, aliases);
+  };
+  const equippedSrc = containerSource(EQUIPPED_ALIASES);
+  const inventorySrc = containerSource(INVENTORY_ALIASES);
+  const warehouseSrc = containerSource(WAREHOUSE_ALIASES);
+  const unknownSrc = containerSource(UNKNOWN_ALIASES);
+  const registrySrc = containerSource(REGISTRY_ALIASES);
   const hasLocationFields = [equippedSrc, inventorySrc, warehouseSrc, unknownSrc]
     .some((s) => s.key !== null);
-  // v1 평면 items(위치 필드 없음)는 가방, 그 외 items는 레지스트리.
-  const registryIsInventory = !hasLocationFields && Array.isArray(src.items);
+  // v1 평면 items(위치 필드 없음)는 가방, 그 외 레지스트리는 참조가 위치를 정한다.
+  const registryIsInventory = !hasLocationFields && Array.isArray(registrySrc.value);
 
   const occurrences = []; // {item, uid, location, slot, order, fromUnknown}
   const references = []; // {uid, location, slot, path, order}
@@ -427,8 +593,8 @@ export function migrateSave(input) {
   collect(equippedSrc.value, 'equipped', equippedSrc.key || 'equipped');
   collect(inventorySrc.value, 'inventory', inventorySrc.key || 'inventory');
   collect(warehouseSrc.value, 'warehouse', warehouseSrc.key || 'warehouse');
-  if (registryIsInventory) collect(src.items, 'inventory', 'items');
-  else collect(src.items, null, 'items'); // 레지스트리: 위치는 참조/힌트로 결정
+  if (registryIsInventory) collect(registrySrc.value, 'inventory', registrySrc.key || 'items');
+  else collect(registrySrc.value, null, registrySrc.key || 'items'); // 레지스트리: 위치는 참조/힌트로 결정
   collect(unknownSrc.value, 'unknown', unknownSrc.key || 'unknownOwnership');
 
   // 4) uid 부여: 누락 시 결정적 생성, 중복 시 결정적 개명(실체는 모두 보존).
@@ -454,6 +620,8 @@ export function migrateSave(input) {
   const seenUids = new Set();
   for (const occ of occurrences) {
     const rawUid = normalizeUid(occ.item.uid);
+    occ.rawUid = rawUid;
+    occ.sourceLocation = occ.location;
     if (rawUid === null) {
       occ.uid = freshUid(null);
       repair(report, 'uid_generated', 'items', occ.uid);
@@ -523,6 +691,31 @@ export function migrateSave(input) {
     }
   }
 
+  // 5b) 같은 UID + 동일 내용 사본 격리: 출처를 구분할 수 없는 사본에 새 UID를
+  // 줘 둘 다 사용 가능하게 만들지 않는다. 수집 우선순위상 첫 실체만 남기고
+  // 나머지는 unknownOwnership으로 격리한다(삭제 아님). 내용이 다른 UID 충돌은
+  // 서로 다른 아이템으로 보고 개명된 채 둘 다 보존한다.
+  const primaryByRawUid = new Map();
+  for (const occ of occurrences) {
+    if (occ.rawUid !== null && !occ.quarantined && !primaryByRawUid.has(occ.rawUid)) {
+      primaryByRawUid.set(occ.rawUid, occ);
+    }
+  }
+  for (const occ of occurrences) {
+    if (occ.rawUid === null || occ.quarantined) continue;
+    const primary = primaryByRawUid.get(occ.rawUid);
+    if (!primary || primary === occ) continue;
+    if (stableContentKey(occ.item, true) !== stableContentKey(primary.item, true)) continue;
+    const from = occ.sourceLocation || 'registry';
+    occ.quarantined = true;
+    occ.location = 'unknown';
+    occ.slot = null;
+    occ.item.recoveryReason = 'duplicate_uid_copy';
+    repair(report, 'duplicate_uid_copy_quarantined', `items.${occ.uid}`,
+      `${occ.rawUid} copy in ${from} quarantined as ${occ.uid}; `
+      + `kept ${primary.sourceLocation || 'registry'} copy`);
+  }
+
   // 6) 참조 대조: 우선순위 순으로 위치 확정, 깨진/중복 참조 제거.
   references.sort((a, b) => (LOCATION_PRIORITY[a.location] - LOCATION_PRIORITY[b.location])
     || (a.order - b.order));
@@ -563,7 +756,16 @@ export function migrateSave(input) {
       continue;
     }
     if (occ.location !== null && occ.location !== 'unknown') {
-      if (occ.location !== ref.location || (ref.location === 'equipped' && occ.slot !== ref.slot)) {
+      // 더 강한 참조(예: 가방 실체를 가리키는 본편 장착 참조)는 실체를 그
+      // 위치로 승격해 참조를 보존한다. 약한/같은 참조는 중복으로 제거한다.
+      if (LOCATION_PRIORITY[ref.location] < LOCATION_PRIORITY[occ.location]) {
+        repair(report, 'location_promoted_by_reference', ref.path,
+          `${ref.uid}: ${occ.location} -> ${ref.location}`);
+        occ.placeOrder = ref.order;
+        if (ref.location === 'equipped') placeEquipped(occ, ref.slot, ref.path);
+        else { occ.location = ref.location; occ.slot = null; }
+      } else if (occ.location !== ref.location
+        || (ref.location === 'equipped' && occ.slot !== ref.slot)) {
         repair(report, 'duplicate_location_resolved', ref.path,
           `${ref.uid}: kept ${occ.location}, dropped ${ref.location}`);
       } else {
@@ -607,8 +809,9 @@ export function migrateSave(input) {
   }
 
   const consumedTop = new Set([
-    'version', 'schemaVersion', 'saveVersion', 'player', 'currencies', 'items',
-    'level', 'xp', 'exp', 'hp', 'maxHp', 'gold', 'salt', 'gems', 'name', 'meta',
+    'version', 'schemaVersion', 'saveVersion', 'v', 'currencies', 'meta',
+    'level', 'lv', 'xp', 'exp', 'hp', 'maxHp', 'gold', 'silver', 'salt', 'gems', 'name',
+    ...PLAYER_ALIASES, ...REGISTRY_ALIASES,
     ...INVENTORY_ALIASES, ...WAREHOUSE_ALIASES, ...EQUIPPED_ALIASES, ...UNKNOWN_ALIASES,
   ]);
   const candidate = {
@@ -622,11 +825,47 @@ export function migrateSave(input) {
     equipped,
     unknownOwnership: unknownItems.map((o) => o.item),
   };
-  // 그 외 최상위 필드(퀘스트/플래그/진행도 등)는 위생 처리된 채 보존한다.
-  for (const key of Object.keys(src)) {
-    if (!consumedTop.has(key)) candidate[key] = src[key];
+  if (silverPresent) candidate.silver = currencies.silver;
+  // 그 외 필드(phase/보상 기록/퀘스트/플래그/진행도 등)는 위생 처리된 채
+  // 보존한다. 중첩 루트였던 phase/state 자체는 다시 넣지 않고(낡은 사본 방지)
+  // 그 안의 비소비 필드를 후보 최상위로 올린다. 충돌 시 루트 값이 이긴다.
+  const applyExtras = (obj, isRoot) => {
+    for (const key of Object.keys(obj)) {
+      if (consumedTop.has(key)) continue;
+      if (!isRoot && key === rootKey) continue;
+      if (has(candidate, key)
+        && stableContentKey(candidate[key]) !== stableContentKey(obj[key])) {
+        repair(report, 'conflicting_value_discarded', key,
+          `kept ${isRoot ? 'nested root' : 'candidate'} value`);
+        if (!isRoot) continue;
+      }
+      candidate[key] = obj[key];
+    }
+  };
+  applyExtras(src, false);
+  if (root !== src) applyExtras(root, true);
+  if (rootKey === 'phase' && !has(candidate, 'phase')) {
+    const phaseName = [root.phase, root.current, root.phaseName]
+      .find((v) => typeof v === 'string' && v !== '');
+    candidate.phase = phaseName === undefined ? {} : phaseName;
   }
-  const rawMeta = isPlainObject(src.meta) ? src.meta : {};
+  // 보상 수령 기록 중복 제거(순서 보존): 기록 자체는 지우지 않는다.
+  for (const key of CLAIMED_REWARD_KEYS) {
+    if (!Array.isArray(candidate[key])) continue;
+    const seen = new Set();
+    const deduped = candidate[key].filter((entry) => {
+      if (typeof entry !== 'string' && typeof entry !== 'number') return true;
+      if (seen.has(entry)) return false;
+      seen.add(entry);
+      return true;
+    });
+    if (deduped.length !== candidate[key].length) {
+      repair(report, 'duplicate_reward_record_removed', key,
+        `${candidate[key].length - deduped.length} duplicate(s)`);
+      candidate[key] = deduped;
+    }
+  }
+  const rawMeta = [root.meta, src.meta].find((v) => isPlainObject(v)) || {};
   const prevFrom = toFiniteNumber(rawMeta.migratedFrom);
   candidate.meta = {
     ...rawMeta,
@@ -634,6 +873,14 @@ export function migrateSave(input) {
       && prevFrom >= SAVE_VERSION_MIN && prevFrom <= SAVE_VERSION_CURRENT
       ? prevFrom : fromVersion,
   };
+  // 본편 출처 기록(재마이그레이션 시 기존 기록 유지 -> 멱등).
+  if (!isPlainObject(candidate.meta.mainSave) && isMainGameSave(input)) {
+    candidate.meta.mainSave = {
+      v: MAIN_SAVE_VERSION,
+      nestedRoot: rootKey,
+      phase: typeof candidate.phase === 'string' ? candidate.phase : null,
+    };
+  }
 
   report.counts = {
     items: candidate.items.length,
@@ -659,7 +906,9 @@ export default {
   SAVE_VERSION_MIN,
   SAVE_VERSION_CURRENT,
   SUPPORTED_SAVE_VERSIONS,
+  MAIN_SAVE_VERSION,
   detectSaveVersion,
+  isMainGameSave,
   emptySave,
   migrateSave,
   migrateSaveToLatest,

@@ -2,8 +2,8 @@
 // 실행: node medieval-guild/qa/rpg_save_migrator_integrity_test.js
 import assert from 'node:assert/strict';
 import {
-  SAVE_VERSION_CURRENT, SUPPORTED_SAVE_VERSIONS,
-  detectSaveVersion, emptySave, migrateSave, validateSaveIntegrity,
+  SAVE_VERSION_CURRENT, SUPPORTED_SAVE_VERSIONS, MAIN_SAVE_VERSION,
+  detectSaveVersion, isMainGameSave, emptySave, migrateSave, validateSaveIntegrity,
 } from '../src/rpg/save_migrator_integrity.js';
 
 let pass = 0; let fail = 0;
@@ -496,6 +496,232 @@ check('numeric uid reference resolves to numeric-uid item', () => {
   });
   assert.deepEqual(r.save.inventory, ['42']);
   assert.equal(r.save.items[0].uid, '42');
+});
+
+// ---- 본편 저장 형태 (DOT 보완: v:1 / phase 중첩 / 중복 UID 사본) ----
+// 비식별 fixture: 본편 로더 형태(v:1, phase, hero.lv, bag 실체, equipped 슬롯→UID,
+// warehouse 실체, silver 소수 잔액, 보상 수령 기록)만 재현하고 실제 세이브 값은 없다.
+check('main save v:1 phase string: balance/rewards/equipped/warehouse preserved', () => {
+  const input = deepFreeze({
+    v: 1, phase: 'town', silver: 287.2089609,
+    hero: { cls: 'warrior', lv: 12, xp: 34, hp: 120, maxHp: 150 },
+    bag: [
+      { uid: 'gear-a', itemId: 'iron_sword', lv: 3, qty: 1, stats: { atk: 10 } },
+      { uid: 'gear-b', itemId: 'salt_charm', lv: 1 },
+    ],
+    warehouse: [{ uid: 'gear-c', itemId: 'old_relic', lv: 2 }],
+    equipped: { weapon: 'gear-a', ring: null },
+    claimedRewardIds: ['reward-1', 'reward-2'],
+    pendingDrops: [{ uid: 'drop-1', itemId: 'gem' }],
+  });
+  assert.equal(MAIN_SAVE_VERSION, 1);
+  assert.equal(detectSaveVersion(input), 1);
+  assert.equal(isMainGameSave(input), true);
+  const r = migrateOk(input);
+  assert.equal(r.report.fromVersion, 1);
+  assert.ok(!codes(r).includes('version_missing_assumed_v1'));
+  assert.equal(r.save.phase, 'town');
+  assert.equal(r.save.silver, 287.2089609); // 소수 잔액 버림/반올림 없음
+  assert.equal(r.save.currencies.silver, 287.2089609);
+  assert.equal(r.save.player.level, 12);
+  assert.equal(r.save.player.lv, 12);
+  assert.equal(r.save.player.cls, 'warrior');
+  // 가방 실체를 가리키는 장착 참조는 버리지 않고 실체를 장착으로 승격한다.
+  assert.deepEqual(r.save.equipped, { weapon: 'gear-a' });
+  assert.deepEqual(r.save.inventory, ['gear-b']);
+  assert.deepEqual(r.save.warehouse, ['gear-c']);
+  assert.deepEqual(r.save.claimedRewardIds, ['reward-1', 'reward-2']);
+  assert.deepEqual(r.save.pendingDrops, [{ uid: 'drop-1', itemId: 'gem' }]);
+  assert.deepEqual(r.save.meta.mainSave, { v: 1, nestedRoot: null, phase: 'town' });
+  assert.ok(codes(r).includes('location_promoted_by_reference'));
+  // 원본과 참조 공유 없음
+  r.save.claimedRewardIds.push('reward-3');
+  r.save.items[0].stats.atk = 999;
+  assert.deepEqual(input.claimedRewardIds, ['reward-1', 'reward-2']);
+  assert.equal(input.bag[0].stats.atk, 10);
+});
+
+check('main save phase nested root: unwrapped, refs and string silver preserved', () => {
+  const r = migrateOk({
+    v: 1,
+    phase: {
+      current: 'dungeon', silver: '123.4500',
+      hero: { lv: 5, xp: 1, hp: 50, maxHp: 80 },
+      bag: [{ uid: 'w', itemId: 'sword', lv: 2, stats: { atk: 7 } }],
+      warehouse: [{ uid: 'c', itemId: 'relic', lv: 1 }],
+      equipped: { weapon: 'w' },
+      claimedEventIds: ['evt-1'],
+    },
+  });
+  assert.equal(r.save.phase, 'dungeon');
+  assert.equal(r.save.silver, '123.4500'); // 십진 문자열 표기까지 보존
+  assert.equal(r.save.currencies.silver, '123.4500');
+  assert.deepEqual(r.save.equipped, { weapon: 'w' });
+  assert.deepEqual(r.save.warehouse, ['c']);
+  assert.deepEqual(r.save.claimedEventIds, ['evt-1']);
+  assert.equal(r.save.meta.mainSave.nestedRoot, 'phase');
+  assert.ok(codes(r).includes('nested_save_root_unwrapped'));
+});
+
+check('main save state nested root with top phase string', () => {
+  const r = migrateOk({
+    v: 1, phase: 'town',
+    state: {
+      silver: 10.5, hero: { lv: 3 },
+      bag: [{ uid: 'a', itemId: 'potion' }],
+      warehouse: [{ uid: 'b', itemId: 'relic' }],
+      equipped: {}, claimedRewardIds: ['r1'],
+    },
+  });
+  assert.equal(r.save.phase, 'town');
+  assert.equal(r.save.silver, 10.5);
+  assert.deepEqual(r.save.inventory, ['a']);
+  assert.deepEqual(r.save.warehouse, ['b']);
+  assert.deepEqual(r.save.claimedRewardIds, ['r1']);
+  assert.equal(r.save.meta.mainSave.nestedRoot, 'state');
+});
+
+check('main instances registry: equipped/warehouse uid refs preserved, unlocated quarantined', () => {
+  const r = migrateOk({
+    v: 1, phase: 'town', silver: 10.5, hero: { lv: 3 },
+    instances: [
+      { uid: 'a', itemId: 'sword', lv: 1 },
+      { uid: 'b', itemId: 'relic', lv: 1 },
+      { uid: 'lost', itemId: 'gem', lv: 1 },
+    ],
+    inventory: [], warehouse: ['b'], equipped: { weapon: 'a' },
+    claimedRewardIds: [],
+  });
+  assert.deepEqual(r.save.equipped, { weapon: 'a' });
+  assert.deepEqual(r.save.warehouse, ['b']);
+  assert.deepEqual(r.save.unknownOwnership.map((i) => i.uid), ['lost']);
+});
+
+check('same uid identical item in bag+warehouse: copy quarantined, not both usable', () => {
+  const sword = { uid: 'w', itemId: 'sword', lv: 2, qty: 1, stats: { atk: 7 } };
+  const r = migrateOk({
+    v: 1, phase: 'town', silver: 1, hero: { lv: 1 },
+    bag: [{ ...sword, stats: { atk: 7 } }],
+    warehouse: [{ ...sword, stats: { atk: 7 } }],
+    equipped: { weapon: 'w' },
+    claimedRewardIds: [],
+  });
+  assert.deepEqual(r.save.equipped, { weapon: 'w' });
+  assert.deepEqual(r.save.inventory, []);
+  assert.deepEqual(r.save.warehouse, []); // 사본이 새 UID로 창고에서 사용 가능해지지 않음
+  assert.equal(r.save.items.length, 1);
+  assert.equal(r.save.unknownOwnership.length, 1);
+  assert.equal(r.save.unknownOwnership[0].uid, 'w#2');
+  assert.equal(r.save.unknownOwnership[0].recoveryReason, 'duplicate_uid_copy');
+  assert.ok(codes(r).includes('duplicate_uid_copy_quarantined'));
+});
+
+check('identical copies x3 and alias-normalized copy: only first usable', () => {
+  const r = migrateOk({
+    version: 3, player: { level: 1 },
+    inventory: [{ uid: 'd', id: 'potion', qty: 2 }],
+    warehouse: [{ uid: 'd', itemId: 'potion', quantity: 2 }],
+    equipped: [{ slot: 'ring', uid: 'd', itemId: 'potion', qty: 2 }],
+  });
+  // 수집 우선순위 equipped가 원본, 가방/창고 사본은 둘 다 격리
+  assert.deepEqual(r.save.equipped, { ring: 'd' });
+  assert.deepEqual(r.save.inventory, []);
+  assert.deepEqual(r.save.warehouse, []);
+  assert.equal(r.save.items.length, 1);
+  assert.equal(r.save.unknownOwnership.length, 2);
+  assert.ok(r.save.unknownOwnership.every((i) => i.recoveryReason === 'duplicate_uid_copy'));
+});
+
+check('same uid different content still renamed and both kept (distinguishable)', () => {
+  const r = migrateOk({
+    v: 1, phase: 'town', hero: { lv: 1 },
+    bag: [{ uid: 'd', itemId: 'potion', lv: 1 }],
+    warehouse: [{ uid: 'd', itemId: 'elixir', lv: 1 }],
+    equipped: {},
+  });
+  assert.deepEqual(r.save.inventory, ['d']);
+  assert.deepEqual(r.save.warehouse, ['d#2']);
+  assert.equal(r.save.unknownOwnership.length, 0);
+  assert.ok(!codes(r).includes('duplicate_uid_copy_quarantined'));
+});
+
+check('equipped/inventory reference promotes warehouse embedded item', () => {
+  const r = migrateOk({
+    v: 1, phase: 'town', hero: { lv: 1 },
+    bag: [],
+    warehouse: [{ uid: 'w', itemId: 'sword', lv: 1 }, { uid: 'p', itemId: 'potion' }],
+    inventory: ['p'],
+    equipped: { weapon: 'w' },
+  });
+  assert.deepEqual(r.save.equipped, { weapon: 'w' });
+  assert.deepEqual(r.save.inventory, ['p']);
+  assert.deepEqual(r.save.warehouse, []);
+  assert.equal(codes(r).filter((c) => c === 'location_promoted_by_reference').length, 2);
+});
+
+check('silver decimal variants: hero silver, negative clamp, invalid, conflict', () => {
+  const heroSilver = migrateOk({
+    v: 1, phase: 'town', hero: { lv: 1, silver: 0.1 }, bag: [], warehouse: [], equipped: {},
+  });
+  assert.equal(heroSilver.save.silver, 0.1);
+  assert.equal(heroSilver.save.player.silver, undefined);
+  const negative = migrateOk({
+    v: 1, phase: 'town', silver: '-12.5', hero: { lv: 1 }, bag: [], warehouse: [], equipped: {},
+  });
+  assert.equal(negative.save.silver, 0);
+  assert.ok(codes(negative).includes('negative_clamped'));
+  const invalid = migrateOk({
+    v: 1, phase: 'town', silver: 'abc', hero: { lv: 1 }, bag: [], warehouse: [], equipped: {},
+  });
+  assert.equal(invalid.save.silver, 0);
+  assert.ok(codes(invalid).includes('numeric_sanitized'));
+  const conflict = migrateOk({
+    version: 6, player: { level: 1 },
+    currencies: { gold: 0, salt: 0, gems: 0, silver: 100.25 }, silver: 999,
+    items: [], inventory: [], warehouse: [], equipped: {}, unknownOwnership: [],
+  });
+  assert.equal(conflict.save.silver, 100.25);
+  assert.equal(conflict.save.currencies.silver, 100.25);
+  assert.ok(codes(conflict).includes('conflicting_value_discarded'));
+});
+
+check('reward ledger preserved, duplicate records removed once', () => {
+  const r = migrateOk({
+    v: 1, phase: 'town', hero: { lv: 1 }, bag: [], warehouse: [], equipped: {},
+    claimedRewardIds: ['r1', 'r2', 'r1'],
+    rewardLedger: { r1: { silver: 18 }, r2: { silver: 5 } },
+  });
+  assert.deepEqual(r.save.claimedRewardIds, ['r1', 'r2']);
+  assert.deepEqual(r.save.rewardLedger, { r1: { silver: 18 }, r2: { silver: 5 } });
+  assert.ok(codes(r).includes('duplicate_reward_record_removed'));
+});
+
+check('main version field: v future refused, broken v assumed legacy', () => {
+  assert.equal(detectSaveVersion({ v: 1 }), 1);
+  assert.equal(detectSaveVersion({ v: '1' }), 1);
+  assert.equal(migrateSave({ v: 7, phase: 'town' }).ok, false);
+  assert.equal(migrateSave({ v: 7, phase: 'town' }).reason, 'unsupported_future_version');
+  const broken = migrateOk({ v: 'x', phase: 'town', bag: [], warehouse: [], equipped: {} });
+  assert.equal(broken.report.fromVersion, 1);
+});
+
+check('validateSaveIntegrity catches silver/phase/reward candidate breaks', () => {
+  const base = migrateOk({
+    v: 1, phase: 'town', silver: 10.5, hero: { lv: 1 },
+    bag: [], warehouse: [], equipped: {}, claimedRewardIds: ['r1'],
+  }).save;
+  const broken = (mutate) => {
+    const s = JSON.parse(JSON.stringify(base));
+    mutate(s);
+    return validateSaveIntegrity(s);
+  };
+  assert.equal(broken((s) => { s.silver = -1; }).errors.some((e) => e.code === 'bad_silver'), true);
+  assert.equal(broken((s) => { s.silver = 999; }).errors.some((e) => e.code === 'silver_mismatch'), true);
+  assert.equal(broken((s) => { s.phase = ['town']; }).errors.some((e) => e.code === 'bad_phase'), true);
+  assert.equal(
+    broken((s) => { s.claimedRewardIds = ['r1', 'r1']; })
+      .errors.some((e) => e.code === 'duplicate_reward_record'), true);
+  assert.equal(broken((s) => { s.claimedRewardIds = 'r1'; }).ok, false);
 });
 
 console.log(`rpg_save_migrator_integrity_test: ${pass} pass, ${fail} fail`);
