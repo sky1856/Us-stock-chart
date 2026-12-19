@@ -109,8 +109,8 @@ function npcMats() {
     gemPink: new THREE.MeshStandardMaterial({ name: 'npc_gemPink', color: 0xffb4cc, emissive: 0xff5a92, emissiveIntensity: 1.9, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.94 }),
     haloGold: new THREE.MeshBasicMaterial({ name: 'npc_haloGold', color: 0xffd27a, toneMapped: false })
   };
-  m.gemPink.userData.ownMaterial = true; m.haloGold.userData.ownMaterial = true;
-  m.eyeWhite.userData.ownMaterial = m.eyeDark.userData.ownMaterial = m.eyeBrown.userData.ownMaterial = m.lip.userData.ownMaterial = m.browDark.userData.ownMaterial = true;
+  // _npcMats 는 모듈 공유 캐시(4 NPC가 같은 얼굴/발광 재질을 공유)이므로 인스턴스 소유(ownMaterial)로 표시하지 않는다.
+  // 표시하면 NPC 하나가 dispose 될 때마다 같은 재질이 다시 해제되어 중복 dispose가 난다. PBR 캐시처럼 앱 수명 동안 유지.
   _npcMats = m;
   return m;
 }

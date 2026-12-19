@@ -628,30 +628,31 @@ export function createDungeon(canvas, opts = {}) {
       return townEnvRT.texture;
     } catch (e) { townEnvRT = null; return null; }
   }
-  /* Batch 7 — 구 마을 에셋(asset_gate_waypoint·asset_stash·폴백 asset_forge/tavern) 정리 보완.
-     이 에셋들은 텍스처를 모두 인스턴스 안에서 새로 만들므로, dispose()가 놓친 맵까지 그룹에서 모아 해제한다(공유 엔진 TEX·SPRITES는 건드리지 않음 — 이 에셋들은 엔진 텍스처를 쓰지 않는다). */
+  /* Batch 7 — 구 마을 에셋(asset_gate_waypoint·asset_stash·폴백 asset_forge/tavern) 정리.
+     · 자체 정리(self-contained) 에셋(stash·gw)은 handle.dispose()가 소유 지오메트리·재질·텍스처를 정확히 1회 해제한다.
+       외부 스윕을 겹쳐 돌리지 않고 타이머 재스윕도 없다 — 종료 후 늦게 도착한 비동기 텍스처는 각 에셋 로더 콜백의
+       disposed 가드가 그룹에 붙이지 않고 그 자리에서 1회만 해제한다.
+     · 구 폴백(asset_forge/tavern)처럼 dispose()가 일부 맵만 놓는 핸들에만 외부 스윕을 보조로 1회 수행하며,
+       핸들당 1회 호출로 제한한다(중복 dispose 방지).
+     공유 엔진 TEX·SPRITES/PBR/fx 캐시는 이 경로에서 건드리지 않는다. */
   function disposeLegacyVillageAsset(handle) {
-    if (!handle) return;
-    const collectTexs = (h) => {
-      const texs = new Set();
-      try {
-        if (h.group && h.group.traverse) {
-          h.group.traverse((o) => {
-            const ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
-            for (const m of ms) {
-              if (!m) continue;
-              for (const k of ['map', 'alphaMap', 'aoMap', 'bumpMap', 'emissiveMap', 'envMap', 'lightMap', 'metalnessMap', 'normalMap', 'roughnessMap', 'specularMap']) { const t = m[k]; if (t && t.isTexture) texs.add(t); }
-            }
-          });
-        }
-      } catch (e) { /* noop */ }
-      return texs;
-    };
-    const texs = collectTexs(handle);
+    if (!handle || handle.__legacyVillageDisposed) return;
+    handle.__legacyVillageDisposed = true;
     try { if (handle.dispose) handle.dispose(); } catch (e) { /* noop */ }
+    if (handle.__selfContainedDispose) return;
+    const texs = new Set();
+    try {
+      if (handle.group && handle.group.traverse) {
+        handle.group.traverse((o) => {
+          const ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+          for (const m of ms) {
+            if (!m) continue;
+            for (const k of ['map', 'alphaMap', 'aoMap', 'bumpMap', 'emissiveMap', 'envMap', 'lightMap', 'metalnessMap', 'normalMap', 'roughnessMap', 'specularMap']) { const t = m[k]; if (t && t.isTexture) texs.add(t); }
+          }
+        });
+      }
+    } catch (e) { /* noop */ }
     for (const t of texs) { try { if (t && t.dispose) t.dispose(); } catch (e) { /* noop */ } }
-    // 비동기 TextureLoader(tex-gate.png·tex-stash.png) 콜백과의 경합 대응 — 잔여 맵을 한 번 더 걷어낸다
-    setTimeout(() => { try { for (const t of collectTexs(handle)) { if (t && t.dispose) t.dispose(); } } catch (e) { /* noop */ } }, 1200);
   }
   let fieldBiome = null;
   let projPool = null;

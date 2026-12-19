@@ -248,16 +248,19 @@ export function createGate(opts = {}) {
   group.name = 'asset_gate';
   group.userData.assetId = 'gate';
 
-  const geos = [], mats = [];
-  const track = (g) => { geos.push(g); return g; };
+  const geos = new Set(), mats = [];   // 공유 지오메트리도 1회만 해제
+  const texs = new Set();              // 인스턴스 소유 텍스처(폴백·비동기 로드·크롭) — dispose 시 정확히 1회만 해제
+  const ownTex = (t) => { if (t) texs.add(t); return t; };
+  let disposed = false;                // 종료 세대 가드 — 비동기 로더 콜백이 종료 후 도착하면 그룹에 붙이지 않고 즉시 1회 해제
+  const track = (g) => { geos.add(g); return g; };
   const mat = (m) => { mats.push(m); return m; };
   const mesh = (geo, m, parent = group, shadow = true) => { const ms = new THREE.Mesh(track(geo), m); ms.castShadow = shadow; ms.receiveShadow = shadow; parent.add(ms); return ms; };
 
   /* ── 재질 ─────────────────────────────────────────────── */
-  const stoneFallback = fallbackStoneTex();
-  const stoneFallbackBox = fallbackStoneTex(); stoneFallbackBox.repeat.set(2.2, 4.4);
-  const stoneFallbackDark = fallbackStoneTex(); stoneFallbackDark.repeat.set(2.4, 1.5);
-  const stoneFallbackCool = fallbackStoneTex(); stoneFallbackCool.repeat.set(1.2, 2.4);
+  const stoneFallback = ownTex(fallbackStoneTex());
+  const stoneFallbackBox = ownTex(fallbackStoneTex()); stoneFallbackBox.repeat.set(2.2, 4.4);
+  const stoneFallbackDark = ownTex(fallbackStoneTex()); stoneFallbackDark.repeat.set(2.4, 1.5);
+  const stoneFallbackCool = ownTex(fallbackStoneTex()); stoneFallbackCool.repeat.set(1.2, 2.4);
   const stoneMat = mat(new THREE.MeshStandardMaterial({ color: 0xc9d0de, map: stoneFallback, roughness: 0.94, metalness: 0.04 }));
   const stoneBoxMat = mat(new THREE.MeshStandardMaterial({ color: 0xb4bfd2, map: stoneFallbackBox, roughness: 0.93, metalness: 0.05 }));
   const stoneDark = mat(new THREE.MeshStandardMaterial({ color: 0x6f7788, map: stoneFallbackDark, roughness: 0.96, metalness: 0.04 }));
@@ -271,8 +274,8 @@ export function createGate(opts = {}) {
   const coalMat = mat(new THREE.MeshStandardMaterial({ color: 0x351006, emissive: 0xff7a1e, emissiveIntensity: 2.3, roughness: 0.55 }));
   const cavityMat = mat(new THREE.MeshBasicMaterial({ color: 0x04060a }));
 
-  const glowWarmTex = radialGlowTex('rgba(255,238,200,1)', 'rgba(255,150,55,0.55)');
-  const flameTexBase = flameTex();
+  const glowWarmTex = ownTex(radialGlowTex('rgba(255,238,200,1)', 'rgba(255,150,55,0.55)'));
+  const flameTexBase = ownTex(flameTex());
 
   /* ── 1) 첨두 고딕 석조 아치 (압출 메시) ───────────────── */
   const archShape = new THREE.Shape();
@@ -504,7 +507,7 @@ export function createGate(opts = {}) {
   blackout.position.set(0, 3.2, -0.95);
 
   /* ── 6) 접촉 그림자 ───────────────────────────────────── */
-  const shadeMat = mat(new THREE.MeshBasicMaterial({ map: shadowTex(), transparent: true, opacity: 0.66, depthWrite: false }));
+  const shadeMat = mat(new THREE.MeshBasicMaterial({ map: ownTex(shadowTex()), transparent: true, opacity: 0.66, depthWrite: false }));
   const shade = mesh(new THREE.PlaneGeometry(13.5, 5.2), shadeMat, group, false);
   shade.rotation.x = -Math.PI / 2; shade.position.set(0, 0.006, 0.55); shade.renderOrder = -1;
 
@@ -513,6 +516,13 @@ export function createGate(opts = {}) {
   const ready = new Promise((resolve) => {
     const loader = new THREE.TextureLoader();
     loader.load(texUrl, (tex) => {
+      // 종료(dispose) 이후 도착한 텍스처는 종료된 그룹/재질에 붙이지 않고 여기서 1회만 즉시 해제한다.
+      if (disposed) {
+        try { tex.dispose(); } catch (e) { /* noop */ }
+        resolve({ ok: false, disposed: true, textureLoaded: false, url: texUrl });
+        return;
+      }
+      ownTex(tex);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 8;
       textureLoaded = true;
@@ -520,15 +530,15 @@ export function createGate(opts = {}) {
       backdropMat.color.set(0x828c9e);
       backdropMat.needsUpdate = true;
       // 아치·탑 석조: 같은 원화의 벽돌 영역 크롭(압출 UV는 월드 좌표 단위 → repeat로 타일 크기 조절) — 한밤의 푸른 회색 톤
-      stoneMat.map = cropTex(tex.image, 0.19, 0.015, 0.24, 0.17, 0.34, 0.34); stoneMat.color.set(0x9fb0d0); stoneMat.needsUpdate = true;
-      stoneBoxMat.map = cropTex(tex.image, 0.19, 0.015, 0.24, 0.17, 1.9, 3.8); stoneBoxMat.color.set(0x8fa5d0); stoneBoxMat.needsUpdate = true;
-      stoneDark.map = cropTex(tex.image, 0.19, 0.015, 0.24, 0.17, 2.4, 1.5); stoneDark.color.set(0x6c7a99); stoneDark.needsUpdate = true;
-      stoneCool.map = cropTex(tex.image, 0.02, 0.28, 0.11, 0.22, 1.2, 2.4); stoneCool.color.set(0x90a2c6); stoneCool.needsUpdate = true;
+      stoneMat.map = ownTex(cropTex(tex.image, 0.19, 0.015, 0.24, 0.17, 0.34, 0.34)); stoneMat.color.set(0x9fb0d0); stoneMat.needsUpdate = true;
+      stoneBoxMat.map = ownTex(cropTex(tex.image, 0.19, 0.015, 0.24, 0.17, 1.9, 3.8)); stoneBoxMat.color.set(0x8fa5d0); stoneBoxMat.needsUpdate = true;
+      stoneDark.map = ownTex(cropTex(tex.image, 0.19, 0.015, 0.24, 0.17, 2.4, 1.5)); stoneDark.color.set(0x6c7a99); stoneDark.needsUpdate = true;
+      stoneCool.map = ownTex(cropTex(tex.image, 0.02, 0.28, 0.11, 0.22, 1.2, 2.4)); stoneCool.color.set(0x90a2c6); stoneCool.needsUpdate = true;
       // 철창 재질에 원화의 철창 음영을 옅게
-      const ironCrop = cropTex(tex.image, 0.36, 0.53, 0.1, 0.12, 2.2, 2.2);
+      const ironCrop = ownTex(cropTex(tex.image, 0.36, 0.53, 0.1, 0.12, 2.2, 2.2));
       ironMat.map = ironCrop; ironMat.color.set(0x6c7686); ironMat.needsUpdate = true;
       resolve({ ok: true, textureLoaded: true, url: texUrl });
-    }, undefined, () => resolve({ ok: false, textureLoaded: false, url: texUrl }));
+    }, undefined, () => resolve({ ok: false, disposed, textureLoaded: false, url: texUrl }));
   });
 
   /* ── 8) 애니메이션 훅 ─────────────────────────────────── */
@@ -574,13 +584,12 @@ export function createGate(opts = {}) {
   }
 
   function dispose() {
-    for (const g of geos) g.dispose();
-    for (const m of mats) m.dispose();
-    const fbs = [stoneFallback, stoneFallbackBox, stoneFallbackDark, stoneFallbackCool];
-    const fset = new Set(fbs);
-    for (const m of [stoneMat, stoneBoxMat, stoneDark, stoneCool]) if (m.map && !fset.has(m.map)) m.map.dispose();
-    for (const t of fbs) t.dispose();
-    glowWarmTex.dispose(); flameTexBase.dispose();
+    if (disposed) return;               // 멱등 — 외부 스윕 없이 자체 1회 해제
+    disposed = true;
+    for (const g of geos) { try { g.dispose(); } catch (e) { /* noop */ } }
+    for (const m of mats) { try { m.dispose(); } catch (e) { /* noop */ } }
+    for (const t of texs) { try { t.dispose(); } catch (e) { /* noop */ } }
+    texs.clear();
   }
 
   update(0, 0);
@@ -594,6 +603,7 @@ export function createGate(opts = {}) {
     get openT() { return openT; },
     get textureLoaded() { return textureLoaded; },
     ready, dispose,
+    __selfContainedDispose: true,       // 모든 소유 지오메트리·재질·텍스처를 dispose()가 정확히 1회 해제
   };
   group.userData.handle = handle;
   return handle;
@@ -618,22 +628,25 @@ export function createWaypoint(opts = {}) {
   group.name = 'asset_waypoint';
   group.userData.assetId = 'waypoint';
 
-  const geos = [], mats = [];
-  const track = (g) => { geos.push(g); return g; };
+  const geos = new Set(), mats = [];
+  const texs = new Set();
+  const ownTex = (t) => { if (t) texs.add(t); return t; };
+  let disposed = false;
+  const track = (g) => { geos.add(g); return g; };
   const mat = (m) => { mats.push(m); return m; };
   const mesh = (geo, m, parent = group, shadow = true) => { const ms = new THREE.Mesh(track(geo), m); ms.castShadow = shadow; ms.receiveShadow = shadow; parent.add(ms); return ms; };
 
-  const stoneFallback = fallbackStoneTex();
+  const stoneFallback = ownTex(fallbackStoneTex());
   const stoneMat = mat(new THREE.MeshStandardMaterial({ color: 0x5b6274, map: stoneFallback, roughness: 0.93, metalness: 0.05 }));
   const stoneTrim = mat(new THREE.MeshStandardMaterial({ color: 0x8d96aa, map: stoneFallback, roughness: 0.88, metalness: 0.08 }));
   const goldMat = mat(new THREE.MeshStandardMaterial({ color: 0xb98c3e, metalness: 0.9, roughness: 0.32, emissive: 0x3a2408, emissiveIntensity: 0.5 }));
   const blueSt = mat(new THREE.MeshStandardMaterial({ color: 0x14304a, emissive: 0x5cc0ff, emissiveIntensity: 1.8, roughness: 0.25, metalness: 0.2 }));
   const crystalMat = mat(new THREE.MeshStandardMaterial({ color: 0x1a3c60, emissive: 0x58b8f5, emissiveIntensity: 1.35, roughness: 0.22, metalness: 0.25 }));
 
-  const glowBlueTex = radialGlowTex('rgba(225,246,255,1)', 'rgba(70,155,255,0.55)');
-  const beamT = beamTex();
-  const outerT = waypointOuterTex();
-  const sigilT = waypointSigilTex();
+  const glowBlueTex = ownTex(radialGlowTex('rgba(225,246,255,1)', 'rgba(70,155,255,0.55)'));
+  const beamT = ownTex(beamTex());
+  const outerT = ownTex(waypointOuterTex());
+  const sigilT = ownTex(waypointSigilTex());
 
   /* ── 1) 석조 원반 대좌 ───────────────────────────────── */
   const base = mesh(new THREE.CylinderGeometry(1.98, 2.1, 0.14, 44), stoneMat);
@@ -781,9 +794,12 @@ export function createWaypoint(opts = {}) {
   }
 
   function dispose() {
-    for (const g of geos) g.dispose();
-    for (const m of mats) m.dispose();
-    stoneFallback.dispose(); glowBlueTex.dispose(); beamT.dispose(); outerT.dispose(); sigilT.dispose();
+    if (disposed) return;
+    disposed = true;
+    for (const g of geos) { try { g.dispose(); } catch (e) { /* noop */ } }
+    for (const m of mats) { try { m.dispose(); } catch (e) { /* noop */ } }
+    for (const t of texs) { try { t.dispose(); } catch (e) { /* noop */ } }
+    texs.clear();
   }
 
   update(0, 0);
@@ -797,6 +813,7 @@ export function createWaypoint(opts = {}) {
     get activeLevel() { return activeLevel; },
     ready: Promise.resolve(true),
     dispose,
+    __selfContainedDispose: true,
   };
   group.userData.handle = handle;
   return handle;
@@ -838,7 +855,12 @@ export function createGateWaypoint(opts = {}) {
     gate.update(time, dt);
     waypoint.update(time, dt);
   }
-  function dispose() { gate.dispose(); waypoint.dispose(); }
+  let disposed = false;
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    gate.dispose(); waypoint.dispose();
+  }
 
   update(0, 0);
 
@@ -847,6 +869,7 @@ export function createGateWaypoint(opts = {}) {
     update, setGateOpen, setWaypointActive,
     get isGateOpen() { return gateOpenState; },
     ready, dispose,
+    __selfContainedDispose: true,
   };
   group.userData.handle = handle;
   return handle;
