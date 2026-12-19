@@ -15,7 +15,7 @@ const eq = (a, b, label) => check(a === b, `${label} (got ${JSON.stringify(a)}, 
 
 /* 카탈로그 형태 */
 eq(WEAPON_CATALOG_3D_HANDS.length, 5, '무기 5종');
-eq(WEAPON_CATALOG_3D_HANDS.map((w) => w.name).join(','), '장검,도끼,활,지팡이,단검', '무기 이름 5종');
+eq(WEAPON_CATALOG_3D_HANDS.map((w) => w.id).join(','), 'dg_c_sword,dg_r_ember,dg_r_axe,dg_l_hellfire,dg_l_doom', '본편 DUNGEON_GEAR 무기 id 5종');
 check(WEAPON_CATALOG_3D_HANDS.every((w) => w.hands === 1 || w.hands === 2), '전 항목 hands 1|2 명시');
 check(WEAPON_CATALOG_3D_HANDS.every((w) => w.socket === WEAPON_SOCKET), '전 항목 R_SwordSocket');
 check(WEAPON_CATALOG_3D_HANDS.every((w) => w.id && w.grade), '전 항목 id/grade 참조');
@@ -51,13 +51,13 @@ eq(simNoHands.scope, 'engine_preview_only', '시뮬레이션 preview 범위');
 
 /* 제안 카탈로그 시뮬레이션: 한손 2 bound, 양손 3 억제 */
 const sim = simulateCatalogShieldBindings();
-eq(sim.boundCount, 2, '한손(장검/단검) bound 2');
-eq(sim.suppressedCount, 3, '양손(도끼/활/지팡이) 억제 3');
-eq(sim.heldCount, 0, 'held 0');
+eq(sim.boundCount, 1, '뷰어 후보 한손(잿불 장검) bound 1');
+eq(sim.suppressedCount, 2, '양손(도끼/지옥불) 억제 2');
+eq(sim.heldCount, 2, '뷰어 미매핑 한손 held 2');
 
 /* 결합 판정 */
-const sword = lookupWeapon('weapon_longsword').entry;
-const bow = lookupWeapon('weapon_bow').entry;
+const sword = lookupWeapon('dg_r_ember').entry;
+const bow = lookupWeapon('dg_r_axe').entry;
 eq(resolveShieldBinding(sword, true).bound, true, '한손+방패 허용');
 eq(resolveShieldBinding(sword, true).status, 'allowed_one_handed', '한손 상태');
 eq(resolveShieldBinding(bow, true).bound, false, '양손+방패 억제');
@@ -87,14 +87,14 @@ check(vWrong.issues.some((i) => i.code === 'socket_mismatch'), 'socket_mismatch 
 const dup = [...WEAPON_CATALOG_3D_HANDS, { ...WEAPON_CATALOG_3D_HANDS[0] }];
 eq(validateWeaponCatalog(dup).ok, false, '중복 id 검증 실패');
 check(validateWeaponCatalog(dup).issues.some((i) => i.code === 'duplicate_catalog_id'), 'duplicate 이슈');
-eq(lookupWeapon('weapon_longsword', dup).duplicate, true, '중복 id 조회 fail-closed');
-eq(resolveShieldBindingById('weapon_longsword', true, dup).held, true, '중복 id 결합 held');
+eq(lookupWeapon('dg_c_sword', dup).duplicate, true, '중복 id 조회 fail-closed');
+eq(resolveShieldBindingById('dg_c_sword', true, dup).held, true, '중복 id 결합 held');
 eq(lookupWeapon('no_such_weapon').found, false, '알 수 없는 무기');
 eq(resolveShieldBindingById('no_such_weapon', true).held, true, '알 수 없는 무기 held');
 eq(resolveShieldBindingById('no_such_weapon', true).bound, false, '알 수 없는 무기 bound:false');
 eq(resolveShieldBindingById(null, true).status, 'allowed_shield_only', 'id 없음+방패=방패만 허용');
-eq(resolveShieldBindingById('weapon_dagger', true).bound, true, '단검+방패 허용');
-eq(resolveShieldBindingById('weapon_staff', true).bound, false, '지팡이+방패 억제');
+eq(resolveShieldBindingById('dg_r_ember', true).bound, true, '잿불 장검+방패 프리뷰 허용');
+eq(resolveShieldBindingById('dg_l_hellfire', true).bound, false, '지옥불+방패 억제');
 
 /* 등급/형태 검증 */
 eq(validateWeaponCatalog([{ id: 'a', name: 'x', hands: 1, socket: WEAPON_SOCKET, grade: 'mythic' }]).ok,
@@ -119,6 +119,24 @@ validateWeaponCatalog(input);
 eq(JSON.stringify(input), before, '입력 무변경');
 eq(SHIELD_BINDING_POLICY.unknownHands, 'held', '정책 unknownHands=held');
 eq(SHIELD_BINDING_POLICY.shieldOnly, 'allowed', '정책 방패만 허용');
+
+
+/* DOT 7860921181: 본편 id → 실제 뷰어 id 매핑/미매핑 fail-closed */
+check(WEAPON_CATALOG_3D_HANDS.filter((w) => w.viewerId === 'flame_sword').length === 2,
+  'flame_sword 후보 2종');
+check(WEAPON_CATALOG_3D_HANDS.filter((w) => w.viewerId === null && w.viewerStatus === 'unmapped').length === 3,
+  '미매핑 3종 viewerId:null');
+eq(resolveShieldBindingById('dg_c_sword', true).status, 'held_viewer_unmapped', '미매핑 무기+방패 held');
+eq(SHIELD_CATALOG_REF.mainId, null, '본편 방패 id 없음');
+check(SHIELD_CATALOG_REF.viewerCandidates.join(',') === 'gold_kite_shield,thorn_round_shield',
+  '방패 뷰어 후보 실제 id');
+eq(validateWeaponCatalog([{ id: 'dg_r_ember', name: 'x', hands: 1, socket: WEAPON_SOCKET, grade: 'rare', viewerId: 'fake_sword' }]).ok,
+  false, '39_items 밖 viewerId 거부');
+eq(snap.verification.dataDefinitionChecked, true, '정의 대조 단계');
+eq(snap.verification.loadVerified, false, '로드 미검증 구분');
+eq(snap.verification.equipVerified, false, '장착 미검증 구분');
+eq(snap.verification.judgementVerified, false, '판정 미검증 구분');
+eq(snap.socketParentJoints.R_SwordSocket, 'R_Hand', '무기 소켓 부모 본');
 
 console.log(`item_catalog_3d_hands: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

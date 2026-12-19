@@ -16,11 +16,11 @@
 //    중복 id, 소켓 불일치는 전부 fail-closed(held/거부)로 처리한다.
 //  - 결과는 본편 통합 전 preview 범위이며 mainVerified:false 를 유지한다.
 //
-// 한계 (미검증 명시): 실제 장착·저장·3D 렌더는 이 모듈 범위 밖이며
-//  검증되지 않았다. 아래 hands 배정(장검1/도끼2/활2/지팡이2/단검1)과
-//  참조 id 는 본편 카탈로그(DUNGEON_GEAR 등)에 반영·확인되기 전까지
-//  제안값이다. 본편 반영 시 실제 itemId 로 id 를 교체하고, 닷 검수 후
-//  장착→저장→재로드→렌더 실기기 확인을 거쳐야 mainVerified 로 승격된다.
+// DOT 검수 7860921181 반영: id 는 본편 DUNGEON_GEAR 무기 id 로 교체했고,
+//  viewerId 는 tools/darkchoco-v4/39_items.js 실제 등록 id(또는 null)만 쓴다.
+//  대응 뷰어 아이템이 없는 본편 무기는 viewerId:null·unmapped 로 fail-closed
+//  한다(비슷한 아이템으로 거짓 등가 매핑 금지). hands 배정은 여전히 제안값.
+//  데이터 정의 대조 통과 ≠ 로드/장착/판정 통과: VERIFICATION_LEVELS 참조.
 //
 // 순수 ES module: DOM·Math.random·타이머·네트워크 없음. 입력 무변경,
 // 모든 반환값은 깊은 복사 + 동결(freeze)되어 호출 측 변경이 원본에 닿지 않는다.
@@ -57,6 +57,32 @@ export const GRADE_LABEL_KO = Object.freeze({
   common: '일반', rare: '희귀', legendary: '전설',
 });
 
+// 실제 뷰어 아이템 (base 73f3d11, tools/darkchoco-v4/39_items.js ITEMS.define,
+// V4.getEquipInfo 후보 = 소켓별 slotsFor). 이 목록 밖 id 는 뷰어에 없다.
+export const VIEWER_HAND_ITEMS = Object.freeze([
+  Object.freeze({ id: 'flame_sword', slotKind: 'weapon', slots: Object.freeze(['R_SwordSocket']) }),
+  Object.freeze({ id: 'frost_bow', slotKind: 'weapon', slots: Object.freeze(['R_SwordSocket']) }),
+  Object.freeze({ id: 'rune_staff', slotKind: 'weapon', slots: Object.freeze(['R_SwordSocket']) }),
+  Object.freeze({ id: 'shadow_daggers', slotKind: 'weapon', slots: Object.freeze(['R_SwordSocket', 'L_ShieldSocket']) }),
+  Object.freeze({ id: 'storm_spear', slotKind: 'weapon', slots: Object.freeze(['R_SwordSocket']) }),
+  Object.freeze({ id: 'gold_kite_shield', slotKind: 'shield', slots: Object.freeze(['L_ShieldSocket']) }),
+  Object.freeze({ id: 'thorn_round_shield', slotKind: 'shield', slots: Object.freeze(['L_ShieldSocket']) }),
+]);
+export const VIEWER_EQUIP_CANDIDATES = Object.freeze({
+  R_SwordSocket: Object.freeze(['flame_sword', 'frost_bow', 'rune_staff', 'shadow_daggers', 'storm_spear']),
+  L_ShieldSocket: Object.freeze(['shadow_daggers', 'gold_kite_shield', 'thorn_round_shield']),
+});
+// 소켓 부모 본 (30_character.js SOCKETS_BY_CLASS, 직업 공통 이름/본).
+export const SOCKET_PARENT_JOINTS = Object.freeze({
+  R_SwordSocket: 'R_Hand', L_ShieldSocket: 'L_Hand',
+});
+// 검증 단계 구분: 정의 대조만 했고 실물 GLB 로드·장착·판정은 미검증이다.
+export const VERIFICATION_LEVELS = Object.freeze({
+  dataDefinitionChecked: true, assetPresentAtBase: false,
+  loadVerified: false, equipVerified: false,
+  judgementVerified: false, renderVerified: false,
+});
+
 export const HANDS_REASONS = Object.freeze({
   UNKNOWN_WEAPON: 'unknown_weapon',
   HANDS_MISSING: 'hands_missing_shield_held',
@@ -70,6 +96,8 @@ export const HANDS_REASONS = Object.freeze({
   INVALID_GRADE: 'invalid_grade_ref',
   INVALID_CATALOG: 'invalid_catalog',
   EMPTY: 'empty',
+  VIEWER_UNMAPPED: 'viewer_unmapped_held',
+  VIEWER_UNKNOWN: 'viewer_id_not_in_39_items',
 });
 
 /* ── 무기 카탈로그 참조표 (제안) ──────────────────────────────── */
@@ -78,29 +106,37 @@ export const HANDS_REASONS = Object.freeze({
 //  - grade: 등급 참조 표기(common/rare/legendary). 실제 인스턴스 등급은
 //    본편 카탈로그가 기준이며 여기서 확정하지 않는다.
 //  - socket: 무기는 전부 R_SwordSocket. 다른 값이면 소켓 불일치로 거부.
+// 본편 DUNGEON_GEAR 무기 5종 (src/dungeon/rules.js, base 73f3d11).
+// viewerStatus: candidate_preview = 의미상 후보일 뿐 등가·장착 검증 아님,
+// unmapped = 대응 뷰어 아이템 없음(도끼/일반검/파멸검) → 프리뷰 held.
 export const WEAPON_CATALOG_3D_HANDS = Object.freeze([
-  Object.freeze({ id: 'weapon_longsword', name: '장검', kind: 'longsword', hands: 1, socket: WEAPON_SOCKET, grade: 'common' }),
-  Object.freeze({ id: 'weapon_axe', name: '도끼', kind: 'axe', hands: 2, socket: WEAPON_SOCKET, grade: 'common' }),
-  Object.freeze({ id: 'weapon_bow', name: '활', kind: 'bow', hands: 2, socket: WEAPON_SOCKET, grade: 'common' }),
-  Object.freeze({ id: 'weapon_staff', name: '지팡이', kind: 'staff', hands: 2, socket: WEAPON_SOCKET, grade: 'common' }),
-  Object.freeze({ id: 'weapon_dagger', name: '단검', kind: 'dagger', hands: 1, socket: WEAPON_SOCKET, grade: 'common' }),
+  Object.freeze({ id: 'dg_c_sword', name: '녹슨 철검', kind: 'sword', hands: 1, socket: WEAPON_SOCKET, grade: 'common', viewerId: null, viewerStatus: 'unmapped' }),
+  Object.freeze({ id: 'dg_r_ember', name: '잿불 장검', kind: 'longsword', hands: 1, socket: WEAPON_SOCKET, grade: 'rare', viewerId: 'flame_sword', viewerStatus: 'candidate_preview' }),
+  Object.freeze({ id: 'dg_r_axe', name: '핏빛 도끼', kind: 'axe', hands: 2, socket: WEAPON_SOCKET, grade: 'rare', viewerId: null, viewerStatus: 'unmapped' }),
+  Object.freeze({ id: 'dg_l_hellfire', name: '지옥불 파괴자', kind: 'greatsword', hands: 2, socket: WEAPON_SOCKET, grade: 'legendary', viewerId: 'flame_sword', viewerStatus: 'candidate_preview' }),
+  Object.freeze({ id: 'dg_l_doom', name: '파멸의 절단자', kind: 'sword', hands: 1, socket: WEAPON_SOCKET, grade: 'legendary', viewerId: null, viewerStatus: 'unmapped' }),
 ]);
 
 // 방패 참조 항목: L_ShieldSocket 고정. 방패 자체에는 hands 개념이 없다.
+// 본편 DUNGEON_GEAR/GEAR_ITEMS 에 방패 id·슬롯이 없다 → mainId:null 프리뷰.
 export const SHIELD_CATALOG_REF = Object.freeze({
-  id: 'shield_ref', name: '방패', kind: 'shield', socket: SHIELD_SOCKET, grade: 'common',
+  id: null, mainId: null, name: '방패', kind: 'shield', socket: SHIELD_SOCKET, grade: null,
+  viewerCandidates: Object.freeze(['gold_kite_shield', 'thorn_round_shield']),
+  viewerStatus: 'candidate_preview',
 });
 
 // 소켓 프리셋 매핑 명시: 소켓 → 허용 슬롯/손 규칙.
 export const SOCKET_PRESETS = Object.freeze({
   [WEAPON_SOCKET]: Object.freeze({
     socket: WEAPON_SOCKET, slot: 'weapon', scope: CATALOG_SCOPE,
-    acceptsKinds: Object.freeze(['longsword', 'axe', 'bow', 'staff', 'dagger']),
+    acceptsKinds: Object.freeze(['sword', 'longsword', 'axe', 'greatsword']),
+    parentJoint: 'R_Hand', viewerCandidates: VIEWER_EQUIP_CANDIDATES.R_SwordSocket,
     handsRule: 'hands_1_or_2_explicit',
   }),
   [SHIELD_SOCKET]: Object.freeze({
     socket: SHIELD_SOCKET, slot: 'shield', scope: CATALOG_SCOPE,
     acceptsKinds: Object.freeze(['shield']),
+    parentJoint: 'L_Hand', viewerCandidates: VIEWER_EQUIP_CANDIDATES.L_ShieldSocket,
     handsRule: 'bound_only_if_no_weapon_or_hands_1',
   }),
 });
@@ -181,6 +217,13 @@ export function validateWeaponCatalog(catalog) {
     if (grade !== undefined && grade !== null && !GRADE_REFS.includes(grade)) {
       issue(HANDS_REASONS.INVALID_GRADE, 'error', { id, grade: typeof grade === 'string' ? grade : null });
     }
+    const viewerId = safeGet(entry, 'viewerId');
+    if (viewerId !== undefined && viewerId !== null) {
+      const viewer = VIEWER_HAND_ITEMS.find((v) => v.id === viewerId);
+      if (!viewer || !viewer.slots.includes(WEAPON_SOCKET)) {
+        issue(HANDS_REASONS.VIEWER_UNKNOWN, 'error', { id, viewerId: typeof viewerId === 'string' ? viewerId : null });
+      }
+    }
     const { state } = classifyHands(entry);
     if (state === 'missing') issue(HANDS_REASONS.HANDS_MISSING, 'warning', { id });
     if (state === 'invalid') issue(HANDS_REASONS.HANDS_INVALID, 'error', { id });
@@ -191,6 +234,7 @@ export function validateWeaponCatalog(catalog) {
     issues,
     scope: CATALOG_SCOPE,
     mainVerified: false,
+    verification: VERIFICATION_LEVELS,
   });
 }
 
@@ -229,6 +273,7 @@ export function resolveShieldBinding(weaponEntry, shieldPresent) {
     mainVerified: false,
     unverified: UNVERIFIED_UNTIL_INTEGRATION,
     policy: SHIELD_BINDING_POLICY,
+    verification: VERIFICATION_LEVELS,
   };
   if (!shieldPresent) {
     return frozenCopy({
@@ -257,6 +302,14 @@ export function resolveShieldBinding(weaponEntry, shieldPresent) {
     });
   }
   const { state, hands } = classifyHands(weaponEntry);
+  // 뷰어 미매핑 무기는 hands 판정과 별개로 장착 프리뷰를 held 로 둔다.
+  if (state === 'one' && safeGet(weaponEntry, 'viewerStatus') === 'unmapped') {
+    return frozenCopy({
+      ...base, bound: false, held: true, status: 'held_viewer_unmapped',
+      reason: HANDS_REASONS.VIEWER_UNMAPPED, hands, weaponId,
+      viewerId: null,
+    });
+  }
   if (state === 'one') {
     return frozenCopy({
       ...base, bound: true, held: false, status: 'allowed_one_handed',
@@ -335,6 +388,9 @@ export function weaponCatalogSnapshot() {
     weapons: WEAPON_CATALOG_3D_HANDS,
     shield: SHIELD_CATALOG_REF,
     socketPresets: SOCKET_PRESETS,
+    viewerCandidates: VIEWER_EQUIP_CANDIDATES,
+    socketParentJoints: SOCKET_PARENT_JOINTS,
+    verification: VERIFICATION_LEVELS,
     policy: SHIELD_BINDING_POLICY,
     scope: CATALOG_SCOPE,
     mainVerified: false,
