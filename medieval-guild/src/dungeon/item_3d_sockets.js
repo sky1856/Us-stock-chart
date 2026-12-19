@@ -1,306 +1,381 @@
-// item_3d_sockets.js — 《다크 솔트》 장비 → 3D 소켓 외형 리졸버 (순수 데이터/함수).
-// 다크초코 3D 엔진 v4.1의 5소켓(HelmetSocket, L/R_PauldronSocket, R_SwordSocket,
-// L_ShieldSocket)에 본편 장비 슬롯·등급·직업을 매핑해 프리셋/색조/오라를 결정한다.
-// DOM·Math.random·외부 import 금지. 모든 반환값은 깊은 동결, 입력은 절대 변경하지 않는다.
-// 잘못된 입력은 예외 없이 빈 결과/기본값으로 흡수한다(무변경·결정론).
+// item_3d_sockets.js — CC1: 다크초코 3D 엔진 v4.1 장비 소켓 프리셋 리졸버 (뮤즈)
+// 순수 ES module. DOM·Math.random·타이머·네트워크 금지. 입력 무변경, 결정론.
+// 실제 3D 렌더는 엔진 측 책임이며, 이 모듈은 소켓별 프리셋 데이터만 반환한다.
+// 은화/가격 계산 없음(소수 은화 보존 규칙과 무관하게 통화 수치를 만들지 않는다).
+//
+// 본편(main 3e9b600) 표기 확인 결과:
+//  - 직업(charselect.js): warrior / mage / rogue / ranger
+//    별칭 수용: ash_knight→warrior, flame_mage·fire_mage→mage,
+//               shadow_assassin→rogue, archer→ranger (hero_classes.js 표기 포함)
+//  - 던전 슬롯(schema.js DUNGEON_SLOTS): weapon / helmet / armor / gloves / ring / boots
+//    전설 아이템 슬롯(items_legendary.js SLOTS): weapon / helm / armor / gloves / boots / amulet / ring
+//  - 등급(items_legendary.js RARITIES): common(일반) / magic(마법) / rare(희귀) /
+//    epic(영웅) / legendary(전설), 세트는 setId로 표기.
+//    이 모듈의 정규 등급은 normal/magic/rare/legendary/set이며
+//    common→normal, fine(gear.js)→magic, epic은 rare와 legendary 사이 강도로 수용한다.
 
-export const ITEM_3D_SOCKETS_VERSION = 1;
+export const ITEM_3D_SOCKETS_SOURCE = 'item_3d_sockets';
 
-/* ── 소켓 ─────────────────────────────────────────────────── */
+// 다크초코 3D 엔진 v4.1 고정 소켓 5종 (이름 변경 금지: 엔진 본 노드명과 1:1)
 export const SOCKETS = Object.freeze([
-  'HelmetSocket', 'L_PauldronSocket', 'R_PauldronSocket', 'R_SwordSocket', 'L_ShieldSocket',
+  'HelmetSocket',
+  'L_PauldronSocket',
+  'R_PauldronSocket',
+  'R_SwordSocket',
+  'L_ShieldSocket',
 ]);
 
-// 엔진이 그대로 쓸 수 있는 기본 앵커(캐릭터 로컬 좌표, m 단위)·회전(rad).
-export const SOCKET_META = Object.freeze({
-  HelmetSocket: Object.freeze({ side: 'center', kind: 'helmet', anchor: Object.freeze([0, 1.62, 0]), rotation: Object.freeze([0, 0, 0]) }),
-  L_PauldronSocket: Object.freeze({ side: 'left', kind: 'pauldron', anchor: Object.freeze([-0.34, 1.42, 0]), rotation: Object.freeze([0, 0, 0.12]) }),
-  R_PauldronSocket: Object.freeze({ side: 'right', kind: 'pauldron', anchor: Object.freeze([0.34, 1.42, 0]), rotation: Object.freeze([0, 0, -0.12]) }),
-  R_SwordSocket: Object.freeze({ side: 'right', kind: 'weapon', anchor: Object.freeze([0.42, 0.95, 0.05]), rotation: Object.freeze([0, 0, 0]) }),
-  L_ShieldSocket: Object.freeze({ side: 'left', kind: 'shield', anchor: Object.freeze([-0.42, 0.95, 0.05]), rotation: Object.freeze([0, 0, 0]) }),
+// 빈 장비의 명시적 기본값: 모든 소켓 null (기본 메시를 임의로 씌우지 않는다)
+export const EMPTY_SOCKETS = Object.freeze({
+  HelmetSocket: null,
+  L_PauldronSocket: null,
+  R_PauldronSocket: null,
+  R_SwordSocket: null,
+  L_ShieldSocket: null,
 });
 
-/* ── 슬롯 / 등급 / 직업 ───────────────────────────────────── */
-// 본편 슬롯 + 호환 입력(shield/offhand). ring/boots는 5소켓에 붙지 않는다(오라 전용 후보).
-export const EQUIP_SLOTS = Object.freeze(['weapon', 'helmet', 'armor', 'gloves', 'ring', 'boots']);
-export const COMPAT_SLOTS = Object.freeze(['shield', 'offhand']);
-export const CLASSES = Object.freeze(['warrior', 'mage', 'rogue', 'ranger']);
-// 외형 티어(프리셋 기준) 3단계. 호환 rarity는 아래 표로 정규화하되 오라 강도는 원본 등급을 따른다.
-export const GRADES = Object.freeze(['common', 'rare', 'legendary']);
-export const RARITIES = Object.freeze(['common', 'magic', 'rare', 'epic', 'set', 'unique', 'legendary']);
+export const CLASS_IDS = Object.freeze(['warrior', 'mage', 'rogue', 'ranger']);
 
-const SLOT_ALIASES = Object.freeze({
-  weapon: 'weapon', mainhand: 'weapon', main_hand: 'weapon',
-  helmet: 'helmet', helm: 'helmet', head: 'helmet',
-  armor: 'armor', chest: 'armor', body: 'armor',
-  gloves: 'gloves', glove: 'gloves', hands: 'gloves',
-  ring: 'ring', boots: 'boots', boot: 'boots', feet: 'boots',
-  shield: 'shield', offhand: 'offhand', off_hand: 'offhand', sub: 'offhand',
+const CLASS_ALIASES = Object.freeze({
+  warrior: 'warrior', ash_knight: 'warrior', knight: 'warrior', '전사': 'warrior', '잿빛 기사': 'warrior',
+  mage: 'mage', flame_mage: 'mage', fire_mage: 'mage', wizard: 'mage', '마법사': 'mage', '화염 마법사': 'mage', '화염술사': 'mage',
+  rogue: 'rogue', shadow_assassin: 'rogue', assassin: 'rogue', '암살자': 'rogue', '그림자 암살자': 'rogue',
+  ranger: 'ranger', archer: 'ranger', hunter: 'ranger', '궁수': 'ranger', '바람의 사냥꾼': 'ranger',
 });
 
-// 슬롯 → 소켓. armor/gloves는 양쪽 견갑, weapon은 오른손, shield/offhand는 왼손.
+// 정규 등급 5단계. auraIntensity는 단조 증가(0 → 1). 색상은 본편 RARITIES 색상 재사용,
+// 세트만 디아블로식 녹색(#2ee6a8)을 쓴다.
+export const RARITY_AURA = Object.freeze({
+  normal: Object.freeze({ id: 'normal', name: '일반', tier: 0, color: '#b8b8b8', auraIntensity: 0, auraRadius: 0 }),
+  magic: Object.freeze({ id: 'magic', name: '마법', tier: 1, color: '#4da3ff', auraIntensity: 0.25, auraRadius: 0.35 }),
+  rare: Object.freeze({ id: 'rare', name: '희귀', tier: 2, color: '#ffd94d', auraIntensity: 0.5, auraRadius: 0.55 }),
+  legendary: Object.freeze({ id: 'legendary', name: '전설', tier: 3, color: '#ff8c2e', auraIntensity: 0.85, auraRadius: 0.85 }),
+  set: Object.freeze({ id: 'set', name: '세트', tier: 4, color: '#2ee6a8', auraIntensity: 1, auraRadius: 1 }),
+});
+
+// 본편 epic(영웅)은 정규 5단계에 없지만 거부하지 않고 rare<epic<legendary 강도로 수용한다.
+const EPIC_AURA = Object.freeze({ id: 'epic', name: '영웅', tier: 2.5, color: '#c05cff', auraIntensity: 0.65, auraRadius: 0.7 });
+
+const RARITY_ALIASES = Object.freeze({
+  normal: 'normal', common: 'normal', '일반': 'normal',
+  magic: 'magic', fine: 'magic', '마법': 'magic',
+  rare: 'rare', '희귀': 'rare',
+  epic: 'epic', '영웅': 'epic',
+  legendary: 'legendary', legend: 'legendary', '전설': 'legendary',
+  set: 'set', '세트': 'set',
+});
+
+// 장비 슬롯 → 소켓. armor는 양쪽 견갑에 같은 아이템을 미러링한다.
+// gloves/boots/ring/amulet/wagon/relic은 본편에 있으나 3D 소켓이 없어 knownNoSocket으로 분리한다.
 export const SLOT_TO_SOCKETS = Object.freeze({
-  weapon: Object.freeze(['R_SwordSocket']),
   helmet: Object.freeze(['HelmetSocket']),
+  helm: Object.freeze(['HelmetSocket']),
+  head: Object.freeze(['HelmetSocket']),
   armor: Object.freeze(['L_PauldronSocket', 'R_PauldronSocket']),
-  gloves: Object.freeze(['L_PauldronSocket', 'R_PauldronSocket']),
+  chest: Object.freeze(['L_PauldronSocket', 'R_PauldronSocket']),
+  pauldron: Object.freeze(['L_PauldronSocket', 'R_PauldronSocket']),
+  shoulders: Object.freeze(['L_PauldronSocket', 'R_PauldronSocket']),
+  weapon: Object.freeze(['R_SwordSocket']),
+  mainhand: Object.freeze(['R_SwordSocket']),
+  main_hand: Object.freeze(['R_SwordSocket']),
+  sword: Object.freeze(['R_SwordSocket']),
   shield: Object.freeze(['L_ShieldSocket']),
   offhand: Object.freeze(['L_ShieldSocket']),
-  ring: Object.freeze([]),
-  boots: Object.freeze([]),
+  off_hand: Object.freeze(['L_ShieldSocket']),
 });
 
-// 같은 소켓을 두고 경합할 때의 슬롯 우선순위(오라 강도가 같을 때만 사용).
-const SLOT_PRIORITY = Object.freeze({ armor: 3, gloves: 2, shield: 3, offhand: 2, weapon: 3, helmet: 3 });
+const KNOWN_NO_SOCKET_SLOTS = new Set([
+  'gloves', 'boots', 'ring', 'amulet', 'necklace', 'belt', 'wagon', 'relic', 'charm',
+]);
 
-const RARITY_TO_GRADE = Object.freeze({
-  common: 'common', magic: 'common', rare: 'rare',
-  epic: 'rare', set: 'legendary', unique: 'legendary', legendary: 'legendary',
-});
-const CLASS_ALIASES = Object.freeze({
-  warrior: 'warrior', knight: 'warrior', fighter: 'warrior',
-  mage: 'mage', wizard: 'mage', sorcerer: 'mage',
-  rogue: 'rogue', assassin: 'rogue', thief: 'rogue',
-  ranger: 'ranger', archer: 'ranger', hunter: 'ranger',
+const SLOT_CANONICAL = Object.freeze({
+  helm: 'helmet', head: 'helmet', chest: 'armor', pauldron: 'armor', shoulders: 'armor',
+  mainhand: 'weapon', main_hand: 'weapon', sword: 'weapon',
+  offhand: 'shield', off_hand: 'shield',
 });
 
-const normKey = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : null);
+// 직업별 외형 프리셋: 소켓별 메시/기본 색조/스케일. 등급 색조(trim)와 오라는 리졸버가 얹는다.
+// attach 오프셋은 엔진 본 로컬 좌표(미터) 가설값이며 실제 렌더 검증 전이다.
+const P = (meshId, baseTint, scale, position, rotationEuler) => Object.freeze({
+  meshId, baseTint, scale,
+  attach: Object.freeze({ position: Object.freeze(position), rotationEuler: Object.freeze(rotationEuler) }),
+});
 
-/** 슬롯 문자열 정규화. 알 수 없으면 null. */
-export function normalizeSlot(raw) {
-  const k = normKey(raw);
-  return k && Object.prototype.hasOwnProperty.call(SLOT_ALIASES, k) ? SLOT_ALIASES[k] : null;
-}
-/** rarity/grade 문자열 정규화(호환 등급 포함). 알 수 없으면 null. */
-export function normalizeRarity(raw) {
-  const k = normKey(raw);
-  return k && RARITIES.includes(k) ? k : null;
-}
-/** 외형 티어(common/rare/legendary)로 정규화. 본편 MUSE_RARITY_TO_GRADE와 동일하게 magic→common, epic→rare, set/unique→legendary. */
-export function normalizeGrade(raw) {
-  const r = normalizeRarity(raw);
-  return r ? RARITY_TO_GRADE[r] : null;
-}
-/** 직업 정규화(별칭 허용). 알 수 없으면 null. */
-export function normalizeClass(raw) {
-  const k = normKey(raw);
-  return k && Object.prototype.hasOwnProperty.call(CLASS_ALIASES, k) ? CLASS_ALIASES[k] : null;
-}
-/** 슬롯이 붙는 소켓 목록(동결 복사본). 알 수 없는 슬롯은 빈 배열. */
-export function socketsForSlot(rawSlot) {
-  const slot = normalizeSlot(rawSlot);
-  return Object.freeze(slot ? [...SLOT_TO_SOCKETS[slot]] : []);
-}
-/** 5소켓 목록(동결 복사본). */
-export function listSockets() {
-  return Object.freeze([...SOCKETS]);
+export const CLASS_PRESETS = Object.freeze({
+  warrior: Object.freeze({
+    label: '전사',
+    sockets: Object.freeze({
+      HelmetSocket: P('warrior_great_helm', '#8a8f98', 1, [0, 0.02, 0], [0, 0, 0]),
+      L_PauldronSocket: P('warrior_plate_pauldron_l', '#7d838d', 1.1, [-0.04, 0, 0], [0, 0, 0.08]),
+      R_PauldronSocket: P('warrior_plate_pauldron_r', '#7d838d', 1.1, [0.04, 0, 0], [0, 0, -0.08]),
+      R_SwordSocket: P('warrior_longsword', '#c9ced6', 1, [0, 0, 0], [0, 0, 0]),
+      L_ShieldSocket: P('warrior_tower_shield', '#6e5540', 1, [0, 0, 0.03], [0, 0.15, 0]),
+    }),
+  }),
+  mage: Object.freeze({
+    label: '마법사',
+    sockets: Object.freeze({
+      HelmetSocket: P('mage_ember_circlet', '#5a3a6e', 0.85, [0, 0.05, 0], [0, 0, 0]),
+      L_PauldronSocket: P('mage_robe_mantle_l', '#4a2f5e', 0.8, [-0.03, 0, 0], [0, 0, 0.05]),
+      R_PauldronSocket: P('mage_robe_mantle_r', '#4a2f5e', 0.8, [0.03, 0, 0], [0, 0, -0.05]),
+      R_SwordSocket: P('mage_flame_staff', '#7a4a2b', 1.05, [0, 0, 0], [0, 0, 0]),
+      L_ShieldSocket: P('mage_focus_orb', '#ff7a3c', 0.6, [0, 0.04, 0.02], [0, 0, 0]),
+    }),
+  }),
+  rogue: Object.freeze({
+    label: '암살자',
+    sockets: Object.freeze({
+      HelmetSocket: P('rogue_shadow_hood', '#2e3138', 0.9, [0, 0.01, 0], [0, 0, 0]),
+      L_PauldronSocket: P('rogue_leather_pauldron_l', '#3a3f47', 0.85, [-0.03, 0, 0], [0, 0, 0.1]),
+      R_PauldronSocket: P('rogue_leather_pauldron_r', '#3a3f47', 0.85, [0.03, 0, 0], [0, 0, -0.1]),
+      R_SwordSocket: P('rogue_shadow_dagger', '#9aa3ad', 0.7, [0, 0, 0], [0, 0, 0]),
+      L_ShieldSocket: P('rogue_buckler', '#4c4238', 0.7, [0, 0, 0.02], [0, 0.2, 0]),
+    }),
+  }),
+  ranger: Object.freeze({
+    label: '궁수',
+    sockets: Object.freeze({
+      HelmetSocket: P('ranger_wind_hood', '#3f5a3a', 0.9, [0, 0.01, 0], [0, 0, 0]),
+      L_PauldronSocket: P('ranger_leaf_pauldron_l', '#47663f', 0.9, [-0.03, 0, 0], [0, 0, 0.06]),
+      R_PauldronSocket: P('ranger_leaf_pauldron_r', '#47663f', 0.9, [0.03, 0, 0], [0, 0, -0.06]),
+      R_SwordSocket: P('ranger_longbow', '#6e4f30', 1.1, [0, 0, 0], [0, 0, 0]),
+      L_ShieldSocket: P('ranger_quiver', '#5d4630', 0.8, [0, 0, 0.02], [0.1, 0, 0]),
+    }),
+  }),
+});
+
+const isPlainishObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const safeGet = (obj, key) => { try { return obj[key]; } catch { return undefined; } };
+const cleanId = (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+
+export function normalizeClassId(input) {
+  if (typeof input !== 'string') return null;
+  return CLASS_ALIASES[input.trim().toLowerCase()] || CLASS_ALIASES[input.trim()] || null;
 }
 
-/* ── 색조 ─────────────────────────────────────────────────── */
-// 색조는 hex 문자열('#rrggbb')과 숫자(0xrrggbb) 양쪽으로 쓸 수 있게 항상 둘 다 제공한다.
-export function parseTint(raw) {
-  let value = null;
-  if (typeof raw === 'number' && Number.isFinite(raw)) {
-    value = Math.floor(raw);
-  } else if (typeof raw === 'string') {
-    const m = raw.trim().match(/^#?([0-9a-fA-F]{6})$/);
-    if (m) value = parseInt(m[1], 16);
+export function normalizeRarity(input) {
+  if (typeof input !== 'string') return null;
+  return RARITY_ALIASES[input.trim().toLowerCase()] || RARITY_ALIASES[input.trim()] || null;
+}
+
+function auraFor(rarityId) {
+  if (rarityId === 'epic') return EPIC_AURA;
+  return RARITY_AURA[rarityId] || null;
+}
+
+// 아이템 1건을 정규화한다. 실패 시 { error } 반환(예외 없음).
+function normalizeItem(raw, slotKey) {
+  // 세이브 스키마(schema.js)는 equipped 값이 uid 문자열일 수 있다.
+  // 이 경우 등급을 알 수 없으므로 normal로 가정하되 rarityAssumed로 명시한다.
+  if (typeof raw === 'string') {
+    const id = cleanId(raw);
+    if (!id) return { error: 'empty_item_id' };
+    return { item: { id, rarity: 'normal', rarityAssumed: true, setId: null, twoHanded: false } };
   }
-  if (value === null || value < 0 || value > 0xffffff) return null;
-  return Object.freeze({
-    hex: `#${value.toString(16).padStart(6, '0')}`,
-    value,
-    rgb: Object.freeze([(value >> 16) & 255, (value >> 8) & 255, value & 255]),
-  });
-}
-const tint = (hex) => parseTint(hex);
+  if (!isPlainishObject(raw)) return { error: 'item_not_object' };
 
-// 등급별 기본 색조(금속/천 톤) + 직업 강조색. 최종 색조 = 등급 톤, 강조색은 trim으로 분리.
-const GRADE_TINT = Object.freeze({ common: tint('#8a8f98'), rare: tint('#c9a227'), legendary: tint('#e06a1b') });
-const CLASS_ACCENT = Object.freeze({
-  warrior: tint('#b03a2e'), mage: tint('#3a6fd8'), rogue: tint('#2e8b57'), ranger: tint('#6b8e23'),
-});
+  const declaredSlot = cleanId(safeGet(raw, 'slot'));
+  if (declaredSlot) {
+    const canon = (s) => SLOT_CANONICAL[s.toLowerCase()] || s.toLowerCase();
+    if (canon(declaredSlot) !== canon(slotKey)) return { error: 'slot_mismatch' };
+  }
 
-/* ── 오라 ─────────────────────────────────────────────────── */
-// 오라 강도/반경은 원본 rarity 7단계를 따른다(common은 오라 없음).
-const AURA_BY_RARITY = Object.freeze({
-  common: Object.freeze({ intensity: 0, radius: 0, color: tint('#8a8f98'), pulse: 0 }),
-  magic: Object.freeze({ intensity: 0.25, radius: 0.35, color: tint('#4a7dd8'), pulse: 0.6 }),
-  rare: Object.freeze({ intensity: 0.5, radius: 0.5, color: tint('#e3c341'), pulse: 0.8 }),
-  epic: Object.freeze({ intensity: 0.75, radius: 0.65, color: tint('#9b59d0'), pulse: 1.0 }),
-  set: Object.freeze({ intensity: 0.85, radius: 0.7, color: tint('#2ecc71'), pulse: 1.0 }),
-  unique: Object.freeze({ intensity: 0.95, radius: 0.8, color: tint('#d4a017'), pulse: 1.2 }),
-  legendary: Object.freeze({ intensity: 1, radius: 0.9, color: tint('#e06a1b'), pulse: 1.4 }),
-});
+  const setId = cleanId(safeGet(raw, 'setId'));
+  const rawRarity = safeGet(raw, 'rarity') ?? safeGet(raw, 'grade');
+  let rarity = null;
+  let rarityAssumed = false;
+  if (rawRarity === undefined || rawRarity === null) {
+    rarity = setId ? 'set' : 'normal';
+    rarityAssumed = !setId;
+  } else {
+    rarity = normalizeRarity(rawRarity);
+    if (!rarity) return { error: 'unknown_rarity' };
+    // 본편 표기: 세트 아이템은 등급 + setId 병기. 외형 오라는 세트가 최상위라 set으로 승격한다.
+    if (setId) rarity = 'set';
+  }
 
-/** 등급/rarity의 오라 사본. 알 수 없는 등급은 common 오라(강도 0). */
-export function auraForGrade(rawGrade) {
-  const rarity = normalizeRarity(rawGrade) || 'common';
-  const a = AURA_BY_RARITY[rarity];
-  return Object.freeze({
-    rarity, intensity: a.intensity, radius: a.radius, pulse: a.pulse,
-    color: a.color, enabled: a.intensity > 0,
-  });
-}
+  const hands = safeGet(raw, 'hands');
+  const twoHanded = safeGet(raw, 'twoHanded') === true
+    || safeGet(raw, 'twoHand') === true
+    || hands === 2;
 
-/* ── 직업별 형태 프리셋 ───────────────────────────────────── */
-// 소켓 종류(kind) × 직업 → 형태. 등급은 크기/장식/재질/발광으로만 차등한다.
-const SHAPES = Object.freeze({
-  helmet: Object.freeze({ warrior: 'great_helm', mage: 'hood', rogue: 'shadow_cowl', ranger: 'feather_hood' }),
-  pauldron: Object.freeze({ warrior: 'plate_pauldron', mage: 'rune_mantle', rogue: 'leather_pauldron', ranger: 'leaf_pauldron' }),
-  weapon: Object.freeze({ warrior: 'sword', mage: 'staff', rogue: 'dagger', ranger: 'bow' }),
-  shield: Object.freeze({ warrior: 'kite_shield', mage: 'spell_orb', rogue: 'offhand_dagger', ranger: 'buckler' }),
-});
-const GRADE_STYLE = Object.freeze({
-  common: Object.freeze({ scale: 1, detail: 0, material: 'iron', emissive: 0 }),
-  rare: Object.freeze({ scale: 1.08, detail: 1, material: 'steel', emissive: 0.25 }),
-  legendary: Object.freeze({ scale: 1.18, detail: 2, material: 'gilded', emissive: 0.6 }),
-});
-// gloves에서 온 견갑은 armor보다 작게(장갑 연동 장식), offhand는 shield보다 작게.
-const SLOT_SCALE = Object.freeze({ gloves: 0.85, offhand: 0.9 });
-
-function buildPreset(socket, classId, grade) {
-  const meta = SOCKET_META[socket];
-  const shape = SHAPES[meta.kind][classId];
-  const style = GRADE_STYLE[grade];
-  return Object.freeze({
-    id: `${classId}_${shape}_${grade}`,
-    socket, kind: meta.kind, side: meta.side, classId, grade, shape,
-    scale: style.scale, detail: style.detail, material: style.material, emissive: style.emissive,
-    tint: GRADE_TINT[grade], trim: CLASS_ACCENT[classId],
-    anchor: meta.anchor, rotation: meta.rotation,
-  });
+  return {
+    item: {
+      id: cleanId(safeGet(raw, 'uid')) || cleanId(safeGet(raw, 'id')) || cleanId(safeGet(raw, 'itemId')),
+      rarity,
+      rarityAssumed,
+      setId,
+      twoHanded,
+    },
+  };
 }
 
-// 전체 카탈로그: 5소켓 × 4직업 × 3등급 = 60. 결정론적 순서(소켓→직업→등급).
-export const PRESETS = Object.freeze(
-  SOCKETS.flatMap((socket) => CLASSES.flatMap((classId) => GRADES.map((grade) => buildPreset(socket, classId, grade)))),
-);
-const PRESET_BY_KEY = new Map(PRESETS.map((p) => [`${p.socket}|${p.classId}|${p.grade}`, p]));
+function buildPreset(socket, classId, item, originSlot) {
+  const base = CLASS_PRESETS[classId].sockets[socket];
+  const aura = auraFor(item.rarity);
+  // 출처 태그: 같은 아이템이 양쪽 견갑 등 여러 소켓에 미러링돼도 오라 합산에서 1회만 센다.
+  const sourceKey = `${ITEM_3D_SOCKETS_SOURCE}:${originSlot}:${item.id || 'anonymous'}:${item.rarity}`;
+  return Object.freeze({
+    socket,
+    classId,
+    meshId: base.meshId,
+    baseTint: base.baseTint,
+    trimTint: aura.color,
+    scale: base.scale,
+    attach: Object.freeze({
+      position: Object.freeze([...base.attach.position]),
+      rotationEuler: Object.freeze([...base.attach.rotationEuler]),
+    }),
+    itemId: item.id,
+    originSlot,
+    rarity: item.rarity,
+    rarityAssumed: item.rarityAssumed,
+    setId: item.setId,
+    twoHanded: item.twoHanded,
+    aura: Object.freeze({
+      color: aura.color,
+      intensity: aura.auraIntensity,
+      radius: aura.auraRadius,
+      source: ITEM_3D_SOCKETS_SOURCE,
+      sourceKey,
+    }),
+  });
+}
 
-/** 프리셋 조회(엄격: 잘못된 소켓/직업/등급이면 null). 호환 rarity는 티어로 정규화해 찾는다. */
-export function getPreset(socket, rawClass, rawGrade) {
+// 단일 소켓 프리셋. 알 수 없는 소켓/직업/등급이면 null(예외 없음).
+export function resolveSocketPreset(socket, rawItem, classInput) {
   if (!SOCKETS.includes(socket)) return null;
-  const classId = normalizeClass(rawClass);
-  const grade = normalizeGrade(rawGrade);
-  if (!classId || !grade) return null;
-  return PRESET_BY_KEY.get(`${socket}|${classId}|${grade}`) || null;
-}
-/** 프리셋 목록 조회. 필터({socket, classId, grade})는 선택, 잘못된 필터 값은 빈 결과. */
-export function listPresets(filter = {}) {
-  const f = filter && typeof filter === 'object' ? filter : {};
-  let out = [...PRESETS];
-  if (f.socket !== undefined) out = SOCKETS.includes(f.socket) ? out.filter((p) => p.socket === f.socket) : [];
-  if (f.classId !== undefined) {
-    const c = normalizeClass(f.classId);
-    out = c ? out.filter((p) => p.classId === c) : [];
-  }
-  if (f.grade !== undefined) {
-    const g = normalizeGrade(f.grade);
-    out = g ? out.filter((p) => p.grade === g) : [];
-  }
-  return Object.freeze(out);
-}
-
-/* ── 리졸버 ───────────────────────────────────────────────── */
-const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const round4 = (v) => Math.round(v * 10000) / 10000;
-
-function attachmentFor(item, slot, socket, classId, rarity, grade, mirrored) {
-  const preset = PRESET_BY_KEY.get(`${socket}|${classId}|${grade}`);
-  const customTint = parseTint(item.tint ?? item.color);
-  const slotScale = SLOT_SCALE[slot] ?? 1;
-  return Object.freeze({
-    socket, slot, classId, grade, rarity,
-    itemId: typeof item.id === 'string' ? item.id : null,
-    presetId: preset.id, shape: preset.shape, kind: preset.kind, side: preset.side,
-    scale: round4(preset.scale * slotScale),
-    detail: preset.detail, material: preset.material, emissive: preset.emissive,
-    tint: customTint || preset.tint, trim: preset.trim,
-    aura: auraForGrade(rarity),
-    anchor: preset.anchor, rotation: preset.rotation,
-    mirrored: mirrored === true,
-  });
+  const classId = normalizeClassId(classInput);
+  if (!classId || rawItem === null || rawItem === undefined) return null;
+  const originSlot = Object.keys(SLOT_TO_SOCKETS).find((s) => SLOT_TO_SOCKETS[s].includes(socket));
+  const { item, error } = normalizeItem(rawItem, originSlot);
+  if (error) return null;
+  return buildPreset(socket, classId, item, originSlot);
 }
 
 /**
- * 단일 아이템 → 소켓 부착 목록(동결). armor/gloves는 양쪽 견갑 2개, ring/boots·잘못된 입력은 [].
- * item: {slot, grade|rarity, classId|class|job, id?, tint?|color?(hex|숫자)}
- * opts: {classId}가 item 직업보다 우선. 직업/등급을 알 수 없으면 warrior/common으로 흡수한다.
+ * 장착 장비 맵(슬롯→아이템)을 5소켓 프리셋으로 변환한다.
+ * @param {object|null|undefined} equipped 예: { helmet:{id,rarity}, weapon:{id,grade,twoHanded}, shield:{...} }
+ * @param {object} [opts] { classId } — 생략 시 본편 기본값 warrior. 알 수 없는 직업은 전체 거부.
+ * @returns {{ok:boolean, classId:string|null, sockets:object, aura:object,
+ *            emptySockets:string[], knownNoSocket:string[], rejected:object[], suppressed:object[]}}
+ *  - 빈 슬롯 소켓은 null이며 emptySockets에 나열된다.
+ *  - 양손무기면 L_ShieldSocket은 null로 강제되고 방패 아이템은 suppressed에 기록된다.
+ *  - 오염 입력(알 수 없는 슬롯/등급, 슬롯 불일치, 비객체 아이템 등)은 예외 없이 rejected로 거부된다.
+ *  - aura는 출처(sourceKey) 중복을 제거한 뒤 최대 강도 1건 + 세트 2피스 이상 보너스(1회, 상한 1).
+ *    같은 아이템을 여러 슬롯에 중복 장착해도 오라가 가산되지 않는다.
  */
-export function resolveItem(item, opts = {}) {
-  if (!isObj(item)) return Object.freeze([]);
-  const slot = normalizeSlot(item.slot);
-  if (!slot || SLOT_TO_SOCKETS[slot].length === 0) return Object.freeze([]);
-  const o = isObj(opts) ? opts : {};
-  const classId = normalizeClass(o.classId ?? o.class ?? item.classId ?? item.class ?? item.job) || 'warrior';
-  const rarity = normalizeRarity(item.rarity ?? item.grade) || 'common';
-  const grade = RARITY_TO_GRADE[rarity];
-  return Object.freeze(SLOT_TO_SOCKETS[slot].map(
-    (socket) => attachmentFor(item, slot, socket, classId, rarity, grade, false),
-  ));
-}
+export function resolveItem3dSockets(equipped, opts) {
+  const rejected = [];
+  const suppressed = [];
+  const knownNoSocket = [];
+  const sockets = { ...EMPTY_SOCKETS };
 
-/**
- * 장착 맵 전체 → 5소켓 최종 부착 상태.
- * equipped: {weapon:item, helmet:item, armor:item, gloves:item, ring:item, boots:item, shield?/offhand?}
- *           또는 아이템 배열. opts: {classId} 또는 직업 문자열.
- * 경합(armor vs gloves, shield vs offhand): 오라 강도 높은 쪽, 동률이면 armor/shield 우선.
- * rogue는 왼손이 비면 무기 단검을 L_ShieldSocket에 미러링한다(쌍단검).
- * 반환: {classId, sockets:{소켓:부착|null}, attachments:[소켓순], unmapped:[ring/boots 등], ignored:[잘못된 슬롯 키]}
- */
-export function resolveEquipment(equipped, opts = {}) {
-  const o = typeof opts === 'string' ? { classId: opts } : (isObj(opts) ? opts : {});
-  const classId = normalizeClass(o.classId ?? o.class) || 'warrior';
-
-  // 입력 형태 정규화(원본은 건드리지 않는다). 슬롯 키 순서와 무관하게 결정론 보장.
-  const entries = []; // [slotKey, item]
-  if (Array.isArray(equipped)) {
-    for (const item of equipped) if (isObj(item)) entries.push([item.slot, item]);
-  } else if (isObj(equipped)) {
-    for (const key of Object.keys(equipped)) {
-      const item = equipped[key];
-      if (item === null || item === undefined) continue;
-      entries.push([key, isObj(item) && item.slot === undefined ? { ...item, slot: key } : item]);
-    }
-  }
-
-  const candidates = new Map(SOCKETS.map((s) => [s, []]));
-  const unmapped = [];
-  const ignored = [];
-  for (const [rawSlot, item] of entries) {
-    const slot = normalizeSlot(rawSlot) || (isObj(item) ? normalizeSlot(item.slot) : null);
-    if (!slot || !isObj(item)) { ignored.push(String(rawSlot)); continue; }
-    if (SLOT_TO_SOCKETS[slot].length === 0) { if (!unmapped.includes(slot)) unmapped.push(slot); continue; }
-    for (const att of resolveItem({ ...item, slot }, { classId })) candidates.get(att.socket).push(att);
-  }
-
-  const sockets = {};
-  for (const socket of SOCKETS) {
-    const list = candidates.get(socket);
-    list.sort((a, b) => (b.aura.intensity - a.aura.intensity)
-      || ((SLOT_PRIORITY[b.slot] ?? 0) - (SLOT_PRIORITY[a.slot] ?? 0))
-      || (a.slot < b.slot ? -1 : a.slot > b.slot ? 1 : 0));
-    sockets[socket] = list.length ? list[0] : null;
-  }
-
-  // rogue 쌍단검: 왼손이 비어 있을 때만 무기 단검을 미러링한다.
-  if (classId === 'rogue' && sockets.R_SwordSocket && !sockets.L_ShieldSocket) {
-    const w = sockets.R_SwordSocket;
-    const preset = PRESET_BY_KEY.get(`L_ShieldSocket|rogue|${w.grade}`);
-    sockets.L_ShieldSocket = Object.freeze({
-      ...w, socket: 'L_ShieldSocket', side: 'left', mirrored: true,
-      presetId: preset.id, shape: preset.shape, kind: preset.kind,
-      anchor: preset.anchor, rotation: preset.rotation,
+  const rawClass = isPlainishObject(opts) ? safeGet(opts, 'classId') ?? safeGet(opts, 'class') : undefined;
+  const classId = rawClass === undefined || rawClass === null ? 'warrior' : normalizeClassId(rawClass);
+  if (!classId) {
+    return Object.freeze({
+      ok: false, classId: null, sockets: Object.freeze(sockets),
+      aura: Object.freeze({ color: null, intensity: 0, radius: 0, source: ITEM_3D_SOCKETS_SOURCE, contributors: Object.freeze([]) }),
+      emptySockets: Object.freeze([...SOCKETS]),
+      knownNoSocket: Object.freeze([]),
+      rejected: Object.freeze([Object.freeze({ slot: null, reason: 'unknown_class' })]),
+      suppressed: Object.freeze([]),
     });
   }
 
-  const attachments = SOCKETS.map((s) => sockets[s]).filter(Boolean);
+  if (equipped !== null && equipped !== undefined && !isPlainishObject(equipped)) {
+    rejected.push(Object.freeze({ slot: null, reason: 'equipped_not_object' }));
+  } else if (isPlainishObject(equipped)) {
+    // 결정론: 입력 키 순서와 무관하게 슬롯 정규 순서로 처리한다.
+    const entries = [];
+    let keys = [];
+    try { keys = Object.keys(equipped); } catch { keys = []; }
+    for (const key of keys) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        rejected.push(Object.freeze({ slot: key, reason: 'polluted_key' }));
+        continue;
+      }
+      const slotKey = key.trim().toLowerCase();
+      const raw = safeGet(equipped, key);
+      if (raw === null || raw === undefined) continue; // 빈 슬롯
+      if (KNOWN_NO_SOCKET_SLOTS.has(slotKey)) { knownNoSocket.push(slotKey); continue; }
+      if (!SLOT_TO_SOCKETS[slotKey]) {
+        rejected.push(Object.freeze({ slot: key, reason: 'unknown_slot' }));
+        continue;
+      }
+      entries.push([slotKey, raw]);
+    }
+    const order = ['helmet', 'helm', 'head', 'armor', 'chest', 'pauldron', 'shoulders',
+      'weapon', 'mainhand', 'main_hand', 'sword', 'shield', 'offhand', 'off_hand'];
+    entries.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
+
+    const filledBy = {}; // socket -> originSlot (별칭 슬롯 중복 장착 시 먼저 온 정규 슬롯 우선)
+    let twoHandedWeapon = false;
+    for (const [slotKey, raw] of entries) {
+      const { item, error } = normalizeItem(raw, slotKey);
+      if (error) { rejected.push(Object.freeze({ slot: slotKey, reason: error })); continue; }
+      const originSlot = SLOT_CANONICAL[slotKey] || slotKey;
+      if (originSlot === 'weapon' && item.twoHanded) twoHandedWeapon = true;
+      for (const socket of SLOT_TO_SOCKETS[slotKey]) {
+        if (filledBy[socket]) {
+          rejected.push(Object.freeze({ slot: slotKey, reason: 'duplicate_socket', socket }));
+          continue;
+        }
+        filledBy[socket] = originSlot;
+        sockets[socket] = buildPreset(socket, classId, item, originSlot);
+      }
+    }
+
+    if (twoHandedWeapon && sockets.L_ShieldSocket) {
+      suppressed.push(Object.freeze({
+        slot: 'shield', reason: 'two_handed_weapon',
+        itemId: sockets.L_ShieldSocket.itemId,
+      }));
+      sockets.L_ShieldSocket = null;
+    }
+  }
+
+  // 오라 집계: sourceKey 중복 제거(미러링/중복 장착 가산 차단) 후 최대 강도.
+  const bySource = new Map();
+  for (const socket of SOCKETS) {
+    const preset = sockets[socket];
+    if (!preset) continue;
+    const prev = bySource.get(preset.aura.sourceKey);
+    if (!prev || preset.aura.intensity > prev.intensity) bySource.set(preset.aura.sourceKey, preset);
+  }
+  const contributors = [...bySource.values()];
+  let best = null;
+  for (const preset of contributors) {
+    if (!best || preset.aura.intensity > best.aura.intensity) best = preset;
+  }
+  // 세트 보너스: 같은 setId 서로 다른 originSlot 2개 이상일 때 1회만 +0.15 (상한 1).
+  const setSlots = new Map();
+  for (const preset of contributors) {
+    if (!preset.setId) continue;
+    if (!setSlots.has(preset.setId)) setSlots.set(preset.setId, new Set());
+    setSlots.get(preset.setId).add(preset.originSlot);
+  }
+  const setBonusApplied = [...setSlots.values()].some((s) => s.size >= 2);
+  const intensity = best
+    ? Math.min(1, best.aura.intensity + (setBonusApplied && best.rarity !== 'set' ? 0.15 : 0))
+    : 0;
+
   return Object.freeze({
+    ok: rejected.length === 0,
     classId,
     sockets: Object.freeze(sockets),
-    attachments: Object.freeze(attachments),
-    unmapped: Object.freeze([...unmapped].sort()),
-    ignored: Object.freeze([...ignored].sort()),
+    aura: Object.freeze({
+      color: best ? best.aura.color : null,
+      intensity,
+      radius: best ? best.aura.radius : 0,
+      source: ITEM_3D_SOCKETS_SOURCE,
+      setBonusApplied,
+      contributors: Object.freeze(contributors.map((p) => p.aura.sourceKey)),
+    }),
+    emptySockets: Object.freeze(SOCKETS.filter((s) => sockets[s] === null)),
+    knownNoSocket: Object.freeze(knownNoSocket),
+    rejected: Object.freeze(rejected),
+    suppressed: Object.freeze(suppressed),
   });
 }
