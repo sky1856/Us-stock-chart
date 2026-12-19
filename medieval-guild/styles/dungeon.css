@@ -1005,3 +1005,160 @@ html, body, #app, #world, canvas, .dg-root, .cs-root, .touch-controls {
 html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; }
 .dg-tut{pointer-events:none;}
 .dg-tut .dg-tut-chip,.dg-tut .dg-tut-skip{pointer-events:auto;}
+
+/* ══════════════════════════════════════════════════════════════════════
+   Hotfix (2026-12-19) — 가방(장비) 모달 모바일 가로 컴팩트 풀와이드
+   · 좌측 과다 여백 제거(세이프에어리어만 남기고 화면 가득)
+   · 상단 탭·스탯 바·착용 6슬롯·격자·비교 패널을 약 80~85% 크기로 압축
+   · 우측 상세 패널 = [스크롤 본문] + [하단 고정 액션 바] → 해제/장착/강화/판매 항상 노출
+   · 보스 격파 전리품 회수 바 · 카메라 줌 버튼 · BOSS SLAIN 전리품 버튼
+   ══════════════════════════════════════════════════════════════════════ */
+.dg-boss-clear{position:absolute; left:50%; bottom:118px; transform:translateX(-50%); z-index:16; display:flex; align-items:center; gap:8px; padding:6px 8px 6px 12px; border:1px solid var(--dg-gold); border-radius:8px; background:linear-gradient(180deg, rgba(34,26,14,.96), rgba(12,10,8,.96)); box-shadow:0 6px 22px rgba(0,0,0,.7), 0 0 18px rgba(224,179,84,.28); font-family:var(--dg-serif); color:#ffe8b8; white-space:nowrap;}
+.dg-boss-clear[hidden]{display:none;}
+.dg-boss-clear-txt b{font:700 12.5px/1.2 var(--dg-serif); color:#ffe2a8;}
+.dg-boss-clear-txt em{font:600 10.5px/1.2 var(--dg-sans, sans-serif); font-style:normal; color:#c8b890;}
+.dg-boss-clear .dg-btn{min-height:32px; padding:0 12px; font-size:11px;}
+.dg-tb-zoom{border-color:#6a8ab0 !important; color:#cfe8ff !important;}
+.dg-tb-zoom.is-wide{border-color:#9fd0ff !important; color:#eaf6ff !important;}
+.dg-vdrop-btn{width:100%; color:inherit; font:inherit; text-align:left; cursor:pointer; background:rgba(16,14,12,.85);}
+.dg-vdrop-btn:hover{border-color:var(--dg-gold);}
+.dg-vdrop-btn:active{transform:scale(.98);}
+.dg-vdrop-btn em{margin-left:0;}
+.dg-vdrop-go{margin-left:auto; flex:none; padding:1px 6px; border:1px solid rgba(201,164,76,.55); border-radius:9px; color:#ffe2a8; font:700 9px/1.3 var(--dg-sans, sans-serif);}
+.dg-vs-hint{font-weight:500; font-size:9.5px; color:#b09a6a; margin-left:4px;}
+.dg-enh-btn{display:inline-flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:1px; min-height:36px; padding:4px 12px; text-align:left;}
+.dg-enh-main{font-weight:800; line-height:1.15;}
+.dg-enh-sub{font-weight:600; font-size:9.5px; color:#d8c8a4; line-height:1.2;}
+.dg-detail-scroll{display:flex; flex-direction:column; min-height:0;}
+.dg-detail-foot{display:flex; flex-direction:column; flex:none;}
+
+@media (max-width: 960px), (max-height: 560px), (pointer: coarse) {
+  .dg-boss-clear{bottom:calc(8px + env(safe-area-inset-bottom, 0px)); padding:3px 5px 3px 9px; gap:6px;}
+  .dg-boss-clear-txt b{font-size:10px;}
+  .dg-boss-clear-txt em{font-size:8.5px;}
+  .dg-boss-clear .dg-btn{min-height:26px; height:26px; padding:0 8px; font-size:10px;}
+}
+
+/* 모바일 가로(아이폰 844×390 등) — 가방(장비) 드로어 전용 컴팩트 풀와이드 */
+@media (orientation: landscape) and (max-height: 560px), (orientation: landscape) and (max-width: 960px) {
+  /* 1) 드로어가 세이프에어리어만 남기고 화면을 거의 가득 채운다 — 좌측 게임 화면 노출 제거 */
+  .dg-drawer{
+    left:max(4px, env(safe-area-inset-left, 0px));
+    right:max(4px, env(safe-area-inset-right, 0px));
+    top:max(4px, env(safe-area-inset-top, 0px));
+    bottom:max(5px, env(safe-area-inset-bottom, 0px));
+    width:auto;
+    padding:0;
+    border:1px solid #4a4e5c;
+    border-radius:6px;
+    box-shadow:0 0 0 1px #0a0b0e, 0 10px 34px rgba(0,0,0,.8);
+  }
+  /* 2) 상단 탭·닫기 버튼 축소 */
+  .dg-dr-head{padding:3px 6px 3px 8px; min-height:0;}
+  .dg-dr-tabs{gap:3px;}
+  .dg-dr-tabs button{height:26px; padding:0 9px; font-size:10.5px;}
+  .dg-dr-close{width:26px; height:26px; font-size:11px;}
+  .dg-dr-body{padding:4px 6px 5px;}
+  /* 3) 가방 탭 — 스크롤 없이 3열 전체가 한눈에 들어오는 고정 높이 레이아웃 */
+  .dg-drawer[data-tab="equip"] .dg-dr-body{display:flex; flex-direction:column; overflow:hidden; padding:4px 6px 4px; -webkit-overflow-scrolling:auto;}
+  .dg-drawer[data-tab="equip"] .dg-sheet.dg-bag{flex:1; min-height:0; display:flex; flex-direction:column; gap:3px;}
+  .dg-drawer[data-tab="equip"] .dg-eq-head{display:flex; flex-wrap:wrap; align-items:baseline; gap:0 10px; flex:none;}
+  .dg-drawer[data-tab="equip"] .dg-eq-head h3{margin:0; font-size:11.5px; line-height:1.1; letter-spacing:.01em;}
+  .dg-drawer[data-tab="equip"] .dg-statgrid{gap:0 8px;}
+  .dg-drawer[data-tab="equip"] .dg-statgrid em{font-size:8.5px;}
+  .dg-drawer[data-tab="equip"] .dg-statgrid b{font-size:10.5px;}
+  .dg-drawer[data-tab="equip"] .dg-eq-head .dg-fine{flex-basis:100%; font-size:8px; line-height:1.2; margin:0;}
+  .dg-drawer[data-tab="equip"] .dg-bag3col{flex:1; min-height:0; grid-template-columns:minmax(0, 0.86fr) minmax(0, 1.14fr) minmax(0, 1.12fr); gap:6px; align-items:stretch;}
+  .dg-drawer[data-tab="equip"] .dg-bag-hero,
+  .dg-drawer[data-tab="equip"] .dg-bag-mid,
+  .dg-drawer[data-tab="equip"] .dg-bag-right{min-width:0; min-height:0; height:100%;}
+  /* 3-1) 좌측 — 캐릭터 + 착용 6부위 슬롯(축소·이름 2줄 허용으로 덜 잘림) */
+  .dg-drawer[data-tab="equip"] .dg-bag-hero{display:flex; flex-direction:column;}
+  .dg-drawer[data-tab="equip"] .dg-hero-stage{flex:1; height:auto; min-height:0; border-radius:6px;}
+  .dg-drawer[data-tab="equip"] .dg-hero-sprite{height:min(196px, 68%); bottom:16px;}
+  .dg-drawer[data-tab="equip"] .dg-hero-aura{bottom:20px; width:92px; height:18px;}
+  .dg-drawer[data-tab="equip"] .dg-hero-col{width:58px; top:4px; gap:4px;}
+  .dg-drawer[data-tab="equip"] .dg-hero-col.left{left:4px;}
+  .dg-drawer[data-tab="equip"] .dg-hero-col.right{right:4px;}
+  .dg-drawer[data-tab="equip"] .dg-hero-col .dg-eq-slot,
+  .dg-drawer[data-tab="equip"] .dg-hero-row .dg-eq-slot{width:58px;}
+  .dg-drawer[data-tab="equip"] .dg-hero-row{gap:4px; bottom:4px;}
+  .dg-drawer[data-tab="equip"] .dg-hero-stage .dg-eq-slot{height:44px; padding:1px 2px; border-radius:3px;}
+  .dg-drawer[data-tab="equip"] .dg-hero-stage .dg-eq-ico{line-height:1;}
+  .dg-drawer[data-tab="equip"] .dg-hero-stage .dg-eq-ico img{width:19px; height:19px;}
+  .dg-drawer[data-tab="equip"] .dg-hero-stage .dg-eq-slot b{font-size:7px; line-height:1.05; max-width:54px; white-space:normal; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; word-break:keep-all;}
+  .dg-drawer[data-tab="equip"] .dg-hero-stage .dg-eq-slot i{font-size:6.5px; line-height:1.05;}
+  .dg-drawer[data-tab="equip"] .dg-hero-cap{margin:2px 0 0; font-size:8px; line-height:1.1; flex:none;}
+  /* 3-2) 중앙 — 제목·일괄판매 축소 + 격자 6열(24칸 = 4줄)로 한눈에 */
+  .dg-drawer[data-tab="equip"] .dg-bag-mid{display:flex; flex-direction:column;}
+  .dg-drawer[data-tab="equip"] .dg-bag-h{flex:none; margin:0 0 2px; font-size:10px; line-height:1.15;}
+  .dg-drawer[data-tab="equip"] .dg-bag-h span{font-size:8px;}
+  .dg-drawer[data-tab="equip"] .dg-bag-tools{flex:none; margin:0 0 4px;}
+  .dg-drawer[data-tab="equip"] .dg-bag-tools .dg-btn{min-height:24px; height:24px; padding:0 7px; font-size:9.5px;}
+  .dg-drawer[data-tab="equip"] .dg-inv-grid{flex:1; min-height:0; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:4px; align-content:start; overflow-y:auto; -webkit-overflow-scrolling:touch;}
+  .dg-drawer[data-tab="equip"] .dg-inv-cell{min-width:0; min-height:44px; aspect-ratio:1/1; border-width:1px; border-radius:4px; font-size:13px; padding:0;}
+  .dg-drawer[data-tab="equip"] .dg-cell-ico img{width:27px; height:27px;}
+  .dg-drawer[data-tab="equip"] .dg-inv-cell em{left:2px; top:1px; font-size:7.5px;}
+  .dg-drawer[data-tab="equip"] .dg-inv-cell i{right:2px; top:1px; font-size:7px;}
+  .dg-drawer[data-tab="equip"] .dg-cell-runes{bottom:1px; font-size:6px;}
+  /* 3-3) 우측 상세·비교 패널 — 상단 스크롤 + 하단 고정 액션 바 */
+  .dg-drawer[data-tab="equip"] .dg-bag-right{position:static; display:flex; flex-direction:column;}
+  .dg-drawer[data-tab="equip"] .dg-item-detail{flex:1; min-height:0; display:flex; flex-direction:column; padding:5px 6px; margin:0; border-radius:5px;}
+  .dg-drawer[data-tab="equip"] .dg-detail-scroll{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; touch-action:pan-y; padding-right:2px; gap:3px;}
+  .dg-drawer[data-tab="equip"] .dg-detail-foot{flex:none; padding-top:4px; margin-top:2px; border-top:1px solid rgba(140,120,80,.35); gap:3px;}
+  .dg-drawer[data-tab="equip"] .dg-bag-right .dg-bag-empty{height:100%; min-height:0; display:flex; flex-direction:column; justify-content:center; padding:8px; font-size:9.5px; line-height:1.4;}
+  .dg-drawer[data-tab="equip"] .dg-bag-right .dg-bag-empty b{font-size:12px; margin-bottom:2px;}
+  .dg-drawer[data-tab="equip"] .dg-id-head{gap:6px;}
+  .dg-drawer[data-tab="equip"] .dg-id-bigico{width:38px; height:38px; border-radius:5px; border-width:1.5px;}
+  .dg-drawer[data-tab="equip"] .dg-id-bigico img{width:30px; height:30px;}
+  .dg-drawer[data-tab="equip"] .dg-id-head span{font-size:8px;}
+  .dg-drawer[data-tab="equip"] .dg-id-head b{font-size:12px; line-height:1.15;}
+  .dg-drawer[data-tab="equip"] .dg-id-head i{font-size:8px; line-height:1.15;}
+  .dg-drawer[data-tab="equip"] .dg-reco{margin-top:1px; padding:1px 5px; font-size:8px; border-radius:8px;}
+  .dg-drawer[data-tab="equip"] .dg-id-stats{margin-top:0; font-size:9.5px; line-height:1.2;}
+  .dg-drawer[data-tab="equip"] .dg-id-diff{margin-top:0; gap:2px 6px; font-size:8.5px; line-height:1.2;}
+  .dg-drawer[data-tab="equip"] .dg-cmp-cols{gap:4px; margin-top:0;}
+  .dg-drawer[data-tab="equip"] .dg-cmp-side{padding:2px 4px; border-radius:4px;}
+  .dg-drawer[data-tab="equip"] .dg-cmp-side span{font-size:7.5px;}
+  .dg-drawer[data-tab="equip"] .dg-cmp-side b{font-size:10px; gap:3px;}
+  .dg-drawer[data-tab="equip"] .dg-cmp-side em{font-size:8px; line-height:1.2;}
+  .dg-drawer[data-tab="equip"] .dg-cmp-ico{width:15px; height:15px;}
+  .dg-drawer[data-tab="equip"] .dg-cmp-rows{margin:0; gap:1px;}
+  .dg-drawer[data-tab="equip"] .dg-cmp-row{grid-template-columns:44px 1fr 1fr 62px; gap:3px; font-size:10px; line-height:1.25; padding:1px 3px;}
+  .dg-drawer[data-tab="equip"] .dg-cmp-row em{font-size:9px;}
+  .dg-drawer[data-tab="equip"] .dg-cmp-special{margin:0; padding:2px 5px; font-size:8.5px; line-height:1.3;}
+  .dg-drawer[data-tab="equip"] .dg-id-lore{margin:0; font-size:8.5px; line-height:1.3;}
+  .dg-drawer[data-tab="equip"] .dg-id-lore .dg-btn{min-height:24px; height:24px; padding:0 5px; font-size:8.5px;}
+  .dg-drawer[data-tab="equip"] .dg-detail-foot .dg-id-acts{margin-top:0; gap:4px; flex-wrap:wrap;}
+  .dg-drawer[data-tab="equip"] .dg-detail-foot .dg-btn{min-height:28px; height:28px; padding:0 7px; font-size:9.5px; line-height:1; white-space:nowrap;}
+  .dg-drawer[data-tab="equip"] .dg-detail-foot .dg-forge-acts{display:block;}
+  .dg-drawer[data-tab="equip"] .dg-detail-foot .dg-forge-acts .dg-btn{width:100%; height:auto; min-height:30px; padding:2px 6px; white-space:normal;}
+  .dg-drawer[data-tab="equip"] .dg-detail-foot .dg-enh-main{font-size:9.5px; line-height:1.15;}
+  .dg-drawer[data-tab="equip"] .dg-detail-foot .dg-enh-sub{font-size:7.5px; line-height:1.15;}
+  .dg-drawer[data-tab="equip"] .dg-detail-foot .dg-fine{font-size:8px; line-height:1.2;}
+}
+
+/* ══ Hotfix (2026-12-19) — BOSS SLAIN 정산 모달: 전리품 목록이 flex 로 찌그러지지 않게 + 모바일 가로 컴팩트 ══ */
+.dg-mbox > *{flex-shrink:0;}
+.dg-vdrops{flex:0 0 auto;}
+@media (orientation: landscape) and (max-height: 560px), (orientation: landscape) and (max-width: 960px) {
+  .dg-end-box{padding:7px 10px 8px; gap:3px;}
+  .dg-end-box .dg-vs-emblem{font-size:20px; line-height:1;}
+  .dg-end-box .dg-mk{font-size:8px;}
+  .dg-end-box h2{font-size:14.5px; line-height:1.15;}
+  .dg-end-box .dg-end-sub{font-size:9px; line-height:1.3;}
+  .dg-end-stats{gap:1px 9px;}
+  .dg-end-stats em{font-size:7px;}
+  .dg-end-stats b{font-size:10px;}
+  .dg-end-box .dg-vs-h{margin:1px 0 0; font-size:10px;}
+  .dg-end-box .dg-vs-hint{font-size:8px;}
+  .dg-end-box .dg-vdrops{grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); max-height:96px; gap:3px; margin:0 0 3px;}
+  .dg-end-box .dg-vdrop{padding:2px 5px; gap:4px;}
+  .dg-end-box .dg-vdrop b{font-size:10px; line-height:1.15;}
+  .dg-end-box .dg-vdrop em{font-size:8px;}
+  .dg-end-box .dg-vdrop-ico{width:20px; height:20px;}
+  .dg-end-box .dg-vdrop-go{font-size:7.5px; padding:0 4px;}
+  .dg-end-box .dg-vs-next{font-size:8.5px; line-height:1.3; margin:0 0 2px;}
+  .dg-end-box .dg-end-acts{gap:4px;}
+  .dg-end-box .dg-end-acts .dg-btn{min-height:30px; height:30px; padding:0 9px; font-size:10px;}
+}

@@ -577,6 +577,9 @@ export function createDungeon(canvas, opts = {}) {
   let navGroup = null;       // 바닥 금빛 안내 링/화살표
   let villagePortal = null;
   let villageNear = null;
+  // 핫픽스 — 마을 성문 문턱을 밟고 걸어 나가면 상호작용 없이 바로 야외 필드로 직행(장전·쿨다운으로 귀환 직후 재진입 방지)
+  let gateAutoArmed = false;
+  let gateAutoCd = 0;
   // Batch 5 — 거점 마을 리모델링 3D 에셋(대장간·선술집·개인창고·성문+웨이포인트) · 야외 필드 3D 바이옴 · 투사체 풀(40)
   let villageAssets = null;
   let fieldBiome = null;
@@ -3790,6 +3793,12 @@ export function createDungeon(canvas, opts = {}) {
 
   /* ── 플레이어 업데이트 ─────────────────────────────── */
 
+  /** 핫픽스 — 보스 격파 직후 전리품 회수 단계(승리 정산 전)인지. 이 동안은 자동 사냥이 움직이지 않는다. */
+  function isBossLootPhase() {
+    const r = lastState && lastState.rpg && lastState.rpg.dungeon ? lastState.rpg.dungeon.activeRun : null;
+    return !!(r && r.bossDefeated && !r.victory && !r.defeated);
+  }
+
   /* ── Batch 5 — 🤖 자동 사냥 스텝: 적 추적·스킬/투사체 자동 발사·장판 회피·HP 35% 이하 물약·드롭 우선 회수 ── */
   function beltHealSlot() {
     const g = lastState && lastState.rpg && lastState.rpg.guild;
@@ -3941,7 +3950,7 @@ export function createDungeon(canvas, opts = {}) {
         setFacing(near.x - playerObj.x, near.z - playerObj.z);
         if (Rules.canCast(rt, 'attack', time).ok) cast('attack');
       }
-    } else if (autoHunt && !frozen && !died) {
+    } else if (autoHunt && !frozen && !died && !isBossLootPhase()) {
       // Batch 5 — 🤖 자동 사냥: 수동 입력(이동·공격)이 없을 때만 동작하고, 수동 입력이 오면 즉시 물러난다.
       const am = autoHuntStep(dt);
       if (am) { mx = am.x; mz = am.z; }
@@ -3996,11 +4005,18 @@ export function createDungeon(canvas, opts = {}) {
       }
     }
   }
+  // 핫픽스 — 3단계 카메라 줌(1x 근접 · 2x 표준 · 3x 광각): 시야 배율.
+  //   기본 2x(표준) = 기존보다 30% 더 뒤로 → 마을 건물·NPC·필드 적이 한눈에 넓게 보인다.
+  let camZoomLevel = 2;
+  const CAM_ZOOM_MULT = { 1: 1.0, 2: 1.30, 3: 1.62 };
   let portalConsumed = false;
   // Batch 5 — 🤖 자동 사냥(AUTO) · 자동 조준 · 자석 자동 루팅(4.5m)
   let autoHunt = false;
   let autoPotT = 0;
   let bossSlainAt = -99;
+  // 핫픽스 — 보스 격파 후 전리품 자석 흡입(약 3.4초) 동안 바닥 전리품 100% 자동 회수
+  let bossSuctionT = -1;
+  const BOSS_SUCTION_SEC = 3.4;
   const MAGNET_RADIUS = 4.5;
   const AUTO_RANGED = { ranger: 7.6, mage: 6.2 };
 
@@ -4252,12 +4268,28 @@ export function createDungeon(canvas, opts = {}) {
     }
     if (cfg.isVillage && !frozen) {
       let near = null;
+      let gateD = Infinity;
       for (const f of villageFacilities) {
         const d = Math.hypot(playerObj.x - f.x, playerObj.z - f.z);
         f.near = d <= f.r + 1.35;
         if (f.near) near = f.id;
+        if (f.id === 'gate') gateD = d;
       }
       villageNear = near;
+      // 문턱 반경(≈r+0.95m): 밟으면 상호작용 없이 바로 야외 사냥 필드로 출정한다.
+      if (gateAutoCd > 0) gateAutoCd = Math.max(0, gateAutoCd - dt);
+      const gateFac = villageFacilities.find((f) => f.id === 'gate');
+      if (gateFac) {
+        const trigR = gateFac.r + 0.95;
+        // 문턱 밖에 있으면 곧바로 장전 — 문 한가운데서 마을에 막 도착한 직후의 오발동은 쿨다운(gateAutoCd)이 막는다.
+        if (!gateAutoArmed && gateD > trigR + 0.12) gateAutoArmed = true;
+        if (gateAutoArmed && gateAutoCd <= 0 && gateD <= trigR && !died) {
+          // 콜백이 false 를 돌려주면 소비하지 않는다(온보딩 1단계처럼 잠시 양보해야 하는 경우).
+          let handled = true;
+          try { handled = opts.onVillageGateWalk ? opts.onVillageGateWalk({ x: gateFac.x, z: gateFac.z, dist: +gateD.toFixed(2) }) : false; } catch (e) { handled = true; }
+          if (handled !== false) { gateAutoArmed = false; gateAutoCd = 2.2; }
+        }
+      }
     } else if (cfg.isField && fieldGate) {
       fieldGate.near = Math.hypot(playerObj.x - fieldGate.x, playerObj.z - fieldGate.z) <= fieldGate.r + 1.2;
       villageNear = fieldGate.near ? 'field_gate' : null;
@@ -4275,6 +4307,9 @@ export function createDungeon(canvas, opts = {}) {
       } else portalGroup.visible = false;
     }
     // 드롭 오브젝트 보빙·라벨 투영
+    // 핫픽스 — 보스 격파 후 전리품 자석 흡입: 3.4초 동안 거리와 무관하게 모든 바닥 전리품을 플레이어로 끌어당겨 100% 회수한다.
+    const bossLootPhase = isBossLootPhase();
+    if (bossLootPhase && bossSuctionT >= 0) bossSuctionT = Math.max(0, bossSuctionT - dt);
     for (const d of dropObjs.values()) {
       d.t += dt;
       // Batch 3 물리 — 전리품 스폰 바운스(physics3d.stepLootBounce): 포물선으로 튀어 오른 뒤 2~3회 바운스 후 정착
@@ -4285,8 +4320,21 @@ export function createDungeon(canvas, opts = {}) {
         if (lr.bounced) spawnParticle(d.x, 0.12, d.z, 0xffe08a, 0.16, 1.8, 0.25, { grav: 5 });
         if (lr.rest) { d.group.position.y = 0; }
       }
-      // Batch 5 — 자석 자동 루팅: 반경 4.5m 안 드롭은 플레이어 쪽으로 부드럽게 끌려와 0.95m 이내에서 자동 획득
-      if (!frozen && !died && rt && (!d.phys || d.phys.rest)) {
+      // 핫픽스 — 보스 전리품 자석 흡입(바운스 중에도 적용). 흡입 시간이 끝나면 남은 드롭도 즉시 회수한다.
+      if (bossLootPhase && !frozen && !died && rt) {
+        const bdx = playerObj.x - d.x, bdz = playerObj.z - d.z;
+        const bd = Math.hypot(bdx, bdz);
+        if (bd <= 1.2 || bossSuctionT <= 0) {
+          if (!d.bossPickT || time - d.bossPickT > 0.15) { d.bossPickT = time; onIntent({ type: 'DUNGEON_PICKUP', dropId: d.id || null }); }
+        } else {
+          const step = Math.min(1, (bd - 0.6) * dt * 9.0);
+          d.x += bdx * step; d.z += bdz * step;
+          if (d.phys) { d.phys.x = d.x; d.phys.z = d.z; }
+          d.group.position.x = d.x; d.group.position.z = d.z;
+          if (vr() < dt * 26) spawnParticle(d.x + vrange(-0.2, 0.2), 0.5 + vr() * 0.4, d.z + vrange(-0.2, 0.2), d.grade === 'legendary' ? 0xffa53a : 0xffe08a, 0.16, 1.4, 0.3, { grav: -1 });
+        }
+      } else if (!frozen && !died && rt && (!d.phys || d.phys.rest)) {
+        // Batch 5 — 자석 자동 루팅: 반경 4.5m 안 드롭은 플레이어 쪽으로 부드럽게 끌려와 0.95m 이내에서 자동 획득
         const mdx = playerObj.x - d.x, mdz = playerObj.z - d.z;
         const md = Math.hypot(mdx, mdz);
         if (md <= MAGNET_RADIUS && md > 0.001) {
@@ -4334,7 +4382,9 @@ export function createDungeon(canvas, opts = {}) {
     camTarget.z = lerp(camTarget.z, tz, Math.min(1, dt * 3.2));
     const CAM_PITCH = 40 * Math.PI / 180;
     const CAM_YAW_RATIO = 0.68; // X/Z 오프셋 비율(대각선 요 ≈ 34.2°)
-    const CAM_DIST = cfg.isBoss ? 19.5 : cfg.isVillage ? 26.0 : 18.4;
+    const camZoomMult = CAM_ZOOM_MULT[camZoomLevel] || 1.3;
+    const CAM_DIST_BASE = cfg.isBoss ? 19.5 : cfg.isVillage ? 26.0 : 18.4;
+    const CAM_DIST = CAM_DIST_BASE * camZoomMult;
     const lookX = camTarget.x * WORLD_SCALE, lookY = 2.0, lookZ = camTarget.z * WORLD_SCALE - 0.8;
     const camHoriz = CAM_DIST * Math.cos(CAM_PITCH), camVert = CAM_DIST * Math.sin(CAM_PITCH);
     const yawNorm = Math.sqrt(1 + CAM_YAW_RATIO * CAM_YAW_RATIO);
@@ -4349,9 +4399,9 @@ export function createDungeon(canvas, opts = {}) {
       camera.position.copy(camPos);
     }
     camera.lookAt(lookX, lookY, lookZ);
-    camInfo.dist = CAM_DIST; camInfo.pitchDeg = 40; camInfo.yawRatio = CAM_YAW_RATIO;
+    camInfo.dist = CAM_DIST; camInfo.pitchDeg = 40; camInfo.yawRatio = CAM_YAW_RATIO; camInfo.zoom = camZoomLevel; camInfo.distBase = CAM_DIST_BASE; camInfo.zoomMult = camZoomMult;
   }
-  const camInfo = { dist: 26, pitchDeg: 40, yawRatio: 0.68 };
+  const camInfo = { dist: 26, pitchDeg: 40, yawRatio: 0.68, zoom: 2, distBase: 26, zoomMult: 1.3 };
 
   function telemetryRealSec() {
     return Math.max(0, telemetry.realAccum || 0);
@@ -4449,6 +4499,7 @@ export function createDungeon(canvas, opts = {}) {
       currentRunId = run.id;
       autoHunt = false;
       currentFloor = run.floor;
+      gateAutoArmed = false; gateAutoCd = 1.2;
       buildFloorFor(run.floor, { fullReset: true });
       rt = Rules.createRuntime(ps);
       portalConsumed = false;
@@ -4466,6 +4517,7 @@ export function createDungeon(canvas, opts = {}) {
       if (run.floor === 0) { telemetry.active = false; }
       currentFloor = run.floor;
       if (run.floor === 0) autoHunt = false;
+      gateAutoArmed = false; gateAutoCd = 1.2;
       if (rt) {
         rt.hp = Math.min(rt.maxHp, Math.round(rt.hp + rt.maxHp * 0.3));
         rt.mp = Math.min(rt.maxMp, Math.round(rt.mp + rt.maxMp * 0.5));
@@ -4475,6 +4527,13 @@ export function createDungeon(canvas, opts = {}) {
       buildFloorFor(run.floor, { keepRuntime: true });
       portalConsumed = false;
       portalActive = false;
+    }
+    // 핫픽스 — 보스 격파 후 전리품 자석 흡입 타이머: 보스가 쓰러지면 3.4초 카운트다운 시작(승리/패배로 끝나면 정지)
+    const bossLootPhase = !!(run.bossDefeated && !run.victory && !run.defeated);
+    if (bossLootPhase) {
+      if (bossSuctionT < 0) bossSuctionT = BOSS_SUCTION_SEC;
+    } else {
+      bossSuctionT = -1;
     }
     // 층 클리어 → 포탈 열림
     const shouldPortal = !!(run.floorCleared && cfg.portal && !run.victory && !run.defeated);
@@ -4524,9 +4583,11 @@ export function createDungeon(canvas, opts = {}) {
         uniforms: player.uniforms ? { amb: shaderFx.shared.uAmbient.value.toArray().map((v) => +v.toFixed(2)), exp: +shaderFx.shared.uExposure.value.toFixed(2), rimCol: shaderFx.shared.uRimColor.value.toArray().map((v) => +v.toFixed(2)), rimInt: +(player.uniforms.uRimIntensity ? player.uniforms.uRimIntensity.value : -1).toFixed(2), rimPow: +(player.uniforms.uRimPower ? player.uniforms.uRimPower.value : -1).toFixed(2), hitFlash: +(player.uniforms.uHitFlash ? player.uniforms.uHitFlash.value : -1).toFixed(2), texReady: !!(player.uniforms.uMapA && player.uniforms.uMapA.value && player.uniforms.uMapA.value.image) } : null } ,
       arrows: arrows.length,
       auto: { on: autoHunt, potT: +autoPotT.toFixed(2), magnetRadius: MAGNET_RADIUS },
+      gateAuto: { armed: gateAutoArmed, cd: +gateAutoCd.toFixed(2), trigR: 2.95 },
+      bossLoot: { phase: !!(lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun && lastState.rpg.dungeon.activeRun.bossDefeated && !lastState.rpg.dungeon.activeRun.victory), suctionLeft: +Math.max(0, bossSuctionT).toFixed(2), drops: dropObjs.size },
       batch5: { field: cfg.isField ? cfg.fieldBiome : null, biome: fieldBiome ? fieldBiome.key : null, villageAssets: villageAssets ? Object.keys(villageAssets) : [], projectilePool: projPool ? projPool.stats() : null, telemetry: { active: telemetry.active, runId: telemetry.runId, elapsedSec: +telemetryRealSec().toFixed(2) } },
       lights: { amb: ambient.intensity, hemi: hemi.intensity, moon: moon.intensity, fog: scene.fog.density, exp: renderer.toneMappingExposure, torches: torchLights.length },
-      camera: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2), fov: camera.fov, dist: camInfo.dist, pitchDeg: camInfo.pitchDeg, yawRatio: camInfo.yawRatio },
+      camera: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2), fov: camera.fov, dist: camInfo.dist, pitchDeg: camInfo.pitchDeg, yawRatio: camInfo.yawRatio, zoom: camZoomLevel, zoomMult: camInfo.zoomMult || 1.3, distBase: camInfo.distBase || camInfo.dist },
       nav: navTarget ? { active: true, x: +navTarget.x.toFixed(2), z: +navTarget.z.toFixed(2), dist: +Math.hypot(playerObj.x - navTarget.x, playerObj.z - navTarget.z).toFixed(2), ringVisible: !!(navGroup && navGroup.visible) } : { active: false },
       chokoGoddess: chokoGoddess ? { x: chokoGoddess.x, z: chokoGoddess.z, sprite: chokoGoddess.model.spriteKey, visible: chokoGoddess.model.group.visible } : null,
       fieldGate: fieldGate ? { x: fieldGate.x, z: fieldGate.z, r: fieldGate.r, near: !!fieldGate.near } : null,
@@ -4585,6 +4646,9 @@ export function createDungeon(canvas, opts = {}) {
     applyComboBonus(e) { return applyComboBonus(e); },
     /** Batch 3 — AI 모험가 말풍선 교체(Gemini BYOK 응답 도착 시). */
     aiUserSay(id, text) { const u = aiUsers.find((x) => x.id === id); if (u && text) { showAiBubble(u, String(text).slice(0, 160)); return true; } return false; },
+    /** 핫픽스 — 3단계 카메라 줌(1 근접 · 2 표준 · 3 광각). 부드러운 lerp 로 전환된다. */
+    setCameraZoom(level) { const lv = Number(level); camZoomLevel = (lv === 1 || lv === 2 || lv === 3) ? lv : 2; return camZoomLevel; },
+    getCameraZoom() { return camZoomLevel; },
     setFrozen(v) { frozen = !!v; },
     /** Batch 5 — 🤖 자동 사냥 토글. 마을에서는 무시된다. */
     setAutoHunt(v) { autoHunt = !!v && !(cfg && cfg.isVillage); return autoHunt; },
