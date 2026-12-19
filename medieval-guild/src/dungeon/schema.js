@@ -140,6 +140,10 @@ export function normalizeDungeon(d) {
         if (typeof it.runewordId === 'string' && it.runewordId) base.runewordId = it.runewordId;
         if (Number.isFinite(Number(it.enchantLevel)) && Number(it.enchantLevel) > 0) base.enchantLevel = Math.min(10, Math.floor(Number(it.enchantLevel)));
       }
+      // Batch 6 — 순서형 룬워드 소켓(#128)·초보 장비 표시(#novice) 보존
+      if (Array.isArray(it.b6Socketed) && it.b6Socketed.length) base.b6Socketed = it.b6Socketed.filter((x) => typeof x === 'string' && x).slice(0, 4);
+      if (it.b6RuneWord && typeof it.b6RuneWord === 'object' && typeof it.b6RuneWord.id === 'string') base.b6RuneWord = { ...it.b6RuneWord };
+      if (it.novice) { base.novice = String(it.novice); base.noviceName = typeof it.noviceName === 'string' ? it.noviceName : ''; }
       // 뮤즈 items_legendary 인스턴스(등급5·접사·세트·소켓) — 구세이브(없음)와 안전 공존
       if (it.rarity && typeof it.rarity === 'string' && it.base && typeof it.base === 'object') {
         base.rarity = it.rarity;

@@ -46,6 +46,7 @@ export function createBatch5State() {
     pacts: CursedPacts.createPactState(),
     bounties: DailyBounties.createState(),
     titles: TransmogTitles.createState(),
+    lastEnter: null,
   };
 }
 
@@ -74,6 +75,8 @@ export function normalizeBatch5State(b5) {
   }
   try { out.bounties = clone(DailyBounties.normalizeState(b5.bounties)); } catch (e) { /* 기본값 유지 */ }
   try { out.titles = clone(TransmogTitles.normalizeState(b5.titles)); } catch (e) { /* 기본값 유지 */ }
+  // Batch 6 — 성문 진입 기록(lastEnter)이 정규화 때 사라지지 않게 보존한다(D89 검수 항목).
+  if (b5.lastEnter && typeof b5.lastEnter === 'object') out.lastEnter = clone(b5.lastEnter);
   return out;
 }
 

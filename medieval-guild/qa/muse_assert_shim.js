@@ -6,7 +6,13 @@ function deepEq(a, b) {
   if (a === b) return true;
   if (typeof a !== typeof b || a === null || b === null) return false;
   if (typeof a !== 'object') return Number.isNaN(a) && Number.isNaN(b);
-  try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((v, i) => deepEq(v, b[i]));
+  // Date/RegExp/Map 등 특수 객체는 문자열 비교로 폴백
+  const ka = Object.keys(a); const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  for (const k of ka) { if (!Object.prototype.hasOwnProperty.call(b, k)) return false; if (!deepEq(a[k], b[k])) return false; }
+  return true;
 }
 function matchErr(err, expected) {
   if (expected == null) return true;

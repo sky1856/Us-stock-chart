@@ -197,6 +197,15 @@ export function equippedGearStats(dungeon) {
     const rb = GuildModules.runeStatsOfInstance(inst);
     out.atk += num(rb.atk); out.def += num(rb.def); out.hp += num(rb.hp); out.mp += num(rb.mp); out.crit += num(rb.crit); out.speed += num(rb.speed);
   }
+  // Batch 6 #128 순서형 룬워드(룬워드 소켓 모듈 발동분) — 장착 슬롯만 합산한다.
+  for (const slot of DUNGEON_SLOTS) {
+    const uid = dungeon.equipped && dungeon.equipped[slot];
+    if (!uid) continue;
+    const inst = byUid.get(uid);
+    if (!inst) continue;
+    const rw = GuildModules.b6RuneWordStatsOf(inst);
+    out.atk += num(rw.atk); out.def += num(rw.def); out.hp += num(rw.hp); out.mp += num(rw.mp); out.crit += num(rw.crit); out.speed += num(rw.speed);
+  }
   if (orbAtkPct) out.atk = Math.round(out.atk * (1 + orbAtkPct / 100) * 100) / 100;
   out.crit = Math.round(out.crit * 1000) / 1000;
   return out;
@@ -229,15 +238,26 @@ export function playerStats(state) {
   const charmS = GuildModules.charmStatsOf(guild);
   const relicT = GuildModules.appraisalTotalsOf(guild);
   const advCrit = num(advB.crit);
-  const maxHp = Math.round((PLAYER_BASE.hp + hc.hp + (lvl - 1) * 14 + num(trade.def) * 2 + dg.hp + num(achB.hp) + num(pas.hp) + num(advB.hp) + num(charmS.life)) * (1 + num(sm.maxHpPct) + num(pas.hpPct) / 100));
-  const maxMp = Math.round((PLAYER_BASE.mp + hc.mp + (lvl - 1) * 6 + dg.mp + num(pas.mp) + num(charmS.mana)) * (1 + num(pas.mpPct) / 100));
-  const atk = Math.round((PLAYER_BASE.atk + hc.atk + (lvl - 1) * 1.5 + num(trade.atk) * 0.6 + dg.atk + num(forge.atk) + num(achB.atk) + num(beB.dmgBonusPct) + num(advB.atk)) * (1 + num(sm.atkPct) + num(pas.atkPct) / 100 + num(relicT.attackPct) / 100));
-  const def = Math.round((PLAYER_BASE.def + hc.def + (lvl - 1) * 0.8 + num(trade.def) * 0.5 + dg.def + num(forge.def) + num(achB.def) + num(advB.def)) * (1 + num(sm.defPct) + num(pas.defPct) / 100) * guard * Math.max(0.5, 1 - num(relicT.curseDefPct) / 100));
-  const crit = clamp(PLAYER_BASE.crit + hc.crit + dg.crit + num(sm.critPct) + num(achB.critRate) + num(pas.critChance) / 100 + advCrit, 0, 0.75);
-  const moveSpeed = (PLAYER_BASE.moveSpeed + hc.speed + Math.min(2.4, dg.speed * 0.55) + num(sm.spdPct) * 2 + num(advB.speed) * 0.35) * (1 + num(pas.speedPct) / 100 + num(charmS.moveSpeed) / 100) * Math.max(0.6, 1 - num(relicT.curseSpeedPct) / 100);
+  // Batch 6 — 세트/유니크(#121) · 스킬 시너지 트리(#142) · 장착 태그 시너지(#113, 장착 슬롯만) · 부적 가방(#130)
+  const b6su = (GuildModules.b6SuBonuses(guild) || {}).stats || {};
+  const b6sk = (GuildModules.b6SkillBonuses(guild, state) || {});
+  const b6sy = (GuildModules.b6SynergyView(state, guild) || {}).stats || {};
+  const b6cp = GuildModules.b6CharmPassiveOf(guild) || { cow: {}, bag: {} };
+  // Batch 6 — 초코 여신의 일일 축복(공격력 +10%) · dayKey('turn'+turn) 일치 시에만.
+  const b6tut = guild && guild.b6 && guild.b6.tutorial;
+  const b6bless = (b6tut && b6tut.blessDay === ('turn' + (state.turn || 1))) ? b6tut.blessBuff : null;
+  const blessAtkPct = b6bless === 'atk10' ? 10 : 0;
+  const bagLife = num(b6cp.bag && b6cp.bag.charmLife), bagMana = num(b6cp.bag && b6cp.bag.charmMana);
+  const suHp = num(b6su.hp), suMp = num(b6su.mp), suAtk = num(b6su.atk), suDef = num(b6su.def), suCrit = num(b6su.crit), suSpeed = num(b6su.speed);
+  const maxHp = Math.round((PLAYER_BASE.hp + hc.hp + (lvl - 1) * 14 + num(trade.def) * 2 + dg.hp + num(achB.hp) + num(pas.hp) + num(advB.hp) + num(charmS.life) + suHp + bagLife + num(b6sk.hp)) * (1 + num(sm.maxHpPct) + num(pas.hpPct) / 100 + num(b6sy.maxHpPct) / 100));
+  const maxMp = Math.round((PLAYER_BASE.mp + hc.mp + (lvl - 1) * 6 + dg.mp + num(pas.mp) + num(charmS.mana) + suMp + bagMana + num(b6sk.mp)) * (1 + num(pas.mpPct) / 100));
+  const atk = Math.round((PLAYER_BASE.atk + hc.atk + (lvl - 1) * 1.5 + num(trade.atk) * 0.6 + dg.atk + num(forge.atk) + num(achB.atk) + num(beB.dmgBonusPct) + num(advB.atk) + suAtk + num(b6sk.atk)) * (1 + num(sm.atkPct) + num(pas.atkPct) / 100 + num(relicT.attackPct) / 100 + num(b6sy.attackPct) / 100 + blessAtkPct / 100));
+  const def = Math.round((PLAYER_BASE.def + hc.def + (lvl - 1) * 0.8 + num(trade.def) * 0.5 + dg.def + num(forge.def) + num(achB.def) + num(advB.def) + suDef + num(b6sk.def)) * (1 + num(sm.defPct) + num(pas.defPct) / 100 + num(b6sy.defensePct) / 100) * guard * Math.max(0.5, 1 - num(relicT.curseDefPct) / 100));
+  const crit = clamp(PLAYER_BASE.crit + hc.crit + dg.crit + num(sm.critPct) + num(achB.critRate) + num(pas.critChance) / 100 + advCrit + suCrit + num(b6sk.crit) + num(b6sy.critChancePct) / 100, 0, 0.75);
+  const moveSpeed = (PLAYER_BASE.moveSpeed + hc.speed + Math.min(2.4, dg.speed * 0.55) + num(sm.spdPct) * 2 + num(advB.speed) * 0.35 + suSpeed + num(b6sk.speed)) * (1 + num(pas.speedPct) / 100 + num(charmS.moveSpeed) / 100 + num(b6sy.moveSpeedPct) / 100) * Math.max(0.6, 1 - num(relicT.curseSpeedPct) / 100);
   return {
-    level: lvl, heroClass: heroClassOf(state), title: heroTitleOf(heroClassOf(state), lvl), maxHp, maxMp, atk, def, crit,
-    critMult: PLAYER_BASE.critMult + num(pas.critMult), moveSpeed: moveSpeed * PLAYER_SPEED_SCALE, gear: dg, forge, shrines: sm,
+    level: lvl, heroClass: heroClassOf(state), title: heroTitleOf(heroClassOf(state), lvl), maxHp, maxMp, atk, def, crit, blessing: b6bless,
+    critMult: PLAYER_BASE.critMult + num(pas.critMult) + num(b6sy.critDamagePct) / 100, moveSpeed: moveSpeed * PLAYER_SPEED_SCALE, gear: dg, forge, shrines: sm, b6: { su: b6su, skill: b6sk, synergy: b6sy, charmBag: b6cp.bag || null },
     trade: { atk: num(trade.atk), def: num(trade.def) },
     guild: { achievementCount: guild.achievements.unlocked.length, achievementBonus: achB, passives: pas, bestiary: beB, buffs, advancement: advB, charms: charmS, relics: relicT },
     potionPotency: 1 + Math.max(0, num(buffs.potionPotencyPct)),
@@ -269,7 +289,7 @@ export function advancementStatus(state) {
 /** state.rpg.guild 정규화 읽기(Batch 2). */
 export function guildOf(state) { return GuildModules.guildOf(state); }
 /** 업적·도감·거래소 시설·심연 부적의 드롭 운 가산(luck 1 = none −1%p). */
-export function guildLuckBonus(state) { return GuildModules.guildLuckBonusOf(GuildModules.guildOf(state)) + Math.round(num((GuildModules.guildOf(state).charms && GuildModules.charmStatsOf(GuildModules.guildOf(state)).magicFind) || 0)) + Math.round(num(GuildModules.appraisalTotalsOf(GuildModules.guildOf(state)).dropPct)); }
+export function guildLuckBonus(state) { const g0 = GuildModules.guildOf(state); const cp0 = GuildModules.b6CharmPassiveOf(g0); return GuildModules.guildLuckBonusOf(g0) + Math.round(num((g0.charms && GuildModules.charmStatsOf(g0).magicFind) || 0)) + Math.round(num(GuildModules.appraisalTotalsOf(g0).dropPct)) + Math.round(num((cp0.bag && cp0.bag.charmMagicFindPct) || 0)) + 0; }
 /** 스킬 젬 링크 'more' 배율(링크 없으면 1) — 3D 엔진 cast()가 피해 계수에 적용한다. */
 export function skillGemPower(state, skillId) {
   const sk = SKILL_BY_ID.get(skillId);

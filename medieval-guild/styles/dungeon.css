@@ -972,3 +972,37 @@ html, body, #app, #world, canvas, .dg-root, .cs-root, .touch-controls {
   border: 2px solid #f0d48a !important;
   box-shadow: 0 6px 14px rgba(0,0,0,.75), inset 0 3px 4px rgba(255,245,220,.6), inset 0 -5px 8px rgba(0,0,0,.5), 0 0 14px rgba(255,200,110,.35) !important;
 }
+
+/* ── Batch 6 — 온보딩 튜토리얼 슬림 배너 · 금빛 펄스 하이라이트 · 초코 여신 ── */
+.dg-tut{position:absolute; top:52px; left:50%; transform:translateX(-50%); z-index:62; display:flex; align-items:center; gap:6px; max-width:min(92vw, 520px); padding:4px 6px 4px 4px; border:1px solid rgba(255,210,122,.7); border-radius:999px; background:linear-gradient(180deg, rgba(42,32,16,.92), rgba(18,14,8,.92)); box-shadow:0 4px 18px rgba(0,0,0,.55), 0 0 14px rgba(255,200,110,.25); pointer-events:auto;}
+.dg-tut[hidden]{display:none;}
+.dg-tut-chip{flex:1 1 auto; min-width:0; padding:5px 12px; border:0; border-radius:999px; background:transparent; color:#ffe8b8; font:600 12px/1.25 var(--dg-serif, sans-serif); text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer;}
+.dg-tut-chip b{color:#fff2c8;}
+.dg-tut-skip{flex:0 0 auto; padding:4px 10px; border:1px solid rgba(255,210,122,.45); border-radius:999px; background:rgba(0,0,0,.35); color:#d8c090; font:600 11px/1 var(--dg-serif, sans-serif); cursor:pointer;}
+@keyframes tutPulse { 0%,100% { box-shadow:0 0 0 0 rgba(255,214,120,.85), 0 0 10px 2px rgba(255,200,90,.55); filter:brightness(1.15); } 50% { box-shadow:0 0 0 7px rgba(255,214,120,0), 0 0 18px 5px rgba(255,210,110,.75); filter:brightness(1.35); } }
+.tutorial-pulse{animation:tutPulse 1.15s ease-in-out infinite !important; outline:2px solid rgba(255,224,140,.9); outline-offset:2px; border-radius:8px; position:relative; z-index:5;}
+.dg-inv-cell.tutorial-pulse{outline-offset:1px;}
+.dg-choko-box .dg-choko-port{display:flex; align-items:center; gap:12px; margin:8px 0 10px;}
+.dg-choko-box .dg-choko-port img{width:76px; height:110px; object-fit:contain; filter:drop-shadow(0 0 10px rgba(255,170,210,.65)); flex:0 0 auto;}
+.dg-choko-box .dg-choko-line{flex:1 1 auto; padding:10px 12px; border:1px solid rgba(255,190,220,.45); border-radius:8px; background:rgba(40,24,36,.75); color:#ffe6f2; font:600 12px/1.5 var(--dg-serif, sans-serif);}
+@media (max-width: 900px) { .dg-tut{top:46px; max-width:94vw;} .dg-tut-chip{font-size:11px; padding:4px 10px;} }
+
+/* ── Batch 6 — 모바일 엄지 터치 최적화 & 슬림 HUD ── */
+.dg-topbtns .dg-tb{min-height:34px;}
+.dg-tb-tp{color:#ffe2a8;}
+.dg-revive-big{min-width:220px !important; min-height:52px !important; font-size:15px !important; padding:12px 20px !important;}
+.dg-bag-tools{display:flex; justify-content:flex-end; margin:4px 0 6px;}
+.dg-bulk-sell{min-height:36px;}
+#dungeon{padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom);}
+.is-touch .dg-tb{min-height:40px;}
+.is-touch .dg-btn{min-height:40px; padding-left:12px; padding-right:12px;}
+.is-touch .dg-inv-cell{min-width:44px; min-height:44px;}
+@media (max-height: 560px) {
+  .dg-banter{display:none !important;}
+  .dg-quest{max-height:44px; overflow:hidden;}
+  .dg-tut{top:40px;}
+  .dg-tb{padding:4px 8px; font-size:11px;}
+}
+html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; }
+.dg-tut{pointer-events:none;}
+.dg-tut .dg-tut-chip,.dg-tut .dg-tut-skip{pointer-events:auto;}

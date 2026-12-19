@@ -1032,7 +1032,7 @@ function buildMoor(THREE, kit, root, rng, seedBase) {
   }
 
   /* ── 조명 ── */
-  const hemi = new THREE.HemisphereLight(0xa3b8c0, 0x35321f, 1.1);
+  const hemi = new THREE.HemisphereLight(0xa3b8c0, 0x35321f, 1.35);
   root.add(hemi);
   const sun = new THREE.DirectionalLight(0xc8d6dc, 2.15);
   sun.position.set(14, 26, 10);
@@ -1046,8 +1046,8 @@ function buildMoor(THREE, kit, root, rng, seedBase) {
 
   return {
     floorTexture, floorEmissiveTexture: null, ground,
-    fog: { type: 'exp2', color: 0x5f6f70, density: 0.019 },
-    sky: { top: '#38464c', horizon: '#9daaab', background: horizon, exposure: 1.12 },
+    fog: { type: 'exp2', color: 0x5f6f70, density: 0.010 },
+    sky: { top: '#38464c', horizon: '#9daaab', background: horizon, exposure: 1.35 },
     camera: { position: [2.0, 24.0, 31.5], target: [0, 0.3, -2.5], fov: 39 },
     spawn: { player: [1.8, 0, 10.5], facing: Math.PI },
     lights,
@@ -1584,7 +1584,7 @@ function buildForest(THREE, kit, root, rng) {
   }
 
   /* ── 조명 ── */
-  const hemi = new THREE.HemisphereLight(0x9fc8d8, 0x1c2c25, 1.35);
+  const hemi = new THREE.HemisphereLight(0x9fc8d8, 0x1c2c25, 1.55);
   root.add(hemi);
   const moon = new THREE.DirectionalLight(0xa9d4e6, 3.5);
   moon.position.set(16, 26, 8);
@@ -1601,8 +1601,8 @@ function buildForest(THREE, kit, root, rng) {
 
   return {
     floorTexture, floorEmissiveTexture: null, ground,
-    fog: { type: 'exp2', color: 0x264652, density: 0.021 },
-    sky: { top: '#0b1a28', horizon: '#7fa9b8', background: 0x4d7d8e, exposure: 1.35 },
+    fog: { type: 'exp2', color: 0x264652, density: 0.011 },
+    sky: { top: '#0b1a28', horizon: '#7fa9b8', background: 0x4d7d8e, exposure: 1.55 },
     camera: { position: [1.0, 24.0, 31.5], target: [-0.6, 0.3, -1.8], fov: 39 },
     spawn: { player: [1.4, 0, 11.0], facing: Math.PI },
     lights,
@@ -2163,7 +2163,7 @@ function buildAbyss(THREE, kit, root, rng) {
   }
 
   /* ── 조명 ── */
-  const hemi = new THREE.HemisphereLight(0xb05a3c, 0x1a0c08, 0.52);
+  const hemi = new THREE.HemisphereLight(0xb05a3c, 0x1a0c08, 0.85);
   root.add(hemi);
   const sun = new THREE.DirectionalLight(0xffa070, 1.55);
   sun.position.set(-12, 22, -14);
@@ -2180,8 +2180,8 @@ function buildAbyss(THREE, kit, root, rng) {
 
   return {
     floorTexture, floorEmissiveTexture, ground,
-    fog: { type: 'exp2', color: 0x2c0f0a, density: 0.016 },
-    sky: { top: '#0d0605', horizon: '#d04a17', background: horizon, exposure: 1.06 },
+    fog: { type: 'exp2', color: 0x2c0f0a, density: 0.009 },
+    sky: { top: '#0d0605', horizon: '#d04a17', background: horizon, exposure: 1.30 },
     camera: { position: [2.0, 24.0, 32.0], target: [0, 0.6, -2.6], fov: 39 },
     spawn: { player: [2.2, 0, 11.5], facing: Math.PI },
     lights,
