@@ -27,11 +27,24 @@
 //      모든 티어에서 동일하다. 판정/시간/보상 함수는 품질 입력을 읽지 않으며,
 //      시간은 프레임 수가 아니라 타임스탬프 차이로 계산한다(30fps와 60fps에서
 //      같은 경과 시간 = 같은 틱 수 = 같은 보상).
-// 4) pointercancel/백그라운드 해제:
+// 4) pointercancel/백그라운드 해제 + 입력 세대(generation):
 //    - cancel은 해당 포인터만, 백그라운드/숨김/블러는 전 포인터를 즉시
 //      해제하고 조이스틱을 0으로 만들며 epoch를 올린다. 어느 경우도 tap을
 //      만들지 않는다(취소된 누름이 발동으로 바뀌지 않는다). 해제 뒤 도착한
 //      옛 포인터의 move/up은 무시된다.
+//    - 수락된 down마다 재사용 없는 generation을 발급해 press/tap/release
+//      action에 실어 보낸다. 실제 이벤트 연결은
+//      createTouchHudPointerAdapter/bindTouchHudPointerEvents를 써서 최초
+//      down의 세대를 그 입력의 move/up/cancel 끝까지 유지해야 한다(브라우저
+//      원본 이벤트에는 세대가 없다). 어댑터는 pointerId별 물리 입력을
+//      FIFO로 보관하므로, 백그라운드 복귀 뒤 같은 pointerId를 재사용한 새
+//      입력보다 먼저 도착한 옛 종료 이벤트에는 옛 세대가 찍혀 거부된다.
+//    - 백그라운드/slide-off처럼 종료 이벤트를 보지 못하고 강제 해제한
+//      세대는 retiredPointers에 남는다. 그 pointerId를 재사용한 새 누름은
+//      generationRequired가 되어, 세대 없는 늦은 up/cancel/move가 새 누름을
+//      tap으로 만들거나 해제하지 못한다(fail-closed). 옛 세대의 종료
+//      이벤트가 도착하면 retired에서 지워지고, 재사용 전에 도착하면 이후
+//      세대 없는 종료도 다시 허용된다.
 // 5) WebGL 실패 분리:
 //    - WebGL 초기화/컨텍스트/셰이더 실패는 렌더 모드만 fallback으로 바꾸고
 //      품질 티어·터치 소유·조이스틱·판정·보상을 건드리지 않는다. 재시도는
@@ -41,7 +54,10 @@
 // 이벤트(handleTouchHudEvent) 형태:
 //   { type:'pointerdown'|'pointermove'|'pointerup'|'pointercancel',
 //     pointerId, nowMs, x?, y?, dx?, dy?, radius?, inside?,
-//     targets?: [{ controlId, kind }], epoch? }
+//     targets?: [{ controlId, kind }], epoch?, generation? }
+//   generation은 어댑터가 최초 down부터 종료까지 실어 보내는 값이다.
+//   직접 호출자는 press action의 generation을 move/up/cancel에 그대로
+//   되돌려 보내야 한다(특히 generationRequired 누름은 필수).
 //   { type:'background'|'visibility_hidden'|'blur'|'foreground', nowMs }
 //   { type:'fps_sample', nowMs, fps? , frameMs? }
 //   { type:'webgl_failure', nowMs, kind, canvas2dAvailable? }
@@ -55,6 +71,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const isPlainObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = v => typeof v === 'string' && v.length > 0;
 const pointerKey = id => (isNonEmptyString(id) || Number.isFinite(id) ? String(id) : null);
+const isGeneration = v => (Number.isInteger(v) && v > 0) || isNonEmptyString(v);
 
 export const QUALITY_TIERS = Object.freeze(['low', 'medium', 'high']);
 export const RENDER_MODES = Object.freeze(['webgl', 'fallback2d', 'unavailable']);
@@ -157,8 +174,11 @@ export function createMobileTouchHudState(options = {}) {
     webglRetries: 0,
     epoch: 0,
     backgrounded: false,
-    activePointers: {},   // key -> { pointerId, controlId, kind, startedAtMs }
+    activePointers: {},   // key -> { pointerId, controlId, kind, startedAtMs,
+                          //          generation, generationRequired }
     pointerOrder: [],
+    nextPointerGeneration: 1, // 수락된 down마다 증가, 절대 재사용하지 않음
+    retiredPointers: {},  // key -> [generation] 종료를 못 보고 강제 해제한 세대
     pressed: {},          // controlId -> pointer key
     joystick: zeroJoystick(),
     lastAcceptedMs: {},   // controlId -> ms (디바운스 기준)
@@ -189,8 +209,23 @@ export function normalizeMobileTouchHudState(state) {
       if (Number.isFinite(state.lastAcceptedMs[id])) next.lastAcceptedMs[id] = state.lastAcceptedMs[id];
     }
   }
+  // 강제 해제됐지만 종료 이벤트를 아직 못 본 세대를 복원한다. 이 기록이
+  // 사라지면 재사용된 pointerId의 늦은 종료 이벤트를 다시 구분할 수 없다.
+  let maxGeneration = 0;
+  if (isPlainObject(state.retiredPointers)) {
+    for (const key of Object.keys(state.retiredPointers).sort()) {
+      const gens = state.retiredPointers[key];
+      if (!Array.isArray(gens)) continue;
+      const clean = [...new Set(gens.filter(g => Number.isInteger(g) && g > 0))];
+      if (clean.length > 0) {
+        next.retiredPointers[key] = clean;
+        maxGeneration = Math.max(maxGeneration, ...clean);
+      }
+    }
+  }
   // 소유 관계는 activePointers에서 다시 세워 pressed/joystick과의 어긋남을
   // 복원 시점에 제거한다. 컨트롤 중복 소유는 먼저 온 포인터만 남긴다.
+  const droppedGenerations = [];
   if (isPlainObject(state.activePointers) && !next.backgrounded) {
     const order = Array.isArray(state.pointerOrder) ? state.pointerOrder : [];
     const keys = [...order.map(String),
@@ -201,11 +236,19 @@ export function normalizeMobileTouchHudState(state) {
       if (!TOUCH_KINDS.includes(p.kind)) continue;
       if (next.pressed[p.controlId] !== undefined) continue;
       if (next.pointerOrder.length >= next.config.maxPointers) break;
+      const generation = Number.isInteger(p.generation) && p.generation > 0
+        ? p.generation : null;
+      if (generation !== null) maxGeneration = Math.max(maxGeneration, generation);
       next.activePointers[key] = {
         pointerId: p.pointerId ?? key,
         controlId: p.controlId,
         kind: p.kind,
         startedAtMs: Number.isFinite(p.startedAtMs) ? p.startedAtMs : 0,
+        generation,
+        // 세대 기록이 없는 옛 저장본이라도, 미관측 종료가 남아 있는
+        // pointerId면 세대 없는 종료를 믿지 않는다.
+        generationRequired: p.generationRequired === true
+          || (next.retiredPointers[key] || []).length > 0,
       };
       next.pointerOrder.push(key);
       next.pressed[p.controlId] = key;
@@ -220,6 +263,49 @@ export function normalizeMobileTouchHudState(state) {
         };
       }
     }
+  } else if (isPlainObject(state.activePointers)) {
+    // 백그라운드 상태로 복원되며 버려진 누름도 종료를 못 본 세대다.
+    for (const key of Object.keys(state.activePointers)) {
+      const p = state.activePointers[key];
+      if (isPlainObject(p) && Number.isInteger(p.generation) && p.generation > 0) {
+        droppedGenerations.push([key, p.generation]);
+      }
+    }
+  }
+  for (const [key, generation] of droppedGenerations) {
+    const queue = next.retiredPointers[key] || (next.retiredPointers[key] = []);
+    if (!queue.includes(generation)) queue.push(generation);
+    maxGeneration = Math.max(maxGeneration, generation);
+  }
+  next.nextPointerGeneration = Math.max(
+    Number.isInteger(state.nextPointerGeneration) && state.nextPointerGeneration > 0
+      ? state.nextPointerGeneration : 1,
+    maxGeneration + 1,
+  );
+  // 세대 없는 활성 포인터(옛 저장본)에는 새 세대를 발급한다. 발급이
+  // nextPointerGeneration을 밀어 이후 세대와 겹치지 않게 한다. 손상된
+  // 저장본에서 세대가 겹치면(활성끼리, 또는 활성과 retired) 뒤쪽을
+  // 버리거나 새로 발급해 세대 유일성을 복원한다.
+  const seenGenerations = new Set();
+  for (const key of next.pointerOrder) {
+    const pointer = next.activePointers[key];
+    if (pointer.generation !== null && seenGenerations.has(pointer.generation)) {
+      pointer.generation = null;
+    }
+    if (pointer.generation === null) {
+      pointer.generation = next.nextPointerGeneration;
+      next.nextPointerGeneration += 1;
+    }
+    seenGenerations.add(pointer.generation);
+  }
+  for (const key of Object.keys(next.retiredPointers)) {
+    const clean = next.retiredPointers[key].filter(g => !seenGenerations.has(g));
+    for (const g of clean) seenGenerations.add(g);
+    if (clean.length > 0) next.retiredPointers[key] = clean;
+    else delete next.retiredPointers[key];
+    const active = next.activePointers[key];
+    if (active) active.generationRequired = clean.length > 0
+      ? active.generationRequired : false;
   }
   return next;
 }
@@ -239,6 +325,32 @@ export function validateMobileTouchHudState(state) {
     owners.add(p.controlId);
   }
   if (state.backgrounded && state.pointerOrder.length > 0) return false;
+  // 세대 필드가 있으면 일관돼야 한다(없는 옛 상태는 normalize가 채운다).
+  if (state.nextPointerGeneration !== undefined
+    && !(Number.isInteger(state.nextPointerGeneration)
+      && state.nextPointerGeneration > 0)) return false;
+  if (state.retiredPointers !== undefined) {
+    if (!isPlainObject(state.retiredPointers)) return false;
+    for (const gens of Object.values(state.retiredPointers)) {
+      if (!Array.isArray(gens)
+        || gens.some(g => !(Number.isInteger(g) && g > 0))
+        || new Set(gens).size !== gens.length) return false;
+    }
+  }
+  const generations = new Set();
+  for (const key of state.pointerOrder) {
+    const p = state.activePointers[key];
+    if (p.generation !== undefined) {
+      if (!(Number.isInteger(p.generation) && p.generation > 0)) return false;
+      if (generations.has(p.generation)) return false;
+      if (state.nextPointerGeneration !== undefined
+        && p.generation >= state.nextPointerGeneration) return false;
+      if ((state.retiredPointers?.[key] || []).includes(p.generation)) return false;
+      generations.add(p.generation);
+    }
+    if (p.generationRequired !== undefined
+      && typeof p.generationRequired !== 'boolean') return false;
+  }
   if (state.joystick.active) {
     const key = pointerKey(state.joystick.pointerId);
     if (!key || !state.activePointers[key]
@@ -360,20 +472,47 @@ export function hudLayoutPolicy(input = {}) {
 const rejected = (state, reason) => ({ state, result: { accepted: false, reason, actions: [] } });
 const accepted = (state, reason, actions) => ({ state, result: { accepted: true, reason, actions } });
 
-function releasePointer(state, key, reason, { emitTap = false, nowMs = 0 } = {}) {
+function retireGeneration(state, key, generation) {
+  if (!(Number.isInteger(generation) && generation > 0)) return;
+  const queue = state.retiredPointers[key] || (state.retiredPointers[key] = []);
+  if (!queue.includes(generation)) queue.push(generation);
+}
+
+// 옛 세대의 종료 이벤트가 도착했음을 기록한다. 남은 미관측 종료가 없으면
+// 활성 누름의 generationRequired도 풀린다(모호함이 사라졌으므로).
+function consumeRetiredGeneration(state, key, generation) {
+  const queue = state.retiredPointers[key];
+  if (!queue) return false;
+  const index = generation === undefined ? 0 : queue.indexOf(generation);
+  if (index < 0) return false;
+  queue.splice(index, 1);
+  if (queue.length === 0) {
+    delete state.retiredPointers[key];
+    const active = state.activePointers[key];
+    if (active) active.generationRequired = false;
+  }
+  return true;
+}
+
+function releasePointer(state, key, reason,
+  { emitTap = false, nowMs = 0, retire = false } = {}) {
   const pointer = state.activePointers[key];
   if (!pointer) return [];
   const actions = [];
   if (emitTap && pointer.kind !== 'joystick' && pointer.kind !== 'world') {
     actions.push({
       type: 'tap', controlId: pointer.controlId, kind: pointer.kind,
-      pointerId: pointer.pointerId, heldMs: Math.max(0, nowMs - pointer.startedAtMs),
+      pointerId: pointer.pointerId, generation: pointer.generation,
+      heldMs: Math.max(0, nowMs - pointer.startedAtMs),
     });
   }
   actions.push({
     type: 'release', controlId: pointer.controlId, kind: pointer.kind,
-    pointerId: pointer.pointerId, reason,
+    pointerId: pointer.pointerId, generation: pointer.generation, reason,
   });
+  // 종료 이벤트를 보지 못한 강제 해제(백그라운드/slide-off)는 세대를
+  // retired에 남겨, 같은 pointerId 재사용 뒤 늦게 오는 종료와 구분한다.
+  if (retire) retireGeneration(state, key, pointer.generation);
   delete state.activePointers[key];
   delete state.pressed[pointer.controlId];
   state.pointerOrder = state.pointerOrder.filter(k => k !== key);
@@ -387,10 +526,33 @@ function releasePointer(state, key, reason, { emitTap = false, nowMs = 0 } = {})
 function releaseAll(state, reason) {
   const actions = [];
   for (const key of [...state.pointerOrder]) {
-    actions.push(...releasePointer(state, key, reason));
+    actions.push(...releasePointer(state, key, reason, { retire: true }));
   }
   state.joystick = zeroJoystick();
   return actions;
+}
+
+// move/up/cancel의 세대를 활성 누름과 대조한다.
+// - 세대 있음 + 불일치: 옛 세대의 늦은 이벤트. retired 기록이 있으면
+//   소비하고, 활성 누름은 건드리지 않은 채 거부한다.
+// - 세대 없음 + generationRequired: 미관측 종료가 남아 있어 이 이벤트가
+//   옛 입력 것인지 새 입력 것인지 구분할 수 없다. tap/해제를 만들지 않고
+//   거부한다(fail-closed). 어댑터를 거치면 항상 세대가 실려 온다.
+// 반환값이 null이면 통과, 아니면 그대로 돌려줄 거부 결과다.
+function generationGate(state, event, key) {
+  const pointer = state.activePointers[key];
+  if (event.generation !== undefined) {
+    if (!isGeneration(event.generation)) return rejected(state, 'stale_generation');
+    if (event.generation === pointer.generation) return null;
+    const next = normalizeMobileTouchHudState(state);
+    if (consumeRetiredGeneration(next, key, event.generation)) {
+      next.lastEventMs = num(event.nowMs, next.lastEventMs);
+      return { state: next, result: { accepted: false, reason: 'stale_generation', actions: [] } };
+    }
+    return rejected(state, 'stale_generation');
+  }
+  if (pointer.generationRequired) return rejected(state, 'generation_required');
+  return null;
 }
 
 function handlePointerDown(state, event, nowMs) {
@@ -421,9 +583,14 @@ function handlePointerDown(state, event, nowMs) {
     return rejected(state, 'debounced');
   }
   const next = normalizeMobileTouchHudState(state);
+  const generation = next.nextPointerGeneration;
+  next.nextPointerGeneration += 1;
   next.activePointers[key] = {
     pointerId: event.pointerId, controlId: target.controlId,
-    kind: target.kind, startedAtMs: nowMs,
+    kind: target.kind, startedAtMs: nowMs, generation,
+    // 같은 pointerId의 미관측 종료가 남아 있으면, 세대 없는 종료
+    // 이벤트로는 이 누름을 끝낼 수 없다(옛 종료와 구분 불가).
+    generationRequired: (next.retiredPointers[key] || []).length > 0,
   };
   next.pointerOrder.push(key);
   next.pressed[target.controlId] = key;
@@ -431,7 +598,7 @@ function handlePointerDown(state, event, nowMs) {
   next.lastEventMs = nowMs;
   const actions = [{
     type: 'press', controlId: target.controlId, kind: target.kind,
-    pointerId: event.pointerId,
+    pointerId: event.pointerId, generation,
   }];
   if (target.kind === 'joystick') {
     const vec = applyJoystickDeadzone(event.dx ?? 0, event.dy ?? 0, {
@@ -455,6 +622,8 @@ function handlePointerMove(state, event, nowMs) {
   if (Number.isFinite(event.epoch) && event.epoch !== state.epoch) {
     return rejected(state, 'stale_epoch');
   }
+  const gate = generationGate(state, event, key);
+  if (gate) return gate;
   const pointer = state.activePointers[key];
   const next = normalizeMobileTouchHudState(state);
   next.lastEventMs = nowMs;
@@ -474,7 +643,7 @@ function handlePointerMove(state, event, nowMs) {
   // 버튼 밖으로 미끄러지면 눌림을 해제한다. 다시 안으로 들어와도 재발동하지
   // 않는다(포인터 자체를 놓아주므로 새 down이 필요하다).
   if (event.inside === false) {
-    const actions = releasePointer(next, key, 'slide_off');
+    const actions = releasePointer(next, key, 'slide_off', { retire: true });
     return accepted(next, 'slide_off', actions);
   }
   return accepted(next, 'move', []);
@@ -482,12 +651,29 @@ function handlePointerMove(state, event, nowMs) {
 
 function handlePointerEnd(state, event, nowMs, cancelled) {
   const key = pointerKey(event.pointerId);
-  if (!key || !state.activePointers[key]) return rejected(state, 'unknown_pointer');
+  if (!key) return rejected(state, 'unknown_pointer');
+  if (!state.activePointers[key]) {
+    // 활성 누름이 없을 때 도착한 종료는 강제 해제된 옛 입력의 늦은
+    // 종료로 본다. retired를 소비해, 이후 같은 pointerId 재사용이
+    // generationRequired에 묶이지 않게 한다. tap은 만들지 않는다.
+    const retired = isPlainObject(state.retiredPointers)
+      ? state.retiredPointers[key] : undefined;
+    if (Array.isArray(retired) && retired.length > 0
+      && (event.generation === undefined || retired.includes(event.generation))) {
+      const next = normalizeMobileTouchHudState(state);
+      consumeRetiredGeneration(next, key, event.generation);
+      next.lastEventMs = nowMs;
+      return { state: next, result: { accepted: false, reason: 'unknown_pointer', actions: [] } };
+    }
+    return rejected(state, 'unknown_pointer');
+  }
   if (Number.isFinite(event.epoch) && event.epoch !== state.epoch) {
     // 백그라운드 이전 포인터의 늦은 up이 같은 id로 새로 잡은 누름을
     // 해제하지 못하게 한다.
     return rejected(state, 'stale_epoch');
   }
+  const gate = generationGate(state, event, key);
+  if (gate) return gate;
   // 해제는 디바운스하지 않는다. cancel/밖에서 뗀 up은 tap을 만들지 않는다.
   const next = normalizeMobileTouchHudState(state);
   next.lastEventMs = nowMs;
@@ -640,4 +826,182 @@ export function handleTouchHudEvent(state, event) {
     default:
       return rejected(state, 'invalid_input');
   }
+}
+
+// ── 실제 이벤트 연결 어댑터 ──────────────────────────────────────
+// 브라우저 원본 pointer 이벤트에는 세대가 없다. 이 어댑터가 최초 down에서
+// 발급된 세대를 그 물리 입력의 move/up/cancel 끝까지 실어 보낸다.
+//
+// pointerId별 물리 입력을 FIFO 큐로 보관한다. 백그라운드 복귀 뒤 같은
+// pointerId가 재사용돼도 옛 입력 항목이 큐 앞에 남아 있으므로, 늦게 도착한
+// 옛 up/cancel에는 옛 세대가 찍혀 코어가 stale_generation으로 거부하고
+// 새 누름은 tap도 해제도 당하지 않는다. 그 다음 종료 이벤트가 새 입력의
+// 것으로 새 세대를 받는다.
+//
+// dispatch(event)는 handleTouchHudEvent 결과({ state, result })나 result
+// 자체를 돌려줘야 한다. 상태 소유는 호출자 몫이다.
+// resolveTargets(rawEvent)는 down의 targets를 돌려준다(raw.targets가
+// 있으면 그쪽 우선). raw.nowMs가 없으면 raw.timeStamp를 쓴다.
+export function createTouchHudPointerAdapter(options = {}) {
+  const o = isPlainObject(options) ? options : {};
+  const dispatch = typeof o.dispatch === 'function' ? o.dispatch : () => null;
+  const resolveTargets = typeof o.resolveTargets === 'function' ? o.resolveTargets : null;
+  // key -> [{ generation, coreActive, endsSeenWhileQueued }]
+  // coreActive: 코어에 누름이 살아 있음. endsSeenWhileQueued: 이 항목이
+  // 큐에 있는 동안 같은 id의 종료 이벤트가 몇 번 지나갔는지(아래 자가복구).
+  const queues = new Map();
+  let localSeq = 0;
+
+  const queueFor = key => {
+    let q = queues.get(key);
+    if (!q) { q = []; queues.set(key, q); }
+    return q;
+  };
+  const send = event => {
+    const out = dispatch(event);
+    return isPlainObject(out) && isPlainObject(out.result) ? out.result : out;
+  };
+  const nowOf = raw => (Number.isFinite(raw.nowMs) ? raw.nowMs : num(raw.timeStamp, NaN));
+  const baseEvent = raw => {
+    const event = { type: raw.type, pointerId: raw.pointerId, nowMs: nowOf(raw) };
+    for (const field of ['dx', 'dy', 'radius', 'inside', 'x', 'y']) {
+      if (raw[field] !== undefined) event[field] = raw[field];
+    }
+    return event;
+  };
+
+  function handlePointerDown(raw) {
+    const key = pointerKey(raw.pointerId);
+    if (!key) return send(baseEvent(raw));
+    const queue = queueFor(key);
+    // 자가복구: 옛 종료가 끝내 오지 않아 새 입력의 종료가 옛 세대로
+    // 소비된 경우, 코어 누름만 남는다. 그 사이 종료 이벤트를 본 항목이
+    // 있는데 같은 id로 새 down이 왔다는 것은 물리 입력이 이미 끝났다는
+    // 뜻이므로, 남은 누름을 tap 없이 cancel로 정리하고 새 down을 받는다.
+    const stuck = queue.find(e => e.coreActive && e.endsSeenWhileQueued > 0);
+    if (stuck) {
+      send({
+        type: 'pointercancel', pointerId: raw.pointerId,
+        nowMs: nowOf(raw), generation: stuck.generation,
+      });
+      stuck.coreActive = false;
+      queue.splice(queue.indexOf(stuck), 1);
+    }
+    const event = baseEvent(raw);
+    event.targets = raw.targets !== undefined ? raw.targets
+      : (resolveTargets ? resolveTargets(raw) : undefined);
+    const result = send(event);
+    const press = result && Array.isArray(result.actions)
+      ? result.actions.find(a => a.type === 'press') : null;
+    if (press && isGeneration(press.generation)) {
+      queue.push({ generation: press.generation, coreActive: true, endsSeenWhileQueued: 0 });
+    } else {
+      // 거부된 down도 물리 입력이다. 로컬 세대를 붙여 보관해야 그 종료
+      // 이벤트가 같은 id의 다른 누름을 tap으로 만들지 못한다.
+      localSeq += 1;
+      queue.push({ generation: `adapter:${localSeq}`, coreActive: false, endsSeenWhileQueued: 0 });
+    }
+    return result;
+  }
+
+  function handlePointerMove(raw) {
+    const key = pointerKey(raw.pointerId);
+    const queue = key ? queues.get(key) : null;
+    const event = baseEvent(raw);
+    // 가장 오래된 미종료 물리 입력의 세대를 찍는다. 옛 입력이 아직 큐
+    // 앞에 있으면 move의 주인을 확정할 수 없으므로 옛 세대로 보내
+    // 코어가 거부하게 한다(새 조이스틱/버튼이 옛 move에 반응하지 않음).
+    if (queue && queue.length > 0) event.generation = queue[0].generation;
+    const result = send(event);
+    if (result && result.reason === 'slide_off' && queue && queue.length > 0) {
+      queue[0].coreActive = false; // 물리 종료는 아직 안 왔다. 항목 유지.
+    }
+    return result;
+  }
+
+  function handlePointerEnd(raw) {
+    const key = pointerKey(raw.pointerId);
+    const queue = key ? queues.get(key) : null;
+    const event = baseEvent(raw);
+    if (queue && queue.length > 0) {
+      // 종료는 down 순서대로 도착한다고 보고 가장 오래된 항목의 세대를
+      // 찍는다. 늦은 옛 종료는 옛 세대로 거부되고 새 누름은 남는다.
+      const entry = queue.shift();
+      event.generation = entry.generation;
+      for (const rest of queue) rest.endsSeenWhileQueued += 1;
+      if (queue.length === 0) queues.delete(key);
+    }
+    return send(event);
+  }
+
+  // background/visibility_hidden/blur: 코어는 전 누름을 강제 해제하지만
+  // 물리 입력 항목은 큐에 남긴다. 늦은 종료가 옛 세대를 받기 위해서다.
+  // foreground/visibility_visible/focus: 항목을 되살리지 않는다.
+  function handleLifecycle(type, nowMs) {
+    const result = send({ type, nowMs });
+    if (type === 'background' || type === 'visibility_hidden' || type === 'blur') {
+      for (const queue of queues.values()) {
+        for (const entry of queue) entry.coreActive = false;
+      }
+    }
+    return result;
+  }
+
+  function handlePointerEvent(raw) {
+    if (!isPlainObject(raw)) return null;
+    switch (raw.type) {
+      case 'pointerdown': return handlePointerDown(raw);
+      case 'pointermove': return handlePointerMove(raw);
+      case 'pointerup':
+      case 'pointercancel': return handlePointerEnd(raw);
+      default: return null;
+    }
+  }
+
+  return {
+    handlePointerEvent,
+    handleLifecycle,
+    // 진단/테스트용: 아직 종료를 못 본 물리 입력 수.
+    pendingCount(pointerId) {
+      if (pointerId === undefined) {
+        let total = 0;
+        for (const queue of queues.values()) total += queue.length;
+        return total;
+      }
+      const queue = queues.get(pointerKey(pointerId));
+      return queue ? queue.length : 0;
+    },
+  };
+}
+
+// 실제 이벤트 타깃(요소 등)에 어댑터를 연결한다. lifecycleTarget을 주면
+// blur/focus도 같은 어댑터로 흘려보낸다. visibilitychange는 숨김 여부를
+// 호출자가 알아야 하므로 adapter.handleLifecycle('visibility_hidden', t)
+// 로 직접 전달한다. 반환된 unbind()로 전부 해제한다.
+export function bindTouchHudPointerEvents(target, options = {}) {
+  const o = isPlainObject(options) ? options : {};
+  const adapter = createTouchHudPointerAdapter(o);
+  const bindings = [];
+  const listen = (obj, type, fn) => {
+    if (obj && typeof obj.addEventListener === 'function') {
+      obj.addEventListener(type, fn);
+      bindings.push([obj, type, fn]);
+    }
+  };
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+    listen(target, type, raw => adapter.handlePointerEvent(raw));
+  }
+  const lifecycleNow = raw => (Number.isFinite(raw?.nowMs)
+    ? raw.nowMs : num(raw?.timeStamp, NaN));
+  listen(o.lifecycleTarget, 'blur', raw => adapter.handleLifecycle('blur', lifecycleNow(raw)));
+  listen(o.lifecycleTarget, 'focus', raw => adapter.handleLifecycle('focus', lifecycleNow(raw)));
+  return {
+    adapter,
+    unbind() {
+      for (const [obj, type, fn] of bindings) {
+        if (typeof obj.removeEventListener === 'function') obj.removeEventListener(type, fn);
+      }
+      bindings.length = 0;
+    },
+  };
 }

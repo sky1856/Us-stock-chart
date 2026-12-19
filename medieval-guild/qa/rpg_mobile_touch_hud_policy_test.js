@@ -2,7 +2,7 @@
 // node qa/rpg_mobile_touch_hud_policy_test.js (ESM)
 // 핵심: 데드존/디바운스/터치 우선순위, FPS 품질 승강 히스테리시스,
 // 품질 무관 판정, pointercancel/백그라운드 해제, 저사양 시간/보상 불변,
-// WebGL 실패 분리.
+// WebGL 실패 분리, 입력 세대(generation) 재사용 회귀.
 import { readFileSync } from 'node:fs';
 import {
   QUALITY_TIERS, QUALITY_PROFILES, DEFAULT_CONFIG, TOUCH_PRIORITY,
@@ -10,6 +10,7 @@ import {
   validateMobileTouchHudState, applyJoystickDeadzone, resolveTouchTarget,
   simulationTicksForDuration, elapsedMsBetween, evaluateJudgement,
   rewardForCompletion, hudLayoutPolicy, qualityProfile, handleTouchHudEvent,
+  createTouchHudPointerAdapter, bindTouchHudPointerEvents,
 } from '../src/rpg/mobile_touch_hud_policy.js';
 
 let pass = 0, fail = 0;
@@ -470,6 +471,256 @@ const feedFps = (state, fps, startMs, count, stepMs = 100) => {
     && validateMobileTouchHudState(normalizeMobileTouchHudState('x')));
   check('qualityProfile fallback for unknown tier',
     qualityProfile('ultra').tier === 'medium');
+}
+
+// ── 입력 세대: background 복귀 후 pointerId 재사용 (닷 #153) ─────
+// 반례: down(7) -> background -> foreground -> down(7) 뒤에 세대 없는
+// 옛 pointerup이 도착하면 새 누름이 tap이 되면 안 된다.
+{
+  const pressGen = r => r.result.actions.find(a => a.type === 'press').generation;
+  const taps = r => r.result.actions.filter(a => a.type === 'tap').length;
+
+  // 세대 없는 늦은 up/cancel/move는 새 누름에 영향 없음
+  let s = createMobileTouchHudState();
+  const first = down(s, 7, skill, 0); s = first.state;
+  const gen1 = pressGen(first);
+  s = ev(s, { type: 'background', nowMs: 50 }).state;
+  check('background retires unended generation',
+    eq(s.retiredPointers['7'], [gen1]) && validateMobileTouchHudState(s));
+  s = ev(s, { type: 'foreground', nowMs: 1000 }).state;
+  const second = down(s, 7, skill, 1100); s = second.state;
+  const gen2 = pressGen(second);
+  check('reused pointerId gets fresh generation, generationRequired set',
+    second.result.accepted && gen2 > gen1
+    && s.activePointers['7'].generationRequired === true);
+  const lateUp = ev(s, { type: 'pointerup', pointerId: 7, nowMs: 1150 });
+  check('generation-less late up creates no tap, press survives',
+    !lateUp.result.accepted && lateUp.result.reason === 'generation_required'
+    && taps(lateUp) === 0 && lateUp.state.pressed.skill1 === '7');
+  const lateCancel = ev(s, { type: 'pointercancel', pointerId: 7, nowMs: 1160 });
+  check('generation-less late cancel does not release new press',
+    lateCancel.result.reason === 'generation_required'
+    && lateCancel.state.pressed.skill1 === '7');
+  const lateMove = ev(s, { type: 'pointermove', pointerId: 7, nowMs: 1170, inside: false });
+  check('generation-less late move cannot slide off new press',
+    lateMove.result.reason === 'generation_required'
+    && lateMove.state.pressed.skill1 === '7');
+  const genuine = ev(s, { type: 'pointerup', pointerId: 7, nowMs: 1200, generation: gen2 });
+  check('genuine end with its generation taps exactly once',
+    genuine.result.accepted && taps(genuine) === 1
+    && genuine.result.actions.find(a => a.type === 'tap').generation === gen2
+    && genuine.state.pressed.skill1 === undefined);
+  check('extra generation-less up after genuine end taps nothing',
+    taps(ev(genuine.state, { type: 'pointerup', pointerId: 7, nowMs: 1210 })) === 0);
+
+  // 옛 세대를 실은 늦은 up/cancel/move도 새 누름에 영향 없음
+  for (const lateType of ['pointerup', 'pointercancel']) {
+    let t = down(createMobileTouchHudState(), 7, skill, 0).state;
+    const g1 = t.activePointers['7'].generation;
+    t = ev(t, { type: 'background', nowMs: 50 }).state;
+    t = ev(t, { type: 'foreground', nowMs: 1000 }).state;
+    t = down(t, 7, skill, 1100).state;
+    const g2 = t.activePointers['7'].generation;
+    const late = ev(t, { type: lateType, pointerId: 7, nowMs: 1150, generation: g1 });
+    check(`late ${lateType} with old generation rejected, new press intact`,
+      late.result.reason === 'stale_generation' && taps(late) === 0
+      && late.state.pressed.skill1 === '7'
+      && late.state.retiredPointers['7'] === undefined
+      && late.state.activePointers['7'].generationRequired === false);
+    const end = ev(late.state, { type: 'pointerup', pointerId: 7, nowMs: 1200, generation: g2 });
+    check(`genuine up after late ${lateType} still taps once`,
+      end.result.accepted && taps(end) === 1);
+  }
+  {
+    let t = down(createMobileTouchHudState(), 7, skill, 0).state;
+    const g1 = t.activePointers['7'].generation;
+    t = ev(t, { type: 'blur', nowMs: 50 }).state;
+    t = ev(t, { type: 'focus', nowMs: 1000 }).state;
+    t = down(t, 7, skill, 1100).state;
+    const lateMove2 = ev(t, {
+      type: 'pointermove', pointerId: 7, nowMs: 1150, inside: false, generation: g1,
+    });
+    check('late move with old generation cannot slide off new press',
+      lateMove2.result.reason === 'stale_generation'
+      && lateMove2.state.pressed.skill1 === '7');
+  }
+
+  // 늦은 종료가 재사용 전에 도착하면 이후 세대 없는 종료도 허용
+  {
+    let t = down(createMobileTouchHudState(), 7, skill, 0).state;
+    t = ev(t, { type: 'background', nowMs: 50 }).state;
+    const late = ev(t, { type: 'pointerup', pointerId: 7, nowMs: 60 });
+    check('late end before reuse consumed without tap',
+      late.result.reason === 'unknown_pointer' && taps(late) === 0
+      && late.state.retiredPointers['7'] === undefined);
+    t = ev(late.state, { type: 'foreground', nowMs: 1000 }).state;
+    t = down(t, 7, skill, 1100).state;
+    check('no generationRequired once retired end observed',
+      t.activePointers['7'].generationRequired === false);
+    const end = ev(t, { type: 'pointerup', pointerId: 7, nowMs: 1150 });
+    check('generation-less genuine up taps when unambiguous',
+      end.result.accepted && taps(end) === 1);
+  }
+
+  // slide-off도 종료 미관측 강제 해제: 재사용 뒤 세대 없는 up은 tap 없음
+  {
+    let t = down(createMobileTouchHudState(), 7, skill, 0).state;
+    const g1 = t.activePointers['7'].generation;
+    t = ev(t, { type: 'pointermove', pointerId: 7, nowMs: 30, inside: false }).state;
+    check('slide-off retires generation', eq(t.retiredPointers['7'], [g1]));
+    t = down(t, 7, skill, 200).state;
+    const g2 = t.activePointers['7'].generation;
+    const late = ev(t, { type: 'pointerup', pointerId: 7, nowMs: 250 });
+    check('generation-less up after slide-off reuse creates no tap',
+      late.result.reason === 'generation_required' && taps(late) === 0
+      && late.state.pressed.skill1 === '7');
+    const end = ev(t, { type: 'pointerup', pointerId: 7, nowMs: 260, generation: g2 });
+    check('genuine generation up after slide-off reuse taps once',
+      end.result.accepted && taps(end) === 1);
+  }
+
+  // 조이스틱 재사용: 세대 없는 move/cancel이 새 조이스틱을 건드리지 않음
+  {
+    let t = down(createMobileTouchHudState(), 1, joy, 0, { dx: 1, dy: 0 }).state;
+    t = ev(t, { type: 'background', nowMs: 50 }).state;
+    t = ev(t, { type: 'foreground', nowMs: 1000 }).state;
+    t = down(t, 1, joy, 1100, { dx: 0, dy: 0 }).state;
+    const g2 = t.activePointers['1'].generation;
+    const lateMove3 = ev(t, { type: 'pointermove', pointerId: 1, nowMs: 1150, dx: 1, dy: 0 });
+    check('generation-less late move does not move reused joystick',
+      lateMove3.result.reason === 'generation_required'
+      && lateMove3.state.joystick.x === 0);
+    const lateCancel2 = ev(t, { type: 'pointercancel', pointerId: 1, nowMs: 1160 });
+    check('generation-less late cancel does not zero reused joystick',
+      lateCancel2.result.reason === 'generation_required'
+      && lateCancel2.state.joystick.active === true);
+    const move = ev(t, {
+      type: 'pointermove', pointerId: 1, nowMs: 1170, dx: 1, dy: 0, generation: g2,
+    });
+    check('genuine generation move drives reused joystick',
+      move.result.accepted && move.state.joystick.x > 0);
+  }
+
+  // 저장/복원 뒤에도 세대 요구가 유지됨
+  {
+    let t = down(createMobileTouchHudState(), 7, skill, 0).state;
+    t = ev(t, { type: 'background', nowMs: 50 }).state;
+    t = ev(t, { type: 'foreground', nowMs: 1000 }).state;
+    t = down(t, 7, skill, 1100).state;
+    const restored2 = normalizeMobileTouchHudState(JSON.parse(JSON.stringify(t)));
+    check('restore keeps generation + retired + requirement',
+      validateMobileTouchHudState(restored2)
+      && restored2.activePointers['7'].generation === t.activePointers['7'].generation
+      && restored2.activePointers['7'].generationRequired === true
+      && eq(restored2.retiredPointers, t.retiredPointers)
+      && restored2.nextPointerGeneration === t.nextPointerGeneration);
+    check('generation-less late up still blocked after restore',
+      ev(restored2, { type: 'pointerup', pointerId: 7, nowMs: 1150 })
+        .result.reason === 'generation_required');
+  }
+}
+
+// ── 실제 이벤트 연결 어댑터: 원본 이벤트에 세대 유지 ─────────────
+{
+  // 가짜 이벤트 타깃: 브라우저처럼 세대 없는 원본 이벤트만 흘린다.
+  const fakeTarget = () => {
+    const listeners = new Map();
+    return {
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn) { listeners.get(type)?.delete(fn); },
+      emit(type, raw) { for (const fn of [...(listeners.get(type) || [])]) fn({ type, ...raw }); },
+      listenerCount() {
+        let n = 0; for (const set of listeners.values()) n += set.size; return n;
+      },
+    };
+  };
+  const harness = () => {
+    let state = createMobileTouchHudState();
+    const results = [];
+    const dispatch = event => {
+      const out = handleTouchHudEvent(state, event);
+      state = out.state;
+      results.push(out.result);
+      return out;
+    };
+    return { dispatch, results, get state() { return state; } };
+  };
+  const tapCount = results => results
+    .reduce((n, r) => n + r.actions.filter(a => a.type === 'tap').length, 0);
+
+  // DOT 반례를 실제 연결로: 늦은 옛 up이 새 tap을 만들지 않음
+  for (const lateType of ['pointerup', 'pointercancel']) {
+    const h = harness();
+    const target = fakeTarget();
+    const { adapter, unbind } = bindTouchHudPointerEvents(target, {
+      dispatch: h.dispatch, resolveTargets: () => skill,
+    });
+    target.emit('pointerdown', { pointerId: 7, timeStamp: 0 });
+    adapter.handleLifecycle('background', 50);
+    adapter.handleLifecycle('foreground', 1000);
+    target.emit('pointerdown', { pointerId: 7, timeStamp: 1100 });
+    check(`adapter: reused pointerId pressed (${lateType} case)`,
+      h.state.pressed.skill1 === '7' && adapter.pendingCount(7) === 2);
+    target.emit(lateType, { pointerId: 7, timeStamp: 1150 }); // 늦은 옛 종료
+    check(`adapter: late ${lateType} stamped old generation, no tap/release`,
+      h.results.at(-1).reason === 'stale_generation'
+      && tapCount(h.results) === 0 && h.state.pressed.skill1 === '7');
+    target.emit('pointerup', { pointerId: 7, timeStamp: 1200 }); // 진짜 종료
+    check(`adapter: genuine up after late ${lateType} taps exactly once`,
+      tapCount(h.results) === 1 && h.state.pressed.skill1 === undefined
+      && adapter.pendingCount() === 0);
+    unbind();
+    check('adapter: unbind removes listeners', target.listenerCount() === 0);
+    target.emit('pointerdown', { pointerId: 7, timeStamp: 2000 });
+    check('adapter: no dispatch after unbind', h.state.pressed.skill1 === undefined);
+  }
+
+  // 정상 흐름 + 거부된 down의 종료가 다른 누름을 tap으로 만들지 않음
+  {
+    const h = harness();
+    const adapter = createTouchHudPointerAdapter({
+      dispatch: h.dispatch, resolveTargets: () => skill,
+    });
+    adapter.handlePointerEvent({ type: 'pointerdown', pointerId: 7, timeStamp: 0 });
+    adapter.handlePointerEvent({ type: 'pointerup', pointerId: 7, timeStamp: 50 });
+    check('adapter: normal down/up taps once', tapCount(h.results) === 1);
+    // 디바운스 구간 재누름은 거부되지만 그 up이 tap을 만들면 안 됨
+    adapter.handlePointerEvent({ type: 'pointerdown', pointerId: 7, timeStamp: 60 });
+    adapter.handlePointerEvent({ type: 'pointerup', pointerId: 7, timeStamp: 70 });
+    check('adapter: debounced press end creates no tap',
+      tapCount(h.results) === 1 && adapter.pendingCount() === 0);
+    adapter.handlePointerEvent({ type: 'pointerdown', pointerId: 7, timeStamp: 500 });
+    adapter.handlePointerEvent({ type: 'pointercancel', pointerId: 7, timeStamp: 550 });
+    check('adapter: genuine cancel releases without tap',
+      tapCount(h.results) === 1 && h.state.pressed.skill1 === undefined);
+  }
+
+  // 옛 종료가 끝내 안 오면: 새 종료가 옛 세대로 소비돼 tap은 없지만,
+  // 다음 down에서 남은 누름을 tap 없이 정리하고 자가복구한다.
+  {
+    const h = harness();
+    const adapter = createTouchHudPointerAdapter({
+      dispatch: h.dispatch, resolveTargets: () => skill,
+    });
+    adapter.handlePointerEvent({ type: 'pointerdown', pointerId: 7, timeStamp: 0 });
+    adapter.handleLifecycle('background', 50);
+    adapter.handleLifecycle('foreground', 1000);
+    adapter.handlePointerEvent({ type: 'pointerdown', pointerId: 7, timeStamp: 1100 });
+    adapter.handlePointerEvent({ type: 'pointerup', pointerId: 7, timeStamp: 1150 });
+    check('adapter: ambiguous end never fabricates tap',
+      tapCount(h.results) === 0 && h.state.pressed.skill1 === '7');
+    adapter.handlePointerEvent({ type: 'pointerdown', pointerId: 7, timeStamp: 2000 });
+    check('adapter: next down self-heals stuck press without tap',
+      tapCount(h.results) === 0 && h.state.pressed.skill1 === '7'
+      && adapter.pendingCount(7) === 1);
+    adapter.handlePointerEvent({ type: 'pointerup', pointerId: 7, timeStamp: 2050 });
+    check('adapter: healed press taps once on genuine up',
+      tapCount(h.results) === 1 && h.state.pressed.skill1 === undefined
+      && adapter.pendingCount() === 0);
+  }
 }
 
 console.log(`mobile_touch_hud_policy: ${pass} pass, ${fail} fail`);
