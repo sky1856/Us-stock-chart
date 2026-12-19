@@ -1232,6 +1232,11 @@ html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; 
   #dungeon .dg-topbar .dg-topbtns::after{ top:-2.5px; width:7px; height:3.5px; }
 }
 
+/* 세로 화면(≤520px portrait) — 기존처럼 상단 메뉴 숨김(같은 우선순위로 복구 · DOT #178 리뷰 반영) */
+@media (max-width: 520px) and (orientation: portrait){
+  #dungeon .dg-topbar .dg-topbtns{ display:none; }
+}
+
 /* ── 좌상단 캐릭터 초상화·HP/MP 프레임 톤 통일(가벼운 다듬기) ──
    과한 황금 후광을 걷어내고 상단 메뉴와 같은 흑요석·앤티크 브론즈 베젤로 맞춘다. */
 @media (max-width: 960px), (max-height: 560px), (pointer: coarse){
