@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import {
   PACK_ID, ENGINE_VERSION, RENDER_VERIFIED, SOCKETS, PRIMARY_SOCKET,
   OFFHAND_SOCKET, MATERIAL_CODES, DUAL_WIELD_POLICY, WEAPON_IDS,
+  VERIFICATION_LEVELS, VIEWER_WEAPON_CANDIDATES,
   listWeapons, getWeapon, validateWeapon, validatePack, buildSetEquipCatalog,
 } from '../src/items_3d_weapons_pack2.js';
 
@@ -96,7 +97,7 @@ const catalogResult = buildSetEquipCatalog();
 check('setEquip catalog ok', catalogResult.ok && catalogResult.renderVerified === false);
 check('setEquip catalog keys = ids',
   JSON.stringify(Object.keys(catalogResult.catalog).sort()) === JSON.stringify([...WEAPON_IDS].sort()));
-check('setEquip entries registerable shape',
+check('preview catalog entries shape (not registerable)',
   Object.values(catalogResult.catalog).every((e) =>
     e.slot === 'weapon' && (e.hands === 1 || e.hands === 2)
     && e.socket === PRIMARY_SOCKET && Array.isArray(e.parts) && Array.isArray(e.glowCores)));
@@ -184,6 +185,23 @@ const src = readFileSync(new URL('../src/items_3d_weapons_pack2.js', import.meta
 check('src has no DOM / randomness',
   !/Math\.random|document\.|window\.|localStorage|setTimeout|setInterval/.test(src));
 check('src states render unverified', src.includes('실제 렌더 미검증'));
+
+
+check('DOT 7860921181: pack ids unregistered preview, mapping explicit',
+  catalogResult.preview === true && catalogResult.registerable === false
+  && Object.values(catalogResult.catalog).every((e) => e.viewerRegistered === false && e.preview === true)
+  && catalogResult.catalog.hellfire_axe.viewerCandidateId === null
+  && catalogResult.catalog.blood_pact_twin_swords.viewerCandidateId === 'shadow_daggers'
+  && catalogResult.catalog.dark_crossbow.mainIds.join() === 'w_crossbow'
+  && VIEWER_WEAPON_CANDIDATES.includes('flame_sword')
+  && VERIFICATION_LEVELS.dataDefinitionChecked === true
+  && VERIFICATION_LEVELS.loadVerified === false
+  && VERIFICATION_LEVELS.equipVerified === false
+  && VERIFICATION_LEVELS.judgementVerified === false);
+bad = base(); bad.viewerCandidateId = 'fake_sword';
+check('counterexample fake viewer candidate', hasDetail(validateWeapon(bad), 'viewerCandidateId'));
+bad = base(); bad.viewerRegistered = true;
+check('counterexample claimed viewer registration', hasDetail(validateWeapon(bad), 'viewerRegistered'));
 
 console.log(`GG2 weapons pack2 QA: ${pass} pass, ${failCount} fail`);
 if (failCount > 0) process.exit(1);

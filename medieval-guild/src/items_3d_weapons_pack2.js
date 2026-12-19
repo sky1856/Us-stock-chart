@@ -1,7 +1,13 @@
 // items_3d_weapons_pack2.js — GG2: 《다크 솔트》 추가 무기 6종 3D 장비 정의 (뮤즈)
 // 엔진 v4.2 장비 규격: 5소켓, 소켓 노드의 자식 rigid 메시, 전용 재질 /
-// 발광 코어 / 가산(additive) 오라. 각 무기는 V4.setEquip(id, entry) 형태의
-// ID 카탈로그에 그대로 등록 가능한 entry를 제공한다(buildSetEquipCatalog).
+// 발광 코어 / 가산(additive) 오라.
+// DOT 검수 7860921181 반영: 이 팩 id 6종은 tools/darkchoco-v4/39_items.js
+// 실제 등록 id 가 아니므로 V4.setEquip(sock, id) 로 바로 장착할 수 없다.
+// buildSetEquipCatalog 는 등록 카탈로그가 아니라 프리뷰 카탈로그이며
+// registerable:false 를 명시한다. 본편 id/뷰어 후보 매핑은 각 정의의
+// mainIds/viewerCandidateId/viewerStatus 참조(미매핑은 null fail-closed).
+// 좌표 프레임도 실제 뷰어 프레임(검: 그립 원점·날 -Y, 활: ±Y, 스태프: +Y,
+// 39_items.js)과 대조해 frameVerified:false 로 남긴다(정의 통과 ≠ 장착 통과).
 //
 // 순수 ES module: DOM·난수·타이머·네트워크·I/O 없음. 입력 무변경, 결정론.
 // 오염 입력(접근자/프록시/프로토타입 오염 키/심볼 키/비유한 수/미등록 재질/
@@ -22,6 +28,19 @@ export const PACK_ID = 'GG2_WEAPONS_PACK2';
 export const PACK_VERSION = 1;
 export const ENGINE_VERSION = '4.2';
 export const RENDER_VERIFIED = false;
+export const VERIFICATION_LEVELS = Object.freeze({
+  dataDefinitionChecked: true, assetPresentAtBase: false,
+  loadVerified: false, equipVerified: false,
+  judgementVerified: false, renderVerified: false,
+});
+// 실제 뷰어 무기 후보 (39_items.js, V4.getEquipInfo R_SwordSocket 후보).
+export const VIEWER_WEAPON_CANDIDATES = Object.freeze([
+  'flame_sword', 'frost_bow', 'rune_staff', 'shadow_daggers', 'storm_spear',
+]);
+export const VIEWER_SOCKET_PARENTS = Object.freeze({
+  R_SwordSocket: 'R_Hand', L_ShieldSocket: 'L_Hand',
+});
+export const VIEWER_ANIMATION_CLIPS = Object.freeze(['Idle', 'Run', 'Attack']);
 
 // 엔진 v4.2 고정 소켓 5종 (노드명 1:1, 이름 변경 금지).
 export const SOCKETS = Object.freeze([
@@ -200,6 +219,8 @@ function frame(boundsMin, boundsMax) {
 const WEAPON_DEFS = [
   {
     id: 'hellfire_axe',
+    mainIds: ['dg_r_axe', 'dg_l_hellfire'], viewerCandidateId: null, viewerStatus: 'unmapped_no_viewer_axe',
+    viewerRegistered: false, preview: true, frameVerified: false,
     nameKo: '지옥불 도끼',
     kind: 'axe',
     hands: 2,
@@ -222,6 +243,8 @@ const WEAPON_DEFS = [
   },
   {
     id: 'frost_scythe',
+    mainIds: [], viewerCandidateId: null, viewerStatus: 'unmapped_no_main_or_viewer',
+    viewerRegistered: false, preview: true, frameVerified: false,
     nameKo: '서리 낫',
     kind: 'scythe',
     hands: 2,
@@ -244,6 +267,8 @@ const WEAPON_DEFS = [
   },
   {
     id: 'holy_light_mace',
+    mainIds: [], viewerCandidateId: null, viewerStatus: 'unmapped_no_main_or_viewer',
+    viewerRegistered: false, preview: true, frameVerified: false,
     nameKo: '성광 철퇴',
     kind: 'mace',
     hands: 1,
@@ -266,6 +291,8 @@ const WEAPON_DEFS = [
   },
   {
     id: 'dark_crossbow',
+    mainIds: ['w_crossbow'], viewerCandidateId: null, viewerStatus: 'unmapped_bow_is_not_crossbow',
+    viewerRegistered: false, preview: true, frameVerified: false,
     nameKo: '암흑 석궁',
     kind: 'crossbow',
     hands: 2,
@@ -289,6 +316,8 @@ const WEAPON_DEFS = [
   },
   {
     id: 'lightning_staff',
+    mainIds: [], viewerCandidateId: 'rune_staff', viewerStatus: 'candidate_preview',
+    viewerRegistered: false, preview: true, frameVerified: false,
     nameKo: '번개 지팡이',
     kind: 'staff',
     hands: 1,
@@ -312,6 +341,8 @@ const WEAPON_DEFS = [
   },
   {
     id: 'blood_pact_twin_swords',
+    mainIds: [], viewerCandidateId: 'shadow_daggers', viewerStatus: 'candidate_preview',
+    viewerRegistered: false, preview: true, frameVerified: false,
     nameKo: '혈맹 쌍검',
     kind: 'twin_swords',
     hands: 2,
@@ -346,7 +377,9 @@ export const WEAPON_IDS = Object.freeze(WEAPON_DEFS.map((w) => w.id));
 // -------------------------------------------------------------- validation
 
 const WEAPON_KEYS = Object.freeze([
-  'id', 'nameKo', 'kind', 'hands', 'suppressShield', 'socket', 'sockets',
+  'id', 'mainIds', 'viewerCandidateId', 'viewerStatus', 'viewerRegistered',
+  'preview', 'frameVerified',
+  'nameKo', 'kind', 'hands', 'suppressShield', 'socket', 'sockets',
   'socketPolicy', 'coordinateFrame', 'triangleBudget', 'totalTriangles',
   'parts', 'glowCores',
 ]);
@@ -471,6 +504,20 @@ export function validateWeapon(def) {
     details.push('weapon.kind: invalid kind');
   }
 
+  const mainIds = readPlainArray(entries.get('mainIds'));
+  if (!mainIds || mainIds.some((m) => typeof m !== 'string' || !ID_PATTERN.test(m))) {
+    details.push('weapon.mainIds: main equipment id array required');
+  }
+  const viewerCandidateId = entries.get('viewerCandidateId');
+  if (viewerCandidateId !== null && !VIEWER_WEAPON_CANDIDATES.includes(viewerCandidateId)) {
+    details.push('weapon.viewerCandidateId: not a 39_items viewer candidate');
+  }
+  if (entries.get('viewerRegistered') !== false) {
+    details.push('weapon.viewerRegistered: must be false until registered in 39_items');
+  }
+  if (entries.get('preview') !== true || entries.get('frameVerified') !== false) {
+    details.push('weapon.preview: must stay preview with frameVerified:false');
+  }
   const hands = entries.get('hands');
   if (hands !== 1 && hands !== 2) details.push('weapon.hands: must be 1 or 2');
   const suppressShield = entries.get('suppressShield');
@@ -595,8 +642,11 @@ export function listWeapons() {
     packId: PACK_ID,
     engineVersion: ENGINE_VERSION,
     renderVerified: RENDER_VERIFIED,
+    preview: true, registerable: false, verification: VERIFICATION_LEVELS,
     weapons: WEAPON_DEFS.map((w) => ({
-      id: w.id, nameKo: w.nameKo, kind: w.kind, hands: w.hands,
+      id: w.id, mainIds: [...w.mainIds], viewerCandidateId: w.viewerCandidateId,
+      viewerStatus: w.viewerStatus, viewerRegistered: false, preview: true,
+      nameKo: w.nameKo, kind: w.kind, hands: w.hands,
       suppressShield: w.suppressShield, socket: w.socket,
       sockets: [...w.sockets], socketPolicy: w.socketPolicy,
       totalTriangles: w.totalTriangles, triangleBudget: w.triangleBudget,
@@ -608,11 +658,11 @@ export function getWeapon(id) {
   if (typeof id !== 'string') return fail('unknown_weapon_id');
   const def = WEAPON_DEFS.find((w) => w.id === id);
   if (!def) return fail('unknown_weapon_id');
-  return deepCopyFreeze({ ok: true, renderVerified: RENDER_VERIFIED, weapon: def });
+  return deepCopyFreeze({ ok: true, renderVerified: RENDER_VERIFIED, preview: true, registerable: false, verification: VERIFICATION_LEVELS, weapon: def });
 }
 
-// V4.setEquip ID 카탈로그 등록 형태: { [id]: entry }.
-// entry는 소켓 노드 자식 rigid 파츠 + 발광 코어 + 가산 오라를 그대로 담는다.
+// 프리뷰 카탈로그 { [id]: entry }: 39_items 에 등록되지 않아
+// V4.setEquip(sock, id) 로 장착할 수 없다(registerable:false).
 // 인자로 외부 정의를 주면 검증 통과분만 등록하고, 하나라도 실패하면 전체 거부.
 export function buildSetEquipCatalog(defs) {
   const list = defs === undefined ? WEAPON_DEFS : readPlainArray(defs);
@@ -623,6 +673,9 @@ export function buildSetEquipCatalog(defs) {
   for (const def of list) {
     catalog[def.id] = {
       id: def.id,
+      mainIds: def.mainIds, viewerCandidateId: def.viewerCandidateId,
+      viewerStatus: def.viewerStatus, viewerRegistered: false,
+      preview: true, registerable: false, frameVerified: false,
       nameKo: def.nameKo,
       kind: def.kind,
       slot: 'weapon',
@@ -643,6 +696,7 @@ export function buildSetEquipCatalog(defs) {
     packId: PACK_ID,
     engineVersion: ENGINE_VERSION,
     renderVerified: RENDER_VERIFIED,
+    preview: true, registerable: false, verification: VERIFICATION_LEVELS,
     catalog,
   });
 }
