@@ -80,5 +80,14 @@ LOD 8직업 모두 8,000–15,000 tris. 메시 수는 스킨 배칭으로 대폭
 - `dark-salt-v4-{warrior,archer,mage,assassin,fwarrior,farcher,fmage,fassassin}.glb` / `…-lod.glb` — GLB 16파일(애니메이션 클립 3종 내장)
 - (v4.1 유지) `dark-salt-3d-v4-4classes-motion.png`, `-face.png`, `-lod.png`, `-4views.png`, `-motion.png`
 
-## 6. 소스 구성 (work/ds-v4)
+## 6. 소스 구성 (저장소 경로 `medieval-guild/tools/darkchoco-v4/`)
 `build.py` → `template.html` + `00_util.js` `10_textures.js` `20_geom.js` `30_character.js` `36_face.js` `31_limbs.js` `32_warrior.js` `37_soft.js` `33_archer.js` `34_mage.js` `35_assassin.js` **`38_female.js`** **`39_items.js`** `40_anim.js` **`41_glb_anim.js`** `50_app.js`
+
+### 재빌드 (저장소 체크아웃에서 그대로)
+```bash
+cd medieval-guild/tools/darkchoco-v4
+python3 build.py            # → ./dark-salt-3d-engine-v4.html (기본과 동일 결과)
+python3 build.py --out /tmp/out.html   # 다른 경로 (상위 폴더 자동 생성)
+```
+- 의존 라이브러리는 `vendor/`에 r147로 고정해 동봉: `three.min.js`, `OrbitControls.r147.js`, `GLTFExporter.r147.js` (출처·sha256은 `vendor/README.md`).
+- 스크립트 파일명은 고정 16개(위 순서)이며, 새 파츠 파일을 추가하면 `build.py`의 `APP_PARTS`에도 넣는다.
