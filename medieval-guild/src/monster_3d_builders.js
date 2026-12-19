@@ -27,8 +27,59 @@
 // - 반환 객체는 깊은 복사 + 동결(freeze)되어 레지스트리를 오염시킬 수 없다.
 // - 실제 3D 렌더링과 공격 판정 동기화(hitAtMs 시점의 실제 타격 적용)는
 //   이 모듈 범위 밖이며 아직 검증되지 않았다.
+// DOT 검수 7860921181 반영: 아래 소문자 관절/공용 소켓 이름은 실제
+// tools/darkchoco-v4 리그(30_character.js 23본 PascalCase + 5장비 소켓)와
+// 다르다. JOINT_TO_V42_BONE / COMMON_SOCKET_TO_V42 로 대조하면 jaw·tail·
+// accessory 본과 back·jaw 소켓은 실제 리그에 없어 unmapped 다(Cape_0~2 는
+// 망토 본이라 tail/accessory 등가가 아니다). validateAgainstV42Rig() 가
+// 이 불일치를 fail-closed 프리뷰로 보고하며, 정의 통과 ≠ 로드/장착/판정 통과.
 
 export const RIG_VERSION = '4.2';
+export const VERIFICATION_LEVELS = Object.freeze({
+  dataDefinitionChecked: true, assetPresentAtBase: false,
+  loadVerified: false, equipVerified: false,
+  judgementVerified: false, renderVerified: false,
+});
+// 실제 V4 리그 (30_character.js CHAR.JOINTS / SOCKETS_BY_CLASS,
+// 41_glb_anim.js Idle/Run/Attack). GLB 실물은 base 에 없다.
+export const V42_BONES = Object.freeze([
+  'Root', 'Pelvis', 'Spine', 'Chest', 'Neck', 'Head',
+  'L_Shoulder', 'L_UpperArm', 'L_Forearm', 'L_Hand',
+  'R_Shoulder', 'R_UpperArm', 'R_Forearm', 'R_Hand',
+  'L_Thigh', 'L_Shin', 'L_Foot', 'R_Thigh', 'R_Shin', 'R_Foot',
+  'Cape_0', 'Cape_1', 'Cape_2',
+]);
+export const V42_SOCKETS = Object.freeze([
+  'HelmetSocket', 'L_PauldronSocket', 'R_PauldronSocket',
+  'R_SwordSocket', 'L_ShieldSocket',
+]);
+export const V42_ANIMATION_CLIPS = Object.freeze(['Idle', 'Run', 'Attack']);
+// 이 모듈 관절 → 실제 본. jaw/tail/accessory 는 실제 본이 없어 null.
+export const JOINT_TO_V42_BONE = Object.freeze({
+  root: 'Root', pelvis: 'Pelvis', spine: 'Spine', chest: 'Chest',
+  neck: 'Neck', head: 'Head',
+  shoulder_l: 'L_Shoulder', upper_arm_l: 'L_UpperArm',
+  forearm_l: 'L_Forearm', hand_l: 'L_Hand',
+  shoulder_r: 'R_Shoulder', upper_arm_r: 'R_UpperArm',
+  forearm_r: 'R_Forearm', hand_r: 'R_Hand',
+  thigh_l: 'L_Thigh', shin_l: 'L_Shin', foot_l: 'L_Foot',
+  thigh_r: 'R_Thigh', shin_r: 'R_Shin', foot_r: 'R_Foot',
+  jaw: null, tail: null, accessory: null,
+});
+// 이 모듈 공용 소켓 → 실제 장비 소켓. back/jaw 소켓은 실제 리그에 없다.
+export const COMMON_SOCKET_TO_V42 = Object.freeze({
+  socket_hand_r: 'R_SwordSocket', socket_hand_l: 'L_ShieldSocket',
+  socket_head: 'HelmetSocket', socket_back: null, socket_jaw: null,
+});
+// 몬스터 id → 본편 적 id (src/dungeon/rules.js ENEMIES) / 뷰어 장비 후보.
+export const MONSTER_MAIN_MAPPING = Object.freeze({
+  skeleton_warrior: Object.freeze({ mainEnemyId: 'skeleton_warrior', status: 'exact_main_id', viewerEquipCandidates: Object.freeze(['flame_sword', 'gold_kite_shield']) }),
+  fallen_archer: Object.freeze({ mainEnemyId: 'skeleton_archer', status: 'candidate_preview_name_mismatch', viewerEquipCandidates: Object.freeze(['frost_bow']) }),
+  ashen_ghoul: Object.freeze({ mainEnemyId: null, status: 'unmapped_no_main_enemy', viewerEquipCandidates: Object.freeze([]) }),
+  hell_hound: Object.freeze({ mainEnemyId: null, status: 'unmapped_no_main_enemy', viewerEquipCandidates: Object.freeze([]) }),
+  grave_wraith: Object.freeze({ mainEnemyId: null, status: 'unmapped_no_main_enemy', viewerEquipCandidates: Object.freeze([]) }),
+  act_boss_ashen_lord: Object.freeze({ mainEnemyId: 'azgorath', status: 'candidate_preview_name_mismatch', viewerEquipCandidates: Object.freeze(['flame_sword', 'crown_helm']) }),
+});
 
 // 엔진 v4.2 공용 23관절. 자세(biped/quadruped/floating)와 무관하게 같은
 // 관절 집합을 쓰며, 자세 차이는 파츠 형태/비율로 표현한다.
@@ -70,7 +121,7 @@ export const JOINT_PARENTS = Object.freeze({
   accessory: 'head',
 });
 
-// 엔진 v4.2 공용 5소켓. EE3 소켓 id(right_hand, jaw, crown 등)는
+// 제안 공용 5소켓(실제 V4 장비 소켓 아님, COMMON_SOCKET_TO_V42 참조). EE3 소켓 id는
 // socketBindings에서 이 공용 소켓 중 하나에 바인딩되며, EE3의 bone
 // 이름(paw_fr 등)은 ee3Bone 문자열로 함께 남겨 이름 정렬을 추적한다.
 export const COMMON_SOCKETS = Object.freeze([
@@ -503,6 +554,9 @@ export function buildMonsterPartSpec(archetypeId, options) {
     triangleTotal: total,
     triangleBudget: builder.triangleBudget,
     withinBudget: total <= builder.triangleBudget,
+    preview: true,
+    verification: { ...VERIFICATION_LEVELS },
+    mainMapping: MONSTER_MAIN_MAPPING[archetypeId],
   });
 }
 
@@ -710,4 +764,41 @@ function validateOne(b, errors) {
       }
     }
   }
+}
+
+// 실제 V4 리그 대조: 미매핑 본/소켓/모션이 있으면 ok:false 프리뷰로 보고한다.
+// 모션 id(slash 등)는 실제 클립명(Idle/Run/Attack)이 아니므로 전부 미매핑이다.
+export function validateAgainstV42Rig(archetypeId) {
+  const builder = hasMonsterBuilder(archetypeId) ? BY_ID.get(archetypeId) : null;
+  if (!builder) return null;
+  const unmappedJoints = builder.parts
+    .map((part) => part.joint)
+    .filter((joint) => !JOINT_TO_V42_BONE[joint]);
+  const mappedJoints = builder.parts
+    .map((part) => ({ joint: part.joint, v42Bone: JOINT_TO_V42_BONE[part.joint] }))
+    .filter((row) => row.v42Bone);
+  const socketRows = builder.socketBindings.map((binding) => ({
+    ee3SocketId: binding.ee3SocketId,
+    commonSocket: binding.commonSocket,
+    v42Socket: COMMON_SOCKET_TO_V42[binding.commonSocket] || null,
+    v42Bone: JOINT_TO_V42_BONE[binding.joint] || null,
+  }));
+  const unmappedSockets = socketRows.filter((row) => !row.v42Socket);
+  const unmappedMotions = builder.motionRefs.map((ref) => ref.motionId);
+  const ok = unmappedJoints.length === 0 && unmappedSockets.length === 0
+    && unmappedMotions.length === 0;
+  return deepFreeze({
+    id: builder.id,
+    ok,
+    status: ok ? 'rig_matched' : 'preview_unmapped',
+    preview: true,
+    mappedJointCount: mappedJoints.length,
+    unmappedJoints,
+    socketRows,
+    unmappedSockets: unmappedSockets.map((row) => row.ee3SocketId),
+    animationClips: [...V42_ANIMATION_CLIPS],
+    unmappedMotions,
+    mainMapping: MONSTER_MAIN_MAPPING[builder.id],
+    verification: { ...VERIFICATION_LEVELS },
+  });
 }

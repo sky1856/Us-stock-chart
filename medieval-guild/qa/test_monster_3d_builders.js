@@ -6,7 +6,9 @@ import { readFileSync } from 'node:fs';
 import {
   RIG_VERSION, JOINT_NAMES, JOINT_PARENTS, COMMON_SOCKETS,
   MATERIAL_CODE_REFS, PART_SHAPES, TRIANGLE_BUDGETS, EXPECTED_ARCHETYPE_IDS,
-  BUILDER_LIMITS, listMonsterBuilderIds, hasMonsterBuilder, getMonsterBuilder,
+  BUILDER_LIMITS, COMMON_SOCKET_TO_V42, JOINT_TO_V42_BONE, MONSTER_MAIN_MAPPING,
+  V42_ANIMATION_CLIPS, V42_BONES, VERIFICATION_LEVELS, validateAgainstV42Rig,
+  listMonsterBuilderIds, hasMonsterBuilder, getMonsterBuilder,
   listMonsterBuilders, getJointPart, getSocketBinding, computeTriangleTotal,
   getTriangleReport, buildMonsterPartSpec, validateMonsterBuilder,
   validateMonsterBuilders,
@@ -232,6 +234,28 @@ const source = readFileSync(new URL('../src/monster_3d_builders.js', import.meta
 check('no Math.random', !source.includes('Math.random'));
 check('no DOM access', !/\bdocument\.|\bwindow\./.test(source));
 check('no imports at all (string refs only)', !/^\s*import\s/m.test(source));
+
+
+check('DOT 7860921181: real V4 rig mapping exposes unmapped joints/sockets',
+  V42_BONES.length === 23 && JOINT_TO_V42_BONE.hand_r === 'R_Hand'
+  && JOINT_TO_V42_BONE.jaw === null && JOINT_TO_V42_BONE.tail === null
+  && COMMON_SOCKET_TO_V42.socket_hand_r === 'R_SwordSocket'
+  && COMMON_SOCKET_TO_V42.socket_back === null
+  && V42_ANIMATION_CLIPS.join() === 'Idle,Run,Attack');
+for (const id of EXPECTED_ARCHETYPE_IDS) {
+  const rig = validateAgainstV42Rig(id);
+  check(`DOT rig preview ${id}`, rig.ok === false && rig.status === 'preview_unmapped'
+    && rig.mappedJointCount === 20
+    && rig.unmappedJoints.join() === 'jaw,tail,accessory'
+    && rig.unmappedMotions.length >= 2
+    && rig.verification.loadVerified === false
+    && rig.verification.equipVerified === false
+    && rig.verification.judgementVerified === false);
+}
+check('DOT main enemy mapping',
+  MONSTER_MAIN_MAPPING.skeleton_warrior.mainEnemyId === 'skeleton_warrior'
+  && MONSTER_MAIN_MAPPING.ashen_ghoul.mainEnemyId === null
+  && VERIFICATION_LEVELS.dataDefinitionChecked === true);
 
 console.log(`monster_3d_builders: ${pass} pass, ${fail} fail`);
 if (fail > 0) process.exit(1);
