@@ -163,6 +163,36 @@ function auraFor(rarityId) {
   return RARITY_AURA[rarityId] || null;
 }
 
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(num(v))));
+const strList = (v, cap) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()).slice(0, cap) : []);
+function visualOptionsOf(raw) {
+  const affixes = (Array.isArray(safeGet(raw, 'affixes')) ? safeGet(raw, 'affixes') : [])
+    .filter((a) => isPlainishObject(a)).slice(0, 8)
+    .map((a) => Object.freeze({ id: cleanId(safeGet(a, 'id')), stat: cleanId(safeGet(a, 'stat')), value: num(safeGet(a, 'value')) }));
+  const orbs = isPlainishObject(safeGet(raw, 'orbs')) ? safeGet(raw, 'orbs') : {};
+  const orbMods = (Array.isArray(safeGet(orbs, 'mods')) ? safeGet(orbs, 'mods') : [])
+    .filter((m) => isPlainishObject(m)).slice(0, 8)
+    .map((m) => Object.freeze({ id: cleanId(safeGet(m, 'id')), stat: cleanId(safeGet(m, 'stat')), value: num(safeGet(m, 'value')) }));
+  const gems = strList(safeGet(raw, 'sockets'), 4);
+  const runes = [...strList(safeGet(raw, 'runes'), 2), ...strList(safeGet(raw, 'b6Socketed'), 4)];
+  const lv = clampInt(safeGet(raw, 'lv') ?? safeGet(raw, 'level'), 0, 99);
+  const enchantLevel = clampInt(safeGet(raw, 'enchantLevel'), 0, 10);
+  // 옵션은 외형 강도로만 반영(전투 수치 재계산 아님), 상한으로 등급 위계 보존
+  const optionBoost = Math.round(Math.min(0.12,
+    Math.min(0.08, affixes.length * 0.02) + Math.min(0.04, gems.length * 0.02)
+    + Math.min(0.045, orbMods.length * 0.015) + Math.min(0.05, enchantLevel * 0.005)
+    + Math.min(0.03, lv * 0.003)) * 10000) / 10000;
+  return Object.freeze({
+    affixes: Object.freeze(affixes), orbMods: Object.freeze(orbMods),
+    gems: Object.freeze(gems), runes: Object.freeze(runes),
+    lv, enchantLevel, socketCount: clampInt(safeGet(raw, 'socketCount'), 0, 4),
+    runewordId: cleanId(safeGet(raw, 'runewordId')),
+    optionBoost,
+  });
+}
+const EMPTY_OPTIONS = visualOptionsOf({});
+
 // 아이템 1건을 정규화한다. 실패 시 { error } 반환(예외 없음).
 function normalizeItem(raw, slotKey) {
   // 세이브 스키마(schema.js)는 equipped 값이 uid 문자열일 수 있다.
@@ -170,18 +200,20 @@ function normalizeItem(raw, slotKey) {
   if (typeof raw === 'string') {
     const id = cleanId(raw);
     if (!id) return { error: 'empty_item_id' };
-    return { item: { id, rarity: 'normal', rarityAssumed: true, setId: null, twoHanded: false } };
+    return { item: { id, uid: id, templateId: null, name: null, rarity: 'normal', rarityAssumed: true, setId: null, twoHanded: false, visualOptions: EMPTY_OPTIONS } };
   }
   if (!isPlainishObject(raw)) return { error: 'item_not_object' };
 
-  const declaredSlot = cleanId(safeGet(raw, 'slot'));
+  const baseObj = isPlainishObject(safeGet(raw, 'base')) ? safeGet(raw, 'base') : {};
+  const declaredSlot = cleanId(safeGet(raw, 'slot')) || cleanId(safeGet(baseObj, 'slot'));
   if (declaredSlot) {
     const canon = (s) => SLOT_CANONICAL[s.toLowerCase()] || s.toLowerCase();
     if (canon(declaredSlot) !== canon(slotKey)) return { error: 'slot_mismatch' };
   }
 
   const setId = cleanId(safeGet(raw, 'setId'));
-  const rawRarity = safeGet(raw, 'rarity') ?? safeGet(raw, 'grade');
+  const orbsObj = isPlainishObject(safeGet(raw, 'orbs')) ? safeGet(raw, 'orbs') : {};
+  const rawRarity = safeGet(raw, 'rarity') ?? safeGet(raw, 'grade') ?? safeGet(orbsObj, 'rarity') ?? safeGet(baseObj, 'rarity');
   let rarity = null;
   let rarityAssumed = false;
   if (rawRarity === undefined || rawRarity === null) {
@@ -194,18 +226,22 @@ function normalizeItem(raw, slotKey) {
     if (setId) rarity = 'set';
   }
 
-  const hands = safeGet(raw, 'hands');
-  const twoHanded = safeGet(raw, 'twoHanded') === true
-    || safeGet(raw, 'twoHand') === true
+  const hands = safeGet(raw, 'hands') ?? safeGet(baseObj, 'hands');
+  const twoHanded = safeGet(raw, 'twoHanded') === true || safeGet(baseObj, 'twoHanded') === true
+    || safeGet(raw, 'twoHand') === true || safeGet(baseObj, 'twoHand') === true
     || hands === 2;
 
   return {
     item: {
       id: cleanId(safeGet(raw, 'uid')) || cleanId(safeGet(raw, 'id')) || cleanId(safeGet(raw, 'itemId')),
+      uid: cleanId(safeGet(raw, 'uid')),
+      templateId: cleanId(safeGet(raw, 'templateId')) || cleanId(safeGet(raw, 'itemId')),
+      name: cleanId(safeGet(raw, 'name')),
       rarity,
       rarityAssumed,
       setId,
       twoHanded,
+      visualOptions: visualOptionsOf(raw),
     },
   };
 }
@@ -227,6 +263,10 @@ function buildPreset(socket, classId, item, originSlot) {
       rotationEuler: Object.freeze([...base.attach.rotationEuler]),
     }),
     itemId: item.id,
+    uid: item.uid || null,
+    templateId: item.templateId || null,
+    name: item.name || null,
+    visualOptions: item.visualOptions || EMPTY_OPTIONS,
     originSlot,
     rarity: item.rarity,
     rarityAssumed: item.rarityAssumed,
@@ -234,8 +274,10 @@ function buildPreset(socket, classId, item, originSlot) {
     twoHanded: item.twoHanded,
     aura: Object.freeze({
       color: aura.color,
-      intensity: aura.auraIntensity,
-      radius: aura.auraRadius,
+      intensity: Math.min(1, Math.round((aura.auraIntensity + (item.visualOptions?.optionBoost || 0)) * 10000) / 10000),
+      baseIntensity: aura.auraIntensity,
+      optionBoost: item.visualOptions?.optionBoost || 0,
+      radius: Math.min(1, aura.auraRadius + (item.visualOptions?.optionBoost || 0) / 2),
       source: ITEM_3D_SOCKETS_SOURCE,
       sourceKey,
     }),
@@ -265,6 +307,19 @@ export function resolveSocketPreset(socket, rawItem, classInput) {
  *  - aura는 출처(sourceKey) 중복을 제거한 뒤 최대 강도 1건 + 세트 2피스 이상 보너스(1회, 상한 1).
  *    같은 아이템을 여러 슬롯에 중복 장착해도 오라가 가산되지 않는다.
  */
+function indexInventory(inventory) {
+  const map = new Map();
+  if (!Array.isArray(inventory)) return map;
+  for (const it of inventory) {
+    if (!isPlainishObject(it)) continue;
+    const uid = cleanId(safeGet(it, 'uid'));
+    if (!uid) continue;
+    const prev = map.get(uid);
+    map.set(uid, prev ? { item: prev.item, count: prev.count + 1 } : { item: it, count: 1 });
+  }
+  return map;
+}
+
 export function resolveItem3dSockets(equipped, opts) {
   const rejected = [];
   const suppressed = [];
@@ -311,11 +366,31 @@ export function resolveItem3dSockets(equipped, opts) {
     entries.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
 
     const filledBy = {}; // socket -> originSlot (별칭 슬롯 중복 장착 시 먼저 온 정규 슬롯 우선)
+    const inventory = isPlainishObject(opts) ? safeGet(opts, 'inventory') : undefined;
+    const invIndex = Array.isArray(inventory) ? indexInventory(inventory) : null;
+    const seenUids = new Map();
     let twoHandedWeapon = false;
-    for (const [slotKey, raw] of entries) {
+    for (const [slotKey, rawInput] of entries) {
+      let raw = rawInput;
+      // 본편 경계: equipped 슬롯→UID 문자열은 inventory 인스턴스로 풀어야 등급·옵션이 반영된다.
+      // inventory가 주어졌는데 못 풀면 일반 등급으로 가정하지 않고 거부(fail-closed).
+      if (typeof raw === 'string' && invIndex) {
+        const uid = cleanId(raw);
+        const hit = uid ? invIndex.get(uid) : null;
+        if (!hit) { rejected.push(Object.freeze({ slot: slotKey, reason: 'unresolved_uid', uid })); continue; }
+        if (hit.count > 1) { rejected.push(Object.freeze({ slot: slotKey, reason: 'duplicate_inventory_uid', uid })); continue; }
+        raw = hit.item;
+      }
       const { item, error } = normalizeItem(raw, slotKey);
       if (error) { rejected.push(Object.freeze({ slot: slotKey, reason: error })); continue; }
       const originSlot = SLOT_CANONICAL[slotKey] || slotKey;
+      if (item.uid) {
+        if (seenUids.has(item.uid) && seenUids.get(item.uid) !== originSlot) {
+          rejected.push(Object.freeze({ slot: slotKey, reason: 'duplicate_equipped_uid', uid: item.uid }));
+          continue;
+        }
+        seenUids.set(item.uid, originSlot);
+      }
       if (originSlot === 'weapon' && item.twoHanded) twoHandedWeapon = true;
       for (const socket of SLOT_TO_SOCKETS[slotKey]) {
         if (filledBy[socket]) {
@@ -379,3 +454,21 @@ export function resolveItem3dSockets(equipped, opts) {
     suppressed: Object.freeze(suppressed),
   });
 }
+
+/**
+ * 본편 던전 상태 경계: state.rpg.dungeon({equipped: 슬롯→UID, inventory: 인스턴스[]})를
+ * 그대로 받아 UID를 인벤토리 인스턴스로 해석한 뒤 5소켓 프리셋을 반환한다.
+ * 못 푸는 UID·중복 UID는 일반 등급으로 가정하지 않고 rejected로 거부한다.
+ * 등급(rarity/orbs.rarity/setId)과 옵션(affixes/sockets/orbs.mods/runes/lv/enchant)이
+ * 각 소켓 프리셋의 rarity·visualOptions·aura(optionBoost)에 반영된다.
+ */
+export function resolveItem3dSocketsFromDungeon(dungeon, opts) {
+  const d = isPlainishObject(dungeon) ? dungeon : {};
+  const o = isPlainishObject(opts) ? opts : {};
+  return resolveItem3dSockets(safeGet(d, 'equipped') ?? null, {
+    classId: safeGet(o, 'classId') ?? safeGet(o, 'class') ?? safeGet(d, 'classId') ?? safeGet(d, 'class'),
+    inventory: Array.isArray(safeGet(d, 'inventory')) ? safeGet(d, 'inventory') : [],
+  });
+}
+export const resolveEquippedUids = (equipped, inventory, opts) =>
+  resolveItem3dSockets(equipped, { ...(isPlainishObject(opts) ? opts : {}), inventory: Array.isArray(inventory) ? inventory : [] });

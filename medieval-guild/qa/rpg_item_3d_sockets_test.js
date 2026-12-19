@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   SOCKETS, EMPTY_SOCKETS, CLASS_IDS, CLASS_PRESETS, RARITY_AURA, SLOT_TO_SOCKETS,
   ITEM_3D_SOCKETS_SOURCE, normalizeClassId, normalizeRarity,
-  resolveSocketPreset, resolveItem3dSockets,
+  resolveSocketPreset, resolveItem3dSockets, resolveItem3dSocketsFromDungeon, resolveEquippedUids,
 } from '../src/dungeon/item_3d_sockets.js';
 
 let checks = 0;
@@ -201,5 +201,70 @@ eq(resolveSocketPreset('HelmetSocket', null, 'warrior'), null, '빈 아이템 nu
 eq(resolveSocketPreset('HelmetSocket', { id: 'h', rarity: '???' }, 'warrior'), null, '알 수 없는 등급 null');
 eq(resolveSocketPreset('HelmetSocket', { id: 'h' }, 'paladin'), null, '알 수 없는 직업 null');
 ok(SLOT_TO_SOCKETS.armor.length === 2, 'armor는 2소켓 매핑');
+
+
+// ── 본편 경계: equipped 슬롯→UID를 inventory 인스턴스로 해석 (DOT #158 보완) ──
+const dungeon = {
+  equipped: { weapon: 'u-w', helmet: 'u-h', armor: 'u-a', shield: 'u-s', gloves: 'u-g', ring: null, boots: null },
+  inventory: [
+    { uid: 'u-w', itemId: 'saltbrand', templateId: 'saltbrand', name: '소금불꽃 검', slot: 'weapon', rarity: 'legendary', level: 12, setId: null, base: { atk: 40 }, affixes: [{ id: 'a1', stat: 'atk', value: 9 }, { id: 'a2', stat: 'crit', value: 5 }], sockets: ['ruby'] },
+    { uid: 'u-h', itemId: 'ash_helm', slot: 'helm', rarity: 'legendary', setId: 'ash_warden', base: { def: 12 }, affixes: [{ id: 'a3', stat: 'def', value: 4 }], sockets: [] },
+    { uid: 'u-a', itemId: 'ash_armor', slot: 'armor', rarity: 'epic', setId: 'ash_warden', base: { def: 20 }, affixes: [], sockets: ['topaz', null], lv: 5, enchantLevel: 3, runes: ['rune_fire'] },
+    { uid: 'u-s', itemId: 'orb_shield', slot: 'shield', base: { def: 6 }, orbs: { rarity: 'rare', mods: [{ id: 'm1', stat: 'def', value: 3 }] } },
+    { uid: 'u-g', itemId: 'gloves1', slot: 'gloves', rarity: 'magic', base: {} },
+  ],
+};
+const snapD = JSON.stringify(dungeon);
+const fromDungeon = resolveItem3dSocketsFromDungeon(dungeon, { classId: 'warrior' });
+eq(fromDungeon.ok, true, '본편 dungeon 해석 ok');
+eq(fromDungeon.emptySockets, [], 'UID 해석으로 5소켓 전부 점유');
+eq(fromDungeon.sockets.R_SwordSocket.rarity, 'legendary', '무기 UID→전설 등급 반영(일반 가정 아님)');
+eq(fromDungeon.sockets.R_SwordSocket.rarityAssumed, false, '해석된 등급은 가정 아님');
+eq(fromDungeon.sockets.R_SwordSocket.uid, 'u-w', '소켓에 uid 보존');
+eq(fromDungeon.sockets.R_SwordSocket.visualOptions.affixes.length, 2, '접사 옵션 반영');
+eq(fromDungeon.sockets.R_SwordSocket.visualOptions.gems, ['ruby'], '보석 소켓 옵션 반영');
+ok(fromDungeon.sockets.R_SwordSocket.aura.intensity > RARITY_AURA.legendary.auraIntensity, '옵션 부스트로 오라 강화');
+ok(fromDungeon.sockets.R_SwordSocket.aura.optionBoost > 0 && fromDungeon.sockets.R_SwordSocket.aura.optionBoost <= 0.12, '옵션 부스트 상한');
+eq(fromDungeon.sockets.HelmetSocket.rarity, 'set', '투구 setId→세트 오라');
+eq(fromDungeon.sockets.L_PauldronSocket.rarity, 'set', '갑옷 setId 승격(양쪽 견갑)');
+eq(fromDungeon.sockets.L_PauldronSocket.visualOptions.enchantLevel, 3, '인챈트 옵션 반영');
+eq(fromDungeon.sockets.L_PauldronSocket.visualOptions.runes, ['rune_fire'], '룬 옵션 반영');
+eq(fromDungeon.sockets.L_ShieldSocket.rarity, 'rare', 'orbs.rarity 등급 반영');
+eq(fromDungeon.sockets.L_ShieldSocket.visualOptions.orbMods.length, 1, '오브 모드 반영');
+eq(fromDungeon.knownNoSocket, ['gloves'], '장갑 UID는 소켓 없음 분리');
+eq(JSON.stringify(dungeon), snapD, 'dungeon 입력 무변경');
+eq(resolveItem3dSocketsFromDungeon(JSON.parse(snapD), { classId: 'warrior' }), fromDungeon, '저장/복원 후 동일 결과');
+eq(resolveEquippedUids(dungeon.equipped, dungeon.inventory, { classId: 'warrior' }), fromDungeon, 'resolveEquippedUids 동일 경계');
+
+// 못 푸는 UID는 일반 등급 가정 없이 거부
+const missing = resolveItem3dSocketsFromDungeon({ equipped: { weapon: 'ghost' }, inventory: [] }, { classId: 'warrior' });
+eq(missing.ok, false, '미해석 UID ok=false');
+eq(missing.sockets.R_SwordSocket, null, '미해석 UID 소켓 null');
+ok(missing.rejected.some((x) => x.reason === 'unresolved_uid'), 'unresolved_uid 거부 기록');
+// 중복 UID 사본은 임의 선택 없이 거부
+const dupUid = resolveItem3dSocketsFromDungeon(
+  { equipped: { weapon: 'u1' }, inventory: [{ uid: 'u1', itemId: 'a', rarity: 'rare', base: {} }, { uid: 'u1', itemId: 'b', rarity: 'legendary', base: {} }] },
+  { classId: 'warrior' });
+eq(dupUid.sockets.R_SwordSocket, null, '중복 UID 소켓 null');
+ok(dupUid.rejected.some((x) => x.reason === 'duplicate_inventory_uid'), 'duplicate_inventory_uid 거부');
+// 같은 UID를 두 슬롯에 장착하면 두 번째 거부(오라 이중 가산 차단)
+const dupEquip = resolveItem3dSocketsFromDungeon(
+  { equipped: { weapon: 'u1', helmet: 'u1' }, inventory: [{ uid: 'u1', itemId: 'a', slot: 'weapon', rarity: 'rare', base: {} }] },
+  { classId: 'warrior' });
+ok(dupEquip.rejected.some((x) => x.reason === 'duplicate_equipped_uid' || x.reason === 'slot_mismatch'), '중복 장착 UID 거부');
+// 인스턴스 슬롯 불일치 거부
+const mismatch = resolveItem3dSocketsFromDungeon(
+  { equipped: { helmet: 'u1' }, inventory: [{ uid: 'u1', itemId: 'a', slot: 'weapon', rarity: 'rare', base: {} }] },
+  { classId: 'warrior' });
+eq(mismatch.sockets.HelmetSocket, null, '슬롯 불일치 인스턴스 소켓 null');
+ok(mismatch.rejected.some((x) => x.reason === 'slot_mismatch'), 'slot_mismatch 거부');
+// 양손무기 인스턴스면 방패 소켓 억제 유지
+const twoHandInst = resolveItem3dSocketsFromDungeon(
+  { equipped: { weapon: 'u1', shield: 'u2' }, inventory: [
+    { uid: 'u1', itemId: 'gs', slot: 'weapon', rarity: 'rare', base: { twoHanded: true } },
+    { uid: 'u2', itemId: 'sh', slot: 'shield', rarity: 'legendary', base: {} }] },
+  { classId: 'warrior' });
+eq(twoHandInst.sockets.L_ShieldSocket, null, '인스턴스 양손무기 방패 억제');
+eq(twoHandInst.suppressed.length, 1, '양손 suppressed 기록');
 
 console.log(`rpg_item_3d_sockets_test: ${checks} checks passed`);
