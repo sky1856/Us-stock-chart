@@ -86,7 +86,8 @@ def snapshot_js(pg):
             clears: dg.clears,
             bossKills: dg.bossKills,
             wins: s.rpg.totals.wins,
-            receipt: dg.pendingLootReceipt && Array.isArray(dg.pendingLootReceipt.drops) ? dg.pendingLootReceipt.drops.length : 0,
+            receipt: Array.isArray(dg.pendingLootReceipts) ? dg.pendingLootReceipts.reduce((a, r) => a + ((r && Array.isArray(r.drops)) ? r.drops.length : 0), 0) : 0,
+            victoryReceipts: Array.isArray(dg.pendingVictoryReceipts) ? dg.pendingVictoryReceipts.length : 0,
         };
     }""")
 
@@ -112,7 +113,8 @@ def save_snapshot(sv):
         'clears': dg.get('clears', 0),
         'bossKills': dg.get('bossKills', 0),
         'wins': ((sv.get('rpg') or {}).get('totals') or {}).get('wins', 0),
-        'receipt': len((dg.get('pendingLootReceipt') or {}).get('drops') or []) if dg.get('pendingLootReceipt') else 0,
+        'receipt': sum(len((r or {}).get('drops') or []) for r in (dg.get('pendingLootReceipts') or [])) if dg.get('pendingLootReceipts') else (len((dg.get('pendingLootReceipt') or {}).get('drops') or []) if dg.get('pendingLootReceipt') else 0),
+        'victoryReceipts': len(dg.get('pendingVictoryReceipts') or []),
     }
 
 
@@ -144,6 +146,7 @@ def expected_after_continue(before_snap, drops, reward):
     exp['pending'] = 0
     exp['victoryDrops'] = 0
     exp['receipt'] = 0
+    exp['victoryReceipts'] = 0
     for d in drops:
         g = drop_gain(d)
         exp['silver'] = round(exp['silver'] + g['silver'], 6)

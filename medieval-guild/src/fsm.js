@@ -394,12 +394,36 @@ function recordSettledVictoryRun(dg, runId) {
   dg.settledVictoryRunIds = cur.slice(-50);
 }
 
-/** 핫픽스(Dot #185 리뷰 1) — 보스 승리 확정 정산 본체(공용).
+/** 핫픽스(Dot #185 리뷰 1 · 재검수 2) — 보스 승리 확정 정산(트랜잭션 공용).
  *  DUNGEON_VICTORY 와 이어하기 복구가 정확히 같은 규칙을 쓰도록 분리했다.
  *  호출 전 dg/run 정규화와 미수령 드롭 처리(run.victoryDrops)가 끝나 있어야 한다.
- *  멱등성: 진입 즉시 run id 를 dg.settledVictoryRunIds 에 선점 기록해 예외로 중단돼도 재지급되지 않는다.
- *  opts: { elapsedSecOverride: 전투가 실제로 기록한 값만(없으면 null — 시간 기록 추정 금지), rng, effects, B } */
-function settleBossVictory(s, dg, run, opts = {}) {
+ *  멱등성: 승리 기록·은화·관문·완료 ID(dg.settledVictoryRunIds)를 한 트랜잭션으로 함께 확정한다.
+ *  예외가 나면 호출 전 상태로 전부 롤백하고 미정산 승리 영수증(dg.pendingVictoryReceipts)을 보존해
+ *  다음 재접속/재이어하기에서 정확히 1회 재시도한다.
+ *  opts: { elapsedSecOverride: 전투가 실제로 기록한 값만(없으면 null — 시간 기록 추정 금지), rng, effects, B }
+ *  반환: { ok: true } 또는 { ok: false, rolledBack: true, error } */
+export function settleBossVictory(s, dg, run, opts = {}) {
+  const options = opts && typeof opts === 'object' ? opts : {};
+  const effects = Array.isArray(options.effects) ? options.effects : [];
+  const rng = options.rng;
+  const B = options.B;
+  if (!dg || !run || !rng || !B) throw new Error('settleBossVictory: 필요한 상태가 없습니다.');
+  // 트랜잭션 스냅샷 — 승리 기록·은화·관문·완료 ID 를 함께 확정하거나 예외 시 전부 되돌린다.
+  const snap = snapshotVictoryState(s);
+  const effectsLen = effects.length;
+  try {
+    settleBossVictoryCore(s, dg, run, { ...options, effects, rng, B });
+    return { ok: true };
+  } catch (err) {
+    restoreVictoryState(s, snap);
+    effects.length = effectsLen;
+    // 미정산 승리 영수증 보존 — 다음 재접속/재이어하기에서 정확히 1회 재시도한다.
+    recordPendingVictoryReceipt(s, run, options.elapsedSecOverride);
+    return { ok: false, rolledBack: true, error: String((err && err.message) || err) };
+  }
+}
+
+function settleBossVictoryCore(s, dg, run, opts = {}) {
   const effects = Array.isArray(opts.effects) ? opts.effects : [];
   const rng = opts.rng;
   const B = opts.B;
@@ -517,6 +541,67 @@ function settleBossVictory(s, dg, run, opts = {}) {
   effects.push({ type: 'SFX', id: 'victory' });
 }
 
+/** 핫픽스(Dot #185 재검수 2) — 승리 정산 트랜잭션 스냅샷(전체 상태 JSON 사본) · 롤백. */
+function snapshotVictoryState(s) {
+  return clone(s);
+}
+
+function restoreVictoryState(s, snap) {
+  for (const k of Object.keys(s)) if (!Object.prototype.hasOwnProperty.call(snap, k)) delete s[k];
+  for (const k of Object.keys(snap)) s[k] = snap[k];
+}
+
+/** 핫픽스(Dot #185 재검수 2) — 승리 정산이 예외로 롤백됐을 때 재시도용 미정산 승리 영수증 보존(원정별 1개 · 중복 무시). */
+function recordPendingVictoryReceipt(s, run, elapsedOverride) {
+  const dgNow = ensureDungeon(s);
+  const runId = String((run && run.id) || '');
+  if (!runId) return null;
+  if (Array.isArray(dgNow.settledVictoryRunIds) && dgNow.settledVictoryRunIds.includes(runId)) return null;
+  const list = Array.isArray(dgNow.pendingVictoryReceipts) ? [...dgNow.pendingVictoryReceipts] : [];
+  if (list.some((r) => r && String(r.runId) === runId)) return list;
+  // 현재 activeRun 이 같은 원정이면 그 복원본, 아니면(재시도 중 실패) 전달된 원정 스냅샷을 보존한다.
+  const sourceRun = dgNow.activeRun && String(dgNow.activeRun.id || '') === runId ? dgNow.activeRun : run;
+  let runSnap = null;
+  try { runSnap = JSON.parse(JSON.stringify(sourceRun)); } catch (e) { runSnap = null; }
+  if (!runSnap || typeof runSnap !== 'object') return list;
+  runSnap.id = runId;
+  runSnap.pendingDrops = [];
+  runSnap.victory = false;
+  runSnap.defeated = false;
+  const elapsedSec = GuildModules.validBattleSeconds(elapsedOverride);
+  list.push({ runId, run: runSnap, elapsedSec: elapsedSec == null ? null : elapsedSec, createdAtTurn: Math.max(0, Math.floor(Number(s.turn) || 0)) });
+  ensureDungeon(s).pendingVictoryReceipts = list.slice(-20);
+  return list;
+}
+
+/** 핫픽스(Dot #185 재검수 2) — 정산 완료된 원정의 미정산 승리 영수증 제거. */
+function removePendingVictoryReceipt(s, runId) {
+  const id = String(runId == null ? '' : runId);
+  if (!id || !s || !s.rpg || !s.rpg.dungeon) return;
+  const dgNow = ensureDungeon(s);
+  dgNow.pendingVictoryReceipts = (Array.isArray(dgNow.pendingVictoryReceipts) ? dgNow.pendingVictoryReceipts : [])
+    .filter((r) => !r || String(r.runId) !== id);
+}
+
+/** 핫픽스(Dot #185 재검수 1) — 원정별 드롭 지급 키(runId::dropId). d1 이 원정마다 다시 시작해도 충돌하지 않는다. */
+function lootGrantKey(runId, dropId) {
+  return String(runId == null ? '' : runId) + '::' + String(dropId == null ? '' : dropId);
+}
+
+/** 원정(runId)별 미수령 드롭 영수증 확보(없으면 생성). */
+function ensureLootReceipt(dg, runId, turn) {
+  const id = String(runId == null ? '' : runId);
+  if (!Array.isArray(dg.pendingLootReceipts)) dg.pendingLootReceipts = [];
+  let r = dg.pendingLootReceipts.find((x) => x && String(x.runId) === id);
+  if (!r) {
+    r = { runId: id, drops: [], grantedKeys: [], createdAtTurn: Math.max(0, Math.floor(Number(turn) || 0)) };
+    dg.pendingLootReceipts.push(r);
+  }
+  if (!Array.isArray(r.drops)) r.drops = [];
+  if (!Array.isArray(r.grantedKeys)) r.grantedKeys = [];
+  return r;
+}
+
 /** 핫픽스(Dot #185 리뷰 2) — 드롭 1건 반영이 도중 예외로 끊겨도 부분 지급이 남지 않도록,
  *  applyDropToState 가 건드리는 필드만 복제해 두고 실패 시 되돌린다. */
 function snapshotDropApply(s, dg, run) {
@@ -551,84 +636,97 @@ function restoreDropApply(s, dg, run, snap) {
   if (snap.victoryDrops && run) run.victoryDrops = snap.victoryDrops;
 }
 
-/** 핫픽스(#169 후속 · Dot #185 리뷰 1·2) — '이어하기' 복구: 보스 격파 후 마을로 복귀하기 전에
- *  (1) 바닥에 남은 미수령 전리품(pendingDrops)을 재시도 가능한 영수증(dg.pendingLootReceipt)으로 옮겨
- *      DUNGEON_VICTORY 와 같은 applyDropToState 규칙으로 하나씩 정산한다. 한 건이 실패해도 이미 반영한 드롭은 유지되고
- *      남은 드롭은 영수증에 보존되어 다음 재접속/재시도에서 마저 복구된다(이미 받은 dropId·전설 uid 는 재지급 없음).
- *  (2) 아직 승리 확정 전이면 settleBossVictory(DUNGEON_VICTORY 와 공용)로 보스 승리 기록·레이드 보상·관문 해금 근거를
- *      정확히 1회 정산한다. 전투가 run 에 실제로 기록한 양수 경과 초만 사용하고 없으면 추정하지 않는다.
- *      이미 정산된 원정(victory=true · dg.settledVictoryRunIds)은 절대 다시 지급하지 않는다.
- *  반환: { ok, recovered, skipped, failed, silver, stones, items, gems, victorySettled, settledAlready, lootPending } */
+/** 핫픽스(#169 후속 · Dot #185 리뷰 1·2 · 재검수 1·2) — '이어하기' 복구: 보스 격파 후 마을로 복귀하기 전에
+ *  (1) 바닥에 남은 미수령 전리품(pendingDrops)을 원정(runId)별 재시도 가능한 영수증(dg.pendingLootReceipts)으로 옮겨
+ *      DUNGEON_VICTORY 와 같은 applyDropToState 규칙으로 하나씩 정산한다. 서로 다른 원정의 d1 은 runId::dropId 키로
+ *      분리되어 충돌·건너뛰기·덮어쓰기가 없다. 한 건이 실패해도 이미 반영한 드롭은 유지되고 남은 드롭은 영수증에
+ *      보존되어 다음 재접속/재시도에서 마저 복구된다(이미 받은 runId::dropId·전설 uid 는 재지급 없음).
+ *      구세이브의 단일 pendingLootReceipt 도 normalizeDungeon 이 pendingLootReceipts 로 이관해 그대로 복구한다.
+ *  (2) 아직 승리 확정 전이면 settleBossVictory(DUNGEON_VICTORY 와 공용 · 트랜잭션)로 보스 승리 기록·레이드 보상·관문
+ *      해금 근거를 정확히 1회 확정한다. 정산 중 예외가 나면 settleBossVictory 가 전부 롤백하고 미정산 승리 영수증
+ *      (dg.pendingVictoryReceipts)을 남기며, 다음 재접속/재이어하기에서 영수증으로 재시도한다.
+ *      전투가 run 에 실제로 기록한 양수 경과 초만 사용하고 없으면 추정하지 않는다.
+ *  반환: { ok, recovered, skipped, failed, silver, stones, items, gems, victorySettled, victoryPending, settledAlready, lootPending } */
 export function recoverUnclaimedBossLoot(s, opts) {
   const options = opts && typeof opts === 'object' ? opts : {};
-  const out = { ok: false, recovered: 0, skipped: 0, failed: 0, silver: 0, stones: 0, items: 0, gems: 0, victorySettled: false, settledAlready: false, lootPending: 0 };
+  const out = { ok: false, recovered: 0, skipped: 0, failed: 0, silver: 0, stones: 0, items: 0, gems: 0, victorySettled: false, victoryPending: 0, settledAlready: false, lootPending: 0 };
   if (!s || typeof s !== 'object' || !s.rpg) return out;
   const rawDg = s.rpg.dungeon;
   if (!rawDg || typeof rawDg !== 'object') return out;
   const rawRun = rawDg.activeRun;
-  const rawReceipt = rawDg.pendingLootReceipt;
   const bossRunPending = !!(rawRun && rawRun.bossDefeated === true && rawRun.victory !== true && rawRun.defeated !== true);
-  const hasReceipt = !!(rawReceipt && Array.isArray(rawReceipt.drops) && rawReceipt.drops.length > 0);
+  const legacyReceipt = rawDg.pendingLootReceipt && typeof rawDg.pendingLootReceipt === 'object' ? rawDg.pendingLootReceipt : null;
+  const rawReceipts = Array.isArray(rawDg.pendingLootReceipts) ? rawDg.pendingLootReceipts : [];
+  const hasReceipt = rawReceipts.some((r) => r && Array.isArray(r.drops) && r.drops.length > 0)
+    || !!(legacyReceipt && Array.isArray(legacyReceipt.drops) && legacyReceipt.drops.length > 0);
+  const hasPendingVictory = Array.isArray(rawDg.pendingVictoryReceipts) && rawDg.pendingVictoryReceipts.some((r) => r && r.runId);
   // 일반 원정·구세이브·이미 정산/수령 완료 → 무변경.
-  if (!bossRunPending && !hasReceipt) { out.ok = true; return out; }
+  if (!bossRunPending && !hasReceipt && !hasPendingVictory) { out.ok = true; return out; }
 
-  const dg = ensureDungeon(s);
+  const dg = ensureDungeon(s); // 구세이브 단일 pendingLootReceipt → pendingLootReceipts 이관 포함
   const run = dg.activeRun;
   const bossRun = !!(run && run.bossDefeated === true && run.victory !== true && run.defeated !== true);
-  // 장부용 원정: 실제 원정이 있으면 그 원정, 영수증만 남아 있고 원정이 없으면 임시 장부(원정 교체 전에 떠나는 경우).
-  let bookRun = run;
-  if (!bookRun && hasReceipt) bookRun = { id: 'resume-loot', loot: { silver: 0, stones: 0, items: 0, legendary: 0 }, victoryDrops: [] };
+  let ok = true;
 
-  try {
-    // 1) 미수령 드롭을 영수증으로 모은 뒤 하나씩 정산(실패분은 영수증에 남겨 재시도).
-    let receipt = dg.pendingLootReceipt;
-    if (bossRun) {
-      const pending = Array.isArray(run.pendingDrops) ? [...run.pendingDrops] : [];
-      if (pending.length > 0) {
-        if (!receipt) receipt = { runId: String(run.id || ''), drops: [], grantedIds: [], createdAtTurn: Math.max(0, Math.floor(Number(s.turn) || 0)) };
-        const have = new Set(receipt.drops.map((d) => d.id));
-        for (const drop of pending) {
-          if (!drop || drop.id == null) continue;
-          const id = String(drop.id);
-          if (have.has(id)) continue;
-          receipt.drops.push(drop);
-          have.add(id);
-        }
-        // 원본 pendingDrops 는 영수증으로 이관 — 이어하기가 원정을 교체해도 소실되지 않는다.
-        run.pendingDrops = [];
+  // 1) 현재 보스 원정의 바닥 미수령 드롭을 '이 원정의' 영수증(runId 키)으로 병합한다.
+  //    다른 원정 영수증에 같은 id(d1 등)가 있어도 runId 가 달라 충돌·건너뛰기가 없다.
+  if (bossRun) {
+    const pending = Array.isArray(run.pendingDrops) ? [...run.pendingDrops] : [];
+    if (pending.length > 0) {
+      const receipt = ensureLootReceipt(dg, run.id, s.turn);
+      const have = new Set(receipt.drops.map((d) => String(d.id)));
+      const granted = new Set(receipt.grantedKeys.map(String));
+      // 직접 수령 대조 — 이 원정(runId)의 victoryDrops 와 결합해 runId::dropId 로 비교한다.
+      const picked = new Set((Array.isArray(run.victoryDrops) ? run.victoryDrops : [])
+        .map((x) => (x && x.dropId != null ? lootGrantKey(run.id, x.dropId) : null)).filter(Boolean));
+      for (const drop of pending) {
+        if (!drop || drop.id == null) continue;
+        const id = String(drop.id);
+        if (have.has(id)) continue;
+        const key = lootGrantKey(run.id, id);
+        if (granted.has(key) || picked.has(key)) { granted.add(key); continue; }
+        receipt.drops.push(drop);
+        have.add(id);
       }
+      receipt.grantedKeys = [...granted];
+      // 원본 pendingDrops 는 영수증으로 이관 — 이어하기가 원정을 교체해도 소실되지 않는다.
+      run.pendingDrops = [];
     }
-    if (receipt && receipt.drops.length > 0) {
-      dg.pendingLootReceipt = receipt;
+  }
+
+  // 2) 영수증 정산 — 원정별로 독립 처리(장부용 원정도 원정별로 분리해 다른 원정 victoryDrops 오염 금지).
+  try {
+    const receipts = Array.isArray(dg.pendingLootReceipts)
+      ? dg.pendingLootReceipts.filter((r) => r && Array.isArray(r.drops) && r.drops.length > 0) : [];
+    const kept = [];
+    for (const receipt of receipts) {
+      const rid = String(receipt.runId == null ? '' : receipt.runId);
+      const active = rid && dg.activeRun && String(dg.activeRun.id || '') === rid ? dg.activeRun : null;
+      const bookRun = active || { id: rid || 'resume-loot', loot: { silver: 0, stones: 0, items: 0, legendary: 0 }, victoryDrops: [] };
+      const grantedKeys = new Set((Array.isArray(receipt.grantedKeys) ? receipt.grantedKeys : []).map(String));
+      const pickedKeys = new Set(active && Array.isArray(active.victoryDrops)
+        ? active.victoryDrops.map((x) => (x && x.dropId != null ? lootGrantKey(rid, x.dropId) : null)).filter(Boolean) : []);
       const queue = [...receipt.drops];
       const remaining = [];
-      const grantedIds = new Set((receipt.grantedIds || []).map(String));
-      const victoryDropIds = new Set((bookRun && Array.isArray(bookRun.victoryDrops) ? bookRun.victoryDrops : [])
-        .map((x) => x && x.dropId != null ? String(x.dropId) : null).filter(Boolean));
-      // 한 건을 정산할 때마다 영수증에서 즉시 빼고 지급 id 를 기록한다(예상 밖 중단이 있어도 재지급 0).
-      const settleInReceipt = (drop, dropId) => {
-        if (dropId) grantedIds.add(dropId);
-        receipt.grantedIds = [...grantedIds];
-        receipt.drops = Array.isArray(receipt.drops) ? receipt.drops.filter((x) => x !== drop) : [];
-      };
+      const invUids = new Set((Array.isArray(dg.inventory) ? dg.inventory : [])
+        .map((it) => (it && it.uid != null ? String(it.uid) : null)).filter(Boolean));
       for (const drop of queue) {
         if (!drop || typeof drop !== 'object') { out.skipped += 1; continue; }
         const dropId = drop.id != null ? String(drop.id) : null;
+        const key = dropId ? lootGrantKey(rid, dropId) : null;
         const legUid = drop.legend && typeof drop.legend.uid === 'string' ? String(drop.legend.uid) : null;
-        const invUids = new Set((Array.isArray(dg.inventory) ? dg.inventory : [])
-          .map((it) => it && it.uid != null ? String(it.uid) : null).filter(Boolean));
-        // 이미 받은 보상(같은 dropId 가 정산 원장/victoryDrops 에 남음 · 같은 전설 uid 가 인벤토리에 있음)은 다시 지급하지 않는다.
-        if ((dropId && (grantedIds.has(dropId) || victoryDropIds.has(dropId))) || (legUid && invUids.has(legUid))) {
+        // 이미 받은 보상(같은 runId::dropId 가 지급 원장/victoryDrops 에 남음 · 같은 전설 uid 가 인벤토리에 있음)은 다시 지급하지 않는다.
+        if ((key && (grantedKeys.has(key) || pickedKeys.has(key))) || (legUid && invUids.has(legUid))) {
           out.skipped += 1;
-          settleInReceipt(drop, dropId);
+          if (key) grantedKeys.add(key);
           continue;
         }
         const snap = snapshotDropApply(s, dg, bookRun);
         try {
           const got = applyDropToState(s, dg, bookRun, drop, null);
-          pushVictoryDrop(bookRun, victoryDropRecord(drop, got));
-          settleInReceipt(drop, dropId);
-          if (dropId) victoryDropIds.add(dropId);
+          // 직접 수령 대조 목록은 그 원정의 activeRun 에만 기록한다(다른 원정 victoryDrops 오염 금지).
+          if (active) pushVictoryDrop(active, victoryDropRecord(drop, got));
+          if (key) { grantedKeys.add(key); pickedKeys.add(key); }
           if (legUid) invUids.add(legUid);
           if (got && got.uid) invUids.add(String(got.uid));
           out.recovered += 1;
@@ -643,38 +741,83 @@ export function recoverUnclaimedBossLoot(s, opts) {
           remaining.push(drop);
         }
       }
-      dg.pendingLootReceipt = remaining.length > 0
-        ? { runId: receipt.runId || '', drops: remaining, grantedIds: [...grantedIds], createdAtTurn: receipt.createdAtTurn || 0 }
-        : null;
-      out.lootPending = remaining.length;
-    } else if (receipt) {
-      dg.pendingLootReceipt = null;
+      if (remaining.length > 0) {
+        kept.push({ runId: rid, drops: remaining, grantedKeys: [...grantedKeys], createdAtTurn: Math.max(0, Math.floor(Number(receipt.createdAtTurn) || 0)) });
+        out.lootPending += remaining.length;
+      }
     }
+    dg.pendingLootReceipts = kept;
   } catch (e) {
     // 영수증 처리 중 예상 밖 예외 — 영수증은 남아 있으므로 승리 정산은 계속 진행한다.
-    out.ok = false;
+    ok = false;
   }
 
-  // 2) 승리 확정 정산 — 아직 victory 가 아니고 멱등 원장에 없는 원정만 정확히 1회.
+  // 3) 승리 확정 정산 — 트랜잭션으로 정확히 1회 확정. 예외 시 settleBossVictory 가 전부 롤백하고 영수증을 남긴다.
+  let injectedRng = options.rng && typeof options.rng.int === 'function' && typeof options.rng.pick === 'function' && typeof options.rng.state === 'function'
+    ? options.rng : null;
+  const nextRng = () => {
+    if (injectedRng) { const r = injectedRng; injectedRng = null; return r; }
+    return createRng(s.rngState);
+  };
+  const bossRunId = bossRun ? String(run.id || '') : null;
   if (bossRun) {
-    const already = Array.isArray(dg.settledVictoryRunIds) && dg.settledVictoryRunIds.includes(String(run.id || ''));
-    if (!already) {
-      const rng = createRng(s.rngState);
-      settleBossVictory(s, dg, run, {
+    const dgNow = ensureDungeon(s);
+    const runNow = dgNow.activeRun;
+    const already = Array.isArray(dgNow.settledVictoryRunIds) && dgNow.settledVictoryRunIds.includes(bossRunId);
+    if (already) {
+      // 멱등 원장에 이미 정산된 원정 — 다시 지급하지 않고 승리 표시만 맞춘다.
+      runNow.victory = true;
+      runNow.floorCleared = true;
+      out.settledAlready = true;
+      removePendingVictoryReceipt(s, bossRunId);
+    } else {
+      const rng = nextRng();
+      const res = settleBossVictory(s, dgNow, runNow, {
         // 기존 activeRun 에 전투가 실제로 기록한 양수 초만 쓴다(0/비숫자 → null, 시간 기록 추정 금지).
-        elapsedSecOverride: run.elapsedSec,
+        elapsedSecOverride: runNow.elapsedSec,
         rng, effects: [], B: options.ctx ? options.ctx.B : null,
       });
-      s.rngState = rng.state();
-      out.victorySettled = true;
-    } else {
-      // 멱등 원장에 이미 정산된 원정 — 다시 지급하지 않고 승리 표시만 맞춘다.
-      run.victory = true;
-      run.floorCleared = true;
-      out.settledAlready = true;
+      if (res && res.ok) {
+        s.rngState = rng.state();
+        removePendingVictoryReceipt(s, bossRunId);
+        out.victorySettled = true;
+      } else {
+        out.victoryPending += 1;
+        ok = false;
+      }
     }
   }
-  out.ok = true;
+
+  // 4) 이전에 실패한 미정산 승리 영수증 재시도 — 현재 원정이 아닌 원정만(현재 원정은 위 3)에서 처리).
+  const pendingVictory = Array.isArray(s.rpg.dungeon && s.rpg.dungeon.pendingVictoryReceipts)
+    ? [...s.rpg.dungeon.pendingVictoryReceipts] : [];
+  for (const rec of pendingVictory) {
+    if (!rec || !rec.runId) continue;
+    const rid = String(rec.runId);
+    const dgNow = ensureDungeon(s);
+    if (Array.isArray(dgNow.settledVictoryRunIds) && dgNow.settledVictoryRunIds.includes(rid)) {
+      removePendingVictoryReceipt(s, rid);
+      continue;
+    }
+    if (bossRunId === rid) continue; // 위 3)에서 성공 제거 / 실패 시 영수증 유지
+    const runCopy = Dungeon.normalizeRun({ ...(rec.run || {}), id: rid, victory: false, defeated: false, pendingDrops: [] });
+    if (!runCopy) continue;
+    const rng = nextRng();
+    const res = settleBossVictory(s, dgNow, runCopy, {
+      elapsedSecOverride: rec.elapsedSec != null ? rec.elapsedSec : null,
+      rng, effects: [], B: options.ctx ? options.ctx.B : null,
+    });
+    if (res && res.ok) {
+      s.rngState = rng.state();
+      removePendingVictoryReceipt(s, rid);
+      out.victorySettled = true;
+    } else {
+      out.victoryPending += 1;
+      ok = false;
+    }
+  }
+
+  out.ok = ok;
   return out;
 }
 
@@ -2076,8 +2219,14 @@ export function reduce(state, intent, ctx) {
         pushVictoryDrop(run, victoryDropRecord(drop, got));
       }
       run.pendingDrops = [];
-      // 핫픽스(Dot #185 리뷰 1) — 승리 확정 정산 본체는 이어하기 복구와 공용(settleBossVictory).
-      settleBossVictory(s, dg, run, { elapsedSecOverride: intent.elapsedSec, rng, effects, B });
+      // 핫픽스(Dot #185 리뷰 1 · 재검수 2) — 승리 확정 정산 본체는 이어하기 복구와 공용(settleBossVictory).
+      //   정산 예외 시 settleBossVictory 가 전부 롤백하고 미정산 승리 영수증을 남긴다 — 재시도에서 정확히 1회 확정.
+      const settled = settleBossVictory(s, dg, run, { elapsedSecOverride: intent.elapsedSec, rng, effects, B });
+      if (settled && settled.ok) {
+        removePendingVictoryReceipt(s, String(run.id || ''));
+      } else {
+        rng.restore(s.rngState); // 롤백된 상태의 난수 상태와 맞춘다.
+      }
       break;
     }
     case 'DUNGEON_NEXT_RUN': {
