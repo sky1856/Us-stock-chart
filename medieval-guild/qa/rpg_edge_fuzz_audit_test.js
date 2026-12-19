@@ -2,9 +2,10 @@
 // 실제 모듈/저장소 없이 스텁으로만 검증한다 (복사본 주입 경로 포함).
 import { readFileSync } from 'node:fs';
 import {
-  EDGE_VALUES, createSeededRng, hashSeed, cloneValue, snapshotValue,
-  serializeForReport, mutateInput, runCase, shrinkFailure,
-  runEdgeFuzzAudit, formatAuditReport, createDefaultTargets, loadDefaultTargets,
+  EDGE_FUZZ_AUDIT_VERSION, EDGE_VALUES, createSeededRng, hashSeed, cloneValue,
+  snapshotValue, isJsonRoundTripStable, serializeForReport, mutateInput,
+  runCase, shrinkFailure, runEdgeFuzzAudit, formatAuditReport,
+  createDefaultTargets, createSettlementTarget, loadDefaultTargets,
 } from './edge_fuzz_audit.js';
 
 let pass = 0, fail = 0;
@@ -116,42 +117,132 @@ check('중복호출 이중 적용 탐지',
   runEdgeFuzzAudit([doubleApply], { seed: 1, iterations: 5 }).failures.some((f) => f.kind === 'duplicate_mismatch'));
 
 // ---- 재적용(정산 재전송): 좋은 정산 통과 / 이중 지급 탐지
-const settleGood = {
-  module: 'stub_settle', name: 'settle',
-  fn: (save, id, reward) => {
-    const claimed = Array.isArray(save?.claimedEventIds)
-      ? save.claimedEventIds.filter((x) => typeof x === 'string') : [];
-    if (!save || typeof save !== 'object' || !Number.isFinite(save.silver) || save.silver < 0
-      || typeof id !== 'string' || !id
-      || !Number.isFinite(reward?.silver) || reward.silver < 0 || reward.silver > 1e12) {
-      return { ok: false, save: { silver: Number.isFinite(save?.silver) ? save.silver : 0, claimedEventIds: claimed }, silverGranted: 0 };
-    }
-    if (claimed.includes(id)) {
-      return { ok: false, save: { silver: save.silver, claimedEventIds: claimed }, silverGranted: 0 };
-    }
-    return {
-      ok: true, silverGranted: reward.silver,
-      save: { silver: save.silver + reward.silver, claimedEventIds: [...claimed, id] },
-    };
-  },
-  base: () => [{ silver: 287.20896, claimedEventIds: [] }, 'evt_1', { silver: 18 }],
-  requireSerializable: true,
-  reapply: {
-    makeArgs: (r, args) => [r.save ?? args[0], args[1], args[2]],
-    check: (second, first) => !first.ok || second.silverGranted === 0 || '이중 지급',
-  },
+// 좋은 정산 = 실제 world_events 계약: 거부 시 입력 save 원본 그대로,
+// 성공 시 기타 필드 보존 + 잔액/claimed 만 정확히 변경, 후보 동결.
+const settleGoodFn = (save, id, reward) => {
+  const validSilver = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  if (!save || typeof save !== 'object') return { ok: false, save, silverGranted: 0 };
+  const claimed = Array.isArray(save.claimedEventIds) ? save.claimedEventIds : [];
+  if (typeof id !== 'string' || !id || claimed.includes(id)
+    || !validSilver(save.silver) || !validSilver(reward?.silver)
+    || !validSilver(save.silver + reward.silver)) {
+    return { ok: false, save, silverGranted: 0 };
+  }
+  return {
+    ok: true, silverGranted: reward.silver,
+    save: Object.freeze({
+      ...save, silver: save.silver + reward.silver,
+      claimedEventIds: Object.freeze([...claimed, id]),
+    }),
+  };
 };
+const settleGood = createSettlementTarget(settleGoodFn);
 check('좋은 정산 재전송 통과', runEdgeFuzzAudit([settleGood], { seed: 5, iterations: 200 }).ok);
+check('좋은 정산 성공+직접/JSON복원 재전송 통과',
+  runCase(settleGood, [{ silver: 287.20896, claimedEventIds: [], guildLevel: 3 }, 'evt_1', { silver: 18 }]) === null);
+check('좋은 정산 거부+직접/JSON복원 재전송 통과',
+  runCase(settleGood, [{ silver: 100, claimedEventIds: [] }, 'evt_1', { silver: -1 }]) === null);
+check('JSON 불가 입력 거부 echo 는 직렬화 실패 아님',
+  runCase(settleGood, [{ silver: NaN, claimedEventIds: [] }, 'evt_1', { silver: 18 }]) === null
+  && runCase(settleGood, [undefined, 'evt_1', { silver: 18 }]) === null);
+check('JSON 왕복 안정 판정',
+  isJsonRoundTripStable({ a: [1, 'x', null] }) && !isJsonRoundTripStable({ a: NaN })
+  && !isJsonRoundTripStable(undefined) && !isJsonRoundTripStable({ a: undefined }));
 
-const settleBad = {
-  ...settleGood, module: 'stub_settle_bad',
-  fn: (save, id, reward) => ({ // claimed 검사 없음 → 재전송마다 지급
-    ok: true, silverGranted: reward?.silver || 0,
-    save: { silver: (save?.silver || 0) + (reward?.silver || 0), claimedEventIds: [id] },
-  }),
-};
+const settleBad = createSettlementTarget((save, id, reward) => ({ // claimed 검사 없음 → 재전송마다 지급
+  ok: true, silverGranted: reward?.silver || 0,
+  save: { silver: (save?.silver || 0) + (reward?.silver || 0), claimedEventIds: [id] },
+}));
 check('이중 지급 재적용 탐지',
   runEdgeFuzzAudit([settleBad], { seed: 5, iterations: 30 }).failures.some((f) => f.kind === 'reapply_violation'));
+
+// ---- DOT #155 반례: 잔액만 보면 통과하던 변종들을 전체 상태로 탐지
+const settleBase = () => [{ silver: 100, claimedEventIds: [], guildLevel: 3 }, 'evt_1', { silver: 18 }];
+const noDup = (t) => ({ ...t, duplicateModes: [] }); // 재적용 검사만 분리
+
+// (A) 정산 거부 후 새 후보 잔액 변경 (granted=0 이어도 위반)
+const rejectChanged = createSettlementTarget((save, id, reward) => (
+  reward?.silver < 0
+    ? { ok: false, save: { ...save, silver: save.silver + 999 }, silverGranted: 0 }
+    : settleGoodFn(save, id, reward)));
+const rejectChangedCase = runCase(rejectChanged, [{ silver: 100, claimedEventIds: [] }, 'evt_1', { silver: -1 }]);
+check('DOT 거부 후 후보 잔액 변경 탐지',
+  rejectChangedCase?.kind === 'invariant' && rejectChangedCase.detail.includes('전체 상태'));
+// (A') 거부 후보에서 잔액은 같고 보상 ID 만 추가
+const rejectIdAdded = createSettlementTarget((save, id, reward) => (
+  reward?.silver < 0
+    ? { ok: false, save: { ...save, claimedEventIds: [...save.claimedEventIds, id] }, silverGranted: 0 }
+    : settleGoodFn(save, id, reward)));
+check('DOT 거부 후 후보 보상ID 추가 탐지',
+  runCase(rejectIdAdded, [{ silver: 100, claimedEventIds: [] }, 'evt_1', { silver: -1 }])?.kind === 'invariant');
+// (A'') JSON 불가 입력을 0 으로 정규화해 거부 (원본 보존 위반)
+const rejectNormalized = createSettlementTarget((save, id, reward) => (
+  Number.isFinite(save?.silver)
+    ? settleGoodFn(save, id, reward)
+    : { ok: false, save: { silver: 0, claimedEventIds: [] }, silverGranted: 0 }));
+check('DOT 거부 시 NaN 잔액 정규화 탐지',
+  runCase(rejectNormalized, [{ silver: NaN, claimedEventIds: [] }, 'evt_1', { silver: 18 }])?.kind === 'invariant');
+// (A''') 첫 거부 자체는 무변경인데 재전송에서 잔액 변경
+let rejectCalls = 0;
+const rejectThenGrant = noDup(createSettlementTarget((save, id, reward) => {
+  rejectCalls++;
+  if (rejectCalls === 1) return { ok: false, save, silverGranted: 0 };
+  return { ok: false, save: { ...save, silver: save.silver + 18 }, silverGranted: 0 };
+}));
+const rejectThenGrantCase = runCase(rejectThenGrant, [{ silver: 100, claimedEventIds: [] }, 'evt_1', { silver: -1 }]);
+check('DOT 거부 후 재전송 잔액 변경 탐지',
+  rejectThenGrantCase?.kind === 'reapply_violation' && rejectThenGrantCase.detail.includes('전체 상태'));
+
+// (B) 재전송 잔액 그대로·granted=0 이지만 보상 ID 추가
+const resendIdAdded = createSettlementTarget((save, id, reward) => (
+  Array.isArray(save?.claimedEventIds) && save.claimedEventIds.includes(id)
+    ? { ok: false, save: { ...save, claimedEventIds: [...save.claimedEventIds, `${id}_bonus`] }, silverGranted: 0 }
+    : settleGoodFn(save, id, reward)));
+const resendIdCase = runCase(resendIdAdded, settleBase());
+check('DOT 재전송 보상ID 추가 탐지',
+  resendIdCase?.kind === 'reapply_violation' && resendIdCase.detail.includes('전체 상태'));
+// (B') 재전송 잔액·ID 그대로지만 기타 필드 변경
+const resendFieldChanged = createSettlementTarget((save, id, reward) => (
+  Array.isArray(save?.claimedEventIds) && save.claimedEventIds.includes(id)
+    ? { ok: false, save: { ...save, guildLevel: save.guildLevel + 1 }, silverGranted: 0 }
+    : settleGoodFn(save, id, reward)));
+check('DOT 재전송 기타 필드 변경 탐지',
+  runCase(resendFieldChanged, settleBase())?.kind === 'reapply_violation');
+
+// (C) 직접 재전송은 정상, JSON 복원본 재전송에서만 ID 추가
+// (복원본은 동결이 풀린다는 점을 이용해 구분하는 변종 = 저장/재접속 경로 버그)
+const jsonOnlyBad = createSettlementTarget((save, id, reward) => {
+  if (Array.isArray(save?.claimedEventIds) && save.claimedEventIds.includes(id)) {
+    return Object.isFrozen(save)
+      ? { ok: false, save, silverGranted: 0 }
+      : { ok: false, save: { ...save, claimedEventIds: [...save.claimedEventIds, `${id}_bonus`] }, silverGranted: 0 };
+  }
+  return settleGoodFn(save, id, reward);
+});
+const jsonOnlyCase = runCase(noDup(jsonOnlyBad), settleBase());
+check('DOT JSON 복원본 재전송 보상ID 추가 탐지',
+  jsonOnlyCase?.kind === 'reapply_violation' && jsonOnlyCase.detail.includes('json_restored'));
+// (C') 거부 경로도 JSON 복원본 재전송에서만 잔액 변경
+// (호출 순서: 1=첫 거부 동결 복사본, 2=직접 재전송 무변경, 3=복원본 재전송 변경)
+let jsonRejectCalls = 0;
+const jsonRejectBad = createSettlementTarget((save, id, reward) => {
+  if (reward?.silver >= 0) return settleGoodFn(save, id, reward);
+  jsonRejectCalls++;
+  if (jsonRejectCalls === 1) return { ok: false, save: Object.freeze({ ...save }), silverGranted: 0 };
+  if (Object.isFrozen(save)) return { ok: false, save, silverGranted: 0 };
+  return { ok: false, save: { ...save, silver: save.silver + 18 }, silverGranted: 0 };
+});
+const jsonRejectCase = runCase(noDup(jsonRejectBad),
+  [{ silver: 100, claimedEventIds: [] }, 'evt_1', { silver: -1 }]);
+check('DOT JSON 복원본 거부 재전송 잔액 변경 탐지',
+  jsonRejectCase?.kind === 'reapply_violation' && jsonRejectCase.detail.includes('json_restored'));
+// 성공 후보 잔액·ID 는 맞지만 기타 필드 변경
+const successFieldChanged = createSettlementTarget((save, id, reward) => {
+  const r = settleGoodFn(save, id, reward);
+  return r.ok ? { ...r, save: { ...r.save, guildLevel: save.guildLevel + 1 } } : r;
+});
+check('DOT 성공 후보 기타 필드 변경 탐지',
+  runCase(successFieldChanged, settleBase())?.kind === 'invariant');
 
 // ---- 축소(shrink): 불필요한 키 제거 + 실패 재현 유지
 const throwBig = {
@@ -176,6 +267,17 @@ check('보고 포맷에 seed/module/minimal', (() => {
   const text = formatAuditReport(r1);
   return text.includes('seed=99') && text.includes('module=stub_flaky') && text.includes('minimalInput=');
 })());
+// ---- 감사 결과 구분: 버전·종류별·대상별 집계가 총 실패와 일치
+check('감사 버전/구분 집계', (() => {
+  const kindSum = Object.values(r1.byKind).reduce((a, b) => a + b, 0);
+  const targetStat = r1.byTarget['stub_flaky.f'];
+  const text = formatAuditReport(r1);
+  return r1.version === EDGE_FUZZ_AUDIT_VERSION && kindSum === r1.failedCases
+    && targetStat.cases === 100 && targetStat.failures === r1.failedCases
+    && Object.values(targetStat.byKind).reduce((a, b) => a + b, 0) === r1.failedCases
+    && text.includes(`version=${EDGE_FUZZ_AUDIT_VERSION}`) && text.includes('byKind:')
+    && text.includes('stub_flaky.f: cases=100');
+})());
 
 // ---- 입력 불변 보장: 변형·감사 과정이 원본 base 를 건드리지 않음
 const baseObj = [{ silver: 100, claimed: ['a'] }, 50];
@@ -195,7 +297,11 @@ const defaultTargets = createDefaultTargets(stubModules);
 check('스텁 주입 대상 등록', defaultTargets.some((t) => t.module === 'hero_classes' && t.name === 'classStats'));
 check('없는 모듈 대상 제외', !defaultTargets.some((t) => t.module === 'boss_raids'));
 const settleTarget = defaultTargets.find((t) => t.name === 'settleWorldEventReward');
-check('정산 대상 재적용/직렬화 검사 포함', !!settleTarget?.reapply && settleTarget.requireSerializable === true);
+check('정산 대상 재적용/직렬화 검사 포함',
+  !!settleTarget?.reapply?.makeArgSets && typeof settleTarget.requireSerializable === 'function'
+  && settleTarget.requireSerializable({ ok: true }, [{}]) === true
+  && settleTarget.requireSerializable({ ok: false }, [{ silver: NaN }]) === false
+  && settleTarget.requireSerializable({ ok: false }, [{ silver: 1 }]) === true);
 check('스텁 기본 대상 감사 통과', runEdgeFuzzAudit(defaultTargets, { seed: 4, iterations: 100 }).ok);
 
 // ---- 상대 import: src 없는 로컬 환경에서는 throw 없이 skipped 기록
