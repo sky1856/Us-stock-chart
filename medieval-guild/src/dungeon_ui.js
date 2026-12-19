@@ -644,7 +644,7 @@ function autoNavTo(st, g, step) {
   const ns = engine.navState ? engine.navState() : { active: false };
   let want = null;
   if (step === 1) want = [-13.0, 2.3];
-  else if (step === 2) want = isVillageScene(st) ? (-11.8, 1.0) : null;
+  else if (step === 2) want = isVillageScene(st) ? [-11.8, 1.0] : null; // 핫픽스 — 콤마 연산자 오타로 (0,0)으도 끌고 가던 것을 성문 좌표 배열로 바로잡음
   else if (step === 3) want = null;
   else if (step === 0 && isVillageScene(st) && g.b6.story && g.b6.story.active && g.b6.story.active.length) want = [-10, 5.5];
   if (want) {
@@ -655,7 +655,20 @@ function autoNavTo(st, g, step) {
 function updateTutorialUi() {
   if (!els.tut) return;
   document.querySelectorAll('.tutorial-pulse').forEach((e) => { try { e.classList.remove('tutorial-pulse'); } catch (err) { /* */ } });
-  if (!isOpen() || drawer || modal) { els.tut.hidden = true; if (!isOpen()) return; }
+  if (!isOpen()) { els.tut.hidden = true; return; }
+  // 핫픽스 — 모달·컷신·가방(드로어)이 열려 있으면 튜토리얼 배너를 숨기고 종료한다(15Hz HUD 갱신에서도 다시 튜여나지 않도록).
+  //   단, 가방 [장비] 탭이 열려 있을 때는 1단계 초보 장비 칸 펄스만 계속 표시한다.
+  if (modal || cutscene || drawer) {
+    els.tut.hidden = true;
+    const sd = s();
+    if (drawer && drawer.tab === 'equip' && !els.drawer.hidden && sd) {
+      const gd = GuildModules.guildOf(sd);
+      if (GuildModules.Batch6.b6TutorialStep(gd) === 1) {
+        for (const inst of (sd.rpg.dungeon.inventory || [])) if (inst && inst.novice) { const el = document.querySelector('.dg-inv-cell[data-uid="' + inst.uid + '"]'); if (el) el.classList.add('tutorial-pulse'); }
+      }
+    }
+    return;
+  }
   const st = s(); if (!st) { els.tut.hidden = true; return; }
   const g = GuildModules.guildOf(st);
   const step = GuildModules.Batch6.b6TutorialStep(g);
