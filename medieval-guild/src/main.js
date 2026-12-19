@@ -121,10 +121,22 @@ async function main() {
     }
     if (intent.type === 'CONTINUE') {
       const loaded = Save.load();
-      if (!loaded) { toast('이어 읽을 장부가 없습니다.'); return false; }
+      // 핫픽스 — 이어할 진행 저장이 없거나 시작 전(TITLE) 저장뿐이면 resume.js가 그대로 돌려줘 화면이 넘어가지 않는다.
+      // 자동으로 RESTART(새 캐릭터 선택)로 폴백해 캐릭터 선택 화면이라도 반드시 열리게 한다.
+      if (!loaded || loaded.phase === 'TITLE') {
+        Save.clear();
+        store.set(createInitialState(newSeed(), ctx));
+        if (!loaded) toast('이어 읽을 장부가 없습니다.');
+        return true;
+      }
       // Batch 5 — Dot #139 보완: CONTINUE 전환은 resume.js 순수 함수가 맡는다.
       // ENDING 저장은 엔딩 화면을 그대로 열고, 진행 중 저장은 거점 마을로 이어한다(자산·화물·계약 필드 보존).
       const s2 = applyContinue(loaded, () => createInitialState(loaded.seed || 1, ctx).rpg);
+      if (!s2 || s2.phase === 'TITLE') {
+        Save.clear();
+        store.set(createInitialState(newSeed(), ctx));
+        return true;
+      }
       store.set(s2);
       setEnabled(s2.settings ? s2.settings.sfx : true);
       // 의도된 전환 결과를 즉시 다시 저장해 재접속에도 같은 화면·필드가 유지된다.
@@ -167,7 +179,7 @@ async function main() {
     syncViewport();
   } catch (e) { /* 구형 브라우저 안전 */ }
   // Batch 5 — 첫 진입 36초 자막 트레일러(Skip) + 디아2 모닥불 캐릭터 선택 화면
-  try { initCharSelect({ dispatch, getState: () => store.state, subscribe: (fn) => store.subscribe(fn), play, toast }); } catch (e) { /* 선택 화면 실패 시 기존 타이틀 유지 */ }
+  try { initCharSelect({ dispatch, getState: () => store.state, subscribe: (fn) => store.subscribe(fn), play, toast, loadSave: Save.load }); } catch (e) { /* 선택 화면 실패 시 기존 타이틀 유지 */ }
 
   document.addEventListener('pointerdown', () => initAudio(), { once: true });
 

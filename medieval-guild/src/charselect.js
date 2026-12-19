@@ -18,6 +18,68 @@ let shown = false;
 
 function $(id) { return document.getElementById(id); }
 
+/* ── iOS Safari 터치 탭 핫픽스 — click + touchend 동시 바인딩(350ms 중복 실행 방지) ──
+ * iOS Safari 는 스크롤/제스처 판정 중 버튼의 합성 click 을 먹어 버리는 경우가 있어,
+ * touchend 를 직접 받아 같은 동작을 실행하고 뒤따르는 고스트 click 은 디바운스로 막는다. */
+const TAP_DEBOUNCE_MS = 350;
+const tapTimes = new WeakMap();
+function tapNow() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
+function tapDebounced(el, fn, e) {
+  const now = tapNow();
+  const last = tapTimes.get(el) || 0;
+  if (now - last < TAP_DEBOUNCE_MS) return false;
+  tapTimes.set(el, now);
+  fn(e);
+  return true;
+}
+/** 버튼 하나에 click + touchend(+터치 이동 취소 판정)를 함께 묶는다. */
+function bindTap(el, fn) {
+  if (!el) return;
+  let sx = 0, sy = 0, moved = false;
+  el.addEventListener('touchstart', (e) => {
+    const t = e.changedTouches && e.changedTouches[0];
+    if (t) { sx = t.clientX; sy = t.clientY; }
+    moved = false;
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    const t = e.changedTouches && e.changedTouches[0];
+    if (t && (Math.abs(t.clientX - sx) > 14 || Math.abs(t.clientY - sy) > 14)) moved = true;
+  }, { passive: true });
+  el.addEventListener('touchend', (e) => {
+    if (moved || (e.touches && e.touches.length)) return;
+    if (e.cancelable) e.preventDefault(); // iOS 고스트 click 억제
+    tapDebounced(el, fn, e);
+  }, { passive: false });
+  el.addEventListener('click', (e) => { tapDebounced(el, fn, e); });
+}
+/** 컨테이너 위임용 — 선택자에 맞는 자식(예: .cs-sprite)마다 따로 디바운스한다. */
+function bindDelegatedTap(container, selector, fn) {
+  if (!container) return;
+  let sx = 0, sy = 0, moved = false;
+  const pick = (e) => (e.target && e.target.closest ? e.target.closest(selector) : null);
+  container.addEventListener('touchstart', (e) => {
+    const t = e.changedTouches && e.changedTouches[0];
+    if (t) { sx = t.clientX; sy = t.clientY; }
+    moved = false;
+  }, { passive: true });
+  container.addEventListener('touchmove', (e) => {
+    const t = e.changedTouches && e.changedTouches[0];
+    if (t && (Math.abs(t.clientX - sx) > 14 || Math.abs(t.clientY - sy) > 14)) moved = true;
+  }, { passive: true });
+  container.addEventListener('touchend', (e) => {
+    if (moved || (e.touches && e.touches.length)) return;
+    const b = pick(e);
+    if (!b || !container.contains(b)) return;
+    if (e.cancelable) e.preventDefault(); // iOS 고스트 click 억제
+    tapDebounced(b, (ev) => fn(ev, b), e);
+  }, { passive: false });
+  container.addEventListener('click', (e) => {
+    const b = pick(e);
+    if (!b || !container.contains(b)) return;
+    tapDebounced(b, (ev) => fn(ev, b), e);
+  });
+}
+
 export function initCharSelect(d) {
   deps = d;
   els = {
@@ -45,9 +107,7 @@ export function initCharSelect(d) {
     }
   }
 
-  els.stage.addEventListener('click', (e) => {
-    const b = e.target.closest('.cs-sprite');
-    if (!b) return;
+  bindDelegatedTap(els.stage, '.cs-sprite', (e, b) => {
     deps.dispatch({ type: 'SET_HERO_CLASS', value: b.dataset.class });
     deps.dispatch({ type: 'SET_HERO_GENDER', value: b.dataset.gender });
     deps.play?.('tap');
@@ -57,18 +117,18 @@ export function initCharSelect(d) {
     deps.dispatch({ type: 'SET_HERO_NAME', value: v || '아셀' });
   });
   els.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); els.start.click(); } });
-  els.start.addEventListener('click', () => {
+  bindTap(els.start, () => {
     const nm = els.input.value.replace(/[<>]/g, '').trim().slice(0, 12) || '아셀';
     deps.dispatch({ type: 'SET_HERO_NAME', value: nm });
     deps.play?.('seal');
     deps.dispatch({ type: 'START_GAME' });
     deps.dispatch({ type: 'ENTER_DUNGEON', village: true });
   });
-  els.cont.addEventListener('click', () => { deps.play?.('portal'); deps.dispatch({ type: 'CONTINUE' }); });
-  els.newc.addEventListener('click', () => { deps.dispatch({ type: 'RESTART' }); deps.play?.('tap'); });
+  bindTap(els.cont, () => continueGame());
+  bindTap(els.newc, () => { deps.dispatch({ type: 'RESTART' }); deps.play?.('tap'); });
 
   // 트레일러
-  els.skip.addEventListener('click', () => hideTrailer());
+  bindTap(els.skip, () => hideTrailer());
   els.video.addEventListener('ended', () => hideTrailer());
   els.video.addEventListener('error', () => hideTrailer());
   els.video.addEventListener('timeupdate', () => {
@@ -77,13 +137,13 @@ export function initCharSelect(d) {
     if (els.timer) els.timer.textContent = `${Math.floor(cur / 60)}:${String(cur % 60).padStart(2, '0')} / ${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')}`;
   });
   els.video.addEventListener('loadeddata', () => { els.video.play?.().catch(() => {}); });
-  els.sound.addEventListener('click', () => {
+  bindTap(els.sound, () => {
     els.video.muted = !els.video.muted;
     els.video.volume = 0.9;
     els.sound.textContent = els.video.muted ? '🔇 소리 켜기' : '🔊 소리 끄기';
   });
-  if (els.rewatch) els.rewatch.addEventListener('click', () => showTrailer());
-  if (els.trailer) els.trailer.addEventListener('click', (e) => { if (e.target === els.trailer) hideTrailer(); });
+  bindTap(els.rewatch, () => showTrailer());
+  if (els.trailer) bindTap(els.trailer, (e) => { if (e.target === els.trailer) hideTrailer(); });
 
   deps.getState && document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && els.trailer && !els.trailer.hidden) hideTrailer();
@@ -101,6 +161,23 @@ export function initCharSelect(d) {
 
 function dispatch() { return deps.getState(); }
 
+/* '이어하기' 핫픽스 — 이어할 진행 저장이 없거나 시작 전(TITLE) 저장뿐이면
+ * resume.js 가 TITLE 저장을 그대로 돌려줘 화면이 넘어가지 않는다.
+ * 그런 경우 자동으로 RESTART 로 폴백해 새 캐릭터 선택 화면이라도 반드시 열리게 한다. */
+function continueGame() {
+  if (typeof deps.loadSave === 'function') {
+    let loaded = null;
+    try { loaded = deps.loadSave(); } catch (e) { loaded = null; }
+    if (!loaded || loaded.phase === 'TITLE') {
+      deps.play?.('tap');
+      deps.dispatch({ type: 'RESTART' });
+      return;
+    }
+  }
+  deps.play?.('portal');
+  deps.dispatch({ type: 'CONTINUE' });
+}
+
 function sync() {
   if (!els || !deps) return;
   const st = deps.getState();
@@ -110,16 +187,15 @@ function sync() {
     if (shown) { shown = false; stopLoop(); }
     return;
   }
-  if (!els.root.hidden && shown) { updateSelection(st); return; }
+  // 핫픽스 — TITLE 안에서 상태가 바뀌면(RESTART 폴백·저장 유무 변경) 분기/선택 화면 표시도 즉시 갱신한다.
+  const wasHidden = els.root.hidden;
   els.root.hidden = false;
-  shown = true;
-  const hasSave = !!st.flags.savedExists;
+  const hasSave = !!(st.flags && st.flags.savedExists);
   els.branch.hidden = !hasSave;
   els.select.hidden = hasSave;
   updateSelection(st);
-  startLoop();
+  if (wasHidden || !shown) { shown = true; startLoop(); }
 }
-
 function updateSelection(st) {
   const cls = (st.rpg && st.rpg.heroClass) || 'warrior';
   const g = (st.rpg && st.rpg.heroGender) || 'M';
