@@ -10,6 +10,12 @@ import {
   PREVIEW_SOCKETS,
   SOCKETS,
   TOTAL_MODEL_VARIANTS,
+  BASE_GLB_ASSET_MANIFEST,
+  MAIN_TO_VIEWER_EQUIP,
+  V42_RIG_CONTRACT,
+  VERIFICATION_LEVELS,
+  VIEWER_EQUIP_CANDIDATES,
+  VIEWER_ITEMS,
   buildSetEquipBulkSnapshot,
   createEquipGate,
   dispatchEquipGate,
@@ -18,6 +24,7 @@ import {
   planEquipUpdate,
   resolveCharacterModel,
   resolveSavedEquipSnapshot,
+  validateEquipInfoSnapshot,
 } from '../src/v42_runtime_loader.js';
 
 let pass = 0;
@@ -32,7 +39,7 @@ function check(name, fn) {
   }
 }
 
-const KNOWN = ['helm_iron', 'pauldron_iron', 'sword_iron', 'shield_oak', 'helm_gold'];
+const KNOWN = ['crown_helm', 'gold_pauldron', 'flame_sword', 'gold_kite_shield', 'hood_mask'];
 const ALL_DEFAULT = {
   HelmetSocket: '', L_PauldronSocket: '', R_PauldronSocket: '',
   R_SwordSocket: '', L_ShieldSocket: '',
@@ -42,19 +49,22 @@ const ALL_NONE = {
   R_SwordSocket: 'none', L_ShieldSocket: 'none',
 };
 const EQUIPPED = {
-  HelmetSocket: 'helm_iron', L_PauldronSocket: 'pauldron_iron',
-  R_PauldronSocket: 'pauldron_iron', R_SwordSocket: 'sword_iron',
-  L_ShieldSocket: 'shield_oak',
+  HelmetSocket: 'crown_helm', L_PauldronSocket: 'gold_pauldron',
+  R_PauldronSocket: 'gold_pauldron', R_SwordSocket: 'flame_sword',
+  L_ShieldSocket: 'gold_kite_shield',
 };
 
 // ------------------------------------------------ 직업 → GLB 1종 해석
 
-check('male warrior maps to warrior lod0 single path', () => {
+check('male warrior candidate path is asset-missing fail-closed at base', () => {
   const r = resolveCharacterModel({ classId: 'warrior', gender: 'male', lod: 0 });
-  assert.equal(r.ok, true);
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'asset_missing_at_base');
   assert.equal(r.engineClassId, 'warrior');
   assert.equal(r.modelId, 'warrior');
-  assert.equal(r.glbPath, 'medieval-guild/tools/darkchoco-v4/models/warrior_lod0.glb');
+  assert.equal(r.candidatePath, 'medieval-guild/tools/darkchoco-v4/models/warrior_lod0.glb');
+  assert.equal(r.glbPath, null);
+  assert.equal(r.loadable, false);
   assert.equal(r.loadCount, 1);
   assert.equal(r.bulkLoad, false);
   assert.equal(r.totalVariants, 16);
@@ -71,9 +81,10 @@ check('female f-prefix for all four classes', () => {
   const expected = { warrior: 'fwarrior', mage: 'fmage', rogue: 'fassassin', ranger: 'farcher' };
   for (const [classId, modelId] of Object.entries(expected)) {
     const r = resolveCharacterModel({ classId, gender: 'female', lod: 1 });
-    assert.equal(r.ok, true, classId);
+    assert.equal(r.ok, false, classId);
+    assert.equal(r.error, 'asset_missing_at_base');
     assert.equal(r.modelId, modelId);
-    assert.ok(r.glbPath.endsWith(`/${modelId}_lod1.glb`), r.glbPath);
+    assert.ok(r.candidatePath.endsWith(`/${modelId}_lod1.glb`), r.candidatePath);
   }
 });
 
@@ -117,7 +128,8 @@ check('unknown lod rejected', () => {
 
 check('basePath override validated (no traversal/absolute/url)', () => {
   const ok = resolveCharacterModel({ classId: 'mage', gender: 'female', basePath: 'assets/models/' });
-  assert.equal(ok.glbPath, 'assets/models/fmage_lod0.glb');
+  assert.equal(ok.candidatePath, 'assets/models/fmage_lod0.glb');
+  assert.equal(ok.glbPath, null);
   for (const basePath of ['../etc', '/abs', 'https://x/y', 'a\\b', 'a//b', '']) {
     assert.equal(
       resolveCharacterModel({ classId: 'mage', gender: 'male', basePath }).error,
@@ -189,13 +201,17 @@ check('unknown socket rejected', () => {
   assert.equal(r.error, 'unknown_socket');
 });
 
-check('unknown equip id rejected; concrete id without registry rejected', () => {
+check('unknown equip id rejected; real viewer id passes without caller registry', () => {
   assert.equal(
     buildSetEquipBulkSnapshot({ sockets: { ...ALL_DEFAULT, HelmetSocket: 'helm_unknown' }, knownViewerIds: KNOWN }).error,
     'unknown_equip_id',
   );
   assert.equal(
-    buildSetEquipBulkSnapshot({ sockets: { ...ALL_DEFAULT, HelmetSocket: 'helm_iron' } }).error,
+    buildSetEquipBulkSnapshot({ sockets: { ...ALL_DEFAULT, HelmetSocket: 'crown_helm' } }).ok,
+    true,
+  );
+  assert.equal(
+    buildSetEquipBulkSnapshot({ sockets: { ...ALL_DEFAULT, HelmetSocket: 'flame_sword' } }).error,
     'unknown_equip_id',
   );
   for (const bad of ['NONE', ' none', 'helm iron', '../helm', 7, null, true]) {
@@ -208,18 +224,18 @@ check('unknown equip id rejected; concrete id without registry rejected', () => 
 
 check('viewer registry validation: duplicates and reserved values rejected', () => {
   assert.equal(buildSetEquipBulkSnapshot({
-    sockets: ALL_DEFAULT, knownViewerIds: ['helm_iron', 'helm_iron'],
+    sockets: ALL_DEFAULT, knownViewerIds: ['crown_helm', 'crown_helm'],
   }).error, 'invalid_viewer_registry');
   assert.equal(buildSetEquipBulkSnapshot({
     sockets: ALL_DEFAULT, knownViewerIds: ['none'],
   }).error, 'invalid_viewer_registry');
   assert.equal(buildSetEquipBulkSnapshot({
-    sockets: ALL_DEFAULT, knownViewerIds: 'helm_iron',
+    sockets: ALL_DEFAULT, knownViewerIds: 'crown_helm',
   }).error, 'invalid_viewer_registry');
 });
 
 check('isViewerEquipIdFormat', () => {
-  assert.equal(isViewerEquipIdFormat('helm_iron'), true);
+  assert.equal(isViewerEquipIdFormat('crown_helm'), true);
   assert.equal(isViewerEquipIdFormat(''), false);
   assert.equal(isViewerEquipIdFormat('none'), false);
   assert.equal(isViewerEquipIdFormat('a b'), false);
@@ -315,7 +331,7 @@ check('gate noop on unchanged, full bulk on change after rig', () => {
   assert.equal(r.effect.type, 'setEquipBulk');
   assert.deepEqual(Object.keys(r.effect.bulk).sort(), [...SOCKETS].sort());
   assert.equal(r.effect.bulk.R_SwordSocket, 'none');
-  assert.equal(r.effect.bulk.HelmetSocket, 'helm_iron');
+  assert.equal(r.effect.bulk.HelmetSocket, 'crown_helm');
 });
 
 check('gate rejects invalid snapshot without changing state', () => {
@@ -353,10 +369,10 @@ const INVENTORY = [
   { uid: 'u-shield', itemId: 'tpl_shield_oak' },
 ];
 const TEMPLATES = {
-  tpl_helm_iron: { slot: 'helmet', viewerId: 'helm_iron' },
-  tpl_armor_iron: { slot: 'armor', viewerId: 'pauldron_iron' },
-  tpl_sword_iron: { slot: 'weapon', viewerId: 'sword_iron' },
-  tpl_shield_oak: { slot: 'shield', viewerId: 'shield_oak' },
+  tpl_helm_iron: { slot: 'helmet', viewerId: 'crown_helm' },
+  tpl_armor_iron: { slot: 'armor', viewerId: 'gold_pauldron' },
+  tpl_sword_iron: { slot: 'weapon', viewerId: 'flame_sword' },
+  tpl_shield_oak: { slot: 'shield', viewerId: 'gold_kite_shield' },
 };
 const SAVED = { helmet: 'u-helm', armor: 'u-armor', weapon: 'u-sword', shield: 'u-shield' };
 
@@ -382,9 +398,9 @@ check("saved '' vs 'none' per slot preserved through chain", () => {
   assert.equal(r.bulk.HelmetSocket, '');
   assert.equal(r.bulk.L_PauldronSocket, 'none');
   assert.equal(r.bulk.R_PauldronSocket, 'none');
-  assert.equal(r.bulk.R_SwordSocket, 'sword_iron');
+  assert.equal(r.bulk.R_SwordSocket, 'flame_sword');
   assert.equal(r.bulk.L_ShieldSocket, 'none');
-  assert.equal(r.viewerRegistryVerified, false);
+  assert.equal(r.viewerRegistryVerified, true);
 });
 
 check('all default/none saved state needs no inventory or templates', () => {
@@ -472,11 +488,11 @@ check('chain fail-closed: missing viewer id / unknown viewer id', () => {
 check('chain fail-closed: template slot missing or mismatched', () => {
   assert.equal(resolveSavedEquipSnapshot({
     equippedUids: SAVED, inventory: INVENTORY,
-    templates: { ...TEMPLATES, tpl_helm_iron: { viewerId: 'helm_iron' } },
+    templates: { ...TEMPLATES, tpl_helm_iron: { viewerId: 'crown_helm' } },
   }).error, 'missing_template_slot');
   assert.equal(resolveSavedEquipSnapshot({
     equippedUids: SAVED, inventory: INVENTORY,
-    templates: { ...TEMPLATES, tpl_helm_iron: { slot: 'weapon', viewerId: 'helm_iron' } },
+    templates: { ...TEMPLATES, tpl_helm_iron: { slot: 'weapon', viewerId: 'crown_helm' } },
   }).error, 'template_slot_mismatch');
 });
 
@@ -485,10 +501,10 @@ check('templates as array and helm alias accepted', () => {
     equippedUids: SAVED,
     inventory: INVENTORY,
     templates: [
-      { id: 'tpl_helm_iron', slot: 'helm', viewerId: 'helm_iron' },
-      { id: 'tpl_armor_iron', slot: 'armor', viewerId: 'pauldron_iron' },
-      { id: 'tpl_sword_iron', slot: 'weapon', viewerId: 'sword_iron' },
-      { id: 'tpl_shield_oak', slot: 'shield', viewerId: 'shield_oak' },
+      { id: 'tpl_helm_iron', slot: 'helm', viewerId: 'crown_helm' },
+      { id: 'tpl_armor_iron', slot: 'armor', viewerId: 'gold_pauldron' },
+      { id: 'tpl_sword_iron', slot: 'weapon', viewerId: 'flame_sword' },
+      { id: 'tpl_shield_oak', slot: 'shield', viewerId: 'gold_kite_shield' },
     ],
   });
   assert.equal(r.ok, true);
@@ -538,6 +554,72 @@ check('source purity: no DOM/random/timers/network/IO in module', () => {
   for (const banned of ['Math.random', 'document.', 'window.', 'fetch(', 'setTimeout', 'setInterval', 'Date.now', 'localStorage', 'XMLHttpRequest']) {
     assert.equal(src.includes(banned), false, banned);
   }
+});
+
+
+check('DOT 7860921181: asset manifest proof makes candidate only, not load-verified', () => {
+  const path = 'medieval-guild/tools/darkchoco-v4/models/warrior_lod0.glb';
+  const r = resolveCharacterModel({
+    classId: 'warrior', gender: 'male', lod: 0,
+    assetManifest: [{ path, sha256: 'a'.repeat(64) }],
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.glbPath, path);
+  assert.equal(r.loadableCandidate, true);
+  assert.equal(r.loadable, false);
+  assert.equal(r.verification.loadVerified, false);
+  assert.equal(BASE_GLB_ASSET_MANIFEST.length, 0);
+  assert.equal(resolveCharacterModel({
+    classId: 'warrior', gender: 'male',
+    assetManifest: [{ path, sha256: 'not-a-hash' }],
+  }).error, 'invalid_asset_manifest');
+});
+
+check('DOT 7860921181: viewer manifest, main mapping, rig contract', () => {
+  assert.equal(VIEWER_ITEMS.length, 13);
+  assert.deepEqual([...VIEWER_EQUIP_CANDIDATES.R_SwordSocket],
+    ['flame_sword', 'frost_bow', 'rune_staff', 'shadow_daggers', 'storm_spear']);
+  assert.equal(MAIN_TO_VIEWER_EQUIP.length, 20);
+  assert.equal(MAIN_TO_VIEWER_EQUIP.find((m) => m.mainId === 'dg_l_crown').viewerId, 'crown_helm');
+  assert.equal(MAIN_TO_VIEWER_EQUIP.find((m) => m.mainId === 'dg_r_axe').viewerId, null);
+  assert.equal(V42_RIG_CONTRACT.joints.length, 23);
+  assert.equal(V42_RIG_CONTRACT.socketParentJoints.R_SwordSocket, 'R_Hand');
+  assert.deepEqual(V42_RIG_CONTRACT.animationClips.map((c) => c.name), ['Idle', 'Run', 'Attack']);
+  assert.equal(VERIFICATION_LEVELS.dataDefinitionChecked, true);
+  assert.equal(VERIFICATION_LEVELS.equipVerified, false);
+  assert.equal(VERIFICATION_LEVELS.judgementVerified, false);
+});
+
+check('DOT 7860921181: saved main id resolves via mapping, unmapped fail-closed', () => {
+  const ok = resolveSavedEquipSnapshot({
+    equippedUids: { helmet: 'u1', armor: 'none', weapon: 'u2', shield: 'none' },
+    inventory: [{ uid: 'u1', itemId: 'dg_l_crown' }, { uid: 'u2', itemId: 'dg_l_hellfire' }],
+    templates: { dg_l_crown: { slot: 'helmet' }, dg_l_hellfire: { slot: 'weapon' } },
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.bulk.HelmetSocket, 'crown_helm');
+  assert.equal(ok.bulk.R_SwordSocket, 'flame_sword');
+  const unmapped = resolveSavedEquipSnapshot({
+    equippedUids: { helmet: 'none', armor: 'none', weapon: 'u3', shield: 'none' },
+    inventory: [{ uid: 'u3', itemId: 'dg_r_axe' }],
+    templates: { dg_r_axe: { slot: 'weapon', viewerId: 'flame_sword' } },
+  });
+  assert.equal(unmapped.ok, false);
+  assert.equal(unmapped.error, 'viewer_unmapped');
+});
+
+check('DOT 7860921181: getEquipInfo snapshot candidates', () => {
+  const info = {
+    cls: 'warrior', lod: false,
+    sockets: Object.fromEntries(SOCKETS.map((socket) => [socket, {
+      choice: EQUIPPED[socket], visibleItem: EQUIPPED[socket],
+    }])),
+  };
+  const r = validateEquipInfoSnapshot(info);
+  assert.equal(r.ok, true);
+  assert.equal(r.rows.R_SwordSocket.displayMatchesChoice, true);
+  info.sockets.HelmetSocket.visibleItem = 'flame_sword';
+  assert.equal(validateEquipInfoSnapshot(info).ok, false);
 });
 
 console.log(`v42_runtime_loader QA: ${pass} pass, ${failCount} fail`);

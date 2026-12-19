@@ -21,9 +21,17 @@
 //     어느 단계든 누락/불일치면 fail-closed. 방패(L_ShieldSocket)는
 //     본편 장착 슬롯이 아니므로 엔진 프리뷰로 구분해 표시한다.
 //
-// 미검증 명시: 실제 GLB 로딩, WebGL 렌더, rig 본 이름 실측, GLB 파일명/경로
-// 관례(<modelId>_lod<0|1>.glb)는 이 모듈에서 검증되지 않았다. 경로 관례가
-// 엔진 실물과 다르면 basePath/파일명 규칙을 엔진 측 확인 후 조정해야 한다.
+// DOT 검수 7860921181 반영 (base 73f3d11 실물 대조):
+//  - tools/darkchoco-v4 에 models/ 디렉터리와 .glb 파일이 없다. 기본 후보
+//    warrior_lod0.glb 는 존재하지 않으므로 loadable 로 주장하지 않고
+//    asset_missing_at_base 로 fail-closed(프리뷰 후보 경로만) 한다.
+//    호출자가 자산 매니페스트(경로+sha256)로 실물을 증명할 때만 후보가
+//    loadableCandidate 가 되며, 그래도 실제 로드 검증은 별개다.
+//  - 뷰어 장비 id 는 39_items.js 실제 13종만 받는다(소켓 적합성 포함).
+//    본편 DUNGEON_GEAR id → 뷰어 후보 매핑은 MAIN_TO_VIEWER_EQUIP 참조,
+//    미매핑은 거짓 등가 없이 fail-closed 한다.
+//  - 본/소켓/애니메이션은 30_character.js·40_anim.js·41_glb_anim.js 정의와
+//    대조했다(V42_RIG_CONTRACT). 데이터 정의 통과 ≠ 로드/장착/판정 통과.
 
 export const V42_RUNTIME_LOADER_SOURCE = 'v42_runtime_loader';
 export const V42_ENGINE_VERSION = '4.2';
@@ -98,6 +106,95 @@ const UNVERIFIED = Object.freeze({
   glbPathConvention: false,
 });
 
+// 검증 단계 구분 (DOT 7860921181): 정의 대조와 실물 로드/장착/판정은 별개.
+export const VERIFICATION_LEVELS = Object.freeze({
+  dataDefinitionChecked: true,
+  assetPresentAtBase: false,
+  loadVerified: false,
+  equipVerified: false,
+  judgementVerified: false,
+  renderVerified: false,
+});
+
+// base 73f3d11 tools/darkchoco-v4 트리에는 models/ 와 .glb 가 없다.
+export const BASE_GLB_ASSET_MANIFEST = Object.freeze([]);
+
+// 실제 뷰어 아이템 13종 (39_items.js ITEMS.define 순서, slots = getEquipInfo 후보).
+export const VIEWER_ITEMS = Object.freeze([
+  Object.freeze({ id: 'flame_sword', slotKind: 'weapon', slots: Object.freeze(['R_SwordSocket']) }),
+  Object.freeze({ id: 'frost_bow', slotKind: 'weapon', slots: Object.freeze(['R_SwordSocket']) }),
+  Object.freeze({ id: 'rune_staff', slotKind: 'weapon', slots: Object.freeze(['R_SwordSocket']) }),
+  Object.freeze({ id: 'shadow_daggers', slotKind: 'weapon', slots: Object.freeze(['R_SwordSocket', 'L_ShieldSocket']) }),
+  Object.freeze({ id: 'storm_spear', slotKind: 'weapon', slots: Object.freeze(['R_SwordSocket']) }),
+  Object.freeze({ id: 'gold_kite_shield', slotKind: 'shield', slots: Object.freeze(['L_ShieldSocket']) }),
+  Object.freeze({ id: 'thorn_round_shield', slotKind: 'shield', slots: Object.freeze(['L_ShieldSocket']) }),
+  Object.freeze({ id: 'crown_helm', slotKind: 'helmet', slots: Object.freeze(['HelmetSocket']) }),
+  Object.freeze({ id: 'hood_mask', slotKind: 'helmet', slots: Object.freeze(['HelmetSocket']) }),
+  Object.freeze({ id: 'frost_circlet', slotKind: 'helmet', slots: Object.freeze(['HelmetSocket']) }),
+  Object.freeze({ id: 'dragon_pauldron', slotKind: 'pauldron', slots: Object.freeze(['L_PauldronSocket', 'R_PauldronSocket']) }),
+  Object.freeze({ id: 'gold_pauldron', slotKind: 'pauldron', slots: Object.freeze(['L_PauldronSocket', 'R_PauldronSocket']) }),
+  Object.freeze({ id: 'obsidian_pauldron', slotKind: 'pauldron', slots: Object.freeze(['L_PauldronSocket', 'R_PauldronSocket']) }),
+]);
+export const VIEWER_EQUIP_CANDIDATES = Object.freeze(Object.fromEntries(
+  SOCKETS.map((socket) => [socket, Object.freeze(
+    VIEWER_ITEMS.filter((v) => v.slots.includes(socket)).map((v) => v.id),
+  )]),
+));
+const VIEWER_BY_ID = new Map(VIEWER_ITEMS.map((v) => [v.id, v]));
+
+// 본편 DUNGEON_GEAR 20종 (src/dungeon/rules.js) → 뷰어 후보.
+// candidate_preview 는 의미상 후보일 뿐 등가/장착 검증이 아니며,
+// unmapped(viewerId:null)는 대응 뷰어 아이템이 없어 fail-closed 대상이다.
+// armor 슬롯은 뷰어에 흉갑이 없어 견갑 후보로만 표시한다(등가 아님).
+export const MAIN_TO_VIEWER_EQUIP = Object.freeze([
+  Object.freeze({ mainId: 'dg_c_sword', slot: 'weapon', viewerId: null, status: 'unmapped' }),
+  Object.freeze({ mainId: 'dg_c_helm', slot: 'helmet', viewerId: null, status: 'unmapped' }),
+  Object.freeze({ mainId: 'dg_c_mail', slot: 'armor', viewerId: null, status: 'unmapped' }),
+  Object.freeze({ mainId: 'dg_c_gloves', slot: 'gloves', viewerId: null, status: 'no_socket' }),
+  Object.freeze({ mainId: 'dg_c_ring', slot: 'ring', viewerId: null, status: 'no_socket' }),
+  Object.freeze({ mainId: 'dg_c_boots', slot: 'boots', viewerId: null, status: 'no_socket' }),
+  Object.freeze({ mainId: 'dg_r_ember', slot: 'weapon', viewerId: 'flame_sword', status: 'candidate_preview' }),
+  Object.freeze({ mainId: 'dg_r_axe', slot: 'weapon', viewerId: null, status: 'unmapped' }),
+  Object.freeze({ mainId: 'dg_r_helm', slot: 'helmet', viewerId: null, status: 'unmapped' }),
+  Object.freeze({ mainId: 'dg_r_plate', slot: 'armor', viewerId: 'obsidian_pauldron', status: 'candidate_preview' }),
+  Object.freeze({ mainId: 'dg_r_pauldrons', slot: 'gloves', viewerId: null, status: 'no_socket' }),
+  Object.freeze({ mainId: 'dg_r_signet', slot: 'ring', viewerId: null, status: 'no_socket' }),
+  Object.freeze({ mainId: 'dg_r_striders', slot: 'boots', viewerId: null, status: 'no_socket' }),
+  Object.freeze({ mainId: 'dg_l_hellfire', slot: 'weapon', viewerId: 'flame_sword', status: 'candidate_preview' }),
+  Object.freeze({ mainId: 'dg_l_doom', slot: 'weapon', viewerId: null, status: 'unmapped' }),
+  Object.freeze({ mainId: 'dg_l_crown', slot: 'helmet', viewerId: 'crown_helm', status: 'candidate_preview' }),
+  Object.freeze({ mainId: 'dg_l_cuirass', slot: 'armor', viewerId: 'dragon_pauldron', status: 'candidate_preview' }),
+  Object.freeze({ mainId: 'dg_l_grip', slot: 'gloves', viewerId: null, status: 'no_socket' }),
+  Object.freeze({ mainId: 'dg_l_signet', slot: 'ring', viewerId: null, status: 'no_socket' }),
+  Object.freeze({ mainId: 'dg_l_treads', slot: 'boots', viewerId: null, status: 'no_socket' }),
+]);
+const MAIN_TO_VIEWER_BY_ID = new Map(MAIN_TO_VIEWER_EQUIP.map((m) => [m.mainId, m]));
+
+// 실제 리그 정의 대조 (30_character.js CHAR.JOINTS 23본 + 소켓 부모 본,
+// 40_anim.js/41_glb_anim.js Idle/Run/Attack 클립). GLB 실물 검증은 아니다.
+export const V42_RIG_CONTRACT = Object.freeze({
+  joints: Object.freeze([
+    'Root', 'Pelvis', 'Spine', 'Chest', 'Neck', 'Head',
+    'L_Shoulder', 'L_UpperArm', 'L_Forearm', 'L_Hand',
+    'R_Shoulder', 'R_UpperArm', 'R_Forearm', 'R_Hand',
+    'L_Thigh', 'L_Shin', 'L_Foot', 'R_Thigh', 'R_Shin', 'R_Foot',
+    'Cape_0', 'Cape_1', 'Cape_2',
+  ]),
+  socketParentJoints: Object.freeze({
+    HelmetSocket: 'Head',
+    L_PauldronSocket: 'L_Shoulder',
+    R_PauldronSocket: 'R_Shoulder',
+    R_SwordSocket: 'R_Hand',
+    L_ShieldSocket: 'L_Hand',
+  }),
+  animationClips: Object.freeze([
+    Object.freeze({ key: 'idle', name: 'Idle' }),
+    Object.freeze({ key: 'run', name: 'Run' }),
+    Object.freeze({ key: 'attack', name: 'Attack' }),
+  ]),
+  glbAssetPresentAtBase: false,
+});
+
 // ---------------------------------------------------------------- helpers
 
 function isPlainObject(value) {
@@ -170,11 +267,30 @@ function readViewerRegistry(value) {
   if (!Array.isArray(value)) return 'invalid';
   const set = new Set();
   for (const id of value) {
-    if (!isViewerEquipIdFormat(id)) return 'invalid';
+    // 레지스트리는 실제 39_items id 의 부분집합만 허용한다(가짜 id 거부).
+    if (!isViewerEquipIdFormat(id) || !VIEWER_BY_ID.has(id)) return 'invalid';
     if (set.has(id)) return 'invalid';
     set.add(id);
   }
   return set;
+}
+
+// 자산 매니페스트: [{ path, sha256 }] 형태만. 실물 증명 없는 경로는 거부.
+function readAssetManifest(value) {
+  if (value === undefined) return BASE_GLB_ASSET_MANIFEST;
+  if (!Array.isArray(value)) return 'invalid';
+  const seen = new Set();
+  for (const entry of value) {
+    const entries = readPlainEntries(entry);
+    if (!entries || entries.size !== 2) return 'invalid';
+    const path = entries.get('path');
+    const sha256 = entries.get('sha256');
+    if (typeof path !== 'string' || !path.endsWith('.glb') || path.includes('..')
+      || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)
+      || seen.has(path)) return 'invalid';
+    seen.add(path);
+  }
+  return value;
 }
 
 // ------------------------------------------------- 1. 직업 → GLB 1종 해석
@@ -191,7 +307,7 @@ function readViewerRegistry(value) {
  * @returns 성공 시 정확히 1종의 glbPath와 loadCount:1. 실제 로딩은 하지 않는다.
  */
 export function resolveCharacterModel(input) {
-  const opts = readOptions(input, ['classId', 'gender', 'lod', 'basePath']);
+  const opts = readOptions(input, ['classId', 'gender', 'lod', 'basePath', 'assetManifest']);
   if (!opts) return fail('invalid_input');
 
   const classId = opts.get('classId');
@@ -224,21 +340,51 @@ export function resolveCharacterModel(input) {
     basePath = raw.replace(/\/$/, '');
   }
 
+  const manifest = readAssetManifest(opts.get('assetManifest'));
+  if (manifest === 'invalid') return fail('invalid_asset_manifest');
+
   const engineClassId = ENGINE_CLASS_BY_MAIN_CLASS[classId];
   const modelId = gender === 'female' ? `f${engineClassId}` : engineClassId;
-  return deepFreeze({
-    ok: true,
+  const candidatePath = `${basePath}/${modelId}_lod${lod}.glb`;
+  const asset = manifest.find((entry) => entry.path === candidatePath) || null;
+  const common = {
     mainClassId: classId,
     engineClassId,
     gender,
     modelId,
     lod,
     lodDefaulted,
-    glbPath: `${basePath}/${modelId}_lod${lod}.glb`,
+    candidatePath,
     loadCount: 1,
     bulkLoad: false,
     totalVariants: TOTAL_MODEL_VARIANTS,
+    definitionOk: true,
+    preview: true,
+    verification: { ...VERIFICATION_LEVELS },
     unverified: { ...UNVERIFIED },
+  };
+  if (!asset) {
+    // base 에 실물이 없다: loadable 주장 금지, 프리뷰 후보만 남기고 거부.
+    return deepFreeze({
+      ...common,
+      ok: false,
+      error: 'asset_missing_at_base',
+      details: [`candidatePath: ${candidatePath} not in asset manifest`],
+      glbPath: null,
+      assetPresent: false,
+      loadable: false,
+      loadableCandidate: false,
+    });
+  }
+  return deepFreeze({
+    ...common,
+    ok: true,
+    glbPath: candidatePath,
+    assetPresent: true,
+    assetSha256: asset.sha256,
+    // 매니페스트 증명은 로드 성공이 아니다: 실제 로드 검증은 별개 단계.
+    loadable: false,
+    loadableCandidate: true,
   });
 }
 
@@ -276,8 +422,12 @@ function validateSocketMap(socketsInput, viewerRegistry) {
       if (!isViewerEquipIdFormat(value)) {
         return { error: 'unknown_equip_id', details: [`sockets.${socket}: ${value}`] };
       }
-      // 구체 장비 id는 레지스트리로 검증할 수 있을 때만 받는다(fail-closed).
-      if (!viewerRegistry || !viewerRegistry.has(value)) {
+      // 구체 장비 id는 실제 39_items id 이고 해당 소켓 후보일 때만 받는다.
+      const viewer = VIEWER_BY_ID.get(value);
+      if (!viewer || !viewer.slots.includes(socket)) {
+        return { error: 'unknown_equip_id', details: [`sockets.${socket}: ${value}`] };
+      }
+      if (viewerRegistry && !viewerRegistry.has(value)) {
         return { error: 'unknown_equip_id', details: [`sockets.${socket}: ${value}`] };
       }
       state = 'equipped';
@@ -304,6 +454,9 @@ function snapshotResult(validated, extra) {
     verifiedMainSockets: [...MAIN_SOCKETS],
     previewSockets: [...PREVIEW_SOCKETS],
     shieldPreview: true,
+    scope: 'data_definition_only',
+    preview: true,
+    verification: { ...VERIFICATION_LEVELS },
     unverified: { ...UNVERIFIED },
     ...(extra || {}),
   });
@@ -534,13 +687,28 @@ export function resolveSavedEquipSnapshot(input) {
     if (declaredId !== undefined && declaredId !== templateId) {
       return fail('template_id_mismatch', [`templateId: ${templateId}`]);
     }
-    // 단계 5: 템플릿 → 뷰어 ID
-    const viewerId = template.get('viewerId');
+    // 단계 5: 템플릿 → 뷰어 ID. 본편 매핑표가 기준이며, 미매핑 본편 id 는
+    // 템플릿이 뷰어 id 를 주장해도 거짓 등가로 보아 fail-closed 한다.
+    const mapping = MAIN_TO_VIEWER_BY_ID.get(templateId) || null;
+    let viewerId = template.get('viewerId');
     if (viewerId === undefined || viewerId === null || viewerId === '') {
+      viewerId = mapping ? mapping.viewerId : null;
+    }
+    if (mapping && !mapping.viewerId) {
+      return fail('viewer_unmapped', [`templateId: ${templateId}`]);
+    }
+    if (!viewerId) {
       return fail('missing_viewer_id', [`templateId: ${templateId}`]);
     }
-    if (!isViewerEquipIdFormat(viewerId)) {
+    if (!isViewerEquipIdFormat(viewerId) || !VIEWER_BY_ID.has(viewerId)) {
       return fail('unknown_equip_id', [`templateId: ${templateId}`]);
+    }
+    if (mapping && mapping.viewerId !== viewerId) {
+      return fail('viewer_mapping_mismatch', [`templateId: ${templateId}`, `viewerId: ${viewerId}`]);
+    }
+    if (!VIEWER_BY_ID.get(viewerId).slots.some((socket) => targetSockets.includes(socket))
+      || !targetSockets.every((socket) => VIEWER_BY_ID.get(viewerId).slots.includes(socket))) {
+      return fail('viewer_socket_mismatch', [`viewerId: ${viewerId}`, `slot: ${slot}`]);
     }
     if (registry && !registry.has(viewerId)) {
       return fail('unknown_equip_id', [`viewerId: ${viewerId}`]);
@@ -558,19 +726,21 @@ export function resolveSavedEquipSnapshot(input) {
     for (const socket of targetSockets) sockets[socket] = viewerId;
     chain.push({
       slot, state: 'equipped', uid: raw, templateId, viewerId,
-      sockets: [...targetSockets], preview: slot === 'shield',
+      sockets: [...targetSockets], preview: true,
+      mappingStatus: mapping ? mapping.status : 'template_declared',
     });
   }
 
   // 조립된 5소켓을 같은 코어로 재검증한다(부분/오염이 새지 않게).
   // 레지스트리가 없으면 체인에서 검증된 뷰어 id 집합을 쓴다.
-  const effectiveRegistry = registry || new Set(chain.map((c) => c.viewerId).filter(isViewerEquipIdFormat));
+  const effectiveRegistry = registry;
   const validated = validateSocketMap(sockets, effectiveRegistry);
   if (validated.error) return fail(validated.error, validated.details);
   return snapshotResult(validated, {
     chain,
     knownNoSocket,
-    viewerRegistryVerified: registry !== null,
+    viewerRegistryVerified: true,
+    viewerRegistrySource: registry ? 'caller_subset_of_39_items' : '39_items',
   });
 }
 
@@ -597,7 +767,8 @@ function readGateState(state) {
     for (const socket of SOCKETS) {
       const v = bulkEntries.get(socket);
       if (typeof v !== 'string'
-        || (v !== EQUIP_DEFAULT && v !== EQUIP_NONE && !isViewerEquipIdFormat(v))) return null;
+        || (v !== EQUIP_DEFAULT && v !== EQUIP_NONE
+          && !(VIEWER_BY_ID.has(v) && VIEWER_BY_ID.get(v).slots.includes(socket)))) return null;
     }
   }
   const copyBulk = (bulk) => (bulk === null
@@ -710,4 +881,45 @@ export function dispatchEquipGate(state, event) {
   }
 
   return fail('unknown_event', [`type: ${type}`]);
+}
+
+// V4.getEquipInfo() 스냅샷 대조: choice/visibleItem 이 실제 소켓 후보인지 본다.
+// visibleItem 일치는 장착 표시 대조일 뿐 판정(judgement) 검증이 아니다.
+export function validateEquipInfoSnapshot(info) {
+  const entries = readPlainEntries(info);
+  if (!entries) return fail('invalid_equip_info');
+  const sockets = readPlainEntries(entries.get('sockets'));
+  if (!sockets) return fail('invalid_equip_info');
+  const details = [];
+  const rows = {};
+  for (const socket of SOCKETS) {
+    const row = readPlainEntries(sockets.get(socket));
+    if (!row) { details.push(`sockets.${socket}: missing`); continue; }
+    const choice = row.get('choice');
+    const visibleItem = row.get('visibleItem');
+    const candidates = VIEWER_EQUIP_CANDIDATES[socket];
+    if (choice !== EQUIP_DEFAULT && choice !== EQUIP_NONE && !candidates.includes(choice)) {
+      details.push(`sockets.${socket}.choice: not a viewer candidate`);
+    }
+    if (visibleItem !== null && visibleItem !== undefined && !candidates.includes(visibleItem)) {
+      details.push(`sockets.${socket}.visibleItem: not a viewer candidate`);
+    }
+    rows[socket] = {
+      choice: typeof choice === 'string' ? choice : null,
+      visibleItem: typeof visibleItem === 'string' ? visibleItem : null,
+      candidates: [...candidates],
+      displayMatchesChoice: (choice === EQUIP_DEFAULT || choice === EQUIP_NONE)
+        ? visibleItem === null || visibleItem === undefined
+        : visibleItem === choice,
+    };
+  }
+  if (details.length > 0) return fail('invalid_equip_info', details);
+  return deepFreeze({
+    ok: true,
+    rows,
+    scope: 'data_definition_only',
+    preview: true,
+    verification: { ...VERIFICATION_LEVELS },
+    unverified: { ...UNVERIFIED },
+  });
 }
