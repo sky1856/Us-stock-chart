@@ -254,7 +254,8 @@ export function validateProjectilePack(items = PROJECTILES) {
     if (!isPlainObject(x)) { fail(`item_${i}`); continue; }
     const tag = typeof x.id === 'string' ? x.id : `item_${i}`;
     if (x.id !== EXPECTED_IDS[i]) fail(`id_${i}`);
-    if (!x.nameKo || !x.nameEn || !x.description) fail(`name_${tag}`);
+    const isNonEmptyStr = (v) => typeof v === 'string' && v.trim().length > 0;
+    if (!isNonEmptyStr(x.nameKo) || !isNonEmptyStr(x.nameEn) || !isNonEmptyStr(x.description)) fail(`name_${tag}`);
     if (!OWNER_CLASSES.includes(x.ownerClass)) fail(`owner_${tag}`);
     if (!ELEMENTS.includes(x.element)) fail(`element_${tag}`);
 
@@ -283,6 +284,8 @@ export function validateProjectilePack(items = PROJECTILES) {
     if (isPlainObject(x.budget) && isPlainObject(x.budget.mobile) && isPlainObject(x.budget.desktop)) {
       const m = x.budget.mobile; const d = x.budget.desktop;
       if (isPosInt(m.tris) && isPosInt(d.tris) && m.tris > d.tris) fail(`mobile_gt_desktop_${tag}`);
+      if (isPosInt(m.verts) && isPosInt(d.verts) && m.verts > d.verts) fail(`mobile_verts_gt_${tag}`);
+      if (isPosInt(m.meshes) && isPosInt(d.meshes) && m.meshes > d.meshes) fail(`mobile_meshes_gt_${tag}`);
       if (isNonNegInt(m.trailPoints) && isNonNegInt(d.trailPoints) && m.trailPoints > d.trailPoints) fail(`mobile_trail_gt_${tag}`);
       if (isNonNegInt(m.particles) && isNonNegInt(d.particles) && m.particles > d.particles) fail(`mobile_particles_gt_${tag}`);
       if (partsTris !== null && isPosInt(d.tris) && partsTris !== d.tris) fail(`parts_tris_sum_${tag}`);
