@@ -102,7 +102,7 @@ try {
   const ARENA_PHASE = 2;
 
   /* ════════════════════════ 렌더러 ════════════════════════ */
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);
   renderer.setSize(W, H, false);
   if (THREE.sRGBEncoding !== undefined && 'outputEncoding' in renderer) renderer.outputEncoding = THREE.sRGBEncoding;
@@ -128,7 +128,7 @@ try {
   const moon = new THREE.DirectionalLight(0xb2c8ee, 1.08);
   moon.position.set(-14, 24, 10);
   moon.castShadow = true;
-  moon.shadow.mapSize.set(2048, 2048);
+  moon.shadow.mapSize.set(512, 512);
   moon.shadow.camera.left = -20; moon.shadow.camera.right = 20;
   moon.shadow.camera.top = 20; moon.shadow.camera.bottom = -20;
   moon.shadow.camera.near = 2; moon.shadow.camera.far = 80;

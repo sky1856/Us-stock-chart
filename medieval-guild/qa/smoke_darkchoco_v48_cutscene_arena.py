@@ -21,6 +21,7 @@ import os
 import socketserver
 import sys
 import threading
+import time
 
 os.environ.setdefault('LD_LIBRARY_PATH', '/workspace/.libs/chromium')
 from playwright.sync_api import sync_playwright
@@ -46,6 +47,33 @@ def start_server():
     return srv, port
 
 
+def open_page(p, base, errors):
+    """SwiftShader 헤드리스 셸이 메모리 압박으로 간헐적 'Target crashed' 를 내면 4회까지 재시도."""
+    last = None
+    for attempt in range(4):
+        browser = p.chromium.launch(
+            executable_path=CHROME,
+            args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl',
+                  '--ignore-gpu-blocklist', '--disable-dev-shm-usage', '--disable-gpu-watchdog'],
+        )
+        try:
+            bctx = browser.new_context(viewport={'width': 1920, 'height': 1080}, device_scale_factor=1)
+            pg = bctx.new_page()
+            pg.on('pageerror', lambda e: errors.append('PAGEERROR ' + str(e)[:800]))
+            pg.on('console', lambda m: errors.append('CONSOLE ' + m.text[:800]) if m.type == 'error' else None)
+            pg.goto(base + PAGE, wait_until='load', timeout=120000)
+            return browser, pg
+        except Exception as exc:  # noqa: BLE001 — 브라우저 크래시 재시도
+            last = exc
+            print('LAUNCH RETRY %d/4: %s' % (attempt + 1, str(exc).splitlines()[-1][:160]))
+            try:
+                browser.close()
+            except Exception:
+                pass
+            time.sleep(3)
+    raise last
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--shot', default='/workspace/downloads/' + SHOT_NAME)
@@ -57,16 +85,7 @@ def main():
     base = 'http://127.0.0.1:%d' % port
     errors = []
     with sync_playwright() as p:
-        browser = p.chromium.launch(
-            executable_path=CHROME,
-            args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl',
-                  '--ignore-gpu-blocklist', '--disable-dev-shm-usage', '--disable-gpu-watchdog'],
-        )
-        bctx = browser.new_context(viewport={'width': 1920, 'height': 1080}, device_scale_factor=1)
-        pg = bctx.new_page()
-        pg.on('pageerror', lambda e: errors.append('PAGEERROR ' + str(e)[:800]))
-        pg.on('console', lambda m: errors.append('CONSOLE ' + m.text[:800]) if m.type == 'error' else None)
-        pg.goto(base + PAGE, wait_until='load', timeout=120000)
+        browser, pg = open_page(p, base, errors)
         pg.wait_for_function('window.__V48 && (window.__V48.ready || window.__V48.error)', timeout=args.timeout * 1000, polling=100)
         err = pg.evaluate('window.__V48.error')
         if err:
