@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_ai_v46 preview — AI · 길찾기 · 포위 모듈</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05070d; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+</style>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.6 🧠 AI·길찾기·포위 모듈 미리보기 (1920×1080)
+     좌상: 경량 격자(1.5m) + 8방향 A* + LOS 스무딩 — 벽·OBB 우회 (막힌 경로 fail-closed)
+     우상: 포위 슬롯 배정 — melee 1.4~2.0 · ranged 6.5~8.5 · charger · boss 무겹침, 장애물 후보 제외
+     좌하: 군중 12마리 분리 벡터 + 어그로 상태 머신 시뮬레이션 (desiredVx/Vz → 물리 계약)
+     우하: 상태 머신 타임라인 (idle → chase → engage → retreat → chase → engage → leash → idle)
+     qa/smoke_darkchoco_ai_v46.py 가 이 페이지를 열어 검증 + 1컷 저장 -->
+<canvas id="cv" width="1920" height="1080"></canvas>
+<script type="module">
+import * as AI from '../src/dungeon/darkchoco_ai_v46.js';
+
+const V = window.__AI46 = { ready: false, error: null, checks: [], stats: {} };
+const check = (name, ok, detail) => { V.checks.push({ name, ok: !!ok, detail: String(detail ?? '') }); };
+const near = (a, b, eps = 1e-9) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= eps;
+const allFinite = (obj) => {
+  if (typeof obj === 'number') return Number.isFinite(obj);
+  if (!obj || typeof obj !== 'object') return true;
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    if (typeof v === 'number' && !Number.isFinite(v)) return false;
+    if (v && typeof v === 'object' && !Array.isArray(v) && typeof v.length !== 'number' && !allFinite(v)) return false;
+  }
+  return true;
+};
+const hypot = (x, z) => Math.sqrt(x * x + z * z);
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   시뮬레이션 데이터 (모듈 실제 호출)
+   ═══════════════════════════════════════════════════════════════════════════ */
+const DT = 1 / 60;
+
+/* ── A. 격자 + A* 우회 ── */
+const worldA = Object.freeze({
+  bounds: Object.freeze({ x: 11, z: 8 }),
+  obstacles: Object.freeze([
+    Object.freeze({ x: -6.4, z: 2.6, r: 0.7 }),
+    Object.freeze({ x: 5.4, z: -5.0, r: 0.8 }),
+    Object.freeze({ x: 7.6, z: 4.6, r: 0.55 }),
+  ]),
+  aabbs: Object.freeze([
+    Object.freeze({ x: 0, z: -0.6, hx: 0.45, hz: 4.4 }),
+    Object.freeze({ x: -4.4, z: -3.6, hx: 1.6, hz: 0.5, rot: -0.55 }),
+    Object.freeze({ x: 5.6, z: 1.4, hx: 1.4, hz: 0.45, rot: 0.6 }),
+  ]),
+});
+const gridA = AI.buildNavGrid(worldA, { cellSize: 1.5, agentRadius: 0.5 });
+const startA = { x: -9.2, z: 0 };
+const goalA = { x: 9.2, z: 0 };
+const pathA = AI.findPath(gridA, startA, goalA);
+{
+  let segOk = true;
+  let prev = startA;
+  for (const p of pathA.path) {
+    if (!AI.hasLineOfSight(gridA, prev.x, prev.z, p.x, p.z, { clearance: 0.45 })) segOk = false;
+    prev = p;
+  }
+  V.stats.pathA = { ok: pathA.ok, expanded: pathA.expanded, rawPoints: pathA.rawPoints, smoothed: pathA.smoothed, length: +pathA.length.toFixed(2), segOk };
+  check('A* 벽·OBB 우회: ok', pathA.ok === true && pathA.complete === true, `expanded ${pathA.expanded}`);
+  check('A* 우회: 스무딩 점 수 감소', pathA.smoothed >= 2 && pathA.smoothed < pathA.rawPoints, `${pathA.rawPoints} → ${pathA.smoothed}`);
+  check('A* 우회: 직선보다 길고 상한 이내', pathA.length > 18.4 && pathA.length < 34, pathA.length.toFixed(2) + 'm');
+  check('A* 우회: 모든 구간 LOS 클리어', segOk === true);
+  check('A* 우회: 웨이포인트 장애물 밖', pathA.path.every((p) => AI.pointClear(gridA, p.x, p.z, 0.42)));
+  // 막힌 경로 fail-closed
+  const boxed = {
+    bounds: { x: 12, z: 12 },
+    aabbs: [
+      { x: 5, z: 3, hx: 2.0, hz: 0.5 }, { x: 3, z: 5, hx: 0.5, hz: 2.0 },
+      { x: 5, z: 7, hx: 2.0, hz: 0.5 }, { x: 7, z: 5, hx: 0.5, hz: 2.0 },
+    ],
+  };
+  const gB = AI.buildNavGrid(boxed);
+  const rBlocked = AI.findPath(gB, { x: -5, z: -5 }, { x: 5, z: 5 });
+  check('막힌 경로 fail-closed(unreachable · path 0)', rBlocked.ok === false && rBlocked.reason === 'unreachable' && rBlocked.path.length === 0, `expanded ${rBlocked.expanded}`);
+  const rBudget = AI.findPath(gB, { x: -5, z: -5 }, { x: 5, z: 5 }, { maxExpanded: 20 });
+  check('예산 가드: maxExpanded 20 → budget', rBudget.ok === false && rBudget.reason === 'budget' && rBudget.expanded <= 20, `expanded ${rBudget.expanded}`);
+  const rDet = AI.findPath(gridA, startA, goalA);
+  check('결정론: findPath 두 번 동일', JSON.stringify(rDet) === JSON.stringify(pathA));
+}
+
+/* ── B. 포위 슬롯 12마리 ── */
+const worldB = Object.freeze({
+  bounds: Object.freeze({ x: 10, z: 10 }),
+  obstacles: Object.freeze([Object.freeze({ x: 0, z: 2.6, r: 0.6 }), Object.freeze({ x: -3.0, z: 0.4, r: 0.55 })]),
+  aabbs: Object.freeze([Object.freeze({ x: 2.9, z: 0, hx: 0.35, hz: 1.4 })]),
+});
+const enemiesB = [
+  { id: 'm1', role: 'melee', x: -2, z: 2 }, { id: 'm2', role: 'melee', x: 2, z: 2 }, { id: 'm3', role: 'melee', x: 2, z: -2 }, { id: 'm4', role: 'melee', x: -2, z: -2 },
+  { id: 'm5', role: 'melee', x: 0, z: 4 }, { id: 'm6', role: 'melee', x: 0, z: -4 }, { id: 'm7', role: 'melee', x: 4, z: 0 }, { id: 'm8', role: 'melee', x: -4, z: 0 },
+  { id: 'r1', role: 'ranged', x: 7, z: 1 }, { id: 'r2', role: 'ranged', x: -7, z: -1 }, { id: 'c1', role: 'charger', x: 1, z: 7 }, { id: 'b1', role: 'boss', x: -1, z: -7 },
+];
+const slotsB = AI.assignSurroundSlots({ x: 0, z: 0 }, enemiesB, worldB);
+{
+  let minGap = Infinity;
+  const s = slotsB.slots;
+  for (let i = 0; i < s.length; i += 1) {
+    for (let j = i + 1; j < s.length; j += 1) {
+      if (!s[i].assigned || !s[j].assigned) continue;
+      minGap = Math.min(minGap, hypot(s[i].x - s[j].x, s[i].z - s[j].z) - (s[i].radius + s[j].radius));
+    }
+  }
+  V.stats.slotsB = { assigned: slotsB.assignedCount, unassigned: slotsB.unassignedCount, excludedByObstacle: slotsB.excludedByObstacle, minGap: +minGap.toFixed(3) };
+  check('포위 슬롯: 12마리 전원 배정', slotsB.assignedCount === 12 && slotsB.unassignedCount === 0, `${slotsB.assignedCount}/12`);
+  check('포위 슬롯: 12마리 무겹침(반지름 합 이상)', minGap >= -1e-9, `min gap ${minGap.toFixed(3)}m`);
+  check('포위 슬롯: 장애물 후보 자동 제외', slotsB.excludedByObstacle > 0, `excluded ${slotsB.excludedByObstacle}`);
+  check('포위 슬롯: 배정 슬롯 전부 장애물 밖', s.every((x) => x.assigned && AI.pointClear(worldB, x.x, x.z, x.radius, 0.05)));
+  check('포위 슬롯: melee 1.4~2.0 · ranged 6.5~8.5 밴드', s.filter((x) => x.role === 'melee').every((x) => x.ring >= 1.4 - 1e-9 && x.ring <= 2.0 + 1e-9)
+    && s.filter((x) => x.role === 'ranged').every((x) => x.ring >= 6.5 - 1e-9 && x.ring <= 8.5 + 1e-9));
+  const again = AI.assignSurroundSlots({ x: 0, z: 0 }, enemiesB, worldB);
+  check('포위 슬롯: 결정론', JSON.stringify(again) === JSON.stringify(slotsB));
+}
+
+/* ── C. 군중 12마리 시뮬레이션 ── */
+const crowdRoles = ['melee', 'melee', 'melee', 'melee', 'melee', 'melee', 'ranged', 'ranged', 'ranged', 'ranged', 'charger', 'boss'];
+let crowd = [];
+for (let i = 0; i < 12; i += 1) {
+  const a = (i / 12) * Math.PI * 2;
+  const d = 6.5 + (i % 3) * 0.8;
+  crowd.push({
+    id: 'c' + i, role: crowdRoles[i], x: Math.sin(a) * d, z: Math.cos(a) * d,
+    homeX: Math.sin(a) * d, homeZ: Math.cos(a) * d, yaw: 0, radius: 0.45, hp: 20, maxHp: 20, alive: true, aiState: 'idle', aiTime: 0,
+  });
+}
+const heroC = { x: 0, z: 0, alive: true };
+const crowdTrace = [];
+let crowdFinite = true; let crowdMaxSpeed = 0;
+let lastSlotsC = null; let lastOutC = null;
+for (let f = 0; f < 420; f += 1) {
+  const assign = AI.assignSurroundSlots(heroC, crowd, null);
+  lastSlotsC = assign;
+  const next = [];
+  const outs = [];
+  for (let i = 0; i < 12; i += 1) {
+    const out = AI.stepEnemySteering(crowd[i], { hero: heroC, slot: assign.slots[i].assigned ? assign.slots[i] : null, neighbors: crowd }, DT);
+    if (!allFinite(out)) crowdFinite = false;
+    if (out.desiredSpeed > out.maxSpeed + 1e-9) crowdMaxSpeed = Math.max(crowdMaxSpeed, out.desiredSpeed + 100);
+    else crowdMaxSpeed = Math.max(crowdMaxSpeed, out.desiredSpeed);
+    outs.push(out);
+    next.push({ ...crowd[i], x: out.x + out.desiredVx * DT, z: out.z + out.desiredVz * DT, aiState: out.aiState, aiTime: out.aiTime });
+  }
+  crowd = next;
+  lastOutC = outs;
+  if (f % 6 === 0 || f === 419) crowdTrace.push(crowd.map((c) => ({ x: c.x, z: c.z })));
+}
+{
+  let minPair = Infinity;
+  let maxR = 0;
+  for (let i = 0; i < 12; i += 1) {
+    maxR = Math.max(maxR, hypot(crowd[i].x, crowd[i].z));
+    for (let j = i + 1; j < 12; j += 1) minPair = Math.min(minPair, hypot(crowd[i].x - crowd[j].x, crowd[i].z - crowd[j].z));
+  }
+  V.stats.crowd = { minPair: +minPair.toFixed(3), maxR: +maxR.toFixed(2), maxSpeed: +crowdMaxSpeed.toFixed(2), finite: crowdFinite };
+  check('군중 12: 전 프레임 유한 · 발산 없음(반경 < 12m)', crowdFinite === true && maxR < 12, `maxR ${maxR.toFixed(2)}m`);
+  check('군중 12: 정착 후 최소 쌍 거리 ≥ 0.7m', minPair >= 0.7, `${minPair.toFixed(3)}m`);
+  check('군중 12: 속도 ≤ 역할 최대 속도(5.6)', crowdMaxSpeed <= AI.ROLE_SPECS.charger.speed + 1e-9, crowdMaxSpeed.toFixed(2));
+  check('군중 12: 전원 어그로(chase/engage)', crowd.every((c) => c.aiState === 'chase' || c.aiState === 'engage'), crowd.map((c) => c.aiState).join(','));
+  // 분리 벡터 경계 연속성
+  const personal = (0.45 + 0.45) * AI.SEP_DEFAULTS.scale + AI.SEP_DEFAULTS.margin;
+  const sEdge = AI.computeSeparation({ x: 0, z: 0, radius: 0.45 }, [{ x: personal + 1e-9, z: 0, radius: 0.45 }]);
+  const sClose = AI.computeSeparation({ x: 0, z: 0, radius: 0.45 }, [{ x: 0.6, z: 0, radius: 0.45 }]);
+  check('분리 벡터: 간격 경계에서 0 · 가까우면 반대 방향', sEdge.strength === 0 && sClose.x < 0 && sClose.strength > 0, `edge ${sEdge.strength} / close ${sClose.strength.toFixed(2)}`);
+  // 스티어링 예산 토큰
+  const budget = { left: 1 };
+  const gC = AI.buildNavGrid(worldA);
+  const eT = { id: 'x', x: -4, z: 0, role: 'melee', homeX: -4, homeZ: 0, hp: 20, maxHp: 20, alive: true, aiState: 'chase', aiTime: 0 };
+  const oT = AI.stepEnemySteering(eT, { hero: { x: 4, z: 0 }, grid: gC, budget }, DT);
+  check('예산 토큰: A* 1회 수행 · left 0', budget.left === 0 && oT.pathExpanded > 0 && Array.isArray(oT.path) && oT.path.length > 0, `expanded ${oT.pathExpanded}`);
+}
+
+/* ── D. 상태 머신 타임라인 ── */
+let stD = { id: 't', x: 0, z: 0, yaw: 0, radius: 0.45, role: 'melee', homeX: 0, homeZ: 0, hp: 20, maxHp: 20, alive: true, aiState: 'idle', aiTime: 0 };
+const histD = [];
+const transD = [{ t: 0, state: 'idle' }];
+let finiteD = true;
+for (let f = 0; f < 900; f += 1) {
+  const t = f / 60;
+  let hero;
+  if (t < 2.0) hero = { x: 20, z: 0 };
+  else if (t < 4.8) hero = { x: 6, z: 0 };
+  else if (t < 9.6) hero = { x: 1.6, z: 0 };
+  else if (t < 10.6) hero = { x: 13, z: 0 };
+  else hero = { x: 27, z: 0 };
+  let hp = 20;
+  if (t >= 5.6 && t < 8.4) hp = 2;
+  const prevState = stD.aiState;
+  const out = AI.stepEnemySteering({ ...stD, hp }, { hero }, DT);
+  if (!allFinite(out)) finiteD = false;
+  stD = { ...stD, x: out.x + out.desiredVx * DT, z: out.z + out.desiredVz * DT, aiState: out.aiState, aiTime: out.aiTime, hp };
+  histD.push({ t, state: stD.aiState, distHero: out.distHero, hp, x: stD.x, z: stD.z });
+  if (stD.aiState !== prevState) transD.push({ t, state: stD.aiState });
+}
+{
+  const seq = transD.map((x) => x.state).join('>');
+  V.stats.fsm = { sequence: seq, transitions: transD.length, finite: finiteD };
+  check('FSM 타임라인: 유한 · 최종 idle 복귀', finiteD === true && stD.aiState === 'idle' && hypot(stD.x, stD.z) <= 1.0);
+  check('FSM 타임라인: 5상태 모두 경험 · idle 시작/복귀', ['idle', 'chase', 'engage', 'retreat', 'leash'].every((st) => seq.split('>').includes(st)) && seq.startsWith('idle>chase') && seq.endsWith('>leash>idle'), seq);
+  check('FSM: 체력 회복 후 retreat 해제', transD.some((x) => x.state === 'retreat') && transD.filter((x) => x.state === 'retreat').length === 1);
+  check('FSM: 리쉬 거리 밖 → 홈 복귀', transD.some((x) => x.state === 'leash') && Math.hypot(stD.x, stD.z) <= 1.0, `home dist ${Math.hypot(stD.x, stD.z).toFixed(2)}`);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   렌더링
+   ═══════════════════════════════════════════════════════════════════════════ */
+const ROLE_COLORS = { melee: '#ff9a6b', ranged: '#6ea8ff', charger: '#e8c07a', boss: '#ef6b63' };
+const STATE_COLORS = { idle: '#55607a', chase: '#e8c07a', engage: '#ff9a6b', retreat: '#6ea8ff', leash: '#5fd6c8' };
+
+function boot() {
+  const W = 1920; const H = 1080; const M = 24; const G = 16;
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const CW = (W - M * 2 - G) / 2; const CH = (H - M * 2 - G) / 2;
+  const PANELS = [
+    { x: M, y: M, w: CW, h: CH },
+    { x: M + CW + G, y: M, w: CW, h: CH },
+    { x: M, y: M + CH + G, w: CW, h: CH },
+    { x: M + CW + G, y: M + CH + G, w: CW, h: CH },
+  ];
+  const C = {
+    bg0: '#05070d', panel: '#0a0f1a', border: 'rgba(232,192,122,0.20)',
+    gold: '#e8c07a', goldDim: 'rgba(232,192,122,0.55)', teal: '#5fd6c8', blue: '#6ea8ff',
+    orange: '#ff9a6b', red: '#d9534f', green: '#7fd88f', text: '#eef2ff', sub: '#93a0bd', mute: '#55607a', white: '#f6f8fc',
+  };
+  const FONT = '-apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif';
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  function panelBase(p, num, title, sub) {
+    const gr = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
+    gr.addColorStop(0, '#0c1321'); gr.addColorStop(1, '#070b14');
+    roundRect(p.x, p.y, p.w, p.h, 16);
+    ctx.fillStyle = gr; ctx.fill();
+    ctx.lineWidth = 1.2; ctx.strokeStyle = C.border; ctx.stroke();
+    roundRect(p.x + 20, p.y + 18, 34, 34, 9);
+    ctx.fillStyle = 'rgba(232,192,122,0.12)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(232,192,122,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = C.gold; ctx.font = `700 18px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(num), p.x + 37, p.y + 36);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = C.text; ctx.font = `700 21px ${FONT}`;
+    ctx.fillText(title, p.x + 66, p.y + 36);
+    ctx.fillStyle = C.sub; ctx.font = `500 12.5px ${FONT}`;
+    ctx.fillText(sub, p.x + 66, p.y + 55);
+    ctx.strokeStyle = 'rgba(232,192,122,0.14)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(p.x + 20, p.y + 66); ctx.lineTo(p.x + p.w - 20, p.y + 66); ctx.stroke();
+  }
+  function drawArrow(x1, y1, x2, y2, color, width = 2, head = 7) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(ang - 0.42), y2 - head * Math.sin(ang - 0.42));
+    ctx.lineTo(x2 - head * Math.cos(ang + 0.42), y2 - head * Math.sin(ang + 0.42));
+    ctx.closePath(); ctx.fill();
+  }
+  function boxCorners(b) {
+    const rot = b.rot || 0; const c = Math.cos(rot); const s = Math.sin(rot);
+    const pts = [[-b.hx, -b.hz], [b.hx, -b.hz], [b.hx, b.hz], [-b.hx, b.hz]];
+    return pts.map(([lx, lz]) => ({ x: b.x + lx * c + lz * s, z: b.z - lx * s + lz * c }));
+  }
+  function makeView(p, bounds, topPad = 92, botPad = 40) {
+    const w = p.w - 56; const h = p.h - topPad - botPad;
+    const scale = Math.min(w / (bounds.x * 2), h / (bounds.z * 2));
+    const cx = p.x + 28 + w / 2; const cy = p.y + topPad + h / 2;
+    const toS = (wx, wz) => ({ x: cx + wx * scale, y: cy - wz * scale });
+    return { scale, cx, cy, toS, bounds };
+  }
+  function drawWorldBase(view, world, grid) {
+    const { toS, scale, bounds } = view;
+    // 아레나 경계
+    const tl = toS(-bounds.x, bounds.z); const br = toS(bounds.x, -bounds.z);
+    ctx.fillStyle = 'rgba(16,24,40,0.65)';
+    ctx.fillRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+    // 차단 셀
+    if (grid) {
+      const cs = grid.cellSize;
+      for (let iz = 0; iz < grid.rows; iz += 1) {
+        for (let ix = 0; ix < grid.cols; ix += 1) {
+          if (!grid.blocked[iz * grid.cols + ix]) continue;
+          const x0 = grid.originX + ix * cs; const z0 = grid.originZ + iz * cs;
+          const a = toS(x0, z0 + cs);
+          ctx.fillStyle = 'rgba(217,83,79,0.16)';
+          ctx.fillRect(a.x, a.y, cs * scale, cs * scale);
+        }
+      }
+    }
+    // 격자선
+    ctx.strokeStyle = 'rgba(120,140,200,0.08)'; ctx.lineWidth = 1;
+    if (grid) {
+      for (let ix = 0; ix <= grid.cols; ix += 1) {
+        const wx = grid.originX + ix * grid.cellSize;
+        const a = toS(wx, bounds.z); const b = toS(wx, -bounds.z);
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+      for (let iz = 0; iz <= grid.rows; iz += 1) {
+        const wz = grid.originZ + iz * grid.cellSize;
+        const a = toS(-bounds.x, wz); const b = toS(bounds.x, wz);
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+    }
+    // 장애물
+    for (const c of world.obstacles || []) {
+      const s = toS(c.x, c.z);
+      ctx.beginPath(); ctx.arc(s.x, s.y, c.r * scale, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(232,192,122,0.16)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(232,192,122,0.75)'; ctx.lineWidth = 1.6; ctx.stroke();
+    }
+    for (const b of world.aabbs || []) {
+      const pts = boxCorners(b).map((q) => toS(q.x, q.z));
+      ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < 4; i += 1) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(180,120,80,0.30)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(232,170,110,0.85)'; ctx.lineWidth = 1.8; ctx.stroke();
+    }
+    // 아레나 테두리
+    ctx.strokeStyle = 'rgba(120,140,200,0.30)'; ctx.lineWidth = 1.2;
+    ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+  }
+
+  /* ── Panel A ── */
+  function drawPanelA(p) {
+    panelBase(p, 'A', '경량 격자 길찾기 — 8방향 A* + LOS 스무딩', 'buildNavGrid(1.5m · agentRadius 0.5) · findPath String-pulling · 막힌 경로 fail-closed');
+    const view = makeView(p, worldA.bounds, 96, 46);
+    drawWorldBase(view, worldA, gridA);
+    const { toS } = view;
+    // 경로
+    const pts = [startA, ...pathA.path];
+    ctx.strokeStyle = 'rgba(232,192,122,0.25)'; ctx.lineWidth = 9; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath();
+    pts.forEach((q, i) => { const s = toS(q.x, q.z); if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y); });
+    ctx.stroke();
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    pts.forEach((q, i) => { const s = toS(q.x, q.z); if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y); });
+    ctx.stroke();
+    // 웨이포인트
+    pathA.path.forEach((q, i) => {
+      const s = toS(q.x, q.z);
+      ctx.beginPath(); ctx.arc(s.x, s.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = i === pathA.path.length - 1 ? C.red : '#0a0f1a'; ctx.fill();
+      ctx.strokeStyle = i === pathA.path.length - 1 ? C.red : C.gold; ctx.lineWidth = 2; ctx.stroke();
+    });
+    // 출발점
+    const ss = toS(startA.x, startA.z); const gs = toS(goalA.x, goalA.z);
+    ctx.beginPath(); ctx.arc(ss.x, ss.y, 7, 0, Math.PI * 2); ctx.fillStyle = C.teal; ctx.fill();
+    ctx.fillStyle = C.teal; ctx.font = `600 11.5px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillText('START', ss.x, ss.y + 10);
+    ctx.fillText('GOAL', gs.x, gs.y + 12);
+    // 범례
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = C.sub; ctx.font = `500 11.5px ${FONT}`;
+    ctx.fillText(`격자 ${gridA.cols}×${gridA.rows} = ${gridA.cellCount}셀 · walkable ${gridA.walkableCount} · blocked ${gridA.blockedCount}`, p.x + 24, p.y + p.h - 34);
+    ctx.fillStyle = C.gold; ctx.font = `600 11.5px ${FONT}`;
+    ctx.fillText(`A* 확장 ${pathA.expanded}노드 · 원시 ${pathA.rawPoints}점 → 스무딩 ${pathA.smoothed}점 · 길이 ${pathA.length.toFixed(2)}m`, p.x + 24, p.y + p.h - 17);
+    // 막힘 배지
+    ctx.textAlign = 'right';
+    ctx.fillStyle = C.sub; ctx.font = `500 11px ${FONT}`;
+    ctx.fillText(`차단 셀(반경 margin 포함) · 막힌 방/unreachable → ok:false · path[]`, p.x + p.w - 24, p.y + p.h - 17);
+  }
+
+  /* ── Panel B ── */
+  function drawPanelB(p) {
+    panelBase(p, 'B', '포위 슬롯 배정 — 역할별 원형 슬롯 무겹침', 'assignSurroundSlots · melee 1.4~2.0 · ranged 6.5~8.5 · charger 4.0~5.4 · boss 2.2~3.5');
+    const view = makeView(p, worldB.bounds, 96, 46);
+    drawWorldBase(view, worldB, null);
+    const { toS, scale, cx, cy } = view;
+    // 역할 밴드 링
+    for (const role of AI.ROLE_KEYS) {
+      const sp = AI.ROLE_SPECS[role];
+      ctx.strokeStyle = ROLE_COLORS[role] + '33'; ctx.lineWidth = 1; ctx.setLineDash([4, 5]);
+      ctx.beginPath(); ctx.arc(cx, cy, sp.min * scale, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy, sp.max * scale, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    // 영웅
+    ctx.beginPath(); ctx.arc(cx, cy, 0.45 * scale, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(246,248,252,0.92)'; ctx.fill();
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = C.gold; ctx.font = `700 11px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillText('HERO', cx, cy + 0.55 * scale);
+    // 슬롯 + 연결선
+    slotsB.slots.forEach((s, i) => {
+      const e = enemiesB[i];
+      const es = toS(e.x, e.z);
+      if (s.assigned) {
+        const ss = toS(s.x, s.z);
+        ctx.strokeStyle = ROLE_COLORS[s.role] + '55'; ctx.lineWidth = 1.2; ctx.setLineDash([3, 4]);
+        ctx.beginPath(); ctx.moveTo(es.x, es.y); ctx.lineTo(ss.x, ss.y); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(ss.x, ss.y, s.radius * scale, 0, Math.PI * 2);
+        ctx.fillStyle = ROLE_COLORS[s.role] + '44'; ctx.fill();
+        ctx.strokeStyle = ROLE_COLORS[s.role]; ctx.lineWidth = 2; ctx.stroke();
+      }
+      // 적 현재 위치
+      ctx.beginPath(); ctx.arc(es.x, es.y, 0.34 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = '#0a0f1a'; ctx.fill();
+      ctx.strokeStyle = ROLE_COLORS[s.role]; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.fillStyle = C.sub; ctx.font = `500 9.5px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText(e.id, es.x, es.y + 0.42 * scale);
+    });
+    // 범례
+    let lx = p.x + 24; const ly = p.y + p.h - 30;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = `600 11.5px ${FONT}`;
+    for (const role of AI.ROLE_KEYS) {
+      ctx.fillStyle = ROLE_COLORS[role]; ctx.beginPath(); ctx.arc(lx + 5, ly, 5, 0, Math.PI * 2); ctx.fill();
+      const label = role + (role === 'melee' ? ' 1.4~2.0m' : role === 'ranged' ? ' 6.5~8.5m' : '');
+      ctx.fillStyle = C.sub; ctx.fillText(label, lx + 15, ly);
+      lx += ctx.measureText(label).width + 42;
+    }
+    ctx.fillStyle = C.mute; ctx.font = `500 11px ${FONT}`;
+    ctx.fillText(`배정 ${slotsB.assignedCount}/12 · 장애물 후보 제외 ${slotsB.excludedByObstacle} · 겹침 0`, lx, ly);
+  }
+
+  /* ── Panel C ── */
+  function drawPanelC(p) {
+    panelBase(p, 'C', '군중 회피 + 스티어링 — desiredVx/Vz → 물리 계약', 'computeSeparation + stepEnemySteering · 12마리 420프레임 · maxSpeed 클램프 · 상태 머신');
+    const boundsC = { x: 10.5, z: 10.5 };
+    const view = makeView(p, boundsC, 96, 52);
+    const { toS, scale, cx, cy } = view;
+    // 아레나
+    const tl = toS(-boundsC.x, boundsC.z); const br = toS(boundsC.x, -boundsC.z);
+    ctx.fillStyle = 'rgba(16,24,40,0.65)'; ctx.fillRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+    ctx.strokeStyle = 'rgba(120,140,200,0.22)'; ctx.lineWidth = 1.2; ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+    // 궤적(옅게)
+    for (const snap of crowdTrace) {
+      ctx.fillStyle = 'rgba(110,168,255,0.05)';
+      for (const c of snap) { const s = toS(c.x, c.z); ctx.beginPath(); ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2); ctx.fill(); }
+    }
+    // 슬롯(최종 배정)
+    lastSlotsC.slots.forEach((s) => {
+      if (!s.assigned) return;
+      const ss = toS(s.x, s.z);
+      ctx.beginPath(); ctx.arc(ss.x, ss.y, s.radius * scale, 0, Math.PI * 2);
+      ctx.strokeStyle = ROLE_COLORS[s.role] + '88'; ctx.lineWidth = 1.3; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+    });
+    // 이웃 근접선
+    for (let i = 0; i < 12; i += 1) {
+      for (let j = i + 1; j < 12; j += 1) {
+        const d = hypot(crowd[i].x - crowd[j].x, crowd[i].z - crowd[j].z);
+        if (d < 1.5) {
+          const a = toS(crowd[i].x, crowd[i].z); const b = toS(crowd[j].x, crowd[j].z);
+          ctx.strokeStyle = 'rgba(95,214,200,' + (0.5 * (1.5 - d)).toFixed(3) + ')'; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        }
+      }
+    }
+    // 영웅
+    ctx.beginPath(); ctx.arc(cx, cy, 0.45 * scale, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(246,248,252,0.92)'; ctx.fill();
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 2; ctx.stroke();
+    // 적들
+    for (let i = 0; i < 12; i += 1) {
+      const c = crowd[i]; const s = toS(c.x, c.z); const out = lastOutC[i];
+      ctx.beginPath(); ctx.arc(s.x, s.y, 0.45 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = ROLE_COLORS[c.role] + '55'; ctx.fill();
+      ctx.strokeStyle = STATE_COLORS[c.aiState] || C.white; ctx.lineWidth = 2.2; ctx.stroke();
+      // 의도 속도 화살표
+      const vx = out.desiredVx; const vz = out.desiredVz;
+      const vm = hypot(vx, vz);
+      if (vm > 0.1) {
+        const k = 0.9 / Math.max(vm, 0.001);
+        drawArrow(s.x, s.y, s.x + vx * k * scale, s.y - vz * k * scale, C.teal, 1.8, 6);
+      }
+      ctx.fillStyle = ROLE_COLORS[c.role]; ctx.font = `600 9px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(c.role[0].toUpperCase(), s.x, s.y);
+    }
+    // 통계
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = C.sub; ctx.font = `500 11.5px ${FONT}`;
+    ctx.fillText(`최소 쌍 거리 ${V.stats.crowd.minPair.toFixed(2)}m · 최고 의도 속도 ${V.stats.crowd.maxSpeed.toFixed(2)} m/s · 최대 반경 ${V.stats.crowd.maxR.toFixed(2)}m · 유한 ${V.stats.crowd.finite ? 'OK' : 'NG'}`, p.x + 24, p.y + p.h - 30);
+    ctx.fillStyle = C.teal; ctx.font = `600 11.5px ${FONT}`;
+    ctx.fillText('화살표 = desiredVx/Vz(물리 stepCharacterMotion cmd) · 테두리색 = aiState(chase 노랑 · engage 주황 · idle 회색) · 실선 = 근접 이웃(분리)', p.x + 24, p.y + p.h - 14);
+  }
+
+  /* ── Panel D ── */
+  function drawPanelD(p) {
+    panelBase(p, 'D', '어그로 상태 머신 타임라인 — idle → chase → engage → retreat → leash → idle', 'stepEnemySteering(enemy, {hero}) · 저체력 retreat · 홈 기준 leash 16m · 영웅 deaggro 14m');
+    const x0 = p.x + 70; const x1 = p.x + p.w - 40;
+    const bandY = p.y + 96; const bandH = 26;
+    const plotTop = bandY + bandH + 34; const plotBot = p.y + p.h - 70;
+    const tMax = 15;
+    const px = (t) => x0 + (t / tMax) * (x1 - x0);
+    // state bands
+    for (let i = 0; i < histD.length; i += 1) {
+      const h = histD[i];
+      const t2 = i + 1 < histD.length ? histD[i + 1].t : tMax;
+      ctx.fillStyle = STATE_COLORS[h.state] || C.mute;
+      ctx.globalAlpha = 0.78;
+      ctx.fillRect(px(h.t), bandY, Math.max(1, px(t2) - px(h.t)) + 0.5, bandH);
+      ctx.globalAlpha = 1;
+    }
+    ctx.strokeStyle = 'rgba(120,140,200,0.3)'; ctx.lineWidth = 1;
+    ctx.strokeRect(px(0), bandY, px(tMax) - px(0), bandH);
+    ctx.fillStyle = C.mute; ctx.font = `500 10.5px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText('STATE', p.x + 20, bandY + bandH / 2);
+    // grid
+    ctx.strokeStyle = 'rgba(120,140,200,0.12)'; ctx.lineWidth = 1;
+    for (let t = 0; t <= tMax; t += 1) {
+      ctx.beginPath(); ctx.moveTo(px(t), plotTop); ctx.lineTo(px(t), plotBot); ctx.stroke();
+      ctx.fillStyle = C.mute; ctx.font = `500 10px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText(`${t}s`, px(t), plotBot + 5);
+    }
+    const dMax = 26;
+    const pyD = (d) => plotBot - (Math.min(d, dMax) / dMax) * (plotBot - plotTop);
+    const pyH = (hp) => plotBot - (hp / 20) * (plotBot - plotTop);
+    ctx.strokeStyle = 'rgba(238,242,255,0.25)'; ctx.beginPath(); ctx.moveTo(x0, plotBot); ctx.lineTo(x1, plotBot); ctx.stroke();
+    // curves
+    ctx.strokeStyle = C.teal; ctx.lineWidth = 2.2; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    histD.forEach((h, i) => { const X = px(h.t); const Y = pyD(h.distHero); if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y); });
+    ctx.stroke();
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    histD.forEach((h, i) => { const X = px(h.t); const Y = pyH(h.hp); if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y); });
+    ctx.stroke();
+    // 기준선 (aggro 9 · deaggro 14 · leash는 홈 기준)
+    for (const [val, label, col] of [[9, 'aggro 9m', 'rgba(232,192,122,0.45)'], [14, 'deaggro 14m', 'rgba(217,83,79,0.5)']]) {
+      ctx.strokeStyle = col; ctx.setLineDash([5, 5]); ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(x0, pyD(val)); ctx.lineTo(x1, pyD(val)); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = col; ctx.font = `500 10px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.fillText(label, x1 - 92, pyD(val) - 3);
+    }
+    // 전이 마커
+    for (const tr of transD) {
+      if (tr.t <= 0) continue;
+      const X = px(tr.t);
+      ctx.strokeStyle = 'rgba(238,242,255,0.22)'; ctx.setLineDash([3, 4]);
+      ctx.beginPath(); ctx.moveTo(X, bandY + bandH); ctx.lineTo(X, plotBot); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = STATE_COLORS[tr.state] || C.white; ctx.font = `600 10px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      if (tr.t < 12.2) ctx.fillText(tr.state, X, bandY - 4);
+    }
+    // 축 라벨
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = C.mute; ctx.font = `500 10px ${FONT}`; ctx.fillText(dMax + 'm', x0 - 10, plotTop);
+    ctx.fillStyle = C.teal; ctx.font = `600 11px ${FONT}`;
+    ctx.fillText('영웅 거리', x0 - 10, plotTop + 18);
+    ctx.fillStyle = C.gold; ctx.fillText('HP', x0 - 10, plotTop + 36);
+    ctx.fillStyle = C.mute; ctx.font = `500 10px ${FONT}`; ctx.fillText('0', x0 - 10, plotBot);
+    // footer
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = C.sub; ctx.font = `500 11.5px ${FONT}`;
+    ctx.fillText(`전이: ${V.stats.fsm.sequence.replace(/>/g, ' → ')}`, p.x + 24, p.y + p.h - 30);
+    ctx.fillStyle = C.teal; ctx.font = `600 11.5px ${FONT}`;
+    ctx.fillText('teal = 영웅 거리 · gold = HP(저체력 2/20 → retreat) · 홈(0,0) 16m 밖/영웅 14m 밖 → leash → 홈 복귀 idle', p.x + 24, p.y + p.h - 13);
+  }
+
+  function drawFooter() {
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = C.mute; ctx.font = `500 11px ${FONT}`;
+    ctx.fillText(`${AI.MODULE_ID} v${AI.MODULE_VERSION} — 순수 JS · import 없음 · Math.random 없음 · 결정론 · 8방향 A*+LOS 스무딩 · 포위 슬롯 · 분리 벡터 · 어그로 FSM · 의도 속도만 반환(물리에 위임)`, M, H - 8);
+    const passed = V.checks.filter((c) => c.ok).length;
+    const allOk = passed === V.checks.length && V.checks.length > 0;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = allOk ? C.teal : C.red; ctx.font = `700 11px ${FONT}`;
+    ctx.fillText(`PREVIEW CHECKS ${passed}/${V.checks.length} ${allOk ? 'PASS' : 'FAIL'}`, W - M, H - 8);
+  }
+
+  function render() {
+    ctx.fillStyle = C.bg0; ctx.fillRect(0, 0, W, H);
+    const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.42, 120, W * 0.5, H * 0.5, 1250);
+    bgGrad.addColorStop(0, 'rgba(30,44,78,0.35)'); bgGrad.addColorStop(1, 'rgba(4,6,11,0)');
+    ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, W, H);
+    drawPanelA(PANELS[0]);
+    drawPanelB(PANELS[1]);
+    drawPanelC(PANELS[2]);
+    drawPanelD(PANELS[3]);
+    drawFooter();
+  }
+
+  V.stats.checksPassed = V.checks.filter((c) => c.ok).length;
+  V.stats.checksTotal = V.checks.length;
+  const finish = () => {
+    try {
+      render();
+      V.ready = true;
+    } catch (e) {
+      V.error = 'RENDER ' + (e && e.stack ? e.stack : e);
+    }
+  };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(finish).catch(finish);
+  else finish();
+}
+
+try {
+  boot();
+} catch (e) {
+  V.error = 'BOOT ' + (e && e.stack ? e.stack : e);
+}
+</script>
+</body>
+</html>
