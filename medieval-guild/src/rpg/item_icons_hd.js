@@ -197,9 +197,16 @@ function escapeXmlText(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
 function num(v) { return String(Math.round(v * 1000) / 1000); }
+// size는 0.0001 같은 작은 값도 0으로 반올림되지 않게 유효숫자를 보존한다.
+function formatSize(v) { return String(Number(v.toPrecision(12))); }
+const ID_PREFIX_RE = /^[a-z][a-z0-9_-]{0,40}$/;
+// 같은 아이콘을 한 문서에 인라인으로 여러 번 넣어도 gradient id가 겹치지 않게
+// 호출마다 고유 접두사를 붙인다. options.idPrefix를 주면 결정론 출력이 된다.
+let svgInstanceCounter = 0;
 
-function layerToSvg(layer) {
-  const fill = layer.fill === 'none' ? 'none' : (HEX_RE.test(layer.fill) ? layer.fill : `url(#${layer.fill})`);
+function layerToSvg(layer, gradientIdMap) {
+  const fill = layer.fill === 'none' ? 'none'
+    : (HEX_RE.test(layer.fill) ? layer.fill : `url(#${gradientIdMap.get(layer.fill)})`);
   const attrs = [`fill="${fill}"`];
   if (layer.stroke !== undefined) attrs.push(`stroke="${layer.stroke}"`);
   if (layer.strokeWidth !== undefined) attrs.push(`stroke-width="${num(layer.strokeWidth)}"`, 'stroke-linecap="round"', 'stroke-linejoin="round"');
@@ -213,22 +220,31 @@ function layerToSvg(layer) {
   return `<rect x="${num(layer.x)}" y="${num(layer.y)}" width="${num(layer.width)}" height="${num(layer.height)}" rx="${num(layer.rx || 0)}" ${a}/>`;
 }
 
-// 결정론 SVG 문자열 생성. 알 수 없는 id/오염 옵션은 fail-closed.
+// SVG 문자열 생성. 알 수 없는 id/오염 옵션은 fail-closed.
+// gradient id는 기본적으로 호출마다 고유 접두사가 붙어 인라인 중복이 없고,
+// options.idPrefix를 명시하면 같은 입력에 같은 출력(결정론)이 된다.
 export function buildItemIconSvg(id, options = {}) {
   if (!isPlainObject(options)) return { ok: false, errors: ['options:not-plain-object'] };
-  if (!hasOnlyKeys(options, ['size', 'title'])) return { ok: false, errors: ['options:unknown-key'] };
+  if (!hasOnlyKeys(options, ['size', 'title', 'idPrefix'])) return { ok: false, errors: ['options:unknown-key'] };
   const icon = getItemIcon(id);
   if (!icon) return { ok: false, errors: ['unknown-icon-id'] };
   const size = options.size === undefined ? 64 : options.size;
   if (!isFiniteNumber(size) || size <= 0 || size > 512) return { ok: false, errors: ['options:bad-size'] };
   const title = options.title === undefined ? icon.nameKo : options.title;
   if (typeof title !== 'string' || title.length === 0 || title.length > 80) return { ok: false, errors: ['options:bad-title'] };
+  if (options.idPrefix !== undefined
+    && (typeof options.idPrefix !== 'string' || !ID_PREFIX_RE.test(options.idPrefix))) {
+    return { ok: false, errors: ['options:bad-id-prefix'] };
+  }
+  svgInstanceCounter += 1;
+  const prefix = options.idPrefix === undefined ? `oo2i${svgInstanceCounter}` : options.idPrefix;
+  const gradientIdMap = new Map(icon.gradients.map((g) => [g.id, `${prefix}-${g.id}`]));
   const defs = icon.gradients.map((g) => {
     const stops = g.stops.map((s) => `<stop offset="${num(s.offset)}" stop-color="${s.color}"/>`).join('');
-    return `<linearGradient id="${g.id}" x1="${num(g.x1)}" y1="${num(g.y1)}" x2="${num(g.x2)}" y2="${num(g.y2)}">${stops}</linearGradient>`;
+    return `<linearGradient id="${gradientIdMap.get(g.id)}" x1="${num(g.x1)}" y1="${num(g.y1)}" x2="${num(g.x2)}" y2="${num(g.y2)}">${stops}</linearGradient>`;
   }).join('');
-  const body = icon.layers.map(layerToSvg).join('');
-  const svg = `<svg viewBox="${icon.viewBox}" width="${num(size)}" height="${num(size)}" role="img" aria-label="${escapeXmlText(title)}"><title>${escapeXmlText(title)}</title><defs>${defs}</defs>${body}</svg>`;
+  const body = icon.layers.map((layer) => layerToSvg(layer, gradientIdMap)).join('');
+  const svg = `<svg viewBox="${icon.viewBox}" width="${formatSize(size)}" height="${formatSize(size)}" role="img" aria-label="${escapeXmlText(title)}"><title>${escapeXmlText(title)}</title><defs>${defs}</defs>${body}</svg>`;
   return { ok: true, errors: [], svg };
 }
 

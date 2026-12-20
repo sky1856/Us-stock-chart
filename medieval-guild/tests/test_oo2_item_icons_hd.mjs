@@ -27,12 +27,13 @@ for (const icon of ITEM_ICONS_HD) {
   check(`${icon.id}-highlight`, icon.layers.some((l) => l.highlight === true));
   check(`${icon.id}-names`, icon.nameKo.length > 0 && icon.nameEn.length > 0);
   check(`${icon.id}-frozen`, Object.isFrozen(icon) && Object.isFrozen(icon.layers) && Object.isFrozen(icon.gradients));
-  const built = buildItemIconSvg(icon.id);
+  const built = buildItemIconSvg(icon.id, { idPrefix: 'qa' });
   check(`${icon.id}-svg-ok`, built.ok && built.svg.startsWith('<svg') && built.svg.endsWith('</svg>'));
-  check(`${icon.id}-svg-deterministic`, buildItemIconSvg(icon.id).svg === built.svg);
+  check(`${icon.id}-svg-deterministic-with-prefix`,
+    buildItemIconSvg(icon.id, { idPrefix: 'qa' }).svg === built.svg);
   check(`${icon.id}-svg-no-script`, !/<script|foreignObject|<image|on\w+=|https?:|javascript:/i.test(built.svg));
   for (const g of icon.gradients) {
-    check(`${icon.id}-${g.id}-defined`, built.svg.includes(`id="${g.id}"`));
+    check(`${icon.id}-${g.id}-defined`, built.svg.includes(`id="qa-${g.id}"`));
   }
   check(`${icon.id}-get`, getItemIcon(icon.id)?.id === icon.id);
 }
@@ -45,6 +46,31 @@ check('copy-isolated', getItemIcon('longsword').layers[0].fill !== '#000000');
 
 // 크기/제목 옵션
 check('size-ok', buildItemIconSvg('ring', { size: 128 }).svg.includes('width="128"'));
+// 닷 반례: 작은 size가 0으로 반올림 출력되지 않는다
+const tiny = buildItemIconSvg('ring', { size: 0.0001 });
+check('size-tiny-not-zero', tiny.ok && tiny.svg.includes('width="0.0001"')
+  && tiny.svg.includes('height="0.0001"') && !tiny.svg.includes('width="0"'));
+const tinier = buildItemIconSvg('ring', { size: 1e-9 });
+check('size-tinier-not-zero', tinier.ok && !tinier.svg.includes('width="0"')
+  && /width="[^"]*[1-9][^"]*"/.test(tinier.svg));
+check('size-fraction-preserved', buildItemIconSvg('ring', { size: 12.3456 }).svg.includes('width="12.3456"'));
+// 닷 반례: 같은 아이콘 인라인 반복 시 gradient id 중복 없음
+function svgIds(svg) { return [...svg.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]); }
+function svgUrlRefs(svg) { return [...svg.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1]); }
+const inlineA = buildItemIconSvg('longsword').svg;
+const inlineB = buildItemIconSvg('longsword').svg;
+const inlineC = buildItemIconSvg('shield').svg;
+const allInlineIds = [...svgIds(inlineA), ...svgIds(inlineB), ...svgIds(inlineC)];
+check('inline-no-duplicate-gradient-ids', new Set(allInlineIds).size === allInlineIds.length);
+check('inline-default-unique-per-call', inlineA !== inlineB);
+for (const [name, svg] of [['a', inlineA], ['b', inlineB], ['c', inlineC]]) {
+  const ids = new Set(svgIds(svg));
+  check(`inline-refs-resolve-${name}`, svgUrlRefs(svg).every((r) => ids.has(r)));
+  check(`inline-ids-unique-${name}`, ids.size === svgIds(svg).length);
+}
+const prefixed = buildItemIconSvg('longsword', { idPrefix: 'slot1' }).svg;
+check('id-prefix-applied', svgIds(prefixed).every((i) => i.startsWith('slot1-longsword-'))
+  && svgUrlRefs(prefixed).every((r) => r.startsWith('slot1-longsword-')));
 check('title-escaped', buildItemIconSvg('ring', { title: '<b>"x"</b>' }).svg.includes('&lt;b&gt;&quot;x&quot;&lt;/b&gt;'));
 check('title-no-raw-tag', !buildItemIconSvg('ring', { title: '<script>' }).svg.includes('<script>'));
 
@@ -55,7 +81,9 @@ for (const bad of [null, undefined, 42, '', 'LONG SWORD', '__proto__', 'construc
 }
 for (const badOpts of [null, [], 'x', 42, { size: 0 }, { size: -1 }, { size: NaN }, { size: Infinity },
   { size: Number.MAX_VALUE }, { size: '64' }, { size: 513 }, { title: '' }, { title: 42 },
-  { title: 'x'.repeat(81) }, { unknown: 1 }, { size: 64, extra: true }]) {
+  { title: 'x'.repeat(81) }, { unknown: 1 }, { size: 64, extra: true },
+  { idPrefix: '' }, { idPrefix: 'Bad Id' }, { idPrefix: 42 }, { idPrefix: null },
+  { idPrefix: '-x' }, { idPrefix: 'x'.repeat(42) }, { idPrefix: 'a"b' }, { idPrefix: ['a'] }]) {
   check(`build-bad-opts-${JSON.stringify(badOpts)}`, buildItemIconSvg('ring', badOpts).ok === false);
 }
 for (const badCat of [null, 42, '', 'weapon ', 'WEAPON', '__proto__', ['weapon']]) {
