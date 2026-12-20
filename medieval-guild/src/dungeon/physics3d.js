@@ -13,8 +13,8 @@ const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 /* ── 월드 구성 ─────────────────────────────────────────────── */
-/** 원형 장애물({x,z,r})과 AABB 벽({x,z,hx,hz} 또는 {minX,maxX,minZ,maxZ})으로 월드를 만든다. */
-export function buildWorld({ bounds = { x: 10, z: 10 }, obstacles = [], aabbs = [] } = {}) {
+/** 원형 장애물({x,z,r})과 AABB 벽({x,z,hx,hz} 또는 {minX,maxX,minZ,maxZ}) · 회전 박스(OBB: {x,z,hx,hz,ry|rotationY|rot})으로 월드를 만든다. */
+export function buildWorld({ bounds = { x: 10, z: 10 }, obstacles = [], aabbs = [], obbs = [] } = {}) {
   const bx = Math.max(0.1, num(bounds && bounds.x, 10));
   const bz = Math.max(0.1, num(bounds && bounds.z, 10));
   const circles = [];
@@ -25,8 +25,15 @@ export function buildWorld({ bounds = { x: 10, z: 10 }, obstacles = [], aabbs = 
     circles.push(Object.freeze({ x: num(o.x), z: num(o.z), r }));
   }
   const boxes = [];
-  for (const b of Array.isArray(aabbs) ? aabbs : []) {
-    if (!b || typeof b !== 'object') continue;
+  const oriented = [];
+  const pushBox = (b) => {
+    if (!b || typeof b !== 'object') return;
+    if (Number.isFinite(b.hx) && Number.isFinite(b.hz) && (b.ry !== undefined || b.rotationY !== undefined || b.rot !== undefined)) {
+      const hx = Math.max(0, num(b.hx)); const hz = Math.max(0, num(b.hz));
+      const ry = num(b.ry !== undefined ? b.ry : (b.rotationY !== undefined ? b.rotationY : b.rot), 0);
+      if (hx > 0 && hz > 0 && Number.isFinite(ry)) oriented.push(Object.freeze({ x: num(b.x), z: num(b.z), hx, hz, ry, cos: Math.cos(ry), sin: Math.sin(ry) }));
+      return;
+    }
     let minX, maxX, minZ, maxZ;
     if (Number.isFinite(b.minX) && Number.isFinite(b.maxX) && Number.isFinite(b.minZ) && Number.isFinite(b.maxZ)) {
       minX = num(b.minX); maxX = num(b.maxX); minZ = num(b.minZ); maxZ = num(b.maxZ);
@@ -36,10 +43,12 @@ export function buildWorld({ bounds = { x: 10, z: 10 }, obstacles = [], aabbs = 
       const cx = num(b.x), cz = num(b.z);
       minX = cx - hx; maxX = cx + hx; minZ = cz - hz; maxZ = cz + hz;
     }
-    if (maxX <= minX || maxZ <= minZ) continue;
+    if (maxX <= minX || maxZ <= minZ) return;
     boxes.push(Object.freeze({ minX, maxX, minZ, maxZ }));
-  }
-  return Object.freeze({ bounds: Object.freeze({ x: bx, z: bz }), obstacles: Object.freeze(circles), aabbs: Object.freeze(boxes) });
+  };
+  for (const b of Array.isArray(aabbs) ? aabbs : []) pushBox(b);
+  for (const b of Array.isArray(obbs) ? obbs : []) pushBox(b);
+  return Object.freeze({ bounds: Object.freeze({ x: bx, z: bz }), obstacles: Object.freeze(circles), aabbs: Object.freeze(boxes), obbs: Object.freeze(oriented) });
 }
 
 /* ── 기본 충돌 판정 ────────────────────────────────────────── */
@@ -101,7 +110,42 @@ export function resolveCircleAabb(body, box) {
   return { x: x + px, z: z + pz, hit: true };
 }
 
-/** 원형 본체를 월드(경계 + 원형 장애물 + AABB) 전부에 대해 해결. 반환 {x,z,hit}. */
+/** 원형 본체를 회전 박스(OBB) 밖으로 밀어낸다(로컬 좌표계에서 AABB 최소 침투 축 선택 후 월드로 복원). */
+export function resolveCircleObb(body, obb) {
+  let x = num(body && body.x), z = num(body && body.z);
+  const r = Math.max(0, num(body && body.radius, 0));
+  if (!obb || typeof obb !== 'object') return { x, z, hit: false };
+  const hx = num(obb.hx), hz = num(obb.hz);
+  if (!(hx > 0) || !(hz > 0)) return { x, z, hit: false };
+  const ry = num(obb.ry, 0);
+  const c = Math.cos(ry), s = Math.sin(ry);
+  const dx = x - num(obb.x), dz = z - num(obb.z);
+  // 월드 → 박스 로컬 (three.js rotation.y 와 동일 규약: wx = lx*cos + lz*sin, wz = -lx*sin + lz*cos)
+  const lx = dx * c - dz * s;
+  const lz = dx * s + dz * c;
+  const nx = clamp(lx, -hx, hx), nz = clamp(lz, -hz, hz);
+  const ex = lx - nx, ez = lz - nz;
+  const d2 = ex * ex + ez * ez;
+  let ox = 0, oz = 0;
+  const inside = !(d2 > 1e-9) && lx > -hx && lx < hx && lz > -hz && lz < hz;
+  if (d2 >= r * r && !inside) return { x, z, hit: false };
+  if (d2 > 1e-9) {
+    const d = Math.sqrt(d2);
+    const push = r - d;
+    ox = (ex / d) * push; oz = (ez / d) * push;
+  } else {
+    const left = lx + hx, right = hx - lx, top = lz + hz, bottom = hz - lz;
+    const m = Math.min(left, right, top, bottom);
+    if (m === left) ox = -(left + r); else if (m === right) ox = right + r;
+    else if (m === top) oz = -(top + r); else oz = bottom + r;
+  }
+  // 박스 로컬 → 월드 (역변환: dx = lx*c + lz*s, dz = -lx*s + lz*c)
+  x += ox * c + oz * s;
+  z += -ox * s + oz * c;
+  return { x, z, hit: true };
+}
+
+/** 원형 본체를 월드(경계 + 원형 장애물 + AABB + OBB) 전부에 대해 해결. 반환 {x,z,hit}. */
 export function resolveActorWorld(body, world, radius = undefined) {
   let x = num(body && body.x), z = num(body && body.z);
   const r = Math.max(0, num(radius, num(body && body.radius, 0)));
@@ -109,6 +153,10 @@ export function resolveActorWorld(body, world, radius = undefined) {
   const w = world || {};
   for (const box of w.aabbs || []) {
     const res = resolveCircleAabb({ x, z, radius: r }, box);
+    if (res.hit) { x = res.x; z = res.z; hit = true; }
+  }
+  for (const obb of w.obbs || []) {
+    const res = resolveCircleObb({ x, z, radius: r }, obb);
     if (res.hit) { x = res.x; z = res.z; hit = true; }
   }
   const cir = resolveCircleObstacles({ x, z, radius: r }, w.obstacles || [], r);

@@ -715,6 +715,10 @@ export const VILLAGE = Object.freeze({
     Object.freeze({ x: 11.2, z: 9.2, r: 1.2 }), // 상인 마차
     Object.freeze({ x: -13.2, z: 11.2, r: 0.6 }), // 의뢰 게시판
   ]),
+  // v4.7 — 회전 박스(OBB) 장애물: town_v45 주점/여관(13,-9 · ry -0.965 · w10.5×d7.5 + 기단) 회전 벽 모서리·뒤쪽 통과 방지
+  obbs: Object.freeze([
+    Object.freeze({ x: 13.0, z: -9.0, hx: 5.45, hz: 3.95, ry: -0.965 }),
+  ]),
   spawns: Object.freeze([]),
 });
 /** 그 층을 비우기 위해 처치해야 하는 적 수(3층은 보스만). */

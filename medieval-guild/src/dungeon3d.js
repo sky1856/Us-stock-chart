@@ -32,11 +32,29 @@ import { createChocoGoddess, createBran, createKorvan, createRia } from './dunge
 import { setMaxAnisotropy as setTownAnisotropy, resetQuality as resetTownQuality } from './dungeon/town_core_v4.js';
 // v4.3 — 주인공 3D 히어로(다크초코 3D 엔진 v4.3 경량 LOD · 23관절 · 5소켓 · 3D 검기 VFX)
 import { createHero3D, disposeHeroAssets } from './dungeon/hero3d_v43.js';
+// v4.6/v4.7 DARK ENGINE 본편 통합 — 지형 스플래팅·IBL·블롭그림자·실사 물·풀/바위 레이어·날씨/환경음·빛내림/비네팅/FPS방어기·전투 FX·코어 클록·AI 길찾기
+import * as SplatIBL from './dungeon/darkchoco_splat_ibl_v46.js';
+import * as WaterV47 from './dungeon/darkchoco_water_v47.js';
+import * as WorldLodV47 from './dungeon/darkchoco_world_lod_v47.js';
+import * as WeatherV47 from './dungeon/darkchoco_weather_v47.js';
+import * as PostFxV47 from './dungeon/darkchoco_postfx_gov_v47.js';
+import * as CombatFxV47 from './dungeon/darkchoco_combat_fx_v47.js';
+import * as CoreV46 from './dungeon/darkchoco_core_v46.js';
+import * as NavBridgeV47 from './dungeon/darkchoco_nav_bridge_v47.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, t) => a + (b - a) * t;
-// v4.5 — 지훈님 지적("캐릭이 너무 작은데"): 마을 쿼터뷰에서 주인공·동료가 한눈에 시원하게 보이도록 마을 한정 1.28배(_미르2/디아블로 이모탈 비율)
-const VILLAGE_ACTOR_SCALE = 1.28;
+// v4.7 — 사용자 피드백("캐릭터/카메라 확대"): 카메라 거리 16~17m + 영웅·동료 스케일 1.45배로 인물을 큼직하고 또렷하게
+const VILLAGE_ACTOR_SCALE = 1.45;
+const ACTOR_SCALE_ALL = 1.45;
+// v4.7 — 스플랫 마스크용 결정론적 정수 해시 노이즈(Math.random 금지)
+function v47Fract(x) { return x - Math.floor(x); }
+function v47Hash2(x, y) { const px = v47Fract(x * 127.1); const py = v47Fract(y * 311.7); const d = px * (px + 45.32) + py * (py + 45.32); return v47Fract((px + d) * (py + d)); }
+function v47Noise(x, y) { const ix = Math.floor(x), iy = Math.floor(y); let fx = x - ix, fy = y - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); const a = v47Hash2(ix, iy), b = v47Hash2(ix + 1, iy), c = v47Hash2(ix, iy + 1), d = v47Hash2(ix + 1, iy + 1); const t = a + (b - a) * fx, u = c + (d - c) * fx; return t + (u - t) * fy; }
+function v47Fbm(x, y) { let v = 0, a = 0.55; for (let k = 0; k < 3; k++) { v += a * v47Noise(x, y); x = x * 2.07 + 13.1; y = y * 2.07 + 7.7; a *= 0.5; } return v; }
+function v47Rng32(a) { let s = (a >>> 0) || 1; return function () { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function v47SegDist(px, pz, ax, az, bx, bz) { const pax = px - ax, paz = pz - az, bax = bx - ax, baz = bz - az; const h = clamp((pax * bax + paz * baz) / Math.max(1e-6, bax * bax + baz * baz), 0, 1); return Math.hypot(pax - bax * h, paz - baz * h); }
+function v47Sstep(a, b, x) { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
 
 /* 연출 전용 시드 PRNG (게임 상태와 무관) */
 let _vseed = 0x2f6e2b1;
@@ -425,7 +443,10 @@ export function createDungeon(canvas, opts = {}) {
     return true;
   }
   if (buildComposer()) probeComposerRT();
-  const bloomCtl = { set strength(v) { if (bloom) bloom.strength = MOBILE_TIER ? v * 0.86 : v; }, set radius(v) { if (bloom) bloom.radius = v; }, set threshold(v) { if (bloom) bloom.threshold = v; } };
+  // v4.7 — 적응형 FPS 품질 방어기(createAdaptiveQualityGovernor)의 블룸 배율 반영용
+  let qualityBloomMult = 1, bloomBaseStrength = MOBILE_TIER ? 0.38 : 0.46;
+  function applyBloomStrength() { if (bloom) bloom.strength = (MOBILE_TIER ? bloomBaseStrength * 0.86 : bloomBaseStrength) * qualityBloomMult; }
+  const bloomCtl = { set strength(v) { bloomBaseStrength = v; applyBloomStrength(); }, set radius(v) { if (bloom) bloom.radius = v; }, set threshold(v) { if (bloom) bloom.threshold = v; } };
   // 매 프레임 배경 클리어 색을 명시적으로 보장(테마가 scene.background 를 바꿔도 깜박임 없이 같은 톤 유지)
   const baseClear = new THREE.Color(0x06070b);
   function renderFrame() {
@@ -692,6 +713,430 @@ export function createDungeon(canvas, opts = {}) {
     f.t = 0; f.ttl = 0.45;
   }
 
+  /* ══════════════════════════════════════════════════════════════════════
+     DARK ENGINE v4.6 / v4.7 본편 통합 — 지형 스플랫·PMREM IBL·블롭 그림자·
+     실사 물·바람 풀/바위·날씨/환경음·은은한 빛내림·위기 비네팅·FPS 방어기·
+     전투 궤적/스파크/데칼/카메라 쉐이크·코어 클록·AI 길찾기.
+     전부 try/catch 로 감싸 실패하면 null → 기존 경로 그대로(iOS Safari 안전 폴백).
+     ══════════════════════════════════════════════════════════════════════ */
+  const V47 = {
+    ibl: null, iblPreset: null, blob: null, weather: null, soundscape: null,
+    godray: null, vignette: null, governor: null,
+    trail: null, sparks: null, decals: null, camRig: null, clock: null,
+    splatTextures: { ready: false, ah: null, nr: null },
+    splatMats: [], floorHandles: [], foliage: null, water: [],
+    splat: null, splatKind: null, ai: null, wet: { wetness: 0.15 },
+    godrayIntensity: 0.30, // 사용자 피드백 — "투명해야 하는데 너무 진하다" → 기본 0.28~0.35 의 아주 은은한 빛내림
+    trailUntil: 0, trailSpan: 0.28, trailArc: 1.8, trailReach: 1.5, trailKind: 'attack',
+    hitSeq: 0, tier: 'HIGH', forcedTier: null, particleScale: 1,
+  };
+  try { V47.ibl = SplatIBL.setupSceneIBL(THREE, renderer, scene, { preset: 'field', sigma: 0.04, name: 'main_v47_ibl' }); V47.iblPreset = 'field'; } catch (e) { V47.ibl = null; }
+  try { V47.blob = SplatIBL.createBlobShadowPool(THREE, { max: MOBILE_TIER ? 32 : 64, parent: worldRoot, opacity: 0.5, widthFactor: 1.15, renderOrder: 2 }); } catch (e) { V47.blob = null; }
+  try {
+    V47.weather = WeatherV47.createWeatherSystem(THREE, scene, {
+      preset: 'clear', seed: 4707, area: WORLD_SCALE * 17, ceiling: WORLD_SCALE * 14, fogSize: WORLD_SCALE * 44,
+      fogLayers: MOBILE_TIER ? 4 : 6, rainCount: MOBILE_TIER ? 700 : 1400, rippleCount: MOBILE_TIER ? 140 : 260, snowCount: 0,
+      groundY: 0, onWetGround: (p) => { if (p) V47.wet = p; },
+    });
+  } catch (e) { V47.weather = null; }
+  try {
+    V47.soundscape = WeatherV47.createAmbientSoundscape({ preset: 'clear', masterVolume: 0.42, fireLevel: 0.22, waterLevel: 0.22, fadeSec: 1.6, autoUnlock: true });
+  } catch (e) { V47.soundscape = null; }
+  try {
+    V47.godray = PostFxV47.createGodRayShafts(THREE, { preset: 'temple', intensity: V47.godrayIntensity, sparkle: 0.5, dustCount: MOBILE_TIER ? 70 : 140, dustScale: 1.2, streak: 0.32, flow: 0.32, seed: 4711 });
+    V47.godray.group.position.set(0, 0, 4.5);
+    fxRoot.add(V47.godray.group);
+  } catch (e) { V47.godray = null; }
+  try {
+    V47.vignette = PostFxV47.createVignetteOverlay(THREE, { mode: 'calm', intensity: 0.5, alphaMax: 0.72, flashDecay: 0.5, lowHpThreshold: 0.35 });
+  } catch (e) { V47.vignette = null; }
+  try {
+    V47.governor = PostFxV47.createAdaptiveQualityGovernor({
+      initialTier: 'HIGH', downgradeFps: 45, upgradeFps: 58, downgradeSustainMs: 1800, upgradeSustainMs: 4500, cooldownMs: 6000,
+      onChange: (budget) => { if (V47.forcedTier) return; applyQualityTier(budget && budget.tier ? budget.tier : 'HIGH'); },
+    });
+  } catch (e) { V47.governor = null; }
+  try {
+    V47.trail = CombatFxV47.createWeaponTrail(THREE, { preset: 'steel', capacity: 24, segments: 20, windowSec: 0.13, taperPow: 1.7, alphaPow: 3.0, intensity: 0.3, seed: 4701 });
+    fxRoot.add(V47.trail.group);
+  } catch (e) { V47.trail = null; }
+  try {
+    V47.sparks = CombatFxV47.createImpactSparkPool(THREE, { palette: 'gold', maxBursts: MOBILE_TIER ? 4 : 8, sparkCount: MOBILE_TIER ? 12 : 14, life: 0.42, coreSize: 0.55, ringRadius: 1.05, sparkSpeed: 5.4, intensity: 1.0, seed: 4702 });
+    fxRoot.add(V47.sparks.group);
+  } catch (e) { V47.sparks = null; }
+  try {
+    V47.decals = CombatFxV47.createGroundDecalPool(THREE, { capacity: MOBILE_TIER ? 12 : 24, groundY: 0.035, radius: 0.7, life: 9.0, strength: 0.58, fadeStart: 0.55, seed: 4703 });
+    fxRoot.add(V47.decals.group);
+  } catch (e) { V47.decals = null; }
+  try { V47.camRig = CombatFxV47.createCameraRigFX({ traumaDecay: 1.7, intensity: 1.0 }); } catch (e) { V47.camRig = null; }
+  try { V47.clock = CoreV46.createEngineClock({ fixedStep: 1 / 60, maxFrame: 0.05, maxSteps: 3, hitstopStopsBattle: false, battleMaxFrame: 0.05 }); } catch (e) { V47.clock = null; }
+  try { V47.webglSafety = CoreV46.probeWebGLSafety(renderer.getContext()); } catch (e) { V47.webglSafety = null; }
+
+  /* ── 4레이어 지형 스플랫 — 텍스처 팩(hd/albedo+height · nr/normal+rough+ao) 비동기 로드 ── */
+  try {
+    const loader = new THREE.TextureLoader();
+    const baseUrl = new URL('../assets/splat-v46/', import.meta.url).href.replace(/\/$/, '');
+    const urls = SplatIBL.splatPackUrls(baseUrl);
+    let left = 8;
+    const done = () => { left -= 1; if (left === 0) { V47.splatTextures.ready = true; try { refreshSplatGround(); } catch (e) { /* noop */ } } };
+    const fail = () => { V47.splatTextures.ready = false; };
+    V47.splatTextures.ah = urls.ah.map((u) => loader.load(u, done, undefined, fail));
+    V47.splatTextures.nr = urls.nr.map((u) => loader.load(u, done, undefined, fail));
+  } catch (e) { V47.splatTextures.ready = false; }
+
+  /** RGBA 스플랫 마스크(512/256): R=흙길 · G=잔디 · B=고대 판석 · A=웅덩이 — 마을 배치/던전 레이아웃에서 결정론적으로 베이크 */
+  function buildSplatMask(kind, info) {
+    const S = MOBILE_TIER ? 256 : 384;
+    const data = new Uint8Array(S * S * 4);
+    const L = info.L;
+    const roads = kind === 'village' ? TOWN_V45_LAYOUT.roads : null;
+    const puddles = kind === 'village' ? TOWN_V45_LAYOUT.puddles : null;
+    for (let j = 0; j < S; j++) {
+      const lz = ((j + 0.5) / S - 0.5) * L;
+      for (let i = 0; i < S; i++) {
+        const lx = ((i + 0.5) / S - 0.5) * L;
+        let road = 0, grass = 0, slab = 0, pud = 0;
+        const n1 = v47Fbm(lx * 0.09 + 1.3, lz * 0.09 + 4.1);
+        if (kind === 'village') {
+          let dmin = Infinity;
+          for (let r = 0; r < roads.length; r++) {
+            const rd = roads[r]; const pts = rd.pts; const half = rd.width * 0.5;
+            for (let q = 0; q < pts.length - 1; q++) { const d = v47SegDist(lx, lz, pts[q][0], pts[q][1], pts[q + 1][0], pts[q + 1][1]) - half; if (d < dmin) dmin = d; }
+          }
+          road = 1 - v47Sstep(-0.4, 1.2, dmin + (n1 - 0.5) * 1.5);
+          const pdx = (lx - 0.4) / 21.0, pdz = (lz - 0.4) / 15.0;
+          slab = 1 - v47Sstep(0.84, 1.04, Math.hypot(pdx, pdz) + (n1 - 0.5) * 0.12);
+          const open = 1 - Math.max(road, slab);
+          grass = clamp(0.55 + open * 0.5 + (v47Fbm(lx * 0.11 + 19.0, lz * 0.11 + 8.0) - 0.5) * 0.5, 0, 1);
+          for (let p = 0; p < puddles.length; p++) {
+            const pz = puddles[p];
+            const dx = lx - pz[0], dz = lz - pz[1], c = Math.cos(pz[4]), s = Math.sin(pz[4]);
+            const ex = dx * c + dz * s, ez = -dx * s + dz * c;
+            const d = Math.hypot(ex / (pz[2] * 0.92), ez / (pz[3] * 0.92));
+            const e = 1 - v47Sstep(0.72, 1.0, d + (v47Fbm(lx * 0.7 + 3.3, lz * 0.7 + 9.1) - 0.5) * 0.25);
+            if (e > pud) pud = e;
+          }
+          const pn = v47Fbm(lx * 0.13 + 7.7, lz * 0.16 + 2.9);
+          pud = Math.max(pud, v47Sstep(0.58, 0.66, pn) * road * 0.85);
+        } else {
+          const bx = info.bx, bz = info.bz;
+          if (kind === 'corridor') {
+            slab = 1 - v47Sstep(bz * 0.58, bz * 0.82, Math.abs(lz) + (n1 - 0.5) * 1.6);
+            road = 1 - slab;
+          } else {
+            const d = Math.hypot(lx / (bx * 0.86), lz / (bz * 0.86));
+            slab = 1 - v47Sstep(0.70, 1.0, d + (n1 - 0.5) * 0.16);
+            road = 1 - slab;
+          }
+          const pn = v47Fbm(lx * 0.17 + 7.7, lz * 0.2 + 2.9);
+          pud = v47Sstep(0.56, 0.66, pn) * (0.35 + 0.65 * slab);
+          grass = 0.03;
+        }
+        const o = (j * S + i) * 4;
+        data[o] = Math.round(255 * clamp(road, 0, 1));
+        data[o + 1] = Math.round(255 * clamp(grass, 0, 1));
+        data[o + 2] = Math.round(255 * clamp(slab, 0, 1));
+        data[o + 3] = Math.round(255 * clamp(pud, 0, 1));
+      }
+    }
+    const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat, THREE.UnsignedByteType);
+    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  /** 현재 테마 바닥(마을 기본 대지 · 지하묘지/피의 회랑 바닥)을 4레이어 스플랫 재질로 교체 */
+  function applySplatToFloor(theme, cfg2) {
+    if (!V47.splatTextures.ready || !floorGroup) return false;
+    let target = null, info = null;
+    if (theme === 'village') {
+      target = floorGroup.getObjectByName('TownV45_Ground');
+      if (!target) return false;
+      info = { kind: 'village', L: 100 };
+    } else if (theme === 'crypt' || theme === 'corridor') {
+      target = floorMeshRef;
+      if (!target || !target.material) return false;
+      info = { kind: theme, L: 2 * (Math.max(cfg2.bounds.x, cfg2.bounds.z) + 0.8), bx: cfg2.bounds.x, bz: cfg2.bounds.z };
+    } else return false;
+    if (target.userData && target.userData.v47Splat) return true;
+    try {
+      const mask = buildSplatMask(info.kind, info);
+      const mat = SplatIBL.createTerrainSplatMaterial(THREE, {
+        ah: V47.splatTextures.ah, nr: V47.splatTextures.nr, splatMap: mask,
+        heightSharp: 10, heightContrast: 1.25, antiTile: 'auto', rotSlab: false, rotPuddle: true,
+        maskScale: 1 / (WORLD_SCALE * info.L), maskOffset: [0.5, 0.5],
+        splatTint: info.kind === 'village' ? [0.55, 0.52, 0.48] : [0.17, 0.18, 0.24],
+        envTier: 'wet_ground', envMapIntensity: 0.55, anisotropy: MOBILE_TIER ? 1 : 4, time: animTime, name: 'v47_terrain_splat_' + info.kind,
+      });
+      const prev = target.material;
+      target.material = mat;
+      target.userData = target.userData && typeof target.userData === 'object' ? target.userData : {};
+      target.userData.v47Splat = true;
+      V47.splatMats.push({ mat, mask });
+      if (prev && prev !== mat && theme === 'village') {
+        try { if (prev.map && prev.map.userData && prev.map.userData.ownTexture && prev.map.dispose) prev.map.dispose(); } catch (e) { /* noop */ }
+        try { if (prev.dispose) prev.dispose(); } catch (e) { /* noop */ }
+      }
+      V47.splat = mat; V47.splatKind = info.kind;
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /** 텍스처 팩 로드 완료 시 — 이미 지어진 현재 바닥에 스플랫 적용 */
+  function refreshSplatGround() {
+    if (!V47.splatTextures.ready) return;
+    try {
+      if (cfg && cfg.theme === 'village') applySplatToFloor('village', cfg);
+      else if (cfg && (cfg.theme === 'crypt' || cfg.theme === 'corridor')) applySplatToFloor(cfg.theme, cfg);
+    } catch (e) { /* noop */ }
+  }
+
+  /** 층 전환 시 v4.7 바닥 핸들(물·풀/바위·스플랫 재질) 정리 */
+  function disposeV47Floor() {
+    for (const h of V47.floorHandles) { try { if (h && typeof h.dispose === 'function') h.dispose(); } catch (e) { /* noop */ } }
+    V47.floorHandles = []; V47.foliage = null; V47.water = [];
+    for (const m of V47.splatMats) { try { if (m.mat && m.mat.dispose) m.mat.dispose(); } catch (e) { /* noop */ } try { if (m.mask && m.mask.dispose) m.mask.dispose(); } catch (e) { /* noop */ } }
+    V47.splatMats = []; V47.splat = null; V47.splatKind = null;
+    if (V47.trail) { try { V47.trail.clear(); } catch (e) { /* noop */ } }
+    if (V47.sparks) { try { V47.sparks.clear(); } catch (e) { /* noop */ } }
+    if (V47.decals) { try { V47.decals.clear(); } catch (e) { /* noop */ } }
+    V47.trailUntil = 0;
+  }
+
+  /** 마을 바닥층 — 4레이어 스플랫 대지 + 실사 물웅덩이(puddle) + 바람 풀포기·이끼 바위·먼지 */
+  function buildVillageV47() {
+    applySplatToFloor('village', cfg);
+    const puddles = [[-4.8, 6.4, 3.4, 2.2, 0.4], [5.6, 5.2, 3.0, 2.0, 1.2], [-8.4, 1.4, 2.6, 1.8, 0.3], [7.6, -1.2, 3.0, 2.0, 1.6], [4.2, -10.8, 2.8, 1.8, 0.2]];
+    try {
+      for (let i = 0; i < puddles.length; i++) {
+        const pz = puddles[i];
+        const w = WaterV47.createRealisticWater(THREE, { preset: 'puddle', width: pz[2] * 1.86, length: pz[3] * 1.86, position: [pz[0], 0.050, pz[1]], rotationY: pz[4], segmentsX: MOBILE_TIER ? 20 : 32, segmentsZ: MOBILE_TIER ? 14 : 24, seed: 4701 + i, opacity: 0.94 });
+        w.group.renderOrder = 4;
+        floorGroup.add(w.group);
+        V47.floorHandles.push(w); V47.water.push(w);
+      }
+    } catch (e) { /* noop */ }
+    try {
+      const rng = v47Rng32(0x51a7);
+      const grass = [], rocks = [];
+      const obs = Rules.VILLAGE.obstacles;
+      const roads = TOWN_V45_LAYOUT.roads;
+      const roadDist = (x, z) => { let best = Infinity; for (let r = 0; r < roads.length; r++) { const rd = roads[r]; const pts = rd.pts; for (let q = 0; q < pts.length - 1; q++) { const d = v47SegDist(x, z, pts[q][0], pts[q][1], pts[q + 1][0], pts[q + 1][1]) - rd.width * 0.5; if (d < best) best = d; } } return best; };
+      const scatter = (arr, count, pad, avoidRoad) => {
+        let guard = 0;
+        while (arr.length < count && guard < count * 40) {
+          guard++;
+          const ax = -27 + rng() * 54, az = -21 + rng() * 42;
+          if (Math.hypot(ax / 19.5, az / 13.8) < 1.06) continue; // 광장(타원) 밖
+          let blocked = false;
+          for (let o = 0; o < obs.length; o++) { const ob = obs[o]; if (Math.hypot(ax - ob.x, az - ob.z) < ob.r + pad) { blocked = true; break; } }
+          if (blocked) continue;
+          if (avoidRoad && roadDist(ax, az) < 0.35) continue;
+          arr.push({ x: +ax.toFixed(2), z: +az.toFixed(2), scale: +(0.55 + rng() * 0.65).toFixed(2), rotY: +(rng() * 6.283).toFixed(2) });
+        }
+      };
+      scatter(grass, MOBILE_TIER ? 95 : 190, 0.5, true);
+      scatter(rocks, MOBILE_TIER ? 14 : 26, 0.8, true);
+      const fol = WorldLodV47.createFoliageAndRockLayer(THREE, {
+        seed: 4711,
+        area: { minX: -27, maxX: 27, minZ: -21, maxZ: 21 },
+        grass: { instances: grass, height: 0.62, width: 0.72, windSpeed: 1.5, windAmp: 0.13, alphaTest: 0.42, color: 0xbfd2a8 },
+        rock: { instances: rocks, roughnessVar: 0.22 },
+        dust: { count: MOBILE_TIER ? 55 : 110, area: { minX: -26, maxX: 26, minZ: -20, maxZ: 20 }, seed: 4712, size: 0.34, opacity: 0.36, color: 0xffe0b0, minY: 0.4, maxY: 6.0, windX: 0.5, windZ: 0.25 },
+      });
+      if (fol) { fol.group.position.y = 0.012; floorGroup.add(fol.group); V47.floorHandles.push(fol); V47.foliage = fol; }
+    } catch (e) { /* noop */ }
+  }
+
+  /** 야외 필드 바닥층 — 흐르는 개울(stream) + 바람 풀포기·이끼 바위·먼지 */
+  function buildFieldV47(cfg2) {
+    const bi = Number.isFinite(cfg2.fieldBiome) ? cfg2.fieldBiome : 0;
+    if (bi !== 2) {
+      try {
+        const w = WaterV47.createRealisticWater(THREE, { preset: 'stream', width: 3.4, length: 21, position: [6.4, 0.052, 0.4], rotationY: -0.42, segmentsX: MOBILE_TIER ? 24 : 36, segmentsZ: MOBILE_TIER ? 60 : 96, seed: 4702 + bi });
+        w.group.renderOrder = 4;
+        floorGroup.add(w.group);
+        V47.floorHandles.push(w); V47.water.push(w);
+      } catch (e) { /* noop */ }
+    }
+    try {
+      const fol = WorldLodV47.createFoliageAndRockLayer(THREE, {
+        seed: 4713 + bi,
+        area: { minX: -15, maxX: 15, minZ: -11.5, maxZ: 11.5 },
+        grass: { count: MOBILE_TIER ? 130 : 260, area: { minX: -14.6, maxX: 14.6, minZ: -11.2, maxZ: 11.2 }, seed: 4720 + bi, height: 0.72, width: 0.82, windSpeed: 1.7, windAmp: 0.14, alphaTest: 0.42, color: bi === 2 ? 0x9a8a6a : 0xc4d6a8 },
+        rock: { count: MOBILE_TIER ? 28 : 56, area: { minX: -14.8, maxX: 14.8, minZ: -11.3, maxZ: 11.3 }, seed: 4730 + bi, scaleMin: 0.35, scaleMax: 1.05 },
+        dust: { count: MOBILE_TIER ? 70 : 140, area: { minX: -15, maxX: 15, minZ: -11.5, maxZ: 11.5 }, seed: 4740 + bi, size: 0.36, opacity: 0.4, color: bi === 2 ? 0xffa060 : 0xffe0b0, minY: 0.4, maxY: 6.0, windX: 0.7, windZ: 0.35 },
+      });
+      if (fol) { fol.group.position.y = 0.014; floorGroup.add(fol.group); V47.floorHandles.push(fol); V47.foliage = fol; }
+    } catch (e) { /* noop */ }
+  }
+
+  /** 던전 바닥층 — 4레이어 스플랫(지하묘지·피의 회랑) + 고인 물웅덩이 */
+  function buildDungeonV47(theme, cfg2) {
+    if (theme === 'crypt' || theme === 'corridor') applySplatToFloor(theme, cfg2);
+    if (theme === 'crypt') {
+      try {
+        const spots = [[-6.2, 3.4, 3.4, 2.3, 0.35, 4711], [6.8, -5.2, 3.0, 2.1, 1.1, 4712]];
+        for (let i = 0; i < spots.length; i++) {
+          const sp = spots[i];
+          const w = WaterV47.createRealisticWater(THREE, { preset: 'puddle', width: sp[2], length: sp[3], position: [sp[0], 0.045, sp[1]], rotationY: sp[4], segmentsX: MOBILE_TIER ? 18 : 28, segmentsZ: MOBILE_TIER ? 14 : 20, seed: sp[5], opacity: 0.92 });
+          w.group.renderOrder = 4; floorGroup.add(w.group); V47.floorHandles.push(w); V47.water.push(w);
+        }
+      } catch (e) { /* noop */ }
+    }
+  }
+
+  /** 테마별 IBL · 날씨/환경음 · 은은한 빛내림 설정 */
+  function applyThemeEnvV47(theme, cfg2) {
+    try {
+      if (theme === 'village') {
+        V47.iblPreset = null; // 마을은 v4.1 스튜디오 환경맵(townEnvRT) 유지
+      } else if (V47.ibl) {
+        const preset = theme === 'field' ? 'field' : 'dungeon';
+        if (V47.iblPreset !== preset) { V47.ibl.rebake(preset); V47.iblPreset = preset; }
+        scene.environment = V47.ibl.texture;
+        scene.environmentIntensity = MOBILE_TIER ? 0.7 : 0.95;
+      }
+    } catch (e) { /* noop */ }
+    let weather = 'clear', fade = 1.2, fog = null;
+    if (theme === 'village') { weather = 'mist'; fog = { fogDensity: 0.12, fogHeight: 1.6, fogColor: '#9fb2c4' }; }
+    else if (theme === 'field') {
+      const bi = (cfg2 && Number.isFinite(cfg2.fieldBiome)) ? cfg2.fieldBiome : 0;
+      weather = bi === 0 ? 'rain' : 'mist';
+      fade = 1.4;
+      if (bi === 0) fog = { fogDensity: 0.30, fogHeight: 1.9 };
+      else fog = { fogDensity: 0.2, fogHeight: 1.8, fogColor: '#9fb2c4' };
+    } else if (theme === 'crypt' || theme === 'corridor') { weather = 'clear'; fade = 0.8; fog = { fogDensity: 0.06, fogHeight: 1.0 }; }
+    if (V47.weather) {
+      try { V47.weather.setFog({ fogColor: null, fogHeight: null, fogDensity: null }); } catch (e) { /* noop */ }
+      try { V47.weather.setWeather(weather, fade); } catch (e) { /* noop */ }
+      if (fog) { try { V47.weather.setFog(fog); } catch (e) { /* noop */ } }
+      try { V47.weather.setCenter(playerObj.x * WORLD_SCALE, playerObj.z * WORLD_SCALE); } catch (e) { /* noop */ }
+    }
+    if (V47.soundscape) { try { V47.soundscape.setWeather(weather, 1.5); } catch (e) { /* noop */ } }
+    if (V47.godray) {
+      try {
+        const gi = theme === 'village' ? 0.30 : theme === 'field' ? 0.32 : theme === 'abyss' ? 0.26 : 0.28;
+        V47.godrayIntensity = gi;
+        V47.godray.setIntensity(gi);
+        V47.godray.setVisible(true);
+        if (theme === 'village' || theme === 'crypt' || theme === 'corridor') { V47.godray.group.position.set(0, 0, 4.5); V47.godray.group.rotation.y = 0; }
+        else if (theme === 'field') { V47.godray.group.position.set(1.5, 0, 1.0); V47.godray.group.rotation.y = 0.6; }
+        else { V47.godray.group.position.set(0, 0, 3.0); V47.godray.group.rotation.y = 0.25; }
+      } catch (e) { /* noop */ }
+    }
+  }
+
+  /** 적응형 FPS 품질 방어기 — 3단(HIGH/MEDIUM/LOW) 예산 반영 */
+  function applyQualityTier(tier) {
+    V47.tier = tier;
+    const baseCap = MOBILE_TIER ? 1.25 : 1.5;
+    const budgets = PostFxV47.QUALITY_BUDGETS;
+    const b = budgets[tier] || budgets.HIGH;
+    try { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, baseCap) * clamp(b.pixelRatio, 0.66, 1)); resize(); } catch (e) { /* noop */ }
+    qualityBloomMult = tier === 'LOW' ? 0.5 : tier === 'MEDIUM' ? 0.8 : 1;
+    applyBloomStrength();
+    V47.particleScale = clamp(b.particleDensity, 0.32, 1);
+  }
+
+  /** 공격 시작 시 무기 궤적 리본 활성화 */
+  function v47TrailBegin(kind, dur) {
+    if (!V47.trail) return;
+    V47.trailKind = kind || 'attack';
+    V47.trailSpan = Math.max(0.12, dur || 0.28);
+    V47.trailUntil = animTime + V47.trailSpan;
+    V47.trailArc = kind === 'whirl' ? 3.4 : kind === 'smash' ? 1.7 : 1.8;
+    V47.trailReach = kind === 'smash' ? 1.5 : kind === 'whirl' ? 1.7 : 1.25;
+    try {
+      V47.trail.setIntensity(kind === 'whirl' ? 0.42 : 0.3);
+      if (kind === 'whirl') V47.trail.setPreset('flame');
+      else if (curHeroClass === 'mage') V47.trail.setPreset('arcane');
+      else if (curHeroClass === 'rogue') V47.trail.setPreset('emerald');
+      else if (curHeroClass === 'ranger') V47.trail.setPreset('holy');
+      else V47.trail.setPreset('steel');
+    } catch (e) { /* noop */ }
+  }
+
+  /** 무기 궤적 리본 — 공격 중에만 궤적을 밀어 넣고 아니면 페이드 */
+  function updateWeaponTrail() {
+    if (!V47.trail) return;
+    try {
+      if (animTime < V47.trailUntil) {
+        const k = clamp(1 - (V47.trailUntil - animTime) / V47.trailSpan, 0, 1);
+        const baseAng = Math.atan2(playerObj.faceX, playerObj.faceZ);
+        const a = baseAng + lerp(-V47.trailArc * 0.5, V47.trailArc * 0.5, k);
+        const tip = { x: playerObj.x + Math.sin(a) * V47.trailReach, y: 1.16 + Math.sin(k * Math.PI) * 0.14, z: playerObj.z + Math.cos(a) * V47.trailReach };
+        const base = { x: playerObj.x + Math.sin(a) * 0.22, y: 0.94, z: playerObj.z + Math.cos(a) * 0.22 };
+        V47.trail.update(animTime, tip, base);
+      } else V47.trail.update(animTime);
+    } catch (e) { /* noop */ }
+  }
+
+  function collectBlobActors() {
+    const arr = [];
+    arr.push({ x: playerObj.x, z: playerObj.z, width: 1.02, height: 0, opacity: 0.42 });
+    for (const a of allies) if (a.alive) arr.push({ x: a.x, z: a.z, width: 0.86, height: 0, opacity: 0.36 });
+    for (const en of enemies) if (en.alive) arr.push({ x: en.x, z: en.z, width: en.def.boss ? 3.4 : (en.radius || 0.55) * 1.9 + 0.12, height: 0, opacity: en.def.boss ? 0.5 : 0.4 });
+    for (const u of aiUsers) if (u.alive !== false) arr.push({ x: u.x, z: u.z, width: 0.82, height: 0, opacity: 0.32 });
+    for (const n of villageNpcs) arr.push({ x: n.x, z: n.z, width: 0.82, height: 0, opacity: 0.32 });
+    return arr;
+  }
+
+  /** v4.7 매 프레임 갱신 — 날씨·환경음·빛내림·비네팅·카메라쉐이크·풀/물·전투FX·블롭그림자 */
+  function updateV47(dt) {
+    const wx = playerObj.x * WORLD_SCALE, wz = playerObj.z * WORLD_SCALE;
+    if (V47.weather) { try { V47.weather.update(dt, [wx, wz]); } catch (e) { /* noop */ } }
+    if (V47.soundscape) { try { V47.soundscape.update(dt); } catch (e) { /* noop */ } }
+    if (V47.godray) { try { V47.godray.update(animTime); } catch (e) { /* noop */ } }
+    if (V47.vignette) { try { V47.vignette.update(dt); if (rt && rt.maxHp > 0) V47.vignette.setHealth(clamp(rt.hp / rt.maxHp, 0, 1)); } catch (e) { /* noop */ } }
+    if (V47.camRig) { try { V47.camRig.update(vfxStep); } catch (e) { /* noop */ } }
+    if (V47.foliage) { try { V47.foliage.update(animTime); } catch (e) { /* noop */ } }
+    for (const w of V47.water) { try { w.update(animTime); } catch (e) { /* noop */ } }
+    if (V47.splat) {
+      try {
+        const dc = V47.splat.userData && V47.splat.userData.dcSplat;
+        if (dc && dc.uniforms) {
+          dc.uniforms.uSplatTime.value = animTime;
+          const wetN = clamp((V47.wet && V47.wet.wetness != null ? V47.wet.wetness : 0.15), 0, 1);
+          if (dc.uniforms.uWetStrength) dc.uniforms.uWetStrength.value = clamp(0.55 + wetN * 1.05, 0, 2);
+        }
+      } catch (e) { /* noop */ }
+    }
+    updateWeaponTrail();
+    if (V47.sparks) { try { V47.sparks.update(time); } catch (e) { V47.lastErr = 'sparksUpd:' + String(e && e.message || e); } }
+    if (V47.decals) { try { V47.decals.update(time); } catch (e) { V47.lastErr = 'decalsUpd:' + String(e && e.message || e); } }
+    if (V47.blob) { try { V47.blob.update(collectBlobActors()); } catch (e) { /* noop */ } }
+  }
+
+  /** 적 타격 순간 — 격돌 스파크·바닥 데칼·미세 카메라 쉐이크 */
+  function v47HitFx(en, payload) {
+    try {
+      const crit = !!(payload && payload.crit);
+      const source = (payload && payload.source) || 'attack';
+      const heavy = source === 'smash' || source === 'meteor' || source === 'whirlwind';
+      if (V47.sparks) {
+        V47.sparks.setPalette(crit ? 'gold' : source === 'whirlwind' ? 'flame' : 'gold');
+        const power = clamp((crit ? 1.3 : 0.72) + (heavy ? 0.55 : 0), 0.5, 2.2);
+        V47.sparks.fire({ x: en.x, y: (en.height || 1) * 0.62, z: en.z }, { power, normal: { x: en.x - playerObj.x, y: 0.28, z: en.z - playerObj.z }, time });
+      }
+      V47.hitSeq += 1;
+      if (V47.decals && (crit || heavy || V47.hitSeq % 3 === 0)) {
+        V47.decals.spawn(crit || heavy ? 'crack' : 'scorch', { x: en.x, z: en.z }, { radius: crit ? 0.95 : 0.72, rotation: (V47.hitSeq * 1.37) % 6.283, life: crit ? 11 : 8, time });
+      }
+      if (V47.camRig) V47.camRig.addTrauma(crit ? 0.38 : heavy ? 0.34 : 0.2);
+    } catch (e) { V47.lastErr = 'hitFx:' + String(e && e.message || e); }
+  }
+
+  /** 플레이어 피격 — 비네팅 플래시 + 카메라 트라우마 */
+  function v47HurtFx(dmg) {
+    try {
+      const frac = rt && rt.maxHp ? clamp((dmg || 0) / (rt.maxHp * 0.25), 0.35, 1) : 0.6;
+      if (V47.camRig) V47.camRig.addTrauma(0.3 + frac * 0.4);
+      if (V47.vignette) V47.vignette.flash(clamp(0.4 + frac * 0.5, 0.4, 0.95));
+    } catch (e) { /* noop */ }
+  }
+
   /* ── 바닥·벽·소품 빌더 ─────────────────────────────── */
   let floorGroup = null;
   let floorDispose = [];
@@ -827,7 +1272,7 @@ export function createDungeon(canvas, opts = {}) {
       onExplode: (kind, x, y, z) => {
         if (kind === 'fireball') {
           burst(x, y, z, 16, 0xff8a2a, { size: 0.3, speed: 4.2, ttl: 0.4, tex: TEX.glowWarm });
-          spawnRing(x, z, 0xff7a1a, 1.1, 0.32);
+          spawnRing(x, z, 1.1, 0xff7a1a, 0.32);
           flashLight(x, 1.5, z, 4.5, 12, 0xff7a1a);
         } else if (kind === 'meteor') {
           fireBurst(x, z, 2.2);
@@ -915,6 +1360,7 @@ export function createDungeon(canvas, opts = {}) {
     // 정리
     // Batch 5 — 씬 전환 시 에셋/바이옴 핸들 dispose(지오메트리·재질·텍스처 메모리 누수 방지)
     disposeVillageAssets();
+    disposeV47Floor(); // v4.7 — 이전 층의 물·풀/바위·스플랫 재질·전투FX 풀 정리
     villageV4Lights = null; villageV4BuildMs = 0; chokoBlessUntil = 0;
     if (fieldBiome) { try { fieldBiome.dispose(); } catch (e) { /* noop */ } fieldBiome = null; }
     if (projPool) { try { projPool.clear(); } catch (e) { /* noop */ } }
@@ -932,6 +1378,12 @@ export function createDungeon(canvas, opts = {}) {
     floorGroup = new THREE.Group();
     floorRoot.add(floorGroup);
     cfg = nextCfg;
+    // v4.7 — 영웅·동료 스케일 1.45배 상향(모든 테마 공통) — 카메라 16~17m 와 함께 인물이 큼직하고 또렷하게
+    try {
+      player.group.scale.setScalar(ACTOR_SCALE_ALL);
+      if (heroGlow) heroGlow.group.scale.setScalar(ACTOR_SCALE_ALL);
+      for (const a of allies) { if (a.model && a.model.group) a.model.group.scale.setScalar(ACTOR_SCALE_ALL); }
+    } catch (e) { /* noop */ }
     // Batch 6 — 야외 필드 뒤편(북쪽) 마을 성문·성벽 귀환 포탈: "마을 바로 앞에서 시작해 사냥 나가는" 공간 연결
     if (cfg.isField) {
       const gx = cfg.playerStart.x, gz = Math.min(cfg.bounds.z - 1.0, cfg.playerStart.z + 2.4);
@@ -950,7 +1402,12 @@ export function createDungeon(canvas, opts = {}) {
       fieldGate = { x: gx, z: gz, r: 2.6, near: false, group: gateGrp, portalMesh, ring };
     }
     obstacles = cfg.obstacles || [];
-    physWorld = Physics.buildWorld({ bounds: { x: cfg.bounds.x - 0.3, z: cfg.bounds.z - 0.3 }, obstacles });
+    physWorld = Physics.buildWorld({ bounds: { x: cfg.bounds.x - 0.3, z: cfg.bounds.z - 0.3 }, obstacles, aabbs: cfg.aabbs || [], obbs: cfg.obbs || [] });
+    // v4.7 — AI v4.6 길찾기 격자(장애물·회전벽 포함)를 층마다 굼는다
+    // PR #263 DOT REVIEW — 물리 obbs(ry)를 AI aabbs(rot)로 어댑트(회전 규약 동일) + 경로 예산/통계 포함
+    try {
+      V47.ai = NavBridgeV47.createNavState({ bounds: { x: cfg.bounds.x - 0.3, z: cfg.bounds.z - 0.3 }, obstacles, aabbs: cfg.aabbs || [], obbs: cfg.obbs || [] }, { cellSize: 1.5, agentRadius: 0.5 });
+    } catch (e) { V47.ai = null; }
     for (const bub of aiBubbles) clearNode(bub.el);
     aiBubbles.length = 0;
     for (const u of aiUsers) if (u.model && u.model.group) actorRoot.remove(u.model.group);
@@ -1003,6 +1460,9 @@ export function createDungeon(canvas, opts = {}) {
         const pl = new THREE.PointLight(0x59c8ff, 0, 10, 1.8); pl.position.y = 1.8; portalGroup.add(pl); portalGroup.userData.light = pl;
         floorGroup.add(portalGroup);
       }
+      // v4.7 — 야외 필드: 흐르는 개울(stream)·바람 풀포기/바위·IBL·비/안개·은은한 빛내림
+      try { buildFieldV47(cfg); } catch (e) { /* noop */ }
+      try { applyThemeEnvV47('field', cfg); } catch (e) { /* noop */ }
       return;
     }
     // 필드가 아닌 씬 전환 — 바이옴이 바꾼 톤매핑 노출을 기본값으로 되돌린다
@@ -1576,6 +2036,9 @@ export function createDungeon(canvas, opts = {}) {
       villageV4BuildMs = Math.round(performance.now() - v4t0);
       resetTownQuality();
       spawnAiUsersForFloor(); // Batch 3 — 거점 마을 AI 모험가 8명
+      // v4.7 — 마을: 4레이어 스플랫 대지·실사 물웅덩이(puddle)·바람 풀/바위·약한 높이안개(mist)·은은한 빛내림
+      try { buildVillageV47(); } catch (e) { /* noop */ }
+      try { applyThemeEnvV47('village', cfg); } catch (e) { /* noop */ }
     }
 
     // 포탈 (1·2층 — 클리어하면 열린다)
@@ -1641,9 +2104,14 @@ export function createDungeon(canvas, opts = {}) {
       addTorch(-bx * 0.5, 3.2, 0, 1.7, 20, 0xd8c8b0);
       addTorch(bx * 0.5, 3.2, 0, 1.7, 20, 0xd8c8b0);
     }
-    // v4.5 — 마을 한정 캐릭터 스케일 1.28배(히어로·동료·NPC·AI 모험가) — 다른 테마에서는 원래 크기로 복원
+    // v4.7 — 던전(지하묘지·피의 회랑): 4레이어 스플랫 바닥 + 고인 물웅덩이 + IBL(dungeon 프리셋)·은은한 빛내림
+    if (theme !== 'village') {
+      try { buildDungeonV47(theme, cfg); } catch (e) { /* noop */ }
+      try { applyThemeEnvV47(theme, cfg); } catch (e) { /* noop */ }
+    }
+    // v4.5 — 마을 한정 캐릭터 스케일 1.28배(...) → v4.7: 스케일은 buildFloor 진입 시 모든 테마 공통 1.45배로 적용됨
     {
-      const asc = theme === 'village' ? VILLAGE_ACTOR_SCALE : 1;
+      const asc = ACTOR_SCALE_ALL;
       player.group.scale.setScalar(asc);
       if (heroGlow) heroGlow.group.scale.setScalar(asc);
       for (const a of allies) { if (a.model && a.model.group) a.model.group.scale.setScalar(asc); }
@@ -2326,6 +2794,7 @@ export function createDungeon(canvas, opts = {}) {
     }
     syncCameraAspect();
     if (impactFx) impactFx.setViewScale(canvas.height || h || 900, camera.fov);
+    if (V47.sparks) { try { const dpr = renderer.getPixelRatio(); V47.sparks.setViewport(Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr))); } catch (e) { /* noop */ } }
   }
 
   // 캔버스 클릭 — 땅이면 이동, 적이면 추적·공격
@@ -2356,7 +2825,11 @@ export function createDungeon(canvas, opts = {}) {
   document.addEventListener('visibilitychange', () => {
     if (!active) return;
     if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
-    else if (!raf) { lastT = performance.now(); raf = requestAnimationFrame(frame); }
+    else if (!raf) {
+      lastT = performance.now();
+      if (V47.clock) { try { V47.clock.resetOnVisibility(); } catch (e) { /* noop */ } }
+      raf = requestAnimationFrame(frame);
+    }
   });
 
   /* ── 유틸: 충돌·투영·파티클·숫자 ─────────────────────── */
@@ -2434,7 +2907,9 @@ export function createDungeon(canvas, opts = {}) {
       r.rotation.x = -Math.PI / 2;
       fxRoot.add(r);
     }
+    // v4.7 — 풀에서 꺼낸 링은 회전·위치·스케일·불투명도를 항상 초기화해 잔상 없이 새로 시작
     r.visible = true;
+    r.rotation.set(-Math.PI / 2, 0, 0);
     r.material.color.setHex(color);
     r.material.opacity = 0.72;
     r.position.set(x, y, z);
@@ -2449,8 +2924,10 @@ export function createDungeon(canvas, opts = {}) {
       p.t += dt;
       const k = p.t / p.ttl;
       if (k >= 1) {
+        // v4.7 — 바닥 링 잔상 제거: 풀 반환 시 확실히 숨김·불투명도 0·화면 밖으로 치우침
         p.mesh.visible = false;
-        if (p.ring) ringPool.push(p.mesh); else particlePool.push(p.mesh);
+        if (p.mesh.material) p.mesh.material.opacity = 0;
+        if (p.ring) { p.mesh.position.set(0, -50, 0); p.mesh.scale.setScalar(0.001); ringPool.push(p.mesh); } else particlePool.push(p.mesh);
         particles.splice(i, 1);
         continue;
       }
@@ -2969,18 +3446,20 @@ export function createDungeon(canvas, opts = {}) {
     return null;
   }
 
+  const V47_SLOT_KO = { weapon: '무기', helmet: '투구', armor: '갑옷', gloves: '장갑', ring: '반지', boots: '신발', amulet: '장신구' };
   function dropLabelText(drop) {
+    // v4.7 — 콤팩트 한글 전용 드롭 라벨(영문 부제 제거 · 짧은 한글만)
     if (drop.legend) {
       const g = dropGearView(drop);
       const rarity = (Rules.MUSE.Legendary.getRarity(drop.legend.rarity) || {}).name || '전설';
-      return { main: (Rules.GRADE_LABEL[g ? g.grade : 'legendary'] || '전설') + ' : ' + drop.legend.name, sub: rarity + ': ' + drop.legend.name, grade: g ? g.grade : 'legendary' };
+      return { main: drop.legend.name, sub: rarity + ' · ' + (V47_SLOT_KO[(g && g.slot) || 'weapon'] || '장비'), grade: g ? g.grade : 'legendary' };
     }
     if (drop.itemId) {
       const g = Rules.getDungeonGear(drop.itemId);
-      if (g) return { main: Rules.GRADE_LABEL[g.grade] + ' : ' + g.name, sub: Rules.GRADE_EN[g.grade] + ': ' + g.en, grade: g.grade };
+      if (g) return { main: g.name, sub: (Rules.GRADE_LABEL[g.grade] || '일반') + ' · ' + (V47_SLOT_KO[g.slot] || '장비'), grade: g.grade };
     }
-    if (drop.stones > 0) return { main: '은화 ×' + drop.silver + ' · 강화석 ×' + drop.stones, sub: 'GOLD ×' + drop.silver, grade: 'gold' };
-    return { main: '은화 ×' + drop.silver, sub: 'GOLD ×' + drop.silver, grade: 'gold' };
+    if (drop.stones > 0) return { main: '은화 ×' + drop.silver + ' · 강화석 ×' + drop.stones, sub: '', grade: 'gold' };
+    return { main: '은화 ×' + drop.silver, sub: '', grade: 'gold' };
   }
 
   function makeDropObject(drop, x, z) {
@@ -3022,7 +3501,7 @@ export function createDungeon(canvas, opts = {}) {
     const lootIcoOf = (slot, gear) => {
       let f = 'ring.png';
       if (slot === 'weapon') { const nm = String((gear && gear.name || '') + ' ' + (gear && gear.en || '')).toLowerCase(); f = /활|장궁|평궁|단궁|bow/.test(nm) ? 'bow.png' : /지팡이|마법|화염|staff|wand|orb/.test(nm) ? 'staff.png' : /단검|dagger|암살/.test(nm) ? 'dagger.png' : 'sword.png'; }
-      else if (slot === 'helmet') f = 'helm.png'; else if (slot === 'armor') f = 'armor.png'; else if (slot === 'gloves') f = 'shield.png'; else if (slot === 'ring') f = 'ring.png'; else if (slot === 'boots') f = 'armor.png'; else if (slot) f = 'amulet.png';
+      else if (slot === 'helmet') f = 'helm.png'; else if (slot === 'armor') f = 'armor.png'; else if (slot === 'gloves') f = 'gloves.png'; else if (slot === 'ring') f = 'ring.png'; else if (slot === 'boots') f = 'boots.png'; else if (slot) f = 'amulet.png';
       return `<img class="dg-loot-ico" src="./assets/icons/${f}" alt="">`;
     };
     if (fxEl) {
@@ -3030,7 +3509,7 @@ export function createDungeon(canvas, opts = {}) {
       labelEl = document.createElement('button');
       labelEl.type = 'button';
       labelEl.className = 'dg-loot-label grade-' + (drop.grade || 'gold');
-      labelEl.innerHTML = `<b>${lootIcoOf(dropGear && dropGear.slot, dropGear)}${t.main}</b><i>${t.sub}</i>`;
+      labelEl.innerHTML = `<b>${lootIcoOf(dropGear && dropGear.slot, dropGear)}${t.main}</b>` + (t.sub ? `<i>${t.sub}</i>` : '');
       labelEl.dataset.drop = drop.id;
       labelEl.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -3074,6 +3553,11 @@ export function createDungeon(canvas, opts = {}) {
     for (const [id, d] of [...dropObjs]) {
       if (!ids.has(id)) {
         burst(d.x, 0.9, d.z, 10, d.grade === 'legendary' ? 0xffa53a : d.grade === 'rare' ? 0xffd24a : 0xffe08a, { size: 0.25, speed: 4, ttl: 0.5 });
+        // v4.7 — 바닥 링 잔상 제거: 드롭 전용 링·빔을 즉시 숨김·해제한 뒤에 획득 링을 새로 띄운다
+        try {
+          if (d.ring) { d.ring.visible = false; if (d.ring.material) d.ring.material.opacity = 0; if (d.ring.geometry && d.ring.geometry.dispose) d.ring.geometry.dispose(); if (d.ring.material && d.ring.material.dispose) d.ring.material.dispose(); }
+          if (d.beam) { d.beam.visible = false; if (d.beam.material) d.beam.material.opacity = 0; if (d.beam.geometry && d.beam.geometry.dispose) d.beam.geometry.dispose(); if (d.beam.material && d.beam.material.dispose) d.beam.material.dispose(); }
+        } catch (e) { /* noop */ }
         spawnRing(d.x, d.z, 1.1, d.grade === 'legendary' ? 0xff8a2a : 0xffd24a, 0.32);
         clearNode(d.labelEl);
         dropRoot.remove(d.group);
@@ -3165,6 +3649,7 @@ export function createDungeon(canvas, opts = {}) {
       setStrikePose('atk', 0.28);
       onSfx('tap');
       const f = aimDir(sk);
+      v47TrailBegin(curHeroClass === 'ranger' ? 'shot' : 'attack', 0.28);
       if (curHeroClass === 'ranger') {
         heroAttack('shot', 0.58);
         // 궁수 기본 공격 — 장궁 화살 발사(원거리 부채꼴) + 화살 투사체 3D 이펙트
@@ -3197,6 +3682,7 @@ export function createDungeon(canvas, opts = {}) {
       setStrikePose('atk', 0.32);
       heroAttack('shot', 0.62);
       onSfx('whirl');
+      v47TrailBegin('attack', 0.3);
       const f = aimDir(sk);
       const col = cs && cs.color ? cs.color : 0xa8f07a;
       fireArrowVisual(f.x, f.z, col, 34, 0, 1.35);
@@ -3216,6 +3702,7 @@ export function createDungeon(canvas, opts = {}) {
       setStrikePose('whirl', 0.62);
       heroAttack('whirl', 0.68);
       onSfx('whirl');
+      v47TrailBegin('whirl', 0.62);
       const fxCol = cs && cs.color ? cs.color : 0xff7a1a;
       spawnWhirlFx(fxCol);
       flashLight(playerObj.x, 1.8, playerObj.z, 5.5, 14, fxCol);
@@ -3257,6 +3744,7 @@ export function createDungeon(canvas, opts = {}) {
         setStrikePose('smash', 0.42);
         heroAttack('smash', 0.66);
         onSfx('smash');
+        v47TrailBegin('smash', 0.42);
         const tx = playerObj.x + f.x * 2.9, tz = playerObj.z + f.z * 2.9;
         spawnSlash(f, slashCol, 1.3);
         tickQueue.push({ at: now + 0.24, fn: () => {
@@ -3285,6 +3773,7 @@ export function createDungeon(canvas, opts = {}) {
       playerObj.anim.dash = 0.28;
       heroAttack('dash', 0.56);
       onSfx('charge');
+      v47TrailBegin('attack', 0.28);
       spawnSlash(f, cs && cs.color ? cs.color : 0x7fd0ff, 1.15);
       spawnRing(playerObj.x, playerObj.z, 1.0, cs && cs.color ? cs.color : 0x7fd0ff, 0.3);
       if (curHeroClass === 'ranger') fireArrowVisual(f.x, f.z, 0x9fe8c8, 28);
@@ -3308,6 +3797,7 @@ export function createDungeon(canvas, opts = {}) {
       setStrikePose('smash', 0.5);
       heroAttack('smash', 0.7);
       onSfx('smash');
+      v47TrailBegin('smash', 0.5);
       const f = aimDir(sk);
       const tx = clamp(playerObj.x + f.x * Math.min(sk.range || 7, 6.5), -cfg.bounds.x + 1, cfg.bounds.x - 1);
       const tz = clamp(playerObj.z + f.z * Math.min(sk.range || 7, 6.5), -cfg.bounds.z + 1, cfg.bounds.z - 1);
@@ -3532,7 +4022,9 @@ export function createDungeon(canvas, opts = {}) {
     }
     lastHitTarget = en; lastHitT = time;
     const hy = en.def.boss ? 4.6 : en.height * 0.95;
-    floatText(en.x, hy, en.z, roll.crit ? 'CRITICAL ' + dmg : String(dmg), roll.crit ? 'crit' : source === 'smash' || source === 'whirlwind' ? 'skill' : 'hit');
+    // v4.7 — 콤팩트 한글 HUD: 영문 "CRITICAL" 대신 "치명타"
+    floatText(en.x, hy, en.z, roll.crit ? '치명타 ' + dmg : String(dmg), roll.crit ? 'crit' : source === 'smash' || source === 'whirlwind' ? 'skill' : 'hit');
+    if (atkOverride == null && source !== 'debug') v47HitFx(en, { crit: roll.crit, source });
     burst(en.x, en.height * 0.6, en.z, roll.crit ? 10 : 5, roll.crit ? 0xffe08a : 0xff9a4a, { size: roll.crit ? 0.3 : 0.2, speed: 4.5, ttl: 0.35 });
     // 타격감 — 적중 시 지면 균열 + 튀는 스파크(치명타·스킬은 항상, 일반 타격은 확률적)
     burst(en.x, 0.22, en.z, roll.crit ? 8 : 3, roll.crit ? 0xffe08a : 0xffb060, { size: 0.15, speed: 5.5, ttl: 0.28, tex: TEX.glowWarm, grav: 9 });
@@ -3599,6 +4091,7 @@ export function createDungeon(canvas, opts = {}) {
     onSfx('hurt');
     onHurt(dmg);
     shake = Math.max(shake, 0.3);
+    v47HurtFx(dmg);
     onIntent({ type: 'DUNGEON_HIT' }); // Batch 3 시즌 시련 — 피격 직접 기록(보호막 흡수 0 피해는 위에서 반환)
     if (fromX != null) {
       const dx = playerObj.x - fromX, dz = playerObj.z - fromZ, n = Math.hypot(dx, dz) || 1;
@@ -3738,6 +4231,8 @@ export function createDungeon(canvas, opts = {}) {
   }
 
   function updateEnemies(dt) {
+    // v4.7 — 한 프레임(틱)당 공유 A* 탐색 예산 리셋(기본 2회)
+    if (V47.ai) { try { NavBridgeV47.resetPathBudget(V47.ai); } catch (e) { /* noop */ } }
     for (const en of enemies) {
       if (!en.alive) {
         en.deathT += dt;
@@ -3821,8 +4316,17 @@ export function createDungeon(canvas, opts = {}) {
         if (dist > reach) {
           en.aiState = 'chase';
           const sp = def.speed * (en.stagger > 0 ? 0.4 : 1);
-          en.x += (dx / dist) * sp * dt; en.z += (dz / dist) * sp * dt;
-        } else en.aiState = 'engage';
+          let mvx = dx / dist, mvz = dz / dist;
+          // v4.7 — AI v4.6: 직선 시야가 장애물(기등·회전벽)에 막히면 격자 A* 우회 웨이포인트를 따라간다
+          // PR #263 DOT REVIEW — 웨이포인트 0번부터 추종 · 실패도 0.7초 스로틀 · 프레임 공유 탐색 예산(2회)
+          if (V47.ai) {
+            try {
+              const dir = NavBridgeV47.stepChasePath(en, V47.ai, time, px, pz);
+              if (dir) { mvx = dir.x; mvz = dir.z; }
+            } catch (e) { /* noop */ }
+          }
+          en.x += mvx * sp * dt; en.z += mvz * sp * dt;
+        } else { en.aiState = 'engage'; en.v47Path = null; }
         en.cd -= dt;
         if (dist <= def.range + 0.55 && en.cd <= 0) {
           en.windup = def.elite ? 0.52 : en.type === 'corrupted_demon' ? 0.3 : 0.34;
@@ -4334,7 +4838,8 @@ export function createDungeon(canvas, opts = {}) {
   // 핫픽스 — 3단계 카메라 줌(1x 근접 · 2x 표준 · 3x 광각): 시야 배율.
   //   기본 2x(표준) = 기존보다 30% 더 뒤로 → 마을 건물·NPC·필드 적이 한눈에 넓게 보인다.
   let camZoomLevel = 2;
-  const CAM_ZOOM_MULT = { 1: 1.0, 2: 1.30, 3: 1.62 };
+  // v4.7 — 카메라 거리 축소(표준 16~17m): 기본 배율 1.0, 근접 0.82 · 광각 1.25
+  const CAM_ZOOM_MULT = { 1: 0.82, 2: 1.0, 3: 1.25 };
   let portalConsumed = false;
   // Batch 5 — 🤖 자동 사냥(AUTO) · 자동 조준 · 자석 자동 루팅(4.5m)
   let autoHunt = false;
@@ -4501,6 +5006,7 @@ export function createDungeon(canvas, opts = {}) {
     if (impactFx) impactFx.update(vfxStep);
     updateArcFx(vfxStep);
     updateShaderFx(vfxStep);
+    updateV47(dt); // v4.7 — 날씨·환경음·빛내림·비네팅·카메라쉐이크·풀/물·전투FX·블롭그림자
     updateArrows(dt);
     updateAiUsers(dt);
     updateNav(dt);
@@ -4718,8 +5224,8 @@ export function createDungeon(canvas, opts = {}) {
     camTarget.z = lerp(camTarget.z, tz, Math.min(1, dt * 3.2));
     const CAM_PITCH = 40 * Math.PI / 180;
     const CAM_YAW_RATIO = 0.68; // X/Z 오프셋 비율(대각선 요 ≈ 34.2°)
-    const camZoomMult = CAM_ZOOM_MULT[camZoomLevel] || 1.3;
-    const CAM_DIST_BASE = cfg.isBoss ? 19.5 : cfg.isVillage ? 23.0 : 18.4; // v4.5 — 마을 쿼터뷰 카메라를 26→23m 로 당겨 캐릭터·건물이 한눈에 시원하게
+    const camZoomMult = CAM_ZOOM_MULT[camZoomLevel] || 1.0;
+    const CAM_DIST_BASE = cfg.isBoss ? 18.2 : cfg.isVillage ? 17.0 : 16.4; // v4.7 — 약 16~17m로 당거 캐릭터·건물이 큼직하고 또렸하게
     const CAM_DIST = CAM_DIST_BASE * camZoomMult;
     const lookX = camTarget.x * WORLD_SCALE, lookY = 2.0, lookZ = camTarget.z * WORLD_SCALE - 0.8;
     const camHoriz = CAM_DIST * Math.cos(CAM_PITCH), camVert = CAM_DIST * Math.sin(CAM_PITCH);
@@ -4735,9 +5241,16 @@ export function createDungeon(canvas, opts = {}) {
       camera.position.copy(camPos);
     }
     camera.lookAt(lookX, lookY, lookZ);
+    // v4.7 — 전투 FX 카메라 리그(미세 흔들림·롤)를 기본 카메라 위에 합성
+    if (V47.camRig) {
+      try {
+        const sh = V47.camRig.getShake();
+        if (sh.x || sh.y || sh.roll) { camera.position.x += sh.x; camera.position.y += sh.y; camera.rotateZ(sh.roll); }
+      } catch (e) { /* noop */ }
+    }
     camInfo.dist = CAM_DIST; camInfo.pitchDeg = 40; camInfo.yawRatio = CAM_YAW_RATIO; camInfo.zoom = camZoomLevel; camInfo.distBase = CAM_DIST_BASE; camInfo.zoomMult = camZoomMult;
   }
-  const camInfo = { dist: 26, pitchDeg: 40, yawRatio: 0.68, zoom: 2, distBase: 26, zoomMult: 1.3 };
+  const camInfo = { dist: 17, pitchDeg: 40, yawRatio: 0.68, zoom: 2, distBase: 17, zoomMult: 1.0 };
 
   function telemetryRealSec() {
     return Math.max(0, telemetry.realAccum || 0);
@@ -4798,6 +5311,8 @@ export function createDungeon(canvas, opts = {}) {
       telemetry.realAccum += rawDt;
     }
     if (rt) {
+      // v4.7 — CORE v4.6 엔진 클록: 히트스탑·일시정지·탭 복귀 기준선을 3종 시계로 분리 기록
+      if (V47.clock) { try { V47.clock.setPaused(frozen); if (!frozen && hitstopT > 0) V47.clock.hitstop(hitstopT); V47.clock.step(now); } catch (e) { /* noop */ } }
       if (!frozen) {
         // v4.4 히트스탑 — 전투 판정·시계(update)는 그대로 진행(쿨다운·예약 타격·이동/AI 유지)하고,
         // 타격 포즈·캐릭터 애니메이션과 VFX·카메라 쉐이크 연출만 잔여 시간만큼 잠깐 동결한다.
@@ -4818,6 +5333,15 @@ export function createDungeon(canvas, opts = {}) {
     }
     renderFrame();
     renders += 1;
+    // v4.7 — 위기 비네팅(저체력·피격 시 가장자리만 은은히) — 본 렌더 위에 합성
+    if (V47.vignette) {
+      try { V47.vignette.render(renderer); } catch (e) { try { V47.vignette.dispose(); } catch (e2) { /* noop */ } V47.vignette = null; }
+    }
+    // v4.7 — 적응형 FPS 품질 방어기: 45fps 미만 지속 시 3단 강등(HIGH→MEDIUM→LOW), 58fps 이상 안정 시 히스테리시스 복구
+    // PR #263 DOT REVIEW — v47Tune({tier})로 고정한 강제 품질(forcedTier) 중에는 governor 가 덮어쓰지 않는다
+    if (V47.governor && !V47.forcedTier) {
+      try { const tier = V47.governor.update(rawDt * 1000); if (tier && tier !== V47.tier) applyQualityTier(tier); } catch (e) { /* noop */ }
+    }
   }
 
   /* ── 상태 동기화(스토어 → 엔진) ─────────────────────── */
@@ -4935,7 +5459,7 @@ export function createDungeon(canvas, opts = {}) {
       bossLoot: { phase: !!(lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun && lastState.rpg.dungeon.activeRun.bossDefeated && !lastState.rpg.dungeon.activeRun.victory), suctionLeft: +Math.max(0, bossSuctionT).toFixed(2), drops: dropObjs.size },
       batch5: { field: cfg.isField ? cfg.fieldBiome : null, biome: fieldBiome ? fieldBiome.key : null, fieldLayer: !!(fieldBiome && fieldBiome.ground && fieldBiome.ground.material && fieldBiome.ground.material.userData && fieldBiome.ground.material.userData.fieldState), villageAssets: villageAssets ? Object.keys(villageAssets) : [], projectilePool: projPool ? projPool.stats() : null, telemetry: { active: telemetry.active, runId: telemetry.runId, elapsedSec: +telemetryRealSec().toFixed(2) } },
       lights: { amb: ambient.intensity, hemi: hemi.intensity, moon: moon.intensity, fog: scene.fog.density, exp: renderer.toneMappingExposure, torches: torchLights.length },
-      camera: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2), fov: camera.fov, dist: camInfo.dist, pitchDeg: camInfo.pitchDeg, yawRatio: camInfo.yawRatio, zoom: camZoomLevel, zoomMult: camInfo.zoomMult || 1.3, distBase: camInfo.distBase || camInfo.dist,
+      camera: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2), fov: camera.fov, dist: camInfo.dist, pitchDeg: camInfo.pitchDeg, yawRatio: camInfo.yawRatio, zoom: camZoomLevel, zoomMult: camInfo.zoomMult || 1.0, distBase: camInfo.distBase || camInfo.dist,
         aspect: +camera.aspect.toFixed(3), viewOffset: camera.view ? { enabled: !!camera.view.enabled, x: camera.view.offsetX, y: camera.view.offsetY, w: camera.view.width, h: camera.view.height } : null,
         viewport: (() => { try { const v = new THREE.Vector4(); renderer.getViewport(v); return v.toArray().map((n) => +n.toFixed(1)); } catch (e) { return null; } })(), scissorTest: !!(renderer.getScissorTest && renderer.getScissorTest()), scissor: (() => { try { const v = new THREE.Vector4(); renderer.getScissor(v); return v.toArray().map((n) => +n.toFixed(1)); } catch (e) { return null; } })(), canvas: [canvas.width, canvas.height], dpr: renderer.getPixelRatio() },
       nav: navTarget ? { active: true, x: +navTarget.x.toFixed(2), z: +navTarget.z.toFixed(2), dist: +Math.hypot(playerObj.x - navTarget.x, playerObj.z - navTarget.z).toFixed(2), ringVisible: !!(navGroup && navGroup.visible) } : { active: false },
@@ -4951,6 +5475,41 @@ export function createDungeon(canvas, opts = {}) {
         return { tier: DEVICE_TIER, mobile: MOBILE_TIER, buildMs: villageV4BuildMs, tris: Math.round(tris), parts, keys: Object.keys(villageAssets).filter((k) => !!villageAssets[k]), lights: villageV4Lights, night: VILLAGE_V4_NIGHT, fogVisible: false, townId: tw && tw.spec ? tw.spec.id : null, townSpec: tw && tw.spec ? tw.spec.title : null, townCounts: tw && tw.counts ? tw.counts : null, townStats: tw && tw.stats ? tw.stats : null, townLights: tw && tw.lights ? tw.lights.map((l) => ({ kind: l.kind, on: !!(l.light && l.light.visible), base: l.base })) : null, plazaCounts: tw && tw.counts ? tw.counts : null, plazaSpec: tw && tw.spec ? tw.spec.title : null, shrine: villageAssets.shrine && villageAssets.shrine.spec ? { id: villageAssets.shrine.spec.id, stats: villageAssets.shrine.stats, counts: villageAssets.shrine.counts, pos: [villageAssets.shrine.group.position.x, villageAssets.shrine.group.position.z], visible: villageAssets.shrine.group.visible, children: villageAssets.shrine.group.children.map(function (c) { return c.name + '|' + c.type + '|' + (c.visible ? 1 : 0) + '|' + (c.geometry ? c.geometry.attributes.position.count : 0); }) } : null, env: !!scene.environment, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, programs: renderer.info.programs ? renderer.info.programs.length : 0 } };
       })() : null,
       fieldGate: fieldGate ? { x: fieldGate.x, z: fieldGate.z, r: fieldGate.r, near: !!fieldGate.near } : null,
+      // v4.7 — DARK ENGINE v4.6/v4.7 통합 상태
+      v47: (() => {
+        try {
+          return {
+            ibl: V47.ibl ? { preset: V47.iblPreset, attached: !!(V47.ibl.texture && scene.environment === V47.ibl.texture) } : null,
+            blob: V47.blob ? V47.blob.stats() : null,
+            weather: V47.weather ? { preset: V47.weather.getWeather(), wet: V47.weather.getWetGround() } : null,
+            soundscape: V47.soundscape ? (() => { const s = V47.soundscape.getState(); return { supported: s.supported, unlocked: s.unlocked, preset: s.preset, rain: s.mix.rain, wind: s.mix.wind }; })() : null,
+            godray: V47.godray ? { preset: V47.godray.preset, intensity: V47.godray.getIntensity(), visible: V47.godray.group.visible, drawCalls: V47.godray.stats.drawCalls } : null,
+            vignette: V47.vignette ? V47.vignette.getState() : null,
+            governor: V47.governor ? V47.governor.getStats() : null,
+            trail: V47.trail ? { preset: V47.trail.getPreset(), samples: V47.trail.getSampleCount(), active: animTime < V47.trailUntil } : null,
+            sparks: V47.sparks ? { active: V47.sparks.getActiveCount(), palette: V47.sparks.getPalette() } : null,
+            decals: V47.decals ? { active: V47.decals.getActiveCount(time) } : null,
+            camRig: V47.camRig ? { trauma: +V47.camRig.getTrauma().toFixed(3) } : null,
+            clock: V47.clock ? { simTime: +V47.clock.simTime.toFixed(2), battleTime: +V47.clock.battleTime.toFixed(2), hitstopMs: +V47.clock.hitstopMs.toFixed(1), stats: V47.clock.stats } : null,
+            splat: V47.splat ? { kind: V47.splatKind, patched: !!(V47.splat.userData && V47.splat.userData.dcSplat && V47.splat.userData.dcSplat.state && V47.splat.userData.dcSplat.state.patched), missing: V47.splat.userData && V47.splat.userData.dcSplat ? V47.splat.userData.dcSplat.state.lastMissing : null } : null,
+            water: V47.water.length, waterPresets: V47.water.map((w) => w.preset),
+            foliage: V47.foliage ? V47.foliage.getStats() : null,
+            ai: V47.ai && V47.ai.grid ? {
+              cols: V47.ai.grid.cols, rows: V47.ai.grid.rows, walkable: V47.ai.grid.walkableCount, blocked: V47.ai.grid.blockedCount,
+              circles: V47.ai.grid.circles.length, boxes: V47.ai.grid.boxes.length,
+              adaptedAabbs: V47.ai.adaptedAabbs, adaptedObbs: V47.ai.adaptedObbs,
+              pathBudget: V47.ai.pathBudgetPerFrame, pathFrameCalls: V47.ai.pathFrameCalls, pathMaxFrameCalls: V47.ai.pathMaxFrameCalls,
+              pathTotalCalls: V47.ai.pathTotalCalls, pathFailCalls: V47.ai.pathFailCalls, pathBudgetSkips: V47.ai.pathBudgetSkips,
+            } : null,
+            webglSafety: V47.webglSafety ? { webgl2: V47.webglSafety.webgl2, halfFloatFboComplete: V47.webglSafety.halfFloatFboComplete, reason: V47.webglSafety.reason } : null,
+            tier: V47.tier, forcedTier: V47.forcedTier || null, autoTier: !V47.forcedTier,
+            qualityBloomMult: +qualityBloomMult.toFixed(2), bloomStrength: bloom ? +bloom.strength.toFixed(3) : null, bloomActive: !!(composer && bloom && !basicFallback),
+            particleScale: +V47.particleScale.toFixed(2),
+            lastErr: V47.lastErr || null, hitSeq: V47.hitSeq,
+            actorScale: +(player.group.scale.x || 1).toFixed(2), camDistBase: camInfo.distBase,
+          };
+        } catch (e) { return { error: String(e && e.message || e) }; }
+      })(),
       runId: currentRunId, time: +time.toFixed(2), frames, renders,
       player: { x: +playerObj.x.toFixed(2), z: +playerObj.z.toFixed(2), hp: rt ? rt.hp : 0, mp: rt ? Math.round(rt.mp) : 0, maxHp: rt ? rt.maxHp : 0, maxMp: rt ? rt.maxMp : 0, faceX: +playerObj.faceX.toFixed(2), faceZ: +playerObj.faceZ.toFixed(2) },
       // Batch 6 — 절차적 모션 검수용: 대기/이동/공격 포즈 값(호흡·바운스·기울임·좌우 반전)을 그대로 노출한다.
@@ -4959,7 +5518,7 @@ export function createDungeon(canvas, opts = {}) {
         const mp = (m) => ({ bodyY: +(m.body.position.y || 0).toFixed(3), scaleY: +m.body.scale.y.toFixed(3), roll: +(m.poseRoll || 0).toFixed(3), lean: +(m.poseLean || 0).toFixed(3), flip: m.spriteMesh && m.spriteMesh.scale.x < 0 ? -1 : 1, rotZ: +(m.spriteMesh ? m.spriteMesh.rotation.z : 0).toFixed(3) });
         return { player: mp(player), enemy: a0 ? mp(a0.model) : null, ally: al0 ? mp(al0.model) : null, playerBodyX: +(player.body.position.x || 0).toFixed(3) };
       })(),
-      enemies: enemies.map((e) => ({ id: e.id, type: e.type, x: +e.x.toFixed(2), z: +e.z.toFixed(2), hp: e.hp, maxHp: e.maxHp, alive: e.alive, enraged: e.enraged, aiState: e.aiState, targetId: e.targetId, marked: +(e.marked || 0).toFixed(1) })),
+      enemies: enemies.map((e) => ({ id: e.id, type: e.type, x: +e.x.toFixed(2), z: +e.z.toFixed(2), hp: e.hp, maxHp: e.maxHp, alive: e.alive, enraged: e.enraged, aiState: e.aiState, targetId: e.targetId, marked: +(e.marked || 0).toFixed(1), v47PathI: e.v47PathI == null ? null : e.v47PathI, v47PathT: e.v47PathT == null ? null : +e.v47PathT.toFixed(2), v47PathOk: e.v47Path ? !!e.v47Path.ok : null, v47PathLen: e.v47Path && Array.isArray(e.v47Path.path) ? e.v47Path.path.length : 0, v47PathReason: e.v47Path ? e.v47Path.reason : null })),
       allies: allies.map((a) => ({ id: a.id, hp: Math.round(a.hp), maxHp: a.maxHp, alive: a.alive, ai: a.ai, block: +Math.max(0, a.block).toFixed(2), x: +a.x.toFixed(2), z: +a.z.toFixed(2), healCd: +Math.max(0, a.healCd).toFixed(1) })),
       alive: enemies.filter((e) => e.alive).length, total: enemies.length,
       drops: [...dropObjs.values()].map((d) => ({ x: +d.x.toFixed(2), z: +d.z.toFixed(2), grade: d.grade, itemId: d.itemId })),
@@ -5015,6 +5574,30 @@ export function createDungeon(canvas, opts = {}) {
     isAutoHunt() { return autoHunt; },
     /** Batch 5 — QA/튜닝: 안개 레이어·블룸·노출을 즉시 조정(실화면 검수용). */
     tuneFx(o = {}) { if (o.fogVisible != null && shaderFx.fogGroup) shaderFx.fogGroup.visible = !!o.fogVisible; if (o.bloom != null) bloomCtl.strength = +o.bloom; if (o.bloomThreshold != null) bloomCtl.threshold = +o.bloomThreshold; if (o.exposure != null) renderer.toneMappingExposure = +o.exposure; if (o.shaderExposure != null) shaderFx.shared.uExposure.value = +o.shaderExposure; if (o.rimIntensity != null && player.uniforms && player.uniforms.uRimIntensity) player.uniforms.uRimIntensity.value = +o.rimIntensity; return true; },
+    /** QA/검수 — v4.7 DARK ENGINE 통합 상태 요약·튜닝 */
+    v47() { return debug().v47; },
+    v47Tune(o = {}) {
+      if (o.godrayIntensity != null && V47.godray) { const v = +o.godrayIntensity; if (v >= 0 && v <= 3) { V47.godrayIntensity = v; V47.godray.setIntensity(v); } }
+      if (o.godrayVisible != null && V47.godray) V47.godray.setVisible(!!o.godrayVisible);
+      if (o.weather && V47.weather) V47.weather.setWeather(String(o.weather), o.fadeSec == null ? 0 : +o.fadeSec);
+      if (o.soundscapeVol != null && V47.soundscape) V47.soundscape.setMasterVolume(+o.soundscapeVol);
+      // PR #263 DOT REVIEW — 강제 품질(forcedTier)과 자동 governor 모드 분리
+      if (o.tier === 'auto' || o.autoTier === true) {
+        V47.forcedTier = null;
+        try { if (V47.governor) V47.governor.reset(); } catch (e) { /* noop */ }
+        applyQualityTier(V47.governor ? V47.governor.getTier() : 'HIGH');
+      } else if (o.tier && PostFxV47.QUALITY_BUDGETS[o.tier]) {
+        V47.forcedTier = o.tier;
+        try { if (V47.governor) V47.governor.reset(); } catch (e) { /* noop */ }
+        applyQualityTier(o.tier);
+      } else if (o.autoTier === false) {
+        V47.forcedTier = V47.tier;
+      }
+      if (o.vignetteFlash != null && V47.vignette) V47.vignette.flash(+o.vignetteFlash);
+      if (o.vignetteMode && V47.vignette) V47.vignette.setMode(String(o.vignetteMode));
+      if (o.wet != null && V47.weather) V47.wet = { wetness: +o.wet };
+      return debug().v47;
+    },
     /** QA: 렌더 없이 게임 시간을 진행(헤드리스 SwiftShader 저프레임 대응) */
     simulate(sec) { const n = Math.min(600, Math.round((+sec || 0) * 60)); for (let i = 0; i < n; i++) update(1 / 60); onHud(makeHudSnapshot()); return +time.toFixed(2); },
     // QA 전용 — v4.3 3D 히어로 핸들(테스트·검증 스크립트에서 내부 상태 확인용)
@@ -5059,6 +5642,20 @@ export function createDungeon(canvas, opts = {}) {
       try { if (townEnvRT) { townEnvRT.dispose(); townEnvRT = null; scene.environment = null; } } catch (e) { /* noop */ }
       try { if (fieldBiome) fieldBiome.dispose(); } catch (e) { /* noop */ }
       try { if (projPool) projPool.dispose(); } catch (e) { /* noop */ }
+      // v4.7 — DARK ENGINE v4.6/v4.7 핸들 정리
+      try { disposeV47Floor(); } catch (e) { /* noop */ }
+      try { if (V47.ibl) V47.ibl.dispose(); } catch (e) { /* noop */ }
+      try { if (V47.blob) V47.blob.dispose(); } catch (e) { /* noop */ }
+      try { if (V47.weather) V47.weather.dispose(); } catch (e) { /* noop */ }
+      try { if (V47.soundscape) V47.soundscape.dispose(); } catch (e) { /* noop */ }
+      try { if (V47.godray) V47.godray.dispose(); } catch (e) { /* noop */ }
+      try { if (V47.vignette) V47.vignette.dispose(); } catch (e) { /* noop */ }
+      try { if (V47.governor) V47.governor.dispose(); } catch (e) { /* noop */ }
+      try { if (V47.trail) V47.trail.dispose(); } catch (e) { /* noop */ }
+      try { if (V47.sparks) V47.sparks.dispose(); } catch (e) { /* noop */ }
+      try { if (V47.decals) V47.decals.dispose(); } catch (e) { /* noop */ }
+      try { if (V47.camRig) V47.camRig.dispose(); } catch (e) { /* noop */ }
+      try { if (V47.clock && V47.clock.dispose) V47.clock.dispose(); } catch (e) { /* noop */ }
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       composer?.dispose?.();

@@ -36,6 +36,16 @@ export const MODULE_VERSION = '47.0.0';
 
 const DEG = Math.PI / 180;
 const TAU = Math.PI * 2;
+/* r169(본편 벤더) 호환 — r154+ 에서 encodings_fragment 청크가 colorspace_fragment 로 바뀌었다.
+   r147(구 테스트 벤더)에서는 원문 그대로 반환해 SHADER_SOURCES 동일성 검사를 유지한다. */
+function compatFragmentShader(THREE, src) {
+  try {
+    if (THREE && THREE.ShaderChunk && THREE.ShaderChunk.colorspace_fragment && !THREE.ShaderChunk.encodings_fragment) {
+      return String(src).replace(/#include <encodings_fragment>/g, '#include <colorspace_fragment>');
+    }
+  } catch (e) { /* noop */ }
+  return src;
+}
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const isFiniteNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const lumaOf = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -732,7 +742,7 @@ export function createRealisticWater(THREE, opts) {
   const material = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: WATER_VERTEX_SHADER,
-    fragmentShader: WATER_FRAGMENT_SHADER,
+    fragmentShader: compatFragmentShader(THREE, WATER_FRAGMENT_SHADER),
     transparent: true,
     depthWrite: false,
     depthTest: true,
