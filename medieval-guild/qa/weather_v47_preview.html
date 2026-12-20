@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_weather_v47 preview — HEIGHT FOG · RAIN RIPPLES · SNOW · AMBIENCE</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05070d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; position: fixed; inset: 0; width: 100vw; height: 100vh; }
+  #hud { position: fixed; inset: 0; pointer-events: none; color: #e8dcc3;
+    font-family: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; }
+  .mono { font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+  #top { position: absolute; left: 0; right: 0; top: 0; padding: 20px 40px 26px 40px; display: flex; align-items: baseline; gap: 20px;
+    background: linear-gradient(180deg, rgba(4,7,12,0.86) 0%, rgba(4,7,12,0.62) 58%, rgba(4,7,12,0) 100%); }
+  #top .brand { font-size: 32px; font-weight: 800; letter-spacing: 1px; color: #f2e4c8; }
+  #top .brand span { color: #e8b06a; }
+  #top .title { font-size: 19px; letter-spacing: 2.6px; color: #e8b06a; font-weight: 700; }
+  #top .sub { margin-left: auto; font-size: 12.5px; color: #c3d0e2; text-align: right; line-height: 1.45; background: rgba(7, 11, 18, 0.78);
+    border: 1px solid rgba(232, 176, 106, 0.18); border-radius: 8px; padding: 6px 12px; }
+  #top .sub b { color: #ecd9b8; font-weight: 600; }
+  #glBadge { position: absolute; left: 40px; top: 76px; font-size: 12px; color: #8fd18a; letter-spacing: 0.5px; text-shadow: 0 1px 4px rgba(0,0,0,0.9); }
+  #glBadge.err { color: #ff8a7a; }
+
+  .divider { position: absolute; top: 0; bottom: 0; width: 1px; background: linear-gradient(180deg, rgba(232,176,106,0.05), rgba(232,176,106,0.32), rgba(232,176,106,0.05)); }
+
+  .panelLabel { position: absolute; top: 102px; max-width: 580px; padding: 7px 16px 10px 12px; border-radius: 9px;
+    background: linear-gradient(95deg, rgba(6, 10, 16, 0.80) 0%, rgba(6, 10, 16, 0.58) 70%, rgba(6, 10, 16, 0.0) 100%); }
+  .panelLabel .num { font-size: 13px; letter-spacing: 2px; color: #e8b06a; font-weight: 700; }
+  .panelLabel .name { font-size: 24px; font-weight: 800; color: #f4ead6; letter-spacing: 0.4px; margin-top: 2px; text-shadow: 0 2px 10px rgba(0,0,0,0.75); }
+  .panelLabel .tag { display: inline-block; margin-top: 7px; font-size: 12px; letter-spacing: 0.6px; color: #c9d6e6;
+    background: rgba(8, 13, 22, 0.72); border: 1px solid rgba(232, 176, 106, 0.28); border-radius: 5px; padding: 3px 9px; }
+  .panelLabel .tag b { color: #ffd9a0; }
+  .panelLabel .chip { display: inline-block; margin-left: 6px; font-size: 11.5px; letter-spacing: 0.3px; padding: 3px 9px; border-radius: 5px;
+    background: rgba(8, 13, 22, 0.72); border: 1px solid rgba(143, 209, 138, 0.35); color: #a9e3a4; }
+
+  .card { position: absolute; background: rgba(8, 12, 21, 0.78); border: 1px solid rgba(232, 176, 106, 0.17); border-radius: 10px;
+    padding: 13px 16px; box-shadow: 0 8px 30px rgba(0,0,0,0.45); backdrop-filter: blur(4px); }
+  .card h2 { margin: 0 0 8px 0; font-size: 12.5px; letter-spacing: 1.6px; color: #e8b06a; font-weight: 700; display: flex; align-items: baseline; justify-content: space-between; }
+  .card h2 small { font-size: 10.5px; color: #7f8aa3; letter-spacing: 0.5px; font-weight: 500; }
+
+  #mixCard { left: 24px; bottom: 22px; width: 690px; }
+  .mixTable { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  .mixTable th { text-align: left; color: #7f8aa3; font-weight: 500; padding: 2px 4px; letter-spacing: 0.4px; border-bottom: 1px solid rgba(255,255,255,0.07); }
+  .mixTable td { padding: 3px 4px; color: #cbd5e4; border-bottom: 1px solid rgba(255,255,255,0.04); }
+  .mixTable td.k { color: #8d99b1; }
+  .mixTable td.v { font-family: ui-monospace, Menlo, Consolas, monospace; color: #f0e3c8; }
+  .mixTable td.hi { color: #ffd9a0; font-weight: 700; }
+  #audioLine { margin-top: 8px; font-size: 11.5px; color: #9fb4d8; display: flex; gap: 16px; flex-wrap: wrap; }
+  #audioLine b { color: #d8c8a8; font-weight: 600; }
+  .audioBar { display: inline-block; width: 54px; height: 6px; background: rgba(255,255,255,0.08); border-radius: 3px; vertical-align: middle; overflow: hidden; margin: 0 4px 0 3px; }
+  .audioBar i { display: block; height: 100%; background: linear-gradient(90deg, #5f8fbf, #a8d0f0); width: 0%; }
+
+  #chkCard { right: 24px; bottom: 22px; width: 548px; }
+  #chkList { column-count: 2; column-gap: 16px; max-height: 200px; overflow: hidden; }
+  .chkrow { font-size: 11px; padding: 1.6px 0; display: flex; gap: 6px; align-items: baseline; color: #b9c3d6; break-inside: avoid; }
+  .chkrow .ic { width: 11px; color: #8fd18a; font-weight: 800; }
+  .chkrow.bad .ic { color: #e07a6a; } .chkrow.bad { color: #e09a8a; }
+  .chkrow span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 198px; }
+
+  #foot { position: absolute; left: 40px; right: 40px; bottom: 6px; display: flex; justify-content: space-between; font-size: 10.5px; color: #5f6a80; letter-spacing: 0.4px; }
+  #foot b { color: #8f8a78; font-weight: 600; }
+</style>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.7 날씨·환경음 모듈 미리보기 (1920×1080 · 3분할)
+     실제 three.min.js r147 WebGL2 + 실제 모듈(darkchoco_weather_v47.js)로
+     좌: 높이 안개 숲(mist) · 중: 빗줄기 + 바닥 빗물 파문 + 젖은 지면 콜백(rain) · 우: 설산 눈보라(snow) 실렌더.
+     qa/smoke_darkchoco_weather_v47.py 가 이 페이지를 열어 window.__W47.checks 검증 + 1컷 저장. -->
+<canvas id="gl" width="1920" height="1080"></canvas>
+<div id="hud">
+  <header id="top">
+    <div class="brand">DARK ENGINE <span>v4.7</span></div>
+    <div class="title">WEATHER · HEIGHT FOG · RAIN RIPPLES · SNOW · AMBIENCE</div>
+    <div class="sub"><b>Three.js r147 WebGL2 실렌더</b> · 3분할 실장면 비교<br>높이 안개(y&lt;3.2m) · 1드로우콜 빗줄기 · InstancedMesh 파문 · 회전 눈송이</div>
+  </header>
+  <div id="glBadge">● WebGL2 r147</div>
+  <div class="divider" style="left:640px"></div>
+  <div class="divider" style="left:1280px"></div>
+
+  <div class="panelLabel" style="left:24px">
+    <div class="num">① HEIGHT FOG FOREST</div>
+    <div class="name">높이 안개 숲</div>
+    <div class="tag"><b>mist</b> · fogHeight 2.70m · 7-layer · y&lt;3.2m</div>
+  </div>
+  <div class="panelLabel" style="left:664px">
+    <div class="num">② RAIN + RIPPLES</div>
+    <div class="name">빗줄기 · 바닥 빗물 파문</div>
+    <div class="tag"><b>rain</b> · 1콜 빗줄기 1400 · InstancedMesh 파문 320</div>
+    <div class="chip" id="wetChip">onWetGround → —</div>
+  </div>
+  <div class="panelLabel" style="left:1304px">
+    <div class="num">③ SNOW BLIZZARD</div>
+    <div class="name">설산 눈보라</div>
+    <div class="tag"><b>snow</b> · 회전 눈송이 1100 · 찬 공기 틴트</div>
+  </div>
+
+  <div id="mixCard" class="card">
+    <h2>WEATHER MIX <small id="mixSub">createWeatherSystem · 실시간 전이 상태</small></h2>
+    <table class="mixTable" id="mixTable"></table>
+    <div id="audioLine"></div>
+  </div>
+
+  <div id="chkCard" class="card">
+    <h2>REAL r147 CHECKS <small id="chkSum">0 / 0 PASS</small></h2>
+    <div id="chkList"></div>
+  </div>
+
+  <footer id="foot">
+    <div><b>darkchoco_weather_v47.js</b> — 독립 모듈 · 본편 무수정 · <span id="footStats">frames 0</span></div>
+    <div>qa/weather_v47_preview.html · smoke_darkchoco_weather_v47.py</div>
+  </footer>
+</div>
+
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+<script type="module">
+import {
+  MODULE_ID, MODULE_VERSION, WEATHER_KEYS, WEATHER_PRESETS, FOG_HEIGHT_MAX, FOG_LAYER_MAX_Y,
+  RIPPLE_RATE_SCALE, createWeatherSystem, createAmbientSoundscape, resolveWeatherMix, blendWeatherMix,
+} from '../src/dungeon/darkchoco_weather_v47.js';
+
+const W = 1920, H = 1080, PANEL_W = 640;
+const V = window.__W47 = {
+  ready: false, error: null, checks: [], stats: {}, frames: 0, glError: -1,
+  moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: (window.THREE && window.THREE.REVISION) || 'none',
+};
+function check(name, ok, detail) {
+  V.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) });
+}
+const near = (a, b, eps = 1e-3) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= eps;
+
+try {
+  const THREE = window.THREE;
+  if (!THREE) throw new Error('THREE global missing (three.min.js r147 load failed)');
+  V.threeRev = THREE.REVISION;
+
+  /* ════════════════════════ 렌더러 ════════════════════════ */
+  const glCanvas = document.getElementById('gl');
+  const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.setScissorTest(true);
+  renderer.info.autoReset = false;
+  V.renderer = renderer;
+
+  /* ════════════════════════ 유틸 ════════════════════════ */
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  // r147 은 Color 를 선형 공간으로 그대로 사용한다 — sRGB hex 를 선형으로 변환해 어두운 톤을 정확히 낸다.
+  const stdMat = (color, roughness = 0.85, metalness = 0.0, extra = {}) => {
+    const m = new THREE.MeshStandardMaterial(Object.assign({ roughness, metalness }, extra));
+    m.color.setHex(color).convertSRGBToLinear();
+    return m;
+  };
+
+  function makeCanvasTexture(S, draw, repeatX = 3, repeatY = 3) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = S;
+    const g = cv.getContext('2d');
+    draw(g, S);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  /* ── 절차적 지면 텍스처 3종 (외부 텍스처 파일 0) ── */
+  function drawCobble(g, S) {
+    g.fillStyle = '#0d1218'; g.fillRect(0, 0, S, S);
+    const rnd = mulberry32(4242);
+    const cols = 13, rows = 13, cw = S / cols, ch = S / rows;
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        const ox = (r % 2 ? cw * 0.5 : 0);
+        const cx = ((c * cw + ox + cw * 0.5 + (rnd() - 0.5) * 10) % S + S) % S;
+        const cy = ((r * ch + ch * 0.5 + (rnd() - 0.5) * 8) % S + S) % S;
+        const rx = cw * 0.45 + rnd() * 6, ry = ch * 0.42 + rnd() * 4;
+        const tone = 40 + Math.floor(rnd() * 36);
+        for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) {
+          if (cx + dx < -cw || cx + dx > S + cw || cy + dy < -ch || cy + dy > S + ch) continue;
+          g.fillStyle = `rgb(${tone},${tone + 4},${tone + 9})`;
+          g.beginPath(); g.ellipse(cx + dx, cy + dy, rx, ry, 0, 0, Math.PI * 2); g.fill();
+          g.fillStyle = `rgba(180,198,216,${0.035 + rnd() * 0.05})`;
+          g.beginPath(); g.ellipse(cx + dx - rx * 0.18, cy + dy - ry * 0.26, rx * 0.52, ry * 0.4, 0, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = 'rgba(5,8,12,0.62)'; g.lineWidth = 4;
+          g.beginPath(); g.ellipse(cx + dx, cy + dy, rx, ry, 0, 0, Math.PI * 2); g.stroke();
+        }
+      }
+    }
+    for (let i = 0; i < 2600; i += 1) {
+      const x = rnd() * S, y = rnd() * S, a = 0.04 + rnd() * 0.09;
+      g.fillStyle = rnd() > 0.5 ? `rgba(226,238,250,${a})` : `rgba(0,0,0,${a})`;
+      g.fillRect(x, y, 2, 2);
+    }
+  }
+  function drawForestFloor(g, S) {
+    g.fillStyle = '#121c12'; g.fillRect(0, 0, S, S);
+    const rnd = mulberry32(9191);
+    const cols = ['rgba(30,56,30,', 'rgba(38,64,34,', 'rgba(22,38,20,', 'rgba(48,42,26,', 'rgba(16,24,16,'];
+    for (let i = 0; i < 900; i += 1) {
+      const x = rnd() * S, y = rnd() * S, r = 10 + rnd() * 44;
+      const c = cols[Math.floor(rnd() * cols.length)];
+      const grd = g.createRadialGradient(x, y, 0, x, y, r);
+      grd.addColorStop(0, c + (0.22 + rnd() * 0.25) + ')');
+      grd.addColorStop(1, c + '0)');
+      g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+    for (let i = 0; i < 1400; i += 1) {
+      const x = rnd() * S, y = rnd() * S;
+      g.fillStyle = rnd() > 0.45 ? 'rgba(118,132,64,0.28)' : 'rgba(26,20,12,0.4)';
+      g.beginPath(); g.ellipse(x, y, 1.5 + rnd() * 3, 0.8 + rnd() * 1.6, rnd() * 3.14, 0, Math.PI * 2); g.fill();
+    }
+  }
+  function drawSnowGround(g, S) {
+    g.fillStyle = '#b8c8d8'; g.fillRect(0, 0, S, S);
+    const rnd = mulberry32(7373);
+    for (let i = 0; i < 650; i += 1) {
+      const x = rnd() * S, y = rnd() * S, r = 16 + rnd() * 70;
+      const grd = g.createRadialGradient(x, y, 0, x, y, r);
+      const light = rnd() > 0.5;
+      grd.addColorStop(0, light ? 'rgba(226,238,250,0.45)' : 'rgba(140,164,188,0.42)');
+      grd.addColorStop(1, light ? 'rgba(226,238,250,0)' : 'rgba(140,164,188,0)');
+      g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+    for (let i = 0; i < 900; i += 1) {
+      g.fillStyle = `rgba(240,248,255,${0.3 + rnd() * 0.45})`;
+      g.fillRect(rnd() * S, rnd() * S, 1.6, 1.6);
+    }
+    for (let i = 0; i < 26; i += 1) {
+      const x = rnd() * S, y = rnd() * S, r = 8 + rnd() * 22;
+      g.fillStyle = 'rgba(120,134,150,0.34)';
+      g.beginPath(); g.ellipse(x, y, r, r * 0.6, rnd() * 3, 0, Math.PI * 2); g.fill();
+    }
+  }
+
+  /* ── 지면 메쉬 ── */
+  function makeGround(tex, roughness = 0.94) {
+    const geo = new THREE.PlaneGeometry(26, 26, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mat = stdMat(0xffffff, roughness, 0.0, { map: tex });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'ground';
+    return mesh;
+  }
+
+  /* ── 빗물 웅덩이 오버레이 셰이더 (onWetGround 콜백 연동) ── */
+  function makePuddleOverlay() {
+    const geo = new THREE.PlaneGeometry(26, 26, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 }, uWet: { value: 0 }, uPuddle: { value: 0 }, uGloss: { value: 0 },
+        uSky: { value: [0.062, 0.098, 0.148] }, uDark: { value: [0.008, 0.015, 0.026] },
+      },
+      transparent: true, depthWrite: false, depthTest: true,
+      vertexShader: [
+        'varying vec2 vUv;', 'varying vec2 vWXZ;',
+        'void main() {',
+        '  vUv = uv;',
+        '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+        '  vWXZ = wp.xz;',
+        '  gl_Position = projectionMatrix * viewMatrix * wp;',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'varying vec2 vUv;', 'varying vec2 vWXZ;',
+        'uniform float uTime;', 'uniform float uWet;', 'uniform float uPuddle;', 'uniform float uGloss;',
+        'uniform vec3 uSky;', 'uniform vec3 uDark;',
+        'float hash12(vec2 p) {',
+        '  vec3 p3 = fract(vec3(p.xyx) * 0.1031);',
+        '  p3 += dot(p3, p3.yzx + 33.33);',
+        '  return fract((p3.x + p3.y) * p3.z);',
+        '}',
+        'float vnoise(vec2 p) {',
+        '  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);',
+        '  float a = hash12(i); float b = hash12(i + vec2(1.0, 0.0)); float c = hash12(i + vec2(0.0, 1.0)); float d = hash12(i + vec2(1.0, 1.0));',
+        '  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);',
+        '}',
+        'float fbm3(vec2 p) {',
+        '  float v = 0.0; float amp = 0.56;',
+        '  for (int i = 0; i < 3; i++) { v += amp * vnoise(p); p = p * 2.07 + vec2(13.1, 7.7); amp *= 0.5; }',
+        '  return v;',
+        '}',
+        'void main() {',
+        '  vec2 p = vWXZ * 0.42;',
+        '  vec2 warp = vec2(vnoise(p * 0.6 + 2.3), vnoise(p * 0.6 - 5.1)) - 0.5;',
+        '  vec2 q = p + warp * 0.9;',
+        '  float n = fbm3(q + 3.7);',
+        '  float n2 = fbm3(q * 2.1 + vec2(uTime * 0.03, uTime * 0.012));',
+        '  float mixed = n * 0.72 + n2 * 0.38;',
+        '  float threshold = mix(0.98, 0.40, uPuddle);',
+        '  float mask = smoothstep(threshold, threshold + 0.028, mixed);',
+        '  mask *= 1.0 - smoothstep(0.72, 1.0, length(vUv - 0.5) * 2.0);',
+        '  // 하늘 반사 그라디언트 + 미세 잔물결 하이라이트',
+        '  float refl = clamp(0.12 + 0.55 * n2 + 0.35 * uGloss, 0.0, 1.0);',
+        '  vec3 col = mix(uDark, uSky, refl);',
+        '  float shimmer = pow(vnoise(q * 9.0 + vec2(uTime * 0.6, -uTime * 0.45)), 8.0);',
+        '  col += vec3(0.6, 0.72, 0.86) * shimmer * (0.25 + 0.8 * uGloss);',
+        '  float sheen = 5.0e-2 * uWet * (0.5 + 0.5 * n2);',
+        '  float alpha = clamp(mask * (0.42 + 0.30 * uPuddle) + sheen * (1.0 - mask), 0.0, 0.86);',
+        '  if (alpha < 0.004) discard;',
+        '  gl_FragColor = vec4(col, alpha);',
+        '  #include <tonemapping_fragment>',
+        '  #include <encodings_fragment>',
+        '}',
+      ].join('\n'),
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'puddle_overlay';
+    mesh.position.y = 0.022;
+    mesh.renderOrder = 2;
+    return { mesh, mat };
+  }
+
+  /* ── 소품 빌더 ── */
+  function makeHero(theme) {
+    const g = new THREE.Group();
+    g.name = 'hero';
+    const cloakCol = theme === 'snow' ? 0x2a3a4c : theme === 'rain' ? 0x30251f : 0x243120;
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.32, 0.95, 10), stdMat(0x3a322c, 0.86, 0.05)); body.position.y = 0.80;
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.34, 0.32), stdMat(0x47525f, 0.5, 0.4)); chest.position.y = 1.31;
+    const mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.31, 0.22, 8), stdMat(cloakCol, 0.92)); mantle.position.y = 1.45;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 12), stdMat(0x8a7666, 0.78)); head.position.y = 1.64;
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.195, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), stdMat(cloakCol, 0.95));
+    hood.position.y = 1.675; hood.rotation.x = -0.22;
+    const cloakMat = stdMat(cloakCol, 0.95); cloakMat.side = THREE.DoubleSide;
+    const cloak = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.58, 1.28, 10, 1, true), cloakMat);
+    cloak.position.set(0, 0.86, -0.12); cloak.rotation.x = 0.10;
+    const sword = new THREE.Mesh(new THREE.BoxGeometry(0.055, 1.02, 0.028), stdMat(0xb9c4d0, 0.32, 0.75)); sword.position.set(-0.13, 1.14, -0.24); sword.rotation.z = 0.42; sword.rotation.x = 0.10;
+    const hilt = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.055, 0.055), stdMat(0x8a6a3a, 0.5, 0.4)); hilt.position.set(-0.32, 1.63, -0.24); hilt.rotation.z = 0.42;
+    g.add(body, chest, mantle, head, hood, cloak, sword, hilt);
+    g.rotation.y = 0.34;
+    return g;
+  }
+  function makePine(rng, snowy = false) {
+    const g = new THREE.Group();
+    const h = 4.4 + rng() * 2.4;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.18, h * 0.34, 7), stdMat(0x3b2c21, 0.95));
+    trunk.position.y = h * 0.17; g.add(trunk);
+    const greens = snowy ? [0x183026, 0x152a21, 0x12251c] : [0x18321f, 0x142b1a, 0x102417];
+    for (let i = 0; i < 3; i += 1) {
+      const ch = h * (0.42 - i * 0.06);
+      const r = (1.48 - i * 0.36) * (0.86 + rng() * 0.28) * (h / 5.4);
+      const baseY = h * (0.26 + i * 0.20);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, ch, 8, 1), stdMat(greens[i], 0.95));
+      cone.position.y = baseY + ch * 0.5;
+      g.add(cone);
+      if (snowy) {
+        const sc = new THREE.Mesh(new THREE.ConeGeometry(r * 0.74, ch * 0.60, 8, 1), stdMat(0xd2e0ec, 0.9));
+        sc.position.y = baseY + ch * 0.40 + ch * 0.30;
+        g.add(sc);
+      }
+    }
+    return g;
+  }
+  function makeRock(rng, snowy = false) {
+    const g = new THREE.Group();
+    const r = 0.42 + rng() * 0.55;
+    const geo = new THREE.IcosahedronGeometry(r, 0);
+    const rock = new THREE.Mesh(geo, stdMat(snowy ? 0x6d7a88 : 0x5d655b, 0.95, 0.0, { flatShading: true }));
+    rock.scale.set(1.1, 0.72 + rng() * 0.25, 0.95); rock.rotation.y = rng() * 6.28;
+    rock.position.y = r * 0.42; g.add(rock);
+    if (snowy) {
+      const cap = new THREE.Mesh(new THREE.IcosahedronGeometry(r * 0.86, 0), stdMat(0xd6e3ee, 0.9, 0.0, { flatShading: true }));
+      cap.scale.set(1.1, 0.55, 0.95); cap.rotation.y = rock.rotation.y; cap.position.y = r * 0.68;
+      g.add(cap);
+    }
+    return g;
+  }
+  function makeCampfire() {
+    const g = new THREE.Group();
+    for (let i = 0; i < 4; i += 1) {
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.72, 6), stdMat(0x3a281c, 0.95));
+      log.rotation.z = Math.PI / 2 - 0.25; log.rotation.y = i * 0.78; log.position.y = 0.09;
+      g.add(log);
+    }
+    const flameMat = new THREE.MeshStandardMaterial({ color: 0xffb257, emissive: 0xff8a2e, emissiveIntensity: 2.4, roughness: 0.6 });
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.62, 6), flameMat); flame.position.y = 0.44; flame.name = 'flame';
+    const flame2 = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.42, 5), new THREE.MeshStandardMaterial({ color: 0xffd27a, emissive: 0xffc24d, emissiveIntensity: 2.8, roughness: 0.5 }));
+    flame2.position.y = 0.52; flame2.name = 'flame2';
+    g.add(flame, flame2);
+    return g;
+  }
+  function makeLanternPost() {
+    const g = new THREE.Group();
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 2.5, 7), stdMat(0x3a2f26, 0.92)); post.position.y = 1.25; g.add(post);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.07, 0.07), stdMat(0x3a2f26, 0.92)); arm.position.set(0.3, 2.42, 0); g.add(arm);
+    const lampBody = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.18), new THREE.MeshStandardMaterial({ color: 0xffc078, emissive: 0xff9a45, emissiveIntensity: 2.6, roughness: 0.5 }));
+    lampBody.position.set(0.58, 2.2, 0); lampBody.name = 'lamp'; g.add(lampBody);
+    return g;
+  }
+  function makeBarrel() {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.30, 0.86, 10), stdMat(0x4a3524, 0.9)); body.position.y = 0.43; g.add(body);
+    for (const y of [0.22, 0.64]) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.355, 0.355, 0.07, 10), stdMat(0x2a2e33, 0.5, 0.5)); band.position.y = y; g.add(band);
+    }
+    return g;
+  }
+  function makeCrate(size = 0.62) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), stdMat(0x55402a, 0.92));
+    m.position.y = size / 2; return m;
+  }
+
+  /* ── 공통 카메라 ── */
+  function makeCamera(px, py, pz, ly = 1.15) {
+    const cam = new THREE.PerspectiveCamera(40, PANEL_W / H, 0.1, 140);
+    cam.position.set(px, py, pz);
+    cam.lookAt(0, ly, -0.2);
+    return cam;
+  }
+
+  /* ════════════════════════ 패널 ① 높이 안개 숲 (mist) ════════════════════════ */
+  const mistScene = new THREE.Scene();
+  mistScene.background = new THREE.Color(0x081114);
+  mistScene.fog = new THREE.Fog(0x0a1518, 22, 60);
+  const mistHemi = new THREE.HemisphereLight(0x7f9cb0, 0x121c16, 0.55);
+  const mistDir = new THREE.DirectionalLight(0xc4d8e8, 0.82);
+  mistDir.position.set(-7, 14, 8);
+  mistScene.add(mistHemi, mistDir);
+
+  const mistGround = makeGround(makeCanvasTexture(512, drawForestFloor, 3, 3), 0.95);
+  mistScene.add(mistGround);
+  {
+    const rng = mulberry32(1101);
+    const hero = makeHero('mist');
+    hero.position.set(0.35, 0, 0.55);
+    mistScene.add(hero);
+    let placed = 0; let guard = 0;
+    while (placed < 15 && guard < 400) {
+      guard += 1;
+      const x = (rng() - 0.5) * 15.5, z = (rng() - 0.5) * 13.5 - 0.8;
+      if (Math.hypot(x - 0.35, z - 0.55) < 2.1) continue;
+      if (z > 2.8 && Math.abs(x + 0.24 * (z - 2.8)) < 2.1) continue; // 카메라 시선 비움
+      const pine = makePine(rng, false);
+      pine.position.set(x, 0, z); pine.rotation.y = rng() * 6.28;
+      mistScene.add(pine); placed += 1;
+    }
+    for (let i = 0; i < 7; i += 1) {
+      const rock = makeRock(rng, false);
+      rock.position.set((rng() - 0.5) * 14, 0, (rng() - 0.5) * 12 - 0.8);
+      mistScene.add(rock);
+    }
+    const fire = makeCampfire();
+    fire.position.set(2.4, 0, -1.5);
+    mistScene.add(fire);
+    const warm = new THREE.PointLight(0xffa04e, 2.6, 10, 2);
+    warm.position.set(2.4, 0.95, -1.5);
+    mistScene.add(warm);
+    V._mist = { hero, warm, warmBase: 2.6, campfire: fire };
+  }
+  const mistCamera = makeCamera(-3.3, 11.2, 13.9, 1.1);
+
+  /* ════════════════════════ 패널 ② 빗줄기 + 빗물 파문 (rain) ════════════════════════ */
+  const rainScene = new THREE.Scene();
+  rainScene.background = new THREE.Color(0x050b12);
+  rainScene.fog = new THREE.Fog(0x071018, 22, 60);
+  const rainHemi = new THREE.HemisphereLight(0x5f7790, 0x0e1319, 0.52);
+  const rainDir = new THREE.DirectionalLight(0xa4bcd4, 0.8);
+  rainDir.position.set(8, 15, 7);
+  rainScene.add(rainHemi, rainDir);
+
+  const rainGround = makeGround(makeCanvasTexture(1024, drawCobble, 3, 3), 0.62);
+  rainScene.add(rainGround);
+  const puddle = makePuddleOverlay();
+  rainScene.add(puddle.mesh);
+  const wetState = { calls: 0, payload: null };
+  {
+    const rng = mulberry32(2202);
+    const hero = makeHero('rain');
+    hero.position.set(-0.1, 0, 0.5);
+    rainScene.add(hero);
+    // 뒤돌담 — 두 단 석재 벽돌
+    for (let row = 0; row < 2; row += 1) {
+      for (let i = 0; i < 7; i += 1) {
+        const w = 1.5 + ((i + row) % 3) * 0.22;
+        const h = row === 0 ? 0.78 : 0.64;
+        const seg = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.55), stdMat(0x39434e - ((i + row) % 2) * 0x040404, 0.94));
+        seg.position.set(-5.15 + i * 1.66 + (row ? 0.55 : 0), row === 0 ? 0.39 : 1.09, -5.5 + row * 0.04);
+        seg.rotation.y = (i % 2 ? 0.012 : -0.01);
+        rainScene.add(seg);
+      }
+    }
+    const barrelPos = [[-2.55, -1.5], [-1.85, -2.15], [2.75, -2.0], [3.35, -1.4]];
+    for (const [x, z] of barrelPos) { const b = makeBarrel(); b.position.set(x, 0, z); b.rotation.y = rng() * 3; rainScene.add(b); }
+    const crate1 = makeCrate(0.66); crate1.position.set(2.55, 0, -0.65); crate1.rotation.y = 0.3; rainScene.add(crate1);
+    const crate2 = makeCrate(0.52); crate2.position.set(2.98, 0.66, -0.75); crate2.rotation.y = -0.2; rainScene.add(crate2);
+    const crate3 = makeCrate(0.58); crate3.position.set(-2.95, 0, -0.55); crate3.rotation.y = -0.35; rainScene.add(crate3);
+    const lantern = makeLanternPost();
+    lantern.position.set(2.35, 0, -1.05); lantern.rotation.y = Math.PI;
+    rainScene.add(lantern);
+    const warm = new THREE.PointLight(0xffab5c, 2.2, 9, 2);
+    warm.position.set(1.78, 2.2, -1.05);
+    rainScene.add(warm);
+    V._rain = { hero, warm, warmBase: 2.2 };
+  }
+  const rainCamera = makeCamera(3.4, 11.4, 13.7, 1.05);
+
+  /* ════════════════════════ 패널 ③ 설산 눈보라 (snow) ════════════════════════ */
+  const snowScene = new THREE.Scene();
+  snowScene.background = new THREE.Color(0x0d1823);
+  snowScene.fog = new THREE.Fog(0x101d29, 22, 60);
+  const snowHemi = new THREE.HemisphereLight(0xb2cbe4, 0x1e2b38, 0.62);
+  const snowDir = new THREE.DirectionalLight(0xdcebfa, 0.88);
+  snowDir.position.set(-6, 15, 9);
+  snowScene.add(snowHemi, snowDir);
+
+  const snowGround = makeGround(makeCanvasTexture(512, drawSnowGround, 3, 3), 0.88);
+  snowScene.add(snowGround);
+  {
+    const rng = mulberry32(3303);
+    const hero = makeHero('snow');
+    hero.position.set(-0.15, 0, 0.5);
+    snowScene.add(hero);
+    let placed = 0; let guard = 0;
+    while (placed < 14 && guard < 400) {
+      guard += 1;
+      const x = (rng() - 0.5) * 15.5, z = (rng() - 0.5) * 13.5 - 0.8;
+      if (Math.hypot(x + 0.15, z - 0.5) < 2.0) continue;
+      if (z > 2.8 && Math.abs(x - 0.22 * (z - 2.8)) < 2.0) continue;
+      const pine = makePine(rng, true);
+      pine.position.set(x, 0, z); pine.rotation.y = rng() * 6.28;
+      snowScene.add(pine); placed += 1;
+    }
+    for (let i = 0; i < 8; i += 1) {
+      const rock = makeRock(rng, true);
+      rock.position.set((rng() - 0.5) * 14, 0, (rng() - 0.5) * 12 - 0.8);
+      snowScene.add(rock);
+    }
+    V._snow = { hero };
+  }
+  const snowCamera = makeCamera(-2.9, 11.2, 13.95, 1.15);
+
+  /* ════════════════════════ 날씨 시스템 3개 ════════════════════════ */
+  function onRainWet(p) {
+    wetState.calls += 1;
+    wetState.payload = { preset: p.preset, wetness: p.wetness, puddle: p.puddle, gloss: p.gloss, rain: p.rain, snow: p.snow, transitioning: p.transitioning };
+    puddle.mat.uniforms.uWet.value = p.wetness;
+    puddle.mat.uniforms.uPuddle.value = p.puddle;
+    puddle.mat.uniforms.uGloss.value = p.gloss;
+    rainGround.material.roughness = Math.max(0.18, 0.94 - 0.72 * p.gloss);
+  }
+  const mistW = createWeatherSystem(THREE, mistScene, {
+    preset: 'mist', seed: 4711, center: [0, 0], area: 10, ceiling: 14, fogSize: 30, fogLayers: 7,
+    rainCount: 700, rippleCount: 140, snowCount: 500,
+  });
+  const rainW = createWeatherSystem(THREE, rainScene, {
+    preset: 'rain', seed: 4722, center: [0, 0], area: 10, ceiling: 14, fogSize: 30, fogLayers: 6,
+    rainCount: 1400, rippleCount: 320, snowCount: 500, onWetGround: onRainWet,
+  });
+  const snowW = createWeatherSystem(THREE, snowScene, {
+    preset: 'snow', seed: 4733, center: [0, 0], area: 10, ceiling: 14, fogSize: 30, fogLayers: 6,
+    rainCount: 500, rippleCount: 120, snowCount: 1100,
+  });
+
+  const panels = [
+    { id: 'mist', x: 0, scene: mistScene, camera: mistCamera, weather: mistW, phase: 0.0 },
+    { id: 'rain', x: PANEL_W, scene: rainScene, camera: rainCamera, weather: rainW, phase: 1.7 },
+    { id: 'snow', x: PANEL_W * 2, scene: snowScene, camera: snowCamera, weather: snowW, phase: 3.1 },
+  ];
+
+  /* ════════════════════════ 환경음 (Web Audio · 제스처 잠금 대기) ════════════════════════ */
+  const audio = createAmbientSoundscape({
+    preset: 'rain', seed: 4790, masterVolume: 0.55, fireLevel: 0.4, waterLevel: 0.3,
+    fadeSec: 1.5, autoUnlock: true, gestureTarget: document,
+  });
+  V.audio = audio;
+  V.audioProbe = () => {
+    let unlocked = false;
+    try { unlocked = audio.unlock(); } catch (e) { unlocked = false; }
+    return { supported: audio.isSupported(), unlocked: audio.isUnlocked(), probeReturn: unlocked, built: audio.getState().built, preset: audio.getState().preset };
+  };
+
+  const probeGL = () => {
+    try { return renderer.getContext().getError(); } catch (e) { return -2; }
+  };
+  V.probeGL = probeGL;
+
+  /* ════════════════════════ 렌더 ════════════════════════ */
+  function renderAll() {
+    renderer.info.reset();
+    for (const p of panels) {
+      renderer.setViewport(p.x, 0, PANEL_W, H);
+      renderer.setScissor(p.x, 0, PANEL_W, H);
+      renderer.render(p.scene, p.camera);
+    }
+    V.lastFrameCalls = renderer.info.render.calls;
+    V.lastFrameTris = renderer.info.render.triangles;
+  }
+
+  /* ── 초기 워밍업 (파문 사이클 배치 · 콜백 · 전이 정착) ── */
+  for (let i = 0; i < 90; i += 1) {
+    for (const p of panels) p.weather.update(1 / 30, [0, 0]);
+    puddle.mat.uniforms.uTime.value += 1 / 30;
+    audio.update(1 / 30);
+  }
+  renderAll();
+
+  /* ════════════════════════ 자체 검증 (실제 r147 WebGL2) ════════════════════════ */
+  (function runSelfChecks() {
+    check('THREE r147', THREE.REVISION === '147', THREE.REVISION);
+    check('module id/version', MODULE_ID === 'darkchoco_weather_v47' && MODULE_VERSION === '47.0.0', MODULE_ID + ' v' + MODULE_VERSION);
+    check('WebGL2 컨텍스트', renderer.capabilities.isWebGL2 === true);
+    check('r147 계약(sRGBEncoding · ACES · outputColorSpace 없음)', renderer.outputEncoding === THREE.sRGBEncoding
+      && renderer.toneMapping === THREE.ACESFilmicToneMapping && !('outputColorSpace' in renderer));
+    check('프리셋 5종 동결', WEATHER_KEYS.join(',') === 'clear,mist,rain,storm,snow' && Object.isFrozen(WEATHER_PRESETS));
+    check('높이 안개 상한 3.2m', FOG_HEIGHT_MAX === 3.2 && FOG_LAYER_MAX_Y < 3.2, 'maxLayerY ' + FOG_LAYER_MAX_Y);
+    check('씬 3개 · weather 그룹 3개 부착', panels.every((p) => p.weather.group && p.scene.children.includes(p.weather.group)), 'groups 3');
+
+    // 높이 안개
+    check('안개 레이어 7/6/6장 · 전부 y < 3.2m', mistW.meshes.fog.length === 7 && rainW.meshes.fog.length === 6 && snowW.meshes.fog.length === 6
+      && panels.every((p) => p.weather.meshes.fog.every((m) => m.position.y > 0.1 && m.position.y < FOG_HEIGHT_MAX)), 'mist 7층');
+    check('안개 material transparent · depthWrite false', panels.every((p) => p.weather.meshes.fog[0].material.transparent === true
+      && p.weather.meshes.fog[0].material.depthWrite === false));
+
+    // 1드로우콜 인스턴스 구조
+    check('비 1드로우콜 InstancedBufferGeometry 1400', rainW.meshes.rain.geometry.isInstancedBufferGeometry === true && rainW.meshes.rain.geometry.instanceCount === 1400
+      && rainW.meshes.rain.geometry.attributes.aBase.isInstancedBufferAttribute === true);
+    check('파문 1드로우콜 InstancedMesh 320', rainW.meshes.ripple.isInstancedMesh === true && rainW.meshes.ripple.count === 320
+      && rainW.meshes.ripple.geometry.attributes.aRand.isInstancedBufferAttribute === true);
+    check('눈 1드로우콜 InstancedBufferGeometry 1100', snowW.meshes.snow.geometry.isInstancedBufferGeometry === true && snowW.meshes.snow.geometry.instanceCount === 1100
+      && snowW.meshes.snow.geometry.attributes.aParams.isInstancedBufferAttribute === true);
+    check('weather 드로우콜 stats: mist 10 / rain 9 / snow 9', mistW.stats.drawCalls === 10 && rainW.stats.drawCalls === 9 && snowW.stats.drawCalls === 9,
+      mistW.stats.drawCalls + '/' + rainW.stats.drawCalls + '/' + snowW.stats.drawCalls);
+
+    // 프리셋 가시성
+    check('좌 mist: 안개만 · 비/파문/눈 숨김', mistW.meshes.fog[0].visible === true && mistW.meshes.rain.visible === false
+      && mistW.meshes.ripple.visible === false && mistW.meshes.snow.visible === false);
+    check('중 rain: 안개+비+파문 표시 · 눈 숨김', rainW.meshes.fog[0].visible === true && rainW.meshes.rain.visible === true
+      && rainW.meshes.ripple.visible === true && rainW.meshes.snow.visible === false);
+    check('우 snow: 안개+눈 표시 · 비/파문 숨김', snowW.meshes.fog[0].visible === true && snowW.meshes.snow.visible === true
+      && snowW.meshes.rain.visible === false && snowW.meshes.ripple.visible === false);
+    check('안개 밀도 차: mist 0.95 > snow 0.62 > rain 0.55', near(mistW.uniforms.fog.uFogDensity.value, 0.95) && near(snowW.uniforms.fog.uFogDensity.value, 0.62)
+      && near(rainW.uniforms.fog.uFogDensity.value, 0.55));
+    check('찬 공기 틴트: snow 0.72 · rain 0.35', near(snowW.uniforms.fog.uTintStrength.value, 0.72) && near(rainW.uniforms.fog.uTintStrength.value, 0.35));
+
+    // wet 콜백 ↔ 물웅덩이 셰이더 연동
+    check('onWetGround 콜백: rain wetness 0.86 · puddle 0.56 · gloss 0.72', wetState.calls > 0 && wetState.payload
+      && near(wetState.payload.wetness, 0.86) && near(wetState.payload.puddle, 0.56) && near(wetState.payload.gloss, 0.72), 'calls ' + wetState.calls);
+    check('콜백 → 물웅덩이 셰이더 유니폼 · 지면 roughness 연동', near(puddle.mat.uniforms.uPuddle.value, 0.56) && near(puddle.mat.uniforms.uWet.value, 0.86)
+      && near(puddle.mat.uniforms.uGloss.value, 0.72) && near(rainGround.material.roughness, 0.94 - 0.72 * 0.72, 0.01));
+
+    // 파문 인스턴스 배치 · uRate
+    const mA = rainW.meshes.ripple.instanceMatrix.array;
+    let placedRip = 0;
+    for (let i = 0; i < 320; i += 1) if (Math.abs(mA[i * 16 + 12]) + Math.abs(mA[i * 16 + 14]) > 0.0005) placedRip += 1;
+    check('파문 인스턴스 320개 지면 배치 · uRate 0.85', placedRip > 290 && near(rainW.uniforms.ripple.uRate.value, RIPPLE_RATE_SCALE), placedRip + '/320');
+
+    // 크로스페이드 실제 동작 (임시 시스템 · autoAdd false)
+    const tmpScene = new THREE.Scene();
+    const tmp = createWeatherSystem(THREE, tmpScene, { preset: 'clear', autoAdd: false, seed: 9, rainCount: 40, rippleCount: 12, snowCount: 40, fogLayers: 2 });
+    const okInvalid = tmp.setWeather('hail') === false && tmp.setWeather('rain', -1) === false && tmp.setWeather('snow', NaN) === false;
+    const okStart = tmp.setWeather('storm', 0.6) === true && tmp.getState().transitioning === true;
+    tmp.update(0.3, [5, -3]); // dt 클램프 0.25 → 전이 0.25/0.6
+    const mid = tmp.getState();
+    const midOk = mid.transitioning === true && mid.mix.rainOpacity > 0 && mid.mix.rainOpacity < 1 && near(tmp.fogGroup.position.x, 5) && near(tmp.fogGroup.position.z, -3);
+    tmp.update(0.4); tmp.update(0.4);
+    const doneSt = tmp.getState();
+    const doneOk = doneSt.transitioning === false && near(doneSt.mix.rainOpacity, 1.0) && doneSt.preset === 'storm';
+    check('setWeather(clear→storm, 0.6) 크로스페이드 · 중심 추적', okStart && midOk && doneOk && okInvalid);
+    const tGuard = tmp.getTime();
+    check('update 유효성 가드(NaN/음수 무시 · 100 클램프)', tmp.update(NaN) === tGuard && tmp.update(-5) === tGuard && near(tmp.update(100), tGuard + 0.25, 1e-6));
+    check('setFog 오버라이드 · 거부', tmp.setFog({ fogHeight: 3.2, fogDensity: 1.25 }) === true && near(tmp.uniforms.fog.uFogHeight.value, 3.2)
+      && near(tmp.uniforms.fog.uFogDensity.value, 1.25) && tmp.setFog({ fogHeight: 4 }) === false);
+    check('setWeather("snow", 0) 즉시 전환', tmp.setWeather('snow', 0) === true && tmp.getState().transitioning === false && near(tmp.getState().mix.snowOpacity, 0.96));
+    const rep = tmp.dispose();
+    check('dispose 멱등 · 씬 분리 · group 비움', rep.disposed === true && tmp.isDisposed() === true && tmp.dispose() === rep && tmp.group.children.length === 0
+      && !tmpScene.children.includes(tmp.group));
+
+    // 렌더 결과
+    check('렌더 프로그램 전부 컴파일(진단 없음)', Array.isArray(renderer.info.programs) && renderer.info.programs.length >= 8
+      && renderer.info.programs.every((p) => p && !p.diagnostics), renderer.info.programs.length + ' programs');
+    check('WebGL 에러 0', probeGL() === 0);
+    check('프레임 드로우콜 기록', V.lastFrameCalls > 10 && V.lastFrameCalls <= 400, V.lastFrameCalls + ' calls');
+
+    // 환경음 (제스처 전 잠금 대기 · 미지원 폴백)
+    const aSt = audio.getState();
+    check('환경음 soundscape 생성 · 프리셋 rain · 상태 추적', audio.kind === 'ambient_soundscape' && aSt.preset === 'rain' && near(aSt.mix.rain, 0.82));
+    check('환경음 setWeather 유효/무효', audio.setWeather('hail') === false && audio.setWeather('rain', 0) === true);
+  })();
+
+  /* ════════════════════════ HUD DOM 갱신 ════════════════════════ */
+  const mixTable = document.getElementById('mixTable');
+  const audioLine = document.getElementById('audioLine');
+  const chkList = document.getElementById('chkList');
+  const chkSum = document.getElementById('chkSum');
+  const wetChip = document.getElementById('wetChip');
+  const mixSub = document.getElementById('mixSub');
+  const footStats = document.getElementById('footStats');
+  const glBadge = document.getElementById('glBadge');
+
+  const ROWS = [
+    ['preset', (s) => s.preset, true],
+    ['fogDensity', (s) => s.fog.density.toFixed(2)],
+    ['fogHeight m', (s) => s.fog.height.toFixed(2)],
+    ['rainOpacity', (s) => s.mix.rainOpacity.toFixed(2)],
+    ['rippleOpacity', (s) => s.mix.rippleOpacity.toFixed(2)],
+    ['snowOpacity', (s) => s.mix.snowOpacity.toFixed(2)],
+    ['wind', (s) => s.mix.windStrength.toFixed(2)],
+    ['wetness / puddle', (s) => s.wet.wetness.toFixed(2) + ' / ' + s.wet.puddle.toFixed(2)],
+    ['gloss', (s) => s.wet.gloss.toFixed(2)],
+    ['tint', (s) => s.tint.strength.toFixed(2)],
+  ];
+  function buildMixTable() {
+    let html = '<tr><th>항목</th><th>① 높이 안개 숲</th><th>② 빗줄기 · 파문</th><th>③ 설산 눈보라</th></tr>';
+    for (const [label] of ROWS) {
+      html += '<tr><td class="k">' + label + '</td><td class="v" data-c="0"></td><td class="v" data-c="1"></td><td class="v" data-c="2"></td></tr>';
+    }
+    mixTable.innerHTML = html;
+  }
+  buildMixTable();
+  function updateHud() {
+    const sts = panels.map((p) => p.weather.getState());
+    const cells = mixTable.querySelectorAll('td[data-c]');
+    for (let r = 0; r < ROWS.length; r += 1) {
+      for (let c = 0; c < 3; c += 1) {
+        const td = cells[r * 3 + c];
+        const val = ROWS[r][1](sts[c]);
+        if (td.textContent !== val) td.textContent = val;
+        td.classList.toggle('hi', ROWS[r][2] === true);
+      }
+    }
+    const a = audio.getState();
+    const bar = (v) => '<span class="audioBar"><i style="width:' + Math.round(Math.max(0, Math.min(1, v)) * 100) + '%"></i></span>';
+    audioLine.innerHTML = '<span><b>AMBIENCE</b> ' + (a.unlocked ? '🔊 잠금 해제' : (a.supported ? '⏳ 제스처 대기' : '제스처 전(지연 생성)'))
+      + '</span><span>rain' + bar(a.mix.rain) + a.mix.rain.toFixed(2) + '</span><span>wind' + bar(a.mix.wind) + a.mix.wind.toFixed(2) + '</span>'
+      + '<span>fire' + bar(a.fireLevel) + '</span><span>water' + bar(a.waterLevel) + '</span><span>thunder' + bar(a.mix.thunder) + '</span>'
+      + '<span class="mono">bursts ' + a.bursts.crackle + '/' + a.bursts.thunder + '</span>';
+    if (wetState.payload) {
+      const w = wetState.payload;
+      wetChip.textContent = 'onWetGround → wet ' + w.wetness.toFixed(2) + ' · puddle ' + w.puddle.toFixed(2) + ' · gloss ' + w.gloss.toFixed(2) + ' ✓';
+    }
+    const passed = V.checks.filter((c) => c.ok).length;
+    mixSub.textContent = 'WEATHER MIX · ' + passed + '/' + V.checks.length + ' PASS';
+    footStats.textContent = 'frames ' + V.frames + ' · calls ' + V.lastFrameCalls + ' · tris ' + (V.lastFrameTris || 0);
+    glBadge.textContent = '● WebGL2 r147 · GL error ' + probeGL();
+    glBadge.classList.toggle('err', probeGL() !== 0);
+  }
+  function buildCheckList() {
+    const passed = V.checks.filter((c) => c.ok).length;
+    chkSum.textContent = passed + ' / ' + V.checks.length + ' PASS' + (passed === V.checks.length ? ' ✓' : ' ✗');
+    let html = '';
+    for (const c of V.checks) {
+      html += '<div class="chkrow' + (c.ok ? '' : ' bad') + '"><span class="ic">' + (c.ok ? '✓' : '✗') + '</span><span>' + c.name + '</span></div>';
+    }
+    chkList.innerHTML = html;
+  }
+  buildCheckList();
+  updateHud();
+
+  /* ════════════════════════ 부트 통계 · 루프 ════════════════════════ */
+  V.stats = {
+    fogLayers: { mist: mistW.meshes.fog.length, rain: rainW.meshes.fog.length, snow: snowW.meshes.fog.length },
+    rainInstances: rainW.stats.rainInstances,
+    rippleInstances: rainW.stats.rippleInstances,
+    snowInstances: snowW.stats.snowInstances,
+    weatherDrawCalls: { mist: mistW.stats.drawCalls, rain: rainW.stats.drawCalls, snow: snowW.stats.drawCalls },
+    wetCalls: wetState.calls,
+    wetPayload: wetState.payload,
+    lastFrameCalls: V.lastFrameCalls,
+    lastFrameTris: V.lastFrameTris,
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    audio: audio.getState(),
+    checksPassed: V.checks.filter((c) => c.ok).length,
+    checksTotal: V.checks.length,
+  };
+  V.ready = true;
+
+  let lastT = 0;
+  let tick = 0;
+  function loop(now) {
+    const dt = lastT ? Math.min(0.05, Math.max(0.001, (now - lastT) / 1000)) : 0.016;
+    lastT = now;
+    tick += 1;
+    const t = tick / 60;
+    for (const p of panels) {
+      p.weather.update(dt, [0, 0]);
+      if (p.id === 'mist') {
+        const s = V._mist;
+        s.warm.intensity = s.warmBase * (0.82 + 0.14 * Math.sin(tick * 0.17) + 0.06 * Math.sin(tick * 0.73 + 1.1));
+        const fl = s.campfire.getObjectByName('flame'); const fl2 = s.campfire.getObjectByName('flame2');
+        if (fl) fl.scale.y = 0.9 + 0.16 * Math.sin(tick * 0.21) + 0.06 * Math.sin(tick * 0.57);
+        if (fl2) fl2.scale.y = 0.85 + 0.2 * Math.sin(tick * 0.27 + 1.3);
+        s.hero.position.y = Math.sin(tick * 0.045) * 0.012;
+      } else if (p.id === 'rain') {
+        const s = V._rain;
+        s.warm.intensity = s.warmBase * (0.88 + 0.12 * Math.sin(tick * 0.19 + 0.6));
+        s.hero.position.y = Math.sin(tick * 0.05 + 1.0) * 0.01;
+        puddle.mat.uniforms.uTime.value += dt;
+      } else {
+        const s = V._snow;
+        s.hero.position.y = Math.sin(tick * 0.04 + 2.2) * 0.012;
+      }
+    }
+    audio.update(dt);
+    renderAll();
+    V.frames += 1;
+    if (tick % 5 === 0) updateHud();
+    if (V.frames === 2) {
+      V.stats.lastFrameCalls = V.lastFrameCalls;
+      V.stats.lastFrameTris = V.lastFrameTris;
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+} catch (err) {
+  V.error = String(err && err.stack ? err.stack : err);
+  console.error('W47 BOOT ERROR', err);
+}
+</script>
+</body>
+</html>
