@@ -192,6 +192,11 @@ export function batch5NpcLine(npcId, context = 'greeting') {
 export function batch5Summary(guild) {
   const b5 = (guild && guild.b5) || createBatch5State();
   const par = ParagonRift.summarizeParagonRift(b5.paragon);
+  // summarizeParagonRift() 는 { ok, paragonLevel, ... } 를 직접 반환한다(.state 없음).
+  // 구버전/래퍼가 .state 를 감싸 돌려주는 경우까지 함께 허용한다.
+  const parLevel = par && par.ok
+    ? (Number.isFinite(par.paragonLevel) ? par.paragonLevel : (par.state && Number.isFinite(par.state.paragonLevel) ? par.state.paragonLevel : 0))
+    : (b5.paragon && Number.isFinite(b5.paragon.paragonLevel) ? b5.paragon.paragonLevel : 0);
   const petsOwned = Object.keys((b5.pets && b5.pets.pets) || {}).length;
   const pacts = (b5.pacts && b5.pacts.activeIds) || [];
   const titles = (b5.titles && b5.titles.unlocked) || { title: [], aura: [], crest: [] };
@@ -202,7 +207,7 @@ export function batch5Summary(guild) {
   return {
     townField: b5.townField ? b5.townField.currentLocationId : null,
     shrinesActive: shr.length,
-    paragonLevel: par && par.ok ? par.state.paragonLevel : (b5.paragon ? b5.paragon.paragonLevel : 0),
+    paragonLevel: parLevel,
     pets: petsOwned,
     pacts: pacts.length,
     titles: (titles.title || []).length + (titles.aura || []).length + (titles.crest || []).length,

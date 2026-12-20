@@ -395,13 +395,29 @@ function wireInputs() {
   const TAP_SEL = '[data-dg],[data-dg-act],[data-dg-rotate-keep],[data-dg-q],[data-skill],[data-dg-close],[data-village],#dgVillageAct';
   const tapNow = () => (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   let lastTouchTapAt = 0;
+  // 모달 백드롭(빈 바깥 영역) 클릭 — 반드시 #dgModal 자체가 타깃일 때만 닫는다.
+  const tapModalBackdrop = (t) => {
+    if (!els.modal || els.modal.hidden) return false;
+    if (t !== els.modal) return false;
+    closeModal();
+    return true;
+  };
+  // 드로어 바깥 클릭으로 닫기 — 드로어 내부·상단 메뉴(탭 전환은 toggleDrawer가 처리)·모달·설정 시트는 제외.
+  const closeDrawerIfOutside = (t) => {
+    if (!drawer || !els.drawer || els.drawer.hidden) return;
+    if (!t || !t.closest) return;
+    if (t.closest('#dgDrawer') || t.closest('.dg-topbar') || t.closest('#dgModal') || t.closest('#sheet')) return;
+    closeDrawer();
+  };
   root.addEventListener('click', (e) => {
     const t = e.target;
+    if (tapModalBackdrop(t)) return;
     const el = t && t.closest ? t.closest(TAP_SEL) : null;
-    if (!el) return;
+    if (!el) { closeDrawerIfOutside(t); return; }
     // 터치 탭 직후 따라오는 iOS 고스트 click 무시(터치 연타 자체는 touchend 에서 항상 동작)
     if (tapNow() - lastTouchTapAt < 500) return;
     activateFrom(t);
+    closeDrawerIfOutside(t);
   });
   let tsx = 0, tsy = 0, tMoved = false;
   root.addEventListener('touchstart', (e) => {
@@ -417,13 +433,22 @@ function wireInputs() {
   root.addEventListener('touchend', (e) => {
     if (tMoved || (e.touches && e.touches.length)) return;
     const t = e.target;
+    if (tapModalBackdrop(t)) { lastTouchTapAt = tapNow(); if (e.cancelable) e.preventDefault(); return; }
     const el = t && t.closest ? t.closest(TAP_SEL) : null;
-    if (!el || !root.contains(el)) return;
+    if (!el) { closeDrawerIfOutside(t); return; }
+    if (!root.contains(el)) return;
     if (el.matches && el.matches('input, textarea, select, option, a[href]')) return;
     lastTouchTapAt = tapNow();
     if (e.cancelable) e.preventDefault(); // iOS 고스트 click 억제(위 500ms 무시와 이중 방어)
     activateFrom(t);
+    closeDrawerIfOutside(t);
   }, { passive: false });
+  // Esc — 모달 → 드로어 순으로 닫는다(설정 시트는 ui.js의 Esc 핸들러가 담당).
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' && e.key !== 'Esc') return;
+    if (els.modal && !els.modal.hidden) { e.preventDefault(); closeModal(); return; }
+    if (drawer) { e.preventDefault(); closeDrawer(); }
+  });
   // 조이스틱
   const joy = els.joy;
   let joyId = null;
@@ -1183,12 +1208,18 @@ function renderDrawer() {
   els.drawer.dataset.tab = drawer.tab;
   const tabs = [['equip', '장비'], ['allies', '동료'], ['guild', '길드'], ['craft', '제작'], ['adventure', '모험'], ['story', '연대기']];
   let body = '';
-  if (drawer.tab === 'equip') body = equipTab(st, dg);
-  else if (drawer.tab === 'allies') body = alliesTab(st, dg);
-  else if (drawer.tab === 'guild') body = guildTab(st, dg);
-  else if (drawer.tab === 'craft') body = craftTab(st, dg);
-  else if (drawer.tab === 'adventure') body = adventureTab(st, dg);
-  else body = storyTab(st, dg);
+  try {
+    if (drawer.tab === 'equip') body = equipTab(st, dg);
+    else if (drawer.tab === 'allies') body = alliesTab(st, dg);
+    else if (drawer.tab === 'guild') body = guildTab(st, dg);
+    else if (drawer.tab === 'craft') body = craftTab(st, dg);
+    else if (drawer.tab === 'adventure') body = adventureTab(st, dg);
+    else body = storyTab(st, dg);
+  } catch (err) {
+    // 탭 본문 렌더 예외가 헤더·탭·✕ 닫기까지 날려 화면을 잠그지 않도록 방어한다.
+    console.error('[dungeon_ui] drawer tab render failed:', drawer.tab, err);
+    body = `<div class="dg-sheet"><p class="dg-fine">⚠ 이 탭을 그리는 중 오류가 발생했습니다. 다른 탭을 누르거나 ✕로 닫아 주세요.</p><p class="dg-fine">${esc(String((err && err.message) || err))}</p><button type="button" class="dg-btn ghost" data-dg-act="drawer-close">닫기</button></div>`;
+  }
   els.drawer.innerHTML = `
     <div class="dg-dr-head">
       <div class="dg-dr-tabs">${tabs.map(([id, label]) => `<button type="button" role="tab" class="${drawer.tab === id ? 'on' : ''}" data-dg-act="drawer-tab" data-tab="${id}">${label}</button>`).join('')}</div>
