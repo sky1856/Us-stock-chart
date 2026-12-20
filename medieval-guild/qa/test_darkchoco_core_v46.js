@@ -851,6 +851,14 @@ function makeFakeGL(cfg = {}) {
   const x = totalReset.acquire();
   totalReset.release(x); totalReset.release(x);
   check('POOL: 중복 release 는 reset 재호출 0', x.r === 1 && totalReset.stats().resets === 1 && totalReset.stats().doubleReleases === 1);
+
+  // 초기 선할당 실패 롤백 — 실패한 생성이 남긴 POOL_SLOT 표식을 지워 같은 객체로 정상 등록 가능
+  const sharedObj = {};
+  let preallocThrew = false;
+  try { createObjectPool(() => sharedObj, null, 2, 2); } catch (e) { preallocThrew = e instanceof TypeError; }
+  const rebound = createObjectPool(() => sharedObj, null, 1, 1);
+  check('POOL: 초기 선할당 예외 시 표식 롤백 → 같은 객체 재등록 가능',
+    preallocThrew && rebound.acquire() === sharedObj && rebound.inUseCount === 1 && rebound.release(sharedObj) === true);
 }
 
 /* ════════════════════════════════════════════════════════════════════════════

@@ -984,8 +984,14 @@ export function createObjectPool(factory, reset, initialSize, maxSize) {
     return slot;
   }
 
-  for (let i = 0; i < init; i += 1) {
-    free.push(makeOne());
+  try {
+    for (let i = 0; i < init; i += 1) free.push(makeOne());
+  } catch (error) {
+    // Failed construction never publishes the pool; release marks it installed.
+    for (const obj of all) {
+      try { delete obj[POOL_SLOT]; } catch { /* preserve the factory error */ }
+    }
+    throw error;
   }
 
   function acquire() {
