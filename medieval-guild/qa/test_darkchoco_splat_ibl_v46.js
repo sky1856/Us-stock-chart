@@ -636,6 +636,26 @@ function makePack() {
   check('검증: THREE 없음 → TypeError', throws(() => M.createBlobShadowPool(null, {}), TypeError));
 }
 
+const hdrPanelRegression = (() => {
+const extraTests=[];
+const ok=(v,n)=>{if(!v)extraTests.push(n);};
+const Ti=makeFakeTHREE();
+const scene=new Ti.Scene();
+const hdr={dispose(){this.disposed=true;}};
+const h=M.setupSceneIBL(Ti,{},scene,{hdrTexture:hdr,disposeHdr:true});
+const first=scene.environment;
+let rejected=false;try{h.rebake({sigma:.2});}catch{rejected=true;}
+ok(rejected&&scene.environment===first&&Ti.log.pmrem.fromEquirect===1,'no reuse of released HDR');
+h.rebake('studio');
+ok(Ti.log.pmrem.fromScene===1&&scene.environment!==first,'panel mode uses panel bake after HDR');
+ok(h.preset==='studio'&&h.stats().preset==='studio'&&h.stats().mode==='panels','public preset and real mode agree');
+h.rebake({sigma:.3});
+ok(Ti.log.pmrem.fromScene===2&&Ti.log.pmrem.fromEquirect===1,'panel mode persists on sigma rebake');
+return extraTests;
+})();
+check('HDR source lifecycle / preset consistency (4 cases)', hdrPanelRegression.length === 0);
+if (hdrPanelRegression.length) console.log(hdrPanelRegression);
+
 /* ════════════════ 결과 ════════════════ */
 console.log((fail === 0 ? 'PASS ' : 'FAIL ') + pass + '/' + (pass + fail) + (fail ? ' (' + fail + ' failed)' : ''));
 process.exit(fail === 0 ? 0 : 1);

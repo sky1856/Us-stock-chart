@@ -823,12 +823,14 @@ export function setupSceneIBL(THREE, renderer, scene, opts) {
     rt: null, prevEnv: scene.environment === undefined ? null : scene.environment, lastTiers: null, name: typeof o.name === 'string' ? o.name : 'dc46_ibl',
   };
 
-  function bake(candPreset, candSigma) {
-    if (o.hdrTexture) {
+  let hdrSource = o.hdrTexture || null;
+  function bake(candPreset, candSigma, candMode = state.mode) {
+    if (candMode === 'hdr') {
+      if (!hdrSource) throw new Error('rebake: HDR source was disposed; select a panel preset');
       const pm = new THREE.PMREMGenerator(renderer);
       try {
         if (typeof pm.compileEquirectangularShader === 'function') pm.compileEquirectangularShader();
-        return pm.fromEquirectangular(o.hdrTexture);
+        return pm.fromEquirectangular(hdrSource);
       } finally {
         if (typeof pm.dispose === 'function') pm.dispose();
       }
@@ -846,11 +848,15 @@ export function setupSceneIBL(THREE, renderer, scene, opts) {
 
   const first = bake();
   swapIn(first);
-  if (o.hdrTexture && o.disposeHdr === true && typeof o.hdrTexture.dispose === 'function') o.hdrTexture.dispose();
+  if (hdrSource && o.disposeHdr === true && typeof hdrSource.dispose === 'function') {
+    hdrSource.dispose();
+    hdrSource = null;
+  }
 
   let lastDisposeReport = null;
   const handle = {
-    module: MODULE_ID, name: state.name, preset,
+    module: MODULE_ID, name: state.name,
+    get preset() { return state.preset; },
     get rt() { return state.rt; },
     get texture() { return state.rt ? state.rt.texture : null; },
     setTiers(materials, tierOpts) {
@@ -870,7 +876,7 @@ export function setupSceneIBL(THREE, renderer, scene, opts) {
       } else if (nx.sigma !== undefined) {
         candSigma = clamp(num(nx.sigma, state.sigma), IBL_SIGMA_RANGE[0], IBL_SIGMA_RANGE[1]);
       }
-      const rt = bake(candPreset, candSigma); // 실패하면 여기서 throw → 기존 환경 유지(fail-closed)
+      const rt = bake(candPreset, candSigma, candMode); // 실패하면 여기서 throw → 기존 환경 유지(fail-closed)
       state.preset = candPreset; state.sigma = candSigma; state.mode = candMode;
       swapIn(rt);                             // 성공 시에만 교체 + 이전 rt.dispose()
       return handle.stats();
