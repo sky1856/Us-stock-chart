@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_physics_v46 preview — 자체 경량 물리 모듈</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05070d; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+</style>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.6 자체 경량 물리 모듈 미리보기 (1920×1080)
+     좌상: 벽·회전 건물(OBB)·원형 장애물 슬라이딩 궤적 (스무스 이동 + 깊이 밀어내기)
+     우상: 전리품 포물선 드롭 바운스 (2~3회 탄성 반발 후 안착) + SoA 풀 sleep
+     좌하: 질량별 넉백 비교 (해골 1.0 · 영웅 1.3 · 중갑 정예 2.5 · 보스 6.0)
+     우하: 2차 감쇠 스프링 스웨이 파형 + 5노드 Verlet 망토 리본(정지/이동/바람)
+     qa/smoke_darkchoco_physics_v46.py 가 이 페이지를 열어 검증 + 1컷 저장 -->
+<canvas id="cv" width="1920" height="1080"></canvas>
+<script type="module">
+import * as PH from '../src/dungeon/darkchoco_physics_v46.js';
+
+const V = window.__P46 = { ready: false, error: null, checks: [], stats: {} };
+const check = (name, ok, detail) => { V.checks.push({ name, ok: !!ok, detail: String(detail ?? '') }); };
+const near = (a, b, eps = 1e-9) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= eps;
+const allFinite = (obj) => {
+  if (typeof obj === 'number') return Number.isFinite(obj);
+  if (!obj || typeof obj !== 'object') return true;
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    if (typeof v === 'number' && !Number.isFinite(v)) return false;
+    if (ArrayBuffer.isView(v)) for (let i = 0; i < v.length; i += 1) if (!Number.isFinite(v[i])) return false;
+  }
+  return true;
+};
+
+function boot() {
+  const W = 1920; const H = 1080; const M = 24; const G = 16;
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const CW = (W - M * 2 - G) / 2; const CH = (H - M * 2 - G) / 2;
+  const PANELS = [
+    { x: M, y: M, w: CW, h: CH },
+    { x: M + CW + G, y: M, w: CW, h: CH },
+    { x: M, y: M + CH + G, w: CW, h: CH },
+    { x: M + CW + G, y: M + CH + G, w: CW, h: CH },
+  ];
+  const C = {
+    bg0: '#05070d', panel: '#0a0f1a', panel2: '#0d1422', border: 'rgba(232,192,122,0.20)',
+    gold: '#e8c07a', goldDim: 'rgba(232,192,122,0.55)', teal: '#5fd6c8', blue: '#6ea8ff',
+    red: '#d9534f', text: '#eef2ff', sub: '#93a0bd', mute: '#55607a', white: '#f6f8fc',
+  };
+  const FONT = '-apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif';
+
+  /* ════════════════ 시뮬레이션 1: 슬라이딩 궤적 ════════════════ */
+  const slideWorld = Object.freeze({
+    bounds: { x: 10, z: 10 },
+    obstacles: [
+      { x: -3.2, z: 1.4, r: 0.8 },    // 기둥
+      { x: -6.2, z: -2.8, r: 1.25 },  // 우물
+      { x: 2.4, z: -4.3, r: 0.55 },   // 바위
+    ],
+    aabbs: [
+      { x: 0, z: 4.0, hx: 6.2, hz: 0.5 },                 // 긴 건물 벽(앞면 z=3.5)
+      { x: -6.0, z: 5.2, hx: 1.9, hz: 1.15, rot: 0.42 },  // 회전 건물(OBB)
+      { x: 6.4, z: 4.6, hx: 1.7, hz: 1.15, rot: -0.38 },  // 회전 창고(OBB)
+      { x: 4.7, z: 0.5, hx: 0.55, hz: 0.55, rot: 0.78 },  // 회전 상자(OBB)
+    ],
+  });
+  const slideR = 0.45;
+  function penetrationOf(st, world) {
+    let pen = 0;
+    for (const ob of world.obstacles) pen = Math.max(pen, slideR + ob.r - Math.hypot(st.x - ob.x, st.z - ob.z));
+    for (const b of world.aabbs) {
+      const rot = b.rot || 0; const c = Math.cos(rot); const s = Math.sin(rot);
+      const dx = st.x - b.x; const dz = st.z - b.z;
+      const lx = dx * c - dz * s; const lz = dx * s + dz * c;
+      const clx = Math.max(-b.hx, Math.min(b.hx, lx)); const clz = Math.max(-b.hz, Math.min(b.hz, lz));
+      const ex = lx - clx; const ez = lz - clz; const d2 = ex * ex + ez * ez;
+      if (d2 > 1e-12) pen = Math.max(pen, slideR - Math.sqrt(d2));
+      else if (Math.abs(lx) < b.hx && Math.abs(lz) < b.hz) pen = Math.max(pen, 0.2);
+    }
+    pen = Math.max(pen, Math.abs(st.x) - (world.bounds.x - slideR), Math.abs(st.z) - (world.bounds.z - slideR));
+    return pen;
+  }
+  const waypoints = [
+    { x: -1.8, z: 3.6, r: 0.8 }, { x: 3.8, z: 4.2, r: 1.25 }, { x: 7.4, z: 1.2, r: 0.4 },
+    { x: 5.2, z: -3.3, r: 0.4 }, { x: 1.0, z: -4.6, r: 0.5 }, { x: -3.8, z: -4.8, r: 0.5 }, { x: -8.4, z: -2.2, r: 0.5 },
+  ];
+  const slidePath = [];
+  {
+    const dt = 1 / 60;
+    let c = { x: -8.4, z: -0.4, vx: 0, vz: 0, yaw: 0.9, radius: slideR };
+    let wi = 0;
+    let maxPen = 0; let hitFrames = 0; let correctedFrames = 0; let maxSubsteps = 1;
+    let stutter = 0; let contactStreak = 0; let minSlideSpeed = Infinity;
+    let wallSlideFrames = 0; let wallYawErr = 0; let wallYawN = 0; let lastX = c.x; let lastZ = c.z; let pathLen = 0;
+    for (let i = 0; i < 900 && wi < waypoints.length; i += 1) {
+      const wp = waypoints[wi];
+      const dx = wp.x - c.x; const dz = wp.z - c.z;
+      if (Math.hypot(dx, dz) < (wp.r || 0.35)) { wi += 1; continue; }
+      c = PH.stepCharacterMotion(c, { dirX: dx, dirZ: dz, speed: 5.2 }, dt);
+      c = PH.resolveSlideCollision(c, slideWorld, { dt });
+      const pen = penetrationOf(c, slideWorld);
+      maxPen = Math.max(maxPen, pen);
+      const moved = Math.hypot(c.x - lastX, c.z - lastZ);
+      pathLen += moved;
+      if (c.hit) {
+        hitFrames += 1;
+        if (c.corrected) correctedFrames += 1;
+        maxSubsteps = Math.max(maxSubsteps, c.substeps);
+        if (contactStreak > 0) {
+          if (moved <= 0.002) stutter += 1;
+          minSlideSpeed = Math.min(minSlideSpeed, c.speed);
+        }
+        contactStreak += 1;
+        // 긴 벽(z=3.049)을 따라 +X 로 슬라이딩하는 구간의 yaw 검증
+        if (c.z > 2.95 && c.x > 0.0 && c.x < 3.6) {
+          wallSlideFrames += 1;
+          wallYawErr += Math.abs(PH.wrapAngle(c.yaw - Math.PI / 2));
+          wallYawN += 1;
+        }
+      } else contactStreak = 0;
+      slidePath.push({
+        x: c.x, z: c.z, hit: c.hit, corrected: c.corrected, yaw: c.yaw, speed: c.speed,
+        vx: c.vx, vz: c.vz, substeps: c.substeps, pen,
+      });
+      lastX = c.x; lastZ = c.z;
+    }
+    const endDist = Math.hypot(c.x - waypoints[waypoints.length - 1].x, c.z - waypoints[waypoints.length - 1].z);
+    V.stats.slide = { frames: slidePath.length, maxPen, hitFrames, correctedFrames, maxSubsteps, stutter, minSlideSpeed, pathLen, wallSlideFrames, wallYawAvgErr: wallYawN ? wallYawErr / wallYawN : -1, endDist, waypointsReached: wi };
+    check('슬라이딩: 관입 0 (maxPen ≤ 1e-6)', maxPen <= 1e-6, maxPen.toExponential(2));
+    check('슬라이딩: 접촉 중 버벅임 0프레임', stutter === 0, stutter);
+    check('슬라이딩: 접촉 중 끼임 없음(최저속 > 0.3)', minSlideSpeed > 0.3, minSlideSpeed.toFixed(2));
+    check('슬라이딩: 보정 이동 속도 + 서브스텝 경로 사용', correctedFrames > 50 && maxSubsteps >= 1, `corrected ${correctedFrames}, sub ${maxSubsteps}`);
+    check('슬라이딩: 벽 접촉 시 yaw → 이동 방향(π/2) 보정', wallYawN > 10 && wallYawErr / wallYawN < 0.15, `n=${wallYawN} err=${(wallYawN ? (wallYawErr / wallYawN).toFixed(3) : 'n/a')}`);
+    check('슬라이딩: 웨이포인트 7개 완주', wi === waypoints.length && endDist < 0.8, `wp ${wi}/${waypoints.length} endDist ${endDist.toFixed(2)}`);
+    check('슬라이딩: 전 프레임 유한값', slidePath.every((p) => allFinite(p) && p.pen <= 1e-6), slidePath.length);
+  }
+
+  /* ════════════════ 시뮬레이션 2: 드롭 포물선 바운스 ════════════════ */
+  const dropDefs = [
+    { label: '은화 · 기본 드롭 (y0 0.9, vy 4.4)', origin: { x: 0.6, y: 0.9, z: 0 }, opts: { vx: 1.35, vz: 0 }, color: C.gold },
+    { label: '바닥 스폰 (y0 0, vy 4.4)', origin: { x: 0.4, y: 0.0, z: 0 }, opts: { vx: 1.05, vz: 0, vy: 4.4 }, color: C.teal },
+    { label: '높은 드롭 (y0 1.5, vy 5.6)', origin: { x: 0.5, y: 1.5, z: 0 }, opts: { vx: 1.75, vz: 0, vy: 5.6 }, color: C.blue },
+  ];
+  function simDrop(def, dt = 1 / 60) {
+    let s = PH.createDropArc(def.origin, def.opts);
+    const pts = [{ x: s.x, y: s.y, b: s.bounces }];
+    const bounces = [];
+    let maxY = s.y;
+    for (let i = 0; i < 600 && !s.rest; i += 1) {
+      const before = s.bounces;
+      s = PH.stepDropArc(s, dt);
+      pts.push({ x: s.x, y: s.y, b: s.bounces });
+      maxY = Math.max(maxY, s.y);
+      if (s.bounces > before) bounces.push({ x: s.x, y: s.y, n: s.bounces, t: s.time });
+    }
+    return { s, pts, bounces, maxY };
+  }
+  const drops = dropDefs.map((d) => ({ ...d, ...simDrop(d) }));
+  {
+    const f30 = simDrop(dropDefs[0], 1 / 30);
+    const f60 = simDrop(dropDefs[0], 1 / 60);
+    const f120 = simDrop(dropDefs[0], 1 / 120);
+    const frDiff = Math.max(Math.abs(f30.s.x - f60.s.x), Math.abs(f60.s.x - f120.s.x), Math.abs(f30.s.time - f120.s.time));
+    V.stats.drop = drops.map((d) => ({ bounces: d.s.bounces, restY: d.s.y, maxY: +d.maxY.toFixed(3), finalX: +d.s.x.toFixed(3) }));
+    V.stats.dropFrameRateDiff = frDiff;
+    check('드롭: 3종 모두 2~3회 바운스 후 안착', drops.every((d) => d.s.rest && d.s.bounces >= 2 && d.s.bounces <= 3 && d.s.y === 0), drops.map((d) => d.s.bounces).join('/'));
+    check('드롭: 바운스 전 상승(포물선 정점 > 시작 높이)', drops.every((d) => d.maxY > d.origin.y), drops.map((d) => d.maxY.toFixed(2)).join('/'));
+    check('드롭: 30/60/120Hz 프레임률 무관', frDiff < 1e-6, frDiff.toExponential(2));
+  }
+  // SoA 풀 sleep 데모
+  const poolInfo = (() => {
+    const pool = PH.createDropPool(64);
+    for (let i = 0; i < 3; i += 1) pool.spawn(dropDefs[i].origin.x, dropDefs[i].origin.y, dropDefs[i].origin.z, dropDefs[i].opts.vx, dropDefs[i].opts.vy, 0);
+    let lastMoved = 3;
+    for (let i = 0; i < 600 && pool.sleepingCount < 3; i += 1) lastMoved = pool.step(1 / 60);
+    const tBefore = Array.from(pool.time);
+    for (let i = 0; i < 30; i += 1) pool.step(1 / 60);
+    const tAfter = Array.from(pool.time);
+    const frozen = tBefore.every((v, i) => v === tAfter[i]);
+    // writeLootInstances 동작 확인(가짜 InstancedMesh)
+    const mesh = { instanceMatrix: { array: new Float32Array(16 * 64), needsUpdate: false }, count: 0 };
+    const written = pool.writeInstances(mesh, 0.3);
+    return { sleeping: pool.sleepingCount, lastMoved, frozen, written, spinMoves: pool.spin[0] > 0 };
+  })();
+  V.stats.pool = poolInfo;
+  check('풀: sleep(|vy|<1.5) 전 항목 정지 + 스텝에서 연산 제외', poolInfo.sleeping === 3 && poolInfo.lastMoved === 0 && poolInfo.frozen, JSON.stringify(poolInfo));
+  check('풀: writeInstances 3개체 기록·회전', poolInfo.written === 3 && poolInfo.spinMoves, poolInfo.written);
+
+  /* ════════════════ 시뮬레이션 3: 질량별 넉백 ════════════════ */
+  const kbWorld = Object.freeze({ bounds: { x: 10, z: 10 }, obstacles: [{ x: 2.2, z: 0, r: 0.35 }] });
+  const kbDefs = [
+    { key: 'skeleton', ko: '일반 해골', color: '#9fb3c8' },
+    { key: 'hero', ko: '영웅', color: '#5fd6c8' },
+    { key: 'elite', ko: '중갑 정예', color: '#e8c07a' },
+    { key: 'boss', ko: '보스', color: '#d9534f' },
+  ];
+  const KB_IMPULSE = 14;
+  const kbRuns = kbDefs.map((d) => {
+    const mass = PH.MASS_PRESETS[d.key];
+    let b = PH.applyImpulse({ x: 0, z: 0, vx: 0, vz: 0, mass, radius: 0.4, yaw: Math.PI / 2 }, 1, 0, KB_IMPULSE);
+    const dv = b.dv;
+    const pts = [{ x: b.x, vx: b.vx, hit: false }];
+    let maxX = 0; let hitOnce = false; let hitCount = 0; let restFrame = 0;
+    for (let i = 1; i <= 300; i += 1) {
+      b = PH.stepBodyImpulse(b, 1 / 60, kbWorld, { restitution: 0.32 });
+      pts.push({ x: b.x, vx: b.vx, hit: b.hit });
+      maxX = Math.max(maxX, b.x);
+      if (b.hit) { hitOnce = true; hitCount += 1; }
+      if (b.rest && !restFrame) { restFrame = i; break; }
+    }
+    return { ...d, mass, dv, pts, maxX, hitOnce, hitCount, restFrame, finalX: b.x, rest: b.rest };
+  });
+  const kbFreeRuns = kbDefs.map((d) => {
+    const mass = PH.MASS_PRESETS[d.key];
+    let b = PH.applyImpulse({ x: 0, z: 0, vx: 0, vz: 0, mass, radius: 0.4 }, 1, 0, KB_IMPULSE);
+    let freeX = 0;
+    for (let i = 0; i < 300 && !b.rest; i += 1) { b = PH.stepBodyImpulse(b, 1 / 60, null, {}); freeX = Math.max(freeX, b.x); }
+    return { key: d.key, mass, freeX };
+  });
+  {
+    const ratios = kbRuns.map((r) => r.dv * r.mass);
+    V.stats.knockback = kbRuns.map((r, i) => ({ key: r.key, mass: r.mass, dv: +r.dv.toFixed(3), maxX: +r.maxX.toFixed(3), freeX: +kbFreeRuns[i].freeX.toFixed(3), hit: r.hitOnce }));
+    check('넉백: Δv = impulse / mass (질량 반비례)', ratios.every((v) => near(v, KB_IMPULSE, 1e-9)), ratios.map((v) => v.toFixed(3)).join(','));
+    check('넉백: 자유 주행거리 해골 > 영웅 > 정예 > 보스', kbFreeRuns[0].freeX > kbFreeRuns[1].freeX && kbFreeRuns[1].freeX > kbFreeRuns[2].freeX && kbFreeRuns[2].freeX > kbFreeRuns[3].freeX, kbFreeRuns.map((r) => r.freeX.toFixed(2)).join(' > '));
+    check('넉백: 경량 2종은 기둥에 반발, 중량 2종은 미도달', kbRuns[0].hitOnce && kbRuns[1].hitOnce && !kbRuns[2].hitOnce && !kbRuns[3].hitOnce, kbRuns.map((r) => r.hitOnce ? 'H' : '-').join(''));
+    check('넉백: 전원 지수 감쇠 후 정지(rest)', kbRuns.every((r) => r.rest && r.restFrame > 0 && allFinite({ x: r.finalX })), kbRuns.map((r) => r.restFrame).join('/'));
+  }
+
+  /* ════════════════ 시뮬레이션 4: 스프링 스웨이 + Verlet 망토 ════════════════ */
+  const swayRun = (inputFn, n = 240, dt = 1 / 60) => {
+    let s = { angle: 0, omega: 0, time: 0 };
+    const out = [];
+    for (let i = 0; i < n; i += 1) {
+      s = PH.stepPendulumSway(s, dt, inputFn(s.time, i));
+      out.push({ t: s.time, angle: s.angle, target: s.target, omega: s.omega });
+    }
+    return out;
+  };
+  const swayMove = swayRun((t) => ({ moveSpeed: t < 1.5 ? 5 : 0, wind: 0.35 }));
+  const swayWind = swayRun(() => ({ moveSpeed: 0, wind: 1 }));
+  {
+    const peakMove = Math.max(...swayMove.map((p) => p.angle));
+    const endMove = Math.abs(swayMove[swayMove.length - 1].angle);
+    const minWind = Math.min(...swayWind.map((p) => p.target));
+    const maxWind = Math.max(...swayWind.map((p) => p.target));
+    const wMin = Math.min(...swayWind.map((p) => p.angle));
+    const wMax = Math.max(...swayWind.map((p) => p.angle));
+    V.stats.sway = { peakMove: +peakMove.toFixed(3), endMove: +endMove.toFixed(4), windTargetMin: +minWind.toFixed(3), windTargetMax: +maxWind.toFixed(3) };
+    check('스웨이: 이동 5m/s 반응(정점 > 0.7 rad) + 정지 후 감쇠(<0.05)', peakMove > 0.7 && endMove < 0.05, `${peakMove.toFixed(3)} / ${endMove.toFixed(4)}`);
+    check('스웨이: 바람 파동 목표 변화 + 유한 안정', maxWind - minWind > 0.1 && wMax - wMin > 0.02 && swayWind.every((p) => allFinite(p) && Math.abs(p.angle) < 1.3), `${wMin.toFixed(3)}..${wMax.toFixed(3)}`);
+  }
+  const capeAnchor = { x: 0, y: 1.35, z: 0 };
+  const capeCases = [
+    { ko: '정지 (중력 처짐)', color: C.gold, motion: null },
+    { ko: '이동 +X (뒤젖힘)', color: C.teal, motion: { vx: 5, vz: 0, windX: 0, windZ: 0, rightX: 0, rightZ: 1 } },
+    { ko: '바람 +X (날림)', color: C.blue, motion: { vx: 0, vz: 0, windX: 4, windZ: 0, rightX: 0, rightZ: 1 } },
+  ].map((cs) => {
+    const cape = PH.createCapeVerlet(capeAnchor);
+    let maxTipX = cape.tipX; let maxAngle = cape.angle;
+    for (let i = 0; i < 90; i += 1) {
+      PH.stepCapeVerlet(cape, 1 / 60, capeAnchor, cs.motion);
+      maxTipX = Math.max(maxTipX, cape.tipX);
+      maxAngle = Math.max(maxAngle, cape.angle);
+    }
+    let maxSegErr = 0;
+    for (let i = 1; i < cape.nodes; i += 1) {
+      const d = Math.hypot(cape.pos[i * 3] - cape.pos[i * 3 - 3], cape.pos[i * 3 + 1] - cape.pos[i * 3 - 2], cape.pos[i * 3 + 2] - cape.pos[i * 3 - 1]);
+      maxSegErr = Math.max(maxSegErr, Math.abs(d - cape.segLen));
+    }
+    return { ...cs, cape, maxTipX, maxAngle, maxSegErr };
+  });
+  {
+    V.stats.cape = capeCases.map((c) => ({ tipX: +c.cape.tipX.toFixed(3), tipY: +c.cape.tipY.toFixed(3), angle: +c.cape.angle.toFixed(3), segErr: +c.maxSegErr.toFixed(4) }));
+    check('망토: 5노드 세그먼트 제약 유지(오차 < 0.01)', capeCases.every((c) => c.maxSegErr < 0.01), capeCases.map((c) => c.maxSegErr.toFixed(4)).join('/'));
+    check('망토: 이동 반대(-X) 뒤젖힘 · 바람(+X) 날림 · 정지 처짐', capeCases[1].cape.tipX < -0.05 && capeCases[1].cape.angle > 0.25 && capeCases[2].maxTipX > 0.1 && capeCases[0].cape.angle < 0.2,
+      `${capeCases[1].cape.tipX.toFixed(2)} / ${capeCases[2].maxTipX.toFixed(2)} / ${capeCases[0].cape.angle.toFixed(2)}`);
+  }
+  // 고정 타임스텝 스파이크 방어 + 그리드 브루트포스 동치
+  const runnerInfo = (() => {
+    const r = PH.createFixedStepRunner();
+    let calls = 0;
+    r.advance(1.0, () => { calls += 1; });
+    const spike = { calls, lastSteps: r.lastSteps, lastDt: r.lastDt, dropped: r.droppedTime };
+    r.resetClock();
+    r.advance(0.04, null);
+    const alphaInfo = { lastSteps: r.lastSteps, alpha: r.alpha };
+    return { spike, alphaInfo };
+  })();
+  V.stats.runner = runnerInfo;
+  check('러너: 1.0s 스파이크 → 0.05s/3스텝/0.95s 버림', runnerInfo.spike.calls === 3 && runnerInfo.spike.lastSteps === 3 && near(runnerInfo.spike.lastDt, 0.05, 1e-12) && near(runnerInfo.spike.dropped, 0.95, 1e-12), JSON.stringify(runnerInfo.spike));
+  check('러너: resetClock 후 alpha 보간(0.04s → 2스텝+0.4)', runnerInfo.alphaInfo.lastSteps === 2 && near(runnerInfo.alphaInfo.alpha, 0.4, 1e-6), JSON.stringify(runnerInfo.alphaInfo));
+  {
+    let eq = true;
+    for (let i = 0; i < 48; i += 1) {
+      const px = -9 + ((i * 37) % 180) * 0.1; const pz = -9 + ((i * 53) % 180) * 0.1;
+      const st = { x: px, z: pz, radius: slideR, vx: Math.cos(i * 1.7), vz: Math.sin(i * 1.3) };
+      const a = PH.resolveSlideCollision(st, slideWorld);
+      const b = PH.resolveSlideCollision(st, slideWorld, { useGrid: false });
+      if (!near(a.x, b.x, 1e-12) || !near(a.z, b.z, 1e-12) || !near(a.vx, b.vx, 1e-12) || !near(a.vz, b.vz, 1e-12) || a.hit !== b.hit) eq = false;
+    }
+    check('그리드: CSR 4m 브로드페이즈 == 브루트포스(48점)', eq, '');
+  }
+  // 결정론 재현
+  check('결정론: 슬라이딩 재실행 동일', (() => {
+    let a = { x: -8.2, z: -0.2, vx: 0, vz: 0, yaw: 0.9, radius: slideR };
+    let b = { ...a };
+    for (let i = 0; i < 90; i += 1) {
+      const wp = waypoints[0];
+      a = PH.resolveSlideCollision(PH.stepCharacterMotion(a, { dirX: wp.x - a.x, dirZ: wp.z - a.z, speed: 5.2 }, 1 / 60), slideWorld, { dt: 1 / 60 });
+      b = PH.resolveSlideCollision(PH.stepCharacterMotion(b, { dirX: wp.x - b.x, dirZ: wp.z - b.z, speed: 5.2 }, 1 / 60), slideWorld, { dt: 1 / 60 });
+    }
+    return a.x === b.x && a.z === b.z && a.yaw === b.yaw;
+  })(), '');
+  void 0;
+
+  /* ════════════════ 그리기 유틸 ════════════════ */
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  function panelBase(p, num, title, sub) {
+    const gr = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
+    gr.addColorStop(0, '#0c1321');
+    gr.addColorStop(1, '#070b14');
+    roundRect(p.x, p.y, p.w, p.h, 16);
+    ctx.fillStyle = gr; ctx.fill();
+    ctx.lineWidth = 1.2; ctx.strokeStyle = C.border; ctx.stroke();
+    // number badge
+    ctx.save();
+    roundRect(p.x + 20, p.y + 18, 34, 34, 9);
+    ctx.fillStyle = 'rgba(232,192,122,0.12)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(232,192,122,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = C.gold; ctx.font = `700 18px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(num), p.x + 37, p.y + 36);
+    ctx.restore();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = C.text; ctx.font = `700 21px ${FONT}`;
+    ctx.fillText(title, p.x + 66, p.y + 36);
+    ctx.fillStyle = C.sub; ctx.font = `500 12.5px ${FONT}`;
+    ctx.fillText(sub, p.x + 66, p.y + 55);
+    ctx.strokeStyle = 'rgba(232,192,122,0.14)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(p.x + 20, p.y + 66); ctx.lineTo(p.x + p.w - 20, p.y + 66); ctx.stroke();
+  }
+  function statLine(x, y, label, value, color = C.text) {
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = C.sub; ctx.font = `500 12px ${FONT}`;
+    ctx.fillText(label, x, y);
+    ctx.fillStyle = color; ctx.font = `700 13px ${FONT}`;
+    ctx.fillText(value, x + 128, y);
+  }
+  function drawArrow(x1, y1, x2, y2, color, width = 2, head = 8) {
+    const a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - Math.cos(a - 0.42) * head, y2 - Math.sin(a - 0.42) * head);
+    ctx.lineTo(x2 - Math.cos(a + 0.42) * head, y2 - Math.sin(a + 0.42) * head);
+    ctx.closePath(); ctx.fill();
+  }
+
+  function drawPanelA(p) {
+    panelBase(p, 1, '슬라이딩 궤적 — 스무스 이동 + 깊이 밀어내기(pen + 0.001)', '원·AABB·회전 건물(OBB) · r×0.5 서브스텝 · 법선 속도만 제거 · 보정 속도 yaw');
+    const mapX = p.x + 240; const mapY = p.y + 66 + 222; const S = 19.4; // 20m → 388px
+    const sx = (wx) => mapX + wx * S; const sy = (wz) => mapY - wz * S;
+    // arena floor
+    ctx.save();
+    roundRect(mapX - 10 * S, mapY - 10 * S, 20 * S, 20 * S, 10);
+    ctx.fillStyle = '#080d17'; ctx.fill();
+    ctx.strokeStyle = 'rgba(150,170,230,0.22)'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.clip();
+    // grid 2m
+    ctx.strokeStyle = 'rgba(120,140,200,0.08)'; ctx.lineWidth = 1;
+    for (let g = -10; g <= 10; g += 2) {
+      ctx.beginPath(); ctx.moveTo(sx(g), sy(-10)); ctx.lineTo(sx(g), sy(10)); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(sx(-10), sy(g)); ctx.lineTo(sx(10), sy(g)); ctx.stroke();
+    }
+    // OBB/AABB obstacles
+    for (const b of slideWorld.aabbs) {
+      ctx.save();
+      ctx.translate(sx(b.x), sy(b.z));
+      ctx.rotate(b.rot || 0);
+      const w = b.hx * 2 * S; const h = b.hz * 2 * S;
+      const og = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+      og.addColorStop(0, '#26303f'); og.addColorStop(1, '#161d29');
+      roundRect(-w / 2, -h / 2, w, h, 3);
+      ctx.fillStyle = og; ctx.fill();
+      ctx.strokeStyle = 'rgba(232,192,122,0.5)'; ctx.lineWidth = 1.4; ctx.stroke();
+      if (b.rot) {
+        ctx.strokeStyle = 'rgba(232,192,122,0.25)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(-w / 2, 0); ctx.lineTo(w / 2, 0); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // circles
+    for (const o of slideWorld.obstacles) {
+      const r = o.r * S;
+      const cg = ctx.createRadialGradient(sx(o.x) - r * 0.3, sy(o.z) - r * 0.3, r * 0.1, sx(o.x), sy(o.z), r);
+      cg.addColorStop(0, '#2c3648'); cg.addColorStop(1, '#141b27');
+      ctx.beginPath(); ctx.arc(sx(o.x), sy(o.z), r, 0, Math.PI * 2);
+      ctx.fillStyle = cg; ctx.fill();
+      ctx.strokeStyle = 'rgba(232,192,122,0.55)'; ctx.lineWidth = 1.4; ctx.stroke();
+    }
+    // trajectory
+    for (let i = 1; i < slidePath.length; i += 1) {
+      const a = slidePath[i - 1]; const b = slidePath[i];
+      ctx.strokeStyle = b.hit ? 'rgba(232,192,122,0.95)' : 'rgba(95,214,200,0.9)';
+      ctx.lineWidth = b.hit ? 2.4 : 1.8;
+      ctx.beginPath(); ctx.moveTo(sx(a.x), sy(a.z)); ctx.lineTo(sx(b.x), sy(b.z)); ctx.stroke();
+    }
+    // ghost dots
+    for (let i = 0; i < slidePath.length; i += 8) {
+      const q = slidePath[i];
+      ctx.beginPath(); ctx.arc(sx(q.x), sy(q.z), 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = q.hit ? C.gold : C.teal; ctx.fill();
+    }
+    // corrected velocity arrows at some hit frames
+    let arrowCount = 0;
+    for (let i = 0; i < slidePath.length && arrowCount < 26; i += 1) {
+      const q = slidePath[i];
+      if (q.hit && q.corrected && i % 6 === 0) {
+        const len = 15;
+        drawArrow(sx(q.x), sy(q.z), sx(q.x) + q.vx * len * 0.55, sy(q.z) - q.vz * len * 0.55, 'rgba(232,192,122,0.95)', 2, 6);
+        arrowCount += 1;
+      }
+    }
+    // start / end markers
+    const st0 = slidePath[0]; const en = slidePath[slidePath.length - 1];
+    ctx.beginPath(); ctx.arc(sx(-8.2), sy(-0.2), 5, 0, Math.PI * 2); ctx.fillStyle = C.teal; ctx.fill();
+    // character marker at end with facing arrow
+    ctx.save();
+    ctx.translate(sx(en.x), sy(en.z));
+    ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fillStyle = '#f6f8fc'; ctx.fill();
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 2; ctx.stroke();
+    // facing = (sin yaw, cos yaw) → screen (sin yaw, -cos yaw)
+    ctx.beginPath(); ctx.moveTo(Math.sin(en.yaw) * 7, -Math.cos(en.yaw) * 7);
+    ctx.lineTo(Math.sin(en.yaw) * 18, -Math.cos(en.yaw) * 18);
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.restore();
+    // labels
+    ctx.font = `700 11.5px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(238,242,255,0.72)';
+    ctx.fillText('기둥', sx(-3.2), sy(1.4));
+    ctx.fillText('우물', sx(-6.2), sy(-2.8));
+    ctx.fillText('바위', sx(2.4), sy(-4.3));
+    ctx.fillText('건물 벽', sx(-1.5), sy(4.0));
+    ctx.fillText('회전 건물', sx(-6.0), sy(5.2));
+    ctx.fillText('회전 창고', sx(6.4), sy(4.6));
+    ctx.fillText('상자', sx(4.7), sy(0.5));
+    ctx.restore();
+    // side legend / stats
+    const lx = p.x + 470; let ly = p.y + 100;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = C.gold; ctx.font = `700 13px ${FONT}`; ctx.fillText('실측 (이 궤적 시뮬레이션)', lx, ly); ly += 24;
+    const st = V.stats.slide;
+    statLine(lx, ly, '프레임', `${st.frames} (60Hz, ${(st.frames / 60).toFixed(1)}s)`); ly += 22;
+    statLine(lx, ly, '최대 관입', st.maxPen <= 1e-9 ? '0.000000' : st.maxPen.toExponential(2), C.teal); ly += 22;
+    statLine(lx, ly, '충돌 프레임', `${st.hitFrames} (보정 ${st.correctedFrames})`, C.gold); ly += 22;
+    statLine(lx, ly, '최대 서브스텝', `${st.maxSubsteps} (한 프레임)`); ly += 22;
+    statLine(lx, ly, '버벅임 프레임', `${st.stutter}`, C.teal); ly += 22;
+    statLine(lx, ly, '슬라이딩 최저속', `${st.minSlideSpeed.toFixed(2)} m/s`, C.teal); ly += 22;
+    statLine(lx, ly, '벽 슬라이딩 프레임', `${st.wallSlideFrames} (yaw 오차 ${st.wallYawAvgErr.toFixed(3)})`, C.teal); ly += 22;
+    statLine(lx, ly, '주행 거리', `${st.pathLen.toFixed(1)} m`); ly += 30;
+    // legend
+    ctx.strokeStyle = C.teal; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(lx, ly - 4); ctx.lineTo(lx + 26, ly - 4); ctx.stroke();
+    ctx.fillStyle = C.sub; ctx.font = `500 12px ${FONT}`; ctx.fillText('자유 이동(보정 전/비접촉)', lx + 36, ly); ly += 20;
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(lx, ly - 4); ctx.lineTo(lx + 26, ly - 4); ctx.stroke();
+    ctx.fillStyle = C.sub; ctx.fillText('충돌 슬라이딩 + 보정 속도 화살표', lx + 36, ly); ly += 24;
+    ctx.fillStyle = C.mute; ctx.font = `500 11.5px ${FONT}`;
+    ctx.fillText('노란 화살표 = 실제 변위/dt 로 보정된 속도(접선)', lx, ly); ly += 17;
+    ctx.fillText('r×0.5 초과 이동은 서브스텝으로 나눠 얇은 벽 관통 차단', lx, ly); ly += 17;
+    ctx.fillText('OBB = three.js rotation.y 로컬 변환 후 내부 탈출', lx, ly); ly += 17;
+    ctx.fillText('벽·기둥·바위·우물을 감속 없이 미끄러져 통과', lx, ly);
+  }
+
+  function drawPanelB(p) {
+    panelBase(p, 2, '전리품 포물선 바운스 — 2~3회 탄성 반발 후 안착', 'createDropArc / stepDropArc · 충돌 시각 이차방정식 해 · 프레임률 무관 · SoA 풀 sleep');
+    const gx0 = p.x + 64; const gx1 = p.x + p.w - 40; const gy0 = p.y + p.h - 96; const gy1 = p.y + 104;
+    const xMin = 0; const xMax = 6.6; const yMax = 2.9;
+    const px = (x) => gx0 + ((x - xMin) / (xMax - xMin)) * (gx1 - gx0);
+    const py = (y) => gy0 - (y / yMax) * (gy0 - gy1);
+    // axes
+    ctx.strokeStyle = 'rgba(120,140,200,0.14)'; ctx.lineWidth = 1;
+    for (let m = 0; m <= xMax; m += 1) {
+      ctx.beginPath(); ctx.moveTo(px(m), gy0); ctx.lineTo(px(m), gy1); ctx.stroke();
+      ctx.fillStyle = C.mute; ctx.font = `500 11px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText(`${m}m`, px(m), gy0 + 10);
+    }
+    for (let h = 0.5; h <= yMax; h += 0.5) {
+      ctx.beginPath(); ctx.moveTo(gx0, py(h)); ctx.lineTo(gx1, py(h)); ctx.stroke();
+      ctx.fillStyle = C.mute; ctx.font = `500 11px ${FONT}`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillText(`${h.toFixed(1)}m`, gx0 - 8, py(h));
+    }
+    // ground
+    ctx.strokeStyle = 'rgba(238,242,255,0.55)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(gx0, gy0); ctx.lineTo(gx1, gy0); ctx.stroke();
+    ctx.fillStyle = C.sub; ctx.font = `600 11.5px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.fillText('바닥 y = 0', gx0 + 4, gy0 - 5);
+
+    // draw drops
+    drops.forEach((d, di) => {
+      // dotted arc by flight leg (bounce count index)
+      let prevB = -1;
+      for (let i = 0; i < d.pts.length; i += 1) {
+        const q = d.pts[i];
+        if (i % 3 === 0) {
+          const alpha = 0.35 + 0.65 * (1 - q.b / 4);
+          ctx.beginPath(); ctx.arc(px(q.x), py(q.y), q.b === 0 ? 2.6 : 2.1, 0, Math.PI * 2);
+          ctx.fillStyle = d.color; ctx.globalAlpha = Math.max(0.35, alpha); ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+      }
+      // bounce markers
+      for (const b of d.bounces) {
+        ctx.beginPath(); ctx.arc(px(b.x), py(0), 7.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#0a0f1a'; ctx.fill();
+        ctx.strokeStyle = d.color; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = d.color; ctx.font = `700 10px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(b.n), px(b.x), py(0) + 0.5);
+      }
+      // rest marker (diamond) + drop icon
+      const s = d.s;
+      ctx.save();
+      ctx.translate(px(s.x), py(s.y));
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = d.color; ctx.fillRect(-5.5, -5.5, 11, 11);
+      ctx.restore();
+      // label line to legend
+      const ly = p.y + 92 + di * 40;
+      ctx.fillStyle = d.color; ctx.fillRect(p.x + p.w - 330, ly - 9, 10, 10);
+    });
+    // legend box top-right inside plot
+    const bx = p.x + 486; const by = p.y + 86;
+    roundRect(bx, by, p.w - 486 - 20, 124, 10);
+    ctx.fillStyle = 'rgba(8,12,22,0.82)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(232,192,122,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+    drops.forEach((d, di) => {
+      const ly = by + 22 + di * 34;
+      ctx.fillStyle = d.color; ctx.fillRect(bx + 14, ly - 9, 10, 10);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = C.text; ctx.font = `600 12.5px ${FONT}`;
+      ctx.fillText(d.label, bx + 32, ly - 1);
+      ctx.fillStyle = C.sub; ctx.font = `500 11.5px ${FONT}`;
+      ctx.fillText(`바운스 ${d.s.bounces}회 · 정점 ${d.maxY.toFixed(2)}m · 안착 x=${d.s.x.toFixed(2)} (y=0) · ${d.s.time.toFixed(2)}s`, bx + 32, ly + 13);
+    });
+    // pool / frame-rate stats strip
+    const sy0 = p.y + p.h - 78;
+    roundRect(p.x + 20, sy0, p.w - 40, 58, 10);
+    ctx.fillStyle = 'rgba(95,214,200,0.06)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(95,214,200,0.22)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = C.teal; ctx.font = `700 12.5px ${FONT}`;
+    ctx.fillText('프레임률 무관 (30 / 60 / 120Hz)', p.x + 36, sy0 + 22);
+    ctx.fillStyle = C.sub; ctx.font = `500 12px ${FONT}`;
+    ctx.fillText(`안착 좌표·시각 최대 오차 ${V.stats.dropFrameRateDiff.toExponential(2)}`, p.x + 36, sy0 + 42);
+    const sx2 = p.x + 340;
+    ctx.fillStyle = C.gold; ctx.font = `700 12.5px ${FONT}`;
+    ctx.fillText('SoA 풀 (Float32Array + sleep |vy| < 1.5)', sx2, sy0 + 22);
+    ctx.fillStyle = C.sub; ctx.font = `500 12px ${FONT}`;
+    ctx.fillText(`활성 3 → sleep ${poolInfo.sleeping} · 추가 30스텝 연산 ${poolInfo.lastMoved}개 · 시간 고정 ${poolInfo.frozen ? 'OK' : 'NG'} · writeInstances ${poolInfo.written}`, sx2, sy0 + 42);
+  }
+
+  function drawPanelC(p) {
+    panelBase(p, 3, '질량별 넉백 비교 — Δv = impulse / mass', 'applyImpulse / stepBodyImpulse · 지수 감쇠(e^-6.5t) · 기둥 반발(restitution 0.32)');
+    const x0 = p.x + 250; const x1 = p.x + p.w - 46; const laneTop = p.y + 118; const laneH = 84;
+    const maxWorldX = 3.0;
+    const px = (wx) => x0 + (wx / maxWorldX) * (x1 - x0);
+    // ruler
+    ctx.strokeStyle = 'rgba(120,140,200,0.18)'; ctx.lineWidth = 1;
+    for (let m = 0; m <= maxWorldX; m += 0.5) {
+      ctx.beginPath(); ctx.moveTo(px(m), laneTop - 22); ctx.lineTo(px(m), laneTop + laneH * 4 - 10); ctx.stroke();
+      ctx.fillStyle = C.mute; ctx.font = `500 11px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.fillText(`${m.toFixed(1)}m`, px(m), laneTop - 26);
+    }
+    // pillar column
+    const pil = kbWorld.obstacles[0];
+    const pw = pil.r * 2 * (px(1) - px(0));
+    const band = ctx.createLinearGradient(px(pil.x) - pw / 2, 0, px(pil.x) + pw / 2, 0);
+    band.addColorStop(0, 'rgba(44,54,72,0.2)'); band.addColorStop(0.5, 'rgba(60,72,95,0.55)'); band.addColorStop(1, 'rgba(44,54,72,0.2)');
+    ctx.fillStyle = band; ctx.fillRect(px(pil.x) - pw / 2, laneTop - 14, pw, laneH * 4 - 6);
+    ctx.strokeStyle = 'rgba(232,192,122,0.4)'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(px(pil.x) - pw / 2, laneTop - 14); ctx.lineTo(px(pil.x) - pw / 2, laneTop + laneH * 4 - 20); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px(pil.x) + pw / 2, laneTop - 14); ctx.lineTo(px(pil.x) + pw / 2, laneTop + laneH * 4 - 20); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = C.goldDim; ctx.font = `600 11.5px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText('기둥 r=0.35', px(pil.x) + pw / 2 + 8, laneTop - 22);
+
+    kbRuns.forEach((r, i) => {
+      const cy = laneTop + i * laneH + 26;
+      // lane separator
+      ctx.strokeStyle = 'rgba(120,140,200,0.08)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(p.x + 20, cy + 28); ctx.lineTo(p.x + p.w - 20, cy + 28); ctx.stroke();
+      // strike burst at x=0
+      ctx.beginPath(); ctx.arc(px(0), cy, 9, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(238,242,255,0.16)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(238,242,255,0.55)'; ctx.lineWidth = 1.4; ctx.stroke();
+      drawArrow(px(-0.26), cy, px(-0.03), cy, 'rgba(238,242,255,0.75)', 2, 7);
+      // trajectory dots
+      for (let k = 0; k < r.pts.length; k += 2) {
+        const q = r.pts[k];
+        ctx.beginPath(); ctx.arc(px(q.x), cy, q.hit ? 3.4 : 2.6, 0, Math.PI * 2);
+        ctx.fillStyle = q.hit ? C.gold : r.color;
+        ctx.globalAlpha = 0.45 + 0.55 * (1 - k / r.pts.length);
+        ctx.fill(); ctx.globalAlpha = 1;
+      }
+      // final body + distance bar
+      const fx = px(r.maxX);
+      ctx.beginPath(); ctx.arc(fx, cy, 7, 0, Math.PI * 2); ctx.fillStyle = r.color; ctx.fill();
+      ctx.strokeStyle = '#05070d'; ctx.lineWidth = 2; ctx.stroke();
+      // distance bar under lane
+      const barY = cy + 15;
+      roundRect(px(0), barY, Math.max(3, fx - px(0)), 5, 2.5);
+      ctx.fillStyle = r.color; ctx.globalAlpha = 0.85; ctx.fill(); ctx.globalAlpha = 1;
+      // left label
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = r.color; ctx.font = `700 14px ${FONT}`;
+      ctx.fillText(r.ko, p.x + 30, cy - 4);
+      ctx.fillStyle = C.sub; ctx.font = `500 11.5px ${FONT}`;
+      ctx.fillText(`m = ${r.mass.toFixed(1)}`, p.x + 30, cy + 12);
+      // right numeric
+      ctx.textAlign = 'right';
+      ctx.fillStyle = C.text; ctx.font = `700 13px ${FONT}`;
+      ctx.fillText(`Δv ${r.dv.toFixed(1)} m/s → 자유 주행 ${kbFreeRuns[i].freeX.toFixed(2)} m` + (r.hitOnce ? ` (기둥 반발 ${r.maxX.toFixed(2)}m)` : ''), p.x + p.w - 26, cy - 4);
+      ctx.fillStyle = r.hitOnce ? C.gold : C.sub; ctx.font = `500 11px ${FONT}`;
+      ctx.fillText(r.hitOnce ? `기둥 반발 ${r.hitCount}프레임 · ${(r.restFrame / 60).toFixed(2)}s 정지` : `${(r.restFrame / 60).toFixed(2)}s 정지 (기둥 미도달)`, p.x + p.w - 26, cy + 12);
+    });
+    // bottom formula note
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = C.mute; ctx.font = `500 11.5px ${FONT}`;
+    ctx.fillText('같은 충격량 14 → Δv = 14 / m (질량 반비례). 경량은 기둥에 반발(0.32)되고, 보스는 0.36m 만 밀린다.', p.x + 26, p.y + p.h - 22);
+  }
+
+  function drawPanelD(p) {
+    panelBase(p, 4, '스프링 스웨이 + 5노드 Verlet 망토 리본', 'stepPendulumSway(k=42, d=6) · createCapeVerlet / stepCapeVerlet · Float32Array');
+    // ── left: sway waveform chart ──
+    const cx0 = p.x + 60; const cx1 = p.x + 440; const cy0 = p.y + p.h - 112; const cy1 = p.y + 112;
+    const tMax = 4; const aMin = -0.3; const aMax = 0.95;
+    const px = (t) => cx0 + (t / tMax) * (cx1 - cx0);
+    const py = (a) => cy0 - ((a - aMin) / (aMax - aMin)) * (cy0 - cy1);
+    // axes
+    ctx.strokeStyle = 'rgba(120,140,200,0.14)'; ctx.lineWidth = 1;
+    for (let t = 0; t <= tMax; t += 1) {
+      ctx.beginPath(); ctx.moveTo(px(t), cy0); ctx.lineTo(px(t), cy1); ctx.stroke();
+      ctx.fillStyle = C.mute; ctx.font = `500 10.5px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText(`${t}s`, px(t), cy0 + 7);
+    }
+    for (const a of [0, 0.4, 0.8]) {
+      ctx.beginPath(); ctx.moveTo(cx0, py(a)); ctx.lineTo(cx1, py(a)); ctx.stroke();
+      ctx.fillStyle = C.mute; ctx.font = `500 10.5px ${FONT}`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillText(`${a.toFixed(1)}`, cx0 - 8, py(a));
+    }
+    ctx.strokeStyle = 'rgba(238,242,255,0.35)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(cx0, py(0)); ctx.lineTo(cx1, py(0)); ctx.stroke();
+    // move window shading (0..1.5s)
+    ctx.fillStyle = 'rgba(95,214,200,0.05)';
+    ctx.fillRect(px(0), cy1, px(1.5) - px(0), cy0 - cy1);
+    ctx.strokeStyle = 'rgba(95,214,200,0.35)'; ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(px(1.5), cy1); ctx.lineTo(px(1.5), cy0); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = C.teal; ctx.font = `600 10.5px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText('이동 5m/s', px(0.05), cy1 + 4);
+    ctx.fillStyle = C.sub; ctx.fillText('정지 → 감쇠', px(1.56), cy1 + 4);
+    // trace helper
+    const trace = (arr, key, color, width) => {
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = 'round'; ctx.beginPath();
+      for (let i = 0; i < arr.length; i += 1) {
+        const X = px(arr[i].t); const Y = py(arr[i][key]);
+        if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y);
+      }
+      ctx.stroke();
+    };
+    trace(swayMove, 'angle', C.teal, 2.4);
+    trace(swayWind, 'angle', C.gold, 2.0);
+    // legend — 곡선 없는 우상단 빈 영역에 배치
+    const lgx = px(1.82); const lgy1 = py(0.9); const lgy2 = py(0.76);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.strokeStyle = C.teal; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(lgx, lgy1 - 4); ctx.lineTo(lgx + 26, lgy1 - 4); ctx.stroke();
+    ctx.fillStyle = C.sub; ctx.font = `500 11.5px ${FONT}`; ctx.fillText('이동→정지 (뒤젖힘·오버슈트 후 감쇠)', lgx + 34, lgy1);
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(lgx, lgy2 - 4); ctx.lineTo(lgx + 26, lgy2 - 4); ctx.stroke();
+    ctx.fillStyle = C.sub; ctx.fillText('바람 파동만 (wind 1, 0.45Hz)', lgx + 34, lgy2);
+    ctx.fillStyle = C.mute; ctx.font = `500 10.5px ${FONT}`;
+    ctx.fillText('2차 감쇠 스프링 θ″ = k(target−θ) − d·θ′ · 서브스텝 1/240 고정 적분(발산 0)', cx0, cy0 + 28);
+
+    // ── right: cape ribbon cases ──
+    const rx0 = p.x + 472; const rx1 = p.x + p.w - 24; const rw = (rx1 - rx0) / 3;
+    const baseY = p.y + p.h - 118;
+    const scale = 190; // px per meter
+    ctx.strokeStyle = 'rgba(232,192,122,0.14)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(rx0 - 8, p.y + 76); ctx.lineTo(rx0 - 8, p.y + p.h - 28); ctx.stroke();
+    capeCases.forEach((cs, ci) => {
+      const cx = rx0 + rw * (ci + 0.5);
+      const anchorSX = cx; const anchorSY = p.y + 112;
+      // anchor shoulder dot
+      ctx.beginPath(); ctx.arc(anchorSX, anchorSY, 5, 0, Math.PI * 2); ctx.fillStyle = '#f6f8fc'; ctx.fill();
+      ctx.strokeStyle = cs.color; ctx.lineWidth = 2; ctx.stroke();
+      // ribbon centerline from pos (x → screen x, y → screen y)
+      const cape = cs.cape;
+      ctx.beginPath();
+      for (let i = 0; i < cape.nodes; i += 1) {
+        const X = anchorSX + cape.pos[i * 3] * scale;
+        const Y = anchorSY - (cape.pos[i * 3 + 1] - cape.anchorY) * scale;
+        if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y);
+      }
+      ctx.strokeStyle = cs.color; ctx.lineWidth = 13; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.globalAlpha = 0.85; ctx.stroke(); ctx.globalAlpha = 1;
+      // node dots
+      for (let i = 1; i < cape.nodes; i += 1) {
+        const X = anchorSX + cape.pos[i * 3] * scale;
+        const Y = anchorSY - (cape.pos[i * 3 + 1] - cape.anchorY) * scale;
+        ctx.beginPath(); ctx.arc(X, Y, 3, 0, Math.PI * 2); ctx.fillStyle = '#0a0f1a'; ctx.fill();
+        ctx.strokeStyle = cs.color; ctx.lineWidth = 1.4; ctx.stroke();
+      }
+      // motion / wind arrow
+      if (cs.motion && cs.motion.vx) drawArrow(cx - 46, p.y + 96, cx - 10, p.y + 96, C.teal, 2, 6);
+      if (cs.motion && cs.motion.windX) drawArrow(cx + 10, p.y + 96, cx + 46, p.y + 96, C.blue, 2, 6);
+      // labels
+      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = cs.color; ctx.font = `700 12.5px ${FONT}`;
+      ctx.fillText(cs.ko, cx, p.y + p.h - 72);
+      ctx.fillStyle = C.sub; ctx.font = `500 11px ${FONT}`;
+      ctx.fillText(`tip x ${cape.tipX.toFixed(2)} · 각 ${cape.angle.toFixed(2)} rad`, cx, p.y + p.h - 55);
+      ctx.fillStyle = C.mute; ctx.font = `500 10.5px ${FONT}`;
+      ctx.fillText(`세그먼트 오차 ${cs.maxSegErr.toFixed(4)}m`, cx, p.y + p.h - 39);
+    });
+    // footer runner info
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = C.mute; ctx.font = `500 11px ${FONT}`;
+    ctx.fillText(`고정 타임스텝: STEP 1/60 · MAX_FRAME 0.05 · MAX_STEPS 3 — 1.0s 스파이크 → ${V.stats.runner.spike.calls}스텝 · ${V.stats.runner.spike.dropped.toFixed(2)}s 버림 · alpha ${V.stats.runner.alphaInfo.alpha.toFixed(2)}`, rx0, p.y + p.h - 16);
+  }
+
+  function drawFooter() {
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = C.mute; ctx.font = `500 11px ${FONT}`;
+    ctx.fillText(`${PH.MODULE_ID} v${PH.MODULE_VERSION} — 순수 JS · import 없음 · Math.random 없음 · 결정론 · 슬라이딩+서브스텝+OBB · CSR 4m 그리드 · SoA 전리품 풀 · Verlet 망토 · 고정 타임스텝`, M, H - 8);
+    const passed = V.checks.filter((c) => c.ok).length;
+    const allOk = passed === V.checks.length;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = allOk ? C.teal : C.red; ctx.font = `700 11px ${FONT}`;
+    ctx.fillText(`PREVIEW CHECKS ${passed}/${V.checks.length} ${allOk ? 'PASS' : 'FAIL'}`, W - M, H - 8);
+  }
+
+  function render() {
+    ctx.fillStyle = C.bg0; ctx.fillRect(0, 0, W, H);
+    const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.42, 120, W * 0.5, H * 0.5, 1250);
+    bgGrad.addColorStop(0, 'rgba(30,44,78,0.35)'); bgGrad.addColorStop(1, 'rgba(4,6,11,0)');
+    ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, W, H);
+    drawPanelA(PANELS[0]);
+    drawPanelB(PANELS[1]);
+    drawPanelC(PANELS[2]);
+    drawPanelD(PANELS[3]);
+    drawFooter();
+  }
+
+  V.stats.checksPassed = V.checks.filter((c) => c.ok).length;
+  V.stats.checksTotal = V.checks.length;
+  const finish = () => {
+    try {
+      render();
+      V.ready = true;
+    } catch (e) {
+      V.error = 'RENDER ' + (e && e.stack ? e.stack : e);
+    }
+  };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(finish).catch(finish);
+  else finish();
+}
+
+try {
+  boot();
+} catch (e) {
+  V.error = 'BOOT ' + (e && e.stack ? e.stack : e);
+}
+</script>
+</body>
+</html>
