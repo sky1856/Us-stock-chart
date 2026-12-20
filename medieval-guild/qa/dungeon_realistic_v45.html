@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>dungeon_realistic_v45 preview — 카타콤 · 보스 성소</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #040506; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three/three.module.min.js" } }
+</script>
+</head>
+<body>
+<!-- 1막 던전 실사 PBR·소품 모듈 v4.5 미리보기 — 왼쪽: 카타콤(1·2층) · 오른쪽: 보스 성소(3층).
+     qa/smoke_dungeon_realistic_v45.py 가 이 페이지를 열어 WebGL 렌더 1컷을 저장하고 dispose 를 검증한다. -->
+<script type="module">
+import * as THREE from 'three';
+import { buildCatacombProps, buildBossSanctumProps } from '../src/dungeon/dungeon_realistic_v45.js';
+
+const V = window.__V45 = { ready: false, error: null, stage: 'boot', frames: 0 };
+try {
+  const W = 1920; const H = 800;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.autoClear = false;
+  document.body.appendChild(renderer.domElement);
+
+  const t0 = performance.now();
+  V.stage = 'build_catacomb';
+  const cat = buildCatacombProps(THREE, { quality: 'high' });
+  const t1 = performance.now();
+  V.stage = 'build_sanctum';
+  const snc = buildBossSanctumProps(THREE, { quality: 'high' });
+  const t2 = performance.now();
+  V.stage = 'built';
+
+  const makeScene = (handle) => {
+    const s = new THREE.Scene();
+    s.background = new THREE.Color(handle.background);
+    s.fog = new THREE.Fog(handle.fog.color, handle.fog.near, handle.fog.far);
+    s.add(handle.group);
+    return s;
+  };
+  const sceneCat = makeScene(cat);
+  const sceneSnc = makeScene(snc);
+
+  // 45° 쿼터뷰 아이소메트릭 시점 — 넓어진 방(72×56 / 72×60 m) 전체가 반쪽 뷰포트(1.2 aspect)에 들어오게
+  const aspect = (W / 2) / H;
+  const camCat = new THREE.PerspectiveCamera(40, aspect, 0.5, 600);
+  camCat.position.set(0, 70, 57);
+  camCat.lookAt(0, 0.5, 0.5);
+  const camSnc = new THREE.PerspectiveCamera(40, aspect, 0.5, 600);
+  camSnc.position.set(0, 76, 63);
+  camSnc.lookAt(0, 0.5, 0.5);
+
+  const renderView = (scene, camera, handle, x, w) => {
+    renderer.setViewport(x, 0, w, H);
+    renderer.setScissor(x, 0, w, H);
+    renderer.setScissorTest(true);
+    renderer.toneMappingExposure = handle.exposure;
+    renderer.clear();
+    renderer.render(scene, camera);
+  };
+
+  let frames = 0;
+  const start = performance.now();
+  let lastTriangles = 0;
+  const loop = (now) => {
+    const t = (now - start) / 1000;
+    V.stage = 'frame_' + frames;
+    cat.update(t + 1.2);
+    snc.update(t + 1.2);
+    renderView(sceneCat, camCat, cat, 0, W / 2);
+    lastTriangles = renderer.info.render.triangles;
+    V.stage = 'frame_' + frames + '_b';
+    renderView(sceneSnc, camSnc, snc, W / 2, W / 2);
+    lastTriangles += renderer.info.render.triangles;
+    renderer.setScissorTest(false);
+    frames += 1;
+    V.frames = frames;
+    if (frames === 3) {
+      V.info = {
+        catacomb: { stats: cat.stats, lights: { torches: cat.lights.torchLightCount, braziers: cat.lights.brazierLightCount, cool: cat.lights.coolLightCount }, bounds: cat.bounds },
+        sanctum: { stats: snc.stats, lights: { braziers: snc.lights.brazierLightCount, rune: snc.lights.runeLightCount }, bounds: snc.bounds },
+        buildMs: { catacomb: Math.round(t1 - t0), sanctum: Math.round(t2 - t1) },
+        frameMs: Math.round(now - start),
+        triangles: lastTriangles,
+        glError: renderer.getContext().getError(),
+      };
+      V.ready = true;
+    }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+
+  V.disposeBoth = () => {
+    const a = cat.dispose();
+    const b = snc.dispose();
+    return { catacomb: a, sanctum: b, catGroupChildren: cat.group.children.length, sncGroupChildren: snc.group.children.length };
+  };
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+}
+</script>
+</body>
+</html>
