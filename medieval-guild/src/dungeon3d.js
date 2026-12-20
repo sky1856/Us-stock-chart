@@ -2389,10 +2389,7 @@ export function createDungeon(canvas, opts = {}) {
   let allyRosterSig = '';
   function allyRosterSigOf(state) {
     if (!state) return '';
-    const g = Rules.guildOf(state);
-    const r = g ? g.roster : { lia: false, korban: false };
-    const ex = Rules.activeExtraAllies(state).map((e) => e.id).join(',');
-    return (r.lia ? 'L' : '') + (r.korban ? 'K' : '') + '|' + ex;
+    return Rules.activeExtraAllies(state).map((e) => e.id).join(',');
   }
   /** 동료 명부가 바뀌면(합류/용병 편성) 기존 모델을 지우고 다시 소환한다. */
   function refreshAllies(state) {
@@ -2404,7 +2401,6 @@ export function createDungeon(canvas, opts = {}) {
     spawnAllies(state);
   }
   function spawnAllies(state) {
-    const party = Rules.raidPartyStats(state);
     const mk = (id, builder, st, extraSpec) => {
       const model = builder();
       const def = Rules.ALLY_DEFS[id] || null;
@@ -2420,15 +2416,12 @@ export function createDungeon(canvas, opts = {}) {
       actorRoot.add(model.group);
       allies.push(a);
     };
-    // Batch 2 — 솔로 시작: 길드 명부(state.rpg.guild.roster)에 합류한 동료만 소환한다.
-    // 리아는 1층 탐험 중(2처치), 코르반은 1층 정화·2층 진입 시 합류(fsm.joinBaseAlly).
-    const roster = state ? Rules.guildOf(state).roster : { lia: false, korban: false };
-    if (roster.lia) mk('lia', buildLia, party.lia);
-    if (roster.korban) mk('korban', buildKorban, party.korban);
+    // 2026-12-20 밸런스 개편 — 아셀 솔로 출발: 편성한 스토리 동료·용병(최대 2명)만 소환하고,
+    // 기본 동료(리아·코르반)는 3층 보스 레이드에서 빈 자리에 한해 Rules.activeExtraAllies 가 함께 넣어 준다.
     if (state) {
       for (const ex of Rules.activeExtraAllies(state)) {
         const st = { maxHp: ex.maxHp, atk: ex.atk, def: ex.def };
-        const b = ex.kind === 'spear' ? buildKorban : buildLia;
+        const b = (ex.id === 'korban' || ex.kind === 'spear') ? buildKorban : buildLia;
         mk(ex.id, b, st, ex);
       }
     }

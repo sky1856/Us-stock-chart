@@ -31,9 +31,12 @@ export function createDungeonState() {
     clears: 0,              // 아즈고라스 처치 횟수
     kills: 0,               // 누적 처치
     bossKills: 0,
+    // 2026-12-20 밸런스 개편 — 층별 정화 횟수(스토리 동료 지연 합류 조건) · 최초 보스 처치 전설 보장 사용 여부
+    floorClears: { 1: 0, 2: 0, 3: 0 },
+    bossFirstKillLegendary: false,
     legendary: 0,           // 획득한 전설 수
     salvaged: 0,            // 분해 횟수
-    merc: { roster: [], active: [] }, // 용병 길드 — 영입한 일반 용병 / 동행(합계 최대 2명 추가 = 파티 5인)
+    merc: { roster: [], active: [] }, // 용병 길드 — 영입한 일반 용병 / 동행(아셀 제외 최대 2명 = 원정대 3인)
     comp: { joined: { kaela: false, sera: false, valen: false }, active: [], xp: { kaela: { xp: 0 }, sera: { xp: 0 }, valen: { xp: 0 } }, affinity: { kaela: 0, sera: 0, valen: 0 } },
     story: { seen: [], choices: {}, unseen: [] }, // 연대기 — 해금한 서사/선택
     elixir: false,          // 전투 영약(다음 던전 시작 시 공격력 +15%)
@@ -243,6 +246,9 @@ export function normalizeDungeon(d) {
     out[k] = Math.max(0, Math.floor(Number(out[k]) || 0));
   }
   const mm = d.materials && typeof d.materials === 'object' ? d.materials : {};
+  const fcs = d.floorClears && typeof d.floorClears === 'object' ? d.floorClears : {};
+  out.floorClears = { 1: Math.max(0, Math.floor(Number(fcs[1]) || 0)), 2: Math.max(0, Math.floor(Number(fcs[2]) || 0)), 3: Math.max(0, Math.floor(Number(fcs[3]) || 0)) };
+  out.bossFirstKillLegendary = d.bossFirstKillLegendary === true;
   out.materials = {};
   for (const id of MATERIAL_IDS) out.materials[id] = Math.max(0, Math.floor(Number(mm[id]) || 0));
   const gg = d.gems && typeof d.gems === 'object' ? d.gems : {};

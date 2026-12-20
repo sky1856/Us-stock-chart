@@ -1414,7 +1414,7 @@ function alliesTab(st, dg) {
         <em>전용 스킬 · ${esc(def.skill.name)} — ${esc(def.skill.desc)}</em>
         ${joined ? `<div class="dg-ally-xp"><span>Lv.${lv}</span><span class="dg-load"><u style="width:${Math.min(100, Math.round((xp / 725) * 100))}%"></u></span><em>XP ${xp}/725 · 호감도 ${aff}/100</em></div>
         <small>${esc(def.persona.slice(0, 46))}…</small>
-        <span class="dg-ally-stats">HP ${stt.maxHp} · ATK ${stt.atk} · DEF ${stt.def}</span>` : `<small>합류 조건 · ${id === 'kaela' ? '1층 고딕 지하묘지 정화' : id === 'sera' ? '2층 피의 회랑 정화' : '3층 불타는 심연 제단 진입'}</small>`}
+        <span class="dg-ally-stats">HP ${stt.maxHp} · ATK ${stt.atk} · DEF ${stt.def}</span>` : `<small>합류 조건 · ${esc((Rules.STORY_RECRUIT && Rules.STORY_RECRUIT[id] && Rules.STORY_RECRUIT[id].text) || (id === 'kaela' ? '1층 고딕 지하묘지 2회 정화 또는 누적 30처치' : id === 'sera' ? '2층 피의 회랑 2회 정화' : '3층 불타는 심연 제단 1회 돌파 후 재도전'))}</small>`}
       </div>
       ${joined ? `<button type="button" class="dg-btn ${active ? 'ghost' : 'primary'}" data-dg-act="ally-toggle" data-id="${id}">${active ? '동행 해제' : '동행'}</button>` : '<span class="dg-lock">미합류</span>'}
     </article>`;
@@ -1435,7 +1435,7 @@ function alliesTab(st, dg) {
     </article>`;
   }).join('');
   return `<section class="dg-sheet">
-    <p class="dg-fine">원정대 편성 — 솔로 시작으로 동료를 순차 합류(리아 · 1층 탐험 / 코르반 · 1층 정화·2층 진입 / 카엘라·세라·발렌 서사). 기본 3인 + 추가 최대 ${Rules.MAX_ACTIVE_EXTRA}명 = 최대 ${Rules.MAX_PARTY}인. 현재 추가 동행 ${activeAll.length}/${Rules.MAX_ACTIVE_EXTRA} · 은화 ${silverInt(st.silver)}</p>
+    <p class="dg-fine">원정대 편성 — 아셀 1인으로 출발, 동행 최대 ${Rules.MAX_ACTIVE_EXTRA}명(원정대 최대 ${Rules.MAX_PARTY}인). 리아·코르반은 3층 보스 레이드에서 빈 자리에만 합류. 카엘라·세라·발렌은 합류 조건 달성 시 영입. 현재 동행 ${activeAll.length}/${Rules.MAX_ACTIVE_EXTRA} · 은화 ${silverInt(st.silver)}</p>
     <h4 class="dg-sec-h">스토리 동료 <span>서사로 합류 · 전용 스킬 · 성장/호감도</span></h4>
     <div class="dg-ally-list">${compCards}</div>
     <h4 class="dg-sec-h">용병 길드 — 고용 용병 <span>은화로 영입</span></h4>
@@ -1493,7 +1493,7 @@ function guildTab(st, dg) {
   return `<section class="dg-sheet dg-guild">
     <div class="dg-guild-head"><h3>길드 — 길드 Lv.${guildLv}</h3>
       <p class="dg-fine">업적 ${unlocked}/${prog.length} · 도감 ${codex.monsters.seen}/${codex.monsters.total} 몬스터 · ${codex.legends.seen}/${codex.legends.total} 전설 · 영구 보너스 ATK +${bonus.atk} · DEF +${bonus.def} · HP +${bonus.hp} · 치명타 +${Math.round(bonus.critRate * 100)}%</p></div>
-    <h4 class="dg-sec-h">거점 시설 5종 <span>업그레이드 → 영구 버프 · 출전 5인 고정 · 선술집은 고용 슬롯만</span></h4>
+    <h4 class="dg-sec-h">거점 시설 5종 <span>업그레이드 → 영구 버프 · 출전 3인 고정 · 선술집은 고용 슬롯만</span></h4>
     <div class="dg-fac-list">${facRows}</div>
     <p class="dg-fine">시설 버프 — 제작·강화 은화 −${Math.round(buffs.craftDiscountPct * 100)}% · 물약 효능 +${Math.round(buffs.potionPotencyPct * 100)}% · 용병 고용 슬롯 +${buffs.mercenarySlots} · 창고 +${buffs.storageSlots}칸 · 드롭 +${Math.round(buffs.dropBonusPct * 100)}%</p>
     <h4 class="dg-sec-h">도감 — 정예 종족 4종 <span>같은 처치는 1회만 · 수령은 단계별 1회</span></h4>
@@ -2031,7 +2031,7 @@ function renderModal() {
       <div class="dg-mk">ABYSSAL RIFT · 심연의 규열 포탈</div><h2>어느 층으로 내려갈까</h2>
       <button type="button" class="dg-portal-btn" data-dg-act="warp" data-floor="1"><b>1층 · 고딕 지하묘지</b><em>스켈레톤 무리 · 첫 봉인 · 카엘라와의 조우</em></button>
       <button type="button" class="dg-portal-btn" data-dg-act="warp" data-floor="2"><b>2층 · 피의 회랑</b><em>타락한 악마 · 챔피언 · 세라의 성소</em></button>
-      <button type="button" class="dg-portal-btn boss" data-dg-act="warp" data-floor="3"><b>3층 · 불타는 심연 제단 — 보스 레이드</b><em>심연의 군주 아즈고라스 · 전설 확정 드롭</em></button>
+      <button type="button" class="dg-portal-btn boss" data-dg-act="warp" data-floor="3"><b>3층 · 불타는 심연 제단 — 보스 레이드</b><em>심연의 군주 아즈고라스 · 전설 18% (첫 처치 1회 확정)</em></button>
       ${riftHtml}
       <button type="button" class="dg-btn ghost" data-dg-act="modal-close">돌아가기</button></div>`;
   } else if (modal.type === 'field') {

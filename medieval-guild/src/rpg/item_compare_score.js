@@ -99,8 +99,9 @@ export function normalizeClassId(classId) {
 }
 
 // 본편 PLAYER_BASE 와 직업 오프셋(heroDelta) 사본. 본편 값이 바뀌면 함께 갱신.
+// 2026-12-20 본편 생존력 보강(rules.js): hp 150→220 · def 4→7 · 레벨당 HP 14→24 · 레벨당 DEF 0.8→1.
 export const PLAYER_BASE = Object.freeze({
-  hp: 150, mp: 90, atk: 16, def: 4, crit: 0.08, critMult: 1.75, moveSpeed: 7.4,
+  hp: 220, mp: 90, atk: 16, def: 7, crit: 0.08, critMult: 1.75, moveSpeed: 7.4,
 });
 export const CLASS_DELTAS = Object.freeze({
   warrior: Object.freeze({ hp: 0, mp: 0, atk: 0, def: 0, crit: 0, speed: 0 }),
@@ -372,7 +373,7 @@ export function simulatePlayerStats(context, gear) {
   const relic = (k) => ctxNum(ctx, 'relic', k);
   const guard = safeGet(ctx, 'guard') === true ? 1.15 : 1;
 
-  const maxHp = Math.round((PLAYER_BASE.hp + hc.hp + (lvl - 1) * 14 + tradeDef * 2
+  const maxHp = Math.round((PLAYER_BASE.hp + hc.hp + (lvl - 1) * 24 + tradeDef * 2
     + g('hp') + ach('hp') + pas('hp') + adv('hp') + charm('life'))
     * (1 + sm('maxHpPct') + pas('hpPct') / 100));
   const maxMp = Math.round((PLAYER_BASE.mp + hc.mp + (lvl - 1) * 6
@@ -381,7 +382,7 @@ export function simulatePlayerStats(context, gear) {
     + g('atk') + ctxNum(ctx, 'forge', 'atk') + ach('atk')
     + num(safeGet(ctx, 'bestiaryDmgPct')) + adv('atk'))
     * (1 + sm('atkPct') + pas('atkPct') / 100 + relic('attackPct') / 100));
-  const def = Math.round((PLAYER_BASE.def + hc.def + (lvl - 1) * 0.8 + tradeDef * 0.5
+  const def = Math.round((PLAYER_BASE.def + hc.def + (lvl - 1) * 1 + tradeDef * 0.5
     + g('def') + ctxNum(ctx, 'forge', 'def') + ach('def') + adv('def'))
     * (1 + sm('defPct') + pas('defPct') / 100) * guard
     * Math.max(0.5, 1 - relic('curseDefPct') / 100));
