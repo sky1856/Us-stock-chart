@@ -8,6 +8,9 @@
 //     두 규약이 동일하므로 ry 를 부호 반전 없이 rot 로 그대로 옮긴다.
 //  2) 첫 웨이포인트 0번부터 추종 — findPath.path 는 시작점을 포함하지 않는다(0번이 첫 코너).
 //  3) 실패 경로도 0.7초 재탐색 제한 유지 + 한 프레임(틱)당 공유 탐색 예산(기본 2회) 제한.
+//  4) 코너 LOS 보완 — 도달 반경(0.5m) 안이라고 무조건 다음 점으로 넘기지 않는다.
+//     다음 웨이포인트까지의 직선이 현재 위치에서 캐릭터 반경(clearance) 기준 시야(LOS)로 막혀 있으면
+//     그 코너에서 먼저 돌아간다(중앙 벽 모서리에서 (−0.53,3.85)→next(4,2) 로 건너뛰던 반례).
 //  · 외부 라이브러리·DOM·난수 없음(결정론). 실패는 기존 직선 추적으로 폴백(fail-safe).
 // ════════════════════════════════════════════════════════════════════════════
 'use strict';
@@ -148,8 +151,10 @@ export function stepChasePath(en, ai, time, px, pz) {
     let wi = Math.max(0, Math.min(pth.path.length - 1, isNum(en.v47PathI) ? en.v47PathI : 0));
     let wp = pth.path[wi];
     while (wp && wi < pth.path.length - 1 && Math.hypot(wp.x - en.x, wp.z - en.z) < NAV_BRIDGE_V47.waypointReach) {
+      const next = pth.path[wi + 1];
+      if (!next || !hasLineOfSight(ai.world, en.x, en.z, next.x, next.z, { clearance })) break;
       wi += 1;
-      wp = pth.path[wi];
+      wp = next;
     }
     en.v47PathI = wi;
     if (wp) {

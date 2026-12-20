@@ -6,6 +6,7 @@
 //     pointClear === false(원형 장애물이 못 덮는 모서리), 우회 경로 · 물리/AI 회전 규약 완전 일치(부호 반전 대조)
 //  ③ 실패 경로 0.7초 스로틀(0.7s 내 재탐색 0회) + 한 프레임 공유 탐색 예산(기본 2회) 준수
 //  ④ 성공 경로 0.7초 스로틀 · 시야 회복 시 경로 해제
+//  ⑤ 코너 LOS 보완 — 도달 반경 0.5m 안이어도 next 웨이포인트까지 LOS 가 막히면 건너뛰지 않는다(Dot 반례)
 import {
   NAV_BRIDGE_V47, adaptNavWorld, createNavState, resetPathBudget, stepChasePath,
 } from '../src/dungeon/darkchoco_nav_bridge_v47.js';
@@ -233,6 +234,40 @@ check('상수: repathSec 0.7 · frameBudget 2', NAV_BRIDGE_V47.repathSec === 0.7
   resetPathBudget(ai);
   const open = stepChasePath(en, ai, 1.0, -3, 0);
   check('④ 시야 회복: 직선 추적(null) + v47Path 해제 + 인덱스 0', open === null && en.v47Path === null && en.v47PathI === 0);
+}
+
+/* ════════════════ ⑤ 코너 LOS 보완 — Dot 반례 ════════════════ */
+{
+  // 중앙 벽 hx=.25, hz=3 · (-6,-4)→(4,2) · 경로 [(-0.25,4.25),(4,2)]
+  // 첫 코너 0.49m 전 (-0.5301784, 3.8480049): 도달 반경 0.5m 안이지만 next(4,2)까지 LOS 가 벽 모서리에 막힘
+  // → index 1 로 넘어가 (4,2) 방향으로 파고들면 안 되고, 0번 코너로 돌아야 한다.
+  const src = { bounds: { x: 10, z: 10 }, aabbs: [{ x: 0, z: 0, hx: 0.25, hz: 3 }], obstacles: [] };
+  const ai = createNavState(src);
+  const pth = findPath(ai.grid, { x: -6, z: -4 }, { x: 4, z: 2 }, { clearance: 0.5, maxExpanded: 400 });
+  check('⑤ 반례 경로: (-6,-4)→(4,2) = [(-0.25,4.25),(4,2)]', pth.ok && pth.path.length === 2
+    && near(pth.path[0].x, -0.25, 1e-6) && near(pth.path[0].z, 4.25, 1e-6)
+    && near(pth.path[1].x, 4, 1e-6) && near(pth.path[1].z, 2, 1e-6), pth.path);
+  const ex = -0.5301784, ez = 3.8480049;
+  check('⑤ 전제: 첫 코너까지 0.49m(< 0.5 도달 반경)', Math.hypot(pth.path[0].x - ex, pth.path[0].z - ez) < NAV_BRIDGE_V47.waypointReach);
+  check('⑤ 전제: 현재 위치→next(4,2) LOS false (clearance 0.5)', hasLineOfSight(ai.world, ex, ez, pth.path[1].x, pth.path[1].z, { clearance: 0.5 }) === false);
+  const en = { x: ex, z: ez, radius: 0.5, v47Path: pth, v47PathT: 0, v47PathI: 0 };
+  resetPathBudget(ai);
+  const d = stepChasePath(en, ai, 0.1, 4, 2);
+  check('⑤ 코너 LOS: index 1 로 건너뛰지 않음(v47PathI = 0)', en.v47PathI === 0, en.v47PathI);
+  const wx = pth.path[0].x - ex, wz = pth.path[0].z - ez, wl = Math.hypot(wx, wz);
+  check('⑤ 코너 LOS: 방향은 0번 코너(-0.25,4.25) 쪽 — (4,2) 방향 아님', !!d
+    && near(d.x, wx / wl, 1e-9) && near(d.z, wz / wl, 1e-9) && d.x < 0.8, d);
+
+  // 대조: next 까지 LOS 가 트인 코너 위치에서는 도달 반경 안이면 정상적으로 다음 점으로 전진한다
+  //  (L자 경로 [A(0,0), B(2,0), C(2,2)] · B→C 는 가림, 현재 위치→B 는 트임 · 목표 C LOS false 로 직선 조기 반환 방지)
+  const ai2 = createNavState({ bounds: { x: 10, z: 10 }, aabbs: [{ x: 1.5, z: 1.5, hx: 0.5, hz: 0.5 }], obstacles: [] });
+  const pth2 = { ok: true, path: [{ x: 0, z: 0 }, { x: 2, z: 0 }, { x: 2, z: 2 }] };
+  const en2 = { x: 0.1, z: 0.05, radius: 0.5, v47Path: pth2, v47PathT: 0, v47PathI: 0 };
+  resetPathBudget(ai2);
+  check('⑤ 대조 전제: 현재 위치→B(2,0) LOS true · 목표 C(2,2) LOS false', hasLineOfSight(ai2.world, en2.x, en2.z, 2, 0, { clearance: 0.5 }) === true
+    && hasLineOfSight(ai2.world, en2.x, en2.z, 2, 2, { clearance: 0.5 }) === false);
+  const d2 = stepChasePath(en2, ai2, 0.1, 2, 2);
+  check('⑤ 대조: LOS 트인 코너에서는 index 1 로 전진(가드가 과차단하지 않음)', en2.v47PathI === 1 && !!d2 && d2.x > 0.9 && Math.abs(d2.z) < 0.1, { i: en2.v47PathI, d: d2 });
 }
 
 console.log(`TOTAL ${pass}/${pass + fail} PASS`);
