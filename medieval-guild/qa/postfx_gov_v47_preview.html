@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, initial-scale=1">
+<title>darkchoco_postfx_gov_v47 preview — 빛내림(God Rays) · 위기 비네팅 · FPS 품질 방어기 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #04050a; overflow: hidden; width: 1920px; height: 1080px; }
+  canvas { display: block; position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 1; }
+  #hud { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; color: #f4efe2; z-index: 5;
+         font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif; }
+  #title { position: absolute; left: 30px; top: 24px; max-width: 980px; }
+  #title::before { content: ""; position: absolute; left: -70px; top: -44px; width: 1120px; height: 210px; z-index: -1;
+                   background: radial-gradient(ellipse at 34% 34%, rgba(3, 4, 7, .80), rgba(3, 4, 7, .46) 55%, rgba(3, 4, 7, 0) 78%); pointer-events: none; }
+  #title .tag { font-size: 12.5px; letter-spacing: .16em; color: #cfa55e; font-weight: 800; text-shadow: 0 1px 6px #000; }
+  #title .h1 { font-size: 31px; font-weight: 800; letter-spacing: -.025em; margin-top: 6px; text-shadow: 0 2px 16px rgba(0, 0, 0, .92), 0 0 2px #000; }
+  #title .sub { font-size: 13.5px; color: #c2b8a2; margin-top: 8px; line-height: 1.5; text-shadow: 0 1px 6px #000; }
+  #title .sub b { color: #ffd58c; font-weight: 700; }
+
+  #gov { position: absolute; right: 26px; top: 104px; width: 366px; padding: 15px 16px 12px; box-sizing: border-box;
+         background: linear-gradient(180deg, rgba(16, 13, 10, .88), rgba(9, 8, 8, .84)); border: 1px solid rgba(214, 168, 88, .36);
+         border-radius: 14px; box-shadow: 0 14px 44px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 220, 150, .10); }
+  #gov .gh { font-size: 11.5px; letter-spacing: .15em; color: #d9b06a; font-weight: 800; display: flex; justify-content: space-between; align-items: center; }
+  #gov .gh span { color: #8f8574; font-weight: 600; letter-spacing: .05em; font-size: 10.5px; }
+  #gov .gmain { display: flex; align-items: baseline; gap: 6px; margin: 8px 0 11px; }
+  #gov-fps { font-size: 42px; font-weight: 800; letter-spacing: -.03em; color: #ffe2a8; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 0 22px rgba(255, 180, 80, .28); }
+  #gov .gmain small { font-size: 14px; color: #bda877; font-weight: 700; }
+  #gov .gms { margin-left: auto; font-size: 12.5px; color: #a79c88; }
+  #gov .gms b { color: #f0e3c8; font-variant-numeric: tabular-nums; }
+  .tiers { display: flex; flex-direction: column; gap: 6px; }
+  .tier { display: grid; grid-template-columns: 62px 1fr; column-gap: 8px; align-items: center; padding: 7px 10px; border-radius: 9px;
+          border: 1px solid rgba(255, 255, 255, .07); background: rgba(255, 255, 255, .025); opacity: .58; }
+  .tier .tn { font-size: 13px; font-weight: 800; letter-spacing: .05em; color: #cbbfa8; }
+  .tier ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; font-size: 11.5px; color: #9d937f; }
+  .tier li b { color: #e9dcc0; font-weight: 700; font-variant-numeric: tabular-nums; margin-left: 3px; }
+  .tier.on { opacity: 1; border-color: rgba(255, 205, 120, .65); background: linear-gradient(180deg, rgba(126, 88, 30, .38), rgba(58, 40, 16, .32));
+             box-shadow: 0 0 0 1px rgba(255, 205, 120, .22), 0 0 24px rgba(255, 170, 70, .17); }
+  .tier.on .tn { color: #ffe2a8; }
+  .tier.on li b { color: #fff1cf; }
+  .gnote { margin-top: 10px; font-size: 11.5px; color: #93897a; line-height: 1.55; }
+  .gnote b { color: #d9b06a; }
+  .glog { margin-top: 8px; padding-top: 7px; border-top: 1px solid rgba(255,255,255,.07); font-size: 11px; line-height: 1.55; color: #b4a992; font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .01em; white-space: normal; }
+
+  #vig { position: absolute; left: 30px; bottom: 62px; width: 300px; padding: 12px 15px 10px; box-sizing: border-box;
+         background: rgba(14, 6, 7, .84); border: 1px solid rgba(214, 64, 52, .42); border-radius: 12px; box-shadow: 0 12px 34px rgba(0, 0, 0, .55); }
+  #vig .vh { font-size: 11px; letter-spacing: .15em; color: #e97362; font-weight: 800; margin-bottom: 6px; }
+  #vig .vr { display: flex; justify-content: space-between; font-size: 12.5px; color: #bb9f98; padding: 2.5px 0; }
+  #vig .vr b { color: #ffd9cf; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  #foot { position: absolute; left: 30px; right: 26px; bottom: 18px; display: flex; justify-content: space-between; font-size: 12px; color: #938a78;
+          letter-spacing: .015em; text-shadow: 0 1px 4px #000; }
+  #foot b { color: #cfa764; font-weight: 700; }
+  #err { position: absolute; left: 24px; top: 120px; color: #ff8a8a; font: 13px/1.45 monospace; white-space: pre-wrap; max-width: 1300px; z-index: 9; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.7 — POSTFX·GOV (독립 모듈 darkchoco_postfx_gov_v47.js)
+     three.js r147 (tools/darkchoco-v4/vendor/three.min.js · REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     신전 기둥·아치 사이로 쏟아지는 황금빛 빛내림(createGodRayShafts: Fresnel 가장자리 감쇠 + 3D 높이 페이드 + 미세 먼지 반짝임 · 2 draw calls)
+     가장자리 위기 비네팅(createVignetteOverlay: 슈퍼엘립스 가장자리 전용 + 심장박동 lub-dub 펄스 · RGBA8 알파 오버레이 1 draw call)
+     실시간 FPS 방어기 3단 예산 HUD(createAdaptiveQualityGovernor: 45fps 미만 강등 · 58fps 이상 히스테리시스 복구)
+     qa/smoke_darkchoco_postfx_gov_v47.py 가 이 페이지를 열어 검증 + 1컷 저장 -->
+<div id="hud">
+  <div id="title">
+    <div class="tag">《다크 솔트》 · DARK ENGINE v4.7 · POSTFX / ADAPTIVE QUALITY</div>
+    <div class="h1">빛내림(God Rays) · 위기 비네팅 · FPS 품질 방어기</div>
+    <div class="sub">신전 아치 틈으로 쏟아지는 <b>황금빛 빛기둥</b> — Fresnel 가장자리 감쇠 · 3D 높이 페이드 · 미세 먼지 반짝임 (2 draw calls)<br>화면 가장자리만 감는 <b>붉은 위기 비네팅</b> + 심장박동 펄스 · 45fps↓ 3단 강등 / 58fps↑ 히스테리시스 복구</div>
+  </div>
+
+  <div id="gov">
+    <div class="gh">ADAPTIVE QUALITY GOVERNOR <span id="gov-state">● LIVE</span></div>
+    <div class="gmain"><span id="gov-fps">—</span><small>FPS</small><span class="gms">avg <b id="gov-ms">—</b> ms</span></div>
+    <div class="tiers" id="tiers"></div>
+    <div class="gnote"><b>▼ 45fps 미만</b> 지속 → HIGH→MEDIUM→LOW 강등<br><b>▲ 58fps 이상</b> 안정 + 쿨다운(6s) → 한 단계씩 복구<br>예산 반환: pixelRatio · shadow · particleDensity · bloom</div>
+    <div class="glog" id="gov-log">stable</div>
+  </div>
+
+  <div id="vig">
+    <div class="vh">VIGNETTE OVERLAY · HEARTBEAT</div>
+    <div class="vr"><span>mode</span><b id="vig-mode">lowHp</b></div>
+    <div class="vr"><span>pulse (0..1 clamp)</span><b id="vig-pulse">0.00</b></div>
+    <div class="vr"><span>heart rate</span><b id="vig-bpm">0 bpm</b></div>
+    <div class="vr"><span>lowHp weight</span><b id="vig-low">0.00</b></div>
+    <div class="vr"><span>damage flash</span><b id="vig-flash">0.00</b></div>
+  </div>
+
+  <div id="foot">
+    <span><b>createGodRayShafts</b> · <b>createVignetteOverlay</b> · <b>createAdaptiveQualityGovernor</b> — medieval-guild/src/dungeon/darkchoco_postfx_gov_v47.js</span>
+    <span>three.js r147 · WebGL2 · 빛기둥 1 + 먼지 1 + 오버레이 1 draw call</span>
+  </div>
+</div>
+<div id="err"></div>
+<script type="module">
+import * as P47 from '../src/dungeon/darkchoco_postfx_gov_v47.js';
+
+const THREE = window.THREE;
+const W = 1920, H = 1080;
+const V = window.__P47 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+
+try {
+  const C = (hex) => new THREE.Color(hex).convertSRGBToLinear();
+  const lin = (hex) => { const n = parseInt(hex.slice(1), 16); const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return [f((n >> 16) & 255), f((n >> 8) & 255), f(n & 255)]; };
+
+  /* ════════════ 결정론 PRNG · 절차 텍스처 (외부 파일 0) ════════════ */
+  function rng(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function makeTex(w, h, paint, opts) {
+    opts = opts || {};
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); paint(g, w, h);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = opts.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+    if (opts.repeat) t.repeat.set(opts.repeat[0], opts.repeat[1]);
+    t.encoding = opts.linear ? THREE.LinearEncoding : THREE.sRGBEncoding;
+    t.anisotropy = 4; t.needsUpdate = true;
+    return t;
+  }
+
+  // 르네상스풍 사암 블록 (기둥·벽·천장)
+  function paintStone(g, S) {
+    const R = rng(3101);
+    g.fillStyle = '#171310'; g.fillRect(0, 0, S, S);
+    const rows = 6, bh = S / rows;
+    for (let r = 0; r < rows; r += 1) {
+      const cols = 3 + (r % 2), bw = S / cols, off = (r % 2) * bw * 0.5;
+      for (let c = -1; c < cols + 1; c += 1) {
+        const x = c * bw + off + 3, y = r * bh + 3, w = bw - 6, h = bh - 6;
+        const base = 132 + R() * 40, warm = 6 + R() * 12;
+        g.fillStyle = 'rgb(' + ((base + warm) | 0) + ',' + ((base + warm * 0.55) | 0) + ',' + ((base - warm * 0.45) | 0) + ')';
+        g.fillRect(x, y, w, h);
+        g.fillStyle = 'rgba(255,240,214,0.11)'; g.fillRect(x, y, w, 4); g.fillRect(x, y, 4, h);
+        g.fillStyle = 'rgba(0,0,0,0.30)'; g.fillRect(x, y + h - 5, w, 5); g.fillRect(x + w - 5, y, 5, h);
+        for (let k = 0; k < 12; k += 1) {
+          const bx = x + R() * w, by = y + R() * h, br = 4 + R() * 17;
+          g.fillStyle = R() > 0.5 ? 'rgba(255,250,238,0.05)' : 'rgba(22,17,11,0.11)';
+          g.beginPath(); g.ellipse(bx, by, br, br * (0.5 + R() * 0.7), R() * 3, 0, 6.3); g.fill();
+        }
+      }
+    }
+    for (let i = 0; i < 2600; i += 1) {
+      const x = R() * S, y = R() * S;
+      g.fillStyle = R() > 0.5 ? 'rgba(255,255,250,0.05)' : 'rgba(0,0,0,0.11)';
+      g.fillRect(x, y, 1 + R() * 2, 1 + R() * 2);
+    }
+    for (let c = 0; c < 5; c += 1) {
+      let x = R() * S, y = R() * S;
+      g.strokeStyle = 'rgba(12,10,8,0.55)'; g.lineWidth = 1 + R();
+      g.beginPath(); g.moveTo(x, y);
+      for (let k = 0; k < 12; k += 1) { x += (R() - 0.5) * 30; y += R() * 22; g.lineTo(x, y); }
+      g.stroke();
+    }
+    for (let i = 0; i < 36; i += 1) {
+      const x = R() * S, y = R() * S, r = 5 + R() * 16;
+      g.fillStyle = 'rgba(54,74,38,0.15)';
+      g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
+    }
+  }
+
+  // 신전 바닥 큰 판석
+  function paintFlag(g, S) {
+    const R = rng(5217);
+    g.fillStyle = '#0f0d0b'; g.fillRect(0, 0, S, S);
+    const n = 4, cw = S / n;
+    for (let r = 0; r < n; r += 1) {
+      for (let c = 0; c < n; c += 1) {
+        const x = c * cw + 4, y = r * cw + 4, w = cw - 8, h = cw - 8;
+        const base = 108 + R() * 34, warm = 5 + R() * 10;
+        g.fillStyle = 'rgb(' + ((base + warm) | 0) + ',' + ((base + warm * 0.5) | 0) + ',' + ((base - warm * 0.4) | 0) + ')';
+        g.fillRect(x, y, w, h);
+        g.fillStyle = 'rgba(255,240,215,0.07)'; g.fillRect(x, y, w, 4);
+        g.fillStyle = 'rgba(0,0,0,0.26)'; g.fillRect(x, y + h - 5, w, 5); g.fillRect(x + w - 5, y, 5, h);
+        for (let k = 0; k < 26; k += 1) {
+          const bx = x + R() * w, by = y + R() * h, br = 6 + R() * 30;
+          g.fillStyle = R() > 0.5 ? 'rgba(255,248,232,0.045)' : 'rgba(16,12,8,0.10)';
+          g.beginPath(); g.ellipse(bx, by, br, br * (0.4 + R() * 0.7), R() * 3, 0, 6.3); g.fill();
+        }
+        // 균열
+        if (R() > 0.45) {
+          let px = x + R() * w, py = y + R() * h;
+          g.strokeStyle = 'rgba(10,8,6,0.5)'; g.lineWidth = 1 + R() * 1.2;
+          g.beginPath(); g.moveTo(px, py);
+          for (let k = 0; k < 7; k += 1) { px += (R() - 0.5) * 46; py += (R() - 0.5) * 46; g.lineTo(px, py); }
+          g.stroke();
+        }
+      }
+    }
+    for (let i = 0; i < 2400; i += 1) {
+      const x = R() * S, y = R() * S;
+      g.fillStyle = R() > 0.5 ? 'rgba(255,250,240,0.045)' : 'rgba(0,0,0,0.10)';
+      g.fillRect(x, y, 1 + R() * 2.4, 1 + R() * 2.4);
+    }
+    for (let i = 0; i < 30; i += 1) {
+      const x = R() * S, y = R() * S, r = 8 + R() * 26;
+      g.fillStyle = 'rgba(60,80,40,0.10)';
+      g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
+    }
+  }
+
+  function paintFlame(g, S) {
+    const grd = g.createRadialGradient(S / 2, S * 0.62, 2, S / 2, S * 0.54, S * 0.5);
+    grd.addColorStop(0, 'rgba(255,250,228,1)');
+    grd.addColorStop(0.22, 'rgba(255,206,112,0.95)');
+    grd.addColorStop(0.5, 'rgba(255,122,38,0.62)');
+    grd.addColorStop(0.8, 'rgba(160,40,8,0.16)');
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, S, S);
+  }
+  function paintGlow(g, S) {
+    const grd = g.createRadialGradient(S / 2, S / 2, 1, S / 2, S / 2, S / 2);
+    grd.addColorStop(0, 'rgba(255,246,224,1)');
+    grd.addColorStop(0.28, 'rgba(255,214,140,0.62)');
+    grd.addColorStop(0.62, 'rgba(220,140,60,0.20)');
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, S, S);
+  }
+
+  // 거대한 고딕 아치 창 (뒷벽) — 따뜻한 역광
+  function paintWindow(g, Wc, Hc) {
+    const R = rng(8801);
+    g.fillStyle = '#040302'; g.fillRect(0, 0, Wc, Hc);
+    const archPath = (inset) => {
+      const x0 = inset, x1 = Wc - inset, top = inset, bot = Hc - inset, mid = Wc / 2;
+      g.beginPath();
+      g.moveTo(x0, bot); g.lineTo(x0, Hc * 0.46);
+      g.quadraticCurveTo(x0 + (x1 - x0) * 0.05, top + Hc * 0.17, mid, top);
+      g.quadraticCurveTo(x1 - (x1 - x0) * 0.05, top + Hc * 0.17, x1, Hc * 0.46);
+      g.lineTo(x1, bot); g.closePath();
+    };
+    const grd = g.createLinearGradient(0, Hc, 0, 0);
+    grd.addColorStop(0, 'rgba(255,214,136,0.98)');
+    grd.addColorStop(0.42, 'rgba(255,186,96,0.90)');
+    grd.addColorStop(0.75, 'rgba(196,118,52,0.66)');
+    grd.addColorStop(1, 'rgba(100,54,22,0.40)');
+    archPath(20); g.fillStyle = grd; g.fill();
+    // 안쪽 밝은 코어
+    const cg = g.createRadialGradient(Wc / 2, Hc * 0.58, 8, Wc / 2, Hc * 0.58, Hc * 0.44);
+    cg.addColorStop(0, 'rgba(255,244,206,0.72)');
+    cg.addColorStop(0.5, 'rgba(255,208,130,0.28)');
+    cg.addColorStop(1, 'rgba(0,0,0,0)');
+    archPath(30); g.fillStyle = cg; g.fill();
+    // 스테인드글라스 격자 흔적
+    for (let i = 0; i < 46; i += 1) {
+      const x = 40 + R() * (Wc - 80), y = Hc * 0.34 + R() * Hc * 0.6, w = 10 + R() * 22, h = 14 + R() * 30;
+      g.fillStyle = R() > 0.5 ? 'rgba(150,40,26,0.16)' : 'rgba(40,60,110,0.14)';
+      g.fillRect(x, y, w, h);
+    }
+    // 창살(뮬리온) — 어두운 사암 막대
+    g.fillStyle = 'rgba(16,11,7,0.94)';
+    g.fillRect(Wc / 2 - 7, Hc * 0.15, 14, Hc * 0.85);
+    for (const fy of [0.42, 0.62, 0.82]) g.fillRect(22, Hc * fy - 6, Wc - 44, 12);
+    g.beginPath(); g.arc(Wc / 2, Hc * 0.215, Wc * 0.155, 0, 6.3); g.lineWidth = 11; g.strokeStyle = 'rgba(16,11,7,0.94)'; g.stroke();
+    g.beginPath(); g.arc(Wc / 2, Hc * 0.215, Wc * 0.155 * 0.45, 0, 6.3); g.lineWidth = 8; g.stroke();
+    // 외곽 프레임
+    archPath(20); g.lineWidth = 16; g.strokeStyle = 'rgba(10,8,6,0.96)'; g.stroke();
+  }
+
+  const texStonePillar = makeTex(512, 512, paintStone, { repeat: [1, 1] });
+  const texStoneWall = makeTex(512, 512, paintStone, { repeat: [3, 2] });
+  const texStoneBig = makeTex(512, 512, paintStone, { repeat: [2, 1] });
+  const texFloor = makeTex(512, 512, paintFlag, { repeat: [11, 16] });
+  const texFlame = makeTex(64, 64, paintFlame, { clamp: true });
+  const texGlow = makeTex(128, 128, paintGlow, { clamp: true, linear: true });
+  const texWindow = makeTex(256, 512, paintWindow, { clamp: true });
+
+  /* ════════════ 렌더러 (r147 · sRGBEncoding · ACES) ════════════ */
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.02;
+  renderer.autoClear = false;
+  renderer.setClearColor(0x05060a, 1);
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 장면 — 신전 내부 ════════════ */
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x05060a);
+  scene.fog = new THREE.FogExp2(0x0c0a07, 0.0165);
+
+  const camera = new THREE.PerspectiveCamera(50, W / H, 0.1, 220);
+  camera.position.set(0.1, 2.95, 10.9);
+  camera.lookAt(0.05, 3.5, -7.0);
+
+  // 조명
+  scene.add(new THREE.HemisphereLight(C(0x62749a), C(0x231a10), 0.5));
+  const sun = new THREE.DirectionalLight(C(0xffd08a), 1.05);
+  sun.position.set(-4.6, 20.0, -9.6);
+  sun.target.position.set(1.5, 0, -4.0);
+  scene.add(sun); scene.add(sun.target);
+  const backGlow = new THREE.DirectionalLight(C(0xffb466), 0.42);
+  backGlow.position.set(0, 6.5, -22); backGlow.target.position.set(0, 2.5, -4);
+  scene.add(backGlow); scene.add(backGlow.target);
+  const coolRim = new THREE.DirectionalLight(C(0x4c6ca4), 0.24);
+  coolRim.position.set(7, 5, 8); coolRim.target.position.set(0, 3, -4);
+  scene.add(coolRim); scene.add(coolRim.target);
+
+  // 재질
+  const matPillar = new THREE.MeshStandardMaterial({ map: texStonePillar, color: C(0xb9b1a2), roughness: 0.9, metalness: 0.02, bumpMap: texStonePillar, bumpScale: 0.06 });
+  const matStoneDark = new THREE.MeshStandardMaterial({ map: texStoneBig, color: C(0x6e675b), roughness: 0.95, metalness: 0.02, bumpMap: texStoneBig, bumpScale: 0.05 });
+  const matWall = new THREE.MeshStandardMaterial({ map: texStoneWall, color: C(0x8b8375), roughness: 0.93, metalness: 0.02, bumpMap: texStoneWall, bumpScale: 0.05 });
+  const matFloor = new THREE.MeshStandardMaterial({ map: texFloor, color: C(0xb2a894), roughness: 0.62, metalness: 0.06, bumpMap: texFloor, bumpScale: 0.05 });
+  const matStatue = new THREE.MeshStandardMaterial({ color: C(0x3c372f), roughness: 0.86, metalness: 0.05 });
+  const matIron = new THREE.MeshStandardMaterial({ color: C(0x2c2c31), roughness: 0.46, metalness: 0.72 });
+  const matSlit = new THREE.MeshBasicMaterial({ color: 0xffb666, toneMapped: false, fog: false });
+  const matWindow = new THREE.MeshBasicMaterial({ map: texWindow, toneMapped: false, fog: false });
+
+  const flameMatBase = { map: texFlame, color: 0xffffff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false };
+  const flames = [];
+  function addFlame(x, y, z, scale, baseInt, withLight) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial(flameMatBase));
+    sp.position.set(x, y, z); sp.scale.set(0.42 * scale, 0.78 * scale, 1); sp.renderOrder = 9;
+    scene.add(sp);
+    let li = null;
+    if (withLight) { li = new THREE.PointLight(C(0xff9e4e), baseInt, 13, 1.85); li.position.set(x, y + 0.08, z); scene.add(li); }
+    flames.push({ sp, li, baseScale: [0.42 * scale, 0.78 * scale], baseInt, ph: x * 3.7 + z * 2.3 + y });
+  }
+
+  // 바닥
+  {
+    const geo = new THREE.PlaneGeometry(46, 72, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const floor = new THREE.Mesh(geo, matFloor);
+    floor.position.set(0, 0, -8);
+    floor.name = 'v47_temple_floor';
+    scene.add(floor);
+  }
+
+  // 기둥 2열 × 7줄
+  const COL_X = 4.4;
+  const ROWS = [6.6, 2.0, -2.6, -7.2, -11.8, -16.4, -21.0];
+  function addPillar(x, z) {
+    const g = new THREE.Group();
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.5, 1.5), matPillar); plinth.position.y = 0.25; g.add(plinth);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.76, 0.3, 20), matPillar); base.position.y = 0.65; g.add(base);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.56, 6.7, 24, 6), matPillar); shaft.position.y = 4.15; g.add(shaft);
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.16, 20), matPillar); ring.position.y = 7.56; g.add(ring);
+    const ech = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.5, 0.24, 20), matPillar); ech.position.y = 7.7; g.add(ech);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.34, 1.46), matPillar); cap.position.y = 7.95; g.add(cap);
+    g.position.set(x, 0, z);
+    scene.add(g);
+  }
+  for (const z of ROWS) { addPillar(-COL_X, z); addPillar(COL_X, z); }
+
+  // 아치 (기둥 줄마다 반원 아치 — 납작하게 스케일해 고딕풍으로)
+  {
+    const archGeo = new THREE.TorusGeometry(COL_X, 0.27, 8, 40, Math.PI);
+    for (const z of ROWS) {
+      const arch = new THREE.Mesh(archGeo, matPillar);
+      arch.position.set(0, 8.25, z); arch.scale.y = 0.44;
+      scene.add(arch);
+    }
+    // 세로 보 (기둥 위 엔타블러처)
+    const beamGeo = new THREE.BoxGeometry(0.56, 0.46, 34.5);
+    for (const x of [-COL_X, COL_X]) {
+      const beam = new THREE.Mesh(beamGeo, matPillar);
+      beam.position.set(x, 8.68, -7.3);
+      scene.add(beam);
+    }
+  }
+
+  // 천장
+  {
+    const ceil = new THREE.Mesh(new THREE.BoxGeometry(13.2, 0.42, 37), matStoneDark);
+    ceil.position.set(0, 10.48, -7.6);
+    scene.add(ceil);
+  }
+
+  // 뒷벽 + 거대 아치 창 + 제단 + 신상
+  {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(17, 12, 1.2), matWall);
+    wall.position.set(0, 5.8, -24.6); scene.add(wall);
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(5.0, 10.0), matWindow);
+    win.position.set(0, 5.5, -23.95); scene.add(win);
+    // 창 주위 아치 프레임
+    const frame = new THREE.Mesh(new THREE.TorusGeometry(2.7, 0.26, 8, 28, Math.PI), matPillar);
+    frame.position.set(0, 8.2, -23.8); frame.scale.y = 1.05; scene.add(frame);
+    // 제단 계단
+    const stepSpec = [[8.0, 0.3, 4.8, -15.3, 0.15], [6.2, 0.3, 3.7, -15.55, 0.45], [4.6, 0.3, 2.8, -15.8, 0.75]];
+    for (const s of stepSpec) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(s[0], s[1], s[2]), matWall);
+      m.position.set(0, s[4], s[3]); scene.add(m);
+    }
+    // 제단 탁자
+    const table = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.92, 1.05), matPillar); table.position.set(0, 1.36, -16.75); scene.add(table);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.15, 1.36), matPillar); slab.position.set(0, 1.9, -16.75); scene.add(slab);
+    addFlame(-1.15, 2.42, -16.6, 0.55, 0.5, false);
+    addFlame(1.15, 2.42, -16.6, 0.55, 0.5, false);
+    // 신상 실루엣
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.5, 2.1), matStatue); ped.position.set(0, 0.75, -20.6); scene.add(ped);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.98, 4.1, 16), matStatue); body.position.set(0, 3.55, -20.6); scene.add(body);
+    const shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.72, 16, 12), matStatue); shoulders.position.set(0, 5.35, -20.6); shoulders.scale.set(1.2, 0.66, 0.8); scene.add(shoulders);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.44, 16, 12), matStatue); head.position.set(0, 5.95, -20.6); scene.add(head);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.86, 0.07, 8, 28), matStatue); halo.position.set(0, 6.05, -20.25); scene.add(halo);
+  }
+
+  // 횃불 화로 4개 (앞줄 2개는 실광원, 뒤줄은 불꽃만)
+  const BRAZIERS = [[-3.35, -2.6, true], [3.35, -2.6, true], [-3.35, -7.2, false], [3.35, -7.2, false]];
+  for (const b of BRAZIERS) {
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.2, 0.95, 10), matIron); stand.position.set(b[0], 0.48, b[1]); scene.add(stand);
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.16, 0.28, 12, 1, true), matIron); bowl.position.set(b[0], 1.08, b[1]); scene.add(bowl);
+    const coals = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.06, 10), new THREE.MeshStandardMaterial({ color: C(0x35190c), emissive: C(0xff6a22), emissiveIntensity: 1.5, roughness: 0.8 }));
+    coals.position.set(b[0], 1.2, b[1]); scene.add(coals);
+    addFlame(b[0], 1.5, b[1], 0.98, 1.55, b[2]);
+  }
+
+  // 무너진 잔해
+  {
+    const debris = [[2.9, 0.26, 3.9, 1.15, 0.5, 0.85, 0.5], [-3.35, 0.2, -0.5, 0.8, 0.42, 0.7, -0.35], [3.5, 0.18, -5.4, 0.95, 0.36, 0.75, 0.8], [-2.7, 0.16, 4.4, 0.7, 0.32, 0.6, 1.1]];
+    for (const d of debris) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(d[3], d[4], d[5]), matStoneDark);
+      m.position.set(d[0], d[1], d[2]); m.rotation.set(0.14, d[6], 0.1);
+      scene.add(m);
+    }
+  }
+
+  /* ════════════ 빛내림 — createGodRayShafts ════════════ */
+  // 천장 틈(슬릿) 위치 = 빛기둥 꼭대기. 위→아래로 (Δx +2.9, Δz +2.0) 기울어 쏟아진다.
+  const SHAFTS = [
+    { top: [-3.5, 9.86, -11.6], bottom: [-0.6, 0.12, -9.6], topRadius: 0.34, bottomRadius: 1.30, intensity: 0.92, phase: 0.11 },
+    { top: [-0.6, 9.86, -8.2], bottom: [2.3, 0.12, -6.2], topRadius: 0.30, bottomRadius: 1.16, intensity: 0.86, phase: 0.42 },
+    { top: [-3.4, 9.86, -5.0], bottom: [-0.5, 0.12, -3.0], topRadius: 0.32, bottomRadius: 1.22, intensity: 0.94, phase: 0.73 },
+    { top: [0.6, 9.86, -13.4], bottom: [3.5, 0.12, -11.4], topRadius: 0.26, bottomRadius: 1.02, intensity: 0.70, phase: 0.28 },
+    { top: [-1.0, 9.86, -1.6], bottom: [1.9, 0.12, 0.4], topRadius: 0.30, bottomRadius: 1.18, intensity: 0.88, phase: 0.57 },
+    { top: [-3.6, 9.86, 1.4], bottom: [-0.7, 0.12, 3.4], topRadius: 0.32, bottomRadius: 1.24, intensity: 0.90, phase: 0.90 },
+  ];
+  const GLOW_MAT = new THREE.SpriteMaterial({ map: texGlow, color: 0xffc070, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  for (const sh of SHAFTS) {
+    // 천장 틈의 은은한 발광(빛기둥 꼭대기와 같은 자리)
+    const halo = new THREE.Sprite(GLOW_MAT);
+    halo.position.set(sh.top[0] + 0.05, sh.top[1] + 0.10, sh.top[2] + 0.04);
+    halo.scale.set(3.2, 1.8, 1);
+    scene.add(halo);
+  }
+
+  const rays = P47.createGodRayShafts(THREE, {
+    preset: 'temple', shafts: SHAFTS, color: '#ffc870', intensity: 0.5, edgePower: 1.85,
+    sparkle: 1.0, dustScale: 1.2, dustCount: 330, dustSize: 2.6, dustColor: '#ffeab9', streak: 0.5, flow: 0.55, seed: 4707,
+  });
+  scene.add(rays.group);
+
+  /* ════════════ 위기 비네팅 — createVignetteOverlay ════════════ */
+  const vig = P47.createVignetteOverlay(THREE, { mode: 'lowHp', heartRate: 1.55 });
+
+  // 실제 THREE 자원 dispose 횟수 추적 (스모크의 정확히 1회 해제 검증용)
+  function trackDispose(obj) {
+    if (!obj) return obj;
+    obj.disposeCount = 0;
+    const orig = obj.dispose.bind(obj);
+    obj.dispose = function trackedDispose() { obj.disposeCount += 1; return orig(); };
+    return obj;
+  }
+  trackDispose(rays.geometry); trackDispose(rays.material); trackDispose(rays.dust.geometry); trackDispose(rays.dust.material);
+  trackDispose(vig.geometry); trackDispose(vig.material);
+
+  /* ════════════ 적응형 FPS 품질 방어기 — createAdaptiveQualityGovernor ════════════ */
+  const governor = P47.createAdaptiveQualityGovernor();
+
+  /* ════════════ HUD ════════════ */
+  const tiersEl = document.getElementById('tiers');
+  for (const t of P47.QUALITY_TIERS) {
+    const b = P47.QUALITY_BUDGETS[t];
+    const el = document.createElement('div');
+    el.className = 'tier'; el.dataset.tier = t;
+    el.innerHTML = '<div class="tn">' + t + '</div><ul>'
+      + '<li>pixelRatio<b>' + b.pixelRatio.toFixed(2) + '</b></li>'
+      + '<li>shadow<b>' + (b.shadow ? b.shadowMapSize : 'OFF') + '</b></li>'
+      + '<li>particles<b>' + Math.round(b.particleDensity * 100) + '%</b></li>'
+      + '<li>bloom<b>' + (b.bloom ? 'ON' : 'OFF') + '</b></li></ul>';
+    tiersEl.appendChild(el);
+  }
+  const tierEls = Array.from(document.querySelectorAll('.tier'));
+  function updateHud(stats) {
+    document.getElementById('gov-fps').textContent = stats && stats.fps > 0 ? stats.fps.toFixed(1) : '—';
+    document.getElementById('gov-ms').textContent = stats && stats.avgFrameMs > 0 ? stats.avgFrameMs.toFixed(1) : '—';
+    if (stats) for (const el of tierEls) el.classList.toggle('on', el.dataset.tier === stats.tier);
+    const log = document.getElementById('gov-log');
+    if (stats) {
+      const tr = stats.transitions.map((t) => (t.reason === 'downgrade' ? '▼' : '▲') + t.from + '→' + t.to);
+      log.textContent = tr.length ? tr.join(' · ') : 'stable · ' + stats.tier;
+    }
+    const vs = vig.getState();
+    document.getElementById('vig-mode').textContent = vs.mode;
+    document.getElementById('vig-pulse').textContent = vs.pulse.toFixed(2);
+    document.getElementById('vig-bpm').textContent = Math.round(vs.heartRate * 60) + ' bpm';
+    document.getElementById('vig-low').textContent = vs.lowHp.toFixed(2);
+    document.getElementById('vig-flash').textContent = vs.flash.toFixed(2);
+  }
+
+  /* ════════════ 렌더 ════════════ */
+  function flicker(t) {
+    for (const f of flames) {
+      const k = 0.86 + 0.11 * Math.sin(t * 12.7 + f.ph) + 0.05 * Math.sin(t * 23.3 + f.ph * 1.9);
+      f.sp.scale.set(f.baseScale[0] * (0.94 + 0.08 * Math.sin(t * 9.1 + f.ph)), f.baseScale[1] * k, 1);
+      if (f.li) f.li.intensity = f.baseInt * (0.82 + 0.18 * k);
+    }
+  }
+  function renderAt(t) {
+    rays.update(t);
+    flicker(t);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+    vig.render(renderer);
+  }
+
+  /* ════════════ 픽셀 계측 ════════════ */
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function capture() { g2d.drawImage(renderer.domElement, 0, 0); return g2d.getImageData(0, 0, W, H).data; }
+  function regionStats(px, x, y, w, h) {
+    let n = 0, sr = 0, sg = 0, sb = 0, sl = 0, sl2 = 0, warm = 0, bright = 0;
+    for (let yy = y; yy < y + h; yy += 2) for (let xx = x; xx < x + w; xx += 2) {
+      const i = (yy * W + xx) * 4;
+      const r = px[i], g = px[i + 1], b = px[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sr += r; sg += g; sb += b; sl += l; sl2 += l * l; n += 1;
+      if (r > g + 12 && g >= b - 4) warm += 1;
+      if (l > 120) bright += 1;
+    }
+    const mean = sl / n;
+    return { mean: +mean.toFixed(2), std: +Math.sqrt(Math.max(0, sl2 / n - mean * mean)).toFixed(2), r: +(sr / n).toFixed(2), g: +(sg / n).toFixed(2), b: +(sb / n).toFixed(2), warm: +(warm / n).toFixed(3), bright: +(bright / n).toFixed(3) };
+  }
+  function regionDiff(a, b, x, y, w, h) {
+    let n = 0, sum = 0, dr = 0, dg = 0, db = 0, la = 0, lb = 0, changed = 0;
+    for (let yy = y; yy < y + h; yy += 2) for (let xx = x; xx < x + w; xx += 2) {
+      const i = (yy * W + xx) * 4;
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1; if (d > 4) changed += 1;
+      dr += a[i] - b[i]; dg += a[i + 1] - b[i + 1]; db += a[i + 2] - b[i + 2];
+      la += 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
+      lb += 0.2126 * b[i] + 0.7152 * b[i + 1] + 0.0722 * b[i + 2];
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4), dR: +(dr / n).toFixed(2), dG: +(dg / n).toFixed(2), dB: +(db / n).toFixed(2), lumA: +(la / n).toFixed(2), lumB: +(lb / n).toFixed(2) };
+  }
+  function diffLumMap(a, b) {
+    const out = new Float32Array(W * H);
+    for (let i = 0, j = 0; i < a.length; i += 4, j += 1) {
+      out[j] = (0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2]) - (0.2126 * b[i] + 0.7152 * b[i + 1] + 0.0722 * b[i + 2]);
+    }
+    return out;
+  }
+
+  /* ════════════ 첫 렌더 + info ════════════ */
+  vig.setHealth(0.16);
+  renderAt(2.0);
+  const firstPix = capture();
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean),
+    rays: {
+      preset: rays.preset, ko: rays.ko, shaftCount: rays.shaftCount, stats: rays.stats,
+      shadersWired: rays.material.vertexShader === P47.SHADER_SOURCES.shaftVertex && rays.material.fragmentShader === P47.SHADER_SOURCES.shaftFragment
+        && rays.dust.material.vertexShader === P47.SHADER_SOURCES.dustVertex && rays.dust.material.fragmentShader === P47.SHADER_SOURCES.dustFragment,
+      additive: rays.material.blending === THREE.AdditiveBlending && rays.material.transparent === true && rays.material.depthWrite === false,
+      uniforms: { uIntensity: rays.uniforms.uIntensity.value, uEdgePower: rays.uniforms.uEdgePower.value, uSparkle: rays.uniforms.uSparkle.value, uHeightFade: rays.uniforms.uHeightFade.value.slice() },
+      dust: { count: rays.dust.count, uDustSize: rays.dust.uniforms.uDustSize.value },
+    },
+    vig: {
+      stats: vig.stats, shadersWired: vig.material.vertexShader === P47.SHADER_SOURCES.vignetteVertex && vig.material.fragmentShader === P47.SHADER_SOURCES.vignetteFragment,
+      flags: { transparent: vig.material.transparent === true, depthTest: vig.material.depthTest === false, depthWrite: vig.material.depthWrite === false, toneMapped: vig.material.toneMapped === false, normalBlend: vig.material.blending === THREE.NormalBlending },
+      uniforms: { uShape: vig.uniforms.uShape.value.slice(), uHeartRate: vig.uniforms.uHeartRate.value, uIntensity: vig.uniforms.uIntensity.value, uAlphaMax: vig.uniforms.uAlphaMax.value, uColorRed: vig.uniforms.uColorRed.value.slice(), uColorDark: vig.uniforms.uColorDark.value.slice() },
+    },
+    governor: {
+      tier: governor.getTier(), budgetKeys: Object.keys(P47.QUALITY_BUDGETS[governor.getTier()]),
+      budgets: P47.QUALITY_TIERS.map((t) => ({ tier: t, pixelRatio: P47.QUALITY_BUDGETS[t].pixelRatio, shadow: P47.QUALITY_BUDGETS[t].shadow, shadowMapSize: P47.QUALITY_BUDGETS[t].shadowMapSize, particleDensity: P47.QUALITY_BUDGETS[t].particleDensity, bloom: P47.QUALITY_BUDGETS[t].bloom })),
+      fps: governor.getStats().fps,
+    },
+    presets: P47.GODRAY_PRESET_KEYS.slice(),
+    vignetteModes: P47.VIGNETTE_MODES.slice(),
+    centerStats: regionStats(firstPix, 760, 390, 400, 300),
+  };
+
+  /* ════════════ 프로브 1 — 빛기둥 on/off · Fresnel 가장자리 · 높이 페이드 ════════════ */
+  V.probeGodRays = function probeGodRays() {
+    V.freeze = true;
+    vig.setMode('off');
+    rays.setVisible(true); rays.dust.points.visible = true;
+    renderAt(2.0); const on = capture();
+    rays.group.visible = false;
+    renderAt(2.0); const off = capture();
+    rays.group.visible = true; rays.dust.points.visible = true;
+    const map = diffLumMap(on, off);
+    // ROI = 전체 빛기둥 화면 범위(축 투영 바운딩 박스)
+    const project = (arr) => { const v = new THREE.Vector3(arr[0], arr[1], arr[2]).project(camera); return [(v.x * 0.5 + 0.5) * W, (1 - (v.y * 0.5 + 0.5)) * H]; };
+    let bx0 = W, by0 = H, bx1 = 0, by1 = 0;
+    for (const s of SHAFTS) { for (const p of [project(s.top), project(s.bottom)]) { bx0 = Math.min(bx0, p[0] - 60); bx1 = Math.max(bx1, p[0] + 60); by0 = Math.min(by0, p[1] - 60); by1 = Math.max(by1, p[1] + 60); } }
+    bx0 = Math.max(0, Math.floor(bx0)); by0 = Math.max(0, Math.floor(by0)); bx1 = Math.min(W, Math.ceil(bx1)); by1 = Math.min(H, Math.ceil(by1));
+    let sum = 0, n = 0, lit = 0, peakAll = 0;
+    for (let yy = by0; yy < by1; yy += 2) for (let xx = bx0; xx < bx1; xx += 2) {
+      const d = map[yy * W + xx]; sum += d; n += 1; if (d > 6) lit += 1; if (d > peakAll) peakAll = d;
+    }
+    const roi = { x: bx0, y: by0, w: bx1 - bx0, h: by1 - by0, meanDelta: +(sum / n).toFixed(3), litFrac: +(lit / n).toFixed(4), peakDelta: +peakAll.toFixed(2) };
+    const warm = regionDiff(on, off, bx0, by0, bx1 - bx0, by1 - by0);
+
+    // 기둥별 축 프로파일 · 가로 프로파일(중앙 절반 높이)
+    const profiles = [];
+    for (let si = 0; si < SHAFTS.length; si += 1) {
+      const sh = SHAFTS[si];
+      const top = new THREE.Vector3(sh.top[0], sh.top[1], sh.top[2]);
+      const bot = new THREE.Vector3(sh.bottom[0], sh.bottom[1], sh.bottom[2]);
+      const axial = [];
+      for (let k = 0; k <= 20; k += 1) {
+        const p = new THREE.Vector3().lerpVectors(bot, top, k / 20).project(camera);
+        const px = Math.round((p.x * 0.5 + 0.5) * W), py = Math.round((1 - (p.y * 0.5 + 0.5)) * H);
+        if (py < 2 || py >= H - 2 || px < 0 || px >= W) { axial.push(0); continue; }
+        let best = 0;
+        for (let dx = -44; dx <= 44; dx += 1) {
+          const xx = px + dx; if (xx < 0 || xx >= W) continue;
+          const v = (map[(py - 1) * W + xx] + map[py * W + xx] + map[(py + 1) * W + xx]) / 3;
+          if (v > best) best = v;
+        }
+        axial.push(+best.toFixed(2));
+      }
+      const midV = new THREE.Vector3().lerpVectors(bot, top, 0.5);
+      const dist = midV.distanceTo(camera.position);
+      const radMid = sh.topRadius + (sh.bottomRadius - sh.topRadius) * Math.pow(0.5, 1.12);
+      const focal = (H / 2) / Math.tan((camera.fov * Math.PI / 180) / 2);
+      const expPx = radMid / dist * focal; // 화면상 기둥 반지름(px)
+      const win = Math.min(150, Math.max(18, Math.round(expPx * 1.9)));
+      const mid = midV.clone().project(camera);
+      const cx = Math.round((mid.x * 0.5 + 0.5) * W), cy = Math.round((1 - (mid.y * 0.5 + 0.5)) * H);
+      const prof = [];
+      for (let dx = -win; dx <= win; dx += 1) {
+        const xx = cx + dx; if (cy < 2 || cy >= H - 2 || xx < 0 || xx >= W) { prof.push(0); continue; }
+        prof.push((map[(cy - 1) * W + xx] + map[cy * W + xx] + map[(cy + 1) * W + xx]) / 3);
+      }
+      const cIdx = win;
+      // 중심선 부근(±0.35 expPx) 최댓값을 피크로, 반값폭은 좌/우 따로 재서 '이웃 기둥 간섭이 적은 쪽(더 좁은 쪽)'을 사용
+      let peak = 0, peakI = cIdx;
+      const near = Math.max(2, Math.round(expPx * 0.35));
+      for (let i = Math.max(0, cIdx - near); i <= Math.min(prof.length - 1, cIdx + near); i += 1) if (prof[i] > peak) { peak = prof[i]; peakI = i; }
+      let l = peakI, r = peakI;
+      while (l > 0 && prof[l] > peak * 0.5) l -= 1;
+      while (r < prof.length - 1 && prof[r] > peak * 0.5) r += 1;
+      const halfL = peakI - l, halfR = r - peakI;
+      const side = halfL <= halfR ? -1 : 1;
+      const halfW = Math.max(1, Math.min(halfL, halfR));
+      const at = (f) => { const idx = Math.round(peakI + side * f * halfW); return idx >= 0 && idx < prof.length ? +prof[idx].toFixed(2) : 0; };
+      const oi = (cy * W + cx) * 4;
+      profiles.push({
+        shaft: si, peak: +peak.toFixed(2), halfW: +halfW.toFixed(1), halfL, halfR, side, expPx: +expPx.toFixed(1), dist: +dist.toFixed(1),
+        center: at(0), atHalf: at(1.0), at125: at(1.25), at15: at(1.5), at18: at(1.8),
+        edgeRatio: peak > 0 ? +(at(1.25) / peak).toFixed(3) : 0,
+        outsideRatio: peak > 0 ? +(Math.max(0, at(1.5)) / peak).toFixed(3) : 0,
+        onRGB: [on[oi], on[oi + 1], on[oi + 2]], offRGB: [off[oi], off[oi + 1], off[oi + 2]],
+        axial,
+      });
+    }
+    // 대표 기둥 = 포화되지 않고(peak<242) 가장자리 감쇠가 측정되는(edgeRatio≤0.55·outside≤0.2) 것 중 피크 최대
+    let best = -1;
+    for (let i = 0; i < profiles.length; i += 1) {
+      const p = profiles[i];
+      if (p.peak >= 242 || p.peak < 40) continue;
+      if (p.edgeRatio > 0.55 || p.outsideRatio > 0.2) continue;
+      if (best < 0 || p.peak > profiles[best].peak) best = i;
+    }
+    if (best < 0) { best = 0; for (let i = 1; i < profiles.length; i += 1) if (profiles[i].peak > profiles[best].peak) best = i; }
+
+    // ── Fresnel 가장자리 감쇠 · 3D 높이 페이드: 유니폼 토글 실측 ──
+    const captureDelta = () => {
+      rays.group.visible = true; renderAt(2.0); const onC = capture();
+      rays.group.visible = false; renderAt(2.0); const offC = capture();
+      rays.group.visible = true; return diffLumMap(onC, offC);
+    };
+    const sumIn = (mapX, x, y, w, h) => { let s = 0; for (let yy = y; yy < y + h; yy += 2) for (let xx = x; xx < x + w; xx += 2) s += mapX[yy * W + xx]; return s; };
+    const baseSum = sumIn(map, bx0, by0, bx1 - bx0, by1 - by0);
+    const eSaved = rays.uniforms.uEdgePower.value;
+    rays.uniforms.uEdgePower.value = 0.4; const mapSoft = captureDelta(); const softSum = sumIn(mapSoft, bx0, by0, bx1 - bx0, by1 - by0);
+    rays.uniforms.uEdgePower.value = 6.0; const mapHard = captureDelta(); const hardSum = sumIn(mapHard, bx0, by0, bx1 - bx0, by1 - by0);
+    rays.uniforms.uEdgePower.value = eSaved;
+    const fv = rays.uniforms.uHeightFade.value; const fSaved = fv.slice();
+    fv[0] = 0; fv[1] = 0.0001; fv[2] = 0.9999; fv[3] = 1; const mapNoFade = captureDelta();
+    fv[0] = fSaved[0]; fv[1] = fSaved[1]; fv[2] = fSaved[2]; fv[3] = fSaved[3];
+    // 높이 페이드: 바닥 끝(각 기둥 t=0)·꼭대기 끝(t=1) 최대 델타 비교 (기본 vs 페이드 끔)
+    const tipProbe = (si, t) => {
+      const sh = SHAFTS[si];
+      const p = new THREE.Vector3(sh.bottom[0] + (sh.top[0] - sh.bottom[0]) * t, sh.bottom[1] + (sh.top[1] - sh.bottom[1]) * t, sh.bottom[2] + (sh.top[2] - sh.bottom[2]) * t).project(camera);
+      const px = Math.round((p.x * 0.5 + 0.5) * W), py = Math.round((1 - (p.y * 0.5 + 0.5)) * H);
+      const mx = (mapX) => {
+        if (py < 2 || py >= H - 2) return null;
+        let b = 0;
+        for (let dx = -44; dx <= 44; dx += 1) { const xx = px + dx; if (xx < 0 || xx >= W) continue; const v = (mapX[(py - 1) * W + xx] + mapX[py * W + xx] + mapX[(py + 1) * W + xx]) / 3; if (v > b) b = v; }
+        return +b.toFixed(2);
+      };
+      return { t, y: py, def: mx(map), noFade: mx(mapNoFade) };
+    };
+    const fadeProbe = { bottom5: tipProbe(5, 0.0), bottom5b: tipProbe(5, 0.04), top0: tipProbe(0, 1.0), top0b: tipProbe(0, 0.94) };
+    const edgeToggle = { edgePower: eSaved, baseSum: +baseSum.toFixed(0), softSum: +softSum.toFixed(0), hardSum: +hardSum.toFixed(0), softRatio: +(softSum / baseSum).toFixed(3), hardRatio: +(hardSum / baseSum).toFixed(3) };
+    renderAt(2.0);
+    return { roi, warm, profiles, best, edgeToggle, fadeProbe, onStats: regionStats(on, bx0, by0, bx1 - bx0, by1 - by0), offStats: regionStats(off, bx0, by0, bx1 - bx0, by1 - by0) };
+  };
+
+  /* ════════════ 프로브 2 — 먼지 반짝임(Points + 셰이더 스파클) ════════════ */
+  V.probeDust = function probeDust() {
+    V.freeze = true;
+    vig.setMode('off');
+    rays.group.visible = true; rays.dust.points.visible = true;
+    renderAt(2.0); const a = capture();
+    rays.dust.points.visible = false;
+    renderAt(2.0); const b = capture();
+    rays.dust.points.visible = true;
+    let speck = 0, sum = 0, maxD = 0, n = 0;
+    for (let i = 0, j = 0; i < a.length; i += 4, j += 1) {
+      const d = (0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2]) - (0.2126 * b[i] + 0.7152 * b[i + 1] + 0.0722 * b[i + 2]);
+      sum += d; n += 1; if (d > 6) speck += 1; if (d > maxD) maxD = d;
+    }
+    // 먼지가 빛기둥 부피 안에 있는지 (모듈 지오메트리 직접 검사)
+    const pa = rays.dust.geometry.attributes.position.array;
+    let inside = 0;
+    for (let k = 0; k < rays.dust.count; k += 1) {
+      const px = pa[k * 3], py = pa[k * 3 + 1], pz = pa[k * 3 + 2];
+      let ok = false;
+      for (const s of SHAFTS) {
+        const ax = [s.bottom[0] - s.top[0], s.bottom[1] - s.top[1], s.bottom[2] - s.top[2]];
+        const L = Math.hypot(ax[0], ax[1], ax[2]); const d = [ax[0] / L, ax[1] / L, ax[2] / L];
+        const rx = px - s.top[0], ry = py - s.top[1], rz = pz - s.top[2];
+        const along = rx * d[0] + ry * d[1] + rz * d[2]; const t = along / L;
+        if (t < 0.04 || t > 0.97) continue;
+        const rx2 = rx - d[0] * along, ry2 = ry - d[1] * along, rz2 = rz - d[2] * along;
+        const rad = s.topRadius + (s.bottomRadius - s.topRadius) * Math.pow(t, 1.12);
+        if (Math.hypot(rx2, ry2, rz2) <= rad * 0.86 + 1e-3) { ok = true; break; }
+      }
+      if (ok) inside += 1;
+    }
+    renderAt(2.0);
+    return { speckPixels: speck, meanDelta: +(sum / n).toFixed(4), maxDelta: +maxD.toFixed(1), dustCount: rays.dust.count, inside, insideFrac: +(inside / rays.dust.count).toFixed(3), pointSize: rays.dust.uniforms.uDustSize.value };
+  };
+
+  /* ════════════ 프로브 3 — 비네팅: 가장자리 전용 · 심장박동 펄스 · 피격 플래시 ════════════ */
+  V.probeVignette = function probeVignette() {
+    V.freeze = true;
+    rays.group.visible = true; rays.dust.points.visible = true;
+    const advanceTo = (targetPhase) => {
+      const rate = vig.uniforms.uHeartRate.value; // 모드별 현재 하트레이트
+      const cur = vig.getTime();
+      const n = Math.ceil(cur * rate - targetPhase - 1e-9);
+      const target = (n + targetPhase) / rate;
+      let dt = target - cur;
+      while (dt > 0.2) { vig.update(0.2); dt -= 0.2; }
+      if (dt > 0) vig.update(dt);
+      return vig.getTime();
+    };
+    // 1) off
+    vig.setMode('off'); vig.flash(0); vig.setHealth(1); vig.setIntensity(0);
+    renderAt(2.0); const off = capture();
+    // 2) lowHp + 최저 체력, 심박 피크(lub 0.12) · 계곡(0.48)
+    vig.setMode('lowHp'); vig.setHealth(0.02);
+    advanceTo(0.12);
+    renderAt(2.0); const peak = capture();
+    const statePeak = vig.getState();
+    advanceTo(0.48);
+    renderAt(2.0); const valley = capture();
+    const stateValley = vig.getState();
+    // 3) 피격 플래시 (계곡 상태에서 flash 1)
+    vig.flash(1);
+    renderAt(2.0); const flash = capture();
+    const stateFlash = vig.getState();
+    // 4) calm(은은한 어두운 테두리)
+    vig.setMode('calm'); vig.setHealth(1); vig.flash(0);
+    renderAt(2.0); const calm = capture();
+    // 5) boss
+    vig.setMode('boss'); vig.setHealth(1); vig.flash(0);
+    advanceTo(0.12);
+    renderAt(2.0); const boss = capture();
+    vig.setMode('lowHp'); vig.setHealth(0.16);
+    renderAt(2.0);
+    const centerROI = { x: 760, y: 390, w: 400, h: 300 };
+    const edgeL = { x: 0, y: 300, w: 240, h: 480 };
+    const edgeR = { x: 1680, y: 300, w: 240, h: 480 };
+    const cornerTL = { x: 0, y: 0, w: 300, h: 260 };
+    const edgeMid = { x: 860, y: 900, w: 200, h: 180 }; // 아래쪽 중앙(테두리)
+    return {
+      rate: vig.uniforms.uHeartRate.value, statePeak, stateValley, stateFlash,
+      center_off_vs_peak: regionDiff(peak, off, centerROI.x, centerROI.y, centerROI.w, centerROI.h),
+      edgeL_off_vs_peak: regionDiff(peak, off, edgeL.x, edgeL.y, edgeL.w, edgeL.h),
+      edgeR_off_vs_peak: regionDiff(peak, off, edgeR.x, edgeR.y, edgeR.w, edgeR.h),
+      cornerTL_off_vs_peak: regionDiff(peak, off, cornerTL.x, cornerTL.y, cornerTL.w, cornerTL.h),
+      edgeBottom_off_vs_peak: regionDiff(peak, off, edgeMid.x, edgeMid.y, edgeMid.w, edgeMid.h),
+      edgeL_peak_vs_valley: regionDiff(peak, valley, edgeL.x, edgeL.y, edgeL.w, edgeL.h),
+      cornerTL_peak_vs_valley: regionDiff(peak, valley, cornerTL.x, cornerTL.y, cornerTL.w, cornerTL.h),
+      edgeL_flash_vs_valley: regionDiff(flash, valley, edgeL.x, edgeL.y, edgeL.w, edgeL.h),
+      edgeL_calm_vs_off: regionDiff(calm, off, edgeL.x, edgeL.y, edgeL.w, edgeL.h),
+      center_off_vs_flash: regionDiff(flash, off, centerROI.x, centerROI.y, centerROI.w, centerROI.h),
+      edgeL_boss_vs_off: regionDiff(boss, off, edgeL.x, edgeL.y, edgeL.w, edgeL.h),
+      peakStats: regionStats(peak, edgeL.x, edgeL.y, edgeL.w, edgeL.h),
+      offStats: regionStats(off, edgeL.x, edgeL.y, edgeL.w, edgeL.h),
+    };
+  };
+
+  /* ════════════ 프로브 4 — FPS 방어기: 실시간 기본 설정으로 3단 강등 → 히스테리시스 복구 ════════════ */
+  V.probeGovernor = function probeGovernor() {
+    V.freeze = true;
+    governor.reset();
+    const seq = [];
+    let f = 0;
+    // 1) 30ms(33fps) 지속 → MEDIUM → LOW
+    let toMed = -1, toLow = -1;
+    for (let i = 0; i < 600; i += 1) {
+      f += 1; const t = governor.update(30);
+      if (t === 'MEDIUM' && toMed < 0) toMed = f;
+      if (t === 'LOW' && toLow < 0) { toLow = f; break; }
+    }
+    const statsLow = governor.getStats();
+    // 2) 12ms(83fps) → 쿨다운+안정 후 MEDIUM → HIGH
+    let toMedUp = -1, toHigh = -1;
+    for (let i = 0; i < 3000; i += 1) {
+      f += 1; const t = governor.update(12);
+      if (t === 'MEDIUM' && toMedUp < 0) toMedUp = f;
+      if (t === 'HIGH' && toHigh < 0) { toHigh = f; break; }
+    }
+    const statsHigh = governor.getStats();
+    // 3) 데드밴드(18ms=55.6fps) 300프레임 → 변화 없음
+    const before = governor.getStats().changes;
+    for (let i = 0; i < 300; i += 1) governor.update(18);
+    const bandTier = governor.getTier();
+    const bandChanges = governor.getStats().changes - before;
+    // 4) 무효 입력 무시
+    const inv = [governor.update(NaN), governor.update(-5), governor.update(0), governor.update('x'), governor.update(Infinity)];
+    const statsEnd = governor.getStats();
+    governor.reset();
+    return {
+      toMed, toLow, toMedUp, toHigh, bandTier, bandChanges, inv,
+      transitions: statsHigh.transitions.map((t) => ({ from: t.from, to: t.to, reason: t.reason, frame: t.frame })),
+      lowTier: statsLow.tier, highTier: statsHigh.tier, endTier: statsEnd.tier,
+      budgets: { LOW: governor.getBudget(), HIGH: P47.QUALITY_BUDGETS.HIGH },
+      deadbandFps: +(1000 / 18).toFixed(2), downgradeBelowMs: +(1000 / 45).toFixed(2), upgradeAboveMs: +(1000 / 58).toFixed(2),
+    };
+  };
+
+  /* ════════════ 1컷 상태 준비 — 비네팅 위기 펄스 피크 + 방어기 3단 순환 이력(HIGH→MEDIUM→LOW→MEDIUM) ════════════ */
+  V.prepareShot = function prepareShot() {
+    V.freeze = true;
+    rays.group.visible = true; rays.dust.points.visible = true;
+    // 방어기: 기본 설정 그대로 3단 순환을 실제로 거친 뒤 MEDIUM + 데드밴드(51fps) 계측 상태로 정지
+    governor.reset();
+    for (let i = 0; i < 600; i += 1) { if (governor.update(30) === 'LOW') break; }
+    for (let i = 0; i < 3000; i += 1) { if (governor.update(12) === 'HIGH') break; }
+    for (let i = 0; i < 600; i += 1) { if (governor.update(30) === 'MEDIUM') break; }
+    for (let i = 0; i < 45; i += 1) governor.update(19.5); // 51.3fps — 데드밴드(45~58)라 등급 유지
+    const gs = governor.getStats();
+
+    // 비네팅: lowHp + 저체력 가중(0.16) + 심박 피크(lub)에서 정지
+    vig.setMode('lowHp'); vig.setHealth(0.16); vig.flash(0);
+    const rate = vig.uniforms.uHeartRate.value;
+    const cur = vig.getTime();
+    const n = Math.ceil(cur * rate - 0.12 - 1e-9);
+    let dt = (n + 0.12) / rate - cur;
+    while (dt > 0.2) { vig.update(0.2); dt -= 0.2; }
+    if (dt > 0) vig.update(dt);
+
+    renderAt(2.0);
+    updateHud(gs);
+    document.getElementById('gov-state').textContent = '● SHOT';
+    return {
+      tier: gs.tier, fps: gs.fps, avgFrameMs: gs.avgFrameMs, samples: gs.samples, frames: gs.frames,
+      transitions: gs.transitions, vig: vig.getState(), raysTime: rays.getTime(),
+    };
+  };
+
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const r1 = rays.dispose();
+    const v1 = vig.dispose();
+    const g1 = governor.dispose();
+    const r2 = rays.dispose();
+    const v2 = vig.dispose();
+    const g2 = governor.dispose();
+    return {
+      rays: { report: r1, same: r1 === r2, isDisposed: rays.isDisposed(), children: rays.group.children.length, stats: rays.stats,
+        geoOnce: rays.geometry.disposeCount === 1 && rays.dust.geometry.disposeCount === 1, matOnce: rays.material.disposeCount === 1 && rays.dust.material.disposeCount === 1, afterNull: rays.setColor('#ffffff') === null },
+      vig: { report: v1, same: v1 === v2, isDisposed: vig.isDisposed(), children: vig.scene.children.length, stats: vig.stats,
+        geoOnce: vig.geometry.disposeCount === 1, matOnce: vig.material.disposeCount === 1, renderAfter: vig.render(renderer) },
+      governor: { report: g1, same: g1 === g2, isDisposed: governor.isDisposed(), updateAfter: governor.update(16), tierAfter: governor.getTier(), budgetAfter: governor.getBudget(), resetAfter: governor.reset() },
+    };
+  };
+
+  V.renderAt = renderAt;
+  V.updateHud = updateHud;
+  V._debug = { scene, camera, renderer, rays, vig, governor, capture, regionStats, regionDiff, SHAFTS };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 — 실제 프레임타임으로 방어기 구동 + HUD 갱신 ════════════ */
+  let lastNow = performance.now();
+  let hudTick = 0;
+  function tick(now) {
+    if (V.ready && !V.freeze) {
+      const frameMs = Math.max(0.1, now - lastNow);
+      lastNow = now;
+      governor.update(frameMs);
+      const t = now / 1000;
+      vig.update(Math.min(0.1, frameMs / 1000));
+      renderAt(t);
+      hudTick += 1;
+      if (hudTick % 3 === 0) updateHud(governor.getStats());
+    } else {
+      lastNow = now;
+    }
+    requestAnimationFrame(tick);
+  }
+  updateHud(governor.getStats());
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
