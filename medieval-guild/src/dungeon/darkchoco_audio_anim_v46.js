@@ -300,7 +300,8 @@ export function createAudioEngine(opts = {}) {
   let master = null;
   let comp = null;
   let noiseBuffer = null;
-  let resumePending = false;
+  let resumePending = null;
+  let resumeEpoch = 0;
   let clockMs = 0;
   const voices = [];
   const lastPlayed = Object.create(null);
@@ -340,20 +341,21 @@ export function createAudioEngine(opts = {}) {
     if (typeof ac.resume !== 'function') return false;
     if (resumePending) return true;
     try {
+      const epoch = ++resumeEpoch;
       const p = ac.resume();
       if (p && typeof p.then === 'function') {
-        resumePending = true;
-        p.then(() => {
-          resumePending = false;
-          if (ac.state === 'running') engine.unlocked = true;
-          else if (ac.state === 'closed') engine.unlocked = false;
+        resumePending = Promise.resolve(p).then(() => {
+          if (ctx !== ac || resumeEpoch !== epoch) return false;
+          resumePending = null;
+          engine.unlocked = ac.state === 'running';
+          return engine.unlocked;
         }, () => {
-          resumePending = false;
+          if (ctx !== ac || resumeEpoch !== epoch) return false;
+          resumePending = null;
           engine.stats.resumeErrors += 1;
           engine.unlocked = false;
+          return false;
         });
-      } else if (ac.state === 'running') {
-        engine.unlocked = true;
       }
       return true;
     } catch {
@@ -364,14 +366,15 @@ export function createAudioEngine(opts = {}) {
 
   /** 첫 터치 핸들러 — iOS Safari AudioContext.resume() 안전 호출. 미지원/Headless → false(fail-closed). */
   function unlock() {
-    if (ctx && ctx.state === 'closed') { engine.unlocked = false; ctx = null; master = null; comp = null; }
+    if (ctx && ctx.state === 'closed') dispose();
+    if (resumePending) return true;
     if (ctx && engine.unlocked) {
       if (ctx.state === 'running') return true;
       if (resumePending) return true;
       if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
         const ok = safeResume(ctx);
         if (!ok) { engine.stats.unlockFail += 1; return false; }
-        engine.unlocked = true;
+        engine.unlocked = ctx.state === 'running';
         return true;
       }
       return true;
@@ -407,7 +410,7 @@ export function createAudioEngine(opts = {}) {
       // 비표준/미지원 상태 — resume() 가 있으면 시도, 없으면 fail-closed
       if (!safeResume(ctx)) { engine.stats.unlockFail += 1; return false; }
     }
-    engine.unlocked = true;
+    engine.unlocked = ctx.state === 'running';
     engine.stats.unlockOk += 1;
     return true;
   }
@@ -641,7 +644,8 @@ export function createAudioEngine(opts = {}) {
         if (p && typeof p.catch === 'function') p.catch(() => {});
       } catch { /* noop */ }
     }
-    ctx = null; master = null; comp = null; noiseBuffer = null; resumePending = false;
+    resumeEpoch += 1;
+    ctx = null; master = null; comp = null; noiseBuffer = null; resumePending = null;
     engine.unlocked = false;
     return true;
   }
@@ -658,6 +662,7 @@ export function createAudioEngine(opts = {}) {
       failed: 0, unlockOk: 0, unlockFail: 0, resumeErrors: 0,
     },
     unlock,
+    pendingUnlock() { return resumePending; },
     play,
     advance,
     setMasterVolume,
@@ -693,14 +698,27 @@ export function bindGestureUnlock(engine, target, opts = {}) {
     }
     return true;
   }
+  let observed = null;
+  function confirm(ev) {
+    if (!teardown()) return;
+    if (typeof o.onUnlock === 'function') { try { o.onUnlock(ev); } catch { /* noop */ } }
+  }
   function handler(ev) {
-    let ok = false;
-    try { ok = engine.unlock() === true; } catch { ok = false; }
-    if (ok) {
-      teardown();
-      if (typeof o.onUnlock === 'function') { try { o.onUnlock(ev); } catch { /* noop */ } }
-    }
-    return ok;
+    if (!active) return false;
+    try {
+      if (engine.unlock() !== true) return false;
+      const pending = typeof engine.pendingUnlock === 'function' ? engine.pendingUnlock() : null;
+      if (typeof engine.isUnlocked === 'function' && engine.isUnlocked()) confirm(ev);
+      else if (pending) {
+        if (pending !== observed) {
+          observed = pending;
+          pending.then((running) => {
+            if (pending === observed) { observed = null; if (running) confirm(ev); }
+          });
+        }
+      } else if (typeof engine.isUnlocked !== 'function' || engine.isUnlocked()) confirm(ev);
+      return true;
+    } catch { return false; }
   }
   for (let i = 0; i < events.length; i += 1) {
     try {
@@ -939,6 +957,7 @@ export function createAnimController(opts = {}) {
   const pose = samplePose(initState, 0);
   const tmpPose = samplePose(initState, 0);
   const events = [];
+  let stateRevision = 0;
 
   function emit(ev, cb) {
     events.push(ev);
@@ -1021,6 +1040,7 @@ export function createAnimController(opts = {}) {
         ctrl.blendWeight = 0;
       }
       ctrl.transitions += 1;
+      stateRevision += 1;
       return true;
     },
 
@@ -1056,6 +1076,8 @@ export function createAnimController(opts = {}) {
         ctrl.transitionTo(ctrl.desiredLoco, clips[ctrl.desiredLoco].blend);
       }
 
+      const currentRevision = stateRevision;
+      const previousStateTime = ctrl.stateTime;
       ctrl.stateTime += animDt;
       let clipT;
       if (ctrl.loop) {
@@ -1066,16 +1088,17 @@ export function createAnimController(opts = {}) {
       }
 
       // ── hitWindow 1회 발화 (attack / skill) ──
-      const prevClipT = ctrl.clipT;
+      ctrl.clipT = clipT;
       if (!ctrl.hitFired && ctrl.hitWindow && isHitState(ctrl.state)) {
         const ws = ctrl.hitWindow[0];
         const we = ctrl.hitWindow[1];
-        if (prevClipT <= we && clipT >= ws && clipT >= prevClipT) {
+        // Looping attack overrides still cross the first window when clipT wraps.
+        if (previousStateTime <= we * ctrl.duration && ctrl.stateTime >= ws * ctrl.duration) {
           ctrl.hitFired = true;
           emit({ type: 'hit', state: ctrl.state, clipT, time: ctrl.animTime, window: [ws, we] }, ctrl.onHitFrame);
+          if (stateRevision !== currentRevision) return ctrl;
         }
       }
-      ctrl.clipT = clipT;
 
       // ── 속도 연동 보행 위상 → 발걸음 이벤트 ──
       if (ctrl.state === 'walk' || ctrl.state === 'run') {
@@ -1087,6 +1110,7 @@ export function createAnimController(opts = {}) {
           let side = res.side;
           for (let i = 0; i < n; i += 1) {
             emit({ type: 'step', side, phase: ctrl.stepPhase, time: ctrl.animTime, speed: ctrl.speed, state: ctrl.state }, ctrl.onStep);
+            if (stateRevision !== currentRevision) return ctrl;
             side = side === 'left' ? 'right' : 'left';
           }
         }
@@ -1143,6 +1167,7 @@ export function createAnimController(opts = {}) {
 
     /** 하드 리셋 — 블렌드 없이 state 의 0프레임 포즈로. */
     reset(state) {
+      stateRevision += 1;
       const next = ANIM_STATES.includes(state) ? state : 'idle';
       const clip = clips[next];
       ctrl.state = next;

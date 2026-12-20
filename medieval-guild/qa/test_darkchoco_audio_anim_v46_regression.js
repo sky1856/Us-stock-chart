@@ -1,0 +1,48 @@
+import { createAudioEngine, bindGestureUnlock, createAnimController } from '../src/dungeon/darkchoco_audio_anim_v46.js';
+const animCases = (() => {
+const failed=[];
+const check=(name,ok)=>{if(!ok) failed.push(name);};
+let hits=0;
+const loop=createAnimController({onHitFrame:()=>hits++});
+loop.transitionTo('attack',0,{duration:0.1,loop:true});
+loop.update(0.21);
+loop.update(0.20);
+check('loop wrap emits first hit exactly once',hits===1);
+let target;
+const react=createAnimController({onHitFrame:()=>{react.transitionTo('dodge',0);target={...react.pose};}});
+react.transitionTo('attack',0,{duration:0.2});react.update(0.11);
+check('hit callback transition keeps dodge start clip',react.state==='dodge'&&react.clipT===0&&react.stateTime===0);
+check('hit callback transition keeps dodge start pose',JSON.stringify(react.pose)===JSON.stringify(target));
+const resetter=createAnimController({onHitFrame:()=>resetter.reset('idle')});
+resetter.transitionTo('attack',0,{duration:0.2});resetter.update(0.11);
+check('hit callback reset keeps idle start clip/time',resetter.state==='idle'&&resetter.clipT===0&&resetter.stateTime===0);
+let steps=0;
+const walker=createAnimController({onStep:()=>{steps++;walker.reset('idle');}});
+walker.update(0.25,{speed:12});
+check('step callback reset stops old-state events',steps===1&&walker.state==='idle'&&walker.stepPhase===0&&walker.animTime===0);
+return failed;
+})();
+const audioCases = await (async () => {
+const failed=[];
+const check=(name,ok)=>{if(!ok) failed.push(name);};
+const tick=async()=>{await Promise.resolve();await Promise.resolve();await Promise.resolve();};
+const ctx=(state='suspended')=>({state,destination:{},createGain(){return {gain:{},connect(){},disconnect(){}};},resume(){return new Promise((y,n)=>{this.ok=()=>{this.state='running';y();};this.bad=n;});},close(){this.state='closed';}});
+const ac=ctx();const e=createAudioEngine({audioContext:ac});
+const listeners=new Map(), target={addEventListener(k,v){listeners.set(k,v);},removeEventListener(k){listeners.delete(k);}};
+let notified=0;
+const binding=bindGestureUnlock(e,target,{events:['click'],onUnlock(){notified++;}});
+listeners.get('click')();
+check('pending is not unlocked; listener remains',binding.active && !e.isUnlocked() && notified===0);
+ac.bad(Error('no gesture'));await tick();
+check('failed resume retains retry listener',binding.active && listeners.has('click') && notified===0);
+if(listeners.has('click')){listeners.get('click')();ac.ok();await tick();}
+check('second gesture unlocks exactly once',!binding.active && !listeners.size && e.isUnlocked() && notified===1);
+const old=ctx(),fresh=ctx('running');let call=0;
+const b=createAudioEngine({contextFactory:()=>call++===0?old:fresh});
+b.unlock();b.dispose();b.unlock();old.bad(Error('old'));await tick();
+check('stale reject cannot lock fresh context',b.getContext()===fresh && b.isUnlocked());
+return failed;
+})();
+const failed = [...animCases, ...audioCases];
+if (failed.length) throw Error(failed.join('\n'));
+console.log('AUDIO/ANIMATION regressions: 9/9');
