@@ -127,19 +127,21 @@ def run_view(p, base, name, vw, vh, mobile):
 
     # ── B/C/D. 마을 상태 ──
     place(pg, 0, 7.3, 0.4)
-    d = pg.evaluate("""() => { const d=window.__SW.dungeon.debug(); const v=d.villageV4||{}; const c=d.chokoGoddess||{}; return { v4: { spec:v.plazaSpec, counts:v.plazaCounts, fogVisible:v.fogVisible, lights:v.lights, mem:v.mem, tier:v.tier, shrine: v.shrine||null }, lights: d.lights, shader: d.shaderFx, townV43: d.townV43, choko: { atlas: c.atlas||null, glb: c.glb||null, tris: c.tris||0, visible: !!c.visible } }; }""")
+    d = pg.evaluate("""() => { const d=window.__SW.dungeon.debug(); const v=d.villageV4||{}; const c=d.chokoGoddess||{}; return { v4: { spec:v.plazaSpec, counts:v.plazaCounts, townId:v.townId, townLights:v.townLights||[], fogVisible:v.fogVisible, lights:v.lights, mem:v.mem, tier:v.tier, shrine: v.shrine||null }, lights: d.lights, shader: d.shaderFx, townV43: d.townV43, choko: { atlas: c.atlas||null, glb: c.glb||null, tris: c.tris||0, visible: !!c.visible } }; }""")
     v4 = d['v4'] or {}
     pc = v4.get('counts') or {}
-    chk('B 광장 v4.3 — 물웅덩이 16 + 글린트 16 · 수채 원화풍 그림 텍스처(v4.3 spec)',
-        'v4.3' in (v4.get('spec') or '') and pc.get('puddles') == 16 and pc.get('puddleGlints') == 16, {'spec': v4.get('spec'), 'counts': pc})
+    chk('B 마을 v4.5 큰 실사 마을 — town_v45_large · 건물 8 · 가로등 6 · 물웅덩이 12 · 흙길 4 · 우물 1 (v4.3 광장·파란 물웅덩이 대체)',
+        'v4.5' in (v4.get('spec') or '') and v4.get('townId') == 'town_v45_large' and pc.get('buildings') == 8 and pc.get('lamps') == 6 and pc.get('puddles') == 12 and pc.get('roads') == 4 and pc.get('well') == 1, {'spec': v4.get('spec'), 'id': v4.get('townId'), 'counts': pc})
+    tl = v4.get('townLights') or []
+    tl_on = sorted(x.get('kind') for x in tl if x.get('on'))
     if mobile:
-        chk('B 모바일 — 성벽 안개 숨김(모바일 티어) · 물웅덩이/글린트 유지', v4.get('fogVisible') is False and pc.get('puddles') == 16, v4)
+        chk('B 모바일 포인트라이트 예산 — campfire 1개만(가로등 점광 꺼짐)', tl_on == ['campfire'], tl)
     else:
-        chk('B 데스크톱 — 원경 성벽 층진 안개 4겹 + 구름 2 표시(fogVisible true)', v4.get('fogVisible') is True and pc.get('fogLayers') == 4 and pc.get('fogPuffs') == 2, pc)
+        chk('B 데스크톱 포인트라이트 예산 — lampCore 3 + campfire 1', tl_on == ['campfire', 'lampCore', 'lampCore', 'lampCore'], tl)
     shr = v4.get('shrine') or {}
-    chk('B-2 초코 여신 성소(신전) — 단상·기둥 4·화로 2·포인트라이트 0 · 중심축(−7.2, 1.0) · 가벼운 트라이(≤12k)',
+    chk('B-2 초코 여신 성소(신전) — 단상·기둥 4·화로 2·포인트라이트 0 · 광장 중심(0,0) · 가벼운 트라이(≤12k)',
         shr.get('id') == 'goddess_shrine_v43' and (shr.get('counts') or {}).get('columns') == 4 and (shr.get('counts') or {}).get('braziers') == 2 and (shr.get('counts') or {}).get('lights') == 0
-        and abs((shr.get('pos') or [0, 0])[0] + 7.2) < 0.01 and abs((shr.get('pos') or [0, 0])[1] - 1.0) < 0.01 and (shr.get('stats') or {}).get('tris', 99999) <= 12000, shr)
+        and abs((shr.get('pos') or [9, 9])[0]) < 0.01 and abs((shr.get('pos') or [9, 9])[1]) < 0.01 and (shr.get('stats') or {}).get('tris', 99999) <= 12000, shr)
     sh = d.get('shader') or {}
     chk('B Batch4 볼류메트릭 안개 OFF + 마을 안개 밀도 ≤ 0.003 (시야 확보)', sh.get('fogVis') is False and (d.get('lights') or {}).get('fog', 9) <= 0.003, {'shader': sh, 'lights': d.get('lights')})
     t43 = d.get('townV43') or {}
@@ -166,7 +168,7 @@ def run_view(p, base, name, vw, vh, mobile):
     chk('D 초코 여신 GLB(39k tris) 미사용 — glb.loaded=false · 아틀라스 24 tris', not ((d.get('choko') or {}).get('glb') or {}).get('loaded') and at.get('tris') == 24, d.get('choko'))
     deg1 = at.get('deg'); tgt1 = at.get('targetDeg')
     # 카메라를 크게 움직인다(광장 남쪽 → 동북쪽 끝) — 초코 여신을 보는 방위각이 크게 바뀌어 방향 셀(k)도 바뀌어야 한다
-    place(pg, 16.0, -12.0, 2.4)
+    place(pg, 15.0, 12.0, 2.4)
     at2 = pg.evaluate("""() => { const d=window.__SW.dungeon.debug(); const c=d.chokoGoddess||{}; return c.atlas||null; }""") or {}
     deg2 = at2.get('deg'); tgt2 = at2.get('targetDeg')
     moved = (tgt1 is not None and tgt2 is not None and abs(((tgt2 - tgt1 + 540) % 360) - 180) >= 10.0)
@@ -175,13 +177,13 @@ def run_view(p, base, name, vw, vh, mobile):
         moved and follow and k_matches(at2) and at2.get('k') != at.get('k'), {'deg1': deg1, 'tgt1': tgt1, 'k1': at.get('k'), 'deg2': deg2, 'tgt2': tgt2, 'k2': at2.get('k')})
 
     # ── E. NPC [대화] 강조 ──
-    place(pg, -12.35, -5.85 + 2.3, 0.1)
+    place(pg, -10.8, -5.9 + 1.6, 0.1)  # v4.5 — 대장간 앵커(-10.8,-5.9)
     e1 = pg.evaluate("""() => { const v=document.getElementById('dgVillageAct'); const it=document.getElementById('dgInteract'); const lb=document.querySelector('#dgVLabels .dg-vlabel.near');
       return { near: window.__SW.dungeon.villageNear(), vactCls: v.className, vactTxt: (v.innerText||'').replace(/\\s+/g,' ').trim(), interCls: it.className, interHidden: it.hidden, interTxt: (it.innerText||'').replace(/\\s+/g,' ').trim(), nearId: lb?lb.dataset.village:null, nearCls: lb?lb.className:null }; }""")
     chk('E 대장장이(브란) 근처 — [대화] 강조: dgVillageAct.talk-near + 💬 + dgInteract.talk·태그 + .dg-vlabel.near.talk',
         e1['near'] == 'forge' and 'talk-near' in e1['vactCls'] and '대화' in e1['vactTxt'] and '🤝' not in e1['vactTxt']
         and ('talk' in e1['interCls'].split()) and not e1['interHidden'] and '대화' in e1['interTxt'] and e1['nearId'] == 'forge' and 'talk' in e1['nearCls'].split(), e1)
-    place(pg, 13.65, 5.85 + 2.4, 0.1)
+    place(pg, 11.2, 9.0 + 2.0, 0.1)  # v4.5 — 상인 거래소 앵커(11.2,9.0)
     e2 = pg.evaluate("""() => { const v=document.getElementById('dgVillageAct'); const it=document.getElementById('dgInteract'); const lb=document.querySelector('#dgVLabels .dg-vlabel.near');
       return { near: window.__SW.dungeon.villageNear(), vactCls: v.className, vactTxt: (v.innerText||'').replace(/\\s+/g,' ').trim(), interCls: it.className, nearCls: lb?lb.className:null }; }""")
     chk('E 상인 거래소(비대화 시설) 근처 — 대화 강조 미적용(일반 상호작용 유지)',

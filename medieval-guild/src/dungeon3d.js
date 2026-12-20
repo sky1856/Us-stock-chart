@@ -25,6 +25,8 @@ import { stepHitstop } from './dungeon/hitstop_clock.js';
 import { createMoveSlow, resetMoveSlow, moveSlowMultiplier, stepMoveSlow } from './dungeon/move_slow.js';
 // Batch 7 (v4.1) — 아르덴 성 마을 3D v4.1 풀 리모델링 모듈(광장·소품·NPC 3D). work/town-v4-upgrade 원본을 그대로 편입.
 import { createPlaza, createGoddessShrine, createOuterScenery } from './dungeon/town_plaza_v4.js';
+// v4.5 — 아르덴 성 큰 실사 마을(확정 시안 기반): S자 흙길·고대 석판 광장·중세 건물 8채·돌 우물·가로등·포탈/성문
+import { createLargeTown, TOWN_V45_LAYOUT } from './dungeon/town_v45.js';
 import { createForgeProps, createTavernProps, createGateProps } from './dungeon/town_props_v4.js';
 import { createChocoGoddess, createBran, createKorvan, createRia } from './dungeon/town_npcs_v4.js';
 import { setMaxAnisotropy as setTownAnisotropy, resetQuality as resetTownQuality } from './dungeon/town_core_v4.js';
@@ -33,6 +35,8 @@ import { createHero3D, disposeHeroAssets } from './dungeon/hero3d_v43.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, t) => a + (b - a) * t;
+// v4.5 — 지훈님 지적("캐릭이 너무 작은데"): 마을 쿼터뷰에서 주인공·동료가 한눈에 시원하게 보이도록 마을 한정 1.28배(_미르2/디아블로 이모탈 비율)
+const VILLAGE_ACTOR_SCALE = 1.28;
 
 /* 연출 전용 시드 PRNG (게임 상태와 무관) */
 let _vseed = 0x2f6e2b1;
@@ -1301,278 +1305,155 @@ export function createDungeon(canvas, opts = {}) {
         glowSprite(tx, h + 0.85, tz + r * 0.9, 0xffa850, 0.42, 1.7);
       };
 
-      // ── 1) v4.2 성벽 확장(±20.0 × ±16.8) — 크레넬 + 성벽 본체(석조 커튼월) + 4모서리 감시탑 ──
-      //   기존 ±15.4×±12.9 · ±16.4 에서 1.3배 넓혀 걸어 다닐 광장을 탁 트이게 한다.
-      merlonRow(-20.0, -16.8, 20.0, -16.8, 5.72, 27);
-      merlonRow(-20.0, 16.8, 20.0, 16.8, 5.72, 27);
-      merlonRow(-21.3, -15.3, -21.3, 15.3, 5.72, 22);
-      merlonRow(21.3, -15.3, 21.3, 15.3, 5.72, 22);
-      // 성벽 몸통(5.5m 석조 벽체) + 상단 평단 띠 — 크레넬이 허공에 뜨지 않고 성벽처럼 읽히게 한다
-      mkBox(41.8, 5.5, 0.9, stoneM, 0, 2.75, -16.8);
-      mkBox(41.8, 5.5, 0.9, stoneM, 0, 2.75, 16.8);
-      mkBox(0.9, 5.5, 31.8, stoneM, -21.3, 2.75, 0);
-      mkBox(0.9, 5.5, 31.8, stoneM, 21.3, 2.75, 0);
-      mkBox(42.3, 0.22, 1.08, stoneDark, 0, 5.42, -16.8);
-      mkBox(42.3, 0.22, 1.08, stoneDark, 0, 5.42, 16.8);
-      mkBox(1.08, 0.22, 32.3, stoneDark, -21.3, 5.42, 0);
-      mkBox(1.08, 0.22, 32.3, stoneDark, 21.3, 5.42, 0);
-      watchTower(-19.9, -15.5, 7.4, 1.35); watchTower(19.9, -15.5, 7.4, 1.35);
-      watchTower(-19.9, 15.5, 7.0, 1.3); watchTower(19.9, 15.5, 7.0, 1.3);
-
-      // ── 1b) Batch 7 (v4.1) — 북쪽 고딕 성채·성문·보랏빛 균열 포탈: town_props_v4.createGateProps ──
-      //   고딕 클러스터 기둥 2·포인트 아치·펄럭이는 길드 깃발 2·실시간 횃불 2·성벽 화로 2·성채(킵)+상단 보랏빛 균열 포탈
-      let gateV4 = null;
+      // ── 1) v4.5 — 아르덴 성 '큰 실사 마을'(town_v45.createLargeTown) ──
+      //   지훈님 확정 시안 기반: S자 젖은 흙길 4갈래 · 이끼 낀 고대 석판 광장(타원 페더) · 자연스럽게 스며든 어두운 물웅덩이(파란 젤리 원반 제거)
+      //   · 반목조·석조 3D 건물 8채(2층 주점/여관 · 대장간 화덕집 · 민가 6채 — 창문 불빛·굴뚝 연기·겹슬레이트 지붕)
+      //   · 중세 돌 우물 · 철제 가로등 6(포인트 라이트) · 수레 3 · 통/상자 · 천막+모닥불 · 서쪽 잿빛 성문/웨이포인트 · 동쪽 심연 규열 포탈(석조 아치)
+      //   · 북쪽 아르덴 성벽+감시탑, 서/남/동은 비대칭 숲·바위·무너진 낡은 석벽·곡선 울타리(직사각 상자벽 제거)
+      let townV45 = null;
       try {
-        gateV4 = createGateProps();
-        gateV4.group.position.set(0, 0.02, -13.26); // v4.2 확장 성벽(북벽 z=-16.8)에 성채가 붙는다: 아치 정면 z=-13.26, 성채 뒤편 z≈-16.2, 균열 포탈은 성채 상단
-        floorGroup.add(gateV4.group);
-        gateV4.setNight(VILLAGE_V4_NIGHT);
-      } catch (e) { gateV4 = null; console.warn('[town-v4.1] gate props 생성 실패', e); }
-
-      // ── 2) Batch 7 (v4.1→v4.2) — 중앙 광장: town_plaza_v4.createPlaza(42×32m) ──
-      //   젖은 중세 코블 돌바닥(2m 타일 21×16 · 재질 4종 분산)·그라운드 페인트 오버레이·빗물 웅덩이 16·룬 분수/오벨리스크·엷은 안개 1층·불씨 120·웨이포인트·천막/모닥불
-      let plazaV4 = null;
-      try {
-        plazaV4 = createPlaza({ sizeX: 42, sizeZ: 32 }); // v4.2 — 확장 성벽(±21×±16)을 덮는 직사각 광장(2m 타일 21×16)
-        plazaV4.group.position.set(0, 0.03, 0); // 게임 바닥(y=0)과의 Z-파이팅 방지
-        floorGroup.add(plazaV4.group);
-        plazaV4.setNight(VILLAGE_V4_NIGHT);
-        // 천막 노점·모닥불 쉼터 → '모닥불 & 여관' 시설 앵커(-4.55, 8.45)로 이동(모닥불 중심이 앵커에 오도록)
-        const camp = plazaV4.parts && plazaV4.parts.camp;
-        if (camp) {
-          const campRy = Math.PI + 0.32;
-          const cfx = 1.18 * Math.cos(campRy) + 0.28 * Math.sin(campRy);
-          const cfz = -1.18 * Math.sin(campRy) + 0.28 * Math.cos(campRy);
-          camp.rotation.y = campRy;
-          camp.position.set(-4.55 - cfx, 0, 8.45 - cfz);
-        }
-        // 모바일 티어 — 큰 투명 안개 평면(오버드로) 숨김
-        if (MOBILE_TIER && plazaV4.parts && plazaV4.parts.fog) plazaV4.parts.fog.visible = false;
-      } catch (e) { plazaV4 = null; console.warn('[town-v4.1] plaza 생성 실패', e); }
-      if (!plazaV4) {
-        // 폴백 — v4 광장 생성 실패 시에도 중앙 바닥은 보이게
+        townV45 = createLargeTown();
+        townV45.group.position.set(0, 0.0, 0);
+        floorGroup.add(townV45.group);
+        townV45.setNight(VILLAGE_V4_NIGHT);
+      } catch (e) { townV45 = null; console.warn('[town-v4.5] large town 생성 실패', e); }
+      if (!townV45) {
+        // 폴백 — 큰 마을 생성 실패 시에도 중앙 바닥은 보이게
         const fbPlazaMat = rm(new THREE.MeshStandardMaterial({ color: 0x8a8c96, map: TEX.floorVillage, bumpMap: TEX.floorVillage, bumpScale: 0.16, roughness: 0.86 }));
         mkCyl(6.6, 6.6, 0.12, fbPlazaMat, 0, 0.06, 0.5, 40);
       }
 
-      // ── 3) 가옥 4채(뒤편·측면) — 고딕 석조 + 목조 대들보 + 뾰족 지붕 + 불타는 창문 + 굴뚝 연기 ──
-      const mkHouse = (hx, hz, w, d, h, rotY = 0, roofMat = roofM, chim = true, twoStory = false) => {
-        const hg = new THREE.Group(); hg.position.set(hx, 0, hz); hg.rotation.y = rotY; floorGroup.add(hg);
-        const addM = (geo, m, x, y, z) => { const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z); hg.add(mesh); return mesh; };
-        addM(new THREE.BoxGeometry(w, h, d), stoneM, 0, h / 2, 0);
-        for (const sx of [-1, 1]) for (const sz of [-1, 1]) addM(new THREE.BoxGeometry(0.2, h, 0.2), woodDark, sx * (w / 2), h / 2, sz * (d / 2));
-        addM(new THREE.BoxGeometry(w + 0.12, 0.2, 0.2), woodDark, 0, h - 0.1, d / 2);
-        addM(new THREE.BoxGeometry(w + 0.12, 0.18, 0.2), woodDark, 0, h * 0.52, d / 2);
-        addM(new THREE.BoxGeometry(0.2, 0.18, d + 0.12), woodDark, w / 2, h - 0.1, 0);
-        if (twoStory) {
-          addM(new THREE.BoxGeometry(w * 1.06, h * 0.55, d * 1.08), woodLight, 0, h + h * 0.27, 0);
-          for (const sx of [-1, 0, 1]) addM(new THREE.BoxGeometry(0.16, h * 0.55, d * 1.1), woodDark, sx * w * 0.33, h + h * 0.27, 0);
-          addM(new THREE.BoxGeometry(w * 1.1, 0.18, d * 1.12), woodDark, 0, h + h * 0.55, 0);
-        }
-        const bodyH = twoStory ? h * 1.5 : h;
-        const roofH = Math.max(2.0, w * 0.58);
-        const roof = addM(new THREE.ConeGeometry(0.7071, 1, 4), roofMat, 0, bodyH + roofH / 2, 0);
-        roof.rotation.y = Math.PI / 4; roof.scale.set(w * 1.16, roofH, d * 1.16);
-        addM(new THREE.ConeGeometry(0.045, 0.9, 5), goldM, 0, bodyH + roofH + 0.4, 0);
-        const nWin = Math.max(1, Math.floor(w / 1.7));
-        for (const row of (twoStory ? [0.62, 1.18] : [0.62])) {
-          for (let i = 0; i < nWin; i += 1) {
-            const wx = (i - (nWin - 1) / 2) * 1.6;
-            const wm = i % 2 ? winMatCool : winMat;
-            addM(new THREE.BoxGeometry(0.52, 0.86, 0.08), wm, wx, h * row, d / 2 + 0.05);
-            const arch = addM(new THREE.ConeGeometry(0.29, 0.34, 4), wm, wx, h * row + 0.56, d / 2 + 0.05); arch.rotation.y = Math.PI / 4; arch.scale.z = 0.18;
-            addM(new THREE.BoxGeometry(0.64, 0.08, 0.12), woodDark, wx, h * row - 0.48, d / 2 + 0.06);
-          }
-        }
-        addM(new THREE.BoxGeometry(0.9, 1.5, 0.1), woodDark, 0, 0.75, d / 2 + 0.04);
-        const doorArch = addM(new THREE.ConeGeometry(0.5, 0.4, 4), woodDark, 0, 1.5, d / 2 + 0.04); doorArch.rotation.y = Math.PI / 4; doorArch.scale.z = 0.2;
-        if (chim) {
-          addM(new THREE.BoxGeometry(0.55, bodyH * 0.9 + 0.9, 0.55), stoneM, w * 0.28, bodyH * 0.75 + 0.6, -d * 0.18);
-          smokeSprites.push({ x: hx + Math.cos(rotY) * w * 0.28, y: bodyH * 0.75 + 1.5, z: hz - Math.sin(rotY) * w * 0.28, t: vr(), speed: 0.35 + vr() * 0.15 });
-        }
-        return hg;
-      };
-      mkHouse(14.04, -12.48, 4.2, 3.2, 2.9, -0.2, roofM2);
-      mkHouse(-17.42, 10.4, 3.8, 3.0, 3.4, 0.9, roofM2, true, true);
-      mkHouse(17.16, 10.92, 3.6, 3.0, 3.3, -0.85, roofM, true, true);
-      mkHouse(16.64, 0.78, 3.4, 2.8, 2.7, -1.25, roofM);
+      // ── 1b) Batch 7 (v4.1) — 북쪽 아르덴 성채·성문·보랏빛 균열 포탈: town_props_v4.createGateProps ──
+      let gateV4 = null;
+      try {
+        gateV4 = createGateProps();
+        gateV4.group.position.set(0, 0.02, -19.2); // v4.5 북벽(z=-22.8) 앞 아르덴 성문/성채
+        floorGroup.add(gateV4.group);
+        gateV4.setNight(VILLAGE_V4_NIGHT);
+      } catch (e) { gateV4 = null; console.warn('[town-v4.1] gate props 생성 실패', e); }
 
       // ── 4) Batch 7 (v4.1) — 고딕 대장간: town_props_v4.createForgeProps ──
       //   불꽃 화덕(고딕 아치·화염·연기)·모루·대형 망치·무기 거치대·담금통·석탄 더미·노변 모닥불
       let forgeV4 = null;
       try {
         forgeV4 = createForgeProps();
-        forgeV4.group.position.set(-13.52, 0.03, -7.93);
-        forgeV4.group.rotation.y = 0.30;
-        forgeV4.group.scale.setScalar(1.02);
+        forgeV4.group.position.set(-9.26, 0.03, -6.97); // v4.5 — 대장간 건물(-12.5,-8.2) 정문 화덕 앞
+        forgeV4.group.rotation.y = 1.041;
+        forgeV4.group.scale.setScalar(1.05);
         floorGroup.add(forgeV4.group);
         forgeV4.setNight(VILLAGE_V4_NIGHT);
       } catch (e) {
         forgeV4 = null; console.warn('[town-v4.1] forge props 생성 실패 — 구 대장간 에셋으로 폴백', e);
         try {
-          const fb = createForge(); fb.group.position.set(-13.26, 0, -8.84); fb.group.rotation.y = 0.28; fb.group.scale.setScalar(0.86); floorGroup.add(fb.group);
+          const fb = createForge(); fb.group.position.set(-10.2, 0, -6.4); fb.group.rotation.y = 0.9; fb.group.scale.setScalar(0.86); floorGroup.add(fb.group);
           try { (fb.parts.pointLights || []).forEach((pl, i) => { if (pl && pl.light) pl.light.visible = (!MOBILE_TIER) && i === 0; }); } catch (e2) { /* noop */ }
           fb.__legacyVillageAsset = true;
           forgeV4 = fb;
         } catch (e2) { /* noop */ }
       }
 
-      // ── 5) 연금술사 노점 (11.05,-6.5) — 줄무늬 천막·가마솥·약병 선반·증류기·랜턴 ──
-      for (const [lx, lz] of [[9.23, -7.8], [12.87, -7.8], [9.23, -5.46], [12.87, -5.46]]) mkCyl(0.07, 0.09, 2.5, woodDark, lx, 1.25, lz, 6);
-      const canopyA = mkBox(3.6, 0.14, 2.5, clothTeal, 11.05, 2.62, -6.63, 0, -0.14); canopyA.rotation.y = 0.04;
-      mkBox(3.6, 0.14, 1.25, clothCream, 11.05, 2.54, -5.75, 0, -0.24);
-      mkBox(3.1, 0.14, 0.9, woodLight, 11.05, 1.08, -6.63);
-      for (const [lx, lz] of [[9.49, -7.15], [9.49, -6.11]]) mkCyl(0.06, 0.07, 1.05, woodDark, lx, 0.52, lz, 5);
+      // ── 5) 연금술사 노점 (9.0, 4.2) — 줄무늬 천막·가마솥·약병 선반·증류기·랜턴 ──
+      const ALX = 9.0, ALZ = 4.2;
+      for (const [dx2, dz2] of [[-1.82, -1.3], [1.82, -1.3], [-1.82, 1.04], [1.82, 1.04]]) mkCyl(0.07, 0.09, 2.5, woodDark, ALX + dx2, 1.25, ALZ + dz2, 6);
+      const canopyA = mkBox(3.6, 0.14, 2.5, clothTeal, ALX, 2.62, ALZ - 0.13, 0, -0.14); canopyA.rotation.y = 0.04;
+      mkBox(3.6, 0.14, 1.25, clothCream, ALX, 2.54, ALZ + 0.75, 0, -0.24);
+      mkBox(3.1, 0.14, 0.9, woodLight, ALX, 1.08, ALZ - 0.13);
+      for (const [dx2, dz2] of [[-1.56, -0.65], [-1.56, 0.39]]) mkCyl(0.06, 0.07, 1.05, woodDark, ALX + dx2, 0.52, ALZ + dz2, 5);
       // 가마솥(초록 빛 거품)
-      mkCyl(0.5, 0.36, 0.62, ironM, 11.05, 0.58, -6.5, 12);
-      mkCyl(0.52, 0.42, 0.12, rm(new THREE.MeshStandardMaterial({ color: 0x1a3a1a, emissive: 0x5cff8a, emissiveIntensity: 1.6, roughness: 0.3 })), 11.05, 0.92, -6.5, 12);
-      makeFlameSprite(11.05, 1.05, -6.5, 0.55);
-      glowSprite(11.05, 1.05, -6.5, 0x7cff9a, 0.4, 1.4);
+      mkCyl(0.5, 0.36, 0.62, ironM, ALX, 0.58, ALZ, 12);
+      mkCyl(0.52, 0.42, 0.12, rm(new THREE.MeshStandardMaterial({ color: 0x1a3a1a, emissive: 0x5cff8a, emissiveIntensity: 1.6, roughness: 0.3 })), ALX, 0.92, ALZ, 12);
+      makeFlameSprite(ALX, 1.05, ALZ, 0.55);
+      glowSprite(ALX, 1.05, ALZ, 0x7cff9a, 0.4, 1.4);
       // 약병 6개 + 선반
-      mkBox(2.4, 0.08, 0.34, wood, 11.05, 1.85, -7.67);
+      mkBox(2.4, 0.08, 0.34, wood, ALX, 1.85, ALZ - 1.17);
       const potionCols = [0x5cff8a, 0x5aa8ff, 0xff7ad8, 0xffd24a, 0xb07aff, 0xff6a4a];
       for (let i = 0; i < 6; i += 1) {
         const pm = rm(new THREE.MeshStandardMaterial({ color: potionCols[i], emissive: potionCols[i], emissiveIntensity: 2.2, roughness: 0.3 }));
-        mkSphere(0.11, pm, 9.81 + i * 0.47, 2.02, -7.62, 8);
-        mkCyl(0.035, 0.045, 0.16, woodDark, 9.81 + i * 0.47, 2.19, -7.62, 5);
+        mkSphere(0.11, pm, ALX - 1.24 + i * 0.47, 2.02, ALZ - 1.12, 8);
+        mkCyl(0.035, 0.045, 0.16, woodDark, ALX - 1.24 + i * 0.47, 2.19, ALZ - 1.12, 5);
       }
       // 증류기(구리 플라스크) + 상자
-      mkSphere(0.28, goldM, 12.87, 1.3, -7.02, 10); mkCyl(0.05, 0.05, 0.7, goldM, 13.2, 1.62, -7.02, 6, 0, 0, -0.6);
-      crate(9.1, -8.32, 0.66, 0.1); crate(13.13, -5.59, 0.56, -0.2); barrel(13.0, -4.68, 0.85);
-      glowSprite(11.05, 2.75, -6.76, 0xffc07a, 0.45, 1.9);
-      if (torchLights.length < 7) addTorch(11.05, 2.4, -5.85, 1.4, 9, 0xffc07a);
+      mkSphere(0.28, goldM, ALX + 1.82, 1.3, ALZ - 0.52, 10); mkCyl(0.05, 0.05, 0.7, goldM, ALX + 2.15, 1.62, ALZ - 0.52, 6, 0, 0, -0.6);
+      crate(ALX - 1.95, ALZ - 1.82, 0.66, 0.1); crate(ALX + 2.08, ALZ + 1.11, 0.56, -0.2); barrel(ALX + 1.95, ALZ + 2.02, 0.85);
+      glowSprite(ALX, 2.75, ALZ - 0.26, 0xffc07a, 0.45, 1.9);
+      if (torchLights.length < 7) addTorch(ALX, 2.4, ALZ + 0.65, 1.4, 9, 0xffc07a);
 
-      // ── 6) 길드 의뢰 게시판 (-13,7.15) — 지붕·종이·랜턴·벤치 ──
-      mkBox(2.5, 1.5, 0.16, wood, -13, 1.62, 7.15);
-      for (const sx of [-14.95, -11.05]) mkBox(0.18, 2.5, 0.18, woodDark, sx, 1.25, 7.15);
-      mkBox(3.1, 0.18, 0.7, roofM, -13, 2.62, 7.15, 0, 0.12);
+      // ── 6) 길드 의뢰 게시판 (-13.2, 11.2) — 지붕·종이·랜턴·벤치 ──
+      mkBox(2.5, 1.5, 0.16, wood, -13.2, 1.62, 11.2);
+      for (const sx of [-15.15, -11.25]) mkBox(0.18, 2.5, 0.18, woodDark, sx, 1.25, 11.2);
+      mkBox(3.1, 0.18, 0.7, roofM, -13.2, 2.62, 11.2, 0, 0.12);
       const paperM = rm(new THREE.MeshStandardMaterial({ color: 0xd9c9a0, roughness: 0.9 }));
-      for (let i = 0; i < 6; i += 1) { const pp = mkBox(0.36, 0.46, 0.03, paperM, -14.1 + (i % 3) * 0.72, 1.92 - Math.floor(i / 3) * 0.52, 7.03); pp.rotation.z = (i % 2 ? 1 : -1) * 0.06; }
-      mkBox(0.1, 0.12, 0.1, goldM, -13, 2.4, 7.15);
-      lampPost(-15.47, 7.02, 2.6, false);
-      mkCyl(0.24, 0.24, 1.5, wood, -11.31, 0.24, 8.32, 8, 0, 0, Math.PI / 2);
+      for (let i = 0; i < 6; i += 1) { const pp = mkBox(0.36, 0.46, 0.03, paperM, -14.3 + (i % 3) * 0.72, 1.92 - Math.floor(i / 3) * 0.52, 11.08); pp.rotation.z = (i % 2 ? 1 : -1) * 0.06; }
+      mkBox(0.1, 0.12, 0.1, goldM, -13.2, 2.4, 11.2);
+      lampPost(-15.9, 10.6, 2.6, false);
+      mkCyl(0.24, 0.24, 1.5, wood, -11.5, 0.24, 12.4, 8, 0, 0, Math.PI / 2);
 
-      // ── 7) 상인 거래소 (13.65,5.85) — 천막 노점·마차·화물·저울 간판·랜턴 ──
-      for (const [lx, lz] of [[11.96, 4.42], [16.12, 4.42], [11.96, 7.67], [16.12, 7.67]]) mkCyl(0.07, 0.09, 2.7, woodDark, lx, 1.35, lz, 6);
-      mkBox(4.0, 0.16, 3.0, clothM, 14.04, 2.85, 6.045, 0, -0.1);
-      mkBox(2.0, 0.12, 3.05, clothCream, 14.04, 2.77, 6.045, 0, -0.2).scale.z = 1.02;
-      mkBox(2.6, 0.9, 1.1, wood, 14.04, 0.75, 5.98);
+      // ── 7) 상인 거래소 (11.2, 9.0) — 천막 노점·마차·화물·저울 간판·랜턴 ──
+      const MGX = 11.4, MGZ = 9.15; // 노점 중심(앵커 11.2, 9.0)
+      for (const [lx, lz] of [[MGX - 2.08, MGZ - 1.63], [MGX + 2.08, MGZ - 1.63], [MGX - 2.08, MGZ + 1.62], [MGX + 2.08, MGZ + 1.62]]) mkCyl(0.07, 0.09, 2.7, woodDark, lx, 1.35, lz, 6);
+      mkBox(4.0, 0.16, 3.0, clothM, MGX, 2.85, MGZ - 0.0, 0, -0.1);
+      mkBox(2.0, 0.12, 3.05, clothCream, MGX, 2.77, MGZ - 0.0, 0, -0.2).scale.z = 1.02;
+      mkBox(2.6, 0.9, 1.1, wood, MGX, 0.75, MGZ - 0.07);
       // 마차(바퀴 2개)
-      mkBox(2.2, 0.9, 1.3, wood, 14.3, 1.05, 7.67);
-      for (const sx of [12.74, 15.86]) { const wh = mkCyl(0.52, 0.52, 0.12, woodDark, sx, 0.52, 8.515, 12); wh.rotation.x = Math.PI / 2; }
-      mkBox(2.4, 0.16, 1.5, clothCream, 14.3, 1.58, 7.67, 0, 0.05);
+      mkBox(2.2, 0.9, 1.3, wood, MGX + 0.26, 1.05, MGZ + 1.62);
+      for (const sx of [MGX - 1.3, MGX + 1.82]) { const wh = mkCyl(0.52, 0.52, 0.12, woodDark, sx, 0.52, MGZ + 2.465, 12); wh.rotation.x = Math.PI / 2; }
+      mkBox(2.4, 0.16, 1.5, clothCream, MGX + 0.26, 1.58, MGZ + 1.62, 0, 0.05);
       // 화물 더미 — 상자·배럴·자루
-      crate(11.7, 5.33, 0.78, 0.1); crate(12.42, 5.92, 0.6, -0.25); crate(15.99, 5.07, 0.72, 0.3); crate(15.86, 5.98, 0.56, 0.05);
-      barrel(16.9, 7.02, 0.95); barrel(11.96, 7.15, 0.9); barrel(16.77, 8.06, 0.85);
-      sack(13.26, 5.46, 1.0); sack(13.78, 5.33, 0.86); sack(12.87, 5.98, 0.8);
+      crate(MGX - 2.34, MGZ - 0.72, 0.78, 0.1); crate(MGX - 1.62, MGZ - 0.13, 0.6, -0.25); crate(MGX + 1.95, MGZ - 0.98, 0.72, 0.3); crate(MGX + 1.82, MGZ - 0.07, 0.56, 0.05);
+      barrel(MGX + 2.86, MGZ + 0.97, 0.95); barrel(MGX - 2.08, MGZ + 1.10, 0.9); barrel(MGX + 2.73, MGZ + 2.01, 0.85);
+      sack(MGX - 0.78, MGZ - 0.59, 1.0); sack(MGX - 0.26, MGZ - 0.72, 0.86); sack(MGX - 1.17, MGZ - 0.07, 0.8);
       // 저울 간판 + 랜턴
-      mkBox(0.1, 0.9, 0.1, woodDark, 14.04, 3.05, 4.42);
-      mkBox(0.9, 0.42, 0.08, goldM, 14.04, 3.25, 4.45);
-      lampPost(17.42, 4.55, 2.7, false); lampPost(11.31, 8.32, 2.7, false);
-      if (torchLights.length < 7) addTorch(13.78, 2.6, 5.2, 1.5, 10, 0xffb060);
-      glowSprite(14.04, 2.95, 5.85, 0xffb060, 0.42, 2.0);
+      mkBox(0.1, 0.9, 0.1, woodDark, MGX, 3.05, MGZ - 1.63);
+      mkBox(0.9, 0.42, 0.08, goldM, MGX, 3.25, MGZ - 1.60);
+      lampPost(MGX + 3.38, MGZ - 1.5, 2.7, false); lampPost(MGX - 2.73, MGZ + 2.27, 2.7, false);
+      if (torchLights.length < 7) addTorch(MGX - 0.26, 2.6, MGZ - 0.85, 1.5, 10, 0xffb060);
+      glowSprite(MGX, 2.95, MGZ - 0.2, 0xffb060, 0.42, 2.0);
 
-      // ── 8) 모닥불 & 여관 (-3.5,6.5) — Batch 7 (v4.1) 광장 천막 노점·모닥불 쉼터(createPlaza.parts.camp)로 대체 ──
+      // ── 8) 모닥불 & 여관 (-9.8, 4.6) — v4.5 큰 마을 내장 천막+모닥불 쉼터(town_v45) ──
 
-      // ── 9) Batch 7 (v4.1) — 선술집: town_props_v4.createTavernProps ──
+      // ── 9) Batch 7 (v4.1) — 선술집: town_props_v4.createTavernProps (주점/여관 앞 테라스) ──
       //   오크통 3종·나무 식탁/맥주잔·흔들리는 간판·매달린 랜턴·장작 더미·지붕 굴뚝+연기
       let tavernV4 = null;
       try {
         tavernV4 = createTavernProps();
-        tavernV4.group.position.set(-8.32, 0.03, -11.05);
-        tavernV4.group.rotation.y = 0.16;
+        tavernV4.group.position.set(6.2, 0.03, -3.3);
+        tavernV4.group.rotation.y = 0.35;
         floorGroup.add(tavernV4.group);
         tavernV4.setNight(VILLAGE_V4_NIGHT);
       } catch (e) {
         tavernV4 = null; console.warn('[town-v4.1] tavern props 생성 실패 — 구 선술집 에셋으로 폴백', e);
         try {
-          const fb = createTavern(); fb.group.position.set(-7.54, 0, -11.44); fb.group.rotation.y = 0.12; fb.group.scale.setScalar(0.84); floorGroup.add(fb.group);
+          const fb = createTavern(); fb.group.position.set(6.6, 0, -3.6); fb.group.rotation.y = 0.3; fb.group.scale.setScalar(0.84); floorGroup.add(fb.group);
           try { (fb.parts.pointLights || []).forEach((pl, i) => { if (pl && pl.light) pl.light.visible = (!MOBILE_TIER) && i === 0; }); } catch (e2) { /* noop */ }
           fb.__legacyVillageAsset = true;
           tavernV4 = fb;
         } catch (e2) { /* noop */ }
       }
 
-      // ── 10) (구) 길드 깃발 4개·광장 가로등 — v4 광장(분수·룬 메달리온·웨이포인트)으로 대체 ──
+      // ── 10) (구) 울타리·가로등·나무·바위·짐수레·성문 웨이포인트 — v4.5 큰 실사 마을(town_v45)가 내장(비대칭 숲·곡선 울타리·낡은 석벽·가로등·수레·통·서쪽 성문/웨이포인트) ──
+      const gw = null;
 
-      // ── 11) 소품 — 울타리 안쪽 나무·바위·짐수레 + 잿빛 성문/웨이포인트(asset_gate_waypoint) ──
-      // Batch 5 — 남쪽(+Z, 카메라 쪽) 울타리는 낮게(0.85) 유지해 시야를 가리지 않는다. 성문은 서쪽(-X) 벽면에 배치.
-      for (let i = 0; i < 11; i += 1) { const fx2 = -19.5 + i * 3.9, fz2 = 15.08; mkCyl(0.09, 0.11, 0.85, woodDark, fx2, 0.42, fz2, 5); }
-      mkBox(42.9, 0.12, 0.1, wood, 0, 0.75, 15.08);
-      // v4.2 — 확장된 외곽 순환로 가로등(글로우 랜턴 · 포인트라이트 없음) + 통·상자·자루 소품으로 빈 가장자리를 채운다
-      for (const [lpx, lpz] of [[-19.4, -6.4], [19.4, -6.4], [-19.0, 11.6], [19.2, 12.2], [0, 14.5], [-9.6, 14.4], [9.8, 14.4], [-6.6, -14.6], [6.8, -14.6]]) lampPost(lpx, lpz, 2.9, false);
-      for (const [bx2, bz2, bs2] of [[17.6, 8.6, 0.95], [-19.3, 2.9, 0.9], [10.6, -13.2, 0.9], [-12.8, 12.9, 0.85]]) barrel(bx2, bz2, bs2);
-      crate(-18.4, -8.9, 0.72, 0.2); crate(18.3, 4.6, 0.66, -0.3); crate(7.4, 14.3, 0.6, 0.15); sack(-18.0, 12.6, 0.9); sack(19.6, 8.4, 0.85);
-      let gw = null;
-      {
-        gw = createGateWaypoint({ waypointOffsetZ: 3.9 });
-        gw.__legacyVillageAsset = true;
-        gw.group.position.set(-20.15, 0, 1.3);
-        gw.group.rotation.y = Math.PI / 2; // 정면(+Z)을 동쪽(+X, 마을 안쪽)으로 → 웨이포인트는 x≈-16.8 (v4.2 확장)
-        gw.group.scale.setScalar(0.86);
-        floorGroup.add(gw.group);
-        gw.setWaypointActive(true);
-        // 포인트라이트 예산 — 성문 화로 4개 중 1개만 켜고(모바일은 끔), 웨이포인트 점광은 끈다(빛기둥·글로우로 표현)
-        try {
-          const gl = gw.gate.parts && gw.gate.parts.lights ? gw.gate.parts.lights : [];
-          gl.forEach((it, i) => { const l = it && it.light ? it.light : it; if (l && l.isLight) l.visible = (!MOBILE_TIER) && i === 0; });
-          const wpL = gw.waypoint.parts && gw.waypoint.parts.lights ? gw.waypoint.parts.lights : [];
-          wpL.forEach((it) => { const l = it && it.light ? it.light : it; if (l && l.isLight) l.visible = false; });
-        } catch (e) { /* noop */ }
-      }
-      for (const [tx, tz, s] of [[-18.2, 13.52, 1.15], [18.46, 13.78, 1.3], [-18.46, -13.52, 1.2], [18.72, -13.26, 1.05], [5.85, 13.78, 0.9], [-11.44, 13.52, 0.95]]) {
-        mkCyl(0.2 * s, 0.32 * s, 2.8 * s, woodDark, tx, 1.4 * s, tz, 6);
-        const c1 = mkCone(1.15 * s, 2.0 * s, leafM, tx, 3.0 * s, tz, 8); c1.rotation.y = vr() * 3;
-        mkCone(0.82 * s, 1.5 * s, leafM, tx, 4.0 * s, tz, 8);
-        mkCone(0.5 * s, 1.1 * s, leafM, tx, 4.9 * s, tz, 8);
-      }
-      for (const [rx, rz, rs] of [[-10.14, 12.48, 0.6], [9.36, -11.96, 0.55], [17.94, -9.1, 0.7], [-18.4, 5.9, 0.5]]) {
-        const rock = mkSphere(rs, stoneDark, rx, rs * 0.55, rz, 7); rock.scale.y = 0.72; rock.rotation.y = vr() * 3;
-      }
-      // 짐수레
-      mkBox(1.9, 0.5, 1.0, wood, 6.24, 0.62, 12.48, 0.25);
-      for (const sx of [5.2, 7.28]) { const wh = mkCyl(0.36, 0.36, 0.1, woodDark, sx, 0.36, 12.805, 10); wh.rotation.x = Math.PI / 2; }
-      crate(5.98, 12.48, 0.52, 0.2); sack(6.63, 12.48, 0.8);
+      // ── 12) 심연의 규열 포탈 — v4.5 동쪽 석조 아치(town_v45 내장). 기존 계약(userData.vr1/vr2/core/beam) 유지
+      villagePortal = (townV45 && townV45.parts && townV45.parts.portal) ? townV45.parts.portal : null;
 
-      // ── 12) 심연의 균열 포탈 (0,-11.05) — 보라/진홍빛 회전 포탈(성채 정문 앞) ──
-      const pg = new THREE.Group(); pg.position.set(0, 0.05, -11.05);
-      const pm1 = new THREE.MeshBasicMaterial({ color: 0xa64dff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
-      const pm2 = new THREE.MeshBasicMaterial({ color: 0xff3a5a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
-      const vr1 = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.14, 8, 36), pm1); vr1.rotation.x = -Math.PI / 2; vr1.position.y = 0.08; pg.add(vr1);
-      const vr2 = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.1, 8, 30), pm2); vr2.rotation.x = -Math.PI / 2; vr2.position.y = 0.35; pg.add(vr2);
-      const vbeam = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 0.6, 6.5, 16, 1, true), new THREE.MeshBasicMaterial({ map: TEX.beam, color: 0xc06bff, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-      vbeam.position.y = 3.3; pg.add(vbeam);
-      const coreM = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 8), pm2); coreM.position.y = 1.2; coreM.scale.y = 1.7; pg.add(coreM);
-      const pl2 = new THREE.PointLight(0xb06bff, 4.0, 16, 1.8); pl2.position.y = 1.8; pg.add(pl2);
-      pg.userData.vr1 = vr1; pg.userData.vr2 = vr2; pg.userData.core = coreM; pg.userData.beam = vbeam;
-      floorGroup.add(pg);
-      villagePortal = pg;
-      // 포탈 받침 단
-      mkCyl(2.2, 2.4, 0.2, stoneDark, 0, 0.1, -11.05, 20);
-      const pRune = new THREE.Mesh(new THREE.RingGeometry(1.95, 2.2, 40), goldM); pRune.rotation.x = -Math.PI / 2; pRune.position.set(0, 0.22, -11.05); g.add(pRune);
-
-      // 연기 파티클 — 가옥 굴뚝 위로 떠오르는 반투명 스프라이트 (v4 대장간·선술집 굴뚝은 자체 셰이더 연기)
-      floorGroup.userData.smoke = smokeSprites.map((sm) => {
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.smoke, color: 0x9a9aa8, transparent: true, opacity: 0.3, depthWrite: false }));
-        sp.position.set(sm.x, sm.y, sm.z); sp.scale.set(0.7, 0.7, 1);
-        sp.userData = { ...sm, baseY: sm.y };
-        floorGroup.add(sp); return sp;
-      });
-      // 경비병 2 · 주민 5 — 살아 있는 거대 마을(2.5D 스프라이트)
+      // 굴뚝 연기·가로등·창문 불빛은 v4.5 큰 마을(town_v45.update)이 구동 — floorGroup.userData.smoke 는 빈 목록
+      floorGroup.userData.smoke = [];
+      // 경비병 2 · 주민 5 — 살아 있는 거대 마을(2.5D 스프라이트) · v4.5 큰 마을 순환로
       const npcDefs = [
-        { x: 3.64, z: -8.45, kind: 'guard', wp: [[3.64, -8.45], [4.94, -2.6], [4.16, 4.55]] },
-        { x: -3.64, z: -7.8, kind: 'guard', wp: [[-3.64, -7.8], [-4.42, -1.95], [-3.38, 5.2]] },
-        { x: 7.15, z: 2.34, kind: 'villager', wp: [[7.15, 2.34], [1.95, 5.85], [-1.95, 1.95], [5.2, -1.95]] },
-        { x: -11.2, z: 2.2, kind: 'villager', wp: [[-11.2, 2.2], [-14.95, 0.65], [-15.6, 5.85], [-9.1, 5.2]] },
-        { x: 8.84, z: -2.34, kind: 'villager', wp: [[8.84, -2.34], [15.34, -1.3], [16.25, 2.6], [10.4, 1.95]] },
-        { x: -1.95, z: 4.55, kind: 'villager', wp: [[-1.95, 4.55], [3.25, 8.45], [5.46, 10.66], [0.65, 9.75]] },
-        { x: -9.36, z: -3.25, kind: 'villager', wp: [[-9.36, -3.25], [-16.12, -2.86], [-16.64, 2.6], [-11.4, -0.2]] },
+        { x: 9.0, z: 7.6, kind: 'guard', wp: [[9.0, 7.6], [7.4, 0.4], [0.8, -8.4], [-6.8, -7.2], [-8.6, -1.4], [-8.0, 6.6], [-2.2, 10.4], [4.6, 9.8]] },
+        { x: 14.5, z: 12.6, kind: 'guard', wp: [[14.5, 12.6], [20.4, 11.0], [21.2, 3.0], [15.2, -3.6], [7.0, -11.4], [-3.4, -12.6], [-12.0, -13.0], [-19.4, -5.0], [-20.4, 5.0], [-14.4, 12.8], [-4.0, 13.6], [5.0, 13.4]] },
+        { x: 8.4, z: 2.6, kind: 'villager', wp: [[8.4, 2.6], [5.6, 6.4], [0.6, 8.6], [-3.4, 6.4], [-3.8, 0.4], [1.6, -2.2], [6.0, -1.8]] },
+        { x: -14.6, z: -3.4, kind: 'villager', wp: [[-14.6, -3.4], [-15.4, 4.0], [-11.0, 9.0], [-14.0, 12.8], [-19.2, 8.6], [-20.0, -2.4]] },
+        { x: -3.6, z: -10.6, kind: 'villager', wp: [[-3.6, -10.6], [-6.6, -13.2], [0.8, -14.4], [6.6, -12.0], [-1.0, -8.4]] },
+        { x: -1.4, z: 8.8, kind: 'villager', wp: [[-1.4, 8.8], [3.6, 9.4], [7.6, 8.2], [12.4, 11.8], [8.0, 13.0], [1.8, 10.2]] },
+        { x: 12.8, z: 5.6, kind: 'villager', wp: [[12.8, 5.6], [15.4, 7.6], [15.8, 12.8], [11.6, 12.2], [9.6, 8.2]] },
       ];
       for (const nd of npcDefs) {
         const npc = buildVillagerNpc(nd.kind);
         // v4.3 — 마을 주민·경번 2.5D 셰이더의 심연 블루 림을 올려 어두운 돌바닥·건물 잡영 속에서도 서회가 또렷하게 보이게
         if (npc.uniforms && npc.uniforms.uRimIntensity) npc.uniforms.uRimIntensity.value = 0.82;
         npc.group.position.set(nd.x, 0, nd.z);
+        npc.group.scale.setScalar(VILLAGE_ACTOR_SCALE); // v4.5 — 주민·경비 1.28배
         floorGroup.add(npc.group);
         villageNpcs.push({ ...npc, kind: nd.kind, x: nd.x, z: nd.z, wp: nd.wp, wpi: 1 % nd.wp.length, speed: nd.kind === 'guard' ? 0.8 : 0.62, walk: vr() * 6, pause: 0 });
       }
@@ -1582,30 +1463,30 @@ export function createDungeon(canvas, opts = {}) {
       {
         stash = createStash();
         stash.__legacyVillageAsset = true;
-        stash.group.position.set(16.25, 0, -11.05);
-        stash.group.rotation.y = -0.95;
+        stash.group.position.set(16.0, 0, -16.8); // v4.5 — 북동쪽 성벽 앞
+        stash.group.rotation.y = -0.55;
         stash.group.scale.setScalar(0.95);
         floorGroup.add(stash.group);
         try { if (stash.parts && stash.parts.light) stash.parts.light.visible = false; } catch (e) { /* noop */ }
       }
       // 투기장 — 붉은 기둥 2개와 사슬 울타리
-      mkCyl(0.28, 0.34, 3.2, stoneDark, -17.42, 1.6, -11.05, 10);
-      mkCyl(0.28, 0.34, 3.2, stoneDark, -15.08, 1.6, -11.05, 10);
-      mkBox(2.2, 0.32, 0.42, clothM, -16.25, 3.25, -11.05, 0);
-      mkCyl(0.08, 0.08, 2.4, ironM, -17.42, 3.2, -11.05, 6);
+      mkCyl(0.28, 0.34, 3.2, stoneDark, 6.33, 1.6, -16.5, 10);
+      mkCyl(0.28, 0.34, 3.2, stoneDark, 8.67, 1.6, -16.5, 10);
+      mkBox(2.2, 0.32, 0.42, clothM, 7.5, 3.25, -16.5, 0);
+      mkCyl(0.08, 0.08, 2.4, ironM, 6.33, 3.2, -16.5, 6);
       // 호라드릭 큐브 — 룬 빛 큐브 제단
-      mkBox(1.3, 0.95, 1.3, stoneM, 15.6, 0.48, 11.7, 0.5);
-      mkBox(0.9, 0.9, 0.9, goldM, 15.6, 1.45, 11.7, 0.5);
-      mkCyl(0.75, 0.85, 0.25, goldM, 15.6, 0.12, 11.7, 10);
+      mkBox(1.3, 0.95, 1.3, stoneM, 19.0, 0.48, 10.2, 0.5);
+      mkBox(0.9, 0.9, 0.9, goldM, 19.0, 1.45, 10.2, 0.5);
+      mkCyl(0.75, 0.85, 0.25, goldM, 19.0, 0.12, 10.2, 10);
       // 유물 감정소 — 천막과 받침대
-      mkBox(1.8, 0.9, 1.4, stoneM, -16.25, 0.45, 11.05, -0.2);
-      mkCone(1.6, 1.3, clothTeal, -16.25, 2.4, 11.05, 8);
-      mkCyl(0.22, 0.28, 1.2, stoneDark, -16.25, 1.4, 11.05, 8);
+      mkBox(1.8, 0.9, 1.4, stoneM, -17.2, 0.45, 13.0, -0.2);
+      mkCone(1.6, 1.3, clothTeal, -17.2, 2.4, 13.0, 8);
+      mkCyl(0.22, 0.28, 1.2, stoneDark, -17.2, 1.4, 13.0, 8);
 
       // ── 13) Batch 7 (v4.1) — 마을 NPC 4인 3D화: town_npcs_v4 (2.5D 빌보드 대체) ──
       //   초코 여신(여신 드레스·금빛 아우라·지팡이, 대기/축복) · 대장장이 브란(망치질) · 용병단장 코르반 · 도적 리아
       // v4.3c — 지훈님 지시: 게시판 뒤 구석(−16.9, 2.99) → 분수대 왼쪽 앞 광장의 탁 트인 중심 축(−7.2, 1.0)에 전용 여신 성소(신전)를 세우고 그 단상 위에 모신다(1.35배 확대)
-      const CHOKO_POS = { x: -7.2, z: 1.0 };
+      const CHOKO_POS = { x: 0, z: 0 }; // v4.5 — 광장 중심 여신 성소(신전)
       let shrineV4 = null;
       try {
         shrineV4 = createGoddessShrine();
@@ -1632,20 +1513,23 @@ export function createDungeon(canvas, opts = {}) {
       }
       try {
         branV4 = createBran();
-        branV4.group.position.set(-11.77, 0.03, -5.53);
-        branV4.group.rotation.y = 0.35;
+        branV4.group.position.set(-9.9, 0.03, -4.9);
+        branV4.group.rotation.y = 0.45;
+        branV4.group.scale.setScalar(1.2); // v4.5 — 커진 주인공(1.28)에 맞춰 마을 NPC 도 소폭 확대
         floorGroup.add(branV4.group);
       } catch (e) { branV4 = null; console.warn('[town-v4.1] 브란 생성 실패', e); }
       try {
         korvanV4 = createKorvan();
-        korvanV4.group.position.set(-5.66, 0.03, -8.78);
-        korvanV4.group.rotation.y = -0.30;
+        korvanV4.group.position.set(8.9, 0.03, -5.8);
+        korvanV4.group.rotation.y = -0.55;
+        korvanV4.group.scale.setScalar(1.2);
         floorGroup.add(korvanV4.group);
       } catch (e) { korvanV4 = null; console.warn('[town-v4.1] 코르반 생성 실패', e); }
       try {
         riaV4 = createRia();
-        riaV4.group.position.set(8.06, 0.03, 3.12);
-        riaV4.group.rotation.y = -0.35;
+        riaV4.group.position.set(7.0, 0.03, 3.2);
+        riaV4.group.rotation.y = -0.30;
+        riaV4.group.scale.setScalar(1.2);
         floorGroup.add(riaV4.group);
       } catch (e) { riaV4 = null; console.warn('[town-v4.1] 리아 생성 실패', e); }
       // ── v4.3 — NPC 발밑 은은한 하이라이트(포인트라이트 없이 additive 바닥 글로우) — 어두운 코블 위에서 NPC 4인이 또렷하게 ──
@@ -1656,9 +1540,9 @@ export function createDungeon(canvas, opts = {}) {
           const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, 0.04, z); mesh.renderOrder = 2; mesh.name = 'TownNpc_FootGlow';
           floorGroup.add(mesh); return mesh;
         };
-        mkFootGlow(-11.77, -5.53, 0.95, 0xffc684, 0.30); // 대장장이 브란
-        mkFootGlow(-5.66, -8.78, 0.95, 0xffc684, 0.30);  // 용병단장 코르반
-        mkFootGlow(8.06, 3.12, 0.95, 0xffc684, 0.28);    // 도적 리아
+        mkFootGlow(-9.9, -4.9, 0.95, 0xffc684, 0.30); // 대장장이 브란
+        mkFootGlow(8.9, -5.8, 0.95, 0xffc684, 0.30);  // 용병단장 코르반
+        mkFootGlow(7.0, 3.2, 0.95, 0xffc684, 0.28);    // 도적 리아
       } catch (e) { /* noop */ }
       resetTownQuality(); // NPC 4인 생성 후 전역 품질(TQ) 1.0 복원 — 재진입 시 광장·소품이 0.46 품질로 지어지는 것을 막는다
 
@@ -1666,28 +1550,28 @@ export function createDungeon(canvas, opts = {}) {
       //   v4.2 — 확장 성벽(±21×±16.8, 대각 26.9m) 밖에서 시작하도록 반경 옵션으로 배치(원목 크기는 그대로 1.0배)
       let outerV4 = null;
       try {
-        outerV4 = createOuterScenery({ innerRadius: 27.0, spread: 7.5, farInner: 37, farSpread: 10, count: 32, farCount: 12 });
+        outerV4 = createOuterScenery({ innerRadius: 33.0, spread: 8.0, farInner: 45, farSpread: 12, count: 40, farCount: 16 });
         outerV4.group.position.set(0, 0, 0);
         outerV4.group.scale.setScalar(1.0);
         floorGroup.add(outerV4.group);
       } catch (e) { outerV4 = null; console.warn('[town-v4.1] 외곽 경관 생성 실패', e); }
 
       villageFacilities = Rules.VILLAGE_FACILITIES.map((f) => ({ ...f, y: f.id === 'portal' ? 3.4 : (f.id === 'gate' ? 3.6 : 2.9), near: false }));
-      villageFacilities.push({ id: 'choko', name: '✨ 초코 여신', sub: '온보딩 퀘스트 · 일일 축복', icon: '✨', x: -7.2, z: 1.0, r: 2.9, hint: '초코 여신 — 안내 퀘스트 · 여신의 축복 · 일일 릴레이', y: 3.92, near: false });
+      villageFacilities.push({ id: 'choko', name: '✨ 초코 여신', sub: '온보딩 퀘스트 · 일일 축복', icon: '✨', x: 0, z: 0, r: 3.1, hint: '초코 여신 — 안내 퀘스트 · 여신의 축복 · 일일 릴레이', y: 4.4, near: false });
 
       // ── 15) 포인트라이트 예산(마을) ──
       //   엔진 횃불등(torchLights)은 데스크톱 2개·모바일 1개만 유지하고, v4 에셋 자체 라이트도 핵심만 켠다(WebGL 유니폼·모바일 부하 안전).
-      const torchBudget = MOBILE_TIER ? 1 : 2;
+      const torchBudget = MOBILE_TIER ? 0 : 1; // v4.5 — 마을 가로등 3(데스크톱)·모닥불(모바일)이 빛을 맡고 횃불 등은 최소화
       for (let ti = torchBudget; ti < torchLights.length; ti += 1) { const tl = torchLights[ti]; if (tl && tl.light) tl.light.visible = false; tl.disabled = true; }
       torchLights = torchLights.filter((tl) => !tl.disabled);
       const pickLights = (h, pred) => { let n = 0; try { if (h && h.lights) h.lights.forEach((l) => { if (l && l.light) { const on = pred(l.kind); l.light.visible = on; if (on) n += 1; } }); } catch (e) { /* noop */ } return n; };
       let v4LightsOn = 0, v4LightsTotal = 0;
-      if (plazaV4) { v4LightsOn += pickLights(plazaV4, (k) => (MOBILE_TIER ? k === 'campfire' : (k === 'rune' || k === 'campfire'))); v4LightsTotal += plazaV4.lights.length; }
+      if (townV45) { v4LightsOn += pickLights(townV45, (k) => (MOBILE_TIER ? k === 'campfire' : (k === 'lampCore' || k === 'campfire'))); v4LightsTotal += townV45.lights.length; }
       if (forgeV4) { v4LightsOn += pickLights(forgeV4, (k) => (!MOBILE_TIER) && k === 'fire'); v4LightsTotal += (forgeV4.lights || []).length; }
       if (tavernV4) { v4LightsOn += pickLights(tavernV4, (k) => (!MOBILE_TIER) && k === 'lantern'); v4LightsTotal += (tavernV4.lights || []).length; }
       if (gateV4) { v4LightsOn += pickLights(gateV4, (k) => k === 'rift'); v4LightsTotal += gateV4.lights.length; }
 
-      villageAssets = { plaza: plazaV4, shrine: shrineV4, forge: forgeV4, tavern: tavernV4, gateV4, outer: outerV4, stash, gw, choko: chokoV4, bran: branV4, korvan: korvanV4, ria: riaV4 };
+      villageAssets = { town: townV45, shrine: shrineV4, forge: forgeV4, tavern: tavernV4, gateV4, outer: outerV4, stash, gw, choko: chokoV4, bran: branV4, korvan: korvanV4, ria: riaV4 };
       villageV4Lights = { visible: v4LightsOn + torchLights.length + 1, v4Visible: v4LightsOn, v4Total: v4LightsTotal, torchBudget: torchLights.length };
       villageV4BuildMs = Math.round(performance.now() - v4t0);
       resetTownQuality();
@@ -1756,6 +1640,13 @@ export function createDungeon(canvas, opts = {}) {
       bloomCtl.strength = 0.58; bloomCtl.radius = 0.48; bloomCtl.threshold = 0.72;
       addTorch(-bx * 0.5, 3.2, 0, 1.7, 20, 0xd8c8b0);
       addTorch(bx * 0.5, 3.2, 0, 1.7, 20, 0xd8c8b0);
+    }
+    // v4.5 — 마을 한정 캐릭터 스케일 1.28배(히어로·동료·NPC·AI 모험가) — 다른 테마에서는 원래 크기로 복원
+    {
+      const asc = theme === 'village' ? VILLAGE_ACTOR_SCALE : 1;
+      player.group.scale.setScalar(asc);
+      if (heroGlow) heroGlow.group.scale.setScalar(asc);
+      for (const a of allies) { if (a.model && a.model.group) a.model.group.scale.setScalar(asc); }
     }
     if (!theme || theme !== 'village') spawnAiUsersForFloor(); // Batch 3 — 던전 1~3층 AI 모험가 1~2명
   }
@@ -2108,10 +1999,11 @@ export function createDungeon(canvas, opts = {}) {
   };
   function spawnAiUsersForFloor() {
     if (cfg.isVillage) {
-      // v4.3c — 여신 성소(−7.2, 1.0 · 반지름 3.55) 자리를 피해 AI 모험가 배치·순회 지점을 조정
-      const spots = [[-10.0, 5.6], [8.32, 4.68], [-10.92, -3.64], [9.88, -4.16], [-11.44, 5.46], [-2.08, 6.76], [-5.46, -7.02], [0.26, -7.54], [4.42, 1.56], [-2.6, -2.4], [10.66, 1.82]];
+      // v4.5 — 큰 실사 마을: 중심 여신 성소(0,0 · 반지름 3.3)와 우물·건물·도로를 피해 AI 모험가 배치·순회 지점 조정
+      const spots = [[-6.0, 7.2], [-3.0, 9.4], [6.4, 7.2], [-12.6, 2.2], [-4.8, -3.8], [5.2, -2.4], [14.2, 6.2], [-9.0, 11.6]];
       AI_TOWN_DEFS.forEach((d, i) => {
         const model = makeSpriteActor({ sprite: d.sprite, height: 2.3 + (i % 3) * 0.08, tint: d.tint, shadowR: 0.62 });
+        model.group.scale.setScalar(VILLAGE_ACTOR_SCALE); // v4.5 — 마을 캐릭터 1.28배
         if (model.uniforms && model.uniforms.uRimIntensity) model.uniforms.uRimIntensity.value = 0.74;
         // Batch 4 — 다방향 전환 리그(정면/측션/후면 텍스처 훅 + flip·tilt·걷기 바운스·크로스페이드)
         if (model.uniforms) { try { model.rig = ShaderFx.createDirectionalRig({ actor: model, textures: { front: SPRITES[model.spriteKey], side: SPRITES[model.spriteKey], back: SPRITES[model.spriteKey] }, blendTime: 0.12, turnTime: 0.16, leanPerSpeed: 0.2, maxLean: 0.12 }); } catch (e) { model.rig = null; } }
@@ -2148,7 +2040,7 @@ export function createDungeon(canvas, opts = {}) {
   function pickAiNextWaypoint(u) {
     if (u.kind === 'town') {
       // 시설 앞 — 대장간·연금술사·상인·게시판·모닥불·용병 길드·포탈·광장 주변을 골고루 방문
-      const stops = [[-10.4, -3.38], [9.36, -3.9], [11.44, 3.9], [-10.66, 5.33], [-2.08, 6.5], [-5.2, -6.76], [0.78, -7.28], [-2.9, 2.9], [4.68, 2.6], [8.06, 0.52], [-11.9, -0.6]];
+      const stops = [[-8.6, -2.8], [9.6, 6.6], [-11.6, 8.8], [-2.6, 7.4], [-16.6, -4.6], [-3.4, -8.6], [4.4, 2.2], [-8.6, 0.8], [12.8, 11.0], [-15.6, 10.6]];
       u.facSeq = (u.facSeq + 2 + Math.floor(vr() * 3)) % stops.length;
       const p = stops[u.facSeq];
       u.wp = [{ x: p[0], z: p[1] }];
@@ -2606,6 +2498,7 @@ export function createDungeon(canvas, opts = {}) {
         cd: 0.7 + vr() * 0.5, walk: vr() * 5, flash: 0, block: 0, healCd: 2 + vr() * 2, callCd: 6, ai: 'follow',
       };
       model.group.position.set(a.x, 0, a.z);
+      model.group.scale.setScalar((cfg && cfg.isVillage) ? VILLAGE_ACTOR_SCALE : 1);
       actorRoot.add(model.group);
       allies.push(a);
     };
@@ -4683,11 +4576,16 @@ export function createDungeon(canvas, opts = {}) {
     if (fieldBiome) fieldBiome.animate(time);
     if (projPool) projPool.update(dt);
     if (villagePortal) {
+      // v4.5 — 동쪽 석조 아치 규열 포탈: 소용돌이 원반·링 2개 회전 + 빛기둥 밀동
       const ud = villagePortal.userData;
-      ud.vr1.rotation.z += dt * 1.4; ud.vr2.rotation.z -= dt * 2.2;
-      ud.core.scale.y = 1.7 + Math.sin(time * 3.2) * 0.12;
-      ud.beam.material.opacity = 0.6 + Math.sin(time * 4) * 0.15;
-      if (vr() < dt * 14) spawnParticle(vrange(-1.2, 1.2), 0.2, -8.5 + vrange(-1.2, 1.2), vr() < 0.5 ? 0xa64dff : 0xff3a5a, 0.26, 0.5, 1.1, { elev: 1.9, grav: -0.4 });
+      if (ud.vr1) ud.vr1.rotation.z += dt * 1.4; if (ud.vr2) ud.vr2.rotation.z -= dt * 2.2;
+      if (ud.core) ud.core.rotation.z -= dt * 1.1;
+      if (ud.swirlMat) ud.swirlMat.opacity = 0.78 + 0.14 * Math.sin(time * 3.2);
+      if (ud.beam) ud.beam.material.opacity = 0.34 + Math.sin(time * 4) * 0.10;
+      if (vr() < dt * 12) {
+        const ppx = villagePortal.position.x + vrange(-1.3, 1.3), ppz = villagePortal.position.z + vrange(-1.3, 1.3);
+        spawnParticle(ppx, 0.35, ppz, vr() < 0.5 ? 0x7fc8ff : 0x6a9bff, 0.24, 0.5, 1.1, { elev: 1.9, grav: -0.4 });
+      }
     }
     if (villageNpcs.length) {
       for (const n of villageNpcs) {
@@ -4821,7 +4719,7 @@ export function createDungeon(canvas, opts = {}) {
     const CAM_PITCH = 40 * Math.PI / 180;
     const CAM_YAW_RATIO = 0.68; // X/Z 오프셋 비율(대각선 요 ≈ 34.2°)
     const camZoomMult = CAM_ZOOM_MULT[camZoomLevel] || 1.3;
-    const CAM_DIST_BASE = cfg.isBoss ? 19.5 : cfg.isVillage ? 26.0 : 18.4;
+    const CAM_DIST_BASE = cfg.isBoss ? 19.5 : cfg.isVillage ? 23.0 : 18.4; // v4.5 — 마을 쿼터뷰 카메라를 26→23m 로 당겨 캐릭터·건물이 한눈에 시원하게
     const CAM_DIST = CAM_DIST_BASE * camZoomMult;
     const lookX = camTarget.x * WORLD_SCALE, lookY = 2.0, lookZ = camTarget.z * WORLD_SCALE - 0.8;
     const camHoriz = CAM_DIST * Math.cos(CAM_PITCH), camVert = CAM_DIST * Math.sin(CAM_PITCH);
@@ -5021,7 +4919,7 @@ export function createDungeon(canvas, opts = {}) {
   function debug() {
     return {
       active, frozen, died, floor: cfg.floor, floorId: cfg.id, theme: cfg.theme, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries },
-      townV43: { heroGlow: !!(heroGlow && heroGlow.group && heroGlow.group.visible), heroHalo: !!(heroGlow && heroGlow.halo && heroGlow.halo.visible), shadowMap: !!renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), pixelRatioCap: MOBILE_TIER ? 1.25 : 1.5, glAntialias: !!(renderer.getContext().getContextAttributes() || {}).antialias, glPreserve: !!(renderer.getContext().getContextAttributes() || {}).preserveDrawingBuffer, rtHalfFloat: !!(composerRT && composerRT.texture && composerRT.texture.type === THREE.HalfFloatType), rtProbe, rtComplete: rtProbe === 'complete', rtProbeStatus, bloomActive: !!(composer && bloom && !basicFallback), bloomRes: bloom && bloom.renderTargetBright ? [bloom.renderTargetBright.width, bloom.renderTargetBright.height] : null, shaderFogVis: !!(shaderFx.fogGroup && shaderFx.fogGroup.visible), mistVisible: !!(villageAssets && villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible) }, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
+      townV43: { heroGlow: !!(heroGlow && heroGlow.group && heroGlow.group.visible), heroHalo: !!(heroGlow && heroGlow.halo && heroGlow.halo.visible), shadowMap: !!renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), pixelRatioCap: MOBILE_TIER ? 1.25 : 1.5, glAntialias: !!(renderer.getContext().getContextAttributes() || {}).antialias, glPreserve: !!(renderer.getContext().getContextAttributes() || {}).preserveDrawingBuffer, rtHalfFloat: !!(composerRT && composerRT.texture && composerRT.texture.type === THREE.HalfFloatType), rtProbe, rtComplete: rtProbe === 'complete', rtProbeStatus, bloomActive: !!(composer && bloom && !basicFallback), bloomRes: bloom && bloom.renderTargetBright ? [bloom.renderTargetBright.width, bloom.renderTargetBright.height] : null, shaderFogVis: !!(shaderFx.fogGroup && shaderFx.fogGroup.visible), mistVisible: !!(villageAssets && villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible), townVisible: !!(villageAssets && villageAssets.town && villageAssets.town.group && villageAssets.town.group.visible) }, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
       // Batch 3 — 2.5D 스프라이트 빌보드 · 경량 3D 물리 · AI 모험가 · 시련 계측
       sprites: { player: player.spriteKey, playerBillboard: !!player.billboard && !player.hero3d, hero3d: player.hero ? player.hero.debug() : null, allies: allies.map((a) => a.model.spriteKey), enemies: [...new Set(enemies.map((e) => e.model.spriteKey))], npcs: villageNpcs.length, aiUsers: [...new Set(aiUsers.map((u) => u.model.spriteKey))] },
       physics: { world: !!physWorld, obstacles: physWorld ? physWorld.obstacles.length : 0, engine: Physics.PHYSICS_VERSION },
@@ -5042,11 +4940,15 @@ export function createDungeon(canvas, opts = {}) {
         viewport: (() => { try { const v = new THREE.Vector4(); renderer.getViewport(v); return v.toArray().map((n) => +n.toFixed(1)); } catch (e) { return null; } })(), scissorTest: !!(renderer.getScissorTest && renderer.getScissorTest()), scissor: (() => { try { const v = new THREE.Vector4(); renderer.getScissor(v); return v.toArray().map((n) => +n.toFixed(1)); } catch (e) { return null; } })(), canvas: [canvas.width, canvas.height], dpr: renderer.getPixelRatio() },
       nav: navTarget ? { active: true, x: +navTarget.x.toFixed(2), z: +navTarget.z.toFixed(2), dist: +Math.hypot(playerObj.x - navTarget.x, playerObj.z - navTarget.z).toFixed(2), ringVisible: !!(navGroup && navGroup.visible) } : { active: false },
       chokoGoddess: chokoGoddess ? { x: chokoGoddess.x, z: chokoGoddess.z, sprite: chokoGoddess.sprite || (chokoGoddess.model && chokoGoddess.model.spriteKey) || null, v4: !!chokoGoddess.v4, visible: !!(chokoGoddess.model && chokoGoddess.model.group && chokoGoddess.model.group.visible), tris: chokoGoddess.model && chokoGoddess.model.stats ? chokoGoddess.model.stats.tris : 0, anim: chokoGoddess.model && chokoGoddess.model.state ? chokoGoddess.model.state.anim : null, glb: chokoGoddess.model && chokoGoddess.model.glb ? { loaded: !!chokoGoddess.model.glb.loaded, failed: !!chokoGoddess.model.glb.failed, tris: Math.round(chokoGoddess.model.glb.tris || 0), url: chokoGoddess.model.glb.url || null } : null, atlas: chokoGoddess.model && chokoGoddess.model.atlas ? { loaded: !!chokoGoddess.model.atlas.loaded, failed: !!chokoGoddess.model.atlas.failed, k: chokoGoddess.model.atlas.k, deg: +(chokoGoddess.model.atlas.deg || 0).toFixed(2), targetDeg: +((chokoGoddess.model.atlas.targetDeg === undefined ? (chokoGoddess.model.atlas.deg || 0) : chokoGoddess.model.atlas.targetDeg)).toFixed(2), cells: chokoGoddess.model.atlas.cells, grid: chokoGoddess.model.atlas.grid, arcDeg: chokoGoddess.model.atlas.arcDeg, height: chokoGoddess.model.atlas.height, texSize: chokoGoddess.model.atlas.texSize || 0, tris: chokoGoddess.model.atlas.tris, url: chokoGoddess.model.atlas.url || null } : null } : null,
+      villageFacilities: cfg.isVillage ? villageFacilities.map((f) => ({ id: f.id, name: f.name, x: f.x, z: f.z, r: f.r, y: f.y, near: f.near })) : null,
+      rendererMem: { geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs ? renderer.info.programs.length : 0 },
+      renderSetup: { exposure: +renderer.toneMappingExposure.toFixed(3), envInt: +(scene.environmentIntensity || 0).toFixed(3), env: !!scene.environment, fogDensity: scene.fog && scene.fog.density ? scene.fog.density : 0, fogColor: scene.fog && scene.fog.color ? scene.fog.color.getHex() : 0, lights: (() => { const out = []; scene.traverse((o) => { if (o.isLight && o.visible) { const d = o.isPointLight || o.isSpotLight ? o.distance : 0; let p = o.parent, chain = 0, vis = true; while (p && chain < 40) { if (!p.visible) { vis = false; break; } p = p.parent; chain++; } if (vis) out.push({ t: o.type, i: +(o.intensity || 0).toFixed(2), c: o.color ? o.color.getHex() : 0, d: +d.toFixed(0) }); } }); return out; })() },
       // Batch 7 — 마을 v4.1 통합 상태(디바이스 티어·파트별 삼각형·포인트라이트 예산·생성 시간)
-      villageV4: (villageAssets && (villageAssets.plaza || villageAssets.forge || villageAssets.choko)) ? (() => {
+      villageV4: (villageAssets && (villageAssets.town || villageAssets.forge || villageAssets.choko)) ? (() => {
         const parts = {}; let tris = 0;
         for (const k of Object.keys(villageAssets)) { const a = villageAssets[k]; if (a && a.stats && a.stats.tris) { parts[k] = Math.round(a.stats.tris); tris += a.stats.tris; } }
-        return { tier: DEVICE_TIER, mobile: MOBILE_TIER, buildMs: villageV4BuildMs, tris: Math.round(tris), parts, keys: Object.keys(villageAssets).filter((k) => !!villageAssets[k]), lights: villageV4Lights, night: VILLAGE_V4_NIGHT, fogVisible: !!(villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible), plazaCounts: villageAssets.plaza && villageAssets.plaza.counts ? villageAssets.plaza.counts : null, plazaSpec: villageAssets.plaza && villageAssets.plaza.spec ? villageAssets.plaza.spec.title : null, shrine: villageAssets.shrine && villageAssets.shrine.spec ? { id: villageAssets.shrine.spec.id, stats: villageAssets.shrine.stats, counts: villageAssets.shrine.counts, pos: [villageAssets.shrine.group.position.x, villageAssets.shrine.group.position.z], visible: villageAssets.shrine.group.visible, children: villageAssets.shrine.group.children.map(function (c) { return c.name + '|' + c.type + '|' + (c.visible ? 1 : 0) + '|' + (c.geometry ? c.geometry.attributes.position.count : 0); }) } : null, env: !!scene.environment, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, programs: renderer.info.programs ? renderer.info.programs.length : 0 } };
+        const tw = villageAssets.town;
+        return { tier: DEVICE_TIER, mobile: MOBILE_TIER, buildMs: villageV4BuildMs, tris: Math.round(tris), parts, keys: Object.keys(villageAssets).filter((k) => !!villageAssets[k]), lights: villageV4Lights, night: VILLAGE_V4_NIGHT, fogVisible: false, townId: tw && tw.spec ? tw.spec.id : null, townSpec: tw && tw.spec ? tw.spec.title : null, townCounts: tw && tw.counts ? tw.counts : null, townStats: tw && tw.stats ? tw.stats : null, townLights: tw && tw.lights ? tw.lights.map((l) => ({ kind: l.kind, on: !!(l.light && l.light.visible), base: l.base })) : null, plazaCounts: tw && tw.counts ? tw.counts : null, plazaSpec: tw && tw.spec ? tw.spec.title : null, shrine: villageAssets.shrine && villageAssets.shrine.spec ? { id: villageAssets.shrine.spec.id, stats: villageAssets.shrine.stats, counts: villageAssets.shrine.counts, pos: [villageAssets.shrine.group.position.x, villageAssets.shrine.group.position.z], visible: villageAssets.shrine.group.visible, children: villageAssets.shrine.group.children.map(function (c) { return c.name + '|' + c.type + '|' + (c.visible ? 1 : 0) + '|' + (c.geometry ? c.geometry.attributes.position.count : 0); }) } : null, env: !!scene.environment, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, programs: renderer.info.programs ? renderer.info.programs.length : 0 } };
       })() : null,
       fieldGate: fieldGate ? { x: fieldGate.x, z: fieldGate.z, r: fieldGate.r, near: !!fieldGate.near } : null,
       runId: currentRunId, time: +time.toFixed(2), frames, renders,

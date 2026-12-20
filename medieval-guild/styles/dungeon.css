@@ -1330,15 +1330,15 @@ html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; 
 #dungeon .dg-skill-svg { width: 36px; height: 36px; display: block; pointer-events: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,.95)); }
 #dungeon .dg-adv-skill i svg { width: 24px; height: 24px; display: block; }
 #dungeon .dg-slot-name { display: none; }
-/* 데스크톱 원형 다이얼(높이 182px)이 하단 중앙 근접 프롬프트와 겹치지 않도록 그 위로 올린다 */
-#dungeon .dg-interact { bottom: calc(200px + env(safe-area-inset-bottom, 0px)); }
+/* v4.5 — 지훈님 지시: 전투 스킬 휠은 《미르2》/《디아블로 이모탈》처럼 데스크톱·가로·세로 모두
+   오른쪽 하단 엄지 부채꼴에 단정하게 고정한다(하단 중앙 다이얼 폐기). 마을(층 0)에서는 통째로 숨긴다. */
+#dungeon .dg-interact { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
 
-/* ── 데스크톱: 하단 중앙 원형 스킬 다이얼(허브=기본 공격, 4스킬 호, 물약 좌우) ── */
-#dungeon .dg-skillbar { left: 50%; right: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: 300px; height: 182px; display: block; padding: 0; background: none; border: none; box-shadow: none; pointer-events: none; z-index: 12; overflow: visible; }
-#dungeon .dg-skillbar .dg-xp { position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: 190px; height: 11px; z-index: 5; background: #0c0e12; border: 1px solid #3a3e48; border-radius: 4px; box-shadow: 0 2px 6px rgba(0,0,0,.6), inset 0 1px 2px #000; }
-#dungeon .dg-skillbar .dg-xp span { line-height: 9px; }
+/* ── 전투 공통: 우하단 엄지 부채꼴 스킬 휠(허브=기본 공격, 4스킬 호, 물약 2는 바깥쪽) ── */
+#dungeon .dg-skillbar { left: auto; right: 0; bottom: 0; transform: none; width: 300px; height: 214px; display: block; padding: 0; background: none; border: none; box-shadow: none; pointer-events: none; z-index: 12; overflow: visible; }
+#dungeon .dg-skillbar .dg-xp { display: none; }
 #dungeon .dg-slots { display: block; position: absolute; inset: 0; pointer-events: none; z-index: 2; }
-#dungeon .dg-wheel-plate { position: absolute; left: 34px; top: 32px; width: 232px; height: 232px; border-radius: 50%; pointer-events: none; z-index: 0; border: 1px solid rgba(201,164,76,.20); background: radial-gradient(circle at 50% 50%, rgba(22,20,16,.36) 0%, rgba(14,12,10,.20) 56%, rgba(8,7,6,0) 72%); box-shadow: inset 0 0 26px rgba(0,0,0,.45), 0 0 18px rgba(0,0,0,.35); }
+#dungeon .dg-wheel-plate { position: absolute; left: auto; top: auto; right: 6px; bottom: 6px; width: 222px; height: 222px; border-radius: 50%; pointer-events: none; z-index: 0; border: 1px solid rgba(201,164,76,.20); background: radial-gradient(circle at 50% 50%, rgba(22,20,16,.36) 0%, rgba(14,12,10,.20) 56%, rgba(8,7,6,0) 72%); box-shadow: inset 0 0 26px rgba(0,0,0,.45), 0 0 18px rgba(0,0,0,.35); }
 #dungeon .dg-wheel-plate::after { content: ''; position: absolute; inset: 22px; border-radius: 50%; border: 1px dashed rgba(201,164,76,.15); }
 
 #dungeon .dg-slots .dg-slot-skill,
@@ -1370,18 +1370,18 @@ html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; 
 #dungeon .dg-slots .dg-slot-potion .dg-slot-cdnum { font-size: 15px; }
 #dungeon .dg-slots .dg-slot-potion .dg-slot-charge { position: absolute; right: -3px; bottom: -3px; min-width: 17px; height: 17px; padding: 0 3px; border: 1px solid #c9a44c; border-radius: 9px; background: linear-gradient(180deg, #2a2214, #0c0a06); color: #ffe0a0; font: 800 9px/15px var(--dg-serif); text-align: center; font-style: normal; text-shadow: 0 1px 2px #000; pointer-events: none; z-index: 5; }
 
-/* 데스크톱 4스킬 호(152°→28°, 반지름 102px) · 허브(기본 공격) 68px · 물약 42px 좌우 */
-#dungeon .dg-slots .dg-slot-s1 { left: 34px; top: 74px; }
-#dungeon .dg-slots .dg-slot-s2 { left: 78px; top: 31px; }
-#dungeon .dg-slots .dg-slot-s3 { left: 170px; top: 31px; }
-#dungeon .dg-slots .dg-slot-s4 { left: 214px; top: 74px; }
-#dungeon .dg-slots .dg-slot-hp { left: 8px; top: 122px; }
-#dungeon .dg-slots .dg-slot-mp { left: 250px; top: 122px; }
-#dungeon .dg-slots .dg-slot-attack { display: flex; left: 50%; bottom: 0; transform: translateX(-50%); width: 68px; height: 68px; border: 3px solid #d0a650; background: radial-gradient(circle at 38% 28%, #a8441e 0%, #5a1c0c 44%, #1e0804 100%); box-shadow: 0 0 0 2px #1a1208, 0 0 0 4px #8a6a34, 0 0 0 5px rgba(201,164,76,.5), inset 0 3px 6px rgba(255,225,180,.28), inset 0 -12px 18px rgba(0,0,0,.68), 0 10px 24px rgba(0,0,0,.78), 0 0 26px rgba(255,140,50,.3); }
-#dungeon .dg-slots .dg-slot-attack .dg-skill-svg { width: 40px; height: 40px; }
+/* 우하단 부채꼴 배치 — 허브(기본 공격) 우하단 모서리, 4스킬이 왼쪽→위쪽 호, 물약 2는 호 바깥 */
+#dungeon .dg-slots .dg-slot-s1 { left: auto; top: auto; right: 150px; bottom: 44px; }
+#dungeon .dg-slots .dg-slot-s2 { left: auto; top: auto; right: 122px; bottom: 106px; }
+#dungeon .dg-slots .dg-slot-s3 { left: auto; top: auto; right: 58px; bottom: 140px; }
+#dungeon .dg-slots .dg-slot-s4 { left: auto; top: auto; right: 0px; bottom: 138px; }
+#dungeon .dg-slots .dg-slot-hp { left: auto; top: auto; right: 204px; bottom: 8px; }
+#dungeon .dg-slots .dg-slot-mp { left: auto; top: auto; right: 204px; bottom: 58px; }
+#dungeon .dg-slots .dg-slot-attack { display: flex; left: auto; top: auto; right: 12px; bottom: 12px; transform: none; width: 72px; height: 72px; border: 3px solid #d0a650; background: radial-gradient(circle at 38% 28%, #a8441e 0%, #5a1c0c 44%, #1e0804 100%); box-shadow: 0 0 0 2px #1a1208, 0 0 0 4px #8a6a34, 0 0 0 5px rgba(201,164,76,.5), inset 0 3px 6px rgba(255,225,180,.28), inset 0 -12px 18px rgba(0,0,0,.68), 0 10px 24px rgba(0,0,0,.78), 0 0 26px rgba(255,140,50,.3); }
+#dungeon .dg-slots .dg-slot-attack .dg-skill-svg { width: 42px; height: 42px; }
 #dungeon .dg-slots .dg-slot-attack .dg-slot-cdnum { font-size: 16px; }
-#dungeon .dg-slots .dg-slot-attack:active { transform: translateX(-50%) scale(.94); border-color: #ffe6a8; }
-#dungeon .dg-slots .dg-slot.is-nomana { border-color: #3a5a8a; box-shadow: 0 0 0 1px #08060a, 0 0 0 3px #1a2333, 0 0 0 4px rgba(90,140,200,.4), inset 0 2px 2px rgba(160,200,255,.15), inset 0 -7px 12px rgba(0,0,0,.8), 0 0 10px rgba(60,120,220,.25); }
+#dungeon .dg-slots .dg-slot-attack:active { transform: scale(.94); border-color: #ffe6a8; }
+#dungeon .dg-slots .dg-slot.is-nomana { border-color: #3a5a8a; box-shadow: 0 0 0 1px #08060a, 0 0 0 3px #1a2333, 0 0 0 4px rgba(90,140,200,.4), inset 0 2px 2px rgba(160,200,255,.15), inset 0 -7px 12px rgba(0,0,0,.8), inset 0 0 10px rgba(60,120,220,.25); }
 #dungeon .dg-slots .dg-slot.is-nomana .dg-slot-ico { filter: saturate(.35) brightness(.62) drop-shadow(0 0 4px rgba(70,130,255,.5)); }
 #dungeon .dg-slots .dg-slot.denied { animation: dgDeny .3s; }
 
@@ -1472,4 +1472,24 @@ html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; 
   #dungeon .dg-topbar{ pointer-events:none; }
   #dungeon .dg-topbar .dg-topbtns{ pointer-events:auto; }
   #dungeon .dg-topbar .dg-topbtns .dg-tb-sep, #dungeon .dg-topbar .dg-topbtns::before, #dungeon .dg-topbar .dg-topbtns::after{ pointer-events:none; }
+}
+
+/* ══ v4.5 — 마을(층 0)에서는 전투 스킬 휠·공격·회피 버튼을 깔끔히 숨긴다(데스크톱·가로·세로 공통) ══
+   지훈님: "저기 있으면 어떻게 쓰냐" — 마을은 비전투 거점이므로 전투 버튼이 화면을 가리지 않는다. */
+#dungeon[data-scene="village"] .dg-skillbar,
+#dungeon[data-scene="village"] .dg-attack,
+#dungeon[data-scene="village"] .dg-dodge,
+#dungeon[data-floor="0"] .dg-skillbar,
+#dungeon[data-floor="0"] .dg-attack,
+#dungeon[data-floor="0"] .dg-dodge { display: none !important; }
+/* 마을에서는 [상호작용] 큰 버튼이 우하단을 대신한다 */
+#dungeon[data-scene="village"] .dg-interact { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+
+/* ══ v4.5 — 가상 조이스틱 슬림화(지훈님: "조종동그라미 무식하게 크던데") — 지름 92px·얇은 테두리·은은한 반투명 ══ */
+.dg-joy { width: 92px; height: 92px; left: calc(16px + env(safe-area-inset-left, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); border: 1px solid rgba(201,164,76,.42) !important; background: radial-gradient(circle, rgba(18,20,28,.34) 0%, rgba(8,9,14,.18) 62%, rgba(8,9,14,.06) 100%) !important; box-shadow: 0 0 0 1px rgba(20,14,6,.55), 0 4px 12px rgba(0,0,0,.42), inset 0 0 14px rgba(0,0,0,.40) !important; backdrop-filter: none !important; }
+.dg-joy-ring { inset: 14px !important; border: 1px dashed rgba(201,164,76,.24) !important; }
+.dg-joy-knob { width: 36px; height: 36px; margin: -18px 0 0 -18px; border: 1.5px solid rgba(232,204,138,.85) !important; box-shadow: 0 3px 8px rgba(0,0,0,.55), inset 0 2px 3px rgba(255,240,210,.35) !important; }
+@media (max-height: 360px) and (orientation: landscape) {
+  .dg-joy { width: 84px; height: 84px; left: calc(12px + env(safe-area-inset-left, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .dg-joy-knob { width: 32px; height: 32px; margin: -16px 0 0 -16px; }
 }
