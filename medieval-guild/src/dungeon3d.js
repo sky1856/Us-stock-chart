@@ -387,11 +387,21 @@ export function createDungeon(canvas, opts = {}) {
     try { gl = renderer.getContext(); } catch (e) { gl = null; }
     if (!gl || typeof gl.checkFramebufferStatus !== 'function') { rtProbeStatus = -1; disableBloom('error'); return false; }
     const targets = [];
+    const addTarget = (rt) => { if (rt && targets.indexOf(rt) < 0) targets.push(rt); };
     try {
       const t1 = composer.renderTarget1 || composerRT;
       const t2 = composer.renderTarget2;
-      if (t1) targets.push(t1);
-      if (t2 && t2 !== t1) targets.push(t2);
+      addTarget(t1);
+      addTarget(t2);
+    } catch (e) { /* */ }
+    /* v4.3c — UnrealBloomPass 내부 HalfFloat RT(밝은 영역 추출 renderTargetBright + 가로/세로 블러 MIP 체인)도
+       합성 RT 1·2 와 함께 검증한다. 합성 RT 만 완결이어도 블룸 내부 RT 가 불완전하면 iOS 에서 검은 화면/깨짐이 난다. */
+    try {
+      if (bloom) {
+        addTarget(bloom.renderTargetBright);
+        if (Array.isArray(bloom.renderTargetsHorizontal)) for (let i = 0; i < bloom.renderTargetsHorizontal.length; i++) addTarget(bloom.renderTargetsHorizontal[i]);
+        if (Array.isArray(bloom.renderTargetsVertical)) for (let i = 0; i < bloom.renderTargetsVertical.length; i++) addTarget(bloom.renderTargetsVertical[i]);
+      }
     } catch (e) { /* */ }
     if (!targets.length && composerRT) targets.push(composerRT);
     let prev = null;

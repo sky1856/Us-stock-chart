@@ -5,7 +5,9 @@
 
 검증: HalfFloat 합성 타깃이 FRAMEBUFFER_INCOMPLETE 인 환경에서 예외를 기다리지 않고
 즉시 블룸 없는 기본 renderer.render(scene, camera) 경로로 내려가는지, webglcontextrestored 때
-재확인하는지(복구 시 블룸 복귀·재불완전 시 다시 폴백), 정상 FBO 에서는 블룸이 유지되는지.
+재확인하는지(복구 시 블룸 복귀·재불완전 시 다시 폴백), 정상 FBO 에서는 블룸이 유지되는지,
+그리고 합성 타깃 1·2 는 COMPLETE 라도 UnrealBloomPass 내부 RT(renderTargetBright · renderTargetsHorizontal[] ·
+renderTargetsVertical[])만 INCOMPLETE 이면 기본 렌더로 폴백되는지(⑤⑥⑦).
 """
 import functools
 import http.server
