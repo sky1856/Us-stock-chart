@@ -357,8 +357,12 @@ export function setBgmEnabled(on) {
 
 /* ── 입력 배선 ─────────────────────────────────────────── */
 function wireInputs() {
-  root.addEventListener('click', (e) => {
-    const tb = e.target.closest('[data-dg]');
+  /* 루트 위임 활성화 — 데스크톱 click 과 iOS Safari 터치 탭(touchend)이 같은 경로를 쓴다.
+     iOS Safari 는 스크롤/제스처 판정 중 버튼의 합성 click 을 먹어 버리는 경우가 있어(PR #157 charselect 와 같은 원인),
+     🗺️ 액트 지도 같은 상단 메뉴·모달·드로어 버튼은 touchend 를 직접 받아 동작한다. */
+  const activateFrom = (target) => {
+    if (!target || !target.closest) return;
+    const tb = target.closest('[data-dg]');
     if (tb) {
       const a = tb.dataset.dg;
       if (a === 'inventory') toggleDrawer('equip');
@@ -373,21 +377,53 @@ function wireInputs() {
       else if (a === 'settings') env.onOpenSettings?.();
       return;
     }
-    const rk = e.target.closest('[data-dg-rotate-keep]');
+    const rk = target.closest('[data-dg-rotate-keep]');
     if (rk) { rotateDismissed = true; updateRotateGuide(); return; }
-    const qt = e.target.closest('[data-dg-q]');
+    const qt = target.closest('[data-dg-q]');
     if (qt) { toggleQuestBox(); return; }
-    const sk = e.target.closest('[data-skill]');
+    const sk = target.closest('[data-skill]');
     if (sk && engine) { engine.cast(sk.dataset.skill); return; }
-    const act = e.target.closest('[data-dg-act]');
+    const act = target.closest('[data-dg-act]');
     if (act) { handleAction(act.dataset.dgAct, act.dataset); return; }
-    const close = e.target.closest('[data-dg-close]');
+    const close = target.closest('[data-dg-close]');
     if (close) { closeModal(); return; }
-    const va = e.target.closest('#dgVillageAct');
+    const va = target.closest('#dgVillageAct');
     if (va && engine) { if (engine.villageNear && engine.villageNear()) engine.interactNearest(); else env.toast?.('시설·NPC·성문 가까이 다가가세요'); return; }
-    const vlab = e.target.closest('[data-village]');
+    const vlab = target.closest('[data-village]');
     if (vlab) { interactVillage(vlab.dataset.village); return; }
+  };
+  const TAP_SEL = '[data-dg],[data-dg-act],[data-dg-rotate-keep],[data-dg-q],[data-skill],[data-dg-close],[data-village],#dgVillageAct';
+  const tapNow = () => (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  let lastTouchTapAt = 0;
+  root.addEventListener('click', (e) => {
+    const t = e.target;
+    const el = t && t.closest ? t.closest(TAP_SEL) : null;
+    if (!el) return;
+    // 터치 탭 직후 따라오는 iOS 고스트 click 무시(터치 연타 자체는 touchend 에서 항상 동작)
+    if (tapNow() - lastTouchTapAt < 500) return;
+    activateFrom(t);
   });
+  let tsx = 0, tsy = 0, tMoved = false;
+  root.addEventListener('touchstart', (e) => {
+    const t = e.changedTouches && e.changedTouches[0];
+    if (t) { tsx = t.clientX; tsy = t.clientY; }
+    tMoved = false;
+  }, { passive: true });
+  root.addEventListener('touchmove', (e) => {
+    const t = e.changedTouches && e.changedTouches[0];
+    if (t && (Math.abs(t.clientX - tsx) > 14 || Math.abs(t.clientY - tsy) > 14)) tMoved = true; // 스크롤·드래그는 탭이 아님
+  }, { passive: true });
+  root.addEventListener('touchcancel', () => { tMoved = true; }, { passive: true });
+  root.addEventListener('touchend', (e) => {
+    if (tMoved || (e.touches && e.touches.length)) return;
+    const t = e.target;
+    const el = t && t.closest ? t.closest(TAP_SEL) : null;
+    if (!el || !root.contains(el)) return;
+    if (el.matches && el.matches('input, textarea, select, option, a[href]')) return;
+    lastTouchTapAt = tapNow();
+    if (e.cancelable) e.preventDefault(); // iOS 고스트 click 억제(위 500ms 무시와 이중 방어)
+    activateFrom(t);
+  }, { passive: false });
   // 조이스틱
   const joy = els.joy;
   let joyId = null;
@@ -2110,9 +2146,9 @@ function renderModal() {
       </div></div>`;
   } else if (modal.type === 'actmap') {
     // ── 디아블로2식 액트 지도(웨이포인트) — 16:9 고딕 양피지 대륙 지도 배경 + 랜드마크 4개 웨이포인트 핀 ──
-    const run = st.rpg.dungeon.activeRun || {};
+    const run = (st.rpg && st.rpg.dungeon && st.rpg.dungeon.activeRun) || {};
     const curFloor = Number(run.floor) || 0;
-    const guild = GuildModules.guildOf(st);
+    const guild = GuildModules.guildOf(st) || {};
     const EA = Rules.MUSE.EndgameAbyss;
     // Batch 5 — Dot #147 보완: 액트 지도의 진행도 원천은 관문(b5.townField) 하나다 — fsm 진입 판정·성문 UI와 같은 값.
     const gateActs = GuildModules.batch5ActProgress(guild) || [];
@@ -2120,7 +2156,7 @@ function renderModal() {
     const gateFieldStates = GuildModules.batch5FieldGateStates(guild);
     const gateFieldByAct = new Map(gateFieldStates.map((gs) => [gs.gateAct, gs]));
     const abyssUnlocked = gateUnlockedFor(4);
-    const highest = guild.abyss.highestCleared || 0;
+    const highest = guild.abyss ? (Number(guild.abyss.highestCleared) || 0) : 0;
     const maxStage = Math.min(EA.ABYSS_MAX_STAGE, highest + 1);
     const heroCls = Rules.heroClassOf(st);
     const clsName = (Rules.HERO_CLASSES[heroCls] || {}).name || '전사';
@@ -2182,7 +2218,7 @@ function renderModal() {
       </div>
       <div class="dg-am-foot dg-am-diff">
         <span class="dg-fine">난이도 — 보통 → 악몽 → 지옥 (최종 보스 클리어로 해금)</span>
-        <span class="dg-am-foot-btns">${Rules.MUSE.DifficultyModes.DIFFICULTIES.map((id) => { const p = Rules.MUSE.DifficultyModes.DIFFICULTY_PROFILES[id]; const unlocked = guild.difficulty.unlocked.includes(id); const sel = guild.difficultySelected === id; return `<button type="button" class="dg-btn ${sel ? 'ghost' : ''}" data-dg-act="diff-set" data-diff="${id}" ${unlocked && !sel && curFloor === 0 ? '' : 'disabled'} title="${unlocked ? '적 체력 ×' + p.hpMultiplier + ' · 공격 ×' + p.atkMultiplier : '잠김 — 이전 난이도 최종 보스 클리어로 해금'}">${esc(p.label)}${sel ? ' · 사용 중' : unlocked ? '' : ' 🔒'}</button>`; }).join('')}</span>
+        <span class="dg-am-foot-btns">${Rules.MUSE.DifficultyModes.DIFFICULTIES.map((id) => { const p = Rules.MUSE.DifficultyModes.DIFFICULTY_PROFILES[id]; const unlocked = ((guild.difficulty && Array.isArray(guild.difficulty.unlocked)) ? guild.difficulty.unlocked : ['normal']).includes(id); const sel = guild.difficultySelected === id; return `<button type="button" class="dg-btn ${sel ? 'ghost' : ''}" data-dg-act="diff-set" data-diff="${id}" ${unlocked && !sel && curFloor === 0 ? '' : 'disabled'} title="${unlocked ? '적 체력 ×' + p.hpMultiplier + ' · 공격 ×' + p.atkMultiplier : '잠김 — 이전 난이도 최종 보스 클리어로 해금'}">${esc(p.label)}${sel ? ' · 사용 중' : unlocked ? '' : ' 🔒'}</button>`; }).join('')}</span>
       </div>
     </div>`;
   } else if (modal.type === 'tavern') {

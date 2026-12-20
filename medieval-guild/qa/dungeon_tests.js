@@ -1755,6 +1755,11 @@ export async function runDungeonTests() {
     ok(/SET_HERO_GENDER/.test(mainSrc), 'SET_HERO_GENDER 처리');
     const imgRes = await fetch('../assets/act-map.png');
     ok(imgRes.ok, 'assets/act-map.png 존재');
+    // 2026-12-20 핫픽스 — 세로(portrait)에서 상단 메뉴를 숨기지 않고 컴팩트 툴바로 노출(액트 지도 진입구 유지) + iOS 터치 탭(touchend) 위임
+    const cssSrc = await fetch('../styles/dungeon.css').then((r) => r.text());
+    ok(!/#dungeon \.dg-topbar \.dg-topbtns\{ display:none; \}/.test(cssSrc), '세로(portrait) 상단 메뉴 숨김 규칙 제거');
+    ok(/orientation: portrait\)\{[\s\S]*?#dungeon \.dg-topbar \.dg-topbtns\{[\s\S]*?flex-wrap:wrap/.test(cssSrc), '세로 상단 메뉴 컴팩트 툴바(줄바꿈) 노출');
+    ok(/TAP_SEL/.test(duiSrc) && /addEventListener\('touchend'/.test(duiSrc) && /lastTouchTapAt/.test(duiSrc), 'iOS 터치 탭 touchend 루트 위임 + 고스트 click 억제');
     const audio = await fetch('../src/dungeon3d.js').then((r) => r.text());
     ok(/sprite-ranger-f\.png/.test(audio) && /alphaTest/.test(audio) && /applyKnockback/.test(audio) && /stepLootBounce/.test(audio), '스프라이트·물리·바운스 연결');
   });
