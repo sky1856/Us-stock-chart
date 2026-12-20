@@ -709,6 +709,78 @@ function makeClips(opts = {}) {
   check('detachAllSockets 무효 → 0', detachAllSockets(null) === 0 && detachAllSockets({}) === 0);
 }
 
+/* ════════════════ 15-b. 소켓 반례 회귀 (Dot 리뷰) ════════════════ */
+{
+  // 회귀① 슬롯 이동 시 최초 previous(원래 부모·로컬 변환) 보존 — weapon_r → shield → 해제
+  const fx = makeHumanoid();
+  const rig = createSkelAnimRig(THREE, fx.root, makeClips());
+  const holder = new THREE.Group();
+  const relic = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.6, 0.08), new THREE.MeshBasicMaterial());
+  relic.name = 'Relic';
+  relic.position.set(2, 3, 4);
+  relic.rotation.set(0.2, 0.3, 0.4);
+  relic.scale.set(1.5, 2, 2.5);
+  holder.add(relic);
+  const relicQ = relic.quaternion.clone();
+  const recR = attachToSocket(rig, 'weapon_r', relic, { position: [0, 0.1, 0] });
+  const recL = attachToSocket(rig, 'shield', relic, { position: [0, 0.05, 0] });
+  check('회귀① 슬롯 이동: 이전 슬롯 기록 정리 · 새 슬롯 부착', !!recR && !!recL && rig.attachments.weapon_r === undefined
+    && rig.attachments.shield === recL && relic.parent === fx.bones.Shield && rig.sockets.sockets.shield.bone === fx.bones.Shield
+    && Object.keys(rig.attachments).length === 1);
+  check('회귀① 이동 시 최초 previous 보존', !!recL && recL.previous.parent === holder && recL.previous.position.x === 2
+    && recL.previous.position.y === 3 && recL.previous.position.z === 4 && qNear(recL.previous.quaternion, relicQ, 1e-6));
+  const detMoved = detachSocket(rig, 'shield');
+  check('회귀① 이동 뒤 해제 → 원래 부모·위치 (2,3,4) 복원', !!detMoved && detMoved.restored === true && relic.parent === holder
+    && relic.position.x === 2 && relic.position.y === 3 && relic.position.z === 4 && qNear(relic.quaternion, relicQ, 1e-6)
+    && relic.scale.x === 1.5 && relic.scale.y === 2 && relic.scale.z === 2.5 && rig.attachments.shield === undefined);
+}
+{
+  // 회귀② 교체 중 bone.add 실패 → 기존 장비·슬롯 유지, 새 장비는 호출 전 상태로 원상복구
+  const fx = makeHumanoid();
+  const rig = createSkelAnimRig(THREE, fx.root, makeClips());
+  const bone = fx.bones.Weapon_R;
+  const oldW = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.7, 0.06), new THREE.MeshBasicMaterial());
+  oldW.name = 'OldW';
+  const newW = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.9, 0.06), new THREE.MeshBasicMaterial());
+  newW.name = 'NewW';
+  const shelf = new THREE.Group();
+  newW.position.set(1, 2, 3);
+  shelf.add(newW);
+  const recOld = attachToSocket(rig, 'weapon_r', oldW, { position: [0, 0.1, 0] });
+  const origAdd = bone.add;
+  bone.add = function () { throw new Error('add fail'); };
+  let failRec = 'unset';
+  try { failRec = attachToSocket(rig, 'weapon_r', newW, { position: [0, 0.05, 0] }); } catch { failRec = 'threw'; }
+  check('회귀② bone.add 실패 → null · 기존 장비 유지 · 슬롯 유지', failRec === null && rig.attachments.weapon_r === recOld
+    && oldW.parent === bone && Object.keys(rig.attachments).length === 1 && recOld.object === oldW);
+  check('회귀② 실패한 새 장비는 호출 전 상태(부모·위치)로 원상복구', newW.parent === shelf
+    && newW.position.x === 1 && newW.position.y === 2 && newW.position.z === 3);
+  bone.add = origAdd;
+  const recNew = attachToSocket(rig, 'weapon_r', newW, { position: [0, 0.05, 0] });
+  check('회귀② add 복구 후 재시도 성공 → 교체·기존 장비 원래 부모로 복원', !!recNew && newW.parent === bone
+    && rig.attachments.weapon_r === recNew && oldW.parent === null);
+}
+{
+  // 회귀③ 장착 대상이 본의 조상이면 순환 부모 그래프 차단(null · 그래프 불변)
+  const fx = makeHumanoid();
+  const rig = createSkelAnimRig(THREE, fx.root, makeClips());
+  const rRoot = attachToSocket(rig, 'weapon_r', fx.root, {});
+  const rArm = attachToSocket(rig, 'weapon_r', fx.bones.Arm_R, {});
+  const rHand = attachToSocket(rig, 'shield', fx.bones.Hand_L, {});
+  let cyclic = false;
+  let cur = fx.bones.Weapon_R;
+  const seen = new Set();
+  while (cur) {
+    if (seen.has(cur)) { cyclic = true; break; }
+    seen.add(cur);
+    cur = cur.parent || null;
+  }
+  check('회귀③ 본의 조상(루트·중간 본) 장착 거부 → null', rRoot === null && rArm === null && rHand === null
+    && Object.keys(rig.attachments).length === 0);
+  check('회귀③ 순환 부모 그래프 없음 · 원래 계층 유지', cyclic === false && fx.root.parent === null
+    && fx.bones.Arm_R.parent === fx.bones.Shoulder_R && fx.bones.Hand_L.parent === fx.bones.Forearm_L);
+}
+
 /* ════════════════ 16. 결정론 · 입력 불변 · 비정상 dt ════════════════ */
 {
   const runSeq = () => {

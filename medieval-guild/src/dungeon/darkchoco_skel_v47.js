@@ -24,8 +24,10 @@
 //    · 미탐지 소켓은 폴백 더미 본(THREE.Bone · userData.socketDummy) 자동 생성 — 정면(+Z)·신장 약 1.7m 기준
 //      DUMMY_LAYOUT 근사 위치. weapon_r 은 hand_r, shield 는 hand_l 에 잇고, back 은 spine 에 잇는다.
 //    · attachToSocket(rig|socketSet, slot, mesh, { position|offset, rotation|quaternion, scale, keepLocal }) —
-//      본 로컬 좌표에 부착. 같은 슬롯의 이전 부착물은 원래 부모·로컬 변환으로 안전 복원 후 교체.
-//      다른 슬롯에 붙어 있던 메쉬를 다시 붙이면 그 슬롯에서 먼저 분리(중복 부착 방지).
+//      본 로컬 좌표에 부착. 장착 대상이 본의 조상이면 순환 부모 그래프가 되므로 거부(null).
+//      새 장비의 bone.add 성공 후에만 같은 슬롯의 이전 부착물을 원래 부모·로컬 변환으로 안전 복원 후 교체
+//      (실패 시 기존 장비·슬롯 유지, 새 장비는 호출 전 상태로 원상복구).
+//      다른 슬롯에 붙어 있던 메쉬를 다시 붙이면 최초 previous(원래 부모·변환)를 보존한 채 그 슬롯 기록을 정리한다.
 //    · detachSocket(rig|socketSet, slot|object|attachment, { restore }) — 분리 후 원래 부모·변환 복원.
 //
 //  · 외부 의존 없음(THREE 는 인자 주입 · r147 호환). 난수·실시간 시계·DOM 전역 접근 없음(결정론 · Node 100%).
@@ -932,8 +934,50 @@ function readScale(v) {
   return [1, 1, 1];
 }
 
+// 본의 조상 체인에 candidate 가 있는가 — candidate 를 이 본 아래에 넣으면 순환 부모 그래프가 된다.
+function isAncestorOf(candidate, node) {
+  let cur = node && typeof node === 'object' ? node.parent : null;
+  let guard = 0;
+  while (cur && guard < 100000) {
+    if (cur === candidate) return true;
+    cur = cur.parent || null;
+    guard += 1;
+  }
+  return false;
+}
+
+// 현재 부모·로컬 변환 스냅샷(복사본) — 실패 시 원상복구·최초 previous 기록용
+function snapshotLocal(obj) {
+  const s = { parent: obj.parent || null, position: null, quaternion: null, scale: null };
+  try {
+    if (obj.position && typeof obj.position.clone === 'function') s.position = obj.position.clone();
+    if (obj.quaternion && typeof obj.quaternion.clone === 'function') s.quaternion = obj.quaternion.clone();
+    if (obj.scale && typeof obj.scale.clone === 'function') s.scale = obj.scale.clone();
+  } catch { /* noop */ }
+  return s;
+}
+
+// 장착 실패 시 새 메쉬를 호출 전 상태(부모·로컬 변환)로 되돌린다.
+function restoreLocal(obj, s) {
+  if (!obj || !s) return;
+  try {
+    if (obj.parent && obj.parent !== s.parent && typeof obj.parent.remove === 'function') obj.parent.remove(obj);
+  } catch { /* noop */ }
+  try {
+    if (s.parent && obj.parent !== s.parent && typeof s.parent.add === 'function') s.parent.add(obj);
+  } catch { /* noop */ }
+  try {
+    if (s.position && obj.position && typeof obj.position.copy === 'function') obj.position.copy(s.position);
+    if (s.quaternion && obj.quaternion && typeof obj.quaternion.copy === 'function') obj.quaternion.copy(s.quaternion);
+    if (s.scale && obj.scale && typeof obj.scale.copy === 'function') obj.scale.copy(s.scale);
+  } catch { /* noop */ }
+}
+
 /**
  * 소켓 본에 메쉬를 본 로컬 좌표로 부착(교체 포함).
+ * · 장착 대상이 이 본의 조상이면 순환 부모 그래프가 되므로 거부(null).
+ * · 새 장비 장착(bone.add)에 성공한 뒤에만 같은 슬롯의 기존 장비를 안전 분리(실패 시 기존 장비·슬롯 유지).
+ * · 다른 슬롯에서 옮긴 메쉬는 최초 previous(원래 부모·로컬 변환)를 이어받아 해제 시 그대로 복원한다.
  * @param {object} target  rig(createSkelAnimRig) 또는 socketSet(findSkeletonSockets)
  * @param {string} slot    SOCKET_SLOTS 중 하나
  * @param {object} object  Object3D(mesh) — isObject3D 필수
@@ -950,26 +994,53 @@ export function attachToSocket(target, slot, object, opts = {}) {
   const bone = sock.bone;
   if (object === bone) return null;
   if (typeof bone.add !== 'function') return null;
+  // ③ 순환 부모 그래프 차단 — 장착 대상이 이 본의 조상이면 본의 부모 체인에 이미 있으므로 거부
+  if (isAncestorOf(object, bone)) return null;
   const o = opts && typeof opts === 'object' ? opts : {};
 
-  // 다른 슬롯에 붙어 있던 같은 메쉬 → 먼저 분리(중복 부착 방지)
+  const oldSameSlot = skel.attachments[slot] || null;
+  const reattachSame = !!(oldSameSlot && oldSameSlot.object === object);
+
+  // 다른 슬롯에 붙어 있던 같은 메쉬 → 최초 previous(원래 부모·변환)를 이어받아 보존
+  let inheritedPrev = null;
+  if (reattachSame && oldSameSlot.previous) inheritedPrev = oldSameSlot.previous;
+  const otherKeys = [];
   const keys = Object.keys(skel.attachments);
   for (let i = 0; i < keys.length; i += 1) {
     const k = keys[i];
     const rec = skel.attachments[k];
-    if (k !== slot && rec && rec.object === object) detachSocket(skel, k, { restore: false });
+    if (k !== slot && rec && rec.object === object) {
+      otherKeys.push(k);
+      if (!inheritedPrev && rec.previous) inheritedPrev = rec.previous;
+    }
   }
-  // 같은 슬롯의 이전 부착물 안전 분리(원래 부모·변환 복원)
-  if (skel.attachments[slot]) detachSocket(skel, slot, { restore: true });
 
-  const prev = { parent: object.parent || null, position: null, quaternion: null, scale: null };
-  try {
-    if (object.position && typeof object.position.clone === 'function') prev.position = object.position.clone();
-    if (object.quaternion && typeof object.quaternion.clone === 'function') prev.quaternion = object.quaternion.clone();
-    if (object.scale && typeof object.scale.clone === 'function') prev.scale = object.scale.clone();
-  } catch { /* noop */ }
+  // 호출 전 상태(실패 시 원상복구용)와 최초 previous 스냅샷
+  const live = snapshotLocal(object);
+  const prev = inheritedPrev && typeof inheritedPrev === 'object'
+    ? {
+        parent: inheritedPrev.parent || null,
+        position: inheritedPrev.position || live.position,
+        quaternion: inheritedPrev.quaternion || live.quaternion,
+        scale: inheritedPrev.scale || live.scale,
+      }
+    : live;
 
-  try { bone.add(object); } catch { return null; }
+  // ② 새 장비 장착을 먼저 시도 — 실패하면 기존 장비·슬롯·새 장비 상태를 그대로 둔다
+  try { bone.add(object); } catch {
+    restoreLocal(object, live);
+    return null;
+  }
+  // 실제 r147 add() 는 이전 부모에서 자동 제거하지만, 호스트 구현이 남겨 두면 정리
+  if (live.parent && live.parent !== bone) {
+    try { if (typeof live.parent.remove === 'function') live.parent.remove(object); } catch { /* noop */ }
+  }
+
+  // 다른 슬롯의 이동 기록 정리(개체는 이미 새 본으로 옮겨짐 — detachSocket 은 호출하지 않는다)
+  for (let i = 0; i < otherKeys.length; i += 1) delete skel.attachments[otherKeys[i]];
+
+  // 같은 슬롯의 기존 장비(다른 개체)는 새 장비 장착 성공 후에만 안전 분리(원래 부모·변환 복원)
+  if (oldSameSlot && !reattachSame) detachSocket(skel, slot, { restore: true });
 
   if (o.keepLocal !== true) {
     const pos = readVec3(o.position !== undefined ? o.position : o.offset, [0, 0, 0]);
@@ -996,7 +1067,6 @@ export function attachToSocket(target, slot, object, opts = {}) {
   skel.attachments[slot] = rec;
   return rec;
 }
-
 /**
  * 소켓에서 메쉬 분리 — 기본으로 원래 부모·로컬 변환 복원(opts.restore === false 면 복원 생략).
  * @param {object} target  rig 또는 socketSet
