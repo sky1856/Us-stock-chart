@@ -133,35 +133,71 @@ export function planRiftClear(raw) {
   };
 }
 
-// 주차 키: 'YYYY-Www' (01~53). 보스는 주차 번호로 결정론 로테이션.
+// 주차 키: 'YYYY-Www'. 존재하지 않는 ISO 주차(예: 2025-W53)는 거부. 보스는 주차로 결정론 로테이션.
+export function isoWeeksInYear(year) {
+  if (!isInt(year, 2020, 2100)) return null;
+  const jan1 = new Date(Date.UTC(year, 0, 1)).getUTCDay(); // 0=일
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  return jan1 === 4 || (leap && jan1 === 3) ? 53 : 52;
+}
 export function bossForWeek(weekKey) {
   if (typeof weekKey !== 'string') return null;
   const m = /^(\d{4})-W(\d{2})$/.exec(weekKey);
   if (!m) return null;
   const year = +m[1], week = +m[2];
-  if (!isInt(year, 2020, 2100) || !isInt(week, 1, 53)) return null;
+  if (!isInt(week, 1, isoWeeksInYear(year) || 0)) return null;
   return WEEKLY_RAID_BOSSES[(year * 53 + week) % WEEKLY_RAID_BOSSES.length];
 }
+const raidReceiptId = (weekKey, bossId) => `raid:${weekKey}:${bossId}`;
+export const raidDefeatKey = (weekKey, bossId) => `raid_defeat:${weekKey}:${bossId}`;
+const raidRewardSilver = partySize => 3000 + (partySize - 1) * 500;
+
+// 조회 전용: 스케일/예상 보상만 반환하고 절대 지급하지 않는다(silver 항상 0).
+// 지급은 planWeeklyRaidReward를 정본 보스 처치 기록이 있는 경로에서만 호출한다.
 export function planWeeklyRaid(raw) {
   const s = snap(raw, ['weekKey','bossId','partySize','avgPower','claimedWeekKeys']);
   if (!s || !isInt(s.partySize, 1, 4) || !isNum(s.avgPower, 0, 1e12)) return { ok: false, silver: 0, reason: 'invalid' };
   const boss = bossForWeek(s.weekKey);
   if (!boss) return { ok: false, silver: 0, reason: 'weekKey' };
   if (s.bossId !== undefined && s.bossId !== boss.id) return { ok: false, silver: 0, reason: 'boss-mismatch', expectedBossId: boss.id };
-  const claimed = snapArray(s.claimedWeekKeys, 10000);
+  const claimed = s.claimedWeekKeys === undefined ? [] : snapArray(s.claimedWeekKeys, 10000);
   if (!claimed || claimed.some(v => typeof v !== 'string') || new Set(claimed).size !== claimed.length)
     return { ok: false, silver: 0, reason: 'invalid' };
-  const hpMul = 1 + (s.partySize - 1) * 0.85;   // 인원 스케일링
+  const hpMul = 1 + (s.partySize - 1) * 0.85;
   const dmgMul = 1 + (s.partySize - 1) * 0.25;
-  const receiptId = `raid:${s.weekKey}:${boss.id}`; // 정본 키 내부 생성, 주 1회
+  const receiptId = raidReceiptId(s.weekKey, boss.id);
   const duplicate = claimed.includes(receiptId);
   return {
-    ok: true, bossId: boss.id, nameKo: boss.nameKo, receiptId, duplicate,
+    ok: true, queryOnly: true, payout: false, bossId: boss.id, nameKo: boss.nameKo, receiptId, duplicate,
     hp: Math.round(boss.baseHp * hpMul), dmg: Math.round(boss.baseDmg * dmgMul),
     hpMul: round2(hpMul), dmgMul: round2(dmgMul),
     recommendedPower: Math.round(20000 * hpMul),
     powerWarning: s.avgPower < 20000 * hpMul,
-    silver: duplicate ? 0 : 3000 + (s.partySize - 1) * 500,
-    atomicSave: ['claimedWeekKeys','silver'],
+    silver: 0, previewSilver: duplicate ? 0 : raidRewardSilver(s.partySize),
+    requiresDefeatRecord: raidDefeatKey(s.weekKey, boss.id),
+  };
+}
+
+// 지급 전용: 본편 정본 처치 기록(defeatRecord)이 주차·보스와 정확히 일치할 때만 지급 계획.
+// 기록이 없거나 위조(키/주차/보스 불일치)면 0. 인원 보너스는 호출자 입력이 아닌 기록의 partySize 기준.
+export function planWeeklyRaidReward(raw) {
+  const s = snap(raw, ['weekKey','bossId','defeatRecord','claimedWeekKeys']);
+  if (!s) return { ok: false, silver: 0, reason: 'invalid' };
+  const boss = bossForWeek(s.weekKey);
+  if (!boss) return { ok: false, silver: 0, reason: 'weekKey' };
+  if (s.bossId !== undefined && s.bossId !== boss.id) return { ok: false, silver: 0, reason: 'boss-mismatch', expectedBossId: boss.id };
+  const claimed = snapArray(s.claimedWeekKeys, 10000);
+  if (!claimed || claimed.some(v => typeof v !== 'string') || new Set(claimed).size !== claimed.length)
+    return { ok: false, silver: 0, reason: 'invalid' };
+  const rec = snap(s.defeatRecord, ['key','weekKey','bossId','partySize','runId']);
+  if (!rec || rec.key !== raidDefeatKey(s.weekKey, boss.id) || rec.weekKey !== s.weekKey || rec.bossId !== boss.id
+    || !isInt(rec.partySize, 1, 4) || typeof rec.runId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(rec.runId))
+    return { ok: false, silver: 0, reason: 'no-defeat-record', requiresDefeatRecord: raidDefeatKey(s.weekKey, boss.id) };
+  const receiptId = raidReceiptId(s.weekKey, boss.id);
+  if (claimed.includes(receiptId)) return { ok: true, silver: 0, receiptId, duplicate: true };
+  return {
+    ok: true, duplicate: false, bossId: boss.id, receiptId,
+    silver: raidRewardSilver(rec.partySize),
+    atomicSave: ['defeatRecord','claimedWeekKeys','silver'],
   };
 }
