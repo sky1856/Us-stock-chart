@@ -197,15 +197,22 @@ import {
 
 | 멤버 | 설명 |
 |---|---|
-| `setTarget(obj)` / `setTargets([obj…])` | 대상 교체(이전 셸·복제 지오·재질 정리). 반환: 생성된 셸 수 |
+| `setTarget(obj)` / `setTargets([obj…])` | **diff 기반** 선택 — 유지 타겟은 셸·재질·`flash` 타이머 그대로, 빠진 타겟만 제거·해제, 새 타겟만 부착. 반환: 새로 부착한 셸 수 |
+| `refresh(target?)` | 명시적 재부착(장비 교체·LOD/가시성 변경 등 타겟 내부 구성이 바뀐 뒤). 인자 없으면 등록된 모든 타겟 재부착. 반환: 재부착한 셸 수 |
 | `clearTarget()` / `clear()` | 모든 셸 제거·해제. 반환: 제거한 셸 수 |
-| `flash(target, tNow, strength=1)` | 피격 섬광 시작(0~2 클램프). `update(t)` 가 `hitDuration` 동안 선형 감쇠 |
+| `flash(target, tNow, strength=1)` | 피격 섬광 시작(0~2 클램프). `update(t)` 가 `hitDuration` 동안 선형 감쇠. 타겟 레코드 또는 그 레코드가 소유한 하위 메시로도 조회 |
 | `update(t)` | `uTime`(펄스)·`uFlash` 갱신. `NaN/Infinity`는 무시(false 반환) |
-| `getTargets()` · `getStats()` | 현재 타겟 목록 / `{targets, shells, drawCalls, geometries, materials, created*, time}` |
+| `getTargets()` · `getStats()` | 현재 타겟 목록 / `{targets, shells, drawCalls, geometries, materials, created*, skippedUnsupported, time}` |
 | `dispose()` · `isDisposed()` | 소유 자원 1회 해제(멱등) — 동일 동결 보고서 반환 |
 | `group` | API 균일용 빈 앵커(셸은 대상 메시 자식으로 부착) |
 
 옵션(전부 fail-closed): `color 0xff2116 · hitColor 0xff4526 · thickness 0.045 · pulseHz 2.2 · pulseDepth 0.35 · rimPower 2.6 · intensity 1.55 · hitDuration 0.26 · maxMeshes 64`.
+
+**중복·지원 제외·소유권 계약**
+- 상위 `Group` 과 하위 `Mesh` 를 함께 넘겨도 이미 셸을 가진 메시(`meshToRecord` Map + 호출별 `Set`)는 다시 부착하지 않는다 → 같은 메시에 셸 1개.
+- 동일 타겟을 다시 `setTarget/setTargets` 해도 재생성/diff 없음(셸 객체 유지 · `flash` 타이머 보존 · 지오 dispose 0). 내부 메시가 바뀌었으면 `refresh(target)`.
+- 지원 제외(스킵, `skippedUnsupported` 집계): `InstancedMesh`(인스턴스별 셸 미지원), morph 대상(`morphTargetInfluences` 또는 `geometry.morphAttributes.position/normal`) — 셰이더에 morph 경로 없음. `SkinnedMesh` 는 같은 skeleton·bindMatrix 를 공유하는 SkinnedMesh 셸로 복제(스킨 변형 추적).
+- 해제 시 셸 소유권 검증: 셸이 외부에서 이탈·이동된 경우에도 소유 복제 지오메트리는 정확히 1회 dispose, 예외 없음.
 
 ### ⑥-2 `createRealisticTreeBuilder(THREE, opts)` → handle
 
@@ -213,9 +220,9 @@ import {
 |---|---|
 | `addTree({x, z, y?, species:'oak'\|'pine'\|'birch', scale?, rotY?, seed?})` | 나무 예약(최대 `maxTrees` 초과 시 `null`). 반환: 동결 레코드 |
 | `addTrees(list)` | 여러 그루 예약. 반환: 추가 수 |
-| `build()` | 줄기 머지 1 + 종별 잎 InstancedMesh(최대 3) 생성 → 통계 반환(재호출 시 재빌드) |
-| `update(t)` | 잎 인스턴스 행렬 결정론적 바람 흔들림 + 줄기 `aWind` 정점 셰이더 `uTime` 갱신. `NaN` 무시 |
-| `setWind(strength, hz?)` | 런타임 바람 세기/주기 미세 조정(0~0.9m · 0.05~3Hz, 잘못된 값 무시) |
+| `build()` | 줄기 머지 1 + 종별 독립 `leafCardGeometry` 에 `aLeafWind` 업로드 후 종별 잎 InstancedMesh(최대 3) 생성. `instanceMatrix` 는 정적 1회 업로드 → 통계 반환(재호출 시 재빌드) |
+| `update(t)` | `uTime`·`uWindStrength`·`uWindHz` 유니폼만 갱신(`instanceMatrix` 업로드 0회). `NaN` 무시 |
+| `setWind(strength, hz?)` | 런타임 바람 세기/주기 미세 조정(0~0.9m · 0.05~3Hz, 잘못된 값 무시) — 줄기·잎 공유 유니폼에 즉시 반영, `setWind(0, hz)` 면 함께 정지 |
 | `getTreeCount()` · `getStats()` · `leafTextureInfo` | 그루 수 / `{built, trees, speciesCounts, speciesClusters, leafClusters, trunkVertices, trunkTriangles, drawCalls, geometries, materials, textures, …}` / 수종별 알파 커버리지 |
 | `dispose()` · `isDisposed()` | 지오·재질·텍스처 1회 해제(멱등) |
 
@@ -223,8 +230,12 @@ import {
 
 **구조 요약**
 - **줄기**: 시드 LCG → 수종별 비대칭 골격(굽은 줄기·기울기·골든앵글+지터 가지·하위 가지) → 원뿔대 구간을 월드 변환·머지한 **BufferGeometry 1개**(`position·normal·color(껍질 버텍스 컬러)·aWind`), 드로우콜 1. 자작나무는 렌티셀 가로 띠.
-- **잎**: 수종별 128² RGBA **절차 DataTexture**(참나무=넓은 잎 뭉치 / 소나무=바늘 가지 / 자작나무=작은 잎) → 수직 교차 카드 3장(60° 간격, 살짝 기울임) `InstancedMesh` + 인스턴스 컬러 틴트, `alphaTest` 알파 컷·`DoubleSide`, 드로우콜 수종 수(≤3).
-- **바람**: `update(t)` — 높이 가중 2중 사인(비정수배)으로 잎 카드 위치 흔들림(같은 t = 같은 행렬, 결정론), 줄기는 `onBeforeCompile` 정점 셰이더(`aWind`·`uTime`)로 상단만 은은히.
+- **잎**: 수종별 128² RGBA **절차 DataTexture**(참나무=넓은 잎 뭉치 / 소나무=바늘 가지 / 자작나무=작은 잎) → 수직 교차 카드 3장(60° 간격, 살짝 기울임) **종별 독립 leafCardGeometry** `InstancedMesh` + 인스턴스 컬러 틴트, `alphaTest` 알파 컷·`DoubleSide`, 드로우콜 수종 수(≤3).
+- **바람 (GPU 전환)**: 4,044회/프레임 `setMatrixAt` CPU 행렬 업로드 폐기 → `instanceMatrix` 정적 업로드, 종별 `leafCardGeometry` 에 `InstancedBufferAttribute vec2 aLeafWind[phase, weight]` 1회 업로드. `MeshStandardMaterial.onBeforeCompile`(캐시키 `v48_tree_leaf_wind_v1`)로 `begin_vertex` 뒤:
+  - `w = uTime·uWindHz·2π`, `sway = aLeafWind.y·uWindStrength`, `wave = sin(w+phase)+0.42·sin(2.17w+1.71phase+1.3)`, `delta = vec3(sway·wave·uWindDir.x, sway·0.2·sin(1.31w+0.7phase), sway·wave·uWindDir.y)` (기존 CPU 식과 동일).
+  - `delta` 는 빌더 로컬(월드 정렬) 이동량이므로 `A = mat3(instanceMatrix)` 의 역선형 역변환 `localDelta = vec3(dot(A[0],delta),dot(A[1],delta),dot(A[2],delta)) / max(1e-6, dot(A[0],A[0]))` 으로 `transformed` 에 적용 — 회전·스케일이 찌그러지지 않는다(전 정점 수치 검증 최대 오차 <1e-5m).
+  - 줄기 `trunkMaterial.onBeforeCompile`(캐시키 `v48_tree_trunk_wind_v2`)은 `uTime·uWindStrength·uWindHz` **같은 유니폼 객체**를 공유하고 `v48gain = uWindStrength / 0.24` 로 진폭을 세기 비례 확장 → `setWind(0, hz)` 시 잎·줄기 함께 정지.
+- **프러스텀 컬링**: 잎 `InstancedMesh`·줄기 메시 모두 `frustumCulled = true`. r147 `Frustum.intersectsObject` 는 `geometry.boundingSphere` 만 보므로(인스턴스 행렬 미반영), 종별 잎 카드 지오메트리에 전 인스턴스 카드 배치 + 최대 바람 변위(weight×0.9×1.434m)를 포함한 `boundingSphere`/`boundingBox` 를 직접 기록, 줄기 지오도 `aWind` 최대×`0.9/0.24`×1.2 여유만큼 확장.
 
 ### ⑥-3 본편 `dungeon3d.js` 연동 절차 (다음 통합 PR — 이 모듈은 본편 무수정)
 
@@ -250,20 +261,25 @@ import {
 | 검증 | 명령 | 결과 |
 |---|---|---|
 | 모듈 격리·결정론 lint | `python3 medieval-guild/qa/lint_modules.py` | **✅ lint OK — 모듈 117개** |
-| Node 단위 QA (실제 three r147) | `node --experimental-default-type=module medieval-guild/qa/qa_v48_visuals.mjs` | **140 PASS · 0 FAIL** |
-| Playwright WebGL2 프리뷰 1컷 | `python3 medieval-guild/qa/smoke_darkchoco_v48_visuals.py` | **PREVIEW CHECKS 19/19 · SMOKE OK · dispose 2 handles OK · GL/콘솔 에러 0** |
+| Node 단위 QA (실제 three r147) | `node --experimental-default-type=module medieval-guild/qa/qa_v48_visuals.mjs` | **173 PASS · 0 FAIL** |
+| Playwright WebGL2 프리뷰 1컷 | `python3 medieval-guild/qa/smoke_darkchoco_v48_visuals.py` | **PREVIEW CHECKS 34/34 · SMOKE OK · dispose 3 handles OK · GL/콘솔 에러 0** |
 
 - **프리뷰 1컷**: `downloads/darkchoco-v48-trees-outline.png` (1920×1080 · 육안 확인 완료).
-- **프리뷰 페이지**: `medieval-guild/qa/v48_visuals_preview.html` — 9그루(참나무·소나무·자작나무 ×3) · 잎 클러스터 283장 · 줄기 머지 3,966 tris/11,898 verts · 나무 드로우콜 4(줄기 1 + 종별 잎 3) · 타겟 셸 23(드로우콜 23 · 공유 재질 1) · `uFlash 0.538`(피격 섬광) · 바람 Δ0.197(동일 t 결정론) · 밝기 mean 47.3(어스름 다크 톤) · 녹색 잎 픽셀 17.8% · 붉은 외곽선 픽셀 5,337px(dR 우세).
+- **프리뷰 페이지**: `medieval-guild/qa/v48_visuals_preview.html` — 9그루(참나무·소나무·자작나무 ×3) · 잎 클러스터 283장 · 줄기 머지 3,966 tris/11,898 verts · 나무 드로우콜 4(줄기 1 + 종별 잎 3) · 타겟 셸 23(드로우콜 23 · 공유 재질 1) · `uFlash 0.538`(피격 섬광) · 밝기 mean 47.3(어스름 다크 톤) · 녹색 잎 픽셀 17.8% · 붉은 외곽선 픽셀 5,337px(dR 우세).
+- **v4.8.1 반례 패치(독립 검토 반영)**
+  - 외곽선: 계층 중복 선택 셸 1개 · 반복 선택 diff(셸 유지 · flash 타이머 보존 · 지오 dispose 0) · 빠진 타겟만 제거 · `refresh(target)` 명시 재부착 · `InstancedMesh`/morph 스킵 · 외부 이탈 셸 소유권 해제.
+  - **WebGL2 SkinnedMesh 실렌더**: 프리뷰에 2본 `SkinnedMesh` 적(관절 0°/45°/90°) + 앞쪽 불투명 벽 추가 → `USE_SKINNING` 외곽선 셰이더 프로그램 컴파일·링크 확인(셰이더 소스에 `#define USE_SKINNING`·`boneMatX`·`getBoneMatrix`), 포즈별 붉은 외곽선 픽셀 1,393/1,402/1,241 · 본체 실루엣 경계 일치 100% · 0°→90° 마스크 이동(red 2,052px · body 7,767px) · 벽 내부 외곽선 0px(벽 없을 때 797px) · glError 0 · programErrors 0.
+  - 잎 GPU 바람: `instanceMatrix` version·바이트 불변(정적) · uniform 갱신 · `setWind(0)` 정지 vs 바람 프레임 실픽셀 차이 231,137px · 잎 `aLeafWind` 셰이더 프로그램 링크 확인.
+  - 프러스텀 컬링: 잎·줄기 `frustumCulled true`, 확장 `boundingSphere`(반지름 10/11/7m)로 r147 Frustum 판정 통과.
 - **신규 파일(기존 수정 0)**
 
 | 파일 | 내용 |
 |---|---|
-| `medieval-guild/src/dungeon/darkchoco_v48_visuals.js` | v4.8 독립 모듈 — `createTargetOutlineHighlighter` · `createRealisticTreeBuilder` · `generateLeafTextureData` · 동결 상수/셰이더 |
+| `medieval-guild/src/dungeon/darkchoco_v48_visuals.js` | v4.8.1 독립 모듈 — `createTargetOutlineHighlighter` · `createRealisticTreeBuilder` · `generateLeafTextureData` · 동결 상수/셰이더 |
 | `medieval-guild/docs/DARK_SALT_STANDARD_V47.md` | 이 기준서(V47) |
-| `medieval-guild/qa/qa_v48_visuals.mjs` | Node 단위 QA 140건 |
-| `medieval-guild/qa/v48_visuals_preview.html` | WebGL2 프리뷰(1920×1080) |
-| `medieval-guild/qa/smoke_darkchoco_v48_visuals.py` | Playwright 스모크 + 스크린샷 |
+| `medieval-guild/qa/qa_v48_visuals.mjs` | Node 단위 QA 173건(반례 회귀 포함) |
+| `medieval-guild/qa/v48_visuals_preview.html` | WebGL2 프리뷰(1920×1080 · 2본 SkinnedMesh + 벽 가림) |
+| `medieval-guild/qa/smoke_darkchoco_v48_visuals.py` | Playwright 스모크 34체크 + 스크린샷 |
 
 ---
 
@@ -278,7 +294,7 @@ import {
 - [x] ④ 슬림 상단 바 · 구슬(HP/MP) · 부채꼴 스킬 버튼 · 세이프 에어리어
 - [x] ④ 미니맵 아래 시설 거리 **`25m`** 라벨 · **탭 이동**(전투/던전/미발견 차단) — ZZ2(PR #275) 데이터
 - [x] ④ 우측 소형 대사창 — ZZ3(PR #280) · 컴팩트 HUD 프리셋 ZZ4(PR #281)
-- [x] ⑤ 타겟 적 **붉은 외곽선** — BackSide 팽창 셸 + 프레넬 림 + 펄스 · 피격 섬광 · 공유 재질 1 · dispose 멱등 (v4.8)
+- [x] ⑤ 타겟 적 **붉은 외곽선** — BackSide 팽창 셸 + 프레넬 림 + 펄스 · 피격 섬광 · 공유 재질 1 · dispose 멱등 · diff 선택/refresh · SkinnedMesh WebGL2 실렌더 검증 (v4.8.1)
 - [x] ⑤ iOS **블룸 비활성** (`IS_IOS` → EffectComposer 미생성 · 직결 렌더 · `bloomActive:false` · godray ≤ 0.22) — PR #284
 - [x] ⑤ **Z-fighting 0** — `camera.near 1.0` · Y 층 분리 · `polygonOffset` · `depthWrite:false` · shadow bias — PR #284
-- [x] 본편 `dungeon3d.js`·`index.html` 무수정 · 신규 파일만 · `lint OK(117)` · Node QA **140/140** · Playwright **19/19** · 스크린샷 `downloads/darkchoco-v48-trees-outline.png`
+- [x] 본편 `dungeon3d.js`·`index.html` 무수정 · 신규 파일만 · `lint OK(117)` · Node QA **173/173** · Playwright **34/34** · 스크린샷 `downloads/darkchoco-v48-trees-outline.png`

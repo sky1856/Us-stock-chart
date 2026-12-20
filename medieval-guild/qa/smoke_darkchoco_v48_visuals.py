@@ -7,11 +7,14 @@
 qa/v48_visuals_preview.html 을 실제 three.js r147 WebGL2 (Playwright · SwiftShader)로 열어
   · 실사 나무 9그루(참나무·소나무·자작나무 각 3): 비대칭 분기 줄기 머지 1드로우콜 + 절차 알파 잎 카드 InstancedMesh 3드로우콜
   · 타겟 적(해골 기사) 메시에만 붉은 BackSide 팽창 셸 + 프레넬 림 + 펄스 외곽선(피격 섬광) · 비타겟 적 외곽선 없음
+  · 2본 SkinnedMesh 적(포즈 0°/45°/90° 관절 회전) + 앞쪽 불투명 벽 가림 — r147 WebGL2 USE_SKINNING 셸 실렌더
+  · 잎 바람 GPU uniform(onBeforeCompile · aLeafWind · 정적 instanceMatrix) + 프러스텀 컬링
 을 1920×1080 한 장으로 렌더·저장하고 다음을 검증한다.
   · 콘솔/페이지 에러 0 · GL 에러 0 · 셰이더 프로그램 컴파일 에러 0 · WebGL2 · THREE r147
   · 페이지 내 체크(나무 9·종별 3·드로우콜 4·잎 클러스터·줄기 속성·잎 텍스처 3종·바람 결정론·셸/재질·픽셀 기여: 나무/붉은 외곽선)
   · postChecks: 피격 섬광 hitDuration 후 0 복귀 · update(NaN) 무시 · 셸 트랜스폼 자동 추적 · clearTarget/setTarget 재부착
-  · disposeAll: 두 핸들 각각 1회 해제 · 멱등 · 그룹 비움 · 잔여 셸 0 · 보고서 수치 = 생성 수치
+    · SkinnedMesh 0°/45°/90° USE_SKINNING 셸 실렌더(컴파일 링크·glError 0·붉은 외곽선 픽셀 추적·본체 경계 일치·벽 깊이 가림)
+  · disposeAll: 세 핸들(나무·일반 외곽선·스킨 외곽선) 각각 1회 해제 · 멱등 · 그룹 비움 · 잔여 셸 0 · 보고서 수치 = 생성 수치
 """
 import argparse
 import functools
@@ -30,7 +33,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..'))
 PAGE = '/medieval-guild/qa/v48_visuals_preview.html'
 SHOT_NAME = 'darkchoco-v48-trees-outline.png'
-EXPECTED_HANDLES = 2
+EXPECTED_HANDLES = 3
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):

@@ -11,7 +11,13 @@
 //    · 셸은 대상 메시의 자식으로 붙여 트랜스폼·골격 애니메이션을 자동 추적하고,
 //      한 타겟의 모든 메시가 공유하는 ShaderMaterial 1개로 드로우콜 = 셸 수(= 대상 메시 수)만 늘린다.
 //    · SkinnedMesh 는 SkinnedMesh 셸로 복제(skeleton·bindMatrix·bindMode 유지)해 스킨 변형을 따라간다.
-//    · setTarget(obj) · setTargets(list) · clearTarget() · flash(target, tNow, strength) · update(t)
+//    · setTargets(list)/setTarget(obj) 는 diff 기반 — 유지 타겟은 셸·재질·flash 타이머를 그대로 두고,
+//      빠진 타겟만 제거, 새 타겟만 부착한다(반환 = 새로 부착한 셸 수).
+//    · 상위 Group 과 하위 Mesh 를 함께 넘겨도 이미 셸을 가진 메시(meshToRecord)는 Set/Map 으로 중복 제거.
+//    · refresh(target) 는 명시적 재부착(장비·LOD·가시성 변경 후) — 기존 레코드를 해제하고 새로 만든다.
+//    · 지원 제외: InstancedMesh(isInstancedMesh)·morph 대상(morphTargetInfluences/morphAttributes)은
+//      셸을 만들지 않고 건너뛴다(스킨 변형만 지원 — 셰이더에 morph 경로 없음). getStats().skippedUnsupported 로 집계.
+//    · clearTarget() · flash(target, tNow, strength) · update(t) · getTargets() · getStats()
 //    · dispose() 는 소유 지오메트리(복제본)·재질만 정확히 1회 해제(멱등) — 원본 지오메트리는 건드리지 않는다.
 //
 //  ■ ② createRealisticTreeBuilder(THREE, opts) — 브로콜리형 구형 나무를 대체하는 실사풍 나무 생성기
@@ -21,8 +27,17 @@
 //    · 절차적 알파 잎 클러스터 카드: 종마다 128² RGBA DataTexture(참나무 넓은 잎 · 소나무 바늘 다발 ·
 //      자작나무 작은 잎)를 수학적으로 픽셀에 찍어 만들고, 3장 교차 카드 지오메트리를 종별 InstancedMesh
 //      (인스턴스 컬러 틴트)로 뿌린다 → 종 수만큼 드로우콜.
-//    · update(t): 잎 클러스터 인스턴스 행렬을 결정론적 바람 함수로 제자리 갱신(2중 사인 + 높이 가중),
-//      줄기 머지 메시는 정점 셰이더(aWind·uTime)로 상단만 은은하게 흔들린다.
+//    · 바람(GPU): 잎 인스턴스 행렬(instanceMatrix)은 build() 때 1회 정적으로 업로드하고 끝 — 매 프레임 재업로드 0.
+//      종별 독립 leafCardGeometry 에 InstancedBufferAttribute vec2 aLeafWind[phase, weight] 를 1회 업로드하고
+//      MeshStandardMaterial.onBeforeCompile 로 정점 셰이더에서 begin_vertex 뒤 바람 delta 를 계산한다.
+//      delta 는 빌더 로컬(월드 정렬) 좌표이므로 instanceMatrix 선형부 A=mat3(instanceMatrix) 의 역변환
+//      localDelta = vec3(dot(A[0],delta),dot(A[1],delta),dot(A[2],delta)) / max(1e-6, dot(A[0],A[0]))
+//      로 transformed 에 적용해 회전·스케일이 찌그러지지 않는다. update(t) 는 uTime·uWindStrength·uWindHz 만 갱신.
+//      줄기 trunkMaterial.onBeforeCompile 도 같은 uTime·uWindStrength·uWindHz 유니폼 객체를 공유해
+//      setWind(0, hz) 이면 줄기·잎이 함께 정지한다.
+//    · 프러스텀 컬링: 잎 InstancedMesh·줄기 메시 모두 frustumCulled = true. r147 Frustum 은 geometry.boundingSphere
+//      만 보므로(인스턴스 행렬 미반영) 종별 카드 지오메트리에 인스턴스 배치 + 최대 바람 이동량만큼 확장한
+//      boundingSphere/boundingBox 를 직접 기록한다.
 //    · addTree({x,z,species,scale,rotY,seed}) → build() → update(t) → dispose().
 //    · dispose() 는 지오메트리·재질·텍스처를 정확히 1회 해제(멱등), group 을 비우고 부모에서 분리.
 //
@@ -33,7 +48,7 @@
 'use strict';
 
 export const MODULE_ID = 'darkchoco_v48_visuals';
-export const MODULE_VERSION = '48.0.0';
+export const MODULE_VERSION = '48.1.0';
 
 const TAU = Math.PI * 2;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -194,11 +209,13 @@ export function createTargetOutlineHighlighter(THREE, opts) {
   group.name = 'V48TargetOutline';
 
   const records = new Map(); // target Object3D -> { entries:[{mesh,shell,geometry}], material, flashStart, flashStrength }
+  const meshToRecord = new Map(); // 셸을 가진 Mesh -> 소유 레코드 (계층 중복 선택 차단 · flash 해석)
   const ownedGeometries = new Set();
   const ownedMaterials = new Set();
   let createdGeometries = 0;
   let createdMaterials = 0;
   let shellTotal = 0;
+  let skippedUnsupported = 0; // InstancedMesh · morph 대상 등 지원 제외로 건너뛴 메시 수
   let time = 0;
   let disposed = false;
   let disposeReport = null;
@@ -245,13 +262,29 @@ export function createTargetOutlineHighlighter(THREE, opts) {
     u.uFlash.value = flashValueAt(rec, time);
   }
 
+  /* 지원 제외 대상 판별 — morph 타깃은 셰이더에 경로가 없고, InstancedMesh 는 인스턴스별 셸·본인 스켈레톤 의미가 다르다 */
+  function unsupportedReason(obj) {
+    if (obj.isInstancedMesh === true) return 'instanced';
+    const infl = obj.morphTargetInfluences;
+    if (Array.isArray(infl) ? infl.length > 0 : (!!infl && typeof infl.length === 'number' && infl.length > 0)) return 'morph';
+    const geo = obj.geometry;
+    if (geo && geo.morphAttributes) {
+      const mp = geo.morphAttributes.position;
+      const mn = geo.morphAttributes.normal;
+      if ((Array.isArray(mp) && mp.length > 0) || (Array.isArray(mn) && mn.length > 0)) return 'morph';
+    }
+    return '';
+  }
+
   function removeRecord(target) {
     const rec = records.get(target);
     if (!rec) return 0;
     let removed = 0;
     for (const e of rec.entries) {
-      if (e.shell.parent) e.shell.parent.remove(e.shell);
+      if (e.shell.parent === e.mesh) e.mesh.remove(e.shell);
+      else if (e.shell.parent) e.shell.parent.remove(e.shell);
       e.shell.visible = false;
+      if (meshToRecord.get(e.mesh) === rec) meshToRecord.delete(e.mesh);
       if (ownedGeometries.has(e.geometry)) {
         try { e.geometry.dispose(); } catch (_) { /* 해제 예외는 dispose 보고서의 errors 로만 집계 */ }
         ownedGeometries.delete(e.geometry);
@@ -267,7 +300,7 @@ export function createTargetOutlineHighlighter(THREE, opts) {
     return removed;
   }
 
-  function buildRecord(target) {
+  function buildRecord(target, claimedNow) {
     if (!target || typeof target !== 'object' || typeof target.traverse !== 'function') return null;
     const material = makeMaterial();
     const entries = [];
@@ -279,6 +312,11 @@ export function createTargetOutlineHighlighter(THREE, opts) {
       if (obj.visible === false) return;
       if (obj.userData && obj.userData.__v48OutlineShell === true) return;
       if (obj.userData && obj.userData.outlineSkip === true) return;
+      // 이미 셸을 가진 메시(상위 Group 과 하위 Mesh 를 함께 선택해도 1개만) · 이번 호출에서 선점한 메시
+      if (meshToRecord.has(obj)) return;
+      if (claimedNow && claimedNow.has(obj)) return;
+      const why = unsupportedReason(obj);
+      if (why) { skippedUnsupported += 1; return; }
       if (!obj.geometry || !obj.geometry.attributes || !obj.geometry.attributes.position) return;
       let geometry;
       try {
@@ -313,6 +351,7 @@ export function createTargetOutlineHighlighter(THREE, opts) {
       // 대상 메시의 자식(로컬 항등)으로 붙여 월드 트랜스폼·골격 변형을 그대로 따라간다.
       obj.add(shell);
       entries.push({ mesh: obj, shell, geometry });
+      if (claimedNow) claimedNow.add(obj);
       ownedGeometries.add(geometry);
       createdGeometries += 1;
     });
@@ -325,6 +364,7 @@ export function createTargetOutlineHighlighter(THREE, opts) {
     }
     const rec = { target, entries, material, flashStart: -1e9, flashStrength: 0 };
     records.set(target, rec);
+    for (const e of entries) meshToRecord.set(e.mesh, rec);
     shellTotal += entries.length;
     syncRecordUniforms(rec);
     return rec;
@@ -337,14 +377,26 @@ export function createTargetOutlineHighlighter(THREE, opts) {
     return removed;
   }
 
+  /* diff 기반 선택 — 유지 타겟은 셸·재질·flash 타이머 그대로, 빠진 타겟만 제거, 새 타겟만 부착. 반환 = 새 셸 수 */
   function setTargets(targets) {
     if (disposed) return 0;
-    clearTarget();
-    if (!Array.isArray(targets)) targets = targets ? [targets] : [];
+    const list = Array.isArray(targets) ? targets : (targets ? [targets] : []);
+    const wanted = [];
+    const wantedSet = new Set();
+    for (const t of list) {
+      if (!t || typeof t !== 'object' || typeof t.traverse !== 'function') continue;
+      if (wantedSet.has(t)) continue;
+      wantedSet.add(t);
+      wanted.push(t);
+    }
+    for (const target of Array.from(records.keys())) {
+      if (!wantedSet.has(target)) removeRecord(target);
+    }
+    const claimedNow = new Set();
     let added = 0;
-    for (const t of targets) {
-      if (!t || records.has(t)) continue;
-      const rec = buildRecord(t);
+    for (const t of wanted) {
+      if (records.has(t)) continue;
+      const rec = buildRecord(t, claimedNow);
       if (rec) added += rec.entries.length;
     }
     return added;
@@ -354,11 +406,33 @@ export function createTargetOutlineHighlighter(THREE, opts) {
     return setTargets(target ? [target] : []);
   }
 
+  /* 명시적 재부착 — 장비 교체·LOD/가시성 변경처럼 타겟 내부 구성이 바뀐 뒤 호출. 기존 레코드는 해제 후 재생성 */
+  function refresh(target) {
+    if (disposed) return 0;
+    if (target === undefined || target === null) {
+      const all = Array.from(records.keys());
+      for (const t of all) removeRecord(t);
+      const claimedNow = new Set();
+      let added = 0;
+      for (const t of all) {
+        const rec = buildRecord(t, claimedNow);
+        if (rec) added += rec.entries.length;
+      }
+      return added;
+    }
+    if (typeof target !== 'object' || typeof target.traverse !== 'function') return 0;
+    removeRecord(target);
+    const rec = buildRecord(target);
+    return rec ? rec.entries.length : 0;
+  }
+
   function flash(target, tNow, strength) {
     if (disposed) return 0;
     let rec = null;
-    if (target && typeof target === 'object' && records.has(target)) rec = records.get(target);
-    else if (!target && records.size === 1) rec = records.values().next().value;
+    if (target && typeof target === 'object') {
+      if (records.has(target)) rec = records.get(target);
+      else if (meshToRecord.has(target)) rec = meshToRecord.get(target);
+    } else if (!target && records.size === 1) rec = records.values().next().value;
     if (!rec) return 0;
     const start = isFiniteNum(tNow) ? tNow : time;
     const s = clamp(isFiniteNum(strength) ? strength : 1, 0, 2);
@@ -390,6 +464,7 @@ export function createTargetOutlineHighlighter(THREE, opts) {
       materials: activeMaterials,
       createdGeometries,
       createdMaterials,
+      skippedUnsupported,
       time,
     });
   }
@@ -438,6 +513,7 @@ export function createTargetOutlineHighlighter(THREE, opts) {
     groupAnchor: group, // API 균일용 빈 앵커(셸은 대상 메시 자식으로 부착됨)
     setTarget,
     setTargets,
+    refresh,
     clearTarget,
     clear: clearTarget,
     flash,
@@ -992,6 +1068,38 @@ export function createRealisticTreeBuilder(THREE, opts) {
   const leafTextures = {};
   const leafMaterials = {};
   const leafTextureInfo = {};
+  /* GPU 바람 유니폼 — 줄기와 잎이 같은 객체를 공유(setWind(0, hz) → 함께 정지) */
+  const windUniforms = {
+    uTime: { value: 0 },
+    uWindStrength: { value: windState.strength },
+    uWindHz: { value: windState.hz },
+    uWindDir: { value: new THREE.Vector2(cfg.windDir[0], cfg.windDir[1]) },
+  };
+  const LEAF_WIND_CACHE_KEY = 'v48_tree_leaf_wind_v1';
+  const TRUNK_WIND_CACHE_KEY = 'v48_tree_trunk_wind_v2';
+  const TRUNK_REF_STRENGTH = TREE_DEFAULTS.windStrength; // 0.24 — 이 세기에서 줄기 진폭은 기존 aWind 그대로
+  const MAX_RUNTIME_WIND = TREE_RANGES.windStrength.max; // 0.9 — setWind 상한(바운딩 확장에 사용)
+  const WIND_VERTEX_HEADER = 'uniform float uTime;\nuniform float uWindStrength;\nuniform float uWindHz;\n';
+  const LEAF_WIND_VERTEX_PATCH = [
+    '#include <begin_vertex>',
+    '{',
+    '  float v48w = uTime * uWindHz * 6.2831853;',
+    '  float v48sway = aLeafWind.y * uWindStrength;',
+    '  float v48wave = sin(v48w + aLeafWind.x) + 0.42 * sin(v48w * 2.17 + aLeafWind.x * 1.71 + 1.3);',
+    '  vec3 v48delta = vec3(',
+    '    v48sway * v48wave * uWindDir.x,',
+    '    v48sway * 0.2 * sin(v48w * 1.31 + aLeafWind.x * 0.7),',
+    '    v48sway * v48wave * uWindDir.y',
+    '  );',
+    '  #ifdef USE_INSTANCING',
+    '    mat3 v48A = mat3(instanceMatrix);',
+    '    vec3 v48localDelta = vec3(dot(v48A[0], v48delta), dot(v48A[1], v48delta), dot(v48A[2], v48delta)) / max(1e-6, dot(v48A[0], v48A[0]));',
+    '    transformed += v48localDelta;',
+    '  #else',
+    '    transformed += v48delta;',
+    '  #endif',
+    '}',
+  ].join('\n');
   for (const species of TREE_SPECIES) {
     const texInfo = generateLeafTextureData(species, cfg.leafTextureSize);
     let texture;
@@ -1027,17 +1135,25 @@ export function createRealisticTreeBuilder(THREE, opts) {
       depthWrite: true,
       fog: true,
     });
+    // GPU 잎 바람 — begin_vertex 뒤 aLeafWind[phase,weight]·uTime·uWindStrength·uWindHz·uWindDir 로 delta 계산,
+    // instanceMatrix 선형부의 역변환으로 로컬 transformed 에 적용(회전·스케일 비틀림 0). instanceMatrix 는 정적.
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = windUniforms.uTime;
+      shader.uniforms.uWindStrength = windUniforms.uWindStrength;
+      shader.uniforms.uWindHz = windUniforms.uWindHz;
+      shader.uniforms.uWindDir = windUniforms.uWindDir;
+      shader.vertexShader = WIND_VERTEX_HEADER + 'uniform vec2 uWindDir;\nattribute vec2 aLeafWind;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        LEAF_WIND_VERTEX_PATCH
+      );
+    };
+    mat.customProgramCacheKey = () => LEAF_WIND_CACHE_KEY;
     ownedMaterials.add(mat);
     created.materials += 1;
     leafMaterials[species] = mat;
   }
 
-  const leafCardGeometry = createLeafCardGeometry(THREE);
-  ownedGeometries.add(leafCardGeometry);
-  created.geometries += 1;
-
-  /* ── 줄기 머지 재질 + aWind 정점 셰이더 바람 ── */
-  const windUniform = { value: 0 };
+  /* ── 줄기 머지 재질 + aWind 정점 셰이더 바람 (잎과 동일 uTime·uWindStrength·uWindHz 유니폼 공유) ── */
   const trunkMaterial = new THREE.MeshStandardMaterial({
     name: 'V48TreeBarkMerged',
     vertexColors: true,
@@ -1047,16 +1163,22 @@ export function createRealisticTreeBuilder(THREE, opts) {
     fog: true,
   });
   trunkMaterial.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = windUniform;
-    shader.vertexShader = 'uniform float uTime;\nattribute float aWind;\n' + shader.vertexShader.replace(
+    shader.uniforms.uTime = windUniforms.uTime;
+    shader.uniforms.uWindStrength = windUniforms.uWindStrength;
+    shader.uniforms.uWindHz = windUniforms.uWindHz;
+    shader.vertexShader = WIND_VERTEX_HEADER + 'attribute float aWind;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
       '#include <begin_vertex>\n' +
+      '{\n' +
+      '  float v48w = uTime * uWindHz * 6.2831853;\n' +
+      '  float v48gain = uWindStrength / ' + TRUNK_REF_STRENGTH.toFixed(4) + ';\n' +
       '  float v48WindPhase = transformed.x * 0.21 + transformed.z * 0.17;\n' +
-      '  transformed.x += sin(uTime * 0.9 + v48WindPhase + transformed.y * 0.35) * aWind;\n' +
-      '  transformed.z += cos(uTime * 0.7 + v48WindPhase * 1.3 + transformed.y * 0.3) * aWind * 0.6;'
+      '  transformed.x += sin(v48w + v48WindPhase + transformed.y * 0.35) * aWind * v48gain;\n' +
+      '  transformed.z += cos(v48w * 1.11 + v48WindPhase * 1.3 + transformed.y * 0.3) * aWind * 0.6 * v48gain;\n' +
+      '}'
     );
   };
-  trunkMaterial.customProgramCacheKey = () => 'v48_tree_trunk_wind_v1';
+  trunkMaterial.customProgramCacheKey = () => TRUNK_WIND_CACHE_KEY;
   ownedMaterials.add(trunkMaterial);
   created.materials += 1;
 
@@ -1107,7 +1229,7 @@ export function createRealisticTreeBuilder(THREE, opts) {
     for (const mesh of builtMeshes) {
       if (mesh.parent) mesh.parent.remove(mesh);
       const geo = mesh.geometry;
-      if (geo && geo !== leafCardGeometry && ownedGeometries.has(geo)) {
+      if (geo && ownedGeometries.has(geo)) {
         try { geo.dispose(); } catch (_) { /* 무시 */ }
         ownedGeometries.delete(geo);
       }
@@ -1116,6 +1238,44 @@ export function createRealisticTreeBuilder(THREE, opts) {
       }
     }
     builtMeshes = [];
+  }
+
+  /* r147 Frustum.intersectsObject 는 geometry.boundingSphere 만 본다(인스턴스 행렬 미반영).
+     종별 잎 카드 지오메트리에 인스턴스 카드 배치 + setWind 상한(0.9)까지의 최대 바람 이동량을 포함한
+     boundingSphere/boundingBox 를 직접 기록해야 프러스텀 컬링이 정확해진다. */
+  function writeLeafBounds(geometry, mesh, list) {
+    geometry.computeBoundingSphere();
+    const base = geometry.boundingSphere;
+    const baseCenter = new THREE.Vector3().copy(base.center);
+    const baseRadius = base.radius;
+    const _m = new THREE.Matrix4();
+    const _c = new THREE.Vector3();
+    const min = new THREE.Vector3(Infinity, Infinity, Infinity);
+    const max = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
+    const items = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const it = list[i];
+      mesh.getMatrixAt(i, _m);
+      _c.copy(baseCenter).applyMatrix4(_m);
+      // 최대 바람 delta 크기 = weight * strength * sqrt(1.42^2 + 0.2^2) ≈ weight * strength * 1.434
+      const windMargin = it.weight * MAX_RUNTIME_WIND * 1.434;
+      const r = baseRadius * it.scale + windMargin;
+      items.push({ x: _c.x, y: _c.y, z: _c.z, r });
+      if (_c.x - r < min.x) min.x = _c.x - r;
+      if (_c.x + r > max.x) max.x = _c.x + r;
+      if (_c.y - r < min.y) min.y = _c.y - r;
+      if (_c.y + r > max.y) max.y = _c.y + r;
+      if (_c.z - r < min.z) min.z = _c.z - r;
+      if (_c.z + r > max.z) max.z = _c.z + r;
+    }
+    const center = new THREE.Vector3().addVectors(min, max).multiplyScalar(0.5);
+    let radius = 0;
+    for (const it of items) {
+      const d = Math.hypot(it.x - center.x, it.y - center.y, it.z - center.z) + it.r;
+      if (d > radius) radius = d;
+    }
+    geometry.boundingSphere = new THREE.Sphere(center, radius);
+    geometry.boundingBox = new THREE.Box3(min, max);
   }
 
   function build() {
@@ -1224,7 +1384,16 @@ export function createRealisticTreeBuilder(THREE, opts) {
       merged.setAttribute('aWind', new THREE.Float32BufferAttribute(trunkWind, 1));
       merged.computeBoundingSphere();
       merged.computeBoundingBox();
+      // 줄기 바람 최대 이동량만큼 바운딩 확장(프러스텀 컬링 안전 여유)
+      let maxTrunkWind = 0;
+      for (let i = 0; i < trunkWind.length; i += 1) if (trunkWind[i] > maxTrunkWind) maxTrunkWind = trunkWind[i];
+      const trunkMargin = maxTrunkWind * (MAX_RUNTIME_WIND / TRUNK_REF_STRENGTH) * 1.2;
+      if (trunkMargin > 0) {
+        merged.boundingSphere.radius += trunkMargin;
+        merged.boundingBox.expandByScalar(trunkMargin);
+      }
       const trunkMesh = new THREE.Mesh(merged, trunkMaterial);
+      trunkMesh.frustumCulled = true;
       trunkMesh.name = 'V48TreeTrunkMesh';
       trunkMesh.castShadow = true;
       trunkMesh.receiveShadow = true;
@@ -1236,19 +1405,33 @@ export function createRealisticTreeBuilder(THREE, opts) {
       trunkTriangles = trunkVertices / 3;
     }
 
-    // ④ 종별 잎 InstancedMesh (인스턴스 컬러 틴트)
+    // ④ 종별 잎 InstancedMesh (인스턴스 컬러 틴트) — 종별 독립 leafCardGeometry 에 aLeafWind 1회 업로드,
+    //    instanceMatrix 는 정적(바람은 onBeforeCompile 정점 셰이더의 uniform 으로만).
     const speciesMeshes = {};
     let totalLeafClusters = 0;
     const _color = new THREE.Color();
     for (const species of TREE_SPECIES) {
       const list = speciesInstances[species];
       if (list.length === 0) continue;
-      const inst = new THREE.InstancedMesh(leafCardGeometry, leafMaterials[species], list.length);
+      const cardGeo = createLeafCardGeometry(THREE);
+      cardGeo.name = 'V48LeafCardGeometry_' + species;
+      const leafWindData = new Float32Array(list.length * 2);
+      for (let i = 0; i < list.length; i += 1) {
+        leafWindData[i * 2] = list[i].phase;
+        leafWindData[i * 2 + 1] = list[i].weight;
+      }
+      const leafWindAttr = new THREE.InstancedBufferAttribute(leafWindData, 2);
+      leafWindAttr.setUsage(THREE.StaticDrawUsage);
+      leafWindAttr.needsUpdate = true;
+      cardGeo.setAttribute('aLeafWind', leafWindAttr);
+      ownedGeometries.add(cardGeo);
+      created.geometries += 1;
+      const inst = new THREE.InstancedMesh(cardGeo, leafMaterials[species], list.length);
       inst.name = 'V48TreeLeaves_' + species;
       inst.castShadow = false;
       inst.receiveShadow = false;
-      inst.frustumCulled = false;
-      inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      inst.frustumCulled = true;
+      inst.instanceMatrix.setUsage(THREE.StaticDrawUsage);
       for (let i = 0; i < list.length; i += 1) {
         const it = list[i];
         _mid.set(it.px, it.py, it.pz);
@@ -1261,6 +1444,7 @@ export function createRealisticTreeBuilder(THREE, opts) {
       }
       inst.instanceMatrix.needsUpdate = true;
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      writeLeafBounds(cardGeo, inst, list);
       inst.userData.v48Species = species;
       inst.userData.v48Instances = list;
       group.add(inst);
@@ -1270,40 +1454,20 @@ export function createRealisticTreeBuilder(THREE, opts) {
     }
     built = true;
     // 빌드 직후 기준 자세(= update(0) 없이)도 바람 0 상태로 둔다
-    windUniform.value = 0;
+    windUniforms.uTime.value = 0;
+    windUniforms.uWindStrength.value = windState.strength;
+    windUniforms.uWindHz.value = windState.hz;
+    windUniforms.uWindDir.value.set(cfg.windDir[0], cfg.windDir[1]);
     return getStats();
   }
 
+  /* update(t) — GPU 바람 유니폼만 갱신. instanceMatrix 는 건드리지 않는다(needsUpdate 0회 · 업로드 0B). */
   function update(t) {
     if (disposed || !isFiniteNum(t)) return false;
     time = t;
-    windUniform.value = t;
-    if (!built) return true;
-    const w = windState.hz * TAU * t;
-    const dx = cfg.windDir[0], dz = cfg.windDir[1];
-    const _p = new THREE.Vector3();
-    const _q = new THREE.Quaternion();
-    const _s = new THREE.Vector3();
-    const _m = new THREE.Matrix4();
-    for (const mesh of builtMeshes) {
-      if (!mesh.isInstancedMesh) continue;
-      const list = mesh.userData.v48Instances;
-      if (!list) continue;
-      for (let i = 0; i < list.length; i += 1) {
-        const it = list[i];
-        const sway = it.weight * windState.strength;
-        const wave = Math.sin(w + it.phase) + 0.42 * Math.sin(w * 2.17 + it.phase * 1.71 + 1.3);
-        const ox = sway * wave * dx;
-        const oz = sway * wave * dz;
-        const oy = sway * 0.2 * Math.sin(w * 1.31 + it.phase * 0.7);
-        _p.set(it.px + ox, it.py + oy, it.pz + oz);
-        _q.set(it.qx, it.qy, it.qz, it.qw);
-        _s.set(it.scale, it.scale, it.scale);
-        _m.compose(_p, _q, _s);
-        mesh.setMatrixAt(i, _m);
-      }
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+    windUniforms.uTime.value = t;
+    windUniforms.uWindStrength.value = windState.strength;
+    windUniforms.uWindHz.value = windState.hz;
     return true;
   }
 
@@ -1391,11 +1555,15 @@ export function createRealisticTreeBuilder(THREE, opts) {
     addTrees,
     build,
     update,
-    setWind(strength, hz) { // 선택적 런타임 미세 조정(잘못된 입력 무시)
+    setWind(strength, hz) { // 선택적 런타임 미세 조정(잘못된 입력 무시) — 줄기·잎 공유 유니폼에 즉시 반영
       if (disposed) return false;
       let ok = false;
-      if (isFiniteNum(strength) && strength >= 0 && strength <= 0.9) { windState.strength = strength; ok = true; }
-      if (isFiniteNum(hz) && hz >= 0.05 && hz <= 3) { windState.hz = hz; ok = true; }
+      if (isFiniteNum(strength) && strength >= 0 && strength <= TREE_RANGES.windStrength.max) { windState.strength = strength; ok = true; }
+      if (isFiniteNum(hz) && hz >= TREE_RANGES.windHz.min && hz <= TREE_RANGES.windHz.max) { windState.hz = hz; ok = true; }
+      if (ok) {
+        windUniforms.uWindStrength.value = windState.strength;
+        windUniforms.uWindHz.value = windState.hz;
+      }
       return ok;
     },
     getTreeCount,

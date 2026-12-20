@@ -10,7 +10,9 @@
 //  · 잎 텍스처: 절차 DataTexture 3종(참나무·소나무·자작나무) — 결정론 · 알파 커버리지 · 녹색 우세 · 수종별 차이
 //  · 나무 빌더: addTree fail-closed · 3종 9그루 build · 줄기 머지 1드로우콜 + 종별 InstancedMesh 3드로우콜 ·
 //    버텍스 컬러/aWind · 잎 카드 세로 교차 · 인스턴스 컬러 · 비대칭(치우침) · 시드 결정론/차이 · 재빌드 ·
-//    update(t) 바람 행렬 변화·동일 t 결정론 · NaN 무시 · setWind · 줄기 onBeforeCompile 패치 · dispose 1회(멱등)
+//    GPU 바람(onBeforeCompile·aLeafWind·역선형 역변환·정적 instanceMatrix) · 줄기/잎 유니폼 계약 공유 · setWind(0) 정지 ·
+//    프러스텀 컬링(frustumCulled·r147 boundingSphere 확장) · NaN 무시 · dispose 1회(멱등) ·
+//    반례: 계층 중복 선택 · 반복 선택 flash 유지 · diff 추가/제거 · refresh · InstancedMesh/morph 스킵 · 소유권 검증
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import M, {
@@ -64,7 +66,7 @@ check('소스: eval/new Function 없음', !/\beval\s*\(/.test(SOURCE) && !/new F
 check('소스: import 문 없음(THREE 주입식 독립 모듈)', !/^\s*import\s/m.test(SOURCE));
 check('소스: require 문 없음', !/\brequire\s*\(/.test(SOURCE));
 check('MODULE_ID', MODULE_ID === 'darkchoco_v48_visuals');
-check('MODULE_VERSION', MODULE_VERSION === '48.0.0');
+check('MODULE_VERSION', MODULE_VERSION === '48.1.0');
 check('default export 에 주요 API 존재', !!M && M.createTargetOutlineHighlighter === createTargetOutlineHighlighter
   && M.createRealisticTreeBuilder === createRealisticTreeBuilder && M.generateLeafTextureData === generateLeafTextureData
   && M.OUTLINE_DEFAULTS === OUTLINE_DEFAULTS && M.TREE_SPECS === TREE_SPECS && M.OUTLINE_SHADER === OUTLINE_SHADER);
@@ -207,11 +209,16 @@ function buildMonster() {
   st = o.getStats();
   check('교체 후 통계: shells 3 · materials 1 · geometries 3', st.shells === 3 && st.materials === 1 && st.geometries === 3 && st.targets === 1);
 
-  // 다중 타겟(setTargets) — 타겟별 재질 1개씩
+  // 다중 타겟(setTargets) — 타겟별 재질 1개씩 · m2 는 유지(diff)되어 새 셸은 m3 몫 3개만
   const m3 = buildMonster();
+  const m2ShellsBefore = [];
+  m2.root.traverse((obj) => { if (obj.userData && obj.userData.__v48OutlineShell) m2ShellsBefore.push(obj); });
   const addedMany = o.setTargets([m2.root, m3.root]);
   st = o.getStats();
-  check('setTargets 2타겟: 셸 6 · targets 2 · 재질 2 · geom 6', addedMany === 6 && st.targets === 2 && st.shells === 6 && st.materials === 2 && st.geometries === 6);
+  const m2ShellsKept = [];
+  m2.root.traverse((obj) => { if (obj.userData && obj.userData.__v48OutlineShell) m2ShellsKept.push(obj); });
+  check('setTargets 2타겟(diff): 유지 m2 셸 동일 · 새 셸 3(m3) · 셸 6 · targets 2 · 재질 2 · geom 6', addedMany === 3 && st.targets === 2 && st.shells === 6 && st.materials === 2 && st.geometries === 6
+    && m2ShellsBefore.length === 3 && m2ShellsKept.length === 3 && m2ShellsKept.every((s, i) => s === m2ShellsBefore[i]));
   o.clearTarget();
   st = o.getStats();
   check('clearTarget: targets 0 · shells 0 · 재질/지오 0 · 메시 원상', st.targets === 0 && st.shells === 0 && st.materials === 0 && st.geometries === 0
@@ -270,6 +277,147 @@ function buildMonster() {
   o.dispose();
   check('SkinnedMesh 하이라이터 dispose 후 셸 0', skinned.children.length === 0);
 }
+/* ── 반례 회귀: 계층 중복 · 반복 선택 flash 유지 · diff 추가/제거 · refresh · 지원 제외 스킵 · 소유권 ── */
+function collectShells(root) {
+  const out = [];
+  root.traverse((obj) => { if (obj.userData && obj.userData.__v48OutlineShell) out.push(obj); });
+  return out;
+}
+{
+  // ① 상위 Group + 하위 Mesh 동시 선택 → 동일 메시에 셸 1개(중복 0)
+  const m = buildMonster();
+  const o = createTargetOutlineHighlighter(THREE, { hitDuration: 0.26 });
+  const n1 = o.setTargets([m.root, m.body]);
+  check('계층 중복(root+body): 고유 메시 3개에 셸 3 · body 셸 1개', n1 === 3 && o.getStats().shells === 3
+    && m.body.children.filter((c) => c.userData && c.userData.__v48OutlineShell).length === 1);
+  const n2 = o.setTargets([m.body, m.root]);
+  check('계층 중복 역순(body+root): 새 셸 0(유지) · 여전히 셸 3 · body 셸 1개(중복 0)', n2 === 0 && o.getStats().shells === 3
+    && m.body.children.filter((c) => c.userData && c.userData.__v48OutlineShell).length === 1);
+  check('중복 계층: 모든 셸 수 == 고유 셸 메시 수 · 셸 자신을 다시 순회하지 않음', (() => {
+    const meshes = new Set();
+    let dual = 0;
+    m.root.traverse((obj) => {
+      if (!obj.isMesh) return;
+      const sc = obj.children.filter((c) => c.userData && c.userData.__v48OutlineShell).length;
+      if (sc > 1) dual += 1;
+      if (sc === 1) meshes.add(obj);
+    });
+    return dual === 0 && meshes.size === 3;
+  })());
+
+  // ② 동일 타겟 반복 선택 = diff(idempotent) · 셸 객체 동일 · flash 타이머 보존 · 지오 dispose 0 · 생성 0
+  o.update(5.0);
+  o.flash(m.root, 5.0, 1.0);
+  o.update(5.1);
+  const shellsBefore = collectShells(m.root);
+  const flashAt51 = shellsBefore[0].material.uniforms.uFlash.value;
+  const createdBefore = o.getStats().createdGeometries;
+  let repeatDisposed = 0;
+  shellsBefore[0].geometry.addEventListener('dispose', () => { repeatDisposed += 1; });
+  const nRep1 = o.setTarget(m.root);
+  const nRep2 = o.setTargets([m.root, m.body]);
+  const shellsAfter = collectShells(m.root);
+  o.update(5.2);
+  const flashAt52 = shellsAfter[0].material.uniforms.uFlash.value;
+  const expectAt51 = 1 - 0.1 / 0.26;
+  const expectAt52 = 1 - 0.2 / 0.26;
+  check('반복 선택 setTarget/setTargets: 새 셸 0 · 셸 객체·재질 동일 · createdGeometries 증가 0 · dispose 0',
+    nRep1 === 0 && nRep2 === 0 && shellsAfter.length === 3 && shellsAfter.every((s, i) => s === shellsBefore[i])
+    && o.getStats().createdGeometries === createdBefore && repeatDisposed === 0);
+  check('반복 선택 중 flash 타이머 보존(5.0 flash → 5.1 ≈0.615 → 재선택 → 5.2 ≈0.231 · 리셋 0)',
+    near(flashAt51, expectAt51, 1e-6) && near(flashAt52, expectAt52, 1e-6) && flashAt52 > 0 && flashAt52 < flashAt51,
+    `t5.1=${flashAt51.toFixed(4)} t5.2=${flashAt52.toFixed(4)}`);
+
+  // ③ diff 추가/제거 — 유지 타겟은 그대로, 빠진 타겟만 제거·해제, 새 타겟만 부착
+  const m2 = buildMonster();
+  const addM2 = o.setTargets([m.root, m2.root]);
+  const shellsRootKept = collectShells(m.root);
+  check('diff 추가: m2 셸 3개만 새로 부착 · m.root 셸 그대로 · targets 2 · shells 6',
+    addM2 === 3 && o.getStats().targets === 2 && o.getStats().shells === 6
+    && shellsRootKept.length === 3 && shellsRootKept.every((s, i) => s === shellsBefore[i]));
+  const shellsM2Before = collectShells(m2.root);
+  let rootGeoDisposed = 0;
+  shellsRootKept[0].geometry.addEventListener('dispose', () => { rootGeoDisposed += 1; });
+  // m.root 제거만 요청
+  const addOnlyM2 = o.setTargets([m2.root]);
+  const shellsM2Kept = collectShells(m2.root);
+  check('diff 제거: 빠진 m.root 셸 3 해제(지오 dispose 1) · 유지 m2 셸·지오 그대로 · 새 셸 0 · shells 3',
+    addOnlyM2 === 0 && o.getStats().targets === 1 && o.getStats().shells === 3
+    && collectShells(m.root).length === 0 && rootGeoDisposed === 1
+    && shellsM2Kept.length === 3 && shellsM2Kept.every((s, i) => s === shellsM2Before[i]));
+
+  // ④ refresh(target) — 명시적 재부착: 이전 셸/지오 해제, 새 셸 생성, flash 초기화
+  o.update(6.0); o.flash(m2.root, 6.0, 1.0); o.update(6.05);
+  check('refresh 전 m2 uFlash > 0', shellsM2Kept[0].material.uniforms.uFlash.value > 0.7);
+  let oldM2GeoDisposed = 0;
+  for (const s of shellsM2Kept) s.geometry.addEventListener('dispose', () => { oldM2GeoDisposed += 1; });
+  const nRefresh = o.refresh(m2.root);
+  const shellsM2New = collectShells(m2.root);
+  check('refresh(m2): 셸 3 재생성 · 이전 셸과 다른 객체 · 이전 지오 3 dispose · flash 0 리셋',
+    nRefresh === 3 && shellsM2New.length === 3 && shellsM2New.every((s) => !shellsM2Kept.includes(s))
+    && oldM2GeoDisposed === 3 && shellsM2New[0].material.uniforms.uFlash.value === 0);
+  // 내부 계층 변경(새 메시 추가) — setTargets(diff)는 반영하지 않고 refresh만 반영
+  const extraMesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial({ color: 0x777777 }));
+  m2.root.add(extraMesh);
+  const nDiffAgain = o.setTargets([m2.root]);
+  check('diff 는 타겟 내부 새 메시를 자동 부착하지 않음(셸 3 유지) · 대상 변경 후 refresh 필요',
+    nDiffAgain === 0 && collectShells(m2.root).length === 3 && extraMesh.children.length === 0);
+  const nRefresh2 = o.refresh(m2.root);
+  check('refresh(m2): 새 메시까지 재부착(셸 4 · extraMesh 셸 1)',
+    nRefresh2 === 4 && collectShells(m2.root).length === 4 && extraMesh.children.length === 1 && o.getStats().shells === 4);
+  // refresh() 무인자 = 등록된 모든 타겟 재부착
+  const m3r = buildMonster();
+  o.setTargets([m2.root, m3r.root]);
+  const nAll = o.refresh();
+  check('refresh() 무인자: 등록 타겟 모두 재부착(4+3=7) · targets 2', nAll === 7 && o.getStats().targets === 2 && o.getStats().shells === 7);
+  o.dispose();
+  check('반례 블록 dispose 후 잔여 셸 0 · 지오 0 · 재질 0', collectShells(m.root).length === 0 && collectShells(m2.root).length === 0
+    && o.getStats().geometries === 0 && o.getStats().materials === 0);
+}
+{
+  // ⑤ 지원 제외 — InstancedMesh · morph 대상은 셸을 만들지 않고 스킵
+  const g = new THREE.Group();
+  const normal = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshStandardMaterial({ color: 0x888888 }));
+  const instanced = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshStandardMaterial({ color: 0x888888 }), 3);
+  instanced.setMatrixAt(0, new THREE.Matrix4()); instanced.setMatrixAt(1, new THREE.Matrix4().makeTranslation(0.5, 0, 0)); instanced.setMatrixAt(2, new THREE.Matrix4().makeTranslation(1, 0, 0));
+  instanced.instanceMatrix.needsUpdate = true;
+  const morphGeo = new THREE.BoxGeometry(0.5, 0.5, 0.5);
+  morphGeo.morphAttributes.position = [new THREE.Float32BufferAttribute(new Float32Array(morphGeo.attributes.position.count * 3), 3)];
+  const morphMesh = new THREE.Mesh(morphGeo, new THREE.MeshStandardMaterial({ color: 0x888888 }));
+  morphMesh.updateMorphTargets();
+  const morphOnly = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshStandardMaterial({ color: 0x888888 }));
+  morphOnly.morphTargetInfluences = [0];
+  g.add(normal, instanced, morphMesh, morphOnly);
+  const o2 = createTargetOutlineHighlighter(THREE);
+  const add = o2.setTarget(g);
+  check('지원 제외 스킵: InstancedMesh·morph(지오/영향배열) 제외하고 일반 메시만 셸 1 · skippedUnsupported 3',
+    add === 1 && o2.getStats().shells === 1 && o2.getStats().skippedUnsupported === 3
+    && normal.children.filter((c) => c.userData && c.userData.__v48OutlineShell).length === 1
+    && instanced.children.length === 0 && morphMesh.children.length === 0 && morphOnly.children.length === 0);
+  const addInstOnly = o2.setTarget(instanced);
+  check('InstancedMesh 단독 타겟: 셸 0 · targets 0 (레코드 미생성)', addInstOnly === 0 && o2.getStats().targets === 0 && o2.getStats().shells === 0);
+  // 스킨 + morph 혼합은 morph 쪽만 스킵되고 스킨은 정상
+  o2.dispose();
+}
+{
+  // ⑥ 소유권 검증 — 외부에서 셸이 이탈/이동된 뒤에도 정확히 1회 해제, 예외 없음
+  const m = buildMonster();
+  const o3 = createTargetOutlineHighlighter(THREE);
+  o3.setTarget(m.root);
+  const shells = collectShells(m.root);
+  const bodyShell = m.body.children.find((c) => c.userData && c.userData.__v48OutlineShell);
+  let bodyCloneDisposed = 0;
+  bodyShell.geometry.addEventListener('dispose', () => { bodyCloneDisposed += 1; });
+  m.body.remove(bodyShell); // 외부 코드가 셸을 떼어냈다
+  let cleared = 0, threw = false;
+  try { cleared = o3.clearTarget(); } catch (_) { threw = true; }
+  const cleared2 = o3.clearTarget();
+  check('소유권: 외부에서 이탈된 셸도 clearTarget 이 정확히 1회 해제 · removeRecord 카운트 = 셸 수 · 잔여 0 · 예외 0',
+    !threw && cleared === shells.length && cleared2 === 0 && bodyCloneDisposed === 1
+    && o3.getStats().shells === 0 && o3.getStats().geometries === 0 && o3.getStats().materials === 0);
+  const rep = o3.dispose();
+  check('소유권 블록 dispose: 보고서 errors 0 · 생성 지오/재질 = 해제 수', rep.errors === 0 && bodyCloneDisposed === 1);
+}
 
 /* ════════════════ 4. 절차 알파 잎 텍스처 ════════════════ */
 {
@@ -315,8 +463,8 @@ const treePlan = [
 ];
 {
   const b = createRealisticTreeBuilder(THREE, { seed: 4801, windStrength: 0.26, windHz: 0.34, alphaTest: 0.42, windDir: [1, 0.3] });
-  check('builder 생성: 텍스처 3 · 재질 4(잎3+줄기1) · 잎 카드 지오 1', Object.keys(b.leafTextureInfo).length === 3
-    && b.getStats().textures === 3 && b.getStats().materials === 4 && b.getStats().geometries === 1 && b.getStats().built === false);
+  check('builder 생성: 텍스처 3 · 재질 4(잎3+줄기1) · 잎 카드 지오 0(build 때 종별 생성)', Object.keys(b.leafTextureInfo).length === 3
+    && b.getStats().textures === 3 && b.getStats().materials === 4 && b.getStats().geometries === 0 && b.getStats().built === false);
   check('leafTextureInfo: 3종 size 128 · covered > 0', TREE_SPECIES.every((s) => b.leafTextureInfo[s].size === 128 && b.leafTextureInfo[s].covered > 1000));
   throwsType(() => b.addTree({ x: 0, z: 0, nope: 1 }), TypeError, 'addTree 알 수 없는 키 → TypeError');
   throwsType(() => b.addTree({ x: 0, z: 0, species: 'maple' }), TypeError, 'addTree 잘못된 수종 → TypeError');
@@ -332,7 +480,7 @@ const treePlan = [
   check('잎 클러스터: 종별 > 10 · 합계 = 종별 합 · 150 이상', TREE_SPECIES.every((s) => st.speciesClusters[s] > 30)
     && st.leafClusters === st.speciesClusters.oak + st.speciesClusters.pine + st.speciesClusters.birch && st.leafClusters >= 150, JSON.stringify(st.speciesClusters));
   check('줄기 머지: 버텍스 4000+ · 삼각형 = 버텍스/3', st.trunkVertices > 4000 && st.trunkTriangles === st.trunkVertices / 3);
-  check('라이브 지오 2(줄기 머지+잎 카드) · 재질 4 · 텍스처 3', st.geometries === 2 && st.materials === 4 && st.textures === 3);
+  check('라이브 지오 4(줄기 머지 1 + 종별 독립 잎 카드 3) · 재질 4 · 텍스처 3', st.geometries === 4 && st.materials === 4 && st.textures === 3);
 
   const trunkMesh = b.group.children.find((c) => !c.isInstancedMesh);
   const ta = trunkMesh.geometry.attributes;
@@ -349,13 +497,18 @@ const treePlan = [
   const instMeshes = b.group.children.filter((c) => c.isInstancedMesh);
   check('InstancedMesh 3개(종별 1) · 이름 · count = speciesClusters', instMeshes.length === 3
     && TREE_SPECIES.every((sp) => { const mesh = instMeshes.find((m) => m.userData.v48Species === sp); return !!mesh && mesh.count === st.speciesClusters[sp]; }));
-  check('잎 카드 지오: 교차 세로 카드(정점 12 · 삼각형 6) · 높이/폭 1m', (() => {
+  check('잎 카드 지오: 교차 세로 카드(정점 12 · 삼각형 6) · 높이/폭 1m (템플릿 버텍스 기준)', (() => {
     const geo = instMeshes[0].geometry;
     const pos = geo.attributes.position;
-    geo.computeBoundingBox();
-    const gb = geo.boundingBox;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < pos.count; i += 1) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    }
     return pos.count === 12 && geo.index.count === 18 && !!(geo.attributes.uv && geo.attributes.normal)
-      && (gb.max.y - gb.min.y) > 0.95 && (gb.max.x - gb.min.x) > 0.95 && (gb.max.z - gb.min.z) > 0.95;
+      && (maxY - minY) > 0.95 && (maxX - minX) > 0.95 && (maxZ - minZ) > 0.95;
   })());
   check('잎 재질: alphaTest 옵션 반영 · DoubleSide · 불투명 알파컷 · DataTexture map · sRGB',
     instMeshes.every((m) => near(m.material.alphaTest, 0.42) && m.material.transparent === false
@@ -416,36 +569,117 @@ const treePlan = [
   check('비대칭: 참나무 수관 무게중심·줄기 바운딩이 축에서 치우침', Math.hypot(cx, cz) > 0.03 || trunkOffset > 0.03, `canopyOff=${Math.hypot(cx, cz).toFixed(3)} trunkOff=${trunkOffset.toFixed(3)}`);
   b4.dispose();
 
-  // 바람 — update(t) 인스턴스 행렬 변화 · 같은 t 결정론 · NaN 무시 · 줄기 셰이더 유니폼
+  // 바람 — GPU uniform(onBeforeCompile) · instanceMatrix 정적(업로드 0회) · 수식 수학 검증 · 줄기/잎 계약 통일
   const windMesh = instMeshes.find((m) => m.userData.v48Species === 'oak');
+  const leafMat = windMesh.material;
+  const fakeLeaf = { uniforms: {}, vertexShader: '#include <begin_vertex>\nvoid main() {}\n' };
+  leafMat.onBeforeCompile(fakeLeaf);
+  check('잎 onBeforeCompile: uTime·uWindStrength·uWindHz·uWindDir 주입 · aLeafWind vec2 · 역선형 변환 식 · 캐시키',
+    !!fakeLeaf.uniforms.uTime && !!fakeLeaf.uniforms.uWindStrength && !!fakeLeaf.uniforms.uWindHz && !!fakeLeaf.uniforms.uWindDir
+    && fakeLeaf.vertexShader.includes('uniform float uWindStrength;') && fakeLeaf.vertexShader.includes('uniform float uWindHz;')
+    && fakeLeaf.vertexShader.includes('attribute vec2 aLeafWind;')
+    && fakeLeaf.vertexShader.includes('aLeafWind.y * uWindStrength')
+    && fakeLeaf.vertexShader.includes('mat3(instanceMatrix)')
+    && fakeLeaf.vertexShader.includes('dot(v48A[0], v48delta), dot(v48A[1], v48delta), dot(v48A[2], v48delta)')
+    && fakeLeaf.vertexShader.includes('/ max(1e-6, dot(v48A[0], v48A[0]))')
+    && fakeLeaf.vertexShader.includes('transformed += v48localDelta;')
+    && typeof leafMat.customProgramCacheKey === 'function' && leafMat.customProgramCacheKey() === 'v48_tree_leaf_wind_v1');
+  check('잎 3종·줄기 모두 onBeforeCompile + 캐시키 분리(잎 v1 · 줄기 v2)', instMeshes.every((m) => typeof m.material.onBeforeCompile === 'function' && m.material.customProgramCacheKey() === 'v48_tree_leaf_wind_v1')
+    && trunkMesh.material.customProgramCacheKey() === 'v48_tree_trunk_wind_v2');
+
+  const matVer0 = windMesh.instanceMatrix.version;
+  const matHash0 = hashBytes(new Uint8Array(windMesh.instanceMatrix.array.buffer, windMesh.instanceMatrix.array.byteOffset, windMesh.instanceMatrix.array.byteLength));
   const before = new THREE.Matrix4(); windMesh.getMatrixAt(0, before);
-  check('update(1.37) true', b.update(1.37) === true);
+  check('잎 인스턴스: instanceMatrix StaticDrawUsage · aLeafWind InstancedBufferAttribute(vec2) Static · count 일치', windMesh.instanceMatrix.usage === THREE.StaticDrawUsage
+    && windMesh.geometry.attributes.aLeafWind instanceof THREE.InstancedBufferAttribute
+    && windMesh.geometry.attributes.aLeafWind.itemSize === 2 && windMesh.geometry.attributes.aLeafWind.count === windMesh.count
+    && windMesh.geometry.attributes.aLeafWind.usage === THREE.StaticDrawUsage);
+  check('종별 독립 leafCardGeometry: 3종 지오·aLeafWind 서로 다름 · 이름 매핑', instMeshes.length === 3
+    && new Set(instMeshes.map((m) => m.geometry)).size === 3 && new Set(instMeshes.map((m) => m.geometry.attributes.aLeafWind)).size === 3
+    && TREE_SPECIES.every((sp) => { const mesh = instMeshes.find((m) => m.userData.v48Species === sp); return mesh.name === 'V48TreeLeaves_' + sp && mesh.geometry.name === 'V48LeafCardGeometry_' + sp; }));
+  check('aLeafWind 값 = 인스턴스 phase·weight (Float32 일치)', (() => {
+    let ok = true;
+    for (const mesh of instMeshes) {
+      const attr = mesh.geometry.attributes.aLeafWind; const list = mesh.userData.v48Instances;
+      for (let i = 0; i < list.length; i += 1) {
+        if (Math.abs(attr.getX(i) - list[i].phase) > 1e-4 || Math.abs(attr.getY(i) - list[i].weight) > 1e-5) { ok = false; break; }
+      }
+    }
+    return ok;
+  })());
+
+  check('update(1.37) → 잎 uniform uTime 1.37 · uWindStrength 0.26 · uWindHz 0.34 · uWindDir 정규화 [1,0.3]', b.update(1.37) === true
+    && near(fakeLeaf.uniforms.uTime.value, 1.37) && near(fakeLeaf.uniforms.uWindStrength.value, 0.26)
+    && near(fakeLeaf.uniforms.uWindHz.value, 0.34) && near(fakeLeaf.uniforms.uWindDir.value.x, 0.957826, 1e-4) && near(fakeLeaf.uniforms.uWindDir.value.y, 0.287348, 1e-4));
   const after = new THREE.Matrix4(); windMesh.getMatrixAt(0, after);
-  let delta = 0;
-  for (let i = 0; i < 16; i += 1) delta += Math.abs(after.elements[i] - before.elements[i]);
-  check('바람: update(t) 로 잎 인스턴스 행렬 이동(Δ > 0.01) · 유한', delta > 0.01 && allFinite(after.elements), 'delta=' + delta.toFixed(4));
+  const matHash1 = hashBytes(new Uint8Array(windMesh.instanceMatrix.array.buffer, windMesh.instanceMatrix.array.byteOffset, windMesh.instanceMatrix.array.byteLength));
+  check('update(t) 후 instanceMatrix 불변(정적 · version·바이트 동일 · 재업로드 0회)', after.elements.every((v, i) => v === before.elements[i])
+    && windMesh.instanceMatrix.version === matVer0 && matHash1 === matHash0);
   b.update(1.37);
-  const again = new THREE.Matrix4(); windMesh.getMatrixAt(0, again);
-  const sameAgain = again.elements.every((v, i) => v === after.elements[i]);
-  check('바람: 같은 t 두 번 = 같은 행렬(결정론)', sameAgain);
+  check('update(1.37) 재호출 결정론(두 번째 호출도 version 불변 · uniform 동일)', windMesh.instanceMatrix.version === matVer0 && near(fakeLeaf.uniforms.uTime.value, 1.37));
   check('update(NaN) 무시(false) · 시간 유지', b.update(NaN) === false && b.getStats().time === 1.37);
-  check('setWind 유효값 반영 · 잘못된 값 무시', b.setWind(0.5, 0.9) === true && b.setWind(-1, NaN) === false);
+  check('setWind 유효값 반영 · 잘못된 값 무시 · uniform 즉시 반영', b.setWind(0.5, 0.9) === true && b.setWind(-1, NaN) === false
+    && near(fakeLeaf.uniforms.uWindStrength.value, 0.5) && near(fakeLeaf.uniforms.uWindHz.value, 0.9));
   b.update(2.0);
+  check('update(2.0): uTime 2.0 · setWind 값 유지 · instanceMatrix 여전히 정적', near(fakeLeaf.uniforms.uTime.value, 2.0)
+    && near(fakeLeaf.uniforms.uWindStrength.value, 0.5) && near(fakeLeaf.uniforms.uWindHz.value, 0.9) && windMesh.instanceMatrix.version === matVer0);
   const trunkMat = trunkMesh.material;
-  const fakeShader = { uniforms: {}, vertexShader: '#include <begin_vertex>\nvoid main() {}\n' };
-  trunkMat.onBeforeCompile(fakeShader);
-  check('줄기 onBeforeCompile: uTime 유니폼 주입 · aWind/바람 코드 삽입 · 시간 공유',
-    !!fakeShader.uniforms.uTime && near(fakeShader.uniforms.uTime.value, 2.0)
-    && fakeShader.vertexShader.includes('uniform float uTime;') && fakeShader.vertexShader.includes('attribute float aWind;')
-    && fakeShader.vertexShader.includes('v48WindPhase') && typeof trunkMat.customProgramCacheKey === 'function' && trunkMat.customProgramCacheKey() === 'v48_tree_trunk_wind_v1');
+  const fakeTrunk = { uniforms: {}, vertexShader: '#include <begin_vertex>\nvoid main() {}\n' };
+  trunkMat.onBeforeCompile(fakeTrunk);
+  check('줄기 onBeforeCompile: uTime·uWindStrength·uWindHz 유니폼 공유 · v48gain = uWindStrength/0.24 · aWind 코드 · 캐시키 v2',
+    !!fakeTrunk.uniforms.uTime && near(fakeTrunk.uniforms.uTime.value, 2.0)
+    && fakeTrunk.uniforms.uTime === fakeLeaf.uniforms.uTime
+    && fakeTrunk.uniforms.uWindStrength === fakeLeaf.uniforms.uWindStrength
+    && fakeTrunk.uniforms.uWindHz === fakeLeaf.uniforms.uWindHz
+    && fakeTrunk.vertexShader.includes('uniform float uTime;') && fakeTrunk.vertexShader.includes('uniform float uWindStrength;')
+    && fakeTrunk.vertexShader.includes('uniform float uWindHz;')
+    && fakeTrunk.vertexShader.includes('attribute float aWind;') && fakeTrunk.vertexShader.includes('v48WindPhase')
+    && fakeTrunk.vertexShader.includes('uWindStrength / 0.2400')
+    && trunkMat.customProgramCacheKey() === 'v48_tree_trunk_wind_v2');
+  b.setWind(0, 0.4);
+  b.update(2.5);
+  check('setWind(0, 0.4): 줄기·잎 uWindStrength 0 (함께 정지) · uWindHz 0.4 · uTime 2.5', fakeLeaf.uniforms.uWindStrength.value === 0 && fakeTrunk.uniforms.uWindStrength.value === 0
+    && near(fakeLeaf.uniforms.uWindHz.value, 0.4) && near(fakeTrunk.uniforms.uWindHz.value, 0.4) && near(fakeLeaf.uniforms.uTime.value, 2.5) && near(fakeTrunk.uniforms.uTime.value, 2.5));
+  {
+    // 수식 수학 검증: 셰이더와 같은 계산(역선형 역변환)으로 로컬 delta → 월드 변위를 구하면 CPU 기준 바람 delta 와 일치(균일 스케일)
+    const tVal = 1.37, strength = 0.26, hz = 0.34, dx = 0.957826, dz = 0.287348;
+    const A = new THREE.Matrix4(); const cols = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    let maxErr = 0, samples = 0, maxMove = 0;
+    for (const mesh of instMeshes) {
+      const attr = mesh.geometry.attributes.aLeafWind;
+      for (let i = 0; i < mesh.count; i += 1) {
+        mesh.getMatrixAt(i, A);
+        const e = A.elements;
+        cols[0].set(e[0], e[1], e[2]); cols[1].set(e[4], e[5], e[6]); cols[2].set(e[8], e[9], e[10]);
+        const phase = attr.getX(i), weight = attr.getY(i);
+        const w = hz * Math.PI * 2 * tVal;
+        const sway = weight * strength;
+        const wave = Math.sin(w + phase) + 0.42 * Math.sin(w * 2.17 + phase * 1.71 + 1.3);
+        const delta = new THREE.Vector3(sway * wave * dx, sway * 0.2 * Math.sin(w * 1.31 + phase * 0.7), sway * wave * dz);
+        const denom = Math.max(1e-6, cols[0].dot(cols[0]));
+        const l0 = cols[0].dot(delta) / denom, l1 = cols[1].dot(delta) / denom, l2 = cols[2].dot(delta) / denom;
+        const world = new THREE.Vector3(
+          cols[0].x * l0 + cols[1].x * l1 + cols[2].x * l2,
+          cols[0].y * l0 + cols[1].y * l1 + cols[2].y * l2,
+          cols[0].z * l0 + cols[1].z * l1 + cols[2].z * l2
+        );
+        const err = world.distanceTo(delta);
+        if (err > maxErr) maxErr = err;
+        if (delta.length() > maxMove) maxMove = delta.length();
+        samples += 1;
+      }
+    }
+    check('GPU 바람 수식: A*localDelta == CPU 기준 delta (전 인스턴스 · 최대 오차 < 1e-5 m · 변위 > 0)', samples === st.leafClusters && maxErr < 1e-5 && maxMove > 0.02,
+      `samples=${samples} maxErr=${maxErr.toExponential(2)} maxMove=${maxMove.toFixed(3)}`);
+  }
 
   // 재빌드 · addTree 후 재빌드
   const oldTrunkGeo = trunkMesh.geometry;
   let rebuiltOldDisposed = 0;
   oldTrunkGeo.addEventListener('dispose', () => { rebuiltOldDisposed += 1; });
   const stRe = b.build();
-  check('재빌드: 같은 통계 · 이전 줄기 지오 dispose · 라이브 지오 2', stRe.trunkVertices === st.trunkVertices && stRe.leafClusters === st.leafClusters
-    && rebuiltOldDisposed === 1 && stRe.geometries === 2 && stRe.createdGeometries === 3);
+  check('재빌드: 같은 통계 · 이전 줄기 지오 dispose · 라이브 지오 4 · createdGeometries 8', stRe.trunkVertices === st.trunkVertices && stRe.leafClusters === st.leafClusters
+    && rebuiltOldDisposed === 1 && stRe.geometries === 4 && stRe.createdGeometries === 8);
   const added = b.addTree({ x: 14, z: 6, species: 'pine', scale: 1 });
   check('addTree 후 built=false → build 반영(trees 10)', !!added && b.getStats().built === false && b.build().trees === 10);
 
@@ -453,17 +687,19 @@ const treePlan = [
   const liveTrunk = b.group.children.find((c) => !c.isInstancedMesh);
   let geoDisposeEvents = 0;
   liveTrunk.geometry.addEventListener('dispose', () => { geoDisposeEvents += 1; });
-  const leafMat = b.group.children.find((c) => c.isInstancedMesh).material;
+  let leafGeoDisposeEvents = 0;
+  for (const lm of b.group.children.filter((c) => c.isInstancedMesh)) lm.geometry.addEventListener('dispose', () => { leafGeoDisposeEvents += 1; });
+  const disposeLeafMat = b.group.children.find((c) => c.isInstancedMesh).material;
   let matDisposed = 0, texDisposed = 0;
-  leafMat.addEventListener('dispose', () => { matDisposed += 1; });
-  leafMat.map.addEventListener('dispose', () => { texDisposed += 1; });
+  disposeLeafMat.addEventListener('dispose', () => { matDisposed += 1; });
+  disposeLeafMat.map.addEventListener('dispose', () => { texDisposed += 1; });
   const rep1 = b.dispose();
   const rep2 = b.dispose();
   check('dispose 보고서: 동결 · disposed · trees 10 · geometries/materials/textures = created · errors 0', Object.isFrozen(rep1)
     && rep1.disposed === true && rep1.trees === 10 && rep1.errors === 0
     && rep1.geometries === b.getStats().createdGeometries && rep1.materials === b.getStats().createdMaterials && rep1.textures === b.getStats().createdTextures);
   check('dispose 멱등(같은 보고서 객체) · isDisposed', rep2 === rep1 && b.isDisposed() === true);
-  check('dispose: 그룹 비움 · 줄기 지오/잎 재질/텍스처 각 1회 해제', b.group.children.length === 0 && geoDisposeEvents === 1 && matDisposed === 1 && texDisposed === 1);
+  check('dispose: 그룹 비움 · 줄기 지오 1회/종별 잎 카드 지오 3회/잎 재질/텍스처 각 1회 해제', b.group.children.length === 0 && geoDisposeEvents === 1 && leafGeoDisposeEvents === 3 && matDisposed === 1 && texDisposed === 1);
   check('dispose 후 런타임 호출 무해', b.update(1) === false && b.addTree({ x: 0, z: 0, species: 'oak' }) === null
     && b.build().trees === 10 && b.setWind(0.5, 0.5) === false);
 }
@@ -477,6 +713,69 @@ const treePlan = [
   check('addTrees 비배열 0 · 유효 2건', b.addTrees('bad') === 0);
   const st = b.build();
   check('2그루 build: drawCalls 3(줄기 1 + 잎 2종)', st.trees === 2 && st.drawCalls === 3 && st.speciesCounts.oak === 1 && st.speciesCounts.pine === 1 && st.speciesCounts.birch === 0);
+  b.dispose();
+}
+{
+  // 프러스텀 컬링 — frustumCulled true · r147 Frustum 은 geometry.boundingSphere 만 보므로 인스턴스+바람 확장 필요
+  const b = createRealisticTreeBuilder(THREE, { seed: 4801 });
+  b.addTrees(treePlan);
+  b.build();
+  const leaves = b.group.children.filter((c) => c.isInstancedMesh);
+  const trunk = b.group.children.find((c) => !c.isInstancedMesh);
+  check('프러스텀 컬링 활성: 잎 InstancedMesh 3 · 줄기 모두 frustumCulled === true', leaves.length === 3 && leaves.every((m) => m.frustumCulled === true) && trunk.frustumCulled === true);
+  // boundingSphere/boundingBox 가 모든 인스턴스 카드(정점) + 최대 바람 이동량을 포함
+  let leafCovers = true, checked = 0;
+  const _inv = new THREE.Matrix4(); const _v = new THREE.Vector3();
+  for (const mesh of leaves) {
+    const geo = mesh.geometry; const bs = geo.boundingSphere; const bb = geo.boundingBox;
+    const tag = mesh.userData.v48Species;
+    const list = mesh.userData.v48Instances;
+    for (let i = 0; i < mesh.count; i += 1) {
+      const it = list[i];
+      const wm = it.weight * 0.9 * 1.434; // setWind 상한 0.9에서의 최대 바람 변위
+      // 인스턴스 기준점 + 최대 바람 변위가 구·박스 안에 있어야
+      _v.set(it.px, it.py, it.pz);
+      if (bs.center.distanceTo(_v) + wm > bs.radius + 1e-6) leafCovers = false;
+      if (_v.x - wm < bb.min.x || _v.x + wm > bb.max.x || _v.y - wm < bb.min.y || _v.y + wm > bb.max.y || _v.z - wm < bb.min.z || _v.z + wm > bb.max.z) leafCovers = false;
+      // 카드 정점(템플릿 버텍스 12개)을 인스턴스 행렬로 변환했을 때 모두 구 안에
+      const A = new THREE.Matrix4(); mesh.getMatrixAt(i, A);
+      const posAttr = geo.attributes.position;
+      for (let k = 0; k < posAttr.count; k += 4) {
+        _v.set(posAttr.getX(k), posAttr.getY(k), posAttr.getZ(k)).applyMatrix4(A);
+        if (bs.center.distanceTo(_v) > bs.radius + 1e-6) leafCovers = false;
+        if (_v.x < bb.min.x || _v.x > bb.max.x || _v.y < bb.min.y || _v.y > bb.max.y || _v.z < bb.min.z || _v.z > bb.max.z) leafCovers = false;
+      }
+      checked += 1;
+    }
+    check('잎 바운딩(' + tag + '): 확장 구·박스가 전 인스턴스 카드 정점 + 최대 바람(0.9) 포함 · 템플릿(0.87m)보다 충분히 큼', leafCovers && bs.radius > 4);
+  }
+  check('잎 바운딩 검사 커버리지', checked === leaves.reduce((a, m) => a + m.count, 0));
+  // 줄기 boundingSphere 확장(바람 여유만큼 반지름 증가) — 확장 전 버텍스 최대 거리보다 큼
+  const tgeo = trunk.geometry;
+  let maxVertDist = 0;
+  for (let i = 0; i < tgeo.attributes.position.count; i += 1) {
+    _v.set(tgeo.attributes.position.getX(i), tgeo.attributes.position.getY(i), tgeo.attributes.position.getZ(i));
+    const d = tgeo.boundingSphere.center.distanceTo(_v);
+    if (d > maxVertDist) maxVertDist = d;
+  }
+  check('줄기 boundingSphere: 바람 여유만큼 확장(반지름 > 정적 버텍스 최대 거리)', tgeo.boundingSphere.radius > maxVertDist + 0.05,
+    `r=${tgeo.boundingSphere.radius.toFixed(3)} vertMax=${maxVertDist.toFixed(3)}`);
+  // r147 Frustum 실제 판정: 나무 쪽 → true, 반대쪽 → false (geometry.boundingSphere 기준)
+  const cam1 = new THREE.PerspectiveCamera(44, 16 / 9, 0.5, 260);
+  cam1.position.set(0, 5, 40); cam1.lookAt(0, 4, -8); cam1.updateMatrixWorld(true);
+  const fr1 = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam1.projectionMatrix, cam1.matrixWorldInverse));
+  const visNear = leaves.map((m) => fr1.intersectsObject(m));
+  const trunkNear = fr1.intersectsObject(trunk);
+  const cam2 = new THREE.PerspectiveCamera(44, 16 / 9, 0.5, 260);
+  cam2.position.set(0, 5, 60); cam2.lookAt(0, 4, 120); cam2.updateMatrixWorld(true);
+  const fr2 = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam2.projectionMatrix, cam2.matrixWorldInverse));
+  const visFar = leaves.map((m) => fr2.intersectsObject(m));
+  const trunkFar = fr2.intersectsObject(trunk);
+  check('r147 Frustum 판정: 나무 쪽 카메라 → 잎·줄기 모두 true, 반대쪽 → 모두 false(컬링)', visNear.every(Boolean) && trunkNear === true && visFar.every((v) => v === false) && trunkFar === false);
+  // 바람 상한(0.9)에서도 바운딩이 정적 템플릿 기준으로는 못 잡는 위치까지 확장(반례): 템플릿 구와 비교
+  const g0 = leaves[0].geometry;
+  check('바운딩 확장 반례: 템플릿 구(≈0.87m)보다 크고 원점 밖 인스턴스 위치 포함',
+    g0.boundingSphere.radius > 3 && Math.hypot(g0.boundingSphere.center.x, g0.boundingSphere.center.z) > 1);
   b.dispose();
 }
 
