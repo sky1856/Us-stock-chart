@@ -353,11 +353,16 @@ export function planSettle(input) {
   if (!claimed) return fail('settle_claimed');
   for (const r of claimed) if (!isReceipt(r)) return fail('settle_claimed_value');
 
-  if (claimed.includes(s.receiptId)) {
+  // 정산키는 매물당 하나로 고정한다. 호출자가 새 receiptId를 발급해
+  // 같은 매물을 다시 정산(재지급)하는 경로를 차단한다.
+  const settlementKey = `settle:${s.listingId}`;
+  if (claimed.includes(settlementKey) || claimed.includes(s.receiptId)) {
     return Object.freeze({
-      ok: true, duplicate: true, sellerNet: 0, commission: 0, payout: 0,
+      ok: true, duplicate: true, settlementKey,
+      sellerNet: 0, commission: 0, payout: 0,
     });
   }
+  if (s.receiptId !== settlementKey) return fail('settle_receipt_mismatch');
   const fees = computeFees({ category: s.category, salePrice: s.finalPrice });
   if (!fees.ok) return fail('settle_fees');
   return Object.freeze({
@@ -367,7 +372,8 @@ export function planSettle(input) {
     finalPrice: s.finalPrice,
     commission: fees.commission,
     sellerNet: fees.netProceeds,
-    receiptId: s.receiptId,
+    receiptId: settlementKey,
+    settlementKey,
     // 아이템 이전·은화·영수증은 한 번에 저장해야 중복 정산이 없다
     saveAtomically: Object.freeze(['item_transfer', 'silver_ledger', 'receipt']),
   });

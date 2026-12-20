@@ -165,6 +165,12 @@ check('settle forged price', !planSettle(settle({ finalPrice: 99999 })).ok);
 check('settle self', !planSettle(settle({ winnerId: 'seller_a' })).ok);
 const dupSettle = planSettle(settle({ claimedReceiptIds: ['settle:lst_001'] }));
 check('settle duplicate pays 0', dupSettle.ok && dupSettle.duplicate && dupSettle.sellerNet === 0);
+// 정산키 고정: 새 receiptId로 바꿔 같은 매물 재지급 불가
+const reSettle = planSettle(settle({ receiptId: 'settle:lst_001:retry2', claimedReceiptIds: ['settle:lst_001'] }));
+check('settle new receipt after claimed pays 0', reSettle.ok && reSettle.duplicate && reSettle.sellerNet === 0 && reSettle.payout === 0);
+check('settle arbitrary receipt rejected', !planSettle(settle({ receiptId: 'settle:lst_001:retry2' })).ok);
+check('settle other listing key rejected', !planSettle(settle({ receiptId: 'settle:lst_999' })).ok);
+check('settle canonical key exposed', settled.settlementKey === 'settle:lst_001' && settled.receiptId === 'settle:lst_001');
 
 // 취소
 check('cancel no bids free', planCancel({ listingId: 'lst_001', startPrice: 10000, hasBids: false }).penalty === 0);
