@@ -132,18 +132,22 @@ export function createStash(opts = {}) {
   group.name = 'asset_stash';
   group.userData.assetId = 'stash';
 
-  const geos = [];
+  const geos = new Set();             // 공유 지오메트리(리벳·기둥 등)도 1회만 해제
   const mats = [];
-  const track = (g) => { geos.push(g); return g; };
+  const texs = new Set();              // 인스턴스가 소유한 모든 텍스처(폴백·비동기 로드·크롭) — dispose 시 정확히 1회만 해제
+  const ownTex = (t) => { if (t) texs.add(t); return t; };
+  let disposed = false;                // 종료 세대 가드 — 비동기 로더 콜백이 종료 후 도착하면 그룹에 붙이지 않고 즉시 1회 해제
+  const track = (g) => { geos.add(g); return g; };
   const mat = (m) => { mats.push(m); return m; };
   const mesh = (geo, m, parent = group) => { const ms = new THREE.Mesh(track(geo), m); parent.add(ms); return ms; };
 
   /* ── 재질 ─────────────────────────────────────────────── */
-  const woodFallback = fallbackWoodTex();
+  const woodFallback = ownTex(fallbackWoodTex());
   woodFallback.repeat.set(2.2, 1.5);
+  const panelFallback = ownTex(fallbackPanelTex());
   const woodMat = mat(new THREE.MeshStandardMaterial({ color: 0x8795ae, map: woodFallback, roughness: 0.86, metalness: 0.04 }));
   const woodSideMat = mat(new THREE.MeshStandardMaterial({ color: 0x7d8ba4, map: woodFallback, roughness: 0.9, metalness: 0.03, side: THREE.DoubleSide }));
-  const panelMat = mat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: fallbackPanelTex(), roughness: 0.62, metalness: 0.2 }));
+  const panelMat = mat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: panelFallback, roughness: 0.62, metalness: 0.2 }));
   const panelBackMat = mat(new THREE.MeshStandardMaterial({ color: 0xa9b4c8, map: woodFallback, roughness: 0.8, metalness: 0.1 }));
   const ironMat = mat(new THREE.MeshStandardMaterial({ color: 0x3d4553, metalness: 0.84, roughness: 0.44, emissive: 0x05070b, emissiveIntensity: 0.4 }));
   const ironDark = mat(new THREE.MeshStandardMaterial({ color: 0x1c2129, metalness: 0.78, roughness: 0.55 }));
@@ -351,7 +355,7 @@ export function createStash(opts = {}) {
   }
 
   /* ── 7) 발광: 룬 자물쇠 포인트 라이트 + 글로우 스프라이트 ── */
-  const glowTex = radialGlowTex('rgba(255,240,205,1)', 'rgba(255,170,70,0.55)');
+  const glowTex = ownTex(radialGlowTex('rgba(255,240,205,1)', 'rgba(255,170,70,0.55)'));
   const glowMat = mat(new THREE.SpriteMaterial({ map: glowTex, color: 0xffb45a, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
   const glow = new THREE.Sprite(glowMat);
   glow.position.set(0, 0.78, FRONT_Z + 0.18);
@@ -368,7 +372,7 @@ export function createStash(opts = {}) {
   group.add(light);
 
   // 접촉 그림자
-  const shadeMat = mat(new THREE.MeshBasicMaterial({ map: shadowTex(), transparent: true, opacity: 0.62, depthWrite: false }));
+  const shadeMat = mat(new THREE.MeshBasicMaterial({ map: ownTex(shadowTex()), transparent: true, opacity: 0.62, depthWrite: false }));
   const shade = mesh(new THREE.PlaneGeometry(4.5, 4.5), shadeMat);
   shade.rotation.x = -Math.PI / 2; shade.position.y = 0.004;
   shade.renderOrder = -1;
@@ -378,6 +382,13 @@ export function createStash(opts = {}) {
   const ready = new Promise((resolve) => {
     const loader = new THREE.TextureLoader();
     loader.load(texUrl, (tex) => {
+      // 종료(dispose) 이후 도착한 텍스처는 종료된 그룹/재질에 붙이지 않고 여기서 1회만 즉시 해제한다.
+      if (disposed) {
+        try { tex.dispose(); } catch (e) { /* noop */ }
+        resolve({ ok: false, disposed: true, textureLoaded: false, url: texUrl });
+        return;
+      }
+      ownTex(tex);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 8;
       textureLoaded = true;
@@ -391,16 +402,16 @@ export function createStash(opts = {}) {
       panelMat.emissiveIntensity = 0.34;
       panelMat.needsUpdate = true;
       // 몸통·뚜껑 목재: 같은 원화의 마른 널빤지 영역 크롭 (결이 잘게 보이게 repeat 상향)
-      const woodCrop = cropTex(tex.image, 0.284, 0.055, 0.2, 0.15, 2.6, 1.9);
+      const woodCrop = ownTex(cropTex(tex.image, 0.284, 0.055, 0.2, 0.15, 2.6, 1.9));
       woodMat.map = woodCrop; woodMat.color.set(0x8795ae); woodMat.needsUpdate = true;
-      woodSideMat.map = cropTex(tex.image, 0.284, 0.055, 0.2, 0.15, 3.4, 1.2); woodSideMat.color.set(0x7d8ba4); woodSideMat.needsUpdate = true;
-      panelBackMat.map = cropTex(tex.image, 0.284, 0.055, 0.2, 0.15, 1.6, 1.6); panelBackMat.color.set(0xa9b4c8); panelBackMat.needsUpdate = true;
+      woodSideMat.map = ownTex(cropTex(tex.image, 0.284, 0.055, 0.2, 0.15, 3.4, 1.2)); woodSideMat.color.set(0x7d8ba4); woodSideMat.needsUpdate = true;
+      panelBackMat.map = ownTex(cropTex(tex.image, 0.284, 0.055, 0.2, 0.15, 1.6, 1.6)); panelBackMat.color.set(0xa9b4c8); panelBackMat.needsUpdate = true;
       // 흑철 재질에 미세한 스틸 크롭(리벳 영역)을 약하게
-      const ironCrop = cropTex(tex.image, 0.0, 0.36, 0.2, 0.11, 2.0, 2.0);
+      const ironCrop = ownTex(cropTex(tex.image, 0.0, 0.36, 0.2, 0.11, 2.0, 2.0));
       ironMat.map = ironCrop; ironMat.color.set(0x9aa6ba); ironMat.needsUpdate = true;
       resolve({ ok: true, textureLoaded: true, url: texUrl });
     }, undefined, () => {
-      resolve({ ok: false, textureLoaded: false, url: texUrl });
+      resolve({ ok: false, disposed, textureLoaded: false, url: texUrl });
     });
   });
 
@@ -443,11 +454,12 @@ export function createStash(opts = {}) {
   }
 
   function dispose() {
-    for (const g of geos) g.dispose();
-    for (const m of mats) m.dispose();
-    for (const t of [woodFallback, glowTex]) t.dispose();
-    if (panelMat.map && panelMat.map !== woodFallback) panelMat.map.dispose();
-    if (woodMat.map && woodMat.map !== woodFallback) woodMat.map.dispose();
+    if (disposed) return;               // 멱등 — 외부 스윕 없이 자체 1회 해제
+    disposed = true;
+    for (const g of geos) { try { g.dispose(); } catch (e) { /* noop */ } }
+    for (const m of mats) { try { m.dispose(); } catch (e) { /* noop */ } }
+    for (const t of texs) { try { t.dispose(); } catch (e) { /* noop */ } }
+    texs.clear();
   }
 
   // 초기 상태 반영 (전체 장당 스케일 1.12 — 마을 대형 소품 사이즈)
@@ -466,6 +478,7 @@ export function createStash(opts = {}) {
     get textureLoaded() { return textureLoaded; },
     ready,
     dispose,
+    __selfContainedDispose: true,       // 모든 소유 지오메트리·재질·텍스처를 dispose()가 정확히 1회 해제
   };
   group.userData.handle = handle;
   return handle;

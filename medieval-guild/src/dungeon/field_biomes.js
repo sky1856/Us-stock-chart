@@ -2253,9 +2253,19 @@ export function buildFieldBiome(THREE, actIndex = 0) {
       if (disposed) return;
       disposed = true;
       if (root.parent) root.parent.remove(root);
-      for (const g of kit.geos) { try { g.dispose(); } catch (e) { /* noop */ } }
-      for (const m of kit.mats) { try { m.dispose(); } catch (e) { /* noop */ } }
-      for (const t of kit.texs) { try { t.dispose(); } catch (e) { /* noop */ } }
+      // 그림자 캐스팅 조명(바이옴 DirectionalLight 등)의 shadow map 렌더 타깃은 첫 렌더 시 렌더러가 생성하므로
+      // 바이옴을 떠날 때 여기서 해제하지 않으면 왕복마다 텍스처 1장(1024×1024)이 누적된다.
+      try {
+        root.traverse((o) => {
+          if (!o || !o.isLight || !o.shadow) return;
+          if (typeof o.shadow.dispose === 'function') { o.shadow.dispose(); o.shadow.map = null; o.shadow.mapPass = null; }
+          else { if (o.shadow.map) o.shadow.map.dispose(); if (o.shadow.mapPass) o.shadow.mapPass.dispose(); o.shadow.map = null; o.shadow.mapPass = null; }
+        });
+      } catch (e) { /* noop */ }
+      // kit.geos/mats/texs 배열에는 여러 메시·헬퍼가 공유한 항목이 중복 등재될 수 있다 — Set으로 객체당 정확히 1회만 해제
+      for (const g of new Set(kit.geos)) { try { g.dispose(); } catch (e) { /* noop */ } }
+      for (const m of new Set(kit.mats)) { try { m.dispose(); } catch (e) { /* noop */ } }
+      for (const t of new Set(kit.texs)) { try { t.dispose(); } catch (e) { /* noop */ } }
       kit.geos.length = 0; kit.mats.length = 0; kit.texs.length = 0;
     },
   };
