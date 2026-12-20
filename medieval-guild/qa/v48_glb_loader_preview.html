@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_v48 GLB loader preview — CC0 GLB 캐릭터·해골·소품 · crossFadeTo 상태기계</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05060a; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none;
+    font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; color: #f3ece0; }
+  #title { position: absolute; left: 28px; top: 20px; max-width: 760px; font-size: 21px; font-weight: 800; letter-spacing: -0.02em;
+    text-shadow: 0 2px 6px #000, 0 0 20px rgba(0,0,0,0.95); }
+  #title small { display: block; margin-top: 5px; color: #c8b795; font-size: 12.5px; font-weight: 500; letter-spacing: 0; line-height: 1.55; }
+  #title b { color: #ffd98a; }
+  #manifest { position: absolute; right: 26px; top: 20px; width: 356px; padding: 12px 14px 11px; border-radius: 9px;
+    background: linear-gradient(180deg, rgba(10, 11, 15, 0.86), rgba(6, 7, 10, 0.90));
+    border: 1px solid rgba(214, 176, 96, 0.32); box-shadow: 0 8px 28px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,224,160,0.06);
+    font-size: 11.5px; line-height: 1.5; }
+  #manifest h4 { margin: 0 0 7px; font-size: 12px; color: #ffd98a; letter-spacing: 0.04em; font-weight: 800; }
+  .mrow { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px dashed rgba(255,220,150,0.09); }
+  .mrow:last-child { border-bottom: 0; }
+  .mrow .mn { color: #f0e8d8; font-weight: 700; }
+  .mrow .mn em { font-style: normal; color: #9e916f; font-weight: 500; margin-left: 5px; font-size: 10.5px; }
+  .mrow .mv { color: #a9c6ff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mrow.prop .mv { color: #9fe0a8; }
+  #states { position: absolute; left: 28px; bottom: 22px; width: 388px; padding: 11px 13px 10px; border-radius: 9px;
+    background: rgba(8, 7, 6, 0.72); border: 1px solid rgba(214, 176, 96, 0.30);
+    font-size: 11.5px; line-height: 1.55; text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; }
+  #states h4 { margin: 0 0 6px; font-size: 12px; color: #ffd98a; letter-spacing: 0.04em; font-weight: 800; }
+  .srow { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 1.5px 0; }
+  .srow .sn { color: #e7dcc5; flex: 0 0 132px; font-weight: 600; }
+  .srow .sc { color: #9a8f78; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srow .sb { flex: 0 0 62px; text-align: center; border-radius: 4px; padding: 0 6px; font-weight: 800; font-size: 10.5px; letter-spacing: 0.03em; }
+  .sb.idle { background: rgba(150, 150, 160, 0.22); color: #cfd3dd; }
+  .sb.walk { background: rgba(70, 130, 240, 0.26); color: #a9c9ff; }
+  .sb.attack { background: rgba(240, 130, 40, 0.30); color: #ffc07a; }
+  .sb.hit { background: rgba(235, 60, 50, 0.30); color: #ff9b8c; }
+  .sb.death { background: rgba(150, 80, 230, 0.30); color: #d3b3ff; }
+  #foot { position: absolute; right: 26px; bottom: 22px; padding: 7px 11px; border-radius: 7px; text-align: right; color: #d6c9ae; font-size: 11.5px; letter-spacing: 0.01em;
+    line-height: 1.6; background: rgba(8, 7, 6, 0.66); border: 1px solid rgba(214, 176, 96, 0.25); text-shadow: 0 1px 2px #000; }
+  #foot b { color: #ffd98a; }
+  #vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 46%, rgba(0,0,0,0) 48%, rgba(0,0,0,0.58) 100%); }
+  #cap { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); font-size: 11.5px; letter-spacing: 0.05em; color: #c8b795;
+    text-shadow: 0 1px 4px #000; white-space: nowrap; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+<script src="../tools/darkchoco-v4/vendor/GLTFLoader.r147.js"></script>
+<script src="../tools/darkchoco-v4/vendor/SkeletonUtils.r147.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.8 — CC0 GLB 로더 · crossFadeTo 상태기계 미리보기 (1920×1080)
+     · 실제 three.js r147 global + GLTFLoader.r147.js + SkeletonUtils.r147.js
+     · 실제 assets/models/cc0/*.glb 6종을 GLTFLoader 로 실파싱 → createGLBAssetLibrary → cloneActor/cloneProp 실렌더
+     · 타임라인: idle(전원) → t=0.55s walk(호위·해골B·휴머노이드) → t=1.20s attack(영웅·해골A) → t=1.65s hit(해골B)
+       → t=1.98s 동결 캡처 (idle·walk·attack·hit 4상태가 한 화면에 동시에)
+     qa/smoke_darkchoco_v48_glb.py 가 1컷 저장 + 콘솔/픽셀/상태/dispose 검증 -->
+<div id="vignette"></div>
+<div id="hud">
+  <div id="title">다크초코 3D 엔진 v4.8 — CC0 GLB 로더 · 리타겟 상태기계
+    <small><b>r147 GLTFLoader</b> 실파싱 · <b>SkeletonUtils.clone</b> 안전 복제 · <b>AnimationMixer.crossFadeTo</b> idle/walk/attack/hit/death<br>
+    KayKit 기사·해골(76·95애니) + Quaternius UAL(46애니) + Poly Haven 중세 소품 3종 — 전부 CC0 1.0</small>
+  </div>
+  <div id="manifest"><h4>CC0 GLB 자산 6종 · assets/models/cc0/</h4><div id="mrows"></div></div>
+  <div id="states"><h4>실시간 상태기계 — cloneActor × 6 (t = <span id="simt">0.00</span>s 동결)</h4><div id="srows"></div></div>
+  <div id="foot"><b>darkchoco_glb_loader_v48.js</b><br>three.js r147 · GLTFLoader · SkeletonUtils · WebGL2 · 1920×1080</div>
+</div>
+<script type="module">
+import {
+  createGLBAssetLibrary, CC0_MODELS, CC0_MODEL_KEYS, STATES, STATE_FADE_SEC,
+} from '../src/dungeon/darkchoco_glb_loader_v48.js';
+
+const V = window.__V48 = {
+  ready: false, error: null, frozen: false, simTime: 0, info: null,
+  postChecks: null, disposeAll: null, probeGL: null,
+};
+
+try {
+  const THREE = window.THREE;
+  if (!THREE || THREE.REVISION !== '147') throw new Error('THREE r147 global missing (three.min.js)');
+  if (typeof THREE.GLTFLoader !== 'function') throw new Error('THREE.GLTFLoader missing (GLTFLoader.r147.js)');
+  if (!THREE.SkeletonUtils || typeof THREE.SkeletonUtils.clone !== 'function') throw new Error('THREE.SkeletonUtils missing (SkeletonUtils.r147.js)');
+
+  const W = 1920, H = 1080;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.domElement.style.width = '100vw';
+  renderer.domElement.style.height = '100vh';
+  document.body.insertBefore(renderer.domElement, document.getElementById('hud'));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+
+  const gl = renderer.getContext();
+  const webgl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
+  let programErrors = 0;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x06070b);
+  scene.fog = new THREE.Fog(0x06070b, 15, 36);
+
+  const camera = new THREE.PerspectiveCamera(34, W / H, 0.1, 90);
+  camera.position.set(0.35, 2.15, 10.4);
+  camera.lookAt(0, 1.18, 0);
+
+  /* ── 환경맵(PMREM) — 어두운 밤 + 따뜻한 화광/차가운 달빛 (절차, 외부 HDR 없음) ── */
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x0a0f18);
+  const envGeos = [], envMats = [];
+  function envBox(color, pos, size, rot) {
+    const g = new THREE.BoxGeometry(size[0], size[1], size[2]);
+    const m = new THREE.MeshBasicMaterial({ color });
+    const mesh = new THREE.Mesh(g, m);
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    if (rot) mesh.rotation.set(rot[0], rot[1], rot[2]);
+    envScene.add(mesh); envGeos.push(g); envMats.push(m);
+  }
+  envBox(new THREE.Color().setRGB(1.05, 0.6, 0.25), [5, 2.6, 3], [4, 3, 0.2], [0, -0.8, 0]);
+  envBox(new THREE.Color().setRGB(0.18, 0.3, 0.68), [-5.5, 4.2, -2], [5, 3, 0.2], [0.2, 0.9, 0]);
+  envBox(new THREE.Color().setRGB(0.06, 0.075, 0.11), [0, 7.5, 0], [10, 0.2, 10], [0, 0, 0]);
+  envBox(new THREE.Color().setRGB(0.045, 0.036, 0.024), [0, -2.5, 0], [14, 0.2, 14], [0, 0, 0]);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envRT = pmrem.fromScene(envScene, 0.05, 0.1, 60);
+  scene.environment = envRT.texture;
+  pmrem.dispose();
+  for (const g of envGeos) g.dispose();
+  for (const m of envMats) m.dispose();
+  envGeos.length = 0; envMats.length = 0;
+
+  /* ── 조명 ── */
+  const hemi = new THREE.HemisphereLight(0x8ea6d8, 0x1d150d, 0.26);
+  scene.add(hemi);
+  const key = new THREE.DirectionalLight(0xffd8a6, 1.32);
+  key.position.set(5.6, 8.6, 6.8);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.left = -7; key.shadow.camera.right = 7;
+  key.shadow.camera.top = 7; key.shadow.camera.bottom = -3;
+  key.shadow.camera.near = 1; key.shadow.camera.far = 30;
+  key.shadow.bias = -0.0006;
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0x6f93ff, 0.58);
+  rim.position.set(-6.5, 4.6, -5.6);
+  scene.add(rim);
+  const warmFill = new THREE.DirectionalLight(0xff8a4a, 0.2);
+  warmFill.position.set(7, 2.2, -3.2);
+  scene.add(warmFill);
+
+  /* ── 바닥 · 원형 제단 · 금빛 링 · 배경 석주 ── */
+  const stageGeos = [], stageMats = [];
+  const srgbLin = (hex) => new THREE.Color(hex).convertSRGBToLinear(); // r147 legacyMode: 헥스색을 sRGB→선형으로 직접 변환해 어두운 톤 유지
+  const trackStage = (g, m) => { stageGeos.push(g); stageMats.push(m); return [g, m]; };
+  {
+    const g = new THREE.CircleGeometry(40, 64);
+    const m = new THREE.MeshStandardMaterial({ color: srgbLin(0x2a2520), roughness: 0.95, metalness: 0.02 });
+    const ground = new THREE.Mesh(g, m); ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; ground.receiveShadow = true;
+    scene.add(ground); trackStage(g, m);
+    const dg = new THREE.CylinderGeometry(5.7, 6.0, 0.16, 96);
+    const dm = new THREE.MeshStandardMaterial({ color: srgbLin(0x352f28), roughness: 0.84, metalness: 0.14 });
+    const dais = new THREE.Mesh(dg, dm); dais.position.y = -0.08; dais.receiveShadow = true;
+    scene.add(dais); trackStage(dg, dm);
+    const rg = new THREE.RingGeometry(5.36, 5.52, 128);
+    const rm = new THREE.MeshStandardMaterial({ color: srgbLin(0xc9a054), metalness: 0.92, roughness: 0.34, emissive: srgbLin(0x4a3414), emissiveIntensity: 0.8, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(rg, rm); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.006; scene.add(ring); trackStage(rg, rm);
+    const rg2 = new THREE.RingGeometry(2.5, 2.56, 96);
+    const rm2 = new THREE.MeshStandardMaterial({ color: srgbLin(0xc9a054), metalness: 0.92, roughness: 0.4, emissive: srgbLin(0x3c2b10), emissiveIntensity: 0.6, side: THREE.DoubleSide });
+    const ring2 = new THREE.Mesh(rg2, rm2); ring2.rotation.x = -Math.PI / 2; ring2.position.y = 0.006; scene.add(ring2); trackStage(rg2, rm2);
+    const pillarGeo = new THREE.CylinderGeometry(0.34, 0.44, 3.4, 8);
+    const pillarMat = new THREE.MeshStandardMaterial({ color: srgbLin(0x2a2521), roughness: 0.9, metalness: 0.08 });
+    trackStage(pillarGeo, pillarMat);
+    for (const [px, pz, ph] of [[-5.7, -4.6, 3.5], [-2.1, -5.4, 2.9], [2.2, -5.4, 2.9], [5.8, -4.6, 3.5]]) {
+      const p = new THREE.Mesh(pillarGeo, pillarMat);
+      p.position.set(px, ph / 2 - 0.02, pz); p.scale.y = ph / 3.4; p.castShadow = true; p.receiveShadow = true;
+      scene.add(p);
+    }
+  }
+
+  /* ── HUD 골격 ── */
+  const mrows = document.getElementById('mrows');
+  const srows = document.getElementById('srows');
+  const simtEl = document.getElementById('simt');
+  function addManifestRow(key, summary) {
+    const spec = CC0_MODELS[key];
+    const row = document.createElement('div');
+    row.className = 'mrow ' + spec.kind;
+    const mn = document.createElement('span'); mn.className = 'mn';
+    mn.textContent = spec.file; const em = document.createElement('em'); em.textContent = spec.kind === 'actor' ? '캐릭터' : '소품';
+    mn.appendChild(em);
+    const mv = document.createElement('span'); mv.className = 'mv';
+    mv.textContent = spec.kind === 'actor' ? (summary.animations + '애니 · ' + Object.keys(summary.stateClips).length + '/5상태') : '애니 0 · GLB';
+    row.appendChild(mn); row.appendChild(mv); mrows.appendChild(row);
+  }
+
+  /* ── 라이브러리 · 실제 CC0 GLB 6종 프리로드 ── */
+  const progressLog = [];
+  const lib = createGLBAssetLibrary(THREE, THREE.GLTFLoader, THREE.SkeletonUtils, {
+    baseUrl: '../assets/models/cc0/',
+    fadeScale: 1,
+    onProgress: (p) => progressLog.push({ key: p.key, ratio: p.ratio }),
+  });
+  const summary = await lib.preload();
+  for (const key of CC0_MODEL_KEYS) addManifestRow(key, summary[key]);
+
+  /* ── 액터 배치 (cloneActor × 6 — 기사 3클론으로 SkeletonUtils.clone 안전 복제 시연) ── */
+  const actors = [];
+  function makeActor(id, ko, key, opts) {
+    const handle = lib.cloneActor(key, opts);
+    handle.root.traverse((o) => {
+      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; }
+    });
+    scene.add(handle.root);
+    const row = document.createElement('div'); row.className = 'srow';
+    const sn = document.createElement('span'); sn.className = 'sn'; sn.textContent = ko;
+    const sc = document.createElement('span'); sc.className = 'sc';
+    const sb = document.createElement('span'); sb.className = 'sb idle';
+    row.appendChild(sn); row.appendChild(sc); row.appendChild(sb); srows.appendChild(row);
+    const a = { id, ko, key, handle, sc, sb };
+    actors.push(a);
+    return a;
+  }
+  const hero = makeActor('hero', '기사 영웅', 'knight', { position: [-3.05, 0, 0.28], rotationY: 0.34 });
+  const guard = makeActor('guard', '기사 호위', 'knight', { position: [-1.62, 0, -0.62], rotationY: 0.12 });
+  const knightIdle = makeActor('idle', '기사 대기', 'knight', { position: [-4.62, 0, -1.42], rotationY: 0.6, scale: 0.94 });
+  const skelA = makeActor('skelA', '해골 전사 A', 'skeleton_warrior', { position: [0.18, 0, 0.38], rotationY: -0.14 });
+  const skelB = makeActor('skelB', '해골 전사 B', 'skeleton_warrior', { position: [1.78, 0, -0.58], rotationY: -0.36 });
+  const ual = makeActor('ual', '휴머노이드', 'ual_standard', { position: [3.18, 0, 0.32], rotationY: -0.42 });
+
+  /* ── 소품 배치 (cloneProp × 5 — 나무통 2 · 상자 2 · 랜턴 1) ── */
+  const props = [];
+  function makeProp(id, key, opts) {
+    const handle = lib.cloneProp(key, opts);
+    handle.root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    scene.add(handle.root);
+    // 바닥 접지: 원점(피벗) 기준 Box3 최저점을 y=0 에 맞춘다
+    const box = new THREE.Box3().setFromObject(handle.root);
+    handle.root.position.y -= box.min.y;
+    const p = { id, key, handle };
+    props.push(p);
+    return p;
+  }
+  const barrel1 = makeProp('barrel1', 'wine_barrel_01', { position: [-4.35, 0, 1.28], rotationY: 0.45, scale: 1.35 });
+  const barrel2 = makeProp('barrel2', 'wine_barrel_01', { position: [-5.12, 0, 0.42], rotationY: 1.35, scale: 1.08 });
+  const crate1 = makeProp('crate1', 'wooden_crate_01', { position: [4.42, 0, 0.98], rotationY: 0.28, scale: 1.5 });
+  const crate2 = makeProp('crate2', 'wooden_crate_01', { position: [5.05, 0, -0.12], rotationY: 0.88, scale: 1.24 });
+  const crate2Box = new THREE.Box3().setFromObject(crate2.handle.root);
+  const lantern = makeProp('lantern', 'wooden_lantern_01', { position: [5.05, crate2Box.max.y - 0.01, -0.12], rotationY: -0.5, scale: 1.8 });
+  const lanternBox = new THREE.Box3().setFromObject(lantern.handle.root);
+  const lanternLight = new THREE.PointLight(0xff9a3c, 1.7, 8.5, 2.0);
+  lanternLight.position.set(
+    (lanternBox.min.x + lanternBox.max.x) / 2,
+    (lanternBox.min.y + lanternBox.max.y) / 2,
+    (lanternBox.min.z + lanternBox.max.z) / 2
+  );
+  scene.add(lanternLight);
+
+  /* ── HUD 상태 갱신 ── */
+  function updateHud() {
+    for (const a of actors) {
+      const st = a.handle.getState() || 'idle';
+      a.sc.textContent = (a.handle.getCurrentClipName() || '—') + ' · w ' + (a.handle.getWeights()[st] || 0).toFixed(2);
+      if (a.sb.dataset.state !== st) {
+        a.sb.dataset.state = st;
+        a.sb.className = 'sb ' + st;
+        a.sb.textContent = st;
+      }
+    }
+    simtEl.textContent = V.simTime.toFixed(2);
+  }
+
+  /* ── 결정론 타임라인 (고정 1/60s 스텝) ── */
+  const STEP = 1 / 60;
+  const CAPTURE_T = 1.98;
+  const TIMELINE = [
+    { t: 0.55, fn: () => { guard.handle.setState('walk'); skelB.handle.setState('walk'); ual.handle.setState('walk'); } },
+    { t: 1.20, fn: () => { hero.handle.setState('attack'); skelA.handle.setState('attack'); } },
+    { t: 1.65, fn: () => { skelB.handle.setState('hit'); } },
+  ];
+  let tlIndex = 0;
+  let fadeSample = null;
+  let simTime = 0;
+  function simStep() {
+    simTime += STEP;
+    while (tlIndex < TIMELINE.length && TIMELINE[tlIndex].t <= simTime + 1e-9) { TIMELINE[tlIndex].fn(); tlIndex += 1; }
+    for (const a of actors) a.handle.update(STEP);
+    if (!fadeSample && tlIndex >= 1 && simTime >= 0.55 + 3 * STEP) {
+      fadeSample = { state: guard.handle.getState(), clip: guard.handle.getCurrentClipName(), weights: guard.handle.getWeights(), fadeSec: guard.handle.getLastFadeSec() };
+    }
+  }
+  const totalSteps = Math.ceil(CAPTURE_T / STEP);
+  for (let i = 0; i < totalSteps; i += 1) simStep();
+  V.simTime = simTime;
+  V.frozen = true;
+  updateHud();
+
+  /* ── 렌더 ── */
+  let frames = 0;
+  function renderFrame() {
+    renderer.render(scene, camera);
+    frames += 1;
+  }
+  renderFrame();
+  renderer.compile(scene, camera);
+  renderFrame();
+  V.ready = true;
+
+  /* ── 정보 ── */
+  function findSkinned(root) {
+    const out = [];
+    root.traverse((o) => { if (o && o.isSkinnedMesh) out.push(o); });
+    return out;
+  }
+  const heroSk = findSkinned(hero.handle.root);
+  const guardSk = findSkinned(guard.handle.root);
+
+  V.info = {
+    threeRev: THREE.REVISION,
+    webgl2,
+    glError: gl.getError(),
+    programErrors,
+    frames,
+    simTime: Number(simTime.toFixed(3)),
+    progressCalls: progressLog.length,
+    actorCount: actors.length,
+    propCount: props.length,
+    libraryStats: lib.getStats(),
+    models: CC0_MODEL_KEYS.map((key) => {
+      const info = lib.getAssetInfo(key);
+      return {
+        key, file: CC0_MODELS[key].file, kind: info.kind, status: info.status,
+        animations: info.animations, stateClips: info.stateClips, missingStates: info.missingStates,
+        clipCount: info.clipNames ? info.clipNames.length : 0,
+      };
+    }),
+    actors: actors.map((a) => ({
+      id: a.id, key: a.key, state: a.handle.getState(), clip: a.handle.getCurrentClipName(),
+      weights: a.handle.getWeights(), actionTime: Number((a.handle.getAction(a.handle.getState()).time || 0).toFixed(3)),
+      root: a.handle.root.name || '(group)',
+    })),
+    props: props.map((p) => ({ id: p.id, key: p.key, name: p.handle.root.name || '(group)' })),
+    cloneProof: {
+      heroSkinnedMeshes: heroSk.length,
+      guardSkinnedMeshes: guardSk.length,
+      sharedGeometry: !!heroSk[0] && heroSk[0].geometry === (guardSk[0] && guardSk[0].geometry),
+      sharedMaterial: !!heroSk[0] && heroSk[0].material === (guardSk[0] && guardSk[0].material),
+      skeletonDistinct: !!heroSk[0] && !!guardSk[0] && heroSk[0].skeleton !== guardSk[0].skeleton,
+      boneDistinct: !!heroSk[0] && !!guardSk[0] && heroSk[0].skeleton.bones[0] !== guardSk[0].skeleton.bones[0],
+      boneCount: heroSk[0] ? heroSk[0].skeleton.bones.length : 0,
+      heroRootIsCloneOfGuardRoot: hero.handle.root === guard.handle.root,
+    },
+    fadeSample,
+    fadeTable: STATE_FADE_SEC,
+    rendererMemory: { geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures },
+  };
+
+  /* ── 픽셀 측정 헬퍼 (캔버스 → 2D 480×270 다운스케일) ── */
+  function sampleCanvas() {
+    const sw = 480, sh = 270;
+    const c = document.createElement('canvas'); c.width = sw; c.height = sh;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(renderer.domElement, 0, 0, sw, sh);
+    const img = ctx.getImageData(0, 0, sw, sh);
+    return { data: img.data, sw, sh };
+  }
+  const lumaAt = (d, i) => 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+  function canvasMetrics() {
+    const { data, sw, sh } = sampleCanvas();
+    let nonDark = 0, bright = 0, n = sw * sh;
+    const colors = new Set();
+    for (let i = 0; i < n * 4; i += 4) {
+      const l = lumaAt(data, i);
+      if (l > 28) nonDark += 1;
+      if (l > 165) bright += 1;
+      colors.add(((data[i] >> 4) << 8) | ((data[i + 1] >> 4) << 4) | (data[i + 2] >> 4));
+    }
+    return { nonDarkRatio: nonDark / n, brightRatio: bright / n, uniqueColors: colors.size, sw, sh };
+  }
+  function patchStats(cx, cy, r) {
+    const { data, sw, sh } = sampleCanvas();
+    let sum = 0, sum2 = 0, cnt = 0, maxL = 0;
+    const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(sw - 1, Math.ceil(cx + r));
+    const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(sh - 1, Math.ceil(cy + r));
+    for (let y = y0; y <= y1; y += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        const i = (y * sw + x) * 4;
+        const l = lumaAt(data, i);
+        sum += l; sum2 += l * l; cnt += 1; if (l > maxL) maxL = l;
+      }
+    }
+    const mean = cnt ? sum / cnt : 0;
+    const varr = cnt ? Math.max(0, sum2 / cnt - mean * mean) : 0;
+    return { mean, std: Math.sqrt(varr), maxL, cnt };
+  }
+  const _v3 = new THREE.Vector3();
+  function actorScreenPoint(handle, sw, sh) {
+    const box = new THREE.Box3().setFromObject(handle.root);
+    const c = box.getCenter(new THREE.Vector3());
+    c.y = box.min.y + (box.max.y - box.min.y) * 0.58;
+    _v3.copy(c).project(camera);
+    return { x: (_v3.x * 0.5 + 0.5) * sw, y: (-_v3.y * 0.5 + 0.5) * sh, box: { min: box.min.toArray(), max: box.max.toArray() } };
+  }
+
+  /* ── 페이지 내 검증 ── */
+  V.probeGL = () => gl.getError();
+
+  V.postChecks = () => {
+    const checks = [];
+    const add = (name, ok, detail) => { checks.push({ ok: !!ok, name, detail: detail === undefined ? '' : detail }); };
+
+    add('THREE r147', THREE.REVISION === '147', THREE.REVISION);
+    add('WebGL2 컨텍스트', webgl2, String(webgl2));
+    add('GL 에러 0', gl.getError() === 0);
+    add('셰이더 프로그램 에러 0', programErrors === 0, programErrors);
+
+    // 자산 6종 로드
+    const cov = lib.catalog;
+    let loadedAll = true, animCountsOk = true, stateClipsOk = true, propsNoAnim = true;
+    for (const key of CC0_MODEL_KEYS) {
+      const info = lib.getAssetInfo(key);
+      if (!info || info.status !== 'loaded') loadedAll = false;
+      if (cov[key].kind === 'actor') {
+        if (info.animations !== summary[key].animations || info.animations < 40) animCountsOk = false;
+        for (const st of STATES) if (info.stateClips[st] !== cov[key].states[st]) stateClipsOk = false;
+        if (info.missingStates.length !== 0) stateClipsOk = false;
+      } else if (info.animations !== 0) propsNoAnim = false;
+    }
+    add('CC0 GLB 6종 loaded', loadedAll);
+    add('애니 수 실측 (76·95·46)', summary.knight.animations === 76 && summary.skeleton_warrior.animations === 95 && summary.ual_standard.animations === 46 && animCountsOk,
+      summary.knight.animations + '/' + summary.skeleton_warrior.animations + '/' + summary.ual_standard.animations);
+    add('3 액터 5상태 클립 매핑 완전', stateClipsOk);
+    add('3 소품 애니메이션 0', propsNoAnim);
+    add('프리로드 진행률 콜백 수신', progressLog.length > 0, progressLog.length);
+
+    // cloneActor / cloneProp
+    add('cloneActor 6 · cloneProp 5 라이브', lib.getLiveCount() === 11 && actors.every((a) => a.handle.root.parent === scene) && props.every((p) => p.handle.root.parent === scene), lib.getLiveCount());
+    const cp = V.info.cloneProof;
+    add('SkeletonUtils.clone: 지오메트리·재질 공유', cp.sharedGeometry && cp.sharedMaterial && cp.heroSkinnedMeshes >= 5 && cp.guardSkinnedMeshes === cp.heroSkinnedMeshes,
+      'skinned ' + cp.heroSkinnedMeshes + '/' + cp.guardSkinnedMeshes);
+    add('SkeletonUtils.clone: Skeleton·본·루트 분리(41본)', cp.skeletonDistinct && cp.boneDistinct && !cp.heroRootIsCloneOfGuardRoot && cp.boneCount === 41, 'bones ' + cp.boneCount);
+    add('소품 cloneProp 5개 (통2·상자2·랜턴1)', props.length === 5 && props.filter((p) => p.key === 'wine_barrel_01').length === 2 && props.filter((p) => p.key === 'wooden_crate_01').length === 2 && props.filter((p) => p.key === 'wooden_lantern_01').length === 1);
+
+    // 상태기계 — 캡처 시점
+    const st = Object.fromEntries(actors.map((a) => [a.id, a.handle.getState()]));
+    add('캡처 시점 6액터 상태 (idle·walk·attack·hit 동시)', st.hero === 'attack' && st.guard === 'walk' && st.idle === 'idle' && st.skelA === 'attack' && st.skelB === 'hit' && st.ual === 'walk', JSON.stringify(st));
+    const clipsOk = actors.every((a) => {
+      const x = a.handle.getState();
+      return a.handle.getCurrentClipName() === CC0_MODELS[a.key].states[x];
+    });
+    add('현재 상태 → 카탈로그 클립 일치', clipsOk);
+    const wCur = actors.map((a) => { const x = a.handle.getState(); return a.handle.getWeights()[x]; });
+    add('현재 상태 가중치 ≥ 0.99 (crossFade 완료)', wCur.every((w) => w >= 0.99), wCur.map((w) => w.toFixed(2)).join(','));
+    const times = actors.map((a) => a.handle.getAction(a.handle.getState()).time);
+    add('AnimationMixer 클립 진행 중 (time > 0.05)', times.every((t) => t > 0.05), times.map((t) => t.toFixed(2)).join(','));
+    const fs = V.info.fadeSample;
+    add('crossFadeTo 중간 가중치 실측 (0<w<1, 합≈1)', !!fs && fs.state === 'walk' && fs.weights.walk > 0.02 && fs.weights.walk < 0.98 && fs.weights.idle > 0.02 && fs.weights.idle < 0.98 && Math.abs(fs.weights.walk + fs.weights.idle - 1) < 0.02,
+      fs ? ('walk ' + fs.weights.walk.toFixed(3) + ' / idle ' + fs.weights.idle.toFixed(3) + ' · fade ' + fs.fadeSec + 's') : 'none');
+    add('라이브러리 전환 누계 ≥ 6 · 실패 0', lib.getStats().transitions >= 6 && lib.getStats().loadFailures === 0, lib.getStats().transitions);
+
+    // 추가: attack 자동 복귀 · death 고정 (숨김 임시 클론으로 확인 후 즉시 dispose)
+    const tmp = lib.cloneActor('knight', { visible: false });
+    tmp.setState('hit');
+    tmp.update(0.75);
+    const hitReturned = tmp.getState() === 'idle';
+    tmp.setState('attack');
+    tmp.update(1.2);
+    const atkReturned = tmp.getState() === 'idle';
+    tmp.setState('death');
+    tmp.update(0.9);
+    const deathHeld = tmp.getState() === 'death' && tmp.getWeights().death >= 0.99;
+    const tmpDisposed = tmp.dispose() === true && tmp.isDisposed() === true;
+    add('공격·피격 종료 후 idle 자동 복귀', hitReturned && atkReturned, 'hit ' + hitReturned + ' / attack ' + atkReturned);
+    add('death 는 LoopOnce 고정(자동 복귀 없음)', deathHeld);
+    add('임시 클론 dispose 정리', tmpDisposed && lib.getLiveCount() === 11, lib.getLiveCount());
+
+    // 픽셀(실렌더) 검증
+    const cm = canvasMetrics();
+    add('캔버스 비어둠 (비-암부 화소 10%↑)', cm.nonDarkRatio > 0.10, cm.nonDarkRatio.toFixed(3));
+    add('캔버스 하이라이트(금빛·뼈·불빛) 0.2%↑', cm.brightRatio > 0.002, cm.brightRatio.toFixed(4));
+    add('색상 다양성 40색↑', cm.uniqueColors > 40, cm.uniqueColors);
+    const corners = [patchStats(8, 8, 4), patchStats(cm.sw - 9, 8, 4), patchStats(8, cm.sh - 9, 4)].map((p) => p.mean);
+    const bg = corners.reduce((a, b) => a + b, 0) / corners.length;
+    const actorPatches = actors.map((a) => {
+      const pt = actorScreenPoint(a.handle, cm.sw, cm.sh);
+      const ps = patchStats(pt.x, pt.y, 9);
+      return { id: a.id, x: Math.round(pt.x), y: Math.round(pt.y), std: ps.std, maxL: ps.maxL, mean: ps.mean };
+    });
+    const visibleActors = actorPatches.filter((p) => p.std > 10 || p.maxL > bg + 35);
+    add('6 액터 화면 내 실재(패치 분산·밝기)', visibleActors.length === actors.length, actorPatches.map((p) => p.id + ':' + p.std.toFixed(0)).join(' '));
+    const propPatches = [barrel1, crate1].map((p) => {
+      const pt = actorScreenPoint(p.handle, cm.sw, cm.sh);
+      return patchStats(pt.x, pt.y, 7);
+    });
+    add('소품 화면 내 실재', propPatches.every((p) => p.std > 6), propPatches.map((p) => p.std.toFixed(1)).join(','));
+
+    // HUD
+    const txt = document.body.innerText;
+    add('HUD: 자산 6행·상태 6행', mrows.children.length === 6 && srows.children.length === 6);
+    add('HUD: v4.8·CC0·r147 문구', txt.includes('v4.8') && txt.includes('CC0') && txt.includes('r147') && txt.includes('crossFadeTo'));
+
+    return {
+      checks,
+      stats: {
+        capture: { simTime: Number(simTime.toFixed(3)), states: st, weights: wCur.map((w) => Number(w.toFixed(3))), times: times.map((t) => Number(t.toFixed(3))), fadeSample: fs },
+        pixels: { nonDarkRatio: Number(cm.nonDarkRatio.toFixed(4)), brightRatio: Number(cm.brightRatio.toFixed(4)), uniqueColors: cm.uniqueColors, bg: Number(bg.toFixed(1)), actors: actorPatches, props: propPatches.map((p) => Number(p.std.toFixed(1))) },
+        library: lib.getStats(),
+        cloneProof: cp,
+        progressCalls: progressLog.length,
+        rendererMemory: { geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures },
+      },
+    };
+  };
+
+  /* ── 전체 해제 ── */
+  V.disposeAll = () => {
+    const before = { geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures };
+    const libStatsBefore = lib.getStats();
+    const reports = [];
+    for (const a of actors) {
+      const first = a.handle.dispose();
+      const second = a.handle.dispose();
+      reports.push({ kind: 'actor', id: a.id, key: a.key, disposed: first === true && a.handle.isDisposed(), idempotent: second === false, rootInScene: a.handle.root.parent === scene, second });
+    }
+    for (const p of props) {
+      const first = p.handle.dispose();
+      const second = p.handle.dispose();
+      reports.push({ kind: 'prop', id: p.id, key: p.key, disposed: first === true && p.handle.isDisposed(), idempotent: second === false, rootInScene: p.handle.root.parent === scene, second });
+    }
+    // 스테이지·조명·환경 정리
+    for (const g of stageGeos) g.dispose();
+    for (const m of stageMats) m.dispose();
+    for (const s of scene.children.slice()) if (s !== camera) scene.remove(s);
+    if (scene.environment) { scene.environment = null; }
+    envRT.dispose();
+    const libFirst = lib.dispose();
+    const libSecond = lib.dispose();
+    const libStats = lib.getStats();
+    renderer.renderLists.dispose();
+    renderer.render(scene, camera); // 빈 씬 1회 — GPU 자원 반환 반영
+    const after = { geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures };
+    const report = {
+      reports,
+      allDisposed: reports.every((r) => r.disposed && !r.rootInScene),
+      allIdempotent: reports.every((r) => r.idempotent),
+      libDispose: { first: libFirst, second: libSecond, isDisposed: lib.isDisposed(), liveCount: lib.getLiveCount(), stats: libStats, statsBefore: libStatsBefore },
+      resources: { before, after },
+      renderOk: gl.getError() === 0,
+      leftoverMeshes: scene.children.filter((c) => c.isMesh).length,
+    };
+    V.disposeReport = report;
+    return report;
+  };
+} catch (err) {
+  V.error = String(err && err.stack ? err.stack : err);
+  console.error('V48 BOOT ERROR', err);
+}
+</script>
+</body>
+</html>
