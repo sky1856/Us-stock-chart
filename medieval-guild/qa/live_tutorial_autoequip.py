@@ -30,23 +30,16 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 SKIP_SHOTS = False
 
 
-PARSE_HTML = '''<!doctype html><html lang="ko"><meta charset="utf-8"><title>glb parse</title>
+PARSE_HTML = """<!doctype html><html lang="ko"><meta charset="utf-8"><title>atlas parse</title>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
 <script type="module">
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as THREE from 'three';
 window.__GP = { done: false, ok: false };
-new GLTFLoader().load('./assets/models/choko-goddess.glb', (gltf) => {
-  let meshes = 0; const mats = []; const meshNames = []; const texs = new Set(); let tris = 0;
-  gltf.scene.traverse((o) => { if (o.isMesh) { meshes += 1; meshNames.push(o.name || ''); const g = o.geometry; tris += g && g.index ? g.index.count / 3 : (g && g.attributes.position ? g.attributes.position.count / 3 : 0);
-    const ms = Array.isArray(o.material) ? o.material : [o.material];
-    for (const m of ms) { if (!m) continue; mats.push(m.name); for (const k of ['map', 'roughnessMap', 'metalnessMap', 'normalMap']) if (m[k] && m[k].isTexture) texs.add(m[k]); } } });
-  const seenG = new Set(), seenM = new Set(), seenT = new Set(); const texDims = []; let gd = 0, md = 0, td = 0;
-  gltf.scene.traverse((o) => { if (!o.isMesh) return; if (o.geometry && !seenG.has(o.geometry)) { seenG.add(o.geometry); gd += 1; }
-    const ms = Array.isArray(o.material) ? o.material : [o.material];
-    for (const m of ms) { if (!m || seenM.has(m)) continue; seenM.add(m); md += 1; for (const k of ['map', 'roughnessMap', 'metalnessMap', 'normalMap']) if (m[k] && m[k].isTexture && !seenT.has(m[k])) { seenT.add(m[k]); td += 1; const im = m[k].image || {}; texDims.push((im.width || 0) + 'x' + (im.height || 0)); } } });
-  window.__GP = { done: true, ok: true, meshes, meshNames, mats: mats.sort(), tex: texs.size, texDims, tris: Math.round(tris), disposePlan: { gd, md, td } };
+new THREE.TextureLoader().load('./assets/choko_goddess_atlas36.webp', (tex) => {
+  const im = tex.image || {};
+  window.__GP = { done: true, ok: true, w: im.width || 0, h: im.height || 0, dims: (im.width || 0) + 'x' + (im.height || 0), cells: 6 * 6, cell: Math.round((im.width || 0) / 6) };
 }, undefined, (e) => { window.__GP = { done: true, ok: false, err: String(e && e.message || e).slice(0, 200) }; });
-</script></html>'''
+</script></html>"""
 
 
 class Q(http.server.SimpleHTTPRequestHandler):
@@ -54,7 +47,7 @@ class Q(http.server.SimpleHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path.split('?')[0] == '/medieval-guild/__glbparse.html':
+        if self.path.split('?')[0] == '/medieval-guild/__atlasparse.html':
             data = PARSE_HTML.encode('utf-8')
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -144,14 +137,14 @@ GUIDE_STATE_JS = """() => { const el=document.getElementById('dgTut'); const act
     imgOk: !!(img && img.complete && img.naturalWidth > 0), imgSrc: img ? img.getAttribute('src') : '' }; }"""
 
 
-def parse_glb_real(p, base):
-    """같은 출처의 렌더 없는 도우미 페이지에서 실제 GLTFLoader로 choko-goddess.glb를 파싱해 구조를 확인한다.
+def parse_atlas_real(p, base):
+    """같은 출처의 렌더 없는 도우미 페이지에서 실제 TextureLoader로 choko_goddess_atlas36.webp(3072² · 6×6)를 로드해 해상도를 확인한다.
     게임 페이지(SwiftShader WebGL)와 동시에 띄우면 메모리가 빡빡해 브라우저가 죽을 수 있어 별도 경량 브라우저로 실행한다."""
     b2 = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--disable-dev-shm-usage'])
     ctx = b2.new_context()
     pg = ctx.new_page()
     try:
-        pg.goto(base + '/__glbparse.html', wait_until='load', timeout=60000)
+        pg.goto(base + '/__atlasparse.html', wait_until='load', timeout=60000)
         pg.wait_for_function('window.__GP && window.__GP.done', timeout=60000)
         res = pg.evaluate('window.__GP')
     finally:
@@ -159,7 +152,7 @@ def parse_glb_real(p, base):
     return res
 
 
-def run_desktop(b, base, out, chk, glb=None):
+def run_desktop(b, base, out, chk, atlas_parse=None):
     errors = []
     ctx = b.new_context(viewport={'width': 1440, 'height': 900})
     pg = ctx.new_page()
@@ -172,16 +165,19 @@ def run_desktop(b, base, out, chk, glb=None):
     st = pg.evaluate("() => ({phase: window.__SW.state.phase, floor: window.__SW.state.rpg.dungeon.activeRun && window.__SW.state.rpg.dungeon.activeRun.floor, tut: window.__SW.state.rpg.guild.b6.tutorial})")
     chk('desktop: 새 게임 시작 → 거점 마을(floor 0)·튜토리얼 1단계', st['phase'] == 'DUNGEON' and st['floor'] == 0 and st['tut']['step'] == 1, st)
 
-    # 초코 여신 멀티뷰 GLB(1-프리미티브 PBR_BodyMV · 1024² 텍스처 1장 · 39,472트라이) — 실게임 로드 + 브라우저 GLTFLoader 실제 파싱 확인
+    # 초코 여신 v4.3 — 360° 방향 아틀라스 빌보드(6×6 · 36방향 · 3072² WebP · 곡면 아치 ≈50°) 실게임 로드 + 브라우저 텍스처 실제 파싱 확인
     try:
-        pg.wait_for_function("() => { const d = window.__SW.dungeon.debug(); return !!(d.chokoGoddess && d.chokoGoddess.glb && d.chokoGoddess.glb.loaded); }", timeout=20000)
+        pg.wait_for_function("() => { const d = window.__SW.dungeon.debug(); return !!(d.chokoGoddess && d.chokoGoddess.atlas && d.chokoGoddess.atlas.loaded); }", timeout=20000)
     except Exception:
         pass
-    cg = pg.evaluate("() => { const d = window.__SW.dungeon.debug(); const c = d.chokoGoddess || {}; return { glb: c.glb || null, visible: !!c.visible, tris: c.tris || 0 }; }")
-    chk('desktop: 초코 여신 멀티뷰 GLB 실게임 로드 — loaded·failed 아님·삼각형 39,472', bool(cg['glb'] and cg['glb'].get('loaded') and not cg['glb'].get('failed') and 39000 <= (cg['glb'].get('tris') or 0) <= 40000), cg)
-    chk('desktop: 브라우저 GLTFLoader 실제 파싱 — 멀티뷰 1-프리미티브(메시 1·재질 PBR_BodyMV·텍스처 1024² 1장·39,472트라이·해제 대상 지오 1/재질 1/텍스처 1)',
-        bool(glb) and glb.get('ok') and glb.get('meshes') == 1 and glb.get('mats') == ['PBR_BodyMV'] and glb.get('tex') == 1
-        and glb.get('texDims') == ['1024x1024'] and glb.get('tris') == 39472 and glb.get('disposePlan') == {'gd': 1, 'md': 1, 'td': 1}, glb)
+    cg = pg.evaluate("() => { const d = window.__SW.dungeon.debug(); const c = d.chokoGoddess || {}; return { atlas: c.atlas || null, glb: c.glb || null, visible: !!c.visible, tris: c.tris || 0 }; }")
+    at = cg['atlas'] or {}
+    chk('desktop: 초코 여신 360° 아틀라스 빌보드 실게임 로드 — loaded·failed 아님·36방향·곡면 아치 50°·방위각 k 유효',
+        bool(at.get('loaded')) and not at.get('failed') and at.get('cells') == 36 and at.get('grid') == 6 and 44 <= (at.get('arcDeg') or 0) <= 56 and 0 <= (at.get('k') if at.get('k') is not None else -1) <= 35 and at.get('tris') == 24, cg)
+    chk('desktop: 초코 여신은 GLB(39k tris) 대신 아틀라스 빌보드만 쓴다 — glb.loaded=false',
+        not (cg['glb'] and cg['glb'].get('loaded')), cg.get('glb'))
+    chk('desktop: 브라우저 실제 아틀라스 파싱 — 3072×3072 WebP(셀 512px · 36칸 = 6×6)',
+        bool(atlas_parse) and atlas_parse.get('ok') and atlas_parse.get('dims') == '3072x3072' and atlas_parse.get('cells') == 36 and atlas_parse.get('cell') == 512, atlas_parse)
 
     pg.wait_for_timeout(600)
     g = pg.evaluate(GUIDE_STATE_JS)
@@ -429,9 +425,9 @@ def main():
         print(('PASS ' if cond else 'FAIL ') + name + ((' :: ' + str(detail)[:400]) if detail and not cond else ''), flush=True)
 
     with sync_playwright() as p:
-        glb_parse = parse_glb_real(p, base) if args.only in (None, 'desktop') else None
+        atlas_parse = parse_atlas_real(p, base) if args.only in (None, 'desktop') else None
         b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'])
-        run_desktop(b, base, args.out, chk, glb_parse) if args.only in (None, 'desktop') else None
+        run_desktop(b, base, args.out, chk, atlas_parse) if args.only in (None, 'desktop') else None
         run_mobile(b, base, args.out, chk) if args.only in (None, 'mobile') else None
         b.close()
     srv.shutdown()

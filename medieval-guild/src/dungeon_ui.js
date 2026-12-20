@@ -35,6 +35,8 @@ const TB_ICONS = Object.freeze({
 const tbIc = (name) => `<span class="dg-ic" aria-hidden="true">${TB_ICONS[name] || ''}</span>`;
 const SLOT_ORDER = Rules.DUNGEON_SLOTS;
 const SKILL_ICON = { attack: '⚔', whirlwind: '🌀', smash: '🔥', charge: '🛡', roar: '🩸', potion_hp: '🧪', potion_mp: '🔮', meteor: '☄', chain: '⚡', flamewave: '🌊', manashield: '🔵', shadowflurry: '🌀', bladefan: '🗡', shadowdash: '💨', mark: '🎯' };
+// v4.3 — 마을에서 "말을 걸 수 있는" NPC·대화 시설(초코 여신·대장장이란·용병단장 코르반·동료 모닥불) — 근본 근접 시 [대화] 를 강조한다.
+const TALK_FACILITY_IDS = Object.freeze({ choko: 1, forge: 1, merc: 1, campfire: 1 });
 
 let env = null; // { ctx, store, dispatch, play, toast, onOpenTrade, onOpenSettings }
 let engine = null;
@@ -298,6 +300,7 @@ function buildShell() {
   els.cutSkip = document.getElementById('dgCutSkip');
   els.hurt = document.getElementById('dgHurt');
   els.autoBtn = document.getElementById('dgAutoBtn');
+  els.tpBtn = document.getElementById('dgTpBtn');
   els.bossFlash = document.getElementById('dgBossFlash');
   els.vact = document.getElementById('dgVillageAct');
   els.tut = document.getElementById('dgTut');
@@ -979,6 +982,8 @@ export function syncDungeon(state) {
   const inVillageNow = cfg.floor === 0;
   if (inVillageNow && engine && engine.isAutoHunt && engine.isAutoHunt()) engine.setAutoHunt(false);
   updateAutoBtn(engine && engine.isAutoHunt ? engine.isAutoHunt() : false, inVillageNow);
+  // v4.3 — 이미 마을에 있으면 상단 [마을] 귀환 버튼을 숨긴다(던전·필드에서만 표시)
+  if (els.tpBtn) els.tpBtn.hidden = inVillageNow;
   // 핫픽스 — 보스 처치 후 자동으로 승리 정산/다음 단계로 넘기지 않는다.
   //   보스가 쓰러지면 바닥 전리품이 약 3.4초 동안 자동 자석 흡입되고, 하단 [다음으로] 버튼을 누를 때만 BOSS SLAIN 정산으로 넘어간다.
   const bossLootPhase = !!(run.bossDefeated && !run.victory && !run.defeated);
@@ -1128,20 +1133,28 @@ function onHud(h) {
   // 근접 상호작용 프롬프트
   if (h.villageNear) {
     const f = h.village ? h.village.find((x) => x.id === h.villageNear) : null;
+    const talk = !!(f && TALK_FACILITY_IDS[f.id]);
     els.interact.hidden = false;
-    els.interact.innerHTML = f ? `<kbd>E</kbd> <b>${f.icon} ${esc(f.name)}</b><span>${esc(f.hint)}</span>` : `<kbd>E</kbd> <b>⛩ 마을 성문</b><span>상호작용 — 아르덴 성 거점으로 귀환</span>`;
-  } else els.interact.hidden = true;
-  // Batch 5 — 마을 전용 간편 HUD(상호작용 버튼) · 자동 사냥 토글 상태
+    els.interact.classList.toggle('talk', talk);
+    els.interact.innerHTML = f ? `${talk ? '<em class="dg-talk-tag">💬 대화</em>' : ''}<kbd>E</kbd> <b>${f.icon} ${esc(f.name)}</b><span>${esc(f.hint)}</span>` : `<kbd>E</kbd> <b>⛩ 마을 성문</b><span>상호작용 — 아르덴 성 거점으로 귀환</span>`;
+  } else { els.interact.hidden = true; els.interact.classList.remove('talk'); }
+  // Batch 5 — 마을 전용 간편 HUD(상호작용 버튼) · 자동 상호 토글 상태
   if (els.vact) {
     const inV = h.floor === 0 || h.isVillage;
     const atFieldGate = h.villageNear === 'field_gate';
+    const nearF = h.villageNear && h.village ? h.village.find((x) => x.id === h.villageNear) : null;
+    const talk = !!(inV && nearF && TALK_FACILITY_IDS[nearF.id]);
     els.vact.hidden = !(inV || atFieldGate);
+    els.vact.classList.toggle('talk-near', talk);
     if (inV || atFieldGate) {
-      const nearF = h.villageNear && h.village ? h.village.find((x) => x.id === h.villageNear) : null;
+      const ic = els.vact.querySelector('i'); if (ic) ic.textContent = talk ? '💬' : '🤝';
       const b = els.vact.querySelector('b'); if (b) b.textContent = nearF ? (nearF.icon + ' ' + nearF.name) : atFieldGate ? '⛩ 마을 성문' : '상호작용';
+      const em = els.vact.querySelector('em'); if (em) em.textContent = talk ? '💬 대화 — 누르거나 E' : (nearF ? '탭하여 이용' : '시설 · NPC · 성문');
     }
   }
   if (els.autoBtn) updateAutoBtn(engine && engine.isAutoHunt ? engine.isAutoHunt() : false, h.floor === 0 || h.isVillage);
+  // v4.3 — 마을(floor 0)에서는 [마을] 귀환 버튼을 숨긴다(던전·필드에서만 표시)
+  if (els.tpBtn) els.tpBtn.hidden = !!(h.floor === 0 || h.isVillage);
   // 미니맵
   drawMinimap(h);
   renderBelt(st, h);
@@ -1183,6 +1196,7 @@ function updateVillageLabels(h) {
     el.style.transform = `translate(-50%,-100%) translate(${sc.x.toFixed(0)}px, ${sc.y.toFixed(0)}px)`;
     el.style.opacity = sc.visible ? '1' : '0';
     el.classList.toggle('near', !!f.near);
+    el.classList.toggle('talk', !!(f.near && TALK_FACILITY_IDS[f.id]));
     el.style.pointerEvents = sc.visible ? 'auto' : 'none';
   }
 }

@@ -1428,3 +1428,24 @@ html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; 
   #dungeon .dg-skillbar { width: 274px; height: 206px; }
   #dungeon .dg-wheel-plate { left: 112px; top: 44px; width: 208px; height: 208px; }
 }
+
+/* ══ v4.3 — 마을: [마을] 귀환 버튼 숨김 · NPC [대화] 강조 ══ */
+/* 이미 마을(층 0)에 있으면 상단 [마을] 귀환 버튼을 숨긴다(던전·필드에서만 표시) */
+#dungeon[data-floor="0"] .dg-topbar .dg-tb-tp,
+#dungeon .dg-topbar .dg-tb-tp[hidden]{ display:none !important; }
+
+/* NPC 근처 시설 라벨 — [대화] 배지 + 금빛 펄스 */
+.dg-vlabel.near{ border-color:#ffd479; box-shadow:0 0 0 1px rgba(255,212,121,.55), 0 0 18px rgba(255,196,96,.75), 0 4px 12px rgba(0,0,0,.6); color:#fff7e2; }
+.dg-vlabel.near.talk{ border-color:#ffe09a; background:linear-gradient(180deg, rgba(70,48,18,.96), rgba(20,14,8,.94)); }
+.dg-vlabel.near.talk::before{ content:'💬 대화'; position:absolute; left:50%; bottom:100%; transform:translateX(-50%); margin-bottom:4px; padding:2px 7px 3px; border-radius:10px; border:1px solid #ffd479; background:linear-gradient(180deg,#7a4a12,#2a1607); color:#fff3d0; font:800 10px/1 var(--dg-serif); letter-spacing:.02em; white-space:nowrap; box-shadow:0 0 12px rgba(255,190,90,.7), 0 2px 4px rgba(0,0,0,.6); animation:dgTalkPulse 1.25s ease-in-out infinite; pointer-events:none; }
+@keyframes dgTalkPulse{ 0%,100%{ box-shadow:0 0 8px rgba(255,190,90,.55), 0 2px 4px rgba(0,0,0,.6); } 50%{ box-shadow:0 0 18px rgba(255,214,130,.95), 0 2px 4px rgba(0,0,0,.6); } }
+
+/* 하단 근접 프롬프트 — [대화] 태그와 밝은 테두리 */
+.dg-interact.talk{ border-color:#ffe09a; background:linear-gradient(180deg, rgba(44,30,12,.96), rgba(12,10,8,.94)); box-shadow:0 0 0 1px rgba(255,212,121,.5), 0 0 18px rgba(255,190,90,.55), 0 4px 14px rgba(0,0,0,.6); }
+.dg-interact .dg-talk-tag{ font:800 11px/1 var(--dg-serif); font-style:normal; color:#2a1607; background:linear-gradient(180deg,#ffe6a8,#e8b45a); border-radius:999px; padding:3px 8px 4px; letter-spacing:.02em; box-shadow:0 0 10px rgba(255,200,110,.55); white-space:nowrap; }
+
+/* 큰 [상호작용] 버튼 — NPC 근처면 [대화] 로 강조(호박색 글로우 + 펄스) */
+.dg-vact.talk-near{ border-color:#ffd479; background:radial-gradient(circle at 38% 28%, #6a4a1e 0%, #3a2610 48%, #140c06 100%); color:#fff4d8; box-shadow:0 0 0 2px #1c1208, 0 8px 22px rgba(0,0,0,.7), inset 0 3px 6px rgba(255,230,180,.28), 0 0 26px rgba(255,186,84,.65); animation:dgVactPulse 1.3s ease-in-out infinite; }
+.dg-vact.talk-near em{ color:#ffe4b0; }
+@keyframes dgVactPulse{ 0%,100%{ box-shadow:0 0 0 2px #1c1208, 0 8px 22px rgba(0,0,0,.7), inset 0 3px 6px rgba(255,230,180,.28), 0 0 18px rgba(255,186,84,.5); } 50%{ box-shadow:0 0 0 2px #1c1208, 0 8px 22px rgba(0,0,0,.7), inset 0 3px 6px rgba(255,230,180,.34), 0 0 34px rgba(255,206,110,.9); } }
+@media (prefers-reduced-motion: reduce){ .dg-vlabel.near.talk::before, .dg-vact.talk-near{ animation:none; } }

@@ -1641,6 +1641,216 @@ export function puddleBlobCanvas(size, seed) {
   return c;
 }
 
+/* ═══════════════════════════════════════════════════════════════
+   v4.3 — 원화풍 그림 물웅덩이(512) · 미세 하이라이트 글린트(128) · 성벽 안개 띠(512×160)
+   실시간 평면 반사(Planar Reflection) 대신 하늘·성곽·횃불이 은은하게 비치는
+   수채/원화풍 물웅덩이를 알파 블렌딩 텍스처 한 장으로 그려 얹는다(가볍고 예쁜 눈속임).
+   ═══════════════════════════════════════════════════════════════ */
+function _blobMaskCanvas(S, seed) {
+  const rnd = rng32(seed || 4242);
+  const src = mkCanvas(S, S), sc = src.getContext('2d', { willReadFrequently: true });
+  sc.fillStyle = '#fff';
+  sc.beginPath();
+  const n = 11;
+  for (let i = 0; i < n; i++) {
+    const a = i / n * TAU + (rnd() - 0.5) * 0.35;
+    const rr = S * (0.13 + rnd() * 0.11);
+    const cx = S / 2 + Math.cos(a) * S * (0.08 + rnd() * 0.10);
+    const cy = S / 2 + Math.sin(a) * S * (0.08 + rnd() * 0.10);
+    sc.moveTo(cx + rr, cy); sc.arc(cx, cy, rr, 0, TAU);
+  }
+  sc.arc(S / 2, S / 2, S * 0.20, 0, TAU);
+  sc.fill();
+  const m = mkCanvas(S, S), mc = m.getContext('2d', { willReadFrequently: true });
+  mc.clearRect(0, 0, S, S);
+  let blurred = false;
+  try {
+    mc.filter = 'blur(' + Math.max(2, Math.round(S * 0.018)) + 'px)';
+    mc.drawImage(src, 0, 0); mc.filter = 'none'; blurred = true;
+  } catch (e) { blurred = false; }
+  if (!blurred) mc.drawImage(src, 0, 0);
+  return m;
+}
+
+/* 수채/원화풍 물웅덩이 그림 텍스처 — 바깥은 투명(알파), 안쪽은 하늘·성곽·횃불 반사 + 젖은 테두리 + 물결 하이라이트.
+   variant 0/1 로 블롭 모양·반사 구도를 조금씩 달리해 16개 웅덩이가 서로 달라 보이게 한다. */
+export function puddleArtCanvas(size, seed, variant) {
+  const S = size || 512, sd = (seed || 4242) | 0, vr = (variant | 0) ? 1 : 0;
+  const c = mkCanvas(S, S), ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.clearRect(0, 0, S, S);
+  const mask = _blobMaskCanvas(S, sd + vr * 977);
+
+  /* ① 수면 바탕 — 위(먼 하늘)에서 아래(가까운 그늘)로 시원한 저녁 하늘 그라데이션 */
+  const sky = ctx.createLinearGradient(0, S * 0.06, 0, S * 0.94);
+  if (vr === 0) {
+    sky.addColorStop(0.00, 'rgba(150,190,228,0.96)');
+    sky.addColorStop(0.22, 'rgba(104,150,196,0.94)');
+    sky.addColorStop(0.52, 'rgba(62,102,142,0.92)');
+    sky.addColorStop(0.80, 'rgba(38,70,102,0.92)');
+    sky.addColorStop(1.00, 'rgba(26,48,74,0.94)');
+  } else {
+    sky.addColorStop(0.00, 'rgba(166,198,232,0.96)');
+    sky.addColorStop(0.24, 'rgba(112,156,200,0.94)');
+    sky.addColorStop(0.55, 'rgba(70,108,146,0.92)');
+    sky.addColorStop(0.82, 'rgba(42,74,106,0.92)');
+    sky.addColorStop(1.00, 'rgba(28,50,76,0.94)');
+  }
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, S, S);
+
+  /* ② 반사된 성곽 실루엣 — 위쪽에 흉벽·탑의 어두운 남색 그림자(물결에 따라 일렁이게) */
+  const drawWallReflection = function () {
+    const wallY = S * (vr ? 0.30 : 0.27);
+    ctx.save();
+    ctx.fillStyle = 'rgba(18,32,52,0.72)';
+    // 흉벽(크레넬) — 사각 톱니
+    for (let x = -10; x < S + 10; x += S * 0.085) {
+      const hh = S * (0.030 + 0.016 * Math.sin(x * 0.045 + sd));
+      ctx.fillRect(x, wallY - hh, S * 0.050, hh + S * 0.020);
+    }
+    ctx.fillRect(0, wallY, S, S * 0.055);
+    // 탑 2기(높이·위치를 variant 로 이동)
+    const towers = vr === 0 ? [[0.24, 0.20], [0.70, 0.16]] : [[0.32, 0.19], [0.66, 0.22]];
+    for (const tw of towers) {
+      const tx = S * tw[0], th = S * tw[1], twW = S * 0.085;
+      ctx.fillRect(tx, wallY - th, twW, th + S * 0.03);
+      ctx.beginPath(); ctx.moveTo(tx - S * 0.012, wallY - th); ctx.lineTo(tx + twW * 0.5, wallY - th - S * 0.085); ctx.lineTo(tx + twW + S * 0.012, wallY - th); ctx.closePath(); ctx.fill();
+    }
+    // 물결 일렁임 — 아래로 갈수록 흐려지는 물결 띠
+    const rnd = rng32(sd + 351 + vr * 17);
+    for (let i = 0; i < 7; i++) {
+      const k = i / 6;
+      ctx.strokeStyle = 'rgba(18,34,56,' + (0.42 * (1 - k * 0.82)).toFixed(3) + ')';
+      ctx.lineWidth = S * (0.016 + 0.012 * k);
+      ctx.beginPath();
+      const yy = wallY + S * 0.045 + k * S * 0.17;
+      for (let x = 0; x <= S; x += 14) {
+        const wy = yy + Math.sin(x * 0.06 + i * 1.7 + rnd() * 2) * S * (0.008 + 0.018 * k);
+        if (x === 0) ctx.moveTo(x, wy); else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+  drawWallReflection();
+
+  /* ③ 반사된 따뜻한 횃불·랜턴 빛 — 아래쪽에 길게 번지는 호박빛 물결 */
+  const warmSpot = function (x, y, rx, ry, col, a) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, 1);
+    g.addColorStop(0, 'rgba(' + col + ',' + a + ')');
+    g.addColorStop(0.45, 'rgba(' + col + ',' + (a * 0.55).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(' + col + ',0)');
+    ctx.save(); ctx.translate(x, y); ctx.scale(rx, ry); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 1, 0, TAU); ctx.fill(); ctx.restore();
+  };
+  if (vr === 0) {
+    warmSpot(S * 0.66, S * 0.72, S * 0.10, S * 0.22, '255,186,110', 0.62);
+    warmSpot(S * 0.30, S * 0.78, S * 0.075, S * 0.16, '255,150,84', 0.42);
+    warmSpot(S * 0.50, S * 0.60, S * 0.055, S * 0.12, '255,214,150', 0.34);
+    warmSpot(S * 0.14, S * 0.50, S * 0.07, S * 0.15, '214,170,255', 0.22);
+  } else {
+    warmSpot(S * 0.36, S * 0.70, S * 0.10, S * 0.21, '255,190,116', 0.60);
+    warmSpot(S * 0.70, S * 0.76, S * 0.08, S * 0.17, '255,148,84', 0.44);
+    warmSpot(S * 0.52, S * 0.58, S * 0.06, S * 0.12, '255,220,160', 0.32);
+    warmSpot(S * 0.84, S * 0.48, S * 0.07, S * 0.15, '190,160,255', 0.20);
+  }
+
+  /* ④ 잔잔한 물결·반짝임 — 시원한 수채 붓터치와 작은 별빛 */
+  const rnd2 = rng32(sd + 733 + vr * 41);
+  ctx.save(); ctx.lineCap = 'round';
+  for (let i = 0; i < 9; i++) {
+    const yy = S * (0.22 + rnd2() * 0.60), x0 = S * (0.10 + rnd2() * 0.35), ww = S * (0.12 + rnd2() * 0.28);
+    const warm = rnd2() < 0.35;
+    ctx.strokeStyle = warm ? 'rgba(255,226,176,' + (0.22 + rnd2() * 0.2).toFixed(3) + ')' : 'rgba(214,236,255,' + (0.20 + rnd2() * 0.24).toFixed(3) + ')';
+    ctx.lineWidth = S * (0.005 + rnd2() * 0.008);
+    ctx.beginPath();
+    ctx.moveTo(x0, yy);
+    ctx.quadraticCurveTo(x0 + ww * 0.5, yy - S * (0.012 + rnd2() * 0.02), x0 + ww, yy + S * (rnd2() - 0.5) * 0.02);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 12; i++) {
+    const x = S * (0.16 + rnd2() * 0.68), y = S * (0.18 + rnd2() * 0.62), rr = S * (0.004 + rnd2() * 0.007);
+    ctx.fillStyle = rnd2() < 0.4 ? 'rgba(255,240,206,0.85)' : 'rgba(230,244,255,0.8)';
+    ctx.beginPath(); ctx.arc(x, y, rr, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+
+  /* ⑤ 은은한 물그늘 — 아래쪽을 살짝 더 짙은 청록으로(깊이감) */
+  const shade = ctx.createLinearGradient(0, S * 0.55, 0, S);
+  shade.addColorStop(0, 'rgba(10,24,40,0)');
+  shade.addColorStop(1, 'rgba(10,24,40,0.36)');
+  ctx.fillStyle = shade; ctx.fillRect(0, 0, S, S);
+
+  /* ⑥ 블롭 마스크로 오려내기 — 바깥은 완전 투명 */
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(mask, 0, 0);
+  // 안쪽 알파 프로필(가장자리로 갈수록 살짝 옅게 → 바닥 돌결이 비쳐 보임)
+  const prof = ctx.createRadialGradient(S / 2, S / 2, S * 0.16, S / 2, S / 2, S * 0.50);
+  prof.addColorStop(0, 'rgba(0,0,0,1)'); prof.addColorStop(0.72, 'rgba(0,0,0,0.93)'); prof.addColorStop(1, 'rgba(0,0,0,0.80)');
+  ctx.fillStyle = prof; ctx.fillRect(0, 0, S, S);
+  ctx.globalCompositeOperation = 'source-over';
+
+  /* ⑦ 축축한 젖은 테두리 — 블롭 안쪽 가장자리를 따라 짙은 남색 띠 + 위쪽 모서리 미세 하이라이트 */
+  const ring = mkCanvas(S, S), rc = ring.getContext('2d', { willReadFrequently: true });
+  rc.drawImage(mask, 0, 0);
+  rc.globalCompositeOperation = 'destination-out';
+  rc.drawImage(mask, S * 0.045, S * 0.045, S * 0.91, S * 0.91);
+  rc.globalCompositeOperation = 'source-in';
+  const rimG = rc.createLinearGradient(0, 0, 0, S);
+  rimG.addColorStop(0, 'rgba(10,16,28,0.72)'); rimG.addColorStop(0.5, 'rgba(8,13,22,0.62)'); rimG.addColorStop(1, 'rgba(6,10,18,0.78)');
+  rc.fillStyle = rimG; rc.fillRect(0, 0, S, S);
+  ctx.drawImage(ring, 0, 0);
+  // 하이라이트 — 테두리 위쪽(빛 받는 쪽)에 시원한 반짝임 한 줄
+  const hl = mkCanvas(S, S), hc = hl.getContext('2d', { willReadFrequently: true });
+  hc.drawImage(ring, 0, 0);
+  hc.globalCompositeOperation = 'source-in';
+  const hlG = hc.createLinearGradient(0, 0, 0, S);
+  hlG.addColorStop(0, 'rgba(226,242,255,0.95)'); hlG.addColorStop(0.42, 'rgba(190,220,250,0.35)'); hlG.addColorStop(0.7, 'rgba(190,220,250,0)');
+  hc.fillStyle = hlG; hc.fillRect(0, 0, S, S);
+  ctx.globalAlpha = 0.85; ctx.drawImage(hl, 0, 0); ctx.globalAlpha = 1;
+  return c;
+}
+
+/* 미세 하이라이트 글린트(128) — 웅덩이 위에 additive 로 얹는 작은 반짝임 */
+export function puddleGlintCanvas(size) {
+  const S = size || 128, c = mkCanvas(S, S), ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.clearRect(0, 0, S, S);
+  const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(0.18, 'rgba(224,240,255,0.55)'); g.addColorStop(0.5, 'rgba(170,210,255,0.16)'); g.addColorStop(1, 'rgba(150,200,255,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+  // 가로·세로 십자 반짝임
+  const cross = ctx.createLinearGradient(0, 0, S, 0);
+  cross.addColorStop(0, 'rgba(255,255,255,0)'); cross.addColorStop(0.5, 'rgba(255,255,255,0.85)'); cross.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = cross; ctx.fillRect(S * 0.14, S / 2 - S * 0.012, S * 0.72, S * 0.024);
+  const crossV = ctx.createLinearGradient(0, 0, 0, S);
+  crossV.addColorStop(0, 'rgba(255,255,255,0)'); crossV.addColorStop(0.5, 'rgba(255,255,255,0.65)'); crossV.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = crossV; ctx.fillRect(S / 2 - S * 0.010, S * 0.20, S * 0.020, S * 0.60);
+  return c;
+}
+
+/* 성벽 안개 띠(512×160) — 원경 성벽 쪽에만 층지어 깔리는 가로 물안개. 사방 가장자리가 투명하게 페이드된다. */
+export function mistBandCanvas(w, h, seed) {
+  const W = w || 512, H = h || 160, sd = (seed || 91) | 0;
+  const n1 = fbmField(256, { cellsX: 5, cellsY: 2, oct: 4, gain: 0.55, seed: sd * 7 + 3 });
+  const n2 = fbmField(256, { cellsX: 12, cellsY: 4, oct: 3, gain: 0.5, seed: sd * 7 + 5 });
+  const c = mkCanvas(W, H), ctx = c.getContext('2d', { willReadFrequently: true }), img = ctx.createImageData(W, H), d = img.data;
+  let i = 0;
+  for (let y = 0; y < H; y++) {
+    const v = y / (H - 1);
+    const band = Math.pow(Math.sin(Math.PI * v), 1.25);
+    const ny = Math.min(255, Math.floor(v * 255)) * 256;
+    for (let x = 0; x < W; x++) {
+      const u = x / (W - 1);
+      const ex = smooth(0.0, 0.14, u) * (1 - smooth(0.80, 1.0, u));
+      const nx = Math.min(255, Math.floor(u * 255));
+      const k = ny + nx;
+      const wisp = smooth(0.30, 0.86, n1[k] * 0.72 + n2[k] * 0.36);
+      const a = clamp(band * ex * (0.20 + 0.80 * wisp), 0, 1);
+      d[i] = 182; d[i + 1] = 200; d[i + 2] = 230; d[i + 3] = Math.round(a * 255); i += 4;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
 /* whole-plaza ground paint overlay (512) — large-scale damp stains, moss patches & worn pale dust.
    mapped once across the plaza (non-repeating) so the 2 m tile grid never reads as a checkerboard. */
 export function groundOverlayCanvas(size, seed) {
@@ -1794,5 +2004,5 @@ export default {
   TAU, DEG, clamp, lerp, smooth, mix3, easeInOut, easeOutCubic, fract, pulse, hash2, rng32, fbmField, mkCanvas, drawLayer, normalCanvas, ormCanvas, PartAssembler,
   TQ, setQuality, resetQuality, G_loft, G_lathe, G_loftZ, G_patch, G_sheet, G_band, G_extrude, G_roundBox, G_frame, G_tube, G_taper, G_sphere, G_rivet, G_torus, G_ico, G_plane, G_disc, G_box, G_cyl, scaleUV, place, orientRivet, mirrorGeoX, mergeGeos, geoStats, triStats, ellipsePts, bandRimPts, gothicArchPts,
   TownTex, TOWN_TEX_ORDER, getTownTexRecord, ensureTownTextures, getTownMaterial, setMaxAnisotropy,
-  radialGlowCanvas, softSparkCanvas, smokePuffCanvas, fogTileCanvas, puddleBlobCanvas, groundOverlayCanvas, flameCardCanvas, canvasTexture, ownedCanvasTexture, disposeObject
+  radialGlowCanvas, softSparkCanvas, smokePuffCanvas, fogTileCanvas, puddleBlobCanvas, puddleArtCanvas, puddleGlintCanvas, mistBandCanvas, groundOverlayCanvas, flameCardCanvas, canvasTexture, ownedCanvasTexture, disposeObject
 };
