@@ -1,8 +1,9 @@
 // test_offhand_pack4_v43.js — NN2 QA (node, 실패 시 exit 1)
 import {
-  PACK_ID, ITEMS, STD_CODES, CLASSES, CATEGORIES, CATEGORY_RULES,
+  PACK_ID, ITEMS, STD_CODES, CLASSES, MAIN_CLASS_IDS, PACK_TO_MAIN_CLASS_ID,
+  MAIN_TO_PACK_CLASS_ID, QUIVER_EQUIP_RULE, CATEGORIES, CATEGORY_RULES,
   VERIFICATION_LEVELS, validateItem, validatePack, listItems, resolveItem,
-  collectGlowSources, validateCombo, packSummary,
+  resolveMainClassId, collectGlowSources, validateCombo, packSummary,
 } from '../src/dungeon/offhand_pack4_v43.js';
 
 let pass = 0; let failCount = 0;
@@ -65,10 +66,44 @@ const arc = byClass('archer')[0].id; const orb = ITEMS.find((i) => i.category ==
 const tome = ITEMS.find((i) => i.category === 'tome').id;
 check('combo warrior shield 1h', validateCombo({ classId: 'warrior', mainHandKind: 'one_handed', offhandIds: [war] }).ok);
 check('combo paladin shield 1h', validateCombo({ classId: 'paladin', mainHandKind: 'one_handed', offhandIds: [pal] }).ok);
-check('combo archer quiver + 2h bow', validateCombo({ classId: 'archer', mainHandKind: 'bow_two_handed', offhandIds: [arc] }).ok);
+check('combo ranger quiver + 2h bow', validateCombo({ classId: 'ranger', mainHandKind: 'bow_two_handed', offhandIds: [arc] }).ok);
 check('combo mage orb 1h', validateCombo({ classId: 'mage', mainHandKind: 'one_handed', offhandIds: [orb] }).ok);
 check('combo mage tome 1h', validateCombo({ classId: 'mage', mainHandKind: 'one_handed', offhandIds: [tome] }).ok);
 check('combo empty offhand', validateCombo({ classId: 'warrior', mainHandKind: 'two_handed', offhandIds: [] }).ok);
+
+// ---- 닷 보완: 본편 궁수 ID ranger 매핑 (archer와 구분)
+check('pack classes keep archer, no ranger', CLASSES.includes('archer') && !CLASSES.includes('ranger'));
+check('main class ids ranger, no archer', MAIN_CLASS_IDS.includes('ranger') && !MAIN_CLASS_IDS.includes('archer'));
+check('mapping archer->ranger explicit', PACK_TO_MAIN_CLASS_ID.archer === 'ranger' && MAIN_TO_PACK_CLASS_ID.ranger === 'archer');
+check('quiver items classId archer / mainClassId ranger',
+  ITEMS.filter((i) => i.category === 'quiver').every((i) => i.classId === 'archer' && i.mainClassId === 'ranger'));
+check('no item claims mainClassId archer', ITEMS.every((i) => i.mainClassId !== 'archer'));
+check('all items mainClassId mapped', ITEMS.every((i) => i.mainClassId === PACK_TO_MAIN_CLASS_ID[i.classId]));
+check('resolveMainClassId ranger', resolveMainClassId('ranger').ok
+  && resolveMainClassId('ranger').packClassId === 'archer');
+check('resolveMainClassId warrior', resolveMainClassId('warrior').ok
+  && resolveMainClassId('warrior').packClassId === 'warrior');
+for (const v of ['archer', 'assassin', null, undefined, 42, {}, [], '']) {
+  check(`resolveMainClassId fail-closed ${String(v)}`, resolveMainClassId(v).ok === false);
+}
+badCombo('combo archer is not main class id', { classId: 'archer', mainHandKind: 'bow_two_handed', offhandIds: [arc] });
+badCombo('combo archer empty offhand still rejected', { classId: 'archer', mainHandKind: 'none', offhandIds: [] });
+
+// ---- 닷 보완: 활 없이 화살통 착용 규칙 (등 슬롯, 활 불필요, 1개만)
+check('quiver rule explicit', QUIVER_EQUIP_RULE.requiresBow === false
+  && QUIVER_EQUIP_RULE.slot === 'back' && QUIVER_EQUIP_RULE.occupiesHand === false
+  && QUIVER_EQUIP_RULE.maxEquipped === 1 && QUIVER_EQUIP_RULE.mainClassId === 'ranger'
+  && QUIVER_EQUIP_RULE.packClassId === 'archer');
+const quivers = ITEMS.filter((i) => i.category === 'quiver').map((i) => i.id);
+for (const kind of ['none', 'one_handed', 'two_handed', 'bow_two_handed']) {
+  for (const q of quivers) {
+    check(`combo ranger quiver without bow (${kind})`, validateCombo(
+      { classId: 'ranger', mainHandKind: kind, offhandIds: [q] }).ok);
+  }
+}
+badCombo('combo two quivers back slot conflict', { classId: 'ranger', mainHandKind: 'bow_two_handed', offhandIds: quivers });
+badCombo('combo quiver without bow but warrior', { classId: 'warrior', mainHandKind: 'none', offhandIds: [arc] });
+badCombo('combo ranger shield mismatch', { classId: 'ranger', mainHandKind: 'one_handed', offhandIds: [war] });
 
 // ---- 닷 반례 선제: 조합
 badCombo('combo null', null);
@@ -138,6 +173,10 @@ bad('part pbr key', (d) => { d.parts[0].metalness = 1; });
 bad('bad id prefix', (d) => { d.id = 'mm2_x'; d.glowSourceTag = 'nn2:mm2_x:glow'; });
 bad('bad grade', (d) => { d.grade = 'mythic'; });
 bad('quiver hand forged', (d) => { d.hand = 'left'; }, 4);
+bad('quiver mainClassId archer forged', (d) => { d.mainClassId = 'archer'; }, 4);
+bad('quiver mainClassId missing', (d) => { delete d.mainClassId; }, 4);
+bad('quiver classId ranger forged', (d) => { d.classId = 'ranger'; }, 4);
+bad('shield mainClassId ranger forged', (d) => { d.mainClassId = 'ranger'; }, 0);
 bad('orb socket forged', (d) => { d.socket = 'L_ShieldSocket'; }, 6);
 check('categories exported', CATEGORIES.length === 4);
 

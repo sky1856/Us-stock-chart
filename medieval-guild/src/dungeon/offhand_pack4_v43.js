@@ -18,7 +18,18 @@ export const STD_CODES = Object.freeze([
   'STEEL_BLADE', 'DARK_IRON', 'GOLD_TRIM', 'WET_COBBLE',
   'ANCIENT_STONE', 'PINE_WOOD', 'RUNE_GLOW', 'MOSS',
 ]);
+// 직업 ID 구분: 이 팩/엔진 프리뷰의 궁수 ID 는 'archer' 이지만 본편(main) 궁수
+// ID 는 'ranger' 다. 둘은 같은 문자열이 아니며 암묵적으로 동일 취급하지 않는다.
+// 아이템 classId = 팩/엔진 ID, mainClassId = 본편 ID 로 명시 매핑하고,
+// validateCombo 의 classId 입력은 본편 ID('ranger')만 받는다('archer' 거부).
 export const CLASSES = Object.freeze(['warrior', 'paladin', 'archer', 'mage']);
+export const MAIN_CLASS_IDS = Object.freeze(['warrior', 'paladin', 'ranger', 'mage']);
+export const PACK_TO_MAIN_CLASS_ID = Object.freeze({
+  warrior: 'warrior', paladin: 'paladin', archer: 'ranger', mage: 'mage',
+});
+export const MAIN_TO_PACK_CLASS_ID = Object.freeze({
+  warrior: 'warrior', paladin: 'paladin', ranger: 'archer', mage: 'mage',
+});
 export const CATEGORIES = Object.freeze(['shield', 'quiver', 'orb', 'tome']);
 export const GRADES = Object.freeze(['rare', 'epic', 'legendary']);
 
@@ -39,13 +50,22 @@ export const GLOW_DEDUPE_POLICY = Object.freeze({
 // 주무기 손 규약: 양손 주무기는 손 점유 보조무기(방패/오브/마도서)와 공존 불가.
 // 화살통은 등 슬롯이라 양손 활과 공존 가능.
 export const MAIN_HAND_KINDS = Object.freeze(['one_handed', 'two_handed', 'bow_two_handed', 'none']);
+// 화살통 착용 규칙(명시): 등(back) 슬롯이라 손을 점유하지 않으므로 활
+// (bow_two_handed)이 없어도 착용할 수 있다 — mainHandKind none/one_handed/
+// two_handed/bow_two_handed 전부 허용. 단 본편 ranger 전용이고 등 슬롯은
+// 1개뿐이라 화살통 2개 동시 착용은 거부한다.
+export const QUIVER_EQUIP_RULE = Object.freeze({
+  category: 'quiver', packClassId: 'archer', mainClassId: 'ranger',
+  slot: 'back', occupiesHand: false, requiresBow: false, maxEquipped: 1,
+  allowedMainHandKinds: MAIN_HAND_KINDS,
+});
 
 function item(id, nameKo, nameEn, category, classId, grade, parts, mobileRatio) {
   const rule = CATEGORY_RULES[category];
   const desktopTris = parts.reduce((n, p) => n + p[2], 0);
   const glow = parts.some((p) => p[4]);
   return Object.freeze({
-    id, nameKo, nameEn, category, classId, grade,
+    id, nameKo, nameEn, category, classId, mainClassId: PACK_TO_MAIN_CLASS_ID[classId], grade,
     hand: rule.hand, socket: rule.socket, anchorJoint: rule.anchorJoint,
     scope: rule.scope, occupiesHand: rule.occupiesHand,
     preview: true, mainVerified: false, renderVerified: false,
@@ -107,7 +127,7 @@ export const ITEMS = Object.freeze([
 // ------------------------------------------------------------ 검증 (fail-closed)
 const POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const FORBIDDEN_PBR_KEYS = new Set(['roughness', 'metalness', 'wetMask', 'aoStrength', 'rimPower', 'pbr']);
-const ITEM_KEYS = new Set(['id', 'nameKo', 'nameEn', 'category', 'classId', 'grade', 'hand', 'socket',
+const ITEM_KEYS = new Set(['id', 'nameKo', 'nameEn', 'category', 'classId', 'mainClassId', 'grade', 'hand', 'socket',
   'anchorJoint', 'scope', 'occupiesHand', 'preview', 'mainVerified', 'renderVerified',
   'floorOrigin', 'desktopTris', 'mobileTris', 'glowSourceTag', 'parts']);
 const PART_KEYS = new Set(['name', 'stdCode', 'tris', 'smoothTag', 'glow', 'anisotropic']);
@@ -142,6 +162,9 @@ export function validateItem(raw) {
   if (!isNonEmptyStr(raw.nameEn)) errors.push('item:bad-nameEn');
   if (!CATEGORIES.includes(raw.category)) errors.push('item:bad-category');
   if (!CLASSES.includes(raw.classId)) errors.push('item:bad-class');
+  // 본편 ID 매핑 고정: archer 아이템의 mainClassId 는 'ranger' 여야 하며
+  // 'archer' 를 본편 ID 로 주장하면 거부한다.
+  if (raw.mainClassId !== PACK_TO_MAIN_CLASS_ID[raw.classId]) errors.push('item:main-class-id-mismatch');
   if (!GRADES.includes(raw.grade)) errors.push('item:bad-grade');
   const rule = CATEGORY_RULES[raw.category];
   if (rule) {
@@ -219,6 +242,9 @@ export function validatePack(raw = ITEMS) {
   for (const c of CLASSES) {
     if (raw.filter((x) => isPlainObject(x) && x.classId === c).length !== 2) errors.push(`pack:class-${c}-must-be-2`);
   }
+  for (const c of MAIN_CLASS_IDS) {
+    if (raw.filter((x) => isPlainObject(x) && x.mainClassId === c).length !== 2) errors.push(`pack:main-class-${c}-must-be-2`);
+  }
   if (!Number.isSafeInteger(total) || total > TRIANGLE_BUDGETS.packTotal) errors.push('pack:over-total-budget');
   return { ok: errors.length === 0, errors };
 }
@@ -245,34 +271,50 @@ export function collectGlowSources(ids) {
   return { ok: true, sources };
 }
 
-// 손/소켓 조합 검증: { classId, mainHandKind, offhandIds[] }
+// 본편 직업 ID → 팩/엔진 ID 명시 매핑. 'archer' 는 팩/엔진 ID 이므로
+// 본편 ID 로 넣으면 거부한다(본편 궁수는 'ranger').
+export function resolveMainClassId(id) {
+  if (id === 'archer') {
+    return { ok: false, errors: ['class:archer-is-pack-engine-id-use-ranger'], mainClassId: null, packClassId: null };
+  }
+  if (!isNonEmptyStr(id) || !MAIN_CLASS_IDS.includes(id)) {
+    return { ok: false, errors: ['class:bad-main-class-id'], mainClassId: null, packClassId: null };
+  }
+  return { ok: true, errors: [], mainClassId: id, packClassId: MAIN_TO_PACK_CLASS_ID[id] };
+}
+
+// 손/소켓 조합 검증: { classId(본편 ID, 궁수는 'ranger'), mainHandKind, offhandIds[] }
 // - 직업 불일치, 손 점유 보조무기 2개 이상, 양손 주무기+손 점유 보조무기,
 //   중복 선택, 알 수 없는 id, sparse/비배열, 오염 키는 전부 거부.
-// - 화살통(등)은 양손 활과 공존 가능하나 궁수 전용.
+// - 화살통(등)은 활 없이도 착용 가능(QUIVER_EQUIP_RULE)하나 본편 ranger
+//   전용이고 등 슬롯 1개뿐이라 2개 동시 착용은 거부.
 export function validateCombo(raw) {
   const errors = [];
   if (!isPlainObject(raw)) return { ok: false, errors: ['combo:not-plain-object'] };
   scanKeys(raw, new Set(['classId', 'mainHandKind', 'offhandIds']), errors, 'combo');
-  if (!CLASSES.includes(raw.classId)) errors.push('combo:bad-class');
+  const classMap = resolveMainClassId(raw.classId);
+  if (!classMap.ok) errors.push(...classMap.errors.map((e) => e.replace('class:', 'combo:')));
   if (!MAIN_HAND_KINDS.includes(raw.mainHandKind)) errors.push('combo:bad-mainHandKind');
   if (!isDenseArray(raw.offhandIds)) {
     errors.push('combo:offhandIds-not-dense-array');
     return { ok: false, errors };
   }
-  const seen = new Set(); let handOccupied = 0; const sockets = new Set();
+  const seen = new Set(); let handOccupied = 0; let backOccupied = 0; const sockets = new Set();
   for (const id of raw.offhandIds) {
     if (seen.has(id)) { errors.push('combo:duplicate-offhand'); continue; }
     seen.add(id);
     const r = resolveItem(id);
     if (!r.ok) { errors.push('combo:unknown-offhand'); continue; }
-    if (CLASSES.includes(raw.classId) && r.item.classId !== raw.classId) errors.push('combo:class-mismatch');
+    if (classMap.ok && r.item.mainClassId !== raw.classId) errors.push('combo:class-mismatch');
     if (r.item.occupiesHand) handOccupied += 1;
+    if (r.item.hand === 'back') backOccupied += 1;
     if (r.item.socket) {
       if (sockets.has(r.item.socket)) errors.push('combo:socket-conflict');
       sockets.add(r.item.socket);
     }
   }
   if (handOccupied > 1) errors.push('combo:two-hand-offhands');
+  if (backOccupied > QUIVER_EQUIP_RULE.maxEquipped) errors.push('combo:back-slot-conflict');
   const twoHanded = raw.mainHandKind === 'two_handed' || raw.mainHandKind === 'bow_two_handed';
   if (twoHanded && handOccupied > 0) errors.push('combo:two-handed-main-blocks-offhand');
   return { ok: errors.length === 0, errors };
