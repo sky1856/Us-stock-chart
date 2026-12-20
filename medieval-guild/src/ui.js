@@ -12,7 +12,7 @@ import * as Gear from './rpg/gear.js';
 import * as Prog from './rpg/progression.js';
 import * as Combat from './rpg/combat.js';
 import { canFightEvent } from './fsm.js';
-import { initDungeon, syncDungeon, dungeonHandleEffect, setBgm, setBgmEnabled, lockDungeonLandscape, refreshRotateGuide } from './dungeon_ui.js';
+import { initDungeon, syncDungeon, dungeonHandleEffect, setBgm, setBgmEnabled, lockDungeonLandscape, refreshRotateGuide, handleDungeonEscape } from './dungeon_ui.js';
 import * as Banter from './dungeon/banter.js';
 import * as DgRules from './dungeon/rules.js';
 
@@ -72,7 +72,11 @@ export function mount(opts) {
   });
   document.addEventListener('click', onClick);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { closeDrawer(); ui.sheet = null; render(); }
+    if (e.key !== 'Escape' && e.key !== 'Esc') return;
+    // Esc 단일 처리 경로 — 최상단 설정 시트 → 모달 → 드로어 순으로 1회에 1개씩만 닫는다.
+    if (ui.sheet) { e.preventDefault(); ui.sheet = null; render(); return; }
+    if (handleDungeonEscape()) { e.preventDefault(); return; }
+    closeDrawer(); render();
   });
   // 3D 캔버스 탭 — 도시 핀이면 목적지 선택, 심연 랜드마크면 레이드 진입, 빈 공간이면 드로어 닫기. (카메라 드래그와 분리된 탭만 온다)
   world?.onCanvasTap?.((cityId) => {

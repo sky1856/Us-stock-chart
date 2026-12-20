@@ -43,6 +43,9 @@ let lastHud = null;
 let hudState = null;
 let partySig = '';
 let drawer = null; // null | { tab: 'equip'|'allies'|'story', selUid: null }
+// 같은 이벤트/마이크로태스크에서 방금 연 드로어 — 시설 라벨·[상호작용] 탭이 연 창을 같은 탭에서 바로 닫지 않는다.
+let drawerOpenedPulse = false;
+let drawerOpenedToken = 0;
 let modal = null;   // null | { type: 'portal'|'alchemist'|'beat'|'victory'|'defeat'|'cutscene', ... }
 let beatQueueShown = null;
 let cutscene = null; // { act, videoEl }
@@ -406,15 +409,36 @@ function wireInputs() {
     if (vlab) { interactVillage(vlab.dataset.village); return; }
   };
   const TAP_SEL = '[data-dg],[data-dg-act],[data-dg-rotate-keep],[data-dg-q],[data-skill],[data-dg-close],[data-village],#dgVillageAct';
+  // 드로어 바깥 판정에서 제외할 '창을 여는 UI·컨트롤' — 드로어 내부·상단바·모달·설정 시트·근접 프롬프트·
+  // 마을 시설 라벨/버튼([상호작용])·각종 탭 컨트롤은 빈 바깥이 아니다(시설 라벨 탭이 연 창을 바로 닫던 회귀 방지).
+  const DRAWER_OUTSIDE_GUARD_SEL = `${TAP_SEL}, #dgDrawer, .dg-topbar, #dgModal, #sheet, #dgInteract, #dgVLabels`;
   const tapNow = () => (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   let lastTouchTapAt = 0;
+  // 모달 백드롭(빈 바깥 영역) 클릭 — 반드시 #dgModal 자체가 타깃일 때만 닫는다.
+  const tapModalBackdrop = (t) => {
+    if (!els.modal || els.modal.hidden) return false;
+    if (t !== els.modal) return false;
+    closeModal();
+    return true;
+  };
+  // 드로어 바깥 클릭으로 닫기 — '이 탭 전부터 드로어가 열려 있었고', 탭 지점이 드로어·상단바·모달·설정 시트·
+  // 창을 여는 UI가 아닌 빈 바깥일 때만 닫는다. 방금 연 창은 같은 이벤트/마이크로태스크에서 닫지 않는다.
+  const closeDrawerIfOutside = (t) => {
+    if (!drawer || !els.drawer || els.drawer.hidden) return;
+    if (drawerOpenedPulse) return; // 시설 라벨·[상호작용] 탭이 직전에 연 창 — 같은 탭에서 바로 닫지 않는다
+    if (!t || !t.closest) return;
+    if (t.closest(DRAWER_OUTSIDE_GUARD_SEL)) return;
+    closeDrawer();
+  };
   root.addEventListener('click', (e) => {
     const t = e.target;
+    if (tapModalBackdrop(t)) return;
     const el = t && t.closest ? t.closest(TAP_SEL) : null;
-    if (!el) return;
+    if (!el) { closeDrawerIfOutside(t); return; }
     // 터치 탭 직후 따라오는 iOS 고스트 click 무시(터치 연타 자체는 touchend 에서 항상 동작)
     if (tapNow() - lastTouchTapAt < 500) return;
     activateFrom(t);
+    // activateFrom이 연 창(드로어/모달)은 같은 탭에서 닫지 않는다 — 바깥 닫기는 위 !el(빈 영역) 경로에서만.
   });
   let tsx = 0, tsy = 0, tMoved = false;
   root.addEventListener('touchstart', (e) => {
@@ -430,13 +454,18 @@ function wireInputs() {
   root.addEventListener('touchend', (e) => {
     if (tMoved || (e.touches && e.touches.length)) return;
     const t = e.target;
+    if (tapModalBackdrop(t)) { lastTouchTapAt = tapNow(); if (e.cancelable) e.preventDefault(); return; }
     const el = t && t.closest ? t.closest(TAP_SEL) : null;
-    if (!el || !root.contains(el)) return;
+    if (!el) { closeDrawerIfOutside(t); return; }
+    if (!root.contains(el)) return;
     if (el.matches && el.matches('input, textarea, select, option, a[href]')) return;
     lastTouchTapAt = tapNow();
     if (e.cancelable) e.preventDefault(); // iOS 고스트 click 억제(위 500ms 무시와 이중 방어)
     activateFrom(t);
+    // activateFrom이 연 창(드로어/모달)은 같은 탭에서 닫지 않는다 — 바깥 닫기는 위 !el(빈 영역) 경로에서만.
   }, { passive: false });
+  // Esc — ui.js의 단일 키다운 핸들러가 최상단 설정 시트 다음으로 handleDungeonEscape()를 호출해
+  // 모달 → 드로어를 1회당 1개씩만 닫는다(여기서 별도 window 리스너를 두면 Esc 한 번에 둘 다 닫혀 회귀).
   // 조이스틱
   const joy = els.joy;
   let joyId = null;
@@ -1200,13 +1229,28 @@ function drawMinimap(h) {
 function toggleDrawer(tab, force) {
   if (drawer && drawer.tab === tab && !force) { closeDrawer(); return; }
   drawer = { tab: tab || 'equip', selUid: drawer ? drawer.selUid : null };
+  // 방금 연 창 — 같은 이벤트/마이크로태스크 안에서는 바깥 클릭으로 바로 닫지 않는다(시설 라벨 탭 회귀 방지).
+  drawerOpenedToken++;
+  const openTok = drawerOpenedToken;
+  drawerOpenedPulse = true;
+  queueMicrotask(() => { if (drawerOpenedToken === openTok) drawerOpenedPulse = false; });
   renderDrawer();
   syncTopActive();
 }
 export function openDungeonDrawer(tab) { toggleDrawer(tab || 'equip', true); }
+/** Esc 단일 처리 경로 — ui.js 키다운 핸들러가 설정 시트 다음 순위로 호출한다.
+ *  모달 → 드로어 순으로 Esc 1회에 1개만 닫고, 하나라도 닫았으면 true를 반환한다. */
+export function handleDungeonEscape() {
+  if (!isOpen()) return false;
+  if (els.modal && !els.modal.hidden) { closeModal(); return true; }
+  if (drawer) { closeDrawer(); return true; }
+  return false;
+}
 function closeDrawer() {
   if (!els.drawer) return;
   drawer = null;
+  drawerOpenedToken++;
+  drawerOpenedPulse = false;
   els.drawer.hidden = true;
   els.drawer.innerHTML = '';
   syncTopActive();
@@ -1227,12 +1271,18 @@ function renderDrawer() {
   els.drawer.dataset.tab = drawer.tab;
   const tabs = [['equip', '장비'], ['allies', '동료'], ['guild', '길드'], ['craft', '제작'], ['adventure', '모험'], ['story', '연대기']];
   let body = '';
-  if (drawer.tab === 'equip') body = equipTab(st, dg);
-  else if (drawer.tab === 'allies') body = alliesTab(st, dg);
-  else if (drawer.tab === 'guild') body = guildTab(st, dg);
-  else if (drawer.tab === 'craft') body = craftTab(st, dg);
-  else if (drawer.tab === 'adventure') body = adventureTab(st, dg);
-  else body = storyTab(st, dg);
+  try {
+    if (drawer.tab === 'equip') body = equipTab(st, dg);
+    else if (drawer.tab === 'allies') body = alliesTab(st, dg);
+    else if (drawer.tab === 'guild') body = guildTab(st, dg);
+    else if (drawer.tab === 'craft') body = craftTab(st, dg);
+    else if (drawer.tab === 'adventure') body = adventureTab(st, dg);
+    else body = storyTab(st, dg);
+  } catch (err) {
+    // 탭 본문 렌더 예외가 헤더·탭·✕ 닫기까지 날려 화면을 잠그지 않도록 방어한다.
+    console.error('[dungeon_ui] drawer tab render failed:', drawer.tab, err);
+    body = `<div class="dg-sheet"><p class="dg-fine">⚠ 이 탭을 그리는 중 오류가 발생했습니다. 다른 탭을 누르거나 ✕로 닫아 주세요.</p><p class="dg-fine">${esc(String((err && err.message) || err))}</p><button type="button" class="dg-btn ghost" data-dg-act="drawer-close">닫기</button></div>`;
+  }
   els.drawer.innerHTML = `
     <div class="dg-dr-head">
       <div class="dg-dr-tabs">${tabs.map(([id, label]) => `<button type="button" role="tab" class="${drawer.tab === id ? 'on' : ''}" data-dg-act="drawer-tab" data-tab="${id}">${label}</button>`).join('')}</div>
