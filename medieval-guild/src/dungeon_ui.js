@@ -677,10 +677,10 @@ function autoNavTo(st, g, step) {
   if (!engine || !engine.setNavTarget) return;
   const ns = engine.navState ? engine.navState() : { active: false };
   let want = null;
-  if (step === 1) want = [-13.0, 2.3];
-  else if (step === 2) want = isVillageScene(st) ? [-11.8, 1.0] : null; // 핫픽스 — 콤마 연산자 오타로 (0,0)으도 끌고 가던 것을 성문 좌표 배열로 바로잡음
+  if (step === 1) want = [-16.9, 2.99]; // v4.2 확장 마을 — 초코 여신(-16.9, 2.99)
+  else if (step === 2) want = isVillageScene(st) ? [-16.45, 1.3] : null; // 핫픽스 — 콤마 연산자 오타로 (0,0)으도 끌고 가던 것을 성문 좌표 배열로 바로잡음 · v4.2 확장 성문(-16.45, 1.3)
   else if (step === 3) want = null;
-  else if (step === 0 && isVillageScene(st) && g.b6.story && g.b6.story.active && g.b6.story.active.length) want = [-10, 5.5];
+  else if (step === 0 && isVillageScene(st) && g.b6.story && g.b6.story.active && g.b6.story.active.length) want = [-13.0, 7.15];
   if (want) {
     if (engine.setAutoHunt) engine.setAutoHunt(false);
     if (!ns.active || Math.abs(ns.x - want[0]) > 0.15 || Math.abs(ns.z - want[1]) > 0.15) engine.setNavTarget(want[0], want[1]);
