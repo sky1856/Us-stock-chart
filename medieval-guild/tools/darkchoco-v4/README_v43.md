@@ -47,18 +47,19 @@
 
 ## 6. 검증
 - 저장소 체크아웃 재빌드: `python3 build.py` → 커밋 HTML과 **byte-identical** (sha256 `c9a6f373a5d8fd79e14358d86a72efb3c30ab347cf721ed0692a5799a2bcf910`, 1,263,918 bytes).
-- `python3 smoke43.py` (CDP + WebGL2 SwiftShader, v4.2 검증 환경과 동일):
-  - boot OK · console errors 0 · LOD ALL OK(8직업 full 47.7k~82.0k / LOD 12.5k~14.3k tris — v4.2와 동일)
-  - SMOOTH enabled 94 calls · 13,216 moved · 1,818 split · 4,879 sharp edges · 47,689 smooth edges
-  - CODE 8종 bound (STEEL_BLADE 3 · DARK_IRON 4 · GOLD_TRIM 3 · WET_COBBLE 1 · ANCIENT_STONE 3 · PINE_WOOD 5 · RUNE_GLOW 1 · MOSS 2)
-  - KIT 6종 53,816 tris (wall 22,824 · gate 10,108 · brazier 7,064 · rock 4,476 · pine 6,968 · grass 2,376 / InstancedMesh 132)
+- `python3 smoke43.py` (CDP + WebGL2 SwiftShader, v4.2 검증 환경과 동일) — **SMOKE PASS** (실패 조건 시 exit 1):
+  - 기본 부팅(smoothing ON): boot OK · console errors 0 · LOD ALL OK — perClass 키가 정확히 8직업(`warrior`·`archer`·`mage`·`assassin`·`fwarrior`·`farcher`·`fmage`·`fassassin`)이고 각 LOD 8,000~15,000 tris(full 47.7k~82.0k, v4.2와 동일)
+  - SMOOTH 94 calls · 13,216 moved · 1,818 split · 4,879 sharp edges · 47,689 smooth edges
+  - CODE 정확히 8종 bound (STEEL_BLADE 3 · DARK_IRON 4 · GOLD_TRIM 3 · WET_COBBLE 1 · ANCIENT_STONE 3 · PINE_WOOD 5 · RUNE_GLOW 1 · MOSS 2)
+  - KIT 6종 53,816 tris (wall 22,824 · gate 10,108 · brazier 7,064 · rock 4,476 · pine 6,968 · grass 2,376 / InstancedMesh 132), built=True
+  - `?smooth=0` 재부팅 구분 확인: `enabled=false` · `movedVerts=0` (crease-aware 노멀 분리는 유지되어 split/sharp 카운트는 동일) · console errors 0
 - 원본 작업 기록(요약): `export_glb43.py`+`verify_glb43.py` GLB 8직업 × full/LOD = 16개 ALL OK(23관절 스킨·Idle/Run/Attack 3클립·삼각형 수 일치), `uitest43.py` 모드 전환·키트 포커스·코드 순환/초기화·바람 토글·공격 VFX 통과, `test_mobile_tier43.py` `?tier=mobile` 부팅·블룸 경로 VFX 캡처 errors 0.
 
 ## 7. 소스 구성 (저장소 경로 `medieval-guild/tools/darkchoco-v4/`)
 `build.py` → `template.html` + `00_util.js` `10_textures.js` `20_geom.js` `30_character.js` `36_face.js` `31_limbs.js` `32_warrior.js` `37_soft.js` `33_archer.js` `34_mage.js` `35_assassin.js` `38_female.js` `39_items.js` `40_anim.js` `41_glb_anim.js` **`42_standard_kit.js`** **`43_slash_vfx.js`** `50_app.js`
 - v4.2에서 바뀐 파일: `00_util.js`(version 4.3) · `10_textures.js` · `20_geom.js`(스무딩) · `3x_*.js`(스무딩 태그) · `50_app.js`(셰이더·코드 UI·키트 모드·VFX) · `template.html` · `build.py`
 - v4.2와 동일: `30_character.js` `31_limbs.js` `39_items.js` `40_anim.js` `41_glb_anim.js` `vendor/`
-- v4.2 뷰어 `dark-salt-3d-engine-v4.html` 은 git 이력에 보존되며, 이 폴더의 현재 뷰어는 `dark-salt-3d-engine-v43.html` 하나입니다.
+- v4.2 뷰어 주소 `dark-salt-3d-engine-v4.html`은 이전 공유 링크 유지를 위해 **`dark-salt-3d-engine-v43.html`로 자동 이동(meta refresh + `location.replace`)하는 작은 안내 페이지**만 남아 있습니다. 현재 공식 뷰어는 `dark-salt-3d-engine-v43.html` 하나입니다.
 
 ### 재빌드 (저장소 체크아웃에서 그대로)
 ```bash
@@ -72,10 +73,11 @@ python3 build.py --out /tmp/out.html          # 다른 경로 (상위 폴더 자
 ### 스모크 테스트 (선택)
 ```bash
 cd medieval-guild/tools/darkchoco-v4
-python3 smoke43.py                 # ./dark-salt-3d-engine-v43.html 부팅 검증 (exit 0 = PASS)
-python3 smoke43.py '?tier=mobile'  # 쿼리 옵션 전달
+python3 smoke43.py                 # 기본 부팅 + ?smooth=0 부팅 구분 검증 (exit 0 = PASS)
+python3 smoke43.py '?tier=mobile'  # 쿼리 옵션 전달 (기본 부팅에 적용, smooth=0 비교는 같은 옵션 + smooth=0)
 ```
 - `smoke43.py` + `cdp.py`(헤드리스 Chromium CDP 헬퍼)만 동봉. `pip install requests websockets` 필요, 브라우저는 `$CHROME_BIN` 또는 PATH의 chromium/google-chrome.
+- 실패 조건(exit 1): 부팅 실패·콘솔 에러, 8직업 키/LOD 불일치, STD 코드 8종 또는 bound 누락, 키트 6종 누락·미빌드, 기본 스무딩 OFF·0회, `?smooth=0`에서 스무딩 ON·movedVerts>0.
 
 ## 8. 산출물
 - `dark-salt-3d-engine-v43.html` — v4.3 단일 파일 뷰어 (1.21MB)
