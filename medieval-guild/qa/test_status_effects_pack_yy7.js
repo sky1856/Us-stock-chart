@@ -1,0 +1,24 @@
+import assert from 'node:assert';
+import {STATUS_EFFECTS,EFFECT_IDS,validateCatalog,validateEffect,getEffect,listEffects,planApply,planTick,getStatusIconSvg} from '../src/rpg/status_effects_pack_yy7.js';
+let pass=0; const t=(name,fn)=>{fn();pass++;};
+t('catalog',()=>assert.equal(validateCatalog().ok,true));
+t('12',()=>assert.equal(STATUS_EFFECTS.length,12));
+for(const id of EFFECT_IDS){ t('get '+id,()=>{const e=getEffect(id);assert.ok(e);assert.ok(/[가-힣]/.test(e.tooltipKo));}); t('icon '+id,()=>assert.ok(getStatusIconSvg(id).includes('<svg'))); }
+t('cats',()=>{assert.equal(listEffects('control').length,4);assert.deepEqual(listEffects('fly'),[]);});
+t('proto',()=>assert.equal(getEffect('constructor'),null));
+t('empty',()=>assert.equal(validateCatalog([]).ok,false));
+t('dup',()=>{const c=structuredClone(STATUS_EFFECTS);c[1].id='bleed';assert.equal(validateCatalog(c).ok,false);});
+t('sparse',()=>{const c=[...STATUS_EFFECTS];delete c[0];assert.equal(validateCatalog(c).ok,false);});
+t('getter',()=>{let called=0;const c=structuredClone(STATUS_EFFECTS);Object.defineProperty(c[0],'id',{get(){called++;return'bleed';}});assert.equal(validateCatalog(c).ok,false);assert.equal(called,0);});
+t('huge',()=>{const e=structuredClone(STATUS_EFFECTS[0]);e.durationSec=1e250;assert.equal(validateEffect(e).ok,false);});
+t('numeric name',()=>{const e=structuredClone(STATUS_EFFECTS[0]);e.nameKo=123;assert.equal(validateEffect(e).ok,false);});
+t('dot no tick',()=>{const e=structuredClone(STATUS_EFFECTS[0]);e.tickIntervalSec=0;assert.equal(validateEffect(e).ok,false);});
+t('apply',()=>{const r=planApply({effectId:'bleed',currentStacks:5,resistPct:50});assert.equal(r.stacks,5);assert.equal(r.durationSec,3);assert.equal(r.refreshed,true);});
+t('immune',()=>assert.equal(planApply({effectId:'stun',currentStacks:0,resistPct:0,immune:true}).applied,false));
+t('apply bad resist',()=>assert.equal(planApply({effectId:'bleed',currentStacks:0,resistPct:999}).ok,false));
+t('tick',()=>{const r=planTick({effectId:'bleed',stacks:2,maxHp:10000});assert.equal(r.damage,240);assert.equal(r.totalTicks,6);});
+t('tick bad hp',()=>assert.equal(planTick({effectId:'bleed',stacks:1,maxHp:Infinity}).ok,false));
+t('icon unique',()=>{const a=getStatusIconSvg('burn'),b=getStatusIconSvg('burn');assert.notEqual(a,b);});
+t('icon tiny',()=>assert.ok(getStatusIconSvg('burn',{size:0.0001}).includes('width="0.0001"')));
+t('icon bad prefix',()=>assert.equal(getStatusIconSvg('burn',{idPrefix:'x" onload="1'}),null));
+console.log(`YY7 QA ${pass} pass, 0 fail`);
