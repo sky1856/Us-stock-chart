@@ -22,6 +22,8 @@ import { createPlaza, createOuterScenery } from './dungeon/town_plaza_v4.js';
 import { createForgeProps, createTavernProps, createGateProps } from './dungeon/town_props_v4.js';
 import { createChocoGoddess, createBran, createKorvan, createRia } from './dungeon/town_npcs_v4.js';
 import { setMaxAnisotropy as setTownAnisotropy, resetQuality as resetTownQuality } from './dungeon/town_core_v4.js';
+// v4.3 — 주인공 3D 히어로(다크초코 3D 엔진 v4.3 경량 LOD · 23관절 · 5소켓 · 3D 검기 VFX)
+import { createHero3D, disposeHeroAssets } from './dungeon/hero3d_v43.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -1707,7 +1709,9 @@ export function createDungeon(canvas, opts = {}) {
   }
   const ALLY_SPRITE = { lia: ['lia', 0xdfe8ff], korban: ['warrior', 0xf0d2a0], kaela: ['mage-f', 0xffb090], kael: ['mage', 0xffb090], sera: ['mage-f', 0xfff0c0], elise: ['mage-f', 0xfff0c0], valen: ['warrior', 0xc8d8f0], garrick: ['warrior', 0xc8d8f0], raven: ['ranger', 0xb8e8b0] };
 
-  /* ── 주인공(2.5D 빌보드) ────────────────────────────────── */
+  /* ── 주인공(2.5D 빌보드 폴백 + v4.3 3D 히어로) ──────────────────────────
+   * v4.3 — 본편 주인공은 buildKnight()의 3D 히어로(hero3d_v43.js)가 구동한다.
+   * 히어로 생성이 실패하면 기존 2.5D 실사 스프라이트 빌보드로 폴백한다. */
   function buildKnight() {
     const m = makeSpriteActor({ sprite: heroSpriteKeyOf('warrior', 'M'), height: 2.75, shadowR: 0.86 });
     const aura = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.0, 28), new THREE.MeshBasicMaterial({ color: 0xff3a1a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
@@ -1723,6 +1727,9 @@ export function createDungeon(canvas, opts = {}) {
     shieldRune.rotation.x = -Math.PI / 2; shieldRune.position.y = 0.08; m.group.add(shieldRune);
     m.aura = aura; m.gearAura = gearAura; m.shieldBubble = shieldBubble; m.shieldRune = shieldRune;
     m.root = m.body;
+    m.hero3d = false;      // v4.3 3D 히어로 활성 여부(빌보드 폴백 = false)
+    m.hero = null;         // createHero3D 핸들
+    m.heroFailed = false;  // 3D 생성 실패 시 폴백 고정
     m.setHeroVisual = (cls, gender, tint) => {
       m.setSprite(heroSpriteKeyOf(cls, gender), 0xffffff);
       if (tint != null) { m.tintBase.setHex(tint); if (m.material.uniforms && m.material.uniforms.uTint) { const cc = m.tintBase; m.material.uniforms.uTint.value.set(cc.r, cc.g, cc.b); } else { m.material.color.copy(m.tintBase); } }
@@ -1733,6 +1740,54 @@ export function createDungeon(canvas, opts = {}) {
   const player = buildKnight();
   actorRoot.add(player.group);
   player.group.visible = false;
+
+  /* ── v4.3 3D 히어로 — 게임 직업(ranger→archer · rogue→assassin) 변환과 지연 생성 ── */
+  function heroEngineClassOf(cls) {
+    if (cls === 'ranger') return 'archer';
+    if (cls === 'rogue') return 'assassin';
+    if (cls === 'mage') return 'mage';
+    return 'warrior';
+  }
+  function ensureHero3D() {
+    if (player.hero || player.heroFailed) return player.hero;
+    try {
+      const h = createHero3D({ renderer, scene, tier: DEVICE_TIER });
+      h.group.position.set(0, 0, 0);
+      player.body.add(h.group);
+      player.hero = h;
+    } catch (e) {
+      player.heroFailed = true; player.hero = null;
+      console.warn('[hero3d-v43] 3D 히어로 생성 실패 — 2.5D 빌보드 폴백', e);
+    }
+    return player.hero;
+  }
+  function attachHero3D(cls, gender) {
+    const h = ensureHero3D();
+    if (!h) return false;
+    try {
+      h.setHeroClass(heroEngineClassOf(cls), gender);
+      if (!player.hero3d) {
+        player.hero3d = true;
+        if (player.spriteMesh) { player.spriteMesh.visible = false; } // 2.5D 빌보드 제거(겹침 방지)
+        player.billboard = false;
+      }
+      heroApplyEquip3D(cls);
+      return true;
+    } catch (e) {
+      console.warn('[hero3d-v43] 3D 히어로 클래스 적용 실패', e);
+      return false;
+    }
+  }
+  function heroApplyEquip3D(cls) {
+    if (!player.hero3d || !player.hero) return;
+    try {
+      player.hero.setEquip({ weaponKind: gearVis.weaponKind, armorGrade: gearVis.armorGrade, helmKind: gearVis.helmKind, legendary: gearVis.legendary });
+    } catch (e) { /* noop */ }
+  }
+  function heroAttack(kind, dur) {
+    if (!player.hero3d || !player.hero) return;
+    try { player.hero.triggerAttack(dur || 0.58, kind); } catch (e) { /* noop */ }
+  }
 
   /** 주인공 클래스·성별 외형 — 2.5D 실사 스프라이트(남/여 전사·마법사·도적·궁수). 장비 등급은 틴트·오라로 반영. */
   let curHeroClass = 'warrior';
@@ -1745,6 +1800,7 @@ export function createDungeon(canvas, opts = {}) {
     classList = Rules.classSkills(cls);
     classDefs = Object.fromEntries(classList.map((s) => [s.id, s]));
     player.setHeroVisual(cls, curHeroGender, 0xffffff);
+    attachHero3D(cls, curHeroGender);
     gearVis.sig = '';
   }
 
@@ -1812,6 +1868,8 @@ export function createDungeon(canvas, opts = {}) {
     const tint = legendary ? 0xffe0b0 : armorGrade === 'rare' ? 0xe6f2ff : 0xffffff;
     player.setHeroVisual(cls, gender, tint);
     player.gearAura.material.color.setHex(gearVis.glowColor);
+    // v4.3 3D 히어로 — 등급·무기 종류 → 5소켓 장비 프리셋(전설 화염 대검·왕관 투구·용비늘 폴드론 등)
+    heroApplyEquip3D(cls);
   }
 
   /* ── 적 모델(2.5D 실사 스프라이트 빌보드) ─────────────────── */
@@ -3036,6 +3094,7 @@ export function createDungeon(canvas, opts = {}) {
       onSfx('tap');
       const f = aimDir(sk);
       if (curHeroClass === 'ranger') {
+        heroAttack('shot', 0.58);
         // 궁수 기본 공격 — 장궁 화살 발사(원거리 부채꼴) + 화살 투사체 3D 이펙트
         fireArrowVisual(f.x, f.z, 0xa8f07a, 26);
         const hitList = enemies.filter((en) => en.alive && inCone(en, f, 9.2, 0.5));
@@ -3043,6 +3102,7 @@ export function createDungeon(canvas, opts = {}) {
         burst(playerObj.x + f.x * 0.7, 1.45, playerObj.z + f.z * 0.7, 4, 0xa8f07a, { size: 0.14, speed: 2.4, ttl: 0.22 });
       } else {
         // 전방 부채꼴 피해
+        heroAttack('attack', curHeroClass === 'rogue' ? 0.46 : 0.58);
         const hitList = enemies.filter((en) => en.alive && inCone(en, f, sk.range, sk.cone));
         for (const en of hitList) damageEnemy(en, sk.mult * buffed * gemMore, { source: 'attack' });
         // Batch 5 — 직업별 3D 투사체 비주얼(전사 검기 파동 · 화염 마법사 파이어볼 · 암살자 회전 독단검)
@@ -3063,6 +3123,7 @@ export function createDungeon(canvas, opts = {}) {
     } else if (fx === 'shot') {
       // Batch 3 궁수 — 관통 화살(fx: shot): 직선 관통 + 화살 투사체 발사
       playerObj.anim.atk = 0.32;
+      heroAttack('shot', 0.62);
       onSfx('whirl');
       const f = aimDir(sk);
       const col = cs && cs.color ? cs.color : 0xa8f07a;
@@ -3081,6 +3142,7 @@ export function createDungeon(canvas, opts = {}) {
       shake = Math.max(shake, 0.16);
     } else if (fx === 'spin') {
       playerObj.anim.whirl = 0.62;
+      heroAttack('whirl', 0.68);
       onSfx('whirl');
       const fxCol = cs && cs.color ? cs.color : 0xff7a1a;
       spawnWhirlFx(fxCol);
@@ -3104,6 +3166,7 @@ export function createDungeon(canvas, opts = {}) {
       if (isBow) {
         // 궁수 화살 부채 — 화살 5발이 부채꼴로 날아가 전방의 적을 맞힌다(3D 화살 투사체)
         playerObj.anim.atk = 0.34;
+        heroAttack('shot', 0.62);
         onSfx('tap');
         const col = cs && cs.color ? cs.color : 0x8fe06a;
         for (let i = 0; i < 5; i += 1) fireArrowVisual(f.x, f.z, col, 26 + i * 1.5, (i - 2) * 0.14);
@@ -3118,6 +3181,7 @@ export function createDungeon(canvas, opts = {}) {
         } });
       } else {
         playerObj.anim.smash = 0.42;
+        heroAttack('smash', 0.66);
         onSfx('smash');
         const tx = playerObj.x + f.x * 2.9, tz = playerObj.z + f.z * 2.9;
         spawnSlash(f, slashCol, 1.3);
@@ -3142,6 +3206,7 @@ export function createDungeon(canvas, opts = {}) {
       const dist = sk.dist || 6.4;
       dash = { t: 0, dur: 0.28, dx: f.x, dz: f.z, total: dist, hit: new Set(), mult: sk.mult || 1.3 };
       playerObj.anim.dash = 0.28;
+      heroAttack('dash', 0.56);
       onSfx('charge');
       spawnSlash(f, cs && cs.color ? cs.color : 0x7fd0ff, 1.15);
       spawnRing(playerObj.x, playerObj.z, 1.0, cs && cs.color ? cs.color : 0x7fd0ff, 0.3);
@@ -3163,6 +3228,7 @@ export function createDungeon(canvas, opts = {}) {
     } else if (fx === 'meteor') {
       // 메테오 폭격 — 전방 지점에 거대 운석 낙하
       playerObj.anim.smash = 0.5;
+      heroAttack('smash', 0.7);
       onSfx('smash');
       const f = aimDir(sk);
       const tx = clamp(playerObj.x + f.x * Math.min(sk.range || 7, 6.5), -cfg.bounds.x + 1, cfg.bounds.x - 1);
@@ -4172,6 +4238,14 @@ export function createDungeon(canvas, opts = {}) {
 
   function applyPlayerPose(dt, moving) {
     const a = playerObj.anim;
+    // v4.3 — 3D 히어로: 빌보드 스쿼시·바운스 대신 ANIM(Idle/Run/Attack)이 포즈를 구동하고 3D 검기 VFX가 함께 돈다.
+    if (player.hero3d && player.hero) {
+      player.poseLean = 0; player.poseRoll = 0; player.poseSpin = 0;
+      player.body.position.x = 0; player.body.position.y = 0;
+      player.body.scale.set(1, 1, 1);
+      try { player.hero.update(dt, { moving: !!moving, camera }); } catch (e) { /* noop */ }
+      return;
+    }
     // Batch 6 — 절차적 모션(Procedural Motion) 2단 강화: 정지 중에도 항상 호흡·부유, 이동 시 발걸음 바운스·리듬 기울임·스쿼시&스트레치.
     const ph = player.phase || 0;
     const breathe = Math.sin(time * 2.4 + ph) * 0.028;                 // 대기 호흡 ±2.8%
@@ -4235,7 +4309,7 @@ export function createDungeon(canvas, opts = {}) {
     }
   }
   function updateActorSprites() {
-    if (player.group.visible) updateActorSprite(player, { flash: playerObj.anim.hurt > 0 ? playerObj.anim.hurt : 0, lean: player.poseLean || 0, roll: player.poseRoll || 0, spin: player.poseSpin || 0 });
+    if (player.group.visible && !player.hero3d) updateActorSprite(player, { flash: playerObj.anim.hurt > 0 ? playerObj.anim.hurt : 0, lean: player.poseLean || 0, roll: player.poseRoll || 0, spin: player.poseSpin || 0 });
     for (const a of allies) updateActorSprite(a.model, { flash: a.flash > 0 ? a.flash : 0, lean: a.model.poseLean || 0, roll: a.model.poseRoll || 0 });
     for (const en of enemies) updateActorSprite(en.model, { flash: en.flash > 0 ? en.flash : 0, lean: en.model.poseLean || 0, roll: en.model.poseRoll || 0 });
     for (const n of villageNpcs) updateActorSprite(n, { flash: 0, lean: n.poseLean || 0, roll: n.poseRoll || 0 });
@@ -4715,7 +4789,7 @@ export function createDungeon(canvas, opts = {}) {
     return {
       active, frozen, died, floor: cfg.floor, floorId: cfg.id, theme: cfg.theme, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries }, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
       // Batch 3 — 2.5D 스프라이트 빌보드 · 경량 3D 물리 · AI 모험가 · 시련 계측
-      sprites: { player: player.spriteKey, playerBillboard: !!player.billboard, allies: allies.map((a) => a.model.spriteKey), enemies: [...new Set(enemies.map((e) => e.model.spriteKey))], npcs: villageNpcs.length, aiUsers: [...new Set(aiUsers.map((u) => u.model.spriteKey))] },
+      sprites: { player: player.spriteKey, playerBillboard: !!player.billboard && !player.hero3d, hero3d: player.hero ? player.hero.debug() : null, allies: allies.map((a) => a.model.spriteKey), enemies: [...new Set(enemies.map((e) => e.model.spriteKey))], npcs: villageNpcs.length, aiUsers: [...new Set(aiUsers.map((u) => u.model.spriteKey))] },
       physics: { world: !!physWorld, obstacles: physWorld ? physWorld.obstacles.length : 0, engine: Physics.PHYSICS_VERSION },
       aiUsers: aiUsers.map((u) => ({ id: u.id, kind: u.kind, name: u.name, role: u.role, sprite: u.model.spriteKey, x: +u.x.toFixed(2), z: +u.z.toFixed(2), alive: u.alive !== false, greeted: !!u.greeted })),
       aiBubbles: aiBubbles.length,
@@ -4728,7 +4802,9 @@ export function createDungeon(canvas, opts = {}) {
       bossLoot: { phase: !!(lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun && lastState.rpg.dungeon.activeRun.bossDefeated && !lastState.rpg.dungeon.activeRun.victory), suctionLeft: +Math.max(0, bossSuctionT).toFixed(2), drops: dropObjs.size },
       batch5: { field: cfg.isField ? cfg.fieldBiome : null, biome: fieldBiome ? fieldBiome.key : null, villageAssets: villageAssets ? Object.keys(villageAssets) : [], projectilePool: projPool ? projPool.stats() : null, telemetry: { active: telemetry.active, runId: telemetry.runId, elapsedSec: +telemetryRealSec().toFixed(2) } },
       lights: { amb: ambient.intensity, hemi: hemi.intensity, moon: moon.intensity, fog: scene.fog.density, exp: renderer.toneMappingExposure, torches: torchLights.length },
-      camera: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2), fov: camera.fov, dist: camInfo.dist, pitchDeg: camInfo.pitchDeg, yawRatio: camInfo.yawRatio, zoom: camZoomLevel, zoomMult: camInfo.zoomMult || 1.3, distBase: camInfo.distBase || camInfo.dist },
+      camera: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2), fov: camera.fov, dist: camInfo.dist, pitchDeg: camInfo.pitchDeg, yawRatio: camInfo.yawRatio, zoom: camZoomLevel, zoomMult: camInfo.zoomMult || 1.3, distBase: camInfo.distBase || camInfo.dist,
+        aspect: +camera.aspect.toFixed(3), viewOffset: camera.view ? { enabled: !!camera.view.enabled, x: camera.view.offsetX, y: camera.view.offsetY, w: camera.view.width, h: camera.view.height } : null,
+        viewport: (() => { try { const v = new THREE.Vector4(); renderer.getViewport(v); return v.toArray().map((n) => +n.toFixed(1)); } catch (e) { return null; } })(), scissorTest: !!(renderer.getScissorTest && renderer.getScissorTest()), scissor: (() => { try { const v = new THREE.Vector4(); renderer.getScissor(v); return v.toArray().map((n) => +n.toFixed(1)); } catch (e) { return null; } })(), canvas: [canvas.width, canvas.height], dpr: renderer.getPixelRatio() },
       nav: navTarget ? { active: true, x: +navTarget.x.toFixed(2), z: +navTarget.z.toFixed(2), dist: +Math.hypot(playerObj.x - navTarget.x, playerObj.z - navTarget.z).toFixed(2), ringVisible: !!(navGroup && navGroup.visible) } : { active: false },
       chokoGoddess: chokoGoddess ? { x: chokoGoddess.x, z: chokoGoddess.z, sprite: chokoGoddess.sprite || (chokoGoddess.model && chokoGoddess.model.spriteKey) || null, v4: !!chokoGoddess.v4, visible: !!(chokoGoddess.model && chokoGoddess.model.group && chokoGoddess.model.group.visible), tris: chokoGoddess.model && chokoGoddess.model.stats ? chokoGoddess.model.stats.tris : 0, anim: chokoGoddess.model && chokoGoddess.model.state ? chokoGoddess.model.state.anim : null, glb: chokoGoddess.model && chokoGoddess.model.glb ? { loaded: !!chokoGoddess.model.glb.loaded, failed: !!chokoGoddess.model.glb.failed, tris: Math.round(chokoGoddess.model.glb.tris || 0), url: chokoGoddess.model.glb.url || null } : null } : null,
       // Batch 7 — 마을 v4.1 통합 상태(디바이스 티어·파트별 삼각형·포인트라이트 예산·생성 시간)
@@ -4804,6 +4880,8 @@ export function createDungeon(canvas, opts = {}) {
     tuneFx(o = {}) { if (o.fogVisible != null && shaderFx.fogGroup) shaderFx.fogGroup.visible = !!o.fogVisible; if (o.bloom != null) bloomCtl.strength = +o.bloom; if (o.bloomThreshold != null) bloomCtl.threshold = +o.bloomThreshold; if (o.exposure != null) renderer.toneMappingExposure = +o.exposure; if (o.shaderExposure != null) shaderFx.shared.uExposure.value = +o.shaderExposure; if (o.rimIntensity != null && player.uniforms && player.uniforms.uRimIntensity) player.uniforms.uRimIntensity.value = +o.rimIntensity; return true; },
     /** QA: 렌더 없이 게임 시간을 진행(헤드리스 SwiftShader 저프레임 대응) */
     simulate(sec) { const n = Math.min(600, Math.round((+sec || 0) * 60)); for (let i = 0; i < n; i++) update(1 / 60); onHud(makeHudSnapshot()); return +time.toFixed(2); },
+    // QA 전용 — v4.3 3D 히어로 핸들(테스트·검증 스크립트에서 내부 상태 확인용)
+    _qaHero() { return player.hero; },
     // QA: 모든 살아 있는 적 처치(실제 처치 경로 → fsm DUNGEON_KILL)
     killAll() {
       let n = 0;
@@ -4838,6 +4916,8 @@ export function createDungeon(canvas, opts = {}) {
     refillPotions(kind) { if (!rt) return false; if (kind === 'hp') rt.potions.hp = Rules.POTION_CHARGES; else if (kind === 'mp') rt.potions.mp = Rules.POTION_CHARGES; else return false; burst(playerObj.x, 1.3, playerObj.z, 10, kind === 'hp' ? 0x5cff8a : 0x5aa8ff, { size: 0.22, speed: 2.2, ttl: 0.5, grav: -2 }); return true; },
     dispose() {
       leave();
+      try { if (player.hero) { player.hero.dispose(); player.hero = null; } } catch (e) { /* noop */ }
+      try { disposeHeroAssets(); } catch (e) { /* noop */ }
       try { disposeVillageAssets(); } catch (e) { /* noop */ }
       try { if (townEnvRT) { townEnvRT.dispose(); townEnvRT = null; scene.environment = null; } } catch (e) { /* noop */ }
       try { if (fieldBiome) fieldBiome.dispose(); } catch (e) { /* noop */ }
