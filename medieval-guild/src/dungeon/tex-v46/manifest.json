@@ -1,0 +1,840 @@
+{
+ "pack": "pbr-pack-v45",
+ "game": "《다크 솔트》 (초코 길드 스튜디오)",
+ "count": 12,
+ "format": {
+  "size": [
+   512,
+   512
+  ],
+  "container": "WebP",
+  "quality": "q85 lossy (method=6); lossless if alpha — alpha 없음",
+  "normal_convention": "OpenGL (+Y up)",
+  "color_space": "diff=albedo sRGB, nor/rough/metal/disp=linear (sRGB 디코딩 끄기)"
+ },
+ "total_bytes": 2235556,
+ "total_kb": 2183.2,
+ "license_evidence": {
+  "polyhaven": "https://polyhaven.com/license — \"Our assets are all licensed as CC0\"",
+  "ambientcg": "https://docs.ambientcg.com/license/ — \"All ambientCG assets are provided under the Creative Commons CC0 1.0 Universal License.\""
+ },
+ "built_at": "2026-12-20",
+ "materials": [
+  {
+   "id": "stone_slab_wet",
+   "slot": "석판·돌바닥",
+   "ko_name": "젖은 고대 석판·코블",
+   "use": "던전 입구·고대 유적 바닥, 성문 통로. 어두운 장방형 석판이 젖은 듯한 톤.",
+   "source": "Poly Haven",
+   "source_id": "stone_pathway_02",
+   "source_title": "Stone Pathway 02",
+   "source_url": "https://polyhaven.com/a/stone_pathway_02",
+   "author": "Amal Kumar",
+   "license": "CC0 1.0 Universal (Public Domain)",
+   "license_url": "https://polyhaven.com/license",
+   "bytes": 144902,
+   "maps": {
+    "diff": {
+     "file": "stone_slab_wet/stone_slab_wet_diff.webp",
+     "bytes": 41380,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "10228a9a3e118231"
+    },
+    "nor": {
+     "file": "stone_slab_wet/stone_slab_wet_nor.webp",
+     "bytes": 81472,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "0d183a724baf1990"
+    },
+    "rough": {
+     "file": "stone_slab_wet/stone_slab_wet_rough.webp",
+     "bytes": 22050,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "L",
+     "sha256_16": "2718b5f64c56610d"
+    }
+   }
+  },
+  {
+   "id": "rock_wall_broken",
+   "slot": "석판·돌바닥",
+   "ko_name": "깨진 화강암 돌벽",
+   "use": "던전·지하실·성벽의 거친 돌벽. 크랙과 쐐기진 암괴가 강한 굴곡.",
+   "source": "Poly Haven",
+   "source_id": "rock_wall_10",
+   "source_title": "Rock Wall 10",
+   "source_url": "https://polyhaven.com/a/rock_wall_10",
+   "author": "Amal Kumar",
+   "license": "CC0 1.0 Universal (Public Domain)",
+   "license_url": "https://polyhaven.com/license",
+   "bytes": 168294,
+   "maps": {
+    "diff": {
+     "file": "rock_wall_broken/rock_wall_broken_diff.webp",
+     "bytes": 39468,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "5ed071c0f32e5755"
+    },
+    "nor": {
+     "file": "rock_wall_broken/rock_wall_broken_nor.webp",
+     "bytes": 107500,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "b133df6d46c2cae3"
+    },
+    "rough": {
+     "file": "rock_wall_broken/rock_wall_broken_rough.webp",
+     "bytes": 21326,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "L",
+     "sha256_16": "73e28c4bc25e64fb"
+    }
+   }
+  },
+  {
+   "id": "cobble_moss_ruin",
+   "slot": "석판·돌바닥",
+   "ko_name": "이끼 낀 석조 유적 바닥",
+   "use": "폐허·숲속 유적 바닥. 줄눈마다 선명한 이끼.",
+   "source": "Poly Haven",
+   "source_id": "mossy_cobblestone",
+   "source_title": "Mossy Cobblestone",
+   "source_url": "https://polyhaven.com/a/mossy_cobblestone",
+   "author": "Sơn Nguyễn",
+   "license": "CC0 1.0 Universal (Public Domain)",
+   "license_url": "https://polyhaven.com/license",
+   "bytes": 150308,
+   "maps": {
+    "diff": {
+     "file": "cobble_moss_ruin/cobble_moss_ruin_diff.webp",
+     "bytes": 81260,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "9749dff6f9db2dd0"
+    },
+    "nor": {
+     "file": "cobble_moss_ruin/cobble_moss_ruin_nor.webp",
+     "bytes": 56628,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "ba78b2b6bb45c8a2"
+    },
+    "rough": {
+     "file": "cobble_moss_ruin/cobble_moss_ruin_rough.webp",
+     "bytes": 12420,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "484498ef18255f9b"
+    }
+   }
+  },
+  {
+   "id": "ground_mud_gravel",
+   "slot": "땅·흙·숲",
+   "ko_name": "진흙·자갈 흙길",
+   "use": "마을 밖 야외 필드 흙길, 습한 자갈·진흙.",
+   "source": "Poly Haven",
+   "source_id": "brown_mud_rocks_01",
+   "source_title": "Brown Mud Rocks 01",
+   "source_url": "https://polyhaven.com/a/brown_mud_rocks_01",
+   "author": "Rob Tuytel",
+   "license": "CC0 1.0 Universal (Public Domain)",
+   "license_url": "https://polyhaven.com/license",
+   "bytes": 380176,
+   "maps": {
+    "diff": {
+     "file": "ground_mud_gravel/ground_mud_gravel_diff.webp",
+     "bytes": 115392,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "3ff9f6faf6aae978"
+    },
+    "nor": {
+     "file": "ground_mud_gravel/ground_mud_gravel_nor.webp",
+     "bytes": 130194,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "3fab20b1ca07af4d"
+    },
+    "rough": {
+     "file": "ground_mud_gravel/ground_mud_gravel_rough.webp",
+     "bytes": 134590,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "L",
+     "sha256_16": "3c38bef7fd750a8f"
+    }
+   }
+  },
+  {
+   "id": "forest_floor_leaves",
+   "slot": "땅·흙·숲",
+   "ko_name": "낙엽·이끼 숲바닥",
+   "use": "숲 바닥. 이끼·낙엽·가랑이가 섞인 따뜻한 흙빛.",
+   "source": "Poly Haven",
+   "source_id": "forest_leaves_02",
+   "source_title": "Forest Leaves 02",
+   "source_url": "https://polyhaven.com/a/forest_leaves_02",
+   "author": "Rob Tuytel",
+   "license": "CC0 1.0 Universal (Public Domain)",
+   "license_url": "https://polyhaven.com/license",
+   "bytes": 283108,
+   "maps": {
+    "diff": {
+     "file": "forest_floor_leaves/forest_floor_leaves_diff.webp",
+     "bytes": 112878,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "c657c3e3c133316c"
+    },
+    "nor": {
+     "file": "forest_floor_leaves/forest_floor_leaves_nor.webp",
+     "bytes": 128984,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "cd4ecf86348cc321"
+    },
+    "rough": {
+     "file": "forest_floor_leaves/forest_floor_leaves_rough.webp",
+     "bytes": 41246,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "L",
+     "sha256_16": "583cd742b1b788aa"
+    }
+   }
+  },
+  {
+   "id": "dark_rock_volcanic",
+   "slot": "땅·흙·숲",
+   "ko_name": "어두운 화산·황무지 암반",
+   "use": "황무지·화산 지대 암반, 균열 많은 숯빛 바위. (알베도가 매우 어두움: 엔진에서 밝기·틴트 보정 권장)",
+   "source": "Poly Haven",
+   "source_id": "dark_rock",
+   "source_title": "Dark Rock",
+   "source_url": "https://polyhaven.com/a/dark_rock",
+   "author": "Amal Kumar",
+   "license": "CC0 1.0 Universal (Public Domain)",
+   "license_url": "https://polyhaven.com/license",
+   "bytes": 111868,
+   "maps": {
+    "diff": {
+     "file": "dark_rock_volcanic/dark_rock_volcanic_diff.webp",
+     "bytes": 14812,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "ea1b89ce15ee90f6"
+    },
+    "nor": {
+     "file": "dark_rock_volcanic/dark_rock_volcanic_nor.webp",
+     "bytes": 64558,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "902c64f8af9212d1"
+    },
+    "rough": {
+     "file": "dark_rock_volcanic/dark_rock_volcanic_rough.webp",
+     "bytes": 32498,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "L",
+     "sha256_16": "fa2d79c979106d1b"
+    }
+   }
+  },
+  {
+   "id": "planks_old_oak",
+   "slot": "나무·지붕·목재",
+   "ko_name": "낡은 오크 나무판자",
+   "use": "중세 집 벽·문·덧문·마차·다리. 세로 널 6장, 긁힘·못자국.",
+   "source": "Poly Haven",
+   "source_id": "old_planks_02",
+   "source_title": "Old Planks 02",
+   "source_url": "https://polyhaven.com/a/old_planks_02",
+   "author": "Rob Tuytel",
+   "license": "CC0 1.0 Universal (Public Domain)",
+   "license_url": "https://polyhaven.com/license",
+   "bytes": 55290,
+   "maps": {
+    "diff": {
+     "file": "planks_old_oak/planks_old_oak_diff.webp",
+     "bytes": 21232,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "1e51ce2b0c83fe35"
+    },
+    "nor": {
+     "file": "planks_old_oak/planks_old_oak_nor.webp",
+     "bytes": 23068,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "adf825e51070a011"
+    },
+    "rough": {
+     "file": "planks_old_oak/planks_old_oak_rough.webp",
+     "bytes": 10990,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "L",
+     "sha256_16": "121f998c16489462"
+    }
+   }
+  },
+  {
+   "id": "bark_oak_rough",
+   "slot": "나무·지붕·목재",
+   "ko_name": "거친 고목 나무껍질",
+   "use": "고목 줄기·거대 나무·말뚝. 이끼 낀 깊은 세로 골과 옹이. 정사각 1024 원본.",
+   "source": "Poly Haven",
+   "source_id": "bark_brown_02",
+   "source_title": "Bark Brown 02",
+   "source_url": "https://polyhaven.com/a/bark_brown_02",
+   "author": "Rob Tuytel",
+   "license": "CC0 1.0 Universal (Public Domain)",
+   "license_url": "https://polyhaven.com/license",
+   "bytes": 229616,
+   "maps": {
+    "diff": {
+     "file": "bark_oak_rough/bark_oak_rough_diff.webp",
+     "bytes": 89866,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "d459a2c554291602"
+    },
+    "nor": {
+     "file": "bark_oak_rough/bark_oak_rough_nor.webp",
+     "bytes": 101772,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "1f21e161af681bd8"
+    },
+    "rough": {
+     "file": "bark_oak_rough/bark_oak_rough_rough.webp",
+     "bytes": 37978,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "L",
+     "sha256_16": "c411b288d7d4f24e"
+    }
+   }
+  },
+  {
+   "id": "roof_slate_medieval",
+   "slot": "나무·지붕·목재",
+   "ko_name": "중세 겹슬레이트 지붕",
+   "use": "마을·성채 지붕. 겹쳐 깐 회색 슬레이트 타일.",
+   "source": "Poly Haven",
+   "source_id": "grey_roof_tiles_02",
+   "source_title": "Grey Roof Tiles 02",
+   "source_url": "https://polyhaven.com/a/grey_roof_tiles_02",
+   "author": "Rob Tuytel",
+   "license": "CC0 1.0 Universal (Public Domain)",
+   "license_url": "https://polyhaven.com/license",
+   "bytes": 113378,
+   "maps": {
+    "diff": {
+     "file": "roof_slate_medieval/roof_slate_medieval_diff.webp",
+     "bytes": 37036,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "6780509f16394778"
+    },
+    "nor": {
+     "file": "roof_slate_medieval/roof_slate_medieval_nor.webp",
+     "bytes": 34974,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "650c6b8719688bef"
+    },
+    "rough": {
+     "file": "roof_slate_medieval/roof_slate_medieval_rough.webp",
+     "bytes": 41368,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "L",
+     "sha256_16": "a4b8d6636e2188e8"
+    }
+   }
+  },
+  {
+   "id": "metal_iron_rusty",
+   "slot": "금속·기타",
+   "ko_name": "녹슨 단조 철",
+   "use": "문·철창·가마솥·무기 거치대. 페인트가 벗겨지고 녹슨 강판. metal 맵 포함.",
+   "source": "Poly Haven",
+   "source_id": "rusty_metal_04",
+   "source_title": "Rusty Metal 04",
+   "source_url": "https://polyhaven.com/a/rusty_metal_04",
+   "author": "Amal Kumar",
+   "license": "CC0 1.0 Universal (Public Domain)",
+   "license_url": "https://polyhaven.com/license",
+   "bytes": 253086,
+   "maps": {
+    "diff": {
+     "file": "metal_iron_rusty/metal_iron_rusty_diff.webp",
+     "bytes": 73576,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "6fb7f13d928f7f56"
+    },
+    "nor": {
+     "file": "metal_iron_rusty/metal_iron_rusty_nor.webp",
+     "bytes": 34680,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "001b6bde59422c2d"
+    },
+    "rough": {
+     "file": "metal_iron_rusty/metal_iron_rusty_rough.webp",
+     "bytes": 54530,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "L",
+     "sha256_16": "bfbdf27abe93d96a"
+    },
+    "metal": {
+     "file": "metal_iron_rusty/metal_iron_rusty_metal.webp",
+     "bytes": 90300,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "L",
+     "sha256_16": "a7c802e36305aacb"
+    }
+   }
+  },
+  {
+   "id": "metal_gold_hammered",
+   "slot": "금속·기타",
+   "ko_name": "두드린 청동·황금",
+   "use": "보물상자 테두리·제단·동전·장식. 녹청이 낀 오래된 금빛 금속. metal·disp 맵 포함.",
+   "source": "ambientCG",
+   "source_id": "Metal042B",
+   "source_title": "Metal 042 B",
+   "source_url": "https://ambientcg.com/a/Metal042B",
+   "author": "ambientCG (Struffel Productions)",
+   "license": "CC0 1.0 Universal (Public Domain)",
+   "license_url": "https://docs.ambientcg.com/license/",
+   "bytes": 139864,
+   "maps": {
+    "diff": {
+     "file": "metal_gold_hammered/metal_gold_hammered_diff.webp",
+     "bytes": 78778,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "54c37f4406a64b08"
+    },
+    "nor": {
+     "file": "metal_gold_hammered/metal_gold_hammered_nor.webp",
+     "bytes": 1750,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "ba51b19e452dce67"
+    },
+    "rough": {
+     "file": "metal_gold_hammered/metal_gold_hammered_rough.webp",
+     "bytes": 18244,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "L",
+     "sha256_16": "7e8190ac92cb7d33"
+    },
+    "metal": {
+     "file": "metal_gold_hammered/metal_gold_hammered_metal.webp",
+     "bytes": 578,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "L",
+     "sha256_16": "fd949733109a06b0"
+    },
+    "disp": {
+     "file": "metal_gold_hammered/metal_gold_hammered_disp.webp",
+     "bytes": 40514,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "L",
+     "sha256_16": "61f3aaea6776b448"
+    }
+   }
+  },
+  {
+   "id": "leather_brown",
+   "slot": "금속·기타",
+   "ko_name": "가죽(천 대체)",
+   "use": "갑옷·가방·천막·의자. 짙은 갈색 무광 가죽. (반투명 잎 클러스터는 Poly Haven/ambientCG에 없어 지시대로 천·가죽으로 대체)",
+   "source": "Poly Haven",
+   "source_id": "brown_leather",
+   "source_title": "Brown Leather",
+   "source_url": "https://polyhaven.com/a/brown_leather",
+   "author": "Rob Tuytel",
+   "license": "CC0 1.0 Universal (Public Domain)",
+   "license_url": "https://polyhaven.com/license",
+   "bytes": 205666,
+   "maps": {
+    "diff": {
+     "file": "leather_brown/leather_brown_diff.webp",
+     "bytes": 38478,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "9660c78f16ad2e37"
+    },
+    "nor": {
+     "file": "leather_brown/leather_brown_nor.webp",
+     "bytes": 49278,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "RGB",
+     "sha256_16": "059e938f144c4005"
+    },
+    "rough": {
+     "file": "leather_brown/leather_brown_rough.webp",
+     "bytes": 117910,
+     "size": [
+      512,
+      512
+     ],
+     "mode": "RGB",
+     "lossless": false,
+     "src_px": [
+      1024,
+      1024
+     ],
+     "src_mode": "L",
+     "sha256_16": "4d3d58c629e66b97"
+    }
+   }
+  }
+ ]
+}
