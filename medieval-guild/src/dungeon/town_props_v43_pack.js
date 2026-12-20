@@ -206,7 +206,10 @@ export function validateTownProps(items = TOWN_PROPS) {
     return { ok: false, errors: ['not_array'], verification: MODULE_VERIFICATION };
   }
   if (items.length !== EXPECTED_IDS.length) fail('count');
-  const allTags = [...EXISTING_SMOOTH_TAGS, ...NEW_SMOOTH_TAGS];
+  const hasHole = (arr) => {
+    for (let i = 0; i < arr.length; i++) if (!(i in arr)) return true;
+    return false;
+  };
   for (let i = 0; i < items.length; i++) {
     const x = items[i]; // sparse slot도 명시 거부
     if (!isPlainObject(x)) { fail(`item_${i}`); continue; }
@@ -228,11 +231,17 @@ export function validateTownProps(items = TOWN_PROPS) {
           || partIds.has(part.id)) { fail(`part_${x.id}_${p}`); continue; }
         partIds.add(part.id);
         if (!Array.isArray(part.stdCodes) || part.stdCodes.length === 0
+          || hasHole(part.stdCodes)
           || part.stdCodes.some((c) => !STD_CODES.includes(c))
           || new Set(part.stdCodes).size !== part.stdCodes.length) fail(`std_${x.id}_${part.id}`);
-        const tagsOk = Array.isArray(part.smoothTags) && Array.isArray(part.newSmoothTags);
+        // 기존/신규 태그 허용 목록을 따로 검증: 신규 태그를 smoothTags에,
+        // 기존 태그를 newSmoothTags에 넣으면 거부한다.
+        const tagsOk = Array.isArray(part.smoothTags) && Array.isArray(part.newSmoothTags)
+          && !hasHole(part.smoothTags) && !hasHole(part.newSmoothTags);
         const tags = tagsOk ? [...part.smoothTags, ...part.newSmoothTags] : [];
-        if (!tagsOk || tags.some((t) => !allTags.includes(t))
+        if (!tagsOk
+          || part.smoothTags.some((t) => !EXISTING_SMOOTH_TAGS.includes(t))
+          || part.newSmoothTags.some((t) => !NEW_SMOOTH_TAGS.includes(t))
           || new Set(tags).size !== tags.length) fail(`tags_${x.id}_${part.id}`);
       }
     }
@@ -243,9 +252,15 @@ export function validateTownProps(items = TOWN_PROPS) {
         fail(`budget_${x.id}_${tier}`);
       }
     }
-    if (x.budget && x.budget.mobile && x.budget.desktop
-      && isFiniteNum(x.budget.mobile.tris) && isFiniteNum(x.budget.desktop.tris)
-      && x.budget.mobile.tris > x.budget.desktop.tris) fail(`mobile_gt_desktop_${x.id}`);
+    // 모바일 경량화 계약: tris뿐 아니라 verts/meshes도 데스크톱 상한 이하.
+    if (x.budget && isPlainObject(x.budget.mobile) && isPlainObject(x.budget.desktop)) {
+      for (const field of ['tris', 'verts', 'meshes']) {
+        if (isFiniteNum(x.budget.mobile[field]) && isFiniteNum(x.budget.desktop[field])
+          && x.budget.mobile[field] > x.budget.desktop[field]) {
+          fail(`mobile_gt_desktop_${x.id}_${field}`);
+        }
+      }
+    }
 
     const c = x.collision;
     if (!isPlainObject(c) || !['box', 'cylinder', 'capsule'].includes(c.shape)

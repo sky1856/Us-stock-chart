@@ -179,5 +179,16 @@ mutated('mut_std_coverage', (a) => {
   }
 });
 
+// DOT 반례 회귀 (PR #1 7879952278)
+mutated('dot_mobile_meshes_500', (a) => { a[0].budget.mobile.meshes = 500; });
+mutated('dot_mobile_verts_gt', (a) => { a[0].budget.mobile.verts = a[0].budget.desktop.verts + 1; });
+mutated('dot_mobile_meshes_gt_by_one', (a) => { a[0].budget.mobile.meshes = a[0].budget.desktop.meshes + 1; });
+mutated('dot_std_sparse', (a) => { a[0].parts[0].stdCodes = Array(1); });
+mutated('dot_std_sparse_mixed', (a) => { a[0].parts[0].stdCodes = ['PINE_WOOD', ,]; });
+mutated('dot_new_tag_in_smooth', (a) => { a[0].parts[1].smoothTags = ['townCartWheel']; a[0].parts[1].newSmoothTags = []; });
+mutated('dot_existing_tag_in_new', (a) => { a[1].parts[0].smoothTags = []; a[1].parts[0].newSmoothTags = ['kitRock']; });
+mutated('dot_smooth_sparse', (a) => { a[1].parts[0].smoothTags = Array(1); });
+mutated('dot_new_tag_sparse', (a) => { a[0].parts[1].newSmoothTags = Array(1); });
+
 console.log(`KK1 town_props_v43_pack QA: ${pass} pass, ${fail} fail`);
 if (fail > 0) process.exit(1);
