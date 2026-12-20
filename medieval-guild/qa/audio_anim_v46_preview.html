@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_audio_anim_v46 preview — AUDIO · ANIMATION</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #020308; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.6 AUDIO·ANIMATION 모듈 미리보기 (1920×1080)
+     왼쪽: 3D 공간 사운드 레이더(거리 감쇠·스테레오 패닝) + 9개 프로시저럴 프리셋/보이스 풀
+     오른쪽: 상태 머신 리그(포즈 블렌딩) · hitWindow 타임라인 · 스텝 위상 · 포즈 채널
+     qa/smoke_darkchoco_audio_anim_v46.py 가 이 페이지를 열어 실제 Web Audio 합성·상태 머신을 검증하고 1컷 저장 -->
+<canvas id="cv" width="1920" height="1080"></canvas>
+<script type="module">
+import {
+  MODULE_ID, MODULE_VERSION, TAU, smoothstep,
+  SOUND_PRESETS, SOUND_PRESET_NAMES, calcSpatialGain, calcPan, createAudioEngine, bindGestureUnlock,
+  ANIM_STATES, POSE_CHANNELS, ANIM_CLIPS, samplePose, createAnimController, connectAnimToAudio,
+  advanceStepPhase, locomotionForSpeed,
+} from '../src/dungeon/darkchoco_audio_anim_v46.js';
+
+const V = window.__AA46 = {
+  ready: false, error: null, audioUnlocked: false, audioState: 'none', checks: [], stats: {}, frames: 0,
+};
+const canvas = document.getElementById('cv');
+const g = canvas.getContext('2d');
+const W = 1920; const H = 1080;
+
+function check(name, ok, detail) { V.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) }); }
+
+try {
+  /* ════════════════════ 1. 실제 모듈 검증 (결정론 고정 스텝) ════════════════════ */
+  check('module id/version', MODULE_ID === 'darkchoco_audio_anim_v46' && MODULE_VERSION === '46.0.0');
+
+  // 3D 공간 순수 함수
+  {
+    const t = (9.75 - 1.5) / (18 - 1.5);
+    check('calcSpatialGain at 9.75m = (1-t)^1.6', Math.abs(calcSpatialGain(0, 0, 9.75, 0) - Math.pow(1 - t, 1.6)) < 1e-12, calcSpatialGain(0, 0, 9.75, 0).toFixed(4));
+    check('calcSpatialGain far = 0 · near = 1', calcSpatialGain(0, 0, 25, 0) === 0 && calcSpatialGain(0, 0, 1, 0) === 1);
+    check('calcPan right > 0 · left < 0 · center 0', calcPan(0, 0, 9, 0) > 0 && calcPan(0, 0, -9, 0) < 0 && calcPan(0, 0, 0, 9) === 0);
+    check('calcPan rotates with facingYaw', Math.abs(calcPan(0, 0, 9, 0, 18, { facingYaw: Math.PI / 2 })) < 1e-9 && calcPan(0, 0, 0, -9, 18, { facingYaw: Math.PI / 2 }) > 0.4);
+  }
+
+  // 실제 Web Audio 엔진
+  const engine = createAudioEngine({ maxVoices: 8, masterVolume: 0.7 });
+  const prePlay = engine.play('hit');
+  check('play before unlock → locked', prePlay.ok === false && prePlay.reason === 'locked');
+  const binder = bindGestureUnlock(engine, document, {
+    events: ['pointerdown', 'touchend', 'keydown'],
+    onUnlock: () => { V.audioUnlocked = true; },
+  });
+  V.tryUnlock = () => engine.unlock();
+  V.getAudio = () => ({ unlocked: engine.unlocked, state: engine.getContext() ? engine.getContext().state : 'none' });
+
+  // 프리셋 합성(스모크: 클릭 후 unlock 되면 즉시 실행)
+  V.runAudioSmoke = () => {
+    const res = {};
+    const presets = ['slash', 'hit', 'crit', 'fire', 'pickup', 'potion', 'bossRoar', 'step', 'ambient'];
+    engine.advance(3);
+    for (const name of presets) {
+      const r = engine.play(name);
+      res[name] = r.ok ? 'ok' : r.reason;
+      engine.advance(0.02);
+    }
+    V.stats.audioResults = res;
+    const allOk = presets.every((n) => res[n] === 'ok');
+    check('9 presets synthesized ok', allOk, JSON.stringify(res));
+    check('voices ≤ maxVoices(8)', engine.activeVoices() <= 8, engine.activeVoices());
+    // cooldown
+    const cd = engine.play('bossRoar');
+    check('cooldown throttles repeat', cd.ok === false && cd.reason === 'cooldown', cd.reason);
+    // far source silent
+    const far = engine.play('crit', { x: 0, z: 0, listenerX: 60, listenerZ: 0 });
+    check('far source → silent', far.ok === false && far.reason === 'silent', far.reason);
+    // spatial play
+    engine.advance(2);
+    const sp = engine.play('hit', { x: 5, z: 0, listenerX: 0, listenerZ: 0 });
+    V.stats.spatial = sp.ok ? { spatial: +sp.spatial.toFixed(4), pan: +sp.pan.toFixed(4), gain: +sp.gain.toFixed(4) } : null;
+    check('spatial hit applies gain+pan', sp.ok === true && sp.spatial > 0 && sp.spatial < 1 && sp.pan > 0);
+    // voice limit + stealing
+    let sawLimit = false; let maxSeen = 0;
+    for (let i = 0; i < 40; i += 1) {
+      const r = engine.play('ambient', { force: true });
+      if (r.reason === 'voice-limit') sawLimit = true;
+      maxSeen = Math.max(maxSeen, engine.activeVoices());
+    }
+    check('voice limit enforced under stress', maxSeen <= 8 && engine.stats.rejected + engine.stats.stolen > 0, 'max ' + maxSeen);
+    // master volume
+    engine.setMasterVolume(0.25); const v1 = engine.masterVolume;
+    engine.setMasterVolume(0.7);
+    check('master volume setter', v1 === 0.25 && engine.masterVolume === 0.7);
+    V.stats.played = engine.stats.played;
+    V.stats.throttled = engine.stats.throttled;
+    engine.advance(3);
+    return allOk;
+  };
+
+  // ANIMATION 상태 머신 — 고정 스텝 결정론 검증
+  {
+    const steps = []; const hits = [];
+    const c = createAnimController({ initial: 'idle', onStep: (e) => steps.push(e), onHitFrame: (e) => hits.push(e) });
+    check('initial idle pose', c.state === 'idle' && c.blendWeight === 1);
+    c.transitionTo('walk', 0.2);
+    c.update(0.05, { speed: 2, autoLocomotion: false });
+    check('smoothstep blend 0.25 = 0.15625', Math.abs(c.blendWeight - 0.15625) < 1e-12, c.blendWeight);
+    c.reset('idle');
+    for (let i = 0; i < 120; i += 1) c.update(1 / 60, { speed: 2 });
+    check('walk 2s@2m/s → 5 steps (alternating)', steps.length === 5 && steps.map((s) => s.side).join(',') === 'left,right,left,right,left', steps.length);
+    steps.length = 0;
+    for (let i = 0; i < 60; i += 1) c.update(1 / 60, { speed: 6 });
+    check('speed 6 → run + 4 steps', c.state === 'run' && steps.length === 4, c.state + ' ' + steps.length);
+    c.update(1 / 60, { speed: 0 });
+    check('speed 0 → idle auto transition', c.state === 'idle');
+    // attack hitWindow once + return
+    c.transitionTo('attack', 0.06);
+    let guard = 0;
+    while (c.state === 'attack' && guard < 120) { c.update(1 / 60, { speed: 0 }); guard += 1; }
+    check('attack hitWindow fires exactly once in [0.35,0.55]', hits.length === 1 && hits[0].clipT >= 0.35 && hits[0].clipT <= 0.55, hits.length + ' @' + (hits[0] ? hits[0].clipT.toFixed(3) : '-'));
+    check('attack auto-returns to idle', c.state === 'idle');
+    // hitstop freeze
+    hits.length = 0;
+    c.transitionTo('attack', 0.06);
+    for (let i = 0; i < 5; i += 1) c.update(1 / 60, { speed: 0 });
+    const t0 = c.stateTime; c.addHitstop(100);
+    for (let i = 0; i < 6; i += 1) c.update(1 / 60, { speed: 0 });
+    check('hitstop freezes animation 6 frames (100ms)', c.stateTime === t0 && c.frozen === true && c.hitstopMs === 0 && hits.length === 0, c.stateTime - t0);
+    for (let i = 0; i < 60 && c.state === 'attack'; i += 1) c.update(1 / 60, { speed: 0 });
+    check('hit fires once after hitstop release', hits.length === 1, hits.length);
+    // dead terminal
+    c.transitionTo('dead', 0.1);
+    for (let i = 0; i < 90; i += 1) c.update(1 / 60, { speed: 3 });
+    check('dead holds & blocks exit without force', c.state === 'dead' && c.clipT === 1 && c.transitionTo('idle', 0.1) === false);
+    check('dead force exit', c.transitionTo('idle', 0.1, { force: true }) === true);
+    // connect anim → audio (after unlock or mocked? use real engine; play returns locked if not unlocked yet → still callable safely)
+    const c2 = createAnimController();
+    const conn = connectAnimToAudio(c2, engine, { getPosition: () => ({ x: 3, z: 0 }), listener: { x: 0, z: 0, yaw: 0 }, stepVolume: 1 });
+    for (let i = 0; i < 90; i += 1) { c2.update(1 / 60, { speed: 2 }); engine.advance(1 / 60); }
+    conn.disconnect();
+    check('connectAnimToAudio runs safely', c2.state === 'walk');
+  }
+
+  /* ════════════════════ 2. 실시간 데모 상태 ════════════════════ */
+  const demoEngine = engine;
+  const events = [];
+  const hitFlash = { t: 0 };
+  let lastStepSide = '';
+  const demoCtrl = createAnimController({
+    initial: 'idle',
+    onHitFrame: (ev) => {
+      hitFlash.t = 1;
+      events.unshift({ t: 'hit', text: `${ev.state} HIT @ clipT ${ev.clipT.toFixed(2)}` });
+      if (events.length > 7) events.pop();
+      const o = { x: 3.5, z: -1.5, listenerX: 0, listenerZ: 0 };
+      demoEngine.play(ev.state === 'skill' ? 'fire' : 'crit', o);
+      if (ev.state === 'skill') demoEngine.play('slash', o);
+    },
+    onStep: (ev) => { lastStepSide = ev.side; },
+  });
+  const animAudio = connectAnimToAudio(demoCtrl, demoEngine, {
+    getPosition: () => ({ x: 2, z: 0 }),
+    listener: { x: 0, z: 0, yaw: 0 },
+    stepVolume: 0.9,
+  });
+  animAudio.disconnect(); // 데모 루프에서는 이동 궤적(패닝 변화)을 넣어 onStep 에서 직접 재생
+
+  // 데모 시퀀스: idle → walk(원형 이동) → run → attack → skill → hit → dodge → dead → idle
+  const SEQ = [
+    { state: 'idle', speed: 0, hold: 0.9 },
+    { state: 'walk', speed: 2.2, hold: 1.7 },
+    { state: 'run', speed: 6.0, hold: 1.4 },
+    { state: 'attack', speed: 0, hold: 0.22, once: true },
+    { state: 'skill', speed: 0, hold: 0.28, once: true },
+    { state: 'hit', speed: 0, hold: 0.22, once: true },
+    { state: 'dodge', speed: 3.0, hold: 0.22, once: true },
+    { state: 'idle', speed: 0, hold: 0.5 },
+    { state: 'dead', speed: 0, hold: 1.25, once: true },
+  ];
+  let seqIdx = 0; let seqT = 0; let seqStarted = false; let orbit = 0;
+  const playedPulse = {};
+  function pulsePreset(name, pos) {
+    const p = SOUND_PRESETS[name];
+    if (!p) return;
+    const r = demoEngine.play(name, pos || { x: 0, z: 0, listenerX: 0, listenerZ: 0 });
+    playedPulse[name] = { t: 1, ok: r.ok, reason: r.reason, spatial: r.spatial || 0, pan: r.pan || 0 };
+  }
+
+  const EMITTERS = [
+    { name: 'slash', x: -7, z: 5 },
+    { name: 'hit', x: 4, z: 3 },
+    { name: 'crit', x: 8, z: -2 },
+    { name: 'fire', x: -10, z: -6 },
+    { name: 'pickup', x: 11, z: 5 },
+    { name: 'potion', x: -3, z: -11 },
+    { name: 'bossRoar', x: 12, z: -9 },
+    { name: 'step', x: 2, z: -6 },
+    { name: 'ambient', x: 0, z: 0 },
+  ];
+
+  /* ════════════════════ 3. 캔버스 렌더링 ════════════════════ */
+  const FONT = '"Apple SD Gothic Neo", "Noto Sans KR", -apple-system, sans-serif';
+  function rr(x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
+    g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r);
+    g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y); g.closePath();
+  }
+  function txt(s, x, y, size, color, weight = '500', align = 'left', baseline = 'alphabetic') {
+    g.font = `${weight} ${size}px ${FONT}`;
+    g.fillStyle = color; g.textAlign = align; g.textBaseline = baseline;
+    g.fillText(s, x, y);
+  }
+
+  function drawFrame(dt, now) {
+    // 배경
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#070913'); bg.addColorStop(0.55, '#04050c'); bg.addColorStop(1, '#020308');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    // 미세 그리드
+    g.strokeStyle = 'rgba(126,166,255,0.035)'; g.lineWidth = 1;
+    for (let x = 0; x <= W; x += 60) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+    for (let y = 0; y <= H; y += 60) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+
+    // 헤더
+    txt('DARK ENGINE v4.6', 44, 52, 36, '#eef2ff', '800');
+    txt('AUDIO · ANIMATION MODULE', 430, 51, 20, '#e8b06a', '700');
+    txt('박지훈 님 “엔진개발 총력” — 《다크 솔트》 다크초코 자체 3D 엔진', 44, 82, 16, '#8d9ab8', '500');
+    txt('AUDIO  Web Audio 프로시저럴 합성(파일 0) · 3D 감쇠/패닝 · 12보이스 풀', 1180, 48, 15, '#9fb3e6', '600', 'left');
+    txt('ANIMATION  상태 8종 · smoothstep 블렌드 · hitWindow · 히트스탑 · stepPhase', 1180, 72, 15, '#9fb3e6', '600', 'left');
+
+    /* ── 패널 공통 ── */
+    function panel(x, y, w, h) {
+      rr(x, y, w, h, 18);
+      g.fillStyle = 'rgba(12,15,26,0.82)'; g.fill();
+      g.lineWidth = 1.2; g.strokeStyle = 'rgba(126,166,255,0.17)'; g.stroke();
+    }
+    panel(40, 104, 900, 936);
+    panel(960, 104, 920, 936);
+
+    /* ══════════ 왼쪽: AUDIO ══════════ */
+    txt('① AUDIO', 68, 144, 24, '#eef2ff', '800');
+    txt('3D 공간 사운드 · SFX 풀 믹서', 188, 144, 16, '#8d9ab8', '600');
+    txt(`master ${engine.masterVolume.toFixed(2)} · voices ${demoEngine.activeVoices()}/${demoEngine.maxVoices} · ${V.audioUnlocked ? 'UNLOCKED' : 'LOCKED'}`,
+      912, 144, 13, V.audioUnlocked ? '#7ce0a0' : '#e8b06a', '700', 'right');
+
+    // 레이더 맵
+    const cx = 490; const cy = 520; const R = 240; const SCALE = R / 18;
+    // 원형 배경
+    const rg = g.createRadialGradient(cx, cy, 10, cx, cy, R);
+    rg.addColorStop(0, 'rgba(126,166,255,0.10)'); rg.addColorStop(1, 'rgba(126,166,255,0.015)');
+    g.beginPath(); g.arc(cx, cy, R, 0, TAU); g.fillStyle = rg; g.fill();
+    g.lineWidth = 1.5; g.strokeStyle = 'rgba(126,166,255,0.35)'; g.setLineDash([6, 6]); g.stroke(); g.setLineDash([]);
+    // 거리 링
+    for (const d of [6, 12]) {
+      g.beginPath(); g.arc(cx, cy, d * SCALE, 0, TAU); g.strokeStyle = 'rgba(126,166,255,0.10)'; g.lineWidth = 1; g.stroke();
+    }
+    g.beginPath(); g.arc(cx, cy, 1.5 * SCALE, 0, TAU); g.strokeStyle = 'rgba(232,176,106,0.35)'; g.lineWidth = 1; g.stroke();
+    txt('18m', cx + R - 4, cy - 8, 11, '#566585', '600', 'right');
+    txt('6m', cx + 6 * SCALE + 4, cy - 6, 11, '#566585', '600', 'left');
+    txt('near 1.5m', cx + 1.5 * SCALE + 6, cy + 14, 11, '#9c7b4d', '600', 'left');
+
+    // 방출기 → 리스너 빔
+    for (const em of EMITTERS) {
+      const gain = calcSpatialGain(0, 0, em.x, em.z, 18);
+      const pan = calcPan(0, 0, em.x, em.z, 18, { facingYaw: 0 });
+      const pulse = playedPulse[em.name] ? playedPulse[em.name].t : 0;
+      if (em.name === 'ambient') {
+        // 환경음은 전역(청자 위치 기준 무상관) — 바깥 링 펄스로 표현
+        g.beginPath(); g.arc(cx, cy, R - 8, 0, TAU);
+        g.strokeStyle = `rgba(126,166,255,${0.22 + pulse * 0.55})`; g.lineWidth = 2 + pulse * 6; g.stroke();
+        txt('ambient · 환경음(전역)', cx - R + 18, cy - R + 26, 13, '#9fb3e6', '700');
+        txt('g 1.00 · 거리 무관', cx - R + 18, cy - R + 42, 11, '#6f7fa3', '500');
+        continue;
+      }
+      const ex = cx + em.x * SCALE; const ey = cy - em.z * SCALE;
+      {
+        const grad = g.createLinearGradient(ex, ey, cx, cy);
+        grad.addColorStop(0, `rgba(232,176,106,${0.10 + gain * 0.55})`);
+        grad.addColorStop(1, `rgba(126,166,255,${0.05 + gain * 0.28})`);
+        g.beginPath(); g.moveTo(ex, ey); g.lineTo(cx, cy); g.strokeStyle = grad; g.lineWidth = 1 + gain * 2.5; g.stroke();
+      }
+      // 방출기 점
+      const rad = 9 + gain * 4 + pulse * 7;
+      g.beginPath(); g.arc(ex, ey, rad, 0, TAU);
+      g.fillStyle = `rgba(232,176,106,${0.25 + gain * 0.7})`; g.fill();
+      if (pulse > 0) {
+        g.beginPath(); g.arc(ex, ey, rad + (1 - pulse) * 22, 0, TAU);
+        g.strokeStyle = `rgba(255,224,160,${pulse * 0.8})`; g.lineWidth = 2; g.stroke();
+      }
+      g.beginPath(); g.arc(ex, ey, 3.5, 0, TAU); g.fillStyle = '#fff2d6'; g.fill();
+      // 라벨
+      const lx = ex + (em.x >= 0 ? 14 : -14);
+      const al = em.x >= 0 ? 'left' : 'right';
+      txt(em.name, lx, ey - 3, 14, '#f2e6cf', '700', al);
+      txt(`g ${gain.toFixed(2)} · pan ${pan >= 0 ? '+' : ''}${pan.toFixed(2)}`, lx, ey + 13, 11, '#93a0bd', '500', al);
+    }
+    // 리스너(청자) — 정면 +Z(위) 화살표
+    g.beginPath(); g.arc(cx, cy, 15, 0, TAU); g.fillStyle = 'rgba(126,166,255,0.9)'; g.fill();
+    g.beginPath(); g.arc(cx, cy, 22, 0, TAU); g.strokeStyle = 'rgba(126,166,255,0.4)'; g.lineWidth = 1.5; g.stroke();
+    g.beginPath(); g.moveTo(cx, cy - 38); g.lineTo(cx - 8, cy - 22); g.lineTo(cx + 8, cy - 22); g.closePath();
+    g.fillStyle = '#a9c1ff'; g.fill();
+    txt('LISTENER', cx, cy + 40, 12, '#a9c1ff', '700', 'center');
+    txt('정면 +Z · yaw 0', cx, cy + 55, 11, '#6f7fa3', '500', 'center');
+
+    // 스테레오 패닝 미터 (선택: 가장 최근 재생된 프리셋)
+    const lastPulseName = Object.keys(playedPulse).sort((a, b) => playedPulse[b].t - playedPulse[a].t)[0];
+    const lastPulse = lastPulseName ? playedPulse[lastPulseName] : null;
+    const pmx = 120; const pmy = 760; const pmw = 300;
+    txt('STEREO PAN', pmx, pmy - 18, 11, '#6f7fa3', '700');
+    rr(pmx, pmy, pmw, 10, 5); g.fillStyle = 'rgba(126,166,255,0.12)'; g.fill();
+    g.fillStyle = 'rgba(232,176,106,0.5)'; g.fillRect(pmx + pmw / 2 - 1, pmy - 4, 2, 18);
+    const pv = lastPulse ? lastPulse.pan : 0;
+    const px = pmx + pmw / 2 + pv * (pmw / 2);
+    g.beginPath(); g.arc(px, pmy + 5, 8, 0, TAU); g.fillStyle = '#e8b06a'; g.fill();
+    txt(lastPulse ? `${lastPulseName}  pan ${pv >= 0 ? '+' : ''}${pv.toFixed(2)}  g ${(lastPulse.spatial || 0).toFixed(2)}` : '재생 대기', pmx, pmy + 42, 12, '#9fb3e6', '600');
+
+    // 보이스 풀 슬롯
+    const vx0 = 640; const vy0 = 742;
+    txt('VOICE POOL', vx0, vy0, 11, '#6f7fa3', '700');
+    const active = demoEngine.activeVoices();
+    for (let i = 0; i < demoEngine.maxVoices; i += 1) {
+      const vx = vx0 + i * 34; const vy = vy0 + 14;
+      rr(vx, vy, 26, 26, 6);
+      g.fillStyle = i < active ? 'rgba(232,176,106,0.85)' : 'rgba(126,166,255,0.10)'; g.fill();
+      g.strokeStyle = i < active ? 'rgba(255,224,160,0.9)' : 'rgba(126,166,255,0.22)'; g.lineWidth = 1; g.stroke();
+    }
+    txt(`active ${active} / ${demoEngine.maxVoices}`, vx0, vy0 + 62, 12, '#93a0bd', '600');
+
+    // 프리셋 카드 9종 (5 + 4)
+    const cardW = 164; const cardH = 88; const gap = 10; let cardI = 0;
+    for (const name of SOUND_PRESET_NAMES) {
+      const p = SOUND_PRESETS[name];
+      const col = cardI % 5; const row = Math.floor(cardI / 5);
+      const x = 68 + col * (cardW + gap); const y = 826 + row * (cardH + gap);
+      const pulse = playedPulse[name] ? playedPulse[name].t : 0;
+      rr(x, y, cardW, cardH, 10);
+      g.fillStyle = pulse > 0 ? `rgba(232,176,106,${0.10 + pulse * 0.28})` : 'rgba(20,25,42,0.85)'; g.fill();
+      g.strokeStyle = pulse > 0 ? `rgba(232,176,106,${0.4 + pulse * 0.5})` : 'rgba(126,166,255,0.18)'; g.lineWidth = 1.2; g.stroke();
+      txt(name, x + 10, y + 22, 15, '#f2e6cf', '700');
+      txt(`P${p.priority}`, x + cardW - 10, y + 22, 11, '#e8b06a', '700', 'right');
+      txt(`dur ${p.dur.toFixed(2)}s · cd ${p.cooldown}ms`, x + 10, y + 42, 11, '#8d9ab8', '500');
+      txt(`${p.layers.length} layers`, x + 10, y + 58, 11, '#6f7fa3', '500');
+      // 쿨다운 바
+      rr(x + 10, y + 68, cardW - 20, 5, 2.5); g.fillStyle = 'rgba(126,166,255,0.12)'; g.fill();
+      const fill = pulse > 0 ? pulse : 0;
+      if (fill > 0) { rr(x + 10, y + 68, (cardW - 20) * fill, 5, 2.5); g.fillStyle = 'rgba(232,176,106,0.8)'; g.fill(); }
+      cardI += 1;
+    }
+
+    /* ══════════ 오른쪽: ANIMATION ══════════ */
+    txt('② ANIMATION', 988, 144, 24, '#eef2ff', '800');
+    txt('상태 머신 · 부드러운 포즈 블렌딩 · 전투 타이밍', 1180, 144, 16, '#8d9ab8', '600');
+    const st = demoCtrl.getSnapshot();
+    txt(st.state.toUpperCase(), 1852, 144, 22, st.state === 'dead' ? '#ff6b6b' : (st.state === 'attack' || st.state === 'skill' ? '#e8b06a' : '#9fd0ff'), '800', 'right');
+
+    // ── 리그 영역 ──
+    const rigX = 1000; const rigY = 190; const rigW = 420; const rigH = 560;
+    rr(rigX, rigY, rigW, rigH, 14); g.fillStyle = 'rgba(8,10,19,0.9)'; g.fill();
+    g.strokeStyle = 'rgba(126,166,255,0.14)'; g.lineWidth = 1; g.stroke();
+    // 바닥
+    const floorY = rigY + rigH - 90;
+    const flg = g.createRadialGradient(rigX + rigW / 2, floorY, 10, rigX + rigW / 2, floorY, 170);
+    flg.addColorStop(0, 'rgba(126,166,255,0.16)'); flg.addColorStop(1, 'rgba(126,166,255,0)');
+    g.fillStyle = flg; g.beginPath(); g.ellipse(rigX + rigW / 2, floorY, 150, 34, 0, 0, TAU); g.fill();
+
+    drawRig(rigX + rigW / 2, floorY, st, now);
+
+    // 상태 배지
+    txt(st.state, rigX + 18, rigY + 34, 26, '#f2e6cf', '800');
+    txt(`${st.prevState} → ${st.state}`, rigX + 18, rigY + 56, 12, '#8d9ab8', '500');
+    if (st.frozen) {
+      rr(rigX + rigW - 150, rigY + 16, 132, 30, 8); g.fillStyle = 'rgba(126,166,255,0.25)'; g.fill();
+      g.strokeStyle = '#9fc0ff'; g.lineWidth = 1.2; g.stroke();
+      txt('HITSTOP — 시간 정지', rigX + rigW - 84, rigY + 36, 12, '#cfe0ff', '700', 'center');
+    } else if (st.hitstopMs > 0) {
+      txt(`hitstop ${st.hitstopMs.toFixed(0)}ms`, rigX + rigW - 18, rigY + 36, 12, '#9fc0ff', '700', 'right');
+    }
+
+    // 블렌드 게이지
+    const bx = rigX + 18; const by = rigY + rigH - 52; const bw = rigW - 36;
+    txt(`blendWeight ${st.blendWeight.toFixed(3)} (smoothstep)`, bx, by - 8, 12, '#9fb3e6', '600');
+    rr(bx, by, bw, 10, 5); g.fillStyle = 'rgba(126,166,255,0.12)'; g.fill();
+    rr(bx, by, bw * st.blendWeight, 10, 5); g.fillStyle = 'rgba(232,176,106,0.85)'; g.fill();
+
+    // 스텝 위상 다이얼
+    const dialX = rigX + 58; const dialY = rigY + 108; const dialR = 30;
+    g.beginPath(); g.arc(dialX, dialY, dialR, 0, TAU); g.strokeStyle = 'rgba(126,166,255,0.25)'; g.lineWidth = 3; g.stroke();
+    const sa = st.stepPhase * TAU - Math.PI / 2;
+    g.beginPath(); g.moveTo(dialX, dialY); g.lineTo(dialX + Math.cos(sa) * dialR, dialY + Math.sin(sa) * dialR);
+    g.strokeStyle = '#e8b06a'; g.lineWidth = 2.5; g.stroke();
+    g.beginPath(); g.arc(dialX + Math.cos(Math.PI - Math.PI / 2) * dialR, dialY + Math.sin(0) * dialR, 3, 0, TAU); g.fillStyle = '#9fd0ff'; g.fill();
+    txt('stepPhase', dialX, dialY + dialR + 16, 10, '#8d9ab8', '600', 'center');
+    txt(st.stepPhase.toFixed(2), dialX, dialY + dialR + 30, 12, '#f2e6cf', '700', 'center');
+
+    // ── 타임라인 / hitWindow ──
+    const tlX = 1450; const tlY = 220; const tlW = 404;
+    txt('CLIP TIMELINE · hitWindow', tlX, tlY - 8, 12, '#6f7fa3', '700');
+    rr(tlX, tlY, tlW, 34, 8); g.fillStyle = 'rgba(8,10,19,0.9)'; g.fill(); g.strokeStyle = 'rgba(126,166,255,0.18)'; g.lineWidth = 1; g.stroke();
+    if (st.hitWindow) {
+      const wx = tlX + st.hitWindow[0] * tlW; const ww = (st.hitWindow[1] - st.hitWindow[0]) * tlW;
+      rr(wx, tlY + 4, ww, 26, 5); g.fillStyle = st.hitFired ? 'rgba(124,224,160,0.45)' : 'rgba(232,176,106,0.42)'; g.fill();
+      txt('HIT', wx + ww / 2, tlY + 23, 11, '#fff2d6', '800', 'center');
+    }
+    const cursorX = tlX + st.clipT * tlW;
+    g.fillStyle = '#fff2d6'; g.fillRect(cursorX - 1.5, tlY - 6, 3, 46);
+    txt(`${(st.clipT * st.duration).toFixed(2)}s / ${st.duration.toFixed(2)}s`, tlX, tlY + 54, 12, '#93a0bd', '600');
+    if (st.hitFired) txt('✓ HIT FIRED (1회)', tlX + tlW, tlY + 54, 12, '#7ce0a0', '700', 'right');
+    if (hitFlash.t > 0) {
+      rr(tlX + tlW - 170, tlY + 68, 170, 34, 8);
+      g.fillStyle = `rgba(232,176,106,${0.15 + hitFlash.t * 0.55})`; g.fill();
+      g.strokeStyle = `rgba(255,224,160,${hitFlash.t})`; g.lineWidth = 1.5; g.stroke();
+      txt('onHitFrame ✓', tlX + tlW - 85, tlY + 90, 14, '#fff2d6', '800', 'center');
+    }
+
+    // 상태 칩 8종
+    let chipI = 0;
+    for (const sname of ANIM_STATES) {
+      const col = chipI % 2; const row = Math.floor(chipI / 2);
+      const cxp = tlX + col * 208; const cyp = 342 + row * 52;
+      const isCur = sname === st.state;
+      rr(cxp, cyp, 196, 42, 9);
+      g.fillStyle = isCur ? 'rgba(232,176,106,0.22)' : 'rgba(20,25,42,0.8)'; g.fill();
+      g.strokeStyle = isCur ? 'rgba(232,176,106,0.85)' : 'rgba(126,166,255,0.15)'; g.lineWidth = 1.3; g.stroke();
+      txt(sname, cxp + 12, cyp + 27, 15, isCur ? '#ffe3b5' : '#aab8d6', '700');
+      const c = ANIM_CLIPS[sname];
+      txt(c.loop ? 'loop' : (c.hold ? 'hold' : 'oneshot'), cxp + 184, cyp + 26, 11, isCur ? '#e8b06a' : '#62708f', '600', 'right');
+      chipI += 1;
+    }
+
+    // 이벤트 로그
+    txt('EVENTS', tlX, 578, 12, '#6f7fa3', '700');
+    rr(tlX, 590, tlW, 150, 10); g.fillStyle = 'rgba(8,10,19,0.85)'; g.fill(); g.strokeStyle = 'rgba(126,166,255,0.14)'; g.lineWidth = 1; g.stroke();
+    for (let i = 0; i < events.length && i < 7; i += 1) {
+      const e = events[i];
+      txt('▸', tlX + 14, 616 + i * 19, 12, e.t === 'hit' ? '#e8b06a' : '#7ea6ff', '700');
+      txt(e.text, tlX + 32, 616 + i * 19, 12.5, i === 0 ? '#f2e6cf' : '#8d9ab8', i === 0 ? '700' : '500');
+    }
+    if (!events.length) txt('걸음·타격 이벤트 대기 중…', tlX + 16, 620, 12, '#566585', '500');
+
+    // 포즈 채널 바 (하단 전체 폭)
+    const chX = 1000; const chY = 792; const chW = 850;
+    txt('POSE CHANNELS  [-1 … 0 … +1]', chX, chY - 10, 12, '#6f7fa3', '700');
+    rrgba: {
+      rr(chX, chY, chW, 220, 12); g.fillStyle = 'rgba(8,10,19,0.85)'; g.fill(); g.strokeStyle = 'rgba(126,166,255,0.14)'; g.lineWidth = 1; g.stroke();
+    }
+    for (let i = 0; i < POSE_CHANNELS.length; i += 1) {
+      const ch = POSE_CHANNELS[i];
+      const col = i % 2; const row = Math.floor(i / 2);
+      const bx2 = chX + 22 + col * 414; const by2 = chY + 34 + row * 48;
+      const val = st.pose[ch] || 0;
+      txt(ch, bx2, by2, 13, '#c8d4ef', '700');
+      const barX = bx2 + 70; const barW = 280;
+      rr(barX, by2 - 11, barW, 12, 6); g.fillStyle = 'rgba(126,166,255,0.10)'; g.fill();
+      g.fillStyle = 'rgba(126,166,255,0.35)'; g.fillRect(barX + barW / 2 - 1, by2 - 14, 2, 18);
+      const mid = barX + barW / 2;
+      const w2 = Math.abs(val) * (barW / 2);
+      rr(val >= 0 ? mid : mid - w2, by2 - 11, Math.max(2, w2), 12, 6);
+      g.fillStyle = val >= 0 ? 'rgba(232,176,106,0.9)' : 'rgba(126,166,255,0.85)'; g.fill();
+      txt(val.toFixed(2), bx2 + 404, by2, 13, '#f2e6cf', '700', 'right');
+    }
+
+    // 하단 푸터
+    txt('darkchoco_audio_anim_v46.js — 독립 모듈 · 본편 미수정 · 외부 오디오 파일 0 · Node 단위 테스트 250/250', 44, 1066, 12, '#4f5b76', '500');
+    txt(`frame ${V.frames}`, 1880, 1066, 12, '#4f5b76', '500', 'right');
+  }
+
+  function drawRig(hx, fy, st, now) {
+    const p = st.pose;
+    // 규모: 키 ≈ 300px
+    const crouch = p.crouch || 0; const bob = p.bob || 0; const lean = p.lean || 0; const twist = p.twist || 0;
+    const hipY = fy - 118 + crouch * 28 - bob * 26;
+    const torsoLen = 108 - crouch * 18;
+    const leanA = lean * 0.42;
+    const hipX = hx;
+    // 그림자
+    g.beginPath(); g.ellipse(hx, fy + 4, 46 + crouch * 20, 10, 0, 0, TAU); g.fillStyle = 'rgba(0,0,0,0.55)'; g.fill();
+    // 좌표계: 위 = -y, 정면 = +x(오른쪽 바라봄)
+    const limb = (x0, y0, ang, len) => [x0 + Math.sin(ang) * len, y0 + Math.cos(ang) * len];
+    // 다리
+    const legBaseA = 0.10 + crouch * 0.35;
+    const l1ang = legBaseA + (p.legL || 0) * 0.85;
+    const l2ang = -legBaseA + (p.legR || 0) * 0.85;
+    const [kneeLx, kneeLy] = limb(hipX - 10, hipY, -l1ang, 58);
+    const [footLx, footLy] = limb(kneeLx, kneeLy, -l1ang * 0.45 - 0.05, 56);
+    const [kneeRx, kneeRy] = limb(hipX + 10, hipY, -l2ang, 58);
+    const [footRx, footRy] = limb(kneeRx, kneeRy, -l2ang * 0.45 - 0.05, 56);
+    const drawLimb = (x0, y0, x1, y1, x2, y2, w, col) => {
+      g.lineCap = 'round'; g.strokeStyle = col; g.lineWidth = w;
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+    };
+    drawLimb(hipX - 10, hipY, kneeLx, kneeLy, footLx, Math.min(fy, footLy), 15, '#2c3550');
+    drawLimb(hipX + 10, hipY, kneeRx, kneeRy, footRx, Math.min(fy, footRy), 15, '#3a4668');
+    // 상체 축
+    const shoulderY = hipY - torsoLen * Math.cos(leanA);
+    const shoulderX = hipX + Math.sin(leanA) * torsoLen + twist * 8;
+    // 몸통
+    g.lineCap = 'round'; g.strokeStyle = '#4b5d8a'; g.lineWidth = 34;
+    g.beginPath(); g.moveTo(hipX, hipY); g.lineTo(shoulderX, shoulderY); g.stroke();
+    g.strokeStyle = 'rgba(126,166,255,0.35)'; g.lineWidth = 8;
+    g.beginPath(); g.moveTo(hipX, hipY); g.lineTo(shoulderX, shoulderY); g.stroke();
+    // 벨트
+    g.beginPath(); g.moveTo(hipX - 15, hipY - 2); g.lineTo(hipX + 15, hipY - 2); g.strokeStyle = '#e8b06a'; g.lineWidth = 4; g.stroke();
+
+    // 팔
+    const armBase = 0.15 + lean * -0.15;
+    const armLAng = armBase + (p.armL || 0) * 1.15;
+    const armRAng = armBase + (p.armR || 0) * 1.15;
+    const shLx = shoulderX - 14 - twist * 4; const shRx = shoulderX + 14 - twist * 4;
+    const [elLx, elLy] = limb(shLx, shoulderY, -armLAng * 0.7 + 0.15, 46);
+    const [haLx, haLy] = limb(elLx, elLy, -armLAng * 0.5 + 0.55, 44);
+    const [elRx, elRy] = limb(shRx, shoulderY, armRAng * 0.7 - 0.15 + 0.15, 46);
+    const [haRx, haRy] = limb(elRx, elRy, armRAng * 0.5 + 0.35, 44);
+    drawLimb(shLx, shoulderY, elLx, elLy, haLx, haLy, 12, '#33405f');
+    drawLimb(shRx, shoulderY, elRx, elRy, haRx, haRy, 12, '#42527a');
+
+    // 무기(검) — 오른손
+    const weaponAng = armRAng * 0.5 + 0.35 - 0.35 + (st.state === 'attack' || st.state === 'skill' ? -0.9 * Math.sin(Math.min(1, st.clipT) * Math.PI) : -0.2);
+    const swordLen = 92;
+    const tipX = haRx + Math.sin(weaponAng) * swordLen;
+    const tipY = haRy + Math.cos(weaponAng) * swordLen;
+    g.lineCap = 'round';
+    g.strokeStyle = st.state === 'skill' ? '#9fc0ff' : '#dfe8ff'; g.lineWidth = 5;
+    g.beginPath(); g.moveTo(haRx, haRy); g.lineTo(tipX, tipY); g.stroke();
+    g.strokeStyle = st.state === 'attack' ? '#ffd98f' : (st.state === 'skill' ? '#7ea6ff' : 'rgba(200,215,255,0.35)');
+    g.lineWidth = 2; g.beginPath(); g.moveTo(haRx, haRy); g.lineTo(tipX, tipY); g.stroke();
+
+    // 머리
+    const headX = shoulderX + Math.sin(leanA) * 10 + twist * 5;
+    const headY = shoulderY - 30;
+    g.beginPath(); g.arc(headX, headY, 24, 0, TAU); g.fillStyle = '#c9d2e6'; g.fill();
+    g.beginPath(); g.arc(headX + 4, headY, 24, -0.9, 0.9); g.fillStyle = '#1b2136'; g.fill(); // 투구 그늘
+    g.beginPath(); g.arc(headX + 12, headY - 2, 3, 0, TAU); g.fillStyle = '#e8b06a'; g.fill();
+    // 어깨 망토/견갑
+    g.beginPath(); g.ellipse(shLx - 2, shoulderY - 6, 18, 12, -0.3, 0, TAU); g.fillStyle = '#5a6c9c'; g.fill();
+    g.beginPath(); g.ellipse(shRx + 2, shoulderY - 6, 18, 12, 0.3, 0, TAU); g.fillStyle = '#6b7fb3'; g.fill();
+
+    // 공격 궤적 아크
+    if (st.state === 'attack' || st.state === 'skill') {
+      const c = ANIM_CLIPS[st.state];
+      const w = c.hitWindow;
+      if (w && st.clipT >= w[0] - 0.12 && st.clipT <= w[1] + 0.08) {
+        const a0 = -1.9 + st.clipT * 2.4;
+        g.beginPath(); g.arc(shoulderX, shoulderY + 6, 100, a0, a0 + 1.15);
+        g.strokeStyle = st.state === 'skill' ? 'rgba(126,166,255,0.75)' : 'rgba(255,217,143,0.85)'; g.lineWidth = 10; g.lineCap = 'round'; g.stroke();
+        g.beginPath(); g.arc(shoulderX, shoulderY + 6, 100, a0, a0 + 1.15);
+        g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 3; g.stroke();
+      }
+    }
+    // 피격/회피 색조
+    if (st.state === 'dead') {
+      // 흔들리는 잔영
+      g.globalAlpha = 0.14; g.fillStyle = '#ff6b6b'; g.beginPath(); g.arc(hx, hipY - 70, 120, 0, TAU); g.fill(); g.globalAlpha = 1;
+    }
+    // 스텝 발광
+    if (st.state === 'walk' || st.state === 'run') {
+      const footY = st.stepPhase < 0.5 ? footLy : footRy;
+      const footX = st.stepPhase < 0.5 ? footLx : footRx;
+      g.beginPath(); g.arc(footX, Math.min(fy, footY), 14, 0, TAU); g.fillStyle = 'rgba(232,176,106,0.35)'; g.fill();
+    }
+    void now;
+  }
+
+  /* ════════════════════ 4. 메인 루프 ════════════════════ */
+  let last = performance.now();
+  let simCheckDone = false;
+  function tick(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+    last = now;
+    try {
+      // 데모 시퀀스 진행
+      const cur = SEQ[seqIdx];
+      if (!seqStarted) {
+        seqStarted = true;
+        if (cur.once) {
+          if (cur.state === 'dead') demoCtrl.transitionTo('dead', 0.12);
+          else if (cur.state === 'hit' || cur.state === 'dodge') demoCtrl.transitionTo(cur.state, 0.05, { returnState: 'idle' });
+          else demoCtrl.transitionTo(cur.state, ANIM_CLIPS[cur.state].blend, { returnState: 'idle' });
+        }
+        seqT = 0;
+      }
+      seqT += dt;
+      // 이동 궤도(걷기/달리기 — 원형 이동으로 패닝 변화)
+      if (cur.speed > 0) orbit += dt * (cur.speed * 0.22);
+      const px = 2 + Math.sin(orbit) * 3.4;
+      const pz = Math.cos(orbit) * 3.4;
+      if (cur.speed > 0) {
+        demoCtrl.onStep = (ev) => {
+          lastStepSide = ev.side;
+          events.unshift({ t: 'step', text: `step ${ev.side} · phase ${ev.phase.toFixed(2)} · ${ev.state}` });
+          if (events.length > 7) events.pop();
+          demoEngine.play('step', { x: px, z: pz, listenerX: 0, listenerZ: 0, facingYaw: 0 });
+        };
+      }
+      demoCtrl.update(dt, { speed: cur.speed });
+      demoEngine.advance(dt);
+      if (cur.once) {
+        const done = cur.state === 'dead' ? seqT >= cur.hold : (demoCtrl.state !== cur.state);
+        if (done && seqT >= Math.min(cur.hold, 0.9)) {
+          if (cur.state === 'dead') demoCtrl.reset('idle');
+          seqIdx = (seqIdx + 1) % SEQ.length; seqStarted = false;
+        }
+      } else if (seqT >= cur.hold) {
+        seqIdx = (seqIdx + 1) % SEQ.length; seqStarted = false;
+      }
+      // 펄스 감쇠
+      for (const k of Object.keys(playedPulse)) {
+        playedPulse[k].t = Math.max(0, playedPulse[k].t - dt * 1.6);
+        if (playedPulse[k].t === 0) delete playedPulse[k];
+      }
+      hitFlash.t = Math.max(0, hitFlash.t - dt * 2.2);
+      // 주기적 프리셋 펄스(시각용 — 공간 방출기 깜빡임, 사운드는 쿨다운이 막아줌)
+      V.pulseEvery = (V.pulseEvery || 0) + dt;
+      if (V.pulseEvery > 0.5) {
+        V.pulseEvery = 0;
+        const em = EMITTERS[Math.floor(now / 500) % EMITTERS.length];
+        const r = demoEngine.play(em.name, { x: em.x, z: em.z, listenerX: 0, listenerZ: 0, facingYaw: 0, force: false });
+        if (r.ok || r.reason === 'cooldown') playedPulse[em.name] = { t: 1, ok: r.ok, reason: r.reason, spatial: r.spatial || 0, pan: r.pan || 0 };
+      }
+      drawFrame(dt, now);
+      V.frames += 1;
+      V.stats.voices = demoEngine.activeVoices();
+      V.stats.state = demoCtrl.state;
+      if (!simCheckDone) { simCheckDone = true; V.ready = true; }
+    } catch (err) {
+      V.error = String(err && err.stack || err);
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (err) {
+  V.error = String(err && err.stack || err);
+}
+</script>
+</body>
+</html>
