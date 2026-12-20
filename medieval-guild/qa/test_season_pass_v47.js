@@ -3,7 +3,7 @@ import {
   VERIFICATION_LEVELS, SEASON_TIERS, DAILY_ATTENDANCE, WEEKLY_ATTENDANCE,
   validateCatalog, validateTier, validateReward, getTier, listTiers,
   planDailyCheckIn, planWeeklyCheckIn, planSeasonProgress,
-  planClaimTier, planClaimableTiers,
+  planClaimTier, planClaimableTiers, isValidIsoWeekKey, isoWeeksInYear, kstIsoWeekKey,
 } from '../src/rpg/season_pass_v47.js';
 
 let pass = 0, fail = 0;
@@ -64,6 +64,14 @@ check('weekly duplicate', planWeeklyCheckIn({ currentWeekKey: '2026-W52', weekKe
 check('weekly past blocked', !planWeeklyCheckIn({ currentWeekKey: '2026-W52', weekKey: '2026-W51', claimedKeys: [] }).ok);
 check('weekly invalid W54', !planWeeklyCheckIn({ currentWeekKey: '2026-W54', weekKey: '2026-W54', claimedKeys: [] }).ok);
 check('weekly invalid W00', !planWeeklyCheckIn({ currentWeekKey: '2026-W00', weekKey: '2026-W00', claimedKeys: [] }).ok);
+check('weekly nonexistent 2025-W53 blocked', !planWeeklyCheckIn({ currentWeekKey: '2025-W53', weekKey: '2025-W53', claimedKeys: [] }).ok);
+check('weekly forged claimed 2025-W53 blocked', !planWeeklyCheckIn({ currentWeekKey: '2026-W52', weekKey: '2026-W52', claimedKeys: ['weekly:2025-W53'] }).ok);
+check('iso weeks 2025=52 2026=53 2020=53', isoWeeksInYear(2025) === 52 && isoWeeksInYear(2026) === 53 && isoWeeksInYear(2020) === 53);
+check('iso valid 2026-W53 2020-W53', isValidIsoWeekKey('2026-W53') && isValidIsoWeekKey('2020-W53') && !isValidIsoWeekKey('2025-W53'));
+check('weekly real 2026-W53 claimable', planWeeklyCheckIn({ currentWeekKey: '2026-W53', weekKey: '2026-W53', claimedKeys: [] }).ok);
+check('kst week 2026-12-21 KST', kstIsoWeekKey(Date.UTC(2026, 11, 21, 0, 0) - 9 * 3600 * 1000) === '2026-W52');
+check('kst week boundary UTC/KST', kstIsoWeekKey(Date.UTC(2025, 11, 28, 15, 30)) === '2026-W01');
+check('kst week invalid input', kstIsoWeekKey('now') === null && kstIsoWeekKey(1.5) === null && kstIsoWeekKey(Number.MAX_VALUE) === null);
 
 // 진행도
 check('progress 0', planSeasonProgress({ xp: 0 }).currentTier === 0);

@@ -80,12 +80,36 @@ function validDateKey(s) {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
 }
 
-function validWeekKey(s) {
+// ISO 주차 실존 검증(공통): 53주는 1월1일이 목요일이거나 윤년+수요일인 해에만 존재한다.
+export function isoWeeksInYear(y) {
+  if (!isIntIn(y, 2020, 2100)) return null;
+  const jan1 = new Date(Date.UTC(y, 0, 1)).getUTCDay(); // 0=일
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  return jan1 === 4 || (leap && jan1 === 3) ? 53 : 52;
+}
+export function isValidIsoWeekKey(s) {
   if (typeof s !== 'string') return false;
   const m = WEEK_RE.exec(s);
   if (!m) return false;
   const y = Number(m[1]), w = Number(m[2]);
-  return y >= 2020 && y <= 2100 && w >= 1 && w <= 53;
+  const max = isoWeeksInYear(y);
+  return max !== null && w >= 1 && w <= max;
+}
+function validWeekKey(s) { return isValidIsoWeekKey(s); }
+// 서버 기준 KST(UTC+9) ISO 주차 생성기: 본편은 클라이언트 주차 문자열이 아니라 서버 시각으로 currentWeekKey를 만든다.
+export function kstIsoWeekKey(serverEpochMs) {
+  if (!Number.isSafeInteger(serverEpochMs)) return null;
+  const kst = new Date(serverEpochMs + 9 * 3600 * 1000);
+  if (Number.isNaN(kst.getTime())) return null;
+  const d = new Date(Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), kst.getUTCDate()));
+  const day = d.getUTCDay() || 7; // 월=1..일=7
+  d.setUTCDate(d.getUTCDate() + 4 - day); // 해당 주의 목요일
+  const isoYear = d.getUTCFullYear();
+  if (isoYear < 2020 || isoYear > 2100) return null;
+  const yearStart = Date.UTC(isoYear, 0, 1);
+  const week = Math.ceil(((d.getTime() - yearStart) / 86400000 + 1) / 7);
+  const key = `${isoYear}-W${String(week).padStart(2, '0')}`;
+  return isValidIsoWeekKey(key) ? key : null;
 }
 
 function reward(type, itemId, amount, labelKo) {
