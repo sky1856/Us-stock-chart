@@ -29,14 +29,44 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 
 
+PARSE_HTML = '''<!doctype html><html lang="ko"><meta charset="utf-8"><title>glb parse</title>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
+<script type="module">
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+window.__GP = { done: false, ok: false };
+new GLTFLoader().load('./assets/models/choko-goddess.glb', (gltf) => {
+  let meshes = 0; const mats = []; const texs = new Set(); let tris = 0;
+  gltf.scene.traverse((o) => { if (o.isMesh) { meshes += 1; const g = o.geometry; tris += g && g.index ? g.index.count / 3 : (g && g.attributes.position ? g.attributes.position.count / 3 : 0);
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of ms) { if (!m) continue; mats.push(m.name); for (const k of ['map', 'roughnessMap', 'metalnessMap', 'normalMap']) if (m[k] && m[k].isTexture) texs.add(m[k]); } } });
+  const seenG = new Set(), seenM = new Set(), seenT = new Set(); let gd = 0, md = 0, td = 0;
+  gltf.scene.traverse((o) => { if (!o.isMesh) return; if (o.geometry && !seenG.has(o.geometry)) { seenG.add(o.geometry); gd += 1; }
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of ms) { if (!m || seenM.has(m)) continue; seenM.add(m); md += 1; for (const k of ['map', 'roughnessMap', 'metalnessMap', 'normalMap']) if (m[k] && m[k].isTexture && !seenT.has(m[k])) { seenT.add(m[k]); td += 1; } } });
+  window.__GP = { done: true, ok: true, meshes, mats: mats.sort(), tex: texs.size, tris: Math.round(tris), disposePlan: { gd, md, td } };
+}, undefined, (e) => { window.__GP = { done: true, ok: false, err: String(e && e.message || e).slice(0, 200) }; });
+</script></html>'''
+
+
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def do_GET(self):
+        if self.path.split('?')[0] == '/medieval-guild/__glbparse.html':
+            data = PARSE_HTML.encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        super().do_GET()
+
 
 def serve():
-    srv = socketserver.ThreadingTCPServer(('127.0.0.1', 0), functools.partial(Q, directory=ROOT))
-    srv.daemon_threads = True
+    # 호스트 스레드 한도가 빡빡할 때도 요청이 끊기지 않도록 단일 스레드 서버(HTTP/1.0)로 띄운다.
+    srv = http.server.HTTPServer(('127.0.0.1', 0), functools.partial(Q, directory=ROOT))
     port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, port
@@ -80,8 +110,8 @@ def overlaps(a, b):
 
 
 def start_game(pg, base):
-    pg.goto(base + '/', wait_until='load', timeout=90000)
-    pg.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=90000)
+    pg.goto(base + '/', wait_until='load', timeout=120000)
+    pg.wait_for_function("window.__SW && document.getElementById('boot').hidden", timeout=120000)
     pg.wait_for_timeout(900)
     pg.evaluate("() => { const t=document.getElementById('trailerSkip'); if (t) t.click(); }")
     pg.wait_for_timeout(450)
@@ -111,34 +141,22 @@ GUIDE_STATE_JS = """() => { const el=document.getElementById('dgTut'); const act
     imgOk: !!(img && img.complete && img.naturalWidth > 0), imgSrc: img ? img.getAttribute('src') : '' }; }"""
 
 
-def parse_glb_real(b, base):
-    """별도 렌더 없는 페이지에서 실제 GLTFLoader로 choko-goddess.glb를 파싱해 구조를 확인한다(게임 페이지 메모리 보호)."""
-    ctx = b.new_context()
+def parse_glb_real(p, base):
+    """같은 출처의 렌더 없는 도우미 페이지에서 실제 GLTFLoader로 choko-goddess.glb를 파싱해 구조를 확인한다.
+    게임 페이지(SwiftShader WebGL)와 동시에 띄우면 메모리가 빡빡해 브라우저가 죽을 수 있어 별도 경량 브라우저로 실행한다."""
+    b2 = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
+    ctx = b2.new_context()
     pg = ctx.new_page()
     try:
-        v = base + '/vendor/three/three.module.min.js'
-        pg.set_content('<!doctype html><script type="importmap">' + json.dumps({'imports': {'three': v, 'three/addons/': base + '/vendor/three/addons/'}}) + '</script>')
-        res = pg.evaluate("""async (url) => {
-          try {
-            const mod = await import('three/addons/loaders/GLTFLoader.js');
-            const gltf = await new Promise((res, rej) => new mod.GLTFLoader().load(url, res, undefined, rej));
-            let meshes = 0; const mats = []; const texs = new Set(); let tris = 0;
-            gltf.scene.traverse((o) => { if (o.isMesh) { meshes += 1; const g = o.geometry; tris += g && g.index ? g.index.count / 3 : (g && g.attributes.position ? g.attributes.position.count / 3 : 0);
-              const ms = Array.isArray(o.material) ? o.material : [o.material];
-              for (const m of ms) { if (!m) continue; mats.push(m.name); for (const k of ['map', 'roughnessMap', 'metalnessMap', 'normalMap']) if (m[k] && m[k].isTexture) texs.add(m[k]); } } });
-            const seenG = new Set(), seenM = new Set(), seenT = new Set(); let gd = 0, md = 0, td = 0;
-            gltf.scene.traverse((o) => { if (!o.isMesh) return; if (o.geometry && !seenG.has(o.geometry)) { seenG.add(o.geometry); gd += 1; }
-              const ms = Array.isArray(o.material) ? o.material : [o.material];
-              for (const m of ms) { if (!m || seenM.has(m)) continue; seenM.add(m); md += 1; for (const k of ['map', 'roughnessMap', 'metalnessMap', 'normalMap']) if (m[k] && m[k].isTexture && !seenT.has(m[k])) { seenT.add(m[k]); td += 1; } } });
-            return { ok: true, meshes, mats: mats.sort(), tex: texs.size, tris: Math.round(tris), disposePlan: { gd, md, td } };
-          } catch (e) { return { ok: false, err: String((e && e.message) || e).slice(0, 200) }; }
-        }""", base + '/assets/models/choko-goddess.glb')
+        pg.goto(base + '/__glbparse.html', wait_until='load', timeout=60000)
+        pg.wait_for_function('window.__GP && window.__GP.done', timeout=60000)
+        res = pg.evaluate('window.__GP')
     finally:
-        ctx.close()
+        b2.close()
     return res
 
 
-def run_desktop(b, base, out, chk):
+def run_desktop(b, base, out, chk, glb=None):
     errors = []
     ctx = b.new_context(viewport={'width': 1440, 'height': 900})
     pg = ctx.new_page()
@@ -158,9 +176,8 @@ def run_desktop(b, base, out, chk):
         pass
     cg = pg.evaluate("() => { const d = window.__SW.dungeon.debug(); const c = d.chokoGoddess || {}; return { glb: c.glb || null, visible: !!c.visible, tris: c.tris || 0 }; }")
     chk('desktop: 초코 여신 v3 GLB 실게임 로드 — loaded·failed 아님·삼각형 수 > 0', bool(cg['glb'] and cg['glb'].get('loaded') and not cg['glb'].get('failed') and (cg['glb'].get('tris') or 0) > 1000), cg)
-    glb = parse_glb_real(b, base)
     chk('desktop: 브라우저 GLTFLoader 실제 파싱 — 프리미티브 2개·재질 PBR_Material/PBR_FaceHiRes·텍스처 3장·해제 대상 지오 2/재질 2/텍스처 3',
-        glb.get('ok') and glb.get('meshes') == 2 and glb.get('mats') == ['PBR_FaceHiRes', 'PBR_Material'] and glb.get('tex') == 3 and glb.get('disposePlan') == {'gd': 2, 'md': 2, 'td': 3}, glb)
+        bool(glb) and glb.get('ok') and glb.get('meshes') == 2 and glb.get('mats') == ['PBR_FaceHiRes', 'PBR_Material'] and glb.get('tex') == 3 and glb.get('disposePlan') == {'gd': 2, 'md': 2, 'td': 3}, glb)
 
     pg.wait_for_timeout(600)
     g = pg.evaluate(GUIDE_STATE_JS)
@@ -364,6 +381,7 @@ def run_mobile(b, base, out, chk):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default='/workspace/downloads' if os.path.isdir('/workspace/downloads') else os.path.join(ROOT, 'downloads'))
+    ap.add_argument('--only', choices=['desktop', 'mobile'], default=None, help='한 뷰포트만 실행(호스트 부하 높을 때 분할 실행용)')
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     srv, port = serve()
@@ -375,9 +393,10 @@ def main():
         print(('PASS ' if cond else 'FAIL ') + name + ((' :: ' + str(detail)[:400]) if detail and not cond else ''), flush=True)
 
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', '--disable-dev-shm-usage'])
-        run_desktop(b, base, args.out, chk)
-        run_mobile(b, base, args.out, chk)
+        glb_parse = parse_glb_real(p, base) if args.only in (None, 'desktop') else None
+        b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'])
+        run_desktop(b, base, args.out, chk, glb_parse) if args.only in (None, 'desktop') else None
+        run_mobile(b, base, args.out, chk) if args.only in (None, 'mobile') else None
         b.close()
     srv.shutdown()
     passed = sum(1 for _, ok, _ in checks if ok)
