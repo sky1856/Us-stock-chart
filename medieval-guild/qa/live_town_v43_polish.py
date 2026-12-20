@@ -148,10 +148,11 @@ def run_view(p, base, name, vw, vh, mobile):
     if mobile:
         br = t43.get('bloomRes') or [0, 0]
         halfW = vw * 1.25 / 2
-        chk('C-2 모바일 iOS 검은 깜박임 대비 — antialias OFF · preserveDrawingBuffer OFF · HalfFloat 합성 RT · 블룸 해상도 1/2',
-            t43.get('glAntialias') is False and t43.get('glPreserve') is False and t43.get('rtHalfFloat') is True and br[0] <= halfW + 2 and br[0] > 0, {'t43': t43, 'halfW': halfW})
+        chk('C-2 모바일 iOS 검은 깜박임 대비 — antialias OFF · preserveDrawingBuffer OFF · HalfFloat 합성 RT(FBO 완결 검증 통과) · 블룸 해상도 1/2',
+            t43.get('glAntialias') is False and t43.get('glPreserve') is False and t43.get('rtHalfFloat') is True and t43.get('rtComplete') is True and t43.get('bloomActive') is True and br[0] <= halfW + 2 and br[0] > 0, {'t43': t43, 'halfW': halfW})
     else:
-        chk('C-2 데스크톱 렌더 설정 — antialias ON · HalfFloat 합성 RT 유지', t43.get('glAntialias') is True and t43.get('rtHalfFloat') is True, t43)
+        chk('C-2 데스크톱 렌더 설정 — antialias ON · HalfFloat 합성 RT 유지(FBO 완결 검증 통과)',
+            t43.get('glAntialias') is True and t43.get('rtHalfFloat') is True and t43.get('rtComplete') is True and t43.get('bloomActive') is True, t43)
 
     # ── D. 초코 여신 360° 아틀라스 ──
     def k_matches(a):

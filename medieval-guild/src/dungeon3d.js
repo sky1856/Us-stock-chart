@@ -338,40 +338,105 @@ export function createDungeon(canvas, opts = {}) {
   camera.position.set(0, 15.5, 12.5);
 
   let composer = null, bloom = null, basicFallback = false, composerRT = null;
-  try {
-    // v4.3 — iOS Safari 검은 프레임 깜박임 차단:
-    //  ① 합성 렌더타겟을 명시적 HalfFloat(RGBA · 선형 필터 · 깊이 유지 · 스텐실 없음)로 고정(NaN/대역 깨짐 방지)
-    //  ② 모바일은 블룸 시작 강도를 낮추고, resize()에서 블룸 해상도를 1/2 로 경량화한다.
-    composerRT = new THREE.WebGLRenderTarget(1, 1, {
-      type: THREE.HalfFloatType, format: THREE.RGBAFormat,
-      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, stencilBuffer: false
-    });
-    composerRT.texture.name = 'dg_composer_rt1';
-    composer = new EffectComposer(renderer, composerRT);
-    composer.addPass(new RenderPass(scene, camera));
-    bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), MOBILE_TIER ? 0.38 : 0.46, 0.44, 0.80);
-    composer.addPass(bloom);
-    composer.addPass(new OutputPass());
-  } catch (e) {
-    composer = null; bloom = null; basicFallback = true;
+  // v4.3c — 합성 타깃 검증 상태(실패 원인·마지막 FBO 완결성 코드) — rtHalfFloat 플래그만으로 안전을 판정하지 않는다.
+  let rtProbe = 'unchecked';     // unchecked | complete | incomplete | error | no-composer
+  let rtProbeStatus = 0;         // gl.checkFramebufferStatus 반환값
+  let rtWasIncomplete = false;   // RT 미완결로 블룸을 내렸는지(webglcontextrestored 시 재시도 대상)
+  function disposeComposer() {
+    const c = composer; composer = null; bloom = null;
+    try { if (c && c.dispose) c.dispose(); } catch (e) { /* */ }
   }
+  function disableBloom(reason) {
+    // 불완전/예외 시 예외를 기다리지 않고 즉시 블룸 없는 기본 renderer.render(scene, camera) 경로로 내린다.
+    basicFallback = true;
+    rtProbe = reason || 'incomplete';
+    if (rtProbe === 'incomplete') rtWasIncomplete = true;
+    disposeComposer();
+  }
+  function buildComposer() {
+    try {
+      // v4.3 — iOS Safari 검은 프레임 깜박임 차단:
+      //  ① 합성 렌더타겟을 명시적 HalfFloat(RGBA · 선형 필터 · 깊이 유지 · 스텐실 없음)로 고정(NaN/대역 깨짐 방지)
+      //  ② 모바일은 블룸 시작 강도를 낮추고, resize()에서 블룸 해상도를 1/2 로 경량화한다.
+      composerRT = new THREE.WebGLRenderTarget(1, 1, {
+        type: THREE.HalfFloatType, format: THREE.RGBAFormat,
+        minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, stencilBuffer: false
+      });
+      composerRT.texture.name = 'dg_composer_rt1';
+      composer = new EffectComposer(renderer, composerRT);
+      composer.addPass(new RenderPass(scene, camera));
+      bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), MOBILE_TIER ? 0.38 : 0.46, 0.44, 0.80);
+      composer.addPass(bloom);
+      composer.addPass(new OutputPass());
+      basicFallback = false;
+      rtProbe = 'unchecked'; rtProbeStatus = 0;
+      return true;
+    } catch (e) {
+      composer = null; bloom = null; basicFallback = true;
+      rtProbe = 'error'; rtProbeStatus = -1;
+      return false;
+    }
+  }
+  /* v4.3c — iOS/iPadOS Safari 는 HalfFloat 타깃 '생성'은 성공해도 실제 WebGL 프레임버퍼가
+     FRAMEBUFFER_INCOMPLETE 이면 JS 예외 없이 검은 화면만 그린다.
+     그래서 합성 타깃을 실제로 바인딩한 뒤 checkFramebufferStatus 로 사용 가능 여부를 확인하고,
+     미지원·불완전이면 예외를 기다리지 않고 즉시 블룸 없는 기본 렌더 경로로 전환한다. */
+  function probeComposerRT() {
+    if (!composer) { rtProbe = 'no-composer'; return false; }
+    let gl = null;
+    try { gl = renderer.getContext(); } catch (e) { gl = null; }
+    if (!gl || typeof gl.checkFramebufferStatus !== 'function') { rtProbeStatus = -1; disableBloom('error'); return false; }
+    const targets = [];
+    try {
+      const t1 = composer.renderTarget1 || composerRT;
+      const t2 = composer.renderTarget2;
+      if (t1) targets.push(t1);
+      if (t2 && t2 !== t1) targets.push(t2);
+    } catch (e) { /* */ }
+    if (!targets.length && composerRT) targets.push(composerRT);
+    let prev = null;
+    try { prev = renderer.getRenderTarget ? renderer.getRenderTarget() : null; } catch (e) { /* */ }
+    let ok = targets.length > 0, status = 0;
+    try {
+      for (let i = 0; i < targets.length && ok; i++) {
+        renderer.setRenderTarget(targets[i]);
+        status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+        if (status !== gl.FRAMEBUFFER_COMPLETE) ok = false;
+      }
+    } catch (e) { ok = false; status = -1; }
+    try { renderer.setRenderTarget(prev || null); } catch (e) { /* */ }
+    rtProbeStatus = status;
+    if (!ok) { disableBloom(status === -1 ? 'error' : 'incomplete'); return false; }
+    rtProbe = 'complete';
+    return true;
+  }
+  if (buildComposer()) probeComposerRT();
   const bloomCtl = { set strength(v) { if (bloom) bloom.strength = MOBILE_TIER ? v * 0.86 : v; }, set radius(v) { if (bloom) bloom.radius = v; }, set threshold(v) { if (bloom) bloom.threshold = v; } };
   // 매 프레임 배경 클리어 색을 명시적으로 보장(테마가 scene.background 를 바꿔도 깜박임 없이 같은 톤 유지)
   const baseClear = new THREE.Color(0x06070b);
   function renderFrame() {
-    if (composer && !basicFallback) {
+    if (composer && bloom && !basicFallback) {
       try {
         renderer.setRenderTarget(null);
         renderer.setClearColor(baseClear, 1);
         composer.render();
         return;
-      } catch (e) { basicFallback = true; composer = null; }
+      } catch (e) { disableBloom('error'); }
     }
     try { renderer.setRenderTarget(null); renderer.setClearColor(baseClear, 1); renderer.clear(); } catch (e) { /* */ }
     renderer.render(scene, camera);
   }
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; }, false);
-  canvas.addEventListener('webglcontextrestored', () => { try { if (composer && composer.reset) composer.reset(); } catch (e) { /* */ } try { resize(); } catch (e) { /* */ } if (active && !raf) { lastT = performance.now(); raf = requestAnimationFrame(frame); } }, false);
+  canvas.addEventListener('webglcontextrestored', () => {
+    // v4.3c — 컨텍스트 복구 후에는 합성 타깃을 새로 만들고 FBO 완결성을 다시 확인한다.
+    //   이전에 RT 불완전으로 블룸을 내렸다면 여기서 재시도해 가능하면 블룸을 되살린다.
+    try {
+      if (composer && composer.reset) composer.reset();
+      else if (basicFallback && rtWasIncomplete) { rtWasIncomplete = false; buildComposer(); }
+    } catch (e) { /* */ }
+    try { resize(); } catch (e) { /* */ }
+    if (active && !raf) { lastT = performance.now(); raf = requestAnimationFrame(frame); }
+  }, false);
 
   // 공통 텍스처·재질
   const TEX = {
@@ -2353,7 +2418,9 @@ export function createDungeon(canvas, opts = {}) {
         composer.setSize(w, h);
         // v4.3 — 모바일은 블룸 패스 해상도를 1/2 로 낮춰 프레임버퍼 부담·iOS 깜박임을 줄인다
         if (MOBILE_TIER && bloom) { const dpr = renderer.getPixelRatio(); bloom.setSize(Math.max(1, Math.round(w * dpr * 0.5)), Math.max(1, Math.round(h * dpr * 0.5))); }
-      } catch (e) { basicFallback = true; composer = null; renderer.setSize(w, h, false); }
+      } catch (e) { disableBloom('error'); renderer.setSize(w, h, false); }
+      // v4.3c — 실제 해상도로 재생성된 합성 타깃의 FBO 완결성을 다시 확인한다(불완전하면 즉시 기본 렌더로 전환).
+      try { if (composer && !basicFallback) probeComposerRT(); } catch (e) { /* */ }
     }
     syncCameraAspect();
     if (impactFx) impactFx.setViewScale(canvas.height || h || 900, camera.fov);
@@ -4944,7 +5011,7 @@ export function createDungeon(canvas, opts = {}) {
   function debug() {
     return {
       active, frozen, died, floor: cfg.floor, floorId: cfg.id, theme: cfg.theme, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries },
-      townV43: { heroGlow: !!(heroGlow && heroGlow.group && heroGlow.group.visible), heroHalo: !!(heroGlow && heroGlow.halo && heroGlow.halo.visible), shadowMap: !!renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), pixelRatioCap: MOBILE_TIER ? 1.25 : 1.5, glAntialias: !!(renderer.getContext().getContextAttributes() || {}).antialias, glPreserve: !!(renderer.getContext().getContextAttributes() || {}).preserveDrawingBuffer, rtHalfFloat: !!(composerRT && composerRT.texture && composerRT.texture.type === THREE.HalfFloatType), bloomRes: bloom && bloom.renderTargetBright ? [bloom.renderTargetBright.width, bloom.renderTargetBright.height] : null, shaderFogVis: !!(shaderFx.fogGroup && shaderFx.fogGroup.visible), mistVisible: !!(villageAssets && villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible) }, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
+      townV43: { heroGlow: !!(heroGlow && heroGlow.group && heroGlow.group.visible), heroHalo: !!(heroGlow && heroGlow.halo && heroGlow.halo.visible), shadowMap: !!renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), pixelRatioCap: MOBILE_TIER ? 1.25 : 1.5, glAntialias: !!(renderer.getContext().getContextAttributes() || {}).antialias, glPreserve: !!(renderer.getContext().getContextAttributes() || {}).preserveDrawingBuffer, rtHalfFloat: !!(composerRT && composerRT.texture && composerRT.texture.type === THREE.HalfFloatType), rtProbe, rtComplete: rtProbe === 'complete', rtProbeStatus, bloomActive: !!(composer && bloom && !basicFallback), bloomRes: bloom && bloom.renderTargetBright ? [bloom.renderTargetBright.width, bloom.renderTargetBright.height] : null, shaderFogVis: !!(shaderFx.fogGroup && shaderFx.fogGroup.visible), mistVisible: !!(villageAssets && villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible) }, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
       // Batch 3 — 2.5D 스프라이트 빌보드 · 경량 3D 물리 · AI 모험가 · 시련 계측
       sprites: { player: player.spriteKey, playerBillboard: !!player.billboard && !player.hero3d, hero3d: player.hero ? player.hero.debug() : null, allies: allies.map((a) => a.model.spriteKey), enemies: [...new Set(enemies.map((e) => e.model.spriteKey))], npcs: villageNpcs.length, aiUsers: [...new Set(aiUsers.map((u) => u.model.spriteKey))] },
       physics: { world: !!physWorld, obstacles: physWorld ? physWorld.obstacles.length : 0, engine: Physics.PHYSICS_VERSION },

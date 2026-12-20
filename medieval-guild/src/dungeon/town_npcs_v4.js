@@ -755,7 +755,7 @@ export function createChocoGoddess(opts = {}) {
   }
   const atlasMat = new THREE.MeshBasicMaterial({ name: 'choco_atlas_arc', transparent: true, alphaTest: 0.05, depthWrite: true, side: THREE.FrontSide, vertexColors: true, color: 0xf3e2d4, opacity: 1.0 });
   atlasMat.userData.ownMaterial = true;
-  const atlas = { loaded: false, failed: false, disposed: false, url: ATLAS_URL, tex: null, texSize: 0, mesh: null, mat: atlasMat, k: -1, deg: 0, smoothDeg: 34, cells: 36, grid: ATLAS_GRID, step: ATLAS_STEP, tris: 24, arcDeg: Math.round(ATLAS_ARC * 180 / Math.PI), height: ATLAS_H };
+  const atlas = { loaded: false, failed: false, disposed: false, url: ATLAS_URL, tex: null, texSize: 0, mesh: null, geo: atlasArcGeo, mat: atlasMat, k: -1, deg: 0, smoothDeg: 34, cells: 36, grid: ATLAS_GRID, step: ATLAS_STEP, tris: 24, arcDeg: Math.round(ATLAS_ARC * 180 / Math.PI), height: ATLAS_H };
 
   // ── 발밑 진한 접지 그림자(Contact Shadow) + 은은한 금빛·연분홍 바닥 오라(기존 룬 아우라 링과 함께) ──
   const contactTex = ownedCanvasTexture(radialGlowCanvas(128, [[0, 'rgba(0,0,0,0.95)'], [0.40, 'rgba(0,0,0,0.66)'], [0.76, 'rgba(0,0,0,0.20)'], [1, 'rgba(0,0,0,0)']]), true);
@@ -811,12 +811,21 @@ export function createChocoGoddess(opts = {}) {
     glb.inner = null; glb.loaded = false;
   }
   function disposeAtlas() {
+    // 재호출(퇴장 두 번·늦은 콜백 뒤 재퇴장 등)은 disposed 가드로 차단해 각 자원을 정확히 1회만 해제한다.
     if (atlas.disposed) return;
     atlas.disposed = true;
     if (atlas.mesh && atlas.mesh.parent) atlas.mesh.parent.remove(atlas.mesh);
     if (atlas.tex) { try { atlas.tex.dispose(); } catch (e) { /* */ } }
-    try { atlasArcGeo.dispose(); } catch (e) { /* */ }
-    atlas.mesh = null; atlas.tex = null; atlas.loaded = false;
+    const geo = atlas.geo || (atlas.mesh && atlas.mesh.geometry);
+    if (geo) { try { geo.dispose(); } catch (e) { /* */ } }
+    // 메시를 부모에서 떼면 이후 disposeObject(root)가 그 메시의 전용 atlasMat 에 닿지 못한다.
+    // 아틀라스 소유권은 이 함수가 쥐고 있으므로 전용 재질도 여기서 1회 확실히 해제한다.
+    const mat = atlas.mat;
+    if (mat) {
+      try { mat.map = null; } catch (e) { /* */ }
+      try { mat.dispose(); } catch (e) { /* */ }
+    }
+    atlas.mesh = null; atlas.geo = null; atlas.mat = null; atlas.tex = null; atlas.loaded = false;
   }
   let resolveReady = null;
   const readyPromise = new Promise(function (res) { resolveReady = res; });

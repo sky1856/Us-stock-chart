@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>다크 솔트 — 합성 RT 완결성 검증·기본 렌더 폴백 테스트</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0b0c10; color: #e8dcc3; padding: 16px; }
+  .pass { color: #8fd18a; } .fail { color: #e07a6a; }
+  li { margin: 4px 0; font-size: 13px; }
+  canvas { width: 640px; height: 360px; display: block; margin: 8px 0; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../vendor/three/three.module.min.js",
+    "three/addons/": "../vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<h1>다크 솔트 — 합성 RT 완결성 검증·기본 렌더 폴백 테스트</h1>
+<p id="summary">실행 중…</p>
+<ul id="list"></ul>
+<canvas id="cv1" width="640" height="360"></canvas>
+<canvas id="cv2" width="640" height="360"></canvas>
+<script type="module">
+  import { createDungeon } from '../src/dungeon3d.js';
+
+  window.__RT = { done: false, results: [], report: 'RUNNING' };
+  const results = [];
+  const check = (name, cond, detail) => results.push({ name, ok: !!cond, detail: detail ? JSON.stringify(detail) : '' });
+
+  /* checkFramebufferStatus 목 — force 값이 있으면 그 상태를 돌려주고, 없으면 실제 WebGL 결과를 쓴다.
+     (three.js 자체는 checkFramebufferStatus 를 호출하지 않으므로 이 목은 합성 타깃 검증 경로에만 닿는다.) */
+  const IFA = 0x8CD6;   // FRAMEBUFFER_INCOMPLETE_ATTACHMENT
+  const COMPLETE = 0x8CD5;
+  window.__RT_MOCK = { force: null, calls: 0 };
+  for (const P of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
+    if (!P) continue;
+    const orig = P.prototype.checkFramebufferStatus;
+    P.prototype.checkFramebufferStatus = function (target) {
+      window.__RT_MOCK.calls += 1;
+      if (window.__RT_MOCK.force != null) return window.__RT_MOCK.force;
+      return orig.call(this, target);
+    };
+  }
+  const snap = (eng) => {
+    const d = eng.debug();
+    const t = d.townV43 || {};
+    return { rtHalfFloat: t.rtHalfFloat, rtProbe: t.rtProbe, rtComplete: t.rtComplete, rtProbeStatus: t.rtProbeStatus, bloomActive: t.bloomActive, fallbackBasic: d.fallbackBasic };
+  };
+
+  try {
+    /* ── ① HalfFloat 합성 타깃이 FRAMEBUFFER_INCOMPLETE → 예외 없이 즉시 기본 렌더 폴백 ── */
+    const cv1 = document.getElementById('cv1');
+    window.__RT_MOCK.force = IFA;
+    const eng = createDungeon(cv1, { deviceTier: 'mobile' });
+    if (!eng) throw new Error('createDungeon 반환 null');
+    const s1 = snap(eng);
+    check('① 생성 직후 불완전 FBO — rtHalfFloat=true · rtProbe=incomplete · rtComplete=false · rtProbeStatus=0x8CD6 · bloomActive=false · fallbackBasic=true',
+      s1.rtHalfFloat === true && s1.rtProbe === 'incomplete' && s1.rtComplete === false && s1.rtProbeStatus === IFA && s1.bloomActive === false && s1.fallbackBasic === true, s1);
+
+    eng.resize();
+    const s1b = snap(eng);
+    check('① resize(실제 해상도) 후에도 불완전 → 기본 렌더 유지(bloomActive=false · fallbackBasic=true)',
+      s1b.rtProbe === 'incomplete' && s1b.rtComplete === false && s1b.bloomActive === false && s1b.fallbackBasic === true, s1b);
+
+    /* ── ② webglcontextrestored — 이번엔 FBO 완결 → 합성기 재생성·블룸 복귀 ── */
+    window.__RT_MOCK.force = null;
+    const callsBefore = window.__RT_MOCK.calls;
+    cv1.dispatchEvent(new Event('webglcontextrestored'));
+    const s2 = snap(eng);
+    check('② webglcontextrestored 재확인 — FBO 완결이면 rtProbe=complete · rtComplete=true · bloomActive=true · fallbackBasic=false',
+      window.__RT_MOCK.calls > callsBefore && s2.rtProbe === 'complete' && s2.rtComplete === true && s2.rtProbeStatus === COMPLETE && s2.bloomActive === true && s2.fallbackBasic === false, { s2, calls: window.__RT_MOCK.calls - callsBefore });
+
+    /* ── ③ 복구 후 재확인에서 다시 불완전 → 또 즉시 기본 렌더로 전환(중복 폴백 안전) ── */
+    window.__RT_MOCK.force = IFA;
+    cv1.dispatchEvent(new Event('webglcontextrestored'));
+    const s3 = snap(eng);
+    check('③ 복구 재확인 중 불완전이면 다시 기본 렌더 — rtProbe=incomplete · bloomActive=false · fallbackBasic=true',
+      s3.rtProbe === 'incomplete' && s3.rtComplete === false && s3.bloomActive === false && s3.fallbackBasic === true, s3);
+
+    eng.dispose();
+
+    /* ── ④ 정상 FBO(데스크톱) — HalfFloat 합성 타깃 완결 검증 통과 · 블룸 유지 ── */
+    window.__RT_MOCK.force = null;
+    const cv2 = document.getElementById('cv2');
+    const eng2 = createDungeon(cv2, { deviceTier: 'desktop' });
+    if (!eng2) throw new Error('createDungeon(desktop) 반환 null');
+    eng2.resize();
+    const s4 = snap(eng2);
+    check('④ 정상 FBO(데스크톱) — rtHalfFloat=true · rtProbe=complete · rtComplete=true · bloomActive=true · fallbackBasic=false',
+      s4.rtHalfFloat === true && s4.rtProbe === 'complete' && s4.rtComplete === true && s4.bloomActive === true && s4.fallbackBasic === false, s4);
+    eng2.dispose();
+  } catch (e) {
+    check('runner', false, String((e && e.stack) || e));
+  }
+
+  const failed = results.filter((r) => !r.ok);
+  const report = `TOTAL ${results.length - failed.length}/${results.length} PASS`;
+  window.__RT = { done: true, results, report };
+  document.getElementById('summary').textContent = report;
+  const list = document.getElementById('list');
+  for (const r of results) {
+    const li = document.createElement('li');
+    li.className = r.ok ? 'pass' : 'fail';
+    li.textContent = `${r.ok ? 'PASS' : 'FAIL'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`;
+    list.appendChild(li);
+  }
+</script>
+</body>
+</html>
