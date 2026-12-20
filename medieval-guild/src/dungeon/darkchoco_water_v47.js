@@ -748,6 +748,8 @@ export function createRealisticWater(THREE, opts) {
     depthTest: true,
     blending: THREE.NormalBlending,
     side: THREE.DoubleSide,
+    // 핫픽스 — 바닥(z=0)에 대한 깊이 비교를 앞당겨 iOS 원거리 뷰의 물웅덩이 z-fighting 번쩍임을 막는다.
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
   material.name = 'v47_water_material_' + o.preset;
   reg.mat(material);
