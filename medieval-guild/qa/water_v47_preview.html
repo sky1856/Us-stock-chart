@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_water_v47 preview — 실사 GLSL 물 셰이더 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.14); border-top: 1px solid rgba(150, 170, 230, 0.14); }
+  .cell .t { position: absolute; left: 18px; top: 13px; color: #f2f5ff; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 18px; top: 44px; color: #a9b8d4; font-size: 13.5px; font-weight: 500; text-shadow: 0 1px 4px #000; }
+  .cell .b { position: absolute; left: 18px; bottom: 12px; color: #c4cfe6; font-size: 12.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.58); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 7px 10px; max-width: 92%; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  #foot { position: absolute; right: 16px; bottom: 6px; color: #55607a; font-size: 11px; letter-spacing: 0.02em; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1200px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.7 — 실사 GLSL 물 셰이더 (독립 모듈 darkchoco_water_v47.js)
+     three.js **r147** (tools/darkchoco-v4/vendor/three.min.js · REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     좌  : **stream** — 돌·흙·나무 다리·횃불·부서진 기둥 옆으로 흐르는 개울. 2방향 스크롤 잔물결 · 프레넬 하늘/태양 반사 · 깊이 흡수 · 물가 포말·젖은 테두리
+     우상: **puddle** — 마을 돌바닥(cobble) 고인 물. 잔잔한 거울빛 · 랜턴 반사 · 젖은 테두리
+     우하: **harbor** — 2막 항구/깊은 바다. 큰 너울 + 스웰 · 태양 반짝임 길 · 부두 물가 포말
+     qa/smoke_darkchoco_water_v47.py 가 이 페이지를 열어 검증 + 1컷 저장 -->
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as W47 from '../src/dungeon/darkchoco_water_v47.js';
+
+const THREE = window.THREE;
+const C = (hex) => new THREE.Color(hex).convertSRGBToLinear();
+function lin3(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  return [f((n >> 16) & 255), f((n >> 8) & 255), f(n & 255)];
+}
+const V = window.__W47 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+
+try {
+  const W = 1920;
+  const H = 1080;
+  const CELL_SPECS = {
+    stream: {
+      x: 0, y: 0, w: 1180, h: 1080,
+      title: '개울 · stream — 필드 흐르는 개울',
+      sub: '2방향 스크롤 잔물결(해석적 값노이즈 기울기 2겹) · 프레넬 하늘/태양 반사 · Beer-Lambert 깊이 흡수 · 물가 포말 + 젖은 테두리 · 횃불 반사 2개',
+      bottom: '돌·흙 바닥 · 나무 다리 · 횃불 · 부서진 기둥 옆으로 흐르는 개울 — 얕은 물가 거품 + 맑은 여울',
+      roi: { x: 60, y: 520, w: 1060, h: 500 },
+    },
+    puddle: {
+      x: 1180, y: 0, w: 740, h: 540,
+      title: '웅덩이 · puddle — 마을 돌바닥 고인 물',
+      sub: '잔잔한 거울빛 프레넬 · 엷은 포말 · 젖은 cobble 테두리 · 랜턴 반사',
+      bottom: '<b>puddle</b> — 마을/돌바닥 고인 물',
+      roi: { x: 70, y: 170, w: 600, h: 320 },
+    },
+    harbor: {
+      x: 1180, y: 540, w: 740, h: 540,
+      title: '항구 · harbor — 2막 항구/깊은 바다',
+      sub: '큰 너울 + 사인 스웰 · 태양 반짝임 길 · 부두 물가 포말 · 남색 깊이 흡수',
+      bottom: '<b>harbor</b> — 2막 항구/깊은 바다 · 깊은 프리셋',
+      roi: { x: 40, y: 130, w: 660, h: 400 },
+    },
+  };
+
+  /* ── 라벨 오버레이 ── */
+  {
+    const root = document.getElementById('labels');
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.7 — darkchoco_water_v47 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+  }
+
+  /* ════════════ 렌더러 (r147 · sRGBEncoding · ACES) ════════════ */
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 결정론 PRNG · 캔버스 텍스처(외부 파일 0) ════════════ */
+  function rng(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function rr(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+  function makeTex(size, paint, opts) {
+    opts = opts || {};
+    const c = document.createElement('canvas'); c.width = c.height = size;
+    const g = c.getContext('2d'); paint(g, size);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = opts.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+    if (opts.repeat) t.repeat.set(opts.repeat[0], opts.repeat[1]);
+    t.encoding = opts.linear ? THREE.LinearEncoding : THREE.sRGBEncoding;
+    t.anisotropy = 4; t.needsUpdate = true;
+    return t;
+  }
+
+  function paintCobble(g, S) {
+    const R = rng(9127);
+    g.fillStyle = '#171310'; g.fillRect(0, 0, S, S);
+    const cols = 7, rows = 9, cw = S / cols, ch = S / rows;
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        const x = c * cw + cw * 0.5 + (r % 2 ? cw * 0.42 : 0) + (R() - 0.5) * cw * 0.16;
+        const y = r * ch + ch * 0.5 + (R() - 0.5) * ch * 0.14;
+        const w = cw * (0.76 + R() * 0.14), h = ch * (0.72 + R() * 0.14);
+        const base = 92 + R() * 58; const warm = 6 + R() * 18;
+        const col = 'rgb(' + ((base + warm) | 0) + ',' + ((base + warm * 0.45) | 0) + ',' + ((base - warm * 0.5) | 0) + ')';
+        const moss = R() > 0.74;
+        const hw = w * 0.6, hh = h * 0.3, rad = 8 + R() * 3;
+        for (const dd of [[0, 0], [S, 0], [-S, 0], [0, S], [0, -S]]) {
+          const px = x + dd[0], py = y + dd[1];
+          if (px < -w || px > S + w || py < -h || py > S + h) continue;
+          g.fillStyle = col; rr(g, px - w / 2, py - h / 2, w, h, rad); g.fill();
+          g.fillStyle = 'rgba(255,240,215,0.10)'; rr(g, px - w / 2 + 2, py - h / 2 + 2, hw, hh, 5); g.fill();
+          g.fillStyle = 'rgba(0,0,0,0.25)'; rr(g, px - w / 2 + 3, py + h / 2 - h * 0.2, w - 6, h * 0.16, 5); g.fill();
+          if (moss) { g.fillStyle = 'rgba(56,78,38,0.42)'; rr(g, px - w * 0.22, py + h * 0.14, w * 0.44, h * 0.22, 4); g.fill(); }
+        }
+      }
+    }
+    for (let i = 0; i < 2400; i += 1) {
+      const x = R() * S, y = R() * S;
+      g.fillStyle = R() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.10)';
+      g.fillRect(x, y, 1 + R() * 2, 1 + R() * 2);
+    }
+  }
+
+  function paintDetail(g, S) {
+    const R = rng(4411);
+    g.fillStyle = '#d0d0d0'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 620; i += 1) {
+      const x = R() * S, y = R() * S, r = 5 + R() * 30, v = (168 + R() * 74) | 0;
+      g.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.30)';
+      g.beginPath(); g.ellipse(x, y, r, r * (0.45 + R() * 0.7), R() * 3.14, 0, 6.3); g.fill();
+    }
+    for (let i = 0; i < 4200; i += 1) {
+      const x = R() * S, y = R() * S, v = R() > 0.5 ? 255 : 48;
+      g.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.17)';
+      g.fillRect(x, y, 1 + R() * 2.5, 1 + R() * 2.5);
+    }
+    for (let i = 0; i < 220; i += 1) {
+      const x = R() * S, y = R() * S, r = 1.5 + R() * 5.5, v = (120 + R() * 135) | 0;
+      g.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.7)';
+      g.beginPath(); g.ellipse(x, y, r, r * 0.7, R() * 3, 0, 6.3); g.fill();
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      g.beginPath(); g.ellipse(x + 1, y + r * 0.5, r, r * 0.4, 0, 0, 6.3); g.fill();
+    }
+  }
+
+  function paintWood(g, S) {
+    const R = rng(5501);
+    g.fillStyle = '#3c2b1c'; g.fillRect(0, 0, S, S);
+    const planks = 4, pw = S / planks;
+    for (let p = 0; p < planks; p += 1) {
+      const base = (52 + R() * 26) | 0;
+      g.fillStyle = 'rgb(' + (base + 18) + ',' + base + ',' + Math.max(0, base - 14) + ')';
+      g.fillRect(p * pw + 2, 0, pw - 4, S);
+      for (let i = 0; i < 26; i += 1) {
+        const x0 = p * pw + 4 + R() * (pw - 8);
+        g.strokeStyle = 'rgba(' + (R() > 0.5 ? '20,12,6' : '120,86,54') + ',' + (0.12 + R() * 0.2).toFixed(2) + ')';
+        g.lineWidth = 1 + R() * 1.6;
+        g.beginPath();
+        for (let y = 0; y <= S; y += 12) {
+          const px = x0 + Math.sin(y * 0.045 + i) * 3.2;
+          if (y === 0) g.moveTo(px, y); else g.lineTo(px, y);
+        }
+        g.stroke();
+      }
+      g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(p * pw, 0, 3, S); g.fillRect(p * pw + pw - 3, 0, 3, S);
+      for (const ny of [S * 0.16, S * 0.84]) {
+        g.fillStyle = '#18120d'; g.beginPath(); g.arc(p * pw + pw / 2, ny, 3.2, 0, 6.3); g.fill();
+        g.fillStyle = 'rgba(220,200,170,0.25)'; g.beginPath(); g.arc(p * pw + pw / 2 - 1, ny - 1, 1.2, 0, 6.3); g.fill();
+      }
+    }
+  }
+
+  function paintStone(g, S) {
+    const R = rng(6203);
+    g.fillStyle = '#77736b'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 260; i += 1) {
+      const x = R() * S, y = R() * S, r = 8 + R() * 44, v = (84 + R() * 62) | 0;
+      g.fillStyle = 'rgba(' + v + ',' + (v - 2) + ',' + Math.max(0, v - 6) + ',0.20)';
+      g.beginPath(); g.ellipse(x, y, r, r * (0.5 + R() * 0.8), R() * 3.14, 0, 6.3); g.fill();
+    }
+    for (let c = 0; c < 5; c += 1) {
+      let x = R() * S, y = R() * S;
+      g.strokeStyle = 'rgba(18,16,12,0.5)'; g.lineWidth = 1 + R();
+      g.beginPath(); g.moveTo(x, y);
+      for (let k = 0; k < 14; k += 1) { x += (R() - 0.5) * 34; y += R() * 22; g.lineTo(x, y); }
+      g.stroke();
+    }
+    for (let i = 0; i < 46; i += 1) {
+      const x = R() * S, y = R() * S, r = 6 + R() * 22;
+      g.fillStyle = 'rgba(' + ((50 + R() * 20) | 0) + ',' + ((74 + R() * 26) | 0) + ',' + ((36 + R() * 12) | 0) + ',0.22)';
+      g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
+    }
+    for (let i = 0; i < 2200; i += 1) {
+      const x = R() * S, y = R() * S;
+      g.fillStyle = R() > 0.5 ? 'rgba(255,250,240,0.05)' : 'rgba(0,0,0,0.10)';
+      g.fillRect(x, y, 1 + R() * 2, 1 + R() * 2);
+    }
+  }
+
+  function paintFlame(g, S) {
+    const grd = g.createRadialGradient(S / 2, S * 0.6, 2, S / 2, S * 0.54, S * 0.5);
+    grd.addColorStop(0, 'rgba(255,250,228,1)');
+    grd.addColorStop(0.22, 'rgba(255,206,112,0.95)');
+    grd.addColorStop(0.5, 'rgba(255,122,38,0.62)');
+    grd.addColorStop(0.8, 'rgba(160,40,8,0.16)');
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, S, S);
+  }
+
+  const texCobble = makeTex(512, paintCobble, { repeat: [4.2, 3.2] });
+  const texDetail = makeTex(512, paintDetail, { repeat: [5, 10], linear: true });
+  const texWood = makeTex(256, paintWood, {});
+  const texStone = makeTex(256, paintStone, {});
+  const texStoneQuay = makeTex(256, paintStone, { repeat: [1, 5] });
+  const texFlame = makeTex(64, paintFlame, { clamp: true });
+
+  /* ════════════ 공용 재질 · 프롭 빌더 ════════════ */
+  const matRock = new THREE.MeshStandardMaterial({ map: texStone, color: C(0xb8b2a6), roughness: 0.94, metalness: 0.02, bumpMap: texStone, bumpScale: 0.05 });
+  const matRockWet = new THREE.MeshStandardMaterial({ map: texStone, color: C(0x8d8982), roughness: 0.56, metalness: 0.04, bumpMap: texStone, bumpScale: 0.05 });
+  const matPillar = new THREE.MeshStandardMaterial({ map: texStone, color: C(0xa9a49b), roughness: 0.9, metalness: 0.02, bumpMap: texStone, bumpScale: 0.045 });
+  const matWood = new THREE.MeshStandardMaterial({ map: texWood, color: C(0xcdb69c), roughness: 0.83, metalness: 0.02, bumpMap: texWood, bumpScale: 0.035 });
+  const matWoodDark = new THREE.MeshStandardMaterial({ map: texWood, color: C(0x9b8468), roughness: 0.8, metalness: 0.02 });
+  const matIron = new THREE.MeshStandardMaterial({ color: C(0x33353b), roughness: 0.5, metalness: 0.7 });
+  const matReed = new THREE.MeshStandardMaterial({ color: C(0x425a28), roughness: 0.9 });
+  const matGrass = new THREE.MeshStandardMaterial({ color: C(0x3b5325), roughness: 0.92 });
+  const matLantern = new THREE.MeshStandardMaterial({ color: C(0x2a1e10), emissive: C(0xffb45c), emissiveIntensity: 1.6, roughness: 0.6 });
+  const matQuay = new THREE.MeshStandardMaterial({ map: texStoneQuay, color: C(0x9c9992), roughness: 0.92, metalness: 0.02, bumpMap: texStoneQuay, bumpScale: 0.04 });
+  const matCobble = new THREE.MeshStandardMaterial({ map: texCobble, color: C(0xb9b1a4), roughness: 0.82, metalness: 0.03, bumpMap: texCobble, bumpScale: 0.055 });
+  const matDetail = new THREE.MeshStandardMaterial({ map: texDetail, vertexColors: true, roughness: 0.97, metalness: 0.0, bumpMap: texDetail, bumpScale: 0.03 });
+  const pebbleMats = [
+    new THREE.MeshStandardMaterial({ map: texDetail, color: C(0xa39176), roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ map: texDetail, color: C(0x8c857a), roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ map: texDetail, color: C(0x6e6050), roughness: 0.92 }),
+  ];
+
+  function rockMesh(r, seed, mat, sx, sy, sz) {
+    const g = new THREE.IcosahedronGeometry(r, 1);
+    const R = rng(seed); const pos = g.attributes.position;
+    const map = new Map();
+    for (let i = 0; i < pos.count; i += 1) {
+      const k = pos.getX(i).toFixed(3) + ',' + pos.getY(i).toFixed(3) + ',' + pos.getZ(i).toFixed(3);
+      let o = map.get(k);
+      if (!o) { o = [0.76 + R() * 0.46, (R() - 0.5) * 0.55, (R() - 0.5) * 0.55]; map.set(k, o); }
+      const jx = pos.getX(i) * o[0], jy = pos.getY(i) * o[0], jz = pos.getZ(i) * o[0];
+      pos.setXYZ(i, jx + o[1] * r * 0.4, jy + o[2] * r * 0.35, jz + o[1] * r * 0.25);
+    }
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat);
+    m.scale.set(sx || 1, sy || 0.68, sz || 1);
+    return m;
+  }
+
+  function brokenPillar(radius, height, seed, mat) {
+    const g = new THREE.CylinderGeometry(radius, radius * 1.08, height, 20, 8, false);
+    const pos = g.attributes.position;
+    const top = height / 2;
+    for (let i = 0; i < pos.count; i += 1) {
+      const y = pos.getY(i);
+      if (y > top - 0.001) {
+        const rr2 = Math.hypot(pos.getX(i), pos.getZ(i));
+        const a = Math.atan2(pos.getZ(i), pos.getX(i));
+        const jag = rr2 > 0.01 ? 0.16 + 0.14 * Math.abs(Math.sin(a * 2.0 + seed)) + 0.12 * Math.max(0, Math.sin(a * 3.0 + seed * 0.7)) + 0.06 * Math.sin(a * 7.0 + seed) : 0.3;
+        pos.setY(i, top - jag);
+      }
+    }
+    g.computeVertexNormals();
+    return new THREE.Mesh(g, mat);
+  }
+
+  function addFlame(scene, x, y, z, scale, baseIntensity, flames) {
+    const mat = new THREE.SpriteMaterial({ map: texFlame, color: 0xffffff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(x, y, z); sp.scale.set(0.42 * scale, 0.78 * scale, 1); sp.renderOrder = 8;
+    scene.add(sp);
+    const li = new THREE.PointLight(C(0xffa552), baseIntensity, 10 * scale, 1.5);
+    li.position.set(x, y + 0.05, z); scene.add(li);
+    const ph = x * 3.7 + z * 2.3 + y;
+    flames.push({ sp, li, baseScale: [0.42 * scale, 0.78 * scale], baseInt: baseIntensity, ph });
+  }
+  function flickerFlames(flames, t) {
+    for (const f of flames) {
+      const k = 0.86 + 0.11 * Math.sin(t * 12.7 + f.ph) + 0.05 * Math.sin(t * 23.3 + f.ph * 1.9);
+      f.sp.scale.set(f.baseScale[0] * (0.94 + 0.08 * Math.sin(t * 9.1 + f.ph)), f.baseScale[1] * k, 1);
+      f.li.intensity = f.baseInt * (0.82 + 0.18 * k);
+    }
+  }
+
+  function makeSkyDome(preset, sunDir) {
+    const geo = new THREE.SphereGeometry(150, 32, 20);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: {
+        uSkyZenith: { value: preset.skyZenith.slice() }, uSkyHorizon: { value: preset.skyHorizon.slice() },
+        uSkyGround: { value: preset.skyGround.slice() }, uSunDir: { value: sunDir.slice() },
+        uSunColor: { value: preset.sunColor.slice() }, uEnvIntensity: { value: 1.0 },
+      },
+      vertexShader: [
+        'varying vec3 vDir;',
+        'void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      ].join('\n'),
+      fragmentShader: [
+        'varying vec3 vDir;',
+        'uniform vec3 uSkyZenith; uniform vec3 uSkyHorizon; uniform vec3 uSkyGround; uniform vec3 uSunDir; uniform vec3 uSunColor; uniform float uEnvIntensity;',
+        'void main() {',
+        '  vec3 r = normalize(vDir); float h = r.y;',
+        '  vec3 c = mix(uSkyHorizon, uSkyZenith, pow(clamp(h, 0.0, 1.0), 0.58));',
+        '  float az = max(dot(normalize(vec3(r.x, 0.0001, r.z)), normalize(vec3(uSunDir.x, 0.0001, uSunDir.z))), 0.0);',
+        '  float band = 1.0 - smoothstep(0.0, 0.38, abs(h - 0.05));',
+        '  c += uSunColor * (pow(az, 6.0) * 0.05 * band);',
+        '  float sd = max(dot(r, uSunDir), 0.0);',
+        '  c += uSunColor * (pow(sd, 3000.0) * 6.0 + pow(sd, 900.0) * 0.5 + pow(sd, 60.0) * 0.10 + pow(sd, 6.0) * 0.02);',
+        '  c = mix(uSkyGround, c, smoothstep(-0.22, 0.06, h));',
+        '  gl_FragColor = vec4(c * uEnvIntensity, 1.0);',
+        '  #include <tonemapping_fragment>',
+        '  #include <encodings_fragment>',
+        '}',
+      ].join('\n'),
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.frustumCulled = false; m.renderOrder = -10;
+    return m;
+  }
+
+  function makeRidge(z, color, width, baseY, amp) {
+    const geo = new THREE.PlaneGeometry(width, 12, 56, 4);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i += 1) {
+      const x = pos.getX(i); const ly = pos.getY(i);
+      const f = Math.max(0, (ly + 6) / 12);
+      const hills = 1.5 + 1.0 * Math.sin(x * 0.16 + 1.1) + 0.55 * Math.sin(x * 0.37 + 0.4) + 0.28 * Math.sin(x * 0.83 + 2.2);
+      pos.setY(i, -6 + f * f * (6 + hills * amp));
+    }
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshBasicMaterial({ color: (color && color.isColor) ? color : C(color), fog: false });
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(0, baseY, z); m.frustumCulled = false;
+    return m;
+  }
+
+  /* ════════════ 개울(stream) 프리셋 좌표 헬퍼 (모듈 깊이장과 동일식) ════════════ */
+  const STREAM_W = 6.2, STREAM_L = 28.0, STREAM_SEED = 4702;
+  const streamEdgeAt = (x, z) => W47.sampleWaterEdge('stream', x / STREAM_W + 0.5, z / STREAM_L + 0.5, STREAM_SEED);
+  const streamDepthAt = (x, z) => W47.sampleWaterDepth('stream', x / STREAM_W + 0.5, z / STREAM_L + 0.5, STREAM_SEED);
+  function streamTerrainY(x, z) {
+    const edge = streamEdgeAt(x, z);
+    if (edge > 0) {
+      const dd = streamDepthAt(x, z);
+      return 0.02 - 0.56 * Math.pow(dd, 0.9);
+    }
+    const rise = Math.min(1, -edge / 0.62);
+    const s = rise * rise * (3 - 2 * rise);
+    const bump = (Math.sin(x * 1.7 + z * 0.9) * 0.5 + Math.sin(x * 3.1 - z * 2.3) * 0.3 + Math.sin(z * 5.7 + x * 0.5) * 0.2) * 0.26 * s
+      + Math.sin(x * 7.3 + z * 5.1) * 0.05 * s + Math.sin(z * 11.3 - x * 4.7) * 0.03 * s;
+    return 0.02 + 0.68 * s + bump;
+  }
+  function streamBankX(z, side) {
+    for (let k = 0; k <= 3.1; k += 0.02) {
+      const x = side * k;
+      if (streamEdgeAt(x, z) <= 0) return x;
+    }
+    return side * 3.1;
+  }
+  function buildStreamTerrain() {
+    const geo = new THREE.PlaneGeometry(15, 30, 78, 132);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    const col = new Float32Array(pos.count * 3);
+    const inner = lin3('#6f5a44'), deepBed = lin3('#33291f');
+    const mud = lin3('#3a2e1c'), grass = lin3('#34451f');
+    for (let i = 0; i < pos.count; i += 1) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      const edge = streamEdgeAt(x, z);
+      let cr, cg, cb;
+      if (edge > 0) {
+        const dd = streamDepthAt(x, z);
+        const t = Math.min(1, dd * 1.35);
+        cr = inner[0] + (deepBed[0] - inner[0]) * t; cg = inner[1] + (deepBed[1] - inner[1]) * t; cb = inner[2] + (deepBed[2] - inner[2]) * t;
+      } else {
+        const rise = Math.min(1, -edge / 0.62);
+        const s = rise * rise * (3 - 2 * rise);
+        const gT = Math.min(1, s * 1.8);
+        cr = mud[0] + (grass[0] - mud[0]) * gT; cg = mud[1] + (grass[1] - mud[1]) * gT; cb = mud[2] + (grass[2] - mud[2]) * gT;
+      }
+      pos.setY(i, streamTerrainY(x, z));
+      const vn = 0.78 + 0.44 * (0.5 + 0.5 * Math.sin(x * 2.37 + z * 1.91) * Math.sin(z * 0.77 - x * 0.41));
+      const k = i * 3; col[k] = cr * vn; col[k + 1] = cg * vn; col[k + 2] = cb * vn;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, matDetail);
+    mesh.name = 'v47_stream_terrain';
+    return mesh;
+  }
+
+  function addReedTuft(parent, x, y, z, seed, bars) {
+    const R = rng(seed);
+    const n = bars || 7;
+    for (let i = 0; i < n; i += 1) {
+      const h = 0.5 + R() * 0.52;
+      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.013, h, 4), matReed);
+      const a = R() * 6.28, rad = R() * 0.14;
+      blade.position.set(x + Math.cos(a) * rad, y + h / 2 - 0.03, z + Math.sin(a) * rad);
+      blade.rotation.set((R() - 0.5) * 0.36, R() * 3, (R() - 0.5) * 0.36);
+      parent.add(blade);
+    }
+  }
+  function addGrassTuft(parent, x, y, z, seed) {
+    const R = rng(seed);
+    for (let i = 0; i < 9; i += 1) {
+      const h = 0.16 + R() * 0.22;
+      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.02, h, 4), matGrass);
+      const a = R() * 6.28, rad = R() * 0.16;
+      blade.position.set(x + Math.cos(a) * rad, y + h / 2, z + Math.sin(a) * rad);
+      blade.rotation.set((R() - 0.5) * 0.6, R() * 3, (R() - 0.5) * 0.6);
+      parent.add(blade);
+    }
+  }
+
+  /* ════════════ 1) 개울 + 다리 + 횃불 + 부서진 기둥 ════════════ */
+  function buildStreamCell() {
+    const spec = CELL_SPECS.stream;
+    const preset = W47.WATER_PRESETS.stream;
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x000000, 0.013); scene.fog.color.copy(C(0x0d1a27));
+    const camera = new THREE.PerspectiveCamera(42, spec.w / spec.h, 0.08, 500);
+    camera.position.set(2.45, 1.58, 5.35);
+    camera.lookAt(-1.1, -0.12, -3.2);
+    const sky = makeSkyDome(preset, preset.sunDir);
+    scene.add(sky);
+    scene.add(new THREE.HemisphereLight(C(0x7d9bc9), C(0x1b1d17), 0.42));
+    const sun = new THREE.DirectionalLight(C(0xffd5a6), 0.80);
+    sun.position.set(preset.sunDir[0] * 40, preset.sunDir[1] * 40, preset.sunDir[2] * 40);
+    scene.add(sun);
+    const fill = new THREE.DirectionalLight(C(0x6f8fc4), 0.14); fill.position.set(4, 3, 6); scene.add(fill);
+
+    const props = new THREE.Group(); props.name = 'v47_stream_props'; scene.add(props);
+    const flames = [];
+
+    // 지형 · 자갈 · 바닥 조약돌
+    props.add(buildStreamTerrain());
+    {
+      const R = rng(7711);
+      for (let i = 0; i < 28; i += 1) {
+        const v = 0.1 + R() * 0.8; const z = (v - 0.5) * STREAM_L;
+        const x = (R() - 0.5) * 2.2;
+        if (streamDepthAt(x, z) < 0.25) continue;
+        const r = 0.05 + R() * 0.08;
+        const mesh = rockMesh(r, 900 + i, pebbleMats[i % 3], 1.2, 0.55, 1.0);
+        mesh.position.set(x, streamTerrainY(x, z) + 0.02, z);
+        mesh.rotation.y = R() * 3;
+        props.add(mesh);
+      }
+    }
+
+    // 바위
+    const rocks = [
+      [-2.78, 0.9, 0.62, 1.25, 0.82, 1.05, 501, 0],
+      [2.95, -1.25, 0.54, 1.1, 0.72, 1.2, 502, 0],
+      [-1.62, 1.25, 0.34, 1.25, 0.55, 1.0, 503, 1],
+      [1.42, -0.35, 0.31, 1.1, 0.5, 1.1, 504, 1],
+      [2.46, 3.5, 0.48, 1.3, 0.65, 1.0, 505, 0],
+      [-2.92, 4.0, 0.45, 1.0, 0.6, 1.15, 506, 1],
+      [2.25, -6.7, 0.56, 1.3, 0.7, 1.2, 507, 0],
+      [-2.45, -7.5, 0.52, 1.15, 0.62, 1.2, 508, 0],
+      [-2.55, -4.1, 0.4, 1.1, 0.58, 1.0, 509, 0],
+    ];
+    for (const rk of rocks) {
+      const x = rk[0], z = rk[1];
+      const wet = rk[7] === 1;
+      const mesh = rockMesh(rk[2], rk[6], wet ? matRockWet : matRock, rk[3], rk[4], rk[5]);
+      const y = wet ? 0.02 : streamTerrainY(x, z) + rk[2] * rk[4] * 0.45;
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = rk[6] * 0.7;
+      props.add(mesh);
+    }
+
+    // 나무 다리 (z = -2.3)
+    const bz = -2.3;
+    {
+      for (let i = 0; i < 11; i += 1) {
+        const x = -2.5 + i * 0.5;
+        const arch = 1.02 + 0.13 * Math.cos((x / 2.5) * Math.PI / 2);
+        const slope = -0.13 * (Math.PI / 2 / 2.5) * Math.sin((x / 2.5) * Math.PI / 2);
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.075, 1.24), matWood);
+        plank.position.set(x, arch, bz); plank.rotation.z = slope; plank.rotation.y = i % 2 ? 0.02 : -0.02;
+        props.add(plank);
+      }
+      for (const sz of [-0.6, 0.6]) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.14, 0.14), matWood); beam.position.set(0, 0.96, bz + sz); props.add(beam);
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.07, 0.09), matWood); rail.position.set(0, 1.50, bz + sz); props.add(rail);
+        const mid = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.05, 0.06), matWood); mid.position.set(0, 1.25, bz + sz); props.add(mid);
+        for (const px of [-2.45, -0.82, 0.82, 2.45]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.078, 1.7, 10), matWood);
+          post.position.set(px, 0.78, bz + sz); props.add(post);
+        }
+      }
+    }
+
+    // 횃불 1: 다리 오른쪽 뒤 기둥 위
+    const torch1 = [2.45, 2.02, bz - 0.6];
+    {
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.085, 0.17, 12, 1, true), matIron);
+      bowl.position.set(torch1[0], 1.80, torch1[2]); props.add(bowl);
+      addFlame(scene, torch1[0], torch1[1], torch1[2], 0.92, 0.72, flames);
+    }
+    // 횃불 2: 오른쪽 둑 앞쪽 기둥
+    const t2x = 3.0, t2z = -0.2;
+    const t2g = streamTerrainY(t2x, t2z);
+    const torch2 = [t2x, t2g + 1.52, t2z];
+    {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.055, 1.45, 8), matWoodDark);
+      pole.position.set(t2x, t2g + 0.7, t2z); props.add(pole);
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.075, 0.15, 12, 1, true), matIron);
+      bowl.position.set(t2x, t2g + 1.38, t2z); props.add(bowl);
+      addFlame(scene, torch2[0], torch2[1] + 0.04, torch2[2], 0.70, 0.55, flames);
+    }
+
+    // 물 셰이더 핸들 (횃불 반사 2개)
+    const handle = W47.createRealisticWater(THREE, {
+      preset: 'stream', position: [0, 0.02, 0],
+      lights: [
+        { pos: [torch1[0], torch1[1] - 0.05, torch1[2]], color: '#ffb266', intensity: 1.0 },
+        { pos: [torch2[0], torch2[1] - 0.05, torch2[2]], color: '#ffa65a', intensity: 0.9 },
+      ],
+    });
+    scene.add(handle.group);
+
+    // 부서진 기둥 + 기둥 잔해
+    {
+      const px = 3.18, pz = -4.7;
+      const py = streamTerrainY(px, pz);
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.9), matPillar);
+      plinth.position.set(px, py + 0.09, pz); plinth.rotation.y = 0.2; props.add(plinth);
+      const p1 = brokenPillar(0.33, 2.35, 3.1, matPillar);
+      p1.position.set(px, py + 1.28, pz); p1.rotation.set(-0.04, 0.2, 0.07); props.add(p1);
+      // 쓰러진 기둥 통 — 물속에 반쯤 잠김
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 1.0, 18, 1, false), matRockWet);
+      drum.rotation.z = Math.PI / 2; drum.rotation.y = 0.45;
+      drum.position.set(0.95, 0.02, -5.6); props.add(drum);
+      // 부러진 조각
+      const shard = brokenPillar(0.28, 0.95, 4.4, matPillar);
+      shard.position.set(-2.85, streamTerrainY(-2.85, 2.3) + 0.45, 2.3); shard.rotation.set(0.08, 0.7, -0.06); props.add(shard);
+    }
+
+    // 갈대 · 풀
+    const reedV = [0.04, 0.11, 0.18, 0.26, 0.34, 0.52, 0.59, 0.67, 0.76, 0.84, 0.92];
+    let rs = 300;
+    for (const v of reedV) {
+      const z = (v - 0.5) * STREAM_L;
+      for (const side of [-1, 1]) {
+        if ((rs % 3) === 0 && side === 1) { rs += 1; continue; }
+        const bx = streamBankX(z, side);
+        const x = bx + side * (0.16 + (rs % 2) * 0.12);
+        addReedTuft(props, x, streamTerrainY(x, z), z, 1000 + rs, 6 + (rs % 3));
+        rs += 1;
+      }
+    }
+    const grassSpots = [[-1, 0.08], [1, 0.14], [-1, 0.21], [1, 0.3], [-1, 0.38], [1, 0.47], [-1, 0.53], [1, 0.62], [-1, 0.7], [1, 0.77], [-1, 0.86], [1, 0.91], [-1, 0.96], [1, 0.04], [-1, 0.33], [1, 0.4], [-1, 0.57], [1, 0.68]];
+    let gs = 0;
+    for (const sp of grassSpots) {
+      const z = (sp[1] - 0.5) * STREAM_L;
+      const bx = streamBankX(z, sp[0]);
+      const x = bx + sp[0] * (0.55 + (gs % 3) * 0.3);
+      addGrassTuft(props, x, streamTerrainY(x, z), z, 2000 + gs);
+      gs += 1;
+    }
+
+    // 먼 능선 실루엣
+    props.add(makeRidge(-18.5, C(0x0b1724), 90, 1.2, 0.9));
+
+    return {
+      key: 'stream', spec, scene, camera, handle, props, sky, flames,
+      anim(t) { flickerFlames(flames, t); },
+      torchLights: [
+        { pos: [torch1[0], torch1[1] - 0.05, torch1[2]], color: '#ffb266', intensity: 1.0 },
+        { pos: [torch2[0], torch2[1] - 0.05, torch2[2]], color: '#ffa65a', intensity: 0.9 },
+      ],
+    };
+  }
+
+  /* ════════════ 2) 웅덩이 (마을 돌바닥) ════════════ */
+  function buildPuddleCell() {
+    const spec = CELL_SPECS.puddle;
+    const preset = W47.WATER_PRESETS.puddle;
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x000000, 0.022); scene.fog.color.copy(C(0x0e1721));
+    const camera = new THREE.PerspectiveCamera(42, spec.w / spec.h, 0.05, 400);
+    camera.position.set(2.55, 1.66, 2.9);
+    camera.lookAt(-0.2, 0.18, -0.45);
+    const sky = makeSkyDome(preset, preset.sunDir);
+    scene.add(sky);
+    scene.add(new THREE.HemisphereLight(C(0x7d9bc9), C(0x1b1d17), 0.38));
+    const sun = new THREE.DirectionalLight(C(0xffd5a6), 0.70);
+    sun.position.set(preset.sunDir[0] * 40, preset.sunDir[1] * 40, preset.sunDir[2] * 40);
+    scene.add(sun);
+    const fill = new THREE.DirectionalLight(C(0x6f8fc4), 0.13); fill.position.set(-3, 3, 5); scene.add(fill);
+
+    const props = new THREE.Group(); props.name = 'v47_puddle_props'; scene.add(props);
+    const flames = [];
+
+    // cobble 바닥
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(9.5, 7.2, 1, 1), matCobble);
+    ground.rotation.x = -Math.PI / 2; ground.position.y = 0; props.add(ground);
+
+    // 뒤쪽 낮은 돌담
+    {
+      const R = rng(8821);
+      for (let i = 0; i < 6; i += 1) {
+        const w = 1.55 + R() * 0.3;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(w, 0.95 + R() * 0.25, 0.55), matPillar);
+        b.position.set(-3.4 + i * 1.36, 0.48, -3.15 + (R() - 0.5) * 0.08);
+        b.rotation.y = (R() - 0.5) * 0.05; props.add(b);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.14, 0.66), matPillar);
+        cap.position.set(b.position.x, b.position.y + 0.52, b.position.z); cap.rotation.y = b.rotation.y; props.add(cap);
+      }
+    }
+
+    // 랜턴 기둥 (뒤-left)
+    const lx = -1.35, lz = -1.0;
+    {
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.38), matPillar); base.position.set(lx, 0.08, lz); props.add(base);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.28, 0.11), matWoodDark); post.position.set(lx, 0.74, lz); props.add(post);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.3, 0.27), matLantern); head.position.set(lx, 1.47, lz); props.add(head);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.2, 4), matIron); roof.position.set(lx, 1.72, lz); roof.rotation.y = Math.PI / 4; props.add(roof);
+      addFlame(scene, lx, 1.5, lz, 0.55, 0.42, flames);
+    }
+    // 작은 화로 (앞-right)
+    const bx = 1.72, bzz = 1.05;
+    {
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 0.5, 12), matPillar); ped.position.set(bx, 0.25, bzz); props.add(ped);
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.11, 0.15, 12, 1, true), matIron); bowl.position.set(bx, 0.56, bzz); props.add(bowl);
+      addFlame(scene, bx, 0.72, bzz, 0.62, 0.36, flames);
+    }
+
+    const handle = W47.createRealisticWater(THREE, {
+      preset: 'puddle', width: 4.0, length: 3.3, position: [0.15, 0.012, 0.05], rotationY: 0.28,
+      lights: [
+        { pos: [lx, 1.5, lz], color: '#ffb066', intensity: 1.1 },
+        { pos: [bx, 0.72, bzz], color: '#ff9a4d', intensity: 0.85 },
+      ],
+    });
+    scene.add(handle.group);
+
+    // 소품: 바위 · 통 · 상자 · 풀
+    {
+      const r1 = rockMesh(0.28, 601, matRock, 1.2, 0.72, 1.0); r1.position.set(2.02, 0.19, -1.95); props.add(r1);
+      const r2 = rockMesh(0.22, 602, matRock, 1.1, 0.66, 1.15); r2.position.set(-2.32, 0.14, 0.85); props.add(r2);
+      const r3 = rockMesh(0.18, 603, matRock, 1.15, 0.6, 1.0); r3.position.set(-0.55, 0.11, -2.42); props.add(r3);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.24, 0.62, 16), matWoodDark); barrel.position.set(2.42, 0.31, -1.5); props.add(barrel);
+      for (const hy of [0.14, 0.48]) {
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.262, 0.016, 6, 18), matIron);
+        hoop.rotation.x = Math.PI / 2; hoop.position.set(2.42, hy, -1.5); props.add(hoop);
+      }
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.54, 0.62), matWood); crate.position.set(-2.46, 0.27, -1.8); crate.rotation.y = 0.32; props.add(crate);
+      addGrassTuft(props, -3.05, 0.0, 2.15, 3001);
+      addGrassTuft(props, 2.95, 0.0, 2.3, 3002);
+      addGrassTuft(props, -2.95, 0.0, -0.45, 3003);
+      addGrassTuft(props, 0.55, 0.0, -2.72, 3004);
+    }
+
+    return {
+      key: 'puddle', spec, scene, camera, handle, props, sky, flames,
+      anim(t) { flickerFlames(flames, t); },
+      torchLights: [
+        { pos: [lx, 1.5, lz], color: '#ffb066', intensity: 1.1 },
+        { pos: [bx, 0.72, bzz], color: '#ff9a4d', intensity: 0.85 },
+      ],
+    };
+  }
+
+  /* ════════════ 3) 항구 (깊은 바다 · 부두) ════════════ */
+  function buildHarborCell() {
+    const spec = CELL_SPECS.harbor;
+    const preset = W47.WATER_PRESETS.harbor;
+    const HARBOR_SUN = [0.365, 0.223, 0.903];
+    const HARBOR_TORCH = [-6.35, 1.56, -3.88];
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x000000, 0.011); scene.fog.color.copy(C(0x0e1b29));
+    const camera = new THREE.PerspectiveCamera(46, spec.w / spec.h, 0.08, 800);
+    camera.position.set(-12.35, 2.05, -10.6);
+    camera.lookAt(-5.2, -0.75, 5.5);
+    const sky = makeSkyDome(preset, HARBOR_SUN);
+    scene.add(sky);
+    scene.add(new THREE.HemisphereLight(C(0x7e9dcd), C(0x181d22), 0.40));
+    const sun = new THREE.DirectionalLight(C(0xffd3a0), 0.82);
+    sun.position.set(HARBOR_SUN[0] * 60, HARBOR_SUN[1] * 60, HARBOR_SUN[2] * 60);
+    scene.add(sun);
+    const fill = new THREE.DirectionalLight(C(0x6f8fc4), 0.13); fill.position.set(-3, 5, -8); scene.add(fill);
+
+    const props = new THREE.Group(); props.name = 'v47_harbor_props'; scene.add(props);
+    const flames = [];
+
+    // 부두 본체 (x < -10.96) · 코핑 스톤 · 볼라드 · 랜턴
+    {
+      const base = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.92, 36), matQuay);
+      base.position.set(-12.82, -0.04, 0); props.add(base); // top y = 0.42, front x = -11.02
+      const R = rng(3311);
+      for (let i = 0; i < 17; i += 1) {
+        const cop = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.2, 1.96), matPillar);
+        cop.position.set(-11.27, 0.5 + (R() - 0.5) * 0.02, -16 + i * 2.0);
+        cop.rotation.y = (R() - 0.5) * 0.02; props.add(cop);
+      }
+      // 볼라드
+      for (const bz of [-8.4, -5.0, -1.6, 1.8, 5.2]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.62, 12), matWoodDark);
+        post.position.set(-11.5, 0.72, bz); props.add(post);
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.07, 12), matWoodDark);
+        cap.position.set(-11.5, 1.05, bz); props.add(cap);
+      }
+      // 물가로 뻗은 작은 나무 잔교 + 끝단 랜턴 (물 위 반사 확인)
+      const jx0 = -11.05, jx1 = -6.2, jz = -3.4;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(jx1 - jx0, 0.09, 1.15), matWood);
+      deck.position.set((jx0 + jx1) / 2, 0.50, jz); props.add(deck);
+      for (const px of [jx0 + 0.18, (jx0 + jx1) / 2, jx1 - 0.12]) {
+        for (const pz of [jz - 0.48, jz + 0.48]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 1.6, 8), matWoodDark);
+          post.position.set(px, -0.02, pz); props.add(post);
+        }
+      }
+      const lx = HARBOR_TORCH[0], lz = HARBOR_TORCH[2];
+      const lanternPost = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.05, 8), matWoodDark);
+      lanternPost.position.set(lx, 0.93, lz); props.add(lanternPost);
+      const lHead = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.3, 0.27), matLantern); lHead.position.set(lx, 1.52, lz); props.add(lHead);
+      const lRoof = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.2, 4), matIron); lRoof.position.set(lx, 1.77, lz); lRoof.rotation.y = Math.PI / 4; props.add(lRoof);
+      addFlame(scene, lx, 1.56, lz, 0.6, 1.0, flames);
+      // 상자 · 통
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.6, 0.66), matWood); crate.position.set(-13.1, 0.72, -7.9); crate.rotation.y = 0.4; props.add(crate);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.25, 0.66, 16), matWoodDark); barrel.position.set(-13.0, 0.75, -6.9); props.add(barrel);
+    }
+
+    // 물 셰이더 핸들 — rotationY = π/2 → 해안선(v=0)이 세계 x=-12 부근(부두 앞)을 따라 남북으로 흐름
+    const handle = W47.createRealisticWater(THREE, {
+      preset: 'harbor', position: [0, 0.015, 0], rotationY: Math.PI / 2,
+      sunDir: HARBOR_SUN,
+      lights: [{ pos: HARBOR_TORCH.slice(), color: '#ffb066', intensity: 1.0 }],
+    });
+    scene.add(handle.group);
+
+    // 먼 실루엣: 바위 섬 · 돛배 · 능선
+    {
+      const isle1 = rockMesh(1, 931, new THREE.MeshStandardMaterial({ color: C(0x1c2733), roughness: 1 }), 5.2, 2.4, 3.6);
+      isle1.position.set(11.5, 0.2, 11.5); props.add(isle1);
+      const isle2 = rockMesh(1, 932, new THREE.MeshStandardMaterial({ color: C(0x1a2430), roughness: 1 }), 4.0, 1.8, 3.0);
+      isle2.position.set(-2.5, 0.1, 15.5); props.add(isle2);
+      // 돛배 실루엣
+      const shipMat = new THREE.MeshBasicMaterial({ color: C(0x0d1722), fog: false });
+      const ship = new THREE.Group();
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.55, 0.75), shipMat); hull.position.y = 0.28; ship.add(hull);
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 2.6, 6), shipMat); mast.position.y = 1.75; ship.add(mast);
+      const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 1.6), shipMat); sail.position.set(0.05, 1.85, 0.02); ship.add(sail);
+      ship.position.set(4.6, 0.02, 8.6); ship.rotation.y = 0.5; props.add(ship);
+      props.add(makeRidge(19.5, C(0x0b1622), 110, 1.4, 0.8));
+    }
+
+    return {
+      key: 'harbor', spec, scene, camera, handle, props, sky, flames,
+      anim(t) { flickerFlames(flames, t); },
+      torchLights: [{ pos: HARBOR_TORCH.slice(), color: '#ffb066', intensity: 1.0 }],
+    };
+  }
+
+  /* ════════════ 셀 구성 · 렌더 ════════════ */
+  const cells = [buildStreamCell(), buildPuddleCell(), buildHarborCell()];
+  const cellByKey = {};
+  for (const c of cells) cellByKey[c.key] = c;
+
+  function renderCell(c, t) {
+    const s = c.spec;
+    const gy = H - s.y - s.h;
+    renderer.setViewport(s.x, gy, s.w, s.h);
+    renderer.setScissor(s.x, gy, s.w, s.h);
+    renderer.setClearColor(0x05080d, 1);
+    renderer.clear(true, true, true);
+    renderer.render(c.scene, c.camera);
+  }
+  function renderAt(t) {
+    for (const c of cells) {
+      if (c.handle) c.handle.update(t);
+      if (c.anim) c.anim(t);
+      renderCell(c, t);
+    }
+  }
+
+  /* ════════════ 픽셀 계측 (캔버스 → 2D getImageData) ════════════ */
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabROI(c, roi) {
+    const d = g2d.getImageData(c.spec.x + roi.x, c.spec.y + roi.y, roi.w, roi.h).data;
+    return new Uint8ClampedArray(d);
+  }
+  function statsIn(c, rx, ry, rw, rh) {
+    const img = g2d.getImageData(c.spec.x + rx, c.spec.y + ry, rw, rh).data;
+    let n = 0, sum = 0, sum2 = 0, sat = 0, bright = 0, dark = 0, white = 0, warm = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i], g = img[i + 1], b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 130) bright += 1;
+      if (l < 12) dark += 1;
+      if (l > 150 && mx - mn < 42) white += 1;
+      if (r > g + 22 && g >= b - 4 && r > 105) warm += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), dark: +(dark / n).toFixed(4), white: +(white / n).toFixed(4), warm: +(warm / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+      sum += d / 3; n += 1;
+      if (d / 3 > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+
+  /* ════════════ 첫 렌더 + 정보 ════════════ */
+  renderAt(2.0);
+  captureAll();
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean),
+    cells: {},
+    handles: [],
+  };
+  for (const c of cells) {
+    const h = c.handle; const U = h.uniforms;
+    const full = statsIn(c, 0, 0, c.spec.w, c.spec.h);
+    const water = statsIn(c, c.spec.roi.x, c.spec.roi.y, c.spec.roi.w, c.spec.roi.h);
+    info.cells[c.key] = {
+      preset: h.preset, ko: h.ko, seed: h.seed, stats: h.stats,
+      full, water,
+      waveA: { dir: U.uWaveADir.value.slice(), freq: U.uWaveAParams.value[0], speed: U.uWaveAParams.value[1], amp: U.uWaveAParams.value[2] },
+      waveB: { dir: U.uWaveBDir.value.slice(), freq: U.uWaveBParams.value[0], speed: U.uWaveBParams.value[1], amp: U.uWaveBParams.value[2] },
+      swellAmp: U.uSwellAmp.value,
+      fresnel: U.uFresnel.value.slice(),
+      body: U.uBodyParams.value.slice(),
+      foam: U.uFoamParams.value.slice(),
+      foam2: U.uFoamParams2.value.slice(),
+      lights: h.getLightCount(),
+      torchCount: U.uTorchCount.value,
+      sunDir: U.uSunDir.value.slice(),
+      shaders: h.material.vertexShader === W47.SHADER_SOURCES.vertex && h.material.fragmentShader === W47.SHADER_SOURCES.fragment,
+      transparent: h.material.transparent === true && h.material.depthWrite === false,
+    };
+    info.handles.push({ kind: h.kind, preset: h.preset, stats: h.stats });
+  }
+
+  /* ════════════ 프로브 — 리플 애니메이션 · 프레넬 · 포말 · 젖은 테두리 · 횃불 ════════════ */
+  V.probeMotion = function probeMotion() {
+    V.freeze = true;
+    const out = {};
+    for (const c of cells) {
+      renderCell(c, 2.0); captureAll(); const a = grabROI(c, c.spec.roi);
+      if (c.handle) c.handle.update(2.55);
+      if (c.anim) c.anim(2.55);
+      renderCell(c, 2.55); captureAll(); const b = grabROI(c, c.spec.roi);
+      out[c.key] = diffPixels(a, b);
+    }
+    renderAt(2.0);
+    V.freeze = false;
+    return out;
+  };
+
+  V.probeFresnel = function probeFresnel() {
+    V.freeze = true;
+    const c = cellByKey.stream;
+    const skyVis = c.sky.visible; const propsVis = c.props.visible;
+    const savedPos = c.camera.position.clone();
+    const savedQuat = c.camera.quaternion.clone();
+    c.sky.visible = false; c.props.visible = false;
+    // 깊은 물 중심을 수직에 가깝게 내려다보는 시선
+    c.camera.position.set(0.15, 7.8, 0.9);
+    c.camera.lookAt(0.15, 0.02, -0.4);
+    c.camera.updateMatrixWorld();
+    renderCell(c, 2.0); captureAll();
+    const steep = statsIn(c, 380, 400, 420, 300);
+    // 수면 근처에서 비스듬히(쿼터뷰) 바라보는 시선
+    c.camera.position.set(0.5, 0.62, 5.4);
+    c.camera.lookAt(0.0, -0.35, -3.0);
+    c.camera.updateMatrixWorld();
+    renderCell(c, 2.0); captureAll();
+    const graze = statsIn(c, 380, 470, 420, 240);
+    c.sky.visible = skyVis; c.props.visible = propsVis;
+    c.camera.position.copy(savedPos); c.camera.quaternion.copy(savedQuat); c.camera.updateMatrixWorld();
+    renderAt(2.0);
+    V.freeze = false;
+    return { steep, graze, ratio: +(graze.mean / Math.max(0.5, steep.mean)).toFixed(3) };
+  };
+
+  V.probeFoam = function probeFoam() {
+    V.freeze = true;
+    const out = {};
+    for (const key of ['stream', 'puddle']) {
+      const c = cellByKey[key]; const U = c.handle.uniforms;
+      renderCell(c, 2.0); captureAll(); const on = grabROI(c, c.spec.roi); const stOn = statsIn(c, c.spec.roi.x, c.spec.roi.y, c.spec.roi.w, c.spec.roi.h);
+      const prev = U.uFoamParams.value[0]; U.uFoamParams.value[0] = 0;
+      renderCell(c, 2.0); captureAll(); const off = grabROI(c, c.spec.roi); const stOff = statsIn(c, c.spec.roi.x, c.spec.roi.y, c.spec.roi.w, c.spec.roi.h);
+      U.uFoamParams.value[0] = prev;
+      renderCell(c, 2.0); captureAll();
+      out[key] = { whiteOn: stOn.white, whiteOff: stOff.white, whiteDelta: +(stOn.white - stOff.white).toFixed(4), diff: diffPixels(on, off) };
+    }
+    V.freeze = false;
+    return out;
+  };
+
+  V.probeWet = function probeWet() {
+    V.freeze = true;
+    const out = {};
+    for (const key of ['stream', 'puddle']) {
+      const c = cellByKey[key]; const U = c.handle.uniforms;
+      renderCell(c, 2.0); captureAll(); const on = grabROI(c, c.spec.roi);
+      const prev = U.uFoamParams2.value[3]; U.uFoamParams2.value[3] = 0;
+      renderCell(c, 2.0); captureAll(); const off = grabROI(c, c.spec.roi);
+      U.uFoamParams2.value[3] = prev;
+      renderCell(c, 2.0); captureAll();
+      out[key] = diffPixels(on, off);
+    }
+    V.freeze = false;
+    return out;
+  };
+
+  V.probeTorch = function probeTorch() {
+    V.freeze = true;
+    const out = {};
+    for (const key of ['stream', 'puddle', 'harbor']) {
+      const c = cellByKey[key]; const h = c.handle;
+      if (!c.torchLights || !c.torchLights.length) continue;
+      renderCell(c, 2.0); captureAll(); const on = grabROI(c, c.spec.roi); const stOn = statsIn(c, c.spec.roi.x, c.spec.roi.y, c.spec.roi.w, c.spec.roi.h);
+      h.setLights([]);
+      renderCell(c, 2.0); captureAll(); const off = grabROI(c, c.spec.roi); const stOff = statsIn(c, c.spec.roi.x, c.spec.roi.y, c.spec.roi.w, c.spec.roi.h);
+      h.setLights(c.torchLights);
+      renderCell(c, 2.0); captureAll();
+      out[key] = { diff: diffPixels(on, off), warmOn: stOn.warm, warmOff: stOff.warm, warmDelta: +(stOn.warm - stOff.warm).toFixed(4) };
+    }
+    V.freeze = false;
+    return out;
+  };
+
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    for (const c of cells) {
+      const h = c.handle;
+      const rep = h.dispose();
+      const rep2 = h.dispose();
+      out.reports.push({
+        preset: c.key, report: rep, same: rep === rep2, children: h.group.children.length,
+        isDisposed: h.isDisposed(), stats: h.stats,
+      });
+      if (rep2 !== rep) out.secondIdentical = false;
+      if (!h.isDisposed()) out.allDisposed = false;
+    }
+    return out;
+  };
+
+  V.renderAt = renderAt;
+  V._debug = { cells, cellByKey, renderCell, renderAt, statsIn, captureAll, grabROI, diffPixels, renderer };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) {
+      const t = 1.6 + (performance.now() / 1000) * 0.55;
+      renderAt(t);
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
