@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_v48 cutscene + arena preview — 3D 컷신 카메라 감독 · 보스 아레나 금빛 마법진</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #030407; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none;
+    font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; color: #f3ece0; }
+  #title { position: absolute; left: 26px; top: 18px; max-width: 640px; font-size: 19px; font-weight: 800; letter-spacing: -0.02em;
+    text-shadow: 0 2px 6px #000, 0 0 18px rgba(0,0,0,0.95); }
+  #title small { display: block; margin-top: 4px; color: #b7a98f; font-size: 12px; font-weight: 500; letter-spacing: 0; line-height: 1.5; }
+  #camHud { position: absolute; left: 26px; bottom: 20px; padding: 7px 11px; border-radius: 7px;
+    background: rgba(8, 7, 6, 0.66); border: 1px solid rgba(214, 176, 96, 0.35); color: #e9dcc0;
+    font-size: 12px; line-height: 1.55; letter-spacing: 0.01em; text-shadow: 0 1px 2px #000;
+    font-variant-numeric: tabular-nums; }
+  #camHud b { color: #ffd98a; font-weight: 700; }
+  /* 보스 이름·체력 바 (레퍼런스 IMG_3574 상단) */
+  #bossBar { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); width: 520px; text-align: center; }
+  #bossBar .name { font-size: 15px; font-weight: 800; letter-spacing: 0.02em; color: #ffe7d6;
+    text-shadow: 0 1px 4px #000, 0 0 14px rgba(255, 60, 30, 0.45); }
+  #bossBar .name span { color: #ff6a4d; margin: 0 8px; }
+  #bossBar .hp { margin-top: 5px; height: 12px; border-radius: 3px; background: rgba(16, 8, 8, 0.82);
+    border: 1px solid rgba(255, 110, 80, 0.45); box-shadow: 0 2px 10px rgba(0,0,0,0.6); overflow: hidden; }
+  #bossBar .hp i { display: block; height: 100%; width: 74%;
+    background: linear-gradient(90deg, #8e1408, #e0321c 55%, #ff6a3d); box-shadow: 0 0 12px rgba(255, 70, 40, 0.65); }
+  #bossBar .phase { margin-top: 4px; font-size: 11px; color: #e2b48c; letter-spacing: 0.12em; }
+  /* 우측 하단 대사창 (레퍼런스 IMG_3574 — 화자 + SKIP + 본문) */
+  #dialog { position: absolute; right: 34px; bottom: 34px; width: 480px; padding: 15px 20px 17px;
+    border-radius: 10px; background: linear-gradient(180deg, rgba(10, 11, 16, 0.88), rgba(6, 7, 10, 0.92));
+    border: 1px solid rgba(214, 176, 96, 0.35); box-shadow: 0 8px 30px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255, 224, 160, 0.08); }
+  #dialog .head { display: flex; justify-content: space-between; align-items: baseline; }
+  #dialog .speaker { color: #ffd98a; font-size: 16px; font-weight: 800; letter-spacing: 0.01em; }
+  #dialog .skip { color: #b9a98a; font-size: 11.5px; font-weight: 700; letter-spacing: 0.14em; }
+  #dialog .skip::after { content: " ▶▏"; color: #ffcf7a; }
+  #dialog .text { margin-top: 8px; color: #f2ede4; font-size: 15.5px; line-height: 1.62; font-weight: 500; word-break: keep-all; }
+  #dialog .bar { margin-top: 10px; height: 2px; background: rgba(255, 220, 150, 0.14); border-radius: 2px; overflow: hidden; }
+  #dialog .bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #c99a3e, #ffe3a1); }
+  #dialog.hidden { display: none; }
+  #foot { position: absolute; right: 24px; top: 22px; color: #b7a98f; font-size: 12px; letter-spacing: 0.01em; text-align: right;
+    text-shadow: 0 1px 4px #000, 0 0 10px rgba(0,0,0,0.9); line-height: 1.55; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.8 — 3D 컷신 카메라 감독 · 보스 아레나 금빛 마법진 미리보기 (1920×1080)
+     · 실제 three.js r147 WebGL2 + 실제 모듈(darkchoco_cutscene_v48.js · darkchoco_arena_v48.js)로 렌더
+     · 컷신: azgoras_entrance (아즈고라스 등장) t=4.6s — 측면 로우앵글 푸시인 · 셰이크 · 자막 콜백(아즈고라스)
+     · 아레나: createBossArena (abyss_avatar 프리셋 · phase 2) = 금빛 방사형 마법진 + 회전 룬 링 + 붉은 보스 웨이브 링 (드로우콜 3)
+              + createTargetHighlightRing × 3 (보스·주인공·원거리 — 각 드로우콜 1)
+     qa/smoke_darkchoco_v48_cutscene_arena.py 가 1컷 저장 + 검증 -->
+<div id="hud">
+  <div id="title">다크초코 3D 엔진 v4.8 — 3D 컷신 카메라 감독 · 보스 아레나 금빛 마법진
+    <small>azgoras_entrance 컷신 t=4.6s (cubic 푸시인 · 셰이크 · 자막 콜백) · 금빛 방사형 마법진 + 회전 룬 링 + 붉은 웨이브 링</small>
+  </div>
+  <div id="foot">
+    darkchoco_cutscene_v48.js · darkchoco_arena_v48.js<br>
+    three.js r147 · WebGL2 · 1920×1080
+  </div>
+  <div id="bossBar">
+    <div class="name">불타는 심연의 군주<span>·</span>아즈고라스</div>
+    <div class="hp"><i></i></div>
+    <div class="phase">PHASE 2 · 심연의 제단</div>
+  </div>
+  <div id="camHud"></div>
+  <div id="dialog" class="hidden">
+    <div class="head"><span class="speaker"></span><span class="skip">SKIP</span></div>
+    <div class="text"></div>
+    <div class="bar"><i></i></div>
+  </div>
+</div>
+<script type="module">
+import {
+  MODULE_ID as CS_ID, MODULE_VERSION as CS_VER, SEQUENCE_IDS, SEQUENCES,
+  evaluateCutscene, createCutsceneDirector,
+} from '../src/dungeon/darkchoco_cutscene_v48.js';
+import {
+  MODULE_ID as AR_ID, MODULE_VERSION as AR_VER, ARENA_PRESETS,
+  createBossArena, createTargetHighlightRing,
+} from '../src/dungeon/darkchoco_arena_v48.js';
+
+const V = window.__V48 = {
+  ready: false, error: null, stage: 'boot', checks: [], info: null, post: null, glError: -1,
+  threeRev: (window.THREE && window.THREE.REVISION) || 'none',
+  csId: CS_ID, csVer: CS_VER, arId: AR_ID, arVer: AR_VER,
+};
+function check(name, ok, detail) {
+  V.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) });
+}
+
+try {
+  const THREE = window.THREE;
+  if (!THREE) throw new Error('THREE global missing (three.min.js r147 load failed)');
+  if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+
+  const W = 1920, H = 1080;
+  const T_CAPTURE = 4.6;          // azgoras_entrance — 측면 로우앵글 푸시인 구간(자막 2: 아즈고라스)
+  const T_ARENA = 2.35;           // 마법진·룬 회전 · 웨이브 위상
+  const ARENA_RADIUS = 9.4;
+  const ARENA_PHASE = 2;
+
+  /* ════════════════════════ 렌더러 ════════════════════════ */
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  if (THREE.sRGBEncoding !== undefined && 'outputEncoding' in renderer) renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x04060b);
+  scene.fog = new THREE.FogExp2(0x0a111c, 0.014);
+
+  const camera = new THREE.PerspectiveCamera(46, W / H, 0.1, 260);
+  camera.position.set(12.5, 11.0, 17.5);
+  camera.lookAt(0, 1.8, -0.5);
+  camera.updateMatrixWorld(true);
+  const basePose = { p: camera.position.toArray(), q: camera.quaternion.toArray(), fov: camera.fov };
+  const controls = { enabled: true }; // 본편 OrbitControls 등 조작 잠금 계약 검증용
+
+  /* ════════════════════════ 조명 — 차가운 심연(파랑) 바탕 + 금빛 마법진 + 붉은 보스 림 ════════════════════════ */
+  scene.add(new THREE.HemisphereLight(0x6680b2, 0x0c0c10, 0.78));
+  const moon = new THREE.DirectionalLight(0xb2c8ee, 1.08);
+  moon.position.set(-14, 24, 10);
+  moon.castShadow = true;
+  moon.shadow.mapSize.set(2048, 2048);
+  moon.shadow.camera.left = -20; moon.shadow.camera.right = 20;
+  moon.shadow.camera.top = 20; moon.shadow.camera.bottom = -20;
+  moon.shadow.camera.near = 2; moon.shadow.camera.far = 80;
+  moon.shadow.bias = -0.0009; moon.shadow.normalBias = 0.06;
+  scene.add(moon);
+  const rimCool = new THREE.DirectionalLight(0x7a9be0, 0.72);
+  rimCool.position.set(9, 7, -13);
+  scene.add(rimCool);
+  const goldLight = new THREE.PointLight(0xffbe6a, 0.92, 26, 1.8);
+  goldLight.position.set(0, 2.0, 0.4);
+  scene.add(goldLight);
+  const redBack = new THREE.PointLight(0xff341e, 1.9, 18, 1.8);
+  redBack.position.set(0, 3.1, -2.4);
+  scene.add(redBack);
+  const heroLight = new THREE.PointLight(0xffd28a, 0.6, 10, 1.8);
+  heroLight.position.set(1.5, 1.5, 2.9);
+  scene.add(heroLight);
+
+  /* ════════════════════════ 바닥 — 어두운 석판 (절차 CanvasTexture) ════════════════════════ */
+  function makeSlateTexture() {
+    const size = 512;
+    const cv = document.createElement('canvas');
+    cv.width = size; cv.height = size;
+    const ctx = cv.getContext('2d');
+    let s = 0x51a7e123;
+    const rnd = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    ctx.fillStyle = '#141922';
+    ctx.fillRect(0, 0, size, size);
+    // 큰 판석 격자 (열마다 어긋난 줄눈)
+    const rows = 6, cols = 4;
+    for (let r = 0; r < rows; r += 1) {
+      const y0 = (r / rows) * size;
+      const off = (r % 2) * (size / cols / 2);
+      for (let c = -1; c <= cols; c += 1) {
+        const x0 = (c / cols) * size + off;
+        const w = size / cols, h = size / rows;
+        const v = 34 + Math.floor(rnd() * 22);
+        ctx.fillStyle = `rgb(${v + 4},${v + 8},${v + 16})`;
+        ctx.fillRect(x0 + 2, y0 + 2, w - 4, h - 4);
+        ctx.strokeStyle = 'rgba(3,5,8,0.85)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x0 + 1.5, y0 + 1.5, w - 3, h - 3);
+        // 미세 균열·마모
+        ctx.strokeStyle = 'rgba(8,11,16,0.55)';
+        ctx.lineWidth = 1.1;
+        for (let k = 0; k < 3; k += 1) {
+          const sx = x0 + 8 + rnd() * (w - 16), sy = y0 + 8 + rnd() * (h - 16);
+          ctx.beginPath(); ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + (rnd() - 0.5) * 34, sy + (rnd() - 0.5) * 26);
+          ctx.stroke();
+        }
+        if (rnd() > 0.62) {
+          ctx.fillStyle = 'rgba(120,138,170,0.07)';
+          ctx.fillRect(x0 + 6 + rnd() * (w - 30), y0 + 6 + rnd() * (h - 30), 12 + rnd() * 24, 4 + rnd() * 8);
+        }
+      }
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(7, 7);
+    tex.anisotropy = 4;
+    if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+  const floorMat = new THREE.MeshStandardMaterial({ map: makeSlateTexture(), color: 0xb2c0d6, roughness: 0.8, metalness: 0.06 });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(110, 110), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  floor.name = 'arenaFloor';
+  scene.add(floor);
+
+  /* ════════════════════════ 배경 — 심연 제단(옥좌 · 부서진 기둥 · 부유 석판) ════════════════════════ */
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x1b1e28, roughness: 0.9, metalness: 0.05 });
+  const stoneMat2 = new THREE.MeshStandardMaterial({ color: 0x24222b, roughness: 0.86, metalness: 0.08 });
+  // 옥좌
+  {
+    const throne = new THREE.Group();
+    const back = new THREE.Mesh(new THREE.BoxGeometry(2.6, 4.6, 0.5), stoneMat);
+    back.position.set(0, 2.6, 0); back.castShadow = true; throne.add(back);
+    const sp1 = new THREE.Mesh(new THREE.BoxGeometry(0.34, 5.6, 0.34), stoneMat2); sp1.position.set(-1.45, 2.8, 0.05); throne.add(sp1);
+    const sp2 = sp1.clone(); sp2.position.x = 1.45; throne.add(sp2);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.4, 0.6), stoneMat); top.position.set(0, 5.35, 0.05); throne.add(top);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.4, 1.3), stoneMat2); seat.position.set(0, 1.0, 0.55); throne.add(seat);
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.0, 1.2), stoneMat); armL.position.set(-1.15, 1.45, 0.5); throne.add(armL);
+    const armR = armL.clone(); armR.position.x = 1.15; throne.add(armR);
+    throne.position.set(0, 0.08, -2.6);
+    scene.add(throne);
+  }
+  // 부서진 기둥들
+  for (const [x, z, h, tilt] of [[-8.5, -4.2, 5.4, 0.05], [-11.2, -7.0, 7.2, -0.07], [8.8, -4.6, 6.1, -0.04], [11.4, -7.6, 7.8, 0.06], [-4.6, -10.5, 6.4, 0.03], [5.2, -10.8, 5.2, -0.05], [0.2, -14.5, 9.0, 0.0]]) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.72, h, 10), stoneMat);
+    col.position.set(x, h / 2, z);
+    col.rotation.z = tilt;
+    col.castShadow = true;
+    scene.add(col);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.36, 1.5), stoneMat2);
+    cap.position.set(x, h + 0.1, z);
+    cap.rotation.z = tilt;
+    scene.add(cap);
+  }
+  // 부유하는 깨진 석판(레퍼런스 IMG_3574·IMG_3573)
+  {
+    let s = 0x2f6e2b1;
+    const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+    for (let i = 0; i < 16; i += 1) {
+      const ang = (i / 16) * Math.PI * 2 + rnd() * 0.5;
+      const rad = 9 + rnd() * 9;
+      const w = 0.8 + rnd() * 1.8, h = 0.6 + rnd() * 1.6, d = 0.5 + rnd() * 1.2;
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), stoneMat);
+      slab.position.set(Math.sin(ang) * rad, 3.2 + rnd() * 8.5, Math.cos(ang) * rad - 4.0);
+      slab.rotation.set(rnd() * 1.4, rnd() * 3.14, rnd() * 1.4);
+      scene.add(slab);
+    }
+  }
+
+  /* ════════════════════════ 보스 — 아즈고라스 (절차 메시, 약 3.9m) ════════════════════════ */
+  function buildAzgoras() {
+    const g = new THREE.Group();
+    g.name = 'bossAzgoras';
+    const robeMat = new THREE.MeshStandardMaterial({ color: 0x130a0e, roughness: 0.8, metalness: 0.2 });
+    const armorMat = new THREE.MeshStandardMaterial({ color: 0x261c20, roughness: 0.4, metalness: 0.85 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x7a1c12, roughness: 0.48, metalness: 0.6, emissive: 0x3c0904, emissiveIntensity: 1.25 });
+    const bladeMat = new THREE.MeshStandardMaterial({ color: 0x3b3942, roughness: 0.28, metalness: 0.95 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff3a1c });
+    // 발치 어두운 장막
+    const skirt = new THREE.Mesh(new THREE.ConeGeometry(1.22, 2.5, 20, 1, true), robeMat);
+    skirt.position.y = 1.25; skirt.castShadow = true; g.add(skirt);
+    const skirt2 = new THREE.Mesh(new THREE.ConeGeometry(0.92, 1.9, 16), robeMat);
+    skirt2.position.y = 1.75; g.add(skirt2);
+    // 흉갑
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(0.6, 18, 14), armorMat);
+    torso.scale.set(1.08, 0.98, 0.78); torso.position.y = 2.74; torso.castShadow = true; g.add(torso);
+    const chest = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), trimMat);
+    chest.position.set(0, 2.78, 0.54); chest.scale.set(1, 1.25, 0.5); g.add(chest);
+    // 견갑
+    for (const sx of [-1, 1]) {
+      const p = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), armorMat);
+      p.scale.set(1.25, 0.72, 1.05); p.position.set(sx * 0.86, 3.02, 0); p.castShadow = true; g.add(p);
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.72, 8), armorMat);
+      spike.position.set(sx * 1.06, 3.42, -0.02); spike.rotation.z = sx * -0.5; g.add(spike);
+    }
+    // 투구·뿔·붉은 눈
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), armorMat);
+    helm.scale.set(0.95, 1.12, 0.98); helm.position.y = 3.42; helm.castShadow = true; g.add(helm);
+    const jaw = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.34, 8), armorMat);
+    jaw.position.set(0, 3.2, 0.16); jaw.rotation.x = 0.5; g.add(jaw);
+    for (const sx of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.07, 8, 14, Math.PI * 1.25), armorMat);
+      horn.position.set(sx * 0.34, 3.62, -0.02);
+      horn.rotation.set(Math.PI / 2, 0, sx > 0 ? -0.35 : Math.PI + 0.35);
+      g.add(horn);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), eyeMat);
+      eye.position.set(sx * 0.125, 3.44, 0.305); g.add(eye);
+    }
+    // 왕관 가시
+    for (let i = -2; i <= 2; i += 1) {
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.34 - Math.abs(i) * 0.05, 6), armorMat);
+      crown.position.set(i * 0.13, 3.82, -0.02); g.add(crown);
+    }
+    // 거대 대검 (오른손, 검끝 아래로)
+    const sword = new THREE.Group();
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.7, 0.055), bladeMat);
+    blade.position.y = -1.25; blade.castShadow = true; sword.add(blade);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.42, 4), bladeMat);
+    tip.position.y = -2.8; tip.rotation.y = Math.PI / 4; tip.rotation.x = Math.PI; sword.add(tip);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.12, 0.16), trimMat);
+    guard.position.y = 0.14; sword.add(guard);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.62, 8), armorMat);
+    grip.position.y = 0.48; sword.add(grip);
+    const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), trimMat);
+    pommel.position.y = 0.84; sword.add(pommel);
+    sword.position.set(1.18, 2.42, 0.36);
+    sword.rotation.z = -0.16; sword.rotation.x = 0.08;
+    g.add(sword);
+    // 왼손 — 뻗은 손톱
+    const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.13, 1.25, 8), armorMat);
+    armL.position.set(-0.98, 2.3, 0.16); armL.rotation.z = 0.32; armL.rotation.x = -0.35; g.add(armL);
+    for (let i = 0; i < 3; i += 1) {
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.34, 6), bladeMat);
+      claw.position.set(-1.22 + i * 0.1, 1.62, 0.5); claw.rotation.x = 2.5; g.add(claw);
+    }
+    // 뒤로 번지는 붉은 장막
+    const cape = new THREE.Mesh(new THREE.ConeGeometry(1.05, 2.6, 12, 1, true, 0, Math.PI * 1.1), robeMat);
+    cape.position.set(0, 2.35, -0.28); cape.rotation.y = Math.PI * 0.95; g.add(cape);
+    return g;
+  }
+  const boss = buildAzgoras();
+  boss.position.set(0, 0, -0.7);
+  scene.add(boss);
+
+  /* ════════════════════════ 주인공 — 아셀 (약 1.85m) ════════════════════════ */
+  function buildHero() {
+    const g = new THREE.Group();
+    g.name = 'heroAsel';
+    const cloakMat = new THREE.MeshStandardMaterial({ color: 0x2c3648, roughness: 0.78, metalness: 0.12 });
+    const armor = new THREE.MeshStandardMaterial({ color: 0x565d6c, roughness: 0.38, metalness: 0.85 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xc8a284, roughness: 0.7 });
+    const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.46, 1.18, 12, 1, true), cloakMat);
+    cloak.position.y = 0.62; cloak.castShadow = true; g.add(cloak);
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.25, 0.62, 10), armor);
+    torso.position.y = 1.2; torso.castShadow = true; g.add(torso);
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.04, 6, 14), new THREE.MeshStandardMaterial({ color: 0x6a4a22, roughness: 0.6, metalness: 0.3 }));
+    belt.rotation.x = Math.PI / 2; belt.position.y = 0.95; g.add(belt);
+    for (const sx of [-1, 1]) {
+      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), armor);
+      pad.position.set(sx * 0.3, 1.46, 0); pad.scale.set(1.1, 0.8, 1); g.add(pad);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.72, 8), armor);
+      leg.position.set(sx * 0.12, 0.36, 0); g.add(leg);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.06, 0.56, 8), armor);
+      arm.position.set(sx * 0.36, 1.15, 0.04); arm.rotation.z = sx * 0.12; g.add(arm);
+    }
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), skin);
+    head.position.y = 1.7; g.add(head);
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.185, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), new THREE.MeshStandardMaterial({ color: 0x1d1b22, roughness: 0.8 }));
+    hair.position.set(0, 1.73, -0.02); g.add(hair);
+    // 검 (오른손, 앞으로 겨눔)
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.055, 1.15, 0.02), new THREE.MeshStandardMaterial({ color: 0xb9c2d4, roughness: 0.25, metalness: 0.95 }));
+    blade.position.set(0.48, 1.22, 0.42); blade.rotation.x = 0.85; blade.rotation.z = -0.12; blade.castShadow = true; g.add(blade);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.045, 0.05), new THREE.MeshStandardMaterial({ color: 0x9a7a36, roughness: 0.4, metalness: 0.8 }));
+    guard.position.set(0.5, 0.82, 0.4); guard.rotation.x = 0.6; g.add(guard);
+    // 방패 (왼손)
+    const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.05, 16), armor);
+    shield.rotation.x = Math.PI / 2; shield.rotation.z = 0.25; shield.position.set(-0.42, 1.05, 0.26); g.add(shield);
+    return g;
+  }
+  const hero = buildHero();
+  hero.position.set(0.62, 0, 2.3);
+  hero.rotation.y = Math.PI - 0.16; // 보스(옥좌)를 바라봄
+  scene.add(hero);
+
+  /* ════════════════════════ v4.8 아레나 모듈 — 금빛 마법진 + 룬 링 + 붉은 웨이브 링 ════════════════════════ */
+  const arena = createBossArena(THREE, { preset: 'abyss_avatar', radius: ARENA_RADIUS, phase: ARENA_PHASE, intensity: 1.0 });
+  scene.add(arena.group);
+  arena.update(T_ARENA);
+
+  const highlights = [
+    createTargetHighlightRing(THREE, { radius: 1.35, x: 0, z: -0.7, y: 0.04, pulseHz: 1.6, intensity: 1.15 }),
+    createTargetHighlightRing(THREE, { radius: 0.62, x: 0.62, z: 2.3, y: 0.035, pulseHz: 2.2, intensity: 1.0 }),
+    createTargetHighlightRing(THREE, { radius: 0.8, x: -4.35, z: 0.5, y: 0.035, pulseHz: 1.9, intensity: 0.95 }),
+  ];
+  for (const h of highlights) { scene.add(h.group); h.update(T_ARENA); }
+
+  // 원거리 적 실루엣(하이라이트 링 대상 3호)
+  {
+    const foe = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.5, 10), new THREE.MeshStandardMaterial({ color: 0x241317, roughness: 0.8, metalness: 0.2 }));
+    body.position.y = 0.75; foe.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshStandardMaterial({ color: 0x2c1a1c, roughness: 0.7, metalness: 0.4 }));
+    head.position.y = 1.62; foe.add(head);
+    for (const sx of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff4a2a }));
+      eye.position.set(sx * 0.07, 1.64, 0.18); foe.add(eye);
+    }
+    foe.position.set(-4.35, 0, 0.5); foe.rotation.y = 0.6;
+    scene.add(foe);
+  }
+
+  /* ════════════════════════ v4.8 컷신 감독 — azgoras_entrance @ T_CAPTURE ════════════════════════ */
+  const subtitleLog = [];
+  function paintSubtitle(p) {
+    const box = document.getElementById('dialog');
+    if (!p) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    box.querySelector('.speaker').textContent = p.speaker;
+    box.querySelector('.text').textContent = p.text;
+    box.querySelector('.bar i').style.width = (Math.round(p.progress * 1000) / 10) + '%';
+    V.subtitleOnScreen = { speaker: p.speaker, text: p.text, sequenceId: p.sequenceId, index: p.index };
+  }
+  const director = createCutsceneDirector(THREE, {
+    camera, controls,
+    onSubtitle: (p) => { subtitleLog.push(p ? { speaker: p.speaker, index: p.index, text: p.text } : null); paintSubtitle(p); },
+    onComplete: (c) => { V.completedEvent = c; },
+  });
+  V.director = director; V.arena = arena; V.highlights = highlights; V.camera = camera; V.controls = controls;
+  V.scene = scene; V.renderer = renderer;
+
+  const playInfo = director.play('azgoras_entrance');
+  // 실제 update(dt) 경로로 0.1s × 46스텝 진행 → onSubtitle(나레이션 → null → 아즈고라스) 로그 확보 후 정확히 T_CAPTURE 로 스냅
+  for (let i = 0; i < Math.round(T_CAPTURE * 10); i += 1) director.update(0.1);
+  director.seek(T_CAPTURE);
+  V.playInfo = playInfo;
+
+  // 화면 카메라 HUD
+  function paintCamHud() {
+    const st = director.getState();
+    const p = camera.position;
+    document.getElementById('camHud').innerHTML =
+      `<b>${st.id}</b> · t=${st.time.toFixed(2)}s / ${st.duration}s · progress ${(st.progress * 100).toFixed(1)}%<br>` +
+      `camera (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}) · FOV ${camera.fov.toFixed(1)}° · roll ${st.pose.roll.toFixed(3)} rad<br>` +
+      `controls.enabled=${controls.enabled} · arena phase ${arena.getState().phase} · draw calls 3 + 1×${highlights.length}`;
+  }
+  paintCamHud();
+
+  /* ════════════════════════ 렌더 ════════════════════════ */
+  renderer.render(scene, camera);
+  const gl = renderer.getContext();
+  V.glError = gl.getError();
+  V.webgl2 = (typeof WebGL2RenderingContext !== 'undefined') && (gl instanceof WebGL2RenderingContext);
+  V.threeRev = THREE.REVISION;
+
+  function pixelStats() {
+    renderer.render(scene, camera);
+    const w = renderer.domElement.width, h = renderer.domElement.height;
+    const buf = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    let gold = 0, red = 0, dark = 0, bright = 0, n = 0;
+    for (let y = 0; y < h; y += 2) {
+      for (let x = 0; x < w; x += 2) {
+        const i = (y * w + x) * 4;
+        const r = buf[i], g2 = buf[i + 1], b = buf[i + 2];
+        n += 1;
+        if (r > 120 && g2 > 78 && b < 130 && r > b + 45 && g2 > b + 12) gold += 1;
+        if (r > 105 && r > g2 * 1.75 && r > b * 1.75) red += 1;
+        if (r + g2 + b < 78) dark += 1;
+        if (r + g2 + b > 560) bright += 1;
+      }
+    }
+    return { sampled: n, gold, red, dark, bright, goldPct: +(gold / n * 100).toFixed(2), redPct: +(red / n * 100).toFixed(2), darkPct: +(dark / n * 100).toFixed(2) };
+  }
+
+  const ev = evaluateCutscene(SEQUENCES.azgoras_entrance, T_CAPTURE);
+  const px = pixelStats();
+  V.info = {
+    ready: true, threeRev: THREE.REVISION, webgl2: V.webgl2, glError: V.glError, programErrors: 0,
+    captureT: T_CAPTURE, arenaT: T_ARENA, arenaRadius: ARENA_RADIUS,
+    director: { id: director.getActiveId(), time: director.getTime(), fov: camera.fov, pos: camera.position.toArray(), look: ev.look, evalPos: ev.position, playing: director.isPlaying(), controlsEnabled: controls.enabled },
+    subtitle: director.getSubtitle() ? { speaker: director.getSubtitle().speaker, text: director.getSubtitle().text, index: director.getSubtitle().index } : null,
+    arena: { children: arena.group.children.length, stats: arena.stats, phase: arena.getState().phase, time: arena.getState().time },
+    highlights: highlights.map((h) => h.stats),
+    pixels: px,
+    renderCalls: renderer.info.render.calls, renderTriangles: renderer.info.render.triangles,
+  };
+  V.pixels = px;
+  V.ready = true;
+
+  /* ════════════════════════ postChecks — 캡처 후 상태 검증 ════════════════════════ */
+  V.postChecks = function postChecks() {
+    V.checks = [];
+    const cam = camera;
+
+    /* 1) 캡처 상태 (컷신 재생 중 · 자막 · 카메라 자세) */
+    check('컷신 재생 중 · id azgoras_entrance', director.isPlaying() && director.getActiveId() === 'azgoras_entrance');
+    check('컷신 재생 중 controls 잠금(enabled=false)', controls.enabled === false && director.getState().locked === true);
+    check('컷신 t=4.6 · FOV ≈ 40.6', Math.abs(director.getTime() - T_CAPTURE) < 1e-6 && Math.abs(cam.fov - (42 + (34 - 42) * ev.eased)) < 1e-6);
+    const expPos = ev.position;
+    const off = cam.position.toArray().map((v, i) => v - expPos[i]);
+    check('카메라 위치 = evaluateCutscene + 셰이크(≤ maxShake)', off.every((d) => Math.abs(d) <= 0.42 + 1e-5) && off.some((d) => Math.abs(d) > 1e-4), off.map((v) => v.toFixed(3)).join(','));
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    const want = new THREE.Vector3(ev.look[0], ev.look[1], ev.look[2]).sub(cam.position).normalize();
+    check('카메라 시선 = 키프레임 look (lookAt)', fwd.dot(want) > 0.9995);
+    const sub = director.getSubtitle();
+    check('자막 2 활성: 화자 아즈고라스 · 본문 일치', !!sub && sub.speaker === '아즈고라스' && sub.speakerId === 'azgorath' && sub.index === 1 && sub.text.includes('검은 소금의 채무'));
+    const domSpeaker = document.querySelector('#dialog .speaker').textContent;
+    const domText = document.querySelector('#dialog .text').textContent;
+    check('자막 DOM = onSubtitle 콜백 페이로드', domSpeaker === '아즈고라스' && domText === sub.text && !document.getElementById('dialog').classList.contains('hidden'));
+    check('onSubtitle 로그: null → 나레이션 → 아즈고라스 (3회)', subtitleLog.length === 3 && subtitleLog[0] && subtitleLog[0].speaker === '나레이션' && subtitleLog[1] === null && subtitleLog[2] && subtitleLog[2].speaker === '아즈고라스');
+
+    /* 2) 아레나 구성 · 유니폼 · 드로우콜 */
+    check('아레나: 프리셋 abyss_avatar · radius 9.4 · phase 2', arena.config.preset === 'abyss_avatar' && arena.config.radius === ARENA_RADIUS && arena.getState().phase === ARENA_PHASE);
+    check('아레나: 메시 3개 (마법진·룬·웨이브) · 이름 순서', arena.group.children.length === 3 && arena.group.children.map((m) => m.name).join(',') === 'arenaSigil,arenaRunes,arenaWave');
+    check('아레나: 3 재질 모두 ShaderMaterial · 가산 · 깊이쓰기 off', arena.group.children.every((m) => m.material.isShaderMaterial && m.material.transparent && m.material.depthWrite === false && m.material.blending === THREE.AdditiveBlending));
+    check('아레나: update(2.35) 유니폼 반영(회전각 비영)', arena.uniforms.sigil.uTime.value === T_ARENA && arena.uniforms.runes.uTime.value === T_ARENA && Math.abs(arena.uniforms.sigil.uSigilAngle.value) > 0.1 && Math.abs(arena.uniforms.runes.uRuneAngle.value) > 0.1);
+    check('하이라이트 링 3개 · 각 드로우콜 1', highlights.length === 3 && highlights.every((h) => h.stats.drawCalls === 1 && h.group.children.length === 1));
+    // 실제 WebGL 드로우콜 계수: 아레나만 보이게 하고 렌더 → 정확히 3콜
+    const vis = scene.children.map((o) => o.visible);
+    for (const o of scene.children) if (o !== arena.group) o.visible = false;
+    renderer.render(scene, cam);
+    const arenaCalls = renderer.info.render.calls;
+    for (const o of scene.children) o.visible = false;
+    highlights[0].group.visible = true;
+    renderer.render(scene, cam);
+    const hlCalls = renderer.info.render.calls;
+    for (let i = 0; i < scene.children.length; i += 1) scene.children[i].visible = vis[i];
+    renderer.render(scene, cam);
+    check('실제 렌더 드로우콜: 아레나 3콜 이내 · 하이라이트 링 1콜', arenaCalls === 3 && hlCalls === 1, 'arena=' + arenaCalls + ' hl=' + hlCalls);
+
+    /* 3) 화소 기여 — 금빛 마법진 · 붉은 웨이브 */
+    const px2 = pixelStats();
+    check('화소: 금빛 광원 다수 (goldPct ≥ 3%)', px2.goldPct >= 3.0, px2.goldPct + '%');
+    check('화소: 붉은 웨이브/조명 존재 (redPct ≥ 0.8%)', px2.redPct >= 0.8, px2.redPct + '%');
+    check('화소: 어두운 석판 우세 (darkPct ≥ 35%)', px2.darkPct >= 35, px2.darkPct + '%');
+    V.pixelsAfter = px2;
+
+    /* 4) 컷신 타임라인 — seek 경계값 · skip 복원 · 자연 종료 */
+    check('seek(0) → t=0 · FOV 48 · 자막 없음', director.seek(0) && cam.fov === 48 && director.getSubtitle() === null);
+    check('seek(3.5) → 자막 2 아즈고라스', director.seek(3.5) && director.getSubtitle() && director.getSubtitle().speaker === '아즈고라스');
+    check('seek(6.8) → 푸시인 끝 FOV 34', director.seek(6.8) && Math.abs(cam.fov - 34) < 1e-6);
+    check('seek(7.3) → 자막 3 발렌', director.seek(7.3) && director.getSubtitle() && director.getSubtitle().speaker === '발렌');
+    check('seek(11) → 자막 없음 · 아직 재생 중(자동 종료 없음)', director.seek(11) && director.getSubtitle() === null && director.isPlaying());
+    // skip → 원위치·잠금 해제
+    const skipRes = director.skip();
+    check('skip(): ok · restored · controlsRestored', skipRes.ok === true && skipRes.restored === true && skipRes.controlsRestored === true && skipRes.skipped === true);
+    check('skip() 즉시 카메라 원위치(위치·쿼터니언·FOV) · controls 해제', cam.position.toArray().every((v, i) => Math.abs(v - basePose.p[i]) < 1e-9)
+      && cam.quaternion.toArray().every((v, i) => Math.abs(v - basePose.q[i]) < 1e-9) && cam.fov === basePose.fov && controls.enabled === true && !director.isPlaying());
+    check('skip() 후 자막 DOM 숨김', document.getElementById('dialog').classList.contains('hidden'));
+    // 자연 종료(0.1s 스텝) — 복원 + onComplete
+    director.play('azgoras_entrance', { reducedMotion: true });
+    let steps = 0; let maxFov = 0; let minFov = 999;
+    while (director.isPlaying() && steps < 200) { director.update(0.1); maxFov = Math.max(maxFov, cam.fov); minFov = Math.min(minFov, cam.fov); steps += 1; }
+    check('0.1s 스텝 완주(110~111스텝) · FOV 48→34→40', steps >= 110 && steps <= 111 && Math.abs(maxFov - 48) < 0.1 && Math.abs(minFov - 34) < 0.1 && Math.abs(cam.fov - basePose.fov) < 1e-9);
+    check('자연 종료: onComplete 1회 · controls 복원 · 카메라 원위치', V.completedEvent && V.completedEvent.id === 'azgoras_entrance' && V.completedEvent.duration === 11 && controls.enabled === true
+      && cam.position.toArray().every((v, i) => Math.abs(v - basePose.p[i]) < 1e-9) && cam.fov === basePose.fov);
+    // 미지 입력 무시
+    check('미지 id/잘못된 옵션 play → false · 상태 불변', director.play('no_such_scene') === false && director.play('azgoras_entrance', { bogus: 1 }) === false && !director.isPlaying() && controls.enabled === true);
+
+    // 아레나 페이즈·강도 런타임 변경 후 캡처 상태 복원
+    check('아레나 setPhase(3) → uPhase 1 · waveStrength 1.05', arena.setPhase(3) === 3 && arena.uniforms.sigil.uPhase.value === 1 && arena.uniforms.wave.uWaveStrength.value === 1.05);
+    arena.setPhase(ARENA_PHASE);
+    arena.setIntensity(1.0);
+    arena.update(T_ARENA);
+
+    // 캡처 화면으로 복귀(최종 화면이 캡처와 동일하도록)
+    director.play('azgoras_entrance');
+    director.seek(T_CAPTURE);
+    paintCamHud();
+    renderer.render(scene, cam);
+    const glErr = gl.getError();
+
+    const st = {
+      post: { pixels: px2, arenaCalls, hlCalls, steps, baseRestored: true, checked: V.checks.length },
+    };
+    V.post = st;
+    const out = { checks: V.checks.slice(), stats: st };
+    glErr !== 0 ? check('GL 에러 0', false, glErr) : check('GL 에러 0', true);
+    return out;
+  };
+
+  /* ════════════════════════ disposeAll — 자원 해제 멱등 검증 ════════════════════════ */
+  V.disposeAll = function disposeAll() {
+    const reports = [];
+    for (const [kind, h] of [['boss_arena', arena], ['target_highlight_ring', highlights[0]], ['target_highlight_ring', highlights[1]], ['target_highlight_ring', highlights[2]]]) {
+      const before = { createdGeometries: h.stats.geometries, createdMaterials: h.stats.materials };
+      const rep = h.dispose();
+      const rep2 = h.dispose();
+      const out = {
+        kind, report: rep, stats: before,
+        children: h.group.children.length,
+        isDisposed: h.isDisposed(),
+        secondIdentical: rep2 === rep || JSON.stringify(rep2) === JSON.stringify(rep),
+      };
+      reports.push(out);
+    }
+    const drep = director.dispose();
+    const drep2 = director.dispose();
+    reports.push({
+      kind: 'cutscene_director', report: drep, stats: { createdGeometries: 0, createdMaterials: 0 },
+      children: 0, isDisposed: director.isDisposed(), secondIdentical: drep2.disposed === true && drep2.alreadyDisposed === true,
+    });
+    // dispose 후 렌더: 남은 씬(바닥·보스·주인공) 정상 · 에러 0
+    let renderOk = true;
+    try { renderer.render(scene, camera); } catch (e) { renderOk = false; }
+    const afterGl = gl.getError();
+    return {
+      reports,
+      allDisposed: reports.every((r) => r.report && r.report.disposed === true && r.isDisposed === true),
+      allIdempotent: reports.every((r) => r.secondIdentical === true),
+      leftoverArenaMeshes: arena.group.children.length,
+      leftoverHighlightMeshes: highlights.reduce((n, h) => n + h.group.children.length, 0),
+      cameraRestoredAfterDispose: camera.position.toArray().every((v, i) => Math.abs(v - basePose.p[i]) < 1e-9) && controls.enabled === true,
+      renderOk, glAfter: afterGl,
+    };
+  };
+
+  V.probeGL = function probeGL() { return gl.getError(); };
+} catch (err) {
+  V.error = (err && err.stack) || String(err);
+  console.error('V48 preview boot error:', err);
+}
+</script>
+</body>
+</html>
