@@ -67,6 +67,8 @@ for (const n of NPC_EMOTES) {
     check(`${n.id}_aura_code`, AURA_STD_CODES.includes(n.aura.stdCode));
     check(`${n.id}_aura_mobile`, n.aura.budget.mobile.particles
       <= n.aura.budget.desktop.particles);
+    check(`${n.id}_aura_mobile_meshes`, n.aura.budget.mobile.meshes
+      <= n.aura.budget.desktop.meshes);
     check(`${n.id}_bless_motion`, n.motions.some((m) => m.phase === 'bless'));
   }
 }
@@ -126,6 +128,9 @@ for (const [name, mutate] of [
   ['dup_motion', (c) => { c[0].motions[1].id = c[0].motions[0].id; }],
   ['bad_aura_code', (c) => { c[0].aura.stdCode = 'STEEL_BLADE'; }],
   ['aura_mobile_over', (c) => { c[0].aura.budget.mobile.particles = 99999; }],
+  ['aura_mobile_meshes_over', (c) => {
+    c[0].aura.budget.mobile.meshes = c[0].aura.budget.desktop.meshes + 1;
+  }],
   ['merchant_aura_motion', (c) => {
     c[1].motions[0].auraIntensity = 0.5;
   }],
@@ -141,6 +146,18 @@ for (const [name, mutate] of [
   let threw = false;
   try { r = validateNpcEmotes(c); } catch { threw = true; }
   check(`validate_bad_${name}`, !threw && r.ok === false);
+}
+
+// 회귀: 모바일 메시가 데스크톱 상한을 넘으면 거부, 동일값은 허용
+{
+  const over = clone();
+  over[0].aura.budget.mobile.meshes = over[0].aura.budget.desktop.meshes + 1;
+  const rOver = validateNpcEmotes(over);
+  check('aura_mobile_meshes_over_error', rOver.ok === false
+    && rOver.errors.includes('aura:mobile-over-desktop:meshes'));
+  const equal = clone();
+  equal[0].aura.budget.mobile.meshes = equal[0].aura.budget.desktop.meshes;
+  check('aura_mobile_meshes_equal_ok', validateNpcEmotes(equal).ok === true);
 }
 
 // 거리 → 단계

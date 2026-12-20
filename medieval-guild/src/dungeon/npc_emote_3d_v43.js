@@ -265,6 +265,9 @@ function validateNpc(n, errors) {
     if (a.budget.mobile.particles > a.budget.desktop.particles) {
       errors.push('aura:mobile-over-desktop');
     }
+    if (a.budget.mobile.meshes > a.budget.desktop.meshes) {
+      errors.push('aura:mobile-over-desktop:meshes');
+    }
     if (!phases.has('bless')) errors.push('aura:without-bless-motion');
   }
 }
