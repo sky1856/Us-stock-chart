@@ -77,6 +77,52 @@ bad((it) => { it[0].parts = []; }, 'parts_empty');
 bad((it) => { it[0].footprintM = Number.MAX_VALUE; }, 'footprint_max');
 bad((it) => { it[0].heightM = NaN; }, 'height_nan');
 bad((it) => { it[0].collisionRadiusM = -1; }, 'collision_negative');
+// footprintM=전체 폭: 반경은 절반을 넘을 수 없다 (닷 반례: 폭 0.7m 말뚝 반경 0.7m)
+bad((it) => { it[1].collisionRadiusM = 0.7; }, 'collision_radius_equals_full_width');
+bad((it) => { it[1].collisionRadiusM = 0.350001; }, 'collision_radius_over_half');
+bad((it) => { it[1].collisionRadiusM = Number.MAX_VALUE; }, 'collision_radius_max');
+for (const p of HARBOR_PROPS) {
+  ok(p.collisionRadiusM <= p.footprintM / 2, `collision_le_half_${p.id}`);
+  ok(p.collisionMarginException === undefined, `collision_no_unmarked_margin_${p.id}`);
+}
+{
+  const items = clone(); items[1].collisionRadiusM = 0.35; // 경계값 = 절반은 허용
+  ok(validateHarborProps(items).ok === true, 'collision_radius_half_boundary_ok');
+}
+// 명시 예외: 사유 코드 + 상한 이내 여유만 허용
+{
+  const items = clone();
+  items[1].collisionRadiusM = 0.5;
+  items[1].collisionMarginException = { marginM: 0.15, reasonCode: 'gameplay_clearance' };
+  ok(validateHarborProps(items).ok === true, 'collision_margin_marked_ok');
+}
+bad((it) => {
+  it[1].collisionRadiusM = 0.5;
+  it[1].collisionMarginException = { marginM: 0.15 };
+}, 'collision_margin_no_reason');
+bad((it) => {
+  it[1].collisionRadiusM = 0.5;
+  it[1].collisionMarginException = { marginM: 0.15, reasonCode: 'because' };
+}, 'collision_margin_bad_reason');
+bad((it) => {
+  it[1].collisionRadiusM = 0.7;
+  it[1].collisionMarginException = { marginM: 0.15, reasonCode: 'gameplay_clearance' };
+}, 'collision_margin_radius_beyond_margin');
+bad((it) => {
+  it[1].collisionRadiusM = 0.7;
+  it[1].collisionMarginException = { marginM: 0.36, reasonCode: 'gameplay_clearance' };
+}, 'collision_margin_over_half_footprint');
+bad((it) => {
+  it[1].collisionMarginException = { marginM: 0.15, reasonCode: 'gameplay_clearance' };
+}, 'collision_margin_unnecessary');
+bad((it) => {
+  it[1].collisionRadiusM = 0.5;
+  it[1].collisionMarginException = { marginM: NaN, reasonCode: 'gameplay_clearance' };
+}, 'collision_margin_nan');
+bad((it) => {
+  it[1].collisionRadiusM = 0.5;
+  it[1].collisionMarginException = null;
+}, 'collision_margin_null');
 bad((it) => { it[0].originY = 0.5; }, 'originY_nonzero');
 bad((it) => { it[6].light.intensity = Infinity; }, 'light_infinity');
 bad((it) => { it[0].motion.deterministic = false; }, 'motion_nondet');

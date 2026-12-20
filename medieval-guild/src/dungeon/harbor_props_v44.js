@@ -25,7 +25,14 @@ export const HARBOR_LIMITS = Object.freeze({
   desktopTris: 24000, desktopVerts: 18000, desktopMeshes: 32,
   mobileTris: 12000, mobileVerts: 9000, mobileMeshes: 24,
   maxParts: 24, maxFootprintM: 12, maxHeightM: 14,
+  // footprintM은 전체 폭이다. 충돌 반경은 원칙적으로 폭의 절반을 넘지 않는다.
+  // 별도 여유가 필요하면 collisionMarginException에 사유 코드를 명시해야 하며,
+  // 그 경우에도 여유는 아래 상한과 footprint 절반 중 작은 쪽을 넘을 수 없다.
+  maxCollisionMarginM: 0.5,
 });
+export const COLLISION_MARGIN_REASONS = Object.freeze([
+  'gameplay_clearance', 'hazard_clearance',
+]);
 
 const DISPOSE = Object.freeze({
   sharedCache: 'preserve', instanceOwned: 'dispose_exactly_once',
@@ -219,7 +226,30 @@ export function validateHarborProps(items = HARBOR_PROPS) {
     }
     if (!isFin(x.footprintM) || x.footprintM <= 0 || x.footprintM > HARBOR_LIMITS.maxFootprintM) fail(`footprint_${tag}`);
     if (!isFin(x.heightM) || x.heightM <= 0 || x.heightM > HARBOR_LIMITS.maxHeightM) fail(`height_${tag}`);
-    if (!isFin(x.collisionRadiusM) || x.collisionRadiusM < 0 || x.collisionRadiusM > x.footprintM) fail(`collision_${tag}`);
+    // footprintM=전체 폭이므로 반경 상한은 절반이다(예: 폭 0.7m 말뚝 반경 0.7m=지름 1.4m 거부).
+    // 예외는 collisionMarginException { marginM, reasonCode } 명시 시에만 허용한다.
+    {
+      const half = isFin(x.footprintM) ? x.footprintM / 2 : NaN;
+      let marginM = 0;
+      let marginOk = true;
+      if (x.collisionMarginException !== undefined) {
+        const ex = x.collisionMarginException;
+        if (!isPlainData(ex) || !isFin(ex.marginM) || ex.marginM <= 0
+          || ex.marginM > HARBOR_LIMITS.maxCollisionMarginM
+          || !isFin(half) || ex.marginM > half
+          || !COLLISION_MARGIN_REASONS.includes(ex.reasonCode)) {
+          marginOk = false;
+        } else {
+          marginM = ex.marginM;
+        }
+      }
+      if (!marginOk || !isFin(x.collisionRadiusM) || x.collisionRadiusM < 0
+        || !isFin(half) || x.collisionRadiusM > half + marginM
+        // 예외를 선언했으면 실제로 절반을 넘는 반경이어야 한다(불필요한 예외 거부).
+        || (marginM > 0 && x.collisionRadiusM <= half)) {
+        fail(`collision_${tag}`);
+      }
+    }
     if (x.originY !== 0) fail(`originY_${tag}`);
     if (!isDenseArray(x.parts) || x.parts.length === 0 || x.parts.length > HARBOR_LIMITS.maxParts
       || x.parts.some((p) => !isNonEmptyStr(p)) || new Set(x.parts).size !== x.parts.length) fail(`parts_${tag}`);
