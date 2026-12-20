@@ -251,7 +251,7 @@ CHAR.build_archer = function (rig, add, addW) {
     for (let i = 1; i <= 18; i++) { const p = hoodFn(1, 1 - i / 18); rimPts.push([p[0], p[1], p[2] + 0.005]); }
     addW('HelmetSocket', 'clothGreen', G_taper(rimPts, function (t) { return 0.0130 * (0.8 + 0.35 * Math.sin(t * Math.PI)); }, { seg: 40, rad: 7, uTile: 7, vTile: 1.4, capStart: true, capEnd: true }), '후드 얼굴 테두리 롤');
     // soft crown cap overlapping the band — v4.2 rounded cosine dome (pure-ellipse sections, 10 rings)
-    addW('HelmetSocket', 'clothGreen', G_loft(CHAR.hoodCrownRings(1.820, 1.946, 0.101, 0.116, 0.016, -0.052, 10), 30, { uTile: 2.4, vTile: 1.5, capTop: true }), '후드 정수리 캡 (라운딩)');
+    addW('HelmetSocket', 'clothGreen', G_smooth(G_loft(CHAR.hoodCrownRings(1.820, 1.946, 0.101, 0.116, 0.016, -0.052, 10), 30, { uTile: 2.4, vTile: 1.5, capTop: true }), { tag: 'hood' }), '후드 정수리 캡 (라운딩)');
     // soft drooping peak at the back
     addW('HelmetSocket', 'clothGreen', G_taper([[0, 1.912, -0.052], [0, 1.920, -0.125], [0, 1.898, -0.196], [0, 1.852, -0.242]], function (t) {
       return 0.040 * (1 - 0.86 * Math.pow(t, 1.15)) + 0.005;

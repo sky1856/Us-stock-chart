@@ -1,5 +1,7 @@
 # 다크초코 3D 엔진 v4.2 — 여성 4직업 · 5소켓 장비 탈착 13종 · GLB 애니메이션 + v5.0 알짜 통합 (2026-12-19)
 
+> **v4.3 공유 안내 (2026-12-20)**: 이 폴더의 엔진은 v4.3(`README_v43.md`)으로 갱신되었습니다. v4.2 뷰어 주소 `dark-salt-3d-engine-v4.html`은 이전 공유 링크 유지를 위해 `dark-salt-3d-engine-v43.html`로 자동 이동하는 안내 페이지만 남아 있습니다. 아래 v4.2 문서는 이력 참고용으로 보존합니다.
+
 `downloads/dark-salt-3d-engine-v4.html` 단일 파일(Three.js r147 + OrbitControls + GLTFExporter 임베드, 1.08MB).
 100% 자체 프로시저럴 파츠 · 공용 23관절 + 직업별 5소켓 · 남녀 8직업 · PBR 19세트 57맵.
 

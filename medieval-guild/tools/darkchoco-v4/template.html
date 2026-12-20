@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="application-name" content="다크초코 3D 엔진 v4 · DarkChoco 3D Engine">
-<title>다크초코 3D 엔진 v4.2 · DarkChoco 3D Engine — 남녀 8직업 자체 파츠 조립 · 23-Joint Skeleton · 5-Socket 장비 탈착 · GLB 애니메이션</title>
+<title>다크초코 3D 엔진 v4.3 · DarkChoco 3D Engine — 선택적 곡면 스무딩 · 금속 이방성 반사 · 스탠다드 성·자연물 키트</title>
 <style>
 :root{
   --bg:#07080b; --panel:#0e1015; --panel2:#13161d; --panel3:#191d26;
@@ -158,6 +158,27 @@ body.nouibar #leftbar{display:none}
   #leftbar{width:156px}
   .topstats{display:none}
 }
+/* ── v4.3 — mode switch + standard kit + material code rows ── */
+.kit-only{display:none!important}
+body.kitmode .kit-only{display:block!important}
+body.kitmode .char-only{display:none!important}
+.code-row{display:flex;align-items:center;gap:6px;width:100%;height:24px;margin-top:4px;padding:0 6px;background:var(--panel2);border:1px solid var(--line2);border-radius:4px;font-family:var(--mono);font-size:9px;color:var(--text2);text-align:left}
+.code-row:hover{border-color:var(--line3);background:var(--panel3)}
+.code-row.alt{border-color:var(--accent);color:var(--text)}
+.code-row .sw{width:10px;height:10px;border-radius:2px;border:1px solid rgba(255,255,255,.25);flex:0 0 auto}
+.code-row .cd{color:var(--accent2);width:82px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.code-row .ko{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--sans);font-size:10px}
+.code-row .ct{color:var(--muted);font-size:8.5px}
+.code-row .ct::after{content:' mat'}
+#kit-panel{display:none}
+body.kitmode #kit-panel{display:flex;flex-direction:column;gap:12px}
+#char-panel{display:flex;flex-direction:column;gap:12px}
+body.kitmode #char-panel{display:none}
+.kit-note{font-size:10px;color:var(--muted);line-height:1.5;margin-top:6px}
+.kit-note b{color:var(--text2);font-weight:600}
+.parts-list .pr.sel span:first-child{color:var(--accent2)}
+.kv{display:flex;justify-content:space-between;gap:8px;font-family:var(--mono);font-size:9.5px;color:var(--text2);border-bottom:1px dashed rgba(40,45,58,.6);padding:2px 0}
+.kv span:last-child{color:var(--muted);text-align:right}
 </style>
 </head>
 <body>
@@ -172,8 +193,8 @@ body.nouibar #leftbar{display:none}
         </svg>
       </div>
       <div>
-        <div class="brand-name">다크초코 3D 엔진 <span>v4.2</span><b>DARKCHOCO 3D ENGINE</b></div>
-        <div class="brand-sub">8-class (M/F) anatomical parts · 23-joint skeleton · 5-socket gear · GLB animation clips</div>
+        <div class="brand-name">다크초코 3D 엔진 <span>v4.3</span><b>DARKCHOCO 3D ENGINE</b></div>
+        <div class="brand-sub">selective curved smoothing · anisotropic metal · std material codes · castle &amp; nature kit</div>
       </div>
     </div>
     <div class="topstats">
@@ -196,6 +217,13 @@ body.nouibar #leftbar{display:none}
     <div class="hud" id="hud-tr2"><b id="hud-cls">전사 <span>· WARRIOR</span></b><span>·</span><b id="hud-quality">FULL</b></div>
 
     <div id="leftbar">
+      <div class="grp" id="mode-grp">
+        <div class="grp-t">모드 <em>MODE</em></div>
+        <div class="brow">
+          <button class="btn sm wide mode-btn on" data-mode="char">캐릭터</button>
+          <button class="btn sm wide mode-btn" data-mode="kit">스탠다드 키트</button>
+        </div>
+      </div>
       <div class="grp">
         <div class="grp-t">카메라 <em>VIEW</em></div>
         <div class="brow">
@@ -205,7 +233,7 @@ body.nouibar #leftbar{display:none}
           <button class="btn sm cam-btn" data-az="180" data-el="6">후면 180°</button>
         </div>
       </div>
-      <div class="grp">
+      <div class="grp char-only">
         <div class="grp-t">직업 <em>CLASS</em></div>
         <div class="brow">
           <button class="btn sm cls-btn on" data-cls="warrior">전사</button>
@@ -218,7 +246,7 @@ body.nouibar #leftbar{display:none}
           <button class="btn sm wide sex-btn" data-sex="female">여성</button>
         </div>
       </div>
-      <div class="grp">
+      <div class="grp char-only">
         <div class="grp-t">모션 <em>MOTION</em></div>
         <div class="rowflex">
           <button class="btn anim-btn on" data-anim="idle">대기</button>
@@ -233,7 +261,7 @@ body.nouibar #leftbar{display:none}
           <button class="btn sm" id="btn-step" title="+0.05s">▸|</button>
         </div>
       </div>
-      <div class="grp">
+      <div class="grp char-only">
         <div class="grp-t">표시 <em>DISPLAY</em></div>
         <div class="brow">
           <button class="btn sm" id="btn-bones">뼈대</button>
@@ -247,13 +275,36 @@ body.nouibar #leftbar{display:none}
           <button class="btn sm wide" id="btn-env">환경 : 스튜디오</button>
         </div>
       </div>
-      <div class="grp" id="equip-grp">
+      <div class="grp char-only" id="equip-grp">
         <div class="grp-t">장비 소켓 <em>EQUIP</em><em class="eqc" id="eq-count">0/5</em></div>
         <div class="eq-row"><span>투구</span><select id="eq-HelmetSocket" class="eq-sel" title="HelmetSocket"></select></div>
         <div class="eq-row"><span>좌 어깨</span><select id="eq-L_PauldronSocket" class="eq-sel" title="L_PauldronSocket"></select></div>
         <div class="eq-row"><span>우 어깨</span><select id="eq-R_PauldronSocket" class="eq-sel" title="R_PauldronSocket"></select></div>
         <div class="eq-row"><span>우손 무기</span><select id="eq-R_SwordSocket" class="eq-sel" title="R_SwordSocket"></select></div>
         <div class="eq-row"><span>좌손 장비</span><select id="eq-L_ShieldSocket" class="eq-sel" title="L_ShieldSocket"></select></div>
+      </div>
+      <div class="grp kit-only">
+        <div class="grp-t">키트 모듈 <em>KIT</em></div>
+        <div class="brow">
+          <button class="btn sm kit-btn on" data-kit="all">전체</button>
+          <button class="btn sm kit-btn" data-kit="wall">성벽</button>
+          <button class="btn sm kit-btn" data-kit="gate">고딕 성문</button>
+        </div>
+        <div class="brow" style="margin-top:5px">
+          <button class="btn sm kit-btn" data-kit="brazier">화로</button>
+          <button class="btn sm kit-btn" data-kit="rock">이끼 바위</button>
+          <button class="btn sm kit-btn" data-kit="pine">소나무</button>
+          <button class="btn sm kit-btn" data-kit="grass">풀덤불</button>
+        </div>
+      </div>
+      <div class="grp kit-only">
+        <div class="grp-t">재질 코드 <em>MATERIAL CODES</em></div>
+        <div id="code-btns"></div>
+        <div class="brow" style="margin-top:6px">
+          <button class="btn sm wide" id="btn-code-reset">코드 기본값 복원</button>
+          <button class="btn sm wide on" id="btn-kit-wind">바람 ON</button>
+        </div>
+        <div class="kit-note">코드를 누르면 <b>캐릭터·장비·키트 전체</b>가 한 번에 바뀝니다.</div>
       </div>
     </div>
 
@@ -263,6 +314,7 @@ body.nouibar #leftbar{display:none}
         <div class="c" id="sp-count">—</div>
       </div>
       <div class="sp-body">
+        <div id="char-panel">
         <div>
           <div class="sec-t"><span>스켈레톤 계층</span><b id="sec-joints">23 JOINTS · 5 SOCKETS</b></div>
           <div id="tree"></div>
@@ -293,13 +345,30 @@ body.nouibar #leftbar{display:none}
           <div class="sec-t"><span>파츠 목록</span><b id="sec-plist">—</b></div>
           <div class="parts-list" id="parts-list"></div>
         </div>
+        </div>
+        <div id="kit-panel">
+          <div>
+            <div class="sec-t"><span>스탠다드 키트 모듈</span><b>6 MODULES</b></div>
+            <div class="parts-list" id="kit-list"></div>
+            <div class="kit-note">4m 성벽 · 고딕 아치 성문 · 횃불 화로 · 이끼 바위 · 소나무 · <b>풀덤불(인스턴스 132)</b> — 모두 STD 재질 코드로 바인딩.</div>
+          </div>
+          <div>
+            <div class="sec-t"><span>표면 처리 엔진</span><b>v4.3 LIVE</b></div>
+            <div class="kv"><span>곡면 스무딩</span><span id="kit-smooth">—</span></div>
+            <div class="kv"><span>금속 반사·그림자</span><span id="kit-aniso">—</span></div>
+          </div>
+          <div>
+            <div class="sec-t"><span>표준 재질 코드</span><b id="sec-codes">8 CODES</b></div>
+            <div class="tex-note">하단 <b>0~0.9m 구간</b>은 MOSS·습기 월드-Y 그라데이션(셰이더)이 스며들고, 돌틈·바위·소나무 뿌리의 풀덤불은 바람에 흔들립니다.</div>
+          </div>
+        </div>
       </div>
     </aside>
 
     <div id="bottombar">
       <div class="bl">
-        <b>다크초코 3D 엔진 v4.2</b><span class="sep">·</span>
-        <span>남녀 8직업 100% 자체 파츠 조립 · 23관절 공통 리그 · 5소켓 장비 탈착 13종 · GLB 애니메이션 클립</span><span class="sep">·</span>
+        <b>다크초코 3D 엔진 v4.3</b><span class="sep">·</span>
+        <span>선택적 곡면 스무딩·하드 엣지 분할 · 금속 이방성 반사 · STD 재질 코드 8종 · 스탠다드 성·자연물 키트</span><span class="sep">·</span>
         <span id="bl-status">초기화 중…</span>
       </div>
       <div class="br">
@@ -309,7 +378,7 @@ body.nouibar #leftbar{display:none}
     </div>
 
     <div id="loadmask">
-      <div class="lt">DARKCHOCO 3D ENGINE V4.2</div>
+      <div class="lt">DARKCHOCO 3D ENGINE V4.3</div>
       <div class="ls" id="load-step">자체 파츠 조립 준비 중…</div>
       <div class="lbar"><i id="load-bar"></i></div>
       <div class="lerr" id="load-err"></div>

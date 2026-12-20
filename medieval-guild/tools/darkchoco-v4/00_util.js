@@ -11,7 +11,7 @@ const FORCE_MOBILE = /[?&]tier=mobile/.test(QS), FORCE_DESKTOP = /[?&]tier=deskt
 const MOBILE_TIER = FORCE_DESKTOP ? false : (IS_MOBILE || FORCE_MOBILE);
 const DPR = { max: MOBILE_TIER ? 1.5 : 2, min: 0.75, cur: Math.min(window.devicePixelRatio || 1, MOBILE_TIER ? 1.5 : 2) };
 const TQ = function (n) { return (MOBILE_TIER && n >= 1024) ? n / 2 : n; };   // 1024² hero maps → 512² on mobile
-const V4 = (window.__v4 = { ready: false, error: null, progress: 0, version: '4.2', tier: MOBILE_TIER ? 'mobile' : 'desktop' });
+const V4 = (window.__v4 = { ready: false, error: null, progress: 0, version: '4.3', tier: MOBILE_TIER ? 'mobile' : 'desktop' });
 
 function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
 function lerp(a, b, t) { return a + (b - a) * t; }

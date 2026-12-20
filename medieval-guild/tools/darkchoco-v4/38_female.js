@@ -121,7 +121,7 @@ CHAR.buildFaceFemale = function (addW, opt) {
   const lashMat = opt.lashMat || 'dark';
 
   /* oval skull — narrow chin, softer jaw corner */
-  addW('Head', skinMat, G_loft([
+  addW('Head', skinMat, G_smooth(G_loft([
     { y: 1.650, rx: 0.026, rz: 0.034, z: 0.036, n: 2.05 },
     { y: 1.668, rx: 0.044, rz: 0.056, z: 0.031, n: 2.15 },
     { y: 1.692, rx: 0.058, rz: 0.074, z: 0.025, n: 2.25 },
@@ -130,7 +130,7 @@ CHAR.buildFaceFemale = function (addW, opt) {
     { y: 1.792, rx: 0.0725, rz: 0.090, z: 0.015, n: 2.45 },
     { y: 1.824, rx: 0.068, rz: 0.085, z: 0.012, n: 2.3 },
     { y: 1.850, rx: 0.050, rz: 0.066, z: 0.010, n: 2.2 }
-  ], 28, { uTile: 2, vTile: 2, capTop: true }), '여성 얼굴 (부드러운 턱선)');
+  ], 28, { uTile: 2, vTile: 2, capTop: true }), { tag: 'faceF' }), '여성 얼굴 (부드러운 턱선)');
 
   [-1, 1].forEach(function (sgn) {
     const ck = G_sphere(0.020, 10, 8); ck.scale(0.95, 0.78, 0.55); ck.translate(sgn * 0.043, 1.748, 0.083);

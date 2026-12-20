@@ -19,7 +19,7 @@ CHAR.buildFace = function (addW, opt) {
   const eyeShadow = opt.eyeShadow || false; // darkened eye sockets (assassin / hood)
 
   /* ── skull / face volume ── */
-  addW('Head', skinMat, G_loft([
+  addW('Head', skinMat, G_smooth(G_loft([
     { y: 1.648, rx: 0.036, rz: 0.044, z: 0.034, n: 2.2 },
     { y: 1.672, rx: 0.055, rz: 0.066, z: 0.027, n: 2.3 },
     { y: 1.700, rx: 0.068, rz: 0.082, z: 0.022, n: 2.4 },
@@ -28,7 +28,7 @@ CHAR.buildFace = function (addW, opt) {
     { y: 1.795, rx: 0.079, rz: 0.094, z: 0.014, n: 2.6 },
     { y: 1.826, rx: 0.073, rz: 0.089, z: 0.012, n: 2.4 },
     { y: 1.852, rx: 0.054, rz: 0.070, z: 0.010, n: 2.2 }
-  ], 26, { uTile: 2, vTile: 2, capTop: true }), '머리 · 얼굴');
+  ], 26, { uTile: 2, vTile: 2, capTop: true }), { tag: 'face' }), '머리 · 얼굴');
 
   /* ── cheekbones (subtle widening under the eyes) ── */
   [-1, 1].forEach(function (sgn) {

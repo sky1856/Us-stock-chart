@@ -344,7 +344,7 @@ CHAR.buildLeatherPauldron = function (add, addW, o) {
       const tilt = 0.055 * Math.pow(Math.sin(lam), 1.15) * Math.max(0, Math.cos(a));
       return [cx + rx * Math.sin(lam) * Math.cos(a), cy + ry * Math.cos(lam) - tilt, cz + rz * Math.sin(lam) * Math.sin(a)];
     };
-    p(mat, G_patch(capFn, 24, 8, { thick: 0.016, uTile: 2.2, vTile: 1.4, flip: true }), o.label || '가죽 견갑');
+    p(mat, G_smooth(G_patch(capFn, 24, 8, { thick: 0.016, uTile: 2.2, vTile: 1.4, flip: true }), { tag: 'pauldron' }), o.label || '가죽 견갑');
     const rim = []; for (let i = 0; i < 24; i++) rim.push(capFn(i / 24, 1));
     p(mat, G_tube(rim, 0.0068, { closed: true, seg: 40, rad: 6, uTile: 8, vTile: 1 }), '견갑 테두리');
     // stitched ridge across the top
@@ -367,7 +367,7 @@ CHAR.buildLeatherPauldron = function (add, addW, o) {
       const y = lerp(1.480, 1.418 + 0.018 * Math.pow(psi / 1.30, 2), v);
       return [0.214 + r * Math.cos(psi), y, 0.004 + rz * Math.sin(psi)];
     };
-    p(mat, G_patch(lameFn, 16, 3, { thick: 0.014, uTile: 1.8, vTile: 0.8, flip: true }), '견갑 라메');
+    p(mat, G_smooth(G_patch(lameFn, 16, 3, { thick: 0.014, uTile: 1.8, vTile: 0.8, flip: true }), { tag: 'pauldron' }), '견갑 라메');
     const rim = []; for (let i = 0; i <= 14; i++) rim.push(lameFn(i / 14, 1));
     p(mat, G_tube(rim, 0.0060, { seg: 22, rad: 6, uTile: 8, vTile: 1 }), '견갑 라메 테두리');
     const rv = [];

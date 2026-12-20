@@ -715,6 +715,357 @@ TexLib.arcane = function () {
   return { key: 'arcane', label: 'Arcane Orb', size: S, albedo: albedo, normal: normal, orm: orm };
 };
 
+/* ═══════════════ v4.3 — standard kit PBR textures (WET_COBBLE · ANCIENT_STONE · PINE_WOOD · RUNE_GLOW · MOSS) ═══════════════ */
+
+/* wet cobblestone road — jittered stone cells, mortar grooves, puddle sheen */
+TexLib.wetCobble = function () {
+  const S = TQ(512);
+  const n1 = fbmField(S, { cells: 5, oct: 4, gain: 0.55, seed: 431 });
+  const n2 = fbmField(S, { cells: 30, oct: 3, gain: 0.5, seed: 432 });
+  const n3 = fbmField(S, { cells: 3, oct: 4, gain: 0.5, seed: 433 });
+  const G = 6;
+  const rnd = rng32(439);
+  const cx = new Float32Array(G * G), cy = new Float32Array(G * G), ch = new Float32Array(G * G), ct = new Float32Array(G * G);
+  for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
+    const k = gy * G + gx;
+    cx[k] = gx + 0.18 + rnd() * 0.64; cy[k] = gy + 0.18 + rnd() * 0.64;
+    ch[k] = 0.45 + rnd() * 0.55; ct[k] = rnd();
+  }
+  const albedo = mkCanvas(S, S); let normal, orm;
+  const ac = albedo.getContext('2d'), ai = ac.createImageData(S, S), ad = ai.data;
+  const height = new Float32Array(S * S), ao = new Float32Array(S * S), rough = new Float32Array(S * S), metal = new Float32Array(S * S);
+  let i = 0;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const k = y * S + x;
+      const fx = x / S * G, fy = y / S * G;
+      const ix = Math.floor(fx), iy = Math.floor(fy);
+      let d1 = 9, d2 = 9, id = 0;
+      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+        const gx = ((ix + ox) % G + G) % G, gy = ((iy + oy) % G + G) % G;
+        const kk = gy * G + gx;
+        const px = cx[kk] + (ix + ox - gx), py = cy[kk] + (iy + oy - gy);
+        const d = Math.hypot(fx - px, fy - py);
+        if (d < d1) { d2 = d1; d1 = d; id = kk; } else if (d < d2) d2 = d;
+      }
+      const edge = clamp((d2 - d1) * 7.5, 0, 1);
+      const dome = Math.sqrt(clamp(1 - d1 * d1 * 0.85, 0, 1));
+      const grain = n2[k] * 0.5 + n1[k] * 0.5;
+      const wet = smooth(0.35, 0.70, n3[k]);
+      const stH = ch[id] * (0.55 + 0.35 * dome) + grain * 0.22;
+      const h = lerp(0.12 + grain * 0.08, stH, smooth(0.0, 0.35, edge));
+      const tone = 0.34 + 0.34 * ct[id] + 0.16 * (grain - 0.5);
+      let col = mix3([34, 40, 48], [118, 124, 132], clamp(tone * edge + 0.10 * grain, 0, 1));
+      col = mix3(col, [18, 20, 24], (1 - edge) * 0.72);
+      col = mix3(col, [58, 78, 88], wet * (0.30 + 0.20 * (1 - edge)));
+      col = mix3(col, [170, 176, 184], smooth(0.72, 0.98, grain * edge) * 0.35);
+      const mossy = smooth(0.58, 0.82, n1[k] * 0.7 + (1 - edge) * 0.55) * (1 - wet * 0.6);
+      col = mix3(col, [52, 78, 44], mossy * 0.55);
+      ad[i] = clamp(col[0], 0, 255); ad[i + 1] = clamp(col[1], 0, 255); ad[i + 2] = clamp(col[2], 0, 255); ad[i + 3] = 255;
+      i += 4;
+      height[k] = h;
+      ao[k] = clamp(0.42 + 0.58 * edge * (0.75 + 0.25 * dome), 0, 1);
+      rough[k] = clamp(lerp(0.34, 0.58 + 0.26 * grain, edge) * (1 - wet * 0.72), 0.06, 0.95);
+      metal[k] = 0;
+    }
+  }
+  ac.putImageData(ai, 0, 0);
+  normal = normalCanvas(height, S, 16);
+  orm = ormCanvas(ao, rough, metal, S);
+  return { key: 'wetCobble', label: 'Wet Cobble', size: S, albedo: albedo, normal: normal, orm: orm };
+};
+
+/* ancient ashlar stone — weathered blocks, hairline cracks, lichen */
+TexLib.ancientStone = function () {
+  const S = TQ(512);
+  const n1 = fbmField(S, { cells: 4, oct: 5, gain: 0.55, seed: 441 });
+  const n2 = fbmField(S, { cells: 14, oct: 4, gain: 0.5, seed: 442 });
+  const n3 = fbmField(S, { cells: 40, oct: 3, gain: 0.5, seed: 443 });
+  const rnd = rng32(447);
+  const cracks = drawLayer(S, function (ctx) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineCap = 'round';
+    for (let i = 0; i < 26; i++) {
+      let x = rnd() * S, y = rnd() * S, a = rnd() * TAU;
+      ctx.lineWidth = 0.7 + rnd() * 1.6;
+      ctx.beginPath(); ctx.moveTo(x, y);
+      for (let s = 0; s < 7; s++) { a += (rnd() - 0.5) * 0.9; x += Math.cos(a) * (10 + rnd() * 22); y += Math.sin(a) * (10 + rnd() * 22); ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+  });
+  const joints = drawLayer(S, function (ctx) {
+    ctx.fillStyle = '#fff';
+    [0.333, 0.667].forEach(function (f) { ctx.fillRect(0, f * S - 1.5, S, 3); });
+    for (let k = 0; k < 3; k++) { const x = ((k % 2) * 0.5 + 0.25 + k * 0.11) * S; ctx.fillRect(x, k * S / 3, 3, S / 3); }
+  });
+  const albedo = mkCanvas(S, S); let normal, orm;
+  const ac = albedo.getContext('2d'), ai = ac.createImageData(S, S), ad = ai.data;
+  const height = new Float32Array(S * S), ao = new Float32Array(S * S), rough = new Float32Array(S * S), metal = new Float32Array(S * S);
+  let i = 0;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const k = y * S + x;
+      const a = n1[k], b = n2[k], c = n3[k], cr = cracks[k], jn = joints[k];
+      const chip = smooth(0.62, 0.84, b * 0.6 + a * 0.4);
+      let v = 0.40 + 0.34 * a + 0.20 * (b - 0.5) + 0.10 * (c - 0.5) - cr * 0.30 - jn * 0.45;
+      let col = mix3([66, 68, 72], [150, 148, 140], clamp(v, 0, 1));
+      col = mix3(col, [126, 114, 94], a * 0.32);
+      // ochre / grey-green lichen blooms
+      const lich = smooth(0.62, 0.86, b * 0.55 + c * 0.35 + a * 0.2) * (1 - cr) * (1 - jn);
+      col = mix3(col, [118, 124, 82], lich * 0.38);
+      col = mix3(col, [34, 34, 36], clamp(cr * 0.55 + jn * 0.80, 0, 1));
+      ad[i] = clamp(col[0], 0, 255); ad[i + 1] = clamp(col[1], 0, 255); ad[i + 2] = clamp(col[2], 0, 255); ad[i + 3] = 255;
+      i += 4;
+      height[k] = a * 0.55 + b * 0.30 + c * 0.08 - cr * 0.42 - jn * 0.8 + chip * 0.06;
+      ao[k] = clamp(0.55 + 0.45 * (1 - Math.max(cr * 0.5, jn * 0.85)) * (0.68 + 0.32 * a), 0, 1);
+      rough[k] = clamp(0.66 + 0.22 * b + 0.12 * c - lich * 0.14, 0.42, 0.98);
+      metal[k] = 0;
+    }
+  }
+  ac.putImageData(ai, 0, 0);
+  normal = normalCanvas(height, S, 15);
+  orm = ormCanvas(ao, rough, metal, S);
+  return { key: 'ancientStone', label: 'Ancient Stone', size: S, albedo: albedo, normal: normal, orm: orm };
+};
+
+/* pine bark / weathered pine timber — vertical plates, resin streaks */
+TexLib.pineWood = function () {
+  const S = TQ(512);
+  const f1 = fbmField(S, { cellsX: 24, cellsY: 3, oct: 4, gain: 0.55, seed: 451 });
+  const f2 = fbmField(S, { cellsX: 64, cellsY: 5, oct: 3, gain: 0.5, seed: 452 });
+  const blob = fbmField(S, { cells: 7, oct: 4, gain: 0.5, seed: 453 });
+  const albedo = mkCanvas(S, S); let normal, orm;
+  const ac = albedo.getContext('2d'), ai = ac.createImageData(S, S), ad = ai.data;
+  const height = new Float32Array(S * S), ao = new Float32Array(S * S), rough = new Float32Array(S * S), metal = new Float32Array(S * S);
+  let i = 0;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const k = y * S + x;
+      const a = f1[k], b = f2[k], c = blob[k];
+      const ridge = Math.pow(1 - Math.abs(a * 2 - 1), 2.0) * 0.62 + b * 0.34;
+      const plate = smooth(0.30, 0.72, ridge);
+      const resin = smooth(0.70, 0.92, c * 0.6 + b * 0.45);
+      let v = clamp(0.18 + plate * 0.62 + (b - 0.5) * 0.16, 0, 1);
+      let col = mix3([26, 19, 14], [124, 88, 60], v);
+      col = mix3(col, [172, 134, 94], smooth(0.74, 0.96, v) * 0.55);
+      col = mix3(col, [96, 94, 82], smooth(0.66, 0.9, c * 0.55 + a * 0.3) * 0.30);   // pine lichen grey
+      col = mix3(col, [148, 86, 30], resin * 0.55);                                    // amber resin
+      ad[i] = clamp(col[0], 0, 255); ad[i + 1] = clamp(col[1], 0, 255); ad[i + 2] = clamp(col[2], 0, 255); ad[i + 3] = 255;
+      i += 4;
+      height[k] = plate * 0.75 + b * 0.18 + c * 0.10;
+      ao[k] = clamp(0.48 + 0.52 * plate, 0, 1);
+      rough[k] = clamp(0.72 + 0.18 * (1 - plate) - resin * 0.32, 0.34, 0.97);
+      metal[k] = 0;
+    }
+  }
+  ac.putImageData(ai, 0, 0);
+  normal = normalCanvas(height, S, 14);
+  orm = ormCanvas(ao, rough, metal, S);
+  return { key: 'pineWood', label: 'Pine Wood', size: S, albedo: albedo, normal: normal, orm: orm };
+};
+
+/* rune glow — engraved sigil on dark stone/iron (albedo doubles as emissive map) */
+TexLib.runeGlow = function () {
+  const S = 512;
+  const n1 = fbmField(S, { cells: 6, oct: 4, gain: 0.55, seed: 461 });
+  const n2 = fbmField(S, { cells: 26, oct: 3, gain: 0.5, seed: 462 });
+  const rune = drawLayer(S, function (ctx) {
+    ctx.strokeStyle = '#fff'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(S / 2, S / 2, S * 0.30, 0, TAU); ctx.stroke();
+    ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(S / 2, S / 2, S * 0.40, 0, TAU); ctx.stroke();
+    for (let k = 0; k < 16; k++) {
+      const a = k / 16 * TAU, r0 = S * 0.33, r1 = S * 0.38;
+      const x0 = S / 2 + Math.cos(a) * r0, y0 = S / 2 + Math.sin(a) * r0;
+      const x1 = S / 2 + Math.cos(a) * r1, y1 = S / 2 + Math.sin(a) * r1;
+      ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      if (k % 2 === 0) { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(S / 2 + Math.cos(a + 0.12) * S * 0.35, S / 2 + Math.sin(a + 0.12) * S * 0.35); ctx.stroke(); }
+    }
+    ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(S / 2, S * 0.36); ctx.lineTo(S / 2, S * 0.64);
+    ctx.moveTo(S / 2, S * 0.40); ctx.lineTo(S * 0.60, S * 0.46); ctx.moveTo(S / 2, S * 0.48); ctx.lineTo(S * 0.60, S * 0.54);
+    ctx.moveTo(S / 2, S * 0.44); ctx.lineTo(S * 0.40, S * 0.50); ctx.moveTo(S / 2, S * 0.54); ctx.lineTo(S * 0.40, S * 0.60); ctx.stroke();
+  });
+  const albedo = mkCanvas(S, S); let normal, orm;
+  const ac = albedo.getContext('2d'), ai = ac.createImageData(S, S), ad = ai.data;
+  const height = new Float32Array(S * S), ao = new Float32Array(S * S), rough = new Float32Array(S * S), metal = new Float32Array(S * S);
+  let i = 0;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const k = y * S + x;
+      const a = n1[k], b = n2[k], r = rune[k];
+      const glow = Math.pow(clamp(r, 0, 1), 0.85);
+      const halo = Math.pow(clamp(r, 0, 1), 0.35) * 0.30;
+      const base = mix3([18, 20, 26], [58, 62, 72], 0.25 + 0.5 * a + 0.25 * b);
+      let col = mix3(base, [40, 96, 150], halo);
+      col = mix3(col, [168, 226, 255], glow);
+      ad[i] = clamp(col[0], 0, 255); ad[i + 1] = clamp(col[1], 0, 255); ad[i + 2] = clamp(col[2], 0, 255); ad[i + 3] = 255;
+      i += 4;
+      height[k] = 0.5 + 0.2 * a + 0.08 * b - glow * 0.38;
+      ao[k] = clamp(1 - glow * 0.35, 0, 1);
+      rough[k] = clamp(0.42 + 0.30 * a - glow * 0.26, 0.14, 0.9);
+      metal[k] = clamp(0.35 + glow * 0.35, 0, 1);
+    }
+  }
+  ac.putImageData(ai, 0, 0);
+  normal = normalCanvas(height, S, 10);
+  orm = ormCanvas(ao, rough, metal, S);
+  return { key: 'runeGlow', label: 'Rune Glow', size: S, albedo: albedo, normal: normal, orm: orm };
+};
+
+/* forest moss / pine needles clumps */
+TexLib.moss = function () {
+  const S = 256;
+  const m1 = fbmField(S, { cells: 5, oct: 4, gain: 0.55, seed: 471 });
+  const m2 = fbmField(S, { cells: 22, oct: 3, gain: 0.55, seed: 472 });
+  const m3 = fbmField(S, { cells: 70, oct: 2, gain: 0.5, seed: 473 });
+  const albedo = mkCanvas(S, S); let normal, orm;
+  const ac = albedo.getContext('2d'), ai = ac.createImageData(S, S), ad = ai.data;
+  const height = new Float32Array(S * S), ao = new Float32Array(S * S), rough = new Float32Array(S * S), metal = new Float32Array(S * S);
+  let i = 0;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const k = y * S + x;
+      const a = m1[k], b = m2[k], c = m3[k];
+      const clump = clamp(a * 0.55 + b * 0.32 + c * 0.22, 0, 1);
+      const soil = smooth(0.58, 0.80, 1 - a * 0.7 - b * 0.35);
+      let col = mix3([22, 34, 16], [72, 102, 44], smooth(0.25, 0.78, clump));
+      col = mix3(col, [124, 146, 70], smooth(0.68, 0.94, b * 0.6 + c * 0.5) * 0.55);
+      col = mix3(col, [42, 34, 24], soil * 0.60);
+      ad[i] = clamp(col[0], 0, 255); ad[i + 1] = clamp(col[1], 0, 255); ad[i + 2] = clamp(col[2], 0, 255); ad[i + 3] = 255;
+      i += 4;
+      height[k] = clump * 0.85 + c * 0.15;
+      ao[k] = clamp(0.55 + 0.45 * clump, 0, 1);
+      rough[k] = clamp(0.86 + 0.10 * (1 - clump), 0.72, 0.99);
+      metal[k] = 0;
+    }
+  }
+  ac.putImageData(ai, 0, 0);
+  normal = normalCanvas(height, S, 12);
+  orm = ormCanvas(ao, rough, metal, S);
+  return { key: 'moss', label: 'Moss', size: S, albedo: albedo, normal: normal, orm: orm };
+};
+
 /* registry order */
 TexLib.order = ['steel', 'clothRed', 'wood', 'leather', 'brass', 'mail', 'skin', 'hair', 'clothNavy',
-  'clothGreen', 'clothArcane', 'clothBlack', 'linen', 'leatherDark', 'steelDark', 'yew', 'hairWhite', 'hairGrey', 'arcane'];
+  'clothGreen', 'clothArcane', 'clothBlack', 'linen', 'leatherDark', 'steelDark', 'yew', 'hairWhite', 'hairGrey', 'arcane',
+  'wetCobble', 'ancientStone', 'pineWood', 'runeGlow', 'moss'];
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   v4.3 — STANDARD MATERIAL CODE REGISTRY (single source of truth)
+   재질 코드 한 곳(STD.codes[CODE])을 바꾸면 → 이 코드에 바인딩된 캐릭터·장비·건축/자연물 키트
+   머티리얼이 전부 일괄 갱신된다. STD.bind(key, mat, code, mult) 는 app / kit 빌더가 호출.
+   ═══════════════════════════════════════════════════════════════════════════ */
+const STD = window.__STD = window.__STD || { codes: {}, bindings: {}, version: 0, log: [] };
+STD.codes = {
+  STEEL_BLADE:  { ko: '강철 검날',   tex: 'steel',       color: 0xdce7f6, env: 1.18, ns: 1.40, roughMul: 0.84, metalMul: 1.0, aniso: 1.25, anisoPow: 46, rim: 0.75, tint: [0.80, 0.92, 1.00], emissive: 0x000000, emissiveIntensity: 0 },
+  DARK_IRON:    { ko: '흑철 단조',   tex: 'steelDark',   color: 0xc2c8d6, env: 1.02, ns: 1.35, roughMul: 0.94, metalMul: 1.0, aniso: 0.78, anisoPow: 36, rim: 0.50, tint: [0.74, 0.82, 0.98], emissive: 0x000000, emissiveIntensity: 0 },
+  GOLD_TRIM:    { ko: '황금 장식',   tex: 'brass',       color: 0xffd794, env: 1.55, ns: 1.00, roughMul: 0.78, metalMul: 1.0, aniso: 1.00, anisoPow: 42, rim: 0.60, tint: [1.00, 0.86, 0.52], emissive: 0x000000, emissiveIntensity: 0 },
+  WET_COBBLE:   { ko: '젖은 자갈길', tex: 'wetCobble',   color: 0xb6c1cc, env: 0.72, ns: 1.35, roughMul: 1.00, metalMul: 1.0, aniso: 0.00, anisoPow: 12, rim: 0.06, tint: [0.72, 0.82, 0.95], emissive: 0x000000, emissiveIntensity: 0 },
+  ANCIENT_STONE:{ ko: '고대 석재',   tex: 'ancientStone', color: 0x8f97a6, env: 0.46, ns: 1.28, roughMul: 1.00, metalMul: 1.0, aniso: 0.00, anisoPow: 12, rim: 0.05, tint: [0.85, 0.88, 0.95], emissive: 0x000000, emissiveIntensity: 0 },
+  PINE_WOOD:    { ko: '소나무 목재', tex: 'pineWood',    color: 0xffffff, env: 0.18, ns: 1.18, roughMul: 1.00, metalMul: 1.0, aniso: 0.00, anisoPow: 12, rim: 0.03, tint: [1.00, 0.86, 0.68], emissive: 0x000000, emissiveIntensity: 0 },
+  RUNE_GLOW:    { ko: '룬 발광',     tex: 'runeGlow',    color: 0xa8dcff, env: 0.85, ns: 0.80, roughMul: 0.80, metalMul: 1.0, aniso: 0.00, anisoPow: 12, rim: 0.30, tint: [0.55, 0.82, 1.00], emissive: 0x58b8ff, emissiveIntensity: 2.6 },
+  MOSS:         { ko: '이끼',        tex: 'moss',        color: 0xffffff, env: 0.08, ns: 1.32, roughMul: 1.00, metalMul: 1.0, aniso: 0.00, anisoPow: 12, rim: 0.02, tint: [0.70, 0.86, 0.55], emissive: 0x000000, emissiveIntensity: 0 }
+};
+STD.CODE_ORDER = ['STEEL_BLADE', 'DARK_IRON', 'GOLD_TRIM', 'WET_COBBLE', 'ANCIENT_STONE', 'PINE_WOOD', 'RUNE_GLOW', 'MOSS'];
+STD.bindings = {};   /* key → { mat, code, mult:[r,g,b] } */
+/* v4.3 — per-profile shader uniform blocks (r147 shares a WebGLProgram by customProgramCacheKey;
+   materials that share a program must also share the uniform objects, so every profile key gets ONE U object) */
+STD.makeProfileU = function () {
+  return {
+    uAniso: { value: 0 }, uAnisoPow: { value: 18 }, uAnisoRim: { value: 0 }, uAnisoShift: { value: 0.18 },
+    uAnisoTint: { value: new THREE.Color(0.8, 0.9, 1.0) },
+    uMossY0: { value: 0 }, uMossY1: { value: 1 }, uMossAmt: { value: 0 }, uMossWet: { value: 0 },
+    uMossColor: { value: new THREE.Color(0.065, 0.12, 0.032) }
+  };
+};
+STD.profileU = {};
+STD.cloneProfile = function (baseKey, newKey) {
+  const src = STD.profileU[baseKey];
+  const dst = STD.makeProfileU();
+  if (src) {
+    for (const k in src) {
+      if (dst[k] && dst[k].value && dst[k].value.copy) dst[k].value.copy(src[k].value);
+      else if (dst[k]) dst[k].value = src[k].value;
+    }
+  }
+  STD.profileU[newKey] = dst;
+  return dst;
+};
+STD.assignProfile = function (mat, key) {
+  if (!STD.profileU[key]) STD.profileU[key] = STD.makeProfileU();
+  mat.userData.U = STD.profileU[key];
+  mat.userData._profileKey = key;
+  mat.needsUpdate = true;
+  return STD.profileU[key];
+};
+STD.bind = function (key, mat, code, mult) {
+  if (!mat || !STD.codes[code]) return mat;
+  const m = mult === undefined ? [1, 1, 1] : (typeof mult === 'number' ? [((mult >> 16) & 255) / 255, ((mult >> 8) & 255) / 255, (mult & 255) / 255] : mult);
+  STD.bindings[key] = { mat: mat, code: code, mult: m };
+  STD.assignProfile(mat, 'std:' + code);
+  STD.apply(code, key);
+  return mat;
+};
+STD.apply = function (code, onlyKey) {
+  const cfg = STD.codes[code];
+  if (!cfg) return 0;
+  const anisoOn = !/[?&]aniso=0/.test(location.search);
+  const col = new THREE.Color(cfg.color);
+  const tint = cfg.tint || [1, 1, 1];
+  let n = 0;
+  for (const key in STD.bindings) {
+    if (onlyKey && key !== onlyKey) continue;
+    const b = STD.bindings[key];
+    if (b.code !== code) continue;
+    const mat = b.mat;
+    if (mat.color) mat.color.setRGB(col.r * b.mult[0], col.g * b.mult[1], col.b * b.mult[2]);
+    if (mat.envMapIntensity !== undefined) mat.envMapIntensity = cfg.env;
+    if (mat.normalScale) mat.normalScale.set(cfg.ns, cfg.ns);
+    if (mat.roughness !== undefined && !mat.userData.noRoughSync) mat.roughness = cfg.roughMul;
+    if (mat.metalness !== undefined && !mat.userData.noMetalSync) mat.metalness = cfg.metalMul;
+    if (mat.emissive) {
+      if (cfg.emissive !== undefined && cfg.emissive !== null) {
+        mat.emissive.setHex(cfg.emissive);
+        mat.emissiveIntensity = cfg.emissiveIntensity || 0;
+      }
+    }
+    const U = mat.userData && mat.userData.U;
+    if (U) {
+      if (U.uAniso) U.uAniso.value = anisoOn ? cfg.aniso : 0;
+      if (U.uAnisoPow) U.uAnisoPow.value = cfg.anisoPow;
+      if (U.uAnisoRim) U.uAnisoRim.value = anisoOn ? cfg.rim : 0;
+      if (U.uAnisoTint) U.uAnisoTint.value.setRGB(tint[0], tint[1], tint[2]);
+    }
+    mat.needsUpdate = true;
+    n++;
+  }
+  STD.version++;
+  return n;
+};
+STD.set = function (code, patch) {
+  const cfg = STD.codes[code];
+  if (!cfg) return { ok: false, error: 'unknown code ' + code };
+  for (const k in patch) {
+    if (k === 'color' || k === 'emissive') cfg[k] = typeof patch[k] === 'string' ? parseInt(patch[k].replace('#', ''), 16) : patch[k];
+    else cfg[k] = patch[k];
+  }
+  const n = STD.apply(code);
+  STD.log.push({ code: code, patch: JSON.parse(JSON.stringify(patch)), updated: n, v: STD.version });
+  return { ok: true, code: code, updated: n, version: STD.version, cfg: JSON.parse(JSON.stringify(cfg)) };
+};
+STD.ORIG = JSON.parse(JSON.stringify(STD.codes));
+STD.restore = function (code) {
+  if (!STD.ORIG[code]) return 0;
+  STD.codes[code] = JSON.parse(JSON.stringify(STD.ORIG[code]));
+  return STD.apply(code);
+};
+STD.info = function () {
+  const out = {};
+  for (let i = 0; i < STD.CODE_ORDER.length; i++) {
+    const code = STD.CODE_ORDER[i];
+    const keys = [];
+    for (const k in STD.bindings) if (STD.bindings[k].code === code) keys.push(k);
+    const cfg = STD.codes[code];
+    out[code] = { ko: cfg.ko, tex: cfg.tex, color: '#' + ('000000' + cfg.color.toString(16)).slice(-6), env: cfg.env, roughMul: cfg.roughMul, aniso: cfg.aniso, anisoPow: cfg.anisoPow, rim: cfg.rim, emissive: cfg.emissive, emissiveIntensity: cfg.emissiveIntensity, bound: keys };
+  }
+  return out;
+};

@@ -264,14 +264,14 @@ CHAR.build_warrior = function (rig, add, addW) {
   CHAR.buildFace(addW, { beard: 'full', hairMat: 'hair', browMat: 'hair', irisMat: 'iris' });
 
   /* ─────────────────────── HELMET (on HelmetSocket) — refined visor slit ratio ─────────────────────── */
-  addW('HelmetSocket', 'steel', G_loft([
+  addW('HelmetSocket', 'steel', G_smooth(G_loft([
     { y: 1.790, rx: 0.095, rz: 0.110, z: 0.004, n: 2.2 },
     { y: 1.822, rx: 0.100, rz: 0.115, z: 0.004, n: 2.25 },
     { y: 1.855, rx: 0.094, rz: 0.108, z: 0.003, n: 2.2 },
     { y: 1.885, rx: 0.076, rz: 0.090, z: 0.002, n: 2.1 },
     { y: 1.908, rx: 0.050, rz: 0.060, z: 0.001, n: 2.0 },
     { y: 1.922, rx: 0.016, rz: 0.020, z: 0.000, n: 2.0 }
-  ], 26, { uTile: 2.2, vTile: 1.6, capTop: true }), '투구 돔');
+  ], 26, { uTile: 2.2, vTile: 1.6, capTop: true }), { tag: 'helmetDome' }), '투구 돔');
   // crest / comb ridge
   addW('HelmetSocket', 'steel', G_tube([[0, 1.798, 0.112], [0, 1.848, 0.114], [0, 1.888, 0.090], [0, 1.925, 0.030], [0, 1.920, -0.038], [0, 1.878, -0.092], [0, 1.798, -0.098]], 0.0095, { seg: 26, rad: 7, uTile: 4, vTile: 1 }), '투구 능선 크레스트');
   // brim roll
