@@ -240,8 +240,8 @@ function handGeo(w, thick, len, fist) {
    ① ✨ 초코 여신 — Choco Goddess
    ═══════════════════════════════════════════════════════════════ */
 export const CHOKO_SPEC = Object.freeze({
-  id: 'npc_choko_goddess', name: '초코 여신', en: 'CHOCO GODDESS', rig: 'TownV4_ChocoGoddess',
-  tag: '장미빛 여신 드레스 · 금빛 갑옷 · 태양 고리 · 금 지팡이 · 금빛 아우라',
+  id: 'npc_choco_goddess', name: '초코 여신', en: 'CHOCO GODDESS', rig: 'TownV4_ChocoGoddess',
+  tag: '360° 방향 아틀라스 빌보드(6×6 · 36방향 · 곡면 아치) · 접지 그림자 · 금빛 오라 링 · 부유/숨쉬기(로드 전 절차 여신 폴백)',
   anims: ['idle (대기 호흡·머리카락/베일 흔들림·아우라)', 'bless (축복: 지팡이 들어올려 룬진 확산)']
 });
 
@@ -563,15 +563,15 @@ export function createChocoGoddess(opts = {}) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ownedCanvasTexture(radialGlowCanvas(128, [[0, 'rgba(255,244,226,0.9)'], [0.35, 'rgba(255,200,140,0.45)'], [0.7, 'rgba(255,140,170,0.14)'], [1, 'rgba(255,110,150,0)']])), color: color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
       sp.position.set(x, y, z); sp.scale.set(sc, sc, 1); sp.name = 'Choco_AuraGlow'; root.add(sp); return sp;
     };
-    fx.aura1 = mkAura(0xffd6a0, 0, 1.05, -0.28, 2.1, 0.20);
-    fx.aura2 = mkAura(0xffb0c8, 0, 1.75, -0.15, 1.5, 0.16);
-    fx.aura3 = mkAura(0xffe0b0, 0, 0.55, 0.0, 1.6, 0.12);
+    fx.aura1 = mkAura(0xffd6a0, 0, 1.35, -0.34, 2.7, 0.20);
+    fx.aura2 = mkAura(0xffb0c8, 0, 2.25, -0.18, 1.95, 0.16);
+    fx.aura3 = mkAura(0xffe0b0, 0, 0.72, 0.0, 2.1, 0.12);
 
     // blessing beam (additive open cylinder)
     const beamMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
     beamMat.userData.ownMaterial = true;
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.78, 3.4, 24, 1, true), beamMat);
-    beam.position.y = 1.72; beam.name = 'Choco_BlessBeam'; beam.visible = false; root.add(beam);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 1.02, 4.4, 24, 1, true), beamMat);
+    beam.position.y = 2.24; beam.name = 'Choco_BlessBeam'; beam.visible = false; root.add(beam);
     fx.beam = beam; fx.beamMat = beamMat;
 
     // golden motes (44 particles orbiting/rising around her) — deterministic by t
@@ -696,7 +696,7 @@ export function createChocoGoddess(opts = {}) {
     fx.staffGlow.material.opacity = Math.min(1, 0.5 + 0.14 * Math.sin(t * 3.1) + 0.45 * burst);
     // aura ground ring: rotate + expand on burst
     fx.auraGround.rotation.y = t * 0.32;
-    const gs = 1 + 0.06 * Math.sin(t * 1.5) + 0.42 * burst;
+    const gs = 1.32 * (1 + 0.06 * Math.sin(t * 1.5) + 0.42 * burst);
     fx.auraGround.scale.set(gs, 1, gs);
     fx.thinMat.opacity = (0.32 + 0.16 * Math.sin(t * 2.0) + 0.45 * burst);
     fx.ringThin.scale.setScalar(1 + 0.03 * Math.sin(t * 1.1));
@@ -704,7 +704,7 @@ export function createChocoGoddess(opts = {}) {
     fx.aura1.material.opacity = 0.16 + 0.05 * Math.sin(t * 1.3) + 0.18 * burst;
     fx.aura2.material.opacity = 0.13 + 0.04 * Math.sin(t * 1.7 + 1) + 0.2 * burst;
     fx.aura3.material.opacity = 0.10 + 0.04 * Math.sin(t * 1.1 + 2) + 0.12 * burst;
-    fx.aura1.scale.setScalar(2.1 * (1 + 0.05 * Math.sin(t * 1.1)) + 0.5 * burst);
+    fx.aura1.scale.setScalar(2.7 * (1 + 0.05 * Math.sin(t * 1.1)) + 0.55 * burst);
     // blessing beam
     if (burst > 0.01) { fx.beam.visible = true; fx.beamMat.opacity = 0.26 * burst; fx.beam.scale.set(1 + 0.3 * (1 - burst) * 0.2, 1, 1 + 0.3 * (1 - burst) * 0.2); fx.beam.rotation.y = t * 0.6; }
     else fx.beam.visible = false;
@@ -726,23 +726,64 @@ export function createChocoGoddess(opts = {}) {
     mo.geo.attributes.position.needsUpdate = true; mo.geo.attributes.aColor.needsUpdate = true; mo.geo.attributes.aSize.needsUpdate = true; mo.geo.attributes.aAlpha.needsUpdate = true;
   }
 
-  /* ── v4.2 — 멀티뷰 3D GLB 초코 여신 (1-프리미티브 PBR_BodyMV · 39,472 tris · 1024² 텍스처 1장 · 1.36MiB) ──
-     절적 조립 여신은 로딩 전·실패 시 폴백으로 남기고, GLB가 도착하면 절적 본체만 감줘
-     GLB(약 1.93m)를 세운다. 정지 자세라 상하 부유 + 숨쉬기(미세 스케일) + 발밑 룬 아우라 회전만 얹는다. */
-  const GLB_URL = opts.glbUrl || new URL('../../assets/models/choko-goddess.glb', import.meta.url).href;
+  /* ── v4.3 — 360° 방향 아틀라스 빌보드 초코 여신 (기본) ──
+     6×6 그리드 · 36방향 10° 간격 · 셀 512×512(전체 3072² WebP 알파 · 1.49MB).
+     · 가로로 살짝 말린 곡면 아치(CylinderGeometry 앞면 호 ≈ 50°) — 쿼터뷰에서도 종이 판때기가 아닌 둥근 볼륨감.
+     · 카메라 수평 방위각(atan2(cam.x - npc.x, cam.z - npc.z))에 따라 36방향 셀 UV(offset/repeat)를 실시간 전환.
+     · 진한 발밑 접지 그림자 + 금빛 오라 링 + 미세 부유/숨쉬기 + 주변광 톤 맞춤(버텍스 셰이드 + 따뜻한 틴트).
+     · opts.glbUrl 을 명시한 레거시 경로(qa/town_goddess_glb_test.html)만 예전 GLB 로더를 그대로 쓴다. */
+  const ATLAS_URL = opts.atlasUrl || new URL('../../assets/choko_goddess_atlas36.webp', import.meta.url).href;
+  const ATLAS_GRID = 6;
+  const ATLAS_STEP = 10;                       // 방향 간격(도) — k=0 → 0° 정면, k=9 → 90° 좌측면, k=18 → 180° 후면
+  const ATLAS_W = 2.76, ATLAS_H = 2.76;        // v4.3c — 지훈님 지시로 1.35배 확대(셀 512px 정사각 → 약 2.76m, 발바닥 기준선 503/512)
+  const ATLAS_ARC = Math.PI * 0.28;            // 앞면 호 ≈ 50°
+  const ATLAS_R = ATLAS_W / ATLAS_ARC;
+  const atlasHolder = new THREE.Group(); atlasHolder.name = 'Choco_Atlas_Holder'; root.add(atlasHolder);
+  const atlasArcGeo = new THREE.CylinderGeometry(ATLAS_R, ATLAS_R, ATLAS_H, 12, 1, true, -ATLAS_ARC / 2, ATLAS_ARC);
+  {
+    // 원통 곡면 음영(중앙 밝음 → 가장자리 어두움) + 상단 약간 밝게·하단 살짝 가라앉게를 버텍스 컬러로 구워 '종이 스티커' 느낌을 없앤다
+    const ap = atlasArcGeo.attributes.position, auv = atlasArcGeo.attributes.uv, acnt = ap.count;
+    const colArr = new Float32Array(acnt * 3);
+    for (let i = 0; i < acnt; i++) {
+      const u = auv.getX(i), v = auv.getY(i);            // v: 0 바닥 → 1 정수리
+      const edge = Math.abs(u - 0.5) * 2;
+      const shade = (1.02 - 0.24 * edge * edge) * (0.84 + 0.16 * v);
+      colArr[i * 3] = shade * 1.03; colArr[i * 3 + 1] = shade * 0.985; colArr[i * 3 + 2] = shade * 0.93; // 가장자리는 살짝 쿨하게
+    }
+    atlasArcGeo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+    atlasArcGeo.translate(0, ATLAS_H / 2 - 0.035, 0);   // 셀 하단 여백(512-503px)을 보정해 발바닥을 y≈0 에
+  }
+  const atlasMat = new THREE.MeshBasicMaterial({ name: 'choco_atlas_arc', transparent: true, alphaTest: 0.05, depthWrite: true, side: THREE.FrontSide, vertexColors: true, color: 0xf3e2d4, opacity: 1.0 });
+  atlasMat.userData.ownMaterial = true;
+  const atlas = { loaded: false, failed: false, disposed: false, url: ATLAS_URL, tex: null, texSize: 0, mesh: null, geo: atlasArcGeo, mat: atlasMat, k: -1, deg: 0, smoothDeg: 34, cells: 36, grid: ATLAS_GRID, step: ATLAS_STEP, tris: 24, arcDeg: Math.round(ATLAS_ARC * 180 / Math.PI), height: ATLAS_H };
+
+  // ── 발밑 진한 접지 그림자(Contact Shadow) + 은은한 금빛·연분홍 바닥 오라(기존 룬 아우라 링과 함께) ──
+  const contactTex = ownedCanvasTexture(radialGlowCanvas(128, [[0, 'rgba(0,0,0,0.95)'], [0.40, 'rgba(0,0,0,0.66)'], [0.76, 'rgba(0,0,0,0.20)'], [1, 'rgba(0,0,0,0)']]), true);
+  const contactMat = new THREE.MeshBasicMaterial({ name: 'choco_contact_shadow', map: contactTex, color: 0x04050a, transparent: true, opacity: 0.9, depthWrite: false });
+  contactMat.userData.ownMaterial = true;
+  const contact = new THREE.Mesh(new THREE.PlaneGeometry(2.06, 1.06), contactMat);
+  contact.rotation.x = -Math.PI / 2; contact.position.set(0, 0.016, 0.02); contact.renderOrder = 2; contact.name = 'Choco_ContactShadow'; root.add(contact);
+  const auraSoftMat = new THREE.MeshBasicMaterial({ name: 'choco_aura_soft', map: ownedCanvasTexture(radialGlowCanvas(128, [[0, 'rgba(255,240,214,0.85)'], [0.34, 'rgba(255,198,152,0.44)'], [0.68, 'rgba(255,144,174,0.15)'], [1, 'rgba(255,110,150,0)']]), true), color: 0xffd8b0, transparent: true, opacity: 0.30, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  auraSoftMat.userData.ownMaterial = true;
+  const auraSoft = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), auraSoftMat);
+  auraSoft.rotation.x = -Math.PI / 2; auraSoft.position.y = 0.028; auraSoft.renderOrder = 3; auraSoft.name = 'Choco_AuraSoft'; root.add(auraSoft);
+  fx.contact = contact; fx.contactMat = contactMat; fx.auraSoft = auraSoft; fx.auraSoftMat = auraSoftMat;
+
+  // ── (레거시) opts.glbUrl 명시 시에만 쓰는 v4.2 멀티뷰 GLB 경로 — 상단 GLB QA 스텁 호환 ──
+  const GLB_URL = opts.glbUrl || null;
   const GLB_YAW = opts.glbYaw === undefined ? 0.16 : opts.glbYaw;          // 원본 정면(+Z) 기준 추가 요 — 부모(마을) 회전 0.42와 합쳐 약 0.58rad로 카메라를 향한다
   const GLB_SCALE = opts.glbScale === undefined ? 0.97 : opts.glbScale;   // 원본 높이 1.99m → 약 1.93m
   const GLB_FOOT_Y = 1.0;                                                 // bounds y[-0.998..0.989] → 발을 y=0에
   const glbHolder = new THREE.Group(); glbHolder.name = 'Choco_GLB_Holder'; root.add(glbHolder);
-  const chocoLight = new THREE.PointLight(0xffc98a, 5.2, 6.5, 1.8); chocoLight.position.set(0.25, 2.15, 0.45); chocoLight.name = 'Choco_WarmLight'; root.add(chocoLight);
-  const glb = { loaded: false, failed: false, disposed: false, inner: null, scene: null, tris: 0, light: chocoLight, url: GLB_URL };
-  // GLB 교체 시 절차 본체·할로·지팡이 글로우는 감추고, 발밑 룬 아우라·글로우·광선·모트만 남긴다
-  const fxKeep = [fx.auraGround, fx.aura1, fx.aura2, fx.aura3, fx.beam, fx.motes.points];
+  const chocoLight = new THREE.PointLight(0xffc98a, 5.2, 8.2, 1.8); chocoLight.position.set(0.3, 2.8, 0.55); chocoLight.name = 'Choco_WarmLight'; root.add(chocoLight);
+  const glb = { loaded: false, failed: false, disposed: false, inner: null, scene: null, tris: 0, light: chocoLight, url: GLB_URL || '' };
+  // 모델(아틀라스/GLB) 교체 시 절차 본체·할로·지팡이 글로우는 감추고, 발밑 룬 아우라·접지 그림자·글로우·광선·모트만 남긴다
+  const fxKeep = [fx.auraGround, fx.aura1, fx.aura2, fx.aura3, fx.beam, fx.motes.points, fx.contact, fx.auraSoft];
   function hideProceduralBody() {
     root.traverse(function (o) {
       if (!(o.isMesh || o.isPoints || o.isSprite)) return;
       let p = o, keep = false;
-      while (p && p !== root) { if (p === glbHolder || fxKeep.indexOf(p) >= 0) { keep = true; break; } p = p.parent; }
+      while (p && p !== root) { if (p === glbHolder || p === atlasHolder || fxKeep.indexOf(p) >= 0) { keep = true; break; } p = p.parent; }
       if (!keep) o.visible = false;
     });
   }
@@ -769,50 +810,141 @@ export function createChocoGoddess(opts = {}) {
     if (glb.inner && glb.inner.parent) glb.inner.parent.remove(glb.inner);
     glb.inner = null; glb.loaded = false;
   }
+  function disposeAtlas() {
+    // 재호출(퇴장 두 번·늦은 콜백 뒤 재퇴장 등)은 disposed 가드로 차단해 각 자원을 정확히 1회만 해제한다.
+    if (atlas.disposed) return;
+    atlas.disposed = true;
+    if (atlas.mesh && atlas.mesh.parent) atlas.mesh.parent.remove(atlas.mesh);
+    if (atlas.tex) { try { atlas.tex.dispose(); } catch (e) { /* */ } }
+    const geo = atlas.geo || (atlas.mesh && atlas.mesh.geometry);
+    if (geo) { try { geo.dispose(); } catch (e) { /* */ } }
+    // 메시를 부모에서 떼면 이후 disposeObject(root)가 그 메시의 전용 atlasMat 에 닿지 못한다.
+    // 아틀라스 소유권은 이 함수가 쥐고 있으므로 전용 재질도 여기서 1회 확실히 해제한다.
+    const mat = atlas.mat;
+    if (mat) {
+      try { mat.map = null; } catch (e) { /* */ }
+      try { mat.dispose(); } catch (e) { /* */ }
+    }
+    atlas.mesh = null; atlas.geo = null; atlas.mat = null; atlas.tex = null; atlas.loaded = false;
+  }
   let resolveReady = null;
   const readyPromise = new Promise(function (res) { resolveReady = res; });
   let readyDone = false;
   function finishReady() { if (!readyDone) { readyDone = true; try { resolveReady(handle); } catch (e) { /* */ } } }
-  const readyTimer = setTimeout(finishReady, 8000); // 안전 타임아웃 — GLB가 느리거나 실패해도 ready는 진행
-  try {
-    const gltfLoader = new GLTFLoader();
-    gltfLoader.load(GLB_URL, function (gltf) {
-      try { clearTimeout(readyTimer); } catch (e) { /* */ }
-      const sceneRoot = gltf.scene || (gltf.scenes && gltf.scenes[0]) || null;
-      if (glb.disposed) { try { disposeGlbScene(sceneRoot); } catch (e) { /* */ } finishReady(); return; }
-      if (!sceneRoot) { glb.failed = true; finishReady(); return; }
-      sceneRoot.position.set(0, GLB_FOOT_Y, 0);
-      sceneRoot.traverse(function (o) {
-        if (!o.isMesh) return;
-        o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
-        const ms = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of ms) {
-          if (!m) continue;
-          if (m.isMeshStandardMaterial) { m.envMapIntensity = 1.15; m.roughness = Math.min(1, (m.roughness === undefined ? 1 : m.roughness) * 0.92); }
-        }
-        try { glb.tris += geoStats(o.geometry).tris; } catch (e) { /* */ }
-      });
-      hideProceduralBody();
-      const inner = new THREE.Group(); inner.name = 'Choco_GLB_Root';
-      inner.add(sceneRoot);
-      inner.scale.setScalar(GLB_SCALE);
-      inner.rotation.y = GLB_YAW;
-      glbHolder.add(inner);
-      glb.inner = inner; glb.scene = sceneRoot; glb.loaded = true;
-      try { stats.tris = Math.round((stats.tris || 0) + glb.tris); handle.tris = stats.tris; } catch (e) { /* */ }
-      finishReady();
-    }, undefined, function () { if (!glb.disposed) glb.failed = true; finishReady(); });
-  } catch (e) { glb.failed = true; finishReady(); }
+  const readyTimer = setTimeout(finishReady, 8000); // 안전 타임아웃 — 아틀라스가 느리거나 실패해도 ready는 진행
+  if (GLB_URL) {
+    /* 레거시 GLB 경로 (QA 스텁 호환) */
+    try {
+      const gltfLoader = new GLTFLoader();
+      gltfLoader.load(GLB_URL, function (gltf) {
+        try { clearTimeout(readyTimer); } catch (e) { /* */ }
+        const sceneRoot = gltf.scene || (gltf.scenes && gltf.scenes[0]) || null;
+        if (glb.disposed) { try { disposeGlbScene(sceneRoot); } catch (e) { /* */ } finishReady(); return; }
+        if (!sceneRoot) { glb.failed = true; finishReady(); return; }
+        sceneRoot.position.set(0, GLB_FOOT_Y, 0);
+        sceneRoot.traverse(function (o) {
+          if (!o.isMesh) return;
+          o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
+          try { glb.tris += geoStats(o.geometry).tris; } catch (e) { /* */ }
+        });
+        hideProceduralBody();
+        const inner = new THREE.Group(); inner.name = 'Choco_GLB_Root';
+        inner.add(sceneRoot);
+        inner.scale.setScalar(GLB_SCALE);
+        inner.rotation.y = GLB_YAW;
+        glbHolder.add(inner);
+        glb.inner = inner; glb.scene = sceneRoot; glb.loaded = true;
+        try { stats.tris = Math.round((stats.tris || 0) + glb.tris); handle.tris = stats.tris; } catch (e) { /* */ }
+        finishReady();
+      }, undefined, function () { if (!glb.disposed) glb.failed = true; finishReady(); });
+    } catch (e) { glb.failed = true; finishReady(); }
+  } else {
+    /* 기본: 360° 아틀라스 텍스처 로드 → 곡면 아치 메시에 매핑하고 절차 본체를 숨긴다(로드 전·실패 시 절차 여신 폴백 유지) */
+    try {
+      const atlasLoader = new THREE.TextureLoader();
+      atlasLoader.load(ATLAS_URL, function (tex) {
+        try { clearTimeout(readyTimer); } catch (e) { /* */ }
+        if (atlas.disposed) { try { tex.dispose(); } catch (e) { /* */ } finishReady(); return; }
+        // 3072² 원본(37.7M px)은 모바일·저사양 GPU 메모리에 부담 → 1536²(셀 256px)로 다운스케일해 올린다(화면상 여신 ≈ 300px 이하)
+        let gpuTex = tex, texSize = (tex.image && tex.image.width) || 0;
+        try {
+          const DS = 1536;
+          if (tex.image && tex.image.width > DS) {
+            const cv = document.createElement('canvas'); cv.width = DS; cv.height = DS;
+            const c2 = cv.getContext('2d'); c2.imageSmoothingEnabled = true; c2.imageSmoothingQuality = 'high';
+            c2.drawImage(tex.image, 0, 0, DS, DS);
+            gpuTex = new THREE.CanvasTexture(cv); texSize = DS;
+          }
+        } catch (e) { gpuTex = tex; }
+        gpuTex.flipY = true;
+        gpuTex.colorSpace = THREE.SRGBColorSpace;
+        gpuTex.wrapS = gpuTex.wrapT = THREE.ClampToEdgeWrapping;
+        gpuTex.repeat.set(1 / ATLAS_GRID, 1 / ATLAS_GRID);
+        gpuTex.offset.set(0, 1 - 1 / ATLAS_GRID);       // k=0 → 좌상단 셀 (flipY 기준 v0 = 1 - (row+1)/6)
+        gpuTex.minFilter = THREE.LinearMipmapLinearFilter; gpuTex.magFilter = THREE.LinearFilter;
+        gpuTex.generateMipmaps = true; gpuTex.anisotropy = 4; gpuTex.needsUpdate = true;
+        atlas.texSize = texSize;
+        atlasMat.map = gpuTex;
+        const mesh = new THREE.Mesh(atlasArcGeo, atlasMat);
+        mesh.name = 'Choco_Atlas_Arc'; mesh.frustumCulled = false; mesh.renderOrder = 4;
+        atlasHolder.add(mesh);
+        hideProceduralBody();
+        atlas.tex = gpuTex; atlas.mesh = mesh; atlas.loaded = true;
+        atlas.k = 0; atlas.smoothDeg = 34; atlas.deg = 34;
+        try { stats.tris = Math.round((stats.tris || 0) + atlas.tris); handle.tris = stats.tris; } catch (e) { /* */ }
+        finishReady();
+      }, undefined, function () { if (!atlas.disposed) atlas.failed = true; finishReady(); });
+    } catch (e) { atlas.failed = true; finishReady(); }
+  }
 
   let lastBurst = 0;
-  function update(t, dt) {
+  const _atlasWorld = new THREE.Vector3();
+  function update(t, dt, camera) {
     let r;
     if (state.anim === 'bless') r = poseBless(t - state.t0);
     else r = poseIdle(t);
     lastBurst = r.burst;
     updateFx(t, dt || 0.016, r);
-    // GLB 여신 — 고정 포즈라 가벼운 상하 부유·숨쉬기·미세 좌우 흔들림 + 따뜻한 포인트광
-    if (glb.loaded && glb.inner) {
+    if (atlas.loaded && atlas.tex) {
+      // 360° 아틀라스 빌보드 — 카메라 수평 방위각(NPC→카메라)에 따라 6×6 셀 UV(offset/repeat) 전환
+      let dirDeg = 34.0;
+      if (camera && camera.position) {
+        try {
+          root.updateWorldMatrix(true, false);
+          root.getWorldPosition(_atlasWorld);
+          dirDeg = Math.atan2(camera.position.x - _atlasWorld.x, camera.position.z - _atlasWorld.z) * 180 / Math.PI;
+        } catch (e) { dirDeg = 34.0; }
+      }
+      // 최단 회전으로 부드럽게 추적 — 10° 경계에서 방향이 튀지 않고 이어진다
+      atlas.targetDeg = ((dirDeg % 360) + 360) % 360;
+      let dd = dirDeg - atlas.smoothDeg;
+      while (dd > 180) dd -= 360; while (dd < -180) dd += 360;
+      atlas.smoothDeg += dd * Math.min(1, (dt || 0.016) * 8);
+      atlas.deg = ((atlas.smoothDeg % 360) + 360) % 360;
+      const k = ((Math.round(atlas.deg / ATLAS_STEP) % 36) + 36) % 36;
+      if (k !== atlas.k) {
+        atlas.k = k;
+        const col = k % ATLAS_GRID, row = Math.floor(k / ATLAS_GRID);
+        atlas.tex.offset.set(col / ATLAS_GRID, 1 - (row + 1) / ATLAS_GRID);   // flipY 기준 셀 UV
+      }
+      // 곡면 아치의 볼록한 앞면(+Z)이 카메라를 향하도록 홀더 요를 맞춘다(루트 회전 보정)
+      let rootYaw = 0; let pp = root;
+      while (pp) { if (pp.rotation) rootYaw += pp.rotation.y; pp = pp.parent; }
+      atlasHolder.rotation.y = (atlas.deg * Math.PI / 180) - rootYaw;
+      // 미세 부유·숨쉬기(+축복 시 솟구침)
+      const float = 0.035 * (1 - Math.cos(t * 1.15)) * 0.5 + 0.14 * r.burst;
+      atlasHolder.position.y = 0.02 + float;
+      atlasHolder.scale.set(1 + 0.006 * Math.sin(t * 1.7), 1 + 0.011 * Math.sin(t * 1.7) + 0.025 * r.burst, 1);
+      // 접지 그림자는 부유와 반대로 살짝 옅어지며 바닥에 묵직하게 남는다
+      const csh = clamp(1 - float * 2.2, 0.85, 1.06);
+      contact.scale.set(csh, csh, 1);
+      contactMat.opacity = clamp(0.90 - float * 2.6 + 0.05 * r.burst, 0.55, 0.95);
+      auraSoftMat.opacity = 0.27 + 0.06 * Math.sin(t * 1.5) + 0.22 * r.burst;
+      // 주변광(따뜻한 횃불·달빛) 톤에 맞춘 미세 틴트 — 시간에 따라 아주 약하게 숨쉰다
+      atlasMat.color.setRGB(0.965 + 0.025 * Math.sin(t * 0.9), 0.895 + 0.025 * Math.sin(t * 0.9), 0.845 + 0.02 * Math.sin(t * 0.9));
+      chocoLight.intensity = (5.0 + 1.2 * Math.sin(t * 1.3)) * (1 + 0.8 * r.burst);
+    } else if (glb.loaded && glb.inner) {
+      // (레거시) GLB 여신 — 고정 포즈라 가벼운 상하 부유·숨쉬기·미세 좌우 흔들림 + 따뜻한 포인트광
       glbHolder.position.y = 0.05 * (1 - Math.cos(t * 1.15)) * 0.5 + 0.17 * r.burst;
       glbHolder.scale.set(1, 1 + 0.011 * Math.sin(t * 1.7) + 0.03 * r.burst, 1);
       glbHolder.rotation.y = 0.055 * Math.sin(t * 0.45);
@@ -826,15 +958,16 @@ export function createChocoGoddess(opts = {}) {
   let rootDisposed = false;
   const handle = {
     group: root, root, rig, name: 'npc_choko_goddess', spec: CHOKO_SPEC, stats, tris: stats.tris,
-    state, glb,
-    update: function (t, dt) { update(t, dt); },
+    state, glb, atlas,
+    update: function (t, dt, camera) { update(t, dt, camera); },
     setAnim: function (name, startT) { state.anim = name === 'bless' ? 'bless' : 'idle'; state.t0 = startT || 0; },
     setNight: function () {},
     dispose: function () {
       if (rootDisposed) return;
       rootDisposed = true;
-      // GLB 콜백 전에 퇴장해도 ready 대기를 한 번만 종료한다(8초 타이머 제거 + finishReady).
-      // 늦게 도착한 성공 콜백은 glb.disposed 가드를 보고 붙이지 않고 그 자리에서 1회 해제한다.
+      // 로더 콜백 전에 퇴장해도 ready 대기를 한 번만 종료한다(8초 타이머 제거 + finishReady).
+      // 늦게 도착한 성공 콜백은 disposed 가드를 보고 붙이지 않고 그 자리에서 1회 해제한다.
+      try { disposeAtlas(); } catch (e) { /* */ }
       try { disposeGlb(); } catch (e) { /* */ }
       try { clearTimeout(readyTimer); } catch (e) { /* */ }
       finishReady();

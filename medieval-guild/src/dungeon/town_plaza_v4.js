@@ -12,19 +12,19 @@ import {
   TAU, clamp, lerp, smooth, rng32, hash2, PartAssembler,
   G_loft, G_lathe, G_patch, G_sheet, G_extrude, G_roundBox, G_tube, G_taper,
   G_sphere, G_torus, G_ico, G_plane, G_disc, G_box, G_cyl, place, mergeGeos, geoStats, triStats,
-  getTownMaterial, fogTileCanvas, radialGlowCanvas, smokePuffCanvas, softSparkCanvas, flameCardCanvas, puddleBlobCanvas, groundOverlayCanvas, canvasTexture, ownedCanvasTexture, disposeObject
+  getTownMaterial, fogTileCanvas, radialGlowCanvas, smokePuffCanvas, softSparkCanvas, flameCardCanvas, puddleBlobCanvas, puddleArtCanvas, puddleGlintCanvas, mistBandCanvas, groundOverlayCanvas, canvasTexture, ownedCanvasTexture, disposeObject
 } from './town_core_v4.js';
 
 export const PLAZA_SPEC = Object.freeze({
-  id: 'plaza_v4', title: '광장·바닥 v4.2 원화풍',
+  id: 'plaza_v4', title: '광장·바닥 v4.3 원화풍',
   parts: ['젖은 중세 코블 돌바닥 타일(2m, 6×5 러닝본드 · 슬레이트/사암/현무암 3계열 + 이끼·젖은 광택) — 타일별 4종 재질·회전·반전 분산',
     '광장 전체 그라운드 페인트 오버레이(젖은 얼룩·이끼·마른 먼지, 비반복)',
-    '비 온 뒤 고인 물웅덩이 16 (불규칙 블롭 마스크 · 낮은 거칠기 환경 반사) + 젖은 테두리',
+    '비 온 뒤 고인 물웅덩이 16 (v4.3 수채/원화풍 그림 텍스처 — 하늘·성곽·횃불 반사·젖은 테두리, 알파 블렌딩 + 미세 하이라이트 글린트)',
     '중앙 룬 분수/오벨리스크(팔각 3단 계단·성반·룬 띠·물줄기 4·부유 룬 고리 2·수정)',
     '바닥 룬 웨이포인트(청록 룬 원판·문양 고리·빛기둥·모서리 석주 4)',
     '천막 노점(줄무늬 차양·판매대·상품) + 모닥불 쉼터(장작불·통나무 의자)',
-    '엷은 지면 안개 1레이어 + 안개구름 3', '떠오르는 불씨 파티클 120개'],
-  textures: ['cobble', 'ashlar', 'rune', 'brass', 'water', 'iron', 'oak', 'linen', 'clothCrimson'], embers: 120, fogLayers: 1, puddles: 16, fountainRadius: 1.86
+    '원경 성벽 층진 안개 3겹 + 성벽 기슭 지면 안개 1겹 + 모서리 안개구름 2', '떠오르는 불씨 파티클 120개'],
+  textures: ['cobble', 'ashlar', 'rune', 'brass', 'water', 'iron', 'oak', 'linen', 'clothCrimson'], embers: 120, fogLayers: 4, puddles: 16, puddleGlints: 16, fountainRadius: 1.86
 });
 
 /* ─────────── FX textures ─────────── */
@@ -212,17 +212,24 @@ export function createPlaza(opts = {}) {
     linen: getTownMaterial('linen', { name: 'plazaLinen', env: 0.16, ns: 1.0 }),
     clothCrimson: getTownMaterial('clothCrimson', { name: 'plazaClothDS', env: 0.18, ns: 1.0, side: THREE.DoubleSide })
   };
-  // 빗물 웅덩이 — 반사 거울면(금속성 낮은 거칠기) + 어두운 축축한 테두리
-  const puddleMat = new THREE.MeshStandardMaterial({ name: 'plaza_puddle', color: 0xa6bcd2, roughness: 0.05, metalness: 0.86, envMapIntensity: 2.5, transparent: true, opacity: 0.80, depthWrite: false });
-  puddleMat.userData.ownMaterial = true;
-  mats.puddle = puddleMat;
-  const puddleRimMat = new THREE.MeshStandardMaterial({ name: 'plaza_puddle_rim', color: 0x0c1119, roughness: 0.30, metalness: 0.35, envMapIntensity: 1.0, transparent: true, opacity: 0.50, depthWrite: false });
-  puddleRimMat.userData.ownMaterial = true;
-  mats.puddleRim = puddleRimMat;
-  const puddleTex = ownedCanvasTexture(puddleBlobCanvas(256, 4242), false);
-  puddleTex.wrapS = puddleTex.wrapT = THREE.ClampToEdgeWrapping;
-  puddleMat.map = puddleTex; puddleRimMat.map = puddleTex;
-  mats.puddle = puddleMat;
+  // v4.3 — 회색 거울 반사면(금속 MeshStandard) 대신 수채/원화풍 그림 텍스처(알파 블렌딩)로 웅덩이를 그린다.
+  //   텍스처 2장(A/B)을 16개 웅덩이에 번걲아 쓰고 재질당 1메시로 병합한다 — 기존 32개 투명 메시 → 2개.
+  const puddleArtMats = [];
+  for (let v = 0; v < 2; v++) {
+    const pTex = ownedCanvasTexture(puddleArtCanvas(512, 4242 + v * 977, v), true);
+    pTex.wrapS = pTex.wrapT = THREE.ClampToEdgeWrapping;
+    pTex.anisotropy = 4;
+    const pm = new THREE.MeshBasicMaterial({ name: 'plaza_puddle_art_' + v, map: pTex, transparent: true, opacity: 0.94, depthWrite: false, toneMapped: false, color: 0xffffff });
+    pm.userData.ownMaterial = true;
+    mats['puddleArt' + v] = pm;
+    puddleArtMats.push(pm);
+  }
+  // 미세 하이라이트 글린트 — 웅덩이 위에 additive 로 얹는 작은 반짝임(16개 → 1메시 병합)
+  const glintTex = ownedCanvasTexture(puddleGlintCanvas(128), true);
+  glintTex.wrapS = glintTex.wrapT = THREE.ClampToEdgeWrapping;
+  const glintMat = new THREE.MeshBasicMaterial({ name: 'plaza_puddle_glint', map: glintTex, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, color: 0xdfeeff });
+  glintMat.userData.ownMaterial = true;
+  mats.puddleGlint = glintMat;
   const waterMat = getTownMaterial('water', { name: 'plazaWater', env: 1.15, ns: 1.25, transparent: true, opacity: 0.88, color: 0xc8ecff, emissive: 0x1c5a72, emissiveBoost: 0.55 });
   mats.water = waterMat;
 
@@ -285,7 +292,7 @@ export function createPlaza(opts = {}) {
       FA.add('brass', place(G_torus(2.33, 0.024, 6, 72), 0, 0.012, 0, Math.PI / 2), '메달리온 황동 인레이 1');
       FA.add('brass', place(G_torus(2.71, 0.020, 6, 72), 0, 0.012, 0, Math.PI / 2), '메달리온 황동 인레이 2');
     }
-    // 빗물 웅덩이 — 불규칙 블롭(반사) + 축축한 테두리. [x, z, w, h, rot]
+    // 빗물 웅덩이 — 수채/원화풍 그림 텍스처(알파) + 미세 하이라이트 글린트. [x, z, w, h, rot]
     const puddles = [
       [-3.85, 2.95, 2.30, 1.55, 0.40], [3.45, -3.40, 2.50, 1.75, 1.10], [-1.15, -4.05, 1.95, 1.40, 2.00], [1.40, 4.30, 2.10, 1.45, 0.70],
       [-4.45, -1.55, 1.85, 1.30, 0.20], [1.30, -5.35, 1.75, 1.25, 1.60], [4.70, -0.75, 1.65, 1.20, 2.40],
@@ -294,17 +301,21 @@ export function createPlaza(opts = {}) {
     ];
     for (let i = 0; i < puddles.length; i++) {
       const pz = puddles[i];
-      // 테두리(살짝 크게, 아래) → 반사면(위)
-      for (const pass of [0, 1]) {
-        const pg = new THREE.PlaneGeometry(pass ? pz[2] : pz[2] * 1.22, pass ? pz[3] : pz[3] * 1.24, 1, 1);
-        pg.rotateX(-Math.PI / 2); pg.rotateY(pz[4]); pg.translate(pz[0], pass ? 0.011 : 0.007, pz[1]);
-        FA.add(pass ? 'puddle' : 'puddleRim', pg, pass ? '빗물 웅덩이 반사면' : '빗물 웅덩이 젖은 테두리');
-      }
+      // 그림 텍스처 A/B 번걲 + 세 번째마다 180° 회전해 가장자리 반사 구도를 다르게 — 젖은 테두리는 텍스처에 내장
+      const pg = new THREE.PlaneGeometry(pz[2], pz[3], 1, 1);
+      pg.rotateX(-Math.PI / 2); pg.rotateY(pz[4] + (i % 3 === 0 ? Math.PI : 0)); pg.translate(pz[0], 0.011 + (i % 4) * 0.0004, pz[1]);
+      FA.add('puddleArt' + (i % 2), pg, '빗물 웅덩이 원화풍 그림');
+      // 미세 하이라이트 글린트 — 웅덩이 안쪽 상단에 작은 반짝임 1개
+      const gs = 0.26;
+      const gl = new THREE.PlaneGeometry(pz[2] * gs, pz[3] * gs, 1, 1);
+      gl.rotateX(-Math.PI / 2);
+      gl.translate(pz[0] + (i % 2 ? 0.11 : -0.10) * pz[2], 0.017, pz[1] - 0.10 * pz[3]);
+      FA.add('puddleGlint', gl, '빗물 웅덩이 미세 하이라이트');
     }
   }
   buildInto(FA, floorG, 'PlazaFloor');
-  // 투명 레이어 그리기 순서: 그라운드 오버레이(1) → 젖은 테두리(2) → 물웅덩이 반사면(3) → 안개(5+)
-  floorG.children.forEach(function (ch) { const k = ch.userData && ch.userData.matKey; if (k === 'puddle') ch.renderOrder = 3; else if (k === 'puddleRim') ch.renderOrder = 2; });
+  // 투명 레이어 그리기 순서: 그라운드 오버레이(1) → 웅덩이 그림(3) → 글린트(4) → 안개(5+)
+  floorG.children.forEach(function (ch) { const k = ch.userData && ch.userData.matKey; if (k === 'puddleArt0' || k === 'puddleArt1') ch.renderOrder = 3; else if (k === 'puddleGlint') ch.renderOrder = 4; });
   const tileCount = FA.userDataTiles;
   // 광장 전체 그라운드 페인트 오버레이(비반복) — 젖은 얼룩·이끼·마른 먼지로 2m 타일 격자감을 지운다
   {
@@ -443,27 +454,43 @@ export function createPlaza(opts = {}) {
   const runeLight = new THREE.PointLight(0xffc070, 24, 15, 1.7); runeLight.position.set(0, 3.3, 0); runeLight.name = 'Plaza_RuneLight'; fountainG.add(runeLight);
   const waterLight = new THREE.PointLight(0x6fc8e8, 6, 6, 2.0); waterLight.position.set(0, 1.35, 0); waterLight.name = 'Plaza_WaterLight'; fountainG.add(waterLight);
 
-  /* ── C. 얇은 지면 안개 (1 레이어 + 안개구름 3) — v4.2: 돌바닥이 선명하게 보이도록 엷고 낮게 ── */
-  const fogG = new THREE.Group(); fogG.name = 'Plaza_GroundFog'; group.add(fogG);
+  /* ── C. v4.3 — 원경 성벽 쪽 층진 안개 — 화면 전체를 덮던 두꺼운 지면 안개를 걷어내고,
+        북쪽 성벽·성채 앞(z≈-14~-15.6)에만 낮게 까는 물안개 3겹 + 성벽 기슬 지면 안개 1겹 + 모서리 안개구름 2.
+        광장 중앙·바닥·캐릭터 주변은 맑게 두어 시야가 시원하다. ── */
+  const fogG = new THREE.Group(); fogG.name = 'Plaza_WallMist'; group.add(fogG);
   const fogLayers = [];
-  const fogDefs = [
-    { y: 0.035, rep: 3.6, rot: 0.0, op: 0.095, speed: [0.006, 0.004] }
-  ];
-  for (let i = 0; i < fogDefs.length; i++) {
-    const fd = fogDefs[i];
-    const tex = plazaFxTex('fog').clone(); tex.userData = Object.assign({}, tex.userData, { ownTexture: true }); tex.needsUpdate = true; // clone 은 인스턴스 소유(렌더러 재진입 시 disposeObject 가 해제)
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(fd.rep, fd.rep); tex.offset.set(i * 0.31, i * 0.17);
-    const m = new THREE.MeshBasicMaterial({ map: tex, color: 0x7f90ac, transparent: true, opacity: fd.op, depthWrite: false, side: THREE.DoubleSide });
-    m.userData.ownMaterial = true;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(SIZEX + 2.6, SIZEZ + 2.6, 1, 1), m);
-    mesh.rotation.x = -Math.PI / 2; mesh.rotation.z = fd.rot; mesh.position.y = fd.y; mesh.renderOrder = 5 + i;
-    mesh.name = 'Plaza_FogLayer_' + i; fogG.add(mesh);
-    fogLayers.push({ mesh, mat: m, tex, baseOp: fd.op, speed: fd.speed, off: [i * 0.31, i * 0.17] });
+  {
+    const bankDefs = [
+      // [x, y, z, w, h, op, driftSpeed, color, seed]
+      [0, 3.15, -15.70, 40, 4.4, 0.36, 0.0042, 0x8ea6ce, 91],
+      [0, 1.95, -15.05, 36, 3.0, 0.27, -0.0034, 0x93a9cf, 93],
+      [0, 0.95, -14.25, 30, 2.0, 0.18, 0.0026, 0x9bb0d4, 95]
+    ];
+    for (let i = 0; i < bankDefs.length; i++) {
+      const b = bankDefs[i];
+      const tex = ownedCanvasTexture(mistBandCanvas(512, 160, b[8]), true);
+      tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+      const m = new THREE.MeshBasicMaterial({ map: tex, color: b[7], transparent: true, opacity: b[5], depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+      m.userData.ownMaterial = true;
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(b[3], b[4], 1, 1), m);
+      mesh.position.set(b[0], b[1], b[2]); mesh.renderOrder = 6 + i; mesh.name = 'Plaza_WallMist_' + i; fogG.add(mesh);
+      fogLayers.push({ mesh, mat: m, tex, baseOp: b[5], speed: b[6], baseX: b[0], baseZ: b[2], y: b[1], ph: i * 1.7, kind: 'bank' });
+    }
+    // 성벽 기슬 지면 안개 — 벽 앞 z[-16.5..-9] 에만 낮게 까는 한 겹
+    {
+      const gm = new THREE.MeshBasicMaterial({ name: 'plaza_wall_ground_mist', map: ownedCanvasTexture(mistBandCanvas(512, 128, 97), true), color: 0x8fa6cc, transparent: true, opacity: 0.20, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+      gm.map.wrapS = gm.map.wrapT = THREE.ClampToEdgeWrapping;
+      gm.userData.ownMaterial = true;
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(40, 8.2, 1, 1), gm);
+      mesh.rotation.x = -Math.PI / 2; mesh.position.set(0, 0.045, -12.55); mesh.renderOrder = 5; mesh.name = 'Plaza_WallGroundMist'; fogG.add(mesh);
+      fogLayers.push({ mesh, mat: gm, tex: gm.map, baseOp: 0.20, speed: 0, baseX: 0, baseZ: -12.55, y: 0.045, ph: 2.3, kind: 'ground' });
+    }
   }
   const fogPuffs = [];
   {
+    // 원경 모서리 안개구름 2개(성벽 안쪽 구석) — 중앙 시야는 비워 둔다
     const puffDefs = [
-      [-11.2, 0.35, -8.4, 5.2, 0.065], [10.4, 0.30, -7.6, 4.8, 0.06], [8.6, 0.38, 8.4, 5.0, 0.065]
+      [-15.0, 1.55, -14.8, 6.6, 0.16], [15.0, 1.45, -14.6, 6.2, 0.15]
     ];
     for (let i = 0; i < puffDefs.length; i++) {
       const pd = puffDefs[i];
@@ -668,12 +695,19 @@ export function createPlaza(opts = {}) {
       s.ripple.scale.setScalar(0.8 + ph * 3.0);
       s.ripple.material.opacity = (1 - ph) * (0.2 + 0.45 * n);
     }
-    // fog drift (layers scroll + slow rotation shimmer; puffs wander)
+    // v4.3 — 웅덩이 그림 텍스처는 밤 톤에 맞춰 약간 가라앉고(낮 0.82 → 밤 1.0), 글린트는 느리게 반짝인다
+    for (let i = 0; i < puddleArtMats.length; i++) puddleArtMats[i].color.setScalar(0.82 + 0.18 * n);
+    glintMat.opacity = 0.26 + 0.26 * n + 0.08 * Math.sin(t * 1.35);
+    // 성벽 안개 — 물안개 3겹은 좌우로 느리게 흘러가고(가장자리 페이드 유지를 위해 메시 이동), 지면 안개도 미세하게 떠다닌다
     for (let i = 0; i < fogLayers.length; i++) {
       const f = fogLayers[i];
-      f.tex.offset.set(f.off[0] + t * f.speed[0], f.off[1] + t * f.speed[1]);
-      f.mat.opacity = f.baseOp * (0.45 + 0.75 * n) * (0.9 + 0.1 * Math.sin(t * 0.6 + i));
-      f.mesh.rotation.z += 0.0009 * (i % 2 ? -1 : 1);
+      f.mat.opacity = f.baseOp * (0.52 + 0.62 * n) * (0.9 + 0.1 * Math.sin(t * 0.6 + f.ph));
+      if (f.kind === 'bank') {
+        f.mesh.position.x = f.baseX + Math.sin(t * 0.055 + f.ph) * 0.9 * Math.sign(f.speed || 1);
+        f.mesh.position.y = f.y + Math.sin(t * 0.09 + f.ph * 1.3) * 0.08;
+      } else {
+        f.mesh.position.x = f.baseX + Math.sin(t * 0.045 + f.ph) * 0.8;
+      }
     }
     for (let i = 0; i < fogPuffs.length; i++) {
       const p = fogPuffs[i];
@@ -719,7 +753,7 @@ export function createPlaza(opts = {}) {
   const handle = {
     group, name: 'plaza_v4', spec: PLAZA_SPEC,
     stats: triStats(group),
-    counts: { tiles: tileCount, embers: EMBER_COUNT, fogLayers: fogLayers.length, fogPuffs: fogPuffs.length, streams: 4, runeRings: runeRings.length, waypoint: 1, campfire: 1, puddles: 16 },
+    counts: { tiles: tileCount, embers: EMBER_COUNT, fogLayers: fogLayers.length, fogPuffs: fogPuffs.length, streams: 4, runeRings: runeRings.length, waypoint: 1, campfire: 1, puddles: 16, puddleGlints: 16 },
     lights: [
       { light: runeLight, base: runeLight.intensity, kind: 'rune' },
       { light: waterLight, base: waterLight.intensity, kind: 'water' },
@@ -730,6 +764,161 @@ export function createPlaza(opts = {}) {
     update: function (t, dt) { update(t, dt); },
     setNight: function (v) { state.night = clamp(v, 0, 1); },
     setLightsVisible: function (v) { runeLight.visible = !!v; waterLight.visible = !!v; wpAnim.light.visible = !!v; campAnim.light.visible = !!v; },
+    dispose: function () { disposeObject(group); }
+  };
+  handle.ready = Promise.resolve(handle);
+  return handle;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   v4.3 — 초코 여신 성소(신전): 2단 대리석 원형 단상 + 뒤쪽 반원 석조 기둥 4 + 아치 상인방 + 양옆 황금 화로 2
+   · 단순 Box/Cyl/Lathe 조합 + 공유 재질(getTownMaterial) — 포인트라이트 없이 emissive·스프라이트로만 발광(프레임 부담 최소)
+   · 배치 원칙: 카메라가 남동(방위 ≈43°) 고정 쿼터뷰 → 기둥은 카메라 반대쪽(뒤 223°) 반원 아치에만 세워 앞 시야를 가리지 않는다.
+   ═══════════════════════════════════════════════════════════════ */
+export const SHRINE_SPEC = Object.freeze({
+  id: 'goddess_shrine_v43', title: '초코 여신 성소 v4.3',
+  parts: ['2단 대리석 팔각 단상(반지름 3.55 / 2.80 · 높이 0.40)', '뒤쪽 반원 석조 기둥 4(반지름 2.36 · 높이 2.74)', '기둥 위 석조 아치 상인방 + 정수리 룬 원판',
+    '양옆 황금 화로 2(불꽃 카드 · 글로우 스프라이트, 포인트라이트 0)', '단상 룬 인레이 링 2겹'],
+  daisRadius: 3.55, daisTop: 0.40, columns: 4, braziers: 2, lights: 0
+});
+
+export function createGoddessShrine(opts = {}) {
+  const group = new THREE.Group(); group.name = 'place_goddess_shrine_v43'; group.userData.assetId = 'goddess_shrine_v43';
+  // 공유 PBR 캐시(getTownMaterial) — 성소 전용 대리석/석재 톤만 이름을 달리해 재사용
+  const mA = getTownMaterial('ashlar', { name: 'shrineMarble', env: 0.48, ns: 1.05, color: 0xf3efe6 });
+  const mA2 = getTownMaterial('ashlar', { name: 'shrineMarbleCool', env: 0.42, ns: 1.0, color: 0xd2d6df });
+  const mDark = getTownMaterial('ashlar', { name: 'shrineDark', env: 0.26, ns: 1.1, color: 0x8b8f9e });
+  const mBrass = getTownMaterial('brass', { name: 'shrineBrass', env: 1.2, ns: 1.0 });
+  const mIron = getTownMaterial('iron', { name: 'shrineIron', env: 0.8, ns: 1.1 });
+  const mRune = getTownMaterial('rune', { name: 'shrineRune', env: 0.5, emissiveBoost: 1.75 });
+  const mCoal = new THREE.MeshStandardMaterial({ name: 'shrineCoal', color: 0x2a1206, emissive: 0xff5a12, emissiveIntensity: 2.1, roughness: 0.9, metalness: 0.05 });
+  mCoal.userData.ownMaterial = true;
+  const mats = { mA, mA2, mDark, mBrass, mIron, mRune, mCoal };
+  const DAIS = 0.40;
+  const pa = new PartAssembler(mats);
+
+  /* ① 2단 대리석 팔각 단상 (반지름 3.55 / 2.80 · 높이 0.40) */
+  pa.add('mDark', place(G_cyl(3.78, 3.82, 0.07, 24, { tile: 1.6 }), 0, 0.035, 0), '성소 단상 기초 띠');
+  pa.add('mA2', place(G_cyl(3.48, 3.66, 0.20, 24, { tile: 1.6 }), 0, 0.135, 0), '성소 단상 1단(대리석)');
+  pa.add('mA', place(G_cyl(2.74, 2.92, 0.20, 24, { tile: 1.5 }), 0, 0.30, 0), '성소 단상 2단(대리석)');
+  pa.add('mA2', place(G_cyl(2.46, 2.46, 0.02, 24, { tile: 1.5 }), 0, 0.405, 0), '성소 상판');
+  pa.add('mBrass', place(G_torus(3.54, 0.030, 6, 64), 0, 0.238, 0, Math.PI / 2), '1단 황동 테두리');
+  pa.add('mBrass', place(G_torus(2.78, 0.026, 6, 56), 0, 0.404, 0, Math.PI / 2), '2단 황동 테두리');
+  // 룬 인레이 링 2겹(상판, polar 매핑)
+  {
+    const ring = new THREE.RingGeometry(1.42, 2.02, 64, 1);
+    polarBandUV(ring, 1.42, 2.02, 8, 0.28, 0.44);
+    ring.rotateX(-Math.PI / 2); ring.translate(0, 0.417, 0);
+    pa.add('mRune', ring, '성소 룬 인레이 링');
+    const ring2 = new THREE.RingGeometry(2.16, 2.30, 64, 1);
+    polarBandUV(ring2, 2.16, 2.30, 8, 0.56, 0.14);
+    ring2.rotateX(-Math.PI / 2); ring2.translate(0, 0.417, 0);
+    pa.add('mRune', ring2, '성소 외곽 룬 링');
+  }
+
+  /* ② 뒤쪽 반원 석조 기둥 4 + 아치 상인방 (카메라 반대 방향 BACK_AZ=223° 중심 ±24°·±70°) */
+  const BACK_AZ = 223 * Math.PI / 180;
+  const COL_R = 2.36, COL_H = 2.74, COL_TOP = DAIS + COL_H;
+  const colAngles = [-70, -24, 24, 70].map(function (d) { return BACK_AZ + d * Math.PI / 180; });
+  for (let i = 0; i < colAngles.length; i++) {
+    const a = colAngles[i], cx = Math.sin(a) * COL_R, cz = Math.cos(a) * COL_R;
+    pa.add('mDark', place(G_box(0.48, 0.16, 0.48, { tile: 0.8 }), cx, DAIS + 0.08, cz, 0, a, 0), '기둥 주춧돌');
+    pa.add('mA', place(G_cyl(0.175, 0.215, COL_H, 10, { tile: 1.2, keepRes: true }), cx, DAIS + COL_H / 2 + 0.08, cz, 0, a, 0), '성소 기둥 몸통');
+    pa.add('mBrass', place(G_torus(0.20, 0.022, 6, 18), cx, DAIS + 0.26, cz, Math.PI / 2), '기둥 밑 황동 띠');
+    pa.add('mA2', place(G_box(0.44, 0.16, 0.44, { tile: 0.8 }), cx, DAIS + COL_H + 0.10, cz, 0, a, 0), '기둥 머리 대좌');
+    pa.add('mDark', place(G_box(0.54, 0.09, 0.54, { tile: 0.8 }), cx, DAIS + COL_H + 0.21, cz, 0, a, 0), '기둥 머리 상판');
+  }
+  {
+    // 아치 상인방 — 기둥 4개를 잇는 반원 곡선 빔(튜브 1개) + 아래 띠 + 정수리 룬 원판·보석
+    const pts = [];
+    const a0 = BACK_AZ - 84 * Math.PI / 180, a1 = BACK_AZ + 84 * Math.PI / 180;
+    for (let i = 0; i <= 16; i++) { const a = lerp(a0, a1, i / 16); pts.push([Math.sin(a) * COL_R, COL_TOP + 0.42, Math.cos(a) * COL_R]); }
+    pa.add('mA', G_tube(pts, 0.105, { closed: false, seg: 26, rad: 6, uTile: 10, vTile: 1 }), '성소 아치 상인방');
+    const pts2 = pts.map(function (p) { return [p[0] * 1.03, p[1] - 0.25, p[2] * 1.03]; });
+    pa.add('mDark', G_tube(pts2, 0.055, { closed: false, seg: 22, rad: 5, uTile: 8, vTile: 0.6 }), '성소 아치 아래 띠');
+    const ex = Math.sin(BACK_AZ) * COL_R, ez = Math.cos(BACK_AZ) * COL_R;
+    pa.add('mBrass', place(G_ico(0.17, 0), ex, COL_TOP + 0.68, ez, 0, 0, 0, 0.85, 1.35, 0.5), '성소 아치 정수리 보석');
+    pa.add('mRune', place(G_cyl(0.21, 0.21, 0.05, 16), ex, COL_TOP + 0.60, ez, 0, BACK_AZ, 0), '성소 아치 정수리 룬 원판');
+  }
+  pa.build(group, { prefix: 'Shrine', castShadow: false, receiveShadow: false });
+
+  /* ③ 양옆 황금 화로 2 — 공유 재질 + 불꽃 카드/글로우 스프라이트(포인트라이트 0) */
+  const BR = 1.84, toCamX = 0.683, toCamZ = 0.731, rightX = 0.731, rightZ = -0.683;
+  const brazierPos = [
+    { x: rightX * BR + toCamX * 0.70, z: rightZ * BR + toCamZ * 0.70 },
+    { x: -rightX * BR + toCamX * 0.70, z: -rightZ * BR + toCamZ * 0.70 }
+  ];
+  const ba = new PartAssembler(mats);
+  const rng = rng32(0x5a1e);
+  const coalGeos = [];
+  for (let bi = 0; bi < brazierPos.length; bi++) {
+    const bp = brazierPos[bi];
+    ba.add('mDark', place(G_cyl(0.21, 0.29, 0.10, 8, { tile: 0.5 }), bp.x, DAIS + 0.05, bp.z), '화로 받침');
+    ba.add('mBrass', place(G_cyl(0.075, 0.115, 0.78, 8, { tile: 0.5 }), bp.x, DAIS + 0.49, bp.z), '화로 기둥');
+    ba.add('mBrass', place(G_lathe([[0.10, 0.0], [0.29, 0.06], [0.36, 0.20], [0.335, 0.26]], 10, { tile: 0.4 }), bp.x, DAIS + 0.86, bp.z), '화로 황금 바리');
+    ba.add('mBrass', place(G_torus(0.345, 0.022, 5, 16), bp.x, DAIS + 1.115, bp.z, Math.PI / 2), '화로 테두리');
+    ba.add('mIron', place(G_cyl(0.25, 0.25, 0.04, 10, { tile: 0.4 }), bp.x, DAIS + 1.10, bp.z), '화로 숯 받침');
+    for (let i = 0; i < 9; i++) {
+      const a = rng() * TAU, rr = Math.sqrt(rng()) * 0.17;
+      const g = G_ico(0.045 + rng() * 0.03, 1); g.scale(1.2, 0.72, 1.1);
+      place(g, bp.x + Math.cos(a) * rr, DAIS + 1.13 + (1 - rr / 0.2) * 0.06, bp.z + Math.sin(a) * rr, rng() * 3, rng() * 3, rng() * 3);
+      coalGeos.push(g);
+    }
+  }
+  ba.add('mCoal', mergeGeos(coalGeos), '화로 숯');
+  ba.build(group, { prefix: 'ShrineBrazier', castShadow: false, receiveShadow: false });
+
+  // 불꽃 카드(브레이저당 2장 × 3교차) + 글로우 스프라이트 — 화로 불빛은 포인트라이트 없이 emissive·additive 로
+  const flameTex = ownedCanvasTexture(flameCardCanvas(), true);
+  const glowTex = ownedCanvasTexture(radialGlowCanvas(128), true);
+  const flameMatA = new THREE.MeshBasicMaterial({ name: 'shrine_flame_a', map: flameTex, color: 0xffc070, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const flameMatB = new THREE.MeshBasicMaterial({ name: 'shrine_flame_b', map: flameTex, color: 0xff8a34, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  flameMatA.userData.ownMaterial = true; flameMatB.userData.ownMaterial = true;
+  const glowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xffa850, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const flames = [], glows = [];
+  for (let bi = 0; bi < brazierPos.length; bi++) {
+    const bp = brazierPos[bi];
+    const fg = new THREE.Group(); fg.position.set(bp.x, DAIS + 1.14, bp.z); fg.name = 'ShrineFlame_' + bi; group.add(fg);
+    for (let k = 0; k < 2; k++) {
+      const def = k === 0 ? { w: 0.62, h: 0.98, mat: flameMatA } : { w: 0.40, h: 0.66, mat: flameMatB, ox: 0.10 * (bi ? -1 : 1) };
+      for (let a = 0; a < 3; a++) {
+        const geo = new THREE.PlaneGeometry(def.w, def.h, 1, 2); geo.translate(0, def.h / 2, 0);
+        const m = new THREE.Mesh(geo, def.mat); m.rotation.y = a * Math.PI / 3; m.position.x = def.ox || 0; fg.add(m);
+      }
+    }
+    flames.push({ grp: fg, ph: bi * 2.1 + 0.4 });
+    const sp = new THREE.Sprite(glowMat); sp.position.set(bp.x, DAIS + 1.55, bp.z); sp.scale.set(2.2, 2.2, 1); sp.renderOrder = 9; sp.name = 'ShrineGlow_' + bi; group.add(sp);
+    glows.push({ spr: sp, ph: bi * 1.3 });
+  }
+
+  /* ── animation & night ── */
+  const state = { night: 1 };
+  function update(t, dt) {
+    const n = state.night;
+    for (let i = 0; i < flames.length; i++) {
+      const f = flames[i];
+      const w = 1 + 0.09 * Math.sin(t * 7.3 + f.ph) + 0.05 * Math.sin(t * 12.1 + f.ph * 2);
+      const h = 1 + 0.16 * Math.sin(t * 6.1 + f.ph * 1.3) + 0.07 * Math.sin(t * 13.7 + f.ph);
+      f.grp.scale.set(w, h, w);
+      f.grp.rotation.y += (dt || 0.016) * 0.35;
+    }
+    for (let i = 0; i < glows.length; i++) {
+      const g = glows[i];
+      const fl = 0.86 + 0.12 * Math.sin(t * 8.2 + g.ph) + 0.06 * Math.sin(t * 14.3 + g.ph);
+      g.spr.scale.set(2.0 + 0.3 * fl, 2.0 + 0.3 * fl, 1);
+      g.spr.material.opacity = (0.28 + 0.22 * fl) * (0.55 + 0.45 * n);
+    }
+    mCoal.emissiveIntensity = (1.4 + 0.9 * (0.8 + 0.15 * Math.sin(t * 8.8))) * (0.55 + 0.45 * n);
+    mRune.emissiveIntensity = (0.75 + 1.5 * n) * (0.82 + 0.18 * Math.sin(t * 1.35)) + 0.35;
+    flameMatA.opacity = 0.80 + 0.14 * Math.sin(t * 9.1 + 0.3);
+  }
+  update(0, 1 / 60);
+
+  const handle = {
+    group, name: 'goddess_shrine_v43', spec: SHRINE_SPEC, stats: triStats(group), daisTop: DAIS,
+    counts: { columns: 4, braziers: 2, lights: 0 },
+    update: function (t, dt) { update(t, dt); },
+    setNight: function (v) { state.night = clamp(v, 0, 1); },
     dispose: function () { disposeObject(group); }
   };
   handle.ready = Promise.resolve(handle);
@@ -830,4 +1019,4 @@ export function createOuterScenery(opts = {}) {
   return handle;
 }
 
-export default { createPlaza, PLAZA_SPEC, createOuterScenery, OUTER_SCENERY_SPEC };
+export default { createPlaza, PLAZA_SPEC, createGoddessShrine, SHRINE_SPEC, createOuterScenery, OUTER_SCENERY_SPEC };

@@ -35,6 +35,8 @@ const TB_ICONS = Object.freeze({
 const tbIc = (name) => `<span class="dg-ic" aria-hidden="true">${TB_ICONS[name] || ''}</span>`;
 const SLOT_ORDER = Rules.DUNGEON_SLOTS;
 const SKILL_ICON = { attack: '⚔', whirlwind: '🌀', smash: '🔥', charge: '🛡', roar: '🩸', potion_hp: '🧪', potion_mp: '🔮', meteor: '☄', chain: '⚡', flamewave: '🌊', manashield: '🔵', shadowflurry: '🌀', bladefan: '🗡', shadowdash: '💨', mark: '🎯' };
+// v4.3 — 마을에서 "말을 걸 수 있는" NPC·대화 시설(초코 여신·대장장이란·용병단장 코르반·동료 모닥불) — 근본 근접 시 [대화] 를 강조한다.
+const TALK_FACILITY_IDS = Object.freeze({ choko: 1, forge: 1, merc: 1, campfire: 1 });
 
 let env = null; // { ctx, store, dispatch, play, toast, onOpenTrade, onOpenSettings }
 let engine = null;
@@ -183,7 +185,7 @@ function buildShell() {
       <div class="dg-tut-card">
         <div class="dg-tut-port"><img id="dgTutPortrait" src="./assets/sprite-choko-goddess.png" alt="초코 여신"></div>
         <div class="dg-tut-bubble">
-          <div class="dg-tut-top"><b>초코 여신</b><em id="dgTutStep"></em></div>
+          <div class="dg-tut-top"><b>초코 여신</b><em id="dgTutStep"></em><button type="button" class="dg-tut-min" id="dgTutMin" data-dg-act="tutorial-min" aria-label="안내 닫기" title="안내 닫기">×</button></div>
           <p class="dg-tut-line" id="dgTutLine"></p>
           <div class="dg-tut-actions">
             <button type="button" class="dg-tut-act" id="dgTutAct" data-dg-act="tutorial-act" hidden></button>
@@ -191,6 +193,7 @@ function buildShell() {
           </div>
         </div>
       </div>
+      <button type="button" class="dg-tut-reopen" id="dgTutReopen" data-dg-act="tutorial-reopen" aria-label="초코 여신 안내 다시 열기" title="초코 여신 안내 다시 열기"><img src="./assets/sprite-choko-goddess.png" alt=""><span aria-hidden="true">✨</span></button>
     </aside>
     <div class="dg-bossbar" id="dgBossBar" hidden>
       <div class="dg-boss-emblem" aria-hidden="true">☠</div>
@@ -298,6 +301,7 @@ function buildShell() {
   els.cutSkip = document.getElementById('dgCutSkip');
   els.hurt = document.getElementById('dgHurt');
   els.autoBtn = document.getElementById('dgAutoBtn');
+  els.tpBtn = document.getElementById('dgTpBtn');
   els.bossFlash = document.getElementById('dgBossFlash');
   els.vact = document.getElementById('dgVillageAct');
   els.tut = document.getElementById('dgTut');
@@ -306,6 +310,8 @@ function buildShell() {
   els.tutLine = document.getElementById('dgTutLine');
   els.tutAct = document.getElementById('dgTutAct');
   els.tutSkip = document.getElementById('dgTutSkip');
+  els.tutMin = document.getElementById('dgTutMin');
+  els.tutReopen = document.getElementById('dgTutReopen');
   // 스킬 바 — 기본 공격 + 직업 스킬 4 + 체력 물약 + 마나 물약(미니)
   buildSlotButtons('warrior');
   if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('is-touch');
@@ -656,6 +662,9 @@ function handleAction(act, data) {
     }
     /* ── Batch 6 — 완전체 ── */
     case 'tutorial-skip': env.dispatch({ type: 'B6_TUTORIAL_SKIP' }); updateTutorialUi(); break;
+    // v4.3 — 가이드 말풍선 [×] 닫기 / 미니 아이콘으로 다시 열기(닫힘 상태는 localStorage 에 기억)
+    case 'tutorial-min': tutMinimized = true; try { localStorage.setItem(TUT_MIN_KEY, '1'); } catch (e) { /* */ } applyTutMin(); break;
+    case 'tutorial-reopen': tutMinimized = false; try { localStorage.removeItem(TUT_MIN_KEY); } catch (e) { /* */ } applyTutMin(); break;
     case 'tutorial-act': tutorialAct(data.dgMode); break;
     case 'tutorial-focus': if (data.close) closeModal(); tutorialFocus(); break;
     case 'choko-open': modal = { type: 'choko' }; env.dispatch({ type: 'B6_GODDESS_TALK' }); renderModalIfOpen(); break;
@@ -798,6 +807,16 @@ const TUT_GUIDES = Object.freeze({
   gear: Object.freeze({ step: '', line: '🎁 초보 장비 획득 — <b>[장비]</b>에서 비교·장착해 보세요!', mode: 'equip', btn: '장비 열기' }),
   board: Object.freeze({ step: '', line: '📜 Act I 퀘스트 — <b>길드 게시판</b>에서 의뢰를 확인해 보세요!', mode: 'board', btn: '게시판 이동' }),
 });
+// v4.3 — 초코 여신 안내 말풍선 접기 상태(기본 펼침, [×] 로 닫으면 작은 미니 아이콘만 남는다)
+const TUT_MIN_KEY = 'dg.tutMin';
+let tutMinimized = false;
+try { tutMinimized = localStorage.getItem(TUT_MIN_KEY) === '1'; } catch (e) { /* */ }
+function applyTutMin() {
+  if (!els.tut) return;
+  els.tut.classList.toggle('is-min', !!tutMinimized);
+  if (els.tutMin) els.tutMin.setAttribute('aria-expanded', String(!tutMinimized));
+  if (els.tutReopen) els.tutReopen.setAttribute('aria-expanded', String(!tutMinimized));
+}
 function updateTutorialUi() {
   if (!els.tut) return;
   document.querySelectorAll('.tutorial-pulse').forEach((e) => { try { e.classList.remove('tutorial-pulse'); } catch (err) { /* */ } });
@@ -835,6 +854,7 @@ function updateTutorialUi() {
   }
   if (!guide) { els.tut.hidden = true; return; }
   els.tut.hidden = false;
+  applyTutMin();
   els.tut.dataset.step = String(step || 0);
   els.tut.dataset.mode = guide.mode || 'info';
   const sig = (step || 0) + '|' + guide.step + '|' + guide.line + '|' + (guide.mode || '') + '|' + guide.btn;
@@ -979,6 +999,8 @@ export function syncDungeon(state) {
   const inVillageNow = cfg.floor === 0;
   if (inVillageNow && engine && engine.isAutoHunt && engine.isAutoHunt()) engine.setAutoHunt(false);
   updateAutoBtn(engine && engine.isAutoHunt ? engine.isAutoHunt() : false, inVillageNow);
+  // v4.3 — 이미 마을에 있으면 상단 [마을] 귀환 버튼을 숨긴다(던전·필드에서만 표시)
+  if (els.tpBtn) els.tpBtn.hidden = inVillageNow;
   // 핫픽스 — 보스 처치 후 자동으로 승리 정산/다음 단계로 넘기지 않는다.
   //   보스가 쓰러지면 바닥 전리품이 약 3.4초 동안 자동 자석 흡입되고, 하단 [다음으로] 버튼을 누를 때만 BOSS SLAIN 정산으로 넘어간다.
   const bossLootPhase = !!(run.bossDefeated && !run.victory && !run.defeated);
@@ -1128,20 +1150,28 @@ function onHud(h) {
   // 근접 상호작용 프롬프트
   if (h.villageNear) {
     const f = h.village ? h.village.find((x) => x.id === h.villageNear) : null;
+    const talk = !!(f && TALK_FACILITY_IDS[f.id]);
     els.interact.hidden = false;
-    els.interact.innerHTML = f ? `<kbd>E</kbd> <b>${f.icon} ${esc(f.name)}</b><span>${esc(f.hint)}</span>` : `<kbd>E</kbd> <b>⛩ 마을 성문</b><span>상호작용 — 아르덴 성 거점으로 귀환</span>`;
-  } else els.interact.hidden = true;
-  // Batch 5 — 마을 전용 간편 HUD(상호작용 버튼) · 자동 사냥 토글 상태
+    els.interact.classList.toggle('talk', talk);
+    els.interact.innerHTML = f ? `${talk ? '<em class="dg-talk-tag">💬 대화</em>' : ''}<kbd>E</kbd> <b>${f.icon} ${esc(f.name)}</b><span>${esc(f.hint)}</span>` : `<kbd>E</kbd> <b>⛩ 마을 성문</b><span>상호작용 — 아르덴 성 거점으로 귀환</span>`;
+  } else { els.interact.hidden = true; els.interact.classList.remove('talk'); }
+  // Batch 5 — 마을 전용 간편 HUD(상호작용 버튼) · 자동 상호 토글 상태
   if (els.vact) {
     const inV = h.floor === 0 || h.isVillage;
     const atFieldGate = h.villageNear === 'field_gate';
+    const nearF = h.villageNear && h.village ? h.village.find((x) => x.id === h.villageNear) : null;
+    const talk = !!(inV && nearF && TALK_FACILITY_IDS[nearF.id]);
     els.vact.hidden = !(inV || atFieldGate);
+    els.vact.classList.toggle('talk-near', talk);
     if (inV || atFieldGate) {
-      const nearF = h.villageNear && h.village ? h.village.find((x) => x.id === h.villageNear) : null;
+      const ic = els.vact.querySelector('i'); if (ic) ic.textContent = talk ? '💬' : '🤝';
       const b = els.vact.querySelector('b'); if (b) b.textContent = nearF ? (nearF.icon + ' ' + nearF.name) : atFieldGate ? '⛩ 마을 성문' : '상호작용';
+      const em = els.vact.querySelector('em'); if (em) em.textContent = talk ? '💬 대화 — 누르거나 E' : (nearF ? '탭하여 이용' : '시설 · NPC · 성문');
     }
   }
   if (els.autoBtn) updateAutoBtn(engine && engine.isAutoHunt ? engine.isAutoHunt() : false, h.floor === 0 || h.isVillage);
+  // v4.3 — 마을(floor 0)에서는 [마을] 귀환 버튼을 숨긴다(던전·필드에서만 표시)
+  if (els.tpBtn) els.tpBtn.hidden = !!(h.floor === 0 || h.isVillage);
   // 미니맵
   drawMinimap(h);
   renderBelt(st, h);
@@ -1183,6 +1213,7 @@ function updateVillageLabels(h) {
     el.style.transform = `translate(-50%,-100%) translate(${sc.x.toFixed(0)}px, ${sc.y.toFixed(0)}px)`;
     el.style.opacity = sc.visible ? '1' : '0';
     el.classList.toggle('near', !!f.near);
+    el.classList.toggle('talk', !!(f.near && TALK_FACILITY_IDS[f.id]));
     el.style.pointerEvents = sc.visible ? 'auto' : 'none';
   }
 }

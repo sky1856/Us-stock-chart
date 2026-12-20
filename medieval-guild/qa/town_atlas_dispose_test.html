@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>다크 솔트 — 초코 여신 360° 아틀라스 dispose 단위 테스트</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0b0c10; color: #e8dcc3; padding: 16px; }
+  .pass { color: #8fd18a; } .fail { color: #e07a6a; }
+  li { margin: 4px 0; font-size: 13px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../vendor/three/three.module.min.js",
+    "three/addons/": "../vendor/three/addons/",
+    "three/addons/loaders/GLTFLoader.js": "./town_goddess_gltf_stub.js"
+  }
+}
+</script>
+</head>
+<body>
+<h1>다크 솔트 — 초코 여신 360° 아틀라스 dispose 단위 테스트</h1>
+<p id="summary">실행 중…</p>
+<ul id="list"></ul>
+<script type="module">
+  import * as THREE from 'three';
+  import { createChocoGoddess } from '../src/dungeon/town_npcs_v4.js';
+
+  window.__TA = { done: false, results: [], report: 'RUNNING' };
+  const results = [];
+  const check = (name, cond, detail) => results.push({ name, ok: !!cond, detail: detail || '' });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const settleWithin = (p, ms) => Promise.race([
+    p.then((v) => ({ settled: true, value: v })),
+    sleep(ms).then(() => ({ settled: false, value: null })),
+  ]);
+  const holderOf = (handle) => {
+    let out = null;
+    handle.group.traverse((o) => { if (o.name === 'Choco_Atlas_Holder') out = o; });
+    return out;
+  };
+
+  /* TextureLoader.load 스텁 — 네트워크 없이 콜백을 붙잡아 두고 테스트가 직접 호출한다. */
+  let lastCall = null;
+  const origLoad = THREE.TextureLoader.prototype.load;
+  THREE.TextureLoader.prototype.load = function (url, onLoad, onProgress, onError) {
+    const tex = new THREE.Texture();
+    tex.image = { width: 512, height: 512 };   // 다운스케일(1536 초과) 경로를 타지 않아 gpuTex === tex
+    const call = { url: String(url), onLoad, onError, tex, texDisposed: 0 };
+    const orig = tex.dispose.bind(tex);
+    tex.dispose = function () { call.texDisposed += 1; return orig(); };
+    lastCall = call;
+    return tex;
+  };
+
+  /* 아틀라스 소유 자원(지오메트리·전용 재질·로드된 텍스처)의 dispose 호출 횟수를 센다. */
+  function arm(handle, call) {
+    const counts = { geometry: 0, texture: 0, material: 0 };
+    const wrap = (obj, key) => {
+      if (!obj || typeof obj.dispose !== 'function') return;
+      const orig = obj.dispose.bind(obj);
+      obj.dispose = function () { counts[key] += 1; return orig(); };
+    };
+    wrap(handle.atlas.geo, 'geometry');
+    wrap(handle.atlas.mat, 'material');
+    if (call && call.tex) {
+      const tex = call.tex;
+      const prev = tex.dispose;
+      tex.dispose = function () { counts.texture += 1; return prev.call(tex); };
+    }
+    return counts;
+  }
+
+  try {
+    /* ── ① 로딩 전 퇴장(콜백 미도착) → 지오메트리·전용 재질 각 1회, 중복 퇴장 0 ── */
+    {
+      const h = createChocoGoddess({});
+      const call = lastCall;
+      const counts = arm(h, call);
+      h.dispose();
+      await sleep(20);
+      h.dispose();   // 재호출 — 중복 dispose 금지
+      await sleep(10);
+      check('① 로딩 전 퇴장 — geometry 1 · material 1 · (로드된 텍스처 없음 texture 0) · 재호출 중복 0',
+        counts.geometry === 1 && counts.material === 1 && counts.texture === 0,
+        JSON.stringify({ counts, atlas: { disposed: h.atlas.disposed, loaded: h.atlas.loaded, mat: h.atlas.mat === null, geo: h.atlas.geo === null, tex: h.atlas.tex === null, mesh: h.atlas.mesh === null } }));
+      check('① 로딩 전 퇴장 — atlas.disposed · loaded=false · mesh/geo/mat/tex null · holder 자식 0',
+        h.atlas.disposed === true && h.atlas.loaded === false && h.atlas.mesh === null && h.atlas.geo === null && h.atlas.mat === null && h.atlas.tex === null && holderOf(h).children.length === 0,
+        'holder=' + holderOf(h).children.length);
+      // 늦은 실패 콜백도 상태를 뒤집지 않는다
+      if (call && call.onError) call.onError(new Error('late error'));
+      await sleep(10);
+      check('① 늦은 실패 콜백 후에도 disposed 유지 · 실패 플래그 없음', h.atlas.disposed === true && h.atlas.failed === false, 'failed=' + h.atlas.failed);
+    }
+
+    /* ── ② 늦은 콜백(퇴장 후 성공 콜백 도착) → geometry 1 · texture 1 · material 1, 재부착 0 ── */
+    {
+      const h = createChocoGoddess({});
+      const call = lastCall;
+      const counts = arm(h, call);
+      let resolveCount = 0; h.ready.then(() => { resolveCount += 1; });
+      h.dispose();
+      call.onLoad(call.tex);   // 늦게 도착한 성공 콜백
+      const st = await settleWithin(h.ready, 300);
+      await sleep(20);
+      h.dispose();             // 재호출
+      await sleep(10);
+      check('② 늦은 성공 콜백 — geometry 1 · texture 1 · material 1 (각 1회)',
+        counts.geometry === 1 && counts.texture === 1 && counts.material === 1,
+        JSON.stringify(counts));
+      check('② 늦은 성공 콜백 — 재부착 0(holder 자식 0) · atlas.loaded=false · texDisposed 1',
+        holderOf(h).children.length === 0 && h.atlas.loaded === false && h.atlas.mesh === null && h.atlas.tex === null && call.texDisposed === 1,
+        'holder=' + holderOf(h).children.length + ' texDisposed=' + call.texDisposed);
+      check('② ready 1회 종료', st.settled && st.value === h && resolveCount === 1, 'settled=' + st.settled + ' resolveCount=' + resolveCount);
+    }
+
+    /* ── ③ 성공 후 퇴장(로드 완료 → 퇴장 2회) → geometry 1 · texture 1 · material 1, 메시 분리 ── */
+    {
+      const h = createChocoGoddess({});
+      const call = lastCall;
+      const counts = arm(h, call);
+      call.onLoad(call.tex);
+      const st = await settleWithin(h.ready, 300);
+      const holder = holderOf(h);
+      const attached = h.atlas.loaded && h.atlas.mesh !== null && holder.children.length === 1 && h.atlas.tex === call.tex;
+      check('③ 로드 성공 — atlas.loaded · holder 메시 1 · atlas.tex === 로드 텍스처 · 해제 0',
+        st.settled && attached && counts.geometry === 0 && counts.texture === 0 && counts.material === 0,
+        JSON.stringify({ counts, loaded: h.atlas.loaded, holder: holder.children.length }));
+      h.dispose();
+      await sleep(20);
+      h.dispose();   // 재호출 — 중복 dispose 금지
+      await sleep(10);
+      check('③ 성공 후 퇴장(2회 호출) — geometry 1 · texture 1 · material 1 (각 1회)',
+        counts.geometry === 1 && counts.texture === 1 && counts.material === 1 && call.texDisposed === 1,
+        JSON.stringify({ counts, texDisposed: call.texDisposed }));
+      check('③ 성공 후 퇴장 — 메시 분리(holder 자식 0) · atlas.disposed · mat/tex/geo null',
+        holder.children.length === 0 && h.atlas.disposed === true && h.atlas.loaded === false && h.atlas.mat === null && h.atlas.tex === null && h.atlas.geo === null,
+        'holder=' + holder.children.length);
+    }
+  } catch (e) {
+    check('runner', false, String((e && e.stack) || e));
+  } finally {
+    THREE.TextureLoader.prototype.load = origLoad;
+  }
+
+  const failed = results.filter((r) => !r.ok);
+  const report = `TOTAL ${results.length - failed.length}/${results.length} PASS`;
+  window.__TA = { done: true, results, report };
+  document.getElementById('summary').textContent = report;
+  const list = document.getElementById('list');
+  for (const r of results) {
+    const li = document.createElement('li');
+    li.className = r.ok ? 'pass' : 'fail';
+    li.textContent = `${r.ok ? 'PASS' : 'FAIL'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`;
+    list.appendChild(li);
+  }
+</script>
+</body>
+</html>

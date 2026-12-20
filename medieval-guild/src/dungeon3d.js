@@ -24,7 +24,7 @@ import { stepHitstop } from './dungeon/hitstop_clock.js';
 // v4.4 — 타격 중 이동 감속 타이머(전투 시계 dt 전용 · 히트스탑 중 연장 금지)
 import { createMoveSlow, resetMoveSlow, moveSlowMultiplier, stepMoveSlow } from './dungeon/move_slow.js';
 // Batch 7 (v4.1) — 아르덴 성 마을 3D v4.1 풀 리모델링 모듈(광장·소품·NPC 3D). work/town-v4-upgrade 원본을 그대로 편입.
-import { createPlaza, createOuterScenery } from './dungeon/town_plaza_v4.js';
+import { createPlaza, createGoddessShrine, createOuterScenery } from './dungeon/town_plaza_v4.js';
 import { createForgeProps, createTavernProps, createGateProps } from './dungeon/town_props_v4.js';
 import { createChocoGoddess, createBran, createKorvan, createRia } from './dungeon/town_npcs_v4.js';
 import { setMaxAnisotropy as setTownAnisotropy, resetQuality as resetTownQuality } from './dungeon/town_core_v4.js';
@@ -316,11 +316,17 @@ export function createDungeon(canvas, opts = {}) {
 
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+    // v4.3 — iOS/모바일 Safari 검은 화면 깜박임 차단: 모바일은 MSAA(antialias)·보존 버퍼(preserveDrawingBuffer)를 꺼
+    //        프레임버퍼 메모리·복사 비용을 줄인다(데스크톱은 기존 유지).
+    renderer = new THREE.WebGLRenderer({
+      canvas, antialias: !MOBILE_TIER, alpha: false, powerPreference: 'high-performance',
+      preserveDrawingBuffer: !MOBILE_TIER, stencil: false, depth: true
+    });
   } catch (e) {
     return null;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  // v4.3 — 모바일은 렌더 해상도 상한을 1.25 로 낮춰 큰 프레임버퍼+블룸 비용을 덜어낸다(데스크톱 1.5 유지)
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MOBILE_TIER ? 1.25 : 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.55;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -331,25 +337,116 @@ export function createDungeon(canvas, opts = {}) {
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 220);
   camera.position.set(0, 15.5, 12.5);
 
-  let composer = null, bloom = null, basicFallback = false;
-  try {
-    composer = new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene, camera));
-    bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.46, 0.44, 0.80);
-    composer.addPass(bloom);
-    composer.addPass(new OutputPass());
-  } catch (e) {
-    composer = null; bloom = null; basicFallback = true;
+  let composer = null, bloom = null, basicFallback = false, composerRT = null;
+  // v4.3c — 합성 타깃 검증 상태(실패 원인·마지막 FBO 완결성 코드) — rtHalfFloat 플래그만으로 안전을 판정하지 않는다.
+  let rtProbe = 'unchecked';     // unchecked | complete | incomplete | error | no-composer
+  let rtProbeStatus = 0;         // gl.checkFramebufferStatus 반환값
+  let rtWasIncomplete = false;   // RT 미완결로 블룸을 내렸는지(webglcontextrestored 시 재시도 대상)
+  function disposeComposer() {
+    const c = composer; composer = null; bloom = null;
+    try { if (c && c.dispose) c.dispose(); } catch (e) { /* */ }
   }
-  const bloomCtl = { set strength(v) { if (bloom) bloom.strength = v; }, set radius(v) { if (bloom) bloom.radius = v; }, set threshold(v) { if (bloom) bloom.threshold = v; } };
-  function renderFrame() {
-    if (composer && !basicFallback) {
-      try { composer.render(); return; } catch (e) { basicFallback = true; composer = null; }
+  function disableBloom(reason) {
+    // 불완전/예외 시 예외를 기다리지 않고 즉시 블룸 없는 기본 renderer.render(scene, camera) 경로로 내린다.
+    basicFallback = true;
+    rtProbe = reason || 'incomplete';
+    if (rtProbe === 'incomplete') rtWasIncomplete = true;
+    disposeComposer();
+  }
+  function buildComposer() {
+    try {
+      // v4.3 — iOS Safari 검은 프레임 깜박임 차단:
+      //  ① 합성 렌더타겟을 명시적 HalfFloat(RGBA · 선형 필터 · 깊이 유지 · 스텐실 없음)로 고정(NaN/대역 깨짐 방지)
+      //  ② 모바일은 블룸 시작 강도를 낮추고, resize()에서 블룸 해상도를 1/2 로 경량화한다.
+      composerRT = new THREE.WebGLRenderTarget(1, 1, {
+        type: THREE.HalfFloatType, format: THREE.RGBAFormat,
+        minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, stencilBuffer: false
+      });
+      composerRT.texture.name = 'dg_composer_rt1';
+      composer = new EffectComposer(renderer, composerRT);
+      composer.addPass(new RenderPass(scene, camera));
+      bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), MOBILE_TIER ? 0.38 : 0.46, 0.44, 0.80);
+      composer.addPass(bloom);
+      composer.addPass(new OutputPass());
+      basicFallback = false;
+      rtProbe = 'unchecked'; rtProbeStatus = 0;
+      return true;
+    } catch (e) {
+      composer = null; bloom = null; basicFallback = true;
+      rtProbe = 'error'; rtProbeStatus = -1;
+      return false;
     }
+  }
+  /* v4.3c — iOS/iPadOS Safari 는 HalfFloat 타깃 '생성'은 성공해도 실제 WebGL 프레임버퍼가
+     FRAMEBUFFER_INCOMPLETE 이면 JS 예외 없이 검은 화면만 그린다.
+     그래서 합성 타깃을 실제로 바인딩한 뒤 checkFramebufferStatus 로 사용 가능 여부를 확인하고,
+     미지원·불완전이면 예외를 기다리지 않고 즉시 블룸 없는 기본 렌더 경로로 전환한다. */
+  function probeComposerRT() {
+    if (!composer) { rtProbe = 'no-composer'; return false; }
+    let gl = null;
+    try { gl = renderer.getContext(); } catch (e) { gl = null; }
+    if (!gl || typeof gl.checkFramebufferStatus !== 'function') { rtProbeStatus = -1; disableBloom('error'); return false; }
+    const targets = [];
+    const addTarget = (rt) => { if (rt && targets.indexOf(rt) < 0) targets.push(rt); };
+    try {
+      const t1 = composer.renderTarget1 || composerRT;
+      const t2 = composer.renderTarget2;
+      addTarget(t1);
+      addTarget(t2);
+    } catch (e) { /* */ }
+    /* v4.3c — UnrealBloomPass 내부 HalfFloat RT(밝은 영역 추출 renderTargetBright + 가로/세로 블러 MIP 체인)도
+       합성 RT 1·2 와 함께 검증한다. 합성 RT 만 완결이어도 블룸 내부 RT 가 불완전하면 iOS 에서 검은 화면/깨짐이 난다. */
+    try {
+      if (bloom) {
+        addTarget(bloom.renderTargetBright);
+        if (Array.isArray(bloom.renderTargetsHorizontal)) for (let i = 0; i < bloom.renderTargetsHorizontal.length; i++) addTarget(bloom.renderTargetsHorizontal[i]);
+        if (Array.isArray(bloom.renderTargetsVertical)) for (let i = 0; i < bloom.renderTargetsVertical.length; i++) addTarget(bloom.renderTargetsVertical[i]);
+      }
+    } catch (e) { /* */ }
+    if (!targets.length && composerRT) targets.push(composerRT);
+    let prev = null;
+    try { prev = renderer.getRenderTarget ? renderer.getRenderTarget() : null; } catch (e) { /* */ }
+    let ok = targets.length > 0, status = 0;
+    try {
+      for (let i = 0; i < targets.length && ok; i++) {
+        renderer.setRenderTarget(targets[i]);
+        status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+        if (status !== gl.FRAMEBUFFER_COMPLETE) ok = false;
+      }
+    } catch (e) { ok = false; status = -1; }
+    try { renderer.setRenderTarget(prev || null); } catch (e) { /* */ }
+    rtProbeStatus = status;
+    if (!ok) { disableBloom(status === -1 ? 'error' : 'incomplete'); return false; }
+    rtProbe = 'complete';
+    return true;
+  }
+  if (buildComposer()) probeComposerRT();
+  const bloomCtl = { set strength(v) { if (bloom) bloom.strength = MOBILE_TIER ? v * 0.86 : v; }, set radius(v) { if (bloom) bloom.radius = v; }, set threshold(v) { if (bloom) bloom.threshold = v; } };
+  // 매 프레임 배경 클리어 색을 명시적으로 보장(테마가 scene.background 를 바꿔도 깜박임 없이 같은 톤 유지)
+  const baseClear = new THREE.Color(0x06070b);
+  function renderFrame() {
+    if (composer && bloom && !basicFallback) {
+      try {
+        renderer.setRenderTarget(null);
+        renderer.setClearColor(baseClear, 1);
+        composer.render();
+        return;
+      } catch (e) { disableBloom('error'); }
+    }
+    try { renderer.setRenderTarget(null); renderer.setClearColor(baseClear, 1); renderer.clear(); } catch (e) { /* */ }
     renderer.render(scene, camera);
   }
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; }, false);
-  canvas.addEventListener('webglcontextrestored', () => { try { resize(); } catch (e) { /* */ } if (active && !raf) { lastT = performance.now(); raf = requestAnimationFrame(frame); } }, false);
+  canvas.addEventListener('webglcontextrestored', () => {
+    // v4.3c — 컨텍스트 복구 후에는 합성 타깃을 새로 만들고 FBO 완결성을 다시 확인한다.
+    //   이전에 RT 불완전으로 블룸을 내렸다면 여기서 재시도해 가능하면 블룸을 되살린다.
+    try {
+      if (composer && composer.reset) composer.reset();
+      else if (basicFallback && rtWasIncomplete) { rtWasIncomplete = false; buildComposer(); }
+    } catch (e) { /* */ }
+    try { resize(); } catch (e) { /* */ }
+    if (active && !raf) { lastT = performance.now(); raf = requestAnimationFrame(frame); }
+  }, false);
 
   // 공통 텍스처·재질
   const TEX = {
@@ -362,6 +459,8 @@ export function createDungeon(canvas, opts = {}) {
     crack: makeCrackTex(),
     ring: ringTex(),
     beam: beamTex(),
+    glowCool: makeGlowTex('rgba(214,232,255,0.92)', 'rgba(120,170,250,0.42)'),
+    glowHeroPool: makeGlowTex('rgba(255,238,200,0.95)', 'rgba(255,172,86,0.50)'),
     floorCrypt: makeFloorTex('crypt'), floorCorridor: makeFloorTex('corridor'), floorAbyss: makeFloorTex('abyss'), floorVillage: makeFloorTex('village'),
     wallCrypt: makeWallTex('crypt'), wallCorridor: makeWallTex('corridor'), wallAbyss: makeWallTex('abyss'), wallVillage: makeWallTex('village'),
     rune: makeRuneTex(), smoke: makeSmokeTex(),
@@ -853,6 +952,12 @@ export function createDungeon(canvas, opts = {}) {
     for (const u of aiUsers) if (u.model && u.model.group) actorRoot.remove(u.model.group);
     aiUsers.length = 0;
     const theme = cfg.theme;
+    // v4.3 — 테마 공통 기준값 리셋: 마을 전용으로 바꿔 둔 달빛·따뜻한 보조광·플레이어 라이트·그림자 패스가 다른 테마로 새지 않게
+    moon.position.set(-10, 22, 8); moon.color.setHex(0xabc4e6);
+    floorFill.position.set(8, 16, -6); floorFill.color.setHex(0xffd2a0); floorFill.intensity = 0.50;
+    playerLight.color.setHex(0xffa45a); playerLight.distance = 13; playerLight.intensity = 1.35;
+    renderer.shadowMap.enabled = false;
+    if (shaderFx.fogGroup) shaderFx.fogGroup.visible = true;
     const bx = cfg.bounds.x, bz = cfg.bounds.z;
 
     // ── Batch 5: 야외 사냥 필드 3종 — field_biomes.js 3D 바이옴(피의 황야·저주받은 숲·지옥 성채 황무지)을 실제 렌더 ──
@@ -1458,13 +1563,15 @@ export function createDungeon(canvas, opts = {}) {
         { x: 3.64, z: -8.45, kind: 'guard', wp: [[3.64, -8.45], [4.94, -2.6], [4.16, 4.55]] },
         { x: -3.64, z: -7.8, kind: 'guard', wp: [[-3.64, -7.8], [-4.42, -1.95], [-3.38, 5.2]] },
         { x: 7.15, z: 2.34, kind: 'villager', wp: [[7.15, 2.34], [1.95, 5.85], [-1.95, 1.95], [5.2, -1.95]] },
-        { x: -8.45, z: 1.95, kind: 'villager', wp: [[-8.45, 1.95], [-14.95, 0.65], [-15.6, 5.85], [-9.1, 5.2]] },
+        { x: -11.2, z: 2.2, kind: 'villager', wp: [[-11.2, 2.2], [-14.95, 0.65], [-15.6, 5.85], [-9.1, 5.2]] },
         { x: 8.84, z: -2.34, kind: 'villager', wp: [[8.84, -2.34], [15.34, -1.3], [16.25, 2.6], [10.4, 1.95]] },
         { x: -1.95, z: 4.55, kind: 'villager', wp: [[-1.95, 4.55], [3.25, 8.45], [5.46, 10.66], [0.65, 9.75]] },
-        { x: -9.36, z: -3.25, kind: 'villager', wp: [[-9.36, -3.25], [-16.12, -2.86], [-16.64, 2.6], [-10.4, 1.3]] },
+        { x: -9.36, z: -3.25, kind: 'villager', wp: [[-9.36, -3.25], [-16.12, -2.86], [-16.64, 2.6], [-11.4, -0.2]] },
       ];
       for (const nd of npcDefs) {
         const npc = buildVillagerNpc(nd.kind);
+        // v4.3 — 마을 주민·경번 2.5D 셰이더의 심연 블루 림을 올려 어두운 돌바닥·건물 잡영 속에서도 서회가 또렷하게 보이게
+        if (npc.uniforms && npc.uniforms.uRimIntensity) npc.uniforms.uRimIntensity.value = 0.82;
         npc.group.position.set(nd.x, 0, nd.z);
         floorGroup.add(npc.group);
         villageNpcs.push({ ...npc, kind: nd.kind, x: nd.x, z: nd.z, wp: nd.wp, wpi: 1 % nd.wp.length, speed: nd.kind === 'guard' ? 0.8 : 0.62, walk: vr() * 6, pause: 0 });
@@ -1497,21 +1604,31 @@ export function createDungeon(canvas, opts = {}) {
 
       // ── 13) Batch 7 (v4.1) — 마을 NPC 4인 3D화: town_npcs_v4 (2.5D 빌보드 대체) ──
       //   초코 여신(여신 드레스·금빛 아우라·지팡이, 대기/축복) · 대장장이 브란(망치질) · 용병단장 코르반 · 도적 리아
+      // v4.3c — 지훈님 지시: 게시판 뒤 구석(−16.9, 2.99) → 분수대 왼쪽 앞 광장의 탁 트인 중심 축(−7.2, 1.0)에 전용 여신 성소(신전)를 세우고 그 단상 위에 모신다(1.35배 확대)
+      const CHOKO_POS = { x: -7.2, z: 1.0 };
+      let shrineV4 = null;
+      try {
+        shrineV4 = createGoddessShrine();
+        shrineV4.group.position.set(CHOKO_POS.x, 0.03, CHOKO_POS.z);
+        floorGroup.add(shrineV4.group);
+        shrineV4.setNight(VILLAGE_V4_NIGHT);
+      } catch (e) { shrineV4 = null; console.warn('[town-v4.3] 여신 성소 생성 실패', e); }
+      const CHOKO_Y = shrineV4 ? 0.43 : 0.02;   // 성소 단상 위(상판 0.40 + 0.03) — 성소 생성 실패 시 바닥
       let chokoV4 = null, branV4 = null, korvanV4 = null, riaV4 = null;
       try {
         chokoV4 = createChocoGoddess();
-        chokoV4.group.position.set(-16.9, 0.02, 2.99);
+        chokoV4.group.position.set(CHOKO_POS.x, CHOKO_Y, CHOKO_POS.z);
         chokoV4.group.rotation.y = 0.42;
         floorGroup.add(chokoV4.group);
-        chokoGoddess = { x: -16.9, z: 2.99, model: chokoV4, v4: true, sprite: 'choko' };
+        chokoGoddess = { x: CHOKO_POS.x, z: CHOKO_POS.z, model: chokoV4, v4: true, sprite: 'choko' };
       } catch (e) { chokoV4 = null; chokoGoddess = null; console.warn('[town-v4.1] 초코 여신 생성 실패', e); }
       if (!chokoV4) {
         // 폴백 — v4 생성 실패 시 기존 2.5D 실사 스프라이트
-        const gm = makeSpriteActor({ sprite: 'choko', height: 3.05, tint: 0xffffff, shadowR: 0.95 });
-        gm.group.position.set(-16.9, 0, 2.99);
+        const gm = makeSpriteActor({ sprite: 'choko', height: 4.05, tint: 0xffffff, shadowR: 1.2 });
+        gm.group.position.set(CHOKO_POS.x, shrineV4 ? 0.40 : 0, CHOKO_POS.z);
         gm.group.rotation.y = -0.55;
         floorGroup.add(gm.group);
-        chokoGoddess = { model: gm, x: -16.9, z: 2.99, v4: false, sprite: 'choko' };
+        chokoGoddess = { model: gm, x: CHOKO_POS.x, z: CHOKO_POS.z, v4: false, sprite: 'choko' };
       }
       try {
         branV4 = createBran();
@@ -1531,6 +1648,18 @@ export function createDungeon(canvas, opts = {}) {
         riaV4.group.rotation.y = -0.35;
         floorGroup.add(riaV4.group);
       } catch (e) { riaV4 = null; console.warn('[town-v4.1] 리아 생성 실패', e); }
+      // ── v4.3 — NPC 발밑 은은한 하이라이트(포인트라이트 없이 additive 바닥 글로우) — 어두운 코블 위에서 NPC 4인이 또렷하게 ──
+      try {
+        const mkFootGlow = (x, z, rad, color, op) => {
+          const m = rm(new THREE.MeshBasicMaterial({ map: TEX.glowGold, color: color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+          const geo = new THREE.PlaneGeometry(rad * 2, rad * 2); geo.rotateX(-Math.PI / 2);
+          const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, 0.04, z); mesh.renderOrder = 2; mesh.name = 'TownNpc_FootGlow';
+          floorGroup.add(mesh); return mesh;
+        };
+        mkFootGlow(-11.77, -5.53, 0.95, 0xffc684, 0.30); // 대장장이 브란
+        mkFootGlow(-5.66, -8.78, 0.95, 0xffc684, 0.30);  // 용병단장 코르반
+        mkFootGlow(8.06, 3.12, 0.95, 0xffc684, 0.28);    // 도적 리아
+      } catch (e) { /* noop */ }
       resetTownQuality(); // NPC 4인 생성 후 전역 품질(TQ) 1.0 복원 — 재진입 시 광장·소품이 0.46 품질로 지어지는 것을 막는다
 
       // ── 14) Batch 7 (v4.1) — 외곽 경관: town_plaza_v4.createOuterScenery (소나무 36·원경 산맥 5겹) ──
@@ -1544,7 +1673,7 @@ export function createDungeon(canvas, opts = {}) {
       } catch (e) { outerV4 = null; console.warn('[town-v4.1] 외곽 경관 생성 실패', e); }
 
       villageFacilities = Rules.VILLAGE_FACILITIES.map((f) => ({ ...f, y: f.id === 'portal' ? 3.4 : (f.id === 'gate' ? 3.6 : 2.9), near: false }));
-      villageFacilities.push({ id: 'choko', name: '✨ 초코 여신', sub: '온보딩 퀘스트 · 일일 축복', icon: '✨', x: -16.9, z: 2.99, r: 2.4, hint: '초코 여신 — 안내 퀘스트 · 여신의 축복 · 일일 릴레이', y: 3.3, near: false });
+      villageFacilities.push({ id: 'choko', name: '✨ 초코 여신', sub: '온보딩 퀘스트 · 일일 축복', icon: '✨', x: -7.2, z: 1.0, r: 2.9, hint: '초코 여신 — 안내 퀘스트 · 여신의 축복 · 일일 릴레이', y: 3.92, near: false });
 
       // ── 15) 포인트라이트 예산(마을) ──
       //   엔진 횃불등(torchLights)은 데스크톱 2개·모바일 1개만 유지하고, v4 에셋 자체 라이트도 핵심만 켠다(WebGL 유니폼·모바일 부하 안전).
@@ -1558,7 +1687,7 @@ export function createDungeon(canvas, opts = {}) {
       if (tavernV4) { v4LightsOn += pickLights(tavernV4, (k) => (!MOBILE_TIER) && k === 'lantern'); v4LightsTotal += (tavernV4.lights || []).length; }
       if (gateV4) { v4LightsOn += pickLights(gateV4, (k) => k === 'rift'); v4LightsTotal += gateV4.lights.length; }
 
-      villageAssets = { plaza: plazaV4, forge: forgeV4, tavern: tavernV4, gateV4, outer: outerV4, stash, gw, choko: chokoV4, bran: branV4, korvan: korvanV4, ria: riaV4 };
+      villageAssets = { plaza: plazaV4, shrine: shrineV4, forge: forgeV4, tavern: tavernV4, gateV4, outer: outerV4, stash, gw, choko: chokoV4, bran: branV4, korvan: korvanV4, ria: riaV4 };
       villageV4Lights = { visible: v4LightsOn + torchLights.length + 1, v4Visible: v4LightsOn, v4Total: v4LightsTotal, torchBudget: torchLights.length };
       villageV4BuildMs = Math.round(performance.now() - v4t0);
       resetTownQuality();
@@ -1602,15 +1731,20 @@ export function createDungeon(canvas, opts = {}) {
       scene.background.setHex(0x0f0b14);
       bloomCtl.strength = 0.6; bloomCtl.radius = 0.5; bloomCtl.threshold = 0.7;
     } else if (theme === 'village') {
-      // v4.2 원화풍 대비: 균일 환경광을 낮추고(음영·재질 결이 살도록) 달빛·따뜻한 보조광·화로 불빛을 올려
-      //   돌바닥은 젖은 광택으로 반짝이고 벽·기둥은 검은 실루엣으로 죽지 않는다.
-      ambient.color.setHex(0x7b84a0); ambient.intensity = 1.42;
-      hemi.color.setHex(0xa9b6cf); hemi.groundColor.setHex(0x4e3c2c); hemi.intensity = 1.20;
-      moon.color.setHex(0xd2d6e6); moon.intensity = 2.30;
-      floorFill.color.setHex(0xffc98a); floorFill.intensity = 0.86;
-      scene.fog.color.setHex(0x0d1526); scene.fog.density = 0.0042;
+      // v4.3 — 캐릭터/NPC 시인성 + 원화풍 빛 대비:
+      //   달빛(쿨 블루)은 뒤쪽 원경 성벽·인물 윤곽의 림라이트, 따뜻한 보조광은 카메라 쪽(남동)에서 얼굴·전신을 비추는 키라이트.
+      ambient.color.setHex(0x78829e); ambient.intensity = 1.24;
+      hemi.color.setHex(0xa9b6cf); hemi.groundColor.setHex(0x5a4634); hemi.intensity = 1.22;
+      moon.color.setHex(0xbcd2ff); moon.intensity = 2.35; moon.position.set(-9, 21, -13);
+      floorFill.color.setHex(0xffcf96); floorFill.intensity = 1.18; floorFill.position.set(7, 15, 15);
+      playerLight.color.setHex(0xffd2a0); playerLight.distance = 16; playerLight.intensity = 2.35;
+      scene.fog.color.setHex(0x0c1422); scene.fog.density = 0.0026;
       scene.background.setHex(0x070c18);
       bloomCtl.strength = 0.58; bloomCtl.radius = 0.5; bloomCtl.threshold = 0.72;
+      // 화면 전체를 덮던 Batch 4 볼류메트릭 안개 2장은 마을에서 끈다 — 원경 성벽 안개는 plaza 모듈이 얇게 담당
+      if (shaderFx.fogGroup) shaderFx.fogGroup.visible = false;
+      // 마을은 그림자 캐스터가 없어 shadowMap 패스를 끈다(필드에서 켜 둔 상태가 넘어오는 것도 정리)
+      try { renderer.shadowMap.enabled = false; } catch (e) { /* noop */ }
     } else {
       // Batch 3(검수) — 고딕 지하묘지: 바닥 석조 타일 질감이 묻히지 않도록 앰비언트/문라이트를 살짝 올리고
       // 중앙·좌우에 은은한 횃불빛 포인트 라이트를 더한다(검정으로 죽지 않게).
@@ -1755,6 +1889,22 @@ export function createDungeon(canvas, opts = {}) {
   const player = buildKnight();
   actorRoot.add(player.group);
   player.group.visible = false;
+
+  /* ── v4.3 — 마을 인물 시인성: 주인공 전용 히어로 글로우(발밑 금빛 풀·링 + 카메라 반대쪽 쿨 림 후광) ──
+     포인트라이트 예산을 늘리지 않고 additive 스프라이트·링만으로 아두운 돌바닥에서 주인공이 또렷하게 떠 보이게 한다. */
+  let heroGlow = null;
+  function ensureHeroGlow() {
+    if (heroGlow) return heroGlow;
+    const g = new THREE.Group(); g.name = 'Hero_VisibilityGlow'; g.visible = false; actorRoot.add(g);
+    const poolMat = new THREE.MeshBasicMaterial({ map: TEX.glowHeroPool, color: 0xffd08a, transparent: true, opacity: 0.46, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 2.7), poolMat); pool.rotation.x = -Math.PI / 2; pool.position.y = 0.045; pool.renderOrder = 2; pool.name = 'Hero_FootPool'; g.add(pool);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.56, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.66, 0.74, 36), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.055; ring.renderOrder = 3; ring.name = 'Hero_FootRing'; g.add(ring);
+    const haloMat = new THREE.SpriteMaterial({ map: TEX.glowCool, color: 0xbcd8ff, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const halo = new THREE.Sprite(haloMat); halo.scale.set(2.05, 2.75, 1); halo.position.set(0, 1.30, 0); halo.renderOrder = 1; halo.name = 'Hero_RimHalo'; g.add(halo);
+    heroGlow = { group: g, pool, poolMat, ring, ringMat, halo, haloMat };
+    return heroGlow;
+  }
 
   /* ── v4.3 3D 히어로 — 게임 직업(ranger→archer · rogue→assassin) 변환과 지연 생성 ── */
   function heroEngineClassOf(cls) {
@@ -1958,9 +2108,11 @@ export function createDungeon(canvas, opts = {}) {
   };
   function spawnAiUsersForFloor() {
     if (cfg.isVillage) {
-      const spots = [[-8.45, 4.42], [8.32, 4.68], [-10.92, -3.64], [9.88, -4.16], [-11.44, 5.46], [-2.08, 6.76], [-5.46, -7.02], [0.26, -7.54], [4.42, 1.56], [-6.24, 1.04], [10.66, 1.82]];
+      // v4.3c — 여신 성소(−7.2, 1.0 · 반지름 3.55) 자리를 피해 AI 모험가 배치·순회 지점을 조정
+      const spots = [[-10.0, 5.6], [8.32, 4.68], [-10.92, -3.64], [9.88, -4.16], [-11.44, 5.46], [-2.08, 6.76], [-5.46, -7.02], [0.26, -7.54], [4.42, 1.56], [-2.6, -2.4], [10.66, 1.82]];
       AI_TOWN_DEFS.forEach((d, i) => {
         const model = makeSpriteActor({ sprite: d.sprite, height: 2.3 + (i % 3) * 0.08, tint: d.tint, shadowR: 0.62 });
+        if (model.uniforms && model.uniforms.uRimIntensity) model.uniforms.uRimIntensity.value = 0.74;
         // Batch 4 — 다방향 전환 리그(정면/측션/후면 텍스처 훅 + flip·tilt·걷기 바운스·크로스페이드)
         if (model.uniforms) { try { model.rig = ShaderFx.createDirectionalRig({ actor: model, textures: { front: SPRITES[model.spriteKey], side: SPRITES[model.spriteKey], back: SPRITES[model.spriteKey] }, blendTime: 0.12, turnTime: 0.16, leanPerSpeed: 0.2, maxLean: 0.12 }); } catch (e) { model.rig = null; } }
         const startSpot = spots[i % (spots.length - 2)];
@@ -1996,7 +2148,7 @@ export function createDungeon(canvas, opts = {}) {
   function pickAiNextWaypoint(u) {
     if (u.kind === 'town') {
       // 시설 앞 — 대장간·연금술사·상인·게시판·모닥불·용병 길드·포탈·광장 주변을 골고루 방문
-      const stops = [[-10.4, -3.38], [9.36, -3.9], [11.44, 3.9], [-10.66, 5.33], [-2.08, 6.5], [-5.2, -6.76], [0.78, -7.28], [-4.16, 2.08], [4.68, 2.6], [8.06, 0.52], [-8.06, 0.26]];
+      const stops = [[-10.4, -3.38], [9.36, -3.9], [11.44, 3.9], [-10.66, 5.33], [-2.08, 6.5], [-5.2, -6.76], [0.78, -7.28], [-2.9, 2.9], [4.68, 2.6], [8.06, 0.52], [-11.9, -0.6]];
       u.facSeq = (u.facSeq + 2 + Math.floor(vr() * 3)) % stops.length;
       const p = stops[u.facSeq];
       u.wp = [{ x: p[0], z: p[1] }];
@@ -2271,7 +2423,15 @@ export function createDungeon(canvas, opts = {}) {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    if (composer) { try { composer.setSize(w, h); } catch (e) { basicFallback = true; composer = null; renderer.setSize(w, h, false); } }
+    if (composer) {
+      try {
+        composer.setSize(w, h);
+        // v4.3 — 모바일은 블룸 패스 해상도를 1/2 로 낮춰 프레임버퍼 부담·iOS 깜박임을 줄인다
+        if (MOBILE_TIER && bloom) { const dpr = renderer.getPixelRatio(); bloom.setSize(Math.max(1, Math.round(w * dpr * 0.5)), Math.max(1, Math.round(h * dpr * 0.5))); }
+      } catch (e) { disableBloom('error'); renderer.setSize(w, h, false); }
+      // v4.3c — 실제 해상도로 재생성된 합성 타깃의 FBO 완결성을 다시 확인한다(불완전하면 즉시 기본 렌더로 전환).
+      try { if (composer && !basicFallback) probeComposerRT(); } catch (e) { /* */ }
+    }
     syncCameraAspect();
     if (impactFx) impactFx.setViewScale(canvas.height || h || 900, camera.fov);
   }
@@ -4245,7 +4405,22 @@ export function createDungeon(canvas, opts = {}) {
     else if (playerObj.anim.dash > 0) lunge = 0.28;
     player.group.position.set(playerObj.x + playerObj.faceX * lunge, 0, playerObj.z + playerObj.faceZ * lunge);
     player.group.rotation.y = Math.atan2(playerObj.faceX, playerObj.faceZ);
-    playerLight.position.set(playerObj.x * WORLD_SCALE, 2.4 * WORLD_SCALE, playerObj.z * WORLD_SCALE);
+    playerLight.position.set(playerObj.x * WORLD_SCALE, (cfg.isVillage ? 2.6 : 2.4) * WORLD_SCALE, playerObj.z * WORLD_SCALE + (cfg.isVillage ? 0.85 : 0));
+    // v4.3 — 마을: 주인공 글로우를 따라 이동시키고, 카메라 반대쪽(캐릭터 뒤)에 쿨 림 후광을 둔다 (actorRoot 로컬 = world / 1.5)
+    if (cfg.isVillage && !died) {
+      const hg = ensureHeroGlow();
+      hg.group.visible = true;
+      hg.group.position.set(playerObj.x, 0, playerObj.z);
+      const hdx = playerObj.x * WORLD_SCALE - camera.position.x, hdz = playerObj.z * WORLD_SCALE - camera.position.z;
+      const hdn = Math.hypot(hdx, hdz) || 1;
+      hg.halo.position.set((hdx / hdn) * 0.42, 1.30, (hdz / hdn) * 0.42);
+      const hp1 = 0.86 + 0.14 * Math.sin(time * 2.2);
+      hg.ring.scale.setScalar(1 + 0.05 * Math.sin(time * 2.4));
+      hg.pool.scale.setScalar(1 + 0.04 * Math.sin(time * 1.8));
+      hg.ringMat.opacity = (0.46 + 0.16 * Math.sin(time * 2.4)) * (frozen ? 0.72 : 1);
+      hg.poolMat.opacity = 0.40 + 0.08 * Math.sin(time * 1.8);
+      hg.haloMat.opacity = 0.27 * hp1;
+    } else if (heroGlow) heroGlow.group.visible = false;
     // 버프/보호막 표시
     const buffed = rt.buffUntil > time;
     player.aura.material.opacity = buffed ? 0.30 + Math.sin(animTime * 8) * 0.07 : 0;
@@ -4502,7 +4677,7 @@ export function createDungeon(canvas, opts = {}) {
     if (villageAssets) {
       if (villageAssets.bran && villageAssets.bran.state) { const want = villageNear === 'forge' ? 'work' : 'idle'; if (villageAssets.bran.state.anim !== want) villageAssets.bran.setAnim(want, time); }
       if (villageAssets.choko && villageAssets.choko.state && villageAssets.choko.state.anim === 'bless' && time > chokoBlessUntil) villageAssets.choko.setAnim('idle', time);
-      for (const k of Object.keys(villageAssets)) { const a = villageAssets[k]; if (a && a.update) a.update(time, dt); }
+      for (const k of Object.keys(villageAssets)) { const a = villageAssets[k]; if (a && a.update) a.update(time, dt, camera); }
     }
     // Batch 5 — 야외 사냥 필드 3D 바이옴 연출(불씨·영혼불·용암 맥동·입자·안개)
     if (fieldBiome) fieldBiome.animate(time);
@@ -4845,7 +5020,8 @@ export function createDungeon(canvas, opts = {}) {
   /* ── 디버그·QA ─────────────────────────────────────── */
   function debug() {
     return {
-      active, frozen, died, floor: cfg.floor, floorId: cfg.id, theme: cfg.theme, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries }, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
+      active, frozen, died, floor: cfg.floor, floorId: cfg.id, theme: cfg.theme, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries },
+      townV43: { heroGlow: !!(heroGlow && heroGlow.group && heroGlow.group.visible), heroHalo: !!(heroGlow && heroGlow.halo && heroGlow.halo.visible), shadowMap: !!renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), pixelRatioCap: MOBILE_TIER ? 1.25 : 1.5, glAntialias: !!(renderer.getContext().getContextAttributes() || {}).antialias, glPreserve: !!(renderer.getContext().getContextAttributes() || {}).preserveDrawingBuffer, rtHalfFloat: !!(composerRT && composerRT.texture && composerRT.texture.type === THREE.HalfFloatType), rtProbe, rtComplete: rtProbe === 'complete', rtProbeStatus, bloomActive: !!(composer && bloom && !basicFallback), bloomRes: bloom && bloom.renderTargetBright ? [bloom.renderTargetBright.width, bloom.renderTargetBright.height] : null, shaderFogVis: !!(shaderFx.fogGroup && shaderFx.fogGroup.visible), mistVisible: !!(villageAssets && villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible) }, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
       // Batch 3 — 2.5D 스프라이트 빌보드 · 경량 3D 물리 · AI 모험가 · 시련 계측
       sprites: { player: player.spriteKey, playerBillboard: !!player.billboard && !player.hero3d, hero3d: player.hero ? player.hero.debug() : null, allies: allies.map((a) => a.model.spriteKey), enemies: [...new Set(enemies.map((e) => e.model.spriteKey))], npcs: villageNpcs.length, aiUsers: [...new Set(aiUsers.map((u) => u.model.spriteKey))] },
       physics: { world: !!physWorld, obstacles: physWorld ? physWorld.obstacles.length : 0, engine: Physics.PHYSICS_VERSION },
@@ -4865,12 +5041,12 @@ export function createDungeon(canvas, opts = {}) {
         aspect: +camera.aspect.toFixed(3), viewOffset: camera.view ? { enabled: !!camera.view.enabled, x: camera.view.offsetX, y: camera.view.offsetY, w: camera.view.width, h: camera.view.height } : null,
         viewport: (() => { try { const v = new THREE.Vector4(); renderer.getViewport(v); return v.toArray().map((n) => +n.toFixed(1)); } catch (e) { return null; } })(), scissorTest: !!(renderer.getScissorTest && renderer.getScissorTest()), scissor: (() => { try { const v = new THREE.Vector4(); renderer.getScissor(v); return v.toArray().map((n) => +n.toFixed(1)); } catch (e) { return null; } })(), canvas: [canvas.width, canvas.height], dpr: renderer.getPixelRatio() },
       nav: navTarget ? { active: true, x: +navTarget.x.toFixed(2), z: +navTarget.z.toFixed(2), dist: +Math.hypot(playerObj.x - navTarget.x, playerObj.z - navTarget.z).toFixed(2), ringVisible: !!(navGroup && navGroup.visible) } : { active: false },
-      chokoGoddess: chokoGoddess ? { x: chokoGoddess.x, z: chokoGoddess.z, sprite: chokoGoddess.sprite || (chokoGoddess.model && chokoGoddess.model.spriteKey) || null, v4: !!chokoGoddess.v4, visible: !!(chokoGoddess.model && chokoGoddess.model.group && chokoGoddess.model.group.visible), tris: chokoGoddess.model && chokoGoddess.model.stats ? chokoGoddess.model.stats.tris : 0, anim: chokoGoddess.model && chokoGoddess.model.state ? chokoGoddess.model.state.anim : null, glb: chokoGoddess.model && chokoGoddess.model.glb ? { loaded: !!chokoGoddess.model.glb.loaded, failed: !!chokoGoddess.model.glb.failed, tris: Math.round(chokoGoddess.model.glb.tris || 0), url: chokoGoddess.model.glb.url || null } : null } : null,
+      chokoGoddess: chokoGoddess ? { x: chokoGoddess.x, z: chokoGoddess.z, sprite: chokoGoddess.sprite || (chokoGoddess.model && chokoGoddess.model.spriteKey) || null, v4: !!chokoGoddess.v4, visible: !!(chokoGoddess.model && chokoGoddess.model.group && chokoGoddess.model.group.visible), tris: chokoGoddess.model && chokoGoddess.model.stats ? chokoGoddess.model.stats.tris : 0, anim: chokoGoddess.model && chokoGoddess.model.state ? chokoGoddess.model.state.anim : null, glb: chokoGoddess.model && chokoGoddess.model.glb ? { loaded: !!chokoGoddess.model.glb.loaded, failed: !!chokoGoddess.model.glb.failed, tris: Math.round(chokoGoddess.model.glb.tris || 0), url: chokoGoddess.model.glb.url || null } : null, atlas: chokoGoddess.model && chokoGoddess.model.atlas ? { loaded: !!chokoGoddess.model.atlas.loaded, failed: !!chokoGoddess.model.atlas.failed, k: chokoGoddess.model.atlas.k, deg: +(chokoGoddess.model.atlas.deg || 0).toFixed(2), targetDeg: +((chokoGoddess.model.atlas.targetDeg === undefined ? (chokoGoddess.model.atlas.deg || 0) : chokoGoddess.model.atlas.targetDeg)).toFixed(2), cells: chokoGoddess.model.atlas.cells, grid: chokoGoddess.model.atlas.grid, arcDeg: chokoGoddess.model.atlas.arcDeg, height: chokoGoddess.model.atlas.height, texSize: chokoGoddess.model.atlas.texSize || 0, tris: chokoGoddess.model.atlas.tris, url: chokoGoddess.model.atlas.url || null } : null } : null,
       // Batch 7 — 마을 v4.1 통합 상태(디바이스 티어·파트별 삼각형·포인트라이트 예산·생성 시간)
       villageV4: (villageAssets && (villageAssets.plaza || villageAssets.forge || villageAssets.choko)) ? (() => {
         const parts = {}; let tris = 0;
         for (const k of Object.keys(villageAssets)) { const a = villageAssets[k]; if (a && a.stats && a.stats.tris) { parts[k] = Math.round(a.stats.tris); tris += a.stats.tris; } }
-        return { tier: DEVICE_TIER, mobile: MOBILE_TIER, buildMs: villageV4BuildMs, tris: Math.round(tris), parts, keys: Object.keys(villageAssets).filter((k) => !!villageAssets[k]), lights: villageV4Lights, night: VILLAGE_V4_NIGHT, fogVisible: !!(villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible), plazaCounts: villageAssets.plaza && villageAssets.plaza.counts ? villageAssets.plaza.counts : null, plazaSpec: villageAssets.plaza && villageAssets.plaza.spec ? villageAssets.plaza.spec.title : null, env: !!scene.environment, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, programs: renderer.info.programs ? renderer.info.programs.length : 0 } };
+        return { tier: DEVICE_TIER, mobile: MOBILE_TIER, buildMs: villageV4BuildMs, tris: Math.round(tris), parts, keys: Object.keys(villageAssets).filter((k) => !!villageAssets[k]), lights: villageV4Lights, night: VILLAGE_V4_NIGHT, fogVisible: !!(villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible), plazaCounts: villageAssets.plaza && villageAssets.plaza.counts ? villageAssets.plaza.counts : null, plazaSpec: villageAssets.plaza && villageAssets.plaza.spec ? villageAssets.plaza.spec.title : null, shrine: villageAssets.shrine && villageAssets.shrine.spec ? { id: villageAssets.shrine.spec.id, stats: villageAssets.shrine.stats, counts: villageAssets.shrine.counts, pos: [villageAssets.shrine.group.position.x, villageAssets.shrine.group.position.z], visible: villageAssets.shrine.group.visible, children: villageAssets.shrine.group.children.map(function (c) { return c.name + '|' + c.type + '|' + (c.visible ? 1 : 0) + '|' + (c.geometry ? c.geometry.attributes.position.count : 0); }) } : null, env: !!scene.environment, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, programs: renderer.info.programs ? renderer.info.programs.length : 0 } };
       })() : null,
       fieldGate: fieldGate ? { x: fieldGate.x, z: fieldGate.z, r: fieldGate.r, near: !!fieldGate.near } : null,
       runId: currentRunId, time: +time.toFixed(2), frames, renders,
