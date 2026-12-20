@@ -471,6 +471,148 @@ function makeFakeAudio() {
   sc3.dispose();
 }
 
+/* ════════════════ 12. DOT 리뷰 반영 회귀 — 오디오 예외 3건 (#239) ════════════════ */
+function makeAudioClass(opts = {}) {
+  const log = { resume: 0, close: 0, started: 0, stopped: 0, sources: [], nodes: [], gains: [], filters: [] };
+  class Param {
+    constructor(v = 0) { this.value = v; }
+    setValueAtTime(v) { this.value = v; return this; }
+    linearRampToValueAtTime(v) { this.value = v; return this; }
+    exponentialRampToValueAtTime(v) { this.value = v; return this; }
+  }
+  class Node {
+    constructor(kind) { this.kind = kind; this.disconnected = false; log.nodes.push(this); }
+    connect(d) { return d; }
+    disconnect() { this.disconnected = true; }
+  }
+  class Gain extends Node { constructor() { super('gain'); this.gain = new Param(1); log.gains.push(this); } }
+  class Filter extends Node {
+    constructor() { super('filter'); this.type = 'lowpass'; this.frequency = new Param(350); this.Q = new Param(1); log.filters.push(this); }
+  }
+  class Src extends Node {
+    constructor() { super('source'); this.buffer = null; this.loop = false; log.sources.push(this); }
+    start() { log.started += 1; }
+    stop() { log.stopped += 1; }
+  }
+  class Ctx {
+    constructor() {
+      this.state = opts.initialState || 'suspended';
+      this.sampleRate = 8000;
+      this.currentTime = 0;
+      this.destination = { kind: 'dest' };
+      this._sourceCreates = 0;
+    }
+    createGain() { return new Gain(); }
+    createBiquadFilter() { return new Filter(); }
+    createBufferSource() {
+      this._sourceCreates += 1;
+      if (opts.failSourceAt && this._sourceCreates === opts.failSourceAt) throw new Error('source fail');
+      return new Src();
+    }
+    createBuffer(ch, len, sr) {
+      const data = new Float32Array(len);
+      return { numberOfChannels: ch, length: len, sampleRate: sr, getChannelData: () => data };
+    }
+    resume() {
+      log.resume += 1;
+      if (opts.resumeImpl) return opts.resumeImpl(this, log);
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    close() { log.close += 1; this.state = 'closed'; return Promise.resolve(); }
+  }
+  return { Ctx, log };
+}
+
+{
+  // ① 첫 resume() 실패(거부) 시 제스처 리스너 유지 → 두 번째 제스처로 재시도 성공
+  const fake = makeAudioClass({
+    resumeImpl: (ctx, log) => {
+      if (log.resume === 1) return Promise.reject(new Error('gesture required'));
+      ctx.state = 'running';
+      return Promise.resolve();
+    },
+  });
+  const listeners = {};
+  const target = {
+    addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+    removeEventListener(ev, fn) { listeners[ev] = (listeners[ev] || []).filter((f) => f !== fn); },
+  };
+  const sc = createAmbientSoundscape({ preset: 'rain', contextFactory: () => new fake.Ctx(), gestureTarget: target, autoUnlock: true, seed: 7 });
+  const allBound = () => ['pointerdown', 'touchstart', 'keydown', 'click'].every((ev) => (listeners[ev] || []).length === 1);
+  const allReleased = () => ['pointerdown', 'touchstart', 'keydown', 'click'].every((ev) => (listeners[ev] || []).length === 0);
+  listeners.pointerdown[0]();
+  check('① 첫 resume 실패 — unlocked false · resumePending 해제 · 리스너 유지', sc.isUnlocked() === false && fake.log.resume === 1 && sc.getState().resumePending === true && allBound());
+  await Promise.resolve(); await Promise.resolve();
+  check('① 첫 resume 거부 후 — resumeErrors 1 · 리스너 그대로(재시도 가능)', sc.isUnlocked() === false && sc.getState().resumeErrors === 1 && sc.getState().resumePending === false && allBound());
+  listeners.touchstart[0]();
+  check('① 두 번째 제스처 재시도 성공 → running 확인 후 해제', fake.log.resume === 2 && sc.isUnlocked() === true && allReleased());
+  sc.dispose();
+  check('① dispose 후 지연 promise 콜백 무해', allReleased());
+}
+
+{
+  // ② interrupted 상태에서도 resume() 호출 · 지연 결과 반영
+  let finish = null;
+  const fake = makeAudioClass({
+    initialState: 'interrupted',
+    resumeImpl: (ctx) => new Promise((resolve) => { finish = () => { ctx.state = 'running'; resolve(); }; }),
+  });
+  const sc = createAmbientSoundscape({ contextFactory: () => new fake.Ctx(), autoUnlock: false, seed: 11 });
+  check('② interrupted unlock() → resume 1회 호출 · 아직 running 이라 false', sc.unlock() === false && fake.log.resume === 1 && sc.isUnlocked() === false && sc.getState().resumePending === true);
+  finish();
+  await Promise.resolve(); await Promise.resolve();
+  check('② interrupted resume 완료 → unlocked · pending 해제', sc.isUnlocked() === true && sc.getState().resumePending === false && sc.pendingUnlock() === null && sc.getState().resumeErrors === 0);
+  sc.dispose();
+}
+
+{
+  // ② 지연 결과 무효화 — dispose 후 늦게 끝난 resume 결과는 무시
+  let finish = null;
+  const fake = makeAudioClass({
+    initialState: 'interrupted',
+    resumeImpl: (ctx) => new Promise((resolve) => { finish = () => { ctx.state = 'running'; resolve(); }; }),
+  });
+  const sc = createAmbientSoundscape({ contextFactory: () => new fake.Ctx(), autoUnlock: false, seed: 13 });
+  sc.unlock();
+  check('② 지연 pending 상태', sc.getState().resumePending === true);
+  sc.dispose();
+  finish();
+  await Promise.resolve(); await Promise.resolve();
+  check('② dispose 후 지연 결과 무효화 — unlocked false 유지', sc.isUnlocked() === false && sc.getState().resumePending === false && sc.getState().resumeErrors === 0);
+}
+
+{
+  // ② interrupted resume 거부 → resumeErrors · unlocked false 유지 후 재시도
+  const fake = makeAudioClass({ initialState: 'interrupted', resumeImpl: (ctx, log) => {
+    if (log.resume === 1) return Promise.reject(new Error('interrupted fail'));
+    ctx.state = 'running';
+    return Promise.resolve();
+  } });
+  const sc = createAmbientSoundscape({ contextFactory: () => new fake.Ctx(), autoUnlock: false, seed: 15 });
+  sc.unlock();
+  await Promise.resolve(); await Promise.resolve();
+  check('② interrupted resume 거부 → resumeErrors 1 · unlocked false', sc.isUnlocked() === false && sc.getState().resumeErrors === 1 && sc.getState().resumePending === false);
+  check('② interrupted 재시도 성공 → resume 2회 · unlocked', sc.unlock() === true && fake.log.resume === 2 && sc.isUnlocked() === true);
+  sc.dispose();
+}
+
+{
+  // ③ 그래프 생성 중 두 번째 소스 생성 실패 → 소스/노드 롤백 + 소유 컨텍스트 close
+  const bad = makeAudioClass({ failSourceAt: 2 });
+  const good = makeAudioClass();
+  let made = 0;
+  const sc = createAmbientSoundscape({
+    contextFactory: () => { made += 1; return made === 1 ? new bad.Ctx() : new good.Ctx(); },
+    autoUnlock: false, seed: 17,
+  });
+  check('③ 두 번째 소스 생성 실패 → unlock false · buildError · supported true', sc.unlock() === false && sc.isSupported() === true && sc.getState().built === false && /source fail/.test(sc.getState().buildError));
+  check('③ 롤백 — 이미 만든 소스 stop/disconnect · 생성 노드 disconnect · 컨텍스트 close', bad.log.stopped >= 1 && bad.log.sources.length === 1 && bad.log.sources[0].disconnected === true && bad.log.nodes.length > 0 && bad.log.nodes.every((n) => n.disconnected === true) && bad.log.close === 1);
+  check('③ 롤백 후 상태 — unlocked false · resume 0회 · graph 잔존 없음', sc.isUnlocked() === false && bad.log.resume === 0 && sc.getState().resumeErrors === 0);
+  check('③ 실패 후 재-unlock → 새 컨텍스트로 정상 구축', sc.unlock() === true && made === 2 && sc.getState().built === true && sc.getState().buildError === null && good.log.started === 4 && good.log.resume === 1);
+  sc.dispose();
+}
+
 /* ════════════════ 결과 ════════════════ */
 console.log('PASS ' + pass + ' / FAIL ' + fail + ' (총 ' + (pass + fail) + ')');
 if (fail > 0) process.exit(1);

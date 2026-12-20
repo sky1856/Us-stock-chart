@@ -37,6 +37,9 @@
 //       물 흐르는 소리(핑크 노이즈 밴드패스 + 출렁임), 천둥(저역 브라운 노이즈 럼블 버스트).
 //     · iOS Safari 첫 사용자 제스처 unlock() — AudioContext 생성/ resume() 안전 호출(promise reject 삼킴).
 //       bindAmbientGestureUnlock(handle, target) 로 첫 제스처 1회 자동 unlock 바인딩(기본 document).
+//       running 확인 후에만 리스너 해제(첫 resume 실패 시 다음 제스처로 재시도), interrupted 상태도 resume() 호출,
+//       지연 promise 결과는 epoch 로 무효화. 그래프 생성 중 실패는 이미 만든 소스/노드를 stop/disconnect 하고
+//       소유 컨텍스트를 close 로 롤백.
 //     · 날씨 프리셋 자동 크로스페이드 — setWeather() 와 update(dt) 가 레이어 게인을 smoothstep 으로 전이.
 //     · Node/headless/미지원 환경 안전 폴백: AudioContext 가 없으면 supported=false, unlock()=false, 모든 메서드 무해.
 //       opts.contextFactory 로 테스트용 컨텍스트 주입 가능.
@@ -1415,6 +1418,7 @@ export function bindAmbientGestureUnlock(soundscape, target, opts) {
     : ['pointerdown', 'touchstart', 'keydown', 'click'];
   let bound = 0;
   let detached = false;
+  let observed = null;
   function unbind() {
     if (detached) return;
     detached = true;
@@ -1423,8 +1427,22 @@ export function bindAmbientGestureUnlock(soundscape, target, opts) {
     }
   }
   function handler() {
+    let unlocked = false;
     try { soundscape.unlock(); } catch (e) { /* 무시 */ }
-    unbind();
+    try { unlocked = typeof soundscape.isUnlocked === 'function' && soundscape.isUnlocked() === true; } catch (e) { unlocked = false; }
+    if (unlocked) { unbind(); return; }
+    // running 확인 전에는 해제하지 않는다 — 첫 resume 실패/거부 후 다음 제스처에서 재시도 허용.
+    const pending = typeof soundscape.pendingUnlock === 'function' ? soundscape.pendingUnlock() : null;
+    if (pending && typeof pending.then === 'function') {
+      if (pending !== observed) {
+        observed = pending;
+        pending.then((running) => {
+          if (pending !== observed) return;
+          observed = null;
+          if (running) unbind();
+        });
+      }
+    }
   }
   for (const ev of events) {
     try { target.addEventListener(ev, handler, { passive: true }); bound += 1; } catch (e) { /* 무시 */ }
@@ -1445,6 +1463,8 @@ export function createAmbientSoundscape(opts) {
   let graph = null;
   let gesture = null;
   let report = null;
+  let resumePending = null;
+  let resumeEpoch = 0;
   let crackleTimer = 0.2;
   let thunderTimer = 1.4;
 
@@ -1487,59 +1507,82 @@ export function createAmbientSoundscape(opts) {
 
   function buildGraph(context) {
     const sr = isFiniteNum(context.sampleRate) && context.sampleRate > 0 ? context.sampleRate : 44100;
-    const master = context.createGain();
-    master.gain.value = state.masterVolume;
-    master.connect(context.destination);
-    let nodeCount = 1;
-
-    function noiseBuffer(kind, seed) {
-      const len = Math.max(2048, Math.floor(sr * 2));
-      const buf = context.createBuffer(1, len, sr);
-      const data = buf.getChannelData(0);
-      fillNoise(data, kind, seed);
-      return buf;
-    }
-    function layer(kind, seed, filterDefs) {
-      const src = context.createBufferSource();
-      src.buffer = noiseBuffer(kind, seed);
-      src.loop = true;
-      const filters = [];
-      let prev = src;
-      for (const fd of filterDefs) {
-        const f = context.createBiquadFilter();
-        f.type = fd.type;
-        f.frequency.value = fd.freq;
-        f.Q.value = fd.q === undefined ? 0.7 : fd.q;
-        if (typeof prev.connect === 'function') prev.connect(f);
-        filters.push(f);
-        prev = f;
-        nodeCount += 1;
+    const createdSources = [];
+    const createdNodes = [];
+    const trackSrc = (src) => { createdSources.push(src); createdNodes.push(src); return src; };
+    const trackNode = (node) => { createdNodes.push(node); return node; };
+    const rollback = () => {
+      for (const s of createdSources) {
+        try { if (s && typeof s.stop === 'function') s.stop(); } catch (e) { /* 무시 */ }
+        try { if (s && typeof s.disconnect === 'function') s.disconnect(); } catch (e) { /* 무시 */ }
       }
-      const gain = context.createGain();
-      gain.gain.value = 0;
-      if (typeof prev.connect === 'function') prev.connect(gain);
-      if (typeof gain.connect === 'function') gain.connect(master);
-      nodeCount += 2;
-      if (typeof src.start === 'function') src.start();
-      return { src, filters, gain };
-    }
-
-    const layers = {
-      rain: layer('white', o.seed + 101, [{ type: 'highpass', freq: 850, q: 0.45 }, { type: 'lowpass', freq: 6800, q: 0.5 }]),
-      wind: layer('pink', o.seed + 211, [{ type: 'bandpass', freq: 420, q: 0.85 }]),
-      fire: layer('brown', o.seed + 307, [{ type: 'lowpass', freq: 170, q: 0.6 }]),
-      water: layer('pink', o.seed + 409, [{ type: 'bandpass', freq: 1050, q: 0.7 }, { type: 'highpass', freq: 260, q: 0.5 }]),
+      for (const n of createdNodes) {
+        if (createdSources.indexOf(n) !== -1) continue;
+        try { if (n && typeof n.disconnect === 'function') n.disconnect(); } catch (e) { /* 무시 */ }
+      }
     };
+    try {
+      const master = trackNode(context.createGain());
+      if (!master || typeof master !== 'object') throw new Error('createGain 실패');
+      master.gain.value = state.masterVolume;
+      master.connect(context.destination);
+      let nodeCount = 1;
 
-    const crackleLen = Math.max(256, Math.floor(sr * 0.06));
-    const crackleBuf = context.createBuffer(1, crackleLen, sr);
-    fillNoise(crackleBuf.getChannelData(0), 'white', o.seed + 503);
-    const thunderLen = Math.max(1024, Math.floor(sr * 2.5));
-    const thunderBuf = context.createBuffer(1, thunderLen, sr);
-    fillNoise(thunderBuf.getChannelData(0), 'brown', o.seed + 601);
-    nodeCount += 2;
+      function noiseBuffer(kind, seed) {
+        const len = Math.max(2048, Math.floor(sr * 2));
+        const buf = context.createBuffer(1, len, sr);
+        const data = buf.getChannelData(0);
+        fillNoise(data, kind, seed);
+        return buf;
+      }
+      function layer(kind, seed, filterDefs) {
+        const src = trackSrc(context.createBufferSource());
+        if (!src || typeof src !== 'object') throw new Error('createBufferSource 실패');
+        src.buffer = noiseBuffer(kind, seed);
+        src.loop = true;
+        const filters = [];
+        let prev = src;
+        for (const fd of filterDefs) {
+          const f = trackNode(context.createBiquadFilter());
+          if (!f || typeof f !== 'object') throw new Error('createBiquadFilter 실패');
+          f.type = fd.type;
+          f.frequency.value = fd.freq;
+          f.Q.value = fd.q === undefined ? 0.7 : fd.q;
+          if (typeof prev.connect === 'function') prev.connect(f);
+          filters.push(f);
+          prev = f;
+          nodeCount += 1;
+        }
+        const gain = trackNode(context.createGain());
+        if (!gain || typeof gain !== 'object') throw new Error('createGain 실패');
+        gain.gain.value = 0;
+        if (typeof prev.connect === 'function') prev.connect(gain);
+        if (typeof gain.connect === 'function') gain.connect(master);
+        nodeCount += 2;
+        if (typeof src.start === 'function') src.start();
+        return { src, filters, gain };
+      }
 
-    return { master, layers, crackleBuf, thunderBuf, nodeCount };
+      const layers = {
+        rain: layer('white', o.seed + 101, [{ type: 'highpass', freq: 850, q: 0.45 }, { type: 'lowpass', freq: 6800, q: 0.5 }]),
+        wind: layer('pink', o.seed + 211, [{ type: 'bandpass', freq: 420, q: 0.85 }]),
+        fire: layer('brown', o.seed + 307, [{ type: 'lowpass', freq: 170, q: 0.6 }]),
+        water: layer('pink', o.seed + 409, [{ type: 'bandpass', freq: 1050, q: 0.7 }, { type: 'highpass', freq: 260, q: 0.5 }]),
+      };
+
+      const crackleLen = Math.max(256, Math.floor(sr * 0.06));
+      const crackleBuf = context.createBuffer(1, crackleLen, sr);
+      fillNoise(crackleBuf.getChannelData(0), 'white', o.seed + 503);
+      const thunderLen = Math.max(1024, Math.floor(sr * 2.5));
+      const thunderBuf = context.createBuffer(1, thunderLen, sr);
+      fillNoise(thunderBuf.getChannelData(0), 'brown', o.seed + 601);
+      nodeCount += 2;
+
+      return { master, layers, crackleBuf, thunderBuf, nodeCount };
+    } catch (e) {
+      rollback();
+      throw e;
+    }
   }
 
   function spawnCrackle() {
@@ -1592,24 +1635,67 @@ export function createAmbientSoundscape(opts) {
     } catch (e) { return false; }
   }
 
+  /** suspended · interrupted 등 running 이 아닌 상태에서 resume() 시도. 지연 결과는 epoch 로 무효화. */
+  function safeResume(ac) {
+    if (!ac) return false;
+    if (ac.state === 'running') return true;
+    if (ac.state === 'closed') return false;
+    if (typeof ac.resume !== 'function') return false;
+    if (resumePending) return true;
+    try {
+      const epoch = ++resumeEpoch;
+      const p = ac.resume();
+      if (p && typeof p.then === 'function') {
+        resumePending = Promise.resolve(p).then(() => {
+          if (resumeEpoch !== epoch) return false;
+          resumePending = null;
+          if (disposed || ctx !== ac) return false;
+          state.unlocked = ac.state === 'running';
+          return state.unlocked;
+        }, () => {
+          if (resumeEpoch !== epoch) return false;
+          resumePending = null;
+          if (disposed || ctx !== ac) return false;
+          state.resumeErrors += 1;
+          state.unlocked = false;
+          return false;
+        });
+      }
+      return true;
+    } catch (e) {
+      state.resumeErrors += 1;
+      return false;
+    }
+  }
+
   function unlock() {
     if (disposed) return false;
     if (!ctx) {
+      let created = null;
       try {
         if (o.contextFactory) {
-          ctx = o.contextFactory();
+          created = o.contextFactory();
         } else {
           const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
-          ctx = typeof Ctor === 'function' ? new Ctor() : null;
+          created = typeof Ctor === 'function' ? new Ctor() : null;
         }
-      } catch (e) { ctx = null; }
-      if (!ctx) { state.supported = false; return false; }
+      } catch (e) { created = null; }
+      if (!created) { state.supported = false; return false; }
       state.supported = true;
       try {
-        graph = buildGraph(ctx);
+        graph = buildGraph(created);
+        ctx = created;
         state.built = true;
+        state.buildError = null;
       } catch (e) {
         state.buildError = String(e && e.message ? e.message : e);
+        // 그래프 생성 실패 — 이미 만든 소스/노드는 buildGraph 가 정리, 소유 컨텍스트도 닫는다.
+        try {
+          if (typeof created.close === 'function') {
+            const cp = created.close();
+            if (cp && typeof cp.catch === 'function') cp.catch(() => {});
+          }
+        } catch (e2) { /* 무시 */ }
         ctx = null;
         graph = null;
         state.built = false;
@@ -1617,17 +1703,13 @@ export function createAmbientSoundscape(opts) {
       }
       applyGains();
     }
+    if (ctx.state === 'closed') { state.unlocked = false; return false; }
     state.resumeAttempts += 1;
-    try {
-      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-        const p = ctx.resume();
-        if (p && typeof p.then === 'function') {
-          p.then(() => { if (!disposed && ctx && ctx.state !== 'suspended') state.unlocked = true; })
-            .catch(() => { state.resumeErrors += 1; });
-        }
-      }
-      if (ctx.state !== 'suspended' && ctx.state !== 'closed') state.unlocked = true;
-    } catch (e) { state.resumeErrors += 1; }
+    if (ctx.state !== 'running') {
+      // suspended · interrupted 모두 resume() 시도(interrupted 는 iOS 백그라운드 복귀 후 상태)
+      safeResume(ctx);
+    }
+    state.unlocked = ctx.state === 'running';
     return state.unlocked;
   }
 
@@ -1702,6 +1784,7 @@ export function createAmbientSoundscape(opts) {
         supported: state.supported,
         built: state.built,
         unlocked: state.unlocked,
+        resumePending: !!resumePending,
         resumeAttempts: state.resumeAttempts,
         resumeErrors: state.resumeErrors,
         buildError: state.buildError,
@@ -1713,9 +1796,12 @@ export function createAmbientSoundscape(opts) {
     },
     isSupported() { return state.supported; },
     isUnlocked() { return state.unlocked; },
+    pendingUnlock() { return resumePending; },
     dispose() {
       if (disposed) return report;
       disposed = true;
+      resumeEpoch += 1;
+      resumePending = null;
       if (gesture) { try { gesture.unbind(); } catch (e) { /* 무시 */ } gesture = null; }
       let nodes = 0;
       try {
