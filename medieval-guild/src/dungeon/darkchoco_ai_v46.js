@@ -153,19 +153,19 @@ const STATE_ALIASES = Object.freeze({
 /** 역할 문자열 정규화(미지 값 → melee, fail-closed). */
 export function normalizeRole(role) {
   if (typeof role !== 'string') return 'melee';
-  const fast = ROLE_ALIASES[role];
+  const fast = Object.prototype.hasOwnProperty.call(ROLE_ALIASES, role) ? ROLE_ALIASES[role] : undefined;
   if (fast !== undefined) return fast;
   const k = role.trim().toLowerCase();
-  return ROLE_ALIASES[k] || 'melee';
+  return Object.prototype.hasOwnProperty.call(ROLE_ALIASES, k) ? ROLE_ALIASES[k] : 'melee';
 }
 
 /** 상태 문자열 정규화(미지 값 → idle, fail-closed). */
 export function normalizeState(state) {
   if (typeof state !== 'string') return 'idle';
-  const fast = STATE_ALIASES[state];
+  const fast = Object.prototype.hasOwnProperty.call(STATE_ALIASES, state) ? STATE_ALIASES[state] : undefined;
   if (fast !== undefined) return fast;
   const k = state.trim().toLowerCase();
-  return STATE_ALIASES[k] || 'idle';
+  return Object.prototype.hasOwnProperty.call(STATE_ALIASES, k) ? STATE_ALIASES[k] : 'idle';
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -731,6 +731,10 @@ export function findPath(grid, start, goal, opts = {}) {
 
   const direct = len2(goalTarget.x - sx, goalTarget.z - sz);
   if (startSnap.cell === goalSnap.cell) {
+    if (!hasLineOfSight(grid, sx, sz, goalTarget.x, goalTarget.z, { clearance: clearanceBase, pad })) {
+      result.reason = 'unreachable';
+      return result;
+    }
     result.ok = true;
     result.reason = 'ok';
     result.complete = true;
@@ -867,10 +871,11 @@ export function findPath(grid, start, goal, opts = {}) {
   let ci = 0;
   let total = 0;
   while (ci < pts.length - 1) {
-    let far = ci + 1;
-    for (let j = pts.length - 1; j > ci + 1; j -= 1) {
+    let far = -1;
+    for (let j = pts.length - 1; j > ci; j -= 1) {
       if (segmentClearWorld(gCircles, gBoxes, limX, limZ, pts[ci].x, pts[ci].z, pts[j].x, pts[j].z, clr)) { far = j; break; }
     }
+    if (far < 0) { result.reason = 'unreachable'; return result; }
     total += len2(pts[far].x - pts[ci].x, pts[far].z - pts[ci].z);
     out.push({ x: pts[far].x, z: pts[far].z });
     ci = far;
@@ -1564,6 +1569,7 @@ export function stepEnemySteering(enemy, ctx = {}, dt = 1 / 60, opts = EMPTY_OPT
           const res = findPath(grid, { x, z }, { x: targetX, z: targetZ }, {
             maxExpanded: optNum(o, 'maxExpanded', NAV_DEFAULTS.maxExpanded, NAV_DEFAULTS.minExpanded, NAV_DEFAULTS.maxExpandedCap),
             snapCells: optNum(o, 'snapCells', NAV_DEFAULTS.snapCells, 1, NAV_DEFAULTS.maxSnapCells),
+            clearance: radius,
           });
           pathExpanded = res.expanded;
           pathTargetX = targetX;
@@ -1605,7 +1611,10 @@ export function stepEnemySteering(enemy, ctx = {}, dt = 1 / 60, opts = EMPTY_OPT
         const dxg = targetX - x;
         const dzg = targetZ - z;
         const dg = len2(dxg, dzg);
-        if (dg > 1e-6) { dirX = dxg / dg; dirZ = dzg / dg; }
+        if (dg > 1e-6) {
+          if (hasLineOfSight(grid, x, z, targetX, targetZ, { clearance: radius })) { dirX = dxg / dg; dirZ = dzg / dg; }
+          else pathBlocked = true;
+        }
       }
     } else {
       const dxg = targetX - x;
@@ -1628,7 +1637,7 @@ export function stepEnemySteering(enemy, ctx = {}, dt = 1 / 60, opts = EMPTY_OPT
   SEP_OPTS_SCRATCH.strength = sepStrength;
   SEP_OPTS_SCRATCH.maxSpeed = sepMax;
   const sep = computeSeparation(SELF_SCRATCH, c.neighbors, SEP_OPTS_SCRATCH, SEP_SCRATCH);
-  const sepScale = state === 'engage' ? engageSepScale : (state === 'idle' ? 0.35 : 1);
+  const sepScale = pathBlocked ? 0 : state === 'engage' ? engageSepScale : (state === 'idle' ? 0.35 : 1);
   const moveSpeed = wantMove && !pathBlocked ? maxSpeed * speedFactor : 0;
   let dvx = dirX * moveSpeed + sep.x * sepScale;
   let dvz = dirZ * moveSpeed + sep.z * sepScale;
