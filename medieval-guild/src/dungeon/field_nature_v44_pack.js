@@ -117,7 +117,9 @@ export const FIELD_NATURE_IDS = Object.freeze(FIELD_NATURE.map((x) => x.id));
 const EXPECTED = FIELD_NATURE_IDS;
 // ID별 고정 분류: 그림자 항목을 rock 등으로 바꿔 분류 검사를 우회할 수 없다.
 const EXPECTED_CATEGORY = Object.freeze(Object.fromEntries(FIELD_NATURE.map((x) => [x.id, x.category])));
-export const MOBILE_MESH_CAP = 500;
+// 실제 규모 상한: 카탈로그 모바일 메시 최대 3(바위 무더기), near 최대 5.
+// 단일 소품에 500메시는 규모 밖이라 상한을 실제 최대치로 둔다.
+export const MOBILE_MESH_CAP = 3;
 const isFin = (v) => typeof v === 'number' && Number.isFinite(v);
 const isPosInt = (v) => Number.isInteger(v) && v > 0;
 const isPlain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -146,17 +148,23 @@ export function validateFieldNature(items = FIELD_NATURE) {
     if (!isFin(x.heightM) || x.heightM < 0) fail(`height_${x.id}`);
     if (!isFin(x.collisionRadiusM) || x.collisionRadiusM < 0
       || x.collisionRadiusM > x.footprintM) fail(`collision_${x.id}`);
-    let prevTris = Infinity;
+    let prev = null;
     for (const tier of ['near', 'mid', 'far']) {
       const b = isPlain(x.budget) ? x.budget[tier] : null;
       if (!isPlain(b) || !isPosInt(b.tris) || !isPosInt(b.verts) || !isPosInt(b.meshes)) fail(`budget_${x.id}_${tier}`);
-      else { if (b.tris > prevTris) fail(`lod_order_${x.id}_${tier}`); prevTris = b.tris; }
+      else {
+        // LOD 단조: tris/verts/meshes 모두 near≥mid≥far.
+        if (prev && (b.tris > prev.tris || b.verts > prev.verts || b.meshes > prev.meshes)) fail(`lod_order_${x.id}_${tier}`);
+        prev = b;
+      }
     }
     const mob = isPlain(x.budget) ? x.budget.mobile : null;
     const near = isPlain(x.budget) ? x.budget.near : null;
     if (!isPlain(mob) || !isPosInt(mob.tris) || !isPosInt(mob.verts) || !isPosInt(mob.meshes)) fail(`budget_${x.id}_mobile`);
     else {
-      if (isPlain(near) && mob.tris > near.tris) fail(`mobile_gt_near_${x.id}`);
+      // mobile≤desktop(near) 전 축: 상한 이하라도 near보다 크면 거부.
+      if (isPlain(near) && isPosInt(near.tris) && isPosInt(near.verts) && isPosInt(near.meshes)
+        && (mob.tris > near.tris || mob.verts > near.verts || mob.meshes > near.meshes)) fail(`mobile_gt_near_${x.id}`);
       if (mob.meshes > MOBILE_MESH_CAP) fail(`mobile_meshes_${x.id}`);
     }
     // 밀집 검사: 빈 칸(hole)은 some()이 건너뛰므로 인덱스 루프로 거부한다.

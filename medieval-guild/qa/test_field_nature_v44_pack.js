@@ -1,6 +1,6 @@
 // NN3 QA — node medieval-guild/qa/test_field_nature_v44_pack.js
 import {
-  FIELD_NATURE, FIELD_NATURE_IDS, MODULE_VERIFICATION,
+  FIELD_NATURE, FIELD_NATURE_IDS, MODULE_VERIFICATION, MOBILE_MESH_CAP,
   getFieldNatureItem, validateFieldNature, selectLod, sampleMotion,
   sampleShadowAlpha, planDispose,
 } from '../src/dungeon/field_nature_v44_pack.js';
@@ -17,6 +17,8 @@ for (const x of FIELD_NATURE) {
   ok(x.originY === 0, `originY ${x.id}`);
   ok(x.budget.near.tris >= x.budget.mid.tris && x.budget.mid.tris >= x.budget.far.tris, `lod order ${x.id}`);
   ok(x.budget.mobile.tris <= x.budget.near.tris, `mobile ${x.id}`);
+  ok(x.budget.mobile.verts <= x.budget.near.verts && x.budget.mobile.meshes <= x.budget.near.meshes, `mobile<=desktop verts/meshes ${x.id}`);
+  ok(x.budget.mobile.meshes <= MOBILE_MESH_CAP, `mobile mesh cap ${x.id}`);
   ok(getFieldNatureItem(x.id) === x, `get ${x.id}`);
 }
 ok(getFieldNatureItem('nope') === null && getFieldNatureItem(null) === null && getFieldNatureItem(42) === null, 'get invalid');
@@ -84,7 +86,13 @@ const cases = [
   ['dispose shared dispose', (() => { const a = clone(); a[4].dispose.sharedCache = 'dispose'; return a; })()],
   ['extra item', (() => { const a = clone(); a.push(clone()[0]); return a; })()],
   // 닷 NN3 보완 반례
+  ['mobile meshes 500', (() => { const a = clone(); a[4].budget.mobile.meshes = 500; return a; })()],
   ['mobile meshes 501', (() => { const a = clone(); a[4].budget.mobile.meshes = 501; return a; })()],
+  ['mobile meshes cap+1', (() => { const a = clone(); a[5].budget.mobile.meshes = MOBILE_MESH_CAP + 1; return a; })()],
+  ['mobile meshes > near under cap', (() => { const a = clone(); a[4].budget.mobile.meshes = 2; return a; })()],
+  ['mobile verts > near', (() => { const a = clone(); a[4].budget.mobile.verts = a[4].budget.near.verts + 1; return a; })()],
+  ['mid meshes > near', (() => { const a = clone(); a[5].budget.mid.meshes = a[5].budget.near.meshes + 1; return a; })()],
+  ['far verts > mid', (() => { const a = clone(); a[5].budget.far.verts = a[5].budget.mid.verts + 1; return a; })()],
   ['mobile meshes huge', (() => { const a = clone(); a[5].budget.mobile.meshes = 100000; return a; })()],
   ['stdCodes sparse hole', (() => { const a = clone(); a[4].stdCodes = ['ANCIENT_STONE', , 'MOSS']; return a; })()],
   ['stdCodes sparse only hole', (() => { const a = clone(); a[4].stdCodes = new Array(2); return a; })()],
@@ -106,6 +114,8 @@ for (const [name, input] of cases) {
   ok(!threw && r && r.ok === false && r.errors.length > 0, `counterexample ${name}`);
 }
 
-ok(validateFieldNature((() => { const a = clone(); a[4].budget.mobile.meshes = 500; return a; })()).ok, 'mobile meshes 500 boundary ok');
+// 상한은 실제 규모: 카탈로그 모바일 메시 최대치와 일치하고, 경계값은 통과.
+ok(MOBILE_MESH_CAP === Math.max(...FIELD_NATURE.map((x) => x.budget.mobile.meshes)), 'mobile mesh cap = catalog max');
+ok(validateFieldNature((() => { const a = clone(); a[5].budget.mobile.meshes = MOBILE_MESH_CAP; return a; })()).ok, 'mobile meshes cap boundary ok');
 console.log(`NN3 QA: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
