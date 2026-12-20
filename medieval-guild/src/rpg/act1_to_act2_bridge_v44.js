@@ -84,6 +84,16 @@ export const VOYAGE_RECEIPT_SPEC = F({
   arrivedRequiredForStates: FA(['arrived', 'completed']),
 });
 
+// 완료·수령 원자 규격(닷 보완2): completed 전이와 claimedReceiptIds 추가는
+// 보상 지급과 같은 저장에 묶어야 한다. completed인데 미수령이면 정상 완료로
+// 반환하지 않고 복구(recovery) 대상으로 보상 계획을 다시 내며, 수령됐는데
+// arrived에 머물면 재지급 없이 completed로 복구한다. 도착 전 수령은 위조 거부.
+export const COMPLETION_CLAIM_SPEC = F({
+  atomicSaveWith: FA(['claimedReceiptIds', 'state', 'voyageReceipt']),
+  completedRequiresClaimedReceipt: true,
+  recoveryKinds: FA(['completed_unclaimed_reward', 'claimed_before_completed']),
+});
+
 // ---- fail-closed 검증 (descriptor 스냅샷: 던지는 getter·접근자 거부) ----
 const isId = (v) => typeof v === 'string' && /^[a-z][a-z0-9_]*$/.test(v);
 function snap(v, depth) {
@@ -174,7 +184,7 @@ export function validateTransition(from, to) {
 // 조건 미충족이면 locked 유지·미충족 목록 반환. 보상 계획은 arrived에서 1회만.
 export function planDeparture(player) {
   const p = snap(player, 0);
-  const fail = (errors) => F({ ok: false, state: 'locked', unmet: FA([]), rewardPlan: null, errors: FA(errors) });
+  const fail = (errors) => F({ ok: false, state: 'locked', unmet: FA([]), rewardPlan: null, recovery: null, errors: FA(errors) });
   if (!p || typeof p !== 'object' || Array.isArray(p)) return fail(['player:not-plain-object']);
   if (!inList(BRIDGE_STATES, p.state)) return fail(['player:unregistered-state']);
   if (!Number.isSafeInteger(p.level) || p.level < 1 || p.level > 100) return fail(['player:bad-level']);
@@ -199,17 +209,29 @@ export function planDeparture(player) {
     if (needsArrival && (!Number.isSafeInteger(vr.arrivedSeq) || vr.arrivedSeq <= vr.boardedSeq)) return fail(['player:bad-arrived-seq']);
     if (!needsArrival && vr.arrivedSeq !== null && vr.arrivedSeq !== undefined) return fail(['player:arrived-seq-before-arrival']);
   } else if (vr !== null && vr !== undefined) return fail(['player:voyage-receipt-before-boarding']);
+  if (claimed.indexOf(BRIDGE.rewardReceiptId) !== -1 && !needsArrival) return fail(['player:claimed-before-arrival']);
   const unmet = [];
   if (defeated.indexOf(ACT1_BOSS_ID) === -1) unmet.push('defeat_act1_boss');
   if (talked.indexOf(CAPTAIN_NPC_ID) === -1) unmet.push('talk_captain_sella');
   if (p.level < MIN_DEPARTURE_LEVEL) unmet.push('reach_departure_level');
-  if (p.state === 'locked' && unmet.length) return F({ ok: true, state: 'locked', unmet: FA(unmet), rewardPlan: null, errors: FA([]) });
-  if (p.state === 'locked') return F({ ok: true, state: 'ready', unmet: FA([]), rewardPlan: null, errors: FA([]) });
+  if (p.state === 'locked' && unmet.length) return F({ ok: true, state: 'locked', unmet: FA(unmet), rewardPlan: null, recovery: null, errors: FA([]) });
+  if (p.state === 'locked') return F({ ok: true, state: 'ready', unmet: FA([]), rewardPlan: null, recovery: null, errors: FA([]) });
   if (unmet.length) return fail(['player:state-ahead-of-conditions']); // 위조 상태 거부
-  if (p.state === 'arrived' && claimed.indexOf(BRIDGE.rewardReceiptId) === -1) {
-    return F({ ok: true, state: 'arrived', unmet: FA([]),
-      rewardPlan: F({ receiptId: BRIDGE.rewardReceiptId, voyageReceiptId: vr.id, idempotencyKey: `${BRIDGE.rewardReceiptId}:${vr.id}`, atomicSaveWith: FA(['claimedReceiptIds', 'state', 'voyageReceipt']), silver: BRIDGE.reward.silver, xp: BRIDGE.reward.xp, itemIds: BRIDGE.reward.itemIds, activatesQuestId: ARRIVAL_QUEST_ID, handoffNpcId: BRIDGE.handoffNpcId }),
+  const isClaimed = claimed.indexOf(BRIDGE.rewardReceiptId) !== -1;
+  const rewardPlan = () => F({ receiptId: BRIDGE.rewardReceiptId, voyageReceiptId: vr.id, idempotencyKey: `${BRIDGE.rewardReceiptId}:${vr.id}`, nextState: 'completed', claimReceiptId: BRIDGE.rewardReceiptId, atomicSaveWith: COMPLETION_CLAIM_SPEC.atomicSaveWith, silver: BRIDGE.reward.silver, xp: BRIDGE.reward.xp, itemIds: BRIDGE.reward.itemIds, activatesQuestId: ARRIVAL_QUEST_ID, handoffNpcId: BRIDGE.handoffNpcId });
+  if (p.state === 'arrived' && !isClaimed) {
+    return F({ ok: true, state: 'arrived', unmet: FA([]), rewardPlan: rewardPlan(), recovery: null, errors: FA([]) });
+  }
+  // 불일치 복구: completed+미수령은 보상 복구 계획, arrived+수령은 무지급 완료 복구.
+  if (p.state === 'completed' && !isClaimed) {
+    return F({ ok: true, state: 'completed', unmet: FA([]), rewardPlan: rewardPlan(),
+      recovery: F({ kind: 'completed_unclaimed_reward', action: 'pay_reward_once_and_claim_atomically', receiptId: BRIDGE.rewardReceiptId, atomicSaveWith: COMPLETION_CLAIM_SPEC.atomicSaveWith }),
       errors: FA([]) });
   }
-  return F({ ok: true, state: p.state, unmet: FA([]), rewardPlan: null, errors: FA([]) });
+  if (p.state === 'arrived' && isClaimed) {
+    return F({ ok: true, state: 'completed', unmet: FA([]), rewardPlan: null,
+      recovery: F({ kind: 'claimed_before_completed', action: 'mark_completed_without_reward', receiptId: BRIDGE.rewardReceiptId, atomicSaveWith: COMPLETION_CLAIM_SPEC.atomicSaveWith }),
+      errors: FA([]) });
+  }
+  return F({ ok: true, state: p.state, unmet: FA([]), rewardPlan: null, recovery: null, errors: FA([]) });
 }
