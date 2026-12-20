@@ -390,6 +390,32 @@ export function validateAccessory(candidate) {
   return { ok: errors.length === 0, errors };
 }
 
+// 접근자(getter) 속성은 읽지 않는다: 정상 데이터 속성만 복사한 스냅샷으로
+// 검증·집계해, 던지는 getter가 예외로 전파되지 않고 값 없음(invalid)으로
+// fail-closed 처리되게 한다. 집계도 원본을 다시 읽지 않고 스냅샷만 본다.
+function dataSnapshot(v, seen = new WeakMap()) {
+  if (Array.isArray(v)) {
+    if (seen.has(v)) return seen.get(v);
+    const out = new Array(v.length);
+    seen.set(v, out);
+    for (let i = 0; i < v.length; i++) {
+      const d = Object.getOwnPropertyDescriptor(v, i);
+      if (d && 'value' in d) out[i] = dataSnapshot(d.value, seen);
+      else if (d) out[i] = undefined; // 접근자 슬롯: 읽지 않고 무효 값으로
+    }
+    return out;
+  }
+  if (!isPlainObject(v)) return v;
+  if (seen.has(v)) return seen.get(v);
+  const out = {};
+  seen.set(v, out);
+  for (const k of Object.keys(v)) {
+    const d = Object.getOwnPropertyDescriptor(v, k);
+    out[k] = d && 'value' in d ? dataSnapshot(d.value, seen) : undefined;
+  }
+  return out;
+}
+
 export function validateCatalog(entries) {
   const errors = [...denseArrayErrors(entries, 'catalog')];
   if (!Array.isArray(entries)) return { ok: false, errors };
@@ -397,7 +423,9 @@ export function validateCatalog(entries) {
   const ids = new Set(); const sources = new Set();
   const counts = { ring: 0, necklace: 0, artifact: 0 };
   for (let i = 0; i < entries.length; i++) {
-    const e = entries[i];
+    const d = Object.getOwnPropertyDescriptor(entries, i);
+    if (d && !('value' in d)) errors.push(`catalog:accessor-entry-${i}`);
+    const e = dataSnapshot(d && 'value' in d ? d.value : undefined);
     const v = validateAccessory(e);
     for (const err of v.errors) errors.push(`entry-${i}:${err}`);
     if (!isPlainObject(e)) continue;

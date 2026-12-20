@@ -136,5 +136,47 @@ const dupSource = clone(ACCESSORIES);
 dupSource[1].aura.source = dupSource[0].aura.source;
 check('catalog duplicate aura source', !validateCatalog(dupSource).ok);
 
+// 닷 반례: 던지는 id getter가 validateCatalog에서 예외로 전파되면 안 된다.
+// 정상 데이터 속성만 읽고, 실패 항목 집계에서 원본을 다시 읽지 않는다.
+const throwingId = clone(ACCESSORIES);
+Object.defineProperty(throwingId[0], 'id', {
+  enumerable: true,
+  get() { throw new Error('id getter'); },
+});
+let throwingIdResult = null;
+let throwingIdThrew = false;
+try { throwingIdResult = validateCatalog(throwingId); } catch { throwingIdThrew = true; }
+check('catalog throwing id getter no throw', !throwingIdThrew);
+check('catalog throwing id getter fail-closed',
+  throwingIdResult !== null && !throwingIdResult.ok
+  && throwingIdResult.errors.some((e) => e.includes('id:invalid')));
+// 중첩 aura.source / category getter도 같은 방식으로 무효 처리
+const throwingNested = clone(ACCESSORIES);
+Object.defineProperty(throwingNested[1].aura, 'source', {
+  enumerable: true,
+  get() { throw new Error('source getter'); },
+});
+Object.defineProperty(throwingNested[2], 'category', {
+  enumerable: true,
+  get() { throw new Error('category getter'); },
+});
+let throwingNestedResult = null;
+try { throwingNestedResult = validateCatalog(throwingNested); } catch { /* 아래에서 실패 */ }
+check('catalog throwing nested getters fail-closed',
+  throwingNestedResult !== null && !throwingNestedResult.ok);
+// 카탈로그 배열 자체의 접근자 슬롯
+const accessorSlot = clone(ACCESSORIES);
+Object.defineProperty(accessorSlot, '0', {
+  enumerable: true,
+  get() { throw new Error('slot getter'); },
+});
+let accessorSlotResult = null;
+try { accessorSlotResult = validateCatalog(accessorSlot); } catch { /* 아래에서 실패 */ }
+check('catalog accessor slot fail-closed',
+  accessorSlotResult !== null && !accessorSlotResult.ok
+  && accessorSlotResult.errors.some((e) => e.includes('accessor-entry-0')));
+// 정상 카탈로그는 여전히 통과 (스냅샷이 정상 데이터를 깨지 않음)
+check('catalog valid after snapshot', validateCatalog(clone(ACCESSORIES)).ok);
+
 console.log(`NN1 QA: ${pass} pass, ${fail} fail`);
 process.exit(fail === 0 ? 0 : 1);
