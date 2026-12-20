@@ -550,3 +550,28 @@ $ python3 qa/lint_modules.py               ✅ 모듈 13개 통과
 12. 모바일 가방 3단 — 드로어 ≥560px · 칸 ≥56px · 상세 12px+ · 장비 아이콘 로드 · 비교 ▲/▼ + 교체 추천
 
 실화면 캡처(`downloads/`): `dark-salt-b5-charselect.png` · `dark-salt-b5-village.png` · `dark-salt-b5-village-gate.png` · `dark-salt-b5-field-combat.png` · `dark-salt-b5-boss-slain.png` · `dark-salt-b5-mobile.png` · `dark-salt-b5-mobile-charselect.png` · `dark-salt-b5-inventory.png` — `read_file` 육안 검수 완료.
+
+---
+
+# QA 리포트 — 주인공 3D 히어로 v4.3 통합 (2026-12-20, 브랜치 `choco/hero-3d-v43-integration`)
+
+| 스위트 | 결과 |
+|---|---|
+| `qa/hero3d.html` + `qa/hero3d_smoke.py` | 11/11 PASS — 8직업 LOD 12,478~14,341 tris · 공격 모션+3D 검기 VFX · 전설 5소켓 매핑 · dispose 해제·재생성 · 콘솔 에러 0 |
+| `qa/run.html` | 81/81 PASS |
+| `qa/rpg_muse.html` | 46/46 PASS |
+| `qa/dungeon.html` | 115/115 PASS |
+| `qa/muse_blocks.html` | 60/60 PASS |
+| `qa/lint_modules.py` | ✅ OK — 모듈 85개, 격리·결정론 통과 |
+| `qa/live_dungeon.py` | 단언 갱신(2.5D 빌보드→3D 히어로 · 3D 검기 VFX · 전설 5소켓 프리셋). 이 샌드박스에서는 헤드리스 브라우저 스레드 한도(`can't start new thread`)로 전체 실행이 막혀 같은 경로를 CDP 실측으로 조각 검증 |
+
+## CDP 실측 (headless Chromium SwiftShader · 1280×720 / 844×390)
+- 거점 마을: `hero3d.active` · warrior(남) · 13,762 tris · `playerBillboard false` · `viewport [0,0,1280,720]` · 콘솔 에러 0 · `normalsFixed 85`.
+- 직업 전환 ranger/F → `farcher` 13,007 tris, 텍스처 10→15세트 지연 생성.
+- 전설 장비: 5소켓 `crown_helm · dragon_pauldron ×2 · flame_sword · gold_kite_shield` 장착(`items` 5).
+- 던전 1층(crypt): `warrior` 13,762 tris, 공격 시 `anim attack · attackOn · slashVisible true`.
+- 야외 필드(`field_moor`): `hero3d.active` · 13,762 tris · 공격 검기 VFX.
+- 모바일 가로 844×390: `hero3d.active` · `viewport [0,0,844,390]`, 마을·전투 캡처 정상.
+- 해제: `hero.dispose()` + `disposeHeroAssets()` 후 재생성 시 tris 동일·텍스처/지오메트리 카운트 원복(hero3d_smoke 11항목).
+
+실화면 캡처(`downloads/`): `hero-3d-live-village.png` · `hero-3d-live-combat.png` · `hero-3d-live-village-mobile.png` · `hero-3d-live-combat-mobile.png`.

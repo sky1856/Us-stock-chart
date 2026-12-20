@@ -148,7 +148,8 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     pg.wait_for_timeout(250)
     b3_village = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { sprites: d.sprites, physics: d.physics, aiUsers: d.aiUsers, aiCount: d.aiUsers.length, tradeBtn: !!document.querySelector('[data-dg=trade]'), actmapBtn: !!document.querySelector('[data-dg=actmap]'), topText: document.querySelector('.dg-topbar') ? document.querySelector('.dg-topbar').innerText : '' }; }")
     rec['b3_village'] = b3_village
-    checks.append((f'{tag}: Batch3 거점 마을 — 2.5D 빌보드 스프라이트·물리 월드·AI 모험가 6~8명·상인거래 버튼 제거(액트 지도 버튼)', b3_village['sprites']['playerBillboard'] and b3_village['sprites']['player'] == 'warrior' and b3_village['physics']['world'] and b3_village['aiCount'] >= 6 and b3_village['aiCount'] <= 8 and (not b3_village['tradeBtn']) and b3_village['actmapBtn'] and ('세계지도' not in b3_village['topText'])))
+    hv = (b3_village.get('sprites') or {}).get('hero3d') or {}
+    checks.append((f'{tag}: 거점 마을 — 주인공 3D 히어로 v4.3(전사·남성 LOD 8k~15k tris·빌보드 제거)·물리 월드·AI 모험가 6~8명·상인거래 버튼 제거(액트 지도 버튼)', (not b3_village['sprites']['playerBillboard']) and hv.get('active') and hv.get('cls') == 'warrior' and 8000 <= hv.get('tris', 0) <= 15000 and b3_village['physics']['world'] and b3_village['aiCount'] >= 6 and b3_village['aiCount'] <= 8 and (not b3_village['tradeBtn']) and b3_village['actmapBtn'] and ('세계지도' not in b3_village['topText'])))
     if not mobile:
         shot(pg, os.path.join(shots_dir, 'dark-salt-b3-village.png'))
     else:
@@ -175,6 +176,10 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     eq_legend = sj(pg, "() => window.__SW.dungeon.debug().equipVisual")
     rec['b2_equip'] = {'sword': eq_sword, 'axe': eq_axe, 'legend': eq_legend}
     checks.append((f'{tag}: 장비 교체 3D 반영 — 무기 종류(검→도끼→양손대검)·전설 날빛/오라·뿔 투구·전설 갑주', eq_sword['weaponKind'] == 'sword' and eq_axe['weaponKind'] == 'axe' and eq_legend['weaponKind'] == 'greatsword' and eq_legend['legendary'] and eq_legend['helmKind'] == 'horn' and eq_legend['armorGrade'] == 'legendary'))
+    # v4.3 — 전설 장비 → 3D 히어로 5소켓 프리셋(화염 대검·왕관 투구·황금 카이트 실드·용비늘 폴드론) 반영
+    eq_hero = sj(pg, "() => { const h = window.__SW.dungeon.debug().sprites.hero3d || {}; return { equip: h.equip || {}, items: h.items || [] }; }")
+    rec['b2_equip_hero'] = eq_hero
+    checks.append((f'{tag}: 전설 장비 → 3D 히어로 5소켓 프리셋(화염 대검·왕관 투구·황금 카이트 실드·용비늘 폴드론)', eq_hero['equip'].get('R_SwordSocket') == 'flame_sword' and eq_hero['equip'].get('HelmetSocket') == 'crown_helm' and eq_hero['equip'].get('L_ShieldSocket') == 'gold_kite_shield' and eq_hero['equip'].get('L_PauldronSocket') == 'dragon_pauldron' and len(eq_hero['items']) >= 5))
     # 카메라를 결정론적으로 정착(simulate)시켜 줌 인된 거점 마을 + 근접 장비 샷을 찍는다(저프레임 SwiftShader 편차 제거)
     sj(pg, "() => { const e = window.__SW.dungeon; if (e && e.setPlayerPos) e.setPlayerPos(1.2, 4.2); e.simulate(1.6); }")
     pg.wait_for_timeout(250)
@@ -194,11 +199,12 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     pg.wait_for_timeout(500)
     sj(pg, "() => { const e = window.__SW.dungeon; e.setPlayerPos(-1.4, 1.2); e.simulate(1.1); e.cast('hawk_eye'); e.cast('multishot'); e.simulate(0.16); e.cast('pierce_shot'); e.simulate(0.06); }")
     pg.wait_for_timeout(180)
-    b3_ranger = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { heroClass: d.heroClass, heroGender: d.heroGender, sprite: d.sprites.player, weaponKind: d.equipVisual.weaponKind, skills: d.classSkills, arrows: d.arrows }; }")
+    b3_ranger = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { heroClass: d.heroClass, heroGender: d.heroGender, sprite: d.sprites.player, hero3d: d.sprites.hero3d, billboard: d.sprites.playerBillboard, weaponKind: d.equipVisual.weaponKind, skills: d.classSkills, arrows: d.arrows }; }")
     rec['b3_ranger'] = b3_ranger
     if not mobile:
         shot(pg, os.path.join(shots_dir, 'dark-salt-b3-female-ranger.png'))
-    checks.append((f'{tag}: Batch3 여성 궁수(4직업·bow) — ranger-f 스프라이트·화살 스킬 4종·투사체', b3_ranger['heroClass'] == 'ranger' and b3_ranger['heroGender'] == 'F' and b3_ranger['sprite'] == 'ranger-f' and b3_ranger['weaponKind'] == 'bow' and set(b3_ranger['skills']) == {'multishot', 'pierce_shot', 'evade', 'hawk_eye'}))
+    hr = b3_ranger.get('hero3d') or {}
+    checks.append((f'{tag}: 여성 궁수(4직업·bow) — 3D 히어로 v4.3 farcher(LOD)·화살 스킬 4종·투사체', b3_ranger['heroClass'] == 'ranger' and b3_ranger['heroGender'] == 'F' and (not b3_ranger['billboard']) and hr.get('active') and hr.get('cls') == 'farcher' and 8000 <= hr.get('tris', 0) <= 15000 and b3_ranger['weaponKind'] == 'bow' and set(b3_ranger['skills']) == {'multishot', 'pierce_shot', 'evade', 'hawk_eye'}))
     sj(pg, "() => { window.__SW.dispatch({ type: 'SET_HERO_CLASS', value: 'warrior' }); window.__SW.dispatch({ type: 'SET_HERO_GENDER', value: 'M' }); }")
     pg.wait_for_timeout(450)
 
@@ -334,7 +340,11 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     pg.wait_for_timeout(200)
     sj(pg, "() => { const e = window.__SW.dungeon; e.cast('roar'); e.cast('whirlwind'); e.simulate(0.68); }")
     # ── Batch 2: 전투 타격감 캡처 — 강타 임팩트(지면 균열·불꽃 버스트) 직후 기본 공격 스워드 트레일이 살아 있는 프레임 ──
-    sj(pg, "() => { const e = window.__SW.dungeon; e.cast('smash'); e.simulate(0.26); e.cast('attack'); e.simulate(0.05); }")
+    sj(pg, "() => { const e = window.__SW.dungeon; e.cast('smash'); e.simulate(0.26); e.cast('attack'); e.simulate(0.28); }")
+    # v4.3 — 주인공 3D 히어로 공격 모션 + 3D 검기 VFX(Weapon Trail·Slash Wave·Hit Sparks) 활성 확인
+    vfx3d = sj(pg, "() => { const h = window.__SW.dungeon.debug().sprites.hero3d || {}; return { anim: h.anim, attackOn: h.attackOn, attackT: h.attackT, slash: h.slashVisible, tris: h.tris }; }")
+    rec['hero3d_vfx'] = vfx3d
+    checks.append((f'{tag}: 주인공 3D 히어로 공격 모션 + 3D 검기 VFX(Weapon Trail·Slash Wave·Hit Sparks) 활성', vfx3d['anim'] == 'attack' and vfx3d['attackOn'] and vfx3d['slash'] and 8000 <= vfx3d['tris'] <= 15000))
     pg.wait_for_timeout(90)
     if not LITE: shot(pg, os.path.join(shots_dir, 'dark-salt-b2-combat.png' if not mobile else 'dark-salt-b2-combat-mobile.png'))
     if not mobile:
