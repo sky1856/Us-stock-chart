@@ -15,6 +15,7 @@ import * as ShaderFx from '../src/dungeon/shader_fx.js';
 import * as SkillIcons from '../src/dungeon/skill_icons.js';
 import * as ImpactVfx from '../src/dungeon/vfx_impact_v44.js';
 import * as HitstopClock from '../src/dungeon/hitstop_clock.js';
+import * as MoveSlow from '../src/dungeon/move_slow.js';
 import { silverInt } from '../src/format.js';
 import * as Save from '../src/save.js';
 import { SAVE_KEY } from '../src/state.js';
@@ -3479,6 +3480,82 @@ export async function runDungeonTests() {
     ok(ringSecond && ringSecond.visible === false, '재사용 시 이전 등급 2차 파문 잔상 없음');
     eq(fx.clearActive(), 1, 'clearActive 별칭 동작');
     eq(fx.activeCount(), 0, 'clearActive 후 비활성');
+  });
+  await testAsync('v4.4 S5 이동 감속 타이머 — 히트스탑 중에도 이동 거리·감속 종료 시각 불변(30·60Hz)', async () => {
+    // 실제 updatePlayer 이동식(moveSlowMultiplier·stepMoveSlow)와 frame 히트스탑(stepHitstop)을 그대로 쓴다.
+    // 기본 공격(280ms · 0.72배)을 t=0.5s에 1회 시전하고 같은 프레임에 45ms 히트스탑을 요청한다.
+    const sim = (hz, { hitstop = false, legacy = false } = {}) => {
+      const dt = 1 / hz;
+      const n = Math.round(2 * hz); // 실경과 2.0초
+      const moveSpeed = 6.0;
+      let time = 0, hitstopT = 0, dist = 0, slowEndT = null, slowFrames = 0;
+      let castDone = false;
+      const anim = { atk: 0 };
+      const slow = MoveSlow.createMoveSlow();
+      for (let i = 0; i < n; i += 1) {
+        let animStep = dt;
+        if (hitstop) {
+          const hs = HitstopClock.stepHitstop(hitstopT, dt);
+          hitstopT = hs.hitstopT;
+          animStep = dt * hs.scale;
+        }
+        time += dt;
+        if (!castDone && time + 1e-9 >= 0.5) {
+          anim.atk = 0.28; slow.atk = 0.28; // setStrikePose('atk', 0.28)
+          if (hitstop) hitstopT = HitstopClock.requestHitstop(hitstopT, 45);
+          castDone = true;
+        }
+        // 감속 판정 — 수정본은 moveSlow(전투 dt), legacy는 anim 포즈(연출 animStep) 기준의 구 동작
+        const slowed = legacy ? anim.atk > 0 : slow.atk > 0;
+        const mul = slowed ? MoveSlow.MOVE_SLOW_FACTOR.atk : 1;
+        if (slowed) slowFrames += 1;
+        dist += moveSpeed * mul * dt;
+        // 감소 — 포즈는 animStep, 이동 감속 타이머는 전투 dt
+        anim.atk = Math.max(0, anim.atk - animStep);
+        if (!legacy) MoveSlow.stepMoveSlow(slow, dt);
+        if (slowed && slowEndT == null && (legacy ? anim.atk === 0 : slow.atk === 0)) slowEndT = time;
+      }
+      return { dist, slowEndT, slowFrames, animLeft: anim.atk };
+    };
+    for (const hz of [30, 60]) {
+      const plain = sim(hz, { hitstop: false });
+      const hs = sim(hz, { hitstop: true });
+      ok(Math.abs(plain.dist - hs.dist) < 1e-9, hz + 'Hz 히트스탑 유무 간 이동 거리 일치: ' + plain.dist.toFixed(4) + ' ≠ ' + hs.dist.toFixed(4));
+      eq(hs.slowEndT, plain.slowEndT, hz + 'Hz 감속 종료 시각 일치');
+      eq(hs.slowFrames, plain.slowFrames, hz + 'Hz 감속 프레임 수 일치');
+      ok(hs.slowEndT != null && hs.slowEndT - 0.5 < 0.3 + 1e-9, hz + 'Hz 감속 0.28초 초과 금지: ' + hs.slowEndT);
+      // 히트스탑 중에는 시각 포즈(anim)만 늦게 줄고 감속 타이머는 전투 dt로 계속 준다.
+      const poseEnd = hs.animLeft; // 히트스탑이 있어도 감속 종료 시점엔 moveSlow만 0이고 포즈는 아직 남을 수 있다
+      ok(plain.animLeft === 0 && poseEnd === 0, hz + 'Hz 테스트 종료 후 포즈 잔여 0');
+      // 회귀 민감도 — 구 동작(감속을 animStep으로 감소)이면 히트스탑 시 거리·종료가 늘어난다.
+      const lgPlain = sim(hz, { hitstop: false, legacy: true });
+      const lgHs = sim(hz, { hitstop: true, legacy: true });
+      ok(lgHs.dist < lgPlain.dist - 1e-6 && lgHs.slowEndT > lgPlain.slowEndT, hz + 'Hz 구 동작은 히트스탑만큼 감속 연장 — 테스트가 회귀를 가려낸다: 종료 ' + lgPlain.slowEndT + ' → ' + lgHs.slowEndT + ', 거리 ' + lgPlain.dist.toFixed(3) + ' → ' + lgHs.dist.toFixed(3));
+      ok(Math.abs(lgPlain.dist - plain.dist) < 1e-9, hz + 'Hz 히트스탑 없으면 구·신 동작 거리 동일(기존 체감 보존)');
+    }
+    // 30/60Hz 감속 종료 시각은 1프레임 이내, 거리는 30Hz 한 프레임분 이내로 일치한다.
+    const p30 = sim(30), p60 = sim(60);
+    ok(Math.abs(p30.slowEndT - p60.slowEndT) <= 1 / 30 + 1e-9, '감속 종료 시각 30/60Hz 1프레임 이내: ' + p30.slowEndT + ' / ' + p60.slowEndT);
+    ok(Math.abs(p30.dist - p60.dist) <= 6.0 / 30 + 1e-9, '이동 거리 30/60Hz 30Hz 한 프레임분 이내: ' + p30.dist.toFixed(3) + ' / ' + p60.dist.toFixed(3));
+    // 감속 배율·중첩·초기화
+    eq(MoveSlow.moveSlowMultiplier(MoveSlow.createMoveSlow()), 1, '감속 없음 → 1');
+    eq(MoveSlow.moveSlowMultiplier({ atk: 0.1, whirl: 0, smash: 0 }), 0.72, '공격 0.72배');
+    eq(MoveSlow.moveSlowMultiplier({ atk: 0, whirl: 0.1, smash: 0 }), 0.55, '회전 0.55배');
+    eq(MoveSlow.moveSlowMultiplier({ atk: 0, whirl: 0, smash: 0.1 }), 0.3, '강타 0.3배');
+    ok(Math.abs(MoveSlow.moveSlowMultiplier({ atk: 0.1, whirl: 0.1, smash: 0.1 }) - 0.72 * 0.55 * 0.3) < 1e-12, '중첩 곱연산');
+    const sl = MoveSlow.createMoveSlow(); sl.atk = 0.28; sl.whirl = 0.62; sl.smash = 0.42;
+    ok(MoveSlow.stepMoveSlow(sl, 0.1) === sl && sl.atk > 0, '전투 dt만큼만 감소');
+    MoveSlow.resetMoveSlow(sl);
+    ok(sl.atk === 0 && sl.whirl === 0 && sl.smash === 0 && MoveSlow.moveSlowMultiplier(sl) === 1, 'resetMoveSlow — 전부 0');
+    // 소스 가드 — dungeon3d.js가 실제로 moveSlow로 속도를 판정하고 anim.*는 포즈 전용으로만 쓰는지 확인
+    const src = await fetch('../src/dungeon3d.js').then((r) => r.text());
+    ok(src.includes('const speed = st.moveSpeed * moveSlowMultiplier(playerObj.moveSlow)'), 'dungeon3d 속도식이 moveSlow 기준');
+    ok(!/st\.moveSpeed\s*\*\s*\(playerObj\.anim\.atk/.test(src), 'dungeon3d 속도식에 anim 포즈 타이머 잔존 없음');
+    ok(src.includes('stepMoveSlow(playerObj.moveSlow, dt)'), 'dungeon3d가 감속 타이머를 전투 dt로 감소');
+    ok((src.match(/resetMoveSlow\(playerObj\.moveSlow\)/g) || []).length >= 3, 'buildFloor·clearActors·leave 초기화 3곳');
+    for (const [k, d] of [['atk', '0.28'], ['atk', '0.32'], ['whirl', '0.62'], ['atk', '0.34'], ['smash', '0.42'], ['smash', '0.5']]) {
+      ok(src.includes("setStrikePose('" + k + "', " + d + ')'), '시전 포즈·감속 동시 설정 setStrikePose(' + k + ', ' + d + ')');
+    }
   });
 
   const passed = results.filter((r) => r.ok).length;

@@ -21,6 +21,8 @@ import { createProjectilePool3D } from './dungeon/projectile_pool3d.js';
 import { createImpactVfx, impactTierFor } from './dungeon/vfx_impact_v44.js';
 // v4.4 — 히트스탑과 전투 시계 분리(애니메이션·VFX 연출만 동결)
 import { stepHitstop } from './dungeon/hitstop_clock.js';
+// v4.4 — 타격 중 이동 감속 타이머(전투 시계 dt 전용 · 히트스탑 중 연장 금지)
+import { createMoveSlow, resetMoveSlow, moveSlowMultiplier, stepMoveSlow } from './dungeon/move_slow.js';
 // Batch 7 (v4.1) — 아르덴 성 마을 3D v4.1 풀 리모델링 모듈(광장·소품·NPC 3D). work/town-v4-upgrade 원본을 그대로 편입.
 import { createPlaza, createOuterScenery } from './dungeon/town_plaza_v4.js';
 import { createForgeProps, createTavernProps, createGateProps } from './dungeon/town_props_v4.js';
@@ -2156,7 +2158,7 @@ export function createDungeon(canvas, opts = {}) {
   let lastState = null;
   let currentRunId = null, currentFloor = 0, frozen = true, died = false;
   let rt = null, stats = null, statsKey = '';
-  let playerObj = { x: 0, z: 8, vx: 0, vz: 0, faceX: 0, faceZ: -1, walk: 0, invuln: 0, anim: { atk: 0, whirl: 0, smash: 0, dash: 0, roar: 0, hurt: 0 } };
+  let playerObj = { x: 0, z: 8, vx: 0, vz: 0, faceX: 0, faceZ: -1, walk: 0, invuln: 0, anim: { atk: 0, whirl: 0, smash: 0, dash: 0, roar: 0, hurt: 0 }, moveSlow: createMoveSlow() };
   let dash = null;
   // POE2식 긴급 구르기 회피 — 무적 프레임 + 쿨다운
   let roll = null;
@@ -2818,6 +2820,7 @@ export function createDungeon(canvas, opts = {}) {
     pendingKillPos.clear();
     clickTarget = null; moveTarget = null; dash = null;
     hitstopT = 0; animStep = 0; vfxStep = 0;
+    resetMoveSlow(playerObj.moveSlow); // 이전 층 타격 감속 타이머가 다음 맵으로 이어지지 않게
     if (impactFx) impactFx.reset(); // 이전 맵 충격파·스파크·먼지 슬롯이 다음 맵·재입장으로 이어지지 않게
     lastHitTarget = null; lastHitT = -99;
   }
@@ -2885,6 +2888,7 @@ export function createDungeon(canvas, opts = {}) {
     }
     playerObj.vx = 0; playerObj.vz = 0; playerObj.faceX = 0; playerObj.faceZ = -1;
     playerObj.anim = { atk: 0, whirl: 0, smash: 0, dash: 0, roar: 0, hurt: 0 };
+    playerObj.moveSlow = resetMoveSlow(playerObj.moveSlow);
     playerObj.invuln = 1.0;
     player.group.position.set(playerObj.x, 0, playerObj.z);
     player.group.visible = true;
@@ -3079,6 +3083,12 @@ export function createDungeon(canvas, opts = {}) {
     setFacing(dx / n, dz / n);
     return { x: dx / n, z: dz / n };
   }
+  // v4.4 — 타격 포즈(연출 시계 animStep)와 이동 감속 타이머(전투 시계 dt)를 같은 길이로 함께 세운다.
+  // 감속 판정은 moveSlow만 보고, anim.*는 포즈 연출 전용으로 남긴다.
+  function setStrikePose(kind, dur) {
+    playerObj.anim[kind] = dur;
+    playerObj.moveSlow[kind] = dur;
+  }
   function cast(skillId) {
     if (!rt || frozen) return { ok: false, reason: 'frozen' };
     const res = Rules.castSkill(rt, skillId, time);
@@ -3099,7 +3109,7 @@ export function createDungeon(canvas, opts = {}) {
     const slashCol = curHeroClass === 'rogue' ? 0xa070ff : curHeroClass === 'ranger' ? 0x9ff07a : 0xffe2b0;
     playerObj.lastSkill = { id: skillId, tags: sk.tags || [] };
     if (skillId === 'attack') {
-      playerObj.anim.atk = 0.28;
+      setStrikePose('atk', 0.28);
       onSfx('tap');
       const f = aimDir(sk);
       if (curHeroClass === 'ranger') {
@@ -3131,7 +3141,7 @@ export function createDungeon(canvas, opts = {}) {
       }
     } else if (fx === 'shot') {
       // Batch 3 궁수 — 관통 화살(fx: shot): 직선 관통 + 화살 투사체 발사
-      playerObj.anim.atk = 0.32;
+      setStrikePose('atk', 0.32);
       heroAttack('shot', 0.62);
       onSfx('whirl');
       const f = aimDir(sk);
@@ -3150,7 +3160,7 @@ export function createDungeon(canvas, opts = {}) {
       }
       shake = Math.max(shake, 0.16);
     } else if (fx === 'spin') {
-      playerObj.anim.whirl = 0.62;
+      setStrikePose('whirl', 0.62);
       heroAttack('whirl', 0.68);
       onSfx('whirl');
       const fxCol = cs && cs.color ? cs.color : 0xff7a1a;
@@ -3176,7 +3186,7 @@ export function createDungeon(canvas, opts = {}) {
       const f = aimDir(sk);
       if (isBow) {
         // 궁수 화살 부채 — 화살 5발이 부채꼴로 날아가 전방의 적을 맞힌다(3D 화살 투사체)
-        playerObj.anim.atk = 0.34;
+        setStrikePose('atk', 0.34);
         heroAttack('shot', 0.62);
         onSfx('tap');
         const col = cs && cs.color ? cs.color : 0x8fe06a;
@@ -3191,7 +3201,7 @@ export function createDungeon(canvas, opts = {}) {
           flashLight(playerObj.x + f.x * 3, 1.4, playerObj.z + f.z * 3, 3.2, 12, col);
         } });
       } else {
-        playerObj.anim.smash = 0.42;
+        setStrikePose('smash', 0.42);
         heroAttack('smash', 0.66);
         onSfx('smash');
         const tx = playerObj.x + f.x * 2.9, tz = playerObj.z + f.z * 2.9;
@@ -3242,7 +3252,7 @@ export function createDungeon(canvas, opts = {}) {
       }
     } else if (fx === 'meteor') {
       // 메테오 폭격 — 전방 지점에 거대 운석 낙하
-      playerObj.anim.smash = 0.5;
+      setStrikePose('smash', 0.5);
       heroAttack('smash', 0.7);
       onSfx('smash');
       const f = aimDir(sk);
@@ -4202,7 +4212,7 @@ export function createDungeon(canvas, opts = {}) {
       if (am) { mx = am.x; mz = am.z; }
     }
     if (mx || mz) {
-      const speed = st.moveSpeed * (playerObj.anim.atk > 0 ? 0.72 : 1) * (playerObj.anim.whirl > 0 ? 0.55 : 1) * (playerObj.anim.smash > 0 ? 0.3 : 1);
+      const speed = st.moveSpeed * moveSlowMultiplier(playerObj.moveSlow);
       const pos = { x: playerObj.x + mx * speed * dt, z: playerObj.z + mz * speed * dt };
       clampToArena(pos, 0.55);
       playerObj.x = pos.x; playerObj.z = pos.z;
@@ -4225,6 +4235,8 @@ export function createDungeon(canvas, opts = {}) {
     for (const k of ['atk', 'whirl', 'smash', 'dash', 'roar', 'hurt']) {
       if (playerObj.anim[k] > 0) playerObj.anim[k] = Math.max(0, playerObj.anim[k] - animStep);
     }
+    // v4.4 — 이동 감속 타이머는 전투 시계 dt로만 감소(히트스탑 animStep과 분리 → 감속 시간 연장 없음)
+    stepMoveSlow(playerObj.moveSlow, dt);
     applyPlayerPose(animStep, mx || mz);
     // 공격 러시(돌진) — 빌보드가 상대를 향해 앞으로 파고들었다가 돌아온다
     let lunge = 0;
@@ -4824,6 +4836,7 @@ export function createDungeon(canvas, opts = {}) {
     active = false;
     cancelAnimationFrame(raf); raf = 0;
     hitstopT = 0; animStep = 0; vfxStep = 0;
+    resetMoveSlow(playerObj.moveSlow); // 퇴장 시 타격 이동 감속 타이머 초기화
     if (impactFx) impactFx.reset(); // 활성 임팩트 슬롯만 초기화(풀은 재사용)
     for (const f of floats) clearNode(f.el); floats.length = 0;
     for (const d of dropObjs.values()) clearNode(d.labelEl);
@@ -4842,7 +4855,7 @@ export function createDungeon(canvas, opts = {}) {
       shaderFx: { enabled: shaderFx.enabled, actorShader: !!(player.uniforms && player.uniforms.uMapA), torch: [shaderFx.shared.uTorchWorld.value.x, shaderFx.shared.uTorchWorld.value.y, shaderFx.shared.uTorchWorld.value.z].map((v) => +v.toFixed(2)), torchIntensity: +shaderFx.shared.uTorchIntensity.value.toFixed(3), fogLayers: shaderFx.fogLayers.length, fogVis: shaderFx.fogGroup ? shaderFx.fogGroup.visible : null, embers: shaderFx.embers ? 150 : 0, arcOn: !!shaderFx.arcOn, rigs: aiUsers.filter((u) => u.model && u.model.rig).length,
         uniforms: player.uniforms ? { amb: shaderFx.shared.uAmbient.value.toArray().map((v) => +v.toFixed(2)), exp: +shaderFx.shared.uExposure.value.toFixed(2), rimCol: shaderFx.shared.uRimColor.value.toArray().map((v) => +v.toFixed(2)), rimInt: +(player.uniforms.uRimIntensity ? player.uniforms.uRimIntensity.value : -1).toFixed(2), rimPow: +(player.uniforms.uRimPower ? player.uniforms.uRimPower.value : -1).toFixed(2), hitFlash: +(player.uniforms.uHitFlash ? player.uniforms.uHitFlash.value : -1).toFixed(2), texReady: !!(player.uniforms.uMapA && player.uniforms.uMapA.value && player.uniforms.uMapA.value.image) } : null } ,
       arrows: arrows.length,
-      impact: { pool: impactFx ? impactFx.poolSize() : 0, active: impactFx ? impactFx.activeCount() : 0, hitstopMs: +hitstopT.toFixed(1), animStepMs: +(animStep * 1000).toFixed(1), vfxStepMs: +(vfxStep * 1000).toFixed(1), animTime: +animTime.toFixed(2) },
+      impact: { pool: impactFx ? impactFx.poolSize() : 0, active: impactFx ? impactFx.activeCount() : 0, hitstopMs: +hitstopT.toFixed(1), animStepMs: +(animStep * 1000).toFixed(1), vfxStepMs: +(vfxStep * 1000).toFixed(1), animTime: +animTime.toFixed(2), moveSlow: { atk: +playerObj.moveSlow.atk.toFixed(3), whirl: +playerObj.moveSlow.whirl.toFixed(3), smash: +playerObj.moveSlow.smash.toFixed(3) }, moveSlowMul: +moveSlowMultiplier(playerObj.moveSlow).toFixed(3) },
       auto: { on: autoHunt, potT: +autoPotT.toFixed(2), magnetRadius: MAGNET_RADIUS },
       gateAuto: { armed: gateAutoArmed, cd: +gateAutoCd.toFixed(2), trigR: 2.95 },
       bossLoot: { phase: !!(lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun && lastState.rpg.dungeon.activeRun.bossDefeated && !lastState.rpg.dungeon.activeRun.victory), suctionLeft: +Math.max(0, bossSuctionT).toFixed(2), drops: dropObjs.size },
