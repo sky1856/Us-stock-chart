@@ -40,7 +40,7 @@ import * as WeatherV47 from './dungeon/darkchoco_weather_v47.js';
 import * as PostFxV47 from './dungeon/darkchoco_postfx_gov_v47.js';
 import * as CombatFxV47 from './dungeon/darkchoco_combat_fx_v47.js';
 import * as CoreV46 from './dungeon/darkchoco_core_v46.js';
-import * as AiV46 from './dungeon/darkchoco_ai_v46.js';
+import * as NavBridgeV47 from './dungeon/darkchoco_nav_bridge_v47.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -728,7 +728,7 @@ export function createDungeon(canvas, opts = {}) {
     splat: null, splatKind: null, ai: null, wet: { wetness: 0.15 },
     godrayIntensity: 0.30, // 사용자 피드백 — "투명해야 하는데 너무 진하다" → 기본 0.28~0.35 의 아주 은은한 빛내림
     trailUntil: 0, trailSpan: 0.28, trailArc: 1.8, trailReach: 1.5, trailKind: 'attack',
-    hitSeq: 0, tier: 'HIGH', particleScale: 1,
+    hitSeq: 0, tier: 'HIGH', forcedTier: null, particleScale: 1,
   };
   try { V47.ibl = SplatIBL.setupSceneIBL(THREE, renderer, scene, { preset: 'field', sigma: 0.04, name: 'main_v47_ibl' }); V47.iblPreset = 'field'; } catch (e) { V47.ibl = null; }
   try { V47.blob = SplatIBL.createBlobShadowPool(THREE, { max: MOBILE_TIER ? 32 : 64, parent: worldRoot, opacity: 0.5, widthFactor: 1.15, renderOrder: 2 }); } catch (e) { V47.blob = null; }
@@ -753,7 +753,7 @@ export function createDungeon(canvas, opts = {}) {
   try {
     V47.governor = PostFxV47.createAdaptiveQualityGovernor({
       initialTier: 'HIGH', downgradeFps: 45, upgradeFps: 58, downgradeSustainMs: 1800, upgradeSustainMs: 4500, cooldownMs: 6000,
-      onChange: (budget) => { applyQualityTier(budget && budget.tier ? budget.tier : 'HIGH'); },
+      onChange: (budget) => { if (V47.forcedTier) return; applyQualityTier(budget && budget.tier ? budget.tier : 'HIGH'); },
     });
   } catch (e) { V47.governor = null; }
   try {
@@ -1404,9 +1404,9 @@ export function createDungeon(canvas, opts = {}) {
     obstacles = cfg.obstacles || [];
     physWorld = Physics.buildWorld({ bounds: { x: cfg.bounds.x - 0.3, z: cfg.bounds.z - 0.3 }, obstacles, aabbs: cfg.aabbs || [], obbs: cfg.obbs || [] });
     // v4.7 — AI v4.6 길찾기 격자(장애물·회전벽 포함)를 층마다 굼는다
+    // PR #263 DOT REVIEW — 물리 obbs(ry)를 AI aabbs(rot)로 어댑트(회전 규약 동일) + 경로 예산/통계 포함
     try {
-      const navWorld = { bounds: { x: cfg.bounds.x - 0.3, z: cfg.bounds.z - 0.3 }, obstacles: obstacles.map((o) => ({ x: o.x, z: o.z, r: o.r })), aabbs: cfg.aabbs || [], obbs: cfg.obbs || [] };
-      V47.ai = { world: navWorld, grid: AiV46.buildNavGrid(navWorld, { cellSize: 1.5, agentRadius: 0.5 }) };
+      V47.ai = NavBridgeV47.createNavState({ bounds: { x: cfg.bounds.x - 0.3, z: cfg.bounds.z - 0.3 }, obstacles, aabbs: cfg.aabbs || [], obbs: cfg.obbs || [] }, { cellSize: 1.5, agentRadius: 0.5 });
     } catch (e) { V47.ai = null; }
     for (const bub of aiBubbles) clearNode(bub.el);
     aiBubbles.length = 0;
@@ -4231,6 +4231,8 @@ export function createDungeon(canvas, opts = {}) {
   }
 
   function updateEnemies(dt) {
+    // v4.7 — 한 프레임(틱)당 공유 A* 탐색 예산 리셋(기본 2회)
+    if (V47.ai) { try { NavBridgeV47.resetPathBudget(V47.ai); } catch (e) { /* noop */ } }
     for (const en of enemies) {
       if (!en.alive) {
         en.deathT += dt;
@@ -4316,24 +4318,11 @@ export function createDungeon(canvas, opts = {}) {
           const sp = def.speed * (en.stagger > 0 ? 0.4 : 1);
           let mvx = dx / dist, mvz = dz / dist;
           // v4.7 — AI v4.6: 직선 시야가 장애물(기등·회전벽)에 막히면 격자 A* 우회 웨이포인트를 따라간다
-          if (V47.ai && V47.ai.grid && V47.ai.world) {
+          // PR #263 DOT REVIEW — 웨이포인트 0번부터 추종 · 실패도 0.7초 스로틀 · 프레임 공유 탐색 예산(2회)
+          if (V47.ai) {
             try {
-              const clear = AiV46.hasLineOfSight(V47.ai.world, en.x, en.z, px, pz, { clearance: en.radius || 0.5 });
-              if (!clear) {
-                if (!en.v47Path || time - (en.v47PathT || -99) > 0.7 || !en.v47Path.ok) {
-                  en.v47PathT = time;
-                  en.v47Path = AiV46.findPath(V47.ai.grid, { x: en.x, z: en.z }, { x: px, z: pz }, { clearance: en.radius || 0.5, maxExpanded: 400 });
-                  en.v47PathI = 1;
-                }
-                const pth = en.v47Path;
-                if (pth && pth.ok && pth.path && pth.path.length > 1) {
-                  let wi = Math.max(1, Math.min(pth.path.length - 1, en.v47PathI || 1));
-                  let wp = pth.path[wi];
-                  while (wp && Math.hypot(wp.x - en.x, wp.z - en.z) < 0.5 && wi < pth.path.length - 1) { wi += 1; wp = pth.path[wi]; }
-                  en.v47PathI = wi;
-                  if (wp) { const wx = wp.x - en.x, wz = wp.z - en.z, wd = Math.hypot(wx, wz) || 1; mvx = wx / wd; mvz = wz / wd; }
-                }
-              } else if (en.v47Path) { en.v47Path = null; }
+              const dir = NavBridgeV47.stepChasePath(en, V47.ai, time, px, pz);
+              if (dir) { mvx = dir.x; mvz = dir.z; }
             } catch (e) { /* noop */ }
           }
           en.x += mvx * sp * dt; en.z += mvz * sp * dt;
@@ -5349,7 +5338,8 @@ export function createDungeon(canvas, opts = {}) {
       try { V47.vignette.render(renderer); } catch (e) { try { V47.vignette.dispose(); } catch (e2) { /* noop */ } V47.vignette = null; }
     }
     // v4.7 — 적응형 FPS 품질 방어기: 45fps 미만 지속 시 3단 강등(HIGH→MEDIUM→LOW), 58fps 이상 안정 시 히스테리시스 복구
-    if (V47.governor) {
+    // PR #263 DOT REVIEW — v47Tune({tier})로 고정한 강제 품질(forcedTier) 중에는 governor 가 덮어쓰지 않는다
+    if (V47.governor && !V47.forcedTier) {
       try { const tier = V47.governor.update(rawDt * 1000); if (tier && tier !== V47.tier) applyQualityTier(tier); } catch (e) { /* noop */ }
     }
   }
@@ -5504,9 +5494,17 @@ export function createDungeon(canvas, opts = {}) {
             splat: V47.splat ? { kind: V47.splatKind, patched: !!(V47.splat.userData && V47.splat.userData.dcSplat && V47.splat.userData.dcSplat.state && V47.splat.userData.dcSplat.state.patched), missing: V47.splat.userData && V47.splat.userData.dcSplat ? V47.splat.userData.dcSplat.state.lastMissing : null } : null,
             water: V47.water.length, waterPresets: V47.water.map((w) => w.preset),
             foliage: V47.foliage ? V47.foliage.getStats() : null,
-            ai: V47.ai && V47.ai.grid ? { cols: V47.ai.grid.cols, rows: V47.ai.grid.rows, walkable: V47.ai.grid.walkableCount, blocked: V47.ai.grid.blockedCount } : null,
+            ai: V47.ai && V47.ai.grid ? {
+              cols: V47.ai.grid.cols, rows: V47.ai.grid.rows, walkable: V47.ai.grid.walkableCount, blocked: V47.ai.grid.blockedCount,
+              circles: V47.ai.grid.circles.length, boxes: V47.ai.grid.boxes.length,
+              adaptedAabbs: V47.ai.adaptedAabbs, adaptedObbs: V47.ai.adaptedObbs,
+              pathBudget: V47.ai.pathBudgetPerFrame, pathFrameCalls: V47.ai.pathFrameCalls, pathMaxFrameCalls: V47.ai.pathMaxFrameCalls,
+              pathTotalCalls: V47.ai.pathTotalCalls, pathFailCalls: V47.ai.pathFailCalls, pathBudgetSkips: V47.ai.pathBudgetSkips,
+            } : null,
             webglSafety: V47.webglSafety ? { webgl2: V47.webglSafety.webgl2, halfFloatFboComplete: V47.webglSafety.halfFloatFboComplete, reason: V47.webglSafety.reason } : null,
-            tier: V47.tier, particleScale: +V47.particleScale.toFixed(2),
+            tier: V47.tier, forcedTier: V47.forcedTier || null, autoTier: !V47.forcedTier,
+            qualityBloomMult: +qualityBloomMult.toFixed(2), bloomStrength: bloom ? +bloom.strength.toFixed(3) : null, bloomActive: !!(composer && bloom && !basicFallback),
+            particleScale: +V47.particleScale.toFixed(2),
             lastErr: V47.lastErr || null, hitSeq: V47.hitSeq,
             actorScale: +(player.group.scale.x || 1).toFixed(2), camDistBase: camInfo.distBase,
           };
@@ -5520,7 +5518,7 @@ export function createDungeon(canvas, opts = {}) {
         const mp = (m) => ({ bodyY: +(m.body.position.y || 0).toFixed(3), scaleY: +m.body.scale.y.toFixed(3), roll: +(m.poseRoll || 0).toFixed(3), lean: +(m.poseLean || 0).toFixed(3), flip: m.spriteMesh && m.spriteMesh.scale.x < 0 ? -1 : 1, rotZ: +(m.spriteMesh ? m.spriteMesh.rotation.z : 0).toFixed(3) });
         return { player: mp(player), enemy: a0 ? mp(a0.model) : null, ally: al0 ? mp(al0.model) : null, playerBodyX: +(player.body.position.x || 0).toFixed(3) };
       })(),
-      enemies: enemies.map((e) => ({ id: e.id, type: e.type, x: +e.x.toFixed(2), z: +e.z.toFixed(2), hp: e.hp, maxHp: e.maxHp, alive: e.alive, enraged: e.enraged, aiState: e.aiState, targetId: e.targetId, marked: +(e.marked || 0).toFixed(1) })),
+      enemies: enemies.map((e) => ({ id: e.id, type: e.type, x: +e.x.toFixed(2), z: +e.z.toFixed(2), hp: e.hp, maxHp: e.maxHp, alive: e.alive, enraged: e.enraged, aiState: e.aiState, targetId: e.targetId, marked: +(e.marked || 0).toFixed(1), v47PathI: e.v47PathI == null ? null : e.v47PathI, v47PathT: e.v47PathT == null ? null : +e.v47PathT.toFixed(2), v47PathOk: e.v47Path ? !!e.v47Path.ok : null, v47PathLen: e.v47Path && Array.isArray(e.v47Path.path) ? e.v47Path.path.length : 0, v47PathReason: e.v47Path ? e.v47Path.reason : null })),
       allies: allies.map((a) => ({ id: a.id, hp: Math.round(a.hp), maxHp: a.maxHp, alive: a.alive, ai: a.ai, block: +Math.max(0, a.block).toFixed(2), x: +a.x.toFixed(2), z: +a.z.toFixed(2), healCd: +Math.max(0, a.healCd).toFixed(1) })),
       alive: enemies.filter((e) => e.alive).length, total: enemies.length,
       drops: [...dropObjs.values()].map((d) => ({ x: +d.x.toFixed(2), z: +d.z.toFixed(2), grade: d.grade, itemId: d.itemId })),
@@ -5583,7 +5581,18 @@ export function createDungeon(canvas, opts = {}) {
       if (o.godrayVisible != null && V47.godray) V47.godray.setVisible(!!o.godrayVisible);
       if (o.weather && V47.weather) V47.weather.setWeather(String(o.weather), o.fadeSec == null ? 0 : +o.fadeSec);
       if (o.soundscapeVol != null && V47.soundscape) V47.soundscape.setMasterVolume(+o.soundscapeVol);
-      if (o.tier && PostFxV47.QUALITY_BUDGETS[o.tier]) { try { if (V47.governor) V47.governor.reset(); } catch (e) { /* noop */ } applyQualityTier(o.tier); }
+      // PR #263 DOT REVIEW — 강제 품질(forcedTier)과 자동 governor 모드 분리
+      if (o.tier === 'auto' || o.autoTier === true) {
+        V47.forcedTier = null;
+        try { if (V47.governor) V47.governor.reset(); } catch (e) { /* noop */ }
+        applyQualityTier(V47.governor ? V47.governor.getTier() : 'HIGH');
+      } else if (o.tier && PostFxV47.QUALITY_BUDGETS[o.tier]) {
+        V47.forcedTier = o.tier;
+        try { if (V47.governor) V47.governor.reset(); } catch (e) { /* noop */ }
+        applyQualityTier(o.tier);
+      } else if (o.autoTier === false) {
+        V47.forcedTier = V47.tier;
+      }
       if (o.vignetteFlash != null && V47.vignette) V47.vignette.flash(+o.vignetteFlash);
       if (o.vignetteMode && V47.vignette) V47.vignette.setMode(String(o.vignetteMode));
       if (o.wet != null && V47.weather) V47.wet = { wetness: +o.wet };
