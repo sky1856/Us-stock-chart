@@ -85,6 +85,8 @@ export const EQUIPMENT_LIMITS = Object.freeze({
   attachOffsetM: Object.freeze([-0.5, 0.5]),
   tris: Object.freeze([50, 20000]),
   mobileTrisRatioMax: 0.65,
+  mobileVertsRatioMax: 0.65,
+  mobileMeshesRatioMax: 0.65,
   glowIntensity: Object.freeze([0, 3]),
   glowPulseHz: Object.freeze([0, 4]),
 });
@@ -398,7 +400,10 @@ export function validateEquipment(entry) {
     for (const s of entry.sockets) {
       if (!EQUIPMENT_SOCKETS.includes(s)) errors.push(`unknown-socket:${String(s)}`);
     }
-    const allowed = CATEGORY_SOCKETS[entry.category];
+    // 허용된 분류일 때만 소켓 매핑을 조회한다. 'constructor' 같은
+    // 프로토타입 키가 매핑 객체를 통해 새어 들어오면 안 된다.
+    const allowed = EQUIPMENT_CATEGORIES.includes(entry.category)
+      ? CATEGORY_SOCKETS[entry.category] : null;
     if (allowed) {
       const same = entry.sockets.length === allowed.length
         && allowed.every((s) => entry.sockets.includes(s));
@@ -482,6 +487,8 @@ export function validateEquipment(entry) {
       if (!LOD_KEYS.has(k)) errors.push(`unknown-lod-key:${k}`);
     }
     let prevTris = Infinity;
+    let prevVerts = Infinity;
+    let prevMeshes = Infinity;
     for (const level of ['lod0', 'lod1', 'mobile']) {
       const b = entry.lod[level];
       if (!isPlainObject(b) || hasPollutedKey(b)) { errors.push(`bad-lod.${level}`); continue; }
@@ -496,17 +503,30 @@ export function validateEquipment(entry) {
       }
       if (!Number.isInteger(b.verts) || b.verts <= 0 || b.verts > b.tris * 2) {
         errors.push(`bad-lod.${level}.verts`);
+      } else {
+        if (b.verts > prevVerts) errors.push(`lod-verts-not-decreasing:${level}`);
+        prevVerts = b.verts;
       }
       if (!Number.isInteger(b.meshes) || b.meshes <= 0 || b.meshes > 16) {
         errors.push(`bad-lod.${level}.meshes`);
+      } else {
+        if (b.meshes > prevMeshes) errors.push(`lod-meshes-not-decreasing:${level}`);
+        prevMeshes = b.meshes;
       }
     }
     const lod0 = entry.lod.lod0;
     const mobile = entry.lod.mobile;
-    if (isPlainObject(lod0) && isPlainObject(mobile)
-        && isFiniteNumber(lod0.tris) && isFiniteNumber(mobile.tris) && lod0.tris > 0
-        && mobile.tris / lod0.tris > EQUIPMENT_LIMITS.mobileTrisRatioMax) {
-      errors.push('mobile-tris-ratio-too-high');
+    if (isPlainObject(lod0) && isPlainObject(mobile)) {
+      for (const [field, cap] of [
+        ['tris', EQUIPMENT_LIMITS.mobileTrisRatioMax],
+        ['verts', EQUIPMENT_LIMITS.mobileVertsRatioMax],
+        ['meshes', EQUIPMENT_LIMITS.mobileMeshesRatioMax],
+      ]) {
+        if (isFiniteNumber(lod0[field]) && isFiniteNumber(mobile[field])
+            && lod0[field] > 0 && mobile[field] / lod0[field] > cap) {
+          errors.push(`mobile-${field}-ratio-too-high`);
+        }
+      }
     }
   }
 

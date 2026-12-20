@@ -137,6 +137,12 @@ check('reject unknown key', mutated((e) => { e.extra = 1; }).length > 0);
 check('reject missing key', mutated((e) => { delete e.lod; }).length > 0);
 check('reject bad id', mutated((e) => { e.id = 'Bad ID!'; }).length > 0);
 check('reject bad category', mutated((e) => { e.category = 'ring'; }).length > 0);
+// DOT 반례: 소켓 1개 항목 + 잘못된 분류 'constructor'에서 TypeError 없이 오류 배열.
+check('reject prototype-key category without throw',
+  ['constructor', 'toString', 'hasOwnProperty', 'prototype'].every((c) => {
+    const errs = mutated((e) => { e.category = c; });
+    return Array.isArray(errs) && errs.includes('bad-category');
+  }));
 check('reject bad rarity', mutated((e) => { e.rarity = 'common'; }).length > 0);
 check('reject socket mismatch',
   mutated((e) => { e.sockets = ['HelmetSocket']; }).length > 0);
@@ -177,6 +183,26 @@ check('reject mobile ratio high',
   }).length > 0);
 check('reject fractional tris',
   mutated((e) => { e.lod.lod0.tris = 100.5; }).length > 0);
+// DOT 반례: LOD0 메시 5개 항목의 mobile 메시 16개는 경량화 계약 위반.
+check('reject mobile meshes above lod0',
+  mutated((e) => { e.lod.mobile.meshes = 16; })
+    .includes('lod-meshes-not-decreasing:mobile'));
+check('reject lod1 meshes above lod0',
+  mutated((e) => { e.lod.lod1.meshes = e.lod.lod0.meshes + 1; })
+    .includes('lod-meshes-not-decreasing:lod1'));
+check('reject mobile verts above lod1',
+  mutated((e) => { e.lod.mobile.verts = e.lod.lod1.verts + 1; })
+    .includes('lod-verts-not-decreasing:mobile'));
+check('reject mobile meshes ratio high',
+  mutated((e) => {
+    e.lod.lod1.meshes = e.lod.lod0.meshes;
+    e.lod.mobile.meshes = e.lod.lod0.meshes - 1;
+  }).includes('mobile-meshes-ratio-too-high'));
+check('reject mobile verts ratio high',
+  mutated((e) => {
+    e.lod.lod1.verts = e.lod.lod0.verts - 10;
+    e.lod.mobile.verts = e.lod.lod0.verts - 20;
+  }).includes('mobile-verts-ratio-too-high'));
 check('reject dispose cache drop',
   mutated((e) => { e.dispose.preserveSharedPbrCache = false; }).length > 0);
 check('reject catalog not array', validateCatalog('x').length > 0);
