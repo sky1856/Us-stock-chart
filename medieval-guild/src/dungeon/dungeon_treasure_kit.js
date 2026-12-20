@@ -57,6 +57,9 @@ export const TREASURE_LIMITS = Object.freeze({
   particleRatePerSec: Object.freeze([0, 240]),
   beamHeightM: Object.freeze([0, 8]),
   lidAngleDeg: Object.freeze([0, 120]),
+  verts: Object.freeze([1, 30000]),
+  meshes: Object.freeze([1, 64]),
+  parts: Object.freeze([1, 64]),
 });
 
 const ID_RE = /^[a-z][a-z0-9_]*$/;
@@ -185,20 +188,34 @@ const ITEMS = [
 // ---- 내부 유틸 (오염 입력에도 예외 없음) ----
 function isPlainObject(v) {
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
-  const proto = Object.getPrototypeOf(v);
+  let proto;
+  try { proto = Object.getPrototypeOf(v); } catch { return false; }
   return proto === Object.prototype || proto === null;
 }
 function isFiniteNumber(v) { return typeof v === 'number' && Number.isFinite(v); }
 function inRange(v, range) { return isFiniteNumber(v) && v >= range[0] && v <= range[1]; }
-function hasPollutedKey(obj, depth) {
-  if (!isPlainObject(obj) && !Array.isArray(obj)) return false;
-  if (depth > 8) return true;
-  for (const k of Object.keys(obj)) {
-    if (POLLUTED_KEYS.has(k)) return true;
-    const v = obj[k];
-    if ((isPlainObject(v) || Array.isArray(v)) && hasPollutedKey(v, depth + 1)) return true;
+// 접근자 속성은 읽지 않고 descriptor만 검사한다(getter 호출 금지).
+// Proxy 등 descriptor 조회 자체가 던지는 입력도 안전하지 않은 것으로 본다.
+function inspectDataSafety(obj, depth) {
+  // 반환: 'ok' | 'polluted' | 'accessor' | 'unsafe'
+  if (!isPlainObject(obj) && !Array.isArray(obj)) return 'ok';
+  if (depth > 8) return 'unsafe';
+  let descriptors;
+  try { descriptors = Object.getOwnPropertyDescriptors(obj); } catch { return 'unsafe'; }
+  for (const k of Reflect.ownKeys(descriptors)) {
+    if (typeof k === 'string' && POLLUTED_KEYS.has(k)) return 'polluted';
+    const d = descriptors[k];
+    if (!('value' in d)) return 'accessor';
+    const v = d.value;
+    if (isPlainObject(v) || Array.isArray(v)) {
+      const r = inspectDataSafety(v, depth + 1);
+      if (r !== 'ok') return r;
+    }
   }
-  return false;
+  return 'ok';
+}
+function hasPollutedKey(obj, depth) {
+  return inspectDataSafety(obj, depth) === 'polluted';
 }
 function deepFreeze(v) {
   if (v !== null && typeof v === 'object') {
@@ -220,7 +237,7 @@ export function getTreasure(id) {
 
 export function listTreasures(filter) {
   if (filter === undefined) return deepFreeze(clone(ITEMS));
-  if (!isPlainObject(filter) || hasPollutedKey(filter, 0)) return null;
+  if (!isPlainObject(filter) || inspectDataSafety(filter, 0) !== 'ok') return null;
   const { kind, rarity } = filter;
   if (kind !== undefined && !KINDS.includes(kind)) return null;
   if (rarity !== undefined && !RARITIES.includes(rarity)) return null;
@@ -233,7 +250,10 @@ export function listTreasures(filter) {
 export function validateTreasure(input) {
   const errors = [];
   if (!isPlainObject(input)) return ['not-plain-object'];
-  if (hasPollutedKey(input, 0)) errors.push('polluted-key');
+  const safety = inspectDataSafety(input, 0);
+  if (safety === 'accessor') return ['accessor-property'];
+  if (safety === 'unsafe') return ['unsafe-input'];
+  if (safety === 'polluted') errors.push('polluted-key');
   if (typeof input.id !== 'string' || !ID_RE.test(input.id)) errors.push('bad-id');
   if (!KINDS.includes(input.kind)) errors.push('bad-kind');
   if (!RARITIES.includes(input.rarity)) errors.push('bad-rarity');
@@ -244,7 +264,7 @@ export function validateTreasure(input) {
   if (input.originY !== 0) errors.push('bad-origin-y');
 
   let partsTris = 0;
-  if (!Array.isArray(input.parts) || input.parts.length === 0) {
+  if (!Array.isArray(input.parts) || !inRange(input.parts.length, TREASURE_LIMITS.parts)) {
     errors.push('bad-parts');
   } else {
     const slots = new Set();
@@ -324,8 +344,8 @@ export function validateTreasure(input) {
     if (partsTris > 0 && isFiniteNumber(b.desktopTris) && partsTris !== b.desktopTris) {
       errors.push('budget:parts-sum-mismatch');
     }
-    if (!Number.isInteger(b.verts) || b.verts <= 0) errors.push('budget:bad-verts');
-    if (!Number.isInteger(b.meshes) || b.meshes <= 0) errors.push('budget:bad-meshes');
+    if (!inRange(b.verts, TREASURE_LIMITS.verts) || !Number.isInteger(b.verts)) errors.push('budget:bad-verts');
+    if (!inRange(b.meshes, TREASURE_LIMITS.meshes) || !Number.isInteger(b.meshes)) errors.push('budget:bad-meshes');
     if (Array.isArray(input.parts) && Number.isInteger(b.meshes)
       && b.meshes !== input.parts.length) errors.push('budget:meshes-mismatch');
   }
@@ -408,8 +428,10 @@ export function summarizeBudget() {
 export function buildTreasureSpec(id, options) {
   const it = getTreasure(id);
   if (!it) return null;
-  if (options === undefined) return deepFreeze({ item: it, tier: 'desktop' });
-  if (!isPlainObject(options) || hasPollutedKey(options, 0)) return null;
+  if (options === undefined) {
+    return deepFreeze({ item: it, tier: 'desktop', tris: it.budget.desktopTris });
+  }
+  if (!isPlainObject(options) || inspectDataSafety(options, 0) !== 'ok') return null;
   const tier = options.tier === undefined ? 'desktop' : options.tier;
   if (tier !== 'desktop' && tier !== 'mobile') return null;
   return deepFreeze({ item: it, tier,

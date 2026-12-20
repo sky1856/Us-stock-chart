@@ -183,6 +183,48 @@ for (const [name, v] of badCases) {
   check('dispose cache', validateTreasure(u).includes('dispose:must-preserve-cache'));
 }
 
+
+// MM3 DOT counterexamples: default spec path, budget caps, accessor safety
+{
+  const a = buildTreasureSpec('chest_common');
+  const b = buildTreasureSpec('chest_common', {});
+  check('spec default tris unified', a.tris === 1200 && b.tris === 1200 && a.tier === b.tier);
+  const c = buildTreasureSpec('chest_common', { tier: 'desktop' });
+  check('spec explicit desktop same', c.tris === a.tris);
+}
+{
+  const v = base(); v.budget.verts = 1000000000;
+  check('verts 1e9 rejected', validateTreasure(v).includes('budget:bad-verts'));
+  const w = base(); w.budget.meshes = 1000000000;
+  check('meshes 1e9 rejected', validateTreasure(w).includes('budget:bad-meshes'));
+  const u = base(); u.budget.verts = 30001;
+  check('verts over cap rejected', validateTreasure(u).includes('budget:bad-verts'));
+  const t = base(); t.budget.verts = 30000;
+  check('verts at cap ok', !validateTreasure(t).includes('budget:bad-verts'));
+}
+{
+  const v = base();
+  Object.defineProperty(v, 'id', { enumerable: true, get() { throw new Error('boom'); } });
+  const r = noThrow(() => validateTreasure(v));
+  check('accessor id no throw + rejected', r.ok && r.v.includes('accessor-property'));
+  const w = base();
+  Object.defineProperty(w.budget, 'verts', { enumerable: true, get() { throw new Error('boom'); } });
+  const r2 = noThrow(() => validateTreasure(w));
+  check('nested accessor no throw + rejected', r2.ok && r2.v.includes('accessor-property'));
+  const u = base();
+  Object.defineProperty(u.parts, '0', { enumerable: true, get() { throw new Error('boom'); } });
+  const r3 = noThrow(() => validateTreasure(u));
+  check('parts accessor no throw + rejected', r3.ok && r3.v.includes('accessor-property'));
+  const opts = {};
+  Object.defineProperty(opts, 'tier', { enumerable: true, get() { throw new Error('boom'); } });
+  const r4 = noThrow(() => buildTreasureSpec('chest_common', opts));
+  check('options accessor no throw + null', r4.ok && r4.v === null);
+  const filt = {};
+  Object.defineProperty(filt, 'kind', { enumerable: true, get() { throw new Error('boom'); } });
+  const r5 = noThrow(() => listTreasures(filt));
+  check('filter accessor no throw + null', r5.ok && r5.v === null);
+}
+
 // 소스 위생: DOM/Math.random 없음
 const src = readFileSync(new URL('../src/dungeon/dungeon_treasure_kit.js', import.meta.url), 'utf8');
 check('no Math.random', !src.includes('Math.random('));
