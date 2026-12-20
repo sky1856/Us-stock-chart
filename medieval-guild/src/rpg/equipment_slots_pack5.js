@@ -46,6 +46,12 @@ export const STAT_KEYS = Object.freeze([
   'atk', 'def', 'hp', 'critPct', 'critDmgPct', 'movePct', 'goldPct', 'xpPct',
 ]);
 
+// 스탯 키별 상한(테스트 가설). 유한하기만 한 거대값(예: 1e250)은 거부한다.
+export const STAT_CAPS = Object.freeze({
+  atk: 100, def: 100, hp: 1000,
+  critPct: 20, critDmgPct: 50, movePct: 20, goldPct: 30, xpPct: 30,
+});
+
 // 슬롯 메타. legacy=true 인 6칸이 기존 칸, false 인 4칸이 확장 칸이다.
 // socket3d: 기존 엔진 공용 소켓이면 proposed=false, 신규 제안 소켓이면
 // proposed=true 로 구분한다(엔진에 아직 없다는 뜻이며 렌더 미검증).
@@ -82,6 +88,11 @@ export const SET_BONUSES = Object.freeze({
     ]),
   }),
 });
+
+// 등록된 세트 ID만 허용한다. 'constructor'/'toString' 등 프로토타입 키는
+// `in` 검사로 통과하지 않도록 Set 으로 대조한다.
+export const SET_IDS = Object.freeze(Object.keys(SET_BONUSES));
+const SET_ID_SET = new Set(SET_IDS);
 
 // 확장 슬롯용 신규 아이템 8종: 슬롯당 희귀 1 + 전설 1.
 // 희귀 4종 = salt_road 세트, 전설 4종 = ashen_oath 세트.
@@ -175,6 +186,33 @@ export const LEGACY_SLOT_IDS = Object.freeze(SLOT_DEFS.filter((s) => s.legacy).m
 export const EXPANSION_SLOT_IDS = Object.freeze(SLOT_DEFS.filter((s) => !s.legacy).map((s) => s.id));
 export const ITEM_IDS = Object.freeze(ITEM_DEFS.map((i) => i.id));
 
+// 제안 슬롯과 저장 슬롯 분리 매핑: 레거시 6칸만 현재 세이브에 저장되는
+// 칸(persist=true, saveKey=슬롯 id)이고, 확장 4칸은 제안 단계라 아직
+// 저장 키가 없다(persist=false, saveKey=null). 본편이 확장 슬롯을 실제
+// 저장하기 시작하면 이 매핑에서만 saveKey 를 부여해 분리 상태를 푼다.
+export const SAVED_SLOT_IDS = LEGACY_SLOT_IDS;
+export const PROPOSED_SLOT_IDS = EXPANSION_SLOT_IDS;
+export const SLOT_SAVE_MAPPING = Object.freeze(Object.fromEntries(
+  SLOT_DEFS.map((s) => [s.id, Object.freeze({
+    slotId: s.id,
+    proposed: !s.legacy,
+    persist: s.legacy,
+    saveKey: s.legacy ? s.id : null,
+  })]),
+));
+
+// 장착 상태를 저장분(레거시)과 제안분(확장)으로 분리한다. 잘못된 상태면
+// null. 저장분에 제안 슬롯 값이 섞여 들어가지 않음을 구조로 보장한다.
+export function splitLoadoutForSave(loadout) {
+  const v = validateLoadout(loadout);
+  if (!v.ok) return null;
+  const saved = {};
+  const proposed = {};
+  for (const slotId of SAVED_SLOT_IDS) saved[slotId] = loadout[slotId] ?? null;
+  for (const slotId of PROPOSED_SLOT_IDS) proposed[slotId] = loadout[slotId] ?? null;
+  return deepFreezeCopy({ saved, proposed });
+}
+
 export function listSlots() {
   return deepFreezeCopy([...SLOT_DEFS].sort((a, b) => a.uiOrder - b.uiOrder));
 }
@@ -197,7 +235,7 @@ export function listItems(filter) {
   for (const k of Object.keys(filter)) if (!FILTER_KEYS.has(k)) return null;
   if ('slot' in filter && !SLOT_BY_ID.has(filter.slot)) return null;
   if ('rarity' in filter && !RARITIES.includes(filter.rarity)) return null;
-  if ('setId' in filter && !(filter.setId in SET_BONUSES)) return null;
+  if ('setId' in filter && !SET_ID_SET.has(filter.setId)) return null;
   return deepFreezeCopy(ITEM_DEFS.filter((i) =>
     (!('slot' in filter) || i.slot === filter.slot)
     && (!('rarity' in filter) || i.rarity === filter.rarity)
@@ -215,7 +253,7 @@ export function validateItem(entry) {
   if (!slot) errors.push('unknown-slot');
   else if (slot.legacy) errors.push('legacy-slot-not-in-pack5');
   if (!RARITIES.includes(entry.rarity)) errors.push('bad-rarity');
-  if (!(entry.setId in SET_BONUSES)) errors.push('unknown-set');
+  if (!SET_ID_SET.has(entry.setId)) errors.push('unknown-set');
   if (typeof entry.nameKo !== 'string' || entry.nameKo.length === 0) errors.push('bad-name-ko');
   if (typeof entry.nameEn !== 'string' || entry.nameEn.length === 0) errors.push('bad-name-en');
   if (!Number.isInteger(entry.itemLv) || entry.itemLv < 1 || entry.itemLv > 99) errors.push('bad-item-lv');
@@ -229,7 +267,7 @@ export function validateItem(entry) {
       if (!STAT_KEYS.includes(k)) errors.push(`unknown-stat:${k}`);
       else if (slot && !slot.statKeys.includes(k)) errors.push(`stat-not-allowed-in-slot:${k}`);
       const v = entry.stats[k];
-      if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) errors.push(`bad-stat-value:${k}`);
+      if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || v > STAT_CAPS[k]) errors.push(`bad-stat-value:${k}`);
     }
   }
 
@@ -286,6 +324,7 @@ export function validateCatalog() {
     for (const tier of SET_BONUSES[setId].tiers) {
       for (const k of Object.keys(tier.stats)) {
         if (!STAT_KEYS.includes(k)) errors.push(`set-unknown-stat:${setId}:${k}`);
+        else if (!(tier.stats[k] > 0) || tier.stats[k] > STAT_CAPS[k]) errors.push(`set-stat-over-cap:${setId}:${k}`);
       }
     }
   }

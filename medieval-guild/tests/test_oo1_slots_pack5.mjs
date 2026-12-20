@@ -1,7 +1,8 @@
 // test_oo1_slots_pack5.mjs — OO1 장착 슬롯 확장 팩5 QA (MUSE).
 import {
   VERIFICATION_LEVELS, SLOT_IDS, LEGACY_SLOT_IDS, EXPANSION_SLOT_IDS, ITEM_IDS,
-  SET_BONUSES, listSlots, getSlot, getItem, listItems,
+  SET_BONUSES, SET_IDS, STAT_CAPS, SAVED_SLOT_IDS, PROPOSED_SLOT_IDS, SLOT_SAVE_MAPPING,
+  listSlots, getSlot, getItem, listItems, splitLoadoutForSave,
   validateItem, validateCatalog, validateLoadout,
   computeExpansionStats, planEquip, migrateLegacyLoadout,
 } from '../src/rpg/equipment_slots_pack5.js';
@@ -132,6 +133,25 @@ for (const setId of Object.keys(SET_BONUSES)) {
   check(`set ${setId} tiers ascending`,
     SET_BONUSES[setId].tiers[0].pieces < SET_BONUSES[setId].tiers[1].pieces);
 }
+
+// --- 닷 반례: 미등록 세트 ID / 스탯 상한 / 제안·저장 분리 ---
+check('set constructor rejected', validateItem({ ...good, setId: 'constructor' }).ok === false);
+check('set toString rejected', validateItem({ ...good, setId: 'toString' }).ok === false);
+check('set hasOwnProperty rejected', validateItem({ ...good, setId: 'hasOwnProperty' }).ok === false);
+check('filter set constructor null', listItems({ setId: 'constructor' }) === null);
+check('SET_IDS registered only', SET_IDS.join(',') === 'salt_road,ashen_oath');
+check('stat 1e250 rejected', validateItem({ ...good, stats: { hp: 1e250 } }).ok === false);
+check('stat over cap rejected', validateItem({ ...good, stats: { hp: STAT_CAPS.hp + 1 } }).ok === false);
+check('stat at cap ok', validateItem({ ...good, stats: { hp: STAT_CAPS.hp } }).ok === true);
+check('pct over cap rejected', validateItem({ ...good, stats: { goldPct: STAT_CAPS.goldPct + 0.1 } }).ok === false);
+check('saved slots are legacy', SAVED_SLOT_IDS.join(',') === LEGACY_SLOT_IDS.join(','));
+check('proposed slots are expansion', PROPOSED_SLOT_IDS.join(',') === EXPANSION_SLOT_IDS.join(','));
+check('mapping legacy persist', SLOT_SAVE_MAPPING.weapon.persist === true && SLOT_SAVE_MAPPING.weapon.saveKey === 'weapon' && SLOT_SAVE_MAPPING.weapon.proposed === false);
+check('mapping expansion proposed no saveKey', EXPANSION_SLOT_IDS.every((id) => SLOT_SAVE_MAPPING[id].proposed === true && SLOT_SAVE_MAPPING[id].persist === false && SLOT_SAVE_MAPPING[id].saveKey === null));
+const split1 = splitLoadoutForSave({ weapon: 'iron_sword', cape: 'cape_salt_road' });
+check('split saved only legacy', split1 !== null && split1.saved.weapon === 'iron_sword' && !('cape' in split1.saved) && Object.keys(split1.saved).length === 6);
+check('split proposed only expansion', split1 !== null && split1.proposed.cape === 'cape_salt_road' && !('weapon' in split1.proposed) && Object.keys(split1.proposed).length === 4);
+check('split invalid null', splitLoadoutForSave({ ring: 'x' }) === null && splitLoadoutForSave(null) === null);
 
 console.log(`OO1 QA: ${pass} pass, ${fail} fail`);
 if (fail > 0) process.exit(1);
