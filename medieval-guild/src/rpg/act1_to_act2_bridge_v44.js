@@ -19,7 +19,9 @@ export const BRIDGE_ID = 'act1_to_act2_departure';
 export const FROM_ZONE_ID = 'arden_castle_town'; // OO3 HARBOR.connectsFrom
 export const TO_ZONE_ID = 'act2_harbor';          // OO3 HARBOR.id
 export const CAPTAIN_NPC_ID = 'captain_sella';
-export const ACT1_BOSS_ID = 'arden_gate_warlord'; // 본편 1막 보스 id 대조 필요(가설)
+// 본편 대조: medieval-guild/src/act_boss_3d_kit.js BOSS_KITS act:1 = blood_lord(피의 군주).
+export const MAIN_ACT_BOSS_IDS = F({ 1: 'blood_lord', 2: 'fallen_archbishop', 3: 'abyss_avatar' });
+export const ACT1_BOSS_ID = MAIN_ACT_BOSS_IDS[1];
 export const HARBOR_NPC_IDS = FA(['harbormaster_bren', 'salt_merchant_ila', 'shipwright_tomas', 'lighthouse_keeper_mara']);
 export const HARBOR_QUEST_IDS = FA(['harbor_arrival', 'dim_lighthouse', 'salt_for_the_fleet', 'bell_beyond_light']);
 export const ARRIVAL_QUEST_ID = 'harbor_arrival';
@@ -45,6 +47,12 @@ export const DEPARTURE_CONDITIONS = FA([
 ]);
 export const CONDITION_TYPES = F({ defeat: 'enemy', talk: 'npc', level: 'none' });
 export const REQUIRED_OBJECTIVE_IDS = FA(['defeat_act1_boss', 'talk_captain_sella', 'reach_departure_level']);
+// 목표 ID별 기대 유형·대상·수량 동시 대조표(닷 반례: defeat_act1_boss를 talk/선장으로 바꿔도 통과 금지).
+export const EXPECTED_CONDITIONS = F({
+  defeat_act1_boss: F({ type: 'defeat', targetId: ACT1_BOSS_ID, count: 1 }),
+  talk_captain_sella: F({ type: 'talk', targetId: CAPTAIN_NPC_ID, count: 1 }),
+  reach_departure_level: F({ type: 'level', targetId: null, count: MIN_DEPARTURE_LEVEL }),
+});
 
 // 상태 전이: locked→ready→boarded→arrived→completed. 역행·건너뛰기 금지.
 export const BRIDGE_STATES = FA(['locked', 'ready', 'boarded', 'arrived', 'completed']);
@@ -64,6 +72,16 @@ export const BRIDGE = F({
   reward: F({ silver: 150, xp: 400, itemIds: FA(['salted_ration']) }),
   rewardReceiptId: 'receipt_act1_to_act2_departure',
   verification: MODULE_VERIFICATION,
+});
+
+// 항해 영수증 규격: state 문자열만으로 보상 금지. 본편은 출항 시 boardedSeq,
+// 도착 시 arrivedSeq(>boardedSeq)를 같은 영수증에 원자 저장하고, 보상 지급과
+// claimedReceiptIds 추가를 같은 저장에 묶어야 한다(재접속·재시도 중복 차단).
+export const VOYAGE_RECEIPT_SPEC = F({
+  bridgeId: BRIDGE_ID, fromZoneId: FROM_ZONE_ID, toZoneId: TO_ZONE_ID,
+  rewardReceiptId: BRIDGE.rewardReceiptId,
+  requiredForStates: FA(['boarded', 'arrived', 'completed']),
+  arrivedRequiredForStates: FA(['arrived', 'completed']),
 });
 
 // ---- fail-closed 검증 (descriptor 스냅샷: 던지는 getter·접근자 거부) ----
@@ -119,10 +137,15 @@ export function validateBridgeData(data) {
       if (!inList(REQUIRED_OBJECTIVE_IDS, c.objectiveId)) errors.push(`condition:unregistered:${String(c.objectiveId)}`);
       if (seen.has(c.objectiveId)) errors.push(`condition:duplicate:${c.objectiveId}`);
       seen.add(c.objectiveId);
-      if (!Object.prototype.hasOwnProperty.call(CONDITION_TYPES, c.type)) { errors.push(`condition:unregistered-type:${String(c.type)}`); continue; }
-      if (c.type === 'defeat' && c.targetId !== ACT1_BOSS_ID) errors.push('condition:boss-target-mismatch');
-      if (c.type === 'talk' && c.targetId !== CAPTAIN_NPC_ID) errors.push('condition:talk-target-mismatch');
-      if (c.type === 'level' && (c.targetId !== null || c.count !== MIN_DEPARTURE_LEVEL)) errors.push('condition:level-mismatch');
+      if (!Object.prototype.hasOwnProperty.call(CONDITION_TYPES, c.type)) errors.push(`condition:unregistered-type:${String(c.type)}`);
+      const exp = Object.prototype.hasOwnProperty.call(EXPECTED_CONDITIONS, c.objectiveId) ? EXPECTED_CONDITIONS[c.objectiveId] : null;
+      if (exp) {
+        if (c.type !== exp.type) errors.push(`condition:type-mismatch:${c.objectiveId}`);
+        if (c.targetId !== exp.targetId) errors.push(`condition:target-mismatch:${c.objectiveId}`);
+        if (c.count !== exp.count) errors.push(`condition:count-mismatch:${c.objectiveId}`);
+      }
+      const keys = Object.keys(c).sort().join(',');
+      if (keys !== 'count,objectiveId,targetId,type') errors.push(`condition:bad-keys:${String(c.objectiveId)}`);
       if (!Number.isSafeInteger(c.count) || c.count < 1 || c.count > 100) errors.push('condition:bad-count');
     }
     for (const req of REQUIRED_OBJECTIVE_IDS) if (!seen.has(req)) errors.push(`condition:missing-required:${req}`);
@@ -163,6 +186,19 @@ export function planDeparture(player) {
   };
   const defeated = idList(p.defeatedBossIds); const talked = idList(p.talkedNpcIds); const claimed = idList(p.claimedReceiptIds);
   if (!defeated || !talked || !claimed) return fail(['player:bad-id-list']);
+  // 항해 영수증 근거 검증(boarded 이상 필수, arrived 이상은 도착 기록 필수)
+  const vr = p.voyageReceipt;
+  const needsVoyage = inList(VOYAGE_RECEIPT_SPEC.requiredForStates, p.state);
+  const needsArrival = inList(VOYAGE_RECEIPT_SPEC.arrivedRequiredForStates, p.state);
+  if (needsVoyage) {
+    if (!vr || typeof vr !== 'object' || Array.isArray(vr)) return fail(['player:missing-voyage-receipt']);
+    if (!isId(vr.id)) return fail(['player:bad-voyage-receipt-id']);
+    if (vr.bridgeId !== BRIDGE_ID || vr.fromZoneId !== FROM_ZONE_ID || vr.toZoneId !== TO_ZONE_ID) return fail(['player:voyage-receipt-route-mismatch']);
+    if (vr.rewardReceiptId !== BRIDGE.rewardReceiptId) return fail(['player:voyage-receipt-reward-mismatch']);
+    if (!Number.isSafeInteger(vr.boardedSeq) || vr.boardedSeq < 1) return fail(['player:bad-boarded-seq']);
+    if (needsArrival && (!Number.isSafeInteger(vr.arrivedSeq) || vr.arrivedSeq <= vr.boardedSeq)) return fail(['player:bad-arrived-seq']);
+    if (!needsArrival && vr.arrivedSeq !== null && vr.arrivedSeq !== undefined) return fail(['player:arrived-seq-before-arrival']);
+  } else if (vr !== null && vr !== undefined) return fail(['player:voyage-receipt-before-boarding']);
   const unmet = [];
   if (defeated.indexOf(ACT1_BOSS_ID) === -1) unmet.push('defeat_act1_boss');
   if (talked.indexOf(CAPTAIN_NPC_ID) === -1) unmet.push('talk_captain_sella');
@@ -172,7 +208,7 @@ export function planDeparture(player) {
   if (unmet.length) return fail(['player:state-ahead-of-conditions']); // 위조 상태 거부
   if (p.state === 'arrived' && claimed.indexOf(BRIDGE.rewardReceiptId) === -1) {
     return F({ ok: true, state: 'arrived', unmet: FA([]),
-      rewardPlan: F({ receiptId: BRIDGE.rewardReceiptId, silver: BRIDGE.reward.silver, xp: BRIDGE.reward.xp, itemIds: BRIDGE.reward.itemIds, activatesQuestId: ARRIVAL_QUEST_ID, handoffNpcId: BRIDGE.handoffNpcId }),
+      rewardPlan: F({ receiptId: BRIDGE.rewardReceiptId, voyageReceiptId: vr.id, idempotencyKey: `${BRIDGE.rewardReceiptId}:${vr.id}`, atomicSaveWith: FA(['claimedReceiptIds', 'state', 'voyageReceipt']), silver: BRIDGE.reward.silver, xp: BRIDGE.reward.xp, itemIds: BRIDGE.reward.itemIds, activatesQuestId: ARRIVAL_QUEST_ID, handoffNpcId: BRIDGE.handoffNpcId }),
       errors: FA([]) });
   }
   return F({ ok: true, state: p.state, unmet: FA([]), rewardPlan: null, errors: FA([]) });
