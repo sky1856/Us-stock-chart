@@ -175,10 +175,19 @@ function buildShell() {
         <button type="button" class="dg-tb dg-tb-icon" data-dg="settings" aria-label="설정" title="설정">${tbIc('menu')}</button>
       </div>
     </header>
-    <div class="dg-tut" id="dgTut" hidden>
-      <button type="button" class="dg-tut-chip" id="dgTutChip" data-dg-act="tutorial-focus">📜 튜토리얼 1/3 — <b>[장비]</b>를 열어 초보 장비를 장착해 보세요!</button>
-      <button type="button" class="dg-tut-skip" data-dg-act="tutorial-skip" aria-label="튜토리얼 건너뛰기">건너뛰기</button>
-    </div>
+    <aside class="dg-tut" id="dgTut" hidden aria-label="초코 여신의 안내">
+      <div class="dg-tut-card">
+        <div class="dg-tut-port"><img id="dgTutPortrait" src="./assets/sprite-choko-goddess.png" alt="초코 여신"></div>
+        <div class="dg-tut-bubble">
+          <div class="dg-tut-top"><b>초코 여신</b><em id="dgTutStep"></em></div>
+          <p class="dg-tut-line" id="dgTutLine"></p>
+          <div class="dg-tut-actions">
+            <button type="button" class="dg-tut-act" id="dgTutAct" data-dg-act="tutorial-act" hidden></button>
+            <button type="button" class="dg-tut-skip" id="dgTutSkip" data-dg-act="tutorial-skip" aria-label="튜토리얼 건너뛰기">건너뛰기</button>
+          </div>
+        </div>
+      </div>
+    </aside>
     <div class="dg-bossbar" id="dgBossBar" hidden>
       <div class="dg-boss-emblem" aria-hidden="true">☠</div>
       <div class="dg-boss-name"><b>AZGORATH, LORD OF THE BURNING ABYSS</b><i>불타는 심연의 군주 · 아즈고라스</i><em id="dgBossEnrage" hidden>광폭화</em></div>
@@ -287,7 +296,11 @@ function buildShell() {
   els.bossFlash = document.getElementById('dgBossFlash');
   els.vact = document.getElementById('dgVillageAct');
   els.tut = document.getElementById('dgTut');
-  els.tutChip = document.getElementById('dgTutChip');
+  els.tutPortrait = document.getElementById('dgTutPortrait');
+  els.tutStep = document.getElementById('dgTutStep');
+  els.tutLine = document.getElementById('dgTutLine');
+  els.tutAct = document.getElementById('dgTutAct');
+  els.tutSkip = document.getElementById('dgTutSkip');
   // 스킬 바 — 기본 공격 + 직업 스킬 4 + 체력 물약 + 마나 물약(미니)
   buildSlotButtons('warrior');
   if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('is-touch');
@@ -497,6 +510,7 @@ function syncTopActive() {
 function handleAction(act, data) {
   switch (act) {
     case 'equip': env.dispatch({ type: 'DUNGEON_EQUIP', uid: data.uid }); break;
+    case 'auto-equip': autoEquipBest(); break;
     case 'unequip': env.dispatch({ type: 'DUNGEON_UNEQUIP', slot: data.slot }); break;
     case 'salvage': env.dispatch({ type: 'DUNGEON_SALVAGE', uid: data.uid }); if (drawer) drawer.selUid = null; break;
     case 'enhance': env.dispatch({ type: 'DUNGEON_ENHANCE', uid: data.uid }); renderDrawer(); break;
@@ -605,6 +619,7 @@ function handleAction(act, data) {
     }
     /* ── Batch 6 — 완전체 ── */
     case 'tutorial-skip': env.dispatch({ type: 'B6_TUTORIAL_SKIP' }); updateTutorialUi(); break;
+    case 'tutorial-act': tutorialAct(data.dgMode); break;
     case 'tutorial-focus': if (data.close) closeModal(); tutorialFocus(); break;
     case 'choko-open': modal = { type: 'choko' }; env.dispatch({ type: 'B6_GODDESS_TALK' }); renderModalIfOpen(); break;
     case 'b6-goddess-bless': env.dispatch({ type: 'B6_GODDESS_BLESS' }); renderModalIfOpen(); renderDrawer(); break;
@@ -704,29 +719,53 @@ function updateRotateGuide() {
 export function lockDungeonLandscape() { tryLockLandscape(); }
 export function refreshRotateGuide() { updateRotateGuide(); }
 
-/* ── Batch 6 — 온보딩: 상단 슬림 튜토리얼 배너 + 금빛 펄스 하이라이트 + 자동 길찾기 ── */
+/* ── Batch 6 — 온보딩: 화면 왼쪽 초코 여신 말풍선 가이드 + 금빛 펄스 하이라이트 ──
+ * 유저 조작을 빼앗지 않는다 — 15Hz HUD 갱신에서 setNavTarget 을 반복 호출하지 않는다.
+ * [성문 이동]·[게시판 이동] 버튼을 누를 때만 1회 길찾기를 걸고, 유저가 직접 조작(키·조이스틱·클릭)하면
+ * 엔진의 수동 입력 처리가 navTarget 을 즉시 지운다. */
 function isVillageScene(st) {
   return !!(st && st.rpg && st.rpg.dungeon && st.rpg.dungeon.activeRun && st.rpg.dungeon.activeRun.floor === 0);
 }
-/** Batch 6 — 3D 바닥 금빛 가이드라인 자동 연결: 단계별 목표 지점으로 navTarget 을 이어준다. */
-function autoNavTo(st, g, step) {
-  if (!engine || !engine.setNavTarget) return;
-  const ns = engine.navState ? engine.navState() : { active: false };
-  let want = null;
-  if (step === 1) want = [-16.9, 2.99]; // v4.2 확장 마을 — 초코 여신(-16.9, 2.99)
-  else if (step === 2) want = isVillageScene(st) ? [-16.45, 1.3] : null; // 핫픽스 — 콤마 연산자 오타로 (0,0)으도 끌고 가던 것을 성문 좌표 배열로 바로잡음 · v4.2 확장 성문(-16.45, 1.3)
-  else if (step === 3) want = null;
-  else if (step === 0 && isVillageScene(st) && g.b6.story && g.b6.story.active && g.b6.story.active.length) want = [-13.0, 7.15];
-  if (want) {
-    if (engine.setAutoHunt) engine.setAutoHunt(false);
-    if (!ns.active || Math.abs(ns.x - want[0]) > 0.15 || Math.abs(ns.z - want[1]) > 0.15) engine.setNavTarget(want[0], want[1]);
-  } else if (ns.active && step === 3) { /* 필드에서는 자동 길찾기 없음 — 공격/자동 버튼 펄스 */ }
+const TUT_GATE_NAV = Object.freeze({ x: -16.45, z: 1.3 });   // v4.2 확장 마을 — 서쪽 잿빛 성문
+const TUT_BOARD_NAV = Object.freeze({ x: -13.0, z: 7.15 });  // 길드 의뢰 게시판
+/** 1회성 길찾기 — 버튼을 눌렀을 때만 호출한다. 수동 조작이 들어오면 엔진이 navTarget 을 지운다. */
+function tutorialNavOnce(x, z, toastText) {
+  if (!engine || !engine.setNavTarget) return false;
+  if (engine.setAutoHunt) engine.setAutoHunt(false);
+  engine.setNavTarget(x, z);
+  if (toastText) env.toast?.(toastText);
+  env.play?.('tap');
+  return true;
 }
+function tutorialAct(mode) {
+  const st = s(); if (!st) return;
+  if (mode === 'equip') { toggleDrawer('equip', true); setTimeout(updateTutorialUi, 30); return; }
+  if (mode === 'gate') {
+    if (!isVillageScene(st)) { modal = { type: 'field' }; renderModal(); return; }
+    closeDrawer();
+    tutorialNavOnce(TUT_GATE_NAV.x, TUT_GATE_NAV.z, '✨ 초코 여신의 안내 — 서쪽 잿빛 성문으로 이동합니다 (직접 조작하면 멈춥니다)');
+    setTimeout(updateTutorialUi, 30);
+    return;
+  }
+  if (mode === 'board') {
+    if (!isVillageScene(st)) return;
+    closeDrawer();
+    tutorialNavOnce(TUT_BOARD_NAV.x, TUT_BOARD_NAV.z, '📜 길드 게시판으로 이동합니다 (직접 조작하면 멈춥니다)');
+    setTimeout(updateTutorialUi, 30);
+  }
+}
+const TUT_GUIDES = Object.freeze({
+  1: Object.freeze({ step: '1 / 3', line: '수습 모험가님, 어서 오세요 ✨ 장비 가방에 초보 장비를 넣어 두었어요. <b>[장비]</b>에서 바로 착용해 보세요!', mode: 'equip', btn: '장비 열기' }),
+  2: Object.freeze({ step: '2 / 3', line: '착용 완료! 이제 서쪽 <b>잿빛 성문</b>으로 나가 ‘피의 황야’ 첫 사냥을 시작해요.', mode: 'gate', btn: '성문 이동' }),
+  3: Object.freeze({ step: '3 / 3', line: '첫 적을 처치하고 전리품을 획득해 보세요 — 제 축복이 함께합니다 ✨', mode: null, btn: '' }),
+  gear: Object.freeze({ step: '', line: '🎁 초보 장비 획득 — <b>[장비]</b>에서 비교·장착해 보세요!', mode: 'equip', btn: '장비 열기' }),
+  board: Object.freeze({ step: '', line: '📜 Act I 퀘스트 — <b>길드 게시판</b>에서 의뢰를 확인해 보세요!', mode: 'board', btn: '게시판 이동' }),
+});
 function updateTutorialUi() {
   if (!els.tut) return;
   document.querySelectorAll('.tutorial-pulse').forEach((e) => { try { e.classList.remove('tutorial-pulse'); } catch (err) { /* */ } });
   if (!isOpen()) { els.tut.hidden = true; return; }
-  // 핫픽스 — 모달·컷신·가방(드로어)이 열려 있으면 튜토리얼 배너를 숨기고 종료한다(15Hz HUD 갱신에서도 다시 튜여나지 않도록).
+  // 모달·컷신·가방(드로어)이 열려 있으면 겹치지 않게 자동 숨김.
   //   단, 가방 [장비] 탭이 열려 있을 때는 1단계 초보 장비 칸 펄스만 계속 표시한다.
   if (modal || cutscene || drawer) {
     els.tut.hidden = true;
@@ -741,55 +780,58 @@ function updateTutorialUi() {
   }
   const st = s(); if (!st) { els.tut.hidden = true; return; }
   const g = GuildModules.guildOf(st);
+  const tut = g.b6 && g.b6.tutorial;
   const step = GuildModules.Batch6.b6TutorialStep(g);
+  // [건너뛰기] — 명시적으로 건너뛴 저장에는 튜토리얼·후속 안내를 다시 띄우지 않는다.
+  if (!step && tut && tut.skipped && !tut.completed) { els.tut.hidden = true; return; }
   const invNow = st.rpg.dungeon.inventory || [];
   const unEqNovice = invNow.some((it) => it && it.novice && !Rules.isEquippedUid(st.rpg.dungeon, it.uid));
-  const storyOn = !!(g.b6.story && g.b6.story.active && g.b6.story.active.length);
-  // 가이드라인 연결: 튜토리얼 종료 후에도 (초보 장비 획득 → 가방 하이라이트 / Act I 퀘스트 → 게시판) 목표가 이어진다.
-  let effStep = step; let customText = null;
-  if (!step) {
-    if (unEqNovice) { effStep = 1; customText = '🎁 초보 장비 획득 — <b>[장비]</b>에서 비교·장착하세요!'; }
-    else if (isVillageScene(st) && storyOn) { effStep = 2; customText = '📜 Act I 퀘스트 — <b>길드 게시판</b>으로 이동하세요!'; }
-    else { els.tut.hidden = true; autoNavTo(st, g, 0); return; }
+  // 튜토리얼 종료 후에도 (미착용 초보 장비 → 장비 열기 / Act I 퀘스트 → 게시판) 같은 스타일로 비강제 안내한다.
+  let guide = null;
+  if (step) guide = TUT_GUIDES[step];
+  else if (unEqNovice) guide = TUT_GUIDES.gear;
+  else if (isVillageScene(st)) {
+    // Act I 첫 메인 퀘스트(수도원의 종소리)가 진행 전·진행 중일 때만 게시판 안내를 띄운다.
+    const storyList = GuildModules.Batch6.b6StoryList(g) || [];
+    const firstQ = storyList.find((q) => q && q.id === 'act1_q1_monastery_bell');
+    if (firstQ && (firstQ.status === 'active' || firstQ.status === 'available')) guide = TUT_GUIDES.board;
   }
+  if (!guide) { els.tut.hidden = true; return; }
   els.tut.hidden = false;
-  els.tut.dataset.step = String(effStep);
-  const texts = {
-    1: customText || '📜 튜토리얼 1/3 — <b>[장비]</b>를 열어 초보 장비를 장착해 보세요!',
-    2: customText || '📜 튜토리얼 2/3 — 서쪽 성문으로 나가 ‘피의 황야’ 첫 사냥을 시작하세요!',
-    3: '📜 튜토리얼 3/3 — 첫 적을 처치하고 전리품을 획득하세요!',
-  };
-  if (els.tutChip) els.tutChip.innerHTML = texts[effStep];
-  const stepShown = step;
-  autoNavTo(st, g, stepShown === 0 ? (unEqNovice ? 1 : 2) : stepShown);
+  els.tut.dataset.step = String(step || 0);
+  els.tut.dataset.mode = guide.mode || 'info';
+  const sig = (step || 0) + '|' + guide.step + '|' + guide.line + '|' + (guide.mode || '') + '|' + guide.btn;
+  if (els.tut.dataset.sig !== sig) {
+    els.tut.dataset.sig = sig;
+    if (els.tutStep) { els.tutStep.textContent = guide.step || '안내'; els.tutStep.hidden = !guide.step; }
+    if (els.tutLine) els.tutLine.innerHTML = guide.line;
+    if (els.tutAct) {
+      if (guide.mode) { els.tutAct.hidden = false; els.tutAct.textContent = guide.btn; els.tutAct.dataset.dgMode = guide.mode; }
+      else { els.tutAct.hidden = true; delete els.tutAct.dataset.dgMode; }
+    }
+    if (els.tutSkip) els.tutSkip.hidden = !step;
+  }
   if (step === 1) {
     const btn = document.querySelector('.dg-tb[data-dg="inventory"]'); if (btn) btn.classList.add('tutorial-pulse');
-    if (drawer && drawer.tab === 'equip' && !els.drawer.hidden) {
-      for (const inst of (st.rpg.dungeon.inventory || [])) {
-        if (inst && inst.novice) { const el = document.querySelector('.dg-inv-cell[data-uid="' + inst.uid + '"]'); if (el) el.classList.add('tutorial-pulse'); }
-      }
-    }
   } else if (step === 2) {
     if (isVillageScene(st) && els.vact && !els.vact.hidden) els.vact.classList.add('tutorial-pulse');
-    else if (modal && modal.type === 'field') { const b = document.querySelector('[data-dg-act="field-go"][data-field="0"]'); if (b) b.classList.add('tutorial-pulse'); }
   } else if (step === 3) {
     const atk = document.getElementById('dgAttack'); if (atk && !atk.hidden) atk.classList.add('tutorial-pulse');
     const au = document.getElementById('dgAutoBtn'); if (au) au.classList.add('tutorial-pulse');
   }
 }
 function tutorialFocus() {
+  // 초코 여신 대화 모달의 [온보딩 시작 — 장비 열기] 등에서 호출 — 버튼을 누른 그 순간에만 동작한다.
   const st = s(); if (!st) return;
   const g = GuildModules.guildOf(st);
   const step = GuildModules.Batch6.b6TutorialStep(g);
   const invNow = (st.rpg.dungeon && st.rpg.dungeon.inventory) || [];
   const unEqNovice = invNow.some((it) => it && it.novice && !Rules.isEquippedUid(st.rpg.dungeon, it.uid));
   if (step === 1 || (step === 0 && unEqNovice)) { toggleDrawer('equip', true); }
-  else if (step === 2 || (step === 0 && isVillageScene(st))) {
-    if (step === 0) { closeDrawer(); if (engine && engine.setNavTarget) engine.setNavTarget(-10, 5.5); env.toast?.('📜 길드 게시판으로 이동합니다'); setTimeout(updateTutorialUi, 30); return; }
+  else if (step === 2) {
     if (isVillageScene(st)) {
       closeDrawer();
-      if (engine && engine.setNavTarget) engine.setNavTarget(-11.8, 1.0);
-      env.toast?.('✨ 초코 여신의 안내 — 잿빛 성문으로 이동합니다');
+      tutorialNavOnce(TUT_GATE_NAV.x, TUT_GATE_NAV.z, '✨ 초코 여신의 안내 — 잿빛 성문으로 이동합니다 (직접 조작하면 멈춥니다)');
     } else { modal = { type: 'field' }; renderModal(); }
   } else if (step === 3) {
     if (engine && engine.setAutoHunt) { engine.setAutoHunt(true); env.toast?.('🤖 자동 사냥을 켰습니다 — 첫 적을 처치하세요'); }
@@ -926,6 +968,7 @@ export function syncDungeon(state) {
   }
   if (drawer) renderDrawer();
   if (currentRunId !== run.id) { currentRunId = run.id; closeDrawer(); }
+  updateTutorialUi();
 }
 
 /* ── 우측 안내/퀘스트 박스 접기·펼치기 (모바일 가로에서 마나 구체와 겹침 방지) ── */
@@ -1167,6 +1210,7 @@ function closeDrawer() {
   els.drawer.hidden = true;
   els.drawer.innerHTML = '';
   syncTopActive();
+  if (typeof updateTutorialUi === 'function') updateTutorialUi();
   // 승리 정산 창에서 가방으로 넘어온 경우 — 가방을 닫으면 BOSS SLAIN 정산 창으로 돌아간다.
   if (victoryAway) {
     victoryAway = false;
@@ -1253,6 +1297,7 @@ function equipTab(st, dg) {
   }
   const matTxt = Object.entries(dg.materials || {}).filter(([, n]) => n > 0).map(([k, n]) => (Rules.MATERIAL_LABEL[k] || k) + ' ' + n).join(' · ');
   const bulky = inv.some((it) => { const g = Rules.gearOfInstance(it); return g && g.grade !== 'legendary' && !Rules.isEquippedUid(dg, it.uid); });
+  const hasGearInv = inv.some((it) => !!Rules.gearOfInstance(it));
   let detail = '<div class="dg-bag-empty"><b>장비를 선택하세요</b><p>가방 격자의 아이템을 탭하면 오른쪽에 <em>현재 장착 장비와 나란한 비교</em>와 <em>[장착]·[판매]·[창고 보관]</em> 버튼이 표시됩니다.</p></div>';
   if (drawer.selUid) {
     const inst = byUid.get(drawer.selUid);
@@ -1364,12 +1409,30 @@ function equipTab(st, dg) {
         </div>
         <div class="dg-bag-mid">
           <h4 class="dg-bag-h">가방 <span>${inv.length}/24 · 강화석 ${dg.stones}${matTxt ? ' · ' + esc(matTxt) : ''}</span></h4>
-          <div class="dg-bag-tools"><button type="button" class="dg-btn ghost" data-dg-act="bulk-sell" ${bulky ? '' : 'disabled'}>🧹 일반·매직 일괄 판매</button></div>
+          <div class="dg-bag-tools"><button type="button" class="dg-btn primary" data-dg-act="auto-equip" ${hasGearInv ? '' : 'disabled'} title="보유 장비 중 슬롯별 최고 전투력 장비를 찾아 한 번에 장착합니다">⚡ 자동장착</button><button type="button" class="dg-btn ghost" data-dg-act="bulk-sell" ${bulky ? '' : 'disabled'}>🧹 일반·매직 일괄 판매</button></div>
           <div class="dg-inv-grid">${cells.join('')}</div>
         </div>
         <div class="dg-bag-right" id="dgBagDetail">${detail}</div>
       </div>
     </section>`;
+}
+
+/* ── 가방 [⚡ 자동장착] — 슬롯별 최고 전투력 장비를 찾아 기존 DUNGEON_EQUIP 규칙으로 일괄 장착 ── */
+function autoEquipBest() {
+  const st = s(); if (!st || !st.rpg || !st.rpg.dungeon) return;
+  const plan = GuildModules.b6AutoEquipPlan(st, Rules.playerStats, Rules.gearOfInstance);
+  if (!plan || !plan.ok) { env.toast?.('⚡ 자동장착 — 장비 정보를 읽을 수 없습니다'); return; }
+  if (!plan.picks.length) { env.toast?.('⚡ 자동장착 — 지금 장착한 장비가 가장 좋습니다'); env.play?.('tap'); return; }
+  const done = [];
+  for (const p of plan.picks) {
+    const ok = env.dispatch({ type: 'DUNGEON_EQUIP', uid: p.uid });
+    if (ok !== false) done.push(p);
+  }
+  if (!done.length) { env.toast?.('⚡ 자동장착 — 장착할 수 있는 장비가 없습니다'); return; }
+  const total = Math.round(done.reduce((n, p) => n + p.deltaScore, 0) * 10) / 10;
+  env.toast?.('⚡ 자동장착 — ' + done.length + '부위 교체 · ' + done.map((p) => p.name).join(' · ') + ' · 전투력 +' + total + '점');
+  renderDrawer();
+  updateTutorialUi();
 }
 
 function bulkSellCommon() {

@@ -958,19 +958,44 @@ html, body, #app, #world, canvas, .dg-root, .cs-root, .touch-controls {
   box-shadow: 0 6px 14px rgba(0,0,0,.75), inset 0 3px 4px rgba(255,245,220,.6), inset 0 -5px 8px rgba(0,0,0,.5), 0 0 14px rgba(255,200,110,.35) !important;
 }
 
-/* ── Batch 6 — 온보딩 튜토리얼 슬림 배너 · 금빛 펄스 하이라이트 · 초코 여신 ── */
-.dg-tut{position:absolute; top:52px; left:50%; transform:translateX(-50%); z-index:62; display:flex; align-items:center; gap:6px; max-width:min(92vw, 520px); padding:4px 6px 4px 4px; border:1px solid rgba(255,210,122,.7); border-radius:999px; background:linear-gradient(180deg, rgba(42,32,16,.92), rgba(18,14,8,.92)); box-shadow:0 4px 18px rgba(0,0,0,.55), 0 0 14px rgba(255,200,110,.25); pointer-events:auto;}
+/* ── Batch 6 — 온보딩: 화면 왼쪽 초코 여신 초상화 + 다크골드 말풍선 가이드 · 금빛 펄스 하이라이트 ── */
+.dg-tut{position:absolute; left:calc(10px + env(safe-area-inset-left, 0px)); bottom:136px; z-index:15; display:block; width:min(300px, 76vw); pointer-events:none;}
 .dg-tut[hidden]{display:none;}
-.dg-tut-chip{flex:1 1 auto; min-width:0; padding:5px 12px; border:0; border-radius:999px; background:transparent; color:#ffe8b8; font:600 12px/1.25 var(--dg-serif, sans-serif); text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer;}
-.dg-tut-chip b{color:#fff2c8;}
-.dg-tut-skip{flex:0 0 auto; padding:4px 10px; border:1px solid rgba(255,210,122,.45); border-radius:999px; background:rgba(0,0,0,.35); color:#d8c090; font:600 11px/1 var(--dg-serif, sans-serif); cursor:pointer;}
+.dg-tut-card{display:flex; align-items:flex-end; gap:6px; pointer-events:none;}
+.dg-tut-port{flex:0 0 auto; width:62px; height:96px; border-radius:9px; overflow:hidden; border:1.5px solid rgba(201,164,76,.75); background:radial-gradient(circle at 50% 28%, #2a2140 0%, #14101c 58%, #07060a 100%); box-shadow:0 0 0 1px #0d0a06, inset 0 0 14px rgba(0,0,0,.75), 0 4px 14px rgba(0,0,0,.6), 0 0 14px rgba(224,179,84,.2);}
+.dg-tut-port img{width:100%; height:100%; object-fit:contain; object-position:50% 100%; display:block; filter:drop-shadow(0 0 6px rgba(255,188,224,.45));}
+.dg-tut-bubble{position:relative; flex:1 1 auto; min-width:0; padding:7px 9px 8px; border:1px solid rgba(216,176,96,.72); border-radius:9px 9px 9px 3px; background:linear-gradient(180deg, rgba(36,28,15,.95) 0%, rgba(15,11,7,.96) 100%); box-shadow:0 5px 18px rgba(0,0,0,.62), inset 0 1px 0 rgba(255,226,170,.18), 0 0 16px rgba(224,179,84,.16);}
+.dg-tut-bubble::before{content:''; position:absolute; left:-5px; bottom:13px; width:9px; height:9px; transform:rotate(45deg); background:#1c150c; border-left:1px solid rgba(216,176,96,.72); border-bottom:1px solid rgba(216,176,96,.72);}
+.dg-tut-top{display:flex; align-items:baseline; justify-content:space-between; gap:6px; margin-bottom:3px;}
+.dg-tut-top b{font:800 10px/1 var(--dg-serif, sans-serif); color:#f0c97a; letter-spacing:.05em;}
+.dg-tut-top em{font:700 9px/1 var(--dg-serif, sans-serif); font-style:normal; color:#c9a54a; border:1px solid rgba(201,164,76,.45); border-radius:999px; padding:2px 6px; background:rgba(0,0,0,.32); white-space:nowrap;}
+.dg-tut-top em[hidden]{display:none;}
+.dg-tut-line{margin:0 0 6px; font:600 11.5px/1.45 var(--dg-serif, sans-serif); color:#f6e7c6; word-break:keep-all; text-shadow:0 1px 2px rgba(0,0,0,.8);}
+.dg-tut-line b{color:#ffe6a0;}
+.dg-tut-actions{display:flex; align-items:center; gap:5px; flex-wrap:wrap;}
+.dg-tut-act{pointer-events:auto; padding:5px 11px; border:1px solid #d9a84e; border-radius:6px; background:linear-gradient(180deg, #4a3516 0%, #24180a 100%); color:#ffe8b8; font:700 11px/1 var(--dg-serif, sans-serif); cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,228,175,.25);}
+.dg-tut-act:hover{filter:brightness(1.12);}
+.dg-tut-act[hidden]{display:none;}
+.dg-tut-skip{pointer-events:auto; margin-left:auto; padding:4px 8px; border:1px solid rgba(200,170,110,.35); border-radius:5px; background:rgba(0,0,0,.35); color:#b9a67e; font:600 9.5px/1 var(--dg-serif, sans-serif); cursor:pointer;}
+.dg-tut-skip[hidden]{display:none;}
 @keyframes tutPulse { 0%,100% { box-shadow:0 0 0 0 rgba(255,214,120,.85), 0 0 10px 2px rgba(255,200,90,.55); filter:brightness(1.15); } 50% { box-shadow:0 0 0 7px rgba(255,214,120,0), 0 0 18px 5px rgba(255,210,110,.75); filter:brightness(1.35); } }
 .tutorial-pulse{animation:tutPulse 1.15s ease-in-out infinite !important; outline:2px solid rgba(255,224,140,.9); outline-offset:2px; border-radius:8px; position:relative; z-index:5;}
 .dg-inv-cell.tutorial-pulse{outline-offset:1px;}
 .dg-choko-box .dg-choko-port{display:flex; align-items:center; gap:12px; margin:8px 0 10px;}
 .dg-choko-box .dg-choko-port img{width:76px; height:110px; object-fit:contain; filter:drop-shadow(0 0 10px rgba(255,170,210,.65)); flex:0 0 auto;}
 .dg-choko-box .dg-choko-line{flex:1 1 auto; padding:10px 12px; border:1px solid rgba(255,190,220,.45); border-radius:8px; background:rgba(40,24,36,.75); color:#ffe6f2; font:600 12px/1.5 var(--dg-serif, sans-serif);}
-@media (max-width: 900px) { .dg-tut{top:46px; max-width:94vw;} .dg-tut-chip{font-size:11px; padding:4px 10px;} }
+@media (max-width: 960px), (max-height: 560px), (pointer: coarse){
+  /* 모바일 844×390 — 좌상단 인물 HUD 아래·좌하단 조이스틱 위의 좌측 여백에 컴팩트 배치 */
+  .dg-tut{left:calc(6px + env(safe-area-inset-left, 0px)); bottom:calc(136px + env(safe-area-inset-bottom, 0px)); width:min(250px, 52vw);}
+  .dg-tut-port{width:44px; height:66px; border-radius:7px;}
+  .dg-tut-bubble{padding:5px 7px 6px; border-radius:7px 7px 7px 3px;}
+  .dg-tut-top{margin-bottom:2px;}
+  .dg-tut-top b{font-size:9px;}
+  .dg-tut-top em{font-size:8px; padding:1px 5px;}
+  .dg-tut-line{font-size:10px; line-height:1.34; margin-bottom:4px;}
+  .dg-tut-act{padding:4px 8px; font-size:10px;}
+  .dg-tut-skip{font-size:9px; padding:3px 6px;}
+}
 
 /* ── Batch 6 — 모바일 엄지 터치 최적화 & 슬림 HUD ── */
 .dg-tb-tp{color:#ffe2a8;}
@@ -983,12 +1008,12 @@ html, body, #app, #world, canvas, .dg-root, .cs-root, .touch-controls {
 @media (max-height: 560px) {
   .dg-banter{display:none !important;}
   .dg-quest{max-height:44px; overflow:hidden;}
-  .dg-tut{top:40px;}
+  .dg-tut{bottom:calc(138px + env(safe-area-inset-bottom, 0px));}
   .dg-tb:not(.dg-tb-map){padding:4px 8px; font-size:11px;}
 }
 html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; }
 .dg-tut{pointer-events:none;}
-.dg-tut .dg-tut-chip,.dg-tut .dg-tut-skip{pointer-events:auto;}
+.dg-tut .dg-tut-act,.dg-tut .dg-tut-skip{pointer-events:auto;}
 
 /* ══════════════════════════════════════════════════════════════════════
    Hotfix (2026-12-19) — 가방(장비) 모달 모바일 가로 컴팩트 풀와이드
@@ -1250,8 +1275,8 @@ html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; 
   #dungeon .dg-topbar .dg-topbtns .dg-tb .dg-ic{ width:12px; height:12px; }
   #dungeon .dg-topbar .dg-topbtns .dg-tb-icon{ width:24px; padding:0; }
   #dungeon .dg-topbar .dg-topbtns::before, #dungeon .dg-topbar .dg-topbtns::after, #dungeon .dg-topbar .dg-tb-sep{ display:none; }
-  /* 2줄 툴바 아래로 튜토리얼 배너·파티를 내린다(겹침 방지) */
-  .dg-tut{ top: calc(120px + env(safe-area-inset-top, 0px)); }
+  /* 2줄 툴바 아래로 파티를 내린다(겹침 방지) — 초코 여신 가이드는 좌측 여백에 그대로 */
+  .dg-tut{ left: calc(8px + env(safe-area-inset-left, 0px)); top: calc(190px + env(safe-area-inset-top, 0px)); bottom: auto; width: min(290px, 86vw); }
   .dg-party{ top: calc(160px + env(safe-area-inset-top, 0px)); }
 }
 

@@ -1080,6 +1080,40 @@ export function b6CompareEquip(state, uid, RulesPlayerStats, RulesGearOf) {
   return { ok: true, before, after, deltas, scoreBefore, scoreAfter, deltaScore, isUpgrade, label, slot: gear.slot };
 }
 
+/* ── 보유 장비 일괄 자동장착 계획 — 공용 playerStats·item_compare_score(Z2) 기준 ──────────
+ * 사용자가 [⚡ 자동장착]을 누를 때만 호출한다(비교 패널 표시만으로 자동 장착하지 않는 #146 표시 규칙 유지).
+ * 각 장착 슬롯마다 현재 장착품보다 전투력 점수가 높은 최고 장비 1점을 고르며, 상태는 바꾸지 않는다.
+ * 호출자(dungeon_ui)가 기존 DUNGEON_EQUIP 규칙을 uid별로 그대로 적용한다.
+ * 반환: { ok, classId, scoreBefore, picks:[{ slot, uid, itemId, name, grade, fromUid, deltaScore, scoreAfter }] } */
+export function b6AutoEquipPlan(state, RulesPlayerStats, RulesGearOf) {
+  const dg = state && state.rpg && state.rpg.dungeon ? state.rpg.dungeon : null;
+  if (!dg || typeof RulesPlayerStats !== 'function' || typeof RulesGearOf !== 'function') return { ok: false, reason: 'no_state', picks: [] };
+  const inv = Array.isArray(dg.inventory) ? dg.inventory : [];
+  const equipped = dg.equipped || {};
+  const slots = ['weapon', 'helmet', 'armor', 'gloves', 'ring', 'boots'];
+  const cls = compareClassOf(state.rpg && state.rpg.heroClass);
+  const scoreBefore = ItemCompareMod.combatScore(RulesPlayerStats(state), cls);
+  const equippedUids = new Set(slots.map((sl) => equipped[sl]).filter(Boolean));
+  const best = new Map();
+  for (const inst of inv) {
+    if (!inst || !inst.uid || equippedUids.has(inst.uid)) continue;
+    const gear = RulesGearOf(inst);
+    if (!gear || !slots.includes(gear.slot)) continue;
+    const cloneState = JSON.parse(JSON.stringify(state));
+    if (!cloneState.rpg.dungeon.equipped) cloneState.rpg.dungeon.equipped = {};
+    cloneState.rpg.dungeon.equipped[gear.slot] = inst.uid;
+    const scoreAfter = ItemCompareMod.combatScore(RulesPlayerStats(cloneState), cls);
+    const deltaScore = Math.round((scoreAfter - scoreBefore) * 10) / 10;
+    if (!(deltaScore > ItemCompareMod.UPGRADE_EPSILON)) continue;
+    const cur = best.get(gear.slot);
+    if (!cur || deltaScore > cur.deltaScore) {
+      best.set(gear.slot, { slot: gear.slot, uid: inst.uid, itemId: inst.itemId || '', name: inst.noviceName || gear.name || inst.itemId || inst.uid, grade: gear.grade || 'common', fromUid: equipped[gear.slot] || null, deltaScore, scoreAfter: Math.round(scoreAfter * 10) / 10 });
+    }
+  }
+  const picks = slots.filter((sl) => best.has(sl)).map((sl) => best.get(sl));
+  return { ok: true, classId: cls, scoreBefore: Math.round(scoreBefore * 10) / 10, picks };
+}
+
 /* ── 오디오 큐 · 자막(#110) / 오프라인 대사 팩(#111) ───────────────────────── */
 /** 자막 타임라인에서 시각 t의 활성 자막(음소거여도 자막은 별도로 표시한다). */
 export function b6SubtitleAt(scene, t) { return AudioCues.getActiveSubtitle(scene, num(t, 0)); }
