@@ -2160,7 +2160,7 @@ export function createDungeon(canvas, opts = {}) {
     playerObj.invuln = Math.max(playerObj.invuln || 0, time + 0.44);
     dodgeReadyAt = time + DODGE_CD;
     setFacing(dx, dz);
-    clickTarget = null; moveTarget = null;
+    clickTarget = null; moveTarget = null; navTarget = null;
     spawnRing(playerObj.x, playerObj.z, 1.0, 0xd8d0c0, 0.28);
     burst(playerObj.x, 0.4, playerObj.z, 8, 0xb8b0a0, { size: 0.22, speed: 3, ttl: 0.35, grav: 0.4 });
     onSfx('charge');
@@ -2230,7 +2230,7 @@ export function createDungeon(canvas, opts = {}) {
     else if (code === 'Digit4') cast(classList[3] ? classList[3].id : 'roar');
     else if (code === 'KeyQ') cast('potion_hp');
     else if (code === 'KeyE') { if (cfg.isVillage) api.interactNearest(); else cast('potion_mp'); }
-    else if (code === 'KeyF') { if (cfg.isVillage) api.interactNearest(); else if (!e.repeat) { attackHeld = true; cast('attack'); } }
+    else if (code === 'KeyF') { if (cfg.isVillage) api.interactNearest(); else if (!e.repeat) { api.setAttackHeld(true); cast('attack'); } }
     // Batch 4 — 벨트 4슬롯 물약(Z/X/C/V) · 타운 포탈(T)
     else if (code === 'KeyZ') onIntent({ type: 'GUILD_BELT_USE', hotkey: '1' });
     else if (code === 'KeyX') onIntent({ type: 'GUILD_BELT_USE', hotkey: '2' });
@@ -2276,10 +2276,10 @@ export function createDungeon(canvas, opts = {}) {
       const grab = Math.max(34, 720 / Math.max(1, camera.position.distanceTo(new THREE.Vector3(en.x * WORLD_SCALE, 1.5, en.z * WORLD_SCALE)))) * (en.def.boss ? 1.8 : en.def.elite ? 1.3 : 1);
       if (d < grab && d < best) { best = d; picked = en; }
     }
-    if (picked) { clickTarget = picked; moveTarget = null; return; }
+    if (picked) { clickTarget = picked; moveTarget = null; navTarget = null; return; }
     const hit = new THREE.Vector3();
     if (raycaster.ray.intersectPlane(groundPlane, hit)) {
-      clickTarget = null;
+      clickTarget = null; navTarget = null;
       moveTarget = { x: clamp(hit.x / WORLD_SCALE, -cfg.bounds.x + 0.6, cfg.bounds.x - 0.6), z: clamp(hit.z / WORLD_SCALE, -cfg.bounds.z + 0.6, cfg.bounds.z - 0.6) };
     }
   });
@@ -4841,7 +4841,7 @@ export function createDungeon(canvas, opts = {}) {
     setNavTarget(x, z) { const bx = (cfg && cfg.bounds ? cfg.bounds.x : 16) - 1, bz = (cfg && cfg.bounds ? cfg.bounds.z : 12.5) - 1; navTarget = { x: clamp(+x || 0, -bx, bx), z: clamp(+z || 0, -bz, bz) }; ensureNavRing(); return true; },
     clearNavTarget() { navTarget = null; if (navGroup) navGroup.visible = false; return true; },
     navState() { return navTarget ? { active: true, x: +navTarget.x.toFixed(2), z: +navTarget.z.toFixed(2), dist: +Math.hypot(playerObj.x - navTarget.x, playerObj.z - navTarget.z).toFixed(2) } : { active: false }; },
-    setAttackHeld(v) { attackHeld = !!v; },
+    setAttackHeld(v) { attackHeld = !!v; if (attackHeld) navTarget = null; },
     setPlayerPos(x, z) { playerObj.x = x; playerObj.z = z; playerObj.vx = 0; playerObj.vz = 0; },
     /** Batch 3~4 — 시련 180초 타임어택 계측: 프레임 상한과 분리된 실경과 초(반올림 전 값). */
     runTelemetry() { const sec = telemetryRealSec(); return { elapsedSec: sec, elapsedSecRounded: +sec.toFixed(1), elapsedSimSec: +Math.max(0, time - (telemetry.baseTime || 0)).toFixed(1), active: telemetry.active }; },
