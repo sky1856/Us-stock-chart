@@ -31,40 +31,40 @@ check('직업 가중치 방향', CLASS_WEIGHTS.warrior.def > CLASS_WEIGHTS.mage.
 
 /* ── playerStats 공식 재현 (본편 rules.js 수기 대조) ── */
 const w1 = simulatePlayerStats({ classId: 'warrior', level: 1 }, {});
-check('전사 Lv1 기본', w1.maxHp === 150 && w1.maxMp === 90 && w1.atk === 16
-  && w1.def === 4 && eq(w1.crit, 0.08) && eq(w1.moveSpeed, 7.4));
+check('전사 Lv1 기본', w1.maxHp === 220 && w1.maxMp === 90 && w1.atk === 16
+  && w1.def === 7 && eq(w1.crit, 0.08) && eq(w1.moveSpeed, 7.4));
 const m1 = simulatePlayerStats({ classId: 'mage', level: 1 }, {});
-check('마법사 Lv1 오프셋', m1.maxHp === 115 && m1.maxMp === 130 && m1.atk === 19
-  && m1.def === 1 && eq(m1.crit, 0.11) && eq(m1.moveSpeed, 7.54));
+check('마법사 Lv1 오프셋', m1.maxHp === 185 && m1.maxMp === 130 && m1.atk === 19
+  && m1.def === 4 && eq(m1.crit, 0.11) && eq(m1.moveSpeed, 7.54));
 const r1 = simulatePlayerStats({ classId: 'rogue', level: 1 }, {});
-check('암살자 Lv1 오프셋', r1.maxHp === 125 && r1.maxMp === 105 && r1.atk === 18
-  && r1.def === 2 && eq(r1.crit, 0.21) && eq(r1.moveSpeed, 8.38));
+check('암살자 Lv1 오프셋', r1.maxHp === 195 && r1.maxMp === 105 && r1.atk === 18
+  && r1.def === 5 && eq(r1.crit, 0.21) && eq(r1.moveSpeed, 8.38));
 const a1 = simulatePlayerStats({ classId: 'ranger', level: 1 }, {});
-check('궁수 Lv1 오프셋', a1.maxHp === 144 && a1.maxMp === 96 && a1.atk === 18
-  && a1.def === 3 && eq(a1.crit, 0.125) && eq(a1.moveSpeed, 7.75));
+check('궁수 Lv1 오프셋', a1.maxHp === 214 && a1.maxMp === 96 && a1.atk === 18
+  && a1.def === 6 && eq(a1.crit, 0.125) && eq(a1.moveSpeed, 7.75));
 const w10 = simulatePlayerStats({ classId: 'warrior', level: 10 }, {});
-check('레벨 성장', w10.maxHp === 276 && w10.maxMp === 144 && w10.atk === 30 && w10.def === 11);
+check('레벨 성장', w10.maxHp === 436 && w10.maxMp === 144 && w10.atk === 30 && w10.def === 16);
 check('레벨 클램프', simulatePlayerStats({ classId: 'warrior', level: 0 }, {}).level === 1
   && simulatePlayerStats({ classId: 'warrior', level: 999 }, {}).level === 99
   && simulatePlayerStats({ classId: 'warrior', level: NaN }, {}).level === 1);
 const trade = simulatePlayerStats(
   { classId: 'warrior', level: 1, trade: { atk: 10, def: 10 }, forge: { atk: 2, def: 1 } }, {});
-check('무역/대장간 반영', trade.maxHp === 170 && trade.atk === 24 && trade.def === 10);
+check('무역/대장간 반영', trade.maxHp === 240 && trade.atk === 24 && trade.def === 13);
 const buffed = simulatePlayerStats({
   classId: 'warrior', level: 1,
   shrine: { atkPct: 0.1, maxHpPct: 0.1 }, passive: { atkPct: 20, hpPct: 10 },
 }, { atk: 10, hp: 50 });
-check('배율은 합산 후 적용', buffed.atk === 34 && buffed.maxHp === 240);
+check('배율은 합산 후 적용', buffed.atk === 34 && buffed.maxHp === 324);
 const guarded = simulatePlayerStats({ classId: 'warrior', level: 1, guard: true }, { def: 6 });
-check('수호 영약 guard 1.15', guarded.def === 12);
+check('수호 영약 guard 1.15', guarded.def === 15);
 const cursed = simulatePlayerStats(
   { classId: 'warrior', level: 1, relic: { curseDefPct: 80, curseSpeedPct: 90 } }, { def: 6 });
-check('저주 하한 0.5/0.6', cursed.def === 5 && eq(cursed.moveSpeed, 4.44));
+check('저주 하한 0.5/0.6', cursed.def === 7 && eq(cursed.moveSpeed, 4.44));
 const critCap = simulatePlayerStats({ classId: 'rogue', level: 1 }, { crit: 0.9 });
 check('crit 상한 0.75', eq(critCap.crit, 0.75));
 const spdCap = simulatePlayerStats({ classId: 'warrior', level: 1 }, { speed: 10 });
 check('장비 속도 기여 상한 2.4', eq(spdCap.moveSpeed, 9.8));
-check('전투력 점수 수기 대조', combatScore(w1, 'warrior') === 163.2);
+check('전투력 점수 수기 대조', combatScore(w1, 'warrior') === 199.6);
 check('알 수 없는 직업 warrior 폴백+표시',
   simulatePlayerStats({ classId: 'paladin', level: 1 }, {}).classFallback === true
   && simulatePlayerStats({ classId: 'ash_knight', level: 1 }, {}).classFallback === false);

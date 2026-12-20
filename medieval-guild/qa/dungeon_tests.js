@@ -17,6 +17,7 @@ import * as Save from '../src/save.js';
 import { SAVE_KEY } from '../src/state.js';
 import { createRng } from '../src/rng.js';
 import { applyContinue } from '../src/resume.js';
+import { simulateFloor1 } from './dungeon_floor_sim.js';
 
 export async function runDungeonTests() {
   const [balance, content] = await Promise.all([
@@ -90,9 +91,19 @@ export async function runDungeonTests() {
     const b = Rules.rollKillLoot(createRng(42), 'skeleton_warrior', 0, 1);
     eq(JSON.stringify(a), JSON.stringify(b));
   });
-  test('D09 보스는 전설 확정 드롭(빛기둥)', () => {
-    const d = Rules.rollKillLoot(createRng(9), 'azgorath', 0, 5);
-    eq(d.grade, 'legendary'); ok(d.itemId && Rules.getDungeonGear(d.itemId).grade === 'legendary');
+  test('D09 보스 드롭 — 평소 18% 전설·82% 희귀(강화석 유지), 1회성 전설 보장 시 전설 확정', () => {
+    // 1회성 보장(최초 아즈고라스 처치 등) → 전설 확정
+    const g = Rules.rollKillLoot(createRng(9), 'azgorath', { luck: 0, level: 5, dropId: LegendMuse.makeDropId('dg', 901), guaranteeLegendary: true });
+    eq(g.grade, 'legendary'); ok(g.itemId && Rules.getDungeonGear(g.itemId).grade === 'legendary');
+    ok(g.legend && g.legend.uid, '전설 인스턴스 생성');
+    ok(g.stones >= 8 && g.stones <= 12, '보스 강화석 보상 유지');
+    // 반복 파밍 — 18% 전설 / 82% 희귀, none·common 없음
+    const N = 4000; const cnt = { common: 0, rare: 0, legendary: 0, none: 0 };
+    const rr = createRng(12345);
+    for (let i = 0; i < N; i++) cnt[Rules.rollDropGrade(rr, 'boss', 0)] += 1;
+    eq(cnt.none, 0); eq(cnt.common, 0);
+    const rate = cnt.legendary / N;
+    ok(rate > 0.15 && rate < 0.21, '보스 전설률 ≈ 18%: ' + rate.toFixed(4));
   });
   test('D10 분해 — 은화·강화석 환산(전설 > 희귀 > 일반)', () => {
     const c = Rules.salvageValue('dg_c_mail'), r = Rules.salvageValue('dg_r_pauldrons'), l = Rules.salvageValue('dg_l_hellfire');
@@ -199,23 +210,43 @@ export async function runDungeonTests() {
     eq(Rules.floorConfig(0).theme, 'village');
     ok(Rules.floorConfig(0).bounds.x > 10 && Rules.floorConfig(0).playerStart);
   });
-  test('D19 용병 4종 — 영입 비용·스탯·최대 추가 동행 2명', () => {
+  test('D19 용병 4종 — 영입 비용 750~1,100 은화·스탯·동행 최대 2명(원정대 3인)', () => {
     eq(Rules.MERC_ORDER.length, 4);
-    for (const id of Rules.MERC_ORDER) ok(Rules.MERCENARIES[id].cost > 0 && Rules.mercStats(fresh(), id).maxHp > 0);
-    eq(Rules.MAX_ACTIVE_EXTRA, 2); eq(Rules.MAX_PARTY, 5);
+    for (const id of Rules.MERC_ORDER) {
+      const def = Rules.MERCENARIES[id];
+      ok(def.cost >= 750 && def.cost <= 1100, id + ' 비용 ' + def.cost);
+      ok(Rules.mercStats(fresh(), id).maxHp > 0);
+    }
+    eq(Rules.MAX_ACTIVE_EXTRA, 2); eq(Rules.MAX_PARTY, 3);
   });
-  test('D20 스토리 동료 3인 — 카엘라(1층)·세라(2층)·발렌(3층) 정의', () => {
+  test('D20 스토리 동료 3인 — 카엘라·세라·발렌 정의와 지연 합류 조건', () => {
     const s = fresh();
     for (const id of Rules.COMPANION_ORDER) { const d = Rules.STORY_COMPANIONS[id]; ok(d.name && d.skill && d.persona && d.icon); ok(Rules.companionStats(s, id).maxHp > 0); }
     eq(Rules.STORY_COMPANIONS.kaela.joinFloor, 1); eq(Rules.STORY_COMPANIONS.sera.joinFloor, 2); eq(Rules.STORY_COMPANIONS.valen.joinFloor, 3);
     eq(Rules.companionLevel(s, 'kaela'), 1); eq(Rules.companionAffinity(s, 'kaela'), 0);
+    eq(Rules.STORY_RECRUIT.kaela.floorClears, 2); eq(Rules.STORY_RECRUIT.kaela.totalKills, 30);
+    eq(Rules.STORY_RECRUIT.sera.floorClears, 2); eq(Rules.STORY_RECRUIT.valen.clearsBefore, 1);
   });
-  test('D21 activeExtraAllies — 합류+동행만 반환, 상한 2명', () => {
+  test('D21 activeExtraAllies — 합류+동행만 반환, 최대 2명 · 리아·코르반은 3층 레이드 빈자리에서만 합류', () => {
     const s = fresh();
     eq(Rules.activeExtraAllies(s).length, 0);
     s.rpg.dungeon.comp.joined = { kaela: true, sera: true, valen: true };
     s.rpg.dungeon.comp.active = ['kaela', 'sera', 'valen'];
-    ok(Rules.activeExtraAllies(s).length <= Rules.MAX_ACTIVE_EXTRA);
+    eq(Rules.activeExtraAllies(s).length, Rules.MAX_ACTIVE_EXTRA);
+    // 일반 층(1층)에서는 길드 명부에 리아·코르반이 있어도 합류하지 않는다
+    let r = go(fresh(777), { type: 'ENTER_DUNGEON' }).s;
+    r.rpg.guild.roster.lia = true; r.rpg.guild.roster.korban = true;
+    eq(Rules.activeExtraAllies(r).length, 0, '일반 층 — 기본 동료 미합류');
+    // 3층 보스 레이드 — 빈 자리 2칸을 리아·코르반이 채운다
+    r = go(fresh(777), { type: 'ENTER_DUNGEON', raid: true }).s;
+    eq(r.rpg.guild.roster.lia, true); eq(r.rpg.guild.roster.korban, true);
+    const raidAll = Rules.activeExtraAllies(r);
+    eq(raidAll.length, 2); eq(raidAll.map((x) => x.id).join(','), 'lia,korban');
+    ok(raidAll.every((x) => x.maxHp > 0 && x.atk > 0 && x.def > 0), '레이드 스팩');
+    // 이미 동행 2명을 편성했으면 리아·코르반은 밀린다(최대 3인 유지)
+    r.rpg.dungeon.comp.joined.kaela = true; r.rpg.dungeon.merc.roster.push('kael'); r.rpg.dungeon.merc.active.push('kael');
+    r.rpg.dungeon.comp.active = ['kaela'];
+    eq(Rules.activeExtraAllies(r).map((x) => x.id).join(','), 'kaela,kael');
   });
 
   /* ── 5. 스토리·연대기 ─────────────────────────────── */
@@ -246,11 +277,12 @@ export async function runDungeonTests() {
     eq(d.s.rpg.dungeon.activeRun.floor, 1);
     ok(d.s.rpg.dungeon.story.unseen.includes('floor1_enter'));
   });
-  test('D25 ENTER_DUNGEON raid — 3층·bestFloor 3·발렌 합류·보스 조우 서사', () => {
+  test('D25 ENTER_DUNGEON raid — 3층·bestFloor 3·레이드 기본 동료 합류·발렌은 재도전 시 합류·보스 조우 서사', () => {
     const r = go(fresh(779), { type: 'ENTER_DUNGEON', raid: true });
     eq(r.s.phase, 'DUNGEON'); eq(r.s.rpg.dungeon.activeRun.floor, 3);
     eq(r.s.rpg.dungeon.bestFloor, 3);
-    eq(r.s.rpg.dungeon.comp.joined.valen, true);
+    eq(r.s.rpg.dungeon.comp.joined.valen, false, '첫 3층 진입만으로는 발렌 미합류');
+    eq(r.s.rpg.guild.roster.lia, true); eq(r.s.rpg.guild.roster.korban, true);
     ok(r.s.rpg.dungeon.story.unseen.includes('floor3_enter'));
     ok(r.s.rpg.dungeon.story.unseen.includes('azgorath_encounter'));
   });
@@ -274,13 +306,15 @@ export async function runDungeonTests() {
     if (drop.itemId) { eq(s.rpg.dungeon.inventory.length, 1); const g = Rules.getDungeonGear(drop.itemId); ok(s.rpg.dungeon.equipped[g.slot], '빈 슬롯 자동 장착'); }
     eq(reduce(s, { type: 'DUNGEON_PICKUP', dropId: drop.id }, ctx).ok, false);
   });
-  test('D28 1층 전멸 → floorCleared·카엘라 합류·포탈 → 2층', () => {
+  test('D28 1층 전멸 → floorCleared·층 정화 1회 누적·카엘라는 아직 미합류·포탈 → 2층', () => {
     let s = go(fresh(782), { type: 'ENTER_DUNGEON' }).s;
     const total = Rules.floorClearTarget(1);
+    eq(total, 18, '1층 18마리');
     for (let i = 0; i < total; i++) s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'c' + i }).s;
     eq(s.rpg.dungeon.activeRun.floorCleared, true);
-    eq(s.rpg.dungeon.comp.joined.kaela, true);
-    ok(s.rpg.dungeon.story.unseen.includes('kaela_join'));
+    eq(s.rpg.dungeon.floorClears[1], 1, '1층 정화 1회 누적');
+    eq(s.rpg.dungeon.comp.joined.kaela, false, '1회 정화만으로는 카엘라 미합류');
+    ok(!s.rpg.dungeon.story.unseen.includes('kaela_join'));
     const blocked = go(s, { type: 'DUNGEON_DESCEND' });
     eq(blocked.s.rpg.dungeon.activeRun.floor, 2);
     ok(blocked.s.rpg.dungeon.story.unseen.includes('floor2_enter'));
@@ -289,14 +323,18 @@ export async function runDungeonTests() {
     const s = go(fresh(783), { type: 'ENTER_DUNGEON' }).s;
     eq(reduce(s, { type: 'DUNGEON_DESCEND' }, ctx).ok, false);
   });
-  test('D30 2층 전멸 → 세라 합류 / 3층 진입 → 발렌 합류', () => {
+  test('D30 2층 1회 전멸 → 세라 아직 미합류 / 3층 진입 → 기본 동료 합류·발렌은 돌파 후 재도전', () => {
     let s = enterVillage(784).s;
     const w2 = go(s, { type: 'DUNGEON_WARP', floor: 2 }); s = w2.s;
+    eq(Rules.floorClearTarget(2), 24, '2층 24마리');
     for (let i = 0; i < Rules.floorClearTarget(2); i++) s = go(s, { type: 'DUNGEON_KILL', enemyType: 'corrupted_demon', killId: 'f2_' + i }).s;
-    eq(s.rpg.dungeon.comp.joined.sera, true);
+    eq(s.rpg.dungeon.floorClears[2], 1);
+    eq(s.rpg.dungeon.comp.joined.sera, false, '2층 1회 정화만으로는 세라 미합류');
     s = go(s, { type: 'DUNGEON_TO_VILLAGE' }).s;
     const w3 = go(s, { type: 'DUNGEON_WARP', floor: 3 });
-    eq(w3.s.rpg.dungeon.comp.joined.valen, true); eq(w3.s.rpg.dungeon.activeRun.floor, 3);
+    eq(w3.s.rpg.dungeon.comp.joined.valen, false, '첫 3층 진입 — 발렌 아직');
+    eq(w3.s.rpg.guild.roster.lia, true); eq(w3.s.rpg.guild.roster.korban, true);
+    eq(w3.s.rpg.dungeon.activeRun.floor, 3);
   });
   test('D31 DUNGEON_VICTORY — 전설 자동 획득·은화 +600·신뢰/위압 +8·클리어 수', () => {
     let s = go(fresh(785), { type: 'ENTER_DUNGEON', raid: true }).s;
@@ -985,7 +1023,12 @@ export async function runDungeonTests() {
   });
   test('D41 DUNGEON_STORY_SEEN / CHOICE — 해금·선택·호감도·중복 선택 거부', () => {
     let s = go(fresh(795), { type: 'ENTER_DUNGEON' }).s;
-    for (let i = 0; i < Rules.floorClearTarget(1); i++) s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 's' + i }).s;
+    // 카엘라 합류 조건(1층 2회 정화)까지 두 번 정화한다
+    for (let round = 0; round < 2; round++) {
+      for (let i = 0; i < Rules.floorClearTarget(1); i++) s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 's' + round + '_' + i }).s;
+      if (round === 0) { s = go(s, { type: 'DUNGEON_TO_VILLAGE' }).s; s = go(s, { type: 'DUNGEON_WARP', floor: 1 }).s; }
+    }
+    ok(s.rpg.dungeon.comp.joined.kaela, '1층 2회 정화로 카엘라 합류');
     ok(s.rpg.dungeon.story.unseen.includes('kaela_join'));
     const c = go(s, { type: 'DUNGEON_STORY_CHOICE', beatId: 'kaela_join', choiceIndex: 0 });
     s = c.s;
@@ -1167,7 +1210,7 @@ export async function runDungeonTests() {
   });
   test('D53 items_legendary — 전설 드롭(고유 uid·접사·소켓) → 획득·장착·분해 호환', () => {
     const dropId = LegendMuse.makeDropId('dg', 77);
-    const loot = Rules.rollKillLoot(createRng(4242), 'azgorath', { luck: 0, level: 5, dropId });
+    const loot = Rules.rollKillLoot(createRng(4242), 'azgorath', { luck: 0, level: 5, dropId, guaranteeLegendary: true });
     ok(loot.legend && loot.legend.uid === dropId, '고유 uid');
     ok(loot.legend.name && loot.legend.affixes.length === 5 && loot.legend.sockets.length >= 1, '접사 5·소켓');
     ok(loot.gemId && LegendMuse.getGem(loot.gemId), '보석 동반');
@@ -1455,25 +1498,49 @@ export async function runDungeonTests() {
     ok(!(un.s.rpg.guild.gemLinks.whirlwind || []).includes('added_fire'), '링크 해제');
     ok(Rules.guildLuckBonus(s) >= 0, '드롭 운 가산');
   });
-  test('D63 솔로 시작 · 동료 순차 합류 — 리아(1층 2처치)·코르반(1층 정화/2층)·카엘라(1층 정화)', () => {
+  test('D63 솔로 시작 · 동료 지연 합류 — 카엘라(1층 2회 정화)·세라(2층 2회 정화)·발렌(3층 돌파 후 재도전)·리아·코르반(3층 레이드 전용)', () => {
+    const clearFloor1 = (st, tag) => { let x = st; for (let i = 0; i < Rules.floorClearTarget(1); i += 1) x = go(x, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: tag + i }).s; return x; };
+    const clearFloor2 = (st, tag) => { let x = st; for (let i = 0; i < Rules.floorClearTarget(2); i += 1) x = go(x, { type: 'DUNGEON_KILL', enemyType: 'corrupted_demon', killId: tag + i }).s; return x; };
     let s = enterVillage(1605).s;
     ok(s.rpg.guild.roster.lia === false && s.rpg.guild.roster.korban === false, '처음엔 솔로(리아·코르반 미합류)');
     s = go(s, { type: 'DUNGEON_WARP', floor: 1 }).s;
-    s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'sk1' }).s;
-    ok(s.rpg.guild.roster.lia === false, '1처치에는 아직 리아 미합류');
-    const k2 = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'sk2' });
-    s = k2.s;
-    ok(s.rpg.guild.roster.lia === true, '2처치째 리아 합류');
-    ok(k2.e.some((e) => e.type === 'TOAST' && /리아 합류/.test(e.text)), '리아 합류 토스트');
-    ok(s.rpg.guild.roster.korban === false, '코르반은 아직');
-    const clears = Rules.floorClearTarget(1);
-    for (let i = 2; i < clears; i += 1) s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'skL' + i }).s;
-    ok(s.rpg.dungeon.activeRun.floorCleared);
-    ok(s.rpg.guild.roster.korban === true, '1층 정화 시 코르반 합류');
-    ok(s.rpg.dungeon.comp.joined.kaela === true, '카엘라 합류');
-    let s2 = enterVillage(1606).s;
-    s2 = go(s2, { type: 'DUNGEON_WARP', floor: 2 }).s;
-    ok(s2.rpg.guild.roster.korban === true, '2층 진입 시 코르반 합류');
+    s = clearFloor1(s, 'skL1_');
+    ok(s.rpg.dungeon.activeRun.floorCleared, '1층 1차 정화');
+    ok(s.rpg.guild.roster.lia === false && s.rpg.guild.roster.korban === false, '1층 정화에도 리아·코르반 미합류(3층 레이드 전용)');
+    ok(s.rpg.dungeon.comp.joined.kaela === false, '1회 정화만으로는 카엘라 미합류');
+    s = go(s, { type: 'DUNGEON_DESCEND' }).s;
+    eq(s.rpg.dungeon.activeRun.floor, 2);
+    ok(s.rpg.guild.roster.korban === false, '2층 진입에도 코르반 미합류');
+    // 1층 2차 정화 → 카엘라 합류
+    s = go(s, { type: 'DUNGEON_TO_VILLAGE' }).s;
+    s = go(s, { type: 'DUNGEON_WARP', floor: 1 }).s;
+    s = clearFloor1(s, 'skL2_');
+    eq(s.rpg.dungeon.floorClears[1], 2, '1층 2회 정화');
+    ok(s.rpg.dungeon.comp.joined.kaela === true, '1층 2회 정화 시 카엘라 합류');
+    ok(s.rpg.dungeon.comp.active.includes('kaela'), '빈 자리라 자동 동행');
+    // 2층 1회 정화는 아직 — 2회째에 세라 합류
+    s = go(s, { type: 'DUNGEON_TO_VILLAGE' }).s;
+    s = go(s, { type: 'DUNGEON_WARP', floor: 2 }).s;
+    s = clearFloor2(s, 'f2a_');
+    eq(s.rpg.dungeon.floorClears[2], 1);
+    ok(s.rpg.dungeon.comp.joined.sera === false, '2층 1회 정화만으로는 세라 미합류');
+    s = go(s, { type: 'DUNGEON_TO_VILLAGE' }).s;
+    s = go(s, { type: 'DUNGEON_WARP', floor: 2 }).s;
+    s = clearFloor2(s, 'f2b_');
+    eq(s.rpg.dungeon.floorClears[2], 2);
+    ok(s.rpg.dungeon.comp.joined.sera === true, '2층 2회 정화 시 세라 합류');
+    // 3층 첫 진입 — 리아·코르반(레이드 기본 동료)만, 발렌은 아직
+    s = go(s, { type: 'DUNGEON_TO_VILLAGE' }).s;
+    s = go(s, { type: 'DUNGEON_WARP', floor: 3 }).s;
+    ok(s.rpg.guild.roster.lia === true && s.rpg.guild.roster.korban === true, '3층 보스 레이드 — 리아·코르반 합류');
+    ok(s.rpg.dungeon.comp.joined.valen === false, '첫 3층 진입 — 발렌 미합류');
+    // 아즈고라스 돌파(승리 정산) 후 3층 재도전 → 발렌 합류
+    s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'v_boss1' }).s;
+    s = go(s, { type: 'DUNGEON_VICTORY', elapsedSec: 60 }).s;
+    eq(s.rpg.dungeon.clears, 1);
+    s = go(s, { type: 'DUNGEON_TO_VILLAGE' }).s;
+    s = go(s, { type: 'DUNGEON_WARP', floor: 3 }).s;
+    ok(s.rpg.dungeon.comp.joined.valen === true, '3층 1회 돌파 후 재도전 시 발렌 합류');
     const old = fresh(1607);
     delete old.rpg.guild;
     const oldR = reduce(old, { type: 'ENTER_DUNGEON', village: true }, ctx);
@@ -2775,6 +2842,409 @@ export async function runDungeonTests() {
       put(SAVE_KEY, originalMain);
       put(backupKey, originalBackup);
     }
+  });
+
+  /* ══════════════════════════════════════════════════════════
+   * 2026-12-20 밸런스 개편 — 던전 확장(18/24/11)·전설 드롭 정상화·최대 3인 파티·용병 비용·지연 합류
+   *                           · 몬스터 HP 2배·주인공 생존력 보강·1층 솔로 클리어 전투 시뮬레이션
+   * ══════════════════════════════════════════════════════════ */
+  test('BL1 던전 스폰 수·구성·배치 — 1층 18 · 2층 24 · 3층 보스+호위 10 · 야외 필드 14~18마리', () => {
+    const countBy = (spawns) => spawns.reduce((m, sp) => { m[sp.type] = (m[sp.type] || 0) + 1; return m; }, {});
+    const f1 = Rules.FLOORS[0], f2 = Rules.FLOORS[1], f3 = Rules.FLOORS[2];
+    eq(f1.spawns.length, 18, '1층 18마리');
+    eq(f2.spawns.length, 24, '2층 24마리');
+    eq(f3.spawns.length, 11, '3층 11스폰(보스 1 + 호위 10)');
+    const c1 = countBy(f1.spawns);
+    ok(c1.skeleton_champion === 2, '1층 챔피언 2');
+    ok(c1.skeleton_warrior === 12 && c1.skeleton_archer === 4, '1층 전사 12·궁수 4: ' + JSON.stringify(c1));
+    const c2 = countBy(f2.spawns);
+    ok(c2.skeleton_champion === 2, '2층 챔피언 2');
+    ok(c2.skeleton_warrior > 0 && c2.skeleton_archer > 0 && c2.corrupted_demon > 0, '2층 전사·궁수·악마: ' + JSON.stringify(c2));
+    ok(c2.skeleton_warrior + c2.skeleton_archer + c2.corrupted_demon + c2.skeleton_champion === 24);
+    const c3 = countBy(f3.spawns);
+    eq(c3.azgorath, 1, '3층 보스 1');
+    eq(f3.spawns.length - c3.azgorath, 10, '3층 호위 10마리');
+    eq(Rules.floorTotalEnemies(3), 11); eq(Rules.floorClearTarget(1), 18); eq(Rules.floorClearTarget(2), 24); eq(Rules.floorClearTarget(3), 1);
+    // bounds 확장
+    ok(f1.bounds.x >= 18 && f1.bounds.z >= 14, '1층 bounds 확장');
+    ok(f2.bounds.x >= 22 && f2.bounds.z >= 9.5, '2층 bounds 확장');
+    ok(f3.bounds.x >= 17.5 && f3.bounds.z >= 15, '3층 bounds 확장');
+    // 야외 필드 14~18마리
+    for (const f of Rules.FIELDS) ok(f.spawns.length >= 14 && f.spawns.length <= 18, f.name + ' 스폰 ' + f.spawns.length);
+    // 모든 스폰 — 경계 안, 장애물·시작점·포탈·서로 겹침 없음 (플레이어 동선 확보)
+    for (const cfg of [...Rules.FLOORS, ...Rules.FIELDS]) {
+      const label = cfg.name;
+      cfg.spawns.forEach((sp, i) => {
+        const r = (Rules.ENEMIES[sp.type] || {}).radius || 0.5;
+        ok(Math.abs(sp.x) <= cfg.bounds.x - 1 && Math.abs(sp.z) <= cfg.bounds.z - 1, label + ' 스폰 ' + i + ' 경계 밖');
+        ok(Math.hypot(sp.x - cfg.playerStart.x, sp.z - cfg.playerStart.z) >= 3.5, label + ' 스폰 ' + i + ' 시작점과 너무 가까움');
+        if (cfg.portal) ok(Math.hypot(sp.x - cfg.portal.x, sp.z - cfg.portal.z) >= 2.0, label + ' 스폰 ' + i + ' 포탈 겹침');
+        for (const ob of cfg.obstacles) ok(Math.hypot(sp.x - ob.x, sp.z - ob.z) >= ob.r + r + 0.1, label + ' 스폰 ' + i + ' 장애물 겹침');
+        for (let j = i + 1; j < cfg.spawns.length; j++) {
+          const o = cfg.spawns[j]; const or = (Rules.ENEMIES[o.type] || {}).radius || 0.5;
+          ok(Math.hypot(sp.x - o.x, sp.z - o.z) >= r + or + 0.1, label + ' 스폰 ' + i + '/' + j + ' 서로 겹침');
+        }
+      });
+    }
+  });
+  test('BL2 전설 드롭률 정상화 — 해골 0.05% · 챔피언/악마 1.2% · 보스 18% · luck 전설 전환 0.03(1/5)', () => {
+    const rateOf = (source, luck, N) => {
+      const rng = createRng(20261220 + source.length * 97 + luck * 13);
+      let legend = 0, total = 0; const seen = { none: 0, common: 0, rare: 0, legendary: 0 };
+      // 워밍업 후 본 샘플
+      for (let i = 0; i < 500; i++) Rules.rollDropGrade(rng, source, luck);
+      for (let i = 0; i < N; i++) { const g = Rules.rollDropGrade(rng, source, luck); seen[g] += 1; if (g === 'legendary') legend += 1; total += 1; }
+      return { p: legend / total, seen };
+    };
+    const sk = rateOf('skeleton', 0, 40000);
+    ok(sk.p >= 0.00015 && sk.p <= 0.0010, '해골 전설 ≈ 0.05%: ' + sk.p.toFixed(5));
+    const ch = rateOf('champion', 0, 30000);
+    ok(ch.p >= 0.009 && ch.p <= 0.015, '챔피언 전설 ≈ 1.2%: ' + ch.p.toFixed(4));
+    const dm = rateOf('demon', 0, 30000);
+    ok(dm.p >= 0.009 && dm.p <= 0.015, '악마 전설 ≈ 1.2%: ' + dm.p.toFixed(4));
+    const bs = rateOf('boss', 0, 40000);
+    ok(bs.p >= 0.165 && bs.p <= 0.195, '보스 전설 ≈ 18%: ' + bs.p.toFixed(4));
+    eq(bs.seen.none, 0, '보스 none 없음'); eq(bs.seen.common, 0, '보스 common 없음');
+    eq(bs.seen.rare + bs.seen.legendary, 40000, '보스는 희귀/전설만');
+    // luck 10 — none 10%p가 상위 등급으로 간다: 전설 전환은 freed(0.10)*0.03=0.003 → 해골 0.0005+0.003=0.0035(0.35%)
+    // (기존 0.15 전환이라면 0.0005+0.015=1.55% — 1/5 축소 확인)
+    const skLuck = rateOf('skeleton', 10, 40000);
+    ok(skLuck.p >= 0.0018 && skLuck.p <= 0.0055, '행운 10 해골 전설 ≈ 0.35%: ' + skLuck.p.toFixed(5));
+    ok(skLuck.p < 0.006, '행운을 올려도 전설 쏟아지지 않음(기존 1.55% 대비 1/5)');
+    ok(skLuck.seen.none < sk.seen.none, 'luck은 none을 상위 등급으로 돌린다');
+    // 테이블 가중치 합 = 1
+    for (const [k, t] of Object.entries(Rules.DROP_TABLES)) {
+      const sum = t.none + t.common + t.rare + t.legendary;
+      ok(Math.abs(sum - 1) < 1e-9, k + ' 확률 합 1: ' + sum);
+      if (k === 'skeleton') ok(Math.abs(t.legendary - 0.0005) < 1e-12);
+      if (k === 'champion' || k === 'demon') ok(Math.abs(t.legendary - 0.012) < 1e-12);
+      if (k === 'boss') { ok(Math.abs(t.legendary - 0.18) < 1e-12); ok(Math.abs(t.rare - 0.82) < 1e-12); }
+    }
+    // 최초 아즈고라스 처치 1회 보장 → 이후 반복은 18% (fsm 통합)
+    let s = go(fresh(20261), { type: 'ENTER_DUNGEON', raid: true }).s;
+    eq(s.rpg.dungeon.bossFirstKillLegendary, false, '처음엔 미사용');
+    s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'bl2-boss-1' }).s;
+    eq(s.rpg.dungeon.bossFirstKillLegendary, true, '최초 처치 보장 사용');
+    ok(s.rpg.dungeon.activeRun.pendingDrops.some((d) => d.grade === 'legendary'), '최초 아즈고라스 처치 — 전설 보장');
+    // 두 번째 원정부터는 보장 없음 — 반복 처치 200회 분포로 18% 유지 확인
+    s = go(s, { type: 'DUNGEON_VICTORY', elapsedSec: 30 }).s;
+    s = go(s, { type: 'DUNGEON_TO_VILLAGE' }).s;
+    s = go(s, { type: 'DUNGEON_WARP', floor: 3 }).s;
+    s.rpg.dungeon.activeRun.pendingDrops = [];
+    let legend2 = 0; const N = 200;
+    for (let i = 0; i < N; i++) {
+      s = go(s, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'bl2-boss-' + (i + 2) }).s;
+      const d = s.rpg.dungeon.activeRun.pendingDrops[s.rpg.dungeon.activeRun.pendingDrops.length - 1];
+      if (d && d.grade === 'legendary') legend2 += 1;
+      s.rpg.dungeon.activeRun.pendingDrops = [];
+    }
+    const r2 = legend2 / N;
+    ok(r2 >= 0.10 && r2 <= 0.27, '반복 보스 전설률 ≈ 18%: ' + r2.toFixed(3));
+  });
+  test('BL3 최대 3인 파티 제한 — 아셀 + 동행 최대 2명 · 3번째 동행 거부 · 용병 active 상한', () => {
+    eq(Rules.MAX_PARTY, 3); eq(Rules.MAX_ACTIVE_EXTRA, 2);
+    let s = enterVillage(20262).s; s.silver = 5000;
+    s.rpg.dungeon.comp.joined = { kaela: true, sera: true, valen: true };
+    s = go(s, { type: 'DUNGEON_TOGGLE_ALLY', id: 'kaela' }).s;
+    s = go(s, { type: 'DUNGEON_TOGGLE_ALLY', id: 'sera' }).s;
+    eq(s.rpg.dungeon.comp.active.length, 2);
+    const third = reduce(s, { type: 'DUNGEON_TOGGLE_ALLY', id: 'valen' }, ctx);
+    eq(third.ok, false, '3번째 동행 거부');
+    ok(/최대 3인|최대 2명/.test(third.reason || ''), '안내 문구: ' + third.reason);
+    // 용병 영입도 빈 자리가 있을 때만 active 에 들어간다
+    s = go(s, { type: 'DUNGEON_TOGGLE_ALLY', id: 'sera' }).s; // 빈자리 1
+    s = go(s, { type: 'DUNGEON_HIRE', mercId: 'kael' }).s;
+    ok(s.rpg.dungeon.merc.active.includes('kael'), '빈 자리로 자동 동행');
+    s = go(s, { type: 'DUNGEON_HIRE', mercId: 'elise' }).s;
+    ok(!s.rpg.dungeon.merc.active.includes('elise'), '자리 없으면 대기');
+    const totalActive = [...s.rpg.dungeon.comp.active, ...s.rpg.dungeon.merc.active];
+    ok(totalActive.length <= Rules.MAX_ACTIVE_EXTRA, '편성 동행 ≤ 2');
+    ok(Rules.activeExtraAllies(s).length <= Rules.MAX_ACTIVE_EXTRA);
+  });
+  test('BL4 용병 고용 비용 상향 — 전원 750~1,100 은화 · 비용만큼 차감', () => {
+    for (const id of Rules.MERC_ORDER) {
+      const cost = Rules.MERCENARIES[id].cost;
+      ok(cost >= 750 && cost <= 1100, id + ' 비용 ' + cost);
+    }
+    for (const id of Rules.MERC_ORDER) {
+      const cost = Rules.MERCENARIES[id].cost;
+      let s = enterVillage(20263).s; s.silver = cost - 1;
+      const poor = reduce(s, { type: 'DUNGEON_HIRE', mercId: id }, ctx);
+      eq(poor.ok, false, id + ' 은화 부족 거부');
+      s.silver = cost + 100;
+      const hired = go(s, { type: 'DUNGEON_HIRE', mercId: id }).s;
+      eq(hired.silver, 100, id + ' 비용 차감');
+      ok(hired.rpg.dungeon.merc.roster.includes(id));
+    }
+  });
+  test('BL5 스토리 동료 지연 합류 — 카엘라는 누적 30처치로도 합류 · 합류 전에는 토글 불가', () => {
+    let s = go(fresh(20264), { type: 'ENTER_DUNGEON' }).s;
+    eq(s.rpg.dungeon.floorClears[1], 0); eq(s.rpg.dungeon.kills, 0);
+    const deny = reduce(s, { type: 'DUNGEON_TOGGLE_ALLY', id: 'kaela' }, ctx);
+    eq(deny.ok, false, '미합류 동료 동행 거부');
+    // 1층 18마리 정화 후 추가 12마리 = 누적 30처치 → 카엘라 합류(정화 1회뿐이어도 30킬 조건 충족)
+    for (let i = 0; i < Rules.floorClearTarget(1); i++) s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'bl5-a' + i }).s;
+    eq(s.rpg.dungeon.comp.joined.kaela, false, '18처치 시점 미합류');
+    for (let i = 0; i < 12; i++) s = go(s, { type: 'DUNGEON_KILL', enemyType: 'skeleton_archer', killId: 'bl5-b' + i }).s;
+    eq(s.rpg.dungeon.kills, 30); eq(s.rpg.dungeon.floorClears[1], 1, '층 정화 횟수는 1회 그대로');
+    eq(s.rpg.dungeon.comp.joined.kaela, true, '누적 30처치로 카엘라 합류');
+    ok(s.rpg.dungeon.story.unseen.includes('kaela_join'));
+  });
+  test('BL6 몬스터 HP 2배 상향 · 공격력 유지 — 체력 위주로 묵직하게', () => {
+    const oldHp = { skeleton_warrior: 46, skeleton_archer: 34, skeleton_champion: 140, corrupted_demon: 88, azgorath: 1250 };
+    const oldDmg = { skeleton_warrior: 9, skeleton_archer: 7, skeleton_champion: 17, corrupted_demon: 14, azgorath: 26 };
+    for (const [k, hp0] of Object.entries(oldHp)) {
+      const e = Rules.ENEMIES[k];
+      const ratio = e.hp / hp0;
+      ok(ratio >= 1.8 && ratio <= 2.2, k + ' HP 배율 ' + ratio.toFixed(2));
+      eq(e.dmg, oldDmg[k], k + ' 공격력 유지');
+    }
+    eq(Rules.ENEMIES.skeleton_warrior.hp, 90); eq(Rules.ENEMIES.skeleton_archer.hp, 66);
+    eq(Rules.ENEMIES.skeleton_champion.hp, 280); eq(Rules.ENEMIES.corrupted_demon.hp, 170); eq(Rules.ENEMIES.azgorath.hp, 2500);
+  });
+  test('BL7 주인공 생존력 보강 — 기본 HP 220·레벨당 +24·방어 7(레벨당 +1) · 물약 45%', () => {
+    const s = fresh(20265);
+    const p1 = Rules.playerStats(s);
+    eq(p1.maxHp, 220); eq(p1.def, 7); eq(p1.atk, 16);
+    const s10 = JSON.parse(JSON.stringify(s)); s10.rpg.chars.asel.xp = 725; // Lv.10
+    const p10 = Rules.playerStats(s10);
+    eq(p10.level, 10);
+    eq(p10.maxHp, 220 + 9 * 24, '레벨당 HP +24');
+    eq(p10.def, 7 + 9, '레벨당 방어 +1');
+    const potion = Rules.DUNGEON_SKILLS.find((sk) => sk.id === 'potion_hp');
+    eq(potion.heal, 0.45, '물약 회복률 45%');
+    ok(Rules.POTION_CHARGES >= 4, '물약 시작 충전');
+  });
+  test('BL8 1층 18마리 솔로 클리어 시뮬레이션 — Lv1 아셀 기본 공격+물약만으로 구역별 18마리 돌파(구 스탯은 실패)', () => {
+    const ENEMY_DEF = { skeleton_warrior: 2, skeleton_archer: 1, skeleton_champion: 5, corrupted_demon: 4, azgorath: 10 };
+    const potionHeal = Rules.DUNGEON_SKILLS.find((sk) => sk.id === 'potion_hp').heal;
+    const spawns = Rules.FLOORS[0].spawns;
+    // 구역(입구 4 · 중앙 6 · 제단 앞 8)을 순서대로 — 구역 안 적이 동시에 공격하는 보수적 모델(스킬·회피·레벨업·동료 없음)
+    const waves = [spawns.slice(0, 4), spawns.slice(4, 10), spawns.slice(10, 18)];
+    eq(waves[0].length, 4); eq(waves[1].length, 6); eq(waves[2].length, 8);
+    eq(waves[0].length + waves[1].length + waves[2].length, 18);
+    const simSolo = (seed, hpMax, def) => {
+      const rng = createRng(seed);
+      const atk = 16, crit = 0.08, critMult = 1.75;
+      let hp = hpMax, pots = Rules.POTION_CHARGES, potT = -99, t = 0;
+      let nextAtk = 0;
+      for (const wave of waves) {
+        const mobs = wave.map((sp) => {
+          const e = Rules.ENEMIES[sp.type];
+          return { type: sp.type, hp: e.hp, dmg: e.dmg, cd: e.atkCd, nextHit: t + 1.0 };
+        });
+        while (mobs.some((m) => m.hp > 0)) {
+          if (t >= nextAtk - 1e-9) {
+            const tgt = mobs.find((m) => m.hp > 0);
+            const roll = Rules.rollDamage(rng, atk, ENEMY_DEF[tgt.type] || 2, { crit, critMult, mult: 1, variance: 0.09 });
+            tgt.hp -= roll.dmg; nextAtk += 0.5;
+            if (tgt.hp <= 0) pots = Math.min(Rules.POTION_CHARGES, pots + 1); // 엔진: 처치 시 물약 1충전
+          }
+          if (hp < hpMax * 0.5 && pots > 0 && t - potT >= 2.5) { hp = Math.min(hpMax, Math.round(hp + hpMax * potionHeal)); pots -= 1; potT = t; }
+          for (const m of mobs) {
+            if (m.hp > 0 && t >= m.nextHit - 1e-9) {
+              hp -= Math.max(1, Math.round(m.dmg - def * 0.5));
+              m.nextHit += m.cd;
+            }
+          }
+          if (hp <= 0) return { survived: false, hp, t };
+          t += 0.05;
+        }
+      }
+      return { survived: true, hp: Math.round(hp), t: Math.round(t * 10) / 10 };
+    };
+    const p = Rules.playerStats(fresh(20266));
+    let minHp = Infinity, times = [];
+    for (let seed = 1; seed <= 12; seed++) {
+      const r = simSolo(seed, p.maxHp, p.def);
+      ok(r.survived, '신 스탯(HP ' + p.maxHp + '·방어 ' + p.def + ') 시드 ' + seed + ' 생존 실패');
+      minHp = Math.min(minHp, r.hp); times.push(r.t);
+    }
+    ok(minHp >= 1, '최소 잔여 HP ' + minHp);
+    ok(Math.max(...times) <= 180, '1층 클리어 시간 180초 이내: ' + Math.max(...times) + '초');
+    // 보강 전 스탯(HP 150·방어 4)으로는 같은 시뮬레이션이 버티지 못한다 — 보강이 실제로 작동함을 대조
+    let oldSurvived = 0;
+    for (let seed = 1; seed <= 24; seed++) if (simSolo(seed, 150, 4).survived) oldSurvived += 1;
+    ok(oldSurvived < 24, '구 스탯(150/4)은 일부 시드에서 쓰러진다: ' + oldSurvived + '/24 생존 — 보강 전에는 버티기 어려움');
+  });
+
+  /* ══════════════════════════════════════════════════════════
+   * Dot #199 리뷰 반영 (2026-12-20) — ① 구세이브 최초 보스 처치 전설 보장 마이그레이션
+   *                                   ② 신캐 4직업 실제 전투 로직 1층 정화 시간·사망·물약 계측
+   *                                   ③ 1층 진행 중 구세이브 이어하기 → 정화·다음 층 진행
+   * ══════════════════════════════════════════════════════════ */
+  test('BL9 구세이브 최초 보스 처치 전설 보장 마이그레이션 — 신규 false · 구세이브 미처치 false · 구세이브 처치 완료 true · 재접속 유지', () => {
+    // ① 신규 세이브 — 플래그는 false, 정규화해도 false
+    const dgNew = Schema.createDungeonState();
+    eq(dgNew.bossFirstKillLegendary, false, '신규 세이브 기본 false');
+    eq(Schema.normalizeDungeon(dgNew).bossFirstKillLegendary, false, '신규 세이브 정규화 false');
+    // ② 구세이브 미처치 — 새 필드가 없는 구세이브(1층에서 3마리만 처치) → false, floorClears 기본값
+    let sTodo = go(fresh(20301), { type: 'ENTER_DUNGEON' }).s;
+    for (let i = 0; i < 3; i += 1) sTodo = go(sTodo, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'bl9-todo-' + i }).s;
+    const rawTodo = JSON.parse(JSON.stringify(sTodo.rpg.dungeon));
+    delete rawTodo.floorClears; delete rawTodo.bossFirstKillLegendary;
+    const normTodo = Schema.normalizeDungeon(rawTodo);
+    eq(normTodo.bossFirstKillLegendary, false, '② 구세이브 미처치 — false');
+    eq(normTodo.floorClears[1] + normTodo.floorClears[2] + normTodo.floorClears[3], 0, '② 구세이브 floorClears 기본 0');
+    // ②-b 구세이브 미처치에서 첫 아즈고라스 처치 → 전설 확정 1회 보장 + 플래그 true
+    {
+      let sm = JSON.parse(JSON.stringify(sTodo)); sm.rpg.dungeon = normTodo;
+      sm = go(sm, { type: 'DUNGEON_TO_VILLAGE' }).s;
+      sm = go(sm, { type: 'DUNGEON_WARP', floor: 3 }).s;
+      sm = go(sm, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'bl9-todo-boss1' }).s;
+      eq(sm.rpg.dungeon.bossFirstKillLegendary, true, '②-b 구세이브 미처치 — 첫 처치 보장 사용');
+      ok(sm.rpg.dungeon.activeRun.pendingDrops.some((d) => d.grade === 'legendary'), '②-b 구세이브 미처치 — 첫 처치 전설 확정');
+    }
+    // ③ 구세이브 처치 완료 — 실제 3층 레이드 승리 세이브에서 새 필드를 지우면(구세이브 모양) true 로 이관
+    let sClear = go(fresh(20302), { type: 'ENTER_DUNGEON', raid: true }).s;
+    sClear = go(sClear, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'bl9-clear-boss' }).s;
+    sClear = go(sClear, { type: 'DUNGEON_VICTORY' }).s;
+    eq(sClear.rpg.dungeon.clears, 1, '전제 — 아즈고라스 처치 1회');
+    const rawClear = JSON.parse(JSON.stringify(sClear.rpg.dungeon));
+    delete rawClear.floorClears; delete rawClear.bossFirstKillLegendary;
+    const normClear = Schema.normalizeDungeon(rawClear);
+    eq(normClear.bossFirstKillLegendary, true, '③ 구세이브 처치 완료 — true 로 이관');
+    // 처치 흔적 각각 단독으로도 true (실제 세이브에 남는 필드 전수)
+    const only = (patch) => { const d = JSON.parse(JSON.stringify(rawTodo)); Object.assign(d, patch); return Schema.normalizeDungeon(d).bossFirstKillLegendary; };
+    eq(only({ clears: 1 }), true, '흔적 clears>0');
+    eq(only({ bossKills: 1 }), true, '흔적 bossKills>0');
+    eq(only({ floorClears: { 1: 0, 2: 0, 3: 1 } }), true, '흔적 floorClears[3]>0');
+    eq(only({ story: { seen: ['ending_cleanse'], choices: {}, unseen: [] } }), true, '흔적 story.seen ending_cleanse');
+    eq(only({ story: { seen: [], choices: {}, unseen: ['ending_cleanse'] } }), true, '흔적 story.unseen ending_cleanse');
+    eq(only({ activeRun: { id: 'bl9-run', floor: 3, bossDefeated: true, victory: false } }), true, '흔적 activeRun.bossDefeated');
+    eq(only({}), false, '흔적 없음 — false');
+    // 새 스키마의 명시적 false 는 유지(신규 세이브 불변)
+    eq(Schema.normalizeDungeon({ ...rawClear, bossFirstKillLegendary: false }).bossFirstKillLegendary, false, '명시적 false 유지');
+    // ③-b 이관된 구세이브 재도전 — 최초 보장을 다시 주지 않는다(18% 확률만): 반복 처치 20회 중 비(非)전설 드롭 존재
+    {
+      let sr = JSON.parse(JSON.stringify(sClear)); sr.rpg.dungeon = JSON.parse(JSON.stringify(normClear));
+      sr = go(sr, { type: 'DUNGEON_TO_VILLAGE' }).s;
+      sr = go(sr, { type: 'DUNGEON_WARP', floor: 3 }).s;
+      let rare = 0, legend = 0;
+      for (let i = 0; i < 20; i += 1) {
+        sr = go(sr, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'bl9-mig-re-' + i }).s;
+        const drops = sr.rpg.dungeon.activeRun.pendingDrops;
+        const g = drops[drops.length - 1].grade;
+        if (g === 'legendary') legend += 1; else rare += 1;
+        sr.rpg.dungeon.activeRun.pendingDrops = [];
+      }
+      ok(rare >= 1, '이관된 구세이브 재도전은 전설 확정이 반복되지 않음(비전설 ' + rare + '·전설 ' + legend + '/20)');
+      ok(legend >= 1 && legend <= 12, '이관 후에도 보스 전설 확률(18%) 유지: ' + legend + '/20');
+      eq(sr.rpg.dungeon.bossFirstKillLegendary, true, '재도전 후에도 플래그 true 유지');
+    }
+    // ④ 재접속 후 유지 — Save → Load → normalizeDungeon(그리고 이어하기)에서 그대로
+    cleanSaveSlots();
+    try {
+      const stMig = JSON.parse(JSON.stringify(sClear)); stMig.rpg.dungeon = JSON.parse(JSON.stringify(normClear));
+      Save.save(stMig);
+      const reloadMig = Save.load();
+      eq(Schema.normalizeDungeon(reloadMig.rpg.dungeon).bossFirstKillLegendary, true, '④ 구세이브 처치 완료 — 재접속 후 true 유지');
+      const contMig = applyContinue(reloadMig, () => fresh(20302).rpg, ctx);
+      eq(contMig.rpg.dungeon.bossFirstKillLegendary, true, '④ 이어하기(거점 마을 복귀) 후에도 true 유지');
+      eq(Schema.normalizeDungeon(Schema.normalizeDungeon(normClear)).bossFirstKillLegendary, true, '이관 멱등(두 번 정규화해도 true)');
+      // 신규 세이브 — 재접속 후 false 유지
+      const stNew = fresh(20303); stNew.rpg.heroClass = 'warrior';
+      Save.save(stNew); const reloadNew = Save.load();
+      eq(Schema.normalizeDungeon(reloadNew.rpg.dungeon).bossFirstKillLegendary, false, '④ 신규 세이브 — 재접속 후 false 유지');
+      // 구세이브 미처치 — 재접속 후 false 유지, 이후 첫 처치에서 보장 1회
+      const stTodo = JSON.parse(JSON.stringify(sTodo)); stTodo.rpg.dungeon = JSON.parse(JSON.stringify(normTodo));
+      Save.save(stTodo); const reloadTodo = Save.load();
+      let sm2 = reloadTodo; sm2 = go(sm2, { type: 'DUNGEON_TO_VILLAGE' }).s;
+      sm2 = go(sm2, { type: 'DUNGEON_WARP', floor: 3 }).s;
+      sm2 = go(sm2, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'bl9-todo-boss2' }).s;
+      eq(Schema.normalizeDungeon(reloadTodo.rpg.dungeon).bossFirstKillLegendary, false, '④ 구세이브 미처치 — 재접속 후 false 유지');
+      eq(sm2.rpg.dungeon.bossFirstKillLegendary, true, '④ 재접속 후 첫 처치에서 보장 사용');
+      ok(sm2.rpg.dungeon.activeRun.pendingDrops.some((d) => d.grade === 'legendary'), '④ 재접속 후 첫 처치 전설 확정');
+    } finally { cleanSaveSlots(); }
+  });
+  test('BL10 신캐 4직업 실제 전투 로직 1층 정화 — 진입→18마리 정화 시간·사망·물약 사용 계측(hunt=본편 자동사냥 규칙 · basic=기본 공격만)', () => {
+    // 계측 결과(2026-12-20 · 시드 7/21/42): hunt 7.8~12.1초 · basic 13.1~25.5초, 4직업 전부 생존·정화 성공, HP 물약 basic에서 최대 1회.
+    //   → 120초 초과·직업 사망 없음 → 주인공 기본 공격력(16)·1층 스켈레톤 HP 는 보정하지 않고 유지한다(리뷰 2 보정 조건 미해당).
+    const table = {};
+    const CLASS_KO = { warrior: '전사', mage: '마법사', rogue: '암살자', ranger: '궁수' };
+    const seeds = [7, 21, 42];
+    for (const cls of Rules.HERO_CLASS_ORDER) {
+      for (const policy of ['hunt', 'basic']) {
+        const rows = [];
+        for (const seed of seeds) {
+          const r = simulateFloor1(ctx, { cls, seed, policy });
+          const tag = CLASS_KO[cls] + '(' + cls + ')/' + policy + ' 시드 ' + seed;
+          ok(r.cleared, tag + ' 1층 정화 실패 — 생존 ' + r.survived + ' 처치 ' + r.kills + '/' + Rules.floorClearTarget(1) + ' ' + r.timeSec + '초');
+          ok(r.survived, tag + ' 사망 — ' + r.timeSec + '초 처치 ' + r.kills);
+          ok(r.timeSec > 0 && r.timeSec <= 120, tag + ' 1층 정화 시간 120초 초과: ' + r.timeSec + '초');
+          // FSM 검증 — 층 정화·층별 정화 횟수·전리품·원정 계측(피격·물약)이 실제 전투 기록과 일치
+          const run = r.state.rpg.dungeon.activeRun;
+          eq(run.killed, Rules.floorClearTarget(1), tag + ' 처치 수 = 1층 정화 목표 18');
+          eq(run.floorCleared, true, tag + ' floorCleared');
+          eq(r.floorClears1, 1, tag + ' floorClears[1] 증가 1회');
+          eq(r.state.rpg.dungeon.kills, Rules.floorClearTarget(1), tag + ' 누적 처치 18');
+          ok(r.pendingDrops > 0, tag + ' 전리품 드롭 기록');
+          eq(r.runPotions, r.potionsUsed, tag + ' FSM 물약 사용 계측 일치');
+          eq(r.runHits, r.hitsTaken, tag + ' FSM 피격 계측 일치');
+          // 정화 후 다음 층 진행 가능
+          const down = reduce(r.state, { type: 'DUNGEON_DESCEND' }, ctx);
+          ok(down.ok, tag + ' 정화 후 2층 하강 거부: ' + (down.reason || ''));
+          eq(down.state.rpg.dungeon.activeRun.floor, 2, tag + ' 2층 진입');
+          rows.push({ seed, timeSec: r.timeSec, survived: r.survived, potionsUsed: r.potionsUsed, hpPotionsUsed: r.hpPotionsUsed, mpPotionsUsed: r.mpPotionsUsed, hitsTaken: r.hitsTaken, hpLeft: r.hp, maxHp: r.maxHp, level: r.level });
+        }
+        table[cls + '/' + policy] = rows;
+      }
+    }
+    // 기본 공격만으로도 1층 18마리(총 HP 1,904)가 한두 방에 사라지지 않는다 — 기본 공격 템포 하한(10초 이상)
+    for (const cls of Rules.HERO_CLASS_ORDER) {
+      const minSec = Math.min(...table[cls + '/basic'].map((r) => r.timeSec));
+      ok(minSec >= 10, CLASS_KO[cls] + ' 기본 공격만 1층 정화 ' + minSec + '초 — 1층 18마리 템포가 너무 짧음');
+    }
+    if (typeof window !== 'undefined') window.__BL10 = table;
+  });
+  test('BL11 1층 진행 중 구세이브 이어하기 — 구세이브 저장→이어하기·직접 정규화 모두 오류 없이 1층 정화·2층 진행', () => {
+    cleanSaveSlots();
+    try {
+      // 구세이브(적 수 변경 전) 모양: 새 필드 없음, 1층에서 5마리 처치(e1..e5) 후 중단
+      let s = go(fresh(20311), { type: 'ENTER_DUNGEON' }).s;
+      const runId0 = s.rpg.dungeon.activeRun.id;
+      for (let i = 0; i < 5; i += 1) {
+        s = go(s, { type: 'DUNGEON_KILL', enemyType: Rules.FLOORS[0].spawns[i].type, killId: runId0 + ':1:e' + (i + 1) }).s;
+      }
+      eq(s.rpg.dungeon.activeRun.killed, 5, '전제 — 구세이브 1층 5마리 처치');
+      const kBefore = s.rpg.dungeon.kills;
+      const legacy = JSON.parse(JSON.stringify(s));
+      delete legacy.rpg.dungeon.floorClears; delete legacy.rpg.dungeon.bossFirstKillLegendary;
+      legacy.rpg.heroClass = 'warrior';
+      // ① 이어하기(Save → applyContinue) — 거점 마을로 안전 복귀, 진행·누적 처치 보존, 새 필드는 기본값
+      Save.save(legacy);
+      const cont = applyContinue(Save.load(), () => fresh(20311).rpg, ctx);
+      eq(cont.phase, 'DUNGEON', '이어하기 후 던전 페이즈');
+      eq(cont.rpg.dungeon.activeRun.floor, 0, '이어하기 후 거점 마을 복귀');
+      eq(cont.rpg.dungeon.kills, kBefore, '이어하기 — 누적 처치 보존');
+      const contNorm = Schema.normalizeDungeon(cont.rpg.dungeon);
+      eq(contNorm.bossFirstKillLegendary, false, '이어하기 — 미처치 세이브 최초 보장 미사용');
+      eq(contNorm.floorClears[1], 0, '이어하기 — floorClears 기본 0');
+      // 마을 포탈로 1층 재진입 → 실제 전투(자동사냥 규칙)로 18마리 정화 → 2층 하강
+      const warp = go(cont, { type: 'DUNGEON_WARP', floor: 1 });
+      eq(warp.s.rpg.dungeon.activeRun.floor, 1, '1층 재진입');
+      eq(warp.s.rpg.dungeon.bossFirstKillLegendary, false, '1층 재진입 — 최초 보장 미사용 유지');
+      const r1 = simulateFloor1(ctx, { cls: 'warrior', seed: 20311, policy: 'hunt', state: warp.s });
+      ok(r1.cleared && r1.survived, '이어하기 후 1층 정화 — ' + r1.timeSec + '초 생존 ' + r1.survived + ' 처치 ' + r1.kills + ' 거부 ' + r1.rejectedKills);
+      eq(r1.state.rpg.dungeon.activeRun.floorCleared, true, '이어하기 후 floorCleared');
+      eq(r1.floorClears1, 1, '이어하기 후 floorClears[1] = 1');
+      const down1 = reduce(r1.state, { type: 'DUNGEON_DESCEND' }, ctx);
+      ok(down1.ok, '이어하기 후 2층 하강 거부: ' + (down1.reason || ''));
+      eq(down1.state.rpg.dungeon.activeRun.floor, 2, '이어하기 후 2층 진입');
+      // ② 구세이브 진행 중 원정을 직접 정규화해 그대로 잇는 경우 — 구 killedIds(e1..e5) 와 새 적 id 가 겹쳐도 오류 없이 정화
+      const direct = JSON.parse(JSON.stringify(legacy));
+      direct.rpg.dungeon = Schema.normalizeDungeon(JSON.parse(JSON.stringify(legacy.rpg.dungeon)));
+      eq(direct.rpg.dungeon.activeRun.floor, 1, '직접 정규화 — 1층 원정 유지');
+      eq(direct.rpg.dungeon.activeRun.killed, 5, '직접 정규화 — 처치 5 유지');
+      const r2 = simulateFloor1(ctx, { cls: 'warrior', seed: 20312, policy: 'hunt', state: direct });
+      ok(r2.cleared && r2.survived, '진행 중 구세이브 계속 — ' + r2.timeSec + '초 생존 ' + r2.survived + ' 처치 ' + r2.kills + ' 거부 ' + r2.rejectedKills);
+      eq(r2.state.rpg.dungeon.activeRun.killed, Rules.floorClearTarget(1), '구세이브 계속 — 처치 18 도달');
+      eq(r2.state.rpg.dungeon.activeRun.floorCleared, true, '구세이브 계속 — floorCleared');
+      eq(r2.floorClears1, 1, '구세이브 계속 — floorClears[1] = 1');
+      const down2 = reduce(r2.state, { type: 'DUNGEON_DESCEND' }, ctx);
+      ok(down2.ok, '구세이브 계속 — 2층 하강 거부: ' + (down2.reason || ''));
+      eq(down2.state.rpg.dungeon.activeRun.floor, 2, '구세이브 계속 — 2층 진입');
+    } finally { cleanSaveSlots(); }
   });
 
   const passed = results.filter((r) => r.ok).length;

@@ -274,11 +274,41 @@ function joinCompanion(s, id, effects) {
   return true;
 }
 
-/** 3층 심연 제단 첫 진입 — 발렌 합류 + 3막 서사·보스 로어 해금. */
+/** 2026-12-20 밸런스 개편 — 스토리 동료 지연 합류 판정(조건은 rules.STORY_RECRUIT).
+ *  카엘라: 1층 2회 정화 또는 누적 30처치 · 세라: 2층 2회 정화 · 발렌: 3층(아즈고라스) 1회 돌파 후 재도전(3층 재진입). */
+function maybeJoinStoryCompanions(s, effects, opts = {}) {
+  let dg = ensureDungeon(s);
+  const fc = dg.floorClears || { 1: 0, 2: 0, 3: 0 };
+  const rec = Dungeon.STORY_RECRUIT || {};
+  if (!dg.comp.joined.kaela && ((fc[1] || 0) >= (rec.kaela ? rec.kaela.floorClears : 2) || (dg.kills || 0) >= (rec.kaela ? rec.kaela.totalKills : 30))) {
+    joinCompanion(s, 'kaela', effects);
+    dg = ensureDungeon(s);
+  }
+  if (!dg.comp.joined.sera && (fc[2] || 0) >= (rec.sera ? rec.sera.floorClears : 2)) {
+    joinCompanion(s, 'sera', effects);
+    dg = ensureDungeon(s);
+  }
+  if (!dg.comp.joined.valen && opts.floor3Entry === true && (dg.clears || 0) >= (rec.valen ? rec.valen.clearsBefore : 1)) {
+    joinCompanion(s, 'valen', effects);
+    dg = ensureDungeon(s);
+  }
+  return dg;
+}
+
+/** 3층 보스 레이드 기본 동료(리아·코르반) 합류 — 3층 진입에서만 부른다. */
+function joinRaidBaseAllies(s, effects) {
+  for (const id of Dungeon.RAID_BASE_ALLIES) {
+    if (guildOf(s).roster[id]) continue;
+    joinBaseAlly(s, id, effects);
+  }
+}
+
+/** 3층 심연 제단 진입 — 3막 서사·보스 로어 해금 + 레이드 기본 동료 합류 + (돌파 후 재도전이면) 발렌 합류. */
 function enterAbyssStory(s, effects) {
   unlockStory(s, 'floor3_enter', effects);
-  joinCompanion(s, 'valen', effects);
   unlockStory(s, 'azgorath_encounter', effects);
+  joinRaidBaseAllies(s, effects);
+  maybeJoinStoryCompanions(s, effects, { floor3Entry: true });
 }
 
 /** 동료·용병에게 경험치 — 스토리 동료 성장(레벨)에 반영. */
@@ -865,7 +895,7 @@ function resolveFloorWorldEvent(s, dg, run, rng, floor, effects) {
         }
         if (claim.loot.itemTier) {
           const dropId = WE.makeEventId('dg', ++dg.seq, 'evt');
-          const loot = Dungeon.rollKillLoot(rng, claim.loot.itemTier === 'legendary' ? 'azgorath' : 'skeleton_champion', { luck: 0, level: playerLevelOf(s), dropId });
+          const loot = Dungeon.rollKillLoot(rng, claim.loot.itemTier === 'legendary' ? 'azgorath' : 'skeleton_champion', { luck: 0, level: playerLevelOf(s), dropId, guaranteeLegendary: claim.loot.itemTier === 'legendary' });
           pushPendingDrop(run, { enemyType: 'secret_room', silver: 0, stones: 0, itemId: loot.itemId, grade: loot.grade, legend: loot.legend, gemId: loot.gemId });
         }
         effects.push({ type: 'DUNGEON_WORLD_EVENT', kind: 'secret_room', shrineId: claim.loot.shrineId || null, silver: claim.loot.silver });
@@ -887,7 +917,7 @@ function resolveFloorWorldEvent(s, dg, run, rng, floor, effects) {
       g = WE.advanceGoblinTurn(g);
     }
     if (reward) {
-      const loot = Dungeon.rollKillLoot(rng, g.defeated && reward.itemTier === 'legendary' ? 'azgorath' : reward.itemTier ? 'skeleton_champion' : 'skeleton_warrior', { luck: 0, level: playerLevelOf(s), dropId: reward.itemTier ? WE.makeEventId('dg', ++dg.seq, 'evt') : null });
+      const loot = Dungeon.rollKillLoot(rng, g.defeated && reward.itemTier === 'legendary' ? 'azgorath' : reward.itemTier ? 'skeleton_champion' : 'skeleton_warrior', { luck: 0, level: playerLevelOf(s), dropId: reward.itemTier ? WE.makeEventId('dg', ++dg.seq, 'evt') : null, guaranteeLegendary: reward.itemTier === 'legendary' });
       pushPendingDrop(run, { enemyType: 'treasure_goblin', silver: reward.silver, stones: 0, itemId: reward.itemTier ? loot.itemId : null, grade: reward.itemTier || null, legend: reward.itemTier ? loot.legend : null, gemId: reward.itemTier ? loot.gemId : null });
       effects.push({ type: 'DUNGEON_WORLD_EVENT', kind: 'treasure_goblin', silver: reward.silver });
       pushLedger(s, '[심연] 돌발 조우 · 보물 고블린 처치 — 은화 +' + reward.silver, { kind: 'dungeon', net: 0 });
@@ -1335,7 +1365,7 @@ export function can(state, intent, ctx) {
       if (comp && !dg.comp.joined[id]) return { ok: false, reason: '아직 합류하지 않은 동료입니다.' };
       const activeAll = [...dg.comp.active, ...dg.merc.active];
       if (!activeAll.includes(id) && activeAll.length >= Dungeon.MAX_ACTIVE_EXTRA) {
-        return { ok: false, reason: '동행은 기본 3인 외 최대 ' + Dungeon.MAX_ACTIVE_EXTRA + '명(원정대 ' + Dungeon.MAX_PARTY + '인)까지입니다.' };
+        return { ok: false, reason: '동행은 아셀 외 최대 ' + Dungeon.MAX_ACTIVE_EXTRA + '명(원정대 최대 ' + Dungeon.MAX_PARTY + '인)까지입니다.' };
       }
       return { ok: true };
     }
@@ -1918,7 +1948,10 @@ export function reduce(state, intent, ctx) {
       // 전설 아이템은 드롭 고유 uid(makeDropId)로 발급한다 — 재발급·중복 지급 방지.
       dg.seq = Math.max(0, Math.floor(Number(dg.seq) || 0)) + 1;
       const dropUid = Dungeon.MUSE.Legendary.makeDropId('dg', dg.seq);
-      const loot = Dungeon.rollKillLoot(rng, enemy.type, { luck: Prog.lootLuck(s), level: playerLevelOf(s), dropId: dropUid });
+      // 첫 아즈고라스 처치 1회만 전설 보장 — 이후 반복 파밍은 18% 확률(rules.DROP_TABLES.boss).
+      const firstBossGuarantee = enemy.boss && !dg.bossFirstKillLegendary;
+      const loot = Dungeon.rollKillLoot(rng, enemy.type, { luck: Prog.lootLuck(s), level: playerLevelOf(s), dropId: dropUid, guaranteeLegendary: firstBossGuarantee });
+      if (firstBossGuarantee) dg.bossFirstKillLegendary = true;
       run.dropSeq += 1;
       const drop = {
         id: 'd' + run.dropSeq, killId, enemyType: enemy.type, silver: loot.silver, stones: loot.stones,
@@ -1938,6 +1971,10 @@ export function reduce(state, intent, ctx) {
         run.victoryDrops = [];
       }
       else if (run.floor > 0 && run.floor < Dungeon.FLOOR_COUNT && run.killed >= (run.field != null ? Dungeon.clearTargetForRun(run) : Dungeon.floorClearTarget(run.floor))) run.floorCleared = true;
+      // 2026-12-20 밸런스 — 던전 층(1·2층)을 새로 정화한 순간 1회만 층별 정화 횟수를 누적한다(스토리 동료 지연 합류 조건).
+      if (run.field == null && run.floorCleared && !wasCleared && run.floor >= 1 && run.floor <= 2) {
+        dg.floorClears[run.floor] = Math.max(0, Math.floor(Number(dg.floorClears[run.floor]) || 0)) + 1;
+      }
       // First Blood Moor clear: one class-appropriate common item per save (main af71835).
       // Apply it in the same reducer transition as the persistent receipt, not as a ground drop.
       if (run.field === 0 && !wasCleared && run.floorCleared && !dg.bloodMoorFirstClearRewarded) {
@@ -1956,9 +1993,8 @@ export function reduce(state, intent, ctx) {
       const ups = Prog.grantXp(s, { asel: xp, lia: Math.round(xp * 0.6), korban: Math.round(xp * 0.6) });
       for (const up of ups) effects.push({ type: 'LEVEL_UP', id: up.id, lv: up.after, skills: up.newSkills });
       grantCompanionXp(s, xp * 0.8);
-      // 스토리 동료 합류 — 1층 정화 → 카엘라, 2층 정화 → 세라.
-      if (run.floorCleared && run.floor === 1) joinCompanion(s, 'kaela', effects);
-      else if (run.floorCleared && run.floor === 2) joinCompanion(s, 'sera', effects);
+      // 스토리 동료 지연 합류 — 카엘라(1층 2회 정화/누적 30처치) · 세라(2층 2회 정화). 발렌은 3층 재도전(enterAbyssStory).
+      maybeJoinStoryCompanions(s, effects);
       // grantCompanionXp·joinCompanion 내부 ensureDungeon 이 s.rpg.dungeon·activeRun 을 새 객체로 정규화하므로 최신 참조를 다시 잡는다.
       const dgNow = ensureDungeon(s);
       run = dgNow.activeRun;
@@ -2070,9 +2106,7 @@ export function reduce(state, intent, ctx) {
         if (run.floor === 1) syncGateActBoss(s, 'boss_andariel');
         else if (run.floor === 2) syncGateActBoss(s, 'boss_duriel');
       }
-      // 솔로 시작 → 동료 순차 합류: 1층 탐험 중(2번째 처치)에 리아, 1층 정화 시 코르반.
-      if (run.floor === 1 && run.killed >= 2 && !guildOf(s).roster.lia) joinBaseAlly(s, 'lia', effects);
-      if (run.floorCleared && run.floor === 1 && !guildOf(s).roster.korban) joinBaseAlly(s, 'korban', effects);
+      // 2026-12-20 밸런스 개편 — 기본 동료(리아·코르반)는 1층·2층에서 자동 합류하지 않는다(3층 보스 레이드 전용: enterAbyssStory).
       // 심연 균열 — 고른 단계의 1층을 정화하면 completionId 원장으로 1회만 정산한다.
       if (run.origin === 'rift' && run.riftStage && run.floorCleared && !run.riftCleared) {
         const gg = guildOf(s);
@@ -2084,7 +2118,7 @@ export function reduce(state, intent, ctx) {
           if (rr.reward.essence > 0) dgNow.materials.abyss_essence += rr.reward.essence;
           if (rr.reward.legendary) {
             const dropId = Dungeon.MUSE.Legendary.makeDropId('dg', ++dgNow.seq);
-            const rl = Dungeon.rollKillLoot(rng, 'azgorath', { luck: Prog.lootLuck(s) + Dungeon.guildLuckBonus(s), level: playerLevelOf(s), dropId });
+            const rl = Dungeon.rollKillLoot(rng, 'azgorath', { luck: Prog.lootLuck(s) + Dungeon.guildLuckBonus(s), level: playerLevelOf(s), dropId, guaranteeLegendary: true });
             pushPendingDrop(run, { enemyType: 'rift_milestone', silver: 0, stones: 0, itemId: rl.legend ? null : rl.itemId, grade: rl.grade, legend: rl.legend, gemId: rl.gemId });
           }
           s.rpg.guild = gg;
@@ -2202,8 +2236,7 @@ export function reduce(state, intent, ctx) {
         if (gg.b6.hardcore.active) B6.b6HardcoreEvent(gg, { type: 'advance', depth: Math.max(1, Math.floor(Number(run.floor) || 1)), turnsUsed: 1 });
         s.rpg.guild = gg;
       }
-      // 솔로 시작 → 동료 순차 합류: 2층 진입 시 코르반.
-      if (run.floor >= 2 && !guildOf(s).roster.korban) joinBaseAlly(s, 'korban', effects);
+      // 2026-12-20 밸런스 — 2층 진입만으로 코르반이 자동 합류하지 않는다(기본 동료는 3층 보스 레이드 전용).
       pushLedger(s, '[심연] ' + run.floor + '층 진입 · ' + cfg.name + ' — ' + cfg.sub, { kind: 'dungeon', net: 0 });
       effects.push({ type: 'DUNGEON_DESCEND_RESULT', floor: run.floor, name: cfg.name });
       effects.push({ type: 'SFX', id: 'descend' });
@@ -2449,8 +2482,8 @@ export function reduce(state, intent, ctx) {
       dg.bestFloor = Math.max(dg.bestFloor, f);
       const cfg = Dungeon.floorConfig(f);
       if (f === 1) unlockStory(s, 'floor1_enter', effects);
-      else if (f === 2) { unlockStory(s, 'floor2_enter', effects); if (!guildOf(s).roster.korban) joinBaseAlly(s, 'korban', effects); }
-      else if (f === 3) { enterAbyssStory(s, effects); if (!guildOf(s).roster.korban) joinBaseAlly(s, 'korban', effects); }
+      else if (f === 2) unlockStory(s, 'floor2_enter', effects);
+      else if (f === 3) enterAbyssStory(s, effects);
       pushLedger(s, '[심연] 심연의 규열 포탈 → ' + f + '층 ' + cfg.name, { kind: 'dungeon', net: 0 });
       effects.push({ type: 'DUNGEON_DESCEND_RESULT', floor: f, name: cfg.name });
       effects.push({ type: 'SFX', id: 'portal' });

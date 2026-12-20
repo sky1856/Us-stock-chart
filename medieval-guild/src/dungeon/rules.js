@@ -212,7 +212,11 @@ export function equippedGearStats(dungeon) {
 }
 
 /* ── 플레이어 스탯 — 성장(레벨)·무역 장비·심연 장비가 전부 반영된다 ── */
-export const PLAYER_BASE = Object.freeze({ hp: 150, mp: 90, atk: 16, def: 4, crit: 0.08, critMult: 1.75, moveSpeed: 7.4 });
+// 사용자 피드백(2026-12-20) — "주인공도 몇 대 맞으면 죽더라": 기본 HP 150→220(+47%) · 레벨당 HP +14→+24 · 기본 방어 4→7.
+// (동료 축소·적 수/체력 2배 증가에 맞춘 생존력 보강. 레벨 성장은 item_compare_score.js 사본도 함께 갱신한다.)
+export const PLAYER_BASE = Object.freeze({ hp: 220, mp: 90, atk: 16, def: 7, crit: 0.08, critMult: 1.75, moveSpeed: 7.4 });
+export const PLAYER_HP_PER_LEVEL = 24;
+export const PLAYER_DEF_PER_LEVEL = 1;
 // Batch 5 — 실기기 피드백 '이동이 너무 빠르다': 플레이어 이동 속도만 기존의 68%로 낮춰 묵직한 디아블로 감각(패시브·부적 상한은 그대로).
 export const PLAYER_SPEED_SCALE = 0.68;
 
@@ -249,10 +253,10 @@ export function playerStats(state) {
   const blessAtkPct = b6bless === 'atk10' ? 10 : 0;
   const bagLife = num(b6cp.bag && b6cp.bag.charmLife), bagMana = num(b6cp.bag && b6cp.bag.charmMana);
   const suHp = num(b6su.hp), suMp = num(b6su.mp), suAtk = num(b6su.atk), suDef = num(b6su.def), suCrit = num(b6su.crit), suSpeed = num(b6su.speed);
-  const maxHp = Math.round((PLAYER_BASE.hp + hc.hp + (lvl - 1) * 14 + num(trade.def) * 2 + dg.hp + num(achB.hp) + num(pas.hp) + num(advB.hp) + num(charmS.life) + suHp + bagLife + num(b6sk.hp)) * (1 + num(sm.maxHpPct) + num(pas.hpPct) / 100 + num(b6sy.maxHpPct) / 100));
+  const maxHp = Math.round((PLAYER_BASE.hp + hc.hp + (lvl - 1) * PLAYER_HP_PER_LEVEL + num(trade.def) * 2 + dg.hp + num(achB.hp) + num(pas.hp) + num(advB.hp) + num(charmS.life) + suHp + bagLife + num(b6sk.hp)) * (1 + num(sm.maxHpPct) + num(pas.hpPct) / 100 + num(b6sy.maxHpPct) / 100));
   const maxMp = Math.round((PLAYER_BASE.mp + hc.mp + (lvl - 1) * 6 + dg.mp + num(pas.mp) + num(charmS.mana) + suMp + bagMana + num(b6sk.mp)) * (1 + num(pas.mpPct) / 100));
   const atk = Math.round((PLAYER_BASE.atk + hc.atk + (lvl - 1) * 1.5 + num(trade.atk) * 0.6 + dg.atk + num(forge.atk) + num(achB.atk) + num(beB.dmgBonusPct) + num(advB.atk) + suAtk + num(b6sk.atk)) * (1 + num(sm.atkPct) + num(pas.atkPct) / 100 + num(relicT.attackPct) / 100 + num(b6sy.attackPct) / 100 + blessAtkPct / 100));
-  const def = Math.round((PLAYER_BASE.def + hc.def + (lvl - 1) * 0.8 + num(trade.def) * 0.5 + dg.def + num(forge.def) + num(achB.def) + num(advB.def) + suDef + num(b6sk.def)) * (1 + num(sm.defPct) + num(pas.defPct) / 100 + num(b6sy.defensePct) / 100) * guard * Math.max(0.5, 1 - num(relicT.curseDefPct) / 100));
+  const def = Math.round((PLAYER_BASE.def + hc.def + (lvl - 1) * PLAYER_DEF_PER_LEVEL + num(trade.def) * 0.5 + dg.def + num(forge.def) + num(achB.def) + num(advB.def) + suDef + num(b6sk.def)) * (1 + num(sm.defPct) + num(pas.defPct) / 100 + num(b6sy.defensePct) / 100) * guard * Math.max(0.5, 1 - num(relicT.curseDefPct) / 100));
   const crit = clamp(PLAYER_BASE.crit + hc.crit + dg.crit + num(sm.critPct) + num(achB.critRate) + num(pas.critChance) / 100 + advCrit + suCrit + num(b6sk.crit) + num(b6sy.critChancePct) / 100, 0, 0.75);
   const moveSpeed = (PLAYER_BASE.moveSpeed + hc.speed + Math.min(2.4, dg.speed * 0.55) + num(sm.spdPct) * 2 + num(advB.speed) * 0.35 + suSpeed + num(b6sk.speed)) * (1 + num(pas.speedPct) / 100 + num(charmS.moveSpeed) / 100 + num(b6sy.moveSpeedPct) / 100) * Math.max(0.6, 1 - num(relicT.curseSpeedPct) / 100);
   return {
@@ -501,60 +505,86 @@ export function incomingDamage(raw, rt, def = 0) {
   return dmg;
 }
 
-/* ── 적 5종 ─────────────────────────────────────────────── */
+/* ── 적 5종 ───────────────────────────────────────────────
+   사용자 피드백(2026-12-20) — "몹들이 금방 죽더라": 체력 위주로 약 2배 상향(공격력 dmg 는 유지). */
 export const ENEMIES = Object.freeze({
-  skeleton_warrior: Object.freeze({ type: 'skeleton_warrior', en: 'SKELETON WARRIOR', ko: '스켈레톤 전사', lvl: 12, hp: 46, dmg: 9, speed: 2.7, range: 1.9, atkCd: 1.45, xp: 12, radius: 0.55, drop: 'skeleton', ranged: false, elite: false, boss: false }),
-  skeleton_archer: Object.freeze({ type: 'skeleton_archer', en: 'SKELETON ARCHER', ko: '스켈레톤 궁수', lvl: 12, hp: 34, dmg: 7, speed: 2.3, range: 9, keepDist: 6, atkCd: 2.1, xp: 12, radius: 0.5, drop: 'skeleton', ranged: true, elite: false, boss: false }),
-  skeleton_champion: Object.freeze({ type: 'skeleton_champion', en: 'SKELETON CHAMPION', ko: '스켈레톤 챔피언', lvl: 24, hp: 140, dmg: 17, speed: 2.35, range: 2.6, atkCd: 1.8, xp: 35, radius: 0.8, drop: 'champion', ranged: false, elite: true, boss: false }),
-  corrupted_demon: Object.freeze({ type: 'corrupted_demon', en: 'CORRUPTED DEMON', ko: '타락한 악마', lvl: 20, hp: 88, dmg: 14, speed: 3.3, range: 2.2, atkCd: 1.35, xp: 24, radius: 0.65, drop: 'demon', ranged: false, elite: false, boss: false }),
-  azgorath: Object.freeze({ type: 'azgorath', en: 'AZGORATH, LORD OF THE BURNING ABYSS', ko: '불타는 심연의 군주 아즈고라스', lvl: 60, hp: 1250, dmg: 26, speed: 2.2, range: 4.8, atkCd: 2.3, xp: 220, radius: 1.9, drop: 'boss', ranged: false, elite: true, boss: true }),
+  skeleton_warrior: Object.freeze({ type: 'skeleton_warrior', en: 'SKELETON WARRIOR', ko: '스켈레톤 전사', lvl: 12, hp: 90, dmg: 9, speed: 2.7, range: 1.9, atkCd: 1.45, xp: 12, radius: 0.55, drop: 'skeleton', ranged: false, elite: false, boss: false }),
+  skeleton_archer: Object.freeze({ type: 'skeleton_archer', en: 'SKELETON ARCHER', ko: '스켈레톤 궁수', lvl: 12, hp: 66, dmg: 7, speed: 2.3, range: 9, keepDist: 6, atkCd: 2.1, xp: 12, radius: 0.5, drop: 'skeleton', ranged: true, elite: false, boss: false }),
+  skeleton_champion: Object.freeze({ type: 'skeleton_champion', en: 'SKELETON CHAMPION', ko: '스켈레톤 챔피언', lvl: 24, hp: 280, dmg: 17, speed: 2.35, range: 2.6, atkCd: 1.8, xp: 35, radius: 0.8, drop: 'champion', ranged: false, elite: true, boss: false }),
+  corrupted_demon: Object.freeze({ type: 'corrupted_demon', en: 'CORRUPTED DEMON', ko: '타락한 악마', lvl: 20, hp: 170, dmg: 14, speed: 3.3, range: 2.2, atkCd: 1.35, xp: 24, radius: 0.65, drop: 'demon', ranged: false, elite: false, boss: false }),
+  azgorath: Object.freeze({ type: 'azgorath', en: 'AZGORATH, LORD OF THE BURNING ABYSS', ko: '불타는 심연의 군주 아즈고라스', lvl: 60, hp: 2500, dmg: 26, speed: 2.2, range: 4.8, atkCd: 2.3, xp: 220, radius: 1.9, drop: 'boss', ranged: false, elite: true, boss: true }),
 });
 export const ENEMY_ORDER = Object.freeze(['skeleton_warrior', 'skeleton_archer', 'skeleton_champion', 'corrupted_demon', 'azgorath']);
 
-/* ── 3층 던전 — 경계·장애물·스폰·포탈 (3D·미니맵·QA가 같은 표를 본다) ── */
+/* ── 3층 던전 — 경계·장애물·스폰·포탈 (3D·미니맵·QA가 같은 표를 본다) ──
+   사용자 승인 개편(2026-12-20) — 던전을 "구역별 전투가 이어지는" 길이로 확장:
+   1층 18마리 · 2층 24마리 · 3층 보스+호위 10마리. bounds 도 함께 넓히고, 적 스탯이 아니라 숫자·구간 밀도로 길이를 늘렸다. */
 export const FLOORS = Object.freeze([
   Object.freeze({
     floor: 1, id: 'crypt', name: '고딕 지하묘지', en: 'GOTHIC CRYPT', sub: '잊힌 성자의 묘역', theme: 'crypt', clearOn: 'all', isBoss: false,
-    bounds: Object.freeze({ x: 14.5, z: 11.5 }), playerStart: Object.freeze({ x: 0, z: 8 }), portal: Object.freeze({ x: 0, z: -9.4 }),
+    bounds: Object.freeze({ x: 18, z: 14 }), playerStart: Object.freeze({ x: 0, z: 10.5 }), portal: Object.freeze({ x: 0, z: -11.8 }),
     obstacles: Object.freeze([
-      Object.freeze({ x: -8, z: -4.5, r: 0.95 }), Object.freeze({ x: 8, z: -4.5, r: 0.95 }),
-      Object.freeze({ x: -8, z: 4.5, r: 0.95 }), Object.freeze({ x: 8, z: 4.5, r: 0.95 }),
+      Object.freeze({ x: -9.5, z: -4.5, r: 0.95 }), Object.freeze({ x: 9.5, z: -4.5, r: 0.95 }),
+      Object.freeze({ x: -9.5, z: 4.5, r: 0.95 }), Object.freeze({ x: 9.5, z: 4.5, r: 0.95 }),
+      Object.freeze({ x: -15.8, z: 1.5, r: 0.9 }), Object.freeze({ x: 15.8, z: 1.5, r: 0.9 }),
     ]),
+    // 18마리 — 해골 전사 12 · 궁수 4 · 챔피언 2 (구역 A 입구 3전사+1궁수 → B 중앙 5전사+1궁수 → C 제단 앞 4전사+2궁수+2챔피언)
     spawns: Object.freeze([
-      Object.freeze({ type: 'skeleton_warrior', x: -9, z: -6 }), Object.freeze({ type: 'skeleton_warrior', x: 7, z: -7 }),
-      Object.freeze({ type: 'skeleton_warrior', x: -6, z: 1.5 }), Object.freeze({ type: 'skeleton_warrior', x: 9.5, z: 2.5 }),
-      Object.freeze({ type: 'skeleton_archer', x: -11.5, z: -1 }), Object.freeze({ type: 'skeleton_archer', x: 11.5, z: -1 }),
-      Object.freeze({ type: 'skeleton_archer', x: 2.5, z: -8.5 }), Object.freeze({ type: 'skeleton_champion', x: 0, z: -5.5 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -5.5, z: 6.8 }), Object.freeze({ type: 'skeleton_warrior', x: 5.8, z: 6.4 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -10.8, z: 8.2 }), Object.freeze({ type: 'skeleton_archer', x: 12.0, z: 7.5 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -5.0, z: 3.0 }), Object.freeze({ type: 'skeleton_warrior', x: 5.0, z: 3.0 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -13.5, z: 2.5 }), Object.freeze({ type: 'skeleton_warrior', x: 13.5, z: 2.0 }),
+      Object.freeze({ type: 'skeleton_archer', x: -8.5, z: 0.5 }), Object.freeze({ type: 'skeleton_warrior', x: 0, z: -2.8 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -4.5, z: -6.0 }), Object.freeze({ type: 'skeleton_warrior', x: 4.5, z: -6.0 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -13.0, z: -7.0 }), Object.freeze({ type: 'skeleton_warrior', x: 13.0, z: -7.0 }),
+      Object.freeze({ type: 'skeleton_archer', x: 8.5, z: -2.0 }), Object.freeze({ type: 'skeleton_archer', x: 15.5, z: -3.0 }),
+      Object.freeze({ type: 'skeleton_champion', x: -6.5, z: -9.2 }), Object.freeze({ type: 'skeleton_champion', x: 6.5, z: -9.2 }),
     ]),
   }),
   Object.freeze({
     floor: 2, id: 'corridor', name: '피의 회랑', en: 'HALL OF BLOOD', sub: '붉은 성찬의 복도', theme: 'corridor', clearOn: 'all', isBoss: false,
-    bounds: Object.freeze({ x: 17.5, z: 7.5 }), playerStart: Object.freeze({ x: 0, z: 5 }), portal: Object.freeze({ x: 0, z: -6.2 }),
+    bounds: Object.freeze({ x: 22, z: 9.5 }), playerStart: Object.freeze({ x: 0, z: 6.2 }), portal: Object.freeze({ x: 0, z: -7.4 }),
     obstacles: Object.freeze([
       Object.freeze({ x: -10, z: -4.2, r: 0.85 }), Object.freeze({ x: -10, z: 4.2, r: 0.85 }),
       Object.freeze({ x: 10, z: -4.2, r: 0.85 }), Object.freeze({ x: 10, z: 4.2, r: 0.85 }),
+      Object.freeze({ x: -17.5, z: 0, r: 0.85 }), Object.freeze({ x: 17.5, z: 0, r: 0.85 }),
     ]),
+    // 24마리 — 서쪽 8(전사 3·궁수 2·악마 2·챔피언 1) · 중앙 8(전사 4·궁수 1·악마 3) · 동쪽 8(전사 3·궁수 2·악마 2·챔피언 1)
     spawns: Object.freeze([
-      Object.freeze({ type: 'skeleton_warrior', x: -12, z: -2 }), Object.freeze({ type: 'skeleton_warrior', x: -8, z: 3.5 }),
-      Object.freeze({ type: 'skeleton_warrior', x: 4, z: -3.5 }), Object.freeze({ type: 'skeleton_warrior', x: 10, z: 2 }),
-      Object.freeze({ type: 'skeleton_warrior', x: 13, z: -3 }),
-      Object.freeze({ type: 'skeleton_archer', x: -15, z: 2.5 }), Object.freeze({ type: 'skeleton_archer', x: 0, z: -5 }),
-      Object.freeze({ type: 'skeleton_archer', x: 15, z: 3.5 }),
-      Object.freeze({ type: 'corrupted_demon', x: -4, z: -2.5 }), Object.freeze({ type: 'corrupted_demon', x: 7, z: 3.5 }),
-      Object.freeze({ type: 'skeleton_champion', x: -13, z: -4.5 }),
+      // 서쪽 구역
+      Object.freeze({ type: 'skeleton_warrior', x: -12.5, z: 2.8 }), Object.freeze({ type: 'skeleton_warrior', x: -18.5, z: 5.5 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -18.0, z: -5.0 }), Object.freeze({ type: 'skeleton_archer', x: -20.3, z: 2.0 }),
+      Object.freeze({ type: 'skeleton_archer', x: -16.0, z: -6.8 }), Object.freeze({ type: 'corrupted_demon', x: -14.5, z: -1.8 }),
+      Object.freeze({ type: 'corrupted_demon', x: -19.5, z: -2.0 }), Object.freeze({ type: 'skeleton_champion', x: -19.0, z: 7.0 }),
+      // 중앙 구역
+      Object.freeze({ type: 'skeleton_warrior', x: -3.5, z: 2.5 }), Object.freeze({ type: 'skeleton_warrior', x: 4.0, z: -2.0 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -5.5, z: -4.5 }), Object.freeze({ type: 'skeleton_archer', x: 6.5, z: -6.6 }),
+      Object.freeze({ type: 'corrupted_demon', x: -2.0, z: 0.5 }), Object.freeze({ type: 'corrupted_demon', x: 3.0, z: 1.0 }),
+      Object.freeze({ type: 'skeleton_warrior', x: 8.0, z: 3.5 }), Object.freeze({ type: 'corrupted_demon', x: 8.0, z: -5.5 }),
+      // 동쪽 구역
+      Object.freeze({ type: 'skeleton_warrior', x: 12.5, z: 2.8 }), Object.freeze({ type: 'skeleton_warrior', x: 18.5, z: 5.5 }),
+      Object.freeze({ type: 'skeleton_warrior', x: 18.0, z: -5.0 }), Object.freeze({ type: 'skeleton_archer', x: 20.3, z: 2.0 }),
+      Object.freeze({ type: 'skeleton_archer', x: 16.0, z: -6.8 }), Object.freeze({ type: 'corrupted_demon', x: 14.5, z: -1.8 }),
+      Object.freeze({ type: 'corrupted_demon', x: 19.5, z: -2.0 }), Object.freeze({ type: 'skeleton_champion', x: 19.0, z: 7.0 }),
     ]),
   }),
   Object.freeze({
     floor: 3, id: 'abyss', name: '불타는 심연 제단', en: 'ALTAR OF THE BURNING ABYSS', sub: '아즈고라스의 옥좌', theme: 'abyss', clearOn: 'azgorath', isBoss: true,
-    bounds: Object.freeze({ x: 14.5, z: 13 }), playerStart: Object.freeze({ x: 0, z: 10 }), portal: null,
+    bounds: Object.freeze({ x: 17.5, z: 15 }), playerStart: Object.freeze({ x: 0, z: 11.8 }), portal: null,
     obstacles: Object.freeze([
       Object.freeze({ x: -11, z: -10.5, r: 1.1 }), Object.freeze({ x: 11, z: -10.5, r: 1.1 }),
       Object.freeze({ x: -11, z: 10.5, r: 1.1 }), Object.freeze({ x: 11, z: 10.5, r: 1.1 }),
+      Object.freeze({ x: -15.2, z: 0, r: 1.0 }), Object.freeze({ x: 15.2, z: 0, r: 1.0 }),
     ]),
+    // 보스 아즈고라스 + 호위 10마리(전사 4·궁수 3·악마 2·챔피언 1)
     spawns: Object.freeze([
-      Object.freeze({ type: 'azgorath', x: 0, z: -6 }),
-      Object.freeze({ type: 'skeleton_warrior', x: -9, z: 2 }), Object.freeze({ type: 'skeleton_warrior', x: 9, z: 2 }),
-      Object.freeze({ type: 'skeleton_warrior', x: -8, z: 8 }), Object.freeze({ type: 'skeleton_warrior', x: 8, z: 8 }),
+      Object.freeze({ type: 'azgorath', x: 0, z: -7.5 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -6.5, z: 3.5 }), Object.freeze({ type: 'skeleton_warrior', x: 6.5, z: 3.5 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -12.5, z: 7.5 }), Object.freeze({ type: 'skeleton_warrior', x: 12.5, z: 7.5 }),
+      Object.freeze({ type: 'skeleton_archer', x: -9.5, z: -2.0 }), Object.freeze({ type: 'skeleton_archer', x: 9.5, z: -2.0 }),
+      Object.freeze({ type: 'skeleton_archer', x: 0, z: -1.0 }),
+      Object.freeze({ type: 'corrupted_demon', x: -13.5, z: 0.5 }), Object.freeze({ type: 'corrupted_demon', x: 13.5, z: 0.5 }),
+      Object.freeze({ type: 'skeleton_champion', x: 5.5, z: -5.5 }),
     ]),
   }),
 ]);
@@ -573,36 +603,51 @@ export const FIELDS = Object.freeze([
     floor: 1, act: 0, id: 'field_moor', name: '피의 황야', en: 'BLOOD MOOR', sub: 'ACT I · 야외 사냥 필드', theme: 'field', fieldBiome: 0, isField: true, isBoss: false, clearOn: 'all',
     bounds: Object.freeze({ x: 15, z: 11.5 }), playerStart: Object.freeze({ x: 0, z: 8 }), portal: Object.freeze({ x: 0, z: -9.4 }),
     obstacles: Object.freeze([Object.freeze({ x: -9, z: -4.5, r: 0.9 }), Object.freeze({ x: 9, z: -4.5, r: 0.9 }), Object.freeze({ x: -8.5, z: 4, r: 0.9 }), Object.freeze({ x: 8.5, z: 4, r: 0.9 })]),
+    // 14마리 — 전사 9 · 궁수 5
     spawns: Object.freeze([
-      Object.freeze({ type: 'skeleton_warrior', x: -9, z: -6 }), Object.freeze({ type: 'skeleton_warrior', x: 8, z: -6.5 }),
-      Object.freeze({ type: 'skeleton_warrior', x: -7, z: 1.5 }), Object.freeze({ type: 'skeleton_warrior', x: 9.5, z: 2 }),
-      Object.freeze({ type: 'skeleton_warrior', x: 0, z: -5 }),
-      Object.freeze({ type: 'skeleton_archer', x: -11.5, z: -1 }), Object.freeze({ type: 'skeleton_archer', x: 11.5, z: -1 }),
-      Object.freeze({ type: 'skeleton_archer', x: 2.5, z: -8.5 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -9.5, z: -6.8 }), Object.freeze({ type: 'skeleton_warrior', x: 9.0, z: -6.5 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -7.5, z: 1.0 }), Object.freeze({ type: 'skeleton_warrior', x: 9.5, z: 1.5 }),
+      Object.freeze({ type: 'skeleton_warrior', x: 0, z: -5.5 }), Object.freeze({ type: 'skeleton_warrior', x: -12.5, z: -1.5 }),
+      Object.freeze({ type: 'skeleton_warrior', x: 12.5, z: -1.0 }), Object.freeze({ type: 'skeleton_warrior', x: -11.5, z: 6.0 }),
+      Object.freeze({ type: 'skeleton_warrior', x: 11.5, z: 5.5 }),
+      Object.freeze({ type: 'skeleton_archer', x: -13.0, z: -6.2 }), Object.freeze({ type: 'skeleton_archer', x: 13.0, z: -2.5 }),
+      Object.freeze({ type: 'skeleton_archer', x: 3.0, z: -8.5 }), Object.freeze({ type: 'skeleton_archer', x: -5.0, z: -8.8 }),
+      Object.freeze({ type: 'skeleton_archer', x: 6.0, z: 6.5 }),
     ]),
   }),
   Object.freeze({
     floor: 2, act: 1, id: 'field_forest', name: '저주받은 숲', en: 'CURSED FOREST', sub: 'ACT II~III · 야외 사냥 필드', theme: 'field', fieldBiome: 1, isField: true, isBoss: false, clearOn: 'all',
     bounds: Object.freeze({ x: 15, z: 11.5 }), playerStart: Object.freeze({ x: 0, z: 8 }), portal: Object.freeze({ x: 0, z: -9.4 }),
     obstacles: Object.freeze([Object.freeze({ x: -10, z: -4.5, r: 0.9 }), Object.freeze({ x: 10, z: -4.5, r: 0.9 }), Object.freeze({ x: -9, z: 3.5, r: 0.9 }), Object.freeze({ x: 9, z: 3.5, r: 0.9 })]),
+    // 16마리 — 전사 8 · 궁수 5 · 악마 3
     spawns: Object.freeze([
-      Object.freeze({ type: 'skeleton_warrior', x: -11, z: -2 }), Object.freeze({ type: 'skeleton_warrior', x: -7.5, z: 3.5 }),
-      Object.freeze({ type: 'skeleton_warrior', x: 4, z: -3.5 }), Object.freeze({ type: 'skeleton_warrior', x: 10, z: 2 }),
-      Object.freeze({ type: 'skeleton_archer', x: -13, z: 2 }), Object.freeze({ type: 'skeleton_archer', x: 0, z: -5.5 }),
-      Object.freeze({ type: 'skeleton_archer', x: 13, z: 2.5 }), Object.freeze({ type: 'skeleton_archer', x: -4, z: -7.5 }),
-      Object.freeze({ type: 'corrupted_demon', x: -4, z: -1.5 }), Object.freeze({ type: 'corrupted_demon', x: 7, z: 3.5 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -11.5, z: -2.0 }), Object.freeze({ type: 'skeleton_warrior', x: -7.5, z: 2.6 }),
+      Object.freeze({ type: 'skeleton_warrior', x: 4.0, z: -3.5 }), Object.freeze({ type: 'skeleton_warrior', x: 10.5, z: 2.0 }),
+      Object.freeze({ type: 'skeleton_warrior', x: -4.5, z: -6.5 }), Object.freeze({ type: 'skeleton_warrior', x: 6.5, z: 6.0 }),
+      Object.freeze({ type: 'skeleton_warrior', x: 12.5, z: -5.5 }), Object.freeze({ type: 'skeleton_warrior', x: 0, z: 1.0 }),
+      Object.freeze({ type: 'skeleton_archer', x: -13.0, z: 2.0 }), Object.freeze({ type: 'skeleton_archer', x: 0, z: -5.8 }),
+      Object.freeze({ type: 'skeleton_archer', x: 13.0, z: 2.5 }), Object.freeze({ type: 'skeleton_archer', x: -4.0, z: -8.5 }),
+      Object.freeze({ type: 'skeleton_archer', x: 8.5, z: -7.5 }),
+      Object.freeze({ type: 'corrupted_demon', x: -4.0, z: -1.5 }), Object.freeze({ type: 'corrupted_demon', x: 7.0, z: 3.0 }),
+      Object.freeze({ type: 'corrupted_demon', x: 11.5, z: -1.5 }),
     ]),
   }),
   Object.freeze({
     floor: 3, act: 2, id: 'field_wastes', name: '지옥 성채 황무지', en: 'INFERNAL WASTES', sub: 'ACT IV · 야외 사냥 필드', theme: 'field', fieldBiome: 2, isField: true, isBoss: false, clearOn: 'all',
     bounds: Object.freeze({ x: 15, z: 11.5 }), playerStart: Object.freeze({ x: 0, z: 8 }), portal: Object.freeze({ x: 0, z: -9.4 }),
     obstacles: Object.freeze([Object.freeze({ x: -10.5, z: -5, r: 1.0 }), Object.freeze({ x: 10.5, z: -5, r: 1.0 }), Object.freeze({ x: -9.5, z: 4, r: 1.0 }), Object.freeze({ x: 9.5, z: 4, r: 1.0 })]),
+    // 18마리 — 악마 7 · 챔피언 4 · 궁수 7
     spawns: Object.freeze([
-      Object.freeze({ type: 'corrupted_demon', x: -9, z: -5 }), Object.freeze({ type: 'corrupted_demon', x: 9, z: -5 }),
-      Object.freeze({ type: 'corrupted_demon', x: -6, z: 3 }), Object.freeze({ type: 'corrupted_demon', x: 7, z: 3 }),
-      Object.freeze({ type: 'skeleton_champion', x: 0, z: -5.5 }), Object.freeze({ type: 'skeleton_champion', x: -11.5, z: 0 }),
-      Object.freeze({ type: 'skeleton_champion', x: 11.5, z: 0 }),
-      Object.freeze({ type: 'skeleton_archer', x: 0, z: -8.5 }), Object.freeze({ type: 'skeleton_archer', x: 4, z: 6.5 }),
+      Object.freeze({ type: 'corrupted_demon', x: -9.5, z: -6.8 }), Object.freeze({ type: 'corrupted_demon', x: 9.5, z: -6.5 }),
+      Object.freeze({ type: 'corrupted_demon', x: -6.5, z: 2.5 }), Object.freeze({ type: 'corrupted_demon', x: 6.5, z: 2.5 }),
+      Object.freeze({ type: 'corrupted_demon', x: -12.5, z: -0.5 }), Object.freeze({ type: 'corrupted_demon', x: 12.5, z: -0.5 }),
+      Object.freeze({ type: 'corrupted_demon', x: 0, z: -1.0 }),
+      Object.freeze({ type: 'skeleton_champion', x: 0, z: -6.2 }), Object.freeze({ type: 'skeleton_champion', x: -11.5, z: 6.8 }),
+      Object.freeze({ type: 'skeleton_champion', x: 11.5, z: 6.8 }), Object.freeze({ type: 'skeleton_champion', x: 5.5, z: -8.8 }),
+      Object.freeze({ type: 'skeleton_archer', x: -13.0, z: -3.5 }), Object.freeze({ type: 'skeleton_archer', x: 13.0, z: -3.5 }),
+      Object.freeze({ type: 'skeleton_archer', x: -4.5, z: 6.8 }), Object.freeze({ type: 'skeleton_archer', x: 4.5, z: 6.8 }),
+      Object.freeze({ type: 'skeleton_archer', x: -8.5, z: 0.5 }), Object.freeze({ type: 'skeleton_archer', x: 8.5, z: 0.5 }),
+      Object.freeze({ type: 'skeleton_archer', x: -2.5, z: -8.6 }),
     ]),
   }),
 ]);
@@ -635,7 +680,7 @@ export const VILLAGE_FACILITIES = Object.freeze([
   Object.freeze({ id: 'merchant', name: '상인 거래소', sub: '세계지도 무역', icon: '⚖', x: 13.65, z: 5.85, r: 1.7, hint: '세계지도 · 시세 · 빚 상환' }),
   Object.freeze({ id: 'board', name: '길드 의뢰 게시판', sub: '현상수배 · 유적 · 호위', icon: '📜', x: -13.0, z: 7.15, r: 1.2, hint: '길드 의뢰 수락 · 보상 정산' }),
   Object.freeze({ id: 'campfire', name: '모닥불 & 여관', sub: '휴식 · 동료 대화', icon: '🔥', x: -4.55, z: 8.45, r: 1.4, hint: '파티 회복 · 동료들의 조언' }),
-  Object.freeze({ id: 'merc', name: '용병 길드', sub: '선술집 · 동료 영입', icon: '🛡', x: -7.15, z: -9.36, r: 1.4, hint: '용병 영입 · 동행 편성 (최대 5인)' }),
+  Object.freeze({ id: 'merc', name: '용병 길드', sub: '선술집 · 동료 영입', icon: '🛡', x: -7.15, z: -9.36, r: 1.4, hint: '용병 영입 · 동행 편성 (최대 3인)' }),
   Object.freeze({ id: 'portal', name: '심연의 규열 포탈', sub: '지하묘지 · 피의 회랑 · 보스 레이드', icon: '🌀', x: 0, z: -11.05, r: 2.0, hint: '1·2·3층 심연으로 진입 · 타운 포탈 복귀' }),
   // Batch 4 — 정본 4차 거점 신규 시설(투기장 · 마을 창고 · 호라드릭 큐브 · 유물 감정소)
   Object.freeze({ id: 'arena', name: '투기장', sub: '3:3 라이벌 결투', icon: '⚔', x: -16.25, z: -11.05, r: 1.5, hint: '투기장 — ELO 등급 · 연승 · 명예훈장' }),
@@ -689,25 +734,37 @@ export const ALLY_DEFS = Object.freeze({
   korban: Object.freeze({ id: 'korban', name: '코르반', role: '은빛 길드 · 전위 탱커', hpBase: 120, range: 2.2, keepDist: 1.6, atkCd: 1.5, mult: 0.8, moveSpeed: 5.8, color: 0xe0b04a }),
 });
 
-/* ── 용병 길드(선술집) — 은화로 영입하는 일반 용병 4종 ────────── */
-export const MAX_ACTIVE_EXTRA = 2; // 기본 3인 + 추가 최대 2명 = 원정대 최대 5인
-export const MAX_PARTY = 5;
+/* ── 원정대 편성 — 아셀 1인 솔로 출발 · 동행 최대 2명(원정대 최대 3인) ──
+   사용자 승인 개편(2026-12-20): 기본 3인(아셀+리아+코르반) 고정 동행을 없애고,
+   리아·코르반은 3층 보스 레이드의 빈 자리에만 합류한다. 스토리 동료·용병은 조건을 채워 영입하고
+   동시 동행은 합쳐 최대 2명(아셀 포함 3인)이다. ── */
+export const MAX_ACTIVE_EXTRA = 2; // 아셀 제외 동행 최대 2명 (스토리 동료·용병·3층 레이드 기본 동료 합산)
+export const MAX_PARTY = 1 + MAX_ACTIVE_EXTRA; // 아셀 포함 원정대 최대 3인
 export const MERCENARIES = Object.freeze({
-  kael: Object.freeze({ id: 'kael', name: '카엘', role: '화염술사 · 광역 화염구', icon: '🔥', cost: 220, kind: 'fire', hpBase: 72, atk: 15, def: 2, range: 8.5, keepDist: 6.5, atkCd: 1.7, mult: 0.9, splash: 2.2, moveSpeed: 6.1, color: 0xff6a2a }),
-  elise: Object.freeze({ id: 'elise', name: '엘리스', role: '성녀 · 파티 치유/보호막', icon: '✨', cost: 240, kind: 'holy', hpBase: 76, atk: 10, def: 3, range: 8, keepDist: 6.2, atkCd: 1.6, mult: 0.55, healCd: 6.5, moveSpeed: 6.2, color: 0xfff0a0 }),
-  garrick: Object.freeze({ id: 'garrick', name: '개릭', role: '중갑 창병 · 관통 돌진', icon: '🛡', cost: 260, kind: 'spear', hpBase: 135, atk: 13, def: 6, range: 3.4, keepDist: 2.0, atkCd: 1.6, mult: 0.85, pierce: 3.6, moveSpeed: 5.7, color: 0x8fa8c8 }),
-  raven: Object.freeze({ id: 'raven', name: '다크 레인저', role: '명사수 · 치명타 사격', icon: '🏹', cost: 250, kind: 'arrow', hpBase: 68, atk: 14, def: 2, range: 11, keepDist: 8.2, atkCd: 1.8, mult: 1.05, crit: 0.45, moveSpeed: 6.5, color: 0x6ac86a }),
+  kael: Object.freeze({ id: 'kael', name: '카엘', role: '화염술사 · 광역 화염구', icon: '🔥', cost: 750, kind: 'fire', hpBase: 72, atk: 15, def: 2, range: 8.5, keepDist: 6.5, atkCd: 1.7, mult: 0.9, splash: 2.2, moveSpeed: 6.1, color: 0xff6a2a }),
+  elise: Object.freeze({ id: 'elise', name: '엘리스', role: '성녀 · 파티 치유/보호막', icon: '✨', cost: 820, kind: 'holy', hpBase: 76, atk: 10, def: 3, range: 8, keepDist: 6.2, atkCd: 1.6, mult: 0.55, healCd: 6.5, moveSpeed: 6.2, color: 0xfff0a0 }),
+  garrick: Object.freeze({ id: 'garrick', name: '개릭', role: '중갑 창병 · 관통 돌진', icon: '🛡', cost: 980, kind: 'spear', hpBase: 135, atk: 13, def: 6, range: 3.4, keepDist: 2.0, atkCd: 1.6, mult: 0.85, pierce: 3.6, moveSpeed: 5.7, color: 0x8fa8c8 }),
+  raven: Object.freeze({ id: 'raven', name: '다크 레인저', role: '명사수 · 치명타 사격', icon: '🏹', cost: 880, kind: 'arrow', hpBase: 68, atk: 14, def: 2, range: 11, keepDist: 8.2, atkCd: 1.8, mult: 1.05, crit: 0.45, moveSpeed: 6.5, color: 0x6ac86a }),
 });
 export const MERC_ORDER = Object.freeze(['kael', 'elise', 'garrick', 'raven']);
 
 /* ── 네임드 스토리 동료 3인 — 서사·전용 스킬·성장/호감도 ──────────
-   합류: 카엘라(1층 지하묘지 첫 정화) · 세라(2층 피의 회랑 첫 정화) · 발렌(3층 심연 제단 첫 진입) ── */
+   합류(지연): 카엘라(1층 2회 정화 또는 누적 30처치) · 세라(2층 2회 정화) · 발렌(3층 돌파 후 재도전)
+   조건은 STORY_RECRUIT, 판정은 fsm.maybeJoinStoryCompanions. ── */
 export const STORY_COMPANIONS = Object.freeze({
   kaela: Object.freeze({ id: 'kaela', name: '카엘라', title: '불꽃의 추방 마법사', icon: '🔥', kind: 'fire', joinFloor: 1, joinText: '추방자 카엘라가 불꽃을 감싸고 합류했다 — “심연의 비밀을 먼저 본 자는 나뿐이야.”', skill: Object.freeze({ name: '용광로 폭발', desc: '광역 화염구 — 주변 적을 함께 태운다' }), persona: '냉소적이지만 동료를 감추지 않는 불꽃 마법사 카엘라. 말투가 직설적이고 비꼬는 듯 하지만 충고는 정확하다.', lines: Object.freeze(['심연은 기다려주지 않아. 발 부터 옮겨.', '이 불꽃, 300년 전에도 이 자리를 태웠지.']), hpBase: 74, atk: 17, def: 2, range: 8.5, keepDist: 6.5, atkCd: 1.65, mult: 1.0, splash: 2.4, moveSpeed: 6.1, color: 0xff5a2a }),
   sera: Object.freeze({ id: 'sera', name: '세라', title: '잿빛 성소의 치유사', icon: '✨', kind: 'holy', joinFloor: 2, joinText: '잿빛 성소에서 풀려난 치유사 세라가 성호를 그리며 합류했다 — “살아 있는 한, 다시 일으켜 드릴게요.”', skill: Object.freeze({ name: '재의 축복', desc: '파티 치유 + 보호막' }), persona: '다정하고 차분한 잿빛 성소의 치유사 세라. 모두를 무사히 살려 돌아가겠다고 다짐한다.', lines: Object.freeze(['피의 회랑은 치유사가 없으면 반드시 무너져요.', '아셀 님, 피가 너무 많이 빠졌어요. 제 뒤에 계세요.']), hpBase: 78, atk: 10, def: 3, range: 8, keepDist: 6.2, atkCd: 1.6, mult: 0.55, healCd: 5.5, moveSpeed: 6.2, color: 0xfff0a0 }),
   valen: Object.freeze({ id: 'valen', name: '발렌', title: '몰락한 기사단 창병', icon: '🛡', kind: 'spear', joinFloor: 3, joinText: '몰락한 기사단의 마지막 창병 발렌이 창을 높이 들었다 — “이 창은 아즈고라스를 찌르기 위해 남겨두었소.”', skill: Object.freeze({ name: '은빛 관통창', desc: '전방의 적을 꿰뚫는 관통 창술' }), persona: '무뚝뚝한 몰락 기사단의 마지막 창병 발렌. 기사도와 명예를 중시하며 보스 아즈고라스를 개인 원수로 여긴다.', lines: Object.freeze(['아즈고라스… 그 이름은 내 스승을 삼켰다.', '방패 뒤로 숨지 마라. 창은 앞으로 나가는 자의 것이다.']), hpBase: 140, atk: 14, def: 6, range: 3.4, keepDist: 2.0, atkCd: 1.55, mult: 0.9, pierce: 3.8, moveSpeed: 5.7, color: 0x9fb8d8 }),
 });
 export const COMPANION_ORDER = Object.freeze(['kaela', 'sera', 'valen']);
+/* 스토리 동료 합류 조건 — 단순 1회 정화·진입만으로는 합류하지 않는다(지연 합류). */
+export const STORY_RECRUIT = Object.freeze({
+  kaela: Object.freeze({ floor: 1, floorClears: 2, totalKills: 30, text: '1층 고딕 지하묘지 2회 정화 또는 누적 30처치' }),
+  sera: Object.freeze({ floor: 2, floorClears: 2, totalKills: 0, text: '2층 피의 회랑 2회 정화' }),
+  valen: Object.freeze({ floor: 3, clearsBefore: 1, text: '3층 불타는 심연 제단 1회 돌파 후 재도전' }),
+});
+/** 3층 보스 레이드 전용 기본 동료(리아·코르반) — 일반 탐험·다른 층에서는 합류하지 않는다. */
+export const RAID_BASE_ALLIES = Object.freeze(['lia', 'korban']);
 const ALLY_SOURCE = { ...MERCENARIES, ...STORY_COMPANIONS };
 export function allyDef(id) { return ALLY_SOURCE[id] || null; }
 
@@ -747,7 +804,14 @@ export function companionAffinity(state, id) {
   return dgc && dgc.affinity && typeof dgc.affinity[id] === 'number' ? dgc.affinity[id] : 0;
 }
 
-/** 지금 원정대에 동행하는 추가 아군(스토리 동료 + 고용 용병) 스팩 목록. */
+/** 현재 원정이 3층 보스 레이드인지(리아·코르반은 이때만 기본 동행 후보). */
+export function isRaidRunActive(state) {
+  const run = state && state.rpg && state.rpg.dungeon ? state.rpg.dungeon.activeRun : null;
+  return !!run && (run.floor === 3 || run.origin === 'raid');
+}
+
+/** 아셀 제외 지금 원정대에 동행하는 아군 스팩 목록 — 최대 MAX_ACTIVE_EXTRA명.
+ *  ① 사용자가 편성한 스토리 동료 → ② 고용 용병 → ③ 3층 보스 레이드에서 빈 자리에 한해 기본 동료(리아·코르반). */
 export function activeExtraAllies(state) {
   const dg = dungeonOf(state);
   const out = [];
@@ -760,6 +824,22 @@ export function activeExtraAllies(state) {
     if (!dg.merc.roster.includes(id)) continue;
     const st = mercStats(state, id);
     if (st) out.push({ ...st, story: false });
+  }
+  if (out.length < MAX_ACTIVE_EXTRA && isRaidRunActive(state)) {
+    const roster = guildOf(state).roster || {};
+    const party = raidPartyStats(state);
+    for (const id of RAID_BASE_ALLIES) {
+      if (out.length >= MAX_ACTIVE_EXTRA) break;
+      if (!roster[id] || !ALLY_DEFS[id] || !party[id]) continue;
+      const def = ALLY_DEFS[id];
+      const rp = party[id];
+      out.push({
+        id, name: def.name, icon: id === 'lia' ? '🗡' : '🛡', kind: id === 'lia' ? 'bolt' : 'hammer', color: def.color,
+        role: def.role, joinText: '', persona: '', lines: [], story: false, base: true,
+        maxHp: rp.maxHp, atk: rp.atk, def: rp.def, range: def.range, keepDist: def.keepDist, atkCd: def.atkCd,
+        mult: def.mult, splash: 0, pierce: 0, crit: 0, healCd: 0, moveSpeed: def.moveSpeed,
+      });
+    }
   }
   return out.slice(0, MAX_ACTIVE_EXTRA);
 }
@@ -780,21 +860,27 @@ export function raidPartyStats(state) {
   return { lia, korban };
 }
 
-/* ── 드롭 — 등급 확률 · 은화 · 강화석 · 전설 확정(보스) ───────── */
+/* ── 드롭 — 등급 확률 · 은화 · 강화석 · 전설(보스 첫 처치 보장 / 반복 18%) ─────────
+   사용자 승인 개편(2026-12-20): 전설 확률을 정상화 — 해골 0.05% · 챔피언/악마 1.2% · 보스 18%(희귀 82%).
+   보스 전설은 해당 세이브 최초 아즈고라스 처치 1회만 보장(fsm DUNGEON_KILL → guaranteeLegendary). */
 export const DROP_TABLES = Object.freeze({
-  skeleton: Object.freeze({ none: 0.70, common: 0.24, rare: 0.055, legendary: 0.005, silver: Object.freeze([4, 12]), stoneMin: 0, stoneMax: 1, stoneChance: 0.22 }),
-  champion: Object.freeze({ none: 0.22, common: 0.32, rare: 0.39, legendary: 0.07, silver: Object.freeze([30, 60]), stoneMin: 1, stoneMax: 2, stoneChance: 1 }),
-  demon: Object.freeze({ none: 0.33, common: 0.32, rare: 0.28, legendary: 0.07, silver: Object.freeze([18, 40]), stoneMin: 1, stoneMax: 2, stoneChance: 1 }),
-  boss: Object.freeze({ none: 0, common: 0, rare: 0, legendary: 1, silver: Object.freeze([900, 1500]), stoneMin: 8, stoneMax: 12, stoneChance: 1 }),
+  skeleton: Object.freeze({ none: 0.70, common: 0.24, rare: 0.0595, legendary: 0.0005, silver: Object.freeze([4, 12]), stoneMin: 0, stoneMax: 1, stoneChance: 0.22 }),
+  champion: Object.freeze({ none: 0.22, common: 0.32, rare: 0.448, legendary: 0.012, silver: Object.freeze([30, 60]), stoneMin: 1, stoneMax: 2, stoneChance: 1 }),
+  demon: Object.freeze({ none: 0.33, common: 0.32, rare: 0.338, legendary: 0.012, silver: Object.freeze([18, 40]), stoneMin: 1, stoneMax: 2, stoneChance: 1 }),
+  boss: Object.freeze({ none: 0, common: 0, rare: 0.82, legendary: 0.18, silver: Object.freeze([900, 1500]), stoneMin: 8, stoneMax: 12, stoneChance: 1 }),
 });
 
-/** 등급 주사위 — luck 1당 none을 1%p 줄여 상위 등급으로 돌린다(상한 luck 10). */
-export function rollDropGrade(rng, source = 'skeleton', luck = 0) {
+/** 등급 주사위 — luck 1당 none을 1%p 줄여 상위 등급으로 돌린다(상한 luck 10).
+ *  전설 전환 비율은 freed * 0.03(기존 0.15의 1/5) — 행운을 올려도 전설이 쏟아지지 않는다.
+ *  opts.guaranteeLegendary === true → 1회성 보장(보스 최초 처치·이벤트 전설 확정)으로 전설을 돌려준다. */
+export function rollDropGrade(rng, source = 'skeleton', luck = 0, opts = {}) {
   const t = DROP_TABLES[source] || DROP_TABLES.skeleton;
-  if (t.legendary >= 1) return 'legendary';  const lk = clamp(Math.floor(num(luck)), 0, 10);
-  const none = Math.max(0.05, t.none - lk * 0.01);
+  const o = opts && typeof opts === 'object' ? opts : {};
+  if (o.guaranteeLegendary === true && t.legendary > 0) return 'legendary';
+  const lk = clamp(Math.floor(num(luck)), 0, 10);
+  const none = t.none <= 0 ? 0 : Math.max(0.05, t.none - lk * 0.01);
   const freed = t.none - none;
-  const w = { none, common: t.common + freed * 0.45, rare: t.rare + freed * 0.4, legendary: t.legendary + freed * 0.15 };
+  const w = { none, common: t.common + freed * 0.45, rare: t.rare + freed * 0.52, legendary: t.legendary + freed * 0.03 };
   let roll = rngValue(rng);
   for (const g of ['none', 'common', 'rare', 'legendary']) {
     if (roll < w[g]) return g;
@@ -803,8 +889,8 @@ export function rollDropGrade(rng, source = 'skeleton', luck = 0) {
   return 'none';
 }
 
-export function rollDrop(rng, { source = 'skeleton', luck = 0 } = {}) {
-  const grade = rollDropGrade(rng, source, luck);
+export function rollDrop(rng, { source = 'skeleton', luck = 0, guaranteeLegendary = false } = {}) {
+  const grade = rollDropGrade(rng, source, luck, { guaranteeLegendary });
   if (grade === 'none') return { grade: null, itemId: null };
   const pool = dungeonGearByGrade(grade);
   if (!pool.length) return { grade: null, itemId: null };
@@ -813,8 +899,9 @@ export function rollDrop(rng, { source = 'skeleton', luck = 0 } = {}) {
 }
 
 /** 적 처치 1회의 전리품(결정론) — fsm DUNGEON_KILL이 호출하고 pendingDrops로 바닥에 떨어진다.
- *  전설 등급이면 뮤즈 items_legendary 로 등급5·접사·소켓 아이템을 드롭 고유 uid(dropId)와 함께 생성한다. */
-export function rollKillLoot(rng, enemyType, { luck = 0, level = 1, dropId = null } = {}) {
+ *  전설 등급이면 뮤즈 items_legendary 로 등급5·접사·소켓 아이템을 드롭 고유 uid(dropId)와 함께 생성한다.
+ *  guaranteeLegendary: 1회성 전설 보장(보스 최초 처치 · 이벤트 전설 등급 · 균열 전설 보상). */
+export function rollKillLoot(rng, enemyType, { luck = 0, level = 1, dropId = null, guaranteeLegendary = false } = {}) {
   const enemy = ENEMIES[enemyType] || ENEMIES.skeleton_warrior;
   const t = DROP_TABLES[enemy.drop] || DROP_TABLES.skeleton;
   const silver = t.silver[0] + Math.floor(rngValue(rng) * (t.silver[1] - t.silver[0] + 1));
@@ -822,7 +909,7 @@ export function rollKillLoot(rng, enemyType, { luck = 0, level = 1, dropId = nul
   if (t.stoneChance >= 1 || rngValue(rng) < t.stoneChance) {
     stones = t.stoneMin + Math.floor(rngValue(rng) * (t.stoneMax - t.stoneMin + 1));
   }
-  const drop = rollDrop(rng, { source: enemy.drop, luck });
+  const drop = rollDrop(rng, { source: enemy.drop, luck, guaranteeLegendary });
   let legend = null;
   let gemId = null;
   if (drop.grade === 'legendary' && dropId) {

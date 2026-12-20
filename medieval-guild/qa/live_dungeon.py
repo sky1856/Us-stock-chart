@@ -272,7 +272,7 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     pg.wait_for_timeout(900)
     f1 = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { floor: d.floor, floorId: d.floorId, alive: d.alive, total: d.total, hp: d.player.hp, mp: d.player.mp, seen: window.__SW.state.rpg.dungeon.story.seen.slice() }; }")
     rec['floor1'] = f1
-    checks.append((f'{tag}: 1층 고딕 지하묘지 진입 · 적 8종', f1['floor'] == 1 and f1['floorId'] == 'crypt' and f1['total'] == 8))
+    checks.append((f'{tag}: 1층 고딕 지하묘지 진입 · 적 18마리', f1['floor'] == 1 and f1['floorId'] == 'crypt' and f1['total'] == 18))
     f1_b3 = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { sprites: d.sprites, aiUsers: d.aiUsers, physics: d.physics }; }")
     rec['b3_floor1'] = f1_b3
     checks.append((f'{tag}: Batch3 1층 — 해골 빌보드 스프라이트·AI 모험가 1~2명·물리 월드', 'skel' in f1_b3['sprites']['enemies'] and 1 <= len(f1_b3['aiUsers']) <= 2 and all(a['kind'] == 'dungeon' for a in f1_b3['aiUsers']) and f1_b3['physics']['world']))
@@ -373,11 +373,11 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     d1 = sj(pg, "() => { const d = window.__SW.dungeon.debug(); const r = window.__SW.state.rpg.dungeon.activeRun; return { alive: d.alive, drops: d.drops.length, pending: r.pendingDrops.length, cleared: r.floorCleared, unseen: window.__SW.state.rpg.dungeon.story.unseen.slice(), silver: window.__SW.state.silver }; }")
     rec['floor1_clear'] = d1
     checks.append((f'{tag}: 1층 전멸 → 바닥 빛기둥 드롭 생성', d1['alive'] == 0 and d1['drops'] >= 1 and d1['pending'] == d1['drops']))
-    checks.append((f'{tag}: 1층 클리어 판정 + 카엘라 합류 서사 큐', d1['cleared'] and ('kaela_join' in d1['unseen'])))
+    checks.append((f'{tag}: 1층 클리어 판정 · 1회 정화(스토리 동료는 아직 미합류)', d1['cleared'] and ('kaela_join' not in d1['unseen'])))
     # Batch 2(steering #3) — 1층 탐험·정화로 리아·코르반 순차 합류
-    roster_after = sj(pg, "() => ({ roster: window.__SW.state.rpg.guild.roster, allies: window.__SW.dungeon.debug().allies.map(a => a.id), undead: window.__SW.state.rpg.guild.bestiary.kills.undead || 0, ach: window.__SW.state.rpg.guild.achievements.unlocked.length })")
+    roster_after = sj(pg, "() => ({ roster: window.__SW.state.rpg.guild.roster, allies: window.__SW.dungeon.debug().allies.map(a => a.id), undead: window.__SW.state.rpg.guild.bestiary.kills.undead || 0, ach: window.__SW.state.rpg.guild.achievements.unlocked.length, floorClears: window.__SW.state.rpg.dungeon.floorClears })")
     rec['b2_roster_after_f1'] = roster_after
-    checks.append((f'{tag}: 동료 순차 합류 — 1층 처치 중 리아 · 1층 정화로 코르반(3D 파티 즉시 반영) · 도감·업적 기록', roster_after['roster']['lia'] and roster_after['roster']['korban'] and 'lia' in roster_after['allies'] and 'korban' in roster_after['allies'] and roster_after['undead'] >= 8 and roster_after['ach'] >= 1))
+    checks.append((f'{tag}: 1층 정화 후에도 솔로 유지 — 리아·코르반 미합류(3층 보스 레이드 전용) · 도감·업적 기록', (not roster_after['roster']['lia']) and (not roster_after['roster']['korban']) and roster_after['allies'] == [] and roster_after['floorClears']['1'] == 1 and roster_after['undead'] >= 18 and roster_after['ach'] >= 1))
     # 드롭 클릭 루팅(첫 라벨 클릭)
     clicked = sj(pg, "() => { const b = document.querySelector('.dg-loot-label'); if (b) { b.click(); return true; } const d = window.__SW.state.rpg.dungeon.activeRun; if (d && d.pendingDrops[0]) { window.__SW.dungeon.pickupDrop(d.pendingDrops[0].id); return true; } return false; }")
     pg.wait_for_timeout(600)
@@ -389,7 +389,7 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     pg.wait_for_timeout(400)
     comp = sj(pg, "() => ({ joined: window.__SW.state.rpg.dungeon.comp.joined, active: window.__SW.state.rpg.dungeon.comp.active, affinity: window.__SW.state.rpg.dungeon.comp.affinity })")
     rec['companion'] = comp
-    checks.append((f'{tag}: 스토리 동료 카엘라 합류·동행', comp['joined'].get('kaela') is True and 'kaela' in comp['active']))
+    checks.append((f'{tag}: 스토리 동료 카엘라 미합류(1층 1회 정화 — 2회 정화 또는 누적 30처치 시 합류)', comp['joined'].get('kaela') is not True and len(comp['active']) == 0))
     # 포탈로 2층 → 바로 3층(보스 레이드) 으로
     sj(pg, "() => window.__SW.dispatch({ type: 'DUNGEON_DESCEND' })")
     pg.wait_for_timeout(800)
@@ -421,8 +421,8 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     rec['err_trace_cont'] = len(errors)
     sj(pg, "() => { const s = window.__SW.state; if (s.phase !== 'DUNGEON') { if (s.phase === 'HUB') window.__SW.dispatch({ type: 'ENTER_DUNGEON', village: true }); } }")
     pg.wait_for_timeout(500)
-    rec['after_continue'] = sj(pg, "() => { const s = window.__SW.state; const r = s.rpg.dungeon.activeRun; return { phase: s.phase, floor: r && r.floor, inv: s.rpg.dungeon.inventory.length, joined: s.rpg.dungeon.comp.joined, seen: s.rpg.dungeon.story.seen.slice() }; }")
-    checks.append((f'{tag}: 이어하기 세이브 복원(거점 마을·동료·서사 유지)', cont and rec['after_continue']['phase'] == 'DUNGEON' and rec['after_continue']['floor'] == 0 and rec['after_continue']['joined'].get('kaela') is True))
+    rec['after_continue'] = sj(pg, "() => { const s = window.__SW.state; const r = s.rpg.dungeon.activeRun; return { phase: s.phase, floor: r && r.floor, inv: s.rpg.dungeon.inventory.length, joined: s.rpg.dungeon.comp.joined, seen: s.rpg.dungeon.story.seen.slice(), floorClears: s.rpg.dungeon.floorClears }; }")
+    checks.append((f'{tag}: 이어하기 세이브 복원(거점 마을·정화 기록·서사 유지)', cont and rec['after_continue']['phase'] == 'DUNGEON' and rec['after_continue']['floor'] == 0 and rec['after_continue']['floorClears'].get('1') == 1 and rec['after_continue']['joined'].get('kaela') is not True))
     sj(pg, "() => { const b = document.querySelector('[data-village=portal]'); if (b) b.click(); }")
     pg.wait_for_timeout(450)
     w3 = sj(pg, "() => { const b = document.querySelector('.dg-am-card [data-dg-act=actmap-go][data-act=act3]'); if (b) { b.click(); return true; } return false; }")
@@ -431,7 +431,7 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     pg.wait_for_timeout(900)
     rec['floor3_overlays'] = handle_overlays(pg)
     pg.wait_for_timeout(1100)
-    f3 = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { floor: d.floor, floorId: d.floorId, boss: d.boss, total: d.total, allies: d.allies.map(a=>a.id), seen: window.__SW.state.rpg.dungeon.story.seen.slice(), unseen: window.__SW.state.rpg.dungeon.story.unseen.slice(), joined: window.__SW.state.rpg.dungeon.comp.joined }; }")
+    f3 = sj(pg, "() => { const d = window.__SW.dungeon.debug(); return { floor: d.floor, floorId: d.floorId, boss: d.boss, total: d.total, allies: d.allies.map(a=>a.id), seen: window.__SW.state.rpg.dungeon.story.seen.slice(), unseen: window.__SW.state.rpg.dungeon.story.unseen.slice(), joined: window.__SW.state.rpg.dungeon.comp.joined, roster: window.__SW.state.rpg.guild.roster }; }")
     rec['floor3'] = f3
     rec['err_trace_f3'] = len(errors)
     # 보스 조우 로어 모달까지 모두 닫고 전투 화면을 연다
@@ -443,7 +443,7 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     pg.wait_for_timeout(300)
     f3['seenAfter'] = sj(pg, "() => window.__SW.state.rpg.dungeon.story.seen.slice()")
     checks.append((f'{tag}: 3층 불타는 심연 제단 — 아즈고라스 레이드', f3['floor'] == 3 and f3['floorId'] == 'abyss' and f3['boss'] is not None and f3['boss']['alive']))
-    checks.append((f'{tag}: 스토리 동료 발렌 합류 · 3막 서사/보스 로어 해금', f3['joined'].get('valen') is True and 'floor3_enter' in f3['seen'] and ('azgorath_encounter' in f3['seen'] or 'azgorath_encounter' in f3.get('unseen', []))))
+    checks.append((f'{tag}: 3층 보스 레이드 기본 동료(리아·코르반) 합류 · 발렌은 돌파 후 재도전 · 3막 서사/보스 로어 해금', f3['joined'].get('valen') is not True and f3['roster'].get('lia') is True and f3['roster'].get('korban') is True and 'lia' in f3['allies'] and 'korban' in f3['allies'] and 'floor3_enter' in f3['seen'] and ('azgorath_encounter' in f3['seen'] or 'azgorath_encounter' in f3.get('unseen', []))))
 
     mark('{tag}', 'floor3')
     # 보스전 연출 — 50% 이하 광폭화 + 예고 장판이 뜨는 순간을 잡는다
@@ -476,20 +476,22 @@ def run_pass(p, base, label, viewport, dsf, mobile, shots_dir, checks):
     }""")
     rec['boss_raid'] = raid_dbg
     checks.append((f'{tag}: 뮤즈 boss_raids — 페이즈 전환·패턴 선택(abyss_rift/salt_storm/lord_judgement)', raid_dbg['raidPhase'] is not None and raid_dbg['raidPhase'] >= 2 and raid_dbg['raidPattern'] in ('abyss_rift', 'salt_storm', 'lord_judgement')))
-    checks.append((f'{tag}: 보스 HP 바 · 파티 HP 바 표시', boss_dbg['bossbar'] and boss_dbg['party'] >= 4))
+    checks.append((f'{tag}: 보스 HP 바 · 파티 HP 바 표시(원정대 최대 3인)', boss_dbg['bossbar'] and boss_dbg['party'] == 3))
 
     mark('{tag}', 'boss-telegraph')
     # 보스 처치 → 전설 확정 드롭 빛기둥 → 승리
     sj(pg, "() => { const e = window.__SW.dungeon; e.killAll(); e.simulate(0.06); }")
     pg.wait_for_timeout(300)
-    ld = sj(pg, """() => { const s = window.__SW.state; const r = s.rpg.dungeon.activeRun; const d = window.__SW.dungeon.debug(); const p = r && r.pendingDrops ? r.pendingDrops.find(x => x.legend) : null; return { drops: d.drops.map(x => ({ grade: x.grade, itemId: x.itemId })), legendary: !!(r && r.pendingDrops && r.pendingDrops.some(x => x.grade === 'legendary')), labels: [...document.querySelectorAll('.dg-loot-label.grade-legendary')].map(e => e.innerText), legend: p ? { uid: p.legend.uid, name: p.legend.name, rarity: p.legend.rarity, affixes: p.legend.affixes.length, sockets: p.legend.sockets.length, gemId: p.gemId || null } : null }; }""")
+    ld = sj(pg, """() => { const s = window.__SW.state; const r = s.rpg.dungeon.activeRun; const dg = s.rpg.dungeon; const d = window.__SW.dungeon.debug(); const p = r && r.pendingDrops ? r.pendingDrops.find(x => x.legend) : null; const pInv = (dg.inventory || []).find(it => it && it.rarity === 'legendary'); return { drops: d.drops.map(x => ({ grade: x.grade, itemId: x.itemId })), legendary: !!(r && r.pendingDrops && r.pendingDrops.some(x => x.grade === 'legendary')) || !!pInv || dg.legendary >= 1, labels: [...document.querySelectorAll('.dg-loot-label.grade-legendary')].map(e => e.innerText), legend: p ? { uid: p.legend.uid, name: p.legend.name, rarity: p.legend.rarity, affixes: p.legend.affixes.length, sockets: p.legend.sockets.length, gemId: p.gemId || null } : (pInv ? { uid: pInv.uid, name: pInv.name, rarity: pInv.rarity, affixes: (pInv.affixes || []).length, sockets: (pInv.sockets || []).length, gemId: null } : null) }; }""")
     rec['boss_loot'] = ld
     rec['boss_loot_legend'] = ld.get('legend') if isinstance(ld, dict) else None
     ld_leg = rec['boss_loot_legend']
     checks.append((f'{tag}: 뮤즈 items_legendary — 전설 드롭 고유 uid·접사 5·소켓·보석', ld_leg is not None and str(ld_leg.get('uid', '')).startswith('drop_dg_') and ld_leg.get('affixes') == 5 and ld_leg.get('sockets', 0) >= 1 and ld_leg.get('rarity') == 'legendary'))
     rec['err_trace_loot'] = len(errors)
     if not LITE: shot(pg, os.path.join(shots_dir, f'guild-diablo-loot-{tag}.png'))
-    checks.append((f'{tag}: 보스 처치 → 전설 확정 드롭(주황 빛기둥/라벨)', ld['legendary'] and len(ld['labels']) >= 1))
+    checks.append((f'{tag}: 보스 최초 처치 → 전설 보장 드롭(자동 자석 흡입으로 인벤토리 귀속)', ld['legendary'] and ld_leg is not None))
+    # 보스 격파 후 자동 전환 없음 — 하단 [다음으로 ▸] 버튼을 눌러 승리 정산으로 넘어간다
+    sj(pg, "() => { const b = document.getElementById('dgBossNext'); if (b) b.click(); }")
     try:
         pg.wait_for_function("() => { const s = window.__SW.state; const r = s.rpg.dungeon.activeRun; return !!(r && r.victory); }", timeout=12000)
     except Exception:
