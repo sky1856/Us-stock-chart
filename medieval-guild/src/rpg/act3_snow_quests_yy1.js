@@ -286,12 +286,16 @@ export function availableStages(input) {
 
 // 단계 보상 1회 지급 계획. 영수증이 이미 있으면 0 지급 (재접속/중복 클릭 안전).
 // 보상·영수증·완료 단계는 원자 저장해야 한다.
+// 최종 단계: 실제 전투가 남긴 정본 처치 기록(records의 boss_defeat:abyss_avatar)이
+// 있어야만 보상 계획을 세운다. 퀘스트 보상이 처치 기록을 새로 만들지 않는다
+// (grantsRecord는 항상 null, 닷 7891359963).
 export function planStageReward(input) {
   const snap = snapshot(input);
   if (!snap.ok) return { ok: false, errors: ['polluted-input'] };
   const v = snap.value;
   if (!v || typeof v !== 'object' || Array.isArray(v)
-    || !exactKeys(v, ['stageId', 'claimedReceiptIds'])) {
+    || !(exactKeys(v, ['stageId', 'claimedReceiptIds'])
+      || exactKeys(v, ['stageId', 'claimedReceiptIds', 'records']))) {
     return { ok: false, errors: ['input:keys'] };
   }
   const s = getStage(v.stageId);
@@ -300,7 +304,16 @@ export function planStageReward(input) {
     || v.claimedReceiptIds.some((r) => typeof r !== 'string')) {
     return { ok: false, errors: ['claimed:types'] };
   }
+  if ('records' in v && (!Array.isArray(v.records)
+    || v.records.some((r) => typeof r !== 'string'))) {
+    return { ok: false, errors: ['records:types'] };
+  }
   const receiptId = `act3_snow:${s.id}`;
+  const isFinale = s.id === ACT3_COMPLETION.finaleStageId;
+  if (isFinale && !v.claimedReceiptIds.includes(receiptId)
+    && !(Array.isArray(v.records) && v.records.includes(ACT3_COMPLETION.bossDefeatRecord))) {
+    return { ok: false, errors: ['boss-record-missing'], stageId: s.id, receiptId, silver: 0, xp: 0, grantsRecord: null };
+  }
   if (v.claimedReceiptIds.includes(receiptId)) {
     return { ok: true, stageId: s.id, receiptId, silver: 0, xp: 0, alreadyClaimed: true };
   }
@@ -313,6 +326,7 @@ export function planStageReward(input) {
     xp: s.reward.xp,
     alreadyClaimed: false,
     atomicSaveWith: ['claimedReceiptIds', 'completedStageIds', 'records'],
-    grantsRecord: s.id === ACT3_COMPLETION.finaleStageId ? ACT3_COMPLETION.bossDefeatRecord : null,
+    grantsRecord: null, // 처치 기록은 실제 전투만 남긴다; 퀘스트 보상은 생성하지 않음
+    requiresRecord: isFinale ? ACT3_COMPLETION.bossDefeatRecord : null,
   };
 }

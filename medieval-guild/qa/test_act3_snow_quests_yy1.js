@@ -145,8 +145,21 @@ check('availableStages extra key rejected',
   check('reward atomic spec', Array.isArray(r.atomicSaveWith) && r.idempotencyKey === r.receiptId);
   const r2 = planStageReward({ stageId: 's1_camp_arrival', claimedReceiptIds: [r.receiptId] });
   check('duplicate receipt pays 0', r2.ok && r2.silver === 0 && r2.xp === 0 && r2.alreadyClaimed === true);
-  const rf = planStageReward({ stageId: 's8_abyss_peak_finale', claimedReceiptIds: [] });
-  check('finale grants boss record', rf.ok && rf.grantsRecord === 'boss_defeat:abyss_avatar');
+  // 닷 7891359963: 실제 처치 기록 없이 최종 보상이 기록·은화·XP를 만들면 안 된다
+  const rf0 = planStageReward({ stageId: 's8_abyss_peak_finale', claimedReceiptIds: [] });
+  check('finale without boss record rejected, pays 0',
+    !rf0.ok && rf0.silver === 0 && rf0.xp === 0 && rf0.grantsRecord === null
+    && rf0.errors.includes('boss-record-missing'));
+  const rf1 = planStageReward({ stageId: 's8_abyss_peak_finale', claimedReceiptIds: [], records: ['boss_defeat:fallen_archbishop'] });
+  check('finale with only act2 record rejected', !rf1.ok && rf1.silver === 0 && rf1.grantsRecord === null);
+  const rf = planStageReward({ stageId: 's8_abyss_peak_finale', claimedReceiptIds: [], records: ['boss_defeat:abyss_avatar'] });
+  check('finale with canonical boss record pays, grants none',
+    rf.ok && rf.silver === 2500 && rf.xp === 7000 && rf.grantsRecord === null
+    && rf.requiresRecord === 'boss_defeat:abyss_avatar');
+  const rfDup = planStageReward({ stageId: 's8_abyss_peak_finale', claimedReceiptIds: [rf.receiptId], records: ['boss_defeat:abyss_avatar'] });
+  check('finale duplicate receipt pays 0', rfDup.ok && rfDup.silver === 0 && rfDup.alreadyClaimed === true);
+  check('finale records non-array rejected',
+    !planStageReward({ stageId: 's8_abyss_peak_finale', claimedReceiptIds: [], records: 'boss_defeat:abyss_avatar' }).ok);
   const rn = planStageReward({ stageId: 's3_frozen_ridge', claimedReceiptIds: [] });
   check('non-finale grants no record', rn.ok && rn.grantsRecord === null);
 }
