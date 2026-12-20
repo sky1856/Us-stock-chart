@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_combat_fx_v47 preview — 무기 궤적 · 격돌 스파크 · 바닥 데칼 · 카메라 쉐이크</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #020308; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #labels { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.10); border-top: 1px solid rgba(150, 170, 230, 0.10); }
+  .cell .t { position: absolute; left: 12px; top: 8px; color: #eef2ff; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; text-shadow: 0 1px 4px #000, 0 0 10px rgba(0,0,0,0.9); }
+  .cell .s { position: absolute; left: 12px; top: 28px; color: #9aa7c6; font-size: 11.5px; font-weight: 500; text-shadow: 0 1px 4px #000, 0 0 8px rgba(0,0,0,0.9); }
+  .cell.small .t { font-size: 13px; top: 6px; }
+  .cell.small .s { font-size: 10.5px; top: 23px; }
+  #foot { position: absolute; right: 14px; bottom: 7px; color: #55607a; font-size: 11px; letter-spacing: 0.02em; text-shadow: 0 1px 3px #000; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.7 — 무기 궤적·격돌 스파크·바닥 데칼·카메라 쉐이크 통합 모듈 미리보기 (1920×1080)
+     · 좌상단(1280×720) 히어로: 전사 검 휘두르기(emerald 리본 궤적) + 방패 격돌(백청색 섬광 코어 + 금빛 스파크 14선분 + 팽창 충격파 링)
+       + 바닥 갈라진 균열·그을음 데칼 + 피격 붉은 비네팅 + 카메라 미세 쉐이크
+     · 우측(640×144 × 5): 궤적 5종 프리셋(steel·flame·emerald·arcane·holy)
+     · 하단(384×360 × 5): 데칼 5종(scorch·crack·frost·poison·holy)
+     실제 three.js r147 WebGL2 + 실제 모듈로 렌더. qa/smoke_darkchoco_combat_fx_v47.py 가 1컷 저장 + 검증 -->
+<div id="labels"></div>
+<script type="module">
+import {
+  MODULE_ID, MODULE_VERSION, TRAIL_PRESETS, DECAL_TYPES,
+  createWeaponTrail, createImpactSparkPool, createGroundDecalPool, createCameraRigFX, createVignetteOverlay,
+} from '../src/dungeon/darkchoco_combat_fx_v47.js';
+
+const V = window.__CF47 = {
+  ready: false, error: null, stage: 'boot', frames: 0,
+  checks: [], stats: {}, info: null, glError: -1,
+  moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: (window.THREE && window.THREE.REVISION) || 'none',
+};
+function check(name, ok, detail) {
+  V.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) });
+}
+const qNear = (a, b, eps = 1e-3) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= eps;
+
+try {
+  const THREE = window.THREE;
+  if (!THREE) throw new Error('THREE global missing (three.min.js r147 load failed)');
+  V.threeRev = THREE.REVISION;
+
+  const W = 1920;
+  const H = 1080;
+  const DEG = Math.PI / 180;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const easeInOutCubic = (s) => {
+    const t = clamp(s, 0, 1);
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  };
+
+  // r147 색 관리: sRGB hex → linear 변환을 켜서 r169 프리뷰와 같은 색감으로 렌더한다.
+  if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+
+  /* ════════════════════════ 렌더러 · 공통 ════════════════════════ */
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  if (THREE.sRGBEncoding !== undefined && 'outputEncoding' in renderer) renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  renderer.autoClear = false;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+  V.renderer = renderer;
+
+  const handles = [];
+  const labelRoot = document.getElementById('labels');
+  function addCellLabel(rect, title, sub, small) {
+    const d = document.createElement('div');
+    d.className = 'cell' + (small ? ' small' : '');
+    d.style.left = rect.x + 'px'; d.style.top = rect.top + 'px';
+    d.style.width = rect.w + 'px'; d.style.height = rect.h + 'px';
+    const t = document.createElement('div'); t.className = 't'; t.textContent = title;
+    const s = document.createElement('div'); s.className = 's'; s.textContent = sub;
+    d.appendChild(t); d.appendChild(s); labelRoot.appendChild(d);
+  }
+  function assignRect(cell, rect) {
+    cell.x = rect.x; cell.top = rect.top; cell.w = rect.w; cell.h = rect.h;
+    cell.glY = H - (rect.top + rect.h);
+    return cell;
+  }
+
+  /* ════════════════════════ 캐릭터 프록시 빌더 ════════════════════════ */
+  function buildFighter(opts) {
+    const g = new THREE.Group();
+    const armor = new THREE.MeshStandardMaterial({ color: opts.armor, roughness: 0.50, metalness: 0.30 });
+    const armorDark = new THREE.MeshStandardMaterial({ color: opts.armorDark || 0x3a4152, roughness: 0.55, metalness: 0.26 });
+    const cloth = new THREE.MeshStandardMaterial({ color: opts.cloth || 0x2c3144, roughness: 0.92, metalness: 0.04 });
+    const dark = new THREE.MeshStandardMaterial({ color: opts.dark || 0x23252f, roughness: 0.8, metalness: 0.2 });
+    const skin = new THREE.MeshStandardMaterial({ color: opts.skin || 0x9a7b66, roughness: 0.86, metalness: 0.02 });
+    const hair = new THREE.MeshStandardMaterial({ color: opts.hair || 0x191b24, roughness: 0.92, metalness: 0.04 });
+    const capeMat = new THREE.MeshStandardMaterial({ color: opts.cape || 0x2a334e, roughness: 0.94, metalness: 0.03, side: THREE.DoubleSide });
+    const add = (mesh, x, y, z) => { mesh.position.set(x, y, z); g.add(mesh); return mesh; };
+    // torso · belt · hips
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.225, 0.40, 6, 12), armor), 0, 1.24, 0);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.075, 0.30), dark), 0, 0.96, 0.01);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.17, 0.25), cloth), 0, 0.86, 0);
+    // chest plate accent
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.26, 0.06), armorDark), 0, 1.32, 0.185);
+    // shoulder pads
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), armorDark), -0.33, 1.52, 0).scale.set(1.12, 0.82, 1.05);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), armorDark), 0.33, 1.52, 0).scale.set(1.12, 0.82, 1.05);
+    // neck · head · hair / helm
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.12, 8), skin), 0, 1.66, 0);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.142, 18, 14), skin), 0, 1.82, 0.01).scale.set(1, 1.06, 1.02);
+    const hairCap = add(new THREE.Mesh(new THREE.SphereGeometry(0.152, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), hair), 0, 1.84, -0.015);
+    hairCap.scale.set(1.02, 1.06, 1.08);
+    if (opts.helm) {
+      const helm = add(new THREE.Mesh(new THREE.SphereGeometry(0.162, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), armor), 0, 1.85, 0);
+      helm.scale.set(1.0, 1.08, 1.0);
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.038, 0.06), dark), 0, 1.83, 0.135);
+    }
+    // arms
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.28, 4, 8), cloth), -0.37, 1.22, 0.02).rotation.z = 0.12;
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.28, 4, 8), cloth), 0.37, 1.22, 0.02).rotation.z = -0.12;
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 8), skin), -0.42, 0.98, 0.03);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 8), skin), 0.42, 0.98, 0.03);
+    // legs
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.44, 4, 8), cloth), -0.125, 0.50, 0);
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.44, 4, 8), cloth), 0.125, 0.50, 0);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.10, 0.27), dark), -0.125, 0.055, 0.055);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.10, 0.27), dark), 0.125, 0.055, 0.055);
+    // cape
+    const cape = add(new THREE.Mesh(new THREE.PlaneGeometry(0.56, 1.12, 1, 3), capeMat), 0, 1.05, -0.225);
+    cape.rotation.x = 0.08;
+    return g;
+  }
+
+  /* ════════════════════════ ① 히어로 셀 (1280×720) ════════════════════════ */
+  const HERO_RECT = { x: 0, top: 0, w: 1280, h: 720 };
+  const hero = buildHeroCell();
+
+  function buildHeroCell() {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05070d);
+    scene.fog = new THREE.FogExp2(0x05070d, 0.052);
+
+    scene.add(new THREE.HemisphereLight(0xa9bdff, 0x1b1510, 0.30));
+    const keyLight = new THREE.DirectionalLight(0xfff0da, 0.85); keyLight.position.set(3.2, 5.5, 4.2); scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x6f8dff, 0.45); rimLight.position.set(-4.5, 3.2, -4.5); scene.add(rimLight);
+    const warmLight = new THREE.DirectionalLight(0xffa864, 0.16); warmLight.position.set(-2.0, 1.6, 5.0); scene.add(warmLight);
+
+    // 바닥 — 어두운 석판 투기장
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(16, 56), new THREE.MeshStandardMaterial({ color: 0x343948, roughness: 0.92, metalness: 0.08 }));
+    floor.rotation.x = -Math.PI / 2; scene.add(floor);
+    const daisMat = new THREE.MeshStandardMaterial({ color: 0x505a6e, roughness: 0.8, metalness: 0.25 });
+    const dais1 = new THREE.Mesh(new THREE.RingGeometry(2.25, 2.38, 56), daisMat); dais1.rotation.x = -Math.PI / 2; dais1.position.y = 0.004; scene.add(dais1);
+    const dais2 = new THREE.Mesh(new THREE.RingGeometry(3.42, 3.50, 56), new THREE.MeshStandardMaterial({ color: 0x3d4454, roughness: 0.85, metalness: 0.2 }));
+    dais2.rotation.x = -Math.PI / 2; dais2.position.y = 0.003; scene.add(dais2);
+    // 배경 기둥·바위 실루엣
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x262b37, roughness: 0.95, metalness: 0.05 });
+    const pillarGeo = new THREE.CylinderGeometry(0.34, 0.46, 4.8, 10);
+    [[-3.9, -3.7], [4.0, -4.0], [-5.4, -1.4], [5.5, -1.8]].forEach(([px, pz]) => {
+      const p = new THREE.Mesh(pillarGeo, stoneMat); p.position.set(px, 2.4, pz); scene.add(p);
+    });
+    const rockGeo = new THREE.DodecahedronGeometry(0.42, 0);
+    [[-2.7, -1.2, 0.5], [2.9, -1.8, 0.7], [-1.3, -2.9, 0.55], [1.6, -3.1, 0.9], [4.2, 0.5, 0.4], [-4.3, 0.3, 0.6]].forEach(([rx, rz, rs], i) => {
+      const r = new THREE.Mesh(rockGeo, stoneMat); r.position.set(rx, rs * 0.42, rz); r.scale.setScalar(rs + 0.3); r.rotation.set(i * 0.9, i * 1.3, i * 0.5); scene.add(r);
+    });
+
+    // ── 전사(왼쪽) ──
+    const warrior = buildFighter({ armor: 0x74839f, armorDark: 0x4a5468, cloth: 0x27314c, hair: 0x1a1d28, cape: 0x1e2740, helm: true });
+    warrior.position.set(-1.04, 0, -0.06); warrior.rotation.y = 0.40; scene.add(warrior);
+
+    // ── 검 (피벗 = 손) ──
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe9eff8, roughness: 0.34, metalness: 0.32 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd9a94a, roughness: 0.38, metalness: 0.38 });
+    const leatherMat = new THREE.MeshStandardMaterial({ color: 0x2c1c14, roughness: 0.9, metalness: 0.05 });
+    const sword = new THREE.Group();
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.095, 1.05, 0.026), steelMat); blade.position.y = 0.565; sword.add(blade);
+    const tipMesh = new THREE.Mesh(new THREE.ConeGeometry(0.067, 0.18, 4), steelMat); tipMesh.position.y = 1.18; tipMesh.rotation.y = Math.PI / 4; sword.add(tipMesh);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.05, 0.085), goldMat); sword.add(guard);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.25, 10), leatherMat); grip.position.y = -0.16; sword.add(grip);
+    const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), goldMat); pommel.position.y = -0.31; sword.add(pommel);
+    const handMesh = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), leatherMat); handMesh.position.y = -0.09; sword.add(handMesh);
+    const PIVOT = new THREE.Vector3(-0.75, 1.05, 0.30);
+    sword.position.copy(PIVOT);
+    scene.add(sword);
+    const TIP_LOCAL = new THREE.Vector3(0, 1.27, 0);
+    const BASE_LOCAL = new THREE.Vector3(0, 0.08, 0);
+    const AXIS_X = new THREE.Vector3(1, 0, 0);
+    const AXIS_Y = new THREE.Vector3(0, 1, 0);
+    const AXIS_Z = new THREE.Vector3(0, 0, 1);
+    const qTilt = new THREE.Quaternion().setFromAxisAngle(AXIS_Y, -0.30);
+    const qSwing = new THREE.Quaternion();
+    const vTip = new THREE.Vector3();
+    const vBase = new THREE.Vector3();
+    function poseSword(phi) {
+      qSwing.setFromAxisAngle(AXIS_Z, phi);
+      sword.quaternion.copy(qTilt).multiply(qSwing);
+      sword.updateMatrixWorld(true);
+    }
+
+    // 스윙 타임라인 — 바람잡기(0.12s) → 내려베기(0.60s) · φ_IMPACT 에서 방패 격돌
+    const SWING_START = 0.12;
+    const SWING_END = 0.60;
+    const PHI_WINDUP = 0.90;
+    const PHI_IMPACT = -1.30;
+    const PHI_END = -1.55;
+    function heroPhi(t) {
+      if (t <= SWING_START) return PHI_WINDUP;
+      if (t >= SWING_END) return PHI_END;
+      return PHI_WINDUP + (PHI_END - PHI_WINDUP) * easeInOutCubic((t - SWING_START) / (SWING_END - SWING_START));
+    }
+    let lo = 0; let hi = 1;
+    for (let i = 0; i < 60; i += 1) {
+      const mid = (lo + hi) / 2;
+      if (heroPhi(SWING_START + mid * (SWING_END - SWING_START)) > PHI_IMPACT) lo = mid; else hi = mid;
+    }
+    const sImpact = (lo + hi) / 2;
+    const tImpact = SWING_START + sImpact * (SWING_END - SWING_START);
+
+    // 격돌 지점(검끝 월드 좌표) · 적 · 방패 배치
+    poseSword(PHI_IMPACT);
+    sword.localToWorld(vTip.copy(TIP_LOCAL));
+    const impact = new THREE.Vector3().copy(vTip);
+    const impactPos = { x: impact.x, y: impact.y, z: impact.z };
+
+    const shield = new THREE.Group();
+    const shieldMat = new THREE.MeshStandardMaterial({ color: 0x7a5a22, roughness: 0.44, metalness: 0.36 });
+    const shieldRimMat = new THREE.MeshStandardMaterial({ color: 0xe8b44f, roughness: 0.34, metalness: 0.40 });
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.40, 0.065, 28), shieldMat); disc.rotation.x = Math.PI / 2; shield.add(disc);
+    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.036, 10, 36), shieldRimMat); rimRing.position.z = 0.02; shield.add(rimRing);
+    const boss = new THREE.Mesh(new THREE.SphereGeometry(0.10, 16, 12), shieldRimMat); boss.position.z = 0.062; boss.scale.z = 0.6; shield.add(boss);
+    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.014, 8, 28), shieldRimMat); innerRing.position.z = 0.04; shield.add(innerRing);
+    shield.position.set(impact.x + 0.03, impact.y - 0.02, impact.z + 0.05);
+    shield.lookAt(new THREE.Vector3(-0.65, impact.y - 0.10, 1.7));
+    scene.add(shield);
+
+    const enemy = buildFighter({ armor: 0x5d3c40, armorDark: 0x3d2529, cloth: 0x6b2028, hair: 0x9c322c, skin: 0xb08a72, cape: 0x4a161c });
+    enemy.position.set(impact.x + 0.68, 0, impact.z - 0.30); enemy.rotation.y = -1.15; scene.add(enemy);
+    // 방패 팔(적 → 방패 뒤)
+    const shieldArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.060, 0.40, 4, 8), new THREE.MeshStandardMaterial({ color: 0x5d3c40, roughness: 0.8, metalness: 0.2 }));
+    shieldArm.position.set(impact.x + 0.33, impact.y - 0.14, impact.z - 0.08);
+    shieldArm.rotation.z = 1.12; shieldArm.rotation.y = 0.35;
+    scene.add(shieldArm);
+
+    const impactLight = new THREE.PointLight(0xffc46c, 0, 7.0, 1.4);
+    impactLight.position.set(impact.x, impact.y + 0.08, impact.z + 0.32);
+    scene.add(impactLight);
+
+    // ── FX 모듈 ──
+    const trail = createWeaponTrail(THREE, {
+      preset: 'emerald', capacity: 40, segments: 44, windowSec: 0.24, taperPow: 1.40, alphaPow: 1.30, intensity: 1.42, seed: 4701,
+    });
+    scene.add(trail.group); handles.push(trail);
+
+    const sparks = createImpactSparkPool(THREE, {
+      palette: 'gold', maxBursts: 4, sparkCount: 14, life: 0.46, coreSize: 0.42, ringRadius: 0.74,
+      sparkSpeed: 5.6, streakSec: 0.058, sparkWidth: 2.6, gravity: 3.8, drag: 3.2, intensity: 1.18, seed: 4702,
+    });
+    sparks.setViewport(HERO_RECT.w, HERO_RECT.h);
+    scene.add(sparks.group); handles.push(sparks);
+
+    const decals = createGroundDecalPool(THREE, { capacity: 8, groundY: 0.024, radius: 1.0, life: 42, strength: 1.0, fadeStart: 0.72, seed: 4703 });
+    decals.update(0);
+    scene.add(decals.group); handles.push(decals);
+
+    const rigFX = createCameraRigFX({
+      traumaDecay: 1.7, maxOffsetX: 0.085, maxOffsetY: 0.060, maxRoll: 0.014, vignetteDecay: 2.6, seed: 4711,
+    });
+    handles.push(rigFX);
+
+    const vignette = createVignetteOverlay(THREE, { maxAlpha: 0.62, inner: 0.54, outer: 1.12, seed: 4705 });
+    handles.push(vignette);
+
+    // ── 카메라 ──
+    const camera = new THREE.PerspectiveCamera(38, HERO_RECT.w / HERO_RECT.h, 0.1, 80);
+    const camBase = new THREE.Vector3(0.16, 2.00, 4.85);
+    const camLook = new THREE.Vector3(0.0, 1.30, 0.15);
+    camera.position.copy(camBase); camera.lookAt(camLook);
+    const baseQuat = camera.quaternion.clone();
+    const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(baseQuat);
+    const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(baseQuat);
+    const qRoll = new THREE.Quaternion();
+    const shakeOut = { x: 0, y: 0, roll: 0, vignette: 0 };
+
+    const log = { firedSlot: -1, crackSlot: -1, scorchSlot: -1, scorchSlot2: -1, impactFired: false };
+    function step(t, dt) {
+      poseSword(heroPhi(t));
+      if (t >= SWING_START - 0.02 && t <= SWING_END + 0.05) {
+        sword.localToWorld(vTip.copy(TIP_LOCAL));
+        sword.localToWorld(vBase.copy(BASE_LOCAL));
+        trail.update(t, vTip, vBase);
+      } else {
+        trail.update(t);
+      }
+      if (!log.impactFired && t >= tImpact) {
+        log.impactFired = true;
+        log.firedSlot = sparks.fire({ x: impact.x, y: impact.y, z: impact.z + 0.16 }, { power: 1.15, normal: { x: 0.05, y: 0.12, z: 1 }, time: t });
+        log.crackSlot = decals.spawn('crack', { x: impact.x, z: impact.z }, { radius: 1.90, life: 42, rotation: 0.35, strength: 1.0, seed: 11.3, time: t });
+        log.scorchSlot = decals.spawn('scorch', { x: impact.x - 0.10, z: impact.z - 0.04 }, { radius: 1.40, life: 42, rotation: 1.05, strength: 0.95, seed: 27.7, time: t });
+        log.scorchSlot2 = decals.spawn('scorch', { x: impact.x + 0.82, z: impact.z + 0.42 }, { radius: 0.76, life: 42, rotation: 2.3, strength: 0.85, seed: 41.9, time: t });
+        rigFX.addTrauma(0.90);
+        rigFX.setVignette(0.04);
+        rigFX.pulseVignette(0.50);
+      }
+      sparks.update(t);
+      decals.update(t);
+      rigFX.update(dt);
+      rigFX.sample(shakeOut);
+      vignette.update(shakeOut.vignette);
+      camera.position.copy(camBase).addScaledVector(camRight, shakeOut.x).addScaledVector(camUp, shakeOut.y);
+      qRoll.setFromAxisAngle(AXIS_Z, shakeOut.roll);
+      camera.quaternion.copy(baseQuat).multiply(qRoll);
+      if (log.impactFired) {
+        const age = Math.max(0, t - tImpact);
+        const p = Math.min(1, age / 0.46);
+        impactLight.intensity = 2.6 * Math.pow(1 - p, 2.2);
+      }
+    }
+    return {
+      name: 'hero', scene, camera, bg: scene.background, step, isHero: true,
+      trail, sparks, decals, rigFX, vignette, impact, impactPos, impactLight, log,
+      tImpact, SWING_START, SWING_END, PHI_IMPACT, shakeOut,
+    };
+  }
+
+  /* ════════════════════════ ② 궤적 프리셋 셀 (640×144 × 5) ════════════════════════ */
+  const PRESET_ORDER = ['steel', 'flame', 'emerald', 'arcane', 'holy'];
+  const PRESET_DESC = {
+    steel: '은백 철검 — 강철 검기 기본',
+    flame: '화염 검기 — 붉은 주황 궤적',
+    emerald: '초록검기 — 레퍼런스 연녹빛 검기',
+    arcane: '비전 검기 — 보라 마력 궤적',
+    holy: '신성 검기 — 금빛 성광 궤적',
+  };
+  const presetCells = PRESET_ORDER.map((pk, i) => assignRect(buildPresetCell(pk, i), { x: 1280, top: i * 144, w: 640, h: 144 }));
+
+  function buildPresetCell(presetKey, idx) {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x04060b);
+    scene.fog = new THREE.FogExp2(0x04060b, 0.14);
+    scene.add(new THREE.HemisphereLight(0xb8c8ff, 0x14161e, 0.28));
+    const key = new THREE.DirectionalLight(0xfff1de, 0.88); key.position.set(1.5, 4.5, 3.5); scene.add(key);
+    const rim = new THREE.DirectionalLight(0x7d94ff, 0.42); rim.position.set(-3.0, 1.5, -2.5); scene.add(rim);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(6, 36), new THREE.MeshStandardMaterial({ color: 0x121620, roughness: 0.95, metalness: 0.05 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -0.02; scene.add(floor);
+
+    const steel = new THREE.MeshStandardMaterial({ color: 0xeef2f8, roughness: 0.36, metalness: 0.30 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xd9a94a, roughness: 0.38, metalness: 0.40 });
+    const leather = new THREE.MeshStandardMaterial({ color: 0x2a1d15, roughness: 0.9, metalness: 0.05 });
+    const sword = new THREE.Group();
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.95, 0.022), steel); blade.position.y = 0.56; sword.add(blade);
+    const tipM = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.13, 4), steel); tipM.position.y = 1.085; tipM.rotation.y = Math.PI / 4; sword.add(tipM);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.036, 0.06), gold); sword.add(guard);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.2, 8), leather); grip.position.y = -0.12; sword.add(grip);
+    const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), gold); pommel.position.y = -0.235; sword.add(pommel);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), leather); hand.position.y = -0.075; sword.add(hand);
+    sword.position.set(0, 0.66, 0);
+    sword.rotation.order = 'YXZ';
+    scene.add(sword);
+
+    const trail = createWeaponTrail(THREE, {
+      preset: presetKey, capacity: 38, segments: 40, windowSec: 0.30, taperPow: 1.45, alphaPow: 1.50, intensity: 1.30, seed: 4710 + idx * 13,
+    });
+    scene.add(trail.group); handles.push(trail);
+
+    const camera = new THREE.PerspectiveCamera(24, 640 / 144, 0.05, 50);
+    camera.position.set(0, 1.82, 1.98); camera.lookAt(0, 0.94, 0.42);
+
+    const SW0 = 0.05; const SW1 = 0.67; const A0 = 1.36; const A1 = -1.36;
+    const TIPL = new THREE.Vector3(0, 1.16, 0); const BASEL = new THREE.Vector3(0, 0.10, 0);
+    const vT = new THREE.Vector3(); const vB = new THREE.Vector3();
+    function step(t) {
+      const s = (t - SW0) / (SW1 - SW0);
+      const e = s <= 0 ? 0 : s >= 1 ? 1 : easeInOutCubic(s);
+      const phi = A0 + (A1 - A0) * e;
+      sword.rotation.x = 1.12; sword.rotation.y = phi;
+      sword.updateMatrixWorld(true);
+      if (t >= SW0 - 0.02 && t <= SW1 + 0.03) {
+        vT.copy(TIPL); sword.localToWorld(vT);
+        vB.copy(BASEL); sword.localToWorld(vB);
+        trail.update(t, vT, vB);
+      } else {
+        trail.update(t);
+      }
+    }
+    return { name: 'preset_' + presetKey, presetKey, scene, camera, bg: scene.background, step, trail };
+  }
+
+  /* ════════════════════════ ③ 데칼 셀 (384×360 × 5) ════════════════════════ */
+  const DECAL_ORDER = ['scorch', 'crack', 'frost', 'poison', 'holy'];
+  const DECAL_DESC = {
+    scorch: '그을음 — 검은 탄 자국 + 잔불 + 재 테두리',
+    crack: '갈라진 균열 — 등고선 균열선 + 패인 흙 + 잔열',
+    frost: '빙결 — 서리 판 + 6갈래 결정 팔 + 얼음 링',
+    poison: '독 웅덩이 — 녹색 웅덩이 + 거품 링',
+    holy: '신성 문양 — 삼중 룬 링 + 8각 별 + 룬 눈금',
+  };
+  const decalCells = DECAL_ORDER.map((dt, i) => assignRect(buildDecalCell(dt, i), { x: i * 384, top: 720, w: 384, h: 360 }));
+
+  function buildDecalCell(type, idx) {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05070c);
+    scene.add(new THREE.HemisphereLight(0xc2cfff, 0x1c1510, 0.50));
+    const key = new THREE.DirectionalLight(0xfff0dc, 1.25); key.position.set(2.2, 4.4, 2.6); scene.add(key);
+    const rim = new THREE.DirectionalLight(0x7f96ff, 0.50); rim.position.set(-3.0, 2.2, -2.0); scene.add(rim);
+
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), new THREE.MeshStandardMaterial({ color: 0x262b36, roughness: 0.95, metalness: 0.06 }));
+    floor.rotation.x = -Math.PI / 2; scene.add(floor);
+    // 바닥 석판 이음새 — polygonOffset 데칼이 지면 위에 안정적으로 얹히는지 확인
+    const seam = new THREE.Mesh(new THREE.RingGeometry(1.36, 1.42, 56), new THREE.MeshStandardMaterial({ color: 0x1a1e27, roughness: 0.9, metalness: 0.1 }));
+    seam.rotation.x = -Math.PI / 2; seam.position.y = 0.003; scene.add(seam);
+    const seam2 = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.65, 40), new THREE.MeshStandardMaterial({ color: 0x1f232e, roughness: 0.9, metalness: 0.1 }));
+    seam2.rotation.x = -Math.PI / 2; seam2.position.y = 0.003; scene.add(seam2);
+
+    const pool = createGroundDecalPool(THREE, { capacity: 4, groundY: 0.014, radius: 1.0, life: 90, strength: 1.0, fadeStart: 0.75, seed: 4800 + idx * 7 });
+    pool.update(0);
+    pool.spawn(type, { x: 0, z: 0 }, { radius: 1.04, life: 90, strength: 1.0, seed: 3.7 + idx * 5.1, time: 0 });
+    scene.add(pool.group); handles.push(pool);
+
+    const camera = new THREE.PerspectiveCamera(40, 384 / 360, 0.1, 40);
+    camera.position.set(0, 2.05, 2.02); camera.lookAt(0, 0.0, 0.06);
+
+    function step(t) { pool.update(t); }
+    return { name: 'decal_' + type, decalType: type, scene, camera, bg: scene.background, step, pool };
+  }
+
+  /* ════════════════════════ 라벨 ════════════════════════ */
+  assignRect(hero, HERO_RECT);
+  addCellLabel(HERO_RECT, '전사 검 휘두르기 · 방패 격돌', '초록검기(emerald) 리본 궤적 + 백청색 섬광 코어 · 금빛 스파크 14선분 · 팽창 충격파 링 + 바닥 균열·그을음 + 붉은 비네팅·카메라 쉐이크');
+  presetCells.forEach((c) => {
+    addCellLabel(c, `궤적 프리셋 · ${c.presetKey}`, PRESET_DESC[c.presetKey], true);
+  });
+  decalCells.forEach((c) => {
+    addCellLabel(c, `바닥 데칼 · ${c.decalType}`, DECAL_DESC[c.decalType], true);
+  });
+  const foot = document.createElement('div');
+  foot.id = 'foot';
+  foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.7 · darkchoco_combat_fx_v47 — 무기 궤적 · 격돌 스파크 · 바닥 데칼 · 카메라 쉐이크 (외부 텍스처 0 · three r147)';
+  labelRoot.appendChild(foot);
+
+  const CELLS = [hero, ...presetCells, ...decalCells];
+
+  /* ════════════════════════ 렌더 함수 ════════════════════════ */
+  const overlayScene = new THREE.Scene();
+  overlayScene.add(hero.vignette.mesh);
+  const overlayCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  function renderCell(c) {
+    renderer.setViewport(c.x, c.glY, c.w, c.h);
+    renderer.setScissor(c.x, c.glY, c.w, c.h);
+    renderer.setScissorTest(true);
+    renderer.setClearColor(c.bg, 1);
+    renderer.clear();
+    renderer.render(c.scene, c.camera);
+    if (c.isHero && hero.vignette.mesh.visible) {
+      renderer.render(overlayScene, overlayCam);
+    }
+  }
+  function renderAll() {
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, W, H);
+    renderer.setClearColor(0x020308, 1);
+    renderer.clear();
+    for (let i = 0; i < CELLS.length; i += 1) renderCell(CELLS[i]);
+  }
+  function readRect(x, y, w, h) {
+    const buf = new Uint8Array(w * h * 4);
+    gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    return buf;
+  }
+  function meanAbsDiff(a, b) {
+    let s = 0;
+    for (let i = 0; i < a.length; i += 4) s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+    return s / ((a.length / 4) * 3);
+  }
+  function changedPixels(a, b, thr = 10) {
+    let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > thr) n += 1;
+    }
+    return n;
+  }
+  function meanLuma(buf) {
+    let s = 0;
+    for (let i = 0; i < buf.length; i += 4) s += 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
+    return s / (buf.length / 4);
+  }
+  function maxLuma(buf) {
+    let m = 0;
+    for (let i = 0; i < buf.length; i += 4) m = Math.max(m, 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2]);
+    return m;
+  }
+  function meanChannel(buf, ch) {
+    let s = 0;
+    for (let i = ch; i < buf.length; i += 4) s += buf[i];
+    return s / (buf.length / 4);
+  }
+  function bufferSum(arr) { let s = 0; for (let i = 0; i < arr.length; i += 1) s += arr[i]; return s; }
+  function arraysEqual(a, b) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false; return true; }
+  function allFinite(arr) { for (let i = 0; i < arr.length; i += 1) if (!Number.isFinite(arr[i])) return false; return true; }
+
+  /* ════════════════════════ 결정론 시뮬레이션 (고정 dt = 1/60) ════════════════════════ */
+  const DT = 1 / 60;
+  let simT = 0;
+  const heroCaptureT = hero.tImpact + 0.09;
+  const marks = { trailSumA: null, trailValidA: 0, sparkSnapA: null, ringA: 0, ringB: 0 };
+  let heroFrame = 0;
+  let reached = false;
+  let safety = 0;
+  while (!reached && safety < 600) {
+    safety += 1;
+    simT += DT;
+    heroFrame += 1;
+    hero.step(simT, DT);
+    for (let i = 0; i < presetCells.length; i += 1) presetCells[i].step(simT);
+    for (let i = 0; i < decalCells.length; i += 1) decalCells[i].step(simT);
+
+    if (marks.trailSumA === null && simT >= hero.SWING_START + 0.16) {
+      marks.trailSumA = bufferSum(hero.trail.positionAttribute.array);
+      marks.trailValidA = hero.trail.getValidSampleCount();
+    }
+    if (hero.log.firedSlot >= 0 && marks.sparkSnapA === null && simT >= hero.tImpact + 0.03) {
+      marks.sparkSnapA = Array.prototype.slice.call(hero.sparks.geometry.sparks.attributes.position.array, 0, 12);
+      marks.ringA = hero.sparks.geometry.ring.attributes.aParams.array[0];
+    }
+    if (marks.ringA > 0 && marks.ringB === 0 && simT >= hero.tImpact + 0.085) {
+      marks.ringB = hero.sparks.geometry.ring.attributes.aParams.array[0];
+    }
+    if (simT >= heroCaptureT) reached = true;
+  }
+  V.frames = heroFrame;
+  V.stage = 'hero_frame';
+
+  // 히어로 프레임 스냅샷
+  const trailSumB = bufferSum(hero.trail.positionAttribute.array);
+  const trailVisible = hero.trail.mesh.visible;
+  const trailValid = hero.trail.getValidSampleCount();
+  const trailCount = hero.trail.getSampleCount();
+  const trailCap = hero.trail.getCapacity();
+  const sparkSnapB = Array.prototype.slice.call(hero.sparks.geometry.sparks.attributes.position.array, 0, 12);
+  const sparkActive = hero.sparks.getActiveCount();
+  const decalActive = hero.decals.getActiveCount(simT);
+  hero.rigFX.sample(hero.shakeOut);
+  const rigTrauma = hero.rigFX.getTrauma();
+  const heroShakeMag = Math.sqrt(hero.shakeOut.x ** 2 + hero.shakeOut.y ** 2);
+  const heroVignette = hero.shakeOut.vignette;
+  const sparkFinite = allFinite(hero.sparks.geometry.sparks.attributes.position.array) && allFinite(hero.trail.positionAttribute.array);
+
+  check('THREE r147', THREE.REVISION === '147', THREE.REVISION);
+  check('module id/version', MODULE_ID === 'darkchoco_combat_fx_v47' && MODULE_VERSION === '47.0.0', MODULE_ID + ' ' + MODULE_VERSION);
+  check('WebGL2 컨텍스트', renderer.capabilities.isWebGL2 === true, String(renderer.capabilities.isWebGL2));
+  check('궤적 프리셋 5종 · 데칼 5종', Object.keys(TRAIL_PRESETS).length === 5 && DECAL_TYPES.length === 5, Object.keys(TRAIL_PRESETS).join(','));
+  check('trail: 스윙 중 리본 갱신·표시(버퍼 변화)', marks.trailSumA !== null && trailSumB !== marks.trailSumA && trailVisible === true && trailValid >= 8,
+    `valid=${trailValid} A=${marks.trailValidA}`);
+  check('trail: 링 버퍼 상한 유지', trailCount > 0 && trailCount <= trailCap, `${trailCount}/${trailCap}`);
+  check('spark: 격돌 순간 발사 · 스파크 이동 · 링 팽창', hero.log.firedSlot === 0 && sparkActive >= 1 && !arraysEqual(marks.sparkSnapA, sparkSnapB) && marks.ringA > 0 && marks.ringB > marks.ringA,
+    `slot=${hero.log.firedSlot} active=${sparkActive} ring=${marks.ringA.toFixed(3)}→${marks.ringB.toFixed(3)}`);
+  check('decal: 균열+그을음 배치', hero.log.crackSlot >= 0 && hero.log.scorchSlot >= 0 && hero.log.scorchSlot2 >= 0 && decalActive >= 3, `active=${decalActive}`);
+  check('camera rig: 피격 쉐이크·붉은 비네팅 활성', rigTrauma > 0.2 && heroShakeMag > 0.002 && heroVignette > 0.15 && heroVignette < 0.95,
+    `trauma=${rigTrauma.toFixed(3)} shake=${heroShakeMag.toFixed(4)} vig=${heroVignette.toFixed(3)}`);
+  check('버퍼 유한값(NaN 없음)', sparkFinite === true);
+
+  /* ════════════════════════ 렌더 + 픽셀 검증 ════════════════════════ */
+  renderAll();
+  const heroOn = readRect(hero.x, hero.glY, hero.w, hero.h);
+  const cellLuma = CELLS.map((c) => Math.round(meanLuma(readRect(c.x, c.glY, c.w, c.h)) * 100) / 100);
+
+  // 격돌 지점(화면 좌표) 중심 밝기
+  hero.camera.updateMatrixWorld(true);
+  const proj = new THREE.Vector3(hero.impact.x, hero.impact.y, hero.impact.z).project(hero.camera);
+  const impPX = Math.round(hero.x + (proj.x * 0.5 + 0.5) * hero.w);
+  const impTop = Math.round(hero.top + (1 - (proj.y * 0.5 + 0.5)) * hero.h);
+  const impR = 96;
+  const impBuf = readRect(impPX - impR, H - impTop - impR, impR * 2, impR * 2);
+  const impactLuma = Math.round(meanLuma(impBuf) * 100) / 100;
+  const impactMax = Math.round(maxLuma(impBuf) * 100) / 100;
+
+  // 리본 궤적 픽셀 기여 (trail on/off)
+  hero.trail.mesh.visible = false; renderCell(hero);
+  const heroNoTrail = readRect(hero.x, hero.glY, hero.w, hero.h);
+  hero.trail.mesh.visible = true;
+  const trailDiff = Math.round(meanAbsDiff(heroOn, heroNoTrail) * 100) / 100;
+  const trailChanged = changedPixels(heroOn, heroNoTrail, 18);
+
+  // 격돌 스파크 픽셀 기여
+  hero.sparks.group.visible = false; renderCell(hero);
+  const heroNoSpark = readRect(hero.x, hero.glY, hero.w, hero.h);
+  hero.sparks.group.visible = true;
+  const sparkDiff = Math.round(meanAbsDiff(heroOn, heroNoSpark) * 100) / 100;
+  const sparkChanged = changedPixels(heroOn, heroNoSpark, 18);
+
+  // 바닥 데칼 픽셀 기여
+  hero.decals.mesh.visible = false; renderCell(hero);
+  const heroNoDecal = readRect(hero.x, hero.glY, hero.w, hero.h);
+  hero.decals.mesh.visible = true;
+  const decalDiff = Math.round(meanAbsDiff(heroOn, heroNoDecal) * 100) / 100;
+  const decalChanged = changedPixels(heroOn, heroNoDecal, 10);
+
+  // 붉은 비네팅 오버레이 픽셀 기여 (히어로 셀 좌상단 모서리)
+  const vx = hero.x + 14; const vTop = hero.top + 14; const vw = 170; const vh = 130;
+  const vOn = readRect(vx, H - vTop - vh, vw, vh);
+  hero.vignette.mesh.visible = false; renderCell(hero);
+  const vOff = readRect(vx, H - vTop - vh, vw, vh);
+  hero.vignette.mesh.visible = true; renderCell(hero);
+  const vigR = Math.round((meanChannel(vOn, 0) - meanChannel(vOff, 0)) * 100) / 100;
+  const vigG = Math.round((meanChannel(vOn, 1) - meanChannel(vOff, 1)) * 100) / 100;
+  const vigB = Math.round((meanChannel(vOn, 2) - meanChannel(vOff, 2)) * 100) / 100;
+
+  // 궤적 프리셋 셀 5종 각각: trail on/off 픽셀 차이
+  const presetDiffs = presetCells.map((c) => {
+    const on = readRect(c.x, c.glY, c.w, c.h);
+    c.trail.mesh.visible = false; renderCell(c);
+    const off = readRect(c.x, c.glY, c.w, c.h);
+    c.trail.mesh.visible = true; renderCell(c);
+    return Math.round(meanAbsDiff(on, off) * 100) / 100;
+  });
+  // 데칼 셀 5종 각각: pool on/off 픽셀 차이
+  const decalCellDiffs = decalCells.map((c) => {
+    const on = readRect(c.x, c.glY, c.w, c.h);
+    c.pool.mesh.visible = false; renderCell(c);
+    const off = readRect(c.x, c.glY, c.w, c.h);
+    c.pool.mesh.visible = true; renderCell(c);
+    return Math.round(meanAbsDiff(on, off) * 100) / 100;
+  });
+
+  check('렌더: 전 셀 비검정(cell luma)', cellLuma.every((v) => v > 1.0) && cellLuma[0] > 5.0, JSON.stringify(cellLuma));
+  check('렌더: 격돌 중심 백청색 섬광 밝음', impactLuma > 25 && impactMax > 190 && impBuf.length > 0,
+    `luma=${impactLuma} max=${impactMax} px=${impPX},${impTop}`);
+  check('렌더: 궤적 리본 픽셀 기여(trail on/off 차이)', trailDiff > 0.35 && trailChanged > 800, `diff=${trailDiff} changed=${trailChanged}`);
+  check('렌더: 스파크 폭발 픽셀 기여(sparks on/off 차이)', sparkDiff > 0.5 && sparkChanged > 1200, `diff=${sparkDiff} changed=${sparkChanged}`);
+  check('렌더: 바닥 데칼 픽셀 기여(decals on/off 차이)', decalDiff > 0.15 && decalChanged > 1500, `diff=${decalDiff} changed=${decalChanged}`);
+  check('렌더: 붉은 비네팅 테두리 픽셀 기여(R 증가 > G,B)', vigR > 3 && vigR > vigG * 1.5 && vigR > vigB * 1.5, `dR=${vigR} dG=${vigG} dB=${vigB}`);
+  check('렌더: 궤적 프리셋 5종 각각 리본 표시', presetDiffs.length === 5 && presetDiffs.every((d) => d > 0.5), JSON.stringify(presetDiffs));
+  check('렌더: 데칼 5종 각각 바닥에 표시', decalCellDiffs.length === 5 && decalCellDiffs.every((d) => d > 0.5), JSON.stringify(decalCellDiffs));
+
+  const programs = renderer.info.programs || [];
+  const programErrors = programs.filter((pr) => pr && pr.diagnostics && pr.diagnostics.runnable === false).length;
+  V.glError = gl.getError();
+  V.stage = 'checks_done';
+  V.info = {
+    moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2, glError: V.glError,
+    programs: programs.length, programErrors,
+    heroFrame, simTime: Math.round(simT * 1000) / 1000, tImpact: Math.round(hero.tImpact * 1000) / 1000,
+    cellLuma, impactLuma, impactMax, impactPx: [impPX, impTop],
+    trailDiff, trailChanged, sparkDiff, sparkChanged, decalDiff, decalChanged,
+    vignetteDelta: [vigR, vigG, vigB], presetDiffs, decalCellDiffs,
+    trailValid, trailCount, trailCap, sparkActive, decalActive, rigTrauma, heroShakeMag, heroVignette,
+    handles: handles.length,
+    stats: handles.map((h) => ({ kind: h.kind, preset: h.preset || null, palette: h.palette || null, stats: h.stats })),
+  };
+  V.ready = true;
+
+  /* ════════════════════════ 추가 시뮬레이션 — 감쇠/소멸 검증 ════════════════════════ */
+  V.postChecks = () => {
+    if (V.readyAgain) return { checks: V.checks, stats: V.stats };
+    V.readyAgain = true;
+    const t0 = simT;
+    let sparkExpiredAt = null; let trailGoneAt = null; let rigZeroAt = null;
+    for (let i = 0; i < 300; i += 1) {
+      simT += DT;
+      hero.step(simT, DT);
+      if (sparkExpiredAt === null && hero.sparks.getActiveCount() === 0) sparkExpiredAt = Math.round((simT - t0) * 1000) / 1000;
+      if (trailGoneAt === null && hero.trail.mesh.visible === false) trailGoneAt = Math.round((simT - t0) * 1000) / 1000;
+      if (rigZeroAt === null && hero.rigFX.getTrauma() === 0) rigZeroAt = Math.round((simT - t0) * 1000) / 1000;
+    }
+    const postShake = hero.rigFX.getShake({});
+    const postVig = hero.rigFX.getVignette();
+    const postTrauma = hero.rigFX.getTrauma();
+    check('쉐이크 감쇠 → 0 복귀', postTrauma === 0 && postShake.x === 0 && postShake.y === 0 && postShake.roll === 0, `zeroAt=${rigZeroAt}s`);
+    check('비네팅 펄스 감쇠 → 기준치(0.04) 복귀', qNear(postVig, 0.04, 1e-3), `vig=${postVig.toFixed(3)}`);
+    check('스파크 수명 종료 → 활성 0', hero.sparks.getActiveCount() === 0, `expiredAt=${sparkExpiredAt}s`);
+    check('스윙 종료 후 궤적 자연 소멸', hero.trail.mesh.visible === false && hero.trail.getValidSampleCount() === 0, `goneAt=${trailGoneAt}s`);
+    check('데칼은 수명(42s) 내 유지', hero.decals.getActiveCount(simT) >= 3, `active=${hero.decals.getActiveCount(simT)}`);
+    V.stats.post = { sparkExpiredAt, trailGoneAt, rigZeroAt, postTrauma, postVig, decalActive: hero.decals.getActiveCount(simT) };
+    return { checks: V.checks, stats: V.stats };
+  };
+
+  /* ════════════════════════ dispose 검증 ════════════════════════ */
+  V.disposeAll = () => {
+    const reports = handles.map((h) => {
+      const first = h.dispose();
+      const second = h.dispose();
+      return {
+        kind: h.kind, preset: h.preset || null, palette: h.palette || null,
+        report: first, secondIdentical: second === first,
+        children: h.group ? h.group.children.length : null,
+        isDisposed: h.isDisposed(), stats: h.stats,
+      };
+    });
+    return {
+      reports,
+      allDisposed: handles.every((h, i) => reports[i].isDisposed),
+      allIdempotent: reports.every((r) => r.secondIdentical),
+    };
+  };
+  V.probeGL = () => gl.getError();
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+}
+</script>
+</body>
+</html>
