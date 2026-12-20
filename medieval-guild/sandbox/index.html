@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="application-name" content="다크초코 3D 엔진 v4.6 · DARK ENGINE 테스트실">
+<meta name="theme-color" content="#07080b">
+<title>다크초코 3D 엔진 v4.6 · DARK ENGINE 테스트실 (sandbox) — 실사 PBR 12종 · 자체 화염·오라 셰이더 · 경량 물리 V3</title>
+<style>
+  :root{
+    --bg:#07080b; --panel:#0e1015; --panel2:#13161d; --line:#232833; --line2:#343b4a;
+    --text:#e9e6df; --text2:#b9bcc4; --muted:#7c8290; --dim:#565c69;
+    --accent:#ff7a3d; --accent2:#ffb27a; --cool:#6fb6ff; --good:#5fe0a0; --warn:#ffcf5c; --red:#d9523f;
+    --mono:ui-monospace,"JetBrains Mono","SFMono-Regular",Menlo,Consolas,monospace;
+    --sans:"Inter","Pretendard","Noto Sans KR","Apple SD Gothic Neo",system-ui,-apple-system,sans-serif;
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12.5px;line-height:1.45;-webkit-font-smoothing:antialiased;overflow:hidden;overscroll-behavior:none}
+  button{font-family:inherit;color:inherit;cursor:pointer}
+  #view{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none;background:#05060a}
+  /* ── 상단 바: 탭 + 초경량 성능 HUD ── */
+  #topbar{position:fixed;z-index:10;left:0;right:0;top:0;display:flex;align-items:center;gap:10px;padding:8px 12px;
+    padding-top:max(8px, env(safe-area-inset-top));background:linear-gradient(180deg,rgba(7,8,11,.94),rgba(7,8,11,.72) 70%,rgba(7,8,11,0));
+    pointer-events:none}
+  #topbar>*{pointer-events:auto}
+  .brand{display:flex;align-items:baseline;gap:7px;white-space:nowrap;flex:0 0 auto}
+  .brand b{font-size:13px;letter-spacing:.02em}
+  .brand span{font-family:var(--mono);font-size:10px;color:var(--accent2);letter-spacing:.08em}
+  .brand em{font-family:var(--mono);font-size:9px;color:var(--dim);font-style:normal;letter-spacing:.14em}
+  #tabs{display:flex;gap:6px;flex:0 0 auto}
+  .tab{height:30px;padding:0 11px;border-radius:6px;border:1px solid var(--line);background:rgba(16,19,25,.86);color:var(--text2);font-size:12px;white-space:nowrap}
+  .tab.on{border-color:var(--accent);color:#fff;background:rgba(255,122,61,.16);box-shadow:0 0 0 1px rgba(255,122,61,.25) inset}
+  .tab i{font-style:normal;font-family:var(--mono);font-size:10px;color:var(--accent2);margin-right:4px}
+  #perf{margin-left:auto;font-family:var(--mono);font-size:10.5px;letter-spacing:.03em;color:var(--muted);white-space:nowrap;
+    background:rgba(9,11,15,.78);border:1px solid var(--line);border-radius:6px;padding:5px 9px;line-height:1.2}
+  #perf b{color:var(--text);font-weight:600}
+  #perf .fps b{color:var(--good)}
+  #perf .ms b{color:var(--cool)}
+  #perf .calls b{color:var(--accent2)}
+  /* ── 안내·상태 ── */
+  #status{position:fixed;z-index:9;left:12px;bottom:12px;max-width:min(560px,calc(100vw - 24px));font-family:var(--mono);font-size:10px;color:var(--muted);
+    background:rgba(9,11,15,.72);border:1px solid var(--line);border-radius:5px;padding:4px 8px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #controls{position:fixed;z-index:10;left:0;right:0;bottom:0;display:flex;justify-content:center;padding:8px 10px 10px;
+    padding-bottom:max(10px, env(safe-area-inset-bottom));pointer-events:none}
+  .panel{display:none;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;max-width:min(980px,100%);pointer-events:auto;
+    background:rgba(9,11,15,.80);border:1px solid var(--line);border-radius:10px;padding:7px 8px}
+  body.tab-pbr .panel.pbr{display:flex}
+  body.tab-vfx .panel.vfx{display:flex}
+  .grp{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+  .grp+.grp{padding-left:8px;margin-left:2px;border-left:1px solid var(--line)}
+  .grp>label{font-family:var(--mono);font-size:9px;color:var(--dim);letter-spacing:.1em;margin-right:2px}
+  .btn{height:30px;padding:0 10px;border-radius:6px;border:1px solid var(--line2);background:var(--panel2);color:var(--text2);font-size:11.5px;white-space:nowrap}
+  .btn:hover{border-color:#4a5366;color:#fff}
+  .btn.on{border-color:var(--accent);background:rgba(255,122,61,.18);color:#fff}
+  .btn.primary{border-color:var(--accent);background:linear-gradient(180deg,rgba(255,122,61,.34),rgba(255,122,61,.16));color:#fff;font-weight:600}
+  .btn.cool.on{border-color:var(--cool);background:rgba(111,182,255,.16)}
+  .btn small{font-family:var(--mono);font-size:9px;color:var(--muted);margin-left:3px}
+  /* ── 조이스틱(터치·마우스 공용) ── */
+  #joystick{position:fixed;z-index:11;left:max(18px, env(safe-area-inset-left));bottom:calc(64px + env(safe-area-inset-bottom));
+    width:118px;height:118px;border-radius:50%;background:rgba(12,15,21,.55);border:1px solid rgba(120,130,150,.36);
+    touch-action:none;user-select:none;-webkit-user-select:none;display:none}
+  body.tab-pbr #joystick{display:block}
+  #stick{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #ffb27a, #ff7a3d 55%, #8a4423);box-shadow:0 2px 12px rgba(0,0,0,.55);pointer-events:none}
+  #joyHint{position:absolute;left:115px;bottom:78px;font-family:var(--mono);font-size:9px;color:var(--dim);letter-spacing:.08em;pointer-events:none;white-space:nowrap}
+  /* ── 로딩·알림 ── */
+  #loading{position:fixed;z-index:30;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+    background:radial-gradient(circle at 50% 42%,#12161f,#07080b 70%);text-align:center;padding:24px}
+  #loading.hide{display:none}
+  #loading b{font-size:17px;letter-spacing:.02em}
+  #loading span{font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:.08em}
+  #loadbar{width:min(300px,70vw);height:3px;background:#1a1f29;border-radius:2px;overflow:hidden}
+  #loadbar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .2s}
+  #loaderr{font-size:11px;color:var(--red);max-width:560px;white-space:pre-wrap}
+  #notice{position:fixed;z-index:40;left:50%;top:50%;transform:translate(-50%,-50%);max-width:min(520px,86vw);
+    background:rgba(14,16,22,.96);border:1px solid var(--warn);color:var(--warn);border-radius:10px;padding:14px 18px;font-size:13px;text-align:center}
+  #notice[hidden]{display:none}
+  @media (max-width:720px){
+    .brand em{display:none}
+    .brand b{font-size:11.5px}
+    #topbar{flex-wrap:wrap;gap:6px;padding:6px 8px}
+    #perf{font-size:9px;padding:3px 6px;margin-left:0;flex:1 1 100%;text-align:right;order:4}
+    .tab{height:30px;padding:0 8px;font-size:11px}
+    #status{bottom:calc(116px + env(safe-area-inset-bottom));font-size:9px}
+    .grp+.grp{border-left:0;padding-left:0;margin-left:0}
+    #controls{padding-bottom:max(8px, env(safe-area-inset-bottom))}
+  }
+</style>
+</head>
+<body class="tab-pbr">
+<canvas id="view" aria-label="DARK ENGINE v4.6 3D 테스트실"></canvas>
+
+<header id="topbar">
+  <div class="brand"><b>다크초코 3D 엔진 v4.6</b><span>DARK ENGINE</span><em>테스트실 · SANDBOX</em></div>
+  <nav id="tabs" role="tablist">
+    <button class="tab on" data-tab="pbr" role="tab"><i>01</i>실사 PBR · 벽 슬라이딩 · 망토</button>
+    <button class="tab" data-tab="vfx" role="tab"><i>02</i>화염 무기 · 오라 5종 · 넉백 · 전리품</button>
+  </nav>
+  <div id="perf" aria-live="off">
+    <span class="fps">FPS <b id="pf-fps">--</b></span> · <span class="ms"><b id="pf-ms">--</b>ms</span> · <span class="calls">CALLS <b id="pf-calls">--</b></span> · <span>TRI <b id="pf-tris">--</b></span> · <span>DPR <b id="pf-dpr">--</b></span>
+  </div>
+</header>
+
+<div id="status">준비 중…</div>
+
+<div id="controls">
+  <div class="panel pbr">
+    <div class="grp">
+      <label>PBR·물리</label>
+      <button class="btn primary" id="b-auto">▶ 자동 슬라이딩 시연</button>
+      <button class="btn cool on" id="b-anti">안티타일 rot3</button>
+      <button class="btn cool on" id="b-rim">림라이트</button>
+      <button class="btn cool on" id="b-cape">망토 Verlet</button>
+    </div>
+  </div>
+  <div class="panel vfx">
+    <div class="grp">
+      <label>대상</label>
+      <button class="btn tgt on" data-tgt="skeleton">해골<small>1.0</small></button>
+      <button class="btn tgt" data-tgt="hero">영웅<small>1.3</small></button>
+      <button class="btn tgt" data-tgt="elite">정예<small>2.5</small></button>
+      <button class="btn tgt" data-tgt="boss">보스<small>6.0</small></button>
+    </div>
+    <div class="grp">
+      <button class="btn primary" id="b-strike">⚔ 타격 · 질량 넉백</button>
+      <button class="btn" id="b-loot">💰 전리품 10</button>
+    </div>
+    <div class="grp">
+      <label>오라</label>
+      <button class="btn aura on" data-aura="flame">화염</button>
+      <button class="btn aura" data-aura="frost">냉기</button>
+      <button class="btn aura" data-aura="arcane">비전</button>
+      <button class="btn aura" data-aura="shadow">암흑</button>
+      <button class="btn aura" data-aura="holy">성스러움</button>
+    </div>
+    <div class="grp">
+      <label>무기 불꽃</label>
+      <button class="btn preset on" data-preset="inferno">지옥불</button>
+      <button class="btn preset" data-preset="soul">영혼불</button>
+      <button class="btn preset" data-preset="cursed">저주받은 불</button>
+      <button class="btn preset" data-preset="holy">성화</button>
+    </div>
+  </div>
+</div>
+
+<div id="joystick" aria-label="이동 조이스틱"><div id="stick"></div></div>
+<div id="joyHint">이동 · WASD / 방향키 / 조이스틱</div>
+
+<div id="loading">
+  <b>다크초코 3D 엔진 v4.6 테스트실</b>
+  <span id="loadtxt">초기화 중…</span>
+  <div id="loadbar"><i id="loadbar-i"></i></div>
+  <div id="loaderr"></div>
+</div>
+<div id="notice" hidden></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "../vendor/three/three.module.min.js",
+    "three/addons/": "../vendor/three/addons/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as PH from '../src/dungeon/darkchoco_physics_v46.js';
+import * as VFX from '../src/dungeon/darkchoco_vfx_v46.js';
+import * as PBR from '../src/dungeon/darkchoco_pbr_v46.js';
+
+/* 《다크 솔트》 다크초코 3D 엔진 v4.6 — 웹 엔진 테스트실(sandbox) · 본편 index.html/dungeon3d.js 무수정 독립 페이지
+   모듈: darkchoco_physics_v46.js (물리 V3) · darkchoco_vfx_v46.js (화염·오라 셰이더) · darkchoco_pbr_v46.js (CC0 실사 PBR 12종 + 림/블롭/안티타일)
+   탭 01: 실사 PBR 12종 바닥·조명 + WASD/조이스틱 이동(벽 슬라이딩·OBB·원형 장애물) + 5노드 Verlet 망토 + 블롭 그림자
+   탭 02: 무기 엣지 화염(4프리셋) + 오라 5종 + 질량별 넉백(해골1.0/영웅1.3/정예2.5/보스6.0) + 전리품 SoA 풀·InstancedMesh 바운스
+   상단: FPS · frame time · draw calls · tris · DPR 초경량 실시간 HUD (4Hz DOM 갱신) */
+
+const SB = window.__SANDBOX = { ready:false, error:null, tab:'pbr', contextLost:false, frames:0, info:{}, perf:{fps:0,ms:0,calls:0,tris:0,dpr:0}, version:'4.6' };
+const $ = (id) => document.getElementById(id);
+const canvas = $('view');
+const IS_MOBILE_UA = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+const COARSE = matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0;
+const MOBILE = IS_MOBILE_UA || (COARSE && Math.min(screen.width, screen.height) < 820) || window.innerWidth < 700;
+const DPR_CAP = MOBILE ? 1.5 : 2;
+const setLoad = (pct, txt) => { const b = $('loadbar-i'); if (b) b.style.width = Math.max(0, Math.min(100, pct)) + '%'; if (txt) $('loadtxt').textContent = txt; };
+const notice = (msg, show = true) => { const n = $('notice'); if (msg) n.textContent = msg; n.hidden = !show; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms || 0));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/* ── WebGL 컨텍스트 안전 처리(손실/복구) ── */
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  SB.contextLost = true;
+  notice('WebGL 컨텍스트가 손실되었습니다.\n복구를 기다리는 중…');
+}, false);
+canvas.addEventListener('webglcontextrestored', () => {
+  notice('WebGL 컨텍스트가 복구되었습니다. 새로고침합니다…');
+  setTimeout(() => location.reload(), 300);
+}, false);
+
+function fail(e) {
+  SB.error = String((e && e.stack) || e);
+  $('loading').classList.remove('hide');
+  $('loaderr').textContent = SB.error;
+  console.error('[sandbox] ' + SB.error);
+}
+
+async function boot() {
+  setLoad(4, 'WebGL 렌더러 시작…');
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE, powerPreference: 'high-performance', alpha: false, stencil: false });
+  } catch (e) { throw new Error('이 브라우저에서 WebGL을 시작할 수 없습니다. 하드웨어 가속을 확인하세요. (' + e.message + ')'); }
+  if (!renderer || !renderer.getContext()) throw new Error('WebGL 컨텍스트를 만들 수 없습니다.');
+  const gl = renderer.getContext();
+  let dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.06;
+  renderer.shadowMap.enabled = false;
+  renderer.info.autoReset = true;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x070a0f);
+  scene.fog = new THREE.FogExp2(0x0a1219, 0.016);
+  const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 140);
+  camera.position.set(4, 9, 12);
+
+  /* 환경맵(금속 반사용 PMREM) */
+  try {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = MOBILE ? 0.26 : 0.34;
+    pmrem.dispose();
+  } catch (e) { console.warn('[sandbox] PMREM skip', e); }
+
+  /* ══════════ 1. CC0 실사 PBR 12종 로드 ══════════ */
+  setLoad(10, 'CC0 실사 PBR 12종(39맵) 로드 중…');
+  await sleep(20);
+  const pack = await PBR.loadPBRPack(THREE, {
+    baseUrl: '../src/dungeon/tex-v46/',
+    maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
+    anisotropy: MOBILE ? 4 : 8,
+  });
+  if (pack.failed.length) console.warn('[sandbox] PBR 일부 로드 실패', pack.failed);
+  const ORM_COUNT = Object.values(pack.sets).filter((s) => s.textures.orm).length;
+  SB.info.pbrSets = Object.keys(pack.sets).length;
+  SB.info.pbrMaps = pack.loaded;
+  SB.info.orm = ORM_COUNT;
+  setLoad(46, 'PBR 재질 · 바닥 12종 타일 구성…');
+  await sleep(10);
+
+  /* 텍스처 복제 + repeat 지정(원본 세트는 다른 용도로 보존) */
+  function cloneSet(set, rx, ry) {
+    const tex = {};
+    for (const k in set.textures) {
+      const t = set.textures[k];
+      if (!t) continue;
+      const c = t.clone();
+      if (c.repeat && typeof c.repeat.set === 'function') c.repeat.set(rx, ry === undefined ? rx : ry);
+      c.needsUpdate = true;
+      tex[k] = c;
+    }
+    return { id: set.id, meta: set.meta, textures: tex };
+  }
+  function pbrMat(id, o) {
+    o = o || {};
+    if (!pack.sets[id]) return new THREE.MeshStandardMaterial({ color: 0x808890, roughness: 0.8 });
+    const set = cloneSet(pack.sets[id], o.rx || 1, o.ry === undefined ? (o.rx || 1) : o.ry);
+    const mat = PBR.createPBRMaterial(THREE, set, {
+      id, color: o.color, envMapIntensity: o.env === undefined ? 0.55 : o.env,
+      name: o.name || ('pbr_' + id), normalScale: o.ns,
+    });
+    if (o.anti) PBR.applyAntiTile(mat, o.anti, THREE);
+    return mat;
+  }
+  const ANTI = { mode: 'rot3', strength: 0.85, angle: 0.2 };
+
+  /* ══════════ 2. 바닥 — 실사 PBR 12종 타일 그리드 + 외곽 암반(안티타일) ══════════ */
+  const groundGroup = new THREE.Group(); groundGroup.name = 'Sandbox_Ground'; scene.add(groundGroup);
+  {
+    const outerMat = pbrMat('dark_rock_volcanic', { rx: 18, color: 0x7f858e, env: 0.3, anti: ANTI, name: 'ground_outer' });
+    const outer = new THREE.Mesh(new THREE.PlaneGeometry(80, 80, 1, 1), outerMat);
+    outer.rotation.x = -Math.PI / 2; outer.position.y = -0.03; outer.name = 'ground_outer'; groundGroup.add(outer);
+  }
+  const TILE_ORDER = ['stone_slab_wet', 'rock_wall_broken', 'cobble_moss_ruin', 'ground_mud_gravel',
+                      'forest_floor_leaves', 'dark_rock_volcanic', 'planks_old_oak', 'bark_oak_rough',
+                      'roof_slate_medieval', 'metal_iron_rusty', 'metal_gold_hammered', 'leather_brown'];
+  const ANTI_TILES = new Set(['stone_slab_wet', 'cobble_moss_ruin', 'ground_mud_gravel', 'forest_floor_leaves', 'dark_rock_volcanic']);
+  const tileMeshes = [];
+  {
+    const TILE = 3.0;
+    for (let i = 0; i < TILE_ORDER.length; i += 1) {
+      const id = TILE_ORDER[i];
+      const c = i % 4, r = Math.floor(i / 4);
+      const meta = PBR.PBR_MATERIALS[id];
+      const rep = clamp(Math.round((TILE / (meta ? meta.tileMeters : 2.4)) * 2) / 2, 0.5, 4);
+      const mat = pbrMat(id, { rx: rep, anti: ANTI_TILES.has(id) ? ANTI : null, env: 0.5, name: 'tile_' + id });
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(TILE - 0.03, TILE - 0.03), mat);
+      m.rotation.x = -Math.PI / 2; m.position.set((c - 1.5) * TILE, 0.0, (r - 1) * TILE);
+      m.name = 'tile_' + id; m.userData.pbrId = id; groundGroup.add(m); tileMeshes.push(m);
+    }
+  }
+
+  /* ══════════ 3. 조명 · 림라이트·블롭 헬퍼 ══════════ */
+  const hemi = new THREE.HemisphereLight(0x3a5170, 0x0b0c0e, 0.75); scene.add(hemi);
+  const key = new THREE.DirectionalLight(0xbcd2ff, 2.6); key.position.set(-7, 11, 7); scene.add(key);
+  const fill = new THREE.DirectionalLight(0x6f8fd8, 0.6); fill.position.set(8, 6, -7); scene.add(fill);
+  const rimDir = new THREE.DirectionalLight(0x8aa4e8, 0.7); rimDir.position.set(2, 5, -8); scene.add(rimDir);
+  const p1 = new THREE.PointLight(0xff9a4d, 26, 15, 1.8); scene.add(p1);
+  const p2 = new THREE.PointLight(0xff9a4d, 26, 15, 1.8); scene.add(p2);
+  const p3 = new THREE.PointLight(0xff8a3d, 22, 13, 1.8); scene.add(p3);
+  const rimHandles = [];
+  const rimAll = (mat) => {
+    if (!mat || mat.userData.dcRim) return mat;
+    const h = PBR.applyRimLight(THREE, mat, { power: 3.2, strength: 0.7, color: 0x9ab4e8 });
+    if (h) rimHandles.push(h);
+    return mat;
+  };
+  const setRim = (color, strength) => { for (const h of rimHandles) h.set({ color, strength }); };
+
+  /* VFX 핸들 관리(화염 flicker 점광 · viewport 높이 갱신) ── */
+  const flameHandles = [];   // { handle, light?, base }
+  const auraCache = {};
+  const addFlame = (parent, style, opts, pos, light) => {
+    const fl = VFX.createFlameCore(THREE, Object.assign({ style, scale: 1.0, colorPreset: 'inferno' }, opts || {}));
+    fl.setViewportHeight(Math.max(360, (renderer.domElement.height || window.innerHeight * dpr)));
+    fl.group.position.set(pos[0], pos[1], pos[2]);
+    parent.add(fl.group);
+    flameHandles.push({ handle: fl, light: light || null, base: light ? light.intensity : 0, phase: flameHandles.length * 1.7 });
+    return fl;
+  };
+
+  /* ══════════ 4. 탭 01 — 장애물 · 히어로 1 · 망토 · 블롭 ══════════ */
+  const G1 = new THREE.Group(); G1.name = 'Sandbox_Tab1'; scene.add(G1);
+  const world1 = Object.freeze({
+    bounds: { x: 8.2, z: 5.2 },
+    obstacles: [{ x: 4.2, z: -2.6, r: 0.68 }],
+    aabbs: [
+      { x: 2.6, z: -0.2, hx: 2.2, hz: 0.35 },             // 긴 돌벽(남쪽 면 z=0.15)
+      { x: -3.4, z: -2.2, hx: 1.5, hz: 1.0, rot: 0.42 },  // 회전 가옥(OBB)
+    ],
+  });
+  PH.buildStaticGrid(world1);
+  {
+    const wallMat = pbrMat('rock_wall_broken', { rx: 2.2, ry: 1.0, color: 0xaab2bc, env: 0.4, name: 'wall_rock' });
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.5, 0.7), wallMat);
+    wall.position.set(2.6, 0.75, -0.2); wall.name = 'wall_long'; G1.add(wall);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.14, 0.9), pbrMat('stone_slab_wet', { rx: 2, ry: 1, color: 0x9aa4b0 }));
+    cap.position.set(2.6, 1.56, -0.2); G1.add(cap);
+
+    const house = new THREE.Group(); house.position.set(-3.4, 0, -2.2); house.rotation.y = 0.42; house.name = 'house_obb'; G1.add(house);
+    const hm = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.9, 2.0), pbrMat('planks_old_oak', { rx: 1.5, ry: 1.0, color: 0xb9a68e, env: 0.3 })); hm.position.y = 0.95; house.add(hm);
+    const rm = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.2, 2.4), pbrMat('roof_slate_medieval', { rx: 1.5, color: 0x9aa7b6, env: 0.4 })); rm.position.y = 2.0; house.add(rm);
+
+    const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.72, 1.75, 16), pbrMat('stone_slab_wet', { rx: 2, ry: 1, color: 0xb6c0cc, env: 0.4 })); pil.position.set(4.2, 0.875, -2.6); pil.name = 'pillar'; G1.add(pil);
+    const pcap = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.16, 1.5), pbrMat('cobble_moss_ruin', { rx: 1, color: 0xaab6a4 })); pcap.position.set(4.2, 1.83, -2.6); G1.add(pcap);
+
+    /* 횃불 기둥 2 + 화로 + 모닥불 (VFX v4.6) */
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x3a2c20, roughness: 0.86, metalness: 0.05 });
+    [[-5.6, 3.7, p1], [5.6, 3.7, p2]].forEach((p, i) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 1.55, 8), postMat); post.position.set(p[0], 0.775, p[1]); G1.add(post);
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.12, 0.16, 10), pbrMat('metal_iron_rusty', { rx: 1, color: 0x9a948c, env: 0.8 })); bowl.position.set(p[0], 1.58, p[1]); G1.add(bowl);
+      p[2].position.set(p[0], 2.15, p[1]);
+      addFlame(G1, 'torch', { scale: 1.5 }, [p[0], 1.66, p[1]], p[2]);
+    });
+    const bra = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.28, 0.5, 12), pbrMat('metal_iron_rusty', { rx: 1.2, color: 0x9a948c, env: 0.85 })); bra.position.set(5.6, 0.25, -3.7); G1.add(bra);
+    p3.position.set(5.6, 1.6, -3.7);
+    addFlame(G1, 'brazier', { scale: 1.15 }, [5.6, 0.52, -3.7], p3);
+    const fireRing = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.07, 6, 14), pbrMat('dark_rock_volcanic', { rx: 1, color: 0xb0b0b0 })); fireRing.rotation.x = Math.PI / 2; fireRing.position.set(-5.6, 0.06, -3.7); G1.add(fireRing);
+    addFlame(G1, 'campfire', { scale: 1.25 }, [-5.6, 0.1, -3.7], null);
+  }
+
+  /* 히어로 조형(기사 프록시) — 파츠별 재질 · 림라이트 */
+  function makeKnight(withSword, cloakColor) {
+    const g = new THREE.Group();
+    const armor = rimAll(new THREE.MeshStandardMaterial({ color: 0x9aa6b8, roughness: 0.44, metalness: 0.78, envMapIntensity: 0.9 }));
+    const cloth = rimAll(new THREE.MeshStandardMaterial({ color: cloakColor === undefined ? 0x5c1f1f : cloakColor, roughness: 0.9, metalness: 0.02 }));
+    const darkM = rimAll(new THREE.MeshStandardMaterial({ color: 0x2a2d38, roughness: 0.72, metalness: 0.25 }));
+    const trim = rimAll(pack.sets.metal_gold_hammered ? PBR.createPBRMaterial(THREE, cloneSet(pack.sets.metal_gold_hammered, 1.5, 1.5), { id: 'metal_gold_hammered', color: 0xd8b06a, envMapIntensity: 0.9, name: 'knight_trim' }) : new THREE.MeshStandardMaterial({ color: 0xb08a3c }));
+    const add = (geo, mat, x, y, z, rx, ry, rz) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (rx || ry || rz) m.rotation.set(rx || 0, ry || 0, rz || 0); g.add(m); return m; };
+    add(new THREE.CapsuleGeometry(0.24, 0.46, 5, 12), armor, 0, 1.06, 0);
+    add(new THREE.SphereGeometry(0.16, 18, 14), armor, 0, 1.62, 0);
+    add(new THREE.BoxGeometry(0.20, 0.035, 0.05), darkM, 0, 1.63, 0.145);
+    add(new THREE.SphereGeometry(0.13, 14, 10), trim, -0.31, 1.38, 0);
+    add(new THREE.SphereGeometry(0.13, 14, 10), trim, 0.31, 1.38, 0);
+    add(new THREE.CapsuleGeometry(0.075, 0.40, 4, 8), cloth, -0.38, 1.02, 0, 0, 0, 0.08);
+    add(new THREE.CapsuleGeometry(0.075, 0.40, 4, 8), cloth, 0.38, 1.02, 0, 0, 0, -0.08);
+    add(new THREE.CapsuleGeometry(0.095, 0.48, 4, 8), darkM, -0.12, 0.42, 0);
+    add(new THREE.CapsuleGeometry(0.095, 0.48, 4, 8), darkM, 0.12, 0.42, 0);
+    add(new THREE.BoxGeometry(0.48, 0.075, 0.30), trim, 0, 0.82, 0.02);
+    add(new THREE.BoxGeometry(0.5, 0.86, 0.06), cloth, 0, 1.06, -0.2, 0.08, 0, 0);
+    if (withSword) {
+      const sword = new THREE.Group(); sword.name = 'hero_sword';
+      const steel = rimAll(new THREE.MeshStandardMaterial({ color: 0xd2dae6, roughness: 0.22, metalness: 0.92, envMapIntensity: 1.1 }));
+      const s = (geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; sword.add(m); return m; };
+      s(new THREE.BoxGeometry(0.09, 1.0, 0.03), steel, 0.55);
+      s(new THREE.ConeGeometry(0.07, 0.15, 4), steel, 1.12);
+      s(new THREE.BoxGeometry(0.3, 0.05, 0.075), trim, 0.02);
+      s(new THREE.CylinderGeometry(0.026, 0.03, 0.24, 10), darkM, -0.12);
+      s(new THREE.SphereGeometry(0.038, 10, 8), trim, -0.26);
+      sword.position.set(0.47, 0.86, 0.32); sword.rotation.set(0.22, -0.12, -0.6);
+      g.add(sword); g.userData.sword = sword;
+    }
+    return g;
+  }
+  const hero1 = makeKnight(false, 0x5c1f1f); hero1.name = 'hero1'; G1.add(hero1);
+  const blob1 = PBR.createBlobShadow(THREE, { size: 1.25, opacity: 0.6, y: 0.02, name: 'blob_hero1' }); G1.add(blob1);
+  SB.info.blob1 = true;
+
+  /* 물리 상태: 히어로 1 + 5노드 Verlet 망토 */
+  const HERO_R = 0.45;
+  const HERO_START = { x: -0.6, z: 3.9, vx: 0, vz: 0, yaw: Math.PI, radius: HERO_R };
+  let hero = Object.assign({}, HERO_START);
+  let heroPrev = Object.assign({}, HERO_START);
+  const visOut = { x: HERO_START.x, z: HERO_START.z, vx: 0, vz: 0, yaw: HERO_START.yaw, speed: 0, alpha: 0 };
+  const cape1 = PH.createCapeVerlet({ x: HERO_START.x, y: 1.3, z: HERO_START.z - 0.22 }, { segLen: 0.24, widthRoot: 0.34, widthTip: 0.6, backSlope: 0.2, flutter: 0.4 });
+  const capeMat = rimAll(new THREE.MeshStandardMaterial({ color: 0x7a1f24, roughness: 0.86, metalness: 0.02, side: THREE.DoubleSide }));
+  const capeMesh = PH.createCapeMesh(THREE, cape1, capeMat); capeMesh.name = 'hero1_cape_verlet'; G1.add(capeMesh);
+
+  /* 자동 슬라이딩 경로(긴 벽 → 기둥 → 회전 가옥) */
+  const AUTO_START = { x: -2.6, z: 3.4, vx: 0, vz: 0, yaw: Math.PI, radius: HERO_R };
+  const AUTO_WAYPOINTS = [
+    { x: 3.4, z: 0.55, r: 0.55 }, { x: 5.9, z: -1.3, r: 0.6 }, { x: 2.5, z: -2.8, r: 0.6 },
+    { x: -1.1, z: -3.3, r: 0.5 }, { x: -2.0, z: -4.4, r: 0.5 }, { x: -2.6, z: 2.8, r: 0.6 },
+  ];
+  let autoOn = false; let autoWi = 0; let slideStreak = 0;
+  const slide = { hits: 0, corrected: 0, maxPen: 0, frames: 0, minSlideSpeed: Infinity, wallYawN: 0, wallYawErr: 0, waypoints: 0 };
+
+  function penetrationOf(st, w) {
+    let pen = 0;
+    for (const ob of w.obstacles) pen = Math.max(pen, HERO_R + ob.r - Math.hypot(st.x - ob.x, st.z - ob.z));
+    for (const b of w.aabbs) {
+      const rot = b.rot || 0; const c = Math.cos(rot); const s = Math.sin(rot);
+      const dx = st.x - b.x; const dz = st.z - b.z;
+      const lx = dx * c - dz * s; const lz = dx * s + dz * c;
+      const clx = Math.max(-b.hx, Math.min(b.hx, lx)); const clz = Math.max(-b.hz, Math.min(b.hz, lz));
+      const ex = lx - clx; const ez = lz - clz; const d2 = ex * ex + ez * ez;
+      if (d2 > 1e-12) pen = Math.max(pen, HERO_R - Math.sqrt(d2));
+      else if (Math.abs(lx) < b.hx && Math.abs(lz) < b.hz) pen = Math.max(pen, 0.2);
+    }
+    pen = Math.max(pen, Math.abs(st.x) - (w.bounds.x - HERO_R), Math.abs(st.z) - (w.bounds.z - HERO_R));
+    return pen;
+  }
+  function resetHeroForAuto() {
+    hero = Object.assign({}, AUTO_START);
+    heroPrev = Object.assign({}, hero);
+    autoWi = 0; slideStreak = 0;
+    slide.hits = 0; slide.corrected = 0; slide.maxPen = 0; slide.frames = 0; slide.minSlideSpeed = Infinity; slide.wallYawN = 0; slide.wallYawErr = 0; slide.waypoints = 0;
+    PH.setCapeAnchor ? null : null;
+    // 망토 재정렬(앵커 이동)
+    PH.stepCapeVerlet(cape1, 0, { x: hero.x, y: 1.3, z: hero.z - 0.22 }, null);
+  }
+  function autoCmd() {
+    const wp = AUTO_WAYPOINTS[autoWi % AUTO_WAYPOINTS.length];
+    const dx = wp.x - hero.x, dz = wp.z - hero.z;
+    if (Math.hypot(dx, dz) < wp.r) { autoWi += 1; if (autoWi >= AUTO_WAYPOINTS.length) { slide.waypoints = AUTO_WAYPOINTS.length; autoWi = 0; } }
+    return { dirX: dx, dirZ: dz, speed: 4.4 };
+  }
+  function stepHero(sdt, cmd) {
+    heroPrev = hero;
+    let st = PH.stepCharacterMotion(hero, cmd, sdt);
+    st = PH.resolveSlideCollision(st, world1, { dt: sdt });
+    hero = st;
+    slide.frames += 1;
+    slide.maxPen = Math.max(slide.maxPen, penetrationOf(hero, world1));
+    if (hero.hit) {
+      slide.hits += 1;
+      if (hero.corrected) slide.corrected += 1;
+      if (slideStreak > 0 && hero.speed < slide.minSlideSpeed) slide.minSlideSpeed = hero.speed;
+      slideStreak += 1;
+      if (hero.z > 0.5 && hero.z < 0.7 && hero.x > 0.4 && hero.x < 4.8) {
+        slide.wallYawN += 1; slide.wallYawErr += Math.abs(PH.wrapAngle(hero.yaw - Math.PI / 2));
+      }
+    } else slideStreak = 0;
+    if (cape1) {
+      PH.stepCapeVerlet(cape1, sdt, { x: hero.x, y: 1.3, z: hero.z - 0.22 }, {
+        vx: hero.vx, vz: hero.vz, windX: 0.9, windZ: 0.35,
+        rightX: Math.cos(hero.yaw), rightZ: -Math.sin(hero.yaw),
+      });
+    }
+  }
+
+  /* ══════════ 5. 탭 02 — 히어로 2 · 무기 화염 · 오라 5종 · 질량 넉백 · 전리품 ══════════ */
+  const G2 = new THREE.Group(); G2.name = 'Sandbox_Tab2'; scene.add(G2); G2.visible = false;
+  const HERO2_POS = { x: -3.1, z: 1.1 };
+  const hero2 = makeKnight(true, 0x3a2a5a); hero2.position.set(HERO2_POS.x, 0, HERO2_POS.z);
+  hero2.rotation.y = Math.atan2(0.2 - HERO2_POS.x, 0.4 - HERO2_POS.z);
+  G2.add(hero2);
+  const blob2 = PBR.createBlobShadow(THREE, { size: 1.25, opacity: 0.6, y: 0.02, name: 'blob_hero2' });
+  blob2.position.set(HERO2_POS.x, 0.02, HERO2_POS.z); G2.add(blob2);
+
+  /* 탭 02 화염 소품: 화로 2 + 모닥불 + 횃불 */
+  {
+    const ironMat = pbrMat('metal_iron_rusty', { rx: 1.2, color: 0x9a948c, env: 0.85 });
+    [[-4.9, -3.3, p1], [4.9, -3.3, p2]].forEach((p) => {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.27, 0.62, 12), ironMat); b.position.set(p[0], 0.31, p[1]); G2.add(b);
+      p[2].position.set(p[0], 1.7, p[1]);
+      addFlame(G2, 'brazier', { scale: 1.15, colorPreset: 'inferno' }, [p[0], 0.62, p[1]], p[2]);
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.075, 6, 14), pbrMat('dark_rock_volcanic', { rx: 1, color: 0xb0b0b0 })); ring.rotation.x = Math.PI / 2; ring.position.set(4.2, 0.07, 3.2); G2.add(ring);
+    addFlame(G2, 'campfire', { scale: 1.3, colorPreset: 'inferno' }, [4.2, 0.1, 3.2], null);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 1.55, 8), new THREE.MeshStandardMaterial({ color: 0x3a2c20, roughness: 0.86 })); post.position.set(-5.3, 0.775, 3.3); G2.add(post);
+    addFlame(G2, 'torch', { scale: 1.45, colorPreset: 'inferno' }, [-5.3, 1.66, 3.3], null);
+  }
+
+  /* 무기 엣지 화염 v4.6 — 4프리셋 교체 */
+  const sword2 = hero2.userData.sword;
+  let weaponFlame = null; let weaponPreset = 'inferno';
+  function setWeaponPreset(preset) {
+    if (VFX.FLAME_COLOR_PRESETS[preset] === undefined) preset = 'inferno';
+    if (weaponFlame) { sword2.remove(weaponFlame.group); weaponFlame.dispose(); weaponFlame = null; }
+    weaponFlame = VFX.createFlameCore(THREE, { style: 'weapon', scale: 1.05, colorPreset: preset });
+    weaponFlame.setViewportHeight(Math.max(360, (renderer.domElement.height || window.innerHeight * dpr)));
+    sword2.add(weaponFlame.group);
+    weaponPreset = preset;
+    return weaponPreset;
+  }
+  setWeaponPreset('inferno');
+
+  /* 오라 5종 — 캐릭터 타깃(발밑 + 등 뒤 레이어, 얼굴·실루엣 비가림) */
+  let activeAura = 'flame';
+  function setAura(el) {
+    if (VFX.AURA_ELEMENTS[el] === undefined) el = 'flame';
+    if (!auraCache[el]) {
+      const au = VFX.createAuraEffect(THREE, { element: el, target: 'character', intensity: 1.0 });
+      au.setViewportHeight(Math.max(360, (renderer.domElement.height || window.innerHeight * dpr)));
+      au.group.visible = false;
+      hero2.add(au.group);
+      auraCache[el] = au;
+    }
+    for (const k in auraCache) auraCache[k].group.visible = (k === el);
+    activeAura = el;
+    return activeAura;
+  }
+  setAura('flame');
+
+  /* 질량별 더미 4종: 해골 1.0 · 영웅 1.3 · 정예 2.5 · 보스 6.0 */
+  const DUMMY_DEFS = [
+    { key: 'skeleton', ko: '해골', mass: PH.MASS_PRESETS.skeleton, x: 0.2, z: 2.7, color: 0xd6cdb4, rough: 0.82, metal: 0.05, scale: 1.0 },
+    { key: 'hero', ko: '영웅', mass: PH.MASS_PRESETS.hero, x: 0.2, z: 0.9, color: 0x8fa3ba, rough: 0.46, metal: 0.72, scale: 1.05 },
+    { key: 'elite', ko: '중갑 정예', mass: PH.MASS_PRESETS.elite, x: 0.2, z: -0.9, pbr: 'metal_iron_rusty', color: 0xb0a898, scale: 1.2 },
+    { key: 'boss', ko: '보스', mass: PH.MASS_PRESETS.boss, x: 0.2, z: -2.7, pbr: 'dark_rock_volcanic', color: 0xd0d0d8, scale: 1.42 },
+  ];
+  const kbWorld = Object.freeze({ bounds: { x: 8.2, z: 5.2 }, obstacles: [], aabbs: [] });
+  function dummyMaterial(def) {
+    let m;
+    if (def.pbr) m = pbrMat(def.pbr, { rx: 1.5, color: def.color, env: 0.65, name: 'dummy_' + def.key });
+    else m = new THREE.MeshStandardMaterial({ color: def.color, roughness: def.rough, metalness: def.metal, envMapIntensity: 0.8 });
+    return rimAll(m);
+  }
+  const dummies = DUMMY_DEFS.map((def) => {
+    const g = new THREE.Group(); g.name = 'dummy_' + def.key;
+    const mat = dummyMaterial(def);
+    const add = (geo, x, y, z, rz) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (rz) m.rotation.z = rz; g.add(m); return m; };
+    add(new THREE.CapsuleGeometry(0.26, 0.55, 5, 12), 0, 1.0, 0);
+    add(new THREE.SphereGeometry(0.17, 16, 12), 0, 1.58, 0);
+    add(new THREE.SphereGeometry(0.12, 12, 9), -0.32, 1.36, 0);
+    add(new THREE.SphereGeometry(0.12, 12, 9), 0.32, 1.36, 0);
+    add(new THREE.CapsuleGeometry(0.09, 0.42, 4, 8), -0.13, 0.42, 0);
+    add(new THREE.CapsuleGeometry(0.09, 0.42, 4, 8), 0.13, 0.42, 0);
+    if (def.key === 'boss') {
+      const eye = new THREE.MeshBasicMaterial({ color: 0xff4a2a, toneMapped: false });
+      add(new THREE.SphereGeometry(0.035, 8, 6), -0.06, 1.6, 0.155);
+      add(new THREE.SphereGeometry(0.035, 8, 6), 0.06, 1.6, 0.155);
+      g.children[g.children.length - 2].material = eye; g.children[g.children.length - 1].material = eye;
+    }
+    g.scale.setScalar(def.scale || 1);
+    g.position.set(def.x, 0, def.z);
+    g.rotation.y = Math.atan2(HERO2_POS.x - def.x, HERO2_POS.z - def.z);
+    G2.add(g);
+    const blob = PBR.createBlobShadow(THREE, { size: 1.25 * (def.scale || 1), opacity: 0.58, y: 0.02 });
+    blob.position.set(def.x, 0.02, def.z); G2.add(blob);
+    return { def, root: g, blob, body: { x: def.x, z: def.z, vx: 0, vz: 0, mass: def.mass, radius: 0.45 * (def.scale || 1) }, homeX: def.x, homeZ: def.z, lastDv: 0, lastDisp: 0, hitAge: 99 };
+  });
+
+  /* 전리품 SoA 풀 + InstancedMesh(금화) */
+  const lootPool = PH.createDropPool(64, { ground: 0.02, restitution: 0.52, maxBounces: 3, sleepVy: 1.5 });
+  let lootMesh;
+  {
+    const coinGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.028, 14); coinGeo.rotateX(Math.PI / 2);
+    const coinMat = pbrMat('metal_gold_hammered', { rx: 1, color: 0xffd27a, env: 1.25, name: 'loot_coin' });
+    coinMat.emissive = new THREE.Color(0x3a2606); coinMat.emissiveIntensity = 0.55;
+    lootMesh = new THREE.InstancedMesh(coinGeo, coinMat, 64);
+    lootMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    lootMesh.frustumCulled = false; lootMesh.count = 0; lootMesh.name = 'loot_coins';
+    G2.add(lootMesh);
+  }
+  let rngState = 0x46c0ffee;
+  const rand = () => { rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0; return rngState / 4294967296; };
+  function spawnLoot(x, z, n) {
+    let count = 0;
+    for (let i = 0; i < n; i += 1) {
+      const ang = rand() * Math.PI * 2; const sp = 0.7 + rand() * 1.15;
+      const idx = lootPool.spawn(x + (rand() - 0.5) * 0.3, 0.95, z + (rand() - 0.5) * 0.3, Math.cos(ang) * sp, 4.2 + rand() * 1.1, Math.sin(ang) * sp);
+      if (idx >= 0) count += 1;
+    }
+    return count;
+  }
+
+  let selectedKey = 'skeleton';
+  const targetOf = (key) => dummies.filter((d) => d.def.key === key)[0] || dummies[0];
+  function strike(key) {
+    if (key) selectedKey = key;
+    const d = targetOf(selectedKey);
+    const dx = d.body.x - HERO2_POS.x, dz = d.body.z - HERO2_POS.z;
+    const L = Math.hypot(dx, dz) || 1;
+    const body = PH.applyImpulse({ x: d.body.x, z: d.body.z, vx: d.body.vx, vz: d.body.vz, mass: d.body.mass, radius: d.body.radius }, dx / L, dz / L, 14, { restitution: 0.32 });
+    d.body = body; d.lastDv = body.dv; d.lastDisp = 0; d.hitAge = 0;
+    const spawned = spawnLoot(d.body.x, d.body.z, 10);
+    return { target: d.def.key, mass: d.body.mass, dv: +body.dv.toFixed(3), spawned };
+  }
+
+  /* ══════════ 6. 카메라 · 입력 · 탭 ══════════ */
+  const camState = { tx: HERO_START.x, ty: 1.15, tz: HERO_START.z, az: 14 * Math.PI / 180, el: 42 * Math.PI / 180, dist: 14.5 };
+  function updateCamera(dt, snap) {
+    let tx, ty, tz, az, el, dist;
+    if (SB.tab === 'pbr') {
+      tx = visOut.x; ty = 1.1; tz = visOut.z; az = 14 * Math.PI / 180; el = 42 * Math.PI / 180; dist = 14.2;
+    } else {
+      tx = -0.1; ty = 1.15; tz = 0.1; az = 18 * Math.PI / 180; el = 39 * Math.PI / 180; dist = 15.2;
+    }
+    const k = snap ? 1 : 1 - Math.exp(-dt * 6.5);
+    camState.tx += (tx - camState.tx) * k; camState.ty += (ty - camState.ty) * k; camState.tz += (tz - camState.tz) * k;
+    camState.az += (az - camState.az) * k; camState.el += (el - camState.el) * k; camState.dist += (dist - camState.dist) * k;
+    const ce = Math.cos(camState.el);
+    camera.position.set(camState.tx + Math.sin(camState.az) * ce * camState.dist, camState.ty + Math.sin(camState.el) * camState.dist, camState.tz + Math.cos(camState.az) * ce * camState.dist);
+    camera.lookAt(camState.tx, camState.ty, camState.tz);
+  }
+
+  const keys = new Set();
+  const joy = { active: false, id: null, x: 0, y: 0, cx: 0, cy: 0 };
+  const joyEl = $('joystick'), stickEl = $('stick');
+  function setStick(dx, dy) {
+    const r = 58, L = Math.hypot(dx, dy) || 1, k = Math.min(1, r / L);
+    joy.x = (dx * k) / r; joy.y = (dy * k) / r;
+    stickEl.style.transform = 'translate(' + (dx * k) + 'px,' + (dy * k) + 'px)';
+  }
+  joyEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); joy.active = true; joy.id = e.pointerId;
+    try { joyEl.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+    const r = joyEl.getBoundingClientRect(); joy.cx = r.left + r.width / 2; joy.cy = r.top + r.height / 2;
+    setStick(e.clientX - joy.cx, e.clientY - joy.cy);
+  });
+  joyEl.addEventListener('pointermove', (e) => { if (!joy.active || e.pointerId !== joy.id) return; e.preventDefault(); setStick(e.clientX - joy.cx, e.clientY - joy.cy); });
+  const joyEnd = (e) => { if (joy.active && (e.pointerId === undefined || e.pointerId === joy.id)) { joy.active = false; joy.x = 0; joy.y = 0; stickEl.style.transform = 'translate(0,0)'; } };
+  joyEl.addEventListener('pointerup', joyEnd); joyEl.addEventListener('pointercancel', joyEnd); joyEl.addEventListener('lostpointercapture', joyEnd);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    keys.add(e.code);
+    if (e.code === 'Space' && SB.tab === 'vfx') { e.preventDefault(); strike(); refreshButtons(); }
+    if (e.code === 'Tab') { e.preventDefault(); SB.setTab(SB.tab === 'pbr' ? 'vfx' : 'pbr'); }
+  });
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
+  window.addEventListener('blur', () => { keys.clear(); joyEnd({}); });
+
+  /* ══════════ 7. 탭 전환·조명 리그 ══════════ */
+  function applyTab(id) {
+    SB.tab = (id === 'vfx') ? 'vfx' : 'pbr';
+    document.body.classList.toggle('tab-pbr', SB.tab === 'pbr');
+    document.body.classList.toggle('tab-vfx', SB.tab === 'vfx');
+    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === SB.tab));
+    G1.visible = SB.tab === 'pbr';
+    G2.visible = SB.tab === 'vfx';
+    if (SB.tab === 'pbr') {
+      hemi.color.setHex(0x3a5170); hemi.groundColor.setHex(0x0b0c0e); hemi.intensity = 0.75;
+      key.color.setHex(0xbcd2ff); key.intensity = 2.6; key.position.set(-7, 11, 7);
+      fill.color.setHex(0x6f8fd8); fill.intensity = 0.6; fill.position.set(8, 6, -7);
+      rimDir.color.setHex(0x8aa4e8); rimDir.intensity = 0.7;
+      p1.color.setHex(0xff9a4d); p2.color.setHex(0xff9a4d); p3.color.setHex(0xff8a3d);
+      p1.intensity = 26; p2.intensity = 26; p3.intensity = 22;
+      scene.fog.density = 0.015; renderer.toneMappingExposure = 1.06;
+      setRim(0x9ab4e8, 0.7);
+    } else {
+      hemi.color.setHex(0x2c3a52); hemi.groundColor.setHex(0x0a0908); hemi.intensity = 0.5;
+      key.color.setHex(0xffd9b0); key.intensity = 1.45; key.position.set(-4, 8, 6);
+      fill.color.setHex(0x5c78c0); fill.intensity = 0.4; fill.position.set(7, 5, -6);
+      rimDir.color.setHex(0x8aa4e8); rimDir.intensity = 0.5;
+      p1.color.setHex(0xff8a3d); p2.color.setHex(0xff8a3d); p3.color.setHex(0xff8a3d);
+      p1.intensity = 32; p2.intensity = 32; p3.intensity = 20;
+      p3.position.set(HERO2_POS.x + 0.35, 1.9, HERO2_POS.z + 0.35);
+      scene.fog.density = 0.02; renderer.toneMappingExposure = 1.12;
+      setRim(0xffb066, 0.62);
+    }
+    updateCamera(0, true);
+  }
+  SB.setTab = (id) => { applyTab(id); lastTime = performance.now(); return SB.tab; };
+
+  /* ══════════ 8. 자동 슬라이딩 · 버튼 · HUD ══════════ */
+  function refreshButtons() {
+    document.querySelectorAll('.tgt').forEach((b) => b.classList.toggle('on', b.dataset.tgt === selectedKey));
+    document.querySelectorAll('.aura').forEach((b) => b.classList.toggle('on', b.dataset.aura === activeAura));
+    document.querySelectorAll('.preset').forEach((b) => b.classList.toggle('on', b.dataset.preset === weaponPreset));
+  }
+  $('b-auto').addEventListener('click', () => {
+    autoOn = !autoOn;
+    $('b-auto').classList.toggle('on', autoOn);
+    $('b-auto').textContent = autoOn ? '■ 자동 시연 중지' : '▶ 자동 슬라이딩 시연';
+    if (autoOn) { resetHeroForAuto(); runner1.resetClock(); }
+  });
+  $('b-anti').addEventListener('click', () => {
+    const on = !$('b-anti').classList.contains('on');
+    $('b-anti').classList.toggle('on', on);
+    tileMeshes.forEach((m) => { const at = m.material && m.material.userData ? m.material.userData.dcAntiTile : null; if (at) at.set({ strength: on ? 0.85 : 0 }); });
+    if (tileMeshes[0]) tileMeshes[0].material.needsUpdate = true;
+  });
+  $('b-rim').addEventListener('click', () => {
+    const on = !$('b-rim').classList.contains('on');
+    $('b-rim').classList.toggle('on', on);
+    setRim(SB.tab === 'vfx' ? 0xffb066 : 0x9ab4e8, on ? (SB.tab === 'vfx' ? 0.62 : 0.7) : 0);
+  });
+  $('b-cape').addEventListener('click', () => { const on = !$('b-cape').classList.contains('on'); $('b-cape').classList.toggle('on', on); capeMesh.visible = on; });
+  document.querySelectorAll('.tgt').forEach((b) => b.addEventListener('click', () => { selectedKey = b.dataset.tgt; refreshButtons(); }));
+  $('b-strike').addEventListener('click', () => { strike(); refreshButtons(); });
+  $('b-loot').addEventListener('click', () => { const d = targetOf(selectedKey); spawnLoot(d.body.x, d.body.z, 10); });
+  document.querySelectorAll('.aura').forEach((b) => b.addEventListener('click', () => { setAura(b.dataset.aura); refreshButtons(); }));
+  document.querySelectorAll('.preset').forEach((b) => b.addEventListener('click', () => { setWeaponPreset(b.dataset.preset); refreshButtons(); }));
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => SB.setTab(b.dataset.tab)));
+  refreshButtons();
+
+  /* 동기 결정론 자동 슬라이딩 시뮬레이션(Playwright 스모크용) */
+  SB.demoSlide = (seconds) => {
+    autoOn = false; $('b-auto').classList.remove('on'); $('b-auto').textContent = '▶ 자동 슬라이딩 시연';
+    resetHeroForAuto();
+    const dt = 1 / 60; const n = Math.round((seconds || 8.6) * 60);
+    for (let i = 0; i < n; i += 1) stepHero(dt, autoCmd());
+    const vis = PH.interpolateCharacterState(heroPrev, hero, 1, visOut);
+    hero1.position.set(vis.x, 0, vis.z); hero1.rotation.y = vis.yaw;
+    blob1.position.x = vis.x; blob1.position.z = vis.z;
+    PH.updateCapeMesh(capeMesh);
+    camState.tx = vis.x; camState.tz = vis.z; updateCamera(0, true);
+    return SB.status();
+  };
+
+  /* 상태·API */
+  SB.selectTarget = (k) => { if (PH.MASS_PRESETS[k] === undefined) return selectedKey; selectedKey = k; refreshButtons(); return selectedKey; };
+  SB.strike = (k) => { const r = strike(k); refreshButtons(); return r; };
+  SB.lootBurst = (n) => { const d = targetOf(selectedKey); return spawnLoot(d.body.x, d.body.z, n || 10); };
+  SB.setAura = (el) => { setAura(el); refreshButtons(); return activeAura; };
+  SB.setPreset = (p) => { setWeaponPreset(p); refreshButtons(); return weaponPreset; };
+  SB.loseTest = () => { const ext = gl.getExtension('WEBGL_lose_context'); if (ext) { ext.loseContext(); return true; } return false; };
+  SB.status = () => ({
+    ready: SB.ready, error: SB.error, tab: SB.tab, contextLost: SB.contextLost, frames: SB.frames,
+    pbr: { sets: SB.info.pbrSets, maps: SB.info.pbrMaps, orm: ORM_COUNT, tiles: tileMeshes.length },
+    flames: { total: flameHandles.length + (weaponFlame ? 1 : 0), weaponPreset: weaponPreset, styles: Array.from(new Set(flameHandles.map((f) => f.handle.group.name.replace('v46_flame_', '')).concat(['weapon']))) },
+    auras: { active: activeAura, created: Object.keys(auraCache).length },
+    hero: { x: +hero.x.toFixed(3), z: +hero.z.toFixed(3), yaw: +hero.yaw.toFixed(3), speed: +hero.speed.toFixed(2) },
+    slide: { hits: slide.hits, corrected: slide.corrected, maxPen: slide.maxPen, frames: slide.frames, minSpeed: slide.minSlideSpeed === Infinity ? null : +slide.minSlideSpeed.toFixed(2), wallYawAvgErr: slide.wallYawN ? +(slide.wallYawErr / slide.wallYawN).toFixed(3) : null, waypoint: autoWi, auto: autoOn },
+    cape: { tipX: +cape1.tipX.toFixed(3), tipZ: +cape1.tipZ.toFixed(3), angle: +cape1.angle.toFixed(3) },
+    battle: {
+      target: selectedKey,
+      bodies: dummies.map((d) => ({ key: d.def.key, mass: d.body.mass, x: +d.body.x.toFixed(3), z: +d.body.z.toFixed(3), dv: +d.lastDv.toFixed(3), disp: +Math.hypot(d.body.x - d.homeX, d.body.z - d.homeZ).toFixed(3), rest: !!d.body.rest })),
+      pool: { active: lootPool.activeCount, sleeping: lootPool.sleepingCount, count: lootMesh.count },
+    },
+    perf: Object.assign({}, SB.perf),
+    notice: $('notice').hidden ? '' : $('notice').textContent,
+  });
+
+  function stepBattle(sdt) {
+    for (const d of dummies) {
+      if (Math.abs(d.body.vx) + Math.abs(d.body.vz) > 1e-4) d.body = PH.stepBodyImpulse(d.body, sdt, kbWorld, { restitution: 0.32 });
+    }
+    lootPool.step(sdt);
+  }
+  function syncBattleVisuals(dtHit) {
+    for (const d of dummies) {
+      const sp = Math.hypot(d.body.vx, d.body.vz);
+      d.root.position.x = d.body.x; d.root.position.z = d.body.z;
+      d.lastDisp = Math.max(d.lastDisp, Math.hypot(d.body.x - d.homeX, d.body.z - d.homeZ));
+      d.blob.position.x = d.body.x; d.blob.position.z = d.body.z;
+      d.hitAge += dtHit;
+      const lean = clamp(sp * 0.09, 0, 0.55);
+      d.root.rotation.y = Math.atan2(HERO2_POS.x - d.body.x, HERO2_POS.z - d.body.z);
+      d.root.rotation.x = -lean;
+      d.root.position.y = d.hitAge < 0.18 ? Math.sin((0.18 - d.hitAge) / 0.18 * Math.PI) * 0.03 : 0;
+    }
+    lootPool.writeInstances(lootMesh, 0.16);
+  }
+  /* 결정론 동기 시뮬레이션(스모크·헤드리스 저프레임에서도 시간 진행 보장) */
+  SB.simulate = (seconds) => {
+    const dt = 1 / 60; const n = Math.round((seconds || 1.5) * 60);
+    for (let i = 0; i < n; i += 1) stepBattle(dt);
+    syncBattleVisuals(n * dt);
+    return SB.status();
+  };
+
+  /* ══════════ 9. 렌더 루프 ══════════ */
+  const runner1 = PH.createFixedStepRunner();
+  const runner2 = PH.createFixedStepRunner();
+  let lastTime = performance.now();
+  let tSec = 0; let perfAcc = 0; let perfFrames = 0; let domAcc = 0;
+  const pf = { fps: $('pf-fps'), ms: $('pf-ms'), calls: $('pf-calls'), tris: $('pf-tris'), dpr: $('pf-dpr') };
+
+  function updateHud() {
+    pf.fps.textContent = SB.perf.fps.toFixed(0);
+    pf.ms.textContent = SB.perf.ms.toFixed(1);
+    pf.calls.textContent = String(SB.perf.calls);
+    pf.tris.textContent = SB.perf.tris >= 1000 ? (SB.perf.tris / 1000).toFixed(0) + 'k' : String(SB.perf.tris);
+    pf.dpr.textContent = String(SB.perf.dpr);
+  }
+  function updateStatusLine() {
+    const s = SB.status();
+    if (s.tab === 'pbr') {
+      $('status').textContent = 'PBR ' + s.pbr.sets + '종/' + s.pbr.maps + '맵 · 접촉 ' + s.slide.hits + ' · 보정 ' + s.slide.corrected + ' · 관입 ' + s.slide.maxPen.toExponential(1) + ' · 망토끝 ' + (s.cape.tipX >= 0 ? '+' : '') + s.cape.tipX.toFixed(2) + ' · ' + (s.slide.auto ? '자동 슬라이딩' : '수동 이동');
+    } else {
+      const b = s.battle.bodies.filter((x) => x.key === s.battle.target)[0] || {};
+      $('status').textContent = '대상 ' + s.battle.target + '(질량 ' + b.mass + ') · Δv ' + b.dv + ' · 이동 ' + b.disp + 'm · 전리품 활성 ' + s.battle.pool.active + '/수면 ' + s.battle.pool.sleeping + ' · 오라 ' + s.auras.active + ' · 무기불꽃 ' + s.flames.weaponPreset;
+    }
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (SB.contextLost || gl.isContextLost()) return;
+    const dt = clamp((now - lastTime) / 1000, 0, 0.05);
+    lastTime = now;
+    tSec += dt;
+    if (SB.tab === 'pbr') {
+      const kx = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+      const kz = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
+      let mx = kx + joy.x, mz = kz + joy.y;
+      if (autoOn) {
+        runner1.advance(dt, (sdt) => stepHero(sdt, autoCmd()));
+      } else {
+        const mlen = Math.hypot(mx, mz);
+        if (mlen > 1) { mx /= mlen; mz /= mlen; }
+        const cmd = mlen > 0.08 ? { dirX: mx, dirZ: mz, speed: 4.6 } : { dirX: 0, dirZ: 0, speed: 0 };
+        runner1.advance(dt, (sdt) => stepHero(sdt, cmd));
+      }
+      PH.interpolateCharacterState(heroPrev, hero, runner1.alpha, visOut);
+      hero1.position.set(visOut.x, 0, visOut.z);
+      hero1.rotation.y = visOut.yaw;
+      /* 달리기 느낌: 속도에 비례한 미세 상하 바운스 */
+      hero1.position.y = visOut.speed > 0.4 ? Math.abs(Math.sin(tSec * 9.5)) * 0.045 : 0;
+      blob1.position.x = visOut.x; blob1.position.z = visOut.z;
+      PBR.updateBlobShadow(blob1, hero1.position.y * 2.2);
+      PH.updateCapeMesh(capeMesh);
+    } else {
+      runner2.advance(dt, stepBattle);
+      syncBattleVisuals(dt);
+    }
+    /* VFX 시간 갱신 + 점광 flicker(비정수배 사인 합) */
+    for (const f of flameHandles) {
+      f.handle.update(tSec + f.phase * 0.13);
+      if (f.light) {
+        const fl = 1 + 0.11 * Math.sin(tSec * 6.28 + f.phase) + 0.06 * Math.sin(tSec * 14.4 + 1.3 + f.phase) + 0.04 * Math.sin(tSec * 23.2 + 4.1);
+        f.light.intensity = f.base * fl;
+      }
+    }
+    if (weaponFlame) weaponFlame.update(tSec + 0.7);
+    for (const k in auraCache) { if (auraCache[k].group.visible) auraCache[k].update(tSec + 0.4); }
+    if (SB.tab === 'vfx' && p3) p3.intensity = 20 * (1 + 0.10 * Math.sin(tSec * 7.1) + 0.05 * Math.sin(tSec * 17.3 + 0.9));
+
+    updateCamera(dt, false);
+    renderer.render(scene, camera);
+    SB.frames += 1;
+
+    /* 초경량 성능 HUD (4Hz DOM 갱신) */
+    perfAcc += dt; perfFrames += 1; domAcc += dt;
+    if (perfAcc >= 0.25) {
+      SB.perf.fps = perfFrames / perfAcc;
+      SB.perf.ms = (perfAcc / perfFrames) * 1000;
+      SB.perf.calls = renderer.info.render.calls;
+      SB.perf.tris = renderer.info.render.triangles;
+      SB.perf.dpr = dpr;
+      perfAcc = 0; perfFrames = 0;
+      updateHud();
+    }
+    if (domAcc >= 0.25) { domAcc = 0; updateStatusLine(); }
+  }
+
+  function onResize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+    const vh = Math.max(360, h * dpr);
+    for (const f of flameHandles) f.handle.setViewportHeight(vh);
+    if (weaponFlame) weaponFlame.setViewportHeight(vh);
+    for (const k in auraCache) auraCache[k].setViewportHeight(vh);
+  }
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) { lastTime = performance.now(); runner1.resetClock(); runner2.resetClock(); }
+  });
+
+  /* ══════════ 10. 시작 ══════════ */
+  setLoad(92, '무대 · 조명 · 카메라 최종 구성…');
+  await sleep(10);
+  applyTab('pbr');
+  onResize();
+  updateCamera(0, true);
+  renderer.compile(scene, camera);
+  renderer.render(scene, camera);
+  setLoad(100, '완료');
+  await sleep(60);
+  $('loading').classList.add('hide');
+  SB.ready = true;
+  SB.info.three = THREE.REVISION || 'r169';
+  SB.info.mobile = MOBILE;
+  SB.info.tiles = tileMeshes.length;
+  SB.info.dummies = dummies.length;
+  lastTime = performance.now();
+  requestAnimationFrame(frame);
+}
+
+boot().catch(fail);
+</script>
+</body>
+</html>

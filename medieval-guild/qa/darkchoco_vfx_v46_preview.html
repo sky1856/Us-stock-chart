@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_vfx_v46 preview — 자체 화염 4종 · 오라 5종</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #020308; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #labels { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.10); border-top: 1px solid rgba(150, 170, 230, 0.10); }
+  .cell .t { position: absolute; left: 12px; top: 9px; color: #eef2ff; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; text-shadow: 0 1px 3px #000; }
+  .cell .s { position: absolute; left: 12px; top: 30px; color: #93a0bd; font-size: 12px; font-weight: 500; text-shadow: 0 1px 3px #000; }
+  #foot { position: absolute; right: 14px; bottom: 8px; color: #55607a; font-size: 11px; letter-spacing: 0.02em; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three/three.module.min.js" } }
+</script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.6 자체 화염·오라 셰이더 미리보기 (1920×1080)
+     위 줄: 횃불 · 화로 · 모닥불 · 전설 무기 불꽃(영혼불/지옥불) — 검은 배경 위 실시간 일렁임
+     아래 줄: 오라 5종(화염·냉기·비전·암흑·성스러움) · 캐릭터 프록시 뒤(z-)와 발밑에만 배치 — 얼굴·갑옷 실루엣 비가림 확인용
+     qa/smoke_darkchoco_vfx_v46.py 가 이 페이지를 열어 1컷 저장 + 셰이더/일렁임/비가림/dispose 검증 -->
+<div id="labels"></div>
+<script type="module">
+import * as THREE from 'three';
+import { createFlameCore, createAuraEffect, MODULE_ID, MODULE_VERSION } from '../src/dungeon/darkchoco_vfx_v46.js';
+
+const V = window.__V46 = { ready: false, error: null, stage: 'boot', frames: 0 };
+
+try {
+  const W = 1920;
+  const H = 1080;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.autoClear = false;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  const handles = [];
+  const CELLS = [];
+  const labelRoot = document.getElementById('labels');
+
+  function addCellLabel(c, title, sub) {
+    const d = document.createElement('div');
+    d.className = 'cell';
+    d.style.left = c.x + 'px'; d.style.top = c.top + 'px'; d.style.width = c.w + 'px'; d.style.height = c.h + 'px';
+    const t = document.createElement('div'); t.className = 't'; t.textContent = title;
+    const s = document.createElement('div'); s.className = 's'; s.textContent = sub;
+    d.appendChild(t); d.appendChild(s); labelRoot.appendChild(d);
+  }
+
+  function makeScene() {
+    const s = new THREE.Scene();
+    s.background = new THREE.Color(0x020308);
+    s.add(new THREE.HemisphereLight(0xb9c8ff, 0x181a20, 1.35));
+    const key = new THREE.DirectionalLight(0xfff0dd, 2.6);
+    key.position.set(2.5, 4.5, 5.0);
+    s.add(key);
+    const rim = new THREE.DirectionalLight(0x7397ff, 1.15);
+    rim.position.set(-2.5, 2.0, -4.0);
+    s.add(rim);
+    return s;
+  }
+
+  /* ── 화염 셀 ── */
+  function sceneTorch() {
+    const scene = makeScene();
+    const wood = new THREE.MeshStandardMaterial({ color: 0x3b2a1c, roughness: 0.9, metalness: 0.05 });
+    const iron = new THREE.MeshStandardMaterial({ color: 0x34363f, roughness: 0.5, metalness: 0.75 });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.038, 0.95, 10), wood);
+    shaft.position.y = 0.475; scene.add(shaft);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.08, 12), iron);
+    collar.position.y = 0.93; scene.add(collar);
+    const flame = createFlameCore(THREE, { style: 'torch', scale: 1.0, colorPreset: 'inferno' });
+    flame.setViewportHeight(H);
+    flame.group.position.y = 0.95;
+    scene.add(flame.group); handles.push(flame);
+    const cam = new THREE.PerspectiveCamera(36, 384 / 420, 0.1, 50);
+    cam.position.set(1.05, 1.55, 2.35); cam.lookAt(0, 1.15, 0);
+    return { name: 'torch', scene, camera: cam, update: (t) => flame.update(t + 0.7) };
+  }
+
+  function sceneBrazier() {
+    const scene = makeScene();
+    const iron = new THREE.MeshStandardMaterial({ color: 0x3a332c, roughness: 0.62, metalness: 0.45 });
+    const stone = new THREE.MeshStandardMaterial({ color: 0x2b2d36, roughness: 0.95, metalness: 0.05 });
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.30, 0.22, 18, 1, true), iron);
+    bowl.position.y = 0.86; scene.add(bowl);
+    const coals = new THREE.Mesh(new THREE.CircleGeometry(0.46, 18), new THREE.MeshBasicMaterial({ color: 0x1a0c06 }));
+    coals.rotation.x = -Math.PI / 2; coals.position.y = 0.94; scene.add(coals);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.50, 0.028, 8, 24), iron);
+    rim.rotation.x = Math.PI / 2; rim.position.y = 0.97; scene.add(rim);
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.28, 0.74, 10), stone);
+    ped.position.y = 0.37; scene.add(ped);
+    const flame = createFlameCore(THREE, { style: 'brazier', scale: 1.0, colorPreset: 'inferno' });
+    flame.setViewportHeight(H);
+    flame.group.position.y = 0.96;
+    scene.add(flame.group); handles.push(flame);
+    const cam = new THREE.PerspectiveCamera(40, 384 / 420, 0.1, 60);
+    cam.position.set(2.5, 2.25, 3.9); cam.lookAt(0, 1.34, 0);
+    return { name: 'brazier', scene, camera: cam, update: (t) => flame.update(t + 0.4) };
+  }
+
+  function sceneCampfire() {
+    const scene = makeScene();
+    const wood = new THREE.MeshStandardMaterial({ color: 0x40291a, roughness: 0.92, metalness: 0.02 });
+    const stone = new THREE.MeshStandardMaterial({ color: 0x363943, roughness: 0.95, metalness: 0.04 });
+    for (let i = 0; i < 3; i += 1) {
+      const log = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.095, 0.095), wood);
+      log.position.y = 0.075; log.rotation.y = i * Math.PI / 3; log.rotation.z = 0.10;
+      scene.add(log);
+    }
+    for (let i = 0; i < 9; i += 1) {
+      const a = (i / 9) * Math.PI * 2;
+      const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.085 + (i % 3) * 0.012, 0), stone);
+      st.position.set(Math.cos(a) * 0.62, 0.06, Math.sin(a) * 0.62);
+      st.rotation.set(i * 0.7, i * 1.3, i * 0.4);
+      scene.add(st);
+    }
+    const flame = createFlameCore(THREE, { style: 'campfire', scale: 1.0, colorPreset: 'inferno' });
+    flame.setViewportHeight(H);
+    flame.group.position.y = 0.12;
+    scene.add(flame.group); handles.push(flame);
+    const cam = new THREE.PerspectiveCamera(38, 384 / 420, 0.1, 60);
+    cam.position.set(1.9, 1.65, 3.1); cam.lookAt(0, 0.60, 0);
+    return { name: 'campfire', scene, camera: cam, update: (t) => flame.update(t + 0.9) };
+  }
+
+  function sceneWeapon(preset) {
+    const scene = makeScene();
+    const g = new THREE.Group();
+    const steel = new THREE.MeshStandardMaterial({ color: 0xc9d2de, roughness: 0.26, metalness: 0.9 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xb08a3c, roughness: 0.35, metalness: 0.9 });
+    const leather = new THREE.MeshStandardMaterial({ color: 0x2a1a12, roughness: 0.9, metalness: 0.05 });
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.085, 1.0, 0.022), steel);
+    blade.position.y = 0.52; g.add(blade);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.060, 0.13, 4), steel);
+    tip.position.y = 1.085; tip.rotation.y = Math.PI / 4; g.add(tip);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.045, 0.06), gold);
+    g.add(guard);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.22, 10), leather);
+    grip.position.y = -0.13; g.add(grip);
+    const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), gold);
+    pommel.position.y = -0.26; g.add(pommel);
+    const flame = createFlameCore(THREE, { style: 'weapon', scale: 1.0, colorPreset: preset });
+    flame.setViewportHeight(H);
+    g.add(flame.group); handles.push(flame);
+    g.position.set(0, -0.34, 0);
+    g.rotation.z = 0.30;
+    scene.add(g);
+    const cam = new THREE.PerspectiveCamera(34, 384 / 420, 0.1, 50);
+    cam.position.set(0.45, 1.0, 2.6); cam.lookAt(0, 0.44, 0);
+    return { name: 'weapon_' + preset, scene, camera: cam, update: (t) => flame.update(t + 1.1) };
+  }
+
+  /* ── 오라 셀: 캐릭터 프록시(불투명 갑옷 기사) + 오라 ── */
+  function buildKnight() {
+    const g = new THREE.Group();
+    const armor = new THREE.MeshStandardMaterial({ color: 0x8c95a6, roughness: 0.52, metalness: 0.35 });
+    const cloth = new THREE.MeshStandardMaterial({ color: 0x3a3f52, roughness: 0.9, metalness: 0.05 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2a2d38, roughness: 0.7, metalness: 0.2 });
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.23, 0.42, 6, 12), armor); torso.position.y = 1.08;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 20, 16), armor); head.position.y = 1.70; head.name = 'proxy_head';
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.034, 0.05), dark); visor.position.set(0, 1.71, 0.135);
+    const shL = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 10), armor); shL.position.set(-0.31, 1.40, 0);
+    const shR = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 10), armor); shR.position.set(0.31, 1.40, 0);
+    const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.40, 4, 8), cloth); armL.position.set(-0.37, 1.05, 0); armL.rotation.z = 0.07;
+    const armR = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.40, 4, 8), cloth); armR.position.set(0.37, 1.05, 0); armR.rotation.z = -0.07;
+    const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.50, 4, 8), dark); legL.position.set(-0.12, 0.42, 0);
+    const legR = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.50, 4, 8), dark); legR.position.set(0.12, 0.42, 0);
+    const cloak = new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.02, 0.06), cloth); cloak.position.set(0, 1.00, -0.20);
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.07, 0.30), dark); belt.position.set(0, 0.80, 0.02);
+    [torso, head, visor, shL, shR, armL, armR, legL, legR, cloak, belt].forEach((m) => g.add(m));
+    return g;
+  }
+
+  function sceneAura(element) {
+    const scene = makeScene();
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(6, 40), new THREE.MeshBasicMaterial({ color: 0x070910 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = 0; scene.add(floor);
+    scene.add(buildKnight());
+    const aura = createAuraEffect(THREE, { element, target: 'character', intensity: 1.0 });
+    aura.setViewportHeight(H);
+    scene.add(aura.group); handles.push(aura);
+    const cam = new THREE.PerspectiveCamera(55.9, 384 / 660, 0.1, 60);
+    cam.position.set(0.85, 2.15, 3.55); cam.lookAt(0, 1.08, 0);
+    return { name: 'aura_' + element, scene, camera: cam, update: (t) => aura.update(t + 0.4), aura };
+  }
+
+  /* ── 10칸 배치: 위 5칸(화염, 420px) · 아래 5칸(오라, 660px) ── */
+  const CW = 384;
+  const ROW1_TOP = 0; const ROW1_H = 420;
+  const ROW2_TOP = 420; const ROW2_H = 660;
+
+  const flameCells = [sceneTorch(), sceneBrazier(), sceneCampfire(), sceneWeapon('soul'), sceneWeapon('inferno')];
+  const auraEls = ['flame', 'frost', 'arcane', 'shadow', 'holy'];
+  const auraCells = auraEls.map((e) => sceneAura(e));
+
+  flameCells.forEach((c, i) => {
+    Object.assign(c, { x: i * CW, top: ROW1_TOP, glY: H - (ROW1_TOP + ROW1_H), w: CW, h: ROW1_H });
+    CELLS.push(c);
+  });
+  auraCells.forEach((c, i) => {
+    Object.assign(c, { x: i * CW, top: ROW2_TOP, glY: H - (ROW2_TOP + ROW2_H), w: CW, h: ROW2_H });
+    CELLS.push(c);
+  });
+
+  addCellLabel(CELLS[0], '횃불 · torch', 'inferno · 교차 리본 3장 + 엠버 8');
+  addCellLabel(CELLS[1], '화로 · brazier', 'inferno · 교차 리본 3장 + 엠버 12');
+  addCellLabel(CELLS[2], '모닥불 · campfire', 'inferno · 교차 리본 4장 + 엠버 14');
+  addCellLabel(CELLS[3], '전설 무기 불꽃 · weapon', '영혼불(soul) · 엣지 리본 2겹 + 칼끝 리본 + 엠버 6');
+  addCellLabel(CELLS[4], '전설 무기 불꽃 · weapon', '지옥불(inferno) · 같은 엣지 리본, 다른 색 프리셋');
+  addCellLabel(CELLS[5], '오라 · 화염 (flame)', '발밑 룬 링 + 등 뒤 노이즈 오라 · target character');
+  addCellLabel(CELLS[6], '오라 · 냉기 (frost)', '서리 안개 + 얼음 결정 6 · target character');
+  addCellLabel(CELLS[7], '오라 · 비전 (arcane)', '보라·청색 룬 에너지 파동 · target character');
+  addCellLabel(CELLS[8], '오라 · 암흑 (shadow)', '자흑색 피어오르는 연기 · target character');
+  addCellLabel(CELLS[9], '오라 · 성스러움 (holy)', '은은한 금빛 빛무리(후광) · target character');
+  const foot = document.createElement('div');
+  foot.id = 'foot'; foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.6 · darkchoco_vfx_v46 — 자체 FBM 화염·오라 셰이더 (외부 텍스처 0)';
+  labelRoot.appendChild(foot);
+
+  function renderCell(c) {
+    renderer.setViewport(c.x, c.glY, c.w, c.h);
+    renderer.setScissor(c.x, c.glY, c.w, c.h);
+    renderer.setScissorTest(true);
+    renderer.setClearColor(c.scene.background, 1);
+    renderer.clear();
+    renderer.render(c.scene, c.camera);
+  }
+  function clearFull() {
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, W, H);
+    renderer.setClearColor(0x020308, 1);
+    renderer.clear();
+  }
+  function readRect(x, y, w, h) {
+    const buf = new Uint8Array(w * h * 4);
+    gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    return buf;
+  }
+  function meanAbsDiff(a, b) {
+    let s = 0;
+    for (let i = 0; i < a.length; i += 4) s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+    return s / ((a.length / 4) * 3);
+  }
+  function meanLuma(buf) {
+    let s = 0;
+    for (let i = 0; i < buf.length; i += 4) s += 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
+    return s / (buf.length / 4);
+  }
+
+  // 오라가 캐릭터 머리(얼굴)를 가리지 않는지: 오라 on/off 같은 픽셀 비교 (0에 가까워야 함)
+  function measureOcclusion() {
+    const out = {};
+    const p = new THREE.Vector3();
+    for (let i = 5; i < CELLS.length; i += 1) {
+      const c = CELLS[i];
+      c.camera.updateMatrixWorld();
+      p.set(0, 1.70, 0.10).project(c.camera);
+      const cx = Math.round(c.x + (p.x * 0.5 + 0.5) * c.w);
+      const cy = Math.round(c.glY + (p.y * 0.5 + 0.5) * c.h);
+      const r = 7;
+      const size = r * 2 + 1;
+      renderCell(c);
+      const on = readRect(cx - r, cy - r, size, size);
+      c.aura.group.visible = false;
+      renderCell(c);
+      const off = readRect(cx - r, cy - r, size, size);
+      c.aura.group.visible = true;
+      renderCell(c);
+      out[c.name] = { diff: Math.round(meanAbsDiff(on, off) * 1000) / 1000, lumaOn: Math.round(meanLuma(on) * 10) / 10, lumaOff: Math.round(meanLuma(off) * 10) / 10 };
+    }
+    return out;
+  }
+
+  let frames = 0;
+  let flickerA = null;
+  let flickerB = null;
+  let occlusion = null;
+  let cellLuma = null;
+  const start = performance.now();
+
+  const loop = (now) => {
+    const t = (now - start) / 1000;
+    V.stage = 'frame_' + frames;
+    for (let i = 0; i < CELLS.length; i += 1) CELLS[i].update(t);
+    clearFull();
+    for (let i = 0; i < CELLS.length; i += 1) renderCell(CELLS[i]);
+    frames += 1;
+    V.frames = frames;
+
+    // 화로(CELLS[1]) 불꽃 영역을 서로 다른 두 시점에 읽어 실제로 일렁이는지 수치화
+    if (frames === 3) flickerA = readRect(CELLS[1].x + 100, CELLS[1].glY + 150, 180, 210);
+    if (frames === 16) flickerB = readRect(CELLS[1].x + 100, CELLS[1].glY + 150, 180, 210);
+
+    if (frames === 7) occlusion = measureOcclusion();
+
+    if (frames === 18) {
+      cellLuma = CELLS.map((c) => Math.round(meanLuma(readRect(c.x, c.glY, c.w, c.h)) * 10) / 10);
+      const programs = renderer.info.programs || [];
+      const programErrors = programs.filter((pr) => pr && pr.diagnostics && pr.diagnostics.runnable === false).length;
+      V.info = {
+        moduleId: MODULE_ID, moduleVersion: MODULE_VERSION,
+        webgl2: renderer.capabilities.isWebGL2,
+        glError: gl.getError(),
+        programs: programs.length, programErrors,
+        handles: handles.map((h) => ({ kind: h.kind, style: h.style || null, element: h.element || null, target: h.target || null, seed: h.seed, stats: h.stats })),
+        flickerDiff: flickerA && flickerB ? Math.round(meanAbsDiff(flickerA, flickerB) * 100) / 100 : null,
+        occlusion,
+        maxHeadDiff: occlusion ? Math.max(...Object.values(occlusion).map((o) => o.diff)) : null,
+        cellLuma,
+        frames,
+        elapsedMs: Math.round(performance.now() - start),
+      };
+      V.ready = true;
+    }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+
+  V.disposeAll = () => {
+    const reports = handles.map((h) => ({
+      kind: h.kind, style: h.style || null, element: h.element || null, target: h.target || null,
+      report: h.dispose(), children: h.group.children.length, isDisposed: h.isDisposed(),
+    }));
+    const second = handles.map((h) => h.dispose());
+    return {
+      reports,
+      secondIdentical: handles.every((h, i) => second[i] === reports[i].report),
+      allDisposed: handles.every((h) => h.isDisposed()),
+    };
+  };
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+}
+</script>
+</body>
+</html>
