@@ -7,6 +7,8 @@
 //
 //  ■ ① createWeaponTrail(THREE, opts) — 무기 끝단(tip) · 손잡이(base) 2점 궤적 리본
 //    · 매 프레임 push(tip, base, t) / update(t, tip, base) 로 월드 좌표를 링 버퍼(capacity)에 기록.
+//    · push 와 별개로 마지막 유효 업데이트 시각(lastUpdateTime)을 유지 — 시간 역행 update(t) 는 거부해
+//      만료된 궤적이 재활성되지 않는다(기준 초기화는 명시적 clear() 에서만).
 //    · 윈도우(windowSec) 안의 샘플을 Catmull-Rom 으로 리샘플해 삼각 스트립 버퍼를 제자리 갱신(zero-alloc).
 //    · 5종 색 프리셋: 'steel' 은백 · 'flame' 화염 · 'emerald' 초록검기 · 'arcane' 보라 · 'holy' 금빛.
 //    · 꼬리(끝단)로 갈수록 알파(pow(s, alphaPow))와 기하 너비(pow(s, taperPow))가 함께 뾰족하게 수렴.
@@ -33,6 +35,8 @@
 //    · createVignetteOverlay — 화면 전체 클립공간 쿼드 GLSL. update(rig) 또는 update(number) 로 intensity 반영.
 //
 //  · 자원 해제: 모든 핸들은 disposer 레지스트리(Set)로 geometry·material 을 각 1회만 해제(멱등).
+//    단위별 try/catch 예외 격리 후 항상 동일한 동결 보고서({disposed, geometries, materials, errors}) 보존·반환,
+//    group 비움 + 부모 씬(parent) 분리까지 핸들이 책임진다.
 //  · 입력 검증: 생성 옵션은 fail-closed(알 수 없는 키·범위 밖 값 → 예외), 런타임 입력은 무시/거부(예외 없음).
 //  · 검증: qa/test_darkchoco_combat_fx_v47.js (Node · 실제 r147 three.min.js)
 //          qa/combat_fx_v47_preview.html + qa/smoke_darkchoco_combat_fx_v47.py (Playwright WebGL2 1920×1080 1컷)
@@ -683,13 +687,27 @@ function makeDisposer(group, reg) {
       disposed = true;
       let geometries = 0;
       let materials = 0;
-      for (const m of reg.mats) { if (m && typeof m.dispose === 'function') { m.dispose(); materials += 1; } }
-      for (const g of reg.geos) { if (g && typeof g.dispose === 'function') { g.dispose(); geometries += 1; } }
-      if (group && typeof group.clear === 'function') group.clear();
-      else if (group && Array.isArray(group.children)) {
-        while (group.children.length > 0) group.remove(group.children[group.children.length - 1]);
+      let errors = 0;
+      // 단위별 예외 격리 — 재질 dispose 리스너가 던져도 지오메트리·그룹 정리는 계속한다.
+      for (const m of reg.mats) {
+        if (!m || typeof m.dispose !== 'function') continue;
+        try { m.dispose(); materials += 1; } catch (e) { errors += 1; }
       }
-      report = Object.freeze({ disposed: true, geometries, materials });
+      for (const g of reg.geos) {
+        if (!g || typeof g.dispose !== 'function') continue;
+        try { g.dispose(); geometries += 1; } catch (e) { errors += 1; }
+      }
+      try {
+        if (group && typeof group.clear === 'function') group.clear();
+        else if (group && Array.isArray(group.children)) {
+          while (group.children.length > 0) group.remove(group.children[group.children.length - 1]);
+        }
+      } catch (e) { errors += 1; }
+      // 빈 그룹이 부모 씬에 남지 않도록 핸들이 분리까지 책임진다.
+      try {
+        if (group && group.parent && typeof group.parent.remove === 'function') group.parent.remove(group);
+      } catch (e) { errors += 1; }
+      report = Object.freeze({ disposed: true, geometries, materials, errors });
       return report;
     },
   };
@@ -801,6 +819,7 @@ export function createWeaponTrail(THREE, opts) {
   let head = 0;                    // 다음 기록 슬롯
   let count = 0;                   // 유효 샘플 수 (<= cap)
   let lastSampleTime = -Infinity;  // 마지막 push 시각
+  let lastUpdateTime = -Infinity;  // 마지막 유효 update 시각 (시간 역행으로 궤적 재활성 방지 · clear 에서만 초기화)
 
   const disposer = makeDisposer(group, reg);
   const state = {
@@ -836,7 +855,7 @@ export function createWeaponTrail(THREE, opts) {
 
   function clear() {
     if (disposer.isDisposed()) return;
-    head = 0; count = 0; lastSampleTime = -Infinity;
+    head = 0; count = 0; lastSampleTime = -Infinity; lastUpdateTime = -Infinity;
     state.validSamples = 0; state.fade = 0;
     mesh.visible = false; uniforms.uFade.value = 0;
   }
@@ -848,6 +867,9 @@ export function createWeaponTrail(THREE, opts) {
       if (timeSec === undefined && isFiniteNum(lastSampleTime)) t = lastSampleTime;
       else return false;
     }
+    // 시간 역행 방지 — 마지막 유효 업데이트보다 과거 시각은 무시(만료된 궤적 재활성 금지).
+    if (isFiniteNum(lastUpdateTime) && t < lastUpdateTime) return false;
+    lastUpdateTime = t;
     if (tip !== undefined || base !== undefined) push(tip, base, t);
     uniforms.uTime.value = t;
 
@@ -953,6 +975,7 @@ export function createWeaponTrail(THREE, opts) {
     getCapacity() { return cap; },
     getIntensity() { return state.intensity; },
     getLastSampleTime() { return lastSampleTime; },
+    getLastUpdateTime() { return lastUpdateTime; },
     dispose, isDisposed,
   };
   return handle;

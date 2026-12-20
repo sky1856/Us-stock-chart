@@ -768,5 +768,63 @@ check('비네팅 FS: 테두리 붉은 비네팅', /uColor/.test(SHADER_SOURCES.v
   rig.dispose();
 }
 
+/* ════════════════ ⑧. DOT 리뷰 반영 회귀 — 시간 역행 방지 · dispose 예외 격리 ════════════════ */
+{
+  // ① 마지막 유효 업데이트 시각(lastUpdateTime) · 시간 역행 시 만료된 궤적 재활성 금지
+  const h = createWeaponTrail(THREE, { preset: 'emerald', capacity: 12, segments: 12, windowSec: 0.16 });
+  h.push({ x: 1, y: 1, z: 0 }, { x: 0, y: 0, z: 0 }, 0);
+  h.push({ x: 1, y: 1.1, z: 0 }, { x: 0, y: 0, z: 0 }, 0.05);
+  h.update(1);
+  check('회귀 궤적: update(1) 만료 → 숨김 · valid 0 · lastUpdateTime 1', h.getValidSampleCount() === 0 && h.mesh.visible === false && h.getFade() === 0 && h.getLastUpdateTime() === 1);
+  const rev = h.update(0.05);
+  check('회귀 궤적: 시간 역행 update(0.05) 거부 — 재활성 없음', rev === false && h.mesh.visible === false && h.getValidSampleCount() === 0 && h.getFade() === 0 && h.uniforms.uTime.value === 1 && h.getLastUpdateTime() === 1);
+  check('회귀 궤적: 역행 시 update(t, tip, base) 오버로드도 거부', h.update(0.05, { x: 1, y: 2, z: 0 }, { x: 0, y: 0, z: 0 }) === false && h.getSampleCount() === 2);
+  h.clear();
+  check('회귀 궤적: 명시적 clear() 에서만 기준 초기화', h.getLastUpdateTime() === -Infinity && h.getSampleCount() === 0);
+  h.push({ x: 1, y: 1, z: 0 }, { x: 0, y: 0, z: 0 }, 0);
+  h.push({ x: 1, y: 1.1, z: 0 }, { x: 0, y: 0, z: 0 }, 0.05);
+  check('회귀 궤적: clear 후 낮은 시각부터 재기록·표시', h.update(0.05) === true && h.mesh.visible === true && h.getValidSampleCount() === 2 && h.getLastUpdateTime() === 0.05);
+  check('회귀 궤적: 같은 시각 update 는 허용', h.update(0.05) === true && h.getLastUpdateTime() === 0.05);
+  h.dispose();
+}
+{
+  // ② 실제 THREE r147 — material dispose 리스너 예외에도 지오메트리·그룹 정리 · 보고서 보존
+  const h = createWeaponTrail(THREE, { preset: 'flame', capacity: 8, segments: 8 });
+  const scene = new THREE.Scene(); scene.add(h.group);
+  let geoDisposed = 0;
+  h.geometry.addEventListener('dispose', () => { geoDisposed += 1; });
+  h.material.addEventListener('dispose', () => { throw new Error('material dispose listener boom'); });
+  const rep = h.dispose();
+  check('회귀 dispose(궤적): material 리스너 예외에도 geometry 해제 · 그룹 비움 · 부모 분리', geoDisposed === 1 && rep.geometries === 1 && rep.errors >= 1 && h.group.children.length === 0 && h.group.parent === null && scene.children.length === 0 && h.isDisposed());
+  check('회귀 dispose(궤적): 동일 동결 보고서 · 재호출 멱등', Object.isFrozen(rep) && h.dispose() === rep && geoDisposed === 1);
+}
+{
+  // ② 실제 THREE r147 — 스파크 풀: 코어 재질 예외에도 나머지 재질·3지오메트리·그룹 정리
+  const h = createImpactSparkPool(THREE, {})
+  const scene = new THREE.Scene(); scene.add(h.group);
+  let geoDisposed = 0;
+  for (const gk of ['core', 'ring', 'sparks']) h.geometry[gk].addEventListener('dispose', () => { geoDisposed += 1; });
+  h.materials.core.addEventListener('dispose', () => { throw new Error('core material dispose boom'); });
+  const rep = h.dispose();
+  check('회귀 dispose(스파크): 재질 1건 예외에도 3지오메트리 해제 · 나머지 재질 정리', geoDisposed === 3 && rep.geometries === 3 && rep.materials === 2 && rep.errors >= 1);
+  check('회귀 dispose(스파크): 그룹 비움 · 부모 분리 · 동일 보고서', h.group.children.length === 0 && h.group.parent === null && scene.children.length === 0 && h.dispose() === rep && Object.isFrozen(rep));
+}
+{
+  // ② 실제 THREE r147 — 데칼 풀 · 비네팅 오버레이: 재질 예외에도 지오메트리 해제
+  const d = createGroundDecalPool(THREE, {});
+  const scene = new THREE.Scene(); scene.add(d.group);
+  let dGeoDisposed = 0;
+  d.geometry.addEventListener('dispose', () => { dGeoDisposed += 1; });
+  d.material.addEventListener('dispose', () => { throw new Error('decal material dispose boom'); });
+  const dRep = d.dispose();
+  check('회귀 dispose(데칼): 재질 예외에도 geometry 해제 · 그룹 비움 · 부모 분리', dGeoDisposed === 1 && dRep.geometries === 1 && dRep.errors >= 1 && d.group.children.length === 0 && d.group.parent === null && scene.children.length === 0 && d.dispose() === dRep && Object.isFrozen(dRep));
+  const v = createVignetteOverlay(THREE, {});
+  let vGeoDisposed = 0;
+  v.geometry.addEventListener('dispose', () => { vGeoDisposed += 1; });
+  v.material.addEventListener('dispose', () => { throw new Error('vignette material dispose boom'); });
+  const vRep = v.dispose();
+  check('회귀 dispose(비네팅): 재질 예외에도 geometry 해제 · 동일 보고서', vGeoDisposed === 1 && vRep.geometries === 1 && vRep.materials === 0 && vRep.errors >= 1 && v.dispose() === vRep && Object.isFrozen(vRep));
+}
+
 console.log(`\n${pass} pass, ${fail} fail`);
 if (fail > 0) process.exit(1);
