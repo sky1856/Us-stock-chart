@@ -975,6 +975,7 @@ export function createObjectPool(factory, reset, initialSize, maxSize) {
     if (obj === null || obj === undefined) throw new TypeError('createObjectPool: factory returned null/undefined');
     if (typeof obj !== 'object' && typeof obj !== 'function') throw new TypeError('createObjectPool: factory must return an object');
     if (!Object.isExtensible(obj)) throw new TypeError('createObjectPool: factory must return an extensible object');
+    if (Object.prototype.hasOwnProperty.call(obj, POOL_SLOT)) throw new TypeError('createObjectPool: factory must return a fresh object not owned by any pool');
     Object.defineProperty(obj, POOL_SLOT, { value: -1, writable: true, enumerable: false, configurable: true });
     const slot = created;
     created += 1;
