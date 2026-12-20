@@ -12,6 +12,10 @@ import * as AlchemyMuse from '../src/rpg/alchemy_craft.js';
 import * as LegendMuse from '../src/rpg/items_legendary.js';
 import * as WorldMuse from '../src/rpg/world_events.js';
 import * as ShaderFx from '../src/dungeon/shader_fx.js';
+import * as SkillIcons from '../src/dungeon/skill_icons.js';
+import * as ImpactVfx from '../src/dungeon/vfx_impact_v44.js';
+import * as HitstopClock from '../src/dungeon/hitstop_clock.js';
+import * as MoveSlow from '../src/dungeon/move_slow.js';
 import { silverInt } from '../src/format.js';
 import * as Save from '../src/save.js';
 import { SAVE_KEY } from '../src/state.js';
@@ -3337,6 +3341,221 @@ export async function runDungeonTests() {
       ok(down2.ok, '구세이브 계속 — 2층 하강 거부: ' + (down2.reason || ''));
       eq(down2.state.rpg.dungeon.activeRun.floor, 2, '구세이브 계속 — 2층 진입');
     } finally { cleanSaveSlots(); }
+  });
+
+  test('v4.4 S1 스킬 고유 SVG 아이콘 20종 — 기본공격·회피·물약2·4직업 16스킬 모두 서로 다른 심볼', () => {
+    const ids = ['attack', 'dodge', 'potion_hp', 'potion_mp'];
+    for (const cls of Rules.HERO_CLASS_ORDER) for (const sk of Rules.classSkills(cls)) ids.push(sk.id);
+    const seen = new Map();
+    for (const id of ids) {
+      ok(SkillIcons.hasSkillIcon(id), '아이콘 누락 ' + id);
+      const svg = SkillIcons.skillIconSvg(id);
+      ok(svg.startsWith('<svg') && svg.endsWith('</svg>') && svg.includes('viewBox="0 0 64 64"'), 'SVG 형식 ' + id);
+      ok(svg.length > 120, 'SVG 내용 부족 ' + id);
+      const key = svg.replace(/\s+/g, ' ');
+      ok(!seen.has(key), '아이콘 중복 ' + id + ' == ' + seen.get(key));
+      seen.set(key, id);
+    }
+    eq(new Set(ids).size, 20, '스킬 id 20종');
+    eq(SkillIcons.SKILL_ICON_COUNT, 20, '등록 아이콘 20종');
+    ok(SkillIcons.skillIconSvg('unknown_skill').includes('<svg'), '미등록 id 폴백 아이콘');
+  });
+  test('v4.4 S2 타격감 등급 — 히트스탑 35~55ms·기본/스킬/궁극 차등·버프 0·속성 팔레트', () => {
+    const a = ImpactVfx.impactTierFor('attack', { cls: 'warrior' });
+    const crit = ImpactVfx.impactTierFor('attack', { cls: 'warrior', crit: true });
+    const spin = ImpactVfx.impactTierFor('whirlwind', { cls: 'warrior' });
+    const smash = ImpactVfx.impactTierFor('smash', { cls: 'warrior' });
+    const meteor = ImpactVfx.impactTierFor('meteor', { cls: 'mage' });
+    const buff = ImpactVfx.impactTierFor('roar', { cls: 'warrior' });
+    ok(a.hitstopMs === 35 && crit.hitstopMs > a.hitstopMs, '기본→치명타 히트스탑 상승');
+    ok(spin.hitstopMs >= 35 && smash.hitstopMs > spin.hitstopMs && meteor.hitstopMs > smash.hitstopMs && meteor.hitstopMs <= 55, '등급별 히트스탑 35~55ms');
+    eq(buff.hitstopMs, 0, '버프(오라)는 히트스탑 0');
+    ok(a.shake > 0 && meteor.shake > smash.shake && meteor.shake <= 0.5, '미세 카메라 쉐이크 차등');
+    eq(ImpactVfx.impactTierFor('multishot', { cls: 'ranger' }).element, 'verdant');
+    eq(ImpactVfx.impactTierFor('shadowflurry', { cls: 'rogue' }).element, 'shadow');
+    eq(ImpactVfx.impactTierFor('charge', { cls: 'warrior' }).element, 'frost');
+    ok(ImpactVfx.IMPACT_ELEMENTS.flame && ImpactVfx.IMPACT_ELEMENTS.frost && ImpactVfx.IMPACT_ELEMENTS.arcane && ImpactVfx.IMPACT_ELEMENTS.shadow && ImpactVfx.IMPACT_ELEMENTS.verdant, '5속성 팔레트');
+  });
+  test('v4.4 S3 히트스탑 분리 — 30·60Hz 동일 전투 시계·쿨다운·예약 타격(연출만 동결)', () => {
+    // 실제 frame() v4.4 분리 로직(stepHitstop + 전투 dt 유지)을 30Hz·60Hz로 돌려 비교한다.
+    const sim = (hz, legacyFreezeCombat) => {
+      const rawDt = 1 / hz;
+      const n = Math.round(2 * hz); // 실경과 2.0초
+      let time = 0, hitstopT = 0, animTime = 0, casts = 0, ticks = 0, frozenFrames = 0, combatDuringFreeze = 0;
+      const queue = [];
+      let rt = Rules.createRuntime(Rules.playerStats(fresh()));
+      rt.mp = rt.maxMp;
+      const castAt = [0.5, 1.0, 1.5, 2.0]; // 기본 공격(cd 0.5초)을 0.5초 간격으로 시전
+      let ci = 0;
+      const tickAt = [];
+      for (let t = 0.2; t <= 1.8001; t += 0.2) tickAt.push(Math.round(t * 100) / 100); // 예약 타격 발행 시각(9회)
+      let ti = 0;
+      const combatStep = () => {
+        time += rawDt;
+        if (ci < castAt.length && time + 1e-6 >= castAt[ci]) {
+          const r = Rules.castSkill(rt, 'attack', time);
+          if (r.ok) { rt = r.runtime; casts += 1; }
+          ci += 1;
+          hitstopT = HitstopClock.requestHitstop(hitstopT, 45); // 적중 → 히트스탑 요청
+        }
+        if (ti < tickAt.length && time + 1e-6 >= tickAt[ti]) { queue.push({ at: time + 0.1, id: ti }); ti += 1; }
+        for (let k = queue.length - 1; k >= 0; k -= 1) if (time + 1e-9 >= queue[k].at) { queue.splice(k, 1); ticks += 1; }
+      };
+      for (let i = 0; i < n; i += 1) {
+        if (legacyFreezeCombat) {
+          // 구(舊) 동작: hitstopT>0이면 update(dt) 전체를 건너뛰었다.
+          if (hitstopT > 0) { hitstopT = Math.max(0, hitstopT - rawDt * 1000); continue; }
+          combatStep();
+        } else {
+          const hs = HitstopClock.stepHitstop(hitstopT, rawDt);
+          hitstopT = hs.hitstopT;
+          const frozen = hs.scale === 0;
+          if (frozen) frozenFrames += 1;
+          combatStep(); // 전투 시계·판정은 히트스탑과 무관하게 항상 dt로 진행
+          if (frozen) combatDuringFreeze += 1;
+          animTime += rawDt * hs.scale; // 캐릭터 애니메이션·VFX만 동결 배율 적용
+        }
+      }
+      return { time, animTime, casts, ticks, queueLeft: queue.length, cdAttack: rt.cds.attack || 0, frozenFrames, combatDuringFreeze };
+    };
+    const r30 = sim(30, false), r60 = sim(60, false);
+    ok(Math.abs(r30.time - r60.time) < 1e-9, '전투 시계 30/60Hz 일치: ' + r30.time + ' ≠ ' + r60.time);
+    eq(r30.casts, 4, '30Hz 기본 공격 4회'); eq(r60.casts, 4, '60Hz 기본 공격 4회');
+    eq(r30.ticks, 9, '30Hz 예약 타격 9회'); eq(r60.ticks, 9, '60Hz 예약 타격 9회');
+    eq(r30.queueLeft, 0, '30Hz 잔여 예약 0'); eq(r60.queueLeft, 0, '60Hz 잔여 예약 0');
+    ok(Math.abs(r30.cdAttack - r60.cdAttack) < 1e-9, '공격 쿨다운 종료 시각 30/60Hz 일치: ' + r30.cdAttack + ' ≠ ' + r60.cdAttack);
+    ok(r30.combatDuringFreeze >= 1 && r60.combatDuringFreeze >= 1, '동결 프레임에서도 전투 시계·판정 진행');
+    ok(Math.abs(r30.animTime - r60.animTime) < 1e-6, '애니메이션 동결 총량 30/60Hz 일치: ' + r30.animTime + ' ≠ ' + r60.animTime);
+    ok(r30.animTime < r30.time - 0.1, '히트스탑 누적만큼 애니메이션 시계만 뒤처짐: anim ' + r30.animTime.toFixed(3) + ' / 전투 ' + r30.time.toFixed(3));
+    // 회귀 테스트 민감도 — 구 동작(전투까지 동결)이면 30/60Hz 결과가 갈린다.
+    const l30 = sim(30, true), l60 = sim(60, true);
+    ok(Math.abs(l30.time - l60.time) > 1e-3 || l30.ticks !== l60.ticks || l30.casts !== l60.casts, '구 동작(전투 동결)은 30/60Hz 불일치 — 테스트가 회귀를 가려낸다');
+    eq(HitstopClock.stepHitstop(0, 1 / 60).scale, 1, '히트스탑 없음 → 정상 배율 1');
+    eq(HitstopClock.stepHitstop(35, 1 / 60).hitstopT, 35 - 1000 / 60, '프레임 전체보다 긴 잔여는 실경과만큼 감소');
+    ok(Math.abs(HitstopClock.stepHitstop(10, 1 / 60).scale - (1 - 10 / (1000 / 60))) < 1e-9, '프레임 중간 종료 → 남은 시간만큼 부분 진행');
+  });
+  test('v4.4 S4 임팩트 풀 reset() — 활성 슬롯만 끄고 풀 재사용(층·필드 전환·재입장 잔상 차단)', () => {
+    class V3 { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; } setScalar(v) { this.x = this.y = this.z = v; return this; } }
+    class Col { constructor(r = 0, g = 0, b = 0) { this.r = r; this.g = g; this.b = b; } setRGB(r, g, b) { this.r = r; this.g = g; this.b = b; return this; } }
+    class Obj3D {
+      constructor() { this.children = []; this.visible = true; this.position = new V3(); this.scale = new V3(1, 1, 1); this.rotation = new V3(); this.parent = null; this.name = ''; this.renderOrder = 0; }
+      add(...c) { for (const x of c) { x.parent = this; this.children.push(x); } return this; }
+      remove(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); if (c) c.parent = null; return this; }
+    }
+    class Mesh extends Obj3D { constructor(geo, mat) { super(); this.geometry = geo; this.material = mat; this.frustumCulled = true; } }
+    class Points extends Obj3D { constructor(geo, mat) { super(); this.geometry = geo; this.material = mat; this.frustumCulled = true; } }
+    const T = {
+      Group: Obj3D, Mesh, Points,
+      Color: Col,
+      PlaneGeometry: class { rotateX() { return this; } dispose() {} },
+      SphereGeometry: class { dispose() {} },
+      ShaderMaterial: class { constructor(o) { this.uniforms = o.uniforms || {}; } dispose() {} },
+      MeshBasicMaterial: class { constructor(o = {}) { this.color = new Col(); this.opacity = 1; this.transparent = !!o.transparent; } dispose() {} },
+      BufferGeometry: class { constructor() { this.attributes = {}; } setAttribute(k, a) { this.attributes[k] = a; return this; } dispose() {} },
+      BufferAttribute: class { constructor(arr, n) { this.array = arr; this.itemSize = n; this.needsUpdate = false; } setUsage() { return this; } },
+      DynamicDrawUsage: 35048, AdditiveBlending: 2, NormalBlending: 1, DoubleSide: 2,
+    };
+    const parent = new T.Group();
+    const fx = ImpactVfx.createImpactVfx(T, parent, { pool: 3, mobile: false });
+    eq(fx.poolSize(), 3, '풀 3슬롯');
+    eq(fx.activeCount(), 0, '초기 활성 0');
+    fx.spawn({ x: 0, z: 0, power: 2.7 }); // burst 등급 → 2차 파문까지 표시
+    fx.spawn({ x: 1, z: 1, power: 1.0 });
+    fx.update(0.05);
+    eq(fx.activeCount(), 2, '두 슬롯 활성');
+    ok(parent.children.some((g) => g.visible), '임팩트 그룹 표시');
+    ok(parent.children.some((g) => g.children.some((c) => c.name === 'Impact_RingSecond' && c.visible)), 'burst 2차 파문 표시');
+    const cleared = fx.reset();
+    eq(cleared, 2, '활성 슬롯 2개만 정리');
+    eq(fx.activeCount(), 0, '리셋 후 활성 0');
+    eq(parent.children.length, 3, '풀 슬롯 수 그대로 유지');
+    ok(parent.children.every((g) => !g.visible), '모든 슬롯 그룹 숨김');
+    ok(parent.children.every((g) => g.children.every((c) => !c.visible)), '하위 메시(링·불꽃·스파크) 모두 숨김');
+    eq(fx.reset(), 0, '비활성 상태 재호출은 0');
+    fx.spawn({ x: 2, z: 2, power: 1.2 }); // 첫 슬롯 재사용 — 이전 burst 등급의 2차 파문이 남으면 안 된다
+    fx.update(0.05);
+    eq(fx.activeCount(), 1, '리셋 뒤 슬롯 재사용');
+    ok(parent.children[0].visible === true, '재사용 슬롯 표시');
+    const ringSecond = parent.children[0].children.find((c) => c.name === 'Impact_RingSecond');
+    ok(ringSecond && ringSecond.visible === false, '재사용 시 이전 등급 2차 파문 잔상 없음');
+    eq(fx.clearActive(), 1, 'clearActive 별칭 동작');
+    eq(fx.activeCount(), 0, 'clearActive 후 비활성');
+  });
+  await testAsync('v4.4 S5 이동 감속 타이머 — 히트스탑 중에도 이동 거리·감속 종료 시각 불변(30·60Hz)', async () => {
+    // 실제 updatePlayer 이동식(moveSlowMultiplier·stepMoveSlow)와 frame 히트스탑(stepHitstop)을 그대로 쓴다.
+    // 기본 공격(280ms · 0.72배)을 t=0.5s에 1회 시전하고 같은 프레임에 45ms 히트스탑을 요청한다.
+    const sim = (hz, { hitstop = false, legacy = false } = {}) => {
+      const dt = 1 / hz;
+      const n = Math.round(2 * hz); // 실경과 2.0초
+      const moveSpeed = 6.0;
+      let time = 0, hitstopT = 0, dist = 0, slowEndT = null, slowFrames = 0;
+      let castDone = false;
+      const anim = { atk: 0 };
+      const slow = MoveSlow.createMoveSlow();
+      for (let i = 0; i < n; i += 1) {
+        let animStep = dt;
+        if (hitstop) {
+          const hs = HitstopClock.stepHitstop(hitstopT, dt);
+          hitstopT = hs.hitstopT;
+          animStep = dt * hs.scale;
+        }
+        time += dt;
+        if (!castDone && time + 1e-9 >= 0.5) {
+          anim.atk = 0.28; slow.atk = 0.28; // setStrikePose('atk', 0.28)
+          if (hitstop) hitstopT = HitstopClock.requestHitstop(hitstopT, 45);
+          castDone = true;
+        }
+        // 감속 판정 — 수정본은 moveSlow(전투 dt), legacy는 anim 포즈(연출 animStep) 기준의 구 동작
+        const slowed = legacy ? anim.atk > 0 : slow.atk > 0;
+        const mul = slowed ? MoveSlow.MOVE_SLOW_FACTOR.atk : 1;
+        if (slowed) slowFrames += 1;
+        dist += moveSpeed * mul * dt;
+        // 감소 — 포즈는 animStep, 이동 감속 타이머는 전투 dt
+        anim.atk = Math.max(0, anim.atk - animStep);
+        if (!legacy) MoveSlow.stepMoveSlow(slow, dt);
+        if (slowed && slowEndT == null && (legacy ? anim.atk === 0 : slow.atk === 0)) slowEndT = time;
+      }
+      return { dist, slowEndT, slowFrames, animLeft: anim.atk };
+    };
+    for (const hz of [30, 60]) {
+      const plain = sim(hz, { hitstop: false });
+      const hs = sim(hz, { hitstop: true });
+      ok(Math.abs(plain.dist - hs.dist) < 1e-9, hz + 'Hz 히트스탑 유무 간 이동 거리 일치: ' + plain.dist.toFixed(4) + ' ≠ ' + hs.dist.toFixed(4));
+      eq(hs.slowEndT, plain.slowEndT, hz + 'Hz 감속 종료 시각 일치');
+      eq(hs.slowFrames, plain.slowFrames, hz + 'Hz 감속 프레임 수 일치');
+      ok(hs.slowEndT != null && hs.slowEndT - 0.5 < 0.3 + 1e-9, hz + 'Hz 감속 0.28초 초과 금지: ' + hs.slowEndT);
+      // 히트스탑 중에는 시각 포즈(anim)만 늦게 줄고 감속 타이머는 전투 dt로 계속 준다.
+      const poseEnd = hs.animLeft; // 히트스탑이 있어도 감속 종료 시점엔 moveSlow만 0이고 포즈는 아직 남을 수 있다
+      ok(plain.animLeft === 0 && poseEnd === 0, hz + 'Hz 테스트 종료 후 포즈 잔여 0');
+      // 회귀 민감도 — 구 동작(감속을 animStep으로 감소)이면 히트스탑 시 거리·종료가 늘어난다.
+      const lgPlain = sim(hz, { hitstop: false, legacy: true });
+      const lgHs = sim(hz, { hitstop: true, legacy: true });
+      ok(lgHs.dist < lgPlain.dist - 1e-6 && lgHs.slowEndT > lgPlain.slowEndT, hz + 'Hz 구 동작은 히트스탑만큼 감속 연장 — 테스트가 회귀를 가려낸다: 종료 ' + lgPlain.slowEndT + ' → ' + lgHs.slowEndT + ', 거리 ' + lgPlain.dist.toFixed(3) + ' → ' + lgHs.dist.toFixed(3));
+      ok(Math.abs(lgPlain.dist - plain.dist) < 1e-9, hz + 'Hz 히트스탑 없으면 구·신 동작 거리 동일(기존 체감 보존)');
+    }
+    // 30/60Hz 감속 종료 시각은 1프레임 이내, 거리는 30Hz 한 프레임분 이내로 일치한다.
+    const p30 = sim(30), p60 = sim(60);
+    ok(Math.abs(p30.slowEndT - p60.slowEndT) <= 1 / 30 + 1e-9, '감속 종료 시각 30/60Hz 1프레임 이내: ' + p30.slowEndT + ' / ' + p60.slowEndT);
+    ok(Math.abs(p30.dist - p60.dist) <= 6.0 / 30 + 1e-9, '이동 거리 30/60Hz 30Hz 한 프레임분 이내: ' + p30.dist.toFixed(3) + ' / ' + p60.dist.toFixed(3));
+    // 감속 배율·중첩·초기화
+    eq(MoveSlow.moveSlowMultiplier(MoveSlow.createMoveSlow()), 1, '감속 없음 → 1');
+    eq(MoveSlow.moveSlowMultiplier({ atk: 0.1, whirl: 0, smash: 0 }), 0.72, '공격 0.72배');
+    eq(MoveSlow.moveSlowMultiplier({ atk: 0, whirl: 0.1, smash: 0 }), 0.55, '회전 0.55배');
+    eq(MoveSlow.moveSlowMultiplier({ atk: 0, whirl: 0, smash: 0.1 }), 0.3, '강타 0.3배');
+    ok(Math.abs(MoveSlow.moveSlowMultiplier({ atk: 0.1, whirl: 0.1, smash: 0.1 }) - 0.72 * 0.55 * 0.3) < 1e-12, '중첩 곱연산');
+    const sl = MoveSlow.createMoveSlow(); sl.atk = 0.28; sl.whirl = 0.62; sl.smash = 0.42;
+    ok(MoveSlow.stepMoveSlow(sl, 0.1) === sl && sl.atk > 0, '전투 dt만큼만 감소');
+    MoveSlow.resetMoveSlow(sl);
+    ok(sl.atk === 0 && sl.whirl === 0 && sl.smash === 0 && MoveSlow.moveSlowMultiplier(sl) === 1, 'resetMoveSlow — 전부 0');
+    // 소스 가드 — dungeon3d.js가 실제로 moveSlow로 속도를 판정하고 anim.*는 포즈 전용으로만 쓰는지 확인
+    const src = await fetch('../src/dungeon3d.js').then((r) => r.text());
+    ok(src.includes('const speed = st.moveSpeed * moveSlowMultiplier(playerObj.moveSlow)'), 'dungeon3d 속도식이 moveSlow 기준');
+    ok(!/st\.moveSpeed\s*\*\s*\(playerObj\.anim\.atk/.test(src), 'dungeon3d 속도식에 anim 포즈 타이머 잔존 없음');
+    ok(src.includes('stepMoveSlow(playerObj.moveSlow, dt)'), 'dungeon3d가 감속 타이머를 전투 dt로 감소');
+    ok((src.match(/resetMoveSlow\(playerObj\.moveSlow\)/g) || []).length >= 3, 'buildFloor·clearActors·leave 초기화 3곳');
+    for (const [k, d] of [['atk', '0.28'], ['atk', '0.32'], ['whirl', '0.62'], ['atk', '0.34'], ['smash', '0.42'], ['smash', '0.5']]) {
+      ok(src.includes("setStrikePose('" + k + "', " + d + ')'), '시전 포즈·감속 동시 설정 setStrikePose(' + k + ', ' + d + ')');
+    }
   });
 
   const passed = results.filter((r) => r.ok).length;

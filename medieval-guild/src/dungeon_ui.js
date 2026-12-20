@@ -7,6 +7,7 @@ import { createDungeon } from './dungeon3d.js';
 import { rpgOf, xpProgress } from './rpg/progression.js';
 import * as GuildModules from './dungeon/guild_modules.js';
 import { silverInt } from './format.js';
+import { skillIconSvg } from './dungeon/skill_icons.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const GRADE_LABEL = Rules.GRADE_LABEL;
@@ -212,12 +213,13 @@ function buildShell() {
     <div class="dg-orb dg-orb-hp" id="dgHpOrb"><div class="dg-orb-fill" id="dgHpFill"></div><div class="dg-orb-gloss" aria-hidden="true"></div><div class="dg-orb-num" id="dgHpNum">0 / 0</div><span class="dg-orb-lbl">생명력</span></div>
     <div class="dg-orb dg-orb-mp" id="dgMpOrb"><div class="dg-orb-fill" id="dgMpFill"></div><div class="dg-orb-gloss" aria-hidden="true"></div><div class="dg-orb-num" id="dgMpNum">0 / 0</div><span class="dg-orb-lbl">마나</span></div>
     <div class="dg-skillbar">
+      <span class="dg-wheel-plate" aria-hidden="true"></span>
       <div class="dg-xp"><u id="dgXpFill"></u><span id="dgXpText"></span></div>
       <div class="dg-slots" id="dgSlots"></div>
     </div>
     <div class="dg-joy" id="dgJoy" aria-label="가상 조이스틱"><div class="dg-joy-ring"></div><div class="dg-joy-knob" id="dgJoyKnob"></div></div>
-    <button type="button" class="dg-attack" id="dgAttack" aria-label="기본 공격">⚔<span>공격</span></button>
-    <button type="button" class="dg-dodge" id="dgDodge" aria-label="구르기 회피 (Space)">💨<span>회피</span></button>
+    <button type="button" class="dg-attack" id="dgAttack" aria-label="기본 공격">${skillIconSvg('attack')}<span>공격</span></button>
+    <button type="button" class="dg-dodge" id="dgDodge" aria-label="구르기 회피 (Space)">${skillIconSvg('dodge')}<span>회피</span><i class="dg-dodge-cd" aria-hidden="true"></i></button>
     <button type="button" class="dg-vact" id="dgVillageAct" aria-label="상호작용 — 시설·NPC·성문 열기" hidden><i>🤝</i><b>상호작용</b><em>시설 · NPC · 성문</em></button>
     <div class="dg-vlabels" id="dgVLabels"></div>
     <div class="dg-belt" id="dgBelt" aria-label="벨트 물약 4슬롯"></div>
@@ -318,39 +320,45 @@ function buildShell() {
 }
 
 const bgm = { el: null, cur: null, enabled: true };
-/** Batch 5 — 디아4 스타일 스킬·물약·회피 아이콘(assets/skills/*.png). */
+/** v4.4 — 스킬별 고유 SVG 아이콘(기본 공격·4직업×4스킬·체력/마나 물약·회피 = 20종, skill_icons.js). */
 function skillIconImg(id) {
-  let f = 'basic_attack.png';
-  if (id === 'attack') f = 'basic_attack.png';
-  else if (id === 'whirlwind' || id === 'smash' || id === 'roar') f = 'whirlwind.png';
-  else if (id === 'charge' || id === 'dash' || id === 'shadowdash') f = 'dash.png';
-  else if (id === 'meteor' || id === 'chain' || id === 'manashield') f = 'frost_meteor.png';
-  else if (id === 'flamewave' || id === 'fireball') f = 'fireball.png';
-  else if (id === 'shadowflurry' || id === 'bladefan' || id === 'mark') f = 'poison_dagger.png';
-  else if (/shot|volley|arrow|multishot|pierce/.test(String(id))) f = 'multishot.png';
-  else if (id === 'potion_hp') f = 'hp_potion.png';
-  else if (id === 'potion_mp') f = 'mp_potion.png';
-  return `<img class="dg-skill-img" src="./assets/skills/${f}" alt="" draggable="false">`;
+  return skillIconSvg(id);
 }
 
+/* v4.4 — 원형/부채꼴 스킬 휠: 허브(기본 공격/대형 #dgAttack) 둘레에 직업 스킬 1~4가 호를 이루고,
+   물약(체력·마나)은 바깥쪽 미니 슬롯. 위치는 클래스로만 잡는다(CSS nth-child 의존 제거). */
 function buildSlotButtons(cls) {
   const c = Rules.HERO_CLASSES[cls] ? cls : 'warrior';
   if (!els.slots || els.slots.dataset.class === c) return;
   els.slots.dataset.class = c;
   const bars = Rules.classSkillBars(c);
-  els.slots.innerHTML = bars.map((sk) => `
-    <button type="button" class="dg-slot ${sk.id === 'attack' ? 'is-attack' : ''}" data-skill="${sk.id}" title="${esc(sk.desc || sk.name)}">
+  let skillIdx = 0;
+  const skillBtns = bars.map((sk) => {
+    const isAttack = sk.id === 'attack';
+    const isPotion = sk.id === 'potion_hp';
+    let posCls = 'dg-slot-attack';
+    if (!isAttack) {
+      skillIdx += 1;
+      posCls = isPotion ? 'dg-slot-potion dg-slot-hp' : ('dg-slot-skill dg-slot-s' + skillIdx);
+    }
+    const mpCost = sk.mp != null ? sk.mp : 0;
+    const tip = (sk.desc || sk.name) + (mpCost > 0 ? ' · 마나 ' + mpCost : '');
+    return `
+    <button type="button" class="dg-slot ${posCls} ${isAttack ? 'is-attack' : ''}" data-skill="${sk.id}" data-mp="${mpCost}" title="${esc(tip)}" aria-label="${esc(sk.name + (sk.keyLabel ? ' (' + sk.keyLabel + ')' : ''))}">
       <span class="dg-slot-ico">${skillIconImg(sk.id)}</span>
       <span class="dg-slot-name">${esc(sk.name)}</span>
       <kbd class="dg-slot-key">${esc(sk.keyLabel)}</kbd>
       <i class="dg-slot-cd" data-cd="${sk.id}"></i>
       <b class="dg-slot-cdnum" data-cdnum="${sk.id}"></b>
       <em class="dg-slot-charge" data-charge="${sk.id}"></em>
-    </button>`).join('') + `
-    <button type="button" class="dg-slot dg-slot-mini" data-skill="${Rules.MANA_POTION.id}" title="${esc(Rules.MANA_POTION.desc)}">
+    </button>`;
+  }).join('');
+  const mpPotion = `
+    <button type="button" class="dg-slot dg-slot-mini dg-slot-potion dg-slot-mp" data-skill="${Rules.MANA_POTION.id}" data-mp="0" title="${esc(Rules.MANA_POTION.desc)}" aria-label="${esc(Rules.MANA_POTION.name)} (E)">
       <span class="dg-slot-ico">${skillIconImg('potion_mp')}</span>
       <kbd class="dg-slot-key">E</kbd><i class="dg-slot-cd" data-cd="potion_mp"></i><b class="dg-slot-cdnum" data-cdnum="potion_mp"></b><em class="dg-slot-charge" data-charge="potion_mp"></em>
     </button>`;
+  els.slots.innerHTML = skillBtns + mpPotion;
 }
 
 /** BGM 전환 — town(마을·대륙) / battle(던전·보스) / null(정지). */
@@ -1036,7 +1044,7 @@ function onHud(h) {
   const xp = xpProgress((rpgOf(st).chars.asel || {}).xp || 0);
   els.xpFill.style.width = Math.round(Math.min(1, xp.pct) * 100) + '%';
   els.xpText.textContent = '아셀 Lv.' + xp.level + ' · XP ' + Math.round(xp.into) + '/' + (xp.need || 'MAX');
-  // 스킬 쿨다운
+  // 스킬 쿨다운 · 충전 · 마나 피드백(마나 부족 시 슬롯 청색 감광 + denied 진동)
   for (const k of Object.keys(h.cds)) {
     const cdEl = els.slots.querySelector(`[data-cd="${k}"]`);
     if (cdEl) cdEl.style.setProperty('--cd', h.cds[k] > 0.01 ? (h.cds[k] * 100).toFixed(0) + '%' : '0%');
@@ -1048,6 +1056,17 @@ function onHud(h) {
       const rem = (h.cds[k] || 0) * totalCd;
       cnEl.textContent = rem > 0.05 ? String(Math.ceil(rem)) : '';
     }
+    const slotEl = els.slots.querySelector(`[data-skill="${k}"]`);
+    if (slotEl) {
+      const mpCost = +(slotEl.dataset.mp || 0);
+      slotEl.classList.toggle('is-nomana', mpCost > 0 && h.mp < mpCost);
+    }
+  }
+  // 회피 쿨다운 링(구르기 무적 쿨 1.5s) — #dgDodge 원형 게이지
+  if (els.dodge) {
+    const dcd = typeof h.dodgeCd === 'number' ? h.dodgeCd : 0;
+    els.dodge.style.setProperty('--cd', (Math.max(0, Math.min(1, dcd)) * 100).toFixed(0) + '%');
+    els.dodge.classList.toggle('is-cooling', dcd > 0.01);
   }
   // 보스 바
   if (h.boss) {

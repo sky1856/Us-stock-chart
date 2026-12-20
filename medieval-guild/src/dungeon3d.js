@@ -17,6 +17,12 @@ import { createStash } from './dungeon/asset_stash.js';
 import { createGateWaypoint } from './dungeon/asset_gate_waypoint.js';
 import { buildFieldBiome } from './dungeon/field_biomes.js';
 import { createProjectilePool3D } from './dungeon/projectile_pool3d.js';
+// v4.4 — 묵직한 타격감(충격파 링·먼지·스파크·섬광·히트스탑 등급) 본편 이식
+import { createImpactVfx, impactTierFor } from './dungeon/vfx_impact_v44.js';
+// v4.4 — 히트스탑과 전투 시계 분리(애니메이션·VFX 연출만 동결)
+import { stepHitstop } from './dungeon/hitstop_clock.js';
+// v4.4 — 타격 중 이동 감속 타이머(전투 시계 dt 전용 · 히트스탑 중 연장 금지)
+import { createMoveSlow, resetMoveSlow, moveSlowMultiplier, stepMoveSlow } from './dungeon/move_slow.js';
 // Batch 7 (v4.1) — 아르덴 성 마을 3D v4.1 풀 리모델링 모듈(광장·소품·NPC 3D). work/town-v4-upgrade 원본을 그대로 편입.
 import { createPlaza, createOuterScenery } from './dungeon/town_plaza_v4.js';
 import { createForgeProps, createTavernProps, createGateProps } from './dungeon/town_props_v4.js';
@@ -510,16 +516,16 @@ export function createDungeon(canvas, opts = {}) {
   function updateShaderFx(dt) {
     if (!shaderFx.enabled) return;
     const sh = shaderFx.shared;
-    sh.uTime.value = time;
-    // 이동형 횪불 — 플레이어 가까이서 살짝 궤도하며 깜박인다
-    const tx = (playerObj.x + Math.sin(time * 0.55) * 1.3) * WORLD_SCALE;
-    const tz = (playerObj.z + 0.8 + Math.cos(time * 0.55) * 1.0) * WORLD_SCALE;
-    const ty = (2.2 + Math.sin(time * 1.4 + 1.0) * 0.3) * WORLD_SCALE;
+    sh.uTime.value = animTime;
+    // 이동형 횪불 — 플레이어 가까이서 살짝 궤도하며 깜박인다(히트스탑 중 동결)
+    const tx = (playerObj.x + Math.sin(animTime * 0.55) * 1.3) * WORLD_SCALE;
+    const tz = (playerObj.z + 0.8 + Math.cos(animTime * 0.55) * 1.0) * WORLD_SCALE;
+    const ty = (2.2 + Math.sin(animTime * 1.4 + 1.0) * 0.3) * WORLD_SCALE;
     const k = Math.min(1, dt * 5);
     sh.uTorchWorld.value.x += (tx - sh.uTorchWorld.value.x) * k;
     sh.uTorchWorld.value.y += (ty - sh.uTorchWorld.value.y) * k;
     sh.uTorchWorld.value.z += (tz - sh.uTorchWorld.value.z) * k;
-    const flicker = 1.0 + 0.11 * Math.sin(time * 21.3) + 0.07 * Math.sin(time * 33.7 + 1.3) + 0.05 * Math.sin(time * 47.1 + 0.4);
+    const flicker = 1.0 + 0.11 * Math.sin(animTime * 21.3) + 0.07 * Math.sin(animTime * 33.7 + 1.3) + 0.05 * Math.sin(animTime * 47.1 + 0.4);
     sh.uTorchIntensity.value = 1.45 * flicker;
     // 검기 리본
     if (shaderFx.arc && shaderFx.arcOn) {
@@ -698,6 +704,11 @@ export function createDungeon(canvas, opts = {}) {
   }
   let fieldBiome = null;
   let projPool = null;
+  let impactFx = null; // v4.4 — 풀링 충격파·스파크·먼지 임팩트(6슬롯)
+  let hitstopT = 0;     // v4.4 — 히트스탑 잔여(ms). 캐릭터 애니메이션·연출만 잠깐 동결(전투 판정은 계속)
+  let animTime = 0;     // v4.4 — 캐릭터 애니메이션 시계(히트스탑 중 동결 · 전투 시계 time과 분리)
+  let animStep = 0;     // v4.4 — 이번 프레임 캐릭터 애니메이션 dt(히트스탑 중 0)
+  let vfxStep = 0;      // v4.4 — 이번 프레임 VFX·파티클·카메라 쉐이크 dt(히트스탑 중 0)
   const BASE_EXPOSURE = 1.55;
   const BASE_FOG = { color: 0x080a10, density: 0.019 };
   const BASE_BG = 0x06070b;
@@ -723,6 +734,10 @@ export function createDungeon(canvas, opts = {}) {
       },
     });
   } catch (e) { projPool = null; }
+  /* ── v4.4: 묵직한 타격감 임팩트 풀(충격파 링 2겹+2차 파문 · 섬광 · 스파크 · 먼지) ── */
+  try {
+    impactFx = createImpactVfx(THREE, fxRoot, { mobile: MOBILE_TIER, pool: MOBILE_TIER ? 4 : 6 });
+  } catch (e) { impactFx = null; }
   function track(obj) { floorDispose.push(obj); return obj; }
   function rm(m){ floorDispose.push(m); return m; }
 
@@ -2012,7 +2027,7 @@ export function createDungeon(canvas, opts = {}) {
     if (!aiUsers.length) return;
     for (const u of aiUsers) {
       if (u.alive === false) continue;
-      if (u.flash > 0) u.flash -= dt;
+      if (u.flash > 0) u.flash -= animStep;
       if (u.bubbleCd > 0) u.bubbleCd -= dt;
       if (u.greetCd > 0) u.greetCd -= dt;
       if (u.combatCd > 0) u.combatCd -= dt;
@@ -2026,7 +2041,7 @@ export function createDungeon(canvas, opts = {}) {
             if (d < 0.28) { u.pause = 1.2 + vr() * 2.4; pickAiNextWaypoint(u); }
             else {
               u.x += (dx / d) * u.speed * dt; u.z += (dz / d) * u.speed * dt;
-              u.walk += dt * 7.2;
+              u.walk += animStep * 7.2;
               clampToArena(u, 0.45);
               model.group.position.set(u.x, 0, u.z);
               model.group.rotation.y = Math.atan2(dx, dz);
@@ -2037,12 +2052,12 @@ export function createDungeon(canvas, opts = {}) {
             const wp2 = u.wp[u.wpi];
             let vx = 0, vz = 0;
             if (moving && wp2) { const dx2 = wp2.x - u.x, dz2 = wp2.z - u.z, d2 = Math.hypot(dx2, dz2) || 1; vx = (dx2 / d2) * u.speed; vz = (dz2 / d2) * u.speed; }
-            model.time = time;
-            model.rig.feed(vx, vz, dt, time);
+            model.time = animTime;
+            model.rig.feed(vx, vz, animStep, animTime);
           } else {
-            model.body.position.y = moving ? Math.abs(Math.sin(u.walk)) * 0.15 : 0.012 + Math.abs(Math.sin(time * 1.9 + u.model.phase)) * 0.035;
-            model.body.scale.set(1, moving ? 1 + Math.sin(u.walk * 2) * 0.055 : 1 + Math.sin(time * 2.1 + u.model.phase) * 0.028, 1);
-            model.poseRoll = moving ? Math.sin(u.walk) * 0.08 : Math.sin(time * 1.4 + u.model.phase) * 0.016;
+            model.body.position.y = moving ? Math.abs(Math.sin(u.walk)) * 0.15 : 0.012 + Math.abs(Math.sin(animTime * 1.9 + u.model.phase)) * 0.035;
+            model.body.scale.set(1, moving ? 1 + Math.sin(u.walk * 2) * 0.055 : 1 + Math.sin(animTime * 2.1 + u.model.phase) * 0.028, 1);
+            model.poseRoll = moving ? Math.sin(u.walk) * 0.08 : Math.sin(animTime * 1.4 + u.model.phase) * 0.016;
             model.poseLean = moving ? -0.05 : 0;
           }
         }
@@ -2073,15 +2088,15 @@ export function createDungeon(canvas, opts = {}) {
         if (d > u.range) {
           const sp = u.speed * (d > 3.5 ? 1 : 0.55);
           u.x += (dx / d) * sp * dt; u.z += (dz / d) * sp * dt;
-          u.walk += dt * 8.2;
+          u.walk += animStep * 8.2;
           clampToArena(u, 0.45);
           model.body.position.y = Math.abs(Math.sin(u.walk)) * 0.15;
           model.body.scale.set(1, 1 + Math.sin(u.walk * 2) * 0.055, 1);
           model.poseRoll = Math.sin(u.walk) * 0.08; model.poseLean = -0.05;
         } else {
-          model.body.position.y = 0.012 + Math.abs(Math.sin(time * 2.0 + model.phase)) * 0.035;
-          model.body.scale.set(1, 1 + Math.sin(time * 2.1 + model.phase) * 0.028, 1);
-          model.poseRoll = Math.sin(time * 1.4 + model.phase) * 0.016; model.poseLean = 0;
+          model.body.position.y = 0.012 + Math.abs(Math.sin(animTime * 2.0 + model.phase)) * 0.035;
+          model.body.scale.set(1, 1 + Math.sin(animTime * 2.1 + model.phase) * 0.028, 1);
+          model.poseRoll = Math.sin(animTime * 1.4 + model.phase) * 0.016; model.poseLean = 0;
           u.atkCd -= dt;
           if (u.atkCd <= 0) {
             u.atkCd = 1.35 + vr() * 0.35;
@@ -2143,7 +2158,7 @@ export function createDungeon(canvas, opts = {}) {
   let lastState = null;
   let currentRunId = null, currentFloor = 0, frozen = true, died = false;
   let rt = null, stats = null, statsKey = '';
-  let playerObj = { x: 0, z: 8, vx: 0, vz: 0, faceX: 0, faceZ: -1, walk: 0, invuln: 0, anim: { atk: 0, whirl: 0, smash: 0, dash: 0, roar: 0, hurt: 0 } };
+  let playerObj = { x: 0, z: 8, vx: 0, vz: 0, faceX: 0, faceZ: -1, walk: 0, invuln: 0, anim: { atk: 0, whirl: 0, smash: 0, dash: 0, roar: 0, hurt: 0 }, moveSlow: createMoveSlow() };
   let dash = null;
   // POE2식 긴급 구르기 회피 — 무적 프레임 + 쿨다운
   let roll = null;
@@ -2258,6 +2273,7 @@ export function createDungeon(canvas, opts = {}) {
     camera.updateProjectionMatrix();
     if (composer) { try { composer.setSize(w, h); } catch (e) { basicFallback = true; composer = null; renderer.setSize(w, h, false); } }
     syncCameraAspect();
+    if (impactFx) impactFx.setViewScale(canvas.height || h || 900, camera.fov);
   }
 
   // 캔버스 클릭 — 땅이면 이동, 적이면 추적·공격
@@ -2539,7 +2555,7 @@ export function createDungeon(canvas, opts = {}) {
         }
         continue;
       }
-      if (a.flash > 0) a.flash -= dt;
+      if (a.flash > 0) a.flash -= animStep;
       if (a.block > 0) a.block -= dt;
       if (a.healCd > 0) a.healCd -= dt;
       if (a.callCd > 0) a.callCd -= dt;
@@ -2724,16 +2740,16 @@ export function createDungeon(canvas, opts = {}) {
         const pos = { x: a.x + mx * sp * dt, z: a.z + mz * sp * dt };
         clampToArena(pos, 0.45);
         a.x = pos.x; a.z = pos.z;
-        a.walk += dt * 8.5;
+        a.walk += animStep * 8.5;
       }
       model.group.position.set(a.x, 0, a.z);
       model.group.rotation.x = 0;
-      const sw = moving ? Math.sin(a.walk) * 0.5 : Math.sin(time * 1.7 + a.stats.atk) * 0.04;
+      const sw = moving ? Math.sin(a.walk) * 0.5 : Math.sin(animTime * 1.7 + a.stats.atk) * 0.04;
       const aph = model.phase || 0;
       model.legL.rotation.x = sw; model.legR.rotation.x = -sw;
-      model.body.position.y = moving ? Math.abs(Math.sin(a.walk)) * 0.15 : 0.012 + Math.abs(Math.sin(time * 2.2 + aph)) * 0.03;
-      model.body.scale.set(1, moving ? 1 + Math.sin(a.walk * 2) * 0.055 : 1 + Math.sin(time * 2.3 + aph) * 0.028, 1);
-      model.poseRoll = moving ? Math.sin(a.walk) * 0.08 : Math.sin(time * 1.35 + aph) * 0.016;
+      model.body.position.y = moving ? Math.abs(Math.sin(a.walk)) * 0.15 : 0.012 + Math.abs(Math.sin(animTime * 2.2 + aph)) * 0.03;
+      model.body.scale.set(1, moving ? 1 + Math.sin(a.walk * 2) * 0.055 : 1 + Math.sin(animTime * 2.3 + aph) * 0.028, 1);
+      model.poseRoll = moving ? Math.sin(a.walk) * 0.08 : Math.sin(animTime * 1.35 + aph) * 0.016;
       model.poseLean = moving ? -0.05 : 0;
       if (a.id === 'korban') {
         if (a.block <= 0) model.armL.rotation.x = lerp(model.armL.rotation.x, 0, Math.min(1, dt * 8));
@@ -2803,6 +2819,9 @@ export function createDungeon(canvas, opts = {}) {
     dropObjs.clear();
     pendingKillPos.clear();
     clickTarget = null; moveTarget = null; dash = null;
+    hitstopT = 0; animStep = 0; vfxStep = 0;
+    resetMoveSlow(playerObj.moveSlow); // 이전 층 타격 감속 타이머가 다음 맵으로 이어지지 않게
+    if (impactFx) impactFx.reset(); // 이전 맵 충격파·스파크·먼지 슬롯이 다음 맵·재입장으로 이어지지 않게
     lastHitTarget = null; lastHitT = -99;
   }
 
@@ -2869,6 +2888,7 @@ export function createDungeon(canvas, opts = {}) {
     }
     playerObj.vx = 0; playerObj.vz = 0; playerObj.faceX = 0; playerObj.faceZ = -1;
     playerObj.anim = { atk: 0, whirl: 0, smash: 0, dash: 0, roar: 0, hurt: 0 };
+    playerObj.moveSlow = resetMoveSlow(playerObj.moveSlow);
     playerObj.invuln = 1.0;
     player.group.position.set(playerObj.x, 0, playerObj.z);
     player.group.visible = true;
@@ -3063,6 +3083,12 @@ export function createDungeon(canvas, opts = {}) {
     setFacing(dx / n, dz / n);
     return { x: dx / n, z: dz / n };
   }
+  // v4.4 — 타격 포즈(연출 시계 animStep)와 이동 감속 타이머(전투 시계 dt)를 같은 길이로 함께 세운다.
+  // 감속 판정은 moveSlow만 보고, anim.*는 포즈 연출 전용으로 남긴다.
+  function setStrikePose(kind, dur) {
+    playerObj.anim[kind] = dur;
+    playerObj.moveSlow[kind] = dur;
+  }
   function cast(skillId) {
     if (!rt || frozen) return { ok: false, reason: 'frozen' };
     const res = Rules.castSkill(rt, skillId, time);
@@ -3083,7 +3109,7 @@ export function createDungeon(canvas, opts = {}) {
     const slashCol = curHeroClass === 'rogue' ? 0xa070ff : curHeroClass === 'ranger' ? 0x9ff07a : 0xffe2b0;
     playerObj.lastSkill = { id: skillId, tags: sk.tags || [] };
     if (skillId === 'attack') {
-      playerObj.anim.atk = 0.28;
+      setStrikePose('atk', 0.28);
       onSfx('tap');
       const f = aimDir(sk);
       if (curHeroClass === 'ranger') {
@@ -3115,7 +3141,7 @@ export function createDungeon(canvas, opts = {}) {
       }
     } else if (fx === 'shot') {
       // Batch 3 궁수 — 관통 화살(fx: shot): 직선 관통 + 화살 투사체 발사
-      playerObj.anim.atk = 0.32;
+      setStrikePose('atk', 0.32);
       heroAttack('shot', 0.62);
       onSfx('whirl');
       const f = aimDir(sk);
@@ -3134,7 +3160,7 @@ export function createDungeon(canvas, opts = {}) {
       }
       shake = Math.max(shake, 0.16);
     } else if (fx === 'spin') {
-      playerObj.anim.whirl = 0.62;
+      setStrikePose('whirl', 0.62);
       heroAttack('whirl', 0.68);
       onSfx('whirl');
       const fxCol = cs && cs.color ? cs.color : 0xff7a1a;
@@ -3150,7 +3176,9 @@ export function createDungeon(canvas, opts = {}) {
             const d = Math.hypot(en.x - playerObj.x, en.z - playerObj.z);
             if (d <= sk.radius + en.radius) damageEnemy(en, sk.mult * buffNow * gemMore, { source: skillId });
           }
-          spawnRing(playerObj.x, playerObj.z, sk.radius, fxCol, 0.3);
+          // v4.4 — 회전 베기 바닥 충격파(코어 링+먼지 링+스파크)
+          if (impactFx) impactFx.spawn({ x: playerObj.x, z: playerObj.z, power: 1.45, radius: Math.max(1.5, (sk.radius || 3) * 0.7), element: impactTierFor(skillId, { cls: curHeroClass }).element, strength: 0.85 });
+          else spawnRing(playerObj.x, playerObj.z, sk.radius, fxCol, 0.3);
         } });
       }
     } else if (fx === 'cone') {
@@ -3158,7 +3186,7 @@ export function createDungeon(canvas, opts = {}) {
       const f = aimDir(sk);
       if (isBow) {
         // 궁수 화살 부채 — 화살 5발이 부채꼴로 날아가 전방의 적을 맞힌다(3D 화살 투사체)
-        playerObj.anim.atk = 0.34;
+        setStrikePose('atk', 0.34);
         heroAttack('shot', 0.62);
         onSfx('tap');
         const col = cs && cs.color ? cs.color : 0x8fe06a;
@@ -3173,7 +3201,7 @@ export function createDungeon(canvas, opts = {}) {
           flashLight(playerObj.x + f.x * 3, 1.4, playerObj.z + f.z * 3, 3.2, 12, col);
         } });
       } else {
-        playerObj.anim.smash = 0.42;
+        setStrikePose('smash', 0.42);
         heroAttack('smash', 0.66);
         onSfx('smash');
         const tx = playerObj.x + f.x * 2.9, tz = playerObj.z + f.z * 2.9;
@@ -3190,6 +3218,9 @@ export function createDungeon(canvas, opts = {}) {
           }
           spawnGroundCrack(tx, tz, 0xff8a3a, 1.35);
           fireBurst(tx, tz, 1.0);
+          // v4.4 — 강타 지면 충격파 링(2겹)+섬광+스파크·먼지 + 히트스탑
+          if (impactFx) impactFx.spawn({ x: tx, z: tz, power: 2.7, radius: Math.max(2.5, (sk.radius || 3) * 0.82), element: impactTierFor(skillId, { cls: curHeroClass }).element, strength: 1 });
+          hitstopT = Math.max(hitstopT, 46);
           flashLight(tx, 1.4, tz, 5, 16, 0xff7a1a);
           shake = Math.max(shake, 0.4);
         } });
@@ -3197,7 +3228,7 @@ export function createDungeon(canvas, opts = {}) {
     } else if (fx === 'dash') {
       const f = aimDir(sk);
       const dist = sk.dist || 6.4;
-      dash = { t: 0, dur: 0.28, dx: f.x, dz: f.z, total: dist, hit: new Set(), mult: sk.mult || 1.3 };
+      dash = { t: 0, dur: 0.28, dx: f.x, dz: f.z, total: dist, hit: new Set(), mult: sk.mult || 1.3, source: skillId };
       playerObj.anim.dash = 0.28;
       heroAttack('dash', 0.56);
       onSfx('charge');
@@ -3211,6 +3242,7 @@ export function createDungeon(canvas, opts = {}) {
       const col = cs && cs.color ? cs.color : 0xff2a1a;
       spawnRing(playerObj.x, playerObj.z, 3.4, col, 0.55);
       burst(playerObj.x, 1.2, playerObj.z, 22, col, { size: 0.3, speed: 4.5, ttl: 0.6, grav: 1 });
+      if (impactFx) impactFx.spawn({ x: playerObj.x, z: playerObj.z, power: 1.35, radius: 2.4, element: impactTierFor(skillId, { cls: curHeroClass }).element, strength: 0.85 });
       flashLight(playerObj.x, 1.8, playerObj.z, 6, 14, col);
       shake = Math.max(shake, 0.28);
       floatText(playerObj.x, 2.7, playerObj.z, '공격력 +' + Math.round((sk.buff || 0.35) * 100) + '%' + (sk.shield ? ' · 보호막 ' + sk.shield : ''), 'buff');
@@ -3220,7 +3252,7 @@ export function createDungeon(canvas, opts = {}) {
       }
     } else if (fx === 'meteor') {
       // 메테오 폭격 — 전방 지점에 거대 운석 낙하
-      playerObj.anim.smash = 0.5;
+      setStrikePose('smash', 0.5);
       heroAttack('smash', 0.7);
       onSfx('smash');
       const f = aimDir(sk);
@@ -3239,6 +3271,9 @@ export function createDungeon(canvas, opts = {}) {
         }
         spawnGroundCrack(tx, tz, 0xff8a3a, Math.max(2.2, sk.radius * 0.78));
         fireBurst(tx, tz, 2.4);
+        // v4.4 — 운석 폭발: 대형 충격파(3겹 링·2차 파문)+섬광+스파크·먼지 + 히트스탑 52ms
+        if (impactFx) impactFx.spawn({ x: tx, z: tz, power: 3, radius: Math.max(3.2, (sk.radius || 3.6) * 0.9), element: impactTierFor(skillId, { cls: curHeroClass }).element, strength: 1 });
+        hitstopT = Math.max(hitstopT, 52);
         flashLight(tx, 1.8, tz, 11, 22, 0xff6a1a);
         shake = Math.max(shake, 0.55);
       } });
@@ -3429,6 +3464,18 @@ export function createDungeon(canvas, opts = {}) {
       const kx = en.x - playerObj.x, kz = en.z - playerObj.z;
       const knock = (source === 'smash' || source === 'meteor' || source === 'pierce_shot' ? 4.6 : source === 'attack' ? 1.4 : 2.2) * (roll.crit ? 1.35 : 1) * (en.def.boss ? 0.18 : en.def.elite ? 0.6 : 1);
       if (Math.hypot(kx, kz) > 0.05) Physics.applyKnockback(en, kx, kz, knock);
+    }
+    // v4.4 — 묵직한 타격감: 바닥 충격파 링 + 먼지·스파크 파티클 + 히트스탑(35~55ms) + 미세 카메라 쉐이크
+    if (atkOverride == null && source !== 'debug') {
+      const tier = impactTierFor(source, { crit: roll.crit, cls: curHeroClass });
+      const since = time - (en._impT == null ? -99 : en._impT);
+      if (tier.power > 0 && since > 0.085) {
+        en._impT = time;
+        const str = since < 0.24 ? 0.62 : 1; // 휠윈드 3연타 같은 연속 타격은 강도를 낮춰 과밀 방지
+        if (impactFx) impactFx.spawn({ x: en.x, z: en.z, power: tier.power, radius: Math.max(tier.radius, (en.radius || 0.5) + 0.75), element: tier.element, strength: str });
+        hitstopT = Math.max(hitstopT, Math.round(tier.hitstopMs * (str < 1 ? 0.72 : 1)));
+        shake = Math.max(shake, tier.shake * str);
+      }
     }
     lastHitTarget = en; lastHitT = time;
     const hy = en.def.boss ? 4.6 : en.height * 0.95;
@@ -3674,10 +3721,10 @@ export function createDungeon(canvas, opts = {}) {
       const dx = px - en.x, dz = pz - en.z;
       const dist = Math.hypot(dx, dz) || 0.001;
       const def = en.def;
-      en.walk += dt * (1.6 + def.speed * 0.9);
-      // 피격 플래시
-      if (en.flash > 0) { en.flash -= dt; en.model.body.scale.setScalar((en.model.baseScale || 1) * (1 + Math.max(0, en.flash) * 0.5)); }
-      else if (en.model.baseScale && Math.abs(en.model.body.scale.x - en.model.baseScale) > 0.02) en.model.body.scale.setScalar(lerp(en.model.body.scale.x, en.model.baseScale, Math.min(1, dt * 14)));
+      en.walk += animStep * (1.6 + def.speed * 0.9);
+      // 피격 플래시 (연출 — 히트스탑 중에는 번쩍인 상태로 유지)
+      if (en.flash > 0) { en.flash -= animStep; en.model.body.scale.setScalar((en.model.baseScale || 1) * (1 + Math.max(0, en.flash) * 0.5)); }
+      else if (en.model.baseScale && Math.abs(en.model.body.scale.x - en.model.baseScale) > 0.02) en.model.body.scale.setScalar(lerp(en.model.body.scale.x, en.model.baseScale, Math.min(1, animStep * 14)));
       if (en.stagger > 0) { en.stagger -= dt; }
       // 보스 특수 패턴
       if (def.boss) { updateBoss(en, dt, dx, dz, dist); continue; }
@@ -3737,9 +3784,9 @@ export function createDungeon(canvas, opts = {}) {
       const eph = en.model.phase || 0;
       const estep = emoving ? Math.abs(Math.sin(en.walk)) : 0;
       en.model.legL.rotation.x = sw; en.model.legR.rotation.x = -sw;
-      en.model.body.position.y = emoving ? estep * 0.14 : 0.015 + Math.abs(Math.sin(time * 2.1 + eph)) * 0.035;
-      en.model.body.scale.set(1, (emoving ? 1 + Math.sin(en.walk * 2) * 0.055 : 1 + Math.sin(time * 2.2 + eph) * 0.03), 1);
-      en.model.poseRoll = emoving ? Math.sin(en.walk) * 0.075 : Math.sin(time * 1.4 + eph) * 0.018;
+      en.model.body.position.y = emoving ? estep * 0.14 : 0.015 + Math.abs(Math.sin(animTime * 2.1 + eph)) * 0.035;
+      en.model.body.scale.set(1, (emoving ? 1 + Math.sin(en.walk * 2) * 0.055 : 1 + Math.sin(animTime * 2.2 + eph) * 0.03), 1);
+      en.model.poseRoll = emoving ? Math.sin(en.walk) * 0.075 : Math.sin(animTime * 1.4 + eph) * 0.018;
       en.model.poseLean = en.windup > 0 ? -0.24 : (emoving ? -0.06 : 0);
       if (en.type !== 'skeleton_archer' && en.windup <= 0) en.model.armR.rotation.x = -0.3 + sw * 0.25;
       en.model.group.position.set(en.x, 0, en.z);
@@ -3794,7 +3841,7 @@ export function createDungeon(canvas, opts = {}) {
       opts.onBossHazard?.('enrage', { hpPct });
     }
     const enr = en.enraged ? 1 : 0;
-    { const bph = en.model.phase || 0; const br = Math.sin(time * 2.2 + bph) * 0.03; const bs = 2.05 * (1 + br); en.model.body.scale.set(2.05 * (1 - br * 0.3), bs, 1); en.model.body.position.y = (en.aiState === 'chase' ? Math.abs(Math.sin(time * 3.4)) * 0.10 : 0.02 + Math.abs(Math.sin(time * 1.8 + bph)) * 0.06); en.model.poseRoll = Math.sin(time * 1.5 + bph) * 0.03 + (en.windup > 0 ? 0.06 : 0); en.model.poseLean = en.windup > 0 ? -0.12 : (en.aiState === 'chase' ? -0.04 : 0); }
+    { const bph = en.model.phase || 0; const br = Math.sin(animTime * 2.2 + bph) * 0.03; const bs = 2.05 * (1 + br); en.model.body.scale.set(2.05 * (1 - br * 0.3), bs, 1); en.model.body.position.y = (en.aiState === 'chase' ? Math.abs(Math.sin(animTime * 3.4)) * 0.10 : 0.02 + Math.abs(Math.sin(animTime * 1.8 + bph)) * 0.06); en.model.poseRoll = Math.sin(animTime * 1.5 + bph) * 0.03 + (en.windup > 0 ? 0.06 : 0); en.model.poseLean = en.windup > 0 ? -0.12 : (en.aiState === 'chase' ? -0.04 : 0); }
     if (en.enraged) en.model.aura.rotation.z += dt * 1.8;
     faceModel(en, dx, dz);
 
@@ -3878,7 +3925,7 @@ export function createDungeon(canvas, opts = {}) {
       en.x += (dx / dist) * sp * dt; en.z += (dz / dist) * sp * dt;
       clampToArena(en, en.radius);
       en.model.group.position.set(en.x, 0, en.z);
-      const sw = Math.sin(time * 4) * 0.25;
+      const sw = Math.sin(animTime * 4) * 0.25;
       en.model.legL.rotation.x = sw; en.model.legR.rotation.x = -sw;
     }
     en.model.armR.rotation.x = lerp(en.model.armR.rotation.x, -0.25, Math.min(1, dt * 6));
@@ -4119,7 +4166,7 @@ export function createDungeon(canvas, opts = {}) {
         if (Math.hypot(en.x - playerObj.x, en.z - playerObj.z) < en.radius + 1.0) {
           dash.hit.add(en.id);
       burst(playerObj.x + (dash.dx) * 0.9, 0.8, playerObj.z + (dash.dz) * 0.9, 4, curHeroClass === 'rogue' ? 0x9a6bff : 0xffd27a, { size: 0.2, speed: 2, ttl: 0.3 });
-          damageEnemy(en, (dash.mult || 1.3) * Rules.attackBuff(rt, time), { source: 'charge' });
+          damageEnemy(en, (dash.mult || 1.3) * Rules.attackBuff(rt, time), { source: dash.source || 'charge' });
         }
       }
       burst(playerObj.x, 0.5, playerObj.z, 3, 0xffd27a, { size: 0.2, speed: 2, ttl: 0.3 });
@@ -4165,11 +4212,11 @@ export function createDungeon(canvas, opts = {}) {
       if (am) { mx = am.x; mz = am.z; }
     }
     if (mx || mz) {
-      const speed = st.moveSpeed * (playerObj.anim.atk > 0 ? 0.72 : 1) * (playerObj.anim.whirl > 0 ? 0.55 : 1) * (playerObj.anim.smash > 0 ? 0.3 : 1);
+      const speed = st.moveSpeed * moveSlowMultiplier(playerObj.moveSlow);
       const pos = { x: playerObj.x + mx * speed * dt, z: playerObj.z + mz * speed * dt };
       clampToArena(pos, 0.55);
       playerObj.x = pos.x; playerObj.z = pos.z;
-      playerObj.walk += dt * 9.5;
+      playerObj.walk += animStep * 9.5;
       // Batch 6 — 이동 중 발밑 먼지 퍼프(스트레스 없이 0.14초 간격)
       playerObj.dustT = (playerObj.dustT || 0) - dt;
       if (playerObj.dustT <= 0) {
@@ -4184,11 +4231,13 @@ export function createDungeon(canvas, opts = {}) {
       clampToArena(pos, 0.55);
       playerObj.x = pos.x; playerObj.z = pos.z;
     }
-    // 애니메이션 타이머
+    // 애니메이션 타이머 (히트스탑 중에는 타격 포즈가 그대로 멈춘다 — 판정·쿨다운은 time/dt로 계속)
     for (const k of ['atk', 'whirl', 'smash', 'dash', 'roar', 'hurt']) {
-      if (playerObj.anim[k] > 0) playerObj.anim[k] = Math.max(0, playerObj.anim[k] - dt);
+      if (playerObj.anim[k] > 0) playerObj.anim[k] = Math.max(0, playerObj.anim[k] - animStep);
     }
-    applyPlayerPose(dt, mx || mz);
+    // v4.4 — 이동 감속 타이머는 전투 시계 dt로만 감소(히트스탑 animStep과 분리 → 감속 시간 연장 없음)
+    stepMoveSlow(playerObj.moveSlow, dt);
+    applyPlayerPose(animStep, mx || mz);
     // 공격 러시(돌진) — 빌보드가 상대를 향해 앞으로 파고들었다가 돌아온다
     let lunge = 0;
     if (playerObj.anim.atk > 0) lunge = Math.sin((1 - playerObj.anim.atk / 0.28) * Math.PI) * (curHeroClass === 'ranger' ? 0.18 : 0.46);
@@ -4199,11 +4248,11 @@ export function createDungeon(canvas, opts = {}) {
     playerLight.position.set(playerObj.x * WORLD_SCALE, 2.4 * WORLD_SCALE, playerObj.z * WORLD_SCALE);
     // 버프/보호막 표시
     const buffed = rt.buffUntil > time;
-    player.aura.material.opacity = buffed ? 0.30 + Math.sin(time * 8) * 0.07 : 0;
+    player.aura.material.opacity = buffed ? 0.30 + Math.sin(animTime * 8) * 0.07 : 0;
     player.opacity = playerObj.invuln > time + 0.05 ? 0.78 : 1;
     const shielded = rt.shield > 0 && rt.shieldUntil > time;
-    player.shieldBubble.material.opacity = shielded ? 0.30 + Math.sin(time * 5) * 0.05 : 0;
-    if (player.shieldRune) { player.shieldRune.material.opacity = shielded ? 0.20 + Math.sin(time * 4 + 1) * 0.04 : 0; player.shieldRune.rotation.z += dt * 0.5; }
+    player.shieldBubble.material.opacity = shielded ? 0.30 + Math.sin(animTime * 5) * 0.05 : 0;
+    if (player.shieldRune) { player.shieldRune.material.opacity = shielded ? 0.20 + Math.sin(animTime * 4 + 1) * 0.04 : 0; player.shieldRune.rotation.z += animStep * 0.5; }
     if (!shielded) rt.shield = 0;
     // 포탈 진입 (층 클리어 후)
     if (portalGroup && portalActive) {
@@ -4241,13 +4290,13 @@ export function createDungeon(canvas, opts = {}) {
     }
     // Batch 6 — 절차적 모션(Procedural Motion) 2단 강화: 정지 중에도 항상 호흡·부유, 이동 시 발걸음 바운스·리듬 기울임·스쿼시&스트레치.
     const ph = player.phase || 0;
-    const breathe = Math.sin(time * 2.4 + ph) * 0.028;                 // 대기 호흡 ±2.8%
-    const idleFloat = Math.sin(time * 1.9 + ph) * 0.035;              // 미세 부유
+    const breathe = Math.sin(animTime * 2.4 + ph) * 0.028;                 // 대기 호흡 ±2.8%
+    const idleFloat = Math.sin(animTime * 1.9 + ph) * 0.035;              // 미세 부유
     const step = moving ? Math.abs(Math.sin(playerObj.walk)) : 0;
     const bob = moving ? step * 0.16 : idleFloat;
     let sy = 1 + breathe + (moving ? Math.sin(playerObj.walk * 2) * 0.06 : 0);
     // 걷기: 한 발 내딛을 때 살짝 낮아지고(스트레치) 모이는 순간 솟는 스쿼시&스트레치 + 좌우 리듬 기울임 ±0.085rad
-    let roll = moving ? Math.sin(playerObj.walk) * 0.085 : Math.sin(time * 1.3 + ph) * 0.012;
+    let roll = moving ? Math.sin(playerObj.walk) * 0.085 : Math.sin(animTime * 1.3 + ph) * 0.012;
     let tilt = moving ? -0.05 : 0;
     if (a.atk > 0) {
       const k = 1 - a.atk / 0.28; const sw2 = Math.sin(k * Math.PI);
@@ -4255,7 +4304,7 @@ export function createDungeon(canvas, opts = {}) {
     }
     if (a.smash > 0) { const k = 1 - a.smash / 0.42; const up = k < 0.55 ? k / 0.55 : 1 - (k - 0.55) / 0.45; tilt = -up * 0.30; sy += up * 0.13; roll -= up * 0.08; }
     if (a.dash > 0) { tilt = -0.34; sy += 0.07; roll += 0.06; }
-    if (a.whirl > 0) { sy += 0.05; roll += Math.sin(time * 18) * 0.05; }
+    if (a.whirl > 0) { sy += 0.05; roll += Math.sin(animTime * 18) * 0.05; }
     if (a.roar > 0) { const k = 1 - a.roar / 0.6; sy += Math.sin(Math.min(1, k * 1.6) * Math.PI) * 0.14; }
     if (a.hurt > 0) {
       const hk = Math.sin((1 - a.hurt / 0.25) * Math.PI);
@@ -4366,7 +4415,12 @@ export function createDungeon(canvas, opts = {}) {
   }
 
   /* ── 루프 ──────────────────────────────────────────── */
-  function update(dt) {
+  function update(dt, o = {}) {
+    // v4.4 — 히트스탑 분리: 전투 시계·판정(time, dt)은 항상 진행하고,
+    // 캐릭터 애니메이션(animStep/animTime)과 VFX·카메라 연출(vfxStep)만 프레임 배율만큼 동결한다.
+    animStep = o.animDt != null ? o.animDt : dt;
+    vfxStep = o.vfxDt != null ? o.vfxDt : dt;
+    animTime += animStep;
     time += dt;
     updatePlayer(dt);
     updateAllies(dt);
@@ -4375,9 +4429,10 @@ export function createDungeon(canvas, opts = {}) {
     updateProjectiles(dt);
     updateTelegraphs(dt);
     updateTickQueue();
-    updateParticles(dt);
-    updateArcFx(dt);
-    updateShaderFx(dt);
+    updateParticles(vfxStep);
+    if (impactFx) impactFx.update(vfxStep);
+    updateArcFx(vfxStep);
+    updateShaderFx(vfxStep);
     updateArrows(dt);
     updateAiUsers(dt);
     updateNav(dt);
@@ -4432,7 +4487,7 @@ export function createDungeon(canvas, opts = {}) {
       }
     }
     if (lavaTex && lavaMesh) { lavaTex.offset.x = (time * 0.012) % 1; lavaTex.offset.y = (time * 0.008) % 1; }
-    for (const f of flashLights) { if (f.light.intensity > 0) { f.t += dt; const k = f.t / f.ttl; if (k >= 1) f.light.intensity = 0; else f.light.intensity *= Math.pow(0.03, dt); } }
+    for (const f of flashLights) { if (f.light.intensity > 0) { f.t += vfxStep; const k = f.t / f.ttl; if (k >= 1) f.light.intensity = 0; else f.light.intensity *= Math.pow(0.03, vfxStep); } }
     // 루프 — 거점 마을 연출 (가옥 굴뚝연기 · v4.1 광장/대장간/선술집/성채/NPC 4인)
     if (floorGroup && floorGroup.userData.smoke) {
       for (const sp of floorGroup.userData.smoke) {
@@ -4600,7 +4655,7 @@ export function createDungeon(canvas, opts = {}) {
     camPos.z = lerp(camPos.z, lookZ + camHoriz * (1 / yawNorm), Math.min(1, dt * 3.2));
     camPos.y = lerp(camPos.y, lookY + camVert, Math.min(1, dt * 2.5));
     if (shake > 0) {
-      shake = Math.max(0, shake - dt * 1.8);
+      shake = Math.max(0, shake - vfxStep * 1.8);
       const s = reduced ? 0 : shake * 0.35;
       camera.position.set(camPos.x + Math.sin(time * 61) * s, camPos.y + Math.cos(time * 53) * s, camPos.z + Math.sin(time * 47) * s);
     } else {
@@ -4632,6 +4687,7 @@ export function createDungeon(canvas, opts = {}) {
       hp: rt ? Math.round(rt.hp) : 0, maxHp: rt ? rt.maxHp : 1,
       mp: rt ? Math.round(rt.mp) : 0, maxMp: rt ? rt.maxMp : 1,
       cds, potions: rt ? { ...rt.potions } : { hp: 0, mp: 0 },
+      dodgeCd: +clamp((dodgeReadyAt - time) / DODGE_CD, 0, 1).toFixed(3),
       buff: rt && rt.buffUntil > time ? Math.ceil(rt.buffUntil - time) : 0,
       shield: rt && rt.shield > 0 && rt.shieldUntil > time ? Math.round(rt.shield) : 0,
       party,
@@ -4669,11 +4725,17 @@ export function createDungeon(canvas, opts = {}) {
       telemetry.realAccum += rawDt;
     }
     if (rt) {
-      if (!frozen) update(dt);
-      else {
+      if (!frozen) {
+        // v4.4 히트스탑 — 전투 판정·시계(update)는 그대로 진행(쿨다운·예약 타격·이동/AI 유지)하고,
+        // 타격 포즈·캐릭터 애니메이션과 VFX·카메라 쉐이크 연출만 잔여 시간만큼 잠깐 동결한다.
+        const hs = stepHitstop(hitstopT, rawDt);
+        hitstopT = hs.hitstopT;
+        update(dt, { animDt: dt * hs.scale, vfxDt: dt * hs.scale });
+      } else {
         // 얼어붙은 상태(승리/패배/일시정지)에서도 연출은 조용히 돈다
         time += dt * 0.4;
         updateParticles(dt * 0.5);
+        if (impactFx) impactFx.update(dt * 0.5);
         updateArcFx(dt * 0.5);
         updateShaderFx(dt * 0.5);
       }
@@ -4773,6 +4835,9 @@ export function createDungeon(canvas, opts = {}) {
   function leave() {
     active = false;
     cancelAnimationFrame(raf); raf = 0;
+    hitstopT = 0; animStep = 0; vfxStep = 0;
+    resetMoveSlow(playerObj.moveSlow); // 퇴장 시 타격 이동 감속 타이머 초기화
+    if (impactFx) impactFx.reset(); // 활성 임팩트 슬롯만 초기화(풀은 재사용)
     for (const f of floats) clearNode(f.el); floats.length = 0;
     for (const d of dropObjs.values()) clearNode(d.labelEl);
   }
@@ -4790,10 +4855,11 @@ export function createDungeon(canvas, opts = {}) {
       shaderFx: { enabled: shaderFx.enabled, actorShader: !!(player.uniforms && player.uniforms.uMapA), torch: [shaderFx.shared.uTorchWorld.value.x, shaderFx.shared.uTorchWorld.value.y, shaderFx.shared.uTorchWorld.value.z].map((v) => +v.toFixed(2)), torchIntensity: +shaderFx.shared.uTorchIntensity.value.toFixed(3), fogLayers: shaderFx.fogLayers.length, fogVis: shaderFx.fogGroup ? shaderFx.fogGroup.visible : null, embers: shaderFx.embers ? 150 : 0, arcOn: !!shaderFx.arcOn, rigs: aiUsers.filter((u) => u.model && u.model.rig).length,
         uniforms: player.uniforms ? { amb: shaderFx.shared.uAmbient.value.toArray().map((v) => +v.toFixed(2)), exp: +shaderFx.shared.uExposure.value.toFixed(2), rimCol: shaderFx.shared.uRimColor.value.toArray().map((v) => +v.toFixed(2)), rimInt: +(player.uniforms.uRimIntensity ? player.uniforms.uRimIntensity.value : -1).toFixed(2), rimPow: +(player.uniforms.uRimPower ? player.uniforms.uRimPower.value : -1).toFixed(2), hitFlash: +(player.uniforms.uHitFlash ? player.uniforms.uHitFlash.value : -1).toFixed(2), texReady: !!(player.uniforms.uMapA && player.uniforms.uMapA.value && player.uniforms.uMapA.value.image) } : null } ,
       arrows: arrows.length,
+      impact: { pool: impactFx ? impactFx.poolSize() : 0, active: impactFx ? impactFx.activeCount() : 0, hitstopMs: +hitstopT.toFixed(1), animStepMs: +(animStep * 1000).toFixed(1), vfxStepMs: +(vfxStep * 1000).toFixed(1), animTime: +animTime.toFixed(2), moveSlow: { atk: +playerObj.moveSlow.atk.toFixed(3), whirl: +playerObj.moveSlow.whirl.toFixed(3), smash: +playerObj.moveSlow.smash.toFixed(3) }, moveSlowMul: +moveSlowMultiplier(playerObj.moveSlow).toFixed(3) },
       auto: { on: autoHunt, potT: +autoPotT.toFixed(2), magnetRadius: MAGNET_RADIUS },
       gateAuto: { armed: gateAutoArmed, cd: +gateAutoCd.toFixed(2), trigR: 2.95 },
       bossLoot: { phase: !!(lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun && lastState.rpg.dungeon.activeRun.bossDefeated && !lastState.rpg.dungeon.activeRun.victory), suctionLeft: +Math.max(0, bossSuctionT).toFixed(2), drops: dropObjs.size },
-      batch5: { field: cfg.isField ? cfg.fieldBiome : null, biome: fieldBiome ? fieldBiome.key : null, villageAssets: villageAssets ? Object.keys(villageAssets) : [], projectilePool: projPool ? projPool.stats() : null, telemetry: { active: telemetry.active, runId: telemetry.runId, elapsedSec: +telemetryRealSec().toFixed(2) } },
+      batch5: { field: cfg.isField ? cfg.fieldBiome : null, biome: fieldBiome ? fieldBiome.key : null, fieldLayer: !!(fieldBiome && fieldBiome.ground && fieldBiome.ground.material && fieldBiome.ground.material.userData && fieldBiome.ground.material.userData.fieldState), villageAssets: villageAssets ? Object.keys(villageAssets) : [], projectilePool: projPool ? projPool.stats() : null, telemetry: { active: telemetry.active, runId: telemetry.runId, elapsedSec: +telemetryRealSec().toFixed(2) } },
       lights: { amb: ambient.intensity, hemi: hemi.intensity, moon: moon.intensity, fog: scene.fog.density, exp: renderer.toneMappingExposure, torches: torchLights.length },
       camera: { x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2), fov: camera.fov, dist: camInfo.dist, pitchDeg: camInfo.pitchDeg, yawRatio: camInfo.yawRatio, zoom: camZoomLevel, zoomMult: camInfo.zoomMult || 1.3, distBase: camInfo.distBase || camInfo.dist,
         aspect: +camera.aspect.toFixed(3), viewOffset: camera.view ? { enabled: !!camera.view.enabled, x: camera.view.offsetX, y: camera.view.offsetY, w: camera.view.width, h: camera.view.height } : null,

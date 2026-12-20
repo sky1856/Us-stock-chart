@@ -501,6 +501,155 @@ function addChain(THREE, parts, from, to, linkR = 0.075) {
 }
 
 /* ────────────────────────────── 바이옴 0 : 피의 황야 ────────────────────────────── */
+/* ────────────────────────────── v4.4 야외 필드 재질 상태 레이어 ──────────────────────────────
+   work/ds-v44/45_field.js 의 젖은 흙길 · 웅덩이 반사 · 이끼/그을음/습기 상태 블렌드를 본편 3개 바이옴 지면에 이식한다.
+   마스크(R=흙길·다짐, G=웅덩이, B=이끼, A=그을음)를 바이옴 도로·물가 좌표로 구워 지면 MeshStandardMaterial 셰이더에 주입. */
+const FIELD_MASK_SIZE = 192;
+
+function fsMaskHash(ix, iz, seed) {
+  let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iz | 0, 668265263) ^ Math.imul(seed | 0, 144665);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function makeMaskNoise(seed) {
+  const n = (x, z) => {
+    const ix = Math.floor(x), iz = Math.floor(z);
+    const fx = x - ix, fz = z - iz;
+    const sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
+    const a = fsMaskHash(ix, iz, seed), b = fsMaskHash(ix + 1, iz, seed), c = fsMaskHash(ix, iz + 1, seed), d = fsMaskHash(ix + 1, iz + 1, seed);
+    return (a + (b - a) * sx) * (1 - sz) + (c + (d - c) * sx) * sz;
+  };
+  n.fbm = (x, z) => {
+    let v = 0, a = 0.55, px = x, pz = z;
+    for (let i = 0; i < 4; i++) { v += a * n(px, pz); px = px * 2.07 + 13.1; pz = pz * 2.07 + 7.7; a *= 0.5; }
+    return v;
+  };
+  return n;
+}
+const fsClamp01 = (v) => Math.min(1, Math.max(0, v));
+const fsSmooth = (a, b, x) => { const t = fsClamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+/** 점→폴리라인 최소 거리(단위: 월드 좌표 — 점 배열은 [x,z]). */
+function distToPolyline2(x, z, pts) {
+  let best = 1e9;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1];
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-9;
+    const t = fsClamp01(((x - ax) * dx + (z - az) * dz) / l2);
+    const px = ax + dx * t - x, pz = az + dz * t - z;
+    const d2 = px * px + pz * pz;
+    if (d2 < best) best = d2;
+  }
+  return Math.sqrt(best);
+}
+
+/** 마스크 텍스처 생성 — evalFn(x,z) → {road, puddle, moss, soot}(0..1). UV = (x/48+0.5, z/48+0.5). */
+function makeFieldMaskTex(THREE, kit, evalFn) {
+  const S = FIELD_MASK_SIZE;
+  const data = new Uint8Array(S * S * 4);
+  for (let j = 0; j < S; j++) {
+    const z = ((j + 0.5) / S - 0.5) * FIELD_SIZE;
+    for (let i = 0; i < S; i++) {
+      const x = ((i + 0.5) / S - 0.5) * FIELD_SIZE;
+      const m = evalFn(x, z) || {};
+      const k = (j * S + i) * 4;
+      data[k] = Math.round(fsClamp01(m.road || 0) * 255);
+      data[k + 1] = Math.round(fsClamp01(m.puddle || 0) * 255);
+      data[k + 2] = Math.round(fsClamp01(m.moss || 0) * 255);
+      data[k + 3] = Math.round(fsClamp01(m.soot || 0) * 255);
+    }
+  }
+  const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  kit.texs.push(tex);
+  return tex;
+}
+
+const FS_DETAIL_GLSL = [
+  'float fsHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }',
+  'float fsNoise(vec2 p){',
+  '  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+  '  float a = fsHash(i), b = fsHash(i + vec2(1.0, 0.0)), c = fsHash(i + vec2(0.0, 1.0)), d = fsHash(i + vec2(1.0, 1.0));',
+  '  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);',
+  '}',
+  'float fsFbm(vec2 p){',
+  '  float v = 0.0, a = 0.55;',
+  '  for (int i = 0; i < 3; i++) { v += a * fsNoise(p); p = p * 2.07 + vec2(13.1, 7.7); a *= 0.5; }',
+  '  return v;',
+  '}',
+].join('\n');
+const FS_COLOR_GLSL = [
+  'vec4 fsM = texture2D(uFieldMask, vFieldUv);',
+  'float fsRoad = clamp(fsM.r, 0.0, 1.0);',
+  'float fsPuddle = clamp(fsM.g * uPuddleScale * uWetMask, 0.0, 1.0);',
+  'float fsMoss = clamp(fsM.b * uMossScale, 0.0, 1.0);',
+  'float fsSoot = clamp(fsM.a * uSootScale, 0.0, 1.0);',
+  'float fsWn = fsFbm(vec2(vFieldUv.x * 38.0 + 3.0, vFieldUv.y * 38.0 + 11.0));',
+  'float fsWet = clamp(uWetMask * (0.30 + 0.70 * fsRoad) * (0.40 + 0.80 * fsWn), 0.0, 1.0);',
+  'float fsRut = fsRoad * smoothstep(0.45, 0.75, fsNoise(vec2(vFieldUv.x * 90.0, vFieldUv.y * 22.0)));',
+  'vec3 fsBase = diffuseColor.rgb;',
+  'diffuseColor.rgb *= mix(1.0, 0.76, fsRoad * 0.85);',
+  /* 흙길은 젖은 중세 진흙길 톤(약한 갈색 틴트)으로 — 회색 석재 위에 살짝 얹는다 */
+  'diffuseColor.rgb *= mix(vec3(1.0), vec3(1.08, 0.94, 0.79), fsRoad * 0.48);',
+  'vec3 fsMossCol = vec3(0.058, 0.098, 0.040) * (0.55 + 0.95 * dot(fsBase, vec3(0.3333)));',
+  'diffuseColor.rgb = mix(diffuseColor.rgb, fsMossCol, clamp(fsMoss * 0.80, 0.0, 1.0));',
+  'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.020, 0.018, 0.016), fsSoot * 0.62);',
+  'diffuseColor.rgb *= mix(vec3(1.0), vec3(0.47, 0.44, 0.41), fsWet * (1.0 - fsPuddle) * 0.78);',
+  'diffuseColor.rgb *= mix(1.0, 0.78, fsRut * 0.55);',
+  'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.105, 0.148, 0.188), clamp(fsPuddle * 0.86, 0.0, 1.0));',
+].join('\n');
+const FS_ROUGH_GLSL = [
+  'roughnessFactor = mix(roughnessFactor, 0.34, fsWet * (1.0 - fsPuddle) * 0.82);',
+  'roughnessFactor = mix(roughnessFactor, 0.95, fsMoss * 0.78);',
+  'roughnessFactor = mix(roughnessFactor, 0.99, fsSoot * 0.62);',
+  'roughnessFactor = mix(roughnessFactor, 0.055, fsPuddle * 0.95);',
+].join('\n');
+const FS_METAL_GLSL = 'metalnessFactor = mix(metalnessFactor, 0.62, fsPuddle * 0.86);';
+const FS_LIGHTS_GLSL = [
+  '{',
+  '  float fsNdotV = saturate(dot(normalize(geometryNormal), normalize(geometryViewDir)));',
+  '  float fsFres = pow(1.0 - fsNdotV, max(0.6, uRimPower));',
+  '  vec3 fsSky = vec3(0.34, 0.48, 0.64);',
+  '  reflectedLight.indirectSpecular += fsSky * fsFres * (fsWet * (1.0 - fsPuddle) * 0.08 + fsPuddle * 0.26) * (0.55 + 0.45 * uWetMask);',
+  '  reflectedLight.indirectSpecular *= 1.0 + fsPuddle * 0.30;',
+  '  float fsAO = 1.0 - uAoStrength * (0.22 * fsRut + 0.15 * fsMoss + 0.20 * fsSoot);',
+  '  reflectedLight.indirectDiffuse *= fsAO;',
+  '  reflectedLight.indirectSpecular *= fsAO;',
+  '  float fsGlint = pow(max(0.0, sin(fsWet * 91.0 + fsPuddle * 37.0 + vFieldUv.x * 113.0 + vFieldUv.y * 157.0) * 0.5 + 0.5), 14.0) * fsPuddle;',
+  '  reflectedLight.indirectSpecular += vec3(0.62, 0.70, 0.82) * fsGlint * 0.22 * uWetMask;',
+  '}',
+].join('\n');
+
+/** 지면 MeshStandardMaterial 에 재질 상태 레이어 셰이더를 주입한다(roughness/metalness/스펙 sheen). */
+function applyFieldStateLayer(THREE, mat, maskTex, opts = {}) {
+  const U = {
+    uFieldMask: { value: maskTex },
+    uWetMask: { value: opts.wet != null ? opts.wet : 1.0 },
+    uAoStrength: { value: opts.ao != null ? opts.ao : 0.85 },
+    uRimPower: { value: opts.rim != null ? opts.rim : 3.0 },
+    uMossScale: { value: opts.moss != null ? opts.moss : 1.0 },
+    uPuddleScale: { value: opts.puddle != null ? opts.puddle : 1.0 },
+    uSootScale: { value: opts.soot != null ? opts.soot : 0.8 },
+  };
+  mat.userData.fieldState = U;
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, U);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vFieldUv;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n\tvFieldUv = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vFieldUv;\nuniform sampler2D uFieldMask;\nuniform float uWetMask, uAoStrength, uRimPower, uMossScale, uPuddleScale, uSootScale;\n' + FS_DETAIL_GLSL)
+      .replace('#include <map_fragment>', '#include <map_fragment>\n' + FS_COLOR_GLSL)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + FS_ROUGH_GLSL)
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FS_METAL_GLSL)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + FS_LIGHTS_GLSL);
+  };
+  mat.customProgramCacheKey = () => 'fieldstate-v44';
+  mat.needsUpdate = true;
+}
+
 function buildMoor(THREE, kit, root, rng, seedBase) {
   const SIZE = FIELD_SIZE, S = 1024;
   const P = (x, z) => [(x / SIZE + 0.5) * S, (0.5 - z / SIZE) * S];
@@ -688,6 +837,24 @@ function buildMoor(THREE, kit, root, rng, seedBase) {
   groundGeo.rotateX(-Math.PI / 2);
   const ground = kit.mesh(root, groundGeo, groundMat, 0, 0, 0, { cast: false, receive: true });
   ground.name = 'ground';
+  /* v4.4 — 젖은 흙길(다짐·바퀴자국) · 웅덩이 반사 · 이끼/그을음/습기 상태 레이어 (roadPts/brPts·제단 광장 좌표 기준) */
+  {
+    const nz = makeMaskNoise(11);
+    const maskTex = makeFieldMaskTex(THREE, kit, (x, z) => {
+      const dRoad = Math.min(distToPolyline2(x, z, roadPts), distToPolyline2(x, z, brPts) + 0.5);
+      const road = 1 - fsSmooth(1.35, 2.6, dRoad + (nz(x * 0.7, z * 0.7) - 0.5) * 0.8);
+      const plaza = 1 - fsSmooth(4.8, 6.1, Math.hypot(x - 5.0, z + 1.6));
+      const roadM = Math.max(road, plaza * 0.85);
+      const pn = nz.fbm(x * 0.42 + 7.7, z * 0.58 + 2.9);
+      const puddle = fsSmooth(0.565, 0.655, pn + 0.09 * roadM) * (0.18 + 0.82 * roadM);
+      const mn = nz.fbm(x * 0.5 + 19.0, z * 0.5 + 8.0);
+      const moss = fsSmooth(0.44, 0.68, mn + (1 - roadM) * 0.26) * (1 - roadM * 0.85);
+      const sn = nz.fbm(x * 0.86 + 41.0, z * 0.86 + 17.0);
+      const soot = fsSmooth(0.60, 0.74, sn) * (1 - puddle) * 0.85;
+      return { road: roadM, puddle, moss, soot };
+    });
+    applyFieldStateLayer(THREE, groundMat, maskTex, { moss: 1.0, puddle: 0.72, soot: 0.85, wet: 0.92, ao: 0.85, rim: 3.0 });
+  }
 
   /* ── 공용 재질 ── */
   const stoneTex = makeMasonryTex(THREE, kit, rng, {
@@ -1220,6 +1387,25 @@ function buildForest(THREE, kit, root, rng) {
   groundGeo.rotateX(-Math.PI / 2);
   const ground = kit.mesh(root, groundGeo, groundMat, 0, 0, 0, { cast: false, receive: true });
   ground.name = 'ground';
+  /* v4.4 — 저주받은 숲: 젖은 오솔길 · 늪 가장자리 웅덩이 · 높은 이끼 · 그을음 상태 레이어 */
+  {
+    const nz = makeMaskNoise(23);
+    const maskTex = makeFieldMaskTex(THREE, kit, (x, z) => {
+      const dRoad = Math.min(distToPolyline2(x, z, npPts), distToPolyline2(x, z, fpPts));
+      const onBridge = onBridgeCorridor(x, z, 0.25) ? 1 : 0;
+      const road = Math.max(1 - fsSmooth(1.3, 2.5, dRoad + (nz(x * 0.7, z * 0.7) - 0.5) * 0.7), onBridge * 0.45);
+      const wBand = 1 - fsSmooth(streamHalf - 1.6, streamHalf + 0.5, Math.abs(z - streamZ));
+      const water = wBand * (1 - onBridge);
+      const pn = nz.fbm(x * 0.40 + 3.1, z * 0.52 + 9.4);
+      const puddle = fsClamp01(fsSmooth(0.535, 0.645, pn + 0.20 * water) * (0.35 + 0.65 * Math.max(road, water)) * (1 - onBridge));
+      const mn = nz.fbm(x * 0.48 + 19.0, z * 0.48 + 8.0);
+      const moss = fsClamp01(fsSmooth(0.34, 0.60, mn + 0.15 * (1 - road)) * (1 - road * 0.7) * (1 - water * 0.6));
+      const sn = nz.fbm(x * 0.82 + 41.0, z * 0.82 + 17.0);
+      const soot = fsSmooth(0.62, 0.78, sn) * 0.72 * (1 - water);
+      return { road, puddle, moss, soot };
+    });
+    applyFieldStateLayer(THREE, groundMat, maskTex, { moss: 1.15, puddle: 0.66, soot: 0.75, wet: 0.95, ao: 0.9, rim: 3.2 });
+  }
 
   /* ── 공용 재질 ── */
   const stoneTex = makeMasonryTex(THREE, kit, rng, {
@@ -1790,6 +1976,20 @@ function buildAbyss(THREE, kit, root, rng) {
   groundGeo.rotateX(-Math.PI / 2);
   const ground = kit.mesh(root, groundGeo, groundMat, 0, 0, 0, { cast: false, receive: true });
   ground.name = 'ground';
+  /* v4.4 — 지옥 성채 황무지: 식은 재길 · 기름/잿물 웅덩이 반사 · 짙은 그을음 상태 레이어(이끼 0) */
+  {
+    const nz = makeMaskNoise(37);
+    const maskTex = makeFieldMaskTex(THREE, kit, (x, z) => {
+      const n1 = nz.fbm(x * 0.55 + 5.0, z * 0.55 + 3.0);
+      const road = fsSmooth(0.52, 0.72, n1) * 0.5;
+      const pn = nz.fbm(x * 0.44 + 11.0, z * 0.60 + 7.0);
+      const puddle = fsSmooth(0.60, 0.70, pn) * 0.55;
+      const sn = nz.fbm(x * 0.9 + 41.0, z * 0.9 + 17.0);
+      const soot = fsSmooth(0.48, 0.72, sn) * 0.9;
+      return { road, puddle, moss: 0, soot };
+    });
+    applyFieldStateLayer(THREE, groundMat, maskTex, { moss: 0, puddle: 0.55, soot: 0.85, wet: 0.72, ao: 0.8, rim: 3.4 });
+  }
 
   /* ── 공용 재질 ── */
   const basaltTex = makeMasonryTex(THREE, kit, rng, {
