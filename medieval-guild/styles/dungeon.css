@@ -1232,9 +1232,39 @@ html, body, #dungeon, .dg-root { touch-action: none; overscroll-behavior: none; 
   #dungeon .dg-topbar .dg-topbtns::after{ top:-2.5px; width:7px; height:3.5px; }
 }
 
-/* 세로 화면(≤520px portrait) — 기존처럼 상단 메뉴 숨김(같은 우선순위로 복구 · DOT #178 리뷰 반영) */
+/* 세로 화면(≤520px portrait) — 상단 메뉴를 숨기지 않고 HUD 아래 컴팩트 툴바로 노출한다.
+   구규칙(display:none)은 세로에서 🗺️ 액트 지도·장비·설정 등 상단 메뉴 진입구를 통째로 지워
+   '액트지도 안나오고' 의 원인이 됐다. 우상단 미니맵(약 92px)은 피해 그 아래 줄에서 줄바꿈 배치. */
 @media (max-width: 520px) and (orientation: portrait){
-  #dungeon .dg-topbar .dg-topbtns{ display:none; }
+  #dungeon .dg-topbar{
+    flex-direction:column; align-items:stretch; justify-content:flex-start; gap:0;
+    padding: calc(58px + env(safe-area-inset-top, 0px)) calc(76px + env(safe-area-inset-right, 0px)) 0 calc(8px + env(safe-area-inset-left, 0px));
+    background:none;
+  }
+  #dungeon .dg-topbar .dg-topbtns{
+    display:flex; flex-wrap:wrap; justify-content:flex-start; align-items:center;
+    gap:3px; margin:0; padding:2px; border-radius:4px;
+    background:linear-gradient(180deg, rgba(19,16,12,.9) 0%, rgba(9,8,6,.82) 100%);
+  }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb{ height:24px; min-height:0; padding:0 5px; gap:3px; font-size:9.5px; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb .dg-ic{ width:12px; height:12px; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb-icon{ width:24px; padding:0; }
+  #dungeon .dg-topbar .dg-topbtns::before, #dungeon .dg-topbar .dg-topbtns::after, #dungeon .dg-topbar .dg-tb-sep{ display:none; }
+  /* 2줄 툴바 아래로 튜토리얼 배너·파티를 내린다(겹침 방지) */
+  .dg-tut{ top: calc(120px + env(safe-area-inset-top, 0px)); }
+  .dg-party{ top: calc(160px + env(safe-area-inset-top, 0px)); }
+}
+
+/* 작은 가로 화면(≤740px 폭, 예: iPhone SE 667×375) — 좌측 218px 여백 때문에 상단 메뉴가
+   화면 밖으로 밀려 🗺️ 액트 지도가 잘리지 않게 컴팩트하게 줄여 한 줄에 넣는다. */
+@media (max-height: 560px) and (max-width: 740px) and (orientation: landscape){
+  #dungeon .dg-topbar{ padding-left: calc(206px + env(safe-area-inset-left, 0px)); }
+  #dungeon .dg-topbar .dg-topbtns{ gap:2px; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb{ padding:0 4px; gap:2px; font-size:8.5px; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb .dg-ic{ width:10px; height:10px; }
+  #dungeon .dg-topbar .dg-topbtns .dg-tb-icon{ width:20px; }
+  #dungeon .dg-topbar .dg-tb-sep{ display:none; }
+  .dg-mhud{ width:194px; }
 }
 
 /* ── 좌상단 캐릭터 초상화·HP/MP 프레임 톤 통일(가벼운 다듬기) ──
