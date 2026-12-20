@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>다크 솔트 — 초코 여신 GLB dispose/ready 경량 QA</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0b0c10; color: #e8dcc3; padding: 16px; }
+  .pass { color: #8fd18a; } .fail { color: #e07a6a; }
+  li { margin: 4px 0; font-size: 13px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../vendor/three/three.module.min.js",
+    "three/addons/": "../vendor/three/addons/",
+    "three/addons/loaders/GLTFLoader.js": "./town_goddess_gltf_stub.js"
+  }
+}
+</script>
+</head>
+<body>
+<h1>다크 솔트 — 초코 여신 GLB dispose/ready 경량 QA</h1>
+<p id="summary">실행 중…</p>
+<ul id="list"></ul>
+<script type="module">
+  import * as THREE from 'three';
+  import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+  import { createChocoGoddess } from '../src/dungeon/town_npcs_v4.js';
+
+  window.__TG = { done: false, results: [], report: 'RUNNING' };
+  const results = [];
+  const check = (name, cond, detail) => results.push({ name, ok: !!cond, detail: detail || '' });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const settleWithin = (p, ms) => Promise.race([
+    p.then((v) => ({ settled: true, value: v })),
+    sleep(ms).then(() => ({ settled: false, value: null })),
+  ]);
+  const findBy3 = (root, name) => {
+    const out = [];
+    root.traverse((o) => { if (o.name === name) out.push(o); });
+    return out;
+  };
+  const holderOf = (handle) => findBy3(handle.group, 'Choco_GLB_Holder')[0] || null;
+  const visibleActors = (root) => {
+    let n = 0;
+    root.traverse((o) => { if ((o.isMesh || o.isPoints || o.isSprite) && o.visible) n += 1; });
+    return n;
+  };
+  // 추적 가능한 가짜 GLB 페이로드 — 지오메트리 1 · 재질 1 · 텍스처 2(map/normalMap)
+  const makePayload = () => {
+    const scene = new THREE.Group(); scene.name = 'stub_glb_scene';
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3));
+    const texMap = new THREE.Texture(); const texNorm = new THREE.Texture();
+    const counts = { geo: 0, mat: 0, map: 0, normalMap: 0 };
+    const wrap = (obj, key) => { const orig = obj.dispose.bind(obj); obj.dispose = function () { counts[key] += 1; return orig(); }; };
+    wrap(geo, 'geo'); wrap(texMap, 'map'); wrap(texNorm, 'normalMap');
+    const mat = new THREE.MeshStandardMaterial({ map: texMap, normalMap: texNorm });
+    wrap(mat, 'mat');
+    scene.add(new THREE.Mesh(geo, mat));
+    return { scene, counts };
+  };
+  const create = () => { GLTFLoader.reset(); const h = createChocoGoddess({ glbUrl: 'stub://choko-goddess.glb' }); return { h, call: GLTFLoader.last() }; };
+
+  try {
+    /* ── ① 로더 콜백 없이 dispose() → handle.ready가 pending 없이 1회 종료, 8초 타이머 제거 ── */
+    {
+      const realSet = window.setTimeout, realClear = window.clearTimeout;
+      let timer8s = null; const cleared = [];
+      window.setTimeout = function (fn, ms, ...a) { const id = realSet.call(window, fn, ms, ...a); if (ms === 8000) timer8s = id; return id; };
+      window.clearTimeout = function (id) { if (id !== null && id === timer8s) cleared.push(id); return realClear.call(window, id); };
+      const { h, call } = create();
+      let resolveCount = 0; let resolvedWith = null;
+      h.ready.then((v) => { resolveCount += 1; resolvedWith = v; });
+      h.dispose();
+      window.setTimeout = realSet; window.clearTimeout = realClear;
+      const st = await settleWithin(h.ready, 300);
+      await sleep(30);
+      check('① 콜백 없이 dispose() 후 ready 종료', st.settled && st.value === h, st.settled ? '' : 'ready pending (timeout)');
+      check('① ready 1회만 종료', resolveCount === 1 && resolvedWith === h, 'resolveCount=' + resolveCount);
+      check('① 8초 타이머 제거', timer8s !== null && cleared.indexOf(timer8s) >= 0, 'timer=' + timer8s + ' cleared=' + cleared.join(','));
+      check('① dispose 상태 — glb.disposed && !loaded', h.glb.disposed === true && h.glb.loaded === false);
+      // 늦은 실패 콜백 — dispose된 핸들을 failed로 덮어쓰지 않고 ready도 재종료 없음
+      if (call && call.onError) call.onError(new Error('late error'));
+      await sleep(20);
+      check('① 늦은 실패 콜백 후에도 failed=false·ready 1회', h.glb.failed === false && resolveCount === 1, 'failed=' + h.glb.failed + ' resolveCount=' + resolveCount);
+      h.dispose(); // 중복 dispose 안전
+    }
+
+    /* ── ② dispose() 이후 늦은 성공 콜백 → 재부착 0, 자원 1회 해제 ── */
+    {
+      const { h, call } = create();
+      let resolveCount = 0; h.ready.then(() => { resolveCount += 1; });
+      h.dispose();
+      const payload = makePayload();
+      call.onLoad({ scene: payload.scene });
+      await sleep(30);
+      const holder = holderOf(h);
+      check('② 늦은 성공 콜백 재부착 0 (holder 자식 0)', holder && holder.children.length === 0, 'children=' + (holder ? holder.children.length : 'no-holder'));
+      check('② 늦은 씬 미부착 (scene.parent 없음)', payload.scene.parent === null, 'parent=' + (payload.scene.parent && payload.scene.parent.name));
+      check('② 자원 해제 1회 — geo/material/map/normalMap', payload.counts.geo === 1 && payload.counts.mat === 1 && payload.counts.map === 1 && payload.counts.normalMap === 1, JSON.stringify(payload.counts));
+      check('② glb 상태 유지 (loaded=false·inner=null·tris=0)', h.glb.loaded === false && h.glb.inner === null && h.glb.scene === null && h.glb.tris === 0, 'tris=' + h.glb.tris);
+      check('② ready 1회 종료', resolveCount === 1, 'resolveCount=' + resolveCount);
+      h.dispose(); await sleep(10);
+      check('② 중복 dispose 후에도 해제 1회 유지', payload.counts.geo === 1 && payload.counts.mat === 1 && payload.counts.map === 1 && payload.counts.normalMap === 1, JSON.stringify(payload.counts));
+    }
+
+    /* ── ③ 로드 실패 → 기존 절차 폴백 모델 유지 + ready 종료 ── */
+    {
+      const { h, call } = create();
+      const holder = holderOf(h);
+      const beforeVisible = visibleActors(h.group);
+      let resolveCount = 0; h.ready.then(() => { resolveCount += 1; });
+      call.onError(new Error('network error'));
+      const st = await settleWithin(h.ready, 300);
+      await sleep(30);
+      check('③ ready 종료', st.settled && st.value === h && resolveCount === 1, st.settled ? 'resolveCount=' + resolveCount : 'timeout');
+      check('③ glb.failed=true·loaded=false', h.glb.failed === true && h.glb.loaded === false);
+      check('③ 절차 모델 유지 (visible 파츠 동일, holder 비어 있음)', beforeVisible > 0 && visibleActors(h.group) === beforeVisible && holder.children.length === 0, 'before=' + beforeVisible + ' after=' + visibleActors(h.group) + ' holder=' + holder.children.length);
+      h.dispose();
+    }
+
+    /* ── ④ 재진입 반복 — 성공 후 퇴장 / 콜백 전 퇴장 교차 4회, 모델·텍스처 누적 없음 ── */
+    {
+      const cycles = 4; let leftover = 0; let disposedOnce = true; let readyOnce = true; const detail = [];
+      for (let i = 0; i < cycles; i++) {
+        const payload = makePayload();
+        const { h, call } = create();
+        let rc = 0; h.ready.then(() => { rc += 1; });
+        if (i % 2 === 0) {
+          call.onLoad({ scene: payload.scene });
+          const st = await settleWithin(h.ready, 300);
+          if (!st.settled || !h.glb.loaded || holderOf(h).children.length !== 1) readyOnce = false;
+          h.dispose();
+        } else {
+          h.dispose();
+          call.onLoad({ scene: payload.scene });
+          await sleep(10);
+        }
+        await sleep(10);
+        const holder = holderOf(h);
+        leftover += holder ? holder.children.length : 0;
+        const c = payload.counts;
+        if (!(c.geo === 1 && c.mat === 1 && c.map === 1 && c.normalMap === 1)) disposedOnce = false;
+        if (rc !== 1) readyOnce = false;
+        detail.push(`c${i + 1}:${i % 2 === 0 ? 'late-load' : 'early-dispose'} holder=${holder ? holder.children.length : '?'} dispose=${JSON.stringify(c)} ready=${rc}`);
+      }
+      check('④ 반복 재진입 후 부착 잔여 0', leftover === 0, 'leftover=' + leftover);
+      check('④ 반복 재진입 후 모델·텍스처 각 1회 해제(누적 없음)', disposedOnce, detail.join(' | '));
+      check('④ 반복 재진입 ready 각 1회 종료', readyOnce, detail.join(' | '));
+    }
+  } catch (e) {
+    check('runner', false, String(e && e.stack || e));
+  }
+
+  const failed = results.filter((r) => !r.ok);
+  const report = `TOTAL ${results.length - failed.length}/${results.length} PASS`;
+  window.__TG = { done: true, results, report };
+  document.getElementById('summary').textContent = report;
+  const list = document.getElementById('list');
+  for (const r of results) {
+    const li = document.createElement('li');
+    li.className = r.ok ? 'pass' : 'fail';
+    li.textContent = `${r.ok ? 'PASS' : 'FAIL'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`;
+    list.appendChild(li);
+  }
+</script>
+</body>
+</html>

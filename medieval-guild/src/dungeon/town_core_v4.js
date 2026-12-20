@@ -832,85 +832,63 @@ TownTex.ashlar = function () {
   return { key: 'ashlar', label: 'Gothic Ashlar', size: S, tile: 2.0, albedo: albedo, normal: normalCanvas(height, S, 14), orm: ormCanvas(ao, rough, metal, S) };
 };
 
-/* 2. gothic relief plaza paver (1024) — 2×2 slabs per tile, quatrefoil carving; tile 2.0 m */
+/* 2. wet medieval cobblestone paving (1024) — running-bond 6×5 stones over 2.0 m (~0.33×0.4 m).
+      Slate/warm-sandstone/basalt families, deep dark joints, worn edges, moss in the joints,
+      damp sheen (low roughness in wet pools) — 원화풍 젖은 중세 돌바닥. tile 2.0 m */
 TownTex.cobble = function () {
-  const S = 1024, CELL = 512;
-  const n1 = fbmField(S, { cells: 6, oct: 5, gain: 0.55, seed: 201 });
-  const n2 = fbmField(S, { cells: 22, oct: 3, gain: 0.5, seed: 202 });
-  const n3 = fbmField(S, { cells: 90, oct: 2, gain: 0.5, seed: 203 });
-  const damp = fbmField(S, { cells: 4, oct: 4, gain: 0.55, seed: 204 });
-  // crack/vein layer
-  const rnd = rng32(9001);
-  const vein = drawLayer(S, function (ctx) {
-    ctx.lineCap = 'round';
-    for (let c = 0; c < 8; c++) {
-      let x = rnd() * S, y = rnd() * S;
-      let ang = rnd() * TAU;
-      ctx.strokeStyle = 'rgba(255,255,255,' + (0.25 + rnd() * 0.35).toFixed(3) + ')';
-      ctx.lineWidth = 0.8 + rnd() * 1.3;
-      ctx.beginPath(); ctx.moveTo(x, y);
-      for (let s = 0; s < 26; s++) { ang += (rnd() - 0.5) * 0.7; x += Math.cos(ang) * 16; y += Math.sin(ang) * 16; ctx.lineTo(x, y); }
-      ctx.stroke();
-    }
-  });
+  const S = 1024, ROWS = 6, COLS = 5;
+  const rh = S / ROWS, cw = S / COLS;
+  const n1 = fbmField(S, { cells: 3, oct: 5, gain: 0.55, seed: 201 });   // big tonal clouds
+  const n2 = fbmField(S, { cells: 14, oct: 4, gain: 0.52, seed: 202 });  // stone mottling
+  const n3 = fbmField(S, { cells: 70, oct: 2, gain: 0.5, seed: 203 });   // fine grain
+  const wob = fbmField(S, { cells: 18, oct: 3, gain: 0.5, seed: 204 });  // wobbly stone edges
+  const mossF = fbmField(S, { cells: 5, oct: 5, gain: 0.56, seed: 205 }); // moss patches
+  const wetF = fbmField(S, { cells: 3, oct: 4, gain: 0.55, seed: 206 });  // damp pools
   const albedo = mkCanvas(S, S), ac = albedo.getContext('2d', { willReadFrequently: true }), ai = ac.createImageData(S, S), ad = ai.data;
   const height = new Float32Array(S * S), ao = new Float32Array(S * S), rough = new Float32Array(S * S), metal = new Float32Array(S * S);
   let i = 0;
   for (let y = 0; y < S; y++) {
-    const cy = Math.floor(y / CELL), ly = y - cy * CELL;
+    const row = Math.floor(y / rh), ly = y - row * rh;
+    const rowOff = ((row & 1) ? cw * 0.5 : 0) + (hash2(row, 3, 231) - 0.5) * cw * 0.20;
     for (let x = 0; x < S; x++) {
       const k = y * S + x;
-      const cxI = Math.floor(x / CELL), lx = x - cxI * CELL;
-      // normalized cell coords centered (-1..1)
-      const ux = (lx - 256) / 256, uy = (ly - 256) / 256;
-      const tone = hash2(cxI + cy * 5, cy, 207);
-      // slab edge bevel (gutter between 1m slabs)
-      const ex = Math.min(lx, CELL - lx), ey = Math.min(ly, CELL - ly);
-      const ed = Math.min(ex, ey);
-      const gutter = 1 - smooth(4, 14, ed);
-      const slab = smooth(3, 26, ed);
-      // inset border groove (ring at r ∞ box ~ 0.80)
-      const bx = Math.max(Math.abs(ux), Math.abs(uy));
-      const borderGroove = 1 - smooth(0.0, 0.035, Math.abs(bx - 0.80));
-      // quatrefoil: union of 4 circles (+ diamond boss)
-      const rr = 0.225, co = 0.265;
-      const d1 = Math.hypot(ux - co, uy), d2 = Math.hypot(ux + co, uy), d3 = Math.hypot(ux, uy - co), d4 = Math.hypot(ux, uy + co);
-      const q = Math.min(d1, d2, d3, d4);
-      const lobe = 1 - smooth(rr - 0.055, rr, q);               // 1 inside petals
-      const lobeShade = 1 - smooth(rr - 0.10, rr - 0.015, q);     // inner plateau
-      const cxD = Math.abs(ux) + Math.abs(uy);
-      const boss = 1 - smooth(0.10, 0.145, cxD);
-      // corner trefoil dots
-      const cd = Math.hypot(Math.abs(ux) - 0.50, Math.abs(uy) - 0.50);
-      const corner = 1 - smooth(0.075, 0.11, cd);
-      // outer frame line
-      const frameL = 1 - smooth(0.0, 0.028, Math.abs(bx - 0.93));
-      const raised = Math.max(lobeShade * 0.9, boss * 1.0, corner * 0.55);
-      const carve = Math.max(borderGroove, frameL) * 0.55;
-      const nA = n1[k], nB = n2[k], nC = n3[k], vn = vein[k];
-      let h = slab * 0.55 + raised * 0.34 + (nA - 0.5) * 0.10 + (nB - 0.5) * 0.05 + (nC - 0.5) * 0.03 - carve * 0.42 - gutter * 0.7 - vn * 0.05;
-      height[k] = h;
-      // albedo
-      let v = clamp(0.30 + 0.34 * slab + 0.20 * raised + 0.16 * (nB - 0.5) + 0.08 * (nC - 0.5) + (tone - 0.5) * 0.22 + (nA - 0.5) * 0.18, 0, 1);
-      let colr = mix3([40, 44, 58], [126, 132, 146], v);
-      colr = mix3(colr, [64, 78, 104], 0.14 * (tone > 0.55 ? 1 : 0.2));
-      colr = mix3(colr, [128, 114, 100], 0.13 * (tone < 0.36 ? 1 : 0.2));
-      // worn-light edges on raised relief (polished by feet)
-      colr = mix3(colr, [176, 178, 186], clamp(raised * (1 - lobe) * 1.4, 0, 1) * 0.35);
-      colr = mix3(colr, [150, 156, 172], clamp(raised * 0.5 + slab * 0.25, 0, 1) * 0.12);
-      // damp moss in recesses
-      const moss = smooth(0.54, 0.82, damp[k] * 0.72 + gutter * 0.4 + carve * 0.5) * (0.30 + gutter * 0.5 + carve * 0.3);
-      colr = mix3(colr, [40, 62, 46], moss * 0.62);
-      colr = mix3(colr, [12, 13, 18], clamp(gutter * 0.9 + carve * 0.62, 0, 1));
-      colr = mix3(colr, [22, 24, 30], vn * 0.4);
+      const xs = (((x + rowOff) % S) + S) % S;
+      const col = Math.floor(xs / cw), lx = xs - col * cw;
+      const tone = hash2(col + row * 7, row, 233);
+      const fam = hash2(col + row * 11, row, 237);
+      // 스톤 가장자리 흔들림(모서리 둥글게)
+      const w = (wob[k] - 0.5) * 26;
+      const ed = Math.min(lx, cw - lx, ly, rh - ly) + w;
+      const mortar = 1 - smooth(1.5, 7.5, ed);        // 1 = joint
+      const bevel = smooth(2.5, 24, ed);              // 0 at joint → 1 stone face
+      const chip = smooth(0.70, 0.90, n2[k] + (1 - bevel) * 0.30) * (1 - smooth(0, 28, ed));
+      const n1k = n1[k], n2k = n2[k], n3k = n3[k];
+      // height
+      height[k] = bevel * 0.58 + (n2k - 0.5) * 0.22 + (n3k - 0.5) * 0.10 + n1k * 0.10 - mortar * 0.86 - chip * 0.16;
+      // albedo — dark slate base, per-stone family tint, worn light edges, damp darkening
+      let v = clamp(0.14 + 0.50 * bevel + 0.34 * (tone - 0.5) + 0.30 * (n2k - 0.5) + 0.12 * (n3k - 0.5) + 0.16 * (n1k - 0.5), 0, 1);
+      let colr = mix3([30, 31, 35], [116, 112, 106], v);               // 중성 charcoal-grey 돌 (푸른 캐스트 제거)
+      if (fam < 0.22) colr = mix3(colr, [112, 94, 72], 0.55);        // warm sandstone block
+      else if (fam > 0.80) colr = mix3(colr, [24, 25, 29], 0.45);    // dark basalt block
+      else if (fam > 0.58) colr = mix3(colr, [70, 78, 92], 0.30);    // cool slate block (desaturated)
+      // worn stone faces (lighter, slightly polished)
+      colr = mix3(colr, [168, 164, 156], clamp((bevel - 0.55) * 1.25, 0, 1) * (0.18 + 0.34 * tone));
+      // damp pools: darken & cool
+      const wet = smooth(0.50, 0.74, wetF[k] * 0.82 + mortar * 0.22);
+      colr = mix3(colr, [14, 17, 22], wet * 0.42 * bevel);
+      // moss growing in joints & damp stone
+      const moss = smooth(0.52, 0.82, mossF[k] * 0.78 + mortar * 0.5 + wet * 0.18) * (0.30 + 0.64 * mortar + 0.12 * (1 - bevel));
+      colr = mix3(colr, [44, 60, 36], clamp(moss, 0, 1) * 0.62);
+      // joints & chips
+      colr = mix3(colr, [12, 13, 17], clamp(mortar * 0.92 + chip * 0.38, 0, 1));
       ad[i] = colr[0]; ad[i + 1] = colr[1]; ad[i + 2] = colr[2]; ad[i + 3] = 255; i += 4;
-      ao[k] = clamp(1 - gutter * 0.75 - carve * 0.5 - (1 - slab) * 0.2 - moss * 0.1 - vn * 0.15, 0, 1);
-      rough[k] = clamp(0.74 + 0.12 * (nB - 0.5) + 0.14 * gutter + 0.1 * carve - 0.16 * raised + 0.08 * moss, 0.42, 0.98);
+      ao[k] = clamp(1 - mortar * 0.80 - (1 - bevel) * 0.18 - chip * 0.22 - moss * 0.10, 0, 1);
+      rough[k] = clamp(0.66 + 0.10 * (n2k - 0.5) + 0.22 * mortar + 0.12 * moss - 0.36 * wet - 0.10 * bevel, 0.14, 0.96);
       metal[k] = 0;
     }
   }
   ac.putImageData(ai, 0, 0);
-  return { key: 'cobble', label: 'Gothic Relief Paver', size: S, tile: 2.0, albedo: albedo, normal: normalCanvas(height, S, 17), orm: ormCanvas(ao, rough, metal, S) };
+  return { key: 'cobble', label: 'Wet Medieval Cobble', size: S, tile: 2.0, albedo: albedo, normal: normalCanvas(height, S, 20), orm: ormCanvas(ao, rough, metal, S) };
 };
 
 /* 3. forged dark iron (512) — tile 0.8 m */
@@ -1628,6 +1606,71 @@ export function fogTileCanvas(size) {
   return c;
 }
 
+/* puddle blob mask (256) — irregular soft-edged white blob; alpha = water mask */
+export function puddleBlobCanvas(size, seed) {
+  const S = size || 256, c = mkCanvas(S, S), ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.clearRect(0, 0, S, S);
+  const rnd = rng32(seed || 4242);
+  const src = mkCanvas(S, S), sc = src.getContext('2d', { willReadFrequently: true });
+  sc.fillStyle = '#fff';
+  sc.beginPath();
+  const n = 11;
+  for (let i = 0; i < n; i++) {
+    const a = i / n * TAU + (rnd() - 0.5) * 0.35;
+    const rr = S * (0.13 + rnd() * 0.11);
+    const cx = S / 2 + Math.cos(a) * S * (0.08 + rnd() * 0.10);
+    const cy = S / 2 + Math.sin(a) * S * (0.08 + rnd() * 0.10);
+    sc.moveTo(cx + rr, cy); sc.arc(cx, cy, rr, 0, TAU);
+  }
+  sc.arc(S / 2, S / 2, S * 0.20, 0, TAU);
+  sc.fill();
+  let blurred = false;
+  try {
+    ctx.filter = 'blur(' + Math.max(2, Math.round(S * 0.022)) + 'px)';
+    ctx.drawImage(src, 0, 0);
+    ctx.filter = 'none';
+    blurred = true;
+  } catch (e) { blurred = false; }
+  if (!blurred) ctx.drawImage(src, 0, 0);
+  // inner mask: keep the rim translucent & centre denser (wet rim → deeper centre)
+  ctx.globalCompositeOperation = 'destination-in';
+  const g = ctx.createRadialGradient(S / 2, S / 2, S * 0.12, S / 2, S / 2, S * 0.5);
+  g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.72, 'rgba(0,0,0,0.86)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+  ctx.globalCompositeOperation = 'source-over';
+  return c;
+}
+
+/* whole-plaza ground paint overlay (512) — large-scale damp stains, moss patches & worn pale dust.
+   mapped once across the plaza (non-repeating) so the 2 m tile grid never reads as a checkerboard. */
+export function groundOverlayCanvas(size, seed) {
+  const S = size || 512, sd = (seed || 7) | 0;
+  const wetF = fbmField(S, { cells: 4, oct: 5, gain: 0.55, seed: sd * 31 + 1 });
+  const mossF = fbmField(S, { cells: 6, oct: 5, gain: 0.56, seed: sd * 31 + 2 });
+  const dustF = fbmField(S, { cells: 3, oct: 4, gain: 0.55, seed: sd * 31 + 3 });
+  const c = mkCanvas(S, S), ctx = c.getContext('2d', { willReadFrequently: true }), img = ctx.createImageData(S, S), d = img.data;
+  let i = 0;
+  for (let y = 0; y < S; y++) {
+    const v = y / (S - 1) * 2 - 1;
+    for (let x = 0; x < S; x++) {
+      const u = x / (S - 1) * 2 - 1;
+      const k = y * S + x;
+      const edge = smooth(0.55, 1.0, Math.max(Math.abs(u), Math.abs(v)));
+      const wet = smooth(0.50, 0.76, wetF[k]);
+      const moss = smooth(0.54, 0.86, mossF[k] + edge * 0.30) * (0.30 + 0.70 * edge);
+      const dust = smooth(0.55, 0.84, dustF[k]) * (1 - edge * 0.5);
+      let r = 0, g = 0, b = 0, a = 0;
+      const over = function (cr, cg, cb, ca) { if (ca <= 0) return; const na = ca + a * (1 - ca); r = (cr * ca + r * a * (1 - ca)) / (na || 1); g = (cg * ca + g * a * (1 - ca)) / (na || 1); b = (cb * ca + b * a * (1 - ca)) / (na || 1); a = na; };
+      over(14, 18, 26, wet * 0.46);
+      over(56, 78, 44, moss * 0.52);
+      over(152, 148, 134, dust * 0.14);
+      d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = Math.round(clamp(a, 0, 1) * 255); i += 4;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
 /* flame tongue gradient texture (128×160) — additive flame card */
 export function flameCardCanvas() {
   const w = 128, h = 160, c = mkCanvas(w, h), ctx = c.getContext('2d', { willReadFrequently: true });
@@ -1751,5 +1794,5 @@ export default {
   TAU, DEG, clamp, lerp, smooth, mix3, easeInOut, easeOutCubic, fract, pulse, hash2, rng32, fbmField, mkCanvas, drawLayer, normalCanvas, ormCanvas, PartAssembler,
   TQ, setQuality, resetQuality, G_loft, G_lathe, G_loftZ, G_patch, G_sheet, G_band, G_extrude, G_roundBox, G_frame, G_tube, G_taper, G_sphere, G_rivet, G_torus, G_ico, G_plane, G_disc, G_box, G_cyl, scaleUV, place, orientRivet, mirrorGeoX, mergeGeos, geoStats, triStats, ellipsePts, bandRimPts, gothicArchPts,
   TownTex, TOWN_TEX_ORDER, getTownTexRecord, ensureTownTextures, getTownMaterial, setMaxAnisotropy,
-  radialGlowCanvas, softSparkCanvas, smokePuffCanvas, fogTileCanvas, flameCardCanvas, canvasTexture, ownedCanvasTexture, disposeObject
+  radialGlowCanvas, softSparkCanvas, smokePuffCanvas, fogTileCanvas, puddleBlobCanvas, groundOverlayCanvas, flameCardCanvas, canvasTexture, ownedCanvasTexture, disposeObject
 };

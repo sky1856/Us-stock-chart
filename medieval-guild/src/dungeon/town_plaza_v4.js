@@ -12,17 +12,19 @@ import {
   TAU, clamp, lerp, smooth, rng32, hash2, PartAssembler,
   G_loft, G_lathe, G_patch, G_sheet, G_extrude, G_roundBox, G_tube, G_taper,
   G_sphere, G_torus, G_ico, G_plane, G_disc, G_box, G_cyl, place, mergeGeos, geoStats, triStats,
-  getTownMaterial, fogTileCanvas, radialGlowCanvas, smokePuffCanvas, softSparkCanvas, flameCardCanvas, canvasTexture, disposeObject
+  getTownMaterial, fogTileCanvas, radialGlowCanvas, smokePuffCanvas, softSparkCanvas, flameCardCanvas, puddleBlobCanvas, groundOverlayCanvas, canvasTexture, ownedCanvasTexture, disposeObject
 } from './town_core_v4.js';
 
 export const PLAZA_SPEC = Object.freeze({
-  id: 'plaza_v4', title: '광장·바닥 v4.1',
-  parts: ['고딕 부조 돌바닥 타일 8×8(2m, 부조 콰트레포일) — 젖은 돌바닥(낮은 거칠기·환경 반사) + 물웅덩이 7',
+  id: 'plaza_v4', title: '광장·바닥 v4.2 원화풍',
+  parts: ['젖은 중세 코블 돌바닥 타일(2m, 6×5 러닝본드 · 슬레이트/사암/현무암 3계열 + 이끼·젖은 광택) — 타일별 4종 재질·회전·반전 분산',
+    '광장 전체 그라운드 페인트 오버레이(젖은 얼룩·이끼·마른 먼지, 비반복)',
+    '비 온 뒤 고인 물웅덩이 16 (불규칙 블롭 마스크 · 낮은 거칠기 환경 반사) + 젖은 테두리',
     '중앙 룬 분수/오벨리스크(팔각 3단 계단·성반·룬 띠·물줄기 4·부유 룬 고리 2·수정)',
     '바닥 룬 웨이포인트(청록 룬 원판·문양 고리·빛기둥·모서리 석주 4)',
     '천막 노점(줄무늬 차양·판매대·상품) + 모닥불 쉼터(장작불·통나무 의자)',
-    '다층 지면 안개 3레이어 + 안개구름 6', '떠오르는 불씨 파티클 120개'],
-  textures: ['cobble', 'ashlar', 'rune', 'brass', 'water', 'iron', 'oak', 'linen', 'clothCrimson'], embers: 120, fogLayers: 3, fountainRadius: 1.86
+    '엷은 지면 안개 1레이어 + 안개구름 3', '떠오르는 불씨 파티클 120개'],
+  textures: ['cobble', 'ashlar', 'rune', 'brass', 'water', 'iron', 'oak', 'linen', 'clothCrimson'], embers: 120, fogLayers: 1, puddles: 16, fountainRadius: 1.86
 });
 
 /* ─────────── FX textures ─────────── */
@@ -74,15 +76,16 @@ function plazaFxTex(kind) {
   return _pTex[kind];
 }
 
-/* per-tile UV: top face maps whole texture 0..1 (texture contains 2×2 slabs) */
-function floorTileGeo(w, h, d) {
+/* per-tile UV: top face maps whole texture 0..1 (2 m of wet cobble, 6×5 stones). mirror flips U to break the 2 m repeat */
+function floorTileGeo(w, h, d, mirror) {
   const g = G_box(w, h, d, { rawUV: true });
   const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+  const mu = mirror ? -1 : 1;
   for (let i = 0; i < p.count; i++) {
     const nx = Math.abs(n.getX(i)), ny = Math.abs(n.getY(i)), nz = Math.abs(n.getZ(i));
-    if (ny >= nx && ny >= nz) uv.setXY(i, p.getX(i) / w + 0.5, p.getZ(i) / d + 0.5);
-    else if (nx >= nz) uv.setXY(i, p.getY(i) / h + 0.30, p.getZ(i) / d + 0.30);
-    else uv.setXY(i, p.getX(i) / w + 0.30, p.getY(i) / h + 0.30);
+    if (ny >= nx && ny >= nz) uv.setXY(i, (p.getX(i) / w) * mu + 0.5, p.getZ(i) / d + 0.5);
+    else if (nx >= nz) uv.setXY(i, p.getY(i) / h + 0.30, (p.getZ(i) / d) * mu + 0.30);
+    else uv.setXY(i, (p.getX(i) / w) * mu + 0.30, p.getY(i) / h + 0.30);
   }
   return g;
 }
@@ -98,8 +101,9 @@ function polarBandUV(geo, rIn, rOut, uRep, v0, vSpan) {
 }
 
 /* ─────────── GPU point-sprite embers (rising sparks) ─────────── */
-function makePlazaEmbers(count, sizeScale) {
+function makePlazaEmbers(count, sizeScale, radius) {
   const N = count;
+  const RMAX = radius || 5.0;
   const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), size = new Float32Array(N), alpha = new Float32Array(N);
   const P = [];
   for (let i = 0; i < N; i++) P.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, sz: 0.1, r: 1, g: 0.7, b: 0.3, ph: i * 2.13, swirl: 0.2 + (i % 7) * 0.05 });
@@ -133,7 +137,7 @@ function makePlazaEmbers(count, sizeScale) {
   function spawn(p, salt) {
     const k0 = Math.floor(salt * 31) + spawnCount * 17;
     spawnCount++;
-    const a = hash2(k0, 1, 11) * TAU, rr = 0.45 + Math.pow(hash2(k0, 2, 13), 0.7) * 5.0;
+    const a = hash2(k0, 1, 11) * TAU, rr = 0.45 + Math.pow(hash2(k0, 2, 13), 0.7) * RMAX;
     p.x = Math.cos(a) * rr; p.z = Math.sin(a) * rr;
     p.y = 0.06 + hash2(k0, 3, 17) * 0.55 + (rr < 1.5 ? 0.3 * hash2(k0, 4, 19) : 0);
     p.vx = (hash2(k0, 5, 23) - 0.5) * 0.12; p.vz = (hash2(k0, 6, 29) - 0.5) * 0.12;
@@ -185,11 +189,17 @@ function makePlazaEmbers(count, sizeScale) {
    createPlaza
    ═══════════════════════════════════════════════════════════════ */
 export function createPlaza(opts = {}) {
-  const SIZE = opts.size || 16;           // plaza floor size (m) — 8×8 tiles of 2 m
-  const N = Math.round(SIZE / 2);
-  const HALF = SIZE / 2;
+  // v4.2 — 직사각 광장 지원: sizeX×sizeZ (기본은 size 정사각)
+  const SIZEX = opts.sizeX || opts.size || 16;
+  const SIZEZ = opts.sizeZ || opts.size || 16;
+  const NX = Math.round(SIZEX / 2), NZ = Math.round(SIZEZ / 2);
+  const HALFX = SIZEX / 2, HALFZ = SIZEZ / 2;
+  const SIZE = Math.max(SIZEX, SIZEZ);   // 안개 평면·불씨 반경 기준
   const mats = {
-    cobble: getTownMaterial('cobble', { name: 'plazaFloor', env: 0.95, ns: 1.45, rough: 0.56, color: 0xccd4e2 }),   // wet stone: 낮은 거칠기 + 높은 환경 반사 (젖은 돌바닥)
+    cobble: getTownMaterial('cobble', { name: 'plazaFloor', env: 1.05, ns: 1.6, rough: 0.62, color: 0xd8d6d0 }),      // 젖은 중세 코블: 낮은 거칠기 + 환경 반사
+    cobbleCool: getTownMaterial('cobble', { name: 'plazaFloorCool', env: 1.05, ns: 1.6, rough: 0.58, color: 0xbcc3d2 }),
+    cobbleWarm: getTownMaterial('cobble', { name: 'plazaFloorWarm', env: 1.0, ns: 1.55, rough: 0.60, color: 0xdccdb2 }),
+    cobbleMoss: getTownMaterial('cobble', { name: 'plazaFloorMoss', env: 0.85, ns: 1.5, rough: 0.70, color: 0xa8b096 }),
     cobbleDark: getTownMaterial('cobble', { name: 'plazaCurb', env: 0.22, ns: 1.2, color: 0x8e94a6 }),
     ashlar: getTownMaterial('ashlar', { name: 'plazaStone', env: 0.32, ns: 1.15, color: 0xd8dce8 }),
     ashlarDark: getTownMaterial('ashlar', { name: 'plazaStoneDark', env: 0.24, ns: 1.1, color: 0x8e94a2 }),
@@ -202,8 +212,16 @@ export function createPlaza(opts = {}) {
     linen: getTownMaterial('linen', { name: 'plazaLinen', env: 0.16, ns: 1.0 }),
     clothCrimson: getTownMaterial('clothCrimson', { name: 'plazaClothDS', env: 0.18, ns: 1.0, side: THREE.DoubleSide })
   };
-  const puddleMat = new THREE.MeshStandardMaterial({ name: 'plaza_puddle', color: 0x0d131d, roughness: 0.04, metalness: 0.55, envMapIntensity: 1.8, transparent: true, opacity: 0.80 });
+  // 빗물 웅덩이 — 반사 거울면(금속성 낮은 거칠기) + 어두운 축축한 테두리
+  const puddleMat = new THREE.MeshStandardMaterial({ name: 'plaza_puddle', color: 0xa6bcd2, roughness: 0.05, metalness: 0.86, envMapIntensity: 2.5, transparent: true, opacity: 0.80, depthWrite: false });
   puddleMat.userData.ownMaterial = true;
+  mats.puddle = puddleMat;
+  const puddleRimMat = new THREE.MeshStandardMaterial({ name: 'plaza_puddle_rim', color: 0x0c1119, roughness: 0.30, metalness: 0.35, envMapIntensity: 1.0, transparent: true, opacity: 0.50, depthWrite: false });
+  puddleRimMat.userData.ownMaterial = true;
+  mats.puddleRim = puddleRimMat;
+  const puddleTex = ownedCanvasTexture(puddleBlobCanvas(256, 4242), false);
+  puddleTex.wrapS = puddleTex.wrapT = THREE.ClampToEdgeWrapping;
+  puddleMat.map = puddleTex; puddleRimMat.map = puddleTex;
   mats.puddle = puddleMat;
   const waterMat = getTownMaterial('water', { name: 'plazaWater', env: 1.15, ns: 1.25, transparent: true, opacity: 0.88, color: 0xc8ecff, emissive: 0x1c5a72, emissiveBoost: 0.55 });
   mats.water = waterMat;
@@ -212,36 +230,42 @@ export function createPlaza(opts = {}) {
   const statSum = { tris: 0, verts: 0, meshes: 0 };
   function buildInto(pa, grp, prefix) { const st = pa.build(grp, { prefix: prefix }); statSum.tris += st.tris; statSum.verts += st.verts; statSum.meshes += st.meshes; return st; }
 
-  /* ── A. 바닥 — 고딕 부조 돌바닥 타일 + 테두리 연석 + 룬 메달리온 ── */
+  /* ── A. 바닥 — 젖은 중세 코블 돌바닥 타일 + 테두리 연석 + 룬 메달리온 + 빗물 웅덩이 ── */
   const floorG = new THREE.Group(); floorG.name = 'Plaza_Floor'; group.add(floorG);
   const FA = new PartAssembler(mats);
   {
     // dark base slab under tile gaps
-    FA.add('ashlarDark', place(G_box(SIZE + 0.5, 0.30, SIZE + 0.5, { tile: 2.0 }), 0, -0.235, 0), '바닥 기초 암반');
-    const TW = 2.0, GAP = 0.055, TS = TW - GAP, TH = 0.10;
+    FA.add('ashlarDark', place(G_box(SIZEX + 0.5, 0.30, SIZEZ + 0.5, { tile: 2.0 }), 0, -0.235, 0), '바닥 기초 암반');
+    const TW = 2.0, GAP = 0.001, TS = TW - GAP, TH = 0.10;
     let tiles = 0;
-    for (let iz = 0; iz < N; iz++) {
-      for (let ix = 0; ix < N; ix++) {
-        const cx = -HALF + TW * (ix + 0.5), cz = -HALF + TW * (iz + 0.5);
+    for (let iz = 0; iz < NZ; iz++) {
+      for (let ix = 0; ix < NX; ix++) {
+        const cx = -HALFX + TW * (ix + 0.5), cz = -HALFZ + TW * (iz + 0.5);
         const rr = Math.hypot(cx, cz);
         if (rr < 1.72) continue; // covered by the fountain steps
-        const g = floorTileGeo(TS, TH, TS);
-        const rot = Math.floor(hash2(ix, iz, 311) * 4) * Math.PI / 2;
-        if (rot) g.rotateY(rot);
-        g.translate(cx, -TH / 2 + (hash2(ix, iz, 313) - 0.5) * 0.008, cz);
-        FA.add('cobble', g, '고딕 부조 바닥 타일');
+        // v4.2b — 텍스처가 타일링되므로 회전·반전 없이 그대로 이어 붙는다: 2m 격자 이음매가 사라지고 코블 줄눈이 연속된다
+        const g = floorTileGeo(TS, TH, TS, false);
+        g.translate(cx, -TH / 2 + (hash2(ix, iz, 313) - 0.5) * 0.004, cz);
+        // 타일별 재질 분산 — 가장자리로 갈수록 이끼·짙은 톤이 늘어나 중심/외곽에 밀도 차를 준다
+        const edgeF = Math.max(Math.abs(cx) / HALFX, Math.abs(cz) / HALFZ);
+        const hs = hash2(ix, iz, 317);
+        let tkey = 'cobble';
+        if (hs > 0.88) tkey = 'cobbleWarm';
+        else if (hs > 0.75) tkey = 'cobbleCool';
+        if (hs < 0.06 + edgeF * 0.26) tkey = 'cobbleMoss';
+        FA.add(tkey, g, '젖은 중세 코블 바닥 타일');
         tiles++;
       }
     }
     FA.userDataTiles = tiles;
-    // perimeter curb (ashlar blocks) + inner thin border strip
+    // perimeter curb (ashlar blocks)
     for (const s of [-1, 1]) {
-      FA.add('ashlar', place(G_box(SIZE + 0.72, 0.26, 0.36, { tile: 1.4 }), 0, -0.02, s * (HALF + 0.18)), '광장 연석');
-      FA.add('ashlar', place(G_box(0.36, 0.26, SIZE + 0.72, { tile: 1.4 }), s * (HALF + 0.18), -0.02, 0), '광장 연석');
+      FA.add('ashlar', place(G_box(SIZEX + 0.72, 0.26, 0.36, { tile: 1.4 }), 0, -0.02, s * (HALFZ + 0.18)), '광장 연석');
+      FA.add('ashlar', place(G_box(0.36, 0.26, SIZEZ + 0.72, { tile: 1.4 }), s * (HALFX + 0.18), -0.02, 0), '광장 연석');
     }
     // corner bollards (short rune posts)
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      const bx = sx * (HALF + 0.10), bz = sz * (HALF + 0.10);
+      const bx = sx * (HALFX + 0.10), bz = sz * (HALFZ + 0.10);
       FA.add('ashlar', place(G_cyl(0.19, 0.24, 0.62, 8, { tile: 1.2 }), bx, 0.31, bz, 0, Math.PI / 8), '모서리 룬 기둥');
       FA.add('rune', place(G_cyl(0.175, 0.19, 0.20, 8, { tile: 0.8 }), bx, 0.46, bz, 0, Math.PI / 8), '모서리 룬 띠');
       FA.add('brass', place(G_sphere(0.09, 10, 8), bx, 0.70, bz), '모서리 황동 구슬');
@@ -261,17 +285,37 @@ export function createPlaza(opts = {}) {
       FA.add('brass', place(G_torus(2.33, 0.024, 6, 72), 0, 0.012, 0, Math.PI / 2), '메달리온 황동 인레이 1');
       FA.add('brass', place(G_torus(2.71, 0.020, 6, 72), 0, 0.012, 0, Math.PI / 2), '메달리온 황동 인레이 2');
     }
-    // 젖은 돌바닥 물웅덩이 (반사 데칼)
-    const puddles = [[-2.95, 2.25, 0.80, 1.55], [2.70, -2.55, 0.92, 1.35], [-0.85, -3.05, 0.62, 1.6], [1.05, 3.25, 0.80, 1.3], [-3.35, -1.15, 0.66, 1.45], [0.95, -4.05, 0.58, 1.5], [3.55, -0.55, 0.5, 1.4]];
+    // 빗물 웅덩이 — 불규칙 블롭(반사) + 축축한 테두리. [x, z, w, h, rot]
+    const puddles = [
+      [-3.85, 2.95, 2.30, 1.55, 0.40], [3.45, -3.40, 2.50, 1.75, 1.10], [-1.15, -4.05, 1.95, 1.40, 2.00], [1.40, 4.30, 2.10, 1.45, 0.70],
+      [-4.45, -1.55, 1.85, 1.30, 0.20], [1.30, -5.35, 1.75, 1.25, 1.60], [4.70, -0.75, 1.65, 1.20, 2.40],
+      [-8.80, 5.70, 2.70, 1.75, 0.50], [9.30, -6.30, 2.80, 1.80, 1.30], [-10.6, -9.10, 2.45, 1.60, 0.90], [11.2, 8.40, 2.60, 1.70, 0.10],
+      [6.50, 11.4, 2.40, 1.55, 2.20], [-7.30, 12.2, 2.50, 1.60, 1.90], [-14.8, 2.90, 2.70, 1.75, 0.80], [15.3, 2.30, 2.70, 1.75, 2.60], [3.20, -10.6, 2.30, 1.50, 0.30]
+    ];
     for (let i = 0; i < puddles.length; i++) {
       const pz = puddles[i];
-      const pg = G_disc(pz[2], 22);
-      pg.rotateX(-Math.PI / 2); pg.scale(pz[3], 1, 1); pg.rotateY(i * 1.1); pg.translate(pz[0], 0.007, pz[1]);
-      FA.add('puddle', pg, '젖은 돌바닥 물웅덩이');
+      // 테두리(살짝 크게, 아래) → 반사면(위)
+      for (const pass of [0, 1]) {
+        const pg = new THREE.PlaneGeometry(pass ? pz[2] : pz[2] * 1.22, pass ? pz[3] : pz[3] * 1.24, 1, 1);
+        pg.rotateX(-Math.PI / 2); pg.rotateY(pz[4]); pg.translate(pz[0], pass ? 0.011 : 0.007, pz[1]);
+        FA.add(pass ? 'puddle' : 'puddleRim', pg, pass ? '빗물 웅덩이 반사면' : '빗물 웅덩이 젖은 테두리');
+      }
     }
   }
   buildInto(FA, floorG, 'PlazaFloor');
+  // 투명 레이어 그리기 순서: 그라운드 오버레이(1) → 젖은 테두리(2) → 물웅덩이 반사면(3) → 안개(5+)
+  floorG.children.forEach(function (ch) { const k = ch.userData && ch.userData.matKey; if (k === 'puddle') ch.renderOrder = 3; else if (k === 'puddleRim') ch.renderOrder = 2; });
   const tileCount = FA.userDataTiles;
+  // 광장 전체 그라운드 페인트 오버레이(비반복) — 젖은 얼룩·이끼·마른 먼지로 2m 타일 격자감을 지운다
+  {
+    const ovTex = ownedCanvasTexture(groundOverlayCanvas(512, 42), true);
+    ovTex.wrapS = ovTex.wrapT = THREE.ClampToEdgeWrapping;
+    const ovMat = new THREE.MeshStandardMaterial({ name: 'plaza_overlay', map: ovTex, transparent: true, roughness: 0.85, metalness: 0.0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    ovMat.userData.ownMaterial = true;
+    const ov = new THREE.Mesh(new THREE.PlaneGeometry(SIZEX - 0.06, SIZEZ - 0.06, 1, 1), ovMat);
+    ov.rotation.x = -Math.PI / 2; ov.position.y = 0.006; ov.renderOrder = 1; ov.name = 'Plaza_GroundOverlay';
+    floorG.add(ov);
+  }
 
   /* ── B. 중앙 룬 분수 / 오벨리스크 ── */
   const fountainG = new THREE.Group(); fountainG.name = 'Plaza_RuneFountain'; group.add(fountainG);
@@ -399,21 +443,19 @@ export function createPlaza(opts = {}) {
   const runeLight = new THREE.PointLight(0xffc070, 24, 15, 1.7); runeLight.position.set(0, 3.3, 0); runeLight.name = 'Plaza_RuneLight'; fountainG.add(runeLight);
   const waterLight = new THREE.PointLight(0x6fc8e8, 6, 6, 2.0); waterLight.position.set(0, 1.35, 0); waterLight.name = 'Plaza_WaterLight'; fountainG.add(waterLight);
 
-  /* ── C. 다층 지면 안개 (3 레이어 + 안개구름 6) ── */
+  /* ── C. 얇은 지면 안개 (1 레이어 + 안개구름 3) — v4.2: 돌바닥이 선명하게 보이도록 엷고 낮게 ── */
   const fogG = new THREE.Group(); fogG.name = 'Plaza_GroundFog'; group.add(fogG);
   const fogLayers = [];
   const fogDefs = [
-    { y: 0.055, rep: 3.2, rot: 0.0, op: 0.30, speed: [0.006, 0.004] },
-    { y: 0.21, rep: 2.5, rot: 0.5, op: 0.20, speed: [-0.009, 0.006] },
-    { y: 0.42, rep: 1.9, rot: -0.35, op: 0.13, speed: [0.012, -0.007] }
+    { y: 0.035, rep: 3.6, rot: 0.0, op: 0.095, speed: [0.006, 0.004] }
   ];
   for (let i = 0; i < fogDefs.length; i++) {
     const fd = fogDefs[i];
     const tex = plazaFxTex('fog').clone(); tex.userData = Object.assign({}, tex.userData, { ownTexture: true }); tex.needsUpdate = true; // clone 은 인스턴스 소유(렌더러 재진입 시 disposeObject 가 해제)
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(fd.rep, fd.rep); tex.offset.set(i * 0.31, i * 0.17);
-    const m = new THREE.MeshBasicMaterial({ map: tex, color: 0xaebbd8, transparent: true, opacity: fd.op, depthWrite: false, side: THREE.DoubleSide });
+    const m = new THREE.MeshBasicMaterial({ map: tex, color: 0x7f90ac, transparent: true, opacity: fd.op, depthWrite: false, side: THREE.DoubleSide });
     m.userData.ownMaterial = true;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(SIZE + 2.6, SIZE + 2.6, 1, 1), m);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(SIZEX + 2.6, SIZEZ + 2.6, 1, 1), m);
     mesh.rotation.x = -Math.PI / 2; mesh.rotation.z = fd.rot; mesh.position.y = fd.y; mesh.renderOrder = 5 + i;
     mesh.name = 'Plaza_FogLayer_' + i; fogG.add(mesh);
     fogLayers.push({ mesh, mat: m, tex, baseOp: fd.op, speed: fd.speed, off: [i * 0.31, i * 0.17] });
@@ -421,20 +463,19 @@ export function createPlaza(opts = {}) {
   const fogPuffs = [];
   {
     const puffDefs = [
-      [-4.8, 0.55, -3.6, 3.4, 0.13], [4.2, 0.45, -4.4, 3.0, 0.12], [5.3, 0.6, 2.9, 3.6, 0.13],
-      [-5.2, 0.5, 3.3, 3.2, 0.12], [0.4, 0.95, 4.9, 2.8, 0.10], [-1.8, 0.9, -5.2, 2.9, 0.10]
+      [-11.2, 0.35, -8.4, 5.2, 0.065], [10.4, 0.30, -7.6, 4.8, 0.06], [8.6, 0.38, 8.4, 5.0, 0.065]
     ];
     for (let i = 0; i < puffDefs.length; i++) {
       const pd = puffDefs[i];
-      const m = new THREE.SpriteMaterial({ map: plazaFxTex('smoke'), color: 0xb6c2dc, transparent: true, opacity: pd[4], depthWrite: false });
-      const sp = new THREE.Sprite(m); sp.position.set(pd[0], pd[1], pd[2]); sp.scale.set(pd[3], pd[3] * 0.55, 1); sp.name = 'Plaza_FogPuff_' + i; sp.renderOrder = 8;
+      const m = new THREE.SpriteMaterial({ map: plazaFxTex('smoke'), color: 0x8a97b4, transparent: true, opacity: pd[4], depthWrite: false });
+      const sp = new THREE.Sprite(m); sp.position.set(pd[0], pd[1], pd[2]); sp.scale.set(pd[3], pd[3] * 0.42, 1); sp.name = 'Plaza_FogPuff_' + i; sp.renderOrder = 8;
       fogG.add(sp); fogPuffs.push({ spr: sp, x: pd[0], z: pd[2], baseOp: pd[4], ph: i * 1.3 });
     }
   }
 
   /* ── D. 떠오르는 불씨 파티클 120개 ── */
   const EMBER_COUNT = 120;
-  const embers = makePlazaEmbers(EMBER_COUNT, 300);
+  const embers = makePlazaEmbers(EMBER_COUNT, 300, SIZE * 0.21);
   embers.points.renderOrder = 12;
   group.add(embers.points);
 
@@ -678,7 +719,7 @@ export function createPlaza(opts = {}) {
   const handle = {
     group, name: 'plaza_v4', spec: PLAZA_SPEC,
     stats: triStats(group),
-    counts: { tiles: tileCount, embers: EMBER_COUNT, fogLayers: fogLayers.length, fogPuffs: fogPuffs.length, streams: 4, runeRings: runeRings.length, waypoint: 1, campfire: 1, puddles: 7 },
+    counts: { tiles: tileCount, embers: EMBER_COUNT, fogLayers: fogLayers.length, fogPuffs: fogPuffs.length, streams: 4, runeRings: runeRings.length, waypoint: 1, campfire: 1, puddles: 16 },
     lights: [
       { light: runeLight, base: runeLight.intensity, kind: 'rune' },
       { light: waterLight, base: waterLight.intensity, kind: 'water' },
@@ -731,16 +772,22 @@ export function createOuterScenery(opts = {}) {
     }
   }
   // arc from right side → back → left side (front-right camera sector kept clear)
-  for (let k = 0; k < 26; k++) {
-    const a = 1.45 + (k / 25) * 4.15 + (rng() - 0.5) * 0.06;
-    const rr = 10.4 + rng() * 5.2 + (k % 3 === 0 ? 2.2 : 0);
+  const innerR = opts.innerRadius === undefined ? 10.4 : opts.innerRadius;
+  const spreadR = opts.spread === undefined ? 5.2 : opts.spread;
+  const farR = opts.farInner === undefined ? 17 : opts.farInner;
+  const farSpreadR = opts.farSpread === undefined ? 5 : opts.farSpread;
+  const nearCount = opts.count === undefined ? 26 : opts.count;
+  const farCount = opts.farCount === undefined ? 10 : opts.farCount;
+  for (let k = 0; k < nearCount; k++) {
+    const a = 1.45 + (k / Math.max(1, nearCount - 1)) * 4.15 + (rng() - 0.5) * 0.06;
+    const rr = innerR + rng() * spreadR + (k % 3 === 0 ? 2.2 : 0);
     const x = Math.sin(a) * rr, z = Math.cos(a) * rr;
     addPine(x, z, 0.78 + rng() * 0.5, 4.3 + rng() * 2.6);
   }
   // a few far smaller pines filling the back horizon
-  for (let k = 0; k < 10; k++) {
-    const a = 1.9 + (k / 9) * 3.3 + (rng() - 0.5) * 0.08;
-    const rr = 17 + rng() * 5;
+  for (let k = 0; k < farCount; k++) {
+    const a = 1.9 + (k / Math.max(1, farCount - 1)) * 3.3 + (rng() - 0.5) * 0.08;
+    const rr = farR + rng() * farSpreadR;
     addPine(Math.sin(a) * rr, Math.cos(a) * rr, 0.9 + rng() * 0.5, 5.2 + rng() * 2.4);
   }
   pa.build(group, { prefix: 'Scenery' });

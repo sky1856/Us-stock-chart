@@ -674,38 +674,39 @@ export function clearTargetForRun(run) {
 /* ── 아르덴 성 거점 마을(floor 0) — 트리스트럼/로그 캠프식 3D 허브 ─────
    걸어 다가가거나 라벨을 클릭해 상호작용한다. ── */
 export const VILLAGE_FACILITIES = Object.freeze([
-  Object.freeze({ id: 'forge', name: '대장간', sub: '장비 · 분해', icon: '🔨', x: -9.5, z: -4.5, r: 1.5, hint: '장비 상점 · 장착 · 분해' }),
-  Object.freeze({ id: 'alchemist', name: '연금술사', sub: '물약 노점', icon: '⚗', x: 8.5, z: -5, r: 1.3, hint: '물약 보충 · 전투 영약' }),
-  Object.freeze({ id: 'merchant', name: '상인 거래소', sub: '세계지도 무역', icon: '⚖', x: 10.5, z: 4.5, r: 1.7, hint: '세계지도 · 시세 · 빚 상환' }),
-  Object.freeze({ id: 'board', name: '길드 의뢰 게시판', sub: '현상수배 · 유적 · 호위', icon: '📜', x: -10, z: 5.5, r: 1.2, hint: '길드 의뢰 수락 · 보상 정산' }),
-  Object.freeze({ id: 'campfire', name: '모닥불 & 여관', sub: '휴식 · 동료 대화', icon: '🔥', x: -3.5, z: 6.5, r: 1.4, hint: '파티 회복 · 동료들의 조언' }),
-  Object.freeze({ id: 'merc', name: '용병 길드', sub: '선술집 · 동료 영입', icon: '🛡', x: -5.5, z: -7.2, r: 1.4, hint: '용병 영입 · 동행 편성 (최대 3인)' }),
-  Object.freeze({ id: 'portal', name: '심연의 규열 포탈', sub: '지하묘지 · 피의 회랑 · 보스 레이드', icon: '🌀', x: 0, z: -8.5, r: 2.0, hint: '1·2·3층 심연으로 진입 · 타운 포탈 복귀' }),
+  // v4.2 — 마을 1.3배 확장(성벽 ±21×±16.8 · 광장 42×32m)에 맞춰 시설 앵커를 중심(분수) 기준 균등 확장.
+  Object.freeze({ id: 'forge', name: '대장간', sub: '장비 · 분해', icon: '🔨', x: -12.35, z: -5.85, r: 1.5, hint: '장비 상점 · 장착 · 분해' }),
+  Object.freeze({ id: 'alchemist', name: '연금술사', sub: '물약 노점', icon: '⚗', x: 11.05, z: -6.5, r: 1.3, hint: '물약 보충 · 전투 영약' }),
+  Object.freeze({ id: 'merchant', name: '상인 거래소', sub: '세계지도 무역', icon: '⚖', x: 13.65, z: 5.85, r: 1.7, hint: '세계지도 · 시세 · 빚 상환' }),
+  Object.freeze({ id: 'board', name: '길드 의뢰 게시판', sub: '현상수배 · 유적 · 호위', icon: '📜', x: -13.0, z: 7.15, r: 1.2, hint: '길드 의뢰 수락 · 보상 정산' }),
+  Object.freeze({ id: 'campfire', name: '모닥불 & 여관', sub: '휴식 · 동료 대화', icon: '🔥', x: -4.55, z: 8.45, r: 1.4, hint: '파티 회복 · 동료들의 조언' }),
+  Object.freeze({ id: 'merc', name: '용병 길드', sub: '선술집 · 동료 영입', icon: '🛡', x: -7.15, z: -9.36, r: 1.4, hint: '용병 영입 · 동행 편성 (최대 3인)' }),
+  Object.freeze({ id: 'portal', name: '심연의 규열 포탈', sub: '지하묘지 · 피의 회랑 · 보스 레이드', icon: '🌀', x: 0, z: -11.05, r: 2.0, hint: '1·2·3층 심연으로 진입 · 타운 포탈 복귀' }),
   // Batch 4 — 정본 4차 거점 신규 시설(투기장 · 마을 창고 · 호라드릭 큐브 · 유물 감정소)
-  Object.freeze({ id: 'arena', name: '투기장', sub: '3:3 라이벌 결투', icon: '⚔', x: -12.5, z: -8.5, r: 1.5, hint: '투기장 — ELO 등급 · 연승 · 명예훈장' }),
-  Object.freeze({ id: 'stash', name: '마을 창고', sub: '전설 장비 보관', icon: '🧰', x: 12.5, z: -8.5, r: 1.4, hint: '마을 창고 상자 — 전설 장비 보관·인출' }),
-  Object.freeze({ id: 'cube', name: '호라드릭 큐브', sub: '룬 · 보석 · 물약 조합', icon: '🧊', x: 12.0, z: 9.0, r: 1.4, hint: '호라드릭 큐브 — 3→1 조합' }),
-  Object.freeze({ id: 'appraise', name: '유물 감정소', sub: '미확인 유물 감정', icon: '🔍', x: -12.5, z: 8.5, r: 1.4, hint: '유물 감정 — 등급·축복 또는 저주' }),
+  Object.freeze({ id: 'arena', name: '투기장', sub: '3:3 라이벌 결투', icon: '⚔', x: -16.25, z: -11.05, r: 1.5, hint: '투기장 — ELO 등급 · 연승 · 명예훈장' }),
+  Object.freeze({ id: 'stash', name: '마을 창고', sub: '전설 장비 보관', icon: '🧰', x: 16.25, z: -11.05, r: 1.4, hint: '마을 창고 상자 — 전설 장비 보관·인출' }),
+  Object.freeze({ id: 'cube', name: '호라드릭 큐브', sub: '룬 · 보석 · 물약 조합', icon: '🧊', x: 15.6, z: 11.7, r: 1.4, hint: '호라드릭 큐브 — 3→1 조합' }),
+  Object.freeze({ id: 'appraise', name: '유물 감정소', sub: '미확인 유물 감정', icon: '🔍', x: -16.25, z: 11.05, r: 1.4, hint: '유물 감정 — 등급·축복 또는 저주' }),
   // Batch 5 — 잿빛 성문 & 웨이포인트: 야외 사냥 필드(3바이옴)로 출정
-  Object.freeze({ id: 'gate', name: '잿빛 성문', sub: '야외 사냥 필드 · 웨이포인트', icon: '⛩', x: -11.8, z: 1.0, r: 2.0, hint: '성문 — 야외 사냥 필드(피의 황야 · 저주받은 숲 · 지옥 성채 황무지)로 출정' }),
+  Object.freeze({ id: 'gate', name: '잿빛 성문', sub: '야외 사냥 필드 · 웨이포인트', icon: '⛩', x: -16.45, z: 1.3, r: 2.0, hint: '성문 — 야외 사냥 필드(피의 황야 · 저주받은 숲 · 지옥 성채 황무지)로 출정' }),
 ]);
 
 export const VILLAGE = Object.freeze({
   floor: 0, id: 'village', name: '아르덴 성 거점', en: 'ARDEN SAFEHAVEN', sub: '잿빛 길드의 캠프', theme: 'village', clearOn: 'none', isBoss: false, isVillage: true,
-  bounds: Object.freeze({ x: 16, z: 12.5 }), playerStart: Object.freeze({ x: 0, z: 5.6 }), portal: null,
+  bounds: Object.freeze({ x: 20.8, z: 16.0 }), playerStart: Object.freeze({ x: 0, z: 7.3 }), portal: null,
   obstacles: Object.freeze([
     Object.freeze({ x: 0, z: 0.5, r: 2.1 }), // 분수대
-    Object.freeze({ x: -9.5, z: -4.5, r: 1.4 }), // 대장jalgan
-    Object.freeze({ x: 8.5, z: -5, r: 1.2 }), // 연금술사
-    Object.freeze({ x: 10.5, z: 4.5, r: 1.6 }), // 상인 마차
-    Object.freeze({ x: -10, z: 5.5, r: 1.0 }), // 의뢰 게시판
-    Object.freeze({ x: -3.5, z: 6.5, r: 1.1 }), // 모닥불
-    Object.freeze({ x: -5.5, z: -7.2, r: 1.3 }), // 용병 길드 선술집
-    Object.freeze({ x: 0, z: -8.5, r: 1.9 }), // 심연 포탈
-    Object.freeze({ x: -12.5, z: -8.5, r: 1.5 }), // Batch 4 투기장
-    Object.freeze({ x: 12.5, z: -8.5, r: 1.4 }), // Batch 4 마을 창고
-    Object.freeze({ x: 12.0, z: 9.0, r: 1.4 }), // Batch 4 호라드릭 큐브
-    Object.freeze({ x: -12.5, z: 8.5, r: 1.4 }), // Batch 4 유물 감정소
+    Object.freeze({ x: -12.35, z: -5.85, r: 1.5 }), // 대장간
+    Object.freeze({ x: 11.05, z: -6.5, r: 1.3 }), // 연금술사
+    Object.freeze({ x: 13.65, z: 5.85, r: 1.8 }), // 상인 마차
+    Object.freeze({ x: -13.0, z: 7.15, r: 1.1 }), // 의뢰 게시판
+    Object.freeze({ x: -4.55, z: 8.45, r: 1.2 }), // 모닥불
+    Object.freeze({ x: -7.15, z: -9.36, r: 1.4 }), // 용병 길드 선술집
+    Object.freeze({ x: 0, z: -11.05, r: 2.0 }), // 심연 포탈
+    Object.freeze({ x: -16.25, z: -11.05, r: 1.6 }), // Batch 4 투기장
+    Object.freeze({ x: 16.25, z: -11.05, r: 1.5 }), // Batch 4 마을 창고
+    Object.freeze({ x: 15.6, z: 11.7, r: 1.5 }), // Batch 4 호라드릭 큐브
+    Object.freeze({ x: -16.25, z: 11.05, r: 1.5 }), // Batch 4 유물 감정소
   ]),
   spawns: Object.freeze([]),
 });
