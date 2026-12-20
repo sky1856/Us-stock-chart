@@ -225,7 +225,7 @@ def run_view(p, base, name, vw, vh, mobile):
     pg.wait_for_timeout(350)
     f['villageCheck'] = pg.evaluate("(() => { const S=window.__SW; const r=S.state.rpg && S.state.rpg.dungeon ? S.state.rpg.dungeon.activeRun : null; return {phase:S.state.phase, floor:r?r.floor:null, labels:document.querySelectorAll('#dgVLabels .dg-vlabel').length, modalHidden:document.getElementById('dgModal').hidden, nav: S.dungeon.navState ? S.dungeon.navState() : null}; })()")
     # 시설 앞으로 이동시켜 카메라를 정착시킨 뒤, 그 시설 라벨이 실제로 눌리는지(hit) 확인하고 고른다.
-    FAC_ANCHORS = [('forge', -12.35, -5.85), ('board', -13.0, 7.15), ('arena', -16.25, -11.05), ('stash', 16.25, -11.05), ('cube', 15.6, 11.7), ('appraise', -16.25, 11.05)]
+    FAC_ANCHORS = [('forge', -10.8, -5.9), ('board', -13.2, 11.2), ('arena', 7.5, -16.5), ('stash', 16.0, -16.8), ('cube', 19.0, 10.2), ('appraise', -17.2, 13.0)]
     DRAWER_TAB = {'forge': 'equip', 'board': 'guild', 'arena': 'adventure', 'stash': 'adventure', 'cube': 'adventure', 'appraise': 'adventure'}
     target = None
     f['labelTry'] = []
@@ -286,7 +286,7 @@ def run_view(p, base, name, vw, vh, mobile):
             pg.wait_for_timeout(250)
     # [상호작용] 버튼 — 대장간 앞으로 이동시켜 근접 상태를 만든 뒤, 같은 상태에서 바로 탭한다.
     vr = pg.evaluate("""() => { const d=window.__SW.dungeon; if (!d || !d.setPlayerPos) return null;
-        d.clearNavTarget && d.clearNavTarget(); d.setPlayerPos(-12.35, -5.85 + 2.3); d.simulate(0.08);
+        d.clearNavTarget && d.clearNavTarget(); d.setPlayerPos(-10.8, -5.9 + 1.6); d.simulate(0.08);
         const b=document.getElementById('dgVillageAct'); const r=b.getBoundingClientRect(); const cx=r.x+r.width/2, cy=r.y+r.height/2;
         const top=document.elementFromPoint(cx, cy);
         const cs=getComputedStyle(b); const rt=document.getElementById('dungeon');

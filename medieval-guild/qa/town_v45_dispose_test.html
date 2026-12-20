@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>다크 솔트 — 큰 실사 마을 v4.5 dispose 단위 테스트</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0b0c10; color: #e8dcc3; padding: 16px; }
+  .pass { color: #8fd18a; } .fail { color: #e07a6a; }
+  li { margin: 4px 0; font-size: 13px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../vendor/three/three.module.min.js",
+    "three/addons/": "../vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<h1>다크 솔트 — 큰 실사 마을 v4.5(town_v45) dispose 단위 테스트</h1>
+<p id="summary">실행 중…</p>
+<ul id="list"></ul>
+<script type="module">
+  import * as THREE from 'three';
+  import { createLargeTown, TOWN_V45_SPEC } from '../src/dungeon/town_v45.js';
+
+  window.__TV45 = { done: false, results: [], report: 'RUNNING' };
+  const results = [];
+  const check = (name, cond, detail) => results.push({ name, ok: !!cond, detail: detail || '' });
+
+  /* 인스턴스가 소유한 자원(지오메트리 · own 재질 · own 텍스처)의 dispose 호출 횟수를 센다.
+     공유 캐시(getTownMaterial) 재질은 userData.ownMaterial 이 없어 해제 대상이 아니다(0회여야 한다). */
+  function arm(handle) {
+    const seenG = new Set(), seenM = new Set(), seenT = new Set();
+    const counts = { geometry: 0, ownMat: 0, sharedMat: 0, ownTex: 0 };
+    let geo = 0, ownM = 0, sharedM = 0, ownT = 0;
+    const TEX_SLOTS = ['map', 'alphaMap', 'aoMap', 'bumpMap', 'displacementMap', 'emissiveMap', 'envMap', 'lightMap', 'metalnessMap', 'normalMap', 'roughnessMap', 'specularMap'];
+    const wrap = (obj, kind) => { if (!obj || typeof obj.dispose !== 'function') return; const orig = obj.dispose.bind(obj); obj.dispose = function () { counts[kind] += 1; return orig(); }; };
+    handle.group.traverse((o) => {
+      if (o.isMesh || o.isPoints || o.isLine || o.isSprite) {
+        // Sprite 는 three.js 내부 공유 정적 지오메트리를 쓰므로 지오메트리 해제 대상이 아니다(disposeObject 와 동일 규칙)
+        const g = o.isSprite ? null : o.geometry;
+        if (g && !seenG.has(g)) { seenG.add(g); if (!(g.userData && g.userData.keepGeo) && !(o.userData && o.userData.keepGeo)) { geo += 1; wrap(g, 'geometry'); } }
+        const ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+        for (const m of ms) {
+          if (!m || seenM.has(m)) continue;
+          seenM.add(m);
+          const own = !!(m.isSpriteMaterial) || !!(m.userData && m.userData.ownMaterial) || !!(o.userData && o.userData.ownMaterial);
+          if (own) { ownM += 1; wrap(m, 'ownMat'); } else { sharedM += 1; wrap(m, 'sharedMat'); }
+          for (const k of TEX_SLOTS) {
+            const t = m[k];
+            if (t && t.isTexture && t.userData && t.userData.ownTexture && !seenT.has(t)) { seenT.add(t); ownT += 1; wrap(t, 'ownTex'); }
+          }
+        }
+      }
+    });
+    return { counts, totals: { geo, ownM, sharedM, ownT } };
+  }
+
+  try {
+    /* ── ① 생성 → 1회 dispose → 재호출(중복 0) ── */
+    const h = createLargeTown();
+    const armed = arm(h);
+    const t1 = armed.totals;
+    check('① 생성 — 소유 자원 규모: 지오메트리 ' + t1.geo + ' · own 재질 ' + t1.ownM + ' · own 텍스처 ' + t1.ownT + ' · 공유 캐시 재질 ' + t1.sharedM,
+      t1.geo >= 60 && t1.ownM >= 20 && t1.ownT >= 10 && t1.sharedM >= 6 && h.spec && h.spec.id === 'town_v45_large' && h.group.children.length > 0,
+      JSON.stringify(t1));
+    check('① 생성 — 통계/라이트: 건물 8 · 가로등 6 · 나무 17 · 물웅덩이 12 · 흙길 4 · 포인트라이트 9(가로등6+모닥불+포탈+… )',
+      h.counts.buildings === 8 && h.counts.lamps === 6 && h.counts.trees === 17 && h.counts.puddles === 12 && h.counts.roads === 4 && h.lights.length >= 8 && h.stats.tris > 0,
+      JSON.stringify({ counts: h.counts, lights: h.lights.map((l) => l.kind), tris: h.stats.tris }));
+
+    h.dispose();
+    const c1 = Object.assign({}, armed.counts);
+    h.dispose(); // 재호출 — 중복 dispose 0
+    const c2 = Object.assign({}, armed.counts);
+    check('① dispose 1회 — 모든 소유 지오메트리 ' + t1.geo + '/' + t1.geo + ' · own 재질 ' + t1.ownM + '/' + t1.ownM + ' · own 텍스처 ' + t1.ownT + '/' + t1.ownT + ' 각 정확히 1회',
+      c1.geometry === t1.geo && c1.ownMat === t1.ownM && c1.ownTex === t1.ownT,
+      JSON.stringify({ counts: c1, totals: t1 }));
+    check('① dispose — 공유 캐시 재질은 해제하지 않는다(0회)', c1.sharedMat === 0, JSON.stringify(c1));
+    check('① dispose 재호출(중복) — 추가 해제 0', c2.geometry === c1.geometry && c2.ownMat === c1.ownMat && c2.ownTex === c1.ownTex && c2.sharedMat === 0, JSON.stringify(c2));
+    let disposedFlag = false;
+    try { h.update(1, 0.016); disposedFlag = true; } catch (e) { disposedFlag = false; }
+    check('① dispose 후 update(t, dt) 재호출 안전(예외 0)', disposedFlag === true, '');
+
+    /* ── ② 두 번째 인스턴스 — 개수 결정론 + 누적 누수 0 ── */
+    const h2 = createLargeTown();
+    const armed2 = arm(h2);
+    const t2 = armed2.totals;
+    check('② 재생성 — 소유 자원 개수가 1회차와 동일(누적 누수 0 · 결정론)',
+      t2.geo === t1.geo && t2.ownM === t1.ownM && t2.ownT === t1.ownT && t2.sharedM === t1.sharedM, JSON.stringify({ t1, t2 }));
+    h2.dispose();
+    const c3 = armed2.counts;
+    check('② 2회차 dispose — 각 정확히 1회', c3.geometry === t2.geo && c3.ownMat === t2.ownM && c3.ownTex === t2.ownT && c3.sharedMat === 0, JSON.stringify(c3));
+  } catch (e) {
+    check('runner', false, String((e && e.stack) || e));
+  }
+
+  const failed = results.filter((r) => !r.ok);
+  const report = `TOTAL ${results.length - failed.length}/${results.length} PASS`;
+  window.__TV45 = { done: true, results, report };
+  document.getElementById('summary').textContent = report;
+  const list = document.getElementById('list');
+  for (const r of results) {
+    const li = document.createElement('li');
+    li.className = r.ok ? 'pass' : 'fail';
+    li.textContent = `${r.ok ? 'PASS' : 'FAIL'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`;
+    list.appendChild(li);
+  }
+</script>
+</body>
+</html>

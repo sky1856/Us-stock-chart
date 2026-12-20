@@ -832,6 +832,96 @@ TownTex.ashlar = function () {
   return { key: 'ashlar', label: 'Gothic Ashlar', size: S, tile: 2.0, albedo: albedo, normal: normalCanvas(height, S, 14), orm: ormCanvas(ao, rough, metal, S) };
 };
 
+/* 1b. v4.5 — dark slate roof shingles (512) — 겹쳐진 슬레이트 판석 지붕. tile 1.6 m */
+TownTex.slate = function () {
+  const S = 512, ROWS = 9, COLS = 6;
+  const rh = S / ROWS, cw = S / COLS;
+  const n1 = fbmField(S, { cells: 4, oct: 4, gain: 0.55, seed: 151 });
+  const n2 = fbmField(S, { cells: 22, oct: 3, gain: 0.5, seed: 152 });
+  const mossF = fbmField(S, { cells: 5, oct: 4, gain: 0.56, seed: 153 });
+  const albedo = mkCanvas(S, S), ac = albedo.getContext('2d', { willReadFrequently: true }), ai = ac.createImageData(S, S), ad = ai.data;
+  const height = new Float32Array(S * S), ao = new Float32Array(S * S), rough = new Float32Array(S * S), metal = new Float32Array(S * S);
+  let i = 0;
+  for (let y = 0; y < S; y++) {
+    const row = Math.floor(y / rh), ly = y - row * rh;
+    const rowOff = ((row & 1) ? cw * 0.5 : 0) + (hash2(row, 5, 157) - 0.5) * cw * 0.18;
+    for (let x = 0; x < S; x++) {
+      const k = y * S + x;
+      const xs = (((x + rowOff) % S) + S) % S;
+      const col = Math.floor(xs / cw), lx = xs - col * cw;
+      const tone = hash2(col + row * 13, row, 158);
+      // 겹침: 아래 행이 위 행 밑으로 들어간다 — ly 위쪽(위 행 끝)은 그늘, 아래쪽은 판석의 두꺼운 앞면
+      const edgeX = Math.min(lx, cw - lx);
+      const edgeY = Math.min(ly, rh - ly);
+      const joint = Math.max(1 - smooth(1.0, 5.0, edgeX), 1 - smooth(1.0, 4.0, ly));
+      const lip = smooth(rh - 14, rh - 2, ly);               // 판석 앞면 하이라이트
+      const n1k = n1[k], n2k = n2[k];
+      height[k] = (1 - joint) * 0.62 + lip * 0.20 + (n2k - 0.5) * 0.12 - joint * 0.7;
+      let v = clamp(0.24 + 0.36 * (tone - 0.5) + 0.30 * (n2k - 0.5) + 0.18 * (n1k - 0.5) + lip * 0.16, 0, 1);
+      let colr = mix3([26, 30, 40], [86, 94, 110], v);
+      // 판석마다 살짝 다른 청회/자회 계열
+      if (tone > 0.72) colr = mix3(colr, [70, 62, 78], 0.35);
+      else if (tone < 0.28) colr = mix3(colr, [36, 44, 42], 0.35);
+      const moss = smooth(0.55, 0.84, mossF[k] * 0.8 + joint * 0.42) * (0.30 + 0.6 * joint);
+      colr = mix3(colr, [44, 64, 42], clamp(moss, 0, 1) * 0.55);
+      colr = mix3(colr, [10, 12, 16], clamp(joint * 0.86, 0, 1));
+      colr = mix3(colr, [120, 130, 148], lip * 0.16);
+      ad[i] = colr[0]; ad[i + 1] = colr[1]; ad[i + 2] = colr[2]; ad[i + 3] = 255; i += 4;
+      ao[k] = clamp(1 - joint * 0.72 - (1 - lip) * 0.08, 0, 1);
+      rough[k] = clamp(0.62 + 0.14 * (n2k - 0.5) + 0.14 * joint - 0.16 * lip, 0.30, 0.95);
+      metal[k] = 0;
+    }
+  }
+  ac.putImageData(ai, 0, 0);
+  return { key: 'slate', label: 'Slate Roof Shingle', size: S, tile: 1.6, albedo: albedo, normal: normalCanvas(height, S, 13), orm: ormCanvas(ao, rough, metal, S) };
+};
+
+/* 1c. v4.5 — aged plaster / daub wall infill (512) — 회백색 회벽 + 얼룩·균열. tile 2.0 m */
+TownTex.plaster = function () {
+  const S = 512;
+  const big = fbmField(S, { cells: 3, oct: 4, gain: 0.55, seed: 161 });
+  const med = fbmField(S, { cells: 10, oct: 4, gain: 0.5, seed: 162 });
+  const fine = fbmField(S, { cells: 48, oct: 3, gain: 0.55, seed: 163 });
+  const rnd = rng32(1641);
+  const cracks = drawLayer(S, function (ctx) {
+    ctx.lineCap = 'round';
+    for (let c = 0; c < 10; c++) {
+      let x = rnd() * S, y = rnd() * S; ctx.strokeStyle = 'rgba(30,26,22,' + (0.35 + rnd() * 0.35).toFixed(3) + ')'; ctx.lineWidth = 0.7 + rnd() * 0.9;
+      ctx.beginPath(); ctx.moveTo(x, y);
+      for (let s = 0; s < 6; s++) { x += (rnd() - 0.5) * 38; y += 12 + rnd() * 26; ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+    // 벗겨진 회벽 틈으로 드러난 흙벽
+    for (let c = 0; c < 14; c++) {
+      const x = rnd() * S, y = rnd() * S, r = 4 + rnd() * 14;
+      ctx.fillStyle = 'rgba(96,80,62,' + (0.16 + rnd() * 0.14).toFixed(3) + ')';
+      ctx.beginPath(); ctx.ellipse(x, y, r, r * (0.4 + rnd() * 0.4), rnd() * 3, 0, TAU); ctx.fill();
+    }
+  });
+  const albedo = mkCanvas(S, S), ac = albedo.getContext('2d', { willReadFrequently: true }), ai = ac.createImageData(S, S), ad = ai.data;
+  const height = new Float32Array(S * S), ao = new Float32Array(S * S), rough = new Float32Array(S * S), metal = new Float32Array(S * S);
+  let i = 0;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const k = y * S + x;
+      const b = big[k], m = med[k], f = fine[k], ck = cracks[k];
+      const stain = smooth(0.52, 0.82, b * 0.72 + m * 0.35);
+      let v = clamp(0.62 + 0.28 * (m - 0.5) + 0.16 * (f - 0.5) + 0.20 * (b - 0.5), 0, 1);
+      let colr = mix3([116, 108, 96], [206, 196, 178], v);
+      colr = mix3(colr, [104, 96, 84], stain * 0.42);
+      colr = mix3(colr, [62, 56, 48], clamp((b - 0.62) * 2.4, 0, 1) * 0.30);
+      colr = mix3(colr, [36, 32, 28], clamp(ck * 0.85, 0, 1));
+      ad[i] = colr[0]; ad[i + 1] = colr[1]; ad[i + 2] = colr[2]; ad[i + 3] = 255; i += 4;
+      height[k] = m * 0.42 + f * 0.16 + b * 0.20 - ck * 0.55;
+      ao[k] = clamp(0.86 + 0.14 * m - stain * 0.12 - ck * 0.3, 0, 1);
+      rough[k] = clamp(0.90 + 0.08 * (f - 0.5) + 0.05 * stain, 0.72, 0.99);
+      metal[k] = 0;
+    }
+  }
+  ac.putImageData(ai, 0, 0);
+  return { key: 'plaster', label: 'Aged Plaster', size: S, tile: 2.0, albedo: albedo, normal: normalCanvas(height, S, 8), orm: ormCanvas(ao, rough, metal, S) };
+};
+
 /* 2. wet medieval cobblestone paving (1024) — running-bond 6×5 stones over 2.0 m (~0.33×0.4 m).
       Slate/warm-sandstone/basalt families, deep dark joints, worn edges, moss in the joints,
       damp sheen (low roughness in wet pools) — 원화풍 젖은 중세 돌바닥. tile 2.0 m */
@@ -1468,7 +1558,7 @@ TownTex.fur = function () {
   return { key: 'fur', label: 'Grizzled Fur', size: S, tile: 0.4, albedo: albedo, normal: normalCanvas(height, S, 16), orm: ormCanvas(ao, rough, metal, S) };
 };
 
-export const TOWN_TEX_ORDER = ['ashlar', 'cobble', 'iron', 'oak', 'leather', 'brass', 'banner', 'clothIvory', 'skin', 'hair', 'hairGrey', 'rune', 'water', 'signboard', 'linen', 'clothCrimson', 'clothBlack', 'fur'];
+export const TOWN_TEX_ORDER = ['ashlar', 'cobble', 'iron', 'oak', 'leather', 'brass', 'banner', 'clothIvory', 'skin', 'hair', 'hairGrey', 'rune', 'water', 'signboard', 'linen', 'clothCrimson', 'clothBlack', 'fur', 'slate', 'plaster'];
 
 /* texture record cache */
 const _texCache = {};
@@ -1901,6 +1991,267 @@ export function flameCardCanvas() {
   return c;
 }
 
+/* ═══════════════════════════════════════════════════════════════
+   v4.5 — 큰 실사 마을(아르덴 성) 바닥·지형 캔버스
+   · townGroundCanvas    : 마을 전체 숲바닥(어두운 이끼 잔디·흙 패치) — 한 장 비반복 매핑
+   · dirtRoadCanvas      : 젖은 흙길 S자 리본용 텍스처(RGBA — 양쪽 가장자리 페이드, 위아래 타일링)
+   · ancientSlabCanvas   : 이끼 낀 고대 석판 광장(불규칙 판석 · 가장자리 페더) — 한 장 비반복
+   · wetPuddleCanvas     : 자연스럽게 스며든 어두운 물웅덩이(하늘·호박빛 반사) — 파란 젤리 원반 대체
+   · windowLitCanvas     : 따뜻한 노란 불빛이 새는 창문 유리(창틀·멀리언 내장)
+   ═══════════════════════════════════════════════════════════════ */
+export function townGroundCanvas(w, h, seed) {
+  const W = w || 1024, H = h || 768, sd = (seed || 4501) | 0, S = 1024;
+  const gBig = fbmField(S, { cells: 4, oct: 5, gain: 0.56, seed: sd + 1 });
+  const gMed = fbmField(S, { cells: 12, oct: 4, gain: 0.52, seed: sd + 2 });
+  const gFine = fbmField(S, { cells: 64, oct: 3, gain: 0.55, seed: sd + 3 });
+  const dirtF = fbmField(S, { cells: 5, oct: 5, gain: 0.56, seed: sd + 4 });
+  const mossF = fbmField(S, { cells: 8, oct: 4, gain: 0.54, seed: sd + 5 });
+  const c = mkCanvas(W, H), ctx = c.getContext('2d', { willReadFrequently: true }), img = ctx.createImageData(W, H), d = img.data;
+  let i = 0;
+  for (let y = 0; y < H; y++) {
+    const sy = Math.min(S - 1, Math.floor(y * S / H));
+    for (let x = 0; x < W; x++) {
+      const sx = Math.min(S - 1, Math.floor(x * S / W));
+      const k = sy * S + sx;
+      const big = gBig[k], med = gMed[k], fine = gFine[k], df = dirtF[k], mf = mossF[k];
+      // 어두운 숲바닥 이끼 잔디 — 밤 톤에 맞게 차분하게(푸른기 있는 딥 그린)
+      let v = clamp(0.20 + 0.42 * big + 0.24 * (med - 0.5) + 0.10 * (fine - 0.5), 0, 1);
+      let colr = mix3([14, 24, 18], [42, 62, 38], v);
+      // 이끼·풀숲 밝은 패치
+      colr = mix3(colr, [58, 80, 46], smooth(0.54, 0.86, mf * 0.75 + med * 0.3) * 0.45);
+      // 마른 흙 · 밟혀 드러난 흙 패치
+      const dirt = smooth(0.50, 0.78, df * 0.8 + big * 0.22);
+      const soil = mix3([34, 26, 18], [66, 52, 36], clamp(0.30 + 0.5 * med + 0.2 * (fine - 0.5), 0, 1));
+      colr = mix3(colr, soil, dirt * 0.80);
+      // 자갈·나뭇잎 점점이
+      if (fine > 0.78) colr = mix3(colr, [102, 92, 74], (fine - 0.78) * 1.3);
+      adSet(d, i, colr[0], colr[1], colr[2], 255); i += 4;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+function adSet(d, i, r, g, b, a) { d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = a; }
+
+/* 젖은 흙길 리본 텍스처 (256) — u(가로) 양쪽 가장자리 페이드 · v(세로) 타일링. RGBA */
+export function dirtRoadCanvas(seed) {
+  const S = 256, sd = (seed || 4601) | 0;
+  const big = fbmField(S, { cells: 4, oct: 4, gain: 0.55, seed: sd + 1 });
+  const med = fbmField(S, { cells: 10, oct: 4, gain: 0.52, seed: sd + 2 });
+  const fine = fbmField(S, { cells: 40, oct: 3, gain: 0.55, seed: sd + 3 });
+  const wetF = fbmField(S, { cells: 3, oct: 4, gain: 0.55, seed: sd + 4 });
+  const c = mkCanvas(S, S), ctx = c.getContext('2d', { willReadFrequently: true }), img = ctx.createImageData(S, S), d = img.data;
+  let i = 0;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const k = y * S + x, u = x / (S - 1);
+      const big1 = big[k], med1 = med[k], fine1 = fine[k], wf = wetF[k];
+      const ac = Math.abs(u - 0.5);
+      const edge = 1 - smooth(0.28, 0.495, ac + (med1 - 0.5) * 0.10 + (fine1 - 0.5) * 0.05);
+      // 젖은 흙 바탕 — 차가운 갈색·짙은 이끼 섞임
+      let v = clamp(0.30 + 0.46 * med1 + 0.24 * (big1 - 0.5) + 0.12 * (fine1 - 0.5), 0, 1);
+      let colr = mix3([26, 20, 14], [82, 64, 44], v);
+      // 수레바퀴 자국 — 양쪽으로 어두운 두 줄
+      const rut = Math.exp(-Math.pow((ac - 0.20) / 0.045, 2)) * 0.5;
+      colr = mix3(colr, [22, 20, 20], clamp(rut, 0, 1));
+      // 젖은 어두운 얼룩(비 온 뒤)
+      const wet = smooth(0.50, 0.78, wf * 0.82 + med1 * 0.2);
+      colr = mix3(colr, [18, 22, 28], wet * 0.52);
+      // 가장자리 이끼·풀 스미기
+      colr = mix3(colr, [40, 58, 36], (1 - smooth(0.42, 0.80, edge)) * 0.62);
+      // 자갈 점점이
+      if (fine1 > 0.80) colr = mix3(colr, [120, 110, 92], (fine1 - 0.80) * 1.5);
+      adSet(d, i, colr[0], colr[1], colr[2], Math.round(clamp(edge, 0, 1) * 255)); i += 4;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+/* 이끼 낀 고대 석판 광장 캔버스 — 불규칙 판석(Voronoi, 1.4m급 잔돌 판석) + 이끼 줄눈 + 균열 + 젖은 얼룩 + 가장자리 페더(알파). 비반복(1장) */
+export function ancientSlabCanvas(w, h, seed) {
+  const W = w || 896, H = h || 672, sd = (seed || 4701) | 0;
+  const NX = 34, NY = 26, rnd = rng32(sd);
+  // 지터드 그리드 사이트 — 픽셀마다 3×3 이웃 셀만 검사해 빠르게 최근접 두 판석을 찾는다
+  const sites = new Float32Array(NX * NY * 5);
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const k = (j * NX + i) * 5;
+    sites[k] = i + 0.5 + (rnd() - 0.5) * 0.74;
+    sites[k + 1] = j + 0.5 + (rnd() - 0.5) * 0.74;
+    sites[k + 2] = rnd(); // tone
+    sites[k + 3] = rnd(); // hue
+    sites[k + 4] = rnd(); // crack
+  }
+  const S = 1024;
+  const big = fbmField(S, { cells: 4, oct: 5, gain: 0.55, seed: sd + 1 });
+  const med = fbmField(S, { cells: 14, oct: 4, gain: 0.52, seed: sd + 2 });
+  const fine = fbmField(S, { cells: 56, oct: 3, gain: 0.55, seed: sd + 3 });
+  const mossF = fbmField(S, { cells: 8, oct: 4, gain: 0.55, seed: sd + 4 });
+  const wetF = fbmField(S, { cells: 3, oct: 4, gain: 0.55, seed: sd + 5 });
+  const c = mkCanvas(W, H), ctx = c.getContext('2d', { willReadFrequently: true }), img = ctx.createImageData(W, H), d = img.data;
+  const AX = 0.50, AY = 0.48; // 판석 광장 타원 반지름(캔버스 비율) — 모서리는 잔디로 페더
+  let i = 0;
+  for (let y = 0; y < H; y++) {
+    const v = y / (H - 1), sy = Math.min(S - 1, Math.floor(v * S));
+    const gfy = v * NY, cj = Math.floor(gfy);
+    for (let x = 0; x < W; x++) {
+      const u = x / (W - 1), sx = Math.min(S - 1, Math.floor(u * S));
+      const kf = sy * S + sx;
+      const gfx = u * NX, ci = Math.floor(gfx);
+      // 3×3 이웃 사이트에서 최근접(d1)·차근접(d2) — 판석 단위 거리
+      let d1 = 1e9, d2 = 1e9, s1 = 0;
+      for (let dj = -1; dj <= 1; dj++) {
+        const jj = cj + dj; if (jj < 0 || jj >= NY) continue;
+        for (let di = -1; di <= 1; di++) {
+          const ii = ci + di; if (ii < 0 || ii >= NX) continue;
+          const b = (jj * NX + ii) * 5;
+          const dx = gfx - sites[b], dy = gfy - sites[b + 1], dd = dx * dx + dy * dy;
+          if (dd < d1) { d2 = d1; d1 = dd; s1 = b; } else if (dd < d2) d2 = dd;
+        }
+      }
+      const ed = Math.sqrt(d2) - Math.sqrt(d1); // 0 = 이음매, 클수록 판석 안쪽
+      const tone = sites[s1 + 2], hue = sites[s1 + 3], crk = sites[s1 + 4];
+      const sx0 = sites[s1], sy0 = sites[s1 + 1];
+      const joint = 1 - smooth(0.030, 0.115, ed + (med[kf] - 0.5) * 0.035);
+      const bevel = smooth(0.035, 0.30, ed);
+      const big1 = big[kf], med1 = med[kf], fine1 = fine[kf], mossN = mossF[kf], wetN = wetF[kf];
+      const chip = smooth(0.74, 0.92, med1 + (1 - bevel) * 0.3) * (1 - smooth(0.02, 0.20, ed));
+      // 판석 색 — 젖은 고대 청회색 슬레이트 · 드문 따뜻한 사암 · 짙은 현무암 (전체적으로 어둡게: 밤 톤)
+      let vv = clamp(0.16 + 0.34 * bevel + 0.40 * (tone - 0.5) + 0.34 * (med1 - 0.5) + 0.16 * (fine1 - 0.5) + 0.18 * (big1 - 0.5), 0, 1);
+      let colr = mix3([5, 7, 11], [36, 40, 46], vv);
+      if (hue < 0.20) colr = mix3(colr, [44, 34, 22], 0.46);
+      else if (hue > 0.78) colr = mix3(colr, [10, 16, 24], 0.44);
+      // 판석 윗면 밝은 모서리(긁힘·광택) — 이음매 쪽으로 둥근 베벨 하이라이트
+      colr = mix3(colr, [92, 94, 94], clamp((bevel - 0.55) * 1.4, 0, 1) * 0.20);
+      // 자갈·긁힘 점점이(판석 표면 거친 질감)
+      colr = mix3(colr, [54, 56, 58], smooth(0.62, 0.86, fine1 * 0.7 + med1 * 0.4) * 0.26 * bevel);
+      // 판석별 균열 — 사이트 방향 기준 한 줄
+      const ang = crk * 6.283, cu = (gfx - sx0) * Math.cos(ang) + (gfy - sy0) * Math.sin(ang);
+      const cr = (1 - smooth(0.0, 0.055, Math.abs(cu) + (med1 - 0.5) * 0.05)) * (crk > 0.45 ? 1 : 0);
+      colr = mix3(colr, [2, 3, 5], clamp(cr * 0.6 + joint * 0.94 + chip * 0.36, 0, 1));
+      // 젖은 어두운 얼룩(큰 스케일) — 비 온 뒤 판석이 물기를 머금은 듯 어둡고 푸르게
+      const wet = smooth(0.44, 0.76, wetN * 0.84 + med1 * 0.22) * bevel;
+      colr = mix3(colr, [2, 4, 8], wet * 0.60);
+      // 이끼 — 줄눈 사이와 외곽 가장자리로 스며든다
+      const rr = Math.sqrt(Math.pow((u - 0.5) / AX, 2) + Math.pow((v - 0.5) / AY, 2));
+      const edgeMoss = smooth(0.70, 1.0, rr) * 0.55;
+      const moss = smooth(0.44, 0.78, mossN * 0.80 + joint * 0.44 + edgeMoss) * (0.36 + 0.64 * joint + edgeMoss * 0.62);
+      colr = mix3(colr, [16, 30, 14], clamp(moss, 0, 1) * 0.88);
+      // 알파 — 타원 경계 + 자연스러운 페더(잔디가 스며든다)
+      const edgeN = (med1 - 0.5) * 0.22 + (fine1 - 0.5) * 0.08;
+      const alpha = (1 - smooth(0.84, 1.0, rr + edgeN)) * (0.90 + 0.10 * mossN);
+      adSet(d, i, colr[0], colr[1], colr[2], Math.round(clamp(alpha, 0, 1) * 255)); i += 4;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+/* 자연스럽게 스며든 어두운 물웅덩이(256) — 파란 젤리 원반 대신 젖은 흙빛 가장자리 + 어두운 수면 + 흐릿한 반사 */
+export function wetPuddleCanvas(size, seed, variant) {
+  const S = size || 256, sd = (seed || 4801) | 0, vr2 = (variant | 0) ? 1 : 0;
+  const c = mkCanvas(S, S), ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.clearRect(0, 0, S, S);
+  const mask = _blobMaskCanvas(S, sd + vr2 * 811);
+  const g = ctx.createLinearGradient(0, S * 0.08, 0, S * 0.94);
+  g.addColorStop(0.00, 'rgba(30,38,50,0.90)'); g.addColorStop(0.45, 'rgba(18,24,32,0.92)'); g.addColorStop(1.00, 'rgba(10,13,18,0.94)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+  // 흐릿한 하늘·호박빛 반사 반점(매우 은은)
+  const spot = function (x, y, rx, ry, col, a) {
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, 1);
+    rg.addColorStop(0, 'rgba(' + col + ',' + a + ')'); rg.addColorStop(1, 'rgba(' + col + ',0)');
+    ctx.save(); ctx.translate(x, y); ctx.scale(rx, ry); ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, 1, 0, TAU); ctx.fill(); ctx.restore();
+  };
+  if (vr2 === 0) { spot(S * 0.58, S * 0.66, S * 0.12, S * 0.20, '255,196,120', 0.22); spot(S * 0.34, S * 0.42, S * 0.16, S * 0.14, '150,180,214', 0.20); }
+  else { spot(S * 0.40, S * 0.64, S * 0.12, S * 0.19, '255,190,116', 0.20); spot(S * 0.66, S * 0.40, S * 0.15, S * 0.13, '150,180,214', 0.18); }
+  const rnd = rng32(sd + 97 + vr2 * 13);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 5; i++) {
+    const yy = S * (0.30 + rnd() * 0.42), x0 = S * (0.22 + rnd() * 0.28), ww = S * (0.16 + rnd() * 0.24);
+    ctx.strokeStyle = 'rgba(190,214,236,' + (0.10 + rnd() * 0.10).toFixed(3) + ')'; ctx.lineWidth = S * (0.006 + rnd() * 0.006);
+    ctx.beginPath(); ctx.moveTo(x0, yy); ctx.quadraticCurveTo(x0 + ww * 0.5, yy - S * 0.014, x0 + ww, yy + S * 0.006); ctx.stroke();
+  }
+  // 거품 마스크로 오려내기 — 바깥은 투명
+  ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(mask, 0, 0);
+  const prof = ctx.createRadialGradient(S / 2, S / 2, S * 0.10, S / 2, S / 2, S * 0.5);
+  prof.addColorStop(0, 'rgba(0,0,0,1)'); prof.addColorStop(0.66, 'rgba(0,0,0,0.92)'); prof.addColorStop(1, 'rgba(0,0,0,0.55)');
+  ctx.fillStyle = prof; ctx.fillRect(0, 0, S, S);
+  ctx.globalCompositeOperation = 'source-over';
+  // 젖은 가장자리 — 어두운 흙빛 테두리(네이비 아님)
+  const ring = mkCanvas(S, S), rc = ring.getContext('2d', { willReadFrequently: true });
+  rc.drawImage(mask, 0, 0); rc.globalCompositeOperation = 'destination-out'; rc.drawImage(mask, S * 0.05, S * 0.05, S * 0.90, S * 0.90);
+  rc.globalCompositeOperation = 'source-in'; rc.fillStyle = 'rgba(12,10,8,0.55)'; rc.fillRect(0, 0, S, S);
+  ctx.drawImage(ring, 0, 0);
+  return c;
+}
+
+/* 따뜻한 창문 불빛 유리 (64×96) — 바깥 나무틀 + 멀리언 십자 + 촛불빛 그라데이션 */
+export function windowLitCanvas(variant) {
+  const W = 64, H = 96, c = mkCanvas(W, H), ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.clearRect(0, 0, W, H);
+  const vr2 = (variant | 0) % 3;
+  const inner = ctx.createRadialGradient(W * 0.5, H * 0.62, 4, W * 0.5, H * 0.5, H * 0.62);
+  if (vr2 === 0) { inner.addColorStop(0, '#fff0b8'); inner.addColorStop(0.42, '#ffc062'); inner.addColorStop(0.82, '#d87a24'); inner.addColorStop(1, '#8a4412'); }
+  else if (vr2 === 1) { inner.addColorStop(0, '#ffe6a0'); inner.addColorStop(0.48, '#f2a84a'); inner.addColorStop(0.86, '#b8641c'); inner.addColorStop(1, '#6a3410'); }
+  else { inner.addColorStop(0, '#ffd890'); inner.addColorStop(0.50, '#e89a44'); inner.addColorStop(0.88, '#9c5418'); inner.addColorStop(1, '#5a2c0c'); }
+  ctx.fillStyle = inner; ctx.fillRect(0, 0, W, H);
+  // 커튼·그림자 얼룩
+  ctx.fillStyle = 'rgba(70,30,8,0.22)'; ctx.fillRect(0, 0, W * 0.16, H); ctx.fillRect(W * 0.84, 0, W * 0.16, H);
+  ctx.fillStyle = 'rgba(40,18,6,0.35)'; ctx.fillRect(0, H * 0.86, W, H * 0.14);
+  // 바깥 나무틀 + 십자 멀리언
+  ctx.fillStyle = '#1c130c'; ctx.fillRect(0, 0, W, 6); ctx.fillRect(0, H - 6, W, 6); ctx.fillRect(0, 0, 6, H); ctx.fillRect(W - 6, 0, 6, H);
+  ctx.fillRect(W / 2 - 2, 0, 4, H); ctx.fillRect(0, H * 0.46, W, 4);
+  ctx.fillStyle = 'rgba(255,220,150,0.28)'; ctx.fillRect(6, 6, 2, H - 12);
+  return c;
+}
+
+/* v4.5 — 잎사귀 클러스터 카드(256, RGBA) — 뻗은 가지 끝에 겹쳐 놓는 자연 잎 클러스터(뭉친 구형 덩어리 대체).
+   바탕은 투명, 작은 잎사귀 수십 장을 겹치고 잎맥·하이라이트를 그린다. alphaTest 컷아웃으로 쓴다. */
+export function leafClumpCanvas(size, seed, variant) {
+  const S = size || 256, sd = (seed || 5201) | 0, vr2 = (variant | 0) ? 1 : 0;
+  const c = mkCanvas(S, S), ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.clearRect(0, 0, S, S);
+  const rnd = rng32(sd + vr2 * 613);
+  // 가지 골격 — 아래 중앙(잘린 가지 끝)에서 세 갈래로 퍼지고 끝마다 잎 더미
+  const clusters = [];
+  const nCl = 5;
+  for (let i = 0; i < nCl; i++) {
+    const a = -Math.PI * 0.5 + (i - (nCl - 1) / 2) * 0.82 + (rnd() - 0.5) * 0.25;
+    const dist = S * (0.20 + rnd() * 0.13);
+    clusters.push({ x: S * 0.5 + Math.cos(a) * dist, y: S * 0.56 + Math.sin(a) * dist * 0.95, r: S * (0.15 + rnd() * 0.07) });
+  }
+  clusters.push({ x: S * 0.5, y: S * 0.42, r: S * 0.17 });
+  // 잔가지
+  ctx.strokeStyle = 'rgba(46,34,24,0.95)'; ctx.lineCap = 'round';
+  for (const cl of clusters) {
+    ctx.lineWidth = 2 + rnd() * 2.2;
+    ctx.beginPath(); ctx.moveTo(S * 0.5, S * 0.84); ctx.quadraticCurveTo(S * 0.5 + (cl.x - S * 0.5) * 0.4, S * 0.66, cl.x, cl.y); ctx.stroke();
+  }
+  // 잎사귀 — 클러스터마다 겹겹이
+  const pal = vr2 === 0
+    ? [[26, 46, 30], [36, 62, 38], [48, 78, 46], [20, 36, 26], [64, 94, 54], [30, 54, 38]]
+    : [[22, 40, 32], [32, 56, 44], [44, 70, 52], [18, 32, 26], [58, 86, 60], [28, 48, 40]];
+  for (const cl of clusters) {
+    const n = 22 + Math.floor(rnd() * 8);
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * TAU, rr = Math.sqrt(rnd()) * cl.r;
+      const lx = cl.x + Math.cos(a) * rr, ly = cl.y + Math.sin(a) * rr * 0.86;
+      const lw = S * (0.030 + rnd() * 0.030), lh = lw * (0.42 + rnd() * 0.25);
+      const col = pal[Math.floor(rnd() * pal.length) % pal.length];
+      // 위쪽 잎은 밝은 하이라이트
+      const up = clamp((cl.y - ly) / (cl.r * 1.4) + 0.5, 0, 1);
+      const k = 0.82 + 0.38 * up * rnd();
+      ctx.save(); ctx.translate(lx, ly); ctx.rotate(rnd() * TAU);
+      ctx.fillStyle = 'rgb(' + Math.round(col[0] * k) + ',' + Math.round(col[1] * k) + ',' + Math.round(col[2] * k) + ')';
+      ctx.beginPath(); ctx.ellipse(0, 0, lw, lh, 0, 0, TAU); ctx.fill();
+      // 잎맥 한 줄
+      ctx.strokeStyle = 'rgba(18,28,18,0.45)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-lw * 0.8, 0); ctx.lineTo(lw * 0.8, 0); ctx.stroke();
+      ctx.restore();
+    }
+  }
+  return c;
+}
+
 export function canvasTexture(canvas, srgb) {
   const t = new THREE.CanvasTexture(canvas);
   if ('colorSpace' in t) t.colorSpace = srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
@@ -2004,5 +2355,6 @@ export default {
   TAU, DEG, clamp, lerp, smooth, mix3, easeInOut, easeOutCubic, fract, pulse, hash2, rng32, fbmField, mkCanvas, drawLayer, normalCanvas, ormCanvas, PartAssembler,
   TQ, setQuality, resetQuality, G_loft, G_lathe, G_loftZ, G_patch, G_sheet, G_band, G_extrude, G_roundBox, G_frame, G_tube, G_taper, G_sphere, G_rivet, G_torus, G_ico, G_plane, G_disc, G_box, G_cyl, scaleUV, place, orientRivet, mirrorGeoX, mergeGeos, geoStats, triStats, ellipsePts, bandRimPts, gothicArchPts,
   TownTex, TOWN_TEX_ORDER, getTownTexRecord, ensureTownTextures, getTownMaterial, setMaxAnisotropy,
-  radialGlowCanvas, softSparkCanvas, smokePuffCanvas, fogTileCanvas, puddleBlobCanvas, puddleArtCanvas, puddleGlintCanvas, mistBandCanvas, groundOverlayCanvas, flameCardCanvas, canvasTexture, ownedCanvasTexture, disposeObject
+  radialGlowCanvas, softSparkCanvas, smokePuffCanvas, fogTileCanvas, puddleBlobCanvas, puddleArtCanvas, puddleGlintCanvas, mistBandCanvas, groundOverlayCanvas, flameCardCanvas,
+  townGroundCanvas, dirtRoadCanvas, ancientSlabCanvas, wetPuddleCanvas, windowLitCanvas, leafClumpCanvas, canvasTexture, ownedCanvasTexture, disposeObject
 };

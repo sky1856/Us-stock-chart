@@ -772,8 +772,8 @@ export function refreshRotateGuide() { updateRotateGuide(); }
 function isVillageScene(st) {
   return !!(st && st.rpg && st.rpg.dungeon && st.rpg.dungeon.activeRun && st.rpg.dungeon.activeRun.floor === 0);
 }
-const TUT_GATE_NAV = Object.freeze({ x: -16.45, z: 1.3 });   // v4.2 확장 마을 — 서쪽 잿빛 성문
-const TUT_BOARD_NAV = Object.freeze({ x: -13.0, z: 7.15 });  // 길드 의뢰 게시판
+const TUT_GATE_NAV = Object.freeze({ x: -22.0, z: 0.8 });    // v4.5 큰 마을 — 서쪽 잿빛 성문
+const TUT_BOARD_NAV = Object.freeze({ x: -13.2, z: 11.2 });  // 길드 의뢰 게시판
 /** 1회성 길찾기 — 버튼을 눌렀을 때만 호출한다. 수동 조작이 들어오면 엔진이 navTarget 을 지운다. */
 function tutorialNavOnce(x, z, toastText) {
   if (!engine || !engine.setNavTarget) return false;
