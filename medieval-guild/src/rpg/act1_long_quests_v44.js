@@ -30,9 +30,22 @@ export const ACT1_ITEM_IDS = Object.freeze([
 const ITEM_SET = new Set(ACT1_ITEM_IDS);
 export const ACT1_ENEMY_IDS = Object.freeze([
   'blood_raider', 'salt_wraith', 'cursed_stag', 'forest_witch',
-  'hell_hound', 'ember_knight', 'arden_gate_warlord',
+  'hell_hound', 'ember_knight', 'blood_lord',
 ]);
 const ENEMY_SET = new Set(ACT1_ENEMY_IDS);
+
+// 1막 완료 조건은 QQ3 출항 브리지와 하나의 본편 기록을 공유한다 (닷 7885809340).
+// 본편 act_boss_3d_kit.js BOSS_KITS act 1 = 'blood_lord' (피의 군주).
+// 가설 ID 'arden_gate_warlord'는 등록 목록에서 제거돼 목표 대조에서 거부된다.
+// 선후: q8에서 blood_lord 처치 기록(bossDefeatRecord)을 남긴 뒤에만
+// QQ3 planDeparture의 defeat_act1_boss 조건이 같은 기록으로 충족된다.
+export const MAIN_ACT1_BOSS_ID = 'blood_lord';
+export const ACT1_COMPLETION = Object.freeze({
+  bossId: MAIN_ACT1_BOSS_ID,
+  bossDefeatRecord: 'boss_defeat:blood_lord',
+  sharedWith: 'act1_to_act2_bridge_v44:defeat_act1_boss',
+  finaleStageId: 'q8_warlord_finale',
+});
 
 // 목표 유형 → 대상 종류. 미등록 유형(fly/constructor 등)은 거부.
 export const OBJECTIVE_TYPES = Object.freeze({
@@ -52,6 +65,7 @@ export const ACT1_LONG_CHAIN = Object.freeze({
   id: 'act1_salt_of_arden',
   act: 1,
   title: '아르덴의 소금',
+  completion: ACT1_COMPLETION,
   stages: Object.freeze([
     { id: 'q1_board_notice', stage: 1, zone: 'arden_castle', giver: 'guild_board',
       title: '게시판의 붉은 의뢰', requires: [],
@@ -91,7 +105,7 @@ export const ACT1_LONG_CHAIN = Object.freeze({
       reward: { silver: 260, xp: 1000 }, minLevel: 10 },
     { id: 'q8_warlord_finale', stage: 8, zone: 'hell_wasteland', giver: 'bran',
       title: '아르덴의 소금, 마지막 장', requires: ['q7_hell_wasteland'],
-      objectives: [{ type: 'defeat', target: 'arden_gate_warlord', quantity: 1 },
+      objectives: [{ type: 'defeat', target: 'blood_lord', quantity: 1 },
                    { type: 'talk', target: 'choco_goddess', quantity: 1 }],
       reward: { silver: 500, xp: 2000 }, minLevel: 12 },
   ]),
@@ -148,6 +162,15 @@ export function validateChain(input) {
   if (!isStr(chain.id)) errors.push('chain.id:invalid');
   if (chain.act !== 1) errors.push('chain.act:must-be-1');
   if (!isStr(chain.title)) errors.push('chain.title:invalid');
+  const comp = chain.completion;
+  if (!comp || typeof comp !== 'object' || Array.isArray(comp)
+      || comp.bossId !== ACT1_COMPLETION.bossId
+      || comp.bossDefeatRecord !== ACT1_COMPLETION.bossDefeatRecord
+      || comp.sharedWith !== ACT1_COMPLETION.sharedWith
+      || comp.finaleStageId !== ACT1_COMPLETION.finaleStageId
+      || Object.keys(comp).length !== 4) {
+    errors.push('chain.completion:must-match-shared-act1-completion');
+  }
   const stages = chain.stages;
   if (!Array.isArray(stages) || stages.length < CHAIN_LIMITS.minStages
       || stages.length > CHAIN_LIMITS.maxStages) {
@@ -224,6 +247,16 @@ export function validateChain(input) {
     state.set(id, 2);
   };
   for (const id of byId.keys()) visit(id);
+  // 최종 단계는 공유 완료 기록의 보스를 정확히 1회 처치해야 한다
+  const finale = stages[stages.length - 1];
+  const finaleDefeats = finale && Array.isArray(finale.objectives)
+    ? finale.objectives.filter((o) => o && o.type === 'defeat') : [];
+  if (!finale || finale.id !== ACT1_COMPLETION.finaleStageId
+      || finaleDefeats.length !== 1
+      || finaleDefeats[0].target !== MAIN_ACT1_BOSS_ID
+      || finaleDefeats[0].quantity !== 1) {
+    errors.push('chain.finale:must-defeat-main-act1-boss-once');
+  }
   // 4구역 모두 등장 + 아르덴 NPC 사연(브란·코르반·여관·게시판·여신) 등장
   const zonesUsed = new Set(stages.map((s) => s && s.zone));
   for (const z of ACT1_ZONE_ORDER) if (!zonesUsed.has(z)) errors.push(`chain:missing-zone:${z}`);

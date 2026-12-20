@@ -1,5 +1,5 @@
 // RR1 QA — node medieval-guild/qa/test_act1_long_quests_v44.js
-import { ACT1_LONG_CHAIN, validateChain, getStage, availableStages }
+import { ACT1_LONG_CHAIN, ACT1_COMPLETION, MAIN_ACT1_BOSS_ID, validateChain, getStage, availableStages }
   from '../src/rpg/act1_long_quests_v44.js';
 
 let pass = 0, fail = 0;
@@ -50,6 +50,17 @@ bad('선행 누락', (c) => { c.stages[3].requires = []; });
 bad('선행 중복', (c) => { c.stages[1].requires = ['q1_board_notice', 'q1_board_notice']; });
 bad('NPC 사연 누락', (c) => { c.stages[3].giver = 'bran'; c.stages[7].objectives[1].target = 'bran'; });
 bad('act 위조', (c) => { c.act = 2; });
+// 닷 7885809340: QQ3 출항과 같은 본편 보스 ID/완료 기록 공유
+t('본편 1막 보스 blood_lord', MAIN_ACT1_BOSS_ID === 'blood_lord');
+t('최종 목표 blood_lord 1회', ACT1_LONG_CHAIN.stages[7].objectives[0].target === 'blood_lord'
+  && ACT1_LONG_CHAIN.stages[7].objectives[0].quantity === 1);
+t('공유 완료 기록', ACT1_COMPLETION.bossDefeatRecord === 'boss_defeat:blood_lord'
+  && ACT1_LONG_CHAIN.completion.sharedWith === 'act1_to_act2_bridge_v44:defeat_act1_boss');
+bad('가설 보스 arden_gate_warlord 거부', (c) => { c.stages[7].objectives[0].target = 'arden_gate_warlord'; });
+bad('최종 보스 수량 2 거부', (c) => { c.stages[7].objectives[0].quantity = 2; });
+bad('완료 기록 위조 거부', (c) => { c.completion.bossId = 'arden_gate_warlord'; });
+bad('완료 기록 누락 거부', (c) => { delete c.completion; });
+bad('공유 대상 위조 거부', (c) => { c.completion.sharedWith = 'elsewhere'; });
 
 // sparse / 던지는 getter / null
 { const c = clone(); c.stages[1] = undefined; delete c.stages[1];
