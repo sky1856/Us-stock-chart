@@ -64,6 +64,24 @@ export const HARBOR_QUESTS = FA([
 
 export const HARBOR_DATA = F({ harbor: HARBOR, zones: HARBOR_ZONES, npcs: HARBOR_NPCS, shops: HARBOR_SHOPS, quests: HARBOR_QUESTS });
 
+// 필수 구성·등록 목록 (명시): 빈 배열 팩이나 미등록 유형이 통과하지 않게
+// 검증기는 아래 목록과 대조한다. 목록에 없는 id/유형은 fail-closed.
+export const REQUIRED_ZONE_IDS = FA(['dock', 'market', 'shipyard', 'lighthouse', 'fortress_gate']);
+export const REQUIRED_NPC_IDS = FA(['harbormaster_bren', 'salt_merchant_ila', 'shipwright_tomas', 'lighthouse_keeper_mara']);
+export const REQUIRED_SHOP_IDS = FA(['salt_exchange', 'ship_chandlery']);
+export const REQUIRED_QUEST_IDS = FA(['harbor_arrival', 'dim_lighthouse', 'salt_for_the_fleet', 'bell_beyond_light']);
+export const NPC_ROLES = FA(['quest_giver', 'shopkeeper']);
+export const NPC_SERVICES = FA(['quest', 'travel', 'shop', 'repair', 'lore']);
+// 상점·보상·수집/전달 목표가 참조할 수 있는 아이템 등록 목록.
+export const HARBOR_ITEM_IDS = FA([
+  'gray_salt_pouch', 'brine_tonic', 'salted_ration',
+  'tarred_rope', 'storm_lantern', 'hull_patch_kit', 'storm_lantern_oil',
+]);
+// 처치 목표가 참조할 수 있는 적 등록 목록.
+export const HARBOR_ENEMY_IDS = FA(['drowned_bellkeeper']);
+// 목표 유형 → 대상 종류: 유형별 대조 기준. 여기 없는 유형은 미등록으로 거부.
+export const OBJECTIVE_TYPES = F({ talk: 'npc', collect: 'item', deliver: 'item', defeat: 'enemy' });
+
 // ---- fail-closed 검증 ----
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isId = (v) => typeof v === 'string' && /^[a-z][a-z0-9_]*$/.test(v);
@@ -102,12 +120,29 @@ export function validateHarborData(data = HARBOR_DATA) {
   const questIds = checkList(data.quests, 'quests', errors);
   if (!zoneIds || !npcIds || !shopIds || !questIds) return F({ ok: false, errors: FA(errors) });
 
+  // 필수 구성: 빈 배열 팩·필수 항목 누락 거부 (등록 목록과 대조).
+  const checkRequired = (ids, required, kind) => {
+    if (ids.size === 0) errors.push(`${kind}:empty`);
+    for (const id of required) if (!ids.has(id)) errors.push(`${kind}:missing-required:${id}`);
+  };
+  checkRequired(zoneIds, REQUIRED_ZONE_IDS, 'zones');
+  checkRequired(npcIds, REQUIRED_NPC_IDS, 'npcs');
+  checkRequired(shopIds, REQUIRED_SHOP_IDS, 'shops');
+  checkRequired(questIds, REQUIRED_QUEST_IDS, 'quests');
+  const h = data.harbor;
+  if (!isObj(h) || h.id !== 'act2_harbor' || h.act !== 2 || h.currency !== 'silver' || !isId(h.connectsFrom)) {
+    errors.push('harbor:bad-meta');
+  }
+  const itemIds = new Set(HARBOR_ITEM_IDS);
+  const enemyIds = new Set(HARBOR_ENEMY_IDS);
+
   const zoneById = new Map();
   for (const z of data.zones) {
     if (!isObj(z) || !isId(z.id)) continue;
     zoneById.set(z.id, z);
     const r = z.rect;
     if (!isObj(r) || !isFin(r.x) || !isFin(r.z) || !isFin(r.w) || !isFin(r.d) || r.w <= 0 || r.d <= 0) errors.push(`zone:${z.id}:bad-rect`);
+    if (Array.isArray(z.connections) && z.connections.length === 0) errors.push(`zone:${z.id}:no-connections`);
     for (const c of checkIdList(z.connections, `zone:${z.id}:connections`, errors)) {
       if (!zoneIds.has(c)) errors.push(`zone:${z.id}:unknown-connection:${c}`);
       if (c === z.id) errors.push(`zone:${z.id}:self-connection`);
@@ -133,7 +168,11 @@ export function validateHarborData(data = HARBOR_DATA) {
         p.x < r.x || p.x > r.x + r.w || p.z < r.z || p.z > r.z + r.d) errors.push(`npc:${n.id}:position-outside-zone`);
     const s = n.schedule;
     if (!isObj(s) || !isInt(s.fromHour) || !isInt(s.toHour) || s.fromHour < 0 || s.toHour > 24 || s.fromHour >= s.toHour) errors.push(`npc:${n.id}:bad-schedule`);
-    checkIdList(n.services, `npc:${n.id}:services`, errors);
+    if (!NPC_ROLES.includes(n.role)) errors.push(`npc:${n.id}:unregistered-role:${String(n.role)}`);
+    if (Array.isArray(n.services) && n.services.length === 0) errors.push(`npc:${n.id}:no-services`);
+    for (const s of checkIdList(n.services, `npc:${n.id}:services`, errors)) {
+      if (!NPC_SERVICES.includes(s)) errors.push(`npc:${n.id}:unregistered-service:${s}`);
+    }
     if (!Array.isArray(n.dialogue) || n.dialogue.length === 0) errors.push(`npc:${n.id}:no-dialogue`);
     else for (let i = 0; i < n.dialogue.length; i++) if (typeof n.dialogue[i] !== 'string' || !n.dialogue[i]) errors.push(`npc:${n.id}:bad-dialogue[${i}]`);
   }
@@ -149,6 +188,7 @@ export function validateHarborData(data = HARBOR_DATA) {
     for (let i = 0; i < sh.items.length; i++) {
       const it = sh.items[i];
       if (!isObj(it) || !isId(it.itemId)) { errors.push(`shop:${sh.id}:bad-item[${i}]`); continue; }
+      if (!itemIds.has(it.itemId)) errors.push(`shop:${sh.id}:unregistered-item:${it.itemId}`);
       if (seen.has(it.itemId)) errors.push(`shop:${sh.id}:duplicate-item:${it.itemId}`);
       seen.add(it.itemId);
       if (!isInt(it.priceSilver) || it.priceSilver <= 0) errors.push(`shop:${sh.id}:${it.itemId}:bad-price`);
@@ -168,11 +208,22 @@ export function validateHarborData(data = HARBOR_DATA) {
     if (!Array.isArray(q.objectives) || q.objectives.length === 0) errors.push(`quest:${q.id}:no-objectives`);
     else for (let i = 0; i < q.objectives.length; i++) {
       const o = q.objectives[i];
-      if (!isObj(o) || !isId(o.type) || !isId(o.targetId) || !isInt(o.count) || o.count <= 0) errors.push(`quest:${q.id}:bad-objective[${i}]`);
+      if (!isObj(o) || !isId(o.type) || !isId(o.targetId) || !isInt(o.count) || o.count <= 0) {
+        errors.push(`quest:${q.id}:bad-objective[${i}]`); continue;
+      }
+      // 미등록 목표 유형 거부 + 유형별 대상 대조 (talk→NPC, collect/deliver→아이템, defeat→적).
+      const targetKind = Object.prototype.hasOwnProperty.call(OBJECTIVE_TYPES, o.type) ? OBJECTIVE_TYPES[o.type] : null;
+      if (!targetKind) { errors.push(`quest:${q.id}:unregistered-objective-type:${o.type}`); continue; }
+      const known = targetKind === 'npc' ? npcIds.has(o.targetId)
+        : targetKind === 'item' ? itemIds.has(o.targetId)
+        : enemyIds.has(o.targetId);
+      if (!known) errors.push(`quest:${q.id}:objective-target-mismatch:${o.type}:${o.targetId}`);
     }
     const rw = q.rewards;
     if (!isObj(rw) || !isInt(rw.silver) || rw.silver < 0 || !isInt(rw.xp) || rw.xp < 0) errors.push(`quest:${q.id}:bad-rewards`);
-    else checkIdList(rw.itemIds, `quest:${q.id}:reward-items`, errors);
+    else for (const itemId of checkIdList(rw.itemIds, `quest:${q.id}:reward-items`, errors)) {
+      if (!itemIds.has(itemId)) errors.push(`quest:${q.id}:unregistered-reward-item:${itemId}`);
+    }
   }
   // 퀘스트 선행 순환 탐지 (DFS)
   const byId = new Map(data.quests.filter((q) => isObj(q) && isId(q.id)).map((q) => [q.id, q]));

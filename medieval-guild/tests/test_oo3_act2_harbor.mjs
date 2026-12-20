@@ -3,6 +3,8 @@ import {
   HARBOR, HARBOR_ZONES, HARBOR_NPCS, HARBOR_SHOPS, HARBOR_QUESTS, HARBOR_DATA,
   VERIFICATION_LEVELS, MODULE_VERIFICATION, validateHarborData,
   getZone, getNpc, getShop, getQuest, canStartQuest, shopTotalSilver, isNpcOnDuty,
+  REQUIRED_ZONE_IDS, REQUIRED_NPC_IDS, REQUIRED_SHOP_IDS, REQUIRED_QUEST_IDS,
+  OBJECTIVE_TYPES, HARBOR_ITEM_IDS, HARBOR_ENEMY_IDS,
 } from '../src/rpg/act2_harbor_data.js';
 
 let pass = 0, fail = 0;
@@ -19,6 +21,12 @@ ok(MODULE_VERIFICATION.level === VERIFICATION_LEVELS.DATA_DEFINITION
   && !MODULE_VERIFICATION.loadVerified && !MODULE_VERIFICATION.renderVerified
   && !MODULE_VERIFICATION.judgmentVerified && MODULE_VERIFICATION.numbersAreTestHypotheses, 'verification levels');
 ok(Object.isFrozen(HARBOR_NPCS) && Object.isFrozen(HARBOR_QUESTS[0].rewards), 'frozen');
+ok(REQUIRED_ZONE_IDS.every((id) => HARBOR_ZONES.some((z) => z.id === id))
+  && REQUIRED_NPC_IDS.every((id) => HARBOR_NPCS.some((n) => n.id === id))
+  && REQUIRED_SHOP_IDS.every((id) => HARBOR_SHOPS.some((s) => s.id === id))
+  && REQUIRED_QUEST_IDS.every((id) => HARBOR_QUESTS.some((q) => q.id === id)), 'required composition registered');
+ok(HARBOR_QUESTS.every((q) => q.objectives.every((o) => o.type in OBJECTIVE_TYPES)), 'objective types registered');
+ok(HARBOR_ITEM_IDS.includes('storm_lantern_oil') && HARBOR_ENEMY_IDS.includes('drowned_bellkeeper'), 'item/enemy registries');
 
 // 조회 fail-closed
 ok(getNpc('salt_merchant_ila')?.role === 'shopkeeper', 'getNpc');
@@ -75,6 +83,30 @@ const badCases = [
   ['quest bad objective count', (d) => { d.quests[0].objectives[0].count = 0; return d; }],
   ['quest negative reward', (d) => { d.quests[0].rewards.silver = -5; return d; }],
   ['quest sparse prereq', (d) => { const a = new Array(2); a[1] = 'harbor_arrival'; d.quests[1].prerequisites = a; return d; }],
+  // 닷 반례: 빈 배열 팩·필수 구성 누락
+  ['empty pack all arrays', (d) => { d.zones = []; d.npcs = []; d.shops = []; d.quests = []; return d; }],
+  ['empty zones', (d) => { d.zones = []; return d; }],
+  ['empty npcs', (d) => { d.npcs = []; return d; }],
+  ['empty shops', (d) => { d.shops = []; return d; }],
+  ['empty quests', (d) => { d.quests = []; return d; }],
+  ['missing required zone', (d) => { d.zones = d.zones.filter((z) => z.id !== 'lighthouse'); return d; }],
+  ['missing required npc', (d) => { d.npcs = d.npcs.filter((n) => n.id !== 'lighthouse_keeper_mara'); return d; }],
+  ['missing required shop', (d) => { d.shops = d.shops.filter((s) => s.id !== 'ship_chandlery'); return d; }],
+  ['missing required quest', (d) => { d.quests = d.quests.filter((q) => q.id !== 'bell_beyond_light'); return d; }],
+  ['missing harbor meta', (d) => { delete d.harbor; return d; }],
+  ['zone no connections', (d) => { d.zones[0].connections = []; return d; }],
+  ['npc no services', (d) => { d.npcs[0].services = []; return d; }],
+  ['npc unregistered role', (d) => { d.npcs[0].role = 'king'; return d; }],
+  ['npc unregistered service', (d) => { d.npcs[0].services = ['teleport']; return d; }],
+  // 닷 반례: 미등록 목표 유형·유형별 대상 불일치
+  ['quest unregistered objective type', (d) => { d.quests[0].objectives[0].type = 'fly'; return d; }],
+  ['quest objective type constructor', (d) => { d.quests[0].objectives[0].type = 'constructor'; return d; }],
+  ['quest talk target not npc', (d) => { d.quests[0].objectives[0].targetId = 'gray_salt_pouch'; return d; }],
+  ['quest collect target unknown item', (d) => { d.quests[1].objectives[0].targetId = 'mystery_gem'; return d; }],
+  ['quest deliver target is npc', (d) => { d.quests[2].objectives[0].targetId = 'salt_merchant_ila'; return d; }],
+  ['quest defeat target not enemy', (d) => { d.quests[3].objectives[0].targetId = 'harbormaster_bren'; return d; }],
+  ['shop unregistered item', (d) => { d.shops[0].items[0].itemId = 'mystery_gem'; return d; }],
+  ['quest unregistered reward item', (d) => { d.quests[0].rewards.itemIds = ['mystery_gem']; return d; }],
 ];
 for (const [name, make] of badCases) {
   let r; try { r = validateHarborData(make(clone())); } catch (e) { r = null; }
