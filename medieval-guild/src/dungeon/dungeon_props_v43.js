@@ -445,7 +445,8 @@ export function validateProp(p) {
     if (!inRange(g.emissiveIntensity, PROP_LIMITS.emissiveIntensity)) errors.push('glow.emissiveIntensity:range');
     if (typeof g.colorHex !== 'string' || !HEX_RE.test(g.colorHex)) errors.push('glow.colorHex:invalid');
     if (g.bloomOwner !== 'engine-vfx-bloom') errors.push('glow.bloomOwner:must-be-engine');
-    const hasGlowPart = Array.isArray(p.parts) && p.parts.some((x) => x.stdCode === 'RUNE_GLOW');
+    const hasGlowPart = Array.isArray(p.parts)
+      && p.parts.some((x) => isPlainObject(x) && x.stdCode === 'RUNE_GLOW');
     if (hasGlowPart && !(g.emissiveIntensity > 0)) errors.push('glow:rune-part-needs-emissive');
     if (!hasGlowPart && g.emissiveIntensity !== 0) errors.push('glow:emissive-without-rune-part');
     if (g.particle !== null) {

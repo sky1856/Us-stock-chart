@@ -167,6 +167,14 @@ for (const [name, input] of cases) {
   check(`validateProp rejects: ${name}`, validateProp(input).length > 0);
 }
 
+// 회귀(닷 반례): parts=[null] 이어도 후속 발광 검사에서 예외 없이 오류 배열 반환
+for (const badParts of [[null], [undefined], [42], ['x'], [null, ...good.parts]]) {
+  let errs = null;
+  try { errs = validateProp({ ...good, parts: badParts }); } catch { errs = null; }
+  check(`validateProp fail-closed parts=${JSON.stringify(badParts)}`,
+    Array.isArray(errs) && errs.includes('part:not-plain-object'));
+}
+
 // 순수성: 소스에 DOM/난수 없음
 const src = readFileSync(new URL('../src/dungeon/dungeon_props_v43.js', import.meta.url), 'utf8');
 check('no Math.random call', !/Math\.random\s*\(/.test(src));
