@@ -54,6 +54,16 @@ export const MODULE_VERSION = '47.0.0';
 
 const TAU = Math.PI * 2;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+/* r169(본편 벤더) 호환 — r154+ 에서 encodings_fragment 청크가 colorspace_fragment 로 바뀌었다.
+   r147(구 테스트 벤더)에서는 원문 그대로 반환해 SHADER_SOURCES 동일성 검사를 유지한다. */
+function compatFragmentShader(THREE, src) {
+  try {
+    if (THREE && THREE.ShaderChunk && THREE.ShaderChunk.colorspace_fragment && !THREE.ShaderChunk.encodings_fragment) {
+      return String(src).replace(/#include <encodings_fragment>/g, '#include <colorspace_fragment>');
+    }
+  } catch (e) { /* noop */ }
+  return src;
+}
 const isFiniteNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
 /* ════════════════════════════════════════════════════════════════════════
@@ -853,7 +863,7 @@ export function createWeatherSystem(THREE, scene, opts) {
   const fogMaterial = reg.mat(new THREE.ShaderMaterial({
     uniforms: fogUniforms,
     vertexShader: FOG_VERTEX_SHADER,
-    fragmentShader: FOG_FRAGMENT_SHADER,
+    fragmentShader: compatFragmentShader(THREE, FOG_FRAGMENT_SHADER),
     transparent: true,
     depthWrite: false,
     depthTest: true,
@@ -894,7 +904,7 @@ export function createWeatherSystem(THREE, scene, opts) {
     const rainMat = reg.mat(new THREE.ShaderMaterial({
       uniforms: rainUniforms,
       vertexShader: RAIN_VERTEX_SHADER,
-      fragmentShader: RAIN_FRAGMENT_SHADER,
+      fragmentShader: compatFragmentShader(THREE, RAIN_FRAGMENT_SHADER),
       transparent: true,
       depthWrite: false,
       depthTest: true,
@@ -927,7 +937,7 @@ export function createWeatherSystem(THREE, scene, opts) {
     const rippleMat = reg.mat(new THREE.ShaderMaterial({
       uniforms: rippleUniforms,
       vertexShader: RIPPLE_VERTEX_SHADER,
-      fragmentShader: RIPPLE_FRAGMENT_SHADER,
+      fragmentShader: compatFragmentShader(THREE, RIPPLE_FRAGMENT_SHADER),
       transparent: true,
       depthWrite: false,
       depthTest: true,
@@ -967,7 +977,7 @@ export function createWeatherSystem(THREE, scene, opts) {
     const snowMat = reg.mat(new THREE.ShaderMaterial({
       uniforms: snowUniforms,
       vertexShader: SNOW_VERTEX_SHADER,
-      fragmentShader: SNOW_FRAGMENT_SHADER,
+      fragmentShader: compatFragmentShader(THREE, SNOW_FRAGMENT_SHADER),
       transparent: true,
       depthWrite: false,
       depthTest: true,

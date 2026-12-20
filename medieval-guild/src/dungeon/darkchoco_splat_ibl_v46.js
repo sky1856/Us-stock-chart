@@ -415,6 +415,10 @@ export function patchSplatFragment(fragmentShader, flags) {
   replaceOnce(SPLAT_CHUNK_TAGS.normal, SPLAT_NORMAL_GLSL, 'normal');
   replaceOnce(SPLAT_CHUNK_TAGS.ao, SPLAT_AO_GLSL, 'ao');
   replaceOnce(SPLAT_CHUNK_TAGS.lights, SPLAT_CHUNK_TAGS.lights + '\n' + SPLAT_LIGHTS_GLSL, 'lights');
+  // r169(본편 벤더) 호환 — r154+ 청크는 geometry.normal/viewDir 대신 geometryNormal/geometryViewDir 를 쓴다.
+  if (f.modernGeometry === true) {
+    out = out.replace(/geometry\.normal\b/g, 'geometryNormal').replace(/geometry\.viewDir\b/g, 'geometryViewDir');
+  }
   const top = defines.concat([splatDeclGLSL()]).join('\n') + '\n';
   out = top + out;
   const ok = applied.color && applied.roughness && applied.metalness && applied.normal && applied.ao && applied.lights;
@@ -451,6 +455,11 @@ export function configureSplatTextures(THREE, pack, opts) {
     if (t.encoding !== undefined) {
       if (it.sRGB && THREE.sRGBEncoding !== undefined) t.encoding = THREE.sRGBEncoding;
       if (!it.sRGB && THREE.LinearEncoding !== undefined) t.encoding = THREE.LinearEncoding;
+    }
+    // r169(본편 벤더) 호환 — encoding 대신 colorSpace 로 sRGB/선형을 지정한다.
+    if (t.colorSpace !== undefined) {
+      if (it.sRGB && THREE.SRGBColorSpace !== undefined) t.colorSpace = THREE.SRGBColorSpace;
+      else if (!it.sRGB && THREE.NoColorSpace !== undefined) t.colorSpace = THREE.NoColorSpace;
     }
     if (it.mask && t.generateMipmaps !== undefined) t.generateMipmaps = true;
     if (t.needsUpdate !== undefined) t.needsUpdate = true;
@@ -558,7 +567,7 @@ export function createTerrainSplatMaterial(THREE, opts) {
     for (const k of Object.keys(uniforms)) shader.uniforms[k] = uniforms[k];
     const vr = patchSplatVertex(String(shader.vertexShader || ''));
     if (!vr.ok) { state.compileError = 'vertex:' + vr.missing.join(','); return; }
-    const fr = patchSplatFragment(String(shader.fragmentShader || ''), { antiTile: useAnti, rotSlab, rotPuddle });
+    const fr = patchSplatFragment(String(shader.fragmentShader || ''), { antiTile: useAnti, rotSlab, rotPuddle, modernGeometry: !!(THREE.ShaderChunk && THREE.ShaderChunk.colorspace_fragment && !THREE.ShaderChunk.encodings_fragment) });
     if (!fr.ok) { state.compileError = 'fragment:' + fr.missing.join(','); state.lastMissing = fr.missing; return; }
     shader.vertexShader = vr.vertexShader;
     shader.fragmentShader = fr.fragmentShader;

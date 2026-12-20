@@ -197,8 +197,8 @@ function buildShell() {
     </aside>
     <div class="dg-bossbar" id="dgBossBar" hidden>
       <div class="dg-boss-emblem" aria-hidden="true">☠</div>
-      <div class="dg-boss-name"><b>AZGORATH, LORD OF THE BURNING ABYSS</b><i>불타는 심연의 군주 · 아즈고라스</i><em id="dgBossEnrage" hidden>광폭화</em></div>
-      <div class="dg-boss-track"><u id="dgBossFill"></u><span id="dgBossPct">100% HP</span></div>
+      <div class="dg-boss-name"><b>아즈고라스</b><i>불타는 심연의 군주</i><em id="dgBossEnrage" hidden>광폭화</em></div>
+      <div class="dg-boss-track"><u id="dgBossFill"></u><span id="dgBossPct">100%</span></div>
     </div>
     <div class="dg-targetbar" id="dgTargetBar" hidden><b id="dgTargetName"></b><span class="dg-target-track"><u id="dgTargetFill"></u></span></div>
     <div class="dg-mhud" id="dgMHud" aria-hidden="true">
@@ -1094,7 +1094,7 @@ function onHud(h) {
   if (h.boss) {
     els.bossBar.hidden = false;
     els.bossFill.style.width = (h.boss.hpPct * 100).toFixed(1) + '%';
-    els.bossPct.textContent = Math.max(0, Math.ceil(h.boss.hpPct * 100)) + '% HP';
+    els.bossPct.textContent = Math.max(0, Math.ceil(h.boss.hpPct * 100)) + '%';
     els.bossEnrage.hidden = !h.boss.enraged;
     els.bossBar.classList.toggle('enraged', !!h.boss.enraged);
   } else { els.bossBar.hidden = true; els.bossBar.classList.remove('enraged'); }
@@ -1356,9 +1356,9 @@ function gearIconOf(gear) {
   }
   if (gear.slot === 'helmet') return './assets/icons/helm.png';
   if (gear.slot === 'armor') return './assets/icons/armor.png';
-  if (gear.slot === 'gloves') return './assets/icons/shield.png';
+  if (gear.slot === 'gloves') return './assets/icons/gloves.png';
   if (gear.slot === 'ring') return './assets/icons/ring.png';
-  if (gear.slot === 'boots') return './assets/icons/armor.png';
+  if (gear.slot === 'boots') return './assets/icons/boots.png';
   return './assets/icons/amulet.png';
 }
 
