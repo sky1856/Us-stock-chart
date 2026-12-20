@@ -408,7 +408,7 @@ check('chunkRing 비유한 → Infinity', chunkRing(NaN, 0) === Infinity && chun
   check('bounds (4,4) → ring>3 9개 언로드 · 밴드 7개 유지 → 16', rb.unloadedCount === 9 && rb.loadedCount === 0 && rb.active === 16
     && wb.isActive(1, 1) && wb.isActive(2, 2) && wb.isActive(4, 4) && !wb.isActive(0, 2) && !wb.isActive(2, 0));
 
-  // 콜백 예외 격리
+  // 콜백 예외 격리 — onLoad 실패는 등록 전 롤백(재시도 가능) · onUnload 예외는 언로드 완료 후 삼킴
   let nLoad = 0;
   const we = createChunkWorld({
     chunkSize: 24, activeRadius: 0, unloadRadius: 0,
@@ -416,9 +416,18 @@ check('chunkRing 비유한 → Infinity', chunkRing(NaN, 0) === Infinity && chun
     onUnload() { throw new Error('unload boom'); },
   });
   const re = we.update(12, 12);
-  check('onLoad 예외에도 로드 완료 · hookErrors 1', re.loadedCount === 1 && we.activeCount === 1 && we.getStats().hookErrors === 1 && we.getStats().lastHookError === 'load boom');
-  const re2 = we.update(36, 12);
-  check('onUnload 예외에도 언로드 완료 · hookErrors 3', re2.unloadedCount === 1 && re2.loadedCount === 1 && we.activeCount === 1 && we.getStats().hookErrors === 3 && nLoad === 2);
+  check('onLoad 예외 → 등록 전 롤백 · hookErrors 1', re.loadedCount === 0 && re.failedCount === 1 && we.activeCount === 0 && we.getStats().hookErrors === 1 && we.getStats().lastHookError === 'load boom');
+  const re2 = we.update(12, 12);
+  check('onLoad 예외 뒤 같은 위치 update → 재시도(2회째) · 활성 0 유지', re2.loadedCount === 0 && re2.failedCount === 1 && nLoad === 2 && we.activeCount === 0 && we.getStats().hookErrors === 2);
+  let nUnloadErr = 0;
+  const wu = createChunkWorld({
+    chunkSize: 24, activeRadius: 0, unloadRadius: 0,
+    onLoad() {},
+    onUnload() { nUnloadErr += 1; throw new Error('unload boom'); },
+  });
+  wu.update(12, 12);
+  const ru = wu.update(36, 12);
+  check('onUnload 예외에도 언로드 완료 · hookErrors 1', ru.unloadedCount === 1 && ru.loadedCount === 1 && wu.activeCount === 1 && nUnloadErr === 1 && wu.getStats().hookErrors === 1);
 
   // 옵션 없이 생성 + 기본값
   const wd2 = createChunkWorld();
@@ -426,6 +435,112 @@ check('chunkRing 비유한 → Infinity', chunkRing(NaN, 0) === Infinity && chun
   check('update({x,z}) 초기 호출', wd2.update({ x: 12, z: 12 }).active === 25);
   const wbad = createChunkWorld({ chunkSize: -1, activeRadius: 'x', unloadRadius: null });
   check('잘못된 옵션 → 기본값 보정', wbad.chunkSize === 24 && wbad.activeRadius === 2 && wbad.unloadRadius === 3);
+}
+
+/* ════════════════ E2. createChunkWorld — 로드 수명주기 회귀(등록 전 실패 · 같은 위치 재시도 · 로드 중 dispose/reset · 늦은 응답) ════════════════ */
+{
+  // 회귀① 등록 전 실패 — onLoad 9건 전부 실패해도 loadedCount/activeCount 0, 표식·집합에 남지 않고 재시도 가능
+  let attempts = 0;
+  const failWorld = createChunkWorld({
+    chunkSize: 24, activeRadius: 1, unloadRadius: 2,
+    onLoad() { attempts += 1; throw new Error('chunk load failed'); },
+  });
+  const rf = failWorld.update(12, 12);
+  check('회귀① onLoad 9건 실패 → 등록 전 롤백(loadedCount 0 · activeCount 0 · failedCount 9)',
+    rf.loadedCount === 0 && rf.failedCount === 9 && rf.failed.length === 9 && rf.active === 0
+    && failWorld.activeCount === 0 && failWorld.pendingCount === 0 && !failWorld.isActive(0, 0)
+    && failWorld.getActiveKeys().size === 0 && failWorld.getActiveNumericKeys().size === 0
+    && failWorld.getStats().loadedTotal === 0 && failWorld.getChunkAt(12, 12).active === false);
+  check('회귀① 실패 카운터(hookErrors 9 · failedLoads 9 · retryNeeded true)',
+    attempts === 9 && failWorld.getStats().hookErrors === 9 && failWorld.getStats().failedLoads === 9
+    && failWorld.getStats().lastHookError === 'chunk load failed' && failWorld.getStats().retryNeeded === true);
+}
+{
+  // 회귀② 같은 위치 재시도 — 실패한 뒤 같은 청크 위치 update 에서 다시 요청, 성공하면 등록
+  let fail = true;
+  const retryWorld = createChunkWorld({
+    chunkSize: 24, activeRadius: 1, unloadRadius: 2,
+    onLoad() { if (fail) throw new Error('load boom'); },
+  });
+  const a = retryWorld.update(12, 12);
+  const b = retryWorld.update(12, 12);          // 같은 위치 · 아직 실패 중 → 재시도
+  check('회귀② 실패 뒤 같은 위치 update → 재요청(성공 전까지 loaded 0 · active 0)',
+    a.loadedCount === 0 && a.failedCount === 9 && a.changed === true
+    && b.loadedCount === 0 && b.failedCount === 9 && b.ignored === false && b.changed === true
+    && retryWorld.activeCount === 0 && retryWorld.getStats().hookErrors === 18);
+  fail = false;
+  const c = retryWorld.update(12, 12);          // 같은 위치 · 이번엔 성공
+  const d = retryWorld.update(12, 12);          // 이제 no-op
+  check('회귀② 같은 위치 재시도 성공 → 9개 등록 · 이후 같은 위치는 no-op',
+    c.loadedCount === 9 && c.failedCount === 0 && c.active === 9 && c.changed === true
+    && retryWorld.activeCount === 9 && retryWorld.isActive(0, 0) && retryWorld.getStats().loadedTotal === 9
+    && d.changed === false && d === retryWorld.update(12, 12) && d.active === 9 && retryWorld.getStats().retryNeeded === false);
+}
+{
+  // 회귀③ 로드 중 dispose — 첫 onLoad 안 dispose() → 남은 8건 로드 루프 중단 · activeCount 0 유지
+  let loadCalls = 0, unloadCalls = 0;
+  const w = createChunkWorld({
+    chunkSize: 24, activeRadius: 1, unloadRadius: 2,
+    onLoad() { loadCalls += 1; if (loadCalls === 1) w.dispose(); },
+    onUnload() { unloadCalls += 1; },
+  });
+  const r = w.update(12, 12);
+  check('회귀③ 첫 onLoad 안 dispose() → 루프 즉시 중단(onLoad 1회) · 등록 0 · disposed',
+    loadCalls === 1 && r.loadedCount === 0 && r.active === 0 && w.disposed === true
+    && w.activeCount === 0 && w.getActiveKeys().size === 0 && w.pendingCount === 0
+    && unloadCalls === 0 && w.getStats().invalidatedLoads === 1 && w.getStats().loadedTotal === 0);
+  check('회귀③ dispose 뒤 같은 위치 update → ignored(부활 없음)',
+    w.update(12, 12).ignored === true && loadCalls === 1 && w.activeCount === 0);
+}
+{
+  // 회귀③-b 중간 onLoad 안 dispose() — 앞서 등록된 2개는 onUnload 후 중단
+  let calls = 0, unloadCalls = 0;
+  const w2 = createChunkWorld({
+    chunkSize: 24, activeRadius: 1, unloadRadius: 2,
+    onLoad() { calls += 1; if (calls === 3) w2.dispose(); },
+    onUnload() { unloadCalls += 1; },
+  });
+  const r2 = w2.update(12, 12);
+  check('회귀③ 3번째 onLoad 안 dispose() → 앞 2개 onUnload · 이후 중단(총 3회) · activeCount 0',
+    calls === 3 && r2.loadedCount === 2 && w2.disposed === true && w2.activeCount === 0
+    && unloadCalls === 2 && w2.getStats().loadedTotal === 2 && w2.getStats().invalidatedLoads === 1);
+}
+{
+  // 회귀③-c 로드 중 reset() — 루프 중단 · 활성 0 · playerChunk null, 다음 update 는 새 세대로 정상 로드
+  let loadCalls = 0;
+  const w3 = createChunkWorld({
+    chunkSize: 24, activeRadius: 1, unloadRadius: 2,
+    onLoad() { loadCalls += 1; if (loadCalls === 1) w3.reset(); },
+  });
+  const r3 = w3.update(12, 12);
+  check('회귀③ 첫 onLoad 안 reset() → 루프 즉시 중단(onLoad 1회) · 활성 0 · playerChunk null',
+    loadCalls === 1 && r3.loadedCount === 0 && w3.activeCount === 0 && w3.pendingCount === 0
+    && w3.playerChunk === null && w3.disposed === false && w3.getStats().invalidatedLoads === 1);
+  const r3b = w3.update(12, 12);
+  check('reset 뒤 같은 위치 update → 새 세대로 정상 로드(9개)',
+    loadCalls === 10 && r3b.loadedCount === 9 && w3.activeCount === 9 && w3.isActive(0, 0));
+}
+{
+  // 비동기 로더(thenable) — 요청(pending)/준비 완료(active) 분리 · 늦은 응답은 세대 토큰으로 무효화
+  let resolveFn = null;
+  const wa = createChunkWorld({
+    chunkSize: 24, activeRadius: 0, unloadRadius: 0,
+    onLoad() { return { then(onOk) { resolveFn = onOk; } }; },
+  });
+  const ra = wa.update(12, 12);
+  check('비동기 onLoad → requested/pending 분리(active 0 · requestedCount 1)',
+    ra.requestedCount === 1 && ra.loadedCount === 0 && ra.pendingCount === 1
+    && wa.pendingCount === 1 && wa.activeCount === 0 && wa.isActive(0, 0) === false
+    && wa.getStats().asyncLoads === 1 && wa.getChunkAt(12, 12).pending === true);
+  wa.reset();
+  resolveFn();                                // reset 이전 로드의 늦은 응답 → 무효
+  check('reset 이전 로드의 늦은 응답 → 무효(활성 0 · invalidatedLoads 증가)',
+    wa.activeCount === 0 && wa.isActive(0, 0) === false && wa.getStats().invalidatedLoads === 2);
+  const ra2 = wa.update(12, 12);              // 새 세대 로드 요청
+  resolveFn();                                // 현재 세대 응답 → 준비 완료 승격
+  check('새 세대 비동기 응답 → 준비 완료 승격(activeCount 1 · loadedTotal 1)',
+    ra2.requestedCount === 1 && wa.activeCount === 1 && wa.isActive(0, 0) === true
+    && wa.pendingCount === 0 && wa.getActiveKeys().has('0,0') && wa.getStats().loadedTotal === 1);
 }
 
 /* ════════════════ F. createInstancedLodPool — 생성/옵션/fail-closed ════════════════ */

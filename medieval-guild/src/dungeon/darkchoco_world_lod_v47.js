@@ -13,13 +13,19 @@
 //  ■ 1. createChunkWorld({ chunkSize: 24, activeRadius: 2, unloadRadius: 3, bounds?, onLoad?, onUnload? })
 //       거대한 필드/던전(120×120m 이상)을 chunkSize×chunkSize 격자로 나눠, 플레이어가 속한 청크 기준
 //       체비쇼프 링(r = max(|dcx|,|dcz|))으로 스트리밍한다.
-//         · 로드: r ≤ activeRadius 인 청크를 활성화(최초 1회 onLoad).
+//       · 로드 요청/준비 완료 분리: r ≤ activeRadius 인 청크에 onLoad 로 로드를 요청(pending)하고,
+//         onLoad 가 정상 완료돼야만 준비 완료(active)로 등록한다(표시·isActive·getActiveKeys 는 준비 완료만).
+//         onLoad 가 thenable 을 반환하면 pending 으로 두고 resolve 시 active 로 승격, reject 시 롤백·재시도 가능.
 //         · 유지(히스테리시스): activeRadius < r ≤ unloadRadius 인 이미 활성인 청크는 **유지**.
 //           (activeRadius=2, unloadRadius=3 → 한 청크 이동 시 새 열만 5개 로드, 옛 열은 r=3 이라 유지 → 깜박임 0)
 //         · 언로드: r > unloadRadius 인 활성 청크를 해제(onUnload) — activeRadius 로 되돌아와도 다시 로드는
 //           r ≤ activeRadius 일 때만 일어난다.
-//       · update(x, z) — 같은 청크 안 이동은 무상태 no-op. 비유한 좌표·dispose 뒤 호출은 무시(fail-closed).
-//       · 호스트 콜백(onLoad/onUnload)이 예외를 던져도 청크 상태는 이미 갱신된 뒤이고, 예외는 삼켜 hookErrors 로 센다.
+//       · onLoad 실패(예외·reject)는 등록 전 롤백: active 에 남기지 않고 failedLoads·hookErrors 로 세며,
+//         다음 update(같은 청크 위치 포함)에서 재요청한다(재시도 가능 상태).
+//       · update(x, z) — 같은 청크 안 이동은 무상태 no-op(재시도 대기 중이면 재요청). 비유한 좌표·dispose 뒤 호출은 무시(fail-closed).
+//       · reset()/dispose() 는 세대 토큰(generation)을 증가시켜 진행 중 로드 루프를 즉시 중단하고 onLoad 안에서 불려도
+//         남은 로드를 등록하지 않으며, 늦은 비동기 응답도 무효화한다(pending 은 onUnload 대상 아님 · invalidatedLoads).
+//       · onUnload 예외는 상태 갱신 뒤 삼켜 hookErrors 로 센다.
 //       · getActiveKeys()(문자열 Set) · getActiveNumericKeys()(숫자 Set) — 풀의 청크 필터가 매 프레임 할당 없이 조회.
 //       · bounds { minCx, maxCx, minCz, maxCz } — 유한 던전(예: 5×5)을 벗어난 청크는 로드하지 않는다(선택).
 //       · dispose() — 활성 청크 전부 onUnload 후 해제 · 멱등(true→false).
@@ -290,16 +296,25 @@ export function createChunkWorld(options) {
   const onUnload = typeof o.onUnload === 'function' ? o.onUnload
     : (typeof o.unloadChunk === 'function' ? o.unloadChunk : null);
 
-  const active = new Map();          // key -> record
-  const activeKeysStr = new Set();   // key 문자열 Set (풀 필터용 · 같은 참조 재사용)
-  const activeKeysNum = new Set();   // 숫자 키 Set (할당 0 조회)
+  const active = new Map();          // key -> 준비 완료(ready) 레코드 — 표시 가능한 청크
+  const pending = new Map();         // key -> 로드 요청(pending) 레코드 — onLoad 완료 대기
+  const activeKeysStr = new Set();   // 준비 완료 key 문자열 Set (풀 필터용 · 같은 참조 재사용)
+  const activeKeysNum = new Set();   // 준비 완료 숫자 키 Set (할당 0 조회)
   let playerX = 0, playerZ = 0, playerCx = NaN, playerCz = NaN, hasPlayer = false;
   let loadedTotal = 0, unloadedTotal = 0, updates = 0, noopUpdates = 0, ignoredUpdates = 0;
   let hookErrors = 0, lastHookError = '';
+  let failedLoads = 0, invalidatedLoads = 0, asyncLoads = 0;
+  let attemptSeq = 0;                // rec.loadIndex — 로드 시도 순번
+  let generation = 0;                // reset()/dispose() 마다 증가 — 진행 중·늦은 응답 무효화 토큰
+  let retryNeeded = false;           // 실패한 청크 있음 → 같은 청크 위치에서도 다음 update 재시도
   let disposed = false;
 
   const emptyArr = Object.freeze([]);
-  const noopResult = { changed: false, ignored: false, loaded: emptyArr, unloaded: emptyArr, loadedCount: 0, unloadedCount: 0, active: 0, playerCx: null, playerCz: null };
+  const noopResult = {
+    changed: false, ignored: false, loaded: emptyArr, unloaded: emptyArr, failed: emptyArr, requested: emptyArr,
+    loadedCount: 0, unloadedCount: 0, failedCount: 0, requestedCount: 0, pendingCount: 0,
+    active: 0, playerCx: null, playerCz: null,
+  };
 
   function callHook(fn, rec) {
     if (!fn) return;
@@ -307,6 +322,10 @@ export function createChunkWorld(options) {
       hookErrors += 1;
       lastHookError = String(e && e.message ? e.message : e);
     }
+  }
+
+  function isThenable(v) {
+    return !!v && (typeof v === 'object' || typeof v === 'function') && typeof v.then === 'function';
   }
 
   function inBounds(cx, cz) {
@@ -326,7 +345,45 @@ export function createChunkWorld(options) {
       centerZ: minZ + chunkSize * 0.5,
       loadIndex,
       data: null,
+      state: 'pending',
     };
+  }
+
+  // 로드 요청(pending) → 준비 완료(active) 승격. 표시·충돌 판정(isActive/getActiveKeys)은 준비 완료만 본다.
+  function commitReady(rec) {
+    const key = rec.key;
+    if (pending.get(key) === rec) pending.delete(key);
+    rec.state = 'ready';
+    active.set(key, rec);
+    activeKeysStr.add(key);
+    activeKeysNum.add(rec.numKey);
+    loadedTotal += 1;
+  }
+
+  // 진행 중(pending) 요청 전부 폐기 — 아직 준비 전이므로 onUnload 대상은 아니다.
+  function dropPending() {
+    if (pending.size > 0) {
+      invalidatedLoads += pending.size;
+      pending.clear();
+    }
+  }
+
+  // 비동기 onLoad(thenable) 완료/거부 처리 — 세대 토큰이 바뀌었거나 pending 에서 빠졌으면 늦은 응답으로 무시.
+  function settleAsync(rec, gen, ok, err) {
+    if (disposed || gen !== generation || pending.get(rec.key) !== rec) {
+      invalidatedLoads += 1;
+      return false;
+    }
+    if (ok) {
+      commitReady(rec);
+      return true;
+    }
+    pending.delete(rec.key);
+    hookErrors += 1;
+    lastHookError = String(err && err.message ? err.message : err);
+    failedLoads += 1;
+    retryNeeded = true;
+    return false;
   }
 
   function unloadAll() {
@@ -344,33 +401,42 @@ export function createChunkWorld(options) {
 
   /**
    * 플레이어 위치 갱신 — update(x, z) 또는 update({ x, z }).
-   * 반환: { changed, ignored, loaded:[키], unloaded:[키], loadedCount, unloadedCount, active, playerCx, playerCz }
-   *  · 같은 청크 안 이동은 changed=false(재사용 객체). 비유한 좌표/dispose 뒤는 ignored=true.
+   * 반환: { changed, ignored, loaded:[키], unloaded:[키], failed:[키], requested:[키],
+   *         loadedCount, unloadedCount, failedCount, requestedCount, pendingCount, active, playerCx, playerCz }
+   *  · 같은 청크 안 이동은 changed=false(재사용 객체). 단 로드 실패로 재시도가 남아 있으면 같은 위치에서도 재요청.
+   *  · onLoad 실패(예외)는 등록 전 롤백 → loadedCount/active 제외, failed 에 기록하고 다음 update 에서 재시도.
+   *  · onLoad 가 thenable 을 반환하면 requested(pending)로 두고 완료 시 active 로 승격(늦은 응답은 세대 토큰으로 무효화).
+   *  · onLoad 안에서 reset()/dispose() 하면 남은 로드 루프를 즉시 중단하고 그 로드는 등록하지 않는다.
+   *  · 비유한 좌표/dispose 뒤는 ignored=true.
    */
   function update(x, z) {
     if (x && typeof x === 'object') { z = x.z; x = x.x; }
     if (disposed || !isNum(x) || !isNum(z)) {
       if (!disposed) ignoredUpdates += 1;
-      return { changed: false, ignored: true, loaded: emptyArr, unloaded: emptyArr, loadedCount: 0, unloadedCount: 0, active: active.size, playerCx: hasPlayer ? playerCx : null, playerCz: hasPlayer ? playerCz : null };
+      return { changed: false, ignored: true, loaded: emptyArr, unloaded: emptyArr, failed: emptyArr, requested: emptyArr, loadedCount: 0, unloadedCount: 0, failedCount: 0, requestedCount: 0, pendingCount: pending.size, active: active.size, playerCx: hasPlayer ? playerCx : null, playerCz: hasPlayer ? playerCz : null };
     }
     const cx = Math.floor(x / chunkSize), cz = Math.floor(z / chunkSize);
     if (!isNum(cx) || !isNum(cz)) {
       ignoredUpdates += 1;
-      return { changed: false, ignored: true, loaded: emptyArr, unloaded: emptyArr, loadedCount: 0, unloadedCount: 0, active: active.size, playerCx: hasPlayer ? playerCx : null, playerCz: hasPlayer ? playerCz : null };
+      return { changed: false, ignored: true, loaded: emptyArr, unloaded: emptyArr, failed: emptyArr, requested: emptyArr, loadedCount: 0, unloadedCount: 0, failedCount: 0, requestedCount: 0, pendingCount: pending.size, active: active.size, playerCx: hasPlayer ? playerCx : null, playerCz: hasPlayer ? playerCz : null };
     }
     updates += 1;
-    if (hasPlayer && cx === playerCx && cz === playerCz) {
+    if (hasPlayer && cx === playerCx && cz === playerCz && !retryNeeded) {
       playerX = x; playerZ = z;
       noopUpdates += 1;
       noopResult.active = active.size;
+      noopResult.pendingCount = pending.size;
       noopResult.playerCx = cx;
       noopResult.playerCz = cz;
       return noopResult;
     }
     playerX = x; playerZ = z; playerCx = cx; playerCz = cz; hasPlayer = true;
 
+    const gen = generation;          // 이번 update 로드의 세대 토큰
     const unloadedKeys = [];
     const loadedKeys = [];
+    const failedKeys = [];
+    const requestedKeys = [];
 
     // ① 먼저 언로드: 링 > unloadRadius 인 활성 청크 해제 (히스테리시스 밴드는 유지)
     for (const [key, rec] of active) {
@@ -384,38 +450,94 @@ export function createChunkWorld(options) {
         callHook(onUnload, rec);
       }
     }
+    // 반경 밖으로 나간 진행 중 요청은 폐기(늦은 응답 무효화)
+    for (const [key, rec] of pending) {
+      const ring = chunkRing(rec.cx - cx, rec.cz - cz);
+      if (ring > unloadRadius) {
+        pending.delete(key);
+        invalidatedLoads += 1;
+      }
+    }
 
-    // ② 로드: 링 ≤ activeRadius 인 청크 활성화 (이미 활성인 것은 유지)
+    // ② 로드: 링 ≤ activeRadius 인 청크 요청 → onLoad 정상 완료 시에만 준비 완료 등록
+    let aborted = false;
+    outer:
     for (let dz = -activeRadius; dz <= activeRadius; dz += 1) {
       for (let dx = -activeRadius; dx <= activeRadius; dx += 1) {
+        if (disposed || gen !== generation) { aborted = true; break outer; }
         const ncx = cx + dx, ncz = cz + dz;
         if (!inBounds(ncx, ncz)) continue;
         const key = chunkKeyOf(ncx, ncz);
-        if (active.has(key)) continue;
-        const rec = makeRecord(ncx, ncz, loadedTotal);
-        active.set(key, rec);
-        activeKeysStr.add(key);
-        activeKeysNum.add(rec.numKey);
-        loadedTotal += 1;
+        if (active.has(key) || pending.has(key)) continue;
+        const rec = makeRecord(ncx, ncz, attemptSeq);
+        attemptSeq += 1;
+        pending.set(key, rec);       // 등록 전(pending) 상태 — onLoad 완료 후 commitReady 로 승격
+
+        let result;
+        let threw = false;
+        let thrownErr = null;
+        if (onLoad) {
+          try { result = onLoad(rec); } catch (e) { threw = true; thrownErr = e; }
+        }
+
+        if (threw) {
+          // 등록 전 실패 → 롤백: active/pending 어디에도 남기지 않고 재시도 가능 상태로 둔다
+          if (pending.get(key) === rec) pending.delete(key);
+          hookErrors += 1;
+          lastHookError = String(thrownErr && thrownErr.message ? thrownErr.message : thrownErr);
+          failedLoads += 1;
+          failedKeys.push(key);
+          continue;
+        }
+        if (disposed || gen !== generation) {
+          // onLoad 안에서 reset()/dispose() — 이 로드를 등록하지 않고 남은 로드 루프도 중단
+          // (reset/dispose 의 dropPending 이 이미 폐기·집계했으면 중복 집계하지 않는다)
+          if (pending.get(key) === rec) { pending.delete(key); invalidatedLoads += 1; }
+          aborted = true;
+          break outer;
+        }
+        if (isThenable(result)) {
+          // 비동기 로더 — 요청(requested)으로 남겨 두고 완료 시 세대 토큰 확인 후 승격
+          asyncLoads += 1;
+          requestedKeys.push(key);
+          try {
+            result.then(
+              () => { settleAsync(rec, gen, true, null); },
+              (e) => { settleAsync(rec, gen, false, e); },
+            );
+          } catch (e) {
+            if (pending.get(key) === rec) pending.delete(key);
+            hookErrors += 1;
+            lastHookError = String(e && e.message ? e.message : e);
+            failedLoads += 1;
+            failedKeys.push(key);
+          }
+          continue;
+        }
+        // 동기 정상 완료 → 준비 완료 등록
+        commitReady(rec);
         loadedKeys.push(key);
-        callHook(onLoad, rec);
       }
     }
+    if (!aborted) retryNeeded = failedKeys.length > 0;
+
     return {
       changed: true, ignored: false,
-      loaded: loadedKeys, unloaded: unloadedKeys,
+      loaded: loadedKeys, unloaded: unloadedKeys, failed: failedKeys, requested: requestedKeys,
       loadedCount: loadedKeys.length, unloadedCount: unloadedKeys.length,
+      failedCount: failedKeys.length, requestedCount: requestedKeys.length,
+      pendingCount: pending.size,
       active: active.size, playerCx: cx, playerCz: cz,
     };
   }
 
-  /** 청크 좌표(cx, cz)가 활성인가. 비정상 입력은 false. */
+  /** 청크 좌표(cx, cz)가 준비 완료(active)인가. 비정상 입력은 false. */
   function isActive(cx, cz) {
     if (!isNum(cx) || !isNum(cz)) return false;
     return active.has(chunkKeyOf(cx, cz));
   }
 
-  /** 월드 좌표(x, z)가 활성 청크 안인가. */
+  /** 월드 좌표(x, z)가 준비 완료 청크 안인가. */
   function isActiveAt(x, z) {
     if (!isNum(x) || !isNum(z)) return false;
     return active.has(chunkKeyOf(Math.floor(x / chunkSize), Math.floor(z / chunkSize)));
@@ -426,21 +548,28 @@ export function createChunkWorld(options) {
     if (!isNum(x) || !isNum(z)) return null;
     const cx = Math.floor(x / chunkSize), cz = Math.floor(z / chunkSize);
     const key = chunkKeyOf(cx, cz);
-    const rec = active.get(key) || null;
-    return { cx, cz, key, active: !!rec, record: rec };
+    const rec = active.get(key) || pending.get(key) || null;
+    return { cx, cz, key, active: active.has(key), pending: pending.has(key), record: rec };
   }
 
-  /** 활성 청크 레코드 배열(로드 순서). */
+  /** 준비 완료 청크 레코드 배열(로드 완료 순서). */
   function getActiveChunks() {
     return Array.from(active.values());
+  }
+
+  /** 진행 중(로드 요청 후 완료 대기) 청크 레코드 배열. */
+  function getPendingChunks() {
+    return Array.from(pending.values());
   }
 
   function getStats() {
     return {
       chunkSize, activeRadius, unloadRadius,
       active: active.size,
+      pending: pending.size,
       loadedTotal, unloadedTotal, updates, noopUpdates, ignoredUpdates,
       hookErrors, lastHookError,
+      failedLoads, invalidatedLoads, asyncLoads, retryNeeded,
       playerX: hasPlayer ? playerX : null,
       playerZ: hasPlayer ? playerZ : null,
       playerCx: hasPlayer ? playerCx : null,
@@ -450,17 +579,23 @@ export function createChunkWorld(options) {
     };
   }
 
-  /** 플레이어 기준 상태만 초기화(활성 청크 전부 언로드). 카운터는 유지. */
+  /** 플레이어 기준 상태만 초기화(활성 청크 전부 언로드 · 진행 중 요청 폐기 · 세대 토큰 증가). 카운터는 유지. */
   function reset() {
     if (disposed) return 0;
+    generation += 1;
+    dropPending();
+    retryNeeded = false;
     const keys = unloadAll();
     hasPlayer = false; playerCx = NaN; playerCz = NaN;
     return keys.length;
   }
 
-  /** 멱등 해제 — 활성 청크 전부 onUnload 후 잠금. 첫 호출 true, 이후 false. */
+  /** 멱등 해제 — 활성 청크 전부 onUnload 후 잠금 · 진행 중 요청 폐기 · 세대 토큰 증가. 첫 호출 true, 이후 false. */
   function dispose() {
     if (disposed) return false;
+    generation += 1;
+    dropPending();
+    retryNeeded = false;
     unloadAll();
     hasPlayer = false; playerCx = NaN; playerCz = NaN;
     disposed = true;
@@ -476,6 +611,7 @@ export function createChunkWorld(options) {
     isActiveAt,
     getChunkAt,
     getActiveChunks,
+    getPendingChunks,
     getActiveKeys() { return activeKeysStr; },
     getActiveNumericKeys() { return activeKeysNum; },
     getStats,
@@ -483,6 +619,7 @@ export function createChunkWorld(options) {
     dispose,
     get disposed() { return disposed; },
     get activeCount() { return active.size; },
+    get pendingCount() { return pending.size; },
     get playerChunk() { return hasPlayer ? { cx: playerCx, cz: playerCz } : null; },
     get playerX() { return hasPlayer ? playerX : null; },
     get playerZ() { return hasPlayer ? playerZ : null; },
