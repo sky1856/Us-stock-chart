@@ -26,7 +26,7 @@
 //       충돌 시 실제 이동량/dt 로 보정한 속도와 그 방향으로 yaw 를 맞춰 벽 떨림을 없앤다.
 //  3. applyImpulse(state, dirX, dirZ, impulse, opts) · stepBodyImpulse(state, dt, world, opts)
 //       질량 반비례 넉백(Δv = impulse / mass) + 지수 감쇠 + 장애물 반발/정지(restitution).
-//       r*0.5 초과 이동은 swept-circle CCD + 감쇠 시각 분할(충돌 시각 τ 에서 반사 후 잔여 시간 계속).
+//       r*0.5 초과 이동과 원형·박스 장애물을 스치는 짧은 경로는 swept-circle CCD + 감쇠 시각 분할(충돌 시각 τ 에서 반사 후 잔여 시간 계속).
 //       질량 프리셋: 일반 해골 1.0 · 영웅 1.3 · 중갑 정예 2.5 · 보스 6.0.
 //  4. createDropArc(origin, opts) · stepDropArc(state, dt, opts) · createDropPool(capacity, opts) · writeLootInstances(pool, mesh, scale)
 //       전리품/은화가 솟아올라 중력 g 낙하 → 바닥(y=0)에서 2~3회 탄성 반발 후 안착(충돌 시각 이차방정식 해).
@@ -83,7 +83,7 @@ export const SLIDE_DEFAULTS = Object.freeze({
 });
 
 export const DEPENETRATION_SKIN = 0.001; // 깊이 밀어내기 여유(pen + 0.001)
-export const SUBSTEP_FACTOR = 0.5;       // r * 0.5 초과 이동 시 CCD 대상( swept-circle CCD )
+export const SUBSTEP_FACTOR = 0.5;       // r * 0.5 초과 이동 시 CCD 대상( 짧은 경로도 스침 시 CCD 검사 )
 export const GRID_CELL_SIZE = 4;         // CSR 정적 그리드 셀 크기(m)
 
 export const IMPULSE_DEFAULTS = Object.freeze({
@@ -1208,14 +1208,27 @@ export function stepBodyImpulse(state, dt, world, opts = {}) {
     const tz = z + vz * integ;
     const dist = Math.hypot(tx - x, tz - z);
     const maxLen = Math.max(1e-6, b.radius * SUBSTEP_FACTOR);
-    if (world == null || dist <= maxLen) {
+    // 짧은 경로(r*0.5 이하)라도 원형·박스 장애물을 스치는 중간 접촉은 swept-circle CCD 로 검사한다
+    //  (Dot REVIEW 반례: 시작점·끝점은 모두 바깥이지만 중간에 장애물을 가로지르는 경우).
+    //  단, 끝점이 이미 접촉·관통(또는 t=1 접촉)이면 기존 계약(해석적 적분 + 끝점 정지·반발 해소 —
+    //  반발 시 최종 위치 = 표면 + skin)을 그대로 유지한다.
+    let shortGrazing = false;
+    if (world != null && dist > 1e-12 && dist <= maxLen) {
+      const grid0 = getGrid(world);
+      const useGrid0 = o.useGrid !== false;
+      if (sweepWorld(grid0, x, z, tx - x, tz - z, b.radius, useGrid0)
+        && !sweepWorld(grid0, tx, tz, 0, 0, b.radius, useGrid0)) {
+        shortGrazing = true;
+      }
+    }
+    if (world == null || (dist <= maxLen && !shortGrazing)) {
       // 소이동·월드 없음: 기존 해석적 적분 계약 그대로(끝점 접촉 해소는 아래 공통 블록)
       x = tx;
       z = tz;
       vx *= decay;
       vz *= decay;
     } else {
-      // swept-circle CCD + 감쇠 시각 분할 — r*0.5 초과 이동도 얇은 벽을 관통하지 않는다.
+      // swept-circle CCD + 감쇠 시각 분할 — r*0.5 초과 이동과 짧은 경로 스침도 얇은 벽·원을 관통하지 않는다.
       // 무충돌 구간은 x += v·(1−e^{−k·dt})/k 로 전 구간 해석적 적분과 동일(프레임률 무관 유지).
       resolvedInSubstep = true;
       const grid = getGrid(world);

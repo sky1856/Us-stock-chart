@@ -5,11 +5,11 @@
 | 축 | 모듈 (medieval-guild/src/dungeon/) | 핵심 | 단위 테스트 |
 |---|---|---|---|
 | **VFX** | `darkchoco_vfx_v46.js` | 자체 FBM 화염 4종(횃불·화로·모닥불·무기 엣지) + 오라 5종(화염·냉기·비전·암흑·성스러움) · 얼굴 가림 0% | `qa/test_darkchoco_vfx_v46.js` 545/545 PASS |
-| **물리 V3** | `darkchoco_physics_v46.js` | 벽 슬라이딩(CSR 4m 그리드·OBB) · swept-circle CCD(얇은 벽 고속 충돌) · 질량 넉백 · 전리품 SoA 풀 바운스 · 5노드 Verlet 망토 · 고정 타임스텝 | `qa/test_darkchoco_physics_v46.js` 286/286 PASS |
+| **물리 V3** | `darkchoco_physics_v46.js` | 벽 슬라이딩(CSR 4m 그리드·OBB) · swept-circle CCD(얇은 벽 고속 충돌·짧은 넉백 스침) · 질량 넉백 · 전리품 SoA 풀 바운스 · 5노드 Verlet 망토 · 고정 타임스텝 | `qa/test_darkchoco_physics_v46.js` 292/292 PASS |
 | **PBR/그래픽** | `darkchoco_pbr_v46.js` + `tex-v46/` | CC0 실사 PBR 12종(39맵·2.13MB) · 림라이트 · 블롭 그림자 · 안티타일링 UV 3연산 | `qa/test_darkchoco_pbr_v46.js` 76/76 PASS |
 | **통합** | (합체 검증) | 세 모듈 한 장면 동시 구동 · 90프레임 결정론 | `qa/test_darkchoco_engine_v46.js` 27/27 PASS |
 
-- **합계 934 PASS** · `qa/lint_modules.py` OK(모듈 98개) · `qa/isolation_check.sh origin/main` OK(변경 전부 `medieval-guild/` 안).
+- **합계 940 PASS** · `qa/lint_modules.py` OK(모듈 98개) · `qa/isolation_check.sh origin/main` OK(변경 전부 `medieval-guild/` 안).
 - **독립 웹 테스트실**: `medieval-guild/sandbox/index.html` → https://sky1856.github.io/Us-stock-chart/medieval-guild/sandbox/
 - **v4.6 통합 프리뷰(단일 HTML)**: `downloads/dark-salt-3d-engine-v46.html` (6.4MB · three r147 + 모듈 3종 + tex-v46 39 data URL + 여신 GLB 내장). 실화면 2컷: `downloads/ds-v46-village-pbr.png` · `downloads/ds-v46-combat.png` (1920×1080).
 - **본편 무수정 원칙**: 이 PR은 `dungeon3d.js`·`index.html`을 건드리지 않습니다(마을 v4.5 PR과 충돌 방지). 아래 §5의 연동 규격대로 본편 연결만 남아 있습니다.
@@ -56,19 +56,20 @@ import * as PH from './darkchoco_physics_v46.js';
 |---|---|---|
 | 이동 | `stepCharacterMotion(state, cmd, dt, opts)` · `slerpYaw(from,to,alpha)` | 지수 가속/마찰 + 해석적 적분(프레임률 무관) + 최단 각도 회전. 반환에 `fromX/fromZ` 기록 |
 | 충돌 | `buildStaticGrid(world)` · `resolveSlideCollision(state, world, opts)` | CSR 4m 정적 그리드 브로드페이즈(WeakMap 캐시) + 원·AABB·**OBB(rot)**. 깊이 `pen+0.001` 밀어내기, 법선 속도만 제거(`vn<0`), **swept-circle CCD**(세그먼트 최초 접촉 t∈[0,1]·끝점 t=1 포함·경계 4방향 `>=`/`<=`) + 잔여 변위 슬라이드(최대 `iterations` 패스), 보정 이동 속도·yaw(벽 떨림 방지) |
-| 넉백 | `applyImpulse(state, dirX, dirZ, impulse, opts)` · `stepBodyImpulse(state, dt, world, opts)` | `Δv = impulse / mass` + 지수 감쇠(기본 6.5) + 장애물 반발(0.32). 질량 프리셋 `MASS_PRESETS = { skeleton:1.0, hero:1.3, elite:2.5, boss:6.0 }`. `r×0.5` 초과 이동은 **swept-circle CCD + 감쇠 시각 분할**(충돌 시각 τ 에서 반사 후 잔여 시간 계속 · 무충돌 구간은 전 구간 해석적 적분과 동일) |
+| 넉백 | `applyImpulse(state, dirX, dirZ, impulse, opts)` · `stepBodyImpulse(state, dt, world, opts)` | `Δv = impulse / mass` + 지수 감쇠(기본 6.5) + 장애물 반발(0.32). 질량 프리셋 `MASS_PRESETS = { skeleton:1.0, hero:1.3, elite:2.5, boss:6.0 }`. `r×0.5` 초과 이동은 **swept-circle CCD + 감쇠 시각 분할**(충돌 시각 τ 에서 반사 후 잔여 시간 계속 · 무충돌 구간은 전 구간 해석적 적분과 동일). `r×0.5` 이하 짧은 경로도 시작점·끝점이 모두 바깥인 **스침 중간 접촉은 swept-circle CCD** 로 처리(끝점 접촉·관통은 기존 해석적 적분 + 끝점 정지·반발 해소 계약 유지) |
 | 전리품 | `createDropArc` · `stepDropArc` · `createDropPool(capacity, opts)` · `writeLootInstances(pool, mesh, scale)` | 포물선 + 이차방정식 해로 바닥 2~3회 탄성 반발. 풀은 SoA `Float32Array` + sleep(`|vy|<1.5`) GC-free · `pool.spawn/step/release/find/get/writeInstances` · InstancedMesh 행렬 직접 기록(회전·스케일·위치) |
 | 천 | `stepPendulumSway` · `createCapeVerlet(anchor, opts)` · `stepCapeVerlet(cape, dt, anchor, motion)` · `createCapeMesh(THREE, cape, mat)` · `updateCapeMesh(mesh)` | 2차 감쇠 스프링 + **5노드 Float32Array Verlet 리본**(부모·자식 50:50 거리 제약, 월드 좌표, `cape.verts` 공유 BufferAttribute, `DynamicDrawUsage`) |
 | 프레임 | `createFixedStepRunner(opts)` · `interpolateCharacterState(prev, curr, alpha, out)` | `STEP 1/60 · MAX_FRAME 0.05 · MAX_STEPS 3` 스파이크 방어 + alpha 렌더 보간(`resetClock`) |
 
 ### 반례 선반영(Dot 리뷰 `#7886549496`) · 고속 충돌 CCD (Dot 리뷰 `#7889471064`)
-- **월드 경계 클램프 전 장애물 최초 접촉 시각 비교 반례**를 `resolveSlideCollision`에 이미 반영·검증했습니다(경계는 나중에, 장애물 접촉이 먼저면 그 접촉부터 슬라이딩 처리). 286/286 PASS에 해당 케이스 포함.
+- **월드 경계 클램프 전 장애물 최초 접촉 시각 비교 반례**를 `resolveSlideCollision`에 이미 반영·검증했습니다(경계는 나중에, 장애물 접촉이 먼저면 그 접촉부터 슬라이딩 처리). 292/292 PASS에 해당 케이스 포함.
 - **얇은 0.002m 벽 고속 관통 반례 반영**: 구 구현은 반경 0.05·dt 0.2에서 슬라이드가 `-10→9.948`(hit:true 여도 통과), 넉백이 `-4→8`(hit:false)이었습니다. 이제 `resolveSlideCollision`(from/dt 경로)과 `stepBodyImpulse`(r×0.5 초과 이동) 모두 **swept-circle CCD**(원·AABB/OBB 모서리 원호 정확 계산 + 아레나 경계, 장애물 동률 우선, 끝점 t=1 `>=`/`<=` 포함)로 최초 접촉에서 세웁니다. 기존 가속/감쇠/보정 이동 속도/반환 필드 계약은 유지합니다.
-- 회귀 테스트: 얇은 벽 슬라이드·넉백 차단, 경계 t=1 끝점 접촉 4방향(경계 5×5 · r0.2 · ±4.8), 그리고 기존 278건 포함 총 **286/286 PASS**.
+- **짧은 넉백 스침 반례 반영(Dot 리뷰 `#7889658658`)**: `r×0.5` 이하 이동도 시작점·끝점이 모두 바깥이면 중간 접촉을 놓치던 문제를, 짧은 경로에서도 swept-circle CCD 로 중간 접촉을 검사해 해결했습니다(장애물 `{0,0,r:.1}` · 바디 `{-0.04,.299,vx:.8,r:.2}` · dt .1 → `hit:true`, `(0.03949,0.30524)` 로 `resolveSlideCollision(from/dt)` 와 동일). 끝점이 접촉·관통(또는 t=1 접촉)인 경우는 기존 해석적 적분 + 끝점 정지·반발 해소 계약을 유지해 벽·원 반발 최종 위치(`표면+skin`)와 0.002m 벽 관통 차단이 그대로 통과합니다.
+- 회귀 테스트: 얇은 벽 슬라이드·넉백 차단, 경계 t=1 끝점 접촉 4방향(경계 5×5 · r0.2 · ±4.8), 짧은 넉백 스침(원·AABB·반발·대조군 6건), 그리고 기존 278건 포함 총 **292/292 PASS**.
 - Claude 원본·Dot V3의 CSR 4m 그리드·OBB·5노드 Verlet 망토·SoA 전리품 풀·`writeLootInstances`·`createCapeMesh`를 흡수했습니다.
 
 ### 실측·검증 (요약)
-- 단위 286/286 PASS · 벤치(`qa/bench_darkchoco_physics_v46.js`): 액터 64 0.47ms/f · 넉백 64 0.04ms/f · 풀 256 0.025ms/f(sleep 2.4µs/f) · 망토 16 0.045ms/f · 콜라이더 600 그리드/브루트 21.6× 빠름.
+- 단위 292/292 PASS · 벤치(`qa/bench_darkchoco_physics_v46.js`): 액터 64 0.47ms/f · 넉백 64 0.04ms/f · 풀 256 0.025ms/f(sleep 2.4µs/f) · 망토 16 0.045ms/f · 콜라이더 600 그리드/브루트 21.6× 빠름.
 - 통합 테스트(`qa/test_darkchoco_engine_v46.js`): 벽 슬라이딩 관입 0(`pen ≤ 1e-6`), 질량 넉백 이동거리 해골 > 영웅 > 정예 > 보스, 전리품 14개 기록, 망토 세그먼트 오차 < 0.01.
 - 프리뷰 v4.6 실화면: 마을 자동 경로(분수·주막 벽·우물·모닥불 장애물) 511프레임 `hits 172 · corrected 172 · maxPen 0 · minSpeed 1.2` · 웨이포인트 4/4 · 전투 해골 넉백 `Δv 14 → 1.63m`(정예 2.5 → 0.65m, 보스 6.0 → 0.27m).
 
@@ -177,7 +178,7 @@ function frame(now) {
 - 모듈은 THREE를 인자로만 받습니다(전역 THREE import 금지). 상태 객체는 입력 불변·새 객체 반환(fail-closed).
 - `applyAntiTile`은 방향성 판자·벽돌에는 끄기(바닥·바위만).
 - 망토·전리품은 월드 좌표 → 부모 트랜스폼 있는 그룹 아래 넣지 않기.
-- **네이티브 고속 충돌 상태**: 정적 장애물·아레나 경계에 대한 고속 관통은 v4.6.1 swept-circle CCD 로 해결되었습니다(슬라이드 from/dt 경로 · 넉백 r×0.5 초과 이동 · 얇은 0.002m 벽 dt 0.2 반례 차단 · 경계 t=1 끝점 4방향). 다만 **동적 액터(움직이는 적/투사체)에 대한 swept 판정 API 는 아직 없습니다** — `resolveSlideCollision` 은 액터 간 충돌을 다루지 않으며(별도 호출자 관심사), 높이 Y·관통 스킬·곡선 탄도도 범위 밖입니다. 본편 연결 시 투사체는 호출자에서 액터-액터 swept 판정을 별도로 두시길 권합니다.
+- **네이티브 고속 충돌 상태**: 정적 장애물·아레나 경계에 대한 고속 관통은 v4.6.1 swept-circle CCD 로 해결되었습니다(슬라이드 from/dt 경로 · 넉백 r×0.5 초과 이동 · 짧은 경로 스침 중간 접촉 · 얇은 0.002m 벽 dt 0.2 반례 차단 · 경계 t=1 끝점 4방향). 다만 **동적 액터(움직이는 적/투사체)에 대한 swept 판정 API 는 아직 없습니다** — `resolveSlideCollision` 은 액터 간 충돌을 다루지 않으며(별도 호출자 관심사), 높이 Y·관통 스킬·곡선 탄도도 범위 밖입니다. 본편 연결 시 투사체는 호출자에서 액터-액터 swept 판정을 별도로 두시길 권합니다.
 
 ---
 
@@ -185,7 +186,7 @@ function frame(now) {
 | 항목 | 결과 |
 |---|---|
 | `node --experimental-detect-module medieval-guild/qa/test_darkchoco_vfx_v46.js` | **545/545 PASS** |
-| `node --experimental-detect-module medieval-guild/qa/test_darkchoco_physics_v46.js` | **286/286 PASS** (CCD 회귀 6건 포함) |
+| `node --experimental-detect-module medieval-guild/qa/test_darkchoco_physics_v46.js` | **292/292 PASS** (CCD 회귀 12건 포함) |
 | `node --experimental-detect-module medieval-guild/qa/test_darkchoco_pbr_v46.js` | **76/76 PASS** (tex-v46 39파일 바이트·sha256 실물 대조 · Dot PBR 회귀 3건 포함) |
 | `node --experimental-detect-module medieval-guild/qa/test_darkchoco_engine_v46.js` | **27/27 PASS** (3모듈 합체·90프레임 결정론) |
 | `python3 medieval-guild/qa/lint_modules.py` | ✅ OK — 모듈 98개 |
@@ -196,6 +197,6 @@ function frame(now) {
 ## 7. 미검증 · 남은 것
 - 본편 `dungeon3d.js` 연결(§5) 미수행 — 마을 v4.5 PR과 파일 충돌을 피하려고 본 PR은 독립 모듈·문서·테스트실·프리뷰만 담았습니다.
 - 물리 고속 충돌: 정적 콜라이더·아레나 경계의 swept-circle CCD 는 반영·단위 검증 완료. **동적 액터/투사체 swept 판정 API 와 높이(Y)·곡선 탄도는 v4.6 범위 밖(미구현)** — 본편 연결 후 별도 보완이 필요합니다. 실제 기기에서 CCD 경로의 FPS 는 미측정(벤치 Node 기준 액터 64 0.47ms/f).
-- PBR 회귀: 모의 로더 단위 검증(상속 키 fail-closed 3건 포함 76/76). 실제 GPU 렌더·브라우저 스모크(`smoke_sandbox_v46.py` 등)는 이 패치에서 재실행하지 않았습니다(런타임 변경은 재질 ID 조회·중복 제거뿐). Node 단위 전체(545+286+76+27=934)는 재실행 PASS.
+- PBR 회귀: 모의 로더 단위 검증(상속 키 fail-closed 3건 포함 76/76). 실제 GPU 렌더·브라우저 스모크(`smoke_sandbox_v46.py` 등)는 이 패치에서 재실행하지 않았습니다(런타임 변경은 재질 ID 조회·중복 제거뿐). Node 단위 전체(545+292+76+27=940)는 재실행 PASS.
 - iPhone Safari 실기기 프레임·터치 체감은 미검증(헤드리스 390×844 터치 에뮬레이션까지 확인).
 - 헤드리스 SwiftShader에서 1920×1080 다중 캡처는 소프트웨어 래스터라이저 메모리 한계로 간헐 컨텍스트 손실이 있어, 캡처 스크립트는 `--disable-gpu-watchdog`·컷마다 새 페이지·`{ noBloom:true }`·`?texcap=512` 옵션을 사용합니다(실기기 GPU 해당 없음).

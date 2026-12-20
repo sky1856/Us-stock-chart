@@ -604,6 +604,24 @@ function penetrationOf(res, world, r = 0.45) {
   const ccdKnockDef = stepBodyImpulse({ x: -4, z: 0, vx: 60, vz: 0, radius: 0.05, mass: 1 }, 0.2, ccdKnockWall, { damping: 0, restitution: 0 });
   check('CCD: 넉백 기본 maxDt(0.1) 에서도 차단', ccdKnockDef.hit && ccdKnockDef.x < -0.05 && near(ccdKnockDef.x, -0.001 - 0.05 - DEPENETRATION_SKIN, 1e-9) && allFinite(ccdKnockDef));
 
+  // Dot REVIEW 반례(짧은 넉백 스침 CCD): r*0.5 이하 이동도 시작점·끝점이 모두 바깥이면 중간 접촉을 놓치지 않는다
+  //  장애물 {x:0,z:0,r:.1} · 바디 {x:-.04,z:.299,vx:.8,vz:0,r:.2} · dt .1 · damping 0 · restitution 0
+  const grazeCircleW = Object.freeze({ bounds: { x: 10, z: 10 }, obstacles: [{ x: 0, z: 0, r: 0.1 }] });
+  const grazeBody = { x: -0.04, z: 0.299, vx: 0.8, vz: 0, radius: 0.2, mass: 1 };
+  const graze = stepBodyImpulse(grazeBody, 0.1, grazeCircleW, { damping: 0, restitution: 0 });
+  const grazeSlide = resolveSlideCollision({ x: 0.04, z: 0.299, vx: 0.8, vz: 0, radius: 0.2, fromX: -0.04, fromZ: 0.299 }, grazeCircleW, { dt: 0.1, restitution: 0 });
+  check('짧은 넉백 스침 CCD: 원형 장애물 중간 접촉 검출', graze.hit === true && graze.contacts >= 1 && allFinite(graze) && Math.hypot(graze.x, graze.z) >= 0.3 - 1e-9);
+  check('짧은 넉백 스침 CCD: resolveSlideCollision(from/dt) 와 동일 최종 위치', grazeSlide.hit === true && near(graze.x, grazeSlide.x, 1e-9) && near(graze.z, grazeSlide.z, 1e-9) && graze.x > -0.04);
+  check('짧은 넉백 스침 CCD: 접선 슬라이드 속도 유지(관통 없음)', graze.vx > 0 && graze.vz > 0 && Math.hypot(graze.vx, graze.vz) > 0.79 && Math.hypot(graze.vx, graze.vz) <= 0.8 + 1e-9);
+  const grazeRest = stepBodyImpulse(grazeBody, 0.1, grazeCircleW, { damping: 0, restitution: 0.5 });
+  check('짧은 넉백 스침 CCD: 반발 0.5 스침도 유한·비관통', grazeRest.hit === true && allFinite(grazeRest) && Math.hypot(grazeRest.x, grazeRest.z) >= 0.3 - 1e-9);
+  const grazeBoxW = Object.freeze({ bounds: { x: 10, z: 10 }, aabbs: [{ x: 0, z: 0, hx: 0.02, hz: 0.1 }] });
+  const grazeBox = stepBodyImpulse(grazeBody, 0.1, grazeBoxW, { damping: 0, restitution: 0 });
+  const grazeBoxSlide = resolveSlideCollision({ x: 0.04, z: 0.299, vx: 0.8, vz: 0, radius: 0.2, fromX: -0.04, fromZ: 0.299 }, grazeBoxW, { dt: 0.1, restitution: 0 });
+  check('짧은 넉백 스침 CCD: AABB 스침도 검출·최종 위치 일치', grazeBox.hit === true && grazeBoxSlide.hit === true && near(grazeBox.x, grazeBoxSlide.x, 1e-9) && near(grazeBox.z, grazeBoxSlide.z, 1e-9) && allFinite(grazeBox));
+  const grazeMiss = stepBodyImpulse({ x: -0.04, z: 0.302, vx: 0.8, vz: 0, radius: 0.2, mass: 1 }, 0.1, grazeCircleW, { damping: 0, restitution: 0 });
+  check('짧은 넉백 대조군: 스치지 않으면 해석적 적분 그대로', grazeMiss.hit === false && near(grazeMiss.x, 0.04, 1e-12) && near(grazeMiss.z, 0.302, 1e-12) && near(grazeMiss.vx, 0.8, 1e-12) && grazeMiss.vz === 0);
+
   // fail-closed + 동결 입력
   const junk = stepBodyImpulse({ x: NaN, z: Infinity, vx: 'a', vz: 1e308, mass: -2, radius: NaN }, NaN, null, { damping: NaN, restitution: NaN });
   check('바디 fail-closed', allFinite(junk) && junk.mass === DEFAULT_MASS && junk.vx === 0 && junk.vz === 1e4 && junk.rest === false);
