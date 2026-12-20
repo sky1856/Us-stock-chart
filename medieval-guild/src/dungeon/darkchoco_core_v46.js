@@ -120,6 +120,9 @@ export const WEBGL_CONST = Object.freeze({
   VENDOR: 0x1F00,
   MAX_TEXTURE_SIZE: 0x0D33,
   FRAMEBUFFER: 0x8D40,
+  DRAW_FRAMEBUFFER: 0x8CA9,
+  PIXEL_UNPACK_BUFFER: 0x88EC,
+  PIXEL_UNPACK_BUFFER_BINDING: 0x88EF,
   FRAMEBUFFER_COMPLETE: 0x8CD5,
   COLOR_ATTACHMENT0: 0x8CE0,
   TEXTURE_2D: 0x0DE1,
@@ -291,7 +294,8 @@ export function createEngineClock(options) {
     let steps = 0;
     let droppedSteps = 0;
     let dropped = 0;
-    let cbError = null;
+    let cbError;
+    let callbackFailed = false;
     const hasCb = typeof onFixedStep === 'function';
     while (accumulator >= fixedStep && steps < maxSteps) {
       accumulator -= fixedStep;
@@ -302,6 +306,7 @@ export function createEngineClock(options) {
           onFixedStep(fixedStep, simTime);
         } catch (err) {
           callbackErrors += 1;
+          callbackFailed = true;
           cbError = err;
           break;
         }
@@ -341,7 +346,7 @@ export function createEngineClock(options) {
     frame.paused = false;
     frame.baseline = baseline;
 
-    if (cbError !== null) throw cbError;
+    if (callbackFailed) throw cbError;
     return alpha;
   }
 
@@ -647,6 +652,11 @@ export function probeWebGLSafety(gl, options) {
       return capabilities;
     }
 
+    if (typeof gl.isContextLost === 'function') {
+      try {
+        if (gl.isContextLost()) { capabilities.reason = 'context-lost'; return capabilities; }
+      } catch (e) { capabilities.reason = 'probe-error'; return capabilities; }
+    }
     let versionRaw;
     try { versionRaw = gl.getParameter(glConst('VERSION')); }
     catch (e) { capabilities.reason = 'probe-error'; return capabilities; }
@@ -705,7 +715,7 @@ export function probeWebGLSafety(gl, options) {
     }
 
     const TEX_2D = glConst('TEXTURE_2D');
-    const FRAMEBUFFER = glConst('FRAMEBUFFER');
+    const FRAMEBUFFER = glConst(isWebGL2 ? 'DRAW_FRAMEBUFFER' : 'FRAMEBUFFER');
     const RGBA = glConst('RGBA');
     const RGBA16F = glConst('RGBA16F');
     const HALF_FLOAT = glConst('HALF_FLOAT');
@@ -716,12 +726,21 @@ export function probeWebGLSafety(gl, options) {
 
     let prevFbo = null;
     let prevTex = null;
+    let prevUnpack = null;
+    let unpackDetached = false;
     try { prevFbo = gl.getParameter(glConst('FRAMEBUFFER_BINDING')); } catch (e) { prevFbo = null; }
     try { prevTex = gl.getParameter(glConst('TEXTURE_BINDING_2D')); } catch (e) { prevTex = null; }
 
     let tex = null;
     let fbo = null;
     try {
+      if (isWebGL2) {
+        prevUnpack = gl.getParameter(glConst('PIXEL_UNPACK_BUFFER_BINDING'));
+        if (prevUnpack) {
+          gl.bindBuffer(glConst('PIXEL_UNPACK_BUFFER'), null);
+          unpackDetached = true;
+        }
+      }
       tex = gl.createTexture();
       gl.bindTexture(TEX_2D, tex);
       const internalFormat = isWebGL2 ? RGBA16F : RGBA;
@@ -746,6 +765,7 @@ export function probeWebGLSafety(gl, options) {
       capabilities.halfFloatSupported = false;
       capabilities.reason = 'fbo-probe-error';
     } finally {
+      try { if (unpackDetached) gl.bindBuffer(glConst('PIXEL_UNPACK_BUFFER'), prevUnpack); } catch (e) { /* */ }
       try { if (typeof gl.bindFramebuffer === 'function') gl.bindFramebuffer(FRAMEBUFFER, prevFbo || null); } catch (e) { /* */ }
       try { if (fbo && typeof gl.deleteFramebuffer === 'function') gl.deleteFramebuffer(fbo); } catch (e) { /* */ }
       try { if (typeof gl.bindTexture === 'function') gl.bindTexture(TEX_2D, prevTex || null); } catch (e) { /* */ }
@@ -1142,17 +1162,16 @@ export function createResourceTracker() {
       if (entry.shared) { skippedShared += 1; continue; }
       if (entry.disposed) { alreadyDisposed += 1; continue; }
       entry.disposed = true; // 시도 전에 표시 — 예외가 나도 재호출하지 않는다(at-most-once)
-      if (typeof res.dispose === 'function') {
-        try {
-          res.dispose();
+      try {
+        const dispose = res.dispose;
+        if (typeof dispose === 'function') {
+          dispose.call(res);
           disposeCalls += 1;
           disposedNow += 1;
-        } catch (e) {
-          errors += 1;
-          errorsNow += 1;
-        }
-      } else {
-        noDispose += 1;
+        } else noDispose += 1;
+      } catch (e) {
+        errors += 1;
+        errorsNow += 1;
       }
     }
     return { disposed: disposedNow, skippedShared, alreadyDisposed, noDispose, errors: errorsNow };
