@@ -85,6 +85,16 @@ const broken2 = JSON.parse(JSON.stringify(getArchetype('skeleton_warrior')));
 broken2.hitbox.radius = 9.99;
 ok(validateArchetype(broken2, RULES.skeleton_warrior).errors.includes('radius-mismatch-rules'), 'radius 불일치 거부');
 ok(validatePack({ skeleton_warrior: null }).ok === false, '오염 rules 거부');
+// 닷 반례 회귀: parts=[null]이어도 LOD 합계에서 던지지 않고 ok:false (fail-closed)
+const nullPart = JSON.parse(JSON.stringify(getArchetype('skeleton_warrior')));
+nullPart.parts = [null];
+let nullPartResult = null;
+try { nullPartResult = validateArchetype(nullPart); } catch (e) { nullPartResult = { ok: true, errors: [`threw:${e.message}`] }; }
+ok(nullPartResult.ok === false, 'parts=[null] 던지지 않고 ok:false');
+ok(nullPartResult.errors.includes('bad-or-duplicate-part'), 'parts=[null] bad-or-duplicate-part 표기');
+const mixedNullPart = JSON.parse(JSON.stringify(getArchetype('skeleton_warrior')));
+mixedNullPart.parts = [...mixedNullPart.parts, null];
+ok(validateArchetype(mixedNullPart).ok === false, 'parts 말미 null도 ok:false');
 ok(!('__proto__' in ARCHETYPES) || ARCHETYPES.__proto__ === Object.prototype, '프로토타입 오염 없음');
 
 console.log(`JJ1 QA: ${pass} passed, ${fail} failed`);

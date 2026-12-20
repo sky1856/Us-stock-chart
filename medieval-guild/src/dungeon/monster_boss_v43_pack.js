@@ -296,7 +296,7 @@ export function validateArchetype(a, rulesEnemy) {
   if (!isPlain(lod) || ![lod.full, lod.lod0, lod.mobile].every((v) => Number.isInteger(v) && v > 0)) errors.push('bad-lod');
   else {
     if (!(lod.mobile < lod.lod0 && lod.lod0 < lod.full)) errors.push('lod-order');
-    if (Array.isArray(a.parts) && lod.full !== a.parts.reduce((s, p) => s + (isNum(p.tris) ? p.tris : 0), 0)) errors.push('lod-full-not-parts-sum');
+    if (Array.isArray(a.parts) && lod.full !== a.parts.reduce((s, p) => s + (isPlain(p) && isNum(p.tris) ? p.tris : 0), 0)) errors.push('lod-full-not-parts-sum');
   }
   const hb = a.hitbox;
   if (!isPlain(hb) || !isNum(hb.radius) || hb.radius <= 0 || !isNum(hb.range) || hb.range <= 0 ||
