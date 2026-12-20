@@ -197,11 +197,24 @@ export function planCraft(input){
   if(!c.ok) return {ok:false,errors:['materials-insufficient'],missing:c.missing,consumeNothing:true};
   return {ok:true,recipeId,output:{...recipe.output},nextInventory:c.nextInventory,nextSilver:silver-recipe.silverCost,...atomic(receiptId)};
 }
+function extractFields(input, keys){
+  if(!isPlain(input)) return null;
+  const out={};
+  for(const k of keys){
+    const d=Object.getOwnPropertyDescriptor(input,k);
+    if(d===undefined){ out[k]=undefined; continue; }
+    if(!('value' in d)) return null; // accessor: never invoke getter
+    out[k]=d.value;
+  }
+  return out;
+}
 export function planEnhance(input){
-  if(!isPlain(input)) return {ok:false,errors:['polluted-input']};
-  const {currentLevel,inventory,silver,receiptId,claimedReceiptIds,rng}=input;
-  const s=snap({currentLevel,inventory,silver,receiptId,claimedReceiptIds:claimedReceiptIds??[]});
+  const f=extractFields(input,['currentLevel','inventory','silver','receiptId','claimedReceiptIds','rng']);
+  if(!f) return {ok:false,errors:['polluted-input']};
+  const s=snap({currentLevel:f.currentLevel,inventory:f.inventory,silver:f.silver,receiptId:f.receiptId,claimedReceiptIds:f.claimedReceiptIds??[]});
   if(!s.ok) return {ok:false,errors:['polluted-input']};
+  const {currentLevel,inventory,silver,receiptId,claimedReceiptIds}=s.value;
+  const rng=f.rng;
   if(!isInt(currentLevel,0,MAX_ENHANCE_LEVEL)) return {ok:false,errors:['currentLevel']};
   if(currentLevel>=MAX_ENHANCE_LEVEL) return {ok:false,errors:['max-level'],consumeNothing:true};
   const inv=validInventory(inventory); if(!inv) return {ok:false,errors:['inventory']};
@@ -219,10 +232,12 @@ export function planEnhance(input){
     nextInventory:c.nextInventory,nextSilver:silver-t.silverCost,...atomic(receiptId)};
 }
 export function planDismantle(input){
-  if(!isPlain(input)) return {ok:false,errors:['polluted-input']};
-  const {grade,itemLevel,receiptId,claimedReceiptIds,rng}=input;
-  const s=snap({grade,itemLevel,receiptId,claimedReceiptIds:claimedReceiptIds??[]});
+  const f=extractFields(input,['grade','itemLevel','receiptId','claimedReceiptIds','rng']);
+  if(!f) return {ok:false,errors:['polluted-input']};
+  const s=snap({grade:f.grade,itemLevel:f.itemLevel,receiptId:f.receiptId,claimedReceiptIds:f.claimedReceiptIds??[]});
   if(!s.ok) return {ok:false,errors:['polluted-input']};
+  const {grade,itemLevel,receiptId,claimedReceiptIds}=s.value;
+  const rng=f.rng;
   if(!GRADE_SET.has(grade)) return {ok:false,errors:['grade']};
   if(!isInt(itemLevel,1,CAPS.itemLevel)) return {ok:false,errors:['itemLevel']};
   const rc=validReceipt(receiptId,claimedReceiptIds); if(!rc) return {ok:false,errors:['receipt']};
