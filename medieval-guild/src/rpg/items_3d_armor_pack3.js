@@ -147,9 +147,21 @@ function plainEntries(v) {
   } catch { return null; }
 }
 function isDenseArray(v) {
-  if (!Array.isArray(v)) return false;
-  for (let i = 0; i < v.length; i += 1) if (!(i in v)) return false;
-  return true;
+  return denseArrayValues(v) !== null;
+}
+// 접근자 원소는 읽지 않는다(getter 미호출). 희소/접근자/오염이면 null.
+function denseArrayValues(v) {
+  if (!Array.isArray(v)) return null;
+  try {
+    if (Object.getOwnPropertySymbols(v).length > 0) return null;
+    const out = [];
+    for (let i = 0; i < v.length; i += 1) {
+      const d = Object.getOwnPropertyDescriptor(v, String(i));
+      if (!d || !('value' in d)) return null;
+      out.push(d.value);
+    }
+    return out;
+  } catch { return null; }
 }
 const isFiniteNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
@@ -183,13 +195,13 @@ export function validateItem(def) {
   if (CATEGORIES.includes(category) && isFiniteNum(desktop) && desktop > TRIANGLE_BUDGETS[category]) {
     errors.push('item:over-category-budget');
   }
-  const parts = e.get('parts');
+  const partValues = denseArrayValues(e.get('parts'));
   let partsTris = 0; let hasGlow = false;
-  if (!isDenseArray(parts) || parts.length === 0) {
+  if (!partValues || partValues.length === 0) {
     errors.push('item:parts-not-dense-nonempty-array');
   } else {
     const seenNames = new Set();
-    for (const part of parts) {
+    for (const part of partValues) {
       const pe = plainEntries(part);
       if (!pe) { errors.push('part:not-plain-object-or-polluted'); continue; }
       for (const k of pe.keys()) if (!PART_KEYS.has(k)) errors.push(`part:unknown-key:${k}`);
@@ -213,31 +225,40 @@ export function validateItem(def) {
   }
   if (isFiniteNum(desktop) && partsTris > 0 && partsTris !== desktop) errors.push('item:parts-tris-sum-mismatch');
   const tag = e.get('glowSourceTag');
-  if (hasGlow && tag !== `mm2:${id}:glow`) errors.push('item:glow-tag-required');
+  // 유효한 문자열 ID일 때만 발광 키를 만든다(Symbol 등 비문자열 id 예외 방지).
+  const idValid = typeof id === 'string' && ID_PATTERN.test(id);
+  if (hasGlow && (!idValid || tag !== `mm2:${id}:glow`)) errors.push('item:glow-tag-required');
   if (!hasGlow && tag !== null) errors.push('item:glow-tag-without-glow');
   return { ok: errors.length === 0, errors };
 }
 
 export function validatePack(items = ITEMS) {
   const errors = [];
-  if (!isDenseArray(items) || items.length === 0) {
+  const itemValues = denseArrayValues(items);
+  if (!itemValues || itemValues.length === 0) {
     return { ok: false, errors: ['pack:not-dense-nonempty-array'], totalDesktopTris: 0, totalMobileTris: 0 };
   }
   const ids = new Set(); const tags = new Set();
   let totalDesktopTris = 0; let totalMobileTris = 0;
-  for (const def of items) {
+  for (const def of itemValues) {
     const r = validateItem(def);
     if (!r.ok) errors.push(...r.errors);
-    if (isPlainObject(def)) {
-      if (ids.has(def.id)) errors.push('pack:duplicate-id');
-      ids.add(def.id);
-      if (def.glowSourceTag !== null && def.glowSourceTag !== undefined) {
-        if (tags.has(def.glowSourceTag)) errors.push('pack:duplicate-glow-tag');
-        tags.add(def.glowSourceTag);
-      }
-      if (isFiniteNum(def.desktopTris)) totalDesktopTris += def.desktopTris;
-      if (isFiniteNum(def.mobileTris)) totalMobileTris += def.mobileTris;
+    // 거부된(접근자 포함) 항목은 속성을 다시 읽지 않는다.
+    // 값은 descriptor 기반 plainEntries 맵에서만 가져온다(getter 미호출).
+    const e = plainEntries(def);
+    if (!e) continue;
+    const id = e.get('id');
+    if (typeof id === 'string') {
+      if (ids.has(id)) errors.push('pack:duplicate-id');
+      ids.add(id);
     }
+    const glowTag = e.get('glowSourceTag');
+    if (typeof glowTag === 'string') {
+      if (tags.has(glowTag)) errors.push('pack:duplicate-glow-tag');
+      tags.add(glowTag);
+    }
+    if (isFiniteNum(e.get('desktopTris'))) totalDesktopTris += e.get('desktopTris');
+    if (isFiniteNum(e.get('mobileTris'))) totalMobileTris += e.get('mobileTris');
   }
   if (totalDesktopTris > TRIANGLE_BUDGETS.packTotal) errors.push('pack:over-total-budget');
   if (totalMobileTris > totalDesktopTris) errors.push('pack:mobile-exceeds-desktop');
@@ -253,9 +274,10 @@ export function resolveItem(id) {
   return found ? { ok: true, item: found } : { ok: false, errors: ['resolve:unknown-id'] };
 }
 export function collectGlowSources(ids) {
-  if (!isDenseArray(ids)) return { ok: false, errors: ['glow:ids-not-dense-array'], sources: [] };
+  const idValues = denseArrayValues(ids);
+  if (!idValues) return { ok: false, errors: ['glow:ids-not-dense-array'], sources: [] };
   const sources = new Set();
-  for (const id of ids) {
+  for (const id of idValues) {
     const r = resolveItem(id);
     if (!r.ok) return { ok: false, errors: r.errors, sources: [] };
     if (r.item.glowSourceTag) sources.add(r.item.glowSourceTag);

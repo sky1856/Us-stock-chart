@@ -86,6 +86,37 @@ const accessor = clone(ITEMS[0]);
 Object.defineProperty(accessor, 'desktopTris', { get() { return 100; }, enumerable: true });
 check('accessor rejected', validateItem(accessor).ok === false);
 check('no prototype pollution', ({}).polluted === undefined);
+// ---- 닷 MM2 반례: 비문자열 발광 id 예외 / 팩 검증 접근자 재읽기
+for (const [label, badId] of [['symbol', Symbol('x')], ['number', 42], ['object', {}], ['bigint', 1n], ['null', null]]) {
+  const d = clone(ITEMS[0]); d.id = badId; // ITEMS[0]은 발광 품목
+  let r; let threw = false;
+  try { r = validateItem(d); } catch { threw = true; }
+  check(`glow non-string id ${label} no-throw error`, !threw && r.ok === false && r.errors.length > 0);
+  let rp; threw = false;
+  try { rp = validatePack([d]); } catch { threw = true; }
+  check(`pack glow non-string id ${label} no-throw error`, !threw && rp.ok === false);
+}
+let getterCalls = 0;
+const accessorPackItem = clone(ITEMS[0]);
+for (const k of ['id', 'glowSourceTag', 'desktopTris', 'mobileTris']) {
+  const v = accessorPackItem[k];
+  Object.defineProperty(accessorPackItem, k, { get() { getterCalls += 1; throw new Error('getter must not run'); }, enumerable: true });
+  void v;
+}
+let packResult; let packThrew = false;
+try { packResult = validatePack([accessorPackItem]); } catch { packThrew = true; }
+check('pack accessor item rejected without re-read', !packThrew && packResult.ok === false && getterCalls === 0, `calls=${getterCalls}`);
+let arrayGetterCalls = 0;
+const accessorArray = [clone(ITEMS[0])];
+Object.defineProperty(accessorArray, '0', { get() { arrayGetterCalls += 1; throw new Error('getter must not run'); }, enumerable: true });
+let arrResult; let arrThrew = false;
+try { arrResult = validatePack(accessorArray); } catch { arrThrew = true; }
+check('pack accessor element rejected without read', !arrThrew && arrResult.ok === false && arrayGetterCalls === 0);
+const accessorParts = clone(ITEMS[0]);
+Object.defineProperty(accessorParts.parts, '0', { get() { throw new Error('getter must not run'); }, enumerable: true });
+let partsThrew = false; let partsResult;
+try { partsResult = validateItem(accessorParts); } catch { partsThrew = true; }
+check('parts accessor element rejected without read', !partsThrew && partsResult.ok === false);
 for (const c of CATEGORIES) check(`category ${c} present`, ITEMS.some((i) => i.category === c));
 
 console.log(`\n${pass} passed, ${failCount} failed`);
