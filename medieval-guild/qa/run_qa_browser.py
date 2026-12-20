@@ -75,7 +75,7 @@ def main():
     out = {}
     errors = []
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader'])
+        b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage', '--disable-gpu-watchdog'])
         ctx = b.new_context(viewport={'width': 1280, 'height': 900})
         for page_name, var in PAGES:
             if not os.path.exists(os.path.join(HERE, page_name)):
