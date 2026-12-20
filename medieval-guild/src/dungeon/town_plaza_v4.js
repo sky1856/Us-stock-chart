@@ -771,6 +771,161 @@ export function createPlaza(opts = {}) {
 }
 
 /* ═══════════════════════════════════════════════════════════════
+   v4.3 — 초코 여신 성소(신전): 2단 대리석 원형 단상 + 뒤쪽 반원 석조 기둥 4 + 아치 상인방 + 양옆 황금 화로 2
+   · 단순 Box/Cyl/Lathe 조합 + 공유 재질(getTownMaterial) — 포인트라이트 없이 emissive·스프라이트로만 발광(프레임 부담 최소)
+   · 배치 원칙: 카메라가 남동(방위 ≈43°) 고정 쿼터뷰 → 기둥은 카메라 반대쪽(뒤 223°) 반원 아치에만 세워 앞 시야를 가리지 않는다.
+   ═══════════════════════════════════════════════════════════════ */
+export const SHRINE_SPEC = Object.freeze({
+  id: 'goddess_shrine_v43', title: '초코 여신 성소 v4.3',
+  parts: ['2단 대리석 팔각 단상(반지름 3.55 / 2.80 · 높이 0.40)', '뒤쪽 반원 석조 기둥 4(반지름 2.36 · 높이 2.74)', '기둥 위 석조 아치 상인방 + 정수리 룬 원판',
+    '양옆 황금 화로 2(불꽃 카드 · 글로우 스프라이트, 포인트라이트 0)', '단상 룬 인레이 링 2겹'],
+  daisRadius: 3.55, daisTop: 0.40, columns: 4, braziers: 2, lights: 0
+});
+
+export function createGoddessShrine(opts = {}) {
+  const group = new THREE.Group(); group.name = 'place_goddess_shrine_v43'; group.userData.assetId = 'goddess_shrine_v43';
+  // 공유 PBR 캐시(getTownMaterial) — 성소 전용 대리석/석재 톤만 이름을 달리해 재사용
+  const mA = getTownMaterial('ashlar', { name: 'shrineMarble', env: 0.48, ns: 1.05, color: 0xf3efe6 });
+  const mA2 = getTownMaterial('ashlar', { name: 'shrineMarbleCool', env: 0.42, ns: 1.0, color: 0xd2d6df });
+  const mDark = getTownMaterial('ashlar', { name: 'shrineDark', env: 0.26, ns: 1.1, color: 0x8b8f9e });
+  const mBrass = getTownMaterial('brass', { name: 'shrineBrass', env: 1.2, ns: 1.0 });
+  const mIron = getTownMaterial('iron', { name: 'shrineIron', env: 0.8, ns: 1.1 });
+  const mRune = getTownMaterial('rune', { name: 'shrineRune', env: 0.5, emissiveBoost: 1.75 });
+  const mCoal = new THREE.MeshStandardMaterial({ name: 'shrineCoal', color: 0x2a1206, emissive: 0xff5a12, emissiveIntensity: 2.1, roughness: 0.9, metalness: 0.05 });
+  mCoal.userData.ownMaterial = true;
+  const mats = { mA, mA2, mDark, mBrass, mIron, mRune, mCoal };
+  const DAIS = 0.40;
+  const pa = new PartAssembler(mats);
+
+  /* ① 2단 대리석 팔각 단상 (반지름 3.55 / 2.80 · 높이 0.40) */
+  pa.add('mDark', place(G_cyl(3.78, 3.82, 0.07, 24, { tile: 1.6 }), 0, 0.035, 0), '성소 단상 기초 띠');
+  pa.add('mA2', place(G_cyl(3.48, 3.66, 0.20, 24, { tile: 1.6 }), 0, 0.135, 0), '성소 단상 1단(대리석)');
+  pa.add('mA', place(G_cyl(2.74, 2.92, 0.20, 24, { tile: 1.5 }), 0, 0.30, 0), '성소 단상 2단(대리석)');
+  pa.add('mA2', place(G_cyl(2.46, 2.46, 0.02, 24, { tile: 1.5 }), 0, 0.405, 0), '성소 상판');
+  pa.add('mBrass', place(G_torus(3.54, 0.030, 6, 64), 0, 0.238, 0, Math.PI / 2), '1단 황동 테두리');
+  pa.add('mBrass', place(G_torus(2.78, 0.026, 6, 56), 0, 0.404, 0, Math.PI / 2), '2단 황동 테두리');
+  // 룬 인레이 링 2겹(상판, polar 매핑)
+  {
+    const ring = new THREE.RingGeometry(1.42, 2.02, 64, 1);
+    polarBandUV(ring, 1.42, 2.02, 8, 0.28, 0.44);
+    ring.rotateX(-Math.PI / 2); ring.translate(0, 0.417, 0);
+    pa.add('mRune', ring, '성소 룬 인레이 링');
+    const ring2 = new THREE.RingGeometry(2.16, 2.30, 64, 1);
+    polarBandUV(ring2, 2.16, 2.30, 8, 0.56, 0.14);
+    ring2.rotateX(-Math.PI / 2); ring2.translate(0, 0.417, 0);
+    pa.add('mRune', ring2, '성소 외곽 룬 링');
+  }
+
+  /* ② 뒤쪽 반원 석조 기둥 4 + 아치 상인방 (카메라 반대 방향 BACK_AZ=223° 중심 ±24°·±70°) */
+  const BACK_AZ = 223 * Math.PI / 180;
+  const COL_R = 2.36, COL_H = 2.74, COL_TOP = DAIS + COL_H;
+  const colAngles = [-70, -24, 24, 70].map(function (d) { return BACK_AZ + d * Math.PI / 180; });
+  for (let i = 0; i < colAngles.length; i++) {
+    const a = colAngles[i], cx = Math.sin(a) * COL_R, cz = Math.cos(a) * COL_R;
+    pa.add('mDark', place(G_box(0.48, 0.16, 0.48, { tile: 0.8 }), cx, DAIS + 0.08, cz, 0, a, 0), '기둥 주춧돌');
+    pa.add('mA', place(G_cyl(0.175, 0.215, COL_H, 10, { tile: 1.2, keepRes: true }), cx, DAIS + COL_H / 2 + 0.08, cz, 0, a, 0), '성소 기둥 몸통');
+    pa.add('mBrass', place(G_torus(0.20, 0.022, 6, 18), cx, DAIS + 0.26, cz, Math.PI / 2), '기둥 밑 황동 띠');
+    pa.add('mA2', place(G_box(0.44, 0.16, 0.44, { tile: 0.8 }), cx, DAIS + COL_H + 0.10, cz, 0, a, 0), '기둥 머리 대좌');
+    pa.add('mDark', place(G_box(0.54, 0.09, 0.54, { tile: 0.8 }), cx, DAIS + COL_H + 0.21, cz, 0, a, 0), '기둥 머리 상판');
+  }
+  {
+    // 아치 상인방 — 기둥 4개를 잇는 반원 곡선 빔(튜브 1개) + 아래 띠 + 정수리 룬 원판·보석
+    const pts = [];
+    const a0 = BACK_AZ - 84 * Math.PI / 180, a1 = BACK_AZ + 84 * Math.PI / 180;
+    for (let i = 0; i <= 16; i++) { const a = lerp(a0, a1, i / 16); pts.push([Math.sin(a) * COL_R, COL_TOP + 0.42, Math.cos(a) * COL_R]); }
+    pa.add('mA', G_tube(pts, 0.105, { closed: false, seg: 26, rad: 6, uTile: 10, vTile: 1 }), '성소 아치 상인방');
+    const pts2 = pts.map(function (p) { return [p[0] * 1.03, p[1] - 0.25, p[2] * 1.03]; });
+    pa.add('mDark', G_tube(pts2, 0.055, { closed: false, seg: 22, rad: 5, uTile: 8, vTile: 0.6 }), '성소 아치 아래 띠');
+    const ex = Math.sin(BACK_AZ) * COL_R, ez = Math.cos(BACK_AZ) * COL_R;
+    pa.add('mBrass', place(G_ico(0.17, 0), ex, COL_TOP + 0.68, ez, 0, 0, 0, 0.85, 1.35, 0.5), '성소 아치 정수리 보석');
+    pa.add('mRune', place(G_cyl(0.21, 0.21, 0.05, 16), ex, COL_TOP + 0.60, ez, 0, BACK_AZ, 0), '성소 아치 정수리 룬 원판');
+  }
+  pa.build(group, { prefix: 'Shrine', castShadow: false, receiveShadow: false });
+
+  /* ③ 양옆 황금 화로 2 — 공유 재질 + 불꽃 카드/글로우 스프라이트(포인트라이트 0) */
+  const BR = 1.84, toCamX = 0.683, toCamZ = 0.731, rightX = 0.731, rightZ = -0.683;
+  const brazierPos = [
+    { x: rightX * BR + toCamX * 0.70, z: rightZ * BR + toCamZ * 0.70 },
+    { x: -rightX * BR + toCamX * 0.70, z: -rightZ * BR + toCamZ * 0.70 }
+  ];
+  const ba = new PartAssembler(mats);
+  const rng = rng32(0x5a1e);
+  const coalGeos = [];
+  for (let bi = 0; bi < brazierPos.length; bi++) {
+    const bp = brazierPos[bi];
+    ba.add('mDark', place(G_cyl(0.21, 0.29, 0.10, 8, { tile: 0.5 }), bp.x, DAIS + 0.05, bp.z), '화로 받침');
+    ba.add('mBrass', place(G_cyl(0.075, 0.115, 0.78, 8, { tile: 0.5 }), bp.x, DAIS + 0.49, bp.z), '화로 기둥');
+    ba.add('mBrass', place(G_lathe([[0.10, 0.0], [0.29, 0.06], [0.36, 0.20], [0.335, 0.26]], 10, { tile: 0.4 }), bp.x, DAIS + 0.86, bp.z), '화로 황금 바리');
+    ba.add('mBrass', place(G_torus(0.345, 0.022, 5, 16), bp.x, DAIS + 1.115, bp.z, Math.PI / 2), '화로 테두리');
+    ba.add('mIron', place(G_cyl(0.25, 0.25, 0.04, 10, { tile: 0.4 }), bp.x, DAIS + 1.10, bp.z), '화로 숯 받침');
+    for (let i = 0; i < 9; i++) {
+      const a = rng() * TAU, rr = Math.sqrt(rng()) * 0.17;
+      const g = G_ico(0.045 + rng() * 0.03, 1); g.scale(1.2, 0.72, 1.1);
+      place(g, bp.x + Math.cos(a) * rr, DAIS + 1.13 + (1 - rr / 0.2) * 0.06, bp.z + Math.sin(a) * rr, rng() * 3, rng() * 3, rng() * 3);
+      coalGeos.push(g);
+    }
+  }
+  ba.add('mCoal', mergeGeos(coalGeos), '화로 숯');
+  ba.build(group, { prefix: 'ShrineBrazier', castShadow: false, receiveShadow: false });
+
+  // 불꽃 카드(브레이저당 2장 × 3교차) + 글로우 스프라이트 — 화로 불빛은 포인트라이트 없이 emissive·additive 로
+  const flameTex = ownedCanvasTexture(flameCardCanvas(), true);
+  const glowTex = ownedCanvasTexture(radialGlowCanvas(128), true);
+  const flameMatA = new THREE.MeshBasicMaterial({ name: 'shrine_flame_a', map: flameTex, color: 0xffc070, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const flameMatB = new THREE.MeshBasicMaterial({ name: 'shrine_flame_b', map: flameTex, color: 0xff8a34, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  flameMatA.userData.ownMaterial = true; flameMatB.userData.ownMaterial = true;
+  const glowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xffa850, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const flames = [], glows = [];
+  for (let bi = 0; bi < brazierPos.length; bi++) {
+    const bp = brazierPos[bi];
+    const fg = new THREE.Group(); fg.position.set(bp.x, DAIS + 1.14, bp.z); fg.name = 'ShrineFlame_' + bi; group.add(fg);
+    for (let k = 0; k < 2; k++) {
+      const def = k === 0 ? { w: 0.62, h: 0.98, mat: flameMatA } : { w: 0.40, h: 0.66, mat: flameMatB, ox: 0.10 * (bi ? -1 : 1) };
+      for (let a = 0; a < 3; a++) {
+        const geo = new THREE.PlaneGeometry(def.w, def.h, 1, 2); geo.translate(0, def.h / 2, 0);
+        const m = new THREE.Mesh(geo, def.mat); m.rotation.y = a * Math.PI / 3; m.position.x = def.ox || 0; fg.add(m);
+      }
+    }
+    flames.push({ grp: fg, ph: bi * 2.1 + 0.4 });
+    const sp = new THREE.Sprite(glowMat); sp.position.set(bp.x, DAIS + 1.55, bp.z); sp.scale.set(2.2, 2.2, 1); sp.renderOrder = 9; sp.name = 'ShrineGlow_' + bi; group.add(sp);
+    glows.push({ spr: sp, ph: bi * 1.3 });
+  }
+
+  /* ── animation & night ── */
+  const state = { night: 1 };
+  function update(t, dt) {
+    const n = state.night;
+    for (let i = 0; i < flames.length; i++) {
+      const f = flames[i];
+      const w = 1 + 0.09 * Math.sin(t * 7.3 + f.ph) + 0.05 * Math.sin(t * 12.1 + f.ph * 2);
+      const h = 1 + 0.16 * Math.sin(t * 6.1 + f.ph * 1.3) + 0.07 * Math.sin(t * 13.7 + f.ph);
+      f.grp.scale.set(w, h, w);
+      f.grp.rotation.y += (dt || 0.016) * 0.35;
+    }
+    for (let i = 0; i < glows.length; i++) {
+      const g = glows[i];
+      const fl = 0.86 + 0.12 * Math.sin(t * 8.2 + g.ph) + 0.06 * Math.sin(t * 14.3 + g.ph);
+      g.spr.scale.set(2.0 + 0.3 * fl, 2.0 + 0.3 * fl, 1);
+      g.spr.material.opacity = (0.28 + 0.22 * fl) * (0.55 + 0.45 * n);
+    }
+    mCoal.emissiveIntensity = (1.4 + 0.9 * (0.8 + 0.15 * Math.sin(t * 8.8))) * (0.55 + 0.45 * n);
+    mRune.emissiveIntensity = (0.75 + 1.5 * n) * (0.82 + 0.18 * Math.sin(t * 1.35)) + 0.35;
+    flameMatA.opacity = 0.80 + 0.14 * Math.sin(t * 9.1 + 0.3);
+  }
+  update(0, 1 / 60);
+
+  const handle = {
+    group, name: 'goddess_shrine_v43', spec: SHRINE_SPEC, stats: triStats(group), daisTop: DAIS,
+    counts: { columns: 4, braziers: 2, lights: 0 },
+    update: function (t, dt) { update(t, dt); },
+    setNight: function (v) { state.night = clamp(v, 0, 1); },
+    dispose: function () { disposeObject(group); }
+  };
+  handle.ready = Promise.resolve(handle);
+  return handle;
+}
+
+/* ═══════════════════════════════════════════════════════════════
    주변 경관 — 외곽 소나무 숲 + 산맥 실루엣 (Wartales-style outer pine/mountain tone)
    createOuterScenery(): group 반환 (정적 지오, update 불필요)
    ═══════════════════════════════════════════════════════════════ */
@@ -864,4 +1019,4 @@ export function createOuterScenery(opts = {}) {
   return handle;
 }
 
-export default { createPlaza, PLAZA_SPEC, createOuterScenery, OUTER_SCENERY_SPEC };
+export default { createPlaza, PLAZA_SPEC, createGoddessShrine, SHRINE_SPEC, createOuterScenery, OUTER_SCENERY_SPEC };

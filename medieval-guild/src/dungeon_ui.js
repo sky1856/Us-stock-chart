@@ -185,7 +185,7 @@ function buildShell() {
       <div class="dg-tut-card">
         <div class="dg-tut-port"><img id="dgTutPortrait" src="./assets/sprite-choko-goddess.png" alt="초코 여신"></div>
         <div class="dg-tut-bubble">
-          <div class="dg-tut-top"><b>초코 여신</b><em id="dgTutStep"></em></div>
+          <div class="dg-tut-top"><b>초코 여신</b><em id="dgTutStep"></em><button type="button" class="dg-tut-min" id="dgTutMin" data-dg-act="tutorial-min" aria-label="안내 닫기" title="안내 닫기">×</button></div>
           <p class="dg-tut-line" id="dgTutLine"></p>
           <div class="dg-tut-actions">
             <button type="button" class="dg-tut-act" id="dgTutAct" data-dg-act="tutorial-act" hidden></button>
@@ -193,6 +193,7 @@ function buildShell() {
           </div>
         </div>
       </div>
+      <button type="button" class="dg-tut-reopen" id="dgTutReopen" data-dg-act="tutorial-reopen" aria-label="초코 여신 안내 다시 열기" title="초코 여신 안내 다시 열기"><img src="./assets/sprite-choko-goddess.png" alt=""><span aria-hidden="true">✨</span></button>
     </aside>
     <div class="dg-bossbar" id="dgBossBar" hidden>
       <div class="dg-boss-emblem" aria-hidden="true">☠</div>
@@ -309,6 +310,8 @@ function buildShell() {
   els.tutLine = document.getElementById('dgTutLine');
   els.tutAct = document.getElementById('dgTutAct');
   els.tutSkip = document.getElementById('dgTutSkip');
+  els.tutMin = document.getElementById('dgTutMin');
+  els.tutReopen = document.getElementById('dgTutReopen');
   // 스킬 바 — 기본 공격 + 직업 스킬 4 + 체력 물약 + 마나 물약(미니)
   buildSlotButtons('warrior');
   if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('is-touch');
@@ -659,6 +662,9 @@ function handleAction(act, data) {
     }
     /* ── Batch 6 — 완전체 ── */
     case 'tutorial-skip': env.dispatch({ type: 'B6_TUTORIAL_SKIP' }); updateTutorialUi(); break;
+    // v4.3 — 가이드 말풍선 [×] 닫기 / 미니 아이콘으로 다시 열기(닫힘 상태는 localStorage 에 기억)
+    case 'tutorial-min': tutMinimized = true; try { localStorage.setItem(TUT_MIN_KEY, '1'); } catch (e) { /* */ } applyTutMin(); break;
+    case 'tutorial-reopen': tutMinimized = false; try { localStorage.removeItem(TUT_MIN_KEY); } catch (e) { /* */ } applyTutMin(); break;
     case 'tutorial-act': tutorialAct(data.dgMode); break;
     case 'tutorial-focus': if (data.close) closeModal(); tutorialFocus(); break;
     case 'choko-open': modal = { type: 'choko' }; env.dispatch({ type: 'B6_GODDESS_TALK' }); renderModalIfOpen(); break;
@@ -801,6 +807,16 @@ const TUT_GUIDES = Object.freeze({
   gear: Object.freeze({ step: '', line: '🎁 초보 장비 획득 — <b>[장비]</b>에서 비교·장착해 보세요!', mode: 'equip', btn: '장비 열기' }),
   board: Object.freeze({ step: '', line: '📜 Act I 퀘스트 — <b>길드 게시판</b>에서 의뢰를 확인해 보세요!', mode: 'board', btn: '게시판 이동' }),
 });
+// v4.3 — 초코 여신 안내 말풍선 접기 상태(기본 펼침, [×] 로 닫으면 작은 미니 아이콘만 남는다)
+const TUT_MIN_KEY = 'dg.tutMin';
+let tutMinimized = false;
+try { tutMinimized = localStorage.getItem(TUT_MIN_KEY) === '1'; } catch (e) { /* */ }
+function applyTutMin() {
+  if (!els.tut) return;
+  els.tut.classList.toggle('is-min', !!tutMinimized);
+  if (els.tutMin) els.tutMin.setAttribute('aria-expanded', String(!tutMinimized));
+  if (els.tutReopen) els.tutReopen.setAttribute('aria-expanded', String(!tutMinimized));
+}
 function updateTutorialUi() {
   if (!els.tut) return;
   document.querySelectorAll('.tutorial-pulse').forEach((e) => { try { e.classList.remove('tutorial-pulse'); } catch (err) { /* */ } });
@@ -838,6 +854,7 @@ function updateTutorialUi() {
   }
   if (!guide) { els.tut.hidden = true; return; }
   els.tut.hidden = false;
+  applyTutMin();
   els.tut.dataset.step = String(step || 0);
   els.tut.dataset.mode = guide.mode || 'info';
   const sig = (step || 0) + '|' + guide.step + '|' + guide.line + '|' + (guide.mode || '') + '|' + guide.btn;
