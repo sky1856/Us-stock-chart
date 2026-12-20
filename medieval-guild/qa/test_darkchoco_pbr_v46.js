@@ -218,5 +218,21 @@ const rPix = new Uint8Array(16); [10, 20, 30, 40].forEach((v, i) => { rPix[i * 4
 const ormFlip = ormFromPixels(2, rPix, null, true);
 check('ormFromPixels flipY 행 반전', ormFlip[1] === 30 && ormFlip[5] === 40 && ormFlip[8 + 1] === 10 && ormFlip[12 + 1] === 20 && ormFlip[0] === 255);
 
+/* ── Dot REVIEW 회귀 3건 (상속 키 fail-closed · 중복 ID 1회 로드) ── */
+check('inherited material IDs fail closed (constructor/__proto__/toString → null)', ['constructor', '__proto__', 'toString'].every((id) => {
+  try { return materialUrls('/x/', id) === null; } catch (e) { return false; }
+}));
+{
+  let requests = 0;
+  const loader = { load(url, onLoad) { requests += 1; onLoad({ isTexture: true, repeat: { x: 1, y: 1 }, userData: {} }); } };
+  let invalidPack = null;
+  try { invalidPack = await loadPBRPack({}, { only: ['constructor', '__proto__', 'toString'], loader, buildORM: false }); } catch (e) { invalidPack = null; }
+  check('invalid inherited IDs in only[] do not reject or load', !!invalidPack && invalidPack.loaded === 0 && requests === 0);
+  const once = await loadPBRPack({}, { only: ['leather_brown'], loader, buildORM: false });
+  requests = 0;
+  const repeated = await loadPBRPack({}, { only: ['leather_brown', 'leather_brown', 'leather_brown'], loader, buildORM: false });
+  check('duplicate registered IDs load maps once', requests === once.loaded && repeated.loaded === once.loaded && Object.keys(repeated.sets).length === 1);
+}
+
 console.log(`darkchoco pbr v46 QA ${pass}/${pass + fail} PASS`);
 if (fail) process.exit(1);

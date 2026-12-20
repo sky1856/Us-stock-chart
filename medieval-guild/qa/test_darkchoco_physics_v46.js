@@ -411,6 +411,20 @@ function penetrationOf(res, world, r = 0.45) {
   // from 없음/dt 없음 → 서브스텝 없음
   check('from/dt 없으면 corrected false', thin && resolveSlideCollision({ x: 1.2, z: 0, radius: 0.45 }, thinW).corrected === false);
 
+  // Dot REVIEW 반례(CCD): 반경 0.05 · 두께 0.002m 벽 · dt 0.2 — 구 구현은 -10→9.948 (hit:true 여도 관통)
+  const ccdWall = Object.freeze({ bounds: { x: 100, z: 100 }, aabbs: [{ x: 0, z: 0, hx: 0.001, hz: 2 }] });
+  const ccdSlide = resolveSlideCollision({ x: 10, z: 0, vx: 20, vz: 0, radius: 0.05, fromX: -10, fromZ: 0 }, ccdWall, { dt: 0.2 });
+  check('CCD: 슬라이드 -10→9.948 관통 차단 (0.002m 벽 · r0.05 · dt0.2)', ccdSlide.hit && near(ccdSlide.x, -0.001 - 0.05 - DEPENETRATION_SKIN, 1e-9) && ccdSlide.x < -0.05 && near(ccdSlide.normalX, -1, 1e-9) && near(ccdSlide.normalZ, 0, 1e-9) && ccdSlide.corrected && allFinite(ccdSlide));
+  check('CCD: 슬라이드 보정 속도 = 실제 변위/dt', near(ccdSlide.vx, (ccdSlide.x + 10) / 0.2, 1e-9) && near(ccdSlide.vz, 0, 1e-9) && ccdSlide.substeps > 1);
+  // 경계 t=1 끝점 접촉 4방향 — 끝점 비교를 >=/<= 로 포함해야 놓치지 않는다(경계 5×5 · r0.2 · 4.8 = 5−0.2)
+  for (const [tx, tz, nx, nz] of [[4.8, 0, -1, 0], [-4.8, 0, 1, 0], [0, 4.8, 0, -1], [0, -4.8, 0, 1]]) {
+    const b = resolveSlideCollision({ x: tx, z: tz, radius: 0.2, vx: 0, vz: 0, fromX: 0, fromZ: 0 }, { bounds: { x: 5, z: 5 } }, { dt: 0.1 });
+    const lim = 5 - 0.2 - DEPENETRATION_SKIN;
+    const ex = tx === 0 ? 0 : (tx > 0 ? lim : -lim);
+    const ez = tz === 0 ? 0 : (tz > 0 ? lim : -lim);
+    check(`경계 t=1 끝점 접촉 (${tx},${tz})`, b.hit && near(b.x, ex, 1e-9) && near(b.z, ez, 1e-9) && near(b.normalX, nx, 1e-9) && near(b.normalZ, nz, 1e-9) && allFinite(b));
+  }
+
   // CSR 4m 그리드
   const grid = buildStaticGrid(WORLD);
   check('그리드: cellSize 4m', grid.cellSize === 4 && GRID_CELL_SIZE === 4);
@@ -583,6 +597,12 @@ function penetrationOf(res, world, r = 0.45) {
   const fastB = stepBodyImpulse({ x: 0.5, z: 0, vx: 60, vz: 0, mass: 1, radius: 0.45 }, dt, thinWallW, { damping: 0, restitution: 0.5 });
   check('바디 서브스텝: 고속 넭백도 얇은 벽 관통 차단', fastB.hit && fastB.x < 0.6 && near(fastB.vx, -30, 1e-6) && allFinite(fastB));
   check('대조군: 단발 풀이면 벽 오른쪽으로 터널링', resolveSlideCollision({ x: 1.5, z: 0, radius: 0.45, vx: 60 }, thinWallW).x > 1.15);
+  // Dot REVIEW 반례(CCD): 반경 0.05 · 두께 0.002m 벽 · dt 0.2 — 구 구현은 -4→8 (hit:false) 로 관통
+  const ccdKnockWall = Object.freeze({ bounds: { x: 100, z: 100 }, aabbs: [{ x: 0, z: 0, hx: 0.001, hz: 2 }] });
+  const ccdKnock = stepBodyImpulse({ x: -4, z: 0, vx: 60, vz: 0, radius: 0.05, mass: 1 }, 0.2, ccdKnockWall, { damping: 0, restitution: 0, maxDt: 0.2 });
+  check('CCD: 넉백 -4→8 관통 차단 (0.002m 벽 · r0.05 · dt0.2)', ccdKnock.hit && near(ccdKnock.x, -0.001 - 0.05 - DEPENETRATION_SKIN, 1e-9) && ccdKnock.x < -0.05 && near(ccdKnock.vx, 0, 1e-9) && allFinite(ccdKnock));
+  const ccdKnockDef = stepBodyImpulse({ x: -4, z: 0, vx: 60, vz: 0, radius: 0.05, mass: 1 }, 0.2, ccdKnockWall, { damping: 0, restitution: 0 });
+  check('CCD: 넉백 기본 maxDt(0.1) 에서도 차단', ccdKnockDef.hit && ccdKnockDef.x < -0.05 && near(ccdKnockDef.x, -0.001 - 0.05 - DEPENETRATION_SKIN, 1e-9) && allFinite(ccdKnockDef));
 
   // fail-closed + 동결 입력
   const junk = stepBodyImpulse({ x: NaN, z: Infinity, vx: 'a', vz: 1e308, mass: -2, radius: NaN }, NaN, null, { damping: NaN, restitution: NaN });

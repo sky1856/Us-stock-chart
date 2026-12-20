@@ -21,10 +21,12 @@
 //  2. buildStaticGrid(world) + resolveSlideCollision(state, world, opts)
 //       CSR 4m 정적 그리드 브로드페이즈 + 원형({x,z,r}) · AABB · 회전 박스 OBB({x,z,hx,hz,rot}, rot=three.js Y회전)
 //       · 아레나 경계에 대해 깊이 pen + 0.001 밀어내기(반발 없음) + 법선 속도 성분만 제거(vn < 0).
-//       state.fromX/fromZ + opts.dt 가 있으면 r*0.5 초과 이동을 서브스텝으로 나눠 관통 방지,
+//       state.fromX/fromZ + opts.dt 가 있으면 swept-circle CCD(세그먼트 최초 접촉 t∈[0,1] · 끝점 t=1 포함)
+//       + 잔여 변위 슬라이드로 얇은 벽 고속 관통을 막는다(Dot REVIEW 반례).
 //       충돌 시 실제 이동량/dt 로 보정한 속도와 그 방향으로 yaw 를 맞춰 벽 떨림을 없앤다.
 //  3. applyImpulse(state, dirX, dirZ, impulse, opts) · stepBodyImpulse(state, dt, world, opts)
 //       질량 반비례 넉백(Δv = impulse / mass) + 지수 감쇠 + 장애물 반발/정지(restitution).
+//       r*0.5 초과 이동은 swept-circle CCD + 감쇠 시각 분할(충돌 시각 τ 에서 반사 후 잔여 시간 계속).
 //       질량 프리셋: 일반 해골 1.0 · 영웅 1.3 · 중갑 정예 2.5 · 보스 6.0.
 //  4. createDropArc(origin, opts) · stepDropArc(state, dt, opts) · createDropPool(capacity, opts) · writeLootInstances(pool, mesh, scale)
 //       전리품/은화가 솟아올라 중력 g 낙하 → 바닥(y=0)에서 2~3회 탄성 반발 후 안착(충돌 시각 이차방정식 해).
@@ -81,7 +83,7 @@ export const SLIDE_DEFAULTS = Object.freeze({
 });
 
 export const DEPENETRATION_SKIN = 0.001; // 깊이 밀어내기 여유(pen + 0.001)
-export const SUBSTEP_FACTOR = 0.5;       // r * 0.5 초과 이동 시 서브스텝
+export const SUBSTEP_FACTOR = 0.5;       // r * 0.5 초과 이동 시 CCD 대상( swept-circle CCD )
 export const GRID_CELL_SIZE = 4;         // CSR 정적 그리드 셀 크기(m)
 
 export const IMPULSE_DEFAULTS = Object.freeze({
@@ -634,6 +636,234 @@ function collideCollider(data, o, x, z, r) {
   return true;
 }
 
+/* ── swept-circle CCD — 얇은 벽 고속 관통 방지 (Dot REVIEW 반례) ─────────────
+ * 원(반경 r)이 (x0,z0)에서 변위 (dx,dz)로 직선 이동할 때 원·AABB/OBB 와 아레나 경계 중
+ * 가장 먼저 닿는 접촉(t∈[0,1])을 찾는다. 끝점 t=1 접촉도 포함(>= / <= 비교).
+ * 법선(nx,nz)은 collideCollider/applyContact 규약과 동일 — 장애물에서 본체로 향하는 밀어내는 방향.
+ * 경계는 물리 경계면 |x| = boundsX − r · |z| = boundsZ − r 이며, 해소 시 DEPENETRATION_SKIN 만큼
+ * 안쪽으로 추가 밀어(기존 lim = bounds − r − skin 계약 유지). 동률이면 장애물이 우선.
+ */
+const SWEEP_EPS = 1e-9;
+const SWEEP_OUT = { t: 1, nx: 0, nz: 0, depth: 0, index: -1, kind: 0 }; // kind 0 없음 · 1 장애물 · 2 경계
+const SWEEP_HIT = { t: 0, nx: 0, nz: 0, depth: 0 };
+const SWEEP_LOCAL = { t: 0, nx: 0, nz: 0, depth: 0 };
+
+/** 원(반경 r)의 swept-circle 대 원(중심 cx,cz · 반경 R) 최초 접촉. */
+function sweepDiskLocal(x0, z0, dx, dz, cx, cz, R, r, out) {
+  const px = x0 - cx;
+  const pz = z0 - cz;
+  const rr = R + r;
+  const d0 = Math.hypot(px, pz);
+  const len = Math.hypot(dx, dz);
+  if (d0 <= rr + SWEEP_EPS) {
+    let nx;
+    let nz;
+    if (d0 > SWEEP_EPS) { nx = px / d0; nz = pz / d0; }
+    else if (len > SWEEP_EPS) { nx = -dx / len; nz = -dz / len; }
+    else { nx = 1; nz = 0; }
+    out.t = 0; out.nx = nx; out.nz = nz; out.depth = Math.max(0, rr - d0);
+    return true;
+  }
+  if (len <= SWEEP_EPS) return false;
+  const ux = dx / len;
+  const uz = dz / len;
+  const a = -(px * ux + pz * uz);
+  const cross = px * uz - pz * ux;
+  if (a < 0 || Math.abs(cross) > rr + SWEEP_EPS) return false;
+  const dist = a - Math.sqrt(Math.max(0, rr * rr - cross * cross));
+  if (dist < -SWEEP_EPS || dist > len + SWEEP_EPS) return false;
+  const t = clamp(dist / len, 0, 1);
+  const qx = px + dx * t;
+  const qz = pz + dz * t;
+  const qn = Math.hypot(qx, qz);
+  out.t = t;
+  out.nx = qn > SWEEP_EPS ? qx / qn : -ux;
+  out.nz = qn > SWEEP_EPS ? qz / qn : -uz;
+  out.depth = 0;
+  return true;
+}
+
+/** 원(반경 r)의 swept-circle 대 AABB(로컬 좌표 · 중심 0 · 반(hx,hz)) 최초 접촉. 모서리는 4개 원호로 정확히 계산. */
+function sweepBoxLocal(x, z, dx, dz, hx, hz, r, out) {
+  const qx = x < -hx ? -hx : (x > hx ? hx : x);
+  const qz = z < -hz ? -hz : (z > hz ? hz : z);
+  const ex = x - qx;
+  const ez = z - qz;
+  const d0 = Math.hypot(ex, ez);
+  if (d0 <= r + SWEEP_EPS) {
+    let nx;
+    let nz;
+    let depth;
+    if (d0 > SWEEP_EPS) {
+      nx = ex / d0; nz = ez / d0; depth = r - d0;
+    } else {
+      const left = x + hx;
+      const right = hx - x;
+      const top = z + hz;
+      const bottom = hz - z;
+      const m = Math.min(left, right, top, bottom);
+      if (m === left) { nx = -1; nz = 0; depth = left + r; }
+      else if (m === right) { nx = 1; nz = 0; depth = right + r; }
+      else if (m === top) { nx = 0; nz = -1; depth = top + r; }
+      else { nx = 0; nz = 1; depth = bottom + r; }
+    }
+    out.t = 0; out.nx = nx; out.nz = nz; out.depth = Math.max(0, depth);
+    return true;
+  }
+  let best = Infinity;
+  let bnx = 0;
+  let bnz = 0;
+  let bdepth = 0;
+  for (let k = -1; k <= 1; k += 2) {
+    if (dx * k < -SWEEP_EPS) {
+      const t = (k * (hx + r) - x) / dx;
+      if (t >= -SWEEP_EPS && t <= 1 + SWEEP_EPS && Math.abs(z + dz * t) <= hz + SWEEP_EPS && t < best) {
+        best = t; bnx = k; bnz = 0; bdepth = 0;
+      }
+    }
+    if (dz * k < -SWEEP_EPS) {
+      const t = (k * (hz + r) - z) / dz;
+      if (t >= -SWEEP_EPS && t <= 1 + SWEEP_EPS && Math.abs(x + dx * t) <= hx + SWEEP_EPS && t < best) {
+        best = t; bnx = 0; bnz = k; bdepth = 0;
+      }
+    }
+    if (r > 0) {
+      for (let j = -1; j <= 1; j += 2) {
+        if (sweepDiskLocal(x, z, dx, dz, k * hx, j * hz, 0, r, SWEEP_LOCAL) && SWEEP_LOCAL.t < best) {
+          best = SWEEP_LOCAL.t; bnx = SWEEP_LOCAL.nx; bnz = SWEEP_LOCAL.nz; bdepth = SWEEP_LOCAL.depth;
+        }
+      }
+    }
+  }
+  if (best === Infinity) return false;
+  out.t = clamp(best, 0, 1); out.nx = bnx; out.nz = bnz; out.depth = bdepth;
+  return true;
+}
+
+/** data[o..o+6] 콜라이더 1개에 대한 swept-circle 접촉 → SWEEP_HIT. */
+function sweepColliderAt(data, o, x0, z0, dx, dz, r) {
+  const type = data[o];
+  if (type === 0) {
+    return sweepDiskLocal(x0, z0, dx, dz, data[o + 1], data[o + 2], data[o + 3], r, SWEEP_HIT);
+  }
+  const bx = data[o + 1];
+  const bz = data[o + 2];
+  const hx = data[o + 3];
+  const hz = data[o + 4];
+  const c = data[o + 5];
+  const s = data[o + 6];
+  const wx = x0 - bx;
+  const wz = z0 - bz;
+  const lx0 = wx * c - wz * s;
+  const lz0 = wx * s + wz * c;
+  const ldx = dx * c - dz * s;
+  const ldz = dx * s + dz * c;
+  if (!sweepBoxLocal(lx0, lz0, ldx, ldz, hx, hz, r, SWEEP_LOCAL)) return false;
+  SWEEP_HIT.t = SWEEP_LOCAL.t;
+  SWEEP_HIT.nx = SWEEP_LOCAL.nx * c + SWEEP_LOCAL.nz * s;
+  SWEEP_HIT.nz = -SWEEP_LOCAL.nx * s + SWEEP_LOCAL.nz * c;
+  SWEEP_HIT.depth = SWEEP_LOCAL.depth;
+  return true;
+}
+
+/** 그리드(또는 전체) 장애물 + 아레나 경계 swept-circle 최초 접촉 → SWEEP_OUT, 충돌 여부 반환. */
+function sweepWorld(grid, x0, z0, dx, dz, r, useGrid) {
+  SWEEP_OUT.t = 1; SWEEP_OUT.nx = 0; SWEEP_OUT.nz = 0; SWEEP_OUT.depth = 0; SWEEP_OUT.index = -1; SWEEP_OUT.kind = 0;
+  const data = grid.data;
+  const count = grid.colliderCount;
+  const x1 = x0 + dx;
+  const z1 = z0 + dz;
+  let best = Infinity;
+  let bnx = 0;
+  let bnz = 0;
+  let bdepth = 0;
+  let bindex = -1;
+  if (count > 0) {
+    if (useGrid && grid.useGrid) {
+      const cols = grid.cols;
+      const rows = grid.rows;
+      const cellSize = grid.cellSize;
+      let ix0 = Math.floor((Math.min(x0, x1) - r - grid.originX) / cellSize);
+      let ix1 = Math.floor((Math.max(x0, x1) + r - grid.originX) / cellSize);
+      let iz0 = Math.floor((Math.min(z0, z1) - r - grid.originZ) / cellSize);
+      let iz1 = Math.floor((Math.max(z0, z1) + r - grid.originZ) / cellSize);
+      if (ix0 < 0) ix0 = 0;
+      if (iz0 < 0) iz0 = 0;
+      if (ix1 > cols - 1) ix1 = cols - 1;
+      if (iz1 > rows - 1) iz1 = rows - 1;
+      if (ix0 > cols - 1) ix0 = cols - 1;
+      if (iz0 > rows - 1) iz0 = rows - 1;
+      if (ix1 < 0) ix1 = 0;
+      if (iz1 < 0) iz1 = 0;
+      grid.stamp += 1;
+      if (grid.stamp >= 0x7ffffff0) { grid.seen.fill(0); grid.stamp = 1; }
+      const stamp = grid.stamp;
+      const seen = grid.seen;
+      const offsets = grid.offsets;
+      const items = grid.items;
+      for (let iz = iz0; iz <= iz1; iz += 1) {
+        const rowBase = iz * cols;
+        for (let ix = ix0; ix <= ix1; ix += 1) {
+          const cell = rowBase + ix;
+          const start = offsets[cell];
+          const end = offsets[cell + 1];
+          for (let k = start; k < end; k += 1) {
+            const idx = items[k];
+            if (seen[idx] === stamp) continue;
+            seen[idx] = stamp;
+            if (sweepColliderAt(data, idx * 7, x0, z0, dx, dz, r) && SWEEP_HIT.t < best) {
+              best = SWEEP_HIT.t; bnx = SWEEP_HIT.nx; bnz = SWEEP_HIT.nz; bdepth = SWEEP_HIT.depth; bindex = idx;
+            }
+          }
+        }
+      }
+    } else {
+      for (let idx = 0; idx < count; idx += 1) {
+        if (sweepColliderAt(data, idx * 7, x0, z0, dx, dz, r) && SWEEP_HIT.t < best) {
+          best = SWEEP_HIT.t; bnx = SWEEP_HIT.nx; bnz = SWEEP_HIT.nz; bdepth = SWEEP_HIT.depth; bindex = idx;
+        }
+      }
+    }
+  }
+  // 아레나 경계 — 물리 면 |x| = boundsX − r, |z| = boundsZ − r. 끝점(t=1) 접촉 포함(>= / <=).
+  const mx = Math.max(0, grid.boundsX - r);
+  const mz = Math.max(0, grid.boundsZ - r);
+  let bt = Infinity;
+  let bnxB = 0;
+  let bnzB = 0;
+  let bdepthB = 0;
+  if (x0 > mx + SWEEP_EPS) { bt = 0; bnxB = -1; bnzB = 0; bdepthB = x0 - mx; }
+  else if (x0 < -mx - SWEEP_EPS) { bt = 0; bnxB = 1; bnzB = 0; bdepthB = -mx - x0; }
+  else if (dx > 0 && x1 >= mx) { const t = (mx - x0) / dx; if (t >= -SWEEP_EPS) { bt = clamp(t, 0, 1); bnxB = -1; bnzB = 0; } }
+  else if (dx < 0 && x1 <= -mx) { const t = (-mx - x0) / dx; if (t >= -SWEEP_EPS) { bt = clamp(t, 0, 1); bnxB = 1; bnzB = 0; } }
+  if (z0 > mz + SWEEP_EPS) { if (bt > 0) { bt = 0; bnxB = 0; bnzB = -1; bdepthB = z0 - mz; } }
+  else if (z0 < -mz - SWEEP_EPS) { if (bt > 0) { bt = 0; bnxB = 0; bnzB = 1; bdepthB = -mz - z0; } }
+  else if (dz > 0 && z1 >= mz) {
+    const t = (mz - z0) / dz;
+    if (t >= -SWEEP_EPS) { const tt = clamp(t, 0, 1); if (tt < bt) { bt = tt; bnxB = 0; bnzB = -1; bdepthB = 0; } }
+  } else if (dz < 0 && z1 <= -mz) {
+    const t = (-mz - z0) / dz;
+    if (t >= -SWEEP_EPS) { const tt = clamp(t, 0, 1); if (tt < bt) { bt = tt; bnxB = 0; bnzB = 1; bdepthB = 0; } }
+  }
+  // 정적 장애물이 동률 우선
+  if (bt !== Infinity && (best === Infinity || bt < best - SWEEP_EPS)) {
+    SWEEP_OUT.kind = 2;
+    SWEEP_OUT.t = bt;
+    SWEEP_OUT.nx = bnxB;
+    SWEEP_OUT.nz = bnzB;
+    SWEEP_OUT.depth = bdepthB;
+    SWEEP_OUT.index = -1;
+  } else if (best !== Infinity) {
+    SWEEP_OUT.kind = 1;
+    SWEEP_OUT.t = best;
+    SWEEP_OUT.nx = bnx;
+    SWEEP_OUT.nz = bnz;
+    SWEEP_OUT.depth = bdepth;
+    SWEEP_OUT.index = bindex;
+  }
+  return SWEEP_OUT.kind !== 0;
+}
+
 /** SCRATCH.x/z 점을 그리드(또는 전체) 장애물 + 아레나 경계에 대해 iterations 회 반복 해소. */
 function solvePointAgainstGrid(grid, iterations, useGrid) {
   const data = grid.data;
@@ -716,7 +946,7 @@ function solvePointAgainstGrid(grid, iterations, useGrid) {
  * 반환 : 입력 필드 유지 + { x, z, vx, vz, radius, yaw?, hit, contacts, iterations, penetration,
  *                          normalX, normalZ, speed, moving, substeps, corrected }
  *   - 충돌 시 깊이 pen + 0.001 밀어내기, 법선으로 들어가는 속도(vn < 0)만 제거 → 접선 유지(반발 없음).
- *   - fromX/fromZ + dt 가 있으면 r*0.5 초과 이동을 서브스텝으로 나눠 관통을 막고,
+ *   - fromX/fromZ + dt 가 있으면 swept-circle CCD(최초 접촉 t∈[0,1] · 끝점 t=1 포함) + 잔여 변위 슬라이드로 관통을 막고,
  *     충돌한 프레임에 한해 실제 이동량/dt 로 보정한 속도와 그 방향 yaw(slerp)를 적용 — 벽 떨림 방지.
  *   - world 가 null 이어도 기본 10×10 아레나로 유한 클램프(fail-closed).
  */
@@ -755,20 +985,56 @@ export function resolveSlideCollision(state, world, opts = {}) {
     const dxTotal = targetX - fromX;
     const dzTotal = targetZ - fromZ;
     const dist = Math.hypot(dxTotal, dzTotal);
-    const maxLen = Math.max(1e-6, r * SUBSTEP_FACTOR);
-    substeps = dist > maxLen ? Math.min(SLIDE_DEFAULTS.maxSubsteps, Math.ceil(dist / maxLen)) : 1;
-    const stepX = dxTotal / substeps;
-    const stepZ = dzTotal / substeps;
-    let cx = fromX;
-    let cz = fromZ;
-    for (let s = 0; s < substeps; s += 1) {
-      cx += stepX;
-      cz += stepZ;
+    if (dist <= 1e-12) {
+      SCRATCH.x = targetX;
+      SCRATCH.z = targetZ;
+      solvePointAgainstGrid(grid, iterations, useGrid);
+    } else {
+      // swept-circle CCD + 잔여 변위 슬라이드(최대 iterations 패스) — 얇은 벽도 최초 접촉 t 에서 세운다.
+      // 기존 계약 유지: 접촉 시 깊이 pen + 0.001 밀어내기, 법선 속도만 제거(applyContact),
+      //   보정 이동 속도 = 실제 변위 / dt, substeps = CCD 패스 수.
+      let cx = fromX;
+      let cz = fromZ;
+      let rx = dxTotal;
+      let rz = dzTotal;
+      let passes = 0;
+      for (let k = 0; k < iterations; k += 1) {
+        passes += 1;
+        if (Math.hypot(rx, rz) < 1e-12) break;
+        if (!sweepWorld(grid, cx, cz, rx, rz, r, useGrid)) {
+          cx += rx;
+          cz += rz;
+          rx = 0;
+          rz = 0;
+          break;
+        }
+        const t = SWEEP_OUT.t;
+        const nx = SWEEP_OUT.nx;
+        const nz = SWEEP_OUT.nz;
+        const push = SWEEP_OUT.depth + DEPENETRATION_SKIN;
+        cx += rx * t + nx * push;
+        cz += rz * t + nz * push;
+        applyContact(nx, nz, SWEEP_OUT.depth);
+        SCRATCH.iterations = k + 1;
+        rx *= (1 - t);
+        rz *= (1 - t);
+        const inward = rx * nx + rz * nz;
+        if (inward < 0) {
+          rx = (rx - inward * nx) * tangentFriction - inward * restitution * nx;
+          rz = (rz - inward * nz) * tangentFriction - inward * restitution * nz;
+        }
+        if (Math.hypot(rx, rz) < 1e-12) { passes += 1; break; }
+      }
+      substeps = passes;
+      // 경계 계약 유지: 최종 위치를 아레나 한계(±(bounds − r − skin)) 안으로 클램프
+      const limX = Math.max(0, grid.boundsX - r - DEPENETRATION_SKIN);
+      const limZ = Math.max(0, grid.boundsZ - r - DEPENETRATION_SKIN);
+      if (cx > limX) cx = limX;
+      else if (cx < -limX) cx = -limX;
+      if (cz > limZ) cz = limZ;
+      else if (cz < -limZ) cz = -limZ;
       SCRATCH.x = cx;
       SCRATCH.z = cz;
-      solvePointAgainstGrid(grid, iterations, useGrid);
-      cx = SCRATCH.x;
-      cz = SCRATCH.z;
     }
   } else {
     SCRATCH.x = targetX;
@@ -942,35 +1208,66 @@ export function stepBodyImpulse(state, dt, world, opts = {}) {
     const tz = z + vz * integ;
     const dist = Math.hypot(tx - x, tz - z);
     const maxLen = Math.max(1e-6, b.radius * SUBSTEP_FACTOR);
-    const steps = world != null && dist > maxLen ? Math.min(SLIDE_DEFAULTS.maxSubsteps, Math.ceil(dist / maxLen)) : 1;
-    if (steps <= 1) {
+    if (world == null || dist <= maxLen) {
+      // 소이동·월드 없음: 기존 해석적 적분 계약 그대로(끝점 접촉 해소는 아래 공통 블록)
       x = tx;
       z = tz;
       vx *= decay;
       vz *= decay;
     } else {
-      // r*0.5 초과 이동은 서브스텝으로 나눠 얇은 장애물 관통을 막는다(감쇠·변위는 해석적 적분 유지)
+      // swept-circle CCD + 감쇠 시각 분할 — r*0.5 초과 이동도 얇은 벽을 관통하지 않는다.
+      // 무충돌 구간은 x += v·(1−e^{−k·dt})/k 로 전 구간 해석적 적분과 동일(프레임률 무관 유지).
       resolvedInSubstep = true;
-      const h = d / steps;
-      const decayH = Math.exp(-damping * h);
-      const integH = damping > 1e-9 ? -Math.expm1(-damping * h) / damping : h;
-      for (let s = 0; s < steps; s += 1) {
-        x = safeCoord(x + vx * integH);
-        z = safeCoord(z + vz * integH);
-        vx *= decayH;
-        vz *= decayH;
-        const res = resolveSlideCollision(
-          { x, z, vx, vz, radius: b.radius },
-          world,
-          { radius: b.radius, restitution, tangentFriction, iterations },
-        );
-        x = res.x; z = res.z; vx = res.vx; vz = res.vz;
-        if (res.hit) {
-          hit = true;
-          contacts += res.contacts;
-          if (res.penetration > penetration) penetration = res.penetration;
-          normalX = res.normalX; normalZ = res.normalZ;
+      const grid = getGrid(world);
+      const useGrid = o.useGrid !== false;
+      const limX = Math.max(0, grid.boundsX - b.radius - DEPENETRATION_SKIN);
+      const limZ = Math.max(0, grid.boundsZ - b.radius - DEPENETRATION_SKIN);
+      let remaining = d;
+      let guard = 0;
+      SCRATCH.restitution = restitution;
+      SCRATCH.tangentFriction = tangentFriction;
+      while (remaining > 1e-12 && guard < SLIDE_DEFAULTS.maxIterations) {
+        guard += 1;
+        if (Math.hypot(vx, vz) < 1e-12) break;
+        const eR = Math.exp(-damping * remaining);
+        const integR = damping > 1e-9 ? -Math.expm1(-damping * remaining) / damping : remaining;
+        const dxT = vx * integR;
+        const dzT = vz * integR;
+        if (!sweepWorld(grid, x, z, dxT, dzT, b.radius, useGrid)) {
+          x += dxT;
+          z += dzT;
+          vx *= eR;
+          vz *= eR;
+          remaining = 0;
+          break;
         }
+        // 충돌 시각 τ: 변위 비율 t = (1−e^{−k·τ})/(1−e^{−k·remaining})
+        const t = SWEEP_OUT.t;
+        const eTau = 1 - t * (1 - eR);
+        const tau = damping > 1e-9 ? -Math.log(eTau) / damping : t * remaining;
+        const integTau = damping > 1e-9 ? (1 - eTau) / damping : tau;
+        const push = SWEEP_OUT.depth + DEPENETRATION_SKIN;
+        x += vx * integTau + SWEEP_OUT.nx * push;
+        z += vz * integTau + SWEEP_OUT.nz * push;
+        vx *= eTau;
+        vz *= eTau;
+        remaining -= tau;
+        if (remaining < 0) remaining = 0;
+        SCRATCH.vx = vx;
+        SCRATCH.vz = vz;
+        applyContact(SWEEP_OUT.nx, SWEEP_OUT.nz, SWEEP_OUT.depth);
+        vx = SCRATCH.vx;
+        vz = SCRATCH.vz;
+        hit = true;
+        contacts += 1;
+        if (SWEEP_OUT.depth > penetration) penetration = SWEEP_OUT.depth;
+        normalX = SWEEP_OUT.nx;
+        normalZ = SWEEP_OUT.nz;
+        // 경계 계약 유지: 아레나 한계 안으로 클램프
+        if (x > limX) x = limX;
+        else if (x < -limX) x = -limX;
+        if (z > limZ) z = limZ;
+        else if (z < -limZ) z = -limZ;
       }
     }
   }

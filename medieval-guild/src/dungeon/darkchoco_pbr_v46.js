@@ -139,9 +139,13 @@ export function normalizeBaseUrl(baseUrl) {
   return /\/$/.test(baseUrl) ? baseUrl : baseUrl + '/';
 }
 
+function isRegisteredMaterial(id) {
+  return typeof id === 'string' && Object.prototype.hasOwnProperty.call(PBR_MATERIALS, id);
+}
+
 /** 재질 1종의 맵별 URL 맵을 만든다. 파일명 = <id>/<id>_<kind>.webp */
 export function materialUrls(baseUrl, id) {
-  const meta = PBR_MATERIALS[id];
+  const meta = isRegisteredMaterial(id) ? PBR_MATERIALS[id] : null;
   if (!meta) return null;
   const base = normalizeBaseUrl(baseUrl);
   const out = {};
@@ -165,7 +169,7 @@ export function packUrls(baseUrl) {
 
 export function normalizePBROptions(opts) {
   const o = opts && typeof opts === 'object' ? opts : {};
-  const meta = o.id && PBR_MATERIALS[o.id] ? PBR_MATERIALS[o.id] : null;
+  const meta = isRegisteredMaterial(o.id) ? PBR_MATERIALS[o.id] : null;
   const tileMeters = clamp(num(o.tileMeters, meta ? meta.tileMeters : PBR_DEFAULTS.tileMeters), 0.2, 64);
   const sizeMeters = clamp(num(o.sizeMeters, tileMeters), 0.2, 64);
   return {
@@ -292,7 +296,8 @@ export async function loadPBRPack(THREE, opts) {
   const o = opts && typeof opts === 'object' ? opts : {};
   const loader = o.loader || (THREE && typeof THREE.TextureLoader === 'function' ? new THREE.TextureLoader() : null);
   const urls = o.urls || packUrls(o.baseUrl || './' + PBR_PACK_DIR + '/');
-  const only = Array.isArray(o.only) ? o.only.filter((id) => PBR_MATERIALS[id]) : (o.id && PBR_MATERIALS[o.id] ? [o.id] : PBR_MATERIAL_IDS.slice());
+  const only = Array.isArray(o.only) ? [...new Set(o.only.filter(isRegisteredMaterial))]
+    : (isRegisteredMaterial(o.id) ? [o.id] : PBR_MATERIAL_IDS.slice());
   const maxAniso = o.maxAnisotropy !== undefined ? clamp(num(o.maxAnisotropy, 8), 1, 16) : undefined;
   const anisotropy = clamp(num(o.anisotropy, PBR_DEFAULTS.anisotropy), 1, 16);
   const doORM = o.buildORM !== false;
