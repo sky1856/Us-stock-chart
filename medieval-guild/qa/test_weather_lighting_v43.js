@@ -66,6 +66,29 @@ eq(blendPresets(getPreset('arden_keep'), getPreset('field'), 0).particles.rain.c
 eq(blendPresets(getPreset('arden_keep'), getPreset('field'), 1).particles.rain.count,
   getPreset('field').particles.rain.count, 'alpha 1 끝점');
 
+// 닷 반례 회귀: 유효 프리셋 보간에서 count가 0으로 반올림되면 opacity도 0이어야
+// zero-count 규칙에 걸려 null이 되지 않는다 (양방향 경계 alpha).
+const fc = blendPresets(getPreset('field'), getPreset('crypt'), 0.01);
+ok(fc !== null, 'field→crypt 0.01 null 아님');
+ok(fc !== null && validatePreset(fc).ok, 'field→crypt 0.01 유효');
+eq(fc?.particles.embers.count, 0, 'field→crypt 0.01 embers count 0');
+eq(fc?.particles.embers.opacity, 0, 'field→crypt 0.01 embers opacity 0');
+const cf = blendPresets(getPreset('crypt'), getPreset('field'), 0.99);
+ok(cf !== null, 'crypt→field 0.99 null 아님');
+ok(cf !== null && validatePreset(cf).ok, 'crypt→field 0.99 유효');
+eq(cf?.particles.embers.count, 0, 'crypt→field 0.99 embers count 0');
+eq(cf?.particles.embers.opacity, 0, 'crypt→field 0.99 embers opacity 0');
+// 전 구역 쌍 경계 alpha에서도 count 0인 종류는 opacity 0, 결과 유효
+for (const a of PRESETS) for (const b of PRESETS) for (const alpha of [0.01, 0.5, 0.99]) {
+  const r = blendPresets(a, b, alpha);
+  ok(r !== null && validatePreset(r).ok, `보간 ${a.id}→${b.id} ${alpha} 유효`);
+  for (const kind of PARTICLE_KINDS) {
+    if (r?.particles[kind].count === 0) {
+      eq(r.particles[kind].opacity, 0, `보간 ${a.id}→${b.id} ${alpha} ${kind} count0 opacity0`);
+    }
+  }
+}
+
 // ---- 오염 입력 fail-closed 반례 ----
 eq(getPreset(null), null, 'null id');
 eq(getPreset(undefined), null, 'undefined id');

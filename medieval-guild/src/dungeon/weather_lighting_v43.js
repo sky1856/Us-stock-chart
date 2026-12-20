@@ -173,12 +173,14 @@ export function blendPresets(a, b, alpha) {
   const lerp = (x, y) => x + (y - x) * alpha;
   const particles = {};
   for (const kind of PARTICLE_KINDS) {
+    const count = Math.round(lerp(a.particles[kind].count, b.particles[kind].count));
     particles[kind] = {
-      count: Math.round(lerp(a.particles[kind].count, b.particles[kind].count)),
+      count,
       mobileScale: lerp(a.particles[kind].mobileScale, b.particles[kind].mobileScale),
       speedMps: lerp(a.particles[kind].speedMps, b.particles[kind].speedMps),
       sizeM: lerp(a.particles[kind].sizeM, b.particles[kind].sizeM),
-      opacity: lerp(a.particles[kind].opacity, b.particles[kind].opacity),
+      // 개수 0이면 불투명도 0 (validatePreset zero-count 규칙과 정합, 닷 반례)
+      opacity: count === 0 ? 0 : lerp(a.particles[kind].opacity, b.particles[kind].opacity),
       color: alpha < 0.5 ? a.particles[kind].color : b.particles[kind].color,
     };
   }
