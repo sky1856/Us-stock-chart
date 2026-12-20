@@ -1,6 +1,6 @@
 // test_armor_pack6_v44.js — PP2 방어구 팩6 QA (MUSE). node 로 실행.
 import {
-  VERIFICATION_LEVELS, MAIN_CLASS_IDS, PACK_TO_MAIN_CLASS_ID,
+  VERIFICATION_LEVELS, MAIN_CLASS_IDS, FUTURE_CLASS_IDS, PACK_TO_MAIN_CLASS_ID,
   ARMOR_KINDS, ARMOR_LIMITS, validateItem, validateCatalog,
   listArmorPack6, getArmorItem, listByClass, validateLoadout, planEquip,
 } from '../src/rpg/armor_pack6_v44.js';
@@ -21,6 +21,11 @@ for (const c of MAIN_CLASS_IDS) {
   check(`직업당 2종 ${c}`, listByClass(c).length === 2);
 }
 check('archer 매핑 참조', PACK_TO_MAIN_CLASS_ID.archer === 'ranger');
+check('본편 현행 4직업 정확 일치', JSON.stringify(MAIN_CLASS_IDS) === JSON.stringify(['warrior', 'mage', 'rogue', 'ranger']));
+check('rogue 현행 포함·paladin 향후 분리', MAIN_CLASS_IDS.includes('rogue') && !MAIN_CLASS_IDS.includes('paladin') && FUTURE_CLASS_IDS.includes('paladin'));
+check('rogue 매핑 현행', PACK_TO_MAIN_CLASS_ID.rogue === 'rogue' && !('paladin' in PACK_TO_MAIN_CLASS_ID));
+check('listByClass rogue 2종', listByClass('rogue').length === 2);
+check('listByClass paladin 거부', listByClass('paladin') === null);
 check('listByClass archer 거부', listByClass('archer') === null);
 check('listByClass 미지 거부', listByClass('necromancer') === null);
 check('종류별 칸 매핑', ARMOR_KINDS.helm.equipSlot === 'helm'
@@ -59,7 +64,10 @@ check('미지 아이템 거부', !validateLoadout('warrior', ['helm_nope']).ok);
 check('sparse 거부', !validateLoadout('warrior', [, 'helm_warrior_ashen']).ok);
 check('비배열 거부', !validateLoadout('warrior', 'helm_warrior_ashen').ok);
 check('null 직업 거부', !validateLoadout(null, []).ok);
-const plan = planEquip('paladin', ['pauldron_paladin_gilded', 'cape_paladin_dawn']);
+check('정상 조합 rogue', validateLoadout('rogue', ['pauldron_rogue_shadow', 'cape_rogue_night']).ok);
+check('paladin 향후 직업 장착 거부', !validateLoadout('paladin', []).ok
+  && validateLoadout('paladin', []).errors.includes('classId:future-class-not-in-current-pack'));
+const plan = planEquip('rogue', ['pauldron_rogue_shadow', 'cape_rogue_night']);
 check('planEquip 정상', plan && plan.plan.length === 2
   && plan.plan[0].socketPreset.length === 2
   && plan.plan[1].socketProposed === true);
@@ -76,6 +84,7 @@ function bad(name, mutate) {
 check('null 직접 거부', !validateItem(null).ok);
 check('배열 직접 거부', !validateItem([]).ok);
 bad('archer 직업', (it) => { it.classId = 'archer'; });
+bad('paladin 향후 직업 아이템 거부', (it) => { it.classId = 'paladin'; });
 bad('미지 직업', (it) => { it.classId = 'necromancer'; });
 bad('미지 종류', (it) => { it.kind = 'shield'; });
 bad('종류 위조(투구->망토 소켓 불일치)', (it) => { it.kind = 'cape'; });

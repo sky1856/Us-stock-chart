@@ -1,7 +1,7 @@
 // armor_pack6_v44.js — PP2 4직업 투구·견갑·망토 방어구 팩6 8종 (MUSE).
 //
 // OO1 10칸 장착 확장 규격(equipment_slots_pack5)과 본편 직업 ID
-// (warrior·ranger·mage·paladin)에 맞춘 신규 방어구 8종 데이터 +
+// (warrior·mage·rogue·ranger)에 맞춘 신규 방어구 8종 데이터 +
 // 3D 소켓 프리셋을 순수 데이터 + 순수 함수로 정의한다.
 //
 // - 순수 ES module: DOM 없음, Math.random 없음, 입력 -> 반환만 한다.
@@ -10,8 +10,10 @@
 //   견갑=chest 칸을 점유하는 흉갑 계열 파츠로 정의한다(OO1에 견갑 전용
 //   칸이 없으므로 별도 칸을 만들지 않는다). 견갑은 L/R 견갑 소켓 양쪽에
 //   부착하는 프리셋을 가진다.
-// - 직업 ID는 본편 ID만 받는다. 엔진/팩 ID archer 는 본편 ranger 로
+// - 직업 ID는 본편 현행 ID만 받는다. 엔진/팩 ID archer 는 본편 ranger 로
 //   명시 매핑표만 제공하고 입력으로는 거부한다(혼용 방지).
+// - paladin(성기사)은 본편 현행 직업이 아닌 향후 직업으로 분리한다:
+//   FUTURE_CLASS_IDS 에만 표기하고 아이템·장착 입력으로는 거부한다.
 // - 오염 입력 fail-closed: null/배열/빈 슬롯(sparse)/접근자(getter)/
 //   비유한 수치/오염 키(__proto__ 등)/허용 외 키/알 수 없는 직업·슬롯·
 //   아이템/직업·슬롯 불일치/중복 장착은 예외 없이 거부한다.
@@ -41,15 +43,18 @@ export const VERIFICATION_LEVELS = Object.freeze([
   }),
 ]);
 
-// 본편 직업 ID 4종. 이 밖의 ID는 거부한다.
-export const MAIN_CLASS_IDS = Object.freeze(['warrior', 'ranger', 'mage', 'paladin']);
+// 본편 현행 직업 ID 4종(BODY_TO_COMPARE_CLASS 기준). 이 밖의 ID는 거부한다.
+export const MAIN_CLASS_IDS = Object.freeze(['warrior', 'mage', 'rogue', 'ranger']);
 
-// 엔진/팩 ID -> 본편 ID 명시 매핑(참조용). 입력 검증에서는 본편 ID만 허용.
+// 향후 직업(본편 미구현). 현행 팩 범위 밖이라 입력으로는 거부한다.
+export const FUTURE_CLASS_IDS = Object.freeze(['paladin']);
+
+// 엔진/팩 ID -> 본편 현행 ID 명시 매핑(참조용). 입력 검증에서는 본편 ID만 허용.
 export const PACK_TO_MAIN_CLASS_ID = Object.freeze({
-  warrior: 'warrior', archer: 'ranger', mage: 'mage', paladin: 'paladin',
+  warrior: 'warrior', mage: 'mage', rogue: 'rogue', archer: 'ranger',
 });
 export const MAIN_TO_PACK_CLASS_ID = Object.freeze({
-  warrior: 'warrior', ranger: 'archer', mage: 'mage', paladin: 'paladin',
+  warrior: 'warrior', mage: 'mage', rogue: 'rogue', ranger: 'archer',
 });
 
 // 방어구 종류 -> OO1 장착 칸 + 부착 소켓 규격.
@@ -120,12 +125,12 @@ const ITEM_DEFS = [
     auraSource: 'pauldron_warrior_iron', emissive: 0.1,
   },
   {
-    id: 'pauldron_paladin_gilded', kind: 'pauldron', classId: 'paladin', rarity: 'legendary',
-    nameKo: '금박 성기사 견갑', nameEn: 'Gilded Paladin Pauldrons', itemLv: 24,
-    stats: { def: 13, hp: 45 },
+    id: 'pauldron_rogue_shadow', kind: 'pauldron', classId: 'rogue', rarity: 'legendary',
+    nameKo: '그림자 도적 견갑', nameEn: 'Shadow Rogue Pauldrons', itemLv: 24,
+    stats: { def: 11, hp: 35 },
     parts: [
-      { partId: 'left_shell', stdCode: 'GOLD_TRIM', smoothTag: 'pauldron', tris: 1100 },
-      { partId: 'right_shell', stdCode: 'GOLD_TRIM', smoothTag: 'pauldron', tris: 1100 },
+      { partId: 'left_shell', stdCode: 'DARK_IRON', smoothTag: 'pauldron', tris: 1100 },
+      { partId: 'right_shell', stdCode: 'DARK_IRON', smoothTag: 'pauldron', tris: 1100 },
       { partId: 'rune_inlay', stdCode: 'RUNE_GLOW', smoothTag: 'face', tris: 200 },
     ],
     socketPreset: [
@@ -133,19 +138,19 @@ const ITEM_DEFS = [
       { socket: 'R_PauldronSocket', offset: [0, 0.015, 0], rotationDeg: [0, 0, -3], scale: 1.05 },
     ],
     budget: { desktop: { tris: 2400, verts: 1400, meshes: 6 }, mobile: { tris: 1200, verts: 750, meshes: 3 } },
-    auraSource: 'pauldron_paladin_gilded', emissive: 0.5,
+    auraSource: 'pauldron_rogue_shadow', emissive: 0.5,
   },
   {
-    id: 'cape_paladin_dawn', kind: 'cape', classId: 'paladin', rarity: 'rare',
-    nameKo: '새벽 서약 망토', nameEn: 'Dawn Oath Cape', itemLv: 18,
-    stats: { def: 7, movePct: 2 },
+    id: 'cape_rogue_night', kind: 'cape', classId: 'rogue', rarity: 'rare',
+    nameKo: '밤그늘 망토', nameEn: 'Nightshade Cape', itemLv: 18,
+    stats: { def: 6, movePct: 5 },
     parts: [
-      { partId: 'cloth', stdCode: 'MOSS', smoothTag: 'robe', tris: 1200 },
-      { partId: 'clasp', stdCode: 'GOLD_TRIM', smoothTag: 'face', tris: 150 },
+      { partId: 'cloth', stdCode: 'DARK_IRON', smoothTag: 'robe', tris: 1200 },
+      { partId: 'clasp', stdCode: 'STEEL_BLADE', smoothTag: 'face', tris: 150 },
     ],
     socketPreset: [{ socket: 'BackSocket', offset: [0, -0.05, -0.06], rotationDeg: [6, 0, 0], scale: 1 }],
     budget: { desktop: { tris: 1350, verts: 900, meshes: 3 }, mobile: { tris: 700, verts: 500, meshes: 2 } },
-    auraSource: 'cape_paladin_dawn', emissive: 0.2,
+    auraSource: 'cape_rogue_night', emissive: 0.2,
   },
   {
     id: 'helm_ranger_hood', kind: 'helm', classId: 'ranger', rarity: 'rare',
@@ -290,6 +295,7 @@ export function validateItem(raw) {
     ? ARMOR_KINDS[item.kind] : null;
   if (!kindDef) errors.push('kind:unknown');
   if (item.classId === 'archer') errors.push('classId:archer-is-pack-id-use-ranger');
+  else if (FUTURE_CLASS_IDS.includes(item.classId)) errors.push('classId:future-class-not-in-current-pack');
   else if (!MAIN_CLASS_IDS.includes(item.classId)) errors.push('classId:unknown');
   if (!RARITIES.includes(item.rarity)) errors.push('rarity:unknown');
   if (!isNonEmptyString(item.nameKo)) errors.push('nameKo:invalid');
@@ -431,6 +437,7 @@ export function validateLoadout(rawClassId, rawItemIds) {
   const classId = dataSnapshot(rawClassId);
   const itemIds = dataSnapshot(rawItemIds);
   if (classId === 'archer') errors.push('classId:archer-is-pack-id-use-ranger');
+  else if (FUTURE_CLASS_IDS.includes(classId)) errors.push('classId:future-class-not-in-current-pack');
   else if (!MAIN_CLASS_IDS.includes(classId)) errors.push('classId:unknown');
   if (!Array.isArray(itemIds)) {
     errors.push('itemIds:not-array');
