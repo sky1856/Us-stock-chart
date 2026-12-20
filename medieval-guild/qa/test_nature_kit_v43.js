@@ -94,5 +94,37 @@ ok(!validateNatureKit('x').ok, 'string rejected');
 bad = clone(); bad[3].originY = 1;
 ok(!validateNatureKit(bad).ok, 'originY rejected');
 
+// 닷 반례 회귀 (2026-12-20)
+// (1) pool·trail만 채운 sparse 배열이 ok:true가 되면 안 됨
+{
+  const sparse = new Array(6);
+  sparse[2] = getNatureKitItem('pool');
+  sparse[5] = getNatureKitItem('trail');
+  ok(!validateNatureKit(sparse).ok, 'sparse pool/trail only rejected');
+}
+// (2) 동일 ID instance/shared 충돌은 순서 무관 보존
+eq(planDispose([{ id: 'a', ownership: 'instance' }, { id: 'a', ownership: 'shared' }]),
+  { dispose: [], preserve: ['a'] }, 'dispose conflict instance-first preserved');
+eq(planDispose([{ id: 'a', ownership: 'shared' }, { id: 'a', ownership: 'instance' }]),
+  { dispose: [], preserve: ['a'] }, 'dispose conflict shared-first preserved');
+eq(planDispose([{ id: 'a', ownership: 'instance' }, { id: 'a', ownership: 'unknown' }]),
+  { dispose: [], preserve: ['a'] }, 'dispose conflict unknown preserved');
+// (3) 빈 슬롯·비배열 태그 거부 (예외 없이)
+{
+  const withHole = clone(); delete withHole[1];
+  ok(!validateNatureKit(withHole).ok, 'empty slot rejected');
+  bad = clone(); bad[0].smoothTags = 1;
+  ok(!validateNatureKit(bad).ok, 'smoothTags:1 rejected without throw');
+  bad = clone(); bad[0].newSmoothTags = 'kitOakBark';
+  ok(!validateNatureKit(bad).ok, 'newSmoothTags non-array rejected');
+  bad = clone(); bad[0].smoothTags = null;
+  ok(!validateNatureKit(bad).ok, 'smoothTags null rejected');
+}
+// (4) sampleMotion 극단 t 비유한 결과 방지
+eq(sampleMotion('reeds', Number.MAX_VALUE), null, 'motion MAX_VALUE fail-closed');
+eq(sampleMotion('fungi', Number.MAX_VALUE), null, 'glow MAX_VALUE fail-closed');
+ok(Number.isFinite(sampleMotion('reeds', 1, Number.MAX_VALUE).offsetM), 'motion phase MAX_VALUE finite');
+ok(Number.isFinite(sampleMotion('reeds', 1e6).offsetM), 'motion large finite t ok');
+
 console.log(`JJ2 nature_kit_v43 QA: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);

@@ -141,8 +141,9 @@ export function validateNatureKit(items = NATURE_KIT) {
   if (!Array.isArray(items)) return { ok: false, errors: ['not_array'], verification: MODULE_VERIFICATION };
   const expected = ['oak', 'boulder', 'pool', 'reeds', 'fungi', 'trail'];
   if (items.length !== expected.length) fail('count');
-  items.forEach((x, i) => {
-    if (!x || typeof x !== 'object') { fail(`item_${i}`); return; }
+  for (let i = 0; i < items.length; i++) {
+    const x = items[i]; // 빈 슬롯(sparse)도 명시적으로 거부 — forEach는 건너뜀
+    if (!x || typeof x !== 'object') { fail(`item_${i}`); continue; }
     if (x.id !== expected[i]) fail(`id_${i}`);
     if (!x.nameKo || !x.nameEn || !x.description) fail(`name_${x.id}`);
     if (x.originY !== 0) fail(`originY_${x.id}`);
@@ -156,14 +157,16 @@ export function validateNatureKit(items = NATURE_KIT) {
       && x.budget.mobile.tris > x.budget.desktop.tris) fail(`mobile_gt_desktop_${x.id}`);
     if (!Array.isArray(x.stdCodes) || x.stdCodes.length === 0
       || x.stdCodes.some((c) => !STD_CODES.includes(c))) fail(`std_${x.id}`);
-    const tags = [...(x.smoothTags || []), ...(x.newSmoothTags || [])];
-    if (!Array.isArray(x.smoothTags) || tags.some((t) => ![...EXISTING_SMOOTH_TAGS, ...NEW_SMOOTH_TAGS].includes(t))) fail(`tags_${x.id}`);
+    const tagsOk = Array.isArray(x.smoothTags)
+      && (x.newSmoothTags === undefined || Array.isArray(x.newSmoothTags));
+    const tags = tagsOk ? [...x.smoothTags, ...(x.newSmoothTags || [])] : [];
+    if (!tagsOk || tags.some((t) => ![...EXISTING_SMOOTH_TAGS, ...NEW_SMOOTH_TAGS].includes(t))) fail(`tags_${x.id}`);
     const g = x.gradient;
     if (!g || g.yMin !== 0 || g.yMax !== 0.9) fail(`gradient_${x.id}`);
     if (!x.motion || x.motion.deterministic !== true || !isFiniteNum(x.motion.ampM) || !isFiniteNum(x.motion.freqHz)) fail(`motion_${x.id}`);
     if (!x.dispose || x.dispose.sharedCache !== 'preserve'
       || x.dispose.instanceOwned !== 'dispose_exactly_once') fail(`dispose_${x.id}`);
-  });
+  }
   const pool = items.find((x) => x && x.id === 'pool');
   if (!pool || !pool.water || pool.water.planeY !== 0.02
     || pool.water.linkedStdCode !== 'WET_COBBLE'
@@ -191,9 +194,14 @@ export function sampleMotion(id, t, phase = 0) {
   if (!x || !isFiniteNum(t) || t < 0 || !isFiniteNum(phase)) return null;
   const { type, ampM, freqHz } = x.motion;
   if (type === 'none') return { type, offsetM: 0, glow: 0 };
-  const s = Math.sin(2 * Math.PI * freqHz * t + phase);
+  const angle = 2 * Math.PI * freqHz * t + phase;
+  if (!Number.isFinite(angle)) return null; // t=Number.MAX_VALUE 등 오버플로 → NaN 방지
+  const s = Math.sin(angle);
+  if (!Number.isFinite(s)) return null;
   if (type === 'glow_pulse') return { type, offsetM: 0, glow: 0.5 + 0.5 * s };
-  return { type, offsetM: ampM * s, glow: 0 };
+  const offsetM = ampM * s;
+  if (!Number.isFinite(offsetM)) return null;
+  return { type, offsetM, glow: 0 };
 }
 
 // Schlick 프레넬: cosTheta 오염/범위 밖이면 null (fail-closed).
@@ -207,15 +215,20 @@ export function poolFresnel(cosTheta) {
 // dispose 계획: 공유 캐시 보존, 인스턴스 소유분만 정확히 1회, 미상 소유권은 보존.
 export function planDispose(resources) {
   if (!Array.isArray(resources)) return null;
-  const seen = new Set();
+  const order = [];
+  const allInstance = new Map(); // id → 모든 항목이 instance인가
+  for (let i = 0; i < resources.length; i++) {
+    const r = resources[i];
+    if (!r || typeof r.id !== 'string' || !r.id) return null;
+    if (!allInstance.has(r.id)) { allInstance.set(r.id, true); order.push(r.id); }
+    // 동일 ID에 shared/unknown이 하나라도 섞이면 순서 무관 보존 (fail-closed)
+    if (r.ownership !== 'instance') allInstance.set(r.id, false);
+  }
   const dispose = [];
   const preserve = [];
-  for (const r of resources) {
-    if (!r || typeof r.id !== 'string' || !r.id) return null;
-    if (seen.has(r.id)) continue;
-    seen.add(r.id);
-    if (r.ownership === 'instance') dispose.push(r.id);
-    else preserve.push(r.id); // shared / unknown → 보존 (fail-closed)
+  for (const id of order) {
+    if (allInstance.get(id)) dispose.push(id);
+    else preserve.push(id);
   }
   return { dispose, preserve };
 }
