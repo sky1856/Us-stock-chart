@@ -10,6 +10,7 @@
 //  · dispose 멱등 · 옵션 fail-closed(TypeError/RangeError)
 // 을 검증한다. 브라우저 WebGL2 실렌더·픽셀 비교는 qa/smoke_darkchoco_postfx_gov_v47.py 담당.
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import P47, {
   MODULE_ID, MODULE_VERSION,
   GODRAY_PRESET_KEYS, GODRAY_PRESETS, DEFAULT_GODRAY_PRESET, MAX_SHAFTS,
@@ -743,6 +744,40 @@ const CFG = { windowSize: 8, warmupFrames: 4, downgradeFps: 45, upgradeFps: 58, 
 /* ════════════════ 11. 전체 생성 자원 합계 — 모두 정확히 1회 해제 ════════════════ */
 check('every created geometry/material disposed exactly once', created.geo.length >= 8 && created.mat.length >= 8
   && created.geo.every((g) => g.disposeCount === 1) && created.mat.every((m) => m.disposeCount === 1));
+
+/* ════════════════ 12. DOT 리뷰 반영 회귀 — dispose 예외 격리 (실제 THREE r147) ════════════════ */
+{
+  const require = createRequire(import.meta.url);
+  const realThree = require('../tools/darkchoco-v4/vendor/three.min.js');
+  check('실제 THREE r147 로드', realThree.REVISION === '147');
+  // 빛내림 — 재질 dispose 리스너 예외에도 자식 2개 제거 · 지오메트리 2개 해제 · 보고서 보존
+  const h = createGodRayShafts(realThree, { preset: 'temple' });
+  check('빛내림: 자식 2개(빛기둥 mesh + 먼지 points)', h.group.children.length === 2 && !!h.dust);
+  const parent = new realThree.Scene();
+  parent.add(h.group);
+  let geoDisposed = 0;
+  h.geometry.addEventListener('dispose', () => { geoDisposed += 1; });
+  if (h.dust) h.dust.geometry.addEventListener('dispose', () => { geoDisposed += 1; });
+  h.material.addEventListener('dispose', () => { throw new Error('godray material dispose boom'); });
+  if (h.dust) h.dust.material.addEventListener('dispose', () => { throw new Error('godray dust material dispose boom'); });
+  const rep = h.dispose();
+  check('빛내림: 재질 2건 예외에도 지오메트리 2개 해제 · 자식 0 · 부모 분리', geoDisposed === 2 && rep.geometries === 2 && rep.materials === 0 && rep.errors >= 2 && h.group.children.length === 0 && h.group.parent === null && parent.children.length === 0 && h.isDisposed() === true);
+  check('빛내림: 동일 동결 보고서 · 재호출 멱등', Object.isFrozen(rep) && h.dispose() === rep && geoDisposed === 2);
+  // 빛내림 — 지오메트리 dispose 리스너가 던져도 재질은 해제 · 자식 제거
+  const h2 = createGodRayShafts(realThree, { preset: 'torch', dustCount: 0 });
+  let matDisposed = 0;
+  h2.material.addEventListener('dispose', () => { matDisposed += 1; });
+  h2.geometry.addEventListener('dispose', () => { throw new Error('godray geometry dispose boom'); });
+  const rep2 = h2.dispose();
+  check('빛내림: 지오메트리 예외에도 재질 해제 · 자식 0 · 보고서 보존', matDisposed === 1 && rep2.materials === 1 && rep2.geometries === 0 && rep2.errors >= 1 && h2.group.children.length === 0 && h2.isDisposed() === true && h2.dispose() === rep2);
+  // 비네팅 — 재질 dispose 리스너 예외에도 지오메트리 해제 · 자식 0 · 보고서 보존
+  const v = createVignetteOverlay(realThree, { mode: 'damage' });
+  let vGeoDisposed = 0;
+  v.geometry.addEventListener('dispose', () => { vGeoDisposed += 1; });
+  v.material.addEventListener('dispose', () => { throw new Error('vignette material dispose boom'); });
+  const vRep = v.dispose();
+  check('비네팅: 재질 예외에도 지오메트리 해제 · 자식 0 · 보고서 보존', vGeoDisposed === 1 && vRep.geometries === 1 && vRep.materials === 0 && vRep.errors >= 1 && v.scene.children.length === 0 && v.isDisposed() === true && v.dispose() === vRep && Object.isFrozen(vRep));
+}
 
 console.log(`\nPOSTFX_GOV_V47 TESTS: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

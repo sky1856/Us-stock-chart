@@ -14,6 +14,8 @@
 //     · 미세 먼지 반짝임 — 셰이더 내부 3D 해시 격자 반짝임 + (선택) 2번째 드로우콜 Points 먼지(기본 240개, 0 이면 1드로우콜).
 //     · 프리셋 temple(신전 아치) · torch(횃불) · forest(숲 나뭇가지) + 커스텀 shafts 지정.
 //     · update(t) · setIntensity · setSparkle · setColor · setVisible · dispose(멱등)
+//       dispose 는 재질·지오메트리·자식 정리·부모 분리를 단위별 try/catch 로 격리하고 하나가 던져도 나머지를
+//       계속 정리한 뒤 항상 동일한 동결 보고서({disposed, geometries, materials, errors})를 보존·반환한다.
 //
 //  2) createVignetteOverlay(THREE, opts) → handle
 //     피격·저체력·보스전 시 화면 '가장자리만' 은은하게 감기는 붉은/어두운 비네팅 + 심장박동(쿨럭-두근) 펄스.
@@ -160,11 +162,27 @@ function makeDisposer(group, reg) {
       disposed = true;
       let geometries = 0;
       let materials = 0;
-      for (const m of reg.mats) { if (m && typeof m.dispose === 'function') { m.dispose(); materials += 1; } }
-      for (const g of reg.geos) { if (g && typeof g.dispose === 'function') { g.dispose(); geometries += 1; } }
-      if (group && typeof group.clear === 'function') group.clear();
-      else if (group && Array.isArray(group.children)) { while (group.children.length > 0) group.remove(group.children[group.children.length - 1]); }
-      report = Object.freeze({ disposed: true, geometries, materials });
+      let errors = 0;
+      // 단위별 예외 격리 — 재질 dispose 리스너가 던져도 지오메트리·자식 정리는 계속한다.
+      for (const m of reg.mats) {
+        if (!m || typeof m.dispose !== 'function') continue;
+        try { m.dispose(); materials += 1; } catch (e) { errors += 1; }
+      }
+      for (const g of reg.geos) {
+        if (!g || typeof g.dispose !== 'function') continue;
+        try { g.dispose(); geometries += 1; } catch (e) { errors += 1; }
+      }
+      try {
+        if (group && typeof group.clear === 'function') group.clear();
+        else if (group && Array.isArray(group.children)) {
+          while (group.children.length > 0) group.remove(group.children[group.children.length - 1]);
+        }
+      } catch (e) { errors += 1; }
+      // 빈 그룹/씬이 부모에 남지 않도록 핸들이 분리까지 책임진다.
+      try {
+        if (group && group.parent && typeof group.parent.remove === 'function') group.parent.remove(group);
+      } catch (e) { errors += 1; }
+      report = Object.freeze({ disposed: true, geometries, materials, errors });
       return report;
     },
   };
