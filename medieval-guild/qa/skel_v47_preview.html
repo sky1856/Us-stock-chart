@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_skel_v47 preview — SKELETAL GLB · ANIMATION MIXER · SOCKETS</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05070d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; position: fixed; inset: 0; width: 100vw; height: 100vh; }
+  #hud { position: fixed; inset: 0; pointer-events: none; color: #e8dcc3;
+    font-family: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; }
+  .mono { font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+  #top { position: absolute; left: 44px; top: 30px; right: 44px; display: flex; align-items: baseline; gap: 20px; }
+  #top .brand { font-size: 34px; font-weight: 800; letter-spacing: 1px; color: #f2e4c8; }
+  #top .brand span { color: #e8b06a; }
+  #top .title { font-size: 20px; letter-spacing: 3px; color: #e8b06a; font-weight: 700; }
+  #top .sub { margin-left: auto; font-size: 13px; color: #93a0b8; text-align: right; line-height: 1.5; }
+  #top .sub b { color: #d8c8a8; font-weight: 600; }
+
+  .card { background: rgba(9, 13, 23, 0.78); border: 1px solid rgba(232, 176, 106, 0.16); border-radius: 10px;
+    padding: 14px 16px; box-shadow: 0 8px 30px rgba(0,0,0,0.45); backdrop-filter: blur(4px); }
+  .card h2 { margin: 0 0 9px 0; font-size: 13px; letter-spacing: 1.6px; color: #e8b06a; font-weight: 700;
+    display: flex; align-items: baseline; justify-content: space-between; }
+  .card h2 small { font-size: 11px; color: #7f8aa3; letter-spacing: 0.6px; font-weight: 500; }
+
+  #leftBottom { position: absolute; left: 44px; bottom: 40px; width: 580px; }
+  #right { position: absolute; right: 40px; top: 108px; bottom: 44px; width: 600px; display: flex; flex-direction: column; gap: 12px; }
+
+  /* CLIP → ACTION */
+  .cliprow { display: grid; grid-template-columns: 78px 1fr 62px 52px 86px; align-items: center; gap: 8px;
+    font-size: 12.5px; padding: 3px 6px; border-radius: 6px; }
+  .cliprow.active { background: rgba(232, 176, 106, 0.13); outline: 1px solid rgba(232, 176, 106, 0.35); }
+  .cliprow .st { font-weight: 700; color: #d7dceb; text-transform: uppercase; letter-spacing: 0.8px; font-size: 11.5px; }
+  .cliprow .nm { color: #c8d0e2; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .cliprow .nm .fb { color: #e8b06a; }
+  .cliprow .md { color: #7f8aa3; font-size: 11px; }
+  .cliprow .ts { color: #9fb4d8; text-align: right; }
+  .wbar { height: 7px; border-radius: 4px; background: rgba(255,255,255,0.07); overflow: hidden; }
+  .wbar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #b97a36, #e8b06a); }
+  .cliprow.dim .nm, .cliprow.dim .st { opacity: 0.45; }
+
+  /* STATE chips */
+  .chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+  .chip { font-size: 12px; text-align: center; padding: 6px 0; border-radius: 6px; background: rgba(255,255,255,0.045);
+    border: 1px solid rgba(255,255,255,0.07); color: #9aa6bd; letter-spacing: 0.6px; }
+  .chip.cur { background: rgba(232, 176, 106, 0.2); border-color: rgba(232, 176, 106, 0.7); color: #ffe7c2; font-weight: 700; }
+  .chip.oneshot::after { content: ' ·1'; color: #6f7a91; font-size: 10px; }
+  .chip.hold::after { content: ' ▣'; color: #6f7a91; font-size: 10px; }
+
+  .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .metric { background: rgba(255,255,255,0.04); border-radius: 6px; padding: 6px 8px; }
+  .metric .k { font-size: 10px; color: #7f8aa3; letter-spacing: 0.8px; }
+  .metric .v { font-size: 15px; color: #f0e3c8; margin-top: 1px; }
+  .metric.hot .v { color: #ff9f6a; }
+  .metric.ok .v { color: #8fd18a; }
+
+  /* Sockets */
+  .sockrow { display: grid; grid-template-columns: 88px 1fr 54px 1fr; align-items: center; gap: 8px; font-size: 12px; padding: 3.5px 4px; }
+  .sockrow .sl { color: #e8b06a; font-weight: 700; font-size: 11.5px; letter-spacing: 0.5px; }
+  .sockrow .bn { color: #c8d0e2; }
+  .sockrow .src { font-size: 10px; text-align: center; padding: 2px 0; border-radius: 4px; letter-spacing: 0.5px; }
+  .src.bone { background: rgba(143, 209, 138, 0.16); color: #8fd18a; border: 1px solid rgba(143, 209, 138, 0.3); }
+  .src.alias { background: rgba(159, 180, 216, 0.14); color: #9fb4d8; border: 1px solid rgba(159, 180, 216, 0.3); }
+  .src.dummy { background: rgba(232, 176, 106, 0.14); color: #e8b06a; border: 1px solid rgba(232, 176, 106, 0.3); }
+  .sockrow .at { color: #8fd18a; font-size: 11.5px; }
+  .sockrow .at.none { color: #55607a; }
+
+  /* Checks */
+  .chkrow { font-size: 12px; padding: 2.5px 0; display: flex; gap: 8px; align-items: baseline; color: #b9c3d6; }
+  .chkrow .ic { width: 14px; color: #8fd18a; font-weight: 800; }
+  .chkrow.bad .ic { color: #e07a6a; }
+  .chkrow.bad { color: #e09a8a; }
+  .chkrow .dt { margin-left: auto; color: #6f7a91; font-size: 11px; }
+  #checkList { max-height: 360px; overflow: hidden; column-count: 2; column-gap: 18px; }
+  .chkrow { break-inside: avoid; }
+  .chkrow span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 176px; }
+
+  #foot { position: absolute; left: 44px; right: 44px; bottom: 14px; display: flex; justify-content: space-between;
+    font-size: 11.5px; color: #6f7a91; letter-spacing: 0.4px; }
+  #foot b { color: #b9a37e; font-weight: 600; }
+  #stateBadge { font-size: 15px; letter-spacing: 2px; color: #ffd9a0; font-weight: 800; }
+  #hitstopFlag { display: inline-block; margin-left: 10px; font-size: 11px; padding: 2px 7px; border-radius: 4px;
+    background: rgba(224, 122, 106, 0.18); color: #ff9f8a; border: 1px solid rgba(224, 122, 106, 0.45); opacity: 0; }
+  #hitstopFlag.on { opacity: 1; }
+  #eventLine { margin-top: 10px; font-size: 11.5px; color: #8d99b1; min-height: 16px; }
+  #glBadge { position: absolute; left: 44px; top: 96px; font-size: 12px; color: #8fd18a; letter-spacing: 0.5px; }
+  #glBadge.err { color: #ff8a7a; }
+</style>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.7 SKELETAL GLB 관절 애니메이션 · 소켓 모듈 미리보기 (1920×1080)
+     실제 three.min.js r147 WebGL + 실제 모듈(darkchoco_skel_v47.js)로
+     프로시저럴 3D 관절 스켈레톤(SkinnedMesh) + 손 소켓 무기/방패 + AnimationMixer 크로스페이드 실렌더.
+     qa/smoke_darkchoco_skel_v47.py 가 이 페이지를 열어 window.__SK47.checks 를 검증하고 1컷 저장. -->
+<canvas id="gl" width="1920" height="1080"></canvas>
+<div id="hud">
+  <header id="top">
+    <div class="brand">DARK ENGINE <span>v4.7</span></div>
+    <div class="title">SKELETAL GLB · ANIMATION MIXER · SOCKETS</div>
+    <div class="sub"><b>Three.js r147 WebGL 실렌더</b> · 프로시저럴 3D 관절 스켈레톤 + SkinnedMesh<br>손 소켓 무기/방패 장착 · <b>AnimationMixer 크로스페이드</b> · walk←Run ×0.65 대체</div>
+  </header>
+  <div id="glBadge">● WebGL r147</div>
+
+  <div id="leftBottom">
+    <div class="card">
+      <h2>① CLIP → ACTION <small id="clipSub">THREE.AnimationMixer · 상태 8종</small></h2>
+      <div id="clipRows"></div>
+      <div id="eventLine">—</div>
+    </div>
+  </div>
+
+  <aside id="right">
+    <div class="card">
+      <h2>② STATE MACHINE <small><span id="stateBadge">IDLE</span><span id="hitstopFlag">HITSTOP · FROZEN</span></small></h2>
+      <div class="chips" id="chips"></div>
+      <div class="metrics">
+        <div class="metric"><div class="k">CLIP T</div><div class="v mono" id="mClipT">0.00</div></div>
+        <div class="metric"><div class="k">MIXER timeScale</div><div class="v mono" id="mTS">1.00</div></div>
+        <div class="metric"><div class="k">WEIGHT SUM</div><div class="v mono" id="mWS">1.000</div></div>
+        <div class="metric"><div class="k">SPEED m/s</div><div class="v mono" id="mSpd">0.0</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>③ SOCKET MAP <small>GLB Bone 이름 패턴 자동 탐지 · BONE / ALIAS / DUMMY</small></h2>
+      <div id="sockRows"></div>
+    </div>
+
+    <div class="card" style="flex: 1 1 auto;">
+      <h2>④ REAL r147 CHECKS <small id="chkSum">0 / 0 PASS</small></h2>
+      <div id="checkList"></div>
+    </div>
+  </aside>
+
+  <footer id="foot">
+    <div><b>darkchoco_skel_v47.js</b> — 독립 모듈 · 본편 무수정 · <span id="footStats">frames 0</span></div>
+    <div>qa/skel_v47_preview.html · smoke_darkchoco_skel_v47.py</div>
+  </footer>
+</div>
+
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+<script type="module">
+import {
+  MODULE_ID, MODULE_VERSION, SKEL_STATES, SOCKET_SLOTS,
+  createSkelAnimRig, findSkeletonSockets, attachToSocket, detachSocket,
+} from '../src/dungeon/darkchoco_skel_v47.js';
+
+const V = window.__SK47 = {
+  ready: false, error: null, checks: [], stats: {}, frames: 0, glError: -1,
+  moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: (window.THREE && window.THREE.REVISION) || 'none',
+};
+function check(name, ok, detail) {
+  V.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) });
+}
+const qNear = (a, b, eps = 1e-3) => {
+  let direct = 0; let flipped = 0;
+  for (let i = 0; i < 4; i += 1) { direct = Math.max(direct, Math.abs(a[i] - b[i])); flipped = Math.max(flipped, Math.abs(a[i] + b[i])); }
+  return Math.min(direct, flipped) <= eps;
+};
+
+try {
+  const THREE = window.THREE;
+  if (!THREE) throw new Error('THREE global missing (three.min.js r147 load failed)');
+  V.threeRev = THREE.REVISION;
+  check('THREE r147', THREE.REVISION === '147', THREE.REVISION);
+  check('module id/version', MODULE_ID === 'darkchoco_skel_v47' && MODULE_VERSION === '47.0.0', MODULE_ID + ' ' + MODULE_VERSION);
+
+  /* ════════════════════════ 0. 공통 헬퍼 ════════════════════════ */
+  const E = (x = 0, y = 0, z = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
+
+  const BONE_DEFS = [
+    ['Hips', null, [0, 1.00, 0]],
+    ['Spine', 'Hips', [0, 0.18, 0]],
+    ['Chest', 'Spine', [0, 0.20, 0]],
+    ['Neck', 'Chest', [0, 0.16, 0]],
+    ['Head', 'Neck', [0, 0.10, 0]],
+    ['Shoulder_L', 'Chest', [0.14, 0.05, 0]],
+    ['Arm_L', 'Shoulder_L', [0.12, 0, 0]],
+    ['Forearm_L', 'Arm_L', [0.26, 0, 0]],
+    ['Hand_L', 'Forearm_L', [0.24, 0, 0]],
+    ['Shield', 'Hand_L', [0, 0, 0.02]],
+    ['Shoulder_R', 'Chest', [-0.14, 0.05, 0]],
+    ['Arm_R', 'Shoulder_R', [-0.12, 0, 0]],
+    ['Forearm_R', 'Arm_R', [-0.26, 0, 0]],
+    ['Hand_R', 'Forearm_R', [-0.24, 0, 0]],
+    ['Weapon_R', 'Hand_R', [0, 0, 0]],
+    ['Back', 'Chest', [0, 0.04, -0.14]],
+    ['Thigh_L', 'Hips', [0.11, -0.06, 0]],
+    ['Shin_L', 'Thigh_L', [0, -0.42, 0]],
+    ['Foot_L', 'Shin_L', [0, -0.42, 0]],
+    ['Thigh_R', 'Hips', [-0.11, -0.06, 0]],
+    ['Shin_R', 'Thigh_R', [0, -0.42, 0]],
+    ['Foot_R', 'Shin_R', [0, -0.42, 0]],
+  ];
+
+  /* ── 1. 프로시저럴 스키닝 바디 지오메트리 ── */
+  function buildBodyGeometry(boneIndex) {
+    const parts = [];
+    const COL = { steel: 0x77859c, steelDark: 0x46546a, leather: 0x3f2f26, cloth: 0x322630, gold: 0xb8893e };
+    function part(geo, colorHex, weightsFn) {
+      const g = geo.index ? geo.toNonIndexed() : geo;
+      const pos = g.attributes.position;
+      const n = pos.count;
+      const si = new Uint16Array(n * 4);
+      const sw = new Float32Array(n * 4);
+      const col = new Float32Array(n * 3);
+      const c = new THREE.Color(colorHex);
+      for (let i = 0; i < n; i += 1) {
+        const w = weightsFn ? weightsFn(pos.getX(i), pos.getY(i), pos.getZ(i)) : { Hips: 1 };
+        const entries = Object.keys(w).filter((k) => w[k] > 1e-4)
+          .map((k) => [boneIndex[k], w[k]]).sort((a, b) => b[1] - a[1]).slice(0, 4);
+        let sum = 0;
+        for (const e of entries) sum += e[1];
+        for (let j = 0; j < 4; j += 1) {
+          si[i * 4 + j] = entries[j] ? entries[j][0] : 0;
+          sw[i * 4 + j] = entries[j] ? entries[j][1] / (sum || 1) : 0;
+        }
+        col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+      }
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      parts.push(g);
+    }
+    const W = (name) => () => ({ [name]: 1 });
+
+    // pelvis · belt (Hips)
+    { const g = new THREE.BoxGeometry(0.32, 0.17, 0.22); g.translate(0, 0.99, 0); part(g, COL.leather, W('Hips')); }
+    { const g = new THREE.BoxGeometry(0.345, 0.055, 0.25); g.translate(0, 1.06, 0); part(g, COL.gold, W('Hips')); }
+    // torso — Hips↔Spine↔Chest 선형 블렌드 스키닝
+    {
+      const g = new THREE.CylinderGeometry(0.245, 0.185, 0.44, 14, 5); g.translate(0, 1.26, 0);
+      part(g, COL.steel, (x, y) => {
+        if (y <= 1.07) return { Hips: 1 };
+        if (y < 1.21) { const t = (y - 1.07) / 0.14; return { Hips: 1 - t, Spine: t }; }
+        if (y < 1.35) { const t = (y - 1.21) / 0.14; return { Spine: 1 - t, Chest: t }; }
+        return { Chest: 1 };
+      });
+    }
+    // chest plate accent
+    { const g = new THREE.BoxGeometry(0.26, 0.2, 0.06); g.translate(0, 1.34, 0.2); part(g, COL.steelDark, W('Chest')); }
+    // neck · head
+    { const g = new THREE.CylinderGeometry(0.055, 0.062, 0.14, 8); g.translate(0, 1.55, 0); part(g, COL.leather, W('Neck')); }
+    { const g = new THREE.SphereGeometry(0.138, 16, 12); g.scale(1, 1.08, 1.04); g.translate(0, 1.70, 0.008); part(g, 0x7f6d5c, W('Head')); }
+    // shoulders + arms
+    for (const s of [1, -1]) {
+      const sfx = s > 0 ? '_L' : '_R';
+      { const g = new THREE.SphereGeometry(0.105, 12, 10); g.translate(0.245 * s, 1.45, 0); part(g, COL.steelDark, W('Arm' + sfx)); }
+      { const g = new THREE.CylinderGeometry(0.066, 0.058, 0.28, 10); g.rotateZ(Math.PI / 2); g.translate(0.39 * s, 1.42, 0); part(g, COL.cloth, W('Arm' + sfx)); }
+      { const g = new THREE.SphereGeometry(0.062, 10, 8); g.translate(0.53 * s, 1.42, 0); part(g, COL.steelDark, W('Forearm' + sfx)); }
+      { const g = new THREE.CylinderGeometry(0.058, 0.05, 0.26, 10); g.rotateZ(Math.PI / 2); g.translate(0.65 * s, 1.42, 0); part(g, COL.steel, W('Forearm' + sfx)); }
+      { const g = new THREE.BoxGeometry(0.115, 0.105, 0.13); g.translate(0.815 * s, 1.42, 0.005); part(g, COL.leather, W('Hand' + sfx)); }
+    }
+    // legs
+    for (const s of [1, -1]) {
+      const sfx = s > 0 ? '_L' : '_R';
+      { const g = new THREE.CylinderGeometry(0.09, 0.078, 0.44, 10); g.translate(0.11 * s, 0.73, 0); part(g, COL.cloth, W('Thigh' + sfx)); }
+      { const g = new THREE.SphereGeometry(0.082, 10, 8); g.translate(0.11 * s, 0.51, 0); part(g, COL.steelDark, W('Shin' + sfx)); }
+      { const g = new THREE.CylinderGeometry(0.074, 0.06, 0.42, 10); g.translate(0.11 * s, 0.30, 0); part(g, COL.steel, W('Shin' + sfx)); }
+      { const g = new THREE.BoxGeometry(0.135, 0.09, 0.27); g.translate(0.11 * s, 0.045, 0.06); part(g, COL.leather, W('Foot' + sfx)); }
+    }
+
+    let total = 0;
+    for (const g of parts) total += g.attributes.position.count;
+    const P = new Float32Array(total * 3), N = new Float32Array(total * 3), UV = new Float32Array(total * 2);
+    const SI = new Uint16Array(total * 4), SW = new Float32Array(total * 4), C = new Float32Array(total * 3);
+    let o = 0;
+    for (const g of parts) {
+      const p = g.attributes.position, nn = g.attributes.normal, uv = g.attributes.uv;
+      const si = g.attributes.skinIndex, sw = g.attributes.skinWeight, cc = g.attributes.color;
+      const c = p.count;
+      for (let k = 0; k < c; k += 1) {
+        const di = o + k;
+        P[di * 3] = p.getX(k); P[di * 3 + 1] = p.getY(k); P[di * 3 + 2] = p.getZ(k);
+        N[di * 3] = nn.getX(k); N[di * 3 + 1] = nn.getY(k); N[di * 3 + 2] = nn.getZ(k);
+        UV[di * 2] = uv ? uv.getX(k) : 0; UV[di * 2 + 1] = uv ? uv.getY(k) : 0;
+        for (let j = 0; j < 4; j += 1) { SI[di * 4 + j] = si.array[k * 4 + j]; SW[di * 4 + j] = sw.array[k * 4 + j]; }
+        C[di * 3] = cc.getX(k); C[di * 3 + 1] = cc.getY(k); C[di * 3 + 2] = cc.getZ(k);
+      }
+      o += c;
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    out.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+    out.setAttribute('uv', new THREE.BufferAttribute(UV, 2));
+    out.setAttribute('skinIndex', new THREE.BufferAttribute(SI, 4));
+    out.setAttribute('skinWeight', new THREE.BufferAttribute(SW, 4));
+    out.setAttribute('color', new THREE.BufferAttribute(C, 3));
+    return out;
+  }
+
+  /* ── 2. 포즈 클립 빌더 ── */
+  function buildPoseClip(name, keys) {
+    const duration = keys[keys.length - 1].t;
+    const boneNames = Object.keys(keys[0].pose);
+    const tracks = [];
+    for (const b of boneNames) {
+      const times = keys.map((k) => k.t);
+      const vals = [];
+      for (const k of keys) { const q = E(...k.pose[b]); vals.push(...q.toArray()); }
+      tracks.push(new THREE.QuaternionKeyframeTrack(b + '.quaternion', times, vals));
+    }
+    if (keys[0].pos) {
+      for (const b of Object.keys(keys[0].pos)) {
+        const times = keys.map((k) => k.t);
+        const vals = [];
+        for (const k of keys) { const p = (k.pos && k.pos[b]) || keys[0].pos[b]; vals.push(p[0], p[1], p[2]); }
+        tracks.push(new THREE.VectorKeyframeTrack(b + '.position', times, vals));
+      }
+    }
+    return new THREE.AnimationClip(name, duration, tracks);
+  }
+
+  /* 기준 자세 — 팔을 내린 중세 기사 대기 자세 (T포즈에서 회전) */
+  const BASE = {
+    Hips: [0, 0, 0], Spine: [0.05, 0, 0], Chest: [0.03, 0, 0], Neck: [-0.03, 0, 0], Head: [0, 0, 0],
+    Shoulder_L: [0, 0, -0.05], Arm_L: [0.08, 0.15, -1.15], Forearm_L: [0, -0.55, 0.08], Hand_L: [0, 0, 0],
+    Shoulder_R: [0, 0, 0.05], Arm_R: [0.08, -0.15, 1.15], Forearm_R: [0, 0.55, -0.08], Hand_R: [-0.55, 0, 0],
+    Thigh_L: [-0.03, 0, -0.035], Shin_L: [0.06, 0, 0], Foot_L: [0, 0, 0],
+    Thigh_R: [-0.03, 0, 0.035], Shin_R: [0.06, 0, 0], Foot_R: [0, 0, 0],
+  };
+  const P = (over = {}) => Object.assign({}, BASE, over);
+  const HIPS0 = [0, 1.00, 0];
+
+  function buildClips() {
+    // Idle — 2.4s 루프 · 호흡
+    const Idle = buildPoseClip('Idle', [
+      { t: 0, pose: P({}) },
+      { t: 0.6, pose: P({ Spine: [0.078, 0.02, 0], Chest: [0.055, 0, 0], Head: [0.02, 0.035, 0], Arm_L: [0.11, 0.15, -1.12], Arm_R: [0.11, -0.15, 1.12] }) },
+      { t: 1.2, pose: P({}) },
+      { t: 1.8, pose: P({ Spine: [0.026, -0.02, 0], Chest: [0.012, 0, 0], Head: [-0.025, -0.035, 0], Arm_L: [0.06, 0.15, -1.17], Arm_R: [0.06, -0.15, 1.17] }) },
+      { t: 2.4, pose: P({}) },
+    ]);
+
+    // Run — 0.72s 루프 · 질주 (Walk 클립 없음 → ×0.65 대체 대상)
+    const runA = P({
+      Spine: [0.24, 0.09, 0], Chest: [0.09, -0.14, 0], Head: [-0.12, 0.02, 0],
+      Thigh_L: [-0.78, 0, -0.03], Shin_L: [0.42, 0, 0], Foot_L: [0.1, 0, 0],
+      Thigh_R: [0.58, 0, 0.03], Shin_R: [1.12, 0, 0], Foot_R: [0.25, 0, 0],
+      Arm_L: [0.62, 0.15, -1.02], Forearm_L: [0, -1.05, 0.1],
+      Arm_R: [-0.62, -0.15, 1.02], Forearm_R: [0, 1.05, -0.1], Hand_R: [-0.55, 0, 0],
+    });
+    const runPassA = P({
+      Spine: [0.26, 0.02, 0], Chest: [0.09, -0.03, 0], Head: [-0.12, 0, 0],
+      Thigh_L: [-0.12, 0, -0.03], Shin_L: [0.25, 0, 0], Thigh_R: [-0.42, 0, 0.03], Shin_R: [0.72, 0, 0],
+      Arm_L: [0.18, 0.15, -1.08], Forearm_L: [0, -0.9, 0.1],
+      Arm_R: [-0.18, -0.15, 1.08], Forearm_R: [0, 0.9, -0.1], Hand_R: [-0.55, 0, 0],
+    });
+    const runB = P({
+      Spine: [0.24, -0.09, 0], Chest: [0.09, 0.14, 0], Head: [-0.12, -0.02, 0],
+      Thigh_R: [-0.78, 0, 0.03], Shin_R: [0.42, 0, 0], Foot_R: [0.1, 0, 0],
+      Thigh_L: [0.58, 0, -0.03], Shin_L: [1.12, 0, 0], Foot_L: [0.25, 0, 0],
+      Arm_R: [0.62, -0.15, 1.02], Forearm_R: [0, 1.05, -0.1], Hand_R: [-0.55, 0, 0],
+      Arm_L: [-0.62, 0.15, -1.02], Forearm_L: [0, -1.05, 0.1],
+    });
+    const runPassB = P({
+      Spine: [0.26, -0.02, 0], Chest: [0.09, 0.03, 0], Head: [-0.12, 0, 0],
+      Thigh_R: [-0.12, 0, 0.03], Shin_R: [0.25, 0, 0], Thigh_L: [-0.42, 0, -0.03], Shin_L: [0.72, 0, 0],
+      Arm_R: [0.18, -0.15, 1.08], Forearm_R: [0, 0.9, -0.1], Hand_R: [-0.55, 0, 0],
+      Arm_L: [-0.18, 0.15, -1.08], Forearm_L: [0, -0.9, 0.1],
+    });
+    const Run = buildPoseClip('Run', [
+      { t: 0, pose: runA, pos: { Hips: HIPS0 } },
+      { t: 0.18, pose: runPassA, pos: { Hips: [0, 1.035, 0] } },
+      { t: 0.36, pose: runB, pos: { Hips: HIPS0 } },
+      { t: 0.54, pose: runPassB, pos: { Hips: [0, 1.035, 0] } },
+      { t: 0.72, pose: runA, pos: { Hips: HIPS0 } },
+    ]);
+
+    // Attack — 1.1s 원샷 · 오른손 검 내려베기
+    const Attack = buildPoseClip('Attack', [
+      { t: 0, pose: P({}), pos: { Hips: HIPS0 } },
+      { t: 0.26, pose: P({
+        Spine: [-0.14, -0.5, 0], Chest: [-0.12, -0.3, 0], Head: [0.02, 0.32, 0],
+        Shoulder_R: [0, 0, 0.05], Arm_R: [0.3, -0.5, 2.25], Forearm_R: [-0.2, 1.25, -0.15], Hand_R: [-0.25, 0, 0],
+        Arm_L: [0.3, 0.55, -0.95], Forearm_L: [0, -0.95, 0.1],
+        Thigh_L: [-0.26, 0, -0.05], Shin_L: [0.12, 0, 0], Thigh_R: [0.2, 0, 0.06], Shin_R: [0.32, 0, 0],
+      }), pos: { Hips: [0, 1.03, 0] } },
+      { t: 0.48, pose: P({
+        Spine: [0.36, 0.5, 0], Chest: [0.2, 0.36, 0], Head: [-0.08, -0.32, 0],
+        Arm_R: [0.0, 1.15, 0.55], Forearm_R: [0, 0.2, -0.05], Hand_R: [-0.75, 0, 0],
+        Arm_L: [0.2, -0.15, -1.3], Forearm_L: [0, -0.65, 0.1],
+        Thigh_L: [-0.52, 0, -0.05], Shin_L: [0.4, 0, 0], Thigh_R: [0.34, 0, 0.06], Shin_R: [0.3, 0, 0],
+      }), pos: { Hips: [0, 0.94, 0.04] } },
+      { t: 0.72, pose: P({
+        Spine: [0.3, 0.38, 0], Chest: [0.16, 0.26, 0], Head: [-0.05, -0.22, 0],
+        Arm_R: [0.0, 0.95, 0.35], Forearm_R: [0, 0.24, -0.05], Hand_R: [-0.72, 0, 0],
+        Arm_L: [0.18, -0.1, -1.24], Forearm_L: [0, -0.7, 0.1],
+        Thigh_L: [-0.44, 0, -0.05], Shin_L: [0.32, 0, 0], Thigh_R: [0.28, 0, 0.06], Shin_R: [0.26, 0, 0],
+      }), pos: { Hips: [0, 0.96, 0.03] } },
+      { t: 1.1, pose: P({}), pos: { Hips: HIPS0 } },
+    ]);
+
+    // Skill — 1.0s 원샷 · 양팔 들어올려 내려찍기
+    const Skill = buildPoseClip('Skill', [
+      { t: 0, pose: P({}), pos: { Hips: HIPS0 } },
+      { t: 0.3, pose: P({
+        Spine: [-0.22, 0, 0], Chest: [-0.16, 0, 0], Head: [0.22, 0, 0],
+        Arm_L: [0.1, -0.1, -2.65], Forearm_L: [0, -0.35, 0.1], Arm_R: [0.1, 0.1, 2.65], Forearm_R: [0, 0.35, -0.1], Hand_R: [-0.2, 0, 0],
+        Thigh_L: [-0.12, 0, -0.09], Shin_L: [0.22, 0, 0], Thigh_R: [-0.12, 0, 0.09], Shin_R: [0.22, 0, 0],
+      }), pos: { Hips: [0, 0.98, 0] } },
+      { t: 0.5, pose: P({
+        Spine: [0.42, 0, 0], Chest: [0.26, 0, 0], Head: [-0.2, 0, 0],
+        Arm_L: [0.1, -0.95, -0.45], Forearm_L: [0, -0.25, 0.1], Arm_R: [0.1, 0.95, 0.45], Forearm_R: [0, 0.25, -0.1], Hand_R: [-0.9, 0, 0],
+        Thigh_L: [-0.55, 0, -0.09], Shin_L: [0.78, 0, 0], Thigh_R: [-0.55, 0, 0.09], Shin_R: [0.78, 0, 0],
+      }), pos: { Hips: [0, 0.84, 0.02] } },
+      { t: 0.72, pose: P({
+        Spine: [0.34, 0, 0], Chest: [0.2, 0, 0], Head: [-0.14, 0, 0],
+        Arm_L: [0.1, -0.82, -0.5], Forearm_L: [0, -0.3, 0.1], Arm_R: [0.1, 0.82, 0.5], Forearm_R: [0, 0.3, -0.1], Hand_R: [-0.85, 0, 0],
+        Thigh_L: [-0.48, 0, -0.09], Shin_L: [0.68, 0, 0], Thigh_R: [-0.48, 0, 0.09], Shin_R: [0.68, 0, 0],
+      }), pos: { Hips: [0, 0.86, 0.02] } },
+      { t: 1.0, pose: P({}), pos: { Hips: HIPS0 } },
+    ]);
+
+    // Hit — 0.42s 원샷 · 뒤로 젖힘
+    const Hit = buildPoseClip('Hit', [
+      { t: 0, pose: P({}) },
+      { t: 0.07, pose: P({
+        Spine: [-0.42, 0.22, 0], Chest: [-0.26, 0.16, 0], Head: [-0.28, 0.2, 0],
+        Arm_L: [0.25, 0.45, -0.85], Forearm_L: [0, -0.85, 0.1], Arm_R: [0.25, -0.45, 0.85], Forearm_R: [0, 0.85, -0.1],
+        Thigh_L: [0.16, 0, -0.07], Shin_L: [0.3, 0, 0], Thigh_R: [-0.22, 0, 0.07], Shin_R: [0.3, 0, 0],
+      }), pos: { Hips: [0, 0.97, -0.05] } },
+      { t: 0.2, pose: P({
+        Spine: [-0.24, 0.12, 0], Chest: [-0.14, 0.08, 0], Head: [-0.14, 0.1, 0],
+        Arm_L: [0.16, 0.3, -1.0], Forearm_L: [0, -0.7, 0.1], Arm_R: [0.16, -0.3, 1.0], Forearm_R: [0, 0.7, -0.1],
+      }), pos: { Hips: [0, 0.985, -0.02] } },
+      { t: 0.42, pose: P({}), pos: { Hips: HIPS0 } },
+    ]);
+
+    // Dodge — 0.52s 원샷 · 몸 낮춰 왼쪽 회피
+    const Dodge = buildPoseClip('Dodge', [
+      { t: 0, pose: P({}), pos: { Hips: HIPS0 } },
+      { t: 0.16, pose: P({
+        Spine: [0.42, -0.42, 0.12], Chest: [0.22, -0.28, 0.1], Head: [+0.02, 0.3, 0],
+        Arm_L: [0.2, 0.5, -1.05], Forearm_L: [0, -0.95, 0.1], Arm_R: [0.3, -0.5, 1.1], Forearm_R: [0, 0.95, -0.1], Hand_R: [-0.55, 0, 0],
+        Thigh_L: [-0.8, 0, -0.15], Shin_L: [1.0, 0, 0], Thigh_R: [-0.35, 0, 0.2], Shin_R: [1.15, 0, 0],
+      }), pos: { Hips: [-0.14, 0.74, 0.02] } },
+      { t: 0.34, pose: P({
+        Spine: [0.32, -0.32, 0.08], Chest: [0.16, -0.2, 0.06],
+        Thigh_L: [-0.62, 0, -0.13], Shin_L: [0.82, 0, 0], Thigh_R: [-0.28, 0, 0.16], Shin_R: [0.95, 0, 0],
+      }), pos: { Hips: [-0.26, 0.8, 0.03] } },
+      { t: 0.52, pose: P({}), pos: { Hips: HIPS0 } },
+    ]);
+
+    // Dead — 1.0s 원샷 hold · 뒤로 쓰러짐 (clampWhenFinished)
+    const Dead = buildPoseClip('Dead', [
+      { t: 0, pose: P({}), pos: { Hips: HIPS0 } },
+      { t: 0.28, pose: P({
+        Hips: [-0.5, 0.12, 0], Spine: [-0.3, 0.12, 0], Chest: [-0.16, 0, 0], Head: [-0.2, 0, 0],
+        Arm_L: [0.2, 0.5, -1.5], Forearm_L: [0, -0.5, 0.1], Arm_R: [0.2, -0.5, 1.5], Forearm_R: [0, 0.5, -0.1],
+        Thigh_L: [-0.6, 0, -0.15], Shin_L: [0.85, 0, 0], Thigh_R: [-0.45, 0, 0.18], Shin_R: [0.7, 0, 0],
+      }), pos: { Hips: [0, 0.7, -0.1] } },
+      { t: 0.62, pose: P({
+        Hips: [-1.24, 0.16, 0], Spine: [-0.18, 0.1, 0], Chest: [-0.05, 0, 0], Head: [0.15, 0.1, 0],
+        Arm_L: [0.25, 0.55, -1.35], Forearm_L: [0, -0.3, 0.1], Arm_R: [0.25, -0.55, 1.35], Forearm_R: [0, 0.3, -0.1], Hand_R: [-0.4, 0, 0],
+        Thigh_L: [-0.36, 0, -0.2], Shin_L: [0.55, 0, 0], Thigh_R: [-0.2, 0, 0.26], Shin_R: [0.35, 0, 0],
+      }), pos: { Hips: [0, 0.3, -0.36] } },
+      { t: 1.0, pose: P({
+        Hips: [-1.3, 0.16, 0], Spine: [-0.12, 0.08, 0], Chest: [-0.04, 0, 0], Head: [0.2, 0.08, 0],
+        Arm_L: [0.28, 0.6, -1.3], Forearm_L: [0, -0.24, 0.1], Arm_R: [0.28, -0.6, 1.3], Forearm_R: [0, 0.24, -0.1], Hand_R: [-0.4, 0, 0],
+        Thigh_L: [-0.3, 0, -0.22], Shin_L: [0.45, 0, 0], Thigh_R: [-0.16, 0, 0.28], Shin_R: [0.28, 0, 0],
+      }), pos: { Hips: [0, 0.26, -0.4] } },
+    ]);
+
+    return [Idle, Run, Attack, Skill, Hit, Dodge, Dead];
+  }
+
+  /* ── 3. 캐릭터 조립 (본 + SkinnedMesh + 클립) ── */
+  function buildCharacter() {
+    const root = new THREE.Group();
+    root.name = 'KnightRoot';
+    const bones = {};
+    const boneList = [];
+    const boneIndex = {};
+    for (const [name, parent, pos] of BONE_DEFS) {
+      const b = new THREE.Bone();
+      b.name = name;
+      b.position.set(pos[0], pos[1], pos[2]);
+      (parent ? bones[parent] : root).add(b);
+      bones[name] = b; boneIndex[name] = boneList.length; boneList.push(b);
+    }
+    const geo = buildBodyGeometry(boneIndex);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.45 });
+    const skinned = new THREE.SkinnedMesh(geo, mat);
+    skinned.name = 'KnightBody';
+    skinned.castShadow = true;
+    skinned.receiveShadow = true;
+    skinned.frustumCulled = false;
+    root.add(skinned);
+    root.updateMatrixWorld(true);
+    const skeleton = new THREE.Skeleton(boneList);
+    skinned.bind(skeleton);
+    skinned.frustumCulled = false;
+    return { root, bones, boneList, skinned, skeleton, clips: buildClips() };
+  }
+
+  /* ── 4. 소품 (본 로컬 좌표 부착용) ── */
+  function buildSword() {
+    const g = new THREE.Group(); g.name = 'Sword_Emberbrand';
+    const steel = new THREE.MeshStandardMaterial({ color: 0xb4c0d4, roughness: 0.26, metalness: 0.95 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xc9973f, roughness: 0.32, metalness: 0.9 });
+    const leather = new THREE.MeshStandardMaterial({ color: 0x3a2418, roughness: 0.9, metalness: 0.05 });
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.024, 0.74), steel); blade.position.z = 0.52; g.add(blade);
+    const fuller = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.028, 0.62), new THREE.MeshStandardMaterial({ color: 0x8fa0b8, roughness: 0.3, metalness: 0.9 })); fuller.position.z = 0.5; g.add(fuller);
+    const tipGeo = new THREE.ConeGeometry(0.047, 0.17, 4); tipGeo.rotateX(Math.PI / 2); tipGeo.rotateZ(Math.PI / 4);
+    const tip = new THREE.Mesh(tipGeo, steel); tip.position.z = 0.975; g.add(tip);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.042, 0.05), gold); guard.position.z = 0.145; g.add(guard);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.025, 0.2, 8), leather); grip.rotation.x = Math.PI / 2; g.add(grip);
+    const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), gold); pommel.position.z = -0.118; g.add(pommel);
+    g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    return g;
+  }
+  function buildShield() {
+    const g = new THREE.Group(); g.name = 'Shield_Aegis';
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.24, 0.3); shape.lineTo(0.24, 0.3); shape.lineTo(0.27, 0.06);
+    shape.quadraticCurveTo(0.2, -0.22, 0, -0.44); shape.quadraticCurveTo(-0.2, -0.22, -0.27, 0.06); shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.045, bevelEnabled: false, curveSegments: 10 });
+    geo.translate(0, 0, -0.0225);
+    const face = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x3f5273, roughness: 0.38, metalness: 0.75 }));
+    g.add(face);
+    const gold = new THREE.MeshStandardMaterial({ color: 0xc9973f, roughness: 0.32, metalness: 0.9 });
+    const rib1 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.68, 0.022), gold); rib1.position.set(0, -0.04, 0.031); g.add(rib1);
+    const rib2 = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.022), gold); rib2.position.set(0, 0.16, 0.031); g.add(rib2);
+    const boss = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), gold); boss.scale.set(1, 1, 0.55); boss.position.set(0, 0.02, 0.05); g.add(boss);
+    g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    return g;
+  }
+  function buildHelmet() {
+    const g = new THREE.Group(); g.name = 'Helm_Vanguard';
+    const steel = new THREE.MeshStandardMaterial({ color: 0x7987a0, roughness: 0.3, metalness: 0.92 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xc9973f, roughness: 0.32, metalness: 0.9 });
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.168, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), steel);
+    dome.scale.z = 1.07; g.add(dome);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.018, 8, 28), gold);
+    rim.rotation.x = Math.PI / 2; rim.position.y = -0.062; g.add(rim);
+    const nasal = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.17, 0.026), steel); nasal.position.set(0, -0.03, 0.158); g.add(nasal);
+    const cheekL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.13, 0.13), steel); cheekL.position.set(0.152, -0.06, 0.02); g.add(cheekL);
+    const cheekR = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.13, 0.13), steel); cheekR.position.set(-0.152, -0.06, 0.02); g.add(cheekR);
+    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.085, 0.32), gold); crest.position.set(0, 0.155, -0.01); g.add(crest);
+    g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    return g;
+  }
+  function buildCape() {
+    const geo = new THREE.CylinderGeometry(0.3, 0.41, 0.94, 14, 1, true, Math.PI * 0.72, Math.PI * 0.56);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x7c2433, roughness: 0.88, metalness: 0.04, side: THREE.DoubleSide });
+    const m = new THREE.Mesh(geo, mat); m.name = 'Cape_Crimson'; m.castShadow = true;
+    return m;
+  }
+
+  /* idle 포즈의 소켓 본 월드 행렬을 기준으로 원하는 월드 자세가 되게 로컬 부착 변환 계산 */
+  function attachToSocketAtWorld(rig, slot, obj, desiredWorldQuat, worldOffset) {
+    const sock = rig.sockets.sockets[slot];
+    const bone = sock.bone;
+    rig.root.updateMatrixWorld(true);
+    const bq = new THREE.Quaternion(); bone.getWorldQuaternion(bq);
+    const bp = new THREE.Vector3(); bone.getWorldPosition(bp);
+    const inv = bq.clone().invert();
+    const lq = inv.clone().multiply(desiredWorldQuat);
+    const off = new THREE.Vector3(...(worldOffset || [0, 0, 0])).applyQuaternion(inv);
+    return attachToSocket(rig, slot, obj, { position: off.toArray(), quaternion: lq.toArray() });
+  }
+
+  /* ════════════════════════ 5. 메인 캐릭터 + 렌더러 + 씬 ════════════════════════ */
+  const canvas = document.getElementById('gl');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(1920, 1080, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.98;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x05070d);
+  scene.fog = new THREE.FogExp2(0x05070d, 0.055);
+
+  const camera = new THREE.PerspectiveCamera(32, 1920 / 1080, 0.1, 60);
+  camera.position.set(1.9, 2.0, 5.6);
+
+  scene.add(new THREE.HemisphereLight(0x8094c4, 0x14100c, 0.5));
+  const key = new THREE.DirectionalLight(0xffe0b4, 1.85);
+  key.position.set(2.8, 4.6, 3.8);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.left = -2.4; key.shadow.camera.right = 2.4;
+  key.shadow.camera.top = 2.8; key.shadow.camera.bottom = -0.4;
+  key.shadow.camera.near = 0.5; key.shadow.camera.far = 14;
+  key.shadow.bias = -0.0008;
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0x5f8bff, 1.35);
+  rim.position.set(-3.4, 2.8, -3.6);
+  scene.add(rim);
+  const rimWarm = new THREE.DirectionalLight(0xff9a52, 0.55);
+  rimWarm.position.set(-2.6, 1.2, 3.0);
+  scene.add(rimWarm);
+
+  // 바닥 · 단상
+  {
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(7.5, 64), new THREE.MeshStandardMaterial({ color: 0x010204, roughness: 1.0, metalness: 0.0 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -0.001; ground.receiveShadow = true; scene.add(ground);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xc79a4e, transparent: true, opacity: 0.28 });
+    for (const r of [1.15, 1.55, 2.5]) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.012, r + 0.012, 72), ringMat);
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.004; scene.add(ring);
+    }
+    const dais = new THREE.Mesh(new THREE.CylinderGeometry(1.02, 1.1, 0.07, 48), new THREE.MeshStandardMaterial({ color: 0x03060c, roughness: 1.0, metalness: 0.0 }));
+    dais.position.y = 0.035; dais.receiveShadow = true; scene.add(dais);
+    // 떠도는 불티 (결정론 위치)
+    const N = 90; const pos = new Float32Array(N * 3);
+    for (let i = 0; i < N; i += 1) {
+      const a = i * 2.399963; const rr = 0.8 + ((i * 0.618) % 1) * 2.6; const yy = 0.3 + ((i * 0.377) % 1) * 2.0;
+      pos[i * 3] = Math.cos(a) * rr; pos[i * 3 + 1] = yy; pos[i * 3 + 2] = Math.sin(a) * rr;
+    }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const motes = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xe8b06a, size: 0.016, transparent: true, opacity: 0.42, depthWrite: false }));
+    scene.add(motes);
+  }
+
+  // 메인 기사
+  const main = buildCharacter();
+  scene.add(main.root);
+  const rig = createSkelAnimRig(THREE, main.root, main.clips, {
+    onStateChange: (ev) => { V.lastEvent = ev; V.eventSeq = (V.eventSeq || 0) + 1; },
+  });
+  if (!rig) throw new Error('createSkelAnimRig returned null');
+  V.rig = rig; V.main = main;
+
+  // 소품 부착 — idle 0프레임 자세 기준 월드 지향
+  const sword = buildSword();
+  const shield = buildShield();
+  const helmet = buildHelmet();
+  const cape = buildCape();
+  attachToSocketAtWorld(rig, 'weapon_r', sword, E(-1.02, 0.18, -0.12), [0, 0, 0]);
+  attachToSocketAtWorld(rig, 'shield', shield, E(0.05, -0.38, 0.0), [0.05, -0.06, 0.05]);
+  attachToSocketAtWorld(rig, 'head', helmet, new THREE.Quaternion(), [0, 0.065, 0.0]);
+  attachToSocketAtWorld(rig, 'back', cape, new THREE.Quaternion(), [0, -0.415, 0.07]);
+  main.root.rotation.y = 0.46;
+  main.root.position.y = 0.07;
+
+  /* ════════════════════════ 6. 실 r147 검증 (스크래치 캐릭터) ════════════════════════ */
+  {
+    const sc = buildCharacter();
+    const restSpine = sc.root.getObjectByName('Spine').quaternion.clone();
+    check('생성 전 Spine = rest(identity)', restSpine.angleTo(new THREE.Quaternion()) < 1e-6);
+    const r2 = createSkelAnimRig(THREE, sc.root, sc.clips);
+    check('rig 생성 · 초기 idle', !!r2 && r2.state === 'idle' && r2.initialPoseApplied === true);
+    const idleClip = sc.clips.find((c) => c.name === 'Idle');
+    const idleTrack = idleClip.tracks.find((t) => t.name === 'Spine.quaternion');
+    const v0 = [idleTrack.values[0], idleTrack.values[1], idleTrack.values[2], idleTrack.values[3]];
+    const qSpine = sc.bones.Spine.quaternion.toArray();
+    check('T포즈 방지: 생성 직후 Spine == Idle 0프레임', qNear(qSpine, v0) && sc.bones.Spine.quaternion.angleTo(new THREE.Quaternion()) > 0.01, qSpine.map((v) => v.toFixed(3)).join(','));
+    check('매핑: 8종 액션 · walk←Run 대체', ['idle', 'walk', 'run', 'attack', 'skill', 'hit', 'dodge', 'dead'].every((s) => !!r2.actions[s]) && r2.walkFallback === true);
+    check('walk = Run clone ×0.65', r2.actions.walk !== r2.actions.run && r2.actions.walk.getClip().name === 'Walk__RunFallback' && Math.abs(r2.actions.walk.timeScale - 0.65) < 1e-6);
+    check('초기 weightSum = 1', Math.abs(r2.weightSum() - 1) < 1e-4, r2.weightSum().toFixed(4));
+
+    // 크로스페이드 가중치 합 1
+    r2.crossFadeTo('run', 0.2);
+    r2.update(0.1, { speed: 5, autoLocomotion: false });
+    const wIdle = r2.actions.idle.getEffectiveWeight(); const wRun = r2.actions.run.getEffectiveWeight();
+    check('크로스페이드 중반: idle+run = 1 (T포즈 0)', Math.abs(wIdle + wRun - 1) < 1e-4 && wIdle > 0.3 && wRun > 0.3, wIdle.toFixed(3) + ' + ' + wRun.toFixed(3));
+    r2.update(0.15, { speed: 5, autoLocomotion: false });
+    check('크로스페이드 완료: run weight 1 · idle 비활성', Math.abs(r2.actions.run.getEffectiveWeight() - 1) < 1e-4 && r2.actions.idle.enabled === false);
+    // 속도 동기화
+    check('run timeScale = clamp(5/4.3) · walk 대체 0.65', Math.abs(r2.actions.run.timeScale - 5 / 4.3) < 1e-2, r2.actions.run.timeScale.toFixed(3));
+
+    // finished 이벤트 원샷 복귀
+    r2.crossFadeTo('attack', 0.1);
+    let ret = -1;
+    for (let f = 1; f <= 90; f += 1) { r2.update(1 / 60, { speed: 0 }); if (r2.state !== 'attack' && ret < 0) ret = f; }
+    check('finished: attack 종료 → idle 자동 복귀', ret > 50 && ret <= 75 && r2.state === 'idle', 'frame ' + ret);
+
+    // 히트스탑 동결 → 복원
+    r2.crossFadeTo('run', 0.01);
+    r2.update(0.05, { speed: 5, autoLocomotion: false });
+    const ht0 = r2.actions.run.time;
+    r2.update(1 / 60, { speed: 5, hitstopMs: 50 });
+    check('히트스탑: mixer.timeScale = 0 · frozen', r2.mixer.timeScale === 0 && r2.frozen === true && r2.frameScale === 0);
+    check('히트스탑: 액션 시간 동결', r2.actions.run.time === ht0);
+    let guard = 0;
+    while (r2.hitstopMs > 0 && guard < 20) { r2.update(1 / 60, { speed: 5, autoLocomotion: false }); guard += 1; }
+    r2.update(1 / 60, { speed: 5, autoLocomotion: false });
+    check('히트스탑 해제: mixer.timeScale = 1 복원 · 시간 재진행', r2.mixer.timeScale === 1 && r2.frozen === false && r2.actions.run.time > ht0);
+
+    // dead 종결
+    r2.crossFadeTo('dead', 0.12);
+    for (let f = 0; f < 90; f += 1) r2.update(1 / 60, { speed: 0 });
+    check('dead hold(자동 복귀 없음) · force 이탈', r2.state === 'dead' && r2.crossFadeTo('idle') === false && r2.crossFadeTo('idle', 0.2, { force: true }) === true);
+
+    // 소켓 탐지 (스크래치) — 7종 실본
+    check('소켓 7종 실본 탐지', !!r2.sockets && SOCKET_SLOTS.every((s) => r2.sockets.sockets[s] && r2.sockets.sockets[s].source === 'bone'));
+    check('소켓 이름: Hand_R/Hand_L/Weapon_R/Shield/Head/Chest/Back', r2.sockets.sockets.hand_r.name === 'Hand_R' && r2.sockets.sockets.hand_l.name === 'Hand_L'
+      && r2.sockets.sockets.weapon_r.name === 'Weapon_R' && r2.sockets.sockets.shield.name === 'Shield'
+      && r2.sockets.sockets.head.name === 'Head' && r2.sockets.sockets.spine.name === 'Chest' && r2.sockets.sockets.back.name === 'Back');
+    // 부착/교체/복원
+    const swA = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.5, 0.05), new THREE.MeshBasicMaterial());
+    const swB = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.6, 0.05), new THREE.MeshBasicMaterial());
+    const recA = attachToSocket(r2, 'weapon_r', swA, { position: [0, 0.1, 0], rotation: [0, 0, 0.5], scale: 1.5 });
+    check('소켓 부착: Weapon_R 본 로컬', !!recA && swA.parent === sc.bones.Weapon_R && swA.position.y === 0.1 && Math.abs(swA.scale.x - 1.5) < 1e-9);
+    const recB = attachToSocket(r2, 'weapon_r', swB, { position: [0, 0.2, 0] });
+    check('소켓 교체: 새 무기 부착 · 이전 무기 안전 분리', !!recB && swB.parent === sc.bones.Weapon_R && swA.parent === null && r2.attachments.weapon_r === recB);
+    const det = detachSocket(r2, 'weapon_r');
+    check('소켓 분리: 메쉬 분리 · attachments 정리', !!det && det.object === swB && swB.parent === null && Object.keys(r2.attachments).length === 0);
+
+    // dispose
+    const savedIdle = r2.actions.idle;
+    r2.dispose();
+    check('dispose: stopAllAction + uncacheRoot', r2.disposed === true && savedIdle.isRunning() === false && r2.mixer._actions.length === 0 && Object.keys(r2.mixer._actionsByClip).length === 0);
+    check('dispose 후 fail-closed', r2.crossFadeTo('idle') === false && r2.update(1 / 60) === r2);
+  }
+
+  /* ── 메인 리그 실렌더 검증 ── */
+  {
+    check('메인 SkinnedMesh · 본 22개', main.skinned.isSkinnedMesh === true && main.skeleton.bones.length === 22 && main.skinned.frustumCulled === false);
+    const sw = main.skinned.geometry.attributes.skinWeight; const si = main.skinned.geometry.attributes.skinIndex;
+    let wOk = true;
+    for (let i = 0; i < Math.min(sw.count, 400); i += 1) {
+      const s = sw.getX(i) + sw.getY(i) + sw.getZ(i) + sw.getW(i);
+      if (Math.abs(s - 1) > 1e-4) { wOk = false; break; }
+    }
+    check('스키닝 가중치 합 1 · skinIndex 유효', !!sw && !!si && wOk, 'verts ' + sw.count);
+    check('메인 부착 4종: weapon_r/shield/head/back', ['weapon_r', 'shield', 'head', 'back'].every((s) => !!rig.attachments[s])
+      && rig.attachments.weapon_r.object.name === 'Sword_Emberbrand' && rig.attachments.shield.object.name === 'Shield_Aegis'
+      && rig.attachments.head.object.name === 'Helm_Vanguard' && rig.attachments.back.object.name === 'Cape_Crimson');
+    check('무기 = Weapon_R 본 · 방패 = Shield 본 · 투구 = Head 본 · 망토 = Back 본', sword.parent === main.bones.Weapon_R && shield.parent === main.bones.Shield
+      && helmet.parent === main.bones.Head && cape.parent === main.bones.Back);
+    // 무기가 본을 따라 움직인다 — attack 포즈 중 월드 위치 변화
+    main.root.updateMatrixWorld(true);
+    const wIdle = sword.getWorldPosition(new THREE.Vector3());
+    const probe = createSkelAnimRig(THREE, main.root, main.clips, { sockets: false });
+    probe.crossFadeTo('attack', 0.1);
+    for (let f = 0; f < 30; f += 1) probe.update(1 / 60, { speed: 0 });
+    main.root.updateMatrixWorld(true);
+    const wAtk = sword.getWorldPosition(new THREE.Vector3());
+    check('AnimationMixer 구동 시 손 소켓 무기 월드 위치 추종', wIdle.distanceTo(wAtk) > 0.08, wIdle.distanceTo(wAtk).toFixed(3));
+    // 프로브는 메인 상태를 흐트러뜨림 → 메인 리그 재시작(idle)하고 시작
+    probe.dispose();
+    rig.reset('idle');
+    main.root.updateMatrixWorld(true);
+  }
+
+  /* ════════════════════════ 7. HUD ════════════════════════ */
+  const el = (id) => document.getElementById(id);
+  const hud = {
+    clipRows: el('clipRows'), chips: el('chips'), sockRows: el('sockRows'), checkList: el('checkList'),
+    stateBadge: el('stateBadge'), hitstopFlag: el('hitstopFlag'), eventLine: el('eventLine'),
+    mClipT: el('mClipT'), mTS: el('mTS'), mWS: el('mWS'), mSpd: el('mSpd'), chkSum: el('chkSum'), footStats: el('footStats'), glBadge: el('glBadge'),
+  };
+  const STATE_ORDER = ['idle', 'walk', 'run', 'attack', 'skill', 'hit', 'dodge', 'dead'];
+  const clipRowEls = {};
+  for (const st of STATE_ORDER) {
+    const row = document.createElement('div'); row.className = 'cliprow';
+    row.innerHTML = '<div class="st">' + st + '</div><div class="nm"></div><div class="md"></div><div class="ts mono"></div><div class="wbar"><i></i></div>';
+    hud.clipRows.appendChild(row);
+    clipRowEls[st] = { row, nm: row.querySelector('.nm'), md: row.querySelector('.md'), ts: row.querySelector('.ts'), bar: row.querySelector('.wbar i') };
+  }
+  const chipEls = {};
+  for (const st of STATE_ORDER) {
+    const c = document.createElement('div');
+    c.className = 'chip' + (['attack', 'skill', 'hit', 'dodge'].includes(st) ? ' oneshot' : '') + (st === 'dead' ? ' hold' : '');
+    c.textContent = st; hud.chips.appendChild(c); chipEls[st] = c;
+  }
+  const sockRowEls = {};
+  for (const slot of SOCKET_SLOTS) {
+    const row = document.createElement('div'); row.className = 'sockrow';
+    row.innerHTML = '<div class="sl">' + slot + '</div><div class="bn"></div><div class="src"></div><div class="at none">—</div>';
+    hud.sockRows.appendChild(row);
+    sockRowEls[slot] = { row, bn: row.querySelector('.bn'), src: row.querySelector('.src'), at: row.querySelector('.at') };
+  }
+  for (const slot of SOCKET_SLOTS) {
+    const s = rig.sockets.sockets[slot]; const e2 = sockRowEls[slot];
+    if (!s) { e2.bn.textContent = '—'; e2.src.textContent = 'NONE'; e2.src.className = 'src dummy'; continue; }
+    e2.bn.textContent = s.name || '?';
+    e2.src.textContent = s.source.toUpperCase();
+    e2.src.className = 'src ' + s.source;
+  }
+  function renderChecks() {
+    let passed = 0;
+    for (const c of V.checks) if (c.ok) passed += 1;
+    hud.chkSum.textContent = passed + ' / ' + V.checks.length + ' PASS';
+    hud.chkSum.style.color = passed === V.checks.length ? '#8fd18a' : '#e07a6a';
+    hud.checkList.innerHTML = V.checks.map((c) => '<div class="chkrow' + (c.ok ? '' : ' bad') + '"><span class="ic">' + (c.ok ? '✓' : '✕') + '</span><span>' + c.name + '</span>' + (c.detail ? '<span class="dt">' + String(c.detail).replace(/</g, '&lt;').slice(0, 26) + '</span>' : '') + '</div>').join('');
+  }
+  function updateHud(snap) {
+    for (const st of STATE_ORDER) {
+      const info = snap.clips[st]; const e2 = clipRowEls[st];
+      if (!info) { e2.nm.textContent = '— 없음 —'; e2.md.textContent = ''; e2.ts.textContent = ''; e2.bar.style.width = '0%'; e2.row.classList.add('dim'); e2.row.classList.remove('active'); continue; }
+      e2.row.classList.remove('dim');
+      e2.nm.innerHTML = info.name + (info.fallback ? ' <span class="fb">×' + info.baseTimeScale + '</span>' : '');
+      e2.md.textContent = ['attack', 'skill', 'hit', 'dodge', 'dead'].includes(st) ? 'ONCE' : 'LOOP';
+      e2.ts.textContent = info.timeScale.toFixed(2) + '×';
+      e2.bar.style.width = Math.max(0, Math.min(100, info.weight * 100)).toFixed(0) + '%';
+      e2.row.classList.toggle('active', st === snap.state);
+    }
+    for (const st of STATE_ORDER) chipEls[st].classList.toggle('cur', st === snap.state);
+    hud.stateBadge.textContent = snap.state.toUpperCase();
+    hud.hitstopFlag.classList.toggle('on', !!snap.frozen || snap.hitstopMs > 0);
+    hud.mClipT.textContent = snap.clipT.toFixed(2);
+    hud.mTS.textContent = snap.mixerTimeScale.toFixed(2);
+    hud.mWS.textContent = snap.weightSum.toFixed(3);
+    hud.mSpd.textContent = snap.speed.toFixed(1);
+    for (const slot of SOCKET_SLOTS) {
+      const rec = rig.attachments[slot]; const e2 = sockRowEls[slot];
+      if (rec && rec.object) { e2.at.textContent = rec.object.name || 'object'; e2.at.className = 'at'; }
+      else { e2.at.textContent = '—'; e2.at.className = 'at none'; }
+    }
+    hud.footStats.textContent = 'frames ' + V.frames + ' · transitions ' + snap.transitions + ' · walkFallback ' + snap.walkFallback;
+  }
+  renderChecks();
+
+  /* ════════════════════════ 8. 데모 시퀀스 · 메인 루프 ════════════════════════ */
+  const SEQ = [
+    { name: 'idle', mode: 'loco', speed: 0, hold: 1.0 },
+    { name: 'walk', mode: 'loco', speed: 1.7, hold: 1.6 },
+    { name: 'run', mode: 'loco', speed: 5.4, hold: 1.5 },
+    { name: 'attack', mode: 'once', hold: 1.42, returnState: 'idle' },
+    { name: 'skill', mode: 'once', hold: 1.2 },
+    { name: 'hit', mode: 'once', hold: 0.88, hitstopAt: 0.04, hitstopMs: 70 },
+    { name: 'dodge', mode: 'once', hold: 0.8 },
+    { name: 'dead', mode: 'once', hold: 1.25 },
+  ];
+  let seqIdx = 0; let seqT = 0; let seqEntered = false; let hitstopFired = false;
+  let last = 0; let glChecked = false; let orbit = 0; let hudTick = 0; let shownEventSeq = 0;
+
+  function tick(now) {
+    try {
+      if (!last) last = now;
+      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+      last = now;
+      orbit += dt;
+
+      const cur = SEQ[seqIdx];
+      if (!seqEntered) {
+        seqEntered = true; seqT = 0; hitstopFired = false;
+        if (cur.mode === 'once') {
+          if (cur.name === 'dead') rig.crossFadeTo('dead', 0.12);
+          else rig.crossFadeTo(cur.name, undefined, cur.returnState ? { returnState: cur.returnState } : undefined);
+        }
+      }
+      seqT += dt;
+      if (cur.hitstopAt !== undefined && !hitstopFired && seqT >= cur.hitstopAt) { hitstopFired = true; rig.addHitstop(cur.hitstopMs); }
+      rig.update(dt, { speed: cur.mode === 'loco' ? cur.speed : 0 });
+      if (seqT >= cur.hold) {
+        if (cur.name === 'dead') rig.crossFadeTo('idle', 0.2, { force: true });
+        seqIdx = (seqIdx + 1) % SEQ.length; seqEntered = false;
+      }
+
+      // 카메라 — 천천히 흔들리는 3/4 뷰, 캐릭터는 화면 왼쪽(≈x 620px)에 오도록 시선을 오른쪽으로 치우침
+      const ang = 0.52 + Math.sin(orbit * 0.22) * 0.26;
+      const dist = 6.5;
+      camera.position.set(Math.sin(ang) * dist, 1.95 + Math.sin(orbit * 0.17) * 0.08, Math.cos(ang) * dist);
+      const look = new THREE.Vector3(0, 0.9, 0);
+      camera.lookAt(look);
+      camera.rotateY(-0.15);   // 캐릭터를 화면 왼쪽으로
+      camera.updateMatrixWorld(true);
+
+      renderer.render(scene, camera);
+      V.frames += 1;
+
+      if (!glChecked) {
+        glChecked = true;
+        const gl = renderer.getContext();
+        V.glError = gl.getError();
+        check('WebGL getError() == 0', V.glError === 0, 'gl=' + V.glError);
+        check('실렌더: triangles > 0 · calls > 0', renderer.info.render.triangles > 0 && renderer.info.render.calls > 0, renderer.info.render.triangles + ' tris');
+        hud.glBadge.textContent = V.glError === 0 ? '● WebGL r147 · GL ERROR 0' : '● WebGL ERROR ' + V.glError;
+        hud.glBadge.className = V.glError === 0 ? '' : 'err';
+        renderChecks();
+        V.ready = true;
+      }
+
+      const snap = rig.getSnapshot();
+      V.stats = {
+        state: snap.state, prevState: snap.prevState, clipT: +snap.clipT.toFixed(4), stateTime: +snap.stateTime.toFixed(3),
+        mixerTimeScale: snap.mixerTimeScale, hitstopMs: +snap.hitstopMs.toFixed(2), frozen: snap.frozen,
+        weightSum: +snap.weightSum.toFixed(4), speed: snap.speed, desiredLoco: snap.desiredLoco,
+        walkFallback: snap.walkFallback, transitions: snap.transitions,
+        weights: { idle: +snap.clips.idle.weight.toFixed(3), walk: +snap.clips.walk.weight.toFixed(3), run: +snap.clips.run.weight.toFixed(3), attack: +snap.clips.attack.weight.toFixed(3), skill: +snap.clips.skill.weight.toFixed(3), hit: +snap.clips.hit.weight.toFixed(3), dodge: +snap.clips.dodge.weight.toFixed(3), dead: +snap.clips.dead.weight.toFixed(3) },
+        attachments: snap.attachments, seq: cur.name, seqT: +seqT.toFixed(2),
+      };
+      hudTick += 1;
+      if (V.eventSeq !== shownEventSeq) {
+        shownEventSeq = V.eventSeq;
+        const ev = V.lastEvent;
+        if (ev) hud.eventLine.textContent = 'evt ' + (ev.type || '') + '  ' + ev.from + ' → ' + ev.to + (ev.duration ? '  ' + ev.duration.toFixed(2) + 's' : '') + (ev.warp ? '  [warp]' : '');
+      }
+      updateHud(snap);
+    } catch (err) {
+      V.error = String((err && err.stack) || err);
+      hud.eventLine.textContent = 'ERROR ' + V.error;
+    }
+    requestAnimationFrame(tick);
+  }
+  V.probeGL = () => { renderer.render(scene, camera); const gl = renderer.getContext(); V.glError = gl.getError(); return V.glError; };
+  V.camera = camera; V.scene = scene; V.renderer = renderer;
+  requestAnimationFrame(tick);
+} catch (err) {
+  V.error = String((err && err.stack) || err);
+  const eb = document.getElementById('eventLine'); if (eb) eb.textContent = 'BOOT ERROR ' + V.error;
+}
+</script>
+</body>
+</html>
