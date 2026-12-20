@@ -151,7 +151,39 @@
       check('④ 반복 재진입 ready 각 1회 종료', readyOnce, detail.join(' | '));
     }
 
-    /* ── ⑤ v3 GLB(2 프리미티브: PBR_Material + PBR_FaceHiRes · 텍스처 3장) 로드/해제 ── */
+    /* ── ⑤ 실제 GLB 교체본 — 멀티뷰 1-프리미티브(PBR_BodyMV · 텍스처 1024² 1장) 로드/해제 ── */
+    {
+      const makeMvPayload = () => {
+        const scene = new THREE.Group(); scene.name = 'stub_glb_mv_scene';
+        const geoMv = new THREE.BufferGeometry(); geoMv.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3));
+        const texBody = new THREE.Texture();
+        const counts = { geoMv: 0, matMv: 0, texBody: 0 };
+        const wrap = (obj, key) => { const orig = obj.dispose.bind(obj); obj.dispose = function () { counts[key] += 1; return orig(); }; };
+        wrap(geoMv, 'geoMv'); wrap(texBody, 'texBody');
+        const matMv = new THREE.MeshStandardMaterial({ map: texBody }); matMv.name = 'PBR_BodyMV';
+        wrap(matMv, 'matMv');
+        const meshMv = new THREE.Mesh(geoMv, matMv); meshMv.name = 'choko_goddess_mv';
+        scene.add(meshMv);
+        return { scene, counts };
+      };
+      const payload = makeMvPayload();
+      const { h, call } = create();
+      call.onLoad({ scene: payload.scene });
+      const st = await settleWithin(h.ready, 300);
+      const holder = holderOf(h);
+      let meshCount = 0; const mats = [];
+      payload.scene.traverse((o) => { if (o.isMesh) { meshCount += 1; mats.push(o.material && o.material.name); } });
+      check('⑤ 멀티뷰 GLB 1-프리미티브 로드 — 메시 1·재질 PBR_BodyMV·텍스처 1장·holder 부착', st.settled && h.glb.loaded && meshCount === 1 && mats.slice().sort().join(',') === 'PBR_BodyMV' && holder.children.length === 1, 'mesh=' + meshCount + ' mats=' + mats.join(','));
+      check('⑤ 멀티뷰 GLB 로드 직후 자원 유지(해제 0)', payload.counts.texBody === 0 && payload.counts.matMv === 0 && payload.counts.geoMv === 0, JSON.stringify(payload.counts));
+      h.dispose();
+      await sleep(20);
+      check('⑤ disposeGlb — 지오메트리 1·재질 1·텍스처 1장 각 1회 해제 · holder 비움', holder.children.length === 0
+        && payload.counts.geoMv === 1 && payload.counts.matMv === 1 && payload.counts.texBody === 1, JSON.stringify(payload.counts));
+      h.dispose(); await sleep(10);
+      check('⑤ 중복 dispose 후에도 각 1회 유지', payload.counts.texBody === 1 && payload.counts.matMv === 1 && payload.counts.geoMv === 1, JSON.stringify(payload.counts));
+    }
+
+    /* ── ⑥ v3 2-프리미티브 스텁 회귀(PBR_Material + PBR_FaceHiRes · 텍스처 3장) — 다중 프리미티브 dispose 경로 보존 ── */
     {
       const makeV3Payload = () => {
         const scene = new THREE.Group(); scene.name = 'stub_glb_v3_scene';
@@ -176,15 +208,15 @@
       const holder = holderOf(h);
       let meshCount = 0; const mats = [];
       payload.scene.traverse((o) => { if (o.isMesh) { meshCount += 1; mats.push(o.material && o.material.name); } });
-      check('⑤ v3 GLB 2 프리미티브 로드 — 메시 2·재질 PBR_Material/PBR_FaceHiRes·holder 부착', st.settled && h.glb.loaded && meshCount === 2 && mats.slice().sort().join(',') === 'PBR_FaceHiRes,PBR_Material' && holder.children.length === 1, 'mesh=' + meshCount + ' mats=' + mats.join(','));
-      check('⑤ v3 GLB 로드 직후 자원 유지(해제 0)', payload.counts.texBase === 0 && payload.counts.texMetal === 0 && payload.counts.texFace === 0 && payload.counts.matBody === 0 && payload.counts.matFace === 0, JSON.stringify(payload.counts));
+      check('⑥ v3 2-프리미티브 스텁 로드 — 메시 2·재질 PBR_Material/PBR_FaceHiRes·holder 부착', st.settled && h.glb.loaded && meshCount === 2 && mats.slice().sort().join(',') === 'PBR_FaceHiRes,PBR_Material' && holder.children.length === 1, 'mesh=' + meshCount + ' mats=' + mats.join(','));
+      check('⑥ v3 스텁 로드 직후 자원 유지(해제 0)', payload.counts.texBase === 0 && payload.counts.texMetal === 0 && payload.counts.texFace === 0 && payload.counts.matBody === 0 && payload.counts.matFace === 0, JSON.stringify(payload.counts));
       h.dispose();
       await sleep(20);
-      check('⑤ disposeGlb — 지오메트리 2·재질 2·텍스처 3장 각 1회 해제 · holder 비움', holder.children.length === 0
+      check('⑥ disposeGlb — 지오메트리 2·재질 2·텍스처 3장 각 1회 해제 · holder 비움', holder.children.length === 0
         && payload.counts.geoA === 1 && payload.counts.geoF === 1 && payload.counts.matBody === 1 && payload.counts.matFace === 1
         && payload.counts.texBase === 1 && payload.counts.texMetal === 1 && payload.counts.texFace === 1, JSON.stringify(payload.counts));
       h.dispose(); await sleep(10);
-      check('⑤ 중복 dispose 후에도 각 1회 유지', payload.counts.texBase === 1 && payload.counts.texMetal === 1 && payload.counts.texFace === 1 && payload.counts.matBody === 1 && payload.counts.matFace === 1, JSON.stringify(payload.counts));
+      check('⑥ 중복 dispose 후에도 각 1회 유지', payload.counts.texBase === 1 && payload.counts.texMetal === 1 && payload.counts.texFace === 1 && payload.counts.matBody === 1 && payload.counts.matFace === 1, JSON.stringify(payload.counts));
     }
   } catch (e) {
     check('runner', false, String(e && e.stack || e));

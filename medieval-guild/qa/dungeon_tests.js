@@ -2844,6 +2844,98 @@ export async function runDungeonTests() {
     }
   });
 
+  test('B6-12 자동장착 계획 — 세트 해체 픽스처(단일 +6·동시 -24)와 실제 세트/태그+일반 장비 혼합에서 실제 점수 차이만 반환', () => {
+    const { s: v0 } = enterVillage(9112);
+    const B6 = Rules.GuildModules.Batch6;
+    const CM = B6.ItemCompareMod;
+    const clone = (x) => JSON.parse(JSON.stringify(x));
+    const round1 = (v) => Math.round(v * 10) / 10;
+
+    // ① 합성 픽스처 — 3부위 세트(2부위 보너스 활성)에서 두 후보가 한 부위씩은 각 +6점,
+    //    둘 다 바꾸면 세트가 깨져 실제로는 -24점. 계획은 둘 다 채택하면 안 된다.
+    const fakeInv = ['s1', 's2', 's3', 'c1', 'c2'].map((uid) => ({ uid, itemId: uid }));
+    const fakeSlot = { s1: 'helmet', s2: 'armor', s3: 'gloves', c1: 'helmet', c2: 'armor' };
+    const fakeGearOf = (inst) => ({ slot: fakeSlot[inst.uid], name: inst.uid, grade: 'common', setId: ['s1', 's2', 's3'].includes(inst.uid) ? 'fake_set' : null, stats: {} });
+    const fakeStats = (st) => {
+      const eq = (st.rpg.dungeon && st.rpg.dungeon.equipped) || {};
+      const uids = Object.values(eq).filter(Boolean);
+      let hp = 0;
+      for (const u of uids) if (u === 'c1' || u === 'c2') hp += 15; // +6점 (hp 가중치 0.4)
+      const setPieces = new Set(uids.filter((u) => ['s1', 's2', 's3'].includes(u)));
+      if (setPieces.size >= 2) hp += 90; // 2부위 세트 보너스 = 36점
+      return { atk: 16, def: 7, maxHp: 220 + hp, maxMp: 90, crit: 0.08, moveSpeed: 7.4 };
+    };
+    const fakeState = { rpg: { heroClass: 'warrior', dungeon: { inventory: fakeInv, equipped: { weapon: null, helmet: 's1', armor: 's2', gloves: 's3', ring: null, boots: null } } } };
+    const fs0 = CM.combatScore(fakeStats(fakeState), 'warrior');
+    const fakeScore = (patch) => { const c = clone(fakeState); Object.assign(c.rpg.dungeon.equipped, patch); return round1(CM.combatScore(fakeStats(c), 'warrior')); };
+    eq(round1(fakeScore({ helmet: 'c1' }) - fs0), 6, '합성 픽스처: 투구 단일 교체 +6점');
+    eq(round1(fakeScore({ armor: 'c2' }) - fs0), 6, '합성 픽스처: 갑옷 단일 교체 +6점');
+    eq(round1(fakeScore({ helmet: 'c1', armor: 'c2' }) - fs0), -24, '합성 픽스처: 두 부위 동시 교체는 세트 해체로 -24점');
+    const fplan = Rules.GuildModules.b6AutoEquipPlan(fakeState, fakeStats, fakeGearOf);
+    ok(fplan && fplan.ok, '합성 픽스처: 자동장착 계획 계산');
+    ok(!(fplan.picks.some((p) => p.uid === 'c1') && fplan.picks.some((p) => p.uid === 'c2')), '합성 픽스처: 세트를 깨는 두 부위 동시 교체를 채택하지 않음');
+    eq(fplan.picks.length, 1, '합성 픽스처: 실제로 오르는 한 부위만 채택');
+    eq(fplan.deltaScore, 6, '합성 픽스처: 반환 deltaScore 는 실제 차이 +6(합산 +12 아님)');
+    const fApplied = clone(fakeState);
+    for (const p of fplan.picks) fApplied.rpg.dungeon.equipped[p.slot] = p.uid;
+    eq(round1(CM.combatScore(fakeStats(fApplied), 'warrior') - fs0), fplan.deltaScore, '합성 픽스처: 실제 적용 후 점수 차이 = 반환 deltaScore');
+    ok(fplan.scoreAfter === round1(fs0 + 6), '합성 픽스처: scoreAfter = 시작 + 실제 차이');
+
+    // ② 실제 규칙(뮤즈 세트/태그 장비 + 본체 일반 장비 혼합) — 실제 Rules.playerStats·gearOfInstance 로 검증
+    const scoreOf = (st) => CM.combatScore(Rules.playerStats(st), B6.compareClassOf(st.rpg.heroClass));
+    const mk = (uid, itemId, rarity, base, setId) => ({
+      uid, itemId, rarity, level: 1, ...(setId ? { setId } : {}), base: { ...base }, affixes: [], sockets: [],
+    });
+    const st0 = clone(v0);
+    st0.rpg.heroClass = 'warrior';
+    const dg = st0.rpg.dungeon;
+    // 실제 뮤즈 세트(잿빛 수호자) 3부위 장착 — 2부위 보너스(방어 +8·체력 +40) 발동 중
+    dg.inventory = [
+      mk('set_helm', 'ash_warden_helm', 'rare', { def: 7, hp: 35 }, 'ash_warden'),
+      mk('set_armor', 'ash_warden_plate', 'rare', { def: 14, hp: 70 }, 'ash_warden'),
+      mk('set_gloves', 'ash_warden_gauntlets', 'rare', { def: 6, atk: 3 }, 'ash_warden'),
+      // 일반 전설 장비 — 한 부위씩 바꾸면 세트 2부위가 유지되어 상승
+      { uid: 'norm_helm', itemId: 'dg_l_crown', lv: 0 },
+      { uid: 'norm_armor', itemId: 'dg_l_cuirass', lv: 0 },
+      // 실제 태그/세트 뮤즈 장비(소금바람 2부위) + 일반 장비 반지 혼합
+      mk('tag_boots', 'salt_wind_boots', 'epic', { def: 5, speed: 4 }, 'salt_wind'),
+      mk('tag_ring', 'salt_wind_ring', 'rare', { speed: 2, crit: 0.02 }, 'salt_wind'),
+      { uid: 'norm_ring', itemId: 'dg_l_signet', lv: 0 },
+    ];
+    dg.equipped = { weapon: null, helmet: 'set_helm', armor: 'set_armor', gloves: 'set_gloves', ring: null, boots: null };
+    const beforeSnapshot = JSON.stringify(st0.rpg.dungeon);
+    const s0 = scoreOf(st0);
+    const withOne = (patch) => { const c = clone(st0); Object.assign(c.rpg.dungeon.equipped, patch); return round1(scoreOf(c) - s0); };
+    const dHelm = withOne({ helmet: 'norm_helm' });
+    const dArmor = withOne({ armor: 'norm_armor' });
+    const dBoth = withOne({ helmet: 'norm_helm', armor: 'norm_armor' });
+    ok(dHelm > 0.05, '실제 세트 해체 픽스처: 투구 단일 교체는 상승 +' + dHelm);
+    ok(dArmor > 0.05, '실제 세트 해체 픽스처: 갑옷 단일 교체는 상승 +' + dArmor);
+    ok(dBoth < -0.05, '실제 세트 해체 픽스처: 두 부위 동시 교체는 세트 해체로 하락 ' + dBoth);
+    const plan = Rules.GuildModules.b6AutoEquipPlan(st0, Rules.playerStats, Rules.gearOfInstance);
+    ok(plan && plan.ok, '실제 픽스처: 자동장착 계획 계산');
+    eq(JSON.stringify(st0.rpg.dungeon), beforeSnapshot, '계획은 입력 상태를 바꾸지 않음');
+    ok(plan.picks.length >= 1, '실제 픽스처: 실제로 오르는 교체 계획');
+    const pickedUids = new Set(plan.picks.map((p) => p.uid));
+    ok(!(pickedUids.has('norm_helm') && pickedUids.has('norm_armor')), '실제 픽스처: 세트를 깨는 두 부위 동시 교체를 채택하지 않음');
+    ok(plan.picks.some((p) => p.slot === 'boots') && plan.picks.some((p) => p.slot === 'ring'), '실제 픽스처: 태그/세트 장비·일반 장비 혼합 슬롯 포함');
+    const applied = clone(st0);
+    for (const p of plan.picks) applied.rpg.dungeon.equipped[p.slot] = p.uid;
+    const actualDelta = round1(scoreOf(applied) - s0);
+    ok(actualDelta > 0.05, '실제 픽스처: 최종 전투력은 시작보다 상승(+' + actualDelta + ')');
+    ok(Math.abs(plan.deltaScore - actualDelta) < 1e-6, '반환 deltaScore = finalScore - initialScore (' + plan.deltaScore + ' vs ' + actualDelta + ')');
+    ok(Math.abs(plan.scoreAfter - round1(scoreOf(applied))) < 1e-6, '반환 scoreAfter = 실제 최종 점수');
+    const pickSum = round1(plan.picks.reduce((n, p) => n + p.deltaScore, 0));
+    ok(Math.abs(pickSum - actualDelta) < 1e-6, 'picks 단계 델타 합 = 실제 전체 차이(표시용 합산 왜곡 없음)');
+    let stR = st0;
+    for (const p of plan.picks) {
+      const r = reduce(stR, { type: 'DUNGEON_EQUIP', uid: p.uid }, ctx);
+      ok(r.ok, 'DUNGEON_EQUIP 적용: ' + p.name);
+      stR = r.state;
+    }
+    ok(Math.abs(round1(scoreOf(stR)) - plan.scoreAfter) < 1e-6, 'DUNGEON_EQUIP 적용 결과 점수 = 계획 scoreAfter');
+  });
+
   /* ══════════════════════════════════════════════════════════
    * 2026-12-20 밸런스 개편 — 던전 확장(18/24/11)·전설 드롭 정상화·최대 3인 파티·용병 비용·지연 합류
    *                           · 몬스터 HP 2배·주인공 생존력 보강·1층 솔로 클리어 전투 시뮬레이션

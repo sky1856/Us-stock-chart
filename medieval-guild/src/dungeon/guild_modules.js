@@ -59,6 +59,7 @@ export const b6CharmPassiveOf = (guild) => {
 export const b6SkillBonuses = (guild, state) => Batch6.b6SkillBonuses(guild, state);
 export const b6CompareEquip = (state, uid, playerStatsFn, gearOfFn) => Batch6.b6CompareEquip(state, uid, playerStatsFn, gearOfFn);
 export const b6AutoEquipPlan = (state, playerStatsFn, gearOfFn) => Batch6.b6AutoEquipPlan(state, playerStatsFn, gearOfFn);
+export const b6CombatScoreOf = (state, playerStatsFn) => Batch6.b6CombatScoreOf(state, playerStatsFn);
 
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const int = (v, d = 0, lo = 0, hi = Number.MAX_SAFE_INTEGER) => Math.min(hi, Math.max(lo, Math.floor(num(v, d))));

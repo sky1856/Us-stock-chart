@@ -1420,6 +1420,7 @@ function equipTab(st, dg) {
 /* ── 가방 [⚡ 자동장착] — 슬롯별 최고 전투력 장비를 찾아 기존 DUNGEON_EQUIP 규칙으로 일괄 장착 ── */
 function autoEquipBest() {
   const st = s(); if (!st || !st.rpg || !st.rpg.dungeon) return;
+  const scoreBefore = GuildModules.b6CombatScoreOf(st, Rules.playerStats);
   const plan = GuildModules.b6AutoEquipPlan(st, Rules.playerStats, Rules.gearOfInstance);
   if (!plan || !plan.ok) { env.toast?.('⚡ 자동장착 — 장비 정보를 읽을 수 없습니다'); return; }
   if (!plan.picks.length) { env.toast?.('⚡ 자동장착 — 지금 장착한 장비가 가장 좋습니다'); env.play?.('tap'); return; }
@@ -1429,8 +1430,12 @@ function autoEquipBest() {
     if (ok !== false) done.push(p);
   }
   if (!done.length) { env.toast?.('⚡ 자동장착 — 장착할 수 있는 장비가 없습니다'); return; }
-  const total = Math.round(done.reduce((n, p) => n + p.deltaScore, 0) * 10) / 10;
-  env.toast?.('⚡ 자동장착 — ' + done.length + '부위 교체 · ' + done.map((p) => p.name).join(' · ') + ' · 전투력 +' + total + '점');
+  // 토스트 점수는 계획의 합산이 아니라 실제 교체 전후 전체 전투력 차이만 표시한다.
+  const scoreAfter = GuildModules.b6CombatScoreOf(s(), Rules.playerStats);
+  const total = (typeof scoreBefore === 'number' && typeof scoreAfter === 'number')
+    ? Math.round((scoreAfter - scoreBefore) * 10) / 10
+    : Math.round((plan.deltaScore || 0) * 10) / 10;
+  env.toast?.('⚡ 자동장착 — ' + done.length + '부위 교체 · ' + done.map((p) => p.name).join(' · ') + ' · 전투력 ' + (total > 0 ? '+' : '') + total + '점');
   renderDrawer();
   updateTutorialUi();
 }

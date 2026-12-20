@@ -1080,11 +1080,22 @@ export function b6CompareEquip(state, uid, RulesPlayerStats, RulesGearOf) {
   return { ok: true, before, after, deltas, scoreBefore, scoreAfter, deltaScore, isUpgrade, label, slot: gear.slot };
 }
 
+/* ── 현재 장착 상태의 실제 전투력 점수(교체 전후 비교·토스트 표시용) ──────────────── */
+export function b6CombatScoreOf(state, RulesPlayerStats) {
+  if (!state || !state.rpg || typeof RulesPlayerStats !== 'function') return null;
+  const cls = compareClassOf(state.rpg.heroClass);
+  return Math.round(ItemCompareMod.combatScore(RulesPlayerStats(state), cls) * 10) / 10;
+}
+
 /* ── 보유 장비 일괄 자동장착 계획 — 공용 playerStats·item_compare_score(Z2) 기준 ──────────
  * 사용자가 [⚡ 자동장착]을 누를 때만 호출한다(비교 패널 표시만으로 자동 장착하지 않는 #146 표시 규칙 유지).
- * 각 장착 슬롯마다 현재 장착품보다 전투력 점수가 높은 최고 장비 1점을 고르며, 상태는 바꾸지 않는다.
- * 호출자(dungeon_ui)가 기존 DUNGEON_EQUIP 규칙을 uid별로 그대로 적용한다.
- * 반환: { ok, classId, scoreBefore, picks:[{ slot, uid, itemId, name, grade, fromUid, deltaScore, scoreAfter }] } */
+ * 후보를 가상 상태에 순차 반영하며 매 단계 실제 combatScore(RulesPlayerStats)가 직전보다 오를 때만
+ * 채택한다. 한 부위씩 바꾸면 올라도 세트 2·4단계 해체나 태그 시너지 상실로 둘 다 바꾸면 전체
+ * 점수가 떨어지는 조합은 채택하지 않는다. 세트 2부위 동시 완성처럼 함께 바꿔야 오르는 조합은
+ * 같은 세트 후보 쌍을 별도로 검토한다. 최종 finalScore - initialScore 가 실제로 양수일 때만
+ * picks 를 돌려주며, scoreAfter/deltaScore 는 교체 전후 전체 실제 점수 차이다.
+ * 상태는 바꾸지 않는다. 호출자(dungeon_ui)가 기존 DUNGEON_EQUIP 규칙을 uid별로 그대로 적용한다.
+ * 반환: { ok, classId, scoreBefore, scoreAfter, deltaScore, picks:[{ slot, uid, itemId, name, grade, fromUid, deltaScore, scoreAfter }] } */
 export function b6AutoEquipPlan(state, RulesPlayerStats, RulesGearOf) {
   const dg = state && state.rpg && state.rpg.dungeon ? state.rpg.dungeon : null;
   if (!dg || typeof RulesPlayerStats !== 'function' || typeof RulesGearOf !== 'function') return { ok: false, reason: 'no_state', picks: [] };
@@ -1092,26 +1103,129 @@ export function b6AutoEquipPlan(state, RulesPlayerStats, RulesGearOf) {
   const equipped = dg.equipped || {};
   const slots = ['weapon', 'helmet', 'armor', 'gloves', 'ring', 'boots'];
   const cls = compareClassOf(state.rpg && state.rpg.heroClass);
-  const scoreBefore = ItemCompareMod.combatScore(RulesPlayerStats(state), cls);
+  const round1 = (v) => Math.round(v * 10) / 10;
+  const eps = ItemCompareMod.UPGRADE_EPSILON;
+  const scoreOf = (st) => ItemCompareMod.combatScore(RulesPlayerStats(st), cls);
+  const initialScore = scoreOf(state);
+  const scoreBefore = round1(initialScore);
+  const cloneState = (src) => {
+    const c = JSON.parse(JSON.stringify(src));
+    if (!c.rpg.dungeon) c.rpg.dungeon = {};
+    if (!c.rpg.dungeon.equipped) c.rpg.dungeon.equipped = {};
+    return c;
+  };
+  const tryEquip = (baseState, entries) => {
+    const trial = cloneState(baseState);
+    for (const { slot, uid } of entries) trial.rpg.dungeon.equipped[slot] = uid;
+    return { trial, score: scoreOf(trial) };
+  };
+
+  // 현재 장착 중이 아닌 보유 장비 후보를 슬롯별로 모은다(원본 상태는 건드리지 않는다).
   const equippedUids = new Set(slots.map((sl) => equipped[sl]).filter(Boolean));
-  const best = new Map();
+  const itemsBySlot = new Map(slots.map((sl) => [sl, []]));
+  const uniqueCands = [];
   for (const inst of inv) {
     if (!inst || !inst.uid || equippedUids.has(inst.uid)) continue;
     const gear = RulesGearOf(inst);
     if (!gear || !slots.includes(gear.slot)) continue;
-    const cloneState = JSON.parse(JSON.stringify(state));
-    if (!cloneState.rpg.dungeon.equipped) cloneState.rpg.dungeon.equipped = {};
-    cloneState.rpg.dungeon.equipped[gear.slot] = inst.uid;
-    const scoreAfter = ItemCompareMod.combatScore(RulesPlayerStats(cloneState), cls);
-    const deltaScore = Math.round((scoreAfter - scoreBefore) * 10) / 10;
-    if (!(deltaScore > ItemCompareMod.UPGRADE_EPSILON)) continue;
-    const cur = best.get(gear.slot);
-    if (!cur || deltaScore > cur.deltaScore) {
-      best.set(gear.slot, { slot: gear.slot, uid: inst.uid, itemId: inst.itemId || '', name: inst.noviceName || gear.name || inst.itemId || inst.uid, grade: gear.grade || 'common', fromUid: equipped[gear.slot] || null, deltaScore, scoreAfter: Math.round(scoreAfter * 10) / 10 });
+    itemsBySlot.get(gear.slot).push(inst);
+    uniqueCands.push({ inst, slot: gear.slot, setId: gear.setId || null });
+  }
+
+  let applied = cloneState(state);
+  for (const sl of slots) if (applied.rpg.dungeon.equipped[sl] === undefined) applied.rpg.dungeon.equipped[sl] = null;
+  let currentScore = initialScore;
+
+  // 1) 슬롯 하나씩 순차 반영(좌표 상승) — 매 단계 appliedState 전체 점수가 실제로 오를 때만 채택.
+  const sweepSlots = () => {
+    let changed = true, guard = 0;
+    while (changed && guard++ < 12) {
+      changed = false;
+      for (const slot of slots) {
+        const curUid = applied.rpg.dungeon.equipped[slot] ?? null;
+        const initUid = equipped[slot] ?? null;
+        const optionUids = [];
+        if (initUid !== curUid) optionUids.push(initUid);
+        for (const inst of itemsBySlot.get(slot)) if (inst.uid !== curUid) optionUids.push(inst.uid);
+        let bestScore = currentScore, bestTrial = null;
+        for (const uid of optionUids) {
+          const { trial, score } = tryEquip(applied, [{ slot, uid }]);
+          if (score > bestScore + eps) { bestScore = score; bestTrial = trial; }
+        }
+        if (bestTrial) { applied = bestTrial; currentScore = bestScore; changed = true; }
+      }
+    }
+  };
+  sweepSlots();
+
+  // 2) 세트 2부위 동시 교체 검토 — 한 부위씩은 내려가도 함께 바꾸면 세트가 완성되어 오르는 쌍.
+  let pairChanged = true, pairGuard = 0;
+  while (pairChanged && pairGuard++ < 4) {
+    pairChanged = false;
+    const bySet = new Map();
+    for (const c of uniqueCands) {
+      if (!c.setId) continue;
+      if (!bySet.has(c.setId)) bySet.set(c.setId, []);
+      bySet.get(c.setId).push(c);
+    }
+    let bestPair = null;
+    for (const list of bySet.values()) {
+      for (let i = 0; i < list.length; i += 1) {
+        for (let j = i + 1; j < list.length; j += 1) {
+          const a = list[i], b = list[j];
+          if (a.slot === b.slot) continue;
+          if (applied.rpg.dungeon.equipped[a.slot] === a.inst.uid || applied.rpg.dungeon.equipped[b.slot] === b.inst.uid) continue;
+          const { trial, score } = tryEquip(applied, [{ slot: a.slot, uid: a.inst.uid }, { slot: b.slot, uid: b.inst.uid }]);
+          if (score > currentScore + eps && (!bestPair || score > bestPair.score)) bestPair = { trial, score };
+        }
+      }
+    }
+    if (bestPair) {
+      applied = bestPair.trial;
+      currentScore = bestPair.score;
+      pairChanged = true;
+      sweepSlots();
     }
   }
-  const picks = slots.filter((sl) => best.has(sl)).map((sl) => best.get(sl));
-  return { ok: true, classId: cls, scoreBefore: Math.round(scoreBefore * 10) / 10, picks };
+
+  const scoreAfter = round1(currentScore);
+  const deltaScore = round1(currentScore - initialScore);
+  if (!(deltaScore > eps)) return { ok: true, classId: cls, scoreBefore, scoreAfter: scoreBefore, deltaScore: 0, picks: [] };
+
+  // 최종 장착 상태에서 실제로 바뀐 슬롯만 picks 로 만든다. 단계별 deltaScore 는
+  // 초기 상태에서 picks 를 차례로 적용하며 잰 실제 점수 변화이고 합은 전체 차이와 같다.
+  const finalBySlot = {};
+  for (const slot of slots) {
+    const f = applied.rpg.dungeon.equipped[slot] ?? null;
+    const i = equipped[slot] ?? null;
+    if (f !== i) finalBySlot[slot] = f;
+  }
+  const picks = [];
+  const remaining = Object.keys(finalBySlot);
+  let replay = cloneState(state);
+  let prevScore = initialScore;
+  while (remaining.length) {
+    let bestIdx = 0, bestSc = -Infinity, bestTrial = null;
+    for (let k = 0; k < remaining.length; k += 1) {
+      const slot = remaining[k];
+      const { trial, score } = tryEquip(replay, [{ slot, uid: finalBySlot[slot] }]);
+      if (score > bestSc) { bestSc = score; bestIdx = k; bestTrial = trial; }
+    }
+    const slot = remaining.splice(bestIdx, 1)[0];
+    const uid = finalBySlot[slot];
+    const inst = inv.find((it) => it && it.uid === uid) || null;
+    const gear = inst ? RulesGearOf(inst) : null;
+    if (!inst || !gear) continue;
+    picks.push({
+      slot, uid, itemId: inst.itemId || '',
+      name: inst.noviceName || gear.name || inst.itemId || inst.uid,
+      grade: gear.grade || 'common', fromUid: equipped[slot] ?? null,
+      deltaScore: round1(bestSc - prevScore), scoreAfter: round1(bestSc),
+    });
+    replay = bestTrial;
+    prevScore = bestSc;
+  }
+  return { ok: true, classId: cls, scoreBefore, scoreAfter, deltaScore, picks };
 }
 
 /* ── 오디오 큐 · 자막(#110) / 오프라인 대사 팩(#111) ───────────────────────── */

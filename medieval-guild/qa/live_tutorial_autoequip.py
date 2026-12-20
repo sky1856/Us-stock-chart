@@ -27,6 +27,7 @@ from playwright.sync_api import sync_playwright
 CHROME = os.path.expanduser('~/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
+SKIP_SHOTS = False
 
 
 PARSE_HTML = '''<!doctype html><html lang="ko"><meta charset="utf-8"><title>glb parse</title>
@@ -35,15 +36,15 @@ PARSE_HTML = '''<!doctype html><html lang="ko"><meta charset="utf-8"><title>glb 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 window.__GP = { done: false, ok: false };
 new GLTFLoader().load('./assets/models/choko-goddess.glb', (gltf) => {
-  let meshes = 0; const mats = []; const texs = new Set(); let tris = 0;
-  gltf.scene.traverse((o) => { if (o.isMesh) { meshes += 1; const g = o.geometry; tris += g && g.index ? g.index.count / 3 : (g && g.attributes.position ? g.attributes.position.count / 3 : 0);
+  let meshes = 0; const mats = []; const meshNames = []; const texs = new Set(); let tris = 0;
+  gltf.scene.traverse((o) => { if (o.isMesh) { meshes += 1; meshNames.push(o.name || ''); const g = o.geometry; tris += g && g.index ? g.index.count / 3 : (g && g.attributes.position ? g.attributes.position.count / 3 : 0);
     const ms = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of ms) { if (!m) continue; mats.push(m.name); for (const k of ['map', 'roughnessMap', 'metalnessMap', 'normalMap']) if (m[k] && m[k].isTexture) texs.add(m[k]); } } });
-  const seenG = new Set(), seenM = new Set(), seenT = new Set(); let gd = 0, md = 0, td = 0;
+  const seenG = new Set(), seenM = new Set(), seenT = new Set(); const texDims = []; let gd = 0, md = 0, td = 0;
   gltf.scene.traverse((o) => { if (!o.isMesh) return; if (o.geometry && !seenG.has(o.geometry)) { seenG.add(o.geometry); gd += 1; }
     const ms = Array.isArray(o.material) ? o.material : [o.material];
-    for (const m of ms) { if (!m || seenM.has(m)) continue; seenM.add(m); md += 1; for (const k of ['map', 'roughnessMap', 'metalnessMap', 'normalMap']) if (m[k] && m[k].isTexture && !seenT.has(m[k])) { seenT.add(m[k]); td += 1; } } });
-  window.__GP = { done: true, ok: true, meshes, mats: mats.sort(), tex: texs.size, tris: Math.round(tris), disposePlan: { gd, md, td } };
+    for (const m of ms) { if (!m || seenM.has(m)) continue; seenM.add(m); md += 1; for (const k of ['map', 'roughnessMap', 'metalnessMap', 'normalMap']) if (m[k] && m[k].isTexture && !seenT.has(m[k])) { seenT.add(m[k]); td += 1; const im = m[k].image || {}; texDims.push((im.width || 0) + 'x' + (im.height || 0)); } } });
+  window.__GP = { done: true, ok: true, meshes, meshNames, mats: mats.sort(), tex: texs.size, texDims, tris: Math.round(tris), disposePlan: { gd, md, td } };
 }, undefined, (e) => { window.__GP = { done: true, ok: false, err: String(e && e.message || e).slice(0, 200) }; });
 </script></html>'''
 
@@ -73,6 +74,8 @@ def serve():
 
 
 def shot(pg, path):
+    if SKIP_SHOTS:
+        return True
     for _ in range(3):
         try:
             pg.wait_for_timeout(200)
@@ -144,7 +147,7 @@ GUIDE_STATE_JS = """() => { const el=document.getElementById('dgTut'); const act
 def parse_glb_real(p, base):
     """같은 출처의 렌더 없는 도우미 페이지에서 실제 GLTFLoader로 choko-goddess.glb를 파싱해 구조를 확인한다.
     게임 페이지(SwiftShader WebGL)와 동시에 띄우면 메모리가 빡빡해 브라우저가 죽을 수 있어 별도 경량 브라우저로 실행한다."""
-    b2 = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
+    b2 = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--disable-dev-shm-usage'])
     ctx = b2.new_context()
     pg = ctx.new_page()
     try:
@@ -169,15 +172,16 @@ def run_desktop(b, base, out, chk, glb=None):
     st = pg.evaluate("() => ({phase: window.__SW.state.phase, floor: window.__SW.state.rpg.dungeon.activeRun && window.__SW.state.rpg.dungeon.activeRun.floor, tut: window.__SW.state.rpg.guild.b6.tutorial})")
     chk('desktop: 새 게임 시작 → 거점 마을(floor 0)·튜토리얼 1단계', st['phase'] == 'DUNGEON' and st['floor'] == 0 and st['tut']['step'] == 1, st)
 
-    # 초코 여신 v3 GLB(2 프리미티브) — 실게임 로드 + 브라우저 GLTFLoader 실제 파싱 확인
+    # 초코 여신 멀티뷰 GLB(1-프리미티브 PBR_BodyMV · 1024² 텍스처 1장 · 39,472트라이) — 실게임 로드 + 브라우저 GLTFLoader 실제 파싱 확인
     try:
         pg.wait_for_function("() => { const d = window.__SW.dungeon.debug(); return !!(d.chokoGoddess && d.chokoGoddess.glb && d.chokoGoddess.glb.loaded); }", timeout=20000)
     except Exception:
         pass
     cg = pg.evaluate("() => { const d = window.__SW.dungeon.debug(); const c = d.chokoGoddess || {}; return { glb: c.glb || null, visible: !!c.visible, tris: c.tris || 0 }; }")
-    chk('desktop: 초코 여신 v3 GLB 실게임 로드 — loaded·failed 아님·삼각형 수 > 0', bool(cg['glb'] and cg['glb'].get('loaded') and not cg['glb'].get('failed') and (cg['glb'].get('tris') or 0) > 1000), cg)
-    chk('desktop: 브라우저 GLTFLoader 실제 파싱 — 프리미티브 2개·재질 PBR_Material/PBR_FaceHiRes·텍스처 3장·해제 대상 지오 2/재질 2/텍스처 3',
-        bool(glb) and glb.get('ok') and glb.get('meshes') == 2 and glb.get('mats') == ['PBR_FaceHiRes', 'PBR_Material'] and glb.get('tex') == 3 and glb.get('disposePlan') == {'gd': 2, 'md': 2, 'td': 3}, glb)
+    chk('desktop: 초코 여신 멀티뷰 GLB 실게임 로드 — loaded·failed 아님·삼각형 39,472', bool(cg['glb'] and cg['glb'].get('loaded') and not cg['glb'].get('failed') and 39000 <= (cg['glb'].get('tris') or 0) <= 40000), cg)
+    chk('desktop: 브라우저 GLTFLoader 실제 파싱 — 멀티뷰 1-프리미티브(메시 1·재질 PBR_BodyMV·텍스처 1024² 1장·39,472트라이·해제 대상 지오 1/재질 1/텍스처 1)',
+        bool(glb) and glb.get('ok') and glb.get('meshes') == 1 and glb.get('mats') == ['PBR_BodyMV'] and glb.get('tex') == 1
+        and glb.get('texDims') == ['1024x1024'] and glb.get('tris') == 39472 and glb.get('disposePlan') == {'gd': 1, 'md': 1, 'td': 1}, glb)
 
     pg.wait_for_timeout(600)
     g = pg.evaluate(GUIDE_STATE_JS)
@@ -341,6 +345,35 @@ def run_desktop(b, base, out, chk, glb=None):
     mh2 = pg.evaluate("() => ({ hidden: document.getElementById('dgTut').hidden, modalHidden: document.getElementById('dgModal').hidden })")
     chk('desktop: 모달(액트 지도) 열림 시 가이드 자동 숨김 · 닫으면 복귀', mh['hidden'] and (not mh['modalHidden']) and (not mh2['hidden']) and mh2['modalHidden'], {'open': mh, 'closed': mh2})
 
+    # 9) PC 키보드 F 공격 — 1회 길찾기 즉시 취소(navTarget 해제) · attack 발동 · 이후 재시작 없음
+    pg.evaluate("() => window.__SW.dispatch({ type: 'DUNGEON_WARP', floor: 1 })")
+    pg.wait_for_timeout(500)
+    skip_overlays(pg)
+    pg.wait_for_timeout(400)
+    fpre = pg.evaluate("() => { const d = window.__SW.dungeon.debug(); return { floor: d.floor, floorId: d.floorId, active: d.active, frozen: d.frozen }; }")
+    pg.evaluate("""() => { const p = window.__SW.dungeon.playerPos(); window.__navCalls.length = 0; window.__SW.dungeon.setNavTarget(p.x + 3, p.z + 2.5); }""")
+    pg.wait_for_timeout(180)
+    f0 = pg.evaluate("() => ({ nav: window.__SW.dungeon.navState(), calls: window.__navCalls.slice() })")
+    ff = pg.evaluate("""() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true }));
+      const navRightAfter = window.__SW.dungeon.navState();
+      const dbg = window.__SW.dungeon.debug();
+      const cdAttack = dbg.cds && dbg.cds.attack ? dbg.cds.attack : 0;
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyF', key: 'f', bubbles: true }));
+      return { nav: navRightAfter, cdAttack, rt: !!dbg.rt };
+    }""")
+    pg.evaluate("() => window.__SW.dungeon.simulate(0.5)")
+    pg.wait_for_timeout(600)
+    f1 = pg.evaluate("() => ({ nav: window.__SW.dungeon.navState(), calls: window.__navCalls.slice() })")
+    chk('desktop: PC 키보드 F 공격 — 1회 길찾기 즉시 취소(navTarget 해제) · attack 발동 · 이후 재시작·재호출 0',
+        fpre['floor'] == 1 and fpre['active'] and (not fpre['frozen'])
+        and f0['nav'].get('active') and len(f0['calls']) == 1
+        and (not ff['nav'].get('active')) and ff['rt'] and ff['cdAttack'] > 0
+        and (not f1['nav'].get('active')) and len(f1['calls']) == 1,
+        {'fpre': fpre, 'f0': f0, 'ff': ff, 'f1': f1})
+    pg.evaluate("() => window.__SW.dispatch({ type: 'DUNGEON_TO_VILLAGE' })")
+    pg.wait_for_timeout(300)
+
     chk('desktop: 콘솔 에러·페이지 에러·HTTP 4xx/5xx 0', len(errors) == 0, errors[:5])
     ctx.close()
     return errors
@@ -382,7 +415,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default='/workspace/downloads' if os.path.isdir('/workspace/downloads') else os.path.join(ROOT, 'downloads'))
     ap.add_argument('--only', choices=['desktop', 'mobile'], default=None, help='한 뷰포트만 실행(호스트 부하 높을 때 분할 실행용)')
+    ap.add_argument('--skip-shots', action='store_true', help='스크린샷 재촬영 생략(비용·시간 절약)')
     args = ap.parse_args()
+    global SKIP_SHOTS
+    SKIP_SHOTS = bool(args.skip_shots)
     os.makedirs(args.out, exist_ok=True)
     srv, port = serve()
     base = f'http://127.0.0.1:{port}/medieval-guild'
@@ -394,7 +430,7 @@ def main():
 
     with sync_playwright() as p:
         glb_parse = parse_glb_real(p, base) if args.only in (None, 'desktop') else None
-        b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'])
+        b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'])
         run_desktop(b, base, args.out, chk, glb_parse) if args.only in (None, 'desktop') else None
         run_mobile(b, base, args.out, chk) if args.only in (None, 'mobile') else None
         b.close()

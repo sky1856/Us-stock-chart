@@ -2230,7 +2230,7 @@ export function createDungeon(canvas, opts = {}) {
     else if (code === 'Digit4') cast(classList[3] ? classList[3].id : 'roar');
     else if (code === 'KeyQ') cast('potion_hp');
     else if (code === 'KeyE') { if (cfg.isVillage) api.interactNearest(); else cast('potion_mp'); }
-    else if (code === 'KeyF') { if (cfg.isVillage) api.interactNearest(); else if (!e.repeat) { attackHeld = true; cast('attack'); } }
+    else if (code === 'KeyF') { if (cfg.isVillage) api.interactNearest(); else if (!e.repeat) { api.setAttackHeld(true); cast('attack'); } }
     // Batch 4 — 벨트 4슬롯 물약(Z/X/C/V) · 타운 포탈(T)
     else if (code === 'KeyZ') onIntent({ type: 'GUILD_BELT_USE', hotkey: '1' });
     else if (code === 'KeyX') onIntent({ type: 'GUILD_BELT_USE', hotkey: '2' });

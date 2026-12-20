@@ -726,7 +726,7 @@ export function createChocoGoddess(opts = {}) {
     mo.geo.attributes.position.needsUpdate = true; mo.geo.attributes.aColor.needsUpdate = true; mo.geo.attributes.aSize.needsUpdate = true; mo.geo.attributes.aAlpha.needsUpdate = true;
   }
 
-  /* ── v4.2 — 실사 이미지→3D 변환 GLB 초코 여신 (Hunyuan3D-2.1 · 38.4k tris · 1.53MB) ──
+  /* ── v4.2 — 멀티뷰 3D GLB 초코 여신 (1-프리미티브 PBR_BodyMV · 39,472 tris · 1024² 텍스처 1장 · 1.36MiB) ──
      절적 조립 여신은 로딩 전·실패 시 폴백으로 남기고, GLB가 도착하면 절적 본체만 감줘
      GLB(약 1.93m)를 세운다. 정지 자세라 상하 부유 + 숨쉬기(미세 스케일) + 발밑 룬 아우라 회전만 얹는다. */
   const GLB_URL = opts.glbUrl || new URL('../../assets/models/choko-goddess.glb', import.meta.url).href;
