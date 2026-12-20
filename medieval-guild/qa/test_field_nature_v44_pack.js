@@ -83,6 +83,22 @@ const cases = [
   ['motion NaN', (() => { const a = clone(); a[3].motion.ampM = NaN; return a; })()],
   ['dispose shared dispose', (() => { const a = clone(); a[4].dispose.sharedCache = 'dispose'; return a; })()],
   ['extra item', (() => { const a = clone(); a.push(clone()[0]); return a; })()],
+  // 닷 NN3 보완 반례
+  ['mobile meshes 501', (() => { const a = clone(); a[4].budget.mobile.meshes = 501; return a; })()],
+  ['mobile meshes huge', (() => { const a = clone(); a[5].budget.mobile.meshes = 100000; return a; })()],
+  ['stdCodes sparse hole', (() => { const a = clone(); a[4].stdCodes = ['ANCIENT_STONE', , 'MOSS']; return a; })()],
+  ['stdCodes sparse only hole', (() => { const a = clone(); a[4].stdCodes = new Array(2); return a; })()],
+  ['stdCodes trailing hole', (() => { const a = clone(); a[3].stdCodes = ['MOSS', 'PINE_WOOD']; a[3].stdCodes.length = 3; return a; })()],
+  ['shadow category rock', (() => { const a = clone(); a[6].category = 'rock'; return a; })()],
+  ['dapple category vegetation', (() => { const a = clone(); a[7].category = 'vegetation'; return a; })()],
+  ['rock category shadow', (() => { const a = clone(); a[4].category = 'shadow'; return a; })()],
+  ['trail category rock', (() => { const a = clone(); a[0].category = 'rock'; return a; })()],
+  ['numeric nameKo', (() => { const a = clone(); a[4].nameKo = 123; return a; })()],
+  ['numeric nameEn', (() => { const a = clone(); a[4].nameEn = 42; return a; })()],
+  ['numeric description', (() => { const a = clone(); a[4].description = 1; return a; })()],
+  ['numeric category', (() => { const a = clone(); a[4].category = 7; return a; })()],
+  ['empty nameKo', (() => { const a = clone(); a[4].nameKo = ''; return a; })()],
+  ['blank nameEn', (() => { const a = clone(); a[4].nameEn = '   '; return a; })()],
 ];
 for (const [name, input] of cases) {
   let r; let threw = false;
@@ -90,5 +106,6 @@ for (const [name, input] of cases) {
   ok(!threw && r && r.ok === false && r.errors.length > 0, `counterexample ${name}`);
 }
 
+ok(validateFieldNature((() => { const a = clone(); a[4].budget.mobile.meshes = 500; return a; })()).ok, 'mobile meshes 500 boundary ok');
 console.log(`NN3 QA: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

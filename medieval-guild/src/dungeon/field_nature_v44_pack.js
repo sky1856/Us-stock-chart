@@ -115,6 +115,9 @@ export const FIELD_NATURE = Object.freeze([
 ]);
 export const FIELD_NATURE_IDS = Object.freeze(FIELD_NATURE.map((x) => x.id));
 const EXPECTED = FIELD_NATURE_IDS;
+// ID별 고정 분류: 그림자 항목을 rock 등으로 바꿔 분류 검사를 우회할 수 없다.
+const EXPECTED_CATEGORY = Object.freeze(Object.fromEntries(FIELD_NATURE.map((x) => [x.id, x.category])));
+export const MOBILE_MESH_CAP = 500;
 const isFin = (v) => typeof v === 'number' && Number.isFinite(v);
 const isPosInt = (v) => Number.isInteger(v) && v > 0;
 const isPlain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -135,7 +138,9 @@ export function validateFieldNature(items = FIELD_NATURE) {
     if (!isPlain(x)) { fail(`item_${i}`); continue; }
     if (x.id !== EXPECTED[i]) fail(`id_${i}`);
     if (seen.has(x.id)) fail(`dup_${x.id}`); seen.add(x.id);
-    if (!x.nameKo || !x.nameEn || !x.description || !x.category) fail(`name_${x.id}`);
+    const isName = (v) => typeof v === 'string' && v.trim().length > 0;
+    if (!isName(x.nameKo) || !isName(x.nameEn) || !isName(x.description) || !isName(x.category)) fail(`name_${x.id}`);
+    if (EXPECTED_CATEGORY[x.id] !== undefined && x.category !== EXPECTED_CATEGORY[x.id]) fail(`category_${x.id}`);
     if (x.originY !== 0) fail(`originY_${x.id}`);
     if (!isFin(x.footprintM) || x.footprintM <= 0) fail(`footprint_${x.id}`);
     if (!isFin(x.heightM) || x.heightM < 0) fail(`height_${x.id}`);
@@ -150,8 +155,16 @@ export function validateFieldNature(items = FIELD_NATURE) {
     const mob = isPlain(x.budget) ? x.budget.mobile : null;
     const near = isPlain(x.budget) ? x.budget.near : null;
     if (!isPlain(mob) || !isPosInt(mob.tris) || !isPosInt(mob.verts) || !isPosInt(mob.meshes)) fail(`budget_${x.id}_mobile`);
-    else if (isPlain(near) && mob.tris > near.tris) fail(`mobile_gt_near_${x.id}`);
-    if (!Array.isArray(x.stdCodes) || x.stdCodes.some((c) => !STD_CODES.includes(c))) fail(`std_${x.id}`);
+    else {
+      if (isPlain(near) && mob.tris > near.tris) fail(`mobile_gt_near_${x.id}`);
+      if (mob.meshes > MOBILE_MESH_CAP) fail(`mobile_meshes_${x.id}`);
+    }
+    // 밀집 검사: 빈 칸(hole)은 some()이 건너뛰므로 인덱스 루프로 거부한다.
+    let stdOk = Array.isArray(x.stdCodes);
+    if (stdOk) for (let j = 0; j < x.stdCodes.length; j++) {
+      if (!(j in x.stdCodes) || !STD_CODES.includes(x.stdCodes[j])) { stdOk = false; break; }
+    }
+    if (!stdOk) fail(`std_${x.id}`);
     const tagsOk = Array.isArray(x.smoothTags)
       && (x.newSmoothTags === undefined || Array.isArray(x.newSmoothTags));
     const tags = tagsOk ? [...x.smoothTags, ...(x.newSmoothTags || [])] : [];
