@@ -85,6 +85,16 @@ ok(!planClearReward({ stageId: ids[0], clearedStageIds: ids.slice(0, 1), claimed
 ok(!planClearReward({ stageId: ids[0], clearedStageIds: ids.slice(0, 1), claimedReceiptIds: [42] }).ok, 'receipt forged type');
 ok(!planClearReward({ stageId: ids[0], clearedStageIds: ids.slice(0, 1), claimedReceiptIds: [`act3_snow_clear:${ids[1]}`, `act3_snow_clear:${ids[1]}`] }).ok, 'receipt duplicate list');
 ok(Array.isArray(r1.atomicSaveWith) && r1.atomicSaveWith.includes('claimedReceiptIds'), 'atomic save spec');
+// 타 시스템 영수증이 공유 장부에 있어도 forged 오판 없이 정상 지급 (닷 반례)
+const rOther = planClearReward({ stageId: ids[2], clearedStageIds: ids.slice(0, 3), claimedReceiptIds: ['boss_defeat:abyss_avatar', 'quest:act3_intro', 'bounty:2026-12-21'] });
+ok(rOther.ok && rOther.silver === 900 && rOther.xp === 3800 && !rOther.alreadyClaimed, 'other receipts ignored, pay');
+const rOtherDup = planClearReward({ stageId: ids[0], clearedStageIds: ids.slice(0, 1), claimedReceiptIds: ['boss_defeat:blood_lord', 'boss_defeat:blood_lord'] });
+ok(rOtherDup.ok && rOtherDup.silver > 0, 'other receipt duplicates ignored');
+const rOtherOwn = planClearReward({ stageId: ids[2], clearedStageIds: ids.slice(0, 3), claimedReceiptIds: ['boss_defeat:abyss_avatar', r1.receiptId] });
+ok(rOtherOwn.ok && rOtherOwn.silver === 0 && rOtherOwn.alreadyClaimed, 'other + own receipt already claimed');
+ok(!planClearReward({ stageId: ids[0], clearedStageIds: ids.slice(0, 1), claimedReceiptIds: ['act3_snow_clear:'] }).ok, 'own receipt malformed empty');
+ok(!planClearReward({ stageId: ids[0], clearedStageIds: ids.slice(0, 1), claimedReceiptIds: ['act3_snow_clear:CAVE_1'] }).ok, 'own receipt malformed case');
+ok(!planClearReward({ stageId: ids[0], clearedStageIds: ids.slice(0, 1), claimedReceiptIds: [''] }).ok, 'receipt empty string forged');
 
 console.log(`YY2 QA: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

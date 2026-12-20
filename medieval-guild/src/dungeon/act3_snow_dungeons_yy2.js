@@ -284,13 +284,22 @@ export function planClearReward(input) {
   }
   if (!v.clearedStageIds.includes(stage.id)) return { ok: false, errors: ['stage:not-cleared'] };
   const receiptId = `act3_snow_clear:${stage.id}`;
+  // claimedReceiptIds는 타 시스템(보스 처치·퀘스트 등)과 공유하는 영수증 장부다.
+  // 이 모듈 네임스페이스(act3_snow_clear:) 영수증만 검증하고, 타 영수증은
+  // forged로 오판하지 않고 무시한다. 단, 비문자열/빈 문자열은 장부 오염으로 거부.
+  const ownReceipts = [];
   for (const r of v.claimedReceiptIds) {
-    if (typeof r !== 'string' || !/^act3_snow_clear:[a-z][a-z0-9_]*$/.test(r)) {
+    if (typeof r !== 'string' || r.length === 0) {
+      return { ok: false, errors: ['receipt:forged'] };
+    }
+    if (!r.startsWith('act3_snow_clear:')) continue; // 타 시스템 영수증
+    if (!/^act3_snow_clear:[a-z][a-z0-9_]*$/.test(r)) {
       return { ok: false, errors: ['receipt:forged'] };
     }
     if (!getStage(r.slice('act3_snow_clear:'.length))) return { ok: false, errors: ['receipt:unregistered-stage'] };
+    ownReceipts.push(r);
   }
-  if (new Set(v.claimedReceiptIds).size !== v.claimedReceiptIds.length) {
+  if (new Set(ownReceipts).size !== ownReceipts.length) {
     return { ok: false, errors: ['receipt:duplicate'] };
   }
   if (v.claimedReceiptIds.includes(receiptId)) {
