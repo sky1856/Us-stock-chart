@@ -801,7 +801,7 @@ export function createChocoGoddess(opts = {}) {
       glb.inner = inner; glb.scene = sceneRoot; glb.loaded = true;
       try { stats.tris = Math.round((stats.tris || 0) + glb.tris); handle.tris = stats.tris; } catch (e) { /* */ }
       finishReady();
-    }, undefined, function () { glb.failed = true; finishReady(); });
+    }, undefined, function () { if (!glb.disposed) glb.failed = true; finishReady(); });
   } catch (e) { glb.failed = true; finishReady(); }
 
   let lastBurst = 0;
@@ -823,13 +823,23 @@ export function createChocoGoddess(opts = {}) {
   }
   update(0, 1 / 60);
 
+  let rootDisposed = false;
   const handle = {
     group: root, root, rig, name: 'npc_choko_goddess', spec: CHOKO_SPEC, stats, tris: stats.tris,
     state, glb,
     update: function (t, dt) { update(t, dt); },
     setAnim: function (name, startT) { state.anim = name === 'bless' ? 'bless' : 'idle'; state.t0 = startT || 0; },
     setNight: function () {},
-    dispose: function () { try { disposeGlb(); } catch (e) { /* */ } try { clearTimeout(readyTimer); } catch (e) { /* */ } disposeObject(root); }
+    dispose: function () {
+      if (rootDisposed) return;
+      rootDisposed = true;
+      // GLB 콜백 전에 퇴장해도 ready 대기를 한 번만 종료한다(8초 타이머 제거 + finishReady).
+      // 늦게 도착한 성공 콜백은 glb.disposed 가드를 보고 붙이지 않고 그 자리에서 1회 해제한다.
+      try { disposeGlb(); } catch (e) { /* */ }
+      try { clearTimeout(readyTimer); } catch (e) { /* */ }
+      finishReady();
+      disposeObject(root);
+    }
   };
   handle.ready = readyPromise;
   return handle;
