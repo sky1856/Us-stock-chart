@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>다크 솔트 — 가방 3D 영웅 · v4.6 화염·오라 프리뷰 (QA)</title>
+<style>
+  :root { --gold: #e8b84b; --ink: #070910; --line: #262c3b; --text: #e9e2d2; --muted: #9099ad; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--ink); color: var(--text); font-family: "Pretendard", "Noto Sans KR", system-ui, -apple-system, sans-serif; }
+  body { min-height: 100vh; background:
+      radial-gradient(1100px 480px at 50% -80px, #182035 0%, rgba(7,9,16,0) 70%),
+      radial-gradient(700px 420px at 85% 110%, #2a1a0c 0%, rgba(7,9,16,0) 65%),
+      var(--ink); }
+  header { padding: 16px 22px 6px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: center; }
+  header h1 { margin: 0; font-size: 19px; letter-spacing: 0.2px; font-weight: 800; color: #f3e6c8; }
+  header h1 span { color: var(--gold); }
+  header .hint { font-size: 12px; color: var(--muted); }
+  #stage { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; align-items: flex-start; padding: 10px 18px 6px; }
+  .card { width: 430px; padding: 12px 12px 12px; border-radius: 18px; border: 1px solid var(--line);
+    background: linear-gradient(180deg, rgba(23,28,42,0.95) 0%, rgba(12,15,24,0.96) 100%);
+    box-shadow: 0 18px 50px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.04); }
+  .card.legend { border-color: #5a4320; box-shadow: 0 18px 60px rgba(255,140,40,0.12), inset 0 1px 0 rgba(255,220,150,0.08); }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px 8px; }
+  .head .name { font-size: 15px; font-weight: 800; letter-spacing: 0.2px; }
+  .badge { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; border: 1px solid #3a4256; color: #c3cce0; background: #171d2c; text-transform: uppercase; letter-spacing: 0.6px; }
+  .badge.common { color: #cfd4dc; border-color: #525a68; background: #22262e; }
+  .badge.legendary { color: #ffe6a8; border-color: #8a6420; background: linear-gradient(180deg, #4a3210, #2a1c08); }
+  .viewport { position: relative; border-radius: 12px; overflow: hidden; background: radial-gradient(ellipse at 50% 32%, #1d2436 0%, #0b0e17 72%); }
+  .viewport canvas { display: block; width: 406px; height: 486px; cursor: grab; touch-action: none; }
+  .viewport canvas:active { cursor: grabbing; }
+  .vp-tag { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: #8791a6; pointer-events: none; text-shadow: 0 1px 2px #000; }
+  .sub { padding: 8px 6px 0; font-size: 12px; line-height: 1.5; color: var(--muted); min-height: 36px; }
+  .sub b { color: #ded4bc; font-weight: 600; }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; padding: 10px 16px 4px; max-width: 900px; margin: 0 auto; }
+  .controls label { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 4px; background: #111624; border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; }
+  select, button { font: inherit; font-size: 12px; color: var(--text); background: #192031; border: 1px solid #2f3850; border-radius: 6px; padding: 3px 6px; }
+  button { cursor: pointer; }
+  button:hover { border-color: #5a6a92; }
+  footer { text-align: center; font-size: 11px; color: #5b6478; padding: 8px 12px 16px; }
+  #err { position: fixed; inset: auto 12px 12px 12px; padding: 10px 12px; background: #3a1212; border: 1px solid #8a2f2f; border-radius: 10px; color: #ffd6d6; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; display: none; }
+  @media (max-width: 920px) {
+    .card { width: 100%; max-width: 430px; }
+    .viewport canvas { width: 100%; height: 420px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three/three.module.min.js", "three/addons/": "../vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<header>
+  <h1>⚔️ 가방 3D 영웅 <span>실제 영웅 · v4.6 화염·오라</span> 프리뷰</h1>
+  <div class="hint">마우스로 드래그하거나 손끝으로 밀어 360° 회전 · 가만히 두면 자동으로 천천히 돕니다</div>
+</header>
+
+<div id="stage">
+  <section class="card" id="cardL">
+    <div class="head"><div class="name" id="titleL">왼쪽 세트 · 일반</div><div class="badge common" id="badgeL">common</div></div>
+    <div class="viewport"><canvas id="canvasL"></canvas><div class="vp-tag">드래그 360°</div></div>
+    <div class="sub" id="subL"></div>
+  </section>
+  <section class="card legend" id="cardR">
+    <div class="head"><div class="name" id="titleR">전설 장비 · 화염 엣지 + 오라</div><div class="badge legendary" id="badgeR">legendary + flame</div></div>
+    <div class="viewport"><canvas id="canvasR"></canvas><div class="vp-tag">드래그 360°</div></div>
+    <div class="sub" id="subR"></div>
+  </section>
+</div>
+
+<div class="controls" id="controls">
+  <label>직업
+    <select id="selCls">
+      <option value="warrior">warrior · 전사</option>
+      <option value="archer">archer · 궁수</option>
+      <option value="mage">mage · 마법사</option>
+      <option value="assassin">assassin · 암살자</option>
+    </select>
+  </label>
+  <label>성별
+    <select id="selGender">
+      <option value="M">남성</option>
+      <option value="F">여성</option>
+    </select>
+  </label>
+  <label>왼쪽 등급
+    <select id="selRarity">
+      <option value="common">common · 일반</option>
+      <option value="uncommon">uncommon · 고급</option>
+      <option value="rare">rare · 희귀</option>
+      <option value="epic">epic · 영웅</option>
+      <option value="legendary">legendary · 전설</option>
+    </select>
+  </label>
+  <label>무기
+    <select id="selHandR">
+      <option value="sword">sword · 검</option>
+      <option value="greatsword">greatsword · 대검</option>
+      <option value="axe">axe · 도끼</option>
+      <option value="dagger">dagger · 단검</option>
+      <option value="bow">bow · 활</option>
+      <option value="staff">staff · 지팡이</option>
+    </select>
+  </label>
+  <label>속성
+    <select id="selElement">
+      <option value="">없음</option>
+      <option value="flame">flame · 화염</option>
+      <option value="frost">frost · 냉기</option>
+      <option value="arcane">arcane · 번개</option>
+      <option value="shadow">shadow · 암흑</option>
+      <option value="holy">holy · 신성</option>
+    </select>
+  </label>
+  <button id="btnAuto" type="button">자동 회전: 꺼짐</button>
+</div>
+<footer>qa/hero_equip_3d_preview.html — v2: hero3d_v43 실제 영웅 + hero_proportions_v48(6.5~7등신) + darkchoco_vfx_v46 자체 화염·오라</footer>
+<div id="err"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { createEquipViewer3D } from '../src/dungeon/equip_viewer_3d.js';
+import {
+  resolveHeroEquip, describePlan, HEAD_STYLES, TORSO_STYLES, HAND_STYLES, RARITY_IDS, ELEMENT_IDS, SOCKET_IDS,
+} from '../src/dungeon/hero_equip_3d.js';
+import { HERO_PROPORTION_PRESET } from '../src/dungeon/hero_proportions_v48.js';
+
+const H = window.__HEQ = {
+  ok: false, error: null, viewerL: null, viewerR: null, THREE,
+  resolveHeroEquip, HEAD_STYLES, TORSO_STYLES, HAND_STYLES, SOCKET_IDS, RARITY_IDS, ELEMENT_IDS, HERO_PROPORTION_PRESET,
+};
+const $ = (id) => document.getElementById(id);
+function showErr(e) {
+  H.error = String((e && e.stack) || e);
+  const el = $('err'); el.style.display = 'block'; el.textContent = 'ERROR ' + H.error;
+}
+
+try {
+  const viewerL = createEquipViewer3D({ canvas: $('canvasL'), width: 406, height: 486, initialYaw: 0.52, autoRotate: false, maxPixelRatio: 2, preserveDrawingBuffer: true });
+  const viewerR = createEquipViewer3D({ canvas: $('canvasR'), width: 406, height: 486, initialYaw: 0.18, autoRotate: false, maxPixelRatio: 2, preserveDrawingBuffer: true });
+  H.viewerL = viewerL; H.viewerR = viewerR;
+
+  H.leftState = { cls: 'warrior', gender: 'M', rarity: 'common', element: '', handR: 'sword' };
+
+  function leftSpec() {
+    const s = H.leftState;
+    const el = s.element || null;
+    const mk = (style) => ({ style, rarity: s.rarity, element: el });
+    return {
+      classId: s.cls, gender: s.gender,
+      head: mk('cap'), torso: mk('chainmail'),
+      handR: mk(s.handR),
+      handL: { style: 'shield', rarity: 'common', element: null, auraTrigger: false },
+    };
+  }
+  function paintL(p) {
+    const rar = H.leftState.rarity;
+    $('titleL').textContent = '왼쪽 세트 · ' + ({ common: '일반', uncommon: '고급', rare: '희귀', epic: '영웅', legendary: '전설' }[rar]) + ' · ' + H.leftState.cls + '/' + H.leftState.gender;
+    const badge = $('badgeL');
+    badge.textContent = rar + (H.leftState.element ? ' + ' + H.leftState.element : '');
+    badge.className = 'badge ' + (rar === 'legendary' ? 'legendary' : 'common');
+    const d = viewerL.debug();
+    const fl = p && p.flame && p.flame.active ? ('무기 화염 ' + p.flame.preset + ' · 강도 ' + p.flame.intensity) : '무기 화염 없음';
+    const au = p && p.trigger && p.trigger.active ? ('오라 ' + p.trigger.auraElement + ' · 강도 ' + p.trigger.intensity) : '오라 없음';
+    $('subL').innerHTML = '<b>' + describePlan(p) + '</b><br>' + fl + ' · ' + au + (d.proportions ? ' · 비율 ' + d.proportions.headRatio + '등신(머리 ' + d.proportions.preset.headScale + '배)' : '');
+  }
+  function paintR(p) {
+    const d = viewerR.debug();
+    $('subR').innerHTML = '<b>' + describePlan(p) + '</b><br>' +
+      (p.flame.active ? '무기 화염 ' + p.flame.preset + ' · 강도 ' + p.flame.intensity : '무기 화염 없음') + ' · ' +
+      (p.trigger.active ? '오라 ' + p.trigger.auraElement + ' · 강도 ' + p.trigger.intensity : '오라 없음') +
+      (d.proportions ? ' · 비율 ' + d.proportions.headRatio + '등신' : '');
+  }
+
+  function applyL() {
+    const spec = leftSpec();
+    const p = viewerL.applyEquipment(spec);
+    H.specL = spec; H.planL = p;
+    paintL(p);
+    viewerL.step(1 / 60);
+    return p;
+  }
+  const RIGHT_SPEC = {
+    classId: 'warrior', gender: 'M',
+    head: { style: 'crown', rarity: 'legendary', element: 'flame' },
+    torso: { style: 'paladin', rarity: 'legendary', element: 'flame' },
+    handR: { style: 'greatsword', rarity: 'legendary', element: 'flame' },
+    handL: { style: 'shield', rarity: 'legendary', element: 'flame', auraTrigger: false },
+  };
+  function applyR(spec) {
+    const s = spec || RIGHT_SPEC;
+    const p = viewerR.applyEquipment(s);
+    H.specR = s; H.planR = p;
+    paintR(p);
+    viewerR.step(0.42);
+    return p;
+  }
+  H.applyL = applyL; H.applyR = applyR;
+  H.setL = (s) => { H.leftState = Object.assign({}, H.leftState, s); syncControls(); return applyL(); };
+  H.setR = (spec) => applyR(spec);
+  H.applyRBag = (loadout) => { const p = viewerR.applyBagLoadout(loadout); H.planR = p; paintR(p); viewerR.step(1 / 60); return p; };
+
+  function syncControls() {
+    $('selCls').value = H.leftState.cls; $('selGender').value = H.leftState.gender;
+    $('selRarity').value = H.leftState.rarity; $('selHandR').value = H.leftState.handR;
+    $('selElement').value = H.leftState.element || '';
+  }
+  $('selCls').onchange = (e) => { H.leftState.cls = e.target.value; applyL(); };
+  $('selGender').onchange = (e) => { H.leftState.gender = e.target.value; applyL(); };
+  $('selRarity').onchange = (e) => { H.leftState.rarity = e.target.value; applyL(); };
+  $('selHandR').onchange = (e) => { H.leftState.handR = e.target.value; applyL(); };
+  $('selElement').onchange = (e) => { H.leftState.element = e.target.value; applyL(); };
+  let autoOn = false;
+  $('btnAuto').onclick = () => { autoOn = !autoOn; viewerL.setAutoRotate(autoOn); viewerR.setAutoRotate(autoOn); $('btnAuto').textContent = '자동 회전: ' + (autoOn ? '켜짐' : '꺼짐'); };
+
+  applyL();
+  applyR();
+  viewerL.render(); viewerR.render();
+
+  H.step = (n, dt) => {
+    const d = dt || 1 / 60;
+    for (let i = 0; i < (n || 1); i++) { viewerL.step(d); viewerR.step(d); }
+    return { L: viewerL.debug(), R: viewerR.debug() };
+  };
+  H.start = () => { viewerL.start(); viewerR.start(); };
+  H.stop = () => { viewerL.stop(); viewerR.stop(); };
+  H.setYaw = (which, rad) => { const v = which === 'R' ? viewerR : viewerL; v.setYaw(rad); v.step(0); return v.getYaw(); };
+
+  /* ── QA: 오라 on/off 시 머리(얼굴) 픽셀 차이(maxHeadDiff) 실측 ── */
+  H.measureHeadDiff = (which) => {
+    const v = which === 'R' ? viewerR : viewerL;
+    const aura = v.getAura();
+    if (!aura) return { hasAura: false, diff: 0 };
+    const aux = document.createElement('canvas'); aux.width = v.canvas.width; aux.height = v.canvas.height;
+    const g = aux.getContext('2d', { willReadFrequently: true });
+    const head = v.hero.inst.rig.nodes.Head;
+    v.pivot.rotation.y = v.getYaw(); v.renderer.render(v.scene, v.camera);
+    const w = new THREE.Vector3(); head.getWorldPosition(w); w.y += 0.06; w.project(v.camera);
+    const cx = Math.round((w.x * 0.5 + 0.5) * aux.width), cy = Math.round((1 - (w.y * 0.5 + 0.5)) * aux.height);
+    const r = 10, size = r * 2 + 1;
+    const read = () => { g.clearRect(0, 0, aux.width, aux.height); g.drawImage(v.canvas, 0, 0); return g.getImageData(cx - r, cy - r, size, size).data; };
+    v.renderer.render(v.scene, v.camera); const on = read();
+    aura.group.visible = false; v.renderer.render(v.scene, v.camera); const off = read();
+    aura.group.visible = true; v.renderer.render(v.scene, v.camera);
+    let s = 0; for (let i = 0; i < on.length; i += 4) s += Math.abs(on[i] - off[i]) + Math.abs(on[i + 1] - off[i + 1]) + Math.abs(on[i + 2] - off[i + 2]);
+    return { hasAura: true, element: aura.element, px: [cx, cy], radius: r, diff: Math.round((s / ((on.length / 4) * 3)) * 1000) / 1000 };
+  };
+
+  /* ── QA: 임시 뷰어 dispose 1회 해제 ── */
+  H.testDispose = () => {
+    const host = document.createElement('div');
+    host.style.cssText = 'position:absolute;left:-9999px;top:0;width:200px;height:240px;';
+    document.body.appendChild(host);
+    const v = createEquipViewer3D({ container: host, width: 200, height: 240, autoRotate: false, autoStart: false, maxPixelRatio: 1, preserveDrawingBuffer: true });
+    const plan = v.applyEquipment(RIGHT_SPEC);
+    v.step(1 / 60);
+    const before = v.debug();
+    const d1 = v.dispose();
+    const after1 = v.debug();
+    const d2 = v.dispose();
+    host.remove();
+    return { planOk: plan.ok, before, d1, after1: { memory: after1.memory, disposeCalls: after1.disposeCalls, disposed: after1.disposed }, d2 };
+  };
+
+  H.ok = true;
+} catch (e) {
+  showErr(e);
+}
+</script>
+</body>
+</html>
