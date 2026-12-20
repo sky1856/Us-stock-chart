@@ -55,6 +55,22 @@ ok(!planEncounter({ ...base, rng: () => -0.1 }).ok, 'negative rng rejected');
 ok(!planEncounter({ ...base, rng: () => { throw new Error('x'); } }).ok, 'throwing rng rejected');
 ok(!planEncounter({ ...base, rng: 0.01 }).ok, 'numeric rng rejected');
 ok(!planEncounter(null).ok && !planEncounter([base]).ok, 'non-object input rejected');
+
+// DOT counterexample: trigger interval must map onto the full reward range.
+// altar_of_cursed_salt: spawnChancePct 6, silver 40..90.
+const atRoll = (r) => planEncounter({ ...base, rng: () => r });
+ok(atRoll(0).reward.silver === 40, 'trigger lower bound pays silverMin 40');
+ok(atRoll(0.059999999).reward.silver === 90, 'trigger upper bound pays silverMax 90');
+ok(atRoll(0.03).reward.silver === 65, 'trigger midpoint pays mid-range 65');
+ok(!atRoll(0.06).triggered && atRoll(0.06).reward === null, 'roll at chance bound does not trigger');
+for (const e of FIELD_EVENTS) {
+  const lo = planEncounter({ eventId: e.id, zoneId: e.zoneIds[0], playerLevel: e.minLevel, receiptId: 'rcpt-lo', processedReceiptIds: [], rng: () => 0 });
+  const hi = planEncounter({ eventId: e.id, zoneId: e.zoneIds[0], playerLevel: e.minLevel, receiptId: 'rcpt-hi', processedReceiptIds: [], rng: () => e.spawnChancePct / 100 - 1e-9 });
+  ok(lo.triggered && lo.reward.silver === e.reward.silverMin, `${e.id} lower bound = silverMin`);
+  ok(hi.triggered && hi.reward.silver === e.reward.silverMax, `${e.id} upper bound = silverMax`);
+}
+ok(!planEncounter({ ...base, rng: () => Infinity }).ok, 'Infinity rng rejected, no substitute payout');
+ok(!planEncounter({ ...base, rng: () => '0.01' }).ok, 'string rng rejected, no substitute payout');
 ok(!planEncounter({ ...base, get eventId() { throw new Error('x'); } }).ok, 'throwing getter input rejected');
 
 // catalog counterexamples (DOT-style)

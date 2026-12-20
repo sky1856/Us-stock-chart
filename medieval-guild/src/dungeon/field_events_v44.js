@@ -311,9 +311,14 @@ export function planEncounter(input) {
   const triggered = roll * 100 < ev.spawnChancePct;
   if (!triggered) return { ok: true, triggered: false, duplicate: false, reward: null, receiptId };
 
-  // Deterministic reward inside caps, derived from the same roll.
+  // Reward draw is separated from the trigger draw by normalizing the
+  // triggered interval [0, spawnChancePct/100) back to [0, 1). Using the raw
+  // roll here would compress rewards to the bottom of the range (e.g. a 6%
+  // event could only ever pay silverMin..silverMin+3 of a 40..90 range).
+  // roll=0 pays silverMin; roll just below the trigger bound pays silverMax.
+  const rewardRoll = Math.min(roll / (ev.spawnChancePct / 100), 1 - Number.EPSILON);
   const span = ev.reward.silverMax - ev.reward.silverMin;
-  const silver = ev.reward.silverMin + Math.floor(roll * (span + 1));
+  const silver = ev.reward.silverMin + Math.floor(rewardRoll * (span + 1));
   return {
     ok: true, triggered: true, duplicate: false, receiptId,
     eventId: ev.id, type: ev.type, zoneId,
