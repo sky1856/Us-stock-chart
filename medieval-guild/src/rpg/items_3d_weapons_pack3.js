@@ -21,6 +21,26 @@ export const SOCKETS = Object.freeze([
 ]);
 
 export const GRADES = Object.freeze(['rare', 'legendary']);
+
+// 공통 무기 타입·스무딩 태그 목록 (미등록 값은 검증 거부)
+export const WEAPON_TYPES = Object.freeze([
+  'greatsword', 'halberd', 'longbow', 'crossbow',
+  'staff', 'twin_daggers', 'warhammer', 'wand',
+]);
+export const SMOOTH_TAGS = Object.freeze([
+  'bladeEdge', 'pauldron', 'helmetDome', 'kitPine', 'kitMoss', 'kitRock',
+]);
+// 타입별 손/소켓 조합: 한손은 보조 소켓 없음, 쌍단검만 양손 소켓 필수
+export const WEAPON_TYPE_RULES = Object.freeze({
+  greatsword: Object.freeze({ hands: 2, socket: 'R_SwordSocket', secondarySocket: null }),
+  halberd: Object.freeze({ hands: 2, socket: 'R_SwordSocket', secondarySocket: null }),
+  longbow: Object.freeze({ hands: 2, socket: 'L_ShieldSocket', secondarySocket: null }),
+  crossbow: Object.freeze({ hands: 2, socket: 'R_SwordSocket', secondarySocket: null }),
+  staff: Object.freeze({ hands: 2, socket: 'R_SwordSocket', secondarySocket: null }),
+  twin_daggers: Object.freeze({ hands: 2, socket: 'R_SwordSocket', secondarySocket: 'L_ShieldSocket' }),
+  warhammer: Object.freeze({ hands: 1, socket: 'R_SwordSocket', secondarySocket: null }),
+  wand: Object.freeze({ hands: 1, socket: 'R_SwordSocket', secondarySocket: null }),
+});
 export const ELEMENTS = Object.freeze(['warrior', 'archer', 'mage', 'assassin', 'none']);
 
 const part = (id, stdCode, tris, smoothTag) =>
@@ -146,13 +166,21 @@ export function validateWeapon(w) {
   if (!isSafeId(w.id)) errors.push('id:invalid');
   if (typeof w.nameKo !== 'string' || !w.nameKo) errors.push('nameKo:invalid');
   if (typeof w.nameEn !== 'string' || !w.nameEn) errors.push('nameEn:invalid');
-  if (!isSafeId(w.type)) errors.push('type:invalid');
+  if (!WEAPON_TYPES.includes(w.type)) errors.push('type:unregistered');
   if (!GRADES.includes(w.grade)) errors.push('grade:invalid');
   if (w.hands !== 1 && w.hands !== 2) errors.push('hands:invalid');
   if (!SOCKETS.includes(w.socket)) errors.push('socket:unknown');
   if (w.secondarySocket !== null && w.secondarySocket !== undefined) {
     if (!SOCKETS.includes(w.secondarySocket)) errors.push('secondarySocket:unknown');
     if (w.secondarySocket === w.socket) errors.push('secondarySocket:duplicate');
+  }
+  // 손/소켓 조합 검사 (타입 규칙과 정확히 일치해야 함)
+  if (WEAPON_TYPES.includes(w.type)) {
+    const rule = WEAPON_TYPE_RULES[w.type];
+    if (w.hands !== rule.hands) errors.push('hands:type-mismatch');
+    if (w.socket !== rule.socket) errors.push('socket:type-mismatch');
+    const secondary = w.secondarySocket === undefined ? null : w.secondarySocket;
+    if (secondary !== rule.secondarySocket) errors.push('secondarySocket:type-mismatch');
   }
   if (!Array.isArray(w.parts) || w.parts.length === 0) {
     errors.push('parts:not-nonempty-array');
@@ -167,7 +195,7 @@ export function validateWeapon(w) {
       if (!STD_CODES.includes(p.stdCode)) errors.push(`parts[${i}].stdCode:unknown`);
       if (!isFinitePositive(p.tris) || !Number.isInteger(p.tris)) errors.push(`parts[${i}].tris:invalid`);
       if (p.smoothTag !== null && p.smoothTag !== undefined
-        && (typeof p.smoothTag !== 'string' || !p.smoothTag)) errors.push(`parts[${i}].smoothTag:invalid`);
+        && !SMOOTH_TAGS.includes(p.smoothTag)) errors.push(`parts[${i}].smoothTag:unregistered`);
     }
   }
   if (!isPlain(w.lod)) errors.push('lod:not-plain-object');

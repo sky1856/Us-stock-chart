@@ -1,6 +1,6 @@
 // MM1 QA — node medieval-guild/qa/test_items_3d_weapons_pack3.js
 import {
-  WEAPONS_PACK3, STD_CODES, SOCKETS, VERIFICATION_LEVELS,
+  WEAPONS_PACK3, STD_CODES, SOCKETS, VERIFICATION_LEVELS, WEAPON_TYPES, SMOOTH_TAGS,
   validateWeapon, validatePack, getWeapon, planEquip,
 } from '../src/rpg/items_3d_weapons_pack3.js';
 
@@ -80,6 +80,27 @@ const w10 = clone(WEAPONS_PACK3[0]); w10.secondarySocket = w10.socket;
 ok(!validateWeapon(w10).ok, 'duplicate secondary socket rejected');
 const w11 = clone(WEAPONS_PACK3[0]); w11.parts[0].tris += 1;
 ok(!validateWeapon(w11).ok, 'tris sum mismatch rejected');
+
+// 닷 반례: 미등록 타입·태그, 손/소켓 조합
+const byType = (type) => clone(WEAPONS_PACK3.find((w) => w.type === type));
+const r1 = byType('wand'); r1.type = 'laser_gun';
+ok(!validateWeapon(r1).ok, 'unregistered type rejected');
+const r2 = byType('wand'); r2.parts[0].smoothTag = 'unknownTag';
+ok(!validateWeapon(r2).ok, 'unregistered smoothTag rejected');
+const r3 = byType('wand'); r3.secondarySocket = 'L_ShieldSocket';
+ok(!validateWeapon(r3).ok, 'one-hand wand secondary socket rejected');
+const r4 = byType('twin_daggers'); r4.secondarySocket = null;
+ok(!validateWeapon(r4).ok, 'twin daggers missing secondary socket rejected');
+const r5 = byType('warhammer'); r5.secondarySocket = 'L_ShieldSocket';
+ok(!validateWeapon(r5).ok, 'one-hand warhammer secondary socket rejected');
+const r6 = byType('wand'); r6.hands = 2;
+ok(!validateWeapon(r6).ok, 'wand hands mismatch rejected');
+const r7 = byType('longbow'); r7.socket = 'R_SwordSocket';
+ok(!validateWeapon(r7).ok, 'longbow socket mismatch rejected');
+const r8 = byType('greatsword'); r8.secondarySocket = 'L_ShieldSocket';
+ok(!validateWeapon(r8).ok, 'greatsword secondary socket rejected');
+ok(WEAPONS_PACK3.every((w) => WEAPON_TYPES.includes(w.type)), 'all types registered');
+ok(WEAPONS_PACK3.every((w) => w.parts.every((p) => p.smoothTag === null || SMOOTH_TAGS.includes(p.smoothTag))), 'all smoothTags registered');
 
 console.log(`MM1 QA: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
