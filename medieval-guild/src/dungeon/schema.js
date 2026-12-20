@@ -248,7 +248,16 @@ export function normalizeDungeon(d) {
   const mm = d.materials && typeof d.materials === 'object' ? d.materials : {};
   const fcs = d.floorClears && typeof d.floorClears === 'object' ? d.floorClears : {};
   out.floorClears = { 1: Math.max(0, Math.floor(Number(fcs[1]) || 0)), 2: Math.max(0, Math.floor(Number(fcs[2]) || 0)), 3: Math.max(0, Math.floor(Number(fcs[3]) || 0)) };
-  out.bossFirstKillLegendary = d.bossFirstKillLegendary === true;
+  // Dot #199 리뷰 1 — 구세이브 이관: "세이브 최초 아즈고라스 처치 1회만 전설 보장" 기준.
+  // 플래그가 없는 구세이브라도 3층 보스 처치 흔적(처치 횟수·보스 처치 수·3층 정화·엔딩 비트·보스 격파 원정)이 있으면
+  // 이미 최초 보장을 받은 것으로 보고 true 로 이관한다(업데이트 후 첫 재도전에 전설을 한 번 더 확정 지급하지 않는다).
+  // 새 스키마의 명시적 false(신규 세이브·구세이브 미처치)는 그대로 false 를 유지한다.
+  const legacyStory = d.story && typeof d.story === 'object' ? d.story : {};
+  const legacyBossDefeated = out.clears > 0 || out.bossKills > 0 || out.floorClears[3] > 0
+    || (Array.isArray(legacyStory.seen) && legacyStory.seen.includes('ending_cleanse'))
+    || (Array.isArray(legacyStory.unseen) && legacyStory.unseen.includes('ending_cleanse'))
+    || !!(d.activeRun && typeof d.activeRun === 'object' && d.activeRun.bossDefeated === true);
+  out.bossFirstKillLegendary = d.bossFirstKillLegendary === true || (d.bossFirstKillLegendary !== false && legacyBossDefeated);
   out.materials = {};
   for (const id of MATERIAL_IDS) out.materials[id] = Math.max(0, Math.floor(Number(mm[id]) || 0));
   const gg = d.gems && typeof d.gems === 'object' ? d.gems : {};

@@ -17,6 +17,7 @@ import * as Save from '../src/save.js';
 import { SAVE_KEY } from '../src/state.js';
 import { createRng } from '../src/rng.js';
 import { applyContinue } from '../src/resume.js';
+import { simulateFloor1 } from './dungeon_floor_sim.js';
 
 export async function runDungeonTests() {
   const [balance, content] = await Promise.all([
@@ -3065,6 +3066,185 @@ export async function runDungeonTests() {
     let oldSurvived = 0;
     for (let seed = 1; seed <= 24; seed++) if (simSolo(seed, 150, 4).survived) oldSurvived += 1;
     ok(oldSurvived < 24, '구 스탯(150/4)은 일부 시드에서 쓰러진다: ' + oldSurvived + '/24 생존 — 보강 전에는 버티기 어려움');
+  });
+
+  /* ══════════════════════════════════════════════════════════
+   * Dot #199 리뷰 반영 (2026-12-20) — ① 구세이브 최초 보스 처치 전설 보장 마이그레이션
+   *                                   ② 신캐 4직업 실제 전투 로직 1층 정화 시간·사망·물약 계측
+   *                                   ③ 1층 진행 중 구세이브 이어하기 → 정화·다음 층 진행
+   * ══════════════════════════════════════════════════════════ */
+  test('BL9 구세이브 최초 보스 처치 전설 보장 마이그레이션 — 신규 false · 구세이브 미처치 false · 구세이브 처치 완료 true · 재접속 유지', () => {
+    // ① 신규 세이브 — 플래그는 false, 정규화해도 false
+    const dgNew = Schema.createDungeonState();
+    eq(dgNew.bossFirstKillLegendary, false, '신규 세이브 기본 false');
+    eq(Schema.normalizeDungeon(dgNew).bossFirstKillLegendary, false, '신규 세이브 정규화 false');
+    // ② 구세이브 미처치 — 새 필드가 없는 구세이브(1층에서 3마리만 처치) → false, floorClears 기본값
+    let sTodo = go(fresh(20301), { type: 'ENTER_DUNGEON' }).s;
+    for (let i = 0; i < 3; i += 1) sTodo = go(sTodo, { type: 'DUNGEON_KILL', enemyType: 'skeleton_warrior', killId: 'bl9-todo-' + i }).s;
+    const rawTodo = JSON.parse(JSON.stringify(sTodo.rpg.dungeon));
+    delete rawTodo.floorClears; delete rawTodo.bossFirstKillLegendary;
+    const normTodo = Schema.normalizeDungeon(rawTodo);
+    eq(normTodo.bossFirstKillLegendary, false, '② 구세이브 미처치 — false');
+    eq(normTodo.floorClears[1] + normTodo.floorClears[2] + normTodo.floorClears[3], 0, '② 구세이브 floorClears 기본 0');
+    // ②-b 구세이브 미처치에서 첫 아즈고라스 처치 → 전설 확정 1회 보장 + 플래그 true
+    {
+      let sm = JSON.parse(JSON.stringify(sTodo)); sm.rpg.dungeon = normTodo;
+      sm = go(sm, { type: 'DUNGEON_TO_VILLAGE' }).s;
+      sm = go(sm, { type: 'DUNGEON_WARP', floor: 3 }).s;
+      sm = go(sm, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'bl9-todo-boss1' }).s;
+      eq(sm.rpg.dungeon.bossFirstKillLegendary, true, '②-b 구세이브 미처치 — 첫 처치 보장 사용');
+      ok(sm.rpg.dungeon.activeRun.pendingDrops.some((d) => d.grade === 'legendary'), '②-b 구세이브 미처치 — 첫 처치 전설 확정');
+    }
+    // ③ 구세이브 처치 완료 — 실제 3층 레이드 승리 세이브에서 새 필드를 지우면(구세이브 모양) true 로 이관
+    let sClear = go(fresh(20302), { type: 'ENTER_DUNGEON', raid: true }).s;
+    sClear = go(sClear, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'bl9-clear-boss' }).s;
+    sClear = go(sClear, { type: 'DUNGEON_VICTORY' }).s;
+    eq(sClear.rpg.dungeon.clears, 1, '전제 — 아즈고라스 처치 1회');
+    const rawClear = JSON.parse(JSON.stringify(sClear.rpg.dungeon));
+    delete rawClear.floorClears; delete rawClear.bossFirstKillLegendary;
+    const normClear = Schema.normalizeDungeon(rawClear);
+    eq(normClear.bossFirstKillLegendary, true, '③ 구세이브 처치 완료 — true 로 이관');
+    // 처치 흔적 각각 단독으로도 true (실제 세이브에 남는 필드 전수)
+    const only = (patch) => { const d = JSON.parse(JSON.stringify(rawTodo)); Object.assign(d, patch); return Schema.normalizeDungeon(d).bossFirstKillLegendary; };
+    eq(only({ clears: 1 }), true, '흔적 clears>0');
+    eq(only({ bossKills: 1 }), true, '흔적 bossKills>0');
+    eq(only({ floorClears: { 1: 0, 2: 0, 3: 1 } }), true, '흔적 floorClears[3]>0');
+    eq(only({ story: { seen: ['ending_cleanse'], choices: {}, unseen: [] } }), true, '흔적 story.seen ending_cleanse');
+    eq(only({ story: { seen: [], choices: {}, unseen: ['ending_cleanse'] } }), true, '흔적 story.unseen ending_cleanse');
+    eq(only({ activeRun: { id: 'bl9-run', floor: 3, bossDefeated: true, victory: false } }), true, '흔적 activeRun.bossDefeated');
+    eq(only({}), false, '흔적 없음 — false');
+    // 새 스키마의 명시적 false 는 유지(신규 세이브 불변)
+    eq(Schema.normalizeDungeon({ ...rawClear, bossFirstKillLegendary: false }).bossFirstKillLegendary, false, '명시적 false 유지');
+    // ③-b 이관된 구세이브 재도전 — 최초 보장을 다시 주지 않는다(18% 확률만): 반복 처치 20회 중 비(非)전설 드롭 존재
+    {
+      let sr = JSON.parse(JSON.stringify(sClear)); sr.rpg.dungeon = JSON.parse(JSON.stringify(normClear));
+      sr = go(sr, { type: 'DUNGEON_TO_VILLAGE' }).s;
+      sr = go(sr, { type: 'DUNGEON_WARP', floor: 3 }).s;
+      let rare = 0, legend = 0;
+      for (let i = 0; i < 20; i += 1) {
+        sr = go(sr, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'bl9-mig-re-' + i }).s;
+        const drops = sr.rpg.dungeon.activeRun.pendingDrops;
+        const g = drops[drops.length - 1].grade;
+        if (g === 'legendary') legend += 1; else rare += 1;
+        sr.rpg.dungeon.activeRun.pendingDrops = [];
+      }
+      ok(rare >= 1, '이관된 구세이브 재도전은 전설 확정이 반복되지 않음(비전설 ' + rare + '·전설 ' + legend + '/20)');
+      ok(legend >= 1 && legend <= 12, '이관 후에도 보스 전설 확률(18%) 유지: ' + legend + '/20');
+      eq(sr.rpg.dungeon.bossFirstKillLegendary, true, '재도전 후에도 플래그 true 유지');
+    }
+    // ④ 재접속 후 유지 — Save → Load → normalizeDungeon(그리고 이어하기)에서 그대로
+    cleanSaveSlots();
+    try {
+      const stMig = JSON.parse(JSON.stringify(sClear)); stMig.rpg.dungeon = JSON.parse(JSON.stringify(normClear));
+      Save.save(stMig);
+      const reloadMig = Save.load();
+      eq(Schema.normalizeDungeon(reloadMig.rpg.dungeon).bossFirstKillLegendary, true, '④ 구세이브 처치 완료 — 재접속 후 true 유지');
+      const contMig = applyContinue(reloadMig, () => fresh(20302).rpg, ctx);
+      eq(contMig.rpg.dungeon.bossFirstKillLegendary, true, '④ 이어하기(거점 마을 복귀) 후에도 true 유지');
+      eq(Schema.normalizeDungeon(Schema.normalizeDungeon(normClear)).bossFirstKillLegendary, true, '이관 멱등(두 번 정규화해도 true)');
+      // 신규 세이브 — 재접속 후 false 유지
+      const stNew = fresh(20303); stNew.rpg.heroClass = 'warrior';
+      Save.save(stNew); const reloadNew = Save.load();
+      eq(Schema.normalizeDungeon(reloadNew.rpg.dungeon).bossFirstKillLegendary, false, '④ 신규 세이브 — 재접속 후 false 유지');
+      // 구세이브 미처치 — 재접속 후 false 유지, 이후 첫 처치에서 보장 1회
+      const stTodo = JSON.parse(JSON.stringify(sTodo)); stTodo.rpg.dungeon = JSON.parse(JSON.stringify(normTodo));
+      Save.save(stTodo); const reloadTodo = Save.load();
+      let sm2 = reloadTodo; sm2 = go(sm2, { type: 'DUNGEON_TO_VILLAGE' }).s;
+      sm2 = go(sm2, { type: 'DUNGEON_WARP', floor: 3 }).s;
+      sm2 = go(sm2, { type: 'DUNGEON_KILL', enemyType: 'azgorath', killId: 'bl9-todo-boss2' }).s;
+      eq(Schema.normalizeDungeon(reloadTodo.rpg.dungeon).bossFirstKillLegendary, false, '④ 구세이브 미처치 — 재접속 후 false 유지');
+      eq(sm2.rpg.dungeon.bossFirstKillLegendary, true, '④ 재접속 후 첫 처치에서 보장 사용');
+      ok(sm2.rpg.dungeon.activeRun.pendingDrops.some((d) => d.grade === 'legendary'), '④ 재접속 후 첫 처치 전설 확정');
+    } finally { cleanSaveSlots(); }
+  });
+  test('BL10 신캐 4직업 실제 전투 로직 1층 정화 — 진입→18마리 정화 시간·사망·물약 사용 계측(hunt=본편 자동사냥 규칙 · basic=기본 공격만)', () => {
+    // 계측 결과(2026-12-20 · 시드 7/21/42): hunt 7.8~12.1초 · basic 13.1~25.5초, 4직업 전부 생존·정화 성공, HP 물약 basic에서 최대 1회.
+    //   → 120초 초과·직업 사망 없음 → 주인공 기본 공격력(16)·1층 스켈레톤 HP 는 보정하지 않고 유지한다(리뷰 2 보정 조건 미해당).
+    const table = {};
+    const CLASS_KO = { warrior: '전사', mage: '마법사', rogue: '암살자', ranger: '궁수' };
+    const seeds = [7, 21, 42];
+    for (const cls of Rules.HERO_CLASS_ORDER) {
+      for (const policy of ['hunt', 'basic']) {
+        const rows = [];
+        for (const seed of seeds) {
+          const r = simulateFloor1(ctx, { cls, seed, policy });
+          const tag = CLASS_KO[cls] + '(' + cls + ')/' + policy + ' 시드 ' + seed;
+          ok(r.cleared, tag + ' 1층 정화 실패 — 생존 ' + r.survived + ' 처치 ' + r.kills + '/' + Rules.floorClearTarget(1) + ' ' + r.timeSec + '초');
+          ok(r.survived, tag + ' 사망 — ' + r.timeSec + '초 처치 ' + r.kills);
+          ok(r.timeSec > 0 && r.timeSec <= 120, tag + ' 1층 정화 시간 120초 초과: ' + r.timeSec + '초');
+          // FSM 검증 — 층 정화·층별 정화 횟수·전리품·원정 계측(피격·물약)이 실제 전투 기록과 일치
+          const run = r.state.rpg.dungeon.activeRun;
+          eq(run.killed, Rules.floorClearTarget(1), tag + ' 처치 수 = 1층 정화 목표 18');
+          eq(run.floorCleared, true, tag + ' floorCleared');
+          eq(r.floorClears1, 1, tag + ' floorClears[1] 증가 1회');
+          eq(r.state.rpg.dungeon.kills, Rules.floorClearTarget(1), tag + ' 누적 처치 18');
+          ok(r.pendingDrops > 0, tag + ' 전리품 드롭 기록');
+          eq(r.runPotions, r.potionsUsed, tag + ' FSM 물약 사용 계측 일치');
+          eq(r.runHits, r.hitsTaken, tag + ' FSM 피격 계측 일치');
+          // 정화 후 다음 층 진행 가능
+          const down = reduce(r.state, { type: 'DUNGEON_DESCEND' }, ctx);
+          ok(down.ok, tag + ' 정화 후 2층 하강 거부: ' + (down.reason || ''));
+          eq(down.state.rpg.dungeon.activeRun.floor, 2, tag + ' 2층 진입');
+          rows.push({ seed, timeSec: r.timeSec, survived: r.survived, potionsUsed: r.potionsUsed, hpPotionsUsed: r.hpPotionsUsed, mpPotionsUsed: r.mpPotionsUsed, hitsTaken: r.hitsTaken, hpLeft: r.hp, maxHp: r.maxHp, level: r.level });
+        }
+        table[cls + '/' + policy] = rows;
+      }
+    }
+    // 기본 공격만으로도 1층 18마리(총 HP 1,904)가 한두 방에 사라지지 않는다 — 기본 공격 템포 하한(10초 이상)
+    for (const cls of Rules.HERO_CLASS_ORDER) {
+      const minSec = Math.min(...table[cls + '/basic'].map((r) => r.timeSec));
+      ok(minSec >= 10, CLASS_KO[cls] + ' 기본 공격만 1층 정화 ' + minSec + '초 — 1층 18마리 템포가 너무 짧음');
+    }
+    if (typeof window !== 'undefined') window.__BL10 = table;
+  });
+  test('BL11 1층 진행 중 구세이브 이어하기 — 구세이브 저장→이어하기·직접 정규화 모두 오류 없이 1층 정화·2층 진행', () => {
+    cleanSaveSlots();
+    try {
+      // 구세이브(적 수 변경 전) 모양: 새 필드 없음, 1층에서 5마리 처치(e1..e5) 후 중단
+      let s = go(fresh(20311), { type: 'ENTER_DUNGEON' }).s;
+      const runId0 = s.rpg.dungeon.activeRun.id;
+      for (let i = 0; i < 5; i += 1) {
+        s = go(s, { type: 'DUNGEON_KILL', enemyType: Rules.FLOORS[0].spawns[i].type, killId: runId0 + ':1:e' + (i + 1) }).s;
+      }
+      eq(s.rpg.dungeon.activeRun.killed, 5, '전제 — 구세이브 1층 5마리 처치');
+      const kBefore = s.rpg.dungeon.kills;
+      const legacy = JSON.parse(JSON.stringify(s));
+      delete legacy.rpg.dungeon.floorClears; delete legacy.rpg.dungeon.bossFirstKillLegendary;
+      legacy.rpg.heroClass = 'warrior';
+      // ① 이어하기(Save → applyContinue) — 거점 마을로 안전 복귀, 진행·누적 처치 보존, 새 필드는 기본값
+      Save.save(legacy);
+      const cont = applyContinue(Save.load(), () => fresh(20311).rpg, ctx);
+      eq(cont.phase, 'DUNGEON', '이어하기 후 던전 페이즈');
+      eq(cont.rpg.dungeon.activeRun.floor, 0, '이어하기 후 거점 마을 복귀');
+      eq(cont.rpg.dungeon.kills, kBefore, '이어하기 — 누적 처치 보존');
+      const contNorm = Schema.normalizeDungeon(cont.rpg.dungeon);
+      eq(contNorm.bossFirstKillLegendary, false, '이어하기 — 미처치 세이브 최초 보장 미사용');
+      eq(contNorm.floorClears[1], 0, '이어하기 — floorClears 기본 0');
+      // 마을 포탈로 1층 재진입 → 실제 전투(자동사냥 규칙)로 18마리 정화 → 2층 하강
+      const warp = go(cont, { type: 'DUNGEON_WARP', floor: 1 });
+      eq(warp.s.rpg.dungeon.activeRun.floor, 1, '1층 재진입');
+      eq(warp.s.rpg.dungeon.bossFirstKillLegendary, false, '1층 재진입 — 최초 보장 미사용 유지');
+      const r1 = simulateFloor1(ctx, { cls: 'warrior', seed: 20311, policy: 'hunt', state: warp.s });
+      ok(r1.cleared && r1.survived, '이어하기 후 1층 정화 — ' + r1.timeSec + '초 생존 ' + r1.survived + ' 처치 ' + r1.kills + ' 거부 ' + r1.rejectedKills);
+      eq(r1.state.rpg.dungeon.activeRun.floorCleared, true, '이어하기 후 floorCleared');
+      eq(r1.floorClears1, 1, '이어하기 후 floorClears[1] = 1');
+      const down1 = reduce(r1.state, { type: 'DUNGEON_DESCEND' }, ctx);
+      ok(down1.ok, '이어하기 후 2층 하강 거부: ' + (down1.reason || ''));
+      eq(down1.state.rpg.dungeon.activeRun.floor, 2, '이어하기 후 2층 진입');
+      // ② 구세이브 진행 중 원정을 직접 정규화해 그대로 잇는 경우 — 구 killedIds(e1..e5) 와 새 적 id 가 겹쳐도 오류 없이 정화
+      const direct = JSON.parse(JSON.stringify(legacy));
+      direct.rpg.dungeon = Schema.normalizeDungeon(JSON.parse(JSON.stringify(legacy.rpg.dungeon)));
+      eq(direct.rpg.dungeon.activeRun.floor, 1, '직접 정규화 — 1층 원정 유지');
+      eq(direct.rpg.dungeon.activeRun.killed, 5, '직접 정규화 — 처치 5 유지');
+      const r2 = simulateFloor1(ctx, { cls: 'warrior', seed: 20312, policy: 'hunt', state: direct });
+      ok(r2.cleared && r2.survived, '진행 중 구세이브 계속 — ' + r2.timeSec + '초 생존 ' + r2.survived + ' 처치 ' + r2.kills + ' 거부 ' + r2.rejectedKills);
+      eq(r2.state.rpg.dungeon.activeRun.killed, Rules.floorClearTarget(1), '구세이브 계속 — 처치 18 도달');
+      eq(r2.state.rpg.dungeon.activeRun.floorCleared, true, '구세이브 계속 — floorCleared');
+      eq(r2.floorClears1, 1, '구세이브 계속 — floorClears[1] = 1');
+      const down2 = reduce(r2.state, { type: 'DUNGEON_DESCEND' }, ctx);
+      ok(down2.ok, '구세이브 계속 — 2층 하강 거부: ' + (down2.reason || ''));
+      eq(down2.state.rpg.dungeon.activeRun.floor, 2, '구세이브 계속 — 2층 진입');
+    } finally { cleanSaveSlots(); }
   });
 
   const passed = results.filter((r) => r.ok).length;
