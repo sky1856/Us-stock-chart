@@ -9,6 +9,7 @@
 //  · 지오메트리 정점/인덱스/aDepth · 유니폼 대응 · update 무효 입력 무시 · setLights · dispose 정확히 1회(멱등)
 // 을 검증한다. 브라우저 WebGL2 실렌더·픽셀 비교는 qa/smoke_darkchoco_water_v47.py 담당.
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import W47, {
   MODULE_ID, MODULE_VERSION, WATER_PRESET_KEYS, WATER_PRESETS, DEFAULT_WATER_PRESET,
   SIZE_RANGE, SEGMENTS_RANGE, SEED_RANGE, MAX_LIGHTS, LIGHT_INTENSITY_RANGE, OPACITY_RANGE,
@@ -446,6 +447,46 @@ check('total created === 3 geometries / 3 materials (disposed)', created.geo.len
   const rb = b.dispose();
   check('dispose isolation: b later disposes cleanly', rb.disposed && rb.geometries === 1 && rb.materials === 1
     && b.geometry.disposeCount === 1 && b.material.disposeCount === 1 && created.geo.every((g) => g.disposeCount === 1));
+}
+
+/* ════════════════ 12. DOT 리뷰 반영 회귀 — dispose 예외 격리 · 보고서 보존 · 부모 씬 분리 ════════════════ */
+{
+  // Fake THREE: material.dispose() 예외에도 geometry·그룹 정리 계속 · 보고서 동일 반환 · 부모 씬 분리
+  const h = createRealisticWater(THREE, { preset: 'puddle', width: 3, length: 2.5, segmentsX: 10, segmentsZ: 10 });
+  const scene = new Group();
+  scene.add(h.group);
+  h.group.parent = scene; // Fake Obj 는 parent 를 추적하지 않으므로 수동 연결
+  h.material.dispose = () => { throw new Error('material dispose listener failed'); };
+  const rep = h.dispose();
+  check('회귀: 재질 dispose 예외에도 지오메트리 해제', rep.disposed === true && rep.materials === 0 && rep.errors >= 1 && h.geometry.disposeCount === 1 && rep.geometries === 1);
+  check('회귀: 재질 dispose 예외에도 그룹 비움 + 부모 씬 분리', h.group.children.length === 0 && h.isDisposed() === true && scene.children.length === 0);
+  const rep2 = h.dispose();
+  check('회귀: 예외 후에도 동일 동결 보고서 반환', rep2 === rep && Object.isFrozen(rep) && h.geometry.disposeCount === 1);
+}
+{
+  // Fake THREE: geometry.dispose() 예외에도 재질 정리 · 그룹 비움
+  const h = createRealisticWater(THREE, { preset: 'stream', width: 4, length: 4, segmentsX: 10, segmentsZ: 10 });
+  h.geometry.dispose = () => { throw new Error('geometry dispose failed'); };
+  const rep = h.dispose();
+  check('회귀: 지오메트리 dispose 예외에도 재질 해제 + 그룹 비움', rep.geometries === 0 && rep.materials === 1 && h.material.disposeCount === 1 && rep.errors >= 1 && h.group.children.length === 0 && h.isDisposed());
+  check('회귀: 지오메트리 예외 후 재호출 동일 보고서', h.dispose() === rep && Object.isFrozen(rep));
+}
+{
+  // 실제 THREE r147: material dispose 이벤트 리스너 예외 → geometry 해제 · 그룹 비움 · 부모 씬 분리 · 보고서 보존
+  const require = createRequire(import.meta.url);
+  const realThree = require('../tools/darkchoco-v4/vendor/three.min.js');
+  check('실제 THREE r147 로드', realThree.REVISION === '147');
+  const h = createRealisticWater(realThree, { preset: 'harbor', width: 8, length: 6, segmentsX: 16, segmentsZ: 12 });
+  const scene = new realThree.Scene();
+  scene.add(h.group);
+  let geoDisposed = 0;
+  h.geometry.addEventListener('dispose', () => { geoDisposed += 1; });
+  h.material.addEventListener('dispose', () => { throw new Error('material dispose listener boom'); });
+  const rep = h.dispose();
+  check('실제 THREE: material 리스너 예외에도 geometry dispose 이벤트 1회', geoDisposed === 1 && rep.geometries === 1 && rep.disposed === true);
+  check('실제 THREE: 그룹 메쉬 제거 · 부모 씬 분리 · isDisposed', h.group.children.length === 0 && h.group.parent === null && scene.children.length === 0 && h.isDisposed() === true);
+  check('실제 THREE: 보고서 동결 · 재호출 동일 보고서', Object.isFrozen(rep) && rep.errors >= 1 && h.dispose() === rep && geoDisposed === 1);
+  check('실제 THREE: dispose 후 update 무시', h.update(5) === 0 && h.uniforms.uTime.value === 0);
 }
 
 console.log(`\nWATER_V47 TESTS: ${pass} passed, ${fail} failed`);

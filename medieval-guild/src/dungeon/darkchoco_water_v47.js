@@ -20,7 +20,9 @@
 //   · 프리셋 3종 — 'puddle'(마을/돌바닥 고인 물: 잔잔한 거울빛·엷은 포말), 'stream'(필드 흐르는 개울: 흐름 방향으로
 //     길게 늘어진 잔물결·둑을 따라 굽이치는 수로·포말), 'harbor'(2막 항구/깊은 바다: 큰 너울·스웰·부두 물가 포말·태양 반짝임 길).
 //   · 좌표 규약: y=0 수면 평면, +Z가 프리셋의 흐름 방향(개울 하류), harbor 는 v=0(z=-length/2) 쪽이 해안/부두.
-//   · 자원 해제: geometry·material 을 레지스트리로 각 1회만 해제(멱등 dispose). group 비움 · 재호출 동일 보고서 반환.
+//   · 자원 해제: geometry·material 을 레지스트리로 각 1회만 해제(멱등 dispose). 재질·지오메트리·그룹 정리를
+//     단위별 try/catch 로 예외 격리해 하나가 던져도 나머지는 계속 정리하고, 마지막에 항상 동일한 동결 보고서를
+//     보존/반환. group 비움 + 부모 씬(parent)이 있으면 분리(빈 그룹 잔류 방지는 핸들 쪽이 책임짐).
 //   · 결정론: Math.random 없음 — 시드 해시 + 시간의 순수 함수. update(t) 는 NaN/음수/Infinity 무시.
 //   · r147 셰이더 출력: `#include <tonemapping_fragment>` + `#include <encodings_fragment>` 로
 //     렌더러의 ACESFilmicToneMapping·sRGBEncoding 에 맞춰 출력(다른 MeshStandardMaterial 과 같은 톤).
@@ -309,11 +311,27 @@ function makeDisposer(group, reg) {
       disposed = true;
       let geometries = 0;
       let materials = 0;
-      for (const m of reg.mats) { if (m && typeof m.dispose === 'function') { m.dispose(); materials += 1; } }
-      for (const g of reg.geos) { if (g && typeof g.dispose === 'function') { g.dispose(); geometries += 1; } }
-      if (group && typeof group.clear === 'function') group.clear();
-      else if (group && Array.isArray(group.children)) { while (group.children.length > 0) group.remove(group.children[group.children.length - 1]); }
-      report = Object.freeze({ disposed: true, geometries, materials });
+      let errors = 0;
+      // 단위별 예외 격리 — 재질 dispose 리스너가 던져도 지오메트리·그룹 정리는 계속한다.
+      for (const m of reg.mats) {
+        if (!m || typeof m.dispose !== 'function') continue;
+        try { m.dispose(); materials += 1; } catch (e) { errors += 1; }
+      }
+      for (const g of reg.geos) {
+        if (!g || typeof g.dispose !== 'function') continue;
+        try { g.dispose(); geometries += 1; } catch (e) { errors += 1; }
+      }
+      try {
+        if (group && typeof group.clear === 'function') group.clear();
+        else if (group && Array.isArray(group.children)) {
+          while (group.children.length > 0) group.remove(group.children[group.children.length - 1]);
+        }
+      } catch (e) { errors += 1; }
+      // 빈 그룹이 부모 씬에 남지 않도록 핸들이 분리까지 책임진다.
+      try {
+        if (group && group.parent && typeof group.parent.remove === 'function') group.parent.remove(group);
+      } catch (e) { errors += 1; }
+      report = Object.freeze({ disposed: true, geometries, materials, errors });
       return report;
     },
   };
