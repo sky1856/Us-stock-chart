@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_v48_visuals preview — 실사 나무 3종(참나무·소나무·자작나무) · 타겟 적 붉은 외곽선</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #03050a; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #labels { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none;
+    font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; }
+  #title { position: absolute; left: 26px; top: 18px; color: #eef3ff; font-size: 22px; font-weight: 800; letter-spacing: -0.02em;
+    text-shadow: 0 2px 6px #000, 0 0 18px rgba(0,0,0,0.95); }
+  #title small { display: block; margin-top: 4px; color: #9fb0d0; font-size: 12.5px; font-weight: 500; letter-spacing: 0; }
+  #foot { position: absolute; right: 22px; bottom: 12px; color: #b9c6e0; font-size: 12px; letter-spacing: 0.01em; text-align: right;
+    text-shadow: 0 1px 4px #000, 0 0 10px rgba(0,0,0,0.9); line-height: 1.55; }
+  .tag { position: absolute; transform: translate(-50%, -100%); padding: 4px 9px 5px; border-radius: 6px;
+    background: rgba(8, 12, 20, 0.72); border: 1px solid rgba(150, 175, 225, 0.28); color: #edf2ff;
+    font-size: 13px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap;
+    text-shadow: 0 1px 3px #000; box-shadow: 0 2px 10px rgba(0,0,0,0.5); }
+  .tag small { display: block; font-size: 10.5px; font-weight: 500; color: #9db0cf; letter-spacing: 0.02em; text-align: center; }
+  .tag.outline { border-color: rgba(255, 70, 48, 0.72); background: rgba(30, 6, 4, 0.78); color: #ffb2a4; }
+  .tag.outline small { color: #ff8f7d; }
+  .tag.plain { border-color: rgba(140, 150, 170, 0.35); color: #c2cbdc; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.8 — 실사 나무 3종 + 타겟 적 붉은 외곽선 통합 모듈 미리보기 (1920×1080)
+     · 실제 three.js r147 WebGL2 + 실제 모듈(darkchoco_v48_visuals.js)로 렌더
+     · 참나무(oak) 3 · 소나무(pine) 3 · 자작나무(birch) 3 = 9그루(비대칭 분기 줄기 머지 1드로우콜 + 종별 알파 잎 카드 InstancedMesh 3드로우콜)
+     · 타겟 적(해골 기사) 메시에만 붉은 BackSide 팽창 셸 + 프레넬 림 + 펄스 외곽선(피격 섬광) · 비타겟 적은 외곽선 없음
+     qa/smoke_darkchoco_v48_visuals.py 가 1컷 저장 + 검증 -->
+<div id="labels">
+  <div id="title">다크초코 3D 엔진 v4.8 — 실사 나무 3종 · 타겟 적 붉은 외곽선
+    <small>비대칭 분기 줄기(머지 1드로우콜) + 절차 알파 잎 클러스터 카드(참나무·소나무·자작나무 3종 InstancedMesh) + BackSide 셸 프레넬 림 펄스 외곽선</small>
+  </div>
+  <div id="tags"></div>
+  <div id="foot"></div>
+</div>
+<script type="module">
+import {
+  MODULE_ID, MODULE_VERSION, TREE_SPECIES, TREE_SPECS,
+  createTargetOutlineHighlighter, createRealisticTreeBuilder,
+} from '../src/dungeon/darkchoco_v48_visuals.js';
+
+const V = window.__V48 = {
+  ready: false, error: null, stage: 'boot', frames: 0,
+  checks: [], stats: {}, info: null, glError: -1,
+  moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: (window.THREE && window.THREE.REVISION) || 'none',
+};
+function check(name, ok, detail) {
+  V.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) });
+}
+
+try {
+  const THREE = window.THREE;
+  if (!THREE) throw new Error('THREE global missing (three.min.js r147 load failed)');
+  V.threeRev = THREE.REVISION;
+  if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+
+  const W = 1920, H = 1080, DEG = Math.PI / 180;
+  const T_CAPTURE = 1.37;
+  const SIM = { t: T_CAPTURE };
+
+  /* ════════════════════════ 렌더러 ════════════════════════ */
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  if (THREE.sRGBEncoding !== undefined && 'outputEncoding' in renderer) renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.02;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+  V.renderer = renderer;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x060a13);
+  scene.fog = new THREE.FogExp2(0x16263f, 0.019);
+
+  const camera = new THREE.PerspectiveCamera(44, W / H, 0.5, 260);
+  camera.position.set(1.1, 6.5, 16.6);
+  camera.lookAt(0.6, 3.55, -3.6);
+  camera.updateMatrixWorld(true);
+
+  /* ════════════════════════ 하늘(스카이돔) ════════════════════════ */
+  {
+    const skyGeo = new THREE.SphereGeometry(190, 32, 18);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
+      uniforms: {
+        uTop: { value: new THREE.Color(0x040812) },
+        uMid: { value: new THREE.Color(0x13233c) },
+        uHorizon: { value: new THREE.Color(0x2f4364) },
+        uGlow: { value: new THREE.Color(0x5a4634) },
+      },
+      vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHorizon; uniform vec3 uGlow; varying vec3 vDir;
+        void main(){
+          float h = clamp(vDir.y * 1.25 + 0.08, 0.0, 1.0);
+          vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.32, h));
+          col = mix(col, uTop, smoothstep(0.28, 0.9, h));
+          float glow = pow(clamp(1.0 - abs(vDir.y - 0.02) * 4.2, 0.0, 1.0), 3.0) * clamp(-vDir.z + 0.25, 0.0, 1.0);
+          col += uGlow * glow * 0.5;
+          gl_FragColor = vec4(col, 1.0);
+        }`,
+    });
+    const sky = new THREE.Mesh(skyGeo, skyMat);
+    sky.frustumCulled = false; sky.renderOrder = -1000;
+    sky.name = 'V48PreviewSky';
+    scene.add(sky);
+  }
+
+  /* ════════════════════════ 조명 ════════════════════════ */
+  scene.add(new THREE.HemisphereLight(0x8fa8d8, 0x2c2319, 0.40));
+  const moon = new THREE.DirectionalLight(0xbcd2ff, 1.3);
+  moon.position.set(-14, 24, 9);
+  moon.castShadow = true;
+  moon.shadow.mapSize.set(2048, 2048);
+  moon.shadow.camera.left = -22; moon.shadow.camera.right = 22;
+  moon.shadow.camera.top = 22; moon.shadow.camera.bottom = -18;
+  moon.shadow.camera.near = 2; moon.shadow.camera.far = 70;
+  moon.shadow.bias = -0.0008; moon.shadow.normalBias = 0.05;
+  scene.add(moon);
+  scene.add(moon.target);
+  moon.target.position.set(0.5, 0, -3);
+  const warm = new THREE.PointLight(0xffa24e, 2.1, 30, 1.6);
+  warm.position.set(2.2, 2.6, 4.6);
+  scene.add(warm);
+  const warm2 = new THREE.PointLight(0xff7a36, 0.85, 18, 1.6);
+  warm2.position.set(-4.5, 2.2, 6.5);
+  scene.add(warm2);
+
+  /* ════════════════════════ 지면 (절차 흙·이끼 DataTexture) ════════════════════════ */
+  function makeGroundTexture() {
+    const size = 256;
+    const data = new Uint8Array(size * size * 4);
+    const hash = (x, y) => {
+      let n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+      return n - Math.floor(n);
+    };
+    const vnoise = (x, y) => {
+      const xi = Math.floor(x), yi = Math.floor(y);
+      const xf = x - xi, yf = y - yi;
+      const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+      const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    };
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const n1 = vnoise(x / 26, y / 26);
+        const n2 = vnoise(x / 9 + 13.1, y / 9 + 7.7);
+        const n3 = vnoise(x / 3.3 + 4.2, y / 3.3 + 1.9);
+        const moss = Math.max(0, n1 * 1.25 - 0.42) * (0.55 + 0.45 * n2);
+        const soil = 0.082 + 0.05 * n2 + 0.025 * n3;
+        const r = soil * 1.05 + moss * 0.075;
+        const g = soil * 0.95 + moss * 0.155;
+        const b = soil * 0.78 + moss * 0.05;
+        const i = (y * size + x) * 4;
+        data[i] = Math.min(255, Math.round(Math.pow(r, 1 / 2.2) * 255));
+        data[i + 1] = Math.min(255, Math.round(Math.pow(g, 1 / 2.2) * 255));
+        data[i + 2] = Math.min(255, Math.round(Math.pow(b, 1 / 2.2) * 255));
+        data[i + 3] = 255;
+      }
+    }
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(12, 12);
+    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true; tex.anisotropy = 4;
+    if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+    tex.needsUpdate = true;
+    return tex;
+  }
+  const groundTex = makeGroundTexture();
+  function makePathTexture() {
+    const size = 128;
+    const data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const u = (x + 0.5) / size * 2 - 1, v = (y + 0.5) / size * 2 - 1;
+        const ang = Math.atan2(v, u);
+        const r = Math.hypot(u, v) * (1.0 + 0.10 * Math.sin(ang * 5.0) + 0.06 * Math.sin(ang * 11.0 + 1.4));
+        const a = Math.max(0, 1 - r);
+        const noise = 0.75 + 0.25 * Math.sin(x * 0.41 + Math.sin(y * 0.23) * 2.0) * Math.sin(y * 0.37 + 1.1);
+        const i = (y * size + x) * 4;
+        data[i] = 42; data[i + 1] = 33; data[i + 2] = 24;
+        data[i + 3] = Math.round(Math.min(1, Math.pow(a, 1.35) * 1.5) * noise * 190);
+      }
+    }
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+    tex.needsUpdate = true;
+    return tex;
+  }
+  {
+    const gGeo = new THREE.CircleGeometry(40, 64);
+    gGeo.rotateX(-Math.PI / 2);
+    const gMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.96, metalness: 0.0, color: 0xa6ad9a });
+    const ground = new THREE.Mesh(gGeo, gMat);
+    ground.receiveShadow = true;
+    ground.name = 'V48Ground';
+    scene.add(ground);
+    // 중앙 흙길 패치 — 부드러운 방사형 알파 페이드(별도 층 y=0.02, polygonOffset — z-fighting 없음)
+    const pathTex = makePathTexture();
+    const pathGeo = new THREE.PlaneGeometry(22, 17);
+    pathGeo.rotateX(-Math.PI / 2);
+    const pathMat = new THREE.MeshStandardMaterial({ map: pathTex, roughness: 1.0, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, transparent: true, depthWrite: false });
+    const path = new THREE.Mesh(pathGeo, pathMat);
+    path.position.set(0.6, 0.02, 2.6);
+    path.receiveShadow = true;
+    scene.add(path);
+  }
+
+  /* ════════════════════════ 실사 나무 빌더 (v4.8) ════════════════════════ */
+  const trees = createRealisticTreeBuilder(THREE, { seed: 4801, windStrength: 0.26, windHz: 0.34, leafTextureSize: 128, alphaTest: 0.45, anisotropy: 4 });
+  const treePlan = [
+    // 소나무 — 왼쪽·뒤편 높은 침엽
+    { x: -8.6, z: -10.2, species: 'pine', scale: 1.06, rotY: 0.4 },
+    { x: -3.4, z: -12.8, species: 'pine', scale: 1.14, rotY: 2.1 },
+    { x: -12.4, z: -6.0, species: 'pine', scale: 0.95, rotY: 4.0 },
+    // 참나무 — 중앙·뒤편 넓은 활엽
+    { x: 0.4, z: -9.4, species: 'oak', scale: 1.12, rotY: 0.9 },
+    { x: 6.6, z: -9.0, species: 'oak', scale: 1.02, rotY: 2.6 },
+    { x: 10.4, z: -5.0, species: 'oak', scale: 1.16, rotY: 5.2 },
+    // 자작나무 — 오른쪽·앞편 흰 줄기
+    { x: 6.4, z: 1.3, species: 'birch', scale: 1.05, rotY: 1.2 },
+    { x: 9.9, z: 4.0, species: 'birch', scale: 0.94, rotY: 3.4 },
+    { x: 11.4, z: -0.2, species: 'birch', scale: 1.12, rotY: 4.8 },
+  ];
+  treePlan.forEach((p) => trees.addTree(p));
+  const treeStats = trees.build();
+  scene.add(trees.group);
+  const treeAnchors = treePlan.map((p) => new THREE.Vector3(p.x, 0, p.z));
+
+  /* ════════════════════════ 프록시 인물(적·영웅) ════════════════════════ */
+  function buildSkeletonKnight(tint, eyeGlow) {
+    const g = new THREE.Group();
+    const bone = new THREE.MeshStandardMaterial({ color: tint || 0xb8ad94, roughness: 0.82, metalness: 0.05 });
+    const boneDark = new THREE.MeshStandardMaterial({ color: 0x5c5446, roughness: 0.9, metalness: 0.05 });
+    const rust = new THREE.MeshStandardMaterial({ color: 0x4a3b30, roughness: 0.72, metalness: 0.45 });
+    const cloth = new THREE.MeshStandardMaterial({ color: 0x2a2129, roughness: 0.95, metalness: 0.02 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: eyeGlow || 0xff3a22, toneMapped: false });
+    const add = (geo, mat, x, y, z, rx, ry, rz) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      if (rx || ry || rz) m.rotation.set(rx || 0, ry || 0, rz || 0);
+      m.castShadow = true; m.receiveShadow = true;
+      g.add(m); return m;
+    };
+    // 다리·골반·척추·늑골·머리 해골
+    add(new THREE.CapsuleGeometry(0.075, 0.46, 4, 8), boneDark, -0.14, 0.45, 0, 0, 0, 0.04);
+    add(new THREE.CapsuleGeometry(0.075, 0.46, 4, 8), boneDark, 0.14, 0.45, 0, 0, 0, -0.04);
+    add(new THREE.BoxGeometry(0.2, 0.09, 0.28), rust, -0.14, 0.07, 0.05);
+    add(new THREE.BoxGeometry(0.2, 0.09, 0.28), rust, 0.14, 0.07, 0.05);
+    add(new THREE.BoxGeometry(0.36, 0.16, 0.24), boneDark, 0, 0.82, 0);
+    add(new THREE.CapsuleGeometry(0.09, 0.34, 4, 8), bone, 0, 1.12, 0);
+    // 늑골 아치 3쌍
+    for (let i = 0; i < 3; i += 1) {
+      const y = 1.0 + i * 0.11;
+      const t = add(new THREE.TorusGeometry(0.175 - i * 0.012, 0.026, 6, 10, Math.PI * 1.25), bone, 0, y, 0.0, Math.PI / 2, 0, Math.PI * 0.875);
+      t.scale.set(1, 1, 0.8);
+    }
+    // 견갑·팔
+    add(new THREE.SphereGeometry(0.13, 12, 9), rust, -0.31, 1.42, 0).scale.set(1.15, 0.8, 1.05);
+    add(new THREE.SphereGeometry(0.13, 12, 9), rust, 0.31, 1.42, 0).scale.set(1.15, 0.8, 1.05);
+    add(new THREE.CapsuleGeometry(0.058, 0.28, 4, 8), boneDark, -0.36, 1.16, 0.02, 0, 0, 0.2);
+    add(new THREE.CapsuleGeometry(0.058, 0.28, 4, 8), bone, 0.36, 1.16, 0.02, 0.35, 0, -0.12);
+    add(new THREE.SphereGeometry(0.06, 9, 7), bone, -0.42, 0.94, 0.04);
+    add(new THREE.SphereGeometry(0.06, 9, 7), bone, 0.45, 0.92, 0.14);
+    // 목·해골 머리·턱·눈
+    add(new THREE.CylinderGeometry(0.045, 0.055, 0.1, 8), bone, 0, 1.55, 0);
+    add(new THREE.SphereGeometry(0.145, 16, 12), bone, 0, 1.72, 0.015).scale.set(0.94, 1.05, 1.02);
+    add(new THREE.BoxGeometry(0.15, 0.07, 0.13), boneDark, 0, 1.6, 0.06);
+    add(new THREE.SphereGeometry(0.028, 8, 6), eyeMat, -0.055, 1.735, 0.125);
+    add(new THREE.SphereGeometry(0.028, 8, 6), eyeMat, 0.055, 1.735, 0.125);
+    // 낡은 어깨 망토 + 녹슨 검
+    const cape = add(new THREE.PlaneGeometry(0.62, 0.95, 1, 3), cloth, 0, 1.05, -0.17, 0.08, 0, 0.03);
+    cape.material.side = THREE.DoubleSide;
+    add(new THREE.BoxGeometry(0.07, 0.86, 0.02), rust, 0.56, 1.32, 0.2, 0.25, 0, 0.5);
+    add(new THREE.BoxGeometry(0.2, 0.045, 0.05), boneDark, 0.47, 0.98, 0.12, 0.25, 0, 0.5);
+    return g;
+  }
+  function buildHero() {
+    const g = new THREE.Group();
+    const steel = new THREE.MeshStandardMaterial({ color: 0x66738a, roughness: 0.42, metalness: 0.65 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2b2f3a, roughness: 0.82, metalness: 0.25 });
+    const cloth = new THREE.MeshStandardMaterial({ color: 0x3b2f52, roughness: 0.95, metalness: 0.02, side: THREE.DoubleSide });
+    const skin = new THREE.MeshStandardMaterial({ color: 0x9a7b66, roughness: 0.86, metalness: 0.02 });
+    const add = (geo, mat, x, y, z, rx, ry, rz) => {
+      const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z);
+      if (rx || ry || rz) m.rotation.set(rx || 0, ry || 0, rz || 0);
+      m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+    };
+    add(new THREE.CapsuleGeometry(0.085, 0.46, 4, 8), dark, -0.12, 0.46, 0, 0, 0, 0.02);
+    add(new THREE.CapsuleGeometry(0.085, 0.46, 4, 8), dark, 0.12, 0.46, 0, 0, 0, -0.02);
+    add(new THREE.BoxGeometry(0.17, 0.09, 0.27), dark, -0.12, 0.065, 0.05);
+    add(new THREE.BoxGeometry(0.17, 0.09, 0.27), dark, 0.12, 0.065, 0.05);
+    add(new THREE.CapsuleGeometry(0.215, 0.38, 5, 12), steel, 0, 1.2, 0);
+    add(new THREE.BoxGeometry(0.44, 0.07, 0.28), dark, 0, 0.93, 0.01);
+    add(new THREE.BoxGeometry(0.34, 0.16, 0.24), cloth, 0, 0.83, 0);
+    add(new THREE.BoxGeometry(0.28, 0.25, 0.05), steel, 0, 1.3, 0.18);
+    add(new THREE.SphereGeometry(0.14, 14, 10), steel, -0.32, 1.5, 0).scale.set(1.12, 0.8, 1.05);
+    add(new THREE.SphereGeometry(0.14, 14, 10), steel, 0.32, 1.5, 0).scale.set(1.12, 0.8, 1.05);
+    add(new THREE.CapsuleGeometry(0.065, 0.28, 4, 8), dark, -0.37, 1.2, 0.02, 0, 0, 0.12);
+    add(new THREE.CapsuleGeometry(0.065, 0.28, 4, 8), dark, 0.37, 1.2, 0.02, 0, 0, -0.12);
+    add(new THREE.SphereGeometry(0.065, 9, 7), skin, -0.41, 0.96, 0.03);
+    add(new THREE.SphereGeometry(0.065, 9, 7), skin, 0.41, 0.96, 0.03);
+    add(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 8), skin, 0, 1.63, 0);
+    add(new THREE.SphereGeometry(0.135, 16, 12), skin, 0, 1.8, 0.01);
+    add(new THREE.SphereGeometry(0.152, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), dark, 0, 1.83, -0.02).scale.set(1.02, 1.06, 1.08);
+    add(new THREE.SphereGeometry(0.162, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), steel, 0, 1.85, 0).scale.set(1.0, 1.06, 1.0);
+    add(new THREE.BoxGeometry(0.2, 0.035, 0.05), dark, 0, 1.83, 0.135);
+    const cape = add(new THREE.PlaneGeometry(0.58, 1.12, 1, 3), cloth, 0, 1.02, -0.23, 0.1, 0, 0);
+    // 등에 멘 대검
+    add(new THREE.BoxGeometry(0.085, 1.15, 0.03), steel, -0.08, 1.25, -0.3, 0.08, 0, 0.38);
+    add(new THREE.BoxGeometry(0.24, 0.05, 0.05), dark, -0.29, 0.76, -0.26, 0.08, 0, 0.38);
+    return g;
+  }
+
+  const enemyTarget = buildSkeletonKnight(0xb8ad94, 0xff3a22);
+  enemyTarget.position.set(-1.7, 0, 3.3);
+  enemyTarget.rotation.y = 0.28;
+  enemyTarget.name = 'V48EnemyTarget';
+  scene.add(enemyTarget);
+
+  const enemyPlain = buildSkeletonKnight(0x968d7b, 0xb84a32);
+  enemyPlain.position.set(1.35, 0, 1.55);
+  enemyPlain.rotation.y = -0.35;
+  enemyPlain.name = 'V48EnemyPlain';
+  scene.add(enemyPlain);
+
+  const hero = buildHero();
+  hero.position.set(-0.25, 0, 5.85);
+  hero.rotation.y = Math.PI + 0.18; // 적을 등지고 카메라 쪽으로 서서 적을 향해 검을 든 자세
+  hero.name = 'V48Hero';
+  scene.add(hero);
+
+  /* ════════════════════════ 타겟 외곽선 하이라이터 (v4.8) ════════════════════════ */
+  const outline = createTargetOutlineHighlighter(THREE, { color: 0xff2116, hitColor: 0xff4526, thickness: 0.055, pulseHz: 2.2, intensity: 1.75, hitDuration: 0.26 });
+  const outlineShells = outline.setTarget(enemyTarget);
+  const outlineStats = outline.getStats();
+  outline.update(T_CAPTURE);
+  outline.flash(enemyTarget, T_CAPTURE - 0.12, 1.0); // 피격 섬광(decay ≈ 0.54)
+
+  /* ════════════════════════ 라벨(월드→화면 투영) ════════════════════════ */
+  const tags = [];
+  function addTag(world, title, sub, cls) {
+    const d = document.createElement('div');
+    d.className = 'tag' + (cls ? ' ' + cls : '');
+    d.innerHTML = title + (sub ? '<small>' + sub + '</small>' : '');
+    document.getElementById('tags').appendChild(d);
+    tags.push({ el: d, world });
+  }
+  addTag(new THREE.Vector3(-8.6, 9.6, -10.2), '소나무 Pine ×3', '바늘 다발 알파 카드 · 비대칭 곧은 줄기');
+  addTag(new THREE.Vector3(0.4, 8.1, -9.4), '참나무 Oak ×3', '넓은 잎 클러스터 · 굽은 분기 줄기');
+  addTag(new THREE.Vector3(6.4, 7.4, 1.3), '자작나무 Birch ×3', '작은 잎 · 흰 껍질 렌티셀 띠');
+  addTag(new THREE.Vector3(-1.7, 2.55, 3.3), '타겟 적 붉은 외곽선', 'BackSide 팽창 셸 + 프레넬 림 + 펄스 · 피격 섬광', 'outline');
+  addTag(new THREE.Vector3(1.35, 2.45, 1.55), '비타겟 적', '외곽선 없음(타겟 메시에만)', 'plain');
+  function layoutTags() {
+    for (const t of tags) {
+      const p = t.world.clone().project(camera);
+      const sx = (p.x * 0.5 + 0.5) * W;
+      const sy = (-p.y * 0.5 + 0.5) * H;
+      t.el.style.left = sx.toFixed(1) + 'px';
+      t.el.style.top = sy.toFixed(1) + 'px';
+    }
+  }
+  layoutTags();
+  document.getElementById('foot').innerHTML =
+    `V48 · three r${THREE.REVISION} · WebGL2<br>` +
+    `나무 ${treeStats.trees}그루(${TREE_SPECIES.map((s) => TREE_SPECS[s].ko + ' ' + treeStats.speciesCounts[s]).join(' · ')}) · 잎 클러스터 ${treeStats.leafClusters}장 · 나무 드로우콜 ${treeStats.drawCalls}(줄기 1 + 종별 3)<br>` +
+    `줄기 머지 ${treeStats.trunkTriangles.toLocaleString()} tris · 타겟 셸 ${outlineStats.shells}개(드로우콜 ${outlineStats.drawCalls}) · 공유 재질 1`;
+
+  /* ════════════════════════ 렌더·픽셀 검증 ════════════════════════ */
+  function renderFrame() {
+    renderer.render(scene, camera);
+    V.frames += 1;
+  }
+  function readAll() {
+    const buf = new Uint8Array(W * H * 4);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    return buf;
+  }
+  function lumaStats(buf) {
+    let sum = 0, max = 0;
+    for (let i = 0; i < buf.length; i += 16) { // 4px 간격 샘플
+      const l = buf[i] * 0.2126 + buf[i + 1] * 0.7152 + buf[i + 2] * 0.0722;
+      sum += l; if (l > max) max = l;
+    }
+    const n = buf.length / 16;
+    return { mean: sum / n, max };
+  }
+  function diffStats(a, b) {
+    let changed = 0, sumAbs = 0, dR = 0, dG = 0, dB = 0, samples = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const dr = a[i] - b[i], dg = a[i + 1] - b[i + 1], db = a[i + 2] - b[i + 2];
+      const d = Math.abs(dr) + Math.abs(dg) + Math.abs(db);
+      if (d > 36) changed += 1;
+      if (d > 36) { dR += dr; dG += dg; dB += db; }
+      sumAbs += d; samples += 1;
+    }
+    return { changed, meanAbs: sumAbs / (samples * 3), dR: dR / samples, dG: dG / samples, dB: dB / samples };
+  }
+  function countGreen(buf) {
+    let n = 0;
+    for (let i = 0; i < buf.length; i += 16) {
+      const r = buf[i], g = buf[i + 1], b = buf[i + 2];
+      if (g > 26 && g > r * 1.04 && g > b * 1.12) n += 1;
+    }
+    return n / (buf.length / 16);
+  }
+
+  /* 기준 시점 갱신 */
+  const matBase = new THREE.Matrix4(), matA = new THREE.Matrix4(), matB = new THREE.Matrix4();
+  const leafMeshForWind = trees.group.children.find((c) => c.isInstancedMesh);
+  leafMeshForWind.getMatrixAt(0, matBase);      // build 직후 기준 자세(바람 0)
+  trees.update(T_CAPTURE);
+  leafMeshForWind.getMatrixAt(0, matB);
+  let windDelta = 0;
+  for (let i = 0; i < 16; i += 1) windDelta += Math.abs(matBase.elements[i] - matB.elements[i]);
+  trees.update(T_CAPTURE);
+  leafMeshForWind.getMatrixAt(0, matA);
+  let windSame = 0;
+  for (let i = 0; i < 16; i += 1) windSame += Math.abs(matA.elements[i] - matB.elements[i]);
+
+  outline.update(T_CAPTURE);
+  renderFrame();
+  const baseBuf = readAll();
+  const baseLuma = lumaStats(baseBuf);
+  const greenRatio = countGreen(baseBuf);
+
+  // 붉은 외곽선 on/off 픽셀 기여
+  const shells = [];
+  enemyTarget.traverse((o) => { if (o.userData && o.userData.__v48OutlineShell) shells.push(o); });
+  for (const s of shells) s.visible = false;
+  renderFrame();
+  const noOutlineBuf = readAll();
+  for (const s of shells) s.visible = true;
+  const outlineDiff = diffStats(baseBuf, noOutlineBuf);
+
+  // 나무 on/off 픽셀 기여
+  trees.group.visible = false;
+  renderFrame();
+  const noTreesBuf = readAll();
+  trees.group.visible = true;
+  const treesDiff = diffStats(baseBuf, noTreesBuf);
+
+  // 최종 프레임은 깨끗한 전체 장면으로 다시 렌더
+  outline.update(T_CAPTURE);
+  trees.update(T_CAPTURE);
+  renderFrame();
+
+  /* ── 페이지 체크 ── */
+  check('THREE r147 로드', THREE.REVISION === '147', THREE.REVISION);
+  check('WebGL2 렌더러', renderer.capabilities.isWebGL2 === true);
+  check('나무 9그루 · 종별 3그루씩',
+    treeStats.trees === 9 && TREE_SPECIES.every((s) => treeStats.speciesCounts[s] === 3), JSON.stringify(treeStats.speciesCounts));
+  check('나무 드로우콜 4 (줄기 머지 1 + 종별 잎 InstancedMesh 3)', treeStats.drawCalls === 4, treeStats.drawCalls);
+  check('잎 클러스터 150장 이상 · 종별 모두 > 0',
+    treeStats.leafClusters >= 150 && TREE_SPECIES.every((s) => treeStats.speciesClusters[s] > 10), JSON.stringify(treeStats.speciesClusters));
+  check('줄기 머지 지오메트리 속성(position·normal·color·aWind)',
+    (() => { const tm = trees.group.children.find((c) => !c.isInstancedMesh); const a = tm.geometry.attributes;
+      return !!(a.position && a.normal && a.color && a.aWind) && a.position.count > 4000; })());
+  check('잎 DataTexture 3종 알파 커버리지 상이', (() => {
+    const inf = trees.leafTextureInfo;
+    const vals = TREE_SPECIES.map((s) => inf[s].covered);
+    return vals.every((v) => v > 800) && new Set(vals).size === 3;
+  })(), JSON.stringify(TREE_SPECIES.map((s) => trees.leafTextureInfo[s].covered)));
+  check('바람 흔들림 update(t) 인스턴스 행렬 변화 · 동일 t 결정론', windDelta > 0.02 && windSame < 1e-6, `delta=${windDelta.toFixed(4)} same=${windSame.toExponential(2)}`);
+  check('타겟 셸 생성 · 드로우콜 = 셸 수', outlineStats.targets === 1 && outlineStats.shells >= 8 && outlineStats.drawCalls === outlineStats.shells && outlineStats.materials === 1,
+    JSON.stringify(outlineStats));
+  check('외곽선 재질 BackSide · 적색 · 피격 섬광 활성', (() => {
+    const mat = shells[0].material;
+    const u = mat.uniforms;
+    return mat.side === THREE.BackSide && mat.depthWrite === false && mat.transparent === true
+      && u.uColor.value.r > u.uColor.value.g * 2 && u.uColor.value.r > u.uColor.value.b * 2
+      && u.uFlash.value > 0.3 && u.uFlash.value <= 1 && u.uIntensity.value === 1.75;
+  })(), 'uFlash=' + shells[0].material.uniforms.uFlash.value.toFixed(3));
+  check('비타겟 적은 외곽선 셸 없음', (() => { let n = 0; enemyPlain.traverse((o) => { if (o.userData && o.userData.__v48OutlineShell) n += 1; }); return n === 0; })());
+  check('렌더: 전체 밝기(어스름 다크 톤) · 녹색 잎 픽셀 비율', baseLuma.mean > 12 && baseLuma.mean < 95 && baseLuma.max > 120 && greenRatio > 0.025,
+    `luma=${baseLuma.mean.toFixed(2)} max=${baseLuma.max.toFixed(0)} green=${(greenRatio * 100).toFixed(1)}%`);
+  check('렌더: 나무 on/off 픽셀 기여(숲 전체)', treesDiff.changed > 60000 && treesDiff.meanAbs > 2.5,
+    `changed=${treesDiff.changed} meanAbs=${treesDiff.meanAbs.toFixed(2)}`);
+  check('렌더: 붉은 외곽선 on/off 픽셀 기여(R 우세)', outlineDiff.changed > 1500 && outlineDiff.dR > outlineDiff.dG * 1.6 && outlineDiff.dR > outlineDiff.dB * 1.6,
+    `changed=${outlineDiff.changed} dR=${outlineDiff.dR.toFixed(2)} dG=${outlineDiff.dG.toFixed(2)} dB=${outlineDiff.dB.toFixed(2)}`);
+
+  const programs = renderer.info.programs || [];
+  const programErrors = programs.filter((pr) => pr && pr.diagnostics && pr.diagnostics.runnable === false).length;
+  V.glError = gl.getError();
+  V.stage = 'checks_done';
+  V.info = {
+    moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2, glError: V.glError,
+    programs: programs.length, programErrors,
+    frames: V.frames, captureTime: T_CAPTURE,
+    baseLuma, greenRatio: Math.round(greenRatio * 1000) / 1000,
+    windDelta: Math.round(windDelta * 1000) / 1000, windSame,
+    outlineDiff: { changed: outlineDiff.changed, dR: Math.round(outlineDiff.dR * 100) / 100, dG: Math.round(outlineDiff.dG * 100) / 100, dB: Math.round(outlineDiff.dB * 100) / 100 },
+    treesDiff: { changed: treesDiff.changed, meanAbs: Math.round(treesDiff.meanAbs * 100) / 100 },
+    treeStats, outlineStats, outlineFlash: shells[0].material.uniforms.uFlash.value,
+    leafTextureInfo: trees.leafTextureInfo,
+  };
+  V.ready = true;
+
+  /* ── 추가 시뮬레이션(피격 섬광 감쇠 · 목표 셸 추적) ── */
+  V.postChecks = () => {
+    if (V.readyAgain) return { checks: V.checks, stats: V.stats };
+    V.readyAgain = true;
+    // ① 피격 섬광은 hitDuration(0.26s) 후 0 으로 복귀
+    let flashZeroAt = null;
+    for (let dt = 0; dt <= 0.6; dt += 0.02) {
+      outline.update(T_CAPTURE - 0.085 + dt);
+      if (flashZeroAt === null && shells[0].material.uniforms.uFlash.value === 0) flashZeroAt = Math.round(dt * 1000) / 1000;
+    }
+    check('피격 섬광 hitDuration 후 0 복귀', flashZeroAt !== null && flashZeroAt > 0.15 && flashZeroAt <= 0.28, `zeroAt=${flashZeroAt}s`);
+    // ② update(NaN) 무시
+    const tBefore = outline.getStats().time;
+    outline.update(NaN);
+    check('update(NaN) 무시(시간 불변)', outline.getStats().time === tBefore);
+    // ③ 셸은 대상 메시 자식으로 붙어 이동을 자동 추적
+    const bodyMesh = enemyTarget.children.find((o) => o.isMesh && !(o.userData && o.userData.__v48OutlineShell));
+    const childShell = bodyMesh.children.find((o) => o.userData && o.userData.__v48OutlineShell);
+    const bodyBefore = new THREE.Vector3(); bodyMesh.getWorldPosition(bodyBefore);
+    enemyTarget.position.x += 1.25;
+    enemyTarget.updateMatrixWorld(true);
+    const shellWorld = new THREE.Vector3(); childShell.getWorldPosition(shellWorld);
+    const bodyWorld = new THREE.Vector3(); bodyMesh.getWorldPosition(bodyWorld);
+    check('셸이 대상 메시 자식으로 트랜스폼 자동 추적', !!childShell && shellWorld.distanceTo(bodyWorld) < 1e-6 && Math.abs((bodyWorld.x - bodyBefore.x) - 1.25) < 1e-4,
+      `shell=(${shellWorld.x.toFixed(2)},${shellWorld.y.toFixed(2)},${shellWorld.z.toFixed(2)}) dx=${(bodyWorld.x - bodyBefore.x).toFixed(3)}`);
+    enemyTarget.position.x -= 1.25;
+    enemyTarget.updateMatrixWorld(true);
+    // ④ clearTarget → 셸 제거, setTarget 재부착
+    outline.clearTarget();
+    check('clearTarget 후 셸 0 · 대상 원상복구', outline.getStats().shells === 0 && (() => { let n = 0; enemyTarget.traverse((o) => { if (o.userData && o.userData.__v48OutlineShell) n += 1; }); return n === 0; })());
+    const re = outline.setTarget(enemyTarget);
+    outline.update(T_CAPTURE);
+    check('setTarget 재부착 셸 수 일치', re === outlineStats.shells && outline.getStats().shells === outlineStats.shells);
+    V.stats.post = { flashZeroAt };
+    return { checks: V.checks, stats: V.stats };
+  };
+
+  /* ── dispose 검증 ── */
+  V.disposeAll = () => {
+    const t1 = trees.dispose(); const t2 = trees.dispose();
+    const o1 = outline.dispose(); const o2 = outline.dispose();
+    const reports = [
+      { kind: 'realistic_tree_builder', report: t1, secondIdentical: t2 === t1, children: trees.group.children.length, isDisposed: trees.isDisposed(), stats: trees.getStats() },
+      { kind: 'target_outline_highlighter', report: o1, secondIdentical: o2 === o1, children: outline.group.children.length, isDisposed: outline.isDisposed(), stats: outline.getStats() },
+    ];
+    // dispose 후 남은 셸 0
+    let leftoverShells = 0;
+    enemyTarget.traverse((o) => { if (o.userData && o.userData.__v48OutlineShell) leftoverShells += 1; });
+    return { reports, leftoverShells, allDisposed: trees.isDisposed() && outline.isDisposed(), allIdempotent: t2 === t1 && o2 === o1 };
+  };
+  V.probeGL = () => gl.getError();
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+}
+</script>
+</body>
+</html>
