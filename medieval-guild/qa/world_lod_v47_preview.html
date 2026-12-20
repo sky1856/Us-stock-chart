@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_world_lod_v47 preview — 청크 스트리밍 · 3단계 LOD · 인스턴싱 + 토지 입체감(풀·돌·바람)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #050a12; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; }
+  #hud { pointer-events: none; }
+</style>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.7 「청크 스트리밍 · 3단계 LOD · 인스턴싱 + 토지 입체감(풀·돌·바람)」 미리보기 (1920×1080)
+     · 실제 Three.js r147 (../tools/darkchoco-v4/vendor/three.min.js 전역 빌드) WebGL2 실렌더
+     · 120×120m(24m 청크 5×5) 맵에 나무 640 · 바위 320 · 석주 240 = 1,200개 소품 (3풀 × 3 LOD = 최대 9콜)
+     · createChunkWorld(24m · 로드 반경 2 · 해제 반경 3 히스테리시스) + createInstancedLodPool(3단계 LOD · 3 드로우콜/풀)
+     · 추가 지시("평지보다 풀을 추가하면 입체적이잖아 · 돌도 추가하고 · 물 불 바람 흙 · 토지 느낌들"):
+       createFoliageAndRockLayer — 바람에 흔들리는 3장 교차 블레이드 풀포기(1콜) · 길가·석주 밑 이끼 바위(1콜)
+       · 바람 먼지/불씨(1콜) + 지면 흙길
+     · qa/smoke_darkchoco_world_lod_v47.py 가 이 페이지를 열어 자체 검증(window.__CL47.checks)과
+       renderer.info.render.calls 실측을 확인하고 1컷(darkchoco-world-lod-v47-preview.png)을 저장한다. -->
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+<script type="module">
+import {
+  MODULE_ID, MODULE_VERSION,
+  createChunkWorld, createInstancedLodPool,
+  createFoliageAndRockLayer,
+} from '../src/dungeon/darkchoco_world_lod_v47.js';
+
+const THREE = window.THREE;
+const V = window.__CL47 = {
+  ready: false, error: null, checks: [], stats: {}, frames: 0,
+  moduleId: MODULE_ID, moduleVersion: MODULE_VERSION,
+};
+const KFONT = '"NanumGothic", "Noto Sans CJK KR", sans-serif';
+const MFONT = '"NanumGothic", "Noto Sans Mono CJK KR", monospace';
+
+try {
+  const glCanvas = document.getElementById('gl');
+  const hudCanvas = document.getElementById('hud');
+  const W = Math.max(640, window.innerWidth || 1920);
+  const H = Math.max(360, window.innerHeight || 1080);
+  glCanvas.width = W; glCanvas.height = H;
+  hudCanvas.width = W; hudCanvas.height = H;
+  const hud = hudCanvas.getContext('2d');
+
+  /* ════════════════════════ 렌더러 (r147) ════════════════════════ */
+  const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  if ('outputColorSpace' in renderer) throw new Error('r147 계약 위반: outputColorSpace 가 존재한다');
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x07101a);
+  scene.fog = new THREE.Fog(0x0a1520, 28, 122);
+
+  /* ════════════════════════ 조명 (어두운 달빛 숲 + 모닥불 온기) ════════════════════════ */
+  scene.add(new THREE.HemisphereLight(0x6f95c7, 0x101812, 0.38));
+  const moon = new THREE.DirectionalLight(0xa8c4f5, 0.66);
+  moon.position.set(-38, 72, 18);
+  scene.add(moon);
+  const rim = new THREE.DirectionalLight(0xff9d55, 0.26);
+  rim.position.set(85, 28, 95);
+  scene.add(rim);
+  const orbLight = new THREE.PointLight(0xffa64d, 2.3, 26, 1.5);
+  orbLight.position.set(40.6, 3.2, 39.9);
+  scene.add(orbLight);
+
+  /* ════════════════════════ 유틸 · 흙길(경로) ════════════════════════ */
+  const MAP = 120, CHUNK = 24, GRID_N = MAP / CHUNK; // 5×5 청크
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  // 흙길(3차 베지어) — 지면 텍스처에 그리고 풀·조약돌을 길가에 배치한다
+  const PATH = [[4, 18], [38, 34], [74, 66], [116, 96]];
+  function pathPoint(t) {
+    const u = 1 - t;
+    const b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
+    return {
+      x: b0 * PATH[0][0] + b1 * PATH[1][0] + b2 * PATH[2][0] + b3 * PATH[3][0],
+      z: b0 * PATH[0][1] + b1 * PATH[1][1] + b2 * PATH[2][1] + b3 * PATH[3][1],
+    };
+  }
+  function pathTangent(t) {
+    const a = pathPoint(Math.max(0, t - 0.01)), b = pathPoint(Math.min(1, t + 0.01));
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const l = Math.hypot(dx, dz) || 1;
+    return { x: dx / l, z: dz / l };
+  }
+  function distanceToPath(x, z) {
+    let best = Infinity;
+    for (let i = 0; i <= 60; i += 1) {
+      const p = pathPoint(i / 60);
+      const d = (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z);
+      if (d < best) best = d;
+    }
+    return Math.sqrt(best);
+  }
+  // 히어로 컷: 흙길 위(청크 1,1)에서 길을 따라 바라본다
+  const HERO = { x: 40.6, z: 39.9, yaw: 0.96 };
+
+  /* ════════════════════════ 지면 120×120m (흙길 + 24m 청크 격자) ════════════════════════ */
+  function makeGroundTexture() {
+    const S = 1024;
+    const c = document.createElement('canvas'); c.width = c.height = S;
+    const g = c.getContext('2d');
+    g.fillStyle = '#16231c'; g.fillRect(0, 0, S, S);
+    const rnd = mulberry32(9001);
+    const tones = ['rgba(30,48,36,0.55)', 'rgba(24,36,29,0.6)', 'rgba(44,38,30,0.35)', 'rgba(22,30,42,0.3)', 'rgba(48,60,54,0.22)'];
+    for (let i = 0; i < 900; i += 1) {
+      g.fillStyle = tones[i % tones.length];
+      const x = rnd() * S, y = rnd() * S, r = 6 + rnd() * 34;
+      g.beginPath(); g.ellipse(x, y, r, r * (0.5 + rnd() * 0.7), rnd() * 3.14, 0, 6.283); g.fill();
+    }
+    // 흙길 본체(어두운 가장자리 → 흙 → 밝은 자국)
+    const strokePath = (width, color) => {
+      g.strokeStyle = color; g.lineWidth = width; g.lineCap = 'round'; g.lineJoin = 'round';
+      g.beginPath();
+      for (let i = 0; i <= 56; i += 1) {
+        const p = pathPoint(i / 56);
+        const px = (p.x / MAP) * S, py = (p.z / MAP) * S;
+        if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+      }
+      g.stroke();
+    };
+    strokePath(S * 0.095, 'rgba(8,7,5,0.6)');
+    strokePath(S * 0.070, 'rgba(62,48,32,0.96)');
+    strokePath(S * 0.050, 'rgba(84,67,44,0.85)');
+    strokePath(S * 0.018, 'rgba(48,38,26,0.55)');
+    // 길 위 자갈 점
+    const rp = mulberry32(5151);
+    for (let i = 0; i < 300; i += 1) {
+      const t = rp(); const p = pathPoint(t); const tg = pathTangent(t);
+      const off = (rp() * 2 - 1) * 3.3;
+      const px = ((p.x - tg.z * off) / MAP) * S, py = ((p.z + tg.x * off) / MAP) * S;
+      g.fillStyle = rp() < 0.5 ? 'rgba(122,110,90,0.5)' : 'rgba(32,26,18,0.55)';
+      g.beginPath(); g.arc(px, py, 1 + rp() * 2.4, 0, 6.283); g.fill();
+    }
+    // 24m 청크 경계선(5×5)
+    const step = S / GRID_N;
+    for (let i = 0; i <= GRID_N; i += 1) {
+      const p = Math.round(i * step) + 0.5;
+      g.strokeStyle = i === 0 || i === GRID_N ? 'rgba(170,205,240,0.30)' : 'rgba(160,200,240,0.15)';
+      g.lineWidth = (i === 0 || i === GRID_N) ? 4 : 2.5;
+      g.beginPath(); g.moveTo(p, 0); g.lineTo(p, S); g.stroke();
+      g.beginPath(); g.moveTo(0, p); g.lineTo(S, p); g.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.anisotropy = 8;
+    tex.wrapS = THREE.ClampToEdgeWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+  }
+  const groundMat = new THREE.MeshStandardMaterial({ map: makeGroundTexture(), roughness: 0.96, metalness: 0.0 });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(MAP, MAP), groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(MAP / 2, 0, MAP / 2);
+  scene.add(ground);
+
+  /* ════════════════════════ 절차 지오메트리(정점 색상) — LOD0/1/2 ════════════════════════ */
+  function T4(x, y, z, sx, sy, sz, ry) {
+    return new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry || 0),
+      new THREE.Vector3(sx === undefined ? 1 : sx, sy === undefined ? 1 : sy, sz === undefined ? 1 : sz),
+    );
+  }
+  function partGeo(geo, hex, matrix) {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    geo.dispose();
+    if (matrix) g.applyMatrix4(matrix);
+    const n = g.attributes.position.count;
+    const col = new Float32Array(n * 3);
+    const c = new THREE.Color(hex).convertSRGBToLinear();
+    for (let i = 0; i < n; i += 1) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return g;
+  }
+  function mergeParts(parts) {
+    let total = 0;
+    for (const p of parts) total += p.attributes.position.count;
+    const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
+    let o = 0;
+    for (const p of parts) {
+      pos.set(p.attributes.position.array, o);
+      nor.set(p.attributes.normal.array, o);
+      col.set(p.attributes.color.array, o);
+      o += p.attributes.position.count * 3;
+      p.dispose();
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    out.computeBoundingSphere();
+    out.computeBoundingBox();
+    return out;
+  }
+  function triCount(g) { return g ? (g.attributes.position.count / 3) | 0 : 0; }
+
+  const BARK = 0x3f2c1e, NEEDLE = [0x133420, 0x183d29, 0x1f4831, 0x0f291b];
+  const ROCK = 0x565c63, ROCK_D = 0x474e55;
+  const STONE = 0x7d848c, STONE_D = 0x5f666e, STONE_CAP = 0x939aa2;
+
+  function buildTreeGeo(level) {
+    if (level === 0) return mergeParts([
+      partGeo(new THREE.CylinderGeometry(0.2, 0.38, 2.6, 8, 2), BARK, T4(0, 1.3, 0)),
+      partGeo(new THREE.ConeGeometry(1.55, 2.7, 10, 2), NEEDLE[0], T4(0, 3.4, 0)),
+      partGeo(new THREE.ConeGeometry(1.2, 2.3, 10, 2), NEEDLE[1], T4(0, 4.7, 0)),
+      partGeo(new THREE.ConeGeometry(0.8, 1.9, 8, 1), NEEDLE[2], T4(0, 5.85, 0)),
+    ]);
+    if (level === 1) return mergeParts([
+      partGeo(new THREE.CylinderGeometry(0.22, 0.34, 2.2, 5, 1), BARK, T4(0, 1.1, 0)),
+      partGeo(new THREE.ConeGeometry(1.35, 3.7, 6, 1), NEEDLE[1], T4(0, 4.05, 0)),
+    ]);
+    return mergeParts([
+      partGeo(new THREE.ConeGeometry(1.25, 4.9, 4, 1), NEEDLE[3], T4(0, 3.9, 0)),
+    ]);
+  }
+  function buildRockGeo(level) {
+    if (level === 0) return mergeParts([partGeo(new THREE.IcosahedronGeometry(1.1, 1), ROCK, T4(0, 0.55, 0, 1.05, 0.72, 0.9))]);
+    if (level === 1) return mergeParts([partGeo(new THREE.IcosahedronGeometry(1.08, 0), ROCK, T4(0, 0.55, 0, 1.05, 0.72, 0.9))]);
+    return mergeParts([partGeo(new THREE.OctahedronGeometry(1.05, 0), ROCK_D, T4(0, 0.55, 0, 1.0, 0.72, 0.9))]);
+  }
+  function buildPillarGeo(level) {
+    if (level === 0) return mergeParts([
+      partGeo(new THREE.BoxGeometry(1.6, 0.45, 1.6), STONE_D, T4(0, 0.225, 0)),
+      partGeo(new THREE.CylinderGeometry(0.4, 0.56, 4.7, 10, 3), STONE, T4(0, 2.8, 0)),
+      partGeo(new THREE.BoxGeometry(1.25, 0.35, 1.25), STONE_CAP, T4(0, 5.32, 0)),
+      partGeo(new THREE.BoxGeometry(0.9, 0.25, 0.9), STONE_CAP, T4(0, 5.62, 0)),
+    ]);
+    if (level === 1) return mergeParts([
+      partGeo(new THREE.CylinderGeometry(0.42, 0.56, 4.9, 6, 1), STONE, T4(0, 2.7, 0)),
+      partGeo(new THREE.BoxGeometry(1.1, 0.35, 1.1), STONE_CAP, T4(0, 5.3, 0)),
+    ]);
+    return mergeParts([partGeo(new THREE.BoxGeometry(0.85, 5.1, 0.85), STONE_D, T4(0, 2.55, 0))]);
+  }
+
+  /* ════════════════════════ LOD 풀 3종 (나무 640 · 바위 320 · 석주 240 = 1,200개) ════════════════════════ */
+  const PROP_DEFS = [
+    { key: 'trees', label: '나무', count: 640, seed: 4701, build: buildTreeGeo, scaleMin: 0.78, scaleMax: 1.5, roughness: 0.88 },
+    { key: 'rocks', label: '바위', count: 320, seed: 4802, build: buildRockGeo, scaleMin: 0.55, scaleMax: 1.45, roughness: 0.96 },
+    { key: 'pillars', label: '석주', count: 240, seed: 4903, build: buildPillarGeo, scaleMin: 0.85, scaleMax: 1.25, roughness: 0.82 },
+  ];
+  const LOD_DIST = [24, 60];
+  const CULL_DIST = 135;
+  const HYST = 0.1;
+  const chunkInstances = new Float64Array(GRID_N * GRID_N);
+  const pools = [];
+  const poolMeta = [];
+  const pillarPositions = [];
+
+  for (const def of PROP_DEFS) {
+    const geos = [def.build(0), def.build(1), def.build(2)];
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: def.roughness, metalness: 0.04, flatShading: true, color: 0xffffff,
+    });
+    const pool = createInstancedLodPool(THREE, {
+      lod0Geo: geos[0], lod1Geo: geos[1], lod2Geo: geos[2], material,
+      maxInstances: def.count, lodDistances: LOD_DIST, cullDistance: CULL_DIST, hysteresis: HYST,
+    });
+    if (!pool) throw new Error('LOD 풀 생성 실패: ' + def.key);
+    scene.add(pool.group);
+    pools.push(pool);
+    poolMeta.push({ key: def.key, label: def.label, count: def.count, tris: [triCount(geos[0]), triCount(geos[1]), triCount(geos[2])] });
+
+    // 25개 청크에 균등 분배(청크 인덱스 = i % 25) + 청크 내부 결정론 배치
+    const rnd = mulberry32(def.seed);
+    for (let i = 0; i < def.count; i += 1) {
+      const ci = i % (GRID_N * GRID_N);
+      const cx = ci % GRID_N, cz = (ci / GRID_N) | 0;
+      const margin = 1.6;
+      let x = 0, z = 0;
+      for (let tries = 0; tries < 40; tries += 1) {
+        x = cx * CHUNK + margin + rnd() * (CHUNK - margin * 2);
+        z = cz * CHUNK + margin + rnd() * (CHUNK - margin * 2);
+        if (distanceToPath(x, z) > 4.7) break; // 흙길 위에는 큰 소품을 두지 않는다(길 확보)
+      }
+      const s = def.scaleMin + rnd() * (def.scaleMax - def.scaleMin);
+      const ry = rnd() * Math.PI * 2;
+      const idx = pool.addInstance({ x, y: 0, z, rotY: ry, scale: s });
+      if (idx < 0) throw new Error('인스턴스 등록 실패: ' + def.key + ' #' + i);
+      chunkInstances[cz * GRID_N + cx] += 1;
+      if (def.key === 'pillars') pillarPositions.push({ x, z });
+    }
+  }
+
+  /* ════════════════════════ 토지 입체감 레이어 — 풀포기(1콜) · 이끼 바위(1콜) · 바람 먼지(1콜) ════════════════════════ */
+  const grassInstances = [];
+  const rockInstances = [];
+  {
+    const rndG = mulberry32(7701);
+    // ① 길가 양옆 풀포기(길 중앙 반경 ~3.4m 밖 3.5~8.3m)
+    for (let i = 0; i < 820; i += 1) {
+      const t = rndG();
+      const p = pathPoint(t), tg = pathTangent(t);
+      const side = rndG() < 0.5 ? -1 : 1;
+      const off = side * (3.5 + rndG() * 4.8);
+      const along = (rndG() * 2 - 1) * 1.6;
+      grassInstances.push({
+        x: clamp(p.x - tg.z * off + tg.x * along, 1.2, MAP - 1.2),
+        z: clamp(p.z + tg.x * off + tg.z * along, 1.2, MAP - 1.2),
+        scale: 0.86 + rndG() * 0.8, rotY: rndG() * Math.PI * 2,
+      });
+    }
+    // ② 맵 전체 잡초 흩뿌림(히어로 시야 포함) — 길 중앙은 비운다
+    let scatterG = 0;
+    for (let i = 0; i < 420; i += 1) {
+      const x = 2.5 + rndG() * (MAP - 5), z = 2.5 + rndG() * (MAP - 5);
+      if (distanceToPath(x, z) < 2.6) continue;
+      scatterG += 1;
+      grassInstances.push({ x, z, scale: 0.7 + rndG() * 0.66, rotY: rndG() * Math.PI * 2 });
+    }
+
+    const rndR = mulberry32(8802);
+    // ③ 길가 조약돌·바위 조각(3.0~6.0m)
+    for (let i = 0; i < 190; i += 1) {
+      const t = rndR();
+      const p = pathPoint(t), tg = pathTangent(t);
+      const side = rndR() < 0.5 ? -1 : 1;
+      const off = side * (3.0 + rndR() * 3.1);
+      rockInstances.push({
+        x: clamp(p.x - tg.z * off, 1, MAP - 1), z: clamp(p.z + tg.x * off, 1, MAP - 1),
+        scale: 0.26 + rndR() * 0.6, rotY: rndR() * Math.PI * 2,
+      });
+    }
+    // ④ 석주 밑동(벽 밑) 이끼 바위 — 석주마다 1~2개
+    for (let i = 0; i < pillarPositions.length; i += 1) {
+      const pp = pillarPositions[i];
+      const n = 1 + (i % 2);
+      for (let k = 0; k < n; k += 1) {
+        const ang = rndR() * Math.PI * 2;
+        const rad = 0.95 + rndR() * 0.8;
+        rockInstances.push({
+          x: clamp(pp.x + Math.cos(ang) * rad, 1, MAP - 1), z: clamp(pp.z + Math.sin(ang) * rad, 1, MAP - 1),
+          scale: 0.3 + rndR() * 0.5, rotY: rndR() * Math.PI * 2,
+        });
+      }
+    }
+    // ⑤ 숲바닥 흩뿌림
+    for (let i = 0; i < 70; i += 1) {
+      rockInstances.push({ x: 2.5 + rndR() * (MAP - 5), z: 2.5 + rndR() * (MAP - 5), scale: 0.25 + rndR() * 0.5, rotY: rndR() * Math.PI * 2 });
+    }
+  }
+  const foliage = createFoliageAndRockLayer(THREE, {
+    grass: { instances: grassInstances, height: 1.28, width: 1.22, windSpeed: 1.7, windAmp: 0.2, alphaTest: 0.4 },
+    rock: { instances: rockInstances, roughnessVar: 0.24, mossThreshold: 0.32 },
+    dust: {
+      count: 420, area: { minX: 8, maxX: 98, minZ: 8, maxZ: 100 }, minY: 0.6, maxY: 7.5,
+      seed: 4711, size: 0.42, opacity: 0.62, color: 0xffd49a, windX: 0.7, windZ: 0.42,
+    },
+  });
+  if (!foliage) throw new Error('토지 입체감 레이어 생성 실패');
+  scene.add(foliage.group);
+
+  /* ════════════════════════ 청크 월드 (24m · 로드 반경 2 · 해제 반경 3 · 5×5 경계) ════════════════════════ */
+  const chunkEvents = { loads: 0, unloads: 0 };
+  const world = createChunkWorld({
+    chunkSize: CHUNK, activeRadius: 2, unloadRadius: 3,
+    bounds: { minCx: 0, maxCx: GRID_N - 1, minCz: 0, maxCz: GRID_N - 1 },
+    onLoad() { chunkEvents.loads += 1; },
+    onUnload() { chunkEvents.unloads += 1; },
+  });
+
+  /* ════════════════════════ 카메라 · 플레이어 마커 ════════════════════════ */
+  const camera = new THREE.PerspectiveCamera(55, W / H, 0.5, 320);
+  const player = { x: HERO.x, z: HERO.z, yaw: HERO.yaw };
+  const marker = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.42, 1),
+    new THREE.MeshBasicMaterial({ color: 0xffc878 }),
+  );
+  marker.position.set(player.x, 1.2, player.z);
+  scene.add(marker);
+
+  function applyCamera() {
+    const dx = Math.sin(player.yaw), dz = Math.cos(player.yaw);
+    camera.position.set(player.x - dx * 7.8, 4.9, player.z - dz * 7.8);
+    camera.lookAt(player.x + dx * 22, 1.7, player.z + dz * 22);
+    camera.updateMatrixWorld();
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  }
+  applyCamera();
+
+  /* ════════════════════════ 프레임 스텝 · 집계 ════════════════════════ */
+  const agg = {
+    calls: 0, triangles: 0, programs: 0, geometries: 0, textures: 0,
+    lod0: 0, lod1: 0, lod2: 0, visible: 0, culledInactive: 0, culledDistance: 0, culledFrustum: 0,
+    drawn: 0, total: 0, considered: 0, visibleLodMeshes: 0,
+  };
+  const poolSnap = [{}, {}, {}];
+  let simTime = 0;
+
+  function stepWorld(dt) {
+    simTime += typeof dt === 'number' && Number.isFinite(dt) ? dt : (1 / 60);
+    foliage.update(simTime);
+    for (let i = 0; i < pools.length; i += 1) pools[i].update(camera, world);
+    renderer.render(scene, camera);
+    const info = renderer.info;
+    agg.calls = info.render.calls;
+    agg.triangles = info.render.triangles;
+    agg.programs = info.programs ? info.programs.length : 0;
+    agg.geometries = info.memory.geometries;
+    agg.textures = info.memory.textures;
+    agg.lod0 = 0; agg.lod1 = 0; agg.lod2 = 0; agg.visible = 0; agg.culledInactive = 0; agg.culledDistance = 0; agg.culledFrustum = 0;
+    agg.drawn = 0; agg.total = 0; agg.considered = 0; agg.visibleLodMeshes = 0;
+    for (let i = 0; i < pools.length; i += 1) {
+      const s = pools[i].getStats();
+      const snap = poolSnap[i];
+      snap.lod0 = s.lod0; snap.lod1 = s.lod1; snap.lod2 = s.lod2; snap.visible = s.visible;
+      snap.culledInactive = s.culledInactive; snap.culledDistance = s.culledDistance; snap.culledFrustum = s.culledFrustum;
+      snap.drawn = s.drawn; snap.total = s.total;
+      agg.lod0 += s.lod0; agg.lod1 += s.lod1; agg.lod2 += s.lod2; agg.visible += s.visible;
+      agg.culledInactive += s.culledInactive; agg.culledDistance += s.culledDistance; agg.culledFrustum += s.culledFrustum;
+      agg.drawn += s.drawn; agg.total += s.total; agg.considered += s.considered;
+      const meshes = pools[i].meshes;
+      for (let l = 0; l < 3; l += 1) if (meshes[l].visible && meshes[l].count > 0) agg.visibleLodMeshes += 1;
+    }
+    V.frames += 1;
+    return agg;
+  }
+
+  function moveTo(x, z, yaw) {
+    const res = world.update(x, z);
+    player.x = x; player.z = z;
+    if (typeof yaw === 'number' && Number.isFinite(yaw)) player.yaw = yaw;
+    marker.position.set(x, 1.2, z);
+    orbLight.position.set(x, 3.4, z);
+    applyCamera();
+    return res;
+  }
+
+  /* ════════════════════════ 자체 검증 (실제 r147 WebGL · 결정론) ════════════════════════ */
+  function runSelfChecks() {
+    const ck = (name, ok, detail) => { V.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) }); return !!ok; };
+    const gl = renderer.getContext();
+    const layerCalls = foliage.getStats().drawCalls;
+
+    ck('module id/version', MODULE_ID === 'darkchoco_world_lod_v47' && MODULE_VERSION === '47.0.0', MODULE_ID + ' ' + MODULE_VERSION);
+    ck('three r147 · WebGL2 context', THREE.REVISION === '147' && typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext, 'THREE r' + THREE.REVISION);
+    ck('3 pools × 3 LOD InstancedMesh (r147, instanceMatrix)', pools.length === 3
+      && pools.every((p) => p.group.children.length === 3 && p.meshes.length === 3 && p.meshes.every((m) => m.isInstancedMesh === true && m.frustumCulled === false)));
+    let added = 0, rejected = 0;
+    for (const p of pools) { added += p.count; rejected += p.rejected; }
+    ck('1,200 props registered (640 trees · 320 rocks · 240 pillars)',
+      added === 1200 && rejected === 0 && pools[0].count === 640 && pools[1].count === 320 && pools[2].count === 240,
+      added + ' added / ' + rejected + ' rejected · tris L0 ' + poolMeta.map((m) => m.tris.join('/')).join(' | '));
+
+    // ── 청크 스트리밍: 로드 경계 · 히스테리시스 · 언로드 경계 (빈 월드에서 시작)
+    world.reset();
+    let r = moveTo(12, 12, Math.PI / 4);
+    ck('stream: corner (0,0) → 9 chunks active', r.loadedCount === 9 && r.unloadedCount === 0 && world.getActiveKeys().size === 9
+      && world.isActive(0, 0) && world.isActive(2, 2) && !world.isActive(3, 0), 'loaded ' + r.loadedCount + ' · active ' + world.getActiveKeys().size);
+    r = moveTo(36, 12, Math.PI / 4);
+    ck('stream: move +1 chunk → +3 load · 0 unload (ring-3 hysteresis band kept)', r.loadedCount === 3 && r.unloadedCount === 0
+      && world.getActiveKeys().size === 12 && world.isActive(0, 0), 'loaded ' + r.loadedCount + ' · unloaded ' + r.unloadedCount + ' · active ' + world.getActiveKeys().size);
+    r = moveTo(60, 60, Math.PI / 4);
+    ck('stream: centre chunk (2,2) → all 25 chunks active', world.getActiveKeys().size === 25 && world.isActive(0, 0) && world.isActive(4, 4),
+      'loaded +' + r.loadedCount + ' · active ' + world.getActiveKeys().size);
+    r = moveTo(108, 108, -Math.PI / 4);
+    ck('stream: far corner (4,4) → 9 unloaded (ring 4) · 7 band chunks kept → 16 active',
+      r.unloadedCount === 9 && r.loadedCount === 0 && world.getActiveKeys().size === 16 && world.isActive(1, 1) && world.isActive(4, 4) && !world.isActive(0, 2),
+      'loaded ' + r.loadedCount + ' · unloaded ' + r.unloadedCount + ' · active ' + world.getActiveKeys().size);
+    r = moveTo(84, 108, -Math.PI / 4);
+    const rBack = moveTo(108, 108, -Math.PI / 4);
+    ck('stream: jitter (4,4)↔(3,4) → 0 load / 0 unload flap', r.loadedCount === 0 && r.unloadedCount === 0
+      && rBack.loadedCount === 0 && rBack.unloadedCount === 0 && world.getActiveKeys().size === 16);
+    const same = world.update(109, 109);
+    ck('stream: same-chunk move → no-op (changed=false)', same.changed === false && same.active === 16);
+    const bad = world.update(NaN, 0);
+    ck('stream: non-finite position ignored (fail-closed)', bad.ignored === true && world.getActiveKeys().size === 16);
+
+    // ── hero 배치: 월드 초기화 → 흙길 위 (40.6,39.9) 청크(1,1) = 16청크 활성 · 길 따라 대각선 뷰
+    world.update(109, 109);
+    world.reset();
+    r = moveTo(HERO.x, HERO.z, HERO.yaw);
+    const activeInst = (() => {
+      let n = 0;
+      for (let cz = 0; cz < GRID_N; cz += 1) for (let cx = 0; cx < GRID_N; cx += 1) if (world.isActive(cx, cz)) n += chunkInstances[cz * GRID_N + cx];
+      return n;
+    })();
+    ck('stream: reset → hero (1,1) → 16 chunks · ' + activeInst + ' props active', r.loadedCount === 16 && world.getActiveKeys().size === 16
+      && world.getChunkAt(HERO.x, HERO.z).cx === 1 && world.getChunkAt(HERO.x, HERO.z).cz === 1,
+      'loaded ' + r.loadedCount + ' · active ' + world.getActiveKeys().size + ' · props ' + activeInst);
+    stepWorld();
+    const heroCalls = agg.calls;
+
+    ck('hero: draw calls ≤ 15 (target)', agg.calls <= 15 && agg.calls >= 8, 'calls ' + agg.calls);
+    ck('hero: all 3 LOD tiers rendered (LOD0>0 · LOD1>0 · LOD2>0)', agg.lod0 > 0 && agg.lod1 > 0 && agg.lod2 > 0,
+      'L0 ' + agg.lod0 + ' · L1 ' + agg.lod1 + ' · L2 ' + agg.lod2);
+    ck('hero: every pool renders all 3 LOD meshes', [0, 1, 2].every((i) => poolSnap[i].lod0 > 0 && poolSnap[i].lod1 > 0 && poolSnap[i].lod2 > 0),
+      poolSnap.map((s) => s.lod0 + '/' + s.lod1 + '/' + s.lod2).join(' | '));
+    ck('hero: cull split accounts for all 1,200 (visible+frustum+distance+inactive)',
+      agg.visible + agg.culledFrustum + agg.culledDistance + agg.culledInactive === 1200 && agg.total === 1200,
+      'vis ' + agg.visible + ' · frustum ' + agg.culledFrustum + ' · dist ' + agg.culledDistance + ' · inactive ' + agg.culledInactive);
+    ck('hero: chunk filter matches active chunk instances', agg.considered === activeInst && agg.culledInactive === 1200 - activeInst,
+      'considered ' + agg.considered + ' · activeInstances ' + activeInst + ' · culledInactive ' + agg.culledInactive);
+    ck('hero: frustum culling active', agg.culledFrustum > 0, 'culledFrustum ' + agg.culledFrustum);
+    ck('hero: InstancedMesh.count === pool stats for each LOD',
+      [0, 1, 2].every((i) => { const p = pools[i], s = p.getStats(); return p.meshes[0].count === s.lod0 && p.meshes[1].count === s.lod1 && p.meshes[2].count === s.lod2; }));
+    ck('hero: calls === visible LOD meshes + ground + marker + foliage(3)', agg.calls === agg.visibleLodMeshes + 2 + layerCalls,
+      agg.calls + ' = ' + agg.visibleLodMeshes + ' LOD mesh + 2 + ' + layerCalls);
+    ck('hero: compression 1,200 props + terrain layer → ≤ 15 calls', agg.visible > 200 && agg.calls <= 15,
+      agg.visible + ' visible props in ' + agg.calls + ' calls (' + (agg.visible / agg.calls).toFixed(1) + ' props/call)');
+    ck('hero: instanced triangles rendered', agg.triangles > 8000, 'tris ' + agg.triangles);
+    ck('hero: program/geometry/texture budget', agg.programs <= 12 && agg.geometries <= 24 && agg.textures <= 8,
+      'programs ' + agg.programs + ' · geometries ' + agg.geometries + ' · textures ' + agg.textures);
+
+    // zero-allocation: 같은 stats 객체 · 같은 배열 참조
+    const p0 = pools[0];
+    const arrRefs = [p0.meshes[0].instanceMatrix.array, p0.meshes[1].instanceMatrix.array, p0.meshes[2].instanceMatrix.array];
+    const sA = p0.update(camera, world); const sB = p0.update(camera, world);
+    ck('hero: zero-allocation update (same stats object · same instanceMatrix arrays)',
+      sA === sB && p0.meshes[0].instanceMatrix.array === arrRefs[0] && p0.meshes[1].instanceMatrix.array === arrRefs[1]
+      && p0.meshes[2].instanceMatrix.array === arrRefs[2] && p0.meshes[0].frustumCulled === false);
+    stepWorld();
+
+    // ── 플레이어 스윕: 모든 위치에서 드로우콜 ≤ 15 유지
+    const sweep = [[12, 12], [36, 12], [60, 12], [108, 12], [108, 60], [108, 108], [60, 108], [12, 108], [12, 60], [60, 60], [HERO.x, HERO.z]];
+    let maxCalls = 0; const sweepCalls = [];
+    for (const [sx, sz] of sweep) {
+      const yaw = (sx === HERO.x && sz === HERO.z) ? HERO.yaw : Math.atan2(MAP / 2 - sx, MAP / 2 - sz);
+      moveTo(sx, sz, yaw);
+      stepWorld();
+      sweepCalls.push(agg.calls);
+      if (agg.calls > maxCalls) maxCalls = agg.calls;
+    }
+    ck('sweep: max draw calls across 11 positions ≤ 15', maxCalls <= 15 && Math.min.apply(null, sweepCalls) >= 8,
+      'calls ' + sweepCalls.join(','));
+
+    // ── 거리 LOD · 거리 컬링 · 상한 · dispose (임시 풀 · 실제 r147 update 경유)
+    const tg = new THREE.BoxGeometry(1, 2, 1);
+    const tm = new THREE.MeshBasicMaterial({ color: 0x4aa3ff });
+    let dg = 0, dm = 0;
+    tg.addEventListener('dispose', () => { dg += 1; });
+    tm.addEventListener('dispose', () => { dm += 1; });
+    const tp = createInstancedLodPool(THREE, {
+      lod0Geo: tg, lod1Geo: tg, lod2Geo: tg, material: tm, maxInstances: 8, lodDistances: [24, 60], cullDistance: 135, hysteresis: 0.1,
+    });
+    const tc = new THREE.PerspectiveCamera(90, 1, 0.1, 400);
+    tc.position.set(0, 0, 0); tc.updateMatrixWorld(); tc.matrixWorldInverse.copy(tc.matrixWorld).invert();
+    tp.addInstance({ x: 0, z: -10 }); tp.addInstance({ x: 0, z: -40 }); tp.addInstance({ x: 0, z: -90 }); tp.addInstance({ x: 0, z: -200 });
+    const ts = tp.update(tc);
+    ck('LOD/cull (real update): 10m→LOD0 · 40m→LOD1 · 90m→LOD2 · 200m→distance culled',
+      ts.lod0 === 1 && ts.lod1 === 1 && ts.lod2 === 1 && ts.culledDistance === 1 && ts.visible === 3 && ts.drawn === 3,
+      'L0 ' + ts.lod0 + ' · L1 ' + ts.lod1 + ' · L2 ' + ts.lod2 + ' · distCull ' + ts.culledDistance);
+    let capOk = true;
+    for (let i = 0; i < 4; i += 1) capOk = (tp.addInstance({ x: 0, z: -10 }) >= 0) && capOk;
+    const over = tp.addInstance({ x: 0, z: -10 });
+    ck('cap: maxInstances=8 → 8 accepted · 9th rejected -1 (fail-closed)', capOk && over === -1 && tp.count === 8 && tp.rejected === 1);
+    const d1 = tp.dispose(), d2 = tp.dispose();
+    ck('dispose: first true · second false (idempotent) · geometry/material released once', d1 === true && d2 === false
+      && dg === 1 && dm === 1 && tp.disposed === true && tp.addInstance({ x: 0, z: 0 }) === -1);
+    const tAfter = tp.update(tc);
+    ck('dispose: update after dispose → hidden no-op', tAfter.reason === 'disposed' && tAfter.visible === 0 && tAfter.total === 0);
+
+    // ── 토지 입체감 레이어: 풀포기 1콜 · 이끼 바위 1콜 · 바람 먼지 1콜
+    const fst = foliage.getStats();
+    ck('foliage: 3 one-call layers (grass InstancedMesh + mossy rock InstancedMesh + dust Points)',
+      foliage.grass.isInstancedMesh === true && foliage.rock.isInstancedMesh === true && foliage.dust.isPoints === true
+      && foliage.group.children.length === 3 && fst.drawCalls === 3
+      && foliage.grassCount === grassInstances.length && foliage.rockCount === rockInstances.length && foliage.dustCount === 420,
+      'grass ' + foliage.grassCount + ' · rock ' + foliage.rockCount + ' · dust ' + foliage.dustCount);
+    ck('foliage: grass = 3 crossed blade cards(18 verts) · alphaTest cutout DataTexture · DoubleSide',
+      foliage.grass.geometry.attributes.position.count === 18 && foliage.grassMaterial.alphaTest > 0
+      && foliage.grassMaterial.map && foliage.grassMaterial.map.isDataTexture === true && foliage.grassMaterial.side === THREE.DoubleSide
+      && foliage.grass.frustumCulled === false);
+    const gs = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    foliage.grassMaterial.onBeforeCompile(gs);
+    ck('foliage: wind sway injected (height² · sin(time*speed + worldXZ) · instanceMatrix)',
+      gs.uniforms.uTime === foliage.uniforms.uTime
+      && gs.vertexShader.indexOf('sin( uTime * uWindSpeed + dcPhase )') >= 0
+      && gs.vertexShader.indexOf('position.y / max( uGrassHeight, 0.0001 )') >= 0
+      && gs.vertexShader.indexOf('instanceMatrix * mvPosition') >= 0
+      && gs.vertexShader.indexOf('#include <project_vertex>') < 0);
+    const rs = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    foliage.rockMaterial.onBeforeCompile(rs);
+    ck('foliage: mossy rock = low-poly · vertex colors · aRoughVar roughness modulation',
+      foliage.rock.geometry.attributes.aRoughVar && foliage.rock.geometry.attributes.aRoughVar.isInstancedBufferAttribute === true
+      && !!foliage.rock.geometry.attributes.color && !!foliage.rock.instanceColor
+      && rs.vertexShader.indexOf('attribute float aRoughVar;') >= 0 && rs.fragmentShader.indexOf('roughnessFactor + vDcRoughVar') >= 0);
+    const dArr = foliage.dustLayer.positions;
+    const dBefore = dArr[0];
+    const uRef = foliage.uniforms.uTime;
+    foliage.update(simTime + 2.0);
+    ck('foliage: dust drift + wind uTime update in place (same arrays · zero alloc)',
+      foliage.dustLayer.positions === dArr && Number.isFinite(dArr[0]) && dArr[0] !== dBefore
+      && foliage.uniforms.uTime === uRef && uRef.value === simTime + 2.0 && foliage.dustLayer.lastTime === simTime + 2.0);
+    foliage.update(simTime);
+    ck('foliage: temp layer dispose idempotent (geometry/texture/material released once)',
+      (() => {
+        let tdg = 0, tdm = 0, tdt = 0;
+        const tmp = createFoliageAndRockLayer(THREE, {
+          grass: { count: 6 }, rock: { count: 4 }, dust: { count: 8, area: { minX: 0, maxX: 10, minZ: 0, maxZ: 10 } },
+        });
+        if (!tmp) return false;
+        tmp.grass.geometry.addEventListener('dispose', () => { tdg += 1; });
+        tmp.grassMaterial.map.addEventListener('dispose', () => { tdt += 1; });
+        tmp.dustLayer.material.addEventListener('dispose', () => { tdm += 1; });
+        const p1 = tmp.dispose(); const p2 = tmp.dispose();
+        return p1 === true && p2 === false && tdg === 1 && tdt === 1 && tdm === 1 && tmp.disposed === true && tmp.update(1) === false;
+      })());
+
+    // ── 최종 hero 화면 복원 (스크린샷 컷)
+    world.reset();
+    moveTo(HERO.x, HERO.z, HERO.yaw);
+    stepWorld();
+    drawHud();
+
+    // 스냅샷
+    const wst = world.getStats();
+    const passed = V.checks.filter((c) => c.ok).length;
+    V.stats = {
+      calls: agg.calls, triangles: agg.triangles, programs: agg.programs, geometries: agg.geometries, textures: agg.textures,
+      visibleLodMeshes: agg.visibleLodMeshes,
+      lod0: agg.lod0, lod1: agg.lod1, lod2: agg.lod2, visible: agg.visible,
+      culledInactive: agg.culledInactive, culledFrustum: agg.culledFrustum, culledDistance: agg.culledDistance,
+      total: agg.total, considered: agg.considered, activeInstances: activeInst, inactiveInstances: 1200 - activeInst,
+      activeChunks: wst.active, loadedTotal: wst.loadedTotal, unloadedTotal: wst.unloadedTotal,
+      playerCx: wst.playerCx, playerCz: wst.playerCz,
+      maxCalls, sweepCalls, heroCalls,
+      pools: poolMeta.map((m, i) => ({
+        key: m.key, label: m.label, count: m.count, tris: m.tris,
+        lod0: poolSnap[i].lod0, lod1: poolSnap[i].lod1, lod2: poolSnap[i].lod2, visible: poolSnap[i].visible,
+        culledInactive: poolSnap[i].culledInactive, culledFrustum: poolSnap[i].culledFrustum, culledDistance: poolSnap[i].culledDistance,
+      })),
+      foliage: {
+        grass: foliage.grassCount, rock: foliage.rockCount, dust: foliage.dustCount, drawCalls: fst.drawCalls,
+        grassTris: fst.grassTris, rockTris: fst.rockTris, uTime: foliage.uniforms.uTime.value,
+      },
+      checksPassed: passed, checksTotal: V.checks.length,
+    };
+    return V.checks;
+  }
+
+  /* ════════════════════════ HUD (2D 캔버스 오버레이) ════════════════════════ */
+  function rrect(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.arcTo(x + w, y, x + w, y + r, r);
+    g.lineTo(x + w, y + h - r); g.arcTo(x + w, y + h, x + w - r, y + h, r);
+    g.lineTo(x + r, y + h); g.arcTo(x, y + h, x, y + h - r, r);
+    g.lineTo(x, y + r); g.arcTo(x, y, x + r, y, r); g.closePath();
+  }
+  function panel(g, x, y, w, h, accent) {
+    rrect(g, x, y, w, h, 14);
+    g.fillStyle = 'rgba(6, 12, 20, 0.82)'; g.fill();
+    g.lineWidth = 2; g.strokeStyle = 'rgba(120, 160, 200, 0.35)'; g.stroke();
+    g.fillStyle = accent || '#f0b45a';
+    g.fillRect(x + 14, y + 14, 5, h - 28);
+  }
+  function drawHud() {
+    const g = hud;
+    const S = V.stats;
+    if (!S || !S.pools) return;
+    g.clearRect(0, 0, W, H);
+    g.textBaseline = 'alphabetic';
+
+    /* ── 좌상단 메인 패널 ── */
+    const PX = 24, PY = 24, PW = 744, PH = 676;
+    panel(g, PX, PY, PW, PH);
+    g.fillStyle = '#f0b45a'; g.font = '700 20px ' + KFONT;
+    g.fillText('《다크 솔트》 DARK ENGINE v4.7 · 독립 모듈', PX + 34, PY + 44);
+    g.fillStyle = '#f4efe0'; g.font = '700 33px ' + KFONT;
+    g.fillText('청크 스트리밍 · 3단계 LOD · 토지 입체감', PX + 34, PY + 86);
+    g.fillStyle = '#8fb0cc'; g.font = '400 18px ' + MFONT;
+    g.fillText(MODULE_ID + '.js · Three.js r' + THREE.REVISION + ' · WebGL2 · 24m 청크 5×5 = 120×120m', PX + 34, PY + 114);
+    g.strokeStyle = 'rgba(120,160,200,0.3)'; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(PX + 34, PY + 130); g.lineTo(PX + PW - 22, PY + 130); g.stroke();
+
+    // 드로우콜 대형 표시
+    g.fillStyle = '#9fc4e8'; g.font = '600 22px ' + KFONT;
+    g.fillText('DRAW CALLS', PX + 34, PY + 172);
+    g.fillStyle = (S.calls <= 15) ? '#8fe08a' : '#ff7a6a'; g.font = '700 78px ' + MFONT;
+    g.fillText(String(S.calls), PX + 34, PY + 252);
+    g.fillStyle = '#9fc4e8'; g.font = '600 20px ' + KFONT;
+    g.fillText('목표 ≤ 15콜', PX + 176, PY + 208);
+    g.fillStyle = '#8fe08a'; g.font = '700 24px ' + MFONT;
+    g.fillText('1,200 소품 + 풀·돌·먼지 → ' + S.calls + '콜', PX + 176, PY + 242);
+    g.fillStyle = '#c8d6e4'; g.font = '400 18px ' + MFONT;
+    g.fillText('TRIS ' + S.triangles.toLocaleString() + '  ·  PROGRAMS ' + S.programs + '  ·  GEO ' + S.geometries + '  ·  TEX ' + S.textures, PX + 176, PY + 270);
+
+    // 풀별 표
+    let y = PY + 302;
+    g.fillStyle = '#f0b45a'; g.font = '700 19px ' + KFONT;
+    g.fillText('풀', PX + 34, y); g.fillText('등록', PX + 150, y); g.fillText('LOD0', PX + 236, y); g.fillText('LOD1', PX + 330, y);
+    g.fillText('LOD2', PX + 424, y); g.fillText('프러스텀컬링', PX + 518, y); g.fillText('표시', PX + 666, y);
+    g.strokeStyle = 'rgba(120,160,200,0.25)'; g.beginPath(); g.moveTo(PX + 34, y + 8); g.lineTo(PX + PW - 22, y + 8); g.stroke();
+    y += 34;
+    for (const p of S.pools) {
+      g.fillStyle = '#f4efe0'; g.font = '700 19px ' + KFONT; g.fillText(p.label, PX + 34, y);
+      g.fillStyle = '#c8d6e4'; g.font = '400 19px ' + MFONT;
+      g.fillText(String(p.count), PX + 150, y); g.fillText(String(p.lod0), PX + 236, y); g.fillText(String(p.lod1), PX + 330, y);
+      g.fillText(String(p.lod2), PX + 424, y); g.fillText(String(p.culledFrustum + p.culledDistance), PX + 518, y);
+      g.fillStyle = '#8fe08a'; g.fillText(String(p.visible), PX + 666, y);
+      y += 30;
+    }
+    g.strokeStyle = 'rgba(120,160,200,0.25)'; g.beginPath(); g.moveTo(PX + 34, y - 13); g.lineTo(PX + PW - 22, y - 13); g.stroke();
+    g.fillStyle = '#f0b45a'; g.font = '700 19px ' + KFONT; g.fillText('합계', PX + 34, y + 12);
+    g.fillStyle = '#f4efe0'; g.font = '700 19px ' + MFONT;
+    g.fillText('1200', PX + 150, y + 12); g.fillText(String(S.lod0), PX + 236, y + 12); g.fillText(String(S.lod1), PX + 330, y + 12);
+    g.fillText(String(S.lod2), PX + 424, y + 12); g.fillText(String(S.culledFrustum + S.culledDistance), PX + 518, y + 12);
+    g.fillStyle = '#8fe08a'; g.fillText(String(S.visible), PX + 666, y + 12);
+    y += 42;
+
+    // 청크 스트리밍 상태
+    g.fillStyle = '#9fc4e8'; g.font = '600 18px ' + KFONT;
+    g.fillText('청크 스트리밍  24m · 로드 반경 2 · 해제 반경 3 (히스테리시스)', PX + 34, y);
+    g.fillStyle = '#c8d6e4'; g.font = '400 18px ' + MFONT;
+    y += 26;
+    g.fillText('활성 ' + S.activeChunks + '/25 · 활성 소품 ' + S.activeInstances + ' · 비활성 ' + S.culledInactive + ' · 프러스텀 ' + S.culledFrustum + ' · 거리 ' + S.culledDistance, PX + 34, y);
+    y += 25;
+    g.fillText('누적 로드 ' + S.loadedTotal + ' · 누적 해제 ' + S.unloadedTotal + ' · 플레이어 청크 (' + S.playerCx + ',' + S.playerCz + ') · 11위치 최대콜 ' + S.maxCalls, PX + 34, y);
+    y += 25;
+    g.fillText('LOD ' + LOD_DIST[0] + 'm/' + LOD_DIST[1] + 'm · 컬링 ' + CULL_DIST + 'm · 히스테리시스 ' + HYST + ' · 0-allocation update', PX + 34, y);
+    y += 26;
+
+    // 토지 입체감 레이어
+    g.fillStyle = '#9fe0b0'; g.font = '600 18px ' + KFONT;
+    g.fillText('토지 입체감 레이어 — 풀·돌·바람 (각 1드로우콜 · 총 3콜)', PX + 34, y);
+    g.fillStyle = '#c8d6e4'; g.font = '400 17px ' + MFONT;
+    y += 24;
+    g.fillText('풀포기 ' + S.foliage.grass + ' — 3장 교차 블레이드 · 알파컷아웃 · 바람 sway (1콜)', PX + 34, y);
+    y += 23;
+    g.fillText('이끼 바위 ' + S.foliage.rock + ' — 저폴리 · 정점 이끼색 · aRoughVar 러프니스 변조 (1콜)', PX + 34, y);
+    y += 23;
+    g.fillText('바람 먼지/불씨 ' + S.foliage.dust + ' — Points · 가산 · 드리프트 (1콜) · 지면 흙길', PX + 34, y);
+
+    /* ── 우상단 미니맵 패널 ── */
+    const MW = 352, MX = W - 24 - MW, MY = 24, MH = 452;
+    panel(g, MX, MY, MW, MH, '#8fe08a');
+    g.fillStyle = '#f0b45a'; g.font = '700 21px ' + KFONT;
+    g.fillText('청크 그리드 5×5 · 활성 vs 비활성', MX + 32, MY + 42);
+    const cell = 56, gap = 6, gx0 = MX + 30, gy0 = MY + 62;
+    const pcx = S.playerCx, pcz = S.playerCz;
+    for (let cz = 0; cz < GRID_N; cz += 1) {
+      for (let cx = 0; cx < GRID_N; cx += 1) {
+        const x = gx0 + cx * (cell + gap), yy = gy0 + cz * (cell + gap);
+        const act = world.isActive(cx, cz);
+        const ring3 = !act && Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) === 3;
+        rrect(g, x, yy, cell, cell, 8);
+        g.fillStyle = act ? 'rgba(96, 190, 120, 0.78)' : 'rgba(52, 66, 82, 0.85)';
+        g.fill();
+        g.lineWidth = (cx === pcx && cz === pcz) ? 3 : 1.5;
+        g.strokeStyle = (cx === pcx && cz === pcz) ? '#ffc878' : (act ? 'rgba(170,235,180,0.6)' : 'rgba(120,150,180,0.35)');
+        g.stroke();
+        g.fillStyle = act ? '#0c1a10' : '#7f93a8'; g.font = '700 16px ' + MFONT;
+        g.fillText(String(Math.round(chunkInstances[cz * GRID_N + cx])), x + 8, yy + 22);
+        g.font = '400 13px ' + MFONT;
+        g.fillText(cx + ',' + cz, x + 8, yy + 44);
+        if (ring3) { g.fillStyle = 'rgba(240,180,90,0.85)'; g.font = '700 12px ' + KFONT; g.fillText('밴드', x + 28, yy + 14); }
+      }
+    }
+    const ppx = gx0 + (player.x / MAP) * (GRID_N * (cell + gap) - gap);
+    const ppz = gy0 + (player.z / MAP) * (GRID_N * (cell + gap) - gap);
+    g.beginPath(); g.arc(ppx, ppz, 8, 0, 6.283);
+    g.fillStyle = '#ffc878'; g.fill();
+    g.lineWidth = 2.5; g.strokeStyle = '#3a2408'; g.stroke();
+    g.fillStyle = '#bfd2e6'; g.font = '400 14px ' + KFONT;
+    g.fillText('■ 활성   ■ 비활성   ■ 밴드(ring 3)', MX + 32, MY + MH - 62);
+    g.fillText('● 플레이어 (' + Math.round(player.x) + ', ' + Math.round(player.z) + ') · 셀 숫자 = 소품 수', MX + 32, MY + MH - 34);
+
+    /* ── 좌하단 자체 검증 패널 (3열) ── */
+    const CW = 1246, CH = 348, CY = H - 24 - CH;
+    panel(g, 24, CY, CW, CH, '#8fb0e8');
+    g.fillStyle = '#f0b45a'; g.font = '700 21px ' + KFONT;
+    g.fillText('자체 검증 SELF-CHECKS  ' + S.checksPassed + '/' + S.checksTotal + (S.checksPassed === S.checksTotal ? ' PASS' : ' FAIL'), 24 + 34, CY + 36);
+    const cols = 3, rows = Math.ceil(V.checks.length / cols), colW = 392;
+    const rowH = Math.min(24, (CH - 66) / Math.max(1, rows));
+    for (let i = 0; i < V.checks.length; i += 1) {
+      const c = V.checks[i];
+      const col = Math.floor(i / rows), row = i % rows;
+      const tx = 24 + 34 + col * colW, ty = CY + 62 + row * rowH;
+      g.fillStyle = c.ok ? '#8fe08a' : '#ff7a6a'; g.font = '700 15px ' + MFONT;
+      g.fillText(c.ok ? '✓' : '✗', tx, ty);
+      g.fillStyle = c.ok ? '#d6e3ee' : '#ffb0a0'; g.font = '400 13px ' + KFONT;
+      let label = c.name;
+      if (label.length > 45) label = label.slice(0, 44) + '…';
+      g.fillText(label, tx + 20, ty);
+    }
+
+    /* ── 우하단 캡션 ── */
+    const RX = W - 24 - 540, RY = H - 24 - 100;
+    panel(g, RX, RY, 540, 100, '#8fe08a');
+    g.fillStyle = '#f4efe0'; g.font = '700 22px ' + KFONT;
+    g.fillText('1,200개 소품 + 풀·돌·먼지 → ' + S.calls + ' 드로우콜', RX + 32, RY + 40);
+    g.fillStyle = '#9fc4e8'; g.font = '400 13px ' + MFONT;
+    g.fillText('ChunkWorld · InstancedLodPool · FoliageAndRockLayer', RX + 32, RY + 67);
+    g.fillStyle = '#8fe08a'; g.font = '400 14px ' + KFONT;
+    g.fillText('풀 sway · 이끼 바위 변조 · 먼지 드리프트 · dispose 멱등 ✓', RX + 32, RY + 89);
+  }
+
+  /* ════════════════════════ 부트: 자체 검증 → hero 컷 → 루프 ════════════════════════ */
+  world.reset();
+  moveTo(HERO.x, HERO.z, HERO.yaw);
+  runSelfChecks();
+  V.ready = true;
+
+  let tick = 0;
+  function loop() {
+    tick += 1;
+    const bob = Math.sin(tick * 0.06) * 0.14;
+    marker.position.y = 1.2 + bob;
+    marker.rotation.y = tick * 0.02;
+    orbLight.intensity = 1.55 + Math.sin(tick * 0.08) * 0.18;
+    stepWorld(1 / 60);
+    drawHud();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+} catch (err) {
+  V.error = String(err && err.stack ? err.stack : err);
+  console.error('WL47 BOOT ERROR', err);
+}
+</script>
+</body>
+</html>
