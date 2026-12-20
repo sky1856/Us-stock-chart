@@ -389,6 +389,8 @@ export function createChunkWorld(options) {
   function unloadAll() {
     const keys = [];
     for (const [key, rec] of active) {
+      // 콜백 전에 활성 목록에서 먼저 제거 — onUnload 안에서 dispose/reset 이 재진입해도 같은 청크를 두 번 언로드하지 않는다
+      active.delete(key);
       activeKeysStr.delete(key);
       activeKeysNum.delete(rec.numKey);
       unloadedTotal += 1;
@@ -431,6 +433,7 @@ export function createChunkWorld(options) {
       return noopResult;
     }
     playerX = x; playerZ = z; playerCx = cx; playerCz = cz; hasPlayer = true;
+    retryNeeded = false;             // 이전 실패 재시도 플래그 소비 — 이번 작업 중 새로 난 실패만 다시 세운다
 
     const gen = generation;          // 이번 update 로드의 세대 토큰
     const unloadedKeys = [];
@@ -487,6 +490,7 @@ export function createChunkWorld(options) {
           lastHookError = String(thrownErr && thrownErr.message ? thrownErr.message : thrownErr);
           failedLoads += 1;
           failedKeys.push(key);
+          retryNeeded = true;          // 등록 전 실패 → 같은 위치에서도 다음 update 재시도
           continue;
         }
         if (disposed || gen !== generation) {
@@ -511,6 +515,7 @@ export function createChunkWorld(options) {
             lastHookError = String(e && e.message ? e.message : e);
             failedLoads += 1;
             failedKeys.push(key);
+            retryNeeded = true;
           }
           continue;
         }
@@ -519,7 +524,8 @@ export function createChunkWorld(options) {
         loadedKeys.push(key);
       }
     }
-    if (!aborted) retryNeeded = failedKeys.length > 0;
+    // retryNeeded 는 실패 지점(동기 예외 · .then 예외 · settleAsync 거부)에서 직접 세운다 —
+    // 동기 reject thenable 처럼 같은 호출 안에서 settleAsync 가 올린 플래그를 끝에서 덮어쓰지 않는다.
 
     return {
       changed: true, ignored: false,
@@ -585,20 +591,20 @@ export function createChunkWorld(options) {
     generation += 1;
     dropPending();
     retryNeeded = false;
-    const keys = unloadAll();
     hasPlayer = false; playerCx = NaN; playerCz = NaN;
+    const keys = unloadAll();         // 레코드 제거 → onUnload 순서 — 콜백 재진입에도 중복 언로드 없음
     return keys.length;
   }
 
   /** 멱등 해제 — 활성 청크 전부 onUnload 후 잠금 · 진행 중 요청 폐기 · 세대 토큰 증가. 첫 호출 true, 이후 false. */
   function dispose() {
     if (disposed) return false;
+    disposed = true;                 // 외부 콜백 전에 잠금 — onUnload 재진입 dispose 는 즉시 false
     generation += 1;
     dropPending();
     retryNeeded = false;
-    unloadAll();
     hasPlayer = false; playerCx = NaN; playerCz = NaN;
-    disposed = true;
+    unloadAll();                     // 레코드 제거 → onUnload 순서 — 한 청크는 한 번만 언로드
     return true;
   }
 

@@ -543,6 +543,54 @@ check('chunkRing 비유한 → Infinity', chunkRing(NaN, 0) === Infinity && chun
     && wa.pendingCount === 0 && wa.getActiveKeys().has('0,0') && wa.getStats().loadedTotal === 1);
 }
 
+/* ════════════════ E3. createChunkWorld — 수명주기 경계 2차 회귀(onUnload 재진입 · 동기 reject thenable) ════════════════ */
+{
+  // ① onUnload 에서 dispose() 재호출 — disposed 선잠금 + 콜백 전 레코드 제거로 한 청크가 두 번 언로드되지 않는다
+  let unloadCalls = 0, reentrantReturn = 'unset';
+  const w = createChunkWorld({
+    chunkSize: 24, activeRadius: 1, unloadRadius: 2,
+    onUnload() { unloadCalls += 1; if (unloadCalls === 1) reentrantReturn = w.dispose(); },
+  });
+  w.update(12, 12);
+  const d1 = w.dispose();
+  check('2차① onUnload 재진입 dispose → 즉시 false · 9개 각 1회만 언로드', d1 === true && reentrantReturn === false
+    && unloadCalls === 9 && w.disposed === true && w.activeCount === 0 && w.getStats().unloadedTotal === 9);
+}
+{
+  // ①-b onUnload 에서 reset() 재호출 — 레코드 선제거로 중복 언로드 0
+  let unloadCalls = 0;
+  const w = createChunkWorld({
+    chunkSize: 24, activeRadius: 1, unloadRadius: 2,
+    onUnload() { unloadCalls += 1; if (unloadCalls === 1) w.reset(); },
+  });
+  w.update(12, 12);
+  const n = w.reset();
+  check('2차① onUnload 재진입 reset → 9개 각 1회만 언로드 · 활성 0', unloadCalls === 9 && n === 1
+    && w.activeCount === 0 && w.playerChunk === null && w.getStats().unloadedTotal === 9);
+}
+{
+  // ② 동기 reject thenable — settleAsync 가 세운 retryNeeded 를 update 끝에서 덮어쓰지 않고 같은 위치에서 재시도
+  let calls = 0, rejectMode = true;
+  const w = createChunkWorld({
+    chunkSize: 24, activeRadius: 1, unloadRadius: 2,
+    onLoad() {
+      calls += 1;
+      if (rejectMode) return { then(ok, fail) { fail(new Error('sync reject')); } };
+      return undefined;
+    },
+  });
+  const r1 = w.update(12, 12);
+  check('2차② 동기 reject thenable 9건 → active 0 · hookErrors 9 · retryNeeded true',
+    r1.requestedCount === 9 && r1.loadedCount === 0 && w.activeCount === 0 && w.pendingCount === 0
+    && calls === 9 && w.getStats().hookErrors === 9 && w.getStats().failedLoads === 9 && w.getStats().retryNeeded === true);
+  rejectMode = false;
+  const r2 = w.update(12, 12);
+  const r3 = w.update(12, 12);
+  check('2차② 같은 위치 update 재시도 성공 → 9개 등록 · 이후 no-op',
+    r2.loadedCount === 9 && r2.failedCount === 0 && r2.changed === true && w.activeCount === 9 && w.isActive(0, 0)
+    && w.getStats().retryNeeded === false && calls === 18 && r3.changed === false && r3 === w.update(12, 12));
+}
+
 /* ════════════════ F. createInstancedLodPool — 생성/옵션/fail-closed ════════════════ */
 const GEO0 = new THREE.BoxGeometry(1, 2, 1);
 const GEO1 = new THREE.BoxGeometry(1, 2, 1);
