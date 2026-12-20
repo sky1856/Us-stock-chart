@@ -12,6 +12,7 @@
 // 규칙: Math.random 금지 · 전역 상태 없음 · 라이트/이펙트는 핸들 내부에만.
 // ─────────────────────────────────────────────────────────────────────────
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   TAU, clamp, lerp, smooth, pulse, easeInOut, hash2, rng32, PartAssembler,
   G_loft, G_lathe, G_patch, G_sheet, G_band, G_extrude, G_roundBox, G_frame, G_tube, G_taper,
@@ -725,6 +726,84 @@ export function createChocoGoddess(opts = {}) {
     mo.geo.attributes.position.needsUpdate = true; mo.geo.attributes.aColor.needsUpdate = true; mo.geo.attributes.aSize.needsUpdate = true; mo.geo.attributes.aAlpha.needsUpdate = true;
   }
 
+  /* ── v4.2 — 실사 이미지→3D 변환 GLB 초코 여신 (Hunyuan3D-2.1 · 38.4k tris · 1.53MB) ──
+     절적 조립 여신은 로딩 전·실패 시 폴백으로 남기고, GLB가 도착하면 절적 본체만 감줘
+     GLB(약 1.93m)를 세운다. 정지 자세라 상하 부유 + 숨쉬기(미세 스케일) + 발밑 룬 아우라 회전만 얹는다. */
+  const GLB_URL = opts.glbUrl || new URL('../../assets/models/choko-goddess.glb', import.meta.url).href;
+  const GLB_YAW = opts.glbYaw === undefined ? 0.16 : opts.glbYaw;          // 원본 정면(+Z) 기준 추가 요 — 부모(마을) 회전 0.42와 합쳐 약 0.58rad로 카메라를 향한다
+  const GLB_SCALE = opts.glbScale === undefined ? 0.97 : opts.glbScale;   // 원본 높이 1.99m → 약 1.93m
+  const GLB_FOOT_Y = 1.0;                                                 // bounds y[-0.998..0.989] → 발을 y=0에
+  const glbHolder = new THREE.Group(); glbHolder.name = 'Choco_GLB_Holder'; root.add(glbHolder);
+  const chocoLight = new THREE.PointLight(0xffc98a, 5.2, 6.5, 1.8); chocoLight.position.set(0.25, 2.15, 0.45); chocoLight.name = 'Choco_WarmLight'; root.add(chocoLight);
+  const glb = { loaded: false, failed: false, disposed: false, inner: null, scene: null, tris: 0, light: chocoLight, url: GLB_URL };
+  // GLB 교체 시 절차 본체·할로·지팡이 글로우는 감추고, 발밑 룬 아우라·글로우·광선·모트만 남긴다
+  const fxKeep = [fx.auraGround, fx.aura1, fx.aura2, fx.aura3, fx.beam, fx.motes.points];
+  function hideProceduralBody() {
+    root.traverse(function (o) {
+      if (!(o.isMesh || o.isPoints || o.isSprite)) return;
+      let p = o, keep = false;
+      while (p && p !== root) { if (p === glbHolder || fxKeep.indexOf(p) >= 0) { keep = true; break; } p = p.parent; }
+      if (!keep) o.visible = false;
+    });
+  }
+  function disposeGlbScene(sceneRoot) {
+    if (!sceneRoot) return;
+    const seenG = new Set(), seenM = new Set(), seenT = new Set();
+    sceneRoot.traverse(function (o) {
+      if (!o.isMesh) return;
+      if (o.geometry && !seenG.has(o.geometry)) { seenG.add(o.geometry); try { o.geometry.dispose(); } catch (e) { /* */ } }
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of ms) {
+        if (!m || seenM.has(m)) continue; seenM.add(m);
+        for (const k of ['map', 'alphaMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'bumpMap', 'displacementMap', 'specularMap']) {
+          const t = m[k]; if (t && t.isTexture && !seenT.has(t)) { seenT.add(t); try { t.dispose(); } catch (e) { /* */ } }
+        }
+        try { m.dispose(); } catch (e) { /* */ }
+      }
+    });
+  }
+  function disposeGlb() {
+    if (glb.disposed) return;
+    glb.disposed = true;
+    if (glb.scene) { try { disposeGlbScene(glb.scene); } catch (e) { /* */ } glb.scene = null; }
+    if (glb.inner && glb.inner.parent) glb.inner.parent.remove(glb.inner);
+    glb.inner = null; glb.loaded = false;
+  }
+  let resolveReady = null;
+  const readyPromise = new Promise(function (res) { resolveReady = res; });
+  let readyDone = false;
+  function finishReady() { if (!readyDone) { readyDone = true; try { resolveReady(handle); } catch (e) { /* */ } } }
+  const readyTimer = setTimeout(finishReady, 8000); // 안전 타임아웃 — GLB가 느리거나 실패해도 ready는 진행
+  try {
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.load(GLB_URL, function (gltf) {
+      try { clearTimeout(readyTimer); } catch (e) { /* */ }
+      const sceneRoot = gltf.scene || (gltf.scenes && gltf.scenes[0]) || null;
+      if (glb.disposed) { try { disposeGlbScene(sceneRoot); } catch (e) { /* */ } finishReady(); return; }
+      if (!sceneRoot) { glb.failed = true; finishReady(); return; }
+      sceneRoot.position.set(0, GLB_FOOT_Y, 0);
+      sceneRoot.traverse(function (o) {
+        if (!o.isMesh) return;
+        o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of ms) {
+          if (!m) continue;
+          if (m.isMeshStandardMaterial) { m.envMapIntensity = 1.15; m.roughness = Math.min(1, (m.roughness === undefined ? 1 : m.roughness) * 0.92); }
+        }
+        try { glb.tris += geoStats(o.geometry).tris; } catch (e) { /* */ }
+      });
+      hideProceduralBody();
+      const inner = new THREE.Group(); inner.name = 'Choco_GLB_Root';
+      inner.add(sceneRoot);
+      inner.scale.setScalar(GLB_SCALE);
+      inner.rotation.y = GLB_YAW;
+      glbHolder.add(inner);
+      glb.inner = inner; glb.scene = sceneRoot; glb.loaded = true;
+      try { stats.tris = Math.round((stats.tris || 0) + glb.tris); handle.tris = stats.tris; } catch (e) { /* */ }
+      finishReady();
+    }, undefined, function () { if (!glb.disposed) glb.failed = true; finishReady(); });
+  } catch (e) { glb.failed = true; finishReady(); }
+
   let lastBurst = 0;
   function update(t, dt) {
     let r;
@@ -732,18 +811,37 @@ export function createChocoGoddess(opts = {}) {
     else r = poseIdle(t);
     lastBurst = r.burst;
     updateFx(t, dt || 0.016, r);
+    // GLB 여신 — 고정 포즈라 가벼운 상하 부유·숨쉬기·미세 좌우 흔들림 + 따뜻한 포인트광
+    if (glb.loaded && glb.inner) {
+      glbHolder.position.y = 0.05 * (1 - Math.cos(t * 1.15)) * 0.5 + 0.17 * r.burst;
+      glbHolder.scale.set(1, 1 + 0.011 * Math.sin(t * 1.7) + 0.03 * r.burst, 1);
+      glbHolder.rotation.y = 0.055 * Math.sin(t * 0.45);
+      chocoLight.intensity = (5.2 + 1.2 * Math.sin(t * 1.3)) * (1 + 0.8 * r.burst);
+    } else {
+      chocoLight.intensity = 4.0 + 1.0 * Math.sin(t * 1.3);
+    }
   }
   update(0, 1 / 60);
 
+  let rootDisposed = false;
   const handle = {
     group: root, root, rig, name: 'npc_choko_goddess', spec: CHOKO_SPEC, stats, tris: stats.tris,
-    state,
+    state, glb,
     update: function (t, dt) { update(t, dt); },
     setAnim: function (name, startT) { state.anim = name === 'bless' ? 'bless' : 'idle'; state.t0 = startT || 0; },
     setNight: function () {},
-    dispose: function () { disposeObject(root); }
+    dispose: function () {
+      if (rootDisposed) return;
+      rootDisposed = true;
+      // GLB 콜백 전에 퇴장해도 ready 대기를 한 번만 종료한다(8초 타이머 제거 + finishReady).
+      // 늦게 도착한 성공 콜백은 glb.disposed 가드를 보고 붙이지 않고 그 자리에서 1회 해제한다.
+      try { disposeGlb(); } catch (e) { /* */ }
+      try { clearTimeout(readyTimer); } catch (e) { /* */ }
+      finishReady();
+      disposeObject(root);
+    }
   };
-  handle.ready = Promise.resolve(handle);
+  handle.ready = readyPromise;
   return handle;
 }
 
