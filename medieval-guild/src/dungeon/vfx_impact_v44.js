@@ -447,6 +447,20 @@ export function createImpactVfx(THREE, parent, opts = {}) {
     },
     activeCount() { let n = 0; for (const s of slots) if (s.active) n++; return n; },
     poolSize() { return POOL; },
+    /** 풀(슬롯·지오메트리·재질)은 그대로 두고 활성 슬롯만 끈다 — 층·필드 전환/재입장 시 이전 맵 충격파 잔상 제거. */
+    reset() {
+      let cleared = 0;
+      for (const s of slots) {
+        if (s.active) cleared++;
+        s.st = null;
+        hide(s);
+        s.ringCore.visible = false; s.ringDust.visible = false; s.ringFar.visible = false;
+        s.flash.visible = false; s.sparks.visible = false; s.dust.visible = false;
+      }
+      return cleared;
+    },
+    /** @deprecated reset() 별칭 */
+    clearActive() { return api.reset(); },
     dispose() {
       for (const s of slots) {
         if (s.group.parent) s.group.parent.remove(s.group);
