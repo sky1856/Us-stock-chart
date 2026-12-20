@@ -12,6 +12,8 @@ import * as AlchemyMuse from '../src/rpg/alchemy_craft.js';
 import * as LegendMuse from '../src/rpg/items_legendary.js';
 import * as WorldMuse from '../src/rpg/world_events.js';
 import * as ShaderFx from '../src/dungeon/shader_fx.js';
+import * as SkillIcons from '../src/dungeon/skill_icons.js';
+import * as ImpactVfx from '../src/dungeon/vfx_impact_v44.js';
 import { silverInt } from '../src/format.js';
 import * as Save from '../src/save.js';
 import { SAVE_KEY } from '../src/state.js';
@@ -3337,6 +3339,40 @@ export async function runDungeonTests() {
       ok(down2.ok, '구세이브 계속 — 2층 하강 거부: ' + (down2.reason || ''));
       eq(down2.state.rpg.dungeon.activeRun.floor, 2, '구세이브 계속 — 2층 진입');
     } finally { cleanSaveSlots(); }
+  });
+
+  test('v4.4 S1 스킬 고유 SVG 아이콘 20종 — 기본공격·회피·물약2·4직업 16스킬 모두 서로 다른 심볼', () => {
+    const ids = ['attack', 'dodge', 'potion_hp', 'potion_mp'];
+    for (const cls of Rules.HERO_CLASS_ORDER) for (const sk of Rules.classSkills(cls)) ids.push(sk.id);
+    const seen = new Map();
+    for (const id of ids) {
+      ok(SkillIcons.hasSkillIcon(id), '아이콘 누락 ' + id);
+      const svg = SkillIcons.skillIconSvg(id);
+      ok(svg.startsWith('<svg') && svg.endsWith('</svg>') && svg.includes('viewBox="0 0 64 64"'), 'SVG 형식 ' + id);
+      ok(svg.length > 120, 'SVG 내용 부족 ' + id);
+      const key = svg.replace(/\s+/g, ' ');
+      ok(!seen.has(key), '아이콘 중복 ' + id + ' == ' + seen.get(key));
+      seen.set(key, id);
+    }
+    eq(new Set(ids).size, 20, '스킬 id 20종');
+    eq(SkillIcons.SKILL_ICON_COUNT, 20, '등록 아이콘 20종');
+    ok(SkillIcons.skillIconSvg('unknown_skill').includes('<svg'), '미등록 id 폴백 아이콘');
+  });
+  test('v4.4 S2 타격감 등급 — 히트스탑 35~55ms·기본/스킬/궁극 차등·버프 0·속성 팔레트', () => {
+    const a = ImpactVfx.impactTierFor('attack', { cls: 'warrior' });
+    const crit = ImpactVfx.impactTierFor('attack', { cls: 'warrior', crit: true });
+    const spin = ImpactVfx.impactTierFor('whirlwind', { cls: 'warrior' });
+    const smash = ImpactVfx.impactTierFor('smash', { cls: 'warrior' });
+    const meteor = ImpactVfx.impactTierFor('meteor', { cls: 'mage' });
+    const buff = ImpactVfx.impactTierFor('roar', { cls: 'warrior' });
+    ok(a.hitstopMs === 35 && crit.hitstopMs > a.hitstopMs, '기본→치명타 히트스탑 상승');
+    ok(spin.hitstopMs >= 35 && smash.hitstopMs > spin.hitstopMs && meteor.hitstopMs > smash.hitstopMs && meteor.hitstopMs <= 55, '등급별 히트스탑 35~55ms');
+    eq(buff.hitstopMs, 0, '버프(오라)는 히트스탑 0');
+    ok(a.shake > 0 && meteor.shake > smash.shake && meteor.shake <= 0.5, '미세 카메라 쉐이크 차등');
+    eq(ImpactVfx.impactTierFor('multishot', { cls: 'ranger' }).element, 'verdant');
+    eq(ImpactVfx.impactTierFor('shadowflurry', { cls: 'rogue' }).element, 'shadow');
+    eq(ImpactVfx.impactTierFor('charge', { cls: 'warrior' }).element, 'frost');
+    ok(ImpactVfx.IMPACT_ELEMENTS.flame && ImpactVfx.IMPACT_ELEMENTS.frost && ImpactVfx.IMPACT_ELEMENTS.arcane && ImpactVfx.IMPACT_ELEMENTS.shadow && ImpactVfx.IMPACT_ELEMENTS.verdant, '5속성 팔레트');
   });
 
   const passed = results.filter((r) => r.ok).length;
