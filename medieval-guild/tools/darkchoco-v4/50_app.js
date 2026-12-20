@@ -53,6 +53,7 @@
     anim: 'idle', playing: true, speed: 1, t: 0, lastNow: 0,
     bones: false, wire: false, rotate: false, ready: false,
     cls: 'warrior', lod: false, gender: 'male',
+    mode: 'char', kitFocus: 'all', codePreset: {}, windOn: true,
     equip: { HelmetSocket: '', L_PauldronSocket: '', R_PauldronSocket: '', R_SwordSocket: '', L_ShieldSocket: '' }
   };
 
@@ -73,6 +74,7 @@
   /* ─────────── textures (procedural, canvas 2D) ─────────── */
   const T = {};
   let materialSet = null;
+  let pbrFactory = null;
   /* v5.0 — environment presets (studio ↔ dungeon torch) + light registry */
   let LIGHTS = null;
   let STUDIO_BG = null;
@@ -100,6 +102,77 @@
     '  reflectedLight.indirectSpecular *= computeSpecularOcclusion( dotNV, ambientOcclusion, material.roughness );',
     '#endif'].join('\n');
   const RIM_CHUNK = 'totalEmissiveRadiance += vec3( 0.55, 0.70, 1.0 ) * uRim * pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 );';
+  /* v4.3 — moss / wetness mask computed once right after map sampling (world-space Y + procedural breakup noise) */
+  const MOSS_COLOR_CHUNK = [
+    'float kitMossMask = 0.0; float kitWetMask = 0.0;',
+    '{',
+    '  vec3 mp = vKitPosW;',
+    '  float mn = fract( sin( dot( floor( mp * 9.0 ), vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );',
+    '  float mn2 = fract( sin( dot( floor( mp * 2.6 ), vec3( 39.346, 11.135, 83.155 ) ) ) * 24634.6345 );',
+    '  float mn3 = fract( sin( dot( floor( mp * vec3( 1.6, 0.6, 1.6 ) + 3.7 ), vec3( 17.13, 91.7, 51.3 ) ) ) * 17531.77 );',
+    '  float mNoise = clamp( mn * 0.40 + mn2 * 0.45 + mn3 * 0.35, 0.0, 1.0 );',
+    '  float mY = mp.y + ( mNoise - 0.5 ) * 0.70;',
+    '  float span = max( 0.05, uMossY1 - uMossY0 );',
+    '  float fall = 1.0 - smoothstep( uMossY0, uMossY0 + span, mY );',
+    '  float mPatch = smoothstep( 0.18, 0.62, mn3 * 0.62 + mn2 * 0.50 );',
+    '  kitMossMask = saturate( fall * ( 0.30 + 0.70 * mPatch ) * uMossAmt * ( 0.45 + 0.90 * mNoise ) );',
+    '  kitWetMask = saturate( ( 1.0 - smoothstep( uMossY0, uMossY0 + span * 0.78, mY ) ) * uMossWet * ( 0.55 + 0.45 * mn ) );',
+    '}',
+    '#include <color_fragment>',
+    '{',
+    '  vec3 mossBase = uMossColor * ( 0.34 + 1.15 * dot( diffuseColor.rgb, vec3( 0.3333 ) ) );',
+    '  diffuseColor.rgb = mix( diffuseColor.rgb, mossBase, clamp( kitMossMask * 0.92, 0.0, 1.0 ) );',
+    '  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.50, 0.58, 0.64 ), kitWetMask * 0.85 );',
+    '}'
+  ].join('\n');
+  const MOSS_ORM_CHUNK = [
+    'vec4 ormT = texture2D( roughnessMap, vUv );',
+    'float roughnessFactor = roughness * ormT.g;',
+    'roughnessFactor = mix( roughnessFactor, 0.16, kitWetMask * 0.85 );',
+    'roughnessFactor = mix( roughnessFactor, 0.97, kitMossMask * 0.85 );'
+  ].join('\n');
+  const METAL_CHUNK = 'float metalnessFactor = metalness * ormT.b * ( 1.0 - kitMossMask * 0.92 );';
+  const FRAG_UNIFORMS = 'uniform float uRim; uniform float uAniso; uniform float uAnisoPow; uniform float uAnisoRim; uniform float uAnisoShift; uniform vec3 uAnisoTint; uniform float uMossY0; uniform float uMossY1; uniform float uMossAmt; uniform float uMossWet; uniform vec3 uMossColor; varying vec3 vKitPosW;\n';
+  /* v4.3 — anisotropic specular band + fresnel rim inside the r147 directional light loop */
+  function applyAniso(f) {
+    const tag = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )';
+    const i0 = f.indexOf(tag);
+    if (i0 < 0) return f;
+    const iEnd = f.indexOf('#pragma unroll_loop_end', i0);
+    if (iEnd < 0) return f;
+    const block = f.slice(i0, iEnd);
+    const call = 'RE_Direct( directLight, geometry, material, reflectedLight );';
+    const pos = block.indexOf(call);
+    if (pos < 0) return f;
+    const EXTRA = [
+      call,
+      '{',
+      '  vec3 aN = normalize( geometry.normal );',
+      '  vec3 aV = geometry.viewDir;',
+      '  vec3 aL = directLight.direction;',
+      '  vec3 aH = normalize( aL + aV );',
+      '  vec3 aUp = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );',
+      '  vec3 aT = cross( aUp, aN );',
+      '  float aTl = length( aT );',
+      '  aT = aTl > 0.06 ? aT / aTl : normalize( cross( vec3( 1.0, 0.0, 0.0 ), aN ) );',
+      '  aT = normalize( aT + aN * uAnisoShift );',
+      '  float aTH = dot( aT, aH );',
+      '  float aSin = sqrt( max( 0.0, 1.0 - aTH * aTH ) );',
+      '  float aBand = pow( aSin, max( 2.0, uAnisoPow ) );',
+      '  float aFres = pow( 1.0 - saturate( dot( aN, aV ) ), 3.0 );',
+      '  float aMetal = smoothstep( 0.30, 0.85, metalnessFactor );',
+      '  float aFace = smoothstep( -0.08, 0.22, dot( aN, aL ) );',
+      '  vec3 aCol = directLight.color * uAnisoTint * ( aBand * uAniso * 0.095 + aFres * uAnisoRim * 0.05 ) * aMetal * aFace;',
+      '  reflectedLight.directSpecular += aCol;',
+      '}'
+    ].join('\n');
+    const nb = block.slice(0, pos) + EXTRA + block.slice(pos + call.length);
+    return f.slice(0, i0) + nb + f.slice(iEnd);
+  }
+  /* v4.3 — the directional loop lives inside the unresolved #include <lights_fragment_begin> chunk,
+     so patch the chunk text itself once and swap the include for it */
+  const LIGHTS_BEGIN_ANISO = applyAniso(THREE.ShaderChunk.lights_fragment_begin);
+  const ANISO_OK = (LIGHTS_BEGIN_ANISO !== THREE.ShaderChunk.lights_fragment_begin);
   function sssChunk() {
     const src = THREE.ShaderChunk.lights_physical_pars_fragment;
     const key = 'vec3 irradiance = dotNL * directLight.color;';
@@ -108,17 +181,28 @@
       '\n  reflectedLight.directDiffuse += ( wrapNL - dotNL ) * directLight.color * vec3( 1.0, 0.30, 0.18 ) * BRDF_Lambert( material.diffuseColor );');
   }
   function patchORM(mat) {
+    /* v4.3 — per-profile uniform block. Any material sharing a customProgramCacheKey shares the SAME U object
+       (r147 reuses the compiled program and its uniforms when the cache key matches). */
+    if (!mat.userData._profileKey) {
+      mat.userData._profileKey = 'base';
+      mat.userData.U = STD.profileU['base'] || (STD.profileU['base'] = STD.makeProfileU());
+    }
     mat.onBeforeCompile = function (sh) {
+      const U = mat.userData.U;
       sh.uniforms.uRim = RIMU;
+      for (const k in U) sh.uniforms[k] = U[k];
+      sh.vertexShader = 'varying vec3 vKitPosW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvKitPosW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       let f = sh.fragmentShader
-        .replace('#include <roughnessmap_fragment>', 'vec4 ormT = texture2D( roughnessMap, vUv );\nfloat roughnessFactor = roughness * ormT.g;')
-        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * ormT.b;')
+        .replace('#include <color_fragment>', MOSS_COLOR_CHUNK)
+        .replace('#include <roughnessmap_fragment>', MOSS_ORM_CHUNK)
+        .replace('#include <metalnessmap_fragment>', METAL_CHUNK)
         .replace('#include <aomap_fragment>', AO_CHUNK)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + RIM_CHUNK);
       if (mat.userData.sss) f = f.replace('#include <lights_physical_pars_fragment>', sssChunk());
-      sh.fragmentShader = 'uniform float uRim;\n' + f;
+      if (ANISO_OK) f = f.replace('#include <lights_fragment_begin>', LIGHTS_BEGIN_ANISO);
+      sh.fragmentShader = FRAG_UNIFORMS + f;
     };
-    mat.customProgramCacheKey = function () { return 'dc5-orm' + (mat.userData.sss ? '-sss' : ''); };
+    mat.customProgramCacheKey = function () { return 'dc43-' + (mat.userData._profileKey || 'base') + (mat.userData.sss ? '-sss' : ''); };
     return mat;
   }
 
@@ -152,6 +236,7 @@
         side: opt.side === undefined ? THREE.DoubleSide : opt.side
       }));
     }
+    pbrFactory = pbr;
     const M = {
       steel: pbr('steel', { env: 0.92, ns: 1.4 }),
       brass: pbr('brass', { env: 1.1, ns: 1.0 }),
@@ -226,6 +311,20 @@
     }
     M.skin.userData.sss = true; M.skin.needsUpdate = true;   /* v5.0 — skin SSS wrap diffuse */
     M.lip.userData.sss = true; M.lip.needsUpdate = true;
+    /* ── v4.3 — standard material code bindings: characters · gear · kit share one registry ── */
+    if (STD) {
+      STD.bind('M.steel', M.steel, 'STEEL_BLADE');
+      STD.bind('M.steelDark', M.steelDark, 'DARK_IRON');
+      STD.bind('M.mail', M.mail, 'DARK_IRON', 0xc8ccd4);
+      STD.bind('M.brass', M.brass, 'GOLD_TRIM');
+      STD.bind('M.gold', M.gold, 'GOLD_TRIM');
+      STD.bind('M.frostSteel', M.frostSteel, 'STEEL_BLADE', 0xc6e8ff);
+      STD.bind('M.stormSteel', M.stormSteel, 'STEEL_BLADE', 0x9cc4f2);
+      STD.bind('M.obsidian', M.obsidian, 'DARK_IRON', 0x8a78c8);
+      STD.bind('M.wood', M.wood, 'PINE_WOOD');
+      STD.bind('M.yew', M.yew, 'PINE_WOOD', 0xc8b48c);
+      STD.bind('M.thornWood', M.thornWood, 'PINE_WOOD', 0x93a574);
+    }
     materialSet = M;
     return M;
   }
@@ -291,6 +390,35 @@
   }
   V4.setEnv = setEnvMode;
   V4.setRim = function (v) { RIMU.value = v; };
+  /* v4.3 API — mode · kit · material codes · smoothing stats */
+  V4.setMode = function (m) { return setMode(m); };
+  V4.getMode = function () { return state.mode; };
+  V4.kitFocus = function (id) { return kitFocus(id); };
+  V4.getKitStats = function () {
+    if (!KITDATA) return null;
+    return { stats: KITDATA.stats, mats: Object.keys(KITDATA.mats), items: KITDATA.items.map(function (it) { return { id: it.id, kr: it.kr, en: it.en, desc: it.desc, tris: it.tris, verts: it.verts, meshes: it.meshes, mats: it.mats, focus: it.focus }; }) };
+  };
+  V4.getSmoothStats = function () { return smoothSummary(); };
+  V4.getMaterialCodes = function () { return STD ? STD.info() : null; };
+  V4.setMaterialCode = function (code, patch) {
+    if (!STD || !STD.codes[code]) return { ok: false, error: 'unknown code' };
+    const res = STD.set(code, patch || {});
+    if (res.ok) { if (state.mode === 'kit') refreshKitUI(); } else { refreshKitUI(); }
+    buildCodeButtons(); renderFrame();
+    return res;
+  };
+  V4.cycleMaterialCode = function (code) { return cycleCode(code); };
+  V4.restoreMaterialCodes = function () { return resetCodes(); };
+  V4.setWind = function (on) { state.windOn = !!on; if (KIT) KIT.wind.amp.value = state.windOn ? 1.0 : 0.0; if (state.mode === 'kit') refreshKitUI(); };
+  V4.getMaterialBindings = function () { const out = {}; if (STD) for (const k in STD.bindings) out[k] = STD.bindings[k].code; return out; };
+  V4.setKitCamera = function () { setKitCamera(); renderFrame(); };
+  V4.setView = function (tx, ty, tz, az, el, dist) {
+    const a = az * DEG, e = el * DEG;
+    controls.target.set(tx, ty, tz);
+    camera.position.set(tx + Math.sin(a) * Math.cos(e) * dist, ty + Math.sin(e) * dist, tz + Math.cos(a) * Math.cos(e) * dist);
+    camera.lookAt(controls.target); controls.update(); renderFrame();
+    if (dom.hudAz) dom.hudAz.textContent = pad3(az) + '°';
+  };
 
   /* ─────────── background gradient + floor ─────────── */
   function buildBackdrop() {
@@ -363,7 +491,7 @@
     key.shadow.camera.left = -1.5; key.shadow.camera.right = 1.5;
     key.shadow.camera.top = 2.5; key.shadow.camera.bottom = -0.5;
     key.shadow.camera.near = 0.5; key.shadow.camera.far = 12;
-    key.shadow.bias = -0.00035; key.shadow.normalBias = 0.012; key.shadow.radius = 3;
+    key.shadow.bias = -0.00022; key.shadow.normalBias = 0.0075; key.shadow.radius = 2.6;
     scene.add(key);
     scene.add(key.target);
     const fill = new THREE.DirectionalLight(0x9fb4e0, 0.42);
@@ -385,8 +513,12 @@
     const torch = new THREE.PointLight(0xff8a3d, 0, 7.5, 2);
     torch.position.set(-1.35, 1.7, 1.7);
     scene.add(torch);
+    /* v4.3 — kit brazier warmth (always allocated, intensity 0 outside kit mode) */
+    const kitTorch = new THREE.PointLight(0xff9048, 0, 12.0, 2);
+    kitTorch.position.set(2.95, 1.8, 1.15);
+    scene.add(kitTorch);
     [key, fill, rim, rim2, hemi, face].forEach(function (l) { l.userData.base = l.intensity; });
-    return { key: key, fill: fill, rim: rim, rim2: rim2, hemi: hemi, face: face, torch: torch };
+    return { key: key, fill: fill, rim: rim, rim2: rim2, hemi: hemi, face: face, torch: torch, kitTorch: kitTorch };
   }
 
   /* ─────────── skeleton helper overlay ─────────── */
@@ -445,6 +577,7 @@
 
   /* ─────────── app state holders ─────────── */
   let rig = null, slash = null, helper = null, burst = null;
+  let KITDATA = null;
   function activeRig() { const R = RIGS[state.cls]; return R ? (state.lod ? R.lod : R.full) : null; }
   function activeStats() { const R = RIGS[state.cls]; return R ? (state.lod ? R.statsLod : R.statsFull) : null; }
   function activeMeshList() { const R = RIGS[state.cls]; return R ? (state.lod ? R.meshLod : R.meshFull) : []; }
@@ -459,6 +592,76 @@
     if (!rig._items) rig._items = {};
     applyEquip(rig, state.cls);
     if (helper) { helper.userData.setRig(rig); if (helper.visible) helper.userData.update(); }
+  }
+
+  /* ─────────── v4.3 — mode switch [캐릭터] ↔ [스탠다드 키트] ─────────── */
+  const CAM_LIM = { char: { min: 1.6, max: 8.0 }, kit: { min: 0.7, max: 36.0 } };
+  function applyKitFocus() {
+    if (!KITDATA) return;
+    const id = state.kitFocus || 'all';
+    for (let i = 0; i < KITDATA.items.length; i++) {
+      const it = KITDATA.items[i];
+      it.obj.visible = (id === 'all') || it.id === id;
+    }
+  }
+  function setKitCamera() {
+    if (!KITDATA) return;
+    const id = state.kitFocus || 'all';
+    let f = { x: 0.25, y: 1.95, z: -0.55, az: -8, el: 13, dist: 18.4 };
+    if (id !== 'all') {
+      const it = KITDATA.items.filter(function (x) { return x.id === id; })[0];
+      if (it && it.focus) f = it.focus;
+    }
+    const az = f.az * DEG, el = f.el * DEG;
+    controls.target.set(f.x, f.y, f.z);
+    camera.position.set(f.x + Math.sin(az) * Math.cos(el) * f.dist, f.y + Math.sin(el) * f.dist, f.z + Math.cos(az) * Math.cos(el) * f.dist);
+    camera.lookAt(controls.target);
+    controls.update();
+    if (dom.hudAz) dom.hudAz.textContent = pad3(f.az) + '°';
+  }
+  function kitFocus(id) {
+    state.kitFocus = id || 'all';
+    applyKitFocus();
+    document.querySelectorAll('.kit-btn').forEach(function (b) { b.classList.toggle('on', b.dataset.kit === state.kitFocus); });
+    if (state.mode === 'kit') { setKitCamera(); renderFrame(); }
+    refreshKitUI();
+    return state.kitFocus;
+  }
+  function syncModeUI() {
+    document.querySelectorAll('.mode-btn').forEach(function (b) { b.classList.toggle('on', b.dataset.mode === state.mode); });
+  }
+  function setMode(mode) {
+    mode = mode === 'kit' ? 'kit' : 'char';
+    state.mode = mode;
+    const isKit = mode === 'kit';
+    document.body.classList.toggle('kitmode', isKit);
+    for (const k in RIGS) { if (RIGS[k].full && RIGS[k].full.root) RIGS[k].full.root.visible = false; if (RIGS[k].lod && RIGS[k].lod.root) RIGS[k].lod.root.visible = false; }
+    if (helper) helper.visible = false;
+    if (slash) slash.visible = false;
+    if (burst) burst.visible = false;
+    if (KITDATA) KITDATA.root.visible = isKit;
+    if (LIGHTS) LIGHTS.kitTorch.intensity = isKit ? 1.9 : 0;
+    controls.minDistance = isKit ? CAM_LIM.kit.min : CAM_LIM.char.min;
+    controls.maxDistance = isKit ? CAM_LIM.kit.max : CAM_LIM.char.max;
+    if (isKit) {
+      RIMU.value = 0.05;
+      applyKitFocus();
+      setKitCamera();
+      refreshKitUI();
+    } else {
+      RIMU.value = ENVS.mode === 'dungeon' ? 0.13 : 0.07;
+      if (RIGS[state.cls]) {
+        RIGS[state.cls].full.root.visible = !state.lod;
+        RIGS[state.cls].lod.root.visible = state.lod;
+      }
+      refreshActive();
+      applyPose();
+      refreshUI();
+      setCamera(18, 8, 5.0, 0.99);
+    }
+    syncModeUI();
+    renderFrame();
+    return state.mode;
   }
 
   /* ─────────── v4.2 — 5-socket real-time equipment swap ─────────── */
@@ -603,17 +806,25 @@
     const lt = ((state.t % dur) + dur) % dur;
     ANIM.apply(rig, state.anim, lt, state.cls);
     capeStep();
+    if (state.mode === 'kit') {
+      if (slash) slash.visible = false;
+      if (burst) burst.visible = false;
+      if (helper && helper.visible) helper.userData.update();
+      return lt;
+    }
     if (state.anim === 'attack') {
-      ANIM.updateSlash(slash, lt / dur, true, state.cls);
+      if (VFX) VFX.update(slash, { rig: rig, cls: state.cls, attackT: lt / dur, dur: dur, camera: camera, playing: true });
+      else ANIM.updateSlash(slash, lt / dur, true, state.cls);
       if (ANIM.baseClass(state.cls) === 'mage') { burst.userData.cam = camera; ANIM.updateBurst(burst, rig, lt / dur, true); }
       else burst.visible = false;
-    } else { slash.visible = false; burst.visible = false; }
+    } else { if (VFX) VFX.hide(slash); else slash.visible = false; burst.visible = false; }
     if (helper && helper.visible) helper.userData.update();
     return lt;
   }
   function renderFrame() {
     applyPose();
-    renderer.render(scene, camera);
+    if (VFX && VFX.isActive(slash)) VFX.Bloom.renderToScreen(renderer, scene, camera);
+    else renderer.render(scene, camera);
   }
 
   /* ─────────── UI: skeleton tree, stats, textures, parts list ─────────── */
@@ -745,6 +956,94 @@
     return n;
   }
 
+  /* ─────────── v4.3 — standard kit UI · material code presets ─────────── */
+  const CODE_PRESETS = {
+    STEEL_BLADE: [{ label: '기본 은강철' }, { label: '빙청 강철', patch: { color: 0xa9d2f2, tint: [0.55, 0.85, 1.0], aniso: 1.05, rim: 0.8 } }, { label: '흑강철', patch: { color: 0x9aa2b4, tint: [0.70, 0.78, 0.95], aniso: 0.85, rim: 0.9 } }],
+    DARK_IRON: [{ label: '기본 흑철' }, { label: '녹슨 흑철', patch: { color: 0xb08a6a, tint: [0.95, 0.72, 0.50] } }, { label: '심연 흑철', patch: { color: 0x8e92b8, tint: [0.55, 0.62, 1.0], rim: 0.6 } }],
+    GOLD_TRIM: [{ label: '기본 황금' }, { label: '로즈 골드', patch: { color: 0xffb08a, tint: [1.0, 0.72, 0.55] } }, { label: '고대 청동', patch: { color: 0xcfb26a, env: 1.25, roughMul: 0.95 } }],
+    WET_COBBLE: [{ label: '기본 젖은 자갈' }, { label: '빗물 자갈', patch: { color: 0xc4d6ea, env: 0.95 } }, { label: '이끼 낀 자갈', patch: { color: 0xbfe0b0 } }],
+    ANCIENT_STONE: [{ label: '기본 석재' }, { label: '달빛 석재', patch: { color: 0xbcc8e0 } }, { label: '흑암 석재', patch: { color: 0x8a8e9a } }],
+    PINE_WOOD: [{ label: '기본 송목' }, { label: '생송 원목', patch: { color: 0xe8c89a } }, { label: '그을린 송목', patch: { color: 0x9a8a7e } }],
+    RUNE_GLOW: [{ label: '기본 룬(청)' }, { label: '화염 룬', patch: { emissive: 0xff8a3d, color: 0xffc48a, tint: [1.0, 0.72, 0.45] } }, { label: '고대 금빛 룬', patch: { emissive: 0xffd36a, color: 0xffe0a0 } }],
+    MOSS: [{ label: '기본 이끼' }, { label: '깊은 숲 이끼', patch: { color: 0x9fc87a } }, { label: '가을 이끼', patch: { color: 0xd8c070 } }]
+  };
+  function cycleCode(code) {
+    if (!STD || !STD.codes[code]) return null;
+    const list = CODE_PRESETS[code] || [{ label: '기본' }];
+    const cur = state.codePreset[code] || 0;
+    const next = (cur + 1) % list.length;
+    state.codePreset[code] = next;
+    STD.codes[code] = JSON.parse(JSON.stringify(STD.ORIG[code]));
+    const p = list[next].patch;
+    if (p) for (const k in p) STD.codes[code][k] = p[k];
+    const n = STD.apply(code);
+    buildCodeButtons();
+    if (state.mode === 'kit') refreshKitUI();
+    renderFrame();
+    return { code: code, preset: list[next].label, updated: n };
+  }
+  function resetCodes() {
+    if (!STD) return 0;
+    for (let i = 0; i < STD.CODE_ORDER.length; i++) { STD.restore(STD.CODE_ORDER[i]); state.codePreset[STD.CODE_ORDER[i]] = 0; }
+    buildCodeButtons(); if (state.mode === 'kit') refreshKitUI(); renderFrame();
+    return STD.CODE_ORDER.length;
+  }
+  function buildCodeButtons() {
+    const wrap = $('code-btns');
+    if (!wrap || !STD) return;
+    if (!wrap.children.length) {
+      STD.CODE_ORDER.forEach(function (code) {
+        const row = document.createElement('button');
+        row.className = 'code-row'; row.dataset.code = code;
+        row.innerHTML = '<i class="sw"></i><span class="cd">' + code + '</span><span class="ko">' + STD.codes[code].ko + '</span><b class="ct"></b>';
+        row.addEventListener('click', function () { cycleCode(code); });
+        wrap.appendChild(row);
+      });
+    }
+    STD.CODE_ORDER.forEach(function (code) {
+      const row = wrap.querySelector('.code-row[data-code="' + code + '"]');
+      if (!row) return;
+      const cfg = STD.codes[code];
+      const sw = row.querySelector('.sw'); if (sw) sw.style.background = '#' + ('000000' + cfg.color.toString(16)).slice(-6);
+      const ko = row.querySelector('.ko'); if (ko) ko.textContent = (CODE_PRESETS[code] && state.codePreset[code]) ? CODE_PRESETS[code][state.codePreset[code]].label : cfg.ko;
+      let cnt = 0; for (const k in STD.bindings) if (STD.bindings[k].code === code) cnt++;
+      const ct = row.querySelector('.ct'); if (ct) ct.textContent = cnt;
+      row.classList.toggle('alt', !!state.codePreset[code]);
+    });
+  }
+  function refreshKitUI() {
+    if (!KITDATA) return;
+    const id = state.kitFocus || 'all';
+    const list = KITDATA.items.filter(function (x) { return id === 'all' || x.id === id; });
+    const tris = list.reduce(function (a, x) { return a + x.tris; }, 0);
+    const verts = list.reduce(function (a, x) { return a + x.verts; }, 0);
+    dom.stTris.textContent = fmt(tris);
+    dom.stVerts.textContent = fmt(verts);
+    dom.stJoints.textContent = id === 'all' ? String(KITDATA.items.length) : '1';
+    dom.stSockets.textContent = KITDATA.stats.grassInstances + ' TI';
+    dom.stMaps.textContent = String(TexLib.order.length * 3) + ' MAPS';
+    const tag = $('hud-cls'); if (tag) tag.innerHTML = '스탠다드 키트 <span>· STANDARD KIT</span>';
+    const q = $('hud-quality'); if (q) q.textContent = (id === 'all' ? 'ALL' : id.toUpperCase()) + ' · ' + fmt(tris) + ' tris';
+    const set = function (k, v) { const el = $(k); if (el) el.textContent = v; };
+    set('sg-tris', fmt(tris)); set('sg-verts', fmt(verts)); set('sg-mesh', String(KITDATA.stats.items)); set('sg-parts', String(KITDATA.items.length));
+    set('sg-joints', String(KITDATA.stats.grassInstances)); set('sg-socks', String(STD.CODE_ORDER.length)); set('sg-tex', TexLib.order.length + ' SETS · ' + STD.CODE_ORDER.length + ' STD CODES');
+    const klist = $('kit-list');
+    if (klist) {
+      klist.innerHTML = '';
+      KITDATA.items.forEach(function (it) {
+        const row = document.createElement('div'); row.className = 'pr' + (it.id === id ? ' sel' : '');
+        row.innerHTML = '<span>' + it.kr + ' · ' + it.en + '</span><span>' + fmt(it.tris) + ' tris</span>';
+        row.title = it.desc; klist.appendChild(row);
+      });
+    }
+    const sm = smoothSummary();
+    set('kit-smooth', sm.enabled ? ('Taubin ' + sm.passes + '패스 · 임계 ' + sm.angleThresholdDeg + '° · 이동 ' + fmt(sm.movedVerts) + ' · 하드 엣지 분할 ' + fmt(sm.splitVerts)) : 'OFF (?smooth=0)');
+    const anisoOn = !/[?&]aniso=0/.test(location.search);
+    set('kit-aniso', (anisoOn ? 'ON' : 'OFF (?aniso=0)') + ' · 금속 스페큘러 밴드 + 프레넬 림 · shadow bias -0.00022 / normalBias 0.0075');
+    const windBtn = $('btn-kit-wind'); if (windBtn) { windBtn.classList.toggle('on', state.windOn); windBtn.textContent = state.windOn ? '바람 ON' : '바람 OFF'; }
+    setBlStatus('스탠다드 키트 · ' + KITDATA.stats.items + ' 모듈 · ' + fmt(KITDATA.stats.tris) + ' tris · 풀 인스턴스 ' + KITDATA.stats.grassInstances + ' · STD 재질 코드 ' + STD.CODE_ORDER.length + '종');
+  }
+
   /* ─────────── UI wiring ─────────── */
   function setAnim(name) {
     if (!ANIM.durations[name]) return;
@@ -832,6 +1131,14 @@
     if (lodBtn) lodBtn.addEventListener('click', function () { setLOD(!state.lod); });
     const envBtn = $('btn-env');
     if (envBtn) envBtn.addEventListener('click', function () { setEnvMode(ENVS.mode === 'dungeon' ? 'studio' : 'dungeon'); });
+    document.querySelectorAll('.mode-btn').forEach(function (b) {
+      b.addEventListener('click', function () { setMode(b.dataset.mode); });
+    });
+    document.querySelectorAll('.kit-btn').forEach(function (b) {
+      b.addEventListener('click', function () { kitFocus(b.dataset.kit); });
+    });
+    const cr = $('btn-code-reset'); if (cr) cr.addEventListener('click', function () { resetCodes(); });
+    const kw = $('btn-kit-wind'); if (kw) kw.addEventListener('click', function () { state.windOn = !state.windOn; if (KIT) KIT.wind.amp.value = state.windOn ? 1.0 : 0.0; refreshKitUI(); });
     $('btn-glb').addEventListener('click', function () {
       downloadGLB();
     });
@@ -844,6 +1151,13 @@
     });
     // keyboard
     window.addEventListener('keydown', function (e) {
+      if (e.key === 'm') { setMode(state.mode === 'kit' ? 'char' : 'kit'); return; }
+      if (state.mode === 'kit') {
+        const K = ['all', 'wall', 'gate', 'brazier', 'rock', 'pine', 'grass'];
+        if (e.key >= '1' && e.key <= '7') { kitFocus(K[+e.key - 1]); return; }
+        if (e.key === ' ') { e.preventDefault(); setPlaying(!state.playing); }
+        return;
+      }
       if (e.key === '1') setAnim('idle');
       else if (e.key === '2') setAnim('run');
       else if (e.key === '3') setAnim('attack');
@@ -897,6 +1211,31 @@
       const tt = now * 0.001;
       LIGHTS.torch.intensity = 2.3 + Math.sin(tt * 11.3) * 0.18 + Math.sin(tt * 23.7 + 1.3) * 0.10 + Math.sin(tt * 5.1) * 0.12;
     }
+    /* v4.3 — kit wind · brazier flame flicker · rune pulse */
+    if (KIT && state.windOn) KIT.wind.t.value += dt * (0.65 + state.speed * 0.45);
+    if (KITDATA && state.mode === 'kit') {
+      const tt = now * 0.001;
+      if (LIGHTS) LIGHTS.kitTorch.intensity = 1.85 + Math.sin(tt * 9.7) * 0.22 + Math.sin(tt * 21.3 + 1.2) * 0.12;
+      const br = KITDATA.items.filter(function (x) { return x.id === 'brazier'; })[0];
+      if (br && br.obj.visible && br.obj.userData.flames) {
+        const fl = br.obj.userData.flames;
+        for (let i = 0; i < fl.length; i++) {
+          const m = fl[i];
+          if (m.userData.flame && m.userData.flame) {
+            const s = m.userData.baseScale * (0.88 + 0.14 * Math.sin(tt * 13.0 + m.userData.phase) + 0.06 * Math.sin(tt * 29.0 + m.userData.phase * 2.3));
+            m.scale.set(s * (0.92 + 0.10 * Math.sin(tt * 17.0 + m.userData.phase)), s * (0.92 + 0.22 * Math.sin(tt * 11.0 + m.userData.phase)), s * (0.92 + 0.10 * Math.cos(tt * 15.0 + m.userData.phase)));
+            m.rotation.y = tt * 1.6 + m.userData.phase;
+          } else if (m.userData.flameCore) {
+            m.scale.set(1.0 + 0.08 * Math.sin(tt * 15.0), 1.0 + 0.14 * Math.sin(tt * 12.0 + 0.7), 1.0 + 0.08 * Math.cos(tt * 16.0));
+          }
+        }
+        if (br.obj.userData.halo) br.obj.userData.halo.scale.setScalar(1.0 + 0.06 * Math.sin(tt * 8.0));
+      }
+      if (KITDATA.mats && KITDATA.mats.rune) {
+        const base = (STD ? STD.codes.RUNE_GLOW.emissiveIntensity : 2.6);
+        KITDATA.mats.rune.emissiveIntensity = base * (0.84 + 0.16 * Math.sin(tt * 2.3));
+      }
+    }
     CAPE.dt = state.playing ? dt * state.speed : 0;
     const lt = applyPose();
     CAPE.dt = 0;
@@ -921,7 +1260,10 @@
     }
     /* while the clean capture mode is on, the interactive canvas is not re-rendered every frame
        (V4.capture renders explicitly) — saves SwiftShader GPU time/memory during capture batches */
-    if (!document.body.classList.contains('clean')) renderer.render(scene, camera);
+    if (!document.body.classList.contains('clean')) {
+      if (VFX && VFX.isActive(slash)) VFX.Bloom.renderToScreen(renderer, scene, camera);
+      else renderer.render(scene, camera);
+    }
   }
 
   /* ─────────── public API for capture / verification ─────────── */
@@ -956,11 +1298,22 @@
     const oldAspect = camera.aspect;
     camera.aspect = w / h; camera.updateProjectionMatrix();
     applyPose();
-    renderer.setRenderTarget(rt);
-    renderer.render(scene, camera);
-    const buf = new Uint8Array(w * h * 4);
-    renderer.readRenderTargetPixels(rt, 0, 0, w, h, buf);
-    renderer.setRenderTarget(oldTarget);
+    let buf;
+    if (VFX && VFX.isActive(slash)) {
+      /* 검기 VFX 활성 순간: 경량 블룸 파이프라인으로 합성한 선형 RT를 읽는다 */
+      VFX.viewportH = h;
+      const outRT = VFX.Bloom.renderToRT(renderer, scene, camera, w, h);
+      VFX.viewportH = null;
+      buf = new Uint8Array(w * h * 4);
+      renderer.readRenderTargetPixels(outRT, 0, 0, w, h, buf);
+      renderer.setRenderTarget(oldTarget);
+    } else {
+      renderer.setRenderTarget(rt);
+      renderer.render(scene, camera);
+      buf = new Uint8Array(w * h * 4);
+      renderer.readRenderTargetPixels(rt, 0, 0, w, h, buf);
+      renderer.setRenderTarget(oldTarget);
+    }
     // v4.2 — reuse ONE persistent 2D canvas for readback (fresh canvases per shot exhausted SwiftShader's memory after ~10 captures)
     let cv = V4._capCanvas2D;
     if (!cv) { cv = V4._capCanvas2D = document.createElement('canvas'); }
@@ -1131,18 +1484,28 @@
       }
       setLoad(88, '3D 슬래시 VFX · 스켈레톤 헬퍼 구성…');
       await sleep(10);
-      slash = ANIM.makeSlash();
+      slash = VFX ? VFX.makeSlash() : ANIM.makeSlash();
       scene.add(slash);
       burst = ANIM.makeBurst();
       scene.add(burst);
       helper = buildSkeletonHelper(RIGS.warrior.full);
+      setLoad(91, '스탠다드 키트 — 4m 성벽 · 고딕 아치 · 화로 · 이끼 바위 · 소나무 · 풀덤불 조립…');
+      await sleep(10);
+      if (KIT) {
+        KITDATA = KIT.build({ pbr: pbrFactory, M: M });
+        KITDATA.root.visible = false;
+        scene.add(KITDATA.root);
+      }
       setLoad(92, 'UI · 파츠 인스펙터 구성…');
       await sleep(20);
       buildTexGrid();
       buildEquipUI();
+      buildCodeButtons();
       refreshActive();
       refreshUI();
       wireUI();
+      syncModeUI();
+      document.body.classList.remove('kitmode');
 
       // initial camera & pose
       setCamera(18, 8, 5.0, 0.99);

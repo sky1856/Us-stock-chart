@@ -218,7 +218,7 @@ CHAR.build_assassin = function (rig, add, addW) {
     for (let i = 1; i <= 18; i++) { const p = hoodFn(1, 1 - i / 18); rimPts.push([p[0], p[1], p[2] + 0.005]); }
     addW('HelmetSocket', 'clothBlack', G_taper(rimPts, function (t) { return 0.0115 * (0.8 + 0.32 * Math.sin(t * Math.PI)); }, { seg: 40, rad: 7, uTile: 7, vTile: 1.4, capStart: true, capEnd: true }), '두건 얼굴 테두리 롤');
     // sleek crown — v4.2 rounded cosine dome (pure-ellipse sections, 10 rings)
-    addW('HelmetSocket', 'clothBlack', G_loft(CHAR.hoodCrownRings(1.812, 1.940, 0.098, 0.112, 0.016, -0.062, 10), 30, { uTile: 2.4, vTile: 1.5, capTop: true }), '두건 정수리 (라운딩)');
+    addW('HelmetSocket', 'clothBlack', G_smooth(G_loft(CHAR.hoodCrownRings(1.812, 1.940, 0.098, 0.112, 0.016, -0.062, 10), 30, { uTile: 2.4, vTile: 1.5, capTop: true }), { tag: 'hood' }), '두건 정수리 (라운딩)');
     // short drooping hood tail
     addW('HelmetSocket', 'clothBlack', G_taper([[0, 1.908, -0.058], [0, 1.916, -0.128], [0, 1.892, -0.190], [0, 1.846, -0.226]], function (t) {
       return 0.036 * (1 - 0.85 * Math.pow(t, 1.15)) + 0.005;
@@ -287,7 +287,7 @@ CHAR.build_assassin = function (rig, add, addW) {
       const lam = v * lamMax;
       return [cx + 0.085 * Math.sin(lam) * Math.cos(a) * sgn, cy + 0.060 * Math.cos(lam), cz + 0.092 * Math.sin(lam) * Math.sin(a)];
     };
-    const g = G_patch(capFn, 18, 6, { thick: 0.010, uTile: 1.3, vTile: 0.9, flip: sgn < 0 });
+    const g = G_smooth(G_patch(capFn, 18, 6, { thick: 0.010, uTile: 1.3, vTile: 0.9, flip: sgn < 0 }), { tag: 'pauldron' });
     addW(sgn > 0 ? 'L_PauldronSocket' : 'R_PauldronSocket', 'steelDark', g, '흑철 어깨 판');
   });
   CHAR.buildSoftArm(add, addW, {

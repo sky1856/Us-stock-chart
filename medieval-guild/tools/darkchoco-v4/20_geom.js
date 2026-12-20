@@ -435,3 +435,287 @@ function rivetRing(list, cx, cy, cz, rx, rz, count, angFrom, angTo, r, opt) {
     list.push(g);
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   v4.3 — SELECTIVE CURVED-SURFACE SMOOTHING + CREASE-AWARE HARD-EDGE NORMALS
+   smoothCurvedGeometry(geo, { angleThresholdDeg=38, passes=2, preserveSharp=true, method='taubin', tag })
+     · only vertices living entirely inside gentle curved regions (dihedral ≤ threshold) move —
+       Taubin λ/μ passes (volume-preserving) or plain Laplacian (method:'laplacian')
+     · edges whose dihedral angle exceeds the threshold (blade edges, wall bevels, shield rims,
+       cap seams, open boundaries, non-manifold edges) stay pinned and become crease-split hard normals
+     · topology is preserved: triangle count never changes (LOD budget safe)
+       — only vertices along sharp creases are duplicated so the crease shades crisp
+     · ?smooth=0 in the URL disables it (used for the Before/After verification sheet)
+   ═══════════════════════════════════════════════════════════════════════════ */
+const SMOOTH = window.__SMOOTH = window.__SMOOTH || {
+  enabled: !/[?&]smooth=0/.test(location.search),
+  angleThresholdDeg: 38, passes: 2,
+  calls: [], movedVerts: 0, splitVerts: 0, sharpEdges: 0, smoothEdges: 0, totalTris: 0
+};
+
+function smoothCurvedGeometry(geo, opt) {
+  opt = opt || {};
+  const tag = opt.tag || opt.name || '';
+  if (!geo || !geo.attributes || !geo.attributes.position) return geo;
+  const t0 = (window.performance && performance.now) ? performance.now() : 0;
+  const posAttr = geo.attributes.position;
+  const nV = posAttr.count;
+  if (nV < 4) return geo;
+  const idxAttr = geo.index;
+  let idxArr;
+  if (idxAttr) { idxArr = new Array(idxAttr.count); for (let i = 0; i < idxAttr.count; i++) idxArr[i] = idxAttr.getX(i); }
+  else { idxArr = new Array(nV); for (let i = 0; i < nV; i++) idxArr[i] = i; }
+  const nTri = Math.floor(idxArr.length / 3);
+  if (nTri === 0) return geo;
+
+  /* 1) position-welded canonical vertex ids (loft/tube seams are duplicated → weld for topology) */
+  const P = new Float32Array(nV * 3);
+  for (let i = 0; i < nV; i++) { P[i * 3] = posAttr.getX(i); P[i * 3 + 1] = posAttr.getY(i); P[i * 3 + 2] = posAttr.getZ(i); }
+  const invTol = 1 / (opt.weldTol === undefined ? 1e-5 : opt.weldTol);
+  const canonMap = new Map();
+  const canonOf = new Int32Array(nV);
+  const canonVerts = [];
+  for (let i = 0; i < nV; i++) {
+    const k = Math.round(P[i * 3] * invTol) + '_' + Math.round(P[i * 3 + 1] * invTol) + '_' + Math.round(P[i * 3 + 2] * invTol);
+    let c = canonMap.get(k);
+    if (c === undefined) { c = canonVerts.length; canonMap.set(k, c); canonVerts.push([]); }
+    canonOf[i] = c; canonVerts[c].push(i);
+  }
+  const nC = canonVerts.length;
+  const CP = new Float32Array(nC * 3);
+  for (let c = 0; c < nC; c++) {
+    const l = canonVerts[c]; let x = 0, y = 0, z = 0;
+    for (let j = 0; j < l.length; j++) { const v = l[j]; x += P[v * 3]; y += P[v * 3 + 1]; z += P[v * 3 + 2]; }
+    CP[c * 3] = x / l.length; CP[c * 3 + 1] = y / l.length; CP[c * 3 + 2] = z / l.length;
+  }
+  /* canonical triangles + area-weighted face normals */
+  const T = new Int32Array(nTri * 3);
+  const FN = new Float32Array(nTri * 3);
+  function faceNormals() {
+    for (let f = 0; f < nTri; f++) {
+      const ca = T[f * 3], cb = T[f * 3 + 1], cc = T[f * 3 + 2];
+      const ax = CP[cb * 3] - CP[ca * 3], ay = CP[cb * 3 + 1] - CP[ca * 3 + 1], az = CP[cb * 3 + 2] - CP[ca * 3 + 2];
+      const bx = CP[cc * 3] - CP[ca * 3], by = CP[cc * 3 + 1] - CP[ca * 3 + 1], bz = CP[cc * 3 + 2] - CP[ca * 3 + 2];
+      FN[f * 3] = ay * bz - az * by; FN[f * 3 + 1] = az * bx - ax * bz; FN[f * 3 + 2] = ax * by - ay * bx;
+    }
+  }
+  for (let f = 0; f < nTri; f++) {
+    T[f * 3] = canonOf[idxArr[f * 3]]; T[f * 3 + 1] = canonOf[idxArr[f * 3 + 1]]; T[f * 3 + 2] = canonOf[idxArr[f * 3 + 2]];
+  }
+  faceNormals();
+
+  /* 2) edge map → dihedral classification (≤ threshold = smooth, > threshold = sharp/feature) */
+  function ekey(a, b) { return a < b ? a * 100003 + b : b * 100003 + a; }
+  const edgeMap = new Map();
+  for (let f = 0; f < nTri; f++) {
+    for (let k = 0; k < 3; k++) {
+      const a = T[f * 3 + k], b = T[f * 3 + (k + 1) % 3];
+      if (a === b) continue;
+      const key = ekey(a, b);
+      let e = edgeMap.get(key);
+      if (!e) { e = { a: a, b: b, f: [f] }; edgeMap.set(key, e); } else if (e.f.length < 4) e.f.push(f);
+    }
+  }
+  const sharpEdgeKey = new Set();
+  const sharpCount = new Uint16Array(nC), boundaryCount = new Uint16Array(nC);
+  const nbr = new Array(nC); for (let c = 0; c < nC; c++) nbr[c] = [];
+  const edgeLen = new Float32Array(nC), edgeCnt = new Uint16Array(nC);
+  const thr = (opt.angleThresholdDeg === undefined ? SMOOTH.angleThresholdDeg : opt.angleThresholdDeg) * DEG;
+  const cosT = Math.cos(thr);
+  let sharpN = 0, smoothN = 0;
+  edgeMap.forEach(function (e) {
+    const dx = CP[e.a * 3] - CP[e.b * 3], dy = CP[e.a * 3 + 1] - CP[e.b * 3 + 1], dz = CP[e.a * 3 + 2] - CP[e.b * 3 + 2];
+    const len = Math.hypot(dx, dy, dz);
+    edgeLen[e.a] += len; edgeCnt[e.a]++; edgeLen[e.b] += len; edgeCnt[e.b]++;
+    nbr[e.a].push(e.b); nbr[e.b].push(e.a);
+    const key = ekey(e.a, e.b);
+    if (e.f.length !== 2) { /* boundary or non-manifold → feature edge, pinned */
+      if (e.f.length === 1) { boundaryCount[e.a]++; boundaryCount[e.b]++; }
+      else { sharpCount[e.a]++; sharpCount[e.b]++; }
+      sharpEdgeKey.add(key); sharpN++; return;
+    }
+    const f1 = e.f[0], f2 = e.f[1];
+    const l1 = Math.hypot(FN[f1 * 3], FN[f1 * 3 + 1], FN[f1 * 3 + 2]) || 1;
+    const l2 = Math.hypot(FN[f2 * 3], FN[f2 * 3 + 1], FN[f2 * 3 + 2]) || 1;
+    const dot = (FN[f1 * 3] * FN[f2 * 3] + FN[f1 * 3 + 1] * FN[f2 * 3 + 1] + FN[f1 * 3 + 2] * FN[f2 * 3 + 2]) / (l1 * l2);
+    if (dot < cosT) { sharpCount[e.a]++; sharpCount[e.b]++; sharpEdgeKey.add(key); sharpN++; }
+    else smoothN++;
+  });
+  for (let c = 0; c < nC; c++) {
+    const a = nbr[c]; if (a.length > 1) { nbr[c] = Array.from(new Set(a)); }
+    if (edgeCnt[c]) edgeLen[c] /= edgeCnt[c];
+  }
+
+  /* 3) Taubin (λ/μ) or Laplacian smoothing — smooth-region interior vertices only */
+  const preserveSharp = opt.preserveSharp !== false;
+  const movable = new Uint8Array(nC);
+  let movableN = 0;
+  for (let c = 0; c < nC; c++) {
+    const locked = boundaryCount[c] > 0 || (preserveSharp && sharpCount[c] > 0);
+    if (!locked && nbr[c].length >= 2) { movable[c] = 1; movableN++; }
+  }
+  const passes = opt.passes === undefined ? SMOOTH.passes : opt.passes;
+  const method = opt.method || 'taubin';
+  const lambda = opt.lambda === undefined ? 0.5 : opt.lambda;
+  const mu = opt.mu === undefined ? -0.53 : opt.mu;
+  const maxStepK = opt.maxStep === undefined ? 0.32 : opt.maxStep;
+  const Q = new Float32Array(CP);
+  function smoothStep(factor) {
+    const tmp = new Float32Array(Q);
+    for (let c = 0; c < nC; c++) {
+      if (!movable[c]) continue;
+      const nb = nbr[c]; if (!nb.length) continue;
+      let ax = 0, ay = 0, az = 0;
+      for (let k = 0; k < nb.length; k++) { const o = nb[k]; ax += Q[o * 3]; ay += Q[o * 3 + 1]; az += Q[o * 3 + 2]; }
+      const inv = 1 / nb.length;
+      let dx = (ax * inv - Q[c * 3]) * factor, dy = (ay * inv - Q[c * 3 + 1]) * factor, dz = (az * inv - Q[c * 3 + 2]) * factor;
+      const dl = Math.hypot(dx, dy, dz);
+      const ms = edgeLen[c] * maxStepK;
+      if (dl > ms && dl > 1e-9) { const s = ms / dl; dx *= s; dy *= s; dz *= s; }
+      tmp[c * 3] = Q[c * 3] + dx; tmp[c * 3 + 1] = Q[c * 3 + 1] + dy; tmp[c * 3 + 2] = Q[c * 3 + 2] + dz;
+    }
+    Q.set(tmp);
+  }
+  let movedN = 0;
+  if (SMOOTH.enabled && movableN > 0) {
+    for (let p = 0; p < passes; p++) {
+      smoothStep(lambda);
+      if (method === 'taubin') smoothStep(mu);
+    }
+    for (let c = 0; c < nC; c++) {
+      if (!movable[c]) continue;
+      const dx = Q[c * 3] - CP[c * 3], dy = Q[c * 3 + 1] - CP[c * 3 + 1], dz = Q[c * 3 + 2] - CP[c * 3 + 2];
+      if (dx * dx + dy * dy + dz * dz < 1e-14) continue;
+      movedN++;
+      const l = canonVerts[c];
+      for (let j = 0; j < l.length; j++) {
+        const v = l[j];
+        P[v * 3] += dx; P[v * 3 + 1] += dy; P[v * 3 + 2] += dz;
+      }
+      CP[c * 3] = Q[c * 3]; CP[c * 3 + 1] = Q[c * 3 + 1]; CP[c * 3 + 2] = Q[c * 3 + 2];
+    }
+    faceNormals();
+  }
+
+  /* 4) crease-aware normals — smoothing fans around each vertex are split across sharp edges */
+  const inc = new Array(nC); for (let c = 0; c < nC; c++) inc[c] = [];
+  for (let f = 0; f < nTri; f++) {
+    const a = T[f * 3], b = T[f * 3 + 1], c = T[f * 3 + 2];
+    if (a !== b && b !== c && a !== c) { inc[a].push(f); inc[b].push(f); inc[c].push(f); }
+  }
+  const faceComp = new Array(nC);
+  const compNormals = new Array(nC);
+  for (let c = 0; c < nC; c++) {
+    const fl = inc[c];
+    compNormals[c] = [];
+    if (!fl.length) { faceComp[c] = null; continue; }
+    const local = new Map(); for (let i = 0; i < fl.length; i++) local.set(fl[i], i);
+    const parent = new Int32Array(fl.length); for (let i = 0; i < fl.length; i++) parent[i] = i;
+    const find = function (x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+    for (let i = 0; i < fl.length; i++) {
+      const f = fl[i];
+      for (let k = 0; k < 3; k++) {
+        if (T[f * 3 + k] !== c) continue;
+        const o1 = T[f * 3 + ((k + 1) % 3)], o2 = T[f * 3 + ((k + 2) % 3)];
+        for (let q = 0; q < 2; q++) {
+          const o = q === 0 ? o1 : o2;
+          if (o === c) continue;
+          const key = ekey(c, o);
+          if (sharpEdgeKey.has(key)) continue;          /* crease stops the smoothing fan */
+          const e = edgeMap.get(key);
+          if (!e) continue;
+          for (let m = 0; m < e.f.length; m++) {
+            const j = local.get(e.f[m]);
+            if (j !== undefined && j !== i) {
+              let ra = find(i), rb = find(j);
+              if (ra !== rb) parent[rb] = ra;
+            }
+          }
+        }
+      }
+    }
+    const roots = new Map();
+    const map = new Map();
+    for (let i = 0; i < fl.length; i++) {
+      const r = find(i);
+      let ci = roots.get(r);
+      if (ci === undefined) { ci = compNormals[c].length; roots.set(r, ci); compNormals[c].push([0, 0, 0]); }
+      map.set(fl[i], ci);
+      const f = fl[i];
+      const n = compNormals[c][ci];
+      n[0] += FN[f * 3]; n[1] += FN[f * 3 + 1]; n[2] += FN[f * 3 + 2];
+    }
+    for (let i = 0; i < compNormals[c].length; i++) {
+      const n = compNormals[c][i];
+      let l = Math.hypot(n[0], n[1], n[2]);
+      if (l < 1e-9) { n[0] = 0; n[1] = 1; n[2] = 0; } else { n[0] /= l; n[1] /= l; n[2] /= l; }
+    }
+    faceComp[c] = map;
+  }
+
+  /* 5) rebuild buffers: duplicate only vertices that sit on a crease between smoothing fans */
+  const newIndex = new Uint32Array(nTri * 3);
+  const keyMap = new Map();
+  const srcV = [], srcC = [], srcCi = [];
+  for (let f = 0; f < nTri; f++) {
+    for (let k = 0; k < 3; k++) {
+      const v = idxArr[f * 3 + k]; const c = canonOf[v];
+      const m = faceComp[c];
+      const ci = m ? (m.get(f) || 0) : 0;
+      const key = v * 4096 + ci;
+      let nv = keyMap.get(key);
+      if (nv === undefined) { nv = srcV.length; keyMap.set(key, nv); srcV.push(v); srcC.push(c); srcCi.push(ci); }
+      newIndex[f * 3 + k] = nv;
+    }
+  }
+  const nNew = srcV.length;
+  const posNew = new Float32Array(nNew * 3), nrmNew = new Float32Array(nNew * 3);
+  const uvOld = geo.attributes.uv;
+  const uvNew = uvOld ? new Float32Array(nNew * 2) : null;
+  const others = [];
+  for (const name in geo.attributes) {
+    if (name === 'position' || name === 'normal' || name === 'uv') continue;
+    const a = geo.attributes[name];
+    others.push({ name: name, itemSize: a.itemSize, arr: new Float32Array(nNew * a.itemSize), old: a });
+  }
+  for (let i = 0; i < nNew; i++) {
+    const v = srcV[i];
+    posNew[i * 3] = P[v * 3]; posNew[i * 3 + 1] = P[v * 3 + 1]; posNew[i * 3 + 2] = P[v * 3 + 2];
+    const cn = compNormals[srcC[i]][srcCi[i]] || [0, 1, 0];
+    nrmNew[i * 3] = cn[0]; nrmNew[i * 3 + 1] = cn[1]; nrmNew[i * 3 + 2] = cn[2];
+    if (uvNew) { uvNew[i * 2] = uvOld.getX(v); uvNew[i * 2 + 1] = uvOld.getY(v); }
+    for (let q = 0; q < others.length; q++) {
+      const o = others[q];
+      for (let w = 0; w < o.itemSize; w++) o.arr[i * o.itemSize + w] = o.old.array[v * o.itemSize + w];
+    }
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(posNew, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrmNew, 3));
+  if (uvNew) geo.setAttribute('uv', new THREE.BufferAttribute(uvNew, 2));
+  const use32 = nNew > 65535;
+  geo.setIndex(new THREE.BufferAttribute(use32 ? newIndex : new Uint16Array(newIndex), 1));
+  geo.computeBoundingSphere(); geo.computeBoundingBox();
+
+  const splitN = Math.max(0, nNew - nV);
+  SMOOTH.calls.push({
+    tag: tag, verts: nV, newVerts: nNew, tris: nTri, moved: movedN, split: splitN,
+    sharpEdges: sharpN, smoothEdges: smoothN, movable: movableN,
+    ms: Math.round((((window.performance && performance.now) ? performance.now() : 0) - t0) * 100) / 100
+  });
+  SMOOTH.movedVerts += movedN; SMOOTH.splitVerts += splitN; SMOOTH.sharpEdges += sharpN; SMOOTH.smoothEdges += smoothN; SMOOTH.totalTris += nTri;
+  return geo;
+}
+
+/* convenience wrapper used by the class builders */
+function G_smooth(geo, opt) {
+  return smoothCurvedGeometry(geo, opt || {});
+}
+function smoothSummary() {
+  const byTag = {};
+  for (let i = 0; i < SMOOTH.calls.length; i++) {
+    const c = SMOOTH.calls[i];
+    const e = byTag[c.tag] || (byTag[c.tag] = { calls: 0, verts: 0, moved: 0, split: 0, tris: 0, sharpEdges: 0 });
+    e.calls++; e.verts += c.newVerts; e.moved += c.moved; e.split += c.split; e.tris += c.tris; e.sharpEdges += c.sharpEdges;
+  }
+  return { enabled: SMOOTH.enabled, angleThresholdDeg: SMOOTH.angleThresholdDeg, passes: SMOOTH.passes, calls: SMOOTH.calls.length, movedVerts: SMOOTH.movedVerts, splitVerts: SMOOTH.splitVerts, sharpEdges: SMOOTH.sharpEdges, smoothEdges: SMOOTH.smoothEdges, totalTris: SMOOTH.totalTris, byTag: byTag };
+}

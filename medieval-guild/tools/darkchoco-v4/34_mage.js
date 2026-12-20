@@ -16,7 +16,7 @@ CHAR.build_mage = function (rig, add, addW) {
     { y: 1.590, rx: 0.140, rz: 0.112, z: 0.000, n: 2.15 },
     { y: 1.614, rx: 0.106, rz: 0.092, z: 0.000, n: 2.0 }
   ];
-  addW('Chest', 'clothArcane', G_loft(robeUpper, 28, { uTile: 3.0, vTile: 4.2 }), '로브 상의 (흉부)');
+  addW('Chest', 'clothArcane', G_smooth(G_loft(robeUpper, 28, { uTile: 3.0, vTile: 4.2 }), { tag: 'robe' }), '로브 상의 (흉부)');
   // dark under-robe collar visible at the neckline
   addW('Chest', 'clothBlack', G_loft([
     { y: 1.585, rx: 0.118, rz: 0.100, z: 0.002, n: 2.15 },
@@ -132,12 +132,12 @@ CHAR.build_mage = function (rig, add, addW) {
 
   /* ═══════════════════════ ROBE SKIRT — split front, flared, gold hem (Pelvis) ═══════════════════════ */
   const skirtYBot = function (a) { return 0.412 + 0.022 * Math.sin(a * 6 + 0.5) + 0.008 * Math.sin(a * 13); };
-  addW('Pelvis', 'clothArcane', G_band({
+  addW('Pelvis', 'clothArcane', G_smooth(G_band({
     a0: 0.17, a1: TAU - 0.17, yTopFn: function (a) { return 1.052; }, yBotFn: skirtYBot,
     rxTop: 0.186, rzTop: 0.146, rxBot: 0.282, rzBot: 0.238, thick: 0.015, nu: 44, nv: 10,
     rFn: function (a, v) { return 1 + 0.020 * Math.sin(a * 7 + v * 2.5) * (0.3 + 0.7 * v); },
     uTile: 5.2, vTile: 2.6
-  }), '로브 스커트 (앞 트임 · 긴 자락)');
+  }), { tag: 'robe' }), '로브 스커트 (앞 트임 · 긴 자락)');
   addW('Pelvis', 'brass', G_tube(bandRimPts(0.17, TAU - 0.17, skirtYBot, 0.284, 0.240, 46, 0, 0), 0.0075, { seg: 70, rad: 6, uTile: 14, vTile: 1 }), '스커트 밑단 금테');
   // front stole continues down the skirt edges (left/right of the split)
   [0.17, TAU - 0.17].forEach(function (a0) {
@@ -201,7 +201,7 @@ CHAR.build_mage = function (rig, add, addW) {
     for (let i = 1; i <= 18; i++) { const p = hoodFn(1, 1 - i / 18); rimPts.push([p[0], p[1], p[2] + 0.005]); }
     addW('HelmetSocket', 'brass', G_taper(rimPts, function (t) { return 0.0105 * (0.8 + 0.3 * Math.sin(t * Math.PI)); }, { seg: 40, rad: 7, uTile: 8, vTile: 1.4, capStart: true, capEnd: true }), '후드 얼굴 금테');
     // tall crown — v4.2 rounded cosine dome (pure-ellipse sections, 10 rings)
-    addW('HelmetSocket', 'clothArcane', G_loft(CHAR.hoodCrownRings(1.824, 1.978, 0.103, 0.118, 0.016, -0.078, 10, 0.032, 0.042), 30, { uTile: 2.6, vTile: 1.6, capTop: true }), '후드 높은 정수리 (라운딩)');
+    addW('HelmetSocket', 'clothArcane', G_smooth(G_loft(CHAR.hoodCrownRings(1.824, 1.978, 0.103, 0.118, 0.016, -0.078, 10, 0.032, 0.042), 30, { uTile: 2.6, vTile: 1.6, capTop: true }), { tag: 'hood' }), '후드 높은 정수리 (라운딩)');
     // long drooping wizard peak
     addW('HelmetSocket', 'clothArcane', G_taper([[0, 1.956, -0.066], [0, 1.978, -0.150], [0, 1.958, -0.248], [0, 1.902, -0.330], [0, 1.830, -0.372]], function (t) {
       return 0.034 * (1 - 0.88 * Math.pow(t, 1.05)) + 0.005;
