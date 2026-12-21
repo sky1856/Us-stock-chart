@@ -156,6 +156,8 @@ export function planBehaviorTree(input) {
 // --- Aggro / threat table ---------------------------------------------------
 // Threat decays with a half-life; a challenger must beat the current
 // target by the hysteresis margin to steal aggro (no flip-flopping).
+// No positive effective threat means no hostile target: return
+// targetId null with state 'idle' instead of picking a zero-threat entry.
 export function planAggro(input) {
   const s = snapInput(input); if (!s) return fail('input-shape');
   const entries = s.entries;
@@ -179,12 +181,15 @@ export function planAggro(input) {
     table.push(Object.freeze({ targetId: e.targetId, effectiveThreat: round6(Math.min(decayed, LIMITS.threatMax)) }));
   }
   table.sort((x, y) => (y.effectiveThreat - x.effectiveThreat) || (x.targetId < y.targetId ? -1 : 1));
+  if (table[0].effectiveThreat <= 0) {
+    return ok({ targetId: null, state: 'idle', table: Object.freeze(table), switched: current !== null });
+  }
   let target = table[0];
   if (current !== null && target.targetId !== current) {
     const cur = table.find(t => t.targetId === current);
     if (cur && target.effectiveThreat <= cur.effectiveThreat * (1 + margin / 100)) target = cur;
   }
-  return ok({ targetId: target.targetId, table: Object.freeze(table), switched: current !== null && target.targetId !== current });
+  return ok({ targetId: target.targetId, state: 'combat', table: Object.freeze(table), switched: current !== null && target.targetId !== current });
 }
 
 // --- Flock steering decision ------------------------------------------------

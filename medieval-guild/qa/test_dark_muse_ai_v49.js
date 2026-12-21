@@ -68,6 +68,26 @@ const ag3 = planAggro({ entries: [
 ], currentTargetId: 'tank', hysteresisPct: 10 });
 eq('aggro steal', [ag3.targetId, ag3.switched], ['mage', true]);
 eq('aggro taunt cap', planAggro({ entries: [{ targetId: 't', threat: 10, tauntMultiplier: 99 }] }).ok, false);
+eq('aggro positive is combat', ag1.state, 'combat');
+// DOT counterexample regression: all-zero threat must not pick a hostile.
+const agZero = planAggro({ entries: [
+  { targetId: 'tank', threat: 0 }, { targetId: 'mage', threat: 0 },
+] });
+eq('aggro all-zero no target idle', [agZero.ok, agZero.targetId, agZero.state, agZero.switched], [true, null, 'idle', false]);
+const agZeroCurrent = planAggro({ entries: [
+  { targetId: 'mage', threat: 0 }, { targetId: 'tank', threat: 0 },
+], currentTargetId: 'tank' });
+eq('aggro all-zero drops current to idle', [agZeroCurrent.targetId, agZeroCurrent.state, agZeroCurrent.switched], [null, 'idle', true]);
+eq('aggro all-zero order-independent', [agZero.targetId, agZero.state], [agZeroCurrent.targetId, agZeroCurrent.state]);
+const agDecayedZero = planAggro({ entries: [
+  { targetId: 'tank', threat: 1, lastHitAgoSec: 86400 },
+], halfLifeSec: 0.1, currentTargetId: 'tank' });
+eq('aggro decayed-to-zero idle', [agDecayedZero.table[0].effectiveThreat, agDecayedZero.targetId, agDecayedZero.state], [0, null, 'idle']);
+let aggroGetterRan = false;
+const evilAggro = {};
+Object.defineProperty(evilAggro, 'entries', { enumerable: true, get() { aggroGetterRan = true; throw new Error('boom'); } });
+eq('aggro getter rejected', planAggro(evilAggro).ok, false);
+eq('aggro getter not run', aggroGetterRan, false);
 
 // Flock
 const fl1 = planFlockDecision({ self: { x: 0, y: 0 }, neighbors: [{ x: 1, y: 0, vx: 0, vy: 0 }], radius: 3, maxForce: 10 });
