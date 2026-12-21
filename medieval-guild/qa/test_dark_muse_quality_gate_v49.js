@@ -64,6 +64,22 @@ check('snapshot identical', compareSnapshot({ before: { a: 1 }, after: { a: 1 } 
 check('snapshot fingerprint stable', compareSnapshot({ before: { a: 1 }, after: { a: 1 } }).beforeFingerprint === compareSnapshot({ before: { a: 1 }, after: { a: 2 } }).beforeFingerprint);
 check('snapshot removed', compareSnapshot({ before: { a: 1, b: 2 }, after: { a: 1 } }).removed.join() === 'b');
 
+// 닷 반례 회귀: 중첩 player.hp 10→20 — 변경 표시와 지문이 함께 달라야 한다.
+// (기존 지문은 최상위 키만 직렬화해 중첩 변경에도 지문이 같았다.)
+const nested = compareSnapshot({ before: { player: { hp: 10 } }, after: { player: { hp: 20 } } });
+check('nested hp change detected', nested.ok && nested.changed.join() === 'player' && !nested.identical);
+check('nested hp fingerprint differs', nested.beforeFingerprint !== nested.afterFingerprint && nested.fingerprintEqual === false);
+// 지문 동일만으로 통과 판정 금지: identical은 내용 비교 기준이므로
+// 내용이 다르면 지문 일치 여부와 무관하게 identical=false여야 한다.
+check('identical is content-based not fingerprint', nested.identical === false);
+const nestedSame = compareSnapshot({ before: { player: { hp: 10, mp: 5 } }, after: { player: { mp: 5, hp: 10 } } });
+check('nested key order identical', nestedSame.identical === true && nestedSame.changed.length === 0);
+check('nested key order fingerprint equal', nestedSame.fingerprintEqual === true && nestedSame.beforeFingerprint === nestedSame.afterFingerprint);
+const deepArr = compareSnapshot({ before: { party: [{ hp: 10 }] }, after: { party: [{ hp: 20 }] } });
+check('deep array nested change', deepArr.changed.join() === 'party' && !deepArr.identical && deepArr.beforeFingerprint !== deepArr.afterFingerprint);
+const nestedAdded = compareSnapshot({ before: { player: { hp: 10 } }, after: { player: { hp: 10, mp: 5 } } });
+check('nested key added is change', nestedAdded.changed.join() === 'player' && !nestedAdded.identical && nestedAdded.beforeFingerprint !== nestedAdded.afterFingerprint);
+
 // QA 웨이브
 const waves = planQaWaves({ tasks: [
   { id: 'a', durationMs: 10 }, { id: 'b', deps: ['a'], durationMs: 5 },

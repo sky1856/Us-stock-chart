@@ -179,8 +179,23 @@ export function evaluateQualityGate(input) {
 }
 
 // 회귀 스냅샷 비교: 키 단위 추가/삭제/변경 + 결정론 지문.
+// 정규 직렬화: 중첩 객체·배열까지 재귀 포함하고 키를 정렬한다.
+// (JSON.stringify(obj, 최상위키배열)는 중첩 키를 걸러내 hp 10→20 같은
+//  중첩 변경이 지문에 반영되지 않는 닷 반례가 있었다.)
+// 입력은 snapshot()을 거친 값만 오므로 유한 수치·문자열·불리언·null·
+// 배열·일반 객체만 있고 깊이도 제한돼 있어 재귀가 안전하다.
+function canonicalStringify(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map((v) => canonicalStringify(v)).join(',')}]`;
+  }
+  const parts = Object.keys(value).sort()
+    .map((k) => `${JSON.stringify(k)}:${canonicalStringify(value[k])}`);
+  return `{${parts.join(',')}}`;
+}
+
 function fingerprint(obj) {
-  const text = JSON.stringify(obj, Object.keys(obj).sort());
+  const text = canonicalStringify(obj);
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
@@ -199,16 +214,23 @@ export function compareSnapshot(input) {
   for (const k of Object.keys(after).sort()) if (!(k in before)) added.push(k);
   for (const k of Object.keys(before).sort()) {
     if (!(k in after)) removed.push(k);
-    else if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) changed.push(k);
+    // 중첩 값까지 정규 직렬화로 비교: 중첩 변경을 잡고, 키 순서만
+    // 다른 경우는 변경으로 오판하지 않는다.
+    else if (canonicalStringify(before[k]) !== canonicalStringify(after[k])) changed.push(k);
   }
+  const beforeFingerprint = fingerprint(before);
+  const afterFingerprint = fingerprint(after);
   return {
     ok: true,
-    identical: added.length + removed.length + changed.length === 0,
+    // 회귀 판정은 지문이 아니라 내용(정규 직렬화) 비교로 한다.
+    // 지문이 우연히 같아도(충돌) 내용이 다르면 identical은 false다.
+    identical: canonicalStringify(before) === canonicalStringify(after),
     added: Object.freeze(added),
     removed: Object.freeze(removed),
     changed: Object.freeze(changed),
-    beforeFingerprint: fingerprint(before),
-    afterFingerprint: fingerprint(after),
+    beforeFingerprint,
+    afterFingerprint,
+    fingerprintEqual: beforeFingerprint === afterFingerprint,
   };
 }
 
