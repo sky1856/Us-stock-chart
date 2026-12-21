@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>《다크 솔트》 UAL 7등신 PBR 영웅 시안 — 3D 실사 얼굴 가면 · 다층 헤어 · 슬롯 장비 (r147)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05060a; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: absolute; inset: 0; pointer-events: none; font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; color: #f1e9da; }
+  #title { position: absolute; left: 30px; top: 22px; max-width: 900px; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 8px #000, 0 0 24px rgba(0,0,0,0.95); }
+  #title small { display: block; margin-top: 6px; color: #c8b795; font-size: 12.5px; font-weight: 500; letter-spacing: 0; line-height: 1.55; text-shadow: 0 1px 4px #000; }
+  #title b { color: #ffd98a; }
+  #ui { position: absolute; right: 28px; top: 22px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; pointer-events: auto; }
+  #ui button { pointer-events: auto; cursor: pointer; border-radius: 7px; padding: 7px 11px; font-size: 12px; font-weight: 700; font-family: inherit;
+    color: #f2e6cc; background: linear-gradient(180deg, rgba(34,30,24,0.92), rgba(16,14,11,0.94)); border: 1px solid rgba(214,176,96,0.45); box-shadow: 0 4px 14px rgba(0,0,0,0.5); }
+  #ui button.on { background: linear-gradient(180deg, rgba(110,84,36,0.95), rgba(58,42,18,0.95)); border-color: #ffd98a; color: #fff6e0; }
+  #legend { position: absolute; left: 30px; bottom: 22px; padding: 10px 14px; border-radius: 9px; background: rgba(8,7,6,0.72); border: 1px solid rgba(214,176,96,0.28);
+    font-size: 11.5px; line-height: 1.62; color: #d8ccb2; text-shadow: 0 1px 2px #000; max-width: 760px; }
+  #legend b { color: #ffd98a; }
+  #legend .dim { color: #9a8f78; }
+  .stripLabel { position: absolute; text-align: center; color: #ffe2a8; font-size: 12.5px; font-weight: 800; letter-spacing: 0.02em; text-shadow: 0 1px 4px #000; }
+  .stripSub { display: block; color: #bfb193; font-size: 10.5px; font-weight: 500; margin-top: 1px; }
+  .panelLabel { position: absolute; color: #ffe2a8; font-size: 17px; font-weight: 800; letter-spacing: 0.01em; text-shadow: 0 2px 6px #000, 0 0 14px rgba(0,0,0,0.9); }
+  .panelLabel small { display: block; font-size: 11.5px; color: #cbbd9f; font-weight: 500; margin-top: 2px; }
+  #stripHead { position: absolute; right: 36px; color: #ffe2a8; font-size: 13px; font-weight: 800; text-shadow: 0 1px 4px #000; }
+  #modeswitch { position: absolute; left: 30px; top: 92px; display: none; gap: 8px; pointer-events: auto; }
+  #modeswitch button { pointer-events: auto; cursor: pointer; border-radius: 7px; padding: 6px 10px; font-size: 12px; font-weight: 700; font-family: inherit; color: #f2e6cc; background: rgba(20,17,13,0.9); border: 1px solid rgba(214,176,96,0.4); }
+  #modeswitch button.on { border-color: #ffd98a; color: #fff; background: rgba(90,66,26,0.92); }
+  #status { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); color: #ffd98a; font-size: 16px; text-shadow: 0 2px 6px #000; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+<script src="../tools/darkchoco-v4/vendor/GLTFLoader.r147.js"></script>
+<script src="../tools/darkchoco-v4/vendor/SkeletonUtils.r147.js"></script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud">
+  <div id="title">《다크 솔트》 UAL 7등신 PBR 영웅 시안 — 실사 가면 · 다층 3D 헤어 · 슬롯 갑주
+    <small><b>Quaternius UAL 7등신</b>(<code>ual_standard.glb</code> · 46클립 · 53본)에 <b>일체형 실사 얼굴 UV 가면(정점 변위)</b> · <b>눈 부위 러프니스 광택</b> · <b>다층 3D 헤어</b> · <b>슬롯별 장비 블록 14종</b>을 본 소켓에 착용 — three.js r147 · <code>darkchoco_glb_loader_v48.js</code></small>
+  </div>
+  <div id="ui"></div>
+  <div id="modeswitch"></div>
+  <div id="stripHead"></div>
+  <div id="legend"></div>
+  <div id="status">로딩 중…</div>
+</div>
+<script type="module">
+import { createGLBAssetLibrary } from '../src/dungeon/darkchoco_glb_loader_v48.js';
+import { createUALHero, createUALAssetKit, UAL_SLOTS, UAL_CLASSES, DEFAULT_EQUIP } from '../src/dungeon/ual_pbr_hero_v48.js';
+
+const U = window.__UAL = {
+  ready: false, error: null, mode: 'preview', heroes: {}, shots: 0,
+  consoleErrors: [], setHelm: null, setAllHelm: null, setPose: null, setCamera: null,
+  renderPreview: null, renderCloseup: null, stats: null, testBlocks: null, dispose: null,
+};
+
+const DEG = Math.PI / 180;
+const CLASS_KO = { warrior: '전사', archer: '궁수', mage: '마법사' };
+const CLIPS = { warrior: 'Sword_Attack', archer: 'Jog_Fwd_Loop', mage: 'Spell_Simple_Shoot' };
+const POSE_T = { warrior: 0.26, archer: 0.38, mage: 0.42 };   // 프리뷰 라인업 동결 시각
+const POSE_LAUNCH = { warrior: 0.42, archer: 0.20, mage: 0.48 };
+
+function makeEnvEquirect() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 512);
+  grd.addColorStop(0.0, '#31435f'); grd.addColorStop(0.42, '#5d6470'); grd.addColorStop(0.52, '#6f6657');
+  grd.addColorStop(0.62, '#2a2119'); grd.addColorStop(1.0, '#0d0b09');
+  g.fillStyle = grd; g.fillRect(0, 0, 1024, 512);
+  // 따뜻한 키 방사(좌상) · 차가운 림(우상)
+  let rad = g.createRadialGradient(250, 140, 10, 250, 140, 240);
+  rad.addColorStop(0, 'rgba(255,236,200,0.98)'); rad.addColorStop(0.35, 'rgba(255,214,160,0.45)'); rad.addColorStop(1, 'rgba(255,214,160,0)');
+  g.fillStyle = rad; g.fillRect(0, 0, 1024, 512);
+  rad = g.createRadialGradient(760, 170, 8, 760, 170, 220);
+  rad.addColorStop(0, 'rgba(160,200,255,0.85)'); rad.addColorStop(0.4, 'rgba(120,160,230,0.30)'); rad.addColorStop(1, 'rgba(120,160,230,0)');
+  g.fillStyle = rad; g.fillRect(0, 0, 1024, 512);
+  rad = g.createRadialGradient(560, 330, 10, 560, 330, 260);
+  rad.addColorStop(0, 'rgba(255,140,70,0.30)'); rad.addColorStop(1, 'rgba(255,140,70,0)');
+  g.fillStyle = rad; g.fillRect(0, 0, 1024, 512);
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+(async function boot() {
+  try {
+    const statusEl = document.getElementById('status');
+    const THREE = window.THREE;
+    if (!THREE || THREE.REVISION !== '147') throw new Error('THREE r147 global missing');
+    if (typeof THREE.GLTFLoader !== 'function') throw new Error('THREE.GLTFLoader missing');
+    if (!THREE.SkeletonUtils || typeof THREE.SkeletonUtils.clone !== 'function') throw new Error('THREE.SkeletonUtils missing');
+
+    const canvas = document.getElementById('view');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(1);
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.98;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05060a);
+    scene.fog = new THREE.FogExp2(0x05060a, 0.058);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = makeEnvEquirect();
+    scene.environment = pmrem.fromEquirectangular(envTex).texture;
+    envTex.dispose(); pmrem.dispose();
+
+    // 조명
+    scene.add(new THREE.HemisphereLight(0x8ea6cc, 0x221a12, 0.26));
+    const key = new THREE.DirectionalLight(0xfff0d8, 2.0); key.position.set(-3.6, 5.6, 5.2); key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -5; key.shadow.camera.right = 5; key.shadow.camera.top = 4.5; key.shadow.camera.bottom = -1.5;
+    key.shadow.camera.near = 0.5; key.shadow.camera.far = 18; key.shadow.bias = -0.0008; key.shadow.normalBias = 0.02;
+    scene.add(key); scene.add(key.target); key.target.position.set(0, 1.1, 0);
+    const fill = new THREE.DirectionalLight(0x9db6e6, 0.5); fill.position.set(4.6, 2.4, 3.8); scene.add(fill);
+    const rim = new THREE.DirectionalLight(0xffc890, 1.15); rim.position.set(2.6, 3.8, -4.6); scene.add(rim);
+    const rim2 = new THREE.DirectionalLight(0x7fa2e8, 0.65); rim2.position.set(-4.2, 2.6, -3.4); scene.add(rim2);
+
+    // 바닥
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(14, 72), new THREE.MeshStandardMaterial({ color: 0x020203, roughness: 0.95, metalness: 0.03, envMapIntensity: 0.06 }));
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+    const daisMat = new THREE.MeshStandardMaterial({ color: 0x090807, roughness: 0.78, metalness: 0.18, envMapIntensity: 0.25 });
+    for (const x of [-2.75, -0.95, 0.42, 1.86]) {
+      const d = new THREE.Mesh(new THREE.CylinderGeometry(x === -2.75 ? 0.52 : 0.62, x === -2.75 ? 0.56 : 0.68, 0.045, 40), daisMat);
+      d.position.set(x, 0.022, 0); d.receiveShadow = true; scene.add(d);
+    }
+
+    const camera = new THREE.PerspectiveCamera(28, 1920 / 1080, 0.05, 80);
+    U.camera = camera; U.renderer = renderer; U.scene = scene;
+
+    // 자산 키트 + GLB 라이브러리 + 클립
+    statusEl.textContent = '텍스처·GLB 로딩 중…';
+    const kit = await createUALAssetKit(THREE, '../assets/models/ual-pbr/');
+    U.kit = kit;
+    const lib = createGLBAssetLibrary(THREE, THREE.GLTFLoader, THREE.SkeletonUtils, { baseUrl: '../assets/models/cc0/' });
+    await lib.preload(['ual_standard']);
+    const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().load('../assets/models/cc0/ual_standard.glb', res, undefined, rej));
+    U.clips = gltf.animations.map((c) => ({ name: c.name, duration: c.duration }));
+    U.lib = lib;
+
+    // 원본 노란 마네킹 (비교용 — 원 재질 그대로, idle)
+    const orig = lib.cloneActor('ual_standard', { position: [-2.75, 0.045, 0.02], rotationY: 0.16, scale: [0.66, 0.66, 0.66] });
+    orig.root.traverse((n) => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; } });
+    orig.setState('idle'); orig.update(0.42);
+    scene.add(orig.root);
+    U.orig = orig;
+
+    // PBR 영웅 3직업
+    const layout = {
+      warrior: { pos: [-0.95, 0.045, 0.0], rotY: -0.14, scale: 1.0 },
+      archer: { pos: [0.42, 0.045, -0.02], rotY: -0.10, scale: 1.0 },
+      mage: { pos: [1.86, 0.045, 0.0], rotY: -0.06, scale: 1.0 },
+    };
+    for (const cls of UAL_CLASSES) {
+      const hero = createUALHero(THREE, lib, gltf.animations, kit, { cls, showHelm: false });
+      hero.root.position.set(layout[cls].pos[0], layout[cls].pos[1], layout[cls].pos[2]);
+      hero.root.rotation.y = layout[cls].rotY;
+      hero.root.scale.setScalar(layout[cls].scale);
+      scene.add(hero.root);
+      const eq = DEFAULT_EQUIP[cls];
+      for (const slot of UAL_SLOTS) hero.attachBlock(slot, eq[slot]);
+      hero.setShowHelm(false);
+      hero.setPose(CLIPS[cls], POSE_T[cls]);
+      U.heroes[cls] = hero;
+    }
+    scene.updateMatrixWorld(true);
+
+    // ── 프리뷰 카메라 & 렌더 ──
+    const CAMS = {
+      preview: { fov: 27, pos: [0.22, 2.28, 7.55], look: [0.0, 0.98, 0.0] },
+    };
+    function setCam(c) {
+      camera.fov = c.fov; camera.updateProjectionMatrix();
+      camera.position.set(c.pos[0], c.pos[1], c.pos[2]);
+      camera.lookAt(c.look[0], c.look[1], c.look[2]);
+    }
+    setCam(CAMS.preview);
+
+    const uiDefs = [];
+    const ui = document.getElementById('ui');
+    function mkBtn(label, onClick, isOn) {
+      const b = document.createElement('button'); b.textContent = label; b.onclick = onClick; ui.appendChild(b); uiDefs.push({ b, isOn });
+      return b;
+    }
+    for (const cls of UAL_CLASSES) {
+      mkBtn(CLASS_KO[cls] + ' 투구 ON/OFF', () => { U.setHelm(cls, !U.heroes[cls].showHelm); }, () => U.heroes[cls].showHelm);
+    }
+    mkBtn('전체 투구 ON', () => { U.setAllHelm(true); }, () => UAL_CLASSES.every((c) => U.heroes[c].showHelm));
+    mkBtn('전체 투구 OFF', () => { U.setAllHelm(false); }, () => UAL_CLASSES.every((c) => !U.heroes[c].showHelm));
+    function refreshUi() {
+      for (const d of uiDefs) { let on = false; try { on = d.isOn(); } catch (e) { on = false; } d.b.classList.toggle('on', !!on); }
+    }
+    U.refreshUi = refreshUi;
+    U.setHelm = (cls, v) => { const r = U.heroes[cls].setShowHelm(v); refreshUi(); return r; };
+    U.setAllHelm = (v) => { for (const c of UAL_CLASSES) U.heroes[c].setShowHelm(v); refreshUi(); return v; };
+    U.setPose = (cls, clip, t) => { const r = U.heroes[cls].setPose(clip, t); return r; };
+    U.setCamera = (c) => { setCam(c); renderer.render(scene, camera); };
+    U.render = () => { renderer.render(scene, camera); };
+
+    // ── 프리뷰 캡처: 메인 라인업(투구 OFF) + 우하단 투구 ON 비교 스트립 3컷 (scissor) ──
+    const panelCss = document.createElement('style');
+    panelCss.textContent = '.panelFrame{position:absolute;border:1px solid rgba(214,176,96,0.28);box-shadow:inset 0 0 60px rgba(0,0,0,0.55);pointer-events:none;}';
+    document.head.appendChild(panelCss);
+
+    U.renderPreview = function () {
+      U.mode = 'preview';
+      document.getElementById('title').style.display = '';
+      document.getElementById('legend').style.display = '';
+      document.getElementById('ui').style.display = '';
+      document.getElementById('stripHead').style.display = '';
+      document.querySelectorAll('.panelLabel,.panelFrame,#closeupFoot').forEach((e) => e.remove());
+      for (const cls of UAL_CLASSES) { U.heroes[cls].root.visible = true; U.heroes[cls].setPose(CLIPS[cls], POSE_T[cls]); U.heroes[cls].setShowHelm(false); }
+      orig.root.visible = true;
+      orig.setState('idle'); orig.update(0.42);
+      setCam(CAMS.preview);
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+      renderer.render(scene, camera);
+      refreshUi();
+      // ── 투구 ON 비교 스트립 (우하단 3컷) ──
+      const W = window.innerWidth, H = window.innerHeight;
+      const sw = 196, sh = 232, gap = 10, rightM = 28, bottomM = 20, capH = 34;
+      const x0 = W - rightM - (sw * 3 + gap * 2);
+      const yBottom = H - bottomM - capH;                  // 타일 하단
+      const yTop = yBottom - sh;
+      document.querySelectorAll('.stripLabel').forEach((e) => e.remove());
+      const head = document.getElementById('stripHead');
+      head.textContent = '투구 착용 비교 — showHelm: true (헤어 그룹 자동 숨김)';
+      head.style.top = (yTop - 28) + 'px';
+      const miniCam = new THREE.PerspectiveCamera(20, sw / sh, 0.05, 40);
+      for (let i = 0; i < UAL_CLASSES.length; i++) {
+        const cls = UAL_CLASSES[i];
+        for (const c of UAL_CLASSES) U.heroes[c].root.visible = (c === cls);
+        orig.root.visible = false;
+        const hr = U.heroes[cls];
+        hr.setShowHelm(true);
+        hr.setPose('Idle_Loop', 0.28);
+        const m = new THREE.Matrix4().compose(hr.root.position, hr.root.quaternion, hr.root.scale);
+        const hd = new THREE.Vector3(); hr.bones['DEF-head'].getWorldPosition(hd);
+        const hp = new THREE.Vector3(0.16, 0.14, 1.06).add(new THREE.Vector3(hd.x, hd.y, hd.z)).add(new THREE.Vector3(0, 0, 0));
+        // 로컬 기준: 머리 본 위치 + 오프셋(월드)
+        miniCam.position.set(hd.x + Math.sin(hr.root.rotation.y + 0.16) * 1.08, hd.y + 0.14, hd.z + Math.cos(hr.root.rotation.y + 0.16) * 1.08);
+        miniCam.lookAt(hd.x, hd.y + 0.07, hd.z + 0.02);
+        const cssX = x0 + i * (sw + gap);
+        const glY = H - (yTop + sh);
+        renderer.setScissorTest(true);
+        renderer.setScissor(cssX, glY, sw, sh);
+        renderer.setViewport(cssX, glY, sw, sh);
+        renderer.setClearColor(0x05060a, 1);
+        renderer.clear();
+        renderer.render(scene, miniCam);
+        const lab = document.createElement('div'); lab.className = 'stripLabel';
+        lab.style.left = cssX + 'px'; lab.style.top = (yBottom + 5) + 'px'; lab.style.width = sw + 'px';
+        lab.innerHTML = CLASS_KO[cls] + ' · 투구 ON<span class="stripSub">' + (cls === 'warrior' ? '개방형 단조강 투구 · 헤어 OFF' : cls === 'archer' ? '가죽 후드 · 헤어 OFF' : '심야 룬 후드 · 헤어 OFF') + '</span>';
+        document.getElementById('hud').appendChild(lab);
+      }
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, W, H);
+      // 상태 복원 (캔버스는 방금 그린 합성 결과 유지)
+      for (const c of UAL_CLASSES) { U.heroes[c].root.visible = true; U.heroes[c].setShowHelm(false); U.heroes[c].setPose(CLIPS[c], POSE_T[c]); }
+      orig.root.visible = true;
+      refreshUi();
+      U.shots += 1;
+      return true;
+    };
+
+    // ── 클로즈업 캡처: 2×2 패널 (전사 OFF · 전사 ON · 마법사 OFF · 마법사 ON) ──
+    U.renderCloseup = function () {
+      U.mode = 'closeup';
+      const W = window.innerWidth, H = window.innerHeight;
+      document.getElementById('title').style.display = 'none';
+      document.getElementById('legend').style.display = 'none';
+      document.getElementById('ui').style.display = 'none';
+      document.getElementById('stripHead').style.display = 'none';
+      document.querySelectorAll('.stripLabel,.panelLabel,.panelFrame,#closeupFoot').forEach((e) => e.remove());
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, W, H);
+      renderer.setClearColor(0x05060a, 1);
+      renderer.clear();
+      const panels = [
+        { cls: 'warrior', helm: false, clip: 'Idle_Loop', t: 0.30, az: 0.36, el: 0.0, dist: 1.12, fov: 24, lookDy: 0.085, lookDz: 0.02,
+          label: '전사 ① 투구 OFF — 20대 훈남 실사 가면 + 3D 흑발', sub: '일체형 실사 얼굴 전체 텍스처(눈·눈꺼풀·눈썹) + 정점 변위(턱·광대·안와·콧대·입술) · 다층 헤어 · 견갑/흉갑' },
+        { cls: 'warrior', helm: true, clip: 'Idle_Loop', t: 0.30, az: 0.44, el: 0.0, dist: 1.13, fov: 24, lookDy: 0.085, lookDz: 0.02,
+          label: '전사 ② 투구 ON — 개방형 단조강 투구', sub: '헤어 그룹 완전 숨김(관통 0) · 콧대 가리개 · 흉갑·견갑 브래스 트림' },
+        { cls: 'mage', helm: false, clip: 'Idle_Loop', t: 0.30, az: -0.36, el: 0.0, dist: 1.13, fov: 24, lookDy: 0.085, lookDz: 0.02,
+          label: '마법사 ① 투구 OFF — 20대 미남 가면 + 서클릿·3D 은발 장발', sub: '일체형 실사 얼굴 가면(수염 없음) · 플래티넘 실버 장발 리본·튜블러 락' },
+        { cls: 'mage', helm: true, clip: 'Idle_Loop', t: 0.30, az: 0.34, el: 0.0, dist: 1.16, fov: 24, lookDy: 0.085, lookDz: 0.02,
+          label: '마법사 ② 투구 ON — 심야 룬 후드', sub: '헤어 그룹 완전 숨김(관통 0) · 은실 테두리·이마 브로치·보주 지팡이' },
+      ];
+      const pw = W / 2, ph = H / 2;
+      for (let i = 0; i < 4; i++) {
+        const P = panels[i];
+        const col = i % 2, row = Math.floor(i / 2);
+        const cssX = col * pw, cssY = row * ph;
+        const glY = H - (cssY + ph);
+        for (const c of UAL_CLASSES) U.heroes[c].root.visible = (c === P.cls);
+        orig.root.visible = false;
+        const hr = U.heroes[P.cls];
+        hr.setShowHelm(P.helm);
+        hr.setPose(P.clip, P.t);
+        const hd = new THREE.Vector3(); hr.bones['DEF-head'].getWorldPosition(hd);
+        // 캐릭터 회전(rotY)에 az 를 더해 얼굴 기준 좌/우 반측면
+        const ang = hr.root.rotation.y + P.az;
+        const look = new THREE.Vector3(hd.x, hd.y + P.lookDy, hd.z + P.lookDz);
+        const pc = new THREE.PerspectiveCamera(P.fov, pw / ph, 0.05, 30);
+        pc.position.set(look.x + Math.sin(ang) * P.dist, look.y + P.el, look.z + Math.cos(ang) * P.dist);
+        pc.lookAt(look);
+        renderer.setScissorTest(true);
+        renderer.setScissor(cssX, glY, pw, ph);
+        renderer.setViewport(cssX, glY, pw, ph);
+        renderer.setClearColor(0x05060a, 1);
+        renderer.clear();
+        renderer.render(scene, pc);
+        const lab = document.createElement('div'); lab.className = 'panelLabel';
+        lab.style.left = (cssX + 28) + 'px'; lab.style.top = (cssY + 22) + 'px';
+        lab.innerHTML = P.label + '<small>' + P.sub + '</small>';
+        document.getElementById('hud').appendChild(lab);
+        const fr = document.createElement('div'); fr.className = 'panelFrame';
+        fr.style.left = cssX + 'px'; fr.style.top = cssY + 'px'; fr.style.width = (pw - 2) + 'px'; fr.style.height = (ph - 2) + 'px';
+        document.getElementById('hud').appendChild(fr);
+      }
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, W, H);
+      const foot = document.createElement('div'); foot.id = 'closeupFoot';
+      foot.style.cssText = 'position:absolute;right:22px;bottom:14px;font-size:11px;color:#c8b795;text-shadow:0 1px 4px #000;';
+      foot.textContent = 'UAL 7등신(ual_standard.glb · 46클립) · 일체형 실사 얼굴 가면 · 다층 헤어 · 슬롯 장비 14종 · three.js r147 · darkchoco_glb_loader_v48.js';
+      document.getElementById('hud').appendChild(foot);
+      // 상태 복원 (캔버스는 방금 그린 2×2 합성 유지)
+      for (const c of UAL_CLASSES) { U.heroes[c].root.visible = true; U.heroes[c].setShowHelm(false); U.heroes[c].setPose(CLIPS[c], POSE_T[c]); }
+      orig.root.visible = true;
+      refreshUi();
+      U.shots += 1;
+      return true;
+    };
+
+    // ── 블록 부착/해제 API 검증 (헤어/투구 가시성 · 메모리 누수 0) ──
+    U.testBlocks = function () {
+      const out = { ok: true, checks: [], perHero: {} };
+      const add = (name, ok, detail) => { out.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) }); if (!ok) out.ok = false; };
+      for (const cls of UAL_CLASSES) {
+        const h = U.heroes[cls]; const eq = DEFAULT_EQUIP[cls];
+        const before = h.stats();
+        // 1) hairGroup/helmGroup 가시성 규칙
+        h.setShowHelm(true);
+        let s = h.stats();
+        add(cls + ': showHelm true → hairGroup.visible=false', s.hairGroupVisible === false && s.helmGroupVisible === true, 'hair=' + s.hairGroupVisible + ' helm=' + s.helmGroupVisible);
+        h.setShowHelm(false);
+        s = h.stats();
+        add(cls + ': showHelm false → hairGroup.visible=true · helmGroup.visible=false', s.hairGroupVisible === true && s.helmGroupVisible === false, 'hair=' + s.hairGroupVisible + ' helm=' + s.helmGroupVisible);
+        // 2) hair 숨김 시 헤어 지오메트리 실제 0 draw (traverse visible false)
+        h.setShowHelm(true);
+        let hairMeshes = 0; if (h.hairGroup) h.hairGroup.traverse((x) => { if (x.isMesh) hairMeshes++; });
+        add(cls + ': 헤어 메시 ' + hairMeshes + '개 그룹 단위 숨김', h.hairGroup && h.hairGroup.visible === false, 'meshes=' + hairMeshes);
+        h.setShowHelm(false);
+        // 3) detachBlock → attachBlock 반복 교체 (3회) 후 누수 0
+        for (let r = 0; r < 3; r++) { h.detachBlock('helm'); h.attachBlock('helm', eq.helm); h.detachBlock('hair'); h.attachBlock('hair', eq.hair); }
+        h.setShowHelm(false);
+        s = h.stats();
+        add(cls + ': 반복 탈착 후 지오메트리 누수 0', s.leak === 0, 'built=' + s.geometriesBuilt + ' disposed=' + s.geometriesDisposed + ' live=' + s.liveBlockGeometries + ' leak=' + s.leak);
+        add(cls + ': 14슬롯 모두 장착 상태', Object.values(s.slots).every((x) => x !== null), JSON.stringify(s.slots));
+        // 4) setEquipBlock(slot, null) 해제 → null · 재부착
+        const d = h.detachBlock('weaponR'); h.setEquipBlock('weaponR', null);
+        add(cls + ': detachBlock(weaponR) 해제', h.slots.weaponR === null && d.detached === true, 'disposed=' + d.disposedGeometries);
+        h.setEquipBlock('weaponR', eq.weaponR);
+        add(cls + ': 재부착 weaponR', h.slots.weaponR === eq.weaponR, h.slots.weaponR);
+        // 5) 리스트/라벨
+        add(cls + ': listBlocks 슬롯 ' + Object.keys(h.listBlocks()).length + '종', Object.keys(h.listBlocks()).length === 14, Object.keys(h.listBlocks()).join(','));
+        out.perHero[cls] = h.stats();
+      }
+      U.blockTest = out;
+      return out;
+    };
+
+    U.stats = () => { const o = {}; for (const c of UAL_CLASSES) o[c] = U.heroes[c].stats(); return o; };
+    U.dispose = () => { for (const c of UAL_CLASSES) U.heroes[c].dispose(); try { orig.dispose(); lib.dispose(); kit.dispose(); } catch (e) { /* */ } return renderer.info.memory; };
+
+    // 범례
+    document.getElementById('legend').innerHTML =
+      '<b>원본(좌)</b> 노란 마네킹 = <code>ual_standard.glb</code> 원재질(M_Joints·M_Main) 그대로 · 0.66배<br>' +
+      '<b>전사</b> <code>Sword_Attack</code> t=' + POSE_T.warrior + 's · 개방형 투구·단조강 흉갑·견갑·건틀릿·각반·사바톤·진홍 반망토·장검·카이트 방패<br>' +
+      '<b>궁수</b> <code>Jog_Fwd_Loop</code> t=' + POSE_T.archer + 's · 가죽 후드·제킨·견갑·브레이서·부츠·숲 망토·리커브 활·단검<br>' +
+      '<b>마법사</b> <code>Spell_Simple_Shoot</code> t=' + POSE_T.mage + 's · 룬 후드·로브·룬 견갑·심야 롱클로크·보주 지팡이·마법서<br>' +
+      '<span class="dim">복장: 14슬롯 블록(face·hair·helm·chest·shoulderL/R·gauntletL/R·belt·greaveL/R·cape·weaponR·offhandL) · 얼굴: 일체형 실사 얼굴 UV 가면 + 정점 변위(안와·콧대·광대·입술·턱선) + 눈 부위 roughness 0.15 · 헤어: 다층 스트랜드<br>보존 블록: <b>warrior_veteran</b> · <b>archer_veteran</b> · <b>mage_elder</b> (중년·장로 가면 — 마을 NPC·장로용)</span>';
+
+    U.ready = true;
+    // 헤드리스 캡처용: 첫 렌더
+    statusEl.style.display = 'none';
+    refreshUi();
+    renderer.render(scene, camera);
+  } catch (e) {
+    U.error = String((e && e.stack) || e);
+    const st = document.getElementById('status'); if (st) { st.style.display = 'block'; st.textContent = 'ERROR ' + U.error; }
+  }
+})();
+</script>
+</body>
+</html>
