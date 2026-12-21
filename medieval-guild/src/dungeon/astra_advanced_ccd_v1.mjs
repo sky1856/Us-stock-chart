@@ -1,7 +1,7 @@
 // Conservative interval CCD: linearly moving sphere and independently moving capsule endpoints.
 // Returns a possible contact interval, never claims an exact TOI. Unresolved intervals must block or refine.
 export function sweepMovingCapsule({p0,p1,a0,a1,b0,b1,radius,tolerance=1e-5,maxNodes=4096}){
-  const valid=v=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<=1e6);
+  const valid=v=>Array.isArray(v)&&v.length===3&&[0,1,2].every(i=>Object.hasOwn(v,i)&&Number.isFinite(v[i])&&Math.abs(v[i])<=1e6);
   if(![p0,p1,a0,a1,b0,b1].every(valid)||!Number.isFinite(radius)||radius<0||radius>1e6||!Number.isFinite(tolerance)||tolerance<1e-9||tolerance>1||!Number.isSafeInteger(maxNodes)||maxNodes<1||maxNodes>100000)throw new TypeError('invalid sweep');
   const sub=(a,b)=>a.map((x,i)=>x-b[i]),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),norm=a=>Math.hypot(...a);
   const lerp=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t);
