@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Dark Muse Engine v2.9.3 — standalone CLI entry point for CHOCO.
+// Dark Muse Engine v2.9.4 — standalone CLI entry point for CHOCO.
 // Usage:
 //   node medieval-guild/tools/dark_muse_runner_v49.mjs --instruction instruction.txt --out out-job1
 //   node medieval-guild/tools/dark_muse_runner_v49.mjs --text "block: my_block pure" --out out-job1 [--dry-run]
-// Output policy (v2.9.3, AstraGPT item 2): --out must be a NEW per-job
+// Output policy (v2.9.4, AstraGPT item 2): --out must be a NEW per-job
 // directory that does not exist yet (existing file/dir/symlink, including a
 // broken symlink, is rejected and never overwritten). Its parent must
 // already exist as a real directory: no symlink component in the out path
@@ -93,24 +93,45 @@ function publish(cwd, outDir, result) {
   if (resolved.reason) return resolved.reason;
   const { parent, outRoot } = resolved;
   // Lock separate from the out directory, held across staging AND the final
-  // rename (v2.9.3): releasing an out-name claim before rename left a window
+  // rename (v2.9.4): releasing an out-name claim before rename left a window
   // where a concurrent run could claim/create the name and be replaced by
   // rename onto its empty directory. The lock name is a hash of the out
   // basename so long names stay within filesystem limits.
   const lockName = `.dark-muse-lock-${crypto.createHash('sha256').update(path.basename(outRoot)).digest('hex').slice(0, 32)}`;
   const lockDir = path.join(parent, lockName);
   const token = `${process.pid}-${crypto.randomUUID()}`;
-  let locked = false;
+  // 'none' -> 'created' (mkdir won, owner record not yet durable) -> 'owned'.
+  let lockState = 'none';
   let staging = null;
   const releaseLock = () => {
-    if (!locked) return;
-    locked = false;
+    if (lockState === 'none') return;
+    const state = lockState;
+    lockState = 'none';
     try {
-      // Release only our own lock: if the owner token is not ours, someone
-      // else replaced it and it must stay untouched.
-      if (fs.readFileSync(path.join(lockDir, 'owner'), 'utf8') !== token) return;
-      fs.unlinkSync(path.join(lockDir, 'owner'));
-      fs.rmdirSync(lockDir);
+      if (state === 'owned') {
+        // Release only our own lock: if the owner token is not ours,
+        // someone else replaced it and it must stay untouched.
+        if (fs.readFileSync(path.join(lockDir, 'owner'), 'utf8') !== token) return;
+        fs.unlinkSync(path.join(lockDir, 'owner'));
+        fs.rmdirSync(lockDir);
+        return;
+      }
+      // Owner-record write failed after our atomic mkdir (v2.9.4,
+      // AstraGPT re-review item 2): the lock directory is provably ours
+      // (mkdir is the claim), so clean it up instead of leaving an empty
+      // lock that blocks every rerun. Only remove what we may have
+      // written: nothing, or an 'owner' file whose content is a prefix
+      // of our token (partial write). Anything else means another actor
+      // touched it; leave it untouched and fail closed.
+      const entries = fs.readdirSync(lockDir);
+      if (entries.length === 0) { fs.rmdirSync(lockDir); return; }
+      if (entries.length === 1 && entries[0] === 'owner') {
+        const partial = fs.readFileSync(path.join(lockDir, 'owner'), 'utf8');
+        if (token.startsWith(partial)) {
+          fs.unlinkSync(path.join(lockDir, 'owner'));
+          fs.rmdirSync(lockDir);
+        }
+      }
     } catch { /* lock already gone or not ours */ }
   };
   const cleanup = () => {
@@ -126,12 +147,15 @@ function publish(cwd, outDir, result) {
   try {
     try {
       fs.mkdirSync(lockDir);
-      locked = true;
+      lockState = 'created';
     } catch (e) {
       // Concurrent run or stale lock from a crashed run: hold, never steal.
       return e && e.code === 'EEXIST' ? 'out-locked' : `out-lock-${errCode(e)}`;
     }
+    // If this write fails, cleanup() removes our own just-created lock
+    // (see releaseLock 'created' path) so a rerun is not blocked.
     writeExclusive(path.join(lockDir, 'owner'), token);
+    lockState = 'owned';
     // Re-check under the lock: a non-cooperating actor may have created the
     // out name between resolveOut and lock acquisition.
     try {

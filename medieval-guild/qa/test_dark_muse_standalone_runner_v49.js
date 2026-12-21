@@ -14,7 +14,7 @@ import {
 let n = 0; const t = (name, fn) => { fn(); n += 1; console.log(`ok ${n} ${name}`); };
 
 t('meta', () => {
-  assert.equal(ENGINE_VERSION, '2.9.3');
+  assert.equal(ENGINE_VERSION, '2.9.4');
   assert.equal(BLOCK_META.kind, 'pure');
   assert.equal(Object.isFrozen(BLOCK_META), true);
   assert.equal(SAFETY_RULES.autoMerge, false);
@@ -93,7 +93,7 @@ t('run ok end to end', () => {
   assert.equal(r.status, 'ok'); assert.equal(r.files.length, 2);
   const report = JSON.parse(r.reportJson);
   assert.equal(report.mergeAllowed, false);
-  assert.equal(report.engineVersion, '2.9.3');
+  assert.equal(report.engineVersion, '2.9.4');
 });
 t('run hold on bad instruction', () => {
   const r = runStandalone({ instructionText: 'hello' });
@@ -159,7 +159,7 @@ t('cli e2e writes files and dry-run writes nothing', () => {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
-// ---- v2.9.3 real Node E2E: output collision / atomic publish policy ----
+// ---- v2.9.4 real Node E2E: output collision / atomic publish policy ----
 const cliPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'tools', 'dark_muse_runner_v49.mjs');
 const runCli = (cwd, args, nodeArgs = []) => spawnSync(process.execPath, [...nodeArgs, cliPath, ...args], { cwd, encoding: 'utf8' });
 const listFiles = (root, base = root) => fs.readdirSync(root, { withFileTypes: true })
@@ -175,7 +175,7 @@ t('e2e success report matches files and stdout', () => {
     const stdoutReport = JSON.parse(r.stdout);
     const fileReport = JSON.parse(fs.readFileSync(path.join(tmp, 'job1/dark_muse_run_report.json'), 'utf8'));
     assert.deepEqual(fileReport, stdoutReport);
-    assert.equal(fileReport.engineVersion, '2.9.3');
+    assert.equal(fileReport.engineVersion, '2.9.4');
     assert.equal(fileReport.status, 'ok');
     assert.equal(fileReport.rulesImplemented, false);
     assert.equal(fileReport.implementation, 'skeleton');
@@ -325,7 +325,7 @@ t('e2e nested out needs existing real parent', () => {
 }
 
 
-// v2.9.3 (AstraGPT item 2): lock separate from the out directory, held
+// v2.9.4 (AstraGPT item 2): lock separate from the out directory, held
 // across staging and the final rename on the real filesystem.
 const lockNameFor = (base) => `.dark-muse-lock-${crypto.createHash('sha256').update(base).digest('hex').slice(0, 32)}`;
 const lockLeftovers = (dir) => fs.readdirSync(dir).filter((x) => x.startsWith('.dark-muse-lock-'));
@@ -387,5 +387,50 @@ t('e2e lock released after publish; rerun sees out-exists not out-locked', () =>
     n += 1; console.log(`ok ${n} e2e 8-way concurrent same out exactly one publishes, lock held to rename`);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
+
+// v2.9.4 (AstraGPT re-review item 2): owner-record write failure right
+// after lock mkdir must not leave an empty lock blocking reruns.
+t('e2e owner-record write failure cleans own lock, rerun succeeds', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dark-muse-'));
+  try {
+    const preload = path.join(tmp, 'fail-first-write.mjs');
+    fs.writeFileSync(preload, [
+      "import fs from 'node:fs';",
+      'const orig = fs.writeFileSync; let count = 0;',
+      'fs.writeFileSync = (...a) => { count += 1;',
+      "  if (count === 1) { const e = new Error('ENOSPC simulated'); e.code = 'ENOSPC'; throw e; }",
+      '  return orig(...a); };',
+    ].join('\n'));
+    const r = runCli(tmp, ['--text', 'block: reward_ledger pure', '--out', 'job1'], ['--import', preload]);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.equal(JSON.parse(r.stdout).reason, 'publish-failed-ENOSPC');
+    assert.equal(fs.existsSync(path.join(tmp, 'job1')), false);
+    assert.deepEqual(lockLeftovers(tmp), []);
+    assert.deepEqual(stagingLeftovers(tmp), []);
+    // Rerun is not blocked by a leftover empty lock.
+    assert.equal(runCli(tmp, ['--text', 'block: reward_ledger pure', '--out', 'job1']).status, 0);
+    assert.deepEqual(lockLeftovers(tmp), []);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+t('e2e partial owner-record write cleans own lock, rerun succeeds', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dark-muse-'));
+  try {
+    const preload = path.join(tmp, 'partial-first-write.mjs');
+    fs.writeFileSync(preload, [
+      "import fs from 'node:fs';",
+      'const orig = fs.writeFileSync; let count = 0;',
+      'fs.writeFileSync = (fd, data, ...rest) => { count += 1;',
+      "  if (count === 1) { orig(fd, String(data).slice(0, 4)); const e = new Error('ENOSPC simulated'); e.code = 'ENOSPC'; throw e; }",
+      '  return orig(fd, data, ...rest); };',
+    ].join('\n'));
+    const r = runCli(tmp, ['--text', 'block: reward_ledger pure', '--out', 'job1'], ['--import', preload]);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.equal(fs.existsSync(path.join(tmp, 'job1')), false);
+    assert.deepEqual(lockLeftovers(tmp), []);
+    assert.equal(runCli(tmp, ['--text', 'block: reward_ledger pure', '--out', 'job1']).status, 0);
+    assert.deepEqual(lockLeftovers(tmp), []);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
 
 console.log(`PASS ${n}/${n}`);

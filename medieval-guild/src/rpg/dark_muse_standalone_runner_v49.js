@@ -1,4 +1,4 @@
-// Dark Muse Engine v2.9.3 — standalone runner layer (v49 naming per
+// Dark Muse Engine v2.9.4 — standalone runner layer (v49 naming per
 // DarkChoco integration spec). Lets CHOCO run the engine in his own
 // environment with plain Node: instruction file/text in, generated
 // block + QA + audit report files out, zero external dependencies, no
@@ -7,7 +7,7 @@
 // module only plans/parses/generates/audits deterministically.
 // Auto-merge and approval bypass are explicitly out of scope: merging
 // still needs DOT (+AstraGPT) explicit approval.
-export const ENGINE_VERSION = '2.9.3';
+export const ENGINE_VERSION = '2.9.4';
 export const MODULE_ID = 'dark_muse_standalone_runner';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -221,7 +221,7 @@ export function runStandalone(input) {
 }
 
 export const CHOCO_RUN_GUIDE = Object.freeze({
-  title: 'Dark Muse Engine v2.9.3 standalone runner — CHOCO guide',
+  title: 'Dark Muse Engine v2.9.4 standalone runner — CHOCO guide',
   requirements: Object.freeze(['Node 18+', 'no npm install (zero external dependencies)']),
   commands: Object.freeze([
     'node medieval-guild/tools/dark_muse_runner_v49.mjs --instruction instruction.txt --out out-job1',
