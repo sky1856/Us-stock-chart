@@ -309,6 +309,35 @@ check('normalizePoolOptions 기본값', (() => { const o = normalizePoolOptions(
     p.setBudgetScale(1);
     check('풀: 100% 복귀 — count 10 → 10 스폰', p.emit('iceShards', 0, 1, 0, { count: 10 }) === 10);
     check('풀: throttled 카운터 기록', p.stats().throttled === (10 - 5) + (4 - 1) + (8 - 2));
+
+    // 회귀(Dot #350 반례): 25%에서 피격·검기·빙결·먼지를 count 1씩 같은 순서로 100회
+    // 종전엔 공용 누적으로 0·0·0·100(먼지만 스폰). 이제 종류별 소수 잔여를 분리해 각 25.
+    const pm = createGpuParticlePool(THREE, { capacity: 1024, seed: 11, autoThrottle: false });
+    pm.setBudgetScale(0.25);
+    const mixOrder = ['hitBlood', 'swordSparks', 'iceShards', 'footDust'];
+    const perCall = [];
+    for (let i = 0; i < 100; i += 1) for (const k of mixOrder) perCall.push(pm.emit(k, 0, 1, 0, { count: 1 }));
+    const mixStats = pm.stats();
+    const mixKinds = mixStats.kinds; // 0 swordSparks · 2 iceShards · 4 hitBlood · 5 footDust
+    check('풀: 25% 혼합 4종 × 100회 → 종류별 25·25·25·25 (총 100 · 마지막 몰림 0)',
+      mixKinds[4] === 25 && mixKinds[0] === 25 && mixKinds[2] === 25 && mixKinds[5] === 25 &&
+      mixKinds[1] === 0 && mixKinds[3] === 0 && mixKinds[6] === 0 && mixKinds[7] === 0 &&
+      mixStats.spawned === 100 && mixStats.requested === 400 && mixStats.throttled === 300);
+    check('풀: 25% 혼합 호출 — 종류마다 4번째 호출에 1개 결정론 스폰 · 잔여 0',
+      perCall.length === 400 && perCall.every((n, i) => n === (Math.floor(i / 4) % 4 === 3 ? 1 : 0)) &&
+      mixStats.budgetAccumByKind.every((v) => Math.abs(v) < 1e-9));
+    pm.setBudgetScale(0.5);
+    const altA = []; const altB = [];
+    for (let i = 0; i < 4; i += 1) {
+      altA.push(pm.emit('hitBlood', 0, 1, 0, { count: 1 }));
+      altB.push(pm.emit('swordSparks', 0, 1, 0, { count: 1 }));
+    }
+    check('풀: 50% 혼합 2종 교차 → 각 종류 2스폰(종류별 잔여 분리)', altA.join(',') === '0,1,0,1' && altB.join(',') === '0,1,0,1');
+    pm.setBudgetScale(0.25);
+    pm.emit('hitBlood', 0, 1, 0, { count: 1 }); // 잔여 0.25만 쌓음
+    check('풀: 소수 잔여가 종류별로 기록됨', near(pm.stats().budgetAccumByKind[4], 0.25, 1e-9) && near(pm.stats().budgetAccum, 0.25, 1e-9));
+    pm.reset();
+    check('풀: reset 이 종류별 잔여도 0으로', pm.stats().budgetAccumByKind.every((v) => v === 0) && pm.stats().budgetAccum === 0);
   }
 
   /* 링 버퍼 오버플로우 · 재사용 · 누수 0 */

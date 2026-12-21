@@ -32,7 +32,7 @@
 //
 //  ■ ④ 모바일·iOS 방어 — p95 프레임 타임 자동 스로틀 (setBudgetScale)
 //    · BUDGET_SCALES = [1, 0.5, 0.25] (100% → 50% → 25%).
-//    · pool.setBudgetScale(scale) 로 즉시 적용(소수 누적 예산으로 1개짜리 호출도 4회에 1번 결정론 스폰).
+//    · pool.setBudgetScale(scale) 로 즉시 적용(종류별 소수 잔여를 분리 누적해 1개짜리 호출도 종류마다 4회에 1번 결정론 스폰).
 //    · createBudgetGovernor(opts) · pool.update(dt) 가 p95 프레임 타임을 링 윈도우에서 계산해
 //      p95 > p95HighMs(기본 22ms) 가 sustainFrames(기본 30프레임) 지속되면 단계 강하, p95 < p95LowMs(기본 14ms) 지속 시 복구.
 //      autoThrottle:false 면 자동 변경 없음(수동 setBudgetScale 만).
@@ -807,7 +807,9 @@ export function createGpuParticlePool(THREE, opts) {
   let report = null;
   let rngState = (o.seed >>> 0) || 0x9e3779b9;
   let budgetScale = 1;
-  let budgetAccum = 0;
+  // 종류별 소수 잔여 예산 — 공용 스칼라 하나면 25%에서 여러 종류를 1개씩 섞어 부를 때
+  // 잔여가 마지막 종류에 몰려 그 종류만 스폰된다(Dot #350 반례). 종류마다 따로 누적한다.
+  const budgetAccumByKind = new Float64Array(PARTICLE_KINDS.length);
   const statsObj = {
     capacity, requested: 0, spawned: 0, throttled: 0, overwrites: 0,
     emits: 0, rejected: 0, kinds: new Uint32Array(PARTICLE_KINDS.length),
@@ -910,10 +912,10 @@ export function createGpuParticlePool(THREE, opts) {
         if (dl > 1e-5) { dx = d.x / dl; dy = d.y / dl; dz = d.z / dl; }
       }
     }
-    /* 예산 스케일(100→50→25%) — 소수 누적 예산으로 결정론 스폰 */
-    const scaled = count * budgetScale + budgetAccum;
+    /* 예산 스케일(100→50→25%) — 종류별 소수 잔여 누적으로 결정론 스폰 */
+    const scaled = count * budgetScale + budgetAccumByKind[kid];
     const n = Math.floor(scaled + 1e-9);
-    budgetAccum = scaled - n;
+    budgetAccumByKind[kid] = scaled - n;
     statsObj.requested += count;
     statsObj.emits += 1;
     statsObj.kinds[kid] += n;
@@ -932,7 +934,7 @@ export function createGpuParticlePool(THREE, opts) {
     const s = normalizeBudgetScale(scale);
     if (s === null) return budgetScale;
     budgetScale = s;
-    budgetAccum = 0;
+    budgetAccumByKind.fill(0);
     governor.setScale(s);
     return budgetScale;
   }
@@ -945,7 +947,7 @@ export function createGpuParticlePool(THREE, opts) {
     uniforms.uTime.value = time;
     if (o.autoThrottle) {
       const s = governor.record(rawMs);
-      if (s !== budgetScale) { budgetScale = s; budgetAccum = 0; }
+      if (s !== budgetScale) { budgetScale = s; budgetAccumByKind.fill(0); }
     }
     let alive = 0;
     for (let i = 0; i < capacity; i += 1) {
@@ -959,7 +961,7 @@ export function createGpuParticlePool(THREE, opts) {
 
   function reset() {
     if (disposed) return;
-    head = 0; time = 0; aliveCount = 0; frames = 0; budgetAccum = 0;
+    head = 0; time = 0; aliveCount = 0; frames = 0; budgetAccumByKind.fill(0);
     aOrigin.fill(0); aVelocity.fill(0); aLife.fill(0); aSize.fill(0);
     aColorA.fill(0); aColorB.fill(0); aMeta.fill(0);
     slotBirth.fill(0); slotLife.fill(0);
@@ -970,11 +972,13 @@ export function createGpuParticlePool(THREE, opts) {
   }
 
   function stats() {
+    let accumTotal = 0;
+    for (let i = 0; i < budgetAccumByKind.length; i += 1) accumTotal += budgetAccumByKind[i];
     return {
       capacity, head, time, alive: aliveCount, frames,
       requested: statsObj.requested, spawned: statsObj.spawned, throttled: statsObj.throttled,
       overwrites: statsObj.overwrites, emits: statsObj.emits, rejected: statsObj.rejected,
-      budgetScale, budgetAccum, drawCalls: 1, autoThrottle: o.autoThrottle,
+      budgetScale, budgetAccum: accumTotal, budgetAccumByKind: Array.from(budgetAccumByKind), drawCalls: 1, autoThrottle: o.autoThrottle,
       governor: governor.stats(), kinds: Array.from(statsObj.kinds),
     };
   }
@@ -1004,7 +1008,7 @@ export function createGpuParticlePool(THREE, opts) {
     mesh, geometry, material, uniforms, attributes: attrs, capacity,
     emit, burst, update, reset, stats, dispose,
     setBudgetScale, getBudgetScale: () => budgetScale,
-    reportFrameTime: (ms) => { if (o.autoThrottle) { const s = governor.record(ms); if (s !== budgetScale) { budgetScale = s; budgetAccum = 0; } } return budgetScale; },
+    reportFrameTime: (ms) => { if (o.autoThrottle) { const s = governor.record(ms); if (s !== budgetScale) { budgetScale = s; budgetAccumByKind.fill(0); } } return budgetScale; },
     getAliveCount: () => aliveCount,
     getTime: () => time,
     isDisposed: () => report !== null,
