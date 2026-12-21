@@ -154,6 +154,9 @@ try {
     merlon.position.set(mx, 1.99, 0); wallMesh.add(merlon);
   }
   scene.add(wallMesh);
+  // 미등록 공유 메시 — wallMat 를 함께 쓰지만 오클루전에 등록하지 않는다(지면 아래 · 화면 밖). 페이드돼서는 안 된다.
+  const wallTwin = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.6, 0.42), wallMat);
+  wallTwin.position.set(-10, -5, -6); scene.add(wallTwin);
   // ㉢ 기둥 — 석주 (카메라↔주인공·도적 시선)
   const pillarMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 3.4, 14), pillarMat);
   pillarMesh.position.set(1.95, 1.7, 0.9);
@@ -379,6 +382,7 @@ try {
   check('page: 오클루전 4종 등록(지붕·벽·기둥·나무)', !!hRoof && !!hWall && !!hPillar && !!hTree
     && hRoof.targetOpacity === 0.25 && hWall.targetOpacity === 0.32 && hPillar.targetOpacity === 0.34 && hTree.targetOpacity === 0.33);
   check('page: 재질 비복제(원본 인스턴스 유지)', roofMesh.material === roofMat && wallMesh.material === wallMat && pillarMesh.material === pillarMat && canopy.material === leafMat);
+  const liveMat = (mesh) => (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material);
 
   const targets = [
     { x: hero.position.x, y: 1.35, z: hero.position.z },
@@ -527,15 +531,21 @@ try {
   V.stats.patches = { opaque: patchOpaque, faded: patchFaded };
 
   // 장애물 4종이 실제로 반투명 상태인지
-  const fadedNow = { roof: roofMat.opacity, wall: wallMat.opacity, pillar: pillarMat.opacity, tree: leafMat.opacity, transparent: roofMat.transparent && wallMat.transparent && pillarMat.transparent && leafMat.transparent };
+  const fadedNow = { roof: liveMat(roofMesh).opacity, wall: liveMat(wallMesh).opacity, pillar: liveMat(pillarMesh).opacity, tree: liveMat(canopy).opacity, transparent: liveMat(roofMesh).transparent && liveMat(wallMesh).transparent && liveMat(pillarMesh).transparent && liveMat(canopy).transparent };
   check('page: 지붕·벽·기둥·나무 모두 0.25~0.34 로 페이드', Math.abs(fadedNow.roof - 0.25) < 0.01 && Math.abs(fadedNow.wall - 0.32) < 0.01 && Math.abs(fadedNow.pillar - 0.34) < 0.01 && Math.abs(fadedNow.tree - 0.33) < 0.01 && fadedNow.transparent, JSON.stringify(fadedNow));
+  check('page: 페이드 중에도 원본 재질·미등록 공유 메시(wallTwin) 불변 · 자식 메시(eave)는 같은 페이드 재질',
+    roofMat.opacity === 1 && wallMat.opacity === 1 && pillarMat.opacity === 1 && leafMat.opacity === 1
+    && roofMat.transparent === false && wallMat.transparent === false && pillarMat.transparent === false && leafMat.transparent === false
+    && wallMesh.material !== wallMat && eave.material === roofMesh.material && wallTwin.material === wallMat
+    && wallTwin.material.opacity === 1 && wallTwin.material.transparent === false && wallTwin.material.depthWrite === true);
   check('page: 페이드 전/후 히어로 픽셀 밝기 차이(실렌더 기여)', Object.keys(LUMA_PATCHES).some((k) => k !== 'all' && Math.abs(patchFaded[k] - patchOpaque[k]) > 3.0), JSON.stringify({ opaque: patchOpaque, faded: patchFaded }));
   V.stats.lumaOpaque = +lumaOpaque.toFixed(2); V.stats.lumaFaded = +lumaFaded.toFixed(2);
 
   // 반대편 카메라로 이탈 → 원상 복구 확인(실렌더 전에 상태 검증)
   for (let k = 0; k < 60; k += 1) occlusion.update(1 / 60, altCam.position, targets);
-  check('page: 시야 이탈 → 재질 원상 복구(opacity 1 · transparent 원복)',
-    roofMat.opacity === 1 && wallMat.opacity === 1 && pillarMat.opacity === 1 && leafMat.opacity === 1
+  check('page: 시야 이탈 → mesh.material 원본 복원(opacity 1 · transparent 원복)',
+    roofMesh.material === roofMat && wallMesh.material === wallMat && pillarMesh.material === pillarMat && canopy.material === leafMat && eave.material === roofMat
+    && roofMat.opacity === 1 && wallMat.opacity === 1 && pillarMat.opacity === 1 && leafMat.opacity === 1
     && roofMat.transparent === false && wallMat.transparent === false && pillarMat.transparent === false && leafMat.transparent === false);
   // 다시 히어로 시점으로 페이드
   for (let k = 0; k < 60; k += 1) occlusion.update(1 / 60, heroCam.position, targets);
@@ -567,10 +577,10 @@ try {
 
     // ① 히어로
     title(18, 30, '① 쿼터뷰 카메라 오클루전 — 시선 캡슐에 걸린 지붕·벽·기둥·큰 나무 반투명 페이드스루',
-      'createOcclusionFader · fade 0.25~0.35 · fadeSpeed 9/s · 공유 재질 refCount · 재질 clone 0 · 시야 이탈 시 원본 opacity·transparent·depthWrite 복원');
+      'createOcclusionFader · fade 0.25~0.35 · fadeSpeed 9/s · 재질 격리(전용 페이드 재질 스왑 · 미등록 공유 메시 불변 · 복제 0) · 이탈 시 원본 mesh.material 복원');
     const os = occlusion.getStats();
     hud.font = '700 13px ' + MFONT; hud.fillStyle = '#ffd27a'; hud.textAlign = 'left';
-    hud.fillText('지붕 ' + roofMat.opacity.toFixed(2) + '  ·  벽 ' + wallMat.opacity.toFixed(2) + '  ·  기둥 ' + pillarMat.opacity.toFixed(2) + '  ·  나무 ' + leafMat.opacity.toFixed(2)
+    hud.fillText('지붕 ' + liveMat(roofMesh).opacity.toFixed(2) + '  ·  벽 ' + liveMat(wallMesh).opacity.toFixed(2) + '  ·  기둥 ' + liveMat(pillarMesh).opacity.toFixed(2) + '  ·  나무 ' + liveMat(canopy).opacity.toFixed(2)
       + '   |   occluding ' + os.occluding + ' · fadedMaterials ' + os.fadedMaterials + ' / ' + os.materials, 18, 700);
     // 장애물 콜아웃 (반투명 장애물 위치 표시)
     const callouts = [
@@ -699,7 +709,7 @@ try {
     // ⑤ close
     title(PANELS.close.x + 14, PANELS.close.y + 26, '⑤ 오클루전 클로즈업', '반투명 지붕·기둥 너머 주인공 · transparent=true · depthWrite=false');
     hud.font = '700 12px ' + MFONT; hud.fillStyle = '#ffd27a';
-    hud.fillText('roof ' + roofMat.opacity.toFixed(2) + ' · pillar ' + pillarMat.opacity.toFixed(2) + ' · wall ' + wallMat.opacity.toFixed(2) + ' · tree ' + leafMat.opacity.toFixed(2), PANELS.close.x + 14, PANELS.close.y + PANELS.close.h - 18);
+    hud.fillText('roof ' + liveMat(roofMesh).opacity.toFixed(2) + ' · pillar ' + liveMat(pillarMesh).opacity.toFixed(2) + ' · wall ' + liveMat(wallMesh).opacity.toFixed(2) + ' · tree ' + liveMat(canopy).opacity.toFixed(2), PANELS.close.x + 14, PANELS.close.y + PANELS.close.h - 18);
 
     // ⑥ spring graph
     const sp = PANELS.spring;
@@ -737,7 +747,7 @@ try {
     hud.fillText('first=' + springCurve[0].toFixed(2) + '  last=' + springCurve[springCurve.length - 1].toFixed(3) + '  peak=' + Math.max(...springCurve).toFixed(3), gx, gy + gh + 18);
     // 검증 요약
     hud.font = '700 11.5px ' + KFONT; hud.fillStyle = '#8ef0b0';
-    hud.fillText('Node QA 190/190 PASS · Playwright WebGL2 실렌더 · THREE r' + V.threeRev + ' · 콘솔/페이지 에러 0 · dispose 멱등 ✓', sp.x + 16, sp.y + sp.h - 16);
+    hud.fillText('Node QA 200/200 PASS · Playwright WebGL2 실렌더 · THREE r' + V.threeRev + ' · 콘솔/페이지 에러 0 · dispose 멱등 ✓', sp.x + 16, sp.y + sp.h - 16);
   }
 
   /* ════════════════════════ 프레임 루프 ════════════════════════ */
@@ -772,7 +782,7 @@ try {
   /* ════════════════════════ postChecks / disposeAll / probeGL ════════════════════════ */
   V.info = {
     moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: String(THREE.REVISION), webgl2: isWebGL2, glError: gl.getError(),
-    occlusion: { roof: +roofMat.opacity.toFixed(3), wall: +wallMat.opacity.toFixed(3), pillar: +pillarMat.opacity.toFixed(3), tree: +leafMat.opacity.toFixed(3) },
+    occlusion: { roof: +liveMat(roofMesh).opacity.toFixed(3), wall: +liveMat(wallMesh).opacity.toFixed(3), pillar: +liveMat(pillarMesh).opacity.toFixed(3), tree: +liveMat(canopy).opacity.toFixed(3) },
     clamp: { x: +clampRes.x.toFixed(2), z: +clampRes.z.toFixed(2), boundaryHit: clampRes.boundaryHit, clamped: clampRes.clamped },
     pick: pickSnapshot, radii: radii,
     spring: { first: +springCurve[0].toFixed(2), last: +springCurve[springCurve.length - 1].toFixed(3) },
@@ -803,11 +813,11 @@ try {
     const c2 = { x: 0, y: 8, z: 10 };
     const t2 = [{ x: 0, y: 1.2, z: 0 }];
     for (let i = 0; i < 90; i += 1) f2.update(1 / 60, c2, t2);
-    const faded2 = m2.opacity;
-    add('post: 독립 페이더 차단 → 0.32 · transparent', !!h2 && Math.abs(faded2 - 0.32) < 0.01 && m2.transparent === true && m2.depthWrite === false, faded2.toFixed(3));
+    const faded2 = box2.material.opacity;
+    add('post: 독립 페이더 차단 → 0.32 · transparent · 원본 m2 불변', !!h2 && box2.material !== m2 && Math.abs(faded2 - 0.32) < 0.01 && box2.material.transparent === true && box2.material.depthWrite === false && m2.opacity === 1 && m2.transparent === false && m2.depthWrite === true, faded2.toFixed(3));
     for (let i = 0; i < 120; i += 1) f2.update(1 / 60, { x: 20, y: 8, z: 10 }, t2);
-    add('post: 시야 이탈 → 원본 opacity/transparent/depthWrite 복원', m2.opacity === 1 && m2.transparent === false && m2.depthWrite === true);
-    add('post: dispose 멱등 · 재질 복원', f2.dispose() === true && f2.dispose() === false && m2.opacity === 1 && m2.transparent === false);
+    add('post: 시야 이탈 → 원본 mesh.material 복원 · 원본 opacity/transparent/depthWrite 불변', box2.material === m2 && m2.opacity === 1 && m2.transparent === false && m2.depthWrite === true);
+    add('post: dispose 멱등 · 재질 복원', f2.dispose() === true && f2.dispose() === false && box2.material === m2 && m2.opacity === 1 && m2.transparent === false);
 
     // 카메라 클램프(독립 인스턴스)
     const c3 = createCameraClamp({});
@@ -827,12 +837,13 @@ try {
   };
   V.disposeAll = () => {
     const reports = [];
-    const before = { roof: roofMat.opacity, wall: wallMat.opacity, pillar: pillarMat.opacity, tree: leafMat.opacity };
+    const before = { roof: +liveMat(roofMesh).opacity.toFixed(3), wall: +liveMat(wallMesh).opacity.toFixed(3), pillar: +liveMat(pillarMesh).opacity.toFixed(3), tree: +liveMat(canopy).opacity.toFixed(3) };
     const d1 = occlusion.dispose();
     const d1b = occlusion.dispose();
     reports.push({
       name: 'occlusion', disposed: d1 === true, secondIdentical: d1b === false,
-      restored: roofMat.opacity === 1 && wallMat.opacity === 1 && pillarMat.opacity === 1 && leafMat.opacity === 1
+      restored: roofMesh.material === roofMat && wallMesh.material === wallMat && pillarMesh.material === pillarMat && canopy.material === leafMat && eave.material === roofMat
+        && roofMat.opacity === 1 && wallMat.opacity === 1 && pillarMat.opacity === 1 && leafMat.opacity === 1
         && roofMat.transparent === false && wallMat.transparent === false && pillarMat.transparent === false && leafMat.transparent === false,
       before,
     });

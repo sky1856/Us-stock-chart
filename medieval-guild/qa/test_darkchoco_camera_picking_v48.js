@@ -5,7 +5,8 @@
 //  · A. 정적 규율(결정론 · DOM 없음 · 재질 clone 없음 · r147) · 상수
 //  · B. 순수 기하/보간(approachOpacity · segmentAabbHit · rayAabbEntry/Exit · pointInAabb)
 //  · C. createOcclusionFader: 종류 제한(roof/wall/pillar/tree) · 재질 비복제 · AABB 자동 계산 · 진입/이탈 opacity 보간·복원
-//        공유 재질 refCount · 시야 이탈 복원 · 투명/depthWrite 원본 플래그 복원 · unregister · enable · dispose 멱등 · zero-alloc
+//        재질 격리(전용 페이드 재질 스왑 · 미등록/다른 등록/자식 계층 경계) · 공유 재질 refCount(통계) · 시야 이탈 복원
+//        원본 opacity·transparent·depthWrite 불변 · unregister · enable · dispose 멱등 · zero-alloc
 //  · D. createCameraClamp: 외곽 벽 클램프 · 즉시 당김 · 복귀 스프링(단조·오버슈트 없음) · 바닥 · 차단체 AABB · dispose 멱등
 //  · E. createTouchPicker: 390px 28px 확대 히트박스 · 종류 배율 · 5단계 우선순위 · 동순위 타이브레이크 · 레이캐스트 폴백
 //        지면 교차 · 락온 브리지(타임아웃/무효화) · bindPointerPicking 탭/드래그 · zero-alloc · dispose 멱등
@@ -126,7 +127,7 @@ check('rayAabbExit y 경계가 멀면 x 출구가 먼저', near(rayAabbExit(0, 0
   const f = createOcclusionFader(THREE, {});
   check('occlusion: 공개 메서드', typeof f.registerObstacle === 'function' && typeof f.update === 'function' && typeof f.dispose === 'function');
 
-  // 종류 제한 + 재질 비복제
+  // 종류 제한 + 재질 비복제(원본 불변 · 페이드 전용 재질 스왑)
   const matWall = new THREE.MeshStandardMaterial({ color: 0x664422 });
   const wall = makeMesh(0, 3, 5, 4, 6, 1, matWall);
   const floor = makeMesh(0, 0, 0, 20, 0.2, 20, new THREE.MeshStandardMaterial());
@@ -135,7 +136,7 @@ check('rayAabbExit y 경계가 멀면 x 출구가 먼저', near(rayAabbExit(0, 0
   check('occlusion: 재질 없는 소스 거부', f.registerObstacle({ x: 0, y: 0, z: 0 }, { kind: 'wall', halfSize: 1 }) === null);
   const hWall = f.registerObstacle(wall, { kind: 'wall' });
   check('occlusion: wall 등록 성공 · handle', !!hWall && hWall.kind === 'wall' && hWall.targetOpacity === 0.32);
-  check('occlusion: 메시 재질 인스턴스 그대로(복제 없음)', wall.material === matWall && f.materialCount === 1 && f.obstacleCount === 1);
+  check('occlusion: 메시 재질 인스턴스 그대로(복제 없음 · 등록만으로 스왑 없음)', wall.material === matWall && f.materialCount === 1 && f.obstacleCount === 1);
   check('occlusion: 월드 AABB 자동 계산', near(hWall.minX, -2) && near(hWall.maxX, 2) && near(hWall.minY, 0) && near(hWall.maxY, 6) && near(hWall.minZ, 4.5) && near(hWall.maxZ, 5.5));
 
   // 등록 직후 원본 상태
@@ -145,54 +146,56 @@ check('rayAabbExit y 경계가 멀면 x 출구가 먼저', near(rayAabbExit(0, 0
   const cam = { x: 0, y: 12, z: 15 };
   const verBeforeFade = matWall.version;
   const st1 = f.update(1 / 60, cam, targets);
-  check('occlusion: transparent=true 전환 시 needsUpdate(재컴파일 플래그) 1회', matWall.version === verBeforeFade + 1, matWall.version + ' vs ' + (verBeforeFade + 1));
+  const fadeWallMat = wall.material;
+  check('occlusion: 페이드 시작 → 장애물 전용 페이드 재질로 스왑 · 원본 재질 완전 불변', fadeWallMat !== matWall && matWall.version === verBeforeFade
+    && matWall.opacity === 1 && matWall.transparent === false && matWall.depthWrite === true);
+  check('occlusion: 페이드 재질은 등록 시 transparent=true · depthWrite=false · needsUpdate 1회 반영(version>=1)', fadeWallMat.transparent === true && fadeWallMat.depthWrite === false && fadeWallMat.version >= 1);
   const exp1 = approachOpacity(1, 0.32, 9, 1 / 60);
   check('occlusion: 시선 차단 → occluding 1 · faded 1', st1.occluding === 1 && st1.fadedMaterials === 1);
-  check('occlusion: 첫 프레임 opacity 지수 보간 정확', near(matWall.opacity, exp1, 1e-9), matWall.opacity);
-  check('occlusion: 페이드 중 transparent=true · depthWrite=false', matWall.transparent === true && matWall.depthWrite === false);
+  check('occlusion: 첫 프레임 opacity 지수 보간 정확', near(fadeWallMat.opacity, exp1, 1e-9), fadeWallMat.opacity);
+  check('occlusion: 페이드 중 transparent=true · depthWrite=false', fadeWallMat.transparent === true && fadeWallMat.depthWrite === false);
   check('occlusion: stats 객체 참조 동일(할당 0 계약)', f.update(1 / 60, cam, targets) === st1);
   for (let i = 0; i < 120; i += 1) f.update(1 / 60, cam, targets);
-  check('occlusion: 충분히 지나면 targetOpacity 0.32 로 스냅(0.25~0.35)', matWall.opacity === 0.32);
+  check('occlusion: 충분히 지나면 targetOpacity 0.32 로 스냅(0.25~0.35)', fadeWallMat.opacity === 0.32);
   check('occlusion: stats updated 누적', st1.updates === 122 && st1.occluding === 1);
 
   // 시야 이탈 → 복원
   const away = { x: 20, y: 12, z: 15 };
   const stLeave = f.update(1 / 60, away, targets);
-  check('occlusion: 시야 이탈 → occluding 0 · 복원 보간 시작', stLeave.occluding === 0 && matWall.opacity > 0.32 && matWall.opacity < 1);
+  check('occlusion: 시야 이탈 → occluding 0 · 복원 보간 시작', stLeave.occluding === 0 && fadeWallMat.opacity > 0.32 && fadeWallMat.opacity < 1);
   for (let i = 0; i < 180; i += 1) f.update(1 / 60, away, targets);
-  check('occlusion: 복원 완료 → 원본 opacity/transparent/depthWrite 정확 복원', matWall.opacity === 1 && matWall.transparent === false && matWall.depthWrite === true && stLeave.modifiedMaterials === 0 && stLeave.fadedMaterials === 0);
-  const versionCount = matWall.version;
+  check('occlusion: 복원 완료 → 원본 mesh.material 스왑 해제 · 원본 opacity/transparent/depthWrite 불변', wall.material === matWall && matWall.opacity === 1 && matWall.transparent === false && matWall.depthWrite === true && stLeave.modifiedMaterials === 0 && stLeave.fadedMaterials === 0);
+  const fadeVersionBefore = fadeWallMat.version;
   f.update(1 / 60, cam, targets);
-  const versionAfterFadeStart = matWall.version;
+  const versionAfterFadeStart = fadeWallMat.version;
   f.update(1 / 60, cam, targets);
-  check('occlusion: transparent 전환은 1회만 needsUpdate(매 프레임 폭주 없음)', versionAfterFadeStart === versionCount + 1 && matWall.version === versionAfterFadeStart, matWall.version + ' vs ' + versionCount);
+  check('occlusion: needsUpdate 는 등록 시 1회뿐(재페이드·매 프레임 폭주 없음)', versionAfterFadeStart === fadeVersionBefore && fadeWallMat.version === fadeVersionBefore && matWall.version === verBeforeFade, fadeWallMat.version + ' vs ' + fadeVersionBefore);
 
   // 빈 targets · enabled:false → 복원
   f.update(1 / 60, cam, targets); for (let i = 0; i < 80; i += 1) f.update(1 / 60, cam, targets);
-  check('occlusion: 다시 차단 → 0.32', matWall.opacity === 0.32);
+  check('occlusion: 다시 차단 → 0.32', wall.material.opacity === 0.32);
   const stEmpty = f.update(1 / 60, cam, []);
-  check('occlusion: targets 빈 배열 → 복원 시작', stEmpty.occluding === 0 && matWall.opacity > 0.32);
+  check('occlusion: targets 빈 배열 → 복원 시작', stEmpty.occluding === 0 && wall.material.opacity > 0.32);
   f.update(1 / 60, cam, targets); for (let i = 0; i < 80; i += 1) f.update(1 / 60, cam, targets);
   f.setEnabled(false);
   const stDis = f.update(1 / 60, cam, targets);
-  check('occlusion: setEnabled(false) → 복원 시작', stDis.occluding === 0 && matWall.opacity > 0.32 && f.enabled === false);
+  check('occlusion: setEnabled(false) → 복원 시작', stDis.occluding === 0 && wall.material.opacity > 0.32 && f.enabled === false);
   for (let i = 0; i < 180; i += 1) f.update(1 / 60, cam, targets);
-  check('occlusion: disabled 복원 완료', matWall.opacity === 1 && matWall.transparent === false);
+  check('occlusion: disabled 복원 완료', wall.material === matWall && matWall.opacity === 1 && matWall.transparent === false);
   f.setEnabled(true);
   f.update(1 / 60, cam, targets); f.update(1 / 60, cam, targets);
-  check('occlusion: enabled 복귀 → 다시 페이드', stDis.occluding === 1 && matWall.opacity < 1);
+  check('occlusion: enabled 복귀 → 다시 페이드', stDis.occluding === 1 && wall.material.opacity < 1);
 
   // 비유한 입력 무시 · dt 클램프
   f.update(1 / 60, away, targets); for (let i = 0; i < 200; i += 1) f.update(1 / 60, away, targets);
   const stClampA = f.update(5, cam, targets);
-  const opAfter5 = matWall.opacity;
+  const opAfter5 = wall.material.opacity;
   f.update(1 / 60, away, targets); for (let i = 0; i < 200; i += 1) f.update(1 / 60, away, targets);
-  matWall.opacity = 1;
   f.update(0.1, cam, targets);
-  check('occlusion: dt=5 는 dt=0.1 로 클램프', near(opAfter5, matWall.opacity, 1e-3) && stClampA.occluding === 1);
-  const opBeforeNaN = matWall.opacity;
+  check('occlusion: dt=5 는 dt=0.1 로 클램프', near(opAfter5, wall.material.opacity, 1e-3) && stClampA.occluding === 1);
+  const opBeforeNaN = wall.material.opacity;
   f.update(NaN, cam, targets);
-  check('occlusion: dt NaN → 진행 없음', matWall.opacity === opBeforeNaN);
+  check('occlusion: dt NaN → 진행 없음', wall.material.opacity === opBeforeNaN);
   const stBadCam = f.update(1 / 60, { x: NaN, y: 0, z: 0 }, targets);
   check('occlusion: 비유한 카메라 → occluding 0 (fail-closed)', stBadCam.occluding === 0);
 
@@ -202,8 +205,7 @@ check('rayAabbExit y 경계가 멀면 x 출구가 먼저', near(rayAabbExit(0, 0
   const hIn = f.registerObstacle(boxIn, { kind: 'pillar' });
   const insideTargets = [{ x: 0, y: 0.5, z: 0 }];
   f.update(1 / 60, { x: 0, y: 12, z: 15 }, insideTargets);
-  check('occlusion: 초점이 상자 내부면 그 장애물 제외', hIn.occluding === false && matIn.opacity === 1);
-  matIn.opacity = 1;
+  check('occlusion: 초점이 상자 내부면 그 장애물 제외', hIn.occluding === false && matIn.opacity === 1 && boxIn.material === matIn);
   wall.visible = false;
   f.update(1 / 60, cam, targets);
   check('occlusion: 보이지 않는 메시(visible=false) 제외', hWall.occluding === false);
@@ -216,27 +218,83 @@ check('rayAabbExit y 경계가 멀면 x 출구가 먼저', near(rayAabbExit(0, 0
   check('occlusion: roof 기본 opacity 0.25 · 원본 opacity 0.9 보관', hRoof.targetOpacity === 0.25 && matRoof.opacity === 0.9);
   const partyTargets = [{ x: 0, y: 1.15, z: 0 }, { x: 4, y: 1.15, z: 2 }];
   f.update(1 / 60, { x: 4, y: 12, z: 14 }, partyTargets);
-  check('occlusion: 파티원 2번째만 가려도 roof 페이드', hRoof.occluding === true && matRoof.opacity < 0.9 && matRoof.transparent === true);
+  check('occlusion: 파티원 2번째만 가려도 roof 페이드(원본 0.9 불변 · 페이드 재질만 반투명)', hRoof.occluding === true && roof.material !== matRoof && roof.material.opacity < 0.9 && roof.material.transparent === true && matRoof.opacity === 0.9 && matRoof.transparent === false);
   for (let i = 0; i < 300; i += 1) f.update(1 / 60, { x: 4, y: 12, z: 14 }, partyTargets);
-  check('occlusion: roof 원본 0.9 → 0.25 페이드', matRoof.opacity === 0.25);
+  check('occlusion: roof 원본 0.9 → 0.25 페이드', roof.material.opacity === 0.25);
   for (let i = 0; i < 400; i += 1) f.update(1 / 60, { x: 4, y: 12, z: 14 }, [{ x: 9, y: 1.15, z: 2 }]);
-  check('occlusion: roof 이탈 시 원본 0.9 복원 · transparent 원복', matRoof.opacity === 0.9 && matRoof.transparent === false);
+  check('occlusion: roof 이탈 시 원본 0.9 복원 · transparent 원복', roof.material === matRoof && matRoof.opacity === 0.9 && matRoof.transparent === false);
 
-  // 공유 재질 refCount & unregister
+  // 공유 재질 격리(회귀): 같은 재질을 쓰는 등록 장애물 2개 + 미등록 메시 1개(시선 뒤)
   const f2 = createOcclusionFader(THREE, {});
   const sharedMat = new THREE.MeshStandardMaterial({ color: 0x445566 });
   const wallA = makeMesh(0, 3, 5, 4, 6, 1, sharedMat);
-  const wallB = makeMesh(0, 3, 8, 4, 6, 1, sharedMat);
+  const wallB = makeMesh(6, 3, 8, 4, 6, 1, sharedMat);
+  const bystander = makeMesh(0, 3, 30, 4, 6, 1, sharedMat); // 미등록 · 같은 재질
   const hA = f2.registerObstacle(wallA, { kind: 'wall' });
   const hB = f2.registerObstacle(wallB, { kind: 'wall' });
   check('occlusion: 공유 재질 refCount → materialCount 1', f2.materialCount === 1 && f2.obstacleCount === 2);
-  f2.update(1 / 60, { x: 0, y: 12, z: 20 }, [{ x: 0, y: 1.15, z: 0 }]);
-  check('occlusion: 두 장애물 모두 차단 → 공유 재질 1회만 페이드', sharedMat.opacity < 1 && f2.getStats().fadedMaterials === 1 && hA.occluding && hB.occluding);
-  check('occlusion: 하나만 unregister → 공유 재질 페이드 유지', f2.unregisterObstacle(hA) === true && f2.obstacleCount === 1 && f2.materialCount === 1 && sharedMat.transparent === true);
+  check('occlusion: 등록 직후 원본 재질·미등록 메시·두 등록 메시 모두 원본 인스턴스', sharedMat.opacity === 1 && sharedMat.transparent === false && sharedMat.depthWrite === true
+    && wallA.material === sharedMat && wallB.material === sharedMat && bystander.material === sharedMat);
+
+  // ① 하나만 시선 차단(카메라 (0,12,20) → 초점 (0,1.15,0) 시선에는 벽 A(x=0)만 걸리고, 벽 B(x=6)는 떨어져 있어 안 걸림)
+  const sharedCam = { x: 0, y: 12, z: 20 };
+  const sharedTargets = [{ x: 0, y: 1.15, z: 0 }];
+  f2.update(1 / 60, sharedCam, sharedTargets);
+  check('occlusion: 같은 재질 공유 장애물 중 하나만 차단 → 그 메시만 페이드(다른 등록 장애물·원본 불변)',
+    hA.occluding === true && hB.occluding === false
+    && wallA.material !== sharedMat && wallA.material.opacity < 1 && wallA.material.transparent === true && wallA.material.depthWrite === false
+    && wallB.material === sharedMat && sharedMat.opacity === 1 && sharedMat.transparent === false && sharedMat.depthWrite === true
+    && bystander.material === sharedMat);
+  for (let i = 0; i < 59; i += 1) f2.update(1 / 60, sharedCam, sharedTargets);
+  check('occlusion: 60프레임 뒤 하나만 0.32 · 나머지 등록/미등록 메시 원본 그대로',
+    wallA.material.opacity === 0.32 && wallA.material.transparent === true && wallA.material.depthWrite === false
+    && wallB.material === sharedMat && bystander.material === sharedMat
+    && sharedMat.opacity === 1 && sharedMat.transparent === false && sharedMat.depthWrite === true);
+  check('occlusion: 회귀 — 미등록 공유 메시 opacity·transparent·depthWrite 그대로',
+    bystander.material.opacity === 1 && bystander.material.transparent === false && bystander.material.depthWrite === true);
+
+  // ② 두 장애물 모두 시선 차단(초점 2명: (0,1.15,0)은 A, (6,1.15,0)은 B) → 각자 전용 페이드 재질로 독립 페이드(서로 다른 인스턴스)
+  const bothCam = { x: 0, y: 12, z: 20 };
+  const sharedTargetsBoth = [{ x: 0, y: 1.15, z: 0 }, { x: 6, y: 1.15, z: 0 }];
+  f2.update(1 / 60, bothCam, sharedTargetsBoth);
+  check('occlusion: 두 장애물 모두 차단 → 각자 전용 페이드 재질(서로 다른 인스턴스) · 원본 공유 재질 불변',
+    hA.occluding === true && hB.occluding === true
+    && wallA.material !== sharedMat && wallB.material !== sharedMat && wallA.material !== wallB.material
+    && wallA.material.opacity < 1 && wallB.material.opacity < 1
+    && sharedMat.opacity === 1 && sharedMat.transparent === false && sharedMat.depthWrite === true
+    && f2.getStats().fadedMaterials === 1);
+  for (let i = 0; i < 120; i += 1) f2.update(1 / 60, bothCam, sharedTargetsBoth);
+  check('occlusion: 두 장애물 모두 0.32 로 독립 스냅 · 원본 공유 재질은 1 유지', wallA.material.opacity === 0.32 && wallB.material.opacity === 0.32 && sharedMat.opacity === 1);
+
+  // ③ 하나만 unregister → 그 메시는 원본 복원, 남은 장애물은 계속 페이드
+  const unregA = f2.unregisterObstacle(hA);
+  check('occlusion: 하나만 unregister → 그 메시 원본 복원 · 남은 장애물 페이드 유지 · materialCount 1',
+    unregA === true && wallA.material === sharedMat && wallB.material !== sharedMat && wallB.material.opacity === 0.32
+    && f2.obstacleCount === 1 && f2.materialCount === 1 && sharedMat.opacity === 1 && sharedMat.transparent === false);
   check('occlusion: 같은 handle 재 unregister → false', f2.unregisterObstacle(hA) === false);
-  const statsAfterUnreg = f2.update(1 / 60, { x: 0, y: 12, z: 20 }, [{ x: 0, y: 1.15, z: 0 }]);
-  check('occlusion: 남은 장애물이 계속 차단', statsAfterUnreg.occluding === 1 && hB.occluding === true);
-  check('occlusion: 마지막 unregister → 원본 복원 · materialCount 0', f2.unregisterObstacle(hB) === true && f2.materialCount === 0 && f2.obstacleCount === 0 && sharedMat.opacity === 1 && sharedMat.transparent === false && sharedMat.depthWrite === true);
+  const statsAfterUnreg = f2.update(1 / 60, bothCam, sharedTargetsBoth);
+  check('occlusion: 남은 장애물이 계속 차단', statsAfterUnreg.occluding === 1 && hB.occluding === true && wallB.material.opacity === 0.32);
+  check('occlusion: 마지막 unregister → 원본 복원 · materialCount 0', f2.unregisterObstacle(hB) === true && f2.materialCount === 0 && f2.obstacleCount === 0
+    && wallB.material === sharedMat && bystander.material === sharedMat
+    && sharedMat.opacity === 1 && sharedMat.transparent === false && sharedMat.depthWrite === true);
+
+  // ④ 등록 장애물 계층(자식 메시)은 함께 페이드 · 계층 밖 미등록 메시는 불변
+  const f6 = createOcclusionFader(THREE, {});
+  const gMat = new THREE.MeshStandardMaterial({ color: 0x778899 });
+  const parentMesh = makeMesh(0, 3, 5, 4, 6, 1, gMat);
+  const childMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), gMat);
+  childMesh.position.set(0, 1, 0); parentMesh.add(childMesh); parentMesh.updateMatrixWorld(true);
+  const outsider = makeMesh(0, 3, 30, 2, 2, 2, gMat);
+  const hParent = f6.registerObstacle(parentMesh, { kind: 'wall' });
+  check('occlusion: 계층 등록 직후 부모·자식·외부 미등록 모두 원본 재질', parentMesh.material === gMat && childMesh.material === gMat && outsider.material === gMat);
+  for (let i = 0; i < 60; i += 1) f6.update(1 / 60, cam, targets);
+  check('occlusion: 60프레임 뒤 부모·자식만 페이드 재질 · 원본 재질·외부 미등록 메시 불변',
+    !!hParent && parentMesh.material !== gMat && parentMesh.material.opacity === 0.32 && childMesh.material === parentMesh.material
+    && gMat.opacity === 1 && gMat.transparent === false && gMat.depthWrite === true
+    && outsider.material === gMat && outsider.material.opacity === 1 && outsider.material.transparent === false && outsider.material.depthWrite === true);
+  f6.unregisterObstacle(hParent);
+  check('occlusion: 계층 unregister → 부모·자식 원본 mesh.material 복원', parentMesh.material === gMat && childMesh.material === gMat && gMat.opacity === 1 && gMat.transparent === false && gMat.depthWrite === true);
+  f6.dispose();
 
   // 다중 재질 배열 · 중복 재질 dedupe · 상한
   const mA = new THREE.MeshBasicMaterial({ color: 0x111111 });
@@ -249,7 +307,7 @@ check('rayAabbExit y 경계가 멀면 x 출구가 먼저', near(rayAabbExit(0, 0
   const hDup = f2.registerObstacle(multi, { kind: 'tree', materials: [mA, mA] });
   check('occlusion: 중복 재질 dedupe', !!hDup && hDup.materials.length === 1 && f2.materialCount === 2);
   f2.dispose();
-  check('occlusion: dispose → 재질 전부 복원 · 멱등', mA.opacity === 1 && mB.opacity === 1 && f2.dispose() === false && f2.disposed === true);
+  check('occlusion: dispose → 재질 전부 복원 · 멱등', mA.opacity === 1 && mB.opacity === 1 && multi.material[0] === mA && multi.material[1] === mB && f2.dispose() === false && f2.disposed === true);
   check('occlusion: dispose 뒤 등록/update 무해', f2.registerObstacle(multi, { kind: 'tree' }) === null && f2.update(0.016, cam, targets).occluding === 0 && f2.setEnabled(true) === false);
 
   // 상한 · box 등록 · halfSize 등록
@@ -260,6 +318,7 @@ check('rayAabbExit y 경계가 멀면 x 출구가 먼저', near(rayAabbExit(0, 0
     && f3.registerObstacle({ x: 0, y: 0, z: 5 }, { kind: 'pillar', halfSize: 1, materials: m3 }) === null);
   check('occlusion: 잘못된 box 거부', f3.registerObstacle({}, { kind: 'wall', materials: new THREE.MeshBasicMaterial(), box: { minX: 1, maxX: 0, minY: 0, maxY: 1, minZ: 0, maxZ: 1 } }) === null);
   f3.dispose();
+  check('occlusion: 비메시 box 등록도 원본 재질 불변', m1.opacity === 1 && m1.transparent === false && m2.opacity === 1 && m2.transparent === false);
 
   // zero-alloc (TrackedTHREE)
   const alloc0 = allocCount.n;
@@ -281,19 +340,21 @@ check('rayAabbExit y 경계가 멀면 x 출구가 먼저', near(rayAabbExit(0, 0
   // 한 장애물씩 순서대로(나무·기둥·지붕·벽 4종 모두)
   const f4 = createOcclusionFader(THREE, {});
   const kindMats = {};
+  const kindMeshes = {};
   const kinds = ['tree', 'pillar', 'roof', 'wall'];
   for (let i = 0; i < kinds.length; i += 1) {
     kindMats[kinds[i]] = new THREE.MeshStandardMaterial();
     const msh = makeMesh((i - 1.5) * 4, 3, 5, 3, 3, 1, kindMats[kinds[i]]);
+    kindMeshes[kinds[i]] = msh;
     const hh = f4.registerObstacle(msh, { kind: kinds[i] });
     check('occlusion: 4종 등록 ' + kinds[i], !!hh && hh.targetOpacity >= 0.25 && hh.targetOpacity <= 0.35);
   }
   const fourTargets = [{ x: -6, y: 1.15, z: 0 }, { x: -2, y: 1.15, z: 0 }, { x: 2, y: 1.15, z: 0 }, { x: 6, y: 1.15, z: 0 }];
   for (let i = 0; i < 300; i += 1) f4.update(1 / 60, { x: 0, y: 12, z: 15 }, fourTargets);
   check('occlusion: 4종 모두 차단 시 4재질 페이드', f4.getStats().occluding === 4 && f4.getStats().fadedMaterials === 4
-    && kinds.every((k) => kindMats[k].opacity >= 0.25 && kindMats[k].opacity <= 0.35));
+    && kinds.every((k) => kindMeshes[k].material !== kindMats[k] && kindMeshes[k].material.opacity >= 0.25 && kindMeshes[k].material.opacity <= 0.35 && kindMats[k].opacity === 1));
   f4.dispose();
-  check('occlusion: 4종 dispose 복원', kinds.every((k) => kindMats[k].opacity === 1 && kindMats[k].transparent === false));
+  check('occlusion: 4종 dispose 복원', kinds.every((k) => kindMeshes[k].material === kindMats[k] && kindMats[k].opacity === 1 && kindMats[k].transparent === false));
 }
 
 /* ════════════════ D. createCameraClamp ════════════════ */

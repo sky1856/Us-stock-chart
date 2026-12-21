@@ -15,8 +15,8 @@ qa/camera_picking_v48_preview.html 을 실제 three.js r147 WebGL2 (Playwright �
   · 페이지 내 체크: 4종 등록·재질 비복제 · 4종 0.25~0.34 페이드 · 페이드 전/후 히어로 픽셀 밝기 차이(실렌더 기여)
     · 시야 이탈 원상 복구 · 외곽 벽 클램프 · 스프링 단조·오버슈트 없음 · 390px 탭→보스 우선 선택·락온
     · 종류별 반경(42/36.4/28/33.6/32.2) · 지면 교차 · Raycaster mesh 폴백
-  · postChecks: 락온 타임아웃 · 독립 페이더 복원 · 차단체→스프링 복귀 · 바닥 클램프 · dispose 멱등
-  · disposeAll: 모든 핸들 dispose 멱등 · 4종 재질 opacity 1 · transparent 원복
+  · postChecks: 락온 타임아웃 · 독립 페이더 복원(원본 mesh.material 스왑 해제 · 원본 재질 불변) · 차단체→스프링 복귀 · 바닥 클램프 · dispose 멱등
+  · disposeAll: 모든 핸들 dispose 멱등 · 4종 mesh.material 원본 복원 · 원본 재질 opacity 1 · transparent 원복
 """
 import argparse
 import functools

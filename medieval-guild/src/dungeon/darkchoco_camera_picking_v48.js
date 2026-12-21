@@ -8,17 +8,20 @@
 //  ■ 1. createOcclusionFader(THREE, opts) — 카메라↔초점(플레이어·파티원) 시선 캡슐 장애물 페이드스루
 //    · registerObstacle(meshOrSource, { kind, fadeOpacity?, capsuleRadius?, box?, materials?, halfSize? })
 //        - kind 는 OCCLUDER_KINDS = 'roof' | 'wall' | 'pillar' | 'tree' 만 허용. 그 외(바닥·소품·드롭·작은 기둥 등)는 null 반환(무시).
-//        - 지붕·벽·기둥·큰 나무의 메시/재질/월드 AABB만 등록. 재질은 **등록된 장애물 재질만** 안전 제어하고
-//          원본 상태(opacity · transparent · depthWrite)를 보관했다가 복원한다. 재질 복제(clone)는 절대 하지 않는다.
-//        - 같은 재질을 여러 장애물이 공유하면 참조 카운트(refCount)로 관리 — 하나만 시야에 걸려도 최소값으로 페이드,
-//          모두 벗어나야 원래 상태로 복원. unregisterObstacle(handle) 로 해제.
+//        - 지붕·벽·기둥·큰 나무의 메시/재질/월드 AABB만 등록. **원본 재질은 절대 수정하지 않는다**(opacity · transparent ·
+//          depthWrite 불변). 대신 등록 시 장애물 전용 페이드 재질(같은 클래스에 속성만 copy · 재질 복제 없음 · 등록 시 1회 생성)을
+//          만들어, 시야를 가릴 때만 등록 장애물의 메시 계층(자신+자식) material 을 그 페이드 재질로 스왑한다.
+//          복귀 완료 · unregisterObstacle · dispose 시 원본 mesh.material 로 정확히 되돌리고 페이드 재질만 dispose 한다.
+//        - 따라서 같은 재질을 쓰는 미등록 메시나 서로 떨어진 다른 등록 장애물은 opacity · transparent · depthWrite 가
+//          절대 변하지 않고 각자 독립적으로 페이드된다(원본 재질 공유 refCount 는 통계용으로만 추적).
+//        - unregisterObstacle(handle) 로 해제.
 //    · update(dt, camera, targets, { enabled? }) — 매 프레임 제로 할당(스크래치만 사용)
 //        - camera 는 THREE 카메라(.position) 또는 plain { x, y, z }. targets 는 [{ x, y|height?, z, active? }, ...] 재사용 배열.
 //        - 카메라→각 초점 세그먼트(slab)와 장애물 AABB(+capsuleRadius 0.65m 여유) 교차 검사.
 //          세그먼트 시작점 t∈[0, 1) 에서 상자가 걸리면 그 장애물이 시선을 가린 것(occluding).
-//        - 걸린 장애물 재질은 targetOpacity(종류별 0.25~0.35, 기본 0.30)로 지수 보간(fadeSpeed 9/s) 페이드.
-//          transparent=true · depthWrite=false 를 페이드 중에만 적용하고, 복원 시 원본 값 그대로 되돌린다.
-//        - 시야에서 벗어나면 원래 opacity 로 부드럽게 복원(완전히 가까워지면 원본 플래그 정확히 복원).
+//        - 걸린 장애물의 전용 페이드 재질은 targetOpacity(종류별 0.25~0.35, 기본 0.30)로 지수 보간(fadeSpeed 9/s) 페이드.
+//          페이드 재질은 등록 시 transparent=true · depthWrite=false 로 준비해 두고 opacity 만 바꾼다.
+//        - 시야에서 벗어나면 원래 opacity 로 부드럽게 복원(완전히 복원되면 원본 mesh.material 스왑 해제).
 //        - 반환값은 매번 같은 stats 객체(할당 0). dispose()/reset() 멱등 · 비유한 입력 무시(fail-closed).
 //
 //  ■ 2. createCameraClamp(opts) — 외곽 벽·차단체 카메라 거리 자동 클램프 & 복귀 스프링 (THREE 불필요 · 순수 산술)
@@ -245,31 +248,126 @@ export function createOcclusionFader(THREE, options = {}) {
   let enabled = true;
   let nextHandle = 1;
 
-  const obstacles = [];   // { handle, kind, mesh, materials[], targetOpacity, capsuleRadius, minX..., occluding }
-  const materials = [];   // { material, originalOpacity, originalTransparent, originalDepthWrite, refCount, current, desired, modified }
+  const obstacles = [];        // entry: { handle, kind, mesh, materials[], states[], meshLinks[], targetOpacity, bounds..., occluding, wasModified }
+  const materialRegistry = []; // { material, refCount, fadedEntries } — 원본 재질 추적(통계 전용, 원본은 절대 수정하지 않는다)
   const tmpBox = new THREE.Box3();
   const stats = {
     obstacles: 0, materials: 0, occluding: 0, fadedMaterials: 0, modifiedMaterials: 0, updates: 0,
   };
 
-  function findMaterialIndex(mat) {
-    for (let i = 0; i < materials.length; i += 1) if (materials[i].material === mat) return i;
-    return -1;
+  function findRegistry(original) {
+    for (let i = 0; i < materialRegistry.length; i += 1) if (materialRegistry[i].material === original) return materialRegistry[i];
+    return null;
   }
 
-  function restoreMaterialState(state) {
-    const m = state.material;
-    if (!m) return;
-    if (m.opacity !== state.originalOpacity) m.opacity = state.originalOpacity;
-    if (m.transparent !== state.originalTransparent) {
-      m.transparent = state.originalTransparent;
-      // three r147: transparent 토글은 OPAQUE 셰이더 정의를 바꾸므로 재컴파일 플래그가 필요하다.
-      m.needsUpdate = true;
+  /**
+   * 장애물 전용 페이드 재질을 등록 시 1회 생성한다. 원본 재질은 절대 건드리지 않는다.
+   * 같은 클래스의 새 인스턴스에 시각 속성만 copy() 로 복사한 뒤, opacity·transparent·depthWrite 는
+   * 이 페이드 재질에서만 바꾼다. (재질 복제 없음 · update 중 할당 0)
+   */
+  function createFadeMaterial(original) {
+    if (!isObj(original)) return null;
+    if (original.isMaterial !== true) {
+      return { opacity: isNum(original.opacity) ? original.opacity : 1, transparent: !!original.transparent, depthWrite: !!original.depthWrite };
     }
-    if (m.depthWrite !== state.originalDepthWrite) m.depthWrite = state.originalDepthWrite;
-    state.current = state.originalOpacity;
-    state.desired = state.originalOpacity;
-    state.modified = false;
+    let fm = null;
+    const ctor = original.constructor;
+    if (typeof ctor === 'function') {
+      try { fm = new ctor(); } catch { fm = null; }
+    }
+    if (!isObj(fm)) {
+      try { fm = new THREE.MeshStandardMaterial(); } catch { fm = null; }
+    }
+    if (!isObj(fm)) return null;
+    if (typeof original.copy === 'function') {
+      try { fm.copy(original); } catch { /* copy 실패 → 새 재질 기본값 유지 */ }
+    }
+    fm.transparent = true;
+    fm.depthWrite = false;
+    fm.opacity = original.opacity;
+    fm.needsUpdate = true; // three r147: transparent 셰이더 정의를 등록 시 1회 반영
+    return fm;
+  }
+
+  /**
+   * 등록 장애물의 계층(자신 + 자식 메시) 중 등록 재질을 쓰는 메시만 페이드 재질 스왑 대상으로 수집한다.
+   * 등록 장애물 밖의 미등록 메시가 같은 재질을 쓰더라도 절대 바꾸지 않는다.
+   */
+  function collectMeshLinks(source, mats, fadeMats) {
+    const links = [];
+    if (!isObj(source)) return links;
+    const stack = [source];
+    const seen = [];
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (!isObj(node) || seen.indexOf(node) >= 0) continue;
+      seen.push(node);
+      const nm = node.material;
+      if (Array.isArray(nm)) {
+        let mapped = null;
+        for (let i = 0; i < nm.length; i += 1) {
+          const fi = mats.indexOf(nm[i]);
+          const fm = fi >= 0 ? fadeMats[fi] : null;
+          if (fm) {
+            if (!mapped) mapped = nm.slice();
+            mapped[i] = fm;
+          }
+        }
+        if (mapped) links.push({ mesh: node, originalMaterial: nm, fadeMaterial: mapped, isArray: true });
+      } else if (nm !== undefined && nm !== null) {
+        const fi = mats.indexOf(nm);
+        if (fi >= 0 && fadeMats[fi]) links.push({ mesh: node, originalMaterial: nm, fadeMaterial: fadeMats[fi], isArray: false });
+      }
+      const kids = node.children;
+      if (kids && typeof kids.length === 'number') {
+        for (let i = 0; i < kids.length; i += 1) stack.push(kids[i]);
+      }
+    }
+    return links;
+  }
+
+  function applyFadeLinks(entry) {
+    const links = entry.meshLinks;
+    for (let i = 0; i < links.length; i += 1) {
+      const l = links[i];
+      if (l.mesh.material !== l.fadeMaterial) l.mesh.material = l.fadeMaterial;
+    }
+  }
+
+  function restoreFadeLinks(entry) {
+    const links = entry.meshLinks;
+    for (let i = 0; i < links.length; i += 1) {
+      const l = links[i];
+      if (l.mesh.material === l.fadeMaterial) l.mesh.material = l.originalMaterial;
+    }
+  }
+
+  /** 장애물 하나를 원상 복귀(원본 mesh.material 스왑 해제 · 페이드 재질 opacity 초기화). release=true 면 전용 페이드 재질 dispose. */
+  function restoreEntry(entry, release) {
+    const states = entry.states;
+    for (let i = 0; i < states.length; i += 1) {
+      const st = states[i];
+      if (st.modified) {
+        st.modified = false;
+        st.reg.fadedEntries -= 1;
+      }
+      st.current = st.originalOpacity;
+      st.desired = st.originalOpacity;
+      if (st.fadeMaterial) st.fadeMaterial.opacity = st.originalOpacity;
+    }
+    restoreFadeLinks(entry);
+    entry.occluding = false;
+    entry.wasModified = false;
+    if (release) {
+      for (let i = 0; i < states.length; i += 1) {
+        const fm = states[i].fadeMaterial;
+        if (fm && fm !== states[i].original && typeof fm.dispose === 'function') {
+          try { fm.dispose(); } catch { /* noop */ }
+        }
+        states[i].fadeMaterial = null;
+      }
+      entry.meshLinks.length = 0;
+    }
   }
 
   function resolveBounds(source, opts) {
@@ -310,7 +408,8 @@ export function createOcclusionFader(THREE, options = {}) {
 
   /**
    * 장애물 등록 — 지붕·벽·기둥·큰 나무만. 성공 시 handle(entry) 객체, 거부 시 null.
-   * 재질은 clone 하지 않고 기존 인스턴스만 제어한다(공유 재질은 refCount).
+   * 원본 재질은 수정하지 않고 장애물별 페이드 전용 재질(등록 시 1회 생성)만 제어한다.
+   * 같은 재질을 쓰는 미등록 메시·다른 장애물은 각자 독립적으로 페이드된다(원본 재질 불변).
    */
   function registerObstacle(source, opts = {}) {
     if (disposed) return null;
@@ -339,39 +438,50 @@ export function createOcclusionFader(THREE, options = {}) {
     );
     const cr = isNum(po.capsuleRadius) && po.capsuleRadius >= 0 ? po.capsuleRadius : capsuleRadius;
 
+    const fadeMats = [];
+    const states = [];
     for (let i = 0; i < mats.length; i += 1) {
-      const mi = findMaterialIndex(mats[i]);
-      if (mi >= 0) materials[mi].refCount += 1;
+      const m = mats[i];
+      let reg = findRegistry(m);
+      if (reg) reg.refCount += 1;
       else {
-        const m = mats[i];
-        materials.push({
-          material: m,
-          originalOpacity: m.opacity,
-          originalTransparent: !!m.transparent,
-          originalDepthWrite: !!m.depthWrite,
-          refCount: 1,
-          current: m.opacity,
-          desired: m.opacity,
-          modified: false,
-        });
+        reg = { material: m, refCount: 1, fadedEntries: 0 };
+        materialRegistry.push(reg);
       }
+      const fm = createFadeMaterial(m);
+      fadeMats.push(fm);
+      states.push({
+        original: m,
+        originalOpacity: m.opacity,
+        originalTransparent: !!m.transparent,
+        originalDepthWrite: !!m.depthWrite,
+        fadeMaterial: fm,
+        current: m.opacity,
+        desired: m.opacity,
+        modified: false,
+        reg,
+      });
     }
+    const meshLinks = collectMeshLinks(source, mats, fadeMats);
 
     const entry = {
       handle: nextHandle++,
       kind,
       mesh: source || null,
       materials: mats,
+      states,
+      meshLinks,
       targetOpacity: fadeOpacity,
       capsuleRadius: cr,
       usesMeshBounds: !(isObj(po.box)),
       minX: bounds.minX, minY: bounds.minY, minZ: bounds.minZ,
       maxX: bounds.maxX, maxY: bounds.maxY, maxZ: bounds.maxZ,
       occluding: false,
+      wasModified: false,
     };
     obstacles.push(entry);
     stats.obstacles = obstacles.length;
-    stats.materials = materials.length;
+    stats.materials = materialRegistry.length;
     return entry;
   }
 
@@ -384,25 +494,32 @@ export function createOcclusionFader(THREE, options = {}) {
     return true;
   }
 
+  function countFadedUnique() {
+    let n = 0;
+    for (let i = 0; i < materialRegistry.length; i += 1) if (materialRegistry[i].fadedEntries > 0) n += 1;
+    return n;
+  }
+
   function unregisterObstacle(entry) {
     if (disposed || !entry) return false;
     const idx = obstacles.indexOf(entry);
     if (idx < 0) return false;
     obstacles.splice(idx, 1);
-    const mats = entry.materials;
-    for (let i = 0; i < mats.length; i += 1) {
-      const mi = findMaterialIndex(mats[i]);
-      if (mi < 0) continue;
-      const st = materials[mi];
-      st.refCount -= 1;
-      if (st.refCount <= 0) {
-        restoreMaterialState(st);
-        materials.splice(mi, 1);
+    restoreEntry(entry, true);
+    const states = entry.states;
+    for (let i = 0; i < states.length; i += 1) {
+      const reg = states[i].reg;
+      if (!reg) continue;
+      reg.refCount -= 1;
+      if (reg.refCount <= 0) {
+        const ri = materialRegistry.indexOf(reg);
+        if (ri >= 0) materialRegistry.splice(ri, 1);
       }
     }
-    entry.occluding = false;
     stats.obstacles = obstacles.length;
-    stats.materials = materials.length;
+    stats.materials = materialRegistry.length;
+    stats.fadedMaterials = countFadedUnique();
+    stats.modifiedMaterials = stats.fadedMaterials;
     return true;
   }
 
@@ -448,46 +565,42 @@ export function createOcclusionFader(THREE, options = {}) {
       if (hitOccluder) occludingCount += 1;
     }
 
-    // 재질별 목표 opacity: 그 재질을 쓰는 "가려진 장애물" 중 가장 낮은 targetOpacity (없으면 원본 opacity)
-    for (let i = 0; i < materials.length; i += 1) materials[i].desired = materials[i].originalOpacity;
+    // 장애물별 독립 페이드: 자기 페이드 재질 opacity 만 보간하고, 원본 재질·다른 장애물은 건드리지 않는다.
     for (let i = 0; i < obstacles.length; i += 1) {
       const e = obstacles[i];
-      if (!e.occluding) continue;
-      for (let j = 0; j < e.materials.length; j += 1) {
-        const mi = findMaterialIndex(e.materials[j]);
-        if (mi < 0) continue;
-        if (e.targetOpacity < materials[mi].desired) materials[mi].desired = e.targetOpacity;
-      }
-    }
-
-    let faded = 0, modified = 0;
-    for (let i = 0; i < materials.length; i += 1) {
-      const st = materials[i];
-      const m = st.material;
-      let cur = approachOpacity(st.current, st.desired, fadeSpeed, step);
-      if (Math.abs(cur - st.desired) <= snapEpsilon) cur = st.desired;
-      st.current = cur;
-      if (Math.abs(cur - st.originalOpacity) > 1e-4) {
-        if (m.transparent !== true) {
-          m.transparent = true;
-          // three r147: transparent=true 로 바뀔 때 OPAQUE 셰이더 정의를 다시 컴파일해야 alpha 가 반영된다.
-          m.needsUpdate = true;
+      const states = e.states;
+      let anyModified = false;
+      for (let j = 0; j < states.length; j += 1) {
+        const st = states[j];
+        const desired = e.occluding && e.targetOpacity < st.originalOpacity ? e.targetOpacity : st.originalOpacity;
+        st.desired = desired;
+        let cur = approachOpacity(st.current, desired, fadeSpeed, step);
+        if (Math.abs(cur - desired) <= snapEpsilon) cur = desired;
+        st.current = cur;
+        if (Math.abs(cur - st.originalOpacity) > 1e-4) {
+          if (!st.modified) {
+            st.modified = true;
+            st.reg.fadedEntries += 1;
+          }
+          if (st.fadeMaterial) st.fadeMaterial.opacity = cur;
+          anyModified = true;
+        } else if (st.modified) {
+          st.modified = false;
+          st.reg.fadedEntries -= 1;
+          if (st.fadeMaterial) st.fadeMaterial.opacity = st.originalOpacity;
         }
-        if (m.depthWrite !== false) m.depthWrite = false;
-        if (m.opacity !== cur) m.opacity = cur;
-        st.modified = true;
-        faded += 1;
-      } else if (st.modified) {
-        restoreMaterialState(st);
       }
-      if (st.modified) modified += 1;
+      if (anyModified) applyFadeLinks(e);
+      else if (e.wasModified) restoreFadeLinks(e);
+      e.wasModified = anyModified;
     }
 
+    const fadedUnique = countFadedUnique();
     stats.obstacles = obstacles.length;
-    stats.materials = materials.length;
+    stats.materials = materialRegistry.length;
     stats.occluding = occludingCount;
-    stats.fadedMaterials = faded;
-    stats.modifiedMaterials = modified;
+    stats.fadedMaterials = fadedUnique;
+    stats.modifiedMaterials = fadedUnique;
     stats.updates += 1;
     return stats;
   }
@@ -500,8 +613,7 @@ export function createOcclusionFader(THREE, options = {}) {
 
   function reset() {
     if (disposed) return false;
-    for (let i = 0; i < materials.length; i += 1) restoreMaterialState(materials[i]);
-    for (let i = 0; i < obstacles.length; i += 1) obstacles[i].occluding = false;
+    for (let i = 0; i < obstacles.length; i += 1) restoreEntry(obstacles[i], false);
     stats.occluding = 0; stats.fadedMaterials = 0; stats.modifiedMaterials = 0;
     return true;
   }
@@ -510,9 +622,10 @@ export function createOcclusionFader(THREE, options = {}) {
 
   function dispose() {
     if (disposed) return false;
-    reset();
+    const list = obstacles.slice();
+    for (let i = 0; i < list.length; i += 1) restoreEntry(list[i], true);
     obstacles.length = 0;
-    materials.length = 0;
+    materialRegistry.length = 0;
     stats.obstacles = 0; stats.materials = 0; stats.occluding = 0; stats.fadedMaterials = 0; stats.modifiedMaterials = 0;
     disposed = true;
     return true;
@@ -530,7 +643,7 @@ export function createOcclusionFader(THREE, options = {}) {
     get disposed() { return disposed; },
     get enabled() { return enabled; },
     get obstacleCount() { return obstacles.length; },
-    get materialCount() { return materials.length; },
+    get materialCount() { return materialRegistry.length; },
   };
 }
 
