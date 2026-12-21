@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import {SHRINE_DIALOGUES,SHRINE_CONTEXTS,BOSS_RECORD,validateDialogue,validateCatalog,getDialogue,listDialogues,planShrineDialogue,planChoice} from '../src/rpg/act1_shrine_dialogue_v48.js';
+import {SHRINE_DIALOGUES,SHRINE_CONTEXTS,BOSS_RECORD,validateDialogue,validateCatalog,getDialogue,listDialogues,planShrineDialogue,planChoice,levelGateUi} from '../src/rpg/act1_shrine_dialogue_v48.js';
 let pass=0; const t=(name,fn)=>{fn();pass++;};
 const base={level:12,visitCount:1,hpRatio:1,records:[]};
 
@@ -32,4 +32,10 @@ t('missing context catalog',()=>assert.equal(validateCatalog(SHRINE_DIALOGUES.sl
 t('getDialogue unknown',()=>assert.equal(getDialogue('__proto__'),null));
 t('all lines hangul',()=>{for(const d of SHRINE_DIALOGUES)for(const l of d.lines)assert.match(l.text,/[가-힣]/);});
 t('input not mutated',()=>{const s={...base,records:[]};planShrineDialogue(s);assert.deepEqual(s,base);});
+
+t('level gate ui fields',()=>{const r=planShrineDialogue({...base,level:5,requestedContext:'boss_before'});assert.equal(r.ok,false);assert.equal(r.minLevel,10);assert.equal(r.level,5);assert.equal(r.levelsNeeded,5);assert.match(r.messageKo,/레벨 10부터/);assert.match(r.labelKo,/레벨 10/);assert.deepEqual(r.choices,[]);});
+t('level gate ui helper boundary',()=>{assert.equal(levelGateUi(9,10).locked,true);assert.equal(levelGateUi(9,10).levelsNeeded,1);assert.equal(levelGateUi(10,10).locked,false);assert.equal(levelGateUi(10,10).levelsNeeded,0);assert.equal(levelGateUi(1e250,10),null);assert.equal(levelGateUi(5,'x'),null);});
+t('choice locked annotation low level',()=>{const r=planShrineDialogue({...base,level:5,visitCount:0});const ask=r.choices.find(c=>c.id==='ask');assert.equal(ask.locked,true);assert.equal(ask.minLevel,10);assert.equal(ask.levelsNeeded,5);assert.match(ask.labelKo,/레벨 10/);const pray=r.choices.find(c=>c.id==='pray');assert.equal(pray.locked,false);});
+t('choice unlocked annotation',()=>{const r=planShrineDialogue({...base,visitCount:0});assert.ok(r.choices.every(c=>c.locked===false&&c.levelsNeeded===0));});
+t('planChoice into gate carries ui',()=>{const r=planChoice({...base,level:5,visitCount:0},'ask');assert.equal(r.ok,false);assert.equal(r.reason,'level-gate');assert.match(r.messageKo,/현재 레벨 5/);});
 console.log(`GGG1 QA ${pass} pass, 0 fail`);

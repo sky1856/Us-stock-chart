@@ -117,6 +117,22 @@ export function getDialogue(context){
   return SHRINE_DIALOGUES.find(d=>d.context===context)||null;
 }
 export function listDialogues(){ return SHRINE_DIALOGUES.map(d=>({id:d.id,context:d.context,mood:d.mood,minLevel:d.minLevel})); }
+// 레벨 게이트 UI 안내: 잠긴 맥락/선택지를 화면이 그대로 표시·비활성화할 수 있게 한다.
+export function levelGateUi(level,minLevel){
+  if(!isInt(level,1,99)||!isInt(minLevel,1,99)) return null;
+  const locked=level<minLevel;
+  return {locked,minLevel,level,levelsNeeded:locked?minLevel-level:0,
+    labelKo:locked?`레벨 ${minLevel}부터 열립니다`:'이용할 수 있습니다',
+    messageKo:locked?`레벨 ${minLevel}부터 열립니다 (현재 레벨 ${level}, ${minLevel-level}레벨 부족)`:'이용할 수 있습니다'};
+}
+function annotateChoices(choices,level){
+  return choices.map(c=>{
+    if(c.nextContext===null) return {...c,locked:false,minLevel:null,levelsNeeded:0,labelKo:null};
+    const next=getDialogue(c.nextContext); const ui=next?levelGateUi(level,next.minLevel):null;
+    return {...c,locked:!!(ui&&ui.locked),minLevel:next?next.minLevel:null,
+      levelsNeeded:ui?ui.levelsNeeded:0,labelKo:ui&&ui.locked?ui.labelKo:null};
+  });
+}
 
 // 상태로 맥락 결정: 기록 없으면 boss_after 불가, 저체력이 우선.
 export function planShrineDialogue(rawState){
@@ -139,10 +155,13 @@ export function planShrineDialogue(rawState){
   }
   const d=getDialogue(context);
   if(!d) return {ok:false,reason:'unknown-context',lines:[]};
-  if(s.level<d.minLevel) return {ok:false,reason:'level-gate',context,lines:[]};
+  if(s.level<d.minLevel){ const ui=levelGateUi(s.level,d.minLevel);
+    return {ok:false,reason:'level-gate',context,lines:[],choices:[],
+      minLevel:d.minLevel,level:s.level,levelsNeeded:ui.levelsNeeded,
+      labelKo:ui.labelKo,messageKo:ui.messageKo,gate:ui}; }
   if(d.requiresRecord&&!hasBoss) return {ok:false,reason:'record-missing',context,requiresRecord:d.requiresRecord,grantsRecord:null,lines:[]};
   return {ok:true,context,dialogueId:d.id,mood:d.mood,
-    lines:d.lines.map(l=>({...l})),choices:d.choices.map(c=>({...c})),
+    lines:d.lines.map(l=>({...l})),choices:annotateChoices(d.choices,s.level),
     grantsRecord:null,verification:VERIFICATION_LEVELS.module};
 }
 export function planChoice(rawState,choiceId){
