@@ -1,4 +1,4 @@
-// Dark Muse Engine v4.1.2 — common verification layer (v49 naming per
+// Dark Muse Engine v4.1.3 — common verification layer (v49 naming per
 // DarkChoco integration spec). Single shared approval/verification logic
 // for the knowledge and unified engines (AstraGPT item 3): latest-record
 // judgement independent of input order, per-reviewer separate approvals,
@@ -8,7 +8,7 @@
 // finalPass is always false here; final approval authority lives in the
 // external trusted lookup injected via deps. No auto-merge, no approval
 // bypass, no self-approval.
-export const ENGINE_VERSION = '4.1.2';
+export const ENGINE_VERSION = '4.1.3';
 export const MODULE_ID = 'dark_muse_verification';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -183,15 +183,29 @@ export function evaluateCommonVerification(input) {
   }
   // Every required test id's latest record must be a full pass. A later
   // unrelated 1/1 suite never covers a required suite's 24/25 failure.
-  const requiredRaw = planTests ? planTests.map((e) => e.testId)
-    : snapshotArray(inp.requiredTestIds, LIMITS.elements);
-  if (!requiredRaw || requiredRaw.length === 0
-    || requiredRaw.some((id) => !okText(id))
-    || new Set(requiredRaw).size !== requiredRaw.length) {
+  // Required tests are fixed by the verification plan. A requester
+  // supplied list that differs (e.g. a failed suite removed) is
+  // rejected outright, never silently honoured.
+  if (planTests && inp.requiredTestIds !== undefined) {
+    const req = snapshotArray(inp.requiredTestIds, LIMITS.elements);
+    const planIds = planTests.map((e) => e.testId);
+    if (!req || req.some((id) => !okText(id))
+      || req.length !== planIds.length
+      || !planIds.every((id) => req.includes(id))) {
+      reasons.push('required-test-list-not-from-plan');
+    }
+  }
+  const requiredEntries = planTests
+    || (() => {
+      const raw = snapshotArray(inp.requiredTestIds, LIMITS.elements);
+      if (!raw || raw.length === 0 || raw.some((id) => !okText(id))
+        || new Set(raw).size !== raw.length) return null;
+      return raw.map((testId) => ({ testId, scope: null }));
+    })();
+  if (!requiredEntries) {
     reasons.push('missing-required-test-ids');
   } else {
-    for (const id of requiredRaw) {
-      const scope = planTests ? planTests.find((e) => e.testId === id).scope : null;
+    for (const { testId: id, scope } of requiredEntries) {
       const last = latest(records.filter((r) => r.kind === 'test' && r.testId === id
         && (scope === null || r.scope === scope)));
       if (!last) reasons.push(`missing-required-test-${id}`);
@@ -243,7 +257,7 @@ export function evaluateFinalApproval(input, deps) {
   if (typeof d.fetchVerificationPlan !== 'function') return fail('verification-plan-missing');
   let plan;
   try { plan = d.fetchVerificationPlan(); } catch { return fail('verification-plan-failed'); }
-  const result = evaluateCommonVerification({ pr: inp.pr, commit: inp.commit, records: fetched, plan });
+  const result = evaluateCommonVerification({ pr: inp.pr, commit: inp.commit, records: fetched, plan, requiredTestIds: inp.requiredTestIds });
   if (!result.ok) return result;
   if (!result.consistent) {
     return Object.freeze({ ...result, finalPass: false, mergeAllowed: false });
@@ -267,7 +281,7 @@ export async function evaluateFinalApprovalAsync(input, deps) {
   if (typeof d.fetchVerificationPlan !== 'function') return fail('verification-plan-missing');
   let plan;
   try { plan = await d.fetchVerificationPlan(); } catch { return fail('verification-plan-failed'); }
-  const result = evaluateCommonVerification({ pr: inp.pr, commit: inp.commit, records: fetched, plan });
+  const result = evaluateCommonVerification({ pr: inp.pr, commit: inp.commit, records: fetched, plan, requiredTestIds: inp.requiredTestIds });
   if (!result.ok) return result;
   if (!result.consistent) {
     return Object.freeze({ ...result, finalPass: false, mergeAllowed: false });

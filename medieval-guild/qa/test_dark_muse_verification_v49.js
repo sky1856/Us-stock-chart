@@ -1,4 +1,4 @@
-// QA for dark_muse_verification_v49 (Dark Muse Engine v4.1.2).
+// QA for dark_muse_verification_v49 (Dark Muse Engine v4.1.3).
 import {
   BLOCK_META, ENGINE_VERSION, evaluateCommonVerification,
   evaluateFinalApproval, evaluateFinalApprovalAsync,
@@ -30,8 +30,8 @@ const goodSet = () => [
 ];
 const input = (records) => ({ pr: PR, commit: SHA, records, requiredTestIds: ['qa-main'] });
 
-t('meta', BLOCK_META.id === 'dark_muse_verification' && BLOCK_META.version === '4.1.2'
-  && ENGINE_VERSION === '4.1.2' && Object.isFrozen(BLOCK_META));
+t('meta', BLOCK_META.id === 'dark_muse_verification' && BLOCK_META.version === '4.1.3'
+  && ENGINE_VERSION === '4.1.3' && Object.isFrozen(BLOCK_META));
 t('good-consistent', evaluateCommonVerification(input(goodSet())).consistent === true);
 t('internal-never-final', evaluateCommonVerification(input(goodSet())).finalPass === false
   && evaluateCommonVerification(input(goodSet())).mergeAllowed === false);
@@ -186,7 +186,19 @@ if (failCount) process.exit(1);
   t('scope-mismatch-blocks', evaluateCommonVerification({ pr: PR, commit: SHA, records: wrongScope, plan }).consistent === false);
   t('final-no-plan-hold', evaluateFinalApproval({ pr: PR, commit: SHA },
     { fetchVerifiedRecords: () => goodSet() }).finalPass === false);
-  t('final-request-required-ignored', evaluateFinalApproval({ pr: PR, commit: SHA, requiredTestIds: ['other'] },
+  t('final-request-required-rejected', evaluateFinalApproval({ pr: PR, commit: SHA, requiredTestIds: ['other'] },
+    { fetchVerifiedRecords: () => goodSet(), fetchVerificationPlan: () => plan }).finalPass === false);
+  // AstraGPT: removing a failed required suite from the request list
+  // must not approve; the fixed plan still requires it.
+  const plan2 = { requiredTests: [{ testId: 'qa-main', scope: 'module' }, { testId: 'qa-extra', scope: 'module' }], reviewerAccounts: { DOT: 111, ASTRA: 222 } };
+  const failedExtra = [...goodSet(), test(25, 24, 'fail', 20, 'qa-extra')];
+  t('removed-failed-required-blocks', evaluateCommonVerification(
+    { pr: PR, commit: SHA, records: failedExtra, plan: plan2, requiredTestIds: ['qa-main'] }).consistent === false);
+  t('removed-failed-required-final-blocks', evaluateFinalApproval(
+    { pr: PR, commit: SHA, requiredTestIds: ['qa-main'] },
+    { fetchVerifiedRecords: () => failedExtra, fetchVerificationPlan: () => plan2 }).finalPass === false);
+  t('plan-list-exact-ok', evaluateFinalApproval(
+    { pr: PR, commit: SHA, requiredTestIds: ['qa-main'] },
     { fetchVerifiedRecords: () => goodSet(), fetchVerificationPlan: () => plan }).finalPass === true);
 }
 console.log(`dark_muse_verification QA ${pass}/${pass + failCount} (final)`);
