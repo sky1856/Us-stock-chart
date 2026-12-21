@@ -125,9 +125,12 @@ export function mergeLedger(rawA, rawB) {
   const receipts = [...new Set([...a.receipts, ...b.receipts])].sort();
   if (receipts.length > THEORY_LIMITS.maxEntries) return fail('ledger-capacity');
   const counters = joinMax(a.counters, b.counters);
-  const total = Object.values(counters).reduce((s, v) => s + v, 0);
-  if (!Number.isSafeInteger(total)) return fail('ledger-capacity');
-  return { ok: true, state: { counters, receipts, versions: joinMax(a.versions, b.versions) }, total };
+  const counterTotal = Object.values(counters).reduce((s, v) => s + v, 0);
+  if (!Number.isSafeInteger(counterTotal)) return fail('ledger-capacity');
+  // 정본은 거래 ID(receipts) 집합이다. 장치별 카운터 합계는 같은 거래를
+  // 기기 수만큼 중복 계산할 수 있어 은화·보상 지급에 연결하면 안 된다.
+  return { ok: true, state: { counters, receipts, versions: joinMax(a.versions, b.versions) },
+    total: receipts.length, canonicalTotal: receipts.length, counterTotal, counterTotalForPayout: false };
 }
 
 // 3) 범주론/모노이드: 단계 합성은 결합적이고 항등 단계가 있어야 한다.
@@ -215,9 +218,10 @@ export function pidBudgetPlan(raw) {
   const integral = Math.max(-input.targetMs * 4, Math.min(input.targetMs * 4, integralRaw)); // anti-windup
   const derivative = errors.length > 1 ? last - errors[errors.length - 2] : 0;
   const adjust = (kp * last + ki * integral + kd * derivative) / input.targetMs;
-  const nextBudget = Math.max(min, Math.min(max, input.currentBudget * (1 + adjust)));
+  const boundedAdjust = Math.max(-0.5, Math.min(0.5, adjust));
+  const nextBudget = Math.max(min, Math.min(max, input.currentBudget * (1 + boundedAdjust)));
   return {
     ok: true, nextBudget, adjustRatio: adjust, integral, derivative,
-    saturated: nextBudget === min || nextBudget === max,
+    saturated: nextBudget === min || nextBudget === max, requiresMeasurement: true, defaultGameBudget: false,
   };
 }

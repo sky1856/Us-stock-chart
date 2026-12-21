@@ -35,7 +35,7 @@ t('CRDT 병합 교환·결합·멱등', () => {
   assert.deepEqual(ab.state, ba.state);
   assert.deepEqual(mergeLedger(ab.state, ab.state).state, ab.state);
   assert.deepEqual(mergeLedger(mergeLedger(L1, L2).state, L1).state, ab.state);
-  assert.equal(ab.total, 7);
+  assert.equal(ab.total, 3); assert.equal(ab.counterTotal, 7); assert.equal(ab.counterTotalForPayout, false);
   assert.deepEqual(ab.state.receipts, ['r1', 'r2', 'r3']);
 });
 t('CRDT 위조 상태 거부', () => {
@@ -92,4 +92,15 @@ t('던지는 getter 미실행·sparse·프로토타입 키 거부', () => {
   assert.equal(applyZSet(JSON.parse('{"__proto__":1}'), {}).ok, false);
   assert.equal(pidBudgetPlan({ targetMs: Number.NaN, samplesMs: [1], currentBudget: 1 }).ok, false);
 });
+
+t('same receipt on two devices counted once', () => {
+  const phone={counters:{phone:1},receipts:['tx1'],versions:{phone:1}};
+  const pc={counters:{pc:1},receipts:['tx1'],versions:{pc:1}};
+  const m=mergeLedger(phone,pc); assert.equal(m.canonicalTotal,1); assert.equal(m.counterTotal,2);
+});
+t('pid requires measurement, not default budget', () => {
+  const r=pidBudgetPlan({targetMs:16,samplesMs:[8,32,8,32],currentBudget:100});
+  assert.equal(r.requiresMeasurement,true); assert.equal(r.defaultGameBudget,false);
+});
+
 console.log(`\n${pass} pass, 0 fail`);
