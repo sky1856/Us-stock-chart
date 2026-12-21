@@ -173,6 +173,9 @@ export function createEquipViewer3D(opts) {
   let propMetrics = null;
   let flameHandles = [];   // [{ handle, parent, socket }]
   let auraHandle = null;
+  // v81: 외부(가방 3D 영웅 오버레이 — UAL 7등신 영웅) 갱신·카메라 프레이밍 훅
+  const frameHooks = [];
+  let frameHookFn = null;
 
   function nowMs() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
 
@@ -215,6 +218,9 @@ export function createEquipViewer3D(opts) {
 
   /* ── 카메라 프레이밍 — 영웅 머리 꼭대기(리그 실측)와 발판에 맞춰 자동 ── */
   function frameHero() {
+    if (frameHookFn) {
+      try { if (frameHookFn({ camera, width, height, fov: camera.fov }) === true) { camera.updateMatrixWorld(true); return; } } catch (e) { /* 아래 기본 프레임으로 폴백 */ }
+    }
     let headTop = 1.95;
     try {
       if (hero && hero.inst && hero.inst.rig && hero.inst.rig.nodes && hero.inst.rig.nodes.Head) {
@@ -396,6 +402,7 @@ export function createEquipViewer3D(opts) {
     if (hero) { try { hero.update(d, { moving: false, camera }); } catch (e) { /* noop */ } }
     for (const f of flameHandles) { try { f.handle.update(timeAcc); } catch (e) { /* noop */ } }
     if (auraHandle) { try { auraHandle.update(timeAcc); } catch (e) { /* noop */ } }
+    for (let i = 0; i < frameHooks.length; i += 1) { try { frameHooks[i](d, timeAcc); } catch (e) { /* noop */ } }
     renderFrame();
   }
 
@@ -412,6 +419,14 @@ export function createEquipViewer3D(opts) {
 
   function setAutoRotate(on) { autoRotate = !!on; return autoRotate; }
   function getAutoRotate() { return autoRotate; }
+  /** per-frame 훅 — step() 마다 fn(dt, timeAcc) 호출(해제 함수 반환). */
+  function addFrameHook(fn) {
+    if (typeof fn !== 'function') return () => {};
+    frameHooks.push(fn);
+    return () => { const i = frameHooks.indexOf(fn); if (i >= 0) frameHooks.splice(i, 1); };
+  }
+  /** 카메라 프레이밍 대체 훅 — fn({ camera, width, height, fov }) 이 true 를 반환하면 기본 프레이밍을 건너뛴다. */
+  function setFrameHook(fn) { frameHookFn = typeof fn === 'function' ? fn : null; return frameHookFn !== null; }
   function setYaw(rad) { yaw = Number.isFinite(rad) ? rad : yaw; pivot.rotation.y = yaw; if (!running) renderFrame(); return yaw; }
   function getYaw() { return yaw; }
   function rotateBy(rad) { return setYaw(yaw + (Number.isFinite(rad) ? rad : 0)); }
@@ -503,6 +518,7 @@ export function createEquipViewer3D(opts) {
     setHeroClass, applyEquipment, applyBagLoadout,
     getPlan: () => curPlan, getSpec: () => curSpec, describePlan: () => (curPlan ? describePlan(curPlan) : ''),
     setAutoRotate, getAutoRotate, setYaw, getYaw, rotateBy,
+    addFrameHook, setFrameHook,
     step, render: renderFrame, start, stop, resize, frame: frameHero, dispose, debug,
     getAura: () => auraHandle, getFlames: () => flameHandles,
   };

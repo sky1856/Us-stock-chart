@@ -1,0 +1,183 @@
+{
+ "ok": true,
+ "checks": [],
+ "errors": [],
+ "errorsCount": 0,
+ "bootSec": 7.56,
+ "gl": {
+  "rev": "147",
+  "webgl2": true,
+  "outputEncoding": 3001,
+  "toneMapping": 4
+ },
+ "compare": {
+  "path": "/workspace/downloads/gear-detail-v2-compare-fixed.png",
+  "ok": true,
+  "exists": true,
+  "bytes": 2374603
+ },
+ "closeup": {
+  "path": "/workspace/downloads/gear-detail-v2-closeup-fixed.png",
+  "ok": true,
+  "exists": true,
+  "bytes": 3042382
+ },
+ "contract": {
+  "ok": true,
+  "checks": [
+   {
+    "name": "v2 블록 7슬롯 장착 (helm·chest·belt·shoulderL/R·offhandL·weaponR)",
+    "ok": true,
+    "detail": "{\"helm\":\"warrior_helm_gd2\",\"chest\":\"warrior_cuirass_gd2\",\"belt\":\"warrior_belt_gd2\",\"sL\":\"warrior_pauldron_gd2_L\",\"sR\":\"warrior_pauldron_gd2_R\",\"off\":\"warrior_shield_gd2\",\"wpn\":\"warrior_greatsword_gd2\"}"
+   },
+   {
+    "name": "파츠 존재: GD2_helmet_v2 (메시 9 · 삼각형 20980)",
+    "ok": true,
+    "detail": "{\"meshes\":9,\"tris\":20980,\"mats\":9}"
+   },
+   {
+    "name": "파츠 존재: GD2_cuirass_v2_spine3 (메시 6 · 삼각형 17708)",
+    "ok": true,
+    "detail": "{\"meshes\":6,\"tris\":17708,\"mats\":6}"
+   },
+   {
+    "name": "파츠 존재: GD2_fauld_v2_spine2 (메시 2 · 삼각형 6144)",
+    "ok": true,
+    "detail": "{\"meshes\":2,\"tris\":6144,\"mats\":2}"
+   },
+   {
+    "name": "파츠 존재: GD2_belt_v2 (메시 5 · 삼각형 7996)",
+    "ok": true,
+    "detail": "{\"meshes\":5,\"tris\":7996,\"mats\":5}"
+   },
+   {
+    "name": "파츠 존재: GD2_pauldron_v2_L (메시 5 · 삼각형 10440)",
+    "ok": true,
+    "detail": "{\"meshes\":5,\"tris\":10440,\"mats\":5}"
+   },
+   {
+    "name": "파츠 존재: GD2_pauldron_v2_R (메시 5 · 삼각형 10440)",
+    "ok": true,
+    "detail": "{\"meshes\":5,\"tris\":10440,\"mats\":5}"
+   },
+   {
+    "name": "파츠 존재: GD2_shield_v2 (메시 8 · 삼각형 16064)",
+    "ok": true,
+    "detail": "{\"meshes\":8,\"tris\":16064,\"mats\":8}"
+   },
+   {
+    "name": "파츠 존재: GD2_greatsword_v2 (메시 10 · 삼각형 6720)",
+    "ok": true,
+    "detail": "{\"meshes\":10,\"tris\":6720,\"mats\":10}"
+   },
+   {
+    "name": "곡면 지오메트리(비인덱스 정점) — 방패·대검·투구 모두 고밀도",
+    "ok": true,
+    "detail": "{\"shieldVerts\":48192,\"swordVerts\":20022,\"helmetVerts\":62940}"
+   },
+   {
+    "name": "PBR 재질(금속 metalness≥0.85 · 거칠기 roughness≤0.55 · 금 goldBright≤0.32)",
+    "ok": true,
+    "detail": "{\"steel\":[0.9,0.5],\"gold\":[1,0.38],\"goldBright\":[1,0.28]}"
+   },
+   {
+    "name": "룬 발광 재질(emissiveIntensity ≥ 1.5)",
+    "ok": true,
+    "detail": "2"
+   },
+   {
+    "name": "천 물리 망토(ClothChainV49) 연결 · 금실 망토 텍스처",
+    "ok": true,
+    "detail": "bones=5"
+   },
+   {
+    "name": "무기 인챈트/궤적 OFF (검 자체 디테일 확인용)",
+    "ok": true,
+    "detail": "{\"visible\":false}"
+   },
+   {
+    "name": "지오메트리 누수 0 (built-disposed-live)",
+    "ok": true,
+    "detail": "built=112 disposed=31 live=81 leak=0"
+   },
+   {
+    "name": "BEFORE 뷰어(hero3d_v43 + bag_hero_gear_3d) 준비",
+    "ok": true,
+    "detail": "parts=11"
+   }
+  ],
+  "counts": {
+   "GD2_helmet_v2": {
+    "meshes": 9,
+    "tris": 20980,
+    "mats": 9
+   },
+   "GD2_cuirass_v2_spine3": {
+    "meshes": 6,
+    "tris": 17708,
+    "mats": 6
+   },
+   "GD2_fauld_v2_spine2": {
+    "meshes": 2,
+    "tris": 6144,
+    "mats": 2
+   },
+   "GD2_belt_v2": {
+    "meshes": 5,
+    "tris": 7996,
+    "mats": 5
+   },
+   "GD2_pauldron_v2_L": {
+    "meshes": 5,
+    "tris": 10440,
+    "mats": 5
+   },
+   "GD2_pauldron_v2_R": {
+    "meshes": 5,
+    "tris": 10440,
+    "mats": 5
+   },
+   "GD2_shield_v2": {
+    "meshes": 8,
+    "tris": 16064,
+    "mats": 8
+   },
+   "GD2_greatsword_v2": {
+    "meshes": 10,
+    "tris": 6720,
+    "mats": 10
+   }
+  },
+  "hero": {
+   "slots": {
+    "face": "head_block_v49",
+    "hair": "hair_block_v49",
+    "helm": "warrior_helm_gd2",
+    "chest": "warrior_cuirass_gd2",
+    "shoulderL": "warrior_pauldron_gd2_L",
+    "shoulderR": "warrior_pauldron_gd2_R",
+    "gauntletL": "steel_gauntlet_L",
+    "gauntletR": "steel_gauntlet_R",
+    "belt": "warrior_belt_gd2",
+    "greaveL": "plate_greaves_L",
+    "greaveR": "plate_greaves_R",
+    "cape": "cloth_cape_v49",
+    "weaponR": "warrior_greatsword_gd2",
+    "offhandL": "warrior_shield_gd2",
+    "legendShoulderL": null,
+    "legendShoulderR": null,
+    "legendHelm": null,
+    "legendChest": null
+   },
+   "leak": 0,
+   "liveMeshes": 81,
+   "liveGeos": 81
+  },
+  "consoleErrors": []
+ },
+ "shots": 2,
+ "meta": {
+  "clips": 46,
+  "ual": "ual_standard.glb"
+ }
+}
