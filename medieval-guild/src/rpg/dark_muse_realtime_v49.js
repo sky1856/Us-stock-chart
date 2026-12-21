@@ -1,4 +1,4 @@
-// Dark Muse Engine v2.1.0 — realtime collaboration / sync layer (v49
+// Dark Muse Engine v2.1.1 — realtime collaboration / sync layer (v49
 // naming per DarkChoco integration spec). Planning logic for multiplayer:
 // session tick / snapshot / delta synchronization, latency compensation
 // and prediction-rollback guards, party/guild shared-state conflict
@@ -7,7 +7,7 @@
 // Math.random, import 0. The server stays authoritative for every
 // reward/save-affecting outcome; client prediction never pays out, and
 // merging these files changes no game behavior until staged wiring.
-export const ENGINE_VERSION = '2.1.0';
+export const ENGINE_VERSION = '2.1.1';
 export const MODULE_ID = 'dark_muse_realtime';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -108,7 +108,13 @@ export function planTickSync(raw) {
 // Delta plan between a client's base tick and the server tick. A base
 // that is too old (or ahead of the server) forces a full snapshot;
 // otherwise changed entities are packed deterministically (id order)
-// until the byte budget fills, the rest defer to the next tick.
+// until the byte budget fills. A partial delta never advances the
+// baseline: it returns the unsent ids plus a resume cursor
+// ({fromTick,toTick,afterId}) and ackTick stays at baseTick. The caller
+// feeds nextCursor back (same from/to ticks) to continue, and only a
+// complete delta (deferred 0) may advance the baseline to serverTick,
+// after the client confirms receipt of every chunk. Using toTick as
+// the next base after a partial chunk would silently drop the rest.
 export function planSnapshotDelta(raw) {
   const input = inputOf(raw);
   if (!input) return fail('input-shape');
@@ -118,8 +124,31 @@ export function planSnapshotDelta(raw) {
   if (!isInt(baseTick, 0, Number.MAX_SAFE_INTEGER) || !isInt(serverTick, 0, Number.MAX_SAFE_INTEGER)) return fail('tick-range');
   if (!isInt(budget, 1, LIMITS.deltaBudgetBytes)) return fail('budget-range');
   if (!isInt(maxDeltaTicks, 1, 36000)) return fail('max-delta-range');
-  if (baseTick > serverTick) return ok({ mode: 'full-snapshot', reason: 'base-ahead-of-server', fromTick: baseTick, toTick: serverTick, entities: Object.freeze([]), bytes: 0, deferred: 0 });
-  if (serverTick - baseTick > maxDeltaTicks) return ok({ mode: 'full-snapshot', reason: 'base-too-old', fromTick: baseTick, toTick: serverTick, entities: Object.freeze([]), bytes: 0, deferred: 0 });
+  // Resume position: either resumeAfterId or a cursor from a previous
+  // partial chunk. A cursor minted for other ticks is rejected, so a
+  // stale cursor cannot skip changes from a different range.
+  let resumeAfterId = null;
+  if (input.cursor !== undefined && input.cursor !== null) {
+    const c = input.cursor;
+    if (typeof c !== 'object' || Array.isArray(c)) return fail('cursor-shape');
+    if (c.fromTick !== baseTick || c.toTick !== serverTick) return fail('cursor-mismatch');
+    if (c.afterId !== null && c.afterId !== undefined && !isId(c.afterId)) return fail('cursor-id');
+    resumeAfterId = c.afterId ?? null;
+  }
+  if (input.resumeAfterId !== undefined && input.resumeAfterId !== null) {
+    if (!isId(input.resumeAfterId)) return fail('cursor-id');
+    if (resumeAfterId !== null && resumeAfterId !== input.resumeAfterId) return fail('cursor-mismatch');
+    resumeAfterId = input.resumeAfterId;
+  }
+  const snapshotPlan = (reason) => ok({
+    mode: 'full-snapshot', reason, fromTick: baseTick, toTick: serverTick,
+    entities: Object.freeze([]), bytes: 0, deferred: 0,
+    deferredIds: Object.freeze([]), complete: false,
+    resumeAfterId: null, nextCursor: null,
+    ackTick: baseTick, advanceBaseline: false,
+  });
+  if (baseTick > serverTick) return snapshotPlan('base-ahead-of-server');
+  if (serverTick - baseTick > maxDeltaTicks) return snapshotPlan('base-too-old');
   const entities = input.entities ?? [];
   if (!Array.isArray(entities) || entities.length > LIMITS.entities) return fail('entities-range');
   const seen = new Set();
@@ -133,18 +162,36 @@ export function planSnapshotDelta(raw) {
     if (e.changedTick > baseTick && e.changedTick <= serverTick && e.bytes > 0) clean.push(e);
   }
   clean.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // Entities at or before the resume position were sent in an earlier
+  // chunk of this same from/to range; everything after it is pending.
+  const pending = resumeAfterId === null ? clean : clean.filter((e) => e.id > resumeAfterId);
   const packed = [];
   let bytes = 0;
-  for (const e of clean) {
+  for (const e of pending) {
     if (bytes + e.bytes > budget) break;
     packed.push(e.id);
     bytes += e.bytes;
   }
+  const deferredIds = pending.slice(packed.length).map((e) => e.id);
+  const complete = deferredIds.length === 0;
+  const lastSentId = packed.length ? packed[packed.length - 1] : resumeAfterId;
+  // A single entity larger than the whole budget can never make
+  // progress by resuming; flag it instead of looping on the same cursor.
+  const blockedOversize = !complete && packed.length === 0 && pending[0].bytes > budget;
   return ok({
-    mode: packed.length === clean.length ? 'delta' : 'delta-partial',
+    mode: complete ? 'delta' : 'delta-partial',
     fromTick: baseTick, toTick: serverTick,
     entities: Object.freeze(packed), bytes,
-    deferred: clean.length - packed.length,
+    deferred: deferredIds.length,
+    deferredIds: Object.freeze(deferredIds),
+    complete,
+    resumeAfterId: complete ? null : lastSentId,
+    nextCursor: complete ? null : Object.freeze({ fromTick: baseTick, toTick: serverTick, afterId: lastSentId }),
+    // Baseline moves only when every change in the range was sent;
+    // a partial chunk acks nothing beyond the original base.
+    ackTick: complete ? serverTick : baseTick,
+    advanceBaseline: complete,
+    ...(blockedOversize ? { reason: 'entity-exceeds-budget', needsFullSnapshot: true } : {}),
   });
 }
 

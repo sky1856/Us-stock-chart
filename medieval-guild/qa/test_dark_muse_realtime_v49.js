@@ -1,4 +1,4 @@
-// Dark Muse Engine v2.1.0 realtime collaboration/sync QA. Run: node <this file>
+// Dark Muse Engine v2.1.1 realtime collaboration/sync QA. Run: node <this file>
 import assert from 'node:assert/strict';
 import {
   BLOCK_META, ENGINE_VERSION, LIMITS,
@@ -9,8 +9,8 @@ import {
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`ok ${n} - ${name}`); };
 
-t('meta frozen, version 2.1.0, pure kind', () => {
-  assert.equal(ENGINE_VERSION, '2.1.0');
+t('meta frozen, version 2.1.1, pure kind', () => {
+  assert.equal(ENGINE_VERSION, '2.1.1');
   assert.equal(BLOCK_META.kind, 'pure');
   assert.ok(Object.isFrozen(BLOCK_META));
   assert.equal(BLOCK_META.deps.length, 0);
@@ -47,6 +47,48 @@ t('delta packs changed entities in id order within budget', () => {
   assert.deepEqual([...r.entities], ['mob:a', 'mob:b']);
   assert.equal(r.bytes, 800);
   assert.equal(r.deferred, 1);
+  assert.deepEqual([...r.deferredIds], ['mob:c']);
+  assert.equal(r.complete, false);
+  assert.equal(r.resumeAfterId, 'mob:b');
+  assert.deepEqual(r.nextCursor, { fromTick: 100, toTick: 110, afterId: 'mob:b' });
+  assert.equal(r.ackTick, 100);
+  assert.equal(r.advanceBaseline, false);
+});
+t('DOT counterexample: partial delta to tick 10 keeps baseline, resume sends rest', () => {
+  const entities = [
+    { id: 'mob:a', bytes: 600, changedTick: 9 },
+    { id: 'mob:b', bytes: 600, changedTick: 10 },
+  ];
+  const first = planSnapshotDelta({ baseTick: 0, serverTick: 10, budgetBytes: 1000, entities });
+  assert.equal(first.mode, 'delta-partial');
+  assert.deepEqual([...first.entities], ['mob:a']);
+  assert.equal(first.toTick, 10);
+  // toTick must not become the next base: nothing is acked yet.
+  assert.equal(first.ackTick, 0);
+  assert.equal(first.advanceBaseline, false);
+  assert.deepEqual([...first.deferredIds], ['mob:b']);
+  const second = planSnapshotDelta({ baseTick: 0, serverTick: 10, budgetBytes: 1000, entities, cursor: first.nextCursor });
+  assert.equal(second.mode, 'delta');
+  assert.deepEqual([...second.entities], ['mob:b']);
+  assert.equal(second.complete, true);
+  assert.equal(second.deferred, 0);
+  assert.equal(second.nextCursor, null);
+  assert.equal(second.ackTick, 10);
+  assert.equal(second.advanceBaseline, true);
+  // resumeAfterId form continues identically; stale cursor is rejected.
+  const viaId = planSnapshotDelta({ baseTick: 0, serverTick: 10, budgetBytes: 1000, entities, resumeAfterId: first.resumeAfterId });
+  assert.deepEqual([...viaId.entities], ['mob:b']);
+  assert.equal(planSnapshotDelta({ baseTick: 0, serverTick: 11, budgetBytes: 1000, entities, cursor: first.nextCursor }).reason, 'cursor-mismatch');
+  assert.equal(planSnapshotDelta({ baseTick: 0, serverTick: 10, budgetBytes: 1000, entities, resumeAfterId: 'constructor' }).ok, false);
+});
+t('oversize entity blocks progress explicitly, baseline never advances', () => {
+  const r = planSnapshotDelta({ baseTick: 0, serverTick: 10, budgetBytes: 100, entities: [{ id: 'mob:big', bytes: 600, changedTick: 5 }] });
+  assert.equal(r.mode, 'delta-partial');
+  assert.equal(r.reason, 'entity-exceeds-budget');
+  assert.equal(r.needsFullSnapshot, true);
+  assert.deepEqual([...r.deferredIds], ['mob:big']);
+  assert.equal(r.ackTick, 0);
+  assert.equal(r.advanceBaseline, false);
 });
 t('stale or future base forces full snapshot', () => {
   assert.equal(planSnapshotDelta({ baseTick: 0, serverTick: 100000 }).mode, 'full-snapshot');
