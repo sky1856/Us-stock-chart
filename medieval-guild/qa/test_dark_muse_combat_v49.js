@@ -1,4 +1,4 @@
-// QA for dark_muse_combat_v49 (Dark Muse Engine v3.3.0).
+// QA for dark_muse_combat_v49 (Dark Muse Engine v3.3.1).
 import {
   ENGINE_VERSION, BLOCK_META, LIMITS,
   planAdaptiveEnemy, planBossCounter, planPartyCoordination, auditTelegraphs, planCombat,
@@ -7,7 +7,7 @@ import {
 let pass = 0; let failCount = 0;
 const check = (name, cond) => { if (cond) pass++; else { failCount++; console.log('FAIL', name); } };
 
-check('version', ENGINE_VERSION === '3.3.0');
+check('version', ENGINE_VERSION === '3.3.1');
 check('meta-frozen', Object.isFrozen(BLOCK_META) && BLOCK_META.kind === 'pure' && BLOCK_META.deps.length === 0);
 
 const wins = Array.from({ length: 10 }, () => ({ outcome: 'player-win', playerHpLeftPct: 80 }));
@@ -67,6 +67,55 @@ r = auditTelegraphs({ telegraphs: Array.from({ length: 4 }, (_, i) => ({ id: `t$
 check('tele-too-many', r.ok && r.findings.some((f) => f.code === 'too-many-simultaneous'));
 check('tele-dup-id', !auditTelegraphs({ telegraphs: [...goodTele, ...goodTele] }).ok);
 
+// DOT counterexample: zero telegraphs must not pass as readable unless
+// the pattern is explicitly declared to need no telegraph.
+r = auditTelegraphs({ telegraphs: [] });
+check('tele-zero-undeclared-unreadable', r.ok && r.readable === false && r.checked === 0
+  && r.noTelegraphNeeded === false && r.telegraphRequired === true
+  && r.findings.some((f) => f.code === 'missing-required-telegraph'));
+r = auditTelegraphs({ telegraphs: [], noTelegraphNeeded: true });
+check('tele-zero-explicitly-not-needed', r.ok && r.readable === true && r.findings.length === 0
+  && r.noTelegraphNeeded === true && r.telegraphRequired === false);
+r = auditTelegraphs({ telegraphs: [], telegraphRequired: false });
+check('tele-zero-required-false', r.ok && r.readable === true && r.noTelegraphNeeded === true);
+r = auditTelegraphs({ telegraphs: [], noTelegraphNeeded: false });
+check('tele-zero-needed-false-unreadable', r.ok && r.readable === false
+  && r.findings.some((f) => f.code === 'missing-required-telegraph'));
+r = auditTelegraphs({ telegraphs: [], telegraphRequired: true });
+check('tele-zero-required-true-unreadable', r.ok && r.readable === false
+  && r.findings.some((f) => f.code === 'missing-required-telegraph'));
+r = auditTelegraphs({ telegraphs: [], requiredPatternIds: [] });
+check('tele-zero-empty-required-list-not-exempt', r.ok && r.readable === false
+  && r.findings.some((f) => f.code === 'missing-required-telegraph'));
+check('tele-zero-truthy-flag-rejected', !auditTelegraphs({ telegraphs: [], noTelegraphNeeded: 'true' }).ok);
+check('tele-zero-numeric-flag-rejected', !auditTelegraphs({ telegraphs: [], telegraphRequired: 0 }).ok);
+check('tele-conflicting-flags', !auditTelegraphs({ telegraphs: [], noTelegraphNeeded: true, telegraphRequired: true }).ok);
+check('tele-conflicting-flags-2', !auditTelegraphs({ telegraphs: [], noTelegraphNeeded: false, telegraphRequired: false }).ok);
+r = auditTelegraphs({ telegraphs: [], noTelegraphNeeded: true, telegraphRequired: false });
+check('tele-consistent-flags', r.ok && r.readable === true);
+
+// Per-pattern requirement: a missing required pattern is unreadable
+// even when other telegraphs exist; coverage matches patternId or id.
+r = auditTelegraphs({ telegraphs: [], requiredPatternIds: ['slam', 'nova'] });
+check('tele-required-patterns-all-missing', r.ok && r.readable === false
+  && r.missingRequiredPatternIds.length === 2
+  && r.findings.filter((f) => f.code === 'missing-required-telegraph').length === 2);
+r = auditTelegraphs({ telegraphs: goodTele, requiredPatternIds: ['t1', 'nova'] });
+check('tele-required-pattern-partly-missing', r.ok && r.readable === false
+  && r.missingRequiredPatternIds.length === 1 && r.missingRequiredPatternIds[0] === 'nova');
+r = auditTelegraphs({
+  telegraphs: [{ id: 'cue1', patternId: 'slam', durationMs: 1200, contrastRatio: 4.5, hasIcon: true }],
+  requiredPatternIds: ['slam'],
+});
+check('tele-required-pattern-covered-by-pattern-id', r.ok && r.readable === true
+  && r.missingRequiredPatternIds.length === 0);
+check('tele-required-with-no-need-conflict',
+  !auditTelegraphs({ telegraphs: [], noTelegraphNeeded: true, requiredPatternIds: ['slam'] }).ok);
+check('tele-required-dup-id', !auditTelegraphs({ telegraphs: goodTele, requiredPatternIds: ['t1', 't1'] }).ok);
+check('tele-required-bad-id', !auditTelegraphs({ telegraphs: goodTele, requiredPatternIds: [''] }).ok);
+check('tele-bad-pattern-id',
+  !auditTelegraphs({ telegraphs: [{ id: 't1', patternId: '', durationMs: 1200, contrastRatio: 4.5, hasIcon: true }] }).ok);
+
 const combatInput = {
   enemy: { enemyId: 'goblin', baseAggressionPct: 50, observations: wins },
   boss: { bossId: 'blood_lord', tacticCounts: { dodge: 9, parry: 1 } },
@@ -77,6 +126,13 @@ r = planCombat(combatInput);
 check('combat-ready', r.ok && r.status === 'ready' && r.payout === 0);
 r = planCombat({ ...combatInput, telegraphs: { telegraphs: [{ id: 't1', durationMs: 200, contrastRatio: 4.5, hasIcon: true }] } });
 check('combat-hold-unreadable', r.ok && r.status === 'hold' && r.reason === 'unreadable-telegraph');
+r = planCombat({ ...combatInput, telegraphs: { telegraphs: [] } });
+check('combat-hold-zero-telegraph-undeclared', r.ok && r.status === 'hold' && r.reason === 'unreadable-telegraph'
+  && r.telegraphs.readable === false);
+r = planCombat({ ...combatInput, telegraphs: { telegraphs: [], noTelegraphNeeded: true } });
+check('combat-ready-zero-telegraph-not-needed', r.ok && r.status === 'ready' && r.telegraphs.readable === true);
+r = planCombat({ ...combatInput, telegraphs: { telegraphs: goodTele, requiredPatternIds: ['t1', 'nova'] } });
+check('combat-hold-missing-required-pattern', r.ok && r.status === 'hold' && r.reason === 'unreadable-telegraph');
 check('combat-invalid', !planCombat(null).ok);
 
 // Input safety: throwing getter never executes, sparse array rejected.

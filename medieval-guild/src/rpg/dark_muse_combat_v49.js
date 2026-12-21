@@ -1,4 +1,4 @@
-// Dark Muse Engine v3.3.0 — combat intelligence layer (v49 naming per
+// Dark Muse Engine v3.3.1 — combat intelligence layer (v49 naming per
 // DarkChoco integration spec). Adaptive enemy AI planning, boss pattern
 // learning guards, party role coordination, and combat telegraph
 // readability checks. Pure logic plans only: no rendering, no payout,
@@ -7,7 +7,7 @@
 // cannot read in time are rejected fail-closed.
 // Pure logic, no DOM, no Math.random, import 0: merging changes no game
 // behavior until staged wiring.
-export const ENGINE_VERSION = '3.3.0';
+export const ENGINE_VERSION = '3.3.1';
 export const MODULE_ID = 'dark_muse_combat';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -193,19 +193,48 @@ export function planPartyCoordination(input) {
 // time plus a readable window, enough contrast, and the screen may not
 // stack more simultaneous telegraphs than a player can track.
 // Unreadable telegraphs are rejected, never silently shipped.
+//
+// Zero telegraphs is NOT readable by default: an empty list is
+// indistinguishable from a required telegraph that was dropped before
+// display. It passes only when the caller explicitly declares the
+// pattern needs no telegraph (noTelegraphNeeded: true, equivalently
+// telegraphRequired: false). Callers may also name the patterns that
+// must be telegraphed via requiredPatternIds; each must be covered by
+// a telegraph whose patternId (or id, when patternId is absent)
+// matches, otherwise that pattern is reported missing even when other
+// telegraphs are present. An empty requiredPatternIds list alone is
+// not an exemption. Contradictory or non-boolean declarations fail
+// closed instead of being guessed at.
 // ---------------------------------------------------------------------------
 export function auditTelegraphs(input) {
   const s = snapshot(input);
   if (!s || typeof s !== 'object' || Array.isArray(s)) return fail('invalid-input');
-  const { telegraphs } = s;
+  const { telegraphs, noTelegraphNeeded, telegraphRequired, requiredPatternIds } = s;
   if (!Array.isArray(telegraphs) || telegraphs.length > LIMITS.patterns) return fail('invalid-telegraphs');
+  if (noTelegraphNeeded !== undefined && typeof noTelegraphNeeded !== 'boolean') return fail('invalid-no-telegraph-needed');
+  if (telegraphRequired !== undefined && typeof telegraphRequired !== 'boolean') return fail('invalid-telegraph-required');
+  if (noTelegraphNeeded !== undefined && telegraphRequired !== undefined
+    && noTelegraphNeeded === telegraphRequired) return fail('conflicting-telegraph-requirement');
+  if (requiredPatternIds !== undefined
+    && (!Array.isArray(requiredPatternIds) || requiredPatternIds.length > LIMITS.patterns)) return fail('invalid-required-pattern-ids');
+  const requiredIds = requiredPatternIds === undefined ? [] : requiredPatternIds;
+  const requiredSet = new Set();
+  for (const pid of requiredIds) {
+    if (!isId(pid) || requiredSet.has(pid)) return fail('invalid-required-pattern-id');
+    requiredSet.add(pid);
+  }
+  const explicitlyNoTelegraphNeeded = noTelegraphNeeded === true || telegraphRequired === false;
+  if (explicitlyNoTelegraphNeeded && requiredSet.size > 0) return fail('conflicting-telegraph-requirement');
   const findings = [];
   const ids = new Set();
+  const coveredPatternIds = new Set();
   let simultaneous = 0;
   for (const t of telegraphs) {
     if (!t || typeof t !== 'object' || Array.isArray(t)) return fail('invalid-telegraph');
     if (!isId(t.id) || ids.has(t.id)) return fail('invalid-telegraph-id');
     ids.add(t.id);
+    if (t.patternId !== undefined && !isId(t.patternId)) return fail('invalid-pattern-id');
+    coveredPatternIds.add(t.patternId === undefined ? t.id : t.patternId);
     if (typeof t.durationMs !== 'number' || !Number.isFinite(t.durationMs) || t.durationMs < 0) return fail('invalid-duration');
     if (typeof t.contrastRatio !== 'number' || !Number.isFinite(t.contrastRatio) || t.contrastRatio < 1) return fail('invalid-contrast');
     if (t.simultaneous === true) simultaneous++;
@@ -218,7 +247,21 @@ export function auditTelegraphs(input) {
   if (simultaneous > LIMITS.maxSimultaneousTelegraphs) {
     findings.push(Object.freeze({ id: null, code: 'too-many-simultaneous', count: simultaneous, max: LIMITS.maxSimultaneousTelegraphs }));
   }
-  return ok({ readable: findings.length === 0, findings: Object.freeze(findings), checked: telegraphs.length });
+  const missingRequiredPatternIds = requiredIds.filter((pid) => !coveredPatternIds.has(pid));
+  for (const pid of missingRequiredPatternIds) {
+    findings.push(Object.freeze({ id: pid, code: 'missing-required-telegraph', patternId: pid }));
+  }
+  if (telegraphs.length === 0 && requiredSet.size === 0 && !explicitlyNoTelegraphNeeded) {
+    findings.push(Object.freeze({ id: null, code: 'missing-required-telegraph', patternId: null, checked: 0 }));
+  }
+  return ok({
+    readable: findings.length === 0,
+    findings: Object.freeze(findings),
+    checked: telegraphs.length,
+    noTelegraphNeeded: explicitlyNoTelegraphNeeded,
+    telegraphRequired: !explicitlyNoTelegraphNeeded,
+    missingRequiredPatternIds: Object.freeze(missingRequiredPatternIds),
+  });
 }
 
 // ---------------------------------------------------------------------------
