@@ -1,4 +1,4 @@
-// Dark Muse Engine v2.5.0 telemetry QA — independent Node test, no deps.
+// Dark Muse Engine v2.5.1 telemetry QA — independent Node test, no deps.
 import assert from 'node:assert/strict';
 import {
   BLOCK_META, ENGINE_VERSION, planEventSchema, validateAggregate,
@@ -9,8 +9,8 @@ import {
 let passed = 0;
 const t = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 
-t('meta frozen, version 2.5.0, pure, no deps', () => {
-  assert.equal(ENGINE_VERSION, '2.5.0');
+t('meta frozen, version 2.5.1, pure, no deps', () => {
+  assert.equal(ENGINE_VERSION, '2.5.1');
   assert.equal(Object.isFrozen(BLOCK_META), true);
   assert.equal(BLOCK_META.kind, 'pure');
   assert.deepEqual([...BLOCK_META.deps], []);
@@ -19,9 +19,9 @@ t('meta frozen, version 2.5.0, pure, no deps', () => {
 const schema = planEventSchema({
   event: 'dungeon_clear',
   fields: [
-    { name: 'act', type: 'enum' },
-    { name: 'class_bucket', type: 'enum' },
-    { name: 'clear_time', type: 'duration-bucket' },
+    { name: 'act', type: 'enum', values: ['act1', 'act2', 'act3'] },
+    { name: 'class_bucket', type: 'enum', values: ['warrior', 'mage', 'rogue', 'ranger'] },
+    { name: 'clear_time', type: 'duration-bucket', values: ['0-5m', '5-10m', '10m-plus'] },
   ],
 });
 
@@ -43,10 +43,10 @@ t('schema rejects free-text type, duplicates, low k', () => {
   assert.equal(planEventSchema({ event: 'x', fields: [{ name: 'note', type: 'text' }] }).ok, false);
   assert.equal(planEventSchema({
     event: 'x',
-    fields: [{ name: 'act', type: 'enum' }, { name: 'act', type: 'enum' }],
+    fields: [{ name: 'act', type: 'enum', values: ['act1'] }, { name: 'act', type: 'enum', values: ['act1'] }],
   }).reason, 'duplicate-field');
   assert.equal(planEventSchema({
-    event: 'x', fields: [{ name: 'act', type: 'enum' }], kAnonymity: 5,
+    event: 'x', fields: [{ name: 'act', type: 'enum', values: ['act1'] }], kAnonymity: 5,
   }).reason, 'k-anonymity-too-low');
 });
 
@@ -215,13 +215,13 @@ t('privacy plan refuses PII fields', () => {
 
 t('integrated plan bundles schema, privacy, funnel, anomaly', () => {
   const r = planTelemetry({
-    schema: { event: 'dungeon_clear', fields: [{ name: 'act', type: 'enum' }] },
+    schema: { event: 'dungeon_clear', fields: [{ name: 'act', type: 'enum', values: ['act1'] }] },
     retentionDays: 90,
     funnel: { steps: [{ id: 'enter', count: 100 }, { id: 'clear', count: 40 }] },
     anomaly: { metric: 'crashes', series: [1, 2, 1, 2, 1, 20] },
   });
   assert.equal(r.ok, true);
-  assert.equal(r.engineVersion, '2.5.0');
+  assert.equal(r.engineVersion, '2.5.1');
   assert.equal(r.collect, true);
   assert.equal(r.anomaly.anomaly, true);
 });
@@ -245,6 +245,30 @@ t('hostile inputs rejected: getter, sparse, prototype, huge', () => {
   assert.equal(planPrivacy(JSON.parse('{"requestedFields":["act"],"__proto__":{"x":1}}')).ok, false);
   assert.equal(detectMetricAnomaly({ metric: 'm', series: [1, 2, 3, Number.MAX_VALUE] }).ok, false);
   assert.equal(planFunnelAnalysis({ steps: [{ id: 'a', count: 1e20 }, { id: 'b', count: 1 }] }).ok, false);
+});
+
+t('DOT regression: duplicate variant IDs rejected in assignment and readout', () => {
+  const dup = [{ id: 'a', weight: 50 }, { id: 'a', weight: 50 }];
+  assert.equal(assignExperiment({ experiment: 'exp', subjectKey: 'anon-1', variants: dup }).reason, 'duplicate-variant');
+  assert.equal(assignExperiment({ experiment: 'exp', subjectKey: 'anon-1', optedOut: true, variants: dup }).reason, 'duplicate-variant');
+  const readout = planExperimentReadout({ variants: [
+    { id: 'a', weight: 50, sample: 1000, conversions: 100 },
+    { id: 'a', weight: 50, sample: 1000, conversions: 100 },
+  ] });
+  assert.equal(readout.ok, false);
+  assert.equal(readout.reason, 'duplicate-variant');
+  assert.equal(planChurnAnalysis({ cohorts: [
+    { id: 'w1', size: 100, retained: [50] }, { id: 'w1', size: 100, retained: [40] },
+  ] }).reason, 'duplicate-cohort');
+});
+
+t('DOT regression: unregistered enum string never publishable at k floor', () => {
+  assert.equal(planEventSchema({ event: 'x', fields: [{ name: 'act', type: 'enum' }] }).reason, 'enum-values-required');
+  const r = validateAggregate(schema, { act: 'free-text-leak', class_bucket: 'warrior', clear_time: '5-10m', count: 1000 });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'unregistered-enum-value');
+  const forged = { ok: true, kAnonymity: 20, fields: [{ name: 'act', type: 'enum' }] };
+  assert.equal(validateAggregate(forged, { act: 'anything', count: 1000 }).reason, 'enum-values-required');
 });
 
 console.log(`\n${passed} passed`);

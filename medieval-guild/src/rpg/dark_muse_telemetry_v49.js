@@ -1,4 +1,4 @@
-// Dark Muse Engine v2.5.0 — data intelligence / telemetry layer (v49
+// Dark Muse Engine v2.5.1 — data intelligence / telemetry layer (v49
 // naming per DarkChoco integration spec). Anonymous aggregate events only:
 // personal data is rejected at the schema gate, never collected. Funnel and
 // churn analysis plans, deterministic A/B assignment with sample guards,
@@ -7,7 +7,7 @@
 // Math.random, import 0: merging these files changes no game behavior
 // until staged wiring. Every result is a plan/proposal; actual collection
 // or transmission stays with the caller under consent rules.
-export const ENGINE_VERSION = '2.5.0';
+export const ENGINE_VERSION = '2.5.1';
 export const MODULE_ID = 'dark_muse_telemetry';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -16,7 +16,7 @@ export const BLOCK_META = Object.freeze({
 export const VERIFICATION_LEVELS = Object.freeze({ module: 'module-qa', integration: 'not-verified', device: 'not-verified' });
 export const LIMITS = Object.freeze({
   events: 4096, fields: 64, steps: 64, cohorts: 512, series: 4096,
-  variants: 16, retentionDaysMax: 365, kAnonymityMin: 20,
+  variants: 16, values: 64, retentionDaysMax: 365, kAnonymityMin: 20,
   minSamplePerVariant: 100, stringMax: 256,
 });
 // Field names that must never enter telemetry, matched case-insensitively
@@ -109,7 +109,24 @@ export function planEventSchema(input) {
     if (hasPiiKey(f.name)) return fail('pii-field-forbidden', { field: f.name });
     if (seen.has(f.name)) return fail('duplicate-field', { field: f.name });
     seen.add(f.name);
-    fields.push(Object.freeze({ name: f.name, type: f.type }));
+    // Enum/bucket fields must declare their allowed values up front; a free
+    // string must never become publishable just by reaching the k floor.
+    let values = null;
+    if (f.type === 'enum' || f.type === 'bucket' || f.type === 'duration-bucket') {
+      if (!Array.isArray(f.values) || f.values.length === 0 || f.values.length > LIMITS.values) {
+        return fail('enum-values-required', { field: f.name });
+      }
+      const vSeen = new Set();
+      for (const v of f.values) {
+        if (!isId(v)) return fail('invalid-enum-value', { field: f.name });
+        if (vSeen.has(v)) return fail('duplicate-enum-value', { field: f.name, value: v });
+        vSeen.add(v);
+      }
+      values = Object.freeze([...f.values]);
+    } else if (f.values !== undefined) {
+      return fail('values-not-allowed', { field: f.name });
+    }
+    fields.push(Object.freeze({ name: f.name, type: f.type, values }));
   }
   const k = s.kAnonymity === undefined ? LIMITS.kAnonymityMin : s.kAnonymity;
   if (!isCount(k) || k < LIMITS.kAnonymityMin) return fail('k-anonymity-too-low');
@@ -145,9 +162,13 @@ export function validateAggregate(schemaPlan, bucket) {
     if (v === undefined) return fail('missing-field', { field: f.name });
     if (f.type === 'count' && !isCount(v)) return fail('invalid-field-value', { field: f.name });
     if (f.type === 'bool' && typeof v !== 'boolean') return fail('invalid-field-value', { field: f.name });
-    if ((f.type === 'enum' || f.type === 'bucket' || f.type === 'duration-bucket')
-      && !(typeof v === 'string' && v.length > 0 && v.length <= LIMITS.stringMax)) {
-      return fail('invalid-field-value', { field: f.name });
+    if (f.type === 'enum' || f.type === 'bucket' || f.type === 'duration-bucket') {
+      if (!Array.isArray(f.values) || f.values.length === 0) {
+        return fail('enum-values-required', { field: f.name });
+      }
+      if (typeof v !== 'string' || !f.values.includes(v)) {
+        return fail('unregistered-enum-value', { field: f.name, value: typeof v === 'string' ? v : null });
+      }
     }
   }
   return ok({ publishable: true, action: 'publish-aggregate', count: b.count });
@@ -206,7 +227,12 @@ export function planChurnAnalysis(input) {
   if (typeof floor !== 'number' || !(floor >= 0 && floor <= 1)) return fail('invalid-retention-floor');
   const cohorts = [];
   const atRisk = [];
+  const cohortSeen = new Set();
   for (const c of s.cohorts) {
+    if (isObj(c) && isId(c.id)) {
+      if (cohortSeen.has(c.id)) return fail('duplicate-cohort', { cohort: c.id });
+      cohortSeen.add(c.id);
+    }
     if (!isObj(c) || !isId(c.id) || !isCount(c.size) || c.size === 0
       || !Array.isArray(c.retained) || c.retained.length === 0 || c.retained.length > LIMITS.steps) {
       return fail('invalid-cohort');
@@ -236,7 +262,6 @@ export function assignExperiment(input) {
     || !Array.isArray(s.variants) || s.variants.length < 2 || s.variants.length > LIMITS.variants) {
     return fail('invalid-experiment-input');
   }
-  if (s.optedOut === true) return ok({ assigned: false, reason: 'opted-out', variant: null });
   let total = 0;
   const seen = new Set();
   for (const v of s.variants) {
@@ -248,6 +273,7 @@ export function assignExperiment(input) {
     total += v.weight;
   }
   if (total !== 100) return fail('weights-must-sum-100', { total });
+  if (s.optedOut === true) return ok({ assigned: false, reason: 'opted-out', variant: null });
   const bucket = hash32(`${s.experiment}:${s.subjectKey}`) % 100;
   let acc = 0;
   for (const v of s.variants) {
@@ -270,11 +296,14 @@ export function planExperimentReadout(input) {
   let totalWeight = 0;
   let totalSample = 0;
   const rows = [];
+  const readoutSeen = new Set();
   for (const v of s.variants) {
     if (!isObj(v) || !isId(v.id) || !Number.isSafeInteger(v.weight) || v.weight <= 0
       || !isCount(v.sample) || !isCount(v.conversions) || v.conversions > v.sample) {
       return fail('invalid-readout-variant');
     }
+    if (readoutSeen.has(v.id)) return fail('duplicate-variant', { variant: v.id });
+    readoutSeen.add(v.id);
     totalWeight += v.weight;
     totalSample += v.sample;
     rows.push(v);
