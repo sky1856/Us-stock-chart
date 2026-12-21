@@ -500,6 +500,8 @@ const CSS = `
 .a1v48-banner.warn{border-color:#c9782a;}
 .a1v48-cut{position:absolute;inset:0;pointer-events:none;z-index:42;}
 .a1v48-cut[hidden]{display:none;}
+/* v4.9 — 컷신 중 전투 조작 UI(조이스틱·스킬바·회피·벨트) 숨김 — 모바일 844×390 자막·스킵 버튼과 겹침 0 */
+#dungeon.a1v48-cine .dg-joy,#dungeon.a1v48-cine .dg-skillbar,#dungeon.a1v48-cine .dg-dodge,#dungeon.a1v48-cine .dg-belt,#dungeon.a1v48-cine .dg-attack{opacity:0 !important;pointer-events:none !important;}
 .a1v48-cut i.bar{position:absolute;left:0;right:0;height:11%;background:#000;opacity:.92;}
 .a1v48-cut i.bar.t{top:0;} .a1v48-cut i.bar.b{bottom:0;}
 .a1v48-sub{position:absolute;left:50%;bottom:13.5%;transform:translateX(-50%);width:min(720px,84vw);text-align:center;background:linear-gradient(180deg,rgba(6,6,8,.78),rgba(4,4,6,.86));border:1px solid rgba(201,165,74,.45);border-radius:4px;padding:8px 16px 9px;box-shadow:0 6px 22px rgba(0,0,0,.6);}
@@ -791,6 +793,7 @@ export function initAct1FullBridge(opts = {}) {
     dbg.cut = { def, kind: 'story', t0: performance.now() };
     dbg.cutscene = def.id;
     dbg.storyCut = def.id;
+    try { rootHost.classList.add('a1v48-cine'); } catch (e) { /* */ }
     freezeForCover();
     lockEngineCamera(true);
     ui.cut.hidden = false;
@@ -815,6 +818,7 @@ export function initAct1FullBridge(opts = {}) {
     } catch (e) { dbg.lastErr = 'cutPlay:' + String(e && e.message || e); return false; }
     dbg.cut = { def, kind: 'legacy', t0: performance.now() };
     dbg.cutscene = def.id;
+    try { rootHost.classList.add('a1v48-cine'); } catch (e) { /* */ }
     freezeForCover();
     lockEngineCamera(true);
     ui.cut.hidden = false;
@@ -834,6 +838,7 @@ export function initAct1FullBridge(opts = {}) {
       else if (director && director.isPlaying()) director.skip();
     } catch (e) { /* */ }
     lockEngineCamera(false);
+    try { rootHost.classList.remove('a1v48-cine'); } catch (e) { /* */ }
     ui.cut.hidden = true;
     showSubtitle(null);
     // 컷신 시청 기록(뮤즈 BBB1 completionRecord + 원장 + 스토리 시네마틱 기록)
@@ -1385,9 +1390,11 @@ export function initAct1FullBridge(opts = {}) {
           if (dbg.arena && p) { try { dbg.arena.setPhase(p.index); } catch (e) { /* */ } }
         } else if (ev.kind === 'bossDefeated') {
           banner('아즈고라스 격파', '심연의 군주가 쓰러졌다 — 1막 에필로그', false);
-          const Lb = ledgerOf(getState());
-          const playDefeat = storyPlayer && !isStoryCinematicSeen(Lb, 'boss_defeat') && startStoryCinematic('boss_defeat');
-          if (!playDefeat) setTimeout(() => { try { openEndingModal(); } catch (e) { /* */ } }, 900);
+          deferUntilOverlayFree(() => {
+            const Lb = ledgerOf(getState());
+            const playDefeat = storyPlayer && !isStoryCinematicSeen(Lb, 'boss_defeat') && startStoryCinematic('boss_defeat');
+            if (!playDefeat) setTimeout(() => { try { openEndingModal(); } catch (e) { /* */ } }, 300);
+          }, 30);
         } else if (ev.kind === 'zone' && ev.zone !== 'arden_castle' && ev.zone !== 'goddess_shrine') {
           toast(`1막 구역 — ${ZONE_INFO[ev.zone].ko}`);
         }
@@ -1401,10 +1408,29 @@ export function initAct1FullBridge(opts = {}) {
     try { maybeAdvance(); } catch (e) { dbg.lastErr = 'adv:' + String(e && e.message || e); }
   }
 
+  /** 본편 자체 오버레이(MP4 컷신·일반 모달·트레일러)가 떠 있으면 브리지 컷신은 양보한다(동시 재생 방지). */
+  function gameOverlayBusy() {
+    try {
+      const cut = document.getElementById('dgCutscene'); if (cut && !cut.hidden) return true;
+      const dm = document.getElementById('dgModal'); if (dm && !dm.hidden) return true;
+    } catch (e) { /* */ }
+    return false;
+  }
+  function deferUntilOverlayFree(fn, tries) {
+    let n = typeof tries === 'number' ? tries : 40;
+    const go = () => {
+      if (dbg.destroyed || dbg.cut) return;
+      if (gameOverlayBusy() && n-- > 0) { setTimeout(go, 250); return; }
+      try { fn(); } catch (e) { /* */ }
+    };
+    go();
+  }
+
   let advanceBusy = false;
   function maybeAdvance() {
     if (advanceBusy || dbg.destroyed) return;
     if (modalState || dbg.cut) return;
+    if (gameOverlayBusy()) return;
     const st = getState(); const sn = readSnap();
     if (!st || !sn) return;
     const L = ledgerOf(st);
@@ -1585,6 +1611,7 @@ export function initAct1FullBridge(opts = {}) {
     skipCutscene: () => { if (dbg.cut) finishCutscene(dbg.cut.def, true); },
     playCinematic: (id) => startStoryCinematic(id),
     storyCinematic: () => (storyPlayer ? storyPlayer.getState() : null),
+    storySeek: (t) => (storyPlayer && storyPlayer.isPlaying() ? storyPlayer.seek(t) : false),
     forceAdvance: () => { try { pump(); maybeAdvance(); } catch (e) { /* */ } },
     debug() {
       const st = getState(); const L = st ? ledgerOf(st) : createAct1Ledger();
