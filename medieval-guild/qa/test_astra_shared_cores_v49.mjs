@@ -85,4 +85,13 @@ for(const mode of ['missing','cycle']){
  c.register({id:'a',deps:['b'],...hook});if(mode==='cycle')c.register({id:'b',deps:['a'],...hook});
  check(mode+' fails before start',throws(()=>c.start())&&c.inspect().phase==='register');
 }
+{
+ const c=createLifecycleCore(),hook={init(){},update(){},dispose(){}};
+ c.register({id:'root',...hook});let deps=['root'];
+ for(let i=0;i<32;i++){const a='left'+i,b='right'+i;c.register({id:a,deps,...hook});c.register({id:b,deps,...hook});deps=[a,b];}
+ c.start();check('65-block diamond graph',c.update(.016).ran.length===65);
+ c.setEnabled('root',false);check('diamond transitive blocking',c.update(.016).ran.length===0);
+ c.setEnabled('root',true);check('diamond resume',c.update(.016).ran.length===65);
+ check('diamond shutdown',c.stop().shutdown.length===65);
+}
 console.log('ASTRA shared cores QA '+pass+'/'+(pass+fail)+' PASS');if(fail)throw Error('QA failed');
