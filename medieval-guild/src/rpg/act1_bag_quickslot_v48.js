@@ -105,13 +105,23 @@ export function planUseQuickSlot(raw){
   const {items,slots,slotIndex,eventId,claimedReceiptIds=[]} = input;
   if(!isInt(slotIndex,0,QUICK_SLOTS-1)||!isId(eventId)) return {ok:false,reason:'index-event'};
   if(!Array.isArray(claimedReceiptIds)||claimedReceiptIds.length>1000||claimedReceiptIds.some(x=>typeof x!=='string'||!x)) return {ok:false,reason:'ledger'};
+  // 영수증 우선 검사: 마지막 물약 소비 후 아이템이 인벤토리에서 사라지거나 슬롯이 비어도
+  // 같은 이벤트 재전송은 empty-slot/검증 실패가 아니라 중복(소비 0)으로 판정한다.
+  const prefix=`quickslot:${eventId}:`;
+  const own=claimedReceiptIds.filter(x=>x.startsWith(prefix));
+  if(own.length){
+    const receiptItems=[...new Set(own.map(x=>x.slice(prefix.length)))];
+    if(receiptItems.length!==1||!isId(receiptItems[0])) return {ok:false,reason:'event-reuse'};
+    const receiptId=prefix+receiptItems[0];
+    // 현재 슬롯에 다른 아이템이 명시된 경우에만 이벤트 재사용으로 거부한다.
+    const current=Array.isArray(slots)?slots[slotIndex]:undefined;
+    if(typeof current==='string'&&current!==receiptItems[0]) return {ok:false,reason:'event-reuse'};
+    return {ok:true,duplicate:true,consumed:0,itemId:receiptItems[0],receiptId};
+  }
   const plan=planQuickSlots({items,slots}); if(!plan.ok) return plan;
   const slot=plan.slots[slotIndex];
   if(!slot) return {ok:false,reason:'empty-slot'};
   const receiptId=`quickslot:${eventId}:${slot.itemId}`;
-  if(claimedReceiptIds.includes(receiptId)) return {ok:true,duplicate:true,consumed:0,receiptId};
-  // 같은 이벤트를 다른 아이템으로 재사용 차단
-  if(claimedReceiptIds.some(x=>x.startsWith(`quickslot:${eventId}:`))) return {ok:false,reason:'event-reuse'};
   return {ok:true,duplicate:false,consumed:1,kind:slot.kind,itemId:slot.itemId,remaining:slot.count-1,receiptId,
     atomicSave:{fields:['inventory','claimedReceiptIds'],note:'소비와 영수증 원자 저장'}};
 }
