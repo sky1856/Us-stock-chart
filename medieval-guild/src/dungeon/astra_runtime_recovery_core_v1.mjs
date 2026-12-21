@@ -11,10 +11,11 @@ export function createRecovery({threshold=3,cooldownMs=1000,clock=()=>performanc
   function run(fn){
     if(typeof fn!=='function')throw new TypeError('callback required');
     if(busy)return {ok:false,kind:'busy'};
+    busy=true;
+    try{
     let t;
     try{t=now();}catch(error){return {ok:false,kind:'clock',error};}
     if(openedAt!==null&&t-openedAt<cooldownMs)return {ok:false,kind:'open'};
-    busy=true;
     try{
       const value=fn();
       if(value!=null&&typeof value.then==='function')throw new TypeError('synchronous operation required');
@@ -25,6 +26,7 @@ export function createRecovery({threshold=3,cooldownMs=1000,clock=()=>performanc
         try{openedAt=now();}catch{openedAt=t;}
       }
       return {ok:false,kind:'operation',error};
+    }
     }finally{busy=false;}
   }
   function snapshot(){return {failures,open:openedAt!==null,busy};}
