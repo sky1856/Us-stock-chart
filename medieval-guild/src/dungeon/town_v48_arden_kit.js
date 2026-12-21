@@ -597,4 +597,269 @@ export function createArdenTrees(defs, pending) {
   };
 }
 
-export default { ARDEN_PBR_INFO, ARDEN_PBR_IDS, loadArdenPBR, ardenPBRLoaded, ardenPBRTexture, makeArdenPBRMat, ardenTile, generateLeafTextureData, createArdenTrees, ARDEN_TREE_SPECS };
+/* ═══════════════════════════════════════════════════════════════
+   3) 원경 산맥 v4.8.1 — FBM 리지 지형 링 3겹 + 지형 셰이더
+   ───────────────────────────────────────────────────────────────
+   기존의 단색 삼각 실루엣 리지 스트립(TownV48_FarRidge 3겹 · Scenery_MountainRidge 5겹)을 완전히 대체한다.
+   · 높이장: 리지 멀티프랙탈(1-|2n-1|) 5옥타브 능선 + 광역 엔벨로프 → 실제 정점 높이·법선(원추 골짜기 디테일)
+   · 셰이더: 고도·경사 기반 [침엽수림 → 암벽(절리) → 봉우리 눈] 밴드 + 노이즈 디테일
+             + 태양 방향 감싼 램버트 + 능선 웜 하이라이트 + 원근 대기 안개(지평선 푸른 안개로 거리·고도 블렌딩)
+   · 레이어당 1드로우콜(총 3) · 정점 ≈2.4k · 시드 결정론(Math.random 미사용)
+   ═══════════════════════════════════════════════════════════════ */
+export const ARDEN_FAR_RANGE_SPEC = Object.freeze({
+  id: 'arden_far_range_v48_1',
+  title: '아르덴 원경 산맥 — FBM 리지 지형 링 3겹 · 암벽/침엽수림/봉우리 눈 하이라이트 · 원근 대기 안개',
+  layers: 3, drawCalls: 3
+});
+
+/* 반경·높이는 마을 로컬 좌표(×WORLD_SCALE 1.5 = 월드). 겹침 없이 near(숲 능선) → mid(중거리 산맥) → far(고봉)
+   높이 기준: 야외 카메라(높이 12.6m · 피치 18° · 수직 FOV 48° → 화면 상단 시선 +6°)에서
+   far 고봉이 화면 상단에 살짝 걸리고 mid 능선은 그 앞을 가로지르도록 조정했다. */
+export const ARDEN_FAR_RANGE_LAYERS = Object.freeze([
+  Object.freeze({ id: 'near', rIn: 43.5, rCrest: 52.0, rOut: 62.0, hMin: 2.2, hMax: 7.6, seed: 0x51a1, f1: 0.050, f2: 0.125, segs: 120, rows: 7, forestTop: 1.20, snowLine: 2.0, hazeMax: 0.20 }),
+  Object.freeze({ id: 'mid', rIn: 57.0, rCrest: 68.0, rOut: 80.0, hMin: 5.0, hMax: 12.2, seed: 0x72b3, f1: 0.034, f2: 0.088, segs: 108, rows: 8, forestTop: 0.30, snowLine: 0.66, hazeMax: 0.30 }),
+  Object.freeze({ id: 'far', rIn: 73.0, rCrest: 86.5, rOut: 102.0, hMin: 9.0, hMax: 17.6, seed: 0x93c5, f1: 0.025, f2: 0.064, segs: 96, rows: 8, forestTop: 0.15, snowLine: 0.42, hazeMax: 0.40 })
+]);
+
+/* 결정론 정수 해시 노이즈 (Math.random 금지) */
+function amHash(ix, iz, seed) {
+  let h = (Math.imul(ix | 0, 374761393) + Math.imul(iz | 0, 668265263) + Math.imul(seed | 0, 1274126177)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+function amNoise(x, z, seed) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  let fx = x - ix, fz = z - iz;
+  fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz);
+  const a = amHash(ix, iz, seed), b = amHash(ix + 1, iz, seed), c = amHash(ix, iz + 1, seed), d = amHash(ix + 1, iz + 1, seed);
+  const t = a + (b - a) * fx, u = c + (d - c) * fx;
+  return t + (u - t) * fz;
+}
+/* 리지 멀티프랙탈 — 뾰족한 능선(i-|2n-1| 제곱)을 상위 옥타브로 가중 */
+function amRidge(x, z, seed, oct) {
+  let sum = 0, amp = 0.5, freq = 1, norm = 0, weight = 1;
+  for (let o = 0; o < oct; o += 1) {
+    const n = amNoise(x * freq + o * 17.3, z * freq - o * 9.1, seed + o * 131);
+    let r = 1 - Math.abs(n * 2 - 1);
+    r *= r;
+    sum += r * amp * weight;
+    weight = clamp(r * 1.35, 0, 1);
+    norm += amp;
+    amp *= 0.52; freq *= 2.07;
+  }
+  return clamp(sum / norm, 0, 1);
+}
+/* 능선 원시 높이(0..1+) — 리지 5옥타브 능선 + 중·고주파 봉우리 + 광역 엔벨로프(일부 방향만 고봉) */
+function amCrestRaw(L, theta) {
+  const px = Math.cos(theta) * L.rCrest, pz = Math.sin(theta) * L.rCrest;
+  const r1 = amRidge(px * L.f1 + (L.seed % 97) * 0.173, pz * L.f1 - (L.seed % 71) * 0.117, L.seed, 5);
+  const r2 = amRidge(px * L.f2 + 13.7, pz * L.f2 + 5.9, L.seed + 911, 4);
+  const r3 = amRidge(px * L.f2 * 2.5 + 3.1, pz * L.f2 * 2.5 - 6.7, L.seed + 211, 3);
+  const broad = 0.40 + 0.60 * amNoise(px * L.f1 * 0.42 + 4.1, pz * L.f1 * 0.42 - 2.7, L.seed + 37);
+  return clamp(0.62 * Math.pow(r1, 1.15) + 0.28 * r2 + 0.10 * r3, 0, 1) * broad + 0.03 * amNoise(px * 0.31, pz * 0.31, L.seed + 53);
+}
+
+/* 셰이더 색(THREE.Color hex → 선형) — ACES(노출 1.55) 통과 후 목표 톤:
+   암벽 밝음 #8296ad / 그늘 #33445c · 침엽수림 #2c4a44 / #16282a · 눈 #d9e3eb / #8fa9c9 · 안개=하늘 지평선 #6ac2ee.
+   모든 선형 휘도 < 0.70 (블룸 임계 0.72 미만 → 과다발광 0). */
+const FAR_RANGE_COLORS = Object.freeze({
+  rockLit: 0x5f6f83, rockShade: 0x323d4d,
+  forestLit: 0x2e413d, forestShade: 0x1f2c2e,
+  snowLit: 0xb4d4f5, snowShade: 0x657da2,
+  rim: 0xffcc80, haze: 0x0295ff
+});
+
+const FAR_RANGE_VERT = [
+  'attribute vec3 aInfo;',
+  'varying vec3 vNormalW; varying vec3 vWorld; varying vec3 vInfo;',
+  'void main() {',
+  '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+  '  vWorld = wp.xyz;',
+  '  vInfo = aInfo;',
+  '  vNormalW = normalize(mat3(modelMatrix) * normal);',
+  '  gl_Position = projectionMatrix * viewMatrix * wp;',
+  '}',
+].join('\n');
+
+const FAR_RANGE_FRAG = [
+  'uniform vec3 uSunDir; uniform vec3 uHazeColor; uniform vec3 uRockLit; uniform vec3 uRockShade;',
+  'uniform vec3 uForestLit; uniform vec3 uForestShade; uniform vec3 uSnowLit; uniform vec3 uSnowShade; uniform vec3 uRimColor;',
+  'uniform float uSnowLine; uniform float uForestTop; uniform float uHazeMax;',
+  'varying vec3 vNormalW; varying vec3 vWorld; varying vec3 vInfo;',
+  'float frHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }',
+  'float frNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = frHash(i), b = frHash(i + vec2(1.0, 0.0)), c = frHash(i + vec2(0.0, 1.0)), d = frHash(i + vec2(1.0, 1.0)); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }',
+  'float frFbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { v += a * frNoise(p); p = p * 2.03 + vec2(17.1, 9.2); a *= 0.5; } return v; }',
+  'void main() {',
+  '  vec3 N = normalize(vNormalW);',
+  '  float h01 = clamp(vInfo.x, 0.0, 1.0);',
+  '  vec2 wxz = vWorld.xz;',
+  '  float nLow = frFbm(wxz * 0.045 + vec2(3.7, 1.3));',
+  '  float nMid = frNoise(wxz * 0.19 + vec2(11.0, 4.0));',
+  '  float nHi = frNoise(wxz * 0.62 + vec2(3.0, 7.0));',
+  '  vec3 Ld = normalize(uSunDir);',
+  '  float ndl = clamp(dot(N, Ld), 0.0, 1.0);',
+  '  float slope = clamp(N.y, 0.0, 1.0);',
+  '  float strata = frNoise(vec2(wxz.x * 0.11 + wxz.y * 0.13, vWorld.y * 0.85 + wxz.y * 0.06));',
+  '  vec3 rock = mix(uRockShade, uRockLit, clamp(ndl * 0.95 + strata * 0.16, 0.0, 1.0));',
+  '  rock *= mix(0.86, 1.08, nHi);',
+  '  float treeLine = uForestTop * (0.88 + 0.24 * nLow);',
+  '  float forestMask = 1.0 - smoothstep(treeLine - 0.08, treeLine + 0.05, h01 + (nMid - 0.5) * 0.08);',
+  '  forestMask *= smoothstep(0.40, 0.68, slope);',
+  '  float pine = mix(0.55, 1.12, smoothstep(0.28, 0.74, nHi));',
+  '  vec3 forest = mix(uForestShade, uForestLit, clamp(ndl * 1.05, 0.0, 1.0)) * pine;',
+  '  float snowLine = uSnowLine + (nLow - 0.5) * 0.16;',
+  '  float snowMask = smoothstep(snowLine - 0.05, snowLine + 0.05, h01 + (nMid - 0.5) * 0.10);',
+  '  snowMask *= smoothstep(0.40, 0.64, slope + (nMid - 0.5) * 0.10);',
+  '  vec3 snow = mix(uSnowShade, uSnowLit, clamp(ndl * 1.10 + 0.12, 0.0, 1.0));',
+  '  vec3 col = mix(rock, forest, clamp(forestMask, 0.0, 1.0));',
+  '  col = mix(col, snow, clamp(snowMask, 0.0, 1.0));',
+  '  float rim = pow(1.0 - slope, 2.2) * clamp(dot(N, Ld) * 0.5 + 0.5, 0.0, 1.0);',
+  '  col += uRimColor * rim * 0.085;',
+  '  float rw = length(wxz);',
+  '  float hazeK = clamp((rw - 66.0) / 120.0, 0.0, 1.0) * uHazeMax + (1.0 - h01) * 0.10 * uHazeMax;',
+  '  hazeK = clamp(hazeK, 0.0, 0.72);',
+  '  col = mix(col, uHazeColor, hazeK);',
+  '  gl_FragColor = vec4(col, 1.0);',
+  '  #include <tonemapping_fragment>',
+  '  #include <colorspace_fragment>',
+  '}',
+].join('\n');
+
+/**
+ * createFarMountainRange(opts) — 원경 산맥 3겹(FBM 리지 지형 링) 그룹을 만든다.
+ *  opts: { quality?: number(0.5~1.5, 기본 1), sunDir?: [x,y,z] }
+ *  반환: { group, meshes, layers, stats:{ verts, tris, drawCalls }, setSunDir(v3), dispose() }
+ *  소유 자원(지오메트리·own 셰이더 재질)은 마을 disposeObject 가 1회 해제한다.
+ */
+export function createFarMountainRange(opts) {
+  const o = opts || {};
+  const quality = clamp(o.quality === undefined ? 1 : Number(o.quality), 0.5, 1.5);
+  const sunDir = (o.sunDir && o.sunDir.length === 3) ? o.sunDir.slice() : [-0.35, 0.52, 0.78];
+  const group = new THREE.Group();
+  group.name = 'TownV48_FarRange';
+  group.userData.ardenFarRange = ARDEN_FAR_RANGE_SPEC.id;
+  const meshes = [];
+  const layers = [];
+  const BASE_Y = -0.6;
+  let totalVerts = 0, totalTris = 0;
+  const sunV = new THREE.Vector3(sunDir[0], sunDir[1], sunDir[2]).normalize();
+
+  for (let li = 0; li < ARDEN_FAR_RANGE_LAYERS.length; li += 1) {
+    const L = ARDEN_FAR_RANGE_LAYERS[li];
+    const segs = Math.max(24, Math.round(L.segs * quality));
+    const rows = L.rows;
+    /* ① 능선 높이 배열 — 1-2-1 스무딩 후 최고봉 = hMax 로 정규화(결정론) */
+    const raw = new Float32Array(segs);
+    for (let i = 0; i < segs; i += 1) raw[i] = amCrestRaw(L, (i / segs) * TAU);
+    const sm = new Float32Array(segs);
+    let maxSm = 1e-6;
+    for (let i = 0; i < segs; i += 1) {
+      const v = raw[(i + segs - 1) % segs] * 0.2 + raw[i] * 0.6 + raw[(i + 1) % segs] * 0.2;
+      sm[i] = v;
+      if (v > maxSm) maxSm = v;
+    }
+    const crestH = new Float32Array(segs);
+    let sumH = 0;
+    for (let i = 0; i < segs; i += 1) {
+      /* 1.35승 — 낮은 안부(鞍部)는 낮게, 드문 고봉만 도드라지는 산맥 실루엣 */
+      crestH[i] = lerp(L.hMin, L.hMax, Math.pow(clamp(sm[i] / maxSm, 0, 1), 1.35));
+      sumH += crestH[i];
+    }
+
+    /* ② 원형 높이장 정점 — 안쪽 기슭 → 능선(t=0.40) → 바깥 기슭 */
+    const count = segs * rows;
+    const pos = new Float32Array(count * 3);
+    const info = new Float32Array(count * 3);
+    const uvs = new Float32Array(count * 2);
+    const TC = 0.40;
+    let peakY = 0;
+    for (let i = 0; i < segs; i += 1) {
+      const a = (i / segs) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+      const ch = crestH[i];
+      for (let j = 0; j < rows; j += 1) {
+        const t = j / (rows - 1);
+        const r = t <= TC ? lerp(L.rIn, L.rCrest, t / TC) : lerp(L.rCrest, L.rOut, (t - TC) / (1 - TC));
+        let prof;
+        if (t <= TC) { const u = t / TC; prof = Math.pow(Math.sin(u * Math.PI * 0.5), 1.35); }
+        else { const u = (t - TC) / (1 - TC); prof = Math.pow(Math.cos(u * Math.PI * 0.5), 1.05); }
+        const x = ca * r, z = sa * r;
+        const dn = amNoise(x * 0.21 + li * 13.7, z * 0.21 - li * 7.3, L.seed + 51) - 0.5;
+        const dn2 = amNoise(x * 0.48 + li * 5.1, z * 0.48 + li * 3.3, L.seed + 97) - 0.5;
+        const y = BASE_Y + ch * prof * (1 + dn * 0.26 * prof + dn2 * 0.12 * prof);
+        if (y > peakY) peakY = y;
+        const idx = i * rows + j;
+        pos[idx * 3] = x; pos[idx * 3 + 1] = y; pos[idx * 3 + 2] = z;
+        info[idx * 3] = clamp((y - BASE_Y) / L.hMax, 0, 1);
+        info[idx * 3 + 1] = li;
+        info[idx * 3 + 2] = t;
+        uvs[idx * 2] = i / segs; uvs[idx * 2 + 1] = t;
+      }
+    }
+    const index = [];
+    for (let i = 0; i < segs; i += 1) {
+      const i2 = (i + 1) % segs;
+      for (let j = 0; j < rows - 1; j += 1) {
+        const a = i * rows + j, b = i2 * rows + j;
+        index.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.name = 'v48_farRangeGeo_' + L.id;
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aInfo', new THREE.BufferAttribute(info, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    /* 능선을 넘으면 격자 방향이 뒤집혀 법선 y 가 음수가 될 수 있다 — 높이장의 참 법선은 항상 +y */
+    const nr = geo.getAttribute('normal');
+    for (let k = 0; k < nr.count; k += 1) {
+      if (nr.getY(k) < 0) nr.setXYZ(k, -nr.getX(k), -nr.getY(k), -nr.getZ(k));
+    }
+    nr.needsUpdate = true;
+
+    const mat = new THREE.ShaderMaterial({
+      name: 'v48_farRangeMat_' + L.id,
+      uniforms: {
+        uSunDir: { value: sunV.clone() },
+        uHazeColor: { value: new THREE.Color(FAR_RANGE_COLORS.haze) },
+        uRockLit: { value: new THREE.Color(FAR_RANGE_COLORS.rockLit) },
+        uRockShade: { value: new THREE.Color(FAR_RANGE_COLORS.rockShade) },
+        uForestLit: { value: new THREE.Color(FAR_RANGE_COLORS.forestLit) },
+        uForestShade: { value: new THREE.Color(FAR_RANGE_COLORS.forestShade) },
+        uSnowLit: { value: new THREE.Color(FAR_RANGE_COLORS.snowLit) },
+        uSnowShade: { value: new THREE.Color(FAR_RANGE_COLORS.snowShade) },
+        uRimColor: { value: new THREE.Color(FAR_RANGE_COLORS.rim) },
+        uSnowLine: { value: L.snowLine },
+        uForestTop: { value: L.forestTop },
+        uHazeMax: { value: L.hazeMax }
+      },
+      vertexShader: FAR_RANGE_VERT,
+      fragmentShader: FAR_RANGE_FRAG,
+      side: THREE.DoubleSide,
+      fog: false
+    });
+    mat.userData.ownMaterial = true;
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'TownV48_FarRange_' + L.id;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = -5;
+    mesh.userData.ardenLayer = L.id;
+    group.add(mesh);
+    meshes.push(mesh);
+    const tris = Math.round(index.length / 3);
+    totalVerts += count; totalTris += tris;
+    layers.push({ id: L.id, segs: segs, rows: rows, verts: count, tris: tris, peakY: +(peakY + BASE_Y).toFixed(2), avgH: +(sumH / segs).toFixed(2), hMax: L.hMax, snowLine: L.snowLine, forestTop: L.forestTop, hazeMax: L.hazeMax });
+  }
+
+  return {
+    group: group, meshes: meshes, layers: layers,
+    stats: { verts: totalVerts, tris: totalTris, drawCalls: meshes.length, specId: ARDEN_FAR_RANGE_SPEC.id },
+    setSunDir: function (x, y, z) { sunV.set(x, y, z).normalize(); for (const m of meshes) m.material.uniforms.uSunDir.value.copy(sunV); },
+    dispose: function () {
+      for (const m of meshes) { if (m.parent) m.parent.remove(m); if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); }
+    }
+  };
+}
+
+export default { ARDEN_PBR_INFO, ARDEN_PBR_IDS, loadArdenPBR, ardenPBRLoaded, ardenPBRTexture, makeArdenPBRMat, ardenTile, generateLeafTextureData, createArdenTrees, ARDEN_TREE_SPECS, ARDEN_FAR_RANGE_SPEC, ARDEN_FAR_RANGE_LAYERS, createFarMountainRange };

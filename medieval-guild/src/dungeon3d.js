@@ -69,11 +69,15 @@ const VILLAGE_ACTOR_SCALE = 1.12;
 const ACTOR_SCALE_ALL = 1.12;
 // 핫픽스 — 지면 레이어(스플랫 바닥 0 기준) Y 간격 ≥ 0.025m: 블롭 그림자 → 물 → 데칼 → 빛내림 순으로 층을 분리해 z-fighting·밝기 스파이크를 막는다.
 const V47_LAYER_Y = Object.freeze({ blob: 0.055, waterVillage: 0.080, waterField: 0.085, waterDungeon: 0.080, decal: 0.120, godray: 0.060 });
+// v4.8.1 — 하늘 팔레트(ACES 노출 1.55 통과 후 목표 톤). 마을·야외 필드는 맑고 탁 트인 푸른 하늘:
+//   천정 깊은 코발트/세룰리안(#1a5bc4) → 중간 하늘(#4b96e0) → 지평선 밝은 스카이 블루·따뜻한 안개(#b4dced).
+//   field2(지옥 성채·아즈고라스 보스 아레나)는 어둡고 붉은 하늘 그대로 유지.
+//   cloud = 구름 레이어 차단 임계값(작을수록 구름 많음, 0 = 끔) · cloudLit/cloudShade = 구름 밝은/그늘 색(블룸 임계 0.72 미만 휘도)
 const V47_SKY_PALETTES = Object.freeze({
-  village: Object.freeze({ zenith: 0x0f2447, mid: 0x3f6fa8, horizon: 0x9fc4e6, ground: 0x2a3442, sun: 0xffd6a0, sunDir: [-0.42, 0.24, -0.88], glow: 0.55 }),
-  field0: Object.freeze({ zenith: 0x1b293a, mid: 0x4e6474, horizon: 0xa7adaa, ground: 0x333b3d, sun: 0xffd0a0, sunDir: [-0.30, 0.26, -0.92], glow: 0.42 }),
-  field1: Object.freeze({ zenith: 0x081a2c, mid: 0x274c5e, horizon: 0x7da0a4, ground: 0x16282b, sun: 0xc9e6ff, sunDir: [0.34, 0.30, -0.89], glow: 0.60 }),
-  field2: Object.freeze({ zenith: 0x22100f, mid: 0x62281d, horizon: 0xb0693e, ground: 0x2a100b, sun: 0xffa25e, sunDir: [-0.40, 0.22, -0.89], glow: 0.55 }),
+  village: Object.freeze({ zenith: 0x234691, mid: 0x026af1, horizon: 0x0295ff, ground: 0x627d9b, sun: 0xffe6c0, sunDir: [-0.35, 0.52, 0.78], glow: 0.35, cloud: 0.47, cloudOpacity: 0.95, cloudLit: 0xbcd7f4, cloudShade: 0x8199b5 }),
+  field0: Object.freeze({ zenith: 0x234691, mid: 0x026af1, horizon: 0x0295ff, ground: 0x627d9b, sun: 0xffe6c0, sunDir: [-0.35, 0.52, 0.78], glow: 0.35, cloud: 0.47, cloudOpacity: 0.93, cloudLit: 0xbcd7f4, cloudShade: 0x8199b5 }),
+  field1: Object.freeze({ zenith: 0x234691, mid: 0x026af1, horizon: 0x0295ff, ground: 0x627d9b, sun: 0xffe6c0, sunDir: [-0.35, 0.52, 0.78], glow: 0.35, cloud: 0.49, cloudOpacity: 0.90, cloudLit: 0xbcd7f4, cloudShade: 0x8199b5 }),
+  field2: Object.freeze({ zenith: 0x22100f, mid: 0x62281d, horizon: 0xb0693e, ground: 0x2a100b, sun: 0xffa25e, sunDir: [-0.40, 0.22, -0.89], glow: 0.55, cloud: 0, cloudOpacity: 0, cloudLit: 0x000000, cloudShade: 0x000000 }),
 });
 // v4.8 — 실사 나무 3종(참나무·소나무·자작나무) 마을 외곽 고리 배치(기존 arden 숲 17그루와 겹치지 않는 바깥 좌표)
 const V48_TREE_LAYOUT = Object.freeze([
@@ -823,9 +827,13 @@ export function createDungeon(canvas, opts = {}) {
     const skyMat = new THREE.ShaderMaterial({
       name: 'v47_sky_dome_mat',
       uniforms: {
-        uSkyZenith: { value: new THREE.Color(0x12233f) }, uSkyMid: { value: new THREE.Color(0x3d5e82) },
-        uSkyHorizon: { value: new THREE.Color(0xa9b6c0) }, uSkyGround: { value: new THREE.Color(0x27303a) },
-        uSkySunColor: { value: new THREE.Color(0xffd6a0) }, uSkySunDir: { value: new THREE.Vector3(-0.42, 0.24, -0.88).normalize() }, uSkySunGlow: { value: 0.55 },
+        uSkyZenith: { value: new THREE.Color(0x234691) }, uSkyMid: { value: new THREE.Color(0x026af1) },
+        uSkyHorizon: { value: new THREE.Color(0x0295ff) }, uSkyGround: { value: new THREE.Color(0x627d9b) },
+        uSkySunColor: { value: new THREE.Color(0xffe6c0) }, uSkySunDir: { value: new THREE.Vector3(-0.35, 0.52, 0.78).normalize() }, uSkySunGlow: { value: 0.35 },
+        // v4.8.1 — 스카이돔 내장 1드로우콜 FBM 절차적 구름 레이어(추가 드로우콜 0 · 바람 드리프트 · 블룸 0)
+        uCloudTime: { value: 0 }, uCloudAmt: { value: 0 }, uCloudOpacity: { value: 0.95 },
+        uCloudLit: { value: new THREE.Color(0xbcd7f4) }, uCloudShade: { value: new THREE.Color(0x8199b5) },
+        uCloudWind: { value: new THREE.Vector2(0.016, 0.006) }, uCloudScale: { value: 1.55 },
       },
       vertexShader: [
         'varying vec3 vSkyDir;',
@@ -837,14 +845,33 @@ export function createDungeon(canvas, opts = {}) {
       fragmentShader: [
         'varying vec3 vSkyDir;',
         'uniform vec3 uSkyZenith; uniform vec3 uSkyMid; uniform vec3 uSkyHorizon; uniform vec3 uSkyGround; uniform vec3 uSkySunColor; uniform vec3 uSkySunDir; uniform float uSkySunGlow;',
+        'uniform float uCloudTime; uniform float uCloudAmt; uniform float uCloudOpacity; uniform float uCloudScale; uniform vec3 uCloudLit; uniform vec3 uCloudShade; uniform vec2 uCloudWind;',
+        'float skyHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }',
+        'float skyNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = skyHash(i), b = skyHash(i + vec2(1.0, 0.0)), c = skyHash(i + vec2(0.0, 1.0)), d = skyHash(i + vec2(1.0, 1.0)); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }',
+        'float skyFbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { v += a * skyNoise(p); p = p * 2.03 + vec2(17.1, 9.2); a *= 0.5; } return v; }',
         'void main() {',
         '  vec3 d = normalize(vSkyDir);',
         '  float up = clamp(d.y, 0.0, 1.0);',
-        '  vec3 col = mix(uSkyHorizon, uSkyMid, smoothstep(0.0, 0.30, up));',
-        '  col = mix(col, uSkyZenith, smoothstep(0.24, 0.86, up));',
+        '  vec3 col = mix(uSkyHorizon, uSkyMid, smoothstep(0.0, 0.17, up));',
+        '  col = mix(col, uSkyZenith, smoothstep(0.18, 0.80, up));',
         '  float sd = max(dot(d, normalize(uSkySunDir)), 0.0);',
         '  col += uSkySunColor * (pow(sd, 28.0) * uSkySunGlow + pow(sd, 5.0) * uSkySunGlow * 0.22);',
-        '  col = mix(col, uSkyGround, smoothstep(0.02, -0.18, d.y));',
+        '  col += uSkySunColor * (0.035 * exp(-up * 20.0));',
+        // 구름은 지평선 위 얇은 하늘 띠(d.y 0.01~0.16 ≈ 화면 상단 — 야외 카메라 상단 시선 +6°)에서만 계산해 모바일도 가볍다.
+        '  if (uCloudAmt > 0.001 && d.y > 0.010 && d.y < 0.16) {',
+        '    float y = d.y + 0.10;',
+        '    vec2 cuv = d.xz / y * uCloudScale;',
+        '    cuv += uCloudWind * uCloudTime;',
+        '    float n1 = skyFbm(cuv);',
+        '    float n2 = skyNoise(cuv * 2.35 + vec2(4.2, 1.7) - uCloudWind * uCloudTime * 0.55);',
+        '    float dens = n1 * 0.80 + n2 * 0.20;',
+        '    float cov = smoothstep(uCloudAmt, uCloudAmt + 0.15, dens);',
+        '    float lit = smoothstep(uCloudAmt, uCloudAmt + 0.32, dens);',
+        '    vec3 ccol = mix(uCloudShade, uCloudLit, lit * 0.80 + 0.20);',
+        '    float hfade = smoothstep(0.012, 0.07, d.y);',
+        '    col = mix(col, ccol, cov * hfade * uCloudOpacity);',
+        '  }',
+        '  col = mix(col, uSkyGround, smoothstep(-0.01, -0.20, d.y));',
         '  gl_FragColor = vec4(col, 1.0);',
         '  #include <tonemapping_fragment>',
         '  #include <colorspace_fragment>',
@@ -855,7 +882,7 @@ export function createDungeon(canvas, opts = {}) {
     const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(120, 24, 12), skyMat);
     skyMesh.name = 'v47_sky_dome'; skyMesh.renderOrder = -1000; skyMesh.frustumCulled = false; skyMesh.visible = false;
     scene.add(skyMesh);
-    V47.sky = { mesh: skyMesh, material: skyMat };
+    V47.sky = { mesh: skyMesh, material: skyMat, clouds: true, cloudMeshName: 'v47_sky_dome_fbm_clouds' };
   } catch (e) { V47.sky = null; }
   try {
     V47.vignette = PostFxV47.createVignetteOverlay(THREE, { mode: 'calm', intensity: 0.5, alphaMax: 0.72, flashDecay: 0.5, lowHpThreshold: 0.35 });
@@ -1252,13 +1279,13 @@ export function createDungeon(canvas, opts = {}) {
       }
     } catch (e) { /* noop */ }
     let weather = 'clear', fade = 1.2, fog = null;
-    if (theme === 'village') { weather = 'mist'; fog = { fogDensity: 0.12, fogHeight: 1.6, fogColor: '#9fb2c4' }; }
+    if (theme === 'village') { weather = 'mist'; fog = { fogDensity: 0.10, fogHeight: 1.6, fogColor: '#bfe0f6' }; }
     else if (theme === 'field') {
       const bi = (cfg2 && Number.isFinite(cfg2.fieldBiome)) ? cfg2.fieldBiome : 0;
       weather = bi === 0 ? 'rain' : 'mist';
       fade = 1.4;
-      if (bi === 0) fog = { fogDensity: 0.30, fogHeight: 1.9 };
-      else fog = { fogDensity: 0.2, fogHeight: 1.8, fogColor: '#9fb2c4' };
+      if (bi === 0) fog = { fogDensity: 0.30, fogHeight: 1.9, fogColor: '#c2e0f4' };
+      else fog = { fogDensity: 0.18, fogHeight: 1.8, fogColor: '#bfe0f6' };
     } else if (theme === 'crypt' || theme === 'corridor') { weather = 'clear'; fade = 0.8; fog = { fogDensity: 0.06, fogHeight: 1.0 }; }
     if (V47.weather) {
       try { V47.weather.setFog({ fogColor: null, fogHeight: null, fogDensity: null }); } catch (e) { /* noop */ }
@@ -1278,11 +1305,13 @@ export function createDungeon(canvas, opts = {}) {
         else { V47.godray.group.position.set(0, V47_LAYER_Y.godray, 3.0); V47.godray.group.rotation.y = 0.25; }
       } catch (e) { /* noop */ }
     }
-    // 핫픽스 — 하늘: 마을·야외 필드만 표시(던전 실내는 어두운 지하 톤 유지). 필드는 바이옴 색에 맞춘다.
+    // v4.8.1 — 하늘: 마을·야외 필드만 표시(던전 실내는 어두운 지하 톤 유지). 마을·야외는 맑은 푸른 하늘 + FBM 구름 레이어.
     try {
       if (V47.sky) {
         const showSky = theme === 'village' || theme === 'field';
         V47.sky.mesh.visible = showSky;
+        // 야외 필드는 바이옴 자체 캔버스 스카이돔(skyDome) 대신 이 푸른 하늘 + 구름 스카이돔을 보여 준다(이중 스카이돔 제거).
+        if (fieldBiome && fieldBiome.group) { const bioSky = fieldBiome.group.getObjectByName('skyDome'); if (bioSky) bioSky.visible = !showSky; }
         if (showSky) {
           const bi = (cfg2 && Number.isFinite(cfg2.fieldBiome)) ? clamp(Math.round(cfg2.fieldBiome), 0, 2) : 0;
           const key = theme === 'village' ? 'village' : ('field' + bi);
@@ -1294,6 +1323,10 @@ export function createDungeon(canvas, opts = {}) {
           u.uSkySunColor.value.setHex(pal.sun);
           u.uSkySunDir.value.set(pal.sunDir[0], pal.sunDir[1], pal.sunDir[2]).normalize();
           u.uSkySunGlow.value = pal.glow;
+          u.uCloudAmt.value = pal.cloud || 0;
+          u.uCloudOpacity.value = pal.cloudOpacity || 0;
+          if (pal.cloudLit) u.uCloudLit.value.setHex(pal.cloudLit);
+          if (pal.cloudShade) u.uCloudShade.value.setHex(pal.cloudShade);
           V47.sky.mesh.position.copy(camera.position);
         } else V47.skyPreset = null;
       }
@@ -1366,6 +1399,8 @@ export function createDungeon(canvas, opts = {}) {
   /** v4.7 매 프레임 갱신 — 날씨·환경음·빛내림·비네팅·카메라쉐이크·풀/물·전투FX·블롭그림자 */
   function updateV47(dt) {
     const wx = playerObj.x * WORLD_SCALE, wz = playerObj.z * WORLD_SCALE;
+    // v4.8.1 — 구름 레이어 바람 드리프트(스카이돔 셰이더 uCloudTime = 애니메이션 시계)
+    if (V47.sky && V47.sky.mesh.visible) { try { V47.sky.material.uniforms.uCloudTime.value = animTime; } catch (e) { /* noop */ } }
     if (V47.weather) { try { V47.weather.update(dt, [wx, wz]); } catch (e) { /* noop */ } }
     if (V47.soundscape) { try { V47.soundscape.update(dt); } catch (e) { /* noop */ } }
     if (V47.godray) { try { V47.godray.update(animTime); } catch (e) { /* noop */ } }
@@ -2815,8 +2850,8 @@ export function createDungeon(canvas, opts = {}) {
       moon.color.setHex(0xbcd2ff); moon.intensity = 2.35; moon.position.set(-9, 21, -13);
       floorFill.color.setHex(0xffcf96); floorFill.intensity = 1.18; floorFill.position.set(7, 15, 15);
       playerLight.color.setHex(0xffd2a0); playerLight.distance = 16; playerLight.intensity = 2.35;
-      scene.fog.color.setHex(0x0c1422); scene.fog.density = 0.0026;
-      scene.background.setHex(0x070c18);
+      scene.fog.color.setHex(0xa4d2ea); scene.fog.density = 0.0024;
+      scene.background.setHex(0x8fc2e8);
       bloomCtl.strength = 0.58; bloomCtl.radius = 0.5; bloomCtl.threshold = 0.72;
       // 화면 전체를 덮던 Batch 4 볼류메트릭 안개 2장은 마을에서 끈다 — 원경 성벽 안개는 plaza 모듈이 얇게 담당
       if (shaderFx.fogGroup) shaderFx.fogGroup.visible = false;
@@ -6375,7 +6410,7 @@ export function createDungeon(canvas, opts = {}) {
         const parts = {}; let tris = 0;
         for (const k of Object.keys(villageAssets)) { const a = villageAssets[k]; if (a && a.stats && a.stats.tris) { parts[k] = Math.round(a.stats.tris); tris += a.stats.tris; } }
         const tw = villageAssets.town;
-        return { tier: DEVICE_TIER, mobile: MOBILE_TIER, buildMs: villageV4BuildMs, tris: Math.round(tris), parts, keys: Object.keys(villageAssets).filter((k) => !!villageAssets[k]), lights: villageV4Lights, night: VILLAGE_V4_NIGHT, fogVisible: false, townId: tw && tw.spec ? tw.spec.id : null, townSpec: tw && tw.spec ? tw.spec.title : null, townCounts: tw && tw.counts ? tw.counts : null, townStats: tw && tw.stats ? tw.stats : null, townLights: tw && tw.lights ? tw.lights.map((l) => ({ kind: l.kind, on: !!(l.light && l.light.visible), base: l.base })) : null, plazaCounts: tw && tw.counts ? tw.counts : null, plazaSpec: tw && tw.spec ? tw.spec.title : null, shrine: villageAssets.shrine && villageAssets.shrine.spec ? { id: villageAssets.shrine.spec.id, stats: villageAssets.shrine.stats, counts: villageAssets.shrine.counts, pos: [villageAssets.shrine.group.position.x, villageAssets.shrine.group.position.z], visible: villageAssets.shrine.group.visible, children: villageAssets.shrine.group.children.map(function (c) { return c.name + '|' + c.type + '|' + (c.visible ? 1 : 0) + '|' + (c.geometry ? c.geometry.attributes.position.count : 0); }) } : null, env: !!scene.environment, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, programs: renderer.info.programs ? renderer.info.programs.length : 0 } };
+        return { tier: DEVICE_TIER, mobile: MOBILE_TIER, buildMs: villageV4BuildMs, tris: Math.round(tris), parts, farRange: tw ? tw.farRange : null, keys: Object.keys(villageAssets).filter((k) => !!villageAssets[k]), lights: villageV4Lights, night: VILLAGE_V4_NIGHT, fogVisible: false, townId: tw && tw.spec ? tw.spec.id : null, townSpec: tw && tw.spec ? tw.spec.title : null, townCounts: tw && tw.counts ? tw.counts : null, townStats: tw && tw.stats ? tw.stats : null, townLights: tw && tw.lights ? tw.lights.map((l) => ({ kind: l.kind, on: !!(l.light && l.light.visible), base: l.base })) : null, plazaCounts: tw && tw.counts ? tw.counts : null, plazaSpec: tw && tw.spec ? tw.spec.title : null, shrine: villageAssets.shrine && villageAssets.shrine.spec ? { id: villageAssets.shrine.spec.id, stats: villageAssets.shrine.stats, counts: villageAssets.shrine.counts, pos: [villageAssets.shrine.group.position.x, villageAssets.shrine.group.position.z], visible: villageAssets.shrine.group.visible, children: villageAssets.shrine.group.children.map(function (c) { return c.name + '|' + c.type + '|' + (c.visible ? 1 : 0) + '|' + (c.geometry ? c.geometry.attributes.position.count : 0); }) } : null, env: !!scene.environment, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, programs: renderer.info.programs ? renderer.info.programs.length : 0 } };
       })() : null,
       fieldGate: fieldGate ? { x: fieldGate.x, z: fieldGate.z, r: fieldGate.r, near: !!fieldGate.near } : null,
       // v4.7 — DARK ENGINE v4.6/v4.7 통합 상태
@@ -6387,7 +6422,7 @@ export function createDungeon(canvas, opts = {}) {
             weather: V47.weather ? { preset: V47.weather.getWeather(), wet: V47.weather.getWetGround() } : null,
             soundscape: V47.soundscape ? (() => { const s = V47.soundscape.getState(); return { supported: s.supported, unlocked: s.unlocked, preset: s.preset, rain: s.mix.rain, wind: s.mix.wind }; })() : null,
             godray: V47.godray ? { preset: V47.godray.preset, intensity: V47.godray.getIntensity(), maxIntensity: (IS_IOS || MOBILE_TIER) ? 0.22 : 3, y: V47.godray.group.position.y, visible: V47.godray.group.visible, drawCalls: V47.godray.stats.drawCalls } : null,
-            sky: V47.sky ? { preset: V47.skyPreset, visible: !!V47.sky.mesh.visible, y: +V47.sky.mesh.position.y.toFixed(2) } : null,
+            sky: V47.sky ? { preset: V47.skyPreset, visible: !!V47.sky.mesh.visible, y: +V47.sky.mesh.position.y.toFixed(2), meshName: V47.sky.mesh.name, zenith: V47.sky.material.uniforms.uSkyZenith.value.getHexString(), mid: V47.sky.material.uniforms.uSkyMid.value.getHexString(), horizon: V47.sky.material.uniforms.uSkyHorizon.value.getHexString(), cloudAmt: +V47.sky.material.uniforms.uCloudAmt.value.toFixed(2), cloudOpacity: +V47.sky.material.uniforms.uCloudOpacity.value.toFixed(2), cloudTime: +V47.sky.material.uniforms.uCloudTime.value.toFixed(2), cloudScale: +V47.sky.material.uniforms.uCloudScale.value.toFixed(2), cloudMesh: V47.sky.cloudMeshName, cloudsInDome: !!V47.sky.clouds } : null,
             layersY: V47_LAYER_Y, blobYOffset: V47.blob && V47.blob.options ? V47.blob.options.yOffset : null, decalGroundY: V47_LAYER_Y.decal,
             waterY: V47.water.map((w) => +w.group.position.y.toFixed(3)),
             vignette: V47.vignette ? V47.vignette.getState() : null,

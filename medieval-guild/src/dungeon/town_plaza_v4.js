@@ -931,7 +931,7 @@ export function createGoddessShrine(opts = {}) {
    ═══════════════════════════════════════════════════════════════ */
 export const OUTER_SCENERY_SPEC = Object.freeze({
   id: 'outer_scenery_v4', title: '외곽 소나무·산악 톤',
-  parts: ['외곽 소나무 숲 (26그루 · 원추 잎층 3단)', '원경 산맥 2겹 실루엣 + 좌우 산등성이']
+  parts: ['외곽 소나무 숲 (26그루 · 원추 잎층 3단)', '원경 산맥 — 단색 실루엣 제거, town_v45 v4.8.1 FBM 리지 지형 링 3겹으로 대체']
 });
 
 export function createOuterScenery(opts = {}) {
@@ -981,34 +981,9 @@ export function createOuterScenery(opts = {}) {
   }
   pa.build(group, { prefix: 'Scenery' });
 
-  // ── mountain ridge silhouettes (jagged triangle strips) ──
-  function ridge(width, segs, peakMin, peakMax, seed, color, yBase) {
-    const r = rng32(seed);
-    const pos = [], idx = [];
-    const ys = [];
-    for (let i = 0; i <= segs; i++) {
-      const f = i / segs, env = 0.45 + 0.55 * Math.sin(f * Math.PI);
-      const peak = peakMin + (peakMax - peakMin) * (0.5 + 0.5 * Math.sin(i * 1.7 + seed)) * (0.55 + 0.45 * r());
-      ys.push(Math.max(0.5, peak * env + (r() - 0.5) * peakMax * 0.22));
-    }
-    for (let i = 0; i <= segs; i++) {
-      const x = -width / 2 + width * (i / segs);
-      pos.push(x, yBase, 0); pos.push(x, yBase + ys[i], 0);
-      if (i < segs) { const b = i * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-    const m = new THREE.MeshBasicMaterial({ color: color, side: THREE.DoubleSide, fog: true, toneMapped: false });
-    m.userData.ownMaterial = true;
-    const mesh = new THREE.Mesh(g, m); mesh.name = 'Scenery_MountainRidge'; mesh.frustumCulled = false;
-    return mesh;
-  }
+  // ── 원경 산맥 — v4.8.1: 단색 삼각 스트립 5겹(Scenery_MountainRidge) 제거. 원경 산맥은 town_v45 의
+  //    FBM 리지 지형 링 3겹(createFarMountainRange, 실제 높이장·법선·지형 셰이더)이 담당한다. ──
   const mountains = [];
-  { const r1 = ridge(240, 54, 5, 15, 111, 0x3b5270, -1.0); r1.position.set(-6, 0, -78); group.add(r1); mountains.push(r1); }
-  { const r2 = ridge(190, 46, 4, 10, 222, 0x2c4258, -1.0); r2.position.set(10, 0, -56); group.add(r2); mountains.push(r2); }
-  { const r3 = ridge(170, 36, 4, 11, 333, 0x31475f, -1.0); r3.rotation.y = Math.PI / 2.15; r3.position.set(58, 0, -20); group.add(r3); mountains.push(r3); }
-  { const r4 = ridge(170, 36, 4, 12, 444, 0x31475f, -1.0); r4.rotation.y = -Math.PI / 2.15; r4.position.set(-58, 0, -20); group.add(r4); mountains.push(r4); }
-  { const r5 = ridge(240, 40, 4, 11, 555, 0x2c4258, -1.0); r5.rotation.y = Math.PI; r5.position.set(0, 0, 60); group.add(r5); mountains.push(r5); }
 
   const stats = triStats(group);
   const handle = {

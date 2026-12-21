@@ -8,7 +8,7 @@
 //   · 소품  : 시안의 생활 소품 — 원형 분수(돌 우물 자리) · 철제 가로등 6 · 수레 3(박리 바퀴) · 통/상자/자루 · 장작 더미 · 천막+모닥불
 //             · 널빤지 울타리 · 무너진 석벽 · 잿빛 성문/웨이포인트 · 심연 규열 포탈(동쪽 룬석 아치)
 //   · 식생  : 브로콜리 구형 나무 제거 → town_v48_arden_kit 실사 참나무·소나무(비대칭 분기 줄기 + 절차 알파 잎 클러스터 카드) + 관목·바위
-//   · 외곽  : 북쪽 아르덴 성벽+감시탑(어스름 톤), 원경 숲 실루엣·산맥 레이어, 어스름한 하늘에 맞춘 안개/조명(PR #284 스카이돔과 자연스럽게 어울림)
+//   · 외곽  : 북쪽 아르덴 성벽+감시탑, 원경 산맥 3겹 — v4.8.1 FBM 리지 지형 링 + 암벽·침엽수림·봉우리 눈 하이라이트·원근 대기 안개 셰이더(푸른 하늘·흐르는 구름과 정합)
 // 편입: `import { createLargeTown } from './town_v45.js';`  const town = createLargeTown(); scene.add(town.group);
 //   매 프레임 town.update(t, dt);  주야 town.setNight(0..1);  정리 town.dispose();  async 준비 town.ready
 // ─────────────────────────────────────────────────────────────────────────
@@ -19,7 +19,7 @@ import {
   getTownMaterial, ownedCanvasTexture, disposeObject, radialGlowCanvas, flameCardCanvas, smokePuffCanvas,
   wetPuddleCanvas, leafClumpCanvas
 } from './town_core_v4.js';
-import { makeArdenPBRMat, ardenTile, createArdenTrees, loadArdenPBR } from './town_v48_arden_kit.js';
+import { makeArdenPBRMat, ardenTile, createArdenTrees, loadArdenPBR, createFarMountainRange } from './town_v48_arden_kit.js';
 
 /* ── 마을 배치 기준표(v4.5) — rules.js VILLAGE_FACILITIES·VILLAGE.obstacles 와 같은 수치 ──
    좌표: x 동(+)/서(−), z 남(+)/북(−). 카메라가 남동에서 북서를 바라보므로
@@ -74,7 +74,7 @@ export const TOWN_V45_SPEC = Object.freeze({
     '하프팀버 2층 주점/여관(교차 박공 다락창·현수 간판·측면 처마·통/상자) · 대장간 화덕집(열린 화덕 헛간) · 민가 6채(석조 기단·목재 X자 들보·경사 지붕·굴뚝 연기·호박색 창문)',
     '원형 돌 분수 · 철제 가로등 6(포인트 라이트 ×3) · 수레 3 · 통/상자/자루 · 장작 더미 · 천막+모닥불 쉼터',
     '잿빛 성문/웨이포인트 · 심연 규열 포탈(동쪽 룬석 아치) · 북쪽 아르덴 성벽+감시탑 · 곡선 울타리 · 무너진 석벽',
-    '실사 참나무·소나무 17그루(비대칭 분기 줄기 + 절차 알파 잎 카드) · 관목 · 바위 · 원경 숲/산맥 실루엣 · 어스름 안개'],
+    '실사 참나무·소나무 17그루(비대칭 분기 줄기 + 절차 알파 잎 카드) · 관목 · 바위 · 원경 산맥 3겹(FBM 리지 지형·암벽/침엽수림/눈 하이라이트·대기 안개) · 지면 안개'],
   textures: ['tex-v46 CC0 PBR(stone_slab_wet · rock_wall_broken · cobble_moss_ruin · ground_mud_gravel · forest_floor_leaves · dark_rock_volcanic · planks_old_oak · bark_oak_rough · roof_slate_medieval · metal_iron_rusty)', 'canvas(ashlar · plaster · oak · linen · clothCrimson · windowLit · water)'],
   buildings: 8, lamps: 6, trees: 17, puddles: 12, roads: 4, well: 1
 });
@@ -401,7 +401,7 @@ export function createLargeTown(opts = {}) {
   const glowGoldMat = ownSpriteMat({ name: 'v48_glowGold', map: glowTex, color: 0xffca7a, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   const glowBlueMat = ownSpriteMat({ name: 'v48_glowBlue', map: glowTex, color: 0x86c8ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   const glowForgeMat = ownSpriteMat({ name: 'v48_glowForge', map: glowTex, color: 0xff7a22, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const hazeMat = ownSpriteMat({ name: 'v48_haze', map: glowTex, color: 0x8ba4c4, transparent: true, opacity: 0.085, depthWrite: false, toneMapped: false });
+  const hazeMat = ownSpriteMat({ name: 'v48_haze', map: glowTex, color: 0xa8cce8, transparent: true, opacity: 0.085, depthWrite: false, toneMapped: false });
   const smokeTex = ownedCanvasTexture(smokePuffCanvas(128, 133), true);
   const smokeMat = ownSpriteMat({ name: 'v48_smoke', map: smokeTex, color: 0x9aa4b8, transparent: true, opacity: 0.30, depthWrite: false });
 
@@ -1344,35 +1344,16 @@ export function createLargeTown(opts = {}) {
     }
   }
 
-  /* ═══ 11b. 원경 레이어 — 어스름한 하늘 아래 숲·산맥 실루엣(안개와 어우러지는 톤) ═══ */
-  const farRidges = [];
+  /* ═══ 11b. 원경 산맥 v4.8.1 — FBM 리지 지형 링 3겹(near 숲 능선 → mid 산맥 → far 고봉) ═══
+     기존 단색 삼각 실루엣(TownV48_FarRidge)은 완전히 제거하고, 실제 높이장·법선을 가진 지형 셰이더 링으로 교체한다.
+     (암벽 절리·침엽수림 밴드·봉우리 눈 하이라이트·능선 웜 림·원근 대기 안개 — town_v48_arden_kit.createFarMountainRange) */
+  let farRange = null;
   {
-    function ridge(radius, segs, hMin, hMax, seed, color, yBase, jitterR) {
-      const R = rng32(seed);
-      const pos = [], idx = [];
-      for (let i = 0; i <= segs; i++) {
-        const a = (i / segs) * TAU;
-        const rr = radius + (R() - 0.5) * (jitterR || 3.0);
-        const env = 0.55 + 0.45 * Math.sin(i * 0.37 + seed);
-        const peak = lerp(hMin, hMax, R()) * env;
-        const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
-        pos.push(x, yBase, z); pos.push(x, yBase + peak, z);
-        if (i < segs) { const b = i * 2; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-      const m = new THREE.MeshBasicMaterial({ color: color, side: THREE.DoubleSide, fog: true, toneMapped: false });
-      m.userData.ownMaterial = true;
-      const mesh = new THREE.Mesh(g, m); mesh.name = 'TownV48_FarRidge'; mesh.frustumCulled = false; mesh.renderOrder = -5;
-      return mesh;
-    }
-    // 원형 숲 능선(가까운 어두운 침엽수 실루엣) → 더 먼 푸른 산맥
-    const r1 = ridge(50, 150, 5.5, 11.0, 7711, 0x15273a, -0.2, 2.2);
-    const r2 = ridge(63, 110, 9.0, 19.0, 7722, 0x1f3650, -0.3, 4.0);
-    const r3 = ridge(80, 90, 12.0, 26.0, 7733, 0x2a4765, -0.4, 5.0);
-    group.add(r1); group.add(r2); group.add(r3);
-    farRidges.push(r1, r2, r3);
-    // 낮은 지면 안개 스프라이트 — 어스름한 공기감(아주 은은)
+    try {
+      farRange = createFarMountainRange({ sunDir: [-0.35, 0.52, 0.78] });
+      group.add(farRange.group);
+    } catch (e) { farRange = null; }
+    // 낮은 지면 안개 스프라이트 — 푸른 하늘 아래 은은한 공기감
     const hazePts = [[-20, 0.8, -18, 16], [18, 0.8, -16, 18], [-24, 0.7, 6, 14], [22, 0.7, 8, 15], [0, 0.6, -20, 20], [-12, 0.6, 16, 14], [12, 0.6, 17, 14]];
     for (const h of hazePts) {
       const sp = new THREE.Sprite(hazeMat); sp.position.set(h[0], h[1], h[2]); sp.scale.set(h[3], h[3] * 0.5, 1); sp.renderOrder = 6; sp.name = 'TownV48_Haze';
@@ -1493,7 +1474,8 @@ export function createLargeTown(opts = {}) {
   const state = { night: 1 };
   let disposed = false;
   let sceneRef = null;
-  const FOG_COLOR = 0x16273c, FOG_DENSITY = 0.0028, BG_COLOR = 0x0b1828;
+  // v4.8.1 — 맑은 푸른 하늘(V47_SKY_PALETTES) 정합: 칙칙한 남색 안개 → 지평선의 밝은 푸른 안개
+  const FOG_COLOR = 0x9fd0ec, FOG_DENSITY = 0.0024, BG_COLOR = 0x7fc0ec;
   // 어스름한 밤톤에 맞춘 웅덩이 물감 — dungeon3d 가 마을에 하드코딩으로 깔는 V47 물웅덩이(고정 5곳)를
   // 푸른 반사·포말만 줄여 어두운 젖은 석판으로 녹인다(모듈·uniform 은 그대로, 색·세기만 완만하게 조정).
   function lin(hex) { const r = ((hex >> 16) & 255) / 255, g = ((hex >> 8) & 255) / 255, b = (hex & 255) / 255; return [Math.pow(r, 2.2), Math.pow(g, 2.2), Math.pow(b, 2.2)]; }
@@ -1603,6 +1585,7 @@ export function createLargeTown(opts = {}) {
       well: 1, portal: 1, gate: 1, carts: 3, chimneys: smokeEmitters.length, smokeSprites: smokeSprites.length
     },
     lights: lights,
+    farRange: farRange ? { spec: farRange.stats.specId, stats: farRange.stats, layers: farRange.layers, meshes: farRange.meshes.map(function (m) { return m.name; }) } : null,
     parts: { portal: portalGroup, gate: gateWaypointGroup, well: wellGroup },
     smokeSprites: smokeSprites, windowSprites: windowSprites,
     forest: forestStats || null,
