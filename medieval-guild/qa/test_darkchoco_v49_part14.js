@@ -9,6 +9,7 @@
 //  · ② CombatHitStopKnockbackV49 — 프리셋(light/default/heavy) · 옵션 fail-closed · CPU 미러(히트스탑 60~120ms clamp · 프레임률 무관 감쇠 · 스프링-댐퍼 넉백) ·
 //       hit() 3박자 · 히트스탑 표현 dt 동결 · 넉백 방향/복귀 · 림 플래시 감쇠 · 실제 r147 ShaderLib.standard/physical 주입 · 실 onBeforeCompile(2 uniform · 훅 체이닝 · 캐시 키 · basic 스킵 · 원복) · dispose
 //  · ③ DarkMuseEngineBridgeV49 — 블록 규약 검증 · pure/lifecycle 의미 · 결정론 프레임 루프 · 오류 fail-closed 격리 · dt 검증/clamp · dispose 멱등
+//       + deps 의존성 위상 정렬 초기화(resolveBlockInitOrder) · 정확한 역순 dispose · validateInitShutdownOrder(부모 선해제·중복·누락 fail-closed)
 //  · 통합: 다크초코 3D lifecycle 블록 + 다크뮤즈 pure 블록을 한 브리지에서 + 세 매니저 dispose 멱등
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -26,6 +27,7 @@ import V49, {
   createCombatHitFeel, CombatHitStopKnockbackV49,
   BRIDGE_ID, BRIDGE_VERSION, BRIDGE_KINDS, BRIDGE_RANGES, BRIDGE_CONTRACT_KEYS,
   normalizeBridgeOptions, validateModuleContract, defineBridgeBlock, snapshotPlain, deepFreeze,
+  resolveBlockInitOrder, validateInitShutdownOrder,
   createMuseBlockBridge, DarkMuseEngineBridgeV49,
 } from '../src/dungeon/darkchoco_dust_hitstop_bridge_v49.js';
 
@@ -70,6 +72,7 @@ check('default export carries all three builders + handles + mirrors', V49
   && V49.DungeonDustMotesLightV49 === DungeonDustMotesLightV49 && V49.CombatHitStopKnockbackV49 === CombatHitStopKnockbackV49 && V49.DarkMuseEngineBridgeV49 === DarkMuseEngineBridgeV49
   && V49.dustShaftAlphaCPU === dustShaftAlphaCPU && V49.dustMoteCPU === dustMoteCPU && V49.hitStopStepCPU === hitStopStepCPU && V49.knockbackStepCPU === knockbackStepCPU
   && V49.injectRimFragment === injectRimFragment && V49.validateModuleContract === validateModuleContract && V49.buildMoteField === buildMoteField
+  && V49.resolveBlockInitOrder === resolveBlockInitOrder && V49.validateInitShutdownOrder === validateInitShutdownOrder
   && V49.DUST_SHAFT_FRAGMENT_SHADER === DUST_SHAFT_FRAGMENT_SHADER && V49.RIM_SHADER_SOURCES === RIM_SHADER_SOURCES);
 check('brief name handles exist & wired', ['DungeonDustMotesLightV49', 'CombatHitStopKnockbackV49', 'DarkMuseEngineBridgeV49'].every((k) => V49[k] && Object.isFrozen(V49[k]) && typeof V49[k].create === 'function' && V49[k].id === k));
 check('DungeonDustMotesLightV49 handle', DungeonDustMotesLightV49.create === createDustMotesLight && DungeonDustMotesLightV49.defaults === DUST_DEFAULTS
@@ -82,7 +85,8 @@ check('CombatHitStopKnockbackV49 handle', CombatHitStopKnockbackV49.create === c
   && CombatHitStopKnockbackV49.programKey === RIM_PROGRAM_KEY && CombatHitStopKnockbackV49.hitStopMinMs === 60 && CombatHitStopKnockbackV49.hitStopMaxMs === 120);
 check('DarkMuseEngineBridgeV49 handle', DarkMuseEngineBridgeV49.create === createMuseBlockBridge && DarkMuseEngineBridgeV49.bridgeId === BRIDGE_ID
   && DarkMuseEngineBridgeV49.bridgeVersion === BRIDGE_VERSION && DarkMuseEngineBridgeV49.kinds === BRIDGE_KINDS && DarkMuseEngineBridgeV49.ranges === BRIDGE_RANGES
-  && DarkMuseEngineBridgeV49.contractKeys === BRIDGE_CONTRACT_KEYS && BRIDGE_ID === 'dark_muse_engine_bridge_v49' && BRIDGE_VERSION === '49.12.0');
+  && DarkMuseEngineBridgeV49.contractKeys === BRIDGE_CONTRACT_KEYS && BRIDGE_ID === 'dark_muse_engine_bridge_v49' && BRIDGE_VERSION === '49.12.0'
+  && DarkMuseEngineBridgeV49.resolveBlockInitOrder === resolveBlockInitOrder && DarkMuseEngineBridgeV49.validateInitShutdownOrder === validateInitShutdownOrder);
 check('constants deeply frozen', isFrozenDeep(DUST_PRESETS) && isFrozenDeep(DUST_DEFAULTS) && isFrozenDeep(DUST_RANGES) && isFrozenDeep(DUST_SHADER_SOURCES) && isFrozenDeep(DUST_ALL_UNIFORM_NAMES)
   && isFrozenDeep(HITFEEL_PRESETS) && isFrozenDeep(HITFEEL_DEFAULTS) && isFrozenDeep(HITFEEL_RANGES) && isFrozenDeep(RIM_SHADER_SOURCES) && isFrozenDeep(RIM_UNIFORM_NAMES)
   && isFrozenDeep(BRIDGE_RANGES) && isFrozenDeep(BRIDGE_KINDS) && isFrozenDeep(BRIDGE_CONTRACT_KEYS));
@@ -454,7 +458,9 @@ check('deepFreeze: 중첩 동결', (() => { const o = deepFreeze({ a: [1, { b: 2
 // bridge lifecycle
 const bridge = createMuseBlockBridge({ seed: 7 });
 check('bridge instance implements module contract (MODULE_ID/VERSION/kind/init/update/dispose)', bridge.MODULE_ID === 'dark_muse_engine_bridge_v49' && bridge.MODULE_VERSION === '49.12.0' && bridge.kind === 'lifecycle'
-  && typeof bridge.init === 'function' && typeof bridge.update === 'function' && typeof bridge.dispose === 'function' && typeof bridge.register === 'function' && bridge.options.seed === 7);
+  && typeof bridge.init === 'function' && typeof bridge.update === 'function' && typeof bridge.dispose === 'function' && typeof bridge.register === 'function'
+  && typeof bridge.registerBlock === 'function' && bridge.registerBlock === bridge.register
+  && typeof bridge.getInitOrder === 'function' && typeof bridge.getShutdownOrder === 'function' && bridge.options.seed === 7);
 check('bridge initial state: initialized false · disposed false · frame 0 · blocks 0', bridge.getState().initialized === false && bridge.getState().disposed === false && bridge.getState().frame === 0 && bridge.getState().blocks === 0);
 // pure block
 let pureInits = 0; let pureDisposes = 0; let pureCalls = 0; let pureSawFrozen = false;
@@ -582,6 +588,108 @@ bUn.init(); bUn.update(0.01);
 check('unregister lifecycle → dispose 정확히 1회 · 이후 bridge.dispose 가 다시 호출하지 않음', bUn.unregister('u_life') === true && unDisposes === 1 && bUn.list().length === 0);
 const repU = bUn.dispose(); bUn.dispose();
 check('dispose 후 unregister 된 블록 dispose 재호출 0 · 빈 리포트', unDisposes === 1 && repU.disposed === true && repU.blocks === 0);
+
+/* ════════════════════ 4-b. deps · 위상 정렬 초기화 · 정확한 역순 dispose · validateInitShutdownOrder ════════════════════ */
+// defineBridgeBlock deps 정규화
+check('defineBridgeBlock deps: 미지정 → 빈 동결 배열 · 지정 → 동결 사본', (() => {
+  const d0 = defineBridgeBlock(pureBlockDef);
+  const d1 = defineBridgeBlock(Object.assign({}, pureBlockDef, { MODULE_ID: 'dep_child', deps: ['dep_parent'] }));
+  return Object.isFrozen(d0.deps) && d0.deps.length === 0 && Object.isFrozen(d1.deps) && d1.deps.length === 1 && d1.deps[0] === 'dep_parent'
+    && Object.isFrozen(validateModuleContract(Object.assign({}, pureBlockDef, { deps: ['dep_parent'] })).deps);
+})());
+throwsType(() => defineBridgeBlock(Object.assign({}, pureBlockDef, { deps: 'nope' })), TypeError, 'defineBridgeBlock deps non-array → TypeError');
+throwsType(() => defineBridgeBlock(Object.assign({}, pureBlockDef, { deps: [1] })), TypeError, 'defineBridgeBlock deps non-string → TypeError');
+throwsType(() => defineBridgeBlock(Object.assign({}, pureBlockDef, { deps: ['Bad-Id'] })), TypeError, 'defineBridgeBlock deps bad id → TypeError');
+throwsType(() => defineBridgeBlock(Object.assign({}, pureBlockDef, { deps: ['constructor'] })), TypeError, 'defineBridgeBlock deps forbidden key → TypeError');
+throwsType(() => defineBridgeBlock(Object.assign({}, pureBlockDef, { deps: ['same_dep', 'same_dep'] })), TypeError, 'defineBridgeBlock deps 중복 → TypeError');
+throwsType(() => defineBridgeBlock(Object.assign({}, pureBlockDef, { deps: ['darkmuse_pulse'] })), TypeError, 'defineBridgeBlock deps 자기 참조 → TypeError');
+
+// resolveBlockInitOrder — 위상 정렬 · 결정론 · 순환/미등록 거부
+check('resolveBlockInitOrder: deps 위상 정렬(입력 역순이어도 부모→자식) · 동결 · 결정론', (() => {
+  const defs = [{ MODULE_ID: 'ord_leaf', deps: ['ord_mid'] }, { MODULE_ID: 'ord_mid', deps: ['ord_root'] }, { MODULE_ID: 'ord_root' }];
+  const o1 = resolveBlockInitOrder(defs);
+  const o2 = resolveBlockInitOrder(defs);
+  return Object.isFrozen(o1) && JSON.stringify(Array.from(o1)) === '["ord_root","ord_mid","ord_leaf"]' && JSON.stringify(Array.from(o1)) === JSON.stringify(Array.from(o2))
+    && o1.indexOf('ord_root') < o1.indexOf('ord_mid') && o1.indexOf('ord_mid') < o1.indexOf('ord_leaf');
+})());
+check('resolveBlockInitOrder: 독립 형제는 입력/등록 순서로 결정론 tie-break', (() => {
+  const o = resolveBlockInitOrder([{ MODULE_ID: 'sib_root' }, { MODULE_ID: 'sib_b' }, { MODULE_ID: 'sib_a', deps: ['sib_root'] }]);
+  return JSON.stringify(Array.from(o)) === '["sib_root","sib_b","sib_a"]';
+})());
+throwsType(() => resolveBlockInitOrder([{ MODULE_ID: 'cyc_a', deps: ['cyc_b'] }, { MODULE_ID: 'cyc_b', deps: ['cyc_a'] }]), Error, 'resolveBlockInitOrder 순환 의존성 → fail-closed Error');
+throwsType(() => resolveBlockInitOrder([{ MODULE_ID: 'miss_child', deps: ['ghost_parent'] }]), Error, 'resolveBlockInitOrder 미등록 의존성 → fail-closed Error');
+throwsType(() => resolveBlockInitOrder([{ MODULE_ID: 'dup_id' }, { MODULE_ID: 'dup_id' }]), Error, 'resolveBlockInitOrder 중복 MODULE_ID → Error');
+throwsType(() => resolveBlockInitOrder('nope'), TypeError, 'resolveBlockInitOrder non-array → TypeError');
+
+// validateInitShutdownOrder (pure validator)
+const V_OK = validateInitShutdownOrder(['p_root', 'p_mid', 'p_leaf'], ['p_leaf', 'p_mid', 'p_root'], { p_mid: ['p_root'], p_leaf: ['p_mid'] });
+check('validateInitShutdownOrder: 정확한 역순 → ok true · errors 0 · expectedShutdownOrder · 동결', V_OK.ok === true && V_OK.errors.length === 0
+  && JSON.stringify(Array.from(V_OK.expectedShutdownOrder)) === '["p_leaf","p_mid","p_root"]' && Object.isFrozen(V_OK) && Object.isFrozen(V_OK.errors));
+const V_OK_MAP = validateInitShutdownOrder(['p_root', 'p_mid', 'p_leaf'], ['p_leaf', 'p_mid', 'p_root'], new Map([['p_mid', ['p_root']], ['p_leaf', ['p_mid']]]));
+check('validateInitShutdownOrder: depsById Map 허용 · 생략 시에도 정확한 역순 판정', V_OK_MAP.ok === true
+  && validateInitShutdownOrder(['n_a', 'n_b'], ['n_b', 'n_a']).ok === true && validateInitShutdownOrder(['n_a', 'n_b'], ['n_a', 'n_b']).ok === false);
+const V_PF = validateInitShutdownOrder(['p_root', 'p_mid', 'p_leaf'], ['p_root', 'p_mid', 'p_leaf'], { p_mid: ['p_root'], p_leaf: ['p_mid'] });
+check('validateInitShutdownOrder: 부모 선해제 → ok false · shutdown-order-violation · not-reverse', V_PF.ok === false
+  && V_PF.errors.some((e) => e.code === 'shutdown-order-violation' && e.moduleId === 'p_mid') && V_PF.errors.some((e) => e.code === 'not-reverse'));
+const V_SIB = validateInitShutdownOrder(['s_root', 's_a', 's_b'], ['s_a', 's_root', 's_b'], { s_a: ['s_root'], s_b: ['s_root'] });
+check('validateInitShutdownOrder: 형제 중 부모 선해제(s_root 가 s_b 보다 먼저) → shutdown-order-violation', V_SIB.ok === false
+  && V_SIB.errors.some((e) => e.code === 'shutdown-order-violation' && e.moduleId === 's_b') && V_SIB.errors.some((e) => e.code === 'not-reverse'));
+const V_DUP = validateInitShutdownOrder(['d_a', 'd_b'], ['d_b', 'd_b', 'd_a'], null);
+check('validateInitShutdownOrder: 종료 중복 → duplicate-shutdown', V_DUP.ok === false && V_DUP.errors.some((e) => e.code === 'duplicate-shutdown' && e.moduleId === 'd_b'));
+const V_MISS = validateInitShutdownOrder(['m_a', 'm_b'], ['m_a'], null);
+check('validateInitShutdownOrder: 종료 누락 → missing-shutdown', V_MISS.ok === false && V_MISS.errors.some((e) => e.code === 'missing-shutdown' && e.moduleId === 'm_b'));
+const V_UNK = validateInitShutdownOrder(['u_a'], ['u_a', 'u_ghost'], null);
+check('validateInitShutdownOrder: 미등록 모듈 종료 → unknown-shutdown', V_UNK.ok === false && V_UNK.errors.some((e) => e.code === 'unknown-shutdown' && e.moduleId === 'u_ghost'));
+const V_DUP_INIT = validateInitShutdownOrder(['i_a', 'i_a'], ['i_a'], null);
+check('validateInitShutdownOrder: 초기화 중복 → duplicate-init', V_DUP_INIT.ok === false && V_DUP_INIT.errors.some((e) => e.code === 'duplicate-init'));
+const V_IO = validateInitShutdownOrder(['o_child', 'o_parent'], ['o_parent', 'o_child'], { o_child: ['o_parent'] });
+check('validateInitShutdownOrder: 초기화 순서 위반(자식이 부모보다 먼저) → init-order-violation + shutdown-order-violation', V_IO.ok === false
+  && V_IO.errors.some((e) => e.code === 'init-order-violation' && e.moduleId === 'o_child')
+  && V_IO.errors.some((e) => e.code === 'shutdown-order-violation' && e.moduleId === 'o_child'));
+const V_MDEP = validateInitShutdownOrder(['x_child'], ['x_child'], { x_child: ['ghost_parent'] });
+check('validateInitShutdownOrder: depsById 에 미등록 의존성 → missing-dep', V_MDEP.ok === false && V_MDEP.errors.some((e) => e.code === 'missing-dep' && e.moduleId === 'x_child'));
+throwsType(() => validateInitShutdownOrder('nope', [], null), TypeError, 'validateInitShutdownOrder initOrder non-array → TypeError');
+throwsType(() => validateInitShutdownOrder([], 'nope', null), TypeError, 'validateInitShutdownOrder shutdownOrder non-array → TypeError');
+throwsType(() => validateInitShutdownOrder(['Bad-Id'], [], null), TypeError, 'validateInitShutdownOrder bad id → TypeError');
+throwsType(() => validateInitShutdownOrder([], [], 7), TypeError, 'validateInitShutdownOrder depsById type → TypeError');
+
+// bridge deps: 미등록 의존성 거부 · 위상 정렬 초기화 순서 · 역순 dispose · unregister 가드
+const bDep = createMuseBlockBridge({ seed: 5 });
+const depEvents = [];
+throwsType(() => bDep.register(defineBridgeBlock({ MODULE_ID: 'orphan_child', MODULE_VERSION: '1.0.0', kind: 'lifecycle', deps: ['missing_parent'], init() { depEvents.push('init:orphan_child'); return {}; }, update() {}, dispose() { depEvents.push('dispose:orphan_child'); } })), Error, 'bridge: 미등록 의존성 블록 등록 → fail-closed Error');
+check('bridge: 미등록 의존성 거부 후 상태 불변(블록 0 · rejects 1 · list 빈 배열)', bDep.has('orphan_child') === false && bDep.list().length === 0 && bDep.getStats().rejects === 1 && bDep.getInitOrder().length === 0);
+const regRoot = bDep.registerBlock(defineBridgeBlock({ MODULE_ID: 'dep_root', MODULE_VERSION: '1.0.0', kind: 'lifecycle', init() { depEvents.push('init:dep_root'); return { root: true }; }, update() {}, dispose() { depEvents.push('dispose:dep_root'); } }));
+const regMid = bDep.register(defineBridgeBlock({ MODULE_ID: 'dep_mid', MODULE_VERSION: '1.0.0', kind: 'lifecycle', deps: ['dep_root'], init() { depEvents.push('init:dep_mid'); return { mid: true }; }, update() {}, dispose() { depEvents.push('dispose:dep_mid'); } }));
+const regLeaf = bDep.register(defineBridgeBlock({ MODULE_ID: 'dep_leaf', MODULE_VERSION: '1.0.0', kind: 'lifecycle', deps: ['dep_mid'], init() { depEvents.push('init:dep_leaf'); return { leaf: true }; }, update() {}, dispose() { depEvents.push('dispose:dep_leaf'); } }));
+const regSide = bDep.register(defineBridgeBlock({ MODULE_ID: 'dep_side', MODULE_VERSION: '1.0.0', kind: 'pure', init() { depEvents.push('init:dep_side'); }, update() { return { ok: 1 }; }, dispose() { depEvents.push('dispose:dep_side'); } }));
+check('bridge registerBlock: deps 반환·getBlock deps·list 위상 정렬 순서(root→mid→leaf→side)', regRoot.deps.length === 0 && JSON.stringify(Array.from(regMid.deps)) === '["dep_root"]'
+  && JSON.stringify(Array.from(regLeaf.deps)) === '["dep_mid"]' && JSON.stringify(Array.from(bDep.getBlock('dep_leaf').deps)) === '["dep_mid"]' && regSide.deps.length === 0
+  && JSON.stringify(Array.from(bDep.list())) === '["dep_root","dep_mid","dep_leaf","dep_side"]'
+  && JSON.stringify(Array.from(bDep.getShutdownOrder())) === '["dep_side","dep_leaf","dep_mid","dep_root"]');
+const depInitRep = bDep.init();
+check('bridge init: 의존 순서대로 init 호출(부모→자식, side 는 등록 순서) · ok true', depInitRep.ok === true && depInitRep.blocks === 4
+  && JSON.stringify(depEvents) === '["init:dep_root","init:dep_mid","init:dep_leaf","init:dep_side"]');
+check('bridge unregister: 자식 의존 남은 부모(dep_root) 거부 · 오류 기록 · rejects 증가', bDep.unregister('dep_root') === false && bDep.has('dep_root') === true
+  && bDep.getErrors().some((e) => e.moduleId === 'dep_root' && e.phase === 'unregister') && bDep.getStats().rejects === 2);
+check('bridge unregister: 자식(dep_leaf) 먼저 해제 → dispose 1회 · 이후 순서 재계산(root→mid→side)', bDep.unregister('dep_leaf') === true && bDep.has('dep_leaf') === false
+  && depEvents[depEvents.length - 1] === 'dispose:dep_leaf' && JSON.stringify(Array.from(bDep.getInitOrder())) === '["dep_root","dep_mid","dep_side"]');
+const depRep = bDep.dispose(); const depRep2 = bDep.dispose();
+check('bridge dispose: 정확한 역순(dep_side→dep_mid→dep_root) · orderValid true · 리포트 initOrder/shutdownOrder', depRep.disposed === true && depRep === depRep2 && depRep.blocks === 3 && depRep.errors === 0 && depRep.orderValid === true
+  && JSON.stringify(Array.from(depRep.initOrder)) === '["dep_root","dep_mid","dep_side"]' && JSON.stringify(Array.from(depRep.shutdownOrder)) === '["dep_side","dep_mid","dep_root"]'
+  && JSON.stringify(depEvents) === '["init:dep_root","init:dep_mid","init:dep_leaf","init:dep_side","dispose:dep_leaf","dispose:dep_side","dispose:dep_mid","dispose:dep_root"]'
+  && validateInitShutdownOrder(depRep.initOrder, depRep.shutdownOrder, { dep_mid: ['dep_root'] }).ok === true);
+check('bridge dispose: 부모(dep_root)보다 자식(dep_mid)이 먼저 dispose · 각 블록 dispose 1회', depEvents.filter((e) => e === 'dispose:dep_mid').length === 1 && depEvents.filter((e) => e === 'dispose:dep_root').length === 1
+  && depEvents.indexOf('dispose:dep_mid') < depEvents.indexOf('dispose:dep_root') && depEvents.indexOf('dispose:dep_side') < depEvents.indexOf('dispose:dep_root'));
+
+// 이미 init 된 브리지에 나중 등록한 의존 블록도 초기화 순서 유지 · 역순 해제
+const bLate = createMuseBlockBridge();
+const lateEvents = [];
+bLate.register(defineBridgeBlock({ MODULE_ID: 'late_root', MODULE_VERSION: '1.0.0', kind: 'lifecycle', init() { lateEvents.push('init:late_root'); return {}; }, update() {}, dispose() { lateEvents.push('dispose:late_root'); } }));
+bLate.init();
+bLate.register(defineBridgeBlock({ MODULE_ID: 'late_child', MODULE_VERSION: '1.0.0', kind: 'lifecycle', deps: ['late_root'], init() { lateEvents.push('init:late_child'); return {}; }, update() {}, dispose() { lateEvents.push('dispose:late_child'); } }));
+const lateRep = bLate.dispose();
+check('bridge: init 후 등록한 의존 블록 즉시 init(부모 init 후 child) · dispose 역순(child→root)', JSON.stringify(lateEvents) === '["init:late_root","init:late_child","dispose:late_child","dispose:late_root"]'
+  && JSON.stringify(Array.from(lateRep.shutdownOrder)) === '["late_child","late_root"]' && lateRep.orderValid === true);
 
 /* ════════════════════ 5. 통합 — 두 엔진 블록 + 세 매니저 ════════════════════ */
 function runIntegratedDemo() {

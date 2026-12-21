@@ -65,9 +65,13 @@
 //      knockbackNormalizeDir · knockbackImpulseCPU · knockbackStepCPU · injectRimFragment.
 //
 //  ■ ③ DarkMuseEngineBridgeV49 — createMuseBlockBridge(opts) — 다크솔트 엔진(다크초코 3D + 다크뮤즈 블록 공장) 통합 어댑터
-//    · 블록 규약: { MODULE_ID, MODULE_VERSION, kind:'pure'|'lifecycle', init(ctx), update(dt, state), dispose() }.
+//    · 블록 규약: { MODULE_ID, MODULE_VERSION, kind:'pure'|'lifecycle', init(ctx), update(dt, state), dispose(), deps? }.
 //      validateModuleContract / defineBridgeBlock 로 검증·동결한다(MODULE_ID ^[a-z][a-z0-9_]*$ · prototype 키 금지 ·
-//      MODULE_VERSION ^\d+\.\d+\.\d+$ · 다섯 필드 전부 필수).
+//      MODULE_VERSION ^\d+\.\d+\.\d+$ · 다섯 필드 전부 필수 · 선택 deps: 의존 모듈 ID 배열(중복·자기 참조·형식 위반 TypeError)).
+//      - deps 는 등록 시점에 반드시 이미 등록돼 있어야 한다(미등록 의존성은 fail-closed Error).
+//      - 초기화 순서는 deps 를 위상 정렬(resolveBlockInitOrder)로 고정한다 — 의존 부모가 항상 자식보다 먼저 init/update.
+//      - dispose()/unregister 는 초기화 순서의 정확한 역순(자식 먼저 → 부모 나중)으로 dispose() 를 1회씩 호출한다(멱등).
+//      - 부모 선해제·중복·누락은 validateInitShutdownOrder 로 fail-closed 검증한다.
 //      - kind 'pure'      : 무상태 결정론 블록. 브리지가 매 프레임 동결(freeze)한 입력 스냅샷
 //                           { frame, time, dt, seed, input } 을 update(dt, snapshot) 로 넘기고 반환값(plain data)을 결과로 수집.
 //                           입력을 건드리면(동결 객체 변조) 예외 → fail-closed 격리.
@@ -75,19 +79,22 @@
 //                           unregister/bridge.dispose 시 dispose() 를 정확히 1회 호출(브리지 dispose 는 멱등).
 //    · createMuseBlockBridge(opts?) — 옵션(fail-closed): id · maxBlocks(기본 32 · 1~128) · dtClamp(0.25 · 0.01~0.5) ·
 //      maxErrors(16 · 1~64) · seed(0) · name. 시간은 외부에서 주는 dt 로만 흘러 결정론적이다(벽시계/Math.random 없음).
-//    · 결정론적 프레임 루프: 등록 순서(order)대로 블록을 실행한다.
-//      register(def) → 검증·중복(MODULE_ID)·상한(maxBlocks) 거부 · 이미 init 된 브리지면 즉시 initBlock.
+//    · 결정론적 프레임 루프: 위상 정렬로 고정된 초기화 순서(order)대로 블록을 실행한다(동순위는 등록 순서).
+//      register(def) / registerBlock(def) → 검증·중복(MODULE_ID)·상한(maxBlocks)·미등록 의존성·순환 거부(fail-closed) ·
+//      이미 init 된 브리지면 즉시 initBlock.
 //      init(ctx?) → 아직 초기화 안 된 블록들의 init(ctx) 를 1회 호출(멱등 · ctx 는 동결 스냅샷).
 //      update(dt, state?) → dt 검증(비유한·음수 → fail-closed { ok:false, reason:'invalid-dt' } · 프레임 미증가) ·
 //        dt > dtClamp 면 잘라쓰고 dtClamped:true 기록 · 블록별 try/catch 로 오류 시 해당 블록만 격리(quarantined)하고
 //        나머지 블록은 계속 실행. 결과: { ok:true, frame, time, dt, dtClamped, results:{ moduleId: snapshot }, ran, errors }.
-//      unregister(id) → dispose() 1회 호출 후 제거 · setEnabled(id, bool) · has(id) · list() · getBlock(id) ·
-//      getErrors() · getState() · getStats() · dispose() → 멱등 리포트.
+//      unregister(id) → dispose() 1회 호출 후 제거(자식 의존 블록이 남아 있으면 fail-closed 거부) · setEnabled(id, bool) ·
+//      has(id) · list() · getInitOrder() · getShutdownOrder() · getBlock(id) · getErrors() · getState() · getStats() ·
+//      dispose() → 초기화 순서의 정확한 역순으로 해제 후 멱등 리포트(initOrder · shutdownOrder · orderValid 포함).
 //    · 브리지 자신도 같은 규약을 구현한다: MODULE_ID='dark_muse_engine_bridge_v49' · MODULE_VERSION='49.12.0' ·
 //      kind:'lifecycle' · init(ctx) · update(dt, state) · dispose(). 오류 fail-closed · dispose 멱등.
-//    · 런타임: register · unregister · init · update · dispose · has · list · setEnabled · getBlock · getErrors ·
-//      getState · getStats · stats.
-//    · 순수 함수: validateModuleContract · defineBridgeBlock · normalizeBridgeOptions · snapshotPlain · deepFreeze.
+//    · 런타임: register · registerBlock · unregister · init · update · dispose · has · list · getInitOrder · getShutdownOrder ·
+//      setEnabled · getBlock · getErrors · getState · getStats · stats.
+//    · 순수 함수: validateModuleContract · defineBridgeBlock · resolveBlockInitOrder · validateInitShutdownOrder ·
+//      normalizeBridgeOptions · snapshotPlain · deepFreeze.
 //
 //  · 검증: qa/test_darkchoco_v49_part14.js (Node · 실제 r147 three.min.js) · qa/lint_modules.py
 //          qa/v49_part14_preview.html + qa/smoke_darkchoco_v49_part14.py (Playwright WebGL2 실렌더)
@@ -1119,7 +1126,26 @@ export function deepFreeze(value) {
   return value;
 }
 
-/** 블록 규약 검증 — { MODULE_ID, MODULE_VERSION, kind, init, update, dispose }. 위반 시 TypeError. 메타 키는 허용. */
+const BRIDGE_EMPTY_DEPS = Object.freeze([]);
+
+/** 블록 의존 목록 deps 정규화 — 배열 · ^[a-z][a-z0-9_]*$ · 중복 금지 · 자기 참조 금지(fail-closed TypeError). */
+function normalizeBlockDeps(raw, selfId, label) {
+  if (raw === undefined) return BRIDGE_EMPTY_DEPS;
+  if (!Array.isArray(raw)) throw new TypeError(label + ': deps 는 배열이어야 합니다');
+  if (raw.length > 64) throw new TypeError(label + ': deps 길이 초과');
+  const out = [];
+  for (const dep of raw) {
+    if (typeof dep !== 'string' || dep.length > 64 || !BRIDGE_ID_RE.test(dep) || FORBIDDEN_KEYS.indexOf(dep) >= 0) {
+      throw new TypeError(label + ': deps 항목은 ^[a-z][a-z0-9_]*$ MODULE_ID 문자열이어야 합니다');
+    }
+    if (selfId !== undefined && dep === selfId) throw new TypeError(label + ': 자기 자신을 deps 에 넣을 수 없습니다 ' + dep);
+    if (out.indexOf(dep) >= 0) throw new TypeError(label + ': deps 중복 ' + dep);
+    out.push(dep);
+  }
+  return Object.freeze(out);
+}
+
+/** 블록 규약 검증 — { MODULE_ID, MODULE_VERSION, kind, init, update, dispose, deps? }. 위반 시 TypeError. 메타 키는 허용. */
 export function validateModuleContract(def) {
   const label = 'DarkMuseEngineBridgeV49';
   if (!isPlainObject(def)) throw new TypeError(label + ': 모듈 정의는 객체여야 합니다');
@@ -1137,13 +1163,146 @@ export function validateModuleContract(def) {
   for (const fn of ['init', 'update', 'dispose']) {
     if (typeof def[fn] !== 'function') throw new TypeError(label + ': ' + fn + ' 는 함수여야 합니다');
   }
-  return Object.freeze({ MODULE_ID: def.MODULE_ID, MODULE_VERSION: def.MODULE_VERSION, kind: def.kind });
+  const deps = normalizeBlockDeps(def.deps, def.MODULE_ID, label);
+  return Object.freeze({ MODULE_ID: def.MODULE_ID, MODULE_VERSION: def.MODULE_VERSION, kind: def.kind, deps });
 }
 
-/** 블록 정의를 검증하고 동결 사본으로 반환한다. */
+/** 블록 정의를 검증하고 동결 사본으로 반환한다(deps 도 정규화·동결 복사). */
 export function defineBridgeBlock(def) {
-  validateModuleContract(def);
-  return Object.freeze(Object.assign({}, def));
+  const c = validateModuleContract(def);
+  const copy = Object.assign({}, def);
+  copy.deps = c.deps;
+  return Object.freeze(copy);
+}
+
+/**
+ * 의존 목록 deps 로 초기화 순서를 위상 정렬한다(동순위는 입력/등록 순서로 결정론 고정).
+ * 순환 의존성·미등록 의존성·중복 MODULE_ID 는 fail-closed Error.
+ * @param {Array<{MODULE_ID:string, deps?:string[]}>} defs
+ * @returns {ReadonlyArray<string>} 초기화 순서(부모 → 자식)
+ */
+export function resolveBlockInitOrder(defs) {
+  const label = 'DarkMuseEngineBridgeV49.resolveBlockInitOrder';
+  if (!Array.isArray(defs)) throw new TypeError(label + ': 정의 배열이어야 합니다');
+  const ids = [];
+  const indexOfId = new Map();
+  const depsOf = new Map();
+  for (const d of defs) {
+    if (!isPlainObject(d) || Array.isArray(d)) throw new TypeError(label + ': 각 정의는 객체여야 합니다');
+    const id = d.MODULE_ID;
+    if (typeof id !== 'string' || id.length > 64 || !BRIDGE_ID_RE.test(id) || FORBIDDEN_KEYS.indexOf(id) >= 0) {
+      throw new TypeError(label + ': MODULE_ID 는 ^[a-z][a-z0-9_]*$ 문자열이어야 합니다');
+    }
+    if (indexOfId.has(id)) throw new Error(label + ': 중복 MODULE_ID ' + id);
+    depsOf.set(id, normalizeBlockDeps(d.deps, id, label));
+    indexOfId.set(id, ids.length);
+    ids.push(id);
+  }
+  for (const id of ids) {
+    for (const dep of depsOf.get(id)) {
+      if (!indexOfId.has(dep)) throw new Error(label + ': 미등록 의존성 ' + dep + ' (← ' + id + ')');
+    }
+  }
+  const indeg = new Map();
+  const dependents = new Map();
+  for (const id of ids) { indeg.set(id, depsOf.get(id).length); dependents.set(id, []); }
+  for (const id of ids) {
+    for (const dep of depsOf.get(id)) dependents.get(dep).push(id);
+  }
+  const ready = ids.filter((id) => indeg.get(id) === 0);
+  const out = [];
+  while (ready.length > 0) {
+    ready.sort((a, b) => indexOfId.get(a) - indexOfId.get(b));
+    const id = ready.shift();
+    out.push(id);
+    for (const child of dependents.get(id)) {
+      indeg.set(child, indeg.get(child) - 1);
+      if (indeg.get(child) === 0) ready.push(child);
+    }
+  }
+  if (out.length !== ids.length) throw new Error(label + ': 순환 의존성 감지 (fail-closed)');
+  return Object.freeze(out);
+}
+
+/**
+ * 초기화 순서·종료 순서 검증 — 부모 선해제·중복·누락을 fail-closed 로 판정한다.
+ *   initOrder     : 고정된 초기화 순서(의존성 부모 → 자식)
+ *   shutdownOrder : 실제 dispose() 호출 순서(initOrder 의 정확한 역순: 자식 → 부모)
+ *   depsById?     : 모듈별 의존 목록(Map 또는 plain object) — 주어지면 의존 순서 위반도 판정
+ * 반환: { ok, errors:[{ code, moduleId, message }], initOrder, shutdownOrder, expectedShutdownOrder } (모두 동결)
+ */
+export function validateInitShutdownOrder(initOrder, shutdownOrder, depsById) {
+  const label = 'DarkMuseEngineBridgeV49.validateInitShutdownOrder';
+  if (!Array.isArray(initOrder)) throw new TypeError(label + ': initOrder 는 배열이어야 합니다');
+  if (!Array.isArray(shutdownOrder)) throw new TypeError(label + ': shutdownOrder 는 배열이어야 합니다');
+  const validId = (id) => typeof id === 'string' && id.length <= 64 && BRIDGE_ID_RE.test(id) && FORBIDDEN_KEYS.indexOf(id) < 0;
+  for (const id of initOrder) {
+    if (!validId(id)) throw new TypeError(label + ': initOrder 항목은 ^[a-z][a-z0-9_]*$ 문자열이어야 합니다');
+  }
+  for (const id of shutdownOrder) {
+    if (!validId(id)) throw new TypeError(label + ': shutdownOrder 항목은 ^[a-z][a-z0-9_]*$ 문자열이어야 합니다');
+  }
+  const errs = [];
+  const addErr = (code, moduleId, message) => { errs.push(Object.freeze({ code, moduleId: moduleId === undefined || moduleId === null ? null : moduleId, message })); };
+  const initIndex = new Map();
+  const initSeen = new Map();
+  for (let i = 0; i < initOrder.length; i += 1) {
+    const id = initOrder[i];
+    if (initSeen.has(id)) addErr('duplicate-init', id, label + ': initOrder 중복 ' + id);
+    else initIndex.set(id, i);
+    initSeen.set(id, (initSeen.get(id) || 0) + 1);
+  }
+  const shutIndex = new Map();
+  const shutSeen = new Map();
+  for (let i = 0; i < shutdownOrder.length; i += 1) {
+    const id = shutdownOrder[i];
+    if (shutSeen.has(id)) addErr('duplicate-shutdown', id, label + ': shutdownOrder 중복 ' + id);
+    else shutIndex.set(id, i);
+    shutSeen.set(id, (shutSeen.get(id) || 0) + 1);
+  }
+  for (const id of initOrder) {
+    if (!shutSeen.has(id)) addErr('missing-shutdown', id, label + ': shutdownOrder 누락 ' + id);
+  }
+  for (const id of shutdownOrder) {
+    if (!initSeen.has(id)) addErr('unknown-shutdown', id, label + ': initOrder 에 없는 모듈 ' + id);
+  }
+  let exactReverse = initOrder.length === shutdownOrder.length;
+  if (exactReverse) {
+    for (let i = 0; i < initOrder.length; i += 1) {
+      if (shutdownOrder[i] !== initOrder[initOrder.length - 1 - i]) { exactReverse = false; break; }
+    }
+  }
+  if (!exactReverse && errs.length === 0) {
+    addErr('not-reverse', null, label + ': shutdownOrder 가 initOrder 의 정확한 역순이 아닙니다');
+  }
+  if (depsById !== undefined && depsById !== null) {
+    let getDeps;
+    if (depsById instanceof Map) getDeps = (id) => depsById.get(id);
+    else if (isPlainObject(depsById)) getDeps = (id) => (hasOwn(depsById, id) ? depsById[id] : undefined);
+    else throw new TypeError(label + ': depsById 는 Map 또는 plain object 여야 합니다');
+    for (const id of initOrder) {
+      const raw = getDeps(id);
+      if (raw === undefined) continue;
+      const deps = normalizeBlockDeps(raw, id, label);
+      for (const dep of deps) {
+        if (!initIndex.has(dep)) {
+          addErr('missing-dep', id, label + ': 미등록 의존성 ' + dep + ' (← ' + id + ')');
+          continue;
+        }
+        if (initIndex.get(dep) > initIndex.get(id)) addErr('init-order-violation', id, label + ': ' + id + ' 이(가) 의존 ' + dep + ' 보다 먼저 초기화됐습니다');
+        if (shutIndex.has(id) && shutIndex.has(dep) && shutIndex.get(id) > shutIndex.get(dep)) {
+          addErr('shutdown-order-violation', id, label + ': 부모 선해제 — ' + dep + ' 이(가) ' + id + ' 보다 먼저 dispose 됐습니다');
+        }
+      }
+    }
+  }
+  return Object.freeze({
+    ok: errs.length === 0,
+    errors: Object.freeze(errs.slice()),
+    initOrder: Object.freeze(initOrder.slice()),
+    shutdownOrder: Object.freeze(shutdownOrder.slice()),
+    expectedShutdownOrder: Object.freeze(initOrder.slice().reverse()),
+  });
 }
 
 /** 브리지 옵션 정규화 — fail-closed. */
@@ -1170,8 +1329,8 @@ export function normalizeBridgeOptions(opts) {
 export function createMuseBlockBridge(opts) {
   const label = 'DarkMuseEngineBridgeV49';
   const o = normalizeBridgeOptions(opts);
-  const blocks = new Map(); // MODULE_ID → rec
-  let order = []; // 등록 순서(결정론)
+  const blocks = new Map(); // MODULE_ID → rec (Map 삽입 순서 = 등록 순서 · 위상 정렬 동순위 기준)
+  let order = []; // 위상 정렬로 고정된 초기화 순서(부모 → 자식)
   let initialized = false;
   let disposed = false;
   let frame = 0;
@@ -1241,16 +1400,24 @@ export function createMuseBlockBridge(opts) {
     try { c = validateModuleContract(def); } catch (e) { rejects += 1; throw e; }
     if (blocks.has(c.MODULE_ID)) { rejects += 1; throw new Error(label + ': 중복 MODULE_ID ' + c.MODULE_ID); }
     if (blocks.size >= o.maxBlocks) { rejects += 1; throw new RangeError(label + ': 최대 블록 수 ' + o.maxBlocks + ' 초과'); }
+    for (const dep of c.deps) {
+      if (!blocks.has(dep)) { rejects += 1; throw new Error(label + ': 미등록 의존성 ' + dep + ' (← ' + c.MODULE_ID + ')'); }
+    }
+    const entries = [];
+    for (const r of blocks.values()) entries.push({ MODULE_ID: r.id, deps: r.deps });
+    entries.push({ MODULE_ID: c.MODULE_ID, deps: c.deps });
+    let nextOrder;
+    try { nextOrder = resolveBlockInitOrder(entries); } catch (e) { rejects += 1; throw e; }
     const rec = {
-      id: c.MODULE_ID, version: c.MODULE_VERSION, kind: c.kind, def,
+      id: c.MODULE_ID, version: c.MODULE_VERSION, kind: c.kind, def, deps: c.deps,
       initialized: false, enabled: true, quarantined: false, disposed: false,
       state: undefined, lastResult: null, updates: 0, errors: 0,
     };
     blocks.set(rec.id, rec);
-    order.push(rec.id);
+    order = Array.from(nextOrder);
     registrations += 1;
     if (initialized) initBlock(rec);
-    return Object.freeze({ ok: !rec.quarantined, moduleId: rec.id, kind: rec.kind, version: rec.version });
+    return Object.freeze({ ok: !rec.quarantined, moduleId: rec.id, kind: rec.kind, version: rec.version, deps: rec.deps });
   }
   function disposeBlock(rec) {
     if (rec.disposed) return true;
@@ -1268,9 +1435,18 @@ export function createMuseBlockBridge(opts) {
     if (disposed) return false;
     const rec = blocks.get(id);
     if (!rec) return false;
+    for (const r of blocks.values()) {
+      if (r.id !== id && r.deps.indexOf(id) >= 0) {
+        rejects += 1;
+        recordError(rec, 'unregister', new Error(label + ': 의존 블록 ' + r.id + ' 이(가) 남아 있어 ' + id + ' 을(를) 해제할 수 없습니다'));
+        return false;
+      }
+    }
     disposeBlock(rec);
     blocks.delete(id);
-    order = order.filter((x) => x !== id);
+    const remaining = [];
+    for (const r of blocks.values()) remaining.push({ MODULE_ID: r.id, deps: r.deps });
+    order = Array.from(resolveBlockInitOrder(remaining));
     return true;
   }
   function update(dt, state) {
@@ -1329,6 +1505,8 @@ export function createMuseBlockBridge(opts) {
   }
   function has(id) { return blocks.has(id); }
   function list() { return Object.freeze(order.slice()); }
+  function getInitOrder() { return Object.freeze(order.slice()); }
+  function getShutdownOrder() { return Object.freeze(order.slice().reverse()); }
   function setEnabled(id, flag) {
     if (disposed || typeof flag !== 'boolean') return false;
     const rec = blocks.get(id);
@@ -1340,7 +1518,7 @@ export function createMuseBlockBridge(opts) {
     const rec = blocks.get(id);
     if (!rec) return null;
     return Object.freeze({
-      moduleId: rec.id, version: rec.version, kind: rec.kind, initialized: rec.initialized, enabled: rec.enabled,
+      moduleId: rec.id, version: rec.version, kind: rec.kind, deps: rec.deps, initialized: rec.initialized, enabled: rec.enabled,
       quarantined: rec.quarantined, disposed: rec.disposed, updates: rec.updates, errors: rec.errors, lastResult: rec.lastResult,
     });
   }
@@ -1367,11 +1545,33 @@ export function createMuseBlockBridge(opts) {
   }
   function dispose() {
     if (report) return report;
+    const initOrder = order.slice();
+    const planned = initOrder.slice().reverse();
+    const depsById = new Map();
+    for (const id of initOrder) {
+      const r = blocks.get(id);
+      if (r) depsById.set(id, r.deps);
+    }
+    const check = validateInitShutdownOrder(initOrder, planned, depsById);
+    if (!check.ok) {
+      for (const e of check.errors) {
+        errors.push(Object.freeze({ frame, moduleId: e.moduleId, phase: 'dispose-order', message: String(e.message).slice(0, 240) }));
+      }
+      while (errors.length > o.maxErrors) errors.shift();
+      disposed = true;
+      report = Object.freeze({
+        disposed: true, kind: 'dark_muse_engine_bridge', id: o.id, blocks: 0, errors: check.errors.length,
+        frames: frame, updates: updatesTotal, initOrder: Object.freeze(initOrder), shutdownOrder: Object.freeze([]), orderValid: false,
+      });
+      return report;
+    }
     let disposedBlocks = 0;
     let disposeErrors = 0;
-    for (const id of order) {
+    const executed = [];
+    for (const id of planned) {
       const rec = blocks.get(id);
       if (!rec) continue;
+      executed.push(id);
       if (!rec.disposed) {
         if (disposeBlock(rec)) disposedBlocks += 1;
         else disposeErrors += 1;
@@ -1381,6 +1581,7 @@ export function createMuseBlockBridge(opts) {
     report = Object.freeze({
       disposed: true, kind: 'dark_muse_engine_bridge', id: o.id, blocks: disposedBlocks,
       errors: disposeErrors, frames: frame, updates: updatesTotal,
+      initOrder: Object.freeze(initOrder), shutdownOrder: Object.freeze(executed), orderValid: true,
     });
     return report;
   }
@@ -1388,7 +1589,8 @@ export function createMuseBlockBridge(opts) {
   return {
     MODULE_ID: BRIDGE_ID, MODULE_VERSION: BRIDGE_VERSION, kind: 'lifecycle',
     name: o.name, options: o,
-    init, update, dispose, register, unregister, has, list, setEnabled, getBlock, getErrors, getState, getStats,
+    init, update, dispose, register, registerBlock: register, unregister, has, list, getInitOrder, getShutdownOrder,
+    setEnabled, getBlock, getErrors, getState, getStats,
     get stats() { return getStats(); },
   };
 }
@@ -1411,6 +1613,7 @@ export const CombatHitStopKnockbackV49 = Object.freeze({
 export const DarkMuseEngineBridgeV49 = Object.freeze({
   id: 'DarkMuseEngineBridgeV49', create: createMuseBlockBridge, bridgeId: BRIDGE_ID, bridgeVersion: BRIDGE_VERSION,
   kinds: BRIDGE_KINDS, ranges: BRIDGE_RANGES, contractKeys: BRIDGE_CONTRACT_KEYS,
+  resolveBlockInitOrder, validateInitShutdownOrder,
 });
 
 const DEFAULT_EXPORT = Object.freeze({
@@ -1427,5 +1630,6 @@ const DEFAULT_EXPORT = Object.freeze({
   dustHashCPU, dustNoiseCPU, dustFbmCPU, dustShaftAlphaCPU, dustMoteSeedCPU, dustMoteCPU, buildMoteField,
   hitStopResolveMsCPU, hitStopRequestCPU, hitStopStepCPU, knockbackNormalizeDir, knockbackImpulseCPU, knockbackStepCPU, injectRimFragment,
   validateModuleContract, defineBridgeBlock, snapshotPlain, deepFreeze,
+  resolveBlockInitOrder, validateInitShutdownOrder,
 });
 export default DEFAULT_EXPORT;
