@@ -114,10 +114,129 @@ export const SHIELD_STYLES = Object.freeze({
   legendary: Object.freeze({ grade: 'legendary', kind: 'gold', name: '황금 카이트 실드', en: 'GOLDEN KITE SHIELD' }),
 });
 
-export function shieldStyleOf(gear, cls) {
+/* ── v83 다종 장비 모양 선택표 (QQQ1~4 모양 + GG2 무기팩2) ────────────────────
+ *  · id/이름으로 실제 QQQ 모양을 고르고, 새 카탈로그 id 는 접두(dg_v83_*)로 즉시 찾는다.
+ *  · 3D 블록 ID 는 `v83_<slot>_<shape>` — gear_variety_v83.js 가 같은 규칙으로 등록한다. */
+export const V83_SHAPES = Object.freeze({
+  helm: Object.freeze(['leather_hood', 'iron_pot_helm', 'viking_horn_helm', 'sanctuary_visor_helm', 'rune_circlet', 'legendary_crown']),
+  armor: Object.freeze(['traveler_cloth', 'leather_vest', 'chainmail', 'arden_plate', 'rune_light', 'sanctuary_gold']),
+  shield: Object.freeze(['round_wooden', 'iron_rim_buckler', 'infantry_tower', 'sanctuary_kite', 'spiked_rune', 'immortal_aegis']),
+  gloves: Object.freeze(['gloves_cloth', 'gloves_leather', 'gloves_steel_gauntlet', 'gloves_rune_gauntlet']),
+  boots: Object.freeze(['boots_cloth', 'boots_leather', 'boots_steel_greaves', 'boots_rune_greaves']),
+  weapon: Object.freeze(['hellfire_axe', 'frost_scythe', 'holy_light_mace', 'dark_crossbow', 'lightning_staff', 'blood_pact_twin_swords']),
+});
+
+/** 방패 6종 (QQQ3 shield_shapes_v49) — 등급·구성 연동 자동 방패. stats 는 표시용 능력치. */
+export const SHIELD_STYLE_V83 = Object.freeze({
+  round_wooden: Object.freeze({ shapeId: 'round_wooden', grade: 'common', tier: 'common', kind: 'wood', name: '원형 나무방패', en: 'ROUND WOODEN SHIELD', stats: Object.freeze({ def: 2 }) }),
+  iron_rim_buckler: Object.freeze({ shapeId: 'iron_rim_buckler', grade: 'rare', tier: 'rare', kind: 'steel', name: '철테 버클러', en: 'IRON-RIM BUCKLER', stats: Object.freeze({ def: 4, crit: 0.02 }) }),
+  infantry_tower: Object.freeze({ shapeId: 'infantry_tower', grade: 'rare', tier: 'rare', kind: 'steel', name: '보병 타워실드', en: 'INFANTRY TOWER SHIELD', stats: Object.freeze({ def: 6, hp: 15 }) }),
+  sanctuary_kite: Object.freeze({ shapeId: 'sanctuary_kite', grade: 'rare', tier: 'epic', kind: 'steel', name: '성소 카이트 실드', en: 'SANCTUARY KITE SHIELD', stats: Object.freeze({ def: 7, hp: 20, mp: 5 }) }),
+  spiked_rune: Object.freeze({ shapeId: 'spiked_rune', grade: 'rare', tier: 'epic', kind: 'steel', name: '가시 룬 방패', en: 'SPIKED RUNE SHIELD', stats: Object.freeze({ def: 6, atk: 2, crit: 0.03 }) }),
+  immortal_aegis: Object.freeze({ shapeId: 'immortal_aegis', grade: 'legendary', tier: 'legendary', kind: 'gold', name: '불멸의 아이기스', en: 'IMMORTAL AEGIS', stats: Object.freeze({ def: 10, hp: 40, mp: 15, crit: 0.03 }) }),
+});
+
+function shapeText(gear) { return textOf(gear); }
+function idAfter(gear, prefix) {
+  const id = str(gear && gear.id);
+  return id.startsWith(prefix) ? id.slice(prefix.length) : '';
+}
+
+/** 투구 → QQQ1 모양 id (6종). */
+export function helmShapeOf(gear) {
+  const pre = idAfter(gear, 'dg_v83_helm_'); if (pre && V83_SHAPES.helm.includes(pre)) return pre;
+  const t = shapeText(gear);
+  if (/legendary_crown|왕관|crown/.test(t)) return 'legendary_crown';
+  if (/rune_circlet|서클릿|circlet/.test(t)) return 'rune_circlet';
+  if (/sanctuary_visor|바이저|visor|기사단|dawnlord/.test(t)) return 'sanctuary_visor_helm';
+  if (/viking_horn|뿔|horned|수호 투구/.test(t)) return 'viking_horn_helm';
+  if (/iron_pot|냄비|pot_helm/.test(t)) return 'iron_pot_helm';
+  if (/leather_hood|두건|후드|hood|cowl|coif/.test(t)) return 'leather_hood';
+  const g = normalizeGrade(gear && gear.grade);
+  return g === 'legendary' ? 'legendary_crown' : g === 'rare' ? 'sanctuary_visor_helm' : 'iron_pot_helm';
+}
+
+/** 갑옷 → QQQ2 모양 id (6종). */
+export function armorShapeOf(gear) {
+  const pre = idAfter(gear, 'dg_v83_armor_'); if (pre && V83_SHAPES.armor.includes(pre)) return pre;
+  const t = shapeText(gear);
+  if (/sanctuary_gold|성소 황금|gilded|황금 흉갑/.test(t)) return 'sanctuary_gold';
+  if (/rune_light|룬 경갑|rune.alloy/.test(t)) return 'rune_light';
+  const g0 = normalizeGrade(gear && gear.grade);
+  if (g0 === 'legendary') return 'sanctuary_gold';
+  if (/arden_plate|아르덴 판금|판금 흉갑|그림자판|\.plate|plate/.test(t)) return 'arden_plate';
+  if (/chainmail|사슬|chain|비늘갑옷/.test(t)) return 'chainmail';
+  if (/leather|가죽|vest|jerkin/.test(t)) return 'leather_vest';
+  if (/cloth|천옷|tunic|robe|로브|linen|silk|비단/.test(t)) return 'traveler_cloth';
+  const g = normalizeGrade(gear && gear.grade);
+  return g === 'rare' ? 'arden_plate' : 'leather_vest';
+}
+
+/** 장갑 → QQQ4 모양 id (4종). */
+export function glovesShapeOf(gear) {
+  const pre = idAfter(gear, 'dg_v83_'); if (pre && V83_SHAPES.gloves.includes(pre)) return pre;
+  const t = shapeText(gear);
+  if (/gloves_rune|룬 건틀릿|rune_gauntlet|손아귀|grip/.test(t)) return 'gloves_rune_gauntlet';
+  if (/gloves_steel|강철 건틀릿|steel_gauntlet|건틀릿|gauntlet|pauldron|그림자판/.test(t)) return 'gloves_steel_gauntlet';
+  if (/gloves_cloth|천 장갑|cloth/.test(t)) return 'gloves_cloth';
+  if (/gloves_leather|가죽|leather/.test(t)) return 'gloves_leather';
+  const g = normalizeGrade(gear && gear.grade);
+  return g === 'legendary' ? 'gloves_rune_gauntlet' : g === 'rare' ? 'gloves_steel_gauntlet' : 'gloves_leather';
+}
+
+/** 장화 → QQQ4 모양 id (4종). */
+export function bootsShapeOf(gear) {
+  const pre = idAfter(gear, 'dg_v83_'); if (pre && V83_SHAPES.boots.includes(pre)) return pre;
+  const t = shapeText(gear);
+  if (/boots_rune|룬 그리브|rune_greaves|군화|war_boots/.test(t)) return 'boots_rune_greaves';
+  if (/boots_steel|강철 그리브|steel_greaves|그리브|greaves|striders|발걸음/.test(t)) return 'boots_steel_greaves';
+  if (/boots_cloth|천 장화|cloth/.test(t)) return 'boots_cloth';
+  if (/boots_leather|가죽|leather|장화|boots/.test(t)) return 'boots_leather';
+  const g = normalizeGrade(gear && gear.grade);
+  return g === 'legendary' ? 'boots_rune_greaves' : g === 'rare' ? 'boots_steel_greaves' : 'boots_leather';
+}
+
+/** 무기 → GG2 무기팩2 모양 id (6종). 해당 없으면 null(기존 v48/GD2 무기 블록 유지). */
+export function weaponShapeOf(gear) {
+  const pre = idAfter(gear, 'dg_v83_w_'); if (pre && V83_SHAPES.weapon.includes(pre)) return pre;
+  const t = shapeText(gear);
+  if (/hellfire_axe|지옥불 도끼/.test(t)) return 'hellfire_axe';
+  if (/frost_scythe|서리 낫/.test(t)) return 'frost_scythe';
+  if (/holy_light_mace|성광 철퇴/.test(t)) return 'holy_light_mace';
+  if (/dark_crossbow|암흑 석궁/.test(t)) return 'dark_crossbow';
+  if (/lightning_staff|번개 지팡이/.test(t)) return 'lightning_staff';
+  if (/blood_pact_twin_swords|혈맹 쌍검/.test(t)) return 'blood_pact_twin_swords';
+  return null;
+}
+
+/** 무기 2손/방패 억제 여부 (무기팩2 정책). */
+export function weaponSuppressesShield(gear) {
+  const sh = weaponShapeOf(gear);
+  return sh === 'hellfire_axe' || sh === 'frost_scythe' || sh === 'dark_crossbow' || sh === 'blood_pact_twin_swords';
+}
+
+/** 등급·구성 연동 자동 방패 → QQQ3 방패 모양 id. */
+export function autoShieldShapeOf(gear, cls) {
   const base = String(cls || '').trim().toLowerCase();
   const best = maxEquippedGrade(gear) || 'common';
-  const style = SHIELD_STYLES[best] || SHIELD_STYLES.common;
+  if (best === 'legendary') return 'immortal_aegis';
+  if (best === 'rare') {
+    const armorId = str(gear && gear.armor && gear.armor.id);
+    const weaponId = str(gear && gear.weapon && gear.weapon.id);
+    const helmId = str(gear && gear.helmet && gear.helmet.id);
+    if (/rune/.test(armorId) || /staff|dagger|twin/.test(weaponId)) return 'spiked_rune';
+    if (/arden|plate|chain/.test(armorId)) return 'infantry_tower';
+    if (/sanctuary|visor|crown/.test(helmId)) return 'sanctuary_kite';
+    return 'iron_rim_buckler';
+  }
+  if (base === 'knight') return 'iron_rim_buckler';
+  return 'round_wooden';
+}
+
+export function shieldStyleOf(gear, cls) {
+  const base = String(cls || '').trim().toLowerCase();
+  const shapeId = autoShieldShapeOf(gear, cls);
+  const style = SHIELD_STYLE_V83[shapeId] || SHIELD_STYLE_V83.round_wooden;
   return Object.freeze({ ...style, baseClass: base, auto: true, active: base === 'warrior' || base === 'knight' });
 }
 
@@ -136,4 +255,5 @@ export default {
   BAG_HERO_GEAR_SLOTS, BAG_RING_SLOTS_8, GEAR_GRADE_TIER, GEAR_GRADE_ORDER, GEAR_GRADE_STYLE, SHIELD_STYLES,
   normalizeGrade, gradeTier, gradeStyleOf, maxEquippedGrade, normalizeGearEntry, normalizeBagGear,
   weaponKindOf, helmetKindOf, armorKindOf, shieldStyleOf, bagGearSignature,
+  V83_SHAPES, SHIELD_STYLE_V83, helmShapeOf, armorShapeOf, glovesShapeOf, bootsShapeOf, weaponShapeOf, weaponSuppressesShield, autoShieldShapeOf,
 };

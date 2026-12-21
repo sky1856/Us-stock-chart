@@ -55,7 +55,7 @@ const rngValue = (rng) => {
 
 /* ── 심연 장비 6슬롯 (무기·투구·갑옷·장갑·반지·부츠) ───────────── */
 // stats: atk(공격력) def(방어력) hp(생명력) mp(마나) crit(치명타 확률 0~1) speed(이동 속도)
-export const DUNGEON_GEAR = Object.freeze([
+const DUNGEON_GEAR_BASE = Object.freeze([
   // 일반 — 스켈레톤이 흘리는 묘지 장비
   { id: 'dg_c_sword', slot: 'weapon', grade: 'common', name: '녹슨 철검', en: 'RUSTED IRON SWORD', stats: { atk: 4 } },
   { id: 'dg_c_helm', slot: 'helmet', grade: 'common', name: '묘지 순찰 투구', en: 'CRYPT WARDEN HELM', stats: { def: 1, hp: 8 } },
@@ -81,7 +81,59 @@ export const DUNGEON_GEAR = Object.freeze([
   { id: 'dg_l_treads', slot: 'boots', grade: 'legendary', name: '심연의 군화', en: 'ABYSSAL WARBOOTS', stats: { def: 5, hp: 30, speed: 0.9 } },
 ].map((it) => Object.freeze({ ...it, stats: Object.freeze({ ...it.stats }) })));
 
+/* ── v83 다종 3D 장비 (QQQ1~4 모양 6·6·4·4 + 무기팩2 6종) — 같은 슬롯·등급이라도 능력치가 다르다 ──
+ *  · 모양 ↔ id 는 bag_hero_gear_presets.shapeOf 계열이 id/이름 접두로 찾고, 실제 3D 블록은
+ *    gear_variety_v83.js 가 QQQ 데이터(투구·갑옷·방패·장갑/장화)와 무기팩2 파츠로 만든다.
+ *  · 등급 어휘는 본편 3등급(common/rare/legendary)으로 매핑: QQQ uncommon→common, epic→rare. */
+export const DUNGEON_GEAR_V83 = Object.freeze([
+  // 투구 6종 (QQQ1 helm_shapes_v49)
+  { id: 'dg_v83_helm_leather_hood', slot: 'helmet', grade: 'common', name: '가죽 두건', en: 'LEATHER HOOD', stats: { def: 1, hp: 10, speed: 0.2 } },
+  { id: 'dg_v83_helm_iron_pot', slot: 'helmet', grade: 'common', name: '철제 냄비투구', en: 'IRON POT HELM', stats: { def: 3, hp: 6 } },
+  { id: 'dg_v83_helm_viking_horn', slot: 'helmet', grade: 'rare', name: '바이킹 뿔투구', en: 'VIKING HORN HELM', stats: { def: 5, hp: 16, atk: 2 } },
+  { id: 'dg_v83_helm_sanctuary_visor', slot: 'helmet', grade: 'rare', name: '성소 바이저 헬름', en: 'SANCTUARY VISOR HELM', stats: { def: 7, hp: 22, mp: 6 } },
+  { id: 'dg_v83_helm_rune_circlet', slot: 'helmet', grade: 'rare', name: '룬 서클릿', en: 'RUNE CIRCLET', stats: { def: 2, mp: 20, crit: 0.03 } },
+  { id: 'dg_v83_helm_legendary_crown', slot: 'helmet', grade: 'legendary', name: '전설 왕관', en: 'LEGENDARY CROWN', stats: { def: 10, hp: 40, mp: 20, crit: 0.02 } },
+  // 갑옷 6종 (QQQ2 armor_shapes_v49)
+  { id: 'dg_v83_armor_traveler_cloth', slot: 'armor', grade: 'common', name: '여행자 천옷', en: 'TRAVELER CLOTH', stats: { def: 2, hp: 8, speed: 0.4 } },
+  { id: 'dg_v83_armor_leather_vest', slot: 'armor', grade: 'common', name: '가죽 조끼', en: 'LEATHER VEST', stats: { def: 5, hp: 10, atk: 1 } },
+  { id: 'dg_v83_armor_chainmail', slot: 'armor', grade: 'rare', name: '사슬 갑옷', en: 'CHAINMAIL', stats: { def: 10, hp: 24, mp: 5 } },
+  { id: 'dg_v83_armor_arden_plate', slot: 'armor', grade: 'rare', name: '아르덴 판금', en: 'ARDEN PLATE', stats: { def: 12, hp: 34 } },
+  { id: 'dg_v83_armor_rune_light', slot: 'armor', grade: 'rare', name: '룬 경갑', en: 'RUNE LIGHT ARMOR', stats: { def: 9, hp: 20, mp: 16, crit: 0.03 } },
+  { id: 'dg_v83_armor_sanctuary_gold', slot: 'armor', grade: 'legendary', name: '성소 황금 흉갑', en: 'SANCTUARY GOLDEN CUIRASS', stats: { def: 17, hp: 70, mp: 15, crit: 0.02 } },
+  // 장갑 4종 (QQQ4 boots_gloves_shapes_v49)
+  { id: 'dg_v83_gloves_cloth', slot: 'gloves', grade: 'common', name: '천 장갑', en: 'CLOTH GLOVES', stats: { atk: 1, crit: 0.01 } },
+  { id: 'dg_v83_gloves_leather', slot: 'gloves', grade: 'rare', name: '가죽 장갑', en: 'LEATHER GLOVES', stats: { atk: 3, def: 1 } },
+  { id: 'dg_v83_gloves_steel_gauntlet', slot: 'gloves', grade: 'rare', name: '강철 건틀릿', en: 'STEEL GAUNTLET', stats: { atk: 4, def: 4, crit: 0.03 } },
+  { id: 'dg_v83_gloves_rune_gauntlet', slot: 'gloves', grade: 'legendary', name: '전설 룬 건틀릿', en: 'RUNE GAUNTLET', stats: { atk: 8, def: 5, mp: 20, crit: 0.05 } },
+  // 장화 4종 (QQQ4 boots_gloves_shapes_v49)
+  { id: 'dg_v83_boots_cloth', slot: 'boots', grade: 'common', name: '천 장화', en: 'CLOTH BOOTS', stats: { def: 1, speed: 0.4 } },
+  { id: 'dg_v83_boots_leather', slot: 'boots', grade: 'rare', name: '가죽 장화', en: 'LEATHER BOOTS', stats: { def: 2, hp: 10, speed: 0.6 } },
+  { id: 'dg_v83_boots_steel_greaves', slot: 'boots', grade: 'rare', name: '강철 그리브', en: 'STEEL GREAVES', stats: { def: 5, hp: 20, speed: 0.3 } },
+  { id: 'dg_v83_boots_rune_greaves', slot: 'boots', grade: 'legendary', name: '전설 룬 그리브', en: 'RUNE GREAVES', stats: { def: 6, hp: 35, mp: 10, speed: 1.0 } },
+  // 무기 6종 (GG2 items_3d_weapons_pack2)
+  { id: 'dg_v83_w_hellfire_axe', slot: 'weapon', grade: 'rare', name: '지옥불 도끼', en: 'HELLFIRE AXE', stats: { atk: 13, hp: 12, crit: 0.03 } },
+  { id: 'dg_v83_w_frost_scythe', slot: 'weapon', grade: 'rare', name: '서리 낫', en: 'FROST SCYTHE', stats: { atk: 12, mp: 10, crit: 0.06 } },
+  { id: 'dg_v83_w_holy_light_mace', slot: 'weapon', grade: 'rare', name: '성광 철퇴', en: 'HOLY LIGHT MACE', stats: { atk: 10, def: 3, hp: 10, mp: 6 } },
+  { id: 'dg_v83_w_dark_crossbow', slot: 'weapon', grade: 'rare', name: '암흑 석궁', en: 'DARK CROSSBOW', stats: { atk: 12, crit: 0.07 } },
+  { id: 'dg_v83_w_lightning_staff', slot: 'weapon', grade: 'legendary', name: '번개 지팡이', en: 'LIGHTNING STAFF', stats: { atk: 18, mp: 30, crit: 0.06 } },
+  { id: 'dg_v83_w_blood_pact_twin_swords', slot: 'weapon', grade: 'legendary', name: '혈맹 쌍검', en: 'BLOOD PACT TWIN SWORDS', stats: { atk: 19, crit: 0.10, speed: 0.6 } },
+].map((it) => Object.freeze({ ...it, stats: Object.freeze({ ...it.stats }) })));
+
+/* 방패 6종 (QQQ3 shield_shapes_v49) — 본편 저장 슬롯은 6부위(방패 슬롯 없음)라 장착 저장 대상이 아니라
+ *  가방 8부위의 '방패' 표시 칸·3D 영웅 자동 방패가 등급·구성에 맞춰 고르는 표시용 카탈로그다. */
+export const DUNGEON_SHIELD_GEAR_V83 = Object.freeze([
+  { id: 'round_wooden', slot: 'shield', grade: 'common', name: '원형 나무방패', en: 'ROUND WOODEN SHIELD', stats: { def: 2 } },
+  { id: 'iron_rim_buckler', slot: 'shield', grade: 'rare', name: '철테 버클러', en: 'IRON-RIM BUCKLER', stats: { def: 4, crit: 0.02 } },
+  { id: 'infantry_tower', slot: 'shield', grade: 'rare', name: '보병 타워실드', en: 'INFANTRY TOWER SHIELD', stats: { def: 6, hp: 15 } },
+  { id: 'sanctuary_kite', slot: 'shield', grade: 'rare', name: '성소 카이트 실드', en: 'SANCTUARY KITE SHIELD', stats: { def: 7, hp: 20, mp: 5 } },
+  { id: 'spiked_rune', slot: 'shield', grade: 'rare', name: '가시 룬 방패', en: 'SPIKED RUNE SHIELD', stats: { def: 6, atk: 2, crit: 0.03 } },
+  { id: 'immortal_aegis', slot: 'shield', grade: 'legendary', name: '불멸의 아이기스', en: 'IMMORTAL AEGIS', stats: { def: 10, hp: 40, mp: 15, crit: 0.03 } },
+].map((it) => Object.freeze({ ...it, stats: Object.freeze({ ...it.stats }) })));
+
+export const DUNGEON_GEAR = Object.freeze([...DUNGEON_GEAR_BASE, ...DUNGEON_GEAR_V83]);
 const GEAR_BY_ID = new Map(DUNGEON_GEAR.map((it) => [it.id, it]));
+const SHIELD_GEAR_BY_ID = new Map(DUNGEON_SHIELD_GEAR_V83.map((it) => [it.id, it]));
+export function getDungeonShieldGear(id) { return SHIELD_GEAR_BY_ID.get(id) || null; }
 export function getDungeonGear(id) { return GEAR_BY_ID.get(id) || null; }
 export function dungeonGearByGrade(grade) { return DUNGEON_GEAR.filter((it) => it.grade === grade); }
 

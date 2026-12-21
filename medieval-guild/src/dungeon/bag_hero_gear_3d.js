@@ -32,9 +32,11 @@ import { createGeomKit } from './ual_pbr_geometry_v48.js';
 import { createUALHeroV49 } from './ual_hero_v49.js';
 import { DEFAULT_EQUIP } from './ual_pbr_gear_v48.js';
 import { registerGearDetailV2, GEAR_DETAIL_V2_BLOCKS } from './gear_detail_v2.js';
+import { registerGearVarietyV83, V83_BLOCK } from './gear_variety_v83.js';
 import {
   BAG_HERO_GEAR_SLOTS, normalizeBagGear, bagGearSignature,
   weaponKindOf, helmetKindOf, armorKindOf, shieldStyleOf,
+  helmShapeOf, armorShapeOf, glovesShapeOf, bootsShapeOf, weaponShapeOf, weaponSuppressesShield,
 } from './bag_hero_gear_presets.js';
 
 export const BAG_HERO_GEAR_3D_SOURCE = 'bag_hero_gear_3d_ual_v2';
@@ -154,8 +156,9 @@ export function createBagHeroGearOverlay(viewer) {
     const h = createUALHeroV49(THREE, env.lib, env.clips, env.kit, {
       cls, headMode: 'separate', grade: 'common', showHelm: false, autoEquip: true,
     });
-    // gear_detail_v2 고급 장비 블록 7종을 같은 레지스트리에 등록(전사 전용)
+    // gear_detail_v2 고급 장비 블록 7종 + v83 다종 장비 블록(QQQ1~4 · 무기팩2)을 같은 레지스트리에 등록
     registerGearDetailV2({ THREE, G: createGeomKit(THREE), kit: env.kit, registry: env.kit.__gearRegistry });
+    registerGearVarietyV83({ THREE, G: createGeomKit(THREE), kit: env.kit, registry: env.kit.__gearRegistry });
     h.root.position.set(0, UAL_FOOT_Y, 0);
     viewer.pivot.add(h.root);
     h.setPose('Idle_Loop', 0.30);
@@ -215,64 +218,68 @@ export function createBagHeroGearOverlay(viewer) {
     const gear = normalizeBagGear(curLoadout && curLoadout.gear);
     const cls = heroCls;
 
-    if (cls === 'warrior') {
-      const B = GEAR_DETAIL_V2_BLOCKS.warrior;
-      const D = DEFAULT_EQUIP.warrior;
-      // ① 투구 ↔ 민머리(헤어)
-      if (gear.helmet) {
-        attach('helm', B.helm, { kind: helmetKindOf(gear.helmet), grade: gear.helmet.grade, lv: gear.helmet.lv, id: gear.helmet.id });
-        try { hero.setShowHelm(true); } catch (e) { /* noop */ }
-      } else {
-        detach('helm');
-        try { hero.setShowHelm(false); } catch (e) { /* noop */ }
-      }
-      // ② 갑옷 — 다층 흉갑(+폴드) · 벨트/태셋 · 4겹 견갑 좌우
-      if (gear.armor) {
-        const a = { kind: armorKindOf(gear.armor), grade: gear.armor.grade, lv: gear.armor.lv, id: gear.armor.id };
-        attach('chest', B.chest, a);
-        attach('belt', B.belt, a);
-        attach('shoulderL', B.shoulderL, a);
-        attach('shoulderR', B.shoulderR, a);
-      } else {
-        detach('chest'); detach('belt'); detach('shoulderL'); detach('shoulderR');
-      }
-      // ③ 무기 — 대검은 고급 대검 v2, 한손검·도끼 등은 v48 장검 블록 ↔ 빈손
-      if (gear.weapon) {
-        const wk = weaponKindOf(gear.weapon);
-        attach('weaponR', wk === 'greatsword' ? B.weaponR : 'longsword', { kind: wk, grade: gear.weapon.grade, lv: gear.weapon.lv, id: gear.weapon.id });
-      } else {
-        detach('weaponR');
-      }
-      // ④ 방패 — 전사 자동(고급 카이트 실드 v2)
-      const sh = shieldStyleOf(gear, 'warrior');
-      attach('offhandL', B.offhandL, { kind: 'shield', grade: sh.grade, lv: 0, id: 'auto:gd2_shield' });
-      // ⑤ 장갑 (v48 강철 건틀릿)
-      if (gear.gloves) {
-        const g = { kind: 'gauntlet', grade: gear.gloves.grade, lv: gear.gloves.lv, id: gear.gloves.id };
-        attach('gauntletL', D.gauntletL, g); attach('gauntletR', D.gauntletR, g);
-      } else { detach('gauntletL'); detach('gauntletR'); }
-      // ⑥ 부츠 (v48 판금 각반·사바톤)
-      if (gear.boots) {
-        const b = { kind: 'boots', grade: gear.boots.grade, lv: gear.boots.lv, id: gear.boots.id };
-        attach('greaveL', D.greaveL, b); attach('greaveR', D.greaveR, b);
-      } else { detach('greaveL'); detach('greaveR'); }
+    const isWarrior = cls === 'warrior';
+    const B = GEAR_DETAIL_V2_BLOCKS.warrior;
+    const D = DEFAULT_EQUIP[cls];
+    // ① 투구 — QQQ1 6종 모양 블록(가죽 두건·냄비투구·뿔투구·바이저·서클릿·왕관) ↔ 민머리(헤어)
+    if (gear.helmet) {
+      const hid = V83_BLOCK.helm[helmShapeOf(gear.helmet)] || (isWarrior ? B.helm : D.helm);
+      attach('helm', hid, { kind: helmetKindOf(gear.helmet), shape: helmShapeOf(gear.helmet), grade: gear.helmet.grade, lv: gear.helmet.lv, id: gear.helmet.id });
+      try { hero.setShowHelm(true); } catch (e) { /* noop */ }
     } else {
-      // 궁수 · 마법사 — v48 UAL 기본 세트(DEFAULT_EQUIP)를 가방 장비에 맞춰 부착/해제
-      const D = DEFAULT_EQUIP[cls];
-      if (gear.helmet) { attach('helm', D.helm, { kind: helmetKindOf(gear.helmet), grade: gear.helmet.grade, lv: gear.helmet.lv, id: gear.helmet.id }); try { hero.setShowHelm(true); } catch (e) { /* noop */ } }
-      else { detach('helm'); try { hero.setShowHelm(false); } catch (e) { /* noop */ } }
-      if (gear.armor) {
-        const a = { kind: armorKindOf(gear.armor), grade: gear.armor.grade, lv: gear.armor.lv, id: gear.armor.id };
-        attach('chest', D.chest, a); attach('belt', D.belt, a); attach('shoulderL', D.shoulderL, a); attach('shoulderR', D.shoulderR, a);
-      } else { detach('chest'); detach('belt'); detach('shoulderL'); detach('shoulderR'); }
-      if (gear.weapon) attach('weaponR', D.weaponR, { kind: weaponKindOf(gear.weapon), grade: gear.weapon.grade, lv: gear.weapon.lv, id: gear.weapon.id });
-      else detach('weaponR');
-      attach('offhandL', D.offhandL, { kind: 'offhand', grade: gear.weapon ? gear.weapon.grade : 'common', lv: 0, id: 'auto:' + D.offhandL });
-      if (gear.gloves) { const g = { kind: 'gauntlet', grade: gear.gloves.grade, lv: gear.gloves.lv, id: gear.gloves.id }; attach('gauntletL', D.gauntletL, g); attach('gauntletR', D.gauntletR, g); }
-      else { detach('gauntletL'); detach('gauntletR'); }
-      if (gear.boots) { const b = { kind: 'boots', grade: gear.boots.grade, lv: gear.boots.lv, id: gear.boots.id }; attach('greaveL', D.greaveL, b); attach('greaveR', D.greaveR, b); }
-      else { detach('greaveL'); detach('greaveR'); }
+      detach('helm');
+      try { hero.setShowHelm(false); } catch (e) { /* noop */ }
     }
+    // ② 갑옷 — QQQ2 6종 흉갑·견갑(천옷·가죽·사슬·판금·룬 경갑·성소 황금) + 벨트
+    if (gear.armor) {
+      const aid = armorShapeOf(gear.armor);
+      const a = { kind: armorKindOf(gear.armor), shape: aid, grade: gear.armor.grade, lv: gear.armor.lv, id: gear.armor.id };
+      attach('chest', V83_BLOCK.armor[aid], a);
+      attach('belt', isWarrior ? B.belt : D.belt, a);
+      attach('shoulderL', V83_BLOCK.shoulderL[aid], a);
+      attach('shoulderR', V83_BLOCK.shoulderR[aid], a);
+    } else {
+      detach('chest'); detach('belt'); detach('shoulderL'); detach('shoulderR');
+    }
+    // ③ 무기 — 무기팩2 6종(도끼·낫·철퇴·석궁·지팡이·쌍검)은 전용 블록, 기존 무기는 GD2 대검 / v48 기본
+    const wShape = weaponShapeOf(gear.weapon);
+    if (gear.weapon) {
+      const wk = weaponKindOf(gear.weapon);
+      const rec = { kind: wk, shape: wShape, grade: gear.weapon.grade, lv: gear.weapon.lv, id: gear.weapon.id };
+      if (wShape) attach('weaponR', V83_BLOCK.weapon[wShape], rec);
+      else if (isWarrior) attach('weaponR', wk === 'greatsword' ? B.weaponR : 'longsword', rec);
+      else attach('weaponR', D.weaponR, rec);
+    } else {
+      detach('weaponR');
+    }
+    // ④ 방패 — 전사 자동(QQQ3 6종: 등급·구성 연동), 양손 무기는 방패 억제(무기팩2 정책)
+    const twoHand = !!(gear.weapon && weaponSuppressesShield(gear.weapon));
+    if (isWarrior) {
+      if (wShape === 'blood_pact_twin_swords') {
+        detach('offhandL'); // 쌍검 보조검은 weaponR 블록이 왼손에 함께 부착
+      } else if (twoHand) {
+        detach('offhandL');
+      } else {
+        const sh = shieldStyleOf(gear, 'warrior');
+        attach('offhandL', V83_BLOCK.shield[sh.shapeId] || B.offhandL, { kind: 'shield', shape: sh.shapeId, grade: sh.grade, lv: 0, id: 'auto:' + sh.shapeId });
+      }
+    } else {
+      attach('offhandL', D.offhandL, { kind: 'offhand', grade: gear.weapon ? gear.weapon.grade : 'common', lv: 0, id: 'auto:' + D.offhandL });
+    }
+    // ⑤ 장갑 — QQQ4 4종(천·가죽·강철 건틀릿·룬 건틀릿)
+    if (gear.gloves) {
+      const gid = glovesShapeOf(gear.gloves);
+      const g = { kind: 'gauntlet', shape: gid, grade: gear.gloves.grade, lv: gear.gloves.lv, id: gear.gloves.id };
+      attach('gauntletL', V83_BLOCK.glovesL[gid] || D.gauntletL, g);
+      attach('gauntletR', V83_BLOCK.glovesR[gid] || D.gauntletR, g);
+    } else { detach('gauntletL'); detach('gauntletR'); }
+    // ⑥ 장화 — QQQ4 4종(천·가죽·강철 그리브·룬 그리브)
+    if (gear.boots) {
+      const bid = bootsShapeOf(gear.boots);
+      const b = { kind: 'boots', shape: bid, grade: gear.boots.grade, lv: gear.boots.lv, id: gear.boots.id };
+      attach('greaveL', V83_BLOCK.bootsL[bid] || D.greaveL, b);
+      attach('greaveR', V83_BLOCK.bootsR[bid] || D.greaveR, b);
+    } else { detach('greaveL'); detach('greaveR'); }
 
     // ⑦ 천 물리 망토(ClothChainV49, 금실 테두리 룬 문장) — 항상
     if (!hero.slots || hero.slots.cape !== 'cloth_cape_v49') {

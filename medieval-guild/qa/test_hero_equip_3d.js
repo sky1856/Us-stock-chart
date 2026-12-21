@@ -28,6 +28,19 @@ import { ITEMS as ARMOR_PACK3 } from '../src/rpg/items_3d_armor_pack3.js';
 import { ITEMS as OFFHAND_PACK4 } from '../src/dungeon/offhand_pack4_v43.js';
 import { EQUIPMENT_CATALOG } from '../src/dungeon/equipment_3d_v43_catalog.js';
 import { DUNGEON_GEAR } from '../src/dungeon/rules.js';
+import { helmShapeOf, armorShapeOf, glovesShapeOf, bootsShapeOf, weaponShapeOf } from '../src/dungeon/bag_hero_gear_presets.js';
+import { V83_BLOCK } from '../src/dungeon/gear_variety_v83.js';
+
+// v83 다종 장비 — bag_hero_gear_3d.js 가 부착하는 v83 블록으로 매핑되는지
+function v83BlockOf(g) {
+  if (!g || !String(g.id).startsWith('dg_v83_')) return null;
+  if (g.slot === 'helmet') return V83_BLOCK.helm[helmShapeOf(g)] || null;
+  if (g.slot === 'armor') return V83_BLOCK.armor[armorShapeOf(g)] || null;
+  if (g.slot === 'gloves') return V83_BLOCK.glovesL[glovesShapeOf(g)] || null;
+  if (g.slot === 'boots') return V83_BLOCK.bootsL[bootsShapeOf(g)] || null;
+  if (g.slot === 'weapon') return weaponShapeOf(g) ? V83_BLOCK.weapon[weaponShapeOf(g)] : null;
+  return null;
+}
 
 let pass = 0; let fail = 0; const failures = [];
 function check(name, cond) {
@@ -244,10 +257,14 @@ let mapped = 0; let unmapped = [];
 for (const [src, ids] of Object.entries(packIds)) {
   for (const id of ids) {
     if (mapPackItem(id)) mapped += 1;
-    else if (!isKnownNo3dSocketGear(id)) unmapped.push(src + ':' + id);
+    else if (isKnownNo3dSocketGear(id)) { /* 기존 예외 9종 */ }
+    else if (v83BlockOf(DUNGEON_GEAR.find((x) => x.id === id))) mapped += 1; // v83 다종 장비(QQQ1~4·무기팩2)
+    else unmapped.push(src + ':' + id);
   }
 }
 check('기존 팩 전 품목(3D 소켓 대상) 매핑', unmapped.length === 0 && mapped >= 40);
+const v83Ids = DUNGEON_GEAR.filter((g) => String(g.id).startsWith('dg_v83_')).map((g) => g.id);
+check('v83 다종 장비 26종 전부 v83 3D 블록 매핑', v83Ids.length === 26 && v83Ids.every((id) => !!v83BlockOf(DUNGEON_GEAR.find((x) => x.id === id))));
 check('KNOWN_NO_3D_SOCKET_GEAR 9종', KNOWN_NO_3D_SOCKET_GEAR.length === 9);
 for (const row of PACK_ITEM_LIST) {
   for (const piece of row.pieces) {
