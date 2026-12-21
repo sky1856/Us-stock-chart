@@ -98,7 +98,12 @@ t('dpr: 390px iPhone capped by tier maxDpr', () => {
 });
 t('dpr: pixel budget caps huge backing store', () => {
   const r = planDpr({ tier: 'mobile-lite', cssWidth: 1024, cssHeight: 768, deviceDpr: 3 });
-  assert.ok(r.ok && r.cappedByPixels && r.backingPixels <= TIERS['mobile-lite'].maxBackingPixels + 2000);
+  assert.ok(r.ok && r.cappedByPixels && r.backingPixels <= TIERS['mobile-lite'].maxBackingPixels);
+});
+t('dpr: integer rounding rechecked against cap (DOT 390x854)', () => {
+  const r = planDpr({ tier: 'mobile', cssWidth: 390, cssHeight: 854, deviceDpr: 3 });
+  assert.ok(r.ok && r.backingPixels <= 2800000, `backingPixels=${r.backingPixels}`);
+  assert.equal(r.backingPixels, r.backingWidth * r.backingHeight);
 });
 t('lod: downgrade immediate past threshold', () => {
   const r = planLodSwitch({ thresholds: [10, 25, 60], distance: 30, currentLod: 0 });

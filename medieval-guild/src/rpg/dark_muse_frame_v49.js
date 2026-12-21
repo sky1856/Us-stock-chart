@@ -213,8 +213,17 @@ export function planDpr(input) {
     cappedByPixels = true;
   }
   dpr = clamp(dpr, 0.5, tier.maxDpr);
-  const backingWidth = Math.round(s.cssWidth * dpr);
-  const backingHeight = Math.round(s.cssHeight * dpr);
+  let backingWidth = Math.max(1, Math.round(s.cssWidth * dpr));
+  let backingHeight = Math.max(1, Math.round(s.cssHeight * dpr));
+  // Rounding can push integer pixels past the cap (390x854@DPR3 mobile:
+  // 2,800,356 > 2,800,000). Re-check after integer conversion and shrink
+  // the larger dimension until the cap holds exactly.
+  while (backingWidth * backingHeight > tier.maxBackingPixels) {
+    if (backingWidth >= backingHeight && backingWidth > 1) backingWidth -= 1;
+    else if (backingHeight > 1) backingHeight -= 1;
+    else break;
+    cappedByPixels = true;
+  }
   const backingPixels = backingWidth * backingHeight;
   return ok({
     tier: tierName, effectiveDpr: round4(dpr), backingWidth, backingHeight,
