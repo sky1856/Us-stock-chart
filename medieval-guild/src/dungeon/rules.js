@@ -680,7 +680,7 @@ export const VILLAGE_FACILITIES = Object.freeze([
   Object.freeze({ id: 'alchemist', name: '연금술사', sub: '물약 노점', icon: '⚗', x: 9.0, z: 4.2, r: 1.3, hint: '물약 보충 · 전투 영약' }),
   Object.freeze({ id: 'merchant', name: '상인 거래소', sub: '세계지도 무역', icon: '⚖', x: 11.2, z: 9.0, r: 1.7, hint: '세계지도 · 시세 · 빚 상환' }),
   Object.freeze({ id: 'board', name: '길드 의뢰 게시판', sub: '현상수배 · 유적 · 호위', icon: '📜', x: -13.2, z: 11.2, r: 1.2, hint: '길드 의뢰 수락 · 보상 정산' }),
-  Object.freeze({ id: 'campfire', name: '모닥불 & 여관', sub: '휴식 · 동료 대화', icon: '🔥', x: -9.8, z: 4.6, r: 1.6, hint: '파티 회복 · 동료들의 조언' }),
+  Object.freeze({ id: 'campfire', name: '모닥불 & 여관', sub: '휴식 · 동료 대화', icon: '🔥', x: -10.6, z: 5.6, r: 1.6, hint: '파티 회복 · 동료들의 조언' }),
   Object.freeze({ id: 'merc', name: '용병 길드', sub: '선술집 · 동료 영입', icon: '🛡', x: 8.0, z: -5.4, r: 1.5, hint: '용병 영입 · 동행 편성 (최대 3인)' }),
   Object.freeze({ id: 'portal', name: '심연의 규열 포탈', sub: '지하묘지 · 피의 회랑 · 보스 레이드', icon: '🌀', x: 19.5, z: 0.8, r: 2.0, hint: '1·2·3층 심연으로 진입 · 타운 포탈 복귀' }),
   // Batch 4 — 정본 4차 거점 신규 시설(투기장 · 마을 창고 · 호라드릭 큐브 · 유물 감정소)
@@ -697,16 +697,16 @@ export const VILLAGE = Object.freeze({
   bounds: Object.freeze({ x: 27.0, z: 21.0 }), playerStart: Object.freeze({ x: 0, z: 12.3 }), portal: null,
   obstacles: Object.freeze([
     Object.freeze({ x: 0, z: 0, r: 3.3 }), // 초코 여신 성소 단상
-    Object.freeze({ x: -6.2, z: 2.8, r: 1.15 }), // 중세 돌 우물
-    Object.freeze({ x: -12.5, z: -8.2, r: 4.0 }), // 대장간 건물
-    Object.freeze({ x: 14.2, z: -7.6, r: 3.6 }), // 주점/여관 동쪽
-    Object.freeze({ x: 11.8, z: -10.4, r: 3.6 }), // 주점/여관 서쪽
-    Object.freeze({ x: -8.5, z: -16.4, r: 3.6 }), // 민가 A
-    Object.freeze({ x: -24.2, z: -17.2, r: 3.4 }), // 민가 B
-    Object.freeze({ x: 22.6, z: -13.8, r: 3.4 }), // 민가 C
-    Object.freeze({ x: -22.8, z: 16.2, r: 3.8 }), // 민가 D
-    Object.freeze({ x: -11.0, z: 17.9, r: 3.6 }), // 민가 E
-    Object.freeze({ x: 23.8, z: 7.8, r: 3.3 }), // 민가 F
+    Object.freeze({ x: -8.0, z: 1.4, r: 1.15 }), // 중세 돌 우물 (v4.9 뉴 트리스트람: -6.2,2.8 → -8.0,1.4)
+    Object.freeze({ x: -12.5, z: -8.2, r: 3.6 }), // 대장간 건물 (v4.9 w7.2×d4.8에 맞춰 r 4.0 → 3.6)
+    Object.freeze({ x: 14.08, z: -7.74, r: 3.24 }), // 주점/여관 동쪽 (v4.9 w9.4×d6.8: 중심·반지름 ×0.9)
+    Object.freeze({ x: 11.92, z: -10.26, r: 3.24 }), // 주점/여관 서쪽
+    Object.freeze({ x: -8.4, z: -17.6, r: 3.4 }), // 민가 A (v4.9 w6.0×d4.6)
+    Object.freeze({ x: -24.8, z: -17.9, r: 3.2 }), // 민가 B (v4.9 w5.4×d4.4)
+    Object.freeze({ x: 23.4, z: -14.2, r: 3.2 }), // 민가 C (v4.9 w5.4×d4.4)
+    Object.freeze({ x: -23.4, z: 16.8, r: 3.5 }), // 민가 D (v4.9 w6.0×d4.6)
+    Object.freeze({ x: -11.6, z: 18.8, r: 3.3 }), // 민가 E (v4.9 w5.8×d4.4)
+    Object.freeze({ x: 24.4, z: 8.2, r: 3.2 }), // 민가 F (v4.9 w5.4×d4.4)
     Object.freeze({ x: 19.5, z: 0.8, r: 1.6 }), // 심연 규열 포탈(동쪽 석조 아치)
     Object.freeze({ x: 7.5, z: -16.5, r: 1.2 }), // 투기장
     Object.freeze({ x: 16.0, z: -16.8, r: 1.2 }), // 마을 창고
@@ -715,9 +715,10 @@ export const VILLAGE = Object.freeze({
     Object.freeze({ x: 11.2, z: 9.2, r: 1.2 }), // 상인 마차
     Object.freeze({ x: -13.2, z: 11.2, r: 0.6 }), // 의뢰 게시판
   ]),
-  // v4.7 — 회전 박스(OBB) 장애물: town_v45 주점/여관(13,-9 · ry -0.965 · w10.5×d7.5 + 기단) 회전 벽 모서리·뒤쪽 통과 방지
+  // v4.7 — 회전 박스(OBB) 장애물: town_v45 주점/여관(13,-9 · ry -0.965 · w×d + 기단) 회전 벽 모서리·뒤쪽 통과 방지
+  // v4.9 — 뉴 트리스트람 비율 여관 w9.4×d6.8 + 기단 → hx 4.9 · hz 3.6 (기존 5.45×3.95)
   obbs: Object.freeze([
-    Object.freeze({ x: 13.0, z: -9.0, hx: 5.45, hz: 3.95, ry: -0.965 }),
+    Object.freeze({ x: 13.0, z: -9.0, hx: 4.9, hz: 3.6, ry: -0.965 }),
   ]),
   spawns: Object.freeze([]),
 });

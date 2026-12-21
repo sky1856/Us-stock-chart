@@ -23,29 +23,49 @@ import { makeArdenPBRMat, ardenTile, createArdenTrees, loadArdenPBR, createFarMo
 // v4.8.3 (?v=79) — 아트 폴리시: 절차 이끼 블렌딩(추가 드로우콜 0) · GPU 풀 1드로우콜 · 모서리 곡률 림
 import { buildMossMask, patchMossBlend, createCornerRimUniforms, patchCornerSoft, createTownGrass, setActiveTownMoss } from './town_art_polish_v48.js';
 
+/* ── v4.9 뉴 트리스트람 비율 기준표(시안) ─────────────────────────────
+   《디아블로 3》 뉴 트리스트람(IMG_3595) 비율 참고:
+   · 7등신 영웅 키 2.0m(UalHero 1.829m × 0.98 × ACTOR_SCALE_ALL 1.12) 대비 건물 처마 2.5~3배(5.0~5.9m)
+   · 광장은 돌판만 꽉 채우지 않고 짓밟힌 흙·진흙 + 낡은 판석 조각 + 이끼가 섞인 넓은 마당
+   · 노을빛 웜 키라이트(낮은 고도 ~20°)가 길고 짙은 그림자를 드리운다(기존 태양 그림자 라이트를 마을이 조정)
+   · 성소(반지름 3.3m) 주위 7m 안은 비워 두고 판석 고리로만 마무리
+   ?scale=old 로 들어오면 기존(저장된 v4.8) 비율을 그대로 쓴다(비교 촬영용 스위치). */
+export const TOWN_TRISTRAM_V49 = Object.freeze({
+  heroHeightM: 2.0,
+  eavesMinM: 5.0, eavesMaxM: 6.0,
+  keyLight: Object.freeze({ color: 0xffbe7a, intensity: 1.8, target: Object.freeze([0, 1.2, 0]), dir: Object.freeze([-0.58, 0.34, -0.74]) }),
+  ambient: Object.freeze({ color: 0x5e6b92, intensity: 0.80 }),
+  hemi: Object.freeze({ sky: 0x9db0d8, ground: 0x453b46, intensity: 0.72 }),
+  moon: Object.freeze({ color: 0xa8b8ea, intensity: 0.62 }),
+  floorFill: 0.28
+});
+
 /* ── 마을 배치 기준표(v4.5) — rules.js VILLAGE_FACILITIES·VILLAGE.obstacles 와 같은 수치 ──
    좌표: x 동(+)/서(−), z 남(+)/북(−). 카메라가 남동에서 북서를 바라보므로
-   화면 위쪽 = (−x,−z) · 오른쪽 = (+x,−z) · 왼쪽 = (−x,+z) · 아래쪽 = (+x,+z). */
+   화면 위쪽 = (−x,−z) · 오른쪽 = (+x,−z) · 왼쪽 = (−x,+z) · 아래쪽 = (+x,+z).
+   v4.9(시안) — 뉴 트리스트람 비율: 건물 8채 축소·높이 재조정, 외곽 민가를 살짝 물려 광장 여백 확보.
+   ※ 대장간(-12.5,-8.2)·여관(13,-9) 중심은 dungeon3d 고정 프롭(forgeV4·tavernV4) 정합 때문에 유지(치수만 축소).
+   ※ 이 좌표를 채택하면 rules.js VILLAGE.obstacles·obbs(여관)·VILLAGE_FACILITIES(우물·모닥불) 동기화가 필요(본 시안은 town_v45 단독). */
 export const TOWN_V45_LAYOUT = Object.freeze({
   bounds: Object.freeze({ x: 27.0, z: 21.0 }),
   playerStart: Object.freeze({ x: 0, z: 12.3 }),
   shrine: Object.freeze({ x: 0, z: 0 }),
-  well: Object.freeze({ x: -6.2, z: 2.8 }),
+  well: Object.freeze({ x: -8.0, z: 1.4 }), // 성소 주변 여백: (-6.2,2.8) → (-8.0,1.4) (성소 중심 8.1m)
   buildings: Object.freeze([
-    Object.freeze({ id: 'smithy', x: -12.5, z: -8.2, ry: 1.041, w: 8.0, d: 5.4, kind: 'smithy' }),
-    Object.freeze({ id: 'tavern', x: 13.0, z: -9.0, ry: -0.965, w: 10.5, d: 7.5, kind: 'tavern' }),
-    Object.freeze({ id: 'houseA', x: -8.5, z: -16.4, ry: 0.484, w: 6.4, d: 5.0, floors: 2 }),
-    Object.freeze({ id: 'houseB', x: -24.2, z: -17.2, ry: 0.82, w: 5.8, d: 4.8, floors: 1 }),
-    Object.freeze({ id: 'houseC', x: 22.6, z: -13.8, ry: -1.022, w: 5.8, d: 4.6, floors: 1 }),
-    Object.freeze({ id: 'houseD', x: -22.8, z: 16.2, ry: 2.188, w: 6.6, d: 5.0, floors: 1 }),
-    Object.freeze({ id: 'houseE', x: -11.0, z: 17.9, ry: 2.59, w: 6.4, d: 4.8, floors: 1 }),
-    Object.freeze({ id: 'houseF', x: 23.8, z: 7.8, ry: -1.888, w: 5.6, d: 4.6, floors: 2 })
+    Object.freeze({ id: 'smithy', x: -12.5, z: -8.2, ry: 1.041, w: 7.2, d: 4.8, kind: 'smithy' }),
+    Object.freeze({ id: 'tavern', x: 13.0, z: -9.0, ry: -0.965, w: 9.4, d: 6.8, kind: 'tavern' }),
+    Object.freeze({ id: 'houseA', x: -8.4, z: -17.6, ry: 0.484, w: 6.0, d: 4.6, floors: 2 }),
+    Object.freeze({ id: 'houseB', x: -24.8, z: -17.9, ry: 0.82, w: 5.4, d: 4.4, floors: 2 }),
+    Object.freeze({ id: 'houseC', x: 23.4, z: -14.2, ry: -1.022, w: 5.4, d: 4.4, floors: 2 }),
+    Object.freeze({ id: 'houseD', x: -23.4, z: 16.8, ry: 2.188, w: 6.0, d: 4.6, floors: 2 }),
+    Object.freeze({ id: 'houseE', x: -11.6, z: 18.8, ry: 2.59, w: 5.8, d: 4.4, floors: 2 }),
+    Object.freeze({ id: 'houseF', x: 24.4, z: 8.2, ry: -1.888, w: 5.4, d: 4.4, floors: 2 })
   ]),
   lamps: Object.freeze([
-    Object.freeze({ x: -4.9, z: 8.6, kind: 'lampCore' }), Object.freeze({ x: 5.4, z: 8.4, kind: 'lampCore' }), Object.freeze({ x: -6.8, z: -3.6, kind: 'lampCore' }),
-    Object.freeze({ x: 11.4, z: -4.6, kind: 'lamp' }), Object.freeze({ x: 16.2, z: 12.6, kind: 'lamp' }), Object.freeze({ x: -9.4, z: 12.2, kind: 'lamp' })
+    Object.freeze({ x: -5.8, z: 9.4, kind: 'lampCore' }), Object.freeze({ x: 5.8, z: 9.2, kind: 'lampCore' }), Object.freeze({ x: -7.8, z: -4.6, kind: 'lampCore' }),
+    Object.freeze({ x: 11.8, z: -4.9, kind: 'lamp' }), Object.freeze({ x: 16.4, z: 12.8, kind: 'lamp' }), Object.freeze({ x: -10.0, z: 12.8, kind: 'lamp' })
   ]),
-  camp: Object.freeze({ x: -9.8, z: 4.6 }),
+  camp: Object.freeze({ x: -10.6, z: 5.6 }),
   portal: Object.freeze({ x: 19.5, z: 0.8 }),
   gate: Object.freeze({ x: -25.4, z: 0.8, anchorX: -22.0, anchorZ: 0.8 }),
   roads: Object.freeze([
@@ -59,24 +79,25 @@ export const TOWN_V45_LAYOUT = Object.freeze({
     Object.freeze({ pts: [[5.4, -1.0], [10.2, -2.4], [14.6, -1.6], [18.2, 0.4], [19.5, 0.8]], width: 3.4, seed: 604 })
   ]),
   trees: Object.freeze([
-    [-24.6, -20.8, 1.25], [-26.2, -5.2, 1.1], [-26.0, 6.8, 1.2], [-21.2, 19.8, 1.15], [-17.6, 19.6, 1.0], [6.2, 22.6, 1.0], [20.6, 21.6, 0.9],
+    [-27.0, -21.4, 1.25], [-26.2, -5.2, 1.1], [-26.0, 6.8, 1.2], [-21.2, 19.8, 1.15], [-17.6, 19.6, 1.0], [6.2, 22.6, 1.0], [20.6, 21.6, 0.9],
     [25.8, 18.2, 1.05], [26.4, 1.6, 1.2], [24.6, -2.8, 1.0], [9.8, -18.6, 1.1], [5.6, -12.6, 0.95], [-7.0, -11.6, 1.0], [-4.8, 17.3, 0.9],
     [15.8, 23.0, 0.82], [-26.6, 12.6, 1.15], [21.0, -6.4, 0.85]
   ]),
   puddles: Object.freeze([
-    [-3.6, 6.8, 0.98, 0.64, 0.4], [5.2, 4.6, 0.92, 0.60, 1.2], [2.2, 9.0, 0.82, 0.54, 2.1], [-8.2, 1.6, 0.82, 0.56, 0.3], [7.4, -1.4, 0.94, 0.62, 1.6],
+    [-3.6, 6.8, 0.98, 0.64, 0.4], [5.2, 4.6, 0.92, 0.60, 1.2], [2.2, 9.0, 0.82, 0.54, 2.1], [-7.4, -1.4, 0.82, 0.56, 0.3], [7.4, -1.4, 0.94, 0.62, 1.6],
     [-2.6, -5.8, 0.96, 0.62, 0.9], [10.6, 4.4, 0.82, 0.52, 2.4], [-13.2, 8.6, 0.92, 0.60, 0.6], [11.4, 12.4, 0.98, 0.62, 1.3], [4.0, -10.6, 0.84, 0.56, 0.2],
     [-16.9, 3.6, 0.88, 0.58, 1.8], [15.4, 2.6, 0.82, 0.52, 0.7]
   ])
 });
 
 export const TOWN_V45_SPEC = Object.freeze({
-  id: 'town_v45_large', title: '아르덴 큰 실사 마을 v4.5 (v4.8 시안 정밀 재구축)',
+  id: 'town_v45_large', title: '아르덴 큰 실사 마을 v4.5 (v4.8 시안 재구축 · v4.9 뉴 트리스트람 비율 시안)',
   parts: ['CC0 PBR 젖은 고대 석판 광장(안티타일링·타원 페더) · 젖은 흙길 4갈래 · 숲바닥 · 어두운 물웅덩이 12',
     '하프팀버 2층 주점/여관(교차 박공 다락창·현수 간판·측면 처마·통/상자) · 대장간 화덕집(열린 화덕 헛간) · 민가 6채(석조 기단·목재 X자 들보·경사 지붕·굴뚝 연기·호박색 창문)',
     '원형 돌 분수 · 철제 가로등 6(포인트 라이트 ×3) · 수레 3 · 통/상자/자루 · 장작 더미 · 천막+모닥불 쉼터',
     '잿빛 성문/웨이포인트 · 심연 규열 포탈(동쪽 룬석 아치) · 북쪽 아르덴 성벽+감시탑 · 곡선 울타리 · 무너진 석벽',
-    '실사 참나무·소나무 17그루(비대칭 분기 줄기 + 절차 알파 잎 카드) · 관목 · 바위 · 원경 산맥 3겹(FBM 리지 지형·암벽/침엽수림/눈 하이라이트·대기 안개) · 지면 안개'],
+    '실사 참나무·소나무 17그루(비대칭 분기 줄기 + 절차 알파 잎 카드) · 관목 · 바위 · 원경 산맥 3겹(FBM 리지 지형·암벽/침엽수림/눈 하이라이트·대기 안개) · 지면 안개',
+    'v4.9 뉴 트리스트람 비율: 건물 처마 5.0~5.9m(영웅 2.0m의 2.5~3배) · 짓밟힌 흙·진흙 광장(ground_mud_gravel) + 구역별 낡은 판석·이끼·판석 조각 · 낮은 노을 웜 키라이트 긴 그림자 · 성소 주변 판석 고리 여백'],
   textures: ['tex-v46 CC0 PBR(stone_slab_wet · rock_wall_broken · cobble_moss_ruin · ground_mud_gravel · forest_floor_leaves · dark_rock_volcanic · planks_old_oak · bark_oak_rough · roof_slate_medieval · metal_iron_rusty)', 'canvas(ashlar · plaster · oak · linen · clothCrimson · windowLit · water)'],
   buildings: 8, lamps: 6, trees: 17, puddles: 12, roads: 4, well: 1
 });
@@ -131,6 +152,81 @@ function ardenPlazaMaskCanvas(w, h, seed) {
       const a = 1 - smooth(0.84, 1.0, rr);
       const val = Math.round(clamp(a, 0, 1) * 255);
       d[i] = val; d[i + 1] = val; d[i + 2] = val; d[i + 3] = 255; i += 4;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+/* v4.9 — 짓밟힌 흙·진흙 광장 페더 마스크(알파) — 중심은 꽉 차고 외곽은 숲바닥으로 불규칙하게 스며든다 */
+function tristramMudMaskCanvas(w, h, seed) {
+  const W = w || 512, H = h || 384, sd = (seed || 4901) | 0;
+  const c = mkCanvas(W, H), ctx = c.getContext('2d', { willReadFrequently: true });
+  const img = ctx.createImageData(W, H), d = img.data;
+  const S = 512;
+  const med = fbmField(S, { cells: 9, oct: 4, gain: 0.52, seed: sd + 2 });
+  const fine = fbmField(S, { cells: 38, oct: 3, gain: 0.55, seed: sd + 3 });
+  const AX = 0.497, AY = 0.495;
+  let i = 0;
+  for (let y = 0; y < H; y++) {
+    const vv = y / (H - 1), sy = Math.min(S - 1, Math.floor(vv * S));
+    for (let x = 0; x < W; x++) {
+      const uu = x / (W - 1), sx = Math.min(S - 1, Math.floor(uu * S));
+      const kf = sy * S + sx, m = med[kf], f = fine[kf];
+      const rr = Math.sqrt(Math.pow((uu - 0.5) / AX, 2) + Math.pow((vv - 0.5) / AY, 2)) + (m - 0.5) * 0.14 + (f - 0.5) * 0.05;
+      const a = 1 - smooth(0.70, 0.98, rr);
+      const val = Math.round(clamp(a, 0, 1) * 255);
+      d[i] = val; d[i + 1] = val; d[i + 2] = val; d[i + 3] = 255; i += 4;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+/* v4.9 — 낡은 판석이 남아 있는 구역 마스크(알파) — 성소 판석 고리 · 대장간/여관 앞마당 · 흩어진 판석 조각 */
+function tristramSlabMaskCanvas(w, h, seed) {
+  const W = w || 512, H = h || 384, sd = (seed || 4911) | 0;
+  const PW = 42, PD = 30, CX = 0.4, CZ = 0.4;
+  const S = 512;
+  const med = fbmField(S, { cells: 11, oct: 4, gain: 0.54, seed: sd + 2 });
+  const fine = fbmField(S, { cells: 42, oct: 3, gain: 0.56, seed: sd + 3 });
+  // [world x, world z, 반지름, 강도]
+  const blobs = [
+    [0.0, 0.0, 7.0, 1.0], // 성소 판석 고리(단상 3.3m 바깥 ~6.8m)
+    [-11.2, -6.0, 4.6, 1.0], [12.4, -7.4, 4.6, 1.0], // 대장간 · 여관 앞마당
+    [6.2, -2.2, 3.2, 0.95], [-5.8, -1.8, 2.9, 0.95], // 성소와 앞마당을 잇는 판석 길
+    [-8.0, 1.4, 2.2, 0.9], [-13.2, 10.6, 2.4, 0.85], [19.0, 1.2, 3.0, 0.9] // 우물 · 게시판 · 포탈 앞
+  ];
+  const rnd = rng32(0x49a1 ^ sd);
+  for (let k = 0; k < 20; k++) {
+    const bx = (rnd() * 2 - 1) * 19.0, bz = (rnd() * 2 - 1) * 12.5;
+    if (Math.hypot(bx, bz) < 8.8) { k -= 1; continue; } // 성소 고리 바깥에만
+    blobs.push([bx, bz, 1.2 + rnd() * 1.7, 0.78 + rnd() * 0.22]);
+  }
+  const c = mkCanvas(W, H), ctx = c.getContext('2d', { willReadFrequently: true });
+  const img = ctx.createImageData(W, H), d = img.data;
+  let i = 0;
+  for (let y = 0; y < H; y++) {
+    const wz = (CZ - PD / 2) + (y / (H - 1)) * PD;
+    const vv = y / (H - 1), sy = Math.min(S - 1, Math.floor(vv * S));
+    for (let x = 0; x < W; x++) {
+      const wx = (CX - PW / 2) + (x / (W - 1)) * PW;
+      const uu = x / (W - 1), sx = Math.min(S - 1, Math.floor(uu * S));
+      const kf = sy * S + sx, m = med[kf], f = fine[kf];
+      let a = 0;
+      for (let b = 0; b < blobs.length; b++) {
+        const B = blobs[b];
+        const dd = Math.hypot(wx - B[0], wz - B[1]) / B[2];
+        const val = (1 - smooth(0.72, 1.0, dd + (m - 0.5) * 0.34 + (f - 0.5) * 0.12)) * B[3];
+        if (val > a) a = val;
+      }
+      // 성소 단상 밑(중심 3.4m)은 판석 그대로
+      if (Math.hypot(wx, wz) < 3.4) a = Math.max(a, 1.0);
+      // 성긴 구멍(이끼·흙이 드러나는 틈)
+      const hole = smooth(0.70, 0.86, m * 0.72 + f * 0.28);
+      a *= 1 - hole * 0.55;
+      const val2 = Math.round(clamp(a, 0, 1) * 255);
+      d[i] = val2; d[i + 1] = val2; d[i + 2] = val2; d[i + 3] = 255; i += 4;
     }
   }
   ctx.putImageData(img, 0, 0);
@@ -341,6 +437,8 @@ export function createLargeTown(opts = {}) {
   const _noMoss = _artOff || (_artQ && _artQ.get('moss') === '0');
   const _noRim = _artOff || (_artQ && _artQ.get('rim') === '0');
   const _noGrass = _artOff || (_artQ && _artQ.get('grass') === '0');
+  // v4.9 — 뉴 트리스트람 비율 시안(기본 ON · ?scale=old 로 기존 v4.8 비율 비교)
+  const useTristram = !(_artQ && _artQ.get('scale') === 'old');
   const mossMask = buildMossMask(LAY);
   // 실제로 보이는 마을 바닥(SplatIBL 스플랫 재질)에도 같은 이끼 마스크 적용 예약
   try { setActiveTownMoss(_noMoss ? null : mossMask, { rootInv: 1 / 1.5, strength: 1.7, tint: [0.92, 1.06, 0.56], mossColor: [0.085, 0.125, 0.032] }); } catch (e) { /* noop */ }
@@ -460,6 +558,39 @@ export function createLargeTown(opts = {}) {
     group.add(mesh);
   }
 
+  /* ═══ 1b. (v4.9) 짓밟힌 젖은 흙·진흙 광장 — CC0 ground_mud_gravel PBR + 페더 마스크 ═══
+     뉴 트리스트람처럼 광장 바닥 가장자리 개발은 돌판만 꽉 채우지 않고, 중심은 진흙·자갈이 비워진 넓은 마당.
+     (판석은 다음 2번 섹션의 구역 마스크로 성소 고리·앞마당·조각에만 나타난다) */
+  if (useTristram) {
+    const MW = 46, MD = 34, mtile = ardenTile('ground_mud_gravel');
+    const tu = MW / mtile, tv = MD / mtile;
+    const geo = new THREE.PlaneGeometry(MW, MD, 22, 16);
+    const uv = geo.attributes.uv, pos = geo.attributes.position;
+    const cols = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const lx = pos.getX(i) + 0.4, lz = -pos.getY(i) + 0.4;
+      uv.setXY(i, uv.getX(i) * tu, uv.getY(i) * tv);
+      const n1 = 0.5 + 0.5 * Math.sin(lx * 0.17 + lz * 0.11) * Math.cos(lz * 0.14 - lx * 0.06);
+      const n2 = 0.5 + 0.5 * Math.sin(lx * 0.47 - lz * 0.39 + 0.8);
+      const m = clamp(0.70 + 0.22 * n1 + 0.10 * n2, 0, 1.0);
+      // 중심은 따뜻한 흙색, 바깥은 살짝 가라앉은 회갈색
+      cols[i * 3] = m * 1.02; cols[i * 3 + 1] = m * 0.97; cols[i * 3 + 2] = m * 0.90;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    const mload = ownedCanvasTexture(tristramMudMaskCanvas(512, 384, 4901), false);
+    mload.wrapS = mload.wrapT = THREE.ClampToEdgeWrapping;
+    mload.repeat.set(1 / tu, 1 / tv);
+    const mMat = makeArdenPBRMat('v49_tristramMud', 'ground_mud_gravel', {
+      color: 0x423c35, roughness: 0.93, metalness: 0.0, normalScale: 1.05, vertexColors: true,
+      transparent: true, depthWrite: false, alphaMap: mload, envMapIntensity: 0.16,
+      polygonOffset: true, polygonOffsetFactor: -0.5, polygonOffsetUnits: -1
+    }, pending);
+    if (!_noMoss) patchMossBlend(mMat, { texture: mossMask.texture, bounds: mossMask.bounds, rootInv: 1 / 1.5, strength: 1.25, tint: [0.94, 1.02, 0.62], mossColor: [0.075, 0.118, 0.030] });
+    const mesh = new THREE.Mesh(geo, mMat);
+    mesh.rotation.x = -Math.PI / 2; mesh.position.set(0.4, 0.011, 0.4); mesh.name = 'TownV49_Mud'; mesh.receiveShadow = true; mesh.renderOrder = 1;
+    group.add(mesh);
+  }
+
   /* ═══ 2. 젖은 고대 석판 광장 — CC0 stone_slab_wet PBR · 타원 페더 마스크(안티타일링) ═══ */
   {
     const PW = 42, PD = 30, tile = ardenTile('stone_slab_wet'); // 2.6m
@@ -476,16 +607,17 @@ export function createLargeTown(opts = {}) {
       cols[i * 3] = m * 0.96; cols[i * 3 + 1] = m * 1.0; cols[i * 3 + 2] = m * 1.05; // 차가운 젖은 청회색
     }
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-    const maskTex = ownedCanvasTexture(ardenPlazaMaskCanvas(512, 384, 4701), false);
+    const maskTex = ownedCanvasTexture(useTristram ? tristramSlabMaskCanvas(512, 384, 4911) : ardenPlazaMaskCanvas(512, 384, 4701), false);
     maskTex.wrapS = maskTex.wrapT = THREE.ClampToEdgeWrapping;
     maskTex.repeat.set(1 / tu, 1 / tv);
     const sMat = makeArdenPBRMat('v48_plazaSlab', 'stone_slab_wet', {
-      color: 0x6f7a89, roughness: 0.58, metalness: 0.03, normalScale: 1.25, vertexColors: true,
-      transparent: true, depthWrite: false, alphaMap: maskTex, envMapIntensity: 0.30,
+      color: useTristram ? 0x4a5360 : 0x6f7a89, roughness: useTristram ? 0.62 : 0.58, metalness: 0.03, normalScale: 1.25, vertexColors: true,
+      transparent: true, depthWrite: false, alphaMap: maskTex, envMapIntensity: useTristram ? 0.24 : 0.30,
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2
     }, pending);
     // v4.8.3 — 절차 이끼 블렌딩: 광장 석판 드로우콜 그대로, 분수 주변·담장/건물 밑·석판 틈새에만 은은한 올리브 이끼
-    if (!_noMoss) patchMossBlend(sMat, { texture: mossMask.texture, bounds: mossMask.bounds, rootInv: 1 / 1.5, strength: 1.7, tint: [0.92, 1.06, 0.56], mossColor: [0.085, 0.125, 0.032] });
+    // v4.9 — 트리스트람 비율: 이끼를 살짝 더 진하게(성소 고리·앞마당 판석 틈새)
+    if (!_noMoss) patchMossBlend(sMat, { texture: mossMask.texture, bounds: mossMask.bounds, rootInv: 1 / 1.5, strength: useTristram ? 2.2 : 1.7, tint: [0.92, 1.06, 0.56], mossColor: [0.085, 0.125, 0.032] });
     slabMatRef = sMat;
     const mesh = new THREE.Mesh(geo, sMat);
     mesh.rotation.x = -Math.PI / 2; mesh.position.set(0.4, 0.018, 0.4); mesh.name = 'TownV48_PlazaSlab'; mesh.renderOrder = 2; mesh.receiveShadow = true;
@@ -497,7 +629,7 @@ export function createLargeTown(opts = {}) {
     const rd = LAY.roads[r];
     const rTex = ownedCanvasTexture(ardenRoadCanvas(rd.seed), true);
     rTex.wrapS = THREE.ClampToEdgeWrapping; rTex.wrapT = THREE.RepeatWrapping; rTex.anisotropy = 4;
-    const rMat = ownMat({ name: 'v48_road_' + r, map: rTex, transparent: true, roughness: 0.46, metalness: 0.0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -3, color: 0xd0cac0 });
+    const rMat = ownMat({ name: 'v48_road_' + r, map: rTex, transparent: true, roughness: 0.46, metalness: 0.0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -3, color: useTristram ? 0xb9b1a2 : 0xd0cac0 });
     const mesh = new THREE.Mesh(roadRibbonGeo(rd.pts, rd.width, 3.6), rMat);
     mesh.position.y = 0.030 + r * 0.002; mesh.renderOrder = 3; mesh.name = 'TownV48_Road_' + r; mesh.receiveShadow = true;
     group.add(mesh);
@@ -522,6 +654,42 @@ export function createLargeTown(opts = {}) {
     const pg = new THREE.Group(); pg.name = 'TownV48_Puddles'; group.add(pg);
     pa.build(pg, { prefix: 'TownPuddle' });
     pg.children.forEach(function (ch) { ch.renderOrder = 4; ch.receiveShadow = true; });
+  }
+
+  /* ═══ 4b. (v4.9) 흙 사이로 드러난 낡은 판석 조각 · 자갈 — 판석 고리 밖 진흙에 성기게 ═══ */
+  if (useTristram) {
+    const pa = new PartAssembler(M);
+    const rng = rng32(0x4fa1);
+    const spots = [];
+    let guard = 0;
+    while (spots.length < 30 && guard < 400) {
+      guard += 1;
+      const sx = (rng() * 2 - 1) * 18.5, sz = (rng() * 2 - 1) * 13.5;
+      if (Math.hypot(sx, sz) < 8.0) continue;
+      let bad = false;
+      for (const b of LAY.buildings) { if (Math.hypot(sx - b.x, sz - b.z) < 5.2) { bad = true; break; } }
+      if (bad) continue;
+      for (const s of spots) { if (Math.hypot(sx - s[0], sz - s[1]) < 1.9) { bad = true; break; } }
+      if (bad) continue;
+      spots.push([sx, sz]);
+    }
+    for (let i = 0; i < spots.length; i++) {
+      const sx = spots[i][0], sz = spots[i][1];
+      const sw = 0.85 + rng() * 0.85, sd2 = 0.62 + rng() * 0.62, sh = 0.10 + rng() * 0.05;
+      const g = G_box(sw, sh, sd2, { tile: 1.6 });
+      g.rotateY(rng() * TAU);
+      g.translate(sx, 0.03 + rng() * 0.012, sz);
+      pa.add(rng() < 0.55 ? 'cobble' : (rng() < 0.5 ? 'stoneCoolDark' : 'rubbleDark'), g, '흙에 드러난 판석 조각');
+      const nP = 2 + Math.floor(rng() * 2);
+      for (let k = 0; k < nP; k++) {
+        const a = rng() * TAU, rr = 0.7 + rng() * 0.9;
+        const pg2 = G_ico(0.07 + rng() * 0.08, 0); pg2.scale(1.3, 0.7, 1.05); pg2.rotateY(rng() * 3);
+        pg2.translate(sx + Math.cos(a) * (sw * 0.5 + rr), 0.04, sz + Math.sin(a) * (sd2 * 0.5 + rr));
+        pa.add('rubbleDark', pg2, '자갈');
+      }
+    }
+    const fg = new THREE.Group(); fg.name = 'TownV49_Flagstones'; group.add(fg);
+    buildInto(pa, fg, 'TownFlagstone');
   }
 
   /* ═══ 5. 건물 키트 ═══ */
@@ -765,8 +933,12 @@ export function createLargeTown(opts = {}) {
     const pa = new PartAssembler(M);
     const rnd = rng32(0x5100 + def.id.length * 97 + Math.round(Math.abs(def.x) * 13 + Math.abs(def.z) * 7));
     const baseH = isTavern ? 0.78 : 0.62;
-    const h1 = isSmithy ? 3.15 : (isTavern ? 3.05 : 2.55);
-    const h2 = floors === 2 ? (isTavern ? 2.55 : 2.3) : 0;
+    // v4.9 뉴 트리스트람 비율 — 처마 5.0~5.9m (7등신 영웅 키 2.0m의 2.5~3배)
+    //   · 2층 민가(loft): 기단 0.62 + 1층 2.70 + 내민 층 0.04 + 2층 1.65 = 처마 5.01m (2.51×)
+    //   · 대장간(높은 화덕 홀): 0.62 + 4.63 = 처마 5.25m (2.63×)
+    //   · 여관(2층): 0.78 + 3.10 + 0.04 + 1.95 = 처마 5.87m (2.94×)
+    const h1 = isTavern ? 3.10 : (isSmithy ? 4.63 : 2.70);
+    const h2 = floors === 2 ? (isTavern ? 1.95 : 1.65) : 0;
     const uOff = rnd() * 0.9, vOff = rnd() * 0.9;
     // 벽 재질 — 시안처럼 주점·대장간은 석조 1층 + 회벽 2층, 민가도 일부 석조 1층
     const stoneGround = isTavern || isSmithy || def.id === 'houseB' || def.id === 'houseD';
@@ -784,10 +956,17 @@ export function createLargeTown(opts = {}) {
     const doorX = isTavern ? -w * 0.16 : (isSmithy ? 0 : (rnd() - 0.5) * w * 0.22);
     const skipDoor = isSmithy ? [] : [{ x: doorX, r: 0.95 }];
     const g1braces = stoneGround ? 'corners' : (rnd() < 0.5 ? 'corners' : 'odd');
-    frameFace(pa, 'front', w, d, baseH, baseH + h1, { mat: 'beam', skip: skipDoor.concat(isSmithy ? [{ x: 0, r: 1.9 }] : []), braces: g1braces, bays: Math.max(3, Math.round(w / 1.9)) });
-    frameFace(pa, 'back', w, d, baseH, baseH + h1, { mat: 'beam', braces: 'corners', bays: Math.max(2, Math.round(w / 2.2)) });
-    frameFace(pa, 'left', w, d, baseH, baseH + h1, { mat: 'beam', braces: 'corners', bays: Math.max(2, Math.round(d / 1.8)) });
-    frameFace(pa, 'right', w, d, baseH, baseH + h1, { mat: 'beam', braces: 'corners', bays: Math.max(2, Math.round(d / 1.8)) });
+    frameFace(pa, 'front', w, d, baseH, baseH + h1, { mat: 'beam', skip: skipDoor.concat(isSmithy ? [{ x: 0, r: 1.9 }] : []), braces: isSmithy ? 'none' : g1braces, bays: Math.max(3, Math.round(w / 1.9)), rails: isSmithy ? [0.58] : null });
+    frameFace(pa, 'back', w, d, baseH, baseH + h1, { mat: 'beam', braces: isSmithy ? 'none' : 'corners', bays: Math.max(2, Math.round(w / 2.2)), rails: isSmithy ? [0.58] : null });
+    frameFace(pa, 'left', w, d, baseH, baseH + h1, { mat: 'beam', braces: isSmithy ? 'none' : 'corners', bays: Math.max(2, Math.round(d / 1.8)), rails: isSmithy ? [0.58] : null });
+    frameFace(pa, 'right', w, d, baseH, baseH + h1, { mat: 'beam', braces: isSmithy ? 'none' : 'corners', bays: Math.max(2, Math.round(d / 1.8)), rails: isSmithy ? [0.58] : null });
+    if (isSmithy) {
+      // v4.9 — 높아진 대장간 화덕 홀: 중간 허리띠 들보(4면)로 1.5층 비율을 잡는다
+      pa.add('beam', wallBox('front', w, d, 0, baseH + 2.72, w, 0.17, 0.09, tt('beam', 1.1)), '대장간 중간 허리띠 들보 앞');
+      pa.add('beam', wallBox('back', w, d, 0, baseH + 2.72, w, 0.17, 0.09, tt('beam', 1.1)), '대장간 중간 허리띠 들보 뒤');
+      pa.add('beam', wallBox('left', w, d, 0, baseH + 2.72, d, 0.17, 0.09, tt('beam', 1.1)), '대장간 중간 허리띠 들보 좌');
+      pa.add('beam', wallBox('right', w, d, 0, baseH + 2.72, d, 0.17, 0.09, tt('beam', 1.1)), '대장간 중간 허리띠 들보 우');
+    }
 
     // ③ 2층 내민 반목조 상층(젯티) — 바닥 들보 끝·버팀 괄호·회벽·촘촘한 X자 골조
     let bodyTop = baseH + h1;
@@ -832,7 +1011,7 @@ export function createLargeTown(opts = {}) {
     const ov = isTavern ? 0.66 : 0.54;
     if (!gableFront) {
       const span = dTop, len = wTop;
-      const rise = Math.max(1.9, span * 0.5 * (isTavern ? 0.95 : 0.92));
+      const rise = Math.max(1.9, span * 0.5 * (isTavern ? 0.74 : 0.92));
       const roofY = bodyTop + 0.04;
       addGabledRoof(pa, { axis: 'x', cx: 0, cz: 0, len: len, span: span, rise: rise, ov: ov, y: roofY, mat: roofKey, trimKey: 'beam', gableKey: upperKey, gableThick: 0.16, uOff: uOff, vOff: vOff });
       // 주점 — 정면 경사면에 교차 박공 다락창 2개(시안의 층진 지붕)
@@ -852,7 +1031,7 @@ export function createLargeTown(opts = {}) {
     } else {
       // 용마루 Z축 — 박공면이 광장 정면(+Z)을 향하는 시안풍 민가
       const span = wTop, len = dTop;
-      const rise = Math.max(1.9, span * 0.5 * 0.95);
+      const rise = Math.max(1.9, span * 0.5 * 0.86);
       const roofY = bodyTop + 0.04;
       addGabledRoof(pa, { axis: 'z', cx: 0, cz: 0, len: len, span: span, rise: rise, ov: ov, y: roofY, mat: roofKey, trimKey: 'beam', gableKey: upperKey, gableThick: 0.16, uOff: uOff, vOff: vOff });
     }
@@ -873,6 +1052,11 @@ export function createLargeTown(opts = {}) {
       addWindow(pa, 'winB', -w * 0.34, baseH + 1.8, d / 2 + 0.04, 0.86, 1.08, 0, { shutters: false });
       addWindow(pa, 'winC', w * 0.34, baseH + 1.8, d / 2 + 0.04, 0.86, 1.08, 0, {});
       addWindow(pa, 'winC', w / 2 + 0.04, baseH + 1.85, 0.4, 0.86, 1.02, Math.PI / 2, {});
+      // v4.9 — 높아진 대장간 위층(loft) 작은 창 2개
+      addWindow(pa, 'winB', -w * 0.26, baseH + 3.62, d / 2 + 0.04, 0.72, 0.86, 0, { shutters: false });
+      addWindow(pa, 'winA', w * 0.26, baseH + 3.62, d / 2 + 0.04, 0.72, 0.86, 0, {});
+      glowKeyAt(-w * 0.26, baseH + 3.62, d / 2 + 0.22);
+      glowKeyAt(w * 0.26, baseH + 3.62, d / 2 + 0.22);
       // 열린 화덕 헛간(앞쪽 처마 + 기둥 2) — createForgeProps 화덕이 이 아래에 선다
       const shD = 2.15, shW = w * 0.72, shY0 = baseH + h1 - 0.12, shY1 = shY0 + 0.48;
       {
@@ -944,7 +1128,7 @@ export function createLargeTown(opts = {}) {
 
     // ⑥ 굴뚝(석조) + 연기 — 주점은 큰 외부 석조 굴뚝 + 지붕 굴뚝
     const roofSpan = gableFront ? wTop : dTop;
-    const riseApprox = Math.max(1.9, roofSpan * 0.5 * 0.93);
+    const riseApprox = Math.max(1.9, roofSpan * 0.5 * (gableFront ? 0.86 : (isTavern ? 0.74 : 0.92)));
     const chimX = isTavern ? w * 0.30 : (isSmithy ? -w * 0.30 : w * 0.25);
     const chimZ = isTavern ? -d * 0.12 : (isSmithy ? -d * 0.22 : -d * 0.16);
     const chimH = bodyTop + riseApprox * 0.86 + 1.15;
@@ -1398,26 +1582,27 @@ export function createLargeTown(opts = {}) {
     const gg = new THREE.Group(); gg.name = 'TownV48_Gate'; gg.position.set(GXG, 0, GZG); gg.rotation.y = Math.PI / 2; group.add(gg);
     const pa = new PartAssembler(M);
     for (const sx of [-1.9, 1.9]) {
-      pa.add('darkStone', place(G_box(1.05, 4.6, 1.0, { tile: tt('darkStone') }), sx, 2.3, 0), '성문 석주');
-      pa.add('rubbleDark', place(G_box(1.32, 0.42, 1.28, { tile: tt('rubbleDark') }), sx, 4.75, 0), '성문 석주 상단');
+      pa.add('darkStone', place(G_box(1.05, 4.3, 1.0, { tile: tt('darkStone') }), sx, 2.15, 0), '성문 석주');
+      pa.add('rubbleDark', place(G_box(1.32, 0.42, 1.28, { tile: tt('rubbleDark') }), sx, 4.45, 0), '성문 석주 상단');
       pa.add('rubbleDark', place(G_box(1.38, 0.52, 1.32, { tile: tt('rubbleDark') }), sx, 0.26, 0), '성문 석주 기단');
-      pa.add('brass', place(G_ico(0.22, 0), sx, 5.12, 0, 0, 0, 0, 0.9, 1.3, 0.9), '성문 석주 보석');
+      pa.add('brass', place(G_ico(0.22, 0), sx, 4.8, 0, 0, 0, 0, 0.9, 1.3, 0.9), '성문 석주 보석');
     }
-    const archPts = []; for (let i = 0; i <= 14; i++) { const a = Math.PI * (i / 14); archPts.push([Math.cos(a) * 1.9, 4.5 + Math.sin(a) * 1.25, 0]); }
+    const archPts = []; for (let i = 0; i <= 14; i++) { const a = Math.PI * (i / 14); archPts.push([Math.cos(a) * 1.9, 4.2 + Math.sin(a) * 1.22, 0]); }
     pa.add('rubble', G_tube(archPts, 0.36, { closed: false, seg: 22, rad: 7, uTile: 8, vTile: 1.2, keepRes: true }), '성문 아치');
-    const fn = function (u, v) { return [lerp(-2.8, 2.8, u), 6.06 - v * 0.78, lerp(0.98, -0.98, v)]; };
+    // v4.9 뉴 트리스트람 비율 — 문루 처마 5.68m(영웅 2.0m의 2.84배)
+    const fn = function (u, v) { return [lerp(-2.8, 2.8, u), 5.68 - v * 0.74, lerp(0.98, -0.98, v)]; };
     pa.add('roofSlateDark', G_patch(fn, 2, 1, { uTile: 2.6, vTile: 1.1, thick: 0.12, keepRes: true }), '성문 문루 지붕');
-    pa.add('beam', place(G_box(5.9, 0.2, 0.2, { tile: tt('beam', 1.1) }), 0, 5.95, 0.95), '문루 처마 들보 앞');
-    pa.add('beam', place(G_box(5.9, 0.2, 0.2, { tile: tt('beam', 1.1) }), 0, 5.95, -0.95), '문루 처마 들보 뒤');
+    pa.add('beam', place(G_box(5.9, 0.2, 0.2, { tile: tt('beam', 1.1) }), 0, 5.57, 0.95), '문루 처마 들보 앞');
+    pa.add('beam', place(G_box(5.9, 0.2, 0.2, { tile: tt('beam', 1.1) }), 0, 5.57, -0.95), '문루 처마 들보 뒤');
     // 쇠창살(반쯤 올라간 포르티쿨리스) — 성문의 '잿빛' 실루엣
-    for (let i = -3; i <= 3; i++) pa.add('ironDark', place(G_box(0.08, 1.5, 0.08, { tile: tt('ironDark') }), i * 0.42, 4.25, 0), '성문 쇠창살');
-    for (const fy of [3.7, 4.3]) pa.add('ironDark', place(G_box(3.1, 0.09, 0.09, { tile: tt('ironDark') }), 0, fy, 0), '성문 쇠창살 가로대');
+    for (let i = -3; i <= 3; i++) pa.add('ironDark', place(G_box(0.08, 1.42, 0.08, { tile: tt('ironDark') }), i * 0.42, 3.98, 0), '성문 쇠창살');
+    for (const fy of [3.45, 4.02]) pa.add('ironDark', place(G_box(3.1, 0.09, 0.09, { tile: tt('ironDark') }), 0, fy, 0), '성문 쇠창살 가로대');
     for (const sx of [-1.9, 1.9]) {
-      pa.add('iron', place(G_cyl(0.035, 0.045, 1.3, 6, { tile: tt('iron') }), sx, 5.9, 0), '문루 깃대');
-      const flag = G_box(0.04, 0.44, 0.8, { tile: 0.5 }); flag.translate(sx + 0.02, 6.26, 0.43); pa.add('clothCrimson', flag, '길드 깃발');
+      pa.add('iron', place(G_cyl(0.035, 0.045, 1.25, 6, { tile: tt('iron') }), sx, 5.52, 0), '문루 깃대');
+      const flag = G_box(0.04, 0.44, 0.8, { tile: 0.5 }); flag.translate(sx + 0.02, 5.86, 0.43); pa.add('clothCrimson', flag, '길드 깃발');
     }
     buildInto(pa, gg, 'TownGate');
-    const gGlow = new THREE.Sprite(glowWarmMat); gGlow.position.set(0, 4.3, 0.2); gGlow.scale.set(1.7, 1.7, 1); gGlow.renderOrder = 9; gGlow.name = 'TownGateGlow'; gg.add(gGlow);
+    const gGlow = new THREE.Sprite(glowWarmMat); gGlow.position.set(0, 4.05, 0.2); gGlow.scale.set(1.7, 1.7, 1); gGlow.renderOrder = 9; gGlow.name = 'TownGateGlow'; gg.add(gGlow);
     windowSprites.push({ spr: gGlow, baseScale: 1.7, ph: 1.7 });
     gateWaypointGroup = gg;
 
@@ -1544,6 +1729,67 @@ export function createLargeTown(opts = {}) {
       } catch (e) { /* noop */ }
     }
   }
+  /* ── v4.9 뉴 트리스트람 조명 — 낮은 각도의 웜 키라이트(노을빛)가 길고 짙은 그림자를 드리운다 ──
+     마을은 dungeon3d 의 태양 그림자 라이트(dc48_sunLight)를 공유한다. 마을.update 는
+     sunShadow.follow() 뒤에 불리므로, 그 라이트의 색·세기·방향(타겟=마을 중심)·섀도 프러스텀을
+     여기서 다시 잡는다(다른 테마로 나가면 마을 update 가 멈춰 dungeon3d 값으로 돌아간다). */
+  const triL = { scanned: false, sun: null, amb: null, hemi: null, dirs: [], shadowTuned: false };
+  function scanTristramLights() {
+    if (!sceneRef || triL.scanned) return;
+    try {
+      sceneRef.traverse(function (o) {
+        if (!o || !o.isLight) return;
+        if (o.isAmbientLight) { triL.amb = o; return; }
+        if (o.isHemisphereLight) { triL.hemi = o; return; }
+        if (o.isDirectionalLight) {
+          if (o.name === 'dc48_sunLight') triL.sun = o;
+          else triL.dirs.push(o);
+        }
+      });
+      triL.scanned = true;
+    } catch (e) { /* noop */ }
+  }
+  function syncTristramLighting() {
+    if (!useTristram) return;
+    scanTristramLights();
+    const T = TOWN_TRISTRAM_V49;
+    if (triL.sun) {
+      const d = T.keyLight.dir, tg = T.keyLight.target;
+      try {
+        triL.sun.color.setHex(T.keyLight.color);
+        triL.sun.intensity = T.keyLight.intensity;
+        if (triL.sun.target) {
+          triL.sun.target.position.set(tg[0], tg[1], tg[2]);
+          triL.sun.target.updateMatrixWorld(true);
+        }
+        triL.sun.position.set(tg[0] + d[0] * 46, tg[1] + d[1] * 46, tg[2] + d[2] * 46);
+        triL.sun.updateMatrixWorld(true);
+        if (triL.sun.shadow) {
+          const cam = triL.sun.shadow.camera;
+          const EXT = 26;
+          if (cam && cam.isOrthographicCamera && (Math.abs(cam.right - EXT) > 0.01 || Math.abs(cam.far - 140) > 0.01)) {
+            cam.left = -EXT; cam.right = EXT; cam.top = EXT; cam.bottom = -EXT; cam.near = 0.5; cam.far = 140;
+            cam.updateProjectionMatrix();
+          }
+          if (!triL.shadowTuned) {
+            triL.sun.shadow.bias = -0.0007;
+            triL.sun.shadow.normalBias = 0.045;
+            triL.sun.shadow.needsUpdate = true;
+            triL.shadowTuned = true;
+          }
+        }
+      } catch (e) { /* noop */ }
+    }
+    for (let i = 0; i < triL.dirs.length; i++) {
+      const l = triL.dirs[i];
+      try {
+        if (l.color && l.color.b > l.color.r + 0.05) { l.color.setHex(T.moon.color); l.intensity = T.moon.intensity; }
+        else { l.intensity = T.floorFill; }
+      } catch (e) { /* noop */ }
+    }
+    if (triL.amb) { try { triL.amb.color.setHex(T.ambient.color); triL.amb.intensity = T.ambient.intensity; } catch (e) { /* noop */ } }
+    if (triL.hemi) { try { triL.hemi.color.setHex(T.hemi.sky); triL.hemi.groundColor.setHex(T.hemi.ground); triL.hemi.intensity = T.hemi.intensity; } catch (e) { /* noop */ } }
+  }
   function syncAtmosphere() {
     // PR #284 스카이돔(어스름한 수평선)과 어우러지도록 마을의 안개 색·농도·배경을 맞춘다(마을 테마에서만, 다른 테마는 dungeon3d 가 다시 설정)
     if (!sceneRef) {
@@ -1559,6 +1805,7 @@ export function createLargeTown(opts = {}) {
       if (sceneRef.background && sceneRef.background.isColor) sceneRef.background.setHex(BG_COLOR);
     } catch (e) { /* noop */ }
     tuneVillagePuddles();
+    syncTristramLighting();
   }
   function update(t, dt) {
     if (disposed) return;
@@ -1626,6 +1873,7 @@ export function createLargeTown(opts = {}) {
       well: 1, portal: 1, gate: 1, carts: 3, chimneys: smokeEmitters.length, smokeSprites: smokeSprites.length
     },
     lights: lights,
+    tristram: useTristram ? { enabled: true, heroHeightM: TOWN_TRISTRAM_V49.heroHeightM, eavesMinM: TOWN_TRISTRAM_V49.eavesMinM, eavesMaxM: TOWN_TRISTRAM_V49.eavesMaxM, mud: true, flagstones: true, keyLight: TOWN_TRISTRAM_V49.keyLight } : null,
     farRange: farRange ? { spec: farRange.stats.specId, stats: farRange.stats, layers: farRange.layers, meshes: farRange.meshes.map(function (m) { return m.name; }) } : null,
     parts: { portal: portalGroup, gate: gateWaypointGroup, well: wellGroup },
     smokeSprites: smokeSprites, windowSprites: windowSprites,
@@ -1649,4 +1897,4 @@ export function createLargeTown(opts = {}) {
   return handle;
 }
 
-export default { TOWN_V45_LAYOUT, TOWN_V45_SPEC, createLargeTown };
+export default { TOWN_V45_LAYOUT, TOWN_V45_SPEC, TOWN_TRISTRAM_V49, createLargeTown };
