@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_gpu_particles_v48 preview — GPU 파티클 풀 · 대시 잔상 · 발자국/스크래치 · 예산 스로틀</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #020308; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #labels { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.10); border-top: 1px solid rgba(150, 170, 230, 0.10); }
+  .cell .t { position: absolute; left: 12px; top: 8px; color: #eef2ff; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; text-shadow: 0 1px 4px #000, 0 0 10px rgba(0,0,0,0.9); }
+  .cell .s { position: absolute; left: 12px; top: 28px; color: #a5b2cf; font-size: 11.5px; font-weight: 500; line-height: 1.45; white-space: pre-line; text-shadow: 0 1px 4px #000, 0 0 8px rgba(0,0,0,0.9); }
+  .cell.small .t { font-size: 13px; top: 6px; left: 8px; }
+  .cell.small .s { font-size: 10.5px; top: 23px; left: 8px; line-height: 1.35; }
+  .cell .ba { position: absolute; bottom: 9px; color: #8fd3ff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-shadow: 0 1px 4px #000; }
+  .hud { position: absolute; left: 14px; bottom: 12px; padding: 7px 11px; border-radius: 6px; background: rgba(5, 8, 16, 0.72); border: 1px solid rgba(140, 170, 255, 0.28); color: #dfe8ff; font-size: 12px; font-weight: 600; letter-spacing: 0.01em; text-shadow: 0 1px 3px #000; }
+  .hud b { color: #ffd27a; }
+  #foot { position: absolute; right: 14px; bottom: 7px; color: #55607a; font-size: 11px; letter-spacing: 0.02em; text-shadow: 0 1px 3px #000; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.8 — GPU 인스턴스 파티클 풀 · 대시 잔상 · 발자국/스크래치 · 예산 스로틀 미리보기 (1920×1080)
+     · 좌상단(1280×720) 히어로: 던전 전투 디오라마 — 8종 파티클(검기 스파크·화염 불티·빙결 파편·마법 비산·피격 혈흔·발밑 먼지·여신 금빛 가루·비/눈 물보라)
+       + 대시 잔상(청록)·보스 돌진 잔상(주황) + 흙 발자국·물웅덩이 물결·바닥 스크래치
+     · 우상단(640×360) 잔상 트레일: 후드 실루엣 프레넬 잔상 6장 페이드(16 링버퍼)
+     · 우중단(640×360) 발자국 풀: 물웅덩이 물결 확장 · 장화 발자국 · 할퀴기 스크래치(64 링버퍼)
+     · 하단(480×360 × 4): ① 검기 스파크·화염 불티 ② 빙결 파편·마법 비산 ③ 혈흔·금빛 가루·물보라·먼지 ④ 스로틀 비교 100%·50%·25%
+     실제 three.js r147 WebGL2 + 실제 모듈로 렌더. qa/smoke_darkchoco_gpu_particles_v48.py 가 1컷 저장 + 검증 -->
+<div id="labels"></div>
+<script type="module">
+import {
+  MODULE_ID, MODULE_VERSION, PARTICLE_KINDS, PARTICLE_PRESETS, BUDGET_SCALES, AFTERIMAGE_CAP, FOOTPRINT_CAP,
+  createGpuParticlePool, createAfterimageTrail, createFootprintPool, createBudgetGovernor,
+} from '../src/dungeon/darkchoco_gpu_particles_v48.js';
+
+const V = window.__GP48 = {
+  ready: false, error: null, stage: 'boot', frames: 0,
+  checks: [], stats: {}, info: null, glError: -1,
+  moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: (window.THREE && window.THREE.REVISION) || 'none',
+};
+function check(name, ok, detail) {
+  V.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) });
+}
+
+try {
+  const THREE = window.THREE;
+  if (!THREE) throw new Error('THREE global missing (three.min.js r147 load failed)');
+  V.threeRev = THREE.REVISION;
+  const W = 1920;
+  const H = 1080;
+  const DT = 1 / 60;
+  if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+
+  /* ══════════════════════ 렌더러 · 공통 ══════════════════════ */
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  if (THREE.sRGBEncoding !== undefined && 'outputEncoding' in renderer) renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.06;
+  renderer.autoClear = false;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+  V.renderer = renderer;
+  const maxAniso = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 1;
+
+  const labelRoot = document.getElementById('labels');
+  function addCellLabel(rect, title, sub, small) {
+    const d = document.createElement('div');
+    d.className = 'cell' + (small ? ' small' : '');
+    d.style.left = rect.x + 'px'; d.style.top = rect.top + 'px';
+    d.style.width = rect.w + 'px'; d.style.height = rect.h + 'px';
+    const t = document.createElement('div'); t.className = 't'; t.textContent = title;
+    const s = document.createElement('div'); s.className = 's'; s.textContent = sub;
+    d.appendChild(t); d.appendChild(s); labelRoot.appendChild(d);
+    return { cell: d, sub: s };
+  }
+  function assignRect(cell, rect) {
+    cell.x = rect.x; cell.top = rect.top; cell.w = rect.w; cell.h = rect.h;
+    cell.glY = H - (rect.top + rect.h);
+    return cell;
+  }
+  const hud = document.createElement('div');
+  hud.className = 'hud'; labelRoot.appendChild(hud);
+  const foot = document.createElement('div');
+  foot.id = 'foot'; foot.textContent = '다크 솔트 · 다크초코 3D 엔진 v4.8 · darkchoco_gpu_particles_v48 · three.js r147 WebGL2';
+  document.body.appendChild(foot);
+
+  /* ══════════════════════ 텍스처(CC0 v4.6 PBR · 로드 실패 시 단색 폴백) ══════════════════════ */
+  const texLoader = new THREE.TextureLoader();
+  function loadTex(url) {
+    return new Promise((resolve) => {
+      try {
+        texLoader.load(url, (t) => resolve(t), undefined, () => resolve(null));
+      } catch (e) { resolve(null); }
+    });
+  }
+  const TEX = {
+    slabDiff: await loadTex('../src/dungeon/tex-v46/stone_slab_wet/stone_slab_wet_diff.webp'),
+    slabRough: await loadTex('../src/dungeon/tex-v46/stone_slab_wet/stone_slab_wet_rough.webp'),
+    slabNorm: await loadTex('../src/dungeon/tex-v46/stone_slab_wet/stone_slab_wet_nor.webp'),
+    mudDiff: await loadTex('../src/dungeon/tex-v46/ground_mud_gravel/ground_mud_gravel_diff.webp'),
+    mudRough: await loadTex('../src/dungeon/tex-v46/ground_mud_gravel/ground_mud_gravel_rough.webp'),
+    mudNorm: await loadTex('../src/dungeon/tex-v46/ground_mud_gravel/ground_mud_gravel_nor.webp'),
+  };
+  function prepTex(src, rx, ry, srgb) {
+    if (!src) return null;
+    const t = src.clone();
+    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(rx, ry);
+    if (srgb && THREE.sRGBEncoding !== undefined) t.encoding = THREE.sRGBEncoding;
+    t.anisotropy = Math.min(8, maxAniso);
+    t.needsUpdate = true;
+    return t;
+  }
+  function makeFloor(scene, o) {
+    const set = o.mud ? { d: TEX.mudDiff, r: TEX.mudRough, n: TEX.mudNorm } : { d: TEX.slabDiff, r: TEX.slabRough, n: TEX.slabNorm };
+    const mat = new THREE.MeshStandardMaterial({
+      color: o.color || 0xffffff, roughness: 0.78, metalness: o.metalness === undefined ? 0.2 : o.metalness,
+      map: prepTex(set.d, o.rep, o.rep, true),
+      roughnessMap: prepTex(set.r, o.rep, o.rep, false),
+      normalMap: prepTex(set.n, o.rep, o.rep, false),
+    });
+    if (mat.normalMap && mat.normalMap.matrixAutoUpdate !== undefined) mat.normalScale = new THREE.Vector2(0.85, 0.85);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(o.x, o.z), mat);
+    m.rotation.x = -Math.PI / 2; m.position.y = o.y || 0;
+    scene.add(m); return m;
+  }
+
+  /* ══════════════════════ 캐릭터 프록시 (v47 미리보기 계열 경량판) ══════════════════════ */
+  function buildFighter(opts) {
+    const g = new THREE.Group();
+    const armor = new THREE.MeshStandardMaterial({ color: opts.armor, roughness: 0.50, metalness: 0.30 });
+    const armorDark = new THREE.MeshStandardMaterial({ color: opts.armorDark || 0x3a4152, roughness: 0.55, metalness: 0.26 });
+    const cloth = new THREE.MeshStandardMaterial({ color: opts.cloth || 0x2c3144, roughness: 0.92, metalness: 0.04 });
+    const dark = new THREE.MeshStandardMaterial({ color: opts.dark || 0x23252f, roughness: 0.8, metalness: 0.2 });
+    const skin = new THREE.MeshStandardMaterial({ color: opts.skin || 0x9a7b66, roughness: 0.86, metalness: 0.02 });
+    const hair = new THREE.MeshStandardMaterial({ color: opts.hair || 0x191b24, roughness: 0.92, metalness: 0.04 });
+    const capeMat = new THREE.MeshStandardMaterial({ color: opts.cape || 0x2a334e, roughness: 0.94, metalness: 0.03, side: THREE.DoubleSide });
+    const add = (mesh, x, y, z) => { mesh.position.set(x, y, z); g.add(mesh); return mesh; };
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.225, 0.40, 6, 12), armor), 0, 1.24, 0);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.075, 0.30), dark), 0, 0.96, 0.01);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.17, 0.25), cloth), 0, 0.86, 0);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.26, 0.06), armorDark), 0, 1.32, 0.185);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), armorDark), -0.33, 1.52, 0).scale.set(1.12, 0.82, 1.05);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), armorDark), 0.33, 1.52, 0).scale.set(1.12, 0.82, 1.05);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.12, 8), skin), 0, 1.66, 0);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.142, 18, 14), skin), 0, 1.82, 0.01).scale.set(1, 1.06, 1.02);
+    const hairCap = add(new THREE.Mesh(new THREE.SphereGeometry(0.152, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), hair), 0, 1.84, -0.015);
+    hairCap.scale.set(1.02, 1.06, 1.08);
+    if (opts.helm) {
+      const helm = add(new THREE.Mesh(new THREE.SphereGeometry(0.162, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), armor), 0, 1.85, 0);
+      helm.scale.set(1.0, 1.08, 1.0);
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.038, 0.06), dark), 0, 1.83, 0.135);
+    }
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.28, 4, 8), cloth), -0.37, 1.22, 0.02).rotation.z = 0.12;
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.28, 4, 8), cloth), 0.37, 1.22, 0.02).rotation.z = -0.12;
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 8), skin), -0.42, 0.98, 0.03);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 8), skin), 0.42, 0.98, 0.03);
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.44, 4, 8), cloth), -0.125, 0.50, 0);
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.44, 4, 8), cloth), 0.125, 0.50, 0);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.10, 0.27), dark), -0.125, 0.055, 0.055);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.10, 0.27), dark), 0.125, 0.055, 0.055);
+    const cape = add(new THREE.Mesh(new THREE.PlaneGeometry(0.56, 1.12, 1, 3), capeMat), 0, 1.05, -0.225);
+    cape.rotation.x = 0.08;
+    if (opts.sword) {
+      const steel = new THREE.MeshStandardMaterial({ color: 0xe6edf8, roughness: 0.32, metalness: 0.36 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xd9a94a, roughness: 0.38, metalness: 0.40 });
+      const hilt = new THREE.MeshStandardMaterial({ color: 0x2c1c14, roughness: 0.9, metalness: 0.05 });
+      const sw = new THREE.Group();
+      const bl = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.98, 0.022), steel); bl.position.y = 0.52; sw.add(bl);
+      const tp = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.14, 4), steel); tp.position.y = 1.07; tp.rotation.y = Math.PI / 4; sw.add(tp);
+      sw.add(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.07), gold));
+      const gr = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.20, 8), hilt); gr.position.y = -0.14; sw.add(gr);
+      const pm = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 6), gold); pm.position.y = -0.26; sw.add(pm);
+      sw.position.set(0.46, 1.0, 0.16); sw.rotation.x = 1.28; sw.rotation.z = -0.42;
+      g.add(sw);
+    }
+    if (opts.blade) {
+      const steel = new THREE.MeshStandardMaterial({ color: 0x9aa3b5, roughness: 0.45, metalness: 0.35 });
+      const sw = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.9, 0.02), steel);
+      sw.position.set(0.45, 1.15, 0.2); sw.rotation.x = 1.0; sw.rotation.z = -0.3; g.add(sw);
+    }
+    return g;
+  }
+
+  function addDungeonLights(scene, o) {
+    scene.add(new THREE.HemisphereLight(o.hemiSky || 0x9db2ff, o.hemiGround || 0x1b1510, o.hemiInt === undefined ? 0.5 : o.hemiInt));
+    const key = new THREE.DirectionalLight(o.keyColor || 0xfff0da, o.keyInt === undefined ? 1.0 : o.keyInt);
+    key.position.set(o.keyPos ? o.keyPos[0] : 3.4, o.keyPos ? o.keyPos[1] : 6.2, o.keyPos ? o.keyPos[2] : 5.2); scene.add(key);
+    const rim = new THREE.DirectionalLight(o.rimColor || 0x6f8dff, o.rimInt === undefined ? 0.5 : o.rimInt);
+    rim.position.set(-5.0, 3.2, -4.6); scene.add(rim);
+  }
+
+  /* ══════════════════════ ① 히어로 셀 (1280×720) ══════════════════════ */
+  const HERO_RECT = { x: 0, top: 0, w: 1280, h: 720 };
+  function buildHeroCell() {
+    const rect = HERO_RECT;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05070d);
+    scene.fog = new THREE.FogExp2(0x070a12, 0.030);
+    addDungeonLights(scene, { hemiInt: 0.40, keyInt: 0.80, rimInt: 0.62 });
+    makeFloor(scene, { x: 24, z: 24, rep: 5.5 });
+
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x4b5060, roughness: 0.9, metalness: 0.08 });
+    const pillarGeo = new THREE.CylinderGeometry(0.36, 0.5, 5.4, 12);
+    [[-4.6, -2.6], [4.7, -3.4], [-3.2, -5.6], [3.4, -5.9]].forEach(([px, pz]) => { const p = new THREE.Mesh(pillarGeo, pillarMat); p.position.set(px, 2.7, pz); scene.add(p); });
+    const rockGeo = new THREE.DodecahedronGeometry(0.4, 0);
+    [[-2.6, 0.9, 0.5], [3.2, 0.6, 0.45], [-3.6, -1.8, 0.6], [1.5, -4.4, 0.5], [5.0, 0.2, 0.3]].forEach(([rx, rz, rs], i) => {
+      const r = new THREE.Mesh(rockGeo, pillarMat); r.position.set(rx, rs * 0.4, rz); r.scale.setScalar(rs + 0.4); r.rotation.set(i * 0.9, i * 1.3, i * 0.5); scene.add(r);
+    });
+    // 여신 성소(금빛 가루 발원지)
+    const shrineMat = new THREE.MeshStandardMaterial({ color: 0x5a6172, roughness: 0.8, metalness: 0.2 });
+    const dais = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.18, 0.18, 24), shrineMat); dais.position.set(0, 0.09, -3.5); scene.add(dais);
+    const goldStatue = new THREE.MeshStandardMaterial({ color: 0xd9a94a, roughness: 0.35, metalness: 0.55, emissive: 0x3a2508, emissiveIntensity: 0.7 });
+    const statue = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.5, 6), goldStatue); statue.position.set(0, 0.93, -3.5); scene.add(statue);
+    const haloRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.04, 8, 28), goldStatue); haloRing.position.set(0, 1.55, -3.5); scene.add(haloRing);
+    const shrineLight = new THREE.PointLight(0xffc563, 1.5, 7.5, 2); shrineLight.position.set(0, 1.4, -2.9); scene.add(shrineLight);
+    // 화로 2개
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.7, metalness: 0.35 });
+    const fireCoreMat = new THREE.MeshStandardMaterial({ color: 0xff7a22, emissive: 0xff5a10, emissiveIntensity: 2.4, roughness: 0.8 });
+    [[-3.5, -1.0], [3.5, -2.4]].forEach(([bx, bz]) => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 1.0, 8), ironMat); leg.position.set(bx, 0.5, bz); scene.add(leg);
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.2, 0.26, 12), ironMat); bowl.position.set(bx, 1.08, bz); scene.add(bowl);
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), fireCoreMat); core.position.set(bx, 1.2, bz); core.scale.y = 1.4; scene.add(core);
+      const pl = new THREE.PointLight(0xff9440, 2.0, 9.5, 2); pl.position.set(bx, 1.38, bz); scene.add(pl);
+    });
+    // 배우들
+    const warrior = buildFighter({ armor: 0x74839f, armorDark: 0x4a5468, cloth: 0x27314c, hair: 0x1a1d28, cape: 0x1e2740, helm: true, sword: true });
+    warrior.position.set(-0.55, 0, 0.35); warrior.rotation.y = 1.18; scene.add(warrior);
+    const enemyA = buildFighter({ armor: 0x5d3c40, armorDark: 0x3d2529, cloth: 0x6b2028, hair: 0x9c322c, skin: 0xb08a72, cape: 0x4a161c, blade: true });
+    enemyA.position.set(0.95, 0, 0.1); enemyA.rotation.y = -1.32; scene.add(enemyA);
+    const enemyB = buildFighter({ armor: 0x3f5a72, armorDark: 0x2c4155, cloth: 0x2c4a63, hair: 0x22384c, skin: 0x8fb4cc, cape: 0x27435c, helm: true });
+    enemyB.position.set(1.95, 0, -1.15); enemyB.rotation.y = -0.9; scene.add(enemyB);
+    const boss = buildFighter({ armor: 0x3d3554, armorDark: 0x2a2340, cloth: 0x2a2146, hair: 0x1a1428, skin: 0x9a8298, cape: 0x241a40, helm: true, blade: true });
+    boss.position.set(2.85, 0, -2.05); boss.rotation.y = -0.95; boss.scale.setScalar(1.5); scene.add(boss);
+
+    const camera = new THREE.PerspectiveCamera(37, rect.w / rect.h, 0.1, 90);
+    camera.position.set(1.1, 3.55, 6.9); camera.lookAt(0.15, 1.0, -0.65);
+
+    const pool = createGpuParticlePool(THREE, { capacity: 1024, seed: 0x48a1, parent: scene });
+    const trail = createAfterimageTrail(THREE, { capacity: 16, seed: 0x4848, parent: scene });
+    const prints = createFootprintPool(THREE, { capacity: 64, seed: 0x4899, parent: scene });
+
+    const N = 96;
+    for (let f = 0; f < N; f += 1) {
+      if (f === 30 || f === 62 || f === 94) pool.emit('swordSparks', 0.32, 1.08, 0.42, { dir: { x: 0.78, y: 0.34, z: 0.52 }, power: 1.28, count: 26, radius: 0.06, groundY: 0 });
+      if (f % 3 === 0) { pool.emit('flameEmbers', -3.5, 1.28, -1.0, { count: 5, radius: 0.16 }); pool.emit('flameEmbers', 3.5, 1.28, -2.4, { count: 5, radius: 0.16 }); }
+      if (f === 70) pool.emit('iceShards', 1.95, 0.95, -1.15, { count: 22, dir: { x: 0, y: 0.65, z: 0 }, power: 1.05, groundY: 0 });
+      if (f === 82) pool.emit('magicScatter', 0.45, 1.05, -0.35, { count: 24, dir: { x: 0.1, y: 0.55, z: -0.15 }, power: 1.0, groundY: 0 });
+      if (f === 88) pool.emit('hitBlood', 0.95, 1.22, 0.1, { count: 16, dir: { x: 0.55, y: 0.25, z: -0.35 }, power: 1.15, groundY: 0 });
+      if (f % 8 === 0) pool.emit('footDust', -0.75 + (f % 16 === 0 ? 0.14 : -0.14), 0.06, 0.3, { count: 3, radius: 0.12 });
+      if (f % 4 === 0) pool.emit('goddessGold', 0, 0.75, -3.5, { count: 4, radius: 0.55 });
+      if (f % 2 === 0) {
+        const sx = ((f * 37) % 100) / 100 * 7 - 3.5;
+        const sz = ((f * 53) % 100) / 100 * 5.5 - 2.6;
+        pool.emit('weatherSplash', sx, 0.02, sz, { count: 2, radius: 0.05 });
+      }
+      if (f === 80 || f === 83 || f === 86 || f === 89 || f === 92 || f === 95) {
+        const k = (f - 80) / 3;
+        trail.push({ x: -0.62 - (5 - k) * 0.32, y: 0, z: 0.35 + (5 - k) * 0.02, yaw: 1.22, scale: 1.0, tint: 'dash', life: 0.30, opacity: 0.60 });
+      }
+      if (f === 86 || f === 90 || f === 94) {
+        const k = (f - 86) / 4;
+        trail.push({ x: 2.6 - (2 - k) * 0.4, y: 0, z: -1.85 + (2 - k) * 0.18, yaw: -0.95, scale: 1.5, tint: 'boss', life: 0.3, opacity: 0.56 });
+      }
+      if (f === 20) prints.footprint(-2.35, 0, 0.62, { yaw: 1.15, size: 0.4 });
+      if (f === 28) prints.footprint(-2.05, 0, 0.25, { yaw: 1.2, size: 0.4 });
+      if (f === 86) prints.scratch(1.15, 0, 0.55, { yaw: 0.55, size: 1.15 });
+      if (f % 7 === 0) {
+        prints.ripple(-2.8 + ((f * 29) % 100) / 100 * 6.0, 0, -2.2 + ((f * 41) % 100) / 100 * 3.8, { yaw: f * 0.3, size: 0.8 + ((f * 13) % 5) * 0.14, strength: 0.62, life: 1.25 });
+      }
+      pool.update(DT); trail.update(DT); prints.update(DT);
+    }
+    return { rect, scene, camera, bg: 0x05070d, pool, trail, prints };
+  }
+  const hero = assignRect(buildHeroCell(), HERO_RECT);
+  const heroLabel = addCellLabel(hero, '히어로 — 던전 전투 디오라마 (GPU 인스턴스 파티클 1드로우콜 + 잔상 + 발자국)', '');
+
+  /* ══════════════════════ ② 잔상 트레일 셀 (640×360) ══════════════════════ */
+  const TRAIL_RECT = { x: 1280, top: 0, w: 640, h: 360 };
+  function buildTrailCell() {
+    const rect = TRAIL_RECT;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x04060c);
+    scene.fog = new THREE.FogExp2(0x05070d, 0.034);
+    addDungeonLights(scene, { hemiInt: 0.5, keyColor: 0xbfe2ff, keyInt: 0.9, keyPos: [2.2, 4.4, 5.0], rimInt: 0.55 });
+    makeFloor(scene, { x: 16, z: 16, rep: 4, color: 0xaab6cf });
+    const warm = new THREE.PointLight(0xff9a55, 1.7, 8, 2); warm.position.set(-2.6, 1.3, 1.4); scene.add(warm);
+    const cool = new THREE.PointLight(0x5fb8ff, 1.4, 8, 2); cool.position.set(1.8, 1.5, 1.6); scene.add(cool);
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x353c4d, roughness: 0.9, metalness: 0.1 });
+    [[-3.0, -2.2], [3.2, -2.6]].forEach(([px, pz]) => { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.42, 4.6, 10), pillarMat); p.position.set(px, 2.3, pz); scene.add(p); });
+
+    // 전방의 실체 영웅(어두운 후드 실루엣)
+    const clothMat = new THREE.MeshStandardMaterial({ color: 0x1d2638, roughness: 0.55, metalness: 0.25 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0x243044, roughness: 0.6, metalness: 0.2 });
+    const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.46, 1.55, 14), clothMat); cloak.position.set(1.35, 0.78, 0); scene.add(cloak);
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.36, 6, 12), clothMat); torso.position.set(1.35, 1.36, 0); scene.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), skinMat); head.position.set(1.35, 1.84, 0.02); scene.add(head);
+    const sword = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.0, 0.02), new THREE.MeshStandardMaterial({ color: 0xd8e6ff, roughness: 0.3, metalness: 0.4 }));
+    sword.position.set(1.72, 1.15, 0.22); sword.rotation.z = -0.5; scene.add(sword);
+
+    const camera = new THREE.PerspectiveCamera(36, rect.w / rect.h, 0.1, 60);
+    camera.position.set(0.25, 1.55, 4.5); camera.lookAt(0.05, 1.02, 0);
+
+    const trail = createAfterimageTrail(THREE, { capacity: 16, seed: 0x7711, parent: scene });
+    const pushFrames = [14, 17, 20, 23, 26, 29];
+    let k = 0;
+    for (let f = 0; f < 30; f += 1) {
+      if (pushFrames.indexOf(f) >= 0) {
+        trail.push({ x: 0.95 - k * 0.42, y: 0, z: 0.0, yaw: 1.45, scale: 1.06, tint: k === 5 ? 'dodge' : 'dash', life: 0.32, opacity: 0.95 });
+        k += 1;
+      }
+      trail.update(DT);
+    }
+    return { rect, scene, camera, bg: 0x04060c, trail };
+  }
+  const trailCell = assignRect(buildTrailCell(), TRAIL_RECT);
+  const trailLabel = addCellLabel(trailCell, '대시 잔상 — 프레넬 실루엣 링버퍼 16', '', true);
+
+  /* ══════════════════════ ③ 발자국 · 물결 · 스크래치 셀 (640×360) ══════════════════════ */
+  const FOOT_RECT = { x: 1280, top: 360, w: 640, h: 360 };
+  function buildFootCell() {
+    const rect = FOOT_RECT;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x06070b);
+    scene.fog = new THREE.FogExp2(0x07080e, 0.036);
+    addDungeonLights(scene, { hemiInt: 0.55, keyInt: 1.05, keyPos: [2.4, 5.2, 3.4], rimInt: 0.5 });
+    makeFloor(scene, { x: 12, z: 12, rep: 3.0 });
+    // 흙 패치(장화 발자국이 잘 보이도록)
+    const mudPatch = makeFloor(scene, { x: 3.4, z: 1.9, rep: 1.2, y: 0.003, mud: true, color: 0xb8a58c, metalness: 0.05 });
+    mudPatch.position.set(-0.2, 0.003, 0.45);
+    const warm = new THREE.PointLight(0xff9a55, 1.9, 8, 2); warm.position.set(-1.8, 1.5, 0.9); scene.add(warm);
+    const cool = new THREE.PointLight(0x7fb8ff, 1.2, 8, 2); cool.position.set(1.9, 1.5, -0.8); scene.add(cool);
+
+    const camera = new THREE.PerspectiveCamera(40, rect.w / rect.h, 0.1, 40);
+    camera.position.set(0.15, 2.55, 2.9); camera.lookAt(0.0, 0, -0.28);
+
+    const prints = createFootprintPool(THREE, { capacity: 64, seed: 0x5522, parent: scene });
+    // 물웅덩이 물결(석판 위) — 여러 나이로 확장 중
+    const ripples = [[-1.55, -0.55, 3], [0.4, -0.95, 6], [1.55, 0.15, 9], [-0.4, 1.15, 12], [0.95, 1.25, 15], [-1.35, 0.75, 18]];
+    // 흙 발자국 경로(걷는 보폭)
+    const steps = [[-1.35, 0.82], [-1.05, 0.63], [-0.78, 0.44], [-0.47, 0.25], [-0.18, 0.06], [0.12, -0.13], [0.40, -0.31], [0.70, -0.50]];
+    for (let f = 0; f < 26; f += 1) {
+      for (let i = 0; i < ripples.length; i += 1) {
+        const [rx, rz, fr] = ripples[i];
+        if (f === fr) prints.ripple(rx, 0, rz, { yaw: i * 0.7, size: 0.85 + (i % 3) * 0.22, strength: 0.78, life: 1.35 });
+      }
+      for (let i = 0; i < steps.length; i += 1) {
+        const fr = 3 + i * 2;
+        if (f === fr) {
+          const side = i % 2 === 0 ? 0.13 : -0.13;
+          prints.footprint(steps[i][0] + side * 0.55, 0.004, steps[i][1] + side * 0.8, { yaw: -0.55, size: 0.42, strength: 0.92, life: 6.0 });
+        }
+      }
+      if (f === 17) prints.scratch(0.55, 0, 0.88, { yaw: 0.4, size: 1.15, strength: 0.95, life: 4.5 });
+      if (f === 20) prints.scratch(-0.5, 0, 0.28, { yaw: -0.3, size: 1.0, strength: 0.85, life: 4.5 });
+      prints.update(DT);
+    }
+    return { rect, scene, camera, bg: 0x06070b, prints };
+  }
+  const footCell = assignRect(buildFootCell(), FOOT_RECT);
+  const footLabel = addCellLabel(footCell, '발자국 풀 — 물웅덩이 물결 · 장화 발자국 · 스크래치 링버퍼 64', '', true);
+
+  /* ══════════════════════ ④-a 검기 스파크 · 화염 불티 (480×360) ══════════════════════ */
+  const B1_RECT = { x: 0, top: 720, w: 480, h: 360 };
+  function buildKindCell1() {
+    const rect = B1_RECT;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05070d);
+    scene.fog = new THREE.FogExp2(0x070a12, 0.05);
+    addDungeonLights(scene, { hemiInt: 0.48, keyInt: 0.95, rimInt: 0.45 });
+    makeFloor(scene, { x: 9, z: 9, rep: 2.2 });
+    const warm = new THREE.PointLight(0xff8a3a, 2.4, 7, 2); warm.position.set(0, 1.25, 0.6); scene.add(warm);
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.7, metalness: 0.35 });
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.18, 0.24, 12), ironMat); bowl.position.set(0, 0.14, -0.35); scene.add(bowl);
+    const fireCore = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), new THREE.MeshStandardMaterial({ color: 0xff7a22, emissive: 0xff5a10, emissiveIntensity: 2.4 }));
+    fireCore.position.set(0, 0.3, -0.35); fireCore.scale.y = 1.4; scene.add(fireCore);
+    const camera = new THREE.PerspectiveCamera(38, rect.w / rect.h, 0.1, 40);
+    camera.position.set(0.45, 1.85, 4.15); camera.lookAt(0, 0.78, -0.1);
+    const pool = createGpuParticlePool(THREE, { capacity: 512, seed: 0xb101, autoThrottle: false, parent: scene });
+    for (let f = 0; f < 40; f += 1) {
+      if (f === 6 || f === 16 || f === 26 || f === 34) {
+        const sgn = f % 2 === 0 ? 1 : -1;
+        pool.emit('swordSparks', -0.75 * sgn, 0.86, 0.22, { dir: { x: 0.8 * sgn, y: 0.32, z: 0.5 }, power: 1.38, count: 26, radius: 0.05, groundY: 0 });
+      }
+      if (f % 2 === 0) pool.emit('flameEmbers', 0, 0.42, -0.35, { count: 6, radius: 0.2 });
+      pool.update(DT);
+    }
+    return { rect, scene, camera, bg: 0x05070d, pool };
+  }
+  const b1 = assignRect(buildKindCell1(), B1_RECT);
+  const b1Label = addCellLabel(b1, '① 검기 스파크 · 화염 불티', '', true);
+
+  /* ══════════════════════ ④-b 빙결 파편 · 마법 비산 (480×360) ══════════════════════ */
+  const B2_RECT = { x: 480, top: 720, w: 480, h: 360 };
+  function buildKindCell2() {
+    const rect = B2_RECT;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x04060d);
+    scene.fog = new THREE.FogExp2(0x05070e, 0.05);
+    addDungeonLights(scene, { hemiSky: 0x9fc4ff, hemiGround: 0x101420, hemiInt: 0.55, keyColor: 0xcfd8ff, keyInt: 0.82, rimInt: 0.5 });
+    makeFloor(scene, { x: 9, z: 9, rep: 2.2, color: 0xb4c2e0 });
+    const cyan = new THREE.PointLight(0x58b8ff, 2.3, 7, 2); cyan.position.set(0.2, 1.05, 0.9); scene.add(cyan);
+    const violet = new THREE.PointLight(0x9a5cff, 2.0, 7, 2); violet.position.set(-0.9, 1.0, -0.3); scene.add(violet);
+    const camera = new THREE.PerspectiveCamera(38, rect.w / rect.h, 0.1, 40);
+    camera.position.set(0.4, 1.85, 4.15); camera.lookAt(0, 0.85, -0.1);
+    const pool = createGpuParticlePool(THREE, { capacity: 512, seed: 0xb202, autoThrottle: false, parent: scene });
+    for (let f = 0; f < 40; f += 1) {
+      if (f === 8 || f === 18 || f === 28 || f === 35) {
+        const sgn = f % 2 === 0 ? 1 : -1;
+        pool.emit('iceShards', 0.28 * sgn, 0.55, 0, { count: 24, dir: { x: 0.15 * sgn, y: 0.62, z: 0 }, power: 1.08, radius: 0.1, groundY: 0 });
+      }
+      if (f === 5 || f === 13 || f === 21 || f === 29 || f === 36) {
+        const sgn = f % 2 === 0 ? -1 : 1;
+        pool.emit('magicScatter', -0.35 * sgn, 0.72, -0.1, { count: 22, dir: { x: 0.25 * sgn, y: 0.55, z: 0.1 }, power: 1.08, radius: 0.12, groundY: 0 });
+      }
+      pool.update(DT);
+    }
+    return { rect, scene, camera, bg: 0x04060d, pool };
+  }
+  const b2 = assignRect(buildKindCell2(), B2_RECT);
+  const b2Label = addCellLabel(b2, '② 빙결 파편 · 마법 비산', '', true);
+
+  /* ══════════════════════ ④-c 혈흔 · 금빛 가루 · 물보라 · 먼지 (480×360) ══════════════════════ */
+  const B3_RECT = { x: 960, top: 720, w: 480, h: 360 };
+  function buildKindCell3() {
+    const rect = B3_RECT;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05070d);
+    scene.fog = new THREE.FogExp2(0x070a12, 0.048);
+    addDungeonLights(scene, { hemiInt: 0.5, keyInt: 1.0, rimInt: 0.48 });
+    makeFloor(scene, { x: 9, z: 9, rep: 2.2 });
+    const warm = new THREE.PointLight(0xffa050, 1.9, 7, 2); warm.position.set(0.4, 1.4, 0.9); scene.add(warm);
+    const goldL = new THREE.PointLight(0xffc563, 1.8, 6, 2); goldL.position.set(-0.6, 1.1, -0.1); scene.add(goldL);
+    const camera = new THREE.PerspectiveCamera(38, rect.w / rect.h, 0.1, 40);
+    camera.position.set(0.35, 1.9, 4.15); camera.lookAt(0, 0.82, -0.05);
+    const pool = createGpuParticlePool(THREE, { capacity: 512, seed: 0xb303, autoThrottle: false, parent: scene });
+    for (let f = 0; f < 40; f += 1) {
+      if (f === 24 || f === 32 || f === 37) pool.emit('hitBlood', 0.3, 0.86, 0.1, { count: 20, dir: { x: 0.5, y: 0.25, z: 0.4 }, power: 1.25, groundY: 0 });
+      if (f % 2 === 0) pool.emit('goddessGold', -0.45, 0.5, -0.2, { count: 5, radius: 0.36 });
+      if (f % 2 === 0) {
+        const sx = ((f * 37) % 100) / 100 * 1.9 - 0.95;
+        const sz = ((f * 53) % 100) / 100 * 1.2 - 0.6;
+        pool.emit('weatherSplash', sx, 0.02, sz, { count: 4, radius: 0.05 });
+      }
+      if (f % 4 === 0) pool.emit('footDust', -0.65 + (f % 8 === 0 ? 0.12 : -0.12), 0.06, 0.42, { count: 5, radius: 0.14 });
+      pool.update(DT);
+    }
+    return { rect, scene, camera, bg: 0x05070d, pool };
+  }
+  const b3 = assignRect(buildKindCell3(), B3_RECT);
+  const b3Label = addCellLabel(b3, '③ 혈흔 · 금빛 가루 · 물보라 · 먼지', '', true);
+
+  /* ══════════════════════ ④-d 예산 스로틀 비교 100% / 50% / 25% (160×360 × 3) ══════════════════════ */
+  const B4_BASE_X = 1440;
+  const B4_TOP = 720;
+  const B4_SUB_W = 160;
+  function buildBudgetCell(idx, scale) {
+    const rect = { x: B4_BASE_X + idx * B4_SUB_W, top: B4_TOP, w: B4_SUB_W, h: 360 };
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05070d);
+    scene.fog = new THREE.FogExp2(0x070a12, 0.05);
+    addDungeonLights(scene, { hemiInt: 0.5, keyInt: 1.0, rimInt: 0.45, keyPos: [2.6, 5.4, 4.6] });
+    makeFloor(scene, { x: 7, z: 7, rep: 1.8 });
+    const warm = new THREE.PointLight(0xff9a48, 2.0, 7, 2); warm.position.set(0, 1.3, 1.0); scene.add(warm);
+    const camera = new THREE.PerspectiveCamera(42, rect.w / rect.h, 0.1, 40);
+    camera.position.set(0.55, 2.1, 4.35); camera.lookAt(0, 0.9, 0);
+    const pool = createGpuParticlePool(THREE, { capacity: 512, seed: 0xb4d4, autoThrottle: false, parent: scene });
+    pool.setBudgetScale(scale);
+    for (let f = 0; f < 30; f += 1) {
+      if (f === 4 || f === 10 || f === 16 || f === 22 || f === 28) {
+        const sgn = f % 2 === 0 ? 1 : -1;
+        pool.emit('swordSparks', -0.1 * sgn, 0.55, 0.15, { dir: { x: 0.6 * sgn, y: 0.55, z: 0.55 }, power: 1.3, count: 36, radius: 0.05, groundY: 0 });
+      }
+      if (f === 6 || f === 14 || f === 22 || f === 28) pool.emit('iceShards', 0, 0.56, 0, { count: 20, dir: { x: 0, y: 0.62, z: 0 }, power: 1.05, radius: 0.08, groundY: 0 });
+      if (f % 3 === 0) pool.emit('flameEmbers', 0, 0.44, -0.1, { count: 12, radius: 0.18 });
+      pool.update(DT);
+    }
+    return { rect, scene, camera, bg: 0x05070d, pool, scale };
+  }
+  const budgetCells = [1, 0.5, 0.25].map((s, i) => assignRect(buildBudgetCell(i, s), { x: B4_BASE_X + i * B4_SUB_W, top: B4_TOP, w: B4_SUB_W, h: 360 }));
+  const budgetLabels = budgetCells.map((c, i) => addCellLabel(c, `${Math.round(c.scale * 100)}%`, '', true));
+
+  /* ══════════════════════ 라벨 · HUD ══════════════════════ */
+  const CELLS = [hero, trailCell, footCell, b1, b2, b3, ...budgetCells];
+  const hs = hero.pool.stats();
+  const ts = hero.trail.stats();
+  const ps = hero.prints.stats();
+  heroLabel.sub.textContent =
+    `파티클 8종 ${hs.spawned}개 스폰 · 생존 ${hs.alive} · ${hs.overwrites} 슬롯 재사용 · drawCalls 1 (InstancedMesh ${hs.capacity})\n` +
+    `잔상 ${ts.pushed}장(생존 ${ts.alive}, 링 16) · 발자국/물결/스크래치 ${ps.stamps}개(생존 ${ps.alive}, 링 64) · THREE 할당 0/프레임`;
+  trailLabel.sub.textContent =
+    `후드 실루엣 프레넬 잔상 ${trailCell.trail.stats().pushed}장 · 생존 ${trailCell.trail.getAliveCount()}\nAdditiveBlending · 수명 0.32s 페이드 · 7.5% 팽창 · 최대 16 재사용`;
+  footLabel.sub.textContent =
+    `물웅덩이 물결 ${footCell.prints.stats().byType.puddle} · 장화 발자국 ${footCell.prints.stats().byType.mud} · 스크래치 ${footCell.prints.stats().byType.scratch}\n생존 ${footCell.prints.getAliveCount()} / 링 64 · polygonOffset(-4/-4) · 1드로우콜`;
+  b1Label.sub.textContent = `spawned ${b1.pool.stats().spawned} · alive ${b1.pool.stats().alive}`;
+  b2Label.sub.textContent = `spawned ${b2.pool.stats().spawned} · alive ${b2.pool.stats().alive}`;
+  b3Label.sub.textContent = `spawned ${b3.pool.stats().spawned} · alive ${b3.pool.stats().alive}`;
+  budgetCells.forEach((c, i) => {
+    const s = c.pool.stats();
+    budgetLabels[i].sub.textContent = `${s.spawned}개\n요청 대비 ${Math.round((s.spawned / s.requested) * 100)}%`;
+  });
+  hud.innerHTML = `예산 스로틀 <b>setBudgetScale</b> · 100% → 50% → 25% · p95 거버너(22ms↓ 지속 시 강하 · 14ms↑ 지속 시 복구) · 스폰/업데이트 THREE 할당 <b>0</b>`;
+
+  /* ══════════════════════ 렌더 함수 ══════════════════════ */
+  function renderCell(c) {
+    renderer.setViewport(c.x, c.glY, c.w, c.h);
+    renderer.setScissor(c.x, c.glY, c.w, c.h);
+    renderer.setScissorTest(true);
+    renderer.setClearColor(c.bg, 1);
+    renderer.clear();
+    renderer.render(c.scene, c.camera);
+  }
+  function renderAll() {
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, W, H);
+    renderer.setClearColor(0x020308, 1);
+    renderer.clear();
+    for (let i = 0; i < CELLS.length; i += 1) renderCell(CELLS[i]);
+    V.frames += 1;
+  }
+  function readRect(x, y, w, h) {
+    const buf = new Uint8Array(w * h * 4);
+    gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    return buf;
+  }
+  function meanAbsDiff(a, b) {
+    let s = 0;
+    for (let i = 0; i < a.length; i += 4) s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+    return s / ((a.length / 4) * 3);
+  }
+  function changedPixels(a, b, thr = 12) {
+    let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > thr) n += 1;
+    }
+    return n;
+  }
+  function meanLuma(buf) {
+    let s = 0;
+    for (let i = 0; i < buf.length; i += 4) s += 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
+    return s / (buf.length / 4);
+  }
+  function brightPixels(buf, thr = 70) {
+    let n = 0;
+    for (let i = 0; i < buf.length; i += 4) {
+      const l = 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
+      if (l > thr) n += 1;
+    }
+    return n;
+  }
+  function maxLuma(buf) {
+    let m = 0;
+    for (let i = 0; i < buf.length; i += 4) m = Math.max(m, 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2]);
+    return m;
+  }
+
+  V.stage = 'sim_done';
+
+  /* ══════════════════════ 체크 ══════════════════════ */
+  check('THREE r147', THREE.REVISION === '147', THREE.REVISION);
+  check('module id/version', MODULE_ID === 'darkchoco_gpu_particles_v48' && MODULE_VERSION === '48.0.0', MODULE_ID + ' ' + MODULE_VERSION);
+  check('WebGL2 컨텍스트', renderer.capabilities.isWebGL2 === true, String(renderer.capabilities.isWebGL2));
+  check('히어로: InstancedMesh 1콜 · capacity 1024', hero.pool.mesh instanceof THREE.InstancedMesh && hero.pool.capacity === 1024 && hero.pool.stats().drawCalls === 1);
+  check('히어로: onBeforeCompile 주입 · uTime 공유 uniform', typeof hero.pool.material.onBeforeCompile === 'function' && hero.pool.material.customProgramCacheKey().includes(MODULE_ID)
+    && hero.pool.uniforms.uTime.value > 1.5, `uTime=${hero.pool.uniforms.uTime.value.toFixed(2)}`);
+  check('히어로: 8종 파티클 모두 스폰', hs.kinds.length === 8 && hs.kinds.every((v) => v > 0), hs.kinds.join(','));
+  check('히어로: spawned >= 300 · alive >= 100', hs.spawned >= 300 && hs.alive >= 100, `spawned=${hs.spawned} alive=${hs.alive}`);
+  check('히어로: kinds 합 = spawned', hs.kinds.reduce((a, b) => a + b, 0) === hs.spawned);
+  check('히어로: 잔상 9장 push · 생존 > 0', ts.pushed === 9 && ts.alive > 0, `pushed=${ts.pushed} alive=${ts.alive}`);
+  check('히어로: 발자국/물결/스크래치 스탬프 · 생존 > 0', ps.stamps >= 14 && ps.alive >= 10 && ps.byType.mud === 2 && ps.byType.scratch === 1, JSON.stringify({ stamps: ps.stamps, alive: ps.alive, byType: ps.byType }));
+  check('히어로: 파티클 어트리뷰트 전부 유한값', Object.keys(hero.pool.attributes).every((k) => { const a = hero.pool.attributes[k].array; for (let i = 0; i < a.length; i += 1) if (!Number.isFinite(a[i])) return false; return true; }));
+  check('잔상 셀: 16 링버퍼 · 6장 push · 생존 6', trailCell.trail.capacity === 16 && trailCell.trail.stats().pushed === 6 && trailCell.trail.getAliveCount() === 6, JSON.stringify(trailCell.trail.stats()));
+  check('잔상 셀: ShaderMaterial 프레넬 · AdditiveBlending', trailCell.trail.material.type === 'ShaderMaterial' && trailCell.trail.material.blending === THREE.AdditiveBlending);
+  check('발자국 셀: 64 링버퍼 · 3종 스탬프', footCell.prints.capacity === 64 && footCell.prints.stats().byType.puddle >= 5 && footCell.prints.stats().byType.mud === 8 && footCell.prints.stats().byType.scratch === 2, JSON.stringify(footCell.prints.stats().byType));
+  check('발자국 셀: polygonOffset(-4/-4) · depthWrite false', footCell.prints.material.polygonOffset === true && footCell.prints.material.polygonOffsetFactor === -4 && footCell.prints.material.polygonOffsetUnits === -4 && footCell.prints.material.depthWrite === false);
+  check('종류 셀: b1/b2/b3 모두 파티클 생존', b1.pool.stats().alive > 0 && b2.pool.stats().alive > 0 && b3.pool.stats().alive > 0, `${b1.pool.stats().alive}/${b2.pool.stats().alive}/${b3.pool.stats().alive}`);
+  // 예산 스로틀 셀: 동일 요청 380개 → 100% 380 · 50% 190 · 25% 95
+  const bStats = budgetCells.map((c) => c.pool.stats());
+  check('스로틀 셀: scale 1/0.5/0.25 적용', budgetCells[0].pool.getBudgetScale() === 1 && budgetCells[1].pool.getBudgetScale() === 0.5 && budgetCells[2].pool.getBudgetScale() === 0.25);
+  check('스로틀 셀: 동일 요청 380 → 스폰 380/190/95 · 누적 예산 정확', bStats.every((s) => s.requested === 380) && bStats[0].spawned === 380 && bStats[1].spawned === 190 && bStats[2].spawned === 95, bStats.map((s) => s.spawned).join('/'));
+  check('스로틀 셀: 생존 수도 380 > 190 > 95', bStats[0].alive > bStats[1].alive && bStats[1].alive > bStats[2].alive, bStats.map((s) => s.alive).join('/'));
+
+  /* ══════════════════════ 렌더 + 픽셀 검증 ══════════════════════ */
+  renderAll();
+  const cellLuma = CELLS.map((c) => Math.round(meanLuma(readRect(c.x, c.glY, c.w, c.h)) * 100) / 100);
+  V.stats.cellLuma = cellLuma;
+  check('렌더: 전 셀 비검정(cell luma)', cellLuma.every((v) => v > 2.0) && cellLuma[0] > 8.0, JSON.stringify(cellLuma));
+
+  // 파티클·잔상·발자국 기여도: mesh 숨김 렌더와 비교
+  function contribution(cell, mesh, thr) {
+    const on = readRect(cell.x, cell.glY, cell.w, cell.h);
+    mesh.visible = false;
+    renderCell(cell);
+    const off = readRect(cell.x, cell.glY, cell.w, cell.h);
+    mesh.visible = true;
+    renderCell(cell);
+    return { diff: Math.round(meanAbsDiff(on, off) * 100) / 100, changed: changedPixels(on, off, thr) };
+  }
+  const heroPart = contribution(hero, hero.pool.mesh, 10);
+  const heroTrail = contribution(hero, hero.trail.mesh, 8);
+  const heroFoot = contribution(hero, hero.prints.mesh, 8);
+  const trailOnly = contribution(trailCell, trailCell.trail.mesh, 8);
+  const footOnly = contribution(footCell, footCell.prints.mesh, 8);
+  V.stats.contrib = { heroPart, heroTrail, heroFoot, trailOnly, footOnly };
+  check('렌더: 히어로 파티클 기여(표시 vs 숨김)', heroPart.diff > 0.30 && heroPart.changed > 7000, JSON.stringify(heroPart));
+  check('렌더: 히어로 잔상 기여', heroTrail.diff > 0.05 && heroTrail.changed > 600, JSON.stringify(heroTrail));
+  check('렌더: 히어로 발자국/물결 기여', heroFoot.diff > 0.05 && heroFoot.changed > 600, JSON.stringify(heroFoot));
+  check('렌더: 잔상 셀 기여(6장 프레넬)', trailOnly.diff > 0.5 && trailOnly.changed > 1500, JSON.stringify(trailOnly));
+  check('렌더: 발자국 셀 기여(물결·발자국·스크래치)', footOnly.diff > 0.4 && footOnly.changed > 2000, JSON.stringify(footOnly));
+
+  // 히어로 검기 임팩트 지점 밝기
+  {
+    const p = new THREE.Vector3(0.45, 1.15, 0.42).project(hero.camera);
+    const px = Math.round(hero.x + (p.x * 0.5 + 0.5) * hero.w);
+    const pt = Math.round(hero.top + (1 - (p.y * 0.5 + 0.5)) * hero.h);
+    const r = 120;
+    const buf = readRect(px - r, H - pt - r, r * 2, r * 2);
+    V.stats.impact = { px, pt, luma: Math.round(meanLuma(buf) * 100) / 100, max: Math.round(maxLuma(buf) * 100) / 100 };
+    check('렌더: 검기 임팩트 지점 밝음', V.stats.impact.luma > 12 && V.stats.impact.max > 150, JSON.stringify(V.stats.impact));
+  }
+  // 스로틀 셀 밝은 픽셀 수 내림차순
+  {
+    const bp = budgetCells.map((c) => brightPixels(readRect(c.x, c.glY, c.w, c.h), 120));
+    V.stats.brightByScale = bp;
+    check('렌더: 스로틀 100% > 50% > 25% 밝은 픽셀', bp[0] > bp[1] && bp[1] > bp[2] && bp[0] > bp[1] * 1.18 && bp[1] > bp[2] * 1.18, bp.join('/'));
+  }
+
+  const programs = renderer.info.programs || [];
+  const programErrors = programs.filter((pr) => pr && pr.diagnostics && pr.diagnostics.runnable === false).length;
+  V.glError = gl.getError();
+  V.stage = 'checks_done';
+  V.info = {
+    moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2, glError: V.glError,
+    programs: programs.length, programErrors,
+    hero: { spawned: hs.spawned, alive: hs.alive, overwrites: hs.overwrites, kinds: hs.kinds, trailPushed: ts.pushed, trailAlive: ts.alive, stamps: ps.stamps, printsAlive: ps.alive },
+    trailCell: { pushed: trailCell.trail.stats().pushed, alive: trailCell.trail.getAliveCount() },
+    footCell: { stamps: footCell.prints.stats().stamps, alive: footCell.prints.getAliveCount(), byType: footCell.prints.stats().byType },
+    budget: bStats.map((s) => ({ requested: s.requested, spawned: s.spawned, alive: s.alive, scale: s.budgetScale })),
+    cellLuma, contrib: V.stats.contrib, impact: V.stats.impact, brightByScale: V.stats.brightByScale,
+    texturesLoaded: Object.keys(TEX).filter((k) => !!TEX[k]).length,
+  };
+  V.ready = true;
+
+  /* ══════════════════════ 후속 시뮬레이션 — 수명 소멸 · 자동 스로틀 강하/복구 ══════════════════════ */
+  V.postChecks = () => {
+    if (V.readyAgain) return { checks: V.checks, stats: V.stats };
+    V.readyAgain = true;
+    // 1) 히어로: 추가 스폰 없이 3.4초 진행 → 파티클·잔상 전부 소멸 · 발자국은 일부 생존
+    for (let i = 0; i < 204; i += 1) { hero.pool.update(DT); hero.trail.update(DT); hero.prints.update(DT); }
+    const aliveAfter = hero.pool.getAliveCount();
+    const trailAfter = hero.trail.getAliveCount();
+    const printsAfter = hero.prints.getAliveCount();
+    check('후속: 3.4초 뒤 히어로 파티클 전부 소멸(alive 0)', aliveAfter === 0, `alive=${aliveAfter}`);
+    check('후속: 3.4초 뒤 잔상 전부 소멸(alive 0)', trailAfter === 0, `alive=${trailAfter}`);
+    check('후속: 발자국 풀은 수명 긴 mud/scratch 일부 생존', printsAfter > 0, `prints=${printsAfter}`);
+    // 2) 자동 스로틀: 히어로 풀(autoThrottle true)에 느린 프레임 100회 → 0.25 강하 · 이후 빠른 프레임 → 1 복구
+    const b1p = hero.pool;
+    for (let i = 0; i < 100; i += 1) b1p.update(0.04);
+    const slowScale = b1p.getBudgetScale();
+    let recFrames = 0;
+    while (b1p.getBudgetScale() < 1 && recFrames < 400) { b1p.update(0.008); recFrames += 1; }
+    check('후속: p95 저하 100프레임 → 0.25 자동 강하', slowScale === 0.25, `scale=${slowScale} gov=${JSON.stringify(b1p.stats().governor)}`);
+    check('후속: 빠른 프레임 지속 → 1 자동 복구', b1p.getBudgetScale() === 1 && recFrames > 30, `frames=${recFrames}`);
+    // 3) 거버너 단독 계약(요지 재확인)
+    const gov = createBudgetGovernor({ windowSize: 60, sustainFrames: 20 });
+    for (let i = 0; i < 40; i += 1) gov.record(31);
+    const govSlow = gov.getScale();
+    const gov2 = createBudgetGovernor({ windowSize: 60, sustainFrames: 20 });
+    check('후속: 거버너 단독 — 40 느린 프레임 → 0.5 강하', govSlow === 0.5 && gov2.getScale() === 1, `slow=${govSlow}`);
+    V.stats.post = { aliveAfter, trailAfter, printsAfter, slowScale, recFrames, govSlow };
+    return { checks: V.checks, stats: V.stats };
+  };
+
+  /* ══════════════════════ dispose 검증 ══════════════════════ */
+  V.disposeAll = () => {
+    const entries = [
+      ['hero.pool', hero.pool, 'particle_pool'], ['trailCell.trail', trailCell.trail, 'afterimage_trail'], ['footCell.prints', footCell.prints, 'footprint_pool'],
+      ['b1.pool', b1.pool, 'particle_pool'], ['b2.pool', b2.pool, 'particle_pool'], ['b3.pool', b3.pool, 'particle_pool'],
+      ['budget0.pool', budgetCells[0].pool, 'particle_pool'], ['budget1.pool', budgetCells[1].pool, 'particle_pool'], ['budget2.pool', budgetCells[2].pool, 'particle_pool'],
+      ['hero.trail', hero.trail, 'afterimage_trail'], ['hero.prints', hero.prints, 'footprint_pool'],
+    ];
+    const reports = entries.map(([name, h, kind]) => {
+      const first = h.dispose();
+      const second = h.dispose();
+      const parentDetached = h.mesh.parent === null;
+      return {
+        name, kind, disposed: first.disposed === true, geometry: first.geometry === true, material: first.material === true,
+        removedFromParent: first.removedFromParent === true, parentDetached, secondIdentical: second === first,
+        isDisposed: h.isDisposed() === true, uniformZero: h.uniforms.uTime.value === 0, meshHidden: h.mesh.visible === false,
+      };
+    });
+    return {
+      reports,
+      allDisposed: reports.every((r) => r.disposed && r.geometry && r.material && r.isDisposed && r.uniformZero && r.meshHidden),
+      allIdempotent: reports.every((r) => r.secondIdentical && r.removedFromParent && r.parentDetached),
+      count: reports.length,
+    };
+  };
+  V.probeGL = () => gl.getError();
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+}
+</script>
+</body>
+</html>
