@@ -136,13 +136,17 @@ export function auditModuleSource(input) {
   if (throwCount > 0 && okFalseCount === 0) {
     add('warn', 'throw-only-errors', 'throw ' + throwCount + '개, {ok:false} 0개 — 다크뮤즈 블록 연동 시 어댑터 필요');
   }
-  if (!/\bdispose\b/.test(code)) add('error', 'dispose-missing', 'dispose 없음 — lifecycle 규약 위반');
-  if (!/\bupdate\b/.test(code) && !/\bstep\b/.test(code)) add('warn', 'update-missing', 'update/step 없음');
+  // init/update/dispose 요구는 lifecycle 블록에만 적용한다.
+  // kind:'pure' 계산 블록은 생명주기가 없으므로 dispose 부재가 오류가 아니다.
+  const kindMatch = raw.match(/kind\s*:\s*'(pure|lifecycle)'/);
+  const kind = kindMatch ? kindMatch[1] : null;
+  if (kind !== 'pure' && !/\bdispose\b/.test(code)) add('error', 'dispose-missing', 'dispose 없음 — lifecycle 규약 위반');
+  if (kind !== 'pure' && !/\bupdate\b/.test(code) && !/\bstep\b/.test(code)) add('warn', 'update-missing', 'update/step 없음');
   const factories = [];
   const facRe = /export\s+function\s+(create[A-Za-z0-9_$]*)/g;
   while ((m = facRe.exec(code)) !== null) factories.push(m[1]);
   return freeze({
-    ok: true, id: s.id,
+    ok: true, id: s.id, kind,
     moduleId: idMatch ? idMatch[1] : null,
     version: verMatch ? verMatch[1] : null,
     imports: freeze(imports), factories: freeze(factories),

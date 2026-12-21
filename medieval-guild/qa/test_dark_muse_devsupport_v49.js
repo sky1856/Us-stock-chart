@@ -50,6 +50,23 @@ check('source-dirty-random', dirty.findings.some((f) => f.code === 'math-random'
 check('source-dirty-dom', dirty.findings.some((f) => f.code === 'dom-global'));
 check('source-dirty-id-mismatch', dirty.findings.some((f) => f.code === 'module-id-mismatch'));
 check('source-dirty-dispose', dirty.findings.some((f) => f.code === 'dispose-missing'));
+// DOT 보완: kind:'pure' 계산 블록은 dispose/update 없이도 통과, lifecycle은 여전히 요구
+const pureBlock = auditModuleSource({
+  id: 'dark_muse_calc_v49',
+  source: "export const MODULE_ID = 'dark_muse_calc_v49';\nexport const MODULE_VERSION = '1.1.0';\n"
+    + "export const BLOCK_META = Object.freeze({ id: 'dark_muse_calc_v49', version: '1.1.0', kind: 'pure', deps: [] });\n"
+    + "export function planCalc(input) { return { ok: false, reason: 'x' }; }\n",
+});
+check('source-pure-no-dispose-pass', pureBlock.ok && pureBlock.kind === 'pure' && pureBlock.pass === true
+  && !pureBlock.findings.some((f) => f.code === 'dispose-missing' || f.code === 'update-missing'));
+const lifecycleBlock = auditModuleSource({
+  id: 'dark_muse_sys_v49',
+  source: "export const MODULE_ID = 'dark_muse_sys_v49';\nexport const MODULE_VERSION = '1.1.0';\n"
+    + "export const BLOCK_META = Object.freeze({ id: 'dark_muse_sys_v49', version: '1.1.0', kind: 'lifecycle', deps: [] });\n"
+    + "export function createSys(THREE) { return { update(dt) {} }; }\n",
+});
+check('source-lifecycle-dispose-required', lifecycleBlock.ok && lifecycleBlock.kind === 'lifecycle'
+  && lifecycleBlock.pass === false && lifecycleBlock.findings.some((f) => f.code === 'dispose-missing'));
 check('source-fail-closed', auditModuleSource({ id: 'x' }).ok === false && auditModuleSource(null).ok === false);
 let getterCalls = 0;
 const evil = {};
