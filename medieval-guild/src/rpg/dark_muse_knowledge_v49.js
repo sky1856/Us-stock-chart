@@ -1,4 +1,4 @@
-// Dark Muse Engine v3.0.2 — knowledge distillation layer (v49 naming per
+// Dark Muse Engine v3.0.3 — knowledge distillation layer (v49 naming per
 // DarkChoco integration spec). Everything learned building this engine and
 // the game modules, distilled into structured knowledge the engine itself
 // can apply: each entry is rule + counterexample/example + check plan.
@@ -12,7 +12,7 @@
 // New work gets an auto-applied checklist generated from this knowledge.
 // Pure logic, no DOM, no Math.random, import 0: merging changes no game
 // behavior until staged wiring. Knowledge proposes; approval rules decide.
-export const ENGINE_VERSION = '3.0.2';
+export const ENGINE_VERSION = '3.0.3';
 export const CATALOG_VERSION = ENGINE_VERSION;
 export const MODULE_ID = 'dark_muse_knowledge';
 export const MODULE_VERSION = ENGINE_VERSION;
@@ -362,7 +362,7 @@ export function planChecklist(input) {
   return ok({ catalogVersion: CATALOG_VERSION, tags: Object.freeze([...tags]), requiredIds: Object.freeze(items.map((i) => i.id)), count: items.length, items: Object.freeze(items) });
 }
 
-// Evaluate checklist evidence (v3.0.2, AstraGPT #486 counterexample):
+// Evaluate checklist evidence (v3.0.3, AstraGPT #486 review):
 // self-reported evidence alone NEVER yields verdict 'pass'. All-pass with
 // well-formed evidenceRef but no verified gate is 'self-reported'.
 // Final 'pass' requires a gate object pinning catalogVersion, tags and the
@@ -371,6 +371,12 @@ export function planChecklist(input) {
 // GPT/ASTRA approvals each bound to that same PR/commit/version/testId.
 // Every evidenceRef must match the pinned PR/commit/testId, so invented
 // evidence, short/old commits, deleted required items and forged IDs hold.
+// Approvals and the test result are claims, not proof: each must match a
+// verified record fetched from GitHub by the caller (review comment ID +
+// PR + commit + reviewer + decision; test record ID + PR + commit +
+// testId + counts). Hand-written DOT/ASTRA approvals with no matching
+// verified record hold as unverified-approval / unverified-test-result.
+// This pure module cannot fetch GitHub itself; no records = no final pass.
 const FULL_SHA_RE = /^[0-9a-f]{40}$/;
 const CATALOG_IDS = new Set(KNOWLEDGE.map((e) => e.id));
 export const KNOWLEDGE_IDS = Object.freeze([...CATALOG_IDS]);
@@ -467,12 +473,28 @@ export function evaluateChecklist(input) {
       }
     }
     const approvals = Array.isArray(gate.approvals) ? gate.approvals : [];
+    const records = Array.isArray(gate.verifiedRecords) ? gate.verifiedRecords : [];
+    const validRecord = (r) => r && typeof r === 'object' && !Array.isArray(r)
+      && Number.isSafeInteger(r.commentId) && r.commentId > 0
+      && r.pr === gate.pr && r.commit === gate.commit;
+    const approvalRecorded = (a) => records.some((r) => validRecord(r)
+      && r.kind === 'approval' && r.commentId === a.commentId
+      && r.reviewer === a.reviewer && r.decision === 'approve'
+      && r.catalogVersion === CATALOG_VERSION && r.testId === gate.testId);
     const approvedBy = (names) => approvals.some((a) => a && typeof a === 'object'
       && names.includes(a.reviewer) && a.decision === 'approve'
+      && Number.isSafeInteger(a.commentId) && a.commentId > 0
       && a.pr === gate.pr && a.commit === gate.commit
-      && a.catalogVersion === CATALOG_VERSION && a.testId === gate.testId);
+      && a.catalogVersion === CATALOG_VERSION && a.testId === gate.testId
+      && approvalRecorded(a));
     if (!approvedBy(['DOT'])) gateReasons.push('missing-dot-approval');
     if (!approvedBy(['GPT', 'ASTRA', 'ASTRAGPT'])) gateReasons.push('missing-gpt-approval');
+    if (approvals.length > 0 && records.length === 0) gateReasons.push('unverified-approval');
+    const testRecorded = tr && records.some((r) => validRecord(r)
+      && r.kind === 'test-result' && r.commentId === tr.commentId
+      && r.testId === gate.testId && r.status === 'pass'
+      && r.passed === tr.passed && r.total === tr.total);
+    if (!testRecorded) gateReasons.push('unverified-test-result');
   }
   if (gateReasons.length > 0) return ok({ verdict: 'hold', finalPass: false, holds: Object.freeze([]), warnings: Object.freeze([]), reasons: Object.freeze(gateReasons) });
   return ok({ verdict: 'pass', finalPass: true, count: items.length, warnings: Object.freeze([]), reasons: Object.freeze([]) });

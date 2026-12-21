@@ -7,7 +7,7 @@ import {
 let pass = 0; let failCount = 0;
 const t = (name, cond) => { if (cond) { pass++; } else { failCount++; console.log('FAIL', name); } };
 
-t('version 3.0.2', ENGINE_VERSION === '3.0.2');
+t('version 3.0.2', ENGINE_VERSION === '3.0.3');
 t('BLOCK_META frozen pure', Object.isFrozen(BLOCK_META) && BLOCK_META.kind === 'pure' && BLOCK_META.id === 'dark_muse_knowledge');
 t('knowledge non-empty', KNOWLEDGE.length >= 40);
 t('categories cover core', ['payout', 'economy', 'save', 'input-safety', 'mobile', 'spec', 'process', 'failure']
@@ -78,20 +78,37 @@ const noRef = evaluateChecklist({ items: cl.items, results: cl.items.map((i) => 
 t('evidenceRef omitted is hold', noRef.verdict === 'hold');
 const forged = evaluateChecklist({ items: [{ id: 'not-in-catalog' }], results: [{ id: 'not-in-catalog', status: 'pass', evidence: 'x', evidenceRef: ref }] });
 t('non-catalog checklist id is hold', forged.ok && forged.verdict === 'hold' && forged.reasons.some((r) => r.startsWith('unknown-catalog-id')));
-t('checklist carries catalog meta', cl.catalogVersion === '3.0.2' && cl.requiredIds.length === cl.count);
+t('checklist carries catalog meta', cl.catalogVersion === '3.0.3' && cl.requiredIds.length === cl.count);
 
 // Verified final gate: pinned PR/full SHA/testId/result + DOT & GPT approvals.
 const gate = {
   catalogVersion: cl.catalogVersion, tags: cl.tags, requiredIds: cl.requiredIds,
   pr: 486, commit: FULL, testId: 'knowledge-qa',
-  testResult: { status: 'pass', passed: 50, total: 50 },
+  testResult: { status: 'pass', passed: 50, total: 50, commentId: 9003 },
   approvals: [
-    { reviewer: 'DOT', decision: 'approve', pr: 486, commit: FULL, catalogVersion: '3.0.2', testId: 'knowledge-qa' },
-    { reviewer: 'ASTRA', decision: 'approve', pr: 486, commit: FULL, catalogVersion: '3.0.2', testId: 'knowledge-qa' },
+    { reviewer: 'DOT', decision: 'approve', commentId: 9001, pr: 486, commit: FULL, catalogVersion: '3.0.3', testId: 'knowledge-qa' },
+    { reviewer: 'ASTRA', decision: 'approve', commentId: 9002, pr: 486, commit: FULL, catalogVersion: '3.0.3', testId: 'knowledge-qa' },
+  ],
+  verifiedRecords: [
+    { kind: 'approval', commentId: 9001, reviewer: 'DOT', decision: 'approve', pr: 486, commit: FULL, catalogVersion: '3.0.3', testId: 'knowledge-qa' },
+    { kind: 'approval', commentId: 9002, reviewer: 'ASTRA', decision: 'approve', pr: 486, commit: FULL, catalogVersion: '3.0.3', testId: 'knowledge-qa' },
+    { kind: 'test-result', commentId: 9003, pr: 486, commit: FULL, testId: 'knowledge-qa', status: 'pass', passed: 50, total: 50 },
   ],
 };
 const verified = evaluateChecklist({ items: cl.items, results: passRes(cl.items), gate });
 t('verified gate final pass', verified.verdict === 'pass' && verified.finalPass === true);
+// AstraGPT: hand-written DOT/ASTRA approvals without GitHub records hold.
+const forgedApprovals = evaluateChecklist({ items: cl.items, results: passRes(cl.items), gate: { ...gate, verifiedRecords: [] } });
+t('forged approvals without records hold', forgedApprovals.verdict === 'hold' && forgedApprovals.finalPass === false
+  && forgedApprovals.reasons.includes('unverified-approval') && forgedApprovals.reasons.includes('unverified-test-result'));
+t('approval comment id mismatch holds', evaluateChecklist({
+  items: cl.items, results: passRes(cl.items),
+  gate: { ...gate, approvals: gate.approvals.map((a) => ({ ...a, commentId: a.commentId + 100 })) },
+}).verdict === 'hold');
+t('test record count mismatch holds', evaluateChecklist({
+  items: cl.items, results: passRes(cl.items),
+  gate: { ...gate, verifiedRecords: gate.verifiedRecords.map((r) => (r.kind === 'test-result' ? { ...r, passed: 49 } : r)) },
+}).verdict === 'hold');
 const deleted = cl.items.slice(1);
 t('required item deleted holds', evaluateChecklist({ items: deleted, results: passRes(deleted), gate }).verdict === 'hold');
 t('required deletion vs checklist meta holds', evaluateChecklist({
