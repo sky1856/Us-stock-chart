@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_audio_v48 preview — 3D 공간 오디오 · 동적 BGM 크로스페이드 · iOS 언락</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #04060b; overflow: hidden; width: 100%; height: 100%; }
+  #board { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: block; cursor: pointer; }
+</style>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.8 오디오 시스템 미리보기 (1920×1080)
+     - 실제 Three.js r147 WebGL2 아레나 위에 12개 공간 SFX 음원·거리 감쇠 링·패닝을 시각화
+     - 실제 WebAudio AudioContext 로 iOS 언락(무음 펄스) · 보이스 풀 16채널 · 40ms 쿨다운 · 5존 BGM 크로스페이드 실동작
+     - qa/smoke_darkchoco_audio_v48.py 가 이 페이지를 열어 첫 클릭 제스처 → 스모크 시퀀스 → 1컷 저장 -->
+<canvas id="board" width="1920" height="1080"></canvas>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+<script type="module">
+import {
+  MODULE_ID, MODULE_VERSION, SFX_PRESETS, SFX_NAMES, SFX_REQUIRED_NAMES, BGM_ZONES, BGM_TRACKS,
+  calcRolloffGain, calcStereoPan, panToStereoGains, spatialAudioParams, evaluateCrossfade, clampCrossfadeSeconds,
+  createAudioEngineV48, bindIosUnlock, bindVisibilityPause,
+} from '../src/dungeon/darkchoco_audio_v48.js';
+
+const V = window.__A48 = {
+  ready: false, error: null, audioUnlocked: false, checks: [], info: null, waves: [],
+  frozen: false, autoRun: true, animTime: 0.3, smokeRan: false, frames: 0, finalState: null,
+};
+const W = 1920; const H = 1080;
+const MAIN = { x: 0, y: 0, w: 1400, h: 800 };
+const SIDE = { x: 1412, y: 10, w: 498 };
+const PANEL = { x: 0, y: 810, w: 1920, h: 270 };
+const FONT = '"Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", sans-serif';
+const MONO = 'ui-monospace, "SFMono-Regular", Menlo, monospace';
+
+const board = document.getElementById('board');
+const g = board.getContext('2d');
+
+const SFX_COLORS = {
+  slash: '#8fd8ff', metalHit: '#ffe08a', crit: '#ff5d5d', bowShot: '#9dff9a', cast: '#b48cff',
+  potion: '#ff7ac8', levelUp: '#ffd54a', blessing: '#fff0b0', footstep: '#9fb7d8',
+  hit: '#ffb37a', bossRoar: '#ff4848', death: '#a7adb8',
+};
+const ZONE_COLORS = { arden_town: '#ffd27a', field_combat: '#ff7a5c', catacomb: '#8f7bd6', boss_azgorath: '#e0433a', cutscene: '#7fd4ff' };
+
+function check(name, ok, detail) {
+  V.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) });
+}
+function hexToRgb(hex) {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitUntil(fn, ms = 1500) {
+  const t0 = performance.now();
+  while (!fn() && performance.now() - t0 < ms) await sleep(20);
+  return !!fn();
+}
+
+/* ════════════════════ 3D 아레나 (Three.js r147 WebGL2) ════════════════════ */
+const THREE = window.THREE;
+let renderer; let scene; let camera; let zoneAura; let rings = [];
+const ringGroup = new THREE.Group();
+const POS = {
+  melee: { x: 5.2, z: 2.4 }, critMob: { x: 0.8, z: -6.2 }, archer: { x: -6.4, z: 3.0 }, mage: { x: 8.2, z: -3.6 },
+  boss: { x: 0, z: -10.5 }, shrine: { x: -3.6, z: -7.4 }, potion: { x: 2.4, z: 5.2 }, fallen: { x: -4.8, z: -2.0 },
+};
+const WAVE_DEFS = [
+  { name: 'bossRoar', x: 0, z: -10.5 }, { name: 'crit', x: 0.8, z: -6.2 }, { name: 'cast', x: 8.2, z: -3.6 },
+  { name: 'slash', x: 5.2, z: 2.4 }, { name: 'metalHit', x: 5.2, z: 2.4 }, { name: 'hit', x: 4.6, z: 1.8 },
+  { name: 'bowShot', x: -6.4, z: 3.0 }, { name: 'potion', x: 2.4, z: 5.2 }, { name: 'levelUp', x: -1.2, z: 4.8 },
+  { name: 'blessing', x: -3.6, z: -7.4 }, { name: 'footstep', x: 1.8, z: 0.6 }, { name: 'death', x: -4.8, z: -2.0 },
+];
+
+function stdMat(color, rough = 0.7, metal = 0.1) {
+  return new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+}
+function addEnemy(x, z, color, opts = {}) {
+  const grp = new THREE.Group();
+  grp.position.set(x, 0, z);
+  const s = opts.scale || 1;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.4 * s, 0.56 * s, 1.1 * s, 10), stdMat(color, 0.62, 0.15));
+  body.position.y = 0.78 * s;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.29 * s, 14, 10), stdMat(opts.headColor || 0xcfd8e6, 0.8, 0.05));
+  head.position.y = 1.56 * s;
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(1.02 * s, 0.2 * s, 0.5 * s), stdMat(opts.trim || 0x2b3345, 0.5, 0.4));
+  trim.position.y = 1.24 * s;
+  grp.add(body, head, trim);
+  const wmat = stdMat(0xd7dee8, 0.3, 0.8);
+  if (opts.kind === 'archer') {
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.55 * s, 0.05 * s, 6, 16, Math.PI), wmat);
+    bow.position.set(0.58 * s, 1.15 * s, 0.18 * s); bow.rotation.y = Math.PI / 2; grp.add(bow);
+  } else if (opts.kind === 'mage') {
+    const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.05 * s, 0.05 * s, 1.95 * s, 6), stdMat(0x6b4a2e, 0.8, 0.05));
+    staff.position.set(0.62 * s, 1.1 * s, 0.2 * s); staff.rotation.z = -0.12;
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.17 * s, 12, 10), new THREE.MeshBasicMaterial({ color: 0x9c7bff }));
+    orb.position.set(0.73 * s, 2.1 * s, 0.2 * s); grp.add(staff, orb);
+  } else if (opts.kind !== 'fallen') {
+    const sw = new THREE.Mesh(new THREE.BoxGeometry(0.12 * s, 1.55 * s, 0.22 * s), wmat);
+    sw.position.set(0.72 * s, 1.15 * s, 0.1 * s); sw.rotation.z = -0.42; grp.add(sw);
+  }
+  if (opts.kind === 'boss') {
+    for (const sx of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.13 * s, 0.8 * s, 8), stdMat(0x2a1a12, 0.6, 0.3));
+      horn.position.set(sx * 0.28 * s, 2.04 * s, 0); horn.rotation.z = sx * -0.32; grp.add(horn);
+    }
+    const aura = new THREE.Mesh(new THREE.RingGeometry(1.12 * s, 1.3 * s, 40), new THREE.MeshBasicMaterial({ color: 0xe0433a, transparent: true, opacity: 0.6, side: THREE.DoubleSide }));
+    aura.rotation.x = -Math.PI / 2; aura.position.y = 0.045; grp.add(aura);
+  }
+  if (opts.kind === 'fallen') {
+    grp.rotation.z = Math.PI / 2.1; grp.position.y = 0.3; grp.scale.setScalar(1.05);
+  }
+  scene.add(grp); return grp;
+}
+
+function buildScene() {
+  if (!THREE) throw new Error('THREE global missing');
+  if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+  renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(1);
+  renderer.setSize(MAIN.w, MAIN.h, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x070c16);
+  scene.fog = new THREE.FogExp2(0x070c16, 0.0115);
+  camera = new THREE.PerspectiveCamera(40, MAIN.w / MAIN.h, 0.5, 200);
+  camera.position.set(0, 17.2, 21.5);
+  camera.lookAt(0, 0.6, -1.6);
+  camera.updateMatrixWorld(true);
+
+  scene.add(new THREE.HemisphereLight(0xbcd4ff, 0x1a2233, 0.85));
+  const sun = new THREE.DirectionalLight(0xffe0b4, 1.35); sun.position.set(9, 17, 11); scene.add(sun);
+  const rim = new THREE.DirectionalLight(0x6fa8ff, 0.55); rim.position.set(-10, 8, -12); scene.add(rim);
+
+  // 지면 · 아레나
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(34, 72), stdMat(0x16202f, 0.96, 0.02));
+  ground.rotation.x = -Math.PI / 2; scene.add(ground);
+  const arena = new THREE.Mesh(new THREE.CircleGeometry(14.5, 72), stdMat(0x1e2b3e, 0.9, 0.04));
+  arena.rotation.x = -Math.PI / 2; arena.position.y = 0.012; scene.add(arena);
+
+  // 거리 감쇠 링 (maxDist 22m)
+  for (const r of [4, 8, 12, 16, 22]) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.035, r + 0.035, 96),
+      new THREE.MeshBasicMaterial({ color: r === 22 ? 0x7a4a52 : 0x3d5f92, transparent: true, opacity: r === 22 ? 0.65 : 0.5, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; scene.add(ring);
+  }
+  // 방사형 선 8개
+  {
+    const pts = [];
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2;
+      pts.push(new THREE.Vector3(0, 0.022, 0), new THREE.Vector3(Math.cos(a) * 22, 0.022, Math.sin(a) * 22));
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    scene.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x2b4568, transparent: true, opacity: 0.42 })));
+  }
+  // 존 오라 링
+  zoneAura = new THREE.Mesh(new THREE.RingGeometry(14.0, 15.3, 96),
+    new THREE.MeshBasicMaterial({ color: 0xe0433a, transparent: true, opacity: 0.34, side: THREE.DoubleSide }));
+  zoneAura.rotation.x = -Math.PI / 2; zoneAura.position.y = 0.03; scene.add(zoneAura);
+
+  // 청자(플레이어) — 중앙, +Z 전방
+  {
+    const hero = new THREE.Group(); hero.position.set(0, 0, 0);
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.02, 6, 14), stdMat(0x7fa8e0, 0.32, 0.55)); body.position.y = 1.0;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 16, 12), stdMat(0xdde7f6, 0.55, 0.2)); head.position.y = 1.95;
+    const cloak = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.35, 0.14), stdMat(0x264a86, 0.8, 0.05)); cloak.position.set(0, 1.02, -0.36); cloak.rotation.x = -0.1;
+    const sword = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.7, 0.18), stdMat(0xe3e9f2, 0.22, 0.9)); sword.position.set(0.68, 1.28, 0.12); sword.rotation.z = -0.3;
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.62, 12), new THREE.MeshBasicMaterial({ color: 0x5fd0ff }));
+    arrow.rotation.x = Math.PI / 2; arrow.position.set(0, 0.08, 1.55);
+    const lring = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.88, 40), new THREE.MeshBasicMaterial({ color: 0x5fd0ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+    lring.rotation.x = -Math.PI / 2; lring.position.y = 0.04;
+    hero.add(body, head, cloak, sword, arrow, lring);
+    scene.add(hero);
+  }
+  // 몬스터·소품
+  addEnemy(POS.melee.x, POS.melee.z, 0xb8403a, { trim: 0x3c2a2a });
+  addEnemy(POS.critMob.x, POS.critMob.z, 0x9c3430, { trim: 0x2f2323, headColor: 0xe0d4c8 });
+  addEnemy(POS.archer.x, POS.archer.z, 0x3f7d4f, { kind: 'archer', trim: 0x24352a });
+  addEnemy(POS.mage.x, POS.mage.z, 0x5b4a9e, { kind: 'mage', trim: 0x2b2544 });
+  addEnemy(POS.boss.x, POS.boss.z, 0x6a2f8f, { kind: 'boss', scale: 1.95, trim: 0x2a1636, headColor: 0xd8cce6 });
+  addEnemy(POS.fallen.x, POS.fallen.z, 0x4a4f5c, { kind: 'fallen', trim: 0x2a2e38 });
+  // 여신 성소
+  {
+    const sh = new THREE.Group(); sh.position.set(POS.shrine.x, 0, POS.shrine.z);
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.05, 0.32, 12), stdMat(0xb8bcc6, 0.85, 0.05)); ped.position.y = 0.16;
+    const st = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.75, 12), stdMat(0xffd27a, 0.35, 0.55)); st.position.y = 1.2;
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffe9a8 })); halo.position.set(0, 2.15, 0);
+    sh.add(ped, st, halo); scene.add(sh);
+  }
+  // 물약 줍기
+  {
+    const p = new THREE.Group(); p.position.set(POS.potion.x, 0, POS.potion.z);
+    const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.42, 10), stdMat(0xff5a8c, 0.25, 0.15)); glass.position.y = 0.32;
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.2, 8), stdMat(0xd7e2f5, 0.3, 0.2)); neck.position.y = 0.63;
+    const glow = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.48, 28), new THREE.MeshBasicMaterial({ color: 0xff7ac8, transparent: true, opacity: 0.6, side: THREE.DoubleSide }));
+    glow.rotation.x = -Math.PI / 2; glow.position.y = 0.03;
+    p.add(glass, neck, glow); scene.add(p);
+  }
+  // 음파 링 풀
+  for (let i = 0; i < WAVE_DEFS.length; i += 1) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.055, 8, 56), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.07; ring.visible = false;
+    ringGroup.add(ring); rings.push(ring);
+  }
+  scene.add(ringGroup);
+}
+
+function updateRings() {
+  for (let i = 0; i < rings.length; i += 1) {
+    const ring = rings[i];
+    const w = V.waves[i];
+    if (!w) { ring.visible = false; continue; }
+    ring.visible = true;
+    const p = V.frozen ? w.phase : ((V.animTime * 0.55 + i * 0.11) % 1);
+    const r = 0.55 + p * 2.9;
+    ring.position.set(w.x, 0.07, w.z);
+    ring.scale.set(r, r, r);
+    ring.material.color.set(w.color || '#8fd8ff');
+    ring.material.opacity = Math.max(0, (1 - p) * 0.85);
+  }
+  const zone = (V.finalState && V.finalState.bgm.currentZone) || 'arden_town';
+  zoneAura.material.color.set(ZONE_COLORS[zone] || '#e0433a');
+}
+
+/* ════════════════════ 2D 드로잉 헬퍼 ════════════════════ */
+function rr(x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2);
+  g.beginPath(); g.moveTo(x + rad, y);
+  g.arcTo(x + w, y, x + w, y + h, rad); g.arcTo(x + w, y + h, x, y + h, rad);
+  g.arcTo(x, y + h, x, y, rad); g.arcTo(x, y, x + w, y, rad); g.closePath();
+}
+function fillPanel(x, y, w, h, fill, stroke) {
+  rr(x, y, w, h, 10);
+  g.fillStyle = fill || 'rgba(10,16,28,0.94)'; g.fill();
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); }
+}
+function txt(s, x, y, size, color, weight, align) {
+  g.font = (weight || 600) + ' ' + size + 'px ' + FONT;
+  g.fillStyle = color || '#eaf1ff'; g.textAlign = align || 'left'; g.textBaseline = 'alphabetic';
+  g.fillText(s, x, y);
+}
+function fitTxt(s, maxW, size, weight) {
+  g.font = (weight || 600) + ' ' + size + 'px ' + FONT;
+  if (g.measureText(s).width <= maxW) return s;
+  let t = s;
+  while (t.length > 1 && g.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+  return t + '…';
+}
+function shadowTxt(s, x, y, size, color, weight, align) {
+  g.save(); g.shadowColor = 'rgba(0,0,0,0.95)'; g.shadowBlur = 10; g.shadowOffsetY = 2;
+  txt(s, x, y, size, color, weight, align); g.restore();
+}
+
+const projV = new THREE.Vector3();
+function project(x, y, z) {
+  projV.set(x, y, z).project(camera);
+  return { x: MAIN.x + (projV.x * 0.5 + 0.5) * MAIN.w, y: MAIN.y + (-projV.y * 0.5 + 0.5) * MAIN.h };
+}
+
+/* ════════════════════ 메인 영역 오버레이 ════════════════════ */
+function drawMainOverlay() {
+  const st = V.finalState;
+  const stats = st ? st.stats : null;
+  // 상단 타이틀
+  shadowTxt('다크초코 3D 엔진 v4.8 — 3D 공간 오디오 · 동적 BGM 크로스페이드 · iOS 언락', 22, 38, 25, '#f4f8ff', 800);
+  shadowTxt('실제 Three.js r147 WebGL2 · WebAudio AudioContext 실동작 · darkchoco_audio_v48.js · 거리 감쇠 power(1-t)^1.6 · maxDist 22m · equal-power 패닝', 22, 62, 13, '#c8d6ef', 600);
+
+  // 상단 우측 HUD (메인 영역 안)
+  {
+    const x = 998; const y = 14; const w = 386; const h = 66;
+    fillPanel(x, y, w, h, 'rgba(5,10,20,0.72)', 'rgba(140,170,230,0.28)');
+    const unlocked = st ? st.unlocked : false;
+    const ctxState = st ? st.contextState : 'none';
+    txt('● AudioContext ' + ctxState + (unlocked ? ' · unlocked' : ' · locked'), x + 12, y + 22, 13.5, unlocked ? '#7dffa8' : '#ffb37a', 800);
+    txt('WebGL2 · THREE r147 · v' + MODULE_VERSION + ' · 무음 펄스 ' + (stats ? stats.silentUnlockPulses : 0) + ' · 보이스 ' + (st ? st.activeVoices : 0) + '/' + (st ? st.maxVoices : 16), x + 12, y + 43, 11.5, '#c0d0ea', 600);
+    txt('BGM ' + (st ? st.bgm.currentZone || '-' : '-') + ' · 크로스페이드 완료 ' + (stats ? stats.bgmCrossfadesCompleted : 0) + ' · 누수 0', x + 12, y + 60, 11.5, '#ffd27a', 600);
+  }
+
+  // 거리 링 라벨
+  for (const r of [4, 8, 12, 16, 22]) {
+    const p = project(r, 0.1, 1.6);
+    shadowTxt(r === 22 ? '22m maxDist' : r + 'm', p.x + 4, p.y - 3, 11.5, r === 22 ? '#ff9a8f' : '#8fb4e8', 700);
+  }
+  // 존 배너 (고정 좌상단 — 라벨과 겹치지 않게)
+  if (st) {
+    const zone = st.bgm.currentZone || 'arden_town';
+    const fade = st.bgm.fade;
+    const zc = ZONE_COLORS[zone] || '#ffd27a';
+    const title = '존: ' + zone + (BGM_TRACKS[zone] ? ' · ' + BGM_TRACKS[zone].labelKo : '');
+    const sub = fade ? (fade.from + ' → ' + fade.to + ' · ' + fade.curve + ' ' + fade.duration.toFixed(1) + 's · ' + Math.round(fade.progress * 100) + '%') : '안정 상태 · 활성 트랙 1';
+    fillPanel(22, 80, 360, 46, 'rgba(5,10,20,0.82)', zc);
+    txt(fitTxt(title, 336, 14, 800), 34, 99, 14, zc, 800);
+    txt(fitTxt(sub, 336, 11.5, 600), 34, 117, 11.5, '#c4d3ec', 600);
+  }
+  // 공간 SFX 라벨 (충돌 회피)
+  if (V.waves.length) {
+    const placed = [{ x: 22, y: 80, w: 360, h: 46 }];
+    const order = V.waves.map((w, i) => ({ w, i })).sort((a, b) => project(a.w.x, 2.3, a.w.z).y - project(b.w.x, 2.3, b.w.z).y);
+    for (const { w, i } of order) {
+      const p = project(w.x, 2.35, w.z);
+      const label = w.name + '  ' + w.dist.toFixed(1) + 'm  pan ' + (w.pan >= 0 ? '+' : '') + w.pan.toFixed(2) + '  g ' + w.gain.toFixed(2);
+      g.font = '700 12.5px ' + FONT;
+      const tw = g.measureText(label).width;
+      const bw = tw + 34; const bh = 23;
+      let bx = Math.max(8, Math.min(MAIN.w - bw - 8, p.x - bw / 2));
+      let by = Math.max(84, p.y - bh - 8);
+      for (let guard = 0; guard < 12; guard += 1) {
+        let hit = false;
+        for (const q of placed) {
+          if (bx < q.x + q.w + 4 && bx + bw + 4 > q.x && by < q.y + q.h + 3 && by + bh + 3 > q.y) { hit = true; break; }
+        }
+        if (!hit) break;
+        by -= (bh + 4);
+        if (by < 84) { by = 86; bx = Math.min(MAIN.w - bw - 8, bx + 170); break; }
+      }
+      placed.push({ x: bx, y: by, w: bw, h: bh });
+      fillPanel(bx, by, bw, bh, 'rgba(4,9,18,0.8)', w.color);
+      g.fillStyle = w.color; rr(bx + 7, by + 6, 8, 11, 2); g.fill();
+      // 게인 미터
+      const mw = 24 * Math.max(0, Math.min(1, w.gain));
+      g.fillStyle = 'rgba(255,255,255,0.14)'; g.fillRect(bx + 20, by + bh - 6, 24, 3);
+      g.fillStyle = w.color; g.fillRect(bx + 20, by + bh - 6, mw, 3);
+      txt(label, bx + 28, by + 16, 12.5, '#f0f5ff', 700);
+    }
+  }
+  // 메인 하단 좌측 캡션
+  if (V.waves.length) {
+    fillPanel(22, 742, 540, 32, 'rgba(5,10,20,0.78)', 'rgba(95,208,255,0.35)');
+    txt('청자(플레이어) = 중앙 파란 링 · yaw 0 → +Z 전방 · 음파 링 = 공간 SFX 12개 · 라벨 = 이름/거리/패닝/감쇠', 34, 763, 11.5, '#bfe9ff', 700);
+  }
+  shadowTxt('거리 감쇠 power (1-t)^1.6 · nearDist 1.5m → gain 1 · maxDist 22m → 0 · 스테레오 패닝 = 오른쪽 성분 / maxDist → [-1,1]', 22, 790, 11.5, '#9db4d6', 600);
+}
+
+/* ════════════════════ 사이드 카드 ════════════════════ */
+function drawSideCards() {
+  const st = V.finalState;
+  const stats = st ? st.stats : null;
+  const x = SIDE.x; const w = SIDE.w;
+
+  /* ① iOS 언락 */
+  {
+    const y = 10; const h = 236;
+    fillPanel(x, y, w, h, 'rgba(10,16,28,0.95)', 'rgba(140,170,230,0.25)');
+    txt('① iOS Safari · 모바일 WebAudio 언락', x + 16, y + 28, 16, '#f4f8ff', 800);
+    txt('첫 pointerdown → resume() + 무음 1샘플 펄스 · visibilitychange 자동 일시정지/복귀', x + 16, y + 47, 11.5, '#9db4d6', 600);
+    const states = ['locked', 'unlocking', 'unlocked', 'suspended'];
+    const cur = st ? st.unlockState : 'locked';
+    const bw = 104; const bh = 34; const gap = 14; let bx = x + 16; const by = y + 64;
+    for (let i = 0; i < states.length; i += 1) {
+      const s = states[i]; const active = s === cur;
+      const col = s === 'unlocked' ? '#3ddc84' : (s === 'suspended' ? '#ffb37a' : '#7fa8e0');
+      fillPanel(bx, by, bw, bh, active ? 'rgba(61,220,132,0.18)' : 'rgba(30,44,68,0.55)', active ? col : 'rgba(120,150,210,0.3)');
+      txt(s, bx + bw / 2, by + 22, 12.5, active ? '#ffffff' : '#9fb4d4', active ? 800 : 600, 'center');
+      if (i < states.length - 1) txt('→', bx + bw + gap / 2, by + 22, 14, '#7f93b8', 700, 'center');
+      bx += bw + gap;
+    }
+    const hist = st ? st.unlockHistory.map((q) => q.state).join(' → ') : '-';
+    txt('상태 전이: ' + fitTxt(hist, w - 32, 11.5, 600), x + 16, y + 122, 11.5, '#c8d6ef', 600);
+    txt('무음 언락 펄스 ×' + (stats ? stats.silentUnlockPulses : 0) + '  ·  ctx.resume ×' + (stats ? stats.unlockOk : 0) + '  ·  실패 ' + (stats ? stats.unlockFail : 0), x + 16, y + 146, 12.5, '#e8f0ff', 700);
+    txt('visibilitychange 정지 ×' + (stats ? stats.bgPauses : 0) + ' → 복귀 ×' + (stats ? stats.bgResumes : 0) + '  ·  재개 오류 ' + (stats ? stats.resumeErrors : 0), x + 16, y + 168, 12.5, '#e8f0ff', 700);
+    txt('백그라운드: ctx.suspend() · BGM 시간 동결 → 복귀: ctx.resume() · 상태 복원', x + 16, y + 190, 11.5, '#9db4d6', 600);
+    txt('현재 ctx: ' + (st ? st.contextState : 'none') + '  ·  unlocked=' + (st && st.unlocked ? 'true' : 'false') + '  ·  pausedByVisibility=' + (st && st.pausedByVisibility ? 'true' : 'false'), x + 16, y + 214, 11.5, st && st.unlocked ? '#7dffa8' : '#ffb37a', 700);
+  }
+
+  /* ② 5개 존 동적 BGM 크로스페이드 */
+  {
+    const y = 256; const h = 298;
+    fillPanel(x, y, w, h, 'rgba(10,16,28,0.95)', 'rgba(140,170,230,0.25)');
+    txt('② 5개 존 동적 BGM 크로스페이드', x + 16, y + 28, 16, '#f4f8ff', 800);
+    txt('클릭 없는 gain 크로스페이드 1.2~2.0s (linear · exponential · equalPower)', x + 16, y + 47, 11.5, '#9db4d6', 600);
+    const gains = st && st.bgm ? st.bgm.gains : {};
+    const fade = st && st.bgm ? st.bgm.fade : null;
+    const active = st && st.bgm ? st.bgm.activeTracks : [];
+    for (let i = 0; i < BGM_ZONES.length; i += 1) {
+      const z = BGM_ZONES[i]; const tr = BGM_TRACKS[z];
+      const ry = y + 70 + i * 27;
+      const gv = gains[z] || 0;
+      const isTo = fade && fade.to === z; const isFrom = fade && fade.from === z; const isCur = st && st.bgm.currentZone === z;
+      g.fillStyle = ZONE_COLORS[z]; rr(x + 16, ry - 11, 10, 10, 2); g.fill();
+      txt(fitTxt(tr.labelKo + ' · ' + z, 178, 12.5, isCur ? 800 : 600), x + 32, ry, 12.5, isCur ? '#ffffff' : (isFrom || isTo ? '#e8f0ff' : '#9fb4d6'), isCur ? 800 : 600);
+      // gain bar
+      const bxx = x + 214; const bw = 190; const bh = 10;
+      g.fillStyle = 'rgba(120,150,210,0.18)'; rr(bxx, ry - 9, bw, bh, 4); g.fill();
+      if (gv > 0.001) {
+        g.fillStyle = ZONE_COLORS[z]; rr(bxx, ry - 9, Math.max(4, bw * Math.min(1, gv)), bh, 4); g.fill();
+      }
+      txt(gv.toFixed(2), x + w - 16, ry, 12, gv > 0.001 ? '#ffffff' : '#5f7292', 700, 'right');
+      if (isFrom) txt('OUT', bxx - 4, ry, 9, '#ffb37a', 800, 'right');
+      if (isTo) txt('IN', bxx - 4, ry, 9, '#7dffa8', 800, 'right');
+    }
+    // 크로스페이드 곡선 차트
+    const cx = x + 24; const cy = y + 212; const cw = w - 48; const ch = 58;
+    fillPanel(cx, cy, cw, ch, 'rgba(6,11,20,0.85)', 'rgba(120,150,210,0.25)');
+    const curve = fade ? fade.curve : 'equalPower';
+    const prog = fade ? fade.progress : 0;
+    const fromCol = fade ? ZONE_COLORS[fade.from] : '#ffb37a';
+    const toCol = fade ? ZONE_COLORS[fade.to] : '#7dffa8';
+    g.lineWidth = 1;
+    for (let k = 0; k <= 4; k += 1) { g.strokeStyle = 'rgba(120,150,210,0.13)'; g.beginPath(); g.moveTo(cx + 8 + (cw - 16) * k / 4, cy + 6); g.lineTo(cx + 8 + (cw - 16) * k / 4, cy + ch - 6); g.stroke(); }
+    for (const key of ['out', 'in']) {
+      g.strokeStyle = key === 'out' ? fromCol : toCol; g.lineWidth = 2.2; g.beginPath();
+      for (let k = 0; k <= 60; k += 1) {
+        const p = k / 60; const val = evaluateCrossfade(p, curve)[key];
+        const px = cx + 8 + (cw - 16) * p; const py = cy + ch - 8 - (ch - 16) * val;
+        if (k === 0) g.moveTo(px, py); else g.lineTo(px, py);
+      }
+      g.stroke();
+    }
+    if (fade) {
+      const px = cx + 8 + (cw - 16) * prog;
+      g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 1.5; g.setLineDash([4, 3]);
+      g.beginPath(); g.moveTo(px, cy + 4); g.lineTo(px, cy + ch - 4); g.stroke(); g.setLineDash([]);
+      g.fillStyle = '#ffffff'; g.beginPath(); g.arc(px, cy + 8, 3, 0, Math.PI * 2); g.fill();
+    }
+    txt(fade ? (fade.from + ' → ' + fade.to) : '안정 상태 (크로스페이드 없음)', cx + 10, cy + 14, 11.5, '#f0f5ff', 800);
+    txt(fade ? (curve + ' · ' + fade.duration.toFixed(2) + 's · ' + Math.round(prog * 100) + '%') : ('활성 트랙 ' + active.length + '개'), cx + 10, cy + ch - 8, 11, '#c4d3ec', 600);
+    txt('완료 ' + (stats ? stats.bgmCrossfadesCompleted : 0) + ' · 인터럽트 ' + (stats ? stats.bgmInterrupts : 0) + ' · 생성/회수 ' + (stats ? stats.bgmTracksCreated : 0) + '/' + (stats ? stats.bgmTracksDisposed : 0), cx + cw - 10, cy + ch - 8, 10.5, '#9db4d6', 600, 'right');
+    txt('완료 시 이전 트랙 gain 정확히 0 · 패드 stop · disconnect · 누수 0 (활성 ' + active.length + ' · bgmBus 직결 ' + active.length + ')',
+      x + 16, y + h - 10, 11, '#7dffa8', 700);
+  }
+
+  /* ③ 보이스 풀 + 쿨다운 */
+  {
+    const y = 564; const h = 246;
+    fillPanel(x, y, w, h, 'rgba(10,16,28,0.95)', 'rgba(140,170,230,0.25)');
+    txt('③ 보이스 풀 16채널 · 40ms 쿨다운 스로틀', x + 16, y + 28, 16, '#f4f8ff', 800);
+    const voices = st ? st.voices : [];
+    const cols = 8; const rows = 2;
+    const cellGapX = 6; const cellGapY = 6;
+    const cw2 = (w - 32 - (cols - 1) * cellGapX) / cols; const ch2 = 46;
+    for (let i = 0; i < 16; i += 1) {
+      const col = i % cols; const row = Math.floor(i / cols);
+      const bx = x + 16 + col * (cw2 + cellGapX); const by = y + 42 + row * (ch2 + cellGapY);
+      const v = voices[i];
+      if (v) {
+        const vc = SFX_COLORS[v.sfx] || '#8fd8ff';
+        fillPanel(bx, by, cw2, ch2, 'rgba(30,48,76,0.92)', vc);
+        g.fillStyle = vc; rr(bx + 4, by + 5, 4, ch2 - 10, 2); g.fill();
+        txt(fitTxt(v.sfx, cw2 - 12, 10.5, 800), bx + 11, by + 19, 10.5, '#ffffff', 800);
+        txt('P' + v.priority + ' · ' + (v.source === 'sample' ? 'samp' : 'proc'), bx + 11, by + 35, 9.5, v.source === 'sample' ? '#7dffa8' : '#9db4d6', 700);
+      } else {
+        fillPanel(bx, by, cw2, ch2, 'rgba(16,24,40,0.65)', 'rgba(90,115,160,0.22)');
+        txt('—', bx + cw2 / 2, by + 27, 12, '#41536f', 600, 'center');
+      }
+    }
+    txt('활성 ' + voices.length + '/16 · 스틸 ' + (stats ? stats.voicesStolen : 0) + ' · voice-limit 거절 ' + (stats ? stats.rejected : 0) + ' · 쿨다운 차단 ' + (stats ? stats.throttled : 0), x + 16, y + 160, 12, '#e8f0ff', 700);
+    txt('스틸 규칙: 최저 우선순위 → 동일 우선순위 최고령 · 더 낮은 우선순위는 voice-limit', x + 16, y + 180, 11, '#9db4d6', 600);
+    txt('쿨다운: 동일 SFX 40ms (crit 90 · levelUp 250 · blessing 300ms) · force:true 우회', x + 16, y + 200, 11, '#9db4d6', 600);
+    txt('실제 재생 ' + (stats ? stats.played : 0) + '회 · 생성 보이스 ' + (stats ? stats.voicesCreated : 0) + ' · 회수 ' + (stats ? stats.voicesReleased : 0) + ' · 샘플 로드 실패 폴백 ' + (stats ? stats.sampleLoadFailures : 0), x + 16, y + 222, 11.5, '#ffd27a', 700);
+  }
+}
+
+/* ════════════════════ 하단 패널 ════════════════════ */
+function drawPanel() {
+  const st = V.finalState;
+  const stats = st ? st.stats : null;
+  const bg = g.createLinearGradient(0, PANEL.y, 0, PANEL.y + PANEL.h);
+  bg.addColorStop(0, '#0a101c'); bg.addColorStop(1, '#05080f');
+  g.fillStyle = bg; g.fillRect(PANEL.x, PANEL.y, PANEL.w, PANEL.h);
+  g.fillStyle = 'rgba(140,170,230,0.22)'; g.fillRect(0, PANEL.y, W, 1);
+  txt('v4.8 오디오 시스템 즉시 비교', 26, PANEL.y + 34, 21, '#f2f6ff', 800);
+  txt('실제 WebAudio AudioContext 실동작 · darkchoco_audio_v48.js · iOS 언락 · 3D 공간 감쇠 · 동적 BGM 5존', 330, PANEL.y + 34, 12, '#8fa5cc', 600);
+
+  const col1 = [
+    ['#5fd0ff', 'iOS Safari 언락: 첫 pointerdown → resume() + 무음 1샘플 펄스 · locked→unlocking→unlocked · visibilitychange suspend/resume'],
+    ['#ffd27a', '보이스 풀: 16채널(상한 32) · 포화 시 최저 우선순위 → 동일 우선순위 최고령 스틸 · 스틸 ' + (stats ? stats.voicesStolen : 0) + '회 · voice-limit 거절 ' + (stats ? stats.rejected : 0) + ''],
+    ['#ffb37a', '쿨다운: 동일 SFX 40ms 중복 차단 (프리셋 crit 90 · levelUp 250 · blessing 300ms) · 차단 ' + (stats ? stats.throttled : 0) + '회 · force:true 우회'],
+    ['#9dff9a', '3D 공간: d=9.75m gain=' + calcRolloffGain(0, 0, 9.75, 0).toFixed(3) + ' pan=+' + calcStereoPan(0, 0, 9.75, 0).toFixed(2) + ' · power (1-t)^1.6 / inverse · maxDist 22m 밖 silent(보이스 미소모)'],
+  ];
+  const col2 = [
+    ['#b48cff', '절차 SFX 12종(필수 9종): slash·metalHit·crit·bowShot·cast·potion·levelUp·blessing·footstep + hit·bossRoar·death — 외부 파일 0'],
+    ['#7dffa8', '하이브리드 폴백: 외부 샘플 로드 실패(decode-failed/http-404/network) → 즉시 절차 합성 재생 ok · 샘플 성공 ' + (stats ? stats.sampleLoadSuccesses : 0) + ' · 실패 폴백 ' + (stats ? stats.sampleLoadFailures : 0)],
+    ['#e0433a', '동적 BGM 5존: arden_town·field_combat·catacomb·boss_azgorath·cutscene · equalPower/linear/exponential 1.2~2.0s · 이전 gain 0·stop(누수 0)'],
+    ['#ff7ac8', '볼륨·음소거: BGM 0.55 · SFX 0.85 · master 0.80 독립 버스 · setBgmMuted/setSfxMuted/setMuted · dispose 멱등 · 노트 ' + (stats ? stats.bgmNotesScheduled : 0) + '회'],
+  ];
+  function bulletCol(items, x, y0) {
+    let y = y0;
+    for (const [col, text] of items) {
+      g.fillStyle = col; rr(x, y - 12, 9, 9, 2); g.fill();
+      txt(fitTxt(text, 892, 13.2, 600), x + 16, y, 13.2, '#d5e1f5', 600);
+      y += 27;
+    }
+  }
+  bulletCol(col1, 28, PANEL.y + 70);
+  bulletCol(col2, 966, PANEL.y + 70);
+
+  // 범례 칩
+  let lx = 28; const ly = PANEL.y + 200;
+  for (const z of BGM_ZONES) {
+    const label = z + ' ' + BGM_TRACKS[z].labelKo;
+    g.font = '600 12px ' + FONT; const tw = g.measureText(label).width;
+    const cw3 = tw + 34;
+    fillPanel(lx, ly - 12, cw3, 24, 'rgba(120,150,210,0.12)', 'rgba(140,170,230,0.26)');
+    g.fillStyle = ZONE_COLORS[z]; g.beginPath(); g.arc(lx + 14, ly, 5, 0, Math.PI * 2); g.fill();
+    txt(label, lx + 25, ly + 4, 12, '#d7e3f7', 600);
+    lx += cw3 + 8;
+  }
+  for (const sfx of ['slash', 'crit', 'cast', 'blessing']) {
+    const label = SFX_PRESETS[sfx].label;
+    g.font = '600 12px ' + FONT; const tw = g.measureText(label).width;
+    const cw3 = tw + 30;
+    fillPanel(lx, ly - 12, cw3, 24, 'rgba(120,150,210,0.12)', 'rgba(140,170,230,0.26)');
+    g.fillStyle = SFX_COLORS[sfx]; g.beginPath(); g.arc(lx + 13, ly, 5, 0, Math.PI * 2); g.fill();
+    txt(label, lx + 23, ly + 4, 12, '#d7e3f7', 600);
+    lx += cw3 + 8;
+  }
+  txt('qa/audio_v48_preview.html → smoke_darkchoco_audio_v48.py · 1920×1080', W - 26, PANEL.y + PANEL.h - 16, 11.5, '#7f93b8', 600, 'right');
+  txt('실측: 보이스 ' + (stats ? stats.voicesCreated : 0) + ' · 노트 ' + (stats ? stats.bgmNotesScheduled : 0) + ' · 크로스페이드 ' + (stats ? stats.bgmCrossfadesCompleted : 0) + ' · 누수 0', W - 26, PANEL.y + PANEL.h - 36, 11.5, '#7dffa8', 700, 'right');
+}
+
+function drawBoard() {
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = '#04060b'; g.fillRect(0, 0, W, H);
+  if (renderer) {
+    updateRings();
+    renderer.render(scene, camera);
+    g.drawImage(renderer.domElement, 0, 0, renderer.domElement.width, renderer.domElement.height, MAIN.x, MAIN.y, MAIN.w, MAIN.h);
+  }
+  drawMainOverlay();
+  drawSideCards();
+  drawPanel();
+}
+
+/* ════════════════════ 부트 · 엔진 · 바인더 ════════════════════ */
+let engine = null;
+let ctx = null;
+try {
+  const THREE_OK = !!THREE && THREE.REVISION === '147';
+  if (!THREE_OK) throw new Error('three.min.js r147 missing');
+  check('module id/version', MODULE_ID === 'darkchoco_audio_v48' && MODULE_VERSION === '48.0.0');
+  check('THREE r147 · WebGL2 렌더러', THREE.REVISION === '147');
+  check('순수 수식: 거리 감쇠 (1-t)^1.6', Math.abs(calcRolloffGain(0, 0, 9.75, 0) - Math.pow(1 - (9.75 - 1.5) / 20.5, 1.6)) < 1e-12);
+  check('순수 수식: equal-power 패닝/게인', Math.abs(Math.cos((calcStereoPan(0, 0, 9, 0) + 1) * Math.PI / 4) ** 2 + Math.sin((calcStereoPan(0, 0, 9, 0) + 1) * Math.PI / 4) ** 2 - 1) < 1e-12 && calcStereoPan(0, 0, 9, 0) > 0);
+  check('크로스페이드 곡선 3종 · 1.2~2.0s 클램프', ['linear', 'exponential', 'equalPower'].every((c) => evaluateCrossfade(0, c).out === 1 && evaluateCrossfade(1, c).in === 1) && clampCrossfadeSeconds(0.1) === 1.2 && clampCrossfadeSeconds(9) === 2.0);
+  check('SFX 12종(필수 9종) · BGM 5존', SFX_NAMES.length === 12 && SFX_REQUIRED_NAMES.every((n) => !!SFX_PRESETS[n]) && BGM_ZONES.length === 5);
+
+  buildScene();
+  V.webgl2 = renderer.capabilities.isWebGL2;
+  check('WebGL2 컨텍스트 활성', renderer.capabilities.isWebGL2 === true);
+
+  engine = createAudioEngineV48({ maxVoices: 16, masterVolume: 0.8, bgmVolume: 0.55, sfxVolume: 0.85, cooldownMs: 40 });
+  V.engine = engine;
+  V.initialZone = engine.setZone('arden_town');
+  check('첫 존은 언락 전 deferred 로 예약', V.initialZone.ok === true && V.initialZone.deferred === true && engine.getBgmState().activeTrackCount === 0);
+  const binder = bindIosUnlock(engine, document, {
+    events: ['pointerdown', 'touchstart', 'touchend', 'keydown', 'click'],
+    onUnlock: () => { V.audioUnlocked = true; },
+  });
+  V.unlockBinder = binder;
+  check('iOS 언락 바인더: document 첫 제스처 대기', !!binder && binder.active === true);
+
+  V.finalState = engine.getState();
+  drawBoard();
+  V.ready = true;
+
+  // 가벼운 라이브 루프 (스모크 전환 전까지)
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)); last = now;
+    if (V.autoRun && !V.frozen && engine) {
+      engine.advance(dt);
+      V.animTime += dt;
+      V.frames += 1;
+      V.finalState = engine.getState();
+      if (V.frames % 4 === 0) drawBoard();
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+} catch (e) {
+  V.error = (e && e.stack) ? e.stack.slice(0, 2000) : String(e);
+  console.error(V.error);
+}
+
+/* ════════════════════ 인터랙티브 스모크 시퀀스 (Playwright 호출) ════════════════════ */
+V.runSmoke = async () => {
+  if (V.smokeRan) return { checks: V.checks, info: V.info };
+  V.smokeRan = true;
+  V.autoRun = false;
+  try {
+    ctx = engine.getContext();
+    check('첫 클릭 제스처 → unlocked · AudioContext running', engine.isUnlocked() === true && ctx && ctx.state === 'running', ctx ? ctx.state : 'none');
+    check('실제 WebAudio 컨텍스트(sampleRate > 0)', !!ctx && ctx.sampleRate > 0, ctx && ctx.sampleRate);
+    check('제스처 안 무음 1샘플 언락 펄스 실행', engine.stats.silentUnlockPulses >= 1, engine.stats.silentUnlockPulses);
+    check('언락 후 deferred 아르덴 BGM 자동 시작', engine.getBgmState().activeTracks.includes('arden_town'), engine.getBgmState().activeTracks.join(','));
+
+    // 1) 하이브리드 샘플 로드 실패 → 즉시 절차 합성 폴백 (텍스트 파일을 받아 decodeAudioData 거절)
+    const pack = await engine.loadSamplePack([{ name: 'slash', url: '../src/dungeon/darkchoco_audio_v48.js' }]);
+    check('외부 샘플 로드 실패 → procedural 폴백 보고', pack.ok === true && pack.results[0].status === 'procedural', pack.results[0].reason);
+
+    // 2) 12종 SFX 실제 절차 합성
+    let okCount = 0;
+    for (const name of SFX_NAMES) {
+      const r = engine.play(name, { force: true, x: 3.2, z: 2.4 });
+      if (r.ok && r.source === 'procedural') okCount += 1;
+      engine.advance(0.05);
+    }
+    check('SFX 12종 실제 WebAudio 절차 합성 ok', okCount === 12, okCount + '/12');
+    engine.advance(2);
+
+    // 3) 3D 공간 거리 감쇠·패닝 실측 · 반경 밖 silent
+    const gExp = calcRolloffGain(0, 0, 9.75, 0);
+    const pExp = calcStereoPan(0, 0, 9.75, 0);
+    const sp = engine.play('slash', { force: true, x: 9.75, z: 0 });
+    check('3D 공간 감쇠·스테레오 패닝 실측 일치', sp.ok && sp.spatial && Math.abs(sp.spatial.gain - gExp) < 1e-9 && Math.abs(sp.pan - pExp) < 1e-9, 'gain ' + sp.spatial.gain.toFixed(3) + ' · pan +' + sp.pan.toFixed(3));
+    const far = engine.play('crit', { force: true, x: 40, z: 0 });
+    check('maxDist 22m 밖 → silent · 보이스 미소모', far.ok === false && far.reason === 'silent');
+    engine.advance(2);
+
+    // 4) 40ms 쿨다운 스로틀
+    engine.play('slash', { force: true });
+    engine.advance(0.02);
+    const cd = engine.play('slash');
+    engine.advance(0.02);
+    const cdOk = engine.play('slash');
+    check('40ms 쿨다운: 20ms 중복 차단 · 40ms 통과', cd.ok === false && cd.reason === 'cooldown' && cdOk.ok === true, cd.remainingMs);
+
+    // 5) 16채널 보이스 풀 · 최저 우선순위 스틸
+    engine.advance(2);
+    const cyc = ['slash', 'metalHit', 'bowShot', 'hit', 'cast', 'crit'];
+    for (let i = 0; i < 16; i += 1) { engine.advance(0.001); engine.play(cyc[i % cyc.length], { force: true, x: 3, z: 2 }); }
+    const full = engine.activeVoices();
+    engine.advance(0.001);
+    const steal = engine.play('bossRoar', { force: true, x: 0, z: -6 });
+    check('16채널 포화 → 최저 우선순위 스틸 · 16 유지', full === 16 && steal.ok === true && steal.stolen === true && engine.activeVoices() === 16, 'stolen ' + (steal.stolenVoice && steal.stolenVoice.sfx));
+    engine.advance(2); engine.advance(2);
+
+    // 6) 크로스페이드 equalPower 1.5s — 곡선 일치 · 완료 누수 0
+    const sw1 = engine.setZone('field_combat', { fadeSeconds: 1.5, curve: 'equalPower' });
+    let curveOk = true;
+    for (let i = 1; i <= 15; i += 1) {
+      engine.advance(0.05);
+      const gg = engine.getBgmState().gains;
+      const exp = evaluateCrossfade(i * 0.05 / 1.5, 'equalPower');
+      if (Math.abs(gg.arden_town - exp.out) > 1e-6 || Math.abs(gg.field_combat - exp.in) > 1e-6) curveOk = false;
+    }
+    const midG = engine.getBgmState().gains;
+    engine.advance(0.8);
+    const done1 = engine.getBgmState();
+    check('equalPower 1.5s: 페이드 중 곡선 일치', sw1.ok && sw1.duration === 1.5 && curveOk, 'mid ' + midG.arden_town.toFixed(3) + ' / ' + midG.field_combat.toFixed(3));
+    check('크로스페이드 완료: 이전 트랙 gain 0 · 활성 1 · 노드 회수', done1.fade === null && done1.gains.arden_town === 0 && done1.gains.field_combat === 1 && done1.activeTracks.join(',') === 'field_combat' && engine.stats.bgmTracksDisposed === engine.stats.bgmTracksCreated - 1);
+    engine.advance(0.1);
+
+    // 7) linear · exponential · 클램프 · 기본값
+    engine.setZone('catacomb', { fadeSeconds: 1.2, curve: 'linear' });
+    let linOk = true;
+    for (let i = 0; i < 24; i += 1) { engine.advance(0.05); const gg = engine.getBgmState().gains; if (Math.abs(gg.field_combat + gg.catacomb - 1) > 1e-6) linOk = false; }
+    check('linear 1.2s: out+in=1 전 구간 · 완료', linOk && engine.getBgmState().gains.catacomb === 1 && engine.getBgmState().activeTracks.join(',') === 'catacomb');
+    engine.setZone('cutscene', { fadeSeconds: 2.0, curve: 'exponential' });
+    engine.advance(1.0);
+    const exMid = engine.getBgmState().gains;
+    engine.advance(1.05);
+    check('exponential 2.0s: 중앙 곡선 일치 · 완료', Math.abs(exMid.catacomb - evaluateCrossfade(0.5, 'exponential').out) < 1e-6 && engine.getBgmState().gains.cutscene === 1 && engine.getBgmState().activeTracks.join(',') === 'cutscene');
+    const clLo = engine.setZone('arden_town', { fadeSeconds: 0.1 });
+    engine.advance(1.25);
+    const clHi = engine.setZone('catacomb', { fadeSeconds: 9 });
+    engine.advance(2.05);
+    const clDef = engine.setZone('arden_town');
+    engine.advance(1.65);
+    check('크로스페이드 1.2~2.0s 클램프 · 트랙별 기본 1.6s', clLo.duration === 1.2 && clHi.duration === 2.0 && clDef.duration === 1.6 && engine.getBgmState().activeTracks.join(',') === 'arden_town');
+
+    // 8) 인터럽트
+    engine.setZone('catacomb', { fadeSeconds: 1.8 });
+    engine.advance(0.7);
+    const intr = engine.setZone('boss_azgorath', { fadeSeconds: 1.4 });
+    const intrState = engine.getBgmState();
+    engine.advance(1.45);
+    const intrDone = engine.getBgmState();
+    check('크로스페이드 인터럽트: 이전-이전 즉시 회수 · 새 페이드 완료', intr.ok && intr.from === 'catacomb' && intrState.gains.arden_town === 0 && intrDone.fade === null && intrDone.activeTracks.join(',') === 'boss_azgorath' && intrDone.gains.boss_azgorath === 1);
+
+    // 9) visibilitychange 일시정지/복귀 (가짜 문서 → 실제 ctx.suspend/resume)
+    const fakeDoc = {
+      hidden: false, visibilityState: 'visible', _ls: {},
+      addEventListener(t, f) { this._ls[t] = f; }, removeEventListener(t) { delete this._ls[t]; },
+      fire() { if (this._ls.visibilitychange) this._ls.visibilitychange({ type: 'visibilitychange' }); },
+    };
+    const vb = bindVisibilityPause(engine, fakeDoc);
+    fakeDoc.hidden = true; fakeDoc.visibilityState = 'hidden'; fakeDoc.fire();
+    await waitUntil(() => ctx.state === 'suspended', 1500);
+    const pausedState = engine.unlockState; const pausedCtx = ctx.state; const pausedNotes = engine.stats.bgmNotesScheduled;
+    engine.advance(0.5);
+    fakeDoc.hidden = false; fakeDoc.visibilityState = 'visible'; fakeDoc.fire();
+    await waitUntil(() => engine.isUnlocked() && ctx.state === 'running', 2000);
+    await sleep(30);
+    check('visibilitychange hidden → ctx.suspend · BGM 시간 동결', pausedState === 'suspended' && pausedCtx === 'suspended' && engine.stats.bgmNotesScheduled === pausedNotes, pausedState + ' / ' + pausedCtx);
+    check('visibilitychange visible → ctx.resume · unlocked 복귀', engine.isUnlocked() && ctx.state === 'running' && engine.stats.bgPauses >= 1 && engine.stats.bgResumes >= 1, 'pauses ' + engine.stats.bgPauses + ' resumes ' + engine.stats.bgResumes);
+    vb.disconnect();
+    check('가시성 바인더 해제 후 trigger 무시', vb.active === false && vb.trigger('hidden') === false && engine.isUnlocked());
+
+    // 10) BGM/SFX 독립 볼륨·음소거 (원복 포함)
+    const vOk = engine.setBgmVolume(0.5) === 0.5 && engine.setSfxVolume(0.9) === 0.9 && engine.setBgmMuted(true) === true && engine.setSfxMuted(true) === true && engine.setMuted(true) === true;
+    const mutedSnapshot = engine.getState();
+    engine.setMuted(false); engine.setBgmMuted(false); engine.setSfxMuted(false);
+    engine.setBgmVolume(0.55); engine.setSfxVolume(0.85); engine.setMasterVolume(0.8);
+    check('BGM·SFX 독립 볼륨·음소거 제어 · 원복', vOk && mutedSnapshot.muted && mutedSnapshot.bgmMuted && mutedSnapshot.sfxMuted && engine.bgmVolume === 0.55 && engine.sfxVolume === 0.85 && engine.masterVolume === 0.8);
+
+    // 11) dispose 멱등 (별도 실제 AudioContext)
+    let dispOk = false; let dispDetail = '';
+    try {
+      const tmp = createAudioEngineV48({});
+      const tmpUnlocked = tmp.unlock();
+      const tmpCtx = tmp.getContext();
+      if (tmpUnlocked) { tmp.setZone('boss_azgorath'); tmp.play('crit', { force: true }); }
+      const d1 = tmp.dispose(); const d2 = tmp.dispose();
+      dispOk = d1 === true && d2 === true && tmp.isDisposed() && tmp.getBgmState().activeTrackCount === 0 && (!tmpCtx || tmpCtx.state === 'closed');
+      dispDetail = 'unlock ' + tmpUnlocked + ' · close ' + (tmpCtx ? tmpCtx.state : 'none') + ' · calls ' + tmp.stats.disposeCalls;
+    } catch (e) { dispOk = false; dispDetail = String(e); }
+    check('dispose 멱등(2회 true · 트랙 0 · ctx closed)', dispOk, dispDetail);
+
+    // 12) 최종 프리젠테이션 — field_combat → boss_azgorath mid-fade + 공간 SFX 12보이스
+    engine.advance(2); engine.advance(2);
+    engine.setZone('field_combat', { fadeSeconds: 1.2 });
+    engine.advance(1.25);
+    const finalSwitch = engine.setZone('boss_azgorath', { fadeSeconds: 1.5, curve: 'equalPower' });
+    engine.advance(0.72);
+    V.waves = [];
+    for (let i = 0; i < WAVE_DEFS.length; i += 1) {
+      const d = WAVE_DEFS[i];
+      const r = engine.play(d.name, { force: true, x: d.x, z: d.z });
+      if (r.ok) V.waves.push({
+        name: d.name, x: d.x, z: d.z, dist: r.spatial.distance, gain: r.spatial.gain, pan: r.pan,
+        gainL: r.spatial.gainL, gainR: r.spatial.gainR, color: SFX_COLORS[d.name], priority: SFX_PRESETS[d.name].priority,
+        phase: 0.16 + (i % 5) * 0.13,
+      });
+    }
+    const fs = engine.getState();
+    check('최종 상태: field→boss 페이드 중 · 공간 SFX 12보이스', finalSwitch.ok === true && !!fs.bgm.fade && fs.bgm.fade.from === 'field_combat' && fs.bgm.fade.to === 'boss_azgorath' && fs.activeVoices === 12, 'voices ' + fs.activeVoices + ' · fade ' + (fs.bgm.fade ? Math.round(fs.bgm.fade.progress * 100) + '%' : 'none'));
+    check('실측 통계: 재생·스틸·스로틀·크로스페이드 완료·회수', engine.stats.played >= 30 && engine.stats.voicesStolen >= 1 && engine.stats.throttled >= 1 && engine.stats.bgmCrossfadesCompleted >= 6 && engine.stats.bgmTracksCreated === engine.stats.bgmTracksDisposed + 2 && engine.stats.sampleLoadFailures >= 1,
+      'played ' + engine.stats.played + ' · stolen ' + engine.stats.voicesStolen + ' · throttled ' + engine.stats.throttled + ' · xfade ' + engine.stats.bgmCrossfadesCompleted + ' · tracks ' + engine.stats.bgmTracksCreated + '/' + engine.stats.bgmTracksDisposed);
+
+    V.finalState = fs;
+    V.animTime = 0.30;
+    V.frozen = true;
+    V.autoRun = false;
+    updateRings();
+    drawBoard();
+    V.info = {
+      threeRev: THREE.REVISION, webgl2: renderer.capabilities.isWebGL2, moduleVersion: MODULE_VERSION,
+      contextState: ctx.state, sampleRate: ctx.sampleRate, unlockState: engine.unlockState,
+      activeVoices: fs.activeVoices, maxVoices: fs.maxVoices, bgm: fs.bgm, stats: fs.stats,
+      waves: V.waves.map((w) => ({ name: w.name, dist: +w.dist.toFixed(2), gain: +w.gain.toFixed(3), pan: +w.pan.toFixed(3) })),
+    };
+    return { checks: V.checks, info: V.info };
+  } catch (e) {
+    V.error = (e && e.stack) ? e.stack.slice(0, 2000) : String(e);
+    console.error(V.error);
+    return { checks: V.checks, info: V.info, error: V.error };
+  }
+};
+</script>
+</body>
+</html>
