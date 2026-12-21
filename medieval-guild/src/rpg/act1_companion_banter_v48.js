@@ -27,7 +27,22 @@ export const TRIGGERS_BY_CONTEXT = Object.freeze({
 });
 
 export const GLOBAL_GAP_MS = 15000;
+// 대사 이벤트 장부는 보상 영수증 장부와 분리된 전용 롤링 윈도우다.
+// 가득 차도 대사를 멈추지 않고 가장 오래된 이벤트부터 안전하게 정리한다(닷 검수).
+export const BANTER_LEDGER_KIND = 'banter-only-not-reward-ledger';
 export const MAX_PROCESSED_EVENTS = 128;
+
+// 오래된 대사 이벤트를 정리해 최근 MAX_PROCESSED_EVENTS건만 남긴다.
+// 보상/영수증 장부에는 절대 적용하지 않는다(그쪽은 fail-closed 유지).
+export function pruneProcessedEventIds(ids) {
+  if (!Array.isArray(ids)) return null;
+  const seen = new Set();
+  for (const id of ids) {
+    if (typeof id !== 'string' || !EVENT_ID.test(id) || seen.has(id)) return null;
+    seen.add(id);
+  }
+  return ids.slice(-MAX_PROCESSED_EVENTS);
+}
 export const MAX_RECENT_IDS = 12;
 const MAX_TEXT_CHARS = 48;
 const MIN_COOLDOWN_MS = 30000;
@@ -345,10 +360,6 @@ export function planBanter(input) {
   if (eventId !== undefined && state.processedEventIds.includes(eventId)) {
     return { ok: false, reason: 'duplicate-event', line: null, duplicate: true, retryAfterMs: null, nextState: unchanged };
   }
-  if (eventId !== undefined && state.processedEventIds.length >= MAX_PROCESSED_EVENTS) {
-    // Fail closed rather than evicting an id and letting an old event replay.
-    return { ok: false, reason: 'save-capacity', line: null, duplicate: false, retryAfterMs: null, nextState: unchanged };
-  }
 
   const lastSpoken = state.lastSpokenMsByCompanion[companionId];
   if (lastSpoken !== undefined && nowMs - lastSpoken < GLOBAL_GAP_MS) {
@@ -387,7 +398,15 @@ export function planBanter(input) {
   nextState.lastSpokenMsByCompanion[companionId] = nowMs;
   nextState.recentIds = [...state.recentIds.filter((id) => id !== line.id), line.id]
     .slice(-MAX_RECENT_IDS);
-  if (eventId !== undefined) nextState.processedEventIds = [...state.processedEventIds, eventId];
+  let prunedEventCount = 0;
+  if (eventId !== undefined) {
+    const appended = [...state.processedEventIds, eventId];
+    nextState.processedEventIds = pruneProcessedEventIds(appended);
+    prunedEventCount = appended.length - nextState.processedEventIds.length;
+  }
 
-  return { ok: true, reason: null, line, duplicate: false, retryAfterMs: null, nextState };
+  return {
+    ok: true, reason: null, line, duplicate: false, retryAfterMs: null, nextState,
+    ledgerKind: BANTER_LEDGER_KIND, prunedEventCount,
+  };
 }

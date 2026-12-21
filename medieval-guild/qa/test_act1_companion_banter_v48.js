@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   BANTER_LINES, COMPANIONS, CONTEXTS, GLOBAL_GAP_MS, MAX_PROCESSED_EVENTS,
   createBanterState, getLine, listLines, planBanter, validateCatalog,
-  validateLine, validateState,
+  validateLine, validateState, pruneProcessedEventIds, BANTER_LEDGER_KIND,
 } from '../src/rpg/act1_companion_banter_v48.js';
 
 let pass = 0;
@@ -142,14 +142,22 @@ check('trigger must belong to the context; unknown context rejected', () => {
   assert.deepEqual(listLines({ companionId: 'nobody' }), []);
 });
 
-check('processed-event capacity fails closed instead of evicting', () => {
+check('processed-event ledger rolls instead of stopping banter', () => {
   const state = createBanterState();
   state.processedEventIds = Array.from({ length: MAX_PROCESSED_EVENTS }, (_, i) => `evt:${i}`);
   const r = planBanter({ companionId: 'ria', context: 'field', nowMs: 0, eventId: 'evt:new', state });
-  assert.equal(r.ok, false);
-  assert.equal(r.reason, 'save-capacity');
-  const dup = planBanter({ companionId: 'ria', context: 'field', nowMs: 0, eventId: 'evt:0', state });
+  assert.equal(r.ok, true);
+  assert.equal(r.ledgerKind, BANTER_LEDGER_KIND);
+  assert.equal(r.prunedEventCount, 1);
+  assert.equal(r.nextState.processedEventIds.length, MAX_PROCESSED_EVENTS);
+  assert.equal(r.nextState.processedEventIds[0], 'evt:1');
+  assert.equal(r.nextState.processedEventIds.at(-1), 'evt:new');
+  // 최근 이벤트 중복은 여전히 차단된다.
+  const dup = planBanter({ companionId: 'ria', context: 'field', nowMs: 100000, eventId: 'evt:new', state: r.nextState });
   assert.equal(dup.duplicate, true);
+  // 정리 헬퍼: 위조 입력은 null, 정상 입력은 최근 128건만.
+  assert.equal(pruneProcessedEventIds(['evt:1', 'evt:1']), null);
+  assert.equal(pruneProcessedEventIds(Array.from({ length: 200 }, (_, i) => `evt:${i}`)).length, MAX_PROCESSED_EVENTS);
 });
 
 check('forged state rejected: unknown line, future time, duplicate recent, bad version', () => {
