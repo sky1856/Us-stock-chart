@@ -1,4 +1,4 @@
-// Dark Muse Engine v3.0.7 — knowledge distillation layer (v49 naming per
+// Dark Muse Engine v3.0.8 — knowledge distillation layer (v49 naming per
 // DarkChoco integration spec). Everything learned building this engine and
 // the game modules, distilled into structured knowledge the engine itself
 // can apply: each entry is rule + counterexample/example + check plan.
@@ -12,7 +12,7 @@
 // New work gets an auto-applied checklist generated from this knowledge.
 // Pure logic, no DOM, no Math.random, import 0: merging changes no game
 // behavior until staged wiring. Knowledge proposes; approval rules decide.
-export const ENGINE_VERSION = '3.0.7';
+export const ENGINE_VERSION = '3.0.8';
 export const CATALOG_VERSION = ENGINE_VERSION;
 export const MODULE_ID = 'dark_muse_knowledge';
 export const MODULE_VERSION = ENGINE_VERSION;
@@ -595,8 +595,11 @@ function finalPassSetup(input, deps) {
   if (!base.ok || base.verdict !== 'consistent') return { early: base };
   const fetchRecords = resolveTrustLookup(deps);
   if (!fetchRecords) return { early: trustHold('no-trust-layer') };
-  const gate = snapshot(input).gate;
-  return { base, gate, fetchRecords };
+  const snap = snapshot(input);
+  const gate = snap.gate;
+  const commonInput = snap.commonVerification !== undefined
+    ? snap.commonVerification : { pr: gate.pr, commit: gate.commit };
+  return { base, gate, fetchRecords, commonInput };
 }
 export function evaluateFinalPass(input, deps) {
   const ctx = finalPassSetup(input, deps);
@@ -606,7 +609,7 @@ export function evaluateFinalPass(input, deps) {
     raw = ctx.fetchRecords(Object.freeze({ pr: ctx.gate.pr, commit: ctx.gate.commit, testId: ctx.gate.testId, catalogVersion: CATALOG_VERSION }));
   } catch { return trustHold('trust-lookup-failed'); }
   if (isThenable(raw)) return trustHold('async-trust-lookup-use-async-entry');
-  return finalizeWithRecords(ctx.base, ctx.gate, raw);
+  return requireCommonVerification(finalizeWithRecords(ctx.base, ctx.gate, raw), ctx, deps);
 }
 export async function evaluateFinalPassAsync(input, deps) {
   const ctx = finalPassSetup(input, deps);
@@ -615,7 +618,19 @@ export async function evaluateFinalPassAsync(input, deps) {
   try {
     raw = await ctx.fetchRecords(Object.freeze({ pr: ctx.gate.pr, commit: ctx.gate.commit, testId: ctx.gate.testId, catalogVersion: CATALOG_VERSION }));
   } catch { return trustHold('trust-lookup-failed'); }
-  return finalizeWithRecords(ctx.base, ctx.gate, raw);
+  return requireCommonVerification(finalizeWithRecords(ctx.base, ctx.gate, raw), ctx, deps);
+}
+// Merge judgement must pass through the common verification engine
+// (Astra 2026-12-22): a local pass alone never grants finalPass.
+function requireCommonVerification(result, ctx, deps) {
+  if (!result || result.finalPass !== true) return result;
+  const verdict = evaluateFinalViaCommonVerification(ctx.commonInput, deps);
+  if (!(verdict.ok === true && verdict.consistent === true
+    && verdict.finalPass === true && verdict.mergeAllowed === true)) {
+    return trustHold(verdict.reason === 'common-verification-missing'
+      ? 'common-verification-required' : 'common-verification-not-pass');
+  }
+  return ok({ ...result, via: 'common-verification-v4.1.2' });
 }
 
 // Add a newly learned rule: structured, deduplicated, capped. Learning
@@ -669,12 +684,12 @@ export function auditKnowledge() {
 }
 
 // Common verification adapter (Astra item 3): duplicate verification logic
-// is replaced by delegation to the shared v4.1.1 common verification
+// is replaced by delegation to the shared v4.1.2 common verification
 // module (dark_muse_verification), injected via deps per import-0 spec.
 // Same verification data must yield the same verdict in every consumer.
 export const COMMON_VERIFICATION_ADAPTER = Object.freeze({
   contractId: 'dark-muse-common-verification',
-  contractVersion: '4.1.1',
+  contractVersion: '4.1.2',
   moduleId: 'dark_muse_verification',
   entrypoints: Object.freeze(['evaluateCommonVerification', 'evaluateFinalApproval']),
   delegation: 'deps.verification',
@@ -686,6 +701,12 @@ function resolveCommonVerification(deps) {
   if (!d || !('value' in d)) return null; // getter never runs
   const v = d.value;
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  // Injected module identity/version must match the adapter contract
+  // exactly (Astra 2026-12-22): a different module or version is refused.
+  const idD = Object.getOwnPropertyDescriptor(v, 'MODULE_ID');
+  const verD = Object.getOwnPropertyDescriptor(v, 'MODULE_VERSION');
+  if (!idD || !('value' in idD) || idD.value !== COMMON_VERIFICATION_ADAPTER.moduleId) return null;
+  if (!verD || !('value' in verD) || verD.value !== COMMON_VERIFICATION_ADAPTER.contractVersion) return null;
   const out = {};
   for (const k of ['evaluateCommonVerification', 'evaluateFinalApproval']) {
     const fd = Object.getOwnPropertyDescriptor(v, k);
@@ -703,18 +724,27 @@ function normalizeCommonVerdict(raw, finalAuthority) {
     s[k] = d ? d.value : undefined;
   }
   if (typeof s.ok !== 'boolean') return null;
-  if (s.ok && s.contract !== COMMON_VERIFICATION_ADAPTER.contractId) return null;
+  if (s.contract !== COMMON_VERIFICATION_ADAPTER.contractId) return null;
+  if (s.contractVersion !== COMMON_VERIFICATION_ADAPTER.contractVersion) return null;
+  // Contradictory verdicts are malformed, never honoured (Astra
+  // 2026-12-22): ok:false / consistent:false with finalPass or
+  // mergeAllowed true, or consistent without ok, is refused outright.
+  if ((s.finalPass === true || s.mergeAllowed === true) && !(s.ok === true && s.consistent === true)) return null;
+  if (s.ok === false && s.consistent === true) return null;
+  // Final authority only when every required condition holds together.
+  const allPass = s.ok === true && s.consistent === true
+    && s.finalPass === true && s.mergeAllowed === true;
   return Object.freeze({
     ok: s.ok,
     consistent: s.consistent === true,
     // Internal delegation never grants final authority by itself.
-    finalPass: finalAuthority === true && s.finalPass === true,
-    mergeAllowed: finalAuthority === true && s.mergeAllowed === true,
+    finalPass: finalAuthority === true && allPass,
+    mergeAllowed: finalAuthority === true && allPass,
     reason: typeof s.reason === 'string' ? s.reason : undefined,
     reasons: Array.isArray(s.reasons) ? Object.freeze([...s.reasons]) : Object.freeze([]),
     contract: COMMON_VERIFICATION_ADAPTER.contractId,
     contractVersion: COMMON_VERIFICATION_ADAPTER.contractVersion,
-    via: 'common-verification-v4.1.1',
+    via: 'common-verification-v4.1.2',
   });
 }
 export function evaluateViaCommonVerification(input, deps) {
