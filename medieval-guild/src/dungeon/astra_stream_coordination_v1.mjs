@@ -7,12 +7,14 @@ export function createStreamCoordinator({load,dispose,concurrency=2,maxPending=1
       const job=[...jobs.values()].filter(j=>!j.started&&!j.cancelled).sort((a,b)=>b.priority-a.priority)[0];
       if(!job)return;
       job.started=true;active++;
+      const finish=()=>{active--;if(jobs.get(job.key)===job)jobs.delete(job.key);pump();};
       Promise.resolve().then(()=>{if(job.cancelled)throw Error('cancelled');return load(job.key);}).then(async value=>{
-        if(job.cancelled||closed){await dispose(value);return;}
-        job.resolve(value);
-      }).catch(error=>{if(!job.cancelled)job.reject(error);}).finally(()=>{
-        active--;if(jobs.get(job.key)===job)jobs.delete(job.key);pump();
-      });
+        if(job.cancelled||closed){
+          try{await dispose(value);}finally{finish();}
+          return;
+        }
+        finish();job.resolve(value);
+      },error=>{finish();if(!job.cancelled)job.reject(error);}).catch(()=>{/* cancelled disposal failed; host must report disposal errors */});
     }
   }
   function request(key,priority=0){
