@@ -12,7 +12,7 @@
 // New work gets an auto-applied checklist generated from this knowledge.
 // Pure logic, no DOM, no Math.random, import 0: merging changes no game
 // behavior until staged wiring. Knowledge proposes; approval rules decide.
-export const ENGINE_VERSION = '3.0.0';
+export const ENGINE_VERSION = '3.0.1';
 export const MODULE_ID = 'dark_muse_knowledge';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -377,22 +377,42 @@ export function evaluateChecklist(input) {
   }
   const holds = [];
   const failures = [];
+  const itemIds = new Set();
   for (const item of items) {
     if (!item || typeof item !== 'object' || !isId(item.id)) return fail('invalid-item');
+    itemIds.add(item.id);
     const r = byId.get(item.id);
     if (!r || r.status === 'not-run' || r.status === 'skipped') { holds.push(item.id); continue; }
     if (r.status === 'pass') {
-      if (typeof r.evidence !== 'string' || r.evidence.length === 0 || r.evidence.length > LIMITS.textChars) {
-        holds.push(item.id);
+      // Whitespace-only evidence is no evidence (DOT #486 counterexample).
+      // Evidence should link the PR/commit/test result it came from:
+      // evidenceRef {pr, commit, test} is validated when present.
+      const ev = typeof r.evidence === 'string' ? r.evidence.trim() : '';
+      if (ev.length === 0 || r.evidence.length > LIMITS.textChars) { holds.push(item.id); continue; }
+      if (r.evidenceRef !== undefined) {
+        const ref = r.evidenceRef;
+        const validRef = ref && typeof ref === 'object' && !Array.isArray(ref)
+          && Number.isSafeInteger(ref.pr) && ref.pr > 0
+          && typeof ref.commit === 'string' && /^[0-9a-f]{7,40}$/.test(ref.commit)
+          && typeof ref.test === 'string' && ref.test.trim().length > 0 && ref.test.length <= LIMITS.textChars;
+        if (!validRef) holds.push(item.id);
       }
       continue;
     }
     if (r.status === 'fail') { failures.push(item.id); continue; }
     return fail('invalid-status', { id: item.id });
   }
-  if (failures.length > 0) return ok({ verdict: 'fail', failures: Object.freeze(failures), holds: Object.freeze(holds) });
-  if (holds.length > 0) return ok({ verdict: 'hold', holds: Object.freeze(holds) });
-  return ok({ verdict: 'pass', count: items.length });
+  // Results outside the checklist (e.g. save/reconnect failures) must
+  // surface as warnings and hold the verdict, never silently pass.
+  const warnings = [];
+  for (const r of results) {
+    if (itemIds.has(r.id)) continue;
+    if (!['pass', 'fail', 'not-run', 'skipped'].includes(r.status)) return fail('invalid-status', { id: r.id });
+    warnings.push(Object.freeze({ id: r.id, status: r.status, reason: 'unexpected-result' }));
+  }
+  if (failures.length > 0) return ok({ verdict: 'fail', failures: Object.freeze(failures), holds: Object.freeze(holds), warnings: Object.freeze(warnings) });
+  if (holds.length > 0 || warnings.length > 0) return ok({ verdict: 'hold', holds: Object.freeze(holds), warnings: Object.freeze(warnings) });
+  return ok({ verdict: 'pass', count: items.length, warnings: Object.freeze([]) });
 }
 
 // Add a newly learned rule: structured, deduplicated, capped. Learning

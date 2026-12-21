@@ -7,7 +7,7 @@ import {
 let pass = 0; let failCount = 0;
 const t = (name, cond) => { if (cond) { pass++; } else { failCount++; console.log('FAIL', name); } };
 
-t('version 3.0.0', ENGINE_VERSION === '3.0.0');
+t('version 3.0.1', ENGINE_VERSION === '3.0.1');
 t('BLOCK_META frozen pure', Object.isFrozen(BLOCK_META) && BLOCK_META.kind === 'pure' && BLOCK_META.id === 'dark_muse_knowledge');
 t('knowledge non-empty', KNOWLEDGE.length >= 40);
 t('categories cover core', ['payout', 'economy', 'save', 'input-safety', 'mobile', 'spec', 'process', 'failure']
@@ -62,6 +62,18 @@ t('one fail -> fail verdict', oneFail.ok && oneFail.verdict === 'fail');
 t('duplicate result rejected', evaluateChecklist({
   items, results: [{ id: items[0].id, status: 'pass', evidence: 'x' }, { id: items[0].id, status: 'pass', evidence: 'y' }],
 }).ok === false);
+
+
+const wsEvidence = evaluateChecklist({ items, results: items.map((i) => ({ id: i.id, status: 'pass', evidence: '   ' })) });
+t('whitespace evidence is hold', wsEvidence.ok && wsEvidence.verdict === 'hold');
+const unexpected = evaluateChecklist({
+  items,
+  results: [...items.map((i) => ({ id: i.id, status: 'pass', evidence: 'qa', evidenceRef: { pr: 486, commit: 'fe766cf', test: '36/36' } })),
+    { id: 'save-reconnect', status: 'fail' }],
+});
+t('unexpected failure holds with warning', unexpected.ok && unexpected.verdict === 'hold' && unexpected.warnings.length === 1);
+const badRef = evaluateChecklist({ items, results: items.map((i) => ({ id: i.id, status: 'pass', evidence: 'qa', evidenceRef: { pr: 0, commit: 'x', test: '' } })) });
+t('invalid evidenceRef is hold', badRef.ok && badRef.verdict === 'hold');
 
 const add = planKnowledgeAdd({
   id: 'new-lesson', category: 'process', rule: 'r', example: 'e', check: 'c', appliesTo: ['process'],
