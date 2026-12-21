@@ -1,18 +1,21 @@
 #!/usr/bin/env node
-// Dark Muse Engine v2.9.2 — standalone CLI entry point for CHOCO.
+// Dark Muse Engine v2.9.3 — standalone CLI entry point for CHOCO.
 // Usage:
 //   node medieval-guild/tools/dark_muse_runner_v49.mjs --instruction instruction.txt --out out-job1
 //   node medieval-guild/tools/dark_muse_runner_v49.mjs --text "block: my_block pure" --out out-job1 [--dry-run]
-// Output policy (v2.9.2, AstraGPT hold fix): --out must be a NEW per-job
+// Output policy (v2.9.3, AstraGPT item 2): --out must be a NEW per-job
 // directory that does not exist yet (existing file/dir/symlink, including a
 // broken symlink, is rejected and never overwritten). Its parent must
 // already exist as a real directory: no symlink component in the out path
 // and the resolved parent must stay inside the working directory. Files are
 // written with 'wx' into a private staging directory in the same parent and
-// published by a single rename only after code+QA+report are complete; the
-// out name is claimed atomically (mkdir) for the whole run so concurrent
-// runs cannot both publish (no existsSync-then-write TOCTOU). Any failure
-// removes only this run's staging/claim and leaves previous results
+// published by a single rename only after code+QA+report are complete. A
+// lock directory separate from the out directory (atomic mkdir in the same
+// parent, owner-token checked on release) is held from before staging until
+// after the rename, so there is no claim-release/publish window for a
+// concurrent run to slip into; a pre-existing lock (concurrent or stale
+// after a crash) holds fail-closed and is never stolen. Any failure
+// removes only this run's staging/lock and leaves previous results
 // untouched. hold and --dry-run print the report to stdout only and write
 // nothing. Generated plan() is a skeleton: instructed rules are NOT
 // implemented (rulesImplemented:false); status ok means skeleton generation
@@ -89,8 +92,27 @@ function publish(cwd, outDir, result) {
   const resolved = resolveOut(cwd, outDir);
   if (resolved.reason) return resolved.reason;
   const { parent, outRoot } = resolved;
-  let claimed = false;
+  // Lock separate from the out directory, held across staging AND the final
+  // rename (v2.9.3): releasing an out-name claim before rename left a window
+  // where a concurrent run could claim/create the name and be replaced by
+  // rename onto its empty directory. The lock name is a hash of the out
+  // basename so long names stay within filesystem limits.
+  const lockName = `.dark-muse-lock-${crypto.createHash('sha256').update(path.basename(outRoot)).digest('hex').slice(0, 32)}`;
+  const lockDir = path.join(parent, lockName);
+  const token = `${process.pid}-${crypto.randomUUID()}`;
+  let locked = false;
   let staging = null;
+  const releaseLock = () => {
+    if (!locked) return;
+    locked = false;
+    try {
+      // Release only our own lock: if the owner token is not ours, someone
+      // else replaced it and it must stay untouched.
+      if (fs.readFileSync(path.join(lockDir, 'owner'), 'utf8') !== token) return;
+      fs.unlinkSync(path.join(lockDir, 'owner'));
+      fs.rmdirSync(lockDir);
+    } catch { /* lock already gone or not ours */ }
+  };
   const cleanup = () => {
     if (staging !== null) {
       try {
@@ -99,21 +121,25 @@ function publish(cwd, outDir, result) {
       } catch { /* staging already gone */ }
       staging = null;
     }
-    if (claimed) {
-      // Remove only our own still-empty claim; if someone else put files
-      // inside it meanwhile, rmdir fails and their files stay untouched.
-      try { fs.rmdirSync(outRoot); } catch { /* not empty or already gone */ }
-      claimed = false;
-    }
+    releaseLock();
   };
   try {
-    // Atomic exclusive claim of the out name for the whole run: a concurrent
-    // run with the same --out fails here instead of racing the publish.
     try {
-      fs.mkdirSync(outRoot);
-      claimed = true;
+      fs.mkdirSync(lockDir);
+      locked = true;
     } catch (e) {
-      return e && e.code === 'EEXIST' ? 'out-exists' : `out-claim-${errCode(e)}`;
+      // Concurrent run or stale lock from a crashed run: hold, never steal.
+      return e && e.code === 'EEXIST' ? 'out-locked' : `out-lock-${errCode(e)}`;
+    }
+    writeExclusive(path.join(lockDir, 'owner'), token);
+    // Re-check under the lock: a non-cooperating actor may have created the
+    // out name between resolveOut and lock acquisition.
+    try {
+      fs.lstatSync(outRoot);
+      cleanup();
+      return 'out-exists';
+    } catch (e) {
+      if (!e || e.code !== 'ENOENT') { cleanup(); return `out-${errCode(e)}`; }
     }
     // Private staging in the same parent (same filesystem -> atomic rename).
     for (let attempt = 0; attempt < 8 && staging === null; attempt += 1) {
@@ -130,15 +156,20 @@ function publish(cwd, outDir, result) {
       writeExclusive(dest, f.content);
     }
     writeExclusive(path.join(staging, 'dark_muse_run_report.json'), `${result.reportJson}\n`);
-    // Publish: drop the empty claim, then one rename of the completed
-    // staging directory onto the out name. A competitor that grabbed the
-    // name in between makes rename fail rather than overwrite (rename of a
-    // directory onto a non-empty directory / file / symlink fails), and we
-    // then delete only our staging.
-    fs.rmdirSync(outRoot);
-    claimed = false;
+    // Final absence re-check immediately before the rename, still under the
+    // lock, then publish in one rename. The lock is released only after the
+    // rename, so cooperating concurrent runs see either the lock or the
+    // finished out directory, never a gap.
+    try {
+      fs.lstatSync(outRoot);
+      cleanup();
+      return 'out-exists';
+    } catch (e) {
+      if (!e || e.code !== 'ENOENT') throw e;
+    }
     fs.renameSync(staging, outRoot);
     staging = null;
+    releaseLock();
     return null;
   } catch (e) {
     cleanup();

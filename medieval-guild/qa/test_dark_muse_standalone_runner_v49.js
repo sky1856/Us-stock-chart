@@ -1,4 +1,5 @@
 import assert from 'node:assert';
+import crypto from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,7 +14,7 @@ import {
 let n = 0; const t = (name, fn) => { fn(); n += 1; console.log(`ok ${n} ${name}`); };
 
 t('meta', () => {
-  assert.equal(ENGINE_VERSION, '2.9.2');
+  assert.equal(ENGINE_VERSION, '2.9.3');
   assert.equal(BLOCK_META.kind, 'pure');
   assert.equal(Object.isFrozen(BLOCK_META), true);
   assert.equal(SAFETY_RULES.autoMerge, false);
@@ -92,7 +93,7 @@ t('run ok end to end', () => {
   assert.equal(r.status, 'ok'); assert.equal(r.files.length, 2);
   const report = JSON.parse(r.reportJson);
   assert.equal(report.mergeAllowed, false);
-  assert.equal(report.engineVersion, '2.9.2');
+  assert.equal(report.engineVersion, '2.9.3');
 });
 t('run hold on bad instruction', () => {
   const r = runStandalone({ instructionText: 'hello' });
@@ -158,7 +159,7 @@ t('cli e2e writes files and dry-run writes nothing', () => {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
-// ---- v2.9.2 real Node E2E: output collision / atomic publish policy ----
+// ---- v2.9.3 real Node E2E: output collision / atomic publish policy ----
 const cliPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'tools', 'dark_muse_runner_v49.mjs');
 const runCli = (cwd, args, nodeArgs = []) => spawnSync(process.execPath, [...nodeArgs, cliPath, ...args], { cwd, encoding: 'utf8' });
 const listFiles = (root, base = root) => fs.readdirSync(root, { withFileTypes: true })
@@ -174,7 +175,7 @@ t('e2e success report matches files and stdout', () => {
     const stdoutReport = JSON.parse(r.stdout);
     const fileReport = JSON.parse(fs.readFileSync(path.join(tmp, 'job1/dark_muse_run_report.json'), 'utf8'));
     assert.deepEqual(fileReport, stdoutReport);
-    assert.equal(fileReport.engineVersion, '2.9.2');
+    assert.equal(fileReport.engineVersion, '2.9.3');
     assert.equal(fileReport.status, 'ok');
     assert.equal(fileReport.rulesImplemented, false);
     assert.equal(fileReport.implementation, 'skeleton');
@@ -320,6 +321,70 @@ t('e2e nested out needs existing real parent', () => {
     assert.equal(fs.existsSync(path.join(tmp, `job1/medieval-guild/src/rpg/${losers[0].block}_v49.js`)), false);
     assert.deepEqual(stagingLeftovers(tmp), []);
     n += 1; console.log(`ok ${n} e2e concurrent same out exactly one publishes`);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+
+// v2.9.3 (AstraGPT item 2): lock separate from the out directory, held
+// across staging and the final rename on the real filesystem.
+const lockNameFor = (base) => `.dark-muse-lock-${crypto.createHash('sha256').update(base).digest('hex').slice(0, 32)}`;
+const lockLeftovers = (dir) => fs.readdirSync(dir).filter((x) => x.startsWith('.dark-muse-lock-'));
+
+t('e2e pre-existing lock holds and stays untouched, no out created', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dark-muse-'));
+  try {
+    const lock = path.join(tmp, lockNameFor('job1'));
+    fs.mkdirSync(lock);
+    fs.writeFileSync(path.join(lock, 'owner'), 'other-owner');
+    const r = runCli(tmp, ['--text', 'block: reward_ledger pure', '--out', 'job1']);
+    assert.equal(r.status, 1);
+    assert.equal(JSON.parse(r.stdout).reason, 'out-locked');
+    assert.equal(fs.existsSync(path.join(tmp, 'job1')), false);
+    assert.equal(fs.readFileSync(path.join(lock, 'owner'), 'utf8'), 'other-owner');
+    assert.deepEqual(stagingLeftovers(tmp), []);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+t('e2e lock released after publish; rerun sees out-exists not out-locked', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dark-muse-'));
+  try {
+    assert.equal(runCli(tmp, ['--text', 'block: reward_ledger pure', '--out', 'job1']).status, 0);
+    assert.deepEqual(lockLeftovers(tmp), []);
+    const r = runCli(tmp, ['--text', 'block: other_block pure', '--out', 'job1']);
+    assert.equal(r.status, 1);
+    assert.equal(JSON.parse(r.stdout).reason, 'out-exists');
+    assert.deepEqual(lockLeftovers(tmp), []);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// Many-way real-filesystem race: 8 concurrent processes, same --out.
+// Exactly one publishes a coherent tree; every loser holds; no lock or
+// staging remains afterwards.
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dark-muse-'));
+  try {
+    const launch = (i) => new Promise((resolve) => {
+      const child = spawn(process.execPath, [cliPath, '--text', `block: racer_${i} pure`, '--out', 'job1'], { cwd: tmp });
+      let out = ''; let err = '';
+      child.stdout.on('data', (d) => { out += d; });
+      child.stderr.on('data', (d) => { err += d; });
+      child.on('close', (status) => resolve({ i, status, out, err }));
+    });
+    const results = await Promise.all([0, 1, 2, 3, 4, 5, 6, 7].map(launch));
+    const winners = results.filter((r) => r.status === 0);
+    const losers = results.filter((r) => r.status === 1);
+    assert.equal(winners.length, 1, JSON.stringify(results));
+    assert.equal(losers.length, 7, JSON.stringify(results));
+    for (const loser of losers) {
+      const reason = JSON.parse(loser.out).reason;
+      assert.ok(reason === 'out-locked' || reason === 'out-exists', reason);
+    }
+    const report = JSON.parse(fs.readFileSync(path.join(tmp, 'job1/dark_muse_run_report.json'), 'utf8'));
+    assert.equal(report.blockId, `racer_${winners[0].i}`);
+    assert.deepEqual(listFiles(path.join(tmp, 'job1')), [...report.files, 'dark_muse_run_report.json'].sort());
+    assert.deepEqual(stagingLeftovers(tmp), []);
+    assert.deepEqual(lockLeftovers(tmp), []);
+    n += 1; console.log(`ok ${n} e2e 8-way concurrent same out exactly one publishes, lock held to rename`);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
