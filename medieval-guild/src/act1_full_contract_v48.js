@@ -38,7 +38,7 @@ export const MODULE_SPECS = Object.freeze([
   Object.freeze({ key: 'ggg5', file: 'medieval-guild/src/act1_boss_azgorath_phases_v48.js', minCount: 3, exactCount: 3, label: '보스 페이즈' }),
   Object.freeze({ key: 'ggg6', file: 'medieval-guild/src/act1_ending_epilogue_v48.js', minCount: 3, label: '엔딩 에필로그 카드' }),
   Object.freeze({ key: 'ggg7', file: 'medieval-guild/src/act1_skill_combos_v48.js', minCount: 9, label: '스킬 콤보' }),
-  Object.freeze({ key: 'ggg8', file: 'medieval-guild/src/act1_equip_set_bonuses_v48.js', minCount: 4, label: '장비 세트' }),
+  Object.freeze({ key: 'ggg8', file: 'medieval-guild/src/rpg/set_bonus_v48.js', minCount: 4, label: '장비 세트' }),
   Object.freeze({ key: 'ggg9', file: 'medieval-guild/src/act1_audio_cue_table_v48.js', minCount: 24, label: '오디오 큐' }),
 ]);
 
@@ -70,7 +70,7 @@ export const REQUIRED_LINKS = Object.freeze([
 ]);
 
 export const BOSS_PHASE_THRESHOLDS = Object.freeze([100, 60, 25]); // GGG5 spec
-export const SET_BONUS_TIERS = Object.freeze([2, 4]); // GGG8 spec
+export const SET_BONUS_TIERS = Object.freeze([2, 3, 5]); // GGG8 (#355) actual tiers
 export const BGM_ZONES = Object.freeze(['town', 'plains', 'catacombs', 'boss', 'goddess_shrine']); // GGG9
 export const COMBO_CLASSES = Object.freeze(['warrior', 'ranger', 'mage']); // GGG7 (궁수 = ranger)
 

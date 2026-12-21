@@ -49,7 +49,7 @@ function sampleManifest() {
   byKey.ggg6.grantsRecord = null;
   byKey.ggg6.receiptKey = ENDING_RECEIPT_KEY;
   byKey.ggg7.classes = ['warrior', 'ranger', 'mage'];
-  byKey.ggg8.setTiers = [2, 4];
+  byKey.ggg8.setTiers = [2, 3, 5];
   byKey.ggg9.bgmZones = ['town', 'plains', 'catacombs', 'boss', 'goddess_shrine'];
   return {
     modules,
@@ -134,7 +134,20 @@ expectError('GGG4 affix 42% spawn must not trigger at 35%', mutated((m, b) => {
 expectError('GGG6 must not mint defeat record', mutated((m, b) => {
   b.ggg6.grantsRecord = BOSS_DEFEAT_RECORD;
 }), 'ggg6-grants-record');
-expectError('GGG8 set tiers must be 2/4', mutated((m, b) => { b.ggg8.setTiers = [2, 3]; }), 'ggg8-set-tiers');
+expectError('GGG8 set tiers must be 2/3/5 (old 2/4 rejected)', mutated((m, b) => { b.ggg8.setTiers = [2, 4]; }), 'ggg8-set-tiers');
+expectError('GGG8 set tiers missing 5pc rejected', mutated((m, b) => { b.ggg8.setTiers = [2, 3]; }), 'ggg8-set-tiers');
+expectError('GGG8 old contract file path rejected', mutated((m, b) => {
+  b.ggg8.file = 'medieval-guild/src/act1_equip_set_bonuses_v48.js';
+}), 'file-mismatch');
+check('GGG8 spec matches #355 actual file and tiers', () => {
+  const spec = MODULE_SPECS.find((s) => s.key === 'ggg8');
+  assert.equal(spec.file, 'medieval-guild/src/rpg/set_bonus_v48.js');
+  const r = evaluateFullContract(mutated((m, b) => {
+    b.ggg8.file = 'medieval-guild/src/rpg/set_bonus_v48.js';
+    b.ggg8.setTiers = [2, 3, 5];
+  }));
+  assert.deepEqual(r.errors, []);
+});
 expectError('GGG9 missing shrine BGM zone', mutated((m, b) => {
   b.ggg9.bgmZones = ['town', 'plains', 'catacombs', 'boss'];
 }), 'ggg9-bgm-zones');
