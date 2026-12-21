@@ -51,7 +51,8 @@ export function openEnvelope(env,secret,now,usedNonces){
   const e=r.value;
   if(!Number.isSafeInteger(now))return{ok:false,reason:'now-shape'};
   if(now>e.expiresAt)return{ok:false,reason:'expired'};
-  if(Array.isArray(usedNonces)&&usedNonces.includes(e.nonce))return{ok:false,reason:'replay'};
+  if(!Array.isArray(usedNonces))return{ok:false,reason:'nonce-store-required'};
+  if(usedNonces.includes(e.nonce))return{ok:false,reason:'replay'};
   const sealed=sealEnvelope(e.payload,secret,e.nonce,e.expiresAt);
   if(!sealed.ok)return sealed;
   if(!timingSafeEqual(sealed.envelope.sig,String(e.sig||'')))return{ok:false,reason:'tampered'};
@@ -137,3 +138,20 @@ export const SECURITY_CONTRACT=Object.freeze({
   productionCrypto:'WebCrypto HMAC-SHA256/AES-GCM, secret은 서버/키체인 보관',
   rules:['입력은 descriptor 스냅샷 fail-closed','보상/저장 effect는 서명+nonce+만료','레이트리밋+지수백오프','감사 해시체인','최소권한 scope','퍼징 회귀 상시'],
 });
+
+// 상용 적용 계약 검사: 자체 지문은 인증·서명이 아니다. 검증된 MAC 어댑터,
+// 서버 키 보관, 공유 저장소의 원자적 nonce 소비·레이트리밋 차감이 모두
+// 갖춰지지 않으면 fail-closed로 상용 적용을 막는다(계획 반환, 실행 아님).
+export function planProductionSecurity(input){
+  const r=snap(input);if(!r.ok)return{ok:false,reason:r.reason};
+  const c=r.value||{};const missing=[];
+  if(c.macAdapter!=='webcrypto-hmac-sha256')missing.push('verified-mac-adapter');
+  if(c.serverKeyCustody!==true)missing.push('server-key-custody');
+  const n=c.nonceStore||{};
+  if(n.shared!==true||n.atomicConsume!==true||!Number.isSafeInteger(n.capacity)||n.capacity<1||!Number.isSafeInteger(n.expiryMs)||n.expiryMs<1)missing.push('shared-atomic-nonce-store');
+  const rl=c.rateLimitStore||{};
+  if(rl.shared!==true||rl.atomicConsume!==true)missing.push('shared-atomic-rate-limit-store');
+  if(c.auditSeparateFromUserInput!==true)missing.push('audit-input-separation');
+  if(missing.length)return{ok:false,reason:'production-contract-incomplete',missing};
+  return{ok:true,planOnly:true,productionReadyContract:true,missing:[]};
+}

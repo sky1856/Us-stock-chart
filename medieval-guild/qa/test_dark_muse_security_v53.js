@@ -20,4 +20,9 @@ t('fuzz function',()=>{const r=S.fuzzFunction(v=>{if(v===null)throw 1;},7,100);a
 t('honeypot',()=>{assert.ok(S.checkHoneypot({name:'a',website:'spam'},['website']).bot);assert.ok(!S.checkHoneypot({name:'a',website:''},['website']).bot);});
 t('anomaly',()=>{assert.ok(S.detectAnomaly([10,11,9,10,11,500]).anomaly);assert.ok(!S.detectAnomaly([10,11,9,10,11,12]).anomaly);});
 t('contract defense only',()=>assert.ok(S.SECURITY_CONTRACT.defenseOnly));
+
+t('nonce store required',()=>{const s=S.sealEnvelope({gold:10},'0123456789abcdef','nonce_1234',2000);assert.equal(S.openEnvelope(s.envelope,'0123456789abcdef',1000).reason,'nonce-store-required');});
+t('production contract fail-closed',()=>{assert.equal(S.planProductionSecurity({}).ok,false);
+  assert.ok(S.planProductionSecurity({macAdapter:'webcrypto-hmac-sha256',serverKeyCustody:true,nonceStore:{shared:true,atomicConsume:true,capacity:1000,expiryMs:60000},rateLimitStore:{shared:true,atomicConsume:true},auditSeparateFromUserInput:true}).ok);});
+
 console.log(`PASS ${n}/${n}`);
