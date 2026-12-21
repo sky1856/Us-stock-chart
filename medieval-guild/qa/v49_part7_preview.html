@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.5 (7탄) preview — 트라이플래너 절벽 · 수면 평면 반사 · 3D 스킬 VFX 3종 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .subtag { position: absolute; color: #e8eefc; font-size: 11.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+            background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 3px 7px; white-space: nowrap; }
+  .subtag b { color: #ffd27a; }
+  .subtag i { color: #8fd2ff; font-style: normal; }
+  .subtag em { color: #7dffb0; font-style: normal; }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.5 (차기 7탄) — 트라이플래너 절벽 · 수면 평면 반사 · 3D 스킬 VFX 3종 (1920×1080)
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 triplanar : TriplanarCliffV49 — 일반 UV(늘어짐) vs 3축 월드 매핑 onBeforeCompile 1드로우콜 (윗면 잔디/측면 바위 경사 블렌드)
+     · 우상 water     : WaterPlanarReflectionV49 — 기존 darkchoco_water_v47 물 셰이더만 vs + 평면 반사(하늘·성벽 실루엣·횃불 글린트·스파클)
+     · 좌하 skills    : SkillVFX3DV49 — 전사 회전 베기(이중 호) · 궁수 유성 화살비(수직 광선+지면 충격파) · 마법사 비전 블랙홀(왜곡 링+파편)
+     · 우하 slope     : TriplanarCliffV49 경사도 자동 블렌드 — 0° · 55° · 65° · 75° · 90° (normal.y 1 → 0)
+     qa/smoke_darkchoco_v49_part7.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part7.png 저장 -->
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_triplanar_ssr_skills_v49.js';
+import { createRealisticWater } from '../src/dungeon/darkchoco_water_v47.js';
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+
+try {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  const CELL_SPECS = {
+    triplanar: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 트라이플래너 3축 매핑 절벽/성벽/기둥 — TriplanarCliffV49 (1드로우콜 패치)',
+      sub: 'MeshStandardMaterial onBeforeCompile 인플레이스 패치 · 세계 좌표 3축 투영(측면 ZY/XY 바위 · 윗면 XZ 잔디/판석) · 경사도 smoothstep 블렌드 · INSTANCING 대응 · 절차 DataTexture 128² 2장',
+      bottom: '<b>왼쪽</b> 일반 UV(세로로 늘어짐) vs <em>오른쪽</em> TriplanarCliffV49 — 측면 바위는 월드 (z,y)·(x,y), 윗면 잔디는 (x,z) 로 샘플 · 경사 <i>smoothstep(0.28→0.62, normal.y)</i> 자동 블렌드 · 추가 드로우콜 0 · UV 왜곡 0',
+    },
+    water: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 경량 수면 평면 반사 & 글린트 — WaterPlanarReflectionV49 (기존 물 셰이더 패치)',
+      sub: 'darkchoco_water_v47 ShaderMaterial 문자열에 반사 블록 주입 · R=reflect(−V,N) · 하늘 그라데이션 + 성벽·탑 실루엣(총안) + 횃불 글린트(최대 4) + 해시 스파클 · 렌더타깃 0 · HalfFloat 0',
+      bottom: '<b>왼쪽</b> 기존 v47 물 셰이더만 vs <em>오른쪽</em> + WaterPlanarReflectionV49 — 주변 <i>횃불 3개</i>·<i>하늘</i>·<i>성벽 실루엣</i>이 수면에 부드럽게 비침 · 추가 텍스처 0 · FBO 0 · 추가 드로우콜 0 (모바일 안전)',
+    },
+    skills: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 고화질 3D 스킬 셰이더 VFX 3종 — SkillVFX3DV49 (각 1드로우콜 · 텍스처 0)',
+      sub: '좌: 전사 회전 베기(이중 호 검기 웨이브 · 정반대 위상 2줄기) · 중: 궁수 유성 화살비(11레인 수직 광선 + 지면 충격파 링 2겹 + 방사형 균열) · 우: 마법사 비전 블랙홀(어두운 코어 + 왜곡 링 2겹 + 궤도 파편 10레인)',
+      bottom: '<b>전사</b> 이중 호 검기 2줄기(반대 위상 · 뒤로 갈수록 가늘고 흐려짐) · <i>궁수</i> 11레인 수직 낙하 광선 + 지면 충격파·균열 (원통 셸 + 안ulus 단일 BufferGeometry) · <b>마법사</b> 어두운 코어 + 소용돌이 림 + 흔들리는 왜곡 링 + 궤도 파편 — 전부 1드로우콜 ShaderMaterial',
+    },
+    slope: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '① 경사도 자동 블렌드 — TriplanarCliffV49 (윗면 잔디 ↔ 측면 바위)',
+      sub: '경사 0° · 55° · 65° · 75° · 90° — worldNormal.y 1 → 0 · slope = smoothstep(0.28, 0.62, ny) · roughnessFactor 도 slope 에 따라 0.84(잔디) ↔ 0.76(바위) 로 자동 보간',
+      bottom: '<b>slope 100%</b> 평탄면 = 잔디(XZ 평면 투영) → <b>94%</b> → <em>42%</em> → <i>0%</i> → <b>0%</b> 수직면 = 순수 바위(ZY/XY 투영) — 경사만으로 잔디↔바위가 끊김 없이 섞임 · 텍스처 늘어짐 없음',
+    },
+  };
+  {
+    const root = document.getElementById('labels');
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const mk = (id, cls, text, x, y) => { const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text; e.style.left = x + 'px'; e.style.top = y + 'px'; root.appendChild(e); return e; };
+    mk('tag-tri-off', 'off', '일반 UV · 늘어짐', 16, 92);
+    mk('tag-tri-on', 'on', 'TriplanarCliffV49 · 3축 월드 매핑', 496, 92);
+    mk('tag-tri-note', 'n', '윗면 잔디(XZ) ↔ 측면 바위(ZY·XY) 경사 자동 블렌드', 16, 122);
+    mk('tag-w-off', 'off', '기존 v47 물 셰이더', 976, 92);
+    mk('tag-w-on', 'on', 'v47 + WaterPlanarReflectionV49', 1456, 92);
+    mk('tag-w-note', 'b', '하늘 반사 · 성벽/탑 실루엣 · 횃불 글린트 3 · 수면 스파클', 1456, 122);
+    mk('tag-sk-0', 'n', '전사 · 회전 베기 (이중 호)', 16, 628);
+    mk('tag-sk-1', 'b', '궁수 · 유성 화살비', 336, 628);
+    mk('tag-sk-2', 'v', '마법사 · 비전 블랙홀', 656, 628);
+    for (let k = 0; k < 5; k += 1) { const e = document.createElement('div'); e.id = 'sub-slope-' + k; e.className = 'subtag'; root.appendChild(e); }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.5 (7탄) — darkchoco_triplanar_ssr_skills_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+  }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) {
+    const vy = H - (y + h);
+    renderer.setViewport(x, vy, w, h);
+    renderer.setScissor(x, vy, w, h);
+  }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x070b12 : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabROI(spec, rx, ry, rw, rh) {
+    const d = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    return new Uint8ClampedArray(d);
+  }
+  function statsIn(spec, rx, ry, rw, rh) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let warm = 0; let blue = 0; let violet = 0; let red = 0; let dark = 0; let green = 0; let sat = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 195) bright += 1;
+      if (r > g + 18 && r > b + 45 && r > 100) warm += 1;
+      if (b > r + 18 && b > g - 6 && b > 110) blue += 1;
+      if (b > g + 22 && r > g + 8 && b > 95) violet += 1;
+      if (r > g + 30 && r > b + 25 && r > 95) red += 1;
+      if (g > r + 8 && g > b + 8 && g > 50) green += 1;
+      if (l < 30) dark += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), blue: +(blue / n).toFixed(4), violet: +(violet / n).toFixed(4), red: +(red / n).toFixed(4), green: +(green / n).toFixed(4), dark: +(dark / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+
+  /* ════════════ 셀 1) triplanar — TriplanarCliffV49 ════════════ */
+  function makeUVTestTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const g = c.getContext('2d');
+    const n = 8; const s = 256 / n;
+    for (let y = 0; y < n; y += 1) for (let x = 0; x < n; x += 1) {
+      g.fillStyle = (x + y) % 2 ? '#2f6f7a' : '#c9773a';
+      g.fillRect(x * s, y * s, s, s);
+    }
+    g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 2;
+    for (let i = 0; i <= n; i += 1) { g.beginPath(); g.moveTo(i * s, 0); g.lineTo(i * s, 256); g.stroke(); g.beginPath(); g.moveTo(0, i * s); g.lineTo(256, i * s); g.stroke(); }
+    g.fillStyle = '#fff'; g.font = 'bold 30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('UV', 128, 128);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+    t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; t.needsUpdate = true;
+    return t;
+  }
+  const tri = V49.createTriplanarCliff(THREE, { topStyle: 'grass', seed: 11, scale: 0.4 });
+  const uvTex = makeUVTestTexture();
+  const uvMat = new THREE.MeshStandardMaterial({ map: uvTex, color: 0xffffff, roughness: 0.86, metalness: 0.0 });
+  const triMat = tri.createMaterial({ color: 0xffffff });
+
+  function buildCliffScene(material) {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a0f18);
+    const group = new THREE.Group();
+    const add = (geo, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, material); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); group.add(m); return m; };
+    // 바닥
+    const floorGeo = new THREE.PlaneGeometry(8.0, 6.2); floorGeo.rotateX(-Math.PI / 2);
+    add(floorGeo, 0.0, 0.0, 0.3);
+    // 성벽/절벽 블록 (세로로 긴 면 → 일반 UV 에서 늘어남)
+    add(new THREE.BoxGeometry(1.35, 2.9, 0.55), -1.65, 1.45, -0.75, 0, 0.26, 0);
+    add(new THREE.BoxGeometry(1.1, 1.9, 0.55), -2.25, 0.95, -0.35, 0, -0.18, 0);
+    // 원형 기둥
+    add(new THREE.CylinderGeometry(0.36, 0.5, 2.85, 20), 1.35, 1.425, 0.15);
+    add(new THREE.BoxGeometry(1.0, 1.1, 0.7), 1.45, 0.55, -0.95, 0, -0.3, 0);
+    // 기울어진 언덕면(경사 60° → 잔디/바위 블렌드 가시화) — 윗면이 카메라 쪽으로 기울도록 +1.05
+    add(new THREE.BoxGeometry(2.3, 0.24, 1.9), 0.1, 0.95, 1.15, 1.05, 0.15, 0);
+    scene.add(group);
+    const hemi = new THREE.HemisphereLight(0xa9c6ff, 0x2f261b, 0.5);
+    const sun = new THREE.DirectionalLight(0xffe6bf, 1.65); sun.position.set(4.5, 6.5, 5.0);
+    const fill = new THREE.DirectionalLight(0x5d7fb5, 0.45); fill.position.set(-4, 2.5, -3);
+    scene.add(hemi); scene.add(sun); scene.add(fill);
+    return scene;
+  }
+  const cliffUV = buildCliffScene(uvMat);
+  const cliffTri = buildCliffScene(triMat);
+  const cliffCam = new THREE.PerspectiveCamera(42, 480 / 540, 0.1, 60);
+  cliffCam.position.set(2.4, 2.7, 6.9); cliffCam.lookAt(0, 1.25, 0);
+  function renderTriplanar() {
+    renderView(0, 0, 480, 540, cliffUV, cliffCam, 0x0a0f18);
+    renderView(480, 0, 480, 540, cliffTri, cliffCam, 0x0a0f18);
+  }
+
+  /* ════════════ 셀 2) water — WaterPlanarReflectionV49 + darkchoco_water_v47 ════════════ */
+  const WATER_TORCHES = [
+    { position: [-2.6, 1.95, -4.4], color: '#ffb060', intensity: 1.8 },
+    { position: [0.2, 2.05, -4.5], color: '#ffb060', intensity: 1.8 },
+    { position: [2.75, 1.95, -4.4], color: '#ffb060', intensity: 1.8 },
+  ];
+  const V47_LIGHTS = WATER_TORCHES.map((t) => ({ pos: t.position, color: t.color, intensity: 0.62 }));
+  const WATER_WALLS = [
+    { azimuth: 180, halfWidth: 62, height: 0.36, color: '#5a70a0' },
+    { azimuth: 150, halfWidth: 9, height: 0.40, color: '#4a5c85' },
+    { azimuth: 210, halfWidth: 9, height: 0.40, color: '#4a5c85' },
+  ];
+  const waterScene = new THREE.Scene();
+  waterScene.background = new THREE.Color(0x060b16);
+  const water = createRealisticWater(THREE, {
+    preset: 'puddle', width: 7.4, length: 5.8, segmentsX: 64, segmentsZ: 52, position: [0, 0, 0],
+    lights: V47_LIGHTS,
+  });
+  waterScene.add(water.group);
+  const wpr = V49.createWaterPlanarReflection(THREE, {
+    strength: 1.25, fresnelPower: 2.3, rippleScale: 0.32, rippleSpeed: 0.8,
+    skyMix: 0.85, wallMix: 1.0, torchMix: 1.05, glint: 1.4,
+    zenithColor: '#0a1a3c', horizonColor: '#e06a30', wallColor: '#3a4868',
+    panorama: false, torches: WATER_TORCHES, walls: WATER_WALLS,
+    torchGlintPower: 36, torchBroad: 0.16, torchFalloff: 0.02,
+  });
+  const wprAttached = wpr.attach(water.material);
+  {
+    // 하늘 그라데이션 배경 패널
+    const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0.0, '#040a1c'); grad.addColorStop(0.5, '#12274f'); grad.addColorStop(0.8, '#7a3a34'); grad.addColorStop(1.0, '#e07a45');
+    g.fillStyle = grad; g.fillRect(0, 0, 128, 256);
+    const skyTex = new THREE.CanvasTexture(c); skyTex.encoding = THREE.sRGBEncoding; skyTex.needsUpdate = true;
+    const sky = new THREE.Mesh(new THREE.PlaneGeometry(30, 14), new THREE.MeshBasicMaterial({ map: skyTex, fog: false }));
+    sky.position.set(0, 4.2, -8.4); waterScene.add(sky);
+    // 성벽 + 총안 + 탑
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x3a4258, roughness: 0.95, metalness: 0.0 });
+    const darkStone = new THREE.MeshStandardMaterial({ color: 0x2a3147, roughness: 0.95, metalness: 0.0 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x20253a, roughness: 0.9, metalness: 0.05 });
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(11.2, 2.35, 0.6), stoneMat); wall.position.set(0, 1.18, -5.2); waterScene.add(wall);
+    for (let i = 0; i < 13; i += 1) {
+      const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.34, 0.6), darkStone);
+      merlon.position.set(-5.0 + i * 0.84, 2.52, -5.2); waterScene.add(merlon);
+    }
+    for (const sx of [-4.25, 4.25]) {
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.86, 4.4, 12), darkStone); tower.position.set(sx, 2.2, -5.25); waterScene.add(tower);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(1.02, 1.25, 12), roofMat); roof.position.set(sx, 5.02, -5.25); waterScene.add(roof);
+    }
+    // 횃불 스탠드 + 불꽃 + 포인트 라이트
+    for (const t of WATER_TORCHES) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.7, 8), darkStone); post.position.set(t.position[0], 0.85, t.position[2] + 0.15); waterScene.add(post);
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.11, 0.2, 8), darkStone); bowl.position.set(t.position[0], t.position[1] - 0.1, t.position[2] + 0.15); waterScene.add(bowl);
+      const flame = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffb060 }));
+      flame.position.set(t.position[0], t.position[1], t.position[2] + 0.15); flame.scale.set(1, 1.45, 1); waterScene.add(flame);
+      const pl = new THREE.PointLight(0xff9a4a, 0.55, 8.5, 2); pl.position.set(t.position[0], t.position[1] + 0.1, t.position[2] + 0.35); waterScene.add(pl);
+    }
+    const bed = new THREE.Mesh(new THREE.PlaneGeometry(14, 10), new THREE.MeshStandardMaterial({ color: 0x0b141c, roughness: 1 }));
+    bed.rotation.x = -Math.PI / 2; bed.position.set(0, -0.4, -1.5); waterScene.add(bed);
+    const hemi = new THREE.HemisphereLight(0x6f8fd0, 0x14100c, 0.26); waterScene.add(hemi);
+    const moon = new THREE.DirectionalLight(0x8fb0ff, 0.32); moon.position.set(-3, 5, -2); waterScene.add(moon);
+  }
+  const waterCam = new THREE.PerspectiveCamera(44, 480 / 540, 0.1, 80);
+  waterCam.position.set(0, 2.2, 6.4); waterCam.lookAt(0, 0.3, -1.8);
+  function renderWater(t) {
+    const tt = t === undefined ? 1.35 : t;
+    water.update(tt);
+    wpr.seek(tt);
+    wpr.setEnabled(false);
+    renderView(960, 0, 480, 540, waterScene, waterCam, 0x060b16);
+    wpr.setEnabled(true);
+    renderView(1440, 0, 480, 540, waterScene, waterCam, 0x060b16);
+  }
+
+  /* ════════════ 셀 3) skills — SkillVFX3DV49 ════════════ */
+  const skillScene = new THREE.Scene();
+  skillScene.background = new THREE.Color(0x070a10);
+  {
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(11, 56), new THREE.MeshStandardMaterial({ color: 0x12141b, roughness: 0.94, metalness: 0.04 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; skillScene.add(ground);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.78, 48), new THREE.MeshStandardMaterial({ color: 0x222632, roughness: 0.8 }));
+    ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.005, 0); skillScene.add(ring);
+    for (const [px, pz, hh] of [[-6.6, -2.4, 2.2], [6.8, -2.6, 2.6], [0.2, -4.6, 1.8], [-2.0, -3.9, 1.2], [2.3, -4.0, 1.5]]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.56, hh, 10), new THREE.MeshStandardMaterial({ color: 0x1a1c25, roughness: 0.95 }));
+      p.position.set(px, hh / 2, pz); skillScene.add(p);
+    }
+    skillScene.add(new THREE.HemisphereLight(0x8fa6d8, 0x12110f, 0.28));
+    const sun = new THREE.DirectionalLight(0xa9c4ff, 0.42); sun.position.set(3, 7, 5); skillScene.add(sun);
+    const l0 = new THREE.PointLight(0xff9a5a, 0.5, 12, 2); l0.position.set(-5.9, 2.3, 0.6); skillScene.add(l0);
+    const l1 = new THREE.PointLight(0x6fd0ff, 0.55, 13, 2); l1.position.set(0, 3.4, 0.8); skillScene.add(l1);
+    const l2 = new THREE.PointLight(0xa070ff, 0.7, 12, 2); l2.position.set(5.9, 2.8, 0.8); skillScene.add(l2);
+  }
+  const vfx = V49.createSkillVFX(THREE, { parent: skillScene, seed: 7 });
+  vfx.play('warrior_whirl', { x: -5.9, y: 1.0, z: 0, radius: 3.0, facing: 25, intensity: 1.3 });
+  vfx.play('archer_meteor', { x: 0, y: 0.02, z: 0, radius: 3.1, height: 6.2, intensity: 1.0 });
+  vfx.play('mage_blackhole', { x: 5.9, y: 2.0, z: 0, radius: 2.4, intensity: 1.05 });
+  const skillCam = new THREE.PerspectiveCamera(40, 960 / 540, 0.1, 90); skillCam.position.set(0, 11.0, 9.6); skillCam.lookAt(0, 1.2, 0);
+  function renderSkills(tW, tA, tM) {
+    const tw = tW === undefined ? 0.36 : tW; const ta = tA === undefined ? 0.62 : tA; const tm = tM === undefined ? 1.05 : tM;
+    vfx.seek('warrior_whirl', tw); vfx.seek('archer_meteor', ta); vfx.seek('mage_blackhole', tm);
+    vfx.setCamera(skillCam); vfx.update(0);
+    renderView(0, 540, 960, 540, skillScene, skillCam, 0x070a10);
+  }
+
+  /* ════════════ 셀 4) slope — TriplanarCliffV49 경사 블렌드 ════════════ */
+  const tri2 = V49.createTriplanarCliff(THREE, { topStyle: 'grass', seed: 33, scale: 0.62, blendLo: 0.28, blendHi: 0.62 });
+  const triMat2 = tri2.createMaterial({ color: 0xffffff });
+  const SLOPE_ANGLES = [0, 55, 65, 75, 90];
+  const slopeScene = new THREE.Scene();
+  slopeScene.background = new THREE.Color(0x0a0f18);
+  const slopeWedges = [];
+  {
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(12, 5), triMat2); ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, 0.1); slopeScene.add(ground);
+    for (let i = 0; i < SLOPE_ANGLES.length; i += 1) {
+      const deg = SLOPE_ANGLES[i]; const a = deg * Math.PI / 180;
+      const geo = new THREE.BoxGeometry(1.4, 0.22, 2.5);
+      const m = new THREE.Mesh(geo, triMat2);
+      const wx = -3.5 + i * 1.75;
+      m.position.set(wx, 0.58 + 0.72 * Math.sin(a), -0.1);
+      m.rotation.x = a;
+      slopeScene.add(m);
+      slopeWedges.push({ deg, a, mesh: m, wx });
+    }
+    slopeScene.add(new THREE.HemisphereLight(0xa9c6ff, 0x2c241b, 0.5));
+    const sun = new THREE.DirectionalLight(0xffe6bf, 1.7); sun.position.set(4, 6.5, 6); slopeScene.add(sun);
+    const fill = new THREE.DirectionalLight(0x6285bd, 0.45); fill.position.set(-4, 2.5, 3); slopeScene.add(fill);
+  }
+  const slopeCam = new THREE.PerspectiveCamera(38, 960 / 540, 0.1, 60);
+  slopeCam.position.set(0.2, 2.55, 7.6); slopeCam.lookAt(0, 0.9, 0);
+  function renderSlope() { renderView(960, 540, 960, 540, slopeScene, slopeCam, 0x0a0f18); }
+  {
+    const spec = CELL_SPECS.slope;
+    for (let i = 0; i < SLOPE_ANGLES.length; i += 1) {
+      const w = slopeWedges[i];
+      const [px, py] = projectIn(slopeCam, spec.w, spec.h, w.wx, w.mesh.position.y + 0.15, 0.1);
+      const el = document.getElementById('sub-slope-' + i);
+      const ny = Math.cos(w.a);
+      const slopePct = Math.round(V49.triplanarSlopeBlendCPU(ny, 0.28, 0.62) * 100);
+      el.innerHTML = w.deg + '° · <b>slope ' + slopePct + '%</b> · ny ' + ny.toFixed(2);
+      el.style.left = Math.round(spec.x + clamp(px - 82, 6, spec.w - 172)) + 'px';
+      el.style.top = Math.round(spec.y + clamp(py - 118, 92, spec.h - 150)) + 'px';
+    }
+  }
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll(tW, tA, tM, waterT) {
+    renderTriplanar();
+    renderWater(waterT);
+    renderSkills(tW, tA, tM);
+    renderSlope();
+  }
+  renderAll(0.36, 0.62, 1.05, 1.35);
+  captureAll();
+
+  /* ════════════ 정보 수집 ════════════ */
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+  };
+  {
+    const c = CELL_SPECS.triplanar;
+    const left = statsIn(c, 0, 0, 480, 540);
+    const right = statsIn(c, 480, 0, 480, 540);
+    const topTex = tri.uniforms.uTriTop.value;
+    const sideTex = tri.uniforms.uTriSide.value;
+    info.cells.triplanar = {
+      full: statsIn(c, 0, 0, 960, 540), left, right,
+      state: tri.getState(), stats: tri.getStats(),
+      textures: {
+        top: { size: topTex.image.width, encoding: topTex.encoding === THREE.sRGBEncoding, mipmap: topTex.generateMipmaps, mean: +(topTex.image.data.reduce((s, v) => s + v, 0) / topTex.image.data.length).toFixed(2) },
+        side: { size: sideTex.image.width, encoding: sideTex.encoding === THREE.sRGBEncoding, mipmap: sideTex.generateMipmaps, mean: +(sideTex.image.data.reduce((s, v) => s + v, 0) / sideTex.image.data.length).toFixed(2) },
+      },
+      uvMaterialAttached: uvMat.customProgramCacheKey && String(uvMat.customProgramCacheKey()).indexOf('v49_triplanar_cliff_v1') >= 0,
+      triMaterialKey: String(triMat.customProgramCacheKey()).indexOf('v49_triplanar_cliff_v1') >= 0,
+    };
+  }
+  {
+    const c = CELL_SPECS.water;
+    info.cells.water = {
+      full: statsIn(c, 0, 0, 960, 540),
+      left: statsIn(c, 40, 250, 400, 250), right: statsIn(c, 520, 250, 400, 250),
+      water: { preset: water.preset, stats: water.stats, lightCount: water.getLightCount() },
+      wpr: { state: wpr.getState(), stats: wpr.getStats(), attached: wprAttached, patched: water.material.fragmentShader.indexOf('v49WprApply(') >= 0, usesVWorldPos: water.material.fragmentShader.indexOf('v49WprApply(gl_FragColor.rgb, gl_FragColor.a, vWorldPos, cameraPosition);') >= 0 },
+    };
+  }
+  {
+    const c = CELL_SPECS.skills;
+    info.cells.skills = {
+      full: statsIn(c, 0, 0, 960, 540),
+      whirl: statsIn(c, 0, 90, 320, 360), archer: statsIn(c, 320, 90, 320, 360), mage: statsIn(c, 640, 90, 320, 360),
+      frames: { whirl: vfx.getFrame('warrior_whirl'), archer: vfx.getFrame('archer_meteor'), mage: vfx.getFrame('mage_blackhole') },
+      stats: vfx.getStats(),
+      state: { active: vfx.getActive(), skills: { w: vfx.getState().skills.warrior_whirl, a: vfx.getState().skills.archer_meteor, m: vfx.getState().skills.mage_blackhole } },
+      geo: { whirlVerts: vfx.skills.warrior_whirl.geometry.getAttribute('position').count, archerVerts: vfx.skills.archer_meteor.geometry.getAttribute('position').count, archerIdx: vfx.skills.archer_meteor.geometry.index.count, archerParts: vfx.skills.archer_meteor.geometry.getAttribute('aPart').count, mageVerts: vfx.skills.mage_blackhole.geometry.getAttribute('position').count },
+    };
+  }
+  {
+    const c = CELL_SPECS.slope;
+    const topData = tri2.uniforms.uTriTop.value.image.data;
+    const sideData = tri2.uniforms.uTriSide.value.image.data;
+    const size = tri2.uniforms.uTriTop.value.image.width;
+    const topCpu = { size, data: topData }; const sideCpu = { size, data: sideData };
+    const wedges = [];
+    for (let i = 0; i < SLOPE_ANGLES.length; i += 1) {
+      const w = slopeWedges[i];
+      const [px, py] = projectIn(slopeCam, c.w, c.h, w.wx, w.mesh.position.y, 0.15);
+      const rx = clamp(Math.round(px - 52), 4, c.w - 110); const ry = clamp(Math.round(py - 62), 4, c.h - 150);
+      const ny = Math.cos(w.a);
+      const cpu = V49.triplanarSampleCPU({ x: 0.2, y: 0.3, z: 0.1, nx: 0, ny, nz: Math.sin(w.a), top: topCpu, side: sideCpu, scale: 0.62, blendLo: 0.28, blendHi: 0.62, sharpness: 4, roughTop: 0.84, roughSide: 0.76 });
+      wedges.push({ deg: w.deg, ny: +ny.toFixed(4), roi: { x: rx, y: ry, w: 104, h: 140 }, stats: statsIn(c, rx, ry, 104, 140), slope: +cpu.slope.toFixed(4), rough: +cpu.rough.toFixed(4), rgb: cpu.rgb.map((v) => +v.toFixed(3)) });
+    }
+    info.cells.slope = { full: statsIn(c, 0, 0, 960, 540), wedges, state: tri2.getState() };
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeTriplanar = function probeTriplanar() {
+    V.freeze = true;
+    renderTriplanar(); captureAll();
+    const c = CELL_SPECS.triplanar;
+    const left = grabROI(c, 0, 0, 480, 540); const right = grabROI(c, 480, 0, 480, 540);
+    const leftStats = statsIn(c, 0, 0, 480, 540); const rightStats = statsIn(c, 480, 0, 480, 540);
+    tri.setEnabled(false); renderTriplanar(); captureAll();
+    const rightOff = grabROI(c, 480, 0, 480, 540);
+    tri.setEnabled(true); renderTriplanar(); captureAll();
+    const toggle = diffPixels(right, rightOff);
+    const lrDiff = diffPixels(left, right);
+    return { leftStats, rightStats, toggle, lrDiff, enabledAfter: tri.getState().enabled };
+  };
+  V.probeWater = function probeWater() {
+    V.freeze = true;
+    renderWater(1.35); captureAll();
+    const c = CELL_SPECS.water;
+    const left = grabROI(c, 40, 250, 400, 250); const right = grabROI(c, 520, 250, 400, 250);
+    const leftStats = statsIn(c, 40, 250, 400, 250); const rightStats = statsIn(c, 520, 250, 400, 250);
+    const diff = diffPixels(left, right);
+    // 토글: 오른쪽 반만 enabled off → on 비교
+    wpr.setEnabled(false); renderView(1440, 0, 480, 540, waterScene, waterCam, 0x060b16); captureAll();
+    const rightOff = grabROI(c, 520, 250, 400, 250);
+    wpr.setEnabled(true); renderWater(1.35); captureAll();
+    const toggle = diffPixels(right, rightOff);
+    // 시간 변화(스파클·출렁임) — t 1.35 vs 1.75
+    renderWater(1.75); captureAll();
+    const rightLater = grabROI(c, 520, 250, 400, 250);
+    const motion = diffPixels(right, rightLater);
+    renderWater(1.35); captureAll();
+    return { leftStats, rightStats, diff, toggle, motion, state: wpr.getState(), stats: wpr.getStats() };
+  };
+  V.probeSkills = function probeSkills() {
+    V.freeze = true;
+    const c = CELL_SPECS.skills;
+    // 기준선(효과 OFF)
+    vfx.stopAll(); renderSkills(0, 0, 0); captureAll();
+    const base = [grabROI(c, 0, 90, 320, 360), grabROI(c, 320, 90, 320, 360), grabROI(c, 640, 90, 320, 360)];
+    // 기본 프레임 ON
+    renderSkills(0.36, 0.62, 1.05); captureAll();
+    const on = [grabROI(c, 0, 90, 320, 360), grabROI(c, 320, 90, 320, 360), grabROI(c, 640, 90, 320, 360)];
+    const baseDiff = [diffPixels(base[0], on[0]), diffPixels(base[1], on[1]), diffPixels(base[2], on[2])];
+    const stats = [statsIn(c, 0, 90, 320, 360), statsIn(c, 320, 90, 320, 360), statsIn(c, 640, 90, 320, 360)];
+    // 모션: 각 스킬 t+0.07
+    renderSkills(0.43, 0.62, 1.05); captureAll(); const w2 = grabROI(c, 0, 90, 320, 360);
+    renderSkills(0.36, 0.69, 1.05); captureAll(); const a2 = grabROI(c, 320, 90, 320, 360);
+    renderSkills(0.36, 0.62, 1.13); captureAll(); const m2 = grabROI(c, 640, 90, 320, 360);
+    const motion = [diffPixels(on[0], w2), diffPixels(on[1], a2), diffPixels(on[2], m2)];
+    renderSkills(0.36, 0.62, 1.05); captureAll();
+    const frames = { w: vfx.getFrame('warrior_whirl'), a: vfx.getFrame('archer_meteor'), m: vfx.getFrame('mage_blackhole') };
+    return { baseDiff, stats, motion, frames, active: vfx.getActive(), statsAll: vfx.getStats() };
+  };
+  V.probeSlope = function probeSlope() {
+    V.freeze = true;
+    renderSlope(); captureAll();
+    const c = CELL_SPECS.slope;
+    return { wedges: info.cells.slope.wedges.map((w) => ({ deg: w.deg, slope: w.slope, rough: w.rough, roi: w.roi, stats: w.stats })) };
+  };
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    const push = (kind, h) => {
+      const r = h.dispose(); const r2 = h.dispose();
+      out.reports.push({ kind, report: r, same: r === r2 });
+      if (r2 !== r) out.secondIdentical = false;
+      if (r.disposed !== true) out.allDisposed = false;
+    };
+    push('triplanar_cliff', tri);
+    push('triplanar_cliff_slope', tri2);
+    push('water_planar_reflection', wpr);
+    push('skill_vfx_3d', vfx);
+    out.waterDispose = water.dispose();
+    out.waterRestored = water.material.fragmentShader.indexOf('v49WprApply(') < 0;
+    out.waterUniformRemoved = water.material.uniforms.uWprTime === undefined;
+    out.skillGroupChildren = skillScene.children.indexOf(vfx.group);
+    return out;
+  };
+  V.renderAll = renderAll;
+  V._debug = { renderer, tri, tri2, wpr, water, vfx, cliffUV, cliffTri, waterScene, skillScene, slopeScene, CELL_SPECS, statsIn, diffPixels, captureAll, grabROI };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) {
+      const p = performance.now() / 1000;
+      renderWater(1.35 + (p % 4));
+      renderSkills(0.36 + ((p * 0.5) % 0.72), 0.62 + ((p * 0.4) % 1.25), 1.05 + ((p * 0.35) % 1.5));
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
