@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9 6탄 preview — 모바일 UAL 경량 패커 · v4.9 통합 파이프라인 코어 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 11px; color: #f2f5ff; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 39px; color: #a9b8d4; font-size: 12.5px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.45; }
+  .cell .b { position: absolute; left: 14px; bottom: 10px; color: #c4cfe6; font-size: 12px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 6px 9px; max-width: 94%; line-height: 1.5; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.7); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.gold { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.blue { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.green { color: #7dffb0; border-color: rgba(125, 255, 176, 0.35); }
+  .tag.gray { color: #a9b8d4; border-color: rgba(150, 170, 230, 0.2); }
+  .tag.sm { font-size: 11.5px; padding: 3px 6px; font-weight: 700; }
+  #vramWrap { position: absolute; left: 24px; top: 388px; width: 912px; }
+  .vramRow { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+  .vramLabel { width: 118px; color: #c4cfe6; font-size: 11.5px; font-weight: 700; text-shadow: 0 1px 4px #000; }
+  .vramBar { position: relative; flex: 1; height: 22px; border-radius: 6px; background: rgba(8, 12, 20, 0.85); border: 1px solid rgba(150, 170, 230, 0.28); overflow: hidden; }
+  .vramFill { position: absolute; left: 0; top: 0; height: 100%; }
+  .vramFill.desk { width: 100%; background: linear-gradient(90deg, #5a2d2d, #d05a4a); }
+  .vramFill.mob { width: 7%; background: linear-gradient(90deg, #2d5a8a, #ffd27a); }
+  .vramText { position: absolute; left: 0; top: 0; width: 100%; line-height: 22px; text-align: center; color: #f4f7ff; font-size: 11.5px; font-weight: 800; text-shadow: 0 1px 4px #000; }
+  #panel4 { position: absolute; left: 960px; top: 540px; width: 960px; height: 540px; box-sizing: border-box; padding: 70px 18px 14px 18px;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; color: #dbe4f6; }
+  #panel4 table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  #panel4 th { text-align: left; color: #8fa2c4; font-weight: 700; padding: 3px 5px; border-bottom: 1px solid rgba(150, 170, 230, 0.25); font-size: 11px; }
+  #panel4 td { padding: 2.5px 5px; border-bottom: 1px solid rgba(150, 170, 230, 0.09); white-space: nowrap; }
+  #panel4 td.ok { color: #7dffb0; font-weight: 700; }
+  #panel4 td.skip { color: #ffd27a; }
+  #panel4 td.dim { color: #8fa2c4; }
+  #panel4 .sum { margin-top: 7px; font-size: 11.5px; color: #c4cfe6; line-height: 1.55; }
+  #panel4 .sum b { color: #ffd27a; }
+  #panel4 .sum i { color: #8fd2ff; font-style: normal; }
+  #panel4 .sum em { color: #7dffb0; font-style: normal; }
+  .cell4t { position: absolute; left: 978px; top: 551px; color: #f2f5ff; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  .cell4s { position: absolute; left: 978px; top: 579px; color: #a9b8d4; font-size: 12.5px; font-weight: 500; text-shadow: 0 1px 4px #000;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  #foot { position: absolute; right: 14px; bottom: 4px; color: #55607a; font-size: 10.5px; letter-spacing: 0.02em; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9 6탄 — 모바일 UAL 경량 패커 · v4.9 통합 파이프라인 코어 (1920×1080)
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 packer   : MobileUALLitePackerV49 — 실제 UAL 텍스처(36+5장) → 슬롯 아틀라스 3장(512² 4×4) + 공유 피부/갑옷 ≤12MB · onBeforeCompile vUv 타일 리맵 실재질
+     · 우상 desktop  : createDarkChocoV49({ tier:'desktop' }) — v4.9 1~5탄 5스테이지 · 15 서브시스템 오케스트레이션 실렌더 디오라마
+     · 좌하 mobile   : createDarkChocoV49({ tier:'mobile' }) — 6스테이지 19 서브시스템 + 경량 오버라이드 + DPR 스케일러 · LOD · 예산 · 안전 패스
+     · 우하 lifecycle: 스테이지 × 서브시스템 업데이트 표 · 역순 dispose · 멱등성
+     qa/smoke_darkchoco_v49_part6.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part6.png 저장 -->
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_v49_pipeline_core.js';
+
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, info: null, freeze: false, stage: 'boot' };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+if (THREE && THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+
+const CELLS = {
+  packer: { x: 0, y: 0, w: 960, h: 540 },
+  desktop: { x: 960, y: 0, w: 960, h: 540 },
+  mobile: { x: 0, y: 540, w: 960, h: 540 },
+  lifecycle: { x: 960, y: 540, w: 960, h: 540 },
+};
+
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* ════════════ 라벨 오버레이 ════════════ */
+const CELL_SPECS = {
+  packer: {
+    title: '① 모바일 UAL 7등신 경량 아틀라스 패커 — MobileUALLitePackerV49',
+    sub: '실제 UAL PBR 텍스처 32파일(3클래스 얼굴 9 · PBR 12 · 헤어 6 · 천 5) → 슬롯 아틀라스 3장(Albedo · Normal · Roughness-Metallic 512² · 16타일) + 공유 피부(클래스별 256²) + 공유 갑옷 → 총 VRAM ≤ 12MB 하드캡',
+    bottom: '<b>위 3장</b> 알베도 · 노멀 · Roughness-Metallic(R=AO·G=러프·B=메탈) · <i>아래 왼쪽</i> 공유 피부 3클래스 + 공유 갑옷 · <em>아래 오른쪽</em> 아틀라스 타일을 onBeforeCompile vUv 리맵으로 입힌 MeshStandardMaterial(강철·황금·얼굴) — 추가 텍스처 0',
+  },
+  desktop: {
+    title: '② desktop 티어 통합 파이프라인 — createDarkChocoV49({ tier: \'desktop\' })',
+    sub: 'v4.9 1~5탄 5스테이지 · 15 서브시스템(지형 스플래팅 · 라이트 풀 · 천 · 물거품 · 마법진 · 발IK · 파괴 파편 · 빗물 리플/번개 · 투사체 스윕 · 포그오브워 · 전투 데칼 · ORCA 군집 · 무기 인챈트 · 접지AO · 시네마틱)',
+    bottom: '<b>한 장면</b> = 5개 모듈이 각자 만든 실오브젝트 합체 — 지형(1탄) · 횃불 라이트 풀(1탄) · 물거품(2탄) · 마법진(2탄) · 부서진 상자 파편(3탄) · 폭풍 번개/빗물 리플(3탄) · 투사체 트레일(3탄) · 포그오브워(4탄) · 핏자국·그을림·서리 데칼(4탄) · 인챈트 검(5탄) · 접지AO(5탄)',
+  },
+  mobile: {
+    title: '③ mobile 티어 통합 파이프라인 — createDarkChocoV49({ tier: \'mobile\' })',
+    sub: '6스테이지 19 서브시스템 · 모바일 경량 오버라이드 자동 적용(라이트 풀 4 · 포그 64² · 데칼 48/48² · 군집 32/이웃4 · 접지AO 48 · 리플 18m · 스윕 48/8) + UAL 경량 아틀라스 · DPR 스케일러 · 거리 LOD · VRAM 예산 · iOS 안전 패스',
+    bottom: '<b>같은 디오라마</b>를 mobile 티어로 다시 초기화 — <i>안전 패스</i> 가산 글로우(1콜) · 접촉 그림자(1콜) · 상자 인스턴스(1콜) · <em>거리 LOD 3단계</em> 구체(금=high·파랑=mid·회색=low) · 480프레임 DPR 시나리오',
+  },
+};
+
+{
+  const root = document.getElementById('labels');
+  for (const key of Object.keys(CELL_SPECS)) {
+    const s = CELL_SPECS[key];
+    const c = CELLS[key];
+    const d = document.createElement('div'); d.className = 'cell';
+    d.style.left = c.x + 'px'; d.style.top = c.y + 'px'; d.style.width = c.w + 'px'; d.style.height = c.h + 'px';
+    const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+    const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+    const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+    d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+  }
+  const mk = (id, cls, text, style) => { const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text; if (style) e.style.cssText += style; root.appendChild(e); return e; };
+  mk('tag-atlas0', 'gold sm', 'Albedo 512²', 'left:36px;top:92px;');
+  mk('tag-atlas1', 'blue sm', 'Normal 512²', 'left:264px;top:92px;');
+  mk('tag-atlas2', 'green sm', 'Roughness-Metallic 512²', 'left:420px;top:92px;');
+  mk('tag-skin', 'gray sm', '공유 피부 warrior·archer·mage · 공유 갑옷 (256²)', 'left:24px;top:300px;');
+  mk('tag-adapt', 'gold sm', 'onBeforeCompile vUv 타일 리맵 → 강철 · 황금 · 얼굴', 'left:610px;top:104px;');
+  mk('tag-desk', 'gold sm', '', 'left:976px;top:92px;');
+  mk('tag-mob', 'green sm', '', 'left:16px;top:632px;');
+  mk('tag-mob2', 'blue sm', '', 'left:16px;top:660px;');
+  mk('tag-lod', 'gold sm', '', 'left:16px;top:688px;');
+  mk('tag-obj', 'gray sm', '', 'left:16px;top:716px;');
+  mk('tag-real', 'gray sm', '', 'left:1650px;top:92px;');
+  const foot = document.createElement('div'); foot.id = 'foot';
+  foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9 6탄 — darkchoco_v49_pipeline_core · three.js r147 · WebGL2';
+  root.appendChild(foot);
+  // VRAM 바
+  const wrap = document.createElement('div'); wrap.id = 'vramWrap';
+  wrap.innerHTML = '<div class="vramRow"><div class="vramLabel">데스크톱 UAL 원본</div><div class="vramBar"><div class="vramFill desk"></div><div class="vramText" id="vramDeskText">계산 중…</div></div></div>'
+    + '<div class="vramRow"><div class="vramLabel">모바일 경량 팩</div><div class="vramBar"><div class="vramFill mob"></div><div class="vramText" id="vramMobText">계산 중…</div></div></div>';
+  root.appendChild(wrap);
+  // cell 4 표
+  const c4t = document.createElement('div'); c4t.className = 'cell4t'; c4t.textContent = '④ 파이프라인 수명주기 — 스테이지 × 서브시스템 · 역순 dispose · 멱등';
+  root.appendChild(c4t);
+  const c4s = document.createElement('div'); c4s.className = 'cell4s'; c4s.textContent = 'update(dt) 1프레임 디스패치 인자 · dispose() 역순 호출 · 2회 호출 alreadyDisposed · 모듈 바인딩 상태';
+  root.appendChild(c4s);
+  const p4 = document.createElement('div'); p4.id = 'panel4'; root.appendChild(p4);
+}
+
+/* ════════════ 렌더러 ════════════ */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W, H, false);
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.autoClear = false;
+renderer.setScissorTest(true);
+document.body.appendChild(renderer.domElement);
+const gl = renderer.getContext();
+
+/* ════════════ UAL 실제 텍스처 로드 → 패커 ════════════ */
+const PBR_FILE = {
+  iron_diff: 'pbr/metal_iron_rusty_diff.webp', iron_nor: 'pbr/metal_iron_rusty_nor.webp', iron_rough: 'pbr/metal_iron_rusty_rough.webp', iron_metal: 'pbr/metal_iron_rusty_metal.webp',
+  gold_diff: 'pbr/metal_gold_hammered_diff.webp', gold_nor: 'pbr/metal_gold_hammered_nor.webp', gold_rough: 'pbr/metal_gold_hammered_rough.webp', gold_metal: 'pbr/metal_gold_hammered_metal.webp',
+  leather_diff: 'pbr/leather_brown_diff.webp', leather_nor: 'pbr/leather_brown_nor.webp', leather_rough: 'pbr/leather_brown_rough.webp',
+  chainmail: 'pbr/chainmail.png',
+  cloth_crimson: 'pbr/cloth_crimson.png', cloth_green: 'pbr/cloth_green.png', cloth_indigo: 'pbr/cloth_indigo.png', cloth_linen: 'pbr/cloth_linen.png', cloth_dark: 'pbr/cloth_dark.png',
+};
+const TEX_BASE = '../assets/models/ual-pbr/';
+function fileForEntry(e) {
+  if (e.kind === 'face' || e.kind === 'hair') return 'tex/' + e.key + '.png';
+  return PBR_FILE[e.key];
+}
+async function loadImageSource(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + url);
+  const blob = await res.blob();
+  const bmp = await createImageBitmap(blob);
+  const w = bmp.width; const h = bmp.height;
+  let canvas;
+  if (typeof OffscreenCanvas !== 'undefined') canvas = new OffscreenCanvas(w, h);
+  else { canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h; }
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0);
+  const img = ctx.getImageData(0, 0, w, h);
+  if (bmp.close) bmp.close();
+  return { width: w, height: h, data: img.data };
+}
+async function loadAllSources(entries, onProgress) {
+  const out = {}; let loaded = 0; const failed = [];
+  let idx = 0;
+  async function worker() {
+    while (idx < entries.length) {
+      const i = idx; idx += 1;
+      const e = entries[i];
+      try { out[e.key] = await loadImageSource(TEX_BASE + fileForEntry(e)); loaded += 1; if (onProgress) onProgress(loaded, entries.length); }
+      catch (err) { failed.push(e.key + ':' + String(err && err.message || err).slice(0, 60)); }
+    }
+  }
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+  return { sources: out, loaded, failed };
+}
+
+/* ════════════ 셀 1 — 패커 ════════════ */
+let packer = null; let pack = null; let adapter = null;
+let scenePacker = null; let camPacker = null;
+const matCheck = {};
+
+async function setupPackerCell() {
+  // 메모리 절약 — 핵심 32파일(3클래스 얼굴 9 · PBR 12 · 헤어 6 · 천 5)을 실제 파일 그대로 로드
+  const classFaces = V49.UAL_CLASS_FACE_KEYS;
+  const entries = V49.UAL_DESKTOP_MANIFEST.filter((e) => e.kind !== 'face' || classFaces.indexOf(e.faceKey) >= 0);
+  const t0 = performance.now();
+  const loadedRes = await loadAllSources(entries);
+  const loadMs = Math.round(performance.now() - t0);
+  packer = V49.createMobileUALLitePacker(THREE, { faceKeys: classFaces });
+  packer.setSources(loadedRes.sources);
+  pack = packer.pack();
+  packer.clearSources();
+  adapter = V49.createUALMaterialAdapter(THREE, pack, { normalScale: 1.25 });
+
+  // VRAM 바
+  const dk = pack.bytes.desktopCore; const mb = pack.bytes.total;
+  document.getElementById('vramDeskText').textContent = '원본 36장(밉맵 포함) ' + V49.formatBytes(dk) + ' — 데스크톱 전용 게이트';
+  document.getElementById('vramMobText').textContent = '경량 팩 ' + V49.formatBytes(mb) + ' / 12 MB 예산(' + (mb / pack.bytes.budgetBytes * 100).toFixed(1) + '%) — ' + Math.round(pack.bytes.savedRatio * 100) + '% 절감 · ×' + pack.bytes.compressionRatio;
+
+  // scene
+  scenePacker = new THREE.Scene();
+  camPacker = new THREE.OrthographicCamera(-8, 8, 4.5, -4.5, 0.1, 100);
+  camPacker.position.set(0, 0, 10);
+  camPacker.lookAt(0, 0, 0);
+  scenePacker.add(new THREE.HemisphereLight(0xcfd8ef, 0x262020, 0.9));
+  const key = new THREE.DirectionalLight(0xfff2df, 2.1); key.position.set(1.5, 2.5, 6); scenePacker.add(key);
+  const rim = new THREE.DirectionalLight(0x7f9fe0, 1.1); rim.position.set(-4, -2, 3); scenePacker.add(rim);
+
+  const atlasGeo = new THREE.PlaneGeometry(2.85, 2.85);
+  // albedo atlas — sRGB
+  const albMat = new THREE.MeshBasicMaterial({ map: pack.atlases.albedo });
+  const albPlane = new THREE.Mesh(atlasGeo, albMat); albPlane.position.set(-6.05, 1.72, 0); scenePacker.add(albPlane);
+  const norPlane = new THREE.Mesh(atlasGeo, new THREE.MeshBasicMaterial({ map: pack.atlases.normal })); norPlane.position.set(-2.9, 1.72, 0); scenePacker.add(norPlane);
+  const rmPlane = new THREE.Mesh(atlasGeo, new THREE.MeshBasicMaterial({ map: pack.atlases.roughnessMetal })); rmPlane.position.set(0.25, 1.72, 0); scenePacker.add(rmPlane);
+
+  // shared skin + armor
+  const faceGeo = new THREE.PlaneGeometry(0.92, 0.92);
+  ['warrior', 'archer', 'mage'].forEach((fk, i) => {
+    const p = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ map: pack.shared.skin[fk].albedo }));
+    p.position.set(-6.55 + i * 1.02, -1.02, 0); scenePacker.add(p);
+  });
+  const armorPlane = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ map: pack.shared.armor.albedo })); armorPlane.position.set(-2.45, -1.02, 0); scenePacker.add(armorPlane);
+  // rough skin? show normal of armor next to it
+  const armorNor = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ map: pack.shared.armor.normal })); armorNor.position.set(-1.45, -1.02, 0); scenePacker.add(armorNor);
+
+  // adapted hero materials (onBeforeCompile vUv tile remap) — real MeshStandardMaterial
+  function heroSphere(x, slotOrSkin, colorHex) {
+    const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.9, metalness: 0.35, envMapIntensity: 0.8 });
+    adapter.adaptMaterial(mat, slotOrSkin);
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.86, 48, 32), mat);
+    m.position.set(x, -1.62, 0.4); scenePacker.add(m);
+    return mat;
+  }
+  matCheck.armor = heroSphere(2.3, 'armor', 0xb8c2d2);
+  matCheck.brass = heroSphere(4.45, 'brass', 0xe0b060);
+  matCheck.face = heroSphere(6.6, 'skin:warrior', 0xffffff);
+
+  // 라벨 보정
+  return { loaded: loadedRes.loaded, failed: loadedRes.failed, total: entries.length, loadMs };
+}
+
+/* ════════════ 모듈 바인딩 (실모듈 우선 · 없으면 동일 API 스텁) ════════════ */
+const MODULE_FILES = {
+  terrain: '../src/dungeon/darkchoco_terrain_lights_cloth_v49.js',
+  water: '../src/dungeon/darkchoco_waterfoam_decals_ik_v49.js',
+  destruction: '../src/dungeon/darkchoco_destruction_weather_v49.js',
+  fogofwar: '../src/dungeon/darkchoco_fogofwar_decals_rvo_v49.js',
+  enchant: '../src/dungeon/darkchoco_enchant_ao_cinematic_v49.js',
+  mobile: '../src/dungeon/darkchoco_mobile_lite_v49.js',
+};
+function makeStubModule(spec) {
+  const ns = { MODULE_ID: spec.moduleId, MODULE_VERSION: '49.0.0', __stub: true };
+  for (const sub of spec.subsystems) {
+    ns[sub.factory] = function stubFactory(a, b) {
+      const opts = sub.threeFirst ? b : a;
+      const group = new THREE.Group();
+      group.name = 'stub_' + spec.id + '_' + sub.id;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshStandardMaterial({ color: 0x6a7a9a, wireframe: true }));
+      mesh.position.set(0, 0.2, -3.2); group.add(mesh);
+      const calls = { updates: 0 };
+      const h = {
+        kind: 'stub', __stub: true, group, calls, options: opts,
+        stats() { return { kind: 'stub', updates: calls.updates }; },
+        dispose() { mesh.geometry.dispose(); mesh.material.dispose(); return { disposed: true }; },
+      };
+      if (sub.update) { h[sub.update.method] = () => { calls.updates += 1; }; }
+      return h;
+    };
+  }
+  return ns;
+}
+async function bindModules() {
+  const bound = {}; const real = []; const stub = [];
+  for (const spec of V49.V49_STAGES) {
+    let ns = null;
+    try { ns = await import(MODULE_FILES[spec.id]); } catch (e) { ns = null; }
+    if (ns && ns.MODULE_ID === spec.moduleId) { bound[spec.id] = ns; real.push(spec.id); }
+    else { bound[spec.id] = makeStubModule(spec); stub.push(spec.id); }
+  }
+  return { bound, real, stub };
+}
+
+/* ════════════ 디오라마 (desktop · mobile) ════════════ */
+function buildLegRig() {
+  const root = new THREE.Group();
+  const B = {};
+  const mk = (name, parent, p) => { const b = new THREE.Bone(); b.name = name; b.position.set(p[0], p[1], p[2]); parent.add(b); B[name] = b; return b; };
+  mk('pelvis', root, [0, 0.955, 0]); mk('thighL', B.pelvis, [0.105, -0.015, 0]); mk('shinL', B.thighL, [0, -0.44, 0]); mk('footL', B.shinL, [0, -0.385, 0]);
+  mk('thighR', B.pelvis, [-0.105, -0.015, 0]); mk('shinR', B.thighR, [0, -0.44, 0]); mk('footR', B.shinR, [0, -0.385, 0]);
+  root.updateMatrixWorld(true);
+  return B;
+}
+
+const world = { desktop: null, mobile: null };
+let boundModules = null;
+
+function createPipeline(tier, anchor, bones) {
+  return V49.createDarkChocoV49(THREE, {
+    tier,
+    modules: boundModules.bound,
+    stageOptions: {
+      terrain: { clothChain: { anchor, preset: 'heroCape', name: tier + '_cape' } },
+      water: { footIK: { bones, heightFn: () => 0 }, magicCircle: { x: 2.1, y: 0.06, z: 0.35, radius: 2.1, mode: 'telegraph', intensity: 1.15, runeCount: 28 } },
+      fogofwar: { fogOfWar: { worldSize: 15, center: [0, 0], visionRadius: 5.8, overlayY: 0.09, opacity: 0.86 } },
+    },
+  });
+}
+
+function buildDiorama(pipeline, tier, anchor) {
+  const real = boundModules.real;
+  const has = (st) => real.indexOf(st) >= 0;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(tier === 'mobile' ? 0x07101c : 0x0a1322);
+  scene.fog = new THREE.FogExp2(tier === 'mobile' ? 0x07101c : 0x0a1322, 0.022);
+  const camera = new THREE.PerspectiveCamera(40, 960 / 540, 0.1, 200);
+  camera.position.set(0.5, 6.5, 11.4);
+  camera.lookAt(0.1, 0.75, -1.3);
+
+  scene.add(new THREE.HemisphereLight(0x5c6e99, 0x221a14, 0.95));
+  const sun = new THREE.DirectionalLight(0xffe2b8, tier === 'mobile' ? 1.15 : 1.55); sun.position.set(-5, 9, 6); scene.add(sun);
+
+  // ① 지형 스플래팅 (1탄)
+  const terr = pipeline.getSystem('terrain.terrainSplat');
+  const gGeo = new THREE.PlaneGeometry(18, 13, 40, 30); gGeo.rotateX(-Math.PI / 2);
+  const gMat = terr && terr.material && has('terrain') ? terr.material : new THREE.MeshStandardMaterial({ color: 0x2b323d, roughness: 0.95 });
+  const ground = new THREE.Mesh(gGeo, gMat); scene.add(ground);
+  if (has('terrain') && terr && typeof terr.paintDisk === 'function') {
+    try {
+      terr.paintDisk({ x: -2.6, z: 0.9, radius: 2.4, layer: 'mud', strength: 0.9 });
+      terr.paintDisk({ x: 2.6, z: 1.0, radius: 2.2, layer: 'gravel', strength: 0.9 });
+      terr.paintDisk({ x: 0.0, z: 4.5, radius: 2.8, layer: 'wetSand', strength: 1.0 });
+      terr.paintDisk({ x: -4.5, z: -3.2, radius: 2.0, layer: 'grass', strength: 0.95 });
+    } catch (e) { /* noop */ }
+  }
+
+  // ① 천 (1탄) — 기둥 + 망토
+  anchor.position.set(0, 2.35, -2.6);
+  scene.add(anchor);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.4, 10), new THREE.MeshStandardMaterial({ color: 0x5a4530, roughness: 0.9 }));
+  pole.position.set(0, 1.2, -2.6); scene.add(pole);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.07, 0.07), pole.material); bar.position.set(0, 2.68, -2.6); scene.add(bar);
+  const chain = pipeline.getSystem('terrain.clothChain');
+  if (has('terrain') && chain && boundModules.bound.terrain.createSkinnedClothMeshV49) {
+    try {
+      boundModules.bound.terrain.createSkinnedClothMeshV49(THREE, chain, {
+        parent: scene, across: 9, widthTop: 0.56, widthBottom: 0.96, bulge: 0.08,
+        color: tier === 'mobile' ? 0x2f5596 : 0x8c1d1d, roughness: 0.8, metalness: 0.03, side: 'double', name: tier + '_cape_mesh',
+      });
+    } catch (e) { /* noop */ }
+  }
+
+  // ① 라이트 풀 (1탄)
+  const lp = pipeline.getSystem('terrain.lightPool');
+  const torchPos = [[-6.4, -3.9], [6.4, -3.9], [-6.4, 2.3], [6.4, 2.3], [-3.0, -4.8], [3.0, -4.8], [-6.5, -0.8], [6.5, -0.8]];
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 0.9 });
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffc46b });
+  const postGeo = new THREE.CylinderGeometry(0.045, 0.065, 1.5, 8);
+  const flameGeo = new THREE.SphereGeometry(0.11, 12, 10);
+  torchPos.forEach(([x, z], i) => {
+    const g = new THREE.Group();
+    const post = new THREE.Mesh(postGeo, woodMat); post.position.y = 0.75; g.add(post);
+    const fl = new THREE.Mesh(flameGeo, flameMat); fl.position.y = 1.52; g.add(fl);
+    g.position.set(x, 0, z); scene.add(g);
+    if (lp && has('terrain')) { try { lp.setSource('torch_' + i, { kind: 'torch', position: [x, 1.55, z] }); } catch (e) { /* noop */ } }
+  });
+
+  // ② 물거품 (2탄) · 마법진 (2탄)
+  const foam = pipeline.getSystem('water.shorelineFoam');
+  if (foam && has('water') && foam.group) { foam.group.position.set(0, 0.04, 4.4); foam.group.rotation.y = 0.12; scene.add(foam.group); }
+  const magic = pipeline.getSystem('water.magicCircle');
+  if (magic && has('water') && magic.group) scene.add(magic.group);
+
+  // ③ 파괴 소품 + 파편 (3탄)
+  const props = pipeline.getSystem('destruction.destructibleProps');
+  if (props && has('destruction') && props.group) {
+    scene.add(props.group);
+    try {
+      props.addProp({ id: 'crateA', kind: 'crate', x: -2.4, z: 1.1, rotationY: 0.3, scale: 1, hp: 3 });
+      props.addProp({ id: 'crateB', kind: 'crate', x: -3.4, z: 0.2, rotationY: -0.4, scale: 0.95, hp: 2 });
+      props.addProp({ id: 'barrelA', kind: 'barrel', x: -1.7, z: 2.2, rotationY: 0.2, scale: 1, hp: 3 });
+      props.addProp({ id: 'potA', kind: 'pot', x: -4.2, z: 1.8, rotationY: 0.1, scale: 1, hp: 2 });
+      props.addProp({ id: 'pillarA', kind: 'pillar', x: -4.6, z: -2.2, rotationY: 0.2, scale: 1, hp: 5 });
+      props.breakProp('crateB', { dirX: 0.7, dirZ: 0.45, power: 1.15 });
+    } catch (e) { /* noop */ }
+  }
+
+  // ③ 빗물 리플 · 폭풍 번개 (3탄)
+  const ripples = pipeline.getSystem('destruction.rainRipplesLightning');
+  if (ripples && has('destruction') && ripples.group) scene.add(ripples.group);
+
+  // ③ 투사체 스윕 (3탄)
+  const sweep = pipeline.getSystem('destruction.sweptProjectile');
+  if (sweep && has('destruction') && sweep.group) {
+    scene.add(sweep.group);
+    try {
+      sweep.spawn({ x: -3.2, y: 1.15, z: -1.2, vx: 4.2, vy: 0.25, vz: 2.0, radius: 0.15, life: 2.4, trail: true, trailColor: '#ffb057', trailWidth: 0.2 });
+      sweep.spawn({ x: 2.8, y: 1.0, z: -2.2, vx: -3.4, vy: 0.1, vz: 2.4, radius: 0.13, life: 2.4, trail: true, trailColor: '#ff7a3a', trailWidth: 0.16 });
+    } catch (e) { /* noop */ }
+  }
+
+  // ④ 포그오브워 (4탄)
+  const fog = pipeline.getSystem('fogofwar.fogOfWar');
+  if (fog && has('fogofwar') && fog.overlay) scene.add(fog.overlay);
+
+  // ④ 전투 데칼 (4탄)
+  const decals = pipeline.getSystem('fogofwar.combatGroundDecals');
+  if (decals && has('fogofwar') && decals.mesh) {
+    scene.add(decals.mesh);
+    try {
+      decals.stampBlood(1.5, 0.02, 1.7, { size: 1.7 });
+      decals.stampScorch(-0.4, 0.02, -0.3, { size: 2.2 });
+      decals.stampFrost(-3.4, 0.02, 2.6, { size: 2.0 });
+      decals.stampBlood(0.7, 0.02, 2.6, { size: 1.3 });
+    } catch (e) { /* noop */ }
+  }
+
+  // ⑤ 무기 인챈트 (5탄)
+  const enchant = pipeline.getSystem('enchant.weaponEnchant');
+  const sword = new THREE.Group();
+  const bladeMat = new THREE.MeshStandardMaterial({ color: 0xbec9d8, metalness: 0.75, roughness: 0.32 });
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.45, 0.035), bladeMat); blade.position.y = 0.78; sword.add(blade);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.07, 0.08), new THREE.MeshStandardMaterial({ color: 0xb08a3c, metalness: 0.8, roughness: 0.4 })); guard.position.y = 0.06; sword.add(guard);
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.34, 8), new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.9 })); grip.position.y = -0.16; sword.add(grip);
+  sword.position.set(3.1, 0.72, -1.0); sword.rotation.z = -0.28; sword.rotation.y = -0.5;
+  scene.add(sword);
+  if (enchant && has('enchant')) { try { enchant.setType(tier === 'mobile' ? 'frost' : 'fire'); enchant.attach(blade); } catch (e) { /* noop */ } }
+
+  // ⑤ 접지 AO (5탄)
+  const ao = pipeline.getSystem('enchant.contactGroundAO');
+  if (ao && has('enchant')) {
+    scene.add(ao.mesh);
+    try {
+      ao.place(-2.4, 0, 1.1, { radius: 0.72, height: 0.2 });
+      ao.place(-3.4, 0, 0.2, { radius: 0.68, height: 0.15 });
+      ao.place(-1.7, 0, 2.2, { radius: 1.5, height: 0.25 });
+      ao.place(-4.6, 0, -2.2, { radius: 0.8, height: 1.9 });
+    } catch (e) { /* noop */ }
+  }
+
+  // 영웅 실루엣(크기 기준) — 접지 AO
+  const heroG = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(0.26, 0.9, 6, 12) : new THREE.CylinderGeometry(0.26, 0.3, 1.3, 12), new THREE.MeshStandardMaterial({ color: 0x4d5666, roughness: 0.8 }));
+  body.position.y = 0.95; heroG.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 12), new THREE.MeshStandardMaterial({ color: 0xc9a48a, roughness: 0.7 })); head.position.y = 1.78; heroG.add(head);
+  heroG.position.set(0.5, 0, 0.6); scene.add(heroG);
+  if (ao && has('enchant')) { try { ao.place(0.5, 0, 0.6, { radius: 0.42, height: 0.05 }); } catch (e) { /* noop */ } }
+
+  // ③ ORCA 군집 (4탄) — 논리만 · 시각 마커 6명
+  const crowd = pipeline.getSystem('fogofwar.crowdRVO');
+  if (crowd && has('fogofwar')) {
+    try {
+      for (let i = 0; i < 6; i += 1) crowd.addAgent(-1.5 + (i % 3) * 1.4, -1.8 - Math.floor(i / 3) * 0.9, { radius: 0.32, goalX: 3.0, goalZ: 0.0 });
+    } catch (e) { /* noop */ }
+  }
+
+  // 모바일 전용 — 안전 패스 배칭 · 거리 LOD · 텍스처 예산
+  const mobile = { glow: null, shadow: null, inst: null, lodTargets: [], card: null };
+  if (tier === 'mobile' && has('mobile')) {
+    const safe = pipeline.getSystem('mobile.safeRenderPass');
+    if (safe) {
+      try {
+        safe.configureRenderer(renderer);
+        mobile.glow = safe.createGlowBatch({ capacity: 32 });
+        if (mobile.glow && mobile.glow.mesh) { mobile.glow.mesh.renderOrder = 40; scene.add(mobile.glow.mesh); }
+        for (let i = 0; i < 8; i += 1) {
+          const [x, z] = torchPos[i];
+          mobile.glow.add({ position: [x, 1.58, z], color: 0xffb45a, size: 1.35, intensity: 1.1 });
+        }
+        mobile.glow.add({ position: [2.1, 0.35, 0.35], color: 0x6ab6ff, size: 2.6, intensity: 0.95 });
+        mobile.glow.add({ position: [3.1, 1.25, -1.0], color: 0x8fd8ff, size: 1.1, intensity: 0.9 });
+        mobile.shadow = safe.createContactShadowBatch({ capacity: 32 });
+        if (mobile.shadow && mobile.shadow.mesh) { mobile.shadow.mesh.renderOrder = 5; scene.add(mobile.shadow.mesh); }
+        mobile.shadow.add({ x: -2.4, y: 0.012, z: 1.1, radius: 0.68, opacity: 0.6 });
+        mobile.shadow.add({ x: -3.4, y: 0.012, z: 0.2, radius: 0.64, opacity: 0.55 });
+        mobile.shadow.add({ x: -1.7, y: 0.012, z: 2.2, radius: 0.72, opacity: 0.6 });
+        mobile.shadow.add({ x: 0.5, y: 0.012, z: 0.6, radius: 0.45, opacity: 0.6 });
+        mobile.shadow.add({ x: 2.1, y: 0.012, z: 0.35, radius: 1.7, opacity: 0.3 });
+        const boxGeo = new THREE.BoxGeometry(0.32, 0.32, 0.32);
+        const boxMat = new THREE.MeshStandardMaterial({ color: 0x6f6250, roughness: 0.92 });
+        mobile.inst = safe.createInstanceBatch(boxGeo, boxMat, { capacity: 48, ownsResources: true, name: 'v49_crate_instances' });
+        if (mobile.inst && mobile.inst.mesh) scene.add(mobile.inst.mesh);
+        for (let i = 0; i < 28; i += 1) {
+          const a = i * 0.9; const ang = a * 1.9; const rad = 2.2 + (i % 4) * 0.55;
+          mobile.inst.add({ position: [-5.4 + Math.cos(ang) * rad * 0.5 + (i % 3) * 0.4, 0.16, -3.3 + Math.sin(ang) * rad * 0.35], rotationY: ang, scale: 1 });
+        }
+        if (mobile.inst && mobile.inst.finalize) mobile.inst.finalize();
+      } catch (e) { console.warn('mobile safe batch: ' + e.message); }
+    }
+    // 거리 LOD 타깃 — 카메라 (0.5, 6.5, 11.4) 기준 거리 9m→29m
+    const lod = pipeline.getSystem('mobile.mobileLOD');
+    if (lod) {
+      const lodColors = { high: 0xffc85a, mid: 0x5b9bff, low: 0x707a8a, hidden: 0x333a48 };
+      for (let i = 0; i < 12; i += 1) {
+        const x = (i % 2 === 0 ? -1 : 1) * (2.6 + (i % 3) * 0.9);
+        const z = 1.2 - i * 2.45;
+        const m = new THREE.Mesh(new THREE.SphereGeometry(0.42, 18, 14), new THREE.MeshStandardMaterial({ color: lodColors.high, roughness: 0.55, metalness: 0.2 }));
+        m.position.set(x, 0.55, z); scene.add(m);
+        mobile.lodTargets.push(m);
+        try {
+          lod.addTarget({
+            position: { x, y: 0.55, z }, radius: 0.42, priority: 12 - i, drawCalls: 2, triangles: 900, object: m,
+            onLod: (level) => { m.material.color.setHex(lodColors[level] || lodColors.low); },
+          });
+        } catch (e) { /* noop */ }
+      }
+    }
+    // 텍스처 예산 — 경량 팩 텍스처 등록(아틀라스는 'other' 상한 512 유지 · 피부/갑옷은 role 상한)
+    const budget = pipeline.getSystem('mobile.textureBudget');
+    if (budget) {
+      try {
+        budget.register(pack.atlases.albedo, { key: 'ual_atlas_albedo', role: 'other', pinned: true });
+        budget.register(pack.atlases.normal, { key: 'ual_atlas_normal', role: 'other', pinned: true });
+        budget.register(pack.atlases.roughnessMetal, { key: 'ual_atlas_rm', role: 'other', pinned: true });
+        for (const fk of ['warrior', 'archer', 'mage']) {
+          budget.register(pack.shared.skin[fk].albedo, { key: 'skin_' + fk + '_a', role: 'albedo', pinned: true });
+          budget.register(pack.shared.skin[fk].normal, { key: 'skin_' + fk + '_n', role: 'normal', pinned: true });
+          budget.register(pack.shared.skin[fk].roughness, { key: 'skin_' + fk + '_r', role: 'roughness', pinned: true });
+        }
+        budget.register(pack.shared.armor.albedo, { key: 'armor_a', role: 'albedo', pinned: true });
+        budget.register(pack.shared.armor.normal, { key: 'armor_n', role: 'normal', pinned: true });
+        budget.register(pack.shared.armor.roughnessMetal, { key: 'armor_rm', role: 'roughness', pinned: true });
+      } catch (e) { console.warn('budget register: ' + e.message); }
+    }
+  }
+
+  // cloth anchor update
+  scene.updateMatrixWorld(true);
+  return { scene, camera, mobile, heroG };
+}
+
+/* ════════════ 시뮬레이션 · 프로브 ════════════ */
+const pipelines = { desktop: null, mobile: null };
+let anchorDesk; let anchorMob; let bonesDesk; let bonesMob;
+let frames = { desktop: null, mobile: null, mobileChanges: [], mobileRatiosSeen: [], mobileFpsSeen: [] };
+
+function simulateDesktop() {
+  const pl = pipelines.desktop;
+  const cam = world.desktop.camera.position;
+  let rep = null;
+  for (let f = 1; f <= 90; f += 1) {
+    rep = pl.update(1 / 60, { frameMs: 16.7, focus: { x: 0.5, y: 0.9, z: 0.6 }, player: { x: 0.5, z: 0.6 }, cameraPos: cam, motion: { wind: [0.5, 0, 0.2] } });
+  }
+  frames.desktop = rep;
+}
+function simulateMobile() {
+  const pl = pipelines.mobile;
+  const cam = world.mobile.camera.position;
+  const scaler = pl.getSystem('mobile.resolutionScaler');
+  const script = (f) => (f <= 60 ? 11 : (f <= 120 ? 20 : (f <= 280 ? 40 : 10)));
+  let prevRatio = scaler && scaler.getPixelRatio ? scaler.getPixelRatio() : null;
+  let prevFps = scaler && scaler.getTargetFps ? scaler.getTargetFps() : null;
+  if (prevRatio !== null) { frames.mobileRatiosSeen.push(prevRatio); frames.mobileFpsSeen.push(prevFps); }
+  let rep = null;
+  for (let f = 1; f <= 480; f += 1) {
+    const fm = script(f);
+    rep = pl.update(fm / 1000, { frameMs: fm, focus: { x: 0.5, y: 0.9, z: 0.6 }, player: { x: 0.5, z: 0.6 }, cameraPos: cam, motion: { wind: [0.5, 0, 0.2] } });
+    if (scaler && scaler.getPixelRatio) {
+      const r = scaler.getPixelRatio(); const fps = scaler.getTargetFps();
+      if (r !== prevRatio) { frames.mobileChanges.push({ frame: f, from: prevRatio, to: r }); prevRatio = r; }
+      if (fps !== prevFps) { frames.mobileChanges.push({ frame: f, fpsFrom: prevFps, fpsTo: fps }); prevFps = fps; }
+      if (frames.mobileRatiosSeen.indexOf(r) < 0) frames.mobileRatiosSeen.push(r);
+      if (frames.mobileFpsSeen.indexOf(fps) < 0) frames.mobileFpsSeen.push(fps);
+    }
+  }
+  frames.mobile = rep;
+}
+
+/* ════════════ 렌더 ════════════ */
+function drawCell(c) {
+  const y = H - c.y - c.h;
+  renderer.setViewport(c.x, y, c.w, c.h);
+  renderer.setScissor(c.x, y, c.w, c.h);
+  renderer.setClearColor(c.key === 'lifecycle' ? 0x070b12 : 0x060910, 1);
+  renderer.clear(true, true, true);
+}
+function renderAll() {
+  drawCell({ x: CELLS.packer.x, y: CELLS.packer.y, w: CELLS.packer.w, h: CELLS.packer.h, key: 'packer' });
+  if (scenePacker) renderer.render(scenePacker, camPacker);
+  drawCell({ x: CELLS.desktop.x, y: CELLS.desktop.y, w: CELLS.desktop.w, h: CELLS.desktop.h, key: 'desktop' });
+  if (world.desktop) { renderer.render(world.desktop.scene, world.desktop.camera); }
+  drawCell({ x: CELLS.mobile.x, y: CELLS.mobile.y, w: CELLS.mobile.w, h: CELLS.mobile.h, key: 'mobile' });
+  if (world.mobile) { renderer.render(world.mobile.scene, world.mobile.camera); }
+  drawCell({ x: CELLS.lifecycle.x, y: CELLS.lifecycle.y, w: CELLS.lifecycle.w, h: CELLS.lifecycle.h, key: 'lifecycle' });
+}
+
+function regionStats(x, yTop, w, h) {
+  const yb = H - (yTop + h);
+  const buf = new Uint8Array(w * h * 4);
+  gl.readPixels(x, yb, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  let sum = 0; let sum2 = 0; let colored = 0; let bright = 0;
+  const n = w * h;
+  for (let i = 0; i < n; i += 1) {
+    const r = buf[i * 4]; const g = buf[i * 4 + 1]; const b = buf[i * 4 + 2];
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    sum += lum; sum2 += lum * lum;
+    if (Math.abs(r - g) > 10 || Math.abs(g - b) > 10) colored += 1;
+    if (lum > 90) bright += 1;
+  }
+  const mean = sum / n;
+  return { mean: +mean.toFixed(2), std: +Math.sqrt(Math.max(0, sum2 / n - mean * mean)).toFixed(2), coloredFrac: +(colored / n).toFixed(3), brightFrac: +(bright / n).toFixed(3) };
+}
+
+/* ════════════ cell 4 표 ════════════ */
+function updateTable() {
+  const p = document.getElementById('panel4');
+  const pm = pipelines.mobile;
+  const info = pm.getStageInfo();
+  const stat = pm.getStats();
+  const rows = [];
+  const stageLabel = { terrain: '1탄 지형·라이트·천', water: '2탄 물거품·마법진·발IK', destruction: '3탄 파괴·리플/번개·스윕', fogofwar: '4탄 포그·데칼·ORCA', enchant: '5탄 인챈트·AO·시네마틱', mobile: '모바일 경량엔진' };
+  for (let i = 0; i < info.length; i += 1) {
+    const st = info[i];
+    for (const e of st.entries) {
+      const sub = stat.subsystemStats[e.key];
+      const upd = sub ? (typeof sub.updates === 'number' ? sub.updates : (sub.frames !== undefined ? sub.frames : '—')) : '—';
+      const state = e.ok ? 'ok' : (e.skipped || e.error || 'skip');
+      rows.push('<tr><td>' + (e === st.entries[0] ? stageLabel[st.id] : '') + '</td><td class="dim">' + e.id + '</td><td class="' + (e.ok ? 'ok' : 'skip') + '">' + state + '</td><td class="' + (e.ok ? '' : 'dim') + '">' + e.factory.replace(/^create/, '') + '</td><td class="dim">' + upd + '</td></tr>');
+    }
+  }
+  p.innerHTML = '<table><tr><th>스테이지</th><th>서브시스템</th><th>상태</th><th>팩토리(THREE 주입)</th><th>update 횟수</th></tr>' + rows.join('') + '</table>'
+    + '<div class="sum"><b>mobile 티어</b> · 스테이지 <b>' + info.filter((s) => s.bound).length + '/6</b> 바인딩 · 서브시스템 <em>' + stat.counts.ok + '/' + stat.counts.systems + '</em> ok · 프레임 <i>' + stat.frame + '</i>회 · 업데이트 <em>' + frames.mobile.updated + '/프레임</em> · 오류 <b>' + frames.mobile.errors + '</b><br>'
+    + 'dispose 설계: 6→1 역순 · 19핸들 각 1회 · 2회 호출 alreadyDisposed · 시네마틱 활성 시 게임 dt = 실시간 × 0.25~1.0<br>'
+    + '모듈: 실모듈 <em>' + boundModules.real.length + '/6</em>' + (boundModules.stub.length ? ' · 스텁 ' + boundModules.stub.length + '/6' : '') + ' · UAL 경량 팩 <b>' + V49.formatBytes(pack.bytes.total) + '</b> / 12MB</div>';
+}
+
+/* ════════════ 프로브 API ════════════ */
+V.probePacker = () => {
+  renderAll();
+  return Object.freeze({
+    bytes: pack.bytes, stats: pack.stats, layout: pack.layout,
+    atlasSizes: { albedo: pack.atlases.albedo.image.width, normal: pack.atlases.normal.image.width, rm: pack.atlases.roughnessMetal.image.width },
+    skinCount: Object.keys(pack.shared.skin).length, slots: Object.keys(pack.slotMap).length,
+    proceduralSlots: pack.stats.proceduralSlots, derivedNormals: pack.stats.derivedNormals,
+    adapted: adapter.stats().adapted, adaptedBySlot: adapter.stats().bySlot,
+    loader: packerCellLoad,
+    pixel: regionStats(30, 100, 900, 280),
+    shaderHasTile: (() => { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }; matCheck.armor.onBeforeCompile(sh, null); return !!(sh.uniforms.uV49Tile && sh.vertexShader.indexOf('vUv = vUv * uV49Tile.zw + uV49Tile.xy;') >= 0); })(),
+    tileUV: (() => { const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }; matCheck.brass.onBeforeCompile(sh, null); const v = sh.uniforms.uV49Tile.value; return [v.x, v.y, v.z, v.w]; })(),
+  });
+};
+V.probeDesktop = () => {
+  renderAll();
+  const pl = pipelines.desktop; const st = pl.getStats();
+  return Object.freeze({
+    tier: pl.tier, counts: st.counts, frame: frames.desktop, stageInfo: pl.getStageInfo(),
+    pixel: regionStats(CELLS.desktop.x + 30, 100, 900, 430),
+    stageCounts: frames.desktop.stageCounts,
+  });
+};
+V.probeMobile = () => {
+  renderAll();
+  const pl = pipelines.mobile; const st = pl.getStats();
+  const scaler = pl.getSystem('mobile.resolutionScaler');
+  const lod = pl.getSystem('mobile.mobileLOD');
+  const budget = pl.getSystem('mobile.textureBudget');
+  const safe = pl.getSystem('mobile.safeRenderPass');
+  const lodStats = lod && lod.getStats ? lod.getStats() : null;
+  const lodLast = lodStats && lodStats.last ? lodStats.last : null;
+  const budgetStats = budget && budget.stats ? budget.stats() : null;
+  const safeStats = safe && safe.stats ? safe.stats() : null;
+  return Object.freeze({
+    tier: pl.tier, counts: st.counts, frame: frames.mobile, stageCounts: frames.mobile.stageCounts,
+    scaler: { changes: frames.mobileChanges, ratiosSeen: frames.mobileRatiosSeen, fpsSeen: frames.mobileFpsSeen, finalRatio: scaler && typeof scaler.getPixelRatio === 'function' ? scaler.getPixelRatio() : null, finalFps: scaler && typeof scaler.getTargetFps === 'function' ? scaler.getTargetFps() : null, historyLen: scaler && typeof scaler.getRatioHistory === 'function' ? scaler.getRatioHistory().length : -1 },
+    lod: { last: lodLast, stats: lodStats }, budget: budgetStats, safe: safeStats,
+    pixel: regionStats(CELLS.mobile.x + 30, 630, 900, 400),
+  });
+};
+V.probePixels = () => {
+  renderAll();
+  return Object.freeze({
+    packer: regionStats(CELLS.packer.x + 20, 100, 920, 420),
+    packerAtlases: regionStats(CELLS.packer.x + 20, 110, 450, 240),
+    packerSpheres: regionStats(CELLS.packer.x + 680, 320, 260, 200),
+    desktop: regionStats(CELLS.desktop.x + 20, 100, 920, 430),
+    mobile: regionStats(CELLS.mobile.x + 20, 630, 920, 410),
+    mobileLOD: regionStats(CELLS.mobile.x + 320, 700, 620, 240),
+    lifecycle: regionStats(CELLS.lifecycle.x + 20, 650, 920, 400),
+  });
+};
+V.probeLifecycle = () => {
+  const d1 = pipelines.desktop.dispose();
+  const d2 = pipelines.desktop.dispose();
+  const m1 = pipelines.mobile.dispose();
+  const m2 = pipelines.mobile.dispose();
+  const ad = adapter.dispose();
+  const pd1 = packer.dispose();
+  const pd2 = packer.dispose();
+  return Object.freeze({
+    desktop: { systems: d1.systems, errors: d1.errors, details: d1.details.length, alreadyDisposed: d2.alreadyDisposed, secondIdentical: d2.secondIdentical, disposed: pipelines.desktop.isDisposed() },
+    mobile: { systems: m1.systems, errors: m1.errors, details: m1.details.length, alreadyDisposed: m2.alreadyDisposed, secondIdentical: m2.secondIdentical, disposed: pipelines.mobile.isDisposed(), firstKey: m1.details[0] && m1.details[0].key, lastKey: m1.details[m1.details.length - 1] && m1.details[m1.details.length - 1].key },
+    adapter: { disposed: ad.disposed, restored: ad.restored, secondIdentical: ad.secondIdentical },
+    packer: { disposed: pd1.disposed, hadPack: pd1.hadPack, secondSame: pd2 === pd1, isDisposed: packer.isDisposed() },
+  });
+};
+V.probeDom = () => {
+  const p = document.getElementById('panel4');
+  const rows = p ? p.querySelectorAll('tr').length : 0;
+  const txt = p ? (p.innerText || p.textContent || '') : '';
+  const r = p ? p.getBoundingClientRect() : null;
+  return Object.freeze({ panelRows: rows, panelTextLen: txt.length, panelBox: r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null, tagDesk: (document.getElementById('tag-desk') || {}).textContent || '', tagMob: (document.getElementById('tag-mob') || {}).textContent || '', tagMob2: (document.getElementById('tag-mob2') || {}).textContent || '', tagLod: (document.getElementById('tag-lod') || {}).textContent || '', tagObj: (document.getElementById('tag-obj') || {}).textContent || '' });
+};
+V.renderAll = renderAll;
+V.getGlError = () => gl.getError();
+let packerCellLoad = { loaded: 0, failed: [], total: 0, loadMs: 0 };
+
+/* ════════════ 부트 ════════════ */
+try {
+  V.stage = 'packer';
+  packerCellLoad = await setupPackerCell();
+  V.stage = 'modules';
+  boundModules = await bindModules();
+  V.stage = 'pipelines';
+  anchorDesk = new THREE.Group(); anchorMob = new THREE.Group();
+  bonesDesk = buildLegRig(); bonesMob = buildLegRig();
+  pipelines.desktop = createPipeline('desktop', anchorDesk, bonesDesk);
+  pipelines.mobile = createPipeline('mobile', anchorMob, bonesMob);
+  V.stage = 'dioramas';
+  world.desktop = buildDiorama(pipelines.desktop, 'desktop', anchorDesk);
+  world.mobile = buildDiorama(pipelines.mobile, 'mobile', anchorMob);
+  V.stage = 'simulate';
+  simulateDesktop();
+  simulateMobile();
+  const scalerRef = pipelines.mobile.getSystem('mobile.resolutionScaler');
+  V.stage = 'table';
+  updateTable();
+
+  // HUD 태그
+  const ds = pipelines.desktop.getStats();
+  const ms = pipelines.mobile.getStats();
+  const mrep = frames.mobile;
+  document.getElementById('tag-desk').textContent = 'desktop · ' + ds.counts.bound + '스테이지 · ' + ds.counts.ok + '/' + ds.counts.systems + ' ok · ' + frames.desktop.updated + ' update/프레임 · 오류 ' + frames.desktop.errors;
+  document.getElementById('tag-mob').textContent = 'mobile · ' + ms.counts.bound + '스테이지 · ' + ms.counts.ok + '/' + ms.counts.systems + ' ok · ' + mrep.updated + ' update/프레임 · 오류 ' + mrep.errors;
+  const sc = frames.mobileChanges.filter((c) => c.to !== undefined).map((c) => c.from + '→' + c.to + '(f' + c.frame + ')').join(' · ');
+  document.getElementById('tag-mob2').textContent = frames.mobileChanges.length ? ('DPR 스케일러: ' + sc + ' · 30fps 모드 → 60fps 복귀') : 'DPR 스케일러: 스텁 모드(실모듈 병합 후 동작)';
+  const lod = pipelines.mobile.getSystem('mobile.mobileLOD');
+  const rawLod = lod && lod.getStats ? lod.getStats() : null;
+  const lst = rawLod && rawLod.last ? rawLod.last : null;
+  const budget = pipelines.mobile.getSystem('mobile.textureBudget');
+  const bst = budget && budget.stats ? budget.stats() : null;
+  const safe = pipelines.mobile.getSystem('mobile.safeRenderPass');
+  const sst = safe && safe.stats ? safe.stats() : null;
+  document.getElementById('tag-lod').textContent = lst
+    ? 'LOD high ' + lst.counts.high + ' · mid ' + lst.counts.mid + ' · low ' + lst.counts.low + ' · 컬링 ' + lst.counts.hidden + ' · ' + lst.drawCalls + '콜/' + lst.triangles + '트라이 · 글로우 ' + (sst ? sst.glowCount : 0) + ' · 접촉그림자 ' + (sst ? sst.contactCount : 0) + ' · 인스턴스 ' + (sst ? sst.instanceCount : 0) + (sst ? ' (' + sst.drawCalls + '콜)' : '')
+    : 'LOD —';
+  const budTag = document.getElementById('tag-obj');
+  if (budTag && bst) budTag.textContent = 'MobileTextureBudgetV49 ' + V49.formatBytes(bst.usedBytes) + ' / ' + bst.budgetMB + 'MB (' + (bst.utilization * 100).toFixed(1) + '%) · 대상 ' + bst.entries + ' · downscales ' + bst.downscales;
+  document.getElementById('tag-real').textContent = '모듈 ' + (boundModules.real.length === 6 ? '실모듈 6/6' : '실모듈 ' + boundModules.real.length + '/6 · 스텁 ' + boundModules.stub.length + '/6') + ' · glError ' + gl.getError();
+
+  V.info = {
+    revision: THREE.REVISION,
+    webgl2: !!(renderer.capabilities && renderer.capabilities.isWebGL2),
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    moduleSources: { real: boundModules.real, stub: boundModules.stub },
+    packer: { loaded: packerCellLoad.loaded, failed: packerCellLoad.failed, total: packerCellLoad.total, loadMs: packerCellLoad.loadMs, bytes: pack.bytes.total, desktopCore: pack.bytes.desktopCore, savedRatio: pack.bytes.savedRatio, withinBudget: pack.bytes.withinBudget, proceduralSlots: pack.stats.proceduralSlots, derivedNormals: pack.stats.derivedNormals, slots: Object.keys(pack.slotMap).length, atlasSizes: { a: pack.atlases.albedo.image.width, n: pack.atlases.normal.image.width, r: pack.atlases.roughnessMetal.image.width } },
+    desktop: { counts: ds.counts, frame: frames.desktop, stageCounts: frames.desktop.stageCounts },
+    mobile: { counts: ms.counts, frame: mrep, stageCounts: mrep.stageCounts, scaler: { changes: frames.mobileChanges, ratiosSeen: frames.mobileRatiosSeen, fpsSeen: frames.mobileFpsSeen, finalRatio: scalerRef && typeof scalerRef.getPixelRatio === 'function' ? scalerRef.getPixelRatio() : null, finalFps: scalerRef && typeof scalerRef.getTargetFps === 'function' ? scalerRef.getTargetFps() : null, historyLen: scalerRef && typeof scalerRef.getRatioHistory === 'function' ? scalerRef.getRatioHistory().length : -1 }, lod: lst, budget: bst, safe: sst },
+    cells: CELLS,
+  };
+  V.stage = 'ready';
+  renderAll();
+  V.info.programs = renderer.info.programs ? renderer.info.programs.length : 0;
+  V.info.glError = gl.getError();
+  V.ready = true;
+  requestAnimationFrame(function tick() {
+    if (V.freeze) return;
+    if (V.ready) renderAll();
+    requestAnimationFrame(tick);
+  });
+} catch (err) {
+  V.error = String(err && err.stack || err);
+  const e = document.getElementById('err'); if (e) e.textContent = V.error;
+  console.error('V49 boot error: ' + V.error);
+}
+</script>
+</body>
+</html>
