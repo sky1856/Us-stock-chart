@@ -92,6 +92,10 @@ export function planWaveEntry(raw){
   const w=waves[idx];
   return {ok:true,waveId:w.waveId,floor:w.floor,monsters:w.monsters,trapIds:w.trapIds,chestIds:w.chestIds,isBossWave:w.monsters.some(m=>m.monsterId===BOSS_ID)};
 }
+export function defeatRecordFor(waveId){
+  const w=allWaves().find(x=>x.waveId===waveId); if(!w) return null;
+  return w.monsters.some(m=>m.monsterId===BOSS_ID)?BOSS_RECORD:`catacombs_defeat:${waveId}`;
+}
 export function planClearReward(raw){
   const inp=snap(raw); if(!inp||typeof inp!=='object') return {ok:false,silver:0,xp:0,reason:'invalid'};
   const waves=allWaves(); const idx=waves.findIndex(w=>w.waveId===inp.waveId);
@@ -102,10 +106,13 @@ export function planClearReward(raw){
   if(own.some(r=>!waves.some(w=>`catacombs_clear:${w.waveId}`===r))) return {ok:false,silver:0,xp:0,reason:'receipt-forged'};
   if(inp.claimedReceiptIds.includes(key)) return {ok:true,duplicate:true,silver:0,xp:0,receiptId:key};
   const w=waves[idx];
-  if(w.monsters.some(m=>m.monsterId===BOSS_ID)){
-    if(!Array.isArray(inp.records)||!inp.records.includes(BOSS_RECORD)) return {ok:false,silver:0,xp:0,reason:'boss-record-missing',requiresRecord:BOSS_RECORD};
-  }
-  return {ok:true,duplicate:false,silver:w.silver,xp:w.xp,receiptId:key,atomicSave:['silver','xp','claimedReceiptIds']};
+  // 실제 격파 기록 검증: 일반 웨이브도 정본 전투 기록 없이는 보상 계산 금지
+  const required=defeatRecordFor(inp.waveId);
+  if(!Array.isArray(inp.records)||inp.records.some(r=>typeof r!=='string'||!r)) return {ok:false,silver:0,xp:0,reason:'defeat-record-missing',requiresRecord:required};
+  const ownRecords=inp.records.filter(r=>r.startsWith('catacombs_defeat:'));
+  if(ownRecords.some(r=>!waves.some(x=>`catacombs_defeat:${x.waveId}`===r))) return {ok:false,silver:0,xp:0,reason:'record-forged',requiresRecord:required};
+  if(!inp.records.includes(required)) return {ok:false,silver:0,xp:0,reason:w.monsters.some(m=>m.monsterId===BOSS_ID)?'boss-record-missing':'defeat-record-missing',requiresRecord:required};
+  return {ok:true,duplicate:false,silver:w.silver,xp:w.xp,receiptId:key,requiresRecord:required,atomicSave:['silver','xp','claimedReceiptIds']};
 }
 export function planChestOpen(raw){
   const inp=snap(raw); if(!inp||!Object.hasOwn(CHESTS,inp.chestId)||typeof inp.instanceId!=='string'||!/^[a-z0-9_-]{1,40}$/.test(inp.instanceId)) return {ok:false,silver:0,reason:'invalid'};
