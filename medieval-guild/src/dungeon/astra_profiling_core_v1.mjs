@@ -7,11 +7,15 @@ export function createProfiler({capacity=240,budgetMs=16.667,maxLabels=64,clock=
     if(!series.has(label)){if(series.size>=maxLabels)throw new RangeError('label limit');series.set(label,{values:new Float64Array(capacity),count:0,next:0});}
     const s=series.get(label);s.values[s.next]=ms;s.next=(s.next+1)%capacity;s.count=Math.min(capacity,s.count+1);
   }
+  // Best-effort timing: never replace the callback's result or exception.
   function measure(label,fn){
-    const start=clock();if(!Number.isFinite(start))throw new TypeError('invalid clock');
-    const value=fn();
-    if(value&&typeof value.then==='function')throw new TypeError('synchronous callbacks only');
-    record(label,clock()-start);return value;
+    let start;
+    try { start=clock(); } catch { /* clock unavailable */ }
+    try { return fn(); }
+    finally {
+      try { if(Number.isFinite(start))record(label,clock()-start); }
+      catch { /* diagnostics must not interfere with game work */ }
+    }
   }
   function snapshot(){
     return Array.from(series,([label,s])=>{
