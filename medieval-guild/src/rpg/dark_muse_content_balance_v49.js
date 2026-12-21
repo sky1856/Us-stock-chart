@@ -1,7 +1,7 @@
-// 다크뮤즈엔진 v2.2.0 콘텐츠 생성·밸런스 시뮬레이션 레이어
+// 다크뮤즈엔진 v2.2.1 콘텐츠 생성·밸런스 시뮬레이션 레이어
 // 순수 로직, import 0, deps 주입, fail-closed, 결정론(Math.random 금지)
 export const MODULE_ID = 'dark_muse_content_balance';
-export const MODULE_VERSION = '2.2.0';
+export const MODULE_VERSION = '2.2.1';
 export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: MODULE_VERSION, kind: 'pure', deps: Object.freeze([]) });
 
 const MAX_ABS = 1e12;
@@ -181,15 +181,43 @@ export function simulateEconomy(raw) {
   const finalUnits = init + netPerDay * BigInt(days);
   if (finalUnits < 0n) return fail('economy-negative');
   const ratio = src === 0n ? null : Number(snk) / Number(src);
-  const inflationPct = init === 0n ? null : Number(finalUnits - init) / Number(init) * 100;
-  const verdict = ratio === null ? (snk === 0n ? 'static' : 'deflation')
-    : ratio < 0.8 ? 'inflation-risk' : ratio > 1.2 ? 'deflation-risk' : 'balanced';
+  // 통화량 변화율(기간 총량)과 물가 상승률은 다른 지표다. 물가 상승률은
+  // priceIndex {start,end}를 준 경우에만 계산하고, 없으면 null로 구분한다.
+  const moneySupplyChangePct = init === 0n ? null
+    : Number(finalUnits - init) / Number(init) * 100;
+  const moneySupplyGrowthPerDayPct = init === 0n || finalUnits === 0n ? null
+    : (Math.pow(Number(finalUnits) / Number(init), 1 / days) - 1) * 100;
+  let priceInflationPct = null;
+  if (inp.priceIndex !== undefined) {
+    const pi = inp.priceIndex;
+    if (!pi || typeof pi !== 'object' || typeof pi.start !== 'number'
+      || typeof pi.end !== 'number' || pi.start <= 0 || pi.end <= 0) return fail('price-index');
+    priceInflationPct = (pi.end / pi.start - 1) * 100;
+  }
+  // 판정은 유출/유입 비율과 기간 통화량 증가율을 함께 본다(DOT 반례:
+  // 비율 0.9여도 30일에 통화량 +300%면 balanced가 아니다).
+  const SUPPLY_BAND_PCT = 20;
+  const verdictReasons = [];
+  if (ratio !== null && ratio < 0.8) verdictReasons.push('sink-source-ratio-low');
+  if (ratio !== null && ratio > 1.2) verdictReasons.push('sink-source-ratio-high');
+  if (moneySupplyChangePct !== null && moneySupplyChangePct > SUPPLY_BAND_PCT)
+    verdictReasons.push('money-supply-growth-high');
+  if (moneySupplyChangePct !== null && moneySupplyChangePct < -SUPPLY_BAND_PCT)
+    verdictReasons.push('money-supply-shrink-high');
+  if (init === 0n && netPerDay > 0n) verdictReasons.push('money-supply-from-zero');
+  let verdict;
+  if (src === 0n && snk === 0n) verdict = 'static';
+  else if (verdictReasons.some((r) => r.endsWith('low') || r === 'money-supply-growth-high'
+    || r === 'money-supply-from-zero')) verdict = 'inflation-risk';
+  else if (verdictReasons.length > 0 || src === 0n) verdict = 'deflation-risk';
+  else verdict = 'balanced';
   return { ok: true, days, players,
     sourcePerDaySilver: unitsToSilver(src * BigInt(players)),
     sinkPerDaySilver: unitsToSilver(snk * BigInt(players)),
     netPerDaySilver: unitsToSilver(netPerDay),
     initialSilver: unitsToSilver(init), finalSilver: unitsToSilver(finalUnits),
-    sinkSourceRatio: ratio, inflationPct, verdict };
+    sinkSourceRatio: ratio, moneySupplyChangePct, moneySupplyGrowthPerDayPct,
+    priceInflationPct, verdict, verdictReasons };
 }
 
 // 난이도 곡선 검증: 단조성·성장률 상한·스파이크 탐지
