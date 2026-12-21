@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.15 (17탄) preview — 커스틱스 · 낙엽/재/불씨 드리프트 · 보스 룬 결계 벽 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  canvas.chart { position: absolute; border-radius: 10px;
+                 border: 1px solid rgba(150, 170, 230, 0.22); background: rgba(5, 9, 16, 0.84); }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .tag.r { color: #ff8f8a; border-color: rgba(255, 130, 120, 0.4); }
+  .hud { position: absolute; color: #dbe5fa; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+         background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 6px; padding: 4px 8px; line-height: 1.5; white-space: pre; }
+  .hud b { color: #ffd27a; } .hud i { color: #8fd2ff; font-style: normal; } .hud em { color: #7dffb0; font-style: normal; } .hud u { color: #ff9a8a; text-decoration: none; }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.15 (차기 17탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 caustics: WaterCausticsGroundV49 — 분수대·물웅덩이·수면 바닥 물빛 커스틱스 3스테이션 + 시간 곡선 차트
+     · 우상 drift   : AmbientLeafAshDriftV49 — town 낙엽/꽃잎 · wasteland 잿빛 재/불씨 · abyss 불씨/재 3프리셋
+     · 좌하 barrier : BossArenaBarrierV49 — 보스 아레나 외곽 룬 결계 벽 · 기사 접촉부 육각 룬 발광 · 먼 벽면 옅은 결계
+     · 우하 combined: 통합 — 커스틱스 물바닥 + 불씨 드리프트 + 룬 결계 벽이 둘러선 보스 아레나
+     qa/smoke_darkchoco_v49_part17.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part17.png 저장 -->
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_caustics_embers_barrier_v49.js';
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+
+try {
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.92;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+  const BASE_EXPOSURE = 0.92;
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  const CELL_SPECS = {
+    caustics: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 수면 바닥 물빛 커스틱스 — WaterCausticsGroundV49 (fountain · puddle · basin)',
+      sub: 'MeshStandardMaterial onBeforeCompile 인플레이스 패치(재질 복제 0 · 드로우콜 0 · 텍스처 0MB) — 월드 XZ를 시간 따라 꼬는 사인 간섭망으로 물빛 굴절 무늬를 totalEmissiveRadiance 에 가산(exp 없음 · r147 WebGL2)',
+      bottom: '<b>왼쪽</b> fountain 분수대(scale 1.15 · intensity 0.55 · sharp 2.6) · <i>가운데</i> puddle 물웅덩이(2.2 · 0.36) · <em>오른쪽</em> basin 수면 바닥(1.5 · 0.62) — uniform 4 · 캐시 키 v49_water_caustics_v1',
+    },
+    drift: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 낙엽/꽃잎 · 잿빛 재 · 불씨 GPU 드리프트 — AmbientLeafAshDriftV49',
+      sub: 'THREE.Points + ShaderMaterial(1드로우콜 · 텍스처 0MB) — 바람(windX·windZ)으로 영역 안을 순환하며 소용돌이(swirl)와 낙하(fall)하는 결정론 입자 · 프리셋 town(leaf) · wasteland(ash) · abyss(ember)',
+      bottom: '<b>왼쪽</b> town 아르덴 낙엽/꽃잎(#a3bd72/#f2c6d8) · <i>가운데</i> wasteland 잿빛 재/불씨(#a49c92/#ff9a48) · <em>오른쪽</em> abyss 불씨/재(#8a8078/#ffb066) — uniform 7 · accentMix 0.35/0.16/0.42',
+    },
+    barrier: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 보스 아레나 룬 결계 벽 — BossArenaBarrierV49 (1드로우콜 ShaderMaterial)',
+      sub: '보스전 진입 시 아레나 외곽에 세워지는 절제된 반투명 결계 벽(열린 원통 · 가산 · depthWrite false) — 캐릭터 근접 시 접촉 위치만 부드럽게 육각 패턴이 떠오르는 거리 반응형 셰이더(proximityRadius 2.7m)',
+      bottom: '<b>우하단</b> 기사 접촉부 — 육각 룬 발광 · <i>먼 벽면</i> — 옅은 결계+희미한 육각 · <b>보스</b> 중앙 — drawCalls 1 · CylinderGeometry 96seg · uniform 7 · reveal 1',
+    },
+    combined: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ 통합 — 커스틱스 물바닥 + 불씨 드리프트 + 룬 결계 벽이 둘러선 보스 아레나',
+      sub: 'WaterCausticsGroundV49(수면 바닥 basin) + AmbientLeafAshDriftV49(abyss 불씨·재) + BossArenaBarrierV49(boss 결계 · 기사 접촉) — 세 매니저가 한 장면에서 구동, 상태 복원·dispose 멱등',
+      bottom: '<b>바닥</b> 커스틱스 물빛 · <i>공중</i> 불씨·재 드리프트 · <em>외곽</em> 룬 결계 벽 + 기사 접촉부 육각 · <b>보스</b> 중앙 — drawCalls +0/+1/+1',
+    },
+  };
+  const root = document.getElementById('labels');
+  {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.15 (17탄) — darkchoco_caustics_embers_barrier_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+    {
+      const ch = document.createElement('canvas'); ch.id = 'chart1'; ch.className = 'chart'; ch.width = 900; ch.height = 570;
+      ch.style.width = '274px'; ch.style.height = '188px';
+      ch.style.left = (CELL_SPECS.caustics.x + 672) + 'px'; ch.style.top = (CELL_SPECS.caustics.y + 246) + 'px';
+      root.appendChild(ch);
+    }
+  }
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+  function mkHud(id, html, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'hud'; e.innerHTML = html;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); return e;
+  }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x05070c : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  function worldRectIn(camera, w, h, xs, ys, zs) {
+    let minx = 1e9; let miny = 1e9; let maxx = -1e9; let maxy = -1e9;
+    for (const x of xs) for (const y of ys) for (const z of zs) {
+      const p = projectIn(camera, w, h, x, y, z);
+      minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]);
+    }
+    return { x: minx, y: miny, w: Math.max(4, maxx - minx), h: Math.max(4, maxy - miny) };
+  }
+  function rectFor(camera, spec, xs, ys, zs, padX = 10, padY = 10) {
+    const r = worldRectIn(camera, spec.w, spec.h, xs, ys, zs);
+    const x0 = clamp(Math.round(r.x) - padX, 8, spec.w - 24);
+    const y0 = clamp(Math.round(r.y) - padY, 96, spec.h - 70);
+    const x1 = clamp(Math.round(r.x + r.w) + padX, 8, spec.w - 8);
+    const y1 = clamp(Math.round(r.y + r.h) + padY, 96, spec.h - 54);
+    return { x: x0, y: y0, w: Math.max(24, x1 - x0), h: Math.max(24, y1 - y0) };
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabRect(x, y, w, h) { return new Uint8ClampedArray(g2d.getImageData(x, y, w, h).data); }
+  function statsRect(x, y, w, h) {
+    const img = g2d.getImageData(x, y, w, h).data;
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let warm = 0; let blue = 0; let dark = 0; let sat = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 195) bright += 1;
+      if (r > g + 18 && r > b + 45 && r > 100) warm += 1;
+      if (b > r + 18 && b > g - 6 && b > 110) blue += 1;
+      if (l < 30) dark += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), blue: +(blue / n).toFixed(4), dark: +(dark / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+  const keyHasMarker = (m, key) => String(m.customProgramCacheKey() || '').indexOf(key || 'v49_') >= 0;
+  function hexLin(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const s2l = (c2) => (c2 <= 0.04045 ? c2 / 12.92 : Math.pow((c2 + 0.055) / 1.055, 2.4));
+    return [s2l(((n >> 16) & 255) / 255), s2l(((n >> 8) & 255) / 255), s2l((n & 255) / 255)];
+  }
+
+  function buildKnight(mat, opts) {
+    const o = opts || {};
+    const g = new THREE.Group();
+    function part(w, h, d, px, py, pz) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+    }
+    part(0.27, 0.62, 0.34, -0.19, 0.31, 0); part(0.27, 0.62, 0.34, 0.19, 0.31, 0);
+    part(0.8, 0.8, 0.46, 0, 1.02, 0); part(1.1, 0.26, 0.5, 0, 1.5, 0);
+    part(0.38, 0.36, 0.4, 0, 1.86, 0); part(0.24, 0.78, 0.3, -0.68, 1.02, 0); part(0.24, 0.78, 0.3, 0.68, 1.02, 0);
+    part(0.34, 0.1, 0.4, 0, 2.08, 0);
+    if (o.cape) { const cape = part(0.72, 1.25, 0.05, 0, 0.98, -0.28); cape.rotation.x = 0.08; }
+    part(0.1, 1.5, 0.12, 0.95, 1.05, 0.05);
+    return g;
+  }
+  function buildBoss(mat) {
+    const g = new THREE.Group();
+    function part(w, h, d, px, py, pz) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+    }
+    part(0.34, 0.8, 0.4, -0.28, 0.4, 0); part(0.34, 0.8, 0.4, 0.28, 0.4, 0);
+    part(1.15, 1.05, 0.62, 0, 1.32, 0); part(1.55, 0.34, 0.68, 0, 1.9, 0);
+    part(0.5, 0.46, 0.5, 0, 2.36, 0);
+    const h1 = part(0.14, 0.36, 0.14, -0.24, 2.66, 0); h1.rotation.z = 0.35;
+    const h2 = part(0.14, 0.36, 0.14, 0.24, 2.66, 0); h2.rotation.z = -0.35;
+    part(0.3, 1.0, 0.34, -0.95, 1.35, 0); part(0.3, 1.0, 0.34, 0.95, 1.35, 0);
+    const staff = part(0.14, 2.0, 0.14, 1.22, 1.35, 0.08); staff.rotation.z = -0.08;
+    return g;
+  }
+
+  /* ════════════ 셀 1) caustics — WaterCausticsGroundV49 ════════════ */
+  const caustScene = new THREE.Scene();
+  caustScene.background = new THREE.Color(0x060a10);
+  const caustMats = {};
+  const CAUST_X = { fountain: -4.5, puddle: -2.05, basin: 0.35 };
+  const CAUST_T0 = (() => {
+    let bestT = 0.8; let best = -1;
+    for (let t = 0.4; t < 6; t += 0.05) {
+      const opt = V49.normalizeWaterCausticsOptions({ preset: 'fountain' });
+      let s = 0;
+      for (const gx of [-0.5, 0, 0.5]) for (const gz of [-0.4, 0, 0.4]) s += V49.causticSampleCPU(gx, gz, t, opt).pattern;
+      if (s > best) { best = s; bestT = +t.toFixed(2); }
+    }
+    return bestT;
+  })();
+  const caustFountain = V49.createWaterCaustics(THREE, { preset: 'fountain' });
+  const caustPuddle = V49.createWaterCaustics(THREE, { preset: 'puddle' });
+  const caustBasin = V49.createWaterCaustics(THREE, { preset: 'basin' });
+  {
+    caustMats.base = new THREE.MeshStandardMaterial({ color: 0x080b0f, roughness: 0.95, metalness: 0.02 });
+    caustMats.stone = new THREE.MeshStandardMaterial({ color: 0x1d222b, roughness: 0.9, metalness: 0.05 });
+    caustMats.floorFountain = new THREE.MeshStandardMaterial({ color: 0x030c11, roughness: 0.6, metalness: 0.04 });
+    caustMats.floorPuddle = new THREE.MeshStandardMaterial({ color: 0x040d12, roughness: 0.62, metalness: 0.04 });
+    caustMats.floorBasin = new THREE.MeshStandardMaterial({ color: 0x030b10, roughness: 0.56, metalness: 0.04 });
+    caustMats.water = new THREE.MeshPhysicalMaterial({ color: 0x04141c, roughness: 0.06, metalness: 0.0, transparent: true, opacity: 0.07, depthWrite: false });
+    caustMats.jet = new THREE.MeshPhysicalMaterial({ color: 0x4fa8c4, roughness: 0.1, metalness: 0.0, transparent: true, opacity: 0.22, depthWrite: false });
+    const base = new THREE.Mesh(new THREE.PlaneGeometry(18, 10), caustMats.base);
+    base.rotation.x = -Math.PI / 2; base.position.set(0, 0, 0.4); base.receiveShadow = true; caustScene.add(base);
+    // ── fountain 스테이션 (x -3.15)
+    {
+      const fx = CAUST_X.fountain; const fz = 0.25;
+      const floor = new THREE.Mesh(new THREE.CircleGeometry(1.15, 48), caustMats.floorFountain);
+      floor.rotation.x = -Math.PI / 2; floor.position.set(fx, 0.02, fz); floor.receiveShadow = true; caustScene.add(floor);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(1.19, 0.1, 10, 48), caustMats.stone);
+      rim.rotation.x = Math.PI / 2; rim.position.set(fx, 0.09, fz); rim.castShadow = true; caustScene.add(rim);
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 0.68, 14), caustMats.stone);
+      ped.position.set(fx, 0.36, fz); ped.castShadow = true; caustScene.add(ped);
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.32, 0.15, 18), caustMats.stone);
+      bowl.position.set(fx, 0.78, fz); bowl.castShadow = true; caustScene.add(bowl);
+      const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.08, 0.8, 8), caustMats.jet);
+      jet.position.set(fx, 1.2, fz); caustScene.add(jet);
+      const surf = new THREE.Mesh(new THREE.CircleGeometry(1.1, 44), caustMats.water);
+      surf.rotation.x = -Math.PI / 2; surf.position.set(fx, 0.1, fz); caustScene.add(surf);
+      const jetL = new THREE.PointLight(0x8fdcff, 0.5, 5.5, 2); jetL.position.set(fx, 1.6, fz); caustScene.add(jetL);
+    }
+    // ── puddle 스테이션 (x 0)
+    {
+      const px = CAUST_X.puddle; const pz = 0.3;
+      const floor = new THREE.Mesh(new THREE.CircleGeometry(1.05, 22), caustMats.floorPuddle);
+      floor.scale.set(1.1, 0.7, 1); floor.rotation.x = -Math.PI / 2; floor.rotation.z = 0.22; floor.position.set(px, 0.02, pz); floor.receiveShadow = true; caustScene.add(floor);
+      const surf = new THREE.Mesh(new THREE.CircleGeometry(1.0, 22), caustMats.water);
+      surf.scale.set(1.1, 0.7, 1); surf.rotation.x = -Math.PI / 2; surf.rotation.z = 0.22; surf.position.set(px, 0.045, pz); caustScene.add(surf);
+      for (const [bx, bz, bw, bd, br] of [[-0.95, -0.4, 0.8, 0.46, 0.16], [0.82, -0.42, 0.68, 0.5, -0.2], [-0.72, 0.76, 0.76, 0.42, -0.1], [0.8, 0.72, 0.64, 0.46, 0.25]]) {
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.08, bd), caustMats.stone);
+        slab.position.set(px + bx, 0.04, pz + bz); slab.rotation.y = br; slab.receiveShadow = true; slab.castShadow = true; caustScene.add(slab);
+      }
+    }
+    // ── basin 스테이션 (x 3.15)
+    {
+      const bx = CAUST_X.basin; const bz = 0.25;
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 1.6), caustMats.floorBasin);
+      floor.rotation.x = -Math.PI / 2; floor.position.set(bx, 0.02, bz); floor.receiveShadow = true; caustScene.add(floor);
+      const surf = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.5), caustMats.water);
+      surf.rotation.x = -Math.PI / 2; surf.position.set(bx, 0.07, bz); caustScene.add(surf);
+      for (const [ox, oz, w, d] of [[0, -0.86, 2.04, 0.14], [0, 0.86, 2.04, 0.14], [-1.0, 0, 0.14, 1.86], [1.0, 0, 0.14, 1.86]]) {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), caustMats.stone);
+        wall.position.set(bx + ox, 0.12, bz + oz); wall.castShadow = true; wall.receiveShadow = true; caustScene.add(wall);
+      }
+      for (const [ox, oz] of [[-0.98, -0.84], [0.98, -0.84], [-0.98, 0.84], [0.98, 0.84]]) {
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.68, 0.22), caustMats.stone);
+        pil.position.set(bx + ox, 0.34, bz + oz); pil.castShadow = true; pil.receiveShadow = true; caustScene.add(pil);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.09, 0.3), caustMats.stone);
+        cap.position.set(bx + ox, 0.72, bz + oz); caustScene.add(cap);
+      }
+    }
+    caustScene.add(new THREE.HemisphereLight(0x1f3448, 0x05070a, 0.2));
+    const key = new THREE.DirectionalLight(0x7fa6e0, 0.3); key.position.set(-3.0, 7.0, 6.2); caustScene.add(key);
+    const fill = new THREE.DirectionalLight(0x4f6fa8, 0.1); fill.position.set(4.0, 3.0, -2.0); caustScene.add(fill);
+    caustFountain.attach(caustMats.floorFountain);
+    caustPuddle.attach(caustMats.floorPuddle);
+    caustBasin.attach(caustMats.floorBasin);
+    caustFountain.seek(CAUST_T0); caustPuddle.seek(CAUST_T0); caustBasin.seek(CAUST_T0);
+  }
+  const caustCam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 90);
+  caustCam.position.set(-0.85, 3.25, 9.9); caustCam.lookAt(-0.85, 0.62, 0.15);
+  caustCam.updateMatrixWorld(true);
+  function renderCausticsCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(0, 0, 960, 540, caustScene, caustCam, 0x060a10);
+  }
+  const C1_ROIS = {};
+  {
+    const spec = CELL_SPECS.caustics;
+    const fx = CAUST_X.fountain; const px = CAUST_X.puddle; const bx = CAUST_X.basin;
+    C1_ROIS.fountain = rectFor(caustCam, spec, [fx - 1.25, fx + 1.25], [0.02, 0.45], [0.25 - 1.25, 0.25 + 1.25], 6, 6);
+    C1_ROIS.puddle = rectFor(caustCam, spec, [px - 1.2, px + 1.2], [0.02, 0.32], [0.3 - 0.95, 0.3 + 0.95], 6, 6);
+    C1_ROIS.basin = rectFor(caustCam, spec, [bx - 1.05, bx + 1.05], [0.02, 0.3], [0.25 - 0.92, 0.25 + 0.92], 6, 6);
+    mkTag('tag-c-fount', 'b', 'fountain · 분수대 · scale 1.15 · 0.55', spec.x + C1_ROIS.fountain.x, spec.y + 92);
+    mkTag('tag-c-puddle', 'n', 'puddle · 물웅덩이 · 2.2 · 0.36', spec.x + C1_ROIS.puddle.x + 4, spec.y + 92);
+    mkTag('tag-c-basin', 'v', 'basin · 수면 바닥 · 1.5 · 0.62', spec.x + C1_ROIS.basin.x + 4, spec.y + 92);
+    mkHud('hud-caustics',
+      'uniform <b>4</b> · mapped mats <em>3</em> · drawCalls <em>+0</em> · textures <i>0MB</i>\n'
+      + 'cacheKey <b>v49_water_caustics_v1</b> · t <i>' + CAUST_T0 + 's</i> · exp( 없음 · totalEmissiveRadiance 가산', spec.x + 16, spec.y + 124);
+  }
+  // 커스틱스 시간 곡선 차트
+  {
+    const cv = document.getElementById('chart1'); const c = cv.getContext('2d');
+    const Wc = cv.width; const Hc = cv.height;
+    const x0 = 88; const x1 = Wc - 34; const y0 = Hc - 78; const y1 = 104;
+    c.font = '800 28px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#f2f5ff'; c.fillText('커스틱스 무늬 강도 (격자 평균 · t 0~4s)', 28, 46);
+    c.font = '600 18px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#9fb2d0'; c.fillText('line × pulse × intensity — 꼬인 사인 간섭망이 시간 따라 흐른다', 28, 76);
+    const curves = [['fountain', '#a6e8ff'], ['puddle', '#8fd8ff'], ['basin', '#b2f0ff']];
+    const meanIntensity = (opt, t) => {
+      let s = 0; let n = 0;
+      for (const gx of [-0.4, 0, 0.4]) for (const gz of [-0.4, 0, 0.4]) { s += V49.causticSampleCPU(gx, gz, t, opt).intensity; n += 1; }
+      return s / n;
+    };
+    const series = {};
+    let maxY = 0.1;
+    for (const [p] of curves) {
+      const opt = V49.normalizeWaterCausticsOptions({ preset: p });
+      const arr = [];
+      for (let i = 0; i <= 160; i += 1) { const v = meanIntensity(opt, (i / 160) * 4); arr.push(v); maxY = Math.max(maxY, v); }
+      series[p] = arr;
+    }
+    c.strokeStyle = 'rgba(150,170,230,0.2)'; c.lineWidth = 2;
+    for (const g of [0, 0.5, 1]) { const yy = y0 - g * (y0 - y1); c.beginPath(); c.moveTo(x0, yy); c.lineTo(x1, yy); c.stroke(); c.fillStyle = '#8fa0bd'; c.font = '600 20px -apple-system, sans-serif'; c.fillText((g * maxY).toFixed(2), 22, yy + 7); }
+    c.fillText('0s', x0 - 8, y0 + 34); c.fillText('4s', x1 - 22, y0 + 34);
+    for (const [p, col] of curves) {
+      const arr = series[p];
+      c.strokeStyle = col; c.lineWidth = 3.4; c.beginPath();
+      for (let i = 0; i < arr.length; i += 1) {
+        const px = x0 + (i / (arr.length - 1)) * (x1 - x0); const py = y0 - (arr[i] / maxY) * (y0 - y1);
+        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+      }
+      c.stroke();
+    }
+    const mx = x0 + clamp(CAUST_T0 / 4, 0, 1) * (x1 - x0);
+    c.strokeStyle = 'rgba(255,255,255,0.75)'; c.lineWidth = 2; c.setLineDash([7, 6]); c.beginPath(); c.moveTo(mx, y1 - 8); c.lineTo(mx, y0 + 8); c.stroke(); c.setLineDash([]);
+    c.fillStyle = '#ffffff'; c.font = '700 19px -apple-system, "Noto Sans KR", sans-serif'; c.fillText('t=' + CAUST_T0 + 's', mx + 8, y1 + 8);
+    c.fillStyle = '#a6e8ff'; c.fillText('■ fountain', 28, Hc - 14); c.fillStyle = '#8fd8ff'; c.fillText('■ puddle', 182, Hc - 14); c.fillStyle = '#b2f0ff'; c.fillText('■ basin', 314, Hc - 14);
+  }
+
+  /* ════════════ 셀 2) drift — AmbientLeafAshDriftV49 ════════════ */
+  const driftScene = new THREE.Scene();
+  driftScene.background = new THREE.Color(0x07090e);
+  const DRIFT_X = { town: -3.25, wasteland: 0.0, abyss: 3.25 };
+  const DRIFT_T0 = 1.35;
+  const driftMats = {};
+  const driftTown = V49.createAmbientDrift(THREE, { preset: 'town', count: 48, areaX: 4.0, areaZ: 2.8, height: 3.3, baseY: 0.12, size: 20 });
+  const driftWaste = V49.createAmbientDrift(THREE, { preset: 'wasteland', count: 58, areaX: 4.0, areaZ: 2.8, height: 3.5, baseY: 0.12, size: 17 });
+  const driftAbyss = V49.createAmbientDrift(THREE, { preset: 'abyss', count: 54, areaX: 4.0, areaZ: 2.8, height: 3.2, baseY: 0.12, size: 19 });
+  const driftGroups = {};
+  {
+    driftMats.floor = new THREE.MeshStandardMaterial({ color: 0x16181e, roughness: 0.94, metalness: 0.02 });
+    driftMats.wall = new THREE.MeshStandardMaterial({ color: 0x101218, roughness: 0.93, metalness: 0.02 });
+    driftMats.townWall = new THREE.MeshStandardMaterial({ color: 0x142218, roughness: 0.92, metalness: 0.03 });
+    driftMats.wasteWall = new THREE.MeshStandardMaterial({ color: 0x221b13, roughness: 0.94, metalness: 0.02 });
+    driftMats.abyssWall = new THREE.MeshStandardMaterial({ color: 0x120e1c, roughness: 0.92, metalness: 0.04 });
+    driftMats.townPlat = new THREE.MeshStandardMaterial({ color: 0x2c352b, roughness: 0.88, metalness: 0.04 });
+    driftMats.wastePlat = new THREE.MeshStandardMaterial({ color: 0x3a3228, roughness: 0.9, metalness: 0.03 });
+    driftMats.abyssPlat = new THREE.MeshStandardMaterial({ color: 0x221e30, roughness: 0.88, metalness: 0.06 });
+    driftMats.rock = new THREE.MeshStandardMaterial({ color: 0x3a3640, roughness: 0.9, metalness: 0.04 });
+    driftMats.bush = new THREE.MeshStandardMaterial({ color: 0x2f4a32, roughness: 0.86, metalness: 0.02 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(17, 8), driftMats.floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0.9); floor.receiveShadow = true; driftScene.add(floor);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(17, 4.6, 0.5), driftMats.wall);
+    back.position.set(0, 2.3, -2.2); back.receiveShadow = true; driftScene.add(back);
+    const zones = [
+      ['town', driftMats.townWall, driftMats.townPlat, driftTown],
+      ['wasteland', driftMats.wasteWall, driftMats.wastePlat, driftWaste],
+      ['abyss', driftMats.abyssWall, driftMats.abyssPlat, driftAbyss],
+    ];
+    for (const [key, wallMat, platMat, mgr] of zones) {
+      const zx = DRIFT_X[key];
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(3.5, 3.6, 0.16), wallMat);
+      panel.position.set(zx, 1.8, -1.93); panel.receiveShadow = true; driftScene.add(panel);
+      const plat = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.18, 1.7), platMat);
+      plat.position.set(zx, 0.09, 0.35); plat.receiveShadow = true; driftScene.add(plat);
+      if (key === 'town') {
+        for (const [ox, oz, r] of [[-1.35, 0.15, 0.28], [1.35, 0.55, 0.24], [-1.15, 0.75, 0.2]]) {
+          const b = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), driftMats.bush);
+          b.position.set(zx + ox, 0.18 + r * 0.75, oz); b.castShadow = true; driftScene.add(b);
+        }
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.5, 0.34), driftMats.townPlat);
+        pil.position.set(zx + 1.5, 0.93, -1.4); pil.castShadow = true; driftScene.add(pil);
+      } else if (key === 'wasteland') {
+        for (const [ox, oz, r] of [[-1.3, 0.3, 0.3], [1.25, 0.1, 0.25], [0.9, 0.75, 0.2], [-0.9, 0.8, 0.18]]) {
+          const rk = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), driftMats.rock);
+          rk.position.set(zx + ox, 0.18 + r * 0.6, oz); rk.castShadow = true; driftScene.add(rk);
+        }
+        const bone = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.1, 6), driftMats.wastePlat);
+        bone.position.set(zx - 1.4, 1.05, -1.5); bone.rotation.z = 0.8; driftScene.add(bone);
+      } else {
+        for (const [ox, oz, hh] of [[-1.35, -0.4, 1.4], [1.4, 0.0, 1.9], [1.15, 0.8, 1.0]]) {
+          const br = new THREE.Mesh(new THREE.BoxGeometry(0.34, hh, 0.34), driftMats.abyssPlat);
+          br.position.set(zx + ox, 0.18 + hh / 2, oz); br.castShadow = true; driftScene.add(br);
+        }
+      }
+      const g = new THREE.Group();
+      g.position.set(zx, 0, 0.35);
+      driftScene.add(g);
+      mgr.attach(g);
+      driftGroups[key] = g;
+    }
+    driftScene.add(new THREE.HemisphereLight(0x5f78a0, 0x08080b, 0.38));
+    const key = new THREE.DirectionalLight(0xdfe6ff, 0.58); key.position.set(-2.5, 6.5, 6.0); driftScene.add(key);
+    const lT = new THREE.PointLight(0xffd9a0, 0.6, 6.0, 2); lT.position.set(DRIFT_X.town, 2.6, 1.2); driftScene.add(lT);
+    const lW = new THREE.PointLight(0xff9a48, 0.45, 6.0, 2); lW.position.set(DRIFT_X.wasteland, 2.4, 1.2); driftScene.add(lW);
+    const lA = new THREE.PointLight(0x9b6cff, 0.55, 6.0, 2); lA.position.set(DRIFT_X.abyss, 2.4, 1.2); driftScene.add(lA);
+    driftTown.seek(DRIFT_T0); driftWaste.seek(DRIFT_T0); driftAbyss.seek(DRIFT_T0);
+  }
+  const driftCam = new THREE.PerspectiveCamera(37, 960 / 540, 0.1, 90);
+  driftCam.position.set(0, 2.5, 7.7); driftCam.lookAt(0, 1.58, 0.15);
+  driftCam.updateMatrixWorld(true);
+  function renderDriftCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(960, 0, 960, 540, driftScene, driftCam, 0x07090e);
+  }
+  const C2_ROIS = {};
+  {
+    const spec = CELL_SPECS.drift;
+    C2_ROIS.townZ = rectFor(driftCam, spec, [DRIFT_X.town - 1.7, DRIFT_X.town + 1.7], [0.3, 3.45], [-0.8, 1.15], 6, 6);
+    C2_ROIS.waste = rectFor(driftCam, spec, [DRIFT_X.wasteland - 1.7, DRIFT_X.wasteland + 1.7], [0.3, 3.6], [-0.8, 1.15], 6, 6);
+    C2_ROIS.abyss = rectFor(driftCam, spec, [DRIFT_X.abyss - 1.7, DRIFT_X.abyss + 1.7], [0.3, 3.35], [-0.8, 1.15], 6, 6);
+    mkTag('tag-d-town', 'n', 'town · 아르덴 낙엽/꽃잎 (leaf)', spec.x + C2_ROIS.townZ.x + 4, spec.y + 92);
+    mkTag('tag-d-waste', 'off', 'wasteland · 잿빛 재/불씨 (ash)', spec.x + C2_ROIS.waste.x + 4, spec.y + 92);
+    mkTag('tag-d-abyss', 'v', 'abyss · 불씨/재 (ember)', spec.x + C2_ROIS.abyss.x + 4, spec.y + 92);
+    mkHud('hud-drift',
+      'Points <b>3</b> · drawCalls <em>+3</em> · particles <i>48+58+54=160</i> · uniform <b>7</b> each · textures <i>0MB</i>\n'
+      + 't <i>' + DRIFT_T0 + 's</i> · wind·swirl·fall 결정론 · Math.random 0 · aSeed vec4', spec.x + 16, spec.y + 124);
+  }
+
+  /* ════════════ 셀 3) barrier — BossArenaBarrierV49 ════════════ */
+  const barrierScene = new THREE.Scene();
+  barrierScene.background = new THREE.Color(0x06080d);
+  const BAR_T0 = 1.1;
+  const barMats = {};
+  const barMgr = V49.createArenaBarrier(THREE, { preset: 'boss', radius: 5.2, height: 3.05, opacity: 0.74, hexScale: 1.25, proximityRadius: 2.7, pulseDepth: 0.14, pulseSpeed: 1.5 });
+  const BAR_HERO_ANG = 0.48; const BAR_HERO_R = 5.05;
+  const BAR_HERO_POS = { x: Math.sin(BAR_HERO_ANG) * BAR_HERO_R, y: 0, z: Math.cos(BAR_HERO_ANG) * BAR_HERO_R };
+  const BAR_CONTACT = { x: Math.sin(BAR_HERO_ANG) * 5.2, y: 1.35, z: Math.cos(BAR_HERO_ANG) * 5.2 };
+  const BAR_FAR_ANG = -0.78; const BAR_FAR_PT = { x: Math.sin(BAR_FAR_ANG) * 5.2, y: 1.4, z: Math.cos(BAR_FAR_ANG) * 5.2 };
+  let barHero = null; let barBoss = null;
+  {
+    barMats.floor = new THREE.MeshStandardMaterial({ color: 0x15171d, roughness: 0.94, metalness: 0.04 });
+    barMats.rim = new THREE.MeshStandardMaterial({ color: 0x232733, roughness: 0.9, metalness: 0.06 });
+    barMats.pillar = new THREE.MeshStandardMaterial({ color: 0x25282a, roughness: 0.92, metalness: 0.04 });
+    barMats.boss = new THREE.MeshStandardMaterial({ color: 0x37303e, roughness: 0.66, metalness: 0.28 });
+    barMats.hero = new THREE.MeshStandardMaterial({ color: 0x93a0ba, roughness: 0.36, metalness: 0.5 });
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(7.6, 7.9, 0.36, 64), barMats.floor);
+    disc.position.set(0, -0.18, 0); disc.receiveShadow = true; barrierScene.add(disc);
+    const ringRim = new THREE.Mesh(new THREE.TorusGeometry(7.55, 0.18, 10, 72), barMats.rim);
+    ringRim.rotation.x = Math.PI / 2; ringRim.position.set(0, 0.02, 0); ringRim.receiveShadow = true; barrierScene.add(ringRim);
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2 + 0.9;
+      const px = Math.sin(a) * 6.9; const pz = Math.cos(a) * 6.9;
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.7, 5.2, 0.7), barMats.pillar);
+      pil.position.set(px, 2.6, pz); pil.castShadow = true; pil.receiveShadow = true; barrierScene.add(pil);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.24, 0.9), barMats.pillar);
+      cap.position.set(px, 5.3, pz); barrierScene.add(cap);
+      if (i % 2 === 0) {
+        const l = new THREE.PointLight(0xff9a58, 0.85, 10, 2); l.position.set(px * 0.94, 2.8, pz * 0.94); barrierScene.add(l);
+      }
+    }
+    // 보스 (중앙)
+    barBoss = buildBoss(barMats.boss); barBoss.scale.setScalar(0.95); barBoss.position.set(0, 0, 0); barrierScene.add(barBoss);
+    // 기사 (접촉 지점)
+    barHero = buildKnight(barMats.hero, { cape: true });
+    barHero.position.set(BAR_HERO_POS.x, 0.02, BAR_HERO_POS.z);
+    barHero.rotation.y = BAR_HERO_ANG + Math.PI;
+    barrierScene.add(barHero);
+    barrierScene.add(new THREE.HemisphereLight(0x4c5c88, 0x08090d, 0.34));
+    const moon = new THREE.DirectionalLight(0xbfd0ff, 0.72); moon.position.set(-4.5, 8.5, 6.5); moon.castShadow = true;
+    moon.shadow.mapSize.set(1024, 1024); moon.shadow.camera.left = -9; moon.shadow.camera.right = 9; moon.shadow.camera.top = 9; moon.shadow.camera.bottom = -9; moon.shadow.camera.far = 40;
+    barrierScene.add(moon);
+    const rim = new THREE.DirectionalLight(0x88a0e8, 0.32); rim.position.set(5.0, 4.0, -4.5); barrierScene.add(rim);
+    const contactL = new THREE.PointLight(0xa8e4ff, 0.7, 5.0, 2); contactL.position.set(BAR_CONTACT.x * 0.9, 1.7, BAR_CONTACT.z * 0.9); barrierScene.add(contactL);
+    const heroL = new THREE.PointLight(0xbcd8ff, 1.0, 4.5, 2); heroL.position.set(BAR_HERO_POS.x * 0.86, 2.1, BAR_HERO_POS.z * 0.86); barrierScene.add(heroL);
+    barMgr.attach(barrierScene);
+    barMgr.raise(0);
+    barMgr.seek(BAR_T0);
+    barMgr.setContact(BAR_CONTACT, 1);
+  }
+  const barCam = new THREE.PerspectiveCamera(42, 960 / 540, 0.1, 90);
+  barCam.position.set(0.4, 4.6, 11.7); barCam.lookAt(0, 1.3, 0.3);
+  barCam.updateMatrixWorld(true);
+  function renderBarrierCell() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(0, 540, 960, 540, barrierScene, barCam, 0x06080d);
+  }
+  const C3_ROIS = {};
+  {
+    const spec = CELL_SPECS.barrier;
+    C3_ROIS.contact = rectFor(barCam, spec, [BAR_HERO_POS.x - 0.9, BAR_HERO_POS.x + 0.9], [0.25, 2.4], [BAR_HERO_POS.z - 0.9, BAR_HERO_POS.z + 0.5], 6, 6);
+    C3_ROIS.far = rectFor(barCam, spec, [BAR_FAR_PT.x - 0.75, BAR_FAR_PT.x + 0.75], [0.8, 2.3], [BAR_FAR_PT.z - 0.75, BAR_FAR_PT.z + 0.75], 6, 6);
+    C3_ROIS.center = rectFor(barCam, spec, [-1.6, 1.6], [0.1, 2.9], [-1.2, 1.2], 6, 6);
+    mkTag('tag-b-contact', 'b', '기사 접촉부 · 육각 룬 발광 (proximity 1)', spec.x + C3_ROIS.contact.x - 26, spec.y + 92);
+    mkTag('tag-b-far', 'off', '먼 벽면 · 옅은 결계 + 희미한 육각', spec.x + C3_ROIS.far.x - 10, spec.y + 92);
+    mkTag('tag-b-boss', 'r', '보스 · 아레나 중앙', spec.x + C3_ROIS.center.x + 8, spec.y + 122);
+    mkHud('hud-barrier',
+      'drawCalls <b>1</b> · mesh 1 · Cylinder <i>96seg</i> · uniform <b>7</b> · textures <i>0MB</i>\n'
+      + 'radius <b>5.2m</b> · height <i>3.05m</i> · proximity <b>2.7m</b> · reveal <b>1</b> · t <i>' + BAR_T0 + 's</i>', spec.x + 16, spec.y + 152);
+  }
+
+  /* ════════════ 셀 4) combined ════════════ */
+  const combScene = new THREE.Scene();
+  combScene.background = new THREE.Color(0x080a10);
+  const combMats = {};
+  const COMB_T0 = 1.25;
+  const combCaust = V49.createWaterCaustics(THREE, { preset: 'basin', causticScale: 1.35, causticIntensity: 0.78, causticSpeed: 0.95 });
+  const combDrift = V49.createAmbientDrift(THREE, { preset: 'abyss', count: 120, areaX: 9.6, areaZ: 8.2, height: 4.4, baseY: 0.16, size: 17 });
+  const combBarrier = V49.createArenaBarrier(THREE, { preset: 'boss', radius: 5.8, height: 3.25, opacity: 0.68, hexScale: 1.2, proximityRadius: 2.8, pulseDepth: 0.14, pulseSpeed: 1.45 });
+  const COMB_HERO_ANG = 0.56; const COMB_HERO_R = 5.62;
+  const COMB_HERO_POS = { x: Math.sin(COMB_HERO_ANG) * COMB_HERO_R, y: 0, z: Math.cos(COMB_HERO_ANG) * COMB_HERO_R };
+  const COMB_CONTACT = { x: Math.sin(COMB_HERO_ANG) * 5.8, y: 1.35, z: Math.cos(COMB_HERO_ANG) * 5.8 };
+  const POOL = { x: -1.55, z: 0.75, r: 2.45 };
+  let combHero = null; let combBoss = null; let combDriftGroup = null; let combPoolMesh = null;
+  {
+    combMats.floor = new THREE.MeshStandardMaterial({ color: 0x1b1a1f, roughness: 0.94, metalness: 0.03 });
+    combMats.rim = new THREE.MeshStandardMaterial({ color: 0x2b2a31, roughness: 0.9, metalness: 0.06 });
+    combMats.pillar = new THREE.MeshStandardMaterial({ color: 0x2e2c29, roughness: 0.92, metalness: 0.04 });
+    combMats.stone = new THREE.MeshStandardMaterial({ color: 0x363432, roughness: 0.9, metalness: 0.04 });
+    combMats.pool = new THREE.MeshStandardMaterial({ color: 0x18323c, roughness: 0.5, metalness: 0.08 });
+    combMats.water = new THREE.MeshPhysicalMaterial({ color: 0x0c3245, roughness: 0.06, metalness: 0.0, transparent: true, opacity: 0.18, depthWrite: false });
+    combMats.boss = new THREE.MeshStandardMaterial({ color: 0x34303c, roughness: 0.66, metalness: 0.28 });
+    combMats.hero = new THREE.MeshStandardMaterial({ color: 0x93a0ba, roughness: 0.36, metalness: 0.5 });
+    combMats.ctrl = new THREE.MeshStandardMaterial({ color: 0x5a5a5a, roughness: 0.8 });
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(7.8, 8.1, 0.36, 64), combMats.floor);
+    disc.position.set(0, -0.18, 0); disc.receiveShadow = true; combScene.add(disc);
+    const ringRim = new THREE.Mesh(new THREE.TorusGeometry(7.75, 0.18, 10, 72), combMats.rim);
+    ringRim.rotation.x = Math.PI / 2; ringRim.position.set(0, 0.02, 0); combScene.add(ringRim);
+    // 바닥 물수반 (커스틱스 패치)
+    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(POOL.r + 0.12, 0.14, 10, 56), combMats.stone);
+    rimRing.rotation.x = Math.PI / 2; rimRing.position.set(POOL.x, 0.08, POOL.z); rimRing.receiveShadow = true; combScene.add(rimRing);
+    combPoolMesh = new THREE.Mesh(new THREE.CircleGeometry(POOL.r, 52), combMats.pool);
+    combPoolMesh.rotation.x = -Math.PI / 2; combPoolMesh.position.set(POOL.x, 0.025, POOL.z); combPoolMesh.receiveShadow = true; combScene.add(combPoolMesh);
+    const surf = new THREE.Mesh(new THREE.CircleGeometry(POOL.r - 0.08, 48), combMats.water);
+    surf.rotation.x = -Math.PI / 2; surf.position.set(POOL.x, 0.075, POOL.z); combScene.add(surf);
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 0.62, 14), combMats.stone);
+    ped.position.set(POOL.x, 0.32, POOL.z); ped.castShadow = true; combScene.add(ped);
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.3, 0.14, 18), combMats.stone);
+    bowl.position.set(POOL.x, 0.7, POOL.z); bowl.castShadow = true; combScene.add(bowl);
+    // 기둥 8개 + 횃불
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2 + 0.15;
+      const px = Math.sin(a) * 7.15; const pz = Math.cos(a) * 7.15;
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.68, 5.4, 0.68), combMats.pillar);
+      pil.position.set(px, 2.7, pz); pil.castShadow = true; pil.receiveShadow = true; combScene.add(pil);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.22, 0.88), combMats.pillar);
+      cap.position.set(px, 5.5, pz); combScene.add(cap);
+      if (i === 1 || i === 4 || i === 6) {
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.1, 0.24, 8), combMats.stone);
+        cup.position.set(px * 0.92, 2.6, pz * 0.92); combScene.add(cup);
+        const fl = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.44, 7), new THREE.MeshStandardMaterial({ color: 0x3a2410, emissive: 0xff9a48, emissiveIntensity: 1.5, roughness: 0.6 }));
+        fl.position.set(px * 0.92, 2.94, pz * 0.92); combScene.add(fl);
+        const l = new THREE.PointLight(0xff9a48, 1.05, 11, 2); l.position.set(px * 0.88, 3.0, pz * 0.88); combScene.add(l);
+      }
+    }
+    // 보스 중앙
+    combBoss = buildBoss(combMats.boss); combBoss.scale.setScalar(0.98); combBoss.position.set(0.15, 0, 0.1); combScene.add(combBoss);
+    // 기사 접촉 지점
+    combHero = buildKnight(combMats.hero, { cape: true });
+    combHero.position.set(COMB_HERO_POS.x, 0.02, COMB_HERO_POS.z);
+    combHero.rotation.y = COMB_HERO_ANG + Math.PI;
+    combScene.add(combHero);
+    // 드리프트
+    combDriftGroup = new THREE.Group(); combScene.add(combDriftGroup);
+    combDrift.attach(combDriftGroup);
+    // 결계 벽
+    combBarrier.attach(combScene);
+    combBarrier.raise(0);
+    combBarrier.seek(COMB_T0);
+    combBarrier.setContact(COMB_CONTACT, 1);
+    combCaust.attach(combMats.pool);
+    combCaust.seek(COMB_T0);
+    combDrift.seek(COMB_T0);
+    combScene.add(new THREE.HemisphereLight(0x3a4a6a, 0x09080b, 0.32));
+    const moon = new THREE.DirectionalLight(0x9fb4e0, 0.52); moon.position.set(-4.5, 8.5, 6.5); moon.castShadow = true;
+    moon.shadow.mapSize.set(1024, 1024); moon.shadow.camera.left = -10; moon.shadow.camera.right = 10; moon.shadow.camera.top = 10; moon.shadow.camera.bottom = -10; moon.shadow.camera.far = 45;
+    combScene.add(moon);
+    const poolL = new THREE.PointLight(0x7fd8ff, 0.7, 6.5, 2); poolL.position.set(POOL.x, 1.3, POOL.z); combScene.add(poolL);
+    const contactL = new THREE.PointLight(0xa8e4ff, 0.6, 5.0, 2); contactL.position.set(COMB_CONTACT.x * 0.9, 1.7, COMB_CONTACT.z * 0.9); combScene.add(contactL);
+  }
+  const combCam = new THREE.PerspectiveCamera(40, 960 / 540, 0.1, 90);
+  combCam.position.set(0.35, 4.9, 12.3); combCam.lookAt(0, 1.35, 0.35);
+  combCam.updateMatrixWorld(true);
+  function renderCombined() {
+    renderer.toneMappingExposure = BASE_EXPOSURE;
+    renderView(960, 540, 960, 540, combScene, combCam, 0x080a10);
+  }
+  const C4_ROIS = {};
+  {
+    const spec = CELL_SPECS.combined;
+    C4_ROIS.pool = rectFor(combCam, spec, [POOL.x - POOL.r, POOL.x + POOL.r], [0.03, 0.35], [POOL.z - POOL.r, POOL.z + POOL.r], 4, 4);
+    C4_ROIS.air = rectFor(combCam, spec, [-3.2, 3.2], [1.6, 3.8], [-1.5, 2.4], 4, 4);
+    C4_ROIS.contact = rectFor(combCam, spec, [COMB_HERO_POS.x - 0.9, COMB_HERO_POS.x + 0.9], [0.25, 2.4], [COMB_HERO_POS.z - 0.9, COMB_HERO_POS.z + 0.5], 6, 6);
+    C4_ROIS.wall = rectFor(combCam, spec, [-6.2, -4.6], [0.8, 2.5], [1.8, 3.6], 4, 4);
+    mkTag('tag-comb-pool', 'b', '수면 바닥 커스틱스 (basin)', spec.x + C4_ROIS.pool.x + 4, spec.y + 92);
+    mkTag('tag-comb-air', 'v', 'abyss 불씨·재 드리프트', spec.x + C4_ROIS.air.x + 6, spec.y + 122);
+    mkTag('tag-comb-contact', 'on', '결계 벽 + 기사 접촉부 육각', spec.x + C4_ROIS.contact.x - 36, spec.y + 152);
+    mkHud('hud-comb',
+      'caust <b>1</b> mat (+0dc) · drift <b>120</b> pts (+1dc) · barrier <b>1</b> mesh (+1dc) · textures <i>0MB</i>\n'
+      + 't <i>' + COMB_T0 + 's</i> · uniforms 4/7/7 · dispose 시 전부 원복', spec.x + 16, spec.y + 182);
+  }
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll() {
+    renderCausticsCell();
+    renderDriftCell();
+    renderBarrierCell();
+    renderCombined();
+  }
+  renderAll();
+  captureAll();
+
+  /* ════════════ 정보 수집 ════════════ */
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+  };
+  {
+    const c = CELL_SPECS.caustics;
+    info.cells.caustics = {
+      full: statsRect(c.x, c.y, 960, 540), rois: C1_ROIS,
+      stations: {
+        fountain: statsRect(c.x + C1_ROIS.fountain.x, c.y + C1_ROIS.fountain.y, C1_ROIS.fountain.w, C1_ROIS.fountain.h),
+        puddle: statsRect(c.x + C1_ROIS.puddle.x, c.y + C1_ROIS.puddle.y, C1_ROIS.puddle.w, C1_ROIS.puddle.h),
+        basin: statsRect(c.x + C1_ROIS.basin.x, c.y + C1_ROIS.basin.y, C1_ROIS.basin.w, C1_ROIS.basin.h),
+      },
+      states: { fountain: caustFountain.getState(), puddle: caustPuddle.getState(), basin: caustBasin.getState() },
+      stats: { fountain: caustFountain.getStats(), puddle: caustPuddle.getStats(), basin: caustBasin.getStats() },
+      matKeys: { base: keyHasMarker(caustMats.base, 'v49_water_caustics_v1'), fountain: keyHasMarker(caustMats.floorFountain, 'v49_water_caustics_v1'), puddle: keyHasMarker(caustMats.floorPuddle, 'v49_water_caustics_v1'), basin: keyHasMarker(caustMats.floorBasin, 'v49_water_caustics_v1') },
+      uniforms: {
+        fountain: { time: caustFountain.uniforms.uCaustTime.value, a: caustFountain.uniforms.uCaustA.value.toArray(), b: caustFountain.uniforms.uCaustB.value.toArray(), color: caustFountain.uniforms.uCaustColor.value.toArray() },
+        puddle: { time: caustPuddle.uniforms.uCaustTime.value, a: caustPuddle.uniforms.uCaustA.value.toArray(), color: caustPuddle.uniforms.uCaustColor.value.toArray() },
+        basin: { time: caustBasin.uniforms.uCaustTime.value, a: caustBasin.uniforms.uCaustA.value.toArray(), color: caustBasin.uniforms.uCaustColor.value.toArray() },
+      },
+      t0: CAUST_T0, stationX: CAUST_X,
+    };
+  }
+  {
+    const c = CELL_SPECS.drift;
+    info.cells.drift = {
+      full: statsRect(c.x, c.y, 960, 540), rois: C2_ROIS,
+      zones: {
+        town: statsRect(c.x + C2_ROIS.townZ.x, c.y + C2_ROIS.townZ.y, C2_ROIS.townZ.w, C2_ROIS.townZ.h),
+        wasteland: statsRect(c.x + C2_ROIS.waste.x, c.y + C2_ROIS.waste.y, C2_ROIS.waste.w, C2_ROIS.waste.h),
+        abyss: statsRect(c.x + C2_ROIS.abyss.x, c.y + C2_ROIS.abyss.y, C2_ROIS.abyss.w, C2_ROIS.abyss.h),
+      },
+      states: { town: driftTown.getState(), wasteland: driftWaste.getState(), abyss: driftAbyss.getState() },
+      stats: { town: driftTown.getStats(), wasteland: driftWaste.getStats(), abyss: driftAbyss.getStats() },
+      uniforms: {
+        town: { time: driftTown.uniforms.uDriftTime.value, a: driftTown.uniforms.uDriftA.value.toArray(), b: driftTown.uniforms.uDriftB.value.toArray(), c: driftTown.uniforms.uDriftC.value.toArray(), d: driftTown.uniforms.uDriftD.value.toArray() },
+        wasteland: { time: driftWaste.uniforms.uDriftTime.value, a: driftWaste.uniforms.uDriftA.value.toArray(), b: driftWaste.uniforms.uDriftB.value.toArray(), c: driftWaste.uniforms.uDriftC.value.toArray(), d: driftWaste.uniforms.uDriftD.value.toArray() },
+        abyss: { time: driftAbyss.uniforms.uDriftTime.value, a: driftAbyss.uniforms.uDriftA.value.toArray(), b: driftAbyss.uniforms.uDriftB.value.toArray(), c: driftAbyss.uniforms.uDriftC.value.toArray(), d: driftAbyss.uniforms.uDriftD.value.toArray() },
+      },
+      t0: DRIFT_T0,
+    };
+  }
+  {
+    const c = CELL_SPECS.barrier;
+    info.cells.barrier = {
+      full: statsRect(c.x, c.y, 960, 540), rois: C3_ROIS,
+      roisStats: {
+        contact: statsRect(c.x + C3_ROIS.contact.x, c.y + C3_ROIS.contact.y, C3_ROIS.contact.w, C3_ROIS.contact.h),
+        far: statsRect(c.x + C3_ROIS.far.x, c.y + C3_ROIS.far.y, C3_ROIS.far.w, C3_ROIS.far.h),
+        center: statsRect(c.x + C3_ROIS.center.x, c.y + C3_ROIS.center.y, C3_ROIS.center.w, C3_ROIS.center.h),
+      },
+      state: barMgr.getState(), stats: barMgr.getStats(),
+      uniforms: {
+        time: barMgr.uniforms.uBarrierTime.value, a: barMgr.uniforms.uBarrierA.value.toArray(), b: barMgr.uniforms.uBarrierB.value.toArray(),
+        c: barMgr.uniforms.uBarrierC.value.toArray(), contact: barMgr.uniforms.uBarrierContact.value.toArray(),
+        color: barMgr.uniforms.uBarrierColor.value.toArray(), contactColor: barMgr.uniforms.uBarrierContactColor.value.toArray(),
+      },
+      contactPt: BAR_CONTACT, heroPos: BAR_HERO_POS, farPt: BAR_FAR_PT, t0: BAR_T0,
+    };
+  }
+  {
+    const c = CELL_SPECS.combined;
+    info.cells.combined = {
+      full: statsRect(c.x, c.y, 960, 540), rois: C4_ROIS,
+      roiStats: {
+        pool: statsRect(c.x + C4_ROIS.pool.x, c.y + C4_ROIS.pool.y, C4_ROIS.pool.w, C4_ROIS.pool.h),
+        air: statsRect(c.x + C4_ROIS.air.x, c.y + C4_ROIS.air.y, C4_ROIS.air.w, C4_ROIS.air.h),
+        contact: statsRect(c.x + C4_ROIS.contact.x, c.y + C4_ROIS.contact.y, C4_ROIS.contact.w, C4_ROIS.contact.h),
+        wall: statsRect(c.x + C4_ROIS.wall.x, c.y + C4_ROIS.wall.y, C4_ROIS.wall.w, C4_ROIS.wall.h),
+      },
+      states: { caust: combCaust.getState(), drift: combDrift.getState(), barrier: combBarrier.getState() },
+      stats: { caust: combCaust.getStats(), drift: combDrift.getStats(), barrier: combBarrier.getStats() },
+      matKeys: { pool: keyHasMarker(combMats.pool, 'v49_water_caustics_v1'), ctrl: keyHasMarker(combMats.ctrl, 'v49_water_caustics_v1'), floor: keyHasMarker(combMats.floor, 'v49_water_caustics_v1') },
+      t0: COMB_T0, contactPt: COMB_CONTACT, heroPos: COMB_HERO_POS,
+    };
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeCaustics = function probeCaustics() {
+    V.freeze = true;
+    caustFountain.seek(CAUST_T0); caustPuddle.seek(CAUST_T0); caustBasin.seek(CAUST_T0);
+    renderCausticsCell(); captureAll();
+    const c = CELL_SPECS.caustics;
+    const grabRoi = (r) => grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    const on = { fountain: grabRoi(C1_ROIS.fountain), puddle: grabRoi(C1_ROIS.puddle), basin: grabRoi(C1_ROIS.basin) };
+    const mgrs = { fountain: caustFountain, puddle: caustPuddle, basin: caustBasin };
+    const diffs = {};
+    for (const key of ['fountain', 'puddle', 'basin']) {
+      mgrs[key].setEnabled(false);
+      renderCausticsCell(); captureAll();
+      diffs[key] = diffPixels(on[key], grabRoi(C1_ROIS[key]));
+      mgrs[key].setEnabled(true);
+    }
+    // 다시 ON 상태 · 모션 0.25s
+    renderCausticsCell(); captureAll();
+    for (const key of ['fountain', 'puddle', 'basin']) mgrs[key].update(0.25);
+    renderCausticsCell(); captureAll();
+    const motion = { fountain: diffPixels(on.fountain, grabRoi(C1_ROIS.fountain)), puddle: diffPixels(on.puddle, grabRoi(C1_ROIS.puddle)), basin: diffPixels(on.basin, grabRoi(C1_ROIS.basin)) };
+    const timeAfterMotion = caustFountain.getState().time;
+    for (const key of ['fountain', 'puddle', 'basin']) mgrs[key].seek(CAUST_T0);
+    renderAll(); captureAll();
+    const optF = V49.normalizeWaterCausticsOptions({ preset: 'fountain' });
+    const optP = V49.normalizeWaterCausticsOptions({ preset: 'puddle' });
+    const optB = V49.normalizeWaterCausticsOptions({ preset: 'basin' });
+    // 렌더 화면의 마지막 프레임에서 스테이션 중심 world xz 로 CPU 미러 샘플
+    const cpuAtCenter = {
+      fountain: V49.causticSampleCPU(CAUST_X.fountain, 0.25, CAUST_T0, optF),
+      puddle: V49.causticSampleCPU(CAUST_X.puddle, 0.3, CAUST_T0, optP),
+      basin: V49.causticSampleCPU(CAUST_X.basin, 0.25, CAUST_T0, optB),
+    };
+    // 시간에 따른 공간 평균 강도 (차트 검증용)
+    const meanIntensity = (opt, t) => {
+      let s = 0; let n = 0;
+      for (const gx of [-0.4, 0, 0.4]) for (const gz of [-0.4, 0, 0.4]) { s += V49.causticSampleCPU(gx, gz, t, opt).intensity; n += 1; }
+      return +(s / n).toFixed(4);
+    };
+    const means = {
+      fountain: meanIntensity(optF, 0.5), puddle: meanIntensity(optP, 0.5), basin: meanIntensity(optB, 0.5),
+      fountainT1: meanIntensity(optF, 1.5), basinMax: Math.max(...[0, 0.5, 1, 1.5, 2, 2.5, 3].map((t) => meanIntensity(optB, t))),
+    };
+    return {
+      diffs, motion, timeAfterMotion,
+      cpuAtCenter,
+      states: { fountain: caustFountain.getState(), puddle: caustPuddle.getState(), basin: caustBasin.getState() },
+      stats: { fountain: caustFountain.getStats(), puddle: caustPuddle.getStats(), basin: caustBasin.getStats() },
+      uniforms: {
+        fountain: { time: caustFountain.uniforms.uCaustTime.value, a: caustFountain.uniforms.uCaustA.value.toArray(), b: caustFountain.uniforms.uCaustB.value.toArray(), color: caustFountain.uniforms.uCaustColor.value.toArray() },
+        puddle: { time: caustPuddle.uniforms.uCaustTime.value, a: caustPuddle.uniforms.uCaustA.value.toArray() },
+        basin: { time: caustBasin.uniforms.uCaustTime.value, a: caustBasin.uniforms.uCaustA.value.toArray() },
+      },
+      means, opt: { fountain: optF, puddle: optP, basin: optB },
+    };
+  };
+  V.probeDrift = function probeDrift() {
+    V.freeze = true;
+    driftTown.setEnabled(true); driftWaste.setEnabled(true); driftAbyss.setEnabled(true);
+    driftTown.seek(DRIFT_T0); driftWaste.seek(DRIFT_T0); driftAbyss.seek(DRIFT_T0);
+    renderDriftCell(); captureAll();
+    const c = CELL_SPECS.drift;
+    const grabRoi = (r) => grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    const rois = { town: C2_ROIS.townZ, wasteland: C2_ROIS.waste, abyss: C2_ROIS.abyss };
+    const mgrs = { town: driftTown, wasteland: driftWaste, abyss: driftAbyss };
+    const on = { town: grabRoi(rois.town), wasteland: grabRoi(rois.wasteland), abyss: grabRoi(rois.abyss) };
+    const diffs = {};
+    for (const key of ['town', 'wasteland', 'abyss']) {
+      mgrs[key].setEnabled(false);
+      renderDriftCell(); captureAll();
+      diffs[key] = diffPixels(on[key], grabRoi(rois[key]));
+      mgrs[key].setEnabled(true);
+    }
+    renderDriftCell(); captureAll();
+    for (const key of ['town', 'wasteland', 'abyss']) mgrs[key].update(0.25);
+    renderDriftCell(); captureAll();
+    const motion = { town: diffPixels(on.town, grabRoi(rois.town)), wasteland: diffPixels(on.wasteland, grabRoi(rois.wasteland)), abyss: diffPixels(on.abyss, grabRoi(rois.abyss)) };
+    const timeAfterMotion = driftTown.getState().time;
+    for (const key of ['town', 'wasteland', 'abyss']) mgrs[key].seek(DRIFT_T0);
+    renderAll(); captureAll();
+    // CPU 미러 · 강조(accent) 비율 · 입자 0 샘플
+    const stateOf = (m) => m.getState();
+    const sampleFor = (key) => {
+      const st = stateOf(mgrs[key]);
+      const opt = Object.assign({}, st);
+      const seeds = [];
+      let acc = 0;
+      for (let i = 0; i < st.count; i += 1) {
+        const sd = V49.driftSeedCPU(i, st.seed);
+        const s = V49.driftSampleCPU(sd.baseX * st.areaX, sd.baseZ * st.areaZ, [sd.phase, sd.rate, sd.swirl, sd.kind], DRIFT_T0, opt);
+        if (s.accent === 1) acc += 1;
+        if (i < 3) seeds.push(s);
+      }
+      const attr = mgrs[key].geometry.getAttribute('aSeed').array;
+      const pos = mgrs[key].geometry.getAttribute('position').array;
+      const s0 = V49.driftSampleCPU(pos[0], pos[2], [attr[0], attr[1], attr[2], attr[3]], DRIFT_T0, opt);
+      return { accentFrac: +(acc / st.count).toFixed(3), accentMix: st.accentMix, seeds, sample0: s0, time: DRIFT_T0 };
+    };
+    const cpu = { town: sampleFor('town'), wasteland: sampleFor('wasteland'), abyss: sampleFor('abyss') };
+    return {
+      diffs, motion, timeAfterMotion, cpu,
+      states: { town: driftTown.getState(), wasteland: driftWaste.getState(), abyss: driftAbyss.getState() },
+      stats: { town: driftTown.getStats(), wasteland: driftWaste.getStats(), abyss: driftAbyss.getStats() },
+      uniforms: {
+        town: { time: driftTown.uniforms.uDriftTime.value, c: driftTown.uniforms.uDriftC.value.toArray(), d: driftTown.uniforms.uDriftD.value.toArray() },
+        wasteland: { time: driftWaste.uniforms.uDriftTime.value, c: driftWaste.uniforms.uDriftC.value.toArray(), d: driftWaste.uniforms.uDriftD.value.toArray() },
+        abyss: { time: driftAbyss.uniforms.uDriftTime.value, c: driftAbyss.uniforms.uDriftC.value.toArray(), d: driftAbyss.uniforms.uDriftD.value.toArray() },
+      },
+    };
+  };
+  V.probeBarrier = function probeBarrier() {
+    V.freeze = true;
+    barMgr.setEnabled(true);
+    barMgr.raise(0);
+    barMgr.seek(BAR_T0);
+    barMgr.setContact(BAR_CONTACT, 1);
+    renderBarrierCell(); captureAll();
+    const c = CELL_SPECS.barrier;
+    const grabRoi = (r) => grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    const onContact = grabRoi(C3_ROIS.contact);
+    const onFar = grabRoi(C3_ROIS.far);
+    const onCell = grabRect(c.x, c.y, 960, 540);
+    const onFullStats = statsRect(c.x, c.y, 960, 540);
+    // 접촉 OFF
+    barMgr.clearContact();
+    renderBarrierCell(); captureAll();
+    const contactOffDiff = diffPixels(onContact, grabRoi(C3_ROIS.contact));
+    const farContactOffDiff = diffPixels(onFar, grabRoi(C3_ROIS.far));
+    barMgr.setContact(BAR_CONTACT, 1); renderBarrierCell(); captureAll();
+    // 접촉 위치 이동 (먼 벽 쪽으로)
+    barMgr.setContact(BAR_FAR_PT, 1);
+    renderBarrierCell(); captureAll();
+    const movedContactDiff = diffPixels(onContact, grabRoi(C3_ROIS.contact));
+    const movedFarDiff = diffPixels(onFar, grabRoi(C3_ROIS.far));
+    barMgr.setContact(BAR_CONTACT, 1); renderBarrierCell(); captureAll();
+    // enabled OFF
+    barMgr.setEnabled(false);
+    renderBarrierCell(); captureAll();
+    const enabledOffDiff = diffPixels(onCell, grabRect(c.x, c.y, 960, 540));
+    const disabledFullStats = statsRect(c.x, c.y, 960, 540);
+    barMgr.setEnabled(true); barMgr.seek(BAR_T0); barMgr.setContact(BAR_CONTACT, 1);
+    // reveal 0 (lower(0)) → 결계 없는 상태
+    barMgr.lower(0);
+    renderBarrierCell(); captureAll();
+    const revealOffStats = statsRect(c.x, c.y, 960, 540);
+    barMgr.raise(0); barMgr.seek(BAR_T0); barMgr.setContact(BAR_CONTACT, 1);
+    renderAll(); captureAll();
+    const backFullStats = statsRect(c.x, c.y, 960, 540);
+    // CPU 미러
+    const stB = barMgr.getState();
+    const opt = V49.normalizeArenaBarrierOptions({
+      preset: stB.preset, radius: stB.radius, height: stB.height, segments: stB.segments, baseColor: stB.baseColor, contactColor: stB.contactColor,
+      opacity: stB.opacity, hexScale: stB.hexScale, lineWidth: stB.lineWidth, proximityRadius: stB.proximityRadius, pulseDepth: stB.pulseDepth,
+      pulseSpeed: stB.pulseSpeed, edgeFade: stB.edgeFade, riseDuration: stB.riseDuration, contactStrength: stB.contactStrength, seed: stB.seed, name: stB.name,
+    });
+    const wallAtContact = { x: BAR_CONTACT.x, y: BAR_CONTACT.y, z: BAR_CONTACT.z };
+    const cpuContact = V49.barrierSampleCPU(wallAtContact, BAR_T0, opt, BAR_CONTACT, 1, 1);
+    const cpuNoContact = V49.barrierSampleCPU(wallAtContact, BAR_T0, opt, null, 0, 1);
+    const cpuFar = V49.barrierSampleCPU({ x: BAR_FAR_PT.x, y: BAR_FAR_PT.y, z: BAR_FAR_PT.z }, BAR_T0, opt, BAR_CONTACT, 1, 1);
+    const hexCenter = V49.barrierHexCPU(0, 0, opt.hexScale);
+    const hexEdge = V49.barrierHexCPU(0.5 / opt.hexScale, 0, opt.hexScale);
+    return {
+      contactOffDiff, farContactOffDiff, movedContactDiff, movedFarDiff, enabledOffDiff,
+      disabledFullStats, onFullStats, revealOffStats, backFullStats,
+      states: { current: barMgr.getState() },
+      stats: barMgr.getStats(),
+      uniforms: {
+        time: barMgr.uniforms.uBarrierTime.value, a: barMgr.uniforms.uBarrierA.value.toArray(), b: barMgr.uniforms.uBarrierB.value.toArray(),
+        c: barMgr.uniforms.uBarrierC.value.toArray(), contact: barMgr.uniforms.uBarrierContact.value.toArray(),
+      },
+      cpu: { contact: cpuContact, noContact: cpuNoContact, far: cpuFar, hexCenter, hexEdge },
+      contactPt: BAR_CONTACT, farPt: BAR_FAR_PT, t0: BAR_T0,
+    };
+  };
+  V.probeCombined = function probeCombined() {
+    V.freeze = true;
+    combCaust.setEnabled(true); combDrift.setEnabled(true); combBarrier.setEnabled(true);
+    combBarrier.raise(0); combBarrier.seek(COMB_T0); combBarrier.setContact(COMB_CONTACT, 1);
+    combCaust.seek(COMB_T0); combDrift.seek(COMB_T0);
+    renderCombined(); captureAll();
+    const c = CELL_SPECS.combined;
+    const grabRoi = (r) => grabRect(c.x + r.x, c.y + r.y, r.w, r.h);
+    const on = { pool: grabRoi(C4_ROIS.pool), air: grabRoi(C4_ROIS.air), contact: grabRoi(C4_ROIS.contact), wall: grabRoi(C4_ROIS.wall) };
+    const onStats = statsRect(c.x, c.y, 960, 540);
+    // 커스틱스 OFF
+    combCaust.setEnabled(false); renderCombined(); captureAll();
+    const caustOffDiff = diffPixels(on.pool, grabRoi(C4_ROIS.pool));
+    combCaust.setEnabled(true); combCaust.seek(COMB_T0);
+    // 드리프트 OFF
+    combDrift.setEnabled(false); renderCombined(); captureAll();
+    const driftOffDiff = diffPixels(on.air, grabRoi(C4_ROIS.air));
+    combDrift.setEnabled(true); combDrift.seek(COMB_T0);
+    // 결계 접촉 OFF
+    combBarrier.clearContact(); renderCombined(); captureAll();
+    const contactOffDiff = diffPixels(on.contact, grabRoi(C4_ROIS.contact));
+    combBarrier.setContact(COMB_CONTACT, 1);
+    // 결계 OFF
+    combBarrier.setEnabled(false); renderCombined(); captureAll();
+    const barrierOffDiff = diffPixels(on.wall, grabRoi(C4_ROIS.wall));
+    combBarrier.setEnabled(true); combBarrier.seek(COMB_T0); combBarrier.setContact(COMB_CONTACT, 1);
+    renderAll(); captureAll();
+    const cpuContact = V49.barrierSampleCPU(COMB_CONTACT, COMB_T0, (() => { const s = combBarrier.getState(); return V49.normalizeArenaBarrierOptions({ preset: s.preset, radius: s.radius, height: s.height, segments: s.segments, baseColor: s.baseColor, contactColor: s.contactColor, opacity: s.opacity, hexScale: s.hexScale, lineWidth: s.lineWidth, proximityRadius: s.proximityRadius, pulseDepth: s.pulseDepth, pulseSpeed: s.pulseSpeed, edgeFade: s.edgeFade, riseDuration: s.riseDuration, contactStrength: s.contactStrength, seed: s.seed, name: s.name }); })(), COMB_CONTACT, 1, 1);
+    const cpuCaust = V49.causticSampleCPU(POOL.x, POOL.z, COMB_T0, V49.normalizeWaterCausticsOptions({ preset: 'basin', causticScale: 1.35, causticIntensity: 0.78, causticSpeed: 0.95 }));
+    return {
+      onStats, caustOffDiff, driftOffDiff, contactOffDiff, barrierOffDiff, cpuContact, cpuCaust,
+      states: { caust: combCaust.getState(), drift: combDrift.getState(), barrier: combBarrier.getState() },
+      stats: { caust: combCaust.getStats(), drift: combDrift.getStats(), barrier: combBarrier.getStats() },
+      uniforms: { contact: combBarrier.uniforms.uBarrierContact.value.toArray(), caustA: combCaust.uniforms.uCaustA.value.toArray(), driftD: combDrift.uniforms.uDriftD.value.toArray() },
+    };
+  };
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    const push = (kind, h) => {
+      const r = h.dispose(); const r2 = h.dispose();
+      out.reports.push({ kind, report: r, same: r === r2 });
+      if (r2 !== r) out.secondIdentical = false;
+      if (!r || r.disposed !== true) out.allDisposed = false;
+    };
+    push('caust_fountain', caustFountain); push('caust_puddle', caustPuddle); push('caust_basin', caustBasin);
+    push('drift_town', driftTown); push('drift_wasteland', driftWaste); push('drift_abyss', driftAbyss);
+    push('barrier_arena', barMgr);
+    push('comb_caust', combCaust); push('comb_drift', combDrift); push('comb_barrier', combBarrier);
+    out.allRestored = !keyHasMarker(caustMats.floorFountain, 'v49_water_caustics_v1') && !keyHasMarker(caustMats.floorPuddle, 'v49_water_caustics_v1')
+      && !keyHasMarker(caustMats.floorBasin, 'v49_water_caustics_v1') && !keyHasMarker(combMats.pool, 'v49_water_caustics_v1')
+      && !keyHasMarker(caustMats.base, 'v49_water_caustics_v1') && !keyHasMarker(combMats.floor, 'v49_water_caustics_v1');
+    out.pointsRemoved = driftGroups.town.children.length === 0 && driftGroups.wasteland.children.length === 0 && driftGroups.abyss.children.length === 0
+      && combDriftGroup.children.length === 0 && driftTown.getStats().disposed === true && combDrift.getStats().disposed === true;
+    out.barriersRemoved = barrierScene.children.every((ch) => ch.name !== 'v49_arena_barrier') && combScene.children.every((ch) => ch.name !== 'v49_arena_barrier')
+      && barMgr.getStats().disposed === true && combBarrier.getStats().disposed === true;
+    out.managersDisposed = [caustFountain, caustPuddle, caustBasin, driftTown, driftWaste, driftAbyss, barMgr, combCaust, combDrift, combBarrier]
+      .every((m) => m.getStats().disposed === true);
+    return out;
+  };
+  V.renderAll = renderAll;
+  V._debug = { renderer, caustFountain, caustPuddle, caustBasin, driftTown, driftWaste, driftAbyss, barMgr, combCaust, combDrift, combBarrier, caustMats, driftMats, barMats, combMats, C1_ROIS, C2_ROIS, C3_ROIS, C4_ROIS, CELL_SPECS, statsRect, diffPixels, captureAll, grabRect, renderAll, renderCausticsCell, renderDriftCell, renderBarrierCell, renderCombined, CAUST_T0, DRIFT_T0, BAR_T0, COMB_T0 };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) renderAll();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
