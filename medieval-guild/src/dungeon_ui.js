@@ -659,8 +659,11 @@ function handleAction(act, data) {
     case 'belt-use': env.dispatch({ type: 'GUILD_BELT_USE', slot: Number(data.slot) }); break;
     case 'tp-open': case 'tp-quick': closeModal(); {
       const p = engine && engine.playerPos ? engine.playerPos() : { x: 0, z: 0 };
-      if (data.type === 'tp-quick' && typeof env.toast === 'function') env.toast('🌀 타운 포탈 시전 — 1.5초 후 거점 마을로 귀환');
-      env.dispatch({ type: 'GUILD_TOWN_PORTAL', x: p.x, z: p.z });
+      if (data.type === 'tp-quick' && typeof env.toast === 'function') env.toast('🌀 타운 포탈 시전 — 발밑 푸른 마법진이 열리며 거점 마을로 귀환');
+      const go = () => env.dispatch({ type: 'GUILD_TOWN_PORTAL', x: p.x, z: p.z });
+      // v4.9 — 즉시 순간이동 대신 발밑 푸른 마법진 타운 포탈이 열린 뒤 귀환한다(엔진 없으면 즉시 폴백).
+      if (engine && typeof engine.startTownPortal === 'function' && engine.startTownPortal(go)) { renderDrawer(); break; }
+      go();
       renderDrawer();
       break;
     }

@@ -3737,7 +3737,7 @@ export function createDungeon(canvas, opts = {}) {
     else if (code === 'KeyX') onIntent({ type: 'GUILD_BELT_USE', hotkey: '2' });
     else if (code === 'KeyC') onIntent({ type: 'GUILD_BELT_USE', hotkey: '3' });
     else if (code === 'KeyV') onIntent({ type: 'GUILD_BELT_USE', hotkey: '4' });
-    else if (code === 'KeyT') { if (!cfg.isVillage) onIntent({ type: 'GUILD_TOWN_PORTAL', x: playerObj.x, z: playerObj.z }); }
+    else if (code === 'KeyT') { if (!cfg.isVillage) { const tpx = playerObj.x, tpz = playerObj.z; if (!startTownPortalFx(() => onIntent({ type: 'GUILD_TOWN_PORTAL', x: tpx, z: tpz }))) onIntent({ type: 'GUILD_TOWN_PORTAL', x: playerObj.x, z: playerObj.z }); } }
     else if (code === 'KeyB' || code === 'KeyI') onToggleInventory();
   }
   function onKeyUp(e) {
@@ -6598,6 +6598,7 @@ export function createDungeon(canvas, opts = {}) {
     lastT = now;
     frames += 1;
     V48.lastRawDt = rawDt || 0.016;
+    try { if (townPortalFx) stepTownPortalFx(dt); } catch (e) { /* noop */ }
     // Batch 4 — 실경과 타이머(물리 프레임 dt 상한과 분리 · 프리즈/숨김 탭/층 로딩 제외)
     if (rt && telemetry.active && !frozen && !died && typeof document !== 'undefined' && document.visibilityState !== 'hidden' && rawDt > 0) {
       telemetry.realAccum += rawDt;
@@ -6716,7 +6717,7 @@ export function createDungeon(canvas, opts = {}) {
   function debug() {
     return {
       active, frozen, died, floor: cfg.floor, floorId: cfg.id, theme: cfg.theme, mem: { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries },
-      townV43: { heroGlow: !!(heroGlow && heroGlow.group && heroGlow.group.visible), heroHalo: !!(heroGlow && heroGlow.halo && heroGlow.halo.visible), shadowMap: !!renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), pixelRatioCap: PIXEL_RATIO_CAP, glAntialias: !!(renderer.getContext().getContextAttributes() || {}).antialias, glPreserve: !!(renderer.getContext().getContextAttributes() || {}).preserveDrawingBuffer, rtHalfFloat: !!(composerRT && composerRT.texture && composerRT.texture.type === THREE.HalfFloatType), rtSamples: composerSamples, rtProbe, rtComplete: rtProbe === 'complete', rtProbeStatus, bloomActive: !!(composer && bloom && !basicFallback), bloomRes: bloom && bloom.renderTargetBright ? [bloom.renderTargetBright.width, bloom.renderTargetBright.height] : null, shaderFogVis: !!(shaderFx.fogGroup && shaderFx.fogGroup.visible), mistVisible: !!(villageAssets && villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible), townVisible: !!(villageAssets && villageAssets.town && villageAssets.town.group && villageAssets.town.group.visible) }, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
+      townV43: { heroGlow: !!(heroGlow && heroGlow.group && heroGlow.group.visible), heroHalo: !!(heroGlow && heroGlow.halo && heroGlow.halo.visible), shadowMap: !!renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), pixelRatioCap: PIXEL_RATIO_CAP, glAntialias: !!(renderer.getContext().getContextAttributes() || {}).antialias, glPreserve: !!(renderer.getContext().getContextAttributes() || {}).preserveDrawingBuffer, rtHalfFloat: !!(composerRT && composerRT.texture && composerRT.texture.type === THREE.HalfFloatType), rtSamples: composerSamples, rtProbe, rtComplete: rtProbe === 'complete', rtProbeStatus, bloomActive: !!(composer && bloom && !basicFallback), bloomRes: bloom && bloom.renderTargetBright ? [bloom.renderTargetBright.width, bloom.renderTargetBright.height] : null, shaderFogVis: !!(shaderFx.fogGroup && shaderFx.fogGroup.visible), mistVisible: !!(villageAssets && villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible), townVisible: !!(villageAssets && villageAssets.town && villageAssets.town.group && villageAssets.town.group.visible) }, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, townPortal: townPortalFx ? { active: true, t: +townPortalFx.t.toFixed(2), dur: townPortalFx.dur, x: +townPortalFx.x.toFixed(2), z: +townPortalFx.z.toFixed(2) } : { active: false }, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
       // Batch 3 — 2.5D 스프라이트 빌보드 · 경량 3D 물리 · AI 모험가 · 시련 계측
       sprites: { player: player.spriteKey, playerBillboard: !!player.billboard && !player.hero3d, hero3d: player.hero ? player.hero.debug() : null, allies: allies.map((a) => a.model.spriteKey), enemies: [...new Set(enemies.map((e) => e.model.spriteKey))], npcs: villageNpcs.length, aiUsers: [...new Set(aiUsers.map((u) => u.model.spriteKey))] },
       // v4.7.1 — 전 액터 3D 교체 검증: 2D 빌보드가 한 명도 남지 않았는지(spriteMesh 없는 isActor3D) + 종류별 통계
@@ -6854,10 +6855,74 @@ export function createDungeon(canvas, opts = {}) {
     };
   }
 
+  /* ── v4.9 — 타운 포탈 귀환: 발밑 푸른 마법진 이펙트 (즉시 순간이동 대신) ─────────────
+     tp-quick(상단 [마을]) · tp-open(타운 포탈 열기) · KeyT 가 api.startTownPortal(onDone)을 거쳐
+     발밑에 푸른 마법진(원형 룬·이중 링·빛기둥·포인트 라이트)을 1.35초 열고 닫힘 섬광과 함께 onDone(=GUILD_TOWN_PORTAL)을 부른다. */
+  let townPortalFx = null;
+  function disposeTownPortalFx() {
+    const f = townPortalFx; townPortalFx = null;
+    if (!f) return;
+    try {
+      fxRoot.remove(f.group);
+      for (const m of f.mats) m.dispose();
+      for (const c of f.group.children) { if (c && c.geometry && c.geometry.dispose) c.geometry.dispose(); }
+    } catch (e) { /* noop */ }
+  }
+  function stepTownPortalFx(dt) {
+    const f = townPortalFx; if (!f) return;
+    f.t += dt;
+    const u = Math.min(1, Math.max(0, f.t / f.dur));
+    const open = Math.min(1, u / 0.32);
+    const close = Math.min(1, Math.max(0, (u - 0.82) / 0.18));
+    const smooth = open * open * (3 - 2 * open);
+    const pulse = 0.86 + 0.14 * Math.sin(f.t * 18);
+    f.group.scale.setScalar(0.25 + 0.75 * smooth + 0.28 * close);
+    f.ring1.rotation.z += dt * 2.4; f.ring2.rotation.z -= dt * 3.4; f.ring3.rotation.z += dt * 1.5; f.rune.rotation.z -= dt * 0.9;
+    const baseOp = Math.min(1, open) * (1 - close);
+    f.mats[0].opacity = baseOp * 0.95 * pulse;
+    f.mats[1].opacity = baseOp * 0.9 * pulse;
+    f.mats[2].opacity = baseOp * 0.8 * pulse;
+    f.mats[3].opacity = baseOp * (0.32 + 0.28 * Math.pow(Math.sin(f.t * 9), 2)) * (1 + close * 0.9);
+    f.beam.scale.y = 0.4 + 0.6 * open + close * 1.3;
+    if (f.light) f.light.intensity = baseOp * 4.6 * (1 + close * 1.6);
+    if (!f.fired && u >= 0.97) {
+      f.fired = true;
+      const cb = f.onDone; f.onDone = null;
+      if (cb) { try { cb(); } catch (e) { /* noop */ } }
+    }
+    if (u >= 1) disposeTownPortalFx();
+  }
+  function startTownPortalFx(onDone) {
+    if (cfg.isVillage) return false;   // 마을에서는 타운 포탈 불필요 — 호출부가 즉시 귀환 처리
+    if (townPortalFx) return true;     // 이미 시전 중 — 중복 시전 무시
+    try {
+      const x = playerObj.x, z = playerObj.z;
+      const g = new THREE.Group(); g.name = 'TownPortalFx_v49';
+      g.position.set(x, 0.06, z);
+      const addMat = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const ringMat1 = addMat(0x59c8ff, 0); const ringMat2 = addMat(0xa8e8ff, 0);
+      const runeMat = addMat(0x6fd4ff, 0); const beamMat = addMat(0x59c8ff, 0);
+      if (TEX && TEX.rune) { runeMat.map = TEX.rune; runeMat.needsUpdate = true; }
+      const ring1 = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.16, 48), ringMat1); ring1.rotation.x = -Math.PI / 2; ring1.position.y = 0.02; g.add(ring1);
+      const ring3 = new THREE.Mesh(new THREE.RingGeometry(1.22, 1.31, 64), ringMat1); ring3.rotation.x = -Math.PI / 2; ring3.position.y = 0.025; g.add(ring3);
+      const ring2 = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 36), ringMat2); ring2.rotation.x = -Math.PI / 2; ring2.position.y = 0.03; g.add(ring2);
+      const rune = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 2.9), runeMat); rune.rotation.x = -Math.PI / 2; rune.position.y = 0.04; g.add(rune);
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.95, 4.6, 20, 1, true), beamMat); beam.position.y = 2.3; g.add(beam);
+      let light = null;
+      if (typeof THREE.PointLight === 'function') { light = new THREE.PointLight(0x59c8ff, 0, 12, 1.8); light.position.y = 1.7; g.add(light); }
+      fxRoot.add(g);
+      townPortalFx = { group: g, ring1, ring2, ring3, rune, beam, light, mats: [ringMat1, ringMat2, runeMat, beamMat], t: 0, dur: 1.35, x, z, fired: false, onDone: typeof onDone === 'function' ? onDone : null };
+      return true;
+    } catch (e) { townPortalFx = null; return false; }
+  }
+
   const api = {
     get active() { return active; },
     get ready() { return true; },
     enter, leave, syncState, resize, cast, dodge,
+    /** v4.9 — 타운 포탈 시전(발밑 푸른 마법진 1.35초) 후 onDone 호출. 마을/실패 시 false(호출부 즉시 폴백). */
+    startTownPortal(onDone) { return startTownPortalFx(onDone); },
+    townPortalState() { return townPortalFx ? { active: true, t: +townPortalFx.t.toFixed(2), dur: townPortalFx.dur, x: +townPortalFx.x.toFixed(2), z: +townPortalFx.z.toFixed(2) } : { active: false }; },
     debug,
     // Batch 5 — 조이스틱 미세 조작 곡선(pow(mag,1.4)): 기울인 거리에 따라 부드럽게 가속
     setMove(x, z) { let jx = clamp(+x || 0, -1, 1), jz = clamp(+z || 0, -1, 1); const m = Math.hypot(jx, jz); if (m > 1e-4) { const c = Math.pow(Math.min(1, m), 1.4) / m; jx *= c; jz *= c; } joy = { x: jx, z: jz }; },
@@ -7026,6 +7091,13 @@ export function createDungeon(canvas, opts = {}) {
     },
   };
   // v4.8.2 — 1막 완전 통합 브리지(뮤즈 BBB~GGG 56모듈 연결: 스토리 10챕터·의뢰 15종·주민 12명·성소 축복·3D 컷신 4종·아즈고라스 3페이즈·에필로그). 실패 시 조용히 폴백.
-  try { Act1BridgeV48.initAct1FullBridge({ THREE, api, camera, scene, camClamp: V48.camClamp, getHud: () => makeHudSnapshot(), getSnap: () => { const run = lastState && lastState.rpg && lastState.rpg.dungeon ? lastState.rpg.dungeon.activeRun : null; return { floor: cfg.floor, field: run && run.field != null ? run.field : null, isVillage: !!cfg.isVillage, isBoss: !!cfg.isBoss, playerX: playerObj.x, playerZ: playerObj.z, boss: boss ? { x: boss.x, z: boss.z, alive: !!boss.alive, hp: boss.hp, maxHp: boss.maxHp, hpPct: boss.maxHp ? boss.hp / boss.maxHp : 0, enraged: !!boss.enraged } : null, enemiesAlive: enemies.filter((e) => e.alive).length, frozen, runId: currentRunId }; }, setFrozen: (v) => { frozen = !!v; } }); } catch (e) { console.warn('[act1-bridge] init 실패', e); }
+  // v4.9 — 스토리 시네마틱 배우 접근(getActors): 영웅(그룹·핸들) · 보스(3D 액터) · 적 · 마을 NPC(역할=kind).
+  const getActorsV49 = () => ({
+    hero: (player && player.group) ? { group: player.group, body: player.body || null, handle: player.hero || null } : null,
+    boss: (boss && boss.model && boss.model.group) ? { group: boss.model.group, body: boss.model.body || null, model: boss.model, x: boss.x, z: boss.z, visible: !!boss.model.group.visible } : null,
+    enemies: enemies.filter((e) => e && e.alive && e.model && e.model.group).slice(0, 3).map((e) => ({ group: e.model.group, body: e.model.body || null, model: e.model, x: e.x, z: e.z })),
+    npcs: (villageNpcs || []).filter((n) => n && n.group && n.isActor3D).map((n) => ({ role: n.kind || n.role || null, kind: n.kind || null, group: n.group, body: n.body || null, model: n, x: n.x, z: n.z })),
+  });
+  try { Act1BridgeV48.initAct1FullBridge({ THREE, api, camera, scene, camClamp: V48.camClamp, getActors: getActorsV49, getHud: () => makeHudSnapshot(), getSnap: () => { const run = lastState && lastState.rpg && lastState.rpg.dungeon ? lastState.rpg.dungeon.activeRun : null; return { floor: cfg.floor, field: run && run.field != null ? run.field : null, isVillage: !!cfg.isVillage, isBoss: !!cfg.isBoss, playerX: playerObj.x, playerZ: playerObj.z, boss: boss ? { x: boss.x, z: boss.z, alive: !!boss.alive, hp: boss.hp, maxHp: boss.maxHp, hpPct: boss.maxHp ? boss.hp / boss.maxHp : 0, enraged: !!boss.enraged } : null, enemiesAlive: enemies.filter((e) => e.alive).length, frozen, runId: currentRunId }; }, setFrozen: (v) => { frozen = !!v; } }); } catch (e) { console.warn('[act1-bridge] init 실패', e); }
   return api;
 }
