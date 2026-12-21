@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   BLOCK_META, LIMITS_V49, GRADES_V49, GRADE_WEIGHTS_BP_V49, AFFIXES_V49, BASE_SHAPES_V49,
   createEquipmentAffixFactoryV49, generateEquipmentV49, validateEquipmentV49,
-  validateGradeWeightsV49, computeSilverPriceV49, serializedSizeGuardV49, listBaseShapesV49,
+  validateGradeWeightsV49, computeSilverPriceV49, serializedSizeGuardV49, listBaseShapesV49, validateEquipmentInventoryV49,
 } from '../src/rpg/equipment_affix_factory_v49.js';
 
 let passed = 0; let total = 0;
@@ -193,6 +193,17 @@ const cg = custom.generate({ seed: 'c1', grade: 'rare' });
 ok(cg.ok && cg.item.baseShapeId === 'test_blade' && custom.validateEquipment(cg.item).ok, '커스텀 팩토리 생성·검증');
 eq(custom.generate({ seed: 'c1', grade: 'rare' }).item, cg.item, '커스텀 팩토리 결정론');
 
+
+// DOT 회귀: 같은 시드·일반 leather_hood라도 레벨이 다르면 조합 ID가 달라야 한다.
+const lv1 = generateEquipmentV49({ seed: 'dot-seed', baseShapeId: 'leather_hood', grade: 'common', itemLevel: 1, instanceId: 'inst-lv1' });
+const lv30 = generateEquipmentV49({ seed: 'dot-seed', baseShapeId: 'leather_hood', grade: 'common', itemLevel: 30, instanceId: 'inst-lv30' });
+ok(lv1.ok && lv30.ok, 'DOT 레벨별 생성');
+ok(lv1.item.combinationId !== lv30.item.combinationId, 'DOT 조합 ID에 레벨 포함');
+ok(lv1.item.instanceId !== lv30.item.instanceId, 'DOT 인스턴스 ID 분리');
+ok(validateEquipmentInventoryV49([lv1.item, lv30.item]).ok, 'DOT 두 장비 함께 저장·복구 검증');
+bad(validateEquipmentInventoryV49([lv1.item, lv1.item]), 'DOT 중복 인스턴스 거부');
 console.log(`RRR1 equipment_affix_factory_v49 QA: ${passed}/${total} passed`);
+
+
 console.log(`grade distribution(2000): ${JSON.stringify(dist)}`);
 if (passed !== total) process.exit(1);

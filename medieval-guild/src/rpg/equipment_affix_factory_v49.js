@@ -433,13 +433,14 @@ export function createEquipmentAffixFactoryV49(depsRaw) {
     if (!s.ok) return s;
     const v = s.value;
     if (!isObj(v)) return fail('generate:not-object');
-    const k = strictKeys(v, ['seed', 'baseShapeId', 'grade', 'itemLevel', 'gradeWeightsBp', 'affixWeightsBp'], 'generate');
+    const k = strictKeys(v, ['seed', 'baseShapeId', 'grade', 'itemLevel', 'gradeWeightsBp', 'affixWeightsBp', 'instanceId'], 'generate');
     if (!k.ok) return k;
     let seedText;
     if (typeof v.seed === 'string' && v.seed.length > 0) seedText = v.seed;
     else if (isInt(v.seed)) seedText = String(v.seed);
     else return fail('generate:seed-required-string-or-integer');
     const itemLevel = v.itemLevel === undefined ? 1 : v.itemLevel;
+    if (v.instanceId !== undefined && (typeof v.instanceId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(v.instanceId))) return fail('generate:instanceId-invalid');
     if (!isInt(itemLevel) || itemLevel < 1 || itemLevel > LIMITS_V49.maxItemLevel) return fail('generate:itemLevel-out-of-range');
     if (v.baseShapeId !== undefined && !shapeById.has(v.baseShapeId)) return fail(`generate:unknown-baseShapeId:${String(v.baseShapeId)}`);
     if (v.grade !== undefined && !gradeById.has(v.grade)) return fail(`generate:unknown-grade:${String(v.grade)}`);
@@ -505,8 +506,11 @@ export function createEquipmentAffixFactoryV49(depsRaw) {
       itemLevel,
     });
     if (!priceRes.ok) return priceRes;
+    const combinationId = `eqc_${hashSeedString(`${seedText}|${base.id}|${grade.id}|lv${itemLevel}|${rolled.map((a) => `${a.id}:${a.valueBp}`).join(',')}`).toString(16).padStart(8, '0')}`;
     const item = {
-      id: `eq_${hashSeedString(`${seedText}|${base.id}|${grade.id}|${rolled.map((a) => `${a.id}:${a.valueBp}`).join(',')}`).toString(16).padStart(8, '0')}`,
+      id: combinationId,
+      combinationId,
+      instanceId: v.instanceId ?? `eqi_${hashSeedString(`${seedText}|${combinationId}`).toString(16).padStart(8, '0')}`,
       seed: seedText,
       baseShapeId: base.id,
       baseLabelKo: base.labelKo,
@@ -537,7 +541,7 @@ export function createEquipmentAffixFactoryV49(depsRaw) {
     if (!s.ok) return s;
     const v = s.value;
     if (!isObj(v)) return fail('equipment:not-object');
-    const ek = strictKeys(v, ['id', 'seed', 'baseShapeId', 'baseLabelKo', 'category', 'slot', 'catalogSource', 'existenceAsserted', 'grade', 'gradeLabelKo', 'itemLevel', 'prefixes', 'suffixes', 'affixCount', 'totalPowerBp', 'totalPowerCapBp', 'price', 'version'], 'equipment');
+    const ek = strictKeys(v, ['id', 'combinationId', 'instanceId', 'seed', 'baseShapeId', 'baseLabelKo', 'category', 'slot', 'catalogSource', 'existenceAsserted', 'grade', 'gradeLabelKo', 'itemLevel', 'prefixes', 'suffixes', 'affixCount', 'totalPowerBp', 'totalPowerCapBp', 'price', 'version'], 'equipment');
     if (!ek.ok) return ek;
     const base = shapeById.get(v.baseShapeId);
     if (!base) return fail(`equipment:unknown-baseShapeId:${String(v.baseShapeId)}`);
@@ -546,6 +550,8 @@ export function createEquipmentAffixFactoryV49(depsRaw) {
     const grade = gradeById.get(v.grade);
     if (!grade) return fail(`equipment:unknown-grade:${String(v.grade)}`);
     if (!isInt(v.itemLevel) || v.itemLevel < 1 || v.itemLevel > LIMITS_V49.maxItemLevel) return fail('equipment:itemLevel-out-of-range');
+    if (typeof v.instanceId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(v.instanceId)) return fail('equipment:instanceId-invalid');
+    if (v.id !== v.combinationId) return fail('equipment:id-must-equal-combinationId');
     if (!Array.isArray(v.prefixes) || !Array.isArray(v.suffixes)) return fail('equipment:prefixes-suffixes-not-array');
     if (v.prefixes.length > grade.prefixMax) return fail('equipment:prefix-count-exceeds-grade-max');
     if (v.suffixes.length > grade.suffixMax) return fail('equipment:suffix-count-exceeds-grade-max');
@@ -569,6 +575,8 @@ export function createEquipmentAffixFactoryV49(depsRaw) {
       if (entry.valueBp > cap) return fail(`equipment:affix-value-exceeds-cap:${entry.id}:${entry.valueBp}>${cap}`);
       total += entry.valueBp;
     }
+    const expectedCombinationId = `eqc_${hashSeedString(`${v.seed}|${base.id}|${grade.id}|lv${v.itemLevel}|${all.map((a) => `${a.id}:${a.valueBp}`).join(',')}`).toString(16).padStart(8, '0')}`;
+    if (v.combinationId !== expectedCombinationId) return fail('equipment:combinationId-mismatch');
     if (total !== v.totalPowerBp) return fail('equipment:totalPowerBp-mismatch');
     if (total > grade.totalPowerCapBp) return fail(`equipment:total-power-exceeds-balance-cap:${total}>${grade.totalPowerCapBp}`);
     if (v.totalPowerCapBp !== grade.totalPowerCapBp) return fail('equipment:totalPowerCapBp-mismatch');
@@ -589,12 +597,27 @@ export function createEquipmentAffixFactoryV49(depsRaw) {
     return deepFreeze({ ok: true, grade: grade.id, affixCount: all.length, totalPowerBp: total, serializedBytes: guard.bytes });
   }
 
+  function validateInventory(raw) {
+    const s = snap(raw, 'inventory');
+    if (!s.ok) return s;
+    if (!Array.isArray(s.value)) return fail('inventory:not-array');
+    const seen = new Set();
+    for (const item of s.value) {
+      const check = validateEquipment(item);
+      if (!check.ok) return check;
+      if (seen.has(item.instanceId)) return fail(`inventory:duplicate-instanceId:${item.instanceId}`);
+      seen.add(item.instanceId);
+    }
+    return deepFreeze({ ok: true, count: s.value.length, uniqueInstanceIds: seen.size });
+  }
+
   return deepFreeze({
     ok: true,
     meta: BLOCK_META,
     grades, affixes, baseShapes: shapes,
     generate,
     validateEquipment,
+    validateInventory,
     validateGradeWeights: (raw) => {
       const s = snap(raw, 'gradeWeights');
       return s.ok ? checkWeights(s.value, gv.ids, 'grade', 'gradeWeights') : s;
@@ -607,4 +630,5 @@ const defaultFactory = createEquipmentAffixFactoryV49();
 if (!defaultFactory.ok) throw new Error(`RRR1 catalog invalid: ${defaultFactory.reason}`);
 export function generateEquipmentV49(raw) { return defaultFactory.generate(raw); }
 export function validateEquipmentV49(raw) { return defaultFactory.validateEquipment(raw); }
+export function validateEquipmentInventoryV49(raw) { return defaultFactory.validateInventory(raw); }
 export function listBaseShapesV49() { return BASE_SHAPES_V49; }
