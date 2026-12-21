@@ -59,6 +59,8 @@ import * as GlbV48 from './dungeon/darkchoco_glb_loader_v48.js';
 import * as UalHeroV48 from './dungeon/ual_pbr_hero_v48.js';
 import { GLTFLoader as GLTFLoaderESM } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtilsESM from 'three/addons/utils/SkeletonUtils.js';
+// v4.8.2 — 1막 완전 통합 브리지(스토리 10챕터·의뢰 15종·주민 12명·성소 축복·3D 컷신 4종·아즈고라스 3페이즈·에필로그)
+import * as Act1BridgeV48 from './dungeon/act1_full_bridge_v48.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -6672,5 +6674,7 @@ export function createDungeon(canvas, opts = {}) {
       renderer.dispose();
     },
   };
+  // v4.8.2 — 1막 완전 통합 브리지(뮤즈 BBB~GGG 56모듈 연결: 스토리 10챕터·의뢰 15종·주민 12명·성소 축복·3D 컷신 4종·아즈고라스 3페이즈·에필로그). 실패 시 조용히 폴백.
+  try { Act1BridgeV48.initAct1FullBridge({ THREE, api, camera, scene, camClamp: V48.camClamp, getHud: () => makeHudSnapshot(), getSnap: () => { const run = lastState && lastState.rpg && lastState.rpg.dungeon ? lastState.rpg.dungeon.activeRun : null; return { floor: cfg.floor, field: run && run.field != null ? run.field : null, isVillage: !!cfg.isVillage, isBoss: !!cfg.isBoss, playerX: playerObj.x, playerZ: playerObj.z, boss: boss ? { x: boss.x, z: boss.z, alive: !!boss.alive, hp: boss.hp, maxHp: boss.maxHp, hpPct: boss.maxHp ? boss.hp / boss.maxHp : 0, enraged: !!boss.enraged } : null, enemiesAlive: enemies.filter((e) => e.alive).length, frozen, runId: currentRunId }; }, setFrozen: (v) => { frozen = !!v; } }); } catch (e) { console.warn('[act1-bridge] init 실패', e); }
   return api;
 }
