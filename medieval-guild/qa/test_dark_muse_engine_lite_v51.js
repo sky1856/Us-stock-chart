@@ -1,16 +1,21 @@
-// test_dark_muse_engine_lite_v51.js — 다크뮤즈엔진 v0.6.0 (v51 lite) QA
+// test_dark_muse_engine_lite_v51.js — 다크뮤즈엔진 v0.6.1 (v51 lite) QA
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  MODULE_ID, MODULE_VERSION, BLOCK_META,
   DARK_MUSE_LITE, LITE_LIMITS, liteHash, compileLite, planLiteIncremental, runLite, planLiteBudget,
 } from '../src/rpg/dark_muse_engine_lite_v51.js';
 
 let pass = 0;
 const t = (name, fn) => { fn(); pass += 1; console.log(`ok ${pass} - ${name}`); };
 
-t('버전·예산 상수', () => {
-  assert.equal(DARK_MUSE_LITE.version, '0.6.0');
+t('버전·예산 상수·BLOCK_META freeze', () => {
+  assert.equal(DARK_MUSE_LITE.version, '0.6.1');
+  assert.equal(MODULE_VERSION, '0.6.1');
   assert.equal(DARK_MUSE_LITE.codename, 'v51-lite');
+  assert.equal(BLOCK_META.moduleId, MODULE_ID);
+  assert.deepEqual(BLOCK_META.kinds, ['pure', 'lifecycle']);
+  assert.ok(Object.isFrozen(BLOCK_META) && Object.isFrozen(BLOCK_META.cacheScope));
   assert.ok(DARK_MUSE_LITE.excludedPacks.includes('archetype-soa'));
 });
 t('소스 크기 예산 이내 (경량화 실측)', () => {
@@ -84,6 +89,55 @@ t('위조 캐시 재계산', () => {
   const r2 = runLite(g, execs, { a: 5 }, forged);
   assert.equal(r2.outputs.a, 10);
   assert.ok(r2.computed.includes('a'));
+});
+t('DOT 반례: 같은 입력·로직만 10→20이면 캐시 재사용 금지', () => {
+  const g = compileLite([{ id: 'a' }, { id: 'b', deps: ['a'] }]);
+  const r1 = runLite(g, { a: () => 10, b: ({ deps }) => deps.a + 1 }, { a: 1 });
+  assert.equal(r1.outputs.b, 11);
+  const r2 = runLite(g, { a: () => 20, b: ({ deps }) => deps.a + 1 }, { a: 1 }, r1.cache);
+  assert.equal(r2.outputs.a, 20); assert.equal(r2.outputs.b, 21);
+  assert.deepEqual(r2.computed, ['a', 'b']); assert.deepEqual(r2.reused, []);
+});
+t('implVersion 상향: 같은 소스·클로저 변경도 재평가', () => {
+  const g = compileLite([{ id: 'a', implVersion: 1 }, { id: 'b', deps: ['a'] }]);
+  let k = 10;
+  const r1 = runLite(g, { a: { implVersion: 1, run: () => k }, b: ({ deps }) => deps.a + 1 }, {});
+  k = 20;
+  const r2 = runLite(g, { a: { implVersion: 2, run: () => k }, b: ({ deps }) => deps.a + 1 }, {}, r1.cache);
+  assert.equal(r2.outputs.b, 21); assert.deepEqual(r2.computed, ['a', 'b']);
+  const g2 = compileLite([{ id: 'a', implVersion: 2 }, { id: 'b', deps: ['a'] }]);
+  const r3 = runLite(g2, { a: () => 20, b: ({ deps }) => deps.a + 1 }, {}, r1.cache);
+  assert.equal(r3.outputs.b, 21); assert.ok(r3.computed.includes('a'));
+});
+t('schemaVersion 상향: 해당 노드 재평가, 출력 같으면 하위 cutoff', () => {
+  const mk = (s) => compileLite([{ id: 'a', schemaVersion: s }, { id: 'b', deps: ['a'] }]);
+  const exec = { a: () => 10, b: ({ deps }) => deps.a + 1 };
+  const r1 = runLite(mk(1), exec, {});
+  const r2 = runLite(mk(2), exec, {}, r1.cache);
+  assert.deepEqual(r2.computed, ['a']); assert.deepEqual(r2.reused, ['b']);
+  assert.equal(r2.cache.a.scope.schemaVersion, '2');
+});
+t('scope 없는 구 캐시는 재사용하지 않음', () => {
+  const g = compileLite([{ id: 'a' }]);
+  const r1 = runLite(g, { a: () => 10 }, { a: 1 });
+  const legacy = structuredClone(r1.cache); delete legacy.a.scope;
+  const r2 = runLite(g, { a: () => 10 }, { a: 1 }, legacy);
+  assert.deepEqual(r2.computed, ['a']); assert.equal(r2.outputs.a, 10);
+});
+t('kind lifecycle·충돌/불량 버전·주입 불일치 fail-closed', () => {
+  let runs = 0;
+  const g = compileLite([{ id: 'a', kind: 'lifecycle' }]);
+  const exec = { a: () => { runs += 1; return 1; } };
+  const r1 = runLite(g, exec, {});
+  runLite(g, exec, {}, r1.cache);
+  assert.equal(runs, 2);
+  assert.equal(compileLite([{ id: 'a', kind: 'pure', effect: 'effect' }]).ok, false);
+  assert.equal(compileLite([{ id: 'a', implVersion: 'bad version!' }]).ok, false);
+  assert.equal(compileLite([{ id: 'a', bogus: 1 }]).ok, false);
+  const gp = compileLite([{ id: 'a', blockId: 'blk_a' }]);
+  assert.equal(runLite(gp, { a: { blockId: 'other', run: () => 1 } }, {}).reason, 'executor-mismatch');
+  assert.equal(runLite(gp, { a: { kind: 'lifecycle', run: () => 1 } }, {}).reason, 'executor-mismatch');
+  assert.equal(runLite(gp, { a: { implVersion: 'bad version!', run: () => 1 } }, {}).ok, false);
 });
 t('실행기 누락·throw·불량 출력 fail-closed', () => {
   const g = compileLite(nodes);
