@@ -53,4 +53,24 @@ t('save roundtrip rejects garbage', () => {
   assert.equal(deserializeSave('{"silver":-1}'), null);
   assert.equal(serializeSave({ silver: Number.MAX_VALUE }), null);
 });
+t('save capacity checked before success', () => { // 닷 7897941194
+  const full = Array.from({ length: 1000 }, (_, i) => 'r' + i);
+  for (const state of [
+    { records: full }, { claimedReceiptIds: full },
+    { silver: Number.MAX_SAFE_INTEGER }, { xp: Number.MAX_SAFE_INTEGER },
+    { silver: Number.MAX_SAFE_INTEGER - 1499 }, { xp: Number.MAX_SAFE_INTEGER - 2999 },
+    // 부분 상태 정합화도 상한 초과면 성공 반환 금지
+    { records: [ACT1_BOSS_DEFEAT_RECORD], claimedReceiptIds: full },
+  ]) {
+    const r = planAct1BossDefeat({ bossId: 'azgorath', runId: 'r', state });
+    assert.equal(r.ok, false); assert.equal(r.reason, 'save-capacity');
+    assert.equal(r.silver, 0); assert.equal(r.xp, 0);
+  }
+  // 정확히 들어가는 경계는 성공 + 직렬화 가능
+  const fit = planAct1BossDefeat({ bossId: 'azgorath', runId: 'r', state: {
+    records: full.slice(0, 999), claimedReceiptIds: full.slice(0, 999),
+    silver: Number.MAX_SAFE_INTEGER - 1500, xp: Number.MAX_SAFE_INTEGER - 3000 } });
+  assert.equal(fit.ok, true); assert.ok(serializeSave(fit.nextState));
+  assert.deepEqual(deserializeSave(serializeSave(fit.nextState)), fit.nextState);
+});
 console.log(`QA ${pass} pass, 0 fail`);

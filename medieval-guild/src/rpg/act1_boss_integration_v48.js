@@ -61,21 +61,25 @@ export function planAct1BossDefeat(input) {
   const v = validateSaveState(s.state ?? {});
   if (!v.ok) return { ok: false, reason: v.reason, silver: 0, xp: 0 };
   const receiptId = `act1_boss_defeat:${canonical}`; // runId 무관 고정키: 새 run으로 우회 불가
+  // 성공 반환 전 저장 가능 여부 검사: 장부 상한(1000) 초과·잔액 안전정수 초과면
+  // ok:true인데 serializeSave가 null이 되는 상태를 만들지 않는다 (닷 7897941194).
+  const checked = (result) => validateSaveState(result.nextState).ok ? result
+    : { ok: false, reason: 'save-capacity', canonicalId: canonical, silver: 0, xp: 0 };
   const already = v.records.includes(ACT1_BOSS_DEFEAT_RECORD) || v.claimedReceiptIds.includes(receiptId);
   if (already) {
     // 기록만 있고 영수증이 없는 부분 상태도 재지급 없이 정합화만 제안
-    return { ok: true, duplicate: true, canonicalId: canonical, record: ACT1_BOSS_DEFEAT_RECORD,
+    return checked({ ok: true, duplicate: true, canonicalId: canonical, record: ACT1_BOSS_DEFEAT_RECORD,
       receiptId, silver: 0, xp: 0,
       nextState: { records: [...new Set([...v.records, ACT1_BOSS_DEFEAT_RECORD])],
         claimedReceiptIds: [...new Set([...v.claimedReceiptIds, receiptId])], silver: v.silver, xp: v.xp },
-      atomicSave: ['records', 'claimedReceiptIds', 'silver', 'xp'] };
+      atomicSave: ['records', 'claimedReceiptIds', 'silver', 'xp'] });
   }
-  return { ok: true, duplicate: false, canonicalId: canonical, record: ACT1_BOSS_DEFEAT_RECORD,
+  return checked({ ok: true, duplicate: false, canonicalId: canonical, record: ACT1_BOSS_DEFEAT_RECORD,
     receiptId, silver: REWARD.silver, xp: REWARD.xp,
     nextState: { records: [...v.records, ACT1_BOSS_DEFEAT_RECORD],
       claimedReceiptIds: [...v.claimedReceiptIds, receiptId],
       silver: v.silver + REWARD.silver, xp: v.xp + REWARD.xp },
-    atomicSave: ['records', 'claimedReceiptIds', 'silver', 'xp'] };
+    atomicSave: ['records', 'claimedReceiptIds', 'silver', 'xp'] });
 }
 // 소비자 게이트: #298 해금/#305 전설 드롭/#307 패턴 완료는 같은 기록으로만 열린다.
 export function planAct1BossConsumer(input) {
