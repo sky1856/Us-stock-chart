@@ -491,8 +491,12 @@ function buildShieldV2(ctx) {
     }
   }
 
-  /* v48 카이트 실드와 같은 행렬로 왼팔(전완 중앙)에 부착 */
-  const Mx = new THREE.Matrix4().makeBasis(V(0, 0, 1), V(1, 0, 0), V(0, 1, 0));
+  /* 왼팔(전완 중앙)에 부착 — 상하 반전 보정(180° in-plane).
+   *  · 바인드 포즈(T포즈)에서 왼팔은 +X 로 뻗어 있고, 팔을 내린 Idle 포즈에서는 +X 가 아래(-Y)로 회전한다.
+   *  · v48 카이트 실드와 같은 행렬(로컬 +Y → 모델 +X)을 그대로 쓰면 방패의 윗변(넓은 쪽)이 아래로,
+   *    뾰족한 끝이 위로 뒤집혀 선다 → 로컬 X·Y 축을 180° 반전(로컬 X→모델 -Z, 로컬 Y→모델 -X, 로컬 Z(정면)→모델 +Y 유지)
+   *    해서 Idle 포즈에서 뾰족한 끝은 아래, 넓고 둥근 윗변은 위를 향하고 정면은 바깥(+X)을 보게 한다. */
+  const Mx = new THREE.Matrix4().makeBasis(V(0, 0, -1), V(-1, 0, 0), V(0, 1, 0));
   Mx.setPosition(0.585, L.e[1] + 0.082, L.e[2] - 0.02);
   for (const it of items) it.geo.applyMatrix4(Mx);
 

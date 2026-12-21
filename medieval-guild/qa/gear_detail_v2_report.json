@@ -3,7 +3,7 @@
  "checks": [],
  "errors": [],
  "errorsCount": 0,
- "bootSec": 11.12,
+ "bootSec": 183.02,
  "gl": {
   "rev": "147",
   "webgl2": true,
@@ -11,16 +11,16 @@
   "toneMapping": 4
  },
  "compare": {
-  "path": "/workspace/downloads/gear-detail-v2-compare.png",
+  "path": "/workspace/downloads/gear-detail-v2-compare-fixed.png",
   "ok": true,
   "exists": true,
-  "bytes": 2281078
+  "bytes": 2264031
  },
  "closeup": {
-  "path": "/workspace/downloads/gear-detail-v2-closeup.png",
+  "path": "/workspace/downloads/gear-detail-v2-closeup-fixed.png",
   "ok": true,
   "exists": true,
-  "bytes": 2956208
+  "bytes": 2989041
  },
  "contract": {
   "ok": true,
@@ -175,7 +175,7 @@
   },
   "consoleErrors": []
  },
- "shots": 3,
+ "shots": 2,
  "meta": {
   "clips": 46,
   "ual": "ual_standard.glb"
