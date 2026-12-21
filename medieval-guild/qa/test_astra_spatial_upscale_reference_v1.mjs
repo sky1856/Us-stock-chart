@@ -16,4 +16,14 @@ for(let j=0;j<500;j++){
  const flat=[rand(),rand(),rand()],f=sample({corners:Array(4).fill(flat),x,y,sharpen:1});
  assert.deepEqual(f,flat);
 }
-console.log('2007 assertions passed');
+const gray=v=>[v,v,v];
+for(let i=0;i<=100;i++)for(const edgeStrength of [0,1])for(const sharpen of [0,.5,1]){
+ const y=i/100;
+ const a=sample({corners:[0,.2,0,.8].map(gray),x:1,y,edgeStrength,sharpen});
+ const b=sample({corners:[.2,.2,.8,.8].map(gray),x:0,y,edgeStrength,sharpen});
+ assert.deepEqual(a,b);
+ const c=sample({corners:[0,0,.2,.8].map(gray),x:y,y:1,edgeStrength,sharpen});
+ const d=sample({corners:[.2,.8,.3,.9].map(gray),x:y,y:0,edgeStrength,sharpen});
+ assert.deepEqual(c,d);
+}
+console.log('3219 assertions passed');
