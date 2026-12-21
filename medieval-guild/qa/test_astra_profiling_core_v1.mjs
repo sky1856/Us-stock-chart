@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {createProfiler} from '../src/dungeon/astra_profiling_core_v1.mjs';
+let t=0;
+const p=createProfiler({capacity:4,budgetMs:10,maxLabels:2,clock:()=>t});
+for(const n of [1,2,3,20,30])p.record('frame',n);
+assert.deepEqual(p.snapshot(),[{label:'frame',count:4,p50:3,p95:30,p99:30,max:30,overBudget:2}]);
+assert.equal(p.measure('work',()=>{t+=5;return 42}),42);
+assert.equal(p.snapshot()[1].max,5);
+assert.throws(()=>p.record('extra',1),RangeError);
+assert.throws(()=>p.record('frame',NaN),TypeError);
+assert.throws(()=>p.record('frame',-1),TypeError);
+assert.throws(()=>p.measure('work',()=>{t--;return 0}),TypeError);
+assert.throws(()=>createProfiler({capacity:0}),TypeError);
+p.reset();assert.deepEqual(p.snapshot(),[]);
+console.log('9 assertions passed');
