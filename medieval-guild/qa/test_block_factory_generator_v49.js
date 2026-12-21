@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
+  BLOCK_META, MODULE_ID, MODULE_VERSION,
   validateBlueprint, generateBlockModule, generateBatch, describeFactory,
 } from '../src/rpg/block_factory_generator_v49.js';
+import * as engine from '../src/rpg/block_assembly_engine_v49.js';
 
 let pass = 0;
 const t = (name, fn) => { fn(); pass += 1; console.log(`ok ${pass} - ${name}`); };
@@ -44,11 +47,13 @@ t('설계도 검증', () => {
 });
 
 t('조립형은 찍기 전 바인딩 검증', () => {
-  assert.equal(validateBlueprint(assemblyBp).ok, true);
+  assert.equal(validateBlueprint(assemblyBp, engine).ok, true);
   assert.equal(validateBlueprint({
     ...assemblyBp,
-    steps: [{ step: 'x', block: 'no_such_block', bind: {} }],
-  }).ok, false);
+    steps: [{ step: 'xx', block: 'no_such_block', bind: {} }],
+  }, engine).ok, false);
+  // deps 주입 없이는 조립형 fail-closed (직접 import 금지 규격).
+  assert.equal(validateBlueprint(assemblyBp).reason, 'deps-missing');
 });
 
 t('결정론: 같은 설계도는 같은 파일', () => {
@@ -62,12 +67,12 @@ t('결정론: 같은 설계도는 같은 파일', () => {
 });
 
 t('배치 all-or-nothing·중복 거부', () => {
-  const batch = generateBatch([catalogBp, rewardBp, assemblyBp]);
+  const batch = generateBatch([catalogBp, rewardBp, assemblyBp], engine);
   assert.equal(batch.ok, true);
   assert.equal(batch.count, 3);
   assert.equal(batch.files.length, 6);
-  assert.equal(generateBatch([catalogBp, catalogBp]).ok, false);
-  assert.equal(generateBatch([catalogBp, { ...rewardBp, silverAmount: -1 }]).ok, false);
+  assert.equal(generateBatch([catalogBp, catalogBp], engine).ok, false);
+  assert.equal(generateBatch([catalogBp, { ...rewardBp, silverAmount: -1 }], engine).ok, false);
   assert.equal(generateBatch([]).ok, false);
 });
 
@@ -107,7 +112,7 @@ mkdirSync(join(root, 'medieval-guild/qa'), { recursive: true });
 for (const name of ['common_module_core_v49.js', 'block_assembly_engine_v49.js']) {
   copyFileSync(join(here, '../src/rpg', name), join(root, 'medieval-guild/src/rpg', name));
 }
-const batch = generateBatch([catalogBp, rewardBp, assemblyBp]);
+const batch = generateBatch([catalogBp, rewardBp, assemblyBp], engine);
 for (const file of batch.files) writeFileSync(join(root, file.path), file.content);
 
 await ta('찍힌 카탈로그 모듈 실행', async () => {
@@ -136,12 +141,85 @@ await ta('찍힌 보상 모듈: 중복 paid 0·소수 정밀도 보존', async (
 
 await ta('찍힌 조립 모듈 실행·중복 지급 0', async () => {
   const mod = await import(pathToFileURL(join(root, 'medieval-guild/src/rpg/sample_reward_assembly_v49.js')).href);
-  assert.equal(mod.plan().ok, true);
-  const first = mod.run({ event_id: 'evt_9' }, { silver: 10, receiptIds: [] });
+  assert.equal(mod.plan().reason, 'deps-missing');
+  assert.equal(mod.plan(engine).ok, true);
+  const first = mod.run({ event_id: 'evt_9' }, { silver: 10, receiptIds: [] }, engine);
   assert.equal(first.ok, true);
   assert.equal(first.silver, 40);
-  const again = mod.run({ event_id: 'evt_9' }, { silver: first.silver, receiptIds: first.receiptIds });
+  const again = mod.run({ event_id: 'evt_9' }, { silver: first.silver, receiptIds: first.receiptIds }, engine);
   assert.equal(again.silver, 40);
+  assert.equal(again.outputs.pay.paid, 0);
+});
+
+t('CHOCO 규격: 공장 BLOCK_META', () => {
+  assert.equal(MODULE_ID, 'block_factory_generator');
+  assert.equal(MODULE_VERSION, 49);
+  assert.equal(Object.isFrozen(BLOCK_META), true);
+  assert.deepEqual([...BLOCK_META.deps], ['common_module_core']);
+});
+
+// DOT #449 반례: 옛 런타임에서는 조립 템플릿이 287.20896 잔액을
+// wallet-shape로 거부하고 중복 시 paid:10이 나갔다. 공용 경로를 고친 뒤
+// 카탈로그·보상·조립 템플릿에 같은 잔액·재시도 계약을 적용한다.
+await ta('공통 계약: 카탈로그 조회 잔액 불변', async () => {
+  const mod = await import(pathToFileURL(join(root, 'medieval-guild/src/rpg/sample_torch_catalog_v49.js')).href);
+  const r = mod.planLookup({ id: 'torch_oak', silverText: '287.20896' });
+  assert.equal(r.ok, true);
+  assert.equal(r.paid, 0);
+  assert.equal(r.silverText, '287.20896');
+  assert.equal(mod.planLookup({ id: 'torch_oak', silverText: '287.20896', silverDelta: 10 }).ok, false);
+});
+
+await ta('공통 계약: 보상 템플릿 287.20896·중복 paid 0·저장 실패 재시도', async () => {
+  const mod = await import(pathToFileURL(join(root, 'medieval-guild/src/rpg/sample_boss_reward_v49.js')).href);
+  const records = ['boss_defeat:blood_lord'];
+  const first = mod.planClaim({ silverText: '287.20896', receiptIds: [], records, eventId: 'evt_contract' });
+  assert.equal(first.ok, true);
+  assert.equal(first.nextSilverText, '407.20896');
+  const retry = mod.planClaim({ silverText: '287.20896', receiptIds: [], records, eventId: 'evt_contract' });
+  assert.deepEqual(retry.commit, first.commit);
+  const saved = JSON.parse(JSON.stringify({ silverText: first.commit.silverText, receiptIds: first.commit.receiptIds }));
+  const again = mod.planClaim({ ...saved, records, eventId: 'evt_contract' });
+  assert.equal(again.duplicate, true);
+  assert.equal(again.paid, 0);
+  assert.equal(again.nextSilverText, '407.20896');
+});
+
+await ta('공통 계약: 조립 템플릿 287.20896 수용·중복 paid 0 (paid:10 반례)', async () => {
+  const bp10 = {
+    id: 'contract_reward_assembly', labelKo: '계약 보상 조립', kind: 'assembly',
+    steps: [{ step: 'pay', block: 'silver_reward', bind: { amount: { value: 10 }, event_id: '$input.event_id' } }],
+  };
+  const generated = generateBlockModule(bp10, engine);
+  assert.equal(generated.ok, true);
+  for (const file of generated.files) writeFileSync(join(root, file.path), file.content);
+  const mod = await import(pathToFileURL(join(root, 'medieval-guild/src/rpg/contract_reward_assembly_v49.js')).href);
+  const first = mod.run({ event_id: 'evt_contract' }, { silverText: '287.20896', receiptIds: [] }, engine);
+  assert.equal(first.ok, true);
+  assert.equal(first.silverText, '297.20896');
+  assert.equal(first.outputs.pay.paid, 10);
+  const retry = mod.run({ event_id: 'evt_contract' }, { silverText: '287.20896', receiptIds: [] }, engine);
+  assert.deepEqual(retry.commit, first.commit);
+  const saved = JSON.parse(JSON.stringify({ silverText: first.commit.silverText, receiptIds: first.commit.receiptIds }));
+  const again = mod.run({ event_id: 'evt_contract' }, saved, engine);
+  assert.equal(again.silverText, '297.20896');
+  assert.equal(again.outputs.pay.paid, 0);
+  assert.equal(again.outputs.pay.requested, 10);
+  // 생명주기 래퍼도 같은 계약 + dispose 누수 0.
+  const life = mod.createAssembly(engine).block;
+  assert.equal(life.init({}).ok, true);
+  assert.equal(life.init({}).already, true);
+  const viaLife = life.update({ input: { event_id: 'evt_life' }, context: { silverText: '287.20896', receiptIds: [] } });
+  assert.equal(viaLife.silverText, '297.20896');
+  assert.equal(life.dispose().ok, true);
+  assert.equal(life.resourceCount(), 0);
+});
+
+await ta('찍힌 모듈 QA 3종 실제 실행', async () => {
+  for (const name of ['sample_torch_catalog_v49', 'sample_boss_reward_v49', 'sample_reward_assembly_v49', 'contract_reward_assembly_v49']) {
+    const out = execFileSync(process.execPath, [join(root, 'medieval-guild/qa', `test_${name}.js`)], { encoding: 'utf8' });
+    assert.match(out, /PASS \d+/);
+  }
 });
 
 console.log(`PASS ${pass}`);
