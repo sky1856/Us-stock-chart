@@ -8,6 +8,8 @@ import { rpgOf, xpProgress } from './rpg/progression.js';
 import * as GuildModules from './dungeon/guild_modules.js';
 import { silverInt } from './format.js';
 import { skillIconSvg } from './dungeon/skill_icons.js';
+// ⚔️ 가방(장비) 3D 회전 영웅 뷰어 v2 — 실제 3D 영웅(hero3d_v43) + 6.5~7등신 비율 리거 + v4.6 자체 화염·오라 셰이더
+import { createEquipViewer3D } from './dungeon/equip_viewer_3d.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const GRADE_LABEL = Rules.GRADE_LABEL;
@@ -59,6 +61,10 @@ let cutsceneSeen = new Set();
 let currentRunId = null;
 let victoryTimer = null;
 let victoryAway = false; // 승리 정산 모달에서 [전리품 누르기]로 가방을 열었을 때 — 가방을 닫으면 정산 모달로 복귀한다.
+// ⚔️ 가방 3D 영웅 뷰어 — 드로어(장비 탭)가 열려 있는 동안만 구동하는 단일 인스턴스(재렌더 시 캔버스만 새 자리에 재부착).
+let bagHeroViewer = null;
+let bagHeroHost = null;
+let bagHeroSyncRaf = 0;
 // 3단계 카메라 줌(1x 근접 · 2x 표준 · 3x 광각). 기본 2x(표준) — localStorage 에 선택을 기억한다.
 const ZOOM_KEY = 'dg.camZoomLevel';
 const ZOOM_LABELS = { 1: '근접', 2: '표준', 3: '광각' };
@@ -140,9 +146,9 @@ export function initDungeon(opts) {
   if (!engine) return null;
   if (engine.setCameraZoom) engine.setCameraZoom(camZoomLevel);
   updateZoomBtn();
-  window.addEventListener('resize', () => { if (isOpen()) { engine.resize(); updateRotateGuide(); } });
-  window.addEventListener('orientationchange', () => { updateRotateGuide(); setTimeout(() => { if (isOpen()) { engine.resize(); updateRotateGuide(); } }, 140); setTimeout(() => { if (isOpen()) { engine.resize(); updateRotateGuide(); } }, 420); });
-  try { if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { updateRotateGuide(); if (isOpen()) engine.resize(); }); } catch (e) { /* */ }
+  window.addEventListener('resize', () => { if (isOpen()) { engine.resize(); updateRotateGuide(); } scheduleBagHeroSync(); });
+  window.addEventListener('orientationchange', () => { updateRotateGuide(); scheduleBagHeroSync(); setTimeout(() => { if (isOpen()) { engine.resize(); updateRotateGuide(); } scheduleBagHeroSync(); }, 140); setTimeout(() => { if (isOpen()) { engine.resize(); updateRotateGuide(); } scheduleBagHeroSync(); }, 420); });
+  try { if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { updateRotateGuide(); if (isOpen()) engine.resize(); scheduleBagHeroSync(); }); } catch (e) { /* */ }
   try { const mqO = window.matchMedia('(orientation: portrait)'); if (mqO && mqO.addEventListener) mqO.addEventListener('change', () => { updateRotateGuide(); if (isOpen()) engine.resize(); }); } catch (e) { /* */ }
   document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) tryLockLandscape(); updateRotateGuide(); });
   wireInputs();
@@ -1301,6 +1307,7 @@ function closeDrawer() {
   drawer = null;
   drawerOpenedToken++;
   drawerOpenedPulse = false;
+  stopBagHeroView();
   els.drawer.hidden = true;
   els.drawer.innerHTML = '';
   syncTopActive();
@@ -1340,6 +1347,62 @@ function renderDrawer() {
     </div>
     <div class="dg-dr-body">${body}</div>`;
   if (typeof updateTutorialUi === 'function') updateTutorialUi();
+  if (drawer.tab === 'equip') scheduleBagHeroSync(); else stopBagHeroView();
+}
+
+/* ── ⚔️ 가방 3D 영웅 뷰어 — 2D 종이인형(img.dg-hero-sprite) 자리를 대체한다 ──
+ *  · 실제 3D 영웅(hero3d_v43) + 6.5~7등신 비율(hero_proportions_v48) + v4.6 화염·오라(darkchoco_vfx_v46).
+ *  · 드로어가 다시 그려질 때마다 캔버스를 새 .dg-hero-view 자리에 옮기고 장착 장비를 즉시 반영한다.
+ *  · 탭을 닫거나 다른 탭으로 가면 정지(RAF/렌더 중단), 다시 열면 재개 — dispose 는 엔진 종료 시. */
+function bagGearSnapshot(st, dg) {
+  const inv = Array.isArray(dg.inventory) ? dg.inventory : [];
+  const byUid = new Map(inv.map((it) => [it.uid, it]));
+  const gear = {};
+  for (const slot of ['weapon', 'helmet', 'armor', 'gloves', 'ring', 'boots']) {
+    const uid = dg.equipped ? dg.equipped[slot] : null;
+    const inst = uid ? byUid.get(uid) : null;
+    const g = inst ? Rules.gearOfInstance(inst) : null;
+    gear[slot] = g ? { id: g.id, grade: g.grade, name: g.name } : null;
+  }
+  return gear;
+}
+export function getBagHeroViewer() { return bagHeroViewer; }
+function stopBagHeroView() { if (bagHeroViewer) { try { bagHeroViewer.stop(); } catch (e) { /* noop */ } } }
+function syncBagHeroView() {
+  bagHeroSyncRaf = 0;
+  const host = drawer && drawer.tab === 'equip' && els.drawer && !els.drawer.hidden ? els.drawer.querySelector('.dg-hero-view') : null;
+  if (!host) { stopBagHeroView(); return null; }
+  const st = s(); const dg = st.rpg.dungeon;
+  const rect = host.getBoundingClientRect();
+  const w = Math.max(120, Math.round(rect.width || host.clientWidth || 220));
+  const h = Math.max(140, Math.round(rect.height || host.clientHeight || 260));
+  let v = bagHeroViewer;
+  if (!v) {
+    try {
+      v = createEquipViewer3D({ container: host, width: w, height: h, autoRotate: true, initialYaw: 0.48, maxPixelRatio: 2 });
+    } catch (e) {
+      console.warn('[bag-hero-3d] 3D 영웅 뷰어 생성 실패', e);
+      host.classList.add('failed');
+      return null;
+    }
+    bagHeroViewer = v; bagHeroHost = host;
+  } else if (v.canvas.parentNode !== host) {
+    host.appendChild(v.canvas);
+    v.resize(w, h);
+    bagHeroHost = host;
+  } else {
+    const d = v.debug();
+    if (Math.abs(d.sizes.cssW - w) > 1 || Math.abs(d.sizes.cssH - h) > 1) v.resize(w, h);
+  }
+  try {
+    v.applyBagLoadout({ cls: Rules.heroClassOf(st), gender: Rules.heroGenderOf(st), gear: bagGearSnapshot(st, dg) });
+    v.start();
+  } catch (e) { console.warn('[bag-hero-3d] 장비 반영 실패', e); }
+  return v;
+}
+function scheduleBagHeroSync() {
+  if (bagHeroSyncRaf) return;
+  bagHeroSyncRaf = requestAnimationFrame(() => { try { syncBagHeroView(); } catch (e) { bagHeroSyncRaf = 0; } });
 }
 
 function statLine(label, v, suffix = '') { return `<span><em>${label}</em><b>${v}${suffix}</b></span>`; }
@@ -1380,7 +1443,6 @@ function equipTab(st, dg) {
   };
   const heroCls = Rules.heroClassOf(st);
   const heroG = Rules.heroGenderOf(st) === 'F' ? '-f' : '';
-  const heroPort = './assets/sprites/sprite-' + heroCls + heroG + '.png';
   const curArmorGrade = (() => { const aUid = dg.equipped.armor || dg.equipped.weapon; const ai = aUid ? byUid.get(aUid) : null; const ag = ai ? Rules.gearOfInstance(ai) : null; return ag ? ag.grade : 'common'; })();
   const cells = [];
   for (let i = 0; i < 24; i++) {
@@ -1499,13 +1561,12 @@ function equipTab(st, dg) {
       <div class="dg-bag3col">
         <div class="dg-bag-hero" aria-label="현재 착용 장비">
           <div class="dg-hero-stage grade-${curArmorGrade}">
-            <span class="dg-hero-aura" aria-hidden="true"></span>
-            <img class="dg-hero-sprite" src="${heroPort}" alt="${esc(Rules.HERO_CLASSES[heroCls].name)} 전신">
+            <div class="dg-hero-view" aria-label="${esc(Rules.HERO_CLASSES[heroCls].name)} 3D 영웅 — 드래그해 360° 회전"></div>
             <div class="dg-hero-col left">${slotBtn('weapon')}${slotBtn('ring')}</div>
             <div class="dg-hero-col right">${slotBtn('helmet')}${slotBtn('armor')}</div>
             <div class="dg-hero-row">${slotBtn('gloves')}${slotBtn('boots')}</div>
           </div>
-          <p class="dg-hero-cap">${esc(Rules.HERO_CLASSES[heroCls].name)} · ${heroG ? '여성' : '남성'} — 지금 착용한 6부위</p>
+          <p class="dg-hero-cap">${esc(Rules.HERO_CLASSES[heroCls].name)} · ${heroG ? '여성' : '남성'} — 지금 착용한 6부위 · 드래그 360° 회전</p>
         </div>
         <div class="dg-bag-mid">
           <h4 class="dg-bag-h">가방 <span>${inv.length}/24 · 강화석 ${dg.stones}${matTxt ? ' · ' + esc(matTxt) : ''}</span></h4>
