@@ -13,7 +13,7 @@ export function createProfiler({capacity=240,budgetMs=16.667,maxLabels=64,clock=
     try { start=clock(); } catch { /* clock unavailable */ }
     try { return fn(); }
     finally {
-      try { if(Number.isFinite(start))record(label,clock()-start); }
+      try { if(Number.isFinite(start)){const end=clock();if(Number.isFinite(end))record(label,end-start);} }
       catch { /* diagnostics must not interfere with game work */ }
     }
   }
