@@ -18,33 +18,47 @@ export const LIMITS = Object.freeze({ layers: 128, flags: 128, elements: 1024 })
 
 // kind: pure = input->return planning; lifecycle = holds resources, needs
 // init/update/dispose; doc = specification only, nothing to run.
-const L = (id, version, pr, kind, deps, flag) => Object.freeze({
-  id, version, pr, kind, deps: Object.freeze(deps), flag,
+// DOT fix (7916782803): id/version below are the ACTUAL exports at each
+// PR head (checked 2026-12-22), not invented semvers. exportVersion is
+// the raw exported value (number 49 for #438/#442/#449, string else,
+// null where the module exports no MODULE_ID/MODULE_VERSION); version is
+// its bridge-normalized "major.minor.patch" form (49 -> '49.0.0'), which
+// is what the #471 bridge validateModuleContract requires.
+const L = (id, version, pr, kind, deps, flag, exportId, exportVersion) => Object.freeze({
+  id, version, pr, kind, deps: Object.freeze(deps), flag, exportId, exportVersion,
 });
 export const UNIFIED_MANIFEST = Object.freeze([
-  L('common_module_core', '0.1.0', 438, 'pure', [], 'core'),
-  L('block_assembly_engine', '0.2.0', 442, 'pure', ['common_module_core'], 'assembly'),
-  L('block_engine_spec', '0.2.0', 447, 'doc', ['common_module_core', 'block_assembly_engine'], 'spec'),
-  L('block_factory_generator', '0.2.0', 449, 'pure', ['common_module_core', 'block_assembly_engine'], 'factory'),
-  L('dark_muse_engine_v50', '0.3.0', 451, 'pure', ['common_module_core'], 'dag'),
-  L('dark_muse_engine_v49', '0.4.0', 452, 'pure', ['common_module_core', 'block_assembly_engine', 'block_factory_generator'], 'innovation'),
-  L('dark_muse_engine_automation', '0.5.0', 453, 'pure', ['block_factory_generator'], 'automation'),
-  L('dark_muse_engine_lite', '0.6.0', 455, 'pure', [], 'lite'),
-  L('dark_muse_neuro', '0.7.0', 456, 'pure', ['common_module_core'], 'neuro'),
-  L('dark_muse_quantum', '0.7.0', 457, 'pure', [], 'quantum'),
-  L('dark_muse_theory', '0.7.0', 458, 'pure', ['common_module_core'], 'theory'),
-  L('dark_muse_security', '0.8.0', 459, 'pure', [], 'security'),
-  L('dark_muse_blockchain', '0.9.0', 461, 'pure', ['common_module_core'], 'ledger'),
-  L('dark_muse_3d_design', '1.0.0', 463, 'pure', [], 'design3d'),
-  L('dark_muse_devsupport', '1.1.0', 464, 'pure', [], 'devsupport'),
-  L('dark_muse_frame', '1.2.0', 466, 'pure', [], 'frame'),
-  L('dark_muse_feedback', '1.3.0', 465, 'pure', [], 'feedback'),
-  L('dark_muse_ai', '1.4.0', 470, 'pure', [], 'ai'),
-  L('dark_muse_save_sync', '1.5.0', 468, 'pure', ['common_module_core'], 'save'),
-  L('dark_muse_accessibility', '1.6.0', 469, 'pure', [], 'a11y'),
-  L('dark_muse_quality_gate', '1.7.0', 467, 'pure', [], 'quality'),
-  L('dark_muse_unified', '1.8.0', 0, 'pure', ['common_module_core'], 'unified'),
+  L('common_module_core', '49.0.0', 438, 'pure', [], 'core', 'common_module_core', 49),
+  L('block_assembly_engine', '49.0.0', 442, 'pure', ['common_module_core'], 'assembly', 'block_assembly_engine', 49),
+  L('block_engine_spec', '49.0.0', 447, 'doc', ['common_module_core', 'block_assembly_engine'], 'spec', null, null),
+  L('block_factory_generator', '49.0.0', 449, 'pure', ['common_module_core', 'block_assembly_engine'], 'factory', 'block_factory_generator', 49),
+  L('dark_muse_engine_v50', '0.3.1', 451, 'pure', ['common_module_core'], 'dag', 'dark_muse_engine_v50', '0.3.1'),
+  L('dark_muse_engine_v49', '49.2.1', 452, 'pure', ['common_module_core', 'block_assembly_engine', 'block_factory_generator'], 'innovation', 'dark_muse_engine_v49', '49.2.1'),
+  L('dark_muse_engine_automation_v50', '0.5.2', 453, 'pure', ['block_factory_generator'], 'automation', 'dark_muse_engine_automation_v50', '0.5.2'),
+  L('dark_muse_engine_lite_v51', '0.6.1', 455, 'pure', [], 'lite', 'dark_muse_engine_lite_v51', '0.6.1'),
+  L('dark_muse_neuro', '0.7.0', 456, 'pure', ['common_module_core'], 'neuro', null, '0.7.0'),
+  L('dark_muse_quantum', '0.7.0', 457, 'pure', [], 'quantum', null, '0.7.0'),
+  L('dark_muse_theory', '0.7.0', 458, 'pure', ['common_module_core'], 'theory', null, '0.7.0'),
+  L('dark_muse_security', '0.8.0', 459, 'pure', [], 'security', null, '0.8.0'),
+  L('dark_muse_blockchain', '0.9.0', 461, 'pure', ['common_module_core'], 'ledger', null, '0.9.0'),
+  L('dark_muse_3d_design', '1.0.0', 463, 'pure', [], 'design3d', 'dark_muse_3d_design', '1.0.0'),
+  L('dark_muse_devsupport_v49', '1.1.0', 464, 'pure', [], 'devsupport', 'dark_muse_devsupport_v49', '1.1.0'),
+  L('dark_muse_frame', '1.2.0', 466, 'pure', [], 'frame', 'dark_muse_frame', '1.2.0'),
+  L('dark_muse_feedback', '1.3.0', 465, 'pure', [], 'feedback', 'dark_muse_feedback', '1.3.0'),
+  L('dark_muse_ai', '1.4.0', 470, 'pure', [], 'ai', 'dark_muse_ai', '1.4.0'),
+  L('dark_muse_save_sync_v49', '1.5.0', 468, 'pure', ['common_module_core'], 'save', 'dark_muse_save_sync_v49', '1.5.0'),
+  L('dark_muse_accessibility', '1.6.0', 469, 'pure', [], 'a11y', 'dark_muse_accessibility', '1.6.0'),
+  L('dark_muse_quality_gate', '1.7.0', 467, 'pure', [], 'quality', 'dark_muse_quality_gate', '1.7.0'),
+  L('dark_muse_unified', '1.8.0', 472, 'pure', ['common_module_core'], 'unified', 'dark_muse_unified', '1.8.0'),
 ]);
+
+// Raw exported version -> bridge semver string. Integer 49 -> '49.0.0';
+// 'x.y.z' passes through; anything else is null (fail-closed upstream).
+export function normalizeExportVersion(v) {
+  if (Number.isSafeInteger(v) && v >= 0) return `${v}.0.0`;
+  if (typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v)) return v;
+  return null;
+}
 
 const BAD_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/;
@@ -91,7 +105,7 @@ function readManifest(input) {
   const layers = [];
   for (const e of raw) {
     if (!e || typeof e !== 'object') return null;
-    const { id, version, pr, kind, deps, flag } = e;
+    const { id, version, pr, kind, deps, flag, exportId, exportVersion } = e;
     if (typeof id !== 'string' || !ID_RE.test(id)) return null;
     if (typeof version !== 'string' || !VER_RE.test(version)) return null;
     if (!Number.isSafeInteger(pr) || pr < 0 || pr > 1000000) return null;
@@ -99,7 +113,20 @@ function readManifest(input) {
     if (typeof flag !== 'string' || !ID_RE.test(flag)) return null;
     if (!Array.isArray(deps) || deps.length > LIMITS.layers) return null;
     for (const d of deps) if (typeof d !== 'string' || !ID_RE.test(d)) return null;
-    layers.push(Object.freeze({ id, version, pr, kind, deps: Object.freeze([...deps]), flag }));
+    // exportId/exportVersion are optional for caller-supplied manifests,
+    // but when present they must agree with id/version (actual-export
+    // contract): exportId is the real MODULE_ID or null, and the raw
+    // exportVersion must normalize to exactly `version`.
+    const hasExport = exportId !== undefined || exportVersion !== undefined;
+    if (hasExport) {
+      if (exportId !== null && exportId !== id) return null;
+      if (exportVersion !== null && normalizeExportVersion(exportVersion) !== version) return null;
+    }
+    layers.push(Object.freeze({
+      id, version, pr, kind, deps: Object.freeze([...deps]), flag,
+      exportId: hasExport ? exportId : id,
+      exportVersion: hasExport ? exportVersion : version,
+    }));
   }
   return Object.freeze(layers);
 }
@@ -226,11 +253,84 @@ export function checkVersionCompat(providedInput, flagsInput, manifestInput) {
     const want = byId.get(id).version;
     const got = provided[id];
     if (got === undefined) problems.push(`missing:${id}`);
-    else if (got !== want) problems.push(`version:${id} want ${want} got ${String(got)}`);
+    // Provided values are raw exports: 49 and '49.0.0' are the same.
+    else if (normalizeExportVersion(got) !== want) problems.push(`version:${id} want ${want} got ${String(got)}`);
   }
   for (const id of Object.keys(provided)) if (!byId.has(id)) problems.push(`unknown:${id}`);
   if (problems.length) return fail('version-incompatible', { problems: Object.freeze(problems) });
   return ok({ checked: act.active.length, engineVersion: ENGINE_VERSION });
+}
+
+// Bridge adapters (DOT 7916782803): the #471 bridge
+// (darkchoco_dust_hitstop_bridge_v49, createMuseBlockBridge) requires
+// every registered block to carry a string "major.minor.patch"
+// MODULE_VERSION plus init/update/dispose functions, pure blocks
+// included. Raw pure modules (e.g. common core exporting version 49,
+// no lifecycle) cannot register as-is, so wrap them here. The adapter
+// is fail-closed: bad meta/impl returns {ok:false,reason}, never a
+// half-valid def. dispose is idempotent and update after dispose
+// returns a fail-closed result instead of running the block.
+const BRIDGE_ID_RE = /^[a-z][a-z0-9_]*$/;
+function readBlockMeta(meta) {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
+  const idD = Object.getOwnPropertyDescriptor(meta, 'id');
+  const verD = Object.getOwnPropertyDescriptor(meta, 'version');
+  const kindD = Object.getOwnPropertyDescriptor(meta, 'kind');
+  if (!idD || !('value' in idD) || !verD || !('value' in verD)) return null;
+  const id = idD.value;
+  const version = normalizeExportVersion(verD.value);
+  const kind = kindD && 'value' in kindD ? kindD.value : undefined;
+  if (typeof id !== 'string' || id.length > 64 || !BRIDGE_ID_RE.test(id)) return null;
+  if (!version) return null;
+  return { id, version, kind };
+}
+export function adaptPureBlock(meta, updateFn) {
+  const m = readBlockMeta(meta);
+  if (!m || (m.kind !== undefined && m.kind !== 'pure')) return fail('block-meta-shape');
+  if (typeof updateFn !== 'function') return fail('block-update-missing');
+  let disposed = false;
+  const def = Object.freeze({
+    MODULE_ID: m.id, MODULE_VERSION: m.version, kind: 'pure',
+    init: () => Object.freeze({}),
+    update: (dt, snapshot) => (disposed
+      ? Object.freeze({ ok: false, reason: 'disposed', payout: 0 })
+      : updateFn(dt, snapshot)),
+    dispose: () => { disposed = true; },
+  });
+  return ok({ def });
+}
+export function adaptLifecycleBlock(meta, impl) {
+  const m = readBlockMeta(meta);
+  if (!m || (m.kind !== undefined && m.kind !== 'lifecycle')) return fail('block-meta-shape');
+  if (!impl || typeof impl !== 'object') return fail('block-impl-shape');
+  for (const fn of ['init', 'update', 'dispose']) {
+    const d = Object.getOwnPropertyDescriptor(impl, fn);
+    if (!d || !('value' in d) || typeof d.value !== 'function') return fail(`block-${fn}-missing`);
+  }
+  let disposed = false;
+  const def = Object.freeze({
+    MODULE_ID: m.id, MODULE_VERSION: m.version, kind: 'lifecycle',
+    init: ctx => impl.init(ctx),
+    update: (dt, state) => (disposed
+      ? Object.freeze({ ok: false, reason: 'disposed', payout: 0 })
+      : impl.update(dt, state)),
+    dispose: () => { if (!disposed) { disposed = true; impl.dispose(); } },
+  });
+  return ok({ def });
+}
+// Manifest layer -> bridge def, using the layer's actual export id /
+// raw export version. Doc layers and layers without an export id need
+// an explicit id override; otherwise fail closed.
+export function planBridgeDef(layerId, impl, manifestInput) {
+  const layers = readManifest(manifestInput);
+  if (!layers) return fail('manifest-shape');
+  const layer = layers.find(l => l.id === layerId);
+  if (!layer) return fail('layer-unknown');
+  if (layer.kind === 'doc') return fail('layer-doc');
+  const meta = { id: layer.exportId ?? layer.id, version: layer.exportVersion ?? layer.version, kind: layer.kind };
+  return layer.kind === 'lifecycle'
+    ? adaptLifecycleBlock(meta, impl)
+    : adaptPureBlock(meta, impl);
 }
 
 // DarkChoco v4.9 bridge connection points: where the unified engine plugs

@@ -4,6 +4,7 @@ import {
   ENGINE_VERSION, BLOCK_META, UNIFIED_MANIFEST, BRIDGE_POINTS,
   detectConflicts, validateManifest, planActivation, planInitShutdown,
   checkVersionCompat, bridgePoints, planMergeOrder, unifiedStatus,
+  normalizeExportVersion, adaptPureBlock, adaptLifecycleBlock, planBridgeDef,
 } from '../src/rpg/dark_muse_unified_v49.js';
 
 let n = 0;
@@ -139,6 +140,131 @@ t('unified status', () => {
 t('deterministic repeat', () => {
   assert.deepEqual(planActivation(['quality', 'ai']), planActivation(['quality', 'ai']));
   assert.deepEqual(planMergeOrder(), planMergeOrder());
+});
+
+t('manifest matches actual exports (DOT 7916782803)', () => {
+  const byId = new Map(UNIFIED_MANIFEST.map(l => [l.id, l]));
+  // Raw exports at fixed PR heads: core/assembly/factory export number 49.
+  assert.equal(byId.get('common_module_core').exportVersion, 49);
+  assert.equal(byId.get('common_module_core').version, '49.0.0');
+  assert.equal(byId.get('dark_muse_engine_v50').version, '0.3.1');
+  assert.equal(byId.get('dark_muse_engine_v49').version, '49.2.1');
+  assert.equal(byId.get('dark_muse_engine_automation_v50').exportId, 'dark_muse_engine_automation_v50');
+  assert.equal(byId.get('dark_muse_engine_lite_v51').version, '0.6.1');
+  assert.equal(byId.get('dark_muse_devsupport_v49').version, '1.1.0');
+  assert.equal(byId.get('dark_muse_save_sync_v49').version, '1.5.0');
+  assert.equal(byId.get('dark_muse_unified').pr, 472);
+  for (const l of UNIFIED_MANIFEST) {
+    if (l.exportVersion !== null)
+      assert.equal(normalizeExportVersion(l.exportVersion), l.version, l.id);
+    if (l.exportId !== null) assert.equal(l.exportId, l.id);
+  }
+  assert.equal(normalizeExportVersion(49), '49.0.0');
+  assert.equal(normalizeExportVersion('1.2.3'), '1.2.3');
+  assert.equal(normalizeExportVersion('49'), null);
+  assert.equal(normalizeExportVersion(-1), null);
+});
+t('version compat accepts raw export values', () => {
+  const provided = Object.fromEntries(
+    UNIFIED_MANIFEST.filter(l => l.kind !== 'doc').map(l => [l.id, l.exportVersion ?? l.version]));
+  assert.equal(provided.common_module_core, 49); // raw number export
+  assert.equal(checkVersionCompat(provided).ok, true);
+  assert.equal(checkVersionCompat({ ...provided, common_module_core: '0.1.0' }).ok, false);
+});
+t('bridge adapters fail closed on bad meta/impl', () => {
+  assert.equal(adaptPureBlock({ id: 'x', version: 49 }, null).ok, false);
+  assert.equal(adaptPureBlock({ id: 'Bad Id', version: 49 }, () => ({})).ok, false);
+  assert.equal(adaptPureBlock({ id: 'x', version: '49' }, () => ({})).ok, false);
+  assert.equal(adaptLifecycleBlock({ id: 'x', version: '1.0.0' }, { init() {}, update() {} }).ok, false);
+  assert.equal(planBridgeDef('block_engine_spec', () => ({})).ok, false);
+  assert.equal(planBridgeDef('ghost', () => ({})).ok, false);
+});
+
+// Integration: register a pure block (raw version 49, like the common
+// core) and a lifecycle block through the adapters into the actual
+// #471 bridge when its file is present in the repo; until that PR
+// merges, use a contract-faithful harness replicating
+// validateModuleContract/createMuseBlockBridge semantics from
+// darkchoco_dust_hitstop_bridge_v49.js @5e1198c (string semver +
+// init/update/dispose required for every block, duplicate id rejected,
+// dispose exactly once / bridge dispose idempotent).
+function bridgeHarness() {
+  const blocks = new Map(); let disposed = false; let inited = false;
+  const validate = def => {
+    for (const k of ['MODULE_ID', 'MODULE_VERSION', 'kind', 'init', 'update', 'dispose'])
+      if (!(k in def)) throw new TypeError(`missing ${k}`);
+    if (!/^[a-z][a-z0-9_]*$/.test(def.MODULE_ID)) throw new TypeError('bad id');
+    if (!/^\d+\.\d+\.\d+$/.test(def.MODULE_VERSION)) throw new TypeError('bad version');
+    if (def.kind !== 'pure' && def.kind !== 'lifecycle') throw new TypeError('bad kind');
+    for (const fn of ['init', 'update', 'dispose'])
+      if (typeof def[fn] !== 'function') throw new TypeError(`bad ${fn}`);
+  };
+  return {
+    register(def) {
+      if (disposed) throw new Error('disposed bridge');
+      validate(def);
+      if (blocks.has(def.MODULE_ID)) throw new Error('duplicate');
+      const rec = { def, state: undefined, inited: false, disposed: false };
+      blocks.set(def.MODULE_ID, rec);
+      if (inited) { rec.state = def.init({}) ?? {}; rec.inited = true; }
+      return Object.freeze({ ok: true, moduleId: def.MODULE_ID, kind: def.kind, version: def.MODULE_VERSION });
+    },
+    init(ctx = {}) {
+      if (inited) return Object.freeze({ ok: true, initialized: true, blocks: blocks.size });
+      inited = true;
+      for (const rec of blocks.values()) if (!rec.inited) { rec.state = rec.def.init(ctx) ?? {}; rec.inited = true; }
+      return Object.freeze({ ok: true, initialized: true, blocks: blocks.size });
+    },
+    update(dt, state = {}) {
+      if (!inited) this.init();
+      const results = {};
+      for (const rec of blocks.values())
+        results[rec.def.MODULE_ID] = rec.def.kind === 'pure'
+          ? rec.def.update(dt, Object.freeze({ frame: 1, time: dt, dt, seed: 0, input: Object.freeze({ ...state }) }))
+          : rec.def.update(dt, rec.state);
+      return Object.freeze({ ok: true, results: Object.freeze(results), ran: blocks.size });
+    },
+    list: () => [...blocks.values()].map(r => ({ moduleId: r.def.MODULE_ID, kind: r.def.kind, version: r.def.MODULE_VERSION })),
+    dispose() {
+      if (disposed) return Object.freeze({ disposed: true, blocks: 0 });
+      disposed = true; let count = 0;
+      for (const rec of blocks.values()) if (!rec.disposed) { rec.disposed = true; rec.def.dispose(); count++; }
+      return Object.freeze({ disposed: true, blocks: count });
+    },
+  };
+}
+let bridge = null; let bridgeSource = 'contract-harness(#471@5e1198c)';
+try {
+  const mod = await import('../src/dungeon/darkchoco_dust_hitstop_bridge_v49.js');
+  bridge = mod.createMuseBlockBridge();
+  bridgeSource = 'actual-bridge-file';
+} catch { bridge = bridgeHarness(); }
+
+t(`pure+lifecycle adapters register on bridge (${bridgeSource})`, () => {
+  const pure = planBridgeDef('common_module_core', (dt, snap) => ({ ok: true, dt, echo: snap.input?.echo ?? snap.echo ?? null, payout: 0 }));
+  assert.equal(pure.ok, true);
+  assert.equal(pure.def.MODULE_VERSION, '49.0.0'); // raw 49 normalized
+  assert.equal(pure.def.kind, 'pure');
+  let lifeDisposed = 0;
+  const life = adaptLifecycleBlock(
+    { id: 'dark_muse_test_lifecycle', version: '1.0.0', kind: 'lifecycle' },
+    { init: () => ({ ticks: 0 }), update: (dt, st) => ({ ok: true, ticks: ++st.ticks, payout: 0 }), dispose: () => { lifeDisposed++; } });
+  assert.equal(life.ok, true);
+  assert.equal(bridge.register(pure.def).ok, true);
+  assert.equal(bridge.register(life.def).ok, true);
+  assert.throws(() => bridge.register(pure.def)); // duplicate id
+  assert.throws(() => bridge.register({ MODULE_ID: 'raw_core', MODULE_VERSION: 49, kind: 'pure', init() {}, update() {}, dispose() {} }));
+  bridge.init({});
+  const r = bridge.update(0.016, { echo: 'hi' });
+  assert.equal(r.ok, true);
+  assert.equal(r.results.common_module_core.echo, 'hi');
+  assert.equal(r.results.dark_muse_test_lifecycle.ticks, 1);
+  const d1 = bridge.dispose();
+  assert.equal(d1.disposed, true);
+  assert.equal(lifeDisposed, 1);
+  bridge.dispose(); // idempotent
+  assert.equal(lifeDisposed, 1);
+  assert.equal(pure.def.update(0.016, {}).ok, false); // after dispose
 });
 
 console.log(`\n${n}/${n} PASS`);
