@@ -121,6 +121,16 @@ export function validateCatalog(input = ELITE_AFFIXES) {
   return { ok: true, count: seen.size };
 }
 
+// Canonical scaled power for an affix at a spawn level: +2% per level above
+// the gate, capped at +40%. Spawn and trigger share this single formula so a
+// trigger can never fall back to the unscaled base power.
+export function scaledPowerPct(affixId, level) {
+  const spec = typeof affixId === 'string' ? BY_ID.get(affixId) : undefined;
+  if (!spec || !isInt(level, spec.minLevel, MAX_LEVEL)) return null;
+  const scalePct = Math.min(140, 100 + (level - spec.minLevel) * 2);
+  return Math.round(spec.powerPct * scalePct) / 100;
+}
+
 export function getAffix(id) {
   if (typeof id !== 'string') return null;
   return BY_ID.get(id) ?? null;
@@ -151,12 +161,10 @@ export function planEliteSpawn(input) {
       if (seen.has(other)) return { ok: false, reason: 'affix-incompatible', pair: [other, id] };
     }
     seen.add(id);
-    // Deterministic scaling: +2% power per level above the gate, capped at +40%.
-    const scalePct = Math.min(140, 100 + (s.level - spec.minLevel) * 2);
     affixes.push({
       id: spec.id, nameKo: spec.nameKo, element: spec.element,
       cooldownSec: spec.cooldownSec, radiusM: spec.radiusM, durationSec: spec.durationSec,
-      powerPct: Math.round(spec.powerPct * scalePct) / 100,
+      powerPct: scaledPowerPct(spec.id, s.level),
       counterplayKo: spec.counterplayKo,
     });
   }
@@ -167,8 +175,45 @@ export function planEliteSpawn(input) {
   };
 }
 
+// Resolve the power a trigger must use from its spawn context. The caller
+// passes the spawned affix object from planEliteSpawn (preferred) and/or the
+// spawn level; both must agree with the canonical scaling. Without spawn
+// context there is no silent fallback to base power: fail closed.
+function resolveTriggerPower(s, spec) {
+  const hasLevel = 'level' in s;
+  const hasSpawned = 'spawnedAffix' in s;
+  if (!hasLevel && !hasSpawned) return { ok: false, reason: 'spawn-context-missing' };
+  let levelPower = null;
+  if (hasLevel) {
+    levelPower = scaledPowerPct(spec.id, s.level);
+    if (levelPower === null) return { ok: false, reason: 'spawn-level-range' };
+  }
+  if (!hasSpawned) return { ok: true, powerPct: levelPower };
+  const a = s.spawnedAffix;
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return { ok: false, reason: 'spawned-affix-shape' };
+  const want = ['id', 'nameKo', 'element', 'cooldownSec', 'radiusM', 'durationSec', 'powerPct', 'counterplayKo'].sort();
+  const keys = Object.keys(a).sort();
+  if (keys.length !== want.length || keys.some((k, i) => k !== want[i])) return { ok: false, reason: 'spawned-affix-fields' };
+  if (a.id !== spec.id || a.nameKo !== spec.nameKo || a.element !== spec.element ||
+      a.cooldownSec !== spec.cooldownSec || a.radiusM !== spec.radiusM ||
+      a.durationSec !== spec.durationSec || a.counterplayKo !== spec.counterplayKo) {
+    return { ok: false, reason: 'spawned-affix-spec' };
+  }
+  // Spawned power must be a canonical scaled value for some legal spawn level,
+  // and exactly the scaled value when the spawn level is also supplied.
+  let canonical = false;
+  for (let lv = spec.minLevel; lv <= MAX_LEVEL; lv++) {
+    if (scaledPowerPct(spec.id, lv) === a.powerPct) { canonical = true; break; }
+  }
+  if (!canonical) return { ok: false, reason: 'spawned-power-invalid' };
+  if (levelPower !== null && a.powerPct !== levelPower) return { ok: false, reason: 'spawned-power-mismatch' };
+  return { ok: true, powerPct: a.powerPct };
+}
+
 // Plan one affix trigger. Cooldown and range are checked; a trigger inside
-// cooldown or out of range never fires. No reward is minted here.
+// cooldown or out of range never fires. No reward is minted here. The
+// trigger power is the spawn-confirmed scaled power (see resolveTriggerPower),
+// never the unscaled base value.
 export function planAffixTrigger(input) {
   const s = snapshot(input);
   if (!s || Array.isArray(s)) return { ok: false, reason: 'trigger-shape' };
@@ -179,6 +224,8 @@ export function planAffixTrigger(input) {
   if (s.lastTriggerSec !== null && s.lastTriggerSec > s.nowSec) return { ok: false, reason: 'time-order' };
   if (!isNum(s.distanceM, 0, 100)) return { ok: false, reason: 'distance-range' };
   if (s.targetAlive !== true) return { ok: false, reason: 'target-not-alive' };
+  const power = resolveTriggerPower(s, spec);
+  if (!power.ok) return power;
   const nextAvailableSec = s.lastTriggerSec === null ? 0 : s.lastTriggerSec + spec.cooldownSec;
   if (s.nowSec < nextAvailableSec) {
     return { ok: false, reason: 'cooldown', nextAvailableSec, remainingSec: Math.round((nextAvailableSec - s.nowSec) * 1000) / 1000 };
@@ -189,7 +236,7 @@ export function planAffixTrigger(input) {
   }
   return {
     ok: true, affixId: spec.id, nameKo: spec.nameKo, element: spec.element,
-    powerPct: spec.powerPct, radiusM: spec.radiusM, durationSec: spec.durationSec,
+    powerPct: power.powerPct, radiusM: spec.radiusM, durationSec: spec.durationSec,
     counterplayKo: spec.counterplayKo,
     nextAvailableSec: s.nowSec + spec.cooldownSec,
     verification: VERIFICATION_LEVELS.MODULE_QA,
