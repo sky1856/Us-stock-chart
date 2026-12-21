@@ -2853,7 +2853,8 @@ export function createDungeon(canvas, opts = {}) {
       playerLight.color.setHex(0xffd2a0); playerLight.distance = 16; playerLight.intensity = 2.35;
       scene.fog.color.setHex(0xa4d2ea); scene.fog.density = 0.0024;
       scene.background.setHex(0x8fc2e8);
-      bloomCtl.strength = 0.58; bloomCtl.radius = 0.5; bloomCtl.threshold = 0.72;
+      // v4.8.2 — 마을 등불 주변 하얀 뿌옇 번짐 제거: 임계 0.72→0.86, 강도·반경 축소(따뜻한 호박 불빛 코어만 남게)
+      bloomCtl.strength = 0.40; bloomCtl.radius = 0.34; bloomCtl.threshold = 0.86;
       // 화면 전체를 덮던 Batch 4 볼류메트릭 안개 2장은 마을에서 끈다 — 원경 성벽 안개는 plaza 모듈이 얇게 담당
       if (shaderFx.fogGroup) shaderFx.fogGroup.visible = false;
       // 마을은 그림자 캐스터가 없어 shadowMap 패스를 끈다(필드에서 켜 둔 상태가 넘어오는 것도 정리)

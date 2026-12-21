@@ -527,7 +527,7 @@ const CSS = `
 .a1v48-toast.on{opacity:1;}
 @media (max-width:1180px){ .a1v48-chip{left:10px;bottom:132px;width:214px;} }
 @media (max-width:960px),(max-height:560px),(pointer:coarse){
-  .a1v48-chip{left:auto;right:6px;top:96px;bottom:auto;width:118px;padding:4px 6px 5px;gap:2px;border-left-width:1px;border-right:2px solid #c9a54a;}
+  .a1v48-chip{left:auto;right:6px;top:128px;bottom:auto;width:112px;padding:4px 6px 5px;gap:2px;border-left-width:1px;border-right:2px solid #c9a54a;}
   .a1v48-chip-k{font-size:7px;letter-spacing:.06em;}
   .a1v48-chip-t{font-size:9.5px;}
   .a1v48-chip-o{font-size:8px;flex-direction:column;gap:1px;}

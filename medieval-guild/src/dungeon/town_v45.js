@@ -367,16 +367,16 @@ export function createLargeTown(opts = {}) {
 
     // own 재질(캔버스/단색)
     tentDark: ownMat({ name: 'v48_tentDark', color: 0x150f0a, roughness: 1.0, metalness: 0.0 }),
-    coal: ownMat({ name: 'v48_coal', color: 0x2a1206, emissive: 0xff5a12, emissiveIntensity: 2.2, roughness: 0.9, metalness: 0.0 }),
-    forgeGlow: ownBasic({ name: 'v48_forgeGlow', color: 0xff8a2a, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })
+    coal: ownMat({ name: 'v48_coal', color: 0x2a1206, emissive: 0xff6a1a, emissiveIntensity: 1.25, roughness: 0.9, metalness: 0.0 }),
+    forgeGlow: ownBasic({ name: 'v48_forgeGlow', color: 0xff8a2a, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })
   };
   // 창문 불빛 3종 — 호박색 납유리(창틀 내장) 를 발광 맵으로
   const winMats = [];
   for (let v = 0; v < 3; v++) {
     const wt = ownedCanvasTexture(ardenWindowCanvas(v), true);
     wt.wrapS = wt.wrapT = THREE.ClampToEdgeWrapping;
-    const base = [2.05, 1.78, 1.55][v];
-    const wm = ownMat({ name: 'v48_window_' + v, map: wt, emissiveMap: wt, emissive: 0xffffff, emissiveIntensity: base, roughness: 0.5, metalness: 0.0, color: 0xffffff });
+    const base = [1.12, 0.98, 0.86][v]; // v4.8.2 — 블룸 임계 아래로: 창문 주변 하얀 번짐 제거
+    const wm = ownMat({ name: 'v48_window_' + v, map: wt, emissiveMap: wt, emissive: 0xffd49a, emissiveIntensity: base, roughness: 0.5, metalness: 0.0, color: 0xffffff });
     wm.userData.winBase = base;
     winMats.push(wm);
   }
@@ -389,18 +389,22 @@ export function createLargeTown(opts = {}) {
   M.shrubLeaf = ownMat({ name: 'v48_shrubLeaf', map: shrubTex, alphaTest: 0.40, side: THREE.DoubleSide, roughness: 0.92, metalness: 0.0, color: 0x77856c });
   const signTex = ownedCanvasTexture(ardenSignCanvas(), true); signTex.wrapS = signTex.wrapT = THREE.ClampToEdgeWrapping;
   M.signboard = ownMat({ name: 'v48_signboard', map: signTex, roughness: 0.8, metalness: 0.0, color: 0xffffff, emissive: 0x2a1a08, emissiveMap: signTex, emissiveIntensity: 0.35 });
-  const lampGlassMat = ownMat({ name: 'v48_lampGlass', color: 0xffd08a, emissive: 0xffb04a, emissiveIntensity: 2.6, roughness: 0.3, metalness: 0.0 });
+  // v4.8.2 — 등갓 유리: 하얗게 뭉개지지 않는 호박빛 유리(발광 1.15) + 안쪽 불꽃 심지 코어를 따로 둔다
+  const lampGlassMat = ownMat({ name: 'v48_lampGlass', color: 0xffb85e, emissive: 0xff8f24, emissiveIntensity: 1.15, roughness: 0.3, metalness: 0.0 });
   M.lampGlass = lampGlassMat;
+  M.lampCore = ownMat({ name: 'v48_lampCore', color: 0xffd58a, emissive: 0xffa030, emissiveIntensity: 1.35, roughness: 0.5, metalness: 0.0 });
   const flameTex = ownedCanvasTexture(flameCardCanvas(), true);
-  const flameMatA = ownBasic({ name: 'v48_flameA', map: flameTex, color: 0xffb45a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-  const flameMatB = ownBasic({ name: 'v48_flameB', map: flameTex, color: 0xff8228, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const flameMatA = ownBasic({ name: 'v48_flameA', map: flameTex, color: 0xff9a36, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const flameMatB = ownBasic({ name: 'v48_flameB', map: flameTex, color: 0xff6418, transparent: true, opacity: 0.70, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
   M.flameA = flameMatA; M.flameB = flameMatB;
   // 글로우 스프라이트(창 호박빛 · 가로등 금빛 · 포탈/분수 푸른빛 · 원경 안개)
-  const glowTex = ownedCanvasTexture(radialGlowCanvas(128), true);
-  const glowWarmMat = ownSpriteMat({ name: 'v48_glowWarm', map: glowTex, color: 0xffb45a, transparent: true, opacity: 0.46, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const glowGoldMat = ownSpriteMat({ name: 'v48_glowGold', map: glowTex, color: 0xffca7a, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const glowBlueMat = ownSpriteMat({ name: 'v48_glowBlue', map: glowTex, color: 0x86c8ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const glowForgeMat = ownSpriteMat({ name: 'v48_glowForge', map: glowTex, color: 0xff7a22, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  // v4.8.2 — 등불 글로우: 흰 코어가 없던 호박색 방사 그라디언트로 교체 + 강도/반경 대폭 축소(하얀 뿌옇 빛 제거)
+  const AMBER_GLOW_STOPS = [[0, 'rgba(255,206,120,0.85)'], [0.30, 'rgba(255,156,62,0.50)'], [0.64, 'rgba(255,104,26,0.12)'], [1, 'rgba(255,80,0,0)']];
+  const glowTex = ownedCanvasTexture(radialGlowCanvas(128, AMBER_GLOW_STOPS), true);
+  const glowWarmMat = ownSpriteMat({ name: 'v48_glowWarm', map: glowTex, color: 0xffa040, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const glowGoldMat = ownSpriteMat({ name: 'v48_glowGold', map: glowTex, color: 0xffb35c, transparent: true, opacity: 0.17, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const glowBlueMat = ownSpriteMat({ name: 'v48_glowBlue', map: glowTex, color: 0x86c8ff, transparent: true, opacity: 0.30, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const glowForgeMat = ownSpriteMat({ name: 'v48_glowForge', map: glowTex, color: 0xff8428, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   const hazeMat = ownSpriteMat({ name: 'v48_haze', map: glowTex, color: 0xa8cce8, transparent: true, opacity: 0.085, depthWrite: false, toneMapped: false });
   const smokeTex = ownedCanvasTexture(smokePuffCanvas(128, 133), true);
   const smokeMat = ownSpriteMat({ name: 'v48_smoke', map: smokeTex, color: 0x9aa4b8, transparent: true, opacity: 0.30, depthWrite: false });
@@ -608,7 +612,8 @@ export function createLargeTown(opts = {}) {
     pa.add('iron', xf(place(G_box(0.055, 0.055, 0.44, { tile: 1.2 }), 0, 0, 0.22)), '벽등 아암');
     pa.add('iron', xf(place(G_box(0.04, 0.18, 0.04, { tile: 1.2 }), 0, -0.10, 0.42)), '벽등 걸이');
     pa.add('iron', xf(place(G_cyl(0.14, 0.10, 0.07, 6, { tile: 1.2 }), 0, -0.215, 0.42)), '벽등 등갓');
-    pa.add('lampGlass', xf(place(G_cyl(0.085, 0.105, 0.24, 6, { tile: 0.3 }), 0, -0.36, 0.42)), '벽등 호박 불빛');
+    pa.add('lampGlass', xf(place(G_cyl(0.085, 0.105, 0.24, 6, { tile: 0.3 }), 0, -0.36, 0.42)), '벽등 호박 등 유리');
+    pa.add('lampCore', xf(place(G_cyl(0.034, 0.05, 0.13, 5, { tile: 0.2 }), 0, -0.37, 0.42)), '벽등 불꽃 심지');
     pa.add('iron', xf(place(G_coneUp(0.13, 0.12, 6), 0, -0.17, 0.42)), '벽등 꼭지');
   }
   function G_coneUp(r, h, seg) { const g = new THREE.ConeGeometry(r, h, seg); return g; }
@@ -964,9 +969,9 @@ export function createLargeTown(opts = {}) {
     buildInto(pa, hg, 'TownBld_' + def.id);
 
     // 창문·랜턴 호박빛 헤일로(로컬 좌표)
-    addLocalGlows(hg, glowPts, isSmithy ? glowForgeMat : glowGoldMat, isTavern ? 2.3 : 1.7, windowSprites, 0.4);
+    addLocalGlows(hg, glowPts, isSmithy ? glowForgeMat : glowGoldMat, isTavern ? 1.25 : 1.0, windowSprites, 0.4);
     // 주점 현수 간판 호박빛 점광(은은한 글자빛)
-    if (isTavern) addLocalGlows(hg, [[doorX + 1.95, baseH + 1.82, d / 2 + 0.98, 1.24]], glowGoldMat, 1.24, windowSprites, 1.4);
+    if (isTavern) addLocalGlows(hg, [[doorX + 1.95, baseH + 1.82, d / 2 + 0.98, 0.85]], glowGoldMat, 0.85, windowSprites, 1.4);
     return hg;
   }
 
@@ -1037,8 +1042,8 @@ export function createLargeTown(opts = {}) {
     const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.11, 0.62, 8, 1, true), jetMat); jet.position.set(0, 2.02, 0); wg.add(jet);
     const jetTex = ownedCanvasTexture(radialGlowCanvas(128), true);
     const jetGlow = new THREE.Sprite(ownSpriteMat({ name: 'v48_fountainGlow', map: jetTex, color: 0x9fd2ff, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    jetGlow.position.set(0, 1.92, 0); jetGlow.scale.set(1.9, 1.9, 1); jetGlow.renderOrder = 8; wg.add(jetGlow);
-    windowSprites.push({ spr: jetGlow, baseScale: 1.9, ph: 2.2 });
+    jetGlow.position.set(0, 1.92, 0); jetGlow.scale.set(1.15, 1.15, 1); jetGlow.renderOrder = 8; wg.add(jetGlow);
+    windowSprites.push({ spr: jetGlow, baseScale: 1.15, ph: 2.2 });
   }
 
   /* ═══ 7. 철제 가로등 6 (포인트 라이트) ═══ */
@@ -1055,16 +1060,17 @@ export function createLargeTown(opts = {}) {
     pa.add('beam', place(G_box(0.09, 0.46, 0.09, { tile: tt('beam', 1.1) }), 0, 3.14, 0.10, -0.62), '가로등 버팀대');
     pa.add('ironDark', place(G_box(0.22, 0.06, 0.22, { tile: tt('ironDark') }), 0, 3.27, 0.72), '가로등 등갓 밑판');
     pa.add('lampGlass', place(G_cyl(0.13, 0.155, 0.32, 6, { tile: 0.3 }), 0, 3.06, 0.72), '가로등 호박 등 유리');
+    pa.add('lampCore', place(G_cyl(0.045, 0.06, 0.17, 5, { tile: 0.2 }), 0, 3.05, 0.72), '가로등 불꽃 심지');
     pa.add('ironDark', place(G_coneUp(0.21, 0.18, 6), 0, 3.31, 0.72), '가로등 등갓 꼭지');
     pa.add('iron', place(G_cyl(0.03, 0.06, 0.20, 6, { tile: tt('iron') }), 0, 3.48, 0), '가로등 꼭대기 장식');
     pa.add('brass', place(G_sphere(0.05, 8, 6), 0, 3.62, 0), '가로등 꼭대기 구슬');
     buildInto(pa, lg, 'TownLamp' + i);
-    const gs = new THREE.Sprite(glowWarmMat); gs.position.set(0, 3.06, 0.72); gs.scale.set(2.0, 2.0, 1); gs.renderOrder = 9; lg.add(gs);
-    windowSprites.push({ spr: gs, baseScale: 2.0, ph: i * 1.37 });
-    const light = new THREE.PointLight(0xffb062, 11, 11.5, 1.9);
+    const gs = new THREE.Sprite(glowWarmMat); gs.position.set(0, 3.06, 0.72); gs.scale.set(1.15, 1.15, 1); gs.renderOrder = 9; gs.name = 'TownLampGlow_' + i; lg.add(gs);
+    windowSprites.push({ spr: gs, baseScale: 1.15, ph: i * 1.37 });
+    const light = new THREE.PointLight(0xffb062, 5.5, 8.5, 1.9);
     light.position.set(0, 3.02, 0.72); light.name = 'TownLampLight_' + i; lg.add(light);
-    lights.push({ light: light, base: 11, kind: lp.kind });
-    lampsAnim.push({ light: light, base: 11, ph: i * 1.37, glass: lampGlassMat, glow: gs });
+    lights.push({ light: light, base: 5.5, kind: lp.kind });
+    lampsAnim.push({ light: light, base: 5.5, ph: i * 1.37, glass: lampGlassMat, glow: gs });
   }
 
   /* ═══ 8. 천막 + 모닥불 쉼터 (anchor: campfire) ═══ */
@@ -1126,8 +1132,8 @@ export function createLargeTown(opts = {}) {
       tp.add('planks', place(G_box(0.55, 0.42, 0.5, { tile: tt('planks') }), 0.68, 0.22, -0.62, 0, 0.4, 0), '천막 상자');
       tp.add('rubbleDark', place(G_box(0.62, 0.16, 0.5, { tile: tt('rubbleDark') }), -0.52, 0.08, 0.2, 0, 0.2, 0), '천막 담요 자리 흙단');
       buildInto(tp, tg, 'TownTent');
-      const tGlow = new THREE.Sprite(glowWarmMat); tGlow.position.set(-0.5, 1.12, -TL + 0.35); tGlow.scale.set(1.7, 1.7, 1); tGlow.renderOrder = 8; tg.add(tGlow);
-      windowSprites.push({ spr: tGlow, baseScale: 1.7, ph: 2.6 });
+      const tGlow = new THREE.Sprite(glowWarmMat); tGlow.position.set(-0.5, 1.12, -TL + 0.35); tGlow.scale.set(1.05, 1.05, 1); tGlow.renderOrder = 8; tg.add(tGlow);
+      windowSprites.push({ spr: tGlow, baseScale: 1.05, ph: 2.6 });
     }
 
     // 불꽃 카드 3 + 글로우 + 포인트라이트
@@ -1137,11 +1143,11 @@ export function createLargeTown(opts = {}) {
       for (let a = 0; a < 3; a++) { const geo = new THREE.PlaneGeometry(fd.w, fd.h, 1, 2); geo.translate(0, fd.h / 2, 0); fg.add(new THREE.Mesh(geo, fd.mat)); fg.children[a].rotation.y = a * Math.PI / 3; }
       fg.name = 'TownCampFlame_' + k; cg.add(fg); flamesAnim.push({ grp: fg, def: fd, ph: k * 1.8 + 0.4 });
     }
-    const cglow = new THREE.Sprite(glowWarmMat); cglow.position.set(0, 0.72, 0); cglow.scale.set(2.6, 2.6, 1); cglow.renderOrder = 9; cglow.name = 'TownCampGlow'; cg.add(cglow);
-    windowSprites.push({ spr: cglow, baseScale: 2.6, ph: 0.7 });
-    const cl = new THREE.PointLight(0xff8a38, 20, 12.5, 1.8); cl.position.set(0, 1.05, 0.1); cl.name = 'TownCampLight'; cg.add(cl);
-    lights.push({ light: cl, base: 20, kind: 'campfire' });
-    lampsAnim.push({ light: cl, base: 20, ph: 2.3, glass: null, glow: cglow, fire: true });
+    const cglow = new THREE.Sprite(glowWarmMat); cglow.position.set(0, 0.72, 0); cglow.scale.set(1.45, 1.45, 1); cglow.renderOrder = 9; cglow.name = 'TownCampGlow'; cg.add(cglow);
+    windowSprites.push({ spr: cglow, baseScale: 1.45, ph: 0.7 });
+    const cl = new THREE.PointLight(0xff8a38, 9, 10.5, 1.8); cl.position.set(0, 1.05, 0.1); cl.name = 'TownCampLight'; cg.add(cl);
+    lights.push({ light: cl, base: 9, kind: 'campfire' });
+    lampsAnim.push({ light: cl, base: 9, ph: 2.3, glass: null, glow: cglow, fire: true });
   }
 
   /* ═══ 9. 나무 수레 3(박리 바퀴) · 통/상자/자루 소품 ═══ */
@@ -1335,12 +1341,12 @@ export function createLargeTown(opts = {}) {
     buildInto(pa, group, 'TownBoundary');
     // 성벽 화로 글로우(따뜻한 점)
     for (const bx of [-19.0, -5.2, 5.6, 19.2]) {
-      const sp = new THREE.Sprite(glowWarmMat); sp.position.set(bx, 6.5, WZ2 + 0.3); sp.scale.set(2.4, 2.4, 1); sp.renderOrder = 8; group.add(sp);
-      windowSprites.push({ spr: sp, baseScale: 2.4, ph: bx });
+      const sp = new THREE.Sprite(glowWarmMat); sp.position.set(bx, 6.5, WZ2 + 0.3); sp.scale.set(1.3, 1.3, 1); sp.renderOrder = 8; sp.name = 'TownWallBrazierGlow'; group.add(sp);
+      windowSprites.push({ spr: sp, baseScale: 1.3, ph: bx });
     }
     for (const t of towers) {
-      const sp = new THREE.Sprite(glowGoldMat); sp.position.set(t[0], t[2] * 0.72, t[1] + t[3] * 1.12); sp.scale.set(1.8, 1.8, 1); sp.renderOrder = 8; group.add(sp);
-      windowSprites.push({ spr: sp, baseScale: 1.8, ph: t[0] });
+      const sp = new THREE.Sprite(glowGoldMat); sp.position.set(t[0], t[2] * 0.72, t[1] + t[3] * 1.12); sp.scale.set(1.15, 1.15, 1); sp.renderOrder = 8; sp.name = 'TownTowerWindowGlow'; group.add(sp);
+      windowSprites.push({ spr: sp, baseScale: 1.15, ph: t[0] });
     }
   }
 
@@ -1389,8 +1395,8 @@ export function createLargeTown(opts = {}) {
       const flag = G_box(0.04, 0.44, 0.8, { tile: 0.5 }); flag.translate(sx + 0.02, 6.26, 0.43); pa.add('clothCrimson', flag, '길드 깃발');
     }
     buildInto(pa, gg, 'TownGate');
-    const gGlow = new THREE.Sprite(glowWarmMat); gGlow.position.set(0, 4.3, 0.2); gGlow.scale.set(3.0, 3.0, 1); gGlow.renderOrder = 9; gg.add(gGlow);
-    windowSprites.push({ spr: gGlow, baseScale: 3.0, ph: 1.7 });
+    const gGlow = new THREE.Sprite(glowWarmMat); gGlow.position.set(0, 4.3, 0.2); gGlow.scale.set(1.7, 1.7, 1); gGlow.renderOrder = 9; gGlow.name = 'TownGateGlow'; gg.add(gGlow);
+    windowSprites.push({ spr: gGlow, baseScale: 1.7, ph: 1.7 });
     gateWaypointGroup = gg;
 
     // 바닥 룬 웨이포인트 — 성문 안쪽(동쪽 +3.4): anchor(-22.0, 0.8) 부근 (-22.6, 0.8)
@@ -1449,8 +1455,8 @@ export function createLargeTown(opts = {}) {
     const pGlowMat = ownSpriteMat({ name: 'v48_portalGlow', map: glowTex, color: 0x6fb8ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     const pGlow = new THREE.Sprite(pGlowMat);
     pGlow.position.set(0, 2.25, 0.25); pGlow.scale.set(5.4, 5.4, 1); pGlow.renderOrder = 9; pg.add(pGlow);
-    windowSprites.push({ spr: pGlow, baseScale: 5.4, ph: 1.1 });
-    const pLight = new THREE.PointLight(0x5fa8ff, 7, 14, 1.8); pLight.position.set(0, 2.4, 0.8); pLight.name = 'TownPortalLight'; pg.add(pLight);
+    windowSprites.push({ spr: pGlow, baseScale: 3.4, ph: 1.1 });
+    const pLight = new THREE.PointLight(0x5fa8ff, 4, 12, 1.8); pLight.position.set(0, 2.4, 0.8); pLight.name = 'TownPortalLight'; pg.add(pLight);
     lights.push({ light: pLight, base: 7, kind: 'portal' });
     pg.userData.vr1 = vr1; pg.userData.vr2 = vr2; pg.userData.core = core; pg.userData.beam = beam; pg.userData.swirlMat = swMat;
     pg.userData.floorRune = floorRune;
@@ -1526,8 +1532,8 @@ export function createLargeTown(opts = {}) {
     syncAtmosphere();
     const n = state.night;
     smokeMat.opacity = (0.15 + 0.20 * n);
-    glowWarmMat.opacity = 0.22 + 0.28 * n; glowGoldMat.opacity = 0.14 + 0.22 * n;
-    glowForgeMat.opacity = 0.40 + 0.28 * n; glowBlueMat.opacity = 0.35 + 0.2 * n;
+    glowWarmMat.opacity = 0.10 + 0.14 * n; glowGoldMat.opacity = 0.06 + 0.09 * n;
+    glowForgeMat.opacity = 0.16 + 0.14 * n; glowBlueMat.opacity = 0.16 + 0.10 * n;
     hazeMat.opacity = 0.05 + 0.055 * n;
     for (let i = 0; i < smokeSprites.length; i++) {
       const sp = smokeSprites[i], u = sp.userData;
@@ -1540,18 +1546,19 @@ export function createLargeTown(opts = {}) {
       if (l.fire) {
         const fl = 0.8 + 0.13 * Math.sin(t * 8.5 + 1.1) + 0.07 * Math.sin(t * 14.1) + 0.05 * Math.sin(t * 4.6 + 0.3);
         l.light.intensity = l.base * fl * (0.45 + 0.55 * n);
-        if (l.glow) { l.glow.scale.set(2.4 + 0.4 * fl, 2.4 + 0.4 * fl, 1); }
-        if (M.coal) M.coal.emissiveIntensity = (1.4 + 0.9 * fl) * (0.55 + 0.45 * n);
+        if (l.glow) { l.glow.scale.set(1.4 + 0.22 * fl, 1.4 + 0.22 * fl, 1); }
+        if (M.coal) M.coal.emissiveIntensity = (0.95 + 0.35 * fl) * (0.70 + 0.30 * n);
       } else {
         const fl = 0.88 + 0.08 * Math.sin(t * 6.3 + l.ph) + 0.04 * Math.sin(t * 13.7 + l.ph * 2);
         l.light.intensity = l.base * fl * (0.55 + 0.45 * n);
-        if (l.glow) l.glow.scale.set(2.0 * (0.94 + 0.08 * fl), 2.0 * (0.94 + 0.08 * fl), 1);
+        if (l.glow) l.glow.scale.set(1.15 * (0.94 + 0.08 * fl), 1.15 * (0.94 + 0.08 * fl), 1);
       }
     }
-    lampGlassMat.emissiveIntensity = (1.65 + 1.2 * n) * (0.88 + 0.12 * Math.sin(t * 7.1));
+    lampGlassMat.emissiveIntensity = (0.82 + 0.30 * n) * (0.90 + 0.10 * Math.sin(t * 7.1));
+    if (M.lampCore) M.lampCore.emissiveIntensity = (1.05 + 0.35 * n) * (0.86 + 0.14 * Math.sin(t * 9.3));
     for (let v = 0; v < winMats.length; v++) {
       const b = winMats[v].userData.winBase;
-      winMats[v].emissiveIntensity = b * (0.72 + 0.42 * n) * (0.94 + 0.06 * Math.sin(t * (1.3 + v * 0.4) + v * 2.1));
+      winMats[v].emissiveIntensity = b * (0.78 + 0.22 * n) * (0.94 + 0.06 * Math.sin(t * (1.3 + v * 0.4) + v * 2.1));
     }
     for (let i = 0; i < windowSprites.length; i++) {
       const w = windowSprites[i], sc = w.baseScale * (1 + 0.05 * Math.sin(t * 1.6 + w.ph));
