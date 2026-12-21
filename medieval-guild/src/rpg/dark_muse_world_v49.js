@@ -1,10 +1,10 @@
-// Dark Muse Engine v3.2.0 — world simulation layer (v49 naming per
+// Dark Muse Engine v3.2.1 — world simulation layer (v49 naming per
 // DarkChoco integration spec). Deterministic living-world planning:
 // weather/season/time ecology, NPC economy circulation, rumor spread
 // (grade-based 55/80/100%), and faction relation drift. Pure logic,
 // no DOM, no Math.random, import 0, fail-closed, payout 0 everywhere:
 // simulation plans never pay rewards or mutate save data by themselves.
-export const ENGINE_VERSION = '3.2.0';
+export const ENGINE_VERSION = '3.2.1';
 export const MODULE_ID = 'dark_muse_world';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -97,6 +97,12 @@ export function planWorldClock(input) {
 // 2. NPC economy circulation: production/consumption/stock per region,
 // price drift clamped, shortage/surplus flagged. Silver stays exact
 // decimal string in, integer display out; no payout from planning.
+// No-demand policy (v3.2.1, DOT 7918890009): a day with zero demand
+// (consumption === 0) is a no-trade day — the price is HELD at the base
+// price exactly (driftPct 0, never raised, never cut) regardless of
+// stock/production, flagged status 'no-demand' /
+// pricePolicy 'no-demand-hold'. Stock still accrues production.
+// Market drift applies only when demand > 0.
 function parseSilver(v) {
   if (typeof v !== 'string' || !/^\d+(\.\d{1,8})?$/.test(v)) return null;
   const [i, f = ''] = v.split('.');
@@ -122,12 +128,18 @@ export function planEconomyTick(input) {
     if (base === null || base <= 0n) return fail('invalid-price');
     const nextStock = clamp(stock + production - consumption, 0, LIMITS.stockCap);
     const unmet = Math.max(0, consumption - stock - production);
-    const ratio = consumption === 0 ? 0 : (stock + production) / consumption;
-    const driftPct = clamp(Math.round((1 - ratio) * 20), -LIMITS.priceDriftMaxPct, LIMITS.priceDriftMaxPct);
+    const noDemand = consumption === 0;
+    const ratio = noDemand ? null : (stock + production) / consumption;
+    // No-demand hold: drift forced to 0 so price === basePriceSilver
+    // exactly (BigInt units, no rounding). Previously ratio 0 produced
+    // drift +20% (demand 0, stock 10, base 100 -> 120).
+    const driftPct = noDemand ? 0
+      : clamp(Math.round((1 - ratio) * 20), -LIMITS.priceDriftMaxPct, LIMITS.priceDriftMaxPct);
     const priceUnits = (base * BigInt(100 + driftPct)) / 100n;
     out.push(Object.freeze({ id, nextStock, unmetDemand: unmet, driftPct,
       priceSilver: formatSilver(priceUnits), displayPrice: Number(priceUnits / 100000000n),
-      status: unmet > 0 ? 'shortage' : ratio > 2 ? 'surplus' : 'balanced' }));
+      noDemand, pricePolicy: noDemand ? 'no-demand-hold' : 'market',
+      status: noDemand ? 'no-demand' : unmet > 0 ? 'shortage' : ratio > 2 ? 'surplus' : 'balanced' }));
   }
   return ok({ goods: Object.freeze(out) });
 }
@@ -189,8 +201,15 @@ export function planFactionRelations(input) {
   return ok({ relations: Object.freeze(out), appliedEvents: applied.size });
 }
 
-// 5. Integrated world tick: clock + economy + rumors + factions in one
-// deterministic plan. Any sub-plan failure fails the whole tick closed.
+// 5. Integrated world tick: clock + economy + rumor(s) + factions in
+// one deterministic plan. Any sub-plan failure fails the whole tick
+// closed. Rumor wiring (v3.2.1, DOT 7918890009): pass `rumor` (single
+// planRumorSpread input) and/or `rumors` (array of them, unique
+// rumorIds); their spread results are connected into the tick result
+// as `rumor` (the single/first result, or null when the tick carries
+// no rumor) and `rumors` (frozen array of every rumor result, empty
+// when none). An invalid rumor fails the whole tick closed — a tick
+// that claims to include a rumor never silently drops it.
 export function planWorldTick(input) {
   const s = snapshot(input);
   if (!s || typeof s !== 'object' || Array.isArray(s)) return fail('invalid-input');
@@ -198,7 +217,23 @@ export function planWorldTick(input) {
   if (!clock.ok) return fail('clock-failed', { cause: clock.reason });
   const economy = planEconomyTick(s.economy);
   if (!economy.ok) return fail('economy-failed', { cause: economy.reason });
+  const rumorInputs = [];
+  if (s.rumor !== undefined) rumorInputs.push(s.rumor);
+  if (s.rumors !== undefined) {
+    if (!Array.isArray(s.rumors) || s.rumors.length > LIMITS.rumors) return fail('rumor-failed', { cause: 'invalid-rumors' });
+    rumorInputs.push(...s.rumors);
+  }
+  if (rumorInputs.length > LIMITS.rumors) return fail('rumor-failed', { cause: 'invalid-rumors' });
+  const rumors = []; const seenRumors = new Set();
+  for (const r of rumorInputs) {
+    const spread = planRumorSpread(r);
+    if (!spread.ok) return fail('rumor-failed', { cause: spread.reason });
+    if (seenRumors.has(r.rumorId)) return fail('rumor-failed', { cause: 'duplicate-rumor' });
+    seenRumors.add(r.rumorId);
+    rumors.push(Object.freeze({ rumorId: r.rumorId, ...spread }));
+  }
   const factions = planFactionRelations(s.factions);
   if (!factions.ok) return fail('factions-failed', { cause: factions.reason });
-  return ok({ clock, economy, factions, verification: VERIFICATION_LEVELS });
+  return ok({ clock, economy, rumor: rumors.length ? rumors[0] : null,
+    rumors: Object.freeze(rumors), factions, verification: VERIFICATION_LEVELS });
 }
