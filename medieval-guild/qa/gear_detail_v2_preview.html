@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>《다크 솔트》 고급 3D 장비 리모델링 시안 v2 — 레고 티 뺀 7등신 곡면·금테·엠블럼 장비</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05060a; overflow: hidden; width: 100%; height: 100%; }
+  #view { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; display: block; }
+  #beforeWrap { position: absolute; display: none; overflow: hidden;
+    background: radial-gradient(ellipse 70% 55% at 50% 42%, #241a16 0%, #121019 55%, #07070a 100%); }
+  #beforeWrap #beforeVp { transform: scale(1.5) translateY(2.5%); transform-origin: 50% 50%; }
+  #beforeWrap canvas { display: block; width: 100% !important; height: 100% !important; }
+  #hud { position: absolute; inset: 0; pointer-events: none;
+    font-family: "Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #f1e7d3; }
+  .sheetTitle { position: absolute; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 10px #000, 0 0 26px rgba(0,0,0,.95);
+    color: #f6e6c2; font-size: 30px; line-height: 1.1; }
+  .sheetTitle small { display: block; font-size: 13.5px; font-weight: 500; color: #cbb994; margin-top: 5px; letter-spacing: 0; }
+  .sheetRight { position: absolute; right: 22px; top: 16px; text-align: right; font-size: 12.5px; color: #c8b58d; line-height: 1.55; text-shadow: 0 1px 6px #000; }
+  .sheetRight b { color: #f6d68a; }
+  .panelFrame { position: absolute; border: 1px solid rgba(214,176,96,.34); box-shadow: inset 0 0 70px rgba(0,0,0,.55); }
+  .panelFrame.after { border-color: rgba(231,186,88,.55); box-shadow: inset 0 0 70px rgba(0,0,0,.5), 0 0 0 1px rgba(0,0,0,.6); }
+  .panelHead { position: absolute; padding: 7px 12px 6px; background: linear-gradient(180deg, rgba(8,8,11,.86), rgba(8,8,11,.35));
+    border-left: 3px solid #d9b25f; color: #f8e7bd; font-size: 15.5px; font-weight: 800; text-shadow: 0 1px 5px #000; letter-spacing: .01em; }
+  .panelHead small { display: block; font-size: 11px; font-weight: 500; color: #b9a98c; margin-top: 2px; }
+  .panelHead.before { border-left-color: #8b93a6; color: #d8dde8; }
+  .tileTag { position: absolute; padding: 3px 10px; border-radius: 4px; background: rgba(8,8,11,.82);
+    border: 1px solid rgba(214,176,96,.42); color: #ffe4a8; font-size: 12px; font-weight: 700; text-shadow: 0 1px 3px #000; }
+  .tileTag small { color: #c9b995; font-weight: 500; margin-left: 5px; }
+  .bandBox { position: absolute; border: 1px solid rgba(214,176,96,.28); background: linear-gradient(180deg, rgba(14,12,10,.88), rgba(8,8,10,.92)); }
+  .colTitle { position: absolute; font-size: 15px; font-weight: 800; color: #f9d98a; text-shadow: 0 1px 4px #000; }
+  .colTitle .n { display: inline-block; width: 21px; height: 21px; line-height: 21px; text-align: center; border-radius: 50%;
+    margin-right: 6px; background: radial-gradient(circle at 35% 30%, #f3cf74, #986a1c); color: #1b1206; font-size: 12px; font-weight: 900; }
+  .colBody { position: absolute; font-size: 11.5px; line-height: 1.55; color: #d7cbb4; }
+  .colBody b { color: #ffe6ae; font-weight: 700; }
+  .colBody span.hi { color: #ffd27a; }
+  .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 22px; line-height: 22px; padding: 0 22px;
+    background: rgba(5,6,9,.94); border-top: 1px solid rgba(214,176,96,.26); font-size: 10.5px; color: #bdae92;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tileCap { position: absolute; padding: 6px 11px 5px; background: linear-gradient(180deg, rgba(8,8,11,.9), rgba(8,8,11,.55));
+    border-left: 3px solid #e0b55a; color: #fdecc4; font-size: 14.5px; font-weight: 800; text-shadow: 0 1px 5px #000; }
+  .tileCap small { display: block; font-size: 11px; font-weight: 500; color: #c6b591; margin-top: 2px; }
+  .kpi { position: absolute; padding: 3px 9px; border-radius: 4px; background: rgba(8,8,11,.75); border: 1px solid rgba(214,176,96,.3);
+    font-size: 10.5px; color: #d8c8a8; text-shadow: 0 1px 3px #000; }
+  .kpi b { color: #ffe1a0; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+<script src="../tools/darkchoco-v4/vendor/GLTFLoader.r147.js"></script>
+<script src="../tools/darkchoco-v4/vendor/SkeletonUtils.r147.js"></script>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three/three.module.min.js", "three/addons/": "../vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="beforeWrap"><div id="beforeVp" style="position:absolute;inset:0"></div></div>
+<div id="hud"></div>
+<script type="module">
+import { createGLBAssetLibrary } from '../src/dungeon/darkchoco_glb_loader_v48.js';
+import { createUALAssetKit } from '../src/dungeon/ual_pbr_face_hair_v48.js';
+import { createGeomKit } from '../src/dungeon/ual_pbr_geometry_v48.js';
+import { createUALHeroV49, createLegendCapeTextureV49 } from './gear_detail_v2_ref/ual_hero_v49.js';
+import { registerGearDetailV2, attachGearDetailV2, GEAR_DETAIL_V2_BLOCKS } from '../src/dungeon/gear_detail_v2.js';
+import { createEquipViewer3D } from '../src/dungeon/equip_viewer_3d.js';
+import { createBagHeroGearOverlay } from './gear_detail_v2_ref/bag_hero_gear_3d.js';
+
+const D2 = window.__GD2 = {
+  ready: false, error: null, consoleErrors: [], shots: 0, beforeReady: false, beforeError: null,
+  renderCompare: null, renderCloseup: null, testContract: null, stats: null, meta: null,
+};
+const DEG = Math.PI / 180;
+const W = () => window.innerWidth, H = () => window.innerHeight;
+
+/* ── 레이아웃(1920×1080 기준 CSS px) ── */
+const LAY = {
+  compare: {
+    before: { x: 20, y: 78, w: 464, h: 794 },
+    tiles: [{ x: 492, y: 78, w: 464, h: 794 }, { x: 964, y: 78, w: 464, h: 794 }, { x: 1436, y: 78, w: 464, h: 794 }],
+    band: { x: 20, y: 880, w: 1880, h: 172 },
+  },
+  closeup: {
+    tiles: [
+      { x: 20, y: 78, w: 935, h: 470 }, { x: 965, y: 78, w: 935, h: 470 },
+      { x: 20, y: 558, w: 935, h: 470 }, { x: 965, y: 558, w: 935, h: 470 },
+    ],
+  },
+};
+
+const hud = document.getElementById('hud');
+function hudClear() { hud.innerHTML = ''; }
+function addEl(className, html, x, y, w) {
+  const d = document.createElement('div'); d.className = className; d.innerHTML = html;
+  d.style.left = x + 'px'; d.style.top = y + 'px'; if (w) d.style.width = w + 'px';
+  hud.appendChild(d); return d;
+}
+function addFrame(x, y, w, h, cls) {
+  const d = document.createElement('div'); d.className = 'panelFrame ' + (cls || '');
+  d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.width = (w - 2) + 'px'; d.style.height = (h - 2) + 'px';
+  hud.appendChild(d); return d;
+}
+
+/* ── BEFORE(기존 레고풍 박스 장비) 세트 — PR #489 bag_hero_gear_3d_preview 와 같은 '일반 세트' ── */
+const BEFORE_SET = {
+  label: '일반 세트', cls: 'warrior', gender: 'M', gear: {
+    weapon: { id: 'dg_c_sword', grade: 'common', name: '녹슨 철검', lv: 0 },
+    helmet: { id: 'dg_c_helm', grade: 'common', name: '묘지 순찰 투구', lv: 0 },
+    armor: { id: 'dg_c_mail', grade: 'common', name: '낡은 사슬 갑옷', lv: 0 },
+    gloves: { id: 'dg_c_gloves', grade: 'common', name: '가죽 장갑', lv: 1 },
+    ring: { id: 'dg_c_ring', grade: 'common', name: '뼈 반지', lv: 0 },
+    boots: { id: 'dg_c_boots', grade: 'common', name: '헤진 장화', lv: 0 },
+  },
+};
+
+function makeEnvEquirect(THREE) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 512);
+  grd.addColorStop(0.0, '#232f45'); grd.addColorStop(0.42, '#3f4550'); grd.addColorStop(0.52, '#4c463c');
+  grd.addColorStop(0.62, '#1d1712'); grd.addColorStop(1.0, '#090807');
+  g.fillStyle = grd; g.fillRect(0, 0, 1024, 512);
+  let rad = g.createRadialGradient(250, 140, 10, 250, 140, 240);
+  rad.addColorStop(0, 'rgba(255,236,200,0.72)'); rad.addColorStop(0.35, 'rgba(255,214,160,0.30)'); rad.addColorStop(1, 'rgba(255,214,160,0)');
+  g.fillStyle = rad; g.fillRect(0, 0, 1024, 512);
+  rad = g.createRadialGradient(760, 170, 8, 760, 170, 220);
+  rad.addColorStop(0, 'rgba(160,200,255,0.55)'); rad.addColorStop(0.4, 'rgba(120,160,230,0.20)'); rad.addColorStop(1, 'rgba(120,160,230,0)');
+  g.fillStyle = rad; g.fillRect(0, 0, 1024, 512);
+  rad = g.createRadialGradient(560, 330, 10, 560, 330, 260);
+  rad.addColorStop(0, 'rgba(255,140,70,0.22)'); rad.addColorStop(1, 'rgba(255,140,70,0)');
+  g.fillStyle = rad; g.fillRect(0, 0, 1024, 512);
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping; tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+(async function boot() {
+  try {
+    const THREE = window.THREE;
+    if (!THREE || THREE.REVISION !== '147') throw new Error('THREE r147 global missing');
+    if (typeof THREE.GLTFLoader !== 'function') throw new Error('THREE.GLTFLoader missing');
+    if (!THREE.SkeletonUtils || typeof THREE.SkeletonUtils.clone !== 'function') throw new Error('THREE.SkeletonUtils missing');
+
+    const canvas = document.getElementById('view');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(window.devicePixelRatio || 1);
+    renderer.setSize(W(), H(), false);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.92;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05060a);
+    scene.fog = new THREE.FogExp2(0x05060a, 0.035);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = makeEnvEquirect(THREE);
+    scene.environment = pmrem.fromEquirectangular(envTex).texture;
+    envTex.dispose(); pmrem.dispose();
+
+    scene.add(new THREE.HemisphereLight(0x8ea6cc, 0x221a12, 0.26));
+    const key = new THREE.DirectionalLight(0xfff0d8, 1.75); key.position.set(-3.4, 5.6, 5.2); key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -3; key.shadow.camera.right = 3; key.shadow.camera.top = 3.5; key.shadow.camera.bottom = -1.5;
+    key.shadow.camera.near = 0.5; key.shadow.camera.far = 18; key.shadow.bias = -0.0008; key.shadow.normalBias = 0.02;
+    scene.add(key); scene.add(key.target); key.target.position.set(0, 1.1, 0);
+    const fill = new THREE.DirectionalLight(0x9db6e6, 0.44); fill.position.set(4.6, 2.4, 3.8); scene.add(fill);
+    const rim = new THREE.DirectionalLight(0xffc890, 1.05); rim.position.set(2.6, 3.8, -4.6); scene.add(rim);
+    const rim2 = new THREE.DirectionalLight(0x7fa2e8, 0.62); rim2.position.set(-4.2, 2.6, -3.4); scene.add(rim2);
+
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(18, 72), new THREE.MeshStandardMaterial({ color: 0x030407, roughness: 0.96, metalness: 0.02, envMapIntensity: 0.03 }));
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+    // 발치 원형 단상 (어두운 석재 + 금테)
+    const daisG = new THREE.Group(); daisG.name = 'GD2_dais'; scene.add(daisG);
+    const daisMat = new THREE.MeshStandardMaterial({ color: 0x0f1015, roughness: 0.68, metalness: 0.3, envMapIntensity: 0.3 });
+    const dais = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.5, 0.035, 56), daisMat); dais.position.y = 0.0175; dais.receiveShadow = true; daisG.add(dais);
+    const daisTop = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.44, 0.012, 56), new THREE.MeshStandardMaterial({ color: 0x090a0f, roughness: 0.55, metalness: 0.35, envMapIntensity: 0.35 })); daisTop.position.y = 0.041; daisTop.receiveShadow = true; daisG.add(daisTop);
+    const ringMark = new THREE.Mesh(new THREE.TorusGeometry(0.435, 0.008, 8, 80), new THREE.MeshStandardMaterial({ color: 0xb5822a, metalness: 1.0, roughness: 0.32, emissive: 0x3a2206, emissiveIntensity: 0.5 }));
+    ringMark.rotation.x = Math.PI / 2; ringMark.position.y = 0.047; daisG.add(ringMark);
+
+    /* ── UAL 에셋 키트 + GLB ── */
+    const kit = await createUALAssetKit(THREE, '../assets/models/ual-pbr/');
+    const lib = createGLBAssetLibrary(THREE, THREE.GLTFLoader, THREE.SkeletonUtils, { baseUrl: '../assets/models/cc0/' });
+    await lib.preload(['ual_standard']);
+    const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().load('../assets/models/cc0/ual_standard.glb', res, undefined, rej));
+    D2.meta = { clips: gltf.animations.length, ual: 'ual_standard.glb' };
+
+    /* ── AFTER 영웅 — UAL 7등신 + GearDetailV2 고급 장비 ── */
+    const hero = createUALHeroV49(THREE, lib, gltf.animations, kit, { cls: 'warrior', headMode: 'separate', grade: 'common', showHelm: false });
+    hero.root.position.set(0, 0.046, 0);
+    scene.add(hero.root);
+
+    const G = createGeomKit(THREE);
+    registerGearDetailV2({ THREE, G, kit, registry: kit.__gearRegistry });
+    hero.setShowHelm(true);
+    const attachInfo = attachGearDetailV2(THREE, hero);
+
+    // 천 물리 망토(ClothChainV49) — 금실 테두리 + 룬 문장 망토 텍스처로 교체
+    const capeTex = createLegendCapeTextureV49(THREE, 'warrior');
+    if (hero.cape && hero.cape.material) {
+      const cm = hero.cape.material;
+      cm.map = capeTex; cm.color = new THREE.Color(0xffffff);
+      cm.roughness = 0.86; cm.metalness = 0.12; cm.envMapIntensity = 0.5;
+      cm.emissive = new THREE.Color(0x2a1602); cm.emissiveIntensity = 0.42; cm.needsUpdate = true;
+    }
+    // 무기 인챈트/궤적 OFF — 검 자체의 베벨·룬 홈 디테일을 확인하기 위한 시안 설정
+    if (hero.enchant && hero.enchant.setVisible) hero.enchant.setVisible(false);
+    if (hero.trail && hero.trail.mesh) hero.trail.mesh.visible = false;
+    hero.setPose('Idle_Loop', 0.30);
+    scene.updateMatrixWorld(true);
+
+    const camera = new THREE.PerspectiveCamera(22, 1, 0.05, 80);
+    let cmpPose = { clip: 'Idle_Loop', t: 0.30 };
+    D2.setCmpPose = (c, t) => { cmpPose = { clip: c, t: t === undefined ? 0.30 : t }; return cmpPose; };
+
+    function scissorRender(cam, x, y, w, h, clearHex) {
+      const glY = H() - (y + h);
+      renderer.setScissorTest(true);
+      renderer.setScissor(x, glY, w, h);
+      renderer.setViewport(x, glY, w, h);
+      renderer.setClearColor(clearHex === undefined ? 0x05060a : clearHex, 1);
+      renderer.clear();
+      renderer.render(scene, cam);
+    }
+
+    function simCape(steps, wind, vel) {
+      if (!hero.cape || !hero.cape.chain) return;
+      const w = wind || [0.42, 0.06, -0.46], v = vel || [0.10, 0, -0.06];
+      for (let i = 0; i < steps; i++) hero.cape.chain.update(1 / 60, { wind: w, velocity: v, gustScale: 1.0 });
+      scene.updateMatrixWorld(true);
+    }
+
+    /* ══════════════ 비교 시트 — downloads/gear-detail-v2-compare.png ══════════════ */
+    D2.renderCompare = function () {
+      hudClear();
+      document.getElementById('beforeWrap').style.display = 'block';
+      const L = LAY.compare;
+      // BEFORE 뷰어 위치
+      const bw = document.getElementById('beforeWrap');
+      bw.style.left = L.before.x + 'px'; bw.style.top = L.before.y + 'px'; bw.style.width = L.before.w + 'px'; bw.style.height = L.before.h + 'px';
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, W(), H()); renderer.setClearColor(0x05060a, 1); renderer.clear();
+
+      addEl('sheetTitle', '◆ 레고 티 뺀 고급 3D 장비 리모델링 시안 v2 — 7등신 UAL + 곡면 · 금테 · 엠블럼<span><small>기존 레고풍 박스 장비(bag_hero_gear_3d.js) → 곡면 스무딩 셸 · 두꺼운 금테 베벨 · 사자/십자 엠블럼 · PBR 메탈 + 베벨 하이라이트</small></span>', 22, 14, 1300);
+      addEl('sheetRight', '<b>BEFORE</b> hero3d_v43 + bag_hero_gear_3d.js (박스 프리미티브 오버레이)<br><b>AFTER</b> UAL 7등신(ual_standard.glb) + gear_detail_v2.js (곡면 파츠)', 0, 0);
+
+      // BEFORE 패널 + 프레임
+      addFrame(L.before.x, L.before.y, L.before.w, L.before.h, '');
+      addEl('panelHead before', 'BEFORE · 기존 레고풍 박스 장비<small>hero3d_v43 · bag_hero_gear_3d.js — 육각 판자 방패 · 박스 흉갑 · 캡 투구 · 막대 대검</small>', L.before.x + 12, L.before.y + 10, L.before.w - 20);
+
+      // AFTER 타일 3각도
+      const views = [
+        { yaw: -0.52, tag: '정면', sub: 'front' },
+        { yaw: -1.02, tag: '3/4 측면', sub: 'shield · pauldron · greatsword' },
+        { yaw: Math.PI - 0.72, tag: '후면', sub: '금실 망토(ClothChainV49) · 크레스트' },
+      ];
+      const cam = camera;
+      const box = new THREE.Box3(), vC = new THREE.Vector3(), vS = new THREE.Vector3();
+      hero.root.visible = true;
+      for (let i = 0; i < 3; i++) {
+        const t = L.tiles[i];
+        hero.root.position.set(0, 0.046, 0);
+        hero.root.rotation.y = views[i].yaw;
+        scene.updateMatrixWorld(true);
+        hero.setPose(cmpPose.clip, cmpPose.t);
+        simCape(80, [0.42, 0.06, -0.46], [0.10, 0, -0.06]);
+        // 자동 프레이밍 — 몸통(척추) 중심으로 높이는 94% 꽉 채우고, 폭은 최대 1.30배까지 허용
+        // (대검 끝이 타일 밖으로 살짝 잘리는 것은 감수 — 3/4 컷에서 대검 전신 확인)
+        box.setFromObject(hero.root); box.getCenter(vC); box.getSize(vS);
+        const sp = new THREE.Vector3(); hero.bones['DEF-spine003'].getWorldPosition(sp);
+        const cx = sp.x, cy = (box.min.y + box.max.y) / 2, cz = sp.z;
+        const aspect = t.w / t.h, vfov = 22 * DEG;
+        const th = Math.tan(vfov / 2) * 0.94, tw = th * aspect;
+        let distV = 1, distH = 1;
+        for (const px of [box.min.x, box.max.x]) for (const py of [box.min.y, box.max.y]) for (const pz of [box.min.z, box.max.z]) {
+          const dx = Math.abs(px - cx), dy = Math.abs(py - cy), dz = cz - pz;
+          distV = Math.max(distV, dz + dy / th);
+          distH = Math.max(distH, dz + dx / tw);
+        }
+        const dist = Math.max(distV, Math.min(distH, distV * 1.30));
+        cam.fov = 22; cam.aspect = aspect; cam.up.set(0, 1, 0);
+        cam.position.set(cx, cy, cz + dist);
+        cam.lookAt(cx, cy, cz);
+        cam.updateProjectionMatrix();
+        scissorRender(cam, t.x, t.y, t.w, t.h, 0x06070c);
+        addFrame(t.x, t.y, t.w, t.h, 'after');
+        addEl('tileTag', views[i].tag + '<small>' + views[i].sub + '</small>', t.x + 12, t.y + t.h - 40);
+      }
+      addEl('panelHead', 'AFTER · 7등신 UAL + 고급 3D 장비 v2 <small>gear_detail_v2.js — 곡면 카이트 실드 · 바이저 슬릿 투구 · 다층 흉갑/4겹 견갑 · 양면 베벨 대검 (전신 3각도)</small>', L.tiles[0].x + 12, L.tiles[0].y + 10, L.tiles[1].x - L.tiles[0].x - 26);
+
+      // 하단 설명 밴드
+      const B = L.band;
+      addEl('bandBox', '', B.x, B.y, B.w).style.height = (B.h - 2) + 'px';
+      const cols = [
+        ['방패', '곡면 카이트 실드', '납작한 육각 판자 → <b>가로·세로 굴곡 스무딩 셸</b>(16mm) + 진홍 에나멜 필드.<br><b>두꺼운 금테 베벨</b>(외곽 15.5mm·안쪽 5mm 2단) + 리벳 16개.<br>중앙 <b>십자 + 사자 얼굴 보스(갈기 10갈래·보석 눈) 엠블럼</b> · 뒷면 가죽 스트랩.'],
+        ['투구', '바이저 슬릿 · 코가리개', '단순 캡/뿔 → <b>가로 바이저 슬릿</b>(어두운 내피) + <b>코가리개(내살 바)</b> + 볼·턱 비버.<br><b>곡선 뿔 2개</b>(흑요석 + 금 고리 3개) · <b>금빛 크레스트(볏)</b> · 눈썹 띠·보석.<br><b>목 보호 판금(고르제 2겹)</b> + 뒷목 플레어 · 리벳.'],
+        ['갑옷', '다층 곡면 흉갑 · 겹침 견갑', '평면 상자 → <b>3층 곡면 흉갑</b>(흉판·복판·폴드 3겹) + 척추 리지 뒷판.<br><b>4겹 겹침 견갑(폴드런)</b> + 금빛 날개 크레스트 · 가슴 사자/십자 메달리온.<br><b>허리 벨트/태셋 2단</b> + <b>천 물리 망토(ClothChainV49, 금실 테두리)</b>.'],
+        ['대검', '양면 베벨 · 룬 홈', '단순 막대 → <b>다이아 단면(양면 베벨) 날</b> + 절삭날·능선 <b>베벨 하이라이트(v4.9.9 톤)</b>.<br><b>중앙 룬 홈(발광 6글리프)</b> · <b>정교한 십자 코등이</b>(곡선 퀼리언·카운터 퀼리언·보석).<br><b>가죽 나선 감긴 손잡이</b> + 황동 페룰 + 다면체 포멜.'],
+      ];
+      const cw = (B.w - 24) / 4;
+      for (let i = 0; i < 4; i++) {
+        const cx = B.x + 16 + i * cw;
+        addEl('colTitle', '<span class="n">' + (i + 1) + '</span>' + cols[i][0] + ' — ' + cols[i][1], cx, B.y + 12, cw - 16);
+        addEl('colBody', cols[i][2], cx, B.y + 44, cw - 22);
+        if (i > 0) { const sep = document.createElement('div'); sep.style.cssText = 'position:absolute;left:' + (cx - 10) + 'px;top:' + (B.y + 14) + 'px;width:1px;height:' + (B.h - 30) + 'px;background:rgba(214,176,96,.22)'; hud.appendChild(sep); }
+      }
+      addEl('foot', '《다크 솔트》 고급 3D 장비 리모델링 시안 v2 · BEFORE: hero3d_v43 + bag_hero_gear_3d.js(PR #489) · AFTER: ual_standard.glb 7등신 + gear_detail_v2.js + ClothChainV49 망토 · three.js r147 · 1920×1080 @2x · 본편 무수정 시안', 0, 0).style.top = (H() - 22) + 'px';
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, W(), H());
+      D2.shots += 1;
+      return true;
+    };
+
+    /* ══════════════ 클로즈업 시트 — downloads/gear-detail-v2-closeup.png ══════════════ */
+    D2.renderCloseup = function () {
+      hudClear();
+      document.getElementById('beforeWrap').style.display = 'none';
+      const L = LAY.closeup;
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, W(), H()); renderer.setClearColor(0x05060a, 1); renderer.clear();
+
+      addEl('sheetTitle', '◆ 고급 3D 장비 리모델링 v2 — 디테일 클로즈업<span><small>투구 · 흉갑/견갑 · 방패 · 대검 — 곡면 스무딩 셸 · 금테 베벨 · 사자/십자 엠블럼 · 룬 홈 발광 · PBR 메탈</small></span>', 22, 14, 1400);
+
+      hero.root.position.set(0, 0.046, 0);
+      scene.updateMatrixWorld(true);
+      const vTmp = new THREE.Vector3();
+      const findGroup = (name) => { let g = null; hero.root.traverse((x) => { if (x.name === name) g = x; }); return g; };
+      const gShield = findGroup('GD2_shield_v2');
+      const gSword = findGroup('GD2_greatsword_v2');
+      daisG.visible = false;   // 클로즈업에서는 단상·바닥 숨김
+      ground.visible = false;
+
+      const caps = [
+        ['① 투구 — 바이저 슬릿 · 코가리개 · 곡선 뿔 · 금빛 크레스트 · 고르제(목 보호 판금)', '가로 눈 틈(어두운 내피) · 내살 바 · 볼/턱 비버 · 흑요석 뿔 + 금 고리 3개 · 볏 룬 라인 · 금빛 눈썹 띠/보석 · 고르제 2겹 + 뒷목 플레어'],
+        ['② 흉갑 · 견갑 — 다층 곡면 흉갑 + 4겹 겹침 견갑(폴드런) + 벨트/태셋', '흉판·복판·폴드 3겹 겹침 + 금테 2단 · 가슴 사자/십자 메달리온(갈기 10갈래) · 견갑 4겹 + 금빛 날개 크레스트 · 금장 버클 벨트 + 태셋 2단'],
+        ['③ 방패 — 곡면 카이트 실드 · 두꺼운 금테 베벨 · 사자/십자 엠블럼 · 리벳', '가로·세로 굴곡 셸 + 진홍 에나멜 필드 · 외곽 15.5mm 금테 + 안쪽 5mm 금테 2단 · 십자 + 사자 얼굴 보스(갈기 10갈래·보석 눈) · 리벳 16개'],
+        ['④ 대검 — 양면 베벨 · 중앙 룬 홈(발광) · 십자 코등이 · 가죽 감긴 손잡이 · 포멜', '다이아 단면 날 + 절삭날/능선 베벨 하이라이트 · 발광 룬 6글리프 · 곡선 퀼리언 + 카운터 퀼리언 + 보석 · 나선 가죽 랩 + 황동 페룰 + 다면체 포멜'],
+      ];
+
+      // ① 투구
+      {
+        const t = L.tiles[0];
+        hero.root.rotation.y = -0.46; scene.updateMatrixWorld(true);
+        hero.setPose('Idle_Loop', 0.30); simCape(40);
+        const hb = hero.bones['DEF-head']; hb.getWorldPosition(vTmp);
+        const target = new THREE.Vector3(vTmp.x, vTmp.y + 0.165, vTmp.z + 0.010);
+        const c = new THREE.PerspectiveCamera(24, t.w / t.h, 0.03, 30);
+        c.position.set(target.x + 0.24, target.y + 0.05, target.z + 1.50);
+        c.lookAt(target);
+        scissorRender(c, t.x, t.y, t.w, t.h, 0x07080d);
+      }
+      // ② 흉갑 · 견갑
+      {
+        const t = L.tiles[1];
+        hero.root.rotation.y = -0.52; scene.updateMatrixWorld(true);
+        hero.setPose('Idle_Loop', 0.30); simCape(40);
+        const sb = hero.bones['DEF-spine003']; sb.getWorldPosition(vTmp);
+        const target = new THREE.Vector3(vTmp.x, vTmp.y + 0.115, vTmp.z + 0.01);
+        const c = new THREE.PerspectiveCamera(24, t.w / t.h, 0.03, 30);
+        c.position.set(target.x - 0.22, target.y + 0.07, target.z + 1.92);
+        c.lookAt(target);
+        scissorRender(c, t.x, t.y, t.w, t.h, 0x07080d);
+      }
+      // ③ 방패 — 그룹 로컬 = 바인드 모델 좌표. v48 방패 행렬 Mx 로컬(0, 0.06, 0.04) → 모델 (0.585+0.06, 1.4408+0.082+0.04, -0.0701-0.02)
+      {
+        const t = L.tiles[2];
+        hero.root.rotation.y = -0.10; scene.updateMatrixWorld(true);
+        hero.setPose('Idle_Loop', 0.30); simCape(40);
+        if (gShield) {
+          const m = gShield.matrixWorld;
+          const centerModel = new THREE.Vector3(0.585 + 0.06, 1.5228 + 0.03, -0.0901 + 0.02);
+          const center = gShield.localToWorld(centerModel.clone());
+          const normalW = new THREE.Vector3(0, 1, 0).transformDirection(m);   // Mx Z → 모델 +Y
+          const upW = new THREE.Vector3(1, 0, 0).transformDirection(m);       // Mx Y → 모델 +X
+          const rightW = new THREE.Vector3(0, 0, 1).transformDirection(m);    // Mx X → 모델 +Z
+          const c = new THREE.PerspectiveCamera(24, t.w / t.h, 0.03, 30);
+          c.up.copy(upW);
+          c.position.copy(center).addScaledVector(normalW, 1.28).addScaledVector(rightW, 0.44).addScaledVector(upW, 0.08);
+          c.lookAt(center);
+          scissorRender(c, t.x, t.y, t.w, t.h, 0x07080d);
+        }
+      }
+      // ④ 대검 — 그룹 로컬 = 모델 좌표. 칼날 축=+Y, 너비=+X, 두께(면 법선)=+Z. 카메라 up=너비축 → 칼날이 화면 가로로 눕는다.
+      {
+        const t = L.tiles[3];
+        hero.root.rotation.y = -0.10; scene.updateMatrixWorld(true);
+        hero.setPose('Idle_Loop', 0.30); simCape(40);
+        if (gSword) {
+          const m = gSword.matrixWorld;
+          const rh = hero.anchors.armR.hand;
+          const centerModel = new THREE.Vector3(rh[0], rh[1] + 0.006 + 0.47, rh[2]);
+          const center = gSword.localToWorld(centerModel.clone());
+          const axisW = new THREE.Vector3(0, 1, 0).transformDirection(m);
+          const widthW = new THREE.Vector3(1, 0, 0).transformDirection(m);
+          const normalW = new THREE.Vector3(0, 0, 1).transformDirection(m);
+          const c = new THREE.PerspectiveCamera(24, t.w / t.h, 0.03, 30);
+          c.up.copy(widthW);
+          c.position.copy(center).addScaledVector(normalW, 1.86).addScaledVector(widthW, -0.10);
+          c.lookAt(center);
+          scissorRender(c, t.x, t.y, t.w, t.h, 0x07080d);
+        }
+      }
+      // 프레임 + 캡션
+      for (let i = 0; i < 4; i++) {
+        const t = L.tiles[i];
+        addFrame(t.x, t.y, t.w, t.h, 'after');
+        addEl('tileCap', caps[i][0] + '<small>' + caps[i][1] + '</small>', t.x + 14, t.y + t.h - 62, t.w - 28);
+      }
+      addEl('foot', '《다크 솔트》 고급 3D 장비 리모델링 v2 클로즈업 · gear_detail_v2.js · UAL 7등신 + ClothChainV49 망토 · 무기 인챈트 OFF(검 자체 디테일 확인) · three.js r147 · 1920×1080 @2x', 0, 0).style.top = (H() - 22) + 'px';
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, W(), H());
+      hero.root.rotation.y = 0;
+      daisG.visible = true;
+      ground.visible = true;
+      scene.updateMatrixWorld(true);
+      D2.shots += 1;
+      return true;
+    };
+
+    /* ══════════════ 계약 검증 ══════════════ */
+    D2.testContract = function () {
+      const out = { ok: true, checks: [] };
+      const add = (name, ok, detail) => { out.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) }); if (!ok) out.ok = false; };
+      const B = GEAR_DETAIL_V2_BLOCKS.warrior;
+      const slots = hero.slots;
+      add('v2 블록 7슬롯 장착 (helm·chest·belt·shoulderL/R·offhandL·weaponR)',
+        slots.helm === B.helm && slots.chest === B.chest && slots.belt === B.belt && slots.shoulderL === B.shoulderL && slots.shoulderR === B.shoulderR && slots.offhandL === B.offhandL && slots.weaponR === B.weaponR,
+        JSON.stringify({ helm: slots.helm, chest: slots.chest, belt: slots.belt, sL: slots.shoulderL, sR: slots.shoulderR, off: slots.offhandL, wpn: slots.weaponR }));
+      const findGroup = (name) => { let g = null; hero.root.traverse((x) => { if (x.name === name) g = x; }); return g; };
+      const counts = {};
+      for (const nm of ['GD2_helmet_v2', 'GD2_cuirass_v2_spine3', 'GD2_fauld_v2_spine2', 'GD2_belt_v2', 'GD2_pauldron_v2_L', 'GD2_pauldron_v2_R', 'GD2_shield_v2', 'GD2_greatsword_v2']) {
+        const g = findGroup(nm);
+        let meshes = 0, tris = 0, mats = new Set();
+        if (g) g.traverse((x) => { if (x.isMesh) { meshes++; const geo = x.geometry; const c = geo.index ? geo.index.count : geo.attributes.position.count; tris += Math.round(c / 3); if (x.material) mats.add(x.material.name || 'unnamed'); } });
+        counts[nm] = { meshes, tris, mats: mats.size };
+        add('파츠 존재: ' + nm + ' (메시 ' + meshes + ' · 삼각형 ' + tris + ')', !!g && meshes >= 2 && tris >= 800, JSON.stringify(counts[nm]));
+      }
+      // 곡면 스무딩 확인 — 이름별 지오메트리의 정점 수(곡면)가 박스(24정점) 대비 큰지
+      const gShield = findGroup('GD2_shield_v2');
+      let shieldVerts = 0, swordVerts = 0, helmetVerts = 0;
+      if (gShield) gShield.traverse((x) => { if (x.isMesh) shieldVerts += x.geometry.attributes.position.count; });
+      const gSword = findGroup('GD2_greatsword_v2');
+      if (gSword) gSword.traverse((x) => { if (x.isMesh) swordVerts += x.geometry.attributes.position.count; });
+      const gHelm = findGroup('GD2_helmet_v2');
+      if (gHelm) gHelm.traverse((x) => { if (x.isMesh) helmetVerts += x.geometry.attributes.position.count; });
+      add('곡면 지오메트리(비인덱스 정점) — 방패·대검·투구 모두 고밀도', shieldVerts > 15000 && swordVerts > 8000 && helmetVerts > 15000, JSON.stringify({ shieldVerts, swordVerts, helmetVerts }));
+      // PBR 재질 확인
+      const M = kit.__gd2Mats;
+      add('PBR 재질(금속 metalness≥0.85 · 거칠기 roughness≤0.55 · 금 goldBright≤0.32)',
+        M && M.steelDark.metalness >= 0.85 && M.steelDark.roughness <= 0.55 && M.gold.metalness === 1.0 && M.gold.roughness <= 0.42 && M.goldBright.roughness <= 0.32,
+        JSON.stringify({ steel: [M.steelDark.metalness, M.steelDark.roughness], gold: [M.gold.metalness, M.gold.roughness], goldBright: [M.goldBright.metalness, M.goldBright.roughness] }));
+      add('룬 발광 재질(emissiveIntensity ≥ 1.5)', M && M.rune.emissiveIntensity >= 1.5, M && M.rune.emissiveIntensity);
+      add('천 물리 망토(ClothChainV49) 연결 · 금실 망토 텍스처', !!(hero.cape && hero.cape.chain && hero.cape.mesh && hero.cape.mesh.isSkinnedMesh) && hero.cape.material.map === capeTex,
+        hero.cape && hero.cape.chain && hero.cape.chain.stats ? ('bones=' + hero.cape.chain.bones.length) : 'none');
+      add('무기 인챈트/궤적 OFF (검 자체 디테일 확인용)', !!(hero.enchant && hero.enchant.getState && hero.enchant.getState().visible === false), hero.enchant ? JSON.stringify({ visible: hero.enchant.getState().visible }) : 'none');
+      // 모델 좌표 파츠가 실제로 본에 부착됐는지 — 그룹 개수
+      const st = hero.stats();
+      add('지오메트리 누수 0 (built-disposed-live)', st.leak === 0, 'built=' + st.geometriesBuilt + ' disposed=' + st.geometriesDisposed + ' live=' + st.liveBlockGeometries + ' leak=' + st.leak);
+      // BEFORE 뷰어 확인
+      add('BEFORE 뷰어(hero3d_v43 + bag_hero_gear_3d) 준비', !!(D2.beforeViewer && D2.beforeOverlay && D2.beforeReady), D2.beforeError || ('parts=' + (D2.beforeOverlay ? D2.beforeOverlay.debug().parts.length : 0)));
+      out.counts = counts;
+      out.hero = { slots: hero.slots, leak: st.leak, liveMeshes: st.liveBlockMeshes, liveGeos: st.liveBlockGeometries };
+      out.consoleErrors = D2.consoleErrors.slice();
+      out.ok = out.ok && D2.consoleErrors.length === 0;
+      return out;
+    };
+    D2.stats = () => ({ hero: hero.stats(), before: D2.beforeOverlay ? D2.beforeOverlay.debug() : null });
+    D2.debugPose = (clip, t) => {
+      hero.root.rotation.y = 0; hero.root.position.set(0, 0.046, 0);
+      hero.setPose(clip, t === undefined ? 0.3 : t);
+      scene.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(hero.root); const s = b.getSize(new THREE.Vector3()); const c = b.getCenter(new THREE.Vector3());
+      return { clip, duration: (hero.clipNames().includes(clip) ? true : false), size: [s.x, s.y, s.z].map((v) => +v.toFixed(3)), center: [c.x, c.y, c.z].map((v) => +v.toFixed(3)) };
+    };
+
+    /* ── BEFORE 뷰어(별도 WebGL 컨텍스트) — hero3d_v43 + bag_hero_gear_3d.js ── */
+    try {
+      const L = LAY.compare.before;
+      const vp = document.getElementById('beforeVp');
+      const bv = createEquipViewer3D({ container: vp, width: L.w, height: L.h, autoRotate: false, initialYaw: 0.52, maxPixelRatio: 2, autoStart: false, preserveDrawingBuffer: true });
+      const bov = createBagHeroGearOverlay(bv);
+      bv.setAutoRotate(false); bv.setYaw(0.52);
+      bv.applyBagLoadout({ cls: BEFORE_SET.cls, gender: BEFORE_SET.gender, gear: BEFORE_SET.gear });
+      bov.sync(BEFORE_SET);
+      bv.step(1 / 60);
+      bv.render();
+      D2.beforeViewer = bv; D2.beforeOverlay = bov; D2.beforeReady = true;
+    } catch (e) {
+      D2.beforeError = String((e && e.stack) || e);
+    }
+
+    D2.hero = hero; D2.renderer = renderer; D2.scene = scene; D2.camera = camera; D2.kit = kit; D2.attachInfo = attachInfo;
+    D2.ready = true;
+    renderer.render(scene, camera);
+  } catch (e) {
+    D2.error = String((e && e.stack) || e);
+  }
+})();
+</script>
+</body>
+</html>
