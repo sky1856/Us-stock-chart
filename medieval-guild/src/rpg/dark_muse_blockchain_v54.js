@@ -198,6 +198,7 @@ export function planAccountTransfer(senderInput, recipientInput, txInput) {
     || !Number.isSafeInteger(sender.nonce) || sender.nonce < 0 || tx.from !== sender.id || tx.to !== recipient.id
     || !Number.isSafeInteger(tx.amount) || tx.amount <= 0 || !Number.isSafeInteger(tx.nonce)) return fail('account-shape');
   if (tx.nonce !== sender.nonce) return fail('nonce-replay-or-gap', { expectedNonce: sender.nonce });
+  if (sender.nonce >= Number.MAX_SAFE_INTEGER) return fail('nonce-overflow', { senderBalance: sender.balance, recipientBalance: recipient.balance });
   if (tx.amount > sender.balance) return fail('insufficient-balance');
   const nextRecipientBalance = recipient.balance + tx.amount;
   if (!Number.isSafeInteger(nextRecipientBalance)) return fail('amount-overflow');

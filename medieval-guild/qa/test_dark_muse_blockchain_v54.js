@@ -22,4 +22,11 @@ t('state root order independent', () => assert.equal(bc.stateRoot([{id:'b',balan
 t('throwing getter not executed', () => { let called=0; const bad={}; Object.defineProperty(bad,'id',{enumerable:true,get(){called++; throw new Error('x');}}); assert.equal(bc.merkleRoot([bad]).ok,false); assert.equal(called,0); });
 t('sparse and prototype rejected', () => { const s=[]; s[1]='x'; assert.equal(bc.merkleRoot(s).ok,false); assert.equal(bc.stateRoot([JSON.parse('{"id":"a","balance":1,"nonce":0,"__proto__":{}}')]).ok,false); });
 t('huge amount rejected', () => assert.equal(bc.planUtxoSpend([{id:'a:0',owner:'alice',amount:Number.MAX_VALUE}], ['a:0'], [{owner:'bob',amount:1}]).ok,false));
+
+t('nonce overflow preserves balances', () => {
+  const r=bc.planAccountTransfer({id:'alice',balance:10,nonce:Number.MAX_SAFE_INTEGER},{id:'bob',balance:5,nonce:0},{from:'alice',to:'bob',amount:1,nonce:Number.MAX_SAFE_INTEGER});
+  assert.equal(r.ok,false); assert.equal(r.reason,'nonce-overflow');
+  assert.equal(r.senderBalance,10); assert.equal(r.recipientBalance,5);
+});
+
 console.log(`${pass} pass, 0 fail`);
