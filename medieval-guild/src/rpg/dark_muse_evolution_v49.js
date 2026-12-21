@@ -1,15 +1,18 @@
-// Dark Muse Engine v3.1.0 — self-evolution layer (v49 naming per
+// Dark Muse Engine v3.1.1 — self-evolution layer (v49 naming per
 // DarkChoco integration spec). The engine improves itself from evidence:
 // review outcomes adjust rule weights, repeated counterexamples become
 // registration proposals for the knowledge catalog, layer usage drives
 // optimization proposals, and version-upgrade plans are generated with
 // safety guards (approval gate + rollback plan). Evolution only ever
-// PROPOSES: applying a change, merging, or touching the main game still
-// requires explicit DOT + AstraGPT approval. No self-modifying code, no
-// auto-merge, no approval bypass.
+// PROPOSES: every return is explicitly plan-only (see PLAN_ONLY_MARKERS).
+// This module never judges merge/deploy allowance — not even from approval,
+// CI, or PR evidence supplied as input. That judgment belongs solely to the
+// separate #486 common verification stage (verified PR + CI evidence +
+// actual approval record), so the rule lives in exactly one place. No
+// self-modifying code, no auto-merge, no approval bypass.
 // Pure logic, no DOM, no Math.random, import 0: merging changes no game
 // behavior until staged wiring.
-export const ENGINE_VERSION = '3.1.0';
+export const ENGINE_VERSION = '3.1.1';
 export const MODULE_ID = 'dark_muse_evolution';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -25,8 +28,23 @@ export const LIMITS = Object.freeze({
 const BAD_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9:_./-]{0,255}$/;
 const SEMVER_RE = /^\d+\.\d+\.\d+$/;
-const fail = (reason, extra = {}) => Object.freeze({ ok: false, reason, payout: 0, ...extra });
-const ok = (extra = {}) => Object.freeze({ ok: true, payout: 0, ...extra });
+// Plan-only markers stamped on EVERY return (success, hold, and failure)
+// and on every nested proposal/gate. mergeAllowed/deployAllowed are always
+// false here: allowance is decided only by the separate #486 common
+// verification stage, never by this proposal module.
+export const PLAN_ONLY_MARKERS = Object.freeze({
+  planOnly: true,
+  proposalOnly: true,
+  implementation: 'plan-only',
+  mergeAllowed: false,
+  deployAllowed: false,
+  requiresSeparateVerification: true,
+  verificationStage: '#486-common-verification',
+});
+// Markers spread LAST so no caller-supplied or internal extra can override
+// them into an allowance.
+const fail = (reason, extra = {}) => Object.freeze({ ok: false, reason, payout: 0, ...extra, ...PLAN_ONLY_MARKERS });
+const ok = (extra = {}) => Object.freeze({ ok: true, payout: 0, ...extra, ...PLAN_ONLY_MARKERS });
 const round4 = (n) => Math.round(n * 10000) / 10000;
 
 // Descriptor-only snapshot: throwing getters never execute; sparse arrays,
@@ -106,7 +124,7 @@ export function planWeightUpdate(input) {
     applied.push(key);
   }
   return ok({
-    proposalOnly: true, requiresApproval: true,
+    requiresApproval: true,
     weights: Object.freeze(next), applied: Object.freeze(applied),
     appliedCount: applied.length, skippedDuplicates,
   });
@@ -137,20 +155,20 @@ export function planPatternRegistration(input) {
     if (seenIds.has(p.id)) return fail('duplicate-pattern-id');
     seenIds.add(p.id);
     if (typeof p.occurrences !== 'number' || !Number.isInteger(p.occurrences) || p.occurrences < 0) return fail('invalid-occurrences');
-    if (known.has(p.id)) { held.push(Object.freeze({ id: p.id, reason: 'already-known' })); continue; }
-    if (p.occurrences < LIMITS.patternMinOccurrences) { held.push(Object.freeze({ id: p.id, reason: 'below-threshold' })); continue; }
+    if (known.has(p.id)) { held.push(Object.freeze({ id: p.id, reason: 'already-known', ...PLAN_ONLY_MARKERS })); continue; }
+    if (p.occurrences < LIMITS.patternMinOccurrences) { held.push(Object.freeze({ id: p.id, reason: 'below-threshold', ...PLAN_ONLY_MARKERS })); continue; }
     const ev = p.evidence;
     const hasEvidence = ev && typeof ev === 'object' && !Array.isArray(ev)
       && isId(ev.file) && typeof ev.excerpt === 'string' && ev.excerpt.trim().length > 0
       && ev.excerpt.length <= LIMITS.textChars;
-    if (!hasEvidence) { held.push(Object.freeze({ id: p.id, reason: 'evidence-missing' })); continue; }
+    if (!hasEvidence) { held.push(Object.freeze({ id: p.id, reason: 'evidence-missing', ...PLAN_ONLY_MARKERS })); continue; }
     proposals.push(Object.freeze({
       id: p.id, occurrences: p.occurrences,
       evidence: Object.freeze({ file: ev.file, excerpt: ev.excerpt }),
-      action: 'register-knowledge-entry', requiresApproval: true,
+      action: 'register-knowledge-entry', requiresApproval: true, ...PLAN_ONLY_MARKERS,
     }));
   }
-  return ok({ proposalOnly: true, proposals: Object.freeze(proposals), held: Object.freeze(held) });
+  return ok({ proposals: Object.freeze(proposals), held: Object.freeze(held) });
 }
 
 // ---------------------------------------------------------------------------
@@ -179,26 +197,31 @@ export function planUsageOptimization(input) {
   for (const l of layers) {
     const sharePct = round4((l.calls / total) * 100);
     if (sharePct >= LIMITS.hotLayerMinSharePct) {
-      proposals.push(Object.freeze({ id: l.id, sharePct, action: 'hot-path-budget', requiresApproval: true }));
+      proposals.push(Object.freeze({ id: l.id, sharePct, action: 'hot-path-budget', requiresApproval: true, ...PLAN_ONLY_MARKERS }));
     } else if (sharePct <= LIMITS.coldLayerMaxSharePct) {
-      proposals.push(Object.freeze({ id: l.id, sharePct, action: 'lite-pack-lazy-load', requiresApproval: true }));
+      proposals.push(Object.freeze({ id: l.id, sharePct, action: 'lite-pack-lazy-load', requiresApproval: true, ...PLAN_ONLY_MARKERS }));
     }
   }
   proposals.sort((a, b) => b.sharePct - a.sharePct || (a.id < b.id ? -1 : 1));
-  return ok({ proposalOnly: true, totalCalls: total, proposals: Object.freeze(proposals) });
+  return ok({ totalCalls: total, proposals: Object.freeze(proposals) });
 }
 
 // ---------------------------------------------------------------------------
 // 4. Version-upgrade plan generation with evolution safety guards. The
 // plan always carries an approval gate (DOT + AstraGPT explicit approval),
-// a rollback plan pinned to the current version, and a QA gate. A plan is
-// never self-approving: mergeAllowed stays false until approval evidence
-// bound to the target version is supplied.
+// a rollback plan pinned to the current version, and a QA gate. The gate is
+// DESCRIBED, never evaluated here: approval/CI/PR evidence in the input is
+// ignored for allowance purposes, and mergeAllowed/deployAllowed stay false
+// unconditionally. Allowance is judged only by the separate #486 common
+// verification stage against the verified PR, CI evidence, and the actual
+// approval record.
 // ---------------------------------------------------------------------------
 export function planVersionUpgrade(input) {
   const s = snapshot(input);
   if (!s || typeof s !== 'object' || Array.isArray(s)) return fail('invalid-input');
-  const { currentVersion, targetVersion, changes, approval } = s;
+  // Note: any `approval` / CI / PR evidence in the input is deliberately
+  // not read — this module returns a plan, it does not grant allowance.
+  const { currentVersion, targetVersion, changes } = s;
   if (typeof currentVersion !== 'string' || !SEMVER_RE.test(currentVersion)) return fail('invalid-current-version');
   if (typeof targetVersion !== 'string' || !SEMVER_RE.test(targetVersion)) return fail('invalid-target-version');
   const cmp = compareSemver(targetVersion, currentVersion);
@@ -214,11 +237,7 @@ export function planVersionUpgrade(input) {
     if (c.touchesMainGame === true) return fail('main-game-change-needs-separate-approval');
   }
   const majorBump = Number(targetVersion.split('.')[0]) > Number(currentVersion.split('.')[0]);
-  const approved = approval && typeof approval === 'object' && !Array.isArray(approval)
-    && approval.dot === true && approval.astra === true
-    && approval.targetVersion === targetVersion;
   return ok({
-    proposalOnly: true,
     currentVersion, targetVersion, majorBump,
     steps: Object.freeze([
       'freeze-current-version', 'run-full-qa', 'dot-astra-final-review',
@@ -226,8 +245,12 @@ export function planVersionUpgrade(input) {
     ]),
     approvalGate: Object.freeze({
       required: Object.freeze(['dot', 'astra']),
-      satisfied: approved === true,
-      mergeAllowed: approved === true,
+      // Not evaluated in this module; always false here regardless of any
+      // approval evidence supplied. See #486 common verification stage.
+      satisfied: false,
+      evaluated: false,
+      status: 'not-evaluated-plan-only',
+      ...PLAN_ONLY_MARKERS,
     }),
     rollback: Object.freeze({
       pinVersion: currentVersion,
@@ -246,8 +269,11 @@ function compareSemver(a, b) {
 
 // ---------------------------------------------------------------------------
 // 5. Evolution safety audit: an evolution proposal set is safe only when
-// every item is proposal-only, approval-gated, and free of auto-merge /
-// main-game mutation / approval-bypass flags. Anything else fails closed.
+// every item is approval-gated and free of auto-merge / auto-deploy /
+// main-game mutation / approval-bypass flags and of any self-claimed
+// merge/deploy allowance (allowance is the #486 stage's call, never a
+// proposal's). Anything else fails closed. The audit result itself is
+// plan-only and grants nothing.
 // ---------------------------------------------------------------------------
 export function auditEvolutionPlan(input) {
   const s = snapshot(input);
@@ -258,10 +284,15 @@ export function auditEvolutionPlan(input) {
   proposals.forEach((p, i) => {
     if (!p || typeof p !== 'object' || Array.isArray(p)) { violations.push(`proposal-${i}:invalid`); return; }
     if (p.autoMerge === true) violations.push(`proposal-${i}:auto-merge-forbidden`);
+    if (p.autoDeploy === true) violations.push(`proposal-${i}:auto-deploy-forbidden`);
+    if (p.mergeAllowed === true) violations.push(`proposal-${i}:merge-allowance-claim-forbidden`);
+    if (p.deployAllowed === true) violations.push(`proposal-${i}:deploy-allowance-claim-forbidden`);
+    if (p.planOnly === false) violations.push(`proposal-${i}:not-plan-only`);
+    if (p.implementation !== undefined && p.implementation !== 'plan-only') violations.push(`proposal-${i}:not-plan-only`);
     if (p.touchesMainGame === true) violations.push(`proposal-${i}:main-game-mutation`);
     if (p.bypassApproval === true) violations.push(`proposal-${i}:approval-bypass-forbidden`);
     if (p.requiresApproval !== true) violations.push(`proposal-${i}:approval-gate-missing`);
   });
   if (violations.length > 0) return fail('unsafe-evolution-plan', { violations: Object.freeze(violations) });
-  return ok({ status: 'safe-proposal-set', count: proposals.length, mergeAllowed: false });
+  return ok({ status: 'safe-proposal-set', count: proposals.length });
 }
