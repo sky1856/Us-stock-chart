@@ -23,7 +23,7 @@ const contracts = [
 ];
 
 t('meta frozen, version 2.6.0', () => {
-  assert.equal(ENGINE_VERSION, '2.6.0');
+  assert.equal(ENGINE_VERSION, '2.6.1');
   assert.equal(Object.isFrozen(BLOCK_META), true);
   assert.equal(BLOCK_META.kind, 'pure');
 });
@@ -118,7 +118,7 @@ t('checklist blocks merge without final approval', () => {
 t('checklist merge allowed only when all gates done', () => {
   const r = generateIntegrationChecklist({
     finalApproval: true, bridgeChecked: true, contractTestsPassed: true,
-    bridgeRehearsalPassed: true, e2ePassed: true, layers: ['common_module_core'],
+    bridgeRehearsalPassed: true, e2ePassed: true, commit: '9e71bc7', evidenceBound: true, layers: ['common_module_core'],
   });
   assert.equal(r.mergeAllowed, true);
   assert.deepEqual(r.blockers, []);
@@ -132,6 +132,38 @@ t('incomplete/skipped required is hold, fail is fail, all pass is pass', () => {
   assert.equal(evaluateRehearsal({ required: ['a_case'], results: [{ id: 'a_case', status: 'skipped' }] }).verdict, 'hold');
   assert.equal(evaluateRehearsal({ required: ['a_case'], results: [{ id: 'a_case', status: 'fail' }] }).verdict, 'fail');
   assert.equal(evaluateRehearsal({ required: ['a_case'], results: [{ id: 'a_case', status: 'pass' }] }).verdict, 'pass');
+});
+t('unexpected failure surfaces, reference failure separate (DOT 7917760685)', () => {
+  const r = evaluateRehearsal({ required: ['contract'], reference: ['ref_case'], results: [
+    { id: 'contract', status: 'pass' }, { id: 'save_reconnect', status: 'fail' }, { id: 'ref_case', status: 'fail' }] });
+  assert.equal(r.verdict, 'fail');
+  assert.deepEqual(r.unexpectedFailures, ['save_reconnect']);
+  assert.deepEqual(r.referenceFailures, ['ref_case']);
+  const r2 = evaluateRehearsal({ required: ['contract'], reference: ['ref_case'], results: [
+    { id: 'contract', status: 'pass' }, { id: 'ref_case', status: 'fail' }] });
+  assert.equal(r2.verdict, 'pass');
+  assert.deepEqual(r2.referenceFailures, ['ref_case']);
+  assert.equal(r2.mergeGateReady, false);
+});
+t('merge gate binds fixed commit + required traces', () => {
+  const base = { required: ['contract', 'save_reconnect'], commit: '9e71bc7' };
+  const noEv = evaluateRehearsal({ ...base, results: [
+    { id: 'contract', status: 'pass' }, { id: 'save_reconnect', status: 'pass' }] });
+  assert.equal(noEv.verdict, 'pass'); assert.equal(noEv.mergeGateReady, false);
+  assert.deepEqual(noEv.missingEvidence, ['contract', 'save_reconnect']);
+  const wrong = evaluateRehearsal({ ...base, results: [
+    { id: 'contract', status: 'pass', evidence: { commit: 'aaaaaaa', traceId: 't1' } },
+    { id: 'save_reconnect', status: 'pass', evidence: { commit: '9e71bc7', traceId: 't2' } }] });
+  assert.equal(wrong.mergeGateReady, false);
+  const good = evaluateRehearsal({ ...base, results: [
+    { id: 'contract', status: 'pass', evidence: { commit: '9e71bc7', traceId: 't1' } },
+    { id: 'save_reconnect', status: 'pass', evidence: { commit: '9e71bc7', traceId: 't2' } }] });
+  assert.equal(good.mergeGateReady, true); assert.equal(good.evidenceBound, true);
+  const gate = generateIntegrationChecklist({ finalApproval: true, bridgeChecked: true,
+    contractTestsPassed: true, bridgeRehearsalPassed: true, e2ePassed: true,
+    layers: ['common_module_core'] });
+  assert.equal(gate.mergeAllowed, false);
+  assert.ok(gate.blockers.includes('fixed-commit-required-evidence'));
 });
 t('throwing getter never executed, sparse/proto/huge rejected', () => {
   let touched = false;

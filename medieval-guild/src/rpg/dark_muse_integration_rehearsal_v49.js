@@ -1,4 +1,4 @@
-// Dark Muse Engine v2.6.0 — integration rehearsal / contract test layer
+// Dark Muse Engine v2.6.1 — integration rehearsal / contract test layer
 // (v49 naming per DarkChoco integration spec). Purpose: shrink the known
 // weakness "main-game integration not verified" before any merge or wiring.
 // This layer only PLANS and EVALUATES rehearsals: layer-to-layer contract
@@ -9,7 +9,7 @@
 // or touches the main game. Pure logic, no DOM, no Math.random, import 0,
 // fail-closed { ok:false, reason }. An empty or unrun rehearsal is a HOLD,
 // never a pass — mirroring the v1.9.0 audit rule.
-export const ENGINE_VERSION = '2.6.0';
+export const ENGINE_VERSION = '2.6.1';
 export const MODULE_ID = 'dark_muse_integration_rehearsal';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -36,6 +36,8 @@ export const FAILURE_KINDS = Object.freeze([
 const BAD_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9:_./-]{0,255}$/;
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const COMMIT_RE = /^[0-9a-f]{7,40}$/;
+const isCommit = (v) => typeof v === 'string' && COMMIT_RE.test(v);
 const DECIMAL_RE = /^(0|[1-9]\d*)(\.\d{1,8})?$/;
 const fail = (reason, extra = {}) => Object.freeze({ ok: false, reason, payout: 0, ...extra });
 const ok = (extra = {}) => Object.freeze({ ok: true, payout: 0, ...extra });
@@ -304,6 +306,7 @@ export function generateIntegrationChecklist(input) {
     Object.freeze({ gate: 'contract-tests-passed', done: s.contractTestsPassed === true, blocksMerge: true }),
     Object.freeze({ gate: 'bridge-rehearsal-passed', done: s.bridgeRehearsalPassed === true, blocksMerge: true }),
     Object.freeze({ gate: 'save-reconnect-e2e-passed', done: s.e2ePassed === true, blocksMerge: true }),
+    Object.freeze({ gate: 'fixed-commit-required-evidence', done: isCommit(s.commit) && s.evidenceBound === true, blocksMerge: true }),
     Object.freeze({ gate: 'merge-core-first-batch', done: false, blocksMerge: false }),
     Object.freeze({ gate: 'staged-adapter-wiring', done: false, blocksMerge: false }),
     Object.freeze({ gate: 'real-device-verification', done: false, blocksMerge: false, status: 'not-verified' }),
@@ -326,7 +329,9 @@ export function evaluateRehearsal(input) {
   const s = snapshot(input);
   if (!isObj(s) || !Array.isArray(s.required) || s.required.length === 0
     || s.required.length > LIMITS.results || !Array.isArray(s.results)
-    || s.results.length > LIMITS.results) {
+    || s.results.length > LIMITS.results
+    || (s.reference !== undefined && (!Array.isArray(s.reference) || s.reference.length > LIMITS.results))
+    || (s.commit !== undefined && !isCommit(s.commit))) {
     return fail('invalid-evaluation-input');
   }
   const required = new Set();
@@ -334,29 +339,63 @@ export function evaluateRehearsal(input) {
     if (!isId(id) || required.has(id)) return fail('invalid-required-case');
     required.add(id);
   }
+  const reference = new Set();
+  for (const id of s.reference || []) {
+    if (!isId(id) || reference.has(id) || required.has(id)) return fail('invalid-reference-case');
+    reference.add(id);
+  }
   if (s.results.length === 0) {
-    return ok({ verdict: 'hold', reason: 'no-results-not-a-pass', passed: 0, required: required.size });
+    return ok({ verdict: 'hold', reason: 'no-results-not-a-pass', passed: 0, required: required.size, mergeGateReady: false });
   }
   const byId = new Map();
   for (const r of s.results) {
     if (!isObj(r) || !isId(r.id)
-      || !['pass', 'fail', 'skipped', 'not-run'].includes(r.status)) {
+      || !['pass', 'fail', 'skipped', 'not-run'].includes(r.status)
+      || (r.evidence !== undefined && !isObj(r.evidence))) {
       return fail('invalid-result', { id: isObj(r) ? String(r.id) : null });
     }
     if (byId.has(r.id)) return fail('duplicate-result', { id: r.id });
-    byId.set(r.id, r.status);
+    byId.set(r.id, r);
   }
-  const failed = [...required].filter((id) => byId.get(id) === 'fail').sort();
-  if (failed.length > 0) {
-    return ok({ verdict: 'fail', failed: Object.freeze(failed), required: required.size });
+  // Declared reference tests are reported separately; failures outside both
+  // required and reference lists are unexpected and must surface, never hide
+  // behind a required pass (DOT 7917760685).
+  const referenceFailures = [...reference].filter((id) => byId.get(id)?.status === 'fail').sort();
+  const unexpectedFailures = [...byId.values()]
+    .filter((r) => !required.has(r.id) && !reference.has(r.id) && r.status === 'fail')
+    .map((r) => r.id).sort();
+  const failed = [...required].filter((id) => byId.get(id)?.status === 'fail').sort();
+  if (failed.length > 0 || unexpectedFailures.length > 0) {
+    return ok({
+      verdict: 'fail', failed: Object.freeze(failed),
+      unexpectedFailures: Object.freeze(unexpectedFailures),
+      referenceFailures: Object.freeze(referenceFailures),
+      required: required.size, mergeGateReady: false,
+    });
   }
   const incomplete = [...required]
-    .filter((id) => byId.get(id) !== 'pass').sort();
+    .filter((id) => byId.get(id)?.status !== 'pass').sort();
   if (incomplete.length > 0) {
     return ok({
       verdict: 'hold', reason: 'required-cases-incomplete',
       incomplete: Object.freeze(incomplete), required: required.size,
+      referenceFailures: Object.freeze(referenceFailures),
+      unexpectedFailures: Object.freeze(unexpectedFailures), mergeGateReady: false,
     });
   }
-  return ok({ verdict: 'pass', passed: required.size, required: required.size });
+  // Merge gate binds to a fixed commit + required execution traces: every
+  // required pass must carry evidence {commit === fixed commit, traceId}.
+  const missingEvidence = s.commit === undefined ? [...required].sort()
+    : [...required].filter((id) => {
+      const e = byId.get(id).evidence;
+      return !isObj(e) || e.commit !== s.commit || !isId(e.traceId);
+    }).sort();
+  const mergeGateReady = missingEvidence.length === 0;
+  return ok({
+    verdict: 'pass', passed: required.size, required: required.size,
+    referenceFailures: Object.freeze(referenceFailures),
+    unexpectedFailures: Object.freeze(unexpectedFailures),
+    commit: s.commit || null, evidenceBound: mergeGateReady,
+    missingEvidence: Object.freeze(missingEvidence), mergeGateReady,
+  });
 }
