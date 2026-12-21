@@ -1,15 +1,17 @@
-// Dark Muse Engine v3.5.0 — commercialization readiness layer (v49 naming
+// Dark Muse Engine v3.5.1 — commercialization readiness layer (v49 naming
 // per DarkChoco integration spec). License/dependency audit, version policy
 // + changelog generation, release checklist, and incident runbook plans.
-// Everything here is a PLAN or an AUDIT: it never publishes, deploys, or
-// merges. A release is ready only with concrete evidence per check plus
-// explicit DOT + AstraGPT approval bound to the exact version; self-report
-// alone never passes. Commercial readiness of the whole engine is NOT
-// claimed by this module — main-game integration and real-device behavior
-// remain unverified.
+// PLAN-ONLY module (DOT review): every return carries planOnly:true and
+// merge/deploy/release/commercial-ready authority is always false here.
+// Input booleans, self-reported evidence strings, or claimed approvals can
+// never grant that authority. Merge/deploy permission and any commercial-
+// readiness verdict belong to a separate verification stage (the #486
+// common verification criteria) that checks a verified PR, CI evidence,
+// and the actual approval record. This module never publishes, deploys,
+// merges, or declares commercial readiness.
 // Pure logic, no DOM, no Math.random, import 0: merging changes no game
 // behavior until staged wiring.
-export const ENGINE_VERSION = '3.5.0';
+export const ENGINE_VERSION = '3.5.1';
 export const MODULE_ID = 'dark_muse_commercial';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -23,8 +25,19 @@ export const LIMITS = Object.freeze({
 const BAD_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9:_./@-]{0,255}$/;
 const SEMVER_RE = /^\d+\.\d+\.\d+$/;
-const fail = (reason, extra = {}) => Object.freeze({ ok: false, reason, payout: 0, ...extra });
-const ok = (extra = {}) => Object.freeze({ ok: true, payout: 0, ...extra });
+// Plan-only authority stamp on EVERY return (success and failure), spread
+// last so no caller-supplied or computed field can override it.
+export const PLAN_ONLY_FIELDS = Object.freeze({
+  planOnly: true, authority: 'plan-only',
+  mergeAllowed: false, deployAllowed: false,
+  releaseAllowed: false, commercialReady: false,
+  requiresSeparateVerification: true,
+  verificationStage: 'separate-486-common-verification',
+  requiresVerifiedPrAndCiEvidence: true,
+  requiresActualApprovalRecord: true,
+});
+const fail = (reason, extra = {}) => Object.freeze({ ok: false, reason, payout: 0, ...extra, ...PLAN_ONLY_FIELDS });
+const ok = (extra = {}) => Object.freeze({ ok: true, payout: 0, ...extra, ...PLAN_ONLY_FIELDS });
 
 // Descriptor-only snapshot: throwing getters never execute; sparse arrays,
 // prototype keys, non-finite or huge numbers are rejected.
@@ -110,8 +123,7 @@ export function auditLicenses(input) {
   }
   findings.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return ok({
-    status: holds === 0 ? 'license-clean' : 'hold',
-    releaseAllowed: false, // license-clean alone never authorizes a release
+    status: holds === 0 ? 'license-plan-clean' : 'hold',
     total: dependencies.length, heldCount: holds,
     findings: Object.freeze(findings),
   });
@@ -163,11 +175,13 @@ export function planChangelog(input) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Release checklist. Every required check needs status 'pass' AND a
-// non-empty evidence reference; a bare self-reported pass is held. Even a
-// fully green checklist does not authorize deployment by itself:
-// releaseAllowed additionally requires DOT + AstraGPT approval bound to the
-// exact version.
+// 3. Release checklist PLAN. Every required check needs status 'pass' AND a
+// non-empty evidence reference; a bare self-reported pass is held in the
+// plan. Even a fully green plan plus a claimed DOT + AstraGPT approval in
+// the input authorizes nothing: approvalGate.satisfied stays false and
+// merge/deploy/release authority stays false until the separate #486
+// common verification stage confirms a verified PR, CI evidence, and the
+// actual approval record.
 // ---------------------------------------------------------------------------
 export const RELEASE_CHECKS = Object.freeze([
   'full-qa', 'license-audit', 'dot-review', 'astra-review',
@@ -192,15 +206,21 @@ export function planReleaseChecklist(input) {
     if (c.status !== 'pass') { held.push(Object.freeze({ check: name, reason: `status-${c.status}` })); continue; }
     if (!isText(c.evidence)) held.push(Object.freeze({ check: name, reason: 'evidence-missing' }));
   }
-  const approved = approval && typeof approval === 'object' && !Array.isArray(approval)
+  // Claimed approval in the input is a claim only, not an approval record;
+  // it can never satisfy the gate in this module.
+  const approvalClaimed = approval && typeof approval === 'object' && !Array.isArray(approval)
     && approval.dot === true && approval.astra === true && approval.version === version;
   const green = missing.length === 0 && held.length === 0;
   return ok({
     version,
-    status: green ? 'checklist-green' : 'hold',
+    status: green ? 'checklist-plan-green' : 'hold',
     missing: Object.freeze(missing), held: Object.freeze(held),
-    approvalGate: Object.freeze({ required: Object.freeze(['dot', 'astra']), satisfied: approved === true }),
-    releaseAllowed: green && approved === true,
+    approvalGate: Object.freeze({
+      required: Object.freeze(['dot', 'astra']), satisfied: false,
+      inputClaimed: approvalClaimed === true, planOnly: true,
+      verificationStage: 'separate-486-common-verification',
+      requiresActualApprovalRecord: true,
+    }),
     deployExecuted: false,
   });
 }
@@ -242,10 +262,13 @@ export function planIncidentRunbook(input) {
 }
 
 // ---------------------------------------------------------------------------
-// 5. Commercial gate audit: a readiness claim is safe only when it is
-// evidence-bound and approval-gated. Auto-deploy, approval bypass, or a
-// readiness claim without integration/device verification fails closed —
-// module QA alone is never commercial readiness.
+// 5. Commercial claim audit (plan-only): this module can flag unsafe claims
+// but can never declare commercial readiness. A claimsCommercialReady claim
+// always fails here — even with integrationVerified/deviceVerified booleans
+// in the input — because that verdict requires the separate #486 common
+// verification stage (verified PR + CI evidence + actual approval record).
+// Auto-deploy, approval bypass, or claimed merge/deploy/release authority
+// in the input also fails closed.
 // ---------------------------------------------------------------------------
 export function auditCommercialClaim(input) {
   const s = snapshot(input);
@@ -253,6 +276,12 @@ export function auditCommercialClaim(input) {
   const violations = [];
   if (s.autoDeploy === true) violations.push('auto-deploy-forbidden');
   if (s.bypassApproval === true) violations.push('approval-bypass-forbidden');
+  if (s.mergeAllowed === true || s.deployAllowed === true || s.releaseAllowed === true) {
+    violations.push('merge-deploy-authority-not-in-plan-module');
+  }
+  if (s.claimsCommercialReady === true) {
+    violations.push('commercial-ready-claim-requires-separate-verification');
+  }
   if (s.claimsCommercialReady === true && s.integrationVerified !== true) {
     violations.push('readiness-claim-without-integration-verification');
   }
@@ -261,5 +290,5 @@ export function auditCommercialClaim(input) {
   }
   if (s.requiresApproval !== true) violations.push('approval-gate-missing');
   if (violations.length > 0) return fail('unsafe-commercial-claim', { violations: Object.freeze(violations) });
-  return ok({ status: 'safe-claim', releaseAllowed: false });
+  return ok({ status: 'plan-safe-claim' });
 }

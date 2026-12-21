@@ -1,7 +1,7 @@
-// QA for Dark Muse Engine v3.5.0 commercialization readiness layer.
+// QA for Dark Muse Engine v3.5.1 commercialization readiness layer.
 // Run: node medieval-guild/qa/test_dark_muse_commercial_v49.js
 import {
-  BLOCK_META, ENGINE_VERSION, RELEASE_CHECKS,
+  BLOCK_META, ENGINE_VERSION, PLAN_ONLY_FIELDS, RELEASE_CHECKS,
   auditLicenses, planChangelog, planReleaseChecklist,
   planIncidentRunbook, auditCommercialClaim,
 } from '../src/rpg/dark_muse_commercial_v49.js';
@@ -9,15 +9,23 @@ import {
 let pass = 0; let total = 0;
 const eq = (name, cond) => { total++; if (cond) pass++; else console.error('FAIL', name); };
 
-eq('meta', BLOCK_META.id === 'dark_muse_commercial' && BLOCK_META.version === '3.5.0'
-  && ENGINE_VERSION === '3.5.0' && Object.isFrozen(BLOCK_META));
+eq('meta', BLOCK_META.id === 'dark_muse_commercial' && BLOCK_META.version === '3.5.1'
+  && ENGINE_VERSION === '3.5.1' && Object.isFrozen(BLOCK_META));
+eq('plan-only-fields', PLAN_ONLY_FIELDS.planOnly === true
+  && PLAN_ONLY_FIELDS.mergeAllowed === false && PLAN_ONLY_FIELDS.deployAllowed === false
+  && PLAN_ONLY_FIELDS.releaseAllowed === false && PLAN_ONLY_FIELDS.commercialReady === false
+  && PLAN_ONLY_FIELDS.requiresSeparateVerification === true
+  && PLAN_ONLY_FIELDS.verificationStage === 'separate-486-common-verification'
+  && PLAN_ONLY_FIELDS.requiresVerifiedPrAndCiEvidence === true
+  && PLAN_ONLY_FIELDS.requiresActualApprovalRecord === true
+  && Object.isFrozen(PLAN_ONLY_FIELDS));
 
 // License audit
 const clean = auditLicenses({ dependencies: [
   { name: 'three', version: '0.147.0', license: 'MIT' },
   { name: 'lib-b', version: '1.2.3', license: 'Apache-2.0' },
 ] });
-eq('license-clean', clean.ok && clean.status === 'license-clean' && clean.releaseAllowed === false);
+eq('license-clean', clean.ok && clean.status === 'license-plan-clean' && clean.releaseAllowed === false);
 const copyleft = auditLicenses({ dependencies: [{ name: 'g', version: '1.0.0', license: 'GPL-3.0' }] });
 eq('copyleft-hold', copyleft.ok && copyleft.status === 'hold'
   && copyleft.findings[0].issues.includes('copyleft-legal-review'));
@@ -30,7 +38,7 @@ eq('unpinned-flagged', unpinned.status === 'hold' && unpinned.findings[0].issues
 eq('duplicate-dep-rejected', auditLicenses({ dependencies: [
   { name: 'a', version: '1.0.0', license: 'MIT' }, { name: 'a', version: '1.0.0', license: 'MIT' },
 ] }).ok === false);
-eq('empty-deps-clean', auditLicenses({ dependencies: [] }).status === 'license-clean');
+eq('empty-deps-clean', auditLicenses({ dependencies: [] }).status === 'license-plan-clean');
 
 // Changelog / version policy
 const feat = planChangelog({ previousVersion: '3.4.0', version: '3.5.0', changes: [
@@ -58,10 +66,16 @@ eq('duplicate-change-rejected', planChangelog({ previousVersion: '3.4.0', versio
 // Release checklist
 const greenChecks = Object.fromEntries(RELEASE_CHECKS.map((c) => [c, { status: 'pass', evidence: `qa:${c}` }]));
 const green = planReleaseChecklist({ version: '3.5.0', checks: greenChecks });
-eq('checklist-green-no-approval', green.ok && green.status === 'checklist-green' && green.releaseAllowed === false);
+eq('checklist-green-no-approval', green.ok && green.status === 'checklist-plan-green' && green.releaseAllowed === false);
 const approved = planReleaseChecklist({ version: '3.5.0', checks: greenChecks,
   approval: { dot: true, astra: true, version: '3.5.0' } });
-eq('checklist-approved', approved.releaseAllowed === true && approved.deployExecuted === false);
+// Claimed approval in input never authorizes: plan-only, gate unsatisfied.
+eq('checklist-claimed-approval-plan-only', approved.ok && approved.status === 'checklist-plan-green'
+  && approved.planOnly === true && approved.releaseAllowed === false
+  && approved.mergeAllowed === false && approved.deployAllowed === false
+  && approved.commercialReady === false && approved.deployExecuted === false
+  && approved.approvalGate.satisfied === false && approved.approvalGate.inputClaimed === true
+  && approved.approvalGate.requiresActualApprovalRecord === true);
 const wrongVersion = planReleaseChecklist({ version: '3.5.0', checks: greenChecks,
   approval: { dot: true, astra: true, version: '3.4.0' } });
 eq('approval-version-bound', wrongVersion.releaseAllowed === false);
@@ -90,7 +104,7 @@ eq('unsafe-claim-blocked', auditCommercialClaim({
   claimsCommercialReady: true, integrationVerified: false, deviceVerified: false, requiresApproval: true,
 }).ok === false);
 eq('auto-deploy-blocked', auditCommercialClaim({ autoDeploy: true, requiresApproval: true }).ok === false);
-eq('safe-claim', auditCommercialClaim({ requiresApproval: true }).ok === true);
+eq('safe-claim', auditCommercialClaim({ requiresApproval: true }).status === 'plan-safe-claim');
 
 // Input safety: throwing getter never executes, sparse/prototype rejected
 let getterRan = false;
@@ -101,6 +115,46 @@ const sparse = []; sparse.length = 3;
 eq('sparse-rejected', auditLicenses({ dependencies: sparse }).ok === false);
 eq('prototype-key-rejected', auditLicenses(JSON.parse('{"dependencies":[],"__proto__":{}}')).ok === false);
 eq('huge-number-rejected', planIncidentRunbook({ kind: 'crash', severity: 'sev1', x: 1e309 }).ok === false);
+
+// --- Plan-only counterexamples (DOT review): no input grants authority ---
+const planStamped = (r) => r.planOnly === true && r.authority === 'plan-only'
+  && r.mergeAllowed === false && r.deployAllowed === false
+  && r.releaseAllowed === false && r.commercialReady === false
+  && r.requiresSeparateVerification === true
+  && r.verificationStage === 'separate-486-common-verification'
+  && r.requiresVerifiedPrAndCiEvidence === true
+  && r.requiresActualApprovalRecord === true;
+// Perfect checklist + claimed approval + injected authority fields.
+const forged = planReleaseChecklist({ version: '3.5.1', checks: greenChecks,
+  approval: { dot: true, astra: true, version: '3.5.1' },
+  planOnly: false, mergeAllowed: true, deployAllowed: true,
+  releaseAllowed: true, commercialReady: true });
+eq('forged-checklist-no-authority', forged.ok && planStamped(forged)
+  && forged.approvalGate.satisfied === false);
+// Every function's success return is plan-stamped.
+eq('all-success-plan-stamped', [clean, feat, green, save, payout, deploy,
+  auditCommercialClaim({ requiresApproval: true })].every(planStamped));
+// Failure returns are plan-stamped too.
+eq('failure-plan-stamped', planStamped(auditLicenses(null))
+  && planStamped(planChangelog({}))
+  && planStamped(planReleaseChecklist({ version: 'x', checks: {} }))
+  && planStamped(planIncidentRunbook({ kind: 'meteor', severity: 'sev1' }))
+  && planStamped(auditCommercialClaim({ autoDeploy: true, requiresApproval: true })));
+// Commercial-ready claim fails even with every verification boolean claimed.
+const readyClaim = auditCommercialClaim({ claimsCommercialReady: true,
+  integrationVerified: true, deviceVerified: true, requiresApproval: true,
+  approval: { dot: true, astra: true }, ciEvidence: 'ci:green', pr: 495 });
+eq('ready-claim-input-only-blocked', readyClaim.ok === false && planStamped(readyClaim)
+  && readyClaim.violations.includes('commercial-ready-claim-requires-separate-verification'));
+eq('claimed-merge-authority-blocked', auditCommercialClaim({
+  mergeAllowed: true, requiresApproval: true }).ok === false);
+eq('claimed-deploy-authority-blocked', auditCommercialClaim({
+  deployAllowed: true, releaseAllowed: true, requiresApproval: true }).ok === false);
+// Clean license audit / changelog / runbook cannot be upgraded by input.
+eq('license-input-no-authority', planStamped(auditLicenses({
+  dependencies: [], releaseAllowed: true, commercialReady: true })));
+eq('changelog-plan-only', planStamped(feat));
+eq('runbook-plan-only', planStamped(save) && save.autoCompensationPayout === false);
 
 console.log(`dark_muse_commercial v${ENGINE_VERSION} QA ${pass}/${total}`);
 if (pass !== total) process.exit(1);
