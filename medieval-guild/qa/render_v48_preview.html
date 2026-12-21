@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_render_v48 preview — PCFSoft 그림자 · GPU 잎 바람 · 대기 산란 · ACES</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #04060b; overflow: hidden; width: 100%; height: 100%; }
+  #board { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: block; }
+  #ui { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+    font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; color: #eaf1ff; }
+  .thumblabel { position: absolute; left: 1420px; color: #f4f8ff; text-shadow: 0 2px 6px #000, 0 0 14px rgba(0,0,0,0.95); padding: 5px 12px 6px 8px; border-radius: 7px; background: linear-gradient(90deg, rgba(4,6,11,0.74), rgba(4,6,11,0.18) 70%, rgba(4,6,11,0)); }
+  .thumblabel b { display: block; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
+  .thumblabel small { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; color: #b9c9e6; letter-spacing: 0.01em; }
+  #mainlabel { position: absolute; left: 22px; top: 16px; text-shadow: 0 2px 8px #000, 0 0 20px rgba(0,0,0,0.9); }
+  #mainlabel b { font-size: 25px; font-weight: 800; letter-spacing: -0.02em; }
+  #mainlabel small { display: block; margin-top: 5px; font-size: 13px; font-weight: 600; color: #c8d6ef; }
+  #panel { position: absolute; left: 0; top: 810px; width: 1920px; height: 270px; box-sizing: border-box; padding: 16px 26px 12px 26px;
+    background: linear-gradient(180deg, #0a101c 0%, #05080f 100%); border-top: 1px solid rgba(140, 170, 230, 0.22); }
+  #panel h1 { margin: 0 0 9px 0; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; color: #f2f6ff; }
+  #panel h1 span { font-size: 12.5px; font-weight: 600; color: #8fa5cc; margin-left: 10px; letter-spacing: 0; }
+  .cols { display: flex; gap: 26px; }
+  .col { flex: 1; }
+  .chip { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px 0; font-size: 14px; line-height: 1.45; color: #d5e1f5; }
+  .chip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; flex: none; transform: translateY(-1px); }
+  .chip b { color: #ffffff; font-weight: 800; }
+  .chip em { font-style: normal; color: #ffd27a; font-weight: 800; }
+  .chip code { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 12.5px; color: #a8c4ef; background: rgba(80, 120, 200, 0.16); padding: 1px 6px; border-radius: 4px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 4px; }
+  .lg { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; background: rgba(120, 150, 210, 0.12); border: 1px solid rgba(140, 170, 230, 0.26); font-size: 12px; color: #d7e3f7; }
+  .lg s { width: 10px; height: 10px; border-radius: 50%; text-decoration: none; flex: none; }
+  #foot { position: absolute; right: 26px; bottom: 8px; font-size: 11.5px; color: #7f93b8; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<canvas id="board" width="1920" height="1080"></canvas>
+<div id="ui">
+  <div id="mainlabel"><b>다크초코 3D 엔진 v4.8 — 렌더·그림자·대기·GPU 파이프라인</b>
+    <small id="mainlabel-sub">아르덴 성 맑은 낮 · PCFSoft 태양 그림자 2048² · 접지 그림자 27 · 잎 547 인스턴스 GPU 바람 · ACES Filmic</small></div>
+  <div id="thumbs"></div>
+  <div id="panel">
+    <h1>v4.8 렌더 파이프라인 즉시 비교<span>실제 Three.js r147 WebGL2 · darkchoco_render_v48.js 실렌더 · 5개 대기 존 프리셋</span></h1>
+    <div class="cols">
+      <div class="col" id="col1"></div>
+      <div class="col" id="col2"></div>
+    </div>
+  </div>
+  <div id="foot">qa/render_v48_preview.html → smoke_darkchoco_render_v48.py · 1920×1080</div>
+</div>
+<script type="module">
+import {
+  MODULE_ID, MODULE_VERSION, ATMOSPHERE_ZONE_IDS, ATMOSPHERE_PRESETS,
+  createSkyDome, createAtmosphereController, createRimUniforms, patchRimLightMaterial,
+  createInstancedFoliageField, benchmarkLeafWind, createSunShadowSystem, createContactShadowSystem,
+  detectDeviceProfile, createRenderSafetyGuard, createPostGradePass, createFrameGuard, percentile95, RENDER_TIER_BUDGETS,
+} from '../src/dungeon/darkchoco_render_v48.js';
+
+const V = window.__R48 = { ready: false, error: null, info: null, checks: [], stats: {}, glError: -1 };
+const LIGHT_MODE = /[?&]light=1/.test(location.search);
+function check(name, ok, detail) { V.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) }); }
+
+try {
+  const THREE = window.THREE;
+  if (!THREE) throw new Error('THREE global missing (three.min.js r147)');
+  if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+  const DEG = Math.PI / 180;
+  const T_CAPTURE = 1.37;
+  const B = { W: 1920, H: 1080, main: { x: 0, y: 0, w: 1400, h: 800 }, thumb: { x: 1408, y: 4, w: 512, h: 152, gap: 8, step: 160 } };
+  const board = document.getElementById('board');
+  const bctx = board.getContext('2d', { willReadFrequently: true });
+
+  function rng32(seed) {
+    let s = (seed >>> 0) || 0x9e3779b9;
+    return function () { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+
+  /* ════════════════ 렌더러 · 안전 가드 ════════════════ */
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.debug.checkShaderErrors = true;
+  renderer.physicallyCorrectLights = true;
+  V.renderer = renderer;
+  const gl = renderer.getContext();
+  const env = {
+    userAgent: (typeof navigator !== 'undefined' && navigator.userAgent) || '',
+    platform: (typeof navigator !== 'undefined' && navigator.platform) || '',
+    maxTouchPoints: (typeof navigator !== 'undefined' && navigator.maxTouchPoints) || 0,
+    hardwareConcurrency: (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 8,
+    deviceMemory: (typeof navigator !== 'undefined' && navigator.deviceMemory) || 8,
+    devicePixelRatio: 1,
+  };
+  const guard = createRenderSafetyGuard(THREE, renderer, { env });
+  guard.configureShadowRenderer();
+
+  /* ════════════════ 씬 · 조명 · 그림자 ════════════════ */
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0a1622);
+  const camera = new THREE.PerspectiveCamera(42, B.main.w / B.main.h, 0.5, 420);
+  camera.position.set(13.8, 8.6, 17.2);
+  camera.lookAt(0.8, 2.6, 0.8);
+  camera.updateMatrixWorld(true);
+
+  const sky = createSkyDome(THREE, { radius: 200 });
+  scene.add(sky.mesh);
+  const initialShadowTier = guard.getInfo().initialShadowTier === 'LOW' ? 'LOW' : (guard.getInfo().initialShadowTier === 'MEDIUM' ? 'MEDIUM' : 'HIGH');
+  const shadow = createSunShadowSystem(THREE, { scene, renderer, tier: initialShadowTier, extent: 17, distance: 46, color: 0xfff1d6, intensity: 2.6 });
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x6d5b46, 0.9);
+  scene.add(hemi);
+  const rimUniforms = createRimUniforms(THREE, { color: 0xcfe4ff, intensity: 0.5, power: 3.0 });
+  const sunLight = shadow.getLight();
+
+  const post = createPostGradePass(THREE, renderer, scene, camera, { guard, width: B.main.w, height: B.main.h, exposure: 1.02, vignette: 0.24 });
+
+  /* ── 절차 텍스처(외부 파일 0) ── */
+  function makeGroundTexture() {
+    const S = 128, data = new Uint8Array(S * S * 4), rng = rng32(0x51a7);
+    const hash = (x, y) => { const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return n - Math.floor(n); };
+    for (let y = 0; y < S; y += 1) for (let x = 0; x < S; x += 1) {
+      const nx = x / S, ny = y / S;
+      const patch = 0.5 + 0.5 * Math.sin(nx * 9.0 + Math.sin(ny * 7.0) * 2.0);
+      const grain = hash(x * 1.7, y * 2.3) * 0.22 + rng() * 0.08;
+      const dirt = patch > 0.68 ? (patch - 0.68) * 2.4 : 0;
+      const r = (0.20 + grain * 0.36) * (1 - dirt) + (0.34 + grain * 0.22) * dirt;
+      const g = (0.29 + grain * 0.40) * (1 - dirt) + (0.29 + grain * 0.22) * dirt;
+      const b = (0.15 + grain * 0.24) * (1 - dirt) + (0.21 + grain * 0.16) * dirt;
+      const i = (y * S + x) * 4;
+      data[i] = Math.min(255, r * 255); data[i + 1] = Math.min(255, g * 255); data[i + 2] = Math.min(255, b * 255); data[i + 3] = 255;
+    }
+    const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+    tex.name = 'dc48_groundTex'; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(16, 16);
+    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true;
+    tex.encoding = THREE.sRGBEncoding; tex.needsUpdate = true;
+    return tex;
+  }
+  function makeSlabTexture() {
+    const S = 128, data = new Uint8Array(S * S * 4), rng = rng32(0x7ab1);
+    for (let y = 0; y < S; y += 1) for (let x = 0; x < S; x += 1) {
+      const gx = (x % 32), gy = (y % 32);
+      const grout = gx < 2 || gy < 2;
+      const v = grout ? 0.20 : 0.40 + (rng() - 0.5) * 0.13 - ((gx < 4 || gy < 4) ? 0.04 : 0);
+      const i = (y * S + x) * 4;
+      data[i] = Math.min(255, v * 0.95 * 255); data[i + 1] = Math.min(255, v * 0.98 * 255); data[i + 2] = Math.min(255, v * 1.05 * 255); data[i + 3] = 255;
+    }
+    const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+    tex.name = 'dc48_slabTex'; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(5, 5);
+    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true;
+    tex.encoding = THREE.sRGBEncoding; tex.needsUpdate = true;
+    return tex;
+  }
+  function makeLeafTexture(species) {
+    // 작은 잎 여러 장을 황금각 나선으로 배치한 절차 알파 클러스터(큰 판때기 카드 느낌 제거)
+    const S = 96, data = new Uint8Array(S * S * 4), rng = rng32(species === 'pine' ? 0x9011 : 0x0a4c);
+    const N = species === 'pine' ? 30 : 20;
+    const leaves = [];
+    const ax = species === 'pine' ? 0.075 : 0.135, ay = species === 'pine' ? 0.17 : 0.075;
+    for (let k = 0; k < N; k += 1) {
+      const ang = k * 2.39996 + rng() * 0.5;
+      const rad = Math.sqrt((k + 0.6) / N) * 0.78;
+      leaves.push({ cx: Math.cos(ang) * rad, cy: Math.sin(ang) * rad, ori: ang + (rng() - 0.5) * 0.9, shade: 0.72 + rng() * 0.5 });
+    }
+    const base = species === 'pine' ? [0.20, 0.36, 0.26] : [0.30, 0.47, 0.21];
+    for (let y = 0; y < S; y += 1) for (let x = 0; x < S; x += 1) {
+      const u = (x + 0.5) / S * 2 - 1, v = (y + 0.5) / S * 2 - 1;
+      let best = 9, leaf = null, rel = 0;
+      for (let k = 0; k < N; k += 1) {
+        const lf = leaves[k], dx = u - lf.cx, dy = v - lf.cy;
+        const c = Math.cos(lf.ori), sn = Math.sin(lf.ori);
+        const lx = dx * c + dy * sn, ly = -dx * sn + dy * c;
+        const rx = lx / (species === 'pine' ? ay : ax), ry = ly / (species === 'pine' ? ax : ay);
+        const d2 = rx * rx + ry * ry;
+        if (d2 < best) { best = d2; leaf = lf; rel = ry; }
+      }
+      const inside = best < 1.0;
+      const i = (y * S + x) * 4;
+      if (inside) {
+        const vein = Math.abs(rel) < 0.12 ? 0.76 : 1.0;
+        const grain = 0.86 + rng() * 0.26;
+        const sh = leaf.shade * vein * grain;
+        data[i] = Math.min(255, base[0] * sh * 255); data[i + 1] = Math.min(255, base[1] * sh * 255); data[i + 2] = Math.min(255, base[2] * sh * 255);
+        data[i + 3] = 255;
+      } else {
+        data[i] = data[i + 1] = data[i + 2] = data[i + 3] = 0;
+      }
+    }
+    const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+    tex.name = 'dc48_leaf_' + species; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true;
+    tex.encoding = THREE.sRGBEncoding; tex.needsUpdate = true;
+    return tex;
+  }
+  function makeLeafCardGeometry() {
+    const positions = [], normals = [], uvs = [], indices = [];
+    const angles = [0, Math.PI / 3, (2 * Math.PI) / 3], tilts = [0, 0.2, -0.18];
+    const corners = [[-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0]];
+    for (let c = 0; c < 3; c += 1) {
+      const a = angles[c], ca = Math.cos(a), sa = Math.sin(a);
+      const tx = tilts[c], ct = Math.cos(tx), st = Math.sin(tx), base = c * 4;
+      for (let k = 0; k < 4; k += 1) {
+        const lx = corners[k][0], ly = corners[k][1], lz = corners[k][2];
+        const y1 = ly * ct - lz * st, z1 = ly * st + lz * ct;
+        positions.push(lx * ca + z1 * sa, y1 + 0.5, -lx * sa + z1 * ca);
+        normals.push(ct * sa, -st, ct * ca);
+      }
+      uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeBoundingSphere();
+    return geo;
+  }
+
+  /* ════════════════ 지면 · 광장 ════════════════ */
+  const groundMat = new THREE.MeshStandardMaterial({ name: 'dc48_ground', map: makeGroundTexture(), color: 0xffffff, roughness: 0.95, metalness: 0.0 });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true; ground.name = 'dc48_ground';
+  scene.add(ground);
+  const plazaMat = new THREE.MeshStandardMaterial({ name: 'dc48_plaza', map: makeSlabTexture(), color: 0xffffff, roughness: 0.82, metalness: 0.04 });
+  patchRimLightMaterial(THREE, plazaMat, rimUniforms);
+  const plaza = new THREE.Mesh(new THREE.CircleGeometry(7.4, 40), plazaMat);
+  plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.012; plaza.receiveShadow = true; plaza.name = 'dc48_plaza';
+  scene.add(plaza);
+
+  /* ════════════════ 재질(림라이트 PBR) & 소품 ════════════════ */
+  const armorMat = new THREE.MeshStandardMaterial({ name: 'dc48_armor', color: 0x9aa6b8, roughness: 0.3, metalness: 0.65 });
+  patchRimLightMaterial(THREE, armorMat, rimUniforms);
+  const cloakMat = new THREE.MeshStandardMaterial({ name: 'dc48_cloak', color: 0x7c1d1d, roughness: 0.78, metalness: 0.05 });
+  patchRimLightMaterial(THREE, cloakMat, rimUniforms);
+  const woodMat = new THREE.MeshStandardMaterial({ name: 'dc48_wood', color: 0x7a5a3a, roughness: 0.82, metalness: 0.02 });
+  patchRimLightMaterial(THREE, woodMat, rimUniforms);
+  const metalMat = new THREE.MeshStandardMaterial({ name: 'dc48_metal', color: 0xdfe5ee, roughness: 0.14, metalness: 1.0 });
+  patchRimLightMaterial(THREE, metalMat, rimUniforms);
+  const goldMat = new THREE.MeshStandardMaterial({ name: 'dc48_gold', color: 0xffc15a, roughness: 0.24, metalness: 0.92 });
+  patchRimLightMaterial(THREE, goldMat, rimUniforms);
+  const blueMat = new THREE.MeshStandardMaterial({ name: 'dc48_blue', color: 0x4f86c9, roughness: 0.18, metalness: 0.08 });
+  patchRimLightMaterial(THREE, blueMat, rimUniforms);
+  const stoneMat = new THREE.MeshStandardMaterial({ name: 'dc48_stone', color: 0x8a8d92, roughness: 0.9, metalness: 0.0 });
+  patchRimLightMaterial(THREE, stoneMat, rimUniforms);
+  const barkMat = new THREE.MeshStandardMaterial({ name: 'dc48_bark', color: 0x6b5138, roughness: 0.95, metalness: 0.0 });
+
+  const addMesh = (geo, mat, x, y, z, name, cast, recv) => {
+    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.name = name || '';
+    m.castShadow = cast !== false; m.receiveShadow = recv !== false; scene.add(m); return m;
+  };
+  // 영웅 프록시 (금속 갑옷 + 망토) — PCFSoft 그림자·접지 그림자·림라이트 확인용
+  const hero = new THREE.Group(); hero.position.set(2.3, 0, 1.4); hero.name = 'dc48_hero'; hero.scale.setScalar(1.14);
+  {
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.05, 6, 14), armorMat); body.position.y = 0.95; body.castShadow = true; body.receiveShadow = true;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 18, 14), armorMat); head.position.y = 1.93; head.castShadow = true;
+    const cloak = new THREE.Mesh(new THREE.BoxGeometry(0.78, 1.35, 0.14), cloakMat); cloak.position.set(0, 1.02, -0.36); cloak.rotation.x = -0.12; cloak.castShadow = true;
+    const sword = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.7, 0.18), metalMat); sword.position.set(0.68, 1.3, 0.12); sword.rotation.z = -0.32; sword.castShadow = true;
+    hero.add(body, head, cloak, sword);
+  }
+  scene.add(hero);
+  hero.traverse((m) => { if (m.isMesh) { m.receiveShadow = true; } });
+  // PBR 구체 3종 (금속·금·청자) — 림라이트 실증
+  const spheres = [[5.6, 0.72, 3.4, metalMat], [6.9, 0.72, 2.5, goldMat], [7.9, 0.72, 3.9, blueMat]];
+  for (let i = 0; i < spheres.length; i += 1) {
+    const s = spheres[i];
+    addMesh(new THREE.BoxGeometry(1.1, 0.36, 1.1), stoneMat, s[0], 0.18, s[2], 'pedestal' + i, true, true);
+    const sp = addMesh(new THREE.SphereGeometry(0.62, 28, 20), s[3], s[0], 0.36 + 0.66, s[2], 'pbrSphere' + i, true, true);
+    sp.material.envMapIntensity = 1.0;
+  }
+  // 상자 6개
+  const crates = [[-3.2, 0.55, 3.4], [-4.5, 0.5, 4.6], [-2.2, 0.45, 4.9], [-3.8, 0.42, 2.0], [0.6, 0.5, 5.6], [8.6, 0.55, -0.6]];
+  for (let i = 0; i < crates.length; i += 1) {
+    const c = crates[i];
+    addMesh(new THREE.BoxGeometry(1.1, 1.1, 1.1), woodMat, c[0], c[1], c[2], 'crate' + i, true, true).rotation.y = i * 0.47;
+  }
+  // 작은 돌담 블록 몇 개 (그림자 대비 강조)
+  addMesh(new THREE.BoxGeometry(3.2, 1.3, 0.8), stoneMat, -6.2, 0.65, -1.6, 'wallA', true, true).rotation.y = 0.28;
+  addMesh(new THREE.BoxGeometry(2.2, 0.9, 0.8), stoneMat, -7.6, 0.45, 0.6, 'wallB', true, true).rotation.y = 0.5;
+  addMesh(new THREE.CylinderGeometry(0.22, 0.34, 2.6, 10), stoneMat, 9.4, 1.3, 1.2, 'pillarA', true, true);
+
+  /* ════════════════ 17그루 · 잎 547 인스턴스 (GPU 바람) ════════════════ */
+  const TREE_DEFS = [
+    [-12.2, -4.2, 'oak'], [-9.0, -8.6, 'pine'], [-4.6, -10.6, 'oak'], [0.2, -11.4, 'pine'], [4.8, -10.4, 'oak'],
+    [8.8, -8.4, 'pine'], [12.2, -5.4, 'oak'], [15.2, -1.4, 'pine'], [16.4, 2.6, 'pine'],
+    [-14.4, 1.6, 'pine'], [-13.4, 6.4, 'oak'], [-11.0, 10.2, 'pine'], [-7.4, 12.4, 'oak'],
+    [-15.0, -7.8, 'oak'], [9.2, -12.2, 'pine'], [-4.0, -13.8, 'oak'], [-2.0, 13.2, 'pine'],
+  ];
+  const CLUSTER_COUNTS = [33, 33, 33].concat(new Array(14).fill(32));
+  const oakList = [], pineList = [];
+  const trunkGroup = new THREE.Group(); trunkGroup.name = 'dc48_treesTrunks';
+  let clusterTotal = 0;
+  const treeContact = [];
+  for (let ti = 0; ti < TREE_DEFS.length; ti += 1) {
+    const [tx, tz, species] = TREE_DEFS[ti];
+    const count = CLUSTER_COUNTS[ti];
+    const rng = rng32(0x1000 + ti * 977 + (species === 'pine' ? 51 : 7));
+    const isOak = species === 'oak';
+    const h = (isOak ? 4.6 : 6.2) + (ti % 3) * 0.45;
+    const canopyR = isOak ? 2.55 : 1.85;
+    const canopySpan = isOak ? 1.55 : 2.05;
+    const canopyY = h + (isOak ? 0.35 : 0.55);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(isOak ? 0.22 : 0.16, isOak ? 0.4 : 0.3, h, 8, 2), barkMat);
+    trunk.position.set(tx, h / 2, tz); trunk.rotation.y = ti * 0.7; trunk.rotation.z = (ti % 2 ? 1 : -1) * 0.025;
+    trunk.castShadow = true; trunk.receiveShadow = true; trunk.name = 'dc48_trunk_' + ti;
+    trunkGroup.add(trunk);
+    const list = isOak ? oakList : pineList;
+    for (let ci = 0; ci < count; ci += 1) {
+      const ang = rng() * Math.PI * 2;
+      const rad = Math.sqrt(rng()) * canopyR * (isOak ? 1 : 0.92);
+      const yNorm = rng();
+      const y = canopyY - canopySpan + yNorm * canopySpan * 2;
+      const e = new THREE.Euler((rng() - 0.5) * 0.7, rng() * Math.PI * 2, (rng() - 0.5) * 0.7, 'YXZ');
+      const q = new THREE.Quaternion().setFromEuler(e);
+      const scale = isOak ? 1.45 + rng() * 0.75 : 1.1 + rng() * 0.5;
+      const tintBase = isOak ? [0.50, 0.64, 0.44] : [0.42, 0.60, 0.50];
+      const shade = (rng() - 0.5) * 0.16;
+      list.push({
+        x: tx + Math.cos(ang) * rad, y, z: tz + Math.sin(ang) * rad,
+        qx: q.x, qy: q.y, qz: q.z, qw: q.w, scale,
+        phase: rng() * Math.PI * 2, weight: 0.35 + 0.65 * yNorm * yNorm,
+        tint: [tintBase[0] + shade, tintBase[1] + shade * 0.8, tintBase[2] + shade * 0.6],
+      });
+      clusterTotal += 1;
+    }
+    treeContact.push({ x: tx, z: tz, radius: isOak ? 1.85 : 1.35, height: 0 });
+  }
+  scene.add(trunkGroup);
+
+  const oakTex = makeLeafTexture('oak'), pineTex = makeLeafTexture('pine');
+  const oakLeafGeo = makeLeafCardGeometry(), pineLeafGeo = makeLeafCardGeometry();
+  const oakLeafMat = new THREE.MeshStandardMaterial({ name: 'dc48_leafMat_oak', map: oakTex, alphaTest: 0.42, transparent: false, side: THREE.DoubleSide, roughness: 0.85, metalness: 0.0, color: 0xffffff });
+  const pineLeafMat = new THREE.MeshStandardMaterial({ name: 'dc48_leafMat_pine', map: pineTex, alphaTest: 0.42, transparent: false, side: THREE.DoubleSide, roughness: 0.88, metalness: 0.0, color: 0xffffff });
+  const foliage = createInstancedFoliageField(THREE, {
+    species: [
+      { name: 'oak', geometry: oakLeafGeo, material: oakLeafMat, instances: oakList },
+      { name: 'pine', geometry: pineLeafGeo, material: pineLeafMat, instances: pineList },
+    ],
+    wind: { strength: 0.2, hz: 0.34, dir: [0.94, 0.34] },
+  });
+  patchRimLightMaterial(THREE, oakLeafMat, rimUniforms);
+  patchRimLightMaterial(THREE, pineLeafMat, rimUniforms);
+  scene.add(foliage.group);
+
+  /* ════════════════ 접지 그림자 ════════════════ */
+  const contact = createContactShadowSystem(THREE, { scene, capacity: 64, strength: 0.6 });
+  const contactList = [{ x: hero.position.x, z: hero.position.z, radius: 1.0, height: 1.0 }].concat(treeContact);
+  for (let i = 0; i < crates.length; i += 1) contactList.push({ x: crates[i][0], z: crates[i][2], radius: 0.82, height: 0.4 });
+  for (let i = 0; i < spheres.length; i += 1) contactList.push({ x: spheres[i][0], z: spheres[i][2], radius: 0.7, height: 0.55 });
+  contact.update(contactList);
+
+  /* ════════════════ 대기 컨트롤러 ════════════════ */
+  const controller = createAtmosphereController(THREE, {
+    scene, renderer, sky, sunLight, hemiLight: hemi, rimUniforms, sunShadow: shadow, contactShadow: contact, initialZone: 'arden_noon',
+  });
+  const SHADOW_TARGET = { x: 1.2, y: 1.4, z: 0.6 };
+
+  function updateScene(t) {
+    sky.followCamera(camera);
+    foliage.update(t);
+    shadow.follow(SHADOW_TARGET);
+    contact.update(contactList);
+  }
+
+  /* ════════════════ 벤치마크(실측) — 547 인스턴스 CPU 루프 vs GPU ════════════════ */
+  const bench = benchmarkLeafWind(THREE, { instances: 547, frames: 120, now: () => performance.now() });
+
+  /* ════════════════ 렌더 & 보드 합성 ════════════════ */
+  const zonePixels = {};
+  function samplePixels(data, w, h) {
+    let r = 0, g = 0, b = 0, n = 0, l2 = 0, lsum = 0;
+    const step = 7;
+    for (let y = 4; y < h - 4; y += step) for (let x = 4; x < w - 4; x += step) {
+      const i = (y * w + x) * 4;
+      r += data[i]; g += data[i + 1]; b += data[i + 2];
+      const l = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      lsum += l; l2 += l * l; n += 1;
+    }
+    const luma = lsum / Math.max(1, n);
+    return { r: +(r / n).toFixed(1), g: +(g / n).toFixed(1), b: +(b / n).toFixed(1), luma: +luma.toFixed(1), lumaStd: +Math.sqrt(Math.max(0, l2 / Math.max(1, n) - luma * luma)).toFixed(1) };
+  }
+  function renderZone(zone, w, h) {
+    guard.applyPixelRatio(1, w, h);
+    post.setSize(w, h);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+    const st = controller.applyAtmospherePreset(zone, 1);
+    post.setExposure(st.exposure);
+    updateScene(T_CAPTURE);
+    post.render();
+  }
+  function drawCanvasTo(x, y, w, h) {
+    bctx.drawImage(renderer.domElement, 0, 0, renderer.domElement.width, renderer.domElement.height, x, y, w, h);
+    return bctx.getImageData(x, y, w, h).data;
+  }
+
+  const zoneOrder = ATMOSPHERE_ZONE_IDS.slice();
+  const DOM_TH = document.getElementById('thumbs');
+  const thumbLabels = [];
+  zoneOrder.forEach((z, i) => {
+    const y = B.thumb.y + i * B.thumb.step;
+    const lbl = document.createElement('div');
+    lbl.className = 'thumblabel'; lbl.style.top = (y + 10) + 'px';
+    const p = ATMOSPHERE_PRESETS[z];
+    lbl.innerHTML = '<b>' + p.label + '</b><small>' + z + ' · exposure ' + p.exposure.toFixed(2) + ' · sun ' + p.sunIntensity.toFixed(2) + '</small>';
+    DOM_TH.appendChild(lbl); thumbLabels.push(lbl);
+  });
+
+  const renderTimes = [];
+  let info = null;
+  if (!LIGHT_MODE) {
+    bctx.fillStyle = '#04060b'; bctx.fillRect(0, 0, B.W, B.H);
+    // 메인 (아르덴 맑은 낮)
+    let t0 = performance.now();
+    renderZone('arden_noon', B.main.w, B.main.h);
+    renderTimes.push(performance.now() - t0);
+    const mainData = drawCanvasTo(B.main.x, B.main.y, B.main.w, B.main.h);
+    zonePixels.arden_noon_main = samplePixels(mainData, B.main.w, B.main.h);
+    // 5개 존 썸네일
+    for (let i = 0; i < zoneOrder.length; i += 1) {
+      const z = zoneOrder[i], y = B.thumb.y + i * B.thumb.step;
+      t0 = performance.now();
+      renderZone(z, B.thumb.w, B.thumb.h);
+      renderTimes.push(performance.now() - t0);
+      const d = drawCanvasTo(B.thumb.x, y, B.thumb.w, B.thumb.h);
+      zonePixels[z] = samplePixels(d, B.thumb.w, B.thumb.h);
+    }
+    // 최종 보드 = 메인 arden_noon 상태 복원(스크린샷 기준)
+    renderZone('arden_noon', B.main.w, B.main.h);
+    info = {
+      moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: THREE.REVISION, webgl2: renderer.capabilities.isWebGL2 === true,
+      path: 'board-1920x1080', glError: gl.getError(), programErrors: (renderer.info.programs || []).filter((p) => p.diagnostics && p.diagnostics.runnable === false).length,
+      programs: (renderer.info.programs || []).length, renderTimesMs: renderTimes.map((v) => +v.toFixed(1)),
+      guard: guard.getInfo(), post: post.getStats(), foliage: foliage.getStats(), shadow: shadow.getStats(), shadowInfo: shadow.getInfo(), contact: contact.getStats(),
+      benchmark: bench, zonePixels, treeCount: TREE_DEFS.length, clusterTotal, oakInstances: oakList.length, pineInstances: pineList.length,
+      contactCount: contactList.length, strideBytesPerFrame: oakList.length + pineList.length,
+    };
+  } else {
+    const vv = window.visualViewport;
+    const w = Math.max(320, Math.round((document.documentElement && document.documentElement.clientWidth) || (vv && vv.width) || window.innerWidth || 390));
+    const h = Math.max(480, Math.round((document.documentElement && document.documentElement.clientHeight) || (vv && vv.height) || window.innerHeight || 844));
+    const dpr = window.devicePixelRatio || 1;
+    renderer.domElement.style.width = '100vw'; renderer.domElement.style.height = '100vh';
+    document.body.appendChild(renderer.domElement);
+    document.getElementById('board').style.display = 'none';
+    document.getElementById('ui').style.display = 'none';
+    guard.applyPixelRatio(dpr, w, h);
+    post.setSize(w, h);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+    const st = controller.applyAtmospherePreset('arden_noon', 1);
+    post.setExposure(st.exposure);
+    updateScene(T_CAPTURE);
+    post.render();
+    info = {
+      moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: THREE.REVISION, webgl2: renderer.capabilities.isWebGL2 === true,
+      path: 'light-ios', glError: gl.getError(), programErrors: (renderer.info.programs || []).filter((p) => p.diagnostics && p.diagnostics.runnable === false).length,
+      programs: (renderer.info.programs || []).length, size: [w, h], dpr, bufferSize: [renderer.domElement.width, renderer.domElement.height],
+      guard: guard.getInfo(), post: post.getStats(), foliage: foliage.getStats(), shadow: shadow.getStats(), shadowInfo: shadow.getInfo(), contact: contact.getStats(),
+      treeCount: TREE_DEFS.length, clusterTotal, canvasVisible: true,
+    };
+  }
+  const versionsAfterRender = foliage.meshes.map((m) => m.instanceMatrix.version);
+  const absorb = foliage.stats;
+  V.info = info;
+  V.absorb = { versionsAfterRender, uniformWrites: absorb.uniformWrites, updateCalls: absorb.updateCalls };
+  V.zonePixels = zonePixels;
+
+  /* ── 패널 텍스트 ── */
+  if (!LIGHT_MODE) {
+    const col1 = document.getElementById('col1'), col2 = document.getElementById('col2');
+    const shInfo = shadow.getInfo();
+    const texel = shInfo.texelWorld;
+    const bench = info.benchmark;
+    col1.innerHTML =
+      '<div class="chip"><i style="background:#9cc8ff"></i><span><b>PCFSoft 태양 그림자</b> ' + shInfo.mapSize + '² · 근거리 프러스텀 ' + (shInfo.extent * 2).toFixed(0) + 'm · texel ' + texel.toFixed(4) + 'm <b>텍셀 스냅</b>(XY+깊이) → 카메라 이동에도 떨림 <em>0</em></span></div>' +
+      '<div class="chip"><i style="background:#ffd27a"></i><span><b>접지 그림자(Contact Shadow)</b> 1드로우콜 · ' + contactList.length + '개(영웅·나무 17·상자·구체) · 텍스처 0 · 절차 radial · 저사양 시 진해짐(×1.25)</span></div>' +
+      '<div class="chip"><i style="background:#8fe08a"></i><span><b>GPU 잎 바람</b> 17그루 · <em>' + clusterTotal + ' 인스턴스</em> (참나무 ' + oakList.length + ' · 소나무 ' + pineList.length + ') · onBeforeCompile 월드 위상 바람 · <b>행렬 업로드 0 B/frame</b> (기존 CPU ' + (clusterTotal * 64).toLocaleString() + ' B/frame)</span></div>' +
+      '<div class="chip"><i style="background:#c7a0ff"></i><span><b>벤치마크 실측(120프레임)</b> CPU 루프 <em>' + bench.cpu.avgMsPerFrame.toFixed(3) + ' ms/frame</em> → GPU <em>' + bench.gpu.avgMsPerFrame.toFixed(4) + ' ms/frame</em>' + (bench.speedup ? ' (×' + bench.speedup + ')' : '') + ' · 프러스텀 컬링 <b>' + (foliage.getStats().allFrustumCulled ? 'ON' : 'OFF') + '</b></span></div>';
+    const postText = post.enabled ? ('HalfFloat FBO · ACES + sRGB + 비네팅 ' + Math.round(post.getStats().vignette * 100) + '%') : ('iOS/저사양 우회 · renderer 직접 ACES 경로');
+    col2.innerHTML =
+      '<div class="chip"><i style="background:#ff9f6a"></i><span><b>대기 산란·PBR 림·ACES</b> 스카이돔 그라데이션+태양 원반 → 안개 색·태양광·반구광·림라이트·노출 <b>한 번에 보간</b> <code>applyAtmospherePreset(zone, t)</code></span></div>' +
+      '<div class="chip"><i style="background:#7fe0d0"></i><span><b>색보정 패스</b> ' + postText + ' · exposure ' + controller.getState().exposure.toFixed(2) + ' · 렌더러 r' + THREE.REVISION + ' WebGL2</span></div>' +
+      '<div class="chip"><i style="background:#ff8a8a"></i><span><b>방어 가드</b> iOS Safari·WebGL1·HalfFloat 미지원 시 FBO 자동 우회 · pixelRatio 상한 ' + guard.getInfo().maxPixelRatio.toFixed(2) + ' · 프레임 p95 4단계(그림자 2048→1024→512→접지 / 파티클 1.0→0.25) 동적 강등</span></div>' +
+      '<div class="legend">' + zoneOrder.map((z) => {
+        const p = ATMOSPHERE_PRESETS[z];
+        const sw = '#' + [p.skyHorizon, p.rimColor, p.fogColor].map((c) => ('000000' + c.toString(16)).slice(-6)).join('');
+        return '<span class="lg"><s style="background:linear-gradient(90deg,' + '#' + ('000000' + p.skyHorizon.toString(16)).slice(-6) + ',' + '#' + ('000000' + p.rimColor.toString(16)).slice(-6) + ')"></s>' + p.label + '</span>';
+      }).join('') + '</div>';
+    V.stats.panelFilled = true;
+  }
+  V.glError = info.glError;
+  V.ready = true;
+
+  /* ════════════════ postChecks (스크린샷 후 검증) ════════════════ */
+  V.postChecks = function postChecks() {
+    V.checks.length = 0;
+    const stats = {};
+    function renderProbeRaw(zone, setup) {
+      const w = 560, h = 320;
+      guard.applyPixelRatio(1, w, h); post.setSize(w, h);
+      camera.aspect = w / h; camera.updateProjectionMatrix();
+      const st = controller.applyAtmospherePreset(zone, 1);
+      post.setExposure(st.exposure);
+      if (setup) setup();
+      updateScene(T_CAPTURE);
+      post.render();
+      const tmp = document.createElement('canvas'); tmp.width = w; tmp.height = h;
+      const c = tmp.getContext('2d', { willReadFrequently: true });
+      c.drawImage(renderer.domElement, 0, 0, renderer.domElement.width, renderer.domElement.height, 0, 0, w, h);
+      return c.getImageData(0, 0, w, h).data;
+    }
+    function diffCount(a, b, threshold) {
+      let n = 0, sum = 0;
+      for (let i = 0; i < a.length; i += 4) {
+        const dr = Math.abs(a[i] - b[i]), dg = Math.abs(a[i + 1] - b[i + 1]), db = Math.abs(a[i + 2] - b[i + 2]);
+        const d = Math.max(dr, dg, db);
+        if (d > threshold) n += 1;
+        sum += d;
+      }
+      return { changed: n, meanDelta: +(sum / (a.length / 4)).toFixed(3) };
+    }
+    try {
+      /* 1. 부팅 기본 */
+      check('THREE r147 · WebGL2', info.threeRev === '147' && info.webgl2 === true, 'r' + info.threeRev);
+      check('모듈 ID·버전', info.moduleId === 'darkchoco_render_v48' && info.moduleVersion === '48.0.0', info.moduleVersion);
+      check('14. 셰이더 프로그램 오류 0', info.programErrors === 0, 'programs=' + info.programs);
+      check('14. 초기 GL 오류 0', info.glError === 0, info.glError);
+      /* 2. 나무·잎 */
+      check('17그루·잎 547 인스턴스', info.treeCount === 17 && info.clusterTotal === 547 && info.oakInstances + info.pineInstances === 547, 'oak=' + info.oakInstances + ' pine=' + info.pineInstances);
+      check('aLeafWind 인스턴스 속성(547)', oakLeafGeo.attributes.aLeafWind && pineLeafGeo.attributes.aLeafWind && oakLeafGeo.attributes.aLeafWind.isInstancedBufferAttribute && oakLeafGeo.attributes.aLeafWind.count === info.oakInstances && pineLeafGeo.attributes.aLeafWind.count === info.pineInstances);
+      /* 3. GPU 바람 0 B/frame */
+      const fst = foliage.getStats();
+      check('2. frustumCulled=true 2종', fst.allFrustumCulled === true && foliage.meshes.every((m) => m.frustumCulled === true));
+      check('2. 렌더 중 행렬 버전 불변(0 B/frame)', fst.matrixWrites === 0 && fst.matrixUploadBytesPerFrame === 0 && V.absorb.versionsAfterRender.every((v, i) => v === foliage.meshes[i].instanceMatrix.version), 'versions=' + V.absorb.versionsAfterRender.join(','));
+      const t0w = foliage.uniforms.uWindTime.value;
+      foliage.update(T_CAPTURE + 0.5);
+      check('2. update(t) 유니폼 1개만 갱신', foliage.uniforms.uWindTime.value === T_CAPTURE + 0.5 && foliage.getStats().matrixWrites === 0 && foliage.getStats().uniformWrites === V.absorb.uniformWrites + 1, 't ' + t0w + '→' + foliage.uniforms.uWindTime.value);
+      // 프러스텀 컬링 실제
+      foliage.group.updateMatrixWorld(true);
+      camera.updateMatrixWorld(true); camera.updateProjectionMatrix();
+      const frMain = new THREE.Frustum(); frMain.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      const camFar = new THREE.PerspectiveCamera(42, 1.75, 0.5, 200); camFar.position.set(0, 5, -120); camFar.lookAt(0, 5, -160); camFar.updateMatrixWorld(true); camFar.updateProjectionMatrix();
+      const frFar = new THREE.Frustum(); frFar.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camFar.projectionMatrix, camFar.matrixWorldInverse));
+      check('2. 프러스텀 컬링: 메인 카메라 교차·배면 카메라 컬링', frMain.intersectsObject(foliage.meshes[0]) && frMain.intersectsObject(foliage.meshes[1]) && !frFar.intersectsObject(foliage.meshes[0]) && !frFar.intersectsObject(foliage.meshes[1]));
+      const bs = foliage.getStats().boundingSphere;
+      check('2. 타이트 바운딩 스피어', bs.radius > 9 && bs.radius < 30 && Number.isFinite(bs.center[0]), 'r=' + bs.radius.toFixed(2));
+      /* 벤치마크 */
+      const bm = bench;
+      check('2. 벤치마크 CPU 35,008 B/frame vs GPU 0 B/frame', bm.instances === 547 && bm.cpu.matrixUploadBytesPerFrame === 35008 && bm.gpu.matrixUploadBytesPerFrame === 0 && bm.gpu.instanceMatrixVersionDelta === 0 && bm.gpu.matrixWritesPerFrame === 0, 'cpu ' + bm.cpu.avgMsPerFrame + 'ms vs gpu ' + bm.gpu.avgMsPerFrame + 'ms');
+      /* 1. 그림자 */
+      const shInfo = shadow.getInfo();
+      check('1. PCFSoft · 2048² · DirectionalLight', shInfo.shadowType === THREE.PCFSoftShadowMap && shInfo.mapSize === 2048 && sunLight.isDirectionalLight);
+      const smap = sunLight.shadow.map;
+      check('1. 그림자 맵 GPU 할당 2048×2048', !!smap && smap.width === 2048 && smap.height === 2048, smap ? smap.width + 'x' + smap.height : 'null');
+      // 텍셀 스냅 떨림 0
+      shadow.setTier('HIGH');
+      const texel = shadow.getTexelWorldSize();
+      shadow.setSunDirection({ x: 0.42, y: 0.72, z: 0.52 });
+      const snap0 = shadow.follow(SHADOW_TARGET);
+      const ctr = { x: snap0.snapped[0], y: snap0.snapped[1], z: snap0.snapped[2] };
+      const mat0 = sunLight.shadow.matrix.clone();
+      let sameTexel = true, steadyMatrix = true;
+      for (let i = 0; i < 120; i += 1) {
+        const s = shadow.follow({ x: ctr.x + Math.sin(i * 1.7) * 0.004, y: ctr.y + Math.cos(i * 2.3) * 0.003, z: ctr.z + Math.sin(i * 0.9) * 0.004 });
+        if (s.texelX !== snap0.texelX || s.texelY !== snap0.texelY) sameTexel = false;
+        if (!sunLight.shadow.matrix.equals(mat0)) steadyMatrix = false;
+      }
+      check('1. 텍셀 스냅 그림자 떨림 없음(120회 미세 지터 → shadow.matrix 불변)', sameTexel && steadyMatrix && Number.isInteger(snap0.texelX) && Number.isInteger(snap0.texelY), 'texel=' + texel.toFixed(5) + 'm grid=' + snap0.texelX + ',' + snap0.texelY + ' snapDist=' + snap0.snapDistance.toFixed(4));
+      check('1. 스냅 이동량 ≤ texel 반지름', snap0.snapDistance <= texel * 0.7072, snap0.snapDistance.toFixed(5) + ' ≤ ' + (texel * 0.7072).toFixed(5));
+      // 티어 2048→1024→512→CONTACT_ONLY
+      shadow.setTier('MEDIUM'); const m1024 = shadow.getInfo().mapSize;
+      shadow.setTier('LOW'); const m512 = shadow.getInfo().mapSize;
+      shadow.setTier('CONTACT_ONLY'); const contactOnly = shadow.getInfo();
+      check('1. 자동 해상도 조절 2048→1024→512→접지 폴백', m1024 === 1024 && m512 === 512 && contactOnly.castShadow === false && contactOnly.contactFallback === true && shadow.isContactFallback() === true);
+      contact.setFallbackMode(true); const csfb = contact.getStats();
+      check('1. 접지 그림자 폴백 강화(×1.25)', csfb.fallbackMode === true && csfb.effectiveOpacityScale === 1.25 && csfb.count === contactList.length && csfb.drawCalls === 1, 'count=' + csfb.count);
+      contact.setFallbackMode(false);
+      shadow.setTier('HIGH');
+      /* 렌더 증거: 그림자 ON vs OFF 픽셀 차이 */
+      controller.applyAtmospherePreset('arden_noon', 1);
+      const frameBase = renderProbeRaw('arden_noon');
+      const frameNoShadow = renderProbeRaw('arden_noon', () => { shadow.setTier('CONTACT_ONLY'); contact.setFallbackMode(true); });
+      const shadowDiff = diffCount(frameBase, frameNoShadow, 10);
+      shadow.setTier('HIGH'); contact.setFallbackMode(false);
+      check('1. 실렌더: PCFSoft 그림자 ON/OFF 픽셀 차이 확인', shadowDiff.changed > 400, 'changed=' + shadowDiff.changed + ' meanΔ=' + shadowDiff.meanDelta);
+      stats.shadowDiff = shadowDiff;
+      /* 3. 림라이트 실렌더 증거 */
+      controller.applyAtmospherePreset('arden_noon', 1);
+      const frameRimOn = renderProbeRaw('arden_noon');
+      const frameRimOff = renderProbeRaw('arden_noon', () => { rimUniforms.uRimIntensity.value = 0; });
+      const rimDiff = diffCount(frameRimOn, frameRimOff, 10);
+      controller.applyAtmospherePreset('arden_noon', 1);
+      check('3. 실렌더: PBR 림라이트 ON/OFF 픽셀 차이 확인', rimDiff.changed > 150, 'changed=' + rimDiff.changed + ' meanΔ=' + rimDiff.meanDelta);
+      stats.rimDiff = rimDiff;
+      /* 3. 대기 프리셋 보간 */
+      controller.applyAtmospherePreset('arden_noon', 1);
+      const midState = controller.applyAtmospherePreset('arden_dusk', 0.5);
+      const midOk = Math.abs(midState.channels.exposure - 1.05) < 1e-9 && Math.abs(midState.channels.sunIntensity - 2.4) < 1e-9
+        && Math.abs(sky.uniforms.uSunGlow.value - 1.025) < 1e-9 && Math.abs(rimUniforms.uRimIntensity.value - 0.675) < 1e-9
+        && Math.abs(scene.fog.density - 0.00785) < 1e-9 && Math.abs(sunLight.intensity - 2.4) < 1e-9;
+      check('3. applyAtmospherePreset(arden_dusk, 0.5) 중간 보간', midOk, 'exp=' + midState.channels.exposure.toFixed(3) + ' sun=' + midState.channels.sunIntensity.toFixed(2));
+      const fullState = controller.applyAtmospherePreset('arden_dusk', 1);
+      check('3. arden_dusk 즉시 전환(노출 1.08·림 0.85·안개 0.0095)', Math.abs(fullState.channels.exposure - 1.08) < 1e-9 && Math.abs(fullState.channels.rimIntensity - 0.85) < 1e-9 && Math.abs(scene.fog.density - 0.0095) < 1e-9 && Math.abs(sky.uniforms.uSunGlow.value - 1.15) < 1e-9);
+      controller.transitionTo('azgorath_arena', 1.0); const trMid = controller.update(0.5); const trEnd = controller.update(0.6);
+      check('3. transitionTo 시간 보간(1초 · 중간 0.5)', Math.abs(trMid.blendT - 0.5) < 0.02 && Math.abs(trMid.channels.exposure - (1.08 + 1.15) / 2) < 0.01 && trEnd.blendT === 1 && Math.abs(trEnd.channels.exposure - 1.15) < 1e-9);
+      let threw = false; try { controller.applyAtmospherePreset('mars', 1); } catch (e) { threw = e instanceof RangeError; }
+      check('3. 알 수 없는 존 RangeError', threw);
+      // 5존 모두 전환
+      let allZones = true; for (const z of ATMOSPHERE_ZONE_IDS) { const s = controller.applyAtmospherePreset(z, 1); if (s.zone !== z || Math.abs(s.channels.exposure - ATMOSPHERE_PRESETS[z].exposure) > 1e-9) allZones = false; }
+      check('3. 5개 대기 존 전부 전환', allZones);
+      // 썸네일 픽셀 검증
+      const zp = zonePixels;
+      const noonPx = zp.arden_noon, duskPx = zp.arden_dusk, rainPx = zp.arden_rain, catPx = zp.catacomb, arenaPx = zp.azgorath_arena;
+      check('3. 존별 실렌더 픽셀: 카타콤 어둡고 · 황혼/아레나 따뜻하고 · 비는 회색빛', !!noonPx && !!duskPx && !!rainPx && !!catPx && !!arenaPx
+        && catPx.luma < noonPx.luma * 0.72
+        && (duskPx.r / Math.max(1, duskPx.b)) > (noonPx.r / Math.max(1, noonPx.b)) * 1.15
+        && (arenaPx.r / Math.max(1, arenaPx.b)) > (noonPx.r / Math.max(1, noonPx.b)) * 1.15
+        && (rainPx.r / Math.max(1, rainPx.b)) < (noonPx.r / Math.max(1, noonPx.b)) && rainPx.luma < noonPx.luma,
+        'luma noon=' + noonPx.luma + ' cat=' + catPx.luma + ' dusk=' + duskPx.luma + ' arena=' + arenaPx.luma + ' rain=' + rainPx.luma);
+      stats.zonePixels = zp;
+      /* 4. 가드 */
+      const gi = guard.getInfo();
+      const desktopExpect = !gi.isIOS;
+      check('4. 현재 브라우저 가드 판정 일관', desktopExpect ? (gi.allowHalfFloatFBO === true || gi.bypassReasons.length > 0) : (gi.allowHalfFloatFBO === false && gi.bypassReasons.includes('ios-safari')), 'ua=' + (env.userAgent.slice(0, 28)) + ' path=' + post.path + ' reasons=' + gi.bypassReasons.join(','));
+      const simIos = createRenderSafetyGuard(THREE, null, { env: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1', platform: 'iPhone', maxTouchPoints: 5, devicePixelRatio: 3 } });
+      const si = simIos.getInfo();
+      check('4. iOS Safari 시뮬레이션: HalfFloat FBO 자동 우회·pixelRatio 1.5 상한', si.isIOS === true && si.allowHalfFloatFBO === false && si.bypassReasons.includes('ios-safari') && si.postPath === 'direct-acES' && simIos.applyPixelRatio(3) === 1.5, JSON.stringify({ bypass: si.bypassReasons }));
+      const profLow = detectDeviceProfile({ userAgent: 'Mozilla/5.0 (Linux; Android 13; SM-A536B) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36', platform: 'Linux armv8l', maxTouchPoints: 5, hardwareConcurrency: 4, deviceMemory: 4, webgl2: true });
+      check('4. 저사양 모바일: 그림자 512 · LOW 초기 티어', profLow.lowEnd === true && profLow.initialShadowTier === 'LOW' && profLow.initialShadowMapSize === 512, profLow.initialShadowTier);
+      check('4. ACES 패스 경로 기록', (post.enabled && post.path === 'halffloat-fbo') || (!post.enabled && post.path === 'direct-acES'), post.path + ' bypass=' + post.bypassReasons.join(','));
+      /* 4. 프레임 p95 동적 티어 시뮬레이션 */
+      {
+        const shadowLog = [], contactLog = [], particleLog = [];
+        const fg = createFrameGuard(THREE, {
+          windowSize: 16, warmupFrames: 8, downgradeSustainMs: 300, upgradeSustainMs: 600, cooldownMs: 400,
+          shadowSystem: { setTier: (t) => shadowLog.push(t) }, contactShadow: { setFallbackMode: (b) => contactLog.push(b) }, particleSystem: { setDensity: (d) => particleLog.push(d) },
+        });
+        let guardSteps = 0;
+        while (fg.getTier() === 'HIGH' && guardSteps < 200) { fg.update(26); guardSteps += 1; }
+        const after1 = fg.getTier();
+        let s2 = 0; while (fg.getTier() === 'MEDIUM' && s2 < 200) { fg.update(26); s2 += 1; }
+        const after2 = fg.getTier();
+        let s3 = 0; while (fg.getTier() === 'LOW' && s3 < 200) { fg.update(26); s3 += 1; }
+        const after3 = fg.getTier();
+        let s4 = 0; while (fg.getTier() === 'MINIMAL' && s4 < 500) { fg.update(11); s4 += 1; }
+        const recovered = fg.getTier();
+        const fst2 = fg.getStats();
+        check('4. 프레임 p95 4단계 강등·히스테리시스 복구', after1 === 'MEDIUM' && after2 === 'LOW' && after3 === 'MINIMAL' && recovered === 'LOW'
+          && shadowLog.includes('MEDIUM') && shadowLog.includes('LOW') && shadowLog.includes('CONTACT_ONLY') && contactLog.includes(true) && contactLog[contactLog.length - 1] === false
+          && percentile95([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) === 10, 'steps=' + guardSteps + '/' + s2 + '/' + s3 + '/' + s4 + ' changes=' + fst2.changes);
+        stats.frameGuard = { transitions: fst2.transitions, p95Ms: fst2.p95Ms, tier: fst2.tier };
+        fg.dispose();
+      }
+      stats.renderTimesMs = info.renderTimesMs;
+      stats.liveP95RenderMs = percentile95(info.renderTimesMs);
+      stats.benchmark = { cpuMsPerFrame: bench.cpu.avgMsPerFrame, gpuMsPerFrame: bench.gpu.avgMsPerFrame, cpuBytes: bench.cpu.matrixUploadBytesPerFrame, gpuBytes: bench.gpu.matrixUploadBytesPerFrame, speedup: bench.speedup };
+    } catch (e) {
+      check('postChecks 예외 없음', false, String(e && e.stack || e).slice(0, 400));
+    }
+    // 최종 상태 복원
+    try {
+      shadow.setTier('HIGH'); contact.setFallbackMode(false);
+      controller.applyAtmospherePreset('arden_noon', 1); post.setExposure(controller.getState().exposure);
+      guard.applyPixelRatio(1, info.path === 'light-ios' ? info.size[0] : B.main.w, info.path === 'light-ios' ? info.size[1] : B.main.h);
+      post.setSize(info.path === 'light-ios' ? info.size[0] : B.main.w, info.path === 'light-ios' ? info.size[1] : B.main.h);
+      camera.aspect = (info.path === 'light-ios' ? info.size[0] / info.size[1] : B.main.w / B.main.h); camera.updateProjectionMatrix();
+      updateScene(T_CAPTURE); post.render();
+      if (!LIGHT_MODE) drawCanvasTo(B.main.x, B.main.y, B.main.w, B.main.h);
+    } catch (e) { /* restore best-effort */ }
+    return { checks: V.checks.slice(), stats, post: stats };
+  };
+
+  V.probeGL = function probeGL() { return gl.getError(); };
+
+  V.disposeAll = function disposeAll() {
+    const reports = [];
+    const handles = [
+      ['foliage', foliage], ['shadow', shadow], ['contact', contact], ['atmosphere', controller], ['sky', sky], ['post', post],
+    ];
+    for (const [name, h] of handles) {
+      const r1 = h.dispose(); const r2 = h.dispose();
+      reports.push({ name, report: r1, secondIdentical: r1 === r2, isDisposed: typeof h.isDisposed === 'function' ? h.isDisposed() : true });
+    }
+    guard.dispose();
+    reports.push({ name: 'guard', report: { disposed: guard.isDisposed() }, secondIdentical: true, isDisposed: guard.isDisposed() });
+    return { reports, allDisposed: reports.every((r) => r.isDisposed === true), allIdempotent: reports.every((r) => r.secondIdentical === true) };
+  };
+} catch (e) {
+  V.error = String(e && e.stack || e).slice(0, 4000);
+  V.ready = true;
+  console.error(V.error);
+}
+</script>
+</body>
+</html>
