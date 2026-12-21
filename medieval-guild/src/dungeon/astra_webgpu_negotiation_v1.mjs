@@ -8,7 +8,7 @@ export async function negotiateBackend({gpu,webgl,requiredFeatures=[],requiredLi
    const adapter=await gpu.requestAdapter();
    if(!adapter)reason='no-adapter';
    else if(!features.every(f=>adapter.features.has(f)))reason='missing-feature';
-   else if(!Object.entries(limits).every(([k,v])=>Number.isFinite(adapter.limits[k])&&adapter.limits[k]>=v))reason='missing-limit';
+   else if(!Object.entries(limits).every(([k,v])=>Number.isFinite(adapter.limits[k])&&(k==='minUniformBufferOffsetAlignment'||k==='minStorageBufferOffsetAlignment'?adapter.limits[k]<=v:adapter.limits[k]>=v)))reason='missing-limit';
    else{
     const device=await adapter.requestDevice({requiredFeatures:features,requiredLimits:limits});
     if(device)return {kind:'webgpu',device};
@@ -16,6 +16,8 @@ export async function negotiateBackend({gpu,webgl,requiredFeatures=[],requiredLi
    }
   }catch{reason='webgpu-init-failed';}
  }
- const context=await webgl();
- return context?{kind:'webgl',context,reason}:{kind:'unavailable',reason};
+ try{
+  const context=await webgl();
+  return context?{kind:'webgl',context,reason}:{kind:'unavailable',reason};
+ }catch{return {kind:'unavailable',reason,fallbackError:'webgl-init-failed'};}
 }
