@@ -1277,13 +1277,14 @@ export function createDungeon(canvas, opts = {}) {
       }
     } catch (e) { /* noop */ }
     let weather = 'clear', fade = 1.2, fog = null;
-    if (theme === 'village') { weather = 'mist'; fog = { fogDensity: 0.10, fogHeight: 1.6, fogColor: '#bfe0f6' }; }
+    // v4.8.1 — 마을·야외 지면 mist 색은 기존 톤 유지(밝은 색으로 바꾸면 지면이 하얗게 쏠림). 푸른 하늘은 스카이돔·안개색으로만 표현.
+    if (theme === 'village') { weather = 'mist'; fog = { fogDensity: 0.12, fogHeight: 1.6, fogColor: '#9fb2c4' }; }
     else if (theme === 'field') {
       const bi = (cfg2 && Number.isFinite(cfg2.fieldBiome)) ? cfg2.fieldBiome : 0;
       weather = bi === 0 ? 'rain' : 'mist';
       fade = 1.4;
-      if (bi === 0) fog = { fogDensity: 0.30, fogHeight: 1.9, fogColor: '#c2e0f4' };
-      else fog = { fogDensity: 0.18, fogHeight: 1.8, fogColor: '#bfe0f6' };
+      if (bi === 0) fog = { fogDensity: 0.30, fogHeight: 1.9 };
+      else fog = { fogDensity: 0.2, fogHeight: 1.8, fogColor: '#9fb2c4' };
     } else if (theme === 'crypt' || theme === 'corridor') { weather = 'clear'; fade = 0.8; fog = { fogDensity: 0.06, fogHeight: 1.0 }; }
     if (V47.weather) {
       try { V47.weather.setFog({ fogColor: null, fogHeight: null, fogDensity: null }); } catch (e) { /* noop */ }
