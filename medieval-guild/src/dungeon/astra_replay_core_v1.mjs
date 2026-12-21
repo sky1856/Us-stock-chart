@@ -2,7 +2,7 @@
 export const VERSION = 1;
 function canonical(v, seen = new Set()) {
   if (v === null || typeof v === 'boolean' || typeof v === 'string') return JSON.stringify(v);
-  if (typeof v === 'number' && Number.isFinite(v) && !Object.is(v,-0)) return JSON.stringify(v);
+  if (typeof v === 'number' && Number.isFinite(v)) return JSON.stringify(v);
   if (!v || typeof v !== 'object' || seen.has(v)) throw new TypeError('invalid JSON state');
   seen.add(v);
   let out;
@@ -28,7 +28,12 @@ function run({initialState,seed,stepMs,inputs}, step, expected) {
   const random=()=>{rng=(rng+0x6D2B79F5)>>>0;let t=rng;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;};
   for(let tick=0;tick<inputs.length;tick++) {
     const input=clone(inputs[tick]); let active=true;
-    try { state=clone(step(state,input,{tick,stepMs,random:()=>{if(!active)throw new Error('expired RNG');return random();}})); } finally {active=false;}
+    try { state=clone(step(state,input,{tick,stepMs,random:()=>{if(!active)throw new Error('expired RNG');return random();}})); }
+    catch (cause) {
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      if (expected) return {ok:false,tick,reason,kind:'step-or-state-error'};
+      throw Object.assign(new Error(`Replay tick ${tick}: ${reason}`, {cause}), {tick});
+    } finally {active=false;}
     const hash=checksum({state,rng}); frames.push({tick,hash});
     if(expected && expected[tick].hash!==hash) return {ok:false,tick,expected:expected[tick].hash,actual:hash};
   }
