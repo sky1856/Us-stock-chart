@@ -212,9 +212,10 @@ export function planEntangledPair(input) {
   let conditionalB = null;
   if (measuredA !== undefined) {
     if (!marginalA.has(measuredA)) return fail('measured-unknown');
-    conditionalB = Object.freeze(rows.filter((r) => r.a === measuredA).map((r) => Object.freeze({
-      b: r.b, probability: (r.weight / total) / marginalA.get(measuredA),
-    })));
+    if (!(marginalA.get(measuredA) > 0)) return fail('measured-zero-probability');
+    const cond = new Map();
+    for (const r of rows) if (r.a === measuredA) cond.set(r.b, (cond.get(r.b) ?? 0) + (r.weight / total) / marginalA.get(measuredA));
+    conditionalB = Object.freeze([...cond].map(([b, probability]) => Object.freeze({ b, probability })));
   }
   return Object.freeze({
     ok: true, version: ENGINE_VERSION,

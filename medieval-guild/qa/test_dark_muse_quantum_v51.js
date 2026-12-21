@@ -130,4 +130,10 @@ check('던지는 getter 미실행·sparse·거대 수치 거부', () => {
   assert.equal(planQuantumChoice({ options: [{ id: 'a', weight: Infinity }] }).ok, false);
 });
 
+
+check('zero-probability condition rejected', () => {
+  const r=planEntangledPair({joint:[{a:'aa',b:'xx',weight:0},{a:'bb',b:'yy',weight:1}],measuredA:'aa'});
+  assert.equal(r.ok,false); assert.equal(r.reason,'measured-zero-probability');
+});
+
 console.log(`\n${pass} pass, 0 fail — 다크뮤즈엔진 v${ENGINE_VERSION} 양자 레이어`);
