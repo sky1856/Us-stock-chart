@@ -1,4 +1,4 @@
-// Dark Muse Engine v3.0.5 — knowledge distillation layer (v49 naming per
+// Dark Muse Engine v3.0.6 — knowledge distillation layer (v49 naming per
 // DarkChoco integration spec). Everything learned building this engine and
 // the game modules, distilled into structured knowledge the engine itself
 // can apply: each entry is rule + counterexample/example + check plan.
@@ -12,7 +12,7 @@
 // New work gets an auto-applied checklist generated from this knowledge.
 // Pure logic, no DOM, no Math.random, import 0: merging changes no game
 // behavior until staged wiring. Knowledge proposes; approval rules decide.
-export const ENGINE_VERSION = '3.0.5';
+export const ENGINE_VERSION = '3.0.6';
 export const CATALOG_VERSION = ENGINE_VERSION;
 export const MODULE_ID = 'dark_muse_knowledge';
 export const MODULE_VERSION = ENGINE_VERSION;
@@ -362,7 +362,7 @@ export function planChecklist(input) {
   return ok({ catalogVersion: CATALOG_VERSION, tags: Object.freeze([...tags]), requiredIds: Object.freeze(items.map((i) => i.id)), count: items.length, items: Object.freeze(items) });
 }
 
-// Evaluate checklist evidence (v3.0.5, AstraGPT #486 review):
+// Evaluate checklist evidence (v3.0.6, AstraGPT #486 review):
 // self-reported evidence alone NEVER yields verdict 'pass'. All-pass with
 // well-formed evidenceRef but no verified gate is 'self-reported'.
 // Final 'pass' requires a gate object pinning catalogVersion, tags and the
@@ -554,6 +554,13 @@ function finalizeWithRecords(base, gate, raw) {
       if (latest.kind === 'revocation' || OPPOSING_DECISIONS.has(latest.decision)) {
         return trustHold(`approval-revoked-or-opposed:${label}`);
       }
+      // Final approval binds to the LATEST valid record per group: an
+      // older claimed approval does not carry finalPass once a newer
+      // approval record exists; the claim must name that latest record.
+      const claims = Array.isArray(gate.approvals) ? gate.approvals : [];
+      const bound = claims.some((a) => a && a.commentId === latest.commentId
+        && a.reviewer === latest.reviewer && a.decision === 'approve');
+      if (!bound) return trustHold(`approval-not-latest-valid:${label}`);
     }
   }
   const recorded = (a) => records.some((r) => valid(r) && r.kind === 'approval'
@@ -564,15 +571,23 @@ function finalizeWithRecords(base, gate, raw) {
   if (!has(['DOT'])) return trustHold('unverified-dot-approval');
   if (!has(['GPT', 'ASTRA', 'ASTRAGPT'])) return trustHold('unverified-gpt-approval');
   const tr = gate.testResult;
-  // A later failing test record for the same testId supersedes the pass.
+  // Latest-record rule for tests too (AstraGPT 2026-12-22): the newest
+  // test record decides, and its status string alone is not enough --
+  // total/passed counts must show a full pass (e.g. status 'pass' with
+  // 1/2 passed blocks, even when an older record fully passed). Final
+  // approval binds to that latest record: the claimed testResult must
+  // name it exactly (commentId + counts), never an earlier record.
   const testRecords = records.filter((r) => valid(r) && r.kind === 'test-result');
-  if (testRecords.length > 0) {
-    const latestTest = testRecords.reduce((a, b) => (b.commentId > a.commentId ? b : a));
-    if (latestTest.status !== 'pass') return trustHold('test-result-superseded-by-failure');
+  if (testRecords.length === 0) return trustHold('unverified-test-result');
+  const latestTest = testRecords.reduce((a, b) => (b.commentId > a.commentId ? b : a));
+  const fullPass = latestTest.status === 'pass'
+    && Number.isSafeInteger(latestTest.passed) && Number.isSafeInteger(latestTest.total)
+    && latestTest.total > 0 && latestTest.passed === latestTest.total;
+  if (!fullPass) return trustHold('latest-test-result-not-full-pass');
+  if (latestTest.commentId !== tr.commentId
+    || latestTest.passed !== tr.passed || latestTest.total !== tr.total) {
+    return trustHold('test-result-not-latest-valid');
   }
-  const testRecorded = testRecords.some((r) => r.commentId === tr.commentId && r.status === 'pass'
-    && r.passed === tr.passed && r.total === tr.total);
-  if (!testRecorded) return trustHold('unverified-test-result');
   return ok({ verdict: 'pass', finalPass: true, authority: 'external-trust-layer', count: base.count, warnings: Object.freeze([]), reasons: Object.freeze([]) });
 }
 function finalPassSetup(input, deps) {
