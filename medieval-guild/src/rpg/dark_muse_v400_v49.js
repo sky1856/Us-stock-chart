@@ -1,4 +1,4 @@
-// Dark Muse Engine v4.0.2 — unified completion layer (v49 naming per
+// Dark Muse Engine v4.0.3 — unified completion layer (v49 naming per
 // DarkChoco integration spec). Integrates the v0.3~v3.5 layer manifest
 // (version/dependency/conflict checks), tracks the three AstraGPT review
 // items (approval trustworthiness, concurrent-run locking, dependency
@@ -8,7 +8,7 @@
 // verification is missing. Pure logic, import 0, fail-closed, no
 // Math.random: merging changes no game behavior until staged wiring.
 // No auto-merge, no approval bypass, no self-approval.
-export const ENGINE_VERSION = '4.0.2';
+export const ENGINE_VERSION = '4.0.3';
 export const MODULE_ID = 'dark_muse_v400';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -56,13 +56,13 @@ export const LAYER_MANIFEST = Object.freeze([
   L('dark_muse_benchmark', '2.7.0', 'pure', []),
   L('dark_muse_autobuild', '2.8.0', 'pure', ['block_factory_generator', 'dark_muse_autoreview']),
   L('dark_muse_standalone_runner', '2.9.4', 'lifecycle', ['dark_muse_autobuild']),
-  L('dark_muse_knowledge', '3.0.5', 'pure', []),
+  L('dark_muse_knowledge', '3.0.6', 'pure', []),
   L('dark_muse_evolution', '3.1.0', 'pure', ['dark_muse_knowledge', 'dark_muse_intelligence']),
   L('dark_muse_world', '3.2.0', 'pure', []),
   L('dark_muse_combat', '3.3.0', 'pure', ['dark_muse_ai']),
   L('dark_muse_narrative', '3.4.0', 'pure', []),
   L('dark_muse_commercial', '3.5.0', 'pure', []),
-  L('dark_muse_v400', '4.0.2', 'pure', ['dark_muse_unified', 'dark_muse_knowledge']),
+  L('dark_muse_v400', '4.0.3', 'pure', ['dark_muse_unified', 'dark_muse_knowledge']),
 ]);
 
 export const ASTRA_REVIEW_ITEMS = Object.freeze([
@@ -98,6 +98,8 @@ export const COMMON_VERIFICATION_CONTRACT = Object.freeze({
   separateRecordPerReviewer: true,
   combinedReviewerNameRejected: true,
   latestDecisionPerReviewerWins: true,
+  latestRecordByCommentIdOrderIndependent: true,
+  bridgeRecordRequired: true,
   changeRequestBlocks: true,
   testRecordRequired: true,
   integrationDeviceRecordsRequired: true,
@@ -348,8 +350,9 @@ function fetchTrustBundle(input, deps) {
   };
   // Latest decision per reviewer group wins; change-request/reject/
   // revoke/hold after an approval blocks until a later re-approval.
+  const byCommentId = (arr) => [...arr].sort((a, b) => ((a && a.commentId) || 0) - ((b && b.commentId) || 0));
   const latest = { dot: null, astra: null };
-  for (const r of approvals) {
+  for (const r of byCommentId(approvals)) {
     if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: fail('invalid-trusted-record', { trusted: false }) };
     const group = reviewerGroup(r.reviewer);
     if (group === 'ambiguous') {
@@ -371,7 +374,7 @@ function fetchTrustBundle(input, deps) {
   // testId+commit must show every test passed (counts, not just status).
   const testId = snapshot(input).testEvidence.testId;
   let latestTest = null;
-  for (const r of tests) {
+  for (const r of byCommentId(tests)) {
     if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: fail('invalid-test-record', { trusted: false }) };
     const err = claimComment(r);
     if (err) return { error: fail(err, { trusted: false }) };
@@ -384,12 +387,12 @@ function fetchTrustBundle(input, deps) {
     return { error: fail('test-record-not-passing', { trusted: false, finalPass: false }) };
   }
   // Integration/device: actual verification records only, latest wins.
-  const verified = { integration: false, device: false };
-  for (const r of verifications) {
+  const verified = { integration: false, device: false, bridge: false };
+  for (const r of byCommentId(verifications)) {
     if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: fail('invalid-verification-record', { trusted: false }) };
     const err = claimComment(r);
     if (err) return { error: fail(err, { trusted: false }) };
-    if (r.scope !== 'integration' && r.scope !== 'device') continue;
+    if (r.scope !== 'integration' && r.scope !== 'device' && r.scope !== 'bridge') continue;
     if (r.commit !== base.commit) return { error: fail('commit-mismatch', { trusted: false }) };
     verified[r.scope] = r.status === 'verified' || r.status === 'pass';
   }
@@ -449,11 +452,12 @@ export function planBridge(input) {
 export function planMergeOrder(input, deps) {
   const s = snapshot(input);
   if (!s || typeof s !== 'object' || Array.isArray(s)) return fail('invalid-input');
-  const trust = evaluateFinalApproval(s.approval === undefined ? {} : s.approval, deps);
+  const bundle = fetchTrustBundle(s.approval === undefined ? {} : s.approval, deps);
+  const trust = bundle.error ? bundle.error : ok({ trusted: true });
   const m = parseManifest(LAYER_MANIFEST);
   const order = topoOrder(m.entries, m.byId, null);
   return ok({
-    mergeAllowed: trust.ok === true && trust.trusted === true && s.bridgeChecked === true,
+    mergeAllowed: trust.ok === true && trust.trusted === true && bundle.verified?.bridge === true,
     steps: Object.freeze([
       'dot-astra-joint-explicit-approval',
       'darkchoco-bridge-check',
@@ -463,7 +467,7 @@ export function planMergeOrder(input, deps) {
     ]),
     layerOrder: Object.freeze(order),
     approvalTrusted: trust.ok === true && trust.trusted === true,
-    bridgeChecked: s.bridgeChecked === true,
+    bridgeChecked: bundle.verified ? bundle.verified.bridge === true : false,
   });
 }
 
