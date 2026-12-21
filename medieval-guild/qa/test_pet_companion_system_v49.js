@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {validateCatalog,petBuffBps,petCapacity,planFeedPet,planPetLoot,planPetBuff} from '../src/rpg/pet_companion_system_v49.js';
+let n=0;const t=(a,f)=>{f();n++;};
+t('catalog',()=>assert.equal(validateCatalog().ok,true));
+t('buff/capacity',()=>{assert.equal(petBuffBps('crow',1),300);assert.equal(petCapacity('mini_golem',6),16);assert.equal(petBuffBps('nope',1),null);});
+const feed={petId:'crow',level:1,xp:0,feedCount:1,feedOwned:3,eventId:'evt-1',receipts:[]};
+t('feed level up',()=>{const r=planFeedPet(feed);assert.equal(r.nextLevel,2);assert.equal(r.nextXp,5);assert.equal(r.nextFeedOwned,2);});
+t('feed duplicate',()=>{const r=planFeedPet({...feed,receipts:['pet_feed:evt-1:crow:1']});assert.equal(r.duplicate,true);assert.equal(r.nextLevel,1);});
+t('feed gates',()=>{assert.equal(planFeedPet({...feed,feedOwned:0}).reason,'insufficient-feed');assert.equal(planFeedPet({...feed,level:50}).reason,'max-level');});
+t('loot picks by density',()=>{const r=planPetLoot({petId:'crow',level:1,capacityUsed:0,drops:[{id:'a',kind:'gold',value:10,weight:6},{id:'b',kind:'item',value:100,weight:3},{id:'c',kind:'material',value:50,weight:3}]});assert.deepEqual(r.pickedIds,['b','c']);assert.equal(r.totalValue,150);});
+t('loot duplicate drop rejected',()=>assert.equal(planPetLoot({petId:'crow',level:1,capacityUsed:0,drops:[{id:'a',kind:'gold',value:1,weight:1},{id:'a',kind:'gold',value:2,weight:1}]}).ok,false));
+t('buff plan',()=>assert.equal(planPetBuff({petId:'void_bat',level:10}).buffBps,440));
+t('getter',()=>{let c=0;const o={...feed};Object.defineProperty(o,'xp',{get(){c++;throw 0;}});assert.equal(planFeedPet(o).ok,false);assert.equal(c,0);});
+t('sparse/huge/proto',()=>{const a=[];a.length=1;assert.equal(planFeedPet({...feed,receipts:a}).ok,false);assert.equal(planFeedPet({...feed,xp:1e250}).ok,false);assert.equal(planPetBuff({petId:'constructor',level:1}).ok,false);});
+t('ledger cap',()=>assert.equal(planFeedPet({...feed,receipts:Array.from({length:1000},(_,i)=>'o:'+i)}).reason,'save-capacity'));
+console.log(`NNN6 QA ${n} pass, 0 fail`);
