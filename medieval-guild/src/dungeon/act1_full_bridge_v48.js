@@ -38,6 +38,7 @@ import * as Tutorial from '../rpg/act1_tutorial_onboarding_v48.js';
 import * as NpcSched from '../rpg/act1_npc_schedules_v48.js';
 import * as Barks from '../act1_town_ambient_barks_v48.js';
 import * as Cutscene3D from './darkchoco_cutscene_v48.js';
+import * as StoryCin from './act1_story_cinematics_v49.js';
 import * as Arena3D from './darkchoco_arena_v48.js';
 import { addXp, levelFromXp } from '../rpg/progression.js';
 import * as Save from '../save.js';
@@ -73,6 +74,18 @@ export const CUTSCENE_MAP = Object.freeze([
   Object.freeze({ id: 'catacomb_unseal', museId: 'catacomb_seal_release', ko: '카타콤 봉인 해제', chapterId: 'ch06_catacombs', origin: Object.freeze([0, 2.6, 0]) }),
   Object.freeze({ id: 'azgoras_entrance', museId: 'azgoras_arrival', ko: '아즈고라스 등장', chapterId: 'ch09_battle', origin: Object.freeze([0, 2.6, -6]) }),
 ]);
+
+/** 1막 스토리 시네마틱 6컷(v49) — 아르덴 출발 → 황무지 조우 → 카타콤 진입 → 보스 등장 → 격파 → 에필로그.
+ *  ch02/ch06/ch09 는 기존 4컷을 대체(legacyMuseId 로 시청 기록을 그대로 남겨 컷신 4/4 유지), 나머지 3컷은 신규 연출. */
+export const STORY_CINEMATIC_MAP = Object.freeze([
+  Object.freeze({ id: 'arden_departure', chapterId: 'ch02_gate', museId: 'ashen_gate_departure', ko: '아르덴 성 출발' }),
+  Object.freeze({ id: 'wasteland_encounter', chapterId: 'ch03_wasteland', museId: null, ko: '잿빛 황무지 조우' }),
+  Object.freeze({ id: 'catacomb_entry', chapterId: 'ch06_catacombs', museId: 'catacomb_seal_release', ko: '성소/카타콤 진입' }),
+  Object.freeze({ id: 'boss_appearance', chapterId: 'ch09_battle', museId: 'azgoras_arrival', ko: '아즈고라스 보스 등장' }),
+  Object.freeze({ id: 'boss_defeat', chapterId: null, museId: null, ko: '아즈고라스 격파' }),
+  Object.freeze({ id: 'epilogue', chapterId: 'ch10_dawn', museId: null, ko: '에필로그 — 잿빛 새벽' }),
+]);
+export function storyCinematicRecord(id) { return `cinematic:${id}:seen`; }
 
 /** 스토리 챕터 대사 화자 → 한글 표기. */
 export const SPEAKER_KO = Object.freeze({
@@ -562,9 +575,10 @@ export function initAct1FullBridge(opts = {}) {
   const getSnap = typeof opts.getSnap === 'function' ? opts.getSnap : null;
   const getHud = typeof opts.getHud === 'function' ? opts.getHud : null;
   const setFrozenFn = typeof opts.setFrozen === 'function' ? opts.setFrozen : ((v) => { try { api && api.setFrozen && api.setFrozen(v); } catch (e) { /* */ } });
+  const getActorsFn = typeof opts.getActors === 'function' ? opts.getActors : null;
 
   const dbg = {
-    lastErr: null, cutscene: null, modal: null, frozenByUs: false, pumping: false, pumpTimer: 0,
+    lastErr: null, cutscene: null, modal: null, frozenByUs: false, pumping: false, pumpTimer: 0, storyCut: null,
     cut: null, arena: null, arenaGroup: null, arenaCenter: null, arenaFloor: -1, lastBarkAt: 0, lastBarkNpc: 0,
     bossNote: null, bossNoteAt: 0, lastPatternId: null, patternT: 0, tickT: 0, lastFrame: 0, playAcc: 0, obsInit: false,
     destroyed: false, hud: null, snap: null, zone: 'arden_castle',
@@ -736,6 +750,55 @@ export function initAct1FullBridge(opts = {}) {
     ui.subText.textContent = payload.text || '';
   }
 
+  /* ── 1막 스토리 시네마틱 6컷 (v49) — 카메라 + 배우 모션 + 자막 ─────── */
+  let storyPlayer = null;
+  try {
+    if (THREE && camera && StoryCin && typeof StoryCin.createStoryCinematicPlayer === 'function') {
+      storyPlayer = StoryCin.createStoryCinematicPlayer(THREE, {
+        camera, scene, getActors: getActorsFn,
+        reducedMotion: !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches),
+      });
+    }
+  } catch (e) { storyPlayer = null; dbg.lastErr = 'storyPlayer:' + String(e && e.message || e); }
+
+  function isStoryCinematicSeen(L, id) {
+    return !!(L && Array.isArray(L.records) && L.records.includes(storyCinematicRecord(id)));
+  }
+  function storyOrigin(def) {
+    const sn = readSnap();
+    const px = sn && sn.playerX != null ? sn.playerX * WORLD_SCALE : 0;
+    const pz = sn && sn.playerZ != null ? sn.playerZ * WORLD_SCALE : 0;
+    if (def.id === 'arden_departure') return [-33, 3.0, 1.2];
+    if (def.id === 'catacomb_entry') return [0, 2.6, 0];
+    if (def.id === 'boss_appearance' || def.id === 'boss_defeat') return (sn && sn.boss) ? [sn.boss.x * WORLD_SCALE, 2.6, sn.boss.z * WORLD_SCALE] : [px, 2.6, pz];
+    if (def.id === 'wasteland_encounter') return [px, 3.0, pz];
+    if (def.id === 'epilogue') return [px, 3.0, pz];
+    return [px, 3.0, pz];
+  }
+
+  function startStoryCinematic(id) {
+    if (dbg.cut || !storyPlayer) return false;
+    const def = StoryCin.getCinematic(id);
+    if (!def) return false;
+    try {
+      const res = storyPlayer.play(id, {
+        origin: storyOrigin(def),
+        onSubtitle: (p) => showSubtitle(p),
+        onComplete: () => finishCutscene(def, false),
+      });
+      if (!res || !res.ok) return false;
+    } catch (e) { dbg.lastErr = 'storyPlay:' + String(e && e.message || e); return false; }
+    dbg.cut = { def, kind: 'story', t0: performance.now() };
+    dbg.cutscene = def.id;
+    dbg.storyCut = def.id;
+    freezeForCover();
+    lockEngineCamera(true);
+    ui.cut.hidden = false;
+    ui.skip.hidden = false;
+    showSubtitle(null);
+    return true;
+  }
+
   function startCutscene(def) {
     if (!def || !director || dbg.cut) return false;
     const sn = readSnap();
@@ -750,7 +813,7 @@ export function initAct1FullBridge(opts = {}) {
       });
       if (!ok) return false;
     } catch (e) { dbg.lastErr = 'cutPlay:' + String(e && e.message || e); return false; }
-    dbg.cut = { def, t0: performance.now() };
+    dbg.cut = { def, kind: 'legacy', t0: performance.now() };
     dbg.cutscene = def.id;
     freezeForCover();
     lockEngineCamera(true);
@@ -763,18 +826,32 @@ export function initAct1FullBridge(opts = {}) {
   function finishCutscene(def, skipped) {
     if (!dbg.cut) return;
     const d = dbg.cut.def || def;
-    dbg.cut = null; dbg.cutscene = null;
-    try { if (director && director.isPlaying()) director.skip(); } catch (e) { /* */ }
+    const kind = dbg.cut.kind || 'legacy';
+    const museId = d.museId || d.legacyMuseId || null;
+    dbg.cut = null; dbg.cutscene = null; dbg.storyCut = null;
+    try {
+      if (kind === 'story') { if (storyPlayer && storyPlayer.isPlaying()) storyPlayer.skip(); }
+      else if (director && director.isPlaying()) director.skip();
+    } catch (e) { /* */ }
     lockEngineCamera(false);
     ui.cut.hidden = true;
     showSubtitle(null);
-    // 컷신 시청 기록(뮤즈 BBB1 completionRecord + 원장)
+    // 컷신 시청 기록(뮤즈 BBB1 completionRecord + 원장 + 스토리 시네마틱 기록)
     commit((next, work) => {
-      if (!work.cutscenesSeen.includes(d.museId)) work.cutscenesSeen.push(d.museId);
-      const rec = `cutscene:${d.museId}:seen`;
-      if (!work.records.includes(rec)) work.records.push(rec);
+      if (museId && !work.cutscenesSeen.includes(museId)) work.cutscenesSeen.push(museId);
+      const rec = museId ? `cutscene:${museId}:seen` : null;
+      if (rec && !work.records.includes(rec)) work.records.push(rec);
+      if (kind === 'story') {
+        const r2 = storyCinematicRecord(d.id);
+        if (!work.records.includes(r2)) work.records.push(r2);
+      }
     });
     unfreezeForCover();
+    // 아즈고라스 격파 컷신 → 1막 엔딩 모달로 이어 붙인다
+    if (kind === 'story' && d.id === 'boss_defeat') {
+      setTimeout(() => { try { openEndingModal(); } catch (e) { /* */ } }, 260);
+      return;
+    }
     setTimeout(() => { try { pump(); maybeAdvance(); } catch (e) { /* */ } }, 80);
   }
 
@@ -983,7 +1060,7 @@ export function initAct1FullBridge(opts = {}) {
       <div class="a1v48-lines">${questRows}</div>
       ${doneRows}
       ${tq ? `<p class="a1v48-fine">현재 추적: ${esc(tq.quest.titleKo)} (${tq.count}/${tq.need})</p>` : ''}
-      <h3>기록 <small class="a1v48-fine">보스 격파 ${rec ? '✔ boss_defeat:blood_lord' : '미완료'} · 컷신 ${L.cutscenesSeen.length}/4 · 에필로그 ${L.endingSeen.length}/${Ending.ENDING_SCENES.length} · 영수증 ${L.receipts.length}</small></h3>
+      <h3>기록 <small class="a1v48-fine">보스 격파 ${rec ? '✔ boss_defeat:blood_lord' : '미완료'} · 컷신 ${L.cutscenesSeen.length}/4 · 시네마틱 ${STORY_CINEMATIC_MAP.filter((s) => L.records.includes(storyCinematicRecord(s.id))).length}/6 · 에필로그 ${L.endingSeen.length}/${Ending.ENDING_SCENES.length} · 영수증 ${L.receipts.length}</small></h3>
       <div class="a1v48-choices">
         <button type="button" class="a1v48-btn primary" data-a1="open-shrine">✦ 여신 성소 기도 · 축복</button>
         <button type="button" class="a1v48-btn" data-a1="open-npc" ${isTown ? '' : 'disabled'}>주민 12명 대화${isTown ? '' : ' (마을 전용)'}</button>
@@ -1308,7 +1385,9 @@ export function initAct1FullBridge(opts = {}) {
           if (dbg.arena && p) { try { dbg.arena.setPhase(p.index); } catch (e) { /* */ } }
         } else if (ev.kind === 'bossDefeated') {
           banner('아즈고라스 격파', '심연의 군주가 쓰러졌다 — 1막 에필로그', false);
-          setTimeout(() => { try { openEndingModal(); } catch (e) { /* */ } }, 900);
+          const Lb = ledgerOf(getState());
+          const playDefeat = storyPlayer && !isStoryCinematicSeen(Lb, 'boss_defeat') && startStoryCinematic('boss_defeat');
+          if (!playDefeat) setTimeout(() => { try { openEndingModal(); } catch (e) { /* */ } }, 900);
         } else if (ev.kind === 'zone' && ev.zone !== 'arden_castle' && ev.zone !== 'goddess_shrine') {
           toast(`1막 구역 — ${ZONE_INFO[ev.zone].ko}`);
         }
@@ -1336,6 +1415,14 @@ export function initAct1FullBridge(opts = {}) {
     const plan = StoryCh.planChapter({ chapterId: ch.id, state: storyStateOf(L, lv) });
     if (!plan.ok) { dbg.chapterBlock = plan.reason; return; }
     dbg.chapterBlock = null;
+    // 1막 스토리 시네마틱 6컷(v49) 우선 — ch02·ch03·ch06·ch09·ch10 은 배우 모션이 붙은 새 연출로 재생
+    const sc = STORY_CINEMATIC_MAP.find((c) => c.chapterId === ch.id);
+    if (sc && storyPlayer && !isStoryCinematicSeen(L, sc.id)) {
+      advanceBusy = true;
+      const ok2 = startStoryCinematic(sc.id);
+      advanceBusy = false;
+      if (ok2) return;
+    }
     const cut = CUTSCENE_MAP.find((c) => c.chapterId === ch.id);
     if (cut && !L.cutscenesSeen.includes(cut.museId) && director) {
       advanceBusy = true;
@@ -1453,8 +1540,11 @@ export function initAct1FullBridge(opts = {}) {
     rafId = requestAnimationFrame(tick);
     const dt = Math.min(0.1, Math.max(0, (now - (lastT || now)) / 1000)); lastT = now;
     if (document.visibilityState === 'hidden') return;
-    // 컷신 카메라 감독 진행
-    if (dbg.cut && director) {
+    // 컷신 진행 — 스토리 시네마틱(v49) 또는 카메라 감독(v48)
+    if (dbg.cut && dbg.cut.kind === 'story' && storyPlayer) {
+      try { storyPlayer.update(dt); } catch (e) { dbg.lastErr = 'storyUpd:' + String(e && e.message || e); }
+      if (dbg.cut && !storyPlayer.isPlaying()) finishCutscene(dbg.cut.def, false);
+    } else if (dbg.cut && director) {
       try { director.update(dt); } catch (e) { dbg.lastErr = 'dirUpd:' + String(e && e.message || e); }
       if (dbg.cut && director.getState && !director.isPlaying()) finishCutscene(dbg.cut.def, false);
     }
@@ -1493,6 +1583,8 @@ export function initAct1FullBridge(opts = {}) {
     talk: (npcId) => talkToNpc(npcId),
     pray: (id) => pray(id),
     skipCutscene: () => { if (dbg.cut) finishCutscene(dbg.cut.def, true); },
+    playCinematic: (id) => startStoryCinematic(id),
+    storyCinematic: () => (storyPlayer ? storyPlayer.getState() : null),
     forceAdvance: () => { try { pump(); maybeAdvance(); } catch (e) { /* */ } },
     debug() {
       const st = getState(); const L = st ? ledgerOf(st) : createAct1Ledger();
@@ -1503,7 +1595,8 @@ export function initAct1FullBridge(opts = {}) {
         receipts: L.receipts.length, records: [...L.records], cutscenesSeen: [...L.cutscenesSeen],
         endingSeen: [...L.endingSeen], endingComplete: L.endingComplete, endingRewardClaimed: L.endingRewardClaimed,
         bossPhase: L.boss.phaseId, bossSeen: [...L.boss.seenTriggers], bossDefeated: L.boss.defeated,
-        modal: dbg.modal, cutscene: dbg.cutscene, chapterBlock: dbg.chapterBlock || null, lastErr: dbg.lastErr,
+        modal: dbg.modal, cutscene: dbg.cutscene, storyCutscene: dbg.storyCut || null, chapterBlock: dbg.chapterBlock || null, lastErr: dbg.lastErr,
+        cinematicsSeen: L.records.filter((r) => r.startsWith('cinematic:') && r.endsWith(':seen')).map((r) => r.slice(10, -5)),
         arena: dbg.arena ? dbg.arena.getState ? dbg.arena.getState() : true : null,
         chipSig: chipSig.length, frozenByUs: coverPrevFrozen, titleId: L.titleId, act2Unlocked: L.act2Unlocked,
         level: st ? act1LevelOfState(st, L) : 1,
@@ -1516,6 +1609,7 @@ export function initAct1FullBridge(opts = {}) {
       document.removeEventListener('keydown', onKeyCapture, true);
       document.removeEventListener('keyup', onKeyCapture, true);
       try { if (director) director.dispose(); } catch (e) { /* */ }
+      try { if (storyPlayer) storyPlayer.dispose(); } catch (e) { /* */ }
       try { if (dbg.arena) dbg.arena.dispose(); } catch (e) { /* */ }
       lockEngineCamera(false);
       try { host.remove(); } catch (e) { /* */ }
