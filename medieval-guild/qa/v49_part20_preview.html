@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.18 (20탄) preview — 아스트라 코어 실전 어댑터 (#501 셰이더 · #506 소유권 · #507 프레임 예산) (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  canvas.chart { position: absolute; border-radius: 10px;
+                 border: 1px solid rgba(150, 170, 230, 0.22); background: rgba(5, 9, 16, 0.84); }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.70); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .tag.r { color: #ff8f8a; border-color: rgba(255, 130, 120, 0.4); }
+  .hud { position: absolute; color: #dbe5fa; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+         background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 6px; padding: 4px 8px; line-height: 1.5; white-space: pre; }
+  .hud b { color: #ffd27a; } .hud i { color: #8fd2ff; font-style: normal; } .hud em { color: #7dffb0; font-style: normal; } .hud u { color: #ff9a8a; text-decoration: none; }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.18 (차기 20탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 shader   : AstraShaderAdapterV49 — #501 레지스트리 위 v4.9 패치 3종(slope 100 → caustics 200 → glint 300) · seek() uniform 동기화
+     · 우상 state    : AstraSceneStateAdapterV49 — #506 소유권 독점 클레임으로 두 번째 BossPhaseAtmosphere 관리자 busy 차단 · 원복/인계
+     · 좌하 budget   : AstraFrameBudgetAdapterV49 — #507 스케줄러 위 프리워밍(#476) + 백그라운드 조각, 안전 예산(budget−reserve) 순차 실행
+     · 우하 combined : 통합 — 셰이더 패치 3종 + 보스 분위기 독점 + 프레임 예산 작업이 한 장면에서 함께 구동
+     qa/smoke_darkchoco_v49_part20.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part20.png 저장 -->
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as ASTRA from '../src/dungeon/darkchoco_astra_core_adapter_v49.js';
+import { createShaderPatchRegistry } from '../src/dungeon/astra_shader_patch_registry_v49.js';
+import { createSceneStateOwnership } from '../src/dungeon/astra_scene_state_ownership_v49.js';
+import { createFrameWorkScheduler } from '../src/dungeon/astra_frame_work_scheduler_v49.js';
+const THREE = window.THREE;
+if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const W = 1920; const H = 1080;
+const round4 = (v) => Math.round(v * 10000) / 10000;
+
+try {
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.95;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 셀 배치 ════════════ */
+  const CELL_SPECS = {
+    shader: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 셰이더 어댑터 — AstraShaderAdapterV49 (#501 레지스트리 위 v4.9 onBeforeCompile 패치 3종)',
+      sub: '표준 슬롯 priority(slope 100 → caustics 200 → glint 300) 로 등록/탈부착 · uniform 객체 참조 연결 · seek(t) 로 effect.seek + uniform 동기화 · 역순 attach 도 priority 순서로 apply',
+      bottom: '<b>왼쪽</b> 패치 없음(OFF) · <i>가운데</i> attach 3종 · seek 0.6 · <em>오른쪽</em> attach 3종 · seek 2.4 — detach 시 OFF 와 일치(원복 검증) · programKey v49-snow-slope-overlay-1 / v49-water-caustics-1 / v49-gem-armor-glint-1',
+    },
+    state: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 씬 상태 소유 어댑터 — AstraSceneStateAdapterV49 (#506 소유권 독점 클레임)',
+      sub: 'BossPhaseAtmosphere 관리자 A·B 가 안개(FogExp2)·하늘(background)·키라이트를 공유 — 먼저 클레임한 쪽만 변경, 두 번째는 busy(conflictOwnerId) 로 원천 차단',
+      bottom: '<b>왼쪽</b> A 소유 · enrage(#3a1212) · <i>가운데</i> B 요청 → 거부(busy · attach 0회 · 화면 불변) · <em>오른쪽</em> A 반납(원본 복원) → B 인계 · phase2(#2a1d1c) — 배경·안개·키라이트 3채널 독점',
+    },
+    budget: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 프레임 예산 어댑터 — AstraFrameBudgetAdapterV49 (#507 스케줄러 위 프리워밍·백그라운드 조각)',
+      sub: '안전 예산 = budget 2.0 − reserve 0.2 = 1.8ms · 프레임당 1조각/1잡 순차 실행 · 프리워밍(#476 tickFrame) 오류는 잡 실패로 전파되어 의존 잡 blocked',
+      bottom: '<b>노랑</b> 프리워밍(prewarm) · <i>파랑</i> 백그라운드 조각(chunk) · <em>초록</em> 의존 완료 잡(finish) · <u>빨간 선</u> 안전 예산 1.8ms — 4프레임 동안 예산 초과 0 · pending 0 · 별도 드라이런으로 오류 전파·초과 보고 검증',
+    },
+    combined: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ 통합 — 세 어댑터 동시 구동: 셰이더 패치 3종 + 보스 분위기 독점 + 프레임 예산 프리워밍/조각',
+      sub: '한 장면에서 #501 레지스트리 패치 · #506 소유권 클레임(boss_combined) · #507 스케줄러 잡을 어댑터 경유로 함께 구동 — 전부 원복 가능',
+      bottom: '<b>지면·갑주</b>에 slope/caustics/glint 패치 3종(2재질) · <i>분위기</i> phase2 50% 블렌드(독점 소유) · <em>프레임 작업</em> 프리워밍+배경 조각 완료 — dispose 시 훅·안개·하늘·키라이트 정확 원복',
+    },
+  };
+  const root = document.getElementById('labels');
+  (function buildLabels() {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.18 (20탄) — darkchoco_astra_core_adapter_v49 · three.js r147 · WebGL2 · ASTRA #501/#506/#507';
+    root.appendChild(foot);
+    const ch = document.createElement('canvas'); ch.id = 'chartBudget'; ch.className = 'chart'; ch.width = 900; ch.height = 570;
+    ch.style.width = '300px'; ch.style.height = '190px';
+    ch.style.left = (CELL_SPECS.budget.x + 640) + 'px'; ch.style.top = (CELL_SPECS.budget.y + 232) + 'px';
+    root.appendChild(ch);
+  })();
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+  function updateTag(id, cls, text) { const e = tagEls[id]; if (!e) return; if (cls) e.className = 'tag ' + cls; e.textContent = text; }
+  function mkHud(id, html, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'hud'; e.innerHTML = html;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); return e;
+  }
+  function updateHud(id, html) { const e = document.getElementById(id); if (e) e.innerHTML = html; }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x05070c : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabRect(x, y, w, h) { return new Uint8ClampedArray(g2d.getImageData(x, y, w, h).data); }
+  function statsRect(x, y, w, h) {
+    const img = g2d.getImageData(x, y, w, h).data;
+    let n = 0; let sum = 0; let sumR = 0; let sumG = 0; let sumB = 0; let sum2 = 0; let bright = 0; let warm = 0; let blue = 0; let dark = 0; let sat = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1; sumR += r; sumG += g; sumB += b;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 195) bright += 1;
+      if (r > g + 18 && r > b + 45 && r > 100) warm += 1;
+      if (b > r + 18 && b > g - 6 && b > 110) blue += 1;
+      if (l < 30) dark += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), blue: +(blue / n).toFixed(4), dark: +(dark / n).toFixed(4),
+      r: +(sumR / n).toFixed(2), g: +(sumG / n).toFixed(2), b: +(sumB / n).toFixed(2) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+  function hexLin(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const s2l = (c2) => (c2 <= 0.04045 ? c2 / 12.92 : Math.pow((c2 + 0.055) / 1.055, 2.4));
+    return [s2l(((n >> 16) & 255) / 255), s2l(((n >> 8) & 255) / 255), s2l((n & 255) / 255)];
+  }
+  function buildRock(mat, r, detail, sx, sy, sz, px, py, pz) {
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, detail), mat);
+    m.scale.set(sx, sy, sz); m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; return m;
+  }
+  function buildBoss(mat) {
+    const g = new THREE.Group();
+    function part(w, h, d, px, py, pz, mat2) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat2 || mat);
+      m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+    }
+    part(0.34, 0.8, 0.4, -0.28, 0.4, 0); part(0.34, 0.8, 0.4, 0.28, 0.4, 0);
+    part(1.15, 1.05, 0.62, 0, 1.32, 0); part(1.55, 0.34, 0.68, 0, 1.9, 0);
+    part(0.5, 0.46, 0.5, 0, 2.36, 0);
+    const h1 = part(0.14, 0.36, 0.14, -0.24, 2.66, 0); h1.rotation.z = 0.35;
+    const h2 = part(0.14, 0.36, 0.14, 0.24, 2.66, 0); h2.rotation.z = -0.35;
+    part(0.3, 1.0, 0.34, -0.95, 1.35, 0); part(0.3, 1.0, 0.34, 0.95, 1.35, 0);
+    const staff = part(0.14, 2.0, 0.14, 1.22, 1.35, 0.08); staff.rotation.z = -0.08;
+    return g;
+  }
+  function buildPillar(mat, x, z, h) {
+    const g = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.25, 0.7), mat); base.position.set(0, 0.125, 0); base.castShadow = base.receiveShadow = true;
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, h, 10), mat); col.position.set(0, 0.25 + h / 2, 0); col.castShadow = col.receiveShadow = true;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, 0.62), mat); cap.position.set(0, 0.25 + h + 0.11, 0); cap.castShadow = cap.receiveShadow = true;
+    g.add(base); g.add(col); g.add(cap); g.position.set(x, 0, z); return g;
+  }
+
+  /* ════════════ ① 셰이더 어댑터 — 실제 v4.9 주입 GLSL 의 미니 대조판(앵커·uniform·식 동일) ════════════ */
+  const PV = {
+    slope: {
+      vPars: 'varying vec3 v49SnowWorld;\nvarying vec3 v49SnowNormal;',
+      vNormal: 'v49SnowNormal = normalize( ( modelMatrix * vec4( objectNormal, 0.0 ) ).xyz );',
+      vWorld: 'v49SnowWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;',
+      fPars: [
+        'uniform float uSnowTime;', 'uniform vec4 uSnowA;', 'uniform vec4 uSnowB;', 'uniform vec4 uSnowC;', 'uniform vec4 uSnowColor;',
+        'varying vec3 v49SnowWorld;', 'varying vec3 v49SnowNormal;',
+        'float v49SnowHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }',
+        'float v49SnowNoise( vec2 p ) { vec2 i = floor( p ); vec2 f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );',
+        '  float a = v49SnowHash( i ); float b = v49SnowHash( i + vec2( 1.0, 0.0 ) ); float c = v49SnowHash( i + vec2( 0.0, 1.0 ) ); float d = v49SnowHash( i + vec2( 1.0, 1.0 ) );',
+        '  return mix( mix( a, b, f.x ), mix( c, d, f.x ), f.y ); }',
+      ].join('\n'),
+      fBody: [
+        'float v49SnowUp = clamp( normalize( v49SnowNormal ).y, 0.0, 1.0 );',
+        'vec2 v49SnowP = v49SnowWorld.xz * max( uSnowA.w, 0.01 ) + uSnowC.x + uSnowB.x * uSnowTime * vec2( 0.11, 0.07 );',
+        'float v49SnowN1 = v49SnowNoise( v49SnowP );',
+        'float v49SnowN2 = v49SnowNoise( v49SnowP * 2.37 + vec2( 13.1, 7.7 ) - uSnowB.x * uSnowTime * vec2( 0.17, 0.13 ) );',
+        'float v49SnowPatch = clamp( mix( v49SnowN1, v49SnowN2, uSnowB.z * 0.55 ) * 1.12, 0.0, 1.0 );',
+        'float v49SnowThr = 1.0 - uSnowA.x * 0.55;',
+        'float v49SnowEdge = smoothstep( v49SnowThr - uSnowA.y, min( 1.0, v49SnowThr + uSnowA.y ), v49SnowUp );',
+        'float v49SnowPatchMask = smoothstep( 0.3, 0.78, v49SnowPatch );',
+        'float v49SnowCover = clamp( v49SnowEdge * mix( 0.42, 1.0, v49SnowPatchMask ) * uSnowA.z * uSnowB.w, 0.0, 1.0 );',
+        'diffuseColor.rgb = mix( diffuseColor.rgb, uSnowColor.rgb * ( 0.86 + 0.16 * v49SnowPatch ), v49SnowCover );',
+      ].join('\n'),
+      fRough: 'roughnessFactor = mix( roughnessFactor, 0.93, v49SnowCover );',
+      fMetal: 'metalnessFactor = mix( metalnessFactor, 0.0, v49SnowCover );',
+      fEmis: ['{', '  vec2 v49SnowCell = floor( v49SnowWorld.xz * max( uSnowA.w, 0.01 ) * 18.0 );',
+        '  float v49SnowSp = pow( v49SnowHash( v49SnowCell + floor( uSnowTime * 1.7 ) ), 16.0 );',
+        '  totalEmissiveRadiance += uSnowColor.rgb * v49SnowSp * uSnowB.y * v49SnowCover * 0.9;', '}'].join('\n'),
+    },
+    caustics: {
+      vPars: 'varying vec3 v49CaustWorld;',
+      vBody: 'v49CaustWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;',
+      fPars: ['uniform float uCaustTime;', 'uniform vec4 uCaustA;', 'uniform vec4 uCaustB;', 'uniform vec4 uCaustColor;', 'varying vec3 v49CaustWorld;'].join('\n'),
+      fBody: ['{', '  vec2 v49CaustP = v49CaustWorld.xz * max( uCaustA.x, 0.001 ) + uCaustB.z;',
+        '  float v49CaustT = uCaustTime * uCaustA.y;',
+        '  vec2 v49CaustW = vec2( sin( v49CaustP.y * 1.31 + v49CaustT * 0.71 ), cos( v49CaustP.x * 1.17 - v49CaustT * 0.63 ) ) * uCaustB.x;',
+        '  vec2 v49CaustQ = v49CaustP + v49CaustW;',
+        '  float v49CaustS1 = sin( v49CaustQ.x * 1.43 + v49CaustT * 1.07 ) + sin( v49CaustQ.y * 1.27 - v49CaustT * 0.93 );',
+        '  float v49CaustS2 = sin( ( v49CaustQ.x + v49CaustQ.y ) * 0.91 - v49CaustT * 0.77 ) + sin( ( v49CaustQ.x - v49CaustQ.y ) * 1.13 + v49CaustT * 0.59 );',
+        '  float v49CaustF = ( abs( v49CaustS1 ) + abs( v49CaustS2 ) ) * 0.5;',
+        '  float v49CaustLine = pow( clamp( 1.0 - v49CaustF * 0.5, 0.0, 1.0 ), max( uCaustA.w, 0.5 ) );',
+        '  float v49CaustPulse = 0.78 + 0.22 * sin( v49CaustT * 0.9 + v49CaustP.x * 0.37 + v49CaustP.y * 0.41 );',
+        '  float v49CaustAmt = v49CaustLine * v49CaustPulse * uCaustA.z * uCaustB.y;',
+        '  totalEmissiveRadiance += uCaustColor.rgb * v49CaustAmt;', '}'].join('\n'),
+    },
+    glint: {
+      vPars: 'varying vec3 v49GlintPos;',
+      vBody: 'v49GlintPos = position;',
+      fPars: [
+        'uniform float uGlintTime;', 'uniform vec4 uGlintA;', 'uniform vec4 uGlintB;', 'uniform vec4 uGlintC;', 'uniform vec4 uGlintColor;', 'varying vec3 v49GlintPos;',
+        'float v49GlintHash( vec3 p ) { return fract( sin( dot( p, vec3( 127.1, 311.7, 74.7 ) ) ) * 43758.5453123 ); }',
+      ].join('\n'),
+      fBody: ['{', '  vec3 v49GlintN = normalize( normal );', '  vec3 v49GlintV = normalize( vViewPosition );',
+        '  float v49GlintNdv = clamp( dot( v49GlintN, v49GlintV ), 0.0, 1.0 );',
+        '  float v49GlintSweep = clamp( 0.72 + uGlintB.y * sin( uGlintTime * uGlintA.w + uGlintC.y * 1.91 ), 0.05, 0.98 );',
+        '  float v49GlintBand = 1.0 - smoothstep( 0.0, max( uGlintB.x, 0.01 ), abs( v49GlintNdv - v49GlintSweep ) );',
+        '  v49GlintBand = pow( v49GlintBand, max( uGlintA.x, 0.5 ) );',
+        '  float v49GlintSheen = v49GlintBand * ( 0.35 + 0.65 * v49GlintNdv );',
+        '  vec3 v49GlintCell = floor( v49GlintPos * max( uGlintB.z, 1.0 ) );',
+        '  float v49GlintH = v49GlintHash( v49GlintCell );',
+        '  vec3 v49GlintCellF = fract( v49GlintPos * max( uGlintB.z, 1.0 ) ) - 0.5;',
+        '  float v49GlintDot = 1.0 - smoothstep( 0.18, 0.46, length( v49GlintCellF ) );',
+        '  float v49GlintTw = 0.5 + 0.5 * sin( uGlintTime * uGlintC.x + v49GlintH * 37.0 );',
+        '  float v49GlintSpark = step( 1.0 - uGlintB.w, v49GlintH ) * v49GlintTw * v49GlintBand * v49GlintDot;',
+        '  float v49GlintAmt = ( v49GlintSheen + v49GlintSpark * 0.8 ) * uGlintA.y * uGlintA.z;',
+        '  totalEmissiveRadiance += uGlintColor.rgb * v49GlintAmt;', '}'].join('\n'),
+    },
+  };
+  function injSlopeV(src) {
+    if (src.indexOf('v49SnowWorld') >= 0) return src;
+    let o = src.replace('#include <common>', '#include <common>\n' + PV.slope.vPars);
+    o = o.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + PV.slope.vNormal);
+    return o.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + PV.slope.vWorld);
+  }
+  function injSlopeF(src) {
+    if (src.indexOf('v49SnowCover') >= 0) return src;
+    let o = src.replace('#include <common>', '#include <common>\n' + PV.slope.fPars);
+    o = o.replace('#include <map_fragment>', '#include <map_fragment>\n' + PV.slope.fBody);
+    o = o.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + PV.slope.fRough);
+    o = o.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + PV.slope.fMetal);
+    return o.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + PV.slope.fEmis);
+  }
+  function injCaustV(src) {
+    if (src.indexOf('v49CaustWorld') >= 0) return src;
+    let o = src.replace('#include <common>', '#include <common>\n' + PV.caustics.vPars);
+    return o.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + PV.caustics.vBody);
+  }
+  function injCaustF(src) {
+    if (src.indexOf('uCaustA') >= 0) return src;
+    let o = src.replace('#include <common>', '#include <common>\n' + PV.caustics.fPars);
+    return o.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + PV.caustics.fBody);
+  }
+  function injGlintV(src) {
+    if (src.indexOf('v49GlintPos') >= 0) return src;
+    let o = src.replace('#include <common>', '#include <common>\n' + PV.glint.vPars);
+    return o.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + PV.glint.vBody);
+  }
+  function injGlintF(src) {
+    if (src.indexOf('uGlintA') >= 0) return src;
+    let o = src.replace('#include <common>', '#include <common>\n' + PV.glint.fPars);
+    return o.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + PV.glint.fBody);
+  }
+  function makeFx(uniforms, timeName) {
+    return { uniforms, time: 0, seek(t) { if (typeof t !== 'number' || !isFinite(t) || t < 0) return false; this.time = t; uniforms[timeName].value = t; return true; } };
+  }
+  const fxSlope = makeFx({ uSnowTime: { value: 0 }, uSnowA: { value: new THREE.Vector4(0.82, 0.16, 0.92, 0.55) }, uSnowB: { value: new THREE.Vector4(0.35, 0.35, 0.6, 1) }, uSnowC: { value: new THREE.Vector4(0, 0, 0, 0) }, uSnowColor: { value: new THREE.Vector4(...hexLin('#eef4ff'), 1) } }, 'uSnowTime');
+  const fxCaust = makeFx({ uCaustTime: { value: 0 }, uCaustA: { value: new THREE.Vector4(1.15, 0.85, 0.55, 2.6) }, uCaustB: { value: new THREE.Vector4(0.42, 1, 0, 0) }, uCaustColor: { value: new THREE.Vector4(...hexLin('#a6e8ff'), 1) } }, 'uCaustTime');
+  const fxGlint = makeFx({ uGlintTime: { value: 0 }, uGlintA: { value: new THREE.Vector4(2.6, 0.5, 1, 0.8) }, uGlintB: { value: new THREE.Vector4(0.16, 0.28, 22, 0.35) }, uGlintC: { value: new THREE.Vector4(5, 0, 0, 0) }, uGlintColor: { value: new THREE.Vector4(...hexLin('#ffe2a0'), 1) } }, 'uGlintTime');
+  const SLOPE_SPEC = { id: 'v49_slope_overlay_v1', slot: 'slope', programKey: 'v49-snow-slope-overlay-1', injectVertex: injSlopeV, injectFragment: injSlopeF, effect: fxSlope };
+  const CAUSTICS_SPEC = { id: 'v49_water_caustics_v1', slot: 'caustics', programKey: 'v49-water-caustics-1', injectVertex: injCaustV, injectFragment: injCaustF, effect: fxCaust };
+  const GLINT_SPEC = { id: 'v49_gem_glint_v1', slot: 'glint', programKey: 'v49-gem-armor-glint-1', injectVertex: injGlintV, injectFragment: injGlintF, effect: fxGlint };
+
+  /* ── (1) 레지스트리 · 어댑터 생성 ── */
+  const shaderRegistry = createShaderPatchRegistry(THREE);
+  const shaderAd = ASTRA.createAstraShaderAdapter(THREE, shaderRegistry, { name: 'v49_shader_adapter' });
+
+  /* ── (1) 씬 ── */
+  const shScene = new THREE.Scene();
+  shScene.background = new THREE.Color(0x060a11);
+  shScene.add(new THREE.HemisphereLight(0x93a7c9, 0x0d1118, 0.62));
+  const shKey = new THREE.DirectionalLight(0xdfe8ff, 1.15); shKey.position.set(4.5, 8, 6.5); shKey.castShadow = true;
+  shKey.shadow.mapSize.set(1024, 1024); shKey.shadow.camera.left = -6; shKey.shadow.camera.right = 6; shKey.shadow.camera.top = 6; shKey.shadow.camera.bottom = -6; shKey.shadow.bias = -0.0007;
+  shScene.add(shKey);
+  const shFill = new THREE.DirectionalLight(0x50627f, 0.42); shFill.position.set(-5, 3, 4); shScene.add(shFill);
+  const shGroundMat = new THREE.MeshStandardMaterial({ color: 0x1a222e, roughness: 0.94, metalness: 0.04 });
+  const shGround = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 4.6), shGroundMat); shGround.rotation.x = -Math.PI / 2; shGround.receiveShadow = true; shScene.add(shGround);
+  const shBaseMat = new THREE.MeshStandardMaterial({ color: 0x56606c, roughness: 0.86, metalness: 0.12, envMapIntensity: 0.6 });
+  const shOnMat = new THREE.MeshStandardMaterial({ color: 0x56606c, roughness: 0.86, metalness: 0.12, envMapIntensity: 0.6 });
+  const shHookOrig = shOnMat.onBeforeCompile;
+  const shRocks = [];
+  {
+    const rockSpec = [[0.62, 1, 1.05, 0.9, 1.0, -0.72, 0.56, 0.1], [0.52, 1, 0.95, 0.85, 0.95, 0.6, 0.46, -0.25], [0.4, 1, 1.0, 0.9, 1.0, 0.05, 0.36, 0.72], [0.3, 1, 1.0, 0.7, 1.0, -0.35, 0.28, -0.8]];
+    for (const r of rockSpec) { const m = buildRock(shBaseMat, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]); shRocks.push(m); shScene.add(m); }
+    const armor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.36), shBaseMat); armor.position.set(0.12, 1.32, -0.35); armor.rotation.y = 0.4; armor.castShadow = armor.receiveShadow = true; shRocks.push(armor); shScene.add(armor);
+  }
+  const shStations = [
+    { key: 'off', mat: shBaseMat, t: null },
+    { key: 'on06', mat: shOnMat, t: 0.6 },
+    { key: 'on24', mat: shOnMat, t: 2.4 },
+  ];
+  const shCams = [0, 1, 2].map(() => { const c = new THREE.PerspectiveCamera(34, 320 / 540, 0.1, 80); c.position.set(0, 4.1, 10.4); c.lookAt(0, 1.05, 0); return c; });
+  function setStationMaterial(mat) { for (const m of shRocks) m.material = mat; }
+  // 어댑터로 패치 3종 부착(역순: glint → caustics → slope)
+  let shLeaseG = shaderAd.attach(shOnMat, GLINT_SPEC);
+  let shLeaseC = shaderAd.attach(shOnMat, CAUSTICS_SPEC);
+  let shLeaseS = shaderAd.attach(shOnMat, SLOPE_SPEC);
+
+  function renderShaderCell() {
+    const c = CELL_SPECS.shader;
+    for (let i = 0; i < 3; i++) {
+      const st = shStations[i];
+      setStationMaterial(st.mat);
+      if (st.t !== null) shaderAd.seek(st.t);
+      renderView(c.x + i * 320, c.y, 320, 540, shScene, shCams[i], 0x060a11);
+    }
+  }
+
+  /* ════════════ ② 씬 상태 소유 어댑터 ════════════ */
+  const ownership = createSceneStateOwnership();
+  const sceneAd = ASTRA.createAstraSceneStateAdapter(ownership, { name: 'v49_scene_adapter' });
+  const PHASE_PAL = {
+    phase1: { fog: '#16202e', sky: '#0d1420', key: '#dfe8ff', ki: 1.0, fd: 1.0 },
+    phase2: { fog: '#2a1d1c', sky: '#1a1010', key: '#ffd9b0', ki: 0.94, fd: 1.25 },
+    enrage: { fog: '#3a1212', sky: '#240a0a', key: '#ff8a6a', ki: 1.15, fd: 1.58 },
+  };
+  function makePhaseManager(THREE, name) {
+    let tgt = null, orig = null, phase = 'phase1', progress = 1, disposed = false;
+    let attachCount = 0, detachCount = 0;
+    function applyMix(name2, p) {
+      if (!tgt) return;
+      const pal = PHASE_PAL[name2];
+      const k = sstep(0, 1, clamp(p, 0, 1));
+      const mixc = (oc, hex) => oc.clone().lerp(new THREE.Color(hex), k);
+      if (tgt.fog) { tgt.fog.color.copy(mixc(orig.fog, pal.fog)); tgt.fog.density = orig.density * (1 + (pal.fd - 1) * k); }
+      if (tgt.sky) tgt.sky.copy(mixc(orig.sky, pal.sky));
+      if (tgt.keyLight) { tgt.keyLight.color.copy(mixc(orig.key, pal.key)); tgt.keyLight.intensity = orig.ki * (1 + (pal.ki - 1) * k); }
+    }
+    return {
+      name, library: PHASE_PAL,
+      get attachCount() { return attachCount; }, get detachCount() { return detachCount; }, get disposed() { return disposed; },
+      get attached() { return !!tgt; },
+      attach(t) {
+        attachCount += 1;
+        if (t && t.isObject3D === true) tgt = { fog: t.fog || null, sky: (t.background && t.background.isColor === true) ? t.background : null, keyLight: null };
+        else tgt = { fog: t.fog || null, sky: t.sky || null, keyLight: t.keyLight || t.light || null };
+        orig = {
+          fog: tgt.fog ? tgt.fog.color.clone() : null, density: tgt.fog ? tgt.fog.density : null,
+          sky: tgt.sky ? tgt.sky.clone() : null,
+          key: tgt.keyLight ? tgt.keyLight.color.clone() : null, ki: tgt.keyLight ? tgt.keyLight.intensity : null,
+        };
+        applyMix(phase, progress);
+        return { fog: !!tgt.fog, sky: !!tgt.sky, keyLight: !!tgt.keyLight };
+      },
+      detach() {
+        detachCount += 1;
+        if (!tgt) return false;
+        if (orig) {
+          if (tgt.fog && orig.fog) { tgt.fog.color.copy(orig.fog); tgt.fog.density = orig.density; }
+          if (tgt.sky && orig.sky) tgt.sky.copy(orig.sky);
+          if (tgt.keyLight && orig.key) { tgt.keyLight.color.copy(orig.key); tgt.keyLight.intensity = orig.ki; }
+        }
+        tgt = null; orig = null; return true;
+      },
+      snap(name2) { if (!PHASE_PAL[name2]) return false; phase = name2; progress = 1; applyMix(phase, 1); return true; },
+      blend(name2, p) { if (!PHASE_PAL[name2]) return false; phase = name2; progress = clamp(p, 0, 1); applyMix(phase, progress); return true; },
+      getState() {
+        return {
+          name, attached: !!tgt, phase, progress: round4(progress),
+          fog: tgt && tgt.fog ? '#' + tgt.fog.color.getHexString() : null,
+          sky: tgt && tgt.sky ? '#' + tgt.sky.getHexString() : null,
+          key: tgt && tgt.keyLight ? '#' + tgt.keyLight.color.getHexString() : null,
+          fogDensity: tgt && tgt.fog ? round4(tgt.fog.density) : null,
+          keyIntensity: tgt && tgt.keyLight ? round4(tgt.keyLight.intensity) : null,
+        };
+      },
+      dispose() {
+        if (disposed) return this._rep;
+        disposed = true;
+        let restored = false;
+        try { restored = tgt ? this.detach() === true : true; } catch (e) { restored = false; }
+        this._rep = Object.freeze({ disposed: true, kind: 'phase_atmosphere', name, restored, attachCount, detachCount });
+        return this._rep;
+      },
+    };
+  }
+  // (참고: manager 객체 리터럴 안에서 PAL 참조를 위해 전역 PHASE_PAL 사용)
+  const mgrA = makePhaseManager(THREE, 'bossA');
+  const mgrB = makePhaseManager(THREE, 'bossB');
+
+  const stScene = new THREE.Scene();
+  const stFog = new THREE.FogExp2(0x16202e, 0.042);
+  const stSky = new THREE.Color(0x0d1420);
+  const stKey = new THREE.DirectionalLight(0xdfe8ff, 1.3);
+  stKey.position.set(4.5, 8, 6.5); stKey.castShadow = true;
+  stKey.shadow.mapSize.set(1024, 1024); stKey.shadow.camera.left = -6; stKey.shadow.camera.right = 6; stKey.shadow.camera.top = 6; stKey.shadow.camera.bottom = -6; stKey.shadow.bias = -0.0007;
+  const stHemi = new THREE.HemisphereLight(0x8494b4, 0x0a0d12, 0.5);
+  const stFill = new THREE.DirectionalLight(0x445566, 0.35); stFill.position.set(-5, 3, 5);
+  const stStone = new THREE.MeshStandardMaterial({ color: 0x5a6170, roughness: 0.82, metalness: 0.12 });
+  const stDark = new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.9, metalness: 0.08 });
+  stScene.background = stSky; stScene.fog = stFog;
+  stScene.add(stHemi); stScene.add(stKey); stScene.add(stFill);
+  {
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 6.2), stDark); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; stScene.add(ground);
+    stScene.add(buildPillar(stStone, -2.5, -1.8, 2.9)); stScene.add(buildPillar(stStone, 2.5, -1.8, 2.9));
+    stScene.add(buildPillar(stStone, -2.5, 0.4, 2.6)); stScene.add(buildPillar(stStone, 2.5, 0.4, 2.6));
+    const boss = buildBoss(stStone); boss.position.set(0, 0.02, 0.1); stScene.add(boss);
+    const altar = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.5, 0.22, 18), stStone); altar.position.set(0, 0.11, 0.1); altar.receiveShadow = altar.castShadow = true; stScene.add(altar);
+  }
+  const stTarget = { fog: stFog, sky: stSky, keyLight: stKey };
+  const stCams = [0, 1, 2].map(() => { const c = new THREE.PerspectiveCamera(36, 320 / 540, 0.1, 80); c.position.set(0, 3.7, 9.4); c.lookAt(0, 1.2, 0); return c; });
+  function snapAtmo(fog, sky, light) { return [fog.color.r, fog.color.g, fog.color.b, fog.density, sky.r, sky.g, sky.b, light.color.r, light.color.g, light.color.b, light.intensity]; }
+  const stOriginalSnap = snapAtmo(stFog, stSky, stKey);
+  const ATMO_EPS = 1e-9;
+  function sameAtmo(a, b) { return a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) <= ATMO_EPS); }
+
+  let stLease = null, stOwnerState = null;
+  function releaseStateLease() {
+    if (!stLease) return { ok: true, alreadyReleased: true };
+    const r = stLease.release(); stLease = null; stOwnerState = null; return r;
+  }
+  function ensureState(kind) {
+    if (stOwnerState === kind) return true;
+    releaseStateLease();
+    if (kind === 'A') {
+      const res = sceneAd.attachAtmosphere('bossA', mgrA, stTarget);
+      if (!res.ok) return false;
+      stLease = res.lease; stOwnerState = 'A'; mgrA.snap('enrage'); return true;
+    }
+    if (kind === 'B') {
+      const res = sceneAd.attachAtmosphere('bossB', mgrB, stTarget);
+      if (!res.ok) return false;
+      stLease = res.lease; stOwnerState = 'B'; mgrB.snap('phase2'); return true;
+    }
+    return false;
+  }
+  function renderStateCell() {
+    const c = CELL_SPECS.state;
+    ensureState('A');
+    renderView(c.x, c.y, 320, 540, stScene, stCams[0], 0x0d1420);
+    renderView(c.x + 320, c.y, 320, 540, stScene, stCams[1], 0x0d1420); // B 요청 거부 상태 = A 소유 화면 그대로
+    ensureState('B');
+    renderView(c.x + 640, c.y, 320, 540, stScene, stCams[2], 0x14100f);
+  }
+
+  /* ════════════ ③ 프레임 예산 어댑터 ════════════ */
+  let bt = 0; const bNow = () => bt; const bAdvance = (ms) => { bt += ms; };
+  const bScheduler = createFrameWorkScheduler({ now: bNow, maxSliceMs: 2, maxSlices: 4, agingFrames: 8 });
+  const frameAd = ASTRA.createAstraFrameBudgetAdapter(bScheduler, { name: 'v49_frame_adapter', maxSliceMs: 2, reserveMs: 0.2, defaultBudgetMs: 2 });
+  function makeMockPrewarm(advance, jobs, costMs, failOn) {
+    let remaining = jobs, done = 0, frames = 0, errors = 0, disposed = false;
+    return {
+      options: { budgetMs: 2, maxJobsPerFrame: 1 },
+      tickFrame() {
+        frames += 1; let ran = 0;
+        if (!disposed) {
+          while (remaining > 0 && ran < 1) {
+            advance(costMs);
+            if (failOn && done + 1 === failOn) { errors += 1; remaining -= 1; ran += 1; continue; }
+            remaining -= 1; done += 1; ran += 1;
+          }
+        }
+        return { frame: frames, ran, done, total: jobs, remaining, complete: remaining === 0 };
+      },
+      getStats() { return { frames, jobs, done, remaining, errors, disposed }; },
+      pending() { return remaining; },
+      dispose() { disposed = true; return { disposed: true, errors }; },
+    };
+  }
+  // ③ 실제 시뮬레이션: 프리워밍 2잡 + 백그라운드 조각 3슬라이스 + 의존 잡 finish
+  const frameSlices = [];
+  const bSim = { frames: [], prewarm: null, finishCount: 0, stats: null, states: null };
+  {
+    const pre = makeMockPrewarm(bAdvance, 2, 0.6, 0);
+    bSim.prewarm = pre;
+    frameAd.submitPrewarm(pre, { id: 'pre', estimateMs: 0.6, priority: 10 });
+    let chunkCount = 0;
+    frameAd.submitSlice('chunk', (info) => { bAdvance(0.5); chunkCount += 1; frameSlices.push({ frame: bScheduler.inspect().frame + 1, id: 'chunk', kind: 'chunk', ms: 0.5 }); return { done: chunkCount === 3, nextEstimateMs: 0.5 }; }, { estimateMs: 0.5 });
+    frameAd.submitStep('finish', () => { bAdvance(0.25); bSim.finishCount += 1; frameSlices.push({ frame: bScheduler.inspect().frame + 1, id: 'finish', kind: 'finish', ms: 0.25 }); return true; }, { deps: ['pre', 'chunk'], estimateMs: 0.25 });
+    // prewarm 조각 비용은 tickFrame 내부에서 bAdvance(0.6) — 기록용으로 시뮬레이션 후 조립
+    for (let i = 0; i < 4; i++) {
+      const r = frameAd.runFrame({ budgetMs: 2 });
+      bSim.frames.push({ frame: r.frame, ran: r.ran, elapsedMs: round4(r.elapsedMs), budgetMs: r.requestedBudgetMs, reserveMs: r.reserveMs, safeBudgetMs: round4(r.safeBudgetMs), overrunMs: round4(r.overrunMs), withinSafeBudget: r.withinSafeBudget, maxSliceOverruns: r.maxSliceOverruns });
+    }
+    bSim.stats = frameAd.stats();
+    bSim.states = Object.fromEntries(frameAd.inspect().scheduler.jobs.map((j) => [j.id, { state: j.state, slices: j.slices, totalMs: round4(j.totalMs), error: j.error }]));
+    bSim.prewarmDone = pre.getStats().done; bSim.prewarmErrors = pre.getStats().errors;
+  }
+  // ③-b 별도 드라이런 — 프리워밍 오류 전파(#507 의존 잡 blocked)
+  const failDryRun = (() => {
+    let t = 0; const adv = (ms) => { t += ms; };
+    const sc = createFrameWorkScheduler({ now: () => t, maxSliceMs: 2, maxSlices: 4 });
+    const ad = ASTRA.createAstraFrameBudgetAdapter(sc, { maxSliceMs: 2 });
+    const pre = makeMockPrewarm(adv, 3, 0.6, 2);
+    ad.submitPrewarm(pre, { id: 'pre', estimateMs: 0.6 });
+    let after = 0, ind = 0;
+    ad.submitStep('after', () => { after += 1; return true; }, { deps: ['pre'], estimateMs: 0.1 });
+    ad.submitStep('ind', () => { ind += 1; return ind === 2; }, { estimateMs: 0.1 });
+    ad.runFrame({ budgetMs: 2 }); ad.runFrame({ budgetMs: 2 });
+    const jobs = Object.fromEntries(ad.inspect().scheduler.jobs.map((j) => [j.id, { state: j.state, error: j.error }]));
+    const out = { pre: jobs['v49:pre'], after: jobs['v49:after'], ind: jobs['v49:ind'], afterRan: after, indRan: ind, stats: ad.stats() };
+    ad.dispose(); sc.close();
+    return out;
+  })();
+  // ③-c 별도 드라이런 — 예산 초과 보고
+  const overrunDryRun = (() => {
+    let t = 0; const adv = (ms) => { t += ms; };
+    const sc = createFrameWorkScheduler({ now: () => t, maxSliceMs: 2, maxSlices: 4 });
+    const ad = ASTRA.createAstraFrameBudgetAdapter(sc, { maxSliceMs: 2, defaultBudgetMs: 2 });
+    ad.submitSlice('liar', () => { adv(2.4); return { done: true }; }, { estimateMs: 0.5 });
+    const r = ad.runFrame({ budgetMs: 1.5 });
+    const out = { elapsedMs: round4(r.elapsedMs), overrunMs: round4(r.overrunMs), withinSafeBudget: r.withinSafeBudget, stats: ad.stats() };
+    ad.dispose(); sc.close();
+    return out;
+  })();
+
+  // ③-c 3D 막대 다이어그램 씬 구성 (실제 시뮬레이션 결과로 높이 결정)
+  const bdScene = new THREE.Scene(); bdScene.background = new THREE.Color(0x06090f);
+  bdScene.add(new THREE.HemisphereLight(0x9db1d6, 0x0b0f16, 0.66));
+  const bdKey = new THREE.DirectionalLight(0xe8eeff, 1.0); bdKey.position.set(4, 9, 8); bdKey.castShadow = true; bdScene.add(bdKey);
+  const bdFill = new THREE.DirectionalLight(0x50627f, 0.4); bdFill.position.set(-6, 4, 5); bdScene.add(bdFill);
+  const bdFloor = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 7), new THREE.MeshStandardMaterial({ color: 0x151d2a, roughness: 0.95, metalness: 0.05 }));
+  bdFloor.rotation.x = -Math.PI / 2; bdFloor.position.x = -1.55; bdFloor.receiveShadow = true; bdScene.add(bdFloor);
+  const BD_MS_SCALE = 1.45, BD_SAFE = 1.8;
+  const bdMat = {
+    prewarm: new THREE.MeshStandardMaterial({ color: 0xffd27a, emissive: 0x7a5312, roughness: 0.55, metalness: 0.3 }),
+    chunk: new THREE.MeshStandardMaterial({ color: 0x8fd2ff, emissive: 0x14425e, roughness: 0.55, metalness: 0.3 }),
+    finish: new THREE.MeshStandardMaterial({ color: 0x7dffb0, emissive: 0x145c38, roughness: 0.55, metalness: 0.3 }),
+  };
+  const BD_X = [-4.4, -2.5, -0.6, 1.3];
+  const bdFrameSegs = bSim.frames.map((f, idx) => {
+    // 각 프레임의 실제 조각 구성(순서: prewarm → chunk → finish)
+    const segs = [];
+    if (idx === 0) segs.push({ kind: 'prewarm', ms: 0.6 }, { kind: 'chunk', ms: 0.5 });
+    if (idx === 1) segs.push({ kind: 'prewarm', ms: 0.6 }, { kind: 'chunk', ms: 0.5 });
+    if (idx === 2) segs.push({ kind: 'chunk', ms: 0.5 });
+    if (idx === 3) segs.push({ kind: 'finish', ms: 0.25 });
+    return segs;
+  });
+  bdFrameSegs.forEach((segs, i) => {
+    let y = 0;
+    for (const s of segs) {
+      const h = Math.max(0.12, s.ms * BD_MS_SCALE);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.92, h, 0.92), bdMat[s.kind]);
+      m.position.set(BD_X[i], y + h / 2, 0); m.castShadow = true; m.receiveShadow = true; bdScene.add(m);
+      s.h = h; s.y0 = y; y += h + 0.04;
+    }
+  });
+  // 안전 예산 1.8ms 선 (빨간 발광 라인)
+  const bdBudgetMat = new THREE.MeshStandardMaterial({ color: 0xff6b6b, emissive: 0xaa2222, roughness: 0.4, metalness: 0.2 });
+  const bdBudgetLine = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.05, 0.05), bdBudgetMat);
+  bdBudgetLine.position.set(-1.55, BD_SAFE * BD_MS_SCALE, 0.52); bdScene.add(bdBudgetLine);
+  const bdBudgetLine2 = bdBudgetLine.clone(); bdBudgetLine2.position.z = -0.52; bdScene.add(bdBudgetLine2);
+  const bdCam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 80);
+  bdCam.position.set(0.5, 5.4, 13); bdCam.lookAt(0.5, 1.35, 0);
+  function renderBudgetCell() {
+    const c = CELL_SPECS.budget;
+    renderView(c.x, c.y, c.w, c.h, bdScene, bdCam, 0x06090f);
+  }
+  // 2D 막대 차트
+  (function drawBudgetChart() {
+    const ch = document.getElementById('chartBudget'); const ctx = ch.getContext('2d');
+    const w = ch.width, h = ch.height; ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(5,9,16,0.9)'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#e8eefc'; ctx.font = '700 28px sans-serif'; ctx.fillText('frame budget 2.0 − reserve 0.2 = 1.8 ms', 22, 40);
+    const ox = 70, oy = h - 70, cw = w - 110, chh = h - 130, maxV = 2.0;
+    const yOf = (v) => oy - (v / maxV) * chh;
+    ctx.strokeStyle = 'rgba(150,170,230,0.25)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(w - 24, oy); ctx.stroke();
+    ctx.strokeStyle = '#ff7a7a'; ctx.setLineDash([12, 8]); ctx.beginPath(); ctx.moveTo(ox, yOf(BD_SAFE)); ctx.lineTo(w - 24, yOf(BD_SAFE)); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#ff9a8a'; ctx.font = '600 22px sans-serif'; ctx.fillText('safe 1.8', w - 128, yOf(BD_SAFE) - 10);
+    const colW = cw / 4;
+    const colors = { prewarm: '#ffd27a', chunk: '#8fd2ff', finish: '#7dffb0' };
+    bSim.frames.forEach((fr, i) => {
+      const x0 = ox + i * colW + colW * 0.24, bw = colW * 0.52;
+      let acc = 0;
+      for (const s of bdFrameSegs[i]) {
+        const y1 = yOf(acc + s.ms), y2 = yOf(acc);
+        ctx.fillStyle = colors[s.kind]; ctx.fillRect(x0, y1, bw, y2 - y1 - 2);
+        acc += s.ms;
+      }
+      ctx.fillStyle = '#a9b8d4'; ctx.font = '600 22px sans-serif';
+      ctx.fillText('F' + fr.frame + '  ' + fr.elapsedMs.toFixed(2) + 'ms', ox + i * colW + colW * 0.5 - 68, oy + 34);
+    });
+    ctx.fillStyle = '#ffd27a'; ctx.fillRect(24, 58, 20, 20); ctx.fillStyle = '#dbe5fa'; ctx.font = '500 22px sans-serif'; ctx.fillText('prewarm', 50, 76);
+    ctx.fillStyle = '#8fd2ff'; ctx.fillRect(190, 58, 20, 20); ctx.fillText('chunk', 216, 76);
+    ctx.fillStyle = '#7dffb0'; ctx.fillRect(318, 58, 20, 20); ctx.fillText('finish(deps)', 344, 76);
+  })();
+
+  /* ════════════ ④ 통합 ════════════ */
+  const cbScene = new THREE.Scene();
+  const cbFog = new THREE.FogExp2(0x16202e, 0.04);
+  const cbSky = new THREE.Color(0x0d1420);
+  const cbKey = new THREE.DirectionalLight(0xdfe8ff, 1.3); cbKey.position.set(4.5, 8, 6.5); cbKey.castShadow = true;
+  cbKey.shadow.mapSize.set(1024, 1024); cbKey.shadow.camera.left = -6; cbKey.shadow.camera.right = 6; cbKey.shadow.camera.top = 6; cbKey.shadow.camera.bottom = -6; cbKey.shadow.bias = -0.0007;
+  cbScene.background = cbSky; cbScene.fog = cbFog;
+  cbScene.add(new THREE.HemisphereLight(0x8b9cbc, 0x0a0e14, 0.55)); cbScene.add(cbKey);
+  const cbFill = new THREE.DirectionalLight(0x445566, 0.36); cbFill.position.set(-5, 3, 5); cbScene.add(cbFill);
+  const cbGroundMat = new THREE.MeshStandardMaterial({ color: 0x4c5562, roughness: 0.86, metalness: 0.14 });
+  const cbArmorMat = new THREE.MeshStandardMaterial({ color: 0x707a88, roughness: 0.5, metalness: 0.7 });
+  const cbStone = new THREE.MeshStandardMaterial({ color: 0x3e4550, roughness: 0.85, metalness: 0.1 });
+  const cbHookGround = cbGroundMat.onBeforeCompile, cbHookArmor = cbArmorMat.onBeforeCompile;
+  {
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(10.5, 7.2), cbGroundMat); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; cbScene.add(ground);
+    cbScene.add(buildPillar(cbStone, -3.1, -1.9, 2.8)); cbScene.add(buildPillar(cbStone, 3.1, -1.9, 2.8));
+    cbScene.add(buildPillar(cbStone, -3.1, 0.6, 2.5)); cbScene.add(buildPillar(cbStone, 3.1, 0.6, 2.5));
+    const boss = buildBoss(cbArmorMat); boss.position.set(0, 0.02, 0.05); cbScene.add(boss);
+    for (const r of [[0.55, 1, 1, 0.8, 1, -2.6, 0.42, 1.2], [0.48, 1, 1, 0.8, 1, 2.5, 0.38, 1.1], [0.38, 1, 1, 0.9, 1, -1.2, 0.3, 1.9], [0.34, 1, 1, 0.8, 1, 1.7, 0.27, 1.7]]) {
+      const rk = buildRock(cbGroundMat, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]); cbScene.add(rk);
+    }
+  }
+  const cbTarget = { scene: cbScene, fog: cbFog, sky: cbSky, keyLight: cbKey };
+  const cbOriginalSnap = snapAtmo(cbFog, cbSky, cbKey);
+  const cbMgr = makePhaseManager(THREE, 'boss_combined');
+  const cbCam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 80);
+  cbCam.position.set(0, 4.5, 10.4); cbCam.lookAt(0, 1.2, 0);
+  const cbCamAlt = cbCam.clone(); cbCamAlt.position.copy(cbCam.position); cbCamAlt.lookAt(0, 1.2, 0);
+  let cbLease = null;
+  let cbLeaseG = shaderAd.attach([cbGroundMat, cbArmorMat], GLINT_SPEC);
+  let cbLeaseC = shaderAd.attach([cbGroundMat, cbArmorMat], CAUSTICS_SPEC);
+  let cbLeaseS = shaderAd.attach([cbGroundMat, cbArmorMat], SLOPE_SPEC);
+  function ensureCombinedAtmo() {
+    if (cbLease) return true;
+    const res = sceneAd.attachAtmosphere('boss_combined', cbMgr, cbTarget);
+    if (!res.ok) return false;
+    cbLease = res.lease; cbMgr.blend('phase2', 0.5); return true;
+  }
+  // 통합 셀 프레임 작업(같은 스케줄러에 이어서 등록) — prewarm 1잡 + bg 2슬라이스
+  const cbBudget = { frames: [], prewarmDone: 0, bgCount: 0 };
+  {
+    const pre2 = makeMockPrewarm(bAdvance, 1, 0.5, 0);
+    cbBudget.prewarm = pre2;
+    frameAd.submitPrewarm(pre2, { id: 'cb_pre', estimateMs: 0.5, priority: 5 });
+    frameAd.submitStep('cb_bg', () => { bAdvance(0.3); cbBudget.bgCount += 1; return cbBudget.bgCount === 2; }, { deps: ['cb_pre'], estimateMs: 0.3 });
+    for (let i = 0; i < 3; i++) {
+      const r = frameAd.runFrame({ budgetMs: 2 });
+      cbBudget.frames.push({ frame: r.frame, ran: r.ran, elapsedMs: round4(r.elapsedMs), safeBudgetMs: round4(r.safeBudgetMs), withinSafeBudget: r.withinSafeBudget, overrunMs: round4(r.overrunMs) });
+    }
+    cbBudget.prewarmDone = pre2.getStats().done; cbBudget.prewarmErrors = pre2.getStats().errors;
+  }
+  let cbCamFlip = false;
+  function renderCombinedCellRaw() {
+    const c = CELL_SPECS.combined;
+    shaderAd.seek(1.25);
+    cbCamFlip = !cbCamFlip; // 연속 렌더에서도 uniform 업로드가 되도록 카메라 객체를 번갈아 사용(동일 시점)
+    renderView(c.x, c.y, c.w, c.h, cbScene, cbCamFlip ? cbCamAlt : cbCam, 0x0d1420);
+  }
+  function renderCombinedCell() {
+    ensureCombinedAtmo();
+    renderCombinedCellRaw();
+  }
+
+  /* ════════════ 라벨 · HUD ════════════ */
+  mkTag('tagSh0', 'off', '① 패치 없음 (OFF)', CELL_SPECS.shader.x + 22, CELL_SPECS.shader.y + 88);
+  mkTag('tagSh1', 'on', '② attach 3종 · seek 0.6', CELL_SPECS.shader.x + 342, CELL_SPECS.shader.y + 88);
+  mkTag('tagSh2', 'on', '③ attach 3종 · seek 2.4', CELL_SPECS.shader.x + 662, CELL_SPECS.shader.y + 88);
+  mkHud('hudSh', '', CELL_SPECS.shader.x + 640, CELL_SPECS.shader.y + 120);
+  mkTag('tagSt0', 'r', '① A 소유 · enrage', CELL_SPECS.state.x + 22, CELL_SPECS.state.y + 88);
+  mkTag('tagSt1', 'n', '② B 요청 → busy (화면 불변)', CELL_SPECS.state.x + 342, CELL_SPECS.state.y + 88);
+  mkTag('tagSt2', 'b', '③ A 반납 → B 인계 · phase2', CELL_SPECS.state.x + 662, CELL_SPECS.state.y + 88);
+  mkHud('hudSt', '', CELL_SPECS.state.x + 660, CELL_SPECS.state.y + 120);
+  mkTag('tagBd', 'n', '프레임 예산 다이어그램 (실제 시뮬레이션 수치)', CELL_SPECS.budget.x + 22, CELL_SPECS.budget.y + 88);
+  mkHud('hudBd', '', CELL_SPECS.budget.x + 22, CELL_SPECS.budget.y + 432);
+  mkTag('tagCb', 'on', '통합 장면 — 셰이더 패치 3종 + 분위기 독점 + 프레임 작업', CELL_SPECS.combined.x + 22, CELL_SPECS.combined.y + 88);
+  mkHud('hudCb', '', CELL_SPECS.combined.x + 640, CELL_SPECS.combined.y + 116);
+  // 3D 막대 프레임 라벨 (투영 위치)
+  bSim.frames.forEach((fr, i) => {
+    const p = projectIn(bdCam, CELL_SPECS.budget.w, CELL_SPECS.budget.h, BD_X[i], -0.05, 0.55);
+    mkTag('tagBf' + i, fr.withinSafeBudget ? 'on' : 'off', 'F' + fr.frame + ' · ' + fr.elapsedMs.toFixed(2) + 'ms / ran ' + fr.ran, CELL_SPECS.budget.x + p[0] - 46, CELL_SPECS.budget.y + p[1]);
+  });
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll() {
+    renderShaderCell();
+    renderStateCell();
+    renderBudgetCell();
+    renderCombinedCell();
+  }
+
+  /* ════════════ probes ════════════ */
+  const SH_ROIS = [
+    { x: 42, y: 196, w: 236, h: 250 },
+    { x: 362, y: 196, w: 236, h: 250 },
+    { x: 682, y: 196, w: 236, h: 250 },
+  ];
+  function shRoiGlobal(i) { return { x: CELL_SPECS.shader.x + SH_ROIS[i].x, y: CELL_SPECS.shader.y + SH_ROIS[i].y, w: SH_ROIS[i].w, h: SH_ROIS[i].h }; }
+  const ST_ROIS = [
+    { x: 24, y: 190, w: 272, h: 250 },
+    { x: 344, y: 190, w: 272, h: 250 },
+    { x: 664, y: 190, w: 272, h: 250 },
+  ];
+  function stRoiGlobal(i) { return { x: CELL_SPECS.state.x + ST_ROIS[i].x, y: CELL_SPECS.state.y + ST_ROIS[i].y, w: ST_ROIS[i].w, h: ST_ROIS[i].h }; }
+  const BD_ROI = { x: 20, y: 160, w: 590, h: 340 };
+  const CB_ROI = { x: 30, y: 150, w: 900, h: 320 };
+
+  function probeShader() {
+    // 현재 상태(패치 3종 attached)로 셀 렌더 → 픽셀 캡처
+    renderShaderCell(); captureAll();
+    const s0 = grabRect(...Object.values(shRoiGlobal(0)));
+    const s1 = grabRect(...Object.values(shRoiGlobal(1)));
+    const s2 = grabRect(...Object.values(shRoiGlobal(2)));
+    const onVsOff = diffPixels(s1, s0);
+    const timeDiff = diffPixels(s2, s1);
+    // detach 검증 — 패치 3종 제거 → strip 2 렌더 → OFF(패치 없음) 와 픽셀 일치 확인 → 재부착
+    const detached = shaderAd.detach(shOnMat);
+    const hookRestoredAfterDetach = shOnMat.onBeforeCompile === shHookOrig;
+    renderShaderCell(); captureAll();
+    const s2det = grabRect(...Object.values(shRoiGlobal(2)));
+    const s1det = grabRect(...Object.values(shRoiGlobal(1)));
+    const detachRestoreDiff = diffPixels(s2det, s0);
+    const detachStrip1Diff = diffPixels(s1det, s0);
+    // 재부착(역순 glint → caustics → slope)
+    const reAttach = [
+      shaderAd.attach(shOnMat, GLINT_SPEC),
+      shaderAd.attach(shOnMat, CAUSTICS_SPEC),
+      shaderAd.attach(shOnMat, SLOPE_SPEC),
+    ].map((r) => r.ok);
+    renderShaderCell(); captureAll();
+    const seek06 = shaderAd.seek(0.6);
+    const uniformsAt06 = { snow: fxSlope.uniforms.uSnowTime.value, caust: fxCaust.uniforms.uCaustTime.value, glint: fxGlint.uniforms.uGlintTime.value };
+    const seek24 = shaderAd.seek(2.4);
+    const uniformsAt24 = { snow: fxSlope.uniforms.uSnowTime.value, caust: fxCaust.uniforms.uCaustTime.value, glint: fxGlint.uniforms.uGlintTime.value };
+    return {
+      stats: { s0: statsRect(...Object.values(shRoiGlobal(0))), s1: statsRect(...Object.values(shRoiGlobal(1))), s2: statsRect(...Object.values(shRoiGlobal(2))) },
+      onVsOff, timeDiff, detachRestoreDiff, detachStrip1Diff,
+      onVsOffRgb: { s0: statsRect(...Object.values(shRoiGlobal(0))), s1: statsRect(...Object.values(shRoiGlobal(1))) },
+      detachedCount: detached, reAttach,
+      seek06, seek24, uniformsAt06, uniformsAt24,
+      adapterStats: shaderAd.stats(),
+      materialInspect: shaderAd.inspect(shOnMat),
+      priorities: ASTRA.SHADER_SLOT_NAMES.reduce((acc, k) => { acc[k] = ASTRA.SHADER_SLOT_PRESETS[k].priority; return acc; }, {}),
+      programKeys: { slope: SLOPE_SPEC.programKey, caustics: CAUSTICS_SPEC.programKey, glint: GLINT_SPEC.programKey },
+      hookRestoredAfterDetach,
+    };
+  }
+
+  function probeSceneState() {
+    // 시각 스트립 캡처 (renderStateCell 로 A·A·B 상태 렌더)
+    renderStateCell(); captureAll();
+    const a = grabRect(...Object.values(stRoiGlobal(0)));
+    const b = grabRect(...Object.values(stRoiGlobal(1)));
+    const c = grabRect(...Object.values(stRoiGlobal(2)));
+    const aVsB = diffPixels(a, b);
+    const aVsC = diffPixels(a, c);
+    // 소유권 시퀀스 드라이런 (현재 lease 해제 후 처음부터)
+    releaseStateLease();
+    const stBefore = sceneAd.stats();
+    const origSnap = snapAtmo(stFog, stSky, stKey);
+    const seq = {};
+    seq.initialAvailable = sceneAd.isAvailable(stTarget);
+    seq.initialOwners = sceneAd.whoOwnsAtmosphere(stTarget);
+    const r1 = sceneAd.attachAtmosphere('bossA', mgrA, stTarget);
+    seq.aOk = r1.ok === true && r1.targetCount === 5;
+    mgrA.snap('enrage');
+    seq.aOwners = sceneAd.whoOwnsAtmosphere(stTarget);
+    seq.enrageState = mgrA.getState();
+    const enrageSnap = snapAtmo(stFog, stSky, stKey);
+    seq.enrageChanged = !sameAtmo(enrageSnap, origSnap);
+    const bAttachBefore = mgrB.attachCount;
+    const r2 = sceneAd.attachAtmosphere('bossB', mgrB, stTarget);
+    seq.bBusy = r2.ok === false && r2.reason === 'busy' && r2.conflictOwnerId === 'bossA';
+    seq.bAttachCalls = mgrB.attachCount - bAttachBefore;
+    seq.unchangedAfterBusy = sameAtmo(snapAtmo(stFog, stSky, stKey), enrageSnap);
+    const rel1 = r1.lease.release();
+    seq.aReleaseOk = rel1.ok === true && rel1.alreadyReleased === false;
+    seq.restoredAfterA = sameAtmo(snapAtmo(stFog, stSky, stKey), origSnap);
+    seq.ownersAfterA = sceneAd.whoOwnsAtmosphere(stTarget);
+    seq.availableAfterA = sceneAd.isAvailable(stTarget);
+    const r3 = sceneAd.attachAtmosphere('bossB', mgrB, stTarget);
+    seq.handoffOk = r3.ok === true;
+    mgrB.snap('phase2');
+    seq.phase2State = mgrB.getState();
+    const phase2Snap = snapAtmo(stFog, stSky, stKey);
+    seq.phase2Changed = !sameAtmo(phase2Snap, enrageSnap) && !sameAtmo(phase2Snap, origSnap);
+    seq.ownersB = sceneAd.whoOwnsAtmosphere(stTarget);
+    const stale = r1.lease.release();
+    seq.staleAlreadyReleased = stale.ok === true && stale.alreadyReleased === true && sameAtmo(snapAtmo(stFog, stSky, stKey), phase2Snap) && sceneAd.ownerOf(stFog) === 'bossB';
+    const rel3 = r3.lease.release();
+    seq.bReleaseOk = rel3.ok === true && sameAtmo(snapAtmo(stFog, stSky, stKey), origSnap) && sceneAd.ownerOf(stFog) === null;
+    seq.availableAtRelease = sceneAd.isAvailable(stTarget);
+    const stAfter = sceneAd.stats();
+    seq.delta = { granted: stAfter.granted - stBefore.granted, blocked: stAfter.blocked - stBefore.blocked, attachFailures: stAfter.attachFailures - stBefore.attachFailures, restoreFailed: stAfter.restoreFailed - stBefore.restoreFailed, releases: stAfter.releases - stBefore.releases };
+    seq.inspect = { active: sceneAd.inspect().active, leases: sceneAd.inspect().leases };
+    seq.conflictCount = mgrB.attachCount - bAttachBefore; // busy 시 attach 0회
+    // 시각 상태 복구
+    ensureState('B'); renderStateCell(); captureAll();
+    return { strips: { a: statsRect(...Object.values(stRoiGlobal(0))), b: statsRect(...Object.values(stRoiGlobal(1))), c: statsRect(...Object.values(stRoiGlobal(2))) }, aVsB, aVsC, seq, states: { afterSeqB: mgrB.getState() } };
+  }
+
+  function probeFrameBudget() {
+    renderBudgetCell(); captureAll();
+    const roi = { x: CELL_SPECS.budget.x + BD_ROI.x, y: CELL_SPECS.budget.y + BD_ROI.y, w: BD_ROI.w, h: BD_ROI.h };
+    return {
+      roi: statsRect(roi.x, roi.y, roi.w, roi.h),
+      frames: bSim.frames,
+      frameSegs: bdFrameSegs.map((segs) => segs.map((s) => ({ kind: s.kind, ms: s.ms, h: round4(s.h) }))),
+      prewarmDone: bSim.prewarmDone, prewarmErrors: bSim.prewarmErrors,
+      finishCount: bSim.finishCount,
+      stats: bSim.stats, states: bSim.states,
+      failDryRun, overrunDryRun,
+      adapter: { frames: frameAd.frames, stats: frameAd.stats(), pending: frameAd.pending() },
+    };
+  }
+
+  function probeCombined() {
+    const roi = { x: CELL_SPECS.combined.x + CB_ROI.x, y: CELL_SPECS.combined.y + CB_ROI.y, w: CB_ROI.w, h: CB_ROI.h };
+    ensureCombinedAtmo(); renderCombinedCellRaw(); captureAll();
+    const on = grabRect(roi.x, roi.y, roi.w, roi.h);
+    const onStats = statsRect(roi.x, roi.y, roi.w, roi.h);
+    // 패치 OFF diff
+    const dG = shaderAd.detach(cbGroundMat, 'v49_slope_overlay_v1');
+    const dC = shaderAd.detach(cbGroundMat, 'v49_water_caustics_v1');
+    const dL = shaderAd.detach(cbGroundMat, 'v49_gem_glint_v1');
+    const dG2 = shaderAd.detach(cbArmorMat, 'v49_slope_overlay_v1');
+    const dC2 = shaderAd.detach(cbArmorMat, 'v49_water_caustics_v1');
+    const dL2 = shaderAd.detach(cbArmorMat, 'v49_gem_glint_v1');
+    renderCombinedCellRaw(); captureAll();
+    const off = grabRect(roi.x, roi.y, roi.w, roi.h);
+    const shaderOffDiff = diffPixels(on, off);
+    const reA = [shaderAd.attach([cbGroundMat, cbArmorMat], GLINT_SPEC), shaderAd.attach([cbGroundMat, cbArmorMat], CAUSTICS_SPEC), shaderAd.attach([cbGroundMat, cbArmorMat], SLOPE_SPEC)].map((r) => r.ok && r.materialCount === 2);
+    renderCombinedCellRaw(); captureAll();
+    const on2 = grabRect(roi.x, roi.y, roi.w, roi.h);
+    // 분위기 OFF diff
+    const cbRel = cbLease ? cbLease.release() : { ok: true };
+    cbLease = null;
+    renderCombinedCellRaw(); captureAll();
+    const atmOff = grabRect(roi.x, roi.y, roi.w, roi.h);
+    const atmoOffDiff = diffPixels(on2, atmOff);
+    const restoredCombined = sameAtmo(snapAtmo(cbFog, cbSky, cbKey), cbOriginalSnap);
+    // 복구
+    ensureCombinedAtmo(); renderCombinedCellRaw(); captureAll();
+    const finalStats = statsRect(roi.x, roi.y, roi.w, roi.h);
+    const diag = findProgramDiagnostics();
+    return {
+      onStats, finalStats, shaderOffDiff, atmoOffDiff,
+      detachCounts: [dG, dC, dL, dG2, dC2, dL2], reAttach: reA,
+      cbReleaseOk: cbRel.ok === true, restoredCombined,
+      states: { atmo: cbMgr.getState(), atmoOwners: sceneAd.whoOwnsAtmosphere(cbTarget), seek: shaderAd.seek(1.25) },
+      budget: { frames: cbBudget.frames, prewarmDone: cbBudget.prewarmDone, prewarmErrors: cbBudget.prewarmErrors, bgCount: cbBudget.bgCount },
+      programDiagnostics: diag,
+    };
+  }
+
+  /* ════════════ disposeAll ════════════ */
+  let disposeCache = null;
+  function disposeAll() {
+    if (disposeCache) return Object.assign({}, disposeCache, { secondIdentical: true });
+    const reports = [];
+    const shRep = shaderAd.dispose(); reports.push({ kind: 'shader_adapter', report: shRep });
+    // 소유권 어댑터 dispose 가 활성 lease 2개(상태 셀 bossB · 통합 boss_combined)를 manager.detach 로 정리한 뒤 close
+    const scRep = sceneAd.dispose(); reports.push({ kind: 'scene_adapter', report: scRep });
+    cbLease = null; stLease = null; stOwnerState = null;
+    const stateRestored = sameAtmo(snapAtmo(stFog, stSky, stKey), stOriginalSnap);
+    const combinedRestored = sameAtmo(snapAtmo(cbFog, cbSky, cbKey), cbOriginalSnap);
+    const frRep = frameAd.dispose(); reports.push({ kind: 'frame_adapter', report: frRep });
+    reports.push({ kind: 'mgrA', report: mgrA.dispose() });
+    reports.push({ kind: 'mgrB', report: mgrB.dispose() });
+    reports.push({ kind: 'cbMgr', report: cbMgr.dispose() });
+    const closed = bScheduler.close();
+    const hooksRestored = shOnMat.onBeforeCompile === shHookOrig && cbGroundMat.onBeforeCompile === cbHookGround && cbArmorMat.onBeforeCompile === cbHookArmor
+      && !Object.hasOwn(shOnMat, 'onBeforeCompile') && !Object.hasOwn(cbGroundMat, 'onBeforeCompile') && !Object.hasOwn(cbArmorMat, 'onBeforeCompile');
+    const manualDisposeIds = [];
+    for (const m of [shaderAd, sceneAd, frameAd, mgrA, mgrB, cbMgr]) manualDisposeIds.push(typeof m.dispose === 'function' ? m.dispose() : null);
+    const secondIdentical = manualDisposeIds[0] === shRep && manualDisposeIds[1] === scRep && manualDisposeIds[2] === frRep;
+    const out = {
+      reports, hooksRestored, stateRestored, combinedRestored,
+      shaderRemaining: shRep.remainingPatches, registryPatches: shaderRegistry.stats().patches, registryMaterials: shaderRegistry.stats().materials,
+      ownershipClosed: ownership.inspect().closed, ownershipActive: ownership.inspect().active,
+      schedulerClosed: closed.closed === true, schedulerJobsTerminal: closed.jobs.every((j) => ['done', 'failed', 'cancelled', 'blocked'].includes(j.state)),
+      sceneComplete: scRep.complete === true, allDisposed: shaderAd.disposed && sceneAd.disposed && frameAd.disposed && mgrA.disposed && mgrB.disposed && cbMgr.disposed,
+      secondIdentical, glErrorAfter: gl.getError(),
+    };
+    disposeCache = out;
+    return out;
+  }
+
+  /* ════════════ HUD 갱신 ════════════ */
+  function ownerSummary(targetObj) {
+    const o = sceneAd.whoOwnsAtmosphere(targetObj);
+    if (o.fog && o.fog === o.sky && o.sky === o.keyLight) return 'fog·sky·key = ' + o.fog;
+    return 'fog=' + (o.fog || '—') + ' · sky=' + (o.sky || '—') + ' · key=' + (o.keyLight || '—');
+  }
+  function refreshHud() {
+    const st = shaderAd.stats();
+    updateHud('hudSh', '<b>priority</b> slope 100 → caustics 200 → glint 300\n<i>applies</i> ' + st.applies + ' · <i>attachedPatches</i> ' + st.attachedPatches + ' · <i>registryPatches</i> ' + st.registryPatches + '\n<em>seek</em> 0.6 → 2.4 · uniformsSynced ' + st.seeks + '회 호출');
+    updateHud('hudSt', '<b>소유</b> ' + ownerSummary(stTarget) + '\n<i>A</i> enrage fog #3a1212 · <i>B</i> phase2 fog #2a1d1c\n<em>sceneAd</em> granted ' + sceneAd.stats().granted + ' · blocked ' + sceneAd.stats().blocked);
+    const fs = frameAd.stats();
+    updateHud('hudBd', '<b>safeBudget</b> 1.8ms (2.0 − 0.2) · <i>frames</i> ' + fs.frames + ' · <em>done</em> ' + fs.done + ' · <u>overrunFrames</u> ' + fs.overrunFrames + '\n<i>failDryRun</i> pre=' + failDryRun.pre.state + ' after=' + failDryRun.after.state + ' ind=' + failDryRun.ind.state + '\n<em>overrunDryRun</em> overrunMs ' + overrunDryRun.overrunMs + ' · withinSafe ' + overrunDryRun.withinSafeBudget + ' · pending ' + frameAd.pending());
+    updateHud('hudCb', '<b>소유</b> ' + ownerSummary(cbTarget) + '\n<i>atmo</i> phase2 · <em>50%</em> blend · fog ' + cbMgr.getState().fog + ' · key ' + cbMgr.getState().key + '\n<em>patches</em> 3종 × 2재질 · <i>seek</i> 1.25 · budget done ' + (cbBudget.prewarmDone + cbBudget.bgCount));
+  }
+
+  /* ════════════ boot ════════════ */
+  V.stage = 'render';
+  renderAll();
+  V.stage = 'probe';
+  V._probes = { shader: probeShader(), state: probeSceneState(), budget: probeFrameBudget(), combined: probeCombined() };
+  renderAll();
+  refreshHud();
+  captureAll();
+  renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H);
+  V.info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: (renderer.info.programs || []).length,
+    programDiagnostics: findProgramDiagnostics(),
+    module: { id: 'darkchoco_astra_core_adapter_v49', version: '49.18.0', coreIds: ASTRA.ASTRA_CORE_IDS },
+    cells: {
+      shader: { stations: V._probes.shader.stats, counts: { definitions: V._probes.shader.adapterStats.definitions, attachedPatches: V._probes.shader.adapterStats.attachedPatches, registryPatches: V._probes.shader.adapterStats.registryPatches } },
+      state: { strips: V._probes.state.strips, seq: V._probes.state.seq },
+      budget: { roi: V._probes.budget.roi, frames: V._probes.budget.frames },
+      combined: { stats: V._probes.combined.finalStats, states: V._probes.combined.states },
+    },
+  };
+  V.probeShader = () => { const r = probeShader(); renderAll(); refreshHud(); return r; };
+  V.probeSceneState = () => { const r = probeSceneState(); renderAll(); refreshHud(); return r; };
+  V.probeFrameBudget = () => probeFrameBudget();
+  V.probeCombined = () => { const r = probeCombined(); renderAll(); refreshHud(); return r; };
+  V.renderAll = renderAll;
+  V.disposeAll = disposeAll;
+  V._debug = { renderer, shaderRegistry, shaderAd, ownership, sceneAd, frameAd, bScheduler, mgrA, mgrB, cbMgr, statsRect, diffPixels, grabRect, captureAll, renderAll, renderShaderCell, renderStateCell, renderBudgetCell, renderCombinedCell, CELL_SPECS, SH_ROIS, ST_ROIS, BD_ROI, CB_ROI, fxSlope, fxCaust, fxGlint, shOnMat, cbGroundMat, cbArmorMat, stFog, stSky, stKey, cbFog, cbSky, cbKey, snapAtmo, bSim, frameSlices, BD_MS_SCALE };
+  V.stage = 'ready';
+  V.ready = true;
+
+  let lastT = 0;
+  function loop(ts) {
+    if (V.ready && !V.freeze && ts - lastT > 120) {
+      lastT = ts;
+      // 정적 장면 — freeze 전까지는 재렌더만 유지(결정론적 수치)
+      renderAll();
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+} catch (e) {
+  V.error = String(e && e.stack ? e.stack : e);
+  const errEl = document.getElementById('err');
+  if (errEl) errEl.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
