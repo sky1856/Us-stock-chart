@@ -898,6 +898,9 @@ export function createDungeon(canvas, opts = {}) {
     zone: null, aoZone: null, theme: null, lastErr: null, frame: null, lastRawDt: 0.016,
     footT: 0, trailSampleT: 0, subErrors: 0, tierDowns: 0,
   };
+  // v4.8 — UAL PBR 영웅 팩은 텍스처 36장(≈150MB VRAM)이라 iOS·모바일은 v4.3/v2 3D 관절 영웅(6.5~7등신)을 유지하고
+  //   데스크톱에서만 UAL 영웅으로 교체한다(아이폰 Safari 메모리 한도 보호).
+  const V48_UAL_ENABLED = !IS_IOS && !MOBILE_TIER;
   /* ① 렌더 가드·기기 프로필·PCF 태양 그림자·접지 그림자 */
   try {
     const nav = (typeof navigator !== 'undefined') ? navigator : {};
@@ -982,7 +985,7 @@ export function createDungeon(canvas, opts = {}) {
       byteBudget: MOBILE_TIER ? 96 * 1024 * 1024 : 384 * 1024 * 1024, maxConcurrent: 3, maxRetries: 1, retryBaseMs: 250, retryFactor: 2, retryMaxMs: 1000,
       onError: () => { /* 선택 자산 실패는 폴백으로 처리 */ },
     });
-    V48.preload.register({ key: 'ual_hero_pack', kind: 'glb', zone: 'core', bytes: 42 * 1024 * 1024, priority: 100, pinned: true, label: 'UAL 7등신 PBR 영웅 팩', loader: () => ensureUalAssets(), unload: () => { try { if (V48.ual.lib) V48.ual.lib.dispose(); } catch (e) { /* noop */ } } });
+    if (V48_UAL_ENABLED) V48.preload.register({ key: 'ual_hero_pack', kind: 'glb', zone: 'core', bytes: 42 * 1024 * 1024, priority: 100, pinned: true, label: 'UAL 7등신 PBR 영웅 팩', loader: () => ensureUalAssets(), unload: () => { try { if (V48.ual.lib) V48.ual.lib.dispose(); } catch (e) { /* noop */ } } });
     V48.preload.register({ key: 'splat_pack_v47', kind: 'texture', zone: 'village', bytes: 8 * 1024 * 1024, priority: 90, label: 'v4.7 스플랫 지형 텍스처', loader: () => new Promise((res) => { let n = 0; const chk = () => { if (V47.splatTextures.ready || n++ > 800) res({ ready: !!V47.splatTextures.ready }); else setTimeout(chk, 50); }; chk(); }) });
   } catch (e) { V48.preload = null; V48.lastErr = 'preload:' + String(e && e.message || e); }
   try {
@@ -1747,7 +1750,7 @@ export function createDungeon(canvas, opts = {}) {
   }
   /* ── v4.8 UAL 7등신 PBR 영웅 — GLB 로더·에셋 키트 비동기 로드(프리로드 매니저 경유) ── */
   function kickUalPreload() {
-    if (V48.ual.kick || !V48.preload) return;
+    if (!V48_UAL_ENABLED || V48.ual.kick || !V48.preload) return;
     V48.ual.kick = true;
     try {
       const h = V48.preload.request({ key: 'ual_hero_pack' });
@@ -3035,7 +3038,7 @@ export function createDungeon(canvas, opts = {}) {
   }
   function attachHero3D(cls, gender) {
     // v4.8 — UAL 7등신 20대 훈남·미녀 PBR 영웅(준비 완료 시 우선). 로딩/실패 중에는 v4.3 영웅으로 폴백.
-    if (V48.ual.status === 'ready') {
+    if (V48_UAL_ENABLED && V48.ual.status === 'ready') {
       const ual = ensureUalHero(heroEngineClassOf(cls), gender);
       if (ual) {
         if (!player.hero3d) {
@@ -6428,7 +6431,7 @@ export function createDungeon(canvas, opts = {}) {
             radar: V48.radar ? V48.radar.stats() : null,
             particles: V48.particles ? V48.particles.stats() : null,
             afterimage: V48.afterimage ? { alive: V48.afterimage.getAliveCount(), stats: V48.afterimage.stats() } : null,
-            footprints: V48.footprints ? { alive: V48.footprints.getAliveCount() } : null,
+            footprints: V48.footprints ? { alive: V48.footprints.getAliveCount(), stats: V48.footprints.stats() } : null,
             audio: V48.audio ? { state: V48.audio.getState(), bgm: V48.audio.getBgmState() } : null,
             preload: V48.preload ? V48.preload.snapshot() : null,
             loop: V48.loop ? { zone: V48.loop.getZone(), tierName: V48.loop.tierName, pct: V48.frame ? { p95Ms: V48.frame.p95Ms, tier: V48.frame.tierName, totalMs: V48.frame.totalMs, combatFeelSource: V48.frame.combatFeelSource } : null, subs: V48.loop.getSubsystems(), profile: V48.loop.getProfile ? V48.loop.getProfile() : null } : null,
