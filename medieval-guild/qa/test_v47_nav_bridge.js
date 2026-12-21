@@ -104,9 +104,9 @@ check('상수: repathSec 0.7 · frameBudget 2', NAV_BRIDGE_V47.repathSec === 0.7
   const w2loc = (x, z) => { const dx = x - obb.x, dz = z - obb.z; return { x: dx * c - dz * s, z: dx * s + dz * c }; };
 
   check('② 어댑트: 주점 OBB 1개 → AI grid boxes 1개(rot=-0.965)', ai.grid.boxes.length === 1
-    && near(ai.grid.boxes[0].rot, -0.965, 1e-9) && ai.grid.boxes[0].hx === 5.45 && ai.grid.boxes[0].hz === 3.95 && ai.adaptedObbs === 1);
+    && near(ai.grid.boxes[0].rot, -0.965, 1e-9) && ai.grid.boxes[0].hx === 4.9 && ai.grid.boxes[0].hz === 3.6 && ai.adaptedObbs === 1);
 
-  // 원형 장애물(3.6 반지름 2개)이 덮지 못하는 모서리 내부 — 기존 navWorld 는 통과 가능(true), 어댑트 후 차단(false)
+  // 원형 장애물(3.24 반지름 2개)이 덮지 못하는 모서리 내부 — 기존 navWorld 는 통과 가능(true), 어댑트 후 차단(false)
   const corner = loc2w(obb.hx - 0.35, obb.hz - 0.35); // 로컬 (5.1, 3.6)
   const circleGap = Math.min(...VILLAGE.obstacles.map((o) => Math.hypot(corner.x - o.x, corner.z - o.z) - o.r));
   check('② 모서리 내부: 원형 장애물 여유 ≥ 1.0m(원형만으론 안 막힘)', circleGap >= 1.0, circleGap);
@@ -119,7 +119,9 @@ check('상수: repathSec 0.7 · frameBudget 2', NAV_BRIDGE_V47.repathSec === 0.7
   })());
 
   // 회전 벽을 가로지르는 시선: 원형 장애물은 피하지만 OBB 를 통과 → 기존 true, 어댑트 후 false
-  const A = loc2w(-12, 1), B = loc2w(12, 12);
+  // v4.9 축소 여관 OBB(4.9×3.6)를 실제로 가로지르는 로컬 좌표 — 원형 장애물(3.24×2)은 비껴가고 OBB 벽만 막는다
+  // (기존 -12,1→12,12 선은 축소 후 OBB를 지나지 않는다)
+  const A = loc2w(-2, 5.0), B = loc2w(8, 2.5);
   check('② LOS: 양 끝점은 원형 장애물 밖(clear)', pointClear(raw, A.x, A.z, 0.5) && pointClear(raw, B.x, B.z, 0.5));
   check('② LOS: obbs 무시 world 는 통과(true) — 기존 AI 통과 버그 재현', hasLineOfSight(raw, A.x, A.z, B.x, B.z, { clearance: 0.5 }) === true);
   check('② LOS: 어댑트 world(회전 벽) hasLineOfSight === false', hasLineOfSight(ai.world, A.x, A.z, B.x, B.z, { clearance: 0.5 }) === false);
