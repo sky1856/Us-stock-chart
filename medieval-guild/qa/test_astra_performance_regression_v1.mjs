@@ -18,4 +18,13 @@ for(let i=1;i<=500;i++){
  assert.equal(r.checks.p99,v<=11.5);
  assert.equal(r.status,v<=11?'pass':'regression');
 }
-console.log('1510 assertions passed');
+const counter=run({baseline:{key:'same',ms:[...Array(94).fill(5),...Array(6).fill(16)]},candidate:{key:'same',ms:[...Array(94).fill(12),...Array(6).fill(16)]}});
+assert.equal(counter.checks.p95,true);
+assert.equal(counter.checks.p99,true);
+assert.equal(counter.checks.slowFraction,true);
+assert.equal(counter.checks.mean,false);
+assert.equal(counter.status,'regression');
+assert.equal(run({...b,maxMeanRegression:0,candidate:{...candidate,ms:Array(100).fill(10.1)}}).status,'regression');
+assert.throws(()=>run({...b,maxMeanRegression:-1}),TypeError);
+assert.throws(()=>run({...b,candidate:{...candidate,ms:[Number.MIN_VALUE]}}),TypeError);
+console.log('1518 assertions passed');
