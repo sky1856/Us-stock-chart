@@ -1,4 +1,4 @@
-// Dark Muse Engine v4.0.6 — unified completion layer (v49 naming per
+// Dark Muse Engine v4.0.7 — unified completion layer (v49 naming per
 // DarkChoco integration spec). Integrates the v0.3~v3.5 layer manifest
 // (version/dependency/conflict checks), tracks the three AstraGPT review
 // items (approval trustworthiness, concurrent-run locking, dependency
@@ -8,7 +8,7 @@
 // verification is missing. Pure logic, import 0, fail-closed, no
 // Math.random: merging changes no game behavior until staged wiring.
 // No auto-merge, no approval bypass, no self-approval.
-export const ENGINE_VERSION = '4.0.6';
+export const ENGINE_VERSION = '4.0.7';
 export const MODULE_ID = 'dark_muse_v400';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -63,7 +63,7 @@ export const LAYER_MANIFEST = Object.freeze([
   L('dark_muse_narrative', '3.4.0', 'pure', []),
   L('dark_muse_commercial', '3.5.0', 'pure', []),
   L('dark_muse_verification', '4.1.3', 'pure', []),
-  L('dark_muse_v400', '4.0.6', 'pure', ['dark_muse_unified', 'dark_muse_knowledge', 'dark_muse_verification']),
+  L('dark_muse_v400', '4.0.7', 'pure', ['dark_muse_unified', 'dark_muse_knowledge', 'dark_muse_verification']),
 ]);
 
 export const ASTRA_REVIEW_ITEMS = Object.freeze([
@@ -453,20 +453,13 @@ function fetchTrustBundle(input, deps) {
   if (!commonRecords) return { error: fail('common-verification-not-pass', { trusted: false, finalPass: false }) };
   const planFn = deps && typeof deps === 'object'
     ? Object.getOwnPropertyDescriptor(deps, 'fetchVerificationPlan') : undefined;
-  const commonDeps = { ...deps, fetchVerifiedRecords: () => commonRecords };
+  // DOT 7920010975: the fixed verification plan must come from the
+  // independent trusted lookup. Never derive required tests / reviewer
+  // accounts from the request or its records; without a plan, hold.
   if (!planFn || !('value' in planFn) || typeof planFn.value !== 'function') {
-    // Derive the fixed plan shape from converted records; account ids
-    // must be present on approval records or the common engine holds.
-    const acct = (name) => {
-      const r = commonRecords.find((x) => x.kind === 'approval' && x.reviewer === name
-        && Number.isSafeInteger(x.reviewerAccountId));
-      return r ? r.reviewerAccountId : 0;
-    };
-    commonDeps.fetchVerificationPlan = () => ({
-      requiredTests: [{ testId, scope: 'module' }],
-      reviewerAccounts: { DOT: acct('DOT'), ASTRA: acct('ASTRA') },
-    });
+    return { error: fail('verification-plan-required', { trusted: false, finalPass: false, hold: true }) };
   }
+  const commonDeps = { ...deps, fetchVerifiedRecords: () => commonRecords };
   const verdict = evaluateFinalViaCommonVerification(
     { pr, commit: base.commit, requiredTestIds: commonIn.requiredTestIds }, commonDeps);
   if (!(verdict.ok === true && verdict.consistent === true
