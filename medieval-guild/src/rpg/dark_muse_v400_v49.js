@@ -1,0 +1,376 @@
+// Dark Muse Engine v4.0.0 — unified completion layer (v49 naming per
+// DarkChoco integration spec). Integrates the v0.3~v3.5 layer manifest
+// (version/dependency/conflict checks), tracks the three AstraGPT review
+// items (approval trustworthiness, concurrent-run locking, dependency
+// init / reverse dispose), plans feature-flag activation with init and
+// reverse shutdown order, lists DarkChoco bridge points, plans batch
+// merge order, and guards commercial claims while integration/device
+// verification is missing. Pure logic, import 0, fail-closed, no
+// Math.random: merging changes no game behavior until staged wiring.
+// No auto-merge, no approval bypass, no self-approval.
+export const ENGINE_VERSION = '4.0.0';
+export const MODULE_ID = 'dark_muse_v400';
+export const MODULE_VERSION = ENGINE_VERSION;
+export const BLOCK_META = Object.freeze({
+  id: MODULE_ID, version: MODULE_VERSION, kind: 'pure', deps: Object.freeze([]),
+});
+export const VERIFICATION_LEVELS = Object.freeze({
+  module: 'module-qa', integration: 'not-verified', device: 'not-verified',
+});
+export const LIMITS = Object.freeze({ layers: 256, elements: 4096, textChars: 2000 });
+
+// Canonical layer manifest v0.3~v4.0. kind: pure | lifecycle.
+const L = (id, version, kind, deps) => Object.freeze({
+  id, version, kind, deps: Object.freeze(deps),
+});
+export const LAYER_MANIFEST = Object.freeze([
+  L('common_module_core', '49.0.0', 'pure', []),
+  L('block_assembly_engine', '49.0.0', 'pure', ['common_module_core']),
+  L('block_factory_generator', '49.0.0', 'pure', ['common_module_core', 'block_assembly_engine']),
+  L('dark_muse_engine_v50', '0.3.1', 'pure', ['common_module_core']),
+  L('dark_muse_engine_v49', '49.2.1', 'pure', ['block_assembly_engine']),
+  L('dark_muse_engine_automation_v50', '0.5.2', 'pure', ['block_factory_generator']),
+  L('dark_muse_engine_lite_v51', '0.6.1', 'pure', []),
+  L('dark_muse_neuro', '0.7.0', 'pure', []),
+  L('dark_muse_quantum', '0.7.0', 'pure', []),
+  L('dark_muse_theory', '0.7.0', 'pure', []),
+  L('dark_muse_security', '0.8.0', 'pure', []),
+  L('dark_muse_blockchain', '0.9.0', 'pure', []),
+  L('dark_muse_3d_design', '1.0.0', 'pure', []),
+  L('dark_muse_devsupport', '1.1.0', 'pure', []),
+  L('dark_muse_frame', '1.2.0', 'pure', []),
+  L('dark_muse_feedback', '1.3.0', 'pure', []),
+  L('dark_muse_ai', '1.4.0', 'pure', []),
+  L('dark_muse_save_sync', '1.5.0', 'pure', ['common_module_core']),
+  L('dark_muse_accessibility', '1.6.0', 'pure', []),
+  L('dark_muse_quality_gate', '1.7.0', 'pure', []),
+  L('dark_muse_unified', '1.8.0', 'pure', ['common_module_core']),
+  L('dark_muse_autoreview', '1.9.0', 'pure', ['dark_muse_devsupport']),
+  L('dark_muse_intelligence', '2.0.0', 'pure', ['dark_muse_autoreview']),
+  L('dark_muse_realtime', '2.1.0', 'lifecycle', []),
+  L('dark_muse_content_balance', '2.2.0', 'pure', ['common_module_core']),
+  L('dark_muse_proactive', '2.3.0', 'pure', []),
+  L('dark_muse_render_intelligence', '2.4.0', 'pure', ['dark_muse_3d_design']),
+  L('dark_muse_telemetry', '2.5.0', 'pure', []),
+  L('dark_muse_integration_rehearsal', '2.6.0', 'pure', ['dark_muse_unified']),
+  L('dark_muse_benchmark', '2.7.0', 'pure', []),
+  L('dark_muse_autobuild', '2.8.0', 'pure', ['block_factory_generator', 'dark_muse_autoreview']),
+  L('dark_muse_standalone_runner', '2.9.0', 'lifecycle', ['dark_muse_autobuild']),
+  L('dark_muse_knowledge', '3.0.0', 'pure', []),
+  L('dark_muse_evolution', '3.1.0', 'pure', ['dark_muse_knowledge', 'dark_muse_intelligence']),
+  L('dark_muse_world', '3.2.0', 'pure', []),
+  L('dark_muse_combat', '3.3.0', 'pure', ['dark_muse_ai']),
+  L('dark_muse_narrative', '3.4.0', 'pure', []),
+  L('dark_muse_commercial', '3.5.0', 'pure', []),
+  L('dark_muse_v400', '4.0.0', 'pure', ['dark_muse_unified', 'dark_muse_knowledge']),
+]);
+
+export const ASTRA_REVIEW_ITEMS = Object.freeze([
+  Object.freeze({
+    id: 'approval-trust', pr: 486,
+    title: 'self-declared DOT/ASTRA approval must not count as final approval',
+    requires: Object.freeze(['github-review-record', 'test-run-evidence', 'full-sha-binding']),
+  }),
+  Object.freeze({
+    id: 'concurrent-run-lock', pr: 485,
+    title: 'output-dir release/publish race under concurrent runs',
+    requires: Object.freeze(['separate-lock', 'real-fs-concurrency-test']),
+  }),
+  Object.freeze({
+    id: 'init-dispose-order', pr: 472,
+    title: 'init must follow dependencies; dispose must be reverse order',
+    requires: Object.freeze(['deps-first-init', 'reverse-dispose']),
+  }),
+]);
+
+export const BRIDGE_POINTS = Object.freeze([
+  'registry-register', 'lifecycle-init', 'lifecycle-update',
+  'lifecycle-dispose', 'fail-closed-adapter', 'budget-meta',
+]);
+
+const BAD_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+const ID_RE = /^[A-Za-z0-9][A-Za-z0-9:_./-]{0,255}$/;
+const SEMVER_RE = /^\d+\.\d+\.\d+$/;
+const SHA_RE = /^[0-9a-f]{40}$/;
+const fail = (reason, extra = {}) => Object.freeze({ ok: false, reason, payout: 0, ...extra });
+const ok = (extra = {}) => Object.freeze({ ok: true, payout: 0, ...extra });
+
+function snapshot(value, depth = 0, seen = new WeakSet()) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER ? value : undefined;
+  }
+  if (typeof value !== 'object' || depth > 32 || seen.has(value)) return undefined;
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      if (value.length > LIMITS.elements) return undefined;
+      const out = [];
+      for (let i = 0; i < value.length; i++) {
+        const d = Object.getOwnPropertyDescriptor(value, String(i));
+        if (!d || !('value' in d)) return undefined;
+        const v = snapshot(d.value, depth + 1, seen);
+        if (v === undefined && d.value !== undefined) return undefined;
+        out.push(v);
+      }
+      return Object.freeze(out);
+    }
+    const keys = Object.keys(value);
+    if (keys.length > LIMITS.elements) return undefined;
+    const out = {};
+    for (const k of keys) {
+      if (BAD_KEYS.has(k)) return undefined;
+      const d = Object.getOwnPropertyDescriptor(value, k);
+      if (!d || !('value' in d)) return undefined;
+      const v = snapshot(d.value, depth + 1, seen);
+      if (v === undefined && d.value !== undefined) return undefined;
+      out[k] = v;
+    }
+    return Object.freeze(out);
+  } catch { return undefined; } finally { seen.delete(value); }
+}
+const isId = (v) => typeof v === 'string' && ID_RE.test(v);
+
+function parseManifest(input) {
+  const s = snapshot(input);
+  if (!Array.isArray(s) || s.length === 0 || s.length > LIMITS.layers) return null;
+  const byId = new Map();
+  for (const e of s) {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
+    if (!isId(e.id) || typeof e.version !== 'string' || !SEMVER_RE.test(e.version)) return null;
+    if (e.kind !== 'pure' && e.kind !== 'lifecycle') return null;
+    if (!Array.isArray(e.deps) || e.deps.length > LIMITS.layers) return null;
+    for (const d of e.deps) if (!isId(d)) return null;
+    if (byId.has(e.id)) return null; // duplicate id = conflict
+    byId.set(e.id, e);
+  }
+  for (const e of s) for (const d of e.deps) if (!byId.has(d)) return null;
+  return { entries: s, byId };
+}
+
+// Topological order, deps first. Returns null on cycle. Deterministic:
+// manifest order breaks ties.
+function topoOrder(entries, byId, wanted) {
+  const state = new Map(); // 1=visiting 2=done
+  const order = [];
+  const visit = (id) => {
+    const st = state.get(id) || 0;
+    if (st === 2) return true;
+    if (st === 1) return false;
+    state.set(id, 1);
+    for (const d of byId.get(id).deps) if (!visit(d)) return false;
+    state.set(id, 2);
+    order.push(id);
+    return true;
+  };
+  for (const e of entries) {
+    if (wanted && !wanted.has(e.id)) continue;
+    if (!visit(e.id)) return null;
+  }
+  return order;
+}
+
+export function validateManifest(input) {
+  const m = parseManifest(input === undefined ? LAYER_MANIFEST : input);
+  if (!m) return fail('invalid-manifest');
+  const order = topoOrder(m.entries, m.byId, null);
+  if (!order) return fail('dependency-cycle');
+  return ok({
+    layerCount: m.entries.length,
+    pureCount: m.entries.filter((e) => e.kind === 'pure').length,
+    lifecycleCount: m.entries.filter((e) => e.kind === 'lifecycle').length,
+    initOrder: Object.freeze(order),
+    shutdownOrder: Object.freeze([...order].reverse()),
+  });
+}
+
+// Feature-flag activation: enabling a layer auto-includes its deps.
+// Init follows dependencies; shutdown is the exact reverse (children
+// disposed before parents) — Astra item 3.
+export function planActivation(input) {
+  const s = snapshot(input);
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return fail('invalid-input');
+  const m = parseManifest(s.manifest === undefined ? LAYER_MANIFEST : s.manifest);
+  if (!m) return fail('invalid-manifest');
+  if (!Array.isArray(s.enabled) || s.enabled.length === 0 || s.enabled.length > LIMITS.layers) {
+    return fail('invalid-enabled');
+  }
+  const wanted = new Set();
+  const include = (id) => {
+    if (wanted.has(id)) return true;
+    if (!m.byId.has(id)) return false;
+    wanted.add(id);
+    return m.byId.get(id).deps.every(include);
+  };
+  for (const id of s.enabled) {
+    if (!isId(id) || !include(id)) return fail('unknown-layer');
+  }
+  const order = topoOrder(m.entries, m.byId, wanted);
+  if (!order) return fail('dependency-cycle');
+  const active = order.filter((id) => wanted.has(id));
+  return ok({
+    active: Object.freeze(active),
+    autoIncluded: Object.freeze(active.filter((id) => !s.enabled.includes(id))),
+    initOrder: Object.freeze(active),
+    shutdownOrder: Object.freeze([...active].reverse()),
+    disposeIdempotentRequired: true,
+  });
+}
+
+// Astra review items: an item is 'addressed' only with concrete evidence
+// for every requirement; self-declared status alone stays 'hold'.
+export function checkAstraItems(input) {
+  const s = snapshot(input);
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return fail('invalid-input');
+  if (!Array.isArray(s.evidence) || s.evidence.length > LIMITS.layers) return fail('invalid-evidence');
+  const byItem = new Map();
+  for (const ev of s.evidence) {
+    if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return fail('invalid-evidence');
+    if (!isId(ev.itemId) || !isId(ev.requirement)) return fail('invalid-evidence-id');
+    if (typeof ev.ref !== 'string' || ev.ref.trim().length === 0 || ev.ref.length > LIMITS.textChars) {
+      return fail('evidence-ref-required');
+    }
+    if (!byItem.has(ev.itemId)) byItem.set(ev.itemId, new Set());
+    byItem.get(ev.itemId).add(ev.requirement);
+  }
+  const items = ASTRA_REVIEW_ITEMS.map((item) => {
+    const have = byItem.get(item.id) || new Set();
+    const missing = item.requires.filter((r) => !have.has(r));
+    return Object.freeze({
+      id: item.id, pr: item.pr,
+      status: missing.length === 0 ? 'addressed' : 'hold',
+      missing: Object.freeze(missing),
+    });
+  });
+  return ok({
+    items: Object.freeze(items),
+    allAddressed: items.every((i) => i.status === 'addressed'),
+    finalApproval: false, // this check never grants approval
+  });
+}
+
+// Approval trust (Astra item 1): final approval requires a GitHub review
+// record reference AND test-run evidence bound to a full commit SHA.
+// Self-declared approver names alone are rejected.
+export function verifyApprovalTrust(input) {
+  const s = snapshot(input);
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return fail('invalid-input');
+  const { approvers, githubReviewRef, testEvidence } = s;
+  if (!Array.isArray(approvers) || approvers.length === 0) return fail('no-approvers');
+  for (const a of approvers) if (!isId(a)) return fail('invalid-approver');
+  const names = new Set(approvers.map((a) => a.toLowerCase()));
+  const hasDot = [...names].some((n) => n.includes('dot'));
+  const hasAstra = [...names].some((n) => n.includes('astra'));
+  if (!hasDot || !hasAstra) return fail('joint-approval-required', { trusted: false });
+  if (typeof githubReviewRef !== 'string' || githubReviewRef.trim().length === 0) {
+    return fail('github-review-record-required', { trusted: false, selfDeclaredOnly: true });
+  }
+  if (!testEvidence || typeof testEvidence !== 'object' || Array.isArray(testEvidence)) {
+    return fail('test-evidence-required', { trusted: false });
+  }
+  if (typeof testEvidence.commit !== 'string' || !SHA_RE.test(testEvidence.commit)) {
+    return fail('full-sha-required', { trusted: false });
+  }
+  if (!isId(testEvidence.testId) || testEvidence.passed !== true) {
+    return fail('passing-test-evidence-required', { trusted: false });
+  }
+  return ok({ trusted: true, commit: testEvidence.commit });
+}
+
+// Concurrent-run lock plan (Astra item 2): lock lives outside the output
+// directory, is held across publish, and release happens only after the
+// atomic publish completes. Pure plan; real fs locking is the runner's job.
+export function planRunLock(input) {
+  const s = snapshot(input);
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return fail('invalid-input');
+  const { outDir, lockPath, holderId } = s;
+  if (!isId(outDir) || !isId(lockPath) || !isId(holderId)) return fail('invalid-lock-input');
+  const norm = (p) => p.replace(/\/+$/, '');
+  if (norm(lockPath) === norm(outDir) || norm(lockPath).startsWith(`${norm(outDir)}/`)) {
+    return fail('lock-inside-output-dir');
+  }
+  return ok({
+    steps: Object.freeze([
+      'acquire-exclusive-lock', 'stage-output', 'atomic-publish',
+      'verify-published', 'release-lock',
+    ]),
+    releaseAfterPublish: true,
+    secondRunner: 'hold-or-fail-closed',
+    realFsConcurrencyTestRequired: true,
+  });
+}
+
+export function planBridge(input) {
+  const s = snapshot(input);
+  if (s !== undefined && (typeof s !== 'object' || s === null || Array.isArray(s))) {
+    return fail('invalid-input');
+  }
+  const requested = s && s.points !== undefined ? s.points : BRIDGE_POINTS;
+  if (!Array.isArray(requested) || requested.length === 0) return fail('invalid-points');
+  for (const p of requested) if (!BRIDGE_POINTS.includes(p)) return fail('unknown-bridge-point');
+  return ok({
+    points: Object.freeze([...requested]),
+    adapterRequired: true,
+    throwToFailClosed: true,
+    disposeIdempotent: true,
+    bridgePr: 471,
+    verified: false, // real bridge wiring not verified by this plan
+  });
+}
+
+// Batch merge order: joint explicit approval -> bridge check -> common
+// core first -> staged adapters. Without trusted approval, mergeAllowed
+// stays false.
+export function planMergeOrder(input) {
+  const s = snapshot(input);
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return fail('invalid-input');
+  const trust = verifyApprovalTrust(s.approval === undefined ? {} : s.approval);
+  const m = parseManifest(LAYER_MANIFEST);
+  const order = topoOrder(m.entries, m.byId, null);
+  return ok({
+    mergeAllowed: trust.ok === true && trust.trusted === true && s.bridgeChecked === true,
+    steps: Object.freeze([
+      'dot-astra-joint-explicit-approval',
+      'darkchoco-bridge-check',
+      'merge-common-core-first',
+      'merge-layers-in-dependency-order',
+      'staged-adapter-wiring',
+    ]),
+    layerOrder: Object.freeze(order),
+    approvalTrusted: trust.ok === true && trust.trusted === true,
+    bridgeChecked: s.bridgeChecked === true,
+  });
+}
+
+// Commercial-claim guard: no commercial/readiness claim while integration
+// or device verification is missing.
+export function guardCommercialClaim(input) {
+  const s = snapshot(input);
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return fail('invalid-input');
+  const missing = [];
+  if (s.integrationVerified !== true) missing.push('integration');
+  if (s.deviceVerified !== true) missing.push('device');
+  if (s.approvalTrusted !== true) missing.push('joint-approval');
+  return ok({
+    claimAllowed: missing.length === 0,
+    missing: Object.freeze(missing),
+    allowedWording: missing.length === 0
+      ? 'commercial-ready'
+      : 'module-qa-verified; integration/device not verified',
+  });
+}
+
+export function auditEngine(input) {
+  const manifest = validateManifest(undefined);
+  const astra = checkAstraItems(input && input.evidence ? { evidence: input.evidence } : { evidence: [] });
+  const claim = guardCommercialClaim(input && typeof input === 'object' ? input : {});
+  if (!manifest.ok || !astra.ok || !claim.ok) return fail('audit-input-invalid');
+  return ok({
+    version: ENGINE_VERSION,
+    layerCount: manifest.layerCount,
+    astraAllAddressed: astra.allAddressed,
+    commercialClaimAllowed: claim.claimAllowed,
+    verification: VERIFICATION_LEVELS,
+    mergeAllowed: false,
+  });
+}

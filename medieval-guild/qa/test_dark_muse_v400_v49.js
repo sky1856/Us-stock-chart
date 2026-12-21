@@ -1,0 +1,139 @@
+// QA for Dark Muse Engine v4.0.0 unified completion layer.
+import assert from 'node:assert/strict';
+import {
+  ENGINE_VERSION, BLOCK_META, LAYER_MANIFEST, ASTRA_REVIEW_ITEMS,
+  validateManifest, planActivation, checkAstraItems, verifyApprovalTrust,
+  planRunLock, planBridge, planMergeOrder, guardCommercialClaim, auditEngine,
+} from '../src/rpg/dark_muse_v400_v49.js';
+
+let pass = 0;
+const t = (name, fn) => { fn(); pass++; console.log(`ok ${pass} - ${name}`); };
+const SHA = 'a'.repeat(40);
+
+t('version + BLOCK_META frozen', () => {
+  assert.equal(ENGINE_VERSION, '4.0.0');
+  assert.equal(BLOCK_META.id, 'dark_muse_v400');
+  assert.equal(Object.isFrozen(BLOCK_META), true);
+});
+t('manifest v0.3~v4.0 validates, deps-first init', () => {
+  const r = validateManifest();
+  assert.equal(r.ok, true);
+  assert.ok(r.layerCount >= 38);
+  const idx = (id) => r.initOrder.indexOf(id);
+  assert.ok(idx('common_module_core') < idx('block_assembly_engine'));
+  assert.ok(idx('dark_muse_autoreview') < idx('dark_muse_intelligence'));
+  assert.ok(idx('dark_muse_knowledge') < idx('dark_muse_evolution'));
+});
+t('shutdown is exact reverse of init (Astra 3)', () => {
+  const r = validateManifest();
+  assert.deepEqual(r.shutdownOrder, [...r.initOrder].reverse());
+  const idx = (id) => r.shutdownOrder.indexOf(id);
+  assert.ok(idx('dark_muse_evolution') < idx('dark_muse_knowledge'));
+});
+t('duplicate id / unknown dep / cycle / raw version rejected', () => {
+  const base = { id: 'a', version: '1.0.0', kind: 'pure', deps: [] };
+  assert.equal(validateManifest([base, base]).ok, false);
+  assert.equal(validateManifest([{ ...base, deps: ['ghost'] }]).ok, false);
+  assert.equal(validateManifest([
+    { ...base, deps: ['b'] }, { id: 'b', version: '1.0.0', kind: 'pure', deps: ['a'] },
+  ]).ok, false);
+  assert.equal(validateManifest([{ ...base, version: 49 }]).ok, false);
+});
+t('activation auto-includes deps, reverse shutdown', () => {
+  const r = planActivation({ enabled: ['dark_muse_evolution'] });
+  assert.equal(r.ok, true);
+  assert.ok(r.autoIncluded.includes('dark_muse_knowledge'));
+  assert.ok(r.autoIncluded.includes('dark_muse_autoreview'));
+  assert.deepEqual(r.shutdownOrder, [...r.initOrder].reverse());
+  assert.equal(planActivation({ enabled: ['nope'] }).ok, false);
+  assert.equal(planActivation({ enabled: [] }).ok, false);
+});
+t('astra items hold without evidence, addressed with refs', () => {
+  assert.equal(ASTRA_REVIEW_ITEMS.length, 3);
+  const hold = checkAstraItems({ evidence: [] });
+  assert.equal(hold.allAddressed, false);
+  assert.ok(hold.items.every((i) => i.status === 'hold'));
+  const evidence = ASTRA_REVIEW_ITEMS.flatMap((item) =>
+    item.requires.map((requirement) => ({ itemId: item.id, requirement, ref: `pr-${item.pr}` })));
+  const done = checkAstraItems({ evidence });
+  assert.equal(done.allAddressed, true);
+  assert.equal(done.finalApproval, false);
+  assert.equal(checkAstraItems({ evidence: [{ itemId: 'x', requirement: 'y', ref: '  ' }] }).ok, false);
+});
+t('self-declared approval not trusted (Astra 1)', () => {
+  const r = verifyApprovalTrust({ approvers: ['DOT', 'ASTRA'] });
+  assert.equal(r.ok, false);
+  assert.equal(r.selfDeclaredOnly, true);
+  assert.equal(verifyApprovalTrust({ approvers: ['DOT'] }).ok, false);
+});
+t('approval trusted only with review ref + full SHA test evidence', () => {
+  const good = {
+    approvers: ['DOT', 'ASTRA-GPT'], githubReviewRef: 'pr1-comment-1',
+    testEvidence: { commit: SHA, testId: 'qa-v400', passed: true },
+  };
+  assert.equal(verifyApprovalTrust(good).trusted, true);
+  assert.equal(verifyApprovalTrust({ ...good, testEvidence: { ...good.testEvidence, commit: 'abc123' } }).ok, false);
+  assert.equal(verifyApprovalTrust({ ...good, testEvidence: { ...good.testEvidence, passed: false } }).ok, false);
+});
+t('run lock outside output dir, release after publish (Astra 2)', () => {
+  const r = planRunLock({ outDir: 'out/run1', lockPath: 'locks/run1.lock', holderId: 'choco' });
+  assert.equal(r.ok, true);
+  assert.equal(r.releaseAfterPublish, true);
+  assert.equal(planRunLock({ outDir: 'out/run1', lockPath: 'out/run1/lock', holderId: 'x' }).ok, false);
+  assert.equal(planRunLock({ outDir: 'out/run1', lockPath: 'out/run1', holderId: 'x' }).ok, false);
+});
+t('bridge points known only, unverified flagged', () => {
+  const r = planBridge({});
+  assert.equal(r.ok, true);
+  assert.equal(r.verified, false);
+  assert.equal(planBridge({ points: ['nope'] }).ok, false);
+});
+t('merge blocked without trusted approval + bridge check', () => {
+  const no = planMergeOrder({});
+  assert.equal(no.mergeAllowed, false);
+  assert.equal(no.layerOrder[0], 'common_module_core');
+  const yes = planMergeOrder({
+    bridgeChecked: true,
+    approval: {
+      approvers: ['DOT', 'ASTRA'], githubReviewRef: 'ref',
+      testEvidence: { commit: SHA, testId: 'qa', passed: true },
+    },
+  });
+  assert.equal(yes.mergeAllowed, true);
+  assert.equal(planMergeOrder({ bridgeChecked: false, approval: {
+    approvers: ['DOT', 'ASTRA'], githubReviewRef: 'ref',
+    testEvidence: { commit: SHA, testId: 'qa', passed: true },
+  } }).mergeAllowed, false);
+});
+t('commercial claim blocked while unverified', () => {
+  const r = guardCommercialClaim({});
+  assert.equal(r.claimAllowed, false);
+  assert.deepEqual(r.missing, ['integration', 'device', 'joint-approval']);
+  assert.equal(guardCommercialClaim({
+    integrationVerified: true, deviceVerified: true, approvalTrusted: true,
+  }).claimAllowed, true);
+});
+t('audit summary never allows merge by itself', () => {
+  const r = auditEngine({});
+  assert.equal(r.ok, true);
+  assert.equal(r.version, '4.0.0');
+  assert.equal(r.mergeAllowed, false);
+  assert.equal(r.commercialClaimAllowed, false);
+});
+t('getter not executed, sparse/prototype rejected', () => {
+  let ran = false;
+  const evil = {};
+  Object.defineProperty(evil, 'enabled', { enumerable: true, get() { ran = true; return []; } });
+  assert.equal(planActivation(evil).ok, false);
+  assert.equal(ran, false);
+  const sparse = []; sparse.length = 2;
+  assert.equal(planActivation({ enabled: sparse }).ok, false);
+  assert.equal(validateManifest(JSON.parse('[{"id":"a","version":"1.0.0","kind":"pure","deps":[],"__proto__":{}}]')).ok, false);
+});
+t('determinism: same input same order', () => {
+  assert.deepEqual(planActivation({ enabled: ['dark_muse_v400'] }).initOrder,
+    planActivation({ enabled: ['dark_muse_v400'] }).initOrder);
+  assert.equal(LAYER_MANIFEST.length, validateManifest().layerCount);
+});
+
+console.log(`\n${pass}/${pass} PASS`);
