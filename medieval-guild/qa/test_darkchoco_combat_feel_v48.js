@@ -645,10 +645,35 @@ const eC = cache3.acquireMaterial({ color: 0x333333 });
 check('Cache 상한: 참조 0 항목 회수(eviction · dispose 1회)', cache3.stats().materialCount === 2 && cache3.stats().materialEvictions === 1 && spa === 1 && eB !== eC);
 throwsCtor(() => cache3.acquireMaterial({ color: 0x444444 }), RangeError, 'Cache 상한: 전부 참조 중이면 RangeError');
 const cache4 = createMaterialCache(THREE, { maxMaterials: 1, maxGeometries: 1 });
+const cgKeyA = canonicalGeometryKey({ type: 'BoxGeometry', args: [1, 1, 1] });
+const cgKeyB = canonicalGeometryKey({ type: 'BoxGeometry', args: [2, 2, 2] });
 const cgA = cache4.acquireGeometry({ type: 'BoxGeometry', args: [1, 1, 1] });
+let cgADisposeEvents = 0; let cgADisposed = false;
+const origCgADispose = cgA.dispose.bind(cgA);
+cgA.dispose = () => { cgADisposeEvents += 1; cgADisposed = true; origCgADispose(); };
 cache4.releaseGeometry(cgA);
-cache4.acquireGeometry({ type: 'BoxGeometry', args: [2, 2, 2] });
-check('Cache 상한: 지오메트리 참조 0 항목 회수', cache4.stats().geometryEvictions === 1 && cache4.stats().geometryCount === 1);
+const cgB = cache4.acquireGeometry({ type: 'BoxGeometry', args: [2, 2, 2] });
+let cgBDisposeEvents = 0;
+const origCgBDispose = cgB.dispose.bind(cgB);
+cgB.dispose = () => { cgBDisposeEvents += 1; origCgBDispose(); };
+const c4 = cache4.stats();
+check('Cache 상한: 지오메트리 참조 0 항목 회수', c4.geometryEvictions === 1 && c4.geometryCount === 1 && c4.geometryMisses === 2 && cgB !== cgA);
+check('Cache 상한 회귀: 첫 지오메트리 dispose() 정확히 1회 호출', cgADisposeEvents === 1 && cgADisposed === true && cgBDisposeEvents === 0);
+check('Cache 상한 회귀: 키·역참조 조회에서 기존 객체 제거', cache4.peekGeometry(cgKeyA) === null && cache4.peekGeometry(cgKeyB) === cgB
+  && cache4.releaseGeometry(cgA) === -1 && cache4.releaseGeometry(cgKeyA) === -1);
+check('Cache 상한 회귀: 새 지오메트리는 정상 역참조(참조 1 → release 로 0)', cache4.releaseGeometry(cgB) === 0 && cache4.stats().liveGeometryRefs === 0);
+check('Cache 상한 회귀: 회수된 키 재요청 시 새 인스턴스 생성(기존 객체 미반환)', cache4.acquireGeometry({ type: 'BoxGeometry', args: [1, 1, 1] }) !== cgA
+  && cache4.stats().geometryEvictions === 2 && cgADisposeEvents === 1 && cache4.peekGeometry(cgKeyA) !== null);
+// 같은 회귀를 재질 경로에서도 대칭 확인(잘못된 분기로 반대쪽이 깨지지 않았는지)
+const cache4m = createMaterialCache(THREE, { maxMaterials: 1, maxGeometries: 1 });
+const cgmA = cache4m.acquireMaterial({ color: 0x123456 });
+let cgmADisposeEvents = 0;
+const origCgmADispose = cgmA.dispose.bind(cgmA);
+cgmA.dispose = () => { cgmADisposeEvents += 1; origCgmADispose(); };
+cache4m.releaseMaterial(cgmA);
+const cgmB = cache4m.acquireMaterial({ color: 0x654321 });
+check('Cache 상한 회귀(재질): dispose 1회 · 역참조 제거 유지', cache4m.stats().materialEvictions === 1 && cache4m.stats().materialCount === 1
+  && cgmADisposeEvents === 1 && cache4m.releaseMaterial(cgmA) === -1 && cgmB !== cgmA && cache4m.releaseMaterial(cgmB) === 0);
 
 // dispose 1회 · 멱등
 const cache5 = createMaterialCache(THREE);

@@ -1174,10 +1174,17 @@ export function createMaterialCache(THREE, opts) {
       if (!victim || e.lastUse < victim.lastUse) { victim = e; victimKey = k; }
     }
     if (!victim) throw new RangeError('MaterialCache: 캐시 상한 도달 — 참조 중인 항목만 남았습니다 (' + map.size + ')');
-    try { victim.material.dispose(); } catch (e) { /* 해제 예외는 상한 회수에서 무시 */ }
+    const isGeometry = counter === 'geometryEvictions';
+    // 재질 entry 는 { material }, 지오메트리 entry 는 { geometry } 만 가진다 — 반대쪽 필드를 참조하면 dispose 가 조용히 실패하고 역참조가 남는다
+    const target = isGeometry ? victim.geometry : victim.material;
+    if (!target || typeof target.dispose !== 'function') {
+      throw new TypeError('MaterialCache: 회수 대상 ' + (isGeometry ? '지오메트리' : '재질') + ' 인스턴스가 없습니다 — ' + String(victimKey));
+    }
+    try { target.dispose(); } catch (e) { /* 해제 예외는 상한 회수에서 무시 */ }
     map.delete(victimKey);
-    objectMap.delete(victim.material);
-    if (counter === 'materialEvictions') st.materialEvictions += 1; else st.geometryEvictions += 1;
+    objectMap.delete(target);
+    if (isGeometry) st.geometryEvictions += 1; else st.materialEvictions += 1;
+    return target;
   }
   function acquireMaterial(params) {
     if (disposedReport) throw new Error('MaterialCache: 이미 dispose 되었습니다');
