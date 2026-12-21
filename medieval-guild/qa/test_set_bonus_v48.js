@@ -1,6 +1,7 @@
 // GGG8 세트 보너스 QA — node medieval-guild/qa/test_set_bonus_v48.js
 import {
   SET_CATALOG, SET_TIER_PIECES, SET_ITEM_IDS, setItemIdFor, validateCatalog, validateSet, getSet, listSets, planSetBonus, planSwap,
+  validateEquipmentIdMapping, resolveMainEquipmentId, mapMainEquippedToCanonical,
 } from '../src/rpg/set_bonus_v48.js';
 
 let pass = 0; let failCount = 0;
@@ -94,6 +95,29 @@ check('other set itemId rejected', !planSetBonus({ classId: 'warrior', level: 20
 check('canonical item without setId rejected', !planSetBonus({ classId: 'warrior', level: 20, equipped: [{ slot: 'helm', itemId: 'ashen_knight_helm', setId: null }] }).ok);
 check('swap unregistered itemId rejected', !planSwap({ classId: 'warrior', level: 20, equipped: [], slot: 'helm', item: { itemId: 'foo_bar', setId: 'ashen_knight' } }).ok);
 check('non-set plain item ok', planSetBonus({ classId: 'warrior', level: 20, equipped: [{ slot: 'helm', itemId: 'plain_helm', setId: null }] }).ok);
+
+// 닷 보완: 본편 장비 ID 매핑 계약
+const fullMapping = Object.fromEntries(SET_ITEM_IDS.map((id) => [id, `main_${id}`]));
+check('mapping complete ok', validateEquipmentIdMapping(fullMapping).ok
+  && validateEquipmentIdMapping(fullMapping).complete);
+check('mapping incomplete rejected', !validateEquipmentIdMapping({ ashen_knight_helm: 'main_helm' }).ok
+  && validateEquipmentIdMapping({ ashen_knight_helm: 'main_helm' }).unmapped.length === 39);
+check('mapping partial allowed when not required',
+  validateEquipmentIdMapping({ ashen_knight_helm: 'main_helm' }, { requireComplete: false }).ok);
+check('mapping duplicate main id rejected',
+  !validateEquipmentIdMapping({ ...fullMapping, ashen_knight_chest: fullMapping.ashen_knight_helm }).ok);
+check('mapping unknown canonical rejected',
+  !validateEquipmentIdMapping({ ...fullMapping, foo_bar: 'main_foo' }).ok);
+check('resolve main equipment', resolveMainEquipmentId('main_ashen_knight_helm', fullMapping)?.setId === 'ashen_knight'
+  && resolveMainEquipmentId('main_unknown', fullMapping) === null);
+check('map main equipped to canonical + bonus', (() => {
+  const m = mapMainEquippedToCanonical(
+    ['main_ashen_knight_helm', 'main_ashen_knight_chest', 'main_ashen_knight_shoulderl'], fullMapping);
+  if (!m.ok) return false;
+  const r = planSetBonus({ classId: 'warrior', level: 20, equipped: m.equipped });
+  return r.ok && r.sets[0].count === 3 && eq(r.sets[0].activeTiers, [2, 3]);
+})());
+check('map unmapped main id rejected', !mapMainEquippedToCanonical(['main_nope'], fullMapping).ok);
 
 console.log(`QA ${pass} pass, ${failCount} fail`);
 if (failCount) process.exit(1);

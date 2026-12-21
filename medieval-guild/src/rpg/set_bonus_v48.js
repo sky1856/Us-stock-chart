@@ -303,3 +303,61 @@ export function planSwap(raw) {
     verification: VERIFICATION_LEVELS.module,
   };
 }
+
+// --- 본편 장비 ID 매핑 계약(닷 검수: 통합 시 본편 장비 ID 매핑 확인) ---
+// 통합자는 정본 세트 itemId(40종) → 본편 장비 ID 매핑을 공급해야 한다.
+// 매핑이 없거나 중복·미등록이면 세트 조각으로 세지 않고 fail-closed로 거부한다.
+const CANONICAL_PIECE_BY_ITEM_ID = new Map(
+  SET_CATALOG.flatMap((s) => s.pieces.map((slot) => [setItemIdFor(s.id, slot), { setId: s.id, slot }])),
+);
+export const EQUIPMENT_ID_MAPPING_SPEC =
+  '정본 세트 itemId 40종 전체를 본편 장비 ID와 1:1로 매핑해야 하며, 누락·중복·미등록 키는 통합 거부';
+
+export function validateEquipmentIdMapping(raw, options) {
+  const mapping = snapInput(raw);
+  if (!mapping) return fail('mapping-shape');
+  const requireComplete = !options || options.requireComplete !== false;
+  const mainIds = new Set();
+  const mapped = [];
+  for (const [canonicalId, mainId] of Object.entries(mapping)) {
+    if (!SET_ITEM_ID_SET.has(canonicalId)) return fail('mapping-unknown-canonical');
+    if (typeof mainId !== 'string' || !ID_RE.test(mainId)) return fail('mapping-main-id');
+    if (mainIds.has(mainId)) return fail('mapping-duplicate-main-id');
+    mainIds.add(mainId);
+    mapped.push(canonicalId);
+  }
+  const unmapped = SET_ITEM_IDS.filter((id) => !mapped.includes(id));
+  if (requireComplete && unmapped.length > 0) {
+    return { ok: false, reason: 'mapping-incomplete', unmapped, mappedCount: mapped.length };
+  }
+  return { ok: true, mappedCount: mapped.length, unmapped, complete: unmapped.length === 0 };
+}
+
+// 본편 장비 ID → 정본 세트 조각. 매핑에 없으면 null(조각으로 세지 않음).
+export function resolveMainEquipmentId(mainId, rawMapping) {
+  const mapping = snapInput(rawMapping);
+  if (!mapping || typeof mainId !== 'string') return null;
+  for (const [canonicalId, mappedMainId] of Object.entries(mapping)) {
+    if (mappedMainId === mainId && SET_ITEM_ID_SET.has(canonicalId)) {
+      const pieceInfo = CANONICAL_PIECE_BY_ITEM_ID.get(canonicalId);
+      return { itemId: canonicalId, setId: pieceInfo.setId, slot: pieceInfo.slot, mainId };
+    }
+  }
+  return null;
+}
+
+// 본편 장착 목록(mainId 배열)을 정본 equipped 형태로 변환. 미매핑 ID가 하나라도 있으면 거부.
+export function mapMainEquippedToCanonical(rawMainIds, rawMapping) {
+  const mainIds = snapshot(rawMainIds);
+  if (!Array.isArray(mainIds) || mainIds.length > 14) return fail('main-equipped-shape');
+  const equipped = [];
+  const seenSlots = new Set();
+  for (const mainId of mainIds) {
+    const resolved = resolveMainEquipmentId(mainId, rawMapping);
+    if (!resolved) return fail('main-equipment-unmapped');
+    if (seenSlots.has(resolved.slot)) return fail('main-equipped-duplicate-slot');
+    seenSlots.add(resolved.slot);
+    equipped.push({ slot: resolved.slot, itemId: resolved.itemId, setId: resolved.setId });
+  }
+  return { ok: true, equipped };
+}
