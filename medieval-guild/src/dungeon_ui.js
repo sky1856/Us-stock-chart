@@ -10,6 +10,9 @@ import { silverInt } from './format.js';
 import { skillIconSvg } from './dungeon/skill_icons.js';
 // ⚔️ 가방(장비) 3D 회전 영웅 뷰어 v2 — 실제 3D 영웅(hero3d_v43) + 6.5~7등신 비율 리거 + v4.6 자체 화염·오라 셰이더
 import { createEquipViewer3D } from './dungeon/equip_viewer_3d.js';
+// 🎒 고딕 RPG 가방 UI(v49) — 3D 영웅 '실제 장착 외형' 오버레이 + 등급/방패 기준표
+import { createBagHeroGearOverlay } from './dungeon/bag_hero_gear_3d.js';
+import { BAG_HERO_GEAR_SLOTS, normalizeGrade, shieldStyleOf } from './dungeon/bag_hero_gear_presets.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const GRADE_LABEL = Rules.GRADE_LABEL;
@@ -65,6 +68,8 @@ let victoryAway = false; // 승리 정산 모달에서 [전리품 누르기]로 
 let bagHeroViewer = null;
 let bagHeroHost = null;
 let bagHeroSyncRaf = 0;
+// 🎒 가방 3D 영웅 장비 외형 오버레이 — 장착/해제 즉시 실제 3D 파츠·색·재질을 교체(뷰어당 1개).
+let bagHeroGearOverlay = null;
 // 3단계 카메라 줌(1x 근접 · 2x 표준 · 3x 광각). 기본 2x(표준) — localStorage 에 선택을 기억한다.
 const ZOOM_KEY = 'dg.camZoomLevel';
 const ZOOM_LABELS = { 1: '근접', 2: '표준', 3: '광각' };
@@ -567,6 +572,8 @@ function handleAction(act, data) {
     case 'socket-gem': env.dispatch({ type: 'DUNGEON_SOCKET_GEM', uid: data.uid, gemId: data.gem }); renderDrawer(); break;
     case 'extract-gem': env.dispatch({ type: 'DUNGEON_EXTRACT_GEM', uid: data.uid, socketIndex: Number(data.idx) }); renderDrawer(); break;
     case 'select': if (drawer) { drawer.selUid = drawer.selUid === data.uid ? null : data.uid; renderDrawer(); } break;
+    case 'bag-filter-grade': if (drawer) { drawer.gradeFilter = data.grade || 'all'; renderDrawer(); } break;
+    case 'bag-filter-slot': if (drawer) { drawer.slotFilter = data.slot || 'all'; renderDrawer(); } break;
     case 'drawer-tab': if (drawer) { drawer.tab = data.tab; drawer.selUid = null; renderDrawer(); } break;
     /* ── Batch 2 (블록 6~10) 길드 어댑터 ── */
     case 'guild-upgrade': env.dispatch({ type: 'GUILD_UPGRADE', facilityId: data.facility }); renderDrawer(); break;
@@ -1373,9 +1380,14 @@ function renderDrawer() {
     console.error('[dungeon_ui] drawer tab render failed:', drawer.tab, err);
     body = `<div class="dg-sheet"><p class="dg-fine">⚠ 이 탭을 그리는 중 오류가 발생했습니다. 다른 탭을 누르거나 ✕로 닫아 주세요.</p><p class="dg-fine">${esc(String((err && err.message) || err))}</p><button type="button" class="dg-btn ghost" data-dg-act="drawer-close">닫기</button></div>`;
   }
+  const isEquip = drawer.tab === 'equip';
+  const brandHtml = isEquip ? `<div class="gbag-brand"><svg class="crest" aria-hidden="true"><use href="#gbag-crest"/></svg><div class="bt"><em>Dark Salt</em><b>장비 가방</b></div></div>` : '';
+  const resHtml = isEquip ? `<div class="gbag-res"><span class="chip gold">${BAG_ICON.coin}<b>${silverInt(st.silver)}</b></span><span class="chip">${BAG_ICON.gem}<b>${dg.stones}</b></span></div>` : '';
   els.drawer.innerHTML = `
-    <div class="dg-dr-head">
-      <div class="dg-dr-tabs">${tabs.map(([id, label]) => `<button type="button" role="tab" class="${drawer.tab === id ? 'on' : ''}" data-dg-act="drawer-tab" data-tab="${id}">${label}</button>`).join('')}</div>
+    <div class="dg-dr-head${isEquip ? ' dg-ghead' : ''}">
+      ${brandHtml}
+      <div class="dg-dr-tabs">${tabs.map(([id, label]) => `<button type="button" role="tab" class="${drawer.tab === id ? 'on' : ''}" data-dg-act="drawer-tab" data-tab="${id}">${isEquip ? `<span class="tabic" aria-hidden="true">${BAG_ICON[BAG_TAB_ICON[id]] || ''}</span>` : ''}<span>${label}</span></button>`).join('')}</div>
+      ${resHtml}
       <button type="button" class="dg-dr-close" data-dg-act="drawer-close" aria-label="닫기">✕</button>
     </div>
     <div class="dg-dr-body">${body}</div>`;
@@ -1391,15 +1403,16 @@ function bagGearSnapshot(st, dg) {
   const inv = Array.isArray(dg.inventory) ? dg.inventory : [];
   const byUid = new Map(inv.map((it) => [it.uid, it]));
   const gear = {};
-  for (const slot of ['weapon', 'helmet', 'armor', 'gloves', 'ring', 'boots']) {
+  for (const slot of BAG_HERO_GEAR_SLOTS) {
     const uid = dg.equipped ? dg.equipped[slot] : null;
     const inst = uid ? byUid.get(uid) : null;
     const g = inst ? Rules.gearOfInstance(inst) : null;
-    gear[slot] = g ? { id: g.id, grade: g.grade, name: g.name } : null;
+    gear[slot] = g ? { id: g.id, grade: g.grade, name: (inst && inst.noviceName) || g.name, en: g.en || '', lv: (inst && inst.lv) || 0 } : null;
   }
   return gear;
 }
 export function getBagHeroViewer() { return bagHeroViewer; }
+export function getBagHeroGearOverlay() { return bagHeroGearOverlay; }
 function stopBagHeroView() { if (bagHeroViewer) { try { bagHeroViewer.stop(); } catch (e) { /* noop */ } } }
 function syncBagHeroView() {
   bagHeroSyncRaf = 0;
@@ -1428,7 +1441,10 @@ function syncBagHeroView() {
     if (Math.abs(d.sizes.cssW - w) > 1 || Math.abs(d.sizes.cssH - h) > 1) v.resize(w, h);
   }
   try {
-    v.applyBagLoadout({ cls: Rules.heroClassOf(st), gender: Rules.heroGenderOf(st), gear: bagGearSnapshot(st, dg) });
+    const loadout = { cls: Rules.heroClassOf(st), gender: Rules.heroGenderOf(st), gear: bagGearSnapshot(st, dg) };
+    v.applyBagLoadout(loadout);
+    if (!bagHeroGearOverlay) bagHeroGearOverlay = createBagHeroGearOverlay(v);
+    bagHeroGearOverlay.sync(loadout);
     v.start();
   } catch (e) { console.warn('[bag-hero-3d] 장비 반영 실패', e); }
   return v;
@@ -1458,159 +1474,406 @@ function gearIconOf(gear) {
   return './assets/icons/amulet.png';
 }
 
+/* ══ 🎒 고딕 RPG 가방 UI (v49) — work/bag-ui-redesign 시안 100% 이식 ══════════════════════════════
+ *  좌: 성소 원형 오라 위 실시간 360° 3D 영웅 + 8부위 등급 발광 슬롯(실제 6부위 + 3D 자동 방패 + 미개방 부적)
+ *  중: 등급·부위 필터 칩 · 슬롯 미터 · 자동장착 / 하급 일괄 분해(+미리보기 카드) · 등급 테두리 24칸 격자
+ *  우: 등급 배너 · 메달리온 · 현재 장착 대비 스탯 증감(▲/▼/±0) · 특수 옵션 · 세트(활성/비활성) · 소켓 · 분해 가치 · 장착/분해/강화
+ *  기존 로직(장착·해제·강화·분해·자동장착·일괄판매·소켓/보석·창고·저장)은 data-dg-act 연결을 그대로 보존한다. */
+
+const BAG_GRADE_RANK = Object.freeze({ legendary: 0, rare: 1, common: 2 });
+const BAG_SLOT_RANK = Object.freeze({ weapon: 0, helmet: 1, armor: 2, gloves: 3, boots: 4, ring: 5 });
+const BAG_SLOT_GROUP = Object.freeze({ weapon: 'weapon', helmet: 'armor', armor: 'armor', gloves: 'armor', boots: 'armor', ring: 'accessory' });
+const BAG_GROUP_LABEL = [['all', '전체'], ['weapon', '무기'], ['armor', '방어구'], ['accessory', '장신구']];
+const BAG_GRADE_CHIP = [['all', '전체', null], ['common', '일반', '#9ba1a8'], ['rare', '희귀', '#4d93e6'], ['legendary', '전설', '#f0a23c']];
+const BAG_SLOT_ICON = Object.freeze({ weapon: 'sword', helmet: 'helm', armor: 'armor', gloves: 'gloves', ring: 'ring', boots: 'boots', shield: 'shield', amulet: 'amulet' });
+const BAG_ICON = Object.freeze({
+  bolt: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg>',
+  broom: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3l7 7M13 8l-9 9 3 3 9-9M8.5 12.5l3 3M4 20l2-2"/></svg>',
+  hammer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3l7 7-3 3-7-7 3-3zM11 8l-8 8 4 4 8-8M3 21l2-2"/></svg>',
+  sword: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 3.5 11 13M20.5 3.5l-3.2-.8-7.6 7.6 3.5 3.5 7.6-7.6-.3-2.7zM4 20l3.4-3.4M5.6 14.4l4 4"/></svg>',
+  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5c.6-3.4 2.7-5.2 5.5-5.2s4.9 1.8 5.5 5.2M16 5.2a3 3 0 0 1 0 5.8M17.2 14.6c1.8.5 3 2.2 3.4 4.9"/></svg>',
+  banner: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 2.5 20 5.5v6.2c0 4.4-3.2 7.9-8 9.8-4.8-1.9-8-5.4-8-9.8V5.5l8-3zM12 7v6M9.5 9.5h5"/></svg>',
+  anvil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h12c0 3-1 5-3 6h3l1 4H8l1-4h3c-3 0-6-1-9-4V8zM9 21h7"/></svg>',
+  compass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2z"/></svg>',
+  book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5c2.8-1 5.4-1 8 .5 2.6-1.5 5.2-1.5 8-.5v13c-2.8-1-5.4-1-8 .5-2.6-1.5-5.2-1.5-8-.5v-13zM12 6v13"/></svg>',
+  coin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 7 3.2 5-3.2 5-3.2-5L12 7z"/></svg>',
+  gem: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12l4 5-10 11L2 9l4-5zM2 9h20M9 4 7 9l5 11 5-11-2-5"/></svg>',
+  sort: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16M7 20l-3-4M7 20l3-4M17 20V4M17 4l-3 4M17 4l3 4"/></svg>',
+  star4: '<svg class="star" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.5c.8 5.5 3.2 8.2 9.5 10.5-6.3 2.3-8.7 5-9.5 10.5-.8-5.5-3.2-8.2-9.5-10.5C8.8 9.7 11.2 7 12 1.5z"/></svg>',
+});
+const BAG_TAB_ICON = Object.freeze({ equip: 'sword', allies: 'users', guild: 'banner', craft: 'anvil', adventure: 'compass', story: 'book' });
+const BAG_GRADE_KEY = { common: 'common', rare: 'rare', legendary: 'legendary' };
+
+/** 고딕 SVG defs(그라디언트·필리그리·문장) — 가방 드로어 안에 1회만 넣는다. */
+function bagGothicDefs() {
+  return `<svg class="gbag-defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="gbag-gr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe9b8"/><stop offset=".5" stop-color="#d9b56e"/><stop offset="1" stop-color="#8a6a30"/></linearGradient>
+      <linearGradient id="gbag-gr2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#8a6a30"/><stop offset=".5" stop-color="#f4d894"/><stop offset="1" stop-color="#8a6a30"/></linearGradient>
+      <linearGradient id="gbag-flame" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#c9973f"/><stop offset="1" stop-color="#ffe6a8"/></linearGradient>
+      <filter id="gbag-soft"><feGaussianBlur stdDeviation="1.1"/></filter>
+      <symbol id="gbag-crest" viewBox="0 0 48 52">
+        <path d="M24 2 44 8v18c0 11-8.5 19.5-20 24C12.5 45.5 4 37 4 26V8L24 2z" fill="none" stroke="url(#gbag-gr)" stroke-width="2"/>
+        <path d="M24 7 39 11.5V26c0 8.8-6.6 15.6-15 19.4C15.6 41.6 9 34.8 9 26V11.5L24 7z" fill="rgba(30,22,12,.75)" stroke="rgba(244,216,148,.4)" stroke-width=".8"/>
+        <path d="M24 12c3.6 4.4 6.2 7.2 6.2 11.4 0 3.6-2.6 6-6.2 6s-6.2-2.4-6.2-6C17.8 19.2 20.4 16.4 24 12z" fill="url(#gbag-flame)"/>
+        <path d="M24 18.5c1.6 2 2.6 3.4 2.6 5.2 0 1.6-1.1 2.7-2.6 2.7s-2.6-1.1-2.6-2.7c0-1.8 1-3.2 2.6-5.2z" fill="#fff4d0"/>
+        <path d="M13 34l11 5 11-5M13 38l11 5 11-5" fill="none" stroke="url(#gbag-gr)" stroke-width="1.4" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="gbag-filigree" viewBox="0 0 56 56">
+        <path d="M3 30V12c0-5 4-9 9-9h18" fill="none" stroke="url(#gbag-gr2)" stroke-width="2" stroke-linecap="round"/>
+        <path d="M8 32V15c0-3.4 2.6-6 6-6h17" fill="none" stroke="rgba(244,216,148,.45)" stroke-width="1"/>
+        <path d="M14 14c5 0 9 3 10 8M14 14c0 5 3 9 8 10" fill="none" stroke="url(#gbag-gr2)" stroke-width="1.4" stroke-linecap="round"/>
+        <circle cx="25" cy="23" r="2.2" fill="url(#gbag-gr2)"/>
+        <circle cx="3.2" cy="30" r="2.6" fill="url(#gbag-gr2)"/>
+        <path d="M30 3c5 2 9 1 12-2M3 30c2 5 1 9-2 12" fill="none" stroke="rgba(244,216,148,.6)" stroke-width="1.2" stroke-linecap="round"/>
+      </symbol>
+    </defs>
+  </svg>`;
+}
+
+function bagAuraSvg() {
+  const cx = 210; const cy = 210;
+  let ticks = '';
+  for (let i = 0; i < 72; i += 1) {
+    const a = (i / 72) * Math.PI * 2;
+    const major = i % 6 === 0;
+    const r1 = major ? 146 : 157; const r2 = 167;
+    ticks += `<line x1="${(cx + Math.cos(a) * r1).toFixed(1)}" y1="${(cy + Math.sin(a) * r1).toFixed(1)}" x2="${(cx + Math.cos(a) * r2).toFixed(1)}" y2="${(cy + Math.sin(a) * r2).toFixed(1)}" stroke="${major ? 'rgba(255,226,170,.85)' : 'rgba(255,214,140,.38)'}" stroke-width="${major ? 1.8 : 1}"/>`;
+  }
+  let runes = '';
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+    const x = cx + Math.cos(a) * 162; const y = cy + Math.sin(a) * 162;
+    runes += `<rect x="-4" y="-4" width="8" height="8" fill="${i % 2 ? '#ffe6b0' : 'rgba(255,214,140,.4)'}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${i * 45 + 45}) rotate(45)"/>`;
+  }
+  const arc = (r, a0, a1) => {
+    const x0 = cx + Math.cos(a0) * r; const y0 = cy + Math.sin(a0) * r;
+    const x1 = cx + Math.cos(a1) * r; const y1 = cy + Math.sin(a1) * r;
+    const large = (a1 - a0) > Math.PI ? 1 : 0;
+    return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  };
+  return `<svg viewBox="0 0 420 420" class="gbag-aura-svg" aria-hidden="true">
+    <circle cx="210" cy="210" r="200" fill="none" stroke="rgba(255,214,140,.30)" stroke-width="1"/>
+    <circle cx="210" cy="210" r="186" fill="none" stroke="rgba(255,224,160,.50)" stroke-width="1.2" stroke-dasharray="2 7"/>
+    <circle cx="210" cy="210" r="162" fill="none" stroke="rgba(255,220,150,.66)" stroke-width="1.8"/>
+    <circle cx="210" cy="210" r="152" fill="none" stroke="rgba(255,230,180,.26)" stroke-width="7" stroke-dasharray="18 46"/>
+    <circle cx="210" cy="210" r="128" fill="none" stroke="rgba(255,220,160,.42)" stroke-width="1" stroke-dasharray="1 5"/>
+    <circle cx="210" cy="210" r="106" fill="none" stroke="rgba(255,228,170,.66)" stroke-width="1.3"/>
+    <g>${ticks}</g><g>${runes}</g>
+    <path d="${arc(162, -2.55, -1.35)}" fill="none" stroke="#ffe7b4" stroke-width="2.6" stroke-linecap="round" filter="url(#gbag-soft)"/>
+    <path d="${arc(162, 0.55, 1.2)}" fill="none" stroke="#ffd07a" stroke-width="2" stroke-linecap="round" filter="url(#gbag-soft)" opacity=".85"/>
+    <path d="${arc(106, 0.25, 1.15)}" fill="none" stroke="#ffe7b4" stroke-width="1.8" stroke-linecap="round" filter="url(#gbag-soft)" opacity=".7"/>
+  </svg>`;
+}
+
+function bagEmbersHtml() {
+  let seed = 20261221;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  let out = '';
+  for (let i = 0; i < 26; i += 1) {
+    const left = 12 + rnd() * 76; const top = 18 + rnd() * 68; const sz = 1.4 + rnd() * 2.2; const op = (0.25 + rnd() * 0.6).toFixed(2);
+    out += `<i class="ember" style="left:${left.toFixed(1)}%;top:${top.toFixed(1)}%;width:${sz.toFixed(1)}px;height:${sz.toFixed(1)}px;opacity:${op}"></i>`;
+  }
+  return out;
+}
+
+/** 소켓/룬 점 표시(가방 셀 'runes' · 슬롯 판 'gem'). */
+function bagSocketDots(inst, kind) {
+  if (!inst) return '';
+  let arr = null;
+  if (Array.isArray(inst.sockets) && inst.sockets.length) arr = inst.sockets.map((g) => !!g);
+  else if (Array.isArray(inst.runes) && inst.runes.length) arr = inst.runes.map(() => true);
+  else if (inst.socketCount) arr = Array.from({ length: Math.min(2, inst.socketCount) }, () => false);
+  if (!arr) return '';
+  return `<span class="${kind === 'runes' ? 'runes' : 'gem'}">${arr.map((on) => `<i class="${on ? '' : 'off'}"></i>`).join('')}</span>`;
+}
+
 function equipTab(st, dg) {
-  // Batch 5 — 가방 UI 개편: [장착 슬롯 + 아이콘 격자 그리드] 좌측 / [고정 상세·비교 패널] 우측 (모바일 가로 2단)
   const ps = Rules.playerStats(st);
   const dgs = Rules.equippedGearStats(dg);
-  const inv = dg.inventory || [];
+  const inv = Array.isArray(dg.inventory) ? dg.inventory : [];
   const byUid = new Map(inv.map((it) => [it.uid, it]));
-  const slotBtn = (slot) => {
-    const uid = dg.equipped[slot];
-    const inst = uid ? byUid.get(uid) : null;
-    const item = inst ? Rules.gearOfInstance(inst) : null;
-    return `<button type="button" class="dg-eq-slot eq-${slot} ${item ? 'grade-' + item.grade : 'empty'}" data-dg-act="${item ? 'select' : 'none'}" data-uid="${uid || ''}" title="${item ? esc(item.name) + (inst && inst.lv ? ' +' + inst.lv : '') : SLOT_LABEL[slot]}">
-      <span class="dg-eq-ico">${item ? `<img src="${gearIconOf(item)}" alt="">` : SLOT_ICON[slot]}</span>
-      <b>${item ? esc(item.name) + (inst && inst.lv ? ' +' + inst.lv : '') : SLOT_LABEL[slot]}</b>
-      <i>${item ? GRADE_LABEL[item.grade] : '빈 슬롯'}</i>
-    </button>`;
-  };
   const heroCls = Rules.heroClassOf(st);
-  const heroG = Rules.heroGenderOf(st) === 'F' ? '-f' : '';
-  const curArmorGrade = (() => { const aUid = dg.equipped.armor || dg.equipped.weapon; const ai = aUid ? byUid.get(aUid) : null; const ag = ai ? Rules.gearOfInstance(ai) : null; return ag ? ag.grade : 'common'; })();
-  const cells = [];
-  for (let i = 0; i < 24; i++) {
-    const inst = inv[i];
-    if (!inst) { cells.push('<span class="dg-inv-cell empty"></span>'); continue; }
-    const item = Rules.gearOfInstance(inst);
-    if (!item) { cells.push('<span class="dg-inv-cell empty"></span>'); continue; }
-    const eq = Rules.isEquippedUid(dg, inst.uid);
-    const lvTag = inst.lv ? `<em>+${inst.lv}</em>` : '';
-    const runeDots = Array.isArray(inst.runes) && inst.runes.length ? `<u class="dg-cell-runes">${inst.runes.map(() => '●').join('')}</u>` : (inst.socketCount ? `<u class="dg-cell-runes dim">${'○'.repeat(Math.min(2, inst.socketCount))}</u>` : '');
-    const dispName = inst.noviceName || item.name;
-    cells.push(`<button type="button" class="dg-inv-cell grade-${item.grade} ${eq ? 'is-eq' : ''} ${drawer.selUid === inst.uid ? 'sel' : ''}" data-dg-act="select" data-uid="${inst.uid}" data-novice="${inst.novice ? '1' : '0'}" title="${esc(dispName)}${inst.lv ? ' +' + inst.lv : ''}">
-      <span class="dg-cell-ico"><img src="${gearIconOf(item)}" alt=""></span>${lvTag}${runeDots}${eq ? '<i>E</i>' : ''}</button>`);
+  const heroInfo = Rules.HERO_CLASSES[heroCls] || { name: '전사' };
+  const heroName = (st.rpg && st.rpg.heroName) || '아셀';
+  const heroG = Rules.heroGenderOf(st) === 'F';
+  const gradeFilter = drawer.gradeFilter || 'all';
+  const slotFilter = drawer.slotFilter || 'all';
+  const items = inv.map((inst) => { const g = Rules.gearOfInstance(inst); return g ? { inst, g } : null; }).filter(Boolean);
+  const gKey = (g) => normalizeGrade(g && g.grade);
+
+  /* ── 배열된 장비(슬롯 판·방패 표시용) ── */
+  const gearMap = {};
+  const gearSummary = {};
+  for (const slot of SLOT_ORDER) {
+    const uid = dg.equipped ? dg.equipped[slot] : null;
+    const inst = uid ? byUid.get(uid) : null;
+    const g = inst ? Rules.gearOfInstance(inst) : null;
+    gearMap[slot] = g ? { g, inst } : null;
+    gearSummary[slot] = g ? { id: g.id, grade: gKey(g), name: (inst && inst.noviceName) || g.name, en: g.en || '', lv: (inst && inst.lv) || 0 } : null;
   }
-  const matTxt = Object.entries(dg.materials || {}).filter(([, n]) => n > 0).map(([k, n]) => (Rules.MATERIAL_LABEL[k] || k) + ' ' + n).join(' · ');
-  const bulky = inv.some((it) => { const g = Rules.gearOfInstance(it); return g && g.grade !== 'legendary' && !Rules.isEquippedUid(dg, it.uid); });
-  const hasGearInv = inv.some((it) => !!Rules.gearOfInstance(it));
-  let detail = '<div class="dg-bag-empty"><b>장비를 선택하세요</b><p>가방 격자의 아이템을 탭하면 오른쪽에 <em>현재 장착 장비와 나란한 비교</em>와 <em>[장착]·[판매]·[창고 보관]</em> 버튼이 표시됩니다.</p></div>';
+  const equippedCount = SLOT_ORDER.filter((sl) => !!gearMap[sl]).length;
+  const curArmorGrade = (() => { const g = gearMap.armor ? gearMap.armor.g : (gearMap.weapon ? gearMap.weapon.g : null); return g ? g.grade : 'common'; })();
+
+  /* ── 슬롯 판(옥타곤 금속판) ── */
+  const slotPlate = (slot) => {
+    const info = gearMap[slot];
+    if (!info) {
+      return `<button type="button" class="dg-eq-slot gbag-slot gbag-empty empty" data-dg-act="none" data-slot="${slot}" title="${SLOT_LABEL[slot]} — 빈 슬롯">
+        <span class="plate"><span class="plate-in"><img src="./assets/icons/${BAG_SLOT_ICON[slot]}.png" alt=""></span></span>
+        <span class="lbl">${SLOT_LABEL[slot]}</span></button>`;
+    }
+    const { g, inst } = info;
+    const gr = gKey(g);
+    const lv = inst.lv ? `<span class="lv">+${inst.lv}</span>` : '';
+    return `<button type="button" class="dg-eq-slot gbag-slot g-${gr} grade-${g.grade}" data-dg-act="select" data-uid="${inst.uid}" title="${esc((inst.noviceName || g.name))}${inst.lv ? ' +' + inst.lv : ''} — ${GRADE_LABEL[g.grade]} · ${SLOT_LABEL[slot]}">
+      <span class="plate"><span class="plate-in"><img src="${gearIconOf(g)}" alt="">${lv}${bagSocketDots(inst, 'gem')}</span></span>
+      <span class="lbl"><b>${SLOT_LABEL[slot]}</b> · <span class="gc-${gr}">${GRADE_LABEL[g.grade]}</span></span></button>`;
+  };
+  const sh = shieldStyleOf(gearSummary, heroCls);
+  const shGr = normalizeGrade(sh.grade);
+  const shieldPlate = sh.active && heroCls === 'warrior'
+    ? `<div class="dg-eq-slot gbag-slot gbag-auto g-${shGr}" title="${esc(sh.name)} — 직업·등급 연동 3D 자동 방패(장착 조작 없음)">
+        <span class="plate"><span class="plate-in"><img src="./assets/icons/shield.png" alt=""></span></span>
+        <span class="lbl"><b>방패</b> · <span class="gc-${shGr}">${GRADE_LABEL[sh.grade] || '일반'}</span></span></div>`
+    : `<div class="dg-eq-slot gbag-slot gbag-locked empty" title="방패 — 이 직업은 방패를 들지 않습니다">
+        <span class="plate"><span class="plate-in"><img src="./assets/icons/shield.png" alt=""></span></span>
+        <span class="lbl">방패</span></div>`;
+  const amuletPlate = `<div class="dg-eq-slot gbag-slot gbag-locked empty" title="부적 — 아직 개방되지 않은 슬롯">
+      <span class="plate"><span class="plate-in"><img src="./assets/icons/amulet.png" alt=""></span></span>
+      <span class="lbl">부적</span></div>`;
+
+  /* ── 필터 칩(등급·부위)과 개수 ── */
+  const gradeCounts = { all: items.length, common: 0, rare: 0, legendary: 0 };
+  for (const { g } of items) gradeCounts[gKey(g)] += 1;
+  const groupCounts = { all: items.length, weapon: 0, armor: 0, accessory: 0 };
+  for (const { g } of items) groupCounts[BAG_SLOT_GROUP[g.slot] || 'armor'] += 1;
+  const gradeChips = BAG_GRADE_CHIP.filter(([id]) => id === 'all' || gradeCounts[id] > 0)
+    .map(([id, label, color]) => `<button type="button" class="fchip${gradeFilter === id ? ' on' : ''}" data-dg-act="bag-filter-grade" data-grade="${id}"${color ? ` style="--c:${color}"` : ''}>${color ? '<span class="dot"></span>' : ''}${label} <i>${gradeCounts[id]}</i></button>`).join('');
+  const groupChips = BAG_GROUP_LABEL.filter(([id]) => id === 'all' || groupCounts[id] > 0)
+    .map(([id, label]) => `<button type="button" class="fchip${slotFilter === id ? ' on' : ''}" data-dg-act="bag-filter-slot" data-slot="${id}">${label} <i>${groupCounts[id]}</i></button>`).join('');
+
+  /* ── 24칸 격자(필터·등급순 정렬 · 남는 칸은 빈 칸) ── */
+  const shown = items
+    .filter(({ g }) => (gradeFilter === 'all' || gKey(g) === gradeFilter) && (slotFilter === 'all' || (BAG_SLOT_GROUP[g.slot] || 'armor') === slotFilter))
+    .sort((a, b) => (BAG_GRADE_RANK[gKey(a.g)] - BAG_GRADE_RANK[gKey(b.g)]) || ((BAG_SLOT_RANK[a.g.slot] == null ? 9 : BAG_SLOT_RANK[a.g.slot]) - (BAG_SLOT_RANK[b.g.slot] == null ? 9 : BAG_SLOT_RANK[b.g.slot])) || ((b.inst.lv || 0) - (a.inst.lv || 0)));
+  const cellHtml = ({ inst, g }) => {
+    const gr = gKey(g);
+    const eq = Rules.isEquippedUid(dg, inst.uid);
+    const sel = drawer.selUid === inst.uid;
+    const dispName = inst.noviceName || g.name;
+    return `<button type="button" class="dg-inv-cell g-${gr} grade-${g.grade}${eq ? ' is-eq' : ''}${sel ? ' sel' : ''}" data-dg-act="select" data-uid="${inst.uid}" data-novice="${inst.novice ? '1' : '0'}" title="${esc(dispName)}${inst.lv ? ' +' + inst.lv : ''} · ${GRADE_LABEL[g.grade] || ''} ${SLOT_LABEL[g.slot] || ''}">
+      <span class="cplate"></span><span class="cin"><img src="${gearIconOf(g)}" alt="">${inst.lv ? `<em class="lv">+${inst.lv}</em>` : ''}${bagSocketDots(inst, 'runes')}${eq ? '<i class="eqb">E</i>' : ''}${inst.novice ? '<i class="novb">N</i>' : ''}</span></button>`;
+  };
+  const emptyCell = '<span class="dg-inv-cell empty"><span class="cplate"></span><span class="cin"><i class="corner-mark"></i></span></span>';
+  const cellList = shown.map(cellHtml);
+  while (cellList.length < 24) cellList.push(emptyCell);
+  const shownNote = (gradeFilter !== 'all' || slotFilter !== 'all') ? `<em class="gbag-shownnote">필터 결과 ${shown.length}점</em>` : '';
+
+  /* ── 하급 일괄 분해 미리보기(기존 bulkSellCommon 과 같은 기준: 미장착 · 비전설) ── */
+  const hasGearInv = items.length > 0;
+  let bulkN = 0; let bulkSilver = 0; let bulkStones = 0;
+  for (const { inst, g } of items) {
+    if (Rules.isEquippedUid(dg, inst.uid)) continue;
+    if (g.grade === 'legendary') continue;
+    const sv = Rules.salvageValue(g);
+    bulkN += 1; bulkSilver += sv.silver || 0; bulkStones += sv.stones || 0;
+  }
+  const bulky = bulkN > 0;
+  const slotPct = Math.max(0, Math.min(100, Math.round((inv.length / 24) * 100)));
+  const meterCls = slotPct >= 100 ? 'over' : (slotPct >= 75 ? 'warn' : '');
+
+  /* ── 오른쪽: 상세·비교 패널 ── */
+  let detail = `<div class="dg-bag-empty gbag-empty"><b>장비를 선택하세요</b><p>가방 격자의 아이템을 탭하면 오른쪽에 <em>현재 장착 장비와 나란한 비교</em>와 <em>[장착]·[분해]</em> 버튼이 표시됩니다.</p></div>`;
   if (drawer.selUid) {
     const inst = byUid.get(drawer.selUid);
     const cmp = Rules.compareWithEquipped(dg, drawer.selUid);
     if (cmp) {
+      const candG = gKey(cmp.candidate);
       const eqd = Rules.isEquippedUid(dg, drawer.selUid);
       const curUid = dg.equipped[cmp.slot];
       const curInst = curUid ? byUid.get(curUid) : null;
       const curItem = curInst ? Rules.gearOfInstance(curInst) : null;
       const curStats = curItem ? Rules.gearStatsAtLevel(curItem, curInst.lv || 0) : {};
       const candStats = Rules.gearStatsAtLevel(cmp.candidate, cmp.lv || 0);
-      // Batch 6 #146(Z2) — 공용 playerStats 복제 상태로 장착 전/후를 계산(룬·세트·시너지 포함), 점수만으로 자동 장착하지 않는다.
       const b6cmp = !eqd ? GuildModules.b6CompareEquip(st, drawer.selUid, Rules.playerStats, Rules.gearOfInstance) : null;
       const useB6 = !!(b6cmp && b6cmp.ok);
       const STAT_ROWS = useB6
         ? [['atk', '공격력'], ['def', '방어력'], ['maxHp', '생명력'], ['maxMp', '마나'], ['crit', '치명타'], ['moveSpeed', '이동']]
         : [['atk', '공격력'], ['def', '방어력'], ['hp', '생명력'], ['mp', '마나'], ['crit', '치명타'], ['speed', '이동']];
-      const diffRows = STAT_ROWS.map(([k, label]) => {
-        let a, b;
+      const fmtVal = (k, v) => (k === 'crit' ? Math.round(v * 100) + '%' : String(Math.round(v * 100) / 100));
+      const rowsData = [];
+      for (const [k, label] of STAT_ROWS) {
+        let a; let b;
         if (useB6) { a = Number(b6cmp.before[k]) || 0; b = Number(b6cmp.after[k]) || 0; }
         else { a = curItem ? (Number(curStats[k]) || 0) : 0; b = Number(candStats[k]) || 0; }
+        if (!a && !b) continue;
         const d = Math.round((b - a) * 1000) / 1000;
-        if (!a && !b) return '';
-        const fmt = (v) => k === 'crit' ? Math.round(v * 100) + '%' : String(Math.round(v * 100) / 100);
-        const arrow = d > 0 ? `<span class="up">▲ +${fmt(Math.abs(d))}</span>` : d < 0 ? `<span class="down">▼ −${fmt(Math.abs(d))}</span>` : '<span class="dim">±0</span>';
-        return `<li class="dg-cmp-row"><em>${label}</em><span class="dg-cmp-cur">${curItem || useB6 ? fmt(a) : '—'}</span><span class="dg-cmp-new">${fmt(b)}</span>${arrow}</li>`;
-      }).filter(Boolean).join('');
+        rowsData.push({ k, label, a, b, d, cls: d > 0 ? 'up' : (d < 0 ? 'dn' : 'eq'), txt: d > 0 ? `▲ +${fmtVal(k, Math.abs(d))}` : (d < 0 ? `▼ −${fmtVal(k, Math.abs(d))}` : '±0') });
+      }
+      const diffRows = rowsData.map((r) => `<div class="dg-srow dg-cmp-row ${r.d !== 0 ? 'key' : ''}"><span class="sl">${r.label}</span><span class="so dg-cmp-cur">${curItem || useB6 ? fmtVal(r.k, r.a) : '—'}</span><span class="sn dg-cmp-new">${fmtVal(r.k, r.b)}</span><span class="sd"><span class="delta ${r.cls}">${r.txt}</span></span></div>`).join('');
+      // 대표 스탯(가장 눈에 띄는 변화 — 없으면 첫 행)
+      const prio = ['atk', 'def', 'hp', 'maxHp', 'mp', 'maxMp', 'crit', 'speed', 'moveSpeed'];
+      const keyRow = rowsData.slice().sort((a, b) => (Math.abs(b.d) - Math.abs(a.d)) || (prio.indexOf(a.k) - prio.indexOf(b.k)))[0] || null;
+      const keyRowByPrio = rowsData.find((r) => r.d !== 0 && prio.indexOf(r.k) <= 3) || keyRow;
       const sv = Rules.salvageValue(cmp.candidate);
       const quote = Rules.enhanceQuote(st, drawer.selUid);
-      // 핫픽스(가방 모바일 컴팩트) — 강화 버튼을 두 줄(제목 + 성공률/비용)로 나눠 좁은 패널에서도 잘리지 않게 한다.
       const enhSub = quote.cost ? `성공률 ${Math.round(quote.rate * 100)}% · 은화 ${quote.cost.silver} · 강화석/철 ${quote.cost.iron_scrap}${quote.cost.salt_shard ? ' · 소금 파편 ' + quote.cost.salt_shard : ''}` : '';
-      const enhTxt = quote.cost ? `강화 +${quote.level} → +${quote.level + 1} (${enhSub})` : '최대 강화';
       const enhBtn = quote.level < Rules.MAX_ENHANCE
-        ? `<button type="button" class="dg-btn primary dg-enh-btn" data-dg-act="enhance" data-uid="${drawer.selUid}" ${quote.ok ? '' : 'disabled'} title="${esc((quote.reason ? quote.reason + ' — ' : '') + enhTxt)}"><span class="dg-enh-main">⚒ 강화 +${quote.level} → +${quote.level + 1}</span><span class="dg-enh-sub">${esc(enhSub)}</span></button>${quote.ok ? '' : `<em class="dg-fine">${esc(quote.reason || '')}</em>`}`
-        : '<em class="dg-fine">최대 강화(+10)에 도달했습니다.</em>';
+        ? `<button type="button" class="dg-btn primary dg-enh-btn gbag-enh gbag-enh-btn" data-dg-act="enhance" data-uid="${drawer.selUid}" ${quote.ok ? '' : 'disabled'} title="${esc((quote.reason ? quote.reason + ' — ' : '') + '강화 +' + quote.level + ' → +' + (quote.level + 1) + ' (' + enhSub + ')')}">${BAG_ICON.hammer}<span class="dg-enh-main">강화 +${quote.level} → +${quote.level + 1}</span><span class="dg-enh-sub">${esc(enhSub)}</span></button>${quote.ok ? '' : `<em class="dg-fine gbag-enhwhy">${esc(quote.reason || '')}</em>`}`
+        : '<em class="dg-fine gbag-enhwhy">최대 강화(+10)에 도달했습니다.</em>';
+
+      /* 특수 옵션 — 오브·접사·룬·소켓·인챈트 */
       const specials = [];
-      if (inst && inst.orbs) { const ov = GuildModules.orbViewOf(inst); if (ov && ov.mods.length) specials.push('<b>오브 속성</b> ' + esc(ov.mods.map((m) => (ORB_MOD_LABEL[m.stat] || m.stat) + ' +' + (m.stat === 'critChance' ? m.value + '%' : m.value)).join(' · '))); }
-      if (inst && Array.isArray(inst.affixes) && inst.affixes.length) specials.push('<b>접사</b> ' + esc(inst.affixes.map((a) => (a.label || '') + ' ' + (a.stat === 'crit' ? Math.round(a.value * 100) + '%' : a.value)).join(' · ')));
-      if (inst && Array.isArray(inst.runes) && inst.runes.length) specials.push('<b>룬</b> ' + esc(inst.runes.join(' · ')) + (inst.runewordId ? ' <i>(' + esc(inst.runewordId) + ')</i>' : ''));
-      if (inst && inst.socketCount) specials.push('<b>소켓</b> ' + (inst.sockets && inst.sockets.length ? inst.sockets.map((g) => esc(g ? ((Rules.MUSE.Legendary.getGem(g) || {}).name || g) : '빈 소켓')).join(' · ') : inst.socketCount + '칸'));
-      if (inst && inst.enchantLevel) specials.push('<b>인챈트</b> +' + inst.enchantLevel);
-      const specialHtml = specials.length ? `<ul class="dg-cmp-special">${specials.map((x) => `<li>${x}</li>`).join('')}</ul>` : '';
-      const curSpecial = curItem ? `<div class="dg-cmp-side cur"><span>현재 장착</span><b class="grade-${curItem.grade}"><img class="dg-cmp-ico" src="${gearIconOf(curItem)}" alt="">${esc(curItem.name)}${curInst && curInst.lv ? ' +' + curInst.lv : ''}</b><em>${statText(curStats) || '옵션 없음'}</em></div>` : '<div class="dg-cmp-side cur empty"><span>현재 장착</span><b>없음</b><em>빈 슬롯</em></div>';
-      // Batch 5 — Dot #147 보완: compareWithEquipped는 개별 장비의 기본 스탯 점수만 비교한다(룬·오브·세트·보석 효과 제외).
-      //   공용 playerStats 기반 실제 착용 전후 비교로 바꾸기 전에는 라벨에 기준을 그대로 드러낸다.
-      const recBadge = eqd ? '' : (useB6
-        ? (b6cmp.label ? `<span class="dg-reco ${b6cmp.deltaScore < 0 ? 'down' : ''}" title="공용 playerStats 로 장착 전/후를 계산한 실제 스탯 비교(룬·세트·시너지 포함) · 전투력 점수는 Z2 item_compare_score">${esc(b6cmp.label)}</span>` : '')
-        : ((cmp.score > 0 || (!curItem && cmp.candidate)) ? `<span class="dg-reco" title="룬·오브·세트 효과를 뺀 기본 장비 스탯 점수 비교입니다">▲ 기본 장비 점수 기준 추천 · 종합 +${Math.max(1, Math.round(Math.abs(cmp.score)))}점</span>` : (cmp.score < 0 ? '<span class="dg-reco down" title="룬·오브·세트 효과를 뺀 기본 장비 스탯 점수 비교입니다">▼ 기본 장비 점수 기준 현 장비가 더 좋음</span>' : '')));
-      let legendHtml = '';
-      if (inst && inst.rarity) {
-        const L = Rules.MUSE.Legendary;
-        const rarity = L.getRarity(inst.rarity);
-        const set = inst.setId ? L.getSet(inst.setId) : null;
-        const socketBtns = (inst.sockets || []).map((g, idx) => g
-          ? `<button type="button" class="dg-btn ghost" data-dg-act="extract-gem" data-uid="${inst.uid}" data-idx="${idx}">${esc((L.getGem(g) || {}).name || g)} 추출</button>`
-          : `<em class="dg-fine">빈 소켓 ${idx + 1}</em>`).join(' ');
-        const gemBtns = Object.entries(dg.gems || {}).filter(([, n]) => n > 0).map(([gemId, n]) => {
-          const gem = L.getGem(gemId);
-          return `<button type="button" class="dg-btn ghost" data-dg-act="socket-gem" data-uid="${inst.uid}" data-gem="${gemId}">${esc(gem ? gem.name : gemId)} ×${n} 장착</button>`;
-        }).join(' ');
-        legendHtml = `<div class="dg-id-lore"><em>${esc(rarity ? rarity.name : '')} · ${esc((L.getTemplate(inst.itemId) || {}).name || '')}</em>
-          ${set ? `<span>세트 ${esc(set.name)}: ${esc(set.desc2)} / ${esc(set.desc4)}</span>` : ''}
-          <div class="dg-id-sockets">소켓: ${socketBtns || '없음'} ${gemBtns}</div></div>`;
+      if (inst && inst.orbs) { const ov = GuildModules.orbViewOf(inst); if (ov && ov.mods.length) specials.push('<b>오브 속성</b> — ' + esc(ov.mods.map((m) => (ORB_MOD_LABEL[m.stat] || m.stat) + ' +' + (m.stat === 'critChance' ? m.value + '%' : m.value)).join(' · '))); }
+      if (inst && Array.isArray(inst.affixes) && inst.affixes.length) specials.push('<b>접사</b> — ' + esc(inst.affixes.map((a) => (a.label || '') + ' ' + (a.stat === 'crit' ? Math.round(a.value * 100) + '%' : a.value)).join(' · ')));
+      if (inst && Array.isArray(inst.runes) && inst.runes.length) specials.push('<b>룬</b> — ' + esc(inst.runes.join(' · ')) + (inst.runewordId ? ' <i>(' + esc(inst.runewordId) + ')</i>' : ''));
+      if (inst && inst.enchantLevel) specials.push('<b>인챈트</b> — +' + inst.enchantLevel);
+      const specialHtml = specials.length
+        ? `<div class="orn-div"><i class="dia"></i><span>특수 옵션</span><i class="dia"></i></div><div class="gbag-tipsec">${specials.map((x) => `<div class="opt">${BAG_ICON.star4}<span>${x}</span></div>`).join('')}</div>`
+        : '';
+
+      /* 세트 · 소켓 */
+      const L = Rules.MUSE.Legendary;
+      const instRarity = inst && inst.rarity ? L.getRarity(inst.rarity) : null;
+      const setDef = inst && inst.setId ? L.getSet(inst.setId) : null;
+      const sockList = Array.isArray(inst && inst.sockets) ? inst.sockets : [];
+      const socketBtns = sockList.map((gid, idx) => (gid
+        ? `<button type="button" class="dg-btn ghost gbag-sockbtn" data-dg-act="extract-gem" data-uid="${inst.uid}" data-idx="${idx}">${esc((L.getGem(gid) || {}).name || gid)} 추출</button>`
+        : `<em class="dg-fine gbag-sockempty">빈 소켓 ${idx + 1}</em>`)).join(' ');
+      const gemBtns = Object.entries(dg.gems || {}).filter(([, n]) => n > 0).map(([gemId, n]) => {
+        const gem = L.getGem(gemId);
+        return `<button type="button" class="dg-btn ghost gbag-sockbtn" data-dg-act="socket-gem" data-uid="${inst.uid}" data-gem="${gemId}">${esc(gem ? gem.name : gemId)} ×${n} 장착</button>`;
+      }).join(' ');
+      let setBoxHtml = '';
+      let setCount = 0;
+      if (setDef) {
+        const eqSetSlots = new Set();
+        for (const sl of SLOT_ORDER) { const u = dg.equipped[sl]; const ii = u ? byUid.get(u) : null; if (ii && ii.setId === setDef.id) eqSetSlots.add(sl); }
+        setCount = eqSetSlots.size;
+        const tpls = (L.ITEM_TEMPLATES || []).filter((t) => t.setId === setDef.id);
+        const slotOfTpl = { weapon: 'weapon', helm: 'helmet', armor: 'armor', gloves: 'gloves', boots: 'boots', ring: 'ring', amulet: 'ring' };
+        const pieceHtml = tpls.map((t) => {
+          const on = (inst && inst.itemId === t.id) || eqSetSlots.has(slotOfTpl[t.slot]);
+          return `<span class="piece${on ? ' on' : ''}"><i></i>${esc(t.name)}</span>`;
+        }).join('');
+        setBoxHtml = `<div class="orn-div"><i class="dia"></i><span>세트 · 소켓</span><i class="dia"></i></div>
+        <div class="gbag-tipsec"><div class="setbox">
+          <div class="shead"><b>${esc(setDef.name)}</b><em>${setCount} / 4 세트</em></div>
+          <div class="pieces">${pieceHtml}</div>
+          <div class="setbonus${setCount >= 2 ? ' on' : ''}"><span class="n">2세트</span><span>${esc(setDef.desc2 || '')}</span></div>
+          <div class="setbonus${setCount >= 4 ? ' on' : ''}"><span class="n">4세트</span><span>${esc(setDef.desc4 || '')}</span></div>
+        </div></div>`;
       }
-      const vaultBtn = cmp.candidate.grade === 'legendary' && !eqd ? `<button type="button" class="dg-btn ghost" data-dg-act="vault-deposit" data-uid="${drawer.selUid}" title="창고 보관 — 마을 창고로 옮깁니다">🧰 보관</button>` : '';
-      // 핫픽스(가방 모달 모바일) — 현재 장착 중인 장비는 같은 카드 2장 비교("현재 장착" vs "선택한 장비")를 빼고 스탯 요약만 컴팩트하게 보여 준다.
-      //   미장착 장비만 현재 장착 vs 선택 비교 카드 + 스탯 변화 표를 보여 준다.
-      const cmpBlock = eqd
-        ? `<div class="dg-id-diff dg-id-self"><em>현재 장착 중</em><span class="eq">${esc(SLOT_LABEL[cmp.candidate.slot] || '')}${cmp.lv ? ' · 강화 +' + cmp.lv : ''}${cmp.candidate.grade === 'legendary' ? ' · 전설' : ''}</span></div>`
-        : `<div class="dg-cmp-cols">${curSpecial}<div class="dg-cmp-side new"><span>선택한 장비</span><b class="grade-${cmp.candidate.grade}"><img class="dg-cmp-ico" src="${gearIconOf(cmp.candidate)}" alt="">${esc(cmp.candidate.name)}${cmp.lv ? ' +' + cmp.lv : ''}</b><em>${statText(candStats) || '옵션 없음'}</em></div></div>
-        <div class="dg-id-diff"><em>장착 비교 분석</em></div>
-        <ul class="dg-cmp-rows">${diffRows || '<li class="dg-cmp-row dim">스탯 변화 없음</li>'}</ul>`;
-      // 핫픽스 — 상세 패널을 [스크롤 영역] + [하단 고정 액션 바]로 분리해 [해제/장착/판매/강화] 버튼이 항상 화면 안에 보이게 한다.
-      detail = `<div class="dg-item-detail grade-${cmp.candidate.grade}">
-        <div class="dg-detail-scroll">
-          <div class="dg-id-head"><div class="dg-id-bigico grade-${cmp.candidate.grade}"><img src="${gearIconOf(cmp.candidate)}" alt=""></div><div class="dg-id-headtxt"><span>${Rules.GRADE_EN[cmp.candidate.grade]}${cmp.lv ? ' +' + cmp.lv : ''} · ${SLOT_LABEL[cmp.candidate.slot]}</span><b>${esc(cmp.candidate.name)}</b><i>${esc(cmp.candidate.en)}</i>${recBadge}</div></div>
-          <div class="dg-id-stats"><span>${statText(candStats)}</span></div>
-          ${cmpBlock}
-          ${specialHtml}
-          ${legendHtml}
-        </div>
-        <div class="dg-detail-foot">
-          <div class="dg-id-acts">
-            ${eqd ? `<button type="button" class="dg-btn" data-dg-act="unequip" data-slot="${cmp.candidate.slot}">해제</button>`
-              : `<button type="button" class="dg-btn primary" data-dg-act="equip" data-uid="${drawer.selUid}">⚔ 장착</button>`}
-            ${eqd ? '' : `<button type="button" class="dg-btn" data-dg-act="salvage" data-uid="${drawer.selUid}">💰 판매 (+${sv.silver} 은화 · 강화석 +${sv.stones})</button>`}
+      const sockHtml = (sockList.length || gemBtns)
+        ? `${setDef ? '' : '<div class="orn-div"><i class="dia"></i><span>세트 · 소켓</span><i class="dia"></i></div>'}<div class="gbag-tipsec"><div class="gbag-sockrow">${socketBtns || `<em class="dg-fine gbag-sockempty">소켓 없음</em>`}${gemBtns ? ` ${gemBtns}` : ''}</div></div>`
+        : '';
+      const loreHtml = instRarity ? `<div class="gbag-lore"><em>${esc(instRarity.name)} · ${esc((L.getTemplate(inst.itemId) || {}).name || '')}</em></div>` : '';
+      const socketsCount = (inst && inst.socketCount) || sockList.length || 0;
+      const socketSummary = socketsCount ? `소켓 ${sockList.length ? sockList.map((gid) => (gid ? ((L.getGem(gid) || {}).name || gid) : '빈 소켓')).join(' · ') : socketsCount + '칸'}` : '';
+      const metaHtml = `<div class="gbag-tipmeta">${socketSummary ? `<span>${esc(socketSummary)}</span>` : '<span></span>'}<span class="r">분해 시 은화 <b>${sv.silver}</b> · 강화석 <b>${sv.stones}</b></span></div>`;
+
+      /* 비교 표시 — 현재 장착 장비 */
+      const curLabel = eqd
+        ? `<div class="gbag-cmplabel self"><span>현재 장착 중</span><b>${esc(SLOT_LABEL[cmp.candidate.slot] || '')}${cmp.lv ? ' · 강화 +' + cmp.lv : ''}${cmp.candidate.grade === 'legendary' ? ' · 전설' : ''}</b><span class="r">선택한 장비</span></div>`
+        : (curItem
+          ? `<div class="gbag-cmplabel"><img src="${gearIconOf(curItem)}" alt=""><span>현재 장착</span><b class="gc-${gKey(curItem)}">${esc(curItem.name)}${curInst && curInst.lv ? ' +' + curInst.lv : ''}</b><span class="r">기준 장비</span></div>`
+          : '<div class="gbag-cmplabel"><span>현재 장착</span><b>없음</b><span class="r">빈 슬롯</span></div>');
+      const recBadge = eqd ? '' : (useB6
+        ? (b6cmp.label ? `<span class="dg-reco tag gold${b6cmp.deltaScore < 0 ? ' down' : ''}" title="공용 playerStats 로 장착 전/후를 계산한 실제 스탯 비교(룬·세트·시너지 포함) · 전투력 점수는 Z2 item_compare_score">${esc(b6cmp.label)}</span>` : '')
+        : ((cmp.score > 0 || (!curItem && cmp.candidate)) ? `<span class="dg-reco tag gold" title="룬·오브·세트 효과를 뺀 기본 장비 스탯 점수 비교입니다">▲ 장비 점수 추천 · +${Math.max(1, Math.round(Math.abs(cmp.score)))}</span>` : (cmp.score < 0 ? '<span class="dg-reco tag down" title="룬·오브·세트 효과를 뺀 기본 장비 스탯 점수 비교입니다">▼ 현 장비가 더 좋음</span>' : '')));
+      const vaultBtn = cmp.candidate.grade === 'legendary' && !eqd ? `<button type="button" class="dg-btn ghost gbag-vaultbtn" data-dg-act="vault-deposit" data-uid="${drawer.selUid}" title="창고 보관 — 마을 창고로 옮깁니다">보관</button>` : '';
+      const bigStatHtml = keyRowByPrio
+        ? `<div class="gbag-bigstat"><span class="lbl">${keyRowByPrio.label}</span><span class="old">${fmtVal(keyRowByPrio.k, keyRowByPrio.a)}</span><span class="arr">→</span><span class="new">${fmtVal(keyRowByPrio.k, keyRowByPrio.b)}</span><span class="delta ${keyRowByPrio.cls}">${keyRowByPrio.txt}</span></div>`
+        : '';
+      const bannerExtras = [SLOT_LABEL[cmp.candidate.slot] || '', cmp.lv ? '강화 +' + cmp.lv : ''].filter(Boolean).map((t) => `<em>·</em><em>${esc(t)}</em>`).join('');
+      detail = `<div class="gbag-tipframe g-${candG}">
+        <div class="gbag-tip grade-${cmp.candidate.grade}">
+          <div class="gbag-tipscroll">
+            <div class="gbag-banner"><i class="dv"></i><span>${GRADE_LABEL[cmp.candidate.grade] || '일반'}</span><i class="dv"></i>${bannerExtras}</div>
+            <div class="gbag-tiphero">
+              <div class="gbag-medal"><span class="ring dash"></span><span class="ring"></span><img src="${gearIconOf(cmp.candidate)}" alt="">${cmp.lv ? `<span class="lv">+${cmp.lv}</span>` : ''}</div>
+              <div class="gbag-tipname"><h3 class="gg-${candG}">${esc(cmp.candidate.name)}</h3>${cmp.candidate.en ? `<div class="en">${esc(cmp.candidate.en)}</div>` : ''}
+                <div class="gbag-tags"><span class="tag gold">${GRADE_LABEL[cmp.candidate.grade] || '일반'}</span><span class="tag">${SLOT_LABEL[cmp.candidate.slot] || ''}</span>${cmp.lv ? `<span class="tag">강화 +${cmp.lv}</span>` : ''}${recBadge}</div>
+              </div>
+            </div>
+            ${curLabel}
+            ${bigStatHtml}
+            <div class="gbag-statrows">${diffRows || '<div class="dg-cmp-row eq"><span class="sl">스탯 변화 없음</span></div>'}</div>
+            ${specialHtml}
+            ${setBoxHtml}
+            ${sockHtml}
+            ${loreHtml}
+          </div>
+          ${metaHtml}
+          <div class="gbag-tipacts">
+            ${eqd ? `<button type="button" class="dg-btn ghost gbag-equipbtn" data-dg-act="unequip" data-slot="${cmp.candidate.slot}">해제</button>`
+              : `<button type="button" class="dg-btn primary gbag-equipbtn" data-dg-act="equip" data-uid="${drawer.selUid}">${BAG_ICON.sword}<span>장착</span></button>`}
+            ${eqd ? '' : `<button type="button" class="dg-btn ghost gbag-salvbtn" data-dg-act="salvage" data-uid="${drawer.selUid}" title="분해하면 되돌릴 수 없습니다">분해<small>+${sv.silver} 은화</small></button>`}
             ${vaultBtn}
           </div>
-          <div class="dg-id-acts dg-forge-acts">${enhBtn}</div>
+          <div class="gbag-enhrow">${enhBtn}</div>
         </div>
       </div>`;
     }
   }
-  return `
-    <section class="dg-sheet dg-bag">
-      <div class="dg-eq-head"><h3>${esc((st.rpg && st.rpg.heroName) || '아셀')} · Lv.${ps.level}${ps.title ? ' · ' + esc(ps.title) : ''}</h3><div class="dg-statgrid">
-        ${statLine('공격력', ps.atk)}${statLine('방어력', ps.def)}${statLine('생명력', ps.maxHp)}${statLine('마나', ps.maxMp)}${statLine('치명타', Math.round(ps.crit * 100), '%')}
-      </div><p class="dg-fine">장비 보너스 — ATK +${dgs.atk} · DEF +${dgs.def} · HP +${dgs.hp} · MP +${dgs.mp} · 치명타 +${Math.round(dgs.crit * 100)}% · 이동 +${dgs.speed}</p></div>
+
+  const heroSub = `Lv.${ps.level} · <b>${esc(heroInfo.name || '전사')}</b> · ${heroG ? '여성' : '남성'}${ps.title ? ' · ' + esc(ps.title) : ''}`;
+  return `<section class="dg-sheet dg-bag dg-gothic-bag">
+    ${bagGothicDefs()}
+    <div class="gbag-frame"><div class="gbag-sheet">
+      <svg class="corner tl" aria-hidden="true"><use href="#gbag-filigree"/></svg>
+      <svg class="corner tr" aria-hidden="true"><use href="#gbag-filigree"/></svg>
+      <svg class="corner bl" aria-hidden="true"><use href="#gbag-filigree"/></svg>
+      <svg class="corner br" aria-hidden="true"><use href="#gbag-filigree"/></svg>
       <div class="dg-bag3col">
         <div class="dg-bag-hero" aria-label="현재 착용 장비">
           <div class="dg-hero-stage grade-${curArmorGrade}">
-            <div class="dg-hero-view" aria-label="${esc(Rules.HERO_CLASSES[heroCls].name)} 3D 영웅 — 드래그해 360° 회전"></div>
-            <div class="dg-hero-col left">${slotBtn('weapon')}${slotBtn('ring')}</div>
-            <div class="dg-hero-col right">${slotBtn('helmet')}${slotBtn('armor')}</div>
-            <div class="dg-hero-row">${slotBtn('gloves')}${slotBtn('boots')}</div>
+            <div class="gbag-aura"><div class="aura-glow"></div><div class="beam"></div><div class="beam alt"></div>${bagAuraSvg()}</div>
+            <div class="gbag-floor"></div>
+            <div class="dg-hero-view" aria-label="${esc(heroInfo.name || '전사')} 3D 영웅 — 드래그해 360° 회전"></div>
+            <div class="gbag-shade l"></div><div class="gbag-shade r"></div>
+            <div class="gbag-embers">${bagEmbersHtml()}</div>
+            <div class="gbag-nameplate" title="Lv.${ps.level} · 공격 ${ps.atk} · 방어 ${ps.def} · 생명 ${ps.maxHp} · 마나 ${ps.maxMp} · 치명타 ${Math.round(ps.crit * 100)}%"><div class="nm">${esc(heroName)}</div><div class="sub">${heroSub}</div></div>
+            <div class="gbag-slots">
+              <div class="dg-hero-col left">${slotPlate('weapon')}${slotPlate('gloves')}${slotPlate('ring')}${shieldPlate}</div>
+              <div class="dg-hero-col right">${slotPlate('helmet')}${slotPlate('armor')}${slotPlate('boots')}${amuletPlate}</div>
+            </div>
+            <div class="gbag-stagefoot">지금 착용한 ${equippedCount}부위 · <b>드래그해 360° 회전</b></div>
           </div>
-          <p class="dg-hero-cap">${esc(Rules.HERO_CLASSES[heroCls].name)} · ${heroG ? '여성' : '남성'} — 지금 착용한 6부위 · 드래그 360° 회전</p>
         </div>
         <div class="dg-bag-mid">
-          <h4 class="dg-bag-h">가방 <span>${inv.length}/24 · 강화석 ${dg.stones}${matTxt ? ' · ' + esc(matTxt) : ''}</span></h4>
-          <div class="dg-bag-tools"><button type="button" class="dg-btn primary" data-dg-act="auto-equip" ${hasGearInv ? '' : 'disabled'} title="보유 장비 중 슬롯별 최고 전투력 장비를 찾아 한 번에 장착합니다">⚡ 자동장착</button><button type="button" class="dg-btn ghost" data-dg-act="bulk-sell" ${bulky ? '' : 'disabled'}>🧹 일반·매직 일괄 판매</button></div>
-          <div class="dg-inv-grid">${cells.join('')}</div>
+          <div class="gbag-baghead">
+            <div class="gbag-bagtitle"><h2>가방</h2><span>INVENTORY</span><em>보유 <b>${inv.length}</b> / 24칸</em></div>
+            <div class="gbag-meters"><div class="meter"><div class="mt"><span>무게 · 슬롯</span><b>${inv.length} / 24</b></div><div class="track"><i class="${meterCls}" style="width:${slotPct}%"></i></div></div></div>
+          </div>
+          <div class="gbag-filters">
+            <div class="frow"><em>등급</em>${gradeChips}</div>
+            <div class="frow"><em>부위</em>${groupChips}<span class="gbag-sort">${BAG_ICON.sort}등급순</span></div>
+          </div>
+          <div class="gbag-acts">
+            <button type="button" class="gbtn primary" data-dg-act="auto-equip" ${hasGearInv ? '' : 'disabled'} title="보유 장비 중 슬롯별 최고 전투력 장비를 찾아 한 번에 장착합니다">${BAG_ICON.bolt}자동장착</button>
+            <button type="button" class="gbtn ghost" data-dg-act="bulk-sell" ${bulky ? '' : 'disabled'} title="미장착 일반·희귀 장비를 한 번에 분해합니다(전설·장착 중 제외)">${BAG_ICON.broom}하급 일괄 분해 · <b>${bulkN}점</b></button>
+            <span class="hint">전설·장착 중 제외</span>
+          </div>
+          <div class="dg-inv-grid">${cellList.join('')}</div>
+          <div class="gbag-salvage${bulky ? '' : ' off'}">
+            <div class="salvage-in">
+              <span class="halo">${BAG_ICON.hammer}</span>
+              <div class="tx"><b>하급 일괄 분해 미리보기 — ${bulkN}점</b><span>장착 중·전설 장비는 자동 제외 · <em>되돌릴 수 없음</em></span></div>
+              <div class="val"><b>+${bulkSilver}<small>은화</small></b><em>강화석 <i>+${bulkStones}</i></em></div>
+            </div>
+          </div>
+          <div class="gbag-bagfoot">
+            <span>탭하여 <b>상세 비교</b></span><i class="sep"></i><span>하급 일괄 분해는 <b>미장착 일반·희귀</b>만</span>${shownNote}
+            <span class="r">빈 칸 <b>${Math.max(0, 24 - inv.length)}</b> / 24</span>
+          </div>
         </div>
         <div class="dg-bag-right" id="dgBagDetail">${detail}</div>
       </div>
-    </section>`;
+    </div></div>
+  </section>`;
 }
-
 /* ── 가방 [⚡ 자동장착] — 슬롯별 최고 전투력 장비를 찾아 기존 DUNGEON_EQUIP 규칙으로 일괄 장착 ── */
 function autoEquipBest() {
   const st = s(); if (!st || !st.rpg || !st.rpg.dungeon) return;

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>다크 솔트 — 가방 3D 영웅 장비 외형 오버레이 프리뷰 (QA)</title>
+<style>
+  :root { --gold: #c9a35a; --ink: #070608; --line: #2a2418; --text: #ece0c6; --muted: #9a8c70; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: radial-gradient(900px 500px at 50% -80px, #1a1410 0%, rgba(7,6,8,0) 70%), var(--ink); color: var(--text); font-family: "Noto Sans KR", system-ui, sans-serif; }
+  header { padding: 14px 20px 4px; text-align: center; }
+  header h1 { margin: 0; font-size: 18px; color: #f4e3bd; letter-spacing: .04em; }
+  header h1 span { color: var(--gold); }
+  header .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  #stage { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; padding: 10px 14px 8px; }
+  .card { width: 300px; border: 1px solid var(--line); background: linear-gradient(180deg, #15121a, #0b0a0e); padding: 10px; }
+  .card h2 { margin: 0 0 6px; font-size: 13px; color: #f0d492; letter-spacing: .06em; }
+  .vp { width: 278px; height: 400px; background: radial-gradient(circle at 50% 46%, #3a2716 0%, #120e14 60%, #08070a 100%); position: relative; overflow: hidden; }
+  .vp canvas { display: block; width: 100% !important; height: 100% !important; }
+  .sub { font-size: 11px; color: var(--muted); margin-top: 6px; min-height: 28px; line-height: 1.4; }
+  #err { display: none; margin: 6px 14px; padding: 8px 10px; background: #3a1212; border: 1px solid #8a2f2f; color: #ffd6d6; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three/three.module.min.js", "three/addons/": "../vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<header>
+  <h1>🎒 가방 3D 영웅 <span>실제 장착 외형 오버레이</span> 프리뷰</h1>
+  <div class="hint">해제(빈손·민머리) · 일반 세트 · 희귀 세트 · 전설 세트 — 장비마다 실제 3D 파츠·색·재질이 교체됩니다</div>
+</header>
+<div id="stage"></div>
+<div id="err"></div>
+<script type="module">
+import { createEquipViewer3D } from '../src/dungeon/equip_viewer_3d.js';
+import { createBagHeroGearOverlay } from '../src/dungeon/bag_hero_gear_3d.js';
+
+const SETS = {
+  none: { label: '해제 — 빈손 · 민머리', cls: 'warrior', gender: 'M', gear: { weapon: null, helmet: null, armor: null, gloves: null, ring: null, boots: null } },
+  common: { label: '일반 세트 — 녹슨 철검 · 순찰 투구 · 사슬 갑옷', cls: 'warrior', gender: 'M', gear: {
+    weapon: { id: 'dg_c_sword', grade: 'common', name: '녹슨 철검', lv: 0 }, helmet: { id: 'dg_c_helm', grade: 'common', name: '묘지 순찰 투구', lv: 0 },
+    armor: { id: 'dg_c_mail', grade: 'common', name: '낡은 사슬 갑옷', lv: 0 }, gloves: { id: 'dg_c_gloves', grade: 'common', name: '가죽 장갑', lv: 1 },
+    ring: { id: 'dg_c_ring', grade: 'common', name: '뼈 반지', lv: 0 }, boots: { id: 'dg_c_boots', grade: 'common', name: '헤진 장화', lv: 0 } } },
+  rare: { label: '희귀 세트 — 잿불 장검 · 지하묘지 수호 투구 · 그림자판 흉갑', cls: 'warrior', gender: 'M', gear: {
+    weapon: { id: 'dg_r_ember', grade: 'rare', name: '잿불 장검', lv: 2 }, helmet: { id: 'dg_r_helm', grade: 'rare', name: '지하묘지 수호 투구', lv: 1 },
+    armor: { id: 'dg_r_plate', grade: 'rare', name: '그림자판 흉갑', lv: 1 }, gloves: { id: 'dg_r_pauldrons', grade: 'rare', name: '그림자판 건틀릿', lv: 1 },
+    ring: { id: 'dg_r_signet', grade: 'rare', name: '피의 인장', lv: 1 }, boots: { id: 'dg_r_striders', grade: 'rare', name: '심연의 발걸음', lv: 1 } } },
+  legendary: { label: '전설 세트 — 지옥불 파괴자 +3 · 심연의 왕관 · 불타는 심장 판금', cls: 'warrior', gender: 'M', gear: {
+    weapon: { id: 'dg_l_hellfire', grade: 'legendary', name: '지옥불 파괴자', lv: 3 }, helmet: { id: 'dg_l_crown', grade: 'legendary', name: '심연의 왕관 투구', lv: 1 },
+    armor: { id: 'dg_l_cuirass', grade: 'legendary', name: '불타는 심장 판금', lv: 1 }, gloves: { id: 'dg_l_grip', grade: 'legendary', name: '아즈고라스의 손아귀', lv: 2 },
+    ring: { id: 'dg_l_signet', grade: 'legendary', name: '잿빛 군주 인장', lv: 2 }, boots: { id: 'dg_l_treads', grade: 'legendary', name: '심연의 군화', lv: 2 } } },
+};
+
+const BGG = { ok: false, error: null, viewers: {}, overlays: {}, cards: {} };
+window.__BGG = BGG;
+const stage = document.getElementById('stage');
+try {
+  for (const key of Object.keys(SETS)) {
+    const card = document.createElement('section');
+    card.className = 'card';
+    card.innerHTML = `<h2>${SETS[key].label}</h2><div class="vp" id="vp_${key}"></div><div class="sub" id="sub_${key}"></div>`;
+    stage.appendChild(card);
+    BGG.cards[key] = card;
+  }
+  const apply = (key, loadout) => {
+    const v = BGG.viewers[key]; const ov = BGG.overlays[key];
+    v.setAutoRotate(false); v.setYaw(0.52);
+    v.applyBagLoadout({ cls: loadout.cls, gender: loadout.gender, gear: loadout.gear });
+    ov.sync(loadout);
+    v.step(1 / 60);
+    BGG.viewers[key].render();
+    const d = ov.debug();
+    const sub = document.getElementById('sub_' + key);
+    if (sub) sub.textContent = `파츠 ${d.parts.length} · 메시 ${d.totalMeshes} · 삼각형 ${d.totalTris} · 숨긴 기본메시 ${d.hiddenBase}`;
+    return d;
+  };
+  for (const key of Object.keys(SETS)) {
+    const vp = document.getElementById('vp_' + key);
+    const v = createEquipViewer3D({ container: vp, width: 278, height: 400, autoRotate: false, initialYaw: 0.52, maxPixelRatio: 1, autoStart: false });
+    const ov = createBagHeroGearOverlay(v);
+    BGG.viewers[key] = v; BGG.overlays[key] = ov;
+    apply(key, SETS[key]);
+  }
+  BGG.setLoadout = (key, loadout) => apply(key, loadout);
+  BGG.setClass = (key, cls, gender) => { const v = BGG.viewers[key]; v.setHeroClass(cls, gender || 'M'); return apply(key, Object.assign({}, SETS[key], { cls, gender: gender || 'M' })); };
+  BGG.setYaw = (key, yaw) => { BGG.viewers[key].setYaw(yaw); BGG.viewers[key].render(); };
+  BGG.debug = (key) => ({ overlay: BGG.overlays[key].debug(), viewer: BGG.viewers[key].debug() });
+  BGG.ok = true;
+} catch (e) {
+  BGG.error = String((e && e.stack) || e);
+  const err = document.getElementById('err'); err.style.display = 'block'; err.textContent = BGG.error;
+}
+</script>
+</body>
+</html>
