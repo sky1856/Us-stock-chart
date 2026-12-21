@@ -1,4 +1,4 @@
-// Dark Muse Engine v2.9.1 — standalone runner layer (v49 naming per
+// Dark Muse Engine v2.9.2 — standalone runner layer (v49 naming per
 // DarkChoco integration spec). Lets CHOCO run the engine in his own
 // environment with plain Node: instruction file/text in, generated
 // block + QA + audit report files out, zero external dependencies, no
@@ -7,7 +7,7 @@
 // module only plans/parses/generates/audits deterministically.
 // Auto-merge and approval bypass are explicitly out of scope: merging
 // still needs DOT (+AstraGPT) explicit approval.
-export const ENGINE_VERSION = '2.9.1';
+export const ENGINE_VERSION = '2.9.2';
 export const MODULE_ID = 'dark_muse_standalone_runner';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -23,6 +23,7 @@ export const PIPELINE_STAGES = Object.freeze([
 ]);
 export const SAFETY_RULES = Object.freeze({
   autoMerge: false, approvalBypass: false, mainGameEdit: false,
+  outputOverwrite: false, holdWritesFiles: false, dryRunWritesFiles: false,
   mergeGate: 'DOT+AstraGPT explicit approval required',
   externalDeps: 0, deterministic: true,
 });
@@ -94,7 +95,8 @@ export function parseCliArgs(argvInput) {
   }
   if ((instructionFile === null) === (instructionText === null)) return fail('instruction-source-exactly-one');
   if (instructionFile !== null && !isSafeRelPath(instructionFile)) return fail('instruction-path-unsafe');
-  if (outDir === null || !isSafeRelPath(outDir)) return fail('out-dir-unsafe');
+  if (outDir !== null) outDir = outDir.replace(/\/+$/, '');
+  if (outDir === null || outDir === '.' || !isSafeRelPath(outDir)) return fail('out-dir-unsafe');
   return ok({ instructionFile, instructionText, outDir, dryRun, writesFiles: !dryRun });
 }
 
@@ -179,6 +181,7 @@ export function buildRunReport(input) {
     reason: typeof s.reason === 'string' ? s.reason : null,
     mergeAllowed: false, mergeGate: SAFETY_RULES.mergeGate,
     implementation: 'skeleton', rulesImplemented: false,
+    successMeaning: 'skeleton-generated-only',
     verification: VERIFICATION_LEVELS,
   };
   const json = JSON.stringify(report, null, 2);
@@ -218,18 +221,18 @@ export function runStandalone(input) {
 }
 
 export const CHOCO_RUN_GUIDE = Object.freeze({
-  title: 'Dark Muse Engine v2.9.1 standalone runner — CHOCO guide',
+  title: 'Dark Muse Engine v2.9.2 standalone runner — CHOCO guide',
   requirements: Object.freeze(['Node 18+', 'no npm install (zero external dependencies)']),
   commands: Object.freeze([
-    'node medieval-guild/tools/dark_muse_runner_v49.mjs --instruction instruction.txt --out out/',
-    'node medieval-guild/tools/dark_muse_runner_v49.mjs --text "block: my_block pure logic" --out out/',
-    'node medieval-guild/tools/dark_muse_runner_v49.mjs --text "block: my_block" --out out/ --dry-run',
-    'node out/medieval-guild/qa/test_my_block_v49.js',
+    'node medieval-guild/tools/dark_muse_runner_v49.mjs --instruction instruction.txt --out out-job1',
+    'node medieval-guild/tools/dark_muse_runner_v49.mjs --text "block: my_block pure logic" --out out-job1',
+    'node medieval-guild/tools/dark_muse_runner_v49.mjs --text "block: my_block" --out out-job1 --dry-run',
+    'node out-job1/medieval-guild/qa/test_my_block_v49.js',
   ]),
   outputs: Object.freeze([
     'medieval-guild/src/rpg/<block>_v49.js',
     'medieval-guild/qa/test_<block>_v49.js',
-    'dark_muse_run_report.json (status ok/hold, findings, mergeAllowed:false)',
+    'dark_muse_run_report.json (success only; hold/dry-run print to stdout and write nothing)',
   ]),
   rules: Object.freeze([
     'status hold = do not upload; fix instruction or request approval',
@@ -237,5 +240,9 @@ export const CHOCO_RUN_GUIDE = Object.freeze({
     'deterministic: same instruction -> same files',
     'generated plan is a skeleton: instructed rules are not implemented (rulesImplemented:false)',
     '--dry-run writes nothing and only prints the report',
+    '--out must be a new per-job directory: an existing file/dir/symlink is rejected, never overwritten',
+    '--out parent must already exist as a real directory (no symlink path components)',
+    'files are staged privately and published by one rename; a failed run leaves previous results untouched',
+    'status ok means skeleton generation succeeded only (rulesImplemented:false)',
   ]),
 });
