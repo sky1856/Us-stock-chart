@@ -1,4 +1,4 @@
-// Dark Muse Engine v4.0.5 — unified completion layer (v49 naming per
+// Dark Muse Engine v4.0.6 — unified completion layer (v49 naming per
 // DarkChoco integration spec). Integrates the v0.3~v3.5 layer manifest
 // (version/dependency/conflict checks), tracks the three AstraGPT review
 // items (approval trustworthiness, concurrent-run locking, dependency
@@ -8,7 +8,7 @@
 // verification is missing. Pure logic, import 0, fail-closed, no
 // Math.random: merging changes no game behavior until staged wiring.
 // No auto-merge, no approval bypass, no self-approval.
-export const ENGINE_VERSION = '4.0.5';
+export const ENGINE_VERSION = '4.0.6';
 export const MODULE_ID = 'dark_muse_v400';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -62,8 +62,8 @@ export const LAYER_MANIFEST = Object.freeze([
   L('dark_muse_combat', '3.3.0', 'pure', ['dark_muse_ai']),
   L('dark_muse_narrative', '3.4.0', 'pure', []),
   L('dark_muse_commercial', '3.5.0', 'pure', []),
-  L('dark_muse_verification', '4.1.2', 'pure', []),
-  L('dark_muse_v400', '4.0.5', 'pure', ['dark_muse_unified', 'dark_muse_knowledge', 'dark_muse_verification']),
+  L('dark_muse_verification', '4.1.3', 'pure', []),
+  L('dark_muse_v400', '4.0.6', 'pure', ['dark_muse_unified', 'dark_muse_knowledge', 'dark_muse_verification']),
 ]);
 
 export const ASTRA_REVIEW_ITEMS = Object.freeze([
@@ -314,6 +314,52 @@ export function verifyApprovalTrust(input) {
 }
 
 
+
+// Convert GitHub/CI results to the common verification record format
+// exactly once (DOT 7919640923): consumers must not each read both the
+// legacy shape and the common shape. Legacy approval/test/verification
+// records become kind approval/test/bridge|device|integration records
+// with decision/status/count field names of dark_muse_verification.
+export function convertToCommonVerificationRecords(records, context) {
+  const snap = snapshot(records);
+  const ctx = snapshot(context);
+  if (!snap || !ctx || !Number.isSafeInteger(ctx.pr) || ctx.pr <= 0) return null;
+  const approvals = Array.isArray(snap) ? snap.filter((r) => r && (r.kind === undefined || r.kind === 'approval'))
+    : (Array.isArray(snap.approvals) ? snap.approvals : null);
+  const tests = Array.isArray(snap) ? snap.filter((r) => r && r.kind === 'test')
+    : (Array.isArray(snap.tests) ? snap.tests : []);
+  const verifications = Array.isArray(snap) ? snap.filter((r) => r && r.kind === 'verification')
+    : (Array.isArray(snap.verifications) ? snap.verifications : []);
+  if (!approvals) return null;
+  const decisionMap = { approve: 'approved', 'changes-requested': 'changes-requested',
+    'request-changes': 'changes-requested', 'change-request': 'changes-requested',
+    reject: 'opposed', hold: 'opposed', revoke: 'revoked' };
+  const out = [];
+  const atOf = (r) => (Number.isSafeInteger(r.at) && r.at >= 0 ? r.at : r.commentId);
+  const prOf = (r) => (Number.isSafeInteger(r.pr) && r.pr > 0 ? r.pr : ctx.pr);
+  for (const r of approvals) {
+    const group = r && reviewerGroup(r.reviewer);
+    if (!group || group === 'ambiguous' || !decisionMap[r.decision]) continue;
+    out.push(Object.freeze({ kind: 'approval', commentId: r.commentId, pr: prOf(r),
+      commit: r.commit, reviewer: group === 'dot' ? 'DOT' : 'ASTRA',
+      decision: decisionMap[r.decision], at: atOf(r),
+      ...(Number.isSafeInteger(r.reviewerAccountId) ? { reviewerAccountId: r.reviewerAccountId } : {}) }));
+  }
+  for (const r of tests) {
+    if (!r || typeof r !== 'object') continue;
+    out.push(Object.freeze({ kind: 'test', commentId: r.commentId, pr: prOf(r),
+      commit: r.commit, testId: r.testId, scope: typeof r.scope === 'string' ? r.scope : 'module',
+      total: r.totalCount, passed: r.passedCount, status: r.status, at: atOf(r) }));
+  }
+  for (const r of verifications) {
+    if (!r || !['bridge', 'device', 'integration'].includes(r.scope)) continue;
+    out.push(Object.freeze({ kind: r.scope, commentId: r.commentId, pr: prOf(r),
+      commit: r.commit, status: (r.status === 'verified' || r.status === 'pass') ? 'pass' : 'fail',
+      at: atOf(r) }));
+  }
+  return Object.freeze(out);
+}
+
 // Final approval authority (Astra v4 review, shared with v3.0.4): input
 // alone NEVER grants trust. Only records returned by the injected
 // trusted lookup deps.fetchVerifiedRecords (real GitHub query done by
@@ -400,9 +446,29 @@ function fetchTrustBundle(input, deps) {
   // Merge judgement must pass through the common verification engine
   // (Astra 2026-12-22): local trust alone never grants merge/final.
   const snapIn = snapshot(input);
-  const commonInput = snapIn && snapIn.commonVerification !== undefined
-    ? snapIn.commonVerification : { commit: base.commit };
-  const verdict = evaluateFinalViaCommonVerification(commonInput, deps);
+  const commonIn = snapIn && snapIn.commonVerification && typeof snapIn.commonVerification === 'object'
+    ? snapIn.commonVerification : {};
+  const pr = Number.isSafeInteger(commonIn.pr) && commonIn.pr > 0 ? commonIn.pr : 496;
+  const commonRecords = convertToCommonVerificationRecords(records, { pr });
+  if (!commonRecords) return { error: fail('common-verification-not-pass', { trusted: false, finalPass: false }) };
+  const planFn = deps && typeof deps === 'object'
+    ? Object.getOwnPropertyDescriptor(deps, 'fetchVerificationPlan') : undefined;
+  const commonDeps = { ...deps, fetchVerifiedRecords: () => commonRecords };
+  if (!planFn || !('value' in planFn) || typeof planFn.value !== 'function') {
+    // Derive the fixed plan shape from converted records; account ids
+    // must be present on approval records or the common engine holds.
+    const acct = (name) => {
+      const r = commonRecords.find((x) => x.kind === 'approval' && x.reviewer === name
+        && Number.isSafeInteger(x.reviewerAccountId));
+      return r ? r.reviewerAccountId : 0;
+    };
+    commonDeps.fetchVerificationPlan = () => ({
+      requiredTests: [{ testId, scope: 'module' }],
+      reviewerAccounts: { DOT: acct('DOT'), ASTRA: acct('ASTRA') },
+    });
+  }
+  const verdict = evaluateFinalViaCommonVerification(
+    { pr, commit: base.commit, requiredTestIds: commonIn.requiredTestIds }, commonDeps);
   if (!(verdict.ok === true && verdict.consistent === true
     && verdict.finalPass === true && verdict.mergeAllowed === true)) {
     return { error: fail(verdict.reason === 'common-verification-missing'
@@ -521,12 +587,12 @@ export function auditEngine(input) {
 }
 
 // Common verification adapter (Astra item 3): duplicate verification logic
-// is replaced by delegation to the shared v4.1.2 common verification
+// is replaced by delegation to the shared v4.1.3 common verification
 // module (dark_muse_verification), injected via deps per import-0 spec.
 // Same verification data must yield the same verdict in every consumer.
 export const COMMON_VERIFICATION_ADAPTER = Object.freeze({
   contractId: 'dark-muse-common-verification',
-  contractVersion: '4.1.2',
+  contractVersion: '4.1.3',
   moduleId: 'dark_muse_verification',
   entrypoints: Object.freeze(['evaluateCommonVerification', 'evaluateFinalApproval']),
   delegation: 'deps.verification',
@@ -581,7 +647,7 @@ function normalizeCommonVerdict(raw, finalAuthority) {
     reasons: Array.isArray(s.reasons) ? Object.freeze([...s.reasons]) : Object.freeze([]),
     contract: COMMON_VERIFICATION_ADAPTER.contractId,
     contractVersion: COMMON_VERIFICATION_ADAPTER.contractVersion,
-    via: 'common-verification-v4.1.2',
+    via: 'common-verification-v4.1.3',
   });
 }
 export function evaluateViaCommonVerification(input, deps) {
