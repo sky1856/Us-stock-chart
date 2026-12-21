@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""UAL 7등신 PBR 영웅 시안 — 실사 얼굴 UV 텍스처 가공 (crop · eye inpaint · normal · roughness · hair strand).
+"""UAL 7등신 PBR 영웅 시안 — 실사 얼굴 전체 UV 텍스처 가공 (crop · sharpen · normal · roughness · hair strand).
 
+눈·눈꺼풀·홍채·속눈썹·눈썹·코·입이 모두 실사 사진 그대로 살아 있는 일체형 얼굴 텍스처를 만든다(눈 부위 인페인트 없음).
 입력: assets/models/ual-pbr/tex/{warrior,archer,mage}_face_raw.png  (images 명령으로 생성한 정면 실사 두상)
 출력: 같은 폴더의 <cls>_face.png · <cls>_face_nor.png · <cls>_face_rough.png · <cls>_skin.json · hair_*.png
 
@@ -65,42 +66,47 @@ def process(name, sp):
         return ((px - x0) / (x1 - x0), 1.0 - (py - y0) / (y1 - y0))
 
     eyeL = uv(*sp['eyeL']); eyeR = uv(*sp['eyeR'])
-    # 소켓 눈 부위 인페인트(3D 안구·눈꺼풀 메쉬가 덮을 자리 → 피부톤으로 정리)
-    mask = np.zeros((1024, 1024), np.uint8)
-    for ex, ey in (eyeL, eyeR):
-        cx, cy = int(ex * 1024), int((1 - ey) * 1024)
-        ax = int(sp['eyeHalfU'] / (x1 - x0) * 1024 * 0.98)
-        ay = int(sp['eyeHalfV'] / (y1 - y0) * 1024 * 0.86)
-        cv2.ellipse(mask, (cx, cy), (ax, ay), 0, 0, 360, 255, -1)
-    arr = cv2.inpaint(cv2.cvtColor(arr, cv2.COLOR_RGB2BGR), mask, 4, cv2.INPAINT_TELEA)
-    arr = cv2.cvtColor(arr, cv2.COLOR_BGR2RGB)
+    # 업스케일로 흐려진 눈·눈꺼풀·속눈썹·입술·콧대 디테일 보강(언샤프 마스크 — 인페인트 없이 실사 눈 그대로 유지)
+    arrf = arr.astype(np.float32)
+    blur = cv2.GaussianBlur(arrf, (0, 0), 1.35)
+    arr = np.clip(arrf + 0.80 * (arrf - blur), 0, 255).astype(np.uint8)
 
-    # 약간의 다크 톤 보정(중세 다크 — 채도 -8%, 밝기 -4%)
+    # 약간의 다크 톤 보정(중세 다크 — 채도 -6%, 밝기 -4%)
     hsv = cv2.cvtColor(arr, cv2.COLOR_RGB2HSV).astype(np.float32)
     hsv[..., 1] *= 0.94
     hsv[..., 2] *= 0.96
     arr = cv2.cvtColor(np.clip(hsv, 0, 255).astype(np.uint8), cv2.COLOR_HSV2RGB)
     Image.fromarray(arr).save(os.path.join(TEX, name + '_face.png'))
 
-    # normal: luminance high-pass → 미세 피부 요철
+    # normal: luminance high-pass → 미세 피부 요철 + 눈꺼풀·속눈썹·입술·콧대 윤곽
     lum = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
     detail = lum - cv2.GaussianBlur(lum, (0, 0), 6.0)
-    nrm = normal_from_height(detail * 3.0, strength=0.9)
+    nrm = normal_from_height(detail * 3.3, strength=1.05)
     Image.fromarray(nrm).save(os.path.join(TEX, name + '_face_nor.png'))
 
-    # roughness: 피부 ~0.58, 이마·코·볼 광택 ~0.45, 입술 ~0.32, 눈썹/수염 ~0.8
+    # roughness: 피부 ~0.60, 이마·코·볼 광택 ~0.45, 입술 ~0.30, 눈(각막·공막) ~0.15(자연스러운 눈빛 반사), 눈썹/수염 ~0.85
     rough = np.full((1024, 1024), 0.60, np.float32)
     rough -= np.clip(detail * 2.0, -0.12, 0.15)
+    # 눈 — 홍채·공막 부위만 젖은 표면처럼 매끄럽게
+    for ex, ey in (eyeL, eyeR):
+        cx, cy = int(ex * 1024), int((1 - ey) * 1024)
+        ax = max(2, int(sp['eyeHalfU'] / (x1 - x0) * 1024 * 0.92))
+        ay = max(2, int(sp['eyeHalfV'] / (y1 - y0) * 1024 * 0.78))
+        em = np.zeros((1024, 1024), np.float32)
+        cv2.ellipse(em, (cx, cy), (ax, ay), 0, 0, 360, 1.0, -1)
+        em = cv2.GaussianBlur(em, (0, 0), 6.0)
+        rough = rough * (1 - em) + 0.15 * em
     # 입술
     m = np.zeros((1024, 1024), np.float32)
     mouthX, mouthY = uv(0.5, sp['mouthY'])
     cv2.ellipse(m, (int(mouthX * 1024), int((1 - mouthY) * 1024)), (int(0.105 * 1024), int(0.04 * 1024)), 0, 0, 360, 1.0, -1)
-    rough = rough * (1 - m) + 0.33 * m
+    m = cv2.GaussianBlur(m, (0, 0), 3.0)
+    rough = rough * (1 - m) + 0.30 * m
     # 눈썹 밴드
     brX, brY = uv(0.5, sp['browY'])
     for sgn in (-1, 1):
         bx = int((0.5 + sgn * 0.235) * 1024); by = int((1 - brY) * 1024)
-        cv2.ellipse(rough, (bx, by), (int(0.16 * 1024), int(0.028 * 1024)), sgn * 8, 0, 360, 0.82, -1)
+        cv2.ellipse(rough, (bx, by), (int(0.16 * 1024), int(0.028 * 1024)), sgn * 8, 0, 360, 0.84, -1)
     rough = np.clip(rough, 0.08, 1.0)
     Image.fromarray((rough * 255).astype(np.uint8)).save(os.path.join(TEX, name + '_face_rough.png'))
 

@@ -37,7 +37,7 @@
 <canvas id="view"></canvas>
 <div id="hud">
   <div id="title">《다크 솔트》 UAL 7등신 PBR 영웅 시안 — 실사 가면 · 다층 3D 헤어 · 슬롯 갑주
-    <small><b>Quaternius UAL 7등신</b>(<code>ual_standard.glb</code> · 46클립 · 53본)에 <b>실사 얼굴 UV 가면(정점 변위)</b> · <b>3D 안구·홍채</b> · <b>다층 3D 헤어</b> · <b>슬롯별 장비 블록 14종</b>을 본 소켓에 착용 — three.js r147 · <code>darkchoco_glb_loader_v48.js</code></small>
+    <small><b>Quaternius UAL 7등신</b>(<code>ual_standard.glb</code> · 46클립 · 53본)에 <b>일체형 실사 얼굴 UV 가면(정점 변위)</b> · <b>눈 부위 러프니스 광택</b> · <b>다층 3D 헤어</b> · <b>슬롯별 장비 블록 14종</b>을 본 소켓에 착용 — three.js r147 · <code>darkchoco_glb_loader_v48.js</code></small>
   </div>
   <div id="ui"></div>
   <div id="modeswitch"></div>
@@ -283,11 +283,11 @@ function makeEnvEquirect() {
       renderer.clear();
       const panels = [
         { cls: 'warrior', helm: false, clip: 'Idle_Loop', t: 0.30, az: 0.36, el: 0.0, dist: 1.12, fov: 24, lookDy: 0.085, lookDz: 0.02,
-          label: '전사 ① 투구 OFF — 실사 가면 + 3D 흑발', sub: '3D 얼굴 정점 변위(턱·광대·안와·콧대·입술) · 3D 안구/홍채(rough .15) · 다층 헤어 · 견갑/흉갑' },
+          label: '전사 ① 투구 OFF — 일체형 실사 얼굴 가면 + 3D 흑발', sub: '실사 얼굴 전체 텍스처(눈·눈꺼풀·눈썹) + 정점 변위(턱·광대·안와·콧대·입술) · 다층 헤어 · 견갑/흉갑' },
         { cls: 'warrior', helm: true, clip: 'Idle_Loop', t: 0.30, az: 0.44, el: 0.0, dist: 1.13, fov: 24, lookDy: 0.085, lookDz: 0.02,
           label: '전사 ② 투구 ON — 개방형 단조강 투구', sub: '헤어 그룹 완전 숨김(관통 0) · 콧대 가리개 · 흉갑·견갑 브래스 트림' },
         { cls: 'mage', helm: false, clip: 'Idle_Loop', t: 0.30, az: -0.36, el: 0.0, dist: 1.13, fov: 24, lookDy: 0.085, lookDz: 0.02,
-          label: '마법사 ① 투구 OFF — 서클릿 + 3D 장백발', sub: '실사 가면 · 흰 눈썹/장백수염 스트랜드 · 다층 백발 리본·튜블러 락' },
+          label: '마법사 ① 투구 OFF — 서클릿 + 3D 장백발', sub: '실사 얼굴 가면 · 콧수염/턱수염 리본 스트랜드 분리 · 다층 백발 리본·튜블러 락' },
         { cls: 'mage', helm: true, clip: 'Idle_Loop', t: 0.30, az: 0.34, el: 0.0, dist: 1.16, fov: 24, lookDy: 0.085, lookDz: 0.02,
           label: '마법사 ② 투구 ON — 심야 룬 후드', sub: '헤어 그룹 완전 숨김(관통 0) · 은실 테두리·이마 브로치·보주 지팡이' },
       ];
@@ -327,7 +327,7 @@ function makeEnvEquirect() {
       renderer.setViewport(0, 0, W, H);
       const foot = document.createElement('div'); foot.id = 'closeupFoot';
       foot.style.cssText = 'position:absolute;right:22px;bottom:14px;font-size:11px;color:#c8b795;text-shadow:0 1px 4px #000;';
-      foot.textContent = 'UAL 7등신(ual_standard.glb · 46클립) · 3D 실사 가면 · 다층 헤어 · 슬롯 장비 14종 · three.js r147 · darkchoco_glb_loader_v48.js';
+      foot.textContent = 'UAL 7등신(ual_standard.glb · 46클립) · 일체형 실사 얼굴 가면 · 다층 헤어 · 슬롯 장비 14종 · three.js r147 · darkchoco_glb_loader_v48.js';
       document.getElementById('hud').appendChild(foot);
       // 상태 복원 (캔버스는 방금 그린 2×2 합성 유지)
       for (const c of UAL_CLASSES) { U.heroes[c].root.visible = true; U.heroes[c].setShowHelm(false); U.heroes[c].setPose(CLIPS[c], POSE_T[c]); }
@@ -384,7 +384,7 @@ function makeEnvEquirect() {
       '<b>전사</b> <code>Sword_Attack</code> t=' + POSE_T.warrior + 's · 개방형 투구·단조강 흉갑·견갑·건틀릿·각반·사바톤·진홍 반망토·장검·카이트 방패<br>' +
       '<b>궁수</b> <code>Jog_Fwd_Loop</code> t=' + POSE_T.archer + 's · 가죽 후드·제킨·견갑·브레이서·부츠·숲 망토·리커브 활·단검<br>' +
       '<b>마법사</b> <code>Spell_Simple_Shoot</code> t=' + POSE_T.mage + 's · 룬 후드·로브·룬 견갑·심야 롱클로크·보주 지팡이·마법서<br>' +
-      '<span class="dim">복장: 14슬롯 블록(face·hair·helm·chest·shoulderL/R·gauntletL/R·belt·greaveL/R·cape·weaponR·offhandL) · 얼굴: 3D 실사 UV 가면 + 정점 변위 + 3D 안구(roughness 0.15) · 헤어: 다층 스트랜드</span>';
+      '<span class="dim">복장: 14슬롯 블록(face·hair·helm·chest·shoulderL/R·gauntletL/R·belt·greaveL/R·cape·weaponR·offhandL) · 얼굴: 일체형 실사 얼굴 UV 가면 + 정점 변위(안와·콧대·광대·입술·턱선) + 눈 부위 roughness 0.15 · 헤어: 다층 스트랜드</span>';
 
     U.ready = true;
     // 헤드리스 캡처용: 첫 렌더

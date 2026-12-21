@@ -19,7 +19,7 @@
   {
    "name": "warrior: 반복 탈착 후 지오메트리 누수 0",
    "ok": true,
-   "detail": "built=95 disposed=21 live=74 leak=0"
+   "detail": "built=89 disposed=21 live=68 leak=0"
   },
   {
    "name": "warrior: 14슬롯 모두 장착 상태",
@@ -59,7 +59,7 @@
   {
    "name": "archer: 반복 탈착 후 지오메트리 누수 0",
    "ok": true,
-   "detail": "built=79 disposed=18 live=61 leak=0"
+   "detail": "built=73 disposed=18 live=55 leak=0"
   },
   {
    "name": "archer: 14슬롯 모두 장착 상태",
@@ -99,7 +99,7 @@
   {
    "name": "mage: 반복 탈착 후 지오메트리 누수 0",
    "ok": true,
-   "detail": "built=115 disposed=24 live=91 leak=0"
+   "detail": "built=109 disposed=24 live=85 leak=0"
   },
   {
    "name": "mage: 14슬롯 모두 장착 상태",
@@ -124,7 +124,7 @@
  ],
  "errors": [],
  "errorsCount": 0,
- "bootSec": 6.64,
+ "bootSec": 8.09,
  "clips": [
   {
    "name": "A_TPose",
@@ -341,9 +341,9 @@
    "hairGroupVisible": true,
    "helmGroupVisible": false,
    "blocks": 14,
-   "liveBlockMeshes": 74,
-   "liveBlockGeometries": 74,
-   "geometriesBuilt": 99,
+   "liveBlockMeshes": 68,
+   "liveBlockGeometries": 68,
+   "geometriesBuilt": 93,
    "geometriesDisposed": 25,
    "blocksBuilt": 21,
    "blocksDetached": 7,
@@ -373,9 +373,9 @@
    "hairGroupVisible": true,
    "helmGroupVisible": false,
    "blocks": 14,
-   "liveBlockMeshes": 61,
-   "liveBlockGeometries": 61,
-   "geometriesBuilt": 83,
+   "liveBlockMeshes": 55,
+   "liveBlockGeometries": 55,
+   "geometriesBuilt": 77,
    "geometriesDisposed": 22,
    "blocksBuilt": 21,
    "blocksDetached": 7,
@@ -405,9 +405,9 @@
    "hairGroupVisible": true,
    "helmGroupVisible": false,
    "blocks": 14,
-   "liveBlockMeshes": 91,
-   "liveBlockGeometries": 91,
-   "geometriesBuilt": 121,
+   "liveBlockMeshes": 85,
+   "liveBlockGeometries": 85,
+   "geometriesBuilt": 115,
    "geometriesDisposed": 30,
    "blocksBuilt": 21,
    "blocksDetached": 7,
@@ -419,12 +419,12 @@
  "shots": {
   "preview": {
    "path": "/workspace/downloads/ual-pbr-hero-preview.png",
-   "bytes": 732678
+   "bytes": 741723
   },
   "closeup": {
    "path": "/workspace/downloads/ual-pbr-hero-closeup.png",
-   "bytes": 1119570
+   "bytes": 1170481
   }
  },
- "totalSec": 12.71
+ "totalSec": 19.0
 }

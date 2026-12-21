@@ -1,7 +1,7 @@
 // ual_pbr_face_hair_v48.js — 《다크 솔트》 UAL 7등신 PBR 영웅 시안: 에셋 키트 + 3D 가면(얼굴) + 다층 3D 헤어
 // 'use strict';
-// · 실사 얼굴 UV 텍스처(images 생성 → 크롭·인페인트·노멀·러프니스)를 두상 곡면에 정면 투영 매핑
-// · 정점 변위(턱선·광대·안와·콧대·콧방울·입술·미간) + 3D 안구·홍채(roughness 0.15)·눈꺼풀·속눈썹·눈썹 스트랜드
+// · 일체형 실사 얼굴 UV 텍스처(images 생성 → 크롭·샤픈·노멀·러프니스 — 눈·눈꺼풀·홍채·속눈썹·눈썹·코·입 원본 유지, 인페인트 없음)를
+//   두상 곡면에 정면 투영 매핑 + 정점 변위(턱선·광대·안와·콧대·콧방울·입술·미간) — 별도 3D 안구·눈꺼풀 서브메쉬 없음(눈 부위 roughnessMap 0.15 광택)
 // · 다층 3D 헤어(스칼프 셸 + 리본 가닥 + 튜블러 락 + 날리는 잔머리) — hair_*.png 결·광택·알파 끝처리
 
 export const FACE_LAYOUT = Object.freeze({ faceW: 0.164, faceH: 0.249 });
@@ -59,7 +59,6 @@ export async function createUALAssetKit(THREE, texBase) {
     req(c + '_face', 'tex/' + c + '_face.png', { srgb: true, clamp: true });
     req(c + '_face_nor', 'tex/' + c + '_face_nor.png', { clamp: true });
     req(c + '_face_rough', 'tex/' + c + '_face_rough.png', { clamp: true });
-    req('iris_' + c, 'tex/iris_' + c + '.png', { srgb: true, clamp: true });
     files[c + '_meta'] = loadJson('tex/' + c + '_face.json').then((j) => { metas[c] = j; return j; });
   }
   await Promise.all(Object.values(files));
@@ -124,17 +123,11 @@ export async function createUALAssetKit(THREE, texBase) {
     kit.mats[c + '_face'] = std({
       map: T[c + '_face'], normalMap: T[c + '_face_nor'], roughnessMap: T[c + '_face_rough'],
       color: c === 'archer' ? 0xcfc0b2 : (c === 'warrior' ? 0xf0e4d6 : 0xe4dbd0),
-      roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 0.5,
+      roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(0.9, 0.9), envMapIntensity: 0.55,
     });
     kit.mats[c + '_skin'] = std({ color: skinC.clone().multiplyScalar(1.0), roughness: 0.58, metalness: 0.0, envMapIntensity: 0.45, side: THREE.DoubleSide });
     kit.mats[c + '_skinDark'] = std({ color: skinC.clone().multiplyScalar(0.78), roughness: 0.55, metalness: 0.0, envMapIntensity: 0.45, side: THREE.DoubleSide });
-    kit.mats[c + '_brow'] = std({ color: new THREE.Color(metas[c].hairColor).convertSRGBToLinear().multiplyScalar(0.75), roughness: 0.75, metalness: 0.0 });
     kit.mats[c + '_stubble'] = std({ color: skinC.clone().multiplyScalar(0.22), roughness: 0.85, metalness: 0.0 });
-    kit.mats[c + '_lid'] = std({ color: skinC.clone().multiplyScalar(0.96), emissive: skinC.clone().multiplyScalar(0.10), roughness: 0.55, metalness: 0.0, envMapIntensity: 0.45, side: THREE.DoubleSide });
-    kit.mats[c + '_lash'] = std({ color: 0x17120f, roughness: 0.62, metalness: 0.0 });
-    kit.mats[c + '_sclera'] = phys({ color: 0xa79d8f, roughness: 0.30, metalness: 0.0, clearcoat: 0.50, clearcoatRoughness: 0.10, envMapIntensity: 0.55 });
-    kit.mats[c + '_iris'] = phys({ map: T['iris_' + c], color: c === 'mage' ? 0xa7b4c0 : 0xffffff, roughness: 0.15, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.03, envMapIntensity: 1.3, side: THREE.DoubleSide });
-    kit.mats[c + '_glint'] = std({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.0, roughness: 0.1 });
   }
   // 셸(두께 있는 곡면) 메시의 감기 방향이 국소적으로 뒤집혀도 컬링 구멍이 생기지 않도록 장비 재질은 양면 렌더
   for (const k of ['steel', 'steelPlain', 'steelEdge', 'blade', 'brass', 'silver', 'leather', 'leatherDark', 'leatherGreen', 'wood', 'woodDark', 'clothCrimson', 'clothGreen', 'clothIndigo', 'clothLinen', 'clothDark', 'chain', 'body', 'runeGold', 'gem', 'orb']) {
@@ -307,116 +300,8 @@ export function buildFaceBlock(ctx) {
     }
   }
 
-  // ── 4. 3D 안구·홍채(글라스 roughness 0.15)·눈꺼풀(안구 곡률 밀착 얇은 껍질)·속눈썹
-  const EYE_R = 0.0140;                          // 이 얼굴 비례(얼굴폭 0.164m)에 맞춘 안구 반지름
-  const H_OPEN = 46 * DEG;                       // 눈매 가로 반각(안각까지)
-  const EL_TOP = 23 * DEG, EL_BOT = 25 * DEG;    // 위·아래 눈꺼풀 경계 고도각(눈 중심 기준)
-  {
-    const lidMat = mats[cls + '_lid'];
-    const lashMat = mats[cls + '_lash'];
-    for (const s of [-1, 1]) {
-      const eu = s < 0 ? uL : uR, ev = vEye;
-      const surf = facePointUV(eu, ev);        // 안와 함몰면
-      const c = new THREE.Vector3(surf.x, surf.y, surf.z - 0.0068);   // 안구 중심(안와 속에 앉힘 — 앞면이 안와 깊이와 비슷)
-      // 안구 (sclera)
-      add(G.trs(G.sphere(EYE_R, 28, 22), [c.x, c.y, c.z]), mats[cls + '_sclera']);
-      // 홍채 캡 (정면 +Z, 살짝 모아보기)
-      const IRIS_R = EYE_R * 1.006, IRIS_ANG = 0.443;     // 홍채 지름 ≈ 12mm
-      const gazeX = -s * 0.085;
-      const capFn = (a, b) => {
-        const ang = a * IRIS_ANG, az = b * Math.PI * 2;
-        const dx = Math.sin(ang) * Math.sin(az), dy = Math.sin(ang) * Math.cos(az), dz = Math.cos(ang);
-        const v = new THREE.Vector3(dx + gazeX * a, dy + 0.03, dz).normalize();
-        return [c.x + v.x * IRIS_R, c.y + v.y * IRIS_R, c.z + v.z * IRIS_R];
-      };
-      const capUv = (a, b) => {
-        const ang = a * IRIS_ANG, az = b * Math.PI * 2;
-        const sx = Math.sin(ang) * Math.sin(az) / Math.sin(IRIS_ANG), sy = Math.sin(ang) * Math.cos(az) / Math.sin(IRIS_ANG);
-        return [0.5 + sx * 0.5, 0.5 + sy * 0.5];
-      };
-      add(G.gridGeo(8, 24, capFn, capUv, { flip: true }), mats[cls + '_iris']);
-      // 각막 반사광 (좌상단 글린트 — 안구 표면에 밀착)
-      const gx = -0.0034 * 1.2, gy = 0.0038 * 1.25;
-      const gz = Math.sqrt(Math.max(0, EYE_R * EYE_R - gx * gx - gy * gy)) * 1.005;
-      add(G.trs(G.sphere(0.00105, 8, 6), [c.x + gx * 1.2, c.y + gy * 1.25, c.z + gz], null, [1, 1, 0.55]), mats[cls + '_glint']);
-
-      // 눈꺼풀: 안구 곡률에 바짝 밀착한 얇은 피부 껍질(두께 0.5~1.6mm). 눈매 = 아몬드 개구부(안각 ±H_OPEN)
-      //  위 껍질: 위 경계 → 두정(86°), 아래 껍질: 저부(-86°) → 아래 경계. |h|>H_OPEN 구간은 경계가 적도(el=0)로 닫혀 구멍이 없다.
-      const tilt = (h) => s * h / H_OPEN;                   // +1 = 바깥쪽 눈꼬리
-      const elTopAt = (h) => EL_TOP * (1 - Math.pow(Math.min(1, Math.abs(h) / H_OPEN), 2.3)) * (1 + 0.12 * tilt(h));
-      const elBotAt = (h) => -EL_BOT * (1 - Math.pow(Math.min(1, Math.abs(h) / H_OPEN), 2.0)) * (1 + 0.10 * tilt(h));
-      const HMAX = 84 * DEG;
-      const sph = (h, el, rr) => { const ce = Math.cos(el); return [c.x + rr * ce * Math.sin(h), c.y + rr * Math.sin(el), c.z + rr * ce * Math.cos(h)]; };
-      const upperFn = (a, b) => {
-        const h = (-1 + 2 * a) * HMAX, ah = Math.abs(h);
-        const m = ah <= H_OPEN ? elTopAt(h) : 0;
-        const el = m + (86 * DEG - m) * b;
-        const dE = el - m;
-        const rr = EYE_R + 0.00045 + 0.00090 * Math.exp(-Math.pow(dE / (8.5 * DEG), 2)) - 0.00026 * Math.exp(-Math.pow((dE - 14 * DEG) / (3.6 * DEG), 2));
-        return sph(h, el, rr);
-      };
-      add(G.gridGeo(44, 14, upperFn, null, { flip: false }), lidMat);
-      const lowerFn = (a, b) => {
-        const h = (-1 + 2 * a) * HMAX, ah = Math.abs(h);
-        const m = ah <= H_OPEN ? elBotAt(h) : 0;
-        const el = -86 * DEG + (m + 86 * DEG) * b;
-        const dE = m - el;
-        const rr = EYE_R + 0.00042 + 0.00055 * Math.exp(-Math.pow(dE / (8 * DEG), 2));
-        return sph(h, el, rr);
-      };
-      add(G.gridGeo(44, 12, lowerFn, null, { flip: true }), lidMat);
-
-      // 윗 속눈썹 라인 (얇은 다크 튜브 — 눈꺼풀 경계에 밀착)
-      const rimPts = [];
-      for (let i = 0; i <= 22; i++) {
-        const t = i / 22, h = (-0.94 + 1.88 * t) * H_OPEN;
-        rimPts.push(new THREE.Vector3(...sph(h, elTopAt(h), EYE_R + 0.00125)));
-      }
-      add(G.tube(rimPts, (t) => 0.00010 + 0.00040 * (0.5 + 0.5 * Math.sin(t * Math.PI)), 34, 5), lashMat);
-      // 아래 속눈썹 라인 (가늘고 안쪽만)
-      const rimLow = [];
-      for (let i = 0; i <= 18; i++) {
-        const t = i / 18, h = (-0.80 + 1.60 * t) * H_OPEN;
-        rimLow.push(new THREE.Vector3(...sph(h, elBotAt(h), EYE_R + 0.00095)));
-      }
-      add(G.tube(rimLow, (t) => 0.00006 + 0.00024 * (0.4 + 0.6 * Math.sin(t * Math.PI)), 24, 4), lashMat);
-      // 위 속눈썹 가닥 (짧고 촘촘하게 위·앞으로 말림)
-      for (let i = 0; i < 15; i++) {
-        const t = i / 14, h = (-0.88 + 1.76 * t) * H_OPEN;
-        const el = elTopAt(h);
-        const rr0 = EYE_R + 0.00130, ce = Math.cos(el);
-        const p0 = new THREE.Vector3(...sph(h, el, rr0));
-        const radial = new THREE.Vector3(ce * Math.sin(h), Math.sin(el), ce * Math.cos(h));
-        const len = (0.0034 + 0.0018 * Math.sin(t * Math.PI)) * ctx.rnd.jitter(0.8, 1.15);
-        const dir = radial.clone().multiplyScalar(0.8).add(new THREE.Vector3(Math.sin(h) * 0.16, 0.62, 0.10)).normalize();
-        const p1 = p0.clone().addScaledVector(dir, len * 0.55);
-        const p2 = p0.clone().addScaledVector(dir, len).add(new THREE.Vector3(0, 0.0005, 0.0003));
-        add(G.tube([p0, p1, p2], (tt) => 0.00024 * (1 - tt * 0.82), 5, 4), lashMat);
-      }
-    }
-  }
-
-  // ── 5. 3D 눈썹 스트랜드
-  {
-    const browMat = mats[cls + '_brow'];
-    const N = cls === 'mage' ? 64 : 52;
-    for (const s of [-1, 1]) {
-      for (let i = 0; i < N; i++) {
-        const row = i % 2 ? 1 : -1;
-        const t = (Math.floor(i / 2) + 0.5) / (N / 2);   // 0 안쪽 → 1 바깥
-        const u = 0.5 + s * (0.050 + t * 0.205);
-        const arch = Math.sin(Math.min(1, t * 1.1) * Math.PI) * 0.012 - t * 0.016;
-        const v = vBrow + arch + row * 0.0045 + ctx.rnd.jitter(-0.0025, 0.0025);
-        const p0 = facePointUV(u, v); p0.z += 0.0007;
-        const rise = (row > 0 ? 0.008 : -0.001) * (0.5 + 0.5 * (1 - t));
-        const p1 = facePointUV(u + s * 0.018, v + rise * 0.6 + 0.003); p1.z += 0.0015;
-        const p2 = facePointUV(u + s * 0.036, v + rise); p2.z += 0.0011;
-        const len = ctx.rnd.jitter(0.7, 1.1);
-        const q1 = p0.clone().lerp(p1, len), q2 = p0.clone().lerp(p2, len);
-        add(G.tube([p0, q1, q2], (tt) => (cls === 'mage' ? 0.00062 : 0.00055) * (1 - tt * 0.7), 4, 4), browMat);
-      }
-    }
-  }
+  // (4·5 삭제) 별도 3D 안구·홍채·눈꺼풀·속눈썹·눈썹 서브메쉬 없음 — 눈·눈꺼풀·눈썹·코·입이 모두 들어 있는 일체형 실사 얼굴 텍스처를
+  //  위 가면 메쉬(정점 변위: 안와 들어감·콧대·광대·입술·턱선 볼륨)에 그대로 매핑하고, 눈 부위만 roughnessMap 을 낮춰 눈빛 반사.
 
   // ── 6. 수염 스트랜드 (전사 짧은 수염 / 마법사 장백수염)
   if (meta.beard === 'stubble') {
@@ -424,13 +309,13 @@ export function buildFaceBlock(ctx) {
       const s = i % 2 ? 1 : -1;
       const t = ctx.rnd.next();
       let u, v, len;
-      if (i < 16) { u = 0.5 + (t - 0.5) * 0.19; v = vMouth + 0.045 + ctx.rnd.jitter(-0.006, 0.006); len = 0.011; }
-      else if (i < 30) { u = 0.5 + s * (0.06 + t * 0.26); v = vMouth - 0.030 - t * 0.02; len = 0.013; }
-      else { u = 0.5 + (t - 0.5) * 0.22; v = vChin + 0.05 + ctx.rnd.jitter(-0.012, 0.012); len = 0.014; }
+      if (i < 16) { u = 0.5 + (t - 0.5) * 0.19; v = vMouth + 0.045 + ctx.rnd.jitter(-0.006, 0.006); len = 0.0055; }
+      else if (i < 30) { u = 0.5 + s * (0.06 + t * 0.26); v = vMouth - 0.030 - t * 0.02; len = 0.0065; }
+      else { u = 0.5 + (t - 0.5) * 0.22; v = vChin + 0.05 + ctx.rnd.jitter(-0.012, 0.012); len = 0.0070; }
       const p0 = facePointUV(u, v); p0.z += 0.0006;
       const p1 = p0.clone().add(new THREE.Vector3((u - 0.5) * 0.02, -len, 0.0012));
       const p2 = p0.clone().add(new THREE.Vector3((u - 0.5) * 0.05, -len * 1.9, 0.0005));
-      add(G.tube([p0, p1, p2], (tt) => 0.00042 * (1 - tt * 0.8), 4, 3), mats[cls + '_stubble']);
+      add(G.tube([p0, p1, p2], (tt) => 0.00034 * (1 - tt * 0.8), 4, 3), mats[cls + '_stubble']);
     }
   } else if (meta.beard === 'long') {
     // 마법사 장백수염:

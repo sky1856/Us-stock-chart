@@ -24,11 +24,11 @@
  "chinY": 0.0275,
  "hairlineY": 0.9835,
  "skin": [
-  143,
+  142,
   109,
-  93
+  92
  ],
- "skinHex": "#8f6d5d",
+ "skinHex": "#8e6d5c",
  "beard": "long",
  "hairColor": "#c9c7c1",
  "hairHighlight": "#f4f1e8"
