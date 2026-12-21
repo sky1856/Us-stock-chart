@@ -7,7 +7,9 @@ export const VERIFICATION_LEVELS = Object.freeze({ module: 'module-qa', integrat
 export const BOSS_ID = 'blood_lord';
 export const BOSS_ALIAS = 'azgorath';
 export const DEFEAT_RECORD = 'boss_defeat:blood_lord';
-export const RECEIPT_KEY = 'act1_ending:epilogue_reward';
+// 정본 영수증 키: GGG10 통합 계약(ENDING_RECEIPT_KEY)과 동일해야 한다.
+// 구 키(act1_ending:epilogue_reward)는 자체 네임스페이스 위조로 fail-closed 거부된다.
+export const RECEIPT_KEY = 'act1_ending:blood_lord';
 export const LEDGER_CAP = 1000;
 
 const SCENES = [
@@ -89,14 +91,26 @@ export function planEndingReward(input) {
   if (ledger.length > LEDGER_CAP) return { ok: false, reason: 'save-capacity', payout: zero };
   for (const r of ledger) if (r.startsWith('act1_ending:') && r !== RECEIPT_KEY) return { ok: false, reason: 'receipt-forged', payout: zero };
   if (!s.records.includes(DEFEAT_RECORD)) return { ok: false, reason: 'defeat-record-missing', payout: zero, grantsRecord: null };
-  if (ledger.includes(RECEIPT_KEY)) return { ok: true, duplicate: true, payout: zero, receiptKey: RECEIPT_KEY, nextLedger: [...ledger] };
+  // 은화 잔액은 소수점(센트 단위)이 있을 수 있다 — 정수 강제로 거부하지 않고
+  // 센트 정수 연산으로 정확히 보존한다. 센트 미만 잔액·음수·비유한은 거부.
   const silver = s.silver === undefined ? 0 : s.silver, xp = s.xp === undefined ? 0 : s.xp;
-  if (!Number.isSafeInteger(silver) || silver < 0 || !Number.isSafeInteger(xp) || xp < 0) return { ok: false, reason: 'wallet-shape', payout: zero };
+  const silverCents = typeof silver === 'number' && Number.isFinite(silver) && silver >= 0
+    ? Math.round(silver * 100) : NaN;
+  if (!ledger.includes(RECEIPT_KEY) && typeof silver === 'number' && Number.isFinite(silver)
+    && silver > (Number.MAX_SAFE_INTEGER - REWARD.silver * 100) / 100
+    && Number.isSafeInteger(xp) && xp >= 0) return { ok: false, reason: 'save-capacity', payout: zero };
+  if (!Number.isSafeInteger(silverCents) || Math.abs(silver * 100 - silverCents) > 1e-6
+    || !Number.isSafeInteger(xp) || xp < 0) return { ok: false, reason: 'wallet-shape', payout: zero };
+  const balanceSilver = silverCents / 100;
+  if (ledger.includes(RECEIPT_KEY)) return { ok: true, duplicate: true, payout: zero, receiptKey: RECEIPT_KEY,
+    nextLedger: [...ledger], nextSilver: balanceSilver, nextXp: xp };
   if (ledger.length >= LEDGER_CAP) return { ok: false, reason: 'save-capacity', payout: zero };
-  if (!Number.isSafeInteger(silver + REWARD.silver) || !Number.isSafeInteger(xp + REWARD.xp)) return { ok: false, reason: 'save-capacity', payout: zero };
+  if (!Number.isSafeInteger(silverCents + REWARD.silver * 100)
+    || !Number.isSafeInteger(xp + REWARD.xp)) return { ok: false, reason: 'save-capacity', payout: zero };
   return { ok: true, duplicate: false, payout: { ...REWARD }, receiptKey: RECEIPT_KEY,
-    nextLedger: [...ledger, RECEIPT_KEY], nextSilver: silver + REWARD.silver, nextXp: xp + REWARD.xp,
-    atomicSave: ['payout', 'receiptKey', 'nextLedger'], grantsRecord: null,
+    nextLedger: [...ledger, RECEIPT_KEY],
+    nextSilver: (silverCents + REWARD.silver * 100) / 100, nextXp: xp + REWARD.xp,
+    atomicSave: ['payout', 'receiptKey', 'nextLedger', 'nextSilver', 'nextXp'], grantsRecord: null,
     teaser: { ...TEASER, lines: [...TEASER.lines] } };
 }
 export function planAct2Teaser(input) {
