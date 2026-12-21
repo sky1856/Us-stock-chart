@@ -270,18 +270,38 @@ export function planBatching(input) {
 }
 
 /* ---------------- textures & atlas ---------------- */
-const FORMAT_BPP = Object.freeze({ rgba8: 4, rgb565: 2, bc7: 1, bc1: 0.5, astc4x4: 1, astc8x8: 0.25, etc2: 1 });
+/* Block-compressed formats allocate whole blocks: a 5x5 ASTC 8x8 texture
+   still costs one 16B block, and every mip level costs at least one block.
+   Uncompressed formats are 1x1 blocks, so the same formula covers them. */
+const FORMAT_BLOCK = Object.freeze({
+  rgba8: Object.freeze({ blockWidth: 1, blockHeight: 1, blockBytes: 4 }),
+  rgb565: Object.freeze({ blockWidth: 1, blockHeight: 1, blockBytes: 2 }),
+  bc7: Object.freeze({ blockWidth: 4, blockHeight: 4, blockBytes: 16 }),
+  bc1: Object.freeze({ blockWidth: 4, blockHeight: 4, blockBytes: 8 }),
+  astc4x4: Object.freeze({ blockWidth: 4, blockHeight: 4, blockBytes: 16 }),
+  astc8x8: Object.freeze({ blockWidth: 8, blockHeight: 8, blockBytes: 16 }),
+  etc2: Object.freeze({ blockWidth: 4, blockHeight: 4, blockBytes: 16 }),
+});
 export function planTexture(input) {
   const t = snap(input);
   if (!t || typeof t !== 'object' || Array.isArray(t)) return fail('texture-shape');
   const { width, height, format = 'astc4x4', mipmaps = true } = t;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)
-    || width < 4 || height < 4 || width > 8192 || height > 8192) return fail('texture-size');
-  if (!(format in FORMAT_BPP)) return fail('texture-format');
+    || width < 1 || height < 1 || width > 8192 || height > 8192) return fail('texture-size');
+  if (!Object.prototype.hasOwnProperty.call(FORMAT_BLOCK, format)) return fail('texture-format');
   const pot = n => (n & (n - 1)) === 0;
-  const base = width * height * FORMAT_BPP[format];
-  const bytes = Math.ceil(mipmaps ? base * 4 / 3 : base);
-  return ok({ width, height, format, mipmaps: !!mipmaps, bytes, powerOfTwo: pot(width) && pot(height) });
+  const { blockWidth, blockHeight, blockBytes } = FORMAT_BLOCK[format];
+  const levelBytes = (w, h) => Math.ceil(w / blockWidth) * Math.ceil(h / blockHeight) * blockBytes;
+  const levels = mipmaps ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1;
+  let bytes = 0;
+  for (let level = 0; level < levels; level++) {
+    bytes += levelBytes(Math.max(1, width >> level), Math.max(1, height >> level));
+  }
+  return ok({
+    width, height, format, mipmaps: !!mipmaps, bytes, mipLevels: levels,
+    blockWidth, blockHeight, blockBytes, baseBytes: levelBytes(width, height),
+    powerOfTwo: pot(width) && pot(height),
+  });
 }
 export function planTextureBudget(input, quality = 'mobile') {
   const list = snap(input);

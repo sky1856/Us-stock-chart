@@ -90,6 +90,26 @@ t('texture bytes + mip chain', () => {
   assert.equal(dm.planTexture({ width: 1000, height: 512 }).powerOfTwo, false);
   assert.equal(dm.planTexture({ width: 1024, height: 1024, format: 'png' }).ok, false);
 });
+t('texture block rounding + mip minimum block (DOT 7916427609)', () => {
+  // 5x5 ASTC 8x8 without mips is one whole 16B block, not ceil(25*0.25)=7B.
+  const tiny = dm.planTexture({ width: 5, height: 5, format: 'astc8x8', mipmaps: false });
+  assert.equal(tiny.bytes, 16); assert.equal(tiny.baseBytes, 16);
+  assert.equal(tiny.blockWidth, 8); assert.equal(tiny.blockHeight, 8); assert.equal(tiny.blockBytes, 16);
+  // Mip chain 5x5 -> 2x2 -> 1x1: every level costs at least one block.
+  const tinyMip = dm.planTexture({ width: 5, height: 5, format: 'astc8x8', mipmaps: true });
+  assert.equal(tinyMip.mipLevels, 3); assert.equal(tinyMip.bytes, 48);
+  // Non-multiple sizes round up per axis: 10x6 BC7 = 3x2 blocks of 16B.
+  assert.equal(dm.planTexture({ width: 10, height: 6, format: 'bc7', mipmaps: false }).bytes, 96);
+  // 9x9 ASTC 4x4 mips: 3x3 + 2x2(4x4px) + 1x1(2x2px) + 1x1(1x1px) blocks.
+  const odd = dm.planTexture({ width: 9, height: 9, format: 'astc4x4', mipmaps: true });
+  assert.equal(odd.mipLevels, 4); assert.equal(odd.bytes, (9 + 1 + 1 + 1) * 16);
+  // Exact multiples unchanged; uncompressed mip tail sums exactly.
+  assert.equal(dm.planTexture({ width: 512, height: 512, format: 'astc4x4', mipmaps: false }).bytes, 512 * 512);
+  const rgbaMip = dm.planTexture({ width: 4, height: 4, format: 'rgba8', mipmaps: true });
+  assert.equal(rgbaMip.bytes, 64 + 16 + 4);
+  assert.equal(dm.planTexture({ width: 0, height: 8 }).ok, false);
+  assert.equal(dm.planTexture({ width: 8, height: 8, format: 'constructor' }).ok, false);
+});
 t('texture budget mobile cap', () => {
   const many = Array.from({ length: 40 }, () => ({ width: 2048, height: 2048, format: 'rgba8' }));
   assert.equal(dm.planTextureBudget(many, 'mobile').ok, false);
