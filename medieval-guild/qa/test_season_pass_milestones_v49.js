@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {validateCatalog,seasonTierForXp,isValidPeriodKey,planClaimMilestone,planClaimMission,planSeasonProgress} from '../src/rpg/season_pass_milestones_v49.js';
+let n=0;const t=(a,f)=>{f();n++;};
+t('catalog',()=>assert.equal(validateCatalog().ok,true));
+t('tier',()=>{assert.equal(seasonTierForXp(0),0);assert.equal(seasonTierForXp(100),1);assert.equal(seasonTierForXp(99999),30);assert.equal(seasonTierForXp(-1),null);});
+t('free claim',()=>{const r=planClaimMilestone({track:'free',tier:1,seasonXp:100,premiumOwned:false,receipts:[]});assert.equal(r.ok,true);assert.equal(r.silverReward,60);});
+t('premium gate',()=>assert.equal(planClaimMilestone({track:'premium',tier:1,seasonXp:100,premiumOwned:false,receipts:[]}).reason,'premium-locked'));
+t('xp gate',()=>assert.equal(planClaimMilestone({track:'free',tier:2,seasonXp:100,premiumOwned:false,receipts:[]}).reason,'xp-locked'));
+t('duplicate',()=>assert.equal(planClaimMilestone({track:'free',tier:1,seasonXp:100,premiumOwned:false,receipts:['season_pass:free:1','x:y']}).silverReward,0));
+t('period validation',()=>{assert.equal(isValidPeriodKey('daily','2026-02-29'),false);assert.equal(isValidPeriodKey('daily','2024-02-29'),true);assert.equal(isValidPeriodKey('weekly','2025-W53'),false);assert.equal(isValidPeriodKey('weekly','2026-W01'),true);});
+t('mission claim',()=>{const r=planClaimMission({missionId:'daily_hunt',progress:20,periodKey:'2026-12-21',receipts:[]});assert.equal(r.xpReward,40);});
+t('mission duplicate/incomplete',()=>{assert.equal(planClaimMission({missionId:'daily_hunt',progress:20,periodKey:'2026-12-21',receipts:['season_mission:daily_hunt:2026-12-21']}).xpReward,0);assert.equal(planClaimMission({missionId:'daily_hunt',progress:1,periodKey:'2026-12-21',receipts:[]}).reason,'incomplete');});
+t('progress query',()=>{const r=planSeasonProgress({seasonXp:150});assert.equal(r.tier,1);assert.equal(r.xpToNext,50);});
+t('getter',()=>{let c=0;const o={track:'free',tier:1,seasonXp:100,premiumOwned:false,receipts:[]};Object.defineProperty(o,'tier',{get(){c++;throw 0;}});assert.equal(planClaimMilestone(o).ok,false);assert.equal(c,0);});
+t('sparse/huge',()=>{const a=[];a.length=1;assert.equal(planClaimMilestone({track:'free',tier:1,seasonXp:100,premiumOwned:false,receipts:a}).ok,false);assert.equal(seasonTierForXp(1e250),null);});
+t('ledger cap',()=>assert.equal(planClaimMilestone({track:'free',tier:1,seasonXp:100,premiumOwned:false,receipts:Array.from({length:1000},(_,i)=>'o:'+i)}).reason,'save-capacity'));
+console.log(`NNN3 QA ${n} pass, 0 fail`);
