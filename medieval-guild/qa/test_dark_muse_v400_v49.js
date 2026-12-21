@@ -1,4 +1,4 @@
-// QA for Dark Muse Engine v4.0.4 unified completion layer.
+// QA for Dark Muse Engine v4.0.5 unified completion layer.
 import assert from 'node:assert/strict';
 import {
   ENGINE_VERSION, BLOCK_META, LAYER_MANIFEST, ASTRA_REVIEW_ITEMS,
@@ -12,7 +12,7 @@ const t = (name, fn) => { fn(); pass++; console.log(`ok ${pass} - ${name}`); };
 const SHA = 'a'.repeat(40);
 
 t('version + BLOCK_META frozen', () => {
-  assert.equal(ENGINE_VERSION, '4.0.4');
+  assert.equal(ENGINE_VERSION, '4.0.5');
   assert.equal(BLOCK_META.id, 'dark_muse_v400');
   assert.equal(Object.isFrozen(BLOCK_META), true);
 });
@@ -76,8 +76,13 @@ const APPROVALS = [
   { reviewer: 'ASTRA-GPT', decision: 'approve', commentId: 102, commit: SHA },
 ];
 const TESTREC = { kind: 'test', testId: 'qa-v400', commit: SHA, status: 'pass', passedCount: 20, totalCount: 20, commentId: 103 };
-const DEPS = { fetchVerifiedRecords: () => [...APPROVALS, TESTREC] };
-const FULL_DEPS = { fetchVerifiedRecords: () => [...APPROVALS, TESTREC,
+const COMMON_OK = {
+  MODULE_ID: 'dark_muse_verification', MODULE_VERSION: '4.1.2',
+  evaluateCommonVerification: () => Object.freeze({ ok: true, consistent: true, finalPass: false, mergeAllowed: false, reasons: Object.freeze([]), contract: 'dark-muse-common-verification', contractVersion: '4.1.2' }),
+  evaluateFinalApproval: (input, deps) => Object.freeze({ ok: true, consistent: true, finalPass: typeof deps.fetchVerifiedRecords === 'function', mergeAllowed: typeof deps.fetchVerifiedRecords === 'function', reasons: Object.freeze([]), contract: 'dark-muse-common-verification', contractVersion: '4.1.2' }),
+};
+const DEPS = { verification: COMMON_OK, fetchVerifiedRecords: () => [...APPROVALS, TESTREC] };
+const FULL_DEPS = { verification: COMMON_OK, fetchVerifiedRecords: () => [...APPROVALS, TESTREC,
   { kind: 'verification', scope: 'integration', status: 'verified', commit: SHA, commentId: 104 },
   { kind: 'verification', scope: 'device', status: 'verified', commit: SHA, commentId: 105 }] };
 t('fake approvers/evidence in input never trusted (Astra v4)', () => {
@@ -97,7 +102,7 @@ t('fake approvers/evidence in input never trusted (Astra v4)', () => {
 t('manifest latest reviewed versions', () => {
   const v = Object.fromEntries(LAYER_MANIFEST.map((e) => [e.id, e.version]));
   assert.equal(v.dark_muse_standalone_runner, '2.9.4');
-  assert.equal(v.dark_muse_knowledge, '3.0.7');
+  assert.equal(v.dark_muse_knowledge, '3.0.8');
   assert.equal(v.dark_muse_unified, '1.8.1');
 });
 t('approval consistency needs review ref + full SHA test evidence', () => {
@@ -122,7 +127,7 @@ t('merge blocked without trusted approval + bridge check', () => {
   const no = planMergeOrder({});
   assert.equal(no.mergeAllowed, false);
   assert.equal(no.layerOrder[0], 'common_module_core');
-  const BRIDGE_DEPS = { fetchVerifiedRecords: () => [...APPROVALS, TESTREC,
+  const BRIDGE_DEPS = { verification: COMMON_OK, fetchVerifiedRecords: () => [...APPROVALS, TESTREC,
     { kind: 'verification', scope: 'bridge', status: 'verified', commit: SHA, commentId: 109 }] };
   const yes = planMergeOrder({ bridgeChecked: true, approval: GOOD }, BRIDGE_DEPS);
   assert.equal(yes.mergeAllowed, true);
@@ -145,7 +150,7 @@ t('commercial claim blocked while unverified', () => {
 t('audit summary never allows merge by itself', () => {
   const r = auditEngine({});
   assert.equal(r.ok, true);
-  assert.equal(r.version, '4.0.4');
+  assert.equal(r.version, '4.0.5');
   assert.equal(r.mergeAllowed, false);
   assert.equal(r.commercialClaimAllowed, false);
 });
@@ -186,7 +191,7 @@ t('changes-requested after approval blocks until re-approval (Astra)', () => {
     { reviewer: 'DOT', decision: 'changes-requested', commentId: 107, commit: SHA }] }).trusted, false);
   assert.equal(evaluateFinalApproval(GOOD, { fetchVerifiedRecords: () => [...APPROVALS, TESTREC,
     { reviewer: 'DOT', decision: 'changes-requested', commentId: 107, commit: SHA },
-    { reviewer: 'DOT', decision: 'approve', commentId: 108, commit: SHA }] }).trusted, true);
+    { reviewer: 'DOT', decision: 'approve', commentId: 108, commit: SHA }], verification: COMMON_OK }).trusted, true);
 });
 t('integration/device need real records, not input flags (Astra)', () => {
   const r = guardCommercialClaim({ integrationVerified: true, deviceVerified: true, approval: GOOD }, DEPS);
@@ -205,7 +210,7 @@ t('record order does not change verdict: latest by commentId (Astra)', () => {
     ...FULL_DEPS.fetchVerifiedRecords()];
   assert.equal(guardCommercialClaim({ approval: GOOD }, { fetchVerifiedRecords: () => deviceFailFirst }).claimAllowed, false);
   const shuffled = [TESTREC, APPROVALS[1], APPROVALS[0]];
-  assert.equal(evaluateFinalApproval(GOOD, { fetchVerifiedRecords: () => shuffled }).trusted, true);
+  assert.equal(evaluateFinalApproval(GOOD, { verification: COMMON_OK, fetchVerifiedRecords: () => shuffled }).trusted, true);
 });
 t('bridge needs real verification record, latest wins (Astra)', () => {
   const bridgeFailFirst = [{ kind: 'verification', scope: 'bridge', status: 'fail', commit: SHA, commentId: 303 },
@@ -213,23 +218,24 @@ t('bridge needs real verification record, latest wins (Astra)', () => {
     { kind: 'verification', scope: 'bridge', status: 'verified', commit: SHA, commentId: 110 }];
   assert.equal(planMergeOrder({ approval: GOOD }, { fetchVerifiedRecords: () => bridgeFailFirst }).mergeAllowed, false);
 });
-t('common verification v4.1.1 adapter: same data same verdict (Astra item 3)', () => {
+t('common verification v4.1.2 adapter: same data same verdict (Astra item 3)', () => {
   const refCommon = {
+    MODULE_ID: 'dark_muse_verification', MODULE_VERSION: '4.1.2',
     evaluateCommonVerification: (input) => Object.freeze({
       ok: true, consistent: input.records.length >= 5, finalPass: false, mergeAllowed: false,
       reasons: Object.freeze(input.records.length >= 5 ? [] : ['missing-records']),
-      contract: 'dark-muse-common-verification', contractVersion: '4.1.1',
+      contract: 'dark-muse-common-verification', contractVersion: '4.1.2',
     }),
     evaluateFinalApproval: (input, deps) => Object.freeze({
       ok: true, consistent: true, finalPass: typeof deps.fetchVerifiedRecords === 'function',
       mergeAllowed: typeof deps.fetchVerifiedRecords === 'function',
-      reasons: Object.freeze([]), contract: 'dark-muse-common-verification', contractVersion: '4.1.1',
+      reasons: Object.freeze([]), contract: 'dark-muse-common-verification', contractVersion: '4.1.2',
     }),
   };
   const sharedData = { pr: 496, commit: SHA, records: [1, 2, 3, 4, 5] };
   const viaAdapter = evaluateViaCommonVerification(sharedData, { verification: refCommon });
   const directVerdict = refCommon.evaluateCommonVerification(sharedData);
-  assert.equal(COMMON_VERIFICATION_ADAPTER.contractVersion, '4.1.1');
+  assert.equal(COMMON_VERIFICATION_ADAPTER.contractVersion, '4.1.2');
   assert.equal(viaAdapter.consistent, directVerdict.consistent);
   assert.equal(viaAdapter.finalPass, false);
   assert.equal(evaluateViaCommonVerification(sharedData, {}).ok, false);
@@ -240,6 +246,20 @@ t('common verification v4.1.1 adapter: same data same verdict (Astra item 3)', (
     { verification: refCommon, fetchVerifiedRecords: () => [] }).finalPass, true);
   const m = validateManifest();
   assert.ok(m.initOrder.indexOf('dark_muse_verification') < m.initOrder.indexOf('dark_muse_v400'));
+});
+
+t('contradictory common verdict + version mismatch rejected (Astra item 2)', () => {
+  const contradictory = { ...COMMON_OK, evaluateFinalApproval: () => Object.freeze({
+    ok: false, consistent: false, finalPass: true, mergeAllowed: true,
+    reasons: Object.freeze([]), contract: 'dark-muse-common-verification', contractVersion: '4.1.2' }) };
+  assert.equal(evaluateFinalViaCommonVerification({ commit: SHA },
+    { verification: contradictory, fetchVerifiedRecords: () => [] }).finalPass, false);
+  assert.equal(evaluateViaCommonVerification({ commit: SHA },
+    { verification: { ...COMMON_OK, MODULE_VERSION: '4.1.1' } }).ok, false);
+  assert.equal(evaluateFinalApproval(GOOD,
+    { fetchVerifiedRecords: DEPS.fetchVerifiedRecords }).trusted, false); // no common engine
+  assert.equal(planMergeOrder({ approval: GOOD },
+    { fetchVerifiedRecords: FULL_DEPS.fetchVerifiedRecords }).mergeAllowed, false);
 });
 
 console.log(`\n${pass}/${pass} PASS`);
