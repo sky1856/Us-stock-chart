@@ -195,13 +195,13 @@ export function planSpeculative(rawNet, rawHistory, rawBudget) {
   const precompute = []; const excludedEffects = [];
   for (const p of pred.predictions) {
     if (p.probability < budget.minProbability) continue;
-    if (!SPECULATIVE_OK.has(p.effect)) { excludedEffects.push(p.id); continue; }
+    if (!SPECULATIVE_OK.has(p.effect) || (p.effect === 'query' && budget.verifiedReadOnly !== true)) { excludedEffects.push(p.id); continue; }
     const cost = v.byId.get(p.id).cost;
     if (spent + cost > budget.maxCost) continue;
     spent += cost;
     precompute.push({ id: p.id, probability: p.probability, cost });
   }
-  return { ok: true, precompute, excludedEffects, spent, savedIfHit: spent };
+  return { ok: true, planOnly: true, payout: 0, requiresVerifiedReadOnlyRegistry: true, precompute, excludedEffects, spent, savedIfHit: spent };
 }
 
 // 블록 융합: 늘 붙어 다니는 강한 연결은 매크로 블록 후보로 제안한다(겹침 없는 탐욕 선택).
@@ -282,7 +282,7 @@ export function consolidate(rawNet, rawEpisodes, rawPruneBelow = 0.05) {
 export function evolveOrder(rawSteps, rawOptions = {}) {
   const steps = snap(rawSteps);
   const opts = snap(rawOptions);
-  if (!Array.isArray(steps) || !steps.length || steps.length > NEURO_LIMITS.maxBlocks || !isPlain(opts)) {
+  if (!Array.isArray(steps) || steps.length > NEURO_LIMITS.maxBlocks || !isPlain(opts)) {
     return fail('evolve-shape');
   }
   const byId = new Map();
@@ -333,6 +333,7 @@ export function evolveOrder(rawSteps, rawOptions = {}) {
   };
   const mutate = (order) => {
     const next = [...order];
+    if (next.length < 2) return next;
     for (let tries = 0; tries < 8; tries += 1) {
       const i = Math.floor(rand() * (next.length - 1));
       [next[i], next[i + 1]] = [next[i + 1], next[i]];

@@ -110,5 +110,11 @@ t('proto-reject', !createNetwork(JSON.parse('[{"id":"a","__proto__":{"x":1}}]'))
 t('huge-cost-reject', !createNetwork([{ id: 'a', cost: Number.MAX_VALUE }]).ok);
 t('nan-reject', !attentionBudget([{ id: 'a', salience: NaN }], 10).ok);
 
+
+t('evolve-0-1-2-boundary', evolveOrder([]).ok && evolveOrder([]).order.length===0
+  && evolveOrder([{id:'only',effect:'reward'}]).order.join()==='only'
+  && evolveOrder([{id:'a'},{id:'b',deps:['a']}]).order.join()==='a,b');
+t('speculative-plan-only', spec.planOnly===true && spec.payout===0 && spec.requiresVerifiedReadOnlyRegistry===true);
+
 console.log(`dark_muse_neuro v${DARK_MUSE_NEURO.version}: ${pass} pass, ${failCount} fail`);
 if (failCount) process.exit(1);
