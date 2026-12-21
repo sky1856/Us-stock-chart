@@ -1,4 +1,4 @@
-// Dark Muse Engine v3.0.3 — knowledge distillation layer (v49 naming per
+// Dark Muse Engine v3.0.4 — knowledge distillation layer (v49 naming per
 // DarkChoco integration spec). Everything learned building this engine and
 // the game modules, distilled into structured knowledge the engine itself
 // can apply: each entry is rule + counterexample/example + check plan.
@@ -12,7 +12,7 @@
 // New work gets an auto-applied checklist generated from this knowledge.
 // Pure logic, no DOM, no Math.random, import 0: merging changes no game
 // behavior until staged wiring. Knowledge proposes; approval rules decide.
-export const ENGINE_VERSION = '3.0.3';
+export const ENGINE_VERSION = '3.0.4';
 export const CATALOG_VERSION = ENGINE_VERSION;
 export const MODULE_ID = 'dark_muse_knowledge';
 export const MODULE_VERSION = ENGINE_VERSION;
@@ -362,7 +362,7 @@ export function planChecklist(input) {
   return ok({ catalogVersion: CATALOG_VERSION, tags: Object.freeze([...tags]), requiredIds: Object.freeze(items.map((i) => i.id)), count: items.length, items: Object.freeze(items) });
 }
 
-// Evaluate checklist evidence (v3.0.3, AstraGPT #486 review):
+// Evaluate checklist evidence (v3.0.4, AstraGPT #486 review):
 // self-reported evidence alone NEVER yields verdict 'pass'. All-pass with
 // well-formed evidenceRef but no verified gate is 'self-reported'.
 // Final 'pass' requires a gate object pinning catalogVersion, tags and the
@@ -472,32 +472,74 @@ export function evaluateChecklist(input) {
         gateReasons.push(`evidence-ref-mismatch:${item.id}`);
       }
     }
+    // Authority separation (AstraGPT re-review): approvals/testResult in
+    // the input are CLAIMS. Records supplied inside the input are equally
+    // self-reported -- forging claims + records together (even reusing one
+    // commentId) must never yield finalPass. This layer checks internal
+    // consistency only; final authority lives in evaluateFinalPass, which
+    // accepts records solely from a deps-injected trusted lookup.
+    if ('verifiedRecords' in gate) gateReasons.push('self-reported-verified-records');
     const approvals = Array.isArray(gate.approvals) ? gate.approvals : [];
-    const records = Array.isArray(gate.verifiedRecords) ? gate.verifiedRecords : [];
-    const validRecord = (r) => r && typeof r === 'object' && !Array.isArray(r)
-      && Number.isSafeInteger(r.commentId) && r.commentId > 0
-      && r.pr === gate.pr && r.commit === gate.commit;
-    const approvalRecorded = (a) => records.some((r) => validRecord(r)
-      && r.kind === 'approval' && r.commentId === a.commentId
-      && r.reviewer === a.reviewer && r.decision === 'approve'
-      && r.catalogVersion === CATALOG_VERSION && r.testId === gate.testId);
-    const approvedBy = (names) => approvals.some((a) => a && typeof a === 'object'
+    const claimBy = (names) => approvals.filter((a) => a && typeof a === 'object'
       && names.includes(a.reviewer) && a.decision === 'approve'
       && Number.isSafeInteger(a.commentId) && a.commentId > 0
       && a.pr === gate.pr && a.commit === gate.commit
-      && a.catalogVersion === CATALOG_VERSION && a.testId === gate.testId
-      && approvalRecorded(a));
-    if (!approvedBy(['DOT'])) gateReasons.push('missing-dot-approval');
-    if (!approvedBy(['GPT', 'ASTRA', 'ASTRAGPT'])) gateReasons.push('missing-gpt-approval');
-    if (approvals.length > 0 && records.length === 0) gateReasons.push('unverified-approval');
-    const testRecorded = tr && records.some((r) => validRecord(r)
-      && r.kind === 'test-result' && r.commentId === tr.commentId
-      && r.testId === gate.testId && r.status === 'pass'
-      && r.passed === tr.passed && r.total === tr.total);
-    if (!testRecorded) gateReasons.push('unverified-test-result');
+      && a.catalogVersion === CATALOG_VERSION && a.testId === gate.testId);
+    const dotClaims = claimBy(['DOT']);
+    const gptClaims = claimBy(['GPT', 'ASTRA', 'ASTRAGPT']);
+    if (dotClaims.length === 0) gateReasons.push('missing-dot-approval');
+    if (gptClaims.length === 0) gateReasons.push('missing-gpt-approval');
+    const claimIds = approvals.filter((a) => a && Number.isSafeInteger(a.commentId)).map((a) => a.commentId);
+    if (new Set(claimIds).size !== claimIds.length) gateReasons.push('duplicate-approval-comment-id');
+    if (tr && Number.isSafeInteger(tr.commentId) && claimIds.includes(tr.commentId)) {
+      gateReasons.push('comment-id-reused-for-test-result');
+    }
   }
   if (gateReasons.length > 0) return ok({ verdict: 'hold', finalPass: false, holds: Object.freeze([]), warnings: Object.freeze([]), reasons: Object.freeze(gateReasons) });
-  return ok({ verdict: 'pass', finalPass: true, count: items.length, warnings: Object.freeze([]), reasons: Object.freeze([]) });
+  return ok({ verdict: 'consistent', finalPass: false, authority: 'external-trust-layer', count: items.length, warnings: Object.freeze([]), reasons: Object.freeze(['final-authority-external']) });
+}
+
+// Final authority: separated from internal consistency. Records are
+// accepted ONLY from deps.fetchVerifiedRecords, a trusted lookup injected
+// by the caller (e.g. real GitHub API reads performed outside the engine).
+// The engine never trusts records carried in the evaluated input, and a
+// missing/throwing lookup fails closed. Whoever injects the lookup owns
+// its trustworthiness -- that responsibility cannot live inside pure logic.
+export function evaluateFinalPass(input, deps) {
+  const base = evaluateChecklist(input);
+  if (!base.ok || base.verdict !== 'consistent') return base;
+  const hold = (reason) => ok({ verdict: 'hold', finalPass: false, authority: 'external-trust-layer', holds: Object.freeze([]), warnings: Object.freeze([]), reasons: Object.freeze([reason]) });
+  let fetchRecords;
+  try {
+    const d = deps && typeof deps === 'object' ? Object.getOwnPropertyDescriptor(deps, 'fetchVerifiedRecords') : undefined;
+    fetchRecords = d && 'value' in d ? d.value : undefined;
+  } catch { return hold('invalid-trust-layer'); }
+  if (typeof fetchRecords !== 'function') return hold('no-trust-layer');
+  const s = snapshot(input);
+  const gate = s.gate;
+  let raw;
+  try {
+    raw = fetchRecords(Object.freeze({ pr: gate.pr, commit: gate.commit, testId: gate.testId, catalogVersion: CATALOG_VERSION }));
+  } catch { return hold('trust-lookup-failed'); }
+  const records = snapshot(raw);
+  if (!Array.isArray(records) || records.length === 0) return hold('unverified-records');
+  const ids = records.map((r) => (r && Number.isSafeInteger(r.commentId) ? r.commentId : -1));
+  if (ids.includes(-1) || new Set(ids).size !== ids.length) return hold('duplicate-record-comment-id');
+  const valid = (r) => r && typeof r === 'object' && !Array.isArray(r)
+    && r.pr === gate.pr && r.commit === gate.commit && r.testId === gate.testId;
+  const recorded = (a) => records.some((r) => valid(r) && r.kind === 'approval'
+    && r.commentId === a.commentId && r.reviewer === a.reviewer
+    && r.decision === 'approve' && r.catalogVersion === CATALOG_VERSION);
+  const approvals = Array.isArray(gate.approvals) ? gate.approvals : [];
+  const has = (names) => approvals.some((a) => a && names.includes(a.reviewer) && recorded(a));
+  if (!has(['DOT'])) return hold('unverified-dot-approval');
+  if (!has(['GPT', 'ASTRA', 'ASTRAGPT'])) return hold('unverified-gpt-approval');
+  const tr = gate.testResult;
+  const testRecorded = records.some((r) => valid(r) && r.kind === 'test-result'
+    && r.commentId === tr.commentId && r.status === 'pass'
+    && r.passed === tr.passed && r.total === tr.total);
+  if (!testRecorded) return hold('unverified-test-result');
+  return ok({ verdict: 'pass', finalPass: true, authority: 'external-trust-layer', count: base.count, warnings: Object.freeze([]), reasons: Object.freeze([]) });
 }
 
 // Add a newly learned rule: structured, deduplicated, capped. Learning

@@ -1,13 +1,13 @@
 // Dark Muse Engine v3.0.2 knowledge distillation QA. Run: node this file.
 import {
   ENGINE_VERSION, BLOCK_META, KNOWLEDGE, KNOWLEDGE_CATEGORIES, LIMITS,
-  queryKnowledge, planChecklist, evaluateChecklist, planKnowledgeAdd, auditKnowledge,
+  queryKnowledge, planChecklist, evaluateChecklist, evaluateFinalPass, planKnowledgeAdd, auditKnowledge,
 } from '../src/rpg/dark_muse_knowledge_v49.js';
 
 let pass = 0; let failCount = 0;
 const t = (name, cond) => { if (cond) { pass++; } else { failCount++; console.log('FAIL', name); } };
 
-t('version 3.0.2', ENGINE_VERSION === '3.0.3');
+t('version 3.0.2', ENGINE_VERSION === '3.0.4');
 t('BLOCK_META frozen pure', Object.isFrozen(BLOCK_META) && BLOCK_META.kind === 'pure' && BLOCK_META.id === 'dark_muse_knowledge');
 t('knowledge non-empty', KNOWLEDGE.length >= 40);
 t('categories cover core', ['payout', 'economy', 'save', 'input-safety', 'mobile', 'spec', 'process', 'failure']
@@ -78,7 +78,7 @@ const noRef = evaluateChecklist({ items: cl.items, results: cl.items.map((i) => 
 t('evidenceRef omitted is hold', noRef.verdict === 'hold');
 const forged = evaluateChecklist({ items: [{ id: 'not-in-catalog' }], results: [{ id: 'not-in-catalog', status: 'pass', evidence: 'x', evidenceRef: ref }] });
 t('non-catalog checklist id is hold', forged.ok && forged.verdict === 'hold' && forged.reasons.some((r) => r.startsWith('unknown-catalog-id')));
-t('checklist carries catalog meta', cl.catalogVersion === '3.0.3' && cl.requiredIds.length === cl.count);
+t('checklist carries catalog meta', cl.catalogVersion === '3.0.4' && cl.requiredIds.length === cl.count);
 
 // Verified final gate: pinned PR/full SHA/testId/result + DOT & GPT approvals.
 const gate = {
@@ -86,29 +86,45 @@ const gate = {
   pr: 486, commit: FULL, testId: 'knowledge-qa',
   testResult: { status: 'pass', passed: 50, total: 50, commentId: 9003 },
   approvals: [
-    { reviewer: 'DOT', decision: 'approve', commentId: 9001, pr: 486, commit: FULL, catalogVersion: '3.0.3', testId: 'knowledge-qa' },
-    { reviewer: 'ASTRA', decision: 'approve', commentId: 9002, pr: 486, commit: FULL, catalogVersion: '3.0.3', testId: 'knowledge-qa' },
-  ],
-  verifiedRecords: [
-    { kind: 'approval', commentId: 9001, reviewer: 'DOT', decision: 'approve', pr: 486, commit: FULL, catalogVersion: '3.0.3', testId: 'knowledge-qa' },
-    { kind: 'approval', commentId: 9002, reviewer: 'ASTRA', decision: 'approve', pr: 486, commit: FULL, catalogVersion: '3.0.3', testId: 'knowledge-qa' },
-    { kind: 'test-result', commentId: 9003, pr: 486, commit: FULL, testId: 'knowledge-qa', status: 'pass', passed: 50, total: 50 },
+    { reviewer: 'DOT', decision: 'approve', commentId: 9001, pr: 486, commit: FULL, catalogVersion: '3.0.4', testId: 'knowledge-qa' },
+    { reviewer: 'ASTRA', decision: 'approve', commentId: 9002, pr: 486, commit: FULL, catalogVersion: '3.0.4', testId: 'knowledge-qa' },
   ],
 };
+const trustedRecords = [
+  { kind: 'approval', commentId: 9001, reviewer: 'DOT', decision: 'approve', pr: 486, commit: FULL, catalogVersion: '3.0.4', testId: 'knowledge-qa' },
+  { kind: 'approval', commentId: 9002, reviewer: 'ASTRA', decision: 'approve', pr: 486, commit: FULL, catalogVersion: '3.0.4', testId: 'knowledge-qa' },
+  { kind: 'test-result', commentId: 9003, pr: 486, commit: FULL, testId: 'knowledge-qa', status: 'pass', passed: 50, total: 50 },
+];
 const verified = evaluateChecklist({ items: cl.items, results: passRes(cl.items), gate });
-t('verified gate final pass', verified.verdict === 'pass' && verified.finalPass === true);
-// AstraGPT: hand-written DOT/ASTRA approvals without GitHub records hold.
-const forgedApprovals = evaluateChecklist({ items: cl.items, results: passRes(cl.items), gate: { ...gate, verifiedRecords: [] } });
-t('forged approvals without records hold', forgedApprovals.verdict === 'hold' && forgedApprovals.finalPass === false
-  && forgedApprovals.reasons.includes('unverified-approval') && forgedApprovals.reasons.includes('unverified-test-result'));
-t('approval comment id mismatch holds', evaluateChecklist({
+t('internal check is consistent only, never final', verified.verdict === 'consistent' && verified.finalPass === false
+  && verified.authority === 'external-trust-layer');
+// AstraGPT re-review: forging approvals + records together in the input
+// (even reusing one commentId) must not reach finalPass.
+const forgedBoth = evaluateChecklist({ items: cl.items, results: passRes(cl.items), gate: { ...gate, verifiedRecords: trustedRecords } });
+t('self-reported verifiedRecords hold', forgedBoth.verdict === 'hold' && forgedBoth.finalPass === false
+  && forgedBoth.reasons.includes('self-reported-verified-records'));
+const sameId = evaluateChecklist({ items: cl.items, results: passRes(cl.items), gate: { ...gate,
+  approvals: gate.approvals.map((a) => ({ ...a, commentId: 9001 })),
+  testResult: { ...gate.testResult, commentId: 9001 } } });
+t('same commentId reused everywhere holds', sameId.verdict === 'hold' && sameId.finalPass === false);
+// Final authority only via deps-injected trusted lookup.
+const finalOk = evaluateFinalPass({ items: cl.items, results: passRes(cl.items), gate },
+  { fetchVerifiedRecords: () => trustedRecords });
+t('trusted lookup final pass', finalOk.verdict === 'pass' && finalOk.finalPass === true);
+t('no trust layer holds', evaluateFinalPass({ items: cl.items, results: passRes(cl.items), gate }).finalPass === false);
+t('throwing lookup holds', evaluateFinalPass({ items: cl.items, results: passRes(cl.items), gate },
+  { fetchVerifiedRecords: () => { throw new Error('down'); } }).finalPass === false);
+t('lookup records mismatched holds', evaluateFinalPass({ items: cl.items, results: passRes(cl.items), gate },
+  { fetchVerifiedRecords: () => trustedRecords.map((r) => ({ ...r, commentId: r.commentId + 100 })) }).finalPass === false);
+t('lookup duplicate commentId holds', evaluateFinalPass({ items: cl.items, results: passRes(cl.items), gate },
+  { fetchVerifiedRecords: () => trustedRecords.map((r) => ({ ...r, commentId: 9001 })) }).finalPass === false);
+t('approval comment id mismatch holds', evaluateFinalPass({
   items: cl.items, results: passRes(cl.items),
   gate: { ...gate, approvals: gate.approvals.map((a) => ({ ...a, commentId: a.commentId + 100 })) },
-}).verdict === 'hold');
-t('test record count mismatch holds', evaluateChecklist({
-  items: cl.items, results: passRes(cl.items),
-  gate: { ...gate, verifiedRecords: gate.verifiedRecords.map((r) => (r.kind === 'test-result' ? { ...r, passed: 49 } : r)) },
-}).verdict === 'hold');
+}, { fetchVerifiedRecords: () => trustedRecords }).verdict === 'hold');
+t('test record count mismatch holds', evaluateFinalPass({
+  items: cl.items, results: passRes(cl.items), gate,
+}, { fetchVerifiedRecords: () => trustedRecords.map((r) => (r.kind === 'test-result' ? { ...r, passed: 49 } : r)) }).verdict === 'hold');
 const deleted = cl.items.slice(1);
 t('required item deleted holds', evaluateChecklist({ items: deleted, results: passRes(deleted), gate }).verdict === 'hold');
 t('required deletion vs checklist meta holds', evaluateChecklist({
