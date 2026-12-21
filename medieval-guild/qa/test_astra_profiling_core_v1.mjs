@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {createProfiler} from '../src/dungeon/astra_profiling_core_v1.mjs';
+let t=0;
+const p=createProfiler({capacity:4,budgetMs:10,maxLabels:2,clock:()=>t});
+for(const n of [1,2,3,20,30])p.record('frame',n);
+assert.deepEqual(p.snapshot(),[{label:'frame',count:4,p50:3,p95:30,p99:30,max:30,overBudget:2}]);
+assert.equal(p.measure('work',()=>{t+=5;return 42}),42);
+assert.equal(p.snapshot()[1].max,5);
+assert.throws(()=>p.record('extra',1),RangeError);
+assert.throws(()=>p.record('frame',NaN),TypeError);
+assert.throws(()=>p.record('frame',-1),TypeError);
+assert.equal(p.measure('work',()=>{t--;return 0}),0);
+assert.throws(()=>createProfiler({capacity:0}),TypeError);
+p.reset();assert.deepEqual(p.snapshot(),[]);
+let calls=0;
+assert.equal(p.measure('a',()=>++calls),1);
+p.record('b',1);
+assert.equal(p.measure('c',()=>++calls),2);
+assert.equal(calls,2);
+let ticks=0;
+const bad=createProfiler({clock:()=>{if(ticks++)throw Error('clock');return 0}});
+assert.equal(bad.measure('frame',()=>42),42);
+assert.deepEqual(bad.snapshot(),[]);
+const broken=createProfiler({clock:()=>{throw Error('start')}});
+assert.equal(broken.measure('frame',()=>++calls),3);
+const original=new Error('game failure');
+assert.throws(()=>broken.measure('frame',()=>{throw original}),e=>e===original);
+for(const end of [null,'12',NaN,Infinity,undefined]){
+  let i=0;
+  const q=createProfiler({clock:()=>i++===0?0:end});
+  q.record('frame',7);
+  const before=q.snapshot();
+  assert.equal(q.measure('frame',()=>42),42);
+  assert.deepEqual(q.snapshot(),before);
+}
+console.log('26 assertions passed');
