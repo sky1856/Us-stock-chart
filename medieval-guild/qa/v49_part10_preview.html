@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.8 (10탄 · 피날레) preview — 이방성 갑옷/검신 메탈릭 하이라이트 · 던전 용암/심연 바닥 반사광 · 3D 쇼크웨이브 &amp; 착지/돌진 먼지 파동 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.8 (차기 10탄 · v4.9 시리즈 피날레) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 aniso  : AnisoArmorMetalV49 — 일반 갑옷 대조군 vs steel(영웅)·gold(보스)·blade(검신) onBeforeCompile 이방성 메탈릭 하이라이트
+     · 우상 glow   : DungeonUnderGlowV49 — 일반 벽 대조군 vs crypt(보랏빛)·blood(붉은 핏빛)·boss(용암 주황) 바닥 아래 반사광
+     · 좌하 shock  : ShockwaveDustV49 — slam(보스 내려찍기)·land(영웅 착지)·dash(대시) 3D 쇼크웨이브 링 + 방사형 먼지 퍼프(1드로우콜)
+     · 우하 stages : ShockwaveDustV49 — slam 파동 시간 프레임 4컷(t=0.05·0.17·0.33·0.48s) 클로즈업
+     qa/smoke_darkchoco_v49_part10.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part10.png 저장 -->
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_lava_aniso_shockwave_v49.js';
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+
+try {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  const CELL_SPECS = {
+    aniso: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 이방성 갑옷·검신 메탈릭 하이라이트 — AnisoArmorMetalV49 (1드로우콜 onBeforeCompile)',
+      sub: '이방성 GGX 스페큘러(브러시 축 따라 늘어난 띠) + 부드러운 브러시드 셰인 밴드 + 각도 기반 브러시 스트라이프 + 스윕 글린트 + 프레넬 가장자리 글린트 · 추가 드로우콜 0 · 텍스처 0',
+      bottom: '<b>왼쪽</b> 일반 재질(대조군) · <i>steel</i> 영웅 강철 갑옷 · <b>gold</b> 보스 황금 갑옷 · <em>blade</em> 검신 은빛 — 브러시드 메탈릭 띠 + 프레넬 림 글로우',
+    },
+    glow: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 던전 용암/심연 바닥 반사광 — DungeonUnderGlowV49 (라이트 추가 0 · onBeforeCompile)',
+      sub: '바닥 아래에서 올라오는 높이 감쇠(1 − y/height)^power · 일렁이는 값 노이즈 2옥타브 + 수직 웨이브 · 방사 반경 · 벽면 가중 · flicker — PointLight 추가 0 · 모바일 안전',
+      bottom: '<b>왼쪽</b> 일반 벽(대조군) · <i>crypt</i> 지하묘지 보랏빛 심연 · <b>blood</b> 피의 회랑 붉은 핏빛 · <em>boss</em> 보스 아레나 용암 주황 — 벽·기둥 하단이 일렁이며 물든다',
+    },
+    shock: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 3D 쇼크웨이브 & 착지/돌진 먼지 파동 — ShockwaveDustV49 (인스턴스드 1드로우콜)',
+      sub: '단일 InstancedMesh(토러스 링 1200 + 이코 퍼프 240 = 1440 verts · 지오 1 · 재질 1 · 텍스처 0) — easeOutCubic 링 확산 + easeOutQuad 방사 먼지 퍼프 · aKind/aSeed/aAlpha/aTint',
+      bottom: '<b>좌</b> slam 보스 내려찍기(링 3 + 퍼프 18) · <i>중</i> land 영웅 점프 착지(링 2 + 퍼프 10) · <em>우</em> dash 대시/돌진(링 1 + 퍼프 8) — 같은 시각(t=0.22s)에 42 인스턴스 · 1드로우콜',
+    },
+    stages: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '③ ShockwaveDustV49 시간 프레임 4컷 — slam 파동 확산·상승·소멸 (t = 0.05 · 0.17 · 0.33 · 0.48s)',
+      sub: '결정론 seek(t) 클로즈업 — 링은 easeOutCubic 으로 급히 퍼지며 높이가 줄고(세로로 늘린 토러스 = 3D 능선) 알파 소멸, 퍼프는 방사 확산하며 부풀고 상승 후 소멸',
+      bottom: '<b>t=0.05</b> → <i>t=0.17</i> → <b>t=0.33</b> → <em>t=0.48s</em> — 같은 인스턴스 풀 · 1440 verts 단일 지오 · 텍스처 0 · 1드로우콜',
+    },
+  };
+  const root = document.getElementById('labels');
+  {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.8 (10탄 · 피날레) — darkchoco_lava_aniso_shockwave_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+  }
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+  function placeTag(id, spec, wx, wy, wz, cam, ox, oy) {
+    const [px, py] = projectIn(cam, spec.w, spec.h, wx, wy, wz);
+    const e = tagEls[id];
+    e.style.left = Math.round(spec.x + clamp(px + ox, 6, spec.w - 190)) + 'px';
+    e.style.top = Math.round(spec.y + clamp(py + oy, 84, spec.h - 30)) + 'px';
+  }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x070b12 : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabROI(spec, rx, ry, rw, rh) {
+    const d = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    return new Uint8ClampedArray(d);
+  }
+  function statsIn(spec, rx, ry, rw, rh) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let warm = 0; let blue = 0; let violet = 0; let red = 0; let dark = 0; let sat = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 195) bright += 1;
+      if (r > g + 18 && r > b + 45 && r > 100) warm += 1;
+      if (b > r + 18 && b > g - 6 && b > 110) blue += 1;
+      if (b > g + 22 && r > g + 8 && b > 95) violet += 1;
+      if (r > g + 30 && r > b + 25 && r > 95) red += 1;
+      if (l < 30) dark += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), blue: +(blue / n).toFixed(4), violet: +(violet / n).toFixed(4), red: +(red / n).toFixed(4), dark: +(dark / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+
+  /* ════════════ 셀 1) aniso — AnisoArmorMetalV49 ════════════ */
+  const anisoScene = new THREE.Scene();
+  anisoScene.background = new THREE.Color(0x090b12);
+  function makeArmor(colorHex, roughness, metalness, scale) {
+    const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness, metalness });
+    const g = new THREE.Group();
+    const add = (geo, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
+    add(new THREE.CylinderGeometry(0.36, 0.46, 0.95, 28), 0, 1.15, 0);            // 흉갑
+    add(new THREE.BoxGeometry(0.3, 0.26, 0.14), 0, 0.93, 0.36);                  // 허리 엠블럼(흉판)
+    add(new THREE.SphereGeometry(0.3, 24, 16), -0.52, 1.58, 0);                  // 어깨
+    add(new THREE.SphereGeometry(0.3, 24, 16), 0.52, 1.58, 0);
+    add(new THREE.CylinderGeometry(0.14, 0.17, 0.72, 18), -0.58, 1.02, 0);       // 팔
+    add(new THREE.CylinderGeometry(0.14, 0.17, 0.72, 18), 0.58, 1.02, 0);
+    add(new THREE.SphereGeometry(0.28, 24, 16), 0, 1.92, 0);                     // 투구
+    add(new THREE.BoxGeometry(0.07, 0.3, 0.4), 0, 2.16, 0);                      // 투구 볏
+    add(new THREE.CylinderGeometry(0.15, 0.19, 0.72, 18), -0.21, 0.38, 0);       // 다리
+    add(new THREE.CylinderGeometry(0.15, 0.19, 0.72, 18), 0.21, 0.38, 0);
+    g.scale.setScalar(scale || 1);
+    return { group: g, mat };
+  }
+  function makeSword(colorHex, roughness, metalness, scale) {
+    const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness, metalness });
+    const g = new THREE.Group();
+    const add = (geo, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
+    add(new THREE.BoxGeometry(0.34, 2.2, 0.06), 0, 1.72, 0);                     // 검신
+    const tip = add(new THREE.CylinderGeometry(0.002, 0.17, 0.44, 4), 0, 3.04, 0);
+    tip.rotation.y = Math.PI / 4;
+    add(new THREE.BoxGeometry(0.76, 0.09, 0.12), 0, 0.58, 0);                    // 가드
+    add(new THREE.CylinderGeometry(0.055, 0.055, 0.44, 12), 0, 0.31, 0);          // 손잡이
+    add(new THREE.SphereGeometry(0.08, 14, 10), 0, 0.07, 0);                      // 폼멜
+    g.scale.setScalar(scale || 1);
+    return { group: g, mat };
+  }
+  const anisoPlain = makeArmor(0x7d8ea6, 0.38, 0.9, 1.0); anisoPlain.group.position.set(-4.95, 0, 0);
+  const anisoHero = makeArmor(0x7d8ea6, 0.38, 0.9, 1.0); anisoHero.group.position.set(-1.7, 0, 0);
+  const anisoBoss = makeArmor(0x9a7436, 0.36, 0.92, 1.16); anisoBoss.group.position.set(1.69, 0, 0);
+  const anisoBlade = makeSword(0xa6b7cc, 0.26, 0.94, 1.02); anisoBlade.group.position.set(4.95, 0, 0);
+  for (const f of [anisoPlain, anisoHero, anisoBoss, anisoBlade]) anisoScene.add(f.group);
+  {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(15, 8), new THREE.MeshStandardMaterial({ color: 0x15171d, roughness: 0.9, metalness: 0.1 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -0.01; anisoScene.add(floor);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(16, 6.5, 0.4), new THREE.MeshStandardMaterial({ color: 0x101219, roughness: 0.96 }));
+    wall.position.set(0, 3.0, -2.4); anisoScene.add(wall);
+    anisoScene.add(new THREE.HemisphereLight(0x9db8e8, 0x14110f, 0.34));
+    const sun = new THREE.DirectionalLight(0xfff0d8, 0.95); sun.position.set(3, 6, 5); anisoScene.add(sun);
+    const rim = new THREE.DirectionalLight(0x7fa4dc, 0.6); rim.position.set(-4, 3.2, -3); anisoScene.add(rim);
+  }
+  const anisoHeroMgr = V49.createAnisoArmorMetal(THREE, { preset: 'steel' });
+  const anisoBossMgr = V49.createAnisoArmorMetal(THREE, { preset: 'gold' });
+  const anisoBladeMgr = V49.createAnisoArmorMetal(THREE, { preset: 'blade' });
+  anisoHeroMgr.attach(anisoHero.group);
+  anisoBossMgr.attach(anisoBoss.group);
+  anisoBladeMgr.attach(anisoBlade.group);
+  const ANISO_T = 0.55;
+  anisoHeroMgr.seek(ANISO_T); anisoBossMgr.seek(ANISO_T); anisoBladeMgr.seek(ANISO_T);
+  const anisoCam = new THREE.PerspectiveCamera(38, 960 / 540, 0.1, 90);
+  anisoCam.position.set(0, 1.78, 8.8); anisoCam.lookAt(0, 1.22, 0);
+  function renderAniso() { renderView(0, 0, 960, 540, anisoScene, anisoCam, 0x090b12); }
+  const ANISO_X = { plain: -4.95, hero: -1.7, boss: 1.69, blade: 4.95 };
+  const ANISO_ROIS = {};
+  {
+    const spec = CELL_SPECS.aniso;
+    const mk = (key, wx, cy, rw, rh) => {
+      const [px, py] = projectIn(anisoCam, spec.w, spec.h, wx, cy, 0);
+      ANISO_ROIS[key] = { x: clamp(Math.round(px - rw / 2), 4, spec.w - rw - 4), y: clamp(Math.round(py - rh / 2), 96, spec.h - rh - 4), w: rw, h: rh };
+    };
+    mk('plain', ANISO_X.plain, 1.25, 150, 330);
+    mk('hero', ANISO_X.hero, 1.25, 150, 330);
+    mk('boss', ANISO_X.boss, 1.32, 170, 360);
+    mk('blade', ANISO_X.blade, 1.6, 120, 380);
+    const tags = [
+      ['tag-a-plain', 'off', '일반 재질 (대조군)', 'plain'], ['tag-a-hero', 'b', 'steel · 영웅 강철 갑옷', 'hero'],
+      ['tag-a-boss', 'n', 'gold · 보스 황금 갑옷', 'boss'], ['tag-a-blade', 'v', 'blade · 검신 은빛', 'blade'],
+    ];
+    for (const [id, cls, text, key] of tags) {
+      mkTag(id, cls, text, 0, 0);
+      const r = ANISO_ROIS[key]; const e = tagEls[id];
+      const estW = text.length * 10.8 + 20;
+      e.style.left = Math.round(spec.x + clamp(r.x + r.w / 2 - estW / 2, 6, spec.w - estW - 6)) + 'px';
+      e.style.top = Math.round(spec.y + 92) + 'px';
+    }
+  }
+
+  /* ════════════ 셀 2) glow — DungeonUnderGlowV49 ════════════ */
+  const glowScene = new THREE.Scene();
+  glowScene.background = new THREE.Color(0x07080e);
+  const GLOW_BAYS = [
+    { id: 'plain', x: -5.1, tex: '일반 벽 (대조군)', cls: 'off', mgr: null },
+    { id: 'crypt', x: -1.7, tex: 'crypt · 지하묘지 보랏빛 심연', cls: 'v', mgr: V49.createDungeonUnderGlow(THREE, { zone: 'crypt' }) },
+    { id: 'blood', x: 1.7, tex: 'blood · 피의 회랑 붉은 핏빛', cls: 'off', mgr: V49.createDungeonUnderGlow(THREE, { zone: 'blood' }) },
+    { id: 'boss', x: 5.1, tex: 'boss · 보스 아레나 용암 주황', cls: 'n', mgr: V49.createDungeonUnderGlow(THREE, { zone: 'boss' }) },
+  ];
+  const GLOW_MATS = {};
+  const GLOW_T = 1.35;
+  {
+    for (const bay of GLOW_BAYS) {
+      const group = new THREE.Group();
+      glowScene.add(group);
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0x4e4f5a, roughness: 0.96, metalness: 0.02 });
+      const pillarMat = new THREE.MeshStandardMaterial({ color: 0x3f3f4a, roughness: 0.96, metalness: 0.02 });
+      const floorMat = new THREE.MeshStandardMaterial({ color: 0x25252c, roughness: 0.95, metalness: 0.02 });
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.9, 0.4), wallMat); wall.position.set(bay.x, 1.45, 0); group.add(wall);
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.56, 2.9, 0.56), pillarMat); pillar.position.set(bay.x, 1.45, 0.56); group.add(pillar);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.14, 0.74), pillarMat); cap.position.set(bay.x, 2.86, 0.56); group.add(cap);
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.7), floorMat); floor.rotation.x = -Math.PI / 2; floor.position.set(bay.x, 0, 0.58); glowScene.add(floor);
+      GLOW_MATS[bay.id] = { wall: wallMat, pillar: pillarMat, floor: floorMat };
+      if (bay.mgr) {
+        bay.mgr.attach(group);
+        bay.mgr.seek(GLOW_T);
+      }
+    }
+    glowScene.add(new THREE.HemisphereLight(0x8ea4d6, 0x0e0e13, 0.24));
+    const sun = new THREE.DirectionalLight(0x9db0d6, 0.46); sun.position.set(2.5, 6, 7); glowScene.add(sun);
+    const fill = new THREE.DirectionalLight(0x586a92, 0.22); fill.position.set(-4, 3, 4); glowScene.add(fill);
+  }
+  const glowCam = new THREE.PerspectiveCamera(38, 960 / 540, 0.1, 90);
+  glowCam.position.set(0, 1.5, 11.2); glowCam.lookAt(0, 1.2, 0);
+  function renderGlow() { renderView(960, 0, 960, 540, glowScene, glowCam, 0x07080e); }
+  const GLOW_ROIS = {};
+  {
+    const spec = CELL_SPECS.glow;
+    const mk = (key, wx, cy, rw, rh) => {
+      const [px, py] = projectIn(glowCam, spec.w, spec.h, wx, cy, 0.3);
+      GLOW_ROIS[key] = { x: clamp(Math.round(px - rw / 2), 4, spec.w - rw - 4), y: clamp(Math.round(py - rh / 2), 96, spec.h - rh - 4), w: rw, h: rh };
+    };
+    for (const bay of GLOW_BAYS) {
+      mk(bay.id + '_lo', bay.x, 0.52, 170, 150);
+      mk(bay.id + '_hi', bay.x, 2.18, 170, 110);
+      mk(bay.id + '_all', bay.x, 1.3, 190, 330);
+    }
+    for (const bay of GLOW_BAYS) {
+      mkTag('tag-g-' + bay.id, bay.cls, bay.tex, 0, 0);
+      const r = GLOW_ROIS[bay.id + '_all']; const e = tagEls['tag-g-' + bay.id];
+      const estW = bay.tex.length * 10.8 + 20;
+      e.style.left = Math.round(spec.x + clamp(r.x + r.w / 2 - estW / 2, 6, spec.w - estW - 6)) + 'px';
+      e.style.top = Math.round(spec.y + 92) + 'px';
+    }
+    const note = mkTag('tag-g-note', 'b', '높이 감쇠 (1 − y/height)^power · 일렁임 노이즈 · 라이트 추가 0 · 드로우콜 추가 0', 0, 0);
+    note.style.left = '976px'; note.style.top = '462px';
+  }
+
+  /* ════════════ 셀 3) shock — ShockwaveDustV49 ════════════ */
+  const shockScene = new THREE.Scene();
+  shockScene.background = new THREE.Color(0x06070c);
+  const SHOCK_T = 0.22;
+  const SHOCK_CENTERS = { slam: { x: -3.6, z: 0.1 }, land: { x: 0.6, z: 0.35 }, dash: { x: 3.9, z: 0.0 } };
+  {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(22, 9), new THREE.MeshStandardMaterial({ color: 0x1d1c22, roughness: 0.95, metalness: 0.02 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0.8); shockScene.add(floor);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(23, 4.4, 0.5), new THREE.MeshStandardMaterial({ color: 0x24232b, roughness: 0.96 }));
+    wall.position.set(0, 2.2, -3.5); shockScene.add(wall);
+    for (const px of [-6.4, 6.4]) {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.7, 4.4, 0.7), new THREE.MeshStandardMaterial({ color: 0x2d2c35, roughness: 0.96 }));
+      pil.position.set(px, 2.2, -3.0); shockScene.add(pil);
+    }
+    shockScene.add(new THREE.HemisphereLight(0x6f85b8, 0x0d0d12, 0.34));
+    const sun = new THREE.DirectionalLight(0x8fa2c8, 0.5); sun.position.set(2, 6, 7); shockScene.add(sun);
+  }
+  const shockMgr = V49.createShockwaveDust(THREE, { parent: shockScene, capacity: 96, seed: 498 });
+  function setupShockCell() {
+    shockMgr.clear();
+    shockMgr.seek(0);
+    shockMgr.emit('slam', { x: SHOCK_CENTERS.slam.x, z: SHOCK_CENTERS.slam.z });
+    shockMgr.emit('land', { x: SHOCK_CENTERS.land.x, z: SHOCK_CENTERS.land.z });
+    shockMgr.emit('dash', { x: SHOCK_CENTERS.dash.x, z: SHOCK_CENTERS.dash.z });
+    shockMgr.seek(SHOCK_T);
+  }
+  setupShockCell();
+  const shockCam = new THREE.PerspectiveCamera(40, 960 / 540, 0.1, 90);
+  shockCam.position.set(0, 5.7, 8.7); shockCam.lookAt(0, 0.55, 0.2);
+  function renderShock() { renderView(0, 540, 960, 540, shockScene, shockCam, 0x06070c); }
+  const SHOCK_ROIS = {};
+  {
+    const spec = CELL_SPECS.shock;
+    for (const key of ['slam', 'land', 'dash']) {
+      const c = SHOCK_CENTERS[key];
+      const [px, py] = projectIn(shockCam, spec.w, spec.h, c.x, 0.25, c.z + 0.3);
+      SHOCK_ROIS[key] = { x: clamp(Math.round(px - 150), 4, spec.w - 304), y: clamp(Math.round(py - 100), 96, spec.h - 184), w: 300, h: 180 };
+    }
+    const labels = [['tag-s-slam', 'n', 'slam · 보스 내려찍기 (링 3 + 퍼프 18)', 'slam'], ['tag-s-land', 'b', 'land · 영웅 점프 착지 (링 2 + 퍼프 10)', 'land'], ['tag-s-dash', 'on', 'dash · 대시/돌진 (링 1 + 퍼프 8)', 'dash']];
+    for (const [id, cls, text, key] of labels) {
+      mkTag(id, cls, text, 0, 0);
+      const r = SHOCK_ROIS[key]; const e = tagEls[id];
+      const estW = text.length * 10.8 + 20;
+      e.style.left = Math.round(spec.x + clamp(r.x + r.w / 2 - estW / 2, 6, spec.w - estW - 6)) + 'px';
+      e.style.top = Math.round(spec.y + 92) + 'px';
+    }
+  }
+
+  /* ════════════ 셀 4) stages — ShockwaveDustV49 4프레임 ════════════ */
+  const stageScene = new THREE.Scene();
+  stageScene.background = new THREE.Color(0x05060a);
+  {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 6), new THREE.MeshStandardMaterial({ color: 0x1c1b21, roughness: 0.95 }));
+    floor.rotation.x = -Math.PI / 2; stageScene.add(floor);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(9.5, 3.6, 0.4), new THREE.MeshStandardMaterial({ color: 0x25242d, roughness: 0.96 }));
+    wall.position.set(0, 1.8, -2.5); stageScene.add(wall);
+    stageScene.add(new THREE.HemisphereLight(0x6f85b8, 0x0d0d12, 0.32));
+    const sun = new THREE.DirectionalLight(0x8fa2c8, 0.42); sun.position.set(2, 5, 6); stageScene.add(sun);
+  }
+  const stageWave = V49.createShockwaveDust(THREE, { parent: stageScene, capacity: 32, seed: 503 });
+  const stageCam = new THREE.PerspectiveCamera(46, 240 / 540, 0.1, 60);
+  stageCam.position.set(0, 3.35, 5.5); stageCam.lookAt(0, 0.5, 0);
+  const STAGE_TS = [0.05, 0.17, 0.33, 0.48];
+  function renderStages() {
+    for (let i = 0; i < STAGE_TS.length; i += 1) {
+      stageWave.clear();
+      stageWave.seek(0);
+      stageWave.emit('slam', { x: 0, z: 0 });
+      stageWave.seek(STAGE_TS[i]);
+      renderView(960 + i * 240, 540, 240, 540, stageScene, stageCam, 0x05060a);
+    }
+  }
+  const STAGE_ROIS = {};
+  {
+    for (let i = 0; i < STAGE_TS.length; i += 1) {
+      STAGE_ROIS['f' + i] = { x: i * 240 + 8, y: 150, w: 224, h: 366 };
+      const e = mkTag('tag-st-' + i, i % 2 === 0 ? 'n' : 'b', 't = ' + STAGE_TS[i].toFixed(2) + 's', 0, 0);
+      e.style.left = (960 + i * 240 + 16) + 'px';
+      e.style.top = (540 + 96) + 'px';
+    }
+  }
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll() {
+    renderAniso();
+    renderGlow();
+    renderShock();
+    renderStages();
+  }
+  renderAll();
+  captureAll();
+
+  /* ════════════ 정보 수집 ════════════ */
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+  };
+  {
+    const c = CELL_SPECS.aniso;
+    const rois = {};
+    for (const k of Object.keys(ANISO_ROIS)) {
+      const r = ANISO_ROIS[k];
+      rois[k] = { roi: r, stats: statsIn(c, r.x, r.y, r.w, r.h) };
+    }
+    const cacheKeyHasMarker = (m) => String(m.customProgramCacheKey() || '').indexOf('v49_') >= 0;
+    info.cells.aniso = {
+      full: statsIn(c, 0, 0, 960, 540), rois,
+      hero: { state: anisoHeroMgr.getState(), stats: anisoHeroMgr.getStats() },
+      boss: { state: anisoBossMgr.getState(), stats: anisoBossMgr.getStats() },
+      blade: { state: anisoBladeMgr.getState(), stats: anisoBladeMgr.getStats() },
+      matKeys: { plain: cacheKeyHasMarker(anisoPlain.mat), hero: cacheKeyHasMarker(anisoHero.mat), boss: cacheKeyHasMarker(anisoBoss.mat), blade: cacheKeyHasMarker(anisoBlade.mat) },
+      uniforms: {
+        hero: { params: anisoHeroMgr.uniforms.uAnisoParams.value.toArray(), params2: anisoHeroMgr.uniforms.uAnisoParams2.value.toArray(), params3: anisoHeroMgr.uniforms.uAnisoParams3.value.toArray(), time: anisoHeroMgr.uniforms.uAnisoTime.value },
+        blade: { params: anisoBladeMgr.uniforms.uAnisoParams.value.toArray(), params3: anisoBladeMgr.uniforms.uAnisoParams3.value.toArray() },
+      },
+    };
+  }
+  {
+    const c = CELL_SPECS.glow;
+    const rois = {};
+    for (const k of Object.keys(GLOW_ROIS)) {
+      const r = GLOW_ROIS[k];
+      rois[k] = { roi: r, stats: statsIn(c, r.x, r.y, r.w, r.h) };
+    }
+    const cacheKeyHasMarker = (m) => String(m.customProgramCacheKey() || '').indexOf('v49_') >= 0;
+    const meg = {};
+    for (const bay of GLOW_BAYS) {
+      if (bay.mgr) meg[bay.id] = { state: bay.mgr.getState(), stats: bay.mgr.getStats() };
+    }
+    info.cells.glow = {
+      full: statsIn(c, 0, 0, 960, 540), rois, managers: meg,
+      matKeys: Object.fromEntries(GLOW_BAYS.map((b) => [b.id, cacheKeyHasMarker(GLOW_MATS[b.id].wall) && cacheKeyHasMarker(GLOW_MATS[b.id].pillar)])),
+    };
+  }
+  {
+    const c = CELL_SPECS.shock;
+    const rois = {};
+    for (const k of Object.keys(SHOCK_ROIS)) {
+      const r = SHOCK_ROIS[k];
+      rois[k] = { roi: r, stats: statsIn(c, r.x, r.y, r.w, r.h) };
+    }
+    info.cells.shock = {
+      full: statsIn(c, 0, 0, 960, 540), rois,
+      state: shockMgr.getState(), stats: shockMgr.getStats(),
+      material: { blending: shockMgr.material.blending, transparent: shockMgr.material.transparent, depthWrite: shockMgr.material.depthWrite, side: shockMgr.material.side, isShaderMaterial: shockMgr.material.isShaderMaterial === true },
+      attrs: { aKind: shockMgr.attributes.aKind.count, aSeed: shockMgr.attributes.aSeed.count, aSeedSize: shockMgr.attributes.aSeed.itemSize, aAlpha: shockMgr.attributes.aAlpha.count, aTint: shockMgr.attributes.aTint.count },
+    };
+  }
+  {
+    const c = CELL_SPECS.stages;
+    const frames = [];
+    for (let i = 0; i < STAGE_TS.length; i += 1) {
+      const r = STAGE_ROIS['f' + i];
+      frames.push({ t: STAGE_TS[i], roi: r, stats: statsIn(c, r.x, r.y, r.w, r.h) });
+    }
+    info.cells.stages = { full: statsIn(c, 0, 0, 960, 540), frames, state: stageWave.getState(), stats: stageWave.getStats() };
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeAniso = function probeAniso() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.aniso;
+    const onPx = {}; const onStats = {};
+    for (const k of Object.keys(ANISO_ROIS)) {
+      const r = ANISO_ROIS[k];
+      onPx[k] = grabROI(c, r.x, r.y, r.w, r.h);
+      onStats[k] = statsIn(c, r.x, r.y, r.w, r.h);
+    }
+    for (const m of [anisoHeroMgr, anisoBossMgr, anisoBladeMgr]) m.setEnabled(false);
+    renderAll(); captureAll();
+    const offPx = {}; const offStats = {};
+    for (const k of Object.keys(ANISO_ROIS)) {
+      const r = ANISO_ROIS[k];
+      offPx[k] = grabROI(c, r.x, r.y, r.w, r.h);
+      offStats[k] = statsIn(c, r.x, r.y, r.w, r.h);
+    }
+    const baseDiff = {};
+    for (const k of Object.keys(ANISO_ROIS)) baseDiff[k] = diffPixels(offPx[k], onPx[k]);
+    for (const m of [anisoHeroMgr, anisoBossMgr, anisoBladeMgr]) m.setEnabled(true);
+    // 스윕 글린트 모션 (++0.8s)
+    for (const m of [anisoHeroMgr, anisoBossMgr, anisoBladeMgr]) m.seek(ANISO_T + 0.8);
+    renderAll(); captureAll();
+    const motion = {};
+    for (const k of ['hero', 'boss', 'blade']) {
+      const r = ANISO_ROIS[k];
+      motion[k] = diffPixels(onPx[k], grabROI(c, r.x, r.y, r.w, r.h));
+    }
+    for (const m of [anisoHeroMgr, anisoBossMgr, anisoBladeMgr]) m.seek(ANISO_T);
+    renderAll(); captureAll();
+    return { baseDiff, motion, onStats, offStats, states: { hero: anisoHeroMgr.getState(), boss: anisoBossMgr.getState(), blade: anisoBladeMgr.getState() }, stats: { hero: anisoHeroMgr.getStats(), boss: anisoBossMgr.getStats(), blade: anisoBladeMgr.getStats() } };
+  };
+  V.probeGlow = function probeGlow() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.glow;
+    const mgrs = GLOW_BAYS.filter((b) => b.mgr).map((b) => b.mgr);
+    const grab = (key) => { const r = GLOW_ROIS[key]; return grabROI(c, r.x, r.y, r.w, r.h); };
+    const stt = (key) => { const r = GLOW_ROIS[key]; return statsIn(c, r.x, r.y, r.w, r.h); };
+    const onLo = {}; const onHi = {}; const onAll = {}; const onStats = {};
+    for (const bay of GLOW_BAYS) {
+      onLo[bay.id] = grab(bay.id + '_lo'); onHi[bay.id] = grab(bay.id + '_hi'); onAll[bay.id] = grab(bay.id + '_all');
+      onStats[bay.id] = { lo: stt(bay.id + '_lo'), hi: stt(bay.id + '_hi') };
+    }
+    for (const m of mgrs) m.setEnabled(false);
+    renderAll(); captureAll();
+    const offLo = {}; const offHi = {}; const offAll = {}; const offStats = {};
+    for (const bay of GLOW_BAYS) {
+      offLo[bay.id] = grab(bay.id + '_lo'); offHi[bay.id] = grab(bay.id + '_hi'); offAll[bay.id] = grab(bay.id + '_all');
+      offStats[bay.id] = { lo: stt(bay.id + '_lo'), hi: stt(bay.id + '_hi') };
+    }
+    for (const m of mgrs) m.setEnabled(true);
+    const baseDiffLo = {}; const baseDiffHi = {}; const baseDiffAll = {};
+    for (const bay of GLOW_BAYS) {
+      baseDiffLo[bay.id] = diffPixels(offLo[bay.id], onLo[bay.id]);
+      baseDiffHi[bay.id] = diffPixels(offHi[bay.id], onHi[bay.id]);
+      baseDiffAll[bay.id] = diffPixels(offAll[bay.id], onAll[bay.id]);
+    }
+    // 모션 +1.1s
+    for (const m of mgrs) m.seek(GLOW_T + 1.1);
+    renderAll(); captureAll();
+    const motion = {};
+    for (const bay of GLOW_BAYS) motion[bay.id] = diffPixels(onAll[bay.id], grab(bay.id + '_all'));
+    for (const m of mgrs) m.seek(GLOW_T);
+    // 구역 교체 시험: crypt 매니저를 boss 구역으로 바꿨다가 되돌림
+    const cryptMgr = GLOW_BAYS.find((b) => b.id === 'crypt').mgr;
+    cryptMgr.setZone('boss');
+    renderAll(); captureAll();
+    const cryptZoneSwap = { diff: diffPixels(onAll.crypt, grab('crypt_all')), stats: stt('crypt_lo'), state: cryptMgr.getState() };
+    cryptMgr.setZone('crypt');
+    renderAll(); captureAll();
+    return { baseDiffLo, baseDiffHi, baseDiffAll, motion, onStats, offStats, cryptZoneSwap, states: { crypt: cryptMgr.getState(), blood: GLOW_BAYS.find((b) => b.id === 'blood').mgr.getState(), boss: GLOW_BAYS.find((b) => b.id === 'boss').mgr.getState() } };
+  };
+  V.probeShock = function probeShock() {
+    V.freeze = true;
+    setupShockCell(); renderAll(); captureAll();
+    const c = CELL_SPECS.shock;
+    const onCell = grabROI(c, 0, 0, 960, 540);
+    const onStats = statsIn(c, 0, 0, 960, 540);
+    const onRoi = {}; const onRoiStats = {};
+    for (const k of Object.keys(SHOCK_ROIS)) {
+      const r = SHOCK_ROIS[k];
+      onRoi[k] = grabROI(c, r.x, r.y, r.w, r.h);
+      onRoiStats[k] = statsIn(c, r.x, r.y, r.w, r.h);
+    }
+    const onState = shockMgr.getState(); const onStatsEng = shockMgr.getStats();
+    shockMgr.setEnabled(false); renderAll(); captureAll();
+    const offCell = grabROI(c, 0, 0, 960, 540);
+    const offStats = statsIn(c, 0, 0, 960, 540);
+    const offStatsEng = shockMgr.getStats();
+    const toggle = diffPixels(onCell, offCell);
+    const togglePer = {};
+    for (const k of Object.keys(SHOCK_ROIS)) {
+      const r = SHOCK_ROIS[k];
+      togglePer[k] = diffPixels(onRoi[k], grabROI(c, r.x, r.y, r.w, r.h));
+    }
+    shockMgr.setEnabled(true);
+    // 모션: t=0.22 → 0.34
+    shockMgr.seek(SHOCK_T + 0.12); renderAll(); captureAll();
+    const motion = diffPixels(onCell, grabROI(c, 0, 0, 960, 540));
+    // 만료: t=1.8 → 0 active · 셀 대조군(OFF)과 거의 동일
+    shockMgr.seek(1.8); renderAll(); captureAll();
+    const expiredCell = grabROI(c, 0, 0, 960, 540);
+    const expiredState = shockMgr.getState();
+    const expiredStats = statsIn(c, 0, 0, 960, 540);
+    const expiredDiff = diffPixels(offCell, expiredCell);
+    // 복원
+    setupShockCell(); renderAll(); captureAll();
+    return { toggle, togglePer, motion, expiredDiff, expiredState, expiredStats, onStats, offStats, onRoiStats, onState, onStatsEng, offStatsEng, state: shockMgr.getState(), stats: shockMgr.getStats() };
+  };
+  V.probeStages = function probeStages() {
+    V.freeze = true;
+    renderStages(); captureAll();
+    const c = CELL_SPECS.stages;
+    const frames = [];
+    for (let i = 0; i < STAGE_TS.length; i += 1) {
+      const r = STAGE_ROIS['f' + i];
+      frames.push({ t: STAGE_TS[i], stats: statsIn(c, r.x, r.y, r.w, r.h), px: grabROI(c, r.x, r.y, r.w, r.h) });
+    }
+    const diffs = [];
+    for (let i = 0; i < frames.length - 1; i += 1) diffs.push(diffPixels(frames[i].px, frames[i + 1].px));
+    const spanDiff = diffPixels(frames[0].px, frames[2].px);
+    return { frames: frames.map((f) => ({ t: f.t, stats: f.stats })), diffs, spanDiff, state: stageWave.getState(), stats: stageWave.getStats() };
+  };
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    const push = (kind, h) => {
+      const r = h.dispose(); const r2 = h.dispose();
+      out.reports.push({ kind, report: r, same: r === r2 });
+      if (r2 !== r) out.secondIdentical = false;
+      if (r.disposed !== true) out.allDisposed = false;
+    };
+    push('aniso_hero', anisoHeroMgr);
+    push('aniso_boss', anisoBossMgr);
+    push('aniso_blade', anisoBladeMgr);
+    push('glow_crypt', GLOW_BAYS.find((b) => b.id === 'crypt').mgr);
+    push('glow_blood', GLOW_BAYS.find((b) => b.id === 'blood').mgr);
+    push('glow_boss', GLOW_BAYS.find((b) => b.id === 'boss').mgr);
+    push('shock_scene', shockMgr);
+    push('shock_stage', stageWave);
+    const noMarker = (m) => String(m.customProgramCacheKey() || '').indexOf('v49_') < 0;
+    out.anisoMaterialsRestored = noMarker(anisoHero.mat) && noMarker(anisoBoss.mat) && noMarker(anisoBlade.mat);
+    out.plainAnisoNeverPatched = noMarker(anisoPlain.mat);
+    out.glowMaterialsRestored = GLOW_BAYS.filter((b) => b.mgr).every((b) => noMarker(GLOW_MATS[b.id].wall) && noMarker(GLOW_MATS[b.id].pillar));
+    out.plainGlowNeverPatched = noMarker(GLOW_MATS.plain.wall) && noMarker(GLOW_MATS.plain.pillar);
+    out.shockMeshesRemoved = shockScene.children.indexOf(shockMgr.mesh) < 0 && stageScene.children.indexOf(stageWave.mesh) < 0;
+    out.sceneCounts = { shock: shockScene.children.length, stage: stageScene.children.length };
+    return out;
+  };
+  V.renderAll = renderAll;
+  V._debug = { renderer, anisoHeroMgr, anisoBossMgr, anisoBladeMgr, shockMgr, stageWave, ANISO_ROIS, GLOW_ROIS, SHOCK_ROIS, STAGE_ROIS, CELL_SPECS, statsIn, diffPixels, captureAll, grabROI };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) renderAll();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
