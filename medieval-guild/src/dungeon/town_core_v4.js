@@ -1982,10 +1982,11 @@ export function flameCardCanvas() {
   ctx.bezierCurveTo(w * 0.12, h * 0.74, w * 0.14, h * 0.42, w / 2, h * 0.03);
   ctx.closePath(); ctx.clip();
   const g = ctx.createRadialGradient(w / 2, h * 0.72, 2, w / 2, h * 0.55, w * 0.62);
-  g.addColorStop(0, 'rgba(255,252,228,1)');
-  g.addColorStop(0.24, 'rgba(255,224,132,0.95)');
-  g.addColorStop(0.55, 'rgba(255,142,42,0.72)');
-  g.addColorStop(1, 'rgba(220,52,6,0)');
+  // v4.8.2 — 불꽃 심지 과노출(흰 뭉개짐) 제거: 따뜻한 금빛→주황 심지로 형상이 또렷하게 보이도록 낮춘 코어.
+  g.addColorStop(0, 'rgba(255,212,118,0.96)');
+  g.addColorStop(0.22, 'rgba(255,172,60,0.90)');
+  g.addColorStop(0.52, 'rgba(255,110,24,0.62)');
+  g.addColorStop(1, 'rgba(184,42,4,0)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
   ctx.restore();
   return c;

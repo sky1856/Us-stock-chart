@@ -33,6 +33,7 @@ function plazaFxTex(kind) {
   if (_pTex[kind]) return _pTex[kind];
   let c;
   if (kind === 'glow') c = radialGlowCanvas(128);
+  else if (kind === 'glowAmber') c = radialGlowCanvas(128, [[0, 'rgba(255,206,120,0.85)'], [0.30, 'rgba(255,156,62,0.50)'], [0.64, 'rgba(255,104,26,0.12)'], [1, 'rgba(255,80,0,0)']]); // v4.8.2 — 흰 코어 없는 호박 글로우
   else if (kind === 'spark') c = softSparkCanvas(64);
   else if (kind === 'smoke') c = smokePuffCanvas(128, 133);
   else if (kind === 'flame') c = flameCardCanvas();
@@ -414,7 +415,7 @@ export function createPlaza(opts = {}) {
     // splash glow sprite + ripple ring at impact
     const sx = 0.885, sy = 0.945;
     const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: plazaFxTex('glow'), color: 0x9fdcf4, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    spr.position.set(sx, sy + 0.02, 0); spr.scale.set(0.42, 0.30, 1); spr.name = 'Plaza_Splash_' + k; sg.add(spr);
+    spr.material.opacity = 0.34; spr.position.set(sx, sy + 0.02, 0); spr.scale.set(0.42, 0.30, 1); spr.name = 'Plaza_Splash_' + k; sg.add(spr);
     const ripple = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.075, 20), new THREE.MeshBasicMaterial({ color: 0xcaf0ff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
     ripple.material.userData.ownMaterial = true;
     ripple.rotation.x = -Math.PI / 2; ripple.position.set(sx, 0.942, 0); ripple.name = 'Plaza_Ripple_' + k; sg.add(ripple);
@@ -422,7 +423,7 @@ export function createPlaza(opts = {}) {
   }
 
   // crystal + rune rings + lights (fountainG children)
-  const crystalMat = new THREE.MeshStandardMaterial({ name: 'plaza_crystal', color: 0xfff0cc, emissive: 0xffb44a, emissiveIntensity: 2.4, roughness: 0.12, metalness: 0.25, transparent: true, opacity: 0.94 });
+  const crystalMat = new THREE.MeshStandardMaterial({ name: 'plaza_crystal', color: 0xffe0b0, emissive: 0xffa838, emissiveIntensity: 1.25, roughness: 0.12, metalness: 0.25, transparent: true, opacity: 0.94 });
   crystalMat.userData.ownMaterial = true;
   const crystalG = new THREE.Group(); crystalG.name = 'Plaza_Crystal'; crystalG.position.set(0, 4.98, 0); fountainG.add(crystalG);
   {
@@ -430,8 +431,8 @@ export function createPlaza(opts = {}) {
     const mesh = new THREE.Mesh(oct, crystalMat); mesh.name = 'Plaza_CrystalMesh'; mesh.castShadow = false; crystalG.add(mesh);
     // brass cage ring
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.014, 6, 24), mats.brass); ring.rotation.x = Math.PI / 2; ring.name = 'Plaza_CrystalRing'; crystalG.add(ring);
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: plazaFxTex('glow'), color: 0xffc76a, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    glow.scale.set(1.9, 1.9, 1); glow.name = 'Plaza_CrystalGlow'; crystalG.add(glow);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: plazaFxTex('glowAmber'), color: 0xffb04a, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    glow.scale.set(1.15, 1.15, 1); glow.name = 'Plaza_CrystalGlow'; crystalG.add(glow);
   }
   const runeRingMat = new THREE.MeshBasicMaterial({ map: plazaFxTex('runeRing'), transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, color: 0xffd692 });
   runeRingMat.userData.ownMaterial = true;
@@ -451,8 +452,8 @@ export function createPlaza(opts = {}) {
       fountainG.add(m); orbitStones.push({ mesh: m, a: k * Math.PI / 2, r: 0.86, y: 2.85 + (k % 2) * 0.35, sp: 0.55 + (k % 2) * 0.18 });
     }
   }
-  const runeLight = new THREE.PointLight(0xffc070, 24, 15, 1.7); runeLight.position.set(0, 3.3, 0); runeLight.name = 'Plaza_RuneLight'; fountainG.add(runeLight);
-  const waterLight = new THREE.PointLight(0x6fc8e8, 6, 6, 2.0); waterLight.position.set(0, 1.35, 0); waterLight.name = 'Plaza_WaterLight'; fountainG.add(waterLight);
+  const runeLight = new THREE.PointLight(0xffc070, 11, 13, 1.7); runeLight.position.set(0, 3.3, 0); runeLight.name = 'Plaza_RuneLight'; fountainG.add(runeLight);
+  const waterLight = new THREE.PointLight(0x6fc8e8, 3.5, 6, 2.0); waterLight.position.set(0, 1.35, 0); waterLight.name = 'Plaza_WaterLight'; fountainG.add(waterLight);
 
   /* ── C. v4.3 — 원경 성벽 쪽 층진 안개 — 화면 전체를 덮던 두꺼운 지면 안개를 걷어내고,
         북쪽 성벽·성채 앞(z≈-14~-15.6)에만 낮게 까는 물안개 3겹 + 성벽 기슬 지면 안개 1겹 + 모서리 안개구름 2.
@@ -537,7 +538,7 @@ export function createPlaza(opts = {}) {
     const beamMat = new THREE.MeshBasicMaterial({ map: plazaFxTex('beam'), color: 0x9fe4ff, transparent: true, opacity: 0.20, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
     beamMat.userData.ownMaterial = true;
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.70, 0.86, 2.6, 24, 1, true), beamMat); beam.position.y = 1.50; beam.name = 'PlazaWaypointBeam'; waypointG.add(beam);
-    const wpLight = new THREE.PointLight(0x6fc8ff, 15, 9.5, 1.9); wpLight.position.set(0, 0.95, 0); wpLight.name = 'PlazaWaypointLight'; waypointG.add(wpLight);
+    const wpLight = new THREE.PointLight(0x6fc8ff, 8, 9.5, 1.9); wpLight.position.set(0, 0.95, 0); wpLight.name = 'PlazaWaypointLight'; waypointG.add(wpLight);
     wpAnim.glyph = glyph; wpAnim.ringMat = ringMat; wpAnim.thin = thin; wpAnim.thinMat = thinMat; wpAnim.beam = beam; wpAnim.beamMat = beamMat; wpAnim.light = wpLight;
   }
 
@@ -603,10 +604,10 @@ export function createPlaza(opts = {}) {
     la.add('iron', place(G_cyl(0.008, 0.008, 0.22, 5, { tile: 0.2 }), TENT_X + 0.40, 2.14, 0.80), '노점 랜턴 사슬');
     la.add('brass', place(G_sphere(0.03, 6, 5), TENT_X + 0.40, 1.65, 0.80), '노점 랜턴 하단');
     buildInto(la, campG, 'PlazaTentLantern');
-    const lgl = new THREE.MeshStandardMaterial({ name: 'camp_lantern_glass', color: 0xffc878, emissive: 0xff9a3c, emissiveIntensity: 1.8, roughness: 0.25, transparent: true, opacity: 0.82 });
+    const lgl = new THREE.MeshStandardMaterial({ name: 'camp_lantern_glass', color: 0xffb85e, emissive: 0xff8f24, emissiveIntensity: 1.05, roughness: 0.25, transparent: true, opacity: 0.86 });
     lgl.userData.ownMaterial = true;
     const lgm = new THREE.Mesh(G_cyl(0.075, 0.085, 0.20, 6), lgl); lgm.position.set(TENT_X + 0.40, 1.80, 0.80); lgm.name = 'PlazaTentLanternGlass'; campG.add(lgm);
-    const lglow = new THREE.Sprite(new THREE.SpriteMaterial({ map: plazaFxTex('glow'), color: 0xffa244, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); lglow.position.set(TENT_X + 0.40, 1.80, 0.80); lglow.scale.set(0.9, 0.9, 1); campG.add(lglow);
+    const lglow = new THREE.Sprite(new THREE.SpriteMaterial({ map: plazaFxTex('glowAmber'), color: 0xff9a40, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); lglow.position.set(TENT_X + 0.40, 1.80, 0.80); lglow.scale.set(0.64, 0.64, 1); lglow.name = 'PlazaTentLanternGlow'; campG.add(lglow);
     campAnim.lanternGlass = lgl; campAnim.lanternGlow = lglow;
   }
   {
@@ -635,20 +636,20 @@ export function createPlaza(opts = {}) {
     {
       const r2 = rng32(0xca3f2); const geos = [];
       for (let i = 0; i < 14; i++) { const a = r2() * TAU, rr = Math.sqrt(r2()) * 0.30; const g = G_ico(0.045 + r2() * 0.035, 1); g.scale(1.2, 0.72, 1.1); place(g, FX0 + Math.cos(a) * rr, 0.085 + (1 - rr / 0.30) * 0.10, FZ0 + Math.sin(a) * rr, r2() * 3, r2() * 3, r2() * 3); geos.push(g); }
-      const cm = new THREE.MeshStandardMaterial({ name: 'camp_coal', color: 0x2a1206, emissive: 0xff5a12, emissiveIntensity: 2.3, roughness: 0.9, metalness: 0.05 }); cm.userData.ownMaterial = true;
+      const cm = new THREE.MeshStandardMaterial({ name: 'camp_coal', color: 0x2a1206, emissive: 0xff6a1a, emissiveIntensity: 1.25, roughness: 0.9, metalness: 0.05 }); cm.userData.ownMaterial = true;
       const cmesh = new THREE.Mesh(mergeGeos(geos), cm); cmesh.position.set(0, 0, 0); cmesh.name = 'PlazaCampCoals'; campG.add(cmesh); campAnim.coalMat = cm;
     }
     // flames cards
-    const fmA = new THREE.MeshBasicMaterial({ map: plazaFxTex('flame'), color: 0xffb45a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }); fmA.userData.ownMaterial = true;
-    const fmB = new THREE.MeshBasicMaterial({ map: plazaFxTex('flame'), color: 0xff8228, transparent: true, opacity: 0.86, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }); fmB.userData.ownMaterial = true;
+    const fmA = new THREE.MeshBasicMaterial({ map: plazaFxTex('flame'), color: 0xff9a36, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }); fmA.userData.ownMaterial = true;
+    const fmB = new THREE.MeshBasicMaterial({ map: plazaFxTex('flame'), color: 0xff6418, transparent: true, opacity: 0.70, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }); fmB.userData.ownMaterial = true;
     const fdefs = [{ x: FX0, y: 0.14, z: FZ0, w: 0.72, h: 1.16, mat: fmA, sp: 6.8 }, { x: FX0 - 0.20, y: 0.12, z: FZ0 + 0.05, w: 0.46, h: 0.76, mat: fmB, sp: 8.6 }, { x: FX0 + 0.20, y: 0.12, z: FZ0 - 0.04, w: 0.44, h: 0.72, mat: fmB, sp: 7.9 }];
     for (let k = 0; k < fdefs.length; k++) {
       const fd = fdefs[k], fg = new THREE.Group(); fg.position.set(fd.x, fd.y, fd.z);
       for (let a = 0; a < 3; a++) { const geo = new THREE.PlaneGeometry(fd.w, fd.h, 1, 2); geo.translate(0, fd.h / 2, 0); const m = new THREE.Mesh(geo, fd.mat); m.rotation.y = a * Math.PI / 3; fg.add(m); }
       fg.name = 'PlazaCampFlame_' + k; campG.add(fg); campAnim.flames.push({ grp: fg, def: fd, phase: k * 1.8 + 0.4 });
     }
-    const cglow = new THREE.Sprite(new THREE.SpriteMaterial({ map: plazaFxTex('glow'), color: 0xff9a3c, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); cglow.position.set(FX0, 0.62, FZ0); cglow.scale.set(2.3, 2.3, 1); cglow.name = 'PlazaCampGlow'; campG.add(cglow); campAnim.glow = cglow;
-    const cl = new THREE.PointLight(0xff8a38, 20, 11, 1.82); cl.position.set(FX0, 0.95, FZ0 + 0.15); cl.name = 'PlazaCampLight'; campG.add(cl); campAnim.light = cl;
+    const cglow = new THREE.Sprite(new THREE.SpriteMaterial({ map: plazaFxTex('glowAmber'), color: 0xff9440, transparent: true, opacity: 0.30, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); cglow.position.set(FX0, 0.62, FZ0); cglow.scale.set(1.4, 1.4, 1); cglow.name = 'PlazaCampGlow'; campG.add(cglow); campAnim.glow = cglow;
+    const cl = new THREE.PointLight(0xff8a38, 9, 10.5, 1.82); cl.position.set(FX0, 0.95, FZ0 + 0.15); cl.name = 'PlazaCampLight'; campG.add(cl); campAnim.light = cl;
   }
 
   /* ── animation & night state ── */
@@ -663,13 +664,13 @@ export function createPlaza(opts = {}) {
     waterMat.emissiveIntensity = 0.25 + 0.55 * n;
     // rune pulse (slow breathing + faster shimmer)
     const rp = 0.82 + 0.18 * Math.sin(t * 1.35) + 0.06 * Math.sin(t * 3.7 + 0.6);
-    mats.rune.emissiveIntensity = (0.75 + 1.55 * n) * rp + 0.35;
+    mats.rune.emissiveIntensity = (0.55 + 0.70 * n) * rp + 0.22;
     // crystal spin & bob & glow
     crystalG.rotation.y = t * 0.55;
     crystalG.position.y = 4.98 + 0.09 * Math.sin(t * 1.25);
-    crystalMat.emissiveIntensity = (1.3 + 1.5 * n) * (0.82 + 0.18 * Math.sin(t * 2.7));
-    runeLight.intensity = 24 * (0.45 + 0.55 * n) * (0.86 + 0.14 * Math.sin(t * 1.7));
-    waterLight.intensity = 6 * (0.4 + 0.6 * n) * (0.85 + 0.15 * Math.sin(t * 3.1));
+    crystalMat.emissiveIntensity = (0.78 + 0.50 * n) * (0.82 + 0.18 * Math.sin(t * 2.7));
+    runeLight.intensity = 11 * (0.45 + 0.55 * n) * (0.86 + 0.14 * Math.sin(t * 1.7));
+    waterLight.intensity = 3.5 * (0.4 + 0.6 * n) * (0.85 + 0.15 * Math.sin(t * 3.1));
     // floating rune rings
     for (let i = 0; i < runeRings.length; i++) {
       const r = runeRings[i];
@@ -728,24 +729,24 @@ export function createPlaza(opts = {}) {
       wpAnim.beam.scale.set(1 + 0.05 * Math.sin(t * 1.1), 1 + 0.04 * Math.sin(t * 0.9 + 1), 1 + 0.05 * Math.sin(t * 1.1));
       wpAnim.beam.rotation.y = t * 0.3;
       wpAnim.beamMat.opacity = (0.07 + 0.17 * n) * (0.8 + 0.2 * Math.sin(t * 1.9));
-      wpAnim.light.intensity = 15 * (0.35 + 0.65 * n) * (0.85 + 0.15 * Math.sin(t * 2.0));
+      wpAnim.light.intensity = 8 * (0.35 + 0.65 * n) * (0.85 + 0.15 * Math.sin(t * 2.0));
     }
     // tent campfire + lantern animation
     if (campAnim.light) {
       const flc = 0.8 + 0.13 * Math.sin(t * 8.5 + 1.1) + 0.07 * Math.sin(t * 14.1) + 0.05 * Math.sin(t * 4.6 + 0.3);
-      campAnim.light.intensity = 20 * flc * (0.42 + 0.58 * n);
-      if (campAnim.coalMat) campAnim.coalMat.emissiveIntensity = (1.4 + 0.9 * flc) * (0.55 + 0.45 * n);
+      campAnim.light.intensity = 9 * flc * (0.42 + 0.58 * n);
+      if (campAnim.coalMat) campAnim.coalMat.emissiveIntensity = (0.92 + 0.34 * flc) * (0.70 + 0.30 * n);
       for (let i = 0; i < campAnim.flames.length; i++) {
         const f = campAnim.flames[i], d = f.def;
         const w = 1 + 0.10 * Math.sin(t * d.sp + f.phase) + 0.05 * Math.sin(t * d.sp * 2.2);
         const h = 1 + 0.17 * Math.sin(t * d.sp * 0.82 + f.phase * 1.3) + 0.07 * Math.sin(t * d.sp * 1.9);
         f.grp.scale.set(w, h, w); f.grp.rotation.y = 0.3 * Math.sin(t * 1.25 + f.phase); f.grp.position.x = d.x + 0.03 * Math.sin(t * d.sp * 0.5 + f.phase);
       }
-      campAnim.glow.scale.set(2.15 + 0.35 * flc, 2.15 + 0.35 * flc, 1);
-      campAnim.glow.material.opacity = (0.44 + 0.26 * flc) * (0.5 + 0.5 * n);
+      campAnim.glow.scale.set(1.32 + 0.22 * flc, 1.32 + 0.22 * flc, 1);
+      campAnim.glow.material.opacity = (0.20 + 0.12 * flc) * (0.5 + 0.5 * n);
       const fl2 = 0.86 + 0.1 * Math.sin(t * 9.7 + 0.5) + 0.05 * Math.sin(t * 15.3);
-      if (campAnim.lanternGlass) campAnim.lanternGlass.emissiveIntensity = (0.5 + 1.5 * n) * (0.8 + 0.2 * fl2);
-      if (campAnim.lanternGlow) { campAnim.lanternGlow.scale.set(0.8 + 0.15 * fl2, 0.8 + 0.15 * fl2, 1); campAnim.lanternGlow.material.opacity = (0.35 + 0.28 * fl2) * (0.5 + 0.5 * n); }
+      if (campAnim.lanternGlass) campAnim.lanternGlass.emissiveIntensity = (0.42 + 0.55 * n) * (0.82 + 0.18 * fl2);
+      if (campAnim.lanternGlow) { campAnim.lanternGlow.scale.set(0.58 + 0.10 * fl2, 0.58 + 0.10 * fl2, 1); campAnim.lanternGlow.material.opacity = (0.16 + 0.12 * fl2) * (0.5 + 0.5 * n); }
     }
   }
   update(0, 1 / 60);
