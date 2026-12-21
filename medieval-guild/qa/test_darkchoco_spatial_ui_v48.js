@@ -393,6 +393,38 @@ bridge.registerFacilities([fac('shrine_1', 'goddess_shrine', 0, 0, 0), fac('gate
 const v4 = bridge.project(cam, VP);
 const shr = byId2(v4, 'shrine_1');
 check('hitTest near shrine hit · far point miss · invalid null', bridge.hitTest(shr.screenX + 2, shr.screenY - 2) === 'shrine_1' && bridge.hitTest(5, 5) === null && bridge.hitTest(NaN, 0) === null);
+// 회귀(Dot 반례): 겹친 마커 — 같은 화면 좌표의 주민(30) vs 보스(80) → 앞에 그려지는 보스가 선택
+const tieBridge = createSpatialMarkerBridge(THREE, { preset: 'standard' });
+tieBridge.setPlayer({ x: 0, y: 0, z: 0 });
+tieBridge.registerFacilities([
+  fac('npc_tie', 'npc', 0, 0, 0),     // anchor y = 0 + 2.0 = 2.0
+  fac('boss_tie', 'boss', 0, -1, 0),  // anchor y = -1 + 3.0 = 2.0 → 같은 화면 좌표
+]);
+const vTie = tieBridge.project(cam, VP);
+const npcTie = vTie.markers.find((m) => m.id === 'npc_tie');
+const bossTie = vTie.markers.find((m) => m.id === 'boss_tie');
+check('overlap: npc & boss share exact screen coords · npc drawn first, boss on top',
+  near(npcTie.screenX, bossTie.screenX, 1e-9) && near(npcTie.screenY, bossTie.screenY, 1e-9) &&
+  vTie.markers.indexOf(npcTie) < vTie.markers.indexOf(bossTie) && npcTie.priority === 30 && bossTie.priority === 80);
+check('overlap hitTest picks front-drawn boss over tied npc', tieBridge.hitTest(npcTie.screenX, npcTie.screenY) === 'boss_tie');
+// 등록 순서를 뒤집어도 정렬 후 앞 마커가 동률을 이긴다
+const tieBridge2 = createSpatialMarkerBridge(THREE, { preset: 'standard' });
+tieBridge2.setPlayer({ x: 0, y: 0, z: 0 });
+tieBridge2.registerFacilities([fac('boss_tie', 'boss', 0, -1, 0), fac('npc_tie', 'npc', 0, 0, 0)]);
+const vTie2 = tieBridge2.project(cam, VP);
+const bTie2 = vTie2.markers.find((m) => m.id === 'boss_tie');
+check('overlap hitTest tie independent of registration order', tieBridge2.hitTest(bTie2.screenX, bTie2.screenY) === 'boss_tie');
+// 같은 히트 반경 안이라도 더 가까운 마커가 우선(동률 규칙이 근접 우선을 덮지 않는다)
+const nearBridge = createSpatialMarkerBridge(THREE, { preset: 'standard' });
+nearBridge.setPlayer({ x: 0, y: 0, z: 0 });
+nearBridge.registerFacilities([fac('npc_near', 'npc', 0, 0, 0), fac('boss_side', 'boss', 0.5, -1, 0)]);
+const vNear = nearBridge.project(cam, VP);
+const npcNear = vNear.markers.find((m) => m.id === 'npc_near');
+const bossSide = vNear.markers.find((m) => m.id === 'boss_side');
+const sepPx = Math.hypot(npcNear.screenX - bossSide.screenX, npcNear.screenY - bossSide.screenY);
+check('nearer marker still wins inside hit radius (boss behind in draw order)',
+  sepPx > 1 && sepPx < npcNear.hitRadiusPx && nearBridge.hitTest(npcNear.screenX, npcNear.screenY) === 'npc_near' &&
+  nearBridge.hitTest(bossSide.screenX, bossSide.screenY) === 'boss_side');
 check('setActive false hides marker', bridge.setActive('shrine_1', false) === true && bridge.project(cam, VP).markers.find((m) => m.id === 'shrine_1').visible === false && bridge.setActive('nope', true) === false);
 check('project invalid camera/viewport rejected safely', bridge.project(null, VP) === bridge.view && bridge.project(cam, { width: 0, height: 0 }) === bridge.view && bridge.stats().rejected === 2);
 // dispose
@@ -477,6 +509,27 @@ check('throttle triggered by rapid calls at same timestamp', rad2.update(10000) 
 check('time going backwards forces update', rad2.update(500) === true);
 const st0 = rad2.forceUpdate(501);
 check('forceUpdate always recomputes', st0 === true);
+// 회귀(Dot 반례): recompute() 가 매 갱신마다 Uint8Array 를 새로 만들지 않는다(정렬 키 버퍼 재사용)
+const radAlloc = createMinimapRadar({ capacity: 32, updateHz: 10 });
+radAlloc.setPlayer({ x: 0, z: 0, yaw: 0 });
+radAlloc.setEntities(Array.from({ length: 20 }, (_, i) => ({ type: RADAR_TYPES[1 + (i % 4)], x: i - 10, z: i % 7 })));
+radAlloc.update(0);
+const NativeU8 = globalThis.Uint8Array;
+let u8CtorCalls = 0;
+globalThis.Uint8Array = new Proxy(NativeU8, {
+  construct(t, args, newTarget) { u8CtorCalls += 1; return Reflect.construct(t, args, newTarget); },
+  apply(t, thisArg, args) { u8CtorCalls += 1; return Reflect.apply(t, thisArg, args); },
+});
+try {
+  new globalThis.Uint8Array(1); // 프록시 가로채기 자체 검증
+  const probe = u8CtorCalls;
+  radAlloc.forceUpdate(100);
+  radAlloc.forceUpdate(200);
+  radAlloc.update(300);
+  check('recompute/update allocate 0 Uint8Array (sort key buffer reused)', probe === 1 && u8CtorCalls === 1 && radAlloc.stats().updates === 4);
+} finally {
+  globalThis.Uint8Array = NativeU8;
+}
 
 // 용량 초과 drop · 원자적 검증
 const rad3 = createMinimapRadar({ capacity: 8 });

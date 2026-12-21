@@ -1074,12 +1074,15 @@ export function createSpatialMarkerBridge(THREE, opts) {
   function hitTest(x, y) {
     if (!isFiniteNum(x) || !isFiniteNum(y)) return null;
     let bestId = null; let bestD = Infinity;
-    for (let i = 0; i < markerCount; i++) {
+    // entries 는 그리는 순서(뒤 → 앞)다. 마지막에서 뒤로 훑어 같은 거리(근사 동률)면
+    // 뒤에서 먼저 만난, 즉 앞에 그려진 마커가 이기게 한다.
+    const tieEps = 1e-6;
+    for (let i = markerCount - 1; i >= 0; i--) {
       const s = entries[i];
       if (!s.visible) continue;
       const dx = s.screenX - x; const dy = s.screenY - y;
       const d = Math.sqrt(dx * dx + dy * dy);
-      if (d <= s.hitRadiusPx && d < bestD) { bestD = d; bestId = s.id; }
+      if (d <= s.hitRadiusPx && d < bestD - tieEps) { bestD = d; bestId = s.id; }
     }
     return bestId;
   }
@@ -1181,6 +1184,8 @@ export function createMinimapRadar(opts) {
   const inX = new Float32Array(cap);
   const inZ = new Float32Array(cap);
   const inAlive = new Uint8Array(cap);
+  // 정렬 키(우선순위) 버퍼 — 갱신마다 새로 만들지 않고 재사용(갱신당 할당 0)
+  const sortKeyPrio = new Uint8Array(cap + 1);
   let entityCount = 0;
   const player = { x: 0, z: 0, yaw: 0 };
 
@@ -1236,7 +1241,6 @@ export function createMinimapRadar(opts) {
     let count = 0;
     // ① 선수 블립(원점 · 전방 화살표)
     blip.xs[0] = 0; blip.ys[0] = 0; blip.types[0] = 0; blip.clamped[0] = 0; blip.dists[0] = 0; blip.alphas[0] = 1;
-    const sortKeyPrio = new Uint8Array(cap + 1);
     sortKeyPrio[0] = 100; // player
     count = 1;
     for (let i = 0; i < entityCount; i++) {
