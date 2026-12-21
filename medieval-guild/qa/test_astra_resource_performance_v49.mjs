@@ -53,6 +53,45 @@ const spec=(id,g,c,dispose=()=>{})=>({id,resource:{id},gpuBytes:g,cpuBytes:c,dis
  const r=createResourceCore({gpuBudget:100});let blocked=false;
  const a=r.admit(spec('a',10,0,()=>{blocked=throws(()=>r.admit(spec('x',1,0)));})).lease;a.release();r.evict('a');check('reentrant disposal blocked',blocked&&r.inspect().entries.length===0);
 }
+
+{
+ const r=createResourceCore({gpuBudget:100,cpuBudget:100}),events=[];
+ const add=(id,g,c)=>r.admit(spec(id,g,c,()=>events.push(id))).lease.release();
+ add('gpu-only',60,0);add('cpu-only',0,70);
+ const a=r.admit(spec('new',0,60));
+ check('DOT CPU deficit preserves older GPU texture',a.ok&&events.join()==='cpu-only'&&r.inspect().gpuBytes===60);
+ check('GPU resource remains available',r.inspect().entries.some(e=>e.id==='gpu-only'));
+}
+{
+ const r=createResourceCore({gpuBudget:100,cpuBudget:100}),events=[];
+ const add=(id,g,c)=>r.admit(spec(id,g,c,()=>events.push(id))).lease.release();
+ add('cpu-only',0,60);add('gpu-only',70,0);
+ const a=r.admit(spec('new',60,0));
+ check('GPU deficit preserves CPU resource',a.ok&&events.join()==='gpu-only'&&r.inspect().cpuBytes===60);
+}
+{
+ const r=createResourceCore({gpuBudget:100,cpuBudget:100}),events=[];
+ const add=(id,g,c)=>r.admit(spec(id,g,c,()=>events.push(id))).lease.release();
+ add('gpu-a',50,0);add('gpu-b',30,0);add('cpu-a',0,80);
+ const a=r.admit(spec('new',40,40));
+ check('two deficits recomputed after each disposal',a.ok&&events.join()==='gpu-a,cpu-a'&&r.inspect().entries.some(e=>e.id==='gpu-b'));
+}
+{
+ const r=createResourceCore({gpuBudget:100,cpuBudget:100}),events=[];
+ r.admit(spec('gpu',70,0,()=>events.push('gpu'))).lease.release();
+ r.admit(spec('cpu-fail',0,40,()=>{events.push('cpu-fail');throw Error('failure');})).lease.release();
+ r.admit(spec('cpu-ok',0,50,()=>events.push('cpu-ok'))).lease.release();
+ const a=r.admit(spec('new',0,50));
+ check('failed contributing candidate skipped without unrelated eviction',a.ok&&events.join()==='cpu-fail,cpu-ok'&&r.inspect().gpuBytes===70&&r.inspect().failures===1);
+ check('failed bytes retained',r.inspect().cpuBytes===90);
+}
+{
+ const r=createResourceCore({gpuBudget:100,cpuBudget:100}),events=[];
+ r.admit(spec('zero',0,0,()=>events.push('zero'))).lease.release();
+ r.admit(spec('cpu',0,90,()=>events.push('cpu'))).lease.release();
+ check('zero-byte objects preserved under pressure',r.admit(spec('new',0,20)).ok&&events.join()==='cpu');
+}
+
 let seed=20261222;const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
 {
  const r=createResourceCore({gpuBudget:1024,cpuBudget:768}),leases=[],disposed=new Set();let id=0;
