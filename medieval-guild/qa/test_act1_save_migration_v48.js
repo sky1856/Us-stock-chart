@@ -86,6 +86,63 @@ t('슬롯 충돌 시 구값 preserved 보존', () => {
   assert.equal(r.migrated.preserved.equipment.weapon, 'bow_old');
 });
 
+t('슬롯 충돌은 키 순서와 무관하게 정본 슬롯 우선', () => {
+  for (const equipment of [
+    { weapon: 'bow_old', weaponR: 'bow_new' },
+    { weaponR: 'bow_new', weapon: 'bow_old' },
+    { head: 'hood_old', helm: 'helm_new' },
+  ]) {
+    const s = legacy();
+    s.equipment = equipment;
+    const r = planMigration(s);
+    assert.equal(r.ok, true);
+    if ('weaponR' in equipment) {
+      assert.equal(r.migrated.equipment.weaponR, 'bow_new');
+      assert.equal(r.migrated.preserved.equipment.weapon, 'bow_old');
+    } else {
+      assert.equal(r.migrated.equipment.helm, 'helm_new');
+      assert.equal(r.migrated.preserved.equipment.head, 'hood_old');
+    }
+  }
+});
+
+t('equipment와 equipped 동시 존재 시 병합·충돌 무손실', () => {
+  const s = legacy();
+  s.equipment = { weapon: 'bow_old', ring: 'ring_a' };
+  s.equipped = { weaponR: 'bow_new', helm: 'helm_01', ring: 'ring_b' };
+  const r = planMigration(s);
+  assert.equal(r.ok, true);
+  assert.equal(r.migrated.equipment.weaponR, 'bow_new');
+  assert.equal(r.migrated.equipment.helm, 'helm_01');
+  assert.equal(r.migrated.preserved.equipment.weapon, 'bow_old');
+  assert.equal(r.migrated.preserved.equipment.ring, 'ring_a');
+  assert.equal(r.migrated.preserved.equipment['equipped:ring'], 'ring_b');
+});
+
+t('같은 대상 별칭 충돌은 결정적이고 패배값 보존', () => {
+  for (const equipment of [
+    { armor: 'armor_01', body: 'body_01' },
+    { body: 'body_01', armor: 'armor_01' },
+  ]) {
+    const s = legacy();
+    s.equipment = equipment;
+    const r = planMigration(s);
+    assert.equal(r.ok, true);
+    assert.equal(r.migrated.equipment.chest, 'body_01');
+    assert.equal(r.migrated.preserved.equipment.armor, 'armor_01');
+  }
+});
+
+t('기존 preserved.equipment와 충돌해도 덮지 않음', () => {
+  const s = legacy();
+  s.equipment = { weaponR: 'bow_new', weapon: 'bow_old' };
+  s.preserved = { equipment: { weapon: 'already_preserved' } };
+  const r = planMigration(s);
+  assert.equal(r.ok, true);
+  assert.equal(r.migrated.preserved.equipment.weapon, 'already_preserved');
+  assert.equal(r.migrated.preserved.equipment['migration:weapon:1'], 'bow_old');
+});
+
 t('던지는 getter 미실행', () => {
   let calls = 0;
   const s = legacy();

@@ -130,30 +130,69 @@ function normalizeReceipts(receipts) {
   return { ok: true, value: [...receipts] };
 }
 
-function migrateEquipment(rawEquip, report) {
+function preserveEquipmentValue(report, preferredKey, item, source) {
+  const bag = report.preservedEquipment;
+  const candidates = [preferredKey, `${source}:${preferredKey}`];
+  for (const key of candidates) {
+    if (!(key in bag)) { bag[key] = item; return key; }
+    if (bag[key] === item) return key;
+  }
+  let n = 2;
+  while (`${source}:${preferredKey}:${n}` in bag
+      && bag[`${source}:${preferredKey}:${n}`] !== item) n++;
+  const key = `${source}:${preferredKey}:${n}`;
+  bag[key] = item;
+  return key;
+}
+
+function migrateEquipment(sources, report) {
   const equipment = {};
   for (const slot of SLOTS_14) equipment[slot] = null;
-  if (rawEquip === undefined) return { ok: true, value: equipment };
-  if (!isPlainObject(rawEquip)) return { ok: false, reason: 'equipment-shape' };
-  for (const [key, item] of Object.entries(rawEquip)) {
-    if (item !== null && (typeof item !== 'string' || !ID_RE.test(item))) {
-      return { ok: false, reason: 'equipment-item' };
+  const entries = [];
+  const aliasRank = new Map(Object.keys(LEGACY_SLOT_MAP).map((key, i) => [key, i]));
+
+  sources.forEach(({ name: source, value: rawEquip }, sourceRank) => {
+    if (rawEquip === undefined || rawEquip === null) return;
+    if (!isPlainObject(rawEquip)) entries.push({ error: 'equipment-shape' });
+    else {
+      for (const [key, item] of Object.entries(rawEquip)) {
+        if (item !== null && (typeof item !== 'string' || !ID_RE.test(item))) {
+          entries.push({ error: 'equipment-item' });
+          continue;
+        }
+        const canonical = SLOTS_14.includes(key);
+        const target = canonical ? key : LEGACY_SLOT_MAP[key];
+        entries.push({
+          source, sourceRank, key, item, target,
+          // 입력 객체의 키 순서와 무관하게 정본 v4.8 슬롯이 구 별칭보다 우선한다.
+          // 같은 등급에서는 equipment가 equipped보다, 그다음은 별칭 표 순서가 우선한다.
+          rank: [canonical ? 0 : 1, sourceRank, aliasRank.get(key) ?? Number.MAX_SAFE_INTEGER],
+        });
+      }
     }
-    const target = SLOTS_14.includes(key) ? key : LEGACY_SLOT_MAP[key];
+  });
+  const bad = entries.find((entry) => entry.error);
+  if (bad) return { ok: false, reason: bad.error };
+
+  entries.sort((a, b) => a.rank[0] - b.rank[0]
+    || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2]);
+  for (const { source, key, item, target } of entries) {
     if (!target) {
       // 알 수 없는 슬롯은 버리지 않고 preserved로 보존(무손실).
-      report.preservedEquipment[key] = item;
+      preserveEquipmentValue(report, key, item, source);
       continue;
     }
     if (item === null) continue;
-    if (equipment[target] !== null && equipment[target] !== item) {
-      // 충돌 시 기존 v4.8 슬롯 값을 유지하고 구값은 preserved로 보존.
-      report.preservedEquipment[key] = item;
-      report.warnings.push(`slot-conflict:${target}`);
+    if (equipment[target] !== null) {
+      if (equipment[target] !== item) {
+        // 충돌한 값도 출처를 구분해 보존한다. 같은 키가 양쪽 필드에 있어도 덮지 않는다.
+        preserveEquipmentValue(report, key, item, source);
+        report.warnings.push(`slot-conflict:${source}.${key}->${target}`);
+      }
       continue;
     }
     equipment[target] = item;
-    if (key !== target) report.mappedSlots.push({ from: key, to: target, item });
+    if (key !== target) report.mappedSlots.push({ from: key, to: target, item, source });
   }
   return { ok: true, value: equipment };
 }
@@ -291,7 +330,11 @@ export function planMigration(input) {
     preservedQuests: [], normalizedRecords: [], dedupedRecords: [], warnings: [],
   };
 
-  const equip = migrateEquipment(save.equipment ?? save.equipped, report);
+  // equipment와 equipped가 함께 있으면 어느 한쪽을 버리지 않고 병합한다.
+  const equip = migrateEquipment([
+    { name: 'equipment', value: save.equipment },
+    { name: 'equipped', value: save.equipped },
+  ], report);
   if (!equip.ok) return fail(equip.reason);
   const quests = migrateQuests(save, report);
   if (!quests.ok) return fail(quests.reason);
@@ -309,7 +352,26 @@ export function planMigration(input) {
     }
   }
   if (Object.keys(report.preservedEquipment).length > 0) {
-    preserved.equipment = report.preservedEquipment;
+    if (preserved.equipment === undefined) {
+      preserved.equipment = report.preservedEquipment;
+    } else if (isPlainObject(preserved.equipment)) {
+      // 기존 preserved.equipment를 덮지 않고 충돌 키만 출처를 붙여 병합한다.
+      const merged = { ...preserved.equipment };
+      for (const [key, item] of Object.entries(report.preservedEquipment)) {
+        if (!(key in merged) || merged[key] === item) merged[key] = item;
+        else {
+          let n = 1;
+          while (`migration:${key}:${n}` in merged
+              && merged[`migration:${key}:${n}`] !== item) n++;
+          merged[`migration:${key}:${n}`] = item;
+        }
+      }
+      preserved.equipment = merged;
+    } else {
+      let n = 1;
+      while (`equipment:migration:${n}` in preserved) n++;
+      preserved[`equipment:migration:${n}`] = report.preservedEquipment;
+    }
   }
   if (report.preservedQuests.length > 0) preserved.quests = report.preservedQuests;
   const { class: _legacyClass, level: _legacyLevel, ...playerRest } = save.player;
