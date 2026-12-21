@@ -187,6 +187,16 @@ void main() {
 }`,
 });
 
+/* r169(본편 벤더) 호환 — r154+ 에서 encodings_fragment 청크가 colorspace_fragment 로 바뀌었다. */
+function compatOutlineFragment(THREE, src) {
+  try {
+    if (THREE && THREE.ShaderChunk && THREE.ShaderChunk.colorspace_fragment && !THREE.ShaderChunk.encodings_fragment) {
+      return String(src).replace(/#include <encodings_fragment>/g, '#include <colorspace_fragment>');
+    }
+  } catch (e) { /* noop */ }
+  return src;
+}
+
 export function normalizeOutlineOptions(opts) {
   const o = checkOptionKeys(opts, OUTLINE_ALLOWED, 'outline');
   return Object.freeze({
@@ -234,7 +244,7 @@ export function createTargetOutlineHighlighter(THREE, opts) {
         uFlash: { value: 0 },
       },
       vertexShader: OUTLINE_SHADER.vertex,
-      fragmentShader: OUTLINE_SHADER.fragment,
+      fragmentShader: compatOutlineFragment(THREE, OUTLINE_SHADER.fragment),
       side: THREE.BackSide,
       transparent: true,
       depthWrite: false,

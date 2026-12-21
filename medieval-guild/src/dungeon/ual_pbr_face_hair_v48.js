@@ -12,7 +12,8 @@ export async function createUALAssetKit(THREE, texBase) {
   const loadTex = (file, opt) => new Promise((res, rej) => {
     TL.load(texBase + file, (t) => {
       const o = opt || {};
-      if (o.srgb) t.encoding = THREE.sRGBEncoding;
+      // r169(본편 벤더) 호환 — encoding 대신 colorSpace 를 쓴다. (r147 은 encoding 그대로)
+      if (o.srgb) { if ('colorSpace' in t && THREE.SRGBColorSpace !== undefined) t.colorSpace = THREE.SRGBColorSpace; else t.encoding = THREE.sRGBEncoding; }
       if (o.repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
       if (o.clamp) { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; }
       t.anisotropy = 4;

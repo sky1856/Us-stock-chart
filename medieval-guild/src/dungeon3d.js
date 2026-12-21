@@ -43,6 +43,22 @@ import * as PostFxV47 from './dungeon/darkchoco_postfx_gov_v47.js';
 import * as CombatFxV47 from './dungeon/darkchoco_combat_fx_v47.js';
 import * as CoreV46 from './dungeon/darkchoco_core_v46.js';
 import * as NavBridgeV47 from './dungeon/darkchoco_nav_bridge_v47.js';
+// v4.8 — 다크초코 3D 엔진 통합: 렌더·PCF 그림자·대기·GPU 잎 바람 / 전투 타격감·프레넬·머터리얼 캐시 /
+//   1드로우콜 데미지 아틀라스·3D 거리 마커·미니맵 레이더 / GPU 파티클·잔상·발자국 /
+//   3D 공간 오디오·동적 BGM·iOS 첫 터치 언락 / 프레임 오케스트레이터(p95 티어)·프리로드 / 카메라 오클루전·클램프·터치 피킹 /
+//   타겟 붉은 외곽선·실사 나무 3종 / CC0 GLB 로더·UAL 7등신 PBR 영웅
+import * as RenderV48 from './dungeon/darkchoco_render_v48.js';
+import * as CombatFeelV48 from './dungeon/darkchoco_combat_feel_v48.js';
+import * as SpatialUiV48 from './dungeon/darkchoco_spatial_ui_v48.js';
+import * as GpuVfxV48 from './dungeon/darkchoco_gpu_particles_v48.js';
+import * as AudioV48 from './dungeon/darkchoco_audio_v48.js';
+import * as CoordinatorV48 from './dungeon/darkchoco_coordinator_v48.js';
+import * as CamPickV48 from './dungeon/darkchoco_camera_picking_v48.js';
+import * as VisualsV48 from './dungeon/darkchoco_v48_visuals.js';
+import * as GlbV48 from './dungeon/darkchoco_glb_loader_v48.js';
+import * as UalHeroV48 from './dungeon/ual_pbr_hero_v48.js';
+import { GLTFLoader as GLTFLoaderESM } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtilsESM from 'three/addons/utils/SkeletonUtils.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -57,6 +73,14 @@ const V47_SKY_PALETTES = Object.freeze({
   field1: Object.freeze({ zenith: 0x081a2c, mid: 0x274c5e, horizon: 0x7da0a4, ground: 0x16282b, sun: 0xc9e6ff, sunDir: [0.34, 0.30, -0.89], glow: 0.60 }),
   field2: Object.freeze({ zenith: 0x22100f, mid: 0x62281d, horizon: 0xb0693e, ground: 0x2a100b, sun: 0xffa25e, sunDir: [-0.40, 0.22, -0.89], glow: 0.55 }),
 });
+// v4.8 — 실사 나무 3종(참나무·소나무·자작나무) 마을 외곽 고리 배치(기존 arden 숲 17그루와 겹치지 않는 바깥 좌표)
+const V48_TREE_LAYOUT = Object.freeze([
+  Object.freeze({ x: -30.4, z: -1.2, species: 'oak', scale: 1.05, seed: 4801 }),
+  Object.freeze({ x: 29.8, z: 12.4, species: 'oak', scale: 1.0, seed: 4802 }),
+  Object.freeze({ x: 29.6, z: -11.8, species: 'pine', scale: 1.05, seed: 4803 }),
+  Object.freeze({ x: -29.4, z: 16.6, species: 'pine', scale: 0.95, seed: 4804 }),
+  Object.freeze({ x: 1.8, z: 25.4, species: 'birch', scale: 0.95, seed: 4805 }),
+]);
 // v4.7 — 스플랫 마스크용 결정론적 정수 해시 노이즈(Math.random 금지)
 function v47Fract(x) { return x - Math.floor(x); }
 function v47Hash2(x, y) { const px = v47Fract(x * 127.1); const py = v47Fract(y * 311.7); const d = px * (px + 45.32) + py * (py + 45.32); return v47Fract((px + d) * (py + d)); }
@@ -760,7 +784,7 @@ export function createDungeon(canvas, opts = {}) {
     splatTextures: { ready: false, ah: null, nr: null },
     splatMats: [], floorHandles: [], foliage: null, water: [],
     splat: null, splatKind: null, ai: null, wet: { wetness: 0.15 },
-    godrayIntensity: (IS_IOS || MOBILE_TIER) ? 0.22 : 0.30, // 사용자 피드백 — 은은한 빛내림. iOS/모바일은 0.22 상한(밝기 스파이크 차단)
+    godrayIntensity: (IS_IOS || MOBILE_TIER) ? 0.07 : 0.09, // v4.8 — 지훈님 피드백("빛이 좀 어색한데"): 굵고 진한 기둥 → 은은한 0.06~0.11 수준으로 대폭 완화
     trailUntil: 0, trailSpan: 0.28, trailArc: 1.8, trailReach: 1.5, trailKind: 'attack',
     hitSeq: 0, tier: 'HIGH', forcedTier: null, particleScale: 1,
   };
@@ -777,7 +801,17 @@ export function createDungeon(canvas, opts = {}) {
     V47.soundscape = WeatherV47.createAmbientSoundscape({ preset: 'clear', masterVolume: 0.42, fireLevel: 0.22, waterLevel: 0.22, fadeSec: 1.6, autoUnlock: true });
   } catch (e) { V47.soundscape = null; }
   try {
-    V47.godray = PostFxV47.createGodRayShafts(THREE, { preset: 'temple', intensity: V47.godrayIntensity, sparkle: 0.5, dustCount: MOBILE_TIER ? 70 : 140, dustScale: 1.2, streak: 0.32, flow: 0.32, seed: 4711 });
+    // v4.8 — 빛내림 완화: 기둥 5→3개 · 폭 절반 이하(반경 0.38~0.44m) · 성소 양옆/뒤로 비켜 세워 여신·건물 앞을 가리지 않게.
+    //   강도는 uIntensity 0.09 × 기둥별 0.70~0.85 ≈ 0.06~0.08 (Additive) + 상·하 그라데이션 페이드로 은은하게.
+    const SOFT_SHAFTS = [
+      { top: [-4.4, 9.4, -9.8], bottom: [-3.1, 0.1, -8.5], topRadius: 0.12, bottomRadius: 0.44, intensity: 0.85, phase: 0.11 },
+      { top: [4.8, 9.4, -8.6], bottom: [3.7, 0.1, -7.3], topRadius: 0.11, bottomRadius: 0.40, intensity: 0.78, phase: 0.42 },
+      { top: [0.5, 9.8, -13.2], bottom: [0.9, 0.1, -11.9], topRadius: 0.10, bottomRadius: 0.38, intensity: 0.70, phase: 0.73 },
+    ];
+    V47.godray = PostFxV47.createGodRayShafts(THREE, {
+      preset: 'temple', shafts: SOFT_SHAFTS, intensity: V47.godrayIntensity, sparkle: 0.32, dustCount: MOBILE_TIER ? 18 : 36,
+      dustScale: 1.1, streak: 0.3, flow: 0.3, seed: 4711, heightFade: [0.0, 0.42, 0.78, 1.0],
+    });
     V47.godray.group.position.set(0, V47_LAYER_Y.godray, 4.5);
     fxRoot.add(V47.godray.group);
   } catch (e) { V47.godray = null; }
@@ -845,6 +879,145 @@ export function createDungeon(canvas, opts = {}) {
   try { V47.camRig = CombatFxV47.createCameraRigFX({ traumaDecay: 1.7, intensity: 1.0 }); } catch (e) { V47.camRig = null; }
   try { V47.clock = CoreV46.createEngineClock({ fixedStep: 1 / 60, maxFrame: 0.05, maxSteps: 3, hitstopStopsBattle: false, battleMaxFrame: 0.05 }); } catch (e) { V47.clock = null; }
   try { V47.webglSafety = CoreV46.probeWebGLSafety(renderer.getContext()); } catch (e) { V47.webglSafety = null; }
+
+  /* ══════════════════════════════════════════════════════════════════════
+     DARK ENGINE v4.8 본편 통합 — PCF 그림자·접지 그림자·대기·GPU 잎 바람, 전투 타격감 코어·프레넬 림·머터리얼 캐시,
+     1드로우콜 데미지 아틀라스·3D 거리 마커·레이더, GPU 파티클·잔상·발자국, 3D 공간 오디오·iOS 첫 터치 언락,
+     프레임 오케스트레이터(p95 티어)·프리로드 매니저, 카메라 오클루전·벽 클램프·터치 피킹, 타겟 붉은 외곽선·실사 나무 3종,
+     CC0 GLB 로더·UAL 7등신 PBR 영웅. 전부 try/catch — 실패하면 null 로 두고 기존 v4.7 경로 그대로(안전 폴백).
+     ══════════════════════════════════════════════════════════════════════ */
+  const V48 = {
+    deviceProfile: null, guard: null, sunShadow: null, contact: null, atmo: null, rim: null,
+    feel: null, fresnel: null, matCache: null,
+    damage: null, bridge: null, radar: null, radarEl: null, radarCtx: null, markerLayer: null, markerEls: [],
+    particles: null, afterimage: null, footprints: null,
+    audio: null, preload: null, loop: null,
+    occl: null, camClamp: null, picker: null,
+    outline: null, trees: null, townLeafWind: [], townLeafAdopted: false,
+    ual: { status: 'idle', err: null, kit: null, lib: null, clips: null, assetsPromise: null, kick: false },
+    zone: null, aoZone: null, theme: null, lastErr: null, frame: null, lastRawDt: 0.016,
+    footT: 0, trailSampleT: 0, subErrors: 0, tierDowns: 0,
+  };
+  /* ① 렌더 가드·기기 프로필·PCF 태양 그림자·접지 그림자 */
+  try {
+    const nav = (typeof navigator !== 'undefined') ? navigator : {};
+    V48.deviceProfile = RenderV48.detectDeviceProfile({
+      userAgent: nav.userAgent || '', platform: nav.platform || '', maxTouchPoints: nav.maxTouchPoints || 0,
+      hardwareConcurrency: nav.hardwareConcurrency || 0, deviceMemory: nav.deviceMemory || 0,
+      devicePixelRatio: (typeof window !== 'undefined' && window.devicePixelRatio) || 1,
+      webgl2: !!(renderer.capabilities && renderer.capabilities.isWebGL2),
+    });
+  } catch (e) { V48.deviceProfile = null; V48.lastErr = 'profile:' + String(e && e.message || e); }
+  try { V48.guard = RenderV48.createRenderSafetyGuard(THREE, renderer, { env: { userAgent: (typeof navigator !== 'undefined' && navigator.userAgent) || '' } }); } catch (e) { V48.guard = null; V48.lastErr = 'guard:' + String(e && e.message || e); }
+  // v4.8 — 그림자 예산: iOS(CONTACT_ONLY) 제외 데스크톱·모바일 모두 PCFSoft 1024(MEDIUM), 저사양 모바일은 512(LOW).
+  //   (2048 HIGH 는 UAL 영웅·마을 텍스처와 함께 GPU 메모리 부담이 커서 1024 로 고정)
+  const V48_SHADOW_TIER = IS_IOS ? 'CONTACT_ONLY' : ((V48.deviceProfile && V48.deviceProfile.lowEnd) ? 'LOW' : 'MEDIUM');
+  try {
+    V48.sunShadow = RenderV48.createSunShadowSystem(THREE, {
+      scene, renderer, tier: V48_SHADOW_TIER, extent: 15, distance: 42, mapSize: 1024,
+      intensity: 1.0, color: 0xffe9c8, bias: -0.0008, normalBias: 0.04,
+    });
+  } catch (e) { V48.sunShadow = null; V48.lastErr = 'sunShadow:' + String(e && e.message || e); }
+  try { if (V48.guard && V48_SHADOW_TIER !== 'CONTACT_ONLY') V48.guard.configureShadowRenderer(); } catch (e) { /* noop */ }
+  try {
+    V48.contact = RenderV48.createContactShadowSystem(THREE, { capacity: MOBILE_TIER ? 32 : 64, strength: 0.5, yOffset: 0.024, sunStretch: 0.22 });
+    worldRoot.add(V48.contact.mesh);
+    V48.contact.setFallbackMode(V48.sunShadow ? V48.sunShadow.isContactFallback() : true);
+    if (V48.sunShadow) { const d = V48.sunShadow.getDirection(); V48.contact.setSunDirection({ x: d[0], y: d[1], z: d[2] }); }
+  } catch (e) { V48.contact = null; V48.lastErr = 'contact:' + String(e && e.message || e); }
+  /* ② 대기 산란 프리셋(존 상태·림 유니폼) */
+  try {
+    V48.rim = RenderV48.createRimUniforms(THREE, {});
+    V48.atmo = RenderV48.createAtmosphereController(THREE, { rimUniforms: V48.rim, initialZone: 'arden_noon' });
+    V48.aoZone = 'arden_noon';
+  } catch (e) { V48.atmo = null; V48.lastErr = 'atmo:' + String(e && e.message || e); }
+  /* ③ 전투 타격감 코어·프레넬 림 뱅크·머터리얼 캐시 */
+  try { V48.feel = CombatFeelV48.createCombatFeelCore({ hitstop: { minMs: 30, maxMs: 70 }, shake: { maxOffset: 0.055 } }); } catch (e) { V48.feel = null; V48.lastErr = 'feel:' + String(e && e.message || e); }
+  try { V48.fresnel = CombatFeelV48.createFresnelRimBank(THREE, { power: 3.0 }); } catch (e) { V48.fresnel = null; V48.lastErr = 'fresnel:' + String(e && e.message || e); }
+  try { V48.matCache = CombatFeelV48.createMaterialCache(THREE, { maxMaterials: 128, maxGeometries: 64 }); } catch (e) { V48.matCache = null; V48.lastErr = 'matCache:' + String(e && e.message || e); }
+  /* ④ 1드로우콜 GPU 데미지 텍스트(한글 아틀라스) · 3D 거리 마커 브리지 · 미니맵 레이더 */
+  try {
+    V48.damage = SpatialUiV48.createDamageTextSystem(THREE, { capacity: SpatialUiV48.MAX_DAMAGE_SLOTS, lineHeight: 0.62, renderOrder: 9990, time: 0 });
+    V48.damage.mesh.name = 'dc48_damageText'; V48.damage.mesh.frustumCulled = false; V48.damage.mesh.renderOrder = 9990;
+    scene.add(V48.damage.mesh);
+  } catch (e) { V48.damage = null; V48.lastErr = 'damageText:' + String(e && e.message || e); }
+  try {
+    V48.bridge = SpatialUiV48.createSpatialMarkerBridge(THREE, {
+      preset: 'auto', maxRangeMeters: 90, labelMaxMeters: 75,
+      safeArea: MOBILE_TIER ? { top: 124, right: 8, bottom: 118, left: 8 } : { top: 64, right: 24, bottom: 190, left: 24 },
+    });
+  } catch (e) { V48.bridge = null; V48.lastErr = 'bridge:' + String(e && e.message || e); }
+  try {
+    V48.radar = SpatialUiV48.createMinimapRadar({ capacity: 128, rangeMeters: 40, updateHz: 10, radiusPx: MOBILE_TIER ? 46 : 56 });
+    if (typeof document !== 'undefined' && fxEl) {
+      const mk = document.createElement('div'); mk.className = 'dg-v48-markers'; mk.setAttribute('aria-hidden', 'true');
+      mk.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:6;';
+      fxEl.appendChild(mk); V48.markerLayer = mk;
+      const rc = document.createElement('canvas'); rc.className = 'dg-v48-radar'; rc.width = 240; rc.height = 240; rc.setAttribute('aria-hidden', 'true');
+      rc.style.cssText = 'position:absolute;right:' + (MOBILE_TIER ? 8 : 12) + 'px;top:' + (MOBILE_TIER ? 128 : 168) + 'px;width:112px;height:112px;pointer-events:none;z-index:7;border-radius:50%;background:rgba(8,10,16,.58);border:1px solid rgba(150,128,82,.55);opacity:.94;';
+      fxEl.appendChild(rc); V48.radarEl = rc; V48.radarCtx = rc.getContext ? rc.getContext('2d') : null;
+    }
+  } catch (e) { V48.radar = null; V48.lastErr = 'radar:' + String(e && e.message || e); }
+  /* ⑤ GPU 파티클 풀 · 대시 잔상 · 발자국/바닥 스크래치 */
+  try {
+    V48.particles = GpuVfxV48.createGpuParticlePool(THREE, { capacity: MOBILE_TIER ? 512 : 1024, autoThrottle: true, p95HighMs: MOBILE_TIER ? 24 : 20, p95LowMs: MOBILE_TIER ? 15 : 12, windowSize: 90, sustainFrames: 30 });
+    V48.particles.mesh.name = 'dc48_gpuParticles'; V48.particles.mesh.frustumCulled = false; V48.particles.mesh.renderOrder = 9;
+    fxRoot.add(V48.particles.mesh);
+  } catch (e) { V48.particles = null; V48.lastErr = 'particles:' + String(e && e.message || e); }
+  try { V48.afterimage = GpuVfxV48.createAfterimageTrail(THREE, { capacity: 16 }); V48.afterimage.mesh.name = 'dc48_afterimage'; V48.afterimage.mesh.frustumCulled = false; V48.afterimage.mesh.renderOrder = 8; fxRoot.add(V48.afterimage.mesh); } catch (e) { V48.afterimage = null; V48.lastErr = 'afterimage:' + String(e && e.message || e); }
+  try { V48.footprints = GpuVfxV48.createFootprintPool(THREE, { capacity: 64 }); V48.footprints.mesh.name = 'dc48_footprints'; V48.footprints.mesh.frustumCulled = false; V48.footprints.mesh.renderOrder = 3; fxRoot.add(V48.footprints.mesh); } catch (e) { V48.footprints = null; V48.lastErr = 'footprints:' + String(e && e.message || e); }
+  /* ⑥ 3D 공간 오디오·동적 BGM·iOS 첫 터치 언락 */
+  try {
+    V48.audio = AudioV48.createAudioEngineV48({ maxVoices: 16, masterVolume: 0.55, bgmVolume: 0.24, sfxVolume: 0.8, cooldownMs: 40 });
+    // 기존 mp3 BGM(dungeon_ui)을 주 BGM 으로 유지하고 v48 엔진은 공간 SFX·존 동기·iOS 언락을 담당한다(이중 음악 방지).
+    try { V48.audio.setBgmMuted(true); } catch (e) { /* noop */ }
+    // iOS 첫 터치 언락 — 캔버스뿐 아니라 메뉴·버튼 클릭(창 전체)에서도 첫 제스처로 잠금 해제
+    try { AudioV48.bindIosUnlock(V48.audio, (typeof window !== 'undefined' ? window : canvas), { onUnlock: () => { try { V48.audio.setZone(v48ZoneOfTheme(V48.theme), { fadeSeconds: 1.2 }); } catch (e) { /* noop */ } } }); } catch (e) { /* noop */ }
+    try { AudioV48.bindVisibilityPause(V48.audio, document, {}); } catch (e) { /* noop */ }
+    try { V48.audio.setZone('arden_town'); } catch (e) { /* noop */ }
+  } catch (e) { V48.audio = null; V48.lastErr = 'audio:' + String(e && e.message || e); }
+  /* ⑦ 프리로드/메모리 예산 매니저 + 통합 프레임 오케스트레이터(p95 티어) */
+  try {
+    V48.preload = CoordinatorV48.createAssetPreloadManager({
+      byteBudget: MOBILE_TIER ? 96 * 1024 * 1024 : 384 * 1024 * 1024, maxConcurrent: 3, maxRetries: 1, retryBaseMs: 250, retryFactor: 2, retryMaxMs: 1000,
+      onError: () => { /* 선택 자산 실패는 폴백으로 처리 */ },
+    });
+    V48.preload.register({ key: 'ual_hero_pack', kind: 'glb', zone: 'core', bytes: 42 * 1024 * 1024, priority: 100, pinned: true, label: 'UAL 7등신 PBR 영웅 팩', loader: () => ensureUalAssets(), unload: () => { try { if (V48.ual.lib) V48.ual.lib.dispose(); } catch (e) { /* noop */ } } });
+    V48.preload.register({ key: 'splat_pack_v47', kind: 'texture', zone: 'village', bytes: 8 * 1024 * 1024, priority: 90, label: 'v4.7 스플랫 지형 텍스처', loader: () => new Promise((res) => { let n = 0; const chk = () => { if (V47.splatTextures.ready || n++ > 800) res({ ready: !!V47.splatTextures.ready }); else setTimeout(chk, 50); }; chk(); }) });
+  } catch (e) { V48.preload = null; V48.lastErr = 'preload:' + String(e && e.message || e); }
+  try {
+    V48.loop = CoordinatorV48.createEngineFrameLoop({
+      device: IS_IOS ? 'ios' : (MOBILE_TIER ? 'mobile' : 'desktop'), initialZone: 'village', preload: V48.preload || null, maxTier: 3, initialTier: 0, autoTierDown: true,
+      onTierDown: (tierName, info) => {
+        V48.tierDowns += 1;
+        const map = { high: 'HIGH', medium: 'MEDIUM', low: 'LOW', minimal: 'LOW' };
+        try { applyQualityTier(map[tierName] || 'LOW'); } catch (e) { /* noop */ }
+        try { if (V48.particles) V48.particles.setBudgetScale(tierName === 'minimal' ? 0.25 : (tierName === 'low' ? 0.5 : 1)); } catch (e) { /* noop */ }
+      },
+      onSubsystemError: (err, name) => { V48.subErrors += 1; V48.lastErr = 'sub:' + name + ':' + String(err && err.message || err); },
+    });
+    V48.loop.registerSubsystem('combatFeel', { step: v48SubCombatFeel });
+    V48.loop.registerSubsystem('actors', { step: v48SubActors });
+    V48.loop.registerSubsystem('particles', { step: v48SubParticles });
+    V48.loop.registerSubsystem('spatialUI', { step: v48SubSpatialUI });
+    V48.loop.registerSubsystem('audio', { step: v48SubAudio });
+    V48.loop.registerSubsystem('render', { step: v48SubRender });
+  } catch (e) { V48.loop = null; V48.lastErr = 'loop:' + String(e && e.message || e); }
+  /* ⑧ 카메라 오클루전(지붕·벽 투명 페이드스루) · 벽 클램프 · 390px 터치 피킹 */
+  try { V48.occl = CamPickV48.createOcclusionFader(THREE, { fadeSpeed: 9, capsuleRadius: 0.65, maxObstacles: 96, maxMaterialsPerObstacle: 16 }); } catch (e) { V48.occl = null; V48.lastErr = 'occl:' + String(e && e.message || e); }
+  try { V48.camClamp = CamPickV48.createCameraClamp({ margin: 0.45, floorY: 0.9 }); } catch (e) { V48.camClamp = null; V48.lastErr = 'camClamp:' + String(e && e.message || e); }
+  try {
+    V48.picker = CamPickV48.createTouchPicker(THREE, { pixelRadius: 28, maxCandidates: 96, groundY: 0, lockDuration: 3.0, autoLockOnPick: true });
+    V48.picker.setViewport(canvas.clientWidth || 390, canvas.clientHeight || 844);
+  } catch (e) { V48.picker = null; V48.lastErr = 'picker:' + String(e && e.message || e); }
+  /* ⑨ 타겟 붉은 외곽선 하이라이터 + 실사 나무 3종 빌더 */
+  try { V48.outline = VisualsV48.createTargetOutlineHighlighter(THREE, { thickness: 0.05, color: 0xff2116, hitColor: 0xff4526, maxMeshes: 64 }); } catch (e) { V48.outline = null; V48.lastErr = 'outline:' + String(e && e.message || e); }
+  try {
+    V48.trees = VisualsV48.createRealisticTreeBuilder(THREE, { seed: 4801, windStrength: 0.24, windHz: 0.32, windDir: [1, 0.35], leafTextureSize: 128, alphaTest: 0.45, maxTrees: 16, anisotropy: MOBILE_TIER ? 2 : 4 });
+    V48.trees.addTrees(V48_TREE_LAYOUT); V48.trees.build();
+    V48.trees.group.name = 'dc48_realisticTreesVillage'; V48.trees.group.visible = false;
+    floorRoot.add(V48.trees.group);
+  } catch (e) { V48.trees = null; V48.lastErr = 'trees:' + String(e && e.message || e); }
 
   /* ── 4레이어 지형 스플랫 — 텍스처 팩(hd/albedo+height · nr/normal+rough+ao) 비동기 로드 ── */
   try {
@@ -1091,7 +1264,7 @@ export function createDungeon(canvas, opts = {}) {
     if (V47.soundscape) { try { V47.soundscape.setWeather(weather, 1.5); } catch (e) { /* noop */ } }
     if (V47.godray) {
       try {
-        const gi = clampGodrayV47(theme === 'village' ? 0.30 : theme === 'field' ? 0.32 : theme === 'abyss' ? 0.26 : 0.28);
+        const gi = clampGodrayV47(theme === 'village' ? 0.09 : theme === 'field' ? 0.085 : theme === 'abyss' ? 0.075 : 0.08);
         V47.godrayIntensity = gi;
         V47.godray.setIntensity(gi);
         V47.godray.setVisible(true);
@@ -1126,7 +1299,8 @@ export function createDungeon(canvas, opts = {}) {
   function clampGodrayV47(v) {
     const n = Number(v);
     if (!Number.isFinite(n)) return 0;
-    return clamp(n, 0, (IS_IOS || MOBILE_TIER) ? 0.22 : 3);
+    // v4.8 — 빛내림은 0.12 상한(실효 0.06~0.11). 그 이상은 단단한 막대기처럼 보여 금지.
+    return clamp(n, 0, 0.12);
   }
 
   /** 적응형 FPS 품질 방어기 — 3단(HIGH/MEDIUM/LOW) 예산 반영 */
@@ -1238,6 +1412,454 @@ export function createDungeon(canvas, opts = {}) {
     } catch (e) { /* noop */ }
   }
 
+  /* ── v4.8 본편 연동 헬퍼 ─────────────────────────────── */
+  function v48ZoneOfTheme(theme) {
+    if (theme === 'village') return 'village';
+    if (theme === 'field') return 'field';
+    if (theme === 'abyss') return 'boss';
+    return 'catacomb';
+  }
+  function v48AudioZone(theme, isBoss) {
+    if (theme === 'village') return 'arden_town';
+    if (theme === 'field') return 'field_combat';
+    if (isBoss || theme === 'abyss') return 'boss_azgorath';
+    return 'catacomb';
+  }
+  /** v4.8 공간 SFX — 월드 좌표(x,z) 거리 감쇠·스테레오 패닝. iOS 첫 터치 언락 전에는 조용히 무시된다. */
+  function v48Sfx(name, x, z, vol) {
+    if (!V48.audio) return;
+    try { V48.audio.play(name, { x: (x == null ? playerObj.x : x) * WORLD_SCALE, z: (z == null ? playerObj.z : z) * WORLD_SCALE, volume: vol == null ? 0.8 : vol }); } catch (e) { /* noop */ }
+  }
+  /** v4.8 — 테마 진입 시 렌더·오디오·존(오케스트레이터)·카메라 클램프 경계 동기화 */
+  function applyThemeEnvV48(theme, cfg2) {
+    V48.theme = theme;
+    const isBoss = !!(cfg2 && cfg2.isBoss);
+    const zone = v48ZoneOfTheme(theme);
+    const ao = (theme === 'village') ? 'arden_dusk' : theme === 'field' ? ((cfg2 && cfg2.fieldBiome === 2) ? 'azgorath_arena' : (cfg2 && cfg2.fieldBiome === 1 ? 'arden_noon' : 'arden_dusk')) : (theme === 'abyss' ? 'azgorath_arena' : 'catacomb');
+    if (V48.atmo) { try { if (V48.aoZone !== ao) { V48.aoZone = ao; V48.atmo.transitionTo(ao, 0.9); } } catch (e) { /* noop */ } }
+    if (V48.audio) { try { V48.audio.setZone(v48AudioZone(theme, isBoss), { fadeSeconds: 1.4 }); } catch (e) { /* noop */ } }
+    if (V48.loop) { try { if (typeof V48.loop.getZone === 'function' ? V48.loop.getZone() !== zone : V48.zone !== zone) V48.loop.enterZone(zone); } catch (e) { /* noop */ } }
+    V48.zone = zone;
+    // 태양 PCF 그림자: 마을·필드·던전 공통 — iOS(CONTACT_ONLY)만 접지 그림자 폴백
+    try {
+      if (V48.sunShadow) {
+        const l = V48.sunShadow.getLight();
+        const on = V48_SHADOW_TIER !== 'CONTACT_ONLY';
+        if (l) { l.visible = on; l.intensity = theme === 'village' ? 0.95 : theme === 'field' ? 1.1 : theme === 'abyss' ? 0.35 : 0.28; }
+        if (on && renderer.shadowMap) { renderer.shadowMap.enabled = true; try { renderer.shadowMap.type = THREE.PCFSoftShadowMap; } catch (e) { /* noop */ } }
+        if (V48.contact) V48.contact.setFallbackMode(V48.sunShadow.isContactFallback());
+      }
+    } catch (e) { /* noop */ }
+    // 카메라 벽 클램프 경계(월드 좌표 = 로컬 × WORLD_SCALE + 여유)
+    try {
+      if (V48.camClamp && cfg2 && cfg2.bounds) {
+        const bxw = cfg2.bounds.x * WORLD_SCALE + 6, bzw = cfg2.bounds.z * WORLD_SCALE + 6;
+        V48.camClamp.setBounds({ minX: -bxw, maxX: bxw, minZ: -bzw, maxZ: bzw, minY: 0.9, maxY: 60 });
+      }
+    } catch (e) { /* noop */ }
+  }
+  /** v4.8 — 카메라 오클루전 장애물 해제 */
+  function v48ClearOccluders() {
+    if (V48.occl && V48.occlHandles) { for (const h of V48.occlHandles) { try { V48.occl.unregisterObstacle(h); } catch (e) { /* noop */ } } }
+    V48.occlHandles = [];
+  }
+  /** v4.8 — 건물 그룹(TownV48_Bld_*·성문·웨이포인트) 자식 메시에서 바운드·재질을 자동 수집해 오클루전 장애물로 등록 */
+  function v48RegisterOccluders() {
+    if (!V48.occl) return 0;
+    v48ClearOccluders();
+    if (!V48.occlHandles) V48.occlHandles = [];
+    let count = 0;
+    try {
+      const roots = [];
+      if (villageAssets) {
+        if (villageAssets.town && villageAssets.town.group) roots.push(villageAssets.town.group);
+        if (villageAssets.gateV4 && villageAssets.gateV4.group) roots.push(villageAssets.gateV4.group);
+      }
+      const groups = [];
+      for (const root of roots) {
+        root.updateMatrixWorld(true);
+        root.traverse((o2) => {
+          if (!o2 || o2.isMesh || !o2.children || !o2.children.length) return;
+          const nm = String(o2.name || '');
+          if (/^TownV48_Bld_|^TownV48_Gate$|^TownV48_Waypoint$/.test(nm)) groups.push(o2);
+        });
+      }
+      const tmp = new THREE.Box3();
+      const toBox = (b) => ({ minX: b.min.x, minY: b.min.y, minZ: b.min.z, maxX: b.max.x, maxY: b.max.y, maxZ: b.max.z });
+      for (const g of groups) {
+        if (count >= 80) break;
+        const roofMats = [], wallMats = [];
+        const roofBox = new THREE.Box3(), wallBox = new THREE.Box3();
+        g.traverse((m) => {
+          if (!m || !m.isMesh || m.isInstancedMesh || !m.material) return;
+          if (m.isSprite || (m.material && m.material.isSpriteMaterial)) return;
+          const nm = String(m.name || '');
+          if (/Smoke|Glow|Haze|Flame|Spark/i.test(nm)) return;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          if (!mats.some((mm) => mm && typeof mm.opacity === 'number')) return;
+          const isRoof = /roof|slate/i.test(nm);
+          tmp.setFromObject(m);
+          if (tmp.isEmpty()) return;
+          if (isRoof) { roofBox.union(tmp); for (const mm of mats) if (mm && typeof mm.opacity === 'number' && roofMats.indexOf(mm) < 0) roofMats.push(mm); }
+          else { wallBox.union(tmp); for (const mm of mats) if (mm && typeof mm.opacity === 'number' && wallMats.indexOf(mm) < 0) wallMats.push(mm); }
+        });
+        // 같은 재질이 지붕·벽 양쪽에 걸치면 이중 스왑을 막기 위해 벽 등록에서 제외한다.
+        const roofOnly = roofMats.filter((m) => wallMats.indexOf(m) < 0);
+        if (roofOnly.length && !roofBox.isEmpty()) {
+          try { const h = V48.occl.registerObstacle(g, { kind: 'roof', materials: roofOnly, box: toBox(roofBox), capsuleRadius: 0.55 }); if (h) { V48.occlHandles.push(h); count += 1; } } catch (e) { V48.lastErr = 'occlReg:' + String(e && e.message || e); }
+        }
+        if (wallMats.length && !wallBox.isEmpty()) {
+          try { const h = V48.occl.registerObstacle(g, { kind: 'wall', materials: wallMats, box: toBox(wallBox), capsuleRadius: 0.55 }); if (h) { V48.occlHandles.push(h); count += 1; } } catch (e) { V48.lastErr = 'occlReg:' + String(e && e.message || e); }
+        }
+      }
+    } catch (e) { V48.lastErr = 'occlScan:' + String(e && e.message || e); }
+    return count;
+  }
+  /** v4.8 — 3D 거리 마커 시설 등록(마을·보스방·포탈) */
+  function v48RegisterMarkers(theme) {
+    if (!V48.bridge) return;
+    try {
+      V48.bridge.registerFacilities([]);
+      const W = WORLD_SCALE;
+      if (theme === 'village' && cfg && cfg.isVillage) {
+        const map = { forge: 'blacksmith', choko: 'goddess_shrine', gate: 'town_gate', portal: 'portal', alchemist: 'npc', campfire: 'npc', merchant: 'npc' };
+        const list = [];
+        for (const f of villageFacilities) {
+          const type = map[f.id]; if (!type) continue;
+          if (list.length >= 7) break;
+          const item = { id: 'v48_' + f.id, type, position: { x: f.x * W, y: (f.y || 2.9) * W, z: f.z * W } };
+          if (type === 'npc') { const lb = String(f.name || '').replace(/[^가-힣]/g, '').slice(0, 6); if (lb) item.label = lb; }
+          list.push(item);
+        }
+        V48.bridge.registerFacilities(list);
+      } else if (cfg && cfg.portal) {
+        const list = [{ id: 'v48_portal', type: 'portal', position: { x: cfg.portal.x * W, y: 3.4 * W, z: cfg.portal.z * W } }];
+        if (cfg.isBoss) list.push({ id: 'v48_boss', type: 'boss', position: { x: 0, y: 7.5 * W, z: (cfg.bounds.z - 4) * W } });
+        V48.bridge.registerFacilities(list);
+      }
+    } catch (e) { V48.lastErr = 'markers:' + String(e && e.message || e); }
+  }
+  /** v4.8 — 거리 마커 DOM 라벨 투영(화면 안 라벨+거리, 밖은 숨김) */
+  function v48UpdateMarkers(w, h) {
+    if (!V48.bridge || !V48.markerLayer) return;
+    try {
+      V48.bridge.setPlayer({ x: playerObj.x * WORLD_SCALE, y: 1.2 * WORLD_SCALE, z: playerObj.z * WORLD_SCALE });
+      const view = V48.bridge.project(camera, { width: w, height: h });
+      const ms = view.markers;
+      while (V48.markerEls.length < ms.length) {
+        const el = document.createElement('div');
+        el.style.cssText = 'position:absolute;transform:translate(-50%,-50%);display:none;padding:1px 6px;border-radius:9px;background:rgba(6,8,14,.5);border:1px solid rgba(255,214,138,.4);color:#ffe9c4;font:600 11px/1.35 "Noto Sans KR",sans-serif;white-space:nowrap;text-shadow:0 1px 2px #000;';
+        V48.markerLayer.appendChild(el); V48.markerEls.push(el);
+      }
+      for (let i = 0; i < V48.markerEls.length; i += 1) {
+        const el = V48.markerEls[i]; const m = ms[i];
+        if (!m || !m.visible || !(m.showLabel || m.showDistance)) { if (el.style.display !== 'none') el.style.display = 'none'; continue; }
+        el.style.display = 'block';
+        el.style.left = m.screenX.toFixed(1) + 'px'; el.style.top = m.screenY.toFixed(1) + 'px';
+        el.style.opacity = String(Math.max(0.25, m.opacity == null ? 1 : m.opacity));
+        const txt = m.label + (m.showDistance && m.distanceText ? ' · ' + m.distanceText : '');
+        if (el.textContent !== txt) el.textContent = txt;
+      }
+    } catch (e) { V48.lastErr = 'markerUpd:' + String(e && e.message || e); }
+  }
+  /** v4.8 — 미니맵 레이더(10Hz 스로틀·2D 캔버스 페인트) */
+  function v48UpdateRadar(nowMs) {
+    if (!V48.radar) return;
+    try {
+      V48.radar.setPlayer({ x: playerObj.x * WORLD_SCALE, z: playerObj.z * WORLD_SCALE, yaw: 0 });
+      const ents = V48.radarTmp || (V48.radarTmp = []);
+      ents.length = 0;
+      for (const e of enemies) if (e.alive) ents.push({ type: e.def.boss ? 'boss' : (e.def.elite ? 'elite' : 'enemy'), x: e.x * WORLD_SCALE, z: e.z * WORLD_SCALE });
+      for (const a of allies) if (a.alive) ents.push({ type: 'ally', x: a.x * WORLD_SCALE, z: a.z * WORLD_SCALE });
+      if (cfg && cfg.isVillage) for (const f of villageFacilities) ents.push({ type: 'facility', x: f.x * WORLD_SCALE, z: f.z * WORLD_SCALE });
+      V48.radar.setEntities(ents);
+      const changed = V48.radar.update(nowMs);
+      if (changed && V48.radarCtx && V48.radarEl) {
+        const ctx = V48.radarCtx, W = V48.radarEl.width, H = V48.radarEl.height;
+        ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
+        ctx.setTransform(1.9, 0, 0, 1.9, W / 2, H / 2);
+        SpatialUiV48.drawRadar2D(ctx, V48.radar, { cx: 0, cy: 0, radiusPx: V48.radar.options.radiusPx, showSweep: true });
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+      }
+    } catch (e) { V48.lastErr = 'radarUpd:' + String(e && e.message || e); }
+  }
+  /** v4.8 — 층 전환 시 v4.8 핸들 상태 초기화 */
+  function v48ResetFloor() {
+    v48ClearOccluders();
+    try { if (V48.bridge) V48.bridge.registerFacilities([]); } catch (e) { /* noop */ }
+    for (const el of V48.markerEls) { try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* noop */ } }
+    V48.markerEls.length = 0;
+    V48.lastPx = null; V48.lastPz = null; V48.footT = 0;
+    V48.outlineTarget = null;
+    try { if (V48.outline) V48.outline.clearTarget(); } catch (e) { /* noop */ }
+    try { if (V48.particles && V48.particles.reset) V48.particles.reset(); } catch (e) { /* noop */ }
+    try { if (V48.afterimage && V48.afterimage.clear) V48.afterimage.clear(); } catch (e) { /* noop */ }
+    try { if (V48.footprints && V48.footprints.clear) V48.footprints.clear(); } catch (e) { /* noop */ }
+    try { if (V48.damage && V48.damage.clear) V48.damage.clear(); } catch (e) { /* noop */ }
+    try { if (V48.radar && V48.radar.reset) V48.radar.reset(); } catch (e) { /* noop */ }
+    try { if (V48.picker) { V48.picker.clearCandidates(); V48.picker.releaseLock(); } } catch (e) { /* noop */ }
+  }
+  /** v4.8 — 바닥 구축 완료 직후: 실사 나무·마을 잎 GPU 바람 채택·오클루전 등록·거리 마커 */
+  function v48OnFloorBuilt(theme) {
+    try { if (V48.trees) V48.trees.group.visible = theme === 'village'; } catch (e) { /* noop */ }
+    if (theme === 'village') {
+      try {
+        if (!V48.townLeafAdopted && villageAssets && villageAssets.town && villageAssets.town.group) {
+          const adopts = [];
+          villageAssets.town.group.traverse((o2) => { if (o2 && o2.isInstancedMesh && o2.userData && Array.isArray(o2.userData.ardenInstances)) adopts.push(o2); });
+          for (const im of adopts) {
+            try { const h = RenderV48.adoptLeafInstancedMesh(THREE, im, { wind: { strength: 0.17, hz: 0.34, dir: [0.94, 0.34] } }); V48.townLeafWind.push(h); } catch (e) { V48.lastErr = 'leafAdopt:' + String(e && e.message || e); }
+          }
+          if (V48.townLeafWind.length) { V48.townLeafAdopted = true; try { if (villageAssets.town.disableLeafCpuUpdate) villageAssets.town.disableLeafCpuUpdate(); } catch (e) { /* noop */ } }
+        }
+      } catch (e) { /* noop */ }
+    }
+    v48RegisterOccluders();
+    v48RegisterMarkers(theme);
+    try { if (V48.sunShadow) V48.sunShadow.follow({ x: playerObj.x * WORLD_SCALE, y: 1.5, z: playerObj.z * WORLD_SCALE }); } catch (e) { /* noop */ }
+  }
+  /** v4.7/v4.8 매 프레임 갱신(v4.8 보강분) */
+  function updateV48(dt) {
+    if (V48.trees && V48.trees.group && V48.trees.group.visible) { try { V48.trees.update(animTime); } catch (e) { /* noop */ } }
+    for (const h of V48.townLeafWind) { try { h.update(animTime); } catch (e) { /* noop */ } }
+    if (V48.atmo) { try { V48.atmo.update(dt); } catch (e) { /* noop */ } }
+    // 타겟 적 붉은 외곽선 — 클릭 타겟/최근 피격 대상 추적
+    if (V48.outline) {
+      try {
+        const tg = (clickTarget && clickTarget.alive) ? clickTarget : ((lastHitTarget && lastHitTarget.alive && time - lastHitT < 4) ? lastHitTarget : null);
+        if (tg && tg.model && tg.model.group) {
+          if (V48.outlineTarget !== tg) { V48.outlineTarget = tg; V48.outline.setTarget(tg.model.group); }
+        } else if (V48.outlineTarget) { V48.outlineTarget = null; V48.outline.clearTarget(); }
+        V48.outline.update(time);
+      } catch (e) { V48.lastErr = 'outlineUpd:' + String(e && e.message || e); }
+    }
+    // 대시 잔상 — 회피 구르기 중 짧게 실루엣 잔상
+    if (V48.afterimage && roll && roll.t < 0.24) {
+      V48.trailSampleT -= dt;
+      if (V48.trailSampleT <= 0) {
+        V48.trailSampleT = 0.035;
+        try {
+          const yaw = Math.atan2(playerObj.faceX, playerObj.faceZ);
+          V48.afterimage.push({ x: playerObj.x - playerObj.faceX * (0.35 + roll.t * 1.4), y: 0, z: playerObj.z - playerObj.faceZ * (0.35 + roll.t * 1.4), yaw: yaw, scale: 0.98, tint: 'dash', life: 0.3, opacity: 0.6 });
+        } catch (e) { /* noop */ }
+      }
+    }
+    // 발자국/바닥 스크래치 — 걷기 중 일정 간격(프레임 간 실제 이동 속도로 판정)
+    if (V48.footprints && !frozen && !died && player.group.visible) {
+      const pdt = Math.max(0.001, dt || 0.016);
+      const px0 = V48.lastPx == null ? playerObj.x : V48.lastPx, pz0 = V48.lastPz == null ? playerObj.z : V48.lastPz;
+      const sp = Math.hypot(playerObj.x - px0, playerObj.z - pz0) / pdt;
+      V48.lastPx = playerObj.x; V48.lastPz = playerObj.z;
+      if (sp > 0.6) {
+        V48.footT -= dt;
+        if (V48.footT <= 0) {
+          V48.footT = 0.24;
+          try { V48.footprints.stamp((cfg.theme === 'village' || cfg.theme === 'field') ? 'mud' : 'scratch', playerObj.x, 0, playerObj.z, { yaw: Math.atan2(playerObj.faceX, playerObj.faceZ), size: cfg.theme === 'village' || cfg.theme === 'field' ? 0.42 : 0.75, strength: 0.6, life: 4.5 }); } catch (e) { /* noop */ }
+        }
+      } else V48.footT = 0;
+    }
+  }
+  /* ── v4.8 프레임 오케스트레이터 서브시스템 6종 ─────────────── */
+  function v48SubCombatFeel(rawDt) {
+    if (!V48.feel) return null;
+    try {
+      const r = V48.feel.step(rawDt);
+      V48.shakeX = r.shakeX || 0; V48.shakeY = r.shakeY || 0;
+      return r;
+    } catch (e) { V48.lastErr = 'feelStep:' + String(e && e.message || e); return null; }
+  }
+  function v48SubActors(animDt, ctx) {
+    const raw = ctx && ctx.rawDt != null ? ctx.rawDt : V48.lastRawDt;
+    if (!frozen) {
+      const hs = stepHitstop(hitstopT, V48.lastRawDt);
+      hitstopT = hs.hitstopT;
+      const s = hs.scale;
+      update(raw, { animDt: (ctx && ctx.animDt != null ? ctx.animDt : animDt) * s, vfxDt: (ctx && ctx.particleDt != null ? ctx.particleDt : animDt) * s });
+    } else {
+      time += raw * 0.4;
+      updateParticles(raw * 0.5);
+      if (impactFx) impactFx.update(raw * 0.5);
+      updateArcFx(raw * 0.5);
+      updateShaderFx(raw * 0.5);
+    }
+    if (rt) { hudTimer += raw; if (hudTimer >= 0.066) { hudTimer = 0; onHud(makeHudSnapshot()); } }
+  }
+  function v48SubParticles(dtP) {
+    const d = dtP != null ? dtP : V48.lastRawDt;
+    if (V48.contact) {
+      try {
+        const cl = V48.contactList || (V48.contactList = []);
+        cl.length = 0;
+        if (player.group.visible) cl.push({ x: playerObj.x, z: playerObj.z, radius: 0.56, opacity: 0.62 });
+        for (const a of allies) if (a.alive) cl.push({ x: a.x, z: a.z, radius: 0.46, opacity: 0.5 });
+        for (const en of enemies) if (en.alive) cl.push({ x: en.x, z: en.z, radius: en.def.boss ? 1.6 : (en.radius || 0.5) * 1.15, opacity: en.def.boss ? 0.66 : 0.55 });
+        for (const n of villageNpcs) cl.push({ x: n.x, z: n.z, radius: 0.44, opacity: 0.46 });
+        for (const u of aiUsers) if (u.alive !== false) cl.push({ x: u.x, z: u.z, radius: 0.44, opacity: 0.46 });
+        V48.contact.update(cl);
+      } catch (e) { V48.lastErr = 'contactUpd:' + String(e && e.message || e); }
+    }
+    if (V48.particles) { try { V48.particles.update(d); } catch (e) { V48.lastErr = 'particlesUpd:' + String(e && e.message || e); } }
+    if (V48.afterimage) { try { V48.afterimage.update(d); } catch (e) { /* noop */ } }
+    if (V48.footprints) { try { V48.footprints.update(d); } catch (e) { /* noop */ } }
+    if (V48.fresnel) { try { V48.fresnel.update(d); } catch (e) { /* noop */ } }
+  }
+  function v48SubSpatialUI() {
+    if (V48.damage) { try { V48.damage.step(time); } catch (e) { V48.lastErr = 'dmgStep:' + String(e && e.message || e); } }
+    const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
+    v48UpdateMarkers(w, h);
+    v48UpdateRadar((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now());
+  }
+  function v48SubAudio(dtC) {
+    if (V48.audio) {
+      try {
+        V48.audio.setListener({ x: playerObj.x * WORLD_SCALE, z: playerObj.z * WORLD_SCALE, yaw: Math.atan2(playerObj.faceX, playerObj.faceZ) });
+        V48.audio.advance(dtC != null ? dtC : V48.lastRawDt);
+      } catch (e) { V48.lastErr = 'audioStep:' + String(e && e.message || e); }
+    }
+    if (V48.preload) { try { V48.preload.tick((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()); } catch (e) { /* noop */ } }
+  }
+  function v48OcclusionTargets() {
+    const arr = V48.occTargets || (V48.occTargets = []);
+    arr.length = 0;
+    arr.push({ x: playerObj.x * WORLD_SCALE, y: 1.25 * WORLD_SCALE, z: playerObj.z * WORLD_SCALE, active: true });
+    for (const a of allies) if (a.alive) arr.push({ x: a.x * WORLD_SCALE, y: 1.15 * WORLD_SCALE, z: a.z * WORLD_SCALE, active: true });
+    return arr;
+  }
+  function v48SubRender(dtC) {
+    const d = dtC != null ? dtC : V48.lastRawDt;
+    if (rt) {
+      if (V48.occl) { try { V48.occl.update(d, camera, v48OcclusionTargets(), { enabled: true }); } catch (e) { V48.lastErr = 'occlUpd:' + String(e && e.message || e); } }
+      if (V48.camClamp) {
+        try {
+          const look = V48.camLook || { x: camera.position.x, y: 0, z: camera.position.z };
+          const desired = V48.camDesired || { x: camera.position.x, y: camera.position.y, z: camera.position.z };
+          const res = V48.camClamp.update(d, look, desired);
+          if (res && res.ok) { camera.position.x = res.x; camera.position.y = res.y; camera.position.z = res.z; }
+        } catch (e) { V48.lastErr = 'camClampUpd:' + String(e && e.message || e); }
+      }
+      if (V48.shakeX || V48.shakeY) { camera.position.x += V48.shakeX * 2.4; camera.position.y += V48.shakeY * 2.4; }
+    }
+    renderFrame();
+    renders += 1;
+    if (V47.vignette) {
+      try { V47.vignette.render(renderer); } catch (e) { try { V47.vignette.dispose(); } catch (e2) { /* noop */ } V47.vignette = null; }
+    }
+  }
+  /* ── v4.8 UAL 7등신 PBR 영웅 — GLB 로더·에셋 키트 비동기 로드(프리로드 매니저 경유) ── */
+  function kickUalPreload() {
+    if (V48.ual.kick || !V48.preload) return;
+    V48.ual.kick = true;
+    try {
+      const h = V48.preload.request({ key: 'ual_hero_pack' });
+      try { V48.preload.tick((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()); } catch (e) { /* noop */ }
+      if (h && h.promise) h.promise.then(() => { if (V48.ual.status === 'ready') onUalAssetsReady(); }).catch(() => { /* v4.3 hero3d 폴백 유지 */ });
+    } catch (e) { V48.ual.err = String(e && e.message || e); }
+  }
+  function ensureUalAssets() {
+    if (V48.ual.assetsPromise) return V48.ual.assetsPromise;
+    V48.ual.status = 'loading';
+    const p = (async () => {
+      if (typeof GLTFLoaderESM !== 'function') throw new Error('GLTFLoader ESM 없음');
+      if (!SkeletonUtilsESM || typeof SkeletonUtilsESM.clone !== 'function') throw new Error('SkeletonUtils ESM 없음');
+      const ualBase = new URL('../assets/models/ual-pbr/', import.meta.url).href;
+      const cc0Base = new URL('../assets/models/cc0/', import.meta.url).href;
+      const kit = await UalHeroV48.createUALAssetKit(THREE, ualBase);
+      const lib = GlbV48.createGLBAssetLibrary(THREE, GLTFLoaderESM, SkeletonUtilsESM, { baseUrl: cc0Base });
+      await lib.preload(['ual_standard']);
+      const gltf = await new Promise((res, rej) => new GLTFLoaderESM().load(cc0Base + 'ual_standard.glb', res, undefined, rej));
+      V48.ual.kit = kit; V48.ual.lib = lib; V48.ual.clips = gltf.animations || [];
+      V48.ual.status = 'ready';
+      return { kit, lib, clips: V48.ual.clips };
+    })();
+    V48.ual.assetsPromise = p;
+    p.catch((e) => { V48.ual.status = 'error'; V48.ual.err = String(e && e.message || e); });
+    return p;
+  }
+  function createUalHeroHandle(engineCls, gender) {
+    const ual = UalHeroV48.createUALHero(THREE, V48.ual.lib, V48.ual.clips, V48.ual.kit, { cls: engineCls, showHelm: false });
+    const eq = UalHeroV48.DEFAULT_EQUIP[engineCls];
+    for (const slot of UalHeroV48.UAL_SLOTS) { try { if (eq && eq[slot]) ual.attachBlock(slot, eq[slot]); } catch (e) { /* noop */ } }
+    try { ual.setShowHelm(false); } catch (e) { /* noop */ }
+    const root = new THREE.Group(); root.name = 'UALHero_v48_' + engineCls; root.add(ual.root);
+    root.scale.setScalar(0.98);
+    let tris = 0, meshes = 0;
+    ual.root.traverse((o2) => {
+      if (!o2 || !o2.isMesh) return;
+      meshes += 1; o2.castShadow = true; o2.receiveShadow = false;
+      try { const g2 = o2.geometry; if (g2 && g2.index) tris += g2.index.count / 3; else if (g2 && g2.attributes && g2.attributes.position) tris += g2.attributes.position.count / 3; } catch (e) { /* noop */ }
+      if (V48.fresnel && o2.material && o2.material.isMeshStandardMaterial && !V48.fresnel.has(o2.material)) { try { V48.fresnel.patch(o2.material); } catch (e) { /* noop */ } }
+    });
+    const names = (typeof ual.clipNames === 'function' ? ual.clipNames() : []);
+    const pick = (cands, contains) => { for (const c of cands) if (names.indexOf(c) >= 0) return c; for (const n2 of names) if (String(n2).toLowerCase().indexOf(contains) >= 0) return n2; return null; };
+    const clipIdle = pick(['Idle_Loop', 'Idle', 'Idle_Combat', 'Sword_Idle', 'Unarmed_Idle'], 'idle');
+    const clipWalk = pick(['Walk_Loop', 'Jog_Fwd_Loop', 'Walking_A', 'Run_Loop'], 'walk');
+    const clipAtk = pick(engineCls === 'mage' ? ['Spell_Simple_Shoot', 'Sword_Attack'] : (engineCls === 'archer' ? ['Sword_Attack', 'Jog_Fwd_Loop'] : ['Sword_Attack', '1H_Melee_Attack_Chop']), 'attack');
+    let curClip = null, anim = 'idle', attackOn = false, attackT = 0, attackDur = 0.58;
+    function playClip(name, loop) {
+      if (!name) return;
+      if (loop && curClip === name) return;
+      try { ual.setPose(name, 0); curClip = name; } catch (e) { /* noop */ }
+    }
+    playClip(clipIdle, true);
+    const handle = {
+      __ualHero: { cls: engineCls, gender: gender },
+      group: root, ual,
+      update(dt, o) {
+        o = o || {};
+        const moving = !!o.moving;
+        dt = Math.max(0, Math.min(0.1, +dt || 0));
+        if (attackOn) {
+          attackT += dt / attackDur;
+          if (attackT >= 1) { attackOn = false; attackT = 0; anim = moving ? 'walk' : 'idle'; curClip = null; playClip(moving ? clipWalk : clipIdle, true); }
+        } else {
+          const want = moving ? 'walk' : 'idle';
+          if (want !== anim || !curClip) { anim = want; playClip(want === 'walk' ? clipWalk : clipIdle, true); }
+        }
+        try { ual.update(dt * (anim === 'walk' && !attackOn ? 1.5 : 1)); } catch (e) { /* noop */ }
+      },
+      triggerAttack(dur) {
+        attackDur = Math.max(0.18, Math.min(1.2, +dur || 0.58));
+        attackOn = true; attackT = 0; anim = 'attack'; curClip = null;
+        playClip(clipAtk || clipIdle, true);
+      },
+      setHeroClass() { /* 클래스 교체는 attachHero3D → ensureUalHero 가 재구축한다 */ },
+      setEquip(spec) {
+        try { const helm = spec && spec.helmKind; const showHelm = helm === 'horn'; if (showHelm !== !!ual.showHelm) ual.setShowHelm(showHelm); } catch (e) { /* noop */ }
+      },
+      debug() { return { type: 'ual_v48', cls: engineCls, gender: gender, anim, attackOn, attackT: +attackT.toFixed(3), clip: curClip, meshes, tris: Math.round(tris), blocks: (typeof ual.stats === 'function' ? ual.stats().blocks : 0), status: V48.ual.status }; },
+      dispose() { try { ual.dispose(); } catch (e) { /* noop */ } try { if (root.parent) root.parent.remove(root); } catch (e) { /* noop */ } },
+    };
+    return handle;
+  }
+  function ensureUalHero(engineCls, gender) {
+    if (V48.ual.status !== 'ready' || !V48.ual.lib || !V48.ual.kit) return null;
+    const g = (gender === 'F') ? 'F' : 'M';
+    const cur = player.hero;
+    if (cur && cur.__ualHero && cur.__ualHero.cls === engineCls) return cur;
+    let handle = null;
+    try { handle = createUalHeroHandle(engineCls, g); } catch (e) { V48.ual.err = 'hero:' + String(e && e.message || e); return (cur && cur.__ualHero) ? cur : null; }
+    if (!handle) return null;
+    if (cur && cur !== handle) {
+      try { if (cur.dispose) cur.dispose(); } catch (e) { /* noop */ }
+      try { if (cur.group && cur.group.parent) cur.group.parent.remove(cur.group); } catch (e) { /* noop */ }
+    }
+    handle.group.position.set(0, 0, 0);
+    player.body.add(handle.group);
+    player.hero = handle;
+    player.heroFailed = false;
+    return handle;
+  }
+  function onUalAssetsReady() {
+    if (V48.ual.status !== 'ready') return;
+    try {
+      if (!player.group || !player.body) return;
+      const u = ensureUalHero(heroEngineClassOf(curHeroClass), curHeroGender);
+      if (u) {
+        if (!player.hero3d) { player.hero3d = true; if (player.spriteMesh) player.spriteMesh.visible = false; player.billboard = false; }
+        try { heroApplyEquip3D(curHeroClass); } catch (e) { /* noop */ }
+      }
+    } catch (e) { V48.ual.err = 'attach:' + String(e && e.message || e); }
+  }
   /* ── 바닥·벽·소품 빌더 ─────────────────────────────── */
   let floorGroup = null;
   let floorDispose = [];
@@ -1462,6 +2084,7 @@ export function createDungeon(canvas, opts = {}) {
     // Batch 5 — 씬 전환 시 에셋/바이옴 핸들 dispose(지오메트리·재질·텍스처 메모리 누수 방지)
     disposeVillageAssets();
     disposeV47Floor(); // v4.7 — 이전 층의 물·풀/바위·스플랫 재질·전투FX 풀 정리
+    v48ResetFloor(); // v4.8 — 오클루전 장애물·거리 마커·파티클/잔상/발자국/데미지/레이더 상태 초기화
     villageV4Lights = null; villageV4BuildMs = 0; chokoBlessUntil = 0;
     if (fieldBiome) { try { fieldBiome.dispose(); } catch (e) { /* noop */ } fieldBiome = null; }
     if (projPool) { try { projPool.clear(); } catch (e) { /* noop */ } }
@@ -1805,9 +2428,10 @@ export function createDungeon(canvas, opts = {}) {
       const roofM = rm(new THREE.MeshStandardMaterial({ color: 0x5a2418, roughness: 0.84 }));
       const roofM2 = rm(new THREE.MeshStandardMaterial({ color: 0x2f3a4a, roughness: 0.82 }));
       const roofSlate = rm(new THREE.MeshStandardMaterial({ color: 0x232a36, roughness: 0.78, metalness: 0.08 }));
-      const clothM = rm(new THREE.MeshStandardMaterial({ color: 0x7a2a26, roughness: 0.92, side: THREE.DoubleSide }));
+      // v4.8 — 오른쪽 앞 노점 천막: 청록·빨강 톤 → 차분한 중세 세이지·적갈색(채도↓)으로 정리
+      const clothM = rm(new THREE.MeshStandardMaterial({ color: 0x63352d, roughness: 0.92, side: THREE.DoubleSide }));
       const clothCream = rm(new THREE.MeshStandardMaterial({ color: 0xc9b48a, roughness: 0.94, side: THREE.DoubleSide }));
-      const clothTeal = rm(new THREE.MeshStandardMaterial({ color: 0x2f5f6a, roughness: 0.92, side: THREE.DoubleSide }));
+      const clothTeal = rm(new THREE.MeshStandardMaterial({ color: 0x44544c, roughness: 0.92, side: THREE.DoubleSide }));
       const winMat = rm(new THREE.MeshStandardMaterial({ color: 0x4a2a10, emissive: 0xff9a3a, emissiveIntensity: 2.1, roughness: 0.4 }));
       const winMatCool = rm(new THREE.MeshStandardMaterial({ color: 0x1a2a3a, emissive: 0xffb45a, emissiveIntensity: 1.5, roughness: 0.4 }));
       const ironM = rm(new THREE.MeshStandardMaterial({ color: 0x2f3640, metalness: 0.7, roughness: 0.45 }));
@@ -2218,6 +2842,9 @@ export function createDungeon(canvas, opts = {}) {
       for (const a of allies) { if (a.model && a.model.group) a.model.group.scale.setScalar(asc); }
     }
     if (!theme || theme !== 'village') spawnAiUsersForFloor(); // Batch 3 — 던전 1~3층 AI 모험가 1~2명
+    // v4.8 — 테마 환경 동기화(대기·오디오 존·프레임 루프 존·태양 그림자·카메라 클램프) + 바닥 구축 후처리(실사 나무·GPU 잎 바람·오클루전·거리 마커)
+    try { applyThemeEnvV48(theme, cfg); } catch (e) { V48.lastErr = 'themeEnv:' + String(e && e.message || e); }
+    try { v48OnFloorBuilt(theme); } catch (e) { V48.lastErr = 'floorBuilt:' + String(e && e.message || e); }
   }
 
   /* ── Batch 3: 2.5D 실사 스프라이트 빌보드 액터 ─────────────────────
@@ -2276,7 +2903,11 @@ export function createDungeon(canvas, opts = {}) {
             spriteKey: key, height, tint: opts.tint, role: opts.role, name: opts.name,
             seed: opts.seed, mobile: MOBILE_TIER, enemy: !!opts.enemy, ai: !!opts.ai, kind: opts.kind,
           });
-          if (m3) return m3;
+          if (m3) {
+            // v4.8 — 3D 관절 액터의 MeshStandardMaterial 에 프레넬 피격 림 뱅크 패치(재질 공유 · 복제 0)
+            try { if (V48.fresnel && m3.group) m3.group.traverse((n) => { if (n && n.isMesh && n.material && n.material.isMeshStandardMaterial && !V48.fresnel.has(n.material)) V48.fresnel.patch(n.material); }); } catch (e) { /* noop */ }
+            return m3;
+          }
         }
       } catch (e) { console.warn('[actors3d-v47] 3D 액터 생성 실패 — 2D 폴백', e); }
     }
@@ -2390,6 +3021,7 @@ export function createDungeon(canvas, opts = {}) {
     if (player.hero || player.heroFailed) return player.hero;
     try {
       const h = createHero3D({ renderer, scene, tier: DEVICE_TIER });
+      h.__hero3d = true;
       h.group.position.set(0, 0, 0);
       player.body.add(h.group);
       player.hero = h;
@@ -2397,9 +3029,24 @@ export function createDungeon(canvas, opts = {}) {
       player.heroFailed = true; player.hero = null;
       console.warn('[hero3d-v43] 3D 히어로 생성 실패 — 2.5D 빌보드 폴백', e);
     }
+    // v4.8 — UAL 7등신 PBR 영웅 팩을 프리로드 매니저로 비동기 로드(완료되면 player.hero 교체, 실패 시 v4.3 유지)
+    try { kickUalPreload(); } catch (e) { /* noop */ }
     return player.hero;
   }
   function attachHero3D(cls, gender) {
+    // v4.8 — UAL 7등신 20대 훈남·미녀 PBR 영웅(준비 완료 시 우선). 로딩/실패 중에는 v4.3 영웅으로 폴백.
+    if (V48.ual.status === 'ready') {
+      const ual = ensureUalHero(heroEngineClassOf(cls), gender);
+      if (ual) {
+        if (!player.hero3d) {
+          player.hero3d = true;
+          if (player.spriteMesh) player.spriteMesh.visible = false;
+          player.billboard = false;
+        }
+        try { heroApplyEquip3D(cls); } catch (e) { /* noop */ }
+        return true;
+      }
+    }
     const h = ensureHero3D();
     if (!h) return false;
     try {
@@ -2830,6 +3477,8 @@ export function createDungeon(canvas, opts = {}) {
     clickTarget = null; moveTarget = null; navTarget = null;
     spawnRing(playerObj.x, playerObj.z, 1.0, 0xd8d0c0, 0.28);
     burst(playerObj.x, 0.4, playerObj.z, 8, 0xb8b0a0, { size: 0.22, speed: 3, ttl: 0.35, grav: 0.4 });
+    if (V48.afterimage) { try { const yaw = Math.atan2(dx, dz); for (let k = 0; k < 4; k += 1) V48.afterimage.push({ x: playerObj.x - dx * (0.35 + k * 0.32), y: 0, z: playerObj.z - dz * (0.35 + k * 0.32), yaw: yaw, scale: 0.98, tint: k === 3 ? 'dodge' : 'dash', life: 0.3, opacity: 0.6 }); } catch (e) { /* noop */ } }
+    v48Sfx('footstep', playerObj.x, playerObj.z, 0.55);
     onSfx('charge');
     return true;
   }
@@ -2941,6 +3590,35 @@ export function createDungeon(canvas, opts = {}) {
   canvas.addEventListener('pointerdown', (e) => {
     if (!active || frozen) return;
     const rect = canvas.getBoundingClientRect();
+    // v4.8 — 390px 모바일 28px 확대 히트버스 터치 피킹(보스>정예>적>NPC>드롭 우선순위 + 락온·지면 추적)
+    if (V48.picker) {
+      try {
+        const px = e.clientX - rect.left, py = e.clientY - rect.top;
+        const pw = rect.width || canvas.clientWidth || 1, ph = rect.height || canvas.clientHeight || 1;
+        V48.picker.setViewport(pw, ph);
+        V48.picker.beginFrame(camera);
+        for (const en of enemies) {
+          if (!en.alive) continue;
+          V48.picker.addCandidate({ id: en.id, kind: en.def.boss ? 'boss' : (en.def.elite ? 'elite' : 'enemy'), ref: en, x: en.x * WORLD_SCALE, y: (en.height || 1) * 0.5 * WORLD_SCALE, z: en.z * WORLD_SCALE, radius: (en.radius || 0.55) * WORLD_SCALE });
+        }
+        if (cfg && cfg.isVillage) {
+          for (const n of villageNpcs) { if (n && n.group) V48.picker.addCandidate({ id: 'npc_' + (n.role || 'v'), kind: 'npc', ref: n, x: n.x * WORLD_SCALE, y: 1.0 * WORLD_SCALE, z: n.z * WORLD_SCALE, radius: 0.5 * WORLD_SCALE }); }
+        }
+        let dropIdx = 0;
+        for (const d of dropObjs.values()) { V48.picker.addCandidate({ id: 'drop_' + (d.id || (dropIdx++)), kind: 'drop', ref: d, x: d.x * WORLD_SCALE, y: 0.5 * WORLD_SCALE, z: d.z * WORLD_SCALE, radius: 0.45 * WORLD_SCALE }); }
+        const pr = V48.picker.pick(px, py);
+        if (pr && pr.hit) {
+          if ((pr.kind === 'boss' || pr.kind === 'elite' || pr.kind === 'enemy') && pr.ref && pr.ref.alive) { clickTarget = pr.ref; moveTarget = null; navTarget = null; return; }
+          if (pr.kind === 'drop' && pr.ref && pr.ref.id) { onIntent({ type: 'DUNGEON_PICKUP', dropId: pr.ref.id }); return; }
+        }
+        if (pr && pr.hasGround && pr.ground) {
+          clickTarget = null; navTarget = null;
+          moveTarget = { x: clamp(pr.ground.x / WORLD_SCALE, -cfg.bounds.x + 0.6, cfg.bounds.x - 0.6), z: clamp(pr.ground.z / WORLD_SCALE, -cfg.bounds.z + 0.6, cfg.bounds.z - 0.6) };
+          return;
+        }
+        return;
+      } catch (err) { V48.lastErr = 'pick:' + String(err && err.message || err); }
+    }
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
     // 적 판정
@@ -3770,6 +4448,7 @@ export function createDungeon(canvas, opts = {}) {
   function cast(skillId) {
     if (!rt || frozen) return { ok: false, reason: 'frozen' };
     const res = Rules.castSkill(rt, skillId, time);
+    if (res && res.ok) { v48Sfx(curHeroClass === 'mage' ? 'cast' : (curHeroClass === 'ranger' ? 'bowShot' : 'slash'), playerObj.x, playerObj.z, 0.62); }
     if (!res.ok) {
       const msg = res.reason === 'mana' ? '마나 부족' : res.reason === 'cooldown' ? '' : res.reason === 'empty' ? '물약 없음' : res.reason === 'full' ? '이미 가득' : '';
       if (msg) { onDenied(skillId, msg, res.reason); floatText(playerObj.x, 2.4, playerObj.z, msg, 'warn'); }
@@ -4143,6 +4822,21 @@ export function createDungeon(canvas, opts = {}) {
     en.hp = Math.max(0, en.hp - dmg);
     en.flash = 0.16;
     en.stagger = Math.min(0.18, en.stagger + 0.05);
+    // v4.8 — 전투 타격감 코어(히트스톱·방향 마이크로 쉐이크) · 프레넬 피격 · 외곽선 피석 섬광 · GPU 파티클 · 공간 SFX
+    if (atkOverride == null && source !== 'debug') {
+      const v48kind = roll.crit ? 'crit' : (en.def.boss ? 'boss' : ((source === 'smash' || source === 'meteor' || source === 'whirlwind' || source === 'pierce_shot') ? 'heavy' : 'light'));
+      if (V48.feel) { try { V48.feel.onHit({ kind: v48kind, dir: { x: en.x - playerObj.x, z: en.z - playerObj.z }, power: roll.crit ? 1.25 : (v48kind === 'light' ? 0.55 : 0.9) }); V48.hitSeq = (V48.hitSeq || 0) + 1; } catch (e) { V48.lastErr = 'onHit:' + String(e && e.message || e); } }
+      if (V48.fresnel) { try { V48.fresnel.triggerHit(); } catch (e) { /* noop */ } }
+      if (V48.outline && en.model && en.model.group) { try { V48.outline.flash(en.model.group, time, 1); } catch (e) { /* noop */ } }
+      if (V48.particles) {
+        try {
+          const dxh = en.x - playerObj.x, dzh = en.z - playerObj.z;
+          V48.particles.emit((en.type === 'corrupted_demon' || en.type === 'azgorath') ? 'flameEmbers' : 'swordSparks', en.x, (en.height || 1) * 0.62, en.z, { dir: { x: dxh, y: 0.35, z: dzh }, power: roll.crit ? 1.3 : 0.85, count: roll.crit ? 18 : 10, radius: 0.08 });
+          if (roll.crit) V48.particles.emit('hitBlood', en.x, (en.height || 1) * 0.66, en.z, { dir: { x: dxh, y: 0.25, z: dzh }, power: 1.15, count: 12, radius: 0.08 });
+        } catch (e) { /* noop */ }
+      }
+      v48Sfx(roll.crit ? 'crit' : (source === 'attack' ? 'metalHit' : 'slash'), en.x, en.z, roll.crit ? 0.95 : 0.68);
+    }
     // Batch 3 물리 — 공격 넉백(속도 임펄스): 강타·메테오·치명타일수록 크게 밀려난다(보스는 약하게).
     {
       const kx = en.x - playerObj.x, kz = en.z - playerObj.z;
@@ -4163,8 +4857,15 @@ export function createDungeon(canvas, opts = {}) {
     }
     lastHitTarget = en; lastHitT = time;
     const hy = en.def.boss ? 4.6 : en.height * 0.95;
-    // v4.7 — 콤팩트 한글 HUD: 영문 "CRITICAL" 대신 "치명타"
-    floatText(en.x, hy, en.z, roll.crit ? '치명타 ' + dmg : String(dmg), roll.crit ? 'crit' : source === 'smash' || source === 'whirlwind' ? 'skill' : 'hit');
+    // v4.8 — 1드로우콜 GPU 데미지 아틀라스(한글 치명타·콤마 포맷). 실패 시 기존 DOM 플로팅 숫자로 폴백.
+    let v48DmgShown = false;
+    if (V48.damage) {
+      try {
+        const slot = V48.damage.spawn({ kind: roll.crit ? 'critical' : 'normal', value: Math.max(0, Math.round(dmg)), position: { x: en.x * WORLD_SCALE, y: hy * WORLD_SCALE, z: en.z * WORLD_SCALE }, at: time, seed: (((V48.hitSeq || 0) % 7) - 3) / 10 });
+        v48DmgShown = slot >= 0;
+      } catch (e) { V48.lastErr = 'dmgSpawn:' + String(e && e.message || e); }
+    }
+    if (!v48DmgShown) floatText(en.x, hy, en.z, roll.crit ? '치명타 ' + dmg : String(dmg), roll.crit ? 'crit' : source === 'smash' || source === 'whirlwind' ? 'skill' : 'hit');
     if (atkOverride == null && source !== 'debug') v47HitFx(en, { crit: roll.crit, source });
     burst(en.x, en.height * 0.6, en.z, roll.crit ? 10 : 5, roll.crit ? 0xffe08a : 0xff9a4a, { size: roll.crit ? 0.3 : 0.2, speed: 4.5, ttl: 0.35 });
     // 타격감 — 적중 시 지면 균열 + 튀는 스파크(치명타·스킬은 항상, 일반 타격은 확률적)
@@ -4186,6 +4887,10 @@ export function createDungeon(canvas, opts = {}) {
     if (!en.alive) return;
     en.alive = false;
     en.deathT = 0;
+    // v4.8 — 처지: 타겟 외곽선 해제 · 사망 파티클 · 공간 SFX
+    if (V48.outline) { try { V48.outline.clearTarget(); V48.outlineTarget = null; } catch (e) { /* noop */ } }
+    if (V48.particles) { try { V48.particles.emit('flameEmbers', en.x, (en.height || 1) * 0.55, en.z, { count: en.def.boss ? 28 : 10, radius: 0.25 }); } catch (e) { /* noop */ } }
+    v48Sfx(en.def.boss ? 'bossRoar' : 'death', en.x, en.z, en.def.boss ? 1.0 : 0.6);
     const killId = (lastState && lastState.rpg && lastState.rpg.dungeon && lastState.rpg.dungeon.activeRun ? lastState.rpg.dungeon.activeRun.id : 'run') + ':' + (currentFloor || 1) + ':' + en.id;
     pendingKillPos.set(killId, { x: en.x, z: en.z });
     // 피 웅덩이
@@ -4233,6 +4938,9 @@ export function createDungeon(canvas, opts = {}) {
     onHurt(dmg);
     shake = Math.max(shake, 0.3);
     v47HurtFx(dmg);
+    if (V48.fresnel) { try { V48.fresnel.triggerHit(); } catch (e) { /* noop */ } }
+    if (V48.feel) { try { V48.feel.onHit({ kind: 'light', dir: { x: -(playerObj.x - (fromX != null ? fromX : playerObj.x)), z: -(playerObj.z - (fromZ != null ? fromZ : playerObj.z)) }, power: 0.45 }); } catch (e) { /* noop */ } }
+    v48Sfx('hit', playerObj.x, playerObj.z, 0.8);
     onIntent({ type: 'DUNGEON_HIT' }); // Batch 3 시즌 시련 — 피격 직접 기록(보호막 흡수 0 피해는 위에서 반환)
     if (fromX != null) {
       const dx = playerObj.x - fromX, dz = playerObj.z - fromZ, n = Math.hypot(dx, dz) || 1;
@@ -5162,6 +5870,7 @@ export function createDungeon(canvas, opts = {}) {
     updateArcFx(vfxStep);
     updateShaderFx(vfxStep);
     updateV47(dt); // v4.7 — 날씨·환경음·빛내림·비네팅·카메라쉐이크·풀/물·전투FX·블롭그림자
+    updateV48(dt); // v4.8 — 실사 나무/GPU 잎바람·대기·타겟 외곽선·대시 잔상·발자국
     updateArrows(dt);
     updateAiUsers(dt);
     updateNav(dt);
@@ -5415,6 +6124,9 @@ export function createDungeon(canvas, opts = {}) {
     }
     // 핫픽스 — 스카이돔을 카메라 위치에 고정(원근·근접 클리핑 없이 배경으로만 깔림)
     if (V47.sky && V47.sky.mesh.visible) { try { V47.sky.mesh.position.copy(camera.position); } catch (e) { /* noop */ } }
+    // v4.8 — 카메라 벽 클램프용 시선·희망 위치 스냅샷(월드 좌표)
+    V48.camLook = { x: lookX, y: lookY, z: lookZ };
+    V48.camDesired = { x: camera.position.x, y: camera.position.y, z: camera.position.z };
     camInfo.dist = CAM_DIST; camInfo.pitchDeg = CAM_PITCH_DEG; camInfo.yawRatio = CAM_YAW_RATIO; camInfo.zoom = camZoomLevel; camInfo.distBase = CAM_DIST_BASE; camInfo.zoomMult = camZoomMult;
     camInfo.distExtra = CAM_DIST_EXTRA; camInfo.narrowView = NARROW_VIEW; camInfo.portraitView = PORTRAIT_VIEW; camInfo.outdoorView = OUTDOOR_VIEW; camInfo.fov = camera.fov;
   }
@@ -5467,6 +6179,32 @@ export function createDungeon(canvas, opts = {}) {
     };
   }
 
+  /** v4.8 루프가 없을 때(또는 실패 시)의 기존 프레임 경로 — v4.4~v4.7 그대로 */
+  function legacyFrameStep(dt) {
+    if (rt) {
+      if (!frozen) {
+        const hs = stepHitstop(hitstopT, V48.lastRawDt);
+        hitstopT = hs.hitstopT;
+        update(dt, { animDt: dt * hs.scale, vfxDt: dt * hs.scale });
+      } else {
+        time += dt * 0.4;
+        updateParticles(dt * 0.5);
+        if (impactFx) impactFx.update(dt * 0.5);
+        updateArcFx(dt * 0.5);
+        updateShaderFx(dt * 0.5);
+      }
+      hudTimer += dt;
+      if (hudTimer >= 0.066) { hudTimer = 0; onHud(makeHudSnapshot()); }
+    }
+    renderFrame();
+    renders += 1;
+    if (V47.vignette) {
+      try { V47.vignette.render(renderer); } catch (e) { try { V47.vignette.dispose(); } catch (e2) { /* noop */ } V47.vignette = null; }
+    }
+    if (V47.governor && !V47.forcedTier) {
+      try { const tier = V47.governor.update(V48.lastRawDt * 1000); if (tier && tier !== V47.tier) applyQualityTier(tier); } catch (e) { /* noop */ }
+    }
+  }
   function frame(now) {
     if (!active) return;
     raf = requestAnimationFrame(frame);
@@ -5474,6 +6212,7 @@ export function createDungeon(canvas, opts = {}) {
     const dt = Math.min(0.05, Math.max(0.001, rawDt || 0.016));
     lastT = now;
     frames += 1;
+    V48.lastRawDt = rawDt || 0.016;
     // Batch 4 — 실경과 타이머(물리 프레임 dt 상한과 분리 · 프리즈/숨김 탭/층 로딩 제외)
     if (rt && telemetry.active && !frozen && !died && typeof document !== 'undefined' && document.visibilityState !== 'hidden' && rawDt > 0) {
       telemetry.realAccum += rawDt;
@@ -5481,34 +6220,15 @@ export function createDungeon(canvas, opts = {}) {
     if (rt) {
       // v4.7 — CORE v4.6 엔진 클록: 히트스탑·일시정지·탭 복귀 기준선을 3종 시계로 분리 기록
       if (V47.clock) { try { V47.clock.setPaused(frozen); if (!frozen && hitstopT > 0) V47.clock.hitstop(hitstopT); V47.clock.step(now); } catch (e) { /* noop */ } }
-      if (!frozen) {
-        // v4.4 히트스탑 — 전투 판정·시계(update)는 그대로 진행(쿨다운·예약 타격·이동/AI 유지)하고,
-        // 타격 포즈·캐릭터 애니메이션과 VFX·카메라 쉐이크 연출만 잔여 시간만큼 잠깐 동결한다.
-        const hs = stepHitstop(hitstopT, rawDt);
-        hitstopT = hs.hitstopT;
-        update(dt, { animDt: dt * hs.scale, vfxDt: dt * hs.scale });
-      } else {
-        // 얼어붙은 상태(승리/패배/일시정지)에서도 연출은 조용히 돈다
-        time += dt * 0.4;
-        updateParticles(dt * 0.5);
-        if (impactFx) impactFx.update(dt * 0.5);
-        updateArcFx(dt * 0.5);
-        updateShaderFx(dt * 0.5);
-      }
-      // HUD 스냅샷 (약 15Hz)
-      hudTimer += dt;
-      if (hudTimer >= 0.066) { hudTimer = 0; onHud(makeHudSnapshot()); }
     }
-    renderFrame();
-    renders += 1;
-    // v4.7 — 위기 비네팅(저체력·피격 시 가장자리만 은은히) — 본 렌더 위에 합성
-    if (V47.vignette) {
-      try { V47.vignette.render(renderer); } catch (e) { try { V47.vignette.dispose(); } catch (e2) { /* noop */ } V47.vignette = null; }
-    }
-    // v4.7 — 적응형 FPS 품질 방어기: 45fps 미만 지속 시 3단 강등(HIGH→MEDIUM→LOW), 58fps 이상 안정 시 히스테리시스 복구
-    // PR #263 DOT REVIEW — v47Tune({tier})로 고정한 강제 품질(forcedTier) 중에는 governor 가 덮어쓰지 않는다
-    if (V47.governor && !V47.forcedTier) {
-      try { const tier = V47.governor.update(rawDt * 1000); if (tier && tier !== V47.tier) applyQualityTier(tier); } catch (e) { /* noop */ }
+    // v4.8 — 통합 프레임 오케스트레이터: combatFeel(10)→actors(20)→particles(30)→spatialUI(40)→audio(50)→render(60).
+    //   히트스톱 dt 분배·서브시스템 프로파일·p95 프레임 예산 초과 시 자동 티어 다운스케일. 실패 시 기존 경로 폴백.
+    if (V48.loop && rt) {
+      let ok = false;
+      try { V48.frame = V48.loop.step(dt); ok = !!V48.frame; } catch (e) { V48.lastErr = 'loopStep:' + String(e && e.message || e); ok = false; }
+      if (!ok) legacyFrameStep(dt);
+    } else {
+      legacyFrameStep(dt);
     }
   }
 
@@ -5692,6 +6412,37 @@ export function createDungeon(canvas, opts = {}) {
           };
         } catch (e) { return { error: String(e && e.message || e) }; }
       })(),
+      // v4.8 — 다크초코 3D 엔진 통합 상태
+      v48: (() => {
+        try {
+          return {
+            theme: V48.theme, zone: V48.zone,
+            shadow: { tier: V48_SHADOW_TIER, contactFallback: V48.sunShadow ? V48.sunShadow.isContactFallback() : null, light: !!V48.sunShadow, mapEnabled: !!(renderer.shadowMap && renderer.shadowMap.enabled), mapType: renderer.shadowMap ? renderer.shadowMap.type : null },
+            contact: V48.contact ? V48.contact.getStats() : null,
+            atmo: V48.atmo ? { zone: V48.atmo.getZone(), transitioning: V48.atmo.isTransitioning() } : null,
+            feel: V48.feel ? V48.feel.getState() : null,
+            fresnel: V48.fresnel ? V48.fresnel.getState() : null,
+            matCache: V48.matCache ? V48.matCache.stats() : null,
+            damage: V48.damage ? V48.damage.stats() : null,
+            markerCount: V48.markerEls.length,
+            radar: V48.radar ? V48.radar.stats() : null,
+            particles: V48.particles ? V48.particles.stats() : null,
+            afterimage: V48.afterimage ? { alive: V48.afterimage.getAliveCount(), stats: V48.afterimage.stats() } : null,
+            footprints: V48.footprints ? { alive: V48.footprints.getAliveCount() } : null,
+            audio: V48.audio ? { state: V48.audio.getState(), bgm: V48.audio.getBgmState() } : null,
+            preload: V48.preload ? V48.preload.snapshot() : null,
+            loop: V48.loop ? { zone: V48.loop.getZone(), tierName: V48.loop.tierName, pct: V48.frame ? { p95Ms: V48.frame.p95Ms, tier: V48.frame.tierName, totalMs: V48.frame.totalMs, combatFeelSource: V48.frame.combatFeelSource } : null, subs: V48.loop.getSubsystems(), profile: V48.loop.getProfile ? V48.loop.getProfile() : null } : null,
+            occl: V48.occl ? V48.occl.getStats() : null, occlHandles: V48.occlHandles ? V48.occlHandles.length : 0,
+            camClamp: V48.camClamp ? V48.camClamp.getState() : null,
+            picker: V48.picker ? V48.picker.getStats() : null,
+            outline: V48.outline ? V48.outline.getStats() : null,
+            trees: V48.trees ? V48.trees.getStats() : null,
+            leafWind: V48.townLeafWind.map((h) => h.getStats ? h.getStats() : null), leafWindAdopted: !!V48.townLeafAdopted,
+            ual: { status: V48.ual.status, err: V48.ual.err, hero: (player.hero && player.hero.__ualHero) ? player.hero.debug() : null, hero3d: !!player.hero3d, heroType: (player.hero && player.hero.__ualHero) ? 'ual_v48' : (player.hero ? 'hero3d_v43' : 'sprite') },
+            subErrors: V48.subErrors, tierDowns: V48.tierDowns, lastErr: V48.lastErr || null,
+          };
+        } catch (e) { return { error: String(e && e.message || e) }; }
+      })(),
       runId: currentRunId, time: +time.toFixed(2), frames, renders,
       player: { x: +playerObj.x.toFixed(2), z: +playerObj.z.toFixed(2), hp: rt ? rt.hp : 0, mp: rt ? Math.round(rt.mp) : 0, maxHp: rt ? rt.maxHp : 0, maxMp: rt ? rt.maxMp : 0, faceX: +playerObj.faceX.toFixed(2), faceZ: +playerObj.faceZ.toFixed(2) },
       // Batch 6 — 절차적 모션 검수용: 대기/이동/공격 포즈 값(호흡·바운스·기울임·좌우 반전)을 그대로 노출한다.
@@ -5758,6 +6509,8 @@ export function createDungeon(canvas, opts = {}) {
     tuneFx(o = {}) { if (o.fogVisible != null && shaderFx.fogGroup) shaderFx.fogGroup.visible = !!o.fogVisible; if (o.bloom != null) bloomCtl.strength = +o.bloom; if (o.bloomThreshold != null) bloomCtl.threshold = +o.bloomThreshold; if (o.exposure != null) renderer.toneMappingExposure = +o.exposure; if (o.shaderExposure != null) shaderFx.shared.uExposure.value = +o.shaderExposure; if (o.rimIntensity != null && player.uniforms && player.uniforms.uRimIntensity) player.uniforms.uRimIntensity.value = +o.rimIntensity; return true; },
     /** QA/검수 — v4.7 DARK ENGINE 통합 상태 요약·튜닝 */
     v47() { return debug().v47; },
+    /** QA/검수 — v4.8 다크초코 3D 엔진 통합 상태 요약(그림자·타격감·데미지 텍스트·마커·레이더·파티클·오디오·루프·오클루전·피킹·외곽선·나무·UAL) */
+    v48() { return debug().v48; },
     v47Tune(o = {}) {
       if (o.godrayIntensity != null && V47.godray) { const v = +o.godrayIntensity; if (Number.isFinite(v) && v >= 0) { const g = clampGodrayV47(v); V47.godrayIntensity = g; V47.godray.setIntensity(g); } }
       if (o.godrayVisible != null && V47.godray) V47.godray.setVisible(!!o.godrayVisible);
@@ -5846,6 +6599,34 @@ export function createDungeon(canvas, opts = {}) {
       } catch (e) { /* noop */ }
       try { if (V47.camRig) V47.camRig.dispose(); } catch (e) { /* noop */ }
       try { if (V47.clock && V47.clock.dispose) V47.clock.dispose(); } catch (e) { /* noop */ }
+      // v4.8 — 다크초코 3D 엔진 통합 핸들 정리
+      try { if (player.hero && player.hero.__ualHero) { player.hero.dispose(); player.hero = null; } } catch (e) { /* noop */ }
+      try { v48ClearOccluders(); } catch (e) { /* noop */ }
+      try { if (V48.occl) V48.occl.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.camClamp) V48.camClamp.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.picker) V48.picker.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.outline) V48.outline.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.trees) V48.trees.dispose(); } catch (e) { /* noop */ }
+      try { for (const h of V48.townLeafWind) { if (h && h.dispose) h.dispose(); } } catch (e) { /* noop */ }
+      try { if (V48.damage) V48.damage.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.bridge) V48.bridge.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.radar) V48.radar.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.radarEl && V48.radarEl.parentNode) V48.radarEl.parentNode.removeChild(V48.radarEl); } catch (e) { /* noop */ }
+      try { if (V48.markerLayer && V48.markerLayer.parentNode) V48.markerLayer.parentNode.removeChild(V48.markerLayer); } catch (e) { /* noop */ }
+      try { if (V48.particles) V48.particles.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.afterimage) V48.afterimage.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.footprints) V48.footprints.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.fresnel) V48.fresnel.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.matCache) V48.matCache.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.contact) V48.contact.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.sunShadow) V48.sunShadow.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.atmo) V48.atmo.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.audio) V48.audio.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.preload) V48.preload.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.loop) V48.loop.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.feel) V48.feel.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.guard) V48.guard.dispose(); } catch (e) { /* noop */ }
+      try { if (V48.ual.lib) V48.ual.lib.dispose(); } catch (e) { /* noop */ }
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       composer?.dispose?.();
