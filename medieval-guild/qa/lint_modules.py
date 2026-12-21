@@ -39,7 +39,9 @@ def main():
     # index.html의 모듈 경로 존재 확인
     idx = open(os.path.join(ROOT, 'index.html'), encoding='utf-8').read()
     for m in re.finditer(r'src="\./([^"]+)"', idx):
-        if not os.path.exists(os.path.join(ROOT, m.group(1))):
+        # 캐시 버스팅 쿼리(?v=75 등)는 파일 존재 검사에서 제외한다.
+        rel = m.group(1).split('?', 1)[0].split('#', 1)[0]
+        if not os.path.exists(os.path.join(ROOT, rel)):
             problems.append('index.html: 없는 파일 ' + m.group(1))
     if problems:
         print('❌ lint 실패 %d건' % len(problems))

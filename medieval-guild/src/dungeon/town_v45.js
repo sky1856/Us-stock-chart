@@ -57,9 +57,9 @@ export const TOWN_V45_LAYOUT = Object.freeze({
     Object.freeze({ pts: [[5.4, -1.0], [10.2, -2.4], [14.6, -1.6], [18.2, 0.4], [19.5, 0.8]], width: 3.4, seed: 604 })
   ]),
   trees: Object.freeze([
-    [-24.6, -20.8, 1.25], [-26.2, -5.2, 1.1], [-26.0, 6.8, 1.2], [-21.2, 19.8, 1.15], [-17.6, 19.6, 1.0], [8.6, 20.2, 1.1], [17.6, 19.6, 0.95],
+    [-24.6, -20.8, 1.25], [-26.2, -5.2, 1.1], [-26.0, 6.8, 1.2], [-21.2, 19.8, 1.15], [-17.6, 19.6, 1.0], [6.2, 22.6, 1.0], [20.6, 21.6, 0.9],
     [25.8, 18.2, 1.05], [26.4, 1.6, 1.2], [24.6, -2.8, 1.0], [9.8, -18.6, 1.1], [5.6, -12.6, 0.95], [-7.0, -11.6, 1.0], [-4.8, 17.3, 0.9],
-    [14.6, 18.6, 0.9], [-26.6, 12.6, 1.15], [21.0, -6.4, 0.85]
+    [15.8, 23.0, 0.82], [-26.6, 12.6, 1.15], [21.0, -6.4, 0.85]
   ]),
   puddles: Object.freeze([
     [-3.6, 6.8, 0.98, 0.64, 0.4], [5.2, 4.6, 0.92, 0.60, 1.2], [2.2, 9.0, 0.82, 0.54, 2.1], [-8.2, 1.6, 0.82, 0.56, 0.3], [7.4, -1.4, 0.94, 0.62, 1.6],
@@ -330,6 +330,7 @@ export function createLargeTown(opts = {}) {
   const group = new THREE.Group(); group.name = 'place_town_v45'; group.userData.assetId = 'town_v45_large';
   const pending = []; // PBR 로드 등 비동기 준비
   let forestStats = null, forestHandle = null;
+  let leafCpuUpdate = true; // v4.8 — GPU 잎 바람(adoptLeafInstancedMesh) 채택 시 CPU 행렬 갱신 중지
 
   /* ── 공유 재질(캐시 PBR + 이번 마을 전용 PBR/own 재질) ── */
   const M = {
@@ -1588,7 +1589,7 @@ export function createLargeTown(opts = {}) {
       if (u.core) u.core.rotation.z = t * 0.28;
       if (u.floorRune) u.floorRune.rotation.z = -t * 0.16;
     }
-    if (forestHandle) forestHandle.update(t);
+    if (forestHandle && leafCpuUpdate) forestHandle.update(t);
   }
   update(0, 1 / 60);
 
@@ -1606,6 +1607,8 @@ export function createLargeTown(opts = {}) {
     smokeSprites: smokeSprites, windowSprites: windowSprites,
     forest: forestStats || null,
     update: function (t, dt) { update(t, dt); },
+    /** v4.8 — 잎 InstancedMesh 를 GPU 바람(adoptLeafInstancedMesh)으로 전환한 뒤 CPU 행렬 갱신을 끈다. */
+    disableLeafCpuUpdate: function () { leafCpuUpdate = false; },
     setNight: function (v) { state.night = clamp(v, 0, 1); },
     setLightsVisible: function (v) { for (const l of lights) l.light.visible = !!v; },
     dispose: function () {
