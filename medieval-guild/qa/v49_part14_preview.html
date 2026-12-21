@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9.12 (14탄) preview — 성소 빛줄기+먼지 입자 · 히트스탑+넉백+림 플래시 · 다크뮤즈 블록 브리지 (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas#gl { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  canvas#chart { position: absolute; width: 330px; height: 210px; border-radius: 10px;
+                 border: 1px solid rgba(150, 170, 230, 0.22); background: rgba(5, 9, 16, 0.78); }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 10px; color: #f2f5ff; font-size: 18.5px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 37px; color: #a9b8d4; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 93%; line-height: 1.42; }
+  .cell .b { position: absolute; left: 14px; bottom: 9px; color: #c4cfe6; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 5px 9px; max-width: 94%; line-height: 1.48; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  .tag { position: absolute; color: #e8eefc; font-size: 12.5px; font-weight: 800; text-shadow: 0 1px 5px #000;
+         background: rgba(4, 8, 14, 0.68); border: 1px solid rgba(150, 170, 230, 0.22); border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+  .tag.off { color: #ff9a8a; border-color: rgba(255, 130, 110, 0.35); }
+  .tag.on { color: #8fffb4; border-color: rgba(110, 255, 150, 0.35); }
+  .tag.n { color: #ffd27a; border-color: rgba(255, 210, 122, 0.35); }
+  .tag.b { color: #8fd2ff; border-color: rgba(143, 210, 255, 0.35); }
+  .tag.v { color: #d7a8ff; border-color: rgba(200, 150, 255, 0.38); }
+  .hud { position: absolute; color: #dbe5fa; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 4px #000;
+         background: rgba(4, 8, 14, 0.66); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 6px; padding: 4px 8px; line-height: 1.5; white-space: pre; }
+  .hud b { color: #ffd27a; } .hud i { color: #8fd2ff; font-style: normal; } .hud em { color: #7dffb0; font-style: normal; } .hud u { color: #ff9a8a; text-decoration: none; }
+  #foot { position: absolute; right: 14px; bottom: 3px; color: #55607a; font-size: 10px; letter-spacing: 0.02em; opacity: 0.85; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9.12 (차기 14탄) — 1920×1080
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 dust    : DungeonDustMotesLightV49 — 왼쪽 창(대조군) vs 오른쪽 성소 창문 빛줄기 + 부유 먼지 · 오른쪽 횃불 빛줄기
+     · 우상 hitfeel : CombatHitStopKnockbackV49 — 왼쪽 무피격 고렘 vs 오른쪽 일격 0.2s 후(림 플래시 + 넉백 이동) + 타임라인 차트
+     · 좌하 bridge  : DarkMuseEngineBridgeV49 — 다크초코 3D(lifecycle) + 다크뮤즈 블록 공장(pure) 이 한 결정론 프레임 루프에서 도는 스테이지
+     · 우하 combined: 통합 — 성소 회랑의 빛줄기+먼지 · 기사의 일격(히트스탑·넉백·림 플래시) · 브리지 구동
+     qa/smoke_darkchoco_v49_part14.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-part14.png 저장 -->
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as V49 from '../src/dungeon/darkchoco_dust_hitstop_bridge_v49.js';
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1920; const H = 1080;
+const TAU = Math.PI * 2;
+const fractJS = (x) => x - Math.floor(x);
+
+try {
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.92;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  const CELL_SPECS = {
+    dust: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 성소 빛줄기 + 부유 먼지 — DungeonDustMotesLightV49 (ShaderMaterial 2종 · 텍스처 0 · RT 0)',
+      sub: '성소 창문·던전 횃불·천장 틈 아래로 내려오는 절제된 빛줄기 + 부유 먼지 입자 — 좌우/상하 smoothstep 엣지 페이드만으로 만든 빛줄기(뭉툭한 안개등 글로우·원형 가우시안 금지) + 위→아래로 흐르는 FBM 먼지 결 + 반짝이며 떠다니는 핀포인트 먼지(Dust Motes)',
+      bottom: '<b>왼쪽 창</b> V49 꺼짐(대조군 · 창틀만) · <em>오른쪽 창</em> V49 성소 빛줄기(sanctuary) + 먼지 140입자 · <i>맨 오른쪽 횃불</i> V49 던전 횃불 빛줄기(dungeonTorch) + 먼지 70입자 — 가산 합성 · 드로우콜 추가 0 · 라이트 0 · 텍스처 0MB',
+    },
+    hitfeel: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 타격감 — CombatHitStopKnockbackV49 (히트스탑 60~120ms · 스프링-댐퍼 넉백 · 1드로우콜 림 플래시)',
+      sub: 'hit() 한 번으로 히트스탑(경미 0.06s ~ 강타 0.12s) + 방향성 넉백(스프링-댐퍼 복귀) + onBeforeCompile 프레넬 림 플래시가 동시에 터진다 · 히트스탑 동안 표현 dt 동결 · 타임라인 차트는 CPU 미러와 같은 수식',
+      bottom: '<b>왼쪽 고렘</b> 무피격(대조군 · 패치 없음) · <em>오른쪽 고렘</em> heavy 일격 0.2s 후 — <i>림 플래시</i>(가장자리 발광, flashSec 0.40 · flashPower 1.4) + <em>+x 넉백</em>(받침 위 점선이 원래 자리) · <b>차트</b>: 히트스탑 scale(0→1, 0.12s 해제) · 림 플래시 세기 · 넉백 변위(m)',
+    },
+    bridge: {
+      x: 0, y: 540, w: 960, h: 540,
+      title: '③ 다크뮤즈 블록 브리지 — DarkMuseEngineBridgeV49 (결정론 프레임 루프 · fail-closed)',
+      sub: 'MODULE_ID · MODULE_VERSION · kind(\'pure\'|\'lifecycle\') · init(ctx) · update(dt, state) · dispose() 규약으로 다크솔트 엔진(다크초코 3D + 다크뮤즈 블록 공장)을 한 루프에 꽂는다 — lifecycle 블록(다크초코 3D 스테이지: 포드 펄스)과 pure 블록(다크뮤즈 블록 공장: 12칸 블록 바)이 등록 순서대로 실행 · 오류 격리 · dispose 멱등',
+      bottom: '<b>왼쪽 포드</b> darkchoco3d_stage(lifecycle) — 구체 펄스·먼지 시계 구동 · <em>오른쪽 블록 12칸</em> darkmuse_block_factory(pure) — 반환한 bars 로 높이 결정 · <i>가운데 고리</i> 두 블록 에너지가 만나는 브리지 펄스 · 프레임 24(0.400s) · 오류 0 · 격리 0',
+    },
+    combined: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '④ 통합 — 성소 회랑의 일격 (성소 빛줄기+먼지 · 히트스탑·넉백·림 플래시 · 브리지 프레임 루프)',
+      sub: 'DungeonDustMotesLightV49(sanctuary) + CombatHitStopKnockbackV49(heavy) + DarkMuseEngineBridgeV49(프리뷰 24프레임 · 10프레임째 heavy 일격) — 세 서브시스템이 한 브리지 프레임 루프에서 함께 구동',
+      bottom: '<b>성소 창문</b> 빛줄기 + 부유 먼지 · <i>기사의 일격</i> 10프레임째 heavy(히트스탑 0.12s 뒤 넉백 +0.85m) · <em>고렘</em> 림 플래시 감쇠 + 넉백 이동 — 프레임 24 · 오류 0',
+    },
+  };
+  const root = document.getElementById('labels');
+  {
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9.12 (14탄) — darkchoco_dust_hitstop_bridge_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+    const ch = document.createElement('canvas'); ch.id = 'chart'; ch.width = 660; ch.height = 420;
+    ch.style.left = (CELL_SPECS.hitfeel.x + 8) + 'px'; ch.style.top = (CELL_SPECS.hitfeel.y + 98) + 'px';
+    root.appendChild(ch);
+  }
+  const tagEls = {};
+  function mkTag(id, cls, text, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'tag ' + cls; e.textContent = text;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); tagEls[id] = e; return e;
+  }
+  function mkHud(id, html, x, y) {
+    const e = document.createElement('div'); e.id = id; e.className = 'hud'; e.innerHTML = html;
+    e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(y) + 'px'; root.appendChild(e); return e;
+  }
+
+  /* ════════════ 공용 헬퍼 ════════════ */
+  function setView(x, y, w, h) { renderer.setViewport(x, H - (y + h), w, h); renderer.setScissor(x, H - (y + h), w, h); }
+  function renderView(x, y, w, h, scene, camera, clearHex) {
+    setView(x, y, w, h);
+    renderer.setClearColor(clearHex === undefined ? 0x05070c : clearHex, 1);
+    renderer.clear(true, true, true);
+    renderer.render(scene, camera);
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+  function projectIn(camera, w, h, x, y, z) {
+    if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld(true);
+    if (camera.matrixWorldInverse && typeof camera.matrixWorldInverse.copy === 'function') camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((-v.y * 0.5 + 0.5) * h)];
+  }
+  function worldRectIn(camera, w, h, xs, ys, zs) {
+    let minx = 1e9; let miny = 1e9; let maxx = -1e9; let maxy = -1e9;
+    for (const x of xs) for (const y of ys) for (const z of zs) {
+      const p = projectIn(camera, w, h, x, y, z);
+      minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]);
+    }
+    return { x: minx, y: miny, w: Math.max(4, maxx - minx), h: Math.max(4, maxy - miny) };
+  }
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabROI(spec, rx, ry, rw, rh) {
+    const d = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    return new Uint8ClampedArray(d);
+  }
+  function statsIn(spec, rx, ry, rw, rh) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    let n = 0; let sum = 0; let sum2 = 0; let bright = 0; let warm = 0; let blue = 0; let dark = 0; let sat = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 195) bright += 1;
+      if (r > g + 18 && r > b + 45 && r > 100) warm += 1;
+      if (b > r + 18 && b > g - 6 && b > 110) blue += 1;
+      if (l < 30) dark += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), warm: +(warm / n).toFixed(4), blue: +(blue / n).toFixed(4), dark: +(dark / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+  function coverageIn(spec, rx, ry, rw, rh, thr) {
+    const img = g2d.getImageData(spec.x + rx, spec.y + ry, rw, rh).data;
+    let hit = 0; let n = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const l = 0.2126 * img[i] + 0.7152 * img[i + 1] + 0.0722 * img[i + 2];
+      if (l > thr) hit += 1;
+      n += 1;
+    }
+    return +(hit / Math.max(1, n)).toFixed(4);
+  }
+  const cacheKeyHasMarker = (m, key) => String(m.customProgramCacheKey() || '').indexOf(key || 'v49_') >= 0;
+  const noMarker = (m) => String(m.customProgramCacheKey() || '').indexOf('v49_') < 0;
+
+  /* ════════════ 셀 1) dust — DungeonDustMotesLightV49 ════════════ */
+  const dustScene = new THREE.Scene();
+  dustScene.background = new THREE.Color(0x06080e);
+  const DUST_MATS = {};
+  const dustSanctuary = V49.createDustMotesLight(THREE, { preset: 'sanctuary' });
+  const dustTorch = V49.createDustMotesLight(THREE, { preset: 'dungeonTorch' });
+  let dustShaftMesh = null; let dustMotePoints = null; let dustTorchMesh = null; let dustTorchPoints = null;
+  {
+    DUST_MATS.wall = new THREE.MeshStandardMaterial({ color: 0x2a2c33, roughness: 0.95, metalness: 0.02 });
+    DUST_MATS.floor = new THREE.MeshStandardMaterial({ color: 0x1b1c20, roughness: 0.93, metalness: 0.02 });
+    DUST_MATS.pillar = new THREE.MeshStandardMaterial({ color: 0x343740, roughness: 0.9, metalness: 0.02 });
+    DUST_MATS.brass = new THREE.MeshStandardMaterial({ color: 0x6b5a3a, roughness: 0.5, metalness: 0.55 });
+    DUST_MATS.window = new THREE.MeshBasicMaterial({ color: 0x1b263e });
+    DUST_MATS.flame = new THREE.MeshBasicMaterial({ color: 0xffa64a });
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(12, 5.4, 0.4), DUST_MATS.wall);
+    wall.position.set(0, 2.7, -1.6); wall.receiveShadow = true; dustScene.add(wall);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 9), DUST_MATS.floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0.9); floor.receiveShadow = true; dustScene.add(floor);
+    for (const px of [-3.75, -0.15, 0.15, 3.75]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.42, 5.0, 0.42), DUST_MATS.pillar);
+      p.position.set(px, 2.5, -1.25); p.castShadow = true; dustScene.add(p);
+    }
+    // 왼쪽 창(대조군) · 오른쪽 창(V49)
+    for (const wx of [-1.95, 1.95]) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.0), DUST_MATS.window);
+      win.position.set(wx, 2.75, -1.39); dustScene.add(win);
+      const frameT = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.14, 0.2), DUST_MATS.pillar); frameT.position.set(wx, 3.82, -1.36); dustScene.add(frameT);
+      const frameB = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.14, 0.24), DUST_MATS.pillar); frameB.position.set(wx, 1.68, -1.36); dustScene.add(frameB);
+      const mull = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.0, 0.1), DUST_MATS.pillar); mull.position.set(wx, 2.75, -1.36); dustScene.add(mull);
+    }
+    // 오른쪽 성소 창문 V49 빛줄기 + 먼지
+    {
+      const hMat = dustSanctuary.createShaftMaterial();
+      const pl = dustSanctuary.makeShaftPlacement({ x: 1.95, y: 1.72, z: -0.62, width: 1.62, height: 3.9, pitch: -0.30 });
+      dustShaftMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), hMat);
+      dustShaftMesh.position.fromArray(pl.position); dustShaftMesh.rotation.fromArray(pl.rotation); dustShaftMesh.scale.fromArray(pl.scale);
+      dustScene.add(dustShaftMesh);
+      const field = dustSanctuary.buildMoteField({ top: [1.95, 3.35, -1.05], bottom: [1.95, 0.38, 0.02], width: 1.55, count: 140, seed: 3.7 });
+      const pg = new THREE.BufferGeometry();
+      pg.setAttribute('position', new THREE.BufferAttribute(field.positions, 3));
+      pg.setAttribute('aSeed', new THREE.BufferAttribute(field.seeds, 2));
+      dustMotePoints = new THREE.Points(pg, dustSanctuary.createMoteMaterial()); dustScene.add(dustMotePoints);
+      const glow = new THREE.PointLight(0xc8dcff, 0.4, 6.0, 2.0); glow.position.set(1.95, 2.9, -0.9); dustScene.add(glow);
+    }
+    // 맨 오른쪽 횃불 V49 던전 횃불 빛줄기
+    {
+      const sconce = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.5, 0.2), DUST_MATS.brass);
+      sconce.position.set(3.35, 1.92, -1.3); dustScene.add(sconce);
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.09, 0.2, 8), DUST_MATS.brass); cup.position.set(3.35, 2.2, -1.26); dustScene.add(cup);
+      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.34, 7), DUST_MATS.flame); fl.position.set(3.35, 2.42, -1.26); dustScene.add(fl);
+      const tl = new THREE.PointLight(0xff9a48, 0.75, 5.0, 2.0); tl.position.set(3.35, 2.5, -1.1); dustScene.add(tl);
+      const tMat = dustTorch.createShaftMaterial();
+      const pl = dustTorch.makeShaftPlacement({ x: 3.35, y: 1.55, z: -0.98, width: 0.95, height: 2.5, pitch: -0.2 });
+      dustTorchMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), tMat);
+      dustTorchMesh.position.fromArray(pl.position); dustTorchMesh.rotation.fromArray(pl.rotation); dustTorchMesh.scale.fromArray(pl.scale);
+      dustScene.add(dustTorchMesh);
+      const field = dustTorch.buildMoteField({ top: [3.35, 2.35, -1.15], bottom: [3.35, 0.55, -0.62], width: 0.95, count: 70, seed: 5.2 });
+      const pg = new THREE.BufferGeometry();
+      pg.setAttribute('position', new THREE.BufferAttribute(field.positions, 3));
+      pg.setAttribute('aSeed', new THREE.BufferAttribute(field.seeds, 2));
+      dustTorchPoints = new THREE.Points(pg, dustTorch.createMoteMaterial()); dustScene.add(dustTorchPoints);
+    }
+    dustScene.add(new THREE.HemisphereLight(0x52618a, 0x0a0c10, 0.4));
+    const moon = new THREE.DirectionalLight(0x8fa6d6, 0.3); moon.position.set(-3.5, 5.5, 4.5); moon.castShadow = true;
+    moon.shadow.mapSize.set(1024, 1024); moon.shadow.camera.left = -7; moon.shadow.camera.right = 7; moon.shadow.camera.top = 6; moon.shadow.camera.bottom = -3;
+    dustScene.add(moon);
+    dustSanctuary.seek(0.85); dustTorch.seek(0.85);
+  }
+  const dustCam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 80);
+  dustCam.position.set(0, 1.9, 6.3); dustCam.lookAt(0.15, 2.05, -1.2);
+  function renderDust() { renderView(0, 0, 960, 540, dustScene, dustCam, 0x06080e); }
+  const DUST_ROIS = {};
+  {
+    const spec = CELL_SPECS.dust;
+    const r = worldRectIn(dustCam, spec.w, spec.h, [1.25, 2.65], [0.5, 3.35], [-1.0, -0.1]);
+    DUST_ROIS.rightShaft = { x: clamp(Math.round(r.x), 496, spec.w - 260), y: clamp(Math.round(r.y), 96, spec.h - 220), w: clamp(Math.round(r.w), 200, 420), h: clamp(Math.round(r.h), 170, 380) };
+    DUST_ROIS.rightShaft.x = Math.min(DUST_ROIS.rightShaft.x, spec.w - DUST_ROIS.rightShaft.w - 8);
+    DUST_ROIS.rightShaft.y = Math.min(DUST_ROIS.rightShaft.y, spec.h - DUST_ROIS.rightShaft.h - 10);
+    const l = worldRectIn(dustCam, spec.w, spec.h, [-2.45, -1.45], [0.6, 3.3], [-1.0, -0.1]);
+    DUST_ROIS.leftWindow = { x: clamp(Math.round(l.x), 8, 460), y: clamp(Math.round(l.y), 96, spec.h - 220), w: clamp(Math.round(l.w), 140, 300), h: clamp(Math.round(l.h), 170, 380) };
+    DUST_ROIS.leftWindow.y = Math.min(DUST_ROIS.leftWindow.y, spec.h - DUST_ROIS.leftWindow.h - 10);
+    mkTag('tag-d-left', 'off', '왼쪽 창 · V49 꺼짐 (대조군)', spec.x + 16, spec.y + 96);
+    mkTag('tag-d-right', 'on', '오른쪽 창 · V49 성소 빛줄기 + 먼지 입자 140', spec.x + 452, spec.y + 96);
+    mkTag('tag-d-torch', 'n', '횃불 · dungeonTorch 빛줄기', spec.x + 744, spec.y + 96);
+  }
+
+  /* ════════════ 셀 2) hitfeel — CombatHitStopKnockbackV49 ════════════ */
+  const hitScene = new THREE.Scene();
+  hitScene.background = new THREE.Color(0x080b12);
+  const HIT_MATS = {};
+  const feelCell = V49.createCombatHitFeel(THREE, { preset: 'heavy', flashSec: 0.40, flashIntensity: 2.0, flashPower: 1.4, knockbackHeavyPower: 1.0 });
+  const HIT_BASE_X = 1.62;
+  let hitGolem = null; let hitGolemBase = null; let hitSnap = null; let hitResult = null;
+  {
+    HIT_MATS.floor = new THREE.MeshStandardMaterial({ color: 0x151820, roughness: 0.94, metalness: 0.02 });
+    HIT_MATS.wall = new THREE.MeshStandardMaterial({ color: 0x1c1f28, roughness: 0.92, metalness: 0.02 });
+    HIT_MATS.pedestal = new THREE.MeshStandardMaterial({ color: 0x3a3e48, roughness: 0.88, metalness: 0.04 });
+    HIT_MATS.ctrl = new THREE.MeshStandardMaterial({ color: 0x3f4553, roughness: 0.62, metalness: 0.15 });
+    HIT_MATS.target = new THREE.MeshStandardMaterial({ color: 0x3f4553, roughness: 0.62, metalness: 0.15 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 9), HIT_MATS.floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 2); floor.receiveShadow = true; hitScene.add(floor);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(14, 6, 0.4), HIT_MATS.wall); wall.position.set(0, 3, -2.4); hitScene.add(wall);
+    for (const px of [-1.6, 1.6]) {
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.72, 0.24, 16), HIT_MATS.pedestal);
+      ped.position.set(px, 0.12, 0.35); ped.receiveShadow = true; ped.castShadow = true; hitScene.add(ped);
+    }
+    // 넉백 전 원래 자리 표시 (받침 위 얇은 점선판)
+    for (let k = 0; k < 8; k += 1) {
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.012, 0.05), new THREE.MeshBasicMaterial({ color: 0x6c7fa8 }));
+      const a = (k / 8) * TAU; dash.position.set(HIT_BASE_X + Math.cos(a) * 0.52, 0.255, 0.35 + Math.sin(a) * 0.36); hitScene.add(dash);
+    }
+    function buildGolem(mat, x) {
+      const g = new THREE.Group(); g.position.set(x, 0.24, 0.35); hitScene.add(g);
+      function part(w, h, d, px, py, pz) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; }
+      part(0.27, 0.56, 0.34, -0.2, 0.28, 0); part(0.27, 0.56, 0.34, 0.2, 0.28, 0);
+      part(0.86, 0.86, 0.5, 0, 1.0, 0); part(1.16, 0.3, 0.52, 0, 1.5, 0); part(0.4, 0.38, 0.42, 0, 1.9, 0);
+      part(0.24, 0.78, 0.3, -0.72, 1.02, 0); part(0.24, 0.78, 0.3, 0.72, 1.02, 0);
+      part(0.3, 0.2, 0.36, 0, 2.16, 0);
+      return g;
+    }
+    hitGolemBase = buildGolem(HIT_MATS.ctrl, -HIT_BASE_X);
+    hitGolem = buildGolem(HIT_MATS.target, HIT_BASE_X);
+    feelCell.attach(HIT_MATS.target);
+    hitScene.add(new THREE.HemisphereLight(0x9fb4e0, 0x1a1612, 0.36));
+    const key = new THREE.DirectionalLight(0xffe0b8, 0.95); key.position.set(-2.8, 5.5, 5.0); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = -5; key.shadow.camera.right = 5; key.shadow.camera.top = 5; key.shadow.camera.bottom = -2;
+    hitScene.add(key);
+    const rimL = new THREE.DirectionalLight(0x88a6e6, 0.32); rimL.position.set(4.0, 3.0, 4.2); hitScene.add(rimL);
+    // 실제 매니저로 heavy 일격 → 0.2s (12프레임 × 1/60)
+    hitResult = feelCell.hit({ dir: [1, 0], heavy: true, targetId: 'golem' });
+    for (let i = 0; i < 12; i += 1) hitSnap = feelCell.update(1 / 60);
+    hitGolem.position.x = HIT_BASE_X + hitSnap.knockbacks.golem.x;
+  }
+  const hitCam = new THREE.PerspectiveCamera(34, 960 / 540, 0.1, 80);
+  hitCam.position.set(-1.35, 2.3, 10.8); hitCam.lookAt(-1.95, 1.15, 0.3);
+  function renderHit() { renderView(960, 0, 960, 540, hitScene, hitCam, 0x080b12); }
+  const HIT_ROIS = {};
+  {
+    const spec = CELL_SPECS.hitfeel;
+    const hitX = HIT_BASE_X + hitSnap.knockbacks.golem.x;
+    const r = worldRectIn(hitCam, spec.w, spec.h, [hitX - 0.9, hitX + 0.9], [0.0, 2.4], [-0.1, 0.8]);
+    HIT_ROIS.target = { x: clamp(Math.round(r.x) - 10, 500, spec.w - 160), y: clamp(Math.round(r.y) - 8, 100, spec.h - 230), w: clamp(Math.round(r.w) + 20, 150, 300), h: clamp(Math.round(r.h) + 16, 200, 360) };
+    HIT_ROIS.target.x = Math.min(HIT_ROIS.target.x, spec.w - HIT_ROIS.target.w - 8);
+    HIT_ROIS.target.y = Math.min(HIT_ROIS.target.y, spec.h - HIT_ROIS.target.h - 10);
+    const l = worldRectIn(hitCam, spec.w, spec.h, [-HIT_BASE_X - 0.9, -HIT_BASE_X + 0.9], [0.0, 2.4], [-0.1, 0.8]);
+    HIT_ROIS.control = { x: clamp(Math.round(l.x) - 10, 360, spec.w - 160), y: clamp(Math.round(l.y) - 8, 100, spec.h - 230), w: clamp(Math.round(l.w) + 20, 150, 300), h: clamp(Math.round(l.h) + 16, 200, 360) };
+    HIT_ROIS.control.y = Math.min(HIT_ROIS.control.y, spec.h - HIT_ROIS.control.h - 10);
+    mkTag('tag-f-left', 'off', '왼쪽 고렘 · 무피격 (대조군)', spec.x + 396, spec.y + 92);
+    mkTag('tag-f-right', 'on', '오른쪽 고렘 · heavy 0.2s 후 (림 플래시+넉백)', spec.x + 672, spec.y + 92);
+  }
+  // 타임라인 차트 (CPU 미러 — 실제 feelCell 옵션과 동일)
+  const HFOPT = V49.normalizeHitFeelOptions({ preset: 'heavy', flashSec: 0.40, flashIntensity: 2.0, flashPower: 1.4, knockbackHeavyPower: 1.0 });
+  const HIT_TRACE = [];
+  {
+    let rem = V49.hitStopResolveMsCPU(HFOPT, { heavy: true });
+    let st = V49.knockbackImpulseCPU({ x: 0, z: 0, vx: 0, vz: 0 }, [1, 0], HFOPT.knockbackHeavyPower, HFOPT);
+    let flash = HFOPT.flashSec;
+    HIT_TRACE.push({ t: 0, scale: 0, flash: +HFOPT.flashIntensity.toFixed(4), kb: 0, rem });
+    for (let i = 1; i <= 70; i += 1) {
+      const t = i * 0.01;
+      const hs = V49.hitStopStepCPU(rem, 0.01); rem = hs.remainingMs;
+      const pd = 0.01 * hs.scale;
+      if (pd > 0) st = V49.knockbackStepCPU(st, pd, HFOPT);
+      flash = Math.max(0, flash - 0.01);
+      HIT_TRACE.push({ t: +t.toFixed(2), scale: hs.scale, flash: +(HFOPT.flashIntensity * Math.pow(flash / HFOPT.flashSec, 1.6)).toFixed(4), kb: +st.x.toFixed(4), rem });
+    }
+  }
+  {
+    const cv = document.getElementById('chart'); const c = cv.getContext('2d');
+    const Wc = cv.width; const Hc = cv.height;
+    c.clearRect(0, 0, Wc, Hc);
+    const padL = 48; const padR = 14; const padT = 28; const padB = 40;
+    const x0 = padL; const x1 = Wc - padR; const y0 = Hc - padB; const y1 = padT;
+    const TX = (t) => x0 + (t / 0.7) * (x1 - x0);
+    const TY = (v) => y0 - clamp(v, 0, 1) * (y0 - y1);
+    c.font = '700 19px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#e8eefc'; c.textBaseline = 'alphabetic';
+    c.fillText('heavy 일격 타임라인 (t=0 hit · 0.12s 해제)', 14, 24);
+    c.font = '500 15px -apple-system, "Noto Sans KR", sans-serif'; c.fillStyle = '#8fa0bd';
+    c.fillText('0', x0 - 18, y0 + 6); c.fillText('1.0', x0 - 34, TY(1) + 6); c.fillText('0.5', x0 - 34, TY(0.5) + 6);
+    c.fillText('0.12s', TX(0.12) - 18, y0 + 25); c.fillText('0.20s', TX(0.20) - 18, y0 + 25); c.fillText('0.40s', TX(0.40) - 18, y0 + 25); c.fillText('0.70s', TX(0.70) - 26, y0 + 25);
+    c.strokeStyle = 'rgba(150,170,230,0.22)'; c.lineWidth = 1.5;
+    for (const g of [0, 0.25, 0.5, 0.75, 1.0]) { c.beginPath(); c.moveTo(x0, TY(g)); c.lineTo(x1, TY(g)); c.stroke(); }
+    c.beginPath(); c.moveTo(x0, y1); c.lineTo(x0, y0); c.lineTo(x1, y0); c.stroke();
+    c.strokeStyle = 'rgba(143,255,180,0.75)'; c.lineWidth = 2; c.setLineDash([6, 5]);
+    c.beginPath(); c.moveTo(TX(0.12), y1); c.lineTo(TX(0.12), y0); c.stroke();
+    c.strokeStyle = 'rgba(255,210,122,0.55)';
+    c.beginPath(); c.moveTo(TX(0.20), y1); c.lineTo(TX(0.20), y0); c.stroke();
+    c.strokeStyle = 'rgba(255,143,208,0.45)';
+    c.beginPath(); c.moveTo(TX(0.40), y1); c.lineTo(TX(0.40), y0); c.stroke(); c.setLineDash([]);
+    function line(key, color, width, scale) {
+      c.strokeStyle = color; c.lineWidth = width; c.beginPath();
+      for (let i = 0; i < HIT_TRACE.length; i += 1) { const p = HIT_TRACE[i]; const yv = clamp(p[key] * (scale || 1), 0, 1); if (i === 0) c.moveTo(TX(p.t), TY(yv)); else c.lineTo(TX(p.t), TY(yv)); }
+      c.stroke();
+    }
+    line('flash', '#ffd27a', 3.2, 1 / 2.0);
+    line('kb', '#ff8fd0', 3.6, 1 / 1.15);
+    line('scale', '#8fd2ff', 3.6, 1.0);
+    c.font = '600 14px -apple-system, "Noto Sans KR", sans-serif';
+    const leg = [['#8fd2ff', 'hitStopScale'], ['#ffd27a', 'flash/2.0'], ['#ff8fd0', 'kb(m)/1.15']];
+    let lx = x0 + 2;
+    for (const [col, txt] of leg) { c.fillStyle = col; c.fillRect(lx, Hc - 18, 12, 6); c.fillStyle = '#c4cfe6'; c.fillText(txt, lx + 17, Hc - 9); lx += 128; }
+  }
+  {
+    const spec = CELL_SPECS.hitfeel;
+    mkHud('hud-hit', 'hitStopMs <b>' + hitResult.hitStopMs + ' ms</b> · displacement <em>' + hitResult.knockback.displacement.toFixed(2) + ' m</em> · flashSec <i>' + HFOPT.flashSec.toFixed(2) + '</i>\n'
+      + '0.20s: scale ' + hitSnap.hitStopScale.toFixed(2) + ' · flash ' + hitSnap.flashIntensity.toFixed(2) + ' · 넉백 x <b>+' + hitSnap.knockbacks.golem.x.toFixed(3) + ' m</b>', spec.x + 8, spec.y + 316);
+  }
+
+  /* ════════════ 셀 3) bridge — DarkMuseEngineBridgeV49 ════════════ */
+  const bridgeScene = new THREE.Scene();
+  bridgeScene.background = new THREE.Color(0x070a11);
+  const BR_MATS = {};
+  let bridgeCell = null; let bridgeDust = null; let bridgeLast = null; let bridgeOrbMat = null; let bridgeRingMat = null; let bridgeOrbLight = null; let bridgeBlocks = []; let bridgeOrb = null; let bridgeRing = null;
+  {
+    BR_MATS.floor = new THREE.MeshStandardMaterial({ color: 0x12151d, roughness: 0.92, metalness: 0.05 });
+    BR_MATS.pod = new THREE.MeshStandardMaterial({ color: 0x3a4a66, roughness: 0.55, metalness: 0.3, emissive: 0x14213a, emissiveIntensity: 0.9 });
+    BR_MATS.pod2 = new THREE.MeshStandardMaterial({ color: 0x56688c, roughness: 0.5, metalness: 0.35 });
+    BR_MATS.bridge = new THREE.MeshStandardMaterial({ color: 0x6b5a3a, roughness: 0.45, metalness: 0.6 });
+    BR_MATS.block = new THREE.MeshStandardMaterial({ color: 0x4a5a78, roughness: 0.55, metalness: 0.25, emissive: 0x162340, emissiveIntensity: 0.8 });
+    BR_MATS.base = new THREE.MeshStandardMaterial({ color: 0x262b36, roughness: 0.85, metalness: 0.1 });
+    BR_MATS.orb = new THREE.MeshBasicMaterial({ color: 0xffc879 });
+    BR_MATS.ring = new THREE.MeshBasicMaterial({ color: 0x9fd2ff });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 9), BR_MATS.floor);
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; bridgeScene.add(floor);
+    // 왼쪽 다크초코 3D 포드 (lifecycle 블록이 구동)
+    const podGroup = new THREE.Group(); podGroup.position.set(-2.5, 0, 0.1); bridgeScene.add(podGroup);
+    const pBase = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.42, 1.5), BR_MATS.base); pBase.position.y = 0.21; pBase.castShadow = true; pBase.receiveShadow = true; podGroup.add(pBase);
+    const pCore = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.05, 1.0), BR_MATS.pod); pCore.position.y = 0.95; pCore.castShadow = true; podGroup.add(pCore);
+    const pTop = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.2, 0.62), BR_MATS.pod2); pTop.position.y = 1.6; pTop.castShadow = true; podGroup.add(pTop);
+    bridgeOrb = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 14), BR_MATS.orb); bridgeOrb.position.set(-2.5, 2.08, 0.1); bridgeScene.add(bridgeOrb);
+    bridgeOrbLight = new THREE.PointLight(0xffc879, 0.8, 6.0, 2.0); bridgeOrbLight.position.set(-2.5, 2.15, 0.35); bridgeScene.add(bridgeOrbLight);
+    bridgeOrbMat = BR_MATS.orb;
+    // 가운데 브리지 아치 + 고리
+    for (const bx of [-0.52, 0.52]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.26, 1.9, 0.3), BR_MATS.bridge); p.position.set(bx, 0.95, -0.15); p.castShadow = true; bridgeScene.add(p);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.22, 0.36), BR_MATS.bridge); beam.position.set(0, 1.95, -0.15); beam.castShadow = true; bridgeScene.add(beam);
+    bridgeRing = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.075, 10, 26), BR_MATS.ring); bridgeRing.position.set(0, 1.16, 0.02); bridgeScene.add(bridgeRing);
+    bridgeRingMat = BR_MATS.ring;
+    const ringLight = new THREE.PointLight(0x9fd2ff, 0.9, 6.0, 2.0); ringLight.position.set(0, 1.2, 0.4); bridgeScene.add(ringLight); bridgeRing.userData.light = ringLight;
+    // 오른쪽 다크뮤즈 블록 공장 (pure 블록 bars 가 12칸 높이 결정)
+    const base2 = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.2, 2.1), BR_MATS.base); base2.position.set(2.45, 0.1, 0.05); base2.receiveShadow = true; bridgeScene.add(base2);
+    for (let i = 0; i < 12; i += 1) {
+      const col = i % 4; const row = Math.floor(i / 4);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.52, 1, 0.52), BR_MATS.block);
+      b.position.set(1.32 + col * 0.72, 0.2 + 0.5, -0.48 + row * 0.68); b.castShadow = true; b.receiveShadow = true; bridgeScene.add(b); bridgeBlocks.push(b);
+    }
+    bridgeScene.add(new THREE.HemisphereLight(0x7f93c4, 0x0b0d12, 0.4));
+    const key = new THREE.DirectionalLight(0xffe0b8, 0.8); key.position.set(3.2, 5.4, 4.6); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = -6; key.shadow.camera.right = 6; key.shadow.camera.top = 5; key.shadow.camera.bottom = -3; bridgeScene.add(key);
+    const fill = new THREE.DirectionalLight(0x88a6e6, 0.3); fill.position.set(-4.0, 3.0, 4.0); bridgeScene.add(fill);
+
+    bridgeDust = V49.createDustMotesLight(THREE, { preset: 'ceilingCrack' });
+    bridgeCell = V49.createMuseBlockBridge({ seed: 5, name: 'v49_preview_bridge' });
+    const blockDark = V49.defineBridgeBlock({
+      MODULE_ID: 'darkchoco3d_stage', MODULE_VERSION: '1.0.0', kind: 'lifecycle',
+      init() { return { tick: 0, phase: 0, energy: 0, dustTime: 0 }; },
+      update(dt, st) { st.tick += 1; st.phase = +(st.phase + dt * 2.6).toFixed(6); bridgeDust.update(dt); st.energy = +(0.5 + 0.5 * Math.sin(st.phase)).toFixed(4); st.dustTime = +bridgeDust.getState().time.toFixed(4); return st; },
+      dispose() { bridgeDust.dispose(); },
+    });
+    const blockMuse = V49.defineBridgeBlock({
+      MODULE_ID: 'darkmuse_block_factory', MODULE_VERSION: '49.2.0', kind: 'pure',
+      init() {},
+      update(dt, snap) {
+        const bars = [];
+        for (let i = 0; i < 12; i += 1) bars.push(+(0.25 + 0.75 * (0.5 + 0.5 * Math.sin(snap.frame * 0.33 + i * 0.71 + snap.seed))).toFixed(4));
+        return { blockId: snap.frame % 4, step: snap.frame, energy: +(0.5 + 0.5 * Math.sin(snap.frame * 0.4 + snap.seed)).toFixed(4), bars };
+      },
+      dispose() {},
+    });
+    bridgeCell.register(blockDark); bridgeCell.register(blockMuse);
+    bridgeCell.init({ scene: 'bridge_stage' });
+    for (let i = 0; i < 24; i += 1) bridgeLast = bridgeCell.update(1 / 60);
+    applyBridgeVisuals(bridgeLast);
+  }
+  function applyBridgeVisuals(frame) {
+    if (!frame || !frame.results) return;
+    const dark = frame.results.darkchoco3d_stage; const muse = frame.results.darkmuse_block_factory;
+    if (dark) {
+      const e = clamp(dark.energy, 0, 1);
+      const col = new THREE.Color().setHSL(0.09 + 0.04 * e, 0.85, 0.4 + 0.32 * e);
+      bridgeOrbMat.color.copy(col);
+      bridgeOrbLight.color.copy(col); bridgeOrbLight.intensity = 0.45 + 1.0 * e;
+      const sc = 0.86 + 0.28 * e; bridgeOrb.scale.setScalar(sc);
+    }
+    if (muse) {
+      const e = clamp(muse.energy, 0, 1);
+      const rc = new THREE.Color().setHSL(0.56 + 0.06 * e, 0.8, 0.45 + 0.2 * e);
+      bridgeRingMat.color.copy(rc);
+      bridgeRing.userData.light.color.copy(rc); bridgeRing.userData.light.intensity = 0.5 + 0.9 * e;
+      bridgeRing.rotation.z = frame.frame * 0.06;
+      for (let i = 0; i < 12 && i < muse.bars.length; i += 1) {
+        const h = 0.16 + 1.15 * clamp(muse.bars[i], 0, 1);
+        bridgeBlocks[i].scale.y = h;
+        bridgeBlocks[i].position.y = 0.2 + h / 2;
+      }
+    }
+  }
+  const bridgeCam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 80);
+  bridgeCam.position.set(0.2, 2.5, 7.4); bridgeCam.lookAt(0.1, 1.15, 0.0);
+  function renderBridge() { renderView(0, 540, 960, 540, bridgeScene, bridgeCam, 0x070a11); }
+  const BRIDGE_ROIS = {};
+  {
+    const spec = CELL_SPECS.bridge;
+    const r = worldRectIn(bridgeCam, spec.w, spec.h, [-3.4, -1.6], [0.0, 2.5], [-0.7, 0.8]);
+    BRIDGE_ROIS.pod = { x: clamp(Math.round(r.x), 16, spec.w - 260), y: clamp(Math.round(r.y), 96, spec.h - 260), w: clamp(Math.round(r.w), 200, 420), h: clamp(Math.round(r.h), 200, 360) };
+    BRIDGE_ROIS.pod.y = Math.min(BRIDGE_ROIS.pod.y, spec.h - BRIDGE_ROIS.pod.h - 10);
+    const b = worldRectIn(bridgeCam, spec.w, spec.h, [1.0, 3.95], [0.2, 1.6], [-0.9, 1.0]);
+    BRIDGE_ROIS.factory = { x: clamp(Math.round(b.x), 470, spec.w - 260), y: clamp(Math.round(b.y), 96, spec.h - 220), w: clamp(Math.round(b.w), 240, 440), h: clamp(Math.round(b.h), 150, 320) };
+    BRIDGE_ROIS.factory.x = Math.min(BRIDGE_ROIS.factory.x, spec.w - BRIDGE_ROIS.factory.w - 8);
+    BRIDGE_ROIS.factory.y = Math.min(BRIDGE_ROIS.factory.y, spec.h - BRIDGE_ROIS.factory.h - 10);
+    mkTag('tag-b-left', 'b', 'darkchoco3d_stage · lifecycle', spec.x + 16, spec.y + 96);
+    mkTag('tag-b-right', 'v', 'darkmuse_block_factory · pure', spec.x + 468, spec.y + 96);
+    const st = bridgeCell.getState();
+    mkHud('hud-bridge', '브리지 <b>' + st.id + '</b> v' + V49.BRIDGE_VERSION + ' · kind lifecycle\nframe <b>' + st.frame + '</b> · time ' + st.time.toFixed(3) + 's · blocks <em>' + st.active + '</em> · errors <em>' + st.errors + '</em> · 격리 ' + st.quarantined.length, spec.x + 600, spec.y + 126);
+  }
+
+  /* ════════════ 셀 4) combined — 세 서브시스템 통합 (성소 회랑의 일격) ════════════ */
+  const combScene = new THREE.Scene();
+  combScene.background = new THREE.Color(0x070911);
+  const COMB_MATS = {};
+  const COMB_GOLEM_X = 1.15;
+  let combBridge = null; let combDust = null; let combFeel = null; let combLast = null; let combGolem = null; let combKnight = null; let combShaftMesh = null; let combMotePoints = null;
+  {
+    COMB_MATS.floor = new THREE.MeshStandardMaterial({ color: 0x1c1e25, roughness: 0.93, metalness: 0.02 });
+    COMB_MATS.slab = new THREE.MeshStandardMaterial({ color: 0x2a2d36, roughness: 0.9, metalness: 0.02 });
+    COMB_MATS.wall = new THREE.MeshStandardMaterial({ color: 0x262932, roughness: 0.93, metalness: 0.02 });
+    COMB_MATS.pillar = new THREE.MeshStandardMaterial({ color: 0x353945, roughness: 0.88, metalness: 0.02 });
+    COMB_MATS.window = new THREE.MeshBasicMaterial({ color: 0x34466a });
+    COMB_MATS.knight = new THREE.MeshStandardMaterial({ color: 0x9aa6bd, roughness: 0.45, metalness: 0.55 });
+    COMB_MATS.knightDark = new THREE.MeshStandardMaterial({ color: 0x4d586c, roughness: 0.6, metalness: 0.4 });
+    COMB_MATS.blade = new THREE.MeshStandardMaterial({ color: 0xd8e2f4, roughness: 0.25, metalness: 0.85 });
+    COMB_MATS.golem = new THREE.MeshStandardMaterial({ color: 0x4a505e, roughness: 0.66, metalness: 0.14 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 12), COMB_MATS.floor);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 1.5); floor.receiveShadow = true; combScene.add(floor);
+    for (let r = 0; r < 5; r += 1) for (let col = 0; col < 12; col += 1) {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.78), COMB_MATS.slab);
+      slab.position.set(-6.0 + col * 1.12 + (r % 2) * 0.5, 0.02, 3.4 - r * 0.86); slab.receiveShadow = true; combScene.add(slab);
+    }
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(16, 7, 0.5), COMB_MATS.wall); wall.position.set(0, 3.5, -2.7); wall.receiveShadow = true; combScene.add(wall);
+    for (const px of [-4.3, -1.0, 2.4, 4.9]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.62, 6.6, 0.62), COMB_MATS.pillar);
+      p.position.set(px, 3.3, -2.3); p.castShadow = true; p.receiveShadow = true; combScene.add(p);
+    }
+    // 성소 창문 (왼쪽 위) + V49 빛줄기 + 먼지
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 2.5), COMB_MATS.window); win.position.set(-2.15, 3.75, -2.42); combScene.add(win);
+    const wTop = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.18, 0.3), COMB_MATS.pillar); wTop.position.set(-2.15, 5.05, -2.38); combScene.add(wTop);
+    const wBot = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.18, 0.36), COMB_MATS.pillar); wBot.position.set(-2.15, 2.45, -2.38); combScene.add(wBot);
+    const wMull = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.5, 0.16), COMB_MATS.pillar); wMull.position.set(-2.15, 3.75, -2.38); combScene.add(wMull);
+    combDust = V49.createDustMotesLight(THREE, { preset: 'sanctuary' });
+    {
+      const hMat = combDust.createShaftMaterial();
+      const pl = combDust.makeShaftPlacement({ x: -2.15, y: 2.3, z: -1.2, width: 1.9, height: 4.8, pitch: -0.32 });
+      combShaftMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), hMat);
+      combShaftMesh.position.fromArray(pl.position); combShaftMesh.rotation.fromArray(pl.rotation); combShaftMesh.scale.fromArray(pl.scale);
+      combScene.add(combShaftMesh);
+      const field = combDust.buildMoteField({ top: [-2.15, 4.6, -1.85], bottom: [-2.15, 0.5, -0.05], width: 1.75, count: 190, seed: 8.4 });
+      const pg = new THREE.BufferGeometry();
+      pg.setAttribute('position', new THREE.BufferAttribute(field.positions, 3));
+      pg.setAttribute('aSeed', new THREE.BufferAttribute(field.seeds, 2));
+      combMotePoints = new THREE.Points(pg, combDust.createMoteMaterial()); combScene.add(combMotePoints);
+      const glow = new THREE.PointLight(0xc8dcff, 0.45, 7.0, 2.0); glow.position.set(-2.15, 3.8, -1.6); combScene.add(glow);
+    }
+    // 기사 (왼쪽) — 일격 자세
+    combKnight = new THREE.Group(); combKnight.position.set(-1.55, 0, 1.05); combScene.add(combKnight);
+    {
+      function kpart(mat, w, h, d, px, py, pz, rx, rz) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(px, py, pz);
+        if (rx) m.rotation.x = rx; if (rz) m.rotation.z = rz; m.castShadow = true; m.receiveShadow = true; combKnight.add(m); return m;
+      }
+      kpart(COMB_MATS.knightDark, 0.17, 0.78, 0.2, -0.14, 0.4, 0, 0, 0.06); kpart(COMB_MATS.knightDark, 0.17, 0.78, 0.2, 0.16, 0.4, 0.08, 0.12, -0.05);
+      kpart(COMB_MATS.knight, 0.5, 0.62, 0.3, 0, 1.08, 0.02, 0.1, 0); kpart(COMB_MATS.knight, 0.56, 0.16, 0.32, 0, 1.4, 0.02, 0.1, 0);
+      kpart(COMB_MATS.knight, 0.27, 0.29, 0.28, 0, 1.66, 0.05, 0.12, 0);
+      kpart(COMB_MATS.knightDark, 0.15, 0.56, 0.16, -0.26, 1.12, 0.2, -0.7, 0.5);
+      const armR = kpart(COMB_MATS.knight, 0.15, 0.56, 0.16, 0.42, 1.28, 0.42, -1.05, -0.55);
+      kpart(COMB_MATS.blade, 0.07, 1.15, 0.03, 0.72, 1.42, 0.95, -0.35, -0.95);
+      kpart(COMB_MATS.knightDark, 0.24, 0.08, 0.09, 0.72, 0.92, 0.86, -0.35, -0.95);
+      armR.rotation.y = 0.2;
+    }
+    // 고렘 (오른쪽) — feel 패치 재질
+    combFeel = V49.createCombatHitFeel(THREE, { preset: 'heavy', flashSec: 0.50, flashIntensity: 2.0, flashPower: 1.4, knockbackHeavyPower: 1.0 });
+    combFeel.attach(COMB_MATS.golem);
+    combGolem = new THREE.Group(); combGolem.position.set(COMB_GOLEM_X, 0, 1.05); combScene.add(combGolem);
+    {
+      function gpart(w, h, d, px, py, pz) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), COMB_MATS.golem); m.position.set(px, py, pz); m.castShadow = true; m.receiveShadow = true; combGolem.add(m); return m;
+      }
+      gpart(0.3, 0.62, 0.36, -0.22, 0.31, 0); gpart(0.3, 0.62, 0.36, 0.22, 0.31, 0);
+      gpart(0.96, 0.94, 0.56, 0, 1.1, 0); gpart(1.28, 0.32, 0.58, 0, 1.64, 0); gpart(0.44, 0.42, 0.46, 0, 2.06, 0);
+      gpart(0.26, 0.86, 0.32, -0.8, 1.12, 0); gpart(0.26, 0.86, 0.32, 0.8, 1.12, 0);
+    }
+    // 브리지 구동: lifecycle 블록이 dust + feel + hit 이벤트를 몬다 (프리뷰 24프레임 · 10프레임째 heavy 일격)
+    combBridge = V49.createMuseBlockBridge({ seed: 9, name: 'v49_combined_bridge' });
+    combBridge.register(V49.defineBridgeBlock({
+      MODULE_ID: 'darkchoco3d_corridor_stage', MODULE_VERSION: '1.0.0', kind: 'lifecycle',
+      init() { return { tick: 0, hitDone: false, hitStopMs: 0, scale: 1, flash: 0, kbX: 0, dustTime: 0 }; },
+      update(dt, st) {
+        st.tick += 1;
+        combDust.update(dt);
+        if (!st.hitDone && st.tick === 10) { const r = combFeel.hit({ dir: [1, 0], heavy: true, targetId: 'golem' }); st.hitStopMs = r.hitStopMs; st.hitDone = true; }
+        const s = combFeel.update(dt);
+        st.scale = +s.hitStopScale.toFixed(4);
+        st.flash = +s.flashIntensity.toFixed(4);
+        st.kbX = s.knockbacks.golem ? +s.knockbacks.golem.x.toFixed(4) : 0;
+        st.dustTime = +combDust.getState().time.toFixed(4);
+        return st;
+      },
+      dispose() { combDust.dispose(); combFeel.dispose(); },
+    }));
+    combBridge.register(V49.defineBridgeBlock({
+      MODULE_ID: 'darkmuse_block_pulse', MODULE_VERSION: '49.2.0', kind: 'pure',
+      init() {},
+      update(dt, snap) { return { blockId: snap.frame % 4, step: snap.frame, energy: +(0.5 + 0.5 * Math.sin(snap.frame * 0.5 + snap.seed)).toFixed(4) }; },
+      dispose() {},
+    }));
+    combBridge.init({ scene: 'sanctum_corridor' });
+    for (let i = 0; i < 24; i += 1) combLast = combBridge.update(1 / 60);
+    const st = combLast.results.darkchoco3d_corridor_stage;
+    combGolem.position.x = COMB_GOLEM_X + st.kbX;
+    combScene.add(new THREE.HemisphereLight(0x9fb4e0, 0x1a1612, 0.34));
+    const key = new THREE.DirectionalLight(0xffe0b8, 0.85); key.position.set(-5.0, 6.5, 3.6); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = -7; key.shadow.camera.right = 7; key.shadow.camera.top = 7; key.shadow.camera.bottom = -4; key.shadow.camera.near = 0.5; key.shadow.camera.far = 30;
+    combScene.add(key);
+    const rimL = new THREE.DirectionalLight(0x88a6e6, 0.26); rimL.position.set(4.5, 3.0, 5.0); combScene.add(rimL);
+    combDust.seek(0.4); // 24프레임 × 1/60 = 0.4 (블록이 이미 update 했으므로 시계 일치)
+  }
+  const combCam = new THREE.PerspectiveCamera(36, 960 / 540, 0.1, 90);
+  combCam.position.set(0.1, 2.7, 7.8); combCam.lookAt(0.0, 1.65, -1.0);
+  function renderCombined() { renderView(960, 540, 960, 540, combScene, combCam, 0x070911); }
+  const COMB_ROIS = {};
+  {
+    const spec = CELL_SPECS.combined;
+    const r = worldRectIn(combCam, spec.w, spec.h, [COMB_GOLEM_X - 0.6, COMB_GOLEM_X + 2.0], [0.0, 2.5], [0.5, 1.6]);
+    COMB_ROIS.golem = { x: clamp(Math.round(r.x), 480, spec.w - 200), y: clamp(Math.round(r.y), 100, spec.h - 260), w: clamp(Math.round(r.w), 180, 360), h: clamp(Math.round(r.h), 220, 380) };
+    COMB_ROIS.golem.x = Math.min(COMB_ROIS.golem.x, spec.w - COMB_ROIS.golem.w - 8);
+    COMB_ROIS.golem.y = Math.min(COMB_ROIS.golem.y, spec.h - COMB_ROIS.golem.h - 10);
+    const s = worldRectIn(combCam, spec.w, spec.h, [-3.1, -1.1], [0.6, 4.8], [-2.2, -0.3]);
+    COMB_ROIS.shaft = { x: clamp(Math.round(s.x), 8, 470), y: clamp(Math.round(s.y), 96, spec.h - 240), w: clamp(Math.round(s.w), 180, 420), h: clamp(Math.round(s.h), 200, 380) };
+    COMB_ROIS.shaft.y = Math.min(COMB_ROIS.shaft.y, spec.h - COMB_ROIS.shaft.h - 10);
+    mkTag('tag-c-note', 'n', '성소 빛줄기+먼지 · 기사의 일격(10프레임째) · 브리지 24프레임', spec.x + 16, spec.y + 96);
+  }
+
+  /* ════════════ renderAll ════════════ */
+  function renderAll() {
+    renderDust();
+    renderHit();
+    renderBridge();
+    renderCombined();
+  }
+  renderAll();
+  captureAll();
+
+  /* ════════════ 정보 수집 ════════════ */
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+  };
+  {
+    const c = CELL_SPECS.dust;
+    info.cells.dust = {
+      full: statsIn(c, 0, 0, 960, 540),
+      rightShaft: { roi: DUST_ROIS.rightShaft, stats: statsIn(c, DUST_ROIS.rightShaft.x, DUST_ROIS.rightShaft.y, DUST_ROIS.rightShaft.w, DUST_ROIS.rightShaft.h) },
+      leftWindow: { roi: DUST_ROIS.leftWindow, stats: statsIn(c, DUST_ROIS.leftWindow.x, DUST_ROIS.leftWindow.y, DUST_ROIS.leftWindow.w, DUST_ROIS.leftWindow.h) },
+      sanctuary: { state: dustSanctuary.getState(), stats: dustSanctuary.getStats() },
+      torch: { state: dustTorch.getState(), stats: dustTorch.getStats() },
+      matKeys: {
+        shaft: dustShaftMesh.material.isShaderMaterial === true && dustShaftMesh.material.uniforms.uDustTime === dustSanctuary.uTime,
+        mote: dustMotePoints.material.isShaderMaterial === true && dustMotePoints.material.uniforms.uDustTime === dustSanctuary.uTime,
+        torchShaft: dustTorchMesh.material.uniforms.uDustTime === dustTorch.uTime,
+        torchMote: dustTorchPoints.material.uniforms.uDustTime === dustTorch.uTime,
+      },
+    };
+  }
+  {
+    const c = CELL_SPECS.hitfeel;
+    info.cells.hitfeel = {
+      full: statsIn(c, 0, 0, 960, 540),
+      target: { roi: HIT_ROIS.target, stats: statsIn(c, HIT_ROIS.target.x, HIT_ROIS.target.y, HIT_ROIS.target.w, HIT_ROIS.target.h) },
+      control: { roi: HIT_ROIS.control, stats: statsIn(c, HIT_ROIS.control.x, HIT_ROIS.control.y, HIT_ROIS.control.w, HIT_ROIS.control.h) },
+      hit: { hitStopMs: hitResult.hitStopMs, displacement: hitResult.knockback.displacement, snap: { hitStopScale: hitSnap.hitStopScale, hitStopRemainingMs: hitSnap.hitStopRemainingMs, flashIntensity: hitSnap.flashIntensity, kbX: hitSnap.knockbacks.golem.x } },
+      state: feelCell.getState(), stats: feelCell.getStats(),
+      matKeys: { target: cacheKeyHasMarker(HIT_MATS.target, 'v49_rim_flash_v1'), control: cacheKeyHasMarker(HIT_MATS.ctrl, 'v49_rim_flash_v1') },
+    };
+  }
+  {
+    const c = CELL_SPECS.bridge;
+    info.cells.bridge = {
+      full: statsIn(c, 0, 0, 960, 540),
+      pod: { roi: BRIDGE_ROIS.pod, stats: statsIn(c, BRIDGE_ROIS.pod.x, BRIDGE_ROIS.pod.y, BRIDGE_ROIS.pod.w, BRIDGE_ROIS.pod.h) },
+      factory: { roi: BRIDGE_ROIS.factory, stats: statsIn(c, BRIDGE_ROIS.factory.x, BRIDGE_ROIS.factory.y, BRIDGE_ROIS.factory.w, BRIDGE_ROIS.factory.h) },
+      frame: bridgeLast.frame, results: bridgeLast.results, ran: bridgeLast.ran, errors: bridgeLast.errors,
+      state: bridgeCell.getState(), stats: bridgeCell.getStats(),
+      bridgeId: bridgeCell.MODULE_ID, bridgeVersion: bridgeCell.MODULE_VERSION, bridgeKind: bridgeCell.kind,
+    };
+  }
+  {
+    const c = CELL_SPECS.combined;
+    const st = combLast.results.darkchoco3d_corridor_stage; const muse = combLast.results.darkmuse_block_pulse;
+    info.cells.combined = {
+      full: statsIn(c, 0, 0, 960, 540),
+      golem: { roi: COMB_ROIS.golem, stats: statsIn(c, COMB_ROIS.golem.x, COMB_ROIS.golem.y, COMB_ROIS.golem.w, COMB_ROIS.golem.h) },
+      shaft: { roi: COMB_ROIS.shaft, stats: statsIn(c, COMB_ROIS.shaft.x, COMB_ROIS.shaft.y, COMB_ROIS.shaft.w, COMB_ROIS.shaft.h) },
+      frame: combLast.frame, results: combLast.results, ran: combLast.ran, errors: combLast.errors,
+      stage: { tick: st.tick, hitStopMs: st.hitStopMs, scale: st.scale, flash: st.flash, kbX: st.kbX, dustTime: st.dustTime },
+      muse: { blockId: muse.blockId, energy: muse.energy },
+      state: combBridge.getState(), stats: combBridge.getStats(),
+      dustState: combDust.getState(), dustStats: combDust.getStats(),
+      feelState: combFeel.getState(), feelStats: combFeel.getStats(),
+      matKeys: { golem: cacheKeyHasMarker(COMB_MATS.golem, 'v49_rim_flash_v1'), knight: cacheKeyHasMarker(COMB_MATS.knight, 'v49_rim_flash_v1'), wall: cacheKeyHasMarker(COMB_MATS.wall, 'v49_rim_flash_v1') },
+    };
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeDust = function probeDust() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.dust;
+    const r = DUST_ROIS.rightShaft; const lr = DUST_ROIS.leftWindow;
+    const onPx = grabROI(c, r.x, r.y, r.w, r.h);
+    const onStats = statsIn(c, r.x, r.y, r.w, r.h);
+    const onCov48 = coverageIn(c, r.x, r.y, r.w, r.h, 48);
+    const onCov70 = coverageIn(c, r.x, r.y, r.w, r.h, 70);
+    const leftOnPx = grabROI(c, lr.x, lr.y, lr.w, lr.h);
+    const leftStats = statsIn(c, lr.x, lr.y, lr.w, lr.h);
+    // V49 꺼짐 (두 매니저 모두)
+    dustSanctuary.setEnabled(false); dustTorch.setEnabled(false);
+    renderDust(); captureAll();
+    const offPx = grabROI(c, r.x, r.y, r.w, r.h);
+    const offStats = statsIn(c, r.x, r.y, r.w, r.h);
+    const offCov48 = coverageIn(c, r.x, r.y, r.w, r.h, 48);
+    const offDiff = diffPixels(onPx, offPx);
+    const leftDiff = diffPixels(leftOnPx, grabROI(c, lr.x, lr.y, lr.w, lr.h));
+    dustSanctuary.setEnabled(true); dustTorch.setEnabled(true);
+    // 시간 모션 (빛줄기 흐름 + 먼지 입자 이동)
+    dustSanctuary.seek(0.85 + 0.75); dustTorch.seek(0.85 + 0.75);
+    renderDust(); captureAll();
+    const motionDiff = diffPixels(onPx, grabROI(c, r.x, r.y, r.w, r.h));
+    dustSanctuary.seek(0.85); dustTorch.seek(0.85);
+    // 프리셋 교체: sanctuary → dungeonTorch → ceilingCrack
+    dustSanctuary.setPreset('dungeonTorch'); renderDust(); captureAll();
+    const presetTorchDiff = diffPixels(onPx, grabROI(c, r.x, r.y, r.w, r.h));
+    dustSanctuary.setPreset('ceilingCrack'); renderDust(); captureAll();
+    const presetCrackDiff = diffPixels(onPx, grabROI(c, r.x, r.y, r.w, r.h));
+    dustSanctuary.setPreset('sanctuary');
+    // 엣지 vs 중앙 밝기 (ROI 안 세로 띠)
+    renderDust(); captureAll();
+    const midX = r.x + Math.floor(r.w * 0.46); const midY = r.y + Math.floor(r.h * 0.22); const midW = Math.max(10, Math.floor(r.w * 0.12)); const midH = Math.max(10, Math.floor(r.h * 0.5));
+    const edgeW = Math.max(6, Math.floor(r.w * 0.05));
+    const centerStrip = statsIn(c, midX, midY, midW, midH);
+    const edgeL = statsIn(c, r.x, midY, edgeW, midH);
+    const edgeR = statsIn(c, r.x + r.w - edgeW, midY, edgeW, midH);
+    const topStrip = statsIn(c, midX, r.y, midW, Math.max(6, Math.floor(r.h * 0.06)));
+    const botStrip = statsIn(c, midX, r.y + r.h - Math.max(6, Math.floor(r.h * 0.08)), midW, Math.max(6, Math.floor(r.h * 0.08)));
+    renderAll(); captureAll();
+    // CPU 미러 grid
+    const opt = V49.normalizeDustOptions({ preset: 'sanctuary' });
+    const grid = { max: 0, centerMean: 0, cn: 0, edgeMean: 0, en: 0, topMean: 0, tn: 0, botMean: 0, bn: 0 };
+    for (let gy = 0; gy < 20; gy += 1) for (let gx = 0; gx < 16; gx += 1) {
+      const uu = (gx + 0.5) / 16; const vv = (gy + 0.5) / 20;
+      const a = V49.dustShaftAlphaCPU(uu, vv, 0.85, opt).alpha;
+      grid.max = Math.max(grid.max, a);
+      if (Math.abs(uu - 0.5) < 0.14 && vv > 0.15 && vv < 0.55) { grid.centerMean += a; grid.cn += 1; }
+      if (uu < 0.05 || uu > 0.95) { grid.edgeMean += a; grid.en += 1; }
+      if (vv < 0.03) { grid.topMean += a; grid.tn += 1; }
+      if (vv > 0.97) { grid.botMean += a; grid.bn += 1; }
+    }
+    const moteCpu = V49.dustMoteCPU([1.95, 2.0, -0.5], 0.3, 0.6, 0.85, opt);
+    return {
+      onStats, offStats, leftStats, onCov48, offCov48, onCov70, offDiff, leftDiff, motionDiff, presetTorchDiff, presetCrackDiff,
+      centerStrip, edgeL, edgeR, topStrip, botStrip,
+      cpu: { gridMax: +grid.max.toFixed(4), centerMean: +(grid.centerMean / Math.max(1, grid.cn)).toFixed(4), edgeMean: +(grid.edgeMean / Math.max(1, grid.en)).toFixed(4),
+        topMean: +(grid.topMean / Math.max(1, grid.tn)).toFixed(4), botMean: +(grid.botMean / Math.max(1, grid.bn)).toFixed(4),
+        mote: { cyc: +moteCpu.cyc.toFixed(3), gate: +moteCpu.gate.toFixed(3), alpha: +moteCpu.alpha.toFixed(3), size: +moteCpu.size.toFixed(2) } },
+      state: dustSanctuary.getState(), stateTorch: dustTorch.getState(), stats: dustSanctuary.getStats(), statsTorch: dustTorch.getStats(),
+    };
+  };
+  V.probeHitFeel = function probeHitFeel() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.hitfeel; const r = HIT_ROIS.target;
+    const onPx = grabROI(c, r.x, r.y, r.w, r.h);
+    const onStats = statsIn(c, r.x, r.y, r.w, r.h);
+    const ctrlStats = statsIn(c, HIT_ROIS.control.x, HIT_ROIS.control.y, HIT_ROIS.control.w, HIT_ROIS.control.h);
+    // 림 플래시 끔 (uniform 세기·enabled 만 0)
+    const saveY = feelCell.uniforms.uRimFlashA.value.y; const saveZ = feelCell.uniforms.uRimFlashA.value.z;
+    feelCell.uniforms.uRimFlashA.value.y = 0; feelCell.uniforms.uRimFlashA.value.z = 0;
+    renderHit(); captureAll();
+    const noFlashPx = grabROI(c, r.x, r.y, r.w, r.h);
+    const noFlashStats = statsIn(c, r.x, r.y, r.w, r.h);
+    const flashDiff = diffPixels(onPx, noFlashPx);
+    feelCell.uniforms.uRimFlashA.value.y = saveY; feelCell.uniforms.uRimFlashA.value.z = saveZ;
+    // 넉백 변위 끔 (고렘을 원래 자리로)
+    const saveX = hitGolem.position.x; hitGolem.position.x = HIT_BASE_X;
+    renderHit(); captureAll();
+    const noKbPx = grabROI(c, r.x, r.y, r.w, r.h);
+    const kbDiff = diffPixels(onPx, noKbPx);
+    hitGolem.position.x = saveX;
+    renderHit(); captureAll();
+    // CPU 트레이스 검증
+    const frozenFrames = HIT_TRACE.filter((p) => p.t > 0 && p.t <= 0.12 && p.scale === 0).length;
+    const partial = HIT_TRACE.find((p) => p.t > 0 && p.scale > 0 && p.scale < 1);
+    const peakKb = Math.max.apply(null, HIT_TRACE.map((p) => p.kb));
+    const tPeak = (HIT_TRACE.find((p) => p.kb === peakKb) || {}).t;
+    const at020 = HIT_TRACE[20]; const at040 = HIT_TRACE[40]; const at070 = HIT_TRACE[70];
+    renderAll(); captureAll();
+    return {
+      onStats, noFlashStats, ctrlStats, flashDiff, kbDiff,
+      hit: { hitStopMs: hitResult.hitStopMs, displacement: +hitResult.knockback.displacement.toFixed(3), kbAt020: +hitSnap.knockbacks.golem.x.toFixed(3), scaleAt020: hitSnap.hitStopScale, flashAt020: +hitSnap.flashIntensity.toFixed(3) },
+      cpu: { frozenFrames, partialScale: partial ? +partial.scale.toFixed(3) : -1, partialAt: partial ? partial.t : -1, peakKb: +peakKb.toFixed(3), tPeak, at020: { scale: at020.scale, flash: at020.flash, kb: at020.kb }, at040: { scale: at040.scale, flash: at040.flash, kb: at040.kb }, at070: { scale: at070.scale, flash: at070.flash, kb: at070.kb } },
+      state: feelCell.getState(), stats: feelCell.getStats(),
+    };
+  };
+  V.probeBridge = function probeBridge() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.bridge;
+    const podOn = grabROI(c, BRIDGE_ROIS.pod.x, BRIDGE_ROIS.pod.y, BRIDGE_ROIS.pod.w, BRIDGE_ROIS.pod.h);
+    const facOn = grabROI(c, BRIDGE_ROIS.factory.x, BRIDGE_ROIS.factory.y, BRIDGE_ROIS.factory.w, BRIDGE_ROIS.factory.h);
+    // 결정론: 같은 정의로 새 브리지 2개 → 24프레임 완전 동일
+    function mkSeqBridge() {
+      const b = V49.createMuseBlockBridge({ seed: 5 });
+      b.register(V49.defineBridgeBlock({ MODULE_ID: 'darkchoco3d_stage', MODULE_VERSION: '1.0.0', kind: 'lifecycle', init() { return { tick: 0, phase: 0, energy: 0, dustTime: 0 }; },
+        update(dt, st) { st.tick += 1; st.phase = +(st.phase + dt * 2.6).toFixed(6); st.energy = +(0.5 + 0.5 * Math.sin(st.phase)).toFixed(4); st.dustTime = +(st.dustTime + dt).toFixed(4); return st; }, dispose() {} }));
+      b.register(V49.defineBridgeBlock({ MODULE_ID: 'darkmuse_block_factory', MODULE_VERSION: '49.2.0', kind: 'pure', init() {},
+        update(dt, snap) { const bars = []; for (let i = 0; i < 12; i += 1) bars.push(+(0.25 + 0.75 * (0.5 + 0.5 * Math.sin(snap.frame * 0.33 + i * 0.71 + snap.seed))).toFixed(4)); return { blockId: snap.frame % 4, step: snap.frame, energy: +(0.5 + 0.5 * Math.sin(snap.frame * 0.4 + snap.seed)).toFixed(4), bars }; }, dispose() {} }));
+      b.init({ scene: 'bridge_stage' });
+      const frames = []; for (let i = 0; i < 24; i += 1) frames.push(JSON.stringify(b.update(1 / 60)));
+      b.dispose();
+      return frames;
+    }
+    const seqA = mkSeqBridge(); const seqB = mkSeqBridge();
+    const deterministic = seqA.length === 24 && seqA.every((s, i) => s === seqB[i]);
+    // fail-closed: 던지는 블록은 격리되고 정상 블록은 계속 · dispose 멱등
+    const bf = V49.createMuseBlockBridge();
+    bf.register(V49.defineBridgeBlock({ MODULE_ID: 'throws_block', MODULE_VERSION: '1.0.0', kind: 'pure', init() {}, update() { throw new Error('probe boom'); }, dispose() {} }));
+    bf.register(V49.defineBridgeBlock({ MODULE_ID: 'good_block', MODULE_VERSION: '1.0.0', kind: 'lifecycle', init() { return { n: 0 }; }, update(dt, st) { st.n += 1; return st; }, dispose() {} }));
+    const bfFrame = bf.update(0.016); const bfFrame2 = bf.update(0.016);
+    const bfDispose = bf.dispose(); const bfDispose2 = bf.dispose();
+    const failClosed = { ok: bfFrame.ok === true, goodRan: bfFrame.results.good_block && bfFrame.results.good_block.n === 1 && bfFrame2.results.good_block.n === 2,
+      quarantined: bf.getState().quarantined.length === 1 && bf.getState().quarantined[0] === 'throws_block', errors: bf.getErrors().length === 1 && bf.getErrors()[0].phase === 'update',
+      disposed: bfDispose.disposed === true && bfDispose === bfDispose2, disposedUpdateRefused: bf.update(0.01).ok === false };
+    // 모션: 브리지 6프레임 더 진행 → 시각 갱신
+    for (let i = 0; i < 6; i += 1) bridgeLast = bridgeCell.update(1 / 60);
+    applyBridgeVisuals(bridgeLast);
+    renderBridge(); captureAll();
+    const motionPod = diffPixels(podOn, grabROI(c, BRIDGE_ROIS.pod.x, BRIDGE_ROIS.pod.y, BRIDGE_ROIS.pod.w, BRIDGE_ROIS.pod.h));
+    const motionFac = diffPixels(facOn, grabROI(c, BRIDGE_ROIS.factory.x, BRIDGE_ROIS.factory.y, BRIDGE_ROIS.factory.w, BRIDGE_ROIS.factory.h));
+    renderAll(); captureAll();
+    return { deterministic, failClosed, motionPod, motionFac, frame: bridgeLast.frame, results: bridgeLast.results, ran: bridgeLast.ran, errors: bridgeLast.errors,
+      state: bridgeCell.getState(), stats: bridgeCell.getStats(), bridgeId: bridgeCell.MODULE_ID, bridgeVersion: bridgeCell.MODULE_VERSION, bridgeKind: bridgeCell.kind };
+  };
+  V.probeCombined = function probeCombined() {
+    V.freeze = true;
+    renderAll(); captureAll();
+    const c = CELL_SPECS.combined;
+    const g = COMB_ROIS.golem; const s = COMB_ROIS.shaft;
+    const golemOn = grabROI(c, g.x, g.y, g.w, g.h);
+    const shaftOn = grabROI(c, s.x, s.y, s.w, s.h);
+    // 성소 빛줄기 OFF
+    combDust.setEnabled(false); renderCombined(); captureAll();
+    const shaftDustOff = diffPixels(shaftOn, grabROI(c, s.x, s.y, s.w, s.h));
+    combDust.setEnabled(true);
+    // 림 플래시 OFF
+    const sy = combFeel.uniforms.uRimFlashA.value.y; const sz = combFeel.uniforms.uRimFlashA.value.z;
+    combFeel.uniforms.uRimFlashA.value.y = 0; combFeel.uniforms.uRimFlashA.value.z = 0;
+    renderCombined(); captureAll();
+    const golemFlashOff = diffPixels(golemOn, grabROI(c, g.x, g.y, g.w, g.h));
+    combFeel.uniforms.uRimFlashA.value.y = sy; combFeel.uniforms.uRimFlashA.value.z = sz;
+    // 넉백 OFF
+    const sx = combGolem.position.x; combGolem.position.x = COMB_GOLEM_X;
+    renderCombined(); captureAll();
+    const golemKbOff = diffPixels(golemOn, grabROI(c, g.x, g.y, g.w, g.h));
+    combGolem.position.x = sx;
+    renderAll(); captureAll();
+    const st = combLast.results.darkchoco3d_corridor_stage; const muse = combLast.results.darkmuse_block_pulse;
+    return {
+      shaftDustOff, golemFlashOff, golemKbOff,
+      frame: combLast.frame, ran: combLast.ran, errors: combLast.errors,
+      stage: { tick: st.tick, hitStopMs: st.hitStopMs, scale: st.scale, flash: st.flash, kbX: st.kbX, dustTime: st.dustTime },
+      muse: { blockId: muse.blockId, energy: muse.energy },
+      states: {
+        bridge: { initialized: combBridge.getState().initialized, disposed: combBridge.getState().disposed, frame: combBridge.getState().frame, active: combBridge.getState().active, errors: combBridge.getState().errors },
+        dust: { enabled: combDust.getState().enabled, time: combDust.getState().time },
+        feel: { enabled: combFeel.getState().enabled, targets: combFeel.getState().targets, flashRemainingSec: combFeel.getState().flashRemainingSec },
+      },
+      stats: { bridge: combBridge.getStats(), dust: combDust.getStats(), feel: combFeel.getStats() },
+    };
+  };
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    const push = (kind, h) => {
+      const r = h.dispose(); const r2 = h.dispose();
+      out.reports.push({ kind, report: r, same: r === r2 });
+      if (r2 !== r) out.secondIdentical = false;
+      if (!r || r.disposed !== true) out.allDisposed = false;
+    };
+    push('combined_bridge', combBridge);
+    push('combined_dust', combDust);
+    push('combined_feel', combFeel);
+    push('bridge_cell', bridgeCell);
+    push('feel_cell', feelCell);
+    push('dust_sanctuary', dustSanctuary);
+    push('dust_torch', dustTorch);
+    out.allRestored = HeatRestore();
+    out.dustDisabled = dustSanctuary.getState().enabled === false && dustTorch.getState().enabled === false && combDust.getState().enabled === false && bridgeDust.getState().enabled === false;
+    out.feelDisabled = feelCell.getState().enabled === false && combFeel.getState().enabled === false;
+    out.bridgeDisposed = bridgeCell.getState().disposed === true && combBridge.getState().disposed === true;
+    return out;
+  };
+  function HeatRestore() {
+    return noMarker(HIT_MATS.target) && noMarker(COMB_MATS.golem) && noMarker(HIT_MATS.ctrl) && noMarker(COMB_MATS.knight) && noMarker(COMB_MATS.wall);
+  }
+  V.renderAll = renderAll;
+  V._debug = { renderer, dustSanctuary, dustTorch, feelCell, bridgeCell, combBridge, combDust, combFeel, DUST_ROIS, HIT_ROIS, BRIDGE_ROIS, COMB_ROIS, CELL_SPECS, statsIn, diffPixels, captureAll, grabROI };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) renderAll();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
