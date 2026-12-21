@@ -1,4 +1,4 @@
-// Dark Muse Engine v4.1.0 — common verification layer (v49 naming per
+// Dark Muse Engine v4.1.1 — common verification layer (v49 naming per
 // DarkChoco integration spec). Single shared approval/verification logic
 // for the knowledge and unified engines (AstraGPT item 3): latest-record
 // judgement independent of input order, per-reviewer separate approvals,
@@ -8,7 +8,7 @@
 // finalPass is always false here; final approval authority lives in the
 // external trusted lookup injected via deps. No auto-merge, no approval
 // bypass, no self-approval.
-export const ENGINE_VERSION = '4.1.0';
+export const ENGINE_VERSION = '4.1.1';
 export const MODULE_ID = 'dark_muse_verification';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -26,6 +26,8 @@ export const COMMON_VERIFICATION_CONTRACT = Object.freeze({
   rules: Object.freeze([
     'latest-record-by-timestamp-then-comment-id',
     'per-reviewer-separate-approval-records',
+    'exact-reviewer-identifier-only',
+    'required-test-ids-latest-full-pass',
     'latest-test-full-pass-required',
     'revocation-and-changes-requested-block',
     'bridge-and-device-records-same-trust-scheme',
@@ -34,36 +36,46 @@ export const COMMON_VERIFICATION_CONTRACT = Object.freeze({
 });
 
 const REVIEWER_GROUPS = Object.freeze(['DOT', 'ASTRA']);
+// Exact identifiers only: substring matches (NOTDOT, NOTASTRA, DOT+ASTRA)
+// are never reviewers. Authenticated account binding is the trusted
+// lookup's job; here the declared identifier must match exactly.
+const REVIEWER_IDS = Object.freeze({ DOT: 'DOT', ASTRA: 'ASTRA', 'ASTRA GPT': 'ASTRA' });
 const DECISIONS = Object.freeze(['approved', 'changes-requested', 'revoked', 'opposed']);
 const RECORD_KINDS = Object.freeze(['approval', 'test', 'bridge', 'device', 'integration']);
 const SHA_RE = /^[0-9a-f]{40}$/;
 
 function isPlainRecord(v) {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
-  const proto = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
+  try {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+    const proto = Object.getPrototypeOf(v);
+    return proto === Object.prototype || proto === null;
+  } catch { return false; } // hostile Proxy traps never throw out
 }
 // Descriptor snapshot: never executes getters, rejects accessor props.
 function snapshot(obj, keys) {
-  if (!isPlainRecord(obj)) return null;
-  const out = {};
-  for (const k of keys) {
-    const d = Object.getOwnPropertyDescriptor(obj, k);
-    if (!d) { out[k] = undefined; continue; }
-    if (!('value' in d)) return null;
-    out[k] = d.value;
-  }
-  return out;
+  try {
+    if (!isPlainRecord(obj)) return null;
+    const out = {};
+    for (const k of keys) {
+      const d = Object.getOwnPropertyDescriptor(obj, k);
+      if (!d) { out[k] = undefined; continue; }
+      if (!('value' in d)) return null;
+      out[k] = d.value;
+    }
+    return out;
+  } catch { return null; }
 }
 function snapshotArray(arr, max) {
-  if (!Array.isArray(arr) || arr.length > max) return null;
-  const out = [];
-  for (let i = 0; i < arr.length; i++) {
-    const d = Object.getOwnPropertyDescriptor(arr, String(i));
-    if (!d || !('value' in d)) return null; // sparse / accessor rejected
-    out.push(d.value);
-  }
-  return out;
+  try {
+    if (!Array.isArray(arr) || arr.length > max) return null;
+    const out = [];
+    for (let i = 0; i < arr.length; i++) {
+      const d = Object.getOwnPropertyDescriptor(arr, String(i));
+      if (!d || !('value' in d)) return null; // sparse / accessor rejected
+      out.push(d.value);
+    }
+    return out;
+  } catch { return null; }
 }
 function okText(v) {
   return typeof v === 'string' && v.length > 0 && v.length <= LIMITS.textChars;
@@ -76,7 +88,7 @@ const fail = (reason) => Object.freeze({ ok: false, reason, finalPass: false, me
 // Normalize one verification record; returns null when malformed.
 function normalizeRecord(raw) {
   const r = snapshot(raw, ['kind', 'commentId', 'pr', 'commit', 'reviewer',
-    'decision', 'status', 'total', 'passed', 'at']);
+    'decision', 'status', 'total', 'passed', 'at', 'testId']);
   if (!r) return null;
   if (!RECORD_KINDS.includes(r.kind)) return null;
   if (!okInt(r.commentId, 1) || !okInt(r.pr, 1)) return null;
@@ -85,17 +97,19 @@ function normalizeRecord(raw) {
   const base = { kind: r.kind, commentId: r.commentId, pr: r.pr, commit: r.commit, at: r.at };
   if (r.kind === 'approval') {
     if (!okText(r.reviewer)) return null;
-    // One record = one reviewer: a name containing both groups is forgery.
-    const upper = r.reviewer.toUpperCase();
-    const groups = REVIEWER_GROUPS.filter((g) => upper.includes(g));
-    if (groups.length !== 1) return null;
+    // Exact identifier only (trim + collapse spaces + case-fold):
+    // NOTDOT / NOTASTRA / DOT+ASTRA are not reviewers.
+    const normalized = r.reviewer.trim().replace(/\s+/g, ' ').toUpperCase();
+    const group = REVIEWER_IDS[normalized];
+    if (!group) return null;
     if (!DECISIONS.includes(r.decision)) return null;
-    return Object.freeze({ ...base, reviewer: r.reviewer, group: groups[0], decision: r.decision });
+    return Object.freeze({ ...base, reviewer: normalized, group, decision: r.decision });
   }
   if (r.kind === 'test') {
+    if (!okText(r.testId)) return null; // every suite has a unique id
     if (!okInt(r.total, 0) || !okInt(r.passed, 0) || r.passed > r.total) return null;
     if (r.status !== 'pass' && r.status !== 'fail') return null;
-    return Object.freeze({ ...base, total: r.total, passed: r.passed, status: r.status });
+    return Object.freeze({ ...base, testId: r.testId, total: r.total, passed: r.passed, status: r.status });
   }
   // bridge / device / integration verification records
   if (r.status !== 'pass' && r.status !== 'fail') return null;
@@ -114,7 +128,7 @@ function latest(records) {
 // Internal consistency evaluation shared by knowledge/unified engines.
 // input: { pr, commit, records } — records are claims; consistency only.
 export function evaluateCommonVerification(input) {
-  const inp = snapshot(input, ['pr', 'commit', 'records']);
+  const inp = snapshot(input, ['pr', 'commit', 'records', 'requiredTestIds']);
   if (!inp || !okInt(inp.pr, 1)) return fail('invalid-input');
   if (typeof inp.commit !== 'string' || !SHA_RE.test(inp.commit)) return fail('invalid-commit');
   const rawRecords = snapshotArray(inp.records, LIMITS.records);
@@ -137,11 +151,21 @@ export function evaluateCommonVerification(input) {
     if (!last) reasons.push(`missing-approval-${group.toLowerCase()}`);
     else if (last.decision !== 'approved') reasons.push(`approval-blocked-${group.toLowerCase()}`);
   }
-  // Latest test record must be a full pass (status and counts).
-  const lastTest = latest(records.filter((r) => r.kind === 'test'));
-  if (!lastTest) reasons.push('missing-test-record');
-  else if (lastTest.status !== 'pass' || lastTest.total === 0 || lastTest.passed !== lastTest.total) {
-    reasons.push('latest-test-not-full-pass');
+  // Every required test id's latest record must be a full pass. A later
+  // unrelated 1/1 suite never covers a required suite's 24/25 failure.
+  const requiredRaw = snapshotArray(inp.requiredTestIds, LIMITS.elements);
+  if (!requiredRaw || requiredRaw.length === 0
+    || requiredRaw.some((id) => !okText(id))
+    || new Set(requiredRaw).size !== requiredRaw.length) {
+    reasons.push('missing-required-test-ids');
+  } else {
+    for (const id of requiredRaw) {
+      const last = latest(records.filter((r) => r.kind === 'test' && r.testId === id));
+      if (!last) reasons.push(`missing-required-test-${id}`);
+      else if (last.status !== 'pass' || last.total === 0 || last.passed !== last.total) {
+        reasons.push(`required-test-not-full-pass-${id}`);
+      }
+    }
   }
   // Bridge / device / integration: same trust scheme, latest record pass.
   for (const kind of ['bridge', 'device', 'integration']) {
@@ -175,12 +199,15 @@ export function evaluateFinalApproval(input, deps) {
   } catch {
     return fail('trusted-lookup-failed');
   }
-  if (!fetched || typeof fetched === 'object' && typeof fetched.then === 'function') {
-    return fail('trusted-lookup-async-use-async-entry');
-  }
-  const inp = snapshot(input, ['pr', 'commit']);
+  let thenable = false;
+  try {
+    thenable = !!fetched && (typeof fetched === 'object' || typeof fetched === 'function')
+      && typeof fetched.then === 'function';
+  } catch { return fail('trusted-lookup-failed'); }
+  if (thenable) return fail('trusted-lookup-async-use-async-entry');
+  const inp = snapshot(input, ['pr', 'commit', 'requiredTestIds']);
   if (!inp) return fail('invalid-input');
-  const result = evaluateCommonVerification({ pr: inp.pr, commit: inp.commit, records: fetched });
+  const result = evaluateCommonVerification({ pr: inp.pr, commit: inp.commit, records: fetched, requiredTestIds: inp.requiredTestIds });
   if (!result.ok) return result;
   if (!result.consistent) {
     return Object.freeze({ ...result, finalPass: false, mergeAllowed: false });
@@ -199,9 +226,9 @@ export async function evaluateFinalApprovalAsync(input, deps) {
   } catch {
     return fail('trusted-lookup-failed');
   }
-  const inp = snapshot(input, ['pr', 'commit']);
+  const inp = snapshot(input, ['pr', 'commit', 'requiredTestIds']);
   if (!inp) return fail('invalid-input');
-  const result = evaluateCommonVerification({ pr: inp.pr, commit: inp.commit, records: fetched });
+  const result = evaluateCommonVerification({ pr: inp.pr, commit: inp.commit, records: fetched, requiredTestIds: inp.requiredTestIds });
   if (!result.ok) return result;
   if (!result.consistent) {
     return Object.freeze({ ...result, finalPass: false, mergeAllowed: false });

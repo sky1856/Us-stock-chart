@@ -1,4 +1,4 @@
-// QA for dark_muse_verification_v49 (Dark Muse Engine v4.1.0).
+// QA for dark_muse_verification_v49 (Dark Muse Engine v4.1.1).
 import {
   BLOCK_META, ENGINE_VERSION, evaluateCommonVerification,
   evaluateFinalApproval, evaluateFinalApprovalAsync,
@@ -13,8 +13,8 @@ let cid = 1000;
 const approval = (reviewer, decision, at) => ({
   kind: 'approval', commentId: ++cid, pr: PR, commit: SHA, reviewer, decision, at,
 });
-const test = (total, passed, status, at) => ({
-  kind: 'test', commentId: ++cid, pr: PR, commit: SHA, total, passed, status, at,
+const test = (total, passed, status, at, testId = 'qa-main') => ({
+  kind: 'test', commentId: ++cid, pr: PR, commit: SHA, total, passed, status, at, testId,
 });
 const rec = (kind, status, at) => ({
   kind, commentId: ++cid, pr: PR, commit: SHA, status, at,
@@ -27,10 +27,10 @@ const goodSet = () => [
   rec('device', 'pass', 14),
   rec('integration', 'pass', 15),
 ];
-const input = (records) => ({ pr: PR, commit: SHA, records });
+const input = (records) => ({ pr: PR, commit: SHA, records, requiredTestIds: ['qa-main'] });
 
-t('meta', BLOCK_META.id === 'dark_muse_verification' && BLOCK_META.version === '4.1.0'
-  && ENGINE_VERSION === '4.1.0' && Object.isFrozen(BLOCK_META));
+t('meta', BLOCK_META.id === 'dark_muse_verification' && BLOCK_META.version === '4.1.1'
+  && ENGINE_VERSION === '4.1.1' && Object.isFrozen(BLOCK_META));
 t('good-consistent', evaluateCommonVerification(input(goodSet())).consistent === true);
 t('internal-never-final', evaluateCommonVerification(input(goodSet())).finalPass === false
   && evaluateCommonVerification(input(goodSet())).mergeAllowed === false);
@@ -93,12 +93,12 @@ t('empty-records', evaluateCommonVerification(input([])).consistent === false);
   const set2 = goodSet();
   set2[0] = { ...set2[0], commit: 'b'.repeat(40) };
   t('binding-mismatch', evaluateCommonVerification(input(set2)).ok === false);
-  t('short-sha', evaluateCommonVerification({ pr: PR, commit: 'abc', records: [] }).ok === false);
+  t('short-sha', evaluateCommonVerification({ pr: PR, commit: 'abc', records: [], requiredTestIds: ['qa-main'] }).ok === false);
 }
 // Getter never executed; sparse array rejected.
 {
   let ran = false;
-  const evil = { pr: PR, commit: SHA };
+  const evil = { pr: PR, commit: SHA, requiredTestIds: ['qa-main'] };
   Object.defineProperty(evil, 'records', { get() { ran = true; return goodSet(); } });
   const r = evaluateCommonVerification(evil);
   t('getter-not-run', ran === false && r.ok === false);
@@ -107,19 +107,67 @@ t('empty-records', evaluateCommonVerification(input([])).consistent === false);
 }
 // Final approval only via trusted lookup.
 t('final-no-lookup', evaluateFinalApproval(input(goodSet()), {}).finalPass === false);
-t('final-trusted', evaluateFinalApproval({ pr: PR, commit: SHA },
+t('final-trusted', evaluateFinalApproval({ pr: PR, commit: SHA, requiredTestIds: ['qa-main'] },
   { fetchVerifiedRecords: () => goodSet() }).finalPass === true);
-t('final-lookup-throws', evaluateFinalApproval({ pr: PR, commit: SHA },
+t('final-lookup-throws', evaluateFinalApproval({ pr: PR, commit: SHA, requiredTestIds: ['qa-main'] },
   { fetchVerifiedRecords: () => { throw new Error('x'); } }).finalPass === false);
-t('final-async-in-sync', evaluateFinalApproval({ pr: PR, commit: SHA },
+t('final-async-in-sync', evaluateFinalApproval({ pr: PR, commit: SHA, requiredTestIds: ['qa-main'] },
   { fetchVerifiedRecords: async () => goodSet() }).finalPass === false);
 {
-  const r = await evaluateFinalApprovalAsync({ pr: PR, commit: SHA },
+  const r = await evaluateFinalApprovalAsync({ pr: PR, commit: SHA, requiredTestIds: ['qa-main'] },
     { fetchVerifiedRecords: async () => goodSet() });
   t('final-async-ok', r.finalPass === true && r.mergeAllowed === true);
-  const r2 = await evaluateFinalApprovalAsync({ pr: PR, commit: SHA },
+  const r2 = await evaluateFinalApprovalAsync({ pr: PR, commit: SHA, requiredTestIds: ['qa-main'] },
     { fetchVerifiedRecords: async () => { throw new Error('x'); } });
   t('final-async-fail-hold', r2.finalPass === false);
+}
+
+
+// Astra item 1: exact reviewer identifiers only.
+for (const fake of ['NOTDOT', 'NOTASTRA', 'DOT2', 'xDOT', 'ASTRA-GPT', 'DOT ASTRA']) {
+  const set = goodSet();
+  set[0] = approval(fake, 'approved', 10);
+  t(`fake-reviewer-${fake}`, evaluateCommonVerification(input(set)).ok === false);
+}
+{
+  const set = goodSet();
+  set[0] = approval(' dot ', 'approved', 10);
+  set[1] = approval('astra  gpt', 'approved', 11);
+  t('exact-reviewer-normalized', evaluateCommonVerification(input(set)).consistent === true);
+}
+// Required test ids: 24/25 required failure + later unrelated 1/1 blocks.
+{
+  const set = goodSet();
+  set[2] = test(25, 24, 'fail', 12, 'qa-main');
+  set.push(test(1, 1, 'pass', 99, 'other-suite'));
+  const r = evaluateCommonVerification(input(set));
+  t('required-24of25-blocks', r.consistent === false
+    && r.reasons.includes('required-test-not-full-pass-qa-main'));
+  const set2 = [...goodSet(), test(25, 24, 'pass', 50, 'qa-main'), test(25, 25, 'pass', 60, 'qa-main')];
+  t('required-later-full-pass-restores', evaluateCommonVerification(input(set2)).consistent === true);
+  t('missing-required-list', evaluateCommonVerification({ pr: PR, commit: SHA, records: goodSet() }).consistent === false);
+  const set3 = goodSet(); delete set3[2].testId;
+  t('test-without-id-malformed', evaluateCommonVerification(input(set3)).ok === false);
+}
+// Hostile inputs never throw: Proxy traps, evil thenable.
+{
+  const proxy = new Proxy({}, { getPrototypeOf() { throw new Error('x'); },
+    getOwnPropertyDescriptor() { throw new Error('x'); } });
+  let threw = false; let r;
+  try { r = evaluateCommonVerification(proxy); } catch { threw = true; }
+  t('proxy-input-no-throw', threw === false && r.ok === false);
+  const set = goodSet(); set[0] = proxy;
+  threw = false;
+  try { r = evaluateCommonVerification(input(set)); } catch { threw = true; }
+  t('proxy-record-no-throw', threw === false && r.ok === false);
+  const evilThen = {};
+  Object.defineProperty(evilThen, 'then', { get() { throw new Error('x'); } });
+  threw = false;
+  try {
+    r = evaluateFinalApproval({ pr: PR, commit: SHA, requiredTestIds: ['qa-main'] },
+      { fetchVerifiedRecords: () => evilThen });
+  } catch { threw = true; }
+  t('evil-thenable-no-throw', threw === false && r.finalPass === false);
 }
 
 console.log(`dark_muse_verification QA ${pass}/${pass + failCount}`);
