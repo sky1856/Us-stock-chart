@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco_combat_feel_v48 preview — 히트스톱 · 마이크로 쉐이크 · 프레넬 림 · 사망 임펄스 · 머터리얼 캐시</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #020308; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #labels { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.10); border-top: 1px solid rgba(150, 170, 230, 0.10); }
+  .cell .t { position: absolute; left: 12px; top: 8px; color: #eef2ff; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; text-shadow: 0 1px 4px #000, 0 0 10px rgba(0,0,0,0.9); }
+  .cell .s { position: absolute; left: 12px; top: 28px; color: #a5b2cf; font-size: 11.5px; font-weight: 500; line-height: 1.45; white-space: pre-line; text-shadow: 0 1px 4px #000, 0 0 8px rgba(0,0,0,0.9); }
+  .cell.small .t { font-size: 13px; top: 6px; }
+  .cell.small .s { font-size: 10.5px; top: 23px; }
+  .cell .ba { position: absolute; bottom: 10px; color: #8fd3ff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-shadow: 0 1px 4px #000; }
+  .hud { position: absolute; left: 14px; bottom: 14px; padding: 7px 11px; border-radius: 6px; background: rgba(5, 8, 16, 0.72); border: 1px solid rgba(140, 170, 255, 0.28); color: #dfe8ff; font-size: 12px; font-weight: 600; letter-spacing: 0.01em; text-shadow: 0 1px 3px #000; }
+  .hud b { color: #ffd27a; }
+  #foot { position: absolute; right: 14px; bottom: 7px; color: #55607a; font-size: 11px; letter-spacing: 0.02em; text-shadow: 0 1px 3px #000; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.8 — 전투 타격감 · 프레넬 림 · 사망 임펄스 · 머터리얼 캐시 통합 모듈 미리보기 (1920×1080)
+     · 좌상단(1280×720) 히어로: 크리티컬 타격 순간 — 히트스톱(애니/파티클 동결 · 카메라 마이크로 쉐이크 진행)
+       + 피격 적 흰/붉은 프레넬 플래시 + 정예(보라 오라)·빙결(푸른 서리)·여신 축복(금빛) 림
+     · 우상단(640×360) 사망 임펄스: 넉백 슬라이드 + 쓰러짐(토플) + 축소·침강 페이드 중간 프레임
+     · 우중단(640×360) 머터리얼 캐시: 반복 스폰 300회 후 4재질·3지오메트리 인스턴스로 18명 표시
+     · 하단(480×360 × 4) 프레넬 상태 비교: BEFORE(미패치) → AFTER(패치) — hit · frost · blessing · elite
+     실제 three.js r147 WebGL2 + 실제 모듈로 렌더. qa/smoke_darkchoco_combat_feel_v48.py 가 1컷 저장 + 검증 -->
+<div id="labels"></div>
+<script type="module">
+import {
+  MODULE_ID, MODULE_VERSION, FRESNEL_PRESETS, HITSTOP_KIND_MS, KNOCKBACK_DEFAULTS,
+  createCombatFeelCore, createFresnelRimBank, createKnockbackPool, createDeathImpulseSystem, createMaterialCache,
+} from '../src/dungeon/darkchoco_combat_feel_v48.js';
+
+const V = window.__CF48 = {
+  ready: false, error: null, stage: 'boot', frames: 0,
+  checks: [], stats: {}, info: null, glError: -1,
+  moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: (window.THREE && window.THREE.REVISION) || 'none',
+};
+function check(name, ok, detail) {
+  V.checks.push({ name, ok: !!ok, detail: detail === undefined ? '' : String(detail) });
+}
+
+try {
+  const THREE = window.THREE;
+  if (!THREE) throw new Error('THREE global missing (three.min.js r147 load failed)');
+  V.threeRev = THREE.REVISION;
+
+  const W = 1920;
+  const H = 1080;
+  const DT = 1 / 60;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const easeInOutCubic = (s) => { const t = clamp(s, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+  if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+
+  /* ══════════════════════ 렌더러 · 공통 ══════════════════════ */
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  if (THREE.sRGBEncoding !== undefined && 'outputEncoding' in renderer) renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  renderer.autoClear = false;
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+  V.renderer = renderer;
+
+  const labelRoot = document.getElementById('labels');
+  function addCellLabel(rect, title, sub, small) {
+    const d = document.createElement('div');
+    d.className = 'cell' + (small ? ' small' : '');
+    d.style.left = rect.x + 'px'; d.style.top = rect.top + 'px';
+    d.style.width = rect.w + 'px'; d.style.height = rect.h + 'px';
+    const t = document.createElement('div'); t.className = 't'; t.textContent = title;
+    const s = document.createElement('div'); s.className = 's'; s.textContent = sub;
+    d.appendChild(t); d.appendChild(s); labelRoot.appendChild(d);
+    return { cell: d, sub: s };
+  }
+  function assignRect(cell, rect) {
+    cell.x = rect.x; cell.top = rect.top; cell.w = rect.w; cell.h = rect.h;
+    cell.glY = H - (rect.top + rect.h);
+    return cell;
+  }
+
+  /* ══════════════════════ 캐릭터 프록시 빌더 (v47 미리보기와 동일 계열) ══════════════════════ */
+  function buildFighter(opts) {
+    const g = new THREE.Group();
+    const armor = new THREE.MeshStandardMaterial({ color: opts.armor, roughness: 0.50, metalness: 0.30 });
+    const armorDark = new THREE.MeshStandardMaterial({ color: opts.armorDark || 0x3a4152, roughness: 0.55, metalness: 0.26 });
+    const cloth = new THREE.MeshStandardMaterial({ color: opts.cloth || 0x2c3144, roughness: 0.92, metalness: 0.04 });
+    const dark = new THREE.MeshStandardMaterial({ color: opts.dark || 0x23252f, roughness: 0.8, metalness: 0.2 });
+    const skin = new THREE.MeshStandardMaterial({ color: opts.skin || 0x9a7b66, roughness: 0.86, metalness: 0.02 });
+    const hair = new THREE.MeshStandardMaterial({ color: opts.hair || 0x191b24, roughness: 0.92, metalness: 0.04 });
+    const capeMat = new THREE.MeshStandardMaterial({ color: opts.cape || 0x2a334e, roughness: 0.94, metalness: 0.03, side: THREE.DoubleSide });
+    const add = (mesh, x, y, z) => { mesh.position.set(x, y, z); g.add(mesh); return mesh; };
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.225, 0.40, 6, 12), armor), 0, 1.24, 0);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.075, 0.30), dark), 0, 0.96, 0.01);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.17, 0.25), cloth), 0, 0.86, 0);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.26, 0.06), armorDark), 0, 1.32, 0.185);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), armorDark), -0.33, 1.52, 0).scale.set(1.12, 0.82, 1.05);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), armorDark), 0.33, 1.52, 0).scale.set(1.12, 0.82, 1.05);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.12, 8), skin), 0, 1.66, 0);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.142, 18, 14), skin), 0, 1.82, 0.01).scale.set(1, 1.06, 1.02);
+    const hairCap = add(new THREE.Mesh(new THREE.SphereGeometry(0.152, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), hair), 0, 1.84, -0.015);
+    hairCap.scale.set(1.02, 1.06, 1.08);
+    if (opts.helm) {
+      const helm = add(new THREE.Mesh(new THREE.SphereGeometry(0.162, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), armor), 0, 1.85, 0);
+      helm.scale.set(1.0, 1.08, 1.0);
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.038, 0.06), dark), 0, 1.83, 0.135);
+    }
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.28, 4, 8), cloth), -0.37, 1.22, 0.02).rotation.z = 0.12;
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.28, 4, 8), cloth), 0.37, 1.22, 0.02).rotation.z = -0.12;
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 8), skin), -0.42, 0.98, 0.03);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 8), skin), 0.42, 0.98, 0.03);
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.44, 4, 8), cloth), -0.125, 0.50, 0);
+    add(new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.44, 4, 8), cloth), 0.125, 0.50, 0);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.10, 0.27), dark), -0.125, 0.055, 0.055);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.10, 0.27), dark), 0.125, 0.055, 0.055);
+    const cape = add(new THREE.Mesh(new THREE.PlaneGeometry(0.56, 1.12, 1, 3), capeMat), 0, 1.05, -0.225);
+    cape.rotation.x = 0.08;
+    if (opts.blade) {
+      const steel = new THREE.MeshStandardMaterial({ color: 0xe6edf8, roughness: 0.32, metalness: 0.36 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xd9a94a, roughness: 0.38, metalness: 0.40 });
+      const hilt = new THREE.MeshStandardMaterial({ color: 0x2c1c14, roughness: 0.9, metalness: 0.05 });
+      const sw = new THREE.Group();
+      const bl = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.92, 0.022), steel); bl.position.y = 0.50; sw.add(bl);
+      const tp = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.14, 4), steel); tp.position.y = 1.03; tp.rotation.y = Math.PI / 4; sw.add(tp);
+      sw.add(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.07), gold));
+      const gr = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.20, 8), hilt); gr.position.y = -0.14; sw.add(gr);
+      const pm = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 6), gold); pm.position.y = -0.26; sw.add(pm);
+      sw.position.set(0.46, 1.0, 0.14); sw.rotation.x = 1.15; sw.rotation.z = -0.35;
+      g.add(sw);
+    }
+    return g;
+  }
+  function patchGroup(group, bank) {
+    let n = 0;
+    group.traverse((o) => {
+      if (o.isMesh && o.material && o.material.isMeshStandardMaterial && !bank.has(o.material)) {
+        bank.patch(o.material); n += 1;
+      }
+    });
+    return n;
+  }
+
+  /* ══════════════════════ ① 히어로 셀 (1280×720) ══════════════════════ */
+  const HERO_RECT = { x: 0, top: 0, w: 1280, h: 720 };
+  const hero = buildHeroCell();
+
+  function buildHeroCell() {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05070d);
+    scene.fog = new THREE.FogExp2(0x05070d, 0.046);
+    scene.add(new THREE.HemisphereLight(0xa9bdff, 0x1b1510, 0.34));
+    const keyLight = new THREE.DirectionalLight(0xfff0da, 0.92); keyLight.position.set(3.2, 5.5, 4.2); scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x6f8dff, 0.46); rimLight.position.set(-4.5, 3.2, -4.5); scene.add(rimLight);
+    const warmLight = new THREE.DirectionalLight(0xffa864, 0.18); warmLight.position.set(-2.0, 1.6, 5.0); scene.add(warmLight);
+
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(16, 56), new THREE.MeshStandardMaterial({ color: 0x343948, roughness: 0.92, metalness: 0.08 }));
+    floor.rotation.x = -Math.PI / 2; scene.add(floor);
+    const daisMat = new THREE.MeshStandardMaterial({ color: 0x505a6e, roughness: 0.8, metalness: 0.25 });
+    const dais1 = new THREE.Mesh(new THREE.RingGeometry(2.25, 2.38, 56), daisMat); dais1.rotation.x = -Math.PI / 2; dais1.position.y = 0.004; scene.add(dais1);
+    const dais2 = new THREE.Mesh(new THREE.RingGeometry(3.42, 3.50, 56), new THREE.MeshStandardMaterial({ color: 0x3d4454, roughness: 0.85, metalness: 0.2 }));
+    dais2.rotation.x = -Math.PI / 2; dais2.position.y = 0.003; scene.add(dais2);
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x262b37, roughness: 0.95, metalness: 0.05 });
+    const pillarGeo = new THREE.CylinderGeometry(0.34, 0.46, 4.8, 10);
+    [[-3.9, -3.7], [4.0, -4.0], [-5.4, -1.4], [5.5, -1.8]].forEach(([px, pz]) => { const p = new THREE.Mesh(pillarGeo, stoneMat); p.position.set(px, 2.4, pz); scene.add(p); });
+    const rockGeo = new THREE.DodecahedronGeometry(0.42, 0);
+    [[-2.7, -1.2, 0.5], [2.9, -1.8, 0.7], [-1.3, -2.9, 0.55], [1.6, -3.1, 0.9], [4.2, 0.5, 0.4], [-4.3, 0.3, 0.6]].forEach(([rx, rz, rs], i) => {
+      const r = new THREE.Mesh(rockGeo, stoneMat); r.position.set(rx, rs * 0.42, rz); r.scale.setScalar(rs + 0.3); r.rotation.set(i * 0.9, i * 1.3, i * 0.5); scene.add(r);
+    });
+
+    // 뱅크 4종 — 그룹별 독립 uniform 세트(같은 그룹 재질들은 uniform 공유)
+    const banks = {
+      hit: createFresnelRimBank(THREE),
+      elite: createFresnelRimBank(THREE),
+      frost: createFresnelRimBank(THREE),
+      blessing: createFresnelRimBank(THREE),
+    };
+
+    // ── 아군 전사(여신 축복 금빛) ──
+    const warrior = buildFighter({ armor: 0x74839f, armorDark: 0x4a5468, cloth: 0x27314c, hair: 0x1a1d28, cape: 0x1e2740, helm: true });
+    warrior.position.set(-1.06, 0, -0.02); warrior.rotation.y = 0.44; scene.add(warrior);
+    const blessPatched = patchGroup(warrior, banks.blessing);
+    // ── 피격 적(흰/붉은 플래시) ──
+    const enemyA = buildFighter({ armor: 0x5d3c40, armorDark: 0x3d2529, cloth: 0x6b2028, hair: 0x9c322c, skin: 0xb08a72, cape: 0x4a161c, blade: true });
+    const eBase = { x: 0.56, y: 0, z: -0.08 };
+    enemyA.position.set(eBase.x, eBase.y, eBase.z); enemyA.rotation.y = -0.62; scene.add(enemyA);
+    const hitPatched = patchGroup(enemyA, banks.hit);
+    // ── 정예 적(보라 오라) ──
+    const enemyB = buildFighter({ armor: 0x3d3554, armorDark: 0x2a2340, cloth: 0x2a2146, hair: 0x1a1428, skin: 0x9a8298, cape: 0x241a40, helm: true });
+    enemyB.position.set(1.72, 0, -1.42); enemyB.rotation.y = -0.95; enemyB.scale.setScalar(1.16); scene.add(enemyB);
+    const elitePatched = patchGroup(enemyB, banks.elite);
+    // ── 빙결된 적(푸른 서리) ──
+    const enemyC = buildFighter({ armor: 0x3f5a72, armorDark: 0x2c4155, cloth: 0x2c4a63, hair: 0x22384c, skin: 0x8fb4cc, cape: 0x27435c });
+    enemyC.position.set(-0.58, 0, -1.62); enemyC.rotation.y = 0.55; scene.add(enemyC);
+    const frostPatched = patchGroup(enemyC, banks.frost);
+
+    // ── 전사 검 (피벗 = 손) ──
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe9eff8, roughness: 0.34, metalness: 0.32 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd9a94a, roughness: 0.38, metalness: 0.38 });
+    const leatherMat = new THREE.MeshStandardMaterial({ color: 0x2c1c14, roughness: 0.9, metalness: 0.05 });
+    const sword = new THREE.Group();
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.095, 1.05, 0.026), steelMat); blade.position.y = 0.565; sword.add(blade);
+    const tipMesh = new THREE.Mesh(new THREE.ConeGeometry(0.067, 0.18, 4), steelMat); tipMesh.position.y = 1.18; tipMesh.rotation.y = Math.PI / 4; sword.add(tipMesh);
+    sword.add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.05, 0.085), goldMat));
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.25, 10), leatherMat); grip.position.y = -0.16; sword.add(grip);
+    const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), goldMat); pommel.position.y = -0.31; sword.add(pommel);
+    const handMesh = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), leatherMat); handMesh.position.y = -0.09; sword.add(handMesh);
+    const PIVOT = new THREE.Vector3(-0.78, 1.05, 0.30);
+    sword.position.copy(PIVOT);
+    scene.add(sword);
+    const TIP_LOCAL = new THREE.Vector3(0, 1.27, 0);
+    const AXIS_X = new THREE.Vector3(1, 0, 0);
+    const AXIS_Y = new THREE.Vector3(0, 1, 0);
+    const AXIS_Z = new THREE.Vector3(0, 0, 1);
+    const qTilt = new THREE.Quaternion().setFromAxisAngle(AXIS_Y, -0.30);
+    const qSwing = new THREE.Quaternion();
+    const vTip = new THREE.Vector3();
+    function poseSword(phi) {
+      qSwing.setFromAxisAngle(AXIS_Z, phi);
+      sword.quaternion.copy(qTilt).multiply(qSwing);
+      sword.updateMatrixWorld(true);
+    }
+
+    // ── 스윙 타임라인: 바람잡기 → 내려베기 · PHI_IMPACT 에서 피격 ──
+    const SWING_START = 0.14;
+    const SWING_END = 0.64;
+    const PHI_WINDUP = 0.92;
+    const PHI_IMPACT = -1.28;
+    const PHI_END = -1.55;
+    function heroPhi(t) {
+      if (t <= SWING_START) return PHI_WINDUP;
+      if (t >= SWING_END) return PHI_END;
+      return PHI_WINDUP + (PHI_END - PHI_WINDUP) * easeInOutCubic((t - SWING_START) / (SWING_END - SWING_START));
+    }
+    let lo = 0; let hi = 1;
+    for (let i = 0; i < 60; i += 1) {
+      const mid = (lo + hi) / 2;
+      if (heroPhi(SWING_START + mid * (SWING_END - SWING_START)) > PHI_IMPACT) lo = mid; else hi = mid;
+    }
+    const tImpact = SWING_START + ((lo + hi) / 2) * (SWING_END - SWING_START);
+
+    // ── 카메라(쿼터뷰) ──
+    const camera = new THREE.PerspectiveCamera(38, HERO_RECT.w / HERO_RECT.h, 0.1, 80);
+    const camBase = new THREE.Vector3(0.30, 2.28, 5.05);
+    const camLook = new THREE.Vector3(0.22, 1.12, -0.10);
+    camera.position.copy(camBase); camera.lookAt(camLook);
+    const baseQuat = camera.quaternion.clone();
+    const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(baseQuat);
+    const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(baseQuat);
+
+    // ── 타격감 코어 · 넉백 풀 ──
+    const core = createCombatFeelCore();
+    const knockPool = createKnockbackPool({ capacity: 4 });
+    const dx = eBase.x - warrior.position.x; const dz = eBase.z - warrior.position.z;
+    const dl = Math.hypot(dx, dz);
+    const hitDir = { x: dx / dl, y: 0, z: dz / dl };
+    const basis = { right: { x: camRight.x, y: camRight.y, z: camRight.z }, up: { x: camUp.x, y: camUp.y, z: camUp.z } };
+    const kOff = { x: 0, z: 0, active: false };
+    const impactLight = new THREE.PointLight(0xffd0b0, 0, 7.5, 1.4);
+    impactLight.position.set(eBase.x - 0.05, 1.42, eBase.z + 0.35);
+    scene.add(impactLight);
+
+    const log = { triggered: false, tImpactRaw: 0, hitstopRemainingAtTrigger: 0, impactAnim: 0 };
+    const state = { rawT: 0, animT: 0, frozenFrames: 0, camSumDuringFreeze: 0, animSumDuringFreeze: 0, lastStep: null };
+
+    function stepHero(dt) {
+      state.rawT += dt;
+      if (!log.triggered && state.animT >= tImpact) {
+        log.triggered = true;
+        log.tImpactRaw = state.rawT;
+        log.impactAnim = state.animT;
+        const res = core.onHit({ kind: 'crit', dir: hitDir, power: 1.0, basis });
+        log.hitstopRemainingAtTrigger = res.hitstopMs;
+        log.tImpact = res;
+        knockPool.trigger('struck', hitDir, 1.4);
+        banks.hit.triggerHit();
+      }
+      const f = core.step(dt);
+      const p = { animScale: f.animScale, animDt: f.animDt, cameraDt: f.cameraDt, hudDt: f.hudDt, remainingMs: f.remainingMs, hitstopActive: f.hitstopActive, shakeX: f.shakeX, shakeY: f.shakeY, shakeMag: f.shakeMag };
+      state.lastStep = p;
+      state.animT += f.animDt;
+      if (f.hitstopActive) {
+        state.frozenFrames += 1;
+        state.camSumDuringFreeze += f.cameraDt;
+        state.animSumDuringFreeze += f.animDt;
+      }
+      // 애니메이션(포즈·넉백·파티클)은 animDt 로 진행 → 히트스톱 중 동결
+      poseSword(heroPhi(state.animT));
+      knockPool.step(f.animDt);
+      knockPool.getOffset('struck', kOff);
+      enemyA.position.x = eBase.x + kOff.x;
+      enemyA.position.z = eBase.z + kOff.z;
+      // 뱅크 상태: 피격/빙결/축복/정예 — 피격은 animDt(동결 유지), 배경 상태는 raw dt
+      banks.hit.update(f.animDt);
+      banks.frost.update(dt);
+      banks.blessing.update(dt);
+      banks.elite.update(dt);
+      // 카메라: 마이크로 쉐이크는 cameraDt 로 계속 진행(히트스톱에 안 멈춤)
+      camera.position.copy(camBase).addScaledVector(camRight, f.shakeX).addScaledVector(camUp, f.shakeY);
+      camera.quaternion.copy(baseQuat);
+      // 임팩트 섬광
+      if (log.triggered) {
+        const age = Math.max(0, state.rawT - log.tImpactRaw);
+        impactLight.intensity = 3.2 * Math.exp(-age * 14);
+      }
+      return f;
+    }
+
+    // 초기 배경 상태 활성화: 빙결(3s) · 여신 축복(4s) · 정예(무한)
+    banks.frost.setStatus('frost');
+    banks.blessing.setStatus('blessing');
+    banks.elite.setStatus('elite');
+    banks.frost.update(0.4); banks.blessing.update(0.2); banks.elite.update(0.2);
+    poseSword(heroPhi(0));
+
+    return {
+      name: 'hero', scene, camera, bg: scene.background, step: stepHero, banks, core, knockPool,
+      log, state, sword, enemyA, impactLight, hitDir, kOff, tImpact,
+      patched: { hit: hitPatched, elite: elitePatched, frost: frostPatched, blessing: blessPatched },
+      shakeOut: { x: 0, y: 0 },
+      frozenSnap: null,
+    };
+  }
+
+  /* ══════════════════════ ② 사망 임펄스 셀 (640×360) ══════════════════════ */
+  const DEATH_RECT = { x: 1280, top: 0, w: 640, h: 360 };
+  const deathCell = buildDeathCell();
+  function buildDeathCell() {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05070c);
+    scene.fog = new THREE.FogExp2(0x05070c, 0.075);
+    scene.add(new THREE.HemisphereLight(0xb8c8ff, 0x14161e, 0.42));
+    const key = new THREE.DirectionalLight(0xfff1de, 1.15); key.position.set(2.0, 4.2, 3.0); scene.add(key);
+    const rim = new THREE.DirectionalLight(0x7d94ff, 0.55); rim.position.set(-3.0, 1.8, -2.4); scene.add(rim);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(9, 40), new THREE.MeshStandardMaterial({ color: 0x2b303c, roughness: 0.95, metalness: 0.06 }));
+    floor.rotation.x = -Math.PI / 2; scene.add(floor);
+    const grid = new THREE.Mesh(new THREE.RingGeometry(1.34, 1.40, 48), new THREE.MeshStandardMaterial({ color: 0x1a1e28, roughness: 0.9, metalness: 0.1 }));
+    grid.rotation.x = -Math.PI / 2; grid.position.y = 0.003; scene.add(grid);
+
+    const parent = new THREE.Group(); scene.add(parent);
+    const victim = buildFighter({ armor: 0x6a4448, armorDark: 0x472a2e, cloth: 0x6b2028, hair: 0x9c322c, skin: 0xb08a72, cape: 0x4a161c, blade: true });
+    victim.position.set(-0.16, 0, 0.16); victim.rotation.y = -0.55; parent.add(victim);
+    // 시작 위치 표식 (바닥 원)
+    const mark = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.40, 32), new THREE.MeshBasicMaterial({ color: 0x4c5a78, transparent: true, opacity: 0.55 }));
+    mark.rotation.x = -Math.PI / 2; mark.position.set(-0.16, 0.006, 0.16); scene.add(mark);
+
+    const death = createDeathImpulseSystem({ capacity: 4, holdMs: 120, toppleMs: 260, fadeMs: 420, sink: 0.5, speed: 3.4 });
+    death.kill({ group: victim }, { dir: { x: 0.94, y: 0, z: 0.34 }, power: 1.0 });
+    for (let i = 0; i < 18; i += 1) death.step(DT); // 0.30s → hold 120ms + 페이드 180ms 지점
+
+    const camera = new THREE.PerspectiveCamera(40, DEATH_RECT.w / DEATH_RECT.h, 0.1, 50);
+    camera.position.set(0.82, 1.24, 2.95); camera.lookAt(0.82, 0.44, 0.18);
+    return { name: 'death', scene, camera, bg: scene.background, death, victim, parent, mark, step: (dt) => death.step(dt) };
+  }
+
+  /* ══════════════════════ ③ 머터리얼 캐시 셀 (640×360) ══════════════════════ */
+  const CACHE_RECT = { x: 1280, top: 360, w: 640, h: 360 };
+  const cacheCell = buildCacheCell();
+  function buildCacheCell() {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05070c);
+    scene.fog = new THREE.FogExp2(0x05070c, 0.062);
+    scene.add(new THREE.HemisphereLight(0xb8c8ff, 0x14161e, 0.42));
+    const key = new THREE.DirectionalLight(0xfff1de, 1.15); key.position.set(2.4, 4.6, 3.4); scene.add(key);
+    const rim = new THREE.DirectionalLight(0x7d94ff, 0.55); rim.position.set(-3.2, 2.0, -2.6); scene.add(rim);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(10, 40), new THREE.MeshStandardMaterial({ color: 0x242936, roughness: 0.95, metalness: 0.06 }));
+    floor.rotation.x = -Math.PI / 2; scene.add(floor);
+
+    const cache = createMaterialCache(THREE);
+    const matSpecs = [
+      { color: 0x74839f, roughness: 0.50, metalness: 0.30 },
+      { color: 0x9a7b66, roughness: 0.86, metalness: 0.02 },
+      { color: 0x2c3144, roughness: 0.92, metalness: 0.04 },
+      { color: 0xd9a94a, roughness: 0.38, metalness: 0.40 },
+    ];
+    const geoSpecs = [
+      { type: 'CapsuleGeometry', args: [0.15, 0.34, 5, 10] },
+      { type: 'SphereGeometry', args: [0.135, 14, 10] },
+      { type: 'BoxGeometry', args: [0.30, 0.44, 0.18] },
+    ];
+    // 반복 스폰 시뮬레이션 300회 — 매번 acquire/release
+    const SPAWN_ROUNDS = 300;
+    for (let i = 0; i < SPAWN_ROUNDS; i += 1) {
+      for (let j = 0; j < matSpecs.length; j += 1) cache.releaseMaterial(cache.acquireMaterial(matSpecs[j]));
+      for (let j = 0; j < geoSpecs.length; j += 1) cache.releaseGeometry(cache.acquireGeometry(geoSpecs[j]));
+    }
+    const spawnStats = cache.stats();
+    // 가시화: 6×3 = 18명을 캐시 인스턴스 4재질·3지오메트리만으로 구성
+    const formation = new THREE.Group(); scene.add(formation);
+    const matRefs = [cache.acquireMaterial(matSpecs[0]), cache.acquireMaterial(matSpecs[1]), cache.acquireMaterial(matSpecs[2]), cache.acquireMaterial(matSpecs[3])];
+    const geoRefs = [cache.acquireGeometry(geoSpecs[0]), cache.acquireGeometry(geoSpecs[1]), cache.acquireGeometry(geoSpecs[2])];
+    for (let r = 0; r < 3; r += 1) {
+      for (let c = 0; c < 6; c += 1) {
+        const g = new THREE.Group();
+        const torso = new THREE.Mesh(geoRefs[0], matRefs[0]); torso.position.y = 0.56; g.add(torso);
+        const head = new THREE.Mesh(geoRefs[1], matRefs[1]); head.position.y = 0.98; g.add(head);
+        const cloak = new THREE.Mesh(geoRefs[2], matRefs[2]); cloak.position.set(0, 0.58, -0.11); g.add(cloak);
+        const belt = new THREE.Mesh(geoRefs[2], matRefs[3]); belt.scale.set(1.0, 0.13, 1.1); belt.position.y = 0.42; g.add(belt);
+        g.position.set(-1.35 + c * 0.54, 0, 0.55 - r * 0.62);
+        g.rotation.y = 0.20 * Math.sin(r * 1.7 + c * 0.9);
+        g.userData.baseY = 0;
+        formation.add(g);
+      }
+    }
+    const camera = new THREE.PerspectiveCamera(34, CACHE_RECT.w / CACHE_RECT.h, 0.1, 60);
+    camera.position.set(0.0, 1.72, 4.35); camera.lookAt(0, 0.46, -0.02);
+    return { name: 'cache', scene, camera, bg: scene.background, cache, spawnStats, formation, matRefs, geoRefs, step: () => {} };
+  }
+
+  /* ══════════════════════ ④ 프레넬 상태 비교 셀 4개 (480×360) ══════════════════════ */
+  const STATUS_ORDER = ['hit', 'frost', 'blessing', 'elite'];
+  const STATUS_DESC = {
+    hit: '피격 흰/붉은 플래시 — 170ms 감쇠',
+    frost: '빙결 푸른 서리 — 3s 유지',
+    blessing: '여신 축복 금빛 — 4s 유지',
+    elite: '정예 보라 오라 — 무한 펄스',
+  };
+  const statusCells = STATUS_ORDER.map((key, i) => assignRect(buildStatusCell(key, i), { x: i * 480, top: 720, w: 480, h: 360 }));
+
+  function buildStatusCell(key, idx) {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x04060b);
+    scene.fog = new THREE.FogExp2(0x04060b, 0.055);
+    scene.add(new THREE.HemisphereLight(0xb8c8ff, 0x14161e, 0.42));
+    const kl = new THREE.DirectionalLight(0xfff1de, 1.02); kl.position.set(1.8, 4.2, 3.4); scene.add(kl);
+    const rl = new THREE.DirectionalLight(0x7d94ff, 0.42); rl.position.set(-3.0, 1.8, -2.6); scene.add(rl);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(7, 36), new THREE.MeshStandardMaterial({ color: 0x232836, roughness: 0.95, metalness: 0.06 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -0.01; scene.add(floor);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.28, 1.34, 44), new THREE.MeshStandardMaterial({ color: 0x1a1e28, roughness: 0.9, metalness: 0.1 }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.002; scene.add(ring);
+
+    // 왼쪽: 미패치(BEFORE) / 오른쪽: 프레넬 패치(AFTER)
+    const left = buildFighter({ armor: 0x6f7d95, armorDark: 0x454e61, cloth: 0x262d43, hair: 0x1a1d28, cape: 0x1c2438, helm: idx % 2 === 0 });
+    left.position.set(-0.64, 0, 0); left.rotation.y = 0.26; left.scale.setScalar(0.96); scene.add(left);
+    const right = buildFighter({ armor: 0x7d8ba6, armorDark: 0x4d576d, cloth: 0x2a324b, hair: 0x1a1d28, cape: 0x1e2740, helm: idx % 2 === 0 });
+    right.position.set(0.64, 0, 0); right.rotation.y = -0.26; right.scale.setScalar(1.02); scene.add(right);
+    const bank = createFresnelRimBank(THREE);
+    let patched = 0;
+    right.traverse((o) => {
+      if (o.isMesh && o.material && o.material.isMeshStandardMaterial && !bank.has(o.material)) { bank.patch(o.material); patched += 1; }
+    });
+    if (key === 'hit') { bank.triggerHit(); bank.update(0.02); }
+    else if (key === 'frost') { bank.setStatus('frost'); bank.update(0.05); }
+    else if (key === 'blessing') { bank.setStatus('blessing'); bank.update(0.10); }
+    else { bank.setStatus('elite'); bank.update(0.20); }
+
+    const camera = new THREE.PerspectiveCamera(30, 480 / 360, 0.1, 50);
+    camera.position.set(0, 1.46, 4.58); camera.lookAt(0, 1.02, 0);
+    return { name: 'status_' + key, key, scene, camera, bg: scene.background, bank, patched, left, right, step: () => {} };
+  }
+
+  /* ══════════════════════ 라벨 ══════════════════════ */
+  assignRect(hero, HERO_RECT);
+  const heroLabel = addCellLabel(HERO_RECT, '크리티컬 타격 — 히트스톱(애니·파티클 0ms) · 카메라/ HUD 실경과 진행 · 방향 마이크로 쉐이크', '');
+  const hud = document.createElement('div');
+  hud.className = 'hud';
+  hud.style.bottom = 'auto';
+  hud.style.left = '14px';
+  hud.style.top = (HERO_RECT.top + HERO_RECT.h - 46) + 'px';
+  hud.textContent = 'HUD · 실시간 진행(동결 안 됨)';
+  labelRoot.appendChild(hud);
+  assignRect(deathCell, DEATH_RECT);
+  const deathLabel = addCellLabel(DEATH_RECT, '사망 임펄스 — 넉백 + 쓰러짐(토플) + 페이드아웃', 'hold 120ms → fade 420ms · 축소·침강·부모 분리(누수 0) · t=0.30s 프레임', true);
+  assignRect(cacheCell, CACHE_RECT);
+  const cacheLabel = addCellLabel(CACHE_RECT, '머터리얼 캐시 — 반복 스폰 300회 공유 인스턴스', '', true);
+  statusCells.forEach((c) => { c.label = addCellLabel(c, `프레넬 림 · ${c.key} — ${FRESNEL_PRESETS[c.key].ko}`, STATUS_DESC[c.key] + '  (좌 BEFORE → 우 AFTER)', true); });
+  // BEFORE / AFTER 표식
+  statusCells.forEach((c) => {
+    const mk = (txt, leftPx) => { const d = document.createElement('div'); d.className = 'ba'; d.style.left = leftPx + 'px'; d.textContent = txt; c.label.cell.appendChild(d); };
+    mk('BEFORE', 108); mk('AFTER', 322);
+  });
+  /* ══════════════════════ 렌더 함수 ══════════════════════ */
+  const CELLS = [hero, deathCell, cacheCell, ...statusCells];
+  function renderCell(c) {
+    renderer.setViewport(c.x, c.glY, c.w, c.h);
+    renderer.setScissor(c.x, c.glY, c.w, c.h);
+    renderer.setScissorTest(true);
+    renderer.setClearColor(c.bg, 1);
+    renderer.clear();
+    renderer.render(c.scene, c.camera);
+  }
+  function renderAll() {
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, W, H);
+    renderer.setClearColor(0x020308, 1);
+    renderer.clear();
+    for (let i = 0; i < CELLS.length; i += 1) renderCell(CELLS[i]);
+  }
+  function readRect(x, y, w, h) {
+    const buf = new Uint8Array(w * h * 4);
+    gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    return buf;
+  }
+  function meanAbsDiff(a, b) {
+    let s = 0;
+    for (let i = 0; i < a.length; i += 4) s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+    return s / ((a.length / 4) * 3);
+  }
+  function changedPixels(a, b, thr = 12) {
+    let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > thr) n += 1;
+    }
+    return n;
+  }
+  function meanLuma(buf) {
+    let s = 0;
+    for (let i = 0; i < buf.length; i += 4) s += 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
+    return s / (buf.length / 4);
+  }
+  function maxLuma(buf) {
+    let m = 0;
+    for (let i = 0; i < buf.length; i += 4) m = Math.max(m, 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2]);
+    return m;
+  }
+
+  /* ══════════════════════ 결정론 시뮬레이션 — 히트스톱 동결 중간 프레임까지 ══════════════════════ */
+  let simT = 0;
+  let heroFrame = 0;
+  let snap = null;
+  let safety = 0;
+  while (safety < 300) {
+    safety += 1;
+    simT += DT;
+    heroFrame += 1;
+    const f = hero.step(DT);
+    if (hero.log.triggered && f.hitstopActive && f.remainingMs <= 30) {
+      snap = { heroFrame, simT, f: { animScale: f.animScale, animDt: f.animDt, cameraDt: f.cameraDt, hudDt: f.hudDt, remainingMs: f.remainingMs, hitstopActive: f.hitstopActive, shakeX: f.shakeX, shakeY: f.shakeY, shakeMag: f.shakeMag } };
+      break;
+    }
+  }
+  if (!snap) throw new Error('히트스톱 동결 프레임에 도달하지 못했습니다');
+  hero.frozenSnap = snap;
+  V.frames = heroFrame;
+  V.stage = 'hero_frame';
+
+  // 라벨 동적 갱신
+  const fs = snap.f;
+  heroLabel.sub.textContent =
+    `crit ${HITSTOP_KIND_MS.crit}ms · anim/particle 0ms · camera/HUD ${(fs.cameraDt * 1000).toFixed(1)}ms/frame 진행 · 남은 동결 ${fs.remainingMs.toFixed(1)}ms · 쉐이크 ${fs.shakeMag.toFixed(4)}m\n` +
+    `적 피격 플래시 강도 ${hero.banks.hit.uniforms.uFresnelIntensity.value.toFixed(2)} · 패치 재질 ${hero.banks.hit.patchedCount() + hero.banks.elite.patchedCount() + hero.banks.frost.patchedCount() + hero.banks.blessing.patchedCount()}개 · 공유 uniform 4세트(복제 0)`;
+  hud.textContent = `HUD · anim 0% (동결) / camera·HUD 100% (실경과 ${(fs.cameraDt * 1000).toFixed(1)}ms) · hit-stop ${HITSTOP_KIND_MS.crit}ms`;
+  cacheLabel.sub.textContent =
+    `스폰 ${300}회 → 재질 hit ${(cacheCell.spawnStats.materialHitRate * 100).toFixed(1)}% (${cacheCell.spawnStats.materialCount}개 생성) · 지오 hit ${(cacheCell.spawnStats.geometryHitRate * 100).toFixed(1)}% (${cacheCell.spawnStats.geometryCount}개 생성)\n` +
+    `18명 표시 = 공유 재질 4 · 지오메트리 3 인스턴스 (메모리 증가 0)`;
+
+  /* ══════════════════════ 체크 ══════════════════════ */
+  hero.core.shake.sample(hero.shakeOut);
+  const deathProg = Object.assign({}, deathCell.death.getProgress(deathCell.victim));
+  const dv = deathCell.victim;
+  const dScale = dv.scale.x; const dRotMag = Math.abs(dv.rotation.x) + Math.abs(dv.rotation.z);
+  const dMoved = Math.hypot(dv.position.x - (-0.16), dv.position.z - 0.16);
+
+  check('THREE r147', THREE.REVISION === '147', THREE.REVISION);
+  check('module id/version', MODULE_ID === 'darkchoco_combat_feel_v48' && MODULE_VERSION === '48.0.0', MODULE_ID + ' ' + MODULE_VERSION);
+  check('WebGL2 컨텍스트', renderer.capabilities.isWebGL2 === true, String(renderer.capabilities.isWebGL2));
+  check('히어로: 히트스톱 활성(동결 중) · animScale 0', snap.f.hitstopActive === true && snap.f.animScale === 0 && snap.f.remainingMs > 0, `remaining=${snap.f.remainingMs.toFixed(1)}ms frame=${snap.heroFrame}`);
+  check('히어로: anim/particle 0ms vs camera/HUD 실경과 분리', snap.f.animDt === 0 && snap.f.cameraDt === DT && snap.f.hudDt === DT, `anim=${snap.f.animDt} cam=${snap.f.cameraDt.toFixed(4)}`);
+  check('히어로: 동결 중 카메라 쉐이크 계속 진행', snap.f.shakeMag > 0.004 && hero.core.shake.stats().steps > 0, `shake=${snap.f.shakeMag.toFixed(4)}m`);
+  check('히어로: 피격 프레넬 플래시 활성', hero.banks.hit.uniforms.uFresnelIntensity.value > 1.0 && hero.banks.hit.uniforms.uFresnelFlash.value > 0.5,
+    `I=${hero.banks.hit.uniforms.uFresnelIntensity.value.toFixed(2)} F=${hero.banks.hit.uniforms.uFresnelFlash.value.toFixed(2)}`);
+  check('히어로: 적 4그룹 프레넬 패치(재질 clone 0)', hero.patched.hit >= 5 && hero.patched.elite >= 5 && hero.patched.frost >= 5 && hero.patched.blessing >= 5,
+    JSON.stringify(hero.patched));
+  check('히어로: 정예·빙결·축복 림 동시 활성', hero.banks.elite.uniforms.uFresnelIntensity.value > 0.5 && hero.banks.frost.uniforms.uFresnelIntensity.value > 0.5 && hero.banks.blessing.uniforms.uFresnelIntensity.value > 0.5,
+    `elite=${hero.banks.elite.uniforms.uFresnelIntensity.value.toFixed(2)} frost=${hero.banks.frost.uniforms.uFresnelIntensity.value.toFixed(2)} bless=${hero.banks.blessing.uniforms.uFresnelIntensity.value.toFixed(2)}`);
+  check('사망 임펄스: 중간 프레임(슬라이드·토플·축소)', deathCell.death.getActiveCount() === 1 && deathProg.progress > 0.2 && deathProg.progress < 0.9
+    && dMoved > 0.2 && dScale < 0.85 && dScale > 0.3 && dRotMag > 0.6, `prog=${deathProg.progress.toFixed(2)} moved=${dMoved.toFixed(3)} scale=${dScale.toFixed(3)} rot=${dRotMag.toFixed(2)}`);
+  check('머터리얼 캐시: 히트율 >= 0.95 · 고정 인스턴스', cacheCell.spawnStats.materialHitRate >= 0.95 && cacheCell.spawnStats.geometryHitRate >= 0.95
+    && cacheCell.spawnStats.materialCount === 4 && cacheCell.spawnStats.geometryCount === 3,
+    `matHit=${(cacheCell.spawnStats.materialHitRate * 100).toFixed(1)}% geoHit=${(cacheCell.spawnStats.geometryHitRate * 100).toFixed(1)}%`);
+  {
+    const matIds = new Set(); const geoIds = new Set(); let meshCount = 0;
+    cacheCell.formation.traverse((o) => { if (o.isMesh) { meshCount += 1; matIds.add(o.material.uuid); geoIds.add(o.geometry.uuid); } });
+    check('머터리얼 캐시: 18명 구성 = 공유 재질 4 · 지오 3', matIds.size === 4 && geoIds.size === 3 && meshCount === 72, `mats=${matIds.size} geos=${geoIds.size} meshes=${meshCount}`);
+  }
+
+  /* ══════════════════════ 렌더 + 픽셀 검증 ══════════════════════ */
+  renderAll();
+  const heroOn = readRect(hero.x, hero.glY, hero.w, hero.h);
+  const cellLuma = CELLS.map((c) => Math.round(meanLuma(readRect(c.x, c.glY, c.w, c.h)) * 100) / 100);
+  // 임팩트 지점 밝기
+  {
+    const p = new THREE.Vector3(hero.enemyA.position.x, 1.4, hero.enemyA.position.z).project(hero.camera);
+    const px = Math.round(hero.x + (p.x * 0.5 + 0.5) * hero.w);
+    const pt = Math.round(hero.top + (1 - (p.y * 0.5 + 0.5)) * hero.h);
+    const r = 110;
+    const buf = readRect(px - r, H - pt - r, r * 2, r * 2);
+    V.stats.impact = { px, pt, luma: Math.round(meanLuma(buf) * 100) / 100, max: Math.round(maxLuma(buf) * 100) / 100 };
+  }
+
+  // 프레넬 상태 비교 셀 4개: uniform on/off 픽셀 차이(좌 BEFORE 무변화 · 우 AFTER 발광)
+  const statusDiffs = statusCells.map((c) => {
+    const onBuf = readRect(c.x, c.glY, c.w, c.h);
+    c.bank.uniforms.uFresnelIntensity.value = 0; c.bank.uniforms.uFresnelFlash.value = 0;
+    renderCell(c);
+    const offBuf = readRect(c.x, c.glY, c.w, c.h);
+    c.bank.update(0); // 상태 유지한 채 uniform 복원
+    renderCell(c);
+    const halfW = Math.floor(c.w / 2);
+    const leftOn = new Uint8Array(halfW * c.h * 4); const leftOff = new Uint8Array(halfW * c.h * 4);
+    const rightOn = new Uint8Array((c.w - halfW) * c.h * 4); const rightOff = new Uint8Array((c.w - halfW) * c.h * 4);
+    for (let y = 0; y < c.h; y += 1) {
+      const rowOn = y * c.w * 4; const rowOff = y * c.w * 4;
+      leftOn.set(onBuf.subarray(rowOn, rowOn + halfW * 4), y * halfW * 4);
+      leftOff.set(offBuf.subarray(rowOff, rowOff + halfW * 4), y * halfW * 4);
+      rightOn.set(onBuf.subarray(rowOn + halfW * 4, rowOn + c.w * 4), y * (c.w - halfW) * 4);
+      rightOff.set(offBuf.subarray(rowOff + halfW * 4, rowOff + c.w * 4), y * (c.w - halfW) * 4);
+    }
+    return {
+      key: c.key, intensity: Math.round(c.bank.uniforms.uFresnelIntensity.value * 100) / 100,
+      leftDiff: Math.round(meanAbsDiff(leftOn, leftOff) * 100) / 100,
+      rightDiff: Math.round(meanAbsDiff(rightOn, rightOff) * 100) / 100,
+      rightChanged: changedPixels(rightOn, rightOff, 10),
+      patched: c.patched,
+    };
+  });
+  V.stats.statusDiffs = statusDiffs;
+
+  check('렌더: 전 셀 비검정(cell luma)', cellLuma.every((v) => v > 1.0) && cellLuma[0] > 6.0, JSON.stringify(cellLuma));
+  check('렌더: 임팩트 지점 밝음', V.stats.impact.luma > 8 && V.stats.impact.max > 120, JSON.stringify(V.stats.impact));
+  check('렌더: 프레넬 상태 4종 — 좌 BEFORE 무변화 · 우 AFTER 발광', statusDiffs.length === 4 && statusDiffs.every((d) => d.intensity > 0.3 && d.leftDiff < 0.06 && d.rightDiff > 0.30 && d.rightChanged > 250),
+    statusDiffs.map((d) => `${d.key}:${d.rightDiff}`).join(' '));
+  check('프레넬: 상태 셀마다 패치 재질 >= 5', statusDiffs.every((d) => d.patched >= 5), statusDiffs.map((d) => d.patched).join(','));
+
+  const programs = renderer.info.programs || [];
+  const programErrors = programs.filter((pr) => pr && pr.diagnostics && pr.diagnostics.runnable === false).length;
+  V.glError = gl.getError();
+  V.stage = 'checks_done';
+  V.info = {
+    moduleId: MODULE_ID, moduleVersion: MODULE_VERSION, threeRev: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2, glError: V.glError,
+    programs: programs.length, programErrors,
+    heroFrame: snap.heroFrame, simTime: Math.round(simT * 1000) / 1000, tImpact: Math.round(hero.tImpact * 1000) / 1000,
+    frozen: snap.f, cellLuma, impact: V.stats.impact, statusDiffs,
+    patched: hero.patched, cacheSpawn: { materialHitRate: cacheCell.spawnStats.materialHitRate, geometryHitRate: cacheCell.spawnStats.geometryHitRate, materialCount: cacheCell.spawnStats.materialCount, geometryCount: cacheCell.spawnStats.geometryCount },
+    death: { progress: Math.round(deathProg.progress * 100) / 100, moved: Math.round(dMoved * 1000) / 1000, scale: Math.round(dScale * 1000) / 1000 },
+    handles: 1 + Object.keys(hero.banks).length + statusCells.length,
+  };
+  V.ready = true;
+
+  /* ══════════════════════ 후속 시뮬레이션 — 동결 해제·수렴·소멸 검증 ══════════════════════ */
+  V.postChecks = () => {
+    if (V.readyAgain) return { checks: V.checks, stats: V.stats };
+    V.readyAgain = true;
+    // 1) 히어로: 동결 해제 → anim 재개 · 카메라 실경과 누적 · 쉐이크 수렴 · 넉백 이동 · 플래시 만료
+    let unfreezeAt = null; let resumed = false; let camDuringExtraFreeze = 0; let totalAnim = 0; let totalCam = 0; let kbMax = 0; let kbMovedAfterFreezeAt = null;
+    const shakeBefore = hero.core.getState().shakeMag;
+    for (let i = 0; i < 240; i += 1) {
+      const f = hero.step(DT);
+      totalAnim += f.animDt; totalCam += f.cameraDt;
+      if (f.hitstopActive) camDuringExtraFreeze += f.cameraDt;
+      if (!f.hitstopActive && unfreezeAt === null) unfreezeAt = i + 1;
+      if (unfreezeAt !== null && f.animScale === 1 && f.animDt === DT) resumed = true;
+      hero.knockPool.getOffset('struck', hero.kOff);
+      const kbm = Math.hypot(hero.kOff.x, hero.kOff.z);
+      if (kbm > kbMax) kbMax = kbm;
+      if (!f.hitstopActive && kbMovedAfterFreezeAt === null && kbm > 0.01) kbMovedAfterFreezeAt = i + 1;
+    }
+    hero.knockPool.getOffset('struck', hero.kOff);
+    check('후속: 히트스톱 해제 → 애니메이션 재개(animScale 1)', unfreezeAt !== null && unfreezeAt <= 3 && resumed === true, `unfreezeFrame=${unfreezeAt}`);
+    check('후속: 애니메이션 시간 누적 < 카메라 시간 누적(동결 손실)', totalAnim < totalCam && totalAnim > totalCam - 0.03, `anim=${totalAnim.toFixed(4)} cam=${totalCam.toFixed(4)}`);
+    check('후속: 동결 해제 후 넉백 이동 > 0.05m → 탄성 수렴', kbMax > 0.05 && kbMovedAfterFreezeAt !== null && hero.knockPool.stats().active === 0 && Math.hypot(hero.kOff.x, hero.kOff.z) === 0,
+      `kbMax=${kbMax.toFixed(3)}m afterFrame=${kbMovedAfterFreezeAt} active=${hero.knockPool.stats().active}`);
+    check('후속: 피격 플래시 170ms 만료 → uniform 0', hero.banks.hit.uniforms.uFresnelIntensity.value === 0, `I=${hero.banks.hit.uniforms.uFresnelIntensity.value}`);
+    check('후속: 카메라 쉐이크 감쇠 수렴', hero.core.shake.isActive() === false && Math.abs(shakeBefore) >= 0, `steps=${hero.core.shake.stats().steps}`);
+    // 2) 사망 임펄스 완료 → 분리·비표시
+    let dguard = 0;
+    while (deathCell.death.getActiveCount() > 0 && dguard < 120) { deathCell.step(DT); dguard += 1; }
+    check('후속: 사망 임펄스 완료 → 부모 분리 · 비표시 · 슬롯 해제', deathCell.death.getActiveCount() === 0 && deathCell.victim.parent === null && deathCell.victim.visible === false && deathCell.parent.children.length === 0,
+      `frames=${dguard}`);
+    // 3) 프레넬 정예 무한 오라 유지 · 빙결/축복은 유지
+    for (let i = 0; i < 120; i += 1) { hero.banks.elite.update(DT); hero.banks.frost.update(DT); hero.banks.blessing.update(DT); }
+    check('후속: 정예 보라 오라 무한 유지(2초 후에도 활성)', hero.banks.elite.uniforms.uFresnelIntensity.value > 0.3, `I=${hero.banks.elite.uniforms.uFresnelIntensity.value.toFixed(2)}`);
+    V.stats.post = { unfreezeAt, kb: Math.hypot(hero.kOff.x, hero.kOff.z), deathFrames: dguard, eliteI: hero.banks.elite.uniforms.uFresnelIntensity.value };
+    return { checks: V.checks, stats: V.stats };
+  };
+
+  /* ══════════════════════ dispose 검증 ══════════════════════ */
+  V.disposeAll = () => {
+    const reports = [];
+    const banksAll = [
+      ['hero.hit', hero.banks.hit], ['hero.elite', hero.banks.elite], ['hero.frost', hero.banks.frost], ['hero.blessing', hero.banks.blessing],
+      ...statusCells.map((c) => ['status.' + c.key, c.bank]),
+    ];
+    for (const [name, bank] of banksAll) {
+      const first = bank.dispose();
+      const second = bank.dispose();
+      reports.push({ name, kind: 'fresnel_rim', patchedBefore: first.unpatched, remainingAfter: bank.patchedCount(), secondIdentical: second === first, isDisposed: bank.isDisposed(),
+        uniformZero: bank.uniforms.uFresnelIntensity.value === 0 && bank.uniforms.uFresnelFlash.value === 0 });
+    }
+    const cacheRep = cacheCell.cache.dispose();
+    const cacheRep2 = cacheCell.cache.dispose();
+    const deathRep = deathCell.death.dispose();
+    const deathRep2 = deathCell.death.dispose();
+    const coreRep = hero.core.dispose();
+    const knockRep = hero.knockPool.dispose();
+    return {
+      reports,
+      cache: { materials: cacheRep.materials, geometries: cacheRep.geometries, idempotent: cacheRep2 === cacheRep, counts: cacheCell.cache.counts() },
+      death: { idempotent: deathRep2 === deathRep, activeAfter: deathCell.death.getActiveCount() },
+      core: coreRep.disposed, knock: knockRep.disposed,
+      allDisposed: reports.every((r) => r.isDisposed) && cacheCell.cache.isDisposed() && deathCell.death.isDisposed(),
+      allIdempotent: reports.every((r) => r.secondIdentical) && cacheRep2 === cacheRep && deathRep2 === deathRep,
+      allUnifZero: reports.every((r) => r.remainingAfter === 0 && r.uniformZero),
+    };
+  };
+  V.probeGL = () => gl.getError();
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+}
+</script>
+</body>
+</html>
