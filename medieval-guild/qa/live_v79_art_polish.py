@@ -103,7 +103,15 @@ def run(mode, shot=True):
         # 스크린샷
         if shot:
             pth = os.environ.get('QA_DL') or f'/workspace/downloads/live-v79-art-polish-{mode}.png'
-            pg.screenshot(path=pth, timeout=200000); res['shot'] = pth; print('SHOT', pth, flush=True)
+            # CDP 직접 캡처 — Playwright 래퍼의 폰트/애니메이션 대기 없이 현재 프레임을 즉시 저장
+            import base64
+            try:
+                cdp = ctx.new_cdp_session(pg)
+                shot_res = cdp.send('Page.captureScreenshot', {'format': 'png', 'fromSurface': True, 'captureBeyondViewport': False})
+                open(pth, 'wb').write(base64.b64decode(shot_res['data']))
+            except Exception:
+                pg.screenshot(path=pth, timeout=120000)
+            res['shot'] = pth; print('SHOT', pth, flush=True)
             # 근접 확대 컷 — 이끼·풀 육안 검수용(별도 _shots 저장 · QA_CLOSE=1 일 때만)
             try:
                 if not os.environ.get('QA_CLOSE'): raise RuntimeError('skip')
