@@ -3,7 +3,7 @@
  "checks": [],
  "errors": [],
  "errorsCount": 0,
- "bootSec": 10.38,
+ "bootSec": 7.56,
  "gl": {
   "rev": "147",
   "webgl2": true,
