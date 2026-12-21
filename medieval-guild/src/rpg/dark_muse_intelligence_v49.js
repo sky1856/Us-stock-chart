@@ -1,4 +1,4 @@
-// Dark Muse Engine v2.0.0 — intelligence layer (v49 naming per DarkChoco
+// Dark Muse Engine v2.0.1 — intelligence layer (v49 naming per DarkChoco
 // integration spec). Makes the v1.9.0 auto-review smart without any external
 // model: DOT counterexample pattern learning (similarity scoring against a
 // catalog of past counterexamples), false-positive suppression (comment /
@@ -11,7 +11,7 @@
 // Deterministic online-learning weights only. Pure logic, no DOM, no
 // Math.random, import 0: merging these files changes no game behavior
 // until staged wiring.
-export const ENGINE_VERSION = '2.0.0';
+export const ENGINE_VERSION = '2.0.1';
 export const MODULE_ID = 'dark_muse_intelligence';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -132,6 +132,17 @@ export function patternSimilarity(input) {
   return ok({ patternId: s.patternId, similarity: union === 0 ? 0 : round4(inter / union), matched: inter });
 }
 
+// Observed-source evidence required before any finding may be reported:
+// a catalog example never substitutes for evidence. file + location
+// (line number or location label) + observed excerpt are all required.
+const validEvidence = (e) => {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return undefined;
+  const fileOk = typeof e.file === 'string' && e.file.length >= 1 && e.file.length <= 512 && !e.file.includes('..');
+  const locOk = (Number.isSafeInteger(e.line) && e.line >= 1) || (typeof e.location === 'string' && e.location.length >= 1 && e.location.length <= 256);
+  const excerptOk = typeof e.excerpt === 'string' && e.excerpt.trim().length >= 1 && e.excerpt.length <= 1024;
+  return fileOk && locOk && excerptOk ? e : undefined;
+};
+
 // Score one finding: confidence from pattern similarity and learned weight,
 // suppressed when the match sits in a comment, string or test code;
 // severity inferred from impact (payout/save/main-game raise it, low
@@ -143,7 +154,21 @@ export function scoreFinding(input) {
   if (!weights) return fail('weights-shape');
   const ctx = s.context === undefined ? {} : s.context;
   if (!ctx || typeof ctx !== 'object' || Array.isArray(ctx)) return fail('context-shape');
-  const sim = patternSimilarity({ patternId: s.patternId, tokens: s.tokens ?? PATTERN_BY_ID.get(s.patternId).tokens });
+  const pattern0 = PATTERN_BY_ID.get(s.patternId);
+  const evidence = validEvidence(s.evidence);
+  const hasTokens = Array.isArray(s.tokens) && s.tokens.length > 0;
+  if (!hasTokens || !evidence) {
+    // No observed source evidence: judgment is held. Catalog example
+    // tokens never substitute, similarity/confidence stay 0 and the
+    // finding is never reportable (no auto-comment without observed
+    // file, location and excerpt).
+    return ok({
+      patternId: s.patternId, status: 'hold', holdReason: !hasTokens ? 'evidence-tokens-missing' : 'evidence-missing',
+      similarity: 0, confidence: 0, severity: 'info', baseSeverity: pattern0.severity,
+      suppression: Object.freeze([]), impact: Object.freeze([]), reportable: false,
+    });
+  }
+  const sim = patternSimilarity({ patternId: s.patternId, tokens: s.tokens });
   if (!sim.ok) return sim;
   let confidence = (0.35 + 0.65 * sim.similarity) * weightOf(weights, s.patternId);
   const suppression = [];
@@ -160,7 +185,8 @@ export function scoreFinding(input) {
   if (confidence < 0.3) rank += 2; else if (confidence < 0.55) rank += 1;
   rank = clamp(rank, 0, SEVERITIES.length - 1);
   return ok({
-    patternId: s.patternId, similarity: sim.similarity, confidence,
+    patternId: s.patternId, status: 'scored', evidence: Object.freeze({ file: evidence.file, line: evidence.line ?? null, location: evidence.location ?? null }),
+    similarity: sim.similarity, confidence,
     severity: SEVERITIES[rank], baseSeverity: pattern.severity,
     suppression: Object.freeze(suppression), impact: Object.freeze(impact),
     reportable: confidence >= 0.3,
@@ -194,17 +220,26 @@ export function learnFromFeedback(input) {
   if (!s || !Array.isArray(s.feedback) || s.feedback.length > LIMITS.feedback) return fail('feedback-shape');
   const weights = validWeights(s.weights);
   if (!weights) return fail('weights-shape');
+  const processedIn = s.processedFeedbackIds === undefined ? [] : s.processedFeedbackIds;
+  if (!Array.isArray(processedIn) || processedIn.length > LIMITS.feedback || !processedIn.every(isId)) {
+    return fail('processed-feedback-shape');
+  }
+  const processed = new Set(processedIn);
   const next = { ...weights };
-  let accepted = 0; let rejected = 0;
+  let accepted = 0; let rejected = 0; let duplicates = 0;
   for (const f of s.feedback) {
-    if (!f || typeof f !== 'object' || !PATTERN_BY_ID.has(f.patternId) || typeof f.accepted !== 'boolean') {
+    if (!f || typeof f !== 'object' || !PATTERN_BY_ID.has(f.patternId) || typeof f.accepted !== 'boolean'
+      || !isId(f.reviewId) || !isId(f.feedbackId)) {
       return fail('feedback-entry');
     }
+    const key = `${f.reviewId}:${f.feedbackId}`;
+    if (processed.has(key)) { duplicates++; continue; }
+    processed.add(key);
     const w = weightOf(next, f.patternId);
     next[f.patternId] = round4(clamp(w + (f.accepted ? LIMITS.learnRate : -LIMITS.learnRate), LIMITS.weightMin, LIMITS.weightMax));
     if (f.accepted) accepted++; else rejected++;
   }
-  return ok({ weights: Object.freeze(next), accepted, rejected });
+  return ok({ weights: Object.freeze(next), accepted, rejected, duplicates, processedFeedbackIds: Object.freeze([...processed].sort()) });
 }
 
 // Fix-suggestion plan: the patch template for the pattern, with the
