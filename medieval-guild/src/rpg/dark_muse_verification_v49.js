@@ -1,4 +1,4 @@
-// Dark Muse Engine v4.1.1 — common verification layer (v49 naming per
+// Dark Muse Engine v4.1.2 — common verification layer (v49 naming per
 // DarkChoco integration spec). Single shared approval/verification logic
 // for the knowledge and unified engines (AstraGPT item 3): latest-record
 // judgement independent of input order, per-reviewer separate approvals,
@@ -8,7 +8,7 @@
 // finalPass is always false here; final approval authority lives in the
 // external trusted lookup injected via deps. No auto-merge, no approval
 // bypass, no self-approval.
-export const ENGINE_VERSION = '4.1.1';
+export const ENGINE_VERSION = '4.1.2';
 export const MODULE_ID = 'dark_muse_verification';
 export const MODULE_VERSION = ENGINE_VERSION;
 export const BLOCK_META = Object.freeze({
@@ -32,6 +32,9 @@ export const COMMON_VERIFICATION_CONTRACT = Object.freeze({
     'revocation-and-changes-requested-block',
     'bridge-and-device-records-same-trust-scheme',
     'internal-consistency-never-final-pass',
+    'required-tests-from-fixed-ci-plan-not-request',
+    'reviewer-role-from-verified-account-id',
+    'test-kind-and-scope-separated',
   ]),
 });
 
@@ -88,7 +91,7 @@ const fail = (reason) => Object.freeze({ ok: false, reason, finalPass: false, me
 // Normalize one verification record; returns null when malformed.
 function normalizeRecord(raw) {
   const r = snapshot(raw, ['kind', 'commentId', 'pr', 'commit', 'reviewer',
-    'decision', 'status', 'total', 'passed', 'at', 'testId']);
+    'decision', 'status', 'total', 'passed', 'at', 'testId', 'scope', 'reviewerAccountId']);
   if (!r) return null;
   if (!RECORD_KINDS.includes(r.kind)) return null;
   if (!okInt(r.commentId, 1) || !okInt(r.pr, 1)) return null;
@@ -103,13 +106,15 @@ function normalizeRecord(raw) {
     const group = REVIEWER_IDS[normalized];
     if (!group) return null;
     if (!DECISIONS.includes(r.decision)) return null;
-    return Object.freeze({ ...base, reviewer: normalized, group, decision: r.decision });
+    const accountId = okInt(r.reviewerAccountId, 1) ? r.reviewerAccountId : null;
+    return Object.freeze({ ...base, reviewer: normalized, group, decision: r.decision, reviewerAccountId: accountId });
   }
   if (r.kind === 'test') {
     if (!okText(r.testId)) return null; // every suite has a unique id
     if (!okInt(r.total, 0) || !okInt(r.passed, 0) || r.passed > r.total) return null;
     if (r.status !== 'pass' && r.status !== 'fail') return null;
-    return Object.freeze({ ...base, testId: r.testId, total: r.total, passed: r.passed, status: r.status });
+    const scope = okText(r.scope) ? r.scope : 'module';
+    return Object.freeze({ ...base, testId: r.testId, scope, total: r.total, passed: r.passed, status: r.status });
   }
   // bridge / device / integration verification records
   if (r.status !== 'pass' && r.status !== 'fail') return null;
@@ -128,7 +133,7 @@ function latest(records) {
 // Internal consistency evaluation shared by knowledge/unified engines.
 // input: { pr, commit, records } — records are claims; consistency only.
 export function evaluateCommonVerification(input) {
-  const inp = snapshot(input, ['pr', 'commit', 'records', 'requiredTestIds']);
+  const inp = snapshot(input, ['pr', 'commit', 'records', 'requiredTestIds', 'plan']);
   if (!inp || !okInt(inp.pr, 1)) return fail('invalid-input');
   if (typeof inp.commit !== 'string' || !SHA_RE.test(inp.commit)) return fail('invalid-commit');
   const rawRecords = snapshotArray(inp.records, LIMITS.records);
@@ -143,6 +148,28 @@ export function evaluateCommonVerification(input) {
     if (r.pr !== inp.pr || r.commit !== inp.commit) return fail('record-binding-mismatch');
     records.push(r);
   }
+  // Fixed CI verification plan (not request content): required tests
+  // with kind/scope and reviewer account-id -> role binding.
+  let planTests = null; let planAccounts = null;
+  if (inp.plan !== undefined) {
+    const plan = snapshot(inp.plan, ['requiredTests', 'reviewerAccounts']);
+    const rt = plan && snapshotArray(plan.requiredTests, LIMITS.elements);
+    const ra = plan && snapshot(plan.reviewerAccounts, REVIEWER_GROUPS);
+    if (!plan || !rt || rt.length === 0 || !ra
+      || !okInt(ra.DOT, 1) || !okInt(ra.ASTRA, 1) || ra.DOT === ra.ASTRA) {
+      return fail('invalid-verification-plan');
+    }
+    planTests = [];
+    for (const entry of rt) {
+      const e = snapshot(entry, ['testId', 'scope']);
+      if (!e || !okText(e.testId) || !okText(e.scope)) return fail('invalid-verification-plan');
+      planTests.push({ testId: e.testId, scope: e.scope });
+    }
+    if (new Set(planTests.map((e) => `${e.scope}:${e.testId}`)).size !== planTests.length) {
+      return fail('invalid-verification-plan');
+    }
+    planAccounts = ra;
+  }
   const reasons = [];
   // Per-reviewer separate approvals: latest record per group decides.
   for (const group of REVIEWER_GROUPS) {
@@ -150,17 +177,23 @@ export function evaluateCommonVerification(input) {
     const last = latest(mine);
     if (!last) reasons.push(`missing-approval-${group.toLowerCase()}`);
     else if (last.decision !== 'approved') reasons.push(`approval-blocked-${group.toLowerCase()}`);
+    else if (planAccounts && last.reviewerAccountId !== planAccounts[group]) {
+      reasons.push(`reviewer-account-mismatch-${group.toLowerCase()}`);
+    }
   }
   // Every required test id's latest record must be a full pass. A later
   // unrelated 1/1 suite never covers a required suite's 24/25 failure.
-  const requiredRaw = snapshotArray(inp.requiredTestIds, LIMITS.elements);
+  const requiredRaw = planTests ? planTests.map((e) => e.testId)
+    : snapshotArray(inp.requiredTestIds, LIMITS.elements);
   if (!requiredRaw || requiredRaw.length === 0
     || requiredRaw.some((id) => !okText(id))
     || new Set(requiredRaw).size !== requiredRaw.length) {
     reasons.push('missing-required-test-ids');
   } else {
     for (const id of requiredRaw) {
-      const last = latest(records.filter((r) => r.kind === 'test' && r.testId === id));
+      const scope = planTests ? planTests.find((e) => e.testId === id).scope : null;
+      const last = latest(records.filter((r) => r.kind === 'test' && r.testId === id
+        && (scope === null || r.scope === scope)));
       if (!last) reasons.push(`missing-required-test-${id}`);
       else if (last.status !== 'pass' || last.total === 0 || last.passed !== last.total) {
         reasons.push(`required-test-not-full-pass-${id}`);
@@ -189,7 +222,7 @@ export function evaluateCommonVerification(input) {
 // Final approval: only via deps-injected trusted lookup (real GitHub/CI
 // records fetched by the caller). Self-declared records never count.
 export function evaluateFinalApproval(input, deps) {
-  const d = snapshot(deps, ['fetchVerifiedRecords']);
+  const d = snapshot(deps, ['fetchVerifiedRecords', 'fetchVerificationPlan']);
   if (!d || typeof d.fetchVerifiedRecords !== 'function') {
     return fail('trusted-lookup-missing');
   }
@@ -207,7 +240,10 @@ export function evaluateFinalApproval(input, deps) {
   if (thenable) return fail('trusted-lookup-async-use-async-entry');
   const inp = snapshot(input, ['pr', 'commit', 'requiredTestIds']);
   if (!inp) return fail('invalid-input');
-  const result = evaluateCommonVerification({ pr: inp.pr, commit: inp.commit, records: fetched, requiredTestIds: inp.requiredTestIds });
+  if (typeof d.fetchVerificationPlan !== 'function') return fail('verification-plan-missing');
+  let plan;
+  try { plan = d.fetchVerificationPlan(); } catch { return fail('verification-plan-failed'); }
+  const result = evaluateCommonVerification({ pr: inp.pr, commit: inp.commit, records: fetched, plan });
   if (!result.ok) return result;
   if (!result.consistent) {
     return Object.freeze({ ...result, finalPass: false, mergeAllowed: false });
@@ -216,7 +252,7 @@ export function evaluateFinalApproval(input, deps) {
 }
 
 export async function evaluateFinalApprovalAsync(input, deps) {
-  const d = snapshot(deps, ['fetchVerifiedRecords']);
+  const d = snapshot(deps, ['fetchVerifiedRecords', 'fetchVerificationPlan']);
   if (!d || typeof d.fetchVerifiedRecords !== 'function') {
     return fail('trusted-lookup-missing');
   }
@@ -228,7 +264,10 @@ export async function evaluateFinalApprovalAsync(input, deps) {
   }
   const inp = snapshot(input, ['pr', 'commit', 'requiredTestIds']);
   if (!inp) return fail('invalid-input');
-  const result = evaluateCommonVerification({ pr: inp.pr, commit: inp.commit, records: fetched, requiredTestIds: inp.requiredTestIds });
+  if (typeof d.fetchVerificationPlan !== 'function') return fail('verification-plan-missing');
+  let plan;
+  try { plan = await d.fetchVerificationPlan(); } catch { return fail('verification-plan-failed'); }
+  const result = evaluateCommonVerification({ pr: inp.pr, commit: inp.commit, records: fetched, plan });
   if (!result.ok) return result;
   if (!result.consistent) {
     return Object.freeze({ ...result, finalPass: false, mergeAllowed: false });

@@ -1,4 +1,4 @@
-// QA for dark_muse_verification_v49 (Dark Muse Engine v4.1.1).
+// QA for dark_muse_verification_v49 (Dark Muse Engine v4.1.2).
 import {
   BLOCK_META, ENGINE_VERSION, evaluateCommonVerification,
   evaluateFinalApproval, evaluateFinalApprovalAsync,
@@ -12,9 +12,10 @@ const PR = 486;
 let cid = 1000;
 const approval = (reviewer, decision, at) => ({
   kind: 'approval', commentId: ++cid, pr: PR, commit: SHA, reviewer, decision, at,
+  reviewerAccountId: reviewer.toUpperCase().includes('ASTRA') ? 222 : 111,
 });
 const test = (total, passed, status, at, testId = 'qa-main') => ({
-  kind: 'test', commentId: ++cid, pr: PR, commit: SHA, total, passed, status, at, testId,
+  kind: 'test', commentId: ++cid, pr: PR, commit: SHA, total, passed, status, at, testId, scope: 'module',
 });
 const rec = (kind, status, at) => ({
   kind, commentId: ++cid, pr: PR, commit: SHA, status, at,
@@ -29,8 +30,8 @@ const goodSet = () => [
 ];
 const input = (records) => ({ pr: PR, commit: SHA, records, requiredTestIds: ['qa-main'] });
 
-t('meta', BLOCK_META.id === 'dark_muse_verification' && BLOCK_META.version === '4.1.1'
-  && ENGINE_VERSION === '4.1.1' && Object.isFrozen(BLOCK_META));
+t('meta', BLOCK_META.id === 'dark_muse_verification' && BLOCK_META.version === '4.1.2'
+  && ENGINE_VERSION === '4.1.2' && Object.isFrozen(BLOCK_META));
 t('good-consistent', evaluateCommonVerification(input(goodSet())).consistent === true);
 t('internal-never-final', evaluateCommonVerification(input(goodSet())).finalPass === false
   && evaluateCommonVerification(input(goodSet())).mergeAllowed === false);
@@ -108,14 +109,14 @@ t('empty-records', evaluateCommonVerification(input([])).consistent === false);
 // Final approval only via trusted lookup.
 t('final-no-lookup', evaluateFinalApproval(input(goodSet()), {}).finalPass === false);
 t('final-trusted', evaluateFinalApproval({ pr: PR, commit: SHA, requiredTestIds: ['qa-main'] },
-  { fetchVerifiedRecords: () => goodSet() }).finalPass === true);
+  { fetchVerifiedRecords: () => goodSet(), fetchVerificationPlan: () => ({ requiredTests: [{ testId: 'qa-main', scope: 'module' }], reviewerAccounts: { DOT: 111, ASTRA: 222 } }) }).finalPass === true);
 t('final-lookup-throws', evaluateFinalApproval({ pr: PR, commit: SHA, requiredTestIds: ['qa-main'] },
   { fetchVerifiedRecords: () => { throw new Error('x'); } }).finalPass === false);
 t('final-async-in-sync', evaluateFinalApproval({ pr: PR, commit: SHA, requiredTestIds: ['qa-main'] },
-  { fetchVerifiedRecords: async () => goodSet() }).finalPass === false);
+  { fetchVerifiedRecords: async () => goodSet(), fetchVerificationPlan: async () => ({ requiredTests: [{ testId: 'qa-main', scope: 'module' }], reviewerAccounts: { DOT: 111, ASTRA: 222 } }) }).finalPass === false);
 {
   const r = await evaluateFinalApprovalAsync({ pr: PR, commit: SHA, requiredTestIds: ['qa-main'] },
-    { fetchVerifiedRecords: async () => goodSet() });
+    { fetchVerifiedRecords: async () => goodSet(), fetchVerificationPlan: async () => ({ requiredTests: [{ testId: 'qa-main', scope: 'module' }], reviewerAccounts: { DOT: 111, ASTRA: 222 } }) });
   t('final-async-ok', r.finalPass === true && r.mergeAllowed === true);
   const r2 = await evaluateFinalApprovalAsync({ pr: PR, commit: SHA, requiredTestIds: ['qa-main'] },
     { fetchVerifiedRecords: async () => { throw new Error('x'); } });
@@ -171,4 +172,22 @@ for (const fake of ['NOTDOT', 'NOTASTRA', 'DOT2', 'xDOT', 'ASTRA-GPT', 'DOT ASTR
 }
 
 console.log(`dark_muse_verification QA ${pass}/${pass + failCount}`);
+if (failCount) process.exit(1);
+
+// DOT recheck: fixed CI plan + account-id role + scope separation.
+{
+  const plan = { requiredTests: [{ testId: 'qa-main', scope: 'module' }], reviewerAccounts: { DOT: 111, ASTRA: 222 } };
+  t('plan-consistent', evaluateCommonVerification({ pr: PR, commit: SHA, records: goodSet(), plan }).consistent === true);
+  const wrongAcct = goodSet(); wrongAcct[0] = { ...wrongAcct[0], reviewerAccountId: 999 };
+  t('account-mismatch-blocks', evaluateCommonVerification({ pr: PR, commit: SHA, records: wrongAcct, plan }).consistent === false);
+  const noAcct = goodSet(); delete noAcct[0].reviewerAccountId;
+  t('account-missing-blocks', evaluateCommonVerification({ pr: PR, commit: SHA, records: noAcct, plan }).consistent === false);
+  const wrongScope = goodSet(); wrongScope[2] = { ...wrongScope[2], scope: 'integration' };
+  t('scope-mismatch-blocks', evaluateCommonVerification({ pr: PR, commit: SHA, records: wrongScope, plan }).consistent === false);
+  t('final-no-plan-hold', evaluateFinalApproval({ pr: PR, commit: SHA },
+    { fetchVerifiedRecords: () => goodSet() }).finalPass === false);
+  t('final-request-required-ignored', evaluateFinalApproval({ pr: PR, commit: SHA, requiredTestIds: ['other'] },
+    { fetchVerifiedRecords: () => goodSet(), fetchVerificationPlan: () => plan }).finalPass === true);
+}
+console.log(`dark_muse_verification QA ${pass}/${pass + failCount} (final)`);
 if (failCount) process.exit(1);
