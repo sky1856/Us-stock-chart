@@ -63,6 +63,20 @@ const capped = planWorkQueue({ maxParallel: 2, tasks: [
   { id: 'a', files: ['1'] }, { id: 'b', files: ['2'] }, { id: 'c', files: ['3'] },
 ] });
 check('queue parallel cap', capped.ok && capped.waves[0].length === 2);
+// DOT counterexample: path aliases of one file must serialize, not share a wave.
+const aliasQueue = planWorkQueue({ tasks: [
+  { id: 'a', files: ['src/rpg/rules.js'] },
+  { id: 'b', files: ['src/rpg/./rules.js'] },
+  { id: 'c', files: ['./src//rpg/rules.js'] },
+  { id: 'd', files: ['src\\rpg\\rules.js'] },
+  { id: 'e', files: ['src/other/../rpg/rules.js'] },
+  { id: 'f', files: ['src/rpg/other.js'] },
+] });
+check('queue path aliases serialize', aliasQueue.ok
+  && aliasQueue.waves.every((w) => w.filter((id) => 'abcde'.includes(id)).length <= 1)
+  && aliasQueue.waves[0].includes('f'));
+check('queue root escape rejected', !planWorkQueue({ tasks: [{ id: 'a', files: ['../secret.js'] }] }).ok);
+check('queue empty path rejected', !planWorkQueue({ tasks: [{ id: 'a', files: ['./'] }] }).ok);
 
 // Self-evaluation: quality, causes, clamped weights, input immutable.
 const weightsIn = { fast: 1, slow: 1 };

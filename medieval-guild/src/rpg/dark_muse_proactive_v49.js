@@ -185,6 +185,29 @@ export function detectSituation(input) {
   return ok({ alerts: Object.freeze(alerts), changed, quiet: alerts.length === 0 });
 }
 
+// Repository-path normalization for overlap checks: 'src/rpg/rules.js',
+// 'src/rpg/./rules.js', 'src//rpg/rules.js', './src/rpg/rules.js' and
+// backslash forms are the SAME file and must never share a wave.
+// '..' segments resolve lexically; escaping the repository root, empty
+// results, drive/absolute forms and control characters fail closed.
+export function normalizeRepoPath(path) {
+  if (typeof path !== 'string' || path.length === 0 || path.length > 512) return undefined;
+  if (/[\u0000-\u001f\u007f]/.test(path)) return undefined;
+  const unified = path.replace(/\\/g, '/');
+  if (/^[a-zA-Z]:/.test(unified)) return undefined;
+  const parts = [];
+  for (const seg of unified.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') {
+      if (parts.length === 0) return undefined; // escapes repository root
+      parts.pop();
+      continue;
+    }
+    parts.push(seg);
+  }
+  return parts.length > 0 ? parts.join('/') : undefined;
+}
+
 // Autonomous work queue: schedule tasks in parallel waves such that no two
 // tasks in one wave touch the same file (overlap prevention), dependencies
 // finish first, and a wave respects the parallelism budget. Completed ids
@@ -203,8 +226,17 @@ export function planWorkQueue(input) {
   for (const t of s.tasks) {
     if (!t || typeof t !== 'object' || !isId(t.id) || seen.has(t.id)) return fail('task-entry');
     const deps = idList(t.deps, LIMITS.tasks);
-    const files = idList(t.files, LIMITS.elements);
-    if (!deps || !files || deps.includes(t.id)) return fail('task-shape');
+    const rawFiles = t.files === undefined ? []
+      : (Array.isArray(t.files) && t.files.length <= LIMITS.elements
+        && t.files.every((f) => typeof f === 'string') ? t.files : undefined);
+    if (!deps || !rawFiles || deps.includes(t.id)) return fail('task-shape');
+    // Normalize before overlap checks so aliases of one file serialize.
+    const files = [];
+    for (const f of rawFiles) {
+      const normalized = normalizeRepoPath(f);
+      if (!normalized) return fail('task-file-path');
+      if (!files.includes(normalized)) files.push(normalized);
+    }
     seen.add(t.id);
     if (!doneSet.has(t.id)) tasks.push({ id: t.id, deps: deps.filter((d) => !doneSet.has(d)), files });
   }
