@@ -32,6 +32,8 @@ import { createChocoGoddess, createBran, createKorvan, createRia } from './dunge
 import { setMaxAnisotropy as setTownAnisotropy, resetQuality as resetTownQuality } from './dungeon/town_core_v4.js';
 // v4.3 — 주인공 3D 히어로(다크초코 3D 엔진 v4.3 경량 LOD · 23관절 · 5소켓 · 3D 검기 VFX)
 import { createHero3D, disposeHeroAssets } from './dungeon/hero3d_v43.js';
+// v4.7.1 — 전 액터 3D 관절 교체(동료·마을 NPC·AI 모험가·해골/악마/보스) · 22본 스켈레톤 · 6.5~7등신 비례
+import * as Actors3DV47 from './dungeon/darkchoco_actors_3d_v47.js';
 // v4.6/v4.7 DARK ENGINE 본편 통합 — 지형 스플래팅·IBL·블롭그림자·실사 물·풀/바위 레이어·날씨/환경음·빛내림/비네팅/FPS방어기·전투 FX·코어 클록·AI 길찾기
 import * as SplatIBL from './dungeon/darkchoco_splat_ibl_v46.js';
 import * as WaterV47 from './dungeon/darkchoco_water_v47.js';
@@ -1509,7 +1511,7 @@ export function createDungeon(canvas, opts = {}) {
     } catch (e) { V47.ai = null; }
     for (const bub of aiBubbles) clearNode(bub.el);
     aiBubbles.length = 0;
-    for (const u of aiUsers) if (u.model && u.model.group) actorRoot.remove(u.model.group);
+    for (const u of aiUsers) { if (u.model && u.model.dispose) u.model.dispose(); else if (u.model && u.model.group) actorRoot.remove(u.model.group); }
     aiUsers.length = 0;
     const theme = cfg.theme;
     // v4.3 — 테마 공통 기준값 리셋: 마을 전용으로 바꿔 둔 달빛·따뜻한 보조광·플레이어 라이트·그림자 패스가 다른 테마로 새지 않게
@@ -2265,6 +2267,19 @@ export function createDungeon(canvas, opts = {}) {
   function makeSpriteActor(opts = {}) {
     const key = SPRITES[opts.sprite] ? opts.sprite : 'warrior';
     const height = num3(opts.height, 2.3);
+    // v4.7.1 — 2D 빌보드 대신 3D 관절 모델(✔ 전 액터 3D 교체). 'choko'(여신 36방향 아틀라스)·플레이어 2D 폴백은 제외.
+    if (!opts.force2d && key !== 'choko') {
+      try {
+        const aKind = Actors3DV47.resolveActorKind(opts, key);
+        if (aKind) {
+          const m3 = Actors3DV47.createActor3D(THREE, aKind, {
+            spriteKey: key, height, tint: opts.tint, role: opts.role, name: opts.name,
+            seed: opts.seed, mobile: MOBILE_TIER, enemy: !!opts.enemy, ai: !!opts.ai, kind: opts.kind,
+          });
+          if (m3) return m3;
+        }
+      } catch (e) { console.warn('[actors3d-v47] 3D 액터 생성 실패 — 2D 폴백', e); }
+    }
     const group = new THREE.Group();
     const body = new THREE.Group(); group.add(body);
     const tint = opts.tint == null ? 0xffffff : opts.tint;
@@ -2320,7 +2335,7 @@ export function createDungeon(canvas, opts = {}) {
    * v4.3 — 본편 주인공은 buildKnight()의 3D 히어로(hero3d_v43.js)가 구동한다.
    * 히어로 생성이 실패하면 기존 2.5D 실사 스프라이트 빌보드로 폴백한다. */
   function buildKnight() {
-    const m = makeSpriteActor({ sprite: heroSpriteKeyOf('warrior', 'M'), height: 2.75, shadowR: 0.86 });
+    const m = makeSpriteActor({ sprite: heroSpriteKeyOf('warrior', 'M'), height: 2.75, shadowR: 0.86, force2d: true });
     const aura = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.0, 28), new THREE.MeshBasicMaterial({ color: 0xff3a1a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     aura.rotation.x = -Math.PI / 2; aura.position.y = 0.05; m.group.add(aura);
     const gearAura = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.14, 32), new THREE.MeshBasicMaterial({ color: 0xffa53a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
@@ -2500,7 +2515,7 @@ export function createDungeon(canvas, opts = {}) {
     const champion = kind === 'skeleton_champion';
     const archer = kind === 'skeleton_archer';
     return makeSpriteActor({
-      sprite: 'skel',
+      sprite: 'skel', actorKind: kind, enemy: true, seed: kind === 'skeleton_champion' ? 4701 : (archer ? 4702 : 4703),
       height: champion ? 2.55 : archer ? 2.05 : 2.2,
       tint: champion ? 0xffe2b6 : archer ? 0xc8ecd2 : 0xe4ecf4,
       shadowR: champion ? 0.85 : 0.58,
@@ -2508,31 +2523,56 @@ export function createDungeon(canvas, opts = {}) {
   }
 
   function buildDemon() {
-    return makeSpriteActor({ sprite: 'boss', height: 3.0, tint: 0xffb6a4, shadowR: 0.95 });
+    return makeSpriteActor({ sprite: 'boss', actorKind: 'corrupted_demon', enemy: true, height: 3.0, tint: 0xffb6a4, shadowR: 0.95 });
   }
 
   function buildAzgorath() {
-    const m = makeSpriteActor({ sprite: 'boss', height: 5.4, tint: 0xffffff, shadowR: 1.65 });
+    const m = makeSpriteActor({ sprite: 'boss', actorKind: 'azgorath', enemy: true, height: 5.4, tint: 0xffffff, shadowR: 1.65 });
     // 광폭화 오라 링 — updateBoss 가 opacity/회전을 제어한다
     const aura = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.5, 36), new THREE.MeshBasicMaterial({ color: 0xff3a1a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     aura.rotation.x = -Math.PI / 2; aura.position.y = 0.08; m.group.add(aura); m.aura = aura;
     return m;
   }
 
-  function buildLia() {
-    return makeSpriteActor({ sprite: 'lia', height: 2.5, tint: 0xd8e4ff, shadowR: 0.78 });
+  /** 용병·스토리 동료 spec → 3D actorKind(궁수/마법사/창병/전사). */
+  function allyActorKindOf(spec, fallback) {
+    if (!spec) return fallback;
+    const id = spec.id || '';
+    const kind = spec.kind || '';
+    if (id === 'korban') return 'ally_korban';
+    if (id === 'valen' || id === 'garrick' || kind === 'spear') return 'ally_valen';
+    if (id === 'kael') return 'ally_mage_m';
+    if (id === 'kaela' || id === 'sera' || id === 'elise') return 'ally_mage_f';
+    if (id === 'raven' || kind === 'arrow') return 'ally_ranger_m';
+    if (id === 'lia') return 'ally_lia';
+    if (kind === 'fire' || kind === 'holy') return 'ally_mage_f';
+    return fallback;
+  }
+  function buildLia(spec) {
+    return makeSpriteActor({ sprite: 'lia', actorKind: allyActorKindOf(spec, 'ally_lia'), height: 2.5, tint: 0xd8e4ff, shadowR: 0.78 });
   }
 
-  function buildKorban() {
-    return makeSpriteActor({ sprite: 'warrior', height: 2.7, tint: 0xf0d2a0, shadowR: 0.85 });
+  function buildKorban(spec) {
+    return makeSpriteActor({ sprite: 'warrior', actorKind: (spec && spec.kind === 'spear') ? 'ally_valen' : 'ally_korban', height: 2.7, tint: 0xf0d2a0, shadowR: 0.85 });
   }
 
-  /* ── 거점 마을 주민·경비병 NPC(2.5D 스프라이트) ─────────── */
+  /* ── 거점 마을 주민·경비병 NPC — v4.7.1: 3D 관절 모델(대장장이·연금술사·상인·길드장·주민·경비) ─────────── */
+  const VILLAGER_ROLES = [
+    { role: '대장장이', actorKind: 'npc_smith_m', sprite: 'warrior' },
+    { role: '연금술사', actorKind: 'npc_alchemist_f', sprite: 'mage-f' },
+    { role: '상인', actorKind: 'npc_merchant_m', sprite: 'rogue' },
+    { role: '길드장', actorKind: 'npc_guildmaster_m', sprite: 'warrior' },
+    { role: '주민', actorKind: 'npc_villager_f', sprite: 'ranger-f' },
+  ];
+  let villagerRoleSeq = 0;
   function buildVillagerNpc(kind) {
     const isGuard = kind === 'guard';
-    const pool = isGuard ? ['warrior', 'warrior-f'] : ['mage', 'rogue', 'ranger', 'rogue-f', 'mage-f', 'ranger-f'];
-    const key = pool[Math.floor(vr() * pool.length) % pool.length];
-    return makeSpriteActor({ sprite: key, height: isGuard ? 2.45 : 2.25, tint: isGuard ? 0xdfe8ff : 0xf4ead8, shadowR: 0.6 });
+    if (isGuard) {
+      const key = vr() < 0.5 ? 'warrior' : 'warrior-f';
+      return makeSpriteActor({ sprite: key, actorKind: 'npc_guard_m', role: '경비', height: 2.45, tint: 0xdfe8ff, shadowR: 0.6 });
+    }
+    const vr2 = VILLAGER_ROLES[(villagerRoleSeq++) % VILLAGER_ROLES.length];
+    return makeSpriteActor({ sprite: vr2.sprite, actorKind: vr2.actorKind, role: vr2.role, height: 2.25, tint: 0xf4ead8, shadowR: 0.6 });
   }
 
   /* ── Batch 3: 살아있는 AI 모험가(거점 8명 · 던전 층별 1~2명) ────────────
@@ -2569,7 +2609,7 @@ export function createDungeon(canvas, opts = {}) {
       // v4.5 — 큰 실사 마을: 중심 여신 성소(0,0 · 반지름 3.3)와 우물·건물·도로를 피해 AI 모험가 배치·순회 지점 조정
       const spots = [[-6.0, 7.2], [-3.0, 9.4], [6.4, 7.2], [-12.6, 2.2], [-4.8, -3.8], [5.2, -2.4], [14.2, 6.2], [-9.0, 11.6]];
       AI_TOWN_DEFS.forEach((d, i) => {
-        const model = makeSpriteActor({ sprite: d.sprite, height: 2.3 + (i % 3) * 0.08, tint: d.tint, shadowR: 0.62 });
+        const model = makeSpriteActor({ sprite: d.sprite, height: 2.3 + (i % 3) * 0.08, tint: d.tint, shadowR: 0.62, role: d.role, name: d.name, ai: true, seed: 5000 + i });
         model.group.scale.setScalar(VILLAGE_ACTOR_SCALE); // v4.5 — 마을 캐릭터 1.28배
         if (model.uniforms && model.uniforms.uRimIntensity) model.uniforms.uRimIntensity.value = 0.74;
         // Batch 4 — 다방향 전환 리그(정면/측션/후면 텍스처 훅 + flip·tilt·걷기 바운스·크로스페이드)
@@ -2591,7 +2631,8 @@ export function createDungeon(canvas, opts = {}) {
       const base = floor === 3 ? [0, 3.2] : floor === 2 ? [0, 4.0] : [0, 4.6];
       for (let i = 0; i < count; i += 1) {
         const d = AI_DUNGEON_DEFS[(floor * 2 + i) % AI_DUNGEON_DEFS.length];
-        const model = makeSpriteActor({ sprite: d.sprite, height: 2.35, tint: d.tint, shadowR: 0.64 });
+        const model = makeSpriteActor({ sprite: d.sprite, height: 2.35, tint: d.tint, shadowR: 0.64, role: d.role, name: d.name, ai: true, seed: 5200 + floor * 10 + i });
+        if (model && model.isActor3D) model.group.scale.setScalar(ACTOR_SCALE_ALL); // 던전 AI 모험가도 영웅과 같은 1.1배 체격
         const u = {
           id: 'ai-d' + floor + '-' + i, kind: 'dungeon', floor, name: d.name, role: d.role, persona: d.persona, model,
           x: clamp(base[0] + (i === 0 ? -2.4 : 2.4), -cfg.bounds.x + 1.2, cfg.bounds.x - 1.2), z: base[1] + (i === 0 ? 0.4 : -0.6),
@@ -3057,13 +3098,13 @@ export function createDungeon(canvas, opts = {}) {
     const sig = allyRosterSigOf(state);
     if (sig === allyRosterSig) return;
     allyRosterSig = sig;
-    for (const a of allies) { if (a.model && a.model.group && a.model.group.parent) a.model.group.parent.remove(a.model.group); }
+    for (const a of allies) { if (a.model && a.model.dispose) a.model.dispose(); else if (a.model && a.model.group && a.model.group.parent) a.model.group.parent.remove(a.model.group); }
     allies.length = 0;
     spawnAllies(state);
   }
   function spawnAllies(state) {
     const mk = (id, builder, st, extraSpec) => {
-      const model = builder();
+      const model = builder(extraSpec);
       const def = Rules.ALLY_DEFS[id] || null;
       const spec = extraSpec || { id, kind: id === 'lia' ? 'bolt' : 'hammer', color: def ? def.color : 0xffffff };
       if (extraSpec) tintAllyModel(model, id, spec.color);
@@ -3074,7 +3115,7 @@ export function createDungeon(canvas, opts = {}) {
         cd: 0.7 + vr() * 0.5, walk: vr() * 5, flash: 0, block: 0, healCd: 2 + vr() * 2, callCd: 6, ai: 'follow',
       };
       model.group.position.set(a.x, 0, a.z);
-      model.group.scale.setScalar((cfg && cfg.isVillage) ? VILLAGE_ACTOR_SCALE : 1);
+      model.group.scale.setScalar(ACTOR_SCALE_ALL); // v4.7.1 — 마을·던전 공통 자연 체격(1.1배)
       actorRoot.add(model.group);
       allies.push(a);
     };
@@ -3089,8 +3130,9 @@ export function createDungeon(canvas, opts = {}) {
     }
   }
 
-  /** 용병·스토리 동료 모델 구분 — 2.5D 스프라이트 텍스처(직업·성별)와 틴트로 개성을 준다. */
+  /** 용병·스토리 동료 모델 구분 — 2D 스프라이트 텍스처(직업·성별)와 틴트로 개성을 준다. 3D 모델은 생성 시 직업별로 이미 구분됨. */
   function tintAllyModel(model, id) {
+    if (!model || model.isActor3D) return;
     const pair = ALLY_SPRITE[id];
     if (pair && model.setSprite) model.setSprite(pair[0], pair[1]);
   }
@@ -3431,9 +3473,9 @@ export function createDungeon(canvas, opts = {}) {
 
   /* ── 층 시작/리셋 ──────────────────────────────────── */
   function clearActors() {
-    for (const en of enemies) { actorRoot.remove(en.model.group); }
+    for (const en of enemies) { if (en.model && en.model.dispose) en.model.dispose(); else actorRoot.remove(en.model.group); }
     enemies.length = 0; boss = null; enemySeq = 0;
-    for (const a of allies) actorRoot.remove(a.model.group);
+    for (const a of allies) { if (a.model && a.model.dispose) a.model.dispose(); else actorRoot.remove(a.model.group); }
     allies.length = 0;
     for (const s of allyShots) fxRoot.remove(s.mesh);
     allyShots.length = 0;
@@ -5022,13 +5064,27 @@ export function createDungeon(canvas, opts = {}) {
       model.material.opacity = model.opacity != null ? model.opacity : 1;
     }
   }
+  /** v4.7.1 — 3D 관절 액터 갱신(걷기·공격·피격·사망 절차 애니메이션). */
+  function updateActor3D(model, opts) {
+    if (!model || !model.isActor3D || typeof model.update !== 'function') return;
+    try { model.update(animStep || 0, animTime, opts); } catch (e) { /* noop */ }
+  }
   function updateActorSprites() {
     if (player.group.visible && !player.hero3d) updateActorSprite(player, { flash: playerObj.anim.hurt > 0 ? playerObj.anim.hurt : 0, lean: player.poseLean || 0, roll: player.poseRoll || 0, spin: player.poseSpin || 0 });
-    for (const a of allies) updateActorSprite(a.model, { flash: a.flash > 0 ? a.flash : 0, lean: a.model.poseLean || 0, roll: a.model.poseRoll || 0 });
-    for (const en of enemies) updateActorSprite(en.model, { flash: en.flash > 0 ? en.flash : 0, lean: en.model.poseLean || 0, roll: en.model.poseRoll || 0 });
-    for (const n of villageNpcs) updateActorSprite(n, { flash: 0, lean: n.poseLean || 0, roll: n.poseRoll || 0 });
+    for (const a of allies) {
+      if (a.model && a.model.isActor3D) updateActor3D(a.model, { flash: a.alive && a.flash > 0 ? a.flash : 0, dead: !a.alive });
+      else updateActorSprite(a.model, { flash: a.flash > 0 ? a.flash : 0, lean: a.model.poseLean || 0, roll: a.model.poseRoll || 0 });
+    }
+    for (const en of enemies) {
+      if (en.model && en.model.isActor3D) updateActor3D(en.model, { flash: en.alive && en.flash > 0 ? en.flash : 0, dead: !en.alive });
+      else updateActorSprite(en.model, { flash: en.flash > 0 ? en.flash : 0, lean: en.model.poseLean || 0, roll: en.model.poseRoll || 0 });
+    }
+    for (const n of villageNpcs) { if (n && n.isActor3D) updateActor3D(n, { flash: n.flash > 0 ? n.flash : 0 }); else updateActorSprite(n, { flash: 0, lean: n.poseLean || 0, roll: n.poseRoll || 0 }); }
     if (chokoGoddess && !chokoGoddess.v4) updateActorSprite(chokoGoddess.model, { flash: 0, lean: chokoGoddess.model.poseLean || 0, roll: chokoGoddess.model.poseRoll || 0 });
-    for (const u of aiUsers) if (u.alive !== false) updateActorSprite(u.model, { flash: u.flash > 0 ? u.flash : 0, lean: u.model.poseLean || 0, roll: u.model.poseRoll || 0, rig: !!u.model.rig });
+    for (const u of aiUsers) if (u.alive !== false) {
+      if (u.model && u.model.isActor3D) updateActor3D(u.model, { flash: u.flash > 0 ? u.flash : 0 });
+      else updateActorSprite(u.model, { flash: u.flash > 0 ? u.flash : 0, lean: u.model.poseLean || 0, roll: u.model.poseRoll || 0, rig: !!u.model.rig });
+    }
   }
 
   /* ── Batch 6 — 자동 길찾기 바닥 금빛 안내 링/화살표 ─────────────────── */
@@ -5558,6 +5614,16 @@ export function createDungeon(canvas, opts = {}) {
       townV43: { heroGlow: !!(heroGlow && heroGlow.group && heroGlow.group.visible), heroHalo: !!(heroGlow && heroGlow.halo && heroGlow.halo.visible), shadowMap: !!renderer.shadowMap.enabled, dpr: renderer.getPixelRatio(), pixelRatioCap: MOBILE_TIER ? 1.25 : 1.5, glAntialias: !!(renderer.getContext().getContextAttributes() || {}).antialias, glPreserve: !!(renderer.getContext().getContextAttributes() || {}).preserveDrawingBuffer, rtHalfFloat: !!(composerRT && composerRT.texture && composerRT.texture.type === THREE.HalfFloatType), rtProbe, rtComplete: rtProbe === 'complete', rtProbeStatus, bloomActive: !!(composer && bloom && !basicFallback), bloomRes: bloom && bloom.renderTargetBright ? [bloom.renderTargetBright.width, bloom.renderTargetBright.height] : null, shaderFogVis: !!(shaderFx.fogGroup && shaderFx.fogGroup.visible), mistVisible: !!(villageAssets && villageAssets.plaza && villageAssets.plaza.parts && villageAssets.plaza.parts.fog && villageAssets.plaza.parts.fog.visible), townVisible: !!(villageAssets && villageAssets.town && villageAssets.town.group && villageAssets.town.group.visible) }, heroClass: curHeroClass, heroGender: curHeroGender, classSkills: classList.map((s) => s.id), fallbackBasic: basicFallback, invuln: +(Math.max(0, (playerObj.invuln || 0) - time)).toFixed(2), rolling: !!roll, dodgeReady: +(Math.max(0, dodgeReadyAt - time)).toFixed(2),
       // Batch 3 — 2.5D 스프라이트 빌보드 · 경량 3D 물리 · AI 모험가 · 시련 계측
       sprites: { player: player.spriteKey, playerBillboard: !!player.billboard && !player.hero3d, hero3d: player.hero ? player.hero.debug() : null, allies: allies.map((a) => a.model.spriteKey), enemies: [...new Set(enemies.map((e) => e.model.spriteKey))], npcs: villageNpcs.length, aiUsers: [...new Set(aiUsers.map((u) => u.model.spriteKey))] },
+      // v4.7.1 — 전 액터 3D 교체 검증: 2D 빌보드가 한 명도 남지 않았는지(spriteMesh 없는 isActor3D) + 종류별 통계
+      actors3D: {
+        enabled: true,
+        allies: allies.map((a) => ({ kind: a.model.actorKind, billboard: !!a.model.billboard, height: +(a.model.height || 0).toFixed(2), stats: a.model.stats || null })),
+        enemies: [...new Set(enemies.map((e) => e.model.actorKind))],
+        npcs: villageNpcs.map((n) => ({ kind: n.actorKind, role: n.role || null, billboard: !!n.billboard, height: +(n.height || 0).toFixed(2), stats: n.stats || null, x: +(n.x || 0).toFixed(2), z: +(n.z || 0).toFixed(2) })),
+        aiUsers: aiUsers.map((u) => ({ kind: u.model.actorKind, billboard: !!u.model.billboard, height: +(u.model.height || 0).toFixed(2), x: +u.x.toFixed(2), z: +u.z.toFixed(2) })),
+        billboardsLeft: (allies.filter((a) => a.model.billboard).length + enemies.filter((e) => e.model.billboard).length + villageNpcs.filter((n) => n.billboard).length + aiUsers.filter((u) => u.model && u.model.billboard).length),
+        actorScale: ACTOR_SCALE_ALL,
+      },
       physics: { world: !!physWorld, obstacles: physWorld ? physWorld.obstacles.length : 0, engine: Physics.PHYSICS_VERSION },
       aiUsers: aiUsers.map((u) => ({ id: u.id, kind: u.kind, name: u.name, role: u.role, sprite: u.model.spriteKey, x: +u.x.toFixed(2), z: +u.z.toFixed(2), alive: u.alive !== false, greeted: !!u.greeted })),
       aiBubbles: aiBubbles.length,
